@@ -235,6 +235,52 @@ int main(int argc, char **argv)
 		stop(&keyed_daemon);
 	}
 
+	/* 10.952: a RADIUS access point with a VLAN, saved unchanged through the
+	 * dialog -- its server, port, secret and VLAN carried. Until this the
+	 * dialog refused to save one at all. */
+	{
+		QTemporaryDir radius_work;
+		QProcess      radius_daemon;
+		const QString radius_socket = start(&radius_daemon, radius_work.path(),
+		    QStringLiteral("global { control { root = \"any\" } }\n"
+		                   "interface wlan0 { config = \"192.168.50.1/24\" }\n"
+		                   "device br-staff { bridge { } }\n"
+		                   "interface br-staff { config = \"192.168.10.1/24\" }\n"),
+		    QStringLiteral("access_point \"Home\" {\n"
+		                   "\tdevice = \"wlan0\"\n\tchannel = 6\n"
+		                   "\twifi {\n\t\tradius {\n\t\t\tserver = \"192.0.2.5\"\n"
+		                   "\t\t\tport = 11812\n\t\t\tsecret = \"@secret:office-radius\"\n"
+		                   "\t\t\tvlan \"10\" { bridge = \"br-staff\" }\n\t\t}\n\t}\n}\n"));
+		ncfg_connection radius;
+		if (radius_socket.isEmpty() || !radius.open(radius_socket, &error)) {
+			fprintf(stderr, "access_point_load: the RADIUS daemon never started\n");
+			stop(&radius_daemon);
+			return 1;
+		}
+		const QString radius_before = compiled(radius_work.path());
+		check(radius_before.contains(QStringLiteral("\"radius\"")) ? QStringLiteral("compiled")
+		                                                          : radius_before,
+		    QStringLiteral("compiled"), "a RADIUS access point with a VLAN compiles");
+		QList<ncfg_access_point_config> radius_points;
+		radius.access_points(&radius_points, &error);
+		const ncfg_access_point_config office = radius_points.value(0);
+		check(QStringLiteral("%1|%2|%3|%4").arg(office.radius_server).arg(office.radius_port)
+		          .arg(office.credential, office.radius_vlans),
+		    QStringLiteral("192.0.2.5|11812|@secret:office-radius|10=br-staff"),
+		    "  the window reads its server, port, secret and VLAN");
+		{
+			ncfg_access_point_dialog dialog(&radius, office);
+			QMetaObject::invokeMethod(&dialog, "submit");
+			auto *note = dialog.findChild<QLabel *>(QStringLiteral("ap_note"));
+			check(!dialog.outcome().isEmpty() ? QStringLiteral("saved")
+			                                  : (note ? note->text() : QStringLiteral("<no note>")),
+			    QStringLiteral("saved"), "  and saves it unchanged");
+		}
+		check(compiled(radius_work.path()), radius_before,
+		    "  and compiles to the access point it was, VLAN and all");
+		stop(&radius_daemon);
+	}
+
 	fprintf(stderr, "access_point_load: %s\n", failures ? "FAILED" : "all checks passed");
 	return failures ? 1 : 0;
 }

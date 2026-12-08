@@ -2484,6 +2484,8 @@ void ncfg_access_points_free(ncfg_access_points_t *points)
 		free(points->items[i].unmodelled);
 		free(points->items[i].mobility_domain);
 		free(points->items[i].roaming_key);
+		free(points->items[i].radius_server);
+		free(points->items[i].radius_vlans);
 		for (size_t n = 0; n < points->items[i].neighbour_count; n++) {
 			free(points->items[i].neighbours[n].bssid);
 		}
@@ -2597,7 +2599,7 @@ static char *editable_stations(const ncfg_json_doc_t *doc, uint32_t acl)
  */
 static char *security_credential(const ncfg_json_doc_t *doc, uint32_t security)
 {
-	static const char *const keys[] = { "passphrase", "password", "private_key" };
+	static const char *const keys[] = { "passphrase", "password", "private_key", "secret" };
 
 	for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
 		char *spelled = reference_text(doc, ncfg_json_member(doc, security, keys[k]));
@@ -2704,11 +2706,33 @@ int ncfg_client_access_points(ncfg_client_t *client, ncfg_access_points_t *out, 
 		item->security = member_text(doc, security, "type");
 		item->credential = security_credential(doc, security);
 		item->proto = member_text(doc, security, "proto");
-		/* A RADIUS server (10.947) has no field in the window yet, and a
-		 * block saved without one would come back with no security at
-		 * all -- refused by the compiler, but only after the edit. */
-		if (item->security && strcmp(item->security, "radius") == 0) {
-			note_unmodelled(&item->unmodelled, "a RADIUS server");
+		/* A RADIUS access point's server and VLANs (10.947, 10.950), fields
+		 * of the dialog since 10.952. */
+		item->radius_server = member_text(doc, security, "server");
+		item->radius_port = (int)ncfg_json_int(doc, ncfg_json_member(doc, security, "port"), -1);
+		{
+			uint32_t list = ncfg_json_member(doc, security, "vlans");
+			char     words[1024];
+			size_t   used = 0;
+
+			words[0] = '\0';
+			for (uint32_t v = 0; v < ncfg_json_count(doc, list); v++) {
+				uint32_t one = ncfg_json_at(doc, list, v);
+				char    *bridge = member_text(doc, one, "bridge");
+				int      wrote = snprintf(words + used, sizeof(words) - used, "%s%lld=%s",
+				    used ? " " : "", (long long)ncfg_json_int(doc,
+				        ncfg_json_member(doc, one, "id"), 0), bridge ? bridge : "");
+
+				free(bridge);
+				if (wrote < 0 || (size_t)wrote >= sizeof(words) - used) {
+					/* Too many to hold here: named, so the dialog refuses
+					 * rather than saving a shorter list. */
+					note_unmodelled(&item->unmodelled, "more RADIUS VLANs than it holds");
+					break;
+				}
+				used += (size_t)wrote;
+			}
+			item->radius_vlans = dup_string(words);
 		}
 		item->band = member_text(doc, entry, "band");
 		item->regdom = member_text(doc, entry, "regdom");
@@ -2794,7 +2818,8 @@ int ncfg_client_access_points(ncfg_client_t *client, ncfg_access_points_t *out, 
 		    || !item->credential || !item->proto || !item->band || !item->regdom
 		    || !item->acl_policy
 		    || !item->stations || !item->started_band || !item->unmodelled ||
-		    !item->mobility_domain || !item->roaming_key ||
+		    !item->mobility_domain || !item->roaming_key || !item->radius_server ||
+		    !item->radius_vlans ||
 		    (ncfg_json_count(doc, ncfg_json_member(doc, entry, "neighbours")) &&
 		    !item->neighbours)) {
 			set_error(err, err_size, "out of memory");

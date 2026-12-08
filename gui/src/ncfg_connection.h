@@ -727,6 +727,11 @@ struct ncfg_access_point_config {
 	QList<QPair<QString, int>> neighbours;
 	/* Its own passwords (10.935): name, the passphrase's reference, zone. */
 	QList<QStringList> keys;
+	/* A RADIUS access point's server, port (-1 for the default) and VLANs as
+	 * `ID=BRIDGE` words (10.947, 10.950, 10.952); the secret is `credential`. */
+	QString radius_server;
+	int     radius_port = -1;
+	QString radius_vlans;
 	/* What the access point dialog has no field for, comma-joined; empty for
 	 * one it can write back whole (doc/journal.md 10.606). */
 	QString unmodelled;

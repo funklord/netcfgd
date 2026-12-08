@@ -76,18 +76,31 @@ int main(int argc, char **argv)
 		    "and a guest network keeping its stations apart says so (10.648)");
 	}
 
-	/* A kind this dialog has no fields for writes no security at all, so the
-	 * compiler refuses the block: never `open = true`, which would make a
-	 * RADIUS network (10.947) one anybody may join. */
+	/* A RADIUS access point (10.952): the server, a port only where it is
+	 * not the default, the secret's reference, and each VLAN to its bridge
+	 * -- and never `open = true`. */
 	{
 		ncfg_access_point_config office;
 		office.id = QStringLiteral("Office");
 		office.device = QStringLiteral("wlan0");
 		office.security = QStringLiteral("radius");
-		const QString block = ncfg_access_point_block(office);
-		check(!block.contains(QStringLiteral("open")) && !block.contains(QStringLiteral("psk")) &&
-		        !block.contains(QStringLiteral("owe")),
-		    "a RADIUS access point is never written back as an open one");
+		office.credential = QStringLiteral("@secret:office-radius");
+		office.radius_server = QStringLiteral("192.0.2.5");
+		office.radius_vlans = QStringLiteral("10=br-staff 20=br-guest");
+		QString block = ncfg_access_point_block(office);
+		check(block.contains(QStringLiteral("\t\tradius {\n\t\t\tserver = \"192.0.2.5\"\n"
+		                                    "\t\t\tsecret = \"@secret:office-radius\"\n")),
+		    "a RADIUS access point names its server and its secret's reference");
+		check(block.contains(QStringLiteral("vlan \"10\" { bridge = \"br-staff\" }")) &&
+		        block.contains(QStringLiteral("vlan \"20\" { bridge = \"br-guest\" }")),
+		    "  and each VLAN with its bridge");
+		check(!block.contains(QStringLiteral("port")),
+		    "  and no port where it asks the default");
+		check(!block.contains(QStringLiteral("open")) && !block.contains(QStringLiteral("psk")),
+		    "  and is never written back as an open one");
+		office.radius_port = 11812;
+		block = ncfg_access_point_block(office);
+		check(block.contains(QStringLiteral("\t\t\tport = 11812\n")), "  and a port it states");
 	}
 
 	/* The station list, which is the half a save can silently empty. */

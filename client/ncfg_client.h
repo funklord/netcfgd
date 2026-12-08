@@ -2706,6 +2706,12 @@ typedef struct {
 	size_t                  neighbour_count;
 	ncfg_ap_key_entry_t    *keys;
 	size_t                  key_count;
+	/* A RADIUS access point's server, its port (-1 for the default) and its
+	 * VLANs as `ID=BRIDGE` words, space-joined (10.947, 10.950); the secret's
+	 * reference is `credential`. Empty, -1 and empty for any other. */
+	char *radius_server;
+	int   radius_port;
+	char *radius_vlans;
 	/* What the access point dialog has no field for, comma-joined, as on a
 	 * saved network: fast roaming with its domain and key, and `neighbour`
 	 * blocks (doc/journal.md 10.606). Empty for one the dialog can write back

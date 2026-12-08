@@ -7050,6 +7050,25 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.952 The window edits a RADIUS access point
+
+The goal gap's M8 half of today's work: the access point dialog named a
+RADIUS server as something it had no field for, so a RADIUS access point
+could be neither made nor edited from the window -- not even its channel.
+Now `security` offers *each person logs in -- a RADIUS server checks
+them*, with the server's address, its port (0 is the default, 1812), the
+secret in the passphrase's field relabelled *RADIUS secret*, and the VLANs
+as `10=br-staff 20=br-guest`. A typed secret is stored as a passphrase is,
+under `radius-NAME`, and the block gets the reference. The dialog refuses
+what the compiler would -- no address, no secret, a VLAN that is not
+`1..4094=BRIDGE` -- where it can be fixed.
+
+The client reads `server`, `port`, `vlans` and the secret's reference out
+of the document (`client_test`); `access_point_block` holds the block the
+dialog writes; and `access_point_load` takes a RADIUS access point with a
+VLAN through the real daemon, loads it into the dialog, saves it unchanged,
+and compiles back to the access point it was.
+
 ## 10.951 A radio moved to another bridge restarts its access point
 
 The lens 10.947's restart fix left: *a setting hostapd reads once that the

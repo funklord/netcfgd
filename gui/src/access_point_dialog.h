@@ -75,6 +75,10 @@ private:
 	QComboBox *device;
 	QComboBox *security;
 	QLineEdit *credential;
+	/* A RADIUS access point's server, port and VLANs (10.952). */
+	QLineEdit *radius_server;
+	QSpinBox  *radius_port;
+	QLineEdit *radius_vlans;
 	QComboBox *proto;
 	QComboBox *band;
 	QSpinBox  *channel;

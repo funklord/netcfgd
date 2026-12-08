@@ -36,6 +36,9 @@ const choice securities[] = {
 	{ "WPA2/WPA3 passphrase", "psk" },
 	{ "open -- no passphrase", "open" },
 	{ "OWE -- opportunistic encryption", "owe" },
+	/* WPA2/WPA3-Enterprise (10.947, 10.952): each person logs in, and the
+	 * RADIUS server named below checks them. */
+	{ "each person logs in -- a RADIUS server checks them", "radius" },
 };
 
 /* Absent offers both, as for a network: pinning a generation is the
@@ -134,8 +137,25 @@ QString ncfg_access_point_block(const ncfg_access_point_config &settings)
 		body << QStringLiteral("\t\towe = true");
 	} else if (settings.security == QLatin1String("open")) {
 		body << QStringLiteral("\t\topen = true");
+	} else if (settings.security == QLatin1String("radius")) {
+		/* 10.952: the server, its port where it is not 1812, the secret's
+		 * reference, and each VLAN `ID=BRIDGE` as a block of its own. */
+		body << QStringLiteral("\t\tradius {");
+		body << QStringLiteral("\t\t\tserver = \"%1\"").arg(settings.radius_server);
+		if (settings.radius_port > 0) {
+			body << QStringLiteral("\t\t\tport = %1").arg(settings.radius_port);
+		}
+		body << QStringLiteral("\t\t\tsecret = \"%1\"").arg(settings.credential);
+		const QStringList vlans =
+		    settings.radius_vlans.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+		for (const QString &one : vlans) {
+			const QString id = one.section(QLatin1Char('='), 0, 0);
+			const QString bridge = one.section(QLatin1Char('='), 1);
+			body << QStringLiteral("\t\t\tvlan \"%1\" { bridge = \"%2\" }").arg(id, bridge);
+		}
+		body << QStringLiteral("\t\t}");
 	}
-	/* Anything else -- `radius` (10.947), or a kind a later netcfgd adds --
+	/* Anything else -- a kind a later netcfgd adds --
 	 * writes no security at all, so the compiler refuses the block as one
 	 * naming none. Falling through to `open = true` would turn a network
 	 * this dialog cannot describe into one anybody may join. */
@@ -258,6 +278,26 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 		                            : QLineEdit::Password);
 	});
 	form->addRow(QStringLiteral("passphrase"), credential);
+
+	/* The RADIUS server, by address since hostapd takes no name, and the
+	 * VLANs it may put a person in, each to a bridge (10.950, 10.952). */
+	radius_server = new QLineEdit(this);
+	radius_server->setObjectName(QStringLiteral("ap_radius_server"));
+	radius_server->setPlaceholderText(QStringLiteral("192.0.2.5"));
+	form->addRow(QStringLiteral("RADIUS server"), radius_server);
+	radius_port = new QSpinBox(this);
+	radius_port->setObjectName(QStringLiteral("ap_radius_port"));
+	radius_port->setRange(0, 65535);
+	radius_port->setSpecialValueText(QStringLiteral("1812, the default"));
+	form->addRow(QStringLiteral("RADIUS port"), radius_port);
+	radius_vlans = new QLineEdit(this);
+	radius_vlans->setObjectName(QStringLiteral("ap_radius_vlans"));
+	radius_vlans->setPlaceholderText(QStringLiteral("10=br-staff 20=br-guest"));
+	radius_vlans->setToolTip(QStringLiteral(
+	    "The VLANs the server may put a person in, each with the bridge their device "
+	    "joins: its address and zone are that bridge's. Leave empty to keep everybody "
+	    "on this radio's network."));
+	form->addRow(QStringLiteral("VLANs"), radius_vlans);
 
 	proto = new QComboBox(this);
 	proto->setObjectName(QStringLiteral("ap_proto"));
@@ -456,6 +496,9 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 		select(proto, existing.proto);
 		/* As written, provider and all (10.628). */
 		credential->setText(existing.credential);
+		radius_server->setText(existing.radius_server);
+		radius_port->setValue(existing.radius_port > 0 ? existing.radius_port : 0);
+		radius_vlans->setText(existing.radius_vlans);
 		select(band, existing.band);
 		channel->setValue(existing.channel > 0 ? existing.channel : 0);
 		regdom->setText(existing.regdom);
@@ -533,12 +576,26 @@ void ncfg_access_point_dialog::offer_radios()
 
 void ncfg_access_point_dialog::security_changed()
 {
-	const bool needs = security->currentData().toString() == QLatin1String("psk");
+	const QString kind = security->currentData().toString();
+	const bool    radius = kind == QLatin1String("radius");
 	/* A member: the form is inside a scroll area since 10.612. */
 	QFormLayout *form = form_layout;
 	if (form) {
-		form->setRowVisible(credential, needs);
-		form->setRowVisible(proto, needs);
+		form->setRowVisible(credential, kind == QLatin1String("psk") || radius);
+		form->setRowVisible(proto, kind == QLatin1String("psk"));
+		form->setRowVisible(radius_server, radius);
+		form->setRowVisible(radius_port, radius);
+		form->setRowVisible(radius_vlans, radius);
+		/* One field, two secrets: a RADIUS server knows this access point
+		 * by a secret of its own, which is not a passphrase anybody types
+		 * to join. */
+		if (QLabel *label = qobject_cast<QLabel *>(form->labelForField(credential))) {
+			label->setText(radius ? QStringLiteral("RADIUS secret")
+			                      : QStringLiteral("passphrase"));
+		}
+		credential->setPlaceholderText(radius
+		    ? QStringLiteral("the secret the server knows this access point by, or @secret:NAME")
+		    : QStringLiteral("8 to 63 characters, or @secret:NAME"));
 	}
 }
 
@@ -549,6 +606,9 @@ QString ncfg_access_point_dialog::block_text() const
 	settings.device = device->currentText().trimmed();
 	settings.security = security->currentData().toString();
 	settings.credential = credential->text().trimmed();
+	settings.radius_server = radius_server->text().trimmed();
+	settings.radius_port = radius_port->value() > 0 ? radius_port->value() : -1;
+	settings.radius_vlans = radius_vlans->text().simplified();
 	settings.proto = settings.security == QLatin1String("psk")
 	    ? proto->currentData().toString() : QString();
 	settings.band = band->currentData().toString();
@@ -606,7 +666,7 @@ void ncfg_access_point_dialog::submit()
 	 * quote is a fine character in one. A reference is, and is checked. */
 	const bool typed = !credential->text().trimmed().startsWith(QLatin1Char('@'));
 	const QLineEdit *values[] = { id, typed ? id : credential, regdom, stations,
-		                      mobility_domain, roaming_key };
+		                      mobility_domain, roaming_key, radius_server, radius_vlans };
 	for (const QLineEdit *value : values) {
 		if (!safe_value(value->text())) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash "
@@ -643,6 +703,35 @@ void ncfg_access_point_dialog::submit()
 		return;
 	}
 	const bool psk = security->currentData().toString() == QLatin1String("psk");
+	const bool radius = security->currentData().toString() == QLatin1String("radius");
+	if (radius) {
+		/* What the compiler would refuse, said here where it can be fixed:
+		 * an address, a secret, and each VLAN a number to a bridge. */
+		if (radius_server->text().trimmed().isEmpty() ||
+		    radius_server->text().contains(QLatin1Char(' '))) {
+			note->setText(QStringLiteral("a RADIUS access point needs the server's address, "
+			              "such as 192.0.2.5 -- hostapd reaches it by address alone"));
+			return;
+		}
+		if (credential->text().trimmed().isEmpty()) {
+			note->setText(QStringLiteral("a RADIUS access point needs the secret the server "
+			              "knows it by"));
+			return;
+		}
+		const QStringList vlans =
+		    radius_vlans->text().simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+		for (const QString &one : vlans) {
+			bool      number = false;
+			const int vlan = one.section(QLatin1Char('='), 0, 0).toInt(&number);
+			if (!one.contains(QLatin1Char('=')) || !number || vlan < 1 || vlan > 4094 ||
+			    one.section(QLatin1Char('='), 1).isEmpty() ||
+			    one.section(QLatin1Char('='), 1).contains(QLatin1Char('{'))) {
+				note->setText(QStringLiteral("`%1` is not a VLAN and its bridge: write each "
+				              "as 10=br-staff, the VLAN 1 to 4094").arg(one));
+				return;
+			}
+		}
+	}
 	if (psk && typed) {
 		const QByteArray octets = credential->text().toUtf8();
 		bool printable = true;
@@ -675,12 +764,12 @@ void ncfg_access_point_dialog::submit()
 	 * there -- the network dialog's order. Under the name the reference held
 	 * where there was one, otherwise `ap-` and the access point's name with
 	 * what a secret's name cannot carry made a dash. */
-	if (psk && typed) {
+	if ((psk || radius) && typed) {
 		QString stored = before.credential.startsWith(QStringLiteral("@secret:"))
 		    ? before.credential.mid(QStringLiteral("@secret:").size())
 		    : QString();
 		if (stored.isEmpty() || stored.contains(QLatin1Char(':'))) {
-			stored = QStringLiteral("ap-") + name;
+			stored = (radius ? QStringLiteral("radius-") : QStringLiteral("ap-")) + name;
 			for (QChar &one : stored) {
 				if (one == QLatin1Char('"') || one == QLatin1Char('\\') ||
 				    one == QLatin1Char('/') || one == QLatin1Char(':') ||

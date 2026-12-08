@@ -3285,7 +3285,9 @@ static void what_the_wifi_dialogs_cannot_carry_is_named(void)
 	    "\"security\":{\"type\":\"open\"},\"hidden\":false,\"isolate_stations\":true},"
 	    "{\"id\":\"office\",\"ssid\":\"6f\",\"device\":\"wlan2\","
 	    "\"security\":{\"type\":\"radius\",\"server\":\"192.0.2.5\","
-	    "\"secret\":{\"name\":\"office-radius\"}},\"hidden\":false}"
+	    "\"port\":11812,\"secret\":{\"name\":\"office-radius\"},"
+	    "\"vlans\":[{\"id\":10,\"bridge\":\"br-staff\"},{\"id\":20,\"bridge\":\"br-guest\"}]},"
+	    "\"hidden\":false}"
 	    "],\"globals\":{}}\n"
 	    "{\"response\":\"status\",\"links\":[],\"addresses\":[],\"routes\":[]}\n")) {
 		return;
@@ -3317,11 +3319,17 @@ static void what_the_wifi_dialogs_cannot_carry_is_named(void)
 	got = ncfg_client_access_points(staged.client, &points, err, sizeof(err));
 	ok("the access points arrive", got == 1 && points.count == 3, err);
 	if (got == 1 && points.count == 3) {
-		/* A RADIUS server has no field (10.947): Save would leave the
-		 * block with no security, so it is named and the dialog refuses. */
-		ok("an access point asking a RADIUS server names it as what the dialog cannot carry",
-		    points.items[2].unmodelled && strstr(points.items[2].unmodelled, "RADIUS"),
-		    points.items[2].unmodelled);
+		/* A RADIUS access point is the dialog's since 10.952: its server,
+		 * port, secret and VLANs read into fields, and nothing named. */
+		equals("an access point asking a RADIUS server names nothing the dialog cannot carry",
+		    points.items[2].unmodelled, "");
+		equals("  its server is read", points.items[2].radius_server, "192.0.2.5");
+		ok("  and its port", points.items[2].radius_port == 11812, NULL);
+		equals("  and its secret, as the language writes it", points.items[2].credential,
+		    "@secret:office-radius");
+		equals("  and its VLANs, each to its bridge", points.items[2].radius_vlans,
+		    "10=br-staff 20=br-guest");
+		equals("and one that asks none has none", points.items[1].radius_server, "");
 		/* Width, neighbour reports and steering are fields since 10.607,
 		 * fast roaming since 10.612. */
 		equals("an access point carrying fast roaming names nothing the dialog cannot carry",
