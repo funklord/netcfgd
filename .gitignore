@@ -80,6 +80,8 @@ adapter/netcfgd-nm/c/fuzz/*.d
 # What `c/` was last built with, so a flag change rebuilds rather than relinks
 # instrumented objects against no runtime.
 c/.build-flags
+# The NM shim's record of the same (10.941), written by its first build.
+adapter/netcfgd-nm/c/.build-flags
 c/*.a
 c/tests/*_test
 # The program the port links, and its other names. Literal names rather than
