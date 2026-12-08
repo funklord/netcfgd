@@ -7050,6 +7050,33 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.942 The README shows the plan and the window: `make screenshots`
+
+From claude-guidelines' *Show it* rule (inbox 20261126T2151Z, 2026-11-26).
+Two pictures under `doc/screenshot/`, made by `tool/screenshot.py` from the
+current build: `ncfg plan` under a pty as SVG text, and the Qt window as PNG
+after `ncfg apply` has carried that plan out.
+
+**A machine of its own, so nothing of this one is in either.** The script
+runs itself again under `unshare -rnmu` -- no root -- and builds a demo
+router there: hostname `router`, three dummy links with fixed MACs, a
+documentation-range configuration, a tmpfs over `/run` so the window names
+`/run/netcfgd/netcfgd.sock` as a real machine would, and `HOME`, the
+desktop theme (`NETCFGD_GUI_THEME=light`) and the supplicant directory all
+the run's own. **sysfs is mounted again inside**: `/sys/class/net`
+describes the network namespace that mounted it, so without that the
+daemon would have read this machine's links.
+
+The window grabs itself: `NETCFGD_GUI_SCREENSHOT=FILE` in `gui/src/main.cpp`
+sizes it to 1000x620, grabs it 1.5 s after it is shown and exits. An
+environment variable rather than an option, so `--help` does not offer it.
+
+**The fallback tunnels are in the picture on purpose.** `gre0`, `gretap0`,
+`erspan0` and `sit0` exist in every new namespace once their module is
+loaded here, and nothing marks them (the fault list's *fallback tunnel
+devices* entry), so hiding them would take a rule this tree has declined.
+They show what an ordinary Linux machine's links table looks like.
+
 ## 10.941 A second `make deb` compiles nothing, and the package carries Debian's flags
 
 From claude-guidelines' debian-packaging rule (inbox 20261125T1430Z,

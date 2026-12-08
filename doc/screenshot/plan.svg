@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="579" height="248" viewBox="0 0 579 248" role="img">
+<title>ncfg plan</title>
+<rect width="100%" height="100%" rx="6" fill="#1e1e1e"/>
+<g font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="14">
+<text x="16" y="30" xml:space="preserve"><tspan fill="#23d18b" font-weight="bold">$ </tspan><tspan fill="#d4d4d4" font-weight="bold">ncfg plan</tspan></text>
+<text x="16" y="48" xml:space="preserve"><tspan fill="#d4d4d4">  0  link.create br0  kind: bridge (was &lt;absent&gt;)</tspan></text>
+<text x="16" y="66" xml:space="preserve"><tspan fill="#d4d4d4">  1  link.set_master eth1  master: br0 (was &lt;absent&gt;)</tspan></text>
+<text x="16" y="84" xml:space="preserve"><tspan fill="#d4d4d4">  2  link.up eth1  link: up (was down)</tspan></text>
+<text x="16" y="102" xml:space="preserve"><tspan fill="#d4d4d4">  3  link.set_master eth2  master: br0 (was &lt;absent&gt;)</tspan></text>
+<text x="16" y="120" xml:space="preserve"><tspan fill="#d4d4d4">  4  link.up eth2  link: up (was down)</tspan></text>
+<text x="16" y="138" xml:space="preserve"><tspan fill="#d4d4d4">  5  link.up br0  enabled: true (was false)</tspan></text>
+<text x="16" y="156" xml:space="preserve"><tspan fill="#d4d4d4">  6  addr.add br0  addressing[0]: 198.51.100.1/24 (was &lt;absent&gt;)</tspan></text>
+<text x="16" y="174" xml:space="preserve"><tspan fill="#d4d4d4">  7  addr.add br0  addressing[1]: 2001:db8:1::1/64 (was &lt;absent&gt;)</tspan></text>
+<text x="16" y="192" xml:space="preserve"><tspan fill="#d4d4d4">  8  link.up eth0  enabled: true (was false)</tspan></text>
+<text x="16" y="210" xml:space="preserve"><tspan fill="#d4d4d4">  9  addr.add eth0  addressing[0]: 192.0.2.10/24 (was &lt;absent&gt;)</tspan></text>
+<text x="16" y="228" xml:space="preserve"><tspan fill="#d4d4d4"> 10  route.add eth0  routes: default via 192.0.2.1 (was &lt;absent&gt;)</tspan></text>
+</g>
+</svg>

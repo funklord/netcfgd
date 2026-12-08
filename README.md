@@ -20,6 +20,19 @@ its configuration is left exactly as it is. Everything it observes and does
 is written as plain files under `/run/netcfgd/`, so what it believes about the
 machine can be read with `cat` and `grep`.
 
+![ncfg plan on a small router: eleven numbered actions -- create the bridge
+br0, enslave eth1 and eth2 to it, bring the links up, add br0's IPv4 and IPv6
+addresses and eth0's address and default route -- each with the value it sets
+and what was there before](doc/screenshot/plan.svg)
+
+![The netcfgd window after that plan was applied: the links table lists br0
+as a bridge holding 198.51.100.1/24 and 2001:db8:1::1/64, eth0 with
+192.0.2.10/24, the bridge's two members, loopback and the kernel's fallback
+tunnels, with which of them the configuration covers](doc/screenshot/gui.png)
+
+Both are made by `make screenshots` from the current build, against a demo
+router of dummy links in a namespace of its own.
+
 It is meant to be the network configuration for three kinds of user at
 once, each on their own terms: the person editing the file by hand, perhaps
 over a serial console on a machine with no network, who gets a readable

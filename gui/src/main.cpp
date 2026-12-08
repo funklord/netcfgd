@@ -17,6 +17,7 @@
 #include <QMessageBox>
 #include <QSystemTrayIcon>
 #include <QThread>
+#include <QTimer>
 
 #include <cstdio>
 #include <cstring>
@@ -380,6 +381,25 @@ int main(int argc, char **argv)
 
 	if (!tray || !wanted_tray) {
 		window.show();
+	}
+	/*
+	 * **The README's picture** (doc/screenshot/, `make screenshots`): the
+	 * window at a fixed size, grabbed once the first refresh has drawn, and
+	 * the program ends. An environment variable rather than an option, so it
+	 * is not offered in `--help` to somebody looking for a way to use the
+	 * program; tool/screenshot.sh is its one caller, under the offscreen
+	 * platform against a daemon of demo interfaces.
+	 */
+	const QString screenshot = qEnvironmentVariable("NETCFGD_GUI_SCREENSHOT");
+	if (!screenshot.isEmpty()) {
+		window.resize(1000, 620);
+		QTimer::singleShot(1500, &window, [&window, screenshot]() {
+			const bool saved = window.grab().save(screenshot, "PNG");
+			if (!saved) {
+				fprintf(stderr, "netcfgd-gui: could not write %s\n", qPrintable(screenshot));
+			}
+			QApplication::exit(saved ? 0 : 1);
+		});
 	}
 #ifdef NETCFGD_QTTY
 	/* Qtty::exec drives the terminal backend and needs the top-level widget;

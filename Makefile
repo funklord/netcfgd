@@ -76,6 +76,8 @@
 #   make version-check -- VERSION is the source; debian/changelog is held
 #                         to it
 #   make hooks         -- install the git hooks from tool/hooks/
+#   make screenshots   -- the README's pictures under doc/screenshot/, from
+#                         the current build, in a namespace of demo links
 #   make clean         -- remove build products
 #   make veryclean     -- clean, plus the build directories
 #   make distclean     -- veryclean, plus what the tooling here wrote
@@ -86,7 +88,7 @@
 # without it still runs the rest of `check` and the skip says what is missing.
 CLANG_OK  = command -v clang >/dev/null 2>&1
 
-.PHONY: clang deb-clean default-goal live-alpine ledger example deb apk apk-source apk-container all check check-ci build gui c-test claims installed-diff icons icon-check install-icons uninstall-icons FORCE shell packaging ascii size footprint rss rss-node bss live schema-bless install install-gui install-modem install-systemd install-openrc install-procd fuzz clean veryclean distclean uninstall style style-source style-tool style-docs registry bridge-test nm-c-test hooks linkage linkage-one live-container tde tde-container install-tde deb-tde help
+.PHONY: clang deb-clean default-goal live-alpine ledger example deb apk apk-source apk-container all check check-ci build gui c-test claims installed-diff icons icon-check install-icons uninstall-icons FORCE shell packaging ascii size footprint rss rss-node bss live schema-bless install install-gui install-modem install-systemd install-openrc install-procd fuzz clean veryclean distclean uninstall style style-source style-tool style-docs registry bridge-test nm-c-test hooks linkage linkage-one live-container tde tde-container install-tde deb-tde help screenshots
 
 all: build
 
@@ -1098,6 +1100,16 @@ from what is installed"; \
 	else \
 		echo "installed-diff: $$found packaged file(s), $$changed of them different"; \
 	fi
+
+# The README's two pictures (harmonization.md, *Show it*): `ncfg plan` as
+# SVG text and the Qt window as PNG, made by tool/screenshot.py from what is
+# built here, in a user, network, mount and UTS namespace of demo links, so
+# nothing of this machine is in either and no root is needed. Run it when
+# what they show changes visibly, not per build: each file is replaced.
+screenshots:
+	@$(MAKE) --no-print-directory -C c netcfgd ncfg
+	@$(MAKE) --no-print-directory -C gui
+	python3 tool/screenshot.py
 
 # The program icon, from one master.
 #
