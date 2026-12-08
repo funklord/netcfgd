@@ -856,7 +856,22 @@ int ncfg_service_backend_start(const ncfg_service_t *service, int kind, const ch
 	 * running. `backend_adopt.c` has the argument; what matters here is that
 	 * it is one call rather than a recovery written into four of the five
 	 * starts and missing from the rest.
+	 *
+	 * **Except a `login`'s FreeRADIUS gone from beside a live hostapd**
+	 * (10.954), which liveness calls the access point down: adopting the
+	 * hostapd would say `ok` over stations refused, so FreeRADIUS is started
+	 * alone, with the secret the hostapd already has.
 	 */
+	if ((ncfg_backend_kind_t)kind == NCFG_BACKEND_ACCESS_POINT &&
+	    ncfg_login_expected(run_dir, iface) && ncfg_login_running_pid(run_dir, iface) <= 0 &&
+	    access_point_answers(run_dir, iface)) {
+		const ncfg_access_point_t *point = access_point_on(service->document, iface);
+
+		if (point && point->security.kind == NCFG_SECURITY_LOGIN) {
+			return ncfg_login_start(run_dir, point, service->secrets, NULL, NULL, err,
+			    err_size);
+		}
+	}
 	if (!ncfg_service_backend_adopt(service, kind, iface, &adopted, err, err_size)) {
 		return 0;
 	}

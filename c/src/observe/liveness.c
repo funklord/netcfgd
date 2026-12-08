@@ -70,6 +70,7 @@
 #include "ncfg/base.h"
 #include "ncfg/dhcp.h"
 #include "ncfg/hostapd.h"
+#include "ncfg/login.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/process.h"
 #include "ncfg/service.h"
@@ -236,7 +237,14 @@ static pid_t pid_of_backend(const ncfg_observed_backend_t *backend, const char *
 			return ncfg_process_pid_by_marker(marker);
 		}
 		if (backend->kind == (int)NCFG_BACKEND_ACCESS_POINT) {
-			return ncfg_hostapd_running_pid(run_dir, backend->interface);
+			pid = ncfg_hostapd_running_pid(run_dir, backend->interface);
+			/* A `login`'s is two processes (10.954): hostapd answering with
+			 * its FreeRADIUS gone refuses every station, so it is down. */
+			if (pid > 0 && ncfg_login_expected(run_dir, backend->interface) &&
+			    ncfg_login_running_pid(run_dir, backend->interface) <= 0) {
+				return 0;
+			}
+			return pid;
 		}
 		if (backend->kind == (int)NCFG_BACKEND_ROUTER_ADVERT) {
 			return ncfg_ra_running_pid(run_dir, backend->interface);

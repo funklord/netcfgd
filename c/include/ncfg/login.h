@@ -51,6 +51,14 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 pid_t ncfg_login_running_pid(const char *run, const char *device);
 
 /*
+ * 1 where the access point on `device` was started with a FreeRADIUS beside
+ * it and has not been stopped since: its `radiusd.conf` is there. Liveness
+ * reads it so that a FreeRADIUS which died under a live hostapd is the
+ * access point down, not stations refused while the plan says nothing.
+ */
+int ncfg_login_expected(const char *run, const char *device);
+
+/*
  * Write `point`'s FreeRADIUS configuration and certificate, then start it,
  * stopping one already serving the radio first so a changed certificate is
  * read. `program` NULL finds freeradius (or radiusd) on the PATH, `client`
@@ -62,7 +70,8 @@ int ncfg_login_start(const char *run, const ncfg_access_point_t *point,
     size_t err_size);
 
 /* Stop `device`'s FreeRADIUS, if one runs: TERM, three seconds, then KILL.
- * 1 when none is left. Its files stay, as hostapd's do until it is gone. */
+ * 1 when none is left, its `radiusd.conf` then removed; the certificate and
+ * the shared secret stay. */
 int ncfg_login_stop(const char *run, const char *device, char *err, size_t err_size);
 
 #endif

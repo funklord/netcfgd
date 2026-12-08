@@ -7145,16 +7145,24 @@ one stored PEM, the private key and the chain, so it is a secret leaf.
 - **FreeRADIUS's exit is the verdict on its start**: it forks once its port
   is bound and its certificate read, so a bad PEM is a failed apply with
   FreeRADIUS's words, not a silent child.
+- **A FreeRADIUS that dies under a live hostapd is the access point down.**
+  Every station would be refused while hostapd answered, so liveness asks
+  for both where `<radio>.login/radiusd.conf` says one was started (it is
+  removed once FreeRADIUS is stopped, so a later `psk` access point on the
+  radio is not held to it). The plan then starts the access point, and the
+  start brings FreeRADIUS back alone, with the secret hostapd already has
+  -- ahead of the adopt step, which would otherwise find the live hostapd
+  and call the start done.
 
 `hull-login` now runs from the document alone: `ncfg apply` starts
 FreeRADIUS on 18467 and hostapd asking it, every result above holds, a
-second plan has nothing to do, and a rotated certificate plans the restart.
+second plan has nothing to do, a rotated certificate plans the restart, and
+a FreeRADIUS killed under it is planned, started again and logged in
+through.
 
 **Not built yet:** the window offering `login` (it writes no security for
 a kind it does not know, which the compiler refuses by name -- nothing is
-lost, nothing is edited). A FreeRADIUS that dies while its hostapd lives is
-not observed: stations are refused until the access point is restarted.
-EAP-TLS by a fuzznet key (`ask login network key`) waits on the certificate
+lost, nothing is edited). EAP-TLS by a fuzznet key (`ask login network key`) waits on the certificate
 fuzznet's stage 4 binds to a key. PEAP's usual MSCHAPv2 needs an NT hash,
 which fuzznet keeps for nobody: such users go through an outside authority
 (`wifi.radius` at a site's own server) until the holder says otherwise.

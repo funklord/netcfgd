@@ -237,6 +237,29 @@ pid_t ncfg_login_running_pid(const char *run, const char *device)
 	return ncfg_process_pid_of(pid_file, dir);
 }
 
+/* `radiusd.conf` there says an access point on `device` was started with a
+ * FreeRADIUS beside it; taken away once that FreeRADIUS is gone. */
+static void forget_config(const char *run, const char *device)
+{
+	char dir[LOGIN_PATH_MAX];
+	char path[LOGIN_PATH_MAX];
+
+	if (ncfg_login_dir(run, device, dir, sizeof(dir)) &&
+	    ncfg_backend_join(path, sizeof(path), dir, "radiusd.conf", NULL, 0)) {
+		(void)unlink(path);
+	}
+}
+
+int ncfg_login_expected(const char *run, const char *device)
+{
+	char dir[LOGIN_PATH_MAX];
+	char path[LOGIN_PATH_MAX];
+
+	return ncfg_login_dir(run, device, dir, sizeof(dir)) &&
+	    ncfg_backend_join(path, sizeof(path), dir, "radiusd.conf", NULL, 0) &&
+	    access(path, F_OK) == 0;
+}
+
 int ncfg_login_stop(const char *run, const char *device, char *err, size_t err_size)
 {
 	char  dir[LOGIN_PATH_MAX];
@@ -244,6 +267,7 @@ int ncfg_login_stop(const char *run, const char *device, char *err, size_t err_s
 	int   waited = 0;
 
 	if (pid <= 0) {
+		forget_config(run, device);
 		return 1;
 	}
 	if (!ncfg_login_dir(run, device, dir, sizeof(dir))) {
@@ -271,6 +295,7 @@ int ncfg_login_stop(const char *run, const char *device, char *err, size_t err_s
 		(void)nanosleep(&step, NULL);
 		waited += LOGIN_STOP_STEP_MS;
 	}
+	forget_config(run, device);
 	return 1;
 }
 

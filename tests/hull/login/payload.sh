@@ -21,6 +21,8 @@
 #     `vlan=10` puts it in VLAN 10, which hostapd bridges into br-staff;
 #   - a second plan has nothing to do, and one after the certificate is
 #     rotated in the store names the restart;
+#   - a FreeRADIUS killed under a live hostapd is the access point down: the
+#     plan starts it, the apply brings FreeRADIUS back, a station logs in;
 #   - once `ncfg login remove` has taken the login away, the same password is
 #     refused: what the station is decided by is fuzznet's copy, live.
 #
@@ -128,7 +130,7 @@ say "ncfg apply rc=$?"
 say "  rendered: $(grep -E '^(ieee8021x|wpa_key_mgmt|auth_server_addr|auth_server_port|dynamic_vlan)=' "$work/run/hostapd/wlan0.conf" 2>/dev/null | tr '\n' ' ')"
 fr_pid=$(cat "$work/run/hostapd/wlan0.login/radiusd.pid" 2>/dev/null)
 [ -n "$fr_pid" ] && [ -d "/proc/$fr_pid" ] || fr_pid=
-say "  FreeRADIUS: ${fr_pid:+running, pid $fr_pid}${fr_pid:-not running}"
+say "  FreeRADIUS: $([ -n "$fr_pid" ] && echo "running, pid $fr_pid" || echo 'not running')"
 n=0
 until [ -S "$work/run/hostapd/wlan0" ] || [ "$n" -gt 100 ]; do
 	sleep 0.2
@@ -209,6 +211,27 @@ rotated=$(grep -c 'access_point.wifi.login.certificate' "$work/plan-rotated.log"
 say "after rotating the certificate, the plan names it $rotated time(s)"
 cp "$work/office-cert.old" "$work/etc/secrets/office-cert"
 
+# FreeRADIUS gone from under a live hostapd: every station would be refused,
+# so the access point is down, the plan says so, and an apply brings it back
+# with the secret hostapd already has.
+fr_pid=$(cat "$work/run/hostapd/wlan0.login/radiusd.pid" 2>/dev/null)
+[ -n "$fr_pid" ] && kill -KILL "$fr_pid" 2>/dev/null
+n=0
+while [ -n "$fr_pid" ] && [ -d "/proc/$fr_pid" ] && [ "$n" -lt 50 ]; do
+	sleep 0.1
+	n=$((n + 1))
+done
+"$build/ncfg" plan > "$work/plan-died.log" 2>&1
+died=$(grep -c 'backend.start wlan0' "$work/plan-died.log")
+"$build/ncfg" apply > "$work/apply-died.log" 2>&1
+back_pid=$(cat "$work/run/hostapd/wlan0.login/radiusd.pid" 2>/dev/null)
+[ -n "$back_pid" ] && [ -d "/proc/$back_pid" ] || back_pid=
+say "FreeRADIUS killed: the plan starts wlan0 $died time(s); after apply $([ -n "$back_pid" ] && echo "running, pid $back_pid" || echo 'not running')"
+station "wonderland" revived
+revived=$(S status | sed -n 's/^wpa_state=//p')
+say "  and a station logs in again: ${revived:-no state}"
+station_gone
+
 # Revocation: the login gone, the same password refused.
 L remove alice > "$work/remove.log" 2>&1
 remove_rc=$?
@@ -226,6 +249,9 @@ grep -q 'login:alice .*vlan=10' "$work/list.log" || { say "  the list does not s
 [ -n "$fr_pid" ] || { say "  netcfgd did not start FreeRADIUS"; failed=1; }
 [ "$again" -ge 1 ] || { say "  the second plan was not empty"; failed=1; }
 [ "$rotated" -ge 1 ] || { say "  a rotated certificate planned no restart"; failed=1; }
+[ "$died" -ge 1 ] || { say "  a dead FreeRADIUS planned nothing"; failed=1; }
+[ -n "$back_pid" ] || { say "  the apply did not bring FreeRADIUS back"; failed=1; }
+[ "$revived" = COMPLETED ] || { say "  no station could log in after it came back"; failed=1; }
 [ "$ap_up" -eq 1 ] || { say "  hostapd did not take the access point"; failed=1; }
 [ "$wrong" != COMPLETED ] || { say "  the control failed: the wrong password was let in"; failed=1; }
 [ "$rejected" -ge 1 ] || { say "  the control failed: no EAP failure for the wrong password"; failed=1; }
@@ -239,6 +265,8 @@ grep -q '"user":"alice"' "$work/clients.json" || { say "  the client list does n
 if [ "$failed" -ne 0 ]; then
 	sed 's/^/  apply: /' "$work/apply.log" | tail -6 >> "$out"
 	sed 's/^/  plan: /' "$work/plan-again.log" | head -8 >> "$out"
+	grep -v '^netcfgd: \[observe\]' "$work/apply-died.log" 2>/dev/null | tail -6 |
+		sed 's/^/  apply after the kill: /' >> "$out"
 	tail -8 "$work/run/hostapd/wlan0.login/radius.log" 2>/dev/null | sed 's/^/  freeradius: /' >> "$out"
 	tail -4 "$work/run/hostapd/wlan0.login/start.log" 2>/dev/null | sed 's/^/  start: /' >> "$out"
 	grep -E 'EAP|CTRL-EVENT' "$work/sta-right.log" | tail -6 | sed 's/^/  sta: /' >> "$out"
