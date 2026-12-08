@@ -1309,10 +1309,10 @@
 # A network where each person logs in with their own account
 # (WPA2-Enterprise and WPA3-Enterprise both): the access point asks a RADIUS
 # server, which holds the users and the certificate the logins are made
-# against. netcfgd runs no RADIUS server and keeps no users; `server` is the
-# address of one somebody else runs, and `secret` the secret that server
-# knows this access point by, from the store like any passphrase. `port`
-# defaults to 1812.
+# against. With `radius`, the server is one somebody else runs: `server` is
+# its address, and `secret` the secret it knows this access point by, from
+# the store like any passphrase. `port` defaults to 1812. (`login`, below,
+# is the other way: the users are the estate's own.)
 #
 # The `radius` block is this machine's own and is never shared across an
 # estate: each machine offering the network says where it asks. One that is
@@ -1348,6 +1348,25 @@
 #			server = "192.0.2.5"
 #			secret = "@secret:office-radius"
 #			vlan "10" { bridge = "br-staff" }
+#		}
+#	}
+#}
+#
+# Or the users are this estate's own, kept by fuzznet on every host and
+# decided through a partition: `ncfg login add alice vlan=10` and `ncfg login
+# password alice` make one. netcfgd runs FreeRADIUS beside hostapd (install
+# the freeradius package), which ends each station's TLS here with
+# `certificate` -- the private key and certificate chain in one PEM, from the
+# store -- and asks netcfgd's node whether the name and password are good.
+# Stations log in by EAP-TTLS with PAP inside, and check the certificate
+# against the CA that signed it. `vlan` blocks work as they do in `radius`,
+# taking a login's `vlan=N`.
+
+#access_point "Office" {
+#	device = "wlan0"
+#	wifi {
+#		login {
+#			certificate = "@secret:office-cert"
 #		}
 #	}
 #}

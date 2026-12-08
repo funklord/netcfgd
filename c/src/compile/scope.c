@@ -317,6 +317,9 @@ static const struct {
 	 * rather than offering it open.
 	 */
 	{ NCFG_BLOCK_ACCESS_POINT, "wifi.radius", NCFG_SCOPE_HOST_PRIVATE },
+	/* A `login` (10.954) for the same reason, and its certificate is this
+	 * host's, which no other host should present. */
+	{ NCFG_BLOCK_ACCESS_POINT, "wifi.login", NCFG_SCOPE_HOST_PRIVATE },
 
 	/* A `mesh`'s `device`, for the access point's reason. */
 	{ NCFG_BLOCK_MESH, "device", NCFG_SCOPE_HOST_PRIVATE }

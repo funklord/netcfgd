@@ -1531,6 +1531,50 @@ static void access_point_cases(void)
 	    "\twifi { radius { server = \"192.0.2.5\"\n secret = \"@secret:r\" } }\n}\n",
 	    "fast roaming", "  and fast roaming, which this build gives PSK networks only");
 
+	/* 10.954: an access point whose logins FreeRADIUS on this host takes and
+	 * fuzznet decides -- a certificate and VLANs, no server of its own. */
+	document = compiles("device br-staff {\n\tbridge { }\n}\n"
+	    "access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { login {\n certificate = \"@secret:office-cert\"\n"
+	    " vlan \"10\" { bridge = \"br-staff\" }\n } }\n}\n",
+	    "an access point taking logins on this host compiles");
+	if (document) {
+		const ncfg_security_t *security = &document->access_points[0].security;
+
+		check(security->kind == NCFG_SECURITY_LOGIN, "  as a login access point");
+		check(security->radius.certificate.name &&
+		        strcmp(security->radius.certificate.name, "office-cert") == 0 &&
+		        !security->radius.server && !security->radius.secret.name,
+		    "  its certificate a reference to the store, and no server of its own");
+		check(security->radius.vlan_count == 1u && security->radius.vlans[0].id == 10,
+		    "  and its VLAN kept");
+		check(ncfg_login_port("wlan0") == 18467u, "  on FreeRADIUS port 18467 for wlan0");
+		ncfg_document_free(document);
+	}
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n\twifi { login { } }\n}\n",
+	    "needs `certificate", "a login with no certificate is refused");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { login { certificate = \"/etc/cert.pem\" } }\n}\n", "@secret:",
+	    "  and a certificate written as a path, its key being in it");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { login {\n certificate = \"@secret:c\"\n server = \"192.0.2.5\" } }\n}\n",
+	    "is a `radius` block", "  and one naming a server, which is radius's");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi {\n login { certificate = \"@secret:c\" }\n radius { server = \"192.0.2.5\"\n "
+	    "secret = \"@secret:r\" } }\n}\n", "one kind of security",
+	    "  and one beside a radius block");
+	refuses("network \"Office\" {\n\twifi { login { certificate = \"@secret:c\" } }\n}\n",
+	    "belongs to an `access_point`", "  and on a network joined rather than offered");
+	refuses("device br-staff {\n\tbridge { }\n}\n"
+	    "access_point \"Office\" {\n\tdevice = \"wlan0\"\n\twifi { login {\n "
+	    "certificate = \"@secret:c\"\n vlan \"10\" { bridge = \"br-staf\" }\n } }\n}\n",
+	    "does not declare as a bridge", "  and one sending a VLAN to an undeclared bridge");
+	refuses("access_point \"A\" {\n\tdevice = \"wlan38\"\n"
+	    "\twifi { login { certificate = \"@secret:c\" } }\n}\n"
+	    "access_point \"B\" {\n\tdevice = \"wlan52\"\n"
+	    "\twifi { login { certificate = \"@secret:c\" } }\n}\n", "the same port, 18858",
+	    "  and two whose radios give FreeRADIUS one port");
+
 	/* 10.950: the VLANs a RADIUS server may send, each to a bridge this
 	 * document declares, sorted, and every way of half-saying one refused. */
 #define VLAN_BRIDGE "device br-staff {\n\tbridge { }\n}\ndevice br-guest {\n\tbridge { }\n}\n"

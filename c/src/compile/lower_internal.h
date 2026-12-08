@@ -495,6 +495,10 @@ typedef struct {
 	 * was read whole. */
 	int                  radius_named;
 	int                  has_radius;
+	/* An access point's `login { ... }` (10.954), into `radius` as well:
+	 * the two cannot both be named. */
+	int                  login_named;
+	int                  has_login;
 	ncfg_radius_config_t radius;
 } ncfg_wifi_keys_t;
 

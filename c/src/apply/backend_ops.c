@@ -85,6 +85,7 @@
 #include "ncfg/buf.h"
 #include "ncfg/dhcp.h"
 #include "ncfg/hostapd.h"
+#include "ncfg/login.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/process.h"
 #include "ncfg/observed.h"
@@ -409,6 +410,12 @@ static int start_access_point(const ncfg_service_t *service, const char *run_dir
 			local.high_throughput = 1;
 			local.widths = radio->widths;
 		}
+	}
+	/* A `login`'s FreeRADIUS first (10.954): hostapd asks it at the first
+	 * station, and one that is not there yet refuses that station. */
+	if (access_point->security.kind == NCFG_SECURITY_LOGIN &&
+	    !ncfg_login_start(run_dir, access_point, service->secrets, NULL, NULL, err, err_size)) {
+		return 0;
 	}
 	return ncfg_hostapd_start(run_dir, access_point, &local, service->secrets,
 	    service->hostapd_program, err, err_size);
@@ -1034,6 +1041,12 @@ static int stop_access_point(const char *run_dir, const char *device, int patien
 	if (!lingering &&
 	    ncfg_hostapd_pid_path(run_dir, device, path, sizeof(path), detail, sizeof(detail))) {
 		(void)unlink(path);
+	}
+	/* And a `login`'s FreeRADIUS, once nothing asks it (10.954); none is
+	 * there for any other access point, and that is success. */
+	if (!lingering && !ncfg_login_stop(run_dir, device, detail, sizeof(detail)) && ok) {
+		ok = 0;
+		ncfg_error_set(err, err_size, "%s", detail);
 	}
 	return ok;
 }

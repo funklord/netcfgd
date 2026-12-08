@@ -7108,13 +7108,56 @@ puts the station in VLAN 10 and `wlan0.10` in `br-staff`; and once `ncfg
 login remove` has run, the same password is refused. `c/tests/login.sh`
 holds the verbs and `radius`'s exits without a radio, in `make test`.
 
-**Not built yet:** netcfgd writing FreeRADIUS's configuration and running it
-from the document, as it runs hostapd -- the rig's hand-written file is what
-it will render. EAP-TLS by a fuzznet key (`ask login network key`) waits on
-the certificate fuzznet's stage 4 binds to a key. PEAP's usual
-MSCHAPv2 needs an NT hash, which fuzznet keeps for nobody: such users go
-through an outside authority (`wifi.radius` at a site's own server) until
-the holder says otherwise.
+**netcfgd runs that FreeRADIUS from the document**, as it runs hostapd:
+
+    access_point "Office" {
+    	device = "wlan0"
+    	wifi {
+    		login {
+    			certificate = "@secret:office-cert"
+    			vlan "10" { bridge = "br-staff" }
+    		}
+    	}
+    }
+
+`login` is a security kind of its own, beside `radius`, so a document says
+which it means and the window can tell them apart; it shares `radius`'s
+VLAN blocks and struct (`certificate` is its alone), and is host-private
+for the same reason, its certificate being this host's. The certificate is
+one stored PEM, the private key and the chain, so it is a secret leaf.
+
+- **Its lifetime is the access point's.** Started just before its hostapd
+  (`ncfg_login_start`), stopped just after (`stop_access_point`), so the
+  planner has no new object: every restart of the access point restarts
+  both. Its files are `<run>/hostapd/<radio>.login/`, 0700.
+- **The port is the radio's name**, FNV-1a into 18200 to 19199
+  (`ncfg_login_port`), so the document, a running hostapd and the plan agree
+  on it with no file between them; two radios meeting on one port are
+  refused by the compiler and the renderer, naming both.
+- **The shared secret is netcfgd's own**, 32 random bytes kept in
+  `<radio>.login-secret` (0600) across restarts, so a running hostapd's file
+  can be compared with it; it never enters the secret store.
+- **A rotated certificate is a restart.** The observation compares the PEM
+  FreeRADIUS was started with to the store's, and the plan names
+  `access_point.wifi.login.certificate`. The same arm named every kind's
+  secret `access_point.wifi.psk`; a RADIUS one is now
+  `access_point.wifi.radius.secret`.
+- **FreeRADIUS's exit is the verdict on its start**: it forks once its port
+  is bound and its certificate read, so a bad PEM is a failed apply with
+  FreeRADIUS's words, not a silent child.
+
+`hull-login` now runs from the document alone: `ncfg apply` starts
+FreeRADIUS on 18467 and hostapd asking it, every result above holds, a
+second plan has nothing to do, and a rotated certificate plans the restart.
+
+**Not built yet:** the window offering `login` (it writes no security for
+a kind it does not know, which the compiler refuses by name -- nothing is
+lost, nothing is edited). A FreeRADIUS that dies while its hostapd lives is
+not observed: stations are refused until the access point is restarted.
+EAP-TLS by a fuzznet key (`ask login network key`) waits on the certificate
+fuzznet's stage 4 binds to a key. PEAP's usual MSCHAPv2 needs an NT hash,
+which fuzznet keeps for nobody: such users go through an outside authority
+(`wifi.radius` at a site's own server) until the holder says otherwise.
 
 ## 10.953 Every hull rig conf boots hull's kernel with its own modules
 
@@ -7427,8 +7470,8 @@ finding, which the refusal above fixed and `lower_test` then passed.
 3. **A RADIUS server on the access point's own host, asking fuzznet**, so
    that RADIUS's MD5 never crosses a network (Blast-RADIUS, 2024) and no
    access point holds a user list. Built in 10.954 -- FreeRADIUS ends the
-   TLS there and `ncfg login radius` asks the node -- except netcfgd
-   rendering FreeRADIUS's configuration, which is next.
+   TLS there, `ncfg login radius` asks the node, and netcfgd runs that
+   FreeRADIUS from the access point's `login` block.
 
 ### What netcfgd needs from an authentication subsystem
 

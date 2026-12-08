@@ -8,6 +8,7 @@
  */
 #include "ncfg/hostapd.h"
 
+#include "ncfg/login.h"
 #include "ncfg/process.h"
 
 #include "../backend_internal.h"
@@ -219,7 +220,7 @@ int ncfg_hostapd_write_vlans(const char *dir, const ncfg_access_point_t *access_
 	char *text;
 	int   ok;
 
-	if (access_point->security.kind != NCFG_SECURITY_RADIUS ||
+	if (!ncfg_security_is_enterprise(&access_point->security) ||
 	    !access_point->security.radius.vlan_count) {
 		return 1;
 	}
@@ -249,6 +250,7 @@ int ncfg_hostapd_write_config(const char *run, const ncfg_access_point_t *access
 	char                *text;
 	char                 said[NCFG_ERROR_MAX];
 	int                  ok;
+	char                 login_secret[NCFG_LOGIN_SECRET_SIZE];
 
 	if (path_out && path_size > 0u) {
 		path_out[0] = '\0';
@@ -297,10 +299,19 @@ int ncfg_hostapd_write_config(const char *run, const ncfg_access_point_t *access
 		}
 	}
 
+	/* A `login`'s shared secret is netcfgd's own, kept beside the FreeRADIUS
+	 * it starts first (10.954), never the store's. */
+	login_secret[0] = '\0';
+	if (access_point->security.kind == NCFG_SECURITY_LOGIN &&
+	    !ncfg_login_secret(run, access_point->device, login_secret, err, err_size)) {
+		ncfg_secret_free(roaming_key);
+		return 0;
+	}
 	said[0] = '\0';
 	ok = ncfg_hostapd_config(access_point, local, dir,
-	    passphrase ? ncfg_secret_expose(passphrase) : NULL,
+	    passphrase ? ncfg_secret_expose(passphrase) : login_secret[0] ? login_secret : NULL,
 	    roaming_key ? ncfg_secret_expose(roaming_key) : NULL, &lines, NULL, said, sizeof(said));
+	explicit_bzero(login_secret, sizeof(login_secret));
 	ncfg_secret_free(roaming_key);
 	if (!ok) {
 		ncfg_secret_free(passphrase);

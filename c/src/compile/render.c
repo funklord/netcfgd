@@ -1172,6 +1172,14 @@ static void refuse_nameless_security(ncfg_unrenderable_t *missing, const char *s
 		    &security->radius.secret);
 		break;
 	}
+	case NCFG_SECURITY_LOGIN:
+		if (strcmp(scope, "access_point") != 0) {
+			ncfg_render_refuse(missing, scope, owner,
+			    "a `login`, which only an access point takes");
+		}
+		refuse_nameless_secret(missing, scope, owner, "a login `certificate`",
+		    &security->radius.certificate);
+		break;
 	default:
 		break;
 	}
@@ -1800,7 +1808,21 @@ static void refuse_unwritable_strings(const ncfg_document_t *document,
 		/* Its RADIUS VLANs (10.949), as the compiler insists: in order and
 		 * once each, an interface name the kernel takes, and each bridge
 		 * one this document declares. */
-		for (size_t at = 0; point->security.kind == NCFG_SECURITY_RADIUS &&
+		/* Two `login` radios on one FreeRADIUS port, as the compiler
+		 * refuses (10.954). */
+		for (size_t other = 0; point->security.kind == NCFG_SECURITY_LOGIN && point->device &&
+		    other < document->access_point_count; other++) {
+			const ncfg_access_point_t *them = &document->access_points[other];
+
+			if (them != point && them->security.kind == NCFG_SECURITY_LOGIN && them->device &&
+			    strcmp(them->device, point->device) != 0 &&
+			    ncfg_login_port(them->device) == ncfg_login_port(point->device)) {
+				ncfg_render_refuse(missing, "access_point", point->id,
+				    "a `login` on `%s`, whose FreeRADIUS port `%s` takes as well",
+				    point->device, them->device);
+			}
+		}
+		for (size_t at = 0; ncfg_security_is_enterprise(&point->security) &&
 		    at < point->security.radius.vlan_count; at++) {
 			const ncfg_radius_vlan_t *vlan = &point->security.radius.vlans[at];
 			char                      name[64];

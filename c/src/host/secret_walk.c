@@ -188,6 +188,9 @@ static void note_security(references_t *refs, const char *what, const ncfg_secur
 	case NCFG_SECURITY_RADIUS:
 		notef(refs, &security->radius.secret, "%s (RADIUS secret)", what);
 		break;
+	case NCFG_SECURITY_LOGIN:
+		notef(refs, &security->radius.certificate, "%s (login certificate)", what);
+		break;
 	case NCFG_SECURITY_OPEN:
 	case NCFG_SECURITY_OWE:
 	default:

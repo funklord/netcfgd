@@ -185,7 +185,7 @@ void ncfg_plan_access_point(ncfg_builder_t *builder, const ncfg_interface_t *int
 			size_t                     vlan;
 
 			if (!point->device || strcmp(point->device, interface->name) != 0 ||
-			    point->security.kind != NCFG_SECURITY_RADIUS) {
+			    !ncfg_security_is_enterprise(&point->security)) {
 				continue;
 			}
 			for (vlan = 0; vlan < point->security.radius.vlan_count; vlan++) {
@@ -526,7 +526,7 @@ static void warn_hostapd_build(ncfg_builder_t *builder, const ncfg_access_point_
 			wanted = point->wds;
 			break;
 		default:
-			wanted = point->security.kind == NCFG_SECURITY_RADIUS;
+			wanted = ncfg_security_is_enterprise(&point->security);
 			break;
 		}
 		if (wanted && ncfg_observed_hostapd_lacks(builder->observed, needs[at].key)) {
@@ -714,6 +714,11 @@ static void channel_text(const ncfg_optint_t *channel, char *out, size_t out_siz
  */
 static void radius_wanted_text(const ncfg_access_point_t *point, char *out, size_t out_size)
 {
+	/* A `login`'s is the FreeRADIUS beside it, on its radio's port (10.954). */
+	if (point->security.kind == NCFG_SECURITY_LOGIN && point->device) {
+		(void)snprintf(out, out_size, "127.0.0.1 port %u", ncfg_login_port(point->device));
+		return;
+	}
 	if (point->security.kind != NCFG_SECURITY_RADIUS || !point->security.radius.server) {
 		(void)snprintf(out, out_size, "<absent>");
 		return;
@@ -995,7 +1000,7 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		 * bridge, added or removed, keeps its old home until a restart. */
 		field = "access_point.wifi.radius.vlan";
 		(void)snprintf(desired, sizeof(desired), "%zu VLAN(s)",
-		    point->security.kind == NCFG_SECURITY_RADIUS ? point->security.radius.vlan_count : 0u);
+		    ncfg_security_is_enterprise(&point->security) ? point->security.radius.vlan_count : 0u);
 		(void)snprintf(observed, sizeof(observed), "%s",
 		    started->radius_vlans ? "a different list" : "none");
 	} else if (strcmp(radius_wanted, radius_started) != 0) {
@@ -1014,8 +1019,13 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		 */
 		/* The roaming key is compared beside the passphrase and answered in
 		 * the same boolean, so the reason names both where there are two. */
-		field = point->roaming_key && point->fast_roaming ?
-		    "access_point.wifi.psk or roaming_key" : "access_point.wifi.psk";
+		/* And the field is the kind's own: a RADIUS network's shared
+		 * secret, or a login's certificate (10.954), not a passphrase. */
+		field = point->security.kind == NCFG_SECURITY_LOGIN ?
+		        "access_point.wifi.login.certificate" :
+		    point->security.kind == NCFG_SECURITY_RADIUS ? "access_point.wifi.radius.secret" :
+		    point->roaming_key && point->fast_roaming ?
+		        "access_point.wifi.psk or roaming_key" : "access_point.wifi.psk";
 		(void)snprintf(desired, sizeof(desired), "the secret store's");
 		(void)snprintf(observed, sizeof(observed), "what the access point was started with");
 	} else {

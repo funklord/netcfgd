@@ -180,6 +180,53 @@ static int keys_current(const char *run_dir, const ncfg_access_point_t *point,
 }
 
 /*
+ * A `login` access point's (10.954): hostapd's shared secret is still the one
+ * its FreeRADIUS was given, and the certificate that FreeRADIUS read at start
+ * is still the store's -- rotated in the store, it is a restart. Read, never
+ * made: an observation writes nothing.
+ */
+static int login_current(const char *run_dir, const ncfg_access_point_t *point,
+    const char *started, const ncfg_secret_resolver_t *secrets)
+{
+	char           path[NCFG_HOSTAPD_PATH_MAX];
+	char          *kept;
+	ncfg_secret_t *wanted;
+	int            same;
+
+	if ((size_t)snprintf(path, sizeof(path), "%s/hostapd/%s.login-secret", run_dir,
+	        point->device) >= sizeof(path)) {
+		return -1;
+	}
+	kept = observe_read_generated(path);
+	if (!kept) {
+		return 0;
+	}
+	same = strcmp(kept, started) == 0;
+	explicit_bzero(kept, strlen(kept));
+	free(kept);
+	if (!same) {
+		return 0;
+	}
+	if ((size_t)snprintf(path, sizeof(path), "%s/hostapd/%s.login/server.pem", run_dir,
+	        point->device) >= sizeof(path)) {
+		return -1;
+	}
+	wanted = ncfg_secret_resolve(secrets, &point->security.radius.certificate, NULL, NULL, 0);
+	if (!wanted) {
+		return -1;
+	}
+	kept = observe_read_generated(path);
+	same = kept && strlen(kept) == ncfg_secret_length(wanted) &&
+	    memcmp(kept, ncfg_secret_expose(wanted), ncfg_secret_length(wanted)) == 0;
+	if (kept) {
+		explicit_bzero(kept, strlen(kept));
+		free(kept);
+	}
+	ncfg_secret_free(wanted);
+	return same;
+}
+
+/*
  * Whether the passphrase hostapd was started with is the one the store holds,
  * and its `roaming_key` with it: both are secrets it read once.
  *
@@ -201,7 +248,7 @@ static void access_point_currency(ncfg_observed_backend_t *backend, const char *
 	int                        key;
 
 	if (!point || (point->security.kind != NCFG_SECURITY_PSK &&
-	    point->security.kind != NCFG_SECURITY_RADIUS)) {
+	    !ncfg_security_is_enterprise(&point->security))) {
 		return;
 	}
 	if (!ncfg_hostapd_config_path(run_dir, backend->interface, path, sizeof(path), NULL, 0)) {
@@ -216,7 +263,7 @@ static void access_point_currency(ncfg_observed_backend_t *backend, const char *
 	 * passphrase never compared -- an edit to it was never a restart. */
 	/* And a RADIUS network's shared secret (10.947), which it also read
 	 * once: a secret rotated on the server and in the store is a restart. */
-	if (point->security.kind == NCFG_SECURITY_RADIUS ?
+	if (ncfg_security_is_enterprise(&point->security) ?
 	    !observe_config_value(text, "auth_server_shared_secret", started, sizeof(started)) :
 	    (!observe_config_value(text, "wpa_passphrase", started, sizeof(started)) &&
 	    !observe_config_value(text, "sae_password", started, sizeof(started)))) {
@@ -228,6 +275,17 @@ static void access_point_currency(ncfg_observed_backend_t *backend, const char *
 	}
 	key = roaming_key_current(text, point, secrets);
 	free(text);
+	if (point->security.kind == NCFG_SECURITY_LOGIN) {
+		const int current = login_current(run_dir, point, started, secrets);
+
+		explicit_bzero(started, sizeof(started));
+		if (current < 0) {
+			return;
+		}
+		backend->secret_matches.has = 1;
+		backend->secret_matches.value = current;
+		return;
+	}
 	why[0] = '\0';
 	wanted = ncfg_secret_resolve(secrets, point->security.kind == NCFG_SECURITY_RADIUS ?
 	    &point->security.radius.secret : &point->security.psk.passphrase, NULL, why,

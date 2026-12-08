@@ -850,6 +850,21 @@ static void an_access_point_round_trips(void)
 		    "  and its server, port and secret's name survive a json round trip");
 		free(after);
 	}
+	round_trips("device br-staff {\n\tbridge { }\n}\naccess_point \"office\" {\n"
+	    "\tdevice = \"wlan0\"\n\twifi { login { certificate = \"@secret:office-cert\"; "
+	    "vlan \"10\" { bridge = \"br-staff\" } } }\n}\n",
+	    "an access point taking logins on this host round-trips (10.954)");
+	{
+		char *after = rendering_after_a_json_round_trip("device br-staff {\n\tbridge { }\n}\n"
+		    "access_point \"office\" {\n\tdevice = \"wlan0\"\n\twifi { login { "
+		    "certificate = \"@secret:office-cert\"; vlan \"10\" { bridge = \"br-staff\" } } }"
+		    "\n}\n");
+
+		check(after && holds(after, "login {") && holds(after, "@secret:office-cert") &&
+		        holds(after, "vlan \"10\"") && !holds(after, "radius"),
+		    "  and its certificate and VLAN survive a json round trip, still a login");
+		free(after);
+	}
 	round_trips("access_point \"home\" {\n\tdevice = \"wlan0\"\n\twidth = 20\n"
 	    "\twifi { psk = \"@secret:ap\" }\n}\n", "a stated width round-trips");
 	round_trips("interface br0 {\n\tconfig = \"192.168.1.1/24\"\n\tdhcp_server {\n"

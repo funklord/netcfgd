@@ -1017,6 +1017,19 @@ static int ready(void *state, const ncfg_op_t *op, char *err, size_t err_size)
 				}
 				ncfg_secret_free(secret);
 			}
+			/* A `login`'s certificate, which FreeRADIUS is given before
+			 * hostapd starts (10.954). */
+			if (point->security.kind == NCFG_SECURITY_LOGIN) {
+				why[0] = '\0';
+				secret = ncfg_secret_resolve(service->secrets,
+				    &point->security.radius.certificate, NULL, why, sizeof(why));
+				if (!secret) {
+					ncfg_error_set(err, err_size, "access point `%s`: %s",
+					    point->id ? point->id : "", why);
+					return 0;
+				}
+				ncfg_secret_free(secret);
+			}
 			if (point->roaming_key && point->fast_roaming) {
 				why[0] = '\0';
 				secret = ncfg_secret_resolve(service->secrets, point->roaming_key, NULL, why,

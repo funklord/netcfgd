@@ -268,6 +268,14 @@ int ncfg_build_security(ncfg_lower_ctx_t *ctx, ncfg_wifi_keys_t *keys,
 		ncfg_wifi_keys_free(keys);
 		return 1;
 	}
+	if (keys->has_login) {
+		out->kind = NCFG_SECURITY_LOGIN;
+		out->radius = keys->radius;
+		memset(&keys->radius, 0, sizeof(keys->radius));
+		keys->has_login = 0;
+		ncfg_wifi_keys_free(keys);
+		return 1;
+	}
 	if (keys->has_radius) {
 		out->kind = NCFG_SECURITY_RADIUS;
 		out->radius = keys->radius;
@@ -568,6 +576,85 @@ static void lower_radius(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	keys->has_radius = 1;
 }
 
+/*
+ * An access point's `login { certificate = "@secret:NAME"; vlan "N" { ... } }`
+ * (10.954): each station logs in by 802.1X, FreeRADIUS on this host ends the
+ * TLS with `certificate`, and fuzznet's estate logins decide. No server, port
+ * or secret, which are netcfgd's own on loopback.
+ */
+static void lower_login(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
+    ncfg_wifi_keys_t *keys)
+{
+	ncfg_radius_config_t login;
+	size_t               at;
+	int                  broken = 0;
+
+	memset(&login, 0, sizeof(login));
+	for (at = 0; at < block->items.count; at++) {
+		const ncfg_ast_item_t       *item = block->items.at[at];
+		const ncfg_ast_assignment_t *assignment;
+
+		if (item->kind == NCFG_AST_ITEM_BLOCK &&
+		    strcmp(item->as.block.head, "vlan") == 0) {
+			broken |= !lower_radius_vlan(ctx, &item->as.block, &login);
+			continue;
+		}
+		if (item->kind == NCFG_AST_ITEM_BLOCK) {
+			ncfg_diag(ctx, item->as.block.span, "`%s` is not valid inside `login`",
+			    item->as.block.head);
+			broken = 1;
+			continue;
+		}
+		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
+			continue;
+		}
+		assignment = &item->as.assignment;
+		if (strcmp(assignment->key, "certificate") == 0) {
+			ncfg_secret_ref_t certificate;
+
+			memset(&certificate, 0, sizeof(certificate));
+			if (!ncfg_as_secret(ctx, assignment->value, &certificate)) {
+				broken = 1;
+				continue;
+			}
+			free(login.certificate.name);
+			login.certificate = certificate;
+		} else if (strcmp(assignment->key, "server") == 0 ||
+		    strcmp(assignment->key, "port") == 0 || strcmp(assignment->key, "secret") == 0) {
+			ncfg_diag(ctx, assignment->span,
+			    "a `login` block has no `%s`: its RADIUS server is the FreeRADIUS netcfgd "
+			    "runs on this host. A server elsewhere is a `radius` block",
+			    assignment->key);
+			broken = 1;
+		} else {
+			ncfg_diag(ctx, assignment->span,
+			    "unknown login key `%s`: a `login` block has certificate and `vlan` blocks",
+			    assignment->key);
+			broken = 1;
+		}
+	}
+	if (!broken && !login.certificate.name) {
+		ncfg_diag(ctx, block->span,
+		    "a `login` block needs `certificate = \"@secret:NAME\"`: the private key and "
+		    "certificate chain, in one PEM, that stations check this access point by");
+		broken = 1;
+	}
+	if (!broken && keys->login_named) {
+		ncfg_diag(ctx, block->span, "a second `login` block: put its VLANs in the first");
+		broken = 1;
+	}
+	keys->login_named = 1;
+	if (broken) {
+		ncfg_radius_free(&login);
+		return;
+	}
+	if (login.vlan_count > 1u) {
+		qsort(login.vlans, login.vlan_count, sizeof(*login.vlans), vlan_order);
+	}
+	keys->radius = login;
+	keys->has_login = 1;
+}
+
 int ncfg_lower_wifi_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
     ncfg_wifi_network_t *network, ncfg_security_t *out)
 {
@@ -599,11 +686,14 @@ int ncfg_lower_wifi_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 				*network->roam = roam;
 			} else if (strcmp(item->as.block.head, "radius") == 0 && !network) {
 				lower_radius(ctx, &item->as.block, &keys);
-			} else if (strcmp(item->as.block.head, "radius") == 0) {
+			} else if (strcmp(item->as.block.head, "login") == 0 && !network) {
+				lower_login(ctx, &item->as.block, &keys);
+			} else if (strcmp(item->as.block.head, "radius") == 0 ||
+			    strcmp(item->as.block.head, "login") == 0) {
 				ncfg_diag(ctx, item->as.block.span,
-				    "`radius` belongs to an `access_point`: it names the server that checks "
-				    "the logins of the stations it serves. A network joined with a login "
-				    "says `eap` and `identity`");
+				    "`%s` belongs to an `access_point`: it says what checks the logins "
+				    "of the stations it serves. A network joined with a login says `eap` "
+				    "and `identity`", item->as.block.head);
 			} else {
 				ncfg_diag(ctx, item->as.block.span,
 				    "`%s` is not valid inside a network `wifi` block", item->as.block.head);
@@ -620,11 +710,11 @@ int ncfg_lower_wifi_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	 * meant, and the wrong guess is a network that either will not join or
 	 * joins with less protection than was asked for. */
 	chosen = (keys.has_psk ? 1 : 0) + (keys.has_eap ? 1 : 0) + (keys.open ? 1 : 0) +
-	    (keys.owe ? 1 : 0) + (keys.radius_named ? 1 : 0);
+	    (keys.owe ? 1 : 0) + (keys.radius_named ? 1 : 0) + (keys.login_named ? 1 : 0);
 	if (chosen > 1) {
 		ncfg_diag(ctx, block->span,
 		    "a network has one kind of security: exactly one of psk, eap, open, owe or, on "
-		    "an access point, radius");
+		    "an access point, radius or login");
 		ncfg_wifi_keys_free(&keys);
 		return 0;
 	}
@@ -654,7 +744,7 @@ int ncfg_lower_wifi_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 		return 0;
 	}
 	/* A `radius` block refused above has said why already. */
-	if (keys.radius_named && !keys.has_radius) {
+	if ((keys.radius_named && !keys.has_radius) || (keys.login_named && !keys.has_login)) {
 		ncfg_wifi_keys_free(&keys);
 		return 0;
 	}
@@ -2043,7 +2133,7 @@ int ncfg_lower_access_point(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *me
 	/* 10.949: hostapd names each VLAN's interface `<radio>.<id>`, and a
 	 * kernel name is 15 bytes; one that would not fit is refused here
 	 * rather than failing the start. */
-	if (access_point.security.kind == NCFG_SECURITY_RADIUS && access_point.device) {
+	if (ncfg_security_is_enterprise(&access_point.security) && access_point.device) {
 		const ncfg_radius_config_t *radius = &access_point.security.radius;
 
 		for (i = 0; i < radius->vlan_count; i++) {

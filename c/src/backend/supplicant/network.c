@@ -765,11 +765,13 @@ int ncfg_supplicant_settings(const ncfg_wifi_network_t *network,
 			built = eap_settings(&network->security.eap, resolver, out, err, err_size);
 			break;
 		case NCFG_SECURITY_RADIUS:
+		case NCFG_SECURITY_LOGIN:
 			/* An access point's security, which the compiler never gives a
 			 * station; refused rather than let `default` make it OWE, for a
 			 * document that reached here some other way. */
 			ncfg_error_set(err, err_size,
-			    "`radius` is an access point's security, and a station has none to join with");
+			    "`%s` is an access point's security, and a station has none to join with",
+			    network->security.kind == NCFG_SECURITY_LOGIN ? "login" : "radius");
 			built = 0;
 			break;
 		case NCFG_SECURITY_OWE:

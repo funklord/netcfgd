@@ -113,7 +113,7 @@ static const ncfg_enum_t eap_method_set = WORD_SET("eap method", eap_method_word
 static const char *const psk_proto_words[] = { "wpa2", "wpa3", "wpa2_wpa3" };
 static const ncfg_enum_t psk_proto_set = WORD_SET("wpa generation", psk_proto_words);
 
-static const char *const security_words[] = { "open", "psk", "eap", "owe", "radius" };
+static const char *const security_words[] = { "open", "psk", "eap", "owe", "radius", "login" };
 static const ncfg_enum_t security_set = WORD_SET("security type", security_words);
 
 static const char *const vlan_protocol_words[] = { "dot1q", "dot1ad" };
@@ -1219,6 +1219,18 @@ static const ncfg_field_t radius_fields[] = {
 };
 static const ncfg_type_t radius_security_type = TAGGED("radius access point", radius_fields,
     "type");
+/* `login`'s (10.954): no server, port or secret, which are netcfgd's own on
+ * this host, and the certificate FreeRADIUS proves the host with. */
+static const ncfg_field_t login_fields[] = {
+	{ .name = "certificate", .kind = NCFG_F_STRUCT, .flags = NCFG_FF_REQUIRED,
+	    .type = &secret_ref_type, .offset = offsetof(ncfg_radius_config_t, certificate) },
+	{ .name = "vlans", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &radius_vlan_type, .element_size = sizeof(ncfg_radius_vlan_t),
+	    .offset = offsetof(ncfg_radius_config_t, vlans),
+	    .count_offset = offsetof(ncfg_radius_config_t, vlan_count) }
+};
+static const ncfg_type_t login_security_type = TAGGED("login access point", login_fields,
+    "type");
 static const ncfg_type_t open_security_type = { "open network", NULL, 0, "type" };
 static const ncfg_type_t owe_security_type = { "owe network", NULL, 0, "type" };
 
@@ -1257,6 +1269,10 @@ static int security_read(const ncfg_json_doc_t *doc, uint32_t node, void *field,
 		type = &radius_security_type;
 		payload = &security->radius;
 		break;
+	case NCFG_SECURITY_LOGIN:
+		type = &login_security_type;
+		payload = &security->radius;
+		break;
 	case NCFG_SECURITY_OWE:
 		type = &owe_security_type;
 		payload = &security->kind;
@@ -1288,6 +1304,8 @@ static void security_write(ncfg_json_writer_t *writer, const void *field)
 		ncfg_type_write(&eap_security_type, writer, &security->eap);
 	} else if (security->kind == NCFG_SECURITY_RADIUS) {
 		ncfg_type_write(&radius_security_type, writer, &security->radius);
+	} else if (security->kind == NCFG_SECURITY_LOGIN) {
+		ncfg_type_write(&login_security_type, writer, &security->radius);
 	}
 	ncfg_json_write_object_end(writer);
 }
@@ -1298,7 +1316,10 @@ static void security_release(void *field)
 
 	ncfg_type_free(&psk_type, &security->psk);
 	ncfg_type_free(&eap_security_type, &security->eap);
-	ncfg_type_free(&radius_security_type, &security->radius);
+	/* One of the two, by kind: they share the struct and its VLAN list. */
+	ncfg_type_free(security->kind == NCFG_SECURITY_LOGIN ? &login_security_type
+	                                                     : &radius_security_type,
+	    &security->radius);
 }
 
 static const ncfg_custom_t security_custom = { security_read, security_write, NULL,

@@ -485,7 +485,11 @@ typedef enum {
 	/* An access point's only: WPA2/WPA3-Enterprise, each station's login
 	 * checked by the RADIUS server in `radius`. Never a station's -- a
 	 * station's 802.1X is `eap`, the other end of the same exchange. */
-	NCFG_SECURITY_RADIUS
+	NCFG_SECURITY_RADIUS,
+	/* An access point's only, the same exchange as `radius` with the server
+	 * on this host: netcfgd runs FreeRADIUS beside hostapd, which ends the
+	 * TLS here, and fuzznet's estate logins decide (10.954). */
+	NCFG_SECURITY_LOGIN
 } ncfg_security_kind_t;
 
 /* RADIUS's standard authentication port (RFC 2865). */
@@ -525,7 +529,12 @@ typedef struct {
 	 * says. Sorted by id. */
 	ncfg_radius_vlan_t *vlans;
 	size_t              vlan_count;
+	/* `login`'s alone (10.954), where `server`, `port` and `secret` are
+	 * netcfgd's own: the PEM FreeRADIUS proves this host with, its private
+	 * key and certificate chain in one stored secret. */
+	ncfg_secret_ref_t   certificate;
 } ncfg_radius_config_t;
+
 
 typedef struct {
 	int                  kind; /* ncfg_security_kind_t */
@@ -533,6 +542,17 @@ typedef struct {
 	ncfg_eap_config_t    eap;
 	ncfg_radius_config_t radius;
 } ncfg_security_t;
+
+/* 1 for an access point whose stations each log in by 802.1X, asking a
+ * RADIUS server: `radius`'s, or `login`'s on this host. */
+int ncfg_security_is_enterprise(const ncfg_security_t *security);
+
+/*
+ * The loopback port a `login` access point's FreeRADIUS answers on, from
+ * the radio's name alone, so a document, a running hostapd and the plan
+ * agree on it without a file between them: 18200 to 19199.
+ */
+unsigned ncfg_login_port(const char *device);
 
 /*
  * What an *observation* says when it cannot tell which of these it is.

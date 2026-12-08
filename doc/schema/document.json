@@ -4902,6 +4902,25 @@
           "aa:bb:cc:dd:ee:ff"
         ]
       }
+    },
+    {
+      "id": "staff",
+      "ssid": "7374616666",
+      "device": "wlan3",
+      "security": {
+        "type": "login",
+        "certificate": {
+          "provider": "file",
+          "name": "staff-cert"
+        },
+        "vlans": [
+          {
+            "id": 20,
+            "bridge": "br0"
+          }
+        ]
+      },
+      "hidden": false
     }
   ],
   "linksets": [

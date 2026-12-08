@@ -518,6 +518,48 @@ static void check_vlan_bridges(ncfg_lower_ctx_t *ctx, const deferred_t *points, 
 	}
 }
 
+/*
+ * Two `login` access points on radios whose names give one FreeRADIUS port
+ * (ncfg_login_port, 10.954): the second could not listen, and its stations
+ * would be asked about at the first's. A thousand ports make it rare, and
+ * the refusal says which names to change.
+ */
+static void check_login_ports(ncfg_lower_ctx_t *ctx, const deferred_t *points, size_t count)
+{
+	size_t at;
+	size_t one;
+
+	for (at = 0; at < count; at++) {
+		const ncfg_access_point_t *point = NULL;
+
+		for (one = 0; one < ctx->document->access_point_count; one++) {
+			if (ctx->document->access_points[one].id &&
+			    strcmp(ctx->document->access_points[one].id, points[at].name) == 0) {
+				point = &ctx->document->access_points[one];
+			}
+		}
+		if (!point || !point->device) {
+			continue;
+		}
+		for (one = 0; one < ctx->document->access_point_count; one++) {
+			const ncfg_access_point_t *other = &ctx->document->access_points[one];
+
+			if (other == point || other->security.kind != NCFG_SECURITY_LOGIN ||
+			    !other->device || strcmp(other->device, point->device) == 0 ||
+			    strcmp(other->device, point->device) > 0 ||
+			    ncfg_login_port(other->device) != ncfg_login_port(point->device)) {
+				continue;
+			}
+			ctx->source = points[at].source;
+			ncfg_diag(ctx, points[at].span,
+			    "access points `%s` and `%s` both take logins, and their radios `%s` and "
+			    "`%s` give FreeRADIUS the same port, %u: rename one radio",
+			    other->id, point->id, other->device, point->device,
+			    ncfg_login_port(point->device));
+		}
+	}
+}
+
 static void check_upnp(ncfg_lower_ctx_t *ctx)
 {
 	const ncfg_upnp_t *upnp = ctx->document->globals.upnp;
@@ -1048,6 +1090,8 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	 * the bridges they name, which are devices read anywhere in the file. */
 	deferred_t      *vlan_points = NULL;
 	size_t           vlan_point_count = 0;
+	deferred_t      *login_points = NULL;
+	size_t           login_point_count = 0;
 	/* Each access point naming a host list, resolved once every list has been
 	 * read (10.591). */
 	deferred_t      *referrers = NULL;
@@ -1249,7 +1293,11 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 				(void)remember(&ctx, &referrers, &referrer_count, access_point.id, NULL,
 				    block->block->span, block->source);
 			}
-			if (access_point.security.kind == NCFG_SECURITY_RADIUS &&
+			if (access_point.security.kind == NCFG_SECURITY_LOGIN) {
+				(void)remember(&ctx, &login_points, &login_point_count, access_point.id,
+				    NULL, block->block->span, block->source);
+			}
+			if (ncfg_security_is_enterprise(&access_point.security) &&
 			    access_point.security.radius.vlan_count) {
 				(void)remember(&ctx, &vlan_points, &vlan_point_count, access_point.id, NULL,
 				    block->block->span, block->source);
@@ -1477,12 +1525,14 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	check_upnp(&ctx);
 	check_shared_radio(&ctx, mesh_spans, mesh_span_count);
 	check_vlan_bridges(&ctx, vlan_points, vlan_point_count);
+	check_login_ports(&ctx, login_points, login_point_count);
 
 	deferred_free(memberships, membership_count);
 	deferred_free(shapers, shaper_count);
 	deferred_free(linksets, linkset_count);
 	deferred_free(mesh_spans, mesh_span_count);
 	deferred_free(vlan_points, vlan_point_count);
+	deferred_free(login_points, login_point_count);
 	deferred_free(referrers, referrer_count);
 	deferred_free(forwarders, forwarder_count);
 	deferred_free(blockers, blocker_count);

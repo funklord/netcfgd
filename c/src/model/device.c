@@ -317,6 +317,26 @@ const char *ncfg_access_point_key_mgmt(const ncfg_access_point_t *point)
 	return ncfg_security_key_mgmt(&point->security);
 }
 
+int ncfg_security_is_enterprise(const ncfg_security_t *security)
+{
+	return security && (security->kind == NCFG_SECURITY_RADIUS ||
+	    security->kind == NCFG_SECURITY_LOGIN);
+}
+
+/* FNV-1a over the name, into a thousand ports above 18200: clear of
+ * RADIUS's own 1812 and 1813 and of the ephemeral range. Two radios meeting
+ * on one port is refused by the compiler, which sees them all. */
+unsigned ncfg_login_port(const char *device)
+{
+	uint32_t hash = 2166136261u;
+
+	for (; device && *device; device++) {
+		hash ^= (unsigned char)*device;
+		hash *= 16777619u;
+	}
+	return 18200u + (unsigned)(hash % 1000u);
+}
+
 char *ncfg_access_point_vlans_text(const ncfg_access_point_t *point)
 {
 	size_t length = 1u;
@@ -324,7 +344,7 @@ char *ncfg_access_point_vlans_text(const ncfg_access_point_t *point)
 	char  *text;
 	char  *end;
 
-	if (!point || point->security.kind != NCFG_SECURITY_RADIUS) {
+	if (!point || !ncfg_security_is_enterprise(&point->security)) {
 		return calloc(1u, 1u);
 	}
 	/* Two ids of four digits, a dot, two spaces, a newline, a radio and a
@@ -385,6 +405,7 @@ const char *ncfg_security_key_mgmt(const ncfg_security_t *security)
 	/* WPA2-Enterprise and WPA3-Enterprise's both, so either kind of station
 	 * joins (10.947). */
 	case NCFG_SECURITY_RADIUS:
+	case NCFG_SECURITY_LOGIN:
 		return "WPA-EAP WPA-EAP-SHA256";
 	/* An open network has no key management, and an access point with a
 	 * client's `eap` is refused before anything is rendered -- `radius` is

@@ -56,6 +56,7 @@
 #include "ncfg/base.h"
 #include "ncfg/document.h"
 #include "ncfg/hostapd.h"
+#include "ncfg/login.h"
 #include "ncfg/observed.h"
 #include "ncfg/secrets.h"
 
@@ -981,6 +982,70 @@ static void a_radius_access_point_asks_its_server(void)
 	    "  and a secret that would end the line is refused");
 }
 
+/*
+ * An access point taking logins on this host (10.954): the same 802.1X
+ * authenticator, asking the FreeRADIUS beside it on loopback at its radio's
+ * port, with the secret the two were given -- and that FreeRADIUS's file,
+ * listening on loopback alone and asking `ncfg login radius`.
+ */
+static void a_login_access_point_asks_the_freeradius_beside_it(void)
+{
+	ncfg_access_point_t  point = point_of(NCFG_SECURITY_LOGIN, NCFG_PSK_PROTO_WPA2);
+	ncfg_hostapd_lines_t lines;
+	char                 port[16];
+	char                 err[NCFG_ERROR_MAX];
+	char                *text;
+	const char           secret[] =
+	    "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+	point.security.radius.certificate.name = (char *)(void *)"office-cert";
+	(void)snprintf(port, sizeof(port), "%u", ncfg_login_port("wlan0"));
+	if (rendered(&point, secret, &lines)) {
+		check_text(ncfg_hostapd_value_of(&lines, "ieee8021x"), "1",
+		    "a login access point is an 802.1X authenticator");
+		check_text(ncfg_hostapd_value_of(&lines, "wpa_key_mgmt"), "WPA-EAP WPA-EAP-SHA256",
+		    "  offering WPA2-Enterprise and WPA3-Enterprise both");
+		check_text(ncfg_hostapd_value_of(&lines, "auth_server_addr"), "127.0.0.1",
+		    "  asking on loopback");
+		check_text(ncfg_hostapd_value_of(&lines, "auth_server_port"), port,
+		    "  at its radio's own port");
+		check_text(ncfg_hostapd_value_of(&lines, "auth_server_shared_secret"), secret,
+		    "  with the secret it shares with that FreeRADIUS");
+		ncfg_hostapd_lines_free(&lines);
+	}
+	(void)refused(&point, NULL, NCFG_HOSTAPD_MISSING_PASSPHRASE,
+	    "  and with none, refused rather than started open");
+
+	err[0] = '\0';
+	text = ncfg_login_config_text(&point, "/run/netcfgd", "/run/netcfgd/hostapd/wlan0.login",
+	    secret, "/usr/bin/ncfg", err, sizeof(err));
+	check(text != NULL, "its FreeRADIUS configuration is written");
+	if (text) {
+		char listen[64];
+
+		(void)snprintf(listen, sizeof(listen), "ipaddr = 127.0.0.1\n\t\tport = %s\n", port);
+		check(strstr(text, listen) != NULL, "  listening on loopback at that port alone");
+		check(strstr(text, "client hostapd {\n\tipaddr = 127.0.0.1\n\tsecret = 001122") != NULL,
+		    "  knowing hostapd on loopback by the shared secret");
+		check(strstr(text, "certificate_file = /run/netcfgd/hostapd/wlan0.login/server.pem") &&
+		        strstr(text, "default_eap_type = ttls"),
+		    "  ending TTLS with the stored certificate");
+		check(strstr(text, "program = \"/usr/bin/env NCFG_RUN_DIR=/run/netcfgd /usr/bin/ncfg "
+		                   "login radius\"") != NULL,
+		    "  and asking `ncfg login radius`, with the daemon's run directory");
+		free(text);
+	}
+	text = ncfg_login_config_text(&point, "/run/net cfgd", "/run/x", secret, "/usr/bin/ncfg",
+	    err, sizeof(err));
+	check(text == NULL && strstr(err, "space"),
+	    "  and a run directory `exec` would split is refused, not written");
+	free(text);
+	text = ncfg_login_config_text(&point, "/run/netcfgd", "/run/x", "short", "/usr/bin/ncfg",
+	    err, sizeof(err));
+	check(text == NULL, "  as is a secret not of netcfgd's making");
+	free(text);
+}
+
 static void enterprise_is_refused_by_name(void)
 {
 	ncfg_access_point_t point = point_of(NCFG_SECURITY_EAP, NCFG_PSK_PROTO_WPA2);
@@ -1813,6 +1878,7 @@ int main(void)
 	a_regdom_is_advertised_as_well_as_recorded();
 	enterprise_is_refused_by_name();
 	a_radius_access_point_asks_its_server();
+	a_login_access_point_asks_the_freeradius_beside_it();
 	a_passphrase_that_would_break_the_file_is_refused();
 	the_redacted_form_keeps_everything_that_is_not_the_secret();
 

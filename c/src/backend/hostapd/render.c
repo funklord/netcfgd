@@ -634,6 +634,7 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 		}
 		break;
 	case NCFG_SECURITY_RADIUS:
+	case NCFG_SECURITY_LOGIN:
 		/* WPA2/WPA3-Enterprise (10.947): hostapd is the authenticator only,
 		 * relaying each station's EAP to the server, which holds the users
 		 * and the certificate -- `eap_server` stays at its default, off.
@@ -650,17 +651,26 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 			    "the RADIUS secret contains a newline or NUL, which cannot go in a hostapd "
 			    "configuration file -- the file is one key per line");
 		}
-		(void)snprintf(port, sizeof(port), "%lld",
-		    (long long)(access_point->security.radius.port.has ?
-		        access_point->security.radius.port.value : NCFG_RADIUS_PORT));
+		/* A `login`'s server is the FreeRADIUS beside this hostapd, on the
+		 * radio's own loopback port, and `passphrase` the secret the two
+		 * were given at start (10.954). */
+		if (access_point->security.kind == NCFG_SECURITY_LOGIN) {
+			(void)snprintf(port, sizeof(port), "%u", ncfg_login_port(access_point->device));
+		} else {
+			(void)snprintf(port, sizeof(port), "%lld",
+			    (long long)(access_point->security.radius.port.has ?
+			        access_point->security.radius.port.value : NCFG_RADIUS_PORT));
+		}
 		/* Management frame protection offered, not required: WPA-EAP-SHA256
 		 * is WPA3-Enterprise's, and needs it, while a WPA2 station that has
 		 * none still joins by WPA-EAP. */
 		if (!add_line(out, "ieee8021x", "1", 0) || !add_line(out, "wpa", "2", 0) ||
 		    !add_line(out, "wpa_key_mgmt", ncfg_access_point_key_mgmt(access_point), 0) ||
 		    !add_line(out, "rsn_pairwise", "CCMP", 0) || !add_line(out, "ieee80211w", "1", 0) ||
-		    !add_line(out, "auth_server_addr", access_point->security.radius.server ?
-		        access_point->security.radius.server : "", 0) ||
+		    !add_line(out, "auth_server_addr",
+		        access_point->security.kind == NCFG_SECURITY_LOGIN ? "127.0.0.1" :
+		        access_point->security.radius.server ? access_point->security.radius.server :
+		        "", 0) ||
 		    !add_line(out, "auth_server_port", port, 0) ||
 		    !add_line(out, "auth_server_shared_secret", passphrase, 1)) {
 			ncfg_hostapd_lines_free(out);

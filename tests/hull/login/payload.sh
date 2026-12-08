@@ -7,24 +7,27 @@
 #           --exec--> ncfg login radius --> the daemon's fuzznet node
 #
 # netcfgd ends no TLS and speaks no EAP (0016); fuzznet keeps the logins and
-# decides (its sec 1737). FreeRADIUS's configuration is written here by hand:
-# netcfgd rendering it from the document is the next step, not this one.
+# decides (its sec 1737). netcfgd writes and starts that FreeRADIUS from the
+# access point's `login` block, beside the hostapd it starts.
 # What is asserted:
 #
 #   - `ncfg login add`, `password` and `list` keep a login in fuzznet, and
 #     `check` says what a station would get, for the wrong password and the
 #     right one -- the control and the reading without a radio;
 #   - a station with the wrong password is refused: something checks;
+#   - `ncfg apply` starts FreeRADIUS beside hostapd, which asks it on loopback;
 #   - with the right one it completes 802.1X, `ncfg wifi clients` names it
 #     `alice` -- the inner name, carried out of the tunnel -- and the login's
 #     `vlan=10` puts it in VLAN 10, which hostapd bridges into br-staff;
+#   - a second plan has nothing to do, and one after the certificate is
+#     rotated in the store names the restart;
 #   - once `ncfg login remove` has taken the login away, the same password is
 #     refused: what the station is decided by is fuzznet's copy, live.
 #
 # Always exits 0 and reports through /verdict/login, as the other rigs do.
 #
 # HOW IT STOPS: every wait is bounded (the radios at 5 s, the daemon at 5 s,
-# FreeRADIUS at 5 s, the access point at 20 s, each station at 30 s, the
+# the access point at 20 s, each station at 30 s, the
 # client list at 10 s), the steps are a fixed list, and the vm takes the
 # daemons with it.
 set -u
@@ -35,8 +38,7 @@ out=/verdict/login
 say() { echo "$*" >> "$out"; echo "login: $*"; }
 mount -t tmpfs -o size=64m tmpfs /tmp 2>/dev/null
 work=/tmp/login
-mkdir -p "$work/etc/secrets" "$work/run" "$work/sta" "$work/fr/certs" "$work/fr/log" \
-	"$work/fr/run"
+mkdir -p "$work/etc/secrets" "$work/run" "$work/sta"
 ip link set lo up
 
 build=/repo/c
@@ -56,9 +58,6 @@ while [ ! -e /sys/class/net/wlan1 ] && [ "$n" -lt 50 ]; do
 done
 [ -e /sys/class/net/wlan1 ] || { say "VERDICT bad: hwsim gave no second radio"; exit 0; }
 
-secret=s3cret-shared
-printf '%s' "$secret" > "$work/etc/secrets/office-radius"
-chmod 600 "$work/etc/secrets/office-radius"
 cat > "$work/etc/netcfgd.conf" <<'CONF'
 interface wlan0 {
 	config = "192.168.4.1/24"
@@ -76,10 +75,8 @@ access_point "office" {
 	device = "wlan0"
 	channel = 1
 	wifi {
-		radius {
-			server = "127.0.0.1"
-			port = 18120
-			secret = "@secret:office-radius"
+		login {
+			certificate = "@secret:office-cert"
 			vlan "10" { bridge = "br-staff" }
 		}
 	}
@@ -111,152 +108,27 @@ check_right=$?
 say "ncfg login check, wrong password: rc=$check_wrong $(tr '\n' ' ' < "$work/check-wrong.log")"
 say "ncfg login check, right password: rc=$check_right $(tr '\n' ' ' < "$work/check-right.log")"
 
-# FreeRADIUS, ending the TLS here. A throwaway CA and server certificate.
+# A throwaway CA and the server certificate FreeRADIUS proves this host with:
+# its key and chain in one PEM, stored as a secret is.
+cert() { # $1 the name the certificate carries, $2 the secret file
+	openssl req -newkey rsa:2048 -nodes -subj "/CN=$1" \
+		-keyout "$work/server.key" -out "$work/server.csr" >/dev/null 2>&1
+	openssl x509 -req -days 2 -in "$work/server.csr" -CA "$work/ca.pem" \
+		-CAkey "$work/ca.key" -CAcreateserial -out "$work/server.pem" >/dev/null 2>&1
+	cat "$work/server.key" "$work/server.pem" > "$2"
+	chmod 600 "$2"
+}
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=rig-ca \
-	-keyout "$work/fr/certs/ca.key" -out "$work/fr/certs/ca.pem" >/dev/null 2>&1
-openssl req -newkey rsa:2048 -nodes -subj /CN=radius.rig \
-	-keyout "$work/fr/certs/server.key" -out "$work/fr/certs/server.csr" >/dev/null 2>&1
-openssl x509 -req -days 2 -in "$work/fr/certs/server.csr" -CA "$work/fr/certs/ca.pem" \
-	-CAkey "$work/fr/certs/ca.key" -CAcreateserial -out "$work/fr/certs/server.pem" \
-	>/dev/null 2>&1
-[ -s "$work/fr/certs/server.pem" ] || say "  openssl made no server certificate"
-
-# `exec` gives its program only the request's attributes as its environment,
-# so the run directory a test uses is put back by a wrapper; a daemon at the
-# default /run/netcfgd needs none.
-cat > "$work/fr/ncfg-login" <<WRAP
-#!/bin/sh
-NCFG_RUN_DIR=$work/run exec $build/ncfg login radius
-WRAP
-chmod 755 "$work/fr/ncfg-login"
-
-# Written with WORK and SECRET as words, put in by sed after: the file is full
-# of FreeRADIUS's own ${...}, which a shell heredoc would expand.
-cat > "$work/fr/radiusd.conf" <<'CONF'
-prefix = /usr
-exec_prefix = /usr
-sysconfdir = /etc
-localstatedir = /var
-sbindir = /usr/sbin
-raddbdir = WORK/fr
-confdir = ${raddbdir}
-certdir = ${confdir}/certs
-logdir = WORK/fr/log
-run_dir = WORK/fr/run
-db_dir = ${raddbdir}
-libdir = /usr/lib/freeradius
-pidfile = ${run_dir}/radiusd.pid
-name = freeradius
-max_request_time = 30
-cleanup_delay = 5
-max_requests = 256
-hostname_lookups = no
-log {
-	destination = files
-	file = ${logdir}/radius.log
-	auth = yes
-}
-security {
-	allow_core_dumps = no
-	max_attributes = 200
-	reject_delay = 0
-	status_server = no
-}
-thread pool {
-	start_servers = 2
-	max_servers = 4
-	min_spare_servers = 1
-	max_spare_servers = 3
-	max_requests_per_server = 0
-}
-client localhost {
-	ipaddr = 127.0.0.1
-	secret = SECRET
-}
-modules {
-	eap {
-		default_eap_type = ttls
-		timer_expire = 60
-		ignore_unknown_eap_types = no
-		max_sessions = 64
-		tls-config tls-common {
-			private_key_file = ${certdir}/server.key
-			certificate_file = ${certdir}/server.pem
-			ca_file = ${certdir}/ca.pem
-			cipher_list = "DEFAULT"
-		}
-		ttls {
-			tls = tls-common
-			virtual_server = "inner-tunnel"
-		}
-	}
-	exec ncfg_login {
-		wait = yes
-		program = "WORK/fr/ncfg-login"
-		input_pairs = request
-		output_pairs = reply
-		shell_escape = yes
-	}
-}
-server default {
-	listen {
-		type = auth
-		ipaddr = 127.0.0.1
-		port = 18120
-	}
-	authorize {
-		eap {
-			ok = return
-		}
-	}
-	authenticate {
-		eap
-	}
-	post-auth {
-		update reply {
-			&User-Name := &session-state:User-Name
-			&Tunnel-Type += &session-state:Tunnel-Type[*]
-			&Tunnel-Medium-Type += &session-state:Tunnel-Medium-Type[*]
-			&Tunnel-Private-Group-Id += &session-state:Tunnel-Private-Group-Id[*]
-		}
-	}
-}
-server inner-tunnel {
-	authorize {
-		ncfg_login
-		if (ok || updated) {
-			update control {
-				&Auth-Type := Accept
-			}
-		}
-	}
-	authenticate {
-	}
-	post-auth {
-		update outer.session-state {
-			&User-Name := &request:User-Name
-			&Tunnel-Type += &reply:Tunnel-Type[*]
-			&Tunnel-Medium-Type += &reply:Tunnel-Medium-Type[*]
-			&Tunnel-Private-Group-Id += &reply:Tunnel-Private-Group-Id[*]
-		}
-	}
-}
-CONF
-sed -i "s|WORK|$work|g; s|SECRET|$secret|" "$work/fr/radiusd.conf"
-freeradius -XC -d "$work/fr" > "$work/fr/check.log" 2>&1
-fr_check=$?
-[ "$fr_check" -eq 0 ] || say "  FreeRADIUS refused its configuration: $(grep -iE 'error|fail' "$work/fr/check.log" | head -3 | tr '\n' ' ')"
-freeradius -X -d "$work/fr" > "$work/fr/debug.log" 2>&1 &
-n=0
-until grep -q 'Ready to process requests' "$work/fr/debug.log" 2>/dev/null || [ "$n" -gt 50 ]; do
-	sleep 0.1
-	n=$((n + 1))
-done
-grep -q 'Ready to process requests' "$work/fr/debug.log" && fr_up=1 || fr_up=0
-say "FreeRADIUS: $([ "$fr_up" -eq 1 ] && echo ready || echo 'never ready')"
+	-keyout "$work/ca.key" -out "$work/ca.pem" >/dev/null 2>&1
+cert radius.rig "$work/etc/secrets/office-cert"
+[ -s "$work/etc/secrets/office-cert" ] || say "  openssl made no server certificate"
 
 "$build/ncfg" apply > "$work/apply.log" 2>&1
 say "ncfg apply rc=$?"
+say "  rendered: $(grep -E '^(ieee8021x|wpa_key_mgmt|auth_server_addr|auth_server_port|dynamic_vlan)=' "$work/run/hostapd/wlan0.conf" 2>/dev/null | tr '\n' ' ')"
+fr_pid=$(cat "$work/run/hostapd/wlan0.login/radiusd.pid" 2>/dev/null)
+[ -n "$fr_pid" ] && [ -d "/proc/$fr_pid" ] || fr_pid=
+say "  FreeRADIUS: ${fr_pid:+running, pid $fr_pid}${fr_pid:-not running}"
 n=0
 until [ -S "$work/run/hostapd/wlan0" ] || [ "$n" -gt 100 ]; do
 	sleep 0.2
@@ -278,7 +150,7 @@ network={
 	identity="alice"
 	password="$1"
 	phase2="auth=PAP"
-	ca_cert="$work/fr/certs/ca.pem"
+	ca_cert="$work/ca.pem"
 }
 CONF
 	wpa_supplicant -B -P "$work/sta.pid" -i wlan1 -c "$work/sta.conf" -d -f "$work/sta-$2.log" \
@@ -325,6 +197,17 @@ vlan_id=$(hostapd_cli -p "$work/run/hostapd" -i wlan0 all_sta 2>/dev/null | sed 
 master=$(ip -o link show wlan0.10 2>/dev/null | sed -n 's/.* master \([^ ]*\) .*/\1/p')
 say "the station's VLAN: ${vlan_id:-none}; wlan0.10's bridge: ${master:-none}"
 station_gone
+"$build/ncfg" plan > "$work/plan-again.log" 2>&1
+again=$(grep -c '^nothing to do' "$work/plan-again.log")
+say "a second plan: $(grep -v '^netcfgd: \[observe\]' "$work/plan-again.log" | head -1)"
+# A certificate rotated in the store is a restart the plan names: FreeRADIUS
+# read the old one at start. Planned only.
+cp "$work/etc/secrets/office-cert" "$work/office-cert.old"
+cert radius2.rig "$work/etc/secrets/office-cert"
+"$build/ncfg" plan > "$work/plan-rotated.log" 2>&1
+rotated=$(grep -c 'access_point.wifi.login.certificate' "$work/plan-rotated.log")
+say "after rotating the certificate, the plan names it $rotated time(s)"
+cp "$work/office-cert.old" "$work/etc/secrets/office-cert"
 
 # Revocation: the login gone, the same password refused.
 L remove alice > "$work/remove.log" 2>&1
@@ -340,7 +223,9 @@ failed=0
 grep -q 'login:alice .*vlan=10' "$work/list.log" || { say "  the list does not show alice with vlan=10"; failed=1; }
 [ "$check_wrong" -ne 0 ] || { say "  ncfg login check admitted the wrong password"; failed=1; }
 [ "$check_right" -eq 0 ] || { say "  ncfg login check refused the right password"; failed=1; }
-[ "$fr_up" -eq 1 ] || { say "  FreeRADIUS did not come up"; failed=1; }
+[ -n "$fr_pid" ] || { say "  netcfgd did not start FreeRADIUS"; failed=1; }
+[ "$again" -ge 1 ] || { say "  the second plan was not empty"; failed=1; }
+[ "$rotated" -ge 1 ] || { say "  a rotated certificate planned no restart"; failed=1; }
 [ "$ap_up" -eq 1 ] || { say "  hostapd did not take the access point"; failed=1; }
 [ "$wrong" != COMPLETED ] || { say "  the control failed: the wrong password was let in"; failed=1; }
 [ "$rejected" -ge 1 ] || { say "  the control failed: no EAP failure for the wrong password"; failed=1; }
@@ -353,8 +238,9 @@ grep -q '"user":"alice"' "$work/clients.json" || { say "  the client list does n
 [ "$removed" != COMPLETED ] || { say "  a removed login was still let in"; failed=1; }
 if [ "$failed" -ne 0 ]; then
 	sed 's/^/  apply: /' "$work/apply.log" | tail -6 >> "$out"
-	grep -E 'ncfg_login|Login|reject|ERROR|Exec' "$work/fr/debug.log" | tail -14 |
-		sed 's/^/  freeradius: /' >> "$out"
+	sed 's/^/  plan: /' "$work/plan-again.log" | head -8 >> "$out"
+	tail -8 "$work/run/hostapd/wlan0.login/radius.log" 2>/dev/null | sed 's/^/  freeradius: /' >> "$out"
+	tail -4 "$work/run/hostapd/wlan0.login/start.log" 2>/dev/null | sed 's/^/  start: /' >> "$out"
 	grep -E 'EAP|CTRL-EVENT' "$work/sta-right.log" | tail -6 | sed 's/^/  sta: /' >> "$out"
 	sed 's/^/  json: /' "$work/clients.json" | head -3 >> "$out"
 	tail -5 "$work/daemon.log" | sed 's/^/  daemon: /' >> "$out"
