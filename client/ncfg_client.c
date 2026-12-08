@@ -2599,7 +2599,10 @@ static char *editable_stations(const ncfg_json_doc_t *doc, uint32_t acl)
  */
 static char *security_credential(const ncfg_json_doc_t *doc, uint32_t security)
 {
-	static const char *const keys[] = { "passphrase", "password", "private_key", "secret" };
+	/* `certificate` is a `login` access point's (10.954), whose PEM holds
+	 * the key FreeRADIUS proves the host with. */
+	static const char *const keys[] = { "passphrase", "password", "private_key", "secret",
+		"certificate" };
 
 	for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
 		char *spelled = reference_text(doc, ncfg_json_member(doc, security, keys[k]));

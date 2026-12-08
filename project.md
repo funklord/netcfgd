@@ -7160,9 +7160,13 @@ second plan has nothing to do, a rotated certificate plans the restart, and
 a FreeRADIUS killed under it is planned, started again and logged in
 through.
 
-**Not built yet:** the window offering `login` (it writes no security for
-a kind it does not know, which the compiler refuses by name -- nothing is
-lost, nothing is edited). EAP-TLS by a fuzznet key (`ask login network key`) waits on the certificate
+**The window offers it**: the access point dialog's *each person logs in --
+with this estate's logins*, the certificate row taking `@secret:NAME` only
+-- a PEM with a private key is stored with `ncfg secret set`, not typed into
+a line -- and the VLAN row shared with `radius`. A `login` access point
+loads, saves unchanged and compiles back to itself through the daemon.
+
+**Not built yet:** EAP-TLS by a fuzznet key (`ask login network key`) waits on the certificate
 fuzznet's stage 4 binds to a key. PEAP's usual MSCHAPv2 needs an NT hash,
 which fuzznet keeps for nobody: such users go through an outside authority
 (`wifi.radius` at a site's own server) until the holder says otherwise.

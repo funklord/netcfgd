@@ -103,6 +103,27 @@ int main(int argc, char **argv)
 		check(block.contains(QStringLiteral("\t\t\tport = 11812\n")), "  and a port it states");
 	}
 
+	/* 10.954: one taking the estate's logins -- its certificate's reference
+	 * and its VLANs, and no server, port or secret of its own. */
+	{
+		ncfg_access_point_config office;
+		office.id = QStringLiteral("Office");
+		office.device = QStringLiteral("wlan0");
+		office.security = QStringLiteral("login");
+		office.credential = QStringLiteral("@secret:office-cert");
+		office.radius_server = QStringLiteral("192.0.2.5");
+		office.radius_port = 11812;
+		office.radius_vlans = QStringLiteral("10=br-staff");
+		const QString block = ncfg_access_point_block(office);
+		check(block.contains(QStringLiteral("\t\tlogin {\n\t\t\tcertificate = "
+		                                    "\"@secret:office-cert\"\n"
+		                                    "\t\t\tvlan \"10\" { bridge = \"br-staff\" }\n")),
+		    "a login access point names its certificate's reference and its VLAN");
+		check(!block.contains(QStringLiteral("server")) && !block.contains(QStringLiteral("port")) &&
+		        !block.contains(QStringLiteral("radius")) && !block.contains(QStringLiteral("open")),
+		    "  and no server, port or RADIUS block, and is never written as open");
+	}
+
 	/* The station list, which is the half a save can silently empty. */
 	{
 		ncfg_access_point_config gated;

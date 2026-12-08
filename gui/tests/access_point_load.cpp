@@ -281,6 +281,50 @@ int main(int argc, char **argv)
 		stop(&radius_daemon);
 	}
 
+	/* 10.954: a login access point, read and saved unchanged through the
+	 * dialog -- its certificate's reference and VLAN carried. */
+	{
+		QTemporaryDir login_work;
+		QProcess      login_daemon;
+		const QString login_socket = start(&login_daemon, login_work.path(),
+		    QStringLiteral("global { control { root = \"any\" } }\n"
+		                   "interface wlan0 { config = \"192.168.50.1/24\" }\n"
+		                   "device br-staff { bridge { } }\n"
+		                   "interface br-staff { config = \"192.168.10.1/24\" }\n"),
+		    QStringLiteral("access_point \"Home\" {\n"
+		                   "\tdevice = \"wlan0\"\n\tchannel = 6\n"
+		                   "\twifi {\n\t\tlogin {\n\t\t\tcertificate = \"@secret:office-cert\"\n"
+		                   "\t\t\tvlan \"10\" { bridge = \"br-staff\" }\n\t\t}\n\t}\n}\n"));
+		ncfg_connection login;
+		if (login_socket.isEmpty() || !login.open(login_socket, &error)) {
+			fprintf(stderr, "access_point_load: the login daemon never started\n");
+			stop(&login_daemon);
+			return 1;
+		}
+		const QString login_before = compiled(login_work.path());
+		check(login_before.contains(QStringLiteral("\"login\"")) ? QStringLiteral("compiled")
+		                                                        : login_before,
+		    QStringLiteral("compiled"), "a login access point with a VLAN compiles");
+		QList<ncfg_access_point_config> login_points;
+		login.access_points(&login_points, &error);
+		const ncfg_access_point_config office = login_points.value(0);
+		check(QStringLiteral("%1|%2|%3").arg(office.security, office.credential,
+		          office.radius_vlans),
+		    QStringLiteral("login|@secret:office-cert|10=br-staff"),
+		    "  the window reads its kind, certificate and VLAN");
+		{
+			ncfg_access_point_dialog dialog(&login, office);
+			QMetaObject::invokeMethod(&dialog, "submit");
+			auto *note = dialog.findChild<QLabel *>(QStringLiteral("ap_note"));
+			check(!dialog.outcome().isEmpty() ? QStringLiteral("saved")
+			                                  : (note ? note->text() : QStringLiteral("<no note>")),
+			    QStringLiteral("saved"), "  and saves it unchanged");
+		}
+		check(compiled(login_work.path()), login_before,
+		    "  and compiles to the access point it was");
+		stop(&login_daemon);
+	}
+
 	fprintf(stderr, "access_point_load: %s\n", failures ? "FAILED" : "all checks passed");
 	return failures ? 1 : 0;
 }
