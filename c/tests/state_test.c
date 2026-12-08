@@ -1118,6 +1118,12 @@ static void what_a_written_file_is_readable_by(const char *dir)
 	}
 	(void)umask(kept);
 
+	/* 10.945: the guard against no path ran after the path was searched, so
+	 * a NULL crashed where it meant to be refused with a sentence. */
+	err[0] = '\0';
+	check(!ncfg_write_atomically(NULL, "x", 1u, 0600u, err, sizeof(err)) && err[0] != '\0',
+	    "a write with no path is refused, not a crash");
+
 	/*
 	 * **And the hazard `O_EXCL` is actually for.**
 	 *

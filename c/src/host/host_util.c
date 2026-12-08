@@ -120,7 +120,7 @@ int ncfg_host_write_atomically(const char *path, const void *bytes, size_t lengt
 	 * defect this naming exists for is two writers landing on one temporary.
 	 */
 	static unsigned long sequence;
-	const char *slash = strrchr(path, '/');
+	const char *slash;
 	char *directory;
 	char *temporary;
 	size_t temporary_size;
@@ -130,6 +130,9 @@ int ncfg_host_write_atomically(const char *path, const void *bytes, size_t lengt
 		ncfg_error_set(err, err_size, "a file was asked for with no name");
 		return 0;
 	}
+	/* After the guard: searching a NULL path first crashed where the guard
+	 * meant to answer with a sentence (cppcheck, 10.945). */
+	slash = strrchr(path, '/');
 	directory = slash ? strndup(path, (size_t)(slash - path)) : strdup(".");
 	if (!directory || !directory[0]) {
 		/* A path of `/x` has an empty parent, which is the root. */

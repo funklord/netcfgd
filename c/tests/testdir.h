@@ -48,10 +48,36 @@ static char testdir_path[256];
  * suite that carried on would run every following case against whatever the
  * empty path happens to mean, which is the working directory.
  */
+static inline void testdir_remove(const char *path);
+static inline void testdir_at_exit(void);
+/* The process that made it: a forked child that exits is not its owner. */
+static pid_t testdir_owner;
+
+/*
+ * **A second call makes a subdirectory of the first** (10.945). This was one
+ * global overwritten by each call, so `liveness_test` and `confirm_test`, which
+ * make a second directory for one case, then had their final `testdir_remove`
+ * refused as "not the directory this test made" -- and both directories stayed.
+ * About 970 had accumulated in `/tmp` when cppcheck's pass happened to count
+ * them. Under the first, one removal takes both.
+ */
 static inline const char *testdir_make(const char *what)
 {
 	const char *base = getenv("TMPDIR");
 
+	if (testdir_path[0]) {
+		static char inner[8][320];
+		static int  made;
+		char       *slot = inner[made % 8];
+
+		made++;
+		(void)snprintf(slot, sizeof(inner[0]), "%s/%s-%d", testdir_path, what, made);
+		if (mkdir(slot, 0700) != 0) {
+			printf("could not make a directory to work in under %s\n", testdir_path);
+			exit(1);
+		}
+		return slot;
+	}
 	if (!base || base[0] != '/') {
 		base = "/tmp";
 	}
@@ -60,6 +86,11 @@ static inline const char *testdir_make(const char *what)
 		printf("could not make a directory to work in under %s\n", base);
 		exit(1);
 	}
+	/* Removed at exit whether or not the test remembered to, which
+	 * `seen_test` did not. A test that crashes runs no handler and leaves
+	 * its directory; that one is a failure already. */
+	testdir_owner = getpid();
+	(void)atexit(testdir_at_exit);
 	return testdir_path;
 }
 
@@ -234,6 +265,28 @@ static inline void testdir_remove(const char *path)
 	}
 	testdir_remove_within(path, 0);
 	(void)rmdir(path);
+}
+
+/*
+ * **The cleanup's failure is the test's failure.** A directory still there at
+ * exit -- a removal refused, a file the remover could not take -- fails the
+ * binary, because the alternative was a green suite and a filling `/tmp`,
+ * which is what the global above produced for weeks (10.945).
+ */
+static inline void testdir_at_exit(void)
+{
+	/* Only where it was made: a child forked by a case and leaving through
+	 * `exit` would otherwise delete the directory under its parent. */
+	if (getpid() != testdir_owner || !testdir_path[0] || !testdir_exists(testdir_path)) {
+		return;
+	}
+	testdir_remove(testdir_path);
+	if (testdir_exists(testdir_path)) {
+		printf("left `%s` behind: something under it could not be removed\n",
+		    testdir_path);
+		fflush(stdout);
+		_exit(1);
+	}
 }
 
 /*

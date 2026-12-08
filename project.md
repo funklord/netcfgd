@@ -7050,6 +7050,36 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.945 cppcheck's first pass, and the scratch directories the C tests left
+
+The first `cppcheck` run on this tree (`--enable=warning,portability`
+over `c/src` and the client, 2026-12-08): 660 lines, 198 of them its own
+branch-limit notice. Of the eleven findings, one was a defect:
+
+- **`ncfg_host_write_atomically` searched its path before refusing a NULL
+  one**, so the guard meant to answer *a file was asked for with no name*
+  could only ever be reached after a crash. `state_test` now asks, and
+  segfaulted on the old code.
+- The rest are not: four uninitialised reads that are each written before
+  the only read (`rescue_main.c` `taken`, `reconcile_pass.c` `now`,
+  `reported.c` `canonical`, `nft.c` `network`); a pointer formed one past
+  an inner array before the bound is tested (`daemon_service.c`); a read
+  of a NUL-terminated name before its length bound (`multicall.c`); two it
+  could not parse. Recorded so the next pass does not triage them again.
+
+**The C tests had left about 970 directories in `/tmp`**, found by
+counting while cleaning up after the crash above: `netcfgd-c-seen`,
+`-liveness` and `-confirm`, one or two per run. `testdir.h` kept one
+global path, and `liveness_test` and `confirm_test` each call
+`testdir_make` a second time for one case -- so the final
+`testdir_remove` refused the first directory as not the one this test
+made, and nothing failed. `seen_test` never removed its own. Now a second
+call makes a subdirectory of the first, `testdir_make` registers an exit
+handler that removes the directory if the test did not, and **a directory
+still there at exit fails the binary** -- only in the process that made
+it, so a forked case leaving through `exit` cannot remove it under its
+parent.
+
 ## 10.944 A bridged radio with no `interface` block is raised, and told only what is true
 
 The next instance of 10.943's shape: an access point on `wlan0` with no
