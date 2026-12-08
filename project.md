@@ -7050,6 +7050,29 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.953 Every hull rig conf boots hull's kernel with its own modules
+
+hull c5362d1 built its vm kernel with `CONFIG_MAC80211_MESH`,
+`CONFIG_BRIDGE_VLAN_FILTERING` and an unsigned regulatory database, the three
+10.949 found missing. Rerun on that kernel, `hull-mesh` and `hull-width` pass
+as they were; `hull-steer` passed its first case and its `weak` case said
+*hwsim gave no third radio*.
+
+`steer/weak.conf` still laid the host's `/lib/modules` over the guest's --
+the volume 4ec23466 dropped from every rig, but only from files named
+`hull.conf`. On hull's 6.12.118 kernel the guest then holds only the host's
+6.12.107 modules, and `modprobe mac80211_hwsim` finds nothing. The six
+`regdom/wire*.conf` carried the same line, so on hull's kernel they could
+not load hwsim either; whether they failed that way between 4ec23466 and
+now was not measured. Seven files, the line gone; the
+one conf that keeps it is `takeover/openrc.conf`, which boots the host's
+kernel on purpose (`profile full`) and so needs the host's modules.
+
+Measured against hull c5362d1's build, `HULL=~/src/hull/build/gv3/hull`:
+`hull-mesh`, `hull-steer` (both cases), `hull-width`, `hull-regdom` (ten
+machines) and `hull-regdom-heard` (two) give VERDICT ok. `weak` is the
+control: it failed with the volume and passes without it.
+
 ## 10.952 The window edits a RADIUS access point
 
 The goal gap's M8 half of today's work: the access point dialog named a
@@ -7169,7 +7192,9 @@ inbox:
   certificates do not include the key Debian's `regulatory.db` is signed
   with.
 
-Until hull's kernel has both, those three cannot pass in a hull vm.
+hull c5362d1 gave its kernel both, and all three pass now (10.953) --
+`hull-steer` only once its second conf stopped laying the host's modules
+over the guest's.
 
 ## 10.948 A station says who logged in
 
@@ -7342,7 +7367,10 @@ finding, which the refusal above fixed and `lower_test` then passed.
 
 Stated as properties rather than as a design, so that fuzznet -- or
 whichever project hosts it -- can set them beside the needs of the others.
-Whether it is fuzznet's is the holder's question, raised there.
+**The holder settled where it lives, 2026-12-08: authentication belongs in
+fuzznet.** So item 3 above is built against fuzznet's subsystem once
+fuzznet has designed it, and not as a decider of netcfgd's own; which of
+property 7's two shapes it takes is fuzznet's to choose and say.
 
 1. **Principals, not only keys.** A subject is a person, who has many
    devices (fuzznet's sec 1550), or an outside account named by where it
