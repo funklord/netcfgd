@@ -7050,6 +7050,72 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.954 A Wi-Fi login decided by fuzznet
+
+Status:  settled 2026-12-08
+Decides: wifi-login-checker
+
+10.947's item 3, now that fuzznet has built the subsystem the holder placed
+there (fuzznet 9b3d1ecc, its sec 1737) and answered the two questions left to
+it (its inbox reply of 2026-12-08):
+
+- **Property 7, where the TLS ends: on the access point's own host.** One
+  question and one verdict cross fuzznet, never EAP message by message: ten
+  relayed round trips would sit inside hostapd's RADIUS timeout, and a
+  partition between access point and decider would fail the login outright.
+  The cost is a server certificate on each such host; fuzznet's keys signing
+  them is its stage 4.
+- **Property 5, the capability:** `fuzznet.auth/network` may answer for this
+  audience and `fuzznet.login/network` may log in to it; neither grants
+  anything on a host.
+
+**What ends the TLS is FreeRADIUS, not netcfgd and not hostapd.** 0016 keeps
+EAP and a TLS stack out of netcfgd for good, so the server has to be a
+distribution's. hostapd's own EAP server (the one 10.947's rig runs with
+`driver=none`) checks an inner password only against its `eap_user_file` or
+an sqlite table of the same rows -- the password itself, which fuzznet never
+keeps (it holds an Argon2id verifier). FreeRADIUS's `exec` module hands the
+inner name and password to a program and reads the verdict from its exit, so
+the check can be fuzznet's. Options rejected: relaying EAP to a decider
+(fuzznet's own rejection, above); a TLS stack in netcfgd (0016); hostapd's
+EAP server with a file netcfgd writes (needs the cleartext).
+
+**`ncfg login`** is fuzznet's verbs for the one audience, `network`, on the
+daemon's node -- whose user is the only one fuzznet answers, so root:
+
+    ncfg login add NAME [vlan=N]     set login network login:NAME vlan=N
+    ncfg login password NAME         set login-password login:NAME ...
+    ncfg login remove NAME           remove login, then login-password
+    ncfg login list                  list login network FROM, every page
+    ncfg login check NAME            ask login network password ... (a try)
+    ncfg login radius                the same, for FreeRADIUS's exec
+
+`NAME` without a colon is `login:NAME`, with one the principal as fuzznet
+spells it. `vlan=N` is the one attribute netcfgd gives a meaning, and
+`radius` turns it into RFC 3580's three tunnel attributes, which hostapd's
+`dynamic_vlan` reads (10.950). `radius` reads the name and password from
+the environment `exec` builds -- never argv, which every user can read --
+strips the quotes `shell_escape` adds, and exits 0, 1 or 2: `exec`'s ok,
+reject and fail. FreeRADIUS has to run as the node's user to reach it.
+
+**Measured in `hull-login`** (tests/hull/login): a station logging in by
+EAP-TTLS/PAP through netcfgd's access point, hostapd asking FreeRADIUS on
+loopback with a configuration the rig writes by hand. The wrong password
+is refused (two EAP failures) -- the control; the right one completes as
+WPA2-EAP-SHA256; `ncfg wifi clients` names `alice`, the inner name, carried
+out of the tunnel in the Access-Accept's User-Name; the login's `vlan=10`
+puts the station in VLAN 10 and `wlan0.10` in `br-staff`; and once `ncfg
+login remove` has run, the same password is refused. `c/tests/login.sh`
+holds the verbs and `radius`'s exits without a radio, in `make test`.
+
+**Not built yet:** netcfgd writing FreeRADIUS's configuration and running it
+from the document, as it runs hostapd -- the rig's hand-written file is what
+it will render. EAP-TLS by a fuzznet key (`ask login network key`) waits on
+the certificate fuzznet's stage 4 binds to a key. PEAP's usual
+MSCHAPv2 needs an NT hash, which fuzznet keeps for nobody: such users go
+through an outside authority (`wifi.radius` at a site's own server) until
+the holder says otherwise.
+
 ## 10.953 Every hull rig conf boots hull's kernel with its own modules
 
 hull c5362d1 built its vm kernel with `CONFIG_MAC80211_MESH`,
@@ -7358,10 +7424,11 @@ finding, which the refusal above fixed and `lower_test` then passed.
 2. **The zone from the server's answer**: hostapd's `dynamic_vlan` takes a
    VLAN from the Access-Accept, which netcfgd would map to a zone -- the
    narrow authority the holder set, exercised. Built in 10.950.
-3. **netcfgd as the RADIUS server hostapd asks on 127.0.0.1**, relaying over
-   fuzznet to whichever node this one's conf names -- or deciding itself --
-   so that RADIUS's MD5 never crosses a network (Blast-RADIUS, 2024) and no
-   access point holds a user list. That is where the subsystem below enters.
+3. **A RADIUS server on the access point's own host, asking fuzznet**, so
+   that RADIUS's MD5 never crosses a network (Blast-RADIUS, 2024) and no
+   access point holds a user list. Built in 10.954 -- FreeRADIUS ends the
+   TLS there and `ncfg login radius` asks the node -- except netcfgd
+   rendering FreeRADIUS's configuration, which is next.
 
 ### What netcfgd needs from an authentication subsystem
 

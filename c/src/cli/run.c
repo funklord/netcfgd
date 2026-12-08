@@ -2870,6 +2870,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	if (strcmp(command, "secret") == 0) {
 		return subcommand(ncfg_cli_secret, options, positional, count);
 	}
+	if (strcmp(command, "login") == 0) {
+		return subcommand(ncfg_cli_login, options, positional, count);
+	}
 	if (strcmp(command, "pair") == 0) {
 		return subcommand(ncfg_cli_pair, options, positional, count);
 	}
