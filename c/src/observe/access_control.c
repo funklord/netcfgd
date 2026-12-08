@@ -145,6 +145,19 @@ static ncfg_observed_access_point_t *started_with(const char *run_dir, const cha
 		out->eighty_mhz = strcmp(value, "1") == 0;
 		out->hundred_sixty_mhz = strcmp(value, "2") == 0;
 	}
+	/* 10.947: the RADIUS server, which hostapd reads once. */
+	if (observe_config_value(text, "auth_server_addr", value, sizeof(value))) {
+		out->radius_server = observe_dup(value);
+	}
+	if (observe_config_value(text, "auth_server_port", value, sizeof(value))) {
+		char *stop = NULL;
+		long  port = strtol(value, &stop, 10);
+
+		if (stop && stop != value && *stop == '\0' && port > 0 && port <= 65535) {
+			out->radius_port.has = 1;
+			out->radius_port.value = port;
+		}
+	}
 	free(text);
 	return out;
 }

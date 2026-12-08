@@ -7174,6 +7174,16 @@ needs, whether the access point asks a site's server or a netcfgd beside it:
   the access point. Its buffer grew from 64 to 256 bytes on the way, since
   neither a RADIUS secret nor an `sae_password` has the 63-byte limit, and
   one that did not fit was never compared.
+- **A moved server is a restart.** hostapd reads `auth_server_addr` and
+  `_port` once, and the planner restarts an access point only for what it
+  compares field by field -- which at first left out the server, so editing
+  it would have left hostapd asking the old one with nothing to say so. The
+  observation now reads both out of the running file and the planner
+  compares `ADDRESS port PORT`, the default port spelled on both sides;
+  `plan_access_point_test` fails without the arm, and `hull-radius` edits
+  the port and reads the restart in the plan. `auth_server_addr` joined the
+  hostapd keywords probed, so a hostapd built without RADIUS is warned
+  about rather than refusing the file at start.
 - **Scope: host-private** (`scope.c`, `wifi.radius`). The network is the
   estate's; where each machine offering it asks is that machine's own, which
   is the holder's *controlled by the conf of each node*. A node sent the

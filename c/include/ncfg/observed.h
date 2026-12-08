@@ -1173,6 +1173,12 @@ typedef struct {
 	int           hundred_sixty_mhz;
 	/* And 802.11ax (`ieee80211ax`, 10.600). */
 	int           high_efficiency;
+	/* The RADIUS server it asks (`auth_server_addr` and `_port`, 10.947),
+	 * NULL and absent where it asks none. hostapd reads them once, so a
+	 * document pointing at another server is a restart, and nothing else
+	 * here would notice: the key management and the secret are unchanged. */
+	char         *radius_server;
+	ncfg_optint_t radius_port;
 } ncfg_observed_access_point_t;
 
 /* Release one. See `ncfg_observed_access_control_free`. NULL is nothing. */

@@ -315,7 +315,7 @@ int ncfg_hostapd_write_config(const char *run, const ncfg_access_point_t *access
 
 const char *const ncfg_hostapd_optional_keys[NCFG_HOSTAPD_KEY_COUNT] = {
 	"sae_password", "mobility_domain", "bss_transition", "rrm_neighbor_report", "wds_sta",
-	"vht_oper_chwidth", "he_oper_chwidth"
+	"vht_oper_chwidth", "he_oper_chwidth", "auth_server_addr"
 };
 
 int ncfg_hostapd_program_keys(const char *path, unsigned *present)

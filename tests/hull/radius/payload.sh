@@ -17,7 +17,8 @@
 #   - the reading: a station with the right one completes 802.1X;
 #   - `ncfg wifi clients`, through the daemon's socket, names the user -- and
 #     names nobody for the refused station, whose identity was only a claim;
-#   - a second plan has nothing to do.
+#   - a second plan has nothing to do, and one after the server's port is
+#     edited names the restart.
 #
 # Always exits 0 and reports through /verdict/radius, as the other rigs do.
 #
@@ -179,7 +180,17 @@ sed 's/^/  | /' "$work/clients.txt" >> "$out"
 again=$(grep -c '^nothing to do' "$work/plan-again.log")
 say "a second plan: $(grep -v '^netcfgd: \[observe\]' "$work/plan-again.log" | head -1)"
 
+# The server is read once, so pointing the document at another port is a
+# restart the plan has to name (10.947) -- read out of the file hostapd was
+# started from. Planned only: applying it would take the station off.
+sed 's/port = 18120/port = 18121/' "$work/etc/netcfgd.conf" > "$work/etc/moved" &&
+	mv "$work/etc/moved" "$work/etc/netcfgd.conf"
+"$build/ncfg" plan > "$work/plan-moved.log" 2>&1
+moved=$(grep -c 'access_point.wifi.radius' "$work/plan-moved.log")
+say "after moving the server's port, the plan names it $moved time(s): $(grep -m1 'access_point.wifi.radius' "$work/plan-moved.log" | tr -s ' ')"
+
 failed=0
+[ "$moved" -ge 1 ] || { say "  a moved RADIUS server planned no restart"; failed=1; }
 [ "$rendered_secret" -eq 0 ] || { say "  the shared secret was not rendered from the store"; failed=1; }
 [ "$ap_up" -eq 1 ] || { say "  hostapd did not take the RADIUS access point"; failed=1; }
 [ "$wrong" != COMPLETED ] || { say "  the control failed: the wrong password was let in"; failed=1; }

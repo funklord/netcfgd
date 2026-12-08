@@ -406,6 +406,7 @@ enum {
 	NCFG_HOSTAPD_KEY_WDS,        /* wds_sta: four-address stations */
 	NCFG_HOSTAPD_KEY_VHT,        /* vht_oper_chwidth: CONFIG_IEEE80211AC */
 	NCFG_HOSTAPD_KEY_HE,         /* he_oper_chwidth: CONFIG_IEEE80211AX */
+	NCFG_HOSTAPD_KEY_RADIUS,     /* auth_server_addr: a RADIUS client, 10.947 */
 	NCFG_HOSTAPD_KEY_COUNT
 };
 extern const char *const ncfg_hostapd_optional_keys[NCFG_HOSTAPD_KEY_COUNT];

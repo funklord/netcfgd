@@ -1226,6 +1226,41 @@ static void isolating_stations_is_part_of_what_an_access_point_was_started_as(vo
 	planfix_release(plan, document, observed);
 }
 
+/*
+ * The RADIUS server is part of what hostapd was started as (10.947): read
+ * once, so pointing the document elsewhere restarts the access point, while
+ * the same server -- its default port written out in the file and left out
+ * of the document -- plans nothing, the control.
+ */
+#define RADIUS_POINT(server) \
+	POINT(",\"security\":{\"type\":\"radius\",\"server\":\"" server "\"," \
+	    "\"secret\":{\"name\":\"office-radius\"}}")
+#define RADIUS_STARTED(server) \
+	AS_WRITTEN ",\"key_mgmt\":\"WPA-EAP WPA-EAP-SHA256\",\"radius_server\":\"" server "\"," \
+	"\"radius_port\":1812"
+
+static void the_radius_server_is_part_of_what_an_access_point_was_started_as(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan(RADIO, RADIO_INTERFACE, "", RADIUS_POINT("192.0.2.5"),
+	    "\"links\":[" UP_LINK "]," RUNNING(STARTED_WITH(RADIUS_STARTED("192.0.2.9"))),
+	    &document, &observed);
+	const ncfg_action_t *stop = plan ? planfix_action(plan, "backend.stop") : NULL;
+
+	check(stop && stop->reason.field &&
+	    strcmp(stop->reason.field, "access_point.wifi.radius") == 0,
+	    "pointing an access point at another RADIUS server restarts it, and says why");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(RADIO, RADIO_INTERFACE, "", RADIUS_POINT("192.0.2.5"),
+	    "\"links\":[" UP_LINK "]," RUNNING(STARTED_WITH(RADIUS_STARTED("192.0.2.5"))),
+	    &document, &observed);
+	check(plan && !planfix_action(plan, "backend.stop"),
+	    "control: one started asking the same server, on the default port, is not restarted");
+	planfix_release(plan, document, observed);
+}
+
 /* Turning reports on is part of what hostapd was started as. */
 static void neighbour_reports_are_part_of_what_an_access_point_was_started_as(void)
 {
@@ -1715,6 +1750,7 @@ int main(void)
 	a_neighbour_list_held_as_wanted_is_converged();
 	neighbour_reports_are_part_of_what_an_access_point_was_started_as();
 	isolating_stations_is_part_of_what_an_access_point_was_started_as();
+	the_radius_server_is_part_of_what_an_access_point_was_started_as();
 	stations_are_steered_by_band_and_by_signal();
 	a_station_list_cut_short_is_said_to_be();
 	a_sibling_at_80_mhz_is_still_a_5_ghz_target();

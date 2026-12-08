@@ -479,7 +479,9 @@ static void warn_hostapd_build(ncfg_builder_t *builder, const ncfg_access_point_
 		{ "rrm_neighbor_report", "802.11k, for `neighbour_reports`",
 		    "remove `neighbour_reports`, or install a hostapd with 802.11k" },
 		{ "wds_sta", "four-address stations, for `wds`",
-		    "remove `wds`, or install a hostapd built with it" }
+		    "remove `wds`, or install a hostapd built with it" },
+		{ "auth_server_addr", "a RADIUS client, for a `radius` block (10.947)",
+		    "use `psk` or `owe`, or install a hostapd with RADIUS" }
 	};
 	const char *key_mgmt = ncfg_access_point_key_mgmt(point);
 	size_t      at;
@@ -503,8 +505,11 @@ static void warn_hostapd_build(ncfg_builder_t *builder, const ncfg_access_point_
 		case 3:
 			wanted = point->neighbour_reports;
 			break;
-		default:
+		case 4:
 			wanted = point->wds;
+			break;
+		default:
+			wanted = point->security.kind == NCFG_SECURITY_RADIUS;
 			break;
 		}
 		if (wanted && ncfg_observed_hostapd_lacks(builder->observed, needs[at].key)) {
@@ -684,6 +689,34 @@ static void channel_text(const ncfg_optint_t *channel, char *out, size_t out_siz
 	(void)snprintf(out, out_size, "%lld", (long long)channel->value);
 }
 
+/*
+ * The RADIUS server an access point asks, as `ADDRESS port PORT`, or
+ * `<absent>` (10.947). The document's side spells the default port, as the
+ * renderer writes it: a file saying 1812 and a document saying nothing are
+ * the same server, and comparing them as written would restart for ever.
+ */
+static void radius_wanted_text(const ncfg_access_point_t *point, char *out, size_t out_size)
+{
+	if (point->security.kind != NCFG_SECURITY_RADIUS || !point->security.radius.server) {
+		(void)snprintf(out, out_size, "<absent>");
+		return;
+	}
+	(void)snprintf(out, out_size, "%s port %lld", point->security.radius.server,
+	    (long long)(point->security.radius.port.has ? point->security.radius.port.value :
+	        NCFG_RADIUS_PORT));
+}
+
+static void radius_started_text(const ncfg_observed_access_point_t *started, char *out,
+    size_t out_size)
+{
+	if (!started->radius_server) {
+		(void)snprintf(out, out_size, "<absent>");
+		return;
+	}
+	(void)snprintf(out, out_size, "%s port %lld", started->radius_server,
+	    (long long)(started->radius_port.has ? started->radius_port.value : NCFG_RADIUS_PORT));
+}
+
 /* The regulatory domain as the renderer writes it, which is upper case. */
 static void regdom_text(const char *regdom, char *out, size_t out_size)
 {
@@ -731,6 +764,8 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 	char                                desired[NCFG_SSID_MAX_LEN * 2u + 1u];
 	char                                observed[NCFG_SSID_MAX_LEN * 2u + 1u];
 	char                                domain[NCFG_MOBILITY_DOMAIN_TEXT_MAX];
+	char                                radius_wanted[NCFG_SSID_MAX_LEN * 2u + 1u];
+	char                                radius_started[NCFG_SSID_MAX_LEN * 2u + 1u];
 	ncfg_channel_plan_t                 wanted;
 	ncfg_reason_t                       reason;
 
@@ -749,12 +784,14 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		ncfg_plan_warnf(builder->plan, device,
 		    "netcfgd has no record of what the access point running on %s was started "
 		    "with, so an edited `ssid`, `band`, `channel`, `security`, `hidden`, "
-		    "`isolate_stations`, `regdom` or fast roaming is not noticed and hostapd goes "
+		    "`isolate_stations`, `regdom`, RADIUS server or fast roaming is not noticed and hostapd goes "
 		    "on offering what it has: its station lists are the only part of the block that converges without "
 		    "being restarted",
 		    device);
 		return 0;
 	}
+	radius_wanted_text(point, radius_wanted, sizeof(radius_wanted));
+	radius_started_text(started, radius_started, sizeof(radius_started));
 
 	if (started->ssid.length != point->ssid.length ||
 	    memcmp(started->ssid.bytes, point->ssid.bytes, point->ssid.length) != 0) {
@@ -889,6 +926,13 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		field = "access_point.regdom";
 		regdom_text(point->regdom, desired, sizeof(desired));
 		regdom_text(started->regdom, observed, sizeof(observed));
+	} else if (strcmp(radius_wanted, radius_started) != 0) {
+		/* The RADIUS server, read once (10.947): pointed elsewhere, hostapd
+		 * goes on asking the old one, and neither the key management nor
+		 * the secret has changed to say so. */
+		field = "access_point.wifi.radius";
+		(void)snprintf(desired, sizeof(desired), "%s", radius_wanted);
+		(void)snprintf(observed, sizeof(observed), "%s", radius_started);
 	} else if (running->secret_matches.has && !running->secret_matches.value) {
 		/*
 		 * The value is not here and must not be. What the observation carries

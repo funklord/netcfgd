@@ -724,7 +724,9 @@
         "hidden": true,
         "regdom": "SE",
         "mobility_domain": "4f2a",
-        "wds": true
+        "wds": true,
+        "radius_server": "192.0.2.5",
+        "radius_port": 1812
       },
       "secret_matches": true
     }
