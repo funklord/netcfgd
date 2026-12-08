@@ -7050,6 +7050,20 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.946 A fuzznet answer that fails says how
+
+`ncfg_fuzznet_ask` reported four different failures as one sentence, *gave
+no answer that fits*: no line within the wait, the daemon hanging up, a
+line past the 4 KiB buffer, and one longer than the caller keeps. 10.937's
+open failure was read as a deadline because nothing could say otherwise.
+Each now has its own: *no answer within N ms*, *closed the connection
+without answering*, *answered with a line longer than N bytes*, and a
+failed `poll` with its errno. Messages only; nothing retries differently.
+
+Writing the checks found the test's *never answers* server hanging up after
+one `recv`: that case had tested a close, not a silence, and passed on its
+timing alone. It now waits for the client to leave.
+
 ## 10.945 cppcheck's first pass, and the scratch directories the C tests left
 
 The first `cppcheck` run on this tree (`--enable=warning,portability`
@@ -7329,6 +7343,14 @@ time. Nothing here touches DNS records, and the reading is a reply deadline
 missed under load -- **a candidate, not a conclusion**: the experiment that
 would settle it is the test under a load of 16 made on purpose (`stress -c`
 beside it), run until it fails or twenty times clean.
+
+**Run on 2026-12-08, twenty times clean** at a load of 15.5 to 15.8 (the
+machine's own, no `stress` needed), and two whole `make -C gui test` runs
+the same night passed it. That weakens the deadline reading without
+closing anything -- the full check had other daemons starting beside it,
+which twenty solo runs do not. What it did show is that the sentence could
+not tell a deadline from a hang-up from a line too long: 10.946 makes it
+say which, so the next failure answers this instead of reopening it.
 
 **What is left of 0284's yardstick, and whose it is.** Identity by
 authentication proper -- an access point that is an 802.1X authenticator, a

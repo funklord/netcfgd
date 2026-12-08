@@ -116,24 +116,37 @@ long ncfg_fuzznet_unescape(const char *text, size_t length, char *out, size_t ou
 
 /*
  * One line of the socket into `out`, from `buffer` (which holds `*have`
- * bytes read already). 1 with the line, its newline taken off; 0 where none
- * came within the wait, or it did not fit.
+ * bytes read already). 1 with the line, its newline taken off; otherwise 0,
+ * with `*cause` saying which way it failed (and `errno` intact for a wait
+ * that failed).
+ *
+ * **The four were one sentence** -- "gave no answer that fits" -- so a save
+ * that failed under load (project.md 10.937) could only be guessed at: a
+ * deadline missed, a daemon that hung up, and a line too long are different
+ * faults with different fixes (10.946).
  */
+enum read_cause { READ_OK, READ_TIMEOUT, READ_CLOSED, READ_TOO_LONG, READ_WAIT_FAILED };
+
 static int read_line(int fd, int wait_ms, char *buffer, size_t buffer_size, size_t *have,
-    char *out, size_t out_size)
+    char *out, size_t out_size, enum read_cause *cause)
 {
 	struct pollfd wait;
 	char         *end;
 
+	*cause = READ_OK;
 	while (!(end = memchr(buffer, '\n', *have))) {
 		ssize_t n;
+		int     ready;
 
 		if (*have + 1u >= buffer_size) {
+			*cause = READ_TOO_LONG;
 			return 0;
 		}
 		wait.fd = fd;
 		wait.events = POLLIN;
-		if (poll(&wait, 1, wait_ms) <= 0) {
+		ready = poll(&wait, 1, wait_ms);
+		if (ready <= 0) {
+			*cause = ready == 0 ? READ_TIMEOUT : READ_WAIT_FAILED;
 			return 0;
 		}
 		n = recv(fd, buffer + *have, buffer_size - 1u - *have, 0);
@@ -141,6 +154,7 @@ static int read_line(int fd, int wait_ms, char *buffer, size_t buffer_size, size
 			if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
 				continue;
 			}
+			*cause = READ_CLOSED;
 			return 0;
 		}
 		*have += (size_t)n;
@@ -149,6 +163,7 @@ static int read_line(int fd, int wait_ms, char *buffer, size_t buffer_size, size
 		const size_t length = (size_t)(end - buffer);
 
 		if (length >= out_size) {
+			*cause = READ_TOO_LONG;
 			return 0;
 		}
 		memcpy(out, buffer, length);
@@ -198,6 +213,7 @@ static int ask_noting_sent(const char *path, const char *line, char *reply, size
 	char               buffer[4096];
 	size_t             length;
 	size_t             have = 0;
+	enum read_cause    cause;
 	int                fd;
 
 	*silent = 1;
@@ -241,8 +257,19 @@ static int ask_noting_sent(const char *path, const char *line, char *reply, size
 		(void)close(fd);
 		return 0;
 	}
-	if (!read_line(fd, wait_ms, buffer, sizeof(buffer), &have, reply, reply_size)) {
-		say(why, why_size, "fuzznet at %s gave no answer that fits", path);
+	if (!read_line(fd, wait_ms, buffer, sizeof(buffer), &have, reply, reply_size, &cause)) {
+		if (cause == READ_TIMEOUT) {
+			say(why, why_size, "fuzznet at %s gave no answer within %d ms", path, wait_ms);
+		} else if (cause == READ_WAIT_FAILED) {
+			say(why, why_size, "waiting for fuzznet at %s failed: %s", path,
+			    strerror(errno));
+		} else if (cause == READ_CLOSED) {
+			say(why, why_size, "fuzznet at %s closed the connection without answering",
+			    path);
+		} else {
+			say(why, why_size, "fuzznet at %s answered with a line longer than %zu bytes",
+			    path, (reply_size < sizeof(buffer) ? reply_size : sizeof(buffer)) - 1u);
+		}
 		reply[0] = '\0';
 		(void)close(fd);
 		return 0;

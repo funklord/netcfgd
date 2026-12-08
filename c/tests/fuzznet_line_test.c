@@ -65,7 +65,7 @@ static void serve(int listener)
 	int at;
 
 	alarm(10);
-	for (at = 0; at < 3; at++) {
+	for (at = 0; at < 5; at++) {
 		char    line[256];
 		size_t  have = 0;
 		ssize_t n;
@@ -75,7 +75,7 @@ static void serve(int listener)
 			_exit(1);
 		}
 		/* To the newline, which the client may send apart from the line. */
-		while (at < 2 && have + 1u < sizeof(line) && !memchr(line, '\n', have) &&
+		while (at != 2 && have + 1u < sizeof(line) && !memchr(line, '\n', have) &&
 		    (n = recv(fd, line + have, sizeof(line) - 1u - have, 0)) > 0) {
 			have += (size_t)n;
 		}
@@ -89,11 +89,23 @@ static void serve(int listener)
 			(void)send(fd, "ok in ", 6u, MSG_NOSIGNAL);
 			usleep(50000);
 			(void)send(fd, "two\n", 4u, MSG_NOSIGNAL);
-		} else {
+		} else if (at == 2) {
 			char drain[64];
 
-			(void)recv(fd, drain, sizeof(drain), 0); /* until the client closes */
+			/* Until the client closes. One `recv` took the line and hung up,
+			 * so this case tested a close rather than a silence -- passing on
+			 * its timing alone until the message said which (10.946). */
+			while (recv(fd, drain, sizeof(drain), 0) > 0) {
+			}
+		} else if (at == 4) {
+			/* A line longer than any reply the client keeps (10.946). */
+			static char long_line[5001];
+
+			memset(long_line, 'a', 5000u);
+			long_line[5000] = '\n';
+			(void)send(fd, long_line, sizeof(long_line), MSG_NOSIGNAL);
 		}
+		/* And the fourth hangs up having read the line (10.946). */
 		close(fd);
 	}
 	_exit(0);
@@ -179,6 +191,17 @@ int main(void)
 	check(!ncfg_fuzznet_ask(path, "y", reply, sizeof(reply), 200, &silent, why, sizeof(why)) &&
 	        silent && ms_since(&start) < 2000,
 	    "a socket that never answers is given up on within the wait");
+	/* 10.946: the three ways an answer fails each say which. They were one
+	 * sentence, "gave no answer that fits", and a save failing under load
+	 * (10.937) could then only be guessed at. */
+	check(strstr(why, "gave no answer within 200 ms") != NULL,
+	    "  and says it waited, and for how long");
+	check(!ncfg_fuzznet_ask(path, "y", reply, sizeof(reply), 1000, &silent, why, sizeof(why)) &&
+	        strstr(why, "closed the connection without answering") != NULL,
+	    "a daemon that hangs up is said to have hung up");
+	check(!ncfg_fuzznet_ask(path, "y", reply, sizeof(reply), 1000, &silent, why, sizeof(why)) &&
+	        strstr(why, "answered with a line longer than") != NULL,
+	    "and a line too long to keep is said to be too long");
 	check(!ncfg_fuzznet_ask(gone, "y", reply, sizeof(reply), 200, &silent, why, sizeof(why)) &&
 	        silent && strstr(why, "not at") != NULL,
 	    "and none there is silence, said as such");
@@ -229,7 +252,7 @@ int main(void)
 	}
 
 	(void)waitpid(child, &status, 0);
-	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "the server served all three");
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "the server served all five");
 
 	/* Another node's events from a cursor (10.703): fuzznet's `events`, its
 	 * `NEXT FIRST ...` escaped inside the call's own `ok`, as
