@@ -572,7 +572,22 @@ void ncfg_plan_access_point_warn(ncfg_builder_t *builder)
 	for (i = 0; i < builder->desired->access_point_count; i++) {
 		const ncfg_access_point_t *point = &builder->desired->access_points[i];
 
+		const ncfg_device_t *radio;
+
 		if (!point->device || ncfg_plan_interface(builder->desired, point->device)) {
+			continue;
+		}
+		/* **A bridge's port is raised as one** (10.944), so "nothing brings
+		 * the radio up" was false of the LAN's radios -- the shape every
+		 * router has -- while hostapd, which starts from the `interface`
+		 * block alone, really is not started. Say only what is true. */
+		radio = ncfg_plan_device(builder->desired, point->device);
+		if (radio && radio->managed && radio->master) {
+			ncfg_plan_warnf(builder->plan, point->device,
+			    "access point `%s` runs on `%s`, which has no `interface` block: it is "
+			    "raised as a port of %s, and nothing starts hostapd on it. Adding "
+			    "`interface %s { }` is enough",
+			    point->id, point->device, radio->master, point->device);
 			continue;
 		}
 		ncfg_plan_warnf(builder->plan, point->device,

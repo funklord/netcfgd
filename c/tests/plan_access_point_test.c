@@ -229,6 +229,21 @@ static void an_access_point_on_a_device_with_no_interface_block_is_said(void)
 	check(plan && !planfix_warned(plan, "does not act on"),
 	    "and no longer hears that nothing starts, configures or restarts hostapd");
 	planfix_release(plan, document, observed);
+
+	/* 10.944: a radio in the LAN's bridge is raised as its port, so the
+	 * sentence says that and keeps only the half that is true. */
+	plan = planfix_plan("{\"name\":\"wlan0\",\"kind\":{\"kind\":\"physical\"},"
+	    "\"master\":\"br0\"},"
+	    "{\"name\":\"br0\",\"kind\":{\"kind\":\"bridge\",\"members\":[\"wlan0\"]}}",
+	    "", "", OPEN_POINT, "\"links\":[" DOWN_LINK "]", &document, &observed);
+	check(plan && !planfix_action(plan, "backend.start"),
+	    "a bridged radio with no `interface` block starts no hostapd either");
+	check(plan && planfix_warned(plan, "it is raised as a port of br0, and nothing starts "
+	    "hostapd on it"),
+	    "  and is told it is raised as the bridge's port, and that hostapd is not started");
+	check(plan && !planfix_warned(plan, "so nothing brings the radio up"),
+	    "  and not that nothing raises it");
+	planfix_release(plan, document, observed);
 }
 
 /* 0079: a daemon that dies as fast as netcfgd starts it produced 181 starts in

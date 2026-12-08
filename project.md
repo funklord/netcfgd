@@ -7050,6 +7050,17 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.944 A bridged radio with no `interface` block is raised, and told only what is true
+
+The next instance of 10.943's shape: an access point on `wlan0` with no
+`interface` block, and a station radio the same, were told *nothing brings
+the radio up* -- false where the radio is a bridge's port, which is how
+every router here holds its radios, since `ncfg_plan_device_up` raises a
+port. What is true is the other half: hostapd and the supplicant start from
+an `interface` block alone. Both sentences now say the radio is raised as
+the bridge's port and the daemon is not started; an unbridged radio keeps
+the old one. `plan_access_point_test` holds the bridged case to it.
+
 ## 10.942 The README shows the plan and the window: `make screenshots`
 
 From claude-guidelines' *Show it* rule (inbox 20261126T2151Z, 2026-11-26).

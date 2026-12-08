@@ -301,6 +301,16 @@ void ncfg_plan_radio_warn(ncfg_builder_t *builder)
 		if (!link || !link->wireless) {
 			continue;
 		}
+		/* A bridge's port is raised as one (10.944); the supplicant is still
+		 * started from the `interface` block alone. */
+		if (device->master) {
+			ncfg_plan_warnf(builder->plan, device->name,
+			    "`%s` is a radio with no `interface` block: it is raised as a port of "
+			    "%s, and nothing starts the supplicant that would join the configured "
+			    "networks on it. Adding `interface %s { }` is enough",
+			    device->name, device->master, device->name);
+			continue;
+		}
 		ncfg_plan_warnf(builder->plan, device->name,
 		    "`%s` is a radio with no `interface` block, so nothing brings it up and "
 		    "nothing starts the supplicant that would join the configured networks on "
