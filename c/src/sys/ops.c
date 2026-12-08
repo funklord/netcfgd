@@ -862,9 +862,11 @@ int ncfg_ops_set_bridge_attrs(ncfg_buf_t *out, uint32_t seq, uint32_t index,
 			put_u16(&data, IFLA_BR_PRIORITY, (uint16_t)number);
 		}
 	}
-	if (built) {
+	if (built && (attrs->vlan_filtering || attrs->send_vlan_filtering)) {
 		ncfg_wire_attr_put_u8(&data, IFLA_BR_VLAN_FILTERING,
 		    attrs->vlan_filtering ? 1u : 0u);
+	}
+	if (built) {
 		built = kind_data_request(out, seq, index, "bridge", &data, err, err_size);
 	}
 	ncfg_buf_free(&data);

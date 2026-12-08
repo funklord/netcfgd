@@ -195,6 +195,12 @@ int ncfg_kernel_build_altname(ncfg_buf_t *out, uint32_t seq, uint32_t index, con
  */
 int ncfg_kernel_build_bridge(ncfg_buf_t *out, uint32_t seq, uint32_t index,
     const ncfg_interface_kind_t *kind, char *err, size_t err_size);
+/* The same, saying whether the bridge filters VLANs now: where it does not
+ * and the document does not ask it to, the attribute is left out, which a
+ * kernel built without bridge VLAN filtering requires (10.949).
+ * `ncfg_kernel_build_bridge` is this with "it does", which sends it. */
+int ncfg_kernel_build_bridge_now(ncfg_buf_t *out, uint32_t seq, uint32_t index,
+    const ncfg_interface_kind_t *kind, int filtering_now, char *err, size_t err_size);
 
 /*
  * A bond's mode and monitoring interval.

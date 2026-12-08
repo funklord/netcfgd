@@ -652,6 +652,37 @@ static void check_bridge(const fixture_t *fixture)
 	check(u8_of(&data, IFLA_BR_VLAN_FILTERING, &found) == 1u && found,
 	    "and vlan filtering is on");
 	ncfg_buf_free(&message);
+
+	/* 10.949: a kernel built without bridge VLAN filtering refuses the
+	 * attribute whatever its value, so a bridge that does not filter and is
+	 * not asked to is sent none -- and one asked to filter still is, where
+	 * that refusal is the right answer. */
+	{
+		ncfg_interface_kind_t plain = *kind;
+
+		plain.bridge.vlan_filtering = 0;
+		ncfg_buf_init(&message, 0);
+		check(ncfg_kernel_build_bridge_now(&message, 7u, 11u, &plain, 0, err, sizeof(err)) &&
+		    kind_nest(&message, word, sizeof(word), &data),
+		    "a bridge that does not filter builds");
+		(void)u8_of(&data, IFLA_BR_VLAN_FILTERING, &found);
+		check(!found, "  and sends no vlan filtering, which some kernels refuse whole");
+		ncfg_buf_free(&message);
+
+		ncfg_buf_init(&message, 0);
+		check(ncfg_kernel_build_bridge_now(&message, 7u, 11u, &plain, 1, err, sizeof(err)) &&
+		    kind_nest(&message, word, sizeof(word), &data) &&
+		    u8_of(&data, IFLA_BR_VLAN_FILTERING, &found) == 0u && found,
+		    "  but one filtering now is told to stop");
+		ncfg_buf_free(&message);
+
+		ncfg_buf_init(&message, 0);
+		check(ncfg_kernel_build_bridge_now(&message, 7u, 11u, kind, 0, err, sizeof(err)) &&
+		    kind_nest(&message, word, sizeof(word), &data) &&
+		    u8_of(&data, IFLA_BR_VLAN_FILTERING, &found) == 1u && found,
+		    "  and one asked to filter is told to, whatever it does now");
+		ncfg_buf_free(&message);
+	}
 }
 
 static void check_bond(const fixture_t *fixture)

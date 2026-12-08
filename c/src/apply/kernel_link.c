@@ -646,8 +646,42 @@ int ncfg_kernel_build_altname(ncfg_buf_t *out, uint32_t seq, uint32_t index, con
  * The builders
  * ------------------------------------------------------------------------ */
 
+/*
+ * Whether a bridge filters VLANs now, from sysfs (10.949). The file exists
+ * only on a kernel built with bridge VLAN filtering, so its absence is "no,
+ * and it cannot": the attribute is then left out unless the document asks
+ * for filtering, where the kernel's refusal is the right answer. A file
+ * that cannot be read as 0 is taken as "it does", which sends the
+ * attribute, as every build before this did.
+ */
+static int bridge_filters_now(const char *name)
+{
+	char  path[128];
+	char  value[8];
+	FILE *file;
+	int   filters;
+
+	if (!name || snprintf(path, sizeof(path), "/sys/class/net/%s/bridge/vlan_filtering",
+	        name) >= (int)sizeof(path)) {
+		return 1;
+	}
+	file = fopen(path, "r");
+	if (!file) {
+		return access(path, F_OK) == 0 || errno != ENOENT;
+	}
+	filters = !fgets(value, sizeof(value), file) || value[0] != '0';
+	(void)fclose(file);
+	return filters;
+}
+
 int ncfg_kernel_build_bridge(ncfg_buf_t *out, uint32_t seq, uint32_t index,
     const ncfg_interface_kind_t *kind, char *err, size_t err_size)
+{
+	return ncfg_kernel_build_bridge_now(out, seq, index, kind, 1, err, err_size);
+}
+
+int ncfg_kernel_build_bridge_now(ncfg_buf_t *out, uint32_t seq, uint32_t index,
+    const ncfg_interface_kind_t *kind, int filtering_now, char *err, size_t err_size)
 {
 	ncfg_ops_bridge_attrs_t attrs;
 
@@ -663,6 +697,7 @@ int ncfg_kernel_build_bridge(ncfg_buf_t *out, uint32_t seq, uint32_t index,
 	attrs.ageing_time = kind->bridge.ageing_time;
 	attrs.priority = kind->bridge.priority;
 	attrs.vlan_filtering = kind->bridge.vlan_filtering;
+	attrs.send_vlan_filtering = filtering_now;
 	/* The three timers stay in seconds here: `ops.h` owns the conversion to
 	 * the kernel's hundredths, and a second multiplication on the way in is
 	 * how a bridge comes to differ from itself by a factor of a hundred. */
@@ -841,7 +876,8 @@ int ncfg_kernel_link_kind_op(const ncfg_kernel_world_t *world, const ncfg_op_t *
 	seq = ncfg_netlink_take_seq(world->socket);
 	ncfg_buf_init(&message, 0);
 	if (op->kind == NCFG_OP_LINK_SET_BRIDGE) {
-		built = ncfg_kernel_build_bridge(&message, seq, index, kind, err, err_size);
+		built = ncfg_kernel_build_bridge_now(&message, seq, index, kind,
+		    bridge_filters_now(name), err, err_size);
 	} else if (op->kind == NCFG_OP_LINK_SET_BOND) {
 		built = ncfg_kernel_build_bond(&message, seq, index, name, kind,
 		    op->u.set_bond.mode, err, err_size);

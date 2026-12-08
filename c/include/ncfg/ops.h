@@ -351,6 +351,16 @@ typedef struct {
 	ncfg_optint_t ageing_time;
 	ncfg_optint_t priority;
 	int           vlan_filtering;
+	/*
+	 * Whether `IFLA_BR_VLAN_FILTERING` goes out at all (10.949). A kernel
+	 * built without `CONFIG_BRIDGE_VLAN_FILTERING` refuses the attribute
+	 * whatever its value -- measured in hull's 6.12.118 guest, where `ip link
+	 * add b type bridge vlan_filtering 0` is EOPNOTSUPP and a plain bridge is
+	 * fine -- and the attribute went with every bridge's settings, so no
+	 * bridge could be made there at all. Sent where filtering is wanted, or
+	 * where the bridge filters now and must stop.
+	 */
+	int           send_vlan_filtering;
 } ncfg_ops_bridge_attrs_t;
 
 /*

@@ -7050,6 +7050,31 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.949 A bridge on a kernel without bridge VLAN filtering
+
+Found by `hull-radius` making its first bridge: `link.create br-staff`
+failed with EOPNOTSUPP, and the plan stopped there. Measured in the guest
+(hull's own 6.12.118 kernel since 2026-11-09, 10.936): `ip link add b type
+bridge` works, `ip link add b type bridge vlan_filtering 0` is EOPNOTSUPP --
+a kernel built without `CONFIG_BRIDGE_VLAN_FILTERING` refuses the attribute
+whatever its value. netcfgd sent `IFLA_BR_VLAN_FILTERING` with every
+bridge's settings, so **no bridge could be made on such a kernel at all**,
+filtering wanted or not. Small router kernels are where that option is most
+likely left out.
+
+`hull-wds` had been broken by it since the guest kernel changed -- its last
+`ok` verdict is dated 2026-11-10 -- and nothing said so, since the hull
+rigs are run by hand. Measured both ways: with the attribute always sent,
+`ncfg apply` fails and nothing crosses either half; with the fix, `VERDICT
+ok`.
+
+Now the attribute goes out only where filtering is wanted, or where the
+bridge filters now and must stop. The executor has no observation, so "now"
+is read from `/sys/class/net/BRIDGE/bridge/vlan_filtering`, which exists
+only on a kernel with the option: absent is "it does not and cannot", and
+a file that cannot be read as 0 is "it does", which sends the attribute as
+every earlier build did. `apply_kernel_test` holds the three cases.
+
 ## 10.948 A station says who logged in
 
 The first of 10.947's *not built yet*. hostapd prints, in each station's
