@@ -67,6 +67,7 @@
 #include "ncfg/base.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -175,6 +176,22 @@ void ncfg_plan_access_point(ncfg_builder_t *builder, const ncfg_interface_t *int
 			}
 		}
 		ncfg_plan_ids_extend(builder->plan, &gated, base);
+		/* After the bridges its RADIUS VLANs go to are made (10.949):
+		 * hostapd adds each VLAN's interface to one as a station arrives in
+		 * it, and makes a bridge itself where it finds none -- one nothing
+		 * here would address or put in a zone. */
+		for (at = 0; at < builder->desired->access_point_count; at++) {
+			const ncfg_access_point_t *point = &builder->desired->access_points[at];
+			size_t                     vlan;
+
+			if (!point->device || strcmp(point->device, interface->name) != 0 ||
+			    point->security.kind != NCFG_SECURITY_RADIUS) {
+				continue;
+			}
+			for (vlan = 0; vlan < point->security.radius.vlan_count; vlan++) {
+				ncfg_builder_gate(builder, point->security.radius.vlans[vlan].bridge, &gated);
+			}
+		}
 		if (running && !ncfg_plan_supplicant_wanted(builder->desired, builder->observed,
 		        interface->name)) {
 			ncfg_op_t     op;
@@ -717,6 +734,24 @@ static void radius_started_text(const ncfg_observed_access_point_t *started, cha
 	    (long long)(started->radius_port.has ? started->radius_port.value : NCFG_RADIUS_PORT));
 }
 
+/* Whether the VLANs file an access point was started with differs from the
+ * one the document would write (10.949). No file and no VLANs are one. An
+ * allocation that fails says nothing differs, as a restart on that ground
+ * would be one nothing asked for. */
+static int vlans_differ(const ncfg_access_point_t *point,
+    const ncfg_observed_access_point_t *started)
+{
+	char *wanted = ncfg_access_point_vlans_text(point);
+	int   differ;
+
+	if (!wanted) {
+		return 0;
+	}
+	differ = strcmp(wanted, started->radius_vlans ? started->radius_vlans : "") != 0;
+	free(wanted);
+	return differ;
+}
+
 /* The regulatory domain as the renderer writes it, which is upper case. */
 static void regdom_text(const char *regdom, char *out, size_t out_size)
 {
@@ -926,6 +961,14 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		field = "access_point.regdom";
 		regdom_text(point->regdom, desired, sizeof(desired));
 		regdom_text(started->regdom, observed, sizeof(observed));
+	} else if (vlans_differ(point, started)) {
+		/* The VLANs file, read once too (10.949): a VLAN moved to another
+		 * bridge, added or removed, keeps its old home until a restart. */
+		field = "access_point.wifi.radius.vlan";
+		(void)snprintf(desired, sizeof(desired), "%zu VLAN(s)",
+		    point->security.kind == NCFG_SECURITY_RADIUS ? point->security.radius.vlan_count : 0u);
+		(void)snprintf(observed, sizeof(observed), "%s",
+		    started->radius_vlans ? "a different list" : "none");
 	} else if (strcmp(radius_wanted, radius_started) != 0) {
 		/* The RADIUS server, read once (10.947): pointed elsewhere, hostapd
 		 * goes on asking the old one, and neither the key management nor

@@ -953,7 +953,14 @@ static void render_security(const ncfg_security_t *security, ncfg_buf_t *body)
 		}
 		ncfg_buf_add_text(body, "\t\t\tsecret = ");
 		ncfg_render_quote_secret(body, &security->radius.secret);
-		ncfg_buf_add_text(body, "\n\t\t}\n");
+		ncfg_buf_add_char(body, '\n');
+		for (size_t at = 0; at < security->radius.vlan_count; at++) {
+			ncfg_buf_addf(body, "\t\t\tvlan \"%lld\" {\n\t\t\t\tbridge = ",
+			    (long long)security->radius.vlans[at].id);
+			ncfg_render_quote(body, security->radius.vlans[at].bridge);
+			ncfg_buf_add_text(body, "\n\t\t\t}\n");
+		}
+		ncfg_buf_add_text(body, "\t\t}\n");
 		break;
 	default:
 		ncfg_buf_add_text(body, "\t\topen = true\n");

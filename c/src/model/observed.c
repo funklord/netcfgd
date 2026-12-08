@@ -1178,7 +1178,9 @@ static const ncfg_field_t observed_access_point_fields[] = {
 	{ .name = "radius_server", .kind = NCFG_F_STR,
 	    .offset = offsetof(ncfg_observed_access_point_t, radius_server) },
 	{ .name = "radius_port", .kind = NCFG_F_OPT_INT, .low = 0, .high = 65535,
-	    .offset = offsetof(ncfg_observed_access_point_t, radius_port) }
+	    .offset = offsetof(ncfg_observed_access_point_t, radius_port) },
+	{ .name = "radius_vlans", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_access_point_t, radius_vlans) }
 };
 static const ncfg_type_t observed_access_point_type =
     TYPE("running access point", observed_access_point_fields);

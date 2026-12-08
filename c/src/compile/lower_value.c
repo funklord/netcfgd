@@ -44,6 +44,19 @@ static void cert_source_release(ncfg_cert_source_t *source)
 	memset(source, 0, sizeof(*source));
 }
 
+void ncfg_radius_free(ncfg_radius_config_t *radius)
+{
+	size_t at;
+
+	free(radius->server);
+	free(radius->secret.name);
+	for (at = 0; at < radius->vlan_count; at++) {
+		free(radius->vlans[at].bridge);
+	}
+	free(radius->vlans);
+	memset(radius, 0, sizeof(*radius));
+}
+
 void ncfg_security_free(ncfg_security_t *security)
 {
 	free(security->psk.passphrase.name);
@@ -58,8 +71,7 @@ void ncfg_security_free(ncfg_security_t *security)
 	cert_source_release(&security->eap.client_cert);
 	cert_source_release(&security->eap.private_key);
 	free(security->eap.phase2);
-	free(security->radius.server);
-	free(security->radius.secret.name);
+	ncfg_radius_free(&security->radius);
 	memset(security, 0, sizeof(*security));
 }
 

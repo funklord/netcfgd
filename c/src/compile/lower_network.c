@@ -9,6 +9,7 @@
  * block inside each is the same block, parsed by the same code, and two
  * readers would eventually accept different spellings of one passphrase.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
@@ -50,8 +51,7 @@ void ncfg_wifi_keys_free(ncfg_wifi_keys_t *keys)
 	cert_source_free(&keys->private_key);
 	free(keys->phase2);
 	free(keys->domain_suffix_match);
-	free(keys->radius.server);
-	free(keys->radius.secret.name);
+	ncfg_radius_free(&keys->radius);
 	memset(keys, 0, sizeof(*keys));
 }
 
@@ -362,6 +362,93 @@ static void lower_roam(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	}
 }
 
+static int vlan_order(const void *left, const void *right)
+{
+	int64_t a = ((const ncfg_radius_vlan_t *)left)->id;
+	int64_t b = ((const ncfg_radius_vlan_t *)right)->id;
+
+	return a < b ? -1 : a > b;
+}
+
+/*
+ * `vlan "10" { bridge = "br-staff" }` inside `radius` (10.949): a VLAN the
+ * server may put a station in, and the bridge its traffic goes to. The label
+ * is the VLAN's number, 1 to 4094; the bridge is checked against the devices
+ * once every block is read. 0, having said why, for one refused.
+ */
+static int lower_radius_vlan(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
+    ncfg_radius_config_t *radius)
+{
+	ncfg_radius_vlan_t  vlan;
+	ncfg_radius_vlan_t *grown;
+	const char         *label = block->label;
+	size_t              at;
+	int64_t             id = 0;
+
+	memset(&vlan, 0, sizeof(vlan));
+	for (at = 0; label && label[at]; at++) {
+		if (!isdigit((unsigned char)label[at]) || at >= 4u) {
+			id = -1;
+			break;
+		}
+		id = id * 10 + (label[at] - '0');
+	}
+	if (!label || !label[0] || id < 1 || id > NCFG_RADIUS_VLAN_MAX) {
+		ncfg_diag(ctx, block->span,
+		    "a `vlan` is named by its number, 1 to %d, as the RADIUS server sends it: "
+		    "`vlan \"10\" { bridge = \"br-staff\" }`", NCFG_RADIUS_VLAN_MAX);
+		return 0;
+	}
+	for (at = 0; at < radius->vlan_count; at++) {
+		if (radius->vlans[at].id == id) {
+			ncfg_diag(ctx, block->span, "VLAN %lld is named twice: one bridge each",
+			    (long long)id);
+			return 0;
+		}
+	}
+	vlan.id = id;
+	for (at = 0; at < block->items.count; at++) {
+		const ncfg_ast_item_t *item = block->items.at[at];
+
+		if (item->kind == NCFG_AST_ITEM_BLOCK) {
+			ncfg_diag(ctx, item->as.block.span, "`%s` is not valid inside `vlan`",
+			    item->as.block.head);
+			free(vlan.bridge);
+			return 0;
+		}
+		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
+			continue;
+		}
+		if (strcmp(item->as.assignment.key, "bridge") == 0) {
+			free(vlan.bridge);
+			vlan.bridge = ncfg_as_interface_name(ctx, item->as.assignment.value);
+			if (!vlan.bridge) {
+				return 0;
+			}
+		} else {
+			ncfg_diag(ctx, item->as.assignment.span,
+			    "unknown vlan key `%s`: a `vlan` has a `bridge`", item->as.assignment.key);
+			free(vlan.bridge);
+			return 0;
+		}
+	}
+	if (!vlan.bridge) {
+		ncfg_diag(ctx, block->span,
+		    "VLAN %lld needs the bridge its stations go to: `bridge = \"br-staff\"`, a bridge "
+		    "this configuration declares", (long long)id);
+		return 0;
+	}
+	grown = realloc(radius->vlans, (radius->vlan_count + 1u) * sizeof(*grown));
+	if (!grown) {
+		free(vlan.bridge);
+		ncfg_lower_oom(ctx);
+		return 0;
+	}
+	radius->vlans = grown;
+	radius->vlans[radius->vlan_count++] = vlan;
+	return 1;
+}
+
 /*
  * An access point's `radius { server = "192.0.2.5"; secret = "@secret:NAME" }`
  * (10.947): the server its stations' logins are checked by. `server` is an
@@ -381,6 +468,11 @@ static void lower_radius(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 		const ncfg_ast_item_t       *item = block->items.at[at];
 		const ncfg_ast_assignment_t *assignment;
 
+		if (item->kind == NCFG_AST_ITEM_BLOCK &&
+		    strcmp(item->as.block.head, "vlan") == 0) {
+			broken |= !lower_radius_vlan(ctx, &item->as.block, &radius);
+			continue;
+		}
 		if (item->kind == NCFG_AST_ITEM_BLOCK) {
 			ncfg_diag(ctx, item->as.block.span, "`%s` is not valid inside `radius`",
 			    item->as.block.head);
@@ -442,7 +534,8 @@ static void lower_radius(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			radius.secret = secret;
 		} else {
 			ncfg_diag(ctx, assignment->span,
-			    "unknown radius key `%s`: a `radius` block has server, port and secret",
+			    "unknown radius key `%s`: a `radius` block has server, port, secret and "
+			    "`vlan` blocks",
 			    assignment->key);
 			broken = 1;
 		}
@@ -465,9 +558,11 @@ static void lower_radius(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	 * time as a `wifi` block naming no security. */
 	keys->radius_named = 1;
 	if (broken) {
-		free(radius.server);
-		free(radius.secret.name);
+		ncfg_radius_free(&radius);
 		return;
+	}
+	if (radius.vlan_count > 1u) {
+		qsort(radius.vlans, radius.vlan_count, sizeof(*radius.vlans), vlan_order);
 	}
 	keys->radius = radius;
 	keys->has_radius = 1;
@@ -1944,6 +2039,25 @@ int ncfg_lower_access_point(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *me
 	}
 	if (!check_fast_roaming(ctx, &access_point, roaming_span, domain_span, key_span)) {
 		goto refused;
+	}
+	/* 10.949: hostapd names each VLAN's interface `<radio>.<id>`, and a
+	 * kernel name is 15 bytes; one that would not fit is refused here
+	 * rather than failing the start. */
+	if (access_point.security.kind == NCFG_SECURITY_RADIUS && access_point.device) {
+		const ncfg_radius_config_t *radius = &access_point.security.radius;
+
+		for (i = 0; i < radius->vlan_count; i++) {
+			char name[64];
+
+			if ((size_t)snprintf(name, sizeof(name), "%s.%lld", access_point.device,
+			        (long long)radius->vlans[i].id) > 15u) {
+				ncfg_diag(ctx, block->span,
+				    "access point `%s` puts VLAN %lld on `%s`, a name longer than the "
+				    "kernel's 15 bytes: name the radio more shortly",
+				    access_point.id, (long long)radius->vlans[i].id, name);
+				goto refused;
+			}
+		}
 	}
 	/* Per-key passwords are WPA2's (10.935): hostapd's key file is read for
 	 * WPA-PSK only, and a station offered SAE beside it would try SAE first,

@@ -158,6 +158,13 @@ static ncfg_observed_access_point_t *started_with(const char *run_dir, const cha
 			out->radius_port.value = port;
 		}
 	}
+	/* 10.949: and the VLANs file it names, whole; one that cannot be read
+	 * is the empty text, which differs from any VLANs wanted. */
+	if (observe_config_value(text, "vlan_file", value, sizeof(value))) {
+		char *vlans = observe_read_generated(value);
+
+		out->radius_vlans = vlans ? vlans : observe_dup("");
+	}
 	free(text);
 	return out;
 }

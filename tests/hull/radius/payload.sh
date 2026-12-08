@@ -17,8 +17,11 @@
 #   - the reading: a station with the right one completes 802.1X;
 #   - `ncfg wifi clients`, through the daemon's socket, names the user -- and
 #     names nobody for the refused station, whose identity was only a claim;
-#   - a second plan has nothing to do, and one after the server's port is
-#     edited names the restart.
+#   - the server puts the station in VLAN 10, and hostapd puts it in
+#     `br-staff`, the bridge the document maps VLAN 10 to (10.949);
+#   - a second plan has nothing to do -- not even with hostapd's port in a
+#     bridge netcfgd manages -- and one after the server's port is edited
+#     names the restart.
 #
 # Always exits 0 and reports through /verdict/radius, as the other rigs do.
 #
@@ -46,6 +49,8 @@ for program in netcfgd ncfg; do
 done
 
 modprobe mac80211_hwsim radios=2
+# The VLAN's bridge (10.949): netcfgd makes it, and hostapd adds wlan0.10.
+modprobe bridge 2>/dev/null
 n=0
 while [ ! -e /sys/class/net/wlan1 ] && [ "$n" -lt 50 ]; do
 	sleep 0.1
@@ -59,8 +64,13 @@ secret=s3cret-shared
 cat > "$work/as/clients" <<CONF
 127.0.0.1/32 $secret
 CONF
+# alice is put in VLAN 10 (10.949): Tunnel-Type VLAN, Tunnel-Medium-Type
+# 802, Tunnel-Private-Group-ID 10, as a site's server would.
 cat > "$work/as/users" <<'CONF'
 "alice@example.org" PWD "wonderland"
+radius_accept_attr=64:d:13
+radius_accept_attr=65:d:6
+radius_accept_attr=81:s:10
 CONF
 cat > "$work/as/hostapd.conf" <<CONF
 driver=none
@@ -89,6 +99,14 @@ interface wlan0 {
 	config = "192.168.4.1/24"
 }
 
+device br-staff {
+	bridge { }
+}
+
+interface br-staff {
+	config = "192.168.10.1/24"
+}
+
 access_point "office" {
 	device = "wlan0"
 	channel = 1
@@ -97,6 +115,7 @@ access_point "office" {
 			server = "127.0.0.1"
 			port = 18120
 			secret = "@secret:office-radius"
+			vlan "10" { bridge = "br-staff" }
 		}
 	}
 }
@@ -105,7 +124,8 @@ export NCFG_CONFIG_DIR="$work/etc" NCFG_RUN_DIR="$work/run"
 "$build/ncfg" apply > "$work/apply.log" 2>&1
 say "ncfg apply rc=$?"
 conf="$work/run/hostapd/wlan0.conf"
-say "  rendered: $(grep -E '^(ieee8021x|wpa|wpa_key_mgmt|ieee80211w|auth_server_addr|auth_server_port)=' "$conf" 2>/dev/null | tr '\n' ' ')"
+say "  rendered: $(grep -E '^(ieee8021x|wpa|wpa_key_mgmt|ieee80211w|auth_server_addr|auth_server_port|dynamic_vlan)=' "$conf" 2>/dev/null | tr '\n' ' ')"
+say "  vlan_file: $(cat "$work/run/hostapd/wlan0.vlan" 2>/dev/null | tr '\n' ' ')"
 grep -q "^auth_server_shared_secret=$secret\$" "$conf" 2>/dev/null
 rendered_secret=$?
 n=0
@@ -158,8 +178,17 @@ say "with the wrong password: ${wrong:-no state}, $rejected EAP failure(s)"
 "$build/ncfg" wifi clients wlan0 --json > "$work/clients-wrong.json" 2>&1
 grep -q 'alice@example.org' "$work/clients-wrong.json" && claimed=1 || claimed=0
 say "  its claimed name in the client list: $([ "$claimed" -eq 1 ] && echo shown || echo not shown)"
-kill "$(cat "$work/sta.pid")" 2>/dev/null
-sleep 1
+# Gone before the next one starts, or the next cannot bind the same control
+# socket and every status read after is this one's -- the wrong password's.
+# That is what failed two earlier runs. Bounded at 5 s.
+old=$(cat "$work/sta.pid" 2>/dev/null)
+[ -n "$old" ] && kill "$old" 2>/dev/null
+n=0
+while [ -n "$old" ] && [ -d "/proc/$old" ] && [ "$n" -lt 50 ]; do
+	sleep 0.1
+	n=$((n + 1))
+done
+rm -f "$work/sta/wlan1" "$work/sta.pid"
 
 # The reading: the right one.
 station "wonderland" right
@@ -176,6 +205,12 @@ done
 "$build/ncfg" wifi clients wlan0 > "$work/clients.txt" 2>&1
 say "ncfg wifi clients wlan0:"
 sed 's/^/  | /' "$work/clients.txt" >> "$out"
+# 10.949: the station is on VLAN 10, so hostapd made wlan0.10 and put it in
+# br-staff -- the bridge netcfgd made and addressed.
+vlan_id=$(wpa_cli -p "$work/sta" -i wlan1 status >/dev/null 2>&1;
+	hostapd_cli -p "$work/run/hostapd" -i wlan0 all_sta 2>/dev/null | sed -n 's/^vlan_id=//p')
+master=$(ip -o link show wlan0.10 2>/dev/null | sed -n 's/.* master \([^ ]*\) .*/\1/p')
+say "the station's VLAN: ${vlan_id:-none}; wlan0.10's bridge: ${master:-none}"
 "$build/ncfg" plan > "$work/plan-again.log" 2>&1
 again=$(grep -c '^nothing to do' "$work/plan-again.log")
 say "a second plan: $(grep -v '^netcfgd: \[observe\]' "$work/plan-again.log" | head -1)"
@@ -190,6 +225,8 @@ moved=$(grep -c 'access_point.wifi.radius' "$work/plan-moved.log")
 say "after moving the server's port, the plan names it $moved time(s): $(grep -m1 'access_point.wifi.radius' "$work/plan-moved.log" | tr -s ' ')"
 
 failed=0
+[ "$vlan_id" = 10 ] || { say "  hostapd did not put the station in VLAN 10"; failed=1; }
+[ "$master" = br-staff ] || { say "  wlan0.10 is not in br-staff"; failed=1; }
 [ "$moved" -ge 1 ] || { say "  a moved RADIUS server planned no restart"; failed=1; }
 [ "$rendered_secret" -eq 0 ] || { say "  the shared secret was not rendered from the store"; failed=1; }
 [ "$ap_up" -eq 1 ] || { say "  hostapd did not take the RADIUS access point"; failed=1; }

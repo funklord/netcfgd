@@ -55,6 +55,8 @@
 #include "ncfg/document.h"
 #include "ncfg/sha256.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
 
@@ -313,6 +315,39 @@ const char *ncfg_access_point_key_mgmt(const ncfg_access_point_t *point)
 		}
 	}
 	return ncfg_security_key_mgmt(&point->security);
+}
+
+char *ncfg_access_point_vlans_text(const ncfg_access_point_t *point)
+{
+	size_t length = 1u;
+	size_t at;
+	char  *text;
+	char  *end;
+
+	if (!point || point->security.kind != NCFG_SECURITY_RADIUS) {
+		return calloc(1u, 1u);
+	}
+	/* Two ids of four digits, a dot, two spaces, a newline, a radio and a
+	 * bridge name each line. */
+	for (at = 0; at < point->security.radius.vlan_count; at++) {
+		const ncfg_radius_vlan_t *vlan = &point->security.radius.vlans[at];
+
+		length += 32u + (point->device ? strlen(point->device) : 0u) +
+		    (vlan->bridge ? strlen(vlan->bridge) : 0u);
+	}
+	text = calloc(1u, length);
+	if (!text) {
+		return NULL;
+	}
+	end = text;
+	for (at = 0; at < point->security.radius.vlan_count; at++) {
+		const ncfg_radius_vlan_t *vlan = &point->security.radius.vlans[at];
+
+		end += snprintf(end, length - (size_t)(end - text), "%lld %s.%lld %s\n",
+		    (long long)vlan->id, point->device ? point->device : "", (long long)vlan->id,
+		    vlan->bridge ? vlan->bridge : "");
+	}
+	return text;
 }
 
 void ncfg_access_point_mobility_domain(const ncfg_access_point_t *point,

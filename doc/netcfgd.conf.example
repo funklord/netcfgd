@@ -1329,6 +1329,29 @@
 #	}
 #}
 #
+# The server can also say which segment each person belongs on, by sending a
+# VLAN with its answer. Map each VLAN it may send to a bridge this file
+# declares, and a station put in VLAN 10 is on `br-staff`: its address, its
+# zone and its firewall are that bridge's `interface` block's. A station the
+# server gives no VLAN stays on the radio's own network.
+
+#device br-staff {
+#	bridge { }
+#}
+#interface br-staff {
+#	config = "192.168.10.1/24"
+#}
+#access_point "Office" {
+#	device = "wlan0"
+#	wifi {
+#		radius {
+#			server = "192.0.2.5"
+#			secret = "@secret:office-radius"
+#			vlan "10" { bridge = "br-staff" }
+#		}
+#	}
+#}
+#
 # Who may associate with it. One list or the other, never both, because
 # hostapd reads one file or the other.
 

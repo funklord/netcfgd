@@ -472,6 +472,52 @@ static void check_shared_radio(ncfg_lower_ctx_t *ctx, const deferred_t *meshes, 
 	}
 }
 
+/*
+ * Each bridge a RADIUS VLAN names is one this document declares (10.949).
+ * hostapd creates a bridge it is told of and does not find, so a misspelled
+ * name would be a segment nobody addresses or puts in a zone, with stations
+ * in it -- refused here, where the name was written.
+ */
+static void check_vlan_bridges(ncfg_lower_ctx_t *ctx, const deferred_t *points, size_t count)
+{
+	size_t at;
+
+	for (at = 0; at < count; at++) {
+		const ncfg_access_point_t *point = NULL;
+		size_t                     one;
+
+		for (one = 0; one < ctx->document->access_point_count; one++) {
+			if (ctx->document->access_points[one].id &&
+			    strcmp(ctx->document->access_points[one].id, points[at].name) == 0) {
+				point = &ctx->document->access_points[one];
+			}
+		}
+		if (!point) {
+			continue;
+		}
+		ctx->source = points[at].source;
+		for (one = 0; one < point->security.radius.vlan_count; one++) {
+			const ncfg_radius_vlan_t *vlan = &point->security.radius.vlans[one];
+			size_t                    device;
+			int                       bridge = 0;
+
+			for (device = 0; device < ctx->document->device_count; device++) {
+				bridge = bridge || (ctx->document->devices[device].name &&
+				    strcmp(ctx->document->devices[device].name, vlan->bridge) == 0 &&
+				    ctx->document->devices[device].kind.kind == NCFG_KIND_BRIDGE);
+			}
+			if (!bridge) {
+				ncfg_diag(ctx, points[at].span,
+				    "access point `%s` puts VLAN %lld's stations in `%s`, which this "
+				    "configuration does not declare as a bridge: add `device %s { bridge "
+				    "{ } }` and an `interface %s` block for its addressing and zone",
+				    point->id, (long long)vlan->id, vlan->bridge, vlan->bridge,
+				    vlan->bridge);
+			}
+		}
+	}
+}
+
 static void check_upnp(ncfg_lower_ctx_t *ctx)
 {
 	const ncfg_upnp_t *upnp = ctx->document->globals.upnp;
@@ -998,6 +1044,10 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	size_t           linkset_count = 0;
 	deferred_t      *mesh_spans = NULL;
 	size_t           mesh_span_count = 0;
+	/* Each access point whose RADIUS server may send a VLAN (10.949), for
+	 * the bridges they name, which are devices read anywhere in the file. */
+	deferred_t      *vlan_points = NULL;
+	size_t           vlan_point_count = 0;
 	/* Each access point naming a host list, resolved once every list has been
 	 * read (10.591). */
 	deferred_t      *referrers = NULL;
@@ -1197,6 +1247,11 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 			}
 			if (access_point.access_control && access_point.access_control->list_count) {
 				(void)remember(&ctx, &referrers, &referrer_count, access_point.id, NULL,
+				    block->block->span, block->source);
+			}
+			if (access_point.security.kind == NCFG_SECURITY_RADIUS &&
+			    access_point.security.radius.vlan_count) {
+				(void)remember(&ctx, &vlan_points, &vlan_point_count, access_point.id, NULL,
 				    block->block->span, block->source);
 			}
 			check_mesh_radio(&ctx, block->block->span, access_point.device, "access point",
@@ -1421,11 +1476,13 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	apply_switches(&ctx, switches, switch_count);
 	check_upnp(&ctx);
 	check_shared_radio(&ctx, mesh_spans, mesh_span_count);
+	check_vlan_bridges(&ctx, vlan_points, vlan_point_count);
 
 	deferred_free(memberships, membership_count);
 	deferred_free(shapers, shaper_count);
 	deferred_free(linksets, linkset_count);
 	deferred_free(mesh_spans, mesh_span_count);
+	deferred_free(vlan_points, vlan_point_count);
 	deferred_free(referrers, referrer_count);
 	deferred_free(forwarders, forwarder_count);
 	deferred_free(blockers, blocker_count);

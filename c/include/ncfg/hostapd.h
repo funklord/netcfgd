@@ -341,6 +341,18 @@ int ncfg_hostapd_write_acl(const char *run, const ncfg_access_point_t *access_po
     size_t err_size);
 
 /*
+ * The VLANs a RADIUS server may put a station in (10.949), hostapd's
+ * `vlan_file` under `dir`: `ID RADIO.ID BRIDGE` a line, so hostapd makes the
+ * VLAN's interface on the radio and adds it to the bridge. Nothing where
+ * there are none. The text is `ncfg_access_point_vlans_text`, which the
+ * planner compares a running access point's file against.
+ */
+int ncfg_hostapd_write_vlans(const char *dir, const ncfg_access_point_t *access_point,
+    char *err, size_t err_size);
+/* `DIR/DEVICE.vlan`; 0 where it does not fit. */
+int ncfg_hostapd_vlans_path(const char *dir, const char *device, char *out, size_t out_size);
+
+/*
  * Which policy the access point on this device was started with.
  *
  * Three answers, because the two ways of finding no policy mean opposite

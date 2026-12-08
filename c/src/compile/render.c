@@ -1797,6 +1797,35 @@ static void refuse_unwritable_strings(const ncfg_document_t *document,
 		}
 		refuse_nameless_secret(missing, "access_point", point->id, "a `roaming_key`",
 		    point->roaming_key);
+		/* Its RADIUS VLANs (10.949), as the compiler insists: in order and
+		 * once each, an interface name the kernel takes, and each bridge
+		 * one this document declares. */
+		for (size_t at = 0; point->security.kind == NCFG_SECURITY_RADIUS &&
+		    at < point->security.radius.vlan_count; at++) {
+			const ncfg_radius_vlan_t *vlan = &point->security.radius.vlans[at];
+			char                      name[64];
+			int                       bridge = 0;
+
+			if (at > 0u && point->security.radius.vlans[at - 1u].id >= vlan->id) {
+				ncfg_render_refuse(missing, "access_point", point->id,
+				    "RADIUS VLANs out of order or named twice, at %lld", (long long)vlan->id);
+			}
+			if (point->device && (size_t)snprintf(name, sizeof(name), "%s.%lld",
+			        point->device, (long long)vlan->id) > 15u) {
+				ncfg_render_refuse(missing, "access_point", point->id,
+				    "VLAN %lld on a radio whose name leaves no room for it", (long long)vlan->id);
+			}
+			for (size_t d = 0; d < document->device_count; d++) {
+				bridge = bridge || (document->devices[d].name && vlan->bridge &&
+				    strcmp(document->devices[d].name, vlan->bridge) == 0 &&
+				    document->devices[d].kind.kind == NCFG_KIND_BRIDGE);
+			}
+			if (!bridge) {
+				ncfg_render_refuse(missing, "access_point", point->id,
+				    "VLAN %lld going to `%s`, which is not a bridge the document declares",
+				    (long long)vlan->id, vlan->bridge ? vlan->bridge : "");
+			}
+		}
 		/* Its own keys (10.935): each passphrase a reference with a name, and
 		 * each zone one the document declares, as the compiler insists. */
 		for (size_t key = 0; key < point->key_count; key++) {

@@ -726,7 +726,8 @@
         "mobility_domain": "4f2a",
         "wds": true,
         "radius_server": "192.0.2.5",
-        "radius_port": 1812
+        "radius_port": 1812,
+        "radius_vlans": "10 wlan0.10 br0"
       },
       "secret_matches": true
     }

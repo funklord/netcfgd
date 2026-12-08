@@ -836,6 +836,10 @@ static void an_access_point_round_trips(void)
 	    "\twifi { radius { server = \"2001:db8::5\"; port = 11812; "
 	    "secret = \"@secret:office-radius\" } }\n}\n",
 	    "  and so does one on a port of its own");
+	round_trips("device br-staff {\n\tbridge { }\n}\naccess_point \"office\" {\n"
+	    "\tdevice = \"wlan0\"\n\twifi { radius { server = \"192.0.2.5\"; "
+	    "secret = \"@secret:office-radius\"; vlan \"10\" { bridge = \"br-staff\" } } }\n}\n",
+	    "  and so do the VLANs it maps to bridges (10.950)");
 	{
 		char *after = rendering_after_a_json_round_trip("access_point \"office\" {\n"
 		    "\tdevice = \"wlan0\"\n\twifi { radius { server = \"192.0.2.5\"; port = 11812; "

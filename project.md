@@ -7050,6 +7050,47 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.950 A zone from the RADIUS server's answer
+
+10.947's item 2, designed from 10.948's measurement: hostapd reports a
+server's VLAN only where it also moves the station onto `RADIO.ID` in a
+bridge, so a zone from RADIUS is a segment. The access point maps each VLAN
+the server may send to a bridge the document declares:
+
+    device br-staff { bridge { } }
+    interface br-staff { config = "192.168.10.1/24"  zone = "staff" }
+    access_point "Office" {
+        device = "wlan0"
+        wifi { radius { server = "192.0.2.5"; secret = "@secret:r"
+                        vlan "10" { bridge = "br-staff" } } }
+    }
+
+and the zone, addressing and firewall are the bridge's -- no new concept,
+which is what keeps the holder's narrow scope narrow: the server chooses
+among segments the document defines, and defines none.
+
+- **hostapd** gets `dynamic_vlan=1` (optional: a station the server gives
+  no VLAN stays on the radio) and `vlan_file`, one `ID RADIO.ID BRIDGE`
+  line each -- the documented bridge column, now measured. The text is
+  `ncfg_access_point_vlans_text`, in the model, because the planner
+  compares a running access point's file against the same text.
+- **Compile**: the label is the VLAN's number, 1 to 4094; each bridge must
+  be a `bridge` device of the document (hostapd makes one it does not find,
+  and nothing would address it), checked once every block is read; and
+  `RADIO.ID` must fit the kernel's 15 bytes. The renderer refuses the same
+  of a document read from json, plus order and duplicates.
+- **Plan**: hostapd starts after the bridges are made, and a VLANs file
+  that differs from the document's restarts it (`access_point.wifi.radius.
+  vlan`), read out of the running file as the server is. Both rules fail
+  their test without them.
+- **`hull-radius`** now has the server put alice in VLAN 10: hostapd
+  reports `vlan_id=10`, `wlan0.10` is in `br-staff`, the bridge netcfgd
+  made and addressed, and a second plan has nothing to do -- netcfgd leaves
+  hostapd's port in a bridge it manages alone. Getting there found 10.949,
+  and a fault in the rig: it started the second station before the first
+  had exited, so the status it read could be the wrong password's -- which
+  is what the "timing" failure in 10.948's second run most likely was.
+
 ## 10.949 A bridge on a kernel without bridge VLAN filtering
 
 Found by `hull-radius` making its first bridge: `link.create br-staff`
@@ -7074,6 +7115,23 @@ is read from `/sys/class/net/BRIDGE/bridge/vlan_filtering`, which exists
 only on a kernel with the option: absent is "it does not and cannot", and
 a file that cannot be read as 0 is "it does", which sends the attribute as
 every earlier build did. `apply_kernel_test` holds the three cases.
+
+**The other wifi rigs, run the same day for the same reason** -- a rig run
+by hand can be broken for weeks with nothing saying so. `hull-roam`,
+`hull-roam-sae` and `hull-ap-lease` pass. Three fail on hull's kernel, not
+on netcfgd, each measured with a probe in the same guest and sent to hull's
+inbox:
+
+- `hull-mesh`: the radio's interface modes list no mesh point, and `iw ...
+  type mp` is EOPNOTSUPP -- the kernel has no `CONFIG_MAC80211_MESH`.
+- `hull-steer` and `hull-width`: their 5 GHz access point never starts. The
+  kernel says *loaded regulatory.db is malformed or signature is
+  missing/invalid* at boot, so it keeps country 00, where every 5 GHz
+  channel is no-IR, and hostapd's `AP-DISABLED` follows. Its compiled-in
+  certificates do not include the key Debian's `regulatory.db` is signed
+  with.
+
+Until hull's kernel has both, those three cannot pass in a hull vm.
 
 ## 10.948 A station says who logged in
 
@@ -7124,7 +7182,7 @@ second was `bad` on time, the right station still in EAP after 15 s at a
 host load of 30, so each station now has 30 s; the third was `ok`.
 
 **The zone from the server's answer (10.947 item 2), measured before
-designing.** The same two radios, hand-written hostapd files, and a server
+designing** -- and built in 10.950. The same two radios, hand-written hostapd files, and a server
 whose user carries `radius_accept_attr` for Tunnel-Type VLAN,
 Tunnel-Medium-Type 802 and Tunnel-Private-Group-ID `10`:
 
@@ -7236,7 +7294,7 @@ finding, which the refusal above fixed and `lower_test` then passed.
    built in 10.948.
 2. **The zone from the server's answer**: hostapd's `dynamic_vlan` takes a
    VLAN from the Access-Accept, which netcfgd would map to a zone -- the
-   narrow authority the holder set, exercised.
+   narrow authority the holder set, exercised. Built in 10.950.
 3. **netcfgd as the RADIUS server hostapd asks on 127.0.0.1**, relaying over
    fuzznet to whichever node this one's conf names -- or deciding itself --
    so that RADIUS's MD5 never crosses a network (Blast-RADIUS, 2024) and no

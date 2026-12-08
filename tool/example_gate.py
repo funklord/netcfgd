@@ -43,6 +43,9 @@ skipped by pattern, so that a fourth joining them is a failure:
   - the `global` turning UPnP on names its LAN and its uplink, and an uplink
 	with no `interface` block is refused on purpose (0310): a mapping on an
 	uplink that does not translate opens nothing anybody outside can reach.
+  - the `access_point "Office"` mapping a RADIUS VLAN names the bridge the
+	VLAN goes to, and a bridge nothing declares is refused on purpose
+	(10.950): hostapd would make one, and nothing would address it.
 
 Each is correct as documentation and meaningless in isolation. A gate that
 silently tolerated "anything that does not compile" would tolerate the next
@@ -79,6 +82,8 @@ EXPECTED_INCOMPLETE = {
 	'access_point "Family" {',
 	'interface "br0" {\n\tconfig = "192.168.1.1/24"\n\tdhcp_server {\n\t\tdns_forward = true\n',
 	'global {\n\tupnp {',
+	'access_point "Office" {\n\tdevice = "wlan0"\n\twifi {\n\t\tradius {\n'
+	'\t\t\tserver = "192.0.2.5"\n\t\t\tsecret = "@secret:office-radius"\n\t\t\tvlan',
 }
 
 

@@ -1261,6 +1261,53 @@ static void the_radius_server_is_part_of_what_an_access_point_was_started_as(voi
 	planfix_release(plan, document, observed);
 }
 
+/*
+ * The VLANs a RADIUS server may send (10.950): the file mapping each to its
+ * bridge is read once, so a VLAN moved to another bridge restarts the access
+ * point, and the same file -- the control -- does not. And hostapd starts
+ * after the bridges are made, since it makes one itself where it finds none.
+ */
+#define STAFF_BRIDGE ",{\"name\":\"br-staff\",\"kind\":{\"kind\":\"bridge\",\"members\":[]}}"
+#define VLAN_POINT \
+	POINT(",\"security\":{\"type\":\"radius\",\"server\":\"192.0.2.5\"," \
+	    "\"secret\":{\"name\":\"office-radius\"},\"vlans\":[{\"id\":10,\"bridge\":\"br-staff\"}]}")
+#define VLAN_STARTED(file) \
+	RADIUS_STARTED("192.0.2.5") ",\"radius_vlans\":\"" file "\""
+#define STAFF_LINK PLANFIX_LINK("br-staff", "")
+
+static void the_radius_vlans_are_part_of_what_an_access_point_was_started_as(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan(RADIO STAFF_BRIDGE, RADIO_INTERFACE, "", VLAN_POINT,
+	    "\"links\":[" UP_LINK "," STAFF_LINK "]," RUNNING(STARTED_WITH(
+	        VLAN_STARTED("10 wlan0.10 br-old\\n"))), &document, &observed);
+	const ncfg_action_t *stop = plan ? planfix_action(plan, "backend.stop") : NULL;
+
+	check(stop && stop->reason.field &&
+	    strcmp(stop->reason.field, "access_point.wifi.radius.vlan") == 0,
+	    "a RADIUS VLAN moved to another bridge restarts the access point, and says why");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(RADIO STAFF_BRIDGE, RADIO_INTERFACE, "", VLAN_POINT,
+	    "\"links\":[" UP_LINK "," STAFF_LINK "]," RUNNING(STARTED_WITH(
+	        VLAN_STARTED("10 wlan0.10 br-staff\\n"))), &document, &observed);
+	check(plan && !planfix_action(plan, "backend.stop"),
+	    "control: one started with the same VLANs is not restarted");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(RADIO STAFF_BRIDGE, RADIO_INTERFACE, "", VLAN_POINT,
+	    "\"links\":[" UP_LINK "]", &document, &observed);
+	{
+		const ncfg_action_t *made = plan ? planfix_action(plan, "link.create") : NULL;
+		const ncfg_action_t *start = plan ? planfix_action(plan, "backend.start") : NULL;
+
+		check(made && start && planfix_depends_on(start, made->id),
+		    "and it starts only once the bridge a VLAN goes to is made");
+	}
+	planfix_release(plan, document, observed);
+}
+
 /* Turning reports on is part of what hostapd was started as. */
 static void neighbour_reports_are_part_of_what_an_access_point_was_started_as(void)
 {
@@ -1751,6 +1798,7 @@ int main(void)
 	neighbour_reports_are_part_of_what_an_access_point_was_started_as();
 	isolating_stations_is_part_of_what_an_access_point_was_started_as();
 	the_radius_server_is_part_of_what_an_access_point_was_started_as();
+	the_radius_vlans_are_part_of_what_an_access_point_was_started_as();
 	stations_are_steered_by_band_and_by_signal();
 	a_station_list_cut_short_is_said_to_be();
 	a_sibling_at_80_mhz_is_still_a_5_ghz_target();

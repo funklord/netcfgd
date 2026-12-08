@@ -502,10 +502,29 @@ typedef enum {
  * reaches a node with no `radius` of its own names no security there and is
  * refused rather than offered open.
  */
+/*
+ * A VLAN the RADIUS server may put a station in, and the bridge its traffic
+ * goes to (10.949). hostapd, told by `vlan_file`, makes an interface for the
+ * VLAN on the radio -- `wlan0.10` -- and adds it to the bridge, so the station
+ * is on the bridge's segment: its addressing and its zone are the bridge's
+ * `interface` block's. The bridge is one this document declares.
+ */
 typedef struct {
-	char             *server;
-	ncfg_optint_t     port;
-	ncfg_secret_ref_t secret;
+	int64_t id;     /* 1..4094, the sorting key */
+	char   *bridge;
+} ncfg_radius_vlan_t;
+
+/* The highest VLAN id, 802.1Q's 4095 being reserved. */
+#define NCFG_RADIUS_VLAN_MAX 4094
+
+typedef struct {
+	char               *server;
+	ncfg_optint_t       port;
+	ncfg_secret_ref_t   secret;
+	/* Empty is no VLANs: every station on the radio, whatever the server
+	 * says. Sorted by id. */
+	ncfg_radius_vlan_t *vlans;
+	size_t              vlan_count;
 } ncfg_radius_config_t;
 
 typedef struct {
@@ -2351,6 +2370,16 @@ const char *ncfg_security_key_mgmt(const ncfg_security_t *security);
  * point restarted on every pass.
  */
 const char *ncfg_access_point_key_mgmt(const ncfg_access_point_t *point);
+
+/*
+ * hostapd's `vlan_file` for an access point whose RADIUS server may send a
+ * VLAN (10.949): `ID RADIO.ID BRIDGE` a line, "" where there are none. In
+ * the model for `ncfg_access_point_key_mgmt`'s reason -- the renderer writes
+ * it and the planner compares a running access point's file against it, and
+ * two copies is an access point restarted on every pass. Allocated; NULL
+ * only when memory ran out.
+ */
+char *ncfg_access_point_vlans_text(const ncfg_access_point_t *point);
 
 /* `4f2a`: four lower-case hex digits and a NUL. */
 #define NCFG_MOBILITY_DOMAIN_TEXT_MAX 5

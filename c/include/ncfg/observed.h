@@ -1179,6 +1179,10 @@ typedef struct {
 	 * here would notice: the key management and the secret are unchanged. */
 	char         *radius_server;
 	ncfg_optint_t radius_port;
+	/* The VLANs file it was started with, as text (10.949), NULL where it
+	 * names none. Read once too, so a VLAN moved to another bridge is a
+	 * restart. */
+	char         *radius_vlans;
 } ncfg_observed_access_point_t;
 
 /* Release one. See `ncfg_observed_access_control_free`. NULL is nothing. */

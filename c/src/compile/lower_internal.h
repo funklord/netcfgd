@@ -186,6 +186,8 @@ int ncfg_has_string(char *const *array, size_t count, const char *text);
  */
 void ncfg_strings_free(char **list, size_t count);
 void ncfg_security_free(ncfg_security_t *security);
+/* An access point's RADIUS server and its VLANs (10.947, 10.949). */
+void ncfg_radius_free(ncfg_radius_config_t *radius);
 void ncfg_dns_policy_free(ncfg_dns_policy_t *dns);
 /* One source's own allocations, leaving it zeroed; the array is the caller's. */
 void ncfg_address_source_release(ncfg_address_source_t *one);

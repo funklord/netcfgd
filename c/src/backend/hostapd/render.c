@@ -667,6 +667,23 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 			ncfg_error_set(err, err_size, "out of memory rendering a RADIUS network");
 			return 0;
 		}
+		/* VLANs from the server (10.949): optional, so a station the server
+		 * gives none stays on the radio, and the file mapping each to its
+		 * bridge, which `ncfg_hostapd_write_vlans` writes first. Measured:
+		 * with `dynamic_vlan=1` hostapd puts the station on `wlan0.10` in the
+		 * VLAN's bridge; with 0 it ignores the VLAN. */
+		if (access_point->security.radius.vlan_count) {
+			char vlan_file[NCFG_HOSTAPD_PATH_MAX];
+
+			if (!ncfg_hostapd_vlans_path(ctrl_dir, access_point->device, vlan_file,
+			        sizeof(vlan_file)) ||
+			    !add_line(out, "dynamic_vlan", "1", 0) ||
+			    !add_line(out, "vlan_file", vlan_file, 0)) {
+				ncfg_hostapd_lines_free(out);
+				ncfg_error_set(err, err_size, "out of memory rendering the VLANs");
+				return 0;
+			}
+		}
 		break;
 	case NCFG_SECURITY_EAP:
 	default:

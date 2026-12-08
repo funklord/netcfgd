@@ -1531,6 +1531,44 @@ static void access_point_cases(void)
 	    "\twifi { radius { server = \"192.0.2.5\"\n secret = \"@secret:r\" } }\n}\n",
 	    "fast roaming", "  and fast roaming, which this build gives PSK networks only");
 
+	/* 10.950: the VLANs a RADIUS server may send, each to a bridge this
+	 * document declares, sorted, and every way of half-saying one refused. */
+#define VLAN_BRIDGE "device br-staff {\n\tbridge { }\n}\ndevice br-guest {\n\tbridge { }\n}\n"
+#define VLAN_POINT(body) "access_point \"Office\" {\n\tdevice = \"wlan0\"\n\twifi { radius {\n" \
+	" server = \"192.0.2.5\"\n secret = \"@secret:r\"\n" body " } }\n}\n"
+	document = compiles(VLAN_BRIDGE VLAN_POINT(" vlan \"20\" { bridge = \"br-guest\" }\n"
+	    " vlan \"10\" { bridge = \"br-staff\" }\n"),
+	    "an access point mapping RADIUS VLANs to bridges compiles");
+	if (document) {
+		const ncfg_radius_config_t *radius = &document->access_points[0].security.radius;
+
+		check(radius->vlan_count == 2u && radius->vlans[0].id == 10 &&
+		        strcmp(radius->vlans[0].bridge, "br-staff") == 0 && radius->vlans[1].id == 20,
+		    "  each VLAN to its bridge, in order");
+		ncfg_document_free(document);
+	}
+	refuses(VLAN_BRIDGE VLAN_POINT(" vlan \"10\" { bridge = \"br-staf\" }\n"),
+	    "does not declare as a bridge", "a VLAN going to a bridge nobody declared is refused");
+	refuses("device br-staff {\n\tveth { peer = \"x\" }\n}\n"
+	    VLAN_POINT(" vlan \"10\" { bridge = \"br-staff\" }\n"),
+	    "does not declare as a bridge", "  and so is one going to a device that is no bridge");
+	refuses(VLAN_BRIDGE VLAN_POINT(" vlan \"0\" { bridge = \"br-staff\" }\n"), "1 to 4094",
+	    "  and VLAN 0");
+	refuses(VLAN_BRIDGE VLAN_POINT(" vlan \"4095\" { bridge = \"br-staff\" }\n"), "1 to 4094",
+	    "  and VLAN 4095");
+	refuses(VLAN_BRIDGE VLAN_POINT(" vlan \"staff\" { bridge = \"br-staff\" }\n"), "1 to 4094",
+	    "  and a VLAN named by a word");
+	refuses(VLAN_BRIDGE VLAN_POINT(" vlan \"10\" { bridge = \"br-staff\" }\n"
+	    " vlan \"10\" { bridge = \"br-guest\" }\n"), "named twice", "  and one named twice");
+	refuses(VLAN_BRIDGE VLAN_POINT(" vlan \"10\" { }\n"), "needs the bridge",
+	    "  and one going nowhere");
+	refuses(VLAN_BRIDGE "access_point \"Office\" {\n\tdevice = \"wlan-office0\"\n"
+	    "\twifi { radius {\n server = \"192.0.2.5\"\n secret = \"@secret:r\"\n"
+	    " vlan \"4000\" { bridge = \"br-staff\" }\n } }\n}\n", "15 bytes",
+	    "  and one whose interface on the radio would be a name too long");
+#undef VLAN_POINT
+#undef VLAN_BRIDGE
+
 	/* Neighbour reports (10.595): this machine's own access points of the
 	 * network are found, and a neighbour elsewhere is declared by BSSID and
 	 * channel -- the two things a report has to carry. */
@@ -3693,8 +3731,11 @@ static void interface_cases(void)
  *     reason (0305).
  *   - the `global` turning UPnP on names its LAN and its uplink, and an
  *     uplink with no `interface` block is refused on purpose (0310).
+ *   - the `access_point "Office"` mapping a RADIUS VLAN names the bridge the
+ *     VLAN goes to, and a bridge nothing declares is refused on purpose
+ *     (10.950): hostapd would make it, and nothing would address it.
  *
- * All six are correct as documentation and meaningless in isolation. A gate
+ * All seven are correct as documentation and meaningless in isolation. A gate
  * that silently tolerated "anything that does not compile" would tolerate the
  * next real error too. `tool/example_gate.py` keeps the same list.
  */
@@ -3707,6 +3748,9 @@ static const char *const expected_incomplete[] = {
 	("interface \"br0\" {\n\tconfig = \"192.168.1.1/24\"\n\tdhcp_server {\n"
 	 "\t\tdns_forward = true\n"),
 	"global {\n\tupnp {",
+	/* The RADIUS VLAN's bridge, declared in the blocks above it (10.950). */
+	("access_point \"Office\" {\n\tdevice = \"wlan0\"\n\twifi {\n\t\tradius {\n"
+	 "\t\t\tserver = \"192.0.2.5\"\n\t\t\tsecret = \"@secret:office-radius\"\n\t\t\tvlan"),
 };
 
 /* Every top-level block head this build accepts. The example calls itself

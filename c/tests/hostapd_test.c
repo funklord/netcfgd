@@ -948,6 +948,33 @@ static void a_radius_access_point_asks_its_server(void)
 		    "a stated port is the one asked");
 		ncfg_hostapd_lines_free(&lines);
 	}
+	if (rendered(&point, "s3cret-shared", &lines)) {
+		check(ncfg_hostapd_value_of(&lines, "dynamic_vlan") == NULL &&
+		        ncfg_hostapd_value_of(&lines, "vlan_file") == NULL,
+		    "one with no VLANs leaves them to the default, which ignores them");
+		ncfg_hostapd_lines_free(&lines);
+	}
+	{
+		ncfg_radius_vlan_t vlans[2] = { { 10, (char *)(void *)"br-staff" },
+			                        { 20, (char *)(void *)"br-guest" } };
+		char              *text;
+
+		point.security.radius.vlans = vlans;
+		point.security.radius.vlan_count = 2u;
+		if (rendered(&point, "s3cret-shared", &lines)) {
+			check_text(ncfg_hostapd_value_of(&lines, "dynamic_vlan"), "1",
+			    "one mapping VLANs takes the server's, optionally (10.950)");
+			check_text(ncfg_hostapd_value_of(&lines, "vlan_file"),
+			    "/run/netcfgd/hostapd/wlan0.vlan", "  from a file beside its own");
+			ncfg_hostapd_lines_free(&lines);
+		}
+		text = ncfg_access_point_vlans_text(&point);
+		check_text(text, "10 wlan0.10 br-staff\n20 wlan0.20 br-guest\n",
+		    "  which puts each VLAN's interface on the radio in its bridge");
+		free(text);
+		point.security.radius.vlans = NULL;
+		point.security.radius.vlan_count = 0u;
+	}
 	(void)refused(&point, NULL, NCFG_HOSTAPD_MISSING_PASSPHRASE,
 	    "a RADIUS access point with no secret resolved is refused, not started open");
 	(void)refused(&point, "two\nlines", NCFG_HOSTAPD_PASSPHRASE_NOT_WRITABLE,

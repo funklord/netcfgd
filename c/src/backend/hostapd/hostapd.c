@@ -207,6 +207,36 @@ int ncfg_hostapd_write_keys(const char *dir, const ncfg_access_point_t *access_p
 	return ok;
 }
 
+int ncfg_hostapd_vlans_path(const char *dir, const char *device, char *out, size_t out_size)
+{
+	return (size_t)snprintf(out, out_size, "%s/%s.vlan", dir, device ? device : "") < out_size;
+}
+
+int ncfg_hostapd_write_vlans(const char *dir, const ncfg_access_point_t *access_point,
+    char *err, size_t err_size)
+{
+	char  path[NCFG_HOSTAPD_PATH_MAX];
+	char *text;
+	int   ok;
+
+	if (access_point->security.kind != NCFG_SECURITY_RADIUS ||
+	    !access_point->security.radius.vlan_count) {
+		return 1;
+	}
+	if (!ncfg_hostapd_vlans_path(dir, access_point->device, path, sizeof(path))) {
+		ncfg_error_set(err, err_size, "the VLANs' file's path is too long");
+		return 0;
+	}
+	text = ncfg_access_point_vlans_text(access_point);
+	if (!text) {
+		ncfg_error_set(err, err_size, "out of memory writing the VLANs' file");
+		return 0;
+	}
+	ok = ncfg_backend_write_file(path, text, strlen(text), 0644, err, err_size);
+	free(text);
+	return ok;
+}
+
 int ncfg_hostapd_write_config(const char *run, const ncfg_access_point_t *access_point,
     const ncfg_hostapd_local_t *local, const ncfg_secret_resolver_t *resolver, char *path_out,
     size_t path_size, char *err, size_t err_size)
@@ -285,7 +315,8 @@ int ncfg_hostapd_write_config(const char *run, const ncfg_access_point_t *access
 	 * Written even for an empty list, for the same reason: an empty file is the
 	 * statement "nobody is denied", and a missing one is a failure. */
 	if (!ncfg_hostapd_write_acl(run, access_point, err, err_size) ||
-	    !ncfg_hostapd_write_keys(dir, access_point, resolver, err, err_size)) {
+	    !ncfg_hostapd_write_keys(dir, access_point, resolver, err, err_size) ||
+	    !ncfg_hostapd_write_vlans(dir, access_point, err, err_size)) {
 		ncfg_hostapd_lines_free(&lines);
 		ncfg_secret_free(passphrase);
 		return 0;
