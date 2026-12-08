@@ -764,6 +764,14 @@ int ncfg_supplicant_settings(const ncfg_wifi_network_t *network,
 		case NCFG_SECURITY_EAP:
 			built = eap_settings(&network->security.eap, resolver, out, err, err_size);
 			break;
+		case NCFG_SECURITY_RADIUS:
+			/* An access point's security, which the compiler never gives a
+			 * station; refused rather than let `default` make it OWE, for a
+			 * document that reached here some other way. */
+			ncfg_error_set(err, err_size,
+			    "`radius` is an access point's security, and a station has none to join with");
+			built = 0;
+			break;
 		case NCFG_SECURITY_OWE:
 		default:
 			/* Opportunistic Wireless Encryption: unauthenticated but

@@ -829,6 +829,23 @@ static void an_access_point_round_trips(void)
 	    "  and so does band steering alone");
 	round_trips("access_point \"guest\" {\n\tdevice = \"wlan0\"\n\tisolate_stations = true\n"
 	    "\twifi { open = true }\n}\n", "a guest network's isolated stations round-trip");
+	round_trips("access_point \"office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { radius { server = \"192.0.2.5\"; secret = \"@secret:office-radius\" } }\n}\n",
+	    "an access point asking a RADIUS server round-trips (10.947)");
+	round_trips("access_point \"office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { radius { server = \"2001:db8::5\"; port = 11812; "
+	    "secret = \"@secret:office-radius\" } }\n}\n",
+	    "  and so does one on a port of its own");
+	{
+		char *after = rendering_after_a_json_round_trip("access_point \"office\" {\n"
+		    "\tdevice = \"wlan0\"\n\twifi { radius { server = \"192.0.2.5\"; port = 11812; "
+		    "secret = \"@secret:office-radius\" } }\n}\n");
+
+		check(after && holds(after, "server = \"192.0.2.5\"") && holds(after, "port = 11812") &&
+		        holds(after, "@secret:office-radius"),
+		    "  and its server, port and secret's name survive a json round trip");
+		free(after);
+	}
 	round_trips("access_point \"home\" {\n\tdevice = \"wlan0\"\n\twidth = 20\n"
 	    "\twifi { psk = \"@secret:ap\" }\n}\n", "a stated width round-trips");
 	round_trips("interface br0 {\n\tconfig = \"192.168.1.1/24\"\n\tdhcp_server {\n"

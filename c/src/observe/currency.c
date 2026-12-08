@@ -191,13 +191,17 @@ static void access_point_currency(ncfg_observed_backend_t *backend, const char *
 {
 	const ncfg_access_point_t *point = point_on(desired, backend->interface);
 	char                       path[NCFG_HOSTAPD_PATH_MAX];
-	char                       started[NCFG_HOSTAPD_PASSPHRASE_MAX + 1u];
+	/* Wider than `wpa_passphrase`'s 63: an `sae_password` and a RADIUS
+	 * secret have no such limit, and one that would not fit is never
+	 * compared. */
+	char                       started[256];
 	char                       why[NCFG_ERROR_MAX];
 	ncfg_secret_t             *wanted;
 	char                      *text;
 	int                        key;
 
-	if (!point || point->security.kind != NCFG_SECURITY_PSK) {
+	if (!point || (point->security.kind != NCFG_SECURITY_PSK &&
+	    point->security.kind != NCFG_SECURITY_RADIUS)) {
 		return;
 	}
 	if (!ncfg_hostapd_config_path(run_dir, backend->interface, path, sizeof(path), NULL, 0)) {
@@ -210,8 +214,12 @@ static void access_point_currency(ncfg_observed_backend_t *backend, const char *
 	/* `sae_password` where there is no `wpa_passphrase`: a WPA3-only access
 	 * point writes only that, and reading the one key alone left its
 	 * passphrase never compared -- an edit to it was never a restart. */
-	if (!observe_config_value(text, "wpa_passphrase", started, sizeof(started)) &&
-	    !observe_config_value(text, "sae_password", started, sizeof(started))) {
+	/* And a RADIUS network's shared secret (10.947), which it also read
+	 * once: a secret rotated on the server and in the store is a restart. */
+	if (point->security.kind == NCFG_SECURITY_RADIUS ?
+	    !observe_config_value(text, "auth_server_shared_secret", started, sizeof(started)) :
+	    (!observe_config_value(text, "wpa_passphrase", started, sizeof(started)) &&
+	    !observe_config_value(text, "sae_password", started, sizeof(started)))) {
 		/* A file netcfgd wrote for a PSK network always has one, so this is a
 		 * file somebody else wrote or one from a build that rendered
 		 * differently. Nothing may be concluded from it. */
@@ -221,7 +229,8 @@ static void access_point_currency(ncfg_observed_backend_t *backend, const char *
 	key = roaming_key_current(text, point, secrets);
 	free(text);
 	why[0] = '\0';
-	wanted = ncfg_secret_resolve(secrets, &point->security.psk.passphrase, NULL, why,
+	wanted = ncfg_secret_resolve(secrets, point->security.kind == NCFG_SECURITY_RADIUS ?
+	    &point->security.radius.secret : &point->security.psk.passphrase, NULL, why,
 	    sizeof(why));
 	if (!wanted) {
 		/*

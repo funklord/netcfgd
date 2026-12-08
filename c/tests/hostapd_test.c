@@ -904,6 +904,56 @@ static void a_regdom_is_advertised_as_well_as_recorded(void)
 	    "a three-letter country is refused: it is an ISO 3166-1 alpha-2 code");
 }
 
+/*
+ * An access point asking a RADIUS server (10.947): hostapd the authenticator
+ * only, WPA2- and WPA3-Enterprise both offered, the secret marked so a
+ * printed file never carries it -- and none without a secret.
+ */
+static void a_radius_access_point_asks_its_server(void)
+{
+	ncfg_access_point_t  point = point_of(NCFG_SECURITY_RADIUS, NCFG_PSK_PROTO_WPA2);
+	ncfg_hostapd_lines_t lines;
+	char                 message[NCFG_ERROR_MAX];
+	char                *shown;
+
+	point.security.radius.server = (char *)(void *)"192.0.2.5";
+	point.security.radius.secret.name = (char *)(void *)"office-radius";
+	if (rendered(&point, "s3cret-shared", &lines)) {
+		check_text(ncfg_hostapd_value_of(&lines, "ieee8021x"), "1",
+		    "a RADIUS access point is an 802.1X authenticator");
+		check_text(ncfg_hostapd_value_of(&lines, "wpa_key_mgmt"), "WPA-EAP WPA-EAP-SHA256",
+		    "  offering WPA2-Enterprise and WPA3-Enterprise both");
+		check_text(ncfg_hostapd_value_of(&lines, "ieee80211w"), "1",
+		    "  with management frame protection offered, which WPA3's half needs");
+		check_text(ncfg_hostapd_value_of(&lines, "auth_server_addr"), "192.0.2.5",
+		    "  asking the server the document names");
+		check_text(ncfg_hostapd_value_of(&lines, "auth_server_port"), "1812",
+		    "  on RADIUS's own port when none is given");
+		check_text(ncfg_hostapd_value_of(&lines, "auth_server_shared_secret"), "s3cret-shared",
+		    "  with the secret the store resolved");
+		check(ncfg_hostapd_value_of(&lines, "eap_server") == NULL &&
+		        ncfg_hostapd_value_of(&lines, "wpa_passphrase") == NULL,
+		    "  and no EAP server or passphrase of its own");
+		message[0] = '\0';
+		shown = ncfg_hostapd_to_redacted("guest", &lines, message, sizeof(message));
+		check(shown && !strstr(shown, "s3cret-shared") && strstr(shown, "auth_server_addr"),
+		    "  and the file as printed keeps the server and hides the secret");
+		free(shown);
+		ncfg_hostapd_lines_free(&lines);
+	}
+	point.security.radius.port.has = 1;
+	point.security.radius.port.value = 11812;
+	if (rendered(&point, "s3cret-shared", &lines)) {
+		check_text(ncfg_hostapd_value_of(&lines, "auth_server_port"), "11812",
+		    "a stated port is the one asked");
+		ncfg_hostapd_lines_free(&lines);
+	}
+	(void)refused(&point, NULL, NCFG_HOSTAPD_MISSING_PASSPHRASE,
+	    "a RADIUS access point with no secret resolved is refused, not started open");
+	(void)refused(&point, "two\nlines", NCFG_HOSTAPD_PASSPHRASE_NOT_WRITABLE,
+	    "  and a secret that would end the line is refused");
+}
+
 static void enterprise_is_refused_by_name(void)
 {
 	ncfg_access_point_t point = point_of(NCFG_SECURITY_EAP, NCFG_PSK_PROTO_WPA2);
@@ -1722,6 +1772,7 @@ int main(void)
 	six_gigahertz_and_unknown_bands_are_refused_differently();
 	a_regdom_is_advertised_as_well_as_recorded();
 	enterprise_is_refused_by_name();
+	a_radius_access_point_asks_its_server();
 	a_passphrase_that_would_break_the_file_is_refused();
 	the_redacted_form_keeps_everything_that_is_not_the_secret();
 

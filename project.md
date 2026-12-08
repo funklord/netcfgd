@@ -7050,6 +7050,138 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.947 An access point asks a RADIUS server
+
+Status:  settled 2026-12-08
+Decides: access-point-authenticator
+
+**The holder's answer to 10.937, 2026-12-08**: RADIUS first, and narrow --
+whatever vouches for a login vouches for network access (which zone, which
+VLAN) and nothing more; it grants no control of any machine. RESTCONF waits
+for a site. And, in their words: *netcfgd is a distributed system, so even
+auth needs to be distributed (or distributable, all controlled by the conf
+of each node) (unless it is passed on from a RADIUS/LDAP/kerberos
+solution). Maybe this auth source should be part of a user/auth subsystem
+that should be part of core fuzznet?* -- with the request to collect the
+exact properties netcfgd needs from one, below, so that it can converge
+with the other projects' needs.
+
+**The first piece is the RADIUS client**, which every shape of the design
+needs, whether the access point asks a site's server or a netcfgd beside it:
+
+    access_point "Office" {
+        device = "wlan0"
+        wifi {
+            radius {
+                server = "192.0.2.5"              # an address; hostapd takes no name
+                secret = "@secret:office-radius"  # the store, as a psk is
+                port   = 1812                     # the default
+            }
+        }
+    }
+
+- **Model.** A fifth security kind, `radius`, an access point's only:
+  `server` in the kernel's spelling (so a running one compares equal),
+  `port` absent for 1812, `secret` a reference. A station's 802.1X stays
+  `eap`, the other end of the exchange, and a `radius` block on a `network`
+  is refused by name; so are a hostname, a prefix, a missing or literal
+  secret, port 0, a second block, a `psk` beside it, and fast roaming
+  (FT-EAP needs key holders shared between access points, not built). The
+  supplicant refuses a station handed `radius` some other way rather than
+  let its `default` arm make it OWE.
+- **hostapd** is the authenticator only: `ieee8021x=1`, `wpa=2`,
+  `wpa_key_mgmt=WPA-EAP WPA-EAP-SHA256` with `ieee80211w=1`, so WPA2 and
+  WPA3 stations both join, and `auth_server_addr`, `_port` and
+  `_shared_secret`, the last marked sensitive so the printed file hides it.
+  `eap_server` stays off: the users and the certificate are the server's.
+- **The secret is read once at start, like a passphrase**: resolved before
+  anything runs, and `currency.c` compares the running file's
+  `auth_server_shared_secret` with the store, so a rotated secret restarts
+  the access point. Its buffer grew from 64 to 256 bytes on the way, since
+  neither a RADIUS secret nor an `sae_password` has the 63-byte limit, and
+  one that did not fit was never compared.
+- **Scope: host-private** (`scope.c`, `wifi.radius`). The network is the
+  estate's; where each machine offering it asks is that machine's own, which
+  is the holder's *controlled by the conf of each node*. A node sent the
+  network with no `radius` of its own names no security and is refused,
+  rather than offering it open.
+- **The window** names `a RADIUS server` as something its dialog cannot
+  carry, so Save refuses instead of writing the block back without it.
+
+- **The renderer refuses by name** what the compiler would: a document read
+  back from json takes any string as `server` and any port, and
+  `lower_test`'s numeric sweep found `server = "a/b=c"` rendered into a
+  profile its own compiler then refused. A server not in the kernel's
+  spelling, port 0, and `radius` anywhere but an access point are refused
+  before anything is written.
+
+Verified: `lower_test`, `hostapd_test`, `render_test` (text and json round
+trips), `document_test` against a witness that now carries a RADIUS access
+point, `client_test`; the full `make c-test` passed but for the sweep's
+finding, which the refusal above fixed and `lower_test` then passed.
+
+### Not built yet, in order
+
+1. **The station's identity**, reported per station as `keyid` is (10.935),
+   so `ncfg wifi clients` says who logged in, not only which device.
+2. **The zone from the server's answer**: hostapd's `dynamic_vlan` takes a
+   VLAN from the Access-Accept, which netcfgd would map to a zone -- the
+   narrow authority the holder set, exercised.
+3. **netcfgd as the RADIUS server hostapd asks on 127.0.0.1**, relaying over
+   fuzznet to whichever node this one's conf names -- or deciding itself --
+   so that RADIUS's MD5 never crosses a network (Blast-RADIUS, 2024) and no
+   access point holds a user list. That is where the subsystem below enters.
+
+### What netcfgd needs from an authentication subsystem
+
+Stated as properties rather than as a design, so that fuzznet -- or
+whichever project hosts it -- can set them beside the needs of the others.
+Whether it is fuzznet's is the holder's question, raised there.
+
+1. **Principals, not only keys.** A subject is a person, who has many
+   devices (fuzznet's sec 1550), or an outside account named by where it
+   lives: a Kerberos principal, an LDAP entry, a RADIUS user. The name is
+   namespaced by its source, so `alice` from two realms are two people.
+2. **A verdict with opaque attributes.** The answer is admit or refuse, the
+   principal's stable name for reporting, and attributes the consumer gives
+   meaning to -- for netcfgd a zone or a VLAN and a session limit -- as
+   fuzznet already carries capabilities without knowing what they permit.
+3. **Distributable by each node's own configuration.** Any node may decide
+   from what it holds, forward to a named node of its estate, or pass the
+   question to an outside system (RADIUS, LDAP, Kerberos); each node's
+   document says which, and nothing requires a central node.
+4. **Deciding through a partition.** A node that decides locally keeps
+   deciding when the estate cannot be reached: grants held locally,
+   revocation carried on contact, as fuzznet's grants already behave. How
+   late a revocation may arrive is a stated number, not an accident.
+5. **Narrow authority, enforced by the chain.** The power to admit to a
+   network is a capability of its own, which grants no `admin`, `wifi` or
+   `observe` on any machine (the holder's narrow scope). A node that may
+   vouch for logins cannot use that to command hosts.
+6. **The credentials foreign devices can present.** Phones and laptops
+   speak EAP-TLS, PEAP and TTLS only. A fuzznet identity needs a
+   certificate bound to its key to be presented over EAP-TLS; a password
+   needs a backend that can check it in the inner method used (MSCHAPv2
+   needs an NT hash or a directory that holds one, PAP needs the password
+   itself to reach the checker). Which backend serves which method is part
+   of the contract.
+7. **Where the TLS ends, and what that costs.** EAP-TLS and PEAP are about
+   ten round trips. Relayed message by message to a central node, each
+   costs a fuzznet hop, inside hostapd's RADIUS timeout; ended on the access
+   point's own node, only the verdict travels, but every such node needs a
+   server certificate -- a PKI, which fuzznet's keys could root. The
+   subsystem has to support one of the two, and say which.
+8. **Nothing weak on the wire.** Between nodes only fuzznet's encrypted,
+   authenticated channel; RADIUS only on loopback, or to an outside server
+   a node's document names explicitly.
+9. **An account of every decision**: which node decided, from which source,
+   for which station and principal -- what netcfgd reports per station and
+   what an operator reads when a login fails.
+10. **Consumer-neutral.** The same principal and verdict serve a person
+    logging in to fuzzypickles or an operator of raidcfgd; netcfgd's zone is
+    one attribute among others, given meaning by netcfgd alone (fuzznet's
+    sec 9: the library decides authentication, the consumer meaning).
+
 ## 10.946 A fuzznet answer that fails says how
 
 `ncfg_fuzznet_ask` reported four different failures as one sentence, *gave
@@ -7352,25 +7484,14 @@ which twenty solo runs do not. What it did show is that the sentence could
 not tell a deadline from a hang-up from a line too long: 10.946 makes it
 say which, so the next failure answers this instead of reopening it.
 
-**What is left of 0284's yardstick, and whose it is.** Identity by
-authentication proper -- an access point that is an 802.1X authenticator, a
-device known by the user it logged in as -- is the one item no code serves.
-netcfgd has the supplicant side only (0008, 0087). The authenticator needs a
-choice that is not a worker's: hostapd's internal EAP server means server
-certificates and a user database on every access point (whose PKI, and
-whether fuzznet's identities are it), and RADIUS means an external server
-netcfgd only points at. **The holder's to decide**; the best guess is
-RADIUS first -- `auth_server_addr` and a shared secret through the store,
-the user's identity then reported per station as `keyid` is -- since it
-needs no PKI decision and every enterprise network already runs one.
+**What is left of 0284's yardstick.** Identity by authentication proper --
+an access point that is an 802.1X authenticator, a device known by the user
+it logged in as. **Settled by the holder on 2026-12-08: RADIUS first**, and
+built from 10.947 on.
 
-**And M9, RESTCONF, has no code at all**, the one roadmap milestone with
-nothing built (walked 2026-11-24). Since 0311 it is "a northbound interface
-for sites that want one", last, and no site has asked; as an adapter it may
-carry its own dependencies (constraint 3), but HTTPS means choosing a TLS
-library and an HTTP server for it. **Whether to start it now, or wait for a
-site to want it, is the holder's**; the best guess is wait, because the aims
-are served without it and the first two user groups come first (section 0).
+**M9, RESTCONF, waits for a site to want it** (the holder, 2026-12-08). It
+is the one roadmap milestone with no code, and it stays that way until one
+asks.
 
 ## 10.936 The hull vm tiers boot hull's kernel, so they take its modules
 

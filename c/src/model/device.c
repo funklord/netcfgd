@@ -347,9 +347,13 @@ const char *ncfg_security_key_mgmt(const ncfg_security_t *security)
 		return ncfg_psk_proto_key_mgmt(security->psk.proto);
 	case NCFG_SECURITY_OWE:
 		return "OWE";
-	/* An open network has no key management, and an access point using EAP is
-	 * refused before anything is rendered -- the document has no RADIUS server
-	 * to point it at. Neither has a spelling to compare. */
+	/* WPA2-Enterprise and WPA3-Enterprise's both, so either kind of station
+	 * joins (10.947). */
+	case NCFG_SECURITY_RADIUS:
+		return "WPA-EAP WPA-EAP-SHA256";
+	/* An open network has no key management, and an access point with a
+	 * client's `eap` is refused before anything is rendered -- `radius` is
+	 * the access point's side. Neither has a spelling to compare. */
 	case NCFG_SECURITY_OPEN:
 	case NCFG_SECURITY_EAP:
 	default:

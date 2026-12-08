@@ -2704,6 +2704,12 @@ int ncfg_client_access_points(ncfg_client_t *client, ncfg_access_points_t *out, 
 		item->security = member_text(doc, security, "type");
 		item->credential = security_credential(doc, security);
 		item->proto = member_text(doc, security, "proto");
+		/* A RADIUS server (10.947) has no field in the window yet, and a
+		 * block saved without one would come back with no security at
+		 * all -- refused by the compiler, but only after the edit. */
+		if (item->security && strcmp(item->security, "radius") == 0) {
+			note_unmodelled(&item->unmodelled, "a RADIUS server");
+		}
 		item->band = member_text(doc, entry, "band");
 		item->regdom = member_text(doc, entry, "regdom");
 		/* -1 rather than 0: 0 is not a channel, and a client that drew one

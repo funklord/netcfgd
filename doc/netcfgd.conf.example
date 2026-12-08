@@ -1305,6 +1305,29 @@
 #		psk = "@secret:guest"
 #	}
 #}
+
+# A network where each person logs in with their own account
+# (WPA2-Enterprise and WPA3-Enterprise both): the access point asks a RADIUS
+# server, which holds the users and the certificate the logins are made
+# against. netcfgd runs no RADIUS server and keeps no users; `server` is the
+# address of one somebody else runs, and `secret` the secret that server
+# knows this access point by, from the store like any passphrase. `port`
+# defaults to 1812.
+#
+# The `radius` block is this machine's own and is never shared across an
+# estate: each machine offering the network says where it asks. One that is
+# sent the network without a `radius` block of its own refuses to offer it,
+# rather than offering it open.
+
+#access_point "Office" {
+#	device = "wlan0"
+#	wifi {
+#		radius {
+#			server = "192.0.2.5"
+#			secret = "@secret:office-radius"
+#		}
+#	}
+#}
 #
 # Who may associate with it. One list or the other, never both, because
 # hostapd reads one file or the other.

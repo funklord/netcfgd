@@ -481,13 +481,38 @@ typedef enum {
 	NCFG_SECURITY_OPEN,
 	NCFG_SECURITY_PSK,
 	NCFG_SECURITY_EAP,
-	NCFG_SECURITY_OWE
+	NCFG_SECURITY_OWE,
+	/* An access point's only: WPA2/WPA3-Enterprise, each station's login
+	 * checked by the RADIUS server in `radius`. Never a station's -- a
+	 * station's 802.1X is `eap`, the other end of the same exchange. */
+	NCFG_SECURITY_RADIUS
 } ncfg_security_kind_t;
 
+/* RADIUS's standard authentication port (RFC 2865). */
+#define NCFG_RADIUS_PORT 1812
+
+/*
+ * The RADIUS server an 802.1X access point asks (project.md 10.947): an IP
+ * address, since hostapd takes no name, the port, absent for 1812, and the
+ * secret the access point and the server share, from the secret store.
+ *
+ * **Host-private** (`scope.c`): where an access point sends its logins is
+ * the machine's own choice -- a site's server, or netcfgd beside it -- so
+ * each node's own document says it, and an estate-wide access point that
+ * reaches a node with no `radius` of its own names no security there and is
+ * refused rather than offered open.
+ */
 typedef struct {
-	int               kind; /* ncfg_security_kind_t */
-	ncfg_psk_config_t psk;
-	ncfg_eap_config_t eap;
+	char             *server;
+	ncfg_optint_t     port;
+	ncfg_secret_ref_t secret;
+} ncfg_radius_config_t;
+
+typedef struct {
+	int                  kind; /* ncfg_security_kind_t */
+	ncfg_psk_config_t    psk;
+	ncfg_eap_config_t    eap;
+	ncfg_radius_config_t radius;
 } ncfg_security_t;
 
 /*

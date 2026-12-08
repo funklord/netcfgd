@@ -489,6 +489,11 @@ typedef struct {
 	ncfg_cert_source_t private_key;
 	char              *phase2;
 	char              *domain_suffix_match;
+	/* An access point's `radius { ... }` (10.947); `has_radius` once one
+	 * was read whole. */
+	int                  radius_named;
+	int                  has_radius;
+	ncfg_radius_config_t radius;
 } ncfg_wifi_keys_t;
 
 void ncfg_wifi_keys_free(ncfg_wifi_keys_t *keys);

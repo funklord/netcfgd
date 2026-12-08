@@ -1487,6 +1487,50 @@ static void access_point_cases(void)
 	refuses("access_point \"Guest\" {\n\tdevice = \"wlan0\"\n\tisolate_stations = 1\n"
 	    "\twifi { open = true }\n}\n", "", "and isolation that is not true or false is refused");
 
+	/* An access point asking a RADIUS server (10.947): the address kept in
+	 * the kernel's spelling, the port absent unless stated, and every way
+	 * of half-saying it refused by name. */
+	document = compiles("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { radius { server = \"2001:DB8::0005\"\n secret = \"@secret:radius\" } }\n}\n",
+	    "an access point asking a RADIUS server compiles");
+	if (document) {
+		const ncfg_security_t *security = &document->access_points[0].security;
+
+		check(security->kind == NCFG_SECURITY_RADIUS, "  as WPA-Enterprise through RADIUS");
+		check(security->radius.server && strcmp(security->radius.server, "2001:db8::5") == 0,
+		    "  its server in the kernel's spelling, so a running one compares equal");
+		check(!security->radius.port.has, "  its port left to the default");
+		check(security->radius.secret.name &&
+		        strcmp(security->radius.secret.name, "radius") == 0,
+		    "  and its secret a reference to the store");
+		ncfg_document_free(document);
+	}
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { radius { server = \"radius.example\"\n secret = \"@secret:r\" } }\n}\n",
+	    "by address alone", "a server named rather than addressed is refused");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { radius { server = \"192.0.2.0/24\"\n secret = \"@secret:r\" } }\n}\n",
+	    "by address alone", "  and so is a prefix");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { radius { server = \"192.0.2.5\" } }\n}\n", "needs a secret",
+	    "  and one with no secret");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { radius { server = \"192.0.2.5\"\n secret = \"hunter2\" } }\n}\n",
+	    "@secret:", "  and a secret written as a value");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { radius { server = \"192.0.2.5\"\n secret = \"@secret:r\"\n port = 0 } }\n"
+	    "}\n", "is not a port", "  and port 0");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi {\n psk = \"@secret:ap\"\n radius { server = \"192.0.2.5\"\n "
+	    "secret = \"@secret:r\" } }\n}\n", "one kind of security",
+	    "  and a passphrase beside it");
+	refuses("network \"Office\" {\n\twifi { radius { server = \"192.0.2.5\"\n "
+	    "secret = \"@secret:r\" } }\n}\n", "belongs to an `access_point`",
+	    "  and on a network joined rather than offered");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n\tfast_roaming = true\n"
+	    "\twifi { radius { server = \"192.0.2.5\"\n secret = \"@secret:r\" } }\n}\n",
+	    "fast roaming", "  and fast roaming, which this build gives PSK networks only");
+
 	/* Neighbour reports (10.595): this machine's own access points of the
 	 * network are found, and a neighbour elsewhere is declared by BSSID and
 	 * channel -- the two things a report has to carry. */

@@ -3279,7 +3279,10 @@ static void what_the_wifi_dialogs_cannot_carry_is_named(void)
 	    "\"neighbour_reports\":true,\"steering\":{\"signal\":-75,\"band\":true},"
 	    "\"fast_roaming\":true},"
 	    "{\"id\":\"small\",\"ssid\":\"73\",\"device\":\"wlan1\","
-	    "\"security\":{\"type\":\"open\"},\"hidden\":false,\"isolate_stations\":true}"
+	    "\"security\":{\"type\":\"open\"},\"hidden\":false,\"isolate_stations\":true},"
+	    "{\"id\":\"office\",\"ssid\":\"6f\",\"device\":\"wlan2\","
+	    "\"security\":{\"type\":\"radius\",\"server\":\"192.0.2.5\","
+	    "\"secret\":{\"name\":\"office-radius\"}},\"hidden\":false}"
 	    "],\"globals\":{}}\n"
 	    "{\"response\":\"status\",\"links\":[],\"addresses\":[],\"routes\":[]}\n")) {
 		return;
@@ -3309,8 +3312,13 @@ static void what_the_wifi_dialogs_cannot_carry_is_named(void)
 	ncfg_saved_networks_free(&networks);
 
 	got = ncfg_client_access_points(staged.client, &points, err, sizeof(err));
-	ok("the access points arrive", got == 1 && points.count == 2, err);
-	if (got == 1 && points.count == 2) {
+	ok("the access points arrive", got == 1 && points.count == 3, err);
+	if (got == 1 && points.count == 3) {
+		/* A RADIUS server has no field (10.947): Save would leave the
+		 * block with no security, so it is named and the dialog refuses. */
+		ok("an access point asking a RADIUS server names it as what the dialog cannot carry",
+		    points.items[2].unmodelled && strstr(points.items[2].unmodelled, "RADIUS"),
+		    points.items[2].unmodelled);
 		/* Width, neighbour reports and steering are fields since 10.607,
 		 * fast roaming since 10.612. */
 		equals("an access point carrying fast roaming names nothing the dialog cannot carry",

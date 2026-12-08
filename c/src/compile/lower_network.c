@@ -50,6 +50,8 @@ void ncfg_wifi_keys_free(ncfg_wifi_keys_t *keys)
 	cert_source_free(&keys->private_key);
 	free(keys->phase2);
 	free(keys->domain_suffix_match);
+	free(keys->radius.server);
+	free(keys->radius.secret.name);
 	memset(keys, 0, sizeof(*keys));
 }
 
@@ -266,6 +268,14 @@ int ncfg_build_security(ncfg_lower_ctx_t *ctx, ncfg_wifi_keys_t *keys,
 		ncfg_wifi_keys_free(keys);
 		return 1;
 	}
+	if (keys->has_radius) {
+		out->kind = NCFG_SECURITY_RADIUS;
+		out->radius = keys->radius;
+		memset(&keys->radius, 0, sizeof(keys->radius));
+		keys->has_radius = 0;
+		ncfg_wifi_keys_free(keys);
+		return 1;
+	}
 	if (keys->owe) {
 		out->kind = NCFG_SECURITY_OWE;
 		ncfg_wifi_keys_free(keys);
@@ -352,6 +362,117 @@ static void lower_roam(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	}
 }
 
+/*
+ * An access point's `radius { server = "192.0.2.5"; secret = "@secret:NAME" }`
+ * (10.947): the server its stations' logins are checked by. `server` is an
+ * address and not a name because hostapd takes no name, and the spelling is
+ * the canonical one so that a running access point compares equal to its
+ * document. Into `keys`, with `has_radius` set only when the block is whole.
+ */
+static void lower_radius(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
+    ncfg_wifi_keys_t *keys)
+{
+	ncfg_radius_config_t radius;
+	size_t               at;
+	int                  broken = 0;
+
+	memset(&radius, 0, sizeof(radius));
+	for (at = 0; at < block->items.count; at++) {
+		const ncfg_ast_item_t       *item = block->items.at[at];
+		const ncfg_ast_assignment_t *assignment;
+
+		if (item->kind == NCFG_AST_ITEM_BLOCK) {
+			ncfg_diag(ctx, item->as.block.span, "`%s` is not valid inside `radius`",
+			    item->as.block.head);
+			broken = 1;
+			continue;
+		}
+		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
+			continue;
+		}
+		assignment = &item->as.assignment;
+		if (strcmp(assignment->key, "server") == 0) {
+			char           *text = ncfg_as_string(ctx, assignment->value);
+			ncfg_address_t  address;
+			char            canonical[NCFG_ADDRESS_MAX];
+			char            why[128];
+
+			if (!text) {
+				broken = 1;
+				continue;
+			}
+			if (!ncfg_address_parse(text, &address, why, sizeof(why)) || address.has_prefix ||
+			    !ncfg_address_canonical(text, canonical, sizeof(canonical), why,
+			        sizeof(why))) {
+				ncfg_diag(ctx, assignment->span,
+				    "`server = \"%s\"` is not an address: hostapd reaches a RADIUS server "
+				    "by address alone, such as \"192.0.2.5\" or \"2001:db8::5\"", text);
+				free(text);
+				broken = 1;
+				continue;
+			}
+			free(text);
+			free(radius.server);
+			radius.server = ncfg_dup(ctx, canonical);
+		} else if (strcmp(assignment->key, "port") == 0) {
+			int64_t port;
+
+			if (!ncfg_as_i64(ctx, assignment->value, &port)) {
+				broken = 1;
+				continue;
+			}
+			if (port < 1 || port > 65535) {
+				ncfg_diag(ctx, assignment->span,
+				    "`port = %lld` is not a port: 1 to 65535, and 1812 when left out",
+				    (long long)port);
+				broken = 1;
+				continue;
+			}
+			radius.port.has = 1;
+			radius.port.value = port;
+		} else if (strcmp(assignment->key, "secret") == 0) {
+			ncfg_secret_ref_t secret;
+
+			memset(&secret, 0, sizeof(secret));
+			if (!ncfg_as_secret(ctx, assignment->value, &secret)) {
+				broken = 1;
+				continue;
+			}
+			free(radius.secret.name);
+			radius.secret = secret;
+		} else {
+			ncfg_diag(ctx, assignment->span,
+			    "unknown radius key `%s`: a `radius` block has server, port and secret",
+			    assignment->key);
+			broken = 1;
+		}
+	}
+	if (!broken && (!radius.server || !radius.secret.name)) {
+		ncfg_diag(ctx, block->span,
+		    "a `radius` block needs %s: `server = \"192.0.2.5\"` and `secret = "
+		    "\"@secret:NAME\"`, the secret the server knows this access point by",
+		    !radius.server && !radius.secret.name ? "a server and a secret" :
+		    !radius.server ? "a server" : "a secret");
+		broken = 1;
+	}
+	if (!broken && keys->radius_named) {
+		ncfg_diag(ctx, block->span,
+		    "a second `radius` block: an access point asks one server, so put it in the "
+		    "first");
+		broken = 1;
+	}
+	/* Named either way, so that a broken block is not refused a second
+	 * time as a `wifi` block naming no security. */
+	keys->radius_named = 1;
+	if (broken) {
+		free(radius.server);
+		free(radius.secret.name);
+		return;
+	}
+	keys->radius = radius;
+	keys->has_radius = 1;
+}
+
 int ncfg_lower_wifi_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
     ncfg_wifi_network_t *network, ncfg_security_t *out)
 {
@@ -381,6 +502,13 @@ int ncfg_lower_wifi_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 					continue;
 				}
 				*network->roam = roam;
+			} else if (strcmp(item->as.block.head, "radius") == 0 && !network) {
+				lower_radius(ctx, &item->as.block, &keys);
+			} else if (strcmp(item->as.block.head, "radius") == 0) {
+				ncfg_diag(ctx, item->as.block.span,
+				    "`radius` belongs to an `access_point`: it names the server that checks "
+				    "the logins of the stations it serves. A network joined with a login "
+				    "says `eap` and `identity`");
 			} else {
 				ncfg_diag(ctx, item->as.block.span,
 				    "`%s` is not valid inside a network `wifi` block", item->as.block.head);
@@ -397,10 +525,11 @@ int ncfg_lower_wifi_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	 * meant, and the wrong guess is a network that either will not join or
 	 * joins with less protection than was asked for. */
 	chosen = (keys.has_psk ? 1 : 0) + (keys.has_eap ? 1 : 0) + (keys.open ? 1 : 0) +
-	    (keys.owe ? 1 : 0);
+	    (keys.owe ? 1 : 0) + (keys.radius_named ? 1 : 0);
 	if (chosen > 1) {
 		ncfg_diag(ctx, block->span,
-		    "a network has one kind of security: exactly one of psk, eap, open or owe");
+		    "a network has one kind of security: exactly one of psk, eap, open, owe or, on "
+		    "an access point, radius");
 		ncfg_wifi_keys_free(&keys);
 		return 0;
 	}
@@ -426,6 +555,11 @@ int ncfg_lower_wifi_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 		    "this `laptop` block names no security, so it would be an open network: add "
 		    "`psk = \"@secret:NAME\"`, or `open = true` if that is meant; `open = false` says "
 		    "which kind it is not, not which it is");
+		ncfg_wifi_keys_free(&keys);
+		return 0;
+	}
+	/* A `radius` block refused above has said why already. */
+	if (keys.radius_named && !keys.has_radius) {
 		ncfg_wifi_keys_free(&keys);
 		return 0;
 	}

@@ -1145,6 +1145,33 @@ static void refuse_nameless_security(ncfg_unrenderable_t *missing, const char *s
 	case NCFG_SECURITY_EAP:
 		refuse_nameless_eap(missing, scope, owner, &security->eap);
 		break;
+	case NCFG_SECURITY_RADIUS: {
+		char canonical[NCFG_ADDRESS_MAX];
+		char why[128];
+
+		/* What the lowerer refuses, refused here rather than written back
+		 * for it to refuse (10.947): a reader takes any string and any port,
+		 * and only an access point has a RADIUS server. */
+		if (strcmp(scope, "access_point") != 0) {
+			ncfg_render_refuse(missing, scope, owner,
+			    "a RADIUS server, which only an access point asks");
+		}
+		if (!security->radius.server || strchr(security->radius.server, '/') ||
+		    !ncfg_address_canonical(security->radius.server, canonical, sizeof(canonical),
+		        why, sizeof(why)) ||
+		    strcmp(canonical, security->radius.server) != 0) {
+			ncfg_render_refuse(missing, scope, owner,
+			    "a RADIUS `server` of `%s`, which is not an address as the kernel spells one",
+			    security->radius.server ? security->radius.server : "");
+		}
+		if (security->radius.port.has && security->radius.port.value < 1) {
+			ncfg_render_refuse(missing, scope, owner, "a RADIUS `port` of %lld",
+			    (long long)security->radius.port.value);
+		}
+		refuse_nameless_secret(missing, scope, owner, "a radius `secret`",
+		    &security->radius.secret);
+		break;
+	}
 	default:
 		break;
 	}

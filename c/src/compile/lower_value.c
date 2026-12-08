@@ -58,6 +58,8 @@ void ncfg_security_free(ncfg_security_t *security)
 	cert_source_release(&security->eap.client_cert);
 	cert_source_release(&security->eap.private_key);
 	free(security->eap.phase2);
+	free(security->radius.server);
+	free(security->radius.secret.name);
 	memset(security, 0, sizeof(*security));
 }
 

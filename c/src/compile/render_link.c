@@ -945,6 +945,16 @@ static void render_security(const ncfg_security_t *security, ncfg_buf_t *body)
 	case NCFG_SECURITY_EAP:
 		render_eap(&security->eap, body);
 		break;
+	case NCFG_SECURITY_RADIUS:
+		ncfg_buf_addf(body, "\t\tradius {\n\t\t\tserver = \"%s\"\n",
+		    security->radius.server ? security->radius.server : "");
+		if (security->radius.port.has) {
+			ncfg_buf_addf(body, "\t\t\tport = %lld\n", (long long)security->radius.port.value);
+		}
+		ncfg_buf_add_text(body, "\t\t\tsecret = ");
+		ncfg_render_quote_secret(body, &security->radius.secret);
+		ncfg_buf_add_text(body, "\n\t\t}\n");
+		break;
 	default:
 		ncfg_buf_add_text(body, "\t\topen = true\n");
 		break;

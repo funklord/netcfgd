@@ -234,9 +234,14 @@ int ncfg_hostapd_write_config(const char *run, const ncfg_access_point_t *access
 		return 0;
 	}
 
-	if (access_point->security.kind == NCFG_SECURITY_PSK) {
+	if (access_point->security.kind == NCFG_SECURITY_PSK ||
+	    access_point->security.kind == NCFG_SECURITY_RADIUS) {
+		/* A RADIUS network's shared secret goes where a passphrase would
+		 * (10.947): one secret either way, read once at start. */
 		said[0] = '\0';
-		passphrase = ncfg_secret_resolve(resolver, &access_point->security.psk.passphrase,
+		passphrase = ncfg_secret_resolve(resolver,
+		    access_point->security.kind == NCFG_SECURITY_PSK ?
+		        &access_point->security.psk.passphrase : &access_point->security.radius.secret,
 		    NULL, said, sizeof(said));
 		if (!passphrase) {
 			/* The resolver's sentence discloses nothing, which is the property

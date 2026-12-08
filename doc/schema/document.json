@@ -4863,6 +4863,39 @@
         "provider": "file",
         "name": "roam"
       }
+    },
+    {
+      "id": "office",
+      "ssid": "6f6666696365",
+      "device": "wlan2",
+      "security": {
+        "type": "radius",
+        "server": "192.0.2.5",
+        "port": 11812,
+        "secret": {
+          "provider": "file",
+          "name": "office-radius"
+        }
+      },
+      "channel": 6,
+      "band": "2.4",
+      "hidden": true,
+      "regdom": "SE",
+      "access_control": {
+        "policy": "deny",
+        "stations": [
+          "aa:bb:cc:dd:ee:ff"
+        ],
+        "prefixes": [
+          "de:ad:be:*"
+        ],
+        "lists": [
+          "banned"
+        ],
+        "written": [
+          "aa:bb:cc:dd:ee:ff"
+        ]
+      }
     }
   ],
   "linksets": [

@@ -399,6 +399,7 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 	char              ssid[NCFG_SSID_MAX_LEN * 2u + 1u];
 	char              channel[24];
 	char              acl_file[NCFG_HOSTAPD_PATH_MAX];
+	char              port[24];
 	size_t            at;
 
 	if (why) {
@@ -632,14 +633,49 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 			return 0;
 		}
 		break;
+	case NCFG_SECURITY_RADIUS:
+		/* WPA2/WPA3-Enterprise (10.947): hostapd is the authenticator only,
+		 * relaying each station's EAP to the server, which holds the users
+		 * and the certificate -- `eap_server` stays at its default, off.
+		 * `passphrase` carries the shared secret here, resolved where a
+		 * PSK network's passphrase is. */
+		if (!passphrase || !*passphrase) {
+			ncfg_hostapd_lines_free(out);
+			return refuse(NCFG_HOSTAPD_MISSING_PASSPHRASE, why, err, err_size,
+			    "this access point asks a RADIUS server and no shared secret was resolved");
+		}
+		if (!is_writable(passphrase)) {
+			ncfg_hostapd_lines_free(out);
+			return refuse(NCFG_HOSTAPD_PASSPHRASE_NOT_WRITABLE, why, err, err_size,
+			    "the RADIUS secret contains a newline or NUL, which cannot go in a hostapd "
+			    "configuration file -- the file is one key per line");
+		}
+		(void)snprintf(port, sizeof(port), "%lld",
+		    (long long)(access_point->security.radius.port.has ?
+		        access_point->security.radius.port.value : NCFG_RADIUS_PORT));
+		/* Management frame protection offered, not required: WPA-EAP-SHA256
+		 * is WPA3-Enterprise's, and needs it, while a WPA2 station that has
+		 * none still joins by WPA-EAP. */
+		if (!add_line(out, "ieee8021x", "1", 0) || !add_line(out, "wpa", "2", 0) ||
+		    !add_line(out, "wpa_key_mgmt", ncfg_access_point_key_mgmt(access_point), 0) ||
+		    !add_line(out, "rsn_pairwise", "CCMP", 0) || !add_line(out, "ieee80211w", "1", 0) ||
+		    !add_line(out, "auth_server_addr", access_point->security.radius.server ?
+		        access_point->security.radius.server : "", 0) ||
+		    !add_line(out, "auth_server_port", port, 0) ||
+		    !add_line(out, "auth_server_shared_secret", passphrase, 1)) {
+			ncfg_hostapd_lines_free(out);
+			ncfg_error_set(err, err_size, "out of memory rendering a RADIUS network");
+			return 0;
+		}
+		break;
 	case NCFG_SECURITY_EAP:
 	default:
 		ncfg_hostapd_lines_free(out);
 		return refuse(NCFG_HOSTAPD_ENTERPRISE_NEEDS_RADIUS, why, err, err_size,
-		    "an access point using EAP authenticates against a RADIUS server, and the "
-		    "document has no field for one -- an `eap` block on an `access_point` describes "
-		    "a client's credentials, which is the wrong end of the exchange. Use `psk` or "
-		    "`owe` here");
+		    "an `eap` block on an `access_point` describes a client's credentials, which is "
+		    "the wrong end of the exchange: an access point checks logins by asking a RADIUS "
+		    "server, `radius { server = \"192.0.2.5\"; secret = \"@secret:NAME\" }` in its "
+		    "`wifi` block");
 	}
 	/* The radio's bridge, which hostapd joins it to once the radio is an
 	 * access point -- the kernel refuses to bridge it before (10.587 item 4,

@@ -1003,9 +1003,12 @@ static int ready(void *state, const ncfg_op_t *op, char *err, size_t err_size)
 			if (!point->device || strcmp(point->device, op->u.backend.iface) != 0) {
 				continue;
 			}
-			if (point->security.kind == NCFG_SECURITY_PSK) {
+			if (point->security.kind == NCFG_SECURITY_PSK ||
+			    point->security.kind == NCFG_SECURITY_RADIUS) {
 				why[0] = '\0';
-				secret = ncfg_secret_resolve(service->secrets, &point->security.psk.passphrase,
+				secret = ncfg_secret_resolve(service->secrets,
+				    point->security.kind == NCFG_SECURITY_PSK ?
+				        &point->security.psk.passphrase : &point->security.radius.secret,
 				    NULL, why, sizeof(why));
 				if (!secret) {
 					ncfg_error_set(err, err_size, "access point `%s`: %s",

@@ -307,6 +307,17 @@ static const struct {
 	 */
 	{ NCFG_BLOCK_ACCESS_POINT, "device", NCFG_SCOPE_HOST_PRIVATE },
 
+	/*
+	 * And the RADIUS server its stations' logins go to (10.947), with the
+	 * secret this machine shares with it. The network is the estate's; where
+	 * each machine offering it asks is that machine's own choice -- a site's
+	 * server, or the netcfgd beside it -- so it is said in each node's own
+	 * document and never replicated. A node that receives the network and
+	 * has no `radius` of its own then names no security, and is refused
+	 * rather than offering it open.
+	 */
+	{ NCFG_BLOCK_ACCESS_POINT, "wifi.radius", NCFG_SCOPE_HOST_PRIVATE },
+
 	/* A `mesh`'s `device`, for the access point's reason. */
 	{ NCFG_BLOCK_MESH, "device", NCFG_SCOPE_HOST_PRIVATE }
 };
