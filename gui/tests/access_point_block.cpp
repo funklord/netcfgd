@@ -76,6 +76,20 @@ int main(int argc, char **argv)
 		    "and a guest network keeping its stations apart says so (10.648)");
 	}
 
+	/* A kind this dialog has no fields for writes no security at all, so the
+	 * compiler refuses the block: never `open = true`, which would make a
+	 * RADIUS network (10.947) one anybody may join. */
+	{
+		ncfg_access_point_config office;
+		office.id = QStringLiteral("Office");
+		office.device = QStringLiteral("wlan0");
+		office.security = QStringLiteral("radius");
+		const QString block = ncfg_access_point_block(office);
+		check(!block.contains(QStringLiteral("open")) && !block.contains(QStringLiteral("psk")) &&
+		        !block.contains(QStringLiteral("owe")),
+		    "a RADIUS access point is never written back as an open one");
+	}
+
 	/* The station list, which is the half a save can silently empty. */
 	{
 		ncfg_access_point_config gated;

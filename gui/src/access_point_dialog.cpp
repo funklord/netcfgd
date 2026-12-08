@@ -132,9 +132,13 @@ QString ncfg_access_point_block(const ncfg_access_point_config &settings)
 		}
 	} else if (settings.security == QLatin1String("owe")) {
 		body << QStringLiteral("\t\towe = true");
-	} else {
+	} else if (settings.security == QLatin1String("open")) {
 		body << QStringLiteral("\t\topen = true");
 	}
+	/* Anything else -- `radius` (10.947), or a kind a later netcfgd adds --
+	 * writes no security at all, so the compiler refuses the block as one
+	 * naming none. Falling through to `open = true` would turn a network
+	 * this dialog cannot describe into one anybody may join. */
 	body << QStringLiteral("\t}");
 
 	if (!settings.acl_policy.isEmpty()) {
