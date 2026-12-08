@@ -7050,6 +7050,25 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.951 A radio moved to another bridge restarts its access point
+
+The lens 10.947's restart fix left: *a setting hostapd reads once that the
+planner does not compare*. hostapd's `bridge=` is one -- it adds the radio
+to that bridge at start, and `plan/link.c` leaves an access point's radio
+to it on purpose (the kernel will not bridge a station, `hull-wds`). So a
+document moving the radio from `br0` to `br1` planned nothing at all,
+measured in `plan_access_point_test`: the plan was empty, and the radio
+stayed in `br0` with every later plan saying the same.
+
+The restart arm now compares the radio's `master` in the document with the
+bridge the observation finds it in (`access_point.bridge`), and restarts on
+a different bridge, or on one where the document wants none. A radio in no
+bridge is left alone: hostapd failing to bridge it is not something
+starting it again would fix, and a restart on every pass would be the
+loop. hostapd takes a radio out of a bridge it finds it in (its *Removing
+interface %s from bridge %s*, in the installed binary); the move itself is
+not yet measured in a vm.
+
 ## 10.950 A zone from the RADIUS server's answer
 
 10.947's item 2, designed from 10.948's measurement: hostapd reports a

@@ -1308,6 +1308,41 @@ static void the_radius_vlans_are_part_of_what_an_access_point_was_started_as(voi
 	planfix_release(plan, document, observed);
 }
 
+/*
+ * A radio moved to another bridge (10.951). hostapd adds the radio to the
+ * bridge it is told (`bridge=`) once, at start, and the planner leaves the
+ * enslaving to it -- so a document moving the radio has to restart hostapd,
+ * or the radio stays in the old bridge with every plan saying nothing.
+ */
+#define TWO_BRIDGES \
+	",{\"name\":\"br0\",\"kind\":{\"kind\":\"bridge\",\"members\":[]}}" \
+	",{\"name\":\"br1\",\"kind\":{\"kind\":\"bridge\",\"members\":[\"wlan0\"]}}"
+#define BRIDGED_RADIO "{\"name\":\"wlan0\",\"kind\":{\"kind\":\"physical\"},\"master\":\"br1\"}"
+
+static void a_radio_moved_to_another_bridge_restarts_its_access_point(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan(BRIDGED_RADIO TWO_BRIDGES, RADIO_INTERFACE, "",
+	    OPEN_POINT,
+	    "\"links\":[" PLANFIX_LINK("wlan0", ",\"wireless\":true,\"master\":\"br0\"") ","
+	    PLANFIX_LINK("br0", "") "," PLANFIX_LINK("br1", "") "]," RUNNING(STARTED_WITH(AS_WRITTEN)),
+	    &document, &observed);
+	const ncfg_action_t *stop = plan ? planfix_action(plan, "backend.stop") : NULL;
+
+	check(stop && stop->reason.field && strcmp(stop->reason.field, "access_point.bridge") == 0,
+	    "an access point whose radio the document moves to another bridge is restarted");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(BRIDGED_RADIO TWO_BRIDGES, RADIO_INTERFACE, "", OPEN_POINT,
+	    "\"links\":[" PLANFIX_LINK("wlan0", ",\"wireless\":true,\"master\":\"br1\"") ","
+	    PLANFIX_LINK("br0", "") "," PLANFIX_LINK("br1", "") "]," RUNNING(STARTED_WITH(AS_WRITTEN)),
+	    &document, &observed);
+	check(plan && !planfix_action(plan, "backend.stop"),
+	    "control: one whose radio is in the bridge the document names is not");
+	planfix_release(plan, document, observed);
+}
+
 /* Turning reports on is part of what hostapd was started as. */
 static void neighbour_reports_are_part_of_what_an_access_point_was_started_as(void)
 {
@@ -1799,6 +1834,7 @@ int main(void)
 	isolating_stations_is_part_of_what_an_access_point_was_started_as();
 	the_radius_server_is_part_of_what_an_access_point_was_started_as();
 	the_radius_vlans_are_part_of_what_an_access_point_was_started_as();
+	a_radio_moved_to_another_bridge_restarts_its_access_point();
 	stations_are_steered_by_band_and_by_signal();
 	a_station_list_cut_short_is_said_to_be();
 	a_sibling_at_80_mhz_is_still_a_5_ghz_target();

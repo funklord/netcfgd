@@ -734,6 +734,20 @@ static void radius_started_text(const ncfg_observed_access_point_t *started, cha
 	    (long long)(started->radius_port.has ? started->radius_port.value : NCFG_RADIUS_PORT));
 }
 
+/* Whether the radio sits in a bridge other than the one the document puts it
+ * in, or in one where the document puts it in none (10.951). */
+static int bridge_moved(const ncfg_builder_t *builder, const char *device)
+{
+	const ncfg_device_t        *radio = ncfg_plan_device(builder->desired, device);
+	const ncfg_observed_link_t *link = ncfg_observed_link(builder->observed, device);
+	const char                 *wanted = radio ? radio->master : NULL;
+
+	if (!link || !link->master) {
+		return 0;
+	}
+	return !wanted || strcmp(wanted, link->master) != 0;
+}
+
 /* Whether the VLANs file an access point was started with differs from the
  * one the document would write (10.949). No file and no VLANs are one. An
  * allocation that fails says nothing differs, as a restart on that ground
@@ -819,7 +833,7 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		ncfg_plan_warnf(builder->plan, device,
 		    "netcfgd has no record of what the access point running on %s was started "
 		    "with, so an edited `ssid`, `band`, `channel`, `security`, `hidden`, "
-		    "`isolate_stations`, `regdom`, RADIUS server or fast roaming is not noticed and hostapd goes "
+		    "`isolate_stations`, `regdom`, bridge, RADIUS server or fast roaming is not noticed and hostapd goes "
 		    "on offering what it has: its station lists are the only part of the block that converges without "
 		    "being restarted",
 		    device);
@@ -961,6 +975,21 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		field = "access_point.regdom";
 		regdom_text(point->regdom, desired, sizeof(desired));
 		regdom_text(started->regdom, observed, sizeof(observed));
+	} else if (bridge_moved(builder, device)) {
+		/* The radio's bridge, which hostapd puts it in once, at start
+		 * (`bridge=`), and which the planner leaves to it (10.951): a
+		 * document moving the radio to another bridge, or out of one, is
+		 * a restart, or the radio stays where it was with every plan
+		 * saying nothing. A radio in no bridge is left alone -- hostapd
+		 * failing to bridge it is not fixed by starting it again. */
+		const ncfg_device_t     *radio = ncfg_plan_device(builder->desired, device);
+		const ncfg_observed_link_t *link = ncfg_observed_link(builder->observed, device);
+
+		field = "access_point.bridge";
+		(void)snprintf(desired, sizeof(desired), "%s",
+		    radio && radio->master ? radio->master : "<absent>");
+		(void)snprintf(observed, sizeof(observed), "%s",
+		    link && link->master ? link->master : "<absent>");
 	} else if (vlans_differ(point, started)) {
 		/* The VLANs file, read once too (10.949): a VLAN moved to another
 		 * bridge, added or removed, keeps its old home until a restart. */
