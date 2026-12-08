@@ -271,6 +271,9 @@ struct ncfg_station_row {
 	QString   address;
 	QString   hostname;
 	QString   ipv4;
+	/* Who it logged in as, where the access point asks a RADIUS server
+	 * (10.948); empty elsewhere. */
+	QString   user;
 	bool      authorized = false;
 	/* On the access point's list, read under `access_control`. */
 	bool      listed = false;

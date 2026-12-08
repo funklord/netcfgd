@@ -1370,6 +1370,14 @@ int ncfg_wifi_ap_stations(const ncfg_wifi_where_t *where, const ncfg_document_t 
 		if (has_lease && leased[0]) {
 			ncfg_json_write_member_string(&writer, "ipv4", leased);
 		}
+		/* Only once it is authorized (10.948): before, the name is what the
+		 * station claims and nobody has checked, and a table that showed it
+		 * beside a device would name somebody who never logged in -- a
+		 * wrong password shows the right user's name. hull-radius measured
+		 * it. */
+		if (station->user[0] && station->authorized) {
+			ncfg_json_write_member_string(&writer, "user", station->user);
+		}
 		ncfg_json_write_member_bool(&writer, "authorized", station->authorized);
 		ncfg_json_write_member_bool(&writer, "listed",
 		    acl_lists(access_point, station->address));

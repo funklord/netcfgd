@@ -49,6 +49,11 @@ STATIONS = [
     ("66:77:88:99:aa:bb", False, True),
 ]
 
+# Who logged in through 802.1X, by address, so the name reaches `ncfg wifi
+# clients` -- and one that has given a name and is not authorized, whose name
+# netcfgd must not report: until the server accepts it, it is only a claim.
+USERS = {"aa:bb:cc:dd:ee:ff": "alice@example.org", "66:77:88:99:aa:bb": "mallory@example.org"}
+
 # hostapd's two in-memory lists, seeded from the command line. Both exist
 # whatever `macaddr_acl` says -- `hostapd_check_acl` consults the accept list
 # first and the deny list second, and `macaddr_acl` decides only what happens to
@@ -71,6 +76,20 @@ def mib(index):
 	    "supported_rates=02 04 0b 16 0c 12 18 24 30 48 60 6c\n"
 	    "timeout_next=NULLFUNC POLL\n"
 	)
+	if address in USERS:
+		# A station that logged in through 802.1X (netcfgd 10.948):
+		# ieee802_1x_get_mib_sta's block, which hostapd prints before the
+		# driver's statistics, with the name the RADIUS server accepted.
+		block += (
+		    "dot1xPaePortNumber=1\n"
+		    "dot1xPaePortProtocolVersion=2\n"
+		    "dot1xPaePortCapabilities=1\n"
+		    "dot1xPaePortInitialize=0\n"
+		    "dot1xPaePortReauthenticate=FALSE\n"
+		    f"dot1xAuthSessionUserName={USERS[address]}\n"
+		    "last_eap_type_as=25 (PEAP)\n"
+		    "last_eap_type_sta=25 (PEAP)\n"
+		)
 	if not has_stats:
 		# hostapd_get_sta_info returns 0 without writing anything when
 		# hostapd_drv_read_sta_data fails. The station is still listed.

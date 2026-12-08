@@ -6090,6 +6090,7 @@ void ncfg_stations_free(ncfg_stations_t *stations)
 		free(stations->items[i].address);
 		free(stations->items[i].hostname);
 		free(stations->items[i].ipv4);
+		free(stations->items[i].user);
 	}
 	free(stations->items);
 	free(stations->interface);
@@ -6157,6 +6158,7 @@ int ncfg_client_ap_stations(ncfg_client_t *client, const char *interface, ncfg_s
 		one->address = member_text(doc, entry, "address");
 		one->hostname = member_text(doc, entry, "hostname");
 		one->ipv4 = member_text(doc, entry, "ipv4");
+		one->user = member_text(doc, entry, "user");
 		one->authorized = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "authorized"), 0);
 		one->listed = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "listed"), 0);
 		if ((one->has_signal = member_number(doc, entry, "signal", &number)) != 0) {

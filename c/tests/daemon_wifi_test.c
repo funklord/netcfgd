@@ -1250,6 +1250,17 @@ static void who_is_associated_with_an_access_point(void)
 		        !station_at(report, "aa:bb:cc:dd:ee:ff")->signal.present &&
 		        !station_at(report, "aa:bb:cc:dd:ee:ff")->rx_bytes.present,
 		    "  and none of them where it did not, rather than zeroes nobody measured");
+		/* 10.948: who logged in, from hostapd's 802.1X block, and nobody
+		 * where nobody did. */
+		check(station_at(report, "aa:bb:cc:dd:ee:ff") &&
+		        says(station_at(report, "aa:bb:cc:dd:ee:ff")->user, "alice@example.org") &&
+		        station_at(report, "00:11:22:33:44:55") &&
+		        !ncfg_proto_str_present(station_at(report, "00:11:22:33:44:55")->user),
+		    "  a station that logged in through RADIUS says who, and one that did not "
+		    "names nobody");
+		check(station_at(report, "66:77:88:99:aa:bb") &&
+		        !ncfg_proto_str_present(station_at(report, "66:77:88:99:aa:bb")->user),
+		    "  and one that gave a name and is not authorized is not named by it");
 		check(station_at(report, "66:77:88:99:aa:bb") &&
 		        station_at(report, "66:77:88:99:aa:bb")->authorized == 0,
 		    "  a station that has not finished authenticating is shown differently");

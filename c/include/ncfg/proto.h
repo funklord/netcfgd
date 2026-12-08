@@ -667,6 +667,9 @@ typedef struct {
 	 * where it leased nothing or the name was not a plain host name. */
 	ncfg_proto_str_t hostname;
 	ncfg_proto_str_t ipv4;
+	/* Who it logged in as, on an access point asking a RADIUS server
+	 * (10.948); absent elsewhere. */
+	ncfg_proto_str_t user;
 } ncfg_proto_station_t;
 
 typedef struct {

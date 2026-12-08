@@ -1976,7 +1976,7 @@ static void a_station_list_carries_who_and_the_lease_they_hold(void)
 	char sent[1024];
 	char answers[2048];
 
-	snprintf(answers, sizeof(answers), "%s\n", "{\"response\":\"ap_stations\",\"interface\":\"wlan0\",\"access_point\":\"guest\",\"access_control\":\"deny\",\"stations\":[{\"address\":\"00:11:22:33:44:55\",\"hostname\":\"laptop\",\"ipv4\":\"192.168.4.120\",\"authorized\":true,\"listed\":true,\"signal\":-52,\"connected_seconds\":3600,\"inactive_msec\":40,\"rx_bytes\":100000,\"tx_bytes\":200000},{\"address\":\"66:77:88:99:aa:bb\",\"ipv4\":\"192.168.4.121\",\"authorized\":false,\"listed\":false,\"signal\":-70,\"connected_seconds\":10800,\"inactive_msec\":40,\"rx_bytes\":300000,\"tx_bytes\":600000},{\"address\":\"aa:bb:cc:dd:ee:ff\",\"authorized\":true,\"listed\":false}]}");
+	snprintf(answers, sizeof(answers), "%s\n", "{\"response\":\"ap_stations\",\"interface\":\"wlan0\",\"access_point\":\"guest\",\"access_control\":\"deny\",\"stations\":[{\"address\":\"00:11:22:33:44:55\",\"hostname\":\"laptop\",\"ipv4\":\"192.168.4.120\",\"authorized\":true,\"listed\":true,\"signal\":-52,\"connected_seconds\":3600,\"inactive_msec\":40,\"rx_bytes\":100000,\"tx_bytes\":200000},{\"address\":\"66:77:88:99:aa:bb\",\"ipv4\":\"192.168.4.121\",\"authorized\":false,\"listed\":false,\"signal\":-70,\"connected_seconds\":10800,\"inactive_msec\":40,\"rx_bytes\":300000,\"tx_bytes\":600000},{\"address\":\"aa:bb:cc:dd:ee:ff\",\"user\":\"alice@example.org\",\"authorized\":true,\"listed\":false}]}");
 	if (!staged_open(&staged, "a station list can be staged", answers)) {
 		return;
 	}
@@ -2001,6 +2001,9 @@ static void a_station_list_carries_who_and_the_lease_they_hold(void)
 			equals("one whose name was not a host name has none",
 			       stations.items[1].hostname, "");
 			equals("  and keeps its address", stations.items[1].ipv4, "192.168.4.121");
+			equals("a station that logged in through RADIUS says who (10.948)",
+			       stations.items[2].user, "alice@example.org");
+			equals("  and one that did not names nobody", stations.items[0].user, "");
 			ok("one with no statistics says it has none, rather than zeroes",
 			   !stations.items[2].has_signal && !stations.items[2].has_connected &&
 			   !stations.items[2].has_rx, "");

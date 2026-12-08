@@ -1057,7 +1057,11 @@ static void clients(const ncfg_tui_t *tui, size_t width, ncfg_tui_lines_t *out)
 		/* The name its lease gave it where there is one (10.602), the
 		 * hardware address otherwise: the pane is a list of who, and a name
 		 * says who where a MAC does not. */
-		if (ncfg_proto_str_present(station->hostname)) {
+		/* The person it logged in as where there is one (10.948), then the
+		 * name its lease gave, then its address. */
+		if (ncfg_proto_str_present(station->user)) {
+			(void)ncfg_cli_text(station->user, address, sizeof(address));
+		} else if (ncfg_proto_str_present(station->hostname)) {
 			(void)ncfg_cli_text(station->hostname, address, sizeof(address));
 		} else if (!ncfg_proto_str_present(station->address)) {
 			(void)snprintf(address, sizeof(address), "<no address>");

@@ -208,9 +208,14 @@ void ncfg_cli_print_stations(const ncfg_proto_stations_t *report)
 	size_t   at;
 	unsigned anomalies = 0;
 	int      leased = 0;
+	int      logged_in = 0;
 
 	if (!report) {
 		return;
+	}
+	/* And who each logged in as, only where somebody did (10.948). */
+	for (at = 0; at < report->station_count; at++) {
+		logged_in |= ncfg_proto_str_present(report->stations[at].user);
 	}
 	/* The name and address columns only where netcfgd's DHCP server leased
 	 * to somebody here (10.602), so a table of stations it serves nothing to
@@ -232,6 +237,9 @@ void ncfg_cli_print_stations(const ncfg_proto_stations_t *report)
 		ncfg_out_writef("%-17s  %-16s  %-15s  ", "ADDRESS", "NAME", "IPV4");
 	} else {
 		ncfg_out_writef("%-17s  ", "ADDRESS");
+	}
+	if (logged_in) {
+		ncfg_out_writef("%-20s  ", "USER");
 	}
 	ncfg_out_writef("%7s  %9s  %7s  %8s  %8s\n", "SIGNAL", "CONNECTED", "IDLE", "RX", "TX");
 
@@ -299,6 +307,16 @@ void ncfg_cli_print_stations(const ncfg_proto_stations_t *report)
 		} else {
 			ncfg_out_writef("%-17s  ",
 			    ncfg_cli_text(station->address, address, sizeof(address)));
+		}
+		if (logged_in) {
+			char user[NCFG_CLI_TEXT_MAX];
+
+			if (ncfg_proto_str_present(station->user)) {
+				(void)ncfg_cli_text(station->user, user, sizeof(user));
+			} else {
+				(void)snprintf(user, sizeof(user), "--");
+			}
+			ncfg_out_writef("%-20.20s  ", user);
 		}
 		ncfg_out_writef("%7s  %9s  %7s  %8s  %8s%s\n", signal, connected, idle, rx, tx,
 		    station_note(report->access_control, station, &anomalies));

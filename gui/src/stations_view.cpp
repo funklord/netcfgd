@@ -47,11 +47,13 @@ ncfg_stations_view::ncfg_stations_view(ncfg_connection *connection, QWidget *par
     : QWidget(parent), connection(connection)
 {
 	/* Which access point, then who -- the address that identifies the station
-	 * to hostapd, and the name and address netcfgd's DHCP server leased it
-	 * where it leased one -- then how well, then what is surprising. */
+	 * to hostapd, the person it logged in as where the access point asks a
+	 * RADIUS server (10.948), and the name and address netcfgd's DHCP server
+	 * leased it where it leased one -- then how well, then what is
+	 * surprising. */
 	QStringList columns;
 	columns << QStringLiteral("access point") << QStringLiteral("device")
-	        << QStringLiteral("station") << QStringLiteral("name")
+	        << QStringLiteral("station") << QStringLiteral("user") << QStringLiteral("name")
 	        << QStringLiteral("ipv4") << QStringLiteral("signal")
 	        << QStringLiteral("connected") << QStringLiteral("idle")
 	        << QStringLiteral("state");
@@ -102,8 +104,8 @@ void ncfg_stations_view::refresh()
 				anomalies++;
 			}
 			QStringList cells;
-			cells << label << access_point.device << station.address << station.hostname
-			      << station.ipv4;
+			cells << label << access_point.device << station.address << station.user
+			      << station.hostname << station.ipv4;
 			cells << (station.has_signal ? QStringLiteral("%1 dBm").arg(station.signal)
 			                             : QString());
 			cells << connected_of(station) << idle_of(station) << station.state(policy);

@@ -522,6 +522,14 @@ typedef struct {
 	 * for the network's one passphrase. Only a name netcfgd could have
 	 * written -- a key's name -- is kept. */
 	char          keyid[49];
+	/* Who it logged in as through 802.1X (10.948): hostapd's
+	 * `dot1xAuthSessionUserName`, which is the identity the station gave
+	 * until the RADIUS server's Access-Accept names somebody, and then that
+	 * name -- so an anonymous outer identity is replaced by the user the
+	 * server accepted, where the server says. "" where nobody logged in.
+	 * Kept only when printable and short enough to be whole; a claim
+	 * until `authorized`, and reported only then. */
+	char          user[254];
 } ncfg_hostapd_station_t;
 
 /*

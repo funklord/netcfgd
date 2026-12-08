@@ -1245,6 +1245,19 @@ static void a_station_reply_is_read(void)
 	check(ncfg_hostapd_parse_station(BARE, &station) && station.keyid[0] == '\0',
 	    "  and one with none has none");
 
+	/* 10.948: who logged in through 802.1X, `dot1xAuthSessionUserName=` --
+	 * also measured in /usr/sbin/hostapd -- kept whole and printable or not
+	 * at all. */
+	check(ncfg_hostapd_parse_station("aa:bb:cc:dd:ee:ff\ndot1xPaePortNumber=1\n"
+	    "dot1xAuthSessionUserName=alice@example.org\n", &station) &&
+	    strcmp(station.user, "alice@example.org") == 0,
+	    "a station that logged in through 802.1X says who");
+	check(ncfg_hostapd_parse_station("aa:bb:cc:dd:ee:ff\ndot1xAuthSessionUserName=a\tb\n",
+	    &station) && station.user[0] == '\0',
+	    "  and a name with a control character in it is not kept");
+	check(ncfg_hostapd_parse_station(BARE, &station) && station.user[0] == '\0',
+	    "  and one that did not log in names nobody");
+
 	/* Both spellings hostapd uses for "no more": an empty reply from a null
 	 * station, and FAIL for an address it does not know. */
 	check(!ncfg_hostapd_parse_station("", &station), "an empty reply is the end of the walk");

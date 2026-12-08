@@ -204,6 +204,9 @@ int ncfg_cli_json_stations(const ncfg_proto_stations_t *report, ncfg_buf_t *out,
 		if (ncfg_proto_str_present(one->ipv4)) {
 			member_text(&writer, "ipv4", one->ipv4);
 		}
+		if (ncfg_proto_str_present(one->user)) {
+			member_text(&writer, "user", one->user);
+		}
 		ncfg_json_write_member_bool(&writer, "authorized", one->authorized);
 		ncfg_json_write_member_bool(&writer, "listed", one->listed);
 		/*

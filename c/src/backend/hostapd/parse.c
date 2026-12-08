@@ -216,6 +216,20 @@ int ncfg_hostapd_parse_station(const char *reply, ncfg_hostapd_station_t *out)
 			    isalpha((unsigned char)value[0])) {
 				memcpy(out->keyid, value, span + 1u);
 			}
+		} else if (strcmp(line, "dot1xAuthSessionUserName") == 0) {
+			/* 10.948: printable ASCII and whole, or nothing -- the name
+			 * goes into a table and a json reply, and half a name is a
+			 * different person's. */
+			size_t size = strlen(value);
+			size_t at;
+			int    plain = size > 0u && size < sizeof(out->user);
+
+			for (at = 0u; plain && at < size; at++) {
+				plain = (unsigned char)value[at] >= 0x20u && (unsigned char)value[at] < 0x7fu;
+			}
+			if (plain) {
+				memcpy(out->user, value, size + 1u);
+			}
 		} else if (strcmp(line, "flags") == 0) {
 			/* The flag that separates a station that completed authentication
 			 * from one part way through it. An unauthorized station is

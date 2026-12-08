@@ -1183,6 +1183,7 @@ bool ncfg_connection::stations(const QString &interface, QList<ncfg_station_row>
 		row.address = from_c(one.address);
 		row.hostname = from_c(one.hostname);
 		row.ipv4 = from_c(one.ipv4);
+		row.user = from_c(one.user);
 		row.authorized = one.authorized != 0;
 		row.listed = one.listed != 0;
 		row.has_signal = one.has_signal != 0;

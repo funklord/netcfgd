@@ -7050,6 +7050,80 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.948 A station says who logged in
+
+The first of 10.947's *not built yet*. hostapd prints, in each station's
+802.1X block, `dot1xAuthSessionUserName=` -- measured in the installed
+`/usr/sbin/hostapd`, as is its log line *old identity '%s' updated with
+User-Name from Access-Accept '%s'*. So the name is the identity the station
+gave until the RADIUS server's Access-Accept names somebody, and then the
+server's: an anonymous outer identity (`anonymous@example.org` under PEAP
+or TTLS) is replaced by the user the server accepted, where the server
+sends `User-Name`. Where it does not, the outer identity is all anyone has,
+and it is what is shown.
+
+- **Read** into `ncfg_hostapd_station_t.user` only when printable ASCII and
+  whole: it goes into a table and a json reply, and half a name is somebody
+  else's.
+- **Reported only for an authorized station.** Until the server accepts
+  it, the name is what the station claims: `hull-radius`'s second run
+  showed `alice@example.org` beside a station that was still part way
+  through EAP, and a station with the wrong password claims the right
+  user's name. So the daemon leaves `user` out until hostapd says
+  `[AUTHORIZED]`; the fake gives its unauthorized station a name, and
+  `daemon_wifi_test` fails without the rule.
+- **Carried** as `user` in the `ap_stations` reply, absent where nobody
+  logged in -- a field added, so a minor change to the socket schema;
+  `socket.json` re-blessed, and the one line that moved differs only by it.
+- **Shown** by `ncfg wifi clients` as a USER column only where somebody
+  logged in, as the lease columns appear only where netcfgd leased; by the
+  TUI in place of the station's name; by `ncfg wifi clients --json`; and
+  by the window's stations tab as a `user` column.
+- The fake hostapd gives `aa:bb:cc:dd:ee:ff` an 802.1X block in hostapd's
+  own field order, so the daemon, the witness and the client are held to
+  one reply.
+
+**Measured: `make hull-radius`.** One vm, two hwsim radios, and a second
+hostapd with no radio (`driver=none`) as the RADIUS server -- hostapd's own
+built-in server, one user, EAP-pwd, which needs no certificate, so the
+regdom rig's image serves unchanged. netcfgd renders and starts the access
+point from `radius { server = "127.0.0.1"; port = 18120; secret = ... }`,
+and real hostapd takes the file. The control: a station with the wrong
+password gets EAP failures and never completes, and is not named. The
+reading: with the right one it completes as `WPA2-EAP-SHA256` -- the
+WPA3-Enterprise key management, which management frame protection made
+available -- and `ncfg wifi clients` shows it as `alice@example.org`. A
+second plan has nothing to do. The first verdict was `bad` on the rig's own
+spelling check (wpa_supplicant says `WPA2-EAP-SHA256`, not `802.1X`); the
+second was `bad` on time, the right station still in EAP after 15 s at a
+host load of 30, so each station now has 30 s; the third was `ok`.
+
+**The zone from the server's answer (10.947 item 2), measured before
+designing.** The same two radios, hand-written hostapd files, and a server
+whose user carries `radius_accept_attr` for Tunnel-Type VLAN,
+Tunnel-Medium-Type 802 and Tunnel-Private-Group-ID `10`:
+
+- `dynamic_vlan=0`: the station is admitted and the VLAN ignored; its STA
+  reply has no `vlan_id`.
+- `dynamic_vlan=1`: the reply carries `vlan_id=10`, and hostapd creates an
+  AP_VLAN interface `wlan0.10` and a bridge `brvlan10` and **moves the
+  station onto them** -- its traffic no longer arrives on `wlan0`.
+
+So the cheap reading -- take the VLAN as a label and put the station's
+address in a zone's set, as 10.935's per-password zones do -- is not on
+offer: hostapd reports the VLAN only where it also moves the station, and
+the filtering that zones do on `wlan0` would then never see it. A zone
+from RADIUS is therefore a segment, and netcfgd already has the pieces:
+hostapd's example configuration says each `vlan_file` line is `VLAN-ID
+IFNAME`, optionally followed by a bridge to put the interface in. So the
+access point's `radius` block would map a VLAN to a bridge netcfgd already
+manages -- `br-staff`, with its own `interface` block, addressing and zone
+-- and hostapd adds `wlan0.10` to it, as it adds a radio and a four-address
+station's interface to theirs today (10.587 item 4). The zone is then the
+bridge's, with no new concept. That is the next piece; the bridge column
+is documented and not yet measured, and the planner has to leave a port
+hostapd added alone, as it does a WDS station's.
+
 ## 10.947 An access point asks a RADIUS server
 
 Status:  settled 2026-12-08
@@ -7123,7 +7197,8 @@ finding, which the refusal above fixed and `lower_test` then passed.
 ### Not built yet, in order
 
 1. **The station's identity**, reported per station as `keyid` is (10.935),
-   so `ncfg wifi clients` says who logged in, not only which device.
+   so `ncfg wifi clients` says who logged in, not only which device --
+   built in 10.948.
 2. **The zone from the server's answer**: hostapd's `dynamic_vlan` takes a
    VLAN from the Access-Accept, which netcfgd would map to a zone -- the
    narrow authority the holder set, exercised.

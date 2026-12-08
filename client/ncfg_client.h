@@ -1192,6 +1192,10 @@ typedef struct {
 	char     *address;
 	char     *hostname;
 	char     *ipv4;
+	/* Who it logged in as, on an access point asking a RADIUS server
+	 * (10.948): the name the server accepted, or what the station said
+	 * where the server named nobody. Empty elsewhere. */
+	char     *user;
 	int       authorized;
 	int       listed;
 	int       has_signal;
