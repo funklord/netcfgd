@@ -7061,6 +7061,42 @@ an `interface` block alone. Both sentences now say the radio is raised as
 the bridge's port and the daemon is not started; an unbridged radio keeps
 the old one. `plan_access_point_test` holds the bridged case to it.
 
+## 10.943 A link with only a `device` block is not "unmanaged", nor "planned nothing"
+
+Found by looking at 10.942's picture: the LAN bridge's two ports read
+`configured: no`, under the same plan that had just enslaved and raised
+them. Following that found two sentences that were false the same way --
+a link with no `interface` block treated as one netcfgd leaves alone:
+
+- **The planner's warning contradicted the plan.** `device br1 { bridge {
+  ... } }` with no `interface` block plans `link.create br1` and its ports'
+  `link.up`, and the warning under it said *nothing is planned for it* and
+  offered `config = "dhcp"` -- a DHCP client for a bridge meant to carry no
+  address. What is true is that it is created and never raised; the
+  sentence says that now and names `config = "null"`, which raises it with
+  no address (checked in a namespace: `link.up br1` appears). A physical
+  card's bare block keeps 0186's sentence. Whether netcfgd should raise
+  such a bridge by itself is 0186's rule -- links are raised where an
+  `interface` block asks -- and is left as it is.
+- **`ncfg explain interface eth1`**, and the window's "why" button, said
+  *not mentioned in the configuration; netcfgd does not manage it* of a
+  bridge's port. It now says what the planner does with the block: a port
+  of br1, joined and raised; created and left down; `managed = false`; or a
+  card's bare block, which plans nothing. Unnamed links keep the old line.
+
+**The window says `port of br0`, by a field of its own.** Making ports and
+created devices `configured` was written and tested first, then reverted
+before commit: three consumers read that flag with `subject =
+"interface"` as *has an `interface` block* -- the NM shim makes a
+connection profile from it (`settings.c`), the hooks dialog lists such
+links as having a block, and the links view's read-only check asks it. A
+port would have become an NM profile. So `configured` keeps its meaning,
+and an inventory row carries `master`, optional and omitted when empty:
+the bridge or bond the document makes the link a port of, where netcfgd
+may touch it. The links table's cell reads `yes`, `no` or `port of br0`
+(`ncfg_configured_word`). A device-only bridge not yet created still has
+no row; that wants a subject of its own, and nothing has asked for it.
+
 ## 10.942 The README shows the plan and the window: `make screenshots`
 
 From claude-guidelines' *Show it* rule (inbox 20261126T2151Z, 2026-11-26).

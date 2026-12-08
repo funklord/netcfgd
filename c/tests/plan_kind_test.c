@@ -419,6 +419,38 @@ static void a_guest_bridge_on_a_vlan_comes_up_in_order(void)
 }
 
 /*
+ * A bridge with no `interface` block is created and left down (10.943). The
+ * warning said "nothing is planned for it" under the plan's own
+ * `link.create`, and offered `config = "dhcp"` for a bridge meant to carry
+ * no address.
+ */
+static void a_bridge_with_no_interface_block_is_said_to_be_left_down(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan(
+	    "{\"name\":\"br1\",\"kind\":{\"kind\":\"bridge\",\"members\":[]}},"
+	    "{\"name\":\"eth7\",\"kind\":{\"kind\":\"physical\"}}",
+	    "", "", "", "\"links\":[]", &document, &observed);
+
+	check(action_of(plan, NCFG_OP_LINK_CREATE, "br1") >= 0 &&
+	    action_of(plan, NCFG_OP_LINK_UP, "br1") < 0,
+	    "a bridge with no interface block is created and not raised");
+	check(plan && planfix_warned(plan, "br1 has a `device` block and no `interface` block, "
+	    "so it is created and left down"),
+	    "  and the warning says so, rather than that nothing is planned");
+	check(plan && !planfix_warned(plan, "br1 has a `device` block and no `interface` block, "
+	    "so nothing is planned"),
+	    "  and only that");
+	/* The control: a card's bare block really does plan nothing, and keeps
+	 * 0186's sentence. */
+	check(plan && planfix_warned(plan, "eth7 has a `device` block and no `interface` block, "
+	    "so nothing is planned"),
+	    "  while a physical card's bare block keeps its own sentence");
+	planfix_release(plan, document, observed);
+}
+
+/*
  * Teardown is the reverse (10.840): what rides on a link is deleted before it.
  * In the kernel's order `apar` went first, took its VLAN `zvlan` with it, and
  * the VLAN's own delete failed and stopped the apply.
@@ -1088,6 +1120,7 @@ int main(void)
 	a_bond_with_members_is_told_rather_than_tried();
 	a_vlan_parent_is_brought_up();
 	a_guest_bridge_on_a_vlan_comes_up_in_order();
+	a_bridge_with_no_interface_block_is_said_to_be_left_down();
 	a_vlan_is_deleted_before_its_parent();
 	a_mode_netcfgd_cannot_name_is_not_corrected();
 	a_macvlan_moves_among_the_three_modes_the_kernel_takes();

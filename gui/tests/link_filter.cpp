@@ -127,6 +127,15 @@ int main(int argc, char **argv)
 		      "and none where the driver says none");
 	}
 
+	/* 10.943: a bridge's port has no block of its own and is still
+	 * netcfgd's, so the cell names the bridge rather than saying "no". */
+	check(ncfg_configured_word(false, QStringLiteral("br0")) == QStringLiteral("port of br0"),
+	      "a port says whose port it is");
+	check(ncfg_configured_word(false, QString()) == QStringLiteral("no"),
+	      "while a link nothing names still says no");
+	check(ncfg_configured_word(true, QStringLiteral("br0")) == QStringLiteral("yes"),
+	      "and one with a block of its own says yes");
+
 	if (failures == 0) {
 		fprintf(stderr, "link_filter: all checks passed\n");
 	} else {

@@ -407,6 +407,15 @@ typedef struct {
 	 * else is already deciding about invites configuring one of them by hand.
 	 */
 	char *sets;
+	/*
+	 * The bridge or bond the document makes this link a port of, or "".
+	 *
+	 * A port has no `interface` block -- it carries no address -- so
+	 * `configured` is false for it, and that flag means "has a block" to the
+	 * callers that build on it. Without this a list said "not configured" of
+	 * the ports netcfgd had just joined to a bridge and raised (10.943).
+	 */
+	char *master;
 } ncfg_inventory_item_t;
 
 typedef struct {

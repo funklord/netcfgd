@@ -70,9 +70,14 @@ struct ncfg_inventory_row {
 	/* The linksets deciding about this link, joined with ", ", or empty.
 	 * A member is not an independent link while its set is choosing. */
 	QString sets;
+	/* The bridge or bond the document makes this a port of, or empty. A
+	 * port has no block of its own, so `configured` is false for it. */
+	QString master;
 };
 
 bool ncfg_link_shows(const QString &category, const QString &wanted);
+/* "yes", "no", or "port of br0": the links table's `configured` cell. */
+QString ncfg_configured_word(bool configured, const QString &master);
 
 /* Where one member of a linkset stands, as a view draws it. */
 struct ncfg_linkset_member_row {

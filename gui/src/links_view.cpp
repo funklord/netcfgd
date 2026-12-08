@@ -195,21 +195,6 @@ void ncfg_links_view::rebuild_filter()
 	filter->setCurrentIndex(again >= 0 ? again : 0);
 }
 
-/* How the `configured` flag reads in a cell.
- *
- * **Words rather than a tick or a blank**, because the column has three states
- * and only two of them are the flag. "yes" is a link the document names, "no"
- * is one the machine has that nobody asked for -- a container bridge, a card
- * another manager owns -- and an *empty* cell is a daemon too old to say. A
- * blank standing for "no" would make the third indistinguishable from the
- * second, which is the same collapse `presence` exists to avoid one column
- * over.
- */
-static QString configured_word(bool configured)
-{
-	return configured ? QStringLiteral("yes") : QStringLiteral("no");
-}
-
 void ncfg_links_view::redraw()
 {
 	const QString wanted = filter->currentText();
@@ -244,7 +229,7 @@ void ncfg_links_view::redraw()
 			cells << known.name;
 			cells << known.category;
 			cells << known.presence;
-			cells << configured_word(known.configured);
+			cells << ncfg_configured_word(known.configured, known.master);
 			cells << known.sets;
 			/* **A group's row says which member it is using**, where every
 			 * other row says what the kernel reports about the link. A group

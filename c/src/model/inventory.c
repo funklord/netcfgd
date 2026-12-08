@@ -79,6 +79,7 @@ void ncfg_link_inventory_free(ncfg_link_entry_t *entries, size_t count)
 	for (i = 0; i < count; i++) {
 		free(entries[i].name);
 		free(entries[i].carrier);
+		free(entries[i].master);
 		ncfg_linkset_names_free(entries[i].sets, entries[i].set_count);
 	}
 	free(entries);
@@ -133,6 +134,30 @@ static int document_names_interface(const ncfg_document_t *document, const char 
 		}
 	}
 	return 0;
+}
+
+/*
+ * The bridge or bond this link is a port of, where the document makes it one
+ * and netcfgd may touch it: the row's `master` (10.943).
+ */
+static int name_master(const ncfg_document_t *document, ncfg_link_entry_t *entry, char *err,
+    size_t err_size)
+{
+	size_t i;
+
+	for (i = 0; document && i < document->device_count; i++) {
+		const ncfg_device_t *device = &document->devices[i];
+
+		if (same_text(device->name, entry->name) && device->managed && device->master) {
+			if (!copy_text(device->master, &entry->master)) {
+				ncfg_error_set(err, err_size,
+				    "out of memory listing the links of this machine");
+				return 0;
+			}
+			return 1;
+		}
+	}
+	return 1;
 }
 
 /*
@@ -218,6 +243,10 @@ int ncfg_link_inventory(const ncfg_document_t *document, const ncfg_observed_t *
 		    ncfg_link_category_of(link, document);
 		entry->presence = NCFG_PRESENCE_PRESENT;
 		entry->configured = document_names_interface(document, link->name);
+		if (!name_master(document, entry, err, err_size)) {
+			ncfg_link_inventory_free(entries, count + 1u);
+			return 0;
+		}
 		entry->subject = NCFG_SUBJECT_INTERFACE;
 		/* An interface carries itself; there is nothing else to name. */
 		entry->carrier = NULL;

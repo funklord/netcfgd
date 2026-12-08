@@ -104,7 +104,7 @@ expect() {
 
 cat > "$work/wanted" <<'WANTED'
 warning: `phase2 = "auth"` on network `office` pins no inner method: wpa_supplicant reads this as `key=value` and ignores anything else, so the server proposes the inner method and the supplicant accepts it -- including one that sends the password in clear inside the tunnel. Write `auth=MSCHAPV2`, or `autheap=` where the inner method is itself EAP
-warning: inert0: inert0 has a `device` block and no `interface` block, so nothing is planned for it: netcfgd plans by interface, and a `device` block on its own is policy about hardware nobody has asked it to configure. `interface inert0 { config = "dhcp" }` is what makes it netcfgd's
+warning: inert0: inert0 has a `device` block and no `interface` block, so it is created and left down: netcfgd raises a link only where an `interface` block asks. `interface inert0 { config = "null" }` raises it with no address, and `config = "dhcp"` or an address gives it one
 warning: network `office` pins a `ca_cert` and no `domain_suffix_match`, so it accepts any server certificate that issuer signed. Where the issuer is a public CA that is anybody who can buy one: they raise an access point with this name, are believed, and take what the inner method sends. Set `domain_suffix_match` to the server's name, such as `radius.example.com`
 warning: network `plain` authenticates with EAP and pins no `ca_cert`, so it will trust any server that answers -- which is how the credential is taken. Set `ca_cert` to the issuer's certificate, or `ncfg wifi add ... --ca-cert PATH`, and `domain_suffix_match` to the server's name
 warning: radio0: radio0 is configured but no such device is present; nothing planned for it

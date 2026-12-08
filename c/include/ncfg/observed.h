@@ -226,6 +226,12 @@ typedef struct {
 	 * last resort and the out-of-band set's only member. */
 	char **sets;
 	size_t set_count;
+	/* The bridge or bond the document makes this link a port of, or NULL.
+	 * A port has no `interface` block, so `configured` is false for it --
+	 * that flag means "has a block" to the NM shim and the hooks dialog --
+	 * and without this a list said "not configured" of ports netcfgd had
+	 * just joined and raised (10.943). */
+	char  *master;
 } ncfg_link_entry_t;
 
 /* ------------------------------------------------------------------------ *

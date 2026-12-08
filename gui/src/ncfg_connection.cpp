@@ -289,6 +289,32 @@ QString ncfg_connection::where() const
  * interface has gone away. Erring towards showing it costs one row in a
  * filtered list and nothing else.
  */
+/* How the `configured` flag reads in a cell.
+ *
+ * **Words rather than a tick or a blank**, because the column has three states
+ * and only two of them are the flag. "yes" is a link the document names, "no"
+ * is one the machine has that nobody asked for -- a container bridge, a card
+ * another manager owns -- and an *empty* cell is a daemon too old to say. A
+ * blank standing for "no" would make the third indistinguishable from the
+ * second, which is the same collapse `presence` exists to avoid one column
+ * over.
+ *
+ * **And a port is neither** (10.943): a bridge's or bond's port has no
+ * `interface` block, so the flag is false, yet netcfgd joins it and raises it.
+ * "no" put a LAN bridge's own ports beside `docker0`; it says whose port it
+ * is instead.
+ */
+QString ncfg_configured_word(bool configured, const QString &master)
+{
+	if (configured) {
+		return QStringLiteral("yes");
+	}
+	if (!master.isEmpty()) {
+		return QStringLiteral("port of %1").arg(master);
+	}
+	return QStringLiteral("no");
+}
+
 bool ncfg_link_shows(const QString &category, const QString &wanted)
 {
 	if (wanted.isEmpty() || wanted == QStringLiteral("all")) {
@@ -437,6 +463,7 @@ bool ncfg_connection::inventory(QList<ncfg_inventory_row> *out, QString *error)
 		row.subject = from_c(found.items[i].subject);
 		row.carrier = from_c(found.items[i].carrier);
 		row.sets = from_c(found.items[i].sets);
+		row.master = from_c(found.items[i].master);
 		*out << row;
 	}
 	ncfg_inventory_free(&found);

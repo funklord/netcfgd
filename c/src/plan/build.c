@@ -526,6 +526,25 @@ static void warn_inert_devices(ncfg_builder_t *builder)
 		if (ncfg_plan_device_is_raised(desired, device)) {
 			continue;
 		}
+		/*
+		 * **Made, and left down** (10.943). A bridge, a dummy, a VLAN with
+		 * no `interface` block is still created -- `ncfg_plan_link_creation`
+		 * walks every device -- so "nothing is planned" sat under the plan's
+		 * own `link.create`, and its remedy, `config = "dhcp"`, would hand a
+		 * bridge meant to carry no address a DHCP client. What is true is
+		 * that it is never raised, and `null` is the source that raises a
+		 * link with no address.
+		 */
+		if (device->managed && device->kind.kind != NCFG_KIND_PHYSICAL &&
+		    device->kind.kind != NCFG_KIND_PPPOE && device->kind.kind != NCFG_KIND_OPENVPN) {
+			ncfg_plan_warnf(builder->plan, device->name,
+			    "%s has a `device` block and no `interface` block, so it is created "
+			    "and left down: netcfgd raises a link only where an `interface` "
+			    "block asks. `interface %s { config = \"null\" }` raises it with "
+			    "no address, and `config = \"dhcp\"` or an address gives it one",
+			    device->name, device->name);
+			continue;
+		}
 		ncfg_plan_warnf(builder->plan, device->name,
 		    "%s has a `device` block and no `interface` block, so nothing is planned "
 		    "for it: netcfgd plans by interface, and a `device` block on its own is "

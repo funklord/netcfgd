@@ -1719,8 +1719,10 @@ static int convert_inventory(const ncfg_json_doc_t *doc, ncfg_inventory_t *out, 
 		item->subject = member_text(doc, entry, "subject");
 		item->carrier = member_text(doc, entry, "carrier");
 		item->sets = join_strings(doc, ncfg_json_member(doc, entry, "sets"));
+		/* Absent from a daemon older than this client, which reads as "". */
+		item->master = member_text(doc, entry, "master");
 		if (!item->name || !item->category || !item->presence || !item->subject
-		    || !item->carrier || !item->sets) {
+		    || !item->carrier || !item->sets || !item->master) {
 			set_error(err, err_size, "out of memory");
 			return 0;
 		}
@@ -1740,6 +1742,7 @@ void ncfg_inventory_free(ncfg_inventory_t *inventory)
 		free(inventory->items[i].subject);
 		free(inventory->items[i].carrier);
 		free(inventory->items[i].sets);
+		free(inventory->items[i].master);
 	}
 	free(inventory->items);
 	memset(inventory, 0, sizeof(*inventory));

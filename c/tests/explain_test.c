@@ -915,6 +915,56 @@ static void a_subject_this_module_cannot_read_is_refused_by_name(void)
  * the Rust, character for character. A port that rewrote the layout would have
  * ported the data and not the command.
  */
+/*
+ * A link with only a `device` block is not "not mentioned" (10.943): a
+ * bridge's port, a bridge netcfgd creates, a card marked unmanaged and a
+ * card's bare block each get the sentence the planner's treatment of it
+ * earns. The last line is the control: a link nothing names keeps its own.
+ */
+static void a_link_with_only_a_device_block_is_not_unmentioned(void)
+{
+	static const struct {
+		const char *name;
+		const char *said;
+	} cases[] = {
+		{ "eth1", "a port of br1, which netcfgd joins to it and raises" },
+		{ "br1", "created by netcfgd from its `device` block and left down" },
+		{ "eth5", "a `device` block with `managed = false`" },
+		{ "eth6", "a `device` block and no `interface` block, so nothing is planned" },
+		{ "eth9", "not mentioned in the configuration; netcfgd does not manage it" },
+	};
+	ncfg_document_t *document = document_of(
+	    "\"devices\":["
+	    "{\"name\":\"br1\",\"kind\":{\"kind\":\"bridge\",\"members\":[\"eth1\"]}},"
+	    "{\"name\":\"eth1\",\"kind\":{\"kind\":\"physical\"},\"master\":\"br1\"},"
+	    "{\"name\":\"eth5\",\"kind\":{\"kind\":\"physical\"},\"managed\":false},"
+	    "{\"name\":\"eth6\",\"kind\":{\"kind\":\"physical\"},\"mtu\":9000}"
+	    "],\"interfaces\":[]");
+	ncfg_observed_t *observed = observed_of("\"links\":[]");
+	size_t           i;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		ncfg_proto_subject_t subject = about_interface(cases[i].name);
+		char                 message[NCFG_ERROR_MAX];
+		ncfg_explanation_t  *explanation;
+		ncfg_buf_t           buf;
+		char                 what[160];
+
+		message[0] = '\0';
+		explanation = ncfg_explain(&subject, document, observed, NULL, message,
+		    sizeof(message));
+		ncfg_buf_init(&buf, 0);
+		(void)snprintf(what, sizeof(what), "%s: %s", cases[i].name, cases[i].said);
+		check(explanation != NULL &&
+		    ncfg_explanation_render(explanation, &buf, message, sizeof(message)) &&
+		    strstr(ncfg_buf_text(&buf), cases[i].said) != NULL, what);
+		ncfg_buf_free(&buf);
+		ncfg_explanation_free(explanation);
+	}
+	ncfg_document_free(document);
+	ncfg_observed_free(observed);
+}
+
 static void the_rendering_is_the_rust_command_line_for_line(void)
 {
 	ncfg_document_t     *document = document_of("\"devices\":[],\"interfaces\":[]");
@@ -1110,6 +1160,7 @@ int main(void)
 	an_explanation_is_bounded_and_says_how_many_there_were();
 	a_subject_this_module_cannot_read_is_refused_by_name();
 	the_rendering_is_the_rust_command_line_for_line();
+	a_link_with_only_a_device_block_is_not_unmentioned();
 	a_fact_with_a_place_renders_it_in_brackets();
 	a_route_says_whose_the_protocol_tag_makes_it();
 	a_blocked_radio_says_which_switch_and_says_it_early();

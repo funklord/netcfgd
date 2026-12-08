@@ -82,6 +82,25 @@ static ncfg_document_t *document_of(const char *interfaces, const char *networks
 	return document;
 }
 
+/* The same, with `devices` too. */
+static ncfg_document_t *document_with_devices(const char *devices, const char *interfaces)
+{
+	char             text[8192];
+	char             message[NCFG_ERROR_MAX];
+	ncfg_document_t *document;
+
+	snprintf(text, sizeof(text),
+	    "{\"schema_version\":{\"major\":%d,\"minor\":%d},\"globals\":{},\"devices\":[%s],"
+	    "\"interfaces\":[%s],\"networks\":[],\"linksets\":[]}",
+	    NCFG_SCHEMA_MAJOR, NCFG_SCHEMA_MINOR, devices, interfaces);
+	message[0] = '\0';
+	document = ncfg_document_read(text, strlen(text), message, sizeof(message));
+	if (!document) {
+		printf("  could not build a document: %s\n", message);
+	}
+	return document;
+}
+
 static ncfg_observed_t *observed_of(const char *links)
 {
 	char             text[8192];
@@ -805,6 +824,55 @@ int main(void)
 		    "with no document the list is what the kernel has, and nothing more");
 		ncfg_link_inventory_free(entries, count);
 
+		ncfg_document_free(document);
+		ncfg_observed_free(observed);
+	}
+
+	/*
+	 * ---- a bridge's port says whose port it is (10.943) ----
+	 *
+	 * It has no `interface` block, so `configured` stays false -- the NM
+	 * shim and the hooks dialog read that flag as "has a block" -- and the
+	 * row carries the bridge instead, or a list says "not configured" of a
+	 * port netcfgd has just joined and raised.
+	 */
+	{
+		ncfg_document_t *document = document_with_devices(
+		    "{\"name\":\"eth1\",\"kind\":{\"kind\":\"physical\"},\"master\":\"br1\"},"
+		    "{\"name\":\"eth2\",\"kind\":{\"kind\":\"physical\"},\"master\":\"br1\","
+		    "\"managed\":false},"
+		    "{\"name\":\"br1\",\"kind\":{\"kind\":\"bridge\",\"members\":[\"eth1\",\"eth2\"]}}",
+		    "{\"name\":\"br1\"}");
+		char                     links[1024] = "";
+		ncfg_observed_t         *observed;
+		char                     message[NCFG_ERROR_MAX];
+		ncfg_link_entry_t       *entries = NULL;
+		size_t                   count = 0;
+		const ncfg_link_entry_t *row;
+
+		add_link(links, sizeof(links), "eth1", 1, 1, NULL);
+		add_link(links, sizeof(links), "eth2", 1, 1, NULL);
+		add_link(links, sizeof(links), "eth3", 1, 1, NULL);
+		add_link(links, sizeof(links), "br1", 1, 1, NULL);
+		observed = observed_of(links);
+
+		message[0] = '\0';
+		if (!ncfg_link_inventory(document, observed, &entries, &count, message,
+		    sizeof(message))) {
+			printf("  could not build the inventory: %s\n", message);
+		}
+		row = row_named(entries, count, "eth1");
+		check(row && !row->configured && text_is(row->master, "br1"),
+		    "a bridge's port names its bridge, and has no block of its own");
+		row = row_named(entries, count, "eth2");
+		check(row && row->master == NULL,
+		    "while a port marked managed = false names nothing");
+		row = row_named(entries, count, "eth3");
+		check(row && row->master == NULL, "nor does a link nothing names");
+		row = row_named(entries, count, "br1");
+		check(row && row->configured && row->master == NULL,
+		    "and the bridge itself is configured and a port of nothing");
+		ncfg_link_inventory_free(entries, count);
 		ncfg_document_free(document);
 		ncfg_observed_free(observed);
 	}

@@ -591,6 +591,44 @@ static void backends_on(builder_t *builder, const char *interface, const ncfg_ob
 	}
 }
 
+/*
+ * A link with no `interface` block, which is not the same as one the
+ * configuration never mentions (10.943). A bridge's port is joined and raised
+ * from the bridge's `members`, and a bridge, VLAN or dummy with only a
+ * `device` block is created -- so "netcfgd does not manage it" was said of
+ * links the plan had just changed, under the window's "why" button as under
+ * `ncfg explain`. Each answer here is what the planner does with the block:
+ * `ncfg_plan_device_up` for a port, `ncfg_plan_link_creation` for the rest.
+ */
+static void device_only(builder_t *builder, const ncfg_device_t *device)
+{
+	int kind;
+
+	if (!device) {
+		add(builder, "desired", NULL,
+		    "not mentioned in the configuration; netcfgd does not manage it");
+		return;
+	}
+	kind = device->kind.kind;
+	if (!device->managed) {
+		add(builder, "desired", NULL,
+		    "a `device` block with `managed = false`; netcfgd does not touch it");
+	} else if (device->master) {
+		add(builder, "desired", NULL,
+		    "a port of %s, which netcfgd joins to it and raises; it has no `interface` "
+		    "block, so no address of its own",
+		    device->master);
+	} else if (kind != NCFG_KIND_PHYSICAL && kind != NCFG_KIND_PPPOE &&
+	           kind != NCFG_KIND_OPENVPN) {
+		add(builder, "desired", NULL,
+		    "created by netcfgd from its `device` block and left down: no `interface` "
+		    "block raises it");
+	} else {
+		add(builder, "desired", NULL,
+		    "a `device` block and no `interface` block, so nothing is planned for it");
+	}
+}
+
 static void explain_interface(builder_t *builder, const char *name,
     const ncfg_document_t *desired, const ncfg_observed_t *observed)
 {
@@ -601,8 +639,7 @@ static void explain_interface(builder_t *builder, const char *name,
 	if (declared_interface) {
 		declared(builder, name, declared_interface, desired);
 	} else {
-		add(builder, "desired", NULL,
-		    "not mentioned in the configuration; netcfgd does not manage it");
+		device_only(builder, device_named(desired, name));
 	}
 
 	link = ncfg_observed_link(observed, name);

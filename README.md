@@ -27,8 +27,8 @@ and what was there before](doc/screenshot/plan.svg)
 
 ![The netcfgd window after that plan was applied: the links table lists br0
 as a bridge holding 198.51.100.1/24 and 2001:db8:1::1/64, eth0 with
-192.0.2.10/24, the bridge's two members, loopback and the kernel's fallback
-tunnels, with which of them the configuration covers](doc/screenshot/gui.png)
+192.0.2.10/24, eth1 and eth2 as ports of br0, loopback and the kernel's
+fallback tunnels, with which of them the configuration covers](doc/screenshot/gui.png)
 
 Both are made by `make screenshots` from the current build, against a demo
 router of dummy links in a namespace of its own.

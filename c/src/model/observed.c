@@ -541,7 +541,8 @@ static const ncfg_field_t link_entry_fields[] = {
 	{ .name = "carrier", .kind = NCFG_F_STR, .offset = offsetof(ncfg_link_entry_t, carrier) },
 	{ .name = "sets", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_link_entry_t, sets),
-	    .count_offset = offsetof(ncfg_link_entry_t, set_count) }
+	    .count_offset = offsetof(ncfg_link_entry_t, set_count) },
+	{ .name = "master", .kind = NCFG_F_STR, .offset = offsetof(ncfg_link_entry_t, master) }
 };
 static const ncfg_type_t link_entry_type = TYPE("link row", link_entry_fields);
 

@@ -241,8 +241,11 @@ static void a_device_nobody_asked_to_configure_is_said(void)
 	/* 0186: an operator with a `device` block, a `network` block and no
 	 * `interface` block was told `nothing to do`. */
 	check(plan && planfix_warned(plan, "has a `device` block and no `interface` block"),
-	    "a device block with no interface block is said to plan nothing");
-	check(plan && planfix_warned(plan, "config = \"dhcp\" }` is what makes it netcfgd's"),
+	    "a device block with no interface block is said");
+	/* A dummy is created all the same, so the sentence says it is left down
+	 * rather than that nothing is planned (10.943), and names the line that
+	 * raises it without handing it an address. */
+	check(plan && planfix_warned(plan, "`interface spare0 { config = \"null\" }` raises it"),
 	    "  and the sentence names the line that would make it live");
 	planfix_release(plan, document, observed);
 
