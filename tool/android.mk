@@ -264,11 +264,12 @@ ANDROID_ABI ?= $(ANDROID_KIT_ABI)
 
 # Play refuses an upload whose versionCode does not exceed the last it took,
 # so a hardcoded number allows exactly one upload and blocks every update
-# after it. VERSION is MAJOR.NN-BBB (the guidelines' build-and-commit.md,
-# "Version numbers"), and makes major*100000 + NN*1000 + BBB: 1.02-015 is
-# 102015. A VERSION with no build number keeps the older
-# major*10000 + minor*100 + patch, where 0.1.1 is 101; the first build
-# number always comes out above it, so a tree may change over at any time.
+# after it. VERSION is MAJOR.NN, and MAJOR.NN-BBB for a later build of it
+# (the guidelines' build-and-commit.md, "Version numbers"), and makes
+# major*100000 + NN*1000 + BBB: 1.02 is 102000 and 1.02-015 is 102015. One
+# digit after the point, or three parts, is the numbering before that and
+# keeps its major*10000 + minor*100 + patch, where 0.1.1 is 101; the new
+# numbers come out above it, so a tree may change over at any time.
 #
 # A build number past 999 would run into the next release's, and a release
 # of one digit is read as ten times too little, so both are refused.
@@ -276,11 +277,11 @@ ANDROID_ABI ?= $(ANDROID_KIT_ABI)
 # Override to re-upload the SAME version after a rejected release, which is
 # the case that leaves you needing it.
 ANDROID_VERSION_CODE ?= $(shell echo $(VERSION) | awk -F'[.-]' \
-        '/^[0-9]+[.][0-9][0-9]-[0-9][0-9][0-9]$$/ \
+        '/^[0-9]+[.][0-9][0-9](-[0-9][0-9][0-9])?$$/ \
          {printf "%d", ($$1 * 100000) + ($$2 * 1000) + $$3; next} \
          !/-/ {printf "%d", ($$1 * 10000) + ($$2 * 100) + $$3}')
 ifeq ($(ANDROID_VERSION_CODE),)
-$(error android.mk: VERSION "$(VERSION)" is not MAJOR.NN-BBB, as 1.02-015)
+$(error android.mk: VERSION "$(VERSION)" is not MAJOR.NN or MAJOR.NN-BBB, as 1.02-015)
 endif
 
 # Signing comes from the environment and never from the tree.
