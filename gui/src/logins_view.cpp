@@ -329,7 +329,11 @@ void ncfg_logins_view::refresh()
 		                       << login.others());
 	}
 	table->show_rows(rows);
-	table->set_note(shown.isEmpty()
+	table->set_note(!connection->login_password_askable()
+	        ? QStringLiteral("No host that may check a password answers this machine, so nobody "
+	                         "can log in by one at its access points now. Certificates still "
+	                         "work. `ncfg login authority list` says which hosts there are.")
+	        : shown.isEmpty()
 	        ? QStringLiteral("Nobody may log in yet. People added here log in to every access "
 	                         "point of the estate whose security is \"with this estate's "
 	                         "logins\", each with their own name and password, or by "

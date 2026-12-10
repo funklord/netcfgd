@@ -176,11 +176,11 @@ network={
 	ssid="office"
 	key_mgmt=WPA-EAP WPA-EAP-SHA256
 	ieee80211w=1
-	eap=TTLS
+	eap=${sta_eap:-TTLS}
 	anonymous_identity="anonymous"
 	identity="${sta_identity:-alice}"
 	password="$1"
-	phase2="auth=PAP"
+	phase2="${sta_inner:-auth=PAP}"
 	ca_cert="$work/ca.pem"
 }
 CONF
@@ -294,6 +294,28 @@ L certificate remove "$(L certificate list 2>/dev/null | sed -n "s/^\([0-9a-f]*\
 lost=$(presented erins-phone lost 100)
 station_gone
 say "  erin's phone, taken from her: ${lost:-no state}"
+
+# PEAP, which is what most devices try first (10.962): the password never sent,
+# only an answer to a challenge, and fuzznet says whether it is right. Then the
+# same inside TTLS, bare and in an EAP, which Windows offers too.
+proved="" refused=""
+for way in "PEAP auth=MSCHAPV2" "TTLS auth=MSCHAPV2" "TTLS autheap=MSCHAPV2"; do
+	sta_eap=${way% *} sta_inner=${way#* }
+	station "wonderland" proved
+	got=$(S status | sed -n 's/^wpa_state=//p')
+	who=$(hostapd_cli -p "$work/run/hostapd" -i wlan0 all_sta 2>/dev/null |
+		sed -n 's/^dot1xAuthSessionUserName=//p; s/^vlan_id=//p' | tr '\n' ' ')
+	station_gone
+	proved="$proved${got:-none}/${who% } "
+	say "proved by $way: ${got:-no state}, ${who:-nobody}"
+done
+sta_eap=PEAP sta_inner="auth=MSCHAPV2"
+station "rabbit-hole" unproved
+refused=$(S status | sed -n 's/^wpa_state=//p')
+refusals=$(grep -c 'CTRL-EVENT-EAP-FAILURE' "$work/sta-unproved.log")
+station_gone
+say "  PEAP with the wrong password: ${refused:-no state}, $refusals EAP failure(s)"
+sta_eap="" sta_inner=""
 
 # A login with no VLAN, which nothing here had tried.
 L add frank > /dev/null 2>&1
@@ -559,6 +581,10 @@ grep -q '"user":"alice"' "$work/clients.json" || { say "  the client list does n
 	{ say "  a hundred unfinished logins shut the access point"; failed=1; }
 [ "$full" -ge 1 ] || { say "  four hundred filled nothing, so they showed nothing"; failed=1; }
 [ "$after_full" = COMPLETED ] || { say "  a full table stayed full"; failed=1; }
+[ "$(echo "$proved" | grep -o 'COMPLETED/alice 10\|COMPLETED/10 alice' | wc -l)" -eq 3 ] ||
+	{ say "  a password proved by MSCHAPv2 did not log alice in, to her VLAN: $proved"; failed=1; }
+[ "$refused" != COMPLETED ] && [ "$refusals" -ge 1 ] ||
+	{ say "  a wrong password was let in by PEAP, or never asked about"; failed=1; }
 [ "$back" = COMPLETED ] || { say "  a station that left could not come back"; failed=1; }
 [ "$kept_key" != COMPLETED ] || { say "  a removed login came back by the key it had kept"; failed=1; }
 [ "$undisturbed" = COMPLETED ] && [ "$drops" -eq 0 ] ||

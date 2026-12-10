@@ -8,6 +8,7 @@
  */
 #include "ncfg_fuzznet.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -1671,9 +1672,7 @@ void ncfg_fuzznet_events_end(ncfg_fuzznet_events_t *events)
 
 #define LOGIN_ESCAPED(most) (3u * (most) + 1u)
 
-/* A password's copies, wiped where the compiler may not drop it. Not
- * `explicit_bzero`, which Android's libc does not have. */
-static void login_wipe(void *bytes, size_t size)
+void ncfg_fuzznet_wipe(void *bytes, size_t size)
 {
 	volatile unsigned char *at = bytes;
 
@@ -2043,9 +2042,32 @@ int ncfg_login_certificate_remove(const char *socket, const char *print, char *e
 	return login_ask(socket, line, reply, sizeof(reply), err, err_size);
 }
 
+int ncfg_login_let_prove(const char *socket, char *err, size_t err_size)
+{
+	static const char setting[] = "setting estate auth/method/" LOGIN_AUDIENCE;
+	char              line[96];
+	char              reply[512];
+
+	(void)snprintf(line, sizeof(line), "get %s", setting);
+	if (!login_ask(socket, line, reply, sizeof(reply), err, err_size)) {
+		return -1;
+	}
+	if (strncmp(reply, "ok absent", 9u) != 0) {
+		return 0;
+	}
+	(void)snprintf(line, sizeof(line), "set %s mschap", setting);
+	return login_ask(socket, line, reply, sizeof(reply), err, err_size) ? 1 : -1;
+}
+
 int ncfg_login_set(const char *socket, const char *principal, const char *attributes, char *err,
     size_t err_size)
 {
+	char ignored[8];
+
+	/* Before the login and its password, as what PEAP needs is made when the
+	 * password is set. Whoever may keep logins and not the estate's settings
+	 * leaves it to the daemon, which does it for an access point. */
+	(void)ncfg_login_let_prove(socket, ignored, sizeof(ignored));
 	char who[LOGIN_ESCAPED(NCFG_LOGIN_PRINCIPAL_MAX)];
 	char what[LOGIN_ESCAPED(NCFG_LOGIN_ATTRIBUTES_MAX)];
 	char line[NCFG_FUZZNET_REQUEST_MAX];
@@ -2088,8 +2110,8 @@ static int login_ask_password(const char *socket, const char *verb, const char *
 	} else {
 		answered = login_ask(socket, line, reply, reply_size, err, err_size);
 	}
-	login_wipe(secret, sizeof(secret));
-	login_wipe(line, sizeof(line));
+	ncfg_fuzznet_wipe(secret, sizeof(secret));
+	ncfg_fuzznet_wipe(line, sizeof(line));
 	return answered;
 }
 
@@ -2116,24 +2138,31 @@ int ncfg_login_remove(const char *socket, const char *principal, char *err, size
 	return login_ask(socket, line, reply, sizeof(reply), err, err_size);
 }
 
-/* `ok admit PRINCIPAL SOURCE DECIDER ATTRIBUTES` or `ok refuse WHY DECIDER`. */
-static int login_verdict(const char *reply, ncfg_login_verdict_t *verdict, char *err,
-    size_t err_size)
+/* `ok admit PRINCIPAL SOURCE DECIDER ATTRIBUTES`, with PROOF after it for a
+ * challenge, or `ok refuse WHY DECIDER`. */
+static int login_verdict(const char *reply, int challenged, ncfg_login_verdict_t *verdict,
+    char *err, size_t err_size)
 {
-	const char *word[5];
-	size_t      length[5];
-	const char *at;
-	size_t      words = 0;
+	const char  *word[6];
+	size_t       length[6];
+	const char  *at;
+	size_t       words = 0;
+	const size_t whole = challenged ? 6u : 5u;
 
-	for (at = reply + 2; *at == ' ' && words < 5u; words++) {
+	for (at = reply + 2; *at == ' ' && words < 6u; words++) {
 		word[words] = ++at;
 		length[words] = strcspn(at, " ");
 		at += length[words];
 	}
-	if (words == 5u && *at == '\0' && length[0] == 5u && memcmp(word[0], "admit", 5u) == 0 &&
+	if (words == whole && *at == '\0' && length[0] == 5u && memcmp(word[0], "admit", 5u) == 0 &&
 	    login_word(word[1], length[1], verdict->principal, sizeof(verdict->principal)) &&
 	    login_word(word[2], length[2], verdict->source, sizeof(verdict->source)) &&
-	    login_word(word[4], length[4], verdict->words, sizeof(verdict->words))) {
+	    login_word(word[4], length[4], verdict->words, sizeof(verdict->words)) &&
+	    (!challenged || (length[5] == 32u && strspn(word[5], "0123456789abcdefABCDEF") == 32u))) {
+		if (challenged) {
+			memcpy(verdict->proof, word[5], 32u);
+			verdict->proof[32] = '\0';
+		}
 		verdict->admit = 1;
 		return 1;
 	}
@@ -2142,7 +2171,7 @@ static int login_verdict(const char *reply, ncfg_login_verdict_t *verdict, char 
 		return 1;
 	}
 	memset(verdict, 0, sizeof(*verdict));
-	say(err, err_size, "fuzznet's verdict was not one: %.80s", reply);
+	say(err, err_size, "fuzznet's verdict was not one: %.80s", challenged ? "" : reply);
 	return 0;
 }
 
@@ -2187,10 +2216,10 @@ int ncfg_login_decide(const char *socket, const char *principal, const char *pas
 		}
 		busy = login_busy(reply, &waited, err, err_size);
 	} while (busy > 0);
-	return busy == 0 && login_verdict(reply, verdict, err, err_size);
+	return busy == 0 && login_verdict(reply, 0, verdict, err, err_size);
 }
 
-static int login_decide_line(const char *socket, const char *line,
+static int login_decide_line(const char *socket, const char *line, int challenged,
     ncfg_login_verdict_t *verdict, char *err, size_t err_size)
 {
 	char     reply[1024];
@@ -2204,7 +2233,7 @@ static int login_decide_line(const char *socket, const char *line,
 		}
 		busy = login_busy(reply, &waited, err, err_size);
 	} while (busy > 0);
-	return busy == 0 && login_verdict(reply, verdict, err, err_size);
+	return busy == 0 && login_verdict(reply, challenged, verdict, err, err_size);
 }
 
 int ncfg_login_decide_certificate(const char *socket, const char *print,
@@ -2213,5 +2242,115 @@ int ncfg_login_decide_certificate(const char *socket, const char *print,
 	char line[128];
 
 	(void)snprintf(line, sizeof(line), "ask login " LOGIN_AUDIENCE " certificate %.64s", print);
-	return login_decide_line(socket, line, verdict, err, err_size);
+	return login_decide_line(socket, line, 0, verdict, err, err_size);
+}
+
+int ncfg_login_decide_challenge(const char *socket, const char *principal, const char *challenge,
+    const char *answer, ncfg_login_verdict_t *verdict, char *err, size_t err_size)
+{
+	static const char hex[] = "0123456789abcdefABCDEF";
+	char              who[LOGIN_ESCAPED(NCFG_LOGIN_PRINCIPAL_MAX)];
+	char              line[NCFG_FUZZNET_REQUEST_MAX];
+	char              digits[66]; /* both, in the one spelling fuzznet takes */
+	size_t            at;
+
+	memset(verdict, 0, sizeof(*verdict));
+	if (strlen(challenge) != 16u || strspn(challenge, hex) != 16u || strlen(answer) != 48u ||
+	    strspn(answer, hex) != 48u || !ncfg_fuzznet_escape(principal, who, sizeof(who))) {
+		say(err, err_size, "that is no MSCHAPv2 challenge and its answer");
+		return 0;
+	}
+	for (at = 0; at < 16u; at++) {
+		digits[at] = (char)tolower((unsigned char)challenge[at]);
+	}
+	digits[at] = ' ';
+	for (at = 0; at < 48u; at++) {
+		digits[17u + at] = (char)tolower((unsigned char)answer[at]);
+	}
+	digits[65] = '\0';
+	(void)snprintf(line, sizeof(line), "ask login " LOGIN_AUDIENCE " challenge %s mschap %s", who,
+	    digits);
+	return login_decide_line(socket, line, 1, verdict, err, err_size);
+}
+
+int ncfg_login_authorities(const char *socket, ncfg_login_authority_t **out, size_t *count,
+    size_t *counted, char *err, size_t err_size)
+{
+	static const char hex[] = "0123456789abcdef";
+	login_rows_t      rows = { NULL, 0 };
+	char              reply[4096];
+	const char       *at;
+	char             *end;
+
+	*out = NULL;
+	*count = 0;
+	*counted = 0;
+	if (!login_ask(socket, "list login-authority " LOGIN_AUDIENCE, reply, sizeof(reply), err,
+	        err_size)) {
+		return 0;
+	}
+	*counted = strtoul(reply + 2, &end, 10);
+	for (at = end; *at == ' ';) {
+		ncfg_login_authority_t *one;
+		const size_t            host = strspn(++at, hex);
+		const size_t            how = at[host] == ',' ? strcspn(at + host + 1u, " ") : 0u;
+
+		one = host == 64u && how && how < sizeof(one->how) ? login_row(&rows, sizeof(*one)) : NULL;
+		if (!one) {
+			free(rows.items);
+			say(err, err_size, "fuzznet named an authority this netcfgd cannot read");
+			return 0;
+		}
+		memcpy(one->host, at, host);
+		memcpy(one->how, at + host + 1u, how);
+		at += host + 1u + how;
+	}
+	*out = rows.items;
+	*count = rows.count;
+	return 1;
+}
+
+int ncfg_login_authority_at_hand(const ncfg_login_authority_t *authorities, size_t count)
+{
+	size_t at;
+
+	for (at = 0; at < count; at++) {
+		if (strcmp(authorities[at].how, "here") == 0 ||
+		    strcmp(authorities[at].how, "answers") == 0) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+int ncfg_login_authority_add(const char *socket, const char *host, char *err, size_t err_size)
+{
+	char why[256] = "";
+	char line[128];
+	char reply[512];
+	int  silent = 0;
+
+	if (strlen(host) != 64u || strspn(host, "0123456789abcdef") != 64u) {
+		say(err, err_size, "a host is its key, 64 lower-case hex digits");
+		return 0;
+	}
+	(void)snprintf(line, sizeof(line), "grant auth " LOGIN_AUDIENCE " %s", host);
+	if (!ncfg_fuzznet_ask(socket, line, reply, sizeof(reply), LOGIN_WAIT_MS, &silent, why,
+	        sizeof(why))) {
+		say(err, err_size, "%s", why[0] ? why : "the daemon's fuzznet node did not answer");
+		return 0;
+	}
+	if (strncmp(reply, "ok", 2u) == 0) {
+		return 1;
+	}
+	/* Who may check every password is the estate's root's to say, whatever tier
+	 * netcfgd gives whoever asks. */
+	if (strncmp(reply, "denied", 6u) == 0) {
+		say(err, err_size, "only the user netcfgd runs as may name who checks passwords: run this "
+		    "as root");
+		return 0;
+	}
+	say(err, err_size, "fuzznet refused: %s%s", strncmp(reply, "error ", 6u) == 0 ? reply + 6 : reply,
+	    strstr(reply, "root") ? " (run it on a host that holds the estate's root)" : "");
+	return 0;
 }

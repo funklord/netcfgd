@@ -333,6 +333,11 @@ int ncfg_fuzznet_root_members(const char *run_dir, char (*keys)[NCFG_FUZZNET_KEY
  * NULL asks by what `ncfg_login_in_process` was given.
  * ------------------------------------------------------------------------ */
 
+/* A secret's copy, wiped where the compiler may not drop it. Not
+ * `explicit_bzero`, which Android's libc does not have: one in the client
+ * library kept the phone's window from building for three weeks. */
+void ncfg_fuzznet_wipe(void *bytes, size_t size);
+
 /* For the daemon, which is the node: a request on its own socket, from inside
  * the loop that serves it, would wait for itself. `ask` answers as
  * `fzn_daemon_local` does, the reply's length or 0. */
@@ -355,6 +360,9 @@ typedef struct {
 	char source[17]; /* `kept`, `chain` or `outside` */
 	/* Admitted, its attributes; refused, why. */
 	char words[NCFG_LOGIN_ATTRIBUTES_MAX + 1u];
+	/* Admitted by a challenge, what proves the answer was checked by somebody
+	 * who knows the password: 32 hex digits, else "". */
+	char proof[33];
 } ncfg_login_verdict_t;
 
 /* `name` as fuzznet's principal: `login:NAME`, unless it names its source
@@ -372,6 +380,14 @@ int ncfg_login_with_vlan(const char *attributes, long vlan, char *out, size_t ou
 /* Every login, every page, malloc'd into `*out` (NULL for none). */
 int ncfg_login_list(const char *socket, ncfg_login_t **out, size_t *count, char *err,
     size_t err_size);
+/*
+ * Let a login here be proved by MSCHAPv2 (10.962), which is all PEAP has, on an
+ * estate that has said nothing of it: 1 where it was let now, 0 where the estate
+ * had said, -1 where it could not be. fuzznet keeps what that takes only for
+ * somebody with a login where it is taken, and makes it as the password is set.
+ */
+int ncfg_login_let_prove(const char *socket, char *err, size_t err_size);
+/* Adding one lets it be proved first, where it may. */
 int ncfg_login_set(const char *socket, const char *principal, const char *attributes, char *err,
     size_t err_size);
 int ncfg_login_password(const char *socket, const char *principal, const char *password,
@@ -416,5 +432,33 @@ int ncfg_login_certificate_list(const char *socket, ncfg_login_certificate_t **o
 /* As `ncfg_login_decide`, for a certificate whose holder has proved it. */
 int ncfg_login_decide_certificate(const char *socket, const char *print,
     ncfg_login_verdict_t *verdict, char *err, size_t err_size);
+
+/*
+ * As `ncfg_login_decide`, for a password not given but proved: `answer`, 48 hex
+ * digits, is what MSCHAPv2 makes of it and of `challenge`, 16 (10.962).
+ */
+int ncfg_login_decide_challenge(const char *socket, const char *principal, const char *challenge,
+    const char *answer, ncfg_login_verdict_t *verdict, char *err, size_t err_size);
+
+/*
+ * Who may say whether a password is right: the only hosts that hold what that
+ * takes (fuzznet's sec 1752), so an access point that is none of them asks one,
+ * and with none of them answering nobody gets in by a password (10.963).
+ */
+typedef struct ncfg_login_authority {
+	char host[65];
+	/* `here` for this host, `answers`, `away` for one that did not lately, or
+	 * `unmet` for one this host never reached. */
+	char how[16];
+} ncfg_login_authority_t;
+
+/* Every one, malloc'd into `*out` (NULL for none). `*counted` is how many the
+ * estate has, which may be more than a reply lists. */
+int ncfg_login_authorities(const char *socket, ncfg_login_authority_t **out, size_t *count,
+    size_t *counted, char *err, size_t err_size);
+/* Whether one of them can be asked now. */
+int ncfg_login_authority_at_hand(const ncfg_login_authority_t *authorities, size_t count);
+/* Make `host`, a key, one of them: an estate's root may, on its own node. */
+int ncfg_login_authority_add(const char *socket, const char *host, char *err, size_t err_size);
 
 #endif /* NCFG_FUZZNET_H */

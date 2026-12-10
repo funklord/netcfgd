@@ -7553,7 +7553,7 @@ int ncfg_client_secret_get(ncfg_client_t *client, const char *name, char **value
 void ncfg_client_secret_value_free(char *value)
 {
 	if (value) {
-		explicit_bzero(value, strlen(value));
+		ncfg_fuzznet_wipe(value, strlen(value));
 		free(value);
 	}
 }

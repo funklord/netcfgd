@@ -191,6 +191,90 @@ static void look_at(const ncfg_main_logins_t *logins, allowed_t *allowed, const 
 	ncfg_supplicant_client_free(client);
 }
 
+/*
+ * Let `network` logins be proved by MSCHAPv2 (10.962), which is all PEAP has.
+ *
+ * fuzznet keeps what that takes only for somebody who may log in where it is
+ * taken, so this says that here is such a place. **Only where nothing is
+ * said**: an estate that set the method to something else, or to nothing,
+ * decided. And only with a `login` access point to want it. A host that may not
+ * set the estate's settings leaves it to one that may, and looks again.
+ */
+#define LOGINS_PROVING_EVERY 600u
+
+static void let_prove(ncfg_main_logins_t *logins, uint64_t now)
+{
+	char err[NCFG_ERROR_MAX] = "";
+	int  let;
+
+	if (logins->proving && now - logins->proving < LOGINS_PROVING_EVERY) {
+		return;
+	}
+	logins->proving = now ? now : 1u;
+	let = ncfg_login_let_prove(NULL, err, sizeof(err));
+	if (let > 0) {
+		ncfg_log_emitf("login", NCFG_LOG_INFO, "logins to this estate's networks may be proved by "
+		    "MSCHAPv2 (`auth/method/network`), which PEAP needs; a password set before this is "
+		    "set once more for it");
+	} else if (let < 0) {
+		ncfg_log_emitf("login", NCFG_LOG_NOTE, "PEAP will not work until a host that may set the "
+		    "estate's settings runs `fuzznet set setting estate auth/method/network mschap`: "
+		    "%.160s", err);
+	}
+}
+
+/*
+ * Say when there is nobody to ask about a password (10.963).
+ *
+ * Only an authority has what it takes to check one, and an access point that is
+ * none asks one, so with the one there is switched off every password here is
+ * refused -- which looks to whoever is at the door like a wrong one. Said when
+ * it comes to be so and when it no longer is, not each time it is looked at.
+ */
+#define LOGINS_COUNTED_EVERY 60u
+
+enum { LOGINS_ASKED_OF_MANY, LOGINS_ASKED_OF_ONE, LOGINS_ASKED_OF_NONE };
+
+static void count_authorities(ncfg_main_logins_t *logins, uint64_t now)
+{
+	ncfg_login_authority_t *found;
+	size_t                  count;
+	size_t                  counted;
+	char                    err[NCFG_ERROR_MAX] = "";
+	int                     state;
+
+	if (logins->counted && now - logins->counted < LOGINS_COUNTED_EVERY) {
+		return;
+	}
+	logins->counted = now ? now : 1u;
+	if (!ncfg_login_authorities(NULL, &found, &count, &counted, err, sizeof(err))) {
+		ncfg_log_emitf("login", NCFG_LOG_DEBUG, "who may check a password was not said: %.200s",
+		    err);
+		return;
+	}
+	/* This host as the only one is the ordinary single machine, and says
+	 * nothing worth reading. */
+	state = !ncfg_login_authority_at_hand(found, count) ? LOGINS_ASKED_OF_NONE
+	    : counted == 1u && strcmp(found[0].how, "here") != 0 ? LOGINS_ASKED_OF_ONE
+	    : LOGINS_ASKED_OF_MANY;
+	free(found);
+	if (state == logins->deserted) {
+		return;
+	}
+	if (state == LOGINS_ASKED_OF_NONE) {
+		ncfg_log_emitf("login", NCFG_LOG_WARNING, "no host that may check a password answers, so "
+		    "nobody can log in to this host's access points by one; certificates still work. `ncfg "
+		    "login authority list` says which there are");
+	} else if (state == LOGINS_ASKED_OF_ONE) {
+		ncfg_log_emitf("login", NCFG_LOG_NOTE, "one other host checks every password for this "
+		    "host's access points: while it is off, nobody logs in by one. `ncfg login authority "
+		    "add HOST`, on the estate's root, names another");
+	} else if (logins->deserted == LOGINS_ASKED_OF_NONE) {
+		ncfg_log_emitf("login", NCFG_LOG_INFO, "passwords can be checked again");
+	}
+	logins->deserted = state;
+}
+
 void ncfg_main_logins_look(ncfg_main_logins_t *logins, const char *run_dir,
     const ncfg_document_t *desired, uint64_t now)
 {
@@ -206,6 +290,8 @@ void ncfg_main_logins_look(ncfg_main_logins_t *logins, const char *run_dir,
 		const ncfg_access_point_t *point = &desired->access_points[at];
 
 		if (point->device && point->security.kind == NCFG_SECURITY_LOGIN) {
+			let_prove(logins, now);
+			count_authorities(logins, now);
 			look_at(logins, &allowed, run_dir, point->device);
 		}
 	}

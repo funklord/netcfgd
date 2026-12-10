@@ -1367,9 +1367,15 @@
 # the freeradius package), which ends each station's TLS here with
 # `certificate` -- the private key and certificate chain in one PEM, from the
 # store -- and asks netcfgd's node whether the name and password are good.
-# Stations log in by EAP-TTLS with PAP inside, and check the certificate
-# against the CA that signed it. `vlan` blocks work as they do in `radius`,
-# taking a login's `vlan=N`.
+# Stations log in by PEAP, which Windows and most phones try first, or by
+# EAP-TTLS, and check the certificate against the CA that signed it. Somebody
+# whose password was set before this estate had such an access point sets it
+# once more for PEAP to work. `vlan` blocks work as they do in `radius`, taking
+# a login's `vlan=N`.
+#
+# Passwords are checked only by hosts the estate trusts with that: its root, and
+# those `ncfg login authority add` names. An access point that is none of them
+# asks one, so name a second that is always on.
 #
 # `client_ca` lets a device log in by a certificate of its own instead
 # (EAP-TLS), with no password to type or lose: it names the CA that signs

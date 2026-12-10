@@ -243,7 +243,7 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	ncfg_buf_addf(&text,
 	    "modules {\n"
 	    "\teap {\n"
-	    "\t\tdefault_eap_type = ttls\n"
+	    "\t\tdefault_eap_type = peap\n"
 	    /* Since the station's last answer, not since it began: a login left
 	     * there holds its place no longer than this. */
 	    "\t\ttimer_expire = 15\n"
@@ -254,11 +254,44 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	    "\t\t\tcertificate_file = %s/server.pem\n"
 	    "\t\t\tcipher_list = \"DEFAULT\"\n"
 	    "\t\t}\n"
+	    /* The EAP inside, where there is one: md5 unless said, which fuzznet
+	     * has no answer for. */
 	    "\t\tttls {\n"
 	    "\t\t\ttls = tls-common\n"
+	    "\t\t\tdefault_eap_type = mschapv2\n"
+	    "\t\t\tvirtual_server = \"inner-tunnel\"\n"
+	    "\t\t}\n"
+	    "\t\tpeap {\n"
+	    "\t\t\ttls = tls-common\n"
+	    "\t\t\tdefault_eap_type = mschapv2\n"
 	    "\t\t\tvirtual_server = \"inner-tunnel\"\n"
 	    "\t\t}\n"
 	    "%s"
+	    "\t}\n"
+	    /* Inside the tunnel, and only what belongs there: not the outer one's
+	     * types, or a station could open a tunnel in a tunnel. */
+	    "\teap inner-eap {\n"
+	    "\t\tdefault_eap_type = mschapv2\n"
+	    "\t\ttimer_expire = 15\n"
+	    "\t\tmax_sessions = %u\n"
+	    "\t\tmschapv2 {\n"
+	    "\t\t}\n"
+	    "\t}\n"
+	    /* MSCHAPv2's answer is checked by fuzznet, which alone has what it
+	     * takes; this is told 16 bytes to prove it by (10.962). */
+	    "\tmschap {\n"
+	    "\t\twith_ntdomain_hack = yes\n"
+	    "\t\tntlm_auth = \"/usr/bin/env NCFG_RUN_DIR=%s %s login radius challenge %s "
+	    "%%{outer.request:Calling-Station-Id} user=%%{%%{mschap:User-Name}:-%%{User-Name}} "
+	    "%%{%%{mschap:Challenge}:-00} %%{%%{mschap:NT-Response}:-00}\"\n"
+	    "\t}\n"
+	    "\texec ncfg_challenged {\n"
+	    "\t\twait = yes\n"
+	    "\t\tprogram = \"/usr/bin/env NCFG_RUN_DIR=%s %s login radius challenged %s "
+	    "%%{outer.request:Calling-Station-Id}\"\n"
+	    "\t\tinput_pairs = request\n"
+	    "\t\toutput_pairs = reply\n"
+	    "\t\tshell_escape = yes\n"
 	    "\t}\n"
 	    /* The inner name and password, in the environment of a program with
 	     * no shell between: `shell_escape` quotes them, and `ncfg login
@@ -273,7 +306,8 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	    "\t}\n"
 	    "%s"
 	    "}\n",
-	    sessions, dir, dir, by_certificate.data ? by_certificate.data : "", run, client, dir,
+	    sessions, dir, dir, by_certificate.data ? by_certificate.data : "",
+	    sessions, run, client, dir, run, client, dir, run, client, dir,
 	    certified.data ? certified.data : "");
 	/* Listening on loopback alone: RADIUS's MD5 never leaves this host. The
 	 * inner name goes back out as the User-Name hostapd reports per station
@@ -292,17 +326,36 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	    "\t\t}\n"
 	    "\t}\n"
 	    "}\n"
+	    /* A password as it is, or proved: by MSCHAPv2 in an EAP of its own,
+	     * as PEAP has it, or bare, as TTLS may. */
 	    "server inner-tunnel {\n"
 	    "\tauthorize {\n"
-	    "\t\tncfg_login\n"
-	    "\t\tif (ok || updated) {\n"
-	    "\t\t\tupdate control {\n\t\t\t\t&Auth-Type := Accept\n\t\t\t}\n"
+	    "\t\tif (&EAP-Message) {\n"
+	    "\t\t\tinner-eap {\n\t\t\t\tok = return\n\t\t\t}\n"
+	    "\t\t}\n"
+	    "\t\telsif (&MS-CHAP-Challenge) {\n"
+	    "\t\t\tmschap\n"
+	    "\t\t}\n"
+	    "\t\telse {\n"
+	    "\t\t\tncfg_login\n"
+	    "\t\t\tif (ok || updated) {\n"
+	    "\t\t\t\tupdate control {\n\t\t\t\t\t&Auth-Type := Accept\n\t\t\t\t}\n"
+	    "\t\t\t}\n"
 	    "\t\t}\n"
 	    "\t}\n"
-	    "\tauthenticate {\n\t}\n"
+	    "\tauthenticate {\n"
+	    "\t\tAuth-Type MS-CHAP {\n\t\t\tmschap\n\t\t}\n"
+	    "\t\tinner-eap\n"
+	    "\t}\n"
 	    "\tpost-auth {\n"
+	    "\t\tif (&control:Auth-Type != Accept) {\n"
+	    "\t\t\tncfg_challenged\n"
+	    "\t\t}\n"
+	    "\t\telse {\n"
+	    "\t\t\tupdate reply {\n\t\t\t\t&User-Name := &request:User-Name\n\t\t\t}\n"
+	    "\t\t}\n"
 	    "\t\tupdate outer.session-state {\n"
-	    "\t\t\t&User-Name := &request:User-Name\n"
+	    "\t\t\t&User-Name := &reply:User-Name\n"
 	    "\t\t\t&Tunnel-Type += &reply:Tunnel-Type[*]\n"
 	    "\t\t\t&Tunnel-Medium-Type += &reply:Tunnel-Medium-Type[*]\n"
 	    "\t\t\t&Tunnel-Private-Group-Id += &reply:Tunnel-Private-Group-Id[*]\n"
@@ -513,6 +566,9 @@ int ncfg_login_start(const char *run, const ncfg_access_point_t *point,
 	    ncfg_backend_join(path, sizeof(path), dir, "server.pem", err, err_size) &&
 	    ncfg_backend_write_file(path, ncfg_secret_expose(certificate),
 	        ncfg_secret_length(certificate), 0600, err, err_size);
+	/* Where a verdict waits for the end of its login. */
+	ok = ok && ncfg_backend_join(path, sizeof(path), dir, "handshake", err, err_size) &&
+	    ncfg_backend_make_dir(path, 0700, err, err_size);
 	ncfg_secret_free(certificate);
 	/* None named is none kept: the file is what says which it was. */
 	if (ok && !point->security.radius.client_ca &&
@@ -529,9 +585,7 @@ int ncfg_login_start(const char *run, const ncfg_access_point_t *point,
 		} else {
 			ok = ncfg_backend_join(path, sizeof(path), dir, "devices.pem", err, err_size) &&
 			    ncfg_backend_write_file(path, ncfg_secret_expose(certificate),
-			        ncfg_secret_length(certificate), 0600, err, err_size) &&
-			    ncfg_backend_join(path, sizeof(path), dir, "handshake", err, err_size) &&
-			    ncfg_backend_make_dir(path, 0700, err, err_size);
+			        ncfg_secret_length(certificate), 0600, err, err_size);
 			ncfg_secret_free(certificate);
 		}
 	}

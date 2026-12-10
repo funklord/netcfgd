@@ -1336,6 +1336,24 @@ bool ncfg_connection::login_device_add(const QString &principal, const QString &
 	                      label.toUtf8().constData(), message, sizeof(message)), message, error);
 }
 
+bool ncfg_connection::login_password_askable()
+{
+	QByteArray              socket;
+	ncfg_login_authority_t *found = nullptr;
+	size_t                  count = 0;
+	size_t                  counted = 0;
+	char                    message[NCFG_ERROR_MAX] = "";
+
+	if (!login_socket(path, node_key, &socket, nullptr) ||
+	    !ncfg_login_authorities(socket.constData(), &found, &count, &counted, message,
+	        sizeof(message))) {
+		return true;
+	}
+	const bool at_hand = ncfg_login_authority_at_hand(found, count) != 0;
+	free(found);
+	return at_hand;
+}
+
 bool ncfg_connection::login_device_remove(const QString &print, QString *error)
 {
 	QByteArray socket;

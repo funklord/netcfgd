@@ -7050,6 +7050,65 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.963 Who may check a password, and what an access point does without them
+
+fuzznet keeps what checks a password sealed to the hosts that may say whether
+one is right, on the holder's word (*"always encrypted to the authorities"*):
+a root's, and those it names. An access point that is none of them asks one. So
+with the estate's root a laptop that is off, every password is refused at every
+access point, which to whoever is at the door looks like a wrong one.
+
+- `ncfg login authority list` says which hosts there are and whether each can be
+  asked from here, and warns when none can or there is only one.
+- `ncfg login authority add HOST` names another, on the estate's root. The `root`
+  tier is not enough: fuzznet keeps that verb to the node's own user.
+- The daemon of a host with a `login` access point says it in its log when it
+  comes to be so and when it passes; the window's logins say it in place of
+  their note.
+
+Certificates are decided anywhere and are not touched by it. fuzznet cannot yet
+take an authority's word back short of removing the host.
+
+## 10.962 PEAP: a password proved, and never sent
+
+Windows, and most phones, try PEAP first, and inside it MSCHAPv2: the station
+answers a challenge with what it makes of its password, and whoever checks that
+needs the password's NT hash, which is worth the password. The holder: it
+*"needs to work"*, the hash kept *sealed and never shown*, and fuzznet holding
+*"only generic features, nothing purely wifi/ap related"*.
+
+**So the hash never leaves fuzznet.** FreeRADIUS's `mschap` can have a program
+check the answer (`ntlm_auth`, made for asking a Windows domain). It is `ncfg
+login radius challenge`, which asks `ask login network challenge PRINCIPAL
+mschap CHALLENGE ANSWER`: an admit carries 16 more bytes, MD4 of the hash, by
+which FreeRADIUS proves the server to the station. They open nothing later.
+Measured in a vm before any of it was built: FreeRADIUS 3.2.7 needs no more than
+those, and a wrong 16 has the station refuse the server.
+
+- **PEAP is offered first**, TTLS and certificates when a station asks. Inside
+  the tunnel is an `eap` of its own with MSCHAPv2 alone, so no tunnel opens in
+  a tunnel. TTLS takes it too, bare or in EAP, and a password as it is.
+- **Two calls, as for a certificate**: `ntlm_auth` can say only the key, so the
+  name and VLAN wait beside FreeRADIUS's configuration under the station's
+  address and `radius challenged` says them once at the end.
+- **netcfgd turns it on**: fuzznet keeps the hash only for somebody with a login
+  where the method is taken, and makes it as the password is set. So adding a
+  login sets `auth/method/network` to `mschap` first, and the daemon does with a
+  `login` access point. An estate that says otherwise is left alone. Whoever has
+  the `root` tier and is not root may add logins but not set that, so for them
+  it is the access point that has to come first.
+- **A password set before that has to be set again once.** The hash cannot be
+  made from what was kept.
+
+**Other distributions take the same file**, `radiusd -C` there, 2026-12-10:
+Alpine 3.24's package, and OpenWrt 25.12's, where each module is a package of
+its own: `freeradius3-mod-exec`, `-eap`, `-eap-ttls`, `-eap-tls`, `-eap-peap`,
+`-eap-mschapv2` and `-mschap`. OpenWrt keeps them in `/usr/lib/freeradius3` and
+finds them although `libdir` says otherwise, so nothing looks for them here.
+
+`hull-login` logs alice in by PEAP and by both kinds of TTLS, into her VLAN, and
+refuses PEAP with the wrong password.
+
 ## 10.961 What cannot work is not offered
 
 6 GHz had been offered by the window, taken by the compiler and refused by the
@@ -7419,22 +7478,7 @@ whatever another consumer wrote beside it. A window opened on another host
 refuses, naming why: the logins are the estate's, so this machine's are the
 same ones.
 
-**Not built yet:** PEAP, whose usual MSCHAPv2 needs an NT hash. The holder
-settled it on 2026-12-10 -- it *"needs to work"*, yes to keeping the hash
-sealed and never shown, and fuzznet holds *"only generic features, nothing
-purely wifi/ap related"* -- so fuzznet is to check the challenge's answer and
-PEAP stays here. It waits on that commit of fuzznet's. Until then such users
-go through an outside authority (`wifi.radius` at a site's own server), or
-log in by certificate (10.956).
-
-**Measured for it, in a vm, with a stand-in for fuzznet's answer:** FreeRADIUS
-3.2.7 needs the 16 bytes MD4(NT hash) and never the hash. Its `mschap` module's
-`ntlm_auth` runs a program with the name, the 8-byte challenge and the 24-byte
-answer, and takes `NT_KEY: <32 hex>` and exit 0, or exit 1. A station by PEAP
-was let in as alice in VLAN 10; a wrong key, and a refusal, were not. The
-inner server is `eap` in `authorize`, `Auth-Type MS-CHAP { mschap }` and `eap`
-in `authenticate`, and a program in `post-auth` for the VLAN, since
-`ntlm_auth` can say nothing but the key.
+**PEAP**, and MSCHAPv2 inside TTLS, are 10.962.
 
 **What an authority may do alone**, the holder, 2026-12-10: *"for now an
 authority is an authority for the tasks it is assigned like wifi-auth"* --

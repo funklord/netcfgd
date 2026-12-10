@@ -1113,12 +1113,18 @@ static void a_login_access_point_asks_the_freeradius_beside_it(void)
 		check(strstr(text, listen) != NULL, "  listening on loopback at that port alone");
 		check(strstr(text, "\t\tmax_sessions = 200\n") && strstr(text, "\t\ttimer_expire = 15\n"),
 		    "  with as many logins under way as the host was said to hold");
+		check(strstr(text, "\t\tdefault_eap_type = peap\n") && strstr(text, "\t\tpeap {\n") &&
+		        strstr(text, "login radius challenge /run/netcfgd/hostapd/wlan0.login "
+		                     "%{outer.request:Calling-Station-Id} user=%{%{mschap:User-Name}:-"
+		                     "%{User-Name}} %{%{mschap:Challenge}:-00} "
+		                     "%{%{mschap:NT-Response}:-00}\"\n"),
+		    "  offering PEAP first, its answer checked by whoever knows the password");
 		check(strstr(text, "pidfile = /run/netcfgd/hostapd/wlan0.login.pid\n") != NULL,
 		    "  its pid where netcfgd looks for the ones it recorded");
 		check(strstr(text, "client hostapd {\n\tipaddr = 127.0.0.1\n\tsecret = 001122") != NULL,
 		    "  knowing hostapd on loopback by the shared secret");
 		check(strstr(text, "certificate_file = /run/netcfgd/hostapd/wlan0.login/server.pem") &&
-		        strstr(text, "default_eap_type = ttls"),
+		        strstr(text, "\t\tttls {\n\t\t\ttls = tls-common\n"),
 		    "  ending TTLS with the stored certificate");
 		check(strstr(text, "program = \"/usr/bin/env NCFG_RUN_DIR=/run/netcfgd /usr/bin/ncfg "
 		                   "login radius password /run/netcfgd/hostapd/wlan0.login "

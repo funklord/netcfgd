@@ -172,6 +172,36 @@ check $? "a flood of made-up names is told to wait, after $n"
 printf 'her own\n' | L check gail > "$R/out" 2>&1 && grep -q 'would be admitted' "$R/out"
 check $? "  and somebody with the right password is admitted in the middle of it"
 L remove gail > /dev/null 2>&1
+# Proved by MSCHAPv2 (10.962), by RFC 2759's own example in its section 9.2:
+# the password clientPass, its challenge, its answer, and the 16 bytes that
+# answer to it.
+ask 'get setting estate auth/method/network' > "$R/out"; grep -q '^ok .*mschap$' "$R/out"
+check $? "adding a login let the estate's networks take a password proved by MSCHAPv2"
+L add harry vlan=40 > "$R/out" 2>&1 && printf 'clientPass\n' | L password harry > "$R/out" 2>&1
+answer=82309ECD8D708B5EA08FAA3981CD83544233114A3D85D6DF
+mac=02-00-00-00-01-0B
+timeout 10 "$C" login radius challenge "$R/tls" $mac user=harry D02E4386BCE91226 $answer --run-dir "$R/run" > "$R/out" 2>&1
+[ $? -eq 0 ] && [ "$(tr a-f A-F < "$R/out")" = "NT_KEY: 41C00C584BD2D91C4017A2A12FA59F3F" ]
+check $? "RFC 2759's answer is right, and the key back is the RFC's"
+timeout 10 "$C" login radius challenged "$R/tls" $mac --run-dir "$R/run" > "$R/out" 2>&1 &&
+	grep -q '^User-Name = "harry"$' "$R/out" && grep -q '^Tunnel-Private-Group-Id = "40"$' "$R/out"
+check $? "  and the end of the login says who, and their VLAN"
+timeout 10 "$C" login radius challenged "$R/tls" $mac --run-dir "$R/run" > "$R/out" 2>&1
+[ $? -eq 2 ]
+check $? "  once"
+timeout 10 "$C" login radius challenge "$R/tls" $mac user=harry D02E4386BCE91227 $answer --run-dir "$R/run" > "$R/out" 2>&1
+[ $? -eq 1 ] && [ ! -s "$R/out" ] && [ ! -e "$R/tls/handshake/carrying-02000000010b" ]
+check $? "  the same answer to another challenge is refused, leaving nothing"
+timeout 10 "$C" login radius challenge "$R/tls" $mac user=--help D02E4386BCE91226 $answer --run-dir "$R/run" > "$R/out" 2>&1
+[ $? -eq 1 ] && [ ! -s "$R/out" ]
+check $? "  and a name that looks like an option is only a name"
+L remove harry > /dev/null 2>&1
+ask 'set setting estate auth/method/network -' > /dev/null; L add ivan > /dev/null 2>&1
+ask 'get setting estate auth/method/network' > "$R/out"; ! grep -q 'mschap' "$R/out"
+check $? "  and an estate that says otherwise is left saying it"
+L remove ivan > /dev/null 2>&1
+L authority list > "$R/list" 2>&1 && grep -q '^[0-9a-f]*  this host$' "$R/list" && grep -q '^the only one' "$R/list"
+check $? "this host is who checks passwords, and the list says it is alone"
 # More than one reply holds: fuzznet's is 1024 bytes, so these are pages.
 n=0
 while [ $n -lt 60 ]; do

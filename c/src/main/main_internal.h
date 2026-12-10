@@ -397,6 +397,9 @@ typedef struct {
 	size_t                           login_count;
 	struct ncfg_login_certificate   *prints;
 	size_t                           print_count;
+	uint64_t                         proving; /* when `mschap` was last seen to; seconds */
+	uint64_t                         counted; /* and when the authorities were */
+	int                              deserted; /* what was said of them last */
 } ncfg_main_logins_t;
 
 /*

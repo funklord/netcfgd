@@ -1518,6 +1518,9 @@ public:
 	bool login_device_add(const QString &principal, const QString &file, const QString &label,
 	    QString *error);
 	bool login_device_remove(const QString &print, QString *error);
+	/* Whether a host that may check a password can be asked from this machine
+	 * now (10.963); true where fuzznet did not say. */
+	bool login_password_askable();
 	/* The routing rules the configuration declares -- what was asked for,
 	 * rather than what the kernel currently has, which is drift's question. */
 	bool rules(QList<ncfg_rule_row> *out, QString *error);
