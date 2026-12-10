@@ -190,6 +190,20 @@ int ncfg_service_set_forwarding(const char *proc_root, const char *iface, int en
 	return 1;
 }
 
+void ncfg_service_keep_secondaries(const char *proc_root, const char *iface)
+{
+	char path[SYSCTL_PATH_MAX];
+	char detail[NCFG_ERROR_MAX];
+
+	if (!root_is_usable(proc_root, "an address", detail, sizeof(detail)) ||
+	    !name_is_a_component(iface, "an address", detail, sizeof(detail)) ||
+	    !sysctl_path(path, sizeof(path), proc_root, "ipv4", iface, "promote_secondaries", detail,
+	        sizeof(detail))) {
+		return;
+	}
+	(void)write_value(path, "1", detail, sizeof(detail));
+}
+
 int ncfg_service_set_privacy(const char *proc_root, const char *iface, int prefer_temporary,
     char *err, size_t err_size)
 {

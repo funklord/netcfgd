@@ -415,6 +415,17 @@ int ncfg_service_set_forwarding(const char *proc_root, const char *iface, int en
     size_t err_size);
 
 /*
+ * Before an IPv4 address is taken away: let the others of its subnet stay.
+ *
+ * The kernel takes an address's secondaries with it -- those added after it in
+ * the same subnet -- so an interface whose address was changed within its subnet
+ * had the new one added, the old one deleted, and then neither, until the next
+ * pass put it back. systemd turns this off for every machine it boots, which is
+ * how it goes unseen. Best effort: without it the address is added again.
+ */
+void ncfg_service_keep_secondaries(const char *proc_root, const char *iface);
+
+/*
  * RFC 4941 temporary addresses on one interface.
  *
  * `2` prefers the temporary address and `0` turns the mechanism off. The

@@ -853,6 +853,9 @@ static int execute(void *state, const ncfg_op_t *op, char *err, size_t err_size)
 		return address(kernel, op->u.addr_add.iface, op->u.addr_add.addr, 1, op->kind,
 		    err, err_size);
 	case NCFG_OP_ADDR_DEL:
+		if (kernel->service && op->u.addr_del.addr && !strchr(op->u.addr_del.addr, ':')) {
+			ncfg_service_keep_secondaries(kernel->service->proc_root, op->u.addr_del.iface);
+		}
 		return address(kernel, op->u.addr_del.iface, op->u.addr_del.addr, 0, op->kind,
 		    err, err_size);
 	case NCFG_OP_ROUTE_ADD:
