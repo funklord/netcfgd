@@ -324,4 +324,86 @@ int ncfg_fuzznet_members(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT]
 int ncfg_fuzznet_root_members(const char *run_dir, char (*keys)[NCFG_FUZZNET_KEY_TEXT],
     size_t cap, size_t *count, char *err, size_t err_size);
 
+/* ------------------------------------------------------------------------ *
+ * The estate's logins (project.md 10.954): who may log in to its networks,
+ * kept and decided by fuzznet (its sec 1737) for the audience `network`.
+ * Each call is asked of the daemon's node at `socket`
+ * (`ncfg_fuzznet_daemon_socket`), which answers its own user and whoever
+ * holds netcfgd's `root` tier; 1, or 0 with a sentence in `err`.
+ * ------------------------------------------------------------------------ */
+
+/* fuzznet's FZN_AUTH_PRINCIPAL_MAX, _ATTRIBUTES_MAX and _PASSWORD_MAX. */
+#define NCFG_LOGIN_PRINCIPAL_MAX  113u
+#define NCFG_LOGIN_ATTRIBUTES_MAX 160u
+#define NCFG_LOGIN_PASSWORD_MAX   128u
+
+typedef struct {
+	char principal[NCFG_LOGIN_PRINCIPAL_MAX + 1u]; /* `login:alice` */
+	char attributes[NCFG_LOGIN_ATTRIBUTES_MAX + 1u]; /* `vlan=10`, or empty */
+} ncfg_login_t;
+
+/* What a station giving a name and a password would be told. */
+typedef struct {
+	int  admit;
+	char principal[NCFG_LOGIN_PRINCIPAL_MAX + 1u];
+	char source[17]; /* `kept`, `chain` or `outside` */
+	/* Admitted, its attributes; refused, why. */
+	char words[NCFG_LOGIN_ATTRIBUTES_MAX + 1u];
+} ncfg_login_verdict_t;
+
+/* `name` as fuzznet's principal: `login:NAME`, unless it names its source
+ * itself (`fuzznet:KEYHEX`). 0 for an empty one or one too long. */
+int ncfg_login_principal(const char *name, char *out, size_t out_size);
+
+/* `vlan=N`, N from 1 to 4094, the one attribute netcfgd gives a meaning: 1
+ * with N, or 0 for attributes holding none. */
+int ncfg_login_vlan(const char *attributes, long *vlan);
+
+/* `attributes` with their VLAN made `vlan`, or taken out for 0, every other
+ * one kept: they are another consumer's, and not netcfgd's to drop. */
+int ncfg_login_with_vlan(const char *attributes, long vlan, char *out, size_t out_size);
+
+/* Every login, every page, malloc'd into `*out` (NULL for none). */
+int ncfg_login_list(const char *socket, ncfg_login_t **out, size_t *count, char *err,
+    size_t err_size);
+int ncfg_login_set(const char *socket, const char *principal, const char *attributes, char *err,
+    size_t err_size);
+int ncfg_login_password(const char *socket, const char *principal, const char *password,
+    char *err, size_t err_size);
+/* The login, then its password and its certificates: nobody is admitted once
+ * the first is gone, and somebody given the name again later starts with
+ * neither of the others. */
+int ncfg_login_remove(const char *socket, const char *principal, char *err, size_t err_size);
+/* 0 only where nothing was decided; a refusal is a verdict. */
+int ncfg_login_decide(const char *socket, const char *principal, const char *password,
+    ncfg_login_verdict_t *verdict, char *err, size_t err_size);
+
+/* A device's certificate, by its SHA-256: whose it is, and which device. */
+#define NCFG_LOGIN_PRINT_TEXT 65u
+#define NCFG_LOGIN_LABEL_MAX  48u
+
+typedef struct {
+	char principal[NCFG_LOGIN_PRINCIPAL_MAX + 1u];
+	char print[NCFG_LOGIN_PRINT_TEXT];
+	char label[NCFG_LOGIN_LABEL_MAX + 1u]; /* `alice's phone`, or empty */
+} ncfg_login_certificate_t;
+
+/*
+ * The first certificate in `pem`, as the bytes it is: what fuzznet knows one
+ * by is their SHA-256, the caller's to take. Its length, or 0 for text holding
+ * none or one past `cap`. **Nothing in it is read**: who signed it and until
+ * when it is good are for whoever ends the TLS (0016).
+ */
+size_t ncfg_login_certificate_der(const char *pem, size_t length, unsigned char *out, size_t cap);
+
+int ncfg_login_certificate_set(const char *socket, const char *principal, const char *print,
+    const char *label, char *err, size_t err_size);
+int ncfg_login_certificate_remove(const char *socket, const char *print, char *err,
+    size_t err_size);
+int ncfg_login_certificate_list(const char *socket, ncfg_login_certificate_t **out,
+    size_t *count, char *err, size_t err_size);
+/* As `ncfg_login_decide`, for a certificate whose holder has proved it. */
+int ncfg_login_decide_certificate(const char *socket, const char *print,
+    ncfg_login_verdict_t *verdict, char *err, size_t err_size);
+
 #endif /* NCFG_FUZZNET_H */

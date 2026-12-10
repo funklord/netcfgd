@@ -209,6 +209,22 @@ int main(void)
 		check(ncfg_main_node_permit(&who, grant, sizeof(grant)) == 1 &&
 		        strcmp(grant, "any=x") == 0,
 		    "  and `any` is fuzznet's any=x, every local user's call");
+
+		/* The estate's logins, from the root tier (10.954). */
+		check(ncfg_main_node_permit_login(&who, grant, sizeof(grant)) == 0 && grant[0] == '\0',
+		    "root = any gives nobody the logins: no fuzznet verb is everyone's");
+		who.kind = NCFG_PRINCIPAL_GROUP;
+		who.name = (char *)"netcfgd";
+		check(ncfg_main_node_permit_login(&who, grant, sizeof(grant)) == 1 &&
+		        strcmp(grant, "local:@netcfgd=rw") == 0,
+		    "  root = group:netcfgd lets that group list and change them");
+		who.name = (char *)"net cfgd";
+		check(ncfg_main_node_permit_login(&who, grant, sizeof(grant)) == 0 && grant[0] == '\0',
+		    "  a name no grant carries clears it, rather than keeping an earlier one");
+		who.kind = NCFG_PRINCIPAL_ROOT;
+		who.name = NULL;
+		check(ncfg_main_node_permit_login(&who, grant, sizeof(grant)) == 0,
+		    "  and root's needs none");
 	}
 	{
 		/* `ask` admits a holder of any tier: each said once, root's left out. */

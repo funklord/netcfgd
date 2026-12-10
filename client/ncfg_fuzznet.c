@@ -1660,3 +1660,517 @@ void ncfg_fuzznet_events_end(ncfg_fuzznet_events_t *events)
 	free(events->pending);
 	events->pending = NULL;
 }
+
+/* ---- the estate's logins (10.954) ---- */
+
+#define LOGIN_AUDIENCE "network"
+
+/* A relayed verdict crosses the estate (fuzznet's stage 2), and hostapd's
+ * RADIUS client waits 3 s a try. */
+#define LOGIN_WAIT_MS 2500
+
+#define LOGIN_ESCAPED(most) (3u * (most) + 1u)
+
+/* A password's copies, wiped where the compiler may not drop it. Not
+ * `explicit_bzero`, which Android's libc does not have. */
+static void login_wipe(void *bytes, size_t size)
+{
+	volatile unsigned char *at = bytes;
+
+	while (size--) {
+		*at++ = 0;
+	}
+}
+
+int ncfg_login_principal(const char *name, char *out, size_t out_size)
+{
+	int length;
+
+	if (!name || !name[0] || !out || !out_size) {
+		return 0;
+	}
+	length = snprintf(out, out_size, "%s%s", strchr(name, ':') ? "" : "login:", name);
+	return length > 0 && (size_t)length < out_size && (size_t)length <= NCFG_LOGIN_PRINCIPAL_MAX;
+}
+
+int ncfg_login_vlan(const char *attributes, long *vlan)
+{
+	const char *at = attributes;
+	char       *end;
+
+	while (at && *at) {
+		while (*at == ' ') {
+			at++;
+		}
+		/* A digit next, as `strtol` alone would take a sign or a space. */
+		if (strncmp(at, "vlan=", 5u) == 0) {
+			if (at[5] < '0' || at[5] > '9') {
+				return 0;
+			}
+			*vlan = strtol(at + 5, &end, 10);
+			return (*end == '\0' || *end == ' ') && *vlan >= 1 && *vlan <= 4094;
+		}
+		at = strchr(at, ' ');
+	}
+	return 0;
+}
+
+int ncfg_login_with_vlan(const char *attributes, long vlan, char *out, size_t out_size)
+{
+	const char *at = attributes ? attributes : "";
+	size_t      used = 0;
+	int         wrote;
+
+	if (!out || !out_size) {
+		return 0;
+	}
+	out[0] = '\0';
+	while (*at) {
+		size_t length = strcspn(at, " ");
+
+		if (length && strncmp(at, "vlan=", 5u) != 0) {
+			wrote = snprintf(out + used, out_size - used, "%s%.*s", used ? " " : "", (int)length,
+			    at);
+			if (wrote < 0 || (size_t)wrote >= out_size - used) {
+				return 0;
+			}
+			used += (size_t)wrote;
+		}
+		at += length;
+		at += strspn(at, " ");
+	}
+	if (vlan > 0) {
+		wrote = snprintf(out + used, out_size - used, "%svlan=%ld", used ? " " : "", vlan);
+		if (wrote < 0 || (size_t)wrote >= out_size - used) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* Ask, and take any answer but `ok` as the refusal it is, in words for
+ * whoever asked. */
+static int login_ask(const char *socket, const char *line, char *reply, size_t reply_size,
+    char *err, size_t err_size)
+{
+	char why[256] = "";
+	int  silent = 0;
+
+	if (!ncfg_fuzznet_ask(socket, line, reply, reply_size, LOGIN_WAIT_MS, &silent, why,
+	        sizeof(why))) {
+		say(err, err_size, "%s", why[0] ? why : "the daemon's fuzznet node did not answer");
+		return 0;
+	}
+	if (strncmp(reply, "ok", 2u) == 0 && (reply[2] == ' ' || reply[2] == '\0')) {
+		return 1;
+	}
+	if (strncmp(reply, "denied", 6u) == 0) {
+		say(err, err_size, "the estate's logins are managed by the user netcfgd runs as, and by "
+		    "the user or group `control { root = ... }` names: you are neither");
+		return 0;
+	}
+	say(err, err_size, "fuzznet refused: %s", reply);
+	return 0;
+}
+
+/* One escaped word unescaped whole into `out`, `-` being empty. */
+static int login_word(const char *word, size_t length, char *out, size_t out_size)
+{
+	long got;
+
+	if (length == 1u && word[0] == '-') {
+		out[0] = '\0';
+		return 1;
+	}
+	got = ncfg_fuzznet_unescape(word, length, out, out_size - 1u);
+	if (got < 0 || memchr(out, '\0', (size_t)got)) {
+		out[0] = '\0';
+		return 0;
+	}
+	out[got] = '\0';
+	return 1;
+}
+
+/*
+ * Every row of `list WHAT`, each page: one row's fields, still escaped, to
+ * `row`, which answers 0 to stop. fuzznet says how many it showed, so a page
+ * cut short is seen. **A row that cannot be read ends the list as a failure**:
+ * a list of who may log in that is quietly short says somebody may not.
+ */
+static int login_pages(const char *socket, const char *what,
+    int (*row)(void *ctx, const char *const *field, const size_t *length, size_t fields),
+    void *ctx, int *pages, char *err, size_t err_size)
+{
+	char          line[64];
+	char          reply[4096];
+	unsigned long from = 0;
+	unsigned long first;
+	unsigned long shown;
+	int           more = 1;
+
+	while (more) {
+		const char   *at;
+		unsigned long read = 0;
+		int           skip = 0;
+
+		(*pages)++;
+		(void)snprintf(line, sizeof(line), "list %s %lu", what, from);
+		if (!login_ask(socket, line, reply, sizeof(reply), err, err_size)) {
+			return 0;
+		}
+		if (sscanf(reply, "ok %lu %lu %d%n", &first, &shown, &more, &skip) != 3 ||
+		    first != from) {
+			say(err, err_size, "fuzznet's list of logins was not one: %.80s", reply);
+			return 0;
+		}
+		for (at = reply + skip; *at == ' '; read++) {
+			const char *field[3];
+			size_t      length[3];
+			size_t      fields = 0;
+
+			do {
+				at++;
+				if (fields < 3u) {
+					field[fields] = at;
+					length[fields] = strcspn(at, " ,");
+				}
+				at += strcspn(at, " ,");
+				fields++;
+			} while (*at == ',');
+			if (fields > 3u || !row(ctx, field, length, fields)) {
+				say(err, err_size, "fuzznet listed a login this netcfgd cannot read");
+				return 0;
+			}
+		}
+		if (read != shown || (more && !shown)) {
+			say(err, err_size, "fuzznet's list of logins was cut short");
+			return 0;
+		}
+		from += shown;
+	}
+	return 1;
+}
+
+typedef struct {
+	void  *items;
+	size_t count;
+} login_rows_t;
+
+/* One more of `size` at the end, zeroed, or NULL. */
+static void *login_row(login_rows_t *rows, size_t size)
+{
+	char *grown = realloc(rows->items, (rows->count + 1u) * size);
+
+	if (!grown) {
+		return NULL;
+	}
+	rows->items = grown;
+	return memset(grown + rows->count++ * size, 0, size);
+}
+
+/*
+ * A whole list, into `*out` and `*count`. **Pages are asked for by position**,
+ * so a login added or taken away between two of them moves the rest by one and
+ * a row is missed or said twice -- measured, one of sixty gone. There is no
+ * asking for a moment's list, so one of several pages is read until two
+ * readings agree.
+ */
+static int login_gather(const char *socket, const char *what, size_t size,
+    int (*row)(void *ctx, const char *const *field, const size_t *length, size_t fields),
+    void **out, size_t *count, char *err, size_t err_size)
+{
+	login_rows_t before = { NULL, 0 };
+	int          reading;
+
+	*out = NULL;
+	*count = 0;
+	for (reading = 0; reading < 8; reading++) {
+		login_rows_t rows = { NULL, 0 };
+		int          pages = 0;
+		int          settled;
+
+		if (!login_pages(socket, what, row, &rows, &pages, err, err_size)) {
+			free(rows.items);
+			free(before.items);
+			return 0;
+		}
+		settled = pages <= 1 || (reading > 0 && rows.count == before.count &&
+		    (!rows.count || memcmp(rows.items, before.items, rows.count * size) == 0));
+		free(before.items);
+		before = rows;
+		if (settled) {
+			*out = rows.items;
+			*count = rows.count;
+			return 1;
+		}
+	}
+	free(before.items);
+	say(err, err_size, "the logins kept changing while they were read; ask again");
+	return 0;
+}
+
+static int login_take(void *ctx, const char *const *field, const size_t *length, size_t fields)
+{
+	ncfg_login_t *one = fields == 2u ? login_row(ctx, sizeof(*one)) : NULL;
+
+	return one && login_word(field[0], length[0], one->principal, sizeof(one->principal)) &&
+	    login_word(field[1], length[1], one->attributes, sizeof(one->attributes));
+}
+
+int ncfg_login_list(const char *socket, ncfg_login_t **out, size_t *count, char *err,
+    size_t err_size)
+{
+	void      *items;
+	const int  whole = login_gather(socket, "login " LOGIN_AUDIENCE, sizeof(**out), login_take, &items, count,
+	     err, err_size);
+
+	*out = items;
+	return whole;
+}
+
+static int certificate_take(void *ctx, const char *const *field, const size_t *length,
+    size_t fields)
+{
+	ncfg_login_certificate_t *one = fields == 3u ? login_row(ctx, sizeof(*one)) : NULL;
+
+	return one && login_word(field[0], length[0], one->principal, sizeof(one->principal)) &&
+	    login_word(field[1], length[1], one->print, sizeof(one->print)) &&
+	    login_word(field[2], length[2], one->label, sizeof(one->label));
+}
+
+int ncfg_login_certificate_list(const char *socket, ncfg_login_certificate_t **out,
+    size_t *count, char *err, size_t err_size)
+{
+	void      *items;
+	const int  whole = login_gather(socket, "login-certificate", sizeof(**out), certificate_take, &items, count,
+	     err, err_size);
+
+	*out = items;
+	return whole;
+}
+
+static int base64_value(char c)
+{
+	return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26
+	    : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+}
+
+size_t ncfg_login_certificate_der(const char *pem, size_t length, unsigned char *out, size_t cap)
+{
+	static const char begin[] = "-----BEGIN CERTIFICATE-----";
+	const char       *at = pem;
+	const char       *end = pem + length;
+	unsigned          held = 0;
+	int               bits = 0;
+	size_t            wrote = 0;
+
+	for (; (size_t)(end - at) >= sizeof(begin) - 1u; at++) {
+		if (memcmp(at, begin, sizeof(begin) - 1u) == 0) {
+			break;
+		}
+	}
+	if ((size_t)(end - at) < sizeof(begin) - 1u) {
+		return 0;
+	}
+	for (at += sizeof(begin) - 1u; at < end && *at != '-' && *at != '='; at++) {
+		const int value = base64_value(*at);
+
+		if (value < 0) {
+			if (*at == '\n' || *at == '\r' || *at == ' ' || *at == '\t') {
+				continue;
+			}
+			return 0;
+		}
+		held = (held << 6 | (unsigned)value) & 0xffffffu;
+		bits += 6;
+		if (bits >= 8) {
+			bits -= 8;
+			if (wrote >= cap) {
+				return 0;
+			}
+			out[wrote++] = (unsigned char)(held >> bits);
+		}
+	}
+	/* Its END line reached, or what was read is half a certificate. */
+	return at < end ? wrote : 0;
+}
+
+int ncfg_login_certificate_set(const char *socket, const char *principal, const char *print,
+    const char *label, char *err, size_t err_size)
+{
+	char who[LOGIN_ESCAPED(NCFG_LOGIN_PRINCIPAL_MAX)];
+	char what[LOGIN_ESCAPED(NCFG_LOGIN_LABEL_MAX)];
+	char line[NCFG_FUZZNET_REQUEST_MAX];
+	char reply[512];
+	int  length = -1;
+
+	if (strlen(label) > NCFG_LOGIN_LABEL_MAX) {
+		say(err, err_size, "a device's name is at most %u bytes", NCFG_LOGIN_LABEL_MAX);
+		return 0;
+	}
+	if (ncfg_fuzznet_escape(principal, who, sizeof(who)) &&
+	    ncfg_fuzznet_escape(label, what, sizeof(what))) {
+		length = snprintf(line, sizeof(line), "set login-certificate %s %s%s%s", who, print,
+		    what[0] ? " " : "", what);
+	}
+	if (length < 0 || (size_t)length >= sizeof(line) - 1u) {
+		say(err, err_size, "that certificate does not fit in a request to fuzznet");
+		return 0;
+	}
+	return login_ask(socket, line, reply, sizeof(reply), err, err_size);
+}
+
+int ncfg_login_certificate_remove(const char *socket, const char *print, char *err,
+    size_t err_size)
+{
+	char line[128];
+	char reply[512];
+
+	(void)snprintf(line, sizeof(line), "remove login-certificate %.64s", print);
+	return login_ask(socket, line, reply, sizeof(reply), err, err_size);
+}
+
+int ncfg_login_set(const char *socket, const char *principal, const char *attributes, char *err,
+    size_t err_size)
+{
+	char who[LOGIN_ESCAPED(NCFG_LOGIN_PRINCIPAL_MAX)];
+	char what[LOGIN_ESCAPED(NCFG_LOGIN_ATTRIBUTES_MAX)];
+	char line[NCFG_FUZZNET_REQUEST_MAX];
+	char reply[512];
+	int  length = -1;
+
+	if (ncfg_fuzznet_escape(principal, who, sizeof(who)) &&
+	    ncfg_fuzznet_escape(attributes, what, sizeof(what))) {
+		length = snprintf(line, sizeof(line), "set login " LOGIN_AUDIENCE " %s%s%s", who,
+		    what[0] ? " " : "", what);
+	}
+	if (length < 0 || (size_t)length >= sizeof(line) - 1u) {
+		say(err, err_size, "that login does not fit in a request to fuzznet");
+		return 0;
+	}
+	return login_ask(socket, line, reply, sizeof(reply), err, err_size);
+}
+
+/* `VERB PRINCIPAL PASSWORD`, asked and wiped. */
+static int login_ask_password(const char *socket, const char *verb, const char *principal,
+    const char *password, char *reply, size_t reply_size, char *err, size_t err_size)
+{
+	char         who[LOGIN_ESCAPED(NCFG_LOGIN_PRINCIPAL_MAX)];
+	char         secret[LOGIN_ESCAPED(NCFG_LOGIN_PASSWORD_MAX)];
+	char         line[NCFG_FUZZNET_REQUEST_MAX];
+	const size_t given = strlen(password);
+	int          length = -1;
+	int          answered = 0;
+
+	if (given == 0u || given > NCFG_LOGIN_PASSWORD_MAX) {
+		say(err, err_size, "a password is 1 to %u bytes", NCFG_LOGIN_PASSWORD_MAX);
+		return 0;
+	}
+	if (ncfg_fuzznet_escape(principal, who, sizeof(who)) &&
+	    ncfg_fuzznet_escape(password, secret, sizeof(secret))) {
+		length = snprintf(line, sizeof(line), "%s %s %s", verb, who, secret);
+	}
+	if (length < 0 || (size_t)length >= sizeof(line) - 1u) {
+		say(err, err_size, "that name and password together do not fit in a request to fuzznet");
+	} else {
+		answered = login_ask(socket, line, reply, reply_size, err, err_size);
+	}
+	login_wipe(secret, sizeof(secret));
+	login_wipe(line, sizeof(line));
+	return answered;
+}
+
+int ncfg_login_password(const char *socket, const char *principal, const char *password,
+    char *err, size_t err_size)
+{
+	char reply[512];
+
+	return login_ask_password(socket, "set login-password", principal, password, reply,
+	    sizeof(reply), err, err_size);
+}
+
+int ncfg_login_remove(const char *socket, const char *principal, char *err, size_t err_size)
+{
+	ncfg_login_certificate_t *certificates = NULL;
+	size_t                    count = 0;
+	size_t                    at;
+	int                       removed = 1;
+	char who[LOGIN_ESCAPED(NCFG_LOGIN_PRINCIPAL_MAX)];
+	char line[NCFG_FUZZNET_REQUEST_MAX];
+	char reply[512];
+
+	if (!ncfg_fuzznet_escape(principal, who, sizeof(who))) {
+		say(err, err_size, "that login does not fit in a request to fuzznet");
+		return 0;
+	}
+	(void)snprintf(line, sizeof(line), "remove login " LOGIN_AUDIENCE " %s", who);
+	if (!login_ask(socket, line, reply, sizeof(reply), err, err_size)) {
+		return 0;
+	}
+	(void)snprintf(line, sizeof(line), "remove login-password %s", who);
+	if (!login_ask(socket, line, reply, sizeof(reply), err, err_size) ||
+	    !ncfg_login_certificate_list(socket, &certificates, &count, err, err_size)) {
+		return 0;
+	}
+	for (at = 0; at < count && removed; at++) {
+		if (strcmp(certificates[at].principal, principal) == 0) {
+			removed = ncfg_login_certificate_remove(socket, certificates[at].print, err,
+			    err_size);
+		}
+	}
+	free(certificates);
+	return removed;
+}
+
+/* `ok admit PRINCIPAL SOURCE DECIDER ATTRIBUTES` or `ok refuse WHY DECIDER`. */
+static int login_verdict(const char *reply, ncfg_login_verdict_t *verdict, char *err,
+    size_t err_size)
+{
+	const char *word[5];
+	size_t      length[5];
+	const char *at;
+	size_t      words = 0;
+
+	for (at = reply + 2; *at == ' ' && words < 5u; words++) {
+		word[words] = ++at;
+		length[words] = strcspn(at, " ");
+		at += length[words];
+	}
+	if (words == 5u && *at == '\0' && length[0] == 5u && memcmp(word[0], "admit", 5u) == 0 &&
+	    login_word(word[1], length[1], verdict->principal, sizeof(verdict->principal)) &&
+	    login_word(word[2], length[2], verdict->source, sizeof(verdict->source)) &&
+	    login_word(word[4], length[4], verdict->words, sizeof(verdict->words))) {
+		verdict->admit = 1;
+		return 1;
+	}
+	if (words == 3u && *at == '\0' && length[0] == 6u && memcmp(word[0], "refuse", 6u) == 0 &&
+	    login_word(word[1], length[1], verdict->words, sizeof(verdict->words))) {
+		return 1;
+	}
+	memset(verdict, 0, sizeof(*verdict));
+	say(err, err_size, "fuzznet's verdict was not one: %.80s", reply);
+	return 0;
+}
+
+int ncfg_login_decide(const char *socket, const char *principal, const char *password,
+    ncfg_login_verdict_t *verdict, char *err, size_t err_size)
+{
+	char reply[1024];
+
+	memset(verdict, 0, sizeof(*verdict));
+	return login_ask_password(socket, "ask login " LOGIN_AUDIENCE " password", principal,
+	           password, reply, sizeof(reply), err, err_size) &&
+	    login_verdict(reply, verdict, err, err_size);
+}
+
+int ncfg_login_decide_certificate(const char *socket, const char *print,
+    ncfg_login_verdict_t *verdict, char *err, size_t err_size)
+{
+	char line[128];
+	char reply[1024];
+
+	memset(verdict, 0, sizeof(*verdict));
+	(void)snprintf(line, sizeof(line), "ask login " LOGIN_AUDIENCE " certificate %.64s", print);
+	return login_ask(socket, line, reply, sizeof(reply), err, err_size) &&
+	    login_verdict(reply, verdict, err, err_size);
+}

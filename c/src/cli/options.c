@@ -55,6 +55,8 @@ static const char usage_text[] =
     "  ncfg login add NAME [vlan=N]  NAME may log in to this estate's Wi-Fi; its\n"
     "                           stations go to VLAN N\n"
     "  ncfg login password NAME  NAME's password, read as a secret is\n"
+    "  ncfg login certificate add NAME FILE [DEVICE]  a device logs in by the\n"
+    "                           certificate in FILE; `list` shows them\n"
     "  ncfg login remove|check NAME  take a login away; try a password\n"
     "  ncfg login list          who may log in\n"
     "  ncfg secret seal GROUP KEY  a value for GROUP's members, read from standard\n"

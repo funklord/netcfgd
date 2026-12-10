@@ -22,7 +22,7 @@ cp "$here/netcfgd" "$R/netcfgd"
 ln -s netcfgd "$R/ncfg"
 mkdir -p "$R/a" "$R/run" "$R/conf"
 chmod 700 "$R/a"
-printf 'global {\n\tcontrol {\n\t\tobserve = "user:daemon"\n\t}\n}\n' > "$R/conf/netcfgd.conf"
+printf 'global {\n\tcontrol {\n\t\tobserve = "user:daemon"\n\t\troot = "user:daemon"\n\t}\n}\n' > "$R/conf/netcfgd.conf"
 cat > "$R/inside.sh" <<'INSIDE'
 R=$1
 timeout -k 2 30 "$R/netcfgd" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
@@ -48,6 +48,23 @@ HOME=$R/h1 XDG_RUNTIME_DIR=$R/h1 as 1 timeout 4 "$R/ncfg" hosts --run-dir "$R/ru
 echo $? > "$R/hosts1.status"
 HOME=$R/h2 XDG_RUNTIME_DIR=$R/h2 as 2 timeout 4 "$R/ncfg" hosts --run-dir "$R/run" > "$R/hosts2" 2>&1
 echo $? > "$R/hosts2.status"
+# The estate's logins (10.954): the root tier's holder manages them, a user of
+# no tier does not, and neither mints a capability under the estate's root.
+as 1 timeout 5 "$R/ncfg" login add alice vlan=10 --run-dir "$R/run" > "$R/login1" 2>&1
+echo $? > "$R/login1.status"
+echo wonderland | as 1 timeout 5 "$R/ncfg" login password alice --run-dir "$R/run" > "$R/login1p" 2>&1
+echo $? > "$R/login1p.status"
+echo wonderland | as 1 timeout 5 "$R/ncfg" login check alice --run-dir "$R/run" > "$R/login1c" 2>&1
+as 2 timeout 5 "$R/ncfg" login list --run-dir "$R/run" > "$R/login2" 2>&1
+echo $? > "$R/login2.status"
+as 2 timeout 5 "$R/ncfg" login add mallory --run-dir "$R/run" > "$R/login2a" 2>&1
+echo $? > "$R/login2a.status"
+as 1 timeout 5 python3 -I -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(4); s.connect(sys.argv[1])
+s.sendall(b"grant login network " + b"ab" * 32 + b"\n"); print(s.recv(512).decode())' \
+	"$R/run/fuzznet.sock" > "$R/grant1" 2>&1
+"$R/ncfg" login list --run-dir "$R/run" > "$R/logins" 2>&1
 wait %2 2>/dev/null
 sleep 1
 kill -TERM $pid 2>/dev/null
@@ -82,6 +99,15 @@ check $? "another user is refused it ($(head -c 70 "$R/refused"))"
 check $? "that user reads the estate's hosts from root ($(head -c 50 "$R/hosts1"))"
 [ "$(cat "$R/hosts2.status")" != 0 ]
 check $? "another user does not ($(head -c 70 "$R/hosts2"))"
+[ "$(cat "$R/login1.status")$(cat "$R/login1p.status")" = 00 ] &&
+	grep -q '^login:alice would be admitted.*vlan=10' "$R/login1c"
+check $? "the user \`root\` names keeps a login ($(head -c 60 "$R/login1c"))"
+[ "$(cat "$R/login2.status")" != 0 ] && [ "$(cat "$R/login2a.status")" != 0 ] &&
+	grep -q 'you are neither' "$R/login2" &&
+	grep -q '^login:alice ' "$R/logins" && ! grep -q mallory "$R/logins"
+check $? "  another user neither reads nor adds one ($(head -c 60 "$R/login2"))"
+grep -q '^denied' "$R/grant1"
+check $? "  and no permit mints a login capability ($(head -c 50 "$R/grant1"))"
 grep -q '"event":"reloaded"' "$R/any"
 check $? "under \`any\`, with no socket, a user hears it ($(head -c 60 "$R/any"))"
 [ "$failed" -eq 0 ] && echo "node_second_user: all checks passed"

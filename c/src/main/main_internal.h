@@ -381,6 +381,16 @@ size_t ncfg_main_node_hosts(const ncfg_main_policy_t *policy, const ncfg_peer_t 
 int ncfg_main_node_permit(const ncfg_principal_t *observe, char *out, size_t size);
 
 /*
+ * fuzznet's grant for the estate's logins (10.954) from the `root` tier: 1
+ * with `local:NAME=rw` in `out`, to list and change them; 0 where nobody but
+ * the node's own user may -- root's, `any`, which fuzznet lets call a
+ * procedure and use none of its verbs, or a name a grant cannot carry. Never
+ * -1, "leave it alone", as the others say: a grant an earlier configuration
+ * gave is taken back rather than kept.
+ */
+int ncfg_main_node_permit_login(const ncfg_principal_t *root, char *out, size_t size);
+
+/*
  * The same, for a procedure anybody holding one of `tiers` may reach, as `ask`
  * is: netcfgd's own gate judges each request behind it, so fuzznet's grant only
  * has to let the caller in. 1 with the grants, space-separated and each once;

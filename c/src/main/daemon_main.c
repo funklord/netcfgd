@@ -1097,6 +1097,16 @@ static void node_permits(const ncfg_main_policy_t *policy)
 	node_permit("hosts", want, grant);
 	node_permit("ask", want, grant);
 	node_permit("askpart", want, grant);
+	{
+		char login[96];
+
+		/* The estate's logins (10.954), managed by whoever holds `root`:
+		 * fuzznet's own verbs, so a grant of its `r` and `w` rather than of
+		 * a call, and of no other tier. */
+		want = ncfg_main_node_permit_login(&policy->control.root, login, sizeof(login));
+		node_permit("login", want, login);
+		want = ncfg_main_node_permit_any_of(tiers, 3u, grant, sizeof(grant));
+	}
 	/* And the events netcfgd publishes follow it too, held by whoever may read
 	 * the status they say to read: the same grant as a read, in a setting of its
 	 * own (fuzznet's sec 899). The node's own user holds them with no grant,

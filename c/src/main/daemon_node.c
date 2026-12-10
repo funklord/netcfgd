@@ -432,6 +432,28 @@ int ncfg_main_node_permit(const ncfg_principal_t *observe, char *out, size_t siz
 	return 1;
 }
 
+int ncfg_main_node_permit_login(const ncfg_principal_t *root, char *out, size_t size)
+{
+	size_t length;
+
+	/* A name a grant cannot carry, or everybody, whom fuzznet lets call a
+	 * procedure and use none of its own verbs: nobody then, not the grant an
+	 * earlier configuration left. */
+	if (ncfg_main_node_permit(root, out, size) != 1 || strcmp(out, "any=x") == 0) {
+		if (out && size) {
+			out[0] = '\0';
+		}
+		return 0;
+	}
+	length = strlen(out);
+	if (length < 2u || strcmp(out + length - 2u, "=x") != 0 || length + 2u > size) {
+		out[0] = '\0';
+		return 0;
+	}
+	(void)snprintf(out + length - 1u, size - (length - 1u), "rw");
+	return 1;
+}
+
 int ncfg_main_node_permit_any_of(const ncfg_principal_t *const *tiers, size_t count, char *out,
     size_t size)
 {

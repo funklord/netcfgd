@@ -17,7 +17,7 @@
 #   - a password never reaches the node's log.
 #
 # HOW IT STOPS: every wait is bounded (50 looks of 0.2 s), each client call is
-# under `timeout 10`, and the daemon under `timeout -k 5 60`. The directory is
+# under `timeout 10`, and the daemon under `timeout -k 5 120`. The directory is
 # mktemp's, checked by shape, and removed at the end.
 here=$(cd "$(dirname "$0")/.." && pwd)
 N=$here/netcfgd
@@ -32,7 +32,7 @@ L() { NCFG_RUN_DIR="$R/run" timeout 10 "$C" login "$@"; }
 
 mkdir "$R/run" "$R/conf"
 : > "$R/conf/netcfgd.conf"
-timeout -k 5 60 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
+timeout -k 5 120 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
 	> "$R/log" 2>&1 &
 pid=$!
 n=0
@@ -84,6 +84,65 @@ printf 'wonder land\n' | L check alice > "$R/out" 2>&1
 check $? "  and the removed login is refused"
 L list > "$R/list" 2>&1 && grep -q '^nobody may log in' "$R/list"
 check $? "  and the list is empty"
+# ---- by certificate: whose one is, by the SHA-256 of its bytes ----
+b64() { printf '%s' "$1" | base64; }
+printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(b64 'the phone, der')" > "$R/phone.pem"
+printf -- 'Bag Attributes\n-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(b64 'a laptop der')" > "$R/laptop.pem"
+printf -- '-----BEGIN CERTIFICATE-----\n%s\n' "$(b64 'cut short')" > "$R/cut.pem"
+phone=$(printf '%s' 'the phone, der' | sha256sum | cut -d' ' -f1)
+laptop=$(printf '%s' 'a laptop der' | sha256sum | cut -d' ' -f1)
+L add dana vlan=30 > "$R/out" 2>&1 && L certificate add dana "$R/phone.pem" "dana's phone" > "$R/out" 2>&1 &&
+	L certificate add dana "$R/laptop.pem" > "$R/out" 2>&1 && L certificate list > "$R/list" 2>&1 &&
+	grep -q "^$phone  login:dana  *dana's phone\$" "$R/list" && grep -q "^$laptop  login:dana  *-\$" "$R/list"
+check $? "two devices' certificates are dana's, by what sha256sum says of them"
+! L certificate add dana "$R/cut.pem" > "$R/out" 2>&1 && grep -q 'holds no PEM certificate' "$R/out"
+check $? "  one cut short is refused"
+mkdir -p "$R/tls" && cp "$R/phone.pem" "$R/laptop.pem" "$R/tls"
+radius() { NCFG_RUN_DIR="$R/run" CALLING_STATION_ID='"02-00-00-00-01-0A"' timeout 10 "$C" login radius "$@"; }
+radius certificate "$R/tls/phone.pem" > "$R/out" 2>&1 && radius certified "$R/tls" > "$R/out" 2>&1 &&
+	grep -q '^User-Name = "dana"$' "$R/out" && grep -q '^Tunnel-Private-Group-Id = "30"$' "$R/out"
+check $? "FreeRADIUS's two calls admit the phone, as dana, into her VLAN"
+radius certified "$R/tls" > "$R/out" 2>&1
+[ $? -eq 2 ] && [ ! -s "$R/tls/station-02000000010A" ]
+check $? "  and the verdict is used once"
+radius certificate "$R/tls/laptop.pem" > "$R/out" 2>&1 && L certificate remove "$phone" > "$R/out" 2>&1
+radius certificate "$R/tls/phone.pem" > "$R/out" 2>&1
+refused=$?
+! radius certified "$R/tls" > "$R/out" 2>&1 && [ "$refused" -eq 1 ] && [ ! -s "$R/tls/station-02000000010A" ]
+check $? "a certificate taken away is refused, and leaves no earlier verdict behind it"
+radius certificate "$R/tls/laptop.pem" > "$R/out" 2>&1
+check $? "  and the person's other device is not"
+L remove dana > "$R/out" 2>&1 && L add dana > "$R/out" 2>&1 && L certificate list > "$R/list" 2>&1 &&
+	grep -q '^no certificate' "$R/list"
+check $? "somebody removed and added again has none of their old certificates"
+L remove dana > /dev/null 2>&1
+# More than one reply holds: fuzznet's is 1024 bytes, so these are pages.
+n=0
+while [ $n -lt 60 ]; do
+	L add "person-$n" "vlan=$((n + 1))" > "$R/out" 2>&1 || break
+	n=$((n + 1))
+done
+L list > "$R/list" 2>&1
+got=$(grep -c '^login:person-[0-9]*  *vlan=[0-9]*$' "$R/list")
+[ "$n" -eq 60 ] && [ "$got" -eq 60 ] && [ "$(sort -u "$R/list" | wc -l)" -eq 61 ]
+check $? "sixty logins are listed whole and once each, page by page ($got of $n)"
+# And whole while somebody is being added and removed ahead of them, which
+# moves every later page by one.
+( n=0; while [ $n -lt 40 ]; do L add aaron; L remove aaron; n=$((n + 1)); done ) > /dev/null 2>&1 &
+busy=$!
+n=0
+short=0
+while [ $n -lt 25 ]; do
+	if L list > "$R/list" 2>&1; then
+		[ "$(grep -c '^login:person-' "$R/list")" -eq 60 ] || short=$((short + 1))
+	elif ! grep -q 'kept changing' "$R/list"; then
+		short=$((short + 1))
+	fi
+	n=$((n + 1))
+done
+wait $busy
+[ $short -eq 0 ]
+check $? "  and never short while another comes and goes ($short of $n)"
 ! grep -q 'wonder' "$R/log"
 check $? "no password reached the daemon's log"
 

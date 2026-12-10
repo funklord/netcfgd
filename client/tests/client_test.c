@@ -3582,6 +3582,40 @@ static void removing_a_secret_names_it_and_nothing_else(void)
 	staged_close(&staged);
 }
 
+/* A login's attributes (project.md 10.954): netcfgd's VLAN read strictly, and
+ * changed without dropping what another consumer keeps beside it. */
+static void login_attributes(void)
+{
+	char out[NCFG_LOGIN_ATTRIBUTES_MAX + 1u];
+	char who[NCFG_LOGIN_PRINCIPAL_MAX + 1u];
+	char longest[200];
+	long vlan = 0;
+
+	ok("a login's VLAN is read among others",
+	    ncfg_login_vlan("zone=lab vlan=20 hours=8", &vlan) && vlan == 20, "");
+	ok("  and one out of range, signed or trailing is none",
+	    !ncfg_login_vlan("vlan=0", &vlan) && !ncfg_login_vlan("vlan=4095", &vlan) &&
+	        !ncfg_login_vlan("vlan=+5", &vlan) && !ncfg_login_vlan("vlan=5x", &vlan) &&
+	        !ncfg_login_vlan("xvlan=5", &vlan) && !ncfg_login_vlan("", &vlan), "");
+	ok("changing it keeps the others",
+	    ncfg_login_with_vlan("zone=lab vlan=20 hours=8", 30, out, sizeof(out)) &&
+	        !strcmp(out, "zone=lab hours=8 vlan=30"), out);
+	ok("  and so does taking it away",
+	    ncfg_login_with_vlan("zone=lab vlan=20", 0, out, sizeof(out)) && !strcmp(out, "zone=lab"),
+	    out);
+	ok("  and one that would not fit is refused, not cut",
+	    !ncfg_login_with_vlan("zone=lab", 30, out, 12), "");
+	ok("a bare name is the estate's own",
+	    ncfg_login_principal("alice", who, sizeof(who)) && !strcmp(who, "login:alice"), who);
+	ok("  one naming its source is as given",
+	    ncfg_login_principal("local:bob", who, sizeof(who)) && !strcmp(who, "local:bob"), who);
+	memset(longest, 'a', sizeof(longest) - 1u);
+	longest[sizeof(longest) - 1u] = '\0';
+	ok("  and none, or one too long, is no principal",
+	    !ncfg_login_principal("", who, sizeof(who)) &&
+	        !ncfg_login_principal(longest, who, sizeof(who)), "");
+}
+
 int main(int argc, char **argv)
 {
 	/* `--facts OUT WITNESS`: the conformance dump, not the test run. */
@@ -3594,6 +3628,7 @@ int main(int argc, char **argv)
 
 	reader_accepts_the_witness(witness);
 	reader_reads_what_it_should();
+	login_attributes();
 	reader_unescapes();
 	reader_refuses();
 	quoting_escapes_what_it_must();
