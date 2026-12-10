@@ -935,6 +935,8 @@ static void a_radius_access_point_asks_its_server(void)
 		check(ncfg_hostapd_value_of(&lines, "eap_server") == NULL &&
 		        ncfg_hostapd_value_of(&lines, "wpa_passphrase") == NULL,
 		    "  and no EAP server or passphrase of its own");
+		check(ncfg_hostapd_value_of(&lines, "disable_pmksa_caching") == NULL,
+		    "  and how long a login lasts left to that server");
 		message[0] = '\0';
 		shown = ncfg_hostapd_to_redacted("guest", &lines, message, sizeof(message));
 		check(shown && !strstr(shown, "s3cret-shared") && strstr(shown, "auth_server_addr"),
@@ -1011,6 +1013,10 @@ static void a_login_access_point_asks_the_freeradius_beside_it(void)
 		    "  at its radio's own port");
 		check_text(ncfg_hostapd_value_of(&lines, "auth_server_shared_secret"), secret,
 		    "  with the secret it shares with that FreeRADIUS");
+		check_text(ncfg_hostapd_value_of(&lines, "disable_pmksa_caching"), "1",
+		    "  keeping no key a removed login could come back by");
+		check_text(ncfg_hostapd_value_of(&lines, "eap_reauth_period"), "3600",
+		    "  and asking who is connected again every hour");
 		ncfg_hostapd_lines_free(&lines);
 	}
 	(void)refused(&point, NULL, NCFG_HOSTAPD_MISSING_PASSPHRASE,

@@ -677,6 +677,20 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 			ncfg_error_set(err, err_size, "out of memory rendering a RADIUS network");
 			return 0;
 		}
+		/* A login taken away has to stop working (10.954). hostapd keeps the
+		 * key of a station's last login for twelve hours and lets it back by
+		 * that alone, asking nobody -- measured: a removed login rejoined with
+		 * no login made. FreeRADIUS is on this host, so a login per join
+		 * costs little. One still connected is asked again at the period,
+		 * hostapd's own default, written out as the most a removal may take.
+		 * A `radius` server says both itself, by its Session-Timeout. */
+		if (access_point->security.kind == NCFG_SECURITY_LOGIN &&
+		    (!add_line(out, "disable_pmksa_caching", "1", 0) ||
+		        !add_line(out, "eap_reauth_period", "3600", 0))) {
+			ncfg_hostapd_lines_free(out);
+			ncfg_error_set(err, err_size, "out of memory rendering a login network");
+			return 0;
+		}
 		/* VLANs from the server (10.949): optional, so a station the server
 		 * gives none stays on the radio, and the file mapping each to its
 		 * bridge, which `ncfg_hostapd_write_vlans` writes first. Measured:

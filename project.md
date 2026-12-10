@@ -7160,6 +7160,21 @@ second plan has nothing to do, a rotated certificate plans the restart, and
 a FreeRADIUS killed under it is planned, started again and logged in
 through.
 
+**A removed login stops working, and that was not true at first.** hostapd
+keeps the key of a station's last login for twelve hours (PMKSA caching) and
+lets the station back by it, asking nobody. Measured in `hull-login` with the
+supplicant that had been in: login removed, station reconnected, COMPLETED,
+no login made. The rig had only ever tried the removed login from a fresh
+supplicant, which holds no such key. So a `login` access point says
+`disable_pmksa_caching=1`: each join is a login, which costs little with the
+server on the same host. A station still connected is asked again at
+`eap_reauth_period=3600` and put off there -- hostapd's default, written out
+because it is property 4's stated number: **a removal takes at most an
+hour.** Not done: putting it off at once, which needs the node to tell the
+access points' hosts that a login went. A `radius` access point keeps the
+cache: how long a login lasts is that server's to say, by its
+Session-Timeout.
+
 **The window offers it**: the access point dialog's *each person logs in --
 with this estate's logins*, the certificate row taking `@secret:NAME` only
 -- a PEM with a private key is stored with `ncfg secret set`, not typed into

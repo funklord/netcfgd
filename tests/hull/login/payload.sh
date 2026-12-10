@@ -28,6 +28,9 @@
 #
 # Always exits 0 and reports through /verdict/login, as the other rigs do.
 #
+#   - and refused to a station that was in before: one holding the key of its
+#     last login, and one still connected, the next time it is asked.
+#
 # HOW IT STOPS: every wait is bounded (the radios at 5 s, the daemon at 5 s,
 # the access point at 20 s, each station at 30 s, the
 # client list at 10 s), the steps are a fixed list, and the vm takes the
@@ -232,9 +235,50 @@ revived=$(S status | sed -n 's/^wpa_state=//p')
 say "  and a station logs in again: ${revived:-no state}"
 station_gone
 
-# Revocation: the login gone, the same password refused.
+# Revocation, for a station that has been in: hostapd can let one back by the
+# key it kept from the last login (PMKSA caching), asking nobody. The same
+# supplicant, so it still holds its side of that key, leaves, loses its login
+# and comes back.
+joined_in() { # $1 tenths of a second to wait for COMPLETED
+	n=0
+	until S status | grep -q '^wpa_state=COMPLETED' || [ "$n" -gt "$1" ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	S status | sed -n 's/^wpa_state=//p'
+}
+eaps() { grep -c 'CTRL-EVENT-EAP-SUCCESS' "$work/sta-held.log"; }
+station "wonderland" held
+S disconnect > /dev/null
+S reconnect > /dev/null
+back=$(joined_in 150)
+say "a station that leaves and comes back: ${back:-no state}, after $(eaps) login(s)"
+S disconnect > /dev/null
+L remove alice > "$work/remove.log" 2>&1
+S reconnect > /dev/null
+kept_key=$(joined_in 150)
+say "  and with its login removed meanwhile: ${kept_key:-no state}, after $(eaps) login(s)"
+station_gone
+
+# And one that is connected when its login goes: let in, removed, then asked
+# again, as hostapd asks every eap_reauth_period.
+L add alice vlan=10 > /dev/null 2>&1
+printf 'wonderland\n' | L password alice > /dev/null 2>&1
+station "wonderland" connected
+connected=$(S status | sed -n 's/^wpa_state=//p')
 L remove alice > "$work/remove.log" 2>&1
 remove_rc=$?
+S reauthenticate > /dev/null
+n=0
+while S status | grep -q '^wpa_state=COMPLETED' && [ "$n" -lt 100 ]; do
+	sleep 0.1
+	n=$((n + 1))
+done
+asked=$(S status | sed -n 's/^wpa_state=//p')
+say "one connected (${connected:-no state}) when its login went, asked again: ${asked:-no state}"
+station_gone
+
+# Revocation: the login gone, the same password refused.
 say "ncfg login remove rc=$remove_rc: $(tr '\n' ' ' < "$work/remove.log")"
 station "wonderland" removed
 removed=$(S status | sed -n 's/^wpa_state=//p')
@@ -261,6 +305,10 @@ grep -q '"user":"alice"' "$work/clients.json" || { say "  the client list does n
 [ "$vlan_id" = 10 ] || { say "  the login's vlan=10 did not reach hostapd"; failed=1; }
 [ "$master" = br-staff ] || { say "  wlan0.10 is not in br-staff"; failed=1; }
 [ "$remove_rc" -eq 0 ] || { say "  ncfg login remove failed"; failed=1; }
+[ "$back" = COMPLETED ] || { say "  a station that left could not come back"; failed=1; }
+[ "$kept_key" != COMPLETED ] || { say "  a removed login came back by the key it had kept"; failed=1; }
+[ "$connected" = COMPLETED ] && [ "$asked" != COMPLETED ] ||
+	{ say "  a removed login stayed connected when asked again"; failed=1; }
 [ "$removed" != COMPLETED ] || { say "  a removed login was still let in"; failed=1; }
 if [ "$failed" -ne 0 ]; then
 	sed 's/^/  apply: /' "$work/apply.log" | tail -6 >> "$out"
