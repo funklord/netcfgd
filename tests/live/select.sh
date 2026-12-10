@@ -139,6 +139,8 @@ for target in netcfgd networkmanager none; do
 		set -eu
 		work=$1; sel=$2; target=$3
 		mount -t tmpfs tmpfs /run
+		# Where the switcher keeps what netcfgd replaced (10.966).
+		mount -t tmpfs tmpfs /var/lib
 		mkdir -p /run/systemd/system
 		# netcfgd names every dhcpcd it starts with one of these (0143). The
 		# directory listing is the client list, and it has to be read before
@@ -379,6 +381,10 @@ confirm_out=$work/confirm.out
 unshare -rmn sh -c '
 	set -eu
 	work=$1; sel=$2
+	# The switcher empties /run/network/ifstate where a network filesystem is
+	# mounted, and a namespace of mounts still shows the host its own files.
+	mount -t tmpfs tmpfs /run
+	mount -t tmpfs tmpfs /var/lib
 	mkdir -p "$work/bin"
 	printf "%s\n" "#!/bin/sh" "exit 0" > "$work/bin/systemctl"
 	chmod +x "$work/bin/systemctl"
@@ -457,6 +463,8 @@ sysv_run() {
 		work=$1; sel=$2; rc=$3
 		shift 3
 		mount -t tmpfs tmpfs /run
+		# Where the switcher keeps what netcfgd replaced (10.966).
+		mount -t tmpfs tmpfs /var/lib
 		mount -t tmpfs tmpfs /etc/init.d
 		# OpenRC is told apart by its running, not by its being installed.
 		if [ "$rc" = openrc ]; then
@@ -538,6 +546,17 @@ check "and puts netcfgd in it, where its Default-Start: S belongs (10.890)" \
 check "and its wait-online beside it" \
 	"$(section openrc netcfgd 'rc-update add netcfgd-wait-online boot')" "1"
 check "and starts it" "$(section openrc netcfgd 'rc-service netcfgd start')" "1"
+# The way back is the set that was replaced, not one manager named for it.
+sysv_run back openrc netcfgd back
+check "back stops netcfgd" "$(section back back 'rc-service netcfgd stop')" "1"
+check "and starts ifupdown again" "$(section back back 'rc-service networking start')" "1"
+check "and connman beside it, which ran too" "$(section back back 'rc-service connman start')" "1"
+check "and puts ifupdown back where it starts" "$(section back back 'rc-update add networking boot')" "1"
+check "and a dhcpcd service only enabled, since nothing says it ran" \
+	"$(section back back 'rc-update add dhcpcd default') $(section back back 'rc-service dhcpcd start')" "1 0"
+sysv_run noback openrc netcfgd networkmanager back
+check "choosing another manager is a choice: back leads nowhere after it" \
+	"$(section noback back 'rc-service .* start')" "0"
 check "and touches no sysv-rc link while OpenRC runs" "$(grep -c '^update-rc.d' "$work/openrc.log" || true)" "0"
 fi
 

@@ -22,7 +22,15 @@ remove | deconfigure)
 	# Which daemon runs next is the operator's choice, and a package being
 	# removed is the worst moment to make it for them.
 	if [ -x /usr/sbin/netcfgd_select.sh ]; then
-		/usr/sbin/netcfgd_select.sh none || true
+		# What netcfgd replaced, where the switch recorded it (10.966):
+		# without systemd `none` starts nothing and leaves ifupdown disabled,
+		# so a machine somebody had tried netcfgd on came up with no network
+		# at the next boot.
+		if [ -s /var/lib/netcfgd/replaced ]; then
+			/usr/sbin/netcfgd_select.sh back --wait-online=10 || true
+		else
+			/usr/sbin/netcfgd_select.sh none || true
+		fi
 	fi
 	if [ -d /run/systemd/system ]; then
 		# `deb-systemd-invoke` rather than `systemctl`, because it honours

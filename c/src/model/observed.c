@@ -881,7 +881,9 @@ static const ncfg_field_t observed_address_fields[] = {
 	{ .name = "ownership", .kind = NCFG_F_ENUM, .flags = NCFG_FF_REQUIRED,
 	    .choices = &ownership_set, .offset = offsetof(ncfg_observed_address_t, ownership) },
 	{ .name = "origin", .kind = NCFG_F_OPT_ENUM, .choices = &origin_set,
-	    .offset = offsetof(ncfg_observed_address_t, origin) }
+	    .offset = offsetof(ncfg_observed_address_t, origin) },
+	{ .name = "leased", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_observed_address_t, leased) }
 };
 static const ncfg_type_t observed_address_type =
     TYPE("observed address", observed_address_fields);

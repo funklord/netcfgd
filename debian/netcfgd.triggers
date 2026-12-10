@@ -1,0 +1,3 @@
+# The takeover on a first install, run once every package of the same dpkg run
+# is configured (debian/postinst).
+interest-noawait netcfgd-take-over

@@ -791,6 +791,9 @@ typedef struct {
 	 * older than 5.18 rather than an address with no protocol, and decision
 	 * 0002 turns on the difference. */
 	uint8_t        proto;
+	/* It runs out unless somebody renews it: a lease's, or a prefix a router
+	 * advertised. `IFA_CACHEINFO`'s valid lifetime is not forever. */
+	int            leased;
 } ncfg_address_record_t;
 
 /* A route, as decoded from one `RTM_NEWROUTE` message. */

@@ -25,7 +25,51 @@
 # the NM *daemon*: two processes cannot own one bus name.
 set -e
 
+# The takeover itself, once everything the same run installs is configured.
+# **A configuration before the takeover, never after it** (0342). The package
+# ships none, so on a server this stopped ifupdown and put nothing in its
+# place: the machine was off the network, over whatever session had installed
+# it, and the advice that followed -- write netcfgd.conf -- was read by nobody.
+# So the first one is written from what the machine runs now, where there is
+# none and it has a network.
+take_over() {
+	how=
+	conf=/etc/netcfgd/netcfgd.conf
+	if [ ! -e "$conf" ] && [ ! -e /usr/share/netcfgd/netcfgd.conf ] &&
+		[ -z "$(find /etc/netcfgd/conf.d -name '*.conf' 2>/dev/null)" ] &&
+		ip route show default 2>/dev/null | grep -q .; then
+		if why=$(ncfg draft 2>&1 >"$conf.draft"); then
+			mv "$conf.draft" "$conf"
+			# It says what is there, so nothing has to go down for it.
+			how=--keep-up
+			echo "netcfgd: wrote $conf from what this machine runs now."
+		else
+			echo "netcfgd: NOT in charge of this network yet, because taking over"
+			echo "netcfgd:   as it stands would lose it:"
+			echo "$why" | sed -n 's/^ncfg: /netcfgd:   /p'
+			echo "netcfgd:   $conf.draft"
+			echo "netcfgd:   has what could be written. Once netcfgd.conf is whole:"
+			echo "netcfgd:     netcfgd_select.sh netcfgd"
+			return 0
+		fi
+	fi
+	# shellcheck disable=SC2086 # $how is one option, or nothing.
+	if /usr/sbin/netcfgd_select.sh netcfgd $how; then
+		echo "netcfgd: this machine's network daemon now. What ran before is stopped"
+		echo "netcfgd:   and disabled, and masked where systemd runs -- the SERVICES"
+		echo "netcfgd:   only; no package was removed. To go back to it:"
+		echo "netcfgd:     netcfgd_select.sh back"
+	else
+		echo "netcfgd: NOT in charge of this network; the lines above say why, and"
+		echo "netcfgd:   what is. When /etc/netcfgd/netcfgd.conf is right:"
+		echo "netcfgd:     netcfgd_select.sh netcfgd"
+	fi
+}
+
 case "$1" in
+triggered)
+	take_over
+	;;
 configure)
 	# Reserved, and empty. 0118: a client run by a desktop user cannot reach a
 	# root-only socket, and the two ways out are joining a group or the
@@ -101,23 +145,22 @@ configure)
 	# is now this machine's network daemon" and "the other network services are
 	# stopped, disabled and masked" having changed none of that. Seen while
 	# upgrading a machine deliberately running NetworkManager at the time.
-	if [ -z "$2" ] && [ -x /usr/sbin/netcfgd_select.sh ]; then
-		/usr/sbin/netcfgd_select.sh netcfgd || true
-		echo "netcfgd: installed, and it is now this machine's network daemon."
-		echo "netcfgd:   the other network services are stopped and disabled,"
-		echo "netcfgd:   and masked where systemd runs -- the SERVICES only. No"
-		echo "netcfgd:   package was removed and no binary renamed."
+	#
+	# **At the end of the dpkg run, by a trigger, and not here.** apt does not
+	# order a package after what it only recommends, so `apt install netcfgd`
+	# configured this before dhcpcd-base: the takeover started a DHCP client
+	# with no configuration and no user of its own (10.966).
+	if [ -z "$2" ]; then
+		echo "netcfgd: installed. It takes this machine's network over at the end of"
+		echo "netcfgd:   this run, and says so."
+		dpkg-trigger --no-await netcfgd-take-over || take_over
 	else
 		echo "netcfgd: upgraded. Which daemon owns the network is unchanged:"
 		echo "netcfgd:   netcfgd_select.sh --dry-run   # what a switch would do"
 	fi
 
 	echo "netcfgd:"
-	echo "netcfgd:   to go back, or to choose something else:"
-	echo "netcfgd:     netcfgd_select.sh networkmanager"
-	echo "netcfgd:     netcfgd_select.sh --dry-run   # what it would do"
-	echo "netcfgd:"
-	echo "netcfgd:   write /etc/netcfgd/netcfgd.conf, then:"
+	echo "netcfgd:   /etc/netcfgd/netcfgd.conf is yours to change; then:"
 	echo "netcfgd:     ncfg plan      # what it would do, and why"
 	echo "netcfgd:     ncfg apply     # do it"
 	echo "netcfgd:"

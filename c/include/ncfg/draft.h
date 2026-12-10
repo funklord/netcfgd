@@ -1,0 +1,73 @@
+/*
+ * draft.h -- a first configuration, written from what the machine runs now.
+ *
+ * `ncfg draft` (doc/decision/0342). Somebody taking netcfgd into use has a
+ * machine that works and an empty `/etc/netcfgd`, and the distance between the
+ * two was theirs to cross by hand, on the day they knew the language least --
+ * while the package's takeover had already stopped what held the network up
+ * (project.md 10.966).
+ *
+ * THIS IS NOT AN IMPORTER, WHICH 0019 REFUSED
+ *   It reads no other program's configuration. Its input is the observation
+ *   every plan is made from, so it has the proof an importer cannot offer:
+ *   what it writes is compiled, and planned against the same observation.
+ *
+ * WHAT IT DOES NOT WRITE, IT SAYS
+ *   A secret is not in an observation, so a wireless network, a WireGuard
+ *   tunnel and a PPPoE session cannot be written down from one; nor are the
+ *   links Docker or libvirt made anybody's to configure here. Each is a
+ *   comment naming it. `ncfg_draft_t.uplink_missing` is the one that matters
+ *   to a takeover: the default route leaves by a link the draft cannot carry,
+ *   so switching to it would take the machine off the network.
+ */
+#ifndef NCFG_DRAFT_H
+#define NCFG_DRAFT_H
+
+#include "ncfg/buf.h"
+#include "ncfg/observed.h"
+
+#include <stddef.h>
+
+#define NCFG_DRAFT_SERVERS_MAX 4u
+#define NCFG_DRAFT_CLIENTS_MAX 64u
+
+/* What an observation does not hold and a draft needs. Filled in by
+ * `ncfg_draft_facts_read` on a machine, and by hand in a test. */
+typedef struct {
+	/* Interfaces a DHCP client that is not netcfgd's runs on, IPv4. */
+	char   dhcp_on[NCFG_DRAFT_CLIENTS_MAX][16];
+	size_t dhcp_on_count;
+	/* ConnMan runs. It leases by itself and marks nothing it leased. */
+	int    connman;
+	/* `/etc/resolv.conf`: its nameservers and search domains as written, and
+	 * which program answers behind a loopback one, where that is known. */
+	char   servers[NCFG_DRAFT_SERVERS_MAX][64];
+	size_t server_count;
+	char   search[256];
+	int    resolved;
+	/* It is a link into resolvconf's directory. */
+	int    resolvconf;
+} ncfg_draft_facts_t;
+
+typedef struct {
+	/* How many interfaces got an address from the draft. */
+	size_t addressed;
+	/* The link the default route leaves by and the draft does not carry, or
+	 * empty. */
+	char   uplink_missing[16];
+} ncfg_draft_t;
+
+/* Read the facts from `proc_root` (`/proc`) and `resolv_conf`. What cannot be
+ * read is a fact not known, which is no failure. */
+void ncfg_draft_facts_read(const char *proc_root, const char *resolv_conf,
+    ncfg_draft_facts_t *out);
+
+/*
+ * Write the configuration of `observed` to `out`, comments and all.
+ *
+ * 0 with a sentence only where `out` would not take it.
+ */
+int ncfg_draft_write(const ncfg_observed_t *observed, const ncfg_draft_facts_t *facts,
+    ncfg_buf_t *out, ncfg_draft_t *said, char *err, size_t err_size);
+
+#endif

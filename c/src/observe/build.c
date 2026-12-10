@@ -530,6 +530,7 @@ static int build_addresses(const ncfg_observe_snapshot_t *snapshot,
 		    ? recorded
 		    : ncfg_observe_tagged_origin(record->has_proto, record->proto);
 		address->proto = record->has_proto ? some_int(record->proto) : no_int();
+		address->leased = record->leased;
 		observed->address_count++;
 	}
 	return 1;

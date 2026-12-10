@@ -880,6 +880,16 @@ int ncfg_dump_address(const void *payload, size_t length, ncfg_address_record_t 
 		memset(out, 0, sizeof(*out));
 		return 0;
 	}
+	if (!area_find(&area, IFA_CACHEINFO, &attr, &found, err, err_size)) {
+		memset(out, 0, sizeof(*out));
+		return 0;
+	}
+	if (found && attr.length >= sizeof(struct ifa_cacheinfo)) {
+		struct ifa_cacheinfo lifetimes;
+
+		memcpy(&lifetimes, attr.value, sizeof(lifetimes));
+		out->leased = lifetimes.ifa_valid != UINT32_MAX;
+	}
 	return 1;
 }
 

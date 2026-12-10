@@ -1,7 +1,7 @@
 #!/bin/sh
 # Choose which daemon configures this machine's network, and make it stick.
 #
-#     netcfgd_select.sh [netcfgd|networkmanager|networkd|none]
+#     netcfgd_select.sh [netcfgd|back|networkmanager|networkd|connman|ifupdown|none]
 #
 # Run with no argument it selects netcfgd, which is what `postinst` does: a
 # machine that installed netcfgd gets netcfgd, not a program sitting next to
@@ -64,24 +64,41 @@ export PATH
 
 usage() {
 	cat <<USAGE
-usage: $me [netcfgd|networkmanager|networkd|netifd|none|confirm]
+usage: $me [netcfgd|back|networkmanager|networkd|connman|ifupdown|netifd|none|confirm]
 
   netcfgd         stand the others down and run netcfgd  (the default)
+  back            stand netcfgd down and run what it replaced, as it was
   networkmanager  stand the others down and run NetworkManager
   networkd        stand the others down and run systemd-networkd
+  connman         stand the others down and run ConnMan
+  ifupdown        stand the others down and run ifupdown, /etc/network/interfaces
   netifd          stand the others down and run OpenWrt's netifd
   none            unmask everything and start nothing -- what prerm uses
   confirm         keep a switch made on OpenWrt, inside its window
 
   --dry-run       say what would happen and change nothing
-  --wait-online N wait up to N seconds for a default route (default 30)
+  --wait-online=N wait up to N seconds for a default route (default 30)
   --no-wait       do not wait, and do not check -- the old behaviour
+  --keep-up       take the interfaces over as they are, addresses and all,
+                  rather than have ifupdown take them down first: for a
+                  netcfgd.conf that says what the machine runs now
+  --stay          keep netcfgd though the network did not come up; otherwise a
+                  machine that was online goes back to what it ran before
   --confirm=N     on OpenWrt, switch back unless confirmed within N
                   seconds (default 120; 0 makes the switch at once)
 USAGE
 }
 
 dry=
+# Set by `--stay`, and by what `back` runs, which has nowhere further to go.
+stay=
+# The interfaces stay as they are, from `--keep-up` or because they have to.
+keep_up=
+# What selecting netcfgd stood down, one service a line, so that `back` is the
+# machine as it was rather than somebody's guess at it: a desktop here ran
+# ifupdown and ConnMan both (project.md 10.966). Written as each is disabled,
+# and gone once anything but netcfgd is selected.
+replaced=/var/lib/netcfgd/replaced
 # How long to wait for the selected manager to put a default route on this
 # machine before saying whether it worked. Thirty seconds because the two
 # measured switches took 12 and, in the failing case, never.
@@ -107,13 +124,17 @@ for argument in "$@"; do
 	case "$argument" in
 	--dry-run) dry=yes ;;
 	--no-wait) patience=0 ;;
+	--stay) stay=yes ;;
+	--keep-up) keep_up=yes ;;
 	--confirm=*) window=${argument#*=} ;;
 	--wait-online=*) patience=${argument#*=} ;;
 	-h | --help)
 		usage
 		exit 0
 		;;
-	netcfgd | networkmanager | networkd | netifd | none | confirm) target=$argument ;;
+	netcfgd | back | networkmanager | networkd | connman | ifupdown | netifd | none | confirm)
+		target=$argument
+		;;
 	*)
 		echo "$me: unknown argument: $argument" >&2
 		usage >&2
@@ -154,9 +175,95 @@ say() { echo "$me: $*"; }
 # the machine is offline is worse than no check.
 machine_is_online() {
 	command -v ip >/dev/null 2>&1 || return 0
-	ip -4 route show default 2>/dev/null | grep -q . && return 0
+	# **Not one by way of an address the machine made up.** A client that got
+	# no answer takes one from 169.254/16 and, dhcpcd and ConnMan both, a
+	# default route with it: a switch that had lost the network read that as
+	# success and stayed (project.md 10.966). dhcpcd writes the address into
+	# the route; ConnMan does not, so such a route's device is asked.
+	ip -4 route show default 2>/dev/null | while read -r route; do
+		case "$route" in
+		*' src 169.254.'*) continue ;;
+		*' via '*)
+			echo "$route"
+			break
+			;;
+		esac
+		device=$(echo "$route" | sed -n 's/.*dev \([^ ]*\).*/\1/p')
+		# A link to one other machine is its own way out, address or no.
+		ip -4 -o addr show dev "$device" 2>/dev/null | grep -q 'inet 169\.254\.' || echo "$route"
+	done | grep -q . && return 0
 	ip -6 route show default 2>/dev/null | grep -q . && return 0
 	return 1
+}
+
+# Before anything is stopped: whether there is a network here to lose.
+was_online=
+if command -v ip >/dev/null 2>&1 && machine_is_online; then
+	was_online=yes
+fi
+
+# One service netcfgd is about to take the place of. `manager` is one that
+# held the network and is started again by `back`; `service` is a tool that is
+# only enabled again, since nothing here knows that it ran.
+remember() {
+	[ "$target" = netcfgd ] && [ -z "$dry" ] || return 0
+	mkdir -p "${replaced%/*}" 2>/dev/null || return 0
+	grep -qxF -- "$*" "$replaced" 2>/dev/null || echo "$*" >> "$replaced"
+}
+
+# Whether something is mounted over the network: ifupdown's own list.
+network_mounted() {
+	awk '$1 ~ "^(/dev/nbd|/dev/nd[a-z]|/dev/etherd/e)" ||
+		$3 ~ "^(nfs|nfs4|smbfs|smb3|cifs|ncpfs|coda|ocfs2|gfs|gfs2|ceph|fuse.sshfs)$" { found = 1 }
+		END { exit !found }' /proc/mounts 2>/dev/null
+}
+
+# Take ifupdown's claim without its taking the network down: its record of
+# what it brought up is emptied before its script is asked to stop, so the
+# stop finds nothing to undo.
+#
+# **Not a nicety where a network filesystem is mounted.** Debian's
+# `networking` then refuses to stop, with an exit status of 0: the record
+# stayed, netcfgd read it as ifupdown still holding the interface and stepped
+# aside, and the machine had no manager at all -- on a desktop with its NAS
+# mounted, which is where this was found (project.md 10.966).
+release_from_ifupdown() {
+	[ -n "$dry" ] && return 0
+	record=/run/network/ifstate
+	[ -s "$record" ] || return 0
+	printf 'lo=lo\n' > "$record" || return 0
+	for one in "$record".*; do
+		if [ -e "$one" ] && [ "$one" != "$record.lo" ]; then rm -f "$one"; fi
+	done
+}
+
+# After such a switch the old client's default route is still there, and it is
+# what `confirm_online` would see -- so wait for the one netcfgd's own client
+# brings, and then take the old one away: it has no metric and would win over
+# every choice netcfgd makes later. 1 where a client of netcfgd's got nothing.
+settle_kept_up() {
+	[ "$patience" -gt 0 ] || return 0
+	for device in $(ip -4 route show default proto boot 2>/dev/null |
+		sed -n 's/.* dev \([^ ]*\).*/\1/p' | sort -u); do
+		# netcfgd starts in the background, so its client may not be there
+		# yet; one that never is means the address here is a fixed one.
+		waited=0
+		while [ ! -L "/run/netcfgd/dhcpcd/$device-4.conf" ] && [ "$waited" -lt 8 ]; do
+			sleep 1
+			waited=$((waited + 1))
+		done
+		[ -L "/run/netcfgd/dhcpcd/$device-4.conf" ] || continue
+		waited=0
+		while [ -z "$(ip -4 route show default dev "$device" proto dhcp 2>/dev/null)" ]; do
+			if [ "$waited" -ge "$patience" ]; then
+				say "netcfgd's DHCP client got no lease on $device in ${patience}s"
+				return 1
+			fi
+			sleep 1
+			waited=$((waited + 1))
+		done
+		run ip -4 route del default dev "$device" proto boot
+	done
 }
 
 # Say whether selecting a manager actually worked, rather than assuming it.
@@ -419,6 +526,20 @@ procd_runs() {
 	[ ! -d /run/systemd/system ] && [ -f /etc/rc.common ] && command -v ubus >/dev/null 2>&1
 }
 
+# Whether a script starts at boot, asked of whichever of the three runs it.
+sysv_enabled() {
+	if procd_runs; then
+		"/etc/init.d/$1" enabled 2>/dev/null
+	elif openrc_runs; then
+		rc-update show -v 2>/dev/null | grep -q "^ *$1 | *[a-z]"
+	else
+		for link in /etc/rc[S2345].d/S[0-9][0-9]"$1"; do
+			[ -e "$link" ] && return 0
+		done
+		return 1
+	fi
+}
+
 # Stopped, and kept from starting at the next boot. **The stop alone was all
 # this did on sysvinit**, so the manager came back at the next boot beside
 # netcfgd -- while the postinst said it had been disabled. `update-rc.d
@@ -428,6 +549,9 @@ procd_runs() {
 sysv_down() {
 	for script in $(script_of "$1"); do
 		[ -x "/etc/init.d/$script" ] || continue
+		if [ "$1" != netcfgd ] && sysv_enabled "$script"; then
+			remember "${2:-service}" "$script"
+		fi
 		if procd_runs; then
 			run "/etc/init.d/$script" stop
 			[ -n "$holding" ] || run "/etc/init.d/$script" disable
@@ -458,9 +582,19 @@ sysv_down() {
 # `default` otherwise. netcfgd starts in rcS where `networking` did (10.890),
 # and in `default` it came up after everything in `boot` already wanted the
 # network.
+#
+# **`sysinit` where the machine keeps its rcS scripts there**, as ml350g6-01
+# does: `networking` and mountnfs.sh are both in it, so `boot` is after the
+# place netcfgd takes (10.966).
 openrc_level_of() {
 	case "$(sed -n 's/^# Default-Start: *//p' "/etc/init.d/$1" 2>/dev/null | head -n 1)" in
-	S | S\ *) echo boot ;;
+	S | S\ *)
+		if rc-update show -v 2>/dev/null | grep -q '^ *mountall\.sh |.*sysinit'; then
+			echo sysinit
+		else
+			echo boot
+		fi
+		;;
 	*) echo default ;;
 	esac
 }
@@ -848,6 +982,9 @@ stand_down() {
 
 	if [ -d /run/systemd/system ]; then
 		for unit in $(unit_of "$manager"); do
+			if [ "$manager" != netcfgd ] && systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+				remember manager "$unit"
+			fi
 			# **A template is not a unit you can stop.** `foo@.service` never
 			# runs; its instances do, and they are named for something this
 			# script cannot know -- an interface, a port, a device. So stop and
@@ -876,7 +1013,7 @@ stand_down() {
 			run systemctl mask "$unit"
 		done
 	else
-		sysv_down "$manager"
+		sysv_down "$manager" manager
 	fi
 
 	sweep_children "$manager"
@@ -894,8 +1031,28 @@ stand_down() {
 	done
 }
 
+# ifupdown sets up what is not there, and fails on what is: `ifup` over an
+# address somebody left says *File exists* and leaves the interface out of its
+# record. netcfgd's stop holds the network up (0134), so what it left on the
+# interfaces `/etc/network/interfaces` names is taken away first. A bridge, a
+# bond or a VLAN among them is remade by the same file.
+clear_for_ifupdown() {
+	command -v ip >/dev/null 2>&1 && command -v ifquery >/dev/null 2>&1 || return 0
+	for named in $(ifquery --list -a 2>/dev/null; ifquery --list --allow=hotplug 2>/dev/null); do
+		[ "$named" != lo ] && [ -e "/sys/class/net/$named" ] || continue
+		case "$(readlink -f "/sys/class/net/$named")" in
+		*/devices/virtual/net/*) run ip link delete "$named" ;;
+		*)
+			run ip address flush dev "$named"
+			run ip link set "$named" down
+			;;
+		esac
+	done
+}
+
 bring_up() {
 	manager=$1
+	if [ "$manager" = ifupdown ]; then clear_for_ifupdown; fi
 	if [ -d /run/systemd/system ]; then
 		# Unmask every unit, but enable and start only the first -- the rest
 		# are sockets and `-wait-online` helpers that the daemon's own unit
@@ -971,6 +1128,9 @@ stand_aside() {
 		mask_it=yes
 	fi
 	for unit in $(unit_of "$1"); do
+		if systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+			remember service "$unit"
+		fi
 		run systemctl stop "$unit"
 		run systemctl disable "$unit"
 		# An `if` and not `[ -n "$mask_it" ] && run ...`. Under `set -eu` that
@@ -1085,7 +1245,58 @@ if [ -f "$pending" ] && [ -z "$dry" ]; then
 	fi
 fi
 
+# Selecting anything else is a choice of its own, and what netcfgd replaced
+# before it is no longer where `back` leads.
 case "$target" in
+netcfgd | back | none) ;;
+*) [ -n "$dry" ] || rm -f "$replaced" ;;
+esac
+
+case "$target" in
+back)
+	if [ ! -s "$replaced" ]; then
+		say "there is no record of what netcfgd replaced here; name one instead:"
+		say "  $me ifupdown, or networkmanager, networkd, connman"
+		exit 1
+	fi
+	say "standing netcfgd down for what ran before it"
+	stand_down netcfgd
+	undivert
+	started=
+	while read -r role service; do
+		say "  $service"
+		if [ -d /run/systemd/system ]; then
+			run systemctl unmask "$service"
+			run systemctl enable "$service"
+			if [ "$role" = manager ]; then run systemctl start "$service"; fi
+		elif procd_runs; then
+			run "/etc/init.d/$service" enable
+			if [ "$role" = manager ]; then run "/etc/init.d/$service" start; fi
+		else
+			if openrc_runs; then
+				run rc-update add "$service" "$(openrc_level_of "$service")"
+			elif command -v update-rc.d >/dev/null 2>&1; then
+				run update-rc.d "$service" enable
+			fi
+			if [ "$role" = manager ]; then
+				if [ "$service" = networking ]; then clear_for_ifupdown; fi
+				if openrc_runs; then
+					run rc-service "$service" start
+				else
+					run "/etc/init.d/$service" start
+				fi
+			fi
+		fi
+		started=yes
+	done < "$replaced"
+	[ -n "$dry" ] || rm -f "$replaced"
+	if [ -n "$started" ] && confirm_online back; then
+		say "the machine is as it was before netcfgd"
+	else
+		say "what ran before netcfgd is started again; the network is not up"
+		exit 1
+	fi
+	;;
 none)
 	# What `postrm` calls. Unmask everything and start nothing: the operator
 	# chooses what runs next, and a machine that has just had its network
@@ -1139,6 +1350,11 @@ none)
 
 	# 1. The rival managers. Only these are masked, because only these
 	#    compete for the interfaces.
+	if [ "$target" = netcfgd ] && [ -z "$keep_up" ] && network_mounted; then
+		say "a network filesystem is mounted, so ifupdown does not take the interfaces down"
+		keep_up=yes
+	fi
+	if [ "$target" = netcfgd ] && [ -n "$keep_up" ]; then release_from_ifupdown; fi
 	for manager in $managers; do
 		[ "$manager" = "$target" ] && continue
 		stand_down "$manager"
@@ -1214,10 +1430,28 @@ none)
 	# reasoning as the "no binary renamed" line below, applied to the sentence
 	# that matters most: a summary that cannot report the unusual outcome is
 	# worse than none, because it is read instead of looking.
-	if confirm_online "$target"; then
+	if [ -n "$dry" ]; then
+		say "nothing was changed; without --dry-run, $target would run the network now"
+		exit 0
+	fi
+	settled=yes
+	if [ "$target" = netcfgd ] && [ -n "$keep_up" ]; then
+		settle_kept_up || settled=
+	fi
+	if [ -n "$settled" ] && confirm_online "$target"; then
 		say "$target is now this machine's network daemon"
 	else
 		say "$target is selected and its units are running; the network is not up"
+		# A machine that had a network and lost it to this switch is given
+		# it back: whoever asked may be on the far end of it. A held switch
+		# has a window of its own for that, and a longer one.
+		if [ "$target" = netcfgd ] && [ -n "$was_online" ] && [ -z "$stay$holding" ] &&
+			[ -s "$replaced" ]; then
+			say "going back to what ran before; '$me --stay' would not"
+			# Not what was asked for, however well it goes.
+			sh "$0" back || true
+			exit 1
+		fi
 		say "  nothing here has been undone -- '$me <other>' switches again"
 		exit 1
 	fi

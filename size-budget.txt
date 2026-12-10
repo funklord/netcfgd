@@ -1135,4 +1135,8 @@ netcfgd
 # +97,631 spread over its situ-generated wire and record code (checks and packers, no
 # symbol over 3 KB). Taken for the face named beside the socket (10.919); the growth
 # is signalled to fuzznet.
-total 3179928
+# 2026-12-10: 3,515,056, +335,128 over the 16 days since: +13,240 is `ncfg draft` and the
+# fixes around it (10.966), measured against the commit before. The rest, +321,888, came
+# with the logins and fuzznet's pins from 1640ff38 to b7f8f6cd, and was not measured as it
+# went: this gate was not run then, and nor was the privilege gate.
+total 3515056

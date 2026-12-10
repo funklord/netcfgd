@@ -808,6 +808,9 @@ typedef struct {
 	ncfg_optint_t proto;   /* `IFA_PROTO`, where the kernel supports it */
 	int           ownership; /* ncfg_ownership_t */
 	ncfg_optint_t origin;    /* ncfg_origin_t where `has` */
+	/* The kernel will take it away by itself unless it is renewed, whoever
+	 * put it there. Omitted when false. */
+	int           leased;
 } ncfg_observed_address_t;
 
 /*

@@ -7050,6 +7050,63 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.966 The holder's machines, taken over as somebody new would
+
+The focus the holder gave (2026-12-10): simulate the setup, and *pretend you are
+a normal user to see any problems*. `make hull-home` is it: a router leasing the
+reserved addresses by hardware address, the desktop (ml350: OpenRC under
+sysvinit, ConnMan's DNS proxy, Docker's dropping FORWARD, the NAS mounted), the
+NAS and the backup box (sysv-rc), and the bridged storage net between them, each
+from the box's own files of that day. The only thing done to them is `apt install
+./netcfgd.deb`. Then back to ifupdown, through a configuration that loses the
+network, netcfgd again, and a cold start of all three. 10.884's rigs were handed
+a finished document and installed by hand, so none of this was in their sight.
+
+What a newcomer met, each fixed here:
+
+- **Installing took the machine off the network.** No configuration came with the
+  takeover, and nothing printed led back: it advised NetworkManager, on a machine
+  without one, and a guide the package did not carry. Now `ncfg draft` writes the
+  first configuration from what runs, `netcfgd_select.sh back` is what ran before,
+  and a switch that loses the network goes back by itself
+  ([0342](doc/decision/0342-a-first-configuration-is-drafted-from-the-running-machine.md)).
+- **With a NAS mounted, ifupdown cannot be stopped** -- Debian's `networking`
+  refuses, and exits 0 -- so it kept its claim, netcfgd stood aside, and the
+  desktop had no manager. The interfaces are taken over as they stand now: the
+  NAS and the backup box lost no ping, and the desktop's LAN was away 6 to 9 s, which
+  is ConnMan taking its interface down as it ends. The storage net stayed up.
+- **apt configures netcfgd before `dhcpcd-base`**, a package it only recommends,
+  so the takeover ran a DHCP client with no `dhcpcd.conf`: a lease and no
+  nameserver. The takeover is a trigger now, at the end of the run, and netcfgd
+  asks for the options it reads whatever that file says.
+- **A bridge port's `device { mtu }` was ignored without a word**, MTU and MAC
+  being planned for interfaces only. The storage net came back from a cold start
+  with a 9000-byte bridge over 1500-byte ports: pings answered and every full
+  frame was lost. Any `device` block is planned now, and a bridge larger than its
+  port is warned of.
+- **56 Gb/s could be written down and not set.** A ConnectX-3 offers it only when
+  told, by `autoneg on` *with* a speed, and netcfgd compared a speed only with
+  autonegotiation off. It reads what the port advertises now. The same card calls
+  autonegotiation off while no cable is in, which would have been a set on every
+  pass for ever. Read from ml350's own ports; the set itself is not tried on one.
+- **A made-up address passed for a network**: dhcpcd and ConnMan both put a
+  default route beside a 169.254 address, which the switch took for success.
+
+**On the desktop itself, read only:** `ncfg draft` there gives the lease, the bridge
+with its chosen address, both ports at 9000 and 56 Gb/s, and leaves Docker's
+bridge alone; planned against the machine, it leaves one thing to do, the DHCP
+client. Its `/etc/resolv.conf` is ConnMan's own proxy, so November's document,
+which had no `dns`, would have left it without names.
+
+**What only the real network can show:** that the gateway gives the reserved
+address to a client naming itself by DUID (it does where it reserves by hardware
+address, as simulated); 56 Gb/s after a cold start; and the boot of a machine with
+dozens of services more than these have.
+
+**The firewall is not part of it.** iptables-persistent goes on loading its rules
+beside netcfgd, so nothing changes there on the day, IPv6 being open included.
+Moving those rules into a `firewall` block is a second step, whenever wanted.
+
 ## 10.965 A login reaches the second host that may check it
 
 10.963 advises naming a second authority, and with the first of the two switched

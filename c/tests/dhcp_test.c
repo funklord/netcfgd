@@ -757,7 +757,7 @@ static void what_dhcpcd_is_started_with(void)
 	    "dhcpcd's command line is built");
 	joined(&args, line, sizeof(line));
 	check_text(line,
-	    "/sbin/dhcpcd -c /usr/libexec/hook -f /run/netcfgd/dhcpcd/eth0-4.conf -b -4 eth0",
+	    "/sbin/dhcpcd -c /usr/libexec/hook -f /run/netcfgd/dhcpcd/eth0-4.conf -b -4 -o domain_name_servers,domain_name,domain_search,classless_static_routes eth0",
 	    "  the hook and the mark before the family, and the interface last");
 
 	/* **Zero is a metric and the strongest one**, so an optional integer is
@@ -770,7 +770,7 @@ static void what_dhcpcd_is_started_with(void)
 	      message, sizeof(message)),
 	    "a metric of zero is a metric");
 	joined(&args, line, sizeof(line));
-	check_text(line, "/sbin/dhcpcd -c /h -f /c -b -4 -m 0 eth0",
+	check_text(line, "/sbin/dhcpcd -c /h -f /c -b -4 -o domain_name_servers,domain_name,domain_search,classless_static_routes -m 0 eth0",
 	    "  and reaches the client as -m 0 rather than being read as absent");
 
 	metric.has = 1;
@@ -1409,9 +1409,9 @@ static void a_start_prefers_dhcpcd_and_writes_both_marks(const char *base)
 	seen = testdir_read(record, NULL);
 	check(ncfg_dhcp_config_path(run_dir, "eth0", "4", path, sizeof(path), NULL, 0),
 	    "the mark it was pointed at");
-	(void)snprintf(want, sizeof(want), "-c\n%s\n-f\n%s\n-b\n-4\n-m\n300\neth0\n", hook_path,
+	(void)snprintf(want, sizeof(want), "-c\n%s\n-f\n%s\n-b\n-4\n-o\n" NCFG_DHCPCD_OPTIONS_V4 "\n-m\n300\neth0\n", hook_path,
 	    path);
-	check_text(seen, want, "  with the hook, the mark, the family, the metric and no more");
+	check_text(seen, want, "  with the hook, the mark, the family, the options, the metric and no more");
 	free(seen);
 
 	/* **A symlink, not a file of netcfgd's own.** `-f` replaces

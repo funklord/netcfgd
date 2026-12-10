@@ -2774,6 +2774,22 @@ hull-takeover-openrc:
 	sed 's/^/takeover-openrc: /' tests/hull/takeover/verdict/nas; \
 	grep -q '^VERDICT ok' tests/hull/takeover/verdict/nas
 
+# The holder's machines, simplified (10.966): a router, the desktop, the NAS
+# and the backup box as they run today, taken over by the package alone, back
+# again, through a configuration that loses the network, and started cold. It
+# installs what `make deb` left in dist/ with this tree's scripts and daemon.
+hull-home: c-build-for-home
+	@sh tests/hull/home/run.sh $(HULL)
+
+# The same machines as they run today, left up for an hour to try it by hand.
+hull-home-hands-on: c-build-for-home
+	@sh tests/hull/home/run.sh $(HULL) hands-on
+
+.PHONY: c-build-for-home
+c-build-for-home:
+	@$(MAKE) --no-print-directory -C c
+	@$(call hull_says,netcfgd/home)
+
 # The storage net the holder's boxes are to get (10.887): three machines,
 # two ports each, cabled in a ring with no switch, each bridging its ports
 # with spanning tree and MTU 9000 under netcfgd. Passes when every box
@@ -3368,7 +3384,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-rescue hull-takeover hull-takeover-openrc hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-rescue hull-takeover hull-takeover-openrc hull-home hull-home-hands-on hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

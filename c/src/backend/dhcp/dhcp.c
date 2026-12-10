@@ -368,6 +368,15 @@ int ncfg_dhcp_dhcpcd_args(const char *program, const char *family, const char *i
 	if (!push(out, out->metric)) {
 		return too_long(program, err, err_size);
 	}
+	/* **What netcfgd reads out of a lease is asked for here**, beside whatever
+	 * the operator's dhcpcd.conf asks for. A server sends only what it is asked
+	 * for, and dhcpcd with no configuration asks for no nameserver: a package
+	 * run that configured netcfgd before dhcpcd-base took a lease without one
+	 * and kept it, on a machine told to use the lease's (10.966). */
+	if (strcmp(family, NCFG_DHCP_FAMILY_V4) == 0 &&
+	    (!push(out, "-o") || !push(out, NCFG_DHCPCD_OPTIONS_V4))) {
+		return too_long(program, err, err_size);
+	}
 	if (metric && metric->has) {
 		size_t at = strlen(out->metric) + 1u;
 		int    written;

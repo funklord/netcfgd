@@ -466,8 +466,10 @@ to hand a credential back out.
 
 # Getting started
 
-**[doc/first-run.md](doc/first-run.md)** takes a laptop from NetworkManager,
-wired first, with every command checked. Start there.
+**[doc/first-run.md](doc/first-run.md)** takes a server, a desktop or a laptop
+from what it runs now. Start there. On Debian and Devuan it is the package: it
+writes the first configuration from how the machine runs, takes over without
+dropping what is up, and goes back by itself if the network does not follow.
 
 ## Install
 
@@ -490,6 +492,15 @@ Then pick your init: `make install-systemd`, `install-openrc` or
 not decide that your other network daemons stop — that is a separate,
 deliberate act, and `packaging/systemd/netcfgd-exclusive.conf` ships as
 documentation rather than being installed.
+
+## The first configuration
+
+```sh
+ncfg draft     # this machine's network as it runs now, as a netcfgd.conf
+```
+
+It prints and changes nothing. What it cannot know -- a wifi passphrase, a
+tunnel's key -- it names instead of guessing.
 
 ## A minimal configuration
 

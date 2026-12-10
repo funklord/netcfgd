@@ -86,6 +86,9 @@ override_dh_auto_install:
 	# which the package does not write.
 	install -Dm755 packaging/probe/default \
 		$(CURDIR)/debian/netcfgd/usr/share/netcfgd/probe/default
+	@# The guide the units' Documentation= names, which nothing installed.
+	install -Dm644 doc/first-run.md \
+		$(CURDIR)/debian/netcfgd/usr/share/doc/netcfgd/first-run.md
 	install -Dm644 packaging/systemd/netcfgd-exclusive.conf \
 		$(CURDIR)/debian/netcfgd/usr/share/doc/netcfgd/netcfgd-exclusive.conf
 	@# The exclusive drop-in ships as documentation and is NOT installed into

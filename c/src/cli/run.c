@@ -37,6 +37,7 @@
 #include "ncfg/config.h"
 #include "ncfg/daemon.h"
 #include "ncfg/dhcp_server.h"
+#include "ncfg/draft.h"
 #include "ncfg/explain.h"
 #include "ncfg_fuzznet.h"
 #include "ncfg/hooks.h"
@@ -1689,9 +1690,9 @@ static void note_empty_config(const ncfg_cli_options_t *options)
 		ncfg_out_line("");
 		ncfg_out_writef("there is no configuration in %s, so netcfgd manages nothing "
 		    "here.\n", config_dir);
-		ncfg_out_line("`ncfg wifi add SSID` writes the first one; doc/first-run.md has "
-		    "the");
-		ncfg_out_line("wired case.");
+		ncfg_out_line("`ncfg draft` writes one from how the machine runs now, and "
+		    "`ncfg wifi add SSID`");
+		ncfg_out_line("a wireless network.");
 	}
 	ncfg_config_sources_free(&sources);
 }
@@ -1862,6 +1863,65 @@ static int command_plan(const ncfg_cli_options_t *options)
 	ncfg_observed_free(observed);
 	ncfg_document_free(document);
 	return code;
+}
+
+/*
+ * `ncfg draft`: a configuration for this machine as it runs now, on stdout.
+ *
+ * Compiled here before it is printed, so what somebody saves is never refused
+ * the first time netcfgd reads it. It exits 1 where what it printed would take
+ * the machine off the network -- the default route leaves by a link a draft
+ * cannot carry -- which is what the package's takeover asks (0342).
+ */
+static int command_draft(const ncfg_cli_options_t *options)
+{
+	char                    run_dir[NCFG_CLI_TEXT_MAX];
+	char                    resolv_conf[NCFG_CLI_TEXT_MAX];
+	char                    err[NCFG_ERROR_MAX];
+	const char             *proc = getenv(NCFG_CONTENTION_PROC_ROOT_ENV);
+	ncfg_contention_where_t where;
+	ncfg_observed_t        *observed = NULL;
+	ncfg_draft_facts_t      facts;
+	ncfg_draft_t            said;
+	ncfg_buf_t              text;
+	ncfg_config_file_t      file;
+	ncfg_config_sources_t   sources = { &file, 1, 1 };
+	ncfg_document_t        *document;
+
+	(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
+	if (!observe_now(options, run_dir, NULL, &observed, err, sizeof(err))) {
+		return fail(err);
+	}
+	ncfg_contention_machine(&where);
+	(void)ncfg_dns_resolve_conf_path(NULL, resolv_conf, sizeof(resolv_conf));
+	ncfg_draft_facts_read(proc && proc[0] ? proc : where.proc_root, resolv_conf, &facts);
+	ncfg_buf_init(&text, 0);
+	if (!ncfg_draft_write(observed, &facts, &text, &said, err, sizeof(err))) {
+		ncfg_buf_free(&text);
+		ncfg_observed_free(observed);
+		return fail(err);
+	}
+	ncfg_observed_free(observed);
+	ncfg_out_write(ncfg_buf_text(&text));
+
+	file.name = strdup("draft");
+	file.length = text.length;
+	file.text = ncfg_buf_take(&text, NULL);
+	document = ncfg_config_compile(&sources, ncfg_hook_sink_unwritten(), NULL, err, sizeof(err));
+	free(file.name);
+	free(file.text);
+	if (!document) {
+		return failf("what `ncfg draft` wrote does not compile, which is a fault in it: %s", err);
+	}
+	ncfg_document_free(document);
+	if (said.uplink_missing[0] != '\0') {
+		return failf("the default route leaves by %s, which this does not configure: as it "
+		    "stands, it would take the machine off the network", said.uplink_missing);
+	}
+	if (said.addressed == 0) {
+		return fail("no interface here has an address, so there was none to write down");
+	}
+	return NCFG_CLI_EXIT_OK;
 }
 
 /*
@@ -2845,6 +2905,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "plan") == 0) {
 		return command_plan(options);
+	}
+	if (strcmp(command, "draft") == 0) {
+		return command_draft(options);
 	}
 	if (strcmp(command, "apply") == 0) {
 		return command_apply(options);

@@ -128,6 +128,8 @@
  */
 #define NCFG_DHCP_HOOK_DEFAULT "/usr/libexec/netcfgd/dhcpcd-hook"
 #define NCFG_DHCPCD_RUN_DIR_DEFAULT "/run/dhcpcd"
+#define NCFG_DHCPCD_OPTIONS_V4 \
+	"domain_name_servers,domain_name,domain_search,classless_static_routes"
 #define NCFG_DHCPCD_CONFIG_DEFAULT "/etc/dhcpcd.conf"
 
 /*

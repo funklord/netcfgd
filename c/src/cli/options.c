@@ -41,6 +41,8 @@ static const char usage_text[] =
     "\n"
     "usage:\n"
     "  ncfg --version           the version, and who holds the copyright\n"
+    "  ncfg draft               a first configuration, from how this machine runs\n"
+    "                           now: read it, then keep it as netcfgd.conf\n"
     "  ncfg plan [options]      show what would change, and change nothing\n"
     "  ncfg apply [options]     make the observed state match the config\n"
     "  ncfg status [options]    show what is currently observed\n"

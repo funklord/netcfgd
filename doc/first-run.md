@@ -1,4 +1,50 @@
-# Running netcfgd on a laptop for the first time
+# Running netcfgd for the first time
+
+## A server, or a desktop on a cable
+
+One command, on a Debian or Devuan machine that gets its network from
+ifupdown, ConnMan, NetworkManager or systemd-networkd now:
+
+```
+sudo apt install ./netcfgd_0.1_amd64.deb
+```
+
+With no `/etc/netcfgd/netcfgd.conf` there, it writes one from what the machine
+runs now -- addresses and leases, bridges, bonds and VLANs, frame sizes, the
+nameservers -- and takes the network over as it stands. A fixed address, a
+storage net and a mounted NAS stay up meanwhile. Where the machine has no
+default route 30 seconds later, it goes back to what ran before by itself.
+
+Then, in this order:
+
+```
+cat /etc/netcfgd/netcfgd.conf     # what it wrote; its end says what it left out
+ncfg plan                         # says `nothing to do`
+sudo netcfgd_select.sh back       # if you want the old way back, at any time
+```
+
+Look at the first before installing, if you would rather: `ncfg draft` prints
+that configuration and changes nothing, and needs only the program.
+
+**Your firewall stays your firewall.** Rules from iptables-persistent, Docker
+or firewalld go on as they were; netcfgd adds none of its own until
+`netcfgd.conf` has a `firewall` block.
+
+**Change it like this**, so that a mistake made over ssh comes back by itself:
+
+```
+sudo editor /etc/netcfgd/netcfgd.conf
+```
+
+with `global { confirm = 60 }` in it: netcfgd applies the file when you save
+it, and undoes that after 60 seconds unless you say `ncfg confirm`. A file that
+does not compile changes nothing, and `ncfg plan` names the line.
+
+**A laptop on wifi** is the one case the package does not take over by itself,
+because the passphrase is nothing it can read: it says so, and the rest of this
+page is for it.
+
+# A laptop, one interface at a time
 
 This is the wired-first, wifi-second sequence for taking a machine that
 currently runs NetworkManager. Follow it in order: every change gets a
@@ -41,13 +87,14 @@ NetworkManager is still running and still owns every interface. That is what
 makes the gradual handover in steps 3 to 6 possible: NetworkManager keeps the
 wifi, and it is your way back while you hand over the wire.
 
-**The Debian package does not leave the machine in that state.** Its
-`postinst` runs `netcfgd_select.sh netcfgd` on a fresh install, which stops,
-disables and **masks** NetworkManager, systemd-networkd, connman,
-wpa_supplicant, ModemManager and systemd-resolved before you have written a
-config. It prints what it did and how to undo it. If that is how you
-installed, netcfgd already owns the machine: read section 8 first, and treat
-steps 3 to 6 as a description of the other route rather than as instructions.
+**The Debian package does not leave the machine in that state.** On a fresh
+install it runs `netcfgd_select.sh netcfgd`, which stops, disables and
+**masks** NetworkManager, systemd-networkd, connman, wpa_supplicant and
+ModemManager -- unless the machine's way out is a wifi network it cannot write
+down, when it leaves everything running and says what is missing. It prints
+what it did and how to undo it. If it took over, netcfgd already owns the
+machine: read section 8 first, and treat steps 3 to 6 as a description of the
+other route rather than as instructions.
 
 ## 1. Write a config
 
