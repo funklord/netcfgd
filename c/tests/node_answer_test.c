@@ -82,6 +82,23 @@ static size_t pages(const ncfg_main_policy_t *policy, const ncfg_observed_t *obs
 	return count;
 }
 
+/* Who is put off when a login goes (10.958). */
+static void only_somebody_whose_login_went_is_put_off(void)
+{
+	const ncfg_optint_t just = { 1, 2 };
+	const ncfg_optint_t long_since = { 1, 301 };
+	const ncfg_optint_t unsaid = { 0, 0 };
+
+	check(!ncfg_main_login_gone(1, 1, long_since) && !ncfg_main_login_gone(1, 0, just),
+	    "somebody with a login is left on");
+	check(ncfg_main_login_gone(0, 1, just) && ncfg_main_login_gone(0, 1, unsaid),
+	    "somebody whose login was here at the last look and is not now is put off");
+	check(!ncfg_main_login_gone(0, 0, just) && !ncfg_main_login_gone(0, 0, unsaid),
+	    "  and one this host may not have heard of yet is not");
+	check(ncfg_main_login_gone(0, 0, long_since),
+	    "  until it would have heard: a daemon started since the login went");
+}
+
 int main(void)
 {
 	ncfg_main_policy_t policy;
@@ -263,6 +280,8 @@ int main(void)
 		        strcmp(grant, "any=x") == 0,
 		    "  and a tier open to anybody covers the rest, alone");
 	}
+
+	only_somebody_whose_login_went_is_put_off();
 
 	ncfg_buf_free(&whole);
 	if (failures) {

@@ -329,15 +329,21 @@ int ncfg_fuzznet_root_members(const char *run_dir, char (*keys)[NCFG_FUZZNET_KEY
  * kept and decided by fuzznet (its sec 1737) for the audience `network`.
  * Each call is asked of the daemon's node at `socket`
  * (`ncfg_fuzznet_daemon_socket`), which answers its own user and whoever
- * holds netcfgd's `root` tier; 1, or 0 with a sentence in `err`.
+ * holds netcfgd's `root` tier; 1, or 0 with a sentence in `err`. `socket`
+ * NULL asks by what `ncfg_login_in_process` was given.
  * ------------------------------------------------------------------------ */
+
+/* For the daemon, which is the node: a request on its own socket, from inside
+ * the loop that serves it, would wait for itself. `ask` answers as
+ * `fzn_daemon_local` does, the reply's length or 0. */
+void ncfg_login_in_process(size_t (*ask)(const char *line, char *reply, size_t cap));
 
 /* fuzznet's FZN_AUTH_PRINCIPAL_MAX, _ATTRIBUTES_MAX and _PASSWORD_MAX. */
 #define NCFG_LOGIN_PRINCIPAL_MAX  113u
 #define NCFG_LOGIN_ATTRIBUTES_MAX 160u
 #define NCFG_LOGIN_PASSWORD_MAX   128u
 
-typedef struct {
+typedef struct ncfg_login {
 	char principal[NCFG_LOGIN_PRINCIPAL_MAX + 1u]; /* `login:alice` */
 	char attributes[NCFG_LOGIN_ATTRIBUTES_MAX + 1u]; /* `vlan=10`, or empty */
 } ncfg_login_t;
@@ -382,7 +388,7 @@ int ncfg_login_decide(const char *socket, const char *principal, const char *pas
 #define NCFG_LOGIN_PRINT_TEXT 65u
 #define NCFG_LOGIN_LABEL_MAX  48u
 
-typedef struct {
+typedef struct ncfg_login_certificate {
 	char principal[NCFG_LOGIN_PRINCIPAL_MAX + 1u];
 	char print[NCFG_LOGIN_PRINT_TEXT];
 	char label[NCFG_LOGIN_LABEL_MAX + 1u]; /* `alice's phone`, or empty */

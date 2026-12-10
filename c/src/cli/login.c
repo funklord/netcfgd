@@ -53,6 +53,7 @@
 #include "cli_internal.h"
 #include "ncfg/base.h"
 #include "ncfg/log.h"
+#include "ncfg/login.h"
 #include "ncfg/sha256.h"
 #include "ncfg/state.h"
 #include "subcommand_internal.h"
@@ -135,7 +136,8 @@ static int login_remove(const char *socket_path, const char **rest, size_t count
 	    !ncfg_login_remove(socket_path, principal, err, err_size)) {
 		return 0;
 	}
-	ncfg_out_writef("%s may no longer log in; a station it has connected is off within the hour. Their password "
+	ncfg_out_writef("%s may no longer log in; a station it has connected is put off within seconds of "
+	                "its access point hearing. Their password "
 	                "and certificates are gone too, unless they log in to something else\n", principal);
 	return 1;
 }
@@ -288,7 +290,7 @@ static int login_certificate(const char *socket_path, const char **rest, size_t 
 			return 0;
 		}
 		ncfg_out_writef("that certificate logs nobody in; a station connected by it is off "
-		                "within the hour\n");
+		                "within seconds of its access point hearing\n");
 		return 1;
 	}
 	if ((count == 3u || count == 4u) && strcmp(rest[0], "add") == 0 &&
@@ -326,31 +328,28 @@ static void radius_undecided(const char *why)
 	exit(LOGIN_RADIUS_FAIL);
 }
 
-/* Where a station's verdict waits between the two calls. */
-static int carried_path(const char *directory, char *out, size_t out_size)
+/* Where a station's verdict waits between the two calls, and is kept after
+ * them: `dir` is FreeRADIUS's own, whose `handshake` both are in. */
+static int carried_path(const char *dir, char *waiting, char *admitted, size_t size)
 {
 	const char *station = getenv("CALLING_STATION_ID");
-	char        address[32];
-	size_t      kept = 0;
+	char       *name;
 
-	/* Its digits alone: the station chose no byte of a path. */
-	for (; station && *station; station++) {
-		if (strchr("0123456789abcdefABCDEF", *station)) {
-			if (kept + 1u >= sizeof(address)) {
-				return 0;
-			}
-			address[kept++] = *station;
-		}
+	if (!station || !ncfg_login_admitted_path(dir, station, admitted, size)) {
+		return 0;
 	}
-	address[kept] = '\0';
-	return kept == 12u &&
-	    (size_t)snprintf(out, out_size, "%s/station-%s", directory, address) < out_size;
+	(void)snprintf(waiting, size, "%s", admitted);
+	name = strrchr(waiting, '/') + 1;
+	/* `admitted-` and `carrying-` are as long as each other. */
+	memcpy(name, "carrying", 8u);
+	return 1;
 }
 
 static void login_radius_certificate(const char *socket_path, const char *file)
 {
 	char                 directory[512];
 	char                 path[600];
+	char                 admitted[600];
 	char                 print[NCFG_LOGIN_PRINT_TEXT];
 	char                 err[NCFG_ERROR_MAX] = "";
 	char                *slash;
@@ -363,7 +362,12 @@ static void login_radius_certificate(const char *socket_path, const char *file)
 		radius_undecided("the certificate's path is not one");
 	}
 	*slash = '\0';
-	if (!carried_path(directory, path, sizeof(path))) {
+	/* FreeRADIUS writes it in `handshake`, in its own directory. */
+	slash = strrchr(directory, '/');
+	if (slash) {
+		*slash = '\0';
+	}
+	if (!slash || !carried_path(directory, path, admitted, sizeof(path))) {
 		radius_undecided("no station's address to decide for");
 	}
 	/* An earlier login's, whatever comes of this one. */
@@ -378,7 +382,7 @@ static void login_radius_certificate(const char *socket_path, const char *file)
 	name = strncmp(verdict.principal, "login:", 6u) == 0 ? verdict.principal + 6
 	                                                     : verdict.principal;
 	carried = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-	if (carried < 0 || dprintf(carried, "%s\n%s\n", name, verdict.words) < 0 ||
+	if (carried < 0 || dprintf(carried, "%s\n%s\n%s\n", name, verdict.words, print) < 0 ||
 	    close(carried) != 0) {
 		(void)unlink(path);
 		radius_undecided("the verdict could not be kept for the end of the handshake");
@@ -389,17 +393,23 @@ static void login_radius_certificate(const char *socket_path, const char *file)
 static void login_radius_certified(const char *directory)
 {
 	char  path[600];
+	char  admitted[600];
 	char  name[NCFG_LOGIN_PRINCIPAL_MAX + 2u];
 	char  attributes[NCFG_LOGIN_ATTRIBUTES_MAX + 2u];
 	FILE *carried;
 	int   whole;
 
-	if (!carried_path(directory, path, sizeof(path)) || !(carried = fopen(path, "re"))) {
+	if (!carried_path(directory, path, admitted, sizeof(path)) ||
+	    !(carried = fopen(path, "re"))) {
 		radius_undecided("no certificate was decided for this station");
 	}
 	whole = fgets(name, sizeof(name), carried) && fgets(attributes, sizeof(attributes), carried);
 	(void)fclose(carried);
-	(void)unlink(path);
+	/* Kept for the daemon, which puts the station off when the certificate is
+	 * taken away (10.958). */
+	if (!whole || rename(path, admitted) != 0) {
+		(void)unlink(path);
+	}
 	/* The name goes inside FreeRADIUS's quotes; one that could end them is an
 	 * estate's odd choice and is not reported rather than passed on. */
 	if (!whole) {
@@ -415,8 +425,11 @@ static void login_radius_certified(const char *directory)
 	exit(LOGIN_RADIUS_ADMIT);
 }
 
-static void login_radius(const char *socket_path)
+/* `directory` FreeRADIUS's own, or NULL for nobody to tell. */
+static void login_radius(const char *socket_path, const char *directory)
 {
+	char                 path[600];
+	char                 admitted[600];
 	const char          *name = getenv("USER_NAME");
 	const char          *given = getenv("USER_PASSWORD");
 	char                 user[NCFG_LOGIN_PRINCIPAL_MAX + 1u];
@@ -440,6 +453,10 @@ static void login_radius(const char *socket_path)
 	}
 	if (!verdict.admit) {
 		exit(LOGIN_RADIUS_REFUSE);
+	}
+	/* By a password this time, whatever it came with before. */
+	if (directory && carried_path(directory, path, admitted, sizeof(path))) {
+		(void)unlink(admitted);
 	}
 	say_vlan(verdict.words);
 	fflush(stdout);
@@ -482,7 +499,11 @@ int ncfg_cli_login(const ncfg_cli_options_t *options, const char **positional, s
 		return login_certificate(socket_path, positional + 1, count - 1u, err, err_size);
 	}
 	if (strcmp(positional[0], "radius") == 0 && count == 1u) {
-		login_radius(socket_path);
+		login_radius(socket_path, NULL);
+	}
+	if (strcmp(positional[0], "radius") == 0 && count == 3u &&
+	    strcmp(positional[1], "password") == 0) {
+		login_radius(socket_path, positional[2]);
 	}
 	if (strcmp(positional[0], "radius") == 0 && count == 3u &&
 	    strcmp(positional[1], "certificate") == 0) {

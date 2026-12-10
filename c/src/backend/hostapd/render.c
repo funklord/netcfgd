@@ -682,7 +682,8 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 		 * that alone, asking nobody -- measured: a removed login rejoined with
 		 * no login made. FreeRADIUS is on this host, so a login per join
 		 * costs little. One still connected is asked again at the period,
-		 * hostapd's own default, written out as the most a removal may take.
+		 * hostapd's own default, for what the daemon cannot see go: a changed
+		 * password. A removal it puts off at once (10.958).
 		 * A `radius` server says both itself, by its Session-Timeout. */
 		if (access_point->security.kind == NCFG_SECURITY_LOGIN &&
 		    (!add_line(out, "disable_pmksa_caching", "1", 0) ||

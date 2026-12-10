@@ -7050,6 +7050,50 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.958 Somebody whose login went is put off at once
+
+hostapd asks a station again once an hour, so a removed login, or a lost
+phone's certificate, left the station on for up to that long. The daemon now
+looks every five seconds at who is on its `login` access points and who may
+log in (`c/src/main/daemon_logins.c`), and sends hostapd `DEAUTHENTICATE` for
+whoever may not. It asks fuzznet only where somebody who logged in is on.
+
+- **By what is listed, not by an event**, so a login removed while the daemon
+  was down, or carried here late, is seen like any other. No answer from
+  fuzznet puts nobody off.
+- **Somebody this host never saw listed is left on for five minutes.** A host
+  that decides may have a new login before the access point's host does, and
+  that person would be put off for arriving early.
+- **Only `login:` principals.** A fuzznet identity admitted by a chain, or an
+  outside directory's, has no row here and is not missing one.
+- **Which device, by what it gave.** `ncfg login radius certified` leaves the
+  certificate's SHA-256 in `handshake/admitted-ADDRESS`, and a login by
+  password removes it, so a phone goes alone.
+- **A changed password is not seen**: fuzznet says who has a login and nothing
+  of their password. It waits for the hour.
+
+Measured in `hull-login`: off in 6 s and, for the phone, 5 s, neither back;
+another person's login removed meanwhile left the station on, with no drop.
+
+## 10.957 Logins begun and left there no longer shut an access point
+
+FreeRADIUS keeps a place for each login under way, 64 of them, each for 60 s
+after the station's last word. Whoever stood by the access point could begin
+64, finish none, and nobody else got in: measured in a vm, at about one new
+one a second everybody stayed out for as long as it went on.
+
+A place costs FreeRADIUS 340 kB, so the table cannot just be made large. It is
+as many as a sixteenth of the host's memory holds, 64 to 1024
+(`ncfg_login_sessions`), and a place is given up after 15 s. With 1 GB that is
+some 160 places, so keeping it full takes ten a second rather than one. **This
+raises the cost and does not remove the fault**: FreeRADIUS gives up no place
+for a newcomer. Somebody that near can also jam the radio; what it must not do
+is reach past that one access point, which is fuzznet's part.
+
+`hull-login` begins a hundred at once, and a station logs in beside them; then
+four hundred, which fills it, and one logs in 17 s later. With the old numbers
+the first of these failed.
+
 ## 10.956 A device logs in by a certificate of its own
 
 EAP-TLS, beside 10.954's passwords: `client_ca = "@secret:NAME"` in an access
@@ -7260,9 +7304,8 @@ supplicant, which holds no such key. So a `login` access point says
 `disable_pmksa_caching=1`: each join is a login, which costs little with the
 server on the same host. A station still connected is asked again at
 `eap_reauth_period=3600` and put off there -- hostapd's default, written out
-because it is property 4's stated number: **a removal takes at most an
-hour.** Not done: putting it off at once, which needs the node to tell the
-access points' hosts that a login went. A `radius` access point keeps the
+because it is property 4's stated number where nothing else says it: a
+changed password, say. A removal no longer waits for it (10.958). A `radius` access point keeps the
 cache: how long a login lasts is that server's to say, by its
 Session-Timeout.
 
@@ -7298,10 +7341,28 @@ whatever another consumer wrote beside it. A window opened on another host
 refuses, naming why: the logins are the estate's, so this machine's are the
 same ones.
 
-**Not built yet:** PEAP, whose usual MSCHAPv2 needs an NT hash. fuzznet
-keeps one for nobody, since whoever holds it can log in with it: such users
+**Not built yet:** PEAP, whose usual MSCHAPv2 needs an NT hash. The holder
+settled it on 2026-12-10 -- it *"needs to work"*, yes to keeping the hash
+sealed and never shown, and fuzznet holds *"only generic features, nothing
+purely wifi/ap related"* -- so fuzznet is to check the challenge's answer and
+PEAP stays here. It waits on that commit of fuzznet's. Until then such users
 go through an outside authority (`wifi.radius` at a site's own server), or
-log in by certificate (10.956), until the holder says otherwise.
+log in by certificate (10.956).
+
+**Measured for it, in a vm, with a stand-in for fuzznet's answer:** FreeRADIUS
+3.2.7 needs the 16 bytes MD4(NT hash) and never the hash. Its `mschap` module's
+`ntlm_auth` runs a program with the name, the 8-byte challenge and the 24-byte
+answer, and takes `NT_KEY: <32 hex>` and exit 0, or exit 1. A station by PEAP
+was let in as alice in VLAN 10; a wrong key, and a refusal, were not. The
+inner server is `eap` in `authorize`, `Auth-Type MS-CHAP { mschap }` and `eap`
+in `authenticate`, and a program in `post-auth` for the VLAN, since
+`ntlm_auth` can say nothing but the key.
+
+**What an authority may do alone**, the holder, 2026-12-10: *"for now an
+authority is an authority for the tasks it is assigned like wifi-auth"* --
+cut off from the others or not, with no limit on how long -- and it may lock
+somebody out by itself after many wrong passwords. Policy comes later, *"just
+like peer command authentication and permissions"*.
 
 ## 10.953 Every hull rig conf boots hull's kernel with its own modules
 
@@ -7361,8 +7422,10 @@ a different bridge, or on one where the document wants none. A radio in no
 bridge is left alone: hostapd failing to bridge it is not something
 starting it again would fix, and a restart on every pass would be the
 loop. hostapd takes a radio out of a bridge it finds it in (its *Removing
-interface %s from bridge %s*, in the installed binary); the move itself is
-not yet measured in a vm.
+interface %s from bridge %s*, in the installed binary). Measured in a vm,
+2026-12-10: moved from `br-a` to `br-b`, the radio was in `br-b` after one
+apply, its station came back and `br-b` learned it there, and the plan after
+had nothing to do.
 
 ## 10.950 A zone from the RADIUS server's answer
 

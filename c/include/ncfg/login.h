@@ -40,11 +40,29 @@ int ncfg_login_secret(const char *run, const char *device, char out[NCFG_LOGIN_S
  * radiusd.conf for `point`, as FreeRADIUS reads it: listening on
  * 127.0.0.1:ncfg_login_port, knowing hostapd by `secret`, ending TLS with
  * `<dir>/server.pem`, and asking `client` (the `ncfg` program) with
- * NCFG_RUN_DIR set to `run`. NULL with `err` for a path that a FreeRADIUS
- * file or command line could not carry. **Holds the secret.**
+ * NCFG_RUN_DIR set to `run`, with `sessions` logins under way at once. NULL
+ * with `err` for a path that a FreeRADIUS file or command line could not
+ * carry. **Holds the secret.**
  */
 char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
-    const char *dir, const char *secret, const char *client, char *err, size_t err_size);
+    const char *dir, const char *secret, const char *client, unsigned sessions, char *err,
+    size_t err_size);
+
+/*
+ * How many logins may be under way at once on a host with `memory` bytes.
+ * Whoever stands by the access point can begin one and leave it, and with all
+ * of them taken nobody gets in (10.957), so it is as many as a sixteenth of
+ * the memory holds: from 64, which a small router can spare, to 1024.
+ */
+unsigned ncfg_login_sessions(unsigned long long memory);
+
+/*
+ * Where FreeRADIUS's `dir` keeps what `station`, an address in any spelling,
+ * was last admitted by certificate with: the name, the attributes and the
+ * certificate's SHA-256, a line each. No file for one that gave a password.
+ * 0 for what is no address.
+ */
+int ncfg_login_admitted_path(const char *dir, const char *station, char *out, size_t out_size);
 
 /* The FreeRADIUS serving `device`'s logins, by its pid file and its `-d`
  * directory in its command line, or by the latter alone where the file is

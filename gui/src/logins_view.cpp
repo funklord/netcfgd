@@ -201,7 +201,7 @@ void ncfg_login_devices_dialog::refresh()
 	                         "with no password, at an access point that names who signs the "
 	                         "devices' certificates.").arg(login.name())
 	        : QStringLiteral("Each logs in with no password. One that is lost is removed here: "
-	                         "it is refused at its next login and off within the hour, and the "
+	                         "it is put off within seconds and refused after, and the "
 	                         "others are not touched."));
 }
 
@@ -336,7 +336,7 @@ void ncfg_logins_view::refresh()
 	                         "a device's certificate.")
 	        : QStringLiteral("In force on every host of the estate at once. Removing somebody "
 	                         "refuses their next login, and ends the connection of a station still "
-	                         "on an access point within the hour."));
+	                         "on an access point within seconds of its hearing."));
 	emit reported(shown.size() == 1 ? QStringLiteral("one login")
 	                                : QStringLiteral("%1 logins").arg(shown.size()));
 }

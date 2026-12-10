@@ -30,10 +30,14 @@
 #   - once `ncfg login remove` has taken the login away, the same password is
 #     refused: what the station is decided by is fuzznet's copy, live.
 #
+#   - a hundred logins begun and left there keep nobody out, and four hundred
+#     do so for seconds and not for as long as somebody keeps beginning them.
+#
 # Always exits 0 and reports through /verdict/login, as the other rigs do.
 #
 #   - and refused to a station that was in before: one holding the key of its
-#     last login, and one still connected, the next time it is asked.
+#     last login, and one still connected, put off within seconds; so is a
+#     phone whose certificate is taken away, and nobody else is.
 #
 # HOW IT STOPS: every wait is bounded (the radios at 5 s, the daemon at 5 s,
 # the access point at 20 s, each station at 30 s, the
@@ -400,6 +404,36 @@ say "stopped and started, then the access point removed: apply rc=$rc, $gone lef
 cp "$work/netcfgd.conf.whole" "$work/etc/netcfgd.conf"
 as_service timeout 60 "$build/ncfg" apply > /dev/null 2>&1
 
+# Logins begun and left there (10.957). FreeRADIUS keeps a place for each, and
+# with all of them taken it refuses everybody: 64 were enough once, for a
+# minute. A hundred at once leaves room here, and after four hundred, which
+# does not, there is room again once they have been idle 15 s.
+radius_port=$(sed -n 's/^auth_server_port=//p' "$work/run/hostapd/wlan0.conf")
+radius_secret=$(cat "$work/run/hostapd/wlan0.login-secret")
+radius_log="$work/run/hostapd/wlan0.login/radius.log"
+left_there() { # $1 the first one's number, $2 how many
+	mkdir -p "$work/left-$1"
+	half=$(($2 / 2))
+	bash /payload/unfinished.sh make "$work/left-$1" "$radius_secret" "$1" "$half" &
+	bash /payload/unfinished.sh make "$work/left-$1" "$radius_secret" $(($1 + half)) "$half"
+	wait $!
+	bash /payload/unfinished.sh send "$work/left-$1" "$radius_port"
+}
+began=$(cut -d. -f1 /proc/uptime)
+left_there 1000 100
+station "wonderland" beside
+beside=$(S status | sed -n 's/^wpa_state=//p')
+station_gone
+full_before=$(grep -c 'Too many open sessions' "$radius_log")
+say "beside 100 logins left unfinished: ${beside:-no state}, $full_before turned away for want of room"
+left_there 2000 400
+full=$(grep -c 'Too many open sessions' "$radius_log")
+sleep 17
+station "wonderland" after-full
+after_full=$(S status | sed -n 's/^wpa_state=//p')
+station_gone
+say "  17 s after 400 more, $full turned away: ${after_full:-no state} ($(($(cut -d. -f1 /proc/uptime) - began)) s in all)"
+
 # Revocation, for a station that has been in: hostapd can let one back by the
 # key it kept from the last login (PMKSA caching), asking nobody. The same
 # supplicant, so it still holds its side of that key, leaves, loses its login
@@ -425,23 +459,46 @@ kept_key=$(joined_in 150)
 say "  and with its login removed meanwhile: ${kept_key:-no state}, after $(eaps) login(s)"
 station_gone
 
-# And one that is connected when its login goes: let in, removed, then asked
-# again, as hostapd asks every eap_reauth_period.
+# And one that is connected when its login goes (10.958): the daemon puts it
+# off within seconds, with nobody asking the station again, and it does not get
+# back. Somebody else's login going first leaves it on.
 L add alice vlan=10 > /dev/null 2>&1
 printf 'wonderland\n' | L password alice > /dev/null 2>&1
 station "wonderland" connected
 connected=$(S status | sed -n 's/^wpa_state=//p')
+sleep 7
+L remove frank > /dev/null 2>&1
+sleep 12
+undisturbed=$(S status | sed -n 's/^wpa_state=//p')
+drops=$(grep -c 'CTRL-EVENT-DISCONNECTED' "$work/sta-connected.log")
+off_within() { # $1 seconds to wait for the station to be off, which it says
+	n=0
+	while S status | grep -q '^wpa_state=COMPLETED' && [ "$n" -lt $(($1 * 10)) ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	echo $((n / 10))
+}
 L remove alice > "$work/remove.log" 2>&1
 remove_rc=$?
-S reauthenticate > /dev/null
-n=0
-while S status | grep -q '^wpa_state=COMPLETED' && [ "$n" -lt 100 ]; do
-	sleep 0.1
-	n=$((n + 1))
-done
+took=$(off_within 30)
+sleep 5
 asked=$(S status | sed -n 's/^wpa_state=//p')
-say "one connected (${connected:-no state}) when its login went, asked again: ${asked:-no state}"
+say "one connected (${connected:-no state}); another's login gone: ${undisturbed:-no state}, $drops drop(s)"
+say "  its own gone: off in $took s, then ${asked:-no state}"
 station_gone
+
+# A lost phone is put off alone: erin still has her login, and her password.
+L certificate add erin "$work/erins-phone.pem" "erin's phone" >> "$work/certificate.log" 2>&1
+phone_on=$(presented erins-phone phone-on 300)
+sleep 7
+L certificate remove "$(L certificate list 2>/dev/null | sed -n "s/^\([0-9a-f]*\) .*erin's phone\$/\1/p")" >> "$work/certificate.log" 2>&1
+phone_took=$(off_within 30)
+sleep 3
+phone_off=$(S status | sed -n 's/^wpa_state=//p')
+station_gone
+say "erin's phone connected (${phone_on:-no state}), then taken from her: off in $phone_took s, then ${phone_off:-no state}"
+grep 'put off' "$work/daemon.log" | sed 's/^/  | /' >> "$out"
 
 # Revocation: the login gone, the same password refused.
 say "ncfg login remove rc=$remove_rc: $(tr '\n' ' ' < "$work/remove.log")"
@@ -481,10 +538,18 @@ grep -q '"user":"alice"' "$work/clients.json" || { say "  the client list does n
 	{ say "  a login with no VLAN did not log in"; failed=1; }
 [ "$outlived" -eq 1 ] ||
 	{ say "  the access point did not survive the service being stopped and started"; failed=1; }
+[ "$beside" = COMPLETED ] && [ "$full_before" -eq 0 ] ||
+	{ say "  a hundred unfinished logins shut the access point"; failed=1; }
+[ "$full" -ge 1 ] || { say "  four hundred filled nothing, so they showed nothing"; failed=1; }
+[ "$after_full" = COMPLETED ] || { say "  a full table stayed full"; failed=1; }
 [ "$back" = COMPLETED ] || { say "  a station that left could not come back"; failed=1; }
 [ "$kept_key" != COMPLETED ] || { say "  a removed login came back by the key it had kept"; failed=1; }
-[ "$connected" = COMPLETED ] && [ "$asked" != COMPLETED ] ||
-	{ say "  a removed login stayed connected when asked again"; failed=1; }
+[ "$undisturbed" = COMPLETED ] && [ "$drops" -eq 0 ] ||
+	{ say "  somebody else's login going put this one off"; failed=1; }
+[ "$connected" = COMPLETED ] && [ "$took" -lt 20 ] && [ "$asked" != COMPLETED ] ||
+	{ say "  a removed login stayed connected"; failed=1; }
+[ "$phone_on" = COMPLETED ] && [ "$phone_took" -lt 20 ] && [ "$phone_off" != COMPLETED ] ||
+	{ say "  a phone whose certificate was taken away stayed connected"; failed=1; }
 [ "$removed" != COMPLETED ] || { say "  a removed login was still let in"; failed=1; }
 if [ "$failed" -ne 0 ]; then
 	sed 's/^/  apply: /' "$work/apply.log" | tail -6 >> "$out"

@@ -1004,6 +1004,8 @@ typedef struct {
 	ncfg_main_subscribers_t  *subscribers;
 	const char               *run_dir;
 	ncfg_main_store_watch_t   store_watch;
+	ncfg_main_logins_t        logins;
+	const ncfg_main_desk_t   *desk;
 	/* A stop a round taken for a request heard, for the next tick to hand on. */
 	int                       stopping;
 } node_driven_t;
@@ -1241,6 +1243,7 @@ static void node_begin(void *context)
 	node_driven_t *driven = context;
 
 	ncfg_seen_in_process(driven->seen, ncfg_node_local);
+	ncfg_login_in_process(ncfg_node_local);
 	ncfg_log_emitf("node", NCFG_LOG_INFO,
 	    "running in fuzznet's loop, as its store's face or beside the process that is");
 }
@@ -1250,6 +1253,7 @@ static void node_end(void *context)
 	node_driven_t *driven = context;
 
 	ncfg_seen_in_process(driven->seen, NULL);
+	ncfg_login_in_process(NULL);
 }
 
 static size_t node_fds(void *context, int *out, size_t cap)
@@ -1309,6 +1313,10 @@ static int node_tick(void *context)
 		    (uint64_t)now.tv_sec);
 		if (told) {
 			(void)ncfg_node_publish_event(told);
+		}
+		if (driven->desk && driven->desk->state) {
+			ncfg_main_logins_look(&driven->logins, driven->run_dir, driven->desk->state->desired,
+			    (uint64_t)now.tv_sec);
 		}
 	}
 	/* **netcfgd's events into fuzznet's** (10.703), from the tick, which is
@@ -1392,6 +1400,7 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 	driven.ask.freshen = node_freshen;
 	driven.ask.freshen_context = &driven;
 	driven.ask.context = desk;
+	driven.desk = desk;
 	driven.ask.control = &policy->control;
 	driven.ask.remote = &policy->remote;
 	driven.ask.roots = driven.roots;

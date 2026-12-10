@@ -390,6 +390,28 @@ int ncfg_main_node_permit(const ncfg_principal_t *observe, char *out, size_t siz
  */
 int ncfg_main_node_permit_login(const ncfg_principal_t *root, char *out, size_t size);
 
+/* Who could log in at the last look, for `ncfg_main_logins_look`. */
+typedef struct {
+	uint64_t                         looked; /* seconds; 0 before the first */
+	struct ncfg_login               *logins;
+	size_t                           login_count;
+	struct ncfg_login_certificate   *prints;
+	size_t                           print_count;
+} ncfg_main_logins_t;
+
+/*
+ * Put off the stations of `desired`'s `login` access points whose person, or
+ * whose certificate, may no longer log in (10.958). At most every few seconds,
+ * `now` being any steady clock's; asks fuzznet in-process, so from the tick.
+ */
+void ncfg_main_logins_look(ncfg_main_logins_t *logins, const char *run_dir,
+    const ncfg_document_t *desired, uint64_t now);
+
+/* Whether a station on for `connected` seconds is to be put off: what it
+ * logged in by is not listed now, and either was at the last look or has not
+ * been for so long that this host would have heard. */
+int ncfg_main_login_gone(int listed, int was_listed, ncfg_optint_t connected);
+
 /*
  * The same, for a procedure anybody holding one of `tiers` may reach, as `ask`
  * is: netcfgd's own gate judges each request behind it, so fuzznet's grant only

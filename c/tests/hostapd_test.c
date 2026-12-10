@@ -1024,13 +1024,15 @@ static void a_login_access_point_asks_the_freeradius_beside_it(void)
 
 	err[0] = '\0';
 	text = ncfg_login_config_text(&point, "/run/netcfgd", "/run/netcfgd/hostapd/wlan0.login",
-	    secret, "/usr/bin/ncfg", err, sizeof(err));
+	    secret, "/usr/bin/ncfg", 200u, err, sizeof(err));
 	check(text != NULL, "its FreeRADIUS configuration is written");
 	if (text) {
 		char listen[64];
 
 		(void)snprintf(listen, sizeof(listen), "ipaddr = 127.0.0.1\n\t\tport = %s\n", port);
 		check(strstr(text, listen) != NULL, "  listening on loopback at that port alone");
+		check(strstr(text, "\t\tmax_sessions = 200\n") && strstr(text, "\t\ttimer_expire = 15\n"),
+		    "  with as many logins under way as the host was said to hold");
 		check(strstr(text, "pidfile = /run/netcfgd/hostapd/wlan0.login.pid\n") != NULL,
 		    "  its pid where netcfgd looks for the ones it recorded");
 		check(strstr(text, "client hostapd {\n\tipaddr = 127.0.0.1\n\tsecret = 001122") != NULL,
@@ -1039,7 +1041,7 @@ static void a_login_access_point_asks_the_freeradius_beside_it(void)
 		        strstr(text, "default_eap_type = ttls"),
 		    "  ending TTLS with the stored certificate");
 		check(strstr(text, "program = \"/usr/bin/env NCFG_RUN_DIR=/run/netcfgd /usr/bin/ncfg "
-		                   "login radius\"") != NULL,
+		                   "login radius password /run/netcfgd/hostapd/wlan0.login\"") != NULL,
 		    "  and asking `ncfg login radius`, with the daemon's run directory");
 		free(text);
 	}
@@ -1047,28 +1049,31 @@ static void a_login_access_point_asks_the_freeradius_beside_it(void)
 		ncfg_secret_ref_t ca = { 0, (char *)(void *)"office-ca" };
 		char             *both;
 
-		text = ncfg_login_config_text(&point, "/run/netcfgd", "/run/x", secret, "/usr/bin/ncfg",
+		text = ncfg_login_config_text(&point, "/run/netcfgd", "/run/x", secret, "/usr/bin/ncfg", 200u,
 		    err, sizeof(err));
 		check(text && !strstr(text, "tls-devices") && !strstr(text, "certified"),
 		    "one naming no CA of devices offers no login by certificate");
 		point.security.radius.client_ca = &ca;
-		both = ncfg_login_config_text(&point, "/run/netcfgd", "/run/x", secret, "/usr/bin/ncfg",
+		both = ncfg_login_config_text(&point, "/run/netcfgd", "/run/x", secret, "/usr/bin/ncfg", 200u,
 		    err, sizeof(err));
 		check(both && strstr(both, "ca_file = /run/x/devices.pem\n") &&
 		        strstr(both, "login radius certificate %{TLS-Client-Cert-Filename}\"") &&
 		        strstr(both, "virtual_server = \"certified\"\n") &&
-		        strstr(both, "login radius certified /run/x/handshake\""),
+		        strstr(both, "login radius certified /run/x\""),
 		    "  and one that does asks whose each is, and says so after (10.956)");
 		free(text);
 		free(both);
 		point.security.radius.client_ca = NULL;
 	}
-	text = ncfg_login_config_text(&point, "/run/net cfgd", "/run/x", secret, "/usr/bin/ncfg",
+	check(ncfg_login_sessions(0u) == 64u && ncfg_login_sessions(128ull << 20) == 64u &&
+	        ncfg_login_sessions(1ull << 30) == 170u && ncfg_login_sessions(64ull << 30) == 1024u,
+	    "logins under way are as many as a sixteenth of the memory holds, within bounds");
+	text = ncfg_login_config_text(&point, "/run/net cfgd", "/run/x", secret, "/usr/bin/ncfg", 200u,
 	    err, sizeof(err));
 	check(text == NULL && strstr(err, "space"),
 	    "  and a run directory `exec` would split is refused, not written");
 	free(text);
-	text = ncfg_login_config_text(&point, "/run/netcfgd", "/run/x", "short", "/usr/bin/ncfg",
+	text = ncfg_login_config_text(&point, "/run/netcfgd", "/run/x", "short", "/usr/bin/ncfg", 200u,
 	    err, sizeof(err));
 	check(text == NULL, "  as is a secret not of netcfgd's making");
 	free(text);

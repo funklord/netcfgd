@@ -1748,6 +1748,13 @@ int ncfg_login_with_vlan(const char *attributes, long vlan, char *out, size_t ou
 	return 1;
 }
 
+static size_t (*login_within)(const char *line, char *reply, size_t cap);
+
+void ncfg_login_in_process(size_t (*ask)(const char *line, char *reply, size_t cap))
+{
+	login_within = ask;
+}
+
 /* Ask, and take any answer but `ok` as the refusal it is, in words for
  * whoever asked. */
 static int login_ask(const char *socket, const char *line, char *reply, size_t reply_size,
@@ -1756,8 +1763,17 @@ static int login_ask(const char *socket, const char *line, char *reply, size_t r
 	char why[256] = "";
 	int  silent = 0;
 
-	if (!ncfg_fuzznet_ask(socket, line, reply, reply_size, LOGIN_WAIT_MS, &silent, why,
-	        sizeof(why))) {
+	if (!socket) {
+		const size_t length = login_within ? login_within(line, reply, reply_size - 1u) : 0u;
+
+		reply[length < reply_size ? length : 0u] = '\0';
+		reply[strcspn(reply, "\n")] = '\0';
+		if (!reply[0]) {
+			say(err, err_size, "the daemon's fuzznet node did not answer");
+			return 0;
+		}
+	} else if (!ncfg_fuzznet_ask(socket, line, reply, reply_size, LOGIN_WAIT_MS, &silent, why,
+	               sizeof(why))) {
 		say(err, err_size, "%s", why[0] ? why : "the daemon's fuzznet node did not answer");
 		return 0;
 	}

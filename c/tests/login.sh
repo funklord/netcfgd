@@ -97,20 +97,26 @@ L add dana vlan=30 > "$R/out" 2>&1 && L certificate add dana "$R/phone.pem" "dan
 check $? "two devices' certificates are dana's, by what sha256sum says of them"
 ! L certificate add dana "$R/cut.pem" > "$R/out" 2>&1 && grep -q 'holds no certificate' "$R/out"
 check $? "  one cut short is refused"
-mkdir -p "$R/tls" && cp "$R/phone.pem" "$R/laptop.pem" "$R/tls"
+echo dana > "$R/dana"
+mkdir -p "$R/tls/handshake" && cp "$R/phone.pem" "$R/laptop.pem" "$R/tls/handshake"
 radius() { NCFG_RUN_DIR="$R/run" CALLING_STATION_ID='"02-00-00-00-01-0A"' timeout 10 "$C" login radius "$@"; }
-radius certificate "$R/tls/phone.pem" > "$R/out" 2>&1 && radius certified "$R/tls" > "$R/out" 2>&1 &&
+radius certificate "$R/tls/handshake/phone.pem" > "$R/out" 2>&1 && radius certified "$R/tls" > "$R/out" 2>&1 &&
 	grep -q '^User-Name = "dana"$' "$R/out" && grep -q '^Tunnel-Private-Group-Id = "30"$' "$R/out"
 check $? "FreeRADIUS's two calls admit the phone, as dana, into her VLAN"
 radius certified "$R/tls" > "$R/out" 2>&1
-[ $? -eq 2 ] && [ ! -s "$R/tls/station-02000000010A" ]
+[ $? -eq 2 ] && [ ! -s "$R/tls/handshake/carrying-02000000010a" ]
 check $? "  and the verdict is used once"
-radius certificate "$R/tls/laptop.pem" > "$R/out" 2>&1 && L certificate remove "$phone" > "$R/out" 2>&1
-radius certificate "$R/tls/phone.pem" > "$R/out" 2>&1
+[ "$(sed -n 3p "$R/tls/handshake/admitted-02000000010a")" = "$phone" ]
+check $? "  leaving which certificate it was for the daemon"
+L password dana < "$R/dana" > "$R/out" 2>&1
+USER_NAME=dana USER_PASSWORD=dana radius password "$R/tls" > "$R/out" 2>&1 && [ ! -e "$R/tls/handshake/admitted-02000000010a" ]
+check $? "  and a login by password after it leaves none"
+radius certificate "$R/tls/handshake/laptop.pem" > "$R/out" 2>&1 && L certificate remove "$phone" > "$R/out" 2>&1
+radius certificate "$R/tls/handshake/phone.pem" > "$R/out" 2>&1
 refused=$?
-! radius certified "$R/tls" > "$R/out" 2>&1 && [ "$refused" -eq 1 ] && [ ! -s "$R/tls/station-02000000010A" ]
+! radius certified "$R/tls" > "$R/out" 2>&1 && [ "$refused" -eq 1 ] && [ ! -s "$R/tls/handshake/carrying-02000000010a" ]
 check $? "a certificate taken away is refused, and leaves no earlier verdict behind it"
-radius certificate "$R/tls/laptop.pem" > "$R/out" 2>&1
+radius certificate "$R/tls/handshake/laptop.pem" > "$R/out" 2>&1
 check $? "  and the person's other device is not"
 L remove dana > "$R/out" 2>&1 && L add dana > "$R/out" 2>&1 && L certificate list > "$R/list" 2>&1 &&
 	grep -q '^no certificate' "$R/list"

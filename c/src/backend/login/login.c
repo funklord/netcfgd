@@ -10,6 +10,7 @@
 #include "ncfg/buf.h"
 #include "ncfg/process.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <limits.h>
 #include <signal.h>
@@ -28,6 +29,25 @@
 int ncfg_login_dir(const char *run, const char *device, char *out, size_t out_size)
 {
 	return ncfg_backend_path(out, out_size, run, "hostapd", device, ".login", NULL, 0);
+}
+
+int ncfg_login_admitted_path(const char *dir, const char *station, char *out, size_t out_size)
+{
+	char   address[13];
+	size_t kept = 0;
+
+	/* Its digits alone: the station chose no byte of a path. */
+	for (; *station; station++) {
+		if (isxdigit((unsigned char)*station)) {
+			if (kept + 1u >= sizeof(address)) {
+				return 0;
+			}
+			address[kept++] = (char)tolower((unsigned char)*station);
+		}
+	}
+	address[kept] = '\0';
+	return kept == 12u && (size_t)snprintf(out, out_size, "%s/handshake/admitted-%s", dir,
+	    address) < out_size;
 }
 
 static int secret_path(const char *run, const char *device, char *out, size_t out_size)
@@ -108,8 +128,31 @@ static int plain_path(const char *path)
 	return path && *path == '/' && !strpbrk(path, " \t\n\"'\\$`{}#");
 }
 
+/* What FreeRADIUS grows by for each login under way, measured in a vm: 340 kB,
+ * most of it the TLS it holds ready. */
+#define LOGIN_SESSION_BYTES (384u * 1024u)
+#define LOGIN_SESSIONS_LEAST 64u
+#define LOGIN_SESSIONS_MOST 1024u
+
+unsigned ncfg_login_sessions(unsigned long long memory)
+{
+	const unsigned long long fit = memory / 16u / LOGIN_SESSION_BYTES;
+
+	return fit < LOGIN_SESSIONS_LEAST ? LOGIN_SESSIONS_LEAST
+	    : fit > LOGIN_SESSIONS_MOST ? LOGIN_SESSIONS_MOST : (unsigned)fit;
+}
+
+static unsigned long long host_memory(void)
+{
+	const long pages = sysconf(_SC_PHYS_PAGES);
+	const long size = sysconf(_SC_PAGESIZE);
+
+	return pages > 0 && size > 0 ? (unsigned long long)pages * (unsigned long long)size : 0u;
+}
+
 char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
-    const char *dir, const char *secret, const char *client, char *err, size_t err_size)
+    const char *dir, const char *secret, const char *client, unsigned sessions, char *err,
+    size_t err_size)
 {
 	ncfg_buf_t text;
 	ncfg_buf_t by_certificate;
@@ -157,7 +200,7 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 		    "\texec ncfg_certified {\n"
 		    "\t\twait = yes\n"
 		    "\t\tprogram = \"/usr/bin/env NCFG_RUN_DIR=%s %s login radius certified "
-		    "%s/handshake\"\n"
+		    "%s\"\n"
 		    "\t\tinput_pairs = request\n"
 		    "\t\toutput_pairs = reply\n"
 		    "\t\tshell_escape = yes\n"
@@ -186,7 +229,7 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	    "name = freeradius\n"
 	    "max_request_time = 30\n"
 	    "cleanup_delay = 5\n"
-	    "max_requests = 256\n"
+	    "max_requests = %u\n"
 	    "hostname_lookups = no\n"
 	    "log {\n\tdestination = files\n\tfile = %s/radius.log\n\tauth = yes\n}\n"
 	    "security {\n\tallow_core_dumps = no\n\tmax_attributes = 200\n"
@@ -194,14 +237,18 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	    "thread pool {\n\tstart_servers = 2\n\tmax_servers = 4\n\tmin_spare_servers = 1\n"
 	    "\tmax_spare_servers = 3\n\tmax_requests_per_server = 0\n}\n"
 	    "client hostapd {\n\tipaddr = 127.0.0.1\n\tsecret = %s\n}\n",
-	    point->id ? point->id : "", point->device, dir, dir, dir, dir, dir, dir, dir, secret);
+	    point->id ? point->id : "", point->device, dir, dir, dir, dir, dir, dir,
+	    /* A login is some ten requests, each kept for `cleanup_delay`. */
+	    4u * sessions, dir, secret);
 	ncfg_buf_addf(&text,
 	    "modules {\n"
 	    "\teap {\n"
 	    "\t\tdefault_eap_type = ttls\n"
-	    "\t\ttimer_expire = 60\n"
+	    /* Since the station's last answer, not since it began: a login left
+	     * there holds its place no longer than this. */
+	    "\t\ttimer_expire = 15\n"
 	    "\t\tignore_unknown_eap_types = no\n"
-	    "\t\tmax_sessions = 64\n"
+	    "\t\tmax_sessions = %u\n"
 	    "\t\ttls-config tls-common {\n"
 	    "\t\t\tprivate_key_file = %s/server.pem\n"
 	    "\t\t\tcertificate_file = %s/server.pem\n"
@@ -218,14 +265,14 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	     * radius` takes the quotes off. */
 	    "\texec ncfg_login {\n"
 	    "\t\twait = yes\n"
-	    "\t\tprogram = \"/usr/bin/env NCFG_RUN_DIR=%s %s login radius\"\n"
+	    "\t\tprogram = \"/usr/bin/env NCFG_RUN_DIR=%s %s login radius password %s\"\n"
 	    "\t\tinput_pairs = request\n"
 	    "\t\toutput_pairs = reply\n"
 	    "\t\tshell_escape = yes\n"
 	    "\t}\n"
 	    "%s"
 	    "}\n",
-	    dir, dir, by_certificate.data ? by_certificate.data : "", run, client,
+	    sessions, dir, dir, by_certificate.data ? by_certificate.data : "", run, client, dir,
 	    certified.data ? certified.data : "");
 	/* Listening on loopback alone: RADIUS's MD5 never leaves this host. The
 	 * inner name goes back out as the User-Name hostapd reports per station
@@ -487,7 +534,8 @@ int ncfg_login_start(const char *run, const ncfg_access_point_t *point,
 			ncfg_secret_free(certificate);
 		}
 	}
-	text = ok ? ncfg_login_config_text(point, run, dir, secret, client, err, err_size) : NULL;
+	text = ok ? ncfg_login_config_text(point, run, dir, secret, client,
+	    ncfg_login_sessions(host_memory()), err, err_size) : NULL;
 	explicit_bzero(secret, sizeof(secret));
 	free(found_client);
 	ok = text && ncfg_backend_join(path, sizeof(path), dir, "radiusd.conf", err, err_size) &&
