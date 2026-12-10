@@ -582,7 +582,7 @@ children_of() {
 	# It is stopped by `stop_netcfgd_dhcpcd` instead, from netcfgd's own
 	# bookkeeping and with dhcpcd's own verb. Another manager's dhcpcd goes down
 	# with that manager's service, which is `unit_of dhcpcd` and `stand_aside`.
-	netcfgd) echo 'wpa_supplicant dhclient udhcpc odhcp6c hostapd pppd openvpn' ;;
+	netcfgd) echo 'wpa_supplicant dhclient udhcpc odhcp6c hostapd freeradius pppd openvpn' ;;
 	networkmanager) echo 'wpa_supplicant dhclient iwd' ;;
 	networkd) echo 'wpa_supplicant' ;;
 	connman) echo 'wpa_supplicant dhclient' ;;
@@ -604,7 +604,7 @@ children_of() {
 # `unit_of` -- netcfgd runs the binary, not the service.
 #
 #     dnsmasq unbound resolvconf openresolv
-#     hostapd pppd openvpn udhcpc odhcp6c
+#     hostapd freeradius pppd openvpn udhcpc odhcp6c
 #
 # wpa_supplicant and dhcpcd are the two that appear in both worlds: the
 # *service* is a rival that another manager drives, and the *binary* is a tool

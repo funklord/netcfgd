@@ -52,6 +52,7 @@
 #include "ncfg/base.h"
 #include "ncfg/hooks.h"
 #include "ncfg/hostapd.h"
+#include "ncfg/login.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/secrets.h"
 
@@ -388,6 +389,23 @@ int ncfg_observe_currency(ncfg_observed_t *observed, const char *run_dir,
 			continue;
 		}
 		if (backend->kind == NCFG_BACKEND_ACCESS_POINT) {
+			const ncfg_access_point_t *point = point_on(desired, backend->interface);
+
+			/*
+			 * A `login`'s is two processes (10.954), and hostapd answering
+			 * with its FreeRADIUS gone refuses every station: it is down.
+			 * Here rather than in the liveness round because only the
+			 * document says a FreeRADIUS belongs to it. A file beside
+			 * hostapd's said so first, and `systemctl stop` takes that away
+			 * with the rest of `/run/netcfgd` (10.955).
+			 */
+			if (point && point->security.kind == NCFG_SECURITY_LOGIN &&
+			    ncfg_login_running_pid(run_dir, backend->interface) <= 0) {
+				backend->running = 0;
+				backend->answering.has = 1;
+				backend->answering.value = 0;
+				continue;
+			}
 			access_point_currency(backend, run_dir, desired, secrets);
 		} else if (backend->kind == NCFG_BACKEND_OPENVPN) {
 			tunnel_currency(backend, run_dir, desired);

@@ -23,6 +23,8 @@
 #     rotated in the store names the restart;
 #   - a FreeRADIUS killed under a live hostapd is the access point down: the
 #     plan starts it, the apply brings FreeRADIUS back, a station logs in;
+#   - so is the service stopped and started, which leaves both running with
+#     their records gone: one FreeRADIUS after, and a station logs in;
 #   - once `ncfg login remove` has taken the login away, the same password is
 #     refused: what the station is decided by is fuzznet's copy, live.
 #
@@ -90,7 +92,22 @@ CONF
 export NCFG_CONFIG_DIR="$work/etc" NCFG_RUN_DIR="$work/run"
 
 # The daemon first: its fuzznet node is where the logins are kept.
-"$build/netcfgd" --no-apply-on-start > "$work/daemon.log" 2>&1 &
+# With the privileges packaging/systemd/netcfgd.service leaves it, which what
+# it starts inherits: FreeRADIUS is told of no other user to become. Its store
+# is outside the run directory, as root's is outside /run/netcfgd.
+caps=-all,+net_admin,+net_raw,+chown,+sys_chroot,+setuid,+setgid,+net_bind_service,+kill
+as_service() { setpriv --bounding-set "$caps" --inh-caps -all --no-new-privs "$@"; }
+start_daemon() {
+	# `exec`, or the pid is a shell's around it and a signal stops only that.
+	(
+		exec setpriv --bounding-set "$caps" --inh-caps -all --no-new-privs \
+			"$build/netcfgd" --no-apply-on-start --fuzznet-dir "$work/store" \
+			>> "$work/daemon.log" 2>&1
+	) &
+	daemon_pid=$!
+}
+mkdir -p "$work/store"
+start_daemon
 n=0
 while [ ! -e "$work/run/fuzznet.sock" ] && [ "$n" -lt 50 ]; do
 	sleep 0.1
@@ -128,7 +145,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=rig-ca \
 cert radius.rig "$work/etc/secrets/office-cert"
 [ -s "$work/etc/secrets/office-cert" ] || say "  openssl made no server certificate"
 
-"$build/ncfg" apply > "$work/apply.log" 2>&1
+as_service "$build/ncfg" apply > "$work/apply.log" 2>&1
 say "ncfg apply rc=$?"
 say "  rendered: $(grep -E '^(ieee8021x|wpa_key_mgmt|auth_server_addr|auth_server_port|dynamic_vlan)=' "$work/run/hostapd/wlan0.conf" 2>/dev/null | tr '\n' ' ')"
 fr_pid=$(cat "$work/run/hostapd/wlan0.login/radiusd.pid" 2>/dev/null)
@@ -226,7 +243,7 @@ while [ -n "$fr_pid" ] && [ -d "/proc/$fr_pid" ] && [ "$n" -lt 50 ]; do
 done
 "$build/ncfg" plan > "$work/plan-died.log" 2>&1
 died=$(grep -c 'backend.start wlan0' "$work/plan-died.log")
-"$build/ncfg" apply > "$work/apply-died.log" 2>&1
+as_service "$build/ncfg" apply > "$work/apply-died.log" 2>&1
 back_pid=$(cat "$work/run/hostapd/wlan0.login/radiusd.pid" 2>/dev/null)
 [ -n "$back_pid" ] && [ -d "/proc/$back_pid" ] || back_pid=
 say "FreeRADIUS killed: the plan starts wlan0 $died time(s); after apply $([ -n "$back_pid" ] && echo "running, pid $back_pid" || echo 'not running')"
@@ -234,6 +251,74 @@ station "wonderland" revived
 revived=$(S status | sed -n 's/^wpa_state=//p')
 say "  and a station logs in again: ${revived:-no state}"
 station_gone
+
+# `systemctl stop` and `start`: systemd takes the run directory away and leaves
+# what netcfgd started running (KillMode=process), so hostapd and FreeRADIUS
+# are up with every record of them gone. The access point has to work after,
+# with one FreeRADIUS and not a second that finds the port taken.
+service_again() {
+	kill -TERM "$daemon_pid"
+	# Not /proc alone: until this shell waits for it, one that exited is there.
+	n=0
+	while [ -n "$(tr -d '\0' < "/proc/$daemon_pid/cmdline")" ] && [ "$n" -lt 100 ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	rm -rf "$work/run"
+	mkdir -p "$work/run"
+	start_daemon
+	n=0
+	while [ ! -e "$work/run/fuzznet.sock" ] && [ "$n" -lt 50 ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+}
+servers() { grep -lz '^freeradius$\|/freeradius$' /proc/[0-9]*/cmdline 2>/dev/null; }
+after() { # $1 what happened, $2 the station's log, then an apply's options
+	what=$1
+	log=$2
+	shift 2
+	as_service timeout 60 "$build/ncfg" apply "$@" > "$work/apply-$log.log" 2>&1
+	rc=$?
+	count=$(servers | wc -l)
+	station "wonderland" "$log"
+	state=$(S status | sed -n 's/^wpa_state=//p')
+	station_gone
+	say "$what: apply rc=$rc, $count FreeRADIUS, a station: ${state:-no state}"
+	[ "$rc" -eq 0 ] && [ "$count" -eq 1 ] && [ "$state" = COMPLETED ] && return
+	outlived=0
+	grep -v '^netcfgd: \[observe\]' "$work/apply-$log.log" | tail -4 | sed 's/^/  | /' >> "$out"
+}
+outlived=1
+service_again
+after "the service stopped and started" restarted
+# The access point begun again: a second FreeRADIUS would find its port held by
+# the one nobody has a record of.
+sed -i 's/channel = 1$/channel = 6/' "$work/etc/netcfgd.conf"
+before=$(servers)
+after "  its access point begun again" replaced --restart-wedged wlan0
+[ "$(servers)" != "$before" ] || { say "    which restarted nothing, so it showed nothing"; outlived=0; }
+# And that one gone, with nothing left to say it should be there.
+service_again
+after "stopped and started again" again
+for one in $(servers); do kill -KILL "$(echo "$one" | cut -d/ -f3)"; done
+sleep 0.5
+after "  its FreeRADIUS killed" bereft
+
+# And taken off the air: the block gone from the document after such a restart.
+on_air() { grep -lz '^hostapd$\|/hostapd$' /proc/[0-9]*/cmdline 2>/dev/null | wc -l; }
+service_again
+as_service timeout 60 "$build/ncfg" apply > /dev/null 2>&1
+cp "$work/etc/netcfgd.conf" "$work/netcfgd.conf.whole"
+sed -i '/^access_point/,$d' "$work/etc/netcfgd.conf"
+as_service timeout 60 "$build/ncfg" apply > "$work/apply-removed.log" 2>&1
+rc=$?
+gone="$(on_air) hostapd, $(servers | wc -l) FreeRADIUS"
+say "stopped and started, then the access point removed: apply rc=$rc, $gone left"
+[ "$gone" = "0 hostapd, 0 FreeRADIUS" ] || { outlived=0
+	grep -v '^netcfgd: \[observe\]' "$work/apply-removed.log" | tail -4 | sed 's/^/  | /' >> "$out"; }
+cp "$work/netcfgd.conf.whole" "$work/etc/netcfgd.conf"
+as_service timeout 60 "$build/ncfg" apply > /dev/null 2>&1
 
 # Revocation, for a station that has been in: hostapd can let one back by the
 # key it kept from the last login (PMKSA caching), asking nobody. The same
@@ -305,6 +390,8 @@ grep -q '"user":"alice"' "$work/clients.json" || { say "  the client list does n
 [ "$vlan_id" = 10 ] || { say "  the login's vlan=10 did not reach hostapd"; failed=1; }
 [ "$master" = br-staff ] || { say "  wlan0.10 is not in br-staff"; failed=1; }
 [ "$remove_rc" -eq 0 ] || { say "  ncfg login remove failed"; failed=1; }
+[ "$outlived" -eq 1 ] ||
+	{ say "  the access point did not survive the service being stopped and started"; failed=1; }
 [ "$back" = COMPLETED ] || { say "  a station that left could not come back"; failed=1; }
 [ "$kept_key" != COMPLETED ] || { say "  a removed login came back by the key it had kept"; failed=1; }
 [ "$connected" = COMPLETED ] && [ "$asked" != COMPLETED ] ||

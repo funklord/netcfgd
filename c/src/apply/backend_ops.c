@@ -368,6 +368,10 @@ static int interface_address_of(const char *class_net, const char *iface, char o
 	return 1;
 }
 
+static pid_t access_point_pid(const char *run_dir, const char *device);
+static int stop_access_point(const char *run_dir, const char *device, int patience_ms,
+    char *err, size_t err_size);
+
 static int start_access_point(const ncfg_service_t *service, const char *run_dir,
     const char *iface, char *err, size_t err_size)
 {
@@ -858,18 +862,23 @@ int ncfg_service_backend_start(const ncfg_service_t *service, int kind, const ch
 	 * starts and missing from the rest.
 	 *
 	 * **Except a `login`'s FreeRADIUS gone from beside a live hostapd**
-	 * (10.954), which liveness calls the access point down: adopting the
-	 * hostapd would say `ok` over stations refused, so FreeRADIUS is started
-	 * alone, with the secret the hostapd already has.
+	 * (10.954), which the observation calls the access point down: adopting
+	 * the hostapd would say `ok` over stations refused. FreeRADIUS is started
+	 * alone where the secret that hostapd holds is still kept; where it went
+	 * with the run directory, the hostapd is stopped and both begin again.
 	 */
-	if ((ncfg_backend_kind_t)kind == NCFG_BACKEND_ACCESS_POINT &&
-	    ncfg_login_expected(run_dir, iface) && ncfg_login_running_pid(run_dir, iface) <= 0 &&
-	    access_point_answers(run_dir, iface)) {
+	if ((ncfg_backend_kind_t)kind == NCFG_BACKEND_ACCESS_POINT) {
 		const ncfg_access_point_t *point = access_point_on(service->document, iface);
 
-		if (point && point->security.kind == NCFG_SECURITY_LOGIN) {
-			return ncfg_login_start(run_dir, point, service->secrets, NULL, NULL, err,
-			    err_size);
+		if (point && point->security.kind == NCFG_SECURITY_LOGIN && service->secrets &&
+		    ncfg_login_running_pid(run_dir, iface) <= 0 && access_point_pid(run_dir, iface) > 0) {
+			if (ncfg_login_restartable(run_dir, iface)) {
+				return ncfg_login_start(run_dir, point, service->secrets, NULL, NULL, err,
+				    err_size);
+			}
+			if (!stop_access_point(run_dir, iface, service->patience_ms, err, err_size)) {
+				return 0;
+			}
 		}
 	}
 	if (!ncfg_service_backend_adopt(service, kind, iface, &adopted, err, err_size)) {
@@ -992,6 +1001,23 @@ static int access_point_gone(pid_t pid, const char *run_dir, const char *device)
 	}
 }
 
+/* netcfgd's hostapd on `device`, by its pid file, or where that is gone by the
+ * path of it in its command line, in this network namespace; 0 for none. */
+static pid_t access_point_pid(const char *run_dir, const char *device)
+{
+	char  marker[NCFG_HOSTAPD_PATH_MAX];
+	pid_t pid = ncfg_hostapd_running_pid(run_dir, device);
+
+	if (pid > 0) {
+		return pid;
+	}
+	if (!ncfg_hostapd_pid_path(run_dir, device, marker, sizeof(marker), NULL, 0)) {
+		return 0;
+	}
+	pid = ncfg_process_pid_by_marker(marker);
+	return pid > 0 && ncfg_process_shares_network_namespace(pid) ? pid : 0;
+}
+
 static int stop_access_point(const char *run_dir, const char *device, int patience_ms,
     char *err, size_t err_size)
 {
@@ -1044,6 +1070,27 @@ static int stop_access_point(const char *run_dir, const char *device, int patien
 		ncfg_error_set(err, err_size,
 		    "could not stop the access point on %s: it is running and did not answer "
 		    "its control socket at %s: %s", device, path, detail);
+	} else {
+		const pid_t orphan = access_point_pid(run_dir, device);
+
+		/*
+		 * **No socket is not no access point** (10.955). `systemctl stop`
+		 * takes `/run/netcfgd` away with hostapd's socket in it and leaves
+		 * hostapd on the air, adopted at the next start. This said `ok` and
+		 * did nothing, the start after it adopted the same hostapd again, and
+		 * so nothing could change such an access point or take it down.
+		 * hostapd leaves cleanly on TERM, deauthenticating its stations.
+		 */
+		detail[0] = '\0';
+		if (orphan > 0 && (!ncfg_process_terminate(orphan, detail, sizeof(detail)) ||
+		        !access_point_gone(orphan, run_dir, device))) {
+			ok = 0;
+			lingering = 1;
+			ncfg_error_set(err, err_size,
+			    "could not stop the access point on %s: its control socket is gone, and "
+			    "hostapd (pid %d) is still running after being told to stop%s%s", device,
+			    (int)orphan, detail[0] ? ": " : "", detail);
+		}
 	}
 
 	if (ncfg_hostapd_config_path(run_dir, device, path, sizeof(path), detail, sizeof(detail))) {

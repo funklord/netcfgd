@@ -48,7 +48,8 @@ Depends: ${shlibs:Depends}, ${misc:Depends}
 # operator who genuinely wants neither can still say --no-install-recommends.
 #
 # The rest stay Suggests, and the line between them is whether netcfgd works
-# without one: hostapd is for a machine serving an access point, openvpn and
+# without one: hostapd is for a machine serving an access point and freeradius
+# for one whose people each log in (project.md 10.954), openvpn and
 # ppp and radvd are features, and the resolver packages are alternatives to
 # each other that only a chosen `dns { mode }` calls for.
 #
@@ -61,7 +62,8 @@ Depends: ${shlibs:Depends}, ${misc:Depends}
 # means to take a bus name is close enough to that line to stay opt-in. A
 # Suggests is how somebody finds out it exists.
 Recommends: wpasupplicant, dhcpcd-base
-Suggests: netcfgd-nm, netcfgd-gui, netcfgd-modem, hostapd, openvpn, ppp, pppoe,
+Suggests: netcfgd-nm, netcfgd-gui, netcfgd-modem, hostapd,
+ freeradius, openvpn, ppp, pppoe,
  radvd, dnsmasq-base, unbound, openresolv, systemd-resolved
 Description: network configuration daemon that states what it will do
  netcfgd reads one declarative configuration, reports what the machine

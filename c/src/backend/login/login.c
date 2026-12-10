@@ -228,36 +228,42 @@ pid_t ncfg_login_running_pid(const char *run, const char *device)
 {
 	char dir[LOGIN_PATH_MAX];
 	char pid_file[LOGIN_PATH_MAX];
+	pid_t pid;
 
 	if (!ncfg_login_dir(run, device, dir, sizeof(dir)) ||
 	    !ncfg_backend_join(pid_file, sizeof(pid_file), dir, "radiusd.pid", NULL, 0)) {
 		return 0;
 	}
 	/* The directory is in its command line (`-d`), and names the radio. */
-	return ncfg_process_pid_of(pid_file, dir);
-}
-
-/* `radiusd.conf` there says an access point on `device` was started with a
- * FreeRADIUS beside it; taken away once that FreeRADIUS is gone. */
-static void forget_config(const char *run, const char *device)
-{
-	char dir[LOGIN_PATH_MAX];
-	char path[LOGIN_PATH_MAX];
-
-	if (ncfg_login_dir(run, device, dir, sizeof(dir)) &&
-	    ncfg_backend_join(path, sizeof(path), dir, "radiusd.conf", NULL, 0)) {
-		(void)unlink(path);
+	pid = ncfg_process_pid_of(pid_file, dir);
+	if (pid > 0) {
+		return pid;
 	}
+	/* And by that alone where the pid file is gone, which `systemctl stop`
+	 * does to it while leaving FreeRADIUS up: one nobody could find would
+	 * hold its port against the next (10.955). A container's is in `/proc`
+	 * too, and is not ours. */
+	pid = ncfg_process_pid_by_marker(dir);
+	return pid > 0 && ncfg_process_shares_network_namespace(pid) ? pid : 0;
 }
 
-int ncfg_login_expected(const char *run, const char *device)
+int ncfg_login_restartable(const char *run, const char *device)
 {
-	char dir[LOGIN_PATH_MAX];
-	char path[LOGIN_PATH_MAX];
+	char   path[LOGIN_PATH_MAX];
+	char  *kept;
+	size_t length = 0;
+	int    whole;
 
-	return ncfg_login_dir(run, device, dir, sizeof(dir)) &&
-	    ncfg_backend_join(path, sizeof(path), dir, "radiusd.conf", NULL, 0) &&
-	    access(path, F_OK) == 0;
+	if (!secret_path(run, device, path, sizeof(path))) {
+		return 0;
+	}
+	kept = ncfg_backend_read_file(path, &length, 256u);
+	whole = kept && is_hex_secret(kept, length);
+	if (kept) {
+		explicit_bzero(kept, length);
+		free(kept);
+	}
+	return whole;
 }
 
 int ncfg_login_stop(const char *run, const char *device, char *err, size_t err_size)
@@ -267,7 +273,6 @@ int ncfg_login_stop(const char *run, const char *device, char *err, size_t err_s
 	int   waited = 0;
 
 	if (pid <= 0) {
-		forget_config(run, device);
 		return 1;
 	}
 	if (!ncfg_login_dir(run, device, dir, sizeof(dir))) {
@@ -295,7 +300,6 @@ int ncfg_login_stop(const char *run, const char *device, char *err, size_t err_s
 		(void)nanosleep(&step, NULL);
 		waited += LOGIN_STOP_STEP_MS;
 	}
-	forget_config(run, device);
 	return 1;
 }
 

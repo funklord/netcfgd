@@ -7050,6 +7050,40 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.955 An access point is stopped when its socket is gone
+
+`systemctl stop netcfgd` takes `/run/netcfgd` away and leaves what netcfgd
+started running (`KillMode=process`, 0134), so at the next start hostapd is
+on the air with its control socket, pid file and configuration gone. It is
+adopted by the path in its command line (0142), which keeps the stations on.
+
+**After that, netcfgd could not touch it, and said it had.** Stopping an
+access point asked its socket; with no socket it did nothing and answered
+`ok`. The start that followed found the same hostapd and adopted it, `ok`
+again. So the `ncfg apply --restart-wedged RADIO` that the plan tells the
+operator to run restarted nothing, and an `access_point` block taken out of
+the document left the network broadcasting. Measured in `hull-login` by the
+pid, which did not change.
+
+Now no socket means looking for the process, by the pid file or else the
+command line, in this network namespace, and telling it to stop: hostapd
+deauthenticates its stations and leaves on TERM. It is waited for as before,
+and one that stays is a failure that names its pid. `service_test` holds it.
+
+What was not changed: an adopted hostapd is still not restarted by itself
+when the document and it may differ. Its generated file is gone, so there is
+nothing to compare, and restarting a working access point on a guess is what
+`currency.c` declines to do. The plan goes on saying it is silent, with the
+command -- which works.
+
+A `login`'s FreeRADIUS had the same hole twice over. Its pid file gone, the
+next one met it on its port; and its `radiusd.conf` gone, nothing said one
+belonged beside that hostapd, so its death went unseen. It is found by its
+`-d` directory, and expected because the document says so. `hull-login` now
+stops and starts the service three times around these, and runs netcfgd with
+the capabilities `packaging/systemd/netcfgd.service` leaves it, which no rig
+had: FreeRADIUS starts and serves under them.
+
 ## 10.954 A Wi-Fi login decided by fuzznet
 
 Status:  settled 2026-12-08
@@ -7146,13 +7180,12 @@ one stored PEM, the private key and the chain, so it is a secret leaf.
   is bound and its certificate read, so a bad PEM is a failed apply with
   FreeRADIUS's words, not a silent child.
 - **A FreeRADIUS that dies under a live hostapd is the access point down.**
-  Every station would be refused while hostapd answered, so liveness asks
-  for both where `<radio>.login/radiusd.conf` says one was started (it is
-  removed once FreeRADIUS is stopped, so a later `psk` access point on the
-  radio is not held to it). The plan then starts the access point, and the
-  start brings FreeRADIUS back alone, with the secret hostapd already has
-  -- ahead of the adopt step, which would otherwise find the live hostapd
-  and call the start done.
+  Every station would be refused while hostapd answered, so the observation
+  asks for both wherever the document says `login`. The plan then starts the
+  access point, and the start brings FreeRADIUS back alone, with the secret
+  hostapd already has -- ahead of the adopt step, which would otherwise find
+  the live hostapd and call the start done. Where that secret is gone too,
+  hostapd is stopped and both begin again (10.955).
 
 `hull-login` now runs from the document alone: `ncfg apply` starts
 FreeRADIUS on 18467 and hostapd asking it, every result above holds, a

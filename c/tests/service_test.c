@@ -1504,9 +1504,12 @@ static void stopping_an_access_point_takes_the_passphrase_with_it(void)
 /*
  * A stand-in for a hostapd that is still on its way out: its command line
  * carries `-P <pid file>`, which is what `ncfg_hostapd_running_pid` owns it
- * by, and it lives `seconds` more whatever it is told. Its pid is written
- * where hostapd writes its own.
+ * by, and it lives `seconds` more whatever it is told -- or goes at TERM, as
+ * a well one does, where `obliging`. Its pid is written where hostapd writes
+ * its own.
  */
+static int obliging;
+
 static pid_t a_hostapd_leaving_by(const char *script, const char *pid_file,
     const char *seconds)
 {
@@ -1517,7 +1520,7 @@ static pid_t a_hostapd_leaving_by(const char *script, const char *pid_file,
 		return -1;
 	}
 	if (pid == 0) {
-		(void)signal(SIGTERM, SIG_IGN);
+		(void)signal(SIGTERM, obliging ? SIG_DFL : SIG_IGN);
 		(void)execl("/bin/sh", "sh", "-c", script, "hostapd", seconds, "-P", pid_file,
 		    (char *)NULL);
 		_exit(127);
@@ -1640,6 +1643,28 @@ static void stopping_an_access_point_waits_for_it_to_go(void)
 	}
 	(void)unlink(pid_file);
 	fake_stop();
+
+	/*
+	 * **No socket and no pid file, and hostapd on the air** (10.955): what
+	 * `systemctl stop` leaves, the run directory going and the daemons not.
+	 * Stopping it answered ok and did nothing, and the start after it adopted
+	 * the same hostapd, so no edit to such an access point ever took.
+	 */
+	obliging = 1;
+	leaving = a_hostapd_leaving(pid_file, "10");
+	obliging = 0;
+	(void)unlink(pid_file);
+	check(leaving > 0 && ncfg_hostapd_running_pid(run_dir, "wlan0") == 0 && kill(leaving, 0) == 0,
+	    "control: a hostapd with its socket and pid file gone is running all the same");
+	message[0] = '\0';
+	check(ncfg_service_backend_stop(&service, NCFG_BACKEND_ACCESS_POINT, "wlan0", message,
+	    sizeof(message)), "stopping it is success");
+	check(leaving > 0 && waitpid(leaving, &status, WNOHANG) == leaving,
+	    "  because it was stopped, found by the command line it was started with");
+	if (leaving > 0) {
+		(void)kill(leaving, SIGKILL);
+		(void)waitpid(leaving, &status, 0);
+	}
 }
 
 /* ------------------------------------------------------------------------ *
