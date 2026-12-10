@@ -2712,6 +2712,7 @@ typedef struct {
 	char *radius_server;
 	int   radius_port;
 	char *radius_vlans;
+	char *client_ca; /* a `login`'s: who signs the devices' certificates (10.956) */
 	/* What the access point dialog has no field for, comma-joined, as on a
 	 * saved network: fast roaming with its domain and key, and `neighbour`
 	 * blocks (doc/journal.md 10.606). Empty for one the dialog can write back

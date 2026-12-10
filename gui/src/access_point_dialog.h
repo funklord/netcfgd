@@ -79,6 +79,7 @@ private:
 	QLineEdit *radius_server;
 	QSpinBox  *radius_port;
 	QLineEdit *radius_vlans;
+	QLineEdit *client_ca;
 	QComboBox *proto;
 	QComboBox *band;
 	QSpinBox  *channel;

@@ -2486,6 +2486,7 @@ void ncfg_access_points_free(ncfg_access_points_t *points)
 		free(points->items[i].roaming_key);
 		free(points->items[i].radius_server);
 		free(points->items[i].radius_vlans);
+		free(points->items[i].client_ca);
 		for (size_t n = 0; n < points->items[i].neighbour_count; n++) {
 			free(points->items[i].neighbours[n].bssid);
 		}
@@ -2712,6 +2713,10 @@ int ncfg_client_access_points(ncfg_client_t *client, ncfg_access_points_t *out, 
 		/* A RADIUS access point's server and VLANs (10.947, 10.950), fields
 		 * of the dialog since 10.952. */
 		item->radius_server = member_text(doc, security, "server");
+		item->client_ca = reference_text(doc, ncfg_json_member(doc, security, "client_ca"));
+		if (!item->client_ca) {
+			item->client_ca = dup_string("");
+		}
 		item->radius_port = (int)ncfg_json_int(doc, ncfg_json_member(doc, security, "port"), -1);
 		{
 			uint32_t list = ncfg_json_member(doc, security, "vlans");
@@ -2822,7 +2827,7 @@ int ncfg_client_access_points(ncfg_client_t *client, ncfg_access_points_t *out, 
 		    || !item->acl_policy
 		    || !item->stations || !item->started_band || !item->unmodelled ||
 		    !item->mobility_domain || !item->roaming_key || !item->radius_server ||
-		    !item->radius_vlans ||
+		    !item->radius_vlans || !item->client_ca ||
 		    (ncfg_json_count(doc, ncfg_json_member(doc, entry, "neighbours")) &&
 		    !item->neighbours)) {
 			set_error(err, err_size, "out of memory");

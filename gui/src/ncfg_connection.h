@@ -262,6 +262,25 @@ struct ncfg_modem_row {
 };
 
 /*
+ * One person who may log in to the estate's networks (project.md 10.954).
+ * `attributes` is whole, as fuzznet keeps it: a VLAN changed here keeps what
+ * another consumer wrote beside it.
+ */
+struct ncfg_login_row {
+	QString principal; /* `login:alice` */
+	QString attributes;
+	int     vlan = 0; /* 0 for none */
+
+	/* `alice` for the estate's own kind, whose source goes without saying;
+	 * any other principal whole. */
+	QString name() const;
+	/* The attributes that are not the VLAN. */
+	QString others() const;
+	/* The principal a typed name means; false for none or one too long. */
+	static bool principal_for(const QString &typed, QString *out);
+};
+
+/*
  * One station associated with an access point netcfgd runs (project.md
  * 10.603): who, from the lease netcfgd's own DHCP server gave it where it gave
  * one, and how well it is connected. A number hostapd could not read is -1 or
@@ -732,6 +751,7 @@ struct ncfg_access_point_config {
 	QString radius_server;
 	int     radius_port = -1;
 	QString radius_vlans;
+	QString client_ca; /* a `login`'s: who signs the devices' certificates */
 	/* What the access point dialog has no field for, comma-joined; empty for
 	 * one it can write back whole (doc/journal.md 10.606). */
 	QString unmodelled;
@@ -1480,6 +1500,12 @@ public:
 	 */
 	bool stations(const QString &interface, QList<ncfg_station_row> *out, QString *policy,
 	    QString *error);
+	/* The estate's logins, asked of this machine's fuzznet node, which answers
+	 * the `root` tier; refused for a window opened on another host. */
+	bool logins(QList<ncfg_login_row> *out, QString *error);
+	bool login_save(const ncfg_login_row &login, QString *error);
+	bool login_password(const QString &principal, const QString &password, QString *error);
+	bool login_remove(const QString &principal, QString *error);
 	/* The routing rules the configuration declares -- what was asked for,
 	 * rather than what the kernel currently has, which is drift's question. */
 	bool rules(QList<ncfg_rule_row> *out, QString *error);

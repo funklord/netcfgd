@@ -176,6 +176,7 @@ SOURCES += \
 	src/leases_view.cpp \
 	src/table_view.cpp \
 	src/secrets_view.cpp \
+	src/logins_view.cpp \
 	src/profiles_view.cpp \
 	src/rules_view.cpp \
 	src/bluetooth_dialog.cpp \
@@ -229,6 +230,7 @@ HEADERS += \
 	src/leases_view.h \
 	src/table_view.h \
 	src/secrets_view.h \
+	src/logins_view.h \
 	src/profiles_view.h \
 	src/rules_view.h \
 	src/bluetooth_dialog.h \

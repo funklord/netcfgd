@@ -1147,6 +1147,136 @@ bool ncfg_connection::devices(QList<ncfg_device_row> *out, QString *error)
 	return true;
 }
 
+QString ncfg_login_row::name() const
+{
+	const QString own = QStringLiteral("login:");
+	return principal.startsWith(own) ? principal.mid(own.size()) : principal;
+}
+
+QString ncfg_login_row::others() const
+{
+	char rest[NCFG_LOGIN_ATTRIBUTES_MAX + 1u];
+
+	return ncfg_login_with_vlan(attributes.toUtf8().constData(), 0, rest, sizeof(rest))
+	    ? QString::fromUtf8(rest) : attributes;
+}
+
+bool ncfg_login_row::principal_for(const QString &typed, QString *out)
+{
+	char whole[NCFG_LOGIN_PRINCIPAL_MAX + 1u];
+
+	if (!ncfg_login_principal(typed.toUtf8().constData(), whole, sizeof(whole))) {
+		return false;
+	}
+	*out = QString::fromUtf8(whole);
+	return true;
+}
+
+/* The daemon's fuzznet node beside the socket this window is open on. */
+static bool login_socket(const QString &path, const QString &node, QByteArray *out,
+    QString *error)
+{
+	char run[512];
+	char socket[512];
+	QString why;
+
+	if (!node.isEmpty()) {
+		why = QStringLiteral("the logins are the whole estate's, and this window is open on "
+		                     "another host: open this machine to manage them");
+	} else if (path.isEmpty()) {
+		why = QStringLiteral("not connected");
+	} else if (!ncfg_fuzznet_run_dir_of(path.toUtf8().constData(), run, sizeof(run)) ||
+	    !ncfg_fuzznet_daemon_socket(run, socket, sizeof(socket))) {
+		why = QStringLiteral("no fuzznet node is known beside %1").arg(path);
+	} else {
+		*out = QByteArray(socket);
+		return true;
+	}
+	if (error) {
+		*error = why;
+	}
+	return false;
+}
+
+/* A request's answer, its sentence handed on. */
+static bool login_said(int done, const char *message, QString *error)
+{
+	if (!done && error) {
+		*error = QString::fromUtf8(message);
+	}
+	return done != 0;
+}
+
+bool ncfg_connection::logins(QList<ncfg_login_row> *out, QString *error)
+{
+	QByteArray    socket;
+	ncfg_login_t *found = nullptr;
+	size_t        count = 0;
+	char          message[NCFG_ERROR_MAX] = "";
+
+	out->clear();
+	if (!login_socket(path, node_key, &socket, error) ||
+	    !login_said(ncfg_login_list(socket.constData(), &found, &count, message,
+	                    sizeof(message)), message, error)) {
+		return false;
+	}
+	for (size_t at = 0; at < count; at++) {
+		ncfg_login_row row;
+		long           vlan = 0;
+
+		row.principal = QString::fromUtf8(found[at].principal);
+		row.attributes = QString::fromUtf8(found[at].attributes);
+		row.vlan = ncfg_login_vlan(found[at].attributes, &vlan) ? static_cast<int>(vlan) : 0;
+		*out << row;
+	}
+	free(found);
+	return true;
+}
+
+bool ncfg_connection::login_save(const ncfg_login_row &login, QString *error)
+{
+	QByteArray socket;
+	char       attributes[NCFG_LOGIN_ATTRIBUTES_MAX + 1u];
+	char       message[NCFG_ERROR_MAX] = "";
+
+	if (!login_socket(path, node_key, &socket, error)) {
+		return false;
+	}
+	if (!ncfg_login_with_vlan(login.attributes.toUtf8().constData(), login.vlan, attributes,
+	        sizeof(attributes))) {
+		return login_said(0, "the attributes do not fit", error);
+	}
+	return login_said(ncfg_login_set(socket.constData(), login.principal.toUtf8().constData(),
+	                      attributes, message, sizeof(message)), message, error);
+}
+
+bool ncfg_connection::login_password(const QString &principal, const QString &password,
+    QString *error)
+{
+	QByteArray socket;
+	QByteArray secret = password.toUtf8();
+	char       message[NCFG_ERROR_MAX] = "";
+	bool       done;
+
+	if (!login_socket(path, node_key, &socket, error)) {
+		return false;
+	}
+	done = login_said(ncfg_login_password(socket.constData(), principal.toUtf8().constData(),
+	                      secret.constData(), message, sizeof(message)), message, error);
+	secret.fill('\0');
+	return done;
+}
+
+bool ncfg_connection::login_remove(const QString &principal, QString *error)
+{
+	QByteArray socket;
+	char       message[NCFG_ERROR_MAX] = "";
+
+	return login_socket(path, node_key, &socket, error) &&
+	    login_said(ncfg_login_remove(socket.constData(), principal.toUtf8().constData(), message,
+	                   sizeof(message)), message, error);
+}
+
 bool ncfg_connection::stations(const QString &interface, QList<ncfg_station_row> *out,
     QString *policy, QString *error)
 {
@@ -1254,6 +1384,7 @@ bool ncfg_connection::access_points(QList<ncfg_access_point_config> *out, QStrin
 		row.radius_server = from_c(found.items[i].radius_server);
 		row.radius_port = found.items[i].radius_port;
 		row.radius_vlans = from_c(found.items[i].radius_vlans);
+		row.client_ca = from_c(found.items[i].client_ca);
 		for (size_t k = 0; k < found.items[i].key_count; k++) {
 			row.keys << QStringList { from_c(found.items[i].keys[k].name),
 				from_c(found.items[i].keys[k].passphrase), from_c(found.items[i].keys[k].zone) };

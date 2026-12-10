@@ -38,6 +38,7 @@ class ncfg_leases_view;
 class ncfg_global_view;
 class ncfg_config_view;
 class ncfg_secrets_view;
+class ncfg_logins_view;
 class ncfg_profiles_view;
 class ncfg_rules_view;
 class ncfg_firewall_view;
@@ -150,6 +151,7 @@ private:
 	ncfg_leases_view *leases;
 	ncfg_global_view  *global;
 	ncfg_secrets_view *secrets;
+	ncfg_logins_view  *logins;
 	ncfg_config_view  *config;
 	ncfg_profiles_view *profiles;
 	ncfg_rules_view *rules;

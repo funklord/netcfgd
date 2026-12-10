@@ -294,6 +294,7 @@ int main(int argc, char **argv)
 		    QStringLiteral("access_point \"Home\" {\n"
 		                   "\tdevice = \"wlan0\"\n\tchannel = 6\n"
 		                   "\twifi {\n\t\tlogin {\n\t\t\tcertificate = \"@secret:office-cert\"\n"
+		                   "\t\t\tclient_ca = \"@secret:office-ca\"\n"
 		                   "\t\t\tvlan \"10\" { bridge = \"br-staff\" }\n\t\t}\n\t}\n}\n"));
 		ncfg_connection login;
 		if (login_socket.isEmpty() || !login.open(login_socket, &error)) {
@@ -308,10 +309,10 @@ int main(int argc, char **argv)
 		QList<ncfg_access_point_config> login_points;
 		login.access_points(&login_points, &error);
 		const ncfg_access_point_config office = login_points.value(0);
-		check(QStringLiteral("%1|%2|%3").arg(office.security, office.credential,
-		          office.radius_vlans),
-		    QStringLiteral("login|@secret:office-cert|10=br-staff"),
-		    "  the window reads its kind, certificate and VLAN");
+		check(QStringLiteral("%1|%2|%3|%4").arg(office.security, office.credential,
+		          office.client_ca, office.radius_vlans),
+		    QStringLiteral("login|@secret:office-cert|@secret:office-ca|10=br-staff"),
+		    "  the window reads its kind, certificates and VLAN");
 		{
 			ncfg_access_point_dialog dialog(&login, office);
 			QMetaObject::invokeMethod(&dialog, "submit");

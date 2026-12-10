@@ -161,6 +161,9 @@ QString ncfg_access_point_block(const ncfg_access_point_config &settings)
 		/* 10.954: the certificate's reference and the same VLANs. */
 		body << QStringLiteral("\t\tlogin {");
 		body << QStringLiteral("\t\t\tcertificate = \"%1\"").arg(settings.credential);
+		if (!settings.client_ca.isEmpty()) {
+			body << QStringLiteral("\t\t\tclient_ca = \"%1\"").arg(settings.client_ca);
+		}
 		const QStringList vlans =
 		    settings.radius_vlans.split(QLatin1Char(' '), Qt::SkipEmptyParts);
 		for (const QString &one : vlans) {
@@ -313,6 +316,15 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	    "joins: its address and zone are that bridge's. Leave empty to keep everybody "
 	    "on this radio's network."));
 	form->addRow(QStringLiteral("VLANs"), radius_vlans);
+
+	client_ca = new QLineEdit(this);
+	client_ca->setObjectName(QStringLiteral("ap_client_ca"));
+	client_ca->setPlaceholderText(
+	    QStringLiteral("empty: by password only, or @secret:NAME of the CA that signs them"));
+	client_ca->setToolTip(QStringLiteral(
+	    "Who signs the certificates people's devices log in with. `ncfg login certificate add` "
+	    "says whose each one is."));
+	form->addRow(QStringLiteral("devices' certificates"), client_ca);
 
 	proto = new QComboBox(this);
 	proto->setObjectName(QStringLiteral("ap_proto"));
@@ -514,6 +526,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 		radius_server->setText(existing.radius_server);
 		radius_port->setValue(existing.radius_port > 0 ? existing.radius_port : 0);
 		radius_vlans->setText(existing.radius_vlans);
+		client_ca->setText(existing.client_ca);
 		select(band, existing.band);
 		channel->setValue(existing.channel > 0 ? existing.channel : 0);
 		regdom->setText(existing.regdom);
@@ -602,6 +615,7 @@ void ncfg_access_point_dialog::security_changed()
 		form->setRowVisible(radius_server, radius);
 		form->setRowVisible(radius_port, radius);
 		form->setRowVisible(radius_vlans, radius || login);
+		form->setRowVisible(client_ca, login);
 		/* One field, three secrets: a RADIUS server knows this access point
 		 * by a secret of its own, which is not a passphrase anybody types
 		 * to join, and a login's is the certificate FreeRADIUS shows. */
@@ -629,6 +643,7 @@ QString ncfg_access_point_dialog::block_text() const
 	settings.radius_server = radius_server->text().trimmed();
 	settings.radius_port = radius_port->value() > 0 ? radius_port->value() : -1;
 	settings.radius_vlans = radius_vlans->text().simplified();
+	settings.client_ca = client_ca->text().trimmed();
 	settings.proto = settings.security == QLatin1String("psk")
 	    ? proto->currentData().toString() : QString();
 	settings.band = band->currentData().toString();
@@ -686,7 +701,8 @@ void ncfg_access_point_dialog::submit()
 	 * quote is a fine character in one. A reference is, and is checked. */
 	const bool typed = !credential->text().trimmed().startsWith(QLatin1Char('@'));
 	const QLineEdit *values[] = { id, typed ? id : credential, regdom, stations,
-		                      mobility_domain, roaming_key, radius_server, radius_vlans };
+		                      mobility_domain, roaming_key, radius_server, radius_vlans,
+		                      client_ca };
 	for (const QLineEdit *value : values) {
 		if (!safe_value(value->text())) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash "
@@ -731,6 +747,12 @@ void ncfg_access_point_dialog::submit()
 		note->setText(QStringLiteral("an access point taking logins needs its certificate "
 		              "named as @secret:NAME: store the key and certificate chain, one PEM, "
 		              "with `ncfg secret set NAME`"));
+		return;
+	}
+	if (login && !client_ca->text().trimmed().isEmpty() &&
+	    !client_ca->text().trimmed().startsWith(QStringLiteral("@secret:"))) {
+		note->setText(QStringLiteral("the CA of the devices' certificates is named as "
+		              "@secret:NAME: store its PEM with `ncfg secret set NAME`"));
 		return;
 	}
 	if (radius || login) {

@@ -17,6 +17,7 @@ extern "C" {
 #include "global_view.h"
 #include "modems_view.h"
 #include "stations_view.h"
+#include "logins_view.h"
 #include "fleet_view.h"
 #include "leases_view.h"
 #include "config_view.h"
@@ -171,6 +172,10 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	configuration->addTab(meshes, QStringLiteral("mesh"));
 	configuration->addTab(hooks, QStringLiteral("hooks"));
 	configuration->addTab(secrets, QStringLiteral("secrets"));
+	/* Beside the credentials this machine presents: the ones presented to it,
+	 * by the people on an access point that takes logins (10.954). */
+	logins = new ncfg_logins_view(connection, configuration);
+	configuration->addTab(logins, QStringLiteral("logins"));
 	/* Last, and unlike `dns` that is not a place to be buried: this is the
 	 * input every other tab on this level is a rendering of, so a reader
 	 * arrives here after asking "where is that set" somewhere else. The tabs
@@ -197,6 +202,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	connect(leases, &ncfg_leases_view::reported, this, &ncfg_main_window::note);
 	connect(global, &ncfg_global_view::reported, this, &ncfg_main_window::note);
 	connect(secrets, &ncfg_secrets_view::reported, this, &ncfg_main_window::note);
+	connect(logins, &ncfg_logins_view::reported, this, &ncfg_main_window::note);
 	connect(config, &ncfg_config_view::reported, this, &ncfg_main_window::note);
 	/* A removed drop-in changes the document, so whatever is showing a plan
 	 * is stale -- the same signal the devices tab raises after an edit. */
@@ -669,6 +675,8 @@ void ncfg_main_window::refresh()
 		global->refresh();
 	} else if (current == secrets) {
 		secrets->refresh();
+	} else if (current == logins) {
+		logins->refresh();
 	} else if (current == config) {
 		config->refresh();
 	} else if (current == profiles) {
