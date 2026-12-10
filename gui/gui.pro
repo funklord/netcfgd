@@ -243,3 +243,11 @@ HEADERS += \
 	src/plan_view.h \
 	src/tray.h \
 	src/wifi_view.h
+
+# What an object is rebuilt for has to be the header it was built from. qmake
+# looks for each in an INCLUDEPATH entry one level too high first, and where a
+# checkout of qtkit sits beside this tree it recorded that one's, so moving the
+# vendored copy's pin rebuilt nothing that includes it. Last, after every
+# INCLUDEPATH.
+CONFIG -= depend_includepath
+DEPENDPATH += $$INCLUDEPATH
