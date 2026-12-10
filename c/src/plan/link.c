@@ -105,7 +105,7 @@ static const char *kind_word(const ncfg_interface_kind_t *kind)
  * ------------------------------------------------------------------------ */
 
 /* The link a device is made on top of, where its kind has one. */
-static const char *made_on(const ncfg_device_t *device)
+const char *ncfg_plan_made_on(const ncfg_device_t *device)
 {
 	switch (device->kind.kind) {
 	case NCFG_KIND_VLAN:
@@ -215,7 +215,7 @@ void ncfg_plan_link_creation(ncfg_builder_t *builder, const ncfg_device_t *devic
 	 * named after its parent passed by the alphabet. The parent the document
 	 * makes is planned here, and the child waits on it below.
 	 */
-	parent = made_on(device);
+	parent = ncfg_plan_made_on(device);
 	if (parent && depth < 8 && !ncfg_observed_link(builder->observed, parent)) {
 		const ncfg_device_t *made = ncfg_plan_device(builder->desired, parent);
 
@@ -347,44 +347,43 @@ void ncfg_plan_link_creation(ncfg_builder_t *builder, const ncfg_device_t *devic
  * ------------------------------------------------------------------------ */
 
 /*
- * The adapter's settings, from the device of the same name.
+ * The adapter's settings, for every `device` block that states one.
  *
- * Absent is not an error: a `device` block is optional, and an interface with
- * no device simply states no MTU and no MAC.
+ * **The devices and not the interfaces.** They are properties of the hardware,
+ * as the compiler says when it sends somebody to write them there, and a
+ * bridge's port has no `interface` block to be walked: its MTU was read,
+ * compiled and passed over without a word, so a storage net came up after a
+ * reboot with a 9000-byte bridge over 1500-byte ports and lost every full
+ * frame (project.md 10.966).
  */
-void ncfg_plan_link_attributes(ncfg_builder_t *builder, const ncfg_interface_t *interface)
+void ncfg_plan_link_attributes(ncfg_builder_t *builder, const ncfg_device_t *device)
 {
 	const ncfg_observed_link_t *link;
-	const ncfg_device_t        *device;
 	ncfg_plan_ids_t             gate = { NULL, 0, 0 };
 	ncfg_op_t                   op;
 	ncfg_op_t                   inverse;
 	ncfg_reason_t               reason;
 	char                        seen[32];
 
-	if (!ncfg_plan_link_is_plannable(builder, interface->name)) {
+	if (!ncfg_plan_link_is_plannable(builder, device->name)) {
 		return;
 	}
-	link = ncfg_observed_link(builder->observed, interface->name);
-	device = ncfg_plan_device(builder->desired, interface->name);
-	if (!device) {
-		return;
-	}
-	ncfg_builder_gate(builder, interface->name, &gate);
+	link = ncfg_observed_link(builder->observed, device->name);
+	ncfg_builder_gate(builder, device->name, &gate);
 
 	if (device->mtu.has && (!link || link->mtu != device->mtu.value)) {
 		memset(&op, 0, sizeof(op));
 		op.kind = NCFG_OP_LINK_SET_MTU;
-		op.u.set_mtu.name = interface->name;
+		op.u.set_mtu.name = device->name;
 		op.u.set_mtu.mtu = device->mtu.value;
 		if (link) {
 			(void)snprintf(seen, sizeof(seen), "%lld", (long long)link->mtu);
 			memset(&inverse, 0, sizeof(inverse));
 			inverse.kind = NCFG_OP_LINK_SET_MTU;
-			inverse.u.set_mtu.name = interface->name;
+			inverse.u.set_mtu.name = device->name;
 			inverse.u.set_mtu.mtu = link->mtu;
 		}
-		reason = ncfg_plan_reason_differs(interface->name, "mtu",
+		reason = ncfg_plan_reason_differs(device->name, "mtu",
 		    ncfg_plan_internf(builder->plan, "%lld", (long long)device->mtu.value),
 		    link ? ncfg_plan_intern(builder->plan, seen) : "<absent>");
 		(void)ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count,
@@ -397,20 +396,54 @@ void ncfg_plan_link_attributes(ncfg_builder_t *builder, const ncfg_interface_t *
 	if (device->mac && (!link || !link->mac || strcasecmp(link->mac, device->mac) != 0)) {
 		memset(&op, 0, sizeof(op));
 		op.kind = NCFG_OP_LINK_SET_MAC;
-		op.u.set_mac.name = interface->name;
+		op.u.set_mac.name = device->name;
 		op.u.set_mac.mac = device->mac;
 		if (link && link->mac) {
 			memset(&inverse, 0, sizeof(inverse));
 			inverse.kind = NCFG_OP_LINK_SET_MAC;
-			inverse.u.set_mac.name = interface->name;
+			inverse.u.set_mac.name = device->name;
 			inverse.u.set_mac.mac = link->mac;
 		}
-		reason = ncfg_plan_reason_differs(interface->name, "mac", device->mac,
+		reason = ncfg_plan_reason_differs(device->name, "mac", device->mac,
 		    (link && link->mac) ? link->mac : "<absent>");
 		(void)ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count,
 		    (link && link->mac) ? &inverse : NULL);
 	}
 	ncfg_plan_ids_free(&gate);
+}
+
+/*
+ * A bridge told a larger frame than its port carries.
+ *
+ * The kernel takes it and drops what does not fit, with a counter nobody
+ * reads: a ping answers and a file copy hangs. It is the half that is easy to
+ * forget, since a bridge left to itself follows its ports.
+ */
+void ncfg_plan_bridge_mtu_warn(ncfg_builder_t *builder, const ncfg_device_t *port)
+{
+	const ncfg_device_t        *bridge;
+	const ncfg_observed_link_t *link;
+	int64_t                     carries;
+
+	if (!port->master) {
+		return;
+	}
+	bridge = ncfg_plan_device(builder->desired, port->master);
+	if (!bridge || bridge->kind.kind != NCFG_KIND_BRIDGE || !bridge->mtu.has) {
+		return;
+	}
+	link = ncfg_observed_link(builder->observed, port->name);
+	if (!port->mtu.has && !link) {
+		return;
+	}
+	carries = port->mtu.has ? port->mtu.value : link->mtu;
+	if (carries < bridge->mtu.value) {
+		ncfg_plan_warnf(builder->plan, port->name,
+		    "%s has an MTU of %lld and its port %s one of %lld, so a frame larger than that is "
+		    "dropped there without a word: `device %s { mtu = %lld }`", bridge->name,
+		    (long long)bridge->mtu.value, port->name, (long long)carries, port->name,
+		    (long long)bridge->mtu.value);
+	}
 }
 
 /* ------------------------------------------------------------------------ *
@@ -632,7 +665,7 @@ static int carries_a_raised_device(const ncfg_document_t *desired, const char *n
 
 	for (at = 0; desired && name && at < desired->device_count; at++) {
 		const ncfg_device_t *device = &desired->devices[at];
-		const char          *parent = made_on(device);
+		const char          *parent = ncfg_plan_made_on(device);
 
 		if (device->kind.kind == NCFG_KIND_PPPOE) {
 			parent = device->kind.pppoe.parent;
@@ -691,7 +724,7 @@ void ncfg_plan_device_up(ncfg_builder_t *builder, const ncfg_device_t *device, u
 	/* Its parent up first, where the document makes it and nothing else
 	 * raises it: the device walk runs in name order, and a guest bridge's
 	 * VLAN `guest10` came before its parent `lan0` (10.839). */
-	parent = made_on(device);
+	parent = ncfg_plan_made_on(device);
 	if (parent && depth < 8) {
 		const ncfg_device_t *under = ncfg_plan_device(builder->desired, parent);
 

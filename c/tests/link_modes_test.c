@@ -546,6 +546,40 @@ static void test_wol(void)
 	planfix_release(plan, document, observed);
 }
 
+/*
+ * The storage net's frame size, after a reboot: the bridge has its own, and
+ * its ports, which have a `device` block and never an `interface` one, came up
+ * at 1500 with a plan that said there was nothing to do (10.966).
+ */
+static void test_port_mtu(void)
+{
+#define BRIDGE \
+	"{\"name\":\"br0\",\"mtu\":9000,\"kind\":{\"kind\":\"bridge\",\"stp\":false," \
+	"\"vlan_filtering\":false}}"
+#define PORTS(mtu) BRIDGE ",{\"name\":\"eth0\",\"master\":\"br0\",\"kind\":" \
+	"{\"kind\":\"physical\"}" mtu "}"
+#define SEEN "\"links\":[{\"name\":\"br0\",\"index\":3,\"kind\":\"bridge\",\"mtu\":9000,\"up\":true," \
+	"\"carrier\":true,\"ownership\":\"unknown\"}," PLANFIX_LINK("eth0", ",\"master\":\"br0\"") "]"
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan;
+	const ncfg_action_t *action;
+
+	plan = planfix_plan(PORTS(",\"mtu\":9000"), "", "", "", SEEN, &document, &observed);
+	action = plan ? planfix_action(plan, "link.set_mtu") : NULL;
+	check(action && strcmp(action->op.u.set_mtu.name, "eth0") == 0 &&
+	    action->op.u.set_mtu.mtu == 9000, "a port's MTU is set, with no `interface` block for it");
+	check(plan && !planfix_warned(plan, "is dropped there without a word"),
+	    "and a port that will carry the bridge's frames is not warned of");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(PORTS(""), "", "", "", SEEN, &document, &observed);
+	check(plan && !planfix_action(plan, "link.set_mtu") &&
+	    planfix_warned(plan, "device eth0 { mtu = 9000 }"),
+	    "a bridge told a larger frame than its port is warned of, with the line to write");
+	planfix_release(plan, document, observed);
+}
+
 int main(void)
 {
 	const char *run = testdir_make("link-modes");
@@ -558,6 +592,7 @@ int main(void)
 	test_advertised();
 	test_record(run);
 	test_plan();
+	test_port_mtu();
 	test_rings();
 	test_wol();
 	testdir_remove(run);

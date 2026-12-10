@@ -284,7 +284,13 @@ typedef struct {
  * ------------------------------------------------------------------------ */
 
 void ncfg_plan_link_creation(ncfg_builder_t *builder, const ncfg_device_t *device);
-void ncfg_plan_link_attributes(ncfg_builder_t *builder, const ncfg_interface_t *interface);
+void ncfg_plan_link_attributes(ncfg_builder_t *builder, const ncfg_device_t *device);
+
+/* Warn of a bridge whose frames are larger than this port's. */
+void ncfg_plan_bridge_mtu_warn(ncfg_builder_t *builder, const ncfg_device_t *port);
+
+/* The link a device is made on -- a VLAN's parent -- or NULL. */
+const char *ncfg_plan_made_on(const ncfg_device_t *device);
 uint32_t ncfg_plan_master(ncfg_builder_t *builder, const char *name);
 void ncfg_plan_device_up(ncfg_builder_t *builder, const ncfg_device_t *device, uint32_t enslaved);
 
