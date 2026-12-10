@@ -291,6 +291,13 @@ void ncfg_plan_radio_warn(ncfg_builder_t *builder)
 		if (!device->managed || !device->wifi) {
 			continue;
 		}
+		if (device->wifi->backend == NCFG_WIFI_BACKEND_IWD) {
+			ncfg_plan_warnf(builder->plan, device->name,
+			    "`%s` asks for iwd, which netcfgd does not drive: it keeps a list of networks "
+			    "of its own, where netcfgd's configuration is meant to be the only one "
+			    "(decision 0014). It joins nothing until `backend = \"wpa_supplicant\"`, or no "
+			    "`backend` at all", device->name);
+		}
 		if (ncfg_plan_interface(builder->desired, device->name)) {
 			continue;
 		}

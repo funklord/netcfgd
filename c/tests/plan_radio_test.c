@@ -497,8 +497,37 @@ static void the_radio_this_build_does_start_one_for_is_not_warned_about(void)
 	planfix_release(plan, document, observed);
 }
 
+/*
+ * A choice the language takes and netcfgd cannot carry out is said by the
+ * plan, and no action that must fail is planned for it, which would stop the
+ * rest of the apply.
+ */
+static void what_netcfgd_does_not_run_is_said_before_it_is_tried(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan(
+	    "{\"name\":\"wlan0\",\"kind\":{\"kind\":\"physical\"},"
+	    "\"wifi\":{\"backend\":\"iwd\"}}", INTERFACE, "", "", "\"links\":[" RADIO_LINK "]", &document,
+	    &observed);
+
+	check(plan && planfix_warned(plan, "asks for iwd, which netcfgd does not drive"),
+	    "a radio given to iwd is said to join nothing");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(PLAIN_DEVICE,
+	    "{\"name\":\"wlan0\",\"addressing\":[],\"advertise\":{\"prefixes\":[],"
+	    "\"static_prefixes\":[\"fd00:7::/64\"],\"backend\":\"odhcpd\"}}", "", "",
+	    "\"links\":[" WIRED_LINK "]", &document, &observed);
+	check(plan && planfix_warned(plan, "names `odhcpd` to advertise it") &&
+	    !planfix_action(plan, "backend.start"),
+	    "  and odhcpd is said to be nothing netcfgd starts, and is not planned");
+	planfix_release(plan, document, observed);
+}
+
 int main(void)
 {
+	what_netcfgd_does_not_run_is_said_before_it_is_tried();
 	an_access_point_on_a_radio_switched_off_waits_for_it();
 	a_radio_the_machine_has_gets_a_supplicant();
 	a_radio_given_to_a_mesh_gets_a_supplicant();

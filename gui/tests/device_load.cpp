@@ -183,7 +183,7 @@ int main(int argc, char **argv)
 	    QStringLiteral("device eth1 {\n\tmaster = \"br0\"\n\tisolated = true\n"
 	                   "\tvlans = [\"10 pvid untagged\", \"20-22\"]\n}\n"));
 	owned << qMakePair(QStringLiteral("device-wlan0"),
-	    QStringLiteral("device wlan0 { wifi { wds = true } }\n"));
+	    QStringLiteral("device wlan0 {\n\twifi {\n\t\twds = true\n\t\tbackend = \"iwd\"\n\t}\n}\n"));
 	/* A bridge's spanning-tree timing, which a Save deleted until the reader
 	 * read it (2026-11-21), and an IPsec tunnel's device, which the dialog
 	 * refused until it had the block's four fields (10.903). */
@@ -324,6 +324,10 @@ int main(int argc, char **argv)
 	        ? QStringLiteral("kept")
 	        : QStringLiteral("dropped %1").arg(error),
 	    QStringLiteral("kept"), "  and keeps it");
+
+	/* `iwd` is no longer offered (10.961), and a radio written with it is not
+	 * made something else by saving an unrelated change. */
+	check(wlan0.wifi_backend, QStringLiteral("iwd"), "  and the backend it was written with");
 
 	/* A rate finer than a kbit, saved for an unrelated change: exact. */
 	{

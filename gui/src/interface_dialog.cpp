@@ -497,7 +497,6 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	advertise_backend->addItem(QStringLiteral("whichever is installed"), QStringLiteral("auto"));
 	advertise_backend->addItem(QStringLiteral("radvd"), QStringLiteral("radvd"));
 	advertise_backend->addItem(QStringLiteral("uradvd"), QStringLiteral("uradvd"));
-	advertise_backend->addItem(QStringLiteral("odhcpd"), QStringLiteral("odhcpd"));
 	form->addRow(QStringLiteral("advertised by"), advertise_backend);
 	advertise_managed = new QCheckBox(QStringLiteral("addresses come from DHCPv6 (managed)"), this);
 	form->addRow(QString(), advertise_managed);
@@ -729,7 +728,13 @@ void ncfg_interface_dialog::load_existing()
 	advertise->setChecked(existing.advertise);
 	advertise_prefixes->setText(existing.advertise_prefixes);
 	{
-		const int at = advertise_backend->findData(existing.advertise_backend);
+		int at = advertise_backend->findData(existing.advertise_backend);
+		/* One no longer offered, as odhcpd is not, is shown as written rather
+		 * than replaced by a save. */
+		if (at < 0 && !existing.advertise_backend.isEmpty()) {
+			advertise_backend->addItem(existing.advertise_backend, existing.advertise_backend);
+			at = advertise_backend->count() - 1;
+		}
 		if (at >= 0) {
 			advertise_backend->setCurrentIndex(at);
 		}

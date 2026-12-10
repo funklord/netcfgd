@@ -7050,6 +7050,19 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.961 What cannot work is not offered
+
+6 GHz had been offered by the window, taken by the compiler and refused by the
+apply (10.959), so the rest of the choices were read for the same shape. Two:
+`odhcpd` for router advertisements, which OpenWrt configures through its own
+files, and `iwd` for a radio (0014). Neither warned in a plan, and the first
+planned an action that had to fail, which stops the rest of an apply. Both are
+said by the plan now and no action is planned for `odhcpd`; the window offers
+neither, nor 6 GHz for a mesh, and shows one already written as it stands.
+
+The language still takes both words: refusing them would fail a whole
+configuration over one line, where the rest of it works.
+
 ## 10.960 A flood of logins stays with the access point it comes from
 
 Whoever stands by an access point may try as many logins as they like, and the

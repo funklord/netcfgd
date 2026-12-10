@@ -1749,11 +1749,10 @@
 # the fact about the hardware. Replacing the headphones is then one line
 # rather than every mention of them.
 #
-# WHAT THIS BUILD DOES WITH ONE: nothing yet. The block compiles, `ncfg show`
-# carries it and `ncfg plan` says, per device, that it is understood and not
-# acted on -- nothing pairs a device, connects it, or brings a `pan` link up.
-# It is in the language so that a configuration written now still means this
-# when the backends arrive.
+# WHAT NETCFGD DOES WITH ONE: names it, and no more, by decision (0272). It
+# reports the adapters it sees, and nothing here pairs a device, connects it,
+# or brings a `pan` link up: pairing is the adapter's key store's, and whose
+# devices may connect is for a person to say. `bluetoothctl` does both.
 
 #bluetooth "headphones" {
 #	address = "AA:BB:CC:DD:EE:FF"

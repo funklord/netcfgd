@@ -83,7 +83,6 @@ ncfg_mesh_dialog::ncfg_mesh_dialog(ncfg_connection *connection, const ncfg_mesh_
 	band->addItem(QStringLiteral("from the channel"), QString());
 	band->addItem(QStringLiteral("2.4 GHz"), QStringLiteral("2.4"));
 	band->addItem(QStringLiteral("5 GHz"), QStringLiteral("5"));
-	band->addItem(QStringLiteral("6 GHz"), QStringLiteral("6"));
 	band->setCurrentIndex(qMax(0, band->findData(existing.band)));
 	form->addRow(QStringLiteral("band"), band);
 

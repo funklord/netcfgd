@@ -145,7 +145,6 @@ const choice wols[] = {
 const choice backends[] = {
 	{ "auto", "auto" },
 	{ "wpa_supplicant", "wpa_supplicant" },
-	{ "iwd", "iwd" },
 };
 
 const choice powersaves[] = {
@@ -170,9 +169,15 @@ void fill(QComboBox *box, const choice *from, size_t count)
 	}
 }
 
+/* What is written stays what is written: a value no longer offered, as `iwd`
+ * is not, is shown as it stands rather than replaced by saving something else. */
 void select(QComboBox *box, const QString &key)
 {
-	const int at = box->findData(key);
+	int at = box->findData(key);
+	if (at < 0 && !key.isEmpty()) {
+		box->addItem(key, key);
+		at = box->count() - 1;
+	}
 	if (at >= 0) {
 		box->setCurrentIndex(at);
 	}

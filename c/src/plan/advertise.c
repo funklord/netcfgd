@@ -125,6 +125,16 @@ void ncfg_plan_advertise(ncfg_builder_t *builder, const ncfg_interface_t *interf
 	if (!policy) {
 		return;
 	}
+	/* An action that must fail takes the rest of the plan with it, so the one
+	 * netcfgd has no way to carry out is a sentence instead. */
+	if (policy->backend.kind == NCFG_RA_BACKEND_ODHCPD) {
+		ncfg_plan_warnf(builder->plan, interface->name,
+		    "%s names `odhcpd` to advertise it, which netcfgd does not run: odhcpd is "
+		    "configured through OpenWrt's own files and not handed a file of its own, so "
+		    "nothing is advertised here. `backend = \"uradvd\"` or \"radvd\" is, and with no "
+		    "`backend` whichever is installed", interface->name);
+		return;
+	}
 	if (!resolvable(builder, policy)) {
 		ncfg_buf_t sources;
 
