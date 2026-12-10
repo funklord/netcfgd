@@ -266,6 +266,30 @@ settle_kept_up() {
 	done
 }
 
+# The fixed addresses the configuration has and the machine had already are
+# netcfgd's from here: marked as it marks its own (`IFA_PROTO` 110). Without
+# it they stay somebody else's, which netcfgd never removes, and an address
+# changed in netcfgd.conf kept the old one beside it until the next boot
+# (project.md 10.966). An `ip` too old to set the mark leaves them so.
+claim_addresses() {
+	waited=0
+	while [ ! -d /run/netcfgd/desired ] && [ "$waited" -lt 8 ]; do
+		sleep 1
+		waited=$((waited + 1))
+	done
+	for file in /run/netcfgd/desired/*.json; do
+		[ -e "$file" ] || continue
+		device=${file##*/}
+		device=${device%.json}
+		for cidr in $(ip -o addr show dev "$device" scope global permanent 2>/dev/null |
+			awk '{ print $4 }'); do
+			if grep -qF "\"$cidr\"" "$file"; then
+				run ip addr replace "$cidr" dev "$device" proto 110
+			fi
+		done
+	done
+}
+
 # Say whether selecting a manager actually worked, rather than assuming it.
 #
 # **This script used to end by announcing success unconditionally.** It printed
@@ -1437,6 +1461,7 @@ none)
 	settled=yes
 	if [ "$target" = netcfgd ] && [ -n "$keep_up" ]; then
 		settle_kept_up || settled=
+		claim_addresses
 	fi
 	if [ -n "$settled" ] && confirm_online "$target"; then
 		say "$target is now this machine's network daemon"

@@ -104,6 +104,8 @@ cp /etc/netcfgd/netcfgd.conf "$v/$box-netcfgd.conf"
 the_box_works install
 netcfgd_runs_it install
 check "install: the old client's route is gone" "$(ip -4 route show default proto boot | wc -l)" 0
+check "install: a fixed address it took over is its own now" \
+	"$(ip addr show br-storage | grep -c "inet $storage/24 .*proto 0x6e")" 1
 touch "$v/installed-$box"
 waitfor "[ -f $v/installed-nas ] && [ -f $v/installed-backup ] && [ -f $v/installed-ml350 ]" 240
 

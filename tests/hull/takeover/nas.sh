@@ -96,6 +96,10 @@ if [ "$rc" = openrc ]; then
 else
 	update-rc.d netfilter-persistent disable >> $v/nas-flush.log 2>&1
 fi
+# Where OpenRC had ifupdown: `boot` on one Devuan, `sysinit` on another, and
+# on ml350 (10.966). netcfgd belongs in the same one.
+level=$(rc-update show -v 2>/dev/null | sed -n 's/^ *networking | *\([a-z]*\).*/\1/p')
+say "     ifupdown's runlevel: ${level:-none, sysv-rc}"
 sh /repo/packaging/netcfgd_select.sh netcfgd > $v/nas-select.log 2>&1
 say "     select exited $?"
 waitfor 'ip -4 addr show eth0 | grep -q 10.0.0.11 && ! pgrep -x dhclient' 120
@@ -108,10 +112,10 @@ check "B: netcfgd is running" "$(pgrep -x netcfgd | wc -l | tr -d ' ')" "1"
 check "B: iptables holds no rules of its own now" "$(iptables -S INPUT | head -1)" "-P INPUT ACCEPT"
 if [ "$rc" = openrc ]; then
 	# The runlevels OpenRC reads, not /etc/rc?.d, which nothing reads here.
-	check "B: netcfgd starts at boot, in boot where networking was" \
-		"$(rc-update show -v 2>/dev/null | grep -c '^ *netcfgd | boot')" "1"
+	check "B: netcfgd starts at boot, in the runlevel networking was in" \
+		"$(rc-update show -v 2>/dev/null | grep -c "^ *netcfgd | *$level *\$")" "1"
 	check "B: and netcfgd-wait-online beside it" \
-		"$(rc-update show -v 2>/dev/null | grep -c '^ *netcfgd-wait-online | boot')" "1"
+		"$(rc-update show -v 2>/dev/null | grep -c "^ *netcfgd-wait-online | *$level *\$")" "1"
 	check "B: ifupdown does not" "$(rc-update show 2>/dev/null | grep -c '^ *networking |')" "0"
 	check "B: iptables-persistent does not" "$(rc-update show 2>/dev/null | grep -c '^ *netfilter-persistent |')" "0"
 else
