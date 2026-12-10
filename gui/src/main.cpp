@@ -33,6 +33,7 @@
 
 #include <QFileInfo>
 #ifdef Q_OS_ANDROID
+#  include "phone/one_back.h"
 #  include "phone/pair_view.h"
 #  include "phone/phone_host.h"
 #  include <QStandardPaths>
@@ -227,6 +228,10 @@ int main(int argc, char **argv)
 	if (ncfg_layout_resolve(parser.value(layout_option)) == ncfg_layout::mobile) {
 		application.installEventFilter(new ncfg_mobile_fit(&application));
 	}
+
+#ifdef Q_OS_ANDROID
+	application.installEventFilter(new ncfg_one_back(&application));
+#endif
 
 	ncfg_connection connection;
 	QString error;

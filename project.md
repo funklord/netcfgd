@@ -7050,6 +7050,26 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.964 The phone's window builds again, and one Back is one
+
+The window had not built for Android since 2026-11-21 (3e209e76): a secret's
+copy in the client library was wiped with `explicit_bzero`, which Android's
+libc does not have, where the login requests beside it had their own for that
+reason. Both use `ncfg_fuzznet_wipe` now. Nothing builds it but by hand, so
+nothing said.
+
+**One Back with a dialog open left the program.** On Android 16 with Qt 6.12 a
+Back button's press arrives as press, press, release, release, 10 ms apart,
+measured on an emulator with this window; a gesture's comes once. The dialog
+took the first and the rest found the window behind it. `gui/src/phone/one_back.*`
+closes what is open, a menu or a dialog, and swallows the rest of that press;
+with nothing open it drops the copy alone, by the rule fuzzypickles found (its
+2611fff1). **How it is dropped matters**: Qt leaves a window at a release neither
+it nor the last press of which was accepted, and an event merely dropped counts
+as accepted, so the first form of this made Back do nothing. Measured on the
+emulator, button and gesture: with a dialog open only the dialog goes, and from
+the first screen the program is left. `gui/tests/phone_back` replays it.
+
 ## 10.963 Who may check a password, and what an access point does without them
 
 fuzznet keeps what checks a password sealed to the hosts that may say whether
