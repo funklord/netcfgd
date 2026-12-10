@@ -272,3 +272,10 @@ client_limit
 hosts
 # A zone's clients by MAC (10.934): the same, followed through their leases.
 clients
+# Who answers an access point's logins (10.947 and after): a RADIUS server's
+# address, and secrets by name. None takes a path, so none opens a file as
+# root; a command in one is `@secret:exec:`, refused whatever key it is in.
+server
+secret
+certificate
+client_ca
