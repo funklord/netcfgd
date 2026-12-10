@@ -534,7 +534,9 @@ static int login_authority(const char *socket_path, const char **rest, size_t co
 			    strcmp(found[at].how, "here") == 0 ? "this host" :
 			    strcmp(found[at].how, "answers") == 0 ? "answers" :
 			    strcmp(found[at].how, "away") == 0 ? "did not answer lately" :
-			    strcmp(found[at].how, "unmet") == 0 ? "never reached from here" : found[at].how);
+			    strcmp(found[at].how, "unmet") == 0 ? "never reached from here" :
+			    strcmp(found[at].how, "waiting") == 0 ? "waiting to be sent the passwords" :
+			    found[at].how);
 		}
 		if (counted > many) {
 			ncfg_out_writef("and %zu more\n", counted - many);
@@ -553,8 +555,7 @@ static int login_authority(const char *socket_path, const char **rest, size_t co
 		if (!ncfg_login_authority_add(socket_path, rest[1], err, err_size)) {
 			return 0;
 		}
-		ncfg_out_writef("%s may say whether a password is right. It has to be sent them first, which "
-		                "takes a minute or two; until then it may refuse somebody's right one\n", rest[1]);
+		ncfg_out_writef("%s may say whether a password is right, once it has been sent them\n", rest[1]);
 		return 1;
 	}
 	ncfg_error_set(err, err_size, "`ncfg login authority list`, or `add HOST`, a key as `ncfg hosts` "

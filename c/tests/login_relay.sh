@@ -142,23 +142,28 @@ ask "$R/o.sock" "add peer $prekey delegable" | sed -n 's/^ok \([^ ]*\)$/\1/p' > 
 ask "$R/p.sock" "add join $R/card 127.0.0.1 34300" > "$R/out"
 n=0
 until ask "$R/p.sock" status | grep -q '^ok ' || [ $n -gt 60 ]; do sleep 0.5; n=$((n + 1)); done
-ask "$R/o.sock" "grant auth network $(echo "$prekey" | cut -c5-68)" > "$R/grant"
+key=$(echo "$prekey" | cut -c5-68)
+ask "$R/o.sock" "grant auth network $key" > "$R/grant"
+# From the moment it is named until it decides by itself: it has to be sent the
+# passwords first, and somebody with the right one is to notice nothing. Who
+# decided is asked of it, since it may ask the first meanwhile.
+n=0
+asked=0
+turned=0
+until ask "$R/p.sock" 'ask login network password login:alice clientPass' | grep -q "^ok admit .* $key " ||
+	[ $n -gt 130 ]; do
+	given clientPass > "$R/out" 2>&1 || turned=$((turned + 1))
+	asked=$((asked + 1))
+	sleep 1
+	n=$((n + 1))
+done
+[ $n -le 130 ] && [ $asked -gt 0 ] && [ $turned -eq 0 ]
+check $? "a second host may check passwords, and turns nobody away meanwhile ($turned of $asked)"
 n=0
 until [ "$(L authority list 2>/dev/null | grep -c '  answers$')" -eq 2 ] || [ $n -gt 120 ]; do sleep 1; n=$((n + 1)); done
 L authority list > "$R/list" 2>&1
 [ "$(grep -c '  answers$' "$R/list")" -eq 2 ] && ! grep -q '^the only one' "$R/list"
-check $? "a second host may check passwords, and both answer"
-# The passwords are sealed to it after that, and until then it refuses a right
-# one, saying none is kept there. Who decided is asked, since it may ask the
-# first meanwhile.
-n=0
-until ask "$R/p.sock" 'ask login network password login:alice clientPass' |
-	grep -q "^ok admit .* $(echo "$prekey" | cut -c5-68) " || [ $n -gt 130 ]; do
-	sleep 1
-	n=$((n + 1))
-done
-[ $n -le 130 ]
-check $? "  and the second checks them itself, $n s after it answered"
+check $? "  and both are listed as answering"
 other=$(ps -o pid= --ppid $second | tr -d ' ')
 for gone in "$node" "$other"; do
 	kill -STOP "$gone"

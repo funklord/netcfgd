@@ -7064,9 +7064,11 @@ turn. Also there: with nobody to ask a password lets nobody in and a certificate
 still does, the password may be proved by MSCHAPv2 from over there, and netcfgd's host
 decides by itself once it is named.
 
-A host just named refuses right passwords until it has been sent them, 96 s in
-one run, and a refusal ends the question. Reported to fuzznet; `ncfg login
-authority add` says so meanwhile.
+**A host just named does not refuse for want of the passwords.** It did, 96 s in
+one run, and a refusal ends the question. Since fuzznet's *ask past an authority
+that was not sealed a password yet* the asker goes on to the next, and the list
+says `waiting`. `login_relay.sh` asks with a right password from the moment the
+second is named until it decides by itself, and every one is admitted.
 
 ## 10.964 The phone's window builds again, and one Back is one
 

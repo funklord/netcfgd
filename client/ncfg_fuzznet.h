@@ -448,8 +448,9 @@ int ncfg_login_decide_challenge(const char *socket, const char *principal, const
  */
 typedef struct ncfg_login_authority {
 	char host[65];
-	/* `here` for this host, `answers`, `away` for one that did not lately, or
-	 * `unmet` for one this host never reached. */
+	/* `here` for this host, `answers`, `waiting` for one not sent every password
+	 * yet, `away` for one that did not answer lately, or `unmet` for one this
+	 * host never reached. */
 	char how[16];
 } ncfg_login_authority_t;
 
