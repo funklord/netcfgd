@@ -1063,6 +1063,15 @@ ncfg_plan_t *ncfg_plan_build(const ncfg_document_t *desired, const ncfg_observed
 	ncfg_plan_teardown(&builder);
 	ncfg_plan_clearing_end(&builder);
 
+	/* **A window over no change is no work.** A machine whose document sets
+	 * `confirm` had its window listed as the one thing left to do, on every
+	 * plan, and so never read `nothing to do`. One asked for by the caller
+	 * stays: the watcher may have made the change it is meant to cover. */
+	if (plan->action_count == 1u && plan->actions[0].op.kind == NCFG_OP_COMMIT_ARM &&
+	    !(options && options->confirm_window.has)) {
+		plan->action_count = 0; /* which depended on nothing, so holds no list */
+	}
+
 	ncfg_plan_standby_free(&builder);
 	free(builder.guards);
 	free(builder.gates);

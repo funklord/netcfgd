@@ -1648,6 +1648,15 @@ static void the_confirm_window_is_armed_first(void)
 	check(plan && plan->action_count > 0u &&
 	    plan->actions[0].op.kind == NCFG_OP_COMMIT_ARM,
 	    "a document's own confirm_default arms a window (0094)");
+	check(plan && !warned_about(plan, "commit.arm cannot be undone"),
+	    "and the window is not called a change that cannot be undone");
+	release(plan, document, observed);
+
+	plan = plan_of("{\"confirm_default\":90}", body, "\"links\":[" LINK_UP("eth0") "],"
+	    "\"addresses\":[{\"interface\":\"eth0\",\"address\":\"10.0.0.1/24\","
+	    "\"ownership\":\"ours\"}]", NULL, &document, &observed);
+	check(plan && plan->action_count == 0u,
+	    "a document's window over no change is nothing to do");
 	release(plan, document, observed);
 
 	plan = plan_of("{\"confirm_default\":0}", body, "\"links\":[" LINK_UP("eth0") "]", NULL,

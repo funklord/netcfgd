@@ -646,9 +646,9 @@ uint32_t ncfg_plan_add(ncfg_plan_t *plan, const ncfg_op_t *op, const ncfg_reason
 	 * An action with no inverse is one commit-confirm cannot undo, and saying
 	 * so is not optional: the window arms, the operator believes the change is
 	 * revertible, and the one action that is not is the one that deleted a
-	 * link.
+	 * link. The window itself is not a change, and has nothing to undo.
 	 */
-	if (!inverse) {
+	if (!inverse && op->kind != NCFG_OP_COMMIT_ARM) {
 		ncfg_plan_warnf(plan, ncfg_op_interface(op),
 		    "%s cannot be undone; commit-confirm will not revert it", ncfg_op_name(op));
 	}
