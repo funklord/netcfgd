@@ -533,6 +533,11 @@ typedef struct {
 	 * netcfgd's own: the PEM FreeRADIUS proves this host with, its private
 	 * key and certificate chain in one stored secret. */
 	ncfg_secret_ref_t   certificate;
+	/* And NULL, or the CA that signs the certificates people's devices log
+	 * in with: naming one is what lets a device use one at all. Stored as
+	 * well, though nothing in it is secret, so that no path is opened as
+	 * root on a document's word. */
+	ncfg_secret_ref_t  *client_ca;
 } ncfg_radius_config_t;
 
 

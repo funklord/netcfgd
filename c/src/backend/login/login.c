@@ -112,6 +112,9 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
     const char *dir, const char *secret, const char *client, char *err, size_t err_size)
 {
 	ncfg_buf_t text;
+	ncfg_buf_t by_certificate;
+	ncfg_buf_t certified;
+	int        failed;
 
 	if (!point || !point->device || !secret || !is_hex_secret(secret, strlen(secret))) {
 		ncfg_error_set(err, err_size, "a login access point needs a radio and a secret");
@@ -123,6 +126,43 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 		    "a `$` in it would be split or expanded",
 		    !plain_path(run) ? run : !plain_path(dir) ? dir : client);
 		return NULL;
+	}
+	ncfg_buf_init(&by_certificate, 8u * 1024u);
+	ncfg_buf_init(&certified, 8u * 1024u);
+	/* A device's own certificate, where the document names who signs them
+	 * (10.956). A TLS setup apart from TTLS's, which asks a station for none.
+	 * FreeRADIUS checks the signature and the dates; `verify` then asks
+	 * whose it is, in the handshake, and `certified` says the answer at its
+	 * end -- `c/src/cli/login.c` has why there are two. */
+	if (point->security.radius.client_ca) {
+		ncfg_buf_addf(&by_certificate,
+		    "\t\ttls-config tls-devices {\n"
+		    "\t\t\tprivate_key_file = %s/server.pem\n"
+		    "\t\t\tcertificate_file = %s/server.pem\n"
+		    "\t\t\tca_file = %s/devices.pem\n"
+		    "\t\t\tauto_chain = no\n"
+		    "\t\t\tcipher_list = \"DEFAULT\"\n"
+		    "\t\t\tverify {\n"
+		    "\t\t\t\ttmpdir = %s/handshake\n"
+		    "\t\t\t\tclient = \"/usr/bin/env NCFG_RUN_DIR=%s %s login radius certificate "
+		    "%%{TLS-Client-Cert-Filename}\"\n"
+		    "\t\t\t}\n"
+		    "\t\t}\n"
+		    "\t\ttls {\n"
+		    "\t\t\ttls = tls-devices\n"
+		    "\t\t\tvirtual_server = \"certified\"\n"
+		    "\t\t}\n",
+		    dir, dir, dir, dir, run, client);
+		ncfg_buf_addf(&certified,
+		    "\texec ncfg_certified {\n"
+		    "\t\twait = yes\n"
+		    "\t\tprogram = \"/usr/bin/env NCFG_RUN_DIR=%s %s login radius certified "
+		    "%s/handshake\"\n"
+		    "\t\tinput_pairs = request\n"
+		    "\t\toutput_pairs = reply\n"
+		    "\t\tshell_escape = yes\n"
+		    "\t}\n",
+		    run, client, dir);
 	}
 	ncfg_buf_init(&text, 64u * 1024u);
 	ncfg_buf_addf(&text,
@@ -171,6 +211,7 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	    "\t\t\ttls = tls-common\n"
 	    "\t\t\tvirtual_server = \"inner-tunnel\"\n"
 	    "\t\t}\n"
+	    "%s"
 	    "\t}\n"
 	    /* The inner name and password, in the environment of a program with
 	     * no shell between: `shell_escape` quotes them, and `ncfg login
@@ -182,8 +223,10 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	    "\t\toutput_pairs = reply\n"
 	    "\t\tshell_escape = yes\n"
 	    "\t}\n"
+	    "%s"
 	    "}\n",
-	    dir, dir, run, client);
+	    dir, dir, by_certificate.data ? by_certificate.data : "", run, client,
+	    certified.data ? certified.data : "");
 	/* Listening on loopback alone: RADIUS's MD5 never leaves this host. The
 	 * inner name goes back out as the User-Name hostapd reports per station
 	 * (10.948), and the VLAN with it (10.950). */
@@ -219,7 +262,31 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	    "\t}\n"
 	    "}\n",
 	    ncfg_login_port(point->device));
-	if (ncfg_buf_failed(&text)) {
+	if (point->security.radius.client_ca) {
+		ncfg_buf_add_text(&text,
+		    "server certified {\n"
+		    "\tauthorize {\n"
+		    "\t\tncfg_certified\n"
+		    "\t\tif (ok || updated) {\n"
+		    "\t\t\tupdate control {\n\t\t\t\t&Auth-Type := Accept\n\t\t\t}\n"
+		    "\t\t}\n"
+		    "\t}\n"
+		    "\tauthenticate {\n\t}\n"
+		    "\tpost-auth {\n"
+		    "\t\tupdate outer.session-state {\n"
+		    "\t\t\t&User-Name := &reply:User-Name\n"
+		    "\t\t\t&Tunnel-Type += &reply:Tunnel-Type[*]\n"
+		    "\t\t\t&Tunnel-Medium-Type += &reply:Tunnel-Medium-Type[*]\n"
+		    "\t\t\t&Tunnel-Private-Group-Id += &reply:Tunnel-Private-Group-Id[*]\n"
+		    "\t\t}\n"
+		    "\t}\n"
+		    "}\n");
+	}
+	failed = ncfg_buf_failed(&text) || ncfg_buf_failed(&by_certificate) ||
+	    ncfg_buf_failed(&certified);
+	ncfg_buf_free(&by_certificate);
+	ncfg_buf_free(&certified);
+	if (failed) {
 		ncfg_buf_free(&text);
 		ncfg_error_set(err, err_size, "out of memory writing FreeRADIUS's configuration");
 		return NULL;
@@ -399,6 +466,27 @@ int ncfg_login_start(const char *run, const ncfg_access_point_t *point,
 	    ncfg_backend_write_file(path, ncfg_secret_expose(certificate),
 	        ncfg_secret_length(certificate), 0600, err, err_size);
 	ncfg_secret_free(certificate);
+	/* None named is none kept: the file is what says which it was. */
+	if (ok && !point->security.radius.client_ca &&
+	    ncfg_backend_join(path, sizeof(path), dir, "devices.pem", NULL, 0)) {
+		(void)unlink(path);
+	}
+	if (ok && point->security.radius.client_ca) {
+		said[0] = '\0';
+		certificate = ncfg_secret_resolve(resolver, point->security.radius.client_ca, NULL, said,
+		    sizeof(said));
+		if (!certificate) {
+			ok = 0;
+			ncfg_error_set(err, err_size, "`%s`: %s", point->id ? point->id : "", said);
+		} else {
+			ok = ncfg_backend_join(path, sizeof(path), dir, "devices.pem", err, err_size) &&
+			    ncfg_backend_write_file(path, ncfg_secret_expose(certificate),
+			        ncfg_secret_length(certificate), 0600, err, err_size) &&
+			    ncfg_backend_join(path, sizeof(path), dir, "handshake", err, err_size) &&
+			    ncfg_backend_make_dir(path, 0700, err, err_size);
+			ncfg_secret_free(certificate);
+		}
+	}
 	text = ok ? ncfg_login_config_text(point, run, dir, secret, client, err, err_size) : NULL;
 	explicit_bzero(secret, sizeof(secret));
 	free(found_client);

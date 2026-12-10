@@ -966,6 +966,11 @@ static void render_security(const ncfg_security_t *security, ncfg_buf_t *body)
 		ncfg_buf_add_text(body, "\t\tlogin {\n\t\t\tcertificate = ");
 		ncfg_render_quote_secret(body, &security->radius.certificate);
 		ncfg_buf_add_char(body, '\n');
+		if (security->radius.client_ca) {
+			ncfg_buf_add_text(body, "\t\t\tclient_ca = ");
+			ncfg_render_quote_secret(body, security->radius.client_ca);
+			ncfg_buf_add_char(body, '\n');
+		}
 		for (size_t at = 0; at < security->radius.vlan_count; at++) {
 			ncfg_buf_addf(body, "\t\t\tvlan \"%lld\" {\n\t\t\t\tbridge = ",
 			    (long long)security->radius.vlans[at].id);

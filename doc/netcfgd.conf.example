@@ -1361,12 +1361,20 @@
 # Stations log in by EAP-TTLS with PAP inside, and check the certificate
 # against the CA that signed it. `vlan` blocks work as they do in `radius`,
 # taking a login's `vlan=N`.
+#
+# `client_ca` lets a device log in by a certificate of its own instead
+# (EAP-TLS), with no password to type or lose: it names the CA that signs
+# them, a PEM from the store. That CA's word is not enough to get in. `ncfg
+# login certificate add alice phone.pem "alice's phone"` says whose each one
+# is, and `ncfg login certificate remove` refuses one lost phone and nothing
+# else.
 
 #access_point "Office" {
 #	device = "wlan0"
 #	wifi {
 #		login {
 #			certificate = "@secret:office-cert"
+#			client_ca = "@secret:office-devices-ca"
 #		}
 #	}
 #}

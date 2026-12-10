@@ -1043,6 +1043,26 @@ static void a_login_access_point_asks_the_freeradius_beside_it(void)
 		    "  and asking `ncfg login radius`, with the daemon's run directory");
 		free(text);
 	}
+	{
+		ncfg_secret_ref_t ca = { 0, (char *)(void *)"office-ca" };
+		char             *both;
+
+		text = ncfg_login_config_text(&point, "/run/netcfgd", "/run/x", secret, "/usr/bin/ncfg",
+		    err, sizeof(err));
+		check(text && !strstr(text, "tls-devices") && !strstr(text, "certified"),
+		    "one naming no CA of devices offers no login by certificate");
+		point.security.radius.client_ca = &ca;
+		both = ncfg_login_config_text(&point, "/run/netcfgd", "/run/x", secret, "/usr/bin/ncfg",
+		    err, sizeof(err));
+		check(both && strstr(both, "ca_file = /run/x/devices.pem\n") &&
+		        strstr(both, "login radius certificate %{TLS-Client-Cert-Filename}\"") &&
+		        strstr(both, "virtual_server = \"certified\"\n") &&
+		        strstr(both, "login radius certified /run/x/handshake\""),
+		    "  and one that does asks whose each is, and says so after (10.956)");
+		free(text);
+		free(both);
+		point.security.radius.client_ca = NULL;
+	}
 	text = ncfg_login_config_text(&point, "/run/net cfgd", "/run/x", secret, "/usr/bin/ncfg",
 	    err, sizeof(err));
 	check(text == NULL && strstr(err, "space"),

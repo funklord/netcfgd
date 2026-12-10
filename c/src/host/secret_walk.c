@@ -190,6 +190,9 @@ static void note_security(references_t *refs, const char *what, const ncfg_secur
 		break;
 	case NCFG_SECURITY_LOGIN:
 		notef(refs, &security->radius.certificate, "%s (login certificate)", what);
+		if (security->radius.client_ca) {
+			notef(refs, security->radius.client_ca, "%s (CA of the devices' certificates)", what);
+		}
 		break;
 	case NCFG_SECURITY_OPEN:
 	case NCFG_SECURITY_OWE:

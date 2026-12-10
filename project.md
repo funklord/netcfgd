@@ -7050,6 +7050,52 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.956 A device logs in by a certificate of its own
+
+EAP-TLS, beside 10.954's passwords: `client_ca = "@secret:NAME"` in an access
+point's `login` names the CA that signs the devices' certificates, and
+without it none is accepted. Nothing to type, and one lost phone is refused
+without touching the person's other devices.
+
+**Two questions, each asked of whoever can answer.** FreeRADIUS ends the TLS,
+so it checks who signed a certificate and until when. Whose it is, and
+whether it still is, fuzznet says (its a88d0441, sec 1737 stage 4), by the
+SHA-256 of the certificate's bytes: `ncfg login certificate add NAME FILE
+[DEVICE]`, `list`, `remove SHA256`. So the CA's word alone lets nobody in,
+and taking one away needs no CRL. netcfgd decodes the PEM and hashes it, and
+reads no X.509 (0016).
+
+**Two calls, because FreeRADIUS has no one place for it.** Its `verify`
+command gets the certificate, inside the handshake, where a refusal ends it;
+but its output is dropped, and the station has not yet proved it holds the
+key. The eap-tls `virtual_server` runs after that proof and can answer with a
+name and a VLAN; but it is not given the certificate, nor a digest of it. So
+`radius certificate FILE` asks and leaves the verdict beside FILE under the
+station's address, and `radius certified DIRECTORY` says it once and removes
+it. Not a hole between them: hostapd runs one login at a time for an address,
+every handshake passes `verify` first, and that begins by removing what was
+there.
+
+`client_ca` is a stored secret though nothing in it is secret: a path would be
+a file opened as root on a document's word, with the rules that needs, for
+nothing gained. The TLS setup is apart from TTLS's, which asks for none.
+Changed, added or taken out of the document, it restarts the access point.
+
+**Removing a person removes their certificates**, which fuzznet keeps apart
+from the login. Left behind they would come back into force for the next
+person given the name.
+
+**A list in pages is read until it holds still.** Found here by a test that
+lost one login of sixty: fuzznet's pages are asked for by position, so one
+added or removed between two of them shifts the rest, and a row is skipped.
+The client reads a list of several pages until two readings agree.
+
+Measured in `hull-login`: a known phone in, as its person, in her VLAN; one
+the same CA signed that is nobody's, one recorded but signed by another CA,
+and one taken away, all refused. Also a login with no VLAN, which no rig had
+tried. The window has the CA's field; saying whose a certificate is from the
+window is not built.
+
 ## 10.955 An access point is stopped when its socket is gone
 
 `systemctl stop netcfgd` takes `/run/netcfgd` away and leaves what netcfgd
@@ -7216,10 +7262,36 @@ with this estate's logins*, the certificate row taking `@secret:NAME` only
 a line -- and the VLAN row shared with `radius`. A `login` access point
 loads, saves unchanged and compiles back to itself through the daemon.
 
-**Not built yet:** EAP-TLS by a fuzznet key (`ask login network key`) waits on the certificate
-fuzznet's stage 4 binds to a key. PEAP's usual MSCHAPv2 needs an NT hash,
-which fuzznet keeps for nobody: such users go through an outside authority
-(`wifi.radius` at a site's own server) until the holder says otherwise.
+**Who may manage them is the `root` tier** (0327), not only root. fuzznet
+answers its login verbs to the node's own user and to whoever its
+`local/permit/login` names, so netcfgd mirrors the tier there at start as it
+does its procedures' (10.688), `=rw` rather than `=x`
+(`ncfg_main_node_permit_login`). The permit reaches every audience's logins,
+which is no more than the tier already is: 0327 calls it root on the
+machine. `root = "any"` gives nobody the verbs, since fuzznet opens none of
+them to everyone, and a name no grant can carry clears the permit rather
+than leaving the last one -- the other permits are left alone in that case,
+but they admit to a gate of netcfgd's and this one is the gate. **It needs
+fuzznet 0a1ff5eb**, written for this: before it, the same permit also
+let its holder `grant login`, a capability under the estate's root, and
+reached no `login-password`. Measured with real users in
+`c/tests/node_second_user.sh`: the tier's holder adds, sets a password and
+checks; another user is refused; neither mints a capability.
+
+**The window manages them**, in *configuration*, *logins*: add, change,
+remove. The requests are `client/ncfg_fuzznet.c`'s, shared with `ncfg
+login`, so the two cannot come to disagree about a VLAN or an escape. Not
+fuzznet's own `logins_view`, which was the first thing looked at: it takes
+the attributes as text, where a mistyped `vlan=` is a login on the wrong
+network, and it brings fuzznet's whole typed client. Changing a VLAN keeps
+whatever another consumer wrote beside it. A window opened on another host
+refuses, naming why: the logins are the estate's, so this machine's are the
+same ones.
+
+**Not built yet:** PEAP, whose usual MSCHAPv2 needs an NT hash. fuzznet
+keeps one for nobody, since whoever holds it can log in with it: such users
+go through an outside authority (`wifi.radius` at a site's own server), or
+log in by certificate (10.956), until the holder says otherwise.
 
 ## 10.953 Every hull rig conf boots hull's kernel with its own modules
 

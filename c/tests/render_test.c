@@ -854,6 +854,9 @@ static void an_access_point_round_trips(void)
 	    "\tdevice = \"wlan0\"\n\twifi { login { certificate = \"@secret:office-cert\"; "
 	    "vlan \"10\" { bridge = \"br-staff\" } } }\n}\n",
 	    "an access point taking logins on this host round-trips (10.954)");
+	round_trips("access_point \"office\" {\n\tdevice = \"wlan0\"\n\twifi { login { "
+	    "certificate = \"@secret:office-cert\"; client_ca = \"@secret:office-ca\" } }\n}\n",
+	    "  and so does one taking devices' certificates (10.956)");
 	{
 		char *after = rendering_after_a_json_round_trip("device br-staff {\n\tbridge { }\n}\n"
 		    "access_point \"office\" {\n\tdevice = \"wlan0\"\n\twifi { login { "

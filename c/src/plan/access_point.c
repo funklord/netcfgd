@@ -1022,7 +1022,9 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		/* And the field is the kind's own: a RADIUS network's shared
 		 * secret, or a login's certificate (10.954), not a passphrase. */
 		field = point->security.kind == NCFG_SECURITY_LOGIN ?
-		        "access_point.wifi.login.certificate" :
+		        (point->security.radius.client_ca ?
+		            "access_point.wifi.login.certificate or client_ca" :
+		            "access_point.wifi.login.certificate") :
 		    point->security.kind == NCFG_SECURITY_RADIUS ? "access_point.wifi.radius.secret" :
 		    point->roaming_key && point->fast_roaming ?
 		        "access_point.wifi.psk or roaming_key" : "access_point.wifi.psk";

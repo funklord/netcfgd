@@ -4913,6 +4913,10 @@
           "provider": "file",
           "name": "staff-cert"
         },
+        "client_ca": {
+          "provider": "file",
+          "name": "staff-ca"
+        },
         "vlans": [
           {
             "id": 20,

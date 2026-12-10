@@ -181,6 +181,40 @@ static int keys_current(const char *run_dir, const ncfg_access_point_t *point,
 }
 
 /*
+ * Whether `leaf` beside a `login` access point's hostapd still holds what the
+ * store does under `wanted`, or is not there where the document names none:
+ * 1, 0, or -1 for a store that cannot say.
+ */
+static int login_file_is(const char *run_dir, const ncfg_access_point_t *point, const char *leaf,
+    const ncfg_secret_ref_t *wanted, const ncfg_secret_resolver_t *secrets)
+{
+	char           path[NCFG_HOSTAPD_PATH_MAX];
+	char          *kept;
+	ncfg_secret_t *stored = NULL;
+	int            same;
+
+	if ((size_t)snprintf(path, sizeof(path), "%s/hostapd/%s.login/%s", run_dir, point->device,
+	        leaf) >= sizeof(path)) {
+		return -1;
+	}
+	if (wanted) {
+		stored = ncfg_secret_resolve(secrets, wanted, NULL, NULL, 0);
+		if (!stored) {
+			return -1;
+		}
+	}
+	kept = observe_read_generated(path);
+	same = !kept ? !wanted : stored && strlen(kept) == ncfg_secret_length(stored) &&
+	    memcmp(kept, ncfg_secret_expose(stored), ncfg_secret_length(stored)) == 0;
+	if (kept) {
+		explicit_bzero(kept, strlen(kept));
+		free(kept);
+	}
+	ncfg_secret_free(stored);
+	return same;
+}
+
+/*
  * A `login` access point's (10.954): hostapd's shared secret is still the one
  * its FreeRADIUS was given, and the certificate that FreeRADIUS read at start
  * is still the store's -- rotated in the store, it is a restart. Read, never
@@ -189,10 +223,9 @@ static int keys_current(const char *run_dir, const ncfg_access_point_t *point,
 static int login_current(const char *run_dir, const ncfg_access_point_t *point,
     const char *started, const ncfg_secret_resolver_t *secrets)
 {
-	char           path[NCFG_HOSTAPD_PATH_MAX];
-	char          *kept;
-	ncfg_secret_t *wanted;
-	int            same;
+	char  path[NCFG_HOSTAPD_PATH_MAX];
+	char *kept;
+	int   same;
 
 	if ((size_t)snprintf(path, sizeof(path), "%s/hostapd/%s.login-secret", run_dir,
 	        point->device) >= sizeof(path)) {
@@ -208,23 +241,10 @@ static int login_current(const char *run_dir, const ncfg_access_point_t *point,
 	if (!same) {
 		return 0;
 	}
-	if ((size_t)snprintf(path, sizeof(path), "%s/hostapd/%s.login/server.pem", run_dir,
-	        point->device) >= sizeof(path)) {
-		return -1;
-	}
-	wanted = ncfg_secret_resolve(secrets, &point->security.radius.certificate, NULL, NULL, 0);
-	if (!wanted) {
-		return -1;
-	}
-	kept = observe_read_generated(path);
-	same = kept && strlen(kept) == ncfg_secret_length(wanted) &&
-	    memcmp(kept, ncfg_secret_expose(wanted), ncfg_secret_length(wanted)) == 0;
-	if (kept) {
-		explicit_bzero(kept, strlen(kept));
-		free(kept);
-	}
-	ncfg_secret_free(wanted);
-	return same;
+	same = login_file_is(run_dir, point, "server.pem", &point->security.radius.certificate, secrets);
+	/* And who signs the devices' certificates (10.956), none being one. */
+	return same != 1 ? same : login_file_is(run_dir, point, "devices.pem",
+	    point->security.radius.client_ca, secrets);
 }
 
 /*

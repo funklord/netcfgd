@@ -1551,6 +1551,21 @@ static void access_point_cases(void)
 		check(ncfg_login_port("wlan0") == 18467u, "  on FreeRADIUS port 18467 for wlan0");
 		ncfg_document_free(document);
 	}
+	document = compiles("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\twifi { login {\n certificate = \"@secret:office-cert\"\n"
+	    " client_ca = \"@secret:office-ca\"\n } }\n}\n",
+	    "one taking devices' certificates as well compiles");
+	if (document) {
+		const ncfg_radius_config_t *login = &document->access_points[0].security.radius;
+
+		check(login->client_ca && login->client_ca->name &&
+		        strcmp(login->client_ca->name, "office-ca") == 0,
+		    "  who signs the devices' certificates a reference to the store (10.956)");
+		ncfg_document_free(document);
+	}
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n\twifi { login {\n "
+	    "certificate = \"@secret:c\"\n client_ca = \"/etc/ca.pem\" } }\n}\n", "@secret:",
+	    "  and a path to it is refused, which root would open");
 	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n\twifi { login { } }\n}\n",
 	    "needs `certificate", "a login with no certificate is refused");
 	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"

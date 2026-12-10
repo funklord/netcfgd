@@ -51,6 +51,10 @@ void ncfg_radius_free(ncfg_radius_config_t *radius)
 	free(radius->server);
 	free(radius->secret.name);
 	free(radius->certificate.name);
+	if (radius->client_ca) {
+		free(radius->client_ca->name);
+		free(radius->client_ca);
+	}
 	for (at = 0; at < radius->vlan_count; at++) {
 		free(radius->vlans[at].bridge);
 	}

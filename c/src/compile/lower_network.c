@@ -619,6 +619,22 @@ static void lower_login(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			}
 			free(login.certificate.name);
 			login.certificate = certificate;
+		} else if (strcmp(assignment->key, "client_ca") == 0) {
+			ncfg_secret_ref_t *ca = calloc(1, sizeof(*ca));
+
+			if (!ca || !ncfg_as_secret(ctx, assignment->value, ca)) {
+				if (!ca) {
+					ncfg_lower_oom(ctx);
+				}
+				free(ca);
+				broken = 1;
+				continue;
+			}
+			if (login.client_ca) {
+				free(login.client_ca->name);
+				free(login.client_ca);
+			}
+			login.client_ca = ca;
 		} else if (strcmp(assignment->key, "server") == 0 ||
 		    strcmp(assignment->key, "port") == 0 || strcmp(assignment->key, "secret") == 0) {
 			ncfg_diag(ctx, assignment->span,
@@ -628,7 +644,8 @@ static void lower_login(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			broken = 1;
 		} else {
 			ncfg_diag(ctx, assignment->span,
-			    "unknown login key `%s`: a `login` block has certificate and `vlan` blocks",
+			    "unknown login key `%s`: a `login` block has certificate, client_ca "
+			    "and `vlan` blocks",
 			    assignment->key);
 			broken = 1;
 		}

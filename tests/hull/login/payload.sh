@@ -19,6 +19,8 @@
 #   - with the right one it completes 802.1X, `ncfg wifi clients` names it
 #     `alice` -- the inner name, carried out of the tunnel -- and the login's
 #     `vlan=10` puts it in VLAN 10, which hostapd bridges into br-staff;
+#   - a device's own certificate logs its person in, with her name and VLAN,
+#     and one that is nobody's, another CA's, or taken away does not;
 #   - a second plan has nothing to do, and one after the certificate is
 #     rotated in the store names the restart;
 #   - a FreeRADIUS killed under a live hostapd is the access point down: the
@@ -84,6 +86,7 @@ access_point "office" {
 	wifi {
 		login {
 			certificate = "@secret:office-cert"
+			client_ca = "@secret:office-ca"
 			vlan "10" { bridge = "br-staff" }
 		}
 	}
@@ -143,6 +146,8 @@ cert() { # $1 the name the certificate carries, $2 the secret file
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=rig-ca \
 	-keyout "$work/ca.key" -out "$work/ca.pem" >/dev/null 2>&1
 cert radius.rig "$work/etc/secrets/office-cert"
+cp "$work/ca.pem" "$work/etc/secrets/office-ca"
+chmod 600 "$work/etc/secrets/office-ca"
 [ -s "$work/etc/secrets/office-cert" ] || say "  openssl made no server certificate"
 
 as_service "$build/ncfg" apply > "$work/apply.log" 2>&1
@@ -169,7 +174,7 @@ network={
 	ieee80211w=1
 	eap=TTLS
 	anonymous_identity="anonymous"
-	identity="alice"
+	identity="${sta_identity:-alice}"
 	password="$1"
 	phase2="auth=PAP"
 	ca_cert="$work/ca.pem"
@@ -222,6 +227,81 @@ station_gone
 "$build/ncfg" plan > "$work/plan-again.log" 2>&1
 again=$(grep -c '^nothing to do' "$work/plan-again.log")
 say "a second plan: $(grep -v '^netcfgd: \[observe\]' "$work/plan-again.log" | head -1)"
+# By a device's own certificate (10.956), FreeRADIUS checking who signed it and
+# fuzznet saying whose it is: erin's phone; one the same CA signed that is
+# nobody's; one of hers signed by a CA nobody named; and her phone once lost.
+device() { # $1 its name, $2 the CA's files
+	openssl req -newkey rsa:2048 -nodes -subj "/CN=$1" -keyout "$work/$1.key" \
+		-out "$work/$1.csr" >/dev/null 2>&1
+	openssl x509 -req -days 2 -in "$work/$1.csr" -CA "$work/$2.pem" -CAkey "$work/$2.key" \
+		-CAcreateserial -out "$work/$1.pem" >/dev/null 2>&1
+}
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=stranger-ca \
+	-keyout "$work/stranger.key" -out "$work/stranger.pem" >/dev/null 2>&1
+device erins-phone ca
+device found-phone ca
+device forged-phone stranger
+L add erin vlan=10 > /dev/null 2>&1
+L certificate add erin "$work/erins-phone.pem" "erin's phone" > "$work/certificate.log" 2>&1
+L certificate add erin "$work/forged-phone.pem" >> "$work/certificate.log" 2>&1
+presented() { # $1 the device whose certificate, $2 the log's name
+	cat > "$work/sta.conf" <<CONF
+ctrl_interface=$work/sta
+network={
+	ssid="office"
+	key_mgmt=WPA-EAP WPA-EAP-SHA256
+	ieee80211w=1
+	eap=TLS
+	identity="anonymous"
+	client_cert="$work/$1.pem"
+	private_key="$work/$1.key"
+	ca_cert="$work/ca.pem"
+}
+CONF
+	wpa_supplicant -B -P "$work/sta.pid" -i wlan1 -c "$work/sta.conf" -d -f "$work/sta-$2.log" \
+		>/dev/null 2>&1
+	n=0
+	until S status | grep -q '^wpa_state=COMPLETED' || [ "$n" -gt "$3" ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	S status | sed -n 's/^wpa_state=//p'
+}
+by_phone=$(presented erins-phone phone 300)
+n=0
+until "$build/ncfg" wifi clients wlan0 --json > "$work/clients-phone.json" 2>&1 &&
+    grep -q '"user":"erin"' "$work/clients-phone.json" || [ "$n" -gt 100 ]; do
+	sleep 0.1
+	n=$((n + 1))
+done
+phone_user=$(sed -n 's/.*"user":"\([^"]*\)".*/\1/p' "$work/clients-phone.json")
+phone_vlan=$(hostapd_cli -p "$work/run/hostapd" -i wlan0 all_sta 2>/dev/null | sed -n 's/^vlan_id=//p')
+station_gone
+say "by certificate, erin's phone: ${by_phone:-no state}, user ${phone_user:-none}, VLAN ${phone_vlan:-none}"
+found=$(presented found-phone found 100)
+found_failures=$(grep -c 'CTRL-EVENT-EAP-FAILURE' "$work/sta-found.log")
+station_gone
+say "  one the CA signed that is nobody's: ${found:-no state}, $found_failures EAP failure(s)"
+forged=$(presented forged-phone forged 100)
+forged_failures=$(grep -c 'CTRL-EVENT-EAP-FAILURE' "$work/sta-forged.log")
+station_gone
+say "  one kept as erin's that another CA signed: ${forged:-no state}, $forged_failures EAP failure(s)"
+L certificate remove "$(L certificate list 2>/dev/null | sed -n "s/^\([0-9a-f]*\) .*erin's phone\$/\1/p")" >> "$work/certificate.log" 2>&1
+lost=$(presented erins-phone lost 100)
+station_gone
+say "  erin's phone, taken from her: ${lost:-no state}"
+
+# A login with no VLAN, which nothing here had tried.
+L add frank > /dev/null 2>&1
+printf 'wonderland\n' | L password frank > /dev/null 2>&1
+sta_identity=frank
+station "wonderland" plain
+plain=$(S status | sed -n 's/^wpa_state=//p')
+plain_vlan=$(hostapd_cli -p "$work/run/hostapd" -i wlan0 all_sta 2>/dev/null | sed -n 's/^vlan_id=//p')
+sta_identity=alice
+station_gone
+say "a login with no VLAN: ${plain:-no state}, VLAN ${plain_vlan:-none}"
+
 # A certificate rotated in the store is a restart the plan names: FreeRADIUS
 # read the old one at start. Planned only.
 cp "$work/etc/secrets/office-cert" "$work/office-cert.old"
@@ -390,6 +470,15 @@ grep -q '"user":"alice"' "$work/clients.json" || { say "  the client list does n
 [ "$vlan_id" = 10 ] || { say "  the login's vlan=10 did not reach hostapd"; failed=1; }
 [ "$master" = br-staff ] || { say "  wlan0.10 is not in br-staff"; failed=1; }
 [ "$remove_rc" -eq 0 ] || { say "  ncfg login remove failed"; failed=1; }
+[ "$by_phone" = COMPLETED ] && [ "$phone_user" = erin ] && [ "$phone_vlan" = 10 ] ||
+	{ say "  a device's certificate did not log erin in"; failed=1; }
+[ "$found" != COMPLETED ] && [ "$found_failures" -ge 1 ] ||
+	{ say "  a certificate that is nobody's was let in, or never asked about"; failed=1; }
+[ "$forged" != COMPLETED ] && [ "$forged_failures" -ge 1 ] ||
+	{ say "  a certificate from another CA was let in"; failed=1; }
+[ "$lost" != COMPLETED ] || { say "  a certificate taken away was let in"; failed=1; }
+[ "$plain" = COMPLETED ] && [ -z "$plain_vlan" ] ||
+	{ say "  a login with no VLAN did not log in"; failed=1; }
 [ "$outlived" -eq 1 ] ||
 	{ say "  the access point did not survive the service being stopped and started"; failed=1; }
 [ "$back" = COMPLETED ] || { say "  a station that left could not come back"; failed=1; }
@@ -402,6 +491,7 @@ if [ "$failed" -ne 0 ]; then
 	sed 's/^/  plan: /' "$work/plan-again.log" | head -8 >> "$out"
 	grep -v '^netcfgd: \[observe\]' "$work/apply-died.log" 2>/dev/null | tail -6 |
 		sed 's/^/  apply after the kill: /' >> "$out"
+	cat "$work/certificate.log" | sed 's/^/  certificate: /' >> "$out"
 	tail -8 "$work/run/hostapd/wlan0.login/radius.log" 2>/dev/null | sed 's/^/  freeradius: /' >> "$out"
 	tail -4 "$work/run/hostapd/wlan0.login/start.log" 2>/dev/null | sed 's/^/  start: /' >> "$out"
 	grep -E 'EAP|CTRL-EVENT' "$work/sta-right.log" | tail -6 | sed 's/^/  sta: /' >> "$out"

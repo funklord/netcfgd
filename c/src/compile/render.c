@@ -1179,6 +1179,8 @@ static void refuse_nameless_security(ncfg_unrenderable_t *missing, const char *s
 		}
 		refuse_nameless_secret(missing, scope, owner, "a login `certificate`",
 		    &security->radius.certificate);
+		refuse_nameless_secret(missing, scope, owner, "a login `client_ca`",
+		    security->radius.client_ca);
 		break;
 	default:
 		break;

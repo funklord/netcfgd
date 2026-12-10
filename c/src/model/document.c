@@ -1224,6 +1224,9 @@ static const ncfg_type_t radius_security_type = TAGGED("radius access point", ra
 static const ncfg_field_t login_fields[] = {
 	{ .name = "certificate", .kind = NCFG_F_STRUCT, .flags = NCFG_FF_REQUIRED,
 	    .type = &secret_ref_type, .offset = offsetof(ncfg_radius_config_t, certificate) },
+	{ .name = "client_ca", .kind = NCFG_F_OPT_STRUCT, .type = &secret_ref_type,
+	    .element_size = sizeof(ncfg_secret_ref_t),
+	    .offset = offsetof(ncfg_radius_config_t, client_ca) },
 	{ .name = "vlans", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .type = &radius_vlan_type, .element_size = sizeof(ncfg_radius_vlan_t),
 	    .offset = offsetof(ncfg_radius_config_t, vlans),
