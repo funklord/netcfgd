@@ -95,7 +95,7 @@ L add dana vlan=30 > "$R/out" 2>&1 && L certificate add dana "$R/phone.pem" "dan
 	L certificate add dana "$R/laptop.pem" > "$R/out" 2>&1 && L certificate list > "$R/list" 2>&1 &&
 	grep -q "^$phone  login:dana  *dana's phone\$" "$R/list" && grep -q "^$laptop  login:dana  *-\$" "$R/list"
 check $? "two devices' certificates are dana's, by what sha256sum says of them"
-! L certificate add dana "$R/cut.pem" > "$R/out" 2>&1 && grep -q 'holds no PEM certificate' "$R/out"
+! L certificate add dana "$R/cut.pem" > "$R/out" 2>&1 && grep -q 'holds no certificate' "$R/out"
 check $? "  one cut short is refused"
 mkdir -p "$R/tls" && cp "$R/phone.pem" "$R/laptop.pem" "$R/tls"
 radius() { NCFG_RUN_DIR="$R/run" CALLING_STATION_ID='"02-00-00-00-01-0A"' timeout 10 "$C" login radius "$@"; }

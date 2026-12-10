@@ -280,6 +280,13 @@ struct ncfg_login_row {
 	static bool principal_for(const QString &typed, QString *out);
 };
 
+/* A device's certificate, which logs its person in with no password (10.956). */
+struct ncfg_login_device_row {
+	QString principal;
+	QString print; /* its SHA-256, 64 digits: what fuzznet knows it by */
+	QString label; /* which device, or empty */
+};
+
 /*
  * One station associated with an access point netcfgd runs (project.md
  * 10.603): who, from the lease netcfgd's own DHCP server gave it where it gave
@@ -1506,6 +1513,11 @@ public:
 	bool login_save(const ncfg_login_row &login, QString *error);
 	bool login_password(const QString &principal, const QString &password, QString *error);
 	bool login_remove(const QString &principal, QString *error);
+	/* Everybody's, and whose the certificate in `file` is from now on. */
+	bool login_devices(QList<ncfg_login_device_row> *out, QString *error);
+	bool login_device_add(const QString &principal, const QString &file, const QString &label,
+	    QString *error);
+	bool login_device_remove(const QString &print, QString *error);
 	/* The routing rules the configuration declares -- what was asked for,
 	 * rather than what the kernel currently has, which is drift's question. */
 	bool rules(QList<ncfg_rule_row> *out, QString *error);

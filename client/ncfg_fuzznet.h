@@ -389,9 +389,9 @@ typedef struct {
 } ncfg_login_certificate_t;
 
 /*
- * The first certificate in `pem`, as the bytes it is: what fuzznet knows one
- * by is their SHA-256, the caller's to take. Its length, or 0 for text holding
- * none or one past `cap`. **Nothing in it is read**: who signed it and until
+ * The first certificate in `pem`, as the bytes it is, which `pem` may be
+ * already: what fuzznet knows one by is their SHA-256, the caller's to take.
+ * Its length, or 0 for a file holding none or one past `cap`. **Nothing in it is read**: who signed it and until
  * when it is good are for whoever ends the TLS (0016).
  */
 size_t ncfg_login_certificate_der(const char *pem, size_t length, unsigned char *out, size_t cap);

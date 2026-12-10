@@ -7101,8 +7101,10 @@ longer removes the password itself.
 Measured in `hull-login`: a known phone in, as its person, in her VLAN; one
 the same CA signed that is nobody's, one recorded but signed by another CA,
 and one taken away, all refused. Also a login with no VLAN, which no rig had
-tried. The window has the CA's field; saying whose a certificate is from the
-window is not built.
+tried. The window has the CA's field, and *logins*, *devices...* adds a
+person's certificates from a file and takes one away. A file may be PEM or the
+bare DER Windows saves, here and in `ncfg login certificate add`. A login may
+be added there with no password now, since a certificate is enough.
 
 ## 10.955 An access point is stopped when its socket is gone
 

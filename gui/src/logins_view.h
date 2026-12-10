@@ -54,6 +54,40 @@ private:
 	QString          done;
 };
 
+/*
+ * One person's devices that log in by certificate (10.956): which, one more
+ * from a file, one fewer. Each is in force as it is pressed, so this has a
+ * close and no save.
+ */
+class ncfg_login_devices_dialog : public QDialog {
+	Q_OBJECT
+
+public:
+	ncfg_login_devices_dialog(ncfg_connection *connection, const ncfg_login_row &login,
+	    QWidget *parent = nullptr);
+
+	/* What was done last, for the status line; empty until something was. */
+	QString outcome() const;
+
+public slots:
+	void refresh();
+	void add_device();
+
+private slots:
+	void choose_file();
+	void remove_selected();
+
+private:
+	ncfg_connection              *connection;
+	ncfg_login_row                login;
+	ncfg_table_view              *table;
+	QLineEdit                    *file;
+	QLineEdit                    *label;
+	QPushButton                  *remove_button;
+	QList<ncfg_login_device_row>  shown;
+	QString                       done;
+};
+
 class ncfg_logins_view : public QWidget {
 	Q_OBJECT
 
@@ -69,6 +103,7 @@ signals:
 private slots:
 	void add();
 	void change_selected();
+	void devices_selected();
 	void remove_selected();
 
 private:
@@ -78,6 +113,7 @@ private:
 	ncfg_table_view       *table;
 	QPushButton           *add_button;
 	QPushButton           *change_button;
+	QPushButton           *devices_button;
 	QPushButton           *remove_button;
 	QList<ncfg_login_row>  shown;
 };

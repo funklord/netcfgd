@@ -20,6 +20,7 @@ extern "C" {
 }
 
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -77,6 +78,52 @@ static bool admitted(const char *who, const char *password)
 
 	return ncfg_login_decide(node.constData(), who, password, &verdict, why, sizeof(why)) &&
 	    verdict.admit;
+}
+
+static QStringList devices()
+{
+	ncfg_login_certificate_t *found = nullptr;
+	size_t                    count = 0;
+	char                      why[256] = "";
+	QStringList               all;
+
+	if (!ncfg_login_certificate_list(node.constData(), &found, &count, why, sizeof(why))) {
+		return QStringList(QStringLiteral("unread: ") + QString::fromUtf8(why));
+	}
+	for (size_t at = 0; at < count; at++) {
+		all << QStringLiteral("%1 %2 %3").arg(QString::fromUtf8(found[at].principal),
+		    QString::fromUtf8(found[at].label), QString::fromUtf8(found[at].print));
+	}
+	free(found);
+	return all;
+}
+
+static bool admitted_by(const QString &print)
+{
+	ncfg_login_verdict_t verdict;
+	char                 why[256];
+
+	return ncfg_login_decide_certificate(node.constData(), print.toUtf8().constData(), &verdict,
+	           why, sizeof(why)) && verdict.admit;
+}
+
+static void write(const QString &path, const QByteArray &bytes)
+{
+	QFile file(path);
+
+	check(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(), "  a file", path);
+}
+
+static QString print_of(const QByteArray &der)
+{
+	return QString::fromLatin1(QCryptographicHash::hash(der, QCryptographicHash::Sha256).toHex());
+}
+
+static void add_device(QWidget *dialog, const QString &file, const QString &label)
+{
+	dialog->findChild<QLineEdit *>(QStringLiteral("device_file"))->setText(file);
+	dialog->findChild<QLineEdit *>(QStringLiteral("device_label"))->setText(label);
+	dialog->findChild<QPushButton *>(QStringLiteral("device_add"))->click();
 }
 
 /* Press `button`, whose modal `act` is handed. */
@@ -176,7 +223,7 @@ int main(int argc, char **argv)
 		auto *table = view.findChild<QTableWidget *>();
 		check(table->rowCount() == 1 && table->item(0, 0)->text() == QStringLiteral("bob") &&
 		        table->item(0, 1)->text() == QStringLiteral("20") &&
-		        table->item(0, 2)->text() == QStringLiteral("zone=lab"),
+		        table->item(0, 3)->text() == QStringLiteral("zone=lab"),
 		    "the login there is, its VLAN apart from the rest", said);
 
 		with_modal(&view, "login_add",
@@ -205,6 +252,75 @@ int main(int argc, char **argv)
 		    [](QWidget *dialog) { fill(dialog, QString(), 30, QString()); });
 		check(kept().contains(QStringLiteral("login:bob[zone=lab vlan=30]")),
 		    "changing a VLAN keeps the attribute beside it", kept());
+
+		/* What these hold does not matter to fuzznet, which reads no X.509. */
+		const QByteArray phone("the phone, der");
+		QByteArray       laptop("\x30\x82\x00\x00\x30", 5);
+		laptop += QByteArray(300, 'l');
+		laptop[2] = static_cast<char>((laptop.size() - 4) >> 8);
+		laptop[3] = static_cast<char>((laptop.size() - 4) & 0xff);
+		const QString pem = work.path() + QStringLiteral("/phone.pem");
+		const QString der = work.path() + QStringLiteral("/laptop.cer");
+		const QString key = work.path() + QStringLiteral("/key.pem");
+		write(pem, "-----BEGIN CERTIFICATE-----\n" + phone.toBase64() +
+		        "\n-----END CERTIFICATE-----\n");
+		write(der, laptop);
+		write(key, "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n");
+		const QString phone_print = print_of(phone);
+		const QString laptop_print = print_of(laptop);
+
+		choose(&view, QStringLiteral("alice"));
+		with_modal(&view, "login_devices", [&](QWidget *dialog) {
+			add_device(dialog, key, QStringLiteral("phone"));
+			const QString note =
+			    dialog->findChild<QLabel *>(QStringLiteral("devices_note"))->text();
+			check(devices().isEmpty() && note.contains(QStringLiteral("no certificate")),
+			    "a file with no certificate in it is refused, saying so", note);
+			add_device(dialog, pem, QStringLiteral("phone"));
+			add_device(dialog, der, QString());
+			dialog->close();
+		});
+		check(devices().contains(QStringLiteral("login:alice phone ") + phone_print) &&
+		        devices().contains(QStringLiteral("login:alice  ") + laptop_print),
+		    "a device is added from PEM and from DER, by its SHA-256",
+		    devices().join(QLatin1Char('|')));
+		check(admitted_by(phone_print) && admitted_by(laptop_print), "  and logs in by it");
+		check(table->item(0, 2)->text() == QStringLiteral("2") && table->item(1, 2)->text().isEmpty(),
+		    "  and the table counts them, beside whose they are", table->item(0, 2)->text());
+
+		choose(&view, QStringLiteral("bob"));
+		with_modal(&view, "login_devices", [](QWidget *dialog) {
+			check(dialog->findChild<QTableWidget *>()->rowCount() == 0,
+			    "  and they are not offered as somebody else's");
+			dialog->close();
+		});
+
+		choose(&view, QStringLiteral("alice"));
+		with_modal(&view, "login_devices", [&](QWidget *dialog) {
+			auto *list = dialog->findChild<QTableWidget *>();
+			for (int row = 0; row < list->rowCount(); row++) {
+				if (list->item(row, 0)->text() == QStringLiteral("phone")) {
+					list->selectRow(row);
+				}
+			}
+			with_modal(dialog, "device_remove", [](QWidget *box) {
+				qobject_cast<QMessageBox *>(box)->button(QMessageBox::Yes)->click();
+			});
+			dialog->close();
+		});
+		check(!admitted_by(phone_print) && admitted_by(laptop_print) &&
+		        admitted("login:alice", "wonder land"),
+		    "a lost device is removed alone", devices().join(QLatin1Char('|')));
+
+		with_modal(&view, "login_add",
+		    [](QWidget *dialog) { fill(dialog, QStringLiteral("carol"), 0, QString()); });
+		check(kept().contains(QStringLiteral("login:carol[]")) &&
+		        said.contains(QStringLiteral("once a device")),
+		    "somebody may be added with no password, for a certificate", said);
+		choose(&view, QStringLiteral("carol"));
+		with_modal(&view, "login_remove", [](QWidget *box) {
+			qobject_cast<QMessageBox *>(box)->button(QMessageBox::Yes)->click();
+		});
 
 		choose(&view, QStringLiteral("alice"));
 		with_modal(&view, "login_remove", [](QWidget *box) {

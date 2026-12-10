@@ -1958,6 +1958,15 @@ size_t ncfg_login_certificate_der(const char *pem, size_t length, unsigned char 
 		}
 	}
 	if ((size_t)(end - at) < sizeof(begin) - 1u) {
+		/* The bytes themselves, as Windows saves one: a SEQUENCE as long as
+		 * the file holding another first, where a PKCS#12 holds a number. */
+		const unsigned char *raw = (const unsigned char *)pem;
+
+		if (length > 5u && length <= cap && raw[0] == 0x30u && raw[1] == 0x82u &&
+		    ((size_t)raw[2] << 8 | raw[3]) + 4u == length && raw[4] == 0x30u) {
+			memcpy(out, raw, length);
+			return length;
+		}
 		return 0;
 	}
 	for (at += sizeof(begin) - 1u; at < end && *at != '-' && *at != '='; at++) {

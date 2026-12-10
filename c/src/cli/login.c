@@ -243,8 +243,8 @@ static int print_of(const char *path, char out[NCFG_LOGIN_PRINT_TEXT], char *err
 	(void)fclose(file);
 	length = ncfg_login_certificate_der(text, length, der, sizeof(der));
 	if (!length) {
-		ncfg_error_set(err, err_size, "`%.*s` holds no PEM certificate (a `BEGIN CERTIFICATE` "
-		    "block, at most 16 KiB in)", (int)NCFG_CLI_TEXT_MAX, path);
+		ncfg_error_set(err, err_size, "`%.*s` holds no certificate: PEM (a `BEGIN CERTIFICATE` "
+		    "block) or DER, at most 16 KiB", (int)NCFG_CLI_TEXT_MAX, path);
 		return 0;
 	}
 	ncfg_sha256_hex(der, length, out);

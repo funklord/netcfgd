@@ -13,6 +13,9 @@ extern "C" {
 #include "ncfg_fuzznet.h"
 }
 
+#include <QCryptographicHash>
+#include <QFile>
+
 #include <cstring>
 
 namespace {
@@ -1275,6 +1278,72 @@ bool ncfg_connection::login_remove(const QString &principal, QString *error)
 	return login_socket(path, node_key, &socket, error) &&
 	    login_said(ncfg_login_remove(socket.constData(), principal.toUtf8().constData(), message,
 	                   sizeof(message)), message, error);
+}
+
+bool ncfg_connection::login_devices(QList<ncfg_login_device_row> *out, QString *error)
+{
+	QByteArray                socket;
+	ncfg_login_certificate_t *found = nullptr;
+	size_t                    count = 0;
+	char                      message[NCFG_ERROR_MAX] = "";
+
+	out->clear();
+	if (!login_socket(path, node_key, &socket, error) ||
+	    !login_said(ncfg_login_certificate_list(socket.constData(), &found, &count, message,
+	                    sizeof(message)), message, error)) {
+		return false;
+	}
+	for (size_t at = 0; at < count; at++) {
+		ncfg_login_device_row row;
+
+		row.principal = QString::fromUtf8(found[at].principal);
+		row.print = QString::fromUtf8(found[at].print);
+		row.label = QString::fromUtf8(found[at].label);
+		*out << row;
+	}
+	free(found);
+	return true;
+}
+
+bool ncfg_connection::login_device_add(const QString &principal, const QString &file,
+    const QString &label, QString *error)
+{
+	static const int most = 16384; /* as `ncfg login certificate add` reads */
+	QByteArray       socket;
+	QByteArray       der(most, '\0');
+	QFile            source(file);
+	char             message[NCFG_ERROR_MAX] = "";
+
+	if (!login_socket(path, node_key, &socket, error)) {
+		return false;
+	}
+	if (!source.open(QIODevice::ReadOnly)) {
+		return login_said(0, qPrintable(QStringLiteral("cannot read %1: %2")
+		                                    .arg(file, source.errorString())), error);
+	}
+	const QByteArray text = source.read(most);
+	const size_t     length = ncfg_login_certificate_der(text.constData(),
+	        static_cast<size_t>(text.size()), reinterpret_cast<unsigned char *>(der.data()),
+	        static_cast<size_t>(der.size()));
+	if (!length) {
+		return login_said(0, "that file holds no certificate: it takes the device's own, as PEM "
+		                     "(a `BEGIN CERTIFICATE` block) or DER, and not a .p12", error);
+	}
+	der.truncate(static_cast<int>(length));
+	const QByteArray print = QCryptographicHash::hash(der, QCryptographicHash::Sha256).toHex();
+	return login_said(ncfg_login_certificate_set(socket.constData(),
+	                      principal.toUtf8().constData(), print.constData(),
+	                      label.toUtf8().constData(), message, sizeof(message)), message, error);
+}
+
+bool ncfg_connection::login_device_remove(const QString &print, QString *error)
+{
+	QByteArray socket;
+	char       message[NCFG_ERROR_MAX] = "";
+
+	return login_socket(path, node_key, &socket, error) &&
+	    login_said(ncfg_login_certificate_remove(socket.constData(), print.toUtf8().constData(),
+	                   message, sizeof(message)), message, error);
 }
 
 bool ncfg_connection::stations(const QString &interface, QList<ncfg_station_row> *out,
