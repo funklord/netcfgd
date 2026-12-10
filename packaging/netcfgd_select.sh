@@ -164,6 +164,28 @@ run() {
 
 say() { echo "$me: $*"; }
 
+# The IPv4 default routes that lead somewhere, one a line.
+#
+# **Not one by way of an address the machine made up.** A client that got no
+# answer takes one from 169.254/16 and, dhcpcd and ConnMan both, a default
+# route with it: a switch that had lost the network read that as success and
+# stayed (project.md 10.966). dhcpcd writes the address into the route;
+# ConnMan does not, so such a route's device is asked.
+real_defaults() {
+	ip -4 route show default 2>/dev/null | while read -r route; do
+		case "$route" in
+		*' src 169.254.'*) continue ;;
+		*' via '*)
+			echo "$route"
+			continue
+			;;
+		esac
+		device=$(echo "$route" | sed -n 's/.*dev \([^ ]*\).*/\1/p')
+		# A link to one other machine is its own way out, address or no.
+		ip -4 -o addr show dev "$device" 2>/dev/null | grep -q 'inet 169\.254\.' || echo "$route"
+	done
+}
+
 # Is this machine on a network?
 #
 # **A default route and nothing else.** It is what was missing during the
@@ -175,23 +197,7 @@ say() { echo "$me: $*"; }
 # the machine is offline is worse than no check.
 machine_is_online() {
 	command -v ip >/dev/null 2>&1 || return 0
-	# **Not one by way of an address the machine made up.** A client that got
-	# no answer takes one from 169.254/16 and, dhcpcd and ConnMan both, a
-	# default route with it: a switch that had lost the network read that as
-	# success and stayed (project.md 10.966). dhcpcd writes the address into
-	# the route; ConnMan does not, so such a route's device is asked.
-	ip -4 route show default 2>/dev/null | while read -r route; do
-		case "$route" in
-		*' src 169.254.'*) continue ;;
-		*' via '*)
-			echo "$route"
-			break
-			;;
-		esac
-		device=$(echo "$route" | sed -n 's/.*dev \([^ ]*\).*/\1/p')
-		# A link to one other machine is its own way out, address or no.
-		ip -4 -o addr show dev "$device" 2>/dev/null | grep -q 'inet 169\.254\.' || echo "$route"
-	done | grep -q . && return 0
+	real_defaults | grep -q . && return 0
 	ip -6 route show default 2>/dev/null | grep -q . && return 0
 	return 1
 }
@@ -237,16 +243,37 @@ release_from_ifupdown() {
 	done
 }
 
-# After such a switch the old client's default route is still there, and it is
-# what `confirm_online` would see -- so wait for the one netcfgd's own client
-# brings, and then take the old one away: it has no metric and would win over
-# every choice netcfgd makes later. 1 where a client of netcfgd's got nothing.
-settle_kept_up() {
+# What the manager before left, which a check for *a* default route reads as
+# success. ifupdown's is left on purpose by `--keep-up`; NetworkManager and
+# networkd leave theirs by themselves when they stop -- address, route and
+# lease -- so a netcfgd.conf that configured nothing passed, and the machine
+# went off the network when that lease ran out (project.md 10.967).
+#
+# So: where netcfgd runs a DHCP client on a device that had a default route,
+# wait for the route that client brings, and take the old one away, and the old
+# leased address if it is another. And a default route by a device that
+# netcfgd.conf does not name is nobody's. 1 where the network is not netcfgd's.
+before_routes=
+before_leased=
+note_before() {
+	before_routes=$(ip -4 route show default 2>/dev/null | sed 's/ linkdown//; s/ onlink//; s/ *$//')
+	before_leased=$(ip -4 -o addr show scope global dynamic 2>/dev/null | awk '{ print $2, $4 }')
+}
+is_old_route() { printf '%s\n' "$before_routes" | grep -qxF -- "$1"; }
+new_route_on() { # $1 device: the default route there that was not before
+	ip -4 route show default dev "$1" 2>/dev/null | sed 's/ linkdown//; s/ onlink//; s/ *$//' |
+		while read -r one; do
+			# `show dev X` leaves the device out of what it prints.
+			whole=$(echo "$one" | sed "s/^\(default\( via [^ ]*\)\?\)/\1 dev $1/")
+			is_old_route "$whole" || { echo "$one"; break; }
+		done
+}
+settle() {
 	[ "$patience" -gt 0 ] || return 0
-	for device in $(ip -4 route show default proto boot 2>/dev/null |
-		sed -n 's/.* dev \([^ ]*\).*/\1/p' | sort -u); do
+	for device in $(echo "$before_routes" | sed -n 's/.* dev \([^ ]*\).*/\1/p' | sort -u); do
+		[ -e "/sys/class/net/$device" ] || continue
 		# netcfgd starts in the background, so its client may not be there
-		# yet; one that never is means the address here is a fixed one.
+		# yet; one that never is means a fixed address, or none asked for.
 		waited=0
 		while [ ! -L "/run/netcfgd/dhcpcd/$device-4.conf" ] && [ "$waited" -lt 8 ]; do
 			sleep 1
@@ -254,7 +281,7 @@ settle_kept_up() {
 		done
 		[ -L "/run/netcfgd/dhcpcd/$device-4.conf" ] || continue
 		waited=0
-		while [ -z "$(ip -4 route show default dev "$device" proto dhcp 2>/dev/null)" ]; do
+		while [ -z "$(new_route_on "$device")" ]; do
 			if [ "$waited" -ge "$patience" ]; then
 				say "netcfgd's DHCP client got no lease on $device in ${patience}s"
 				return 1
@@ -262,8 +289,35 @@ settle_kept_up() {
 			sleep 1
 			waited=$((waited + 1))
 		done
-		run ip -4 route del default dev "$device" proto boot
+		source=$(new_route_on "$device" | sed -n 's/.* src \([^ ]*\).*/\1/p')
+		# **Only one that is still there, and named whole.** `ip route del`
+		# takes the first route that has what it is told, so the old client's
+		# bare `default via X dev Y`, gone already with the client, took
+		# netcfgd's new one instead.
+		ip -4 route show default 2>/dev/null | sed 's/ linkdown//; s/ onlink//; s/ *$//' |
+			grep " dev $device\( \|$\)" | while read -r old; do
+			is_old_route "$old" || continue
+			case "$old" in *' proto '*) ;; *) old="$old proto boot" ;; esac
+			case "$old" in *' metric '*) ;; *) old="$old metric 0" ;; esac
+			# shellcheck disable=SC2086 # the route's own words, one by one.
+			run ip -4 route del $old
+		done
+		printf '%s\n' "$before_leased" | while read -r on cidr; do
+			if [ "$on" = "$device" ] && [ -n "$source" ] && [ "${cidr%/*}" != "$source" ]; then
+				run ip addr del "$cidr" dev "$device"
+			fi
+		done
 	done
+	for device in $(real_defaults | sed -n 's/.* dev \([^ ]*\).*/\1/p' | sort -u); do
+		[ -e "/run/netcfgd/desired/$device.json" ] && return 0
+		stray=$device
+	done
+	if [ -n "${stray:-}" ]; then
+		say "the default route is by $stray, which the configuration does not name: it is"
+		say "  what ran before left there, and goes when its lease does"
+		return 1
+	fi
+	return 0
 }
 
 # The fixed addresses the configuration has and the machine had already are
@@ -1086,6 +1140,8 @@ bring_up() {
 			run systemctl unmask "$unit"
 		done
 		primary=$(unit_of "$manager" | cut -d' ' -f1)
+		# Its unit binds this and fails without it (project.md 10.967).
+		if [ "$manager" = netcfgd ]; then run mkdir -p -m 0700 /root/.local/share/fuzznet; fi
 		run systemctl enable "$primary"
 		run systemctl start "$primary"
 		# **The wait-online helper is enabled and not started**, and that is
@@ -1374,6 +1430,7 @@ none)
 
 	# 1. The rival managers. Only these are masked, because only these
 	#    compete for the interfaces.
+	if [ "$target" = netcfgd ] && command -v ip >/dev/null 2>&1; then note_before; fi
 	if [ "$target" = netcfgd ] && [ -z "$keep_up" ] && network_mounted; then
 		say "a network filesystem is mounted, so ifupdown does not take the interfaces down"
 		keep_up=yes
@@ -1459,9 +1516,9 @@ none)
 		exit 0
 	fi
 	settled=yes
-	if [ "$target" = netcfgd ] && [ -n "$keep_up" ]; then
-		settle_kept_up || settled=
-		claim_addresses
+	if [ "$target" = netcfgd ] && ! procd_runs; then
+		settle || settled=
+		if [ -n "$keep_up" ]; then claim_addresses; fi
 	fi
 	if [ -n "$settled" ] && confirm_online "$target"; then
 		say "$target is now this machine's network daemon"

@@ -12,32 +12,14 @@ HULL=$1
 here=tests/hull/home
 v=$here/verdict
 [ -d "$v" ] || { echo "home: run this from the repository's root"; exit 1; }
-deb=$(ls dist/netcfgd_*_amd64.deb 2>/dev/null | head -1)
-[ -n "$deb" ] || { echo "home: no package to install; run \`make deb\` first"; exit 1; }
-
 # One at a time: two runs share the machines' names and the verdicts.
 if "$HULL" ps 2>/dev/null | grep -qE '^(nas|backup|ml350) .* running'; then
 	echo "home: these machines run already; end them with: touch $v/stop"
 	exit 1
 fi
 
-# The package as built, with this tree's scripts and daemon in it: what is
-# under test is what somebody would install today, and a full package build
-# is minutes.
-work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-home.XXXXXX") || exit 1
-trap 'touch "${v:?}/stop"; rm -rf "${work:?}"' EXIT INT TERM
-dpkg-deb -R "$deb" "$work/pkg" || exit 1
-install -m 0755 packaging/netcfgd_select.sh "$work/pkg/usr/sbin/netcfgd_select.sh"
-install -m 0755 packaging/hooks/dhcpcd-hook "$work/pkg/usr/libexec/netcfgd/dhcpcd-hook"
-install -m 0755 packaging/sysvinit/netcfgd "$work/pkg/etc/init.d/netcfgd"
-install -m 0755 packaging/sysvinit/netcfgd-wait-online "$work/pkg/etc/init.d/netcfgd-wait-online"
-install -m 0755 c/netcfgd "$work/pkg/usr/sbin/netcfgd"
-for script in postinst prerm postrm; do
-	grep -v '^#DEBHELPER#$' "debian/$script" > "$work/pkg/DEBIAN/$script"
-	chmod 755 "$work/pkg/DEBIAN/$script"
-done
-cp debian/netcfgd.triggers "$work/pkg/DEBIAN/triggers"
-dpkg-deb --root-owner-group -b "$work/pkg" "$v/netcfgd.deb" > /dev/null || exit 1
+trap 'touch "${v:?}/stop"' EXIT INT TERM
+sh tests/hull/package.sh "$v/netcfgd.deb" || exit 1
 
 images=$($HULL images 2>/dev/null)
 for box in nas backup ml350; do

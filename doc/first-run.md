@@ -9,16 +9,18 @@ ifupdown, ConnMan, NetworkManager or systemd-networkd now:
 sudo apt install ./netcfgd_0.1_amd64.deb
 ```
 
-With no `/etc/netcfgd/netcfgd.conf` there, it writes one from what the machine
+With no configuration in `/etc/netcfgd`, it writes one from what the machine
 runs now -- addresses and leases, bridges, bonds and VLANs, frame sizes, the
-nameservers -- and takes the network over as it stands. A fixed address, a
+nameservers -- as one file for each link in `/etc/netcfgd/conf.d`, which the
+window and `ncfg config` change too, and takes the network over as it stands. A fixed address, a
 storage net and a mounted NAS stay up meanwhile. Where the machine has no
 default route 30 seconds later, it goes back to what ran before by itself.
 
 Then, in this order:
 
 ```
-cat /etc/netcfgd/netcfgd.conf     # what it wrote; its end says what it left out
+cat /etc/netcfgd/netcfgd.conf     # what it left out, and why
+cat /etc/netcfgd/conf.d/*.conf    # what it wrote
 ncfg plan                         # says `nothing to do`
 sudo netcfgd_select.sh back       # if you want the old way back, at any time
 ```
@@ -33,11 +35,11 @@ or firewalld go on as they were; netcfgd adds none of its own until
 **Change it like this**, so that a mistake made over ssh comes back by itself:
 
 ```
-sudo editor /etc/netcfgd/netcfgd.conf
+echo 'global { confirm = 60 }' | sudo tee /etc/netcfgd/conf.d/50-confirm.conf
+sudo editor /etc/netcfgd/conf.d/interface-eth0.conf
 ```
 
-with `global { confirm = 60 }` in it: netcfgd applies the file when you save
-it, and undoes that after 60 seconds unless you say `ncfg confirm`. A file that
+netcfgd applies the file when you save it, and undoes that after 60 seconds unless you say `ncfg confirm`. A file that
 does not compile changes nothing, and `ncfg plan` names the line.
 
 **To see and change one machine from another**, join them once. On the machine to

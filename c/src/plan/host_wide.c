@@ -307,6 +307,18 @@ static void warn_empty_delivery(ncfg_builder_t *builder)
 			break;
 		}
 	}
+	/* A lease on its way is the ordinary state of a machine that has just
+	 * started, and nothing in the configuration is missing then. */
+	for (i = 0; at == 0u && i < builder->desired->interface_count; i++) {
+		const ncfg_interface_t *interface = &builder->desired->interfaces[i];
+
+		if (interface->dns && interface->dns->server_count == 0u) {
+			ncfg_plan_warnf(builder->plan, interface->name,
+			    "no nameserver yet: %s is to bring one with its lease, and none has come. "
+			    "The resolver file is left as it is until then", interface->name);
+			return;
+		}
+	}
 	if (at == 0u) {
 		ncfg_plan_warn(builder->plan, NULL,
 		    "the DNS delivery has no servers in it, so it would write a resolver file "

@@ -100,7 +100,10 @@ waitfor "[ -f $v/today-nas ] && [ -f $v/today-backup ] && [ -f $v/today-ml350 ]"
 apt-get install -y /debs/*.deb "$v/netcfgd.deb" > "$v/$box-install.log" 2>&1
 check "install: it says the network is its own now" \
 	"$(grep -c "netcfgd is now this machine's network daemon" "$v/$box-install.log")" 1
-cp /etc/netcfgd/netcfgd.conf "$v/$box-netcfgd.conf"
+check "install: the window may change what it wrote: a file of eth0's own" \
+	"$(ls /etc/netcfgd/conf.d/interface-eth0.conf)" /etc/netcfgd/conf.d/interface-eth0.conf
+cp -a /etc/netcfgd/conf.d /root/good.d
+cat /etc/netcfgd/netcfgd.conf /etc/netcfgd/conf.d/*.conf > "$v/$box-netcfgd.conf"
 the_box_works install
 netcfgd_runs_it install
 check "install: the old client's route is gone" "$(ip -4 route show default proto boot | wc -l)" 0
@@ -122,14 +125,16 @@ check "back: no netcfgd" "$(pgrep -xc netcfgd)" 0
 check "back: what started at boot before does again" "$(starts_at_boot)" "$before"
 
 # ---- A configuration that loses the network, made by hand.
-printf 'interface eth1 {\n\tconfig = "dhcp"\n}\n' > /etc/netcfgd/netcfgd.conf
+rm -f /etc/netcfgd/conf.d/*.conf
+printf 'interface eth1 {\n\tconfig = "dhcp"\n}\n' > /etc/netcfgd/conf.d/interface-eth1.conf
 netcfgd_select.sh netcfgd --wait-online=15 > "$v/$box-bad.log" 2>&1
 check "a bad configuration: it answers 1" "$?" 1
 the_box_works "a bad configuration, after going back by itself"
 check "a bad configuration: what starts at boot" "$(starts_at_boot)" "$before"
 
 # ---- And the good one again.
-cp "$v/$box-netcfgd.conf" /etc/netcfgd/netcfgd.conf
+rm -f /etc/netcfgd/conf.d/interface-eth1.conf
+cp /root/good.d/*.conf /etc/netcfgd/conf.d/
 netcfgd_select.sh netcfgd > "$v/$box-again.log" 2>&1
 check "again: it answers 0" "$?" 0
 the_box_works again

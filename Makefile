@@ -587,6 +587,9 @@ install-systemd:
 		$(DESTDIR)/usr/lib/systemd/system/netcfgd.service
 	install -m 0644 packaging/systemd/netcfgd-wait-online.service \
 		$(DESTDIR)/usr/lib/systemd/system/netcfgd-wait-online.service
+	install -d $(DESTDIR)/usr/lib/tmpfiles.d
+	install -m 0644 packaging/systemd/netcfgd.tmpfiles \
+		$(DESTDIR)/usr/lib/tmpfiles.d/netcfgd.conf
 	@echo "install-systemd: netcfgd.service installed, not enabled"
 	@echo "install-systemd:   and netcfgd-wait-online.service, which the"
 	@echo "install-systemd:   selector enables: network-online.target means"
@@ -2781,6 +2784,25 @@ hull-takeover-openrc:
 hull-home: c-build-for-home
 	@sh tests/hull/home/run.sh $(HULL)
 
+# The same takeover where systemd runs (10.967): from NetworkManager and from
+# systemd-networkd, back, through a configuration that loses the network, and
+# the package removed.
+hull-systemd-takeover: c-build-for-home
+	@if ! $(HULL) images 2>/dev/null | grep -q 'netcfgd/takeover-systemd'; then \
+		timeout -k 30 $(HULL_TIMEOUT) $(HULL) build -f tests/hull/systemd-takeover/hull.conf netcfgd/takeover-systemd; \
+	fi
+	@sh tests/hull/package.sh tests/hull/systemd-takeover/verdict/netcfgd.deb
+	@rm -f tests/hull/systemd-takeover/verdict/desk tests/hull/systemd-takeover/verdict/server
+	@timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f tests/hull/systemd-takeover/hull.conf || true
+	@bad=0; \
+	for box in desk server; do \
+		if [ ! -f tests/hull/systemd-takeover/verdict/$$box ]; then \
+			echo "systemd-takeover: $$box left no verdict"; bad=1; continue; \
+		fi; \
+		sed "s/^/systemd-takeover: $$box: /" tests/hull/systemd-takeover/verdict/$$box; \
+		grep -q '^VERDICT ok' tests/hull/systemd-takeover/verdict/$$box || bad=1; \
+	done; exit $$bad
+
 # The same machines as they run today, left up for an hour to try it by hand.
 hull-home-hands-on: c-build-for-home
 	@sh tests/hull/home/run.sh $(HULL) hands-on
@@ -3384,7 +3406,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-rescue hull-takeover hull-takeover-openrc hull-home hull-home-hands-on hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-rescue hull-takeover hull-takeover-openrc hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one
@@ -3596,6 +3618,7 @@ live:
 	@# machine that has none. Bare, because it makes its own mount namespace
 	@# to put a tmpfs over /run.
 	@NCFG_LIVE=1 timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/select.sh
+	@NCFG_LIVE=1 timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/select_settle.sh
 	@# The other daemon-driven hook: a roam is wpa_supplicant's decision and
 	@# reaches netcfgd on its event socket, so no apply can exercise it.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/roam.sh"
@@ -4202,6 +4225,7 @@ uninstall:
 	rm -f $(DESTDIR)/usr/lib/systemd/system/netcfgd-modem-at@.service
 	rm -f $(DESTDIR)/usr/lib/systemd/system/netcfgd.service
 	rm -f $(DESTDIR)/usr/lib/systemd/system/netcfgd-wait-online.service
+	rm -f $(DESTDIR)/usr/lib/tmpfiles.d/netcfgd.conf
 	rm -f $(DESTDIR)$(SYSCONFDIR)/init.d/netcfgd
 	rm -f $(DESTDIR)$(SYSCONFDIR)/init.d/netcfgd-wait-online
 	rm -f $(DESTDIR)$(BINDIR)/netcfgd-nm

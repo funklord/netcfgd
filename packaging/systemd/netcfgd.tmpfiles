@@ -1,0 +1,3 @@
+# fuzznet's store in root's home, which netcfgd.service binds into its sandbox
+# and cannot start without (project.md 10.967).
+d /root/.local/share/fuzznet 0700 root root -

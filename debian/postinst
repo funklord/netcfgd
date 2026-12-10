@@ -38,18 +38,17 @@ take_over() {
 	if [ ! -e "$conf" ] && [ ! -e /usr/share/netcfgd/netcfgd.conf ] &&
 		[ -z "$(find /etc/netcfgd/conf.d -name '*.conf' 2>/dev/null)" ] &&
 		ip route show default 2>/dev/null | grep -q .; then
-		if why=$(ncfg draft 2>&1 >"$conf.draft"); then
-			mv "$conf.draft" "$conf"
+		if why=$(ncfg draft write 2>&1); then
 			# It says what is there, so nothing has to go down for it.
 			how=--keep-up
-			echo "netcfgd: wrote $conf from what this machine runs now."
+			echo "netcfgd: wrote down what this machine runs now, in /etc/netcfgd/conf.d."
 		else
 			echo "netcfgd: NOT in charge of this network yet, because taking over"
 			echo "netcfgd:   as it stands would lose it:"
 			echo "$why" | sed -n 's/^ncfg: /netcfgd:   /p'
-			echo "netcfgd:   $conf.draft"
-			echo "netcfgd:   has what could be written. Once netcfgd.conf is whole:"
-			echo "netcfgd:     netcfgd_select.sh netcfgd"
+			echo "netcfgd:   \`ncfg draft\` prints what could be written down, and"
+			echo "netcfgd:   \`ncfg wifi add SSID\` a wireless network. Once /etc/netcfgd"
+			echo "netcfgd:   has the whole of it:  netcfgd_select.sh netcfgd"
 			return 0
 		fi
 	fi
@@ -115,6 +114,8 @@ configure)
 	# being in force.
 	if [ -d /run/systemd/system ]; then
 		systemctl --system daemon-reload >/dev/null 2>&1 || true
+		# What the unit binds has to be there before it starts (10.967).
+		systemd-tmpfiles --create netcfgd.conf >/dev/null 2>&1 || true
 	fi
 
 	# **Permissions, applied every time and not only on a first install.**
@@ -160,7 +161,7 @@ configure)
 	fi
 
 	echo "netcfgd:"
-	echo "netcfgd:   /etc/netcfgd/netcfgd.conf is yours to change; then:"
+	echo "netcfgd:   /etc/netcfgd is yours to change; then:"
 	echo "netcfgd:     ncfg plan      # what it would do, and why"
 	echo "netcfgd:     ncfg apply     # do it"
 	echo "netcfgd:"

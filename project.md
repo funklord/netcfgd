@@ -7050,6 +7050,35 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.967 Where systemd runs, the package could not start
+
+`make hull-systemd-takeover` is 10.966's path on the Debian most people have: a
+desktop on NetworkManager and a server on systemd-networkd, the package installed
+and nothing else, back, through a configuration that loses the network, and the
+package removed. The switcher's systemd half had only ever met a stub.
+
+- **netcfgd.service failed on every machine where no fuzznet had run**, with
+  226/NAMESPACE, started again every two seconds for ever. It binds root's fuzznet
+  store into its sandbox and made that store in an `ExecStartPre=+mkdir`, and the
+  bind is set up for that too, the `+` notwithstanding. The vm tier's
+  `sandbox_writes.sh` makes the directory itself. A tmpfiles.d entry, the postinst
+  and netcfgd_select.sh make it now, before the unit runs. On the server the new
+  fallback had already put networkd back by itself.
+- **NetworkManager leaves its address and default route when it stops**, so a
+  netcfgd.conf that configured nothing read as a success, until that lease ran
+  out. A switch to netcfgd counts a default route only by a device its
+  configuration names, waits for the route its own DHCP client brings, and takes
+  the old one away.
+
+**The window on a machine taken over**, looked at as somebody new: it could change
+nothing, since the package had written one file the clients take for handwriting
+(0342 has what it writes now). Saving a bridge, a port and an interface from it
+leaves the compiled document as it was. An interface's `dns` said *none --
+netcfgd writes nothing* where it means the opposite, this network's nameservers
+delivered the global way. A stopped daemon was to be started with `systemctl` on
+machines that have none. The README had `preference` the wrong way round: the
+lower number wins.
+
 ## 10.966 The holder's machines, taken over as somebody new would
 
 The focus the holder gave (2026-12-10): simulate the setup, and *pretend you are

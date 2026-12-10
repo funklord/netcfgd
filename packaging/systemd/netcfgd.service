@@ -55,9 +55,12 @@ StartLimitIntervalSec=0
 Type=exec
 # The fuzznet store is root's, under /root (the node's default, which
 # raidcfgd shares); ProtectHome= below hides /root and the bind brings the
-# store back, and a bind of a missing source fails the unit, so it is made
-# first, with `+` so the sandbox does not apply to the mkdir.
-ExecStartPre=+/bin/mkdir -p -m 0700 /root/.local/share/fuzznet
+# store back, and a bind of a missing source fails the unit. **So it is made
+# before the unit runs at all**, by netcfgd.conf in tmpfiles.d, by the package
+# as it is configured and by netcfgd_select.sh. It was made here, by an
+# `ExecStartPre=+mkdir`, and the bind is set up for that too: on every machine
+# where no fuzznet had run before, systemd answered 226/NAMESPACE and started
+# it again for ever (project.md 10.967).
 ExecStart=/usr/sbin/netcfgd
 ExecReload=/usr/bin/ncfg reload
 Restart=on-failure

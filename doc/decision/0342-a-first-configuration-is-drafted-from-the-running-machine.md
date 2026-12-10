@@ -22,6 +22,14 @@ package uses it where `/etc/netcfgd` has none and the machine has a default
 route. It is made from the observation every plan is made from, plus two facts
 that are not in one: which DHCP clients run, and what `/etc/resolv.conf` says.
 
+**It is kept as the drop-ins the clients write**, one for each link under the
+name the window and `ncfg config` give it, `conf.d/interface-eth0.conf`, and not
+as one `netcfgd.conf`. A block in `netcfgd.conf` is somebody's handwriting, which
+the clients show and leave alone -- so a machine taken over with one file could
+be changed by nobody but an editor, its window open on settings it would not
+touch. `netcfgd.conf` says where they are and holds what was left out. `ncfg
+draft write` is refused where there is any configuration: a draft is a first one.
+
 **It is not an importer.** 0019 refused those because the source rewrites
 itself and because an import that mostly works is a configuration nobody can
 account for. This reads no other program's files, so neither a moving source

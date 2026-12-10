@@ -397,6 +397,10 @@ unshare -rmn sh -c '
 	# is all this check claims to read.
 	ip link set lo up
 	ip route add default dev lo
+	# By a device the configuration does not name it is what ran before that
+	# left it (10.967), and here no daemon runs to say what it names.
+	sh "$sel" --wait-online=1 netcfgd > "$work/confirm.stray" 2>&1 && echo "EXIT=0" >> "$work/confirm.stray" || echo "EXIT=$?" >> "$work/confirm.stray"
+	mkdir -p /run/netcfgd/desired && echo "{}" > /run/netcfgd/desired/lo.json
 	sh "$sel" --wait-online=1 netcfgd > "$work/confirm.online" 2>&1 && echo "EXIT=0" >> "$work/confirm.online" || echo "EXIT=$?" >> "$work/confirm.online"
 ' sh "$work" "$select_sh" > "$confirm_out" 2>&1 || true
 
@@ -408,6 +412,8 @@ check "and it fails, so a script calling it can tell" \
 	"$(grep -c '^EXIT=1' "$work/confirm.offline" 2>/dev/null || true)" "1"
 # The other side. Without this the two checks above pass with the
 # confirmation hard-wired to fail, which would be a switcher that never works.
+check "a default route by a device netcfgd is not told of is not its success" \
+	"$(grep -c "which the configuration does not name" "$work/confirm.stray")$(grep "^EXIT=" "$work/confirm.stray")" "1EXIT=1"
 check "with a default route it does claim to have succeeded" \
 	"$(grep -c "is now this machine.s network daemon" "$work/confirm.online" 2>/dev/null || true)" "1"
 check "and it succeeds" \

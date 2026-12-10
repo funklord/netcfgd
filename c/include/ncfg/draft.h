@@ -49,13 +49,28 @@ typedef struct {
 	int    resolvconf;
 } ncfg_draft_facts_t;
 
+/* One file of a draft: the block of one link, or the global one, under the name
+ * the window and `ncfg config put` write that block by -- `interface-eth0` --
+ * so that what is drafted is theirs to change like anything they wrote. */
+typedef struct {
+	char  name[40];
+	char *text;
+} ncfg_draft_file_t;
+
 typedef struct {
 	/* How many interfaces got an address from the draft. */
 	size_t addressed;
 	/* The link the default route leaves by and the draft does not carry, or
 	 * empty. */
 	char   uplink_missing[16];
+	ncfg_draft_file_t *files;
+	size_t             file_count;
+	/* What is not in them and why, as comments; NULL where there is nothing
+	 * to say. */
+	char              *notes;
 } ncfg_draft_t;
+
+void ncfg_draft_free(ncfg_draft_t *draft);
 
 /* Read the facts from `proc_root` (`/proc`) and `resolv_conf`. What cannot be
  * read is a fact not known, which is no failure. */
@@ -63,11 +78,22 @@ void ncfg_draft_facts_read(const char *proc_root, const char *resolv_conf,
     ncfg_draft_facts_t *out);
 
 /*
- * Write the configuration of `observed` to `out`, comments and all.
- *
- * 0 with a sentence only where `out` would not take it.
+ * Draft the configuration of `observed`, file by file. `ncfg_draft_free` what
+ * it answers with; 0 with a sentence only where there is no memory for it.
  */
-int ncfg_draft_write(const ncfg_observed_t *observed, const ncfg_draft_facts_t *facts,
-    ncfg_buf_t *out, ncfg_draft_t *said, char *err, size_t err_size);
+int ncfg_draft_make(const ncfg_observed_t *observed, const ncfg_draft_facts_t *facts,
+    ncfg_draft_t *out, char *err, size_t err_size);
+
+/* All of it as one `netcfgd.conf`, to read. */
+void ncfg_draft_print(const ncfg_draft_t *draft, ncfg_buf_t *out);
+
+/*
+ * All of it into `config_dir`: the files under `conf.d`, and a `netcfgd.conf`
+ * that says so and holds the notes. Refused where that directory configures
+ * anything already -- a draft is a first configuration and never a second --
+ * and taken back where one of the files cannot be written.
+ */
+int ncfg_draft_store(const ncfg_draft_t *draft, const char *config_dir, char *err,
+    size_t err_size);
 
 #endif

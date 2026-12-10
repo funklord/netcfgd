@@ -4,13 +4,16 @@
 #include "ncfg/draft.h"
 
 #include "ncfg/base.h"
+#include "ncfg/config.h"
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 /* rtnetlink's, by number: route protocols and the tables that are nobody's
@@ -330,6 +333,23 @@ static int is_parent(const ncfg_observed_t *observed, const char *name)
 	return 0;
 }
 
+/* Nothing is in it: a bridge or a bond without a port. Loading the bonding
+ * module makes a `bond0`, which is nobody's configuration. */
+static int is_empty(const ncfg_observed_t *observed, const ncfg_observed_link_t *link)
+{
+	size_t at;
+
+	if (!is_kind(link, "bridge") && !is_kind(link, "bond")) {
+		return 0;
+	}
+	for (at = 0; at < observed->link_count; at++) {
+		if (observed->links[at].master && strcmp(observed->links[at].master, link->name) == 0) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
 /* The kinds this writes: a physical link, and the ones made of others. */
 static int is_written(const ncfg_observed_link_t *link)
 {
@@ -577,14 +597,15 @@ static void write_interface(const ncfg_observed_t *observed, const ncfg_observed
 
 /* Writes the `global` block, and answers whether an interface with a lease
  * should take its nameservers. */
-static int write_dns(const ncfg_draft_facts_t *facts, int any_lease, ncfg_buf_t *out)
+static int write_dns(const ncfg_draft_facts_t *facts, int any_lease, ncfg_buf_t *out,
+    ncfg_buf_t *notes)
 {
 	const char *mode = facts->resolvconf ? "resolvconf" : "write_resolv_conf";
 	int         loopback = 1;
 	size_t      at;
 
 	if (facts->resolved) {
-		ncfg_buf_addf(out, "global {\n\tdns { mode = \"resolved\" }\n}\n\n");
+		ncfg_buf_addf(out, "global {\n\tdns { mode = \"resolved\" }\n}\n");
 		return 1;
 	}
 	for (at = 0; at < facts->server_count; at++) {
@@ -594,21 +615,21 @@ static int write_dns(const ncfg_draft_facts_t *facts, int any_lease, ncfg_buf_t 
 		return 0;
 	}
 	if (loopback && facts->server_count > 0 && !facts->connman) {
-		ncfg_buf_addf(out, "# This machine asks a resolver of its own (%s), so netcfgd leaves\n"
-		    "# /etc/resolv.conf alone.\n\n", facts->servers[0]);
+		ncfg_buf_addf(notes, "# This machine asks a resolver of its own (%s), so netcfgd leaves\n"
+		    "# /etc/resolv.conf alone.\n", facts->servers[0]);
 		return 0;
 	}
 	if (loopback && facts->server_count > 0) {
-		ncfg_buf_addf(out, "# The nameserver in /etc/resolv.conf, %s, is ConnMan's and goes with it.\n",
+		ncfg_buf_addf(any_lease ? out : notes, "# The nameserver in /etc/resolv.conf, %s, is ConnMan's and goes with it.\n",
 		    facts->servers[0]);
 	}
 	if (any_lease) {
-		ncfg_buf_addf(out, "global {\n\tdns { mode = \"%s\" }\n}\n\n", mode);
+		ncfg_buf_addf(out, "global {\n\tdns { mode = \"%s\" }\n}\n", mode);
 		return 1;
 	}
 	if (loopback) {
-		ncfg_buf_addf(out, "# No lease brings another, so name one here:\n"
-		    "#global {\n#\tdns {\n#\t\tmode = \"%s\"\n#\t\tservers = [\"192.0.2.53\"]\n#\t}\n#}\n\n",
+		ncfg_buf_addf(notes, "# No lease brings a nameserver, so name one:\n"
+		    "#global {\n#\tdns {\n#\t\tmode = \"%s\"\n#\t\tservers = [\"192.0.2.53\"]\n#\t}\n#}\n",
 		    mode);
 		return 0;
 	}
@@ -633,7 +654,7 @@ static int write_dns(const ncfg_draft_facts_t *facts, int any_lease, ncfg_buf_t 
 		}
 		ncfg_buf_addf(out, "]\n");
 	}
-	ncfg_buf_addf(out, "\t}\n}\n\n");
+	ncfg_buf_addf(out, "\t}\n}\n");
 	return 0;
 }
 
@@ -657,15 +678,52 @@ static const char *why_not(const ncfg_observed_link_t *link)
 	    "# may have it";
 }
 
-int ncfg_draft_write(const ncfg_observed_t *observed, const ncfg_draft_facts_t *facts,
-    ncfg_buf_t *out, ncfg_draft_t *said, char *err, size_t err_size)
+/* Take `text` as the file NAME, and leave the buffer empty for the next. */
+static int add_file(ncfg_draft_t *draft, const char *kind, const char *link, ncfg_buf_t *text)
 {
-	ncfg_buf_t blocks, notes;
-	size_t     at;
-	int        any_lease = 0, dns;
+	ncfg_draft_file_t *files;
+	ncfg_draft_file_t *file;
 
-	memset(said, 0, sizeof(*said));
-	ncfg_buf_init(&blocks, 0);
+	if (ncfg_buf_failed(text)) {
+		return 0;
+	}
+	if (text->length == 0) {
+		return 1;
+	}
+	files = realloc(draft->files, (draft->file_count + 1u) * sizeof(*files));
+	if (!files) {
+		return 0;
+	}
+	draft->files = files;
+	file = &files[draft->file_count];
+	(void)snprintf(file->name, sizeof(file->name), "%s%s", kind, link);
+	file->text = ncfg_buf_take(text, NULL);
+	draft->file_count += file->text ? 1u : 0u;
+	ncfg_buf_init(text, 0);
+	return file->text != NULL;
+}
+
+void ncfg_draft_free(ncfg_draft_t *draft)
+{
+	size_t at;
+
+	for (at = 0; at < draft->file_count; at++) {
+		free(draft->files[at].text);
+	}
+	free(draft->files);
+	free(draft->notes);
+	memset(draft, 0, sizeof(*draft));
+}
+
+int ncfg_draft_make(const ncfg_observed_t *observed, const ncfg_draft_facts_t *facts,
+    ncfg_draft_t *out, char *err, size_t err_size)
+{
+	ncfg_buf_t text, notes;
+	size_t     at;
+	int        any_lease = 0, dns, ok;
+
+	memset(out, 0, sizeof(*out));
+	ncfg_buf_init(&text, 0);
 	ncfg_buf_init(&notes, 0);
 
 	for (at = 0; at < observed->link_count; at++) {
@@ -677,12 +735,10 @@ int ncfg_draft_write(const ncfg_observed_t *observed, const ncfg_draft_facts_t *
 			any_lease = 1;
 		}
 	}
-	ncfg_buf_addf(out, "# What this machine's network runs as now, written by `ncfg draft`.\n"
-	    "# Read it, and change what is not as you want it. `ncfg plan` says what\n"
-	    "# netcfgd would do with it, and changes nothing.\n\n");
-	dns = write_dns(facts, any_lease, out);
+	dns = write_dns(facts, any_lease, &text, &notes);
+	ok = add_file(out, "50-dns", "", &text);
 
-	for (at = 0; at < observed->link_count; at++) {
+	for (at = 0; ok && at < observed->link_count; at++) {
 		const ncfg_observed_link_t *link = &observed->links[at];
 		const char                 *maker = maker_of(link);
 		how_t                       how;
@@ -703,27 +759,27 @@ int ncfg_draft_write(const ncfg_observed_t *observed, const ncfg_draft_facts_t *
 			    (link->up && !is_kind(link, "dummy"))) {
 				ncfg_buf_addf(&notes, "# %s: %s.\n", link->name, why_not(link));
 			}
-			if (carries_default(observed, link->name) && said->uplink_missing[0] == '\0') {
-				(void)snprintf(said->uplink_missing, sizeof(said->uplink_missing), "%s",
+			if (carries_default(observed, link->name) && out->uplink_missing[0] == '\0') {
+				(void)snprintf(out->uplink_missing, sizeof(out->uplink_missing), "%s",
 				    link->name);
 			}
 			continue;
 		}
-		if (written_master(observed, link)) {
-			write_device(observed, link, &blocks);
-			continue;
-		}
-		if (is_kind(link, "") && !addressed && !is_parent(observed, link->name)) {
+		if (!written_master(observed, link) && !addressed && !is_parent(observed, link->name) &&
+		    (is_kind(link, "") || is_empty(observed, link))) {
 			ncfg_buf_addf(&notes, "# %s: no address%s, so nothing is written for it.\n",
-			    link->name, link->carrier ? "" : " and no cable");
+			    link->name, !is_kind(link, "") ? " and nothing in it" :
+			    link->carrier ? "" : " and no cable");
 			continue;
 		}
-		write_device(observed, link, &blocks);
-		write_interface(observed, link, &how, dns, &blocks);
-		ncfg_buf_addf(&blocks, "\n");
-		said->addressed += addressed ? 1u : 0u;
+		write_device(observed, link, &text);
+		ok = add_file(out, "device-", link->name, &text);
+		if (ok && !written_master(observed, link)) {
+			write_interface(observed, link, &how, dns, &text);
+			ok = add_file(out, "interface-", link->name, &text);
+			out->addressed += addressed ? 1u : 0u;
+		}
 	}
-	ncfg_buf_addf(out, "%s", ncfg_buf_text(&blocks));
 	if (observed->filter_neighbour_count > 0) {
 		ncfg_buf_addf(&notes, "# The firewall another program loaded stays as it is, beside netcfgd:\n"
 		    "#");
@@ -732,14 +788,83 @@ int ncfg_draft_write(const ncfg_observed_t *observed, const ncfg_draft_facts_t *
 		}
 		ncfg_buf_addf(&notes, ".\n");
 	}
-	if (notes.length > 0) {
-		ncfg_buf_addf(out, "# NOT WRITTEN HERE:\n#\n%s", ncfg_buf_text(&notes));
+	ok = ok && !ncfg_buf_failed(&notes);
+	if (ok && notes.length > 0) {
+		out->notes = ncfg_buf_take(&notes, NULL);
+		ok = out->notes != NULL;
 	}
-	ncfg_buf_free(&blocks);
+	ncfg_buf_free(&text);
 	ncfg_buf_free(&notes);
-	if (ncfg_buf_failed(out)) {
+	if (!ok) {
+		ncfg_draft_free(out);
 		ncfg_error_set(err, err_size, "out of memory writing the configuration down");
+	}
+	return ok;
+}
+
+void ncfg_draft_print(const ncfg_draft_t *draft, ncfg_buf_t *out)
+{
+	size_t at;
+
+	ncfg_buf_addf(out, "# What this machine's network runs as now, written by `ncfg draft`.\n"
+	    "# Read it, and change what is not as you want it. `ncfg plan` says what\n"
+	    "# netcfgd would do with it, and changes nothing.\n\n");
+	for (at = 0; at < draft->file_count; at++) {
+		ncfg_buf_addf(out, "%s\n", draft->files[at].text);
+	}
+	if (draft->notes) {
+		ncfg_buf_addf(out, "# NOT WRITTEN HERE:\n#\n%s", draft->notes);
+	}
+}
+
+int ncfg_draft_store(const ncfg_draft_t *draft, const char *config_dir, char *err,
+    size_t err_size)
+{
+	char **there = NULL;
+	char   path[1024];
+	size_t count = 0, at;
+	ncfg_buf_t head;
+	int    ok;
+
+	if (!ncfg_config_writable_files(config_dir, &there, &count, err, err_size)) {
 		return 0;
 	}
-	return 1;
+	if (count > 0) {
+		ncfg_error_set(err, err_size, "%s is there already, and a draft is a first "
+		    "configuration: `ncfg draft` prints one to compare with", there[0]);
+		ncfg_config_paths_free(there, count);
+		return 0;
+	}
+	ncfg_config_paths_free(there, count);
+	(void)snprintf(path, sizeof(path), "%s/conf.d", config_dir);
+	if ((mkdir(config_dir, 0755) != 0 && errno != EEXIST) ||
+	    (mkdir(path, 0755) != 0 && errno != EEXIST)) {
+		ncfg_error_set(err, err_size, "cannot make %s: %s", path, strerror(errno));
+		return 0;
+	}
+	for (at = 0, ok = 1; ok && at < draft->file_count; at++) {
+		(void)snprintf(path, sizeof(path), "%s/conf.d/%s.conf", config_dir, draft->files[at].name);
+		ok = ncfg_config_write_atomically(path, draft->files[at].text,
+		    strlen(draft->files[at].text), 0644, NULL, err, err_size);
+	}
+	ncfg_buf_init(&head, 0);
+	ncfg_buf_addf(&head, "# How this machine's network ran when netcfgd took it over is in conf.d\n"
+	    "# beside this file, written by `ncfg draft`: one file for each link, and\n"
+	    "# 50-dns. Change them there, in the window or with `ncfg config`. What you\n"
+	    "# add may go here. `ncfg plan` says what netcfgd would do with it.\n");
+	if (draft->notes) {
+		ncfg_buf_addf(&head, "#\n# NOT WRITTEN DOWN:\n#\n%s", draft->notes);
+	}
+	(void)snprintf(path, sizeof(path), "%s/netcfgd.conf", config_dir);
+	if (ok) {
+		ok = !ncfg_buf_failed(&head) && ncfg_config_write_atomically(path, ncfg_buf_text(&head),
+		    head.length, 0644, NULL, err, err_size);
+	}
+	ncfg_buf_free(&head);
+	/* Half a configuration is one that takes half the network away. */
+	for (at = 0; !ok && at < draft->file_count; at++) {
+		(void)snprintf(path, sizeof(path), "%s/conf.d/%s.conf", config_dir, draft->files[at].name);
+		(void)unlink(path);
+	}
+	return ok;
 }

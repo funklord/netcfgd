@@ -1875,42 +1875,53 @@ static int command_plan(const ncfg_cli_options_t *options)
 
 /*
  * `ncfg draft`: a configuration for this machine as it runs now, on stdout.
+ * `ncfg draft write` keeps it, as the drop-ins the window and `ncfg config`
+ * change, where there is no configuration yet.
  *
- * Compiled here before it is printed, so what somebody saves is never refused
- * the first time netcfgd reads it. It exits 1 where what it printed would take
- * the machine off the network -- the default route leaves by a link a draft
- * cannot carry -- which is what the package's takeover asks (0342).
+ * Compiled here before anything is done with it, so what somebody keeps is
+ * never refused the first time netcfgd reads it. It answers 1, and `write`
+ * keeps nothing, where it would take the machine off the network: the default
+ * route leaves by a link a draft cannot carry (0342).
  */
-static int command_draft(const ncfg_cli_options_t *options)
+static int command_draft(const ncfg_cli_options_t *options, const char **positional, size_t count)
 {
 	char                    run_dir[NCFG_CLI_TEXT_MAX];
+	char                    config_dir[NCFG_CLI_TEXT_MAX];
 	char                    resolv_conf[NCFG_CLI_TEXT_MAX];
 	char                    err[NCFG_ERROR_MAX];
 	const char             *proc = getenv(NCFG_CONTENTION_PROC_ROOT_ENV);
+	const int               keep = count == 1u && strcmp(positional[0], "write") == 0;
 	ncfg_contention_where_t where;
 	ncfg_observed_t        *observed = NULL;
 	ncfg_draft_facts_t      facts;
-	ncfg_draft_t            said;
+	ncfg_draft_t            draft;
 	ncfg_buf_t              text;
 	ncfg_config_file_t      file;
 	ncfg_config_sources_t   sources = { &file, 1, 1 };
 	ncfg_document_t        *document;
+	int                     code = NCFG_CLI_EXIT_OK;
 
+	if (count > 0u && !keep) {
+		return fail("`ncfg draft` prints one, and `ncfg draft write` keeps it");
+	}
 	(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
+	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
 	if (!observe_now(options, run_dir, NULL, &observed, err, sizeof(err))) {
 		return fail(err);
 	}
 	ncfg_contention_machine(&where);
 	(void)ncfg_dns_resolve_conf_path(NULL, resolv_conf, sizeof(resolv_conf));
 	ncfg_draft_facts_read(proc && proc[0] ? proc : where.proc_root, resolv_conf, &facts);
-	ncfg_buf_init(&text, 0);
-	if (!ncfg_draft_write(observed, &facts, &text, &said, err, sizeof(err))) {
-		ncfg_buf_free(&text);
+	if (!ncfg_draft_make(observed, &facts, &draft, err, sizeof(err))) {
 		ncfg_observed_free(observed);
 		return fail(err);
 	}
 	ncfg_observed_free(observed);
-	ncfg_out_write(ncfg_buf_text(&text));
+	ncfg_buf_init(&text, 0);
+	ncfg_draft_print(&draft, &text);
+	if (!keep) {
+		ncfg_out_write(ncfg_buf_text(&text));
+	}
 
 	file.name = strdup("draft");
 	file.length = text.length;
@@ -1919,17 +1930,23 @@ static int command_draft(const ncfg_cli_options_t *options)
 	free(file.name);
 	free(file.text);
 	if (!document) {
-		return failf("what `ncfg draft` wrote does not compile, which is a fault in it: %s", err);
+		code = failf("what `ncfg draft` wrote does not compile, which is a fault in it: %s", err);
+	} else if (draft.uplink_missing[0] != '\0') {
+		code = failf("the default route leaves by %s, which a draft cannot configure: with it "
+		    "alone the machine would be off the network", draft.uplink_missing);
+	} else if (draft.addressed == 0) {
+		code = fail("no interface here has an address, so there is none to write down");
+	} else if (keep) {
+		if (ncfg_draft_store(&draft, config_dir, err, sizeof(err))) {
+			ncfg_out_writef("wrote %zu files to %s/conf.d, and %s/netcfgd.conf says what they "
+			    "are\n", draft.file_count, config_dir, config_dir);
+		} else {
+			code = fail(err);
+		}
 	}
 	ncfg_document_free(document);
-	if (said.uplink_missing[0] != '\0') {
-		return failf("the default route leaves by %s, which this does not configure: as it "
-		    "stands, it would take the machine off the network", said.uplink_missing);
-	}
-	if (said.addressed == 0) {
-		return fail("no interface here has an address, so there was none to write down");
-	}
-	return NCFG_CLI_EXIT_OK;
+	ncfg_draft_free(&draft);
+	return code;
 }
 
 /*
@@ -3008,7 +3025,7 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 		return command_plan(options);
 	}
 	if (strcmp(command, "draft") == 0) {
-		return command_draft(options);
+		return command_draft(options, positional, count);
 	}
 	if (strcmp(command, "apply") == 0) {
 		return command_apply(options);

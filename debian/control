@@ -84,9 +84,11 @@ Description: network configuration daemon that states what it will do
  same source under a build profile, so that a plain build of the daemon
  needs no toolkit at all.
  .
- Installing this package configures nothing and starts nothing. The systemd
- unit is installed and left disabled: netcfgd takes over an interface only
- when a configuration names it and an operator applies a plan.
+ Installing this package makes netcfgd the machine's network daemon. Where
+ there is no configuration it writes one from how the network runs now, takes
+ that over without taking it down, and goes back to what ran before if the
+ machine ends up off the network. netcfgd_select.sh back does that at any
+ time, and so does removing the package.
 
 Package: netcfgd-nm
 Architecture: any

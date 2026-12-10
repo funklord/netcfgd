@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -48,7 +49,8 @@ static char *draft(const char *json, const ncfg_draft_facts_t *facts, ncfg_draft
 		return NULL;
 	}
 	ncfg_buf_init(&text, 0);
-	if (ncfg_draft_write(observed, facts, &text, said, err, sizeof(err))) {
+	if (ncfg_draft_make(observed, facts, said, err, sizeof(err))) {
+		ncfg_draft_print(said, &text);
 		out = ncfg_buf_take(&text, NULL);
 	}
 	ncfg_buf_free(&text);
@@ -93,6 +95,7 @@ static const char ml350[] =
     "\"mac\":\"50:6b:4b:4f:6a:d2\",\"master\":\"br-storage\",\"autoneg\":true,"
     "\"advertised_speed\":56000,\"speed_restricted\":true},"
     LINK("docker0", ",\"kind\":\"bridge\"") ","
+    LINK("bond0", ",\"kind\":\"bond\",\"bond\":{\"mode\":\"balance-rr\"}") ","
     LINK("br-0123456789ab", ",\"kind\":\"bridge\"") ","
     "{\"name\":\"br-storage\",\"index\":9,\"kind\":\"bridge\",\"up\":true,\"carrier\":true,"
     "\"mtu\":9000,\"mac\":\"50:6b:4b:4f:6a:d2\",\"bridge\":{\"stp\":true,\"forward_delay\":4,"
@@ -107,6 +110,53 @@ static const char ml350[] =
     "],\"routes\":["
     ROUTE("eth0", "default", "10.0.0.1", ",\"proto\":3")
     "]}";
+
+/* Kept: one file a link, under the names the window writes them by, compiled
+ * from the directory as the daemon will; and never over a configuration. */
+static void test_stored(const ncfg_draft_t *said)
+{
+	static const char *const names[] = { "50-dns", "device-br-storage", "interface-br-storage",
+		"interface-eth0", "device-eth2", "device-eth3" };
+	char                  dir[] = "/tmp/netcfgd-c-draft-XXXXXX";
+	char                  path[200];
+	char                  err[NCFG_ERROR_MAX] = "";
+	ncfg_config_sources_t sources = { NULL, 0, 0 };
+	ncfg_document_t      *document = NULL;
+	size_t                at, found = 0;
+
+	if (!mkdtemp(dir)) {
+		check(0, "a scratch directory");
+		return;
+	}
+	check(ncfg_draft_store(said, dir, err, sizeof(err)), "it is kept in an empty directory");
+	for (at = 0; at < sizeof(names) / sizeof(names[0]); at++) {
+		(void)snprintf(path, sizeof(path), "%s/conf.d/%s.conf", dir, names[at]);
+		found += access(path, R_OK) == 0;
+	}
+	check(found == sizeof(names) / sizeof(names[0]) && found == said->file_count,
+	    "  one file a block, named as the window names it");
+	if (ncfg_config_load(dir, &sources, err, sizeof(err))) {
+		document = ncfg_config_compile(&sources, ncfg_hook_sink_unwritten(), NULL, err,
+		    sizeof(err));
+	}
+	check(document && document->interface_count == 2u, "  and the daemon compiles the directory");
+	if (!document) {
+		printf("  %s\n", err);
+	}
+	ncfg_document_free(document);
+	ncfg_config_sources_free(&sources);
+	check(!ncfg_draft_store(said, dir, err, sizeof(err)) && strstr(err, "first"),
+	    "  and a second is refused, there being a configuration now");
+	for (at = 0; at < sizeof(names) / sizeof(names[0]); at++) {
+		(void)snprintf(path, sizeof(path), "%s/conf.d/%s.conf", dir, names[at]);
+		(void)unlink(path);
+	}
+	(void)snprintf(path, sizeof(path), "%s/netcfgd.conf", dir);
+	(void)unlink(path);
+	(void)snprintf(path, sizeof(path), "%s/conf.d", dir);
+	(void)rmdir(path);
+	check(rmdir(dir) == 0, "  and nothing else was left in it");
+}
 
 static void test_ml350(void)
 {
@@ -135,11 +185,15 @@ static void test_ml350(void)
 	    "its ports keep their frame size and the speed they were told");
 	check(has(text, "# docker0: Docker's") && has(text, "# br-0123456789ab: Docker's") &&
 	    !has(text, "interface docker0"), "Docker's bridges are named and left to it");
+	check(has(text, "# bond0: no address and nothing in it") && !has(text, "device bond0"),
+	    "the bond the kernel makes by itself is not written down");
 	check(has(text, "# eth1: no address"), "a port with nothing on it is named");
 	document = text ? compiled(text) : NULL;
 	check(document != NULL, "and it compiles");
 	ncfg_document_free(document);
 	free(text);
+	test_stored(&said);
+	ncfg_draft_free(&said);
 }
 
 static void test_static(void)
@@ -174,6 +228,7 @@ static void test_static(void)
 	check(document != NULL, "and it compiles");
 	ncfg_document_free(document);
 	free(text);
+	ncfg_draft_free(&said);
 }
 
 static void test_not_written(void)
@@ -197,6 +252,7 @@ static void test_not_written(void)
 	check(document != NULL, "and what is left compiles");
 	ncfg_document_free(document);
 	free(text);
+	ncfg_draft_free(&said);
 }
 
 static void test_v6(void)
@@ -219,6 +275,7 @@ static void test_v6(void)
 	check(has(text, "a resolver of its own (127.0.0.1)") && !has(text, "dns {"),
 	    "a resolver on this machine that is not ConnMan's is left its file");
 	free(text);
+	ncfg_draft_free(&said);
 }
 
 int main(void)
