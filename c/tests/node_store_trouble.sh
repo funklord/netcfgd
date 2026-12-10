@@ -18,8 +18,12 @@ if [ "$1" != inside ]; then
 fi
 N=$here/netcfgd
 C=$here/ncfg
-R=$(mktemp -d /tmp/nst.XXXXXX) || exit 1
-case "$R" in /tmp/nst.?*) ;; *) echo "node_store_trouble: odd scratch $R"; exit 1;; esac
+# In memory where there is room for it: a node syncs its store as it writes, and
+# on a disk others keep busy one sync took 1.4 s and these waits ran out.
+T=/dev/shm
+[ -d "$T" ] && [ -w "$T" ] || T=/tmp
+R=$(mktemp -d "$T/nst.XXXXXX") || exit 1
+case "$R" in "$T"/nst.?*) ;; *) echo "node_store_trouble: odd scratch $R"; exit 1;; esac
 pids=
 trap 'kill -TERM $pids 2>/dev/null; wait 2>/dev/null; umount -l "$R/store" 2>/dev/null; rm -rf "$R"' EXIT
 failed=0

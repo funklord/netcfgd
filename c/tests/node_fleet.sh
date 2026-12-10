@@ -37,8 +37,12 @@ N=${NODE_FLEET_DAEMON:-$here/netcfgd}
 F=${NODE_FLEET_ROOT:-$here/fuzznet-build/fuzznetd}
 OPERATOR=${NODE_FLEET_OPERATOR:-$F}
 C=${NODE_FLEET_CLIENT:-$here/ncfg}
-R=$(mktemp -d /tmp/ncf.XXXXXX) || exit 1
-case "$R" in /tmp/ncf.?*) ;; *) echo "node_fleet: odd scratch $R"; exit 1;; esac
+# In memory where there is room for it: a node syncs its store as it writes, and
+# on a disk others keep busy one sync took 1.4 s and these waits ran out.
+T=/dev/shm
+[ -d "$T" ] && [ -w "$T" ] || T=/tmp
+R=$(mktemp -d "$T/ncf.XXXXXX") || exit 1
+case "$R" in "$T"/ncf.?*) ;; *) echo "node_fleet: odd scratch $R"; exit 1;; esac
 failed=0
 pids=
 stop() {

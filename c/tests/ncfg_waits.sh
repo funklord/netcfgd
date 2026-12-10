@@ -30,8 +30,12 @@ if [ "$1" != inside ]; then
 fi
 N=$here/netcfgd
 C=$here/ncfg
-R=$(mktemp -d /tmp/ncw.XXXXXX) || exit 1
-case "$R" in /tmp/ncw.?*) ;; *) echo "ncfg_waits: odd scratch $R"; exit 1;; esac
+# In memory where there is room for it: a node syncs its store as it writes, and
+# on a disk others keep busy one sync took 1.4 s and these waits ran out.
+T=/dev/shm
+[ -d "$T" ] && [ -w "$T" ] || T=/tmp
+R=$(mktemp -d "$T/ncw.XXXXXX") || exit 1
+case "$R" in "$T"/ncw.?*) ;; *) echo "ncfg_waits: odd scratch $R"; exit 1;; esac
 pids=
 # TERM, which timeout passes on to what it runs; KILL would stop the timeout
 # and leave the daemon under it holding the run directory, measured.

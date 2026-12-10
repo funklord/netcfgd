@@ -24,8 +24,12 @@ fi
 N=$here/netcfgd
 C=$here/ncfg
 F=$here/fuzznet-build/fuzznetd
-R=$(mktemp -d /tmp/ncf.XXXXXX) || exit 1
-case "$R" in /tmp/ncf.?*) ;; *) echo "host_user: odd scratch $R"; exit 1;; esac
+# In memory where there is room for it: a node syncs its store as it writes, and
+# on a disk others keep busy one sync took 1.4 s and these waits ran out.
+T=/dev/shm
+[ -d "$T" ] && [ -w "$T" ] || T=/tmp
+R=$(mktemp -d "$T/ncf.XXXXXX") || exit 1
+case "$R" in "$T"/ncf.?*) ;; *) echo "host_user: odd scratch $R"; exit 1;; esac
 pids=
 trap 'kill -KILL $pids 2>/dev/null; rm -rf "$R"' EXIT
 failed=0

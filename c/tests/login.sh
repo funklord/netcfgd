@@ -22,8 +22,12 @@
 here=$(cd "$(dirname "$0")/.." && pwd)
 N=$here/netcfgd
 C=$here/ncfg
-R=$(mktemp -d /tmp/ncl.XXXXXX) || exit 1
-case "$R" in /tmp/ncl.?*) ;; *) echo "login: odd scratch $R"; exit 1;; esac
+# In memory where there is room for it: a node syncs its store as it writes, and
+# on a disk others keep busy one sync took 1.4 s and these waits ran out.
+T=/dev/shm
+[ -d "$T" ] && [ -w "$T" ] || T=/tmp
+R=$(mktemp -d "$T/ncl.XXXXXX") || exit 1
+case "$R" in "$T"/ncl.?*) ;; *) echo "login: odd scratch $R"; exit 1;; esac
 failed=0
 check() { # $1 0 for ok, $2 what
 	if [ "$1" -eq 0 ]; then printf '%-72s ok\n' "$2"; else printf '%-72s FAILED\n' "$2"; failed=1; fi
