@@ -215,7 +215,8 @@ void ncfg_logins_view::remove_selected()
 	const ncfg_login_row login = shown.at(row);
 	QMessageBox box(QMessageBox::Warning, QStringLiteral("netcfgd"),
 	    QStringLiteral("Remove the login of \"%1\"?\n\nThey can no longer log in to any network "
-	                   "of this estate, and their password is gone.").arg(login.name()),
+	                   "of this estate. Their password and certificates go too, unless they "
+	                   "log in to something else.").arg(login.name()),
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setTextFormat(Qt::PlainText);
 	box.setDefaultButton(QMessageBox::Cancel);

@@ -1769,7 +1769,7 @@ static int login_ask(const char *socket, const char *line, char *reply, size_t r
 		    "the user or group `control { root = ... }` names: you are neither");
 		return 0;
 	}
-	say(err, err_size, "fuzznet refused: %s", reply);
+	say(err, err_size, "fuzznet refused: %s", strncmp(reply, "error ", 6u) == 0 ? reply + 6 : reply);
 	return 0;
 }
 
@@ -1796,30 +1796,34 @@ static int login_word(const char *word, size_t length, char *out, size_t out_siz
  * `row`, which answers 0 to stop. fuzznet says how many it showed, so a page
  * cut short is seen. **A row that cannot be read ends the list as a failure**:
  * a list of who may log in that is quietly short says somebody may not.
+ *
+ * **A page is continued after the last row's name**, its fields but the last,
+ * as fuzznet wrote them. Asked for by number, a login added or removed between
+ * two pages moved the rest, and one of sixty went missing.
  */
 static int login_pages(const char *socket, const char *what,
     int (*row)(void *ctx, const char *const *field, const size_t *length, size_t fields),
-    void *ctx, int *pages, char *err, size_t err_size)
+    void *ctx, char *err, size_t err_size)
 {
-	char          line[64];
+	char          after[LOGIN_ESCAPED(NCFG_LOGIN_PRINCIPAL_MAX) + NCFG_LOGIN_PRINT_TEXT] = "";
+	char          line[NCFG_FUZZNET_REQUEST_MAX];
 	char          reply[4096];
-	unsigned long from = 0;
 	unsigned long first;
 	unsigned long shown;
 	int           more = 1;
 
 	while (more) {
 		const char   *at;
+		const char   *name = NULL;
+		size_t        name_length = 0;
 		unsigned long read = 0;
 		int           skip = 0;
 
-		(*pages)++;
-		(void)snprintf(line, sizeof(line), "list %s %lu", what, from);
+		(void)snprintf(line, sizeof(line), "list %s%s%s", what, after[0] ? " after " : "", after);
 		if (!login_ask(socket, line, reply, sizeof(reply), err, err_size)) {
 			return 0;
 		}
-		if (sscanf(reply, "ok %lu %lu %d%n", &first, &shown, &more, &skip) != 3 ||
-		    first != from) {
+		if (sscanf(reply, "ok %lu %lu %d%n", &first, &shown, &more, &skip) != 3) {
 			say(err, err_size, "fuzznet's list of logins was not one: %.80s", reply);
 			return 0;
 		}
@@ -1828,7 +1832,9 @@ static int login_pages(const char *socket, const char *what,
 			size_t      length[3];
 			size_t      fields = 0;
 
+			name = at + 1;
 			do {
+				name_length = fields ? (size_t)(at - name) : 0;
 				at++;
 				if (fields < 3u) {
 					field[fields] = at;
@@ -1842,11 +1848,16 @@ static int login_pages(const char *socket, const char *what,
 				return 0;
 			}
 		}
-		if (read != shown || (more && !shown)) {
+		/* Nor the same page for ever, from a node that does not move on. */
+		if (read != shown || (more && (!name_length || name_length >= sizeof(after) ||
+		        (strlen(after) == name_length && memcmp(after, name, name_length) == 0)))) {
 			say(err, err_size, "fuzznet's list of logins was cut short");
 			return 0;
 		}
-		from += shown;
+		if (more) {
+			memcpy(after, name, name_length);
+			after[name_length] = '\0';
+		}
 	}
 	return 1;
 }
@@ -1868,45 +1879,22 @@ static void *login_row(login_rows_t *rows, size_t size)
 	return memset(grown + rows->count++ * size, 0, size);
 }
 
-/*
- * A whole list, into `*out` and `*count`. **Pages are asked for by position**,
- * so a login added or taken away between two of them moves the rest by one and
- * a row is missed or said twice -- measured, one of sixty gone. There is no
- * asking for a moment's list, so one of several pages is read until two
- * readings agree.
- */
-static int login_gather(const char *socket, const char *what, size_t size,
+/* A whole list, into `*out` and `*count`. */
+static int login_gather(const char *socket, const char *what,
     int (*row)(void *ctx, const char *const *field, const size_t *length, size_t fields),
     void **out, size_t *count, char *err, size_t err_size)
 {
-	login_rows_t before = { NULL, 0 };
-	int          reading;
+	login_rows_t rows = { NULL, 0 };
+	const int    whole = login_pages(socket, what, row, &rows, err, err_size);
 
-	*out = NULL;
-	*count = 0;
-	for (reading = 0; reading < 8; reading++) {
-		login_rows_t rows = { NULL, 0 };
-		int          pages = 0;
-		int          settled;
-
-		if (!login_pages(socket, what, row, &rows, &pages, err, err_size)) {
-			free(rows.items);
-			free(before.items);
-			return 0;
-		}
-		settled = pages <= 1 || (reading > 0 && rows.count == before.count &&
-		    (!rows.count || memcmp(rows.items, before.items, rows.count * size) == 0));
-		free(before.items);
-		before = rows;
-		if (settled) {
-			*out = rows.items;
-			*count = rows.count;
-			return 1;
-		}
+	if (!whole) {
+		free(rows.items);
+		rows.items = NULL;
+		rows.count = 0;
 	}
-	free(before.items);
-	say(err, err_size, "the logins kept changing while they were read; ask again");
-	return 0;
+	*out = rows.items;
+	*count = rows.count;
+	return whole;
 }
 
 static int login_take(void *ctx, const char *const *field, const size_t *length, size_t fields)
@@ -1921,8 +1909,8 @@ int ncfg_login_list(const char *socket, ncfg_login_t **out, size_t *count, char 
     size_t err_size)
 {
 	void      *items;
-	const int  whole = login_gather(socket, "login " LOGIN_AUDIENCE, sizeof(**out), login_take, &items, count,
-	     err, err_size);
+	const int  whole = login_gather(socket, "login " LOGIN_AUDIENCE, login_take, &items, count, err,
+	    err_size);
 
 	*out = items;
 	return whole;
@@ -1942,8 +1930,8 @@ int ncfg_login_certificate_list(const char *socket, ncfg_login_certificate_t **o
     size_t *count, char *err, size_t err_size)
 {
 	void      *items;
-	const int  whole = login_gather(socket, "login-certificate", sizeof(**out), certificate_take, &items, count,
-	     err, err_size);
+	const int  whole = login_gather(socket, "login-certificate", certificate_take, &items, count, err,
+	    err_size);
 
 	*out = items;
 	return whole;
@@ -2091,10 +2079,6 @@ int ncfg_login_password(const char *socket, const char *principal, const char *p
 
 int ncfg_login_remove(const char *socket, const char *principal, char *err, size_t err_size)
 {
-	ncfg_login_certificate_t *certificates = NULL;
-	size_t                    count = 0;
-	size_t                    at;
-	int                       removed = 1;
 	char who[LOGIN_ESCAPED(NCFG_LOGIN_PRINCIPAL_MAX)];
 	char line[NCFG_FUZZNET_REQUEST_MAX];
 	char reply[512];
@@ -2104,22 +2088,7 @@ int ncfg_login_remove(const char *socket, const char *principal, char *err, size
 		return 0;
 	}
 	(void)snprintf(line, sizeof(line), "remove login " LOGIN_AUDIENCE " %s", who);
-	if (!login_ask(socket, line, reply, sizeof(reply), err, err_size)) {
-		return 0;
-	}
-	(void)snprintf(line, sizeof(line), "remove login-password %s", who);
-	if (!login_ask(socket, line, reply, sizeof(reply), err, err_size) ||
-	    !ncfg_login_certificate_list(socket, &certificates, &count, err, err_size)) {
-		return 0;
-	}
-	for (at = 0; at < count && removed; at++) {
-		if (strcmp(certificates[at].principal, principal) == 0) {
-			removed = ncfg_login_certificate_remove(socket, certificates[at].print, err,
-			    err_size);
-		}
-	}
-	free(certificates);
-	return removed;
+	return login_ask(socket, line, reply, sizeof(reply), err, err_size);
 }
 
 /* `ok admit PRINCIPAL SOURCE DECIDER ATTRIBUTES` or `ok refuse WHY DECIDER`. */

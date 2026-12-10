@@ -116,6 +116,38 @@ L remove dana > "$R/out" 2>&1 && L add dana > "$R/out" 2>&1 && L certificate lis
 	grep -q '^no certificate' "$R/list"
 check $? "somebody removed and added again has none of their old certificates"
 L remove dana > /dev/null 2>&1
+# Somebody who also logs in to something else keeps what they log in with:
+# the password is theirs there too.
+ask() { # $1 one request to the node, as fuzznet spells it
+	timeout 10 python3 -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(sys.argv[1])
+s.sendall(sys.argv[2].encode() + b"\n"); print(s.recv(4096).decode().strip())' "$R/run/fuzznet.sock" "$1"
+}
+L add erin > "$R/out" 2>&1 && printf 'her own\n' | L password erin > "$R/out" 2>&1 &&
+	[ "$(ask 'set login printers login:erin')" = ok ] && L remove erin > "$R/out" 2>&1 &&
+	ask 'ask login printers password login:erin her%20own' > "$R/out" 2>&1 && grep -q '^ok admit ' "$R/out"
+check $? "somebody removed here still logs in to the printers"
+printf 'her own\n' | L check erin > "$R/out" 2>&1
+[ $? -ne 0 ] && grep -q 'no login for that principal' "$R/out"
+check $? "  and not to this network"
+[ "$(ask 'remove login printers login:erin')" = ok ] && L add erin > "$R/out" 2>&1
+printf 'her own\n' | L check erin > "$R/out" 2>&1
+[ $? -ne 0 ] && grep -q 'no password' "$R/out"
+check $? "  and, gone from both and added again, has no password"
+L remove erin > /dev/null 2>&1
+# However fast it is asked: fuzznet held a setting written more than four times
+# in a row for a second, and a login's removal with it, having said ok.
+for v in 1 2 3 4 5 6; do ask "set login network login:finn vlan=$v" > "$R/out"; done
+printf 'for now\n' | L password finn > "$R/out" 2>&1 && L remove finn > "$R/out" 2>&1 &&
+	ask 'ask login network password login:finn for%20now' > "$R/out" 2>&1 &&
+	grep -q '^ok refuse no%20login' "$R/out"
+check $? "somebody changed six times and removed is refused at once"
+sleep 2
+L add finn > "$R/out" 2>&1 && ask 'ask login network password login:finn for%20now' > "$R/out" 2>&1 &&
+	grep -q '^ok refuse no%20password' "$R/out"
+check $? "  and their password did not outlive them"
+L remove finn > /dev/null 2>&1
 # More than one reply holds: fuzznet's is 1024 bytes, so these are pages.
 n=0
 while [ $n -lt 60 ]; do
@@ -127,17 +159,13 @@ got=$(grep -c '^login:person-[0-9]*  *vlan=[0-9]*$' "$R/list")
 [ "$n" -eq 60 ] && [ "$got" -eq 60 ] && [ "$(sort -u "$R/list" | wc -l)" -eq 61 ]
 check $? "sixty logins are listed whole and once each, page by page ($got of $n)"
 # And whole while somebody is being added and removed ahead of them, which
-# moves every later page by one.
+# would move every later page by one, were they asked for by number.
 ( n=0; while [ $n -lt 40 ]; do L add aaron; L remove aaron; n=$((n + 1)); done ) > /dev/null 2>&1 &
 busy=$!
 n=0
 short=0
 while [ $n -lt 25 ]; do
-	if L list > "$R/list" 2>&1; then
-		[ "$(grep -c '^login:person-' "$R/list")" -eq 60 ] || short=$((short + 1))
-	elif ! grep -q 'kept changing' "$R/list"; then
-		short=$((short + 1))
-	fi
+	L list > "$R/list" 2>&1 && [ "$(grep -c '^login:person-' "$R/list")" -eq 60 ] || short=$((short + 1))
 	n=$((n + 1))
 done
 wait $busy

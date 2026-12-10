@@ -370,9 +370,9 @@ int ncfg_login_set(const char *socket, const char *principal, const char *attrib
     size_t err_size);
 int ncfg_login_password(const char *socket, const char *principal, const char *password,
     char *err, size_t err_size);
-/* The login, then its password and its certificates: nobody is admitted once
- * the first is gone, and somebody given the name again later starts with
- * neither of the others. */
+/* The login here. fuzznet takes their password and certificates with their
+ * last one, so that somebody given the name later starts with neither, and
+ * keeps both while they may still log in to something else. */
 int ncfg_login_remove(const char *socket, const char *principal, char *err, size_t err_size);
 /* 0 only where nothing was decided; a refusal is a verdict. */
 int ncfg_login_decide(const char *socket, const char *principal, const char *password,

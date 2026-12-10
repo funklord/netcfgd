@@ -7081,14 +7081,22 @@ a file opened as root on a document's word, with the rules that needs, for
 nothing gained. The TLS setup is apart from TTLS's, which asks for none.
 Changed, added or taken out of the document, it restarts the access point.
 
-**Removing a person removes their certificates**, which fuzznet keeps apart
-from the login. Left behind they would come back into force for the next
-person given the name.
+**Removing a person's last login removes their password and certificates**,
+which fuzznet keeps apart from the login. Left behind they would come back
+into force for the next person given the name. fuzznet does it, since
+4c783a74: netcfgd did at first, and so took the password of somebody who
+still logged in to something other than the network.
 
-**A list in pages is read until it holds still.** Found here by a test that
-lost one login of sixty: fuzznet's pages are asked for by position, so one
-added or removed between two of them shifts the rest, and a row is skipped.
-The client reads a list of several pages until two readings agree.
+**A list in pages is continued after the last row's name.** Found here by a
+test that lost one login of sixty: pages were asked for by position, so one
+added or removed between two of them shifted the rest, and a row was skipped.
+fuzznet 4c783a74 takes `after NAME`, which nothing moves.
+
+**A login is gone when `ok` says so**, since fuzznet c922f6e6 (its sec 1747).
+Before it, fuzznet held a setting written more than four times in a row, or
+past 64 in a second, and a login's removal with it: whoever was removed was
+admitted for seconds more. No older fuzznet is to be pinned, as netcfgd no
+longer removes the password itself.
 
 Measured in `hull-login`: a known phone in, as its person, in her VLAN; one
 the same CA signed that is nobody's, one recorded but signed by another CA,

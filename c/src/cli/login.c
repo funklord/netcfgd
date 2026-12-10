@@ -12,7 +12,8 @@
  *   ncfg login add NAME [vlan=N]   NAME may log in; its stations go to VLAN N
  *   ncfg login password NAME       NAME's password, read as a secret is; only
  *                                  fuzznet's verifier of it is kept
- *   ncfg login remove NAME         the login, its password and certificates
+ *   ncfg login remove NAME         the login, and with NAME's last one anywhere
+ *                                  the password and certificates
  *   ncfg login list                every login, by principal
  *   ncfg login check NAME          the verdict for NAME and a password read
  *                                  from the terminal, as a station would get
@@ -134,8 +135,8 @@ static int login_remove(const char *socket_path, const char **rest, size_t count
 	    !ncfg_login_remove(socket_path, principal, err, err_size)) {
 		return 0;
 	}
-	ncfg_out_writef("%s may no longer log in, and their password and certificates are gone; a station it has "
-	                "connected is off within the hour\n", principal);
+	ncfg_out_writef("%s may no longer log in; a station it has connected is off within the hour. Their password "
+	                "and certificates are gone too, unless they log in to something else\n", principal);
 	return 1;
 }
 
