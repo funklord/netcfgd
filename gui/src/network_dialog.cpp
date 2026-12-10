@@ -55,8 +55,8 @@ const choice methods[] = {
 
 /* The same modes the interface dialog offers, for a network's own scope. */
 const choice dns_modes[] = {
-	{ "leave to the interface and the global policy", "" },
-	{ "none -- netcfgd writes nothing", "none" },
+	{ "as the interface and the global policy say", "" },
+	{ "from this network, as the global policy has it", "none" },
 	{ "write /etc/resolv.conf", "write_resolv_conf" },
 	{ "resolvconf", "resolvconf" },
 	{ "openresolv", "openresolv" },

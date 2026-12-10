@@ -113,8 +113,8 @@ struct choice {
  * and is the ordinary answer: an interface that states no scope is one the
  * host-wide `dns` block answers for. */
 const choice dns_modes[] = {
-	{ "leave to the global policy", "" },
-	{ "none -- netcfgd writes nothing", "none" },
+	{ "not from this network", "" },
+	{ "from this network, as the global policy has it", "none" },
 	{ "write /etc/resolv.conf", "write_resolv_conf" },
 	{ "resolvconf", "resolvconf" },
 	{ "openresolv", "openresolv" },

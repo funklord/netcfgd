@@ -190,8 +190,8 @@ talking to a switch that is not listening.
 The point of the feature: a laptop should use the cable when it is plugged in
 and the wifi when it is not, with no script and no command.
 
-- **`preference` on an interface** ranks it. Higher preference wins while the
-  link is usable, and its routes carry a lower metric.
+- **`preference` on an interface** ranks it. The lower number wins while the
+  link is usable: it is the metric its routes carry.
 - **`metric` on a wireless network** ranks *that network* against other links
   while the machine is on it — so "the office wifi beats this ethernet, the
   cafe wifi does not" is expressible, which a per-radio preference cannot say.

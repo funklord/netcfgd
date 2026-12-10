@@ -150,14 +150,27 @@ static int connect_socket(const char *socket_path, char *err, size_t err_size)
 			 * No guess at which. A stale `/run/NetworkManager` outlives
 			 * the daemon that made it, so a directory is a proxy that
 			 * would name the wrong cause with the authority of a
-			 * diagnosis. */
-			set_error(err, err_size,
-			      "cannot reach netcfgd at %s: %s -- netcfgd is not running. "
-			      "Start it with `sudo systemctl enable --now netcfgd`, or "
-			      "with `sudo netcfgd_select.sh netcfgd` if another network "
-			      "daemon still has this machine (that stops and masks it "
-			      "first)",
-			      socket_path, strerror(failed));
+			 * diagnosis.
+			 *
+			 * Where systemd does not run, the second is the whole
+			 * answer: it starts netcfgd by whatever runs the services
+			 * there, and a `systemctl` line is one nobody can type
+			 * (project.md 10.966). */
+			if (access("/run/systemd/system", F_OK) == 0) {
+				set_error(err, err_size,
+				      "cannot reach netcfgd at %s: %s -- netcfgd is not running. "
+				      "Start it with `sudo systemctl enable --now netcfgd`, or "
+				      "with `sudo netcfgd_select.sh netcfgd` if another network "
+				      "daemon still has this machine (that stops and masks it "
+				      "first)",
+				      socket_path, strerror(failed));
+			} else {
+				set_error(err, err_size,
+				      "cannot reach netcfgd at %s: %s -- netcfgd is not running. "
+				      "Start it with `sudo netcfgd_select.sh netcfgd`, which also "
+				      "stops any other network daemon that has this machine",
+				      socket_path, strerror(failed));
+			}
 		}
 		close(fd);
 		return -1;

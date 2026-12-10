@@ -757,7 +757,7 @@ static void a_daemon_on_fuzznet_alone_opens(void)
 	snprintf(fuzznet, sizeof(fuzznet), "%s/fuzznet.sock", dir);
 	ncfg_client_t *client = ncfg_client_open(control, err, sizeof(err));
 	ok("no socket of either kind is the sentence naming the remedy",
-	   client == NULL && strstr(err, "systemctl") != NULL, err);
+	   client == NULL && strstr(err, "netcfgd_select.sh netcfgd") != NULL, err);
 	if (client) {
 		ncfg_client_close(client);
 	}
@@ -3484,7 +3484,9 @@ static void an_unreachable_daemon_says_what_to_do(void)
 	   err);
 	ok("and it answers the question rather than asking it",
 	   strstr(err, "netcfgd is not running") != NULL, err);
-	ok("and names how to start it", strstr(err, "systemctl enable --now netcfgd") != NULL, err);
+	ok("and names how to start it, by systemctl only where systemd runs",
+	   (strstr(err, "systemctl enable --now netcfgd") != NULL) ==
+	   (access("/run/systemd/system", F_OK) == 0), err);
 	ok("and how to take the machine from another daemon",
 	   strstr(err, "netcfgd_select.sh netcfgd") != NULL, err);
 	ok("and does not ask whether the daemon is running", strstr(err, "Is the daemon") == NULL,
