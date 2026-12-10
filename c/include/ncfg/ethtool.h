@@ -192,12 +192,25 @@ int ncfg_ethtool_active_merge(ncfg_ethtool_names_t *out, const void *payload, si
  * a device at 0 Mb/s. `speed` is Mb/s, 0 where the kernel said
  * `SPEED_UNKNOWN` (no carrier); `duplex` is `DUPLEX_HALF`, `DUPLEX_FULL`, or
  * -1 for `DUPLEX_UNKNOWN`.
+ *
+ * **What is advertised, beside what was agreed**, from the reply's list of
+ * modes: `advertises` is 1 where it carried one, `advertises_autoneg` whether
+ * negotiating is among them, and `advertised_speed` the speed every mode on
+ * offer has, 0 where they differ or there is none. It is what `autoneg on`
+ * with a `speed` sets, and the only place it can be read back: a ConnectX-3
+ * offers 56 Gb/s alone when told to, and says its autonegotiation is *off*
+ * while no cable is in, though it still offers it (project.md 10.966).
  */
 typedef struct {
 	int      known;
 	int      autoneg;
 	uint32_t speed;
 	int      duplex;
+	int      advertises;
+	int      advertises_autoneg;
+	uint32_t advertised_speed;
+	/* It offers that one speed and has others. */
+	int      restricted;
 } ncfg_ethtool_link_modes_t;
 
 /*

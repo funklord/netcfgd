@@ -272,8 +272,11 @@ static const char *describe_modes(ncfg_plan_t *plan, int autoneg, int64_t speed,
  * speed and duplex are the setting, and they are compared. With it on, the
  * speed and duplex the kernel reports are what the two ends agreed, not what
  * was asked -- comparing them would plan a set on every pass for a link that
- * negotiated something else -- so only `autoneg` itself is compared, and any
- * speed or duplex stated beside it rides along with that change.
+ * negotiated something else. **A `speed` beside `autoneg = "on"` is what may be
+ * offered**, as `ethtool -s DEV autoneg on speed N` has it, so it is compared
+ * with the modes the device advertises: that is how a ConnectX-3 is told to
+ * run at 56 Gb/s, which it never offers by itself (project.md 10.966). A
+ * device that does not list its modes is compared by `autoneg` alone.
  *
  * **A link with no carrier cannot say its speed**, and that is the case
  * netrescue's forcing rungs meet (0326): `observe.h`'s record of what was last
@@ -330,6 +333,9 @@ void ncfg_plan_link_modes(ncfg_builder_t *builder)
 			if (want_duplex >= 0 && have_duplex != want_duplex) {
 				differs = 1;
 			}
+		} else if (want_speed > 0 && link->advertised_speed.has &&
+		    link->advertised_speed.value != want_speed) {
+			differs = 1;
 		}
 		if (!differs) {
 			continue;
@@ -345,15 +351,20 @@ void ncfg_plan_link_modes(ncfg_builder_t *builder)
 		inverse.kind = NCFG_OP_LINK_SET_LINK_MODES;
 		inverse.u.set_link_modes.name = device->name;
 		inverse.u.set_link_modes.autoneg = link->autoneg.value ? 1 : 0;
-		/* Back to negotiating needs nothing more; back to a forced mode
-		 * needs the mode, where it was known. */
-		inverse.u.set_link_modes.speed =
-		    !link->autoneg.value && link->speed.has ? (uint32_t)link->speed.value : 0u;
+		/* Back to negotiating needs nothing more, unless it offered one
+		 * speed alone; back to a forced mode needs the mode, where it was
+		 * known. Several speeds cannot be said in one number, so a revert
+		 * of the first restriction leaves it standing. */
+		inverse.u.set_link_modes.speed = link->autoneg.value
+		    ? (link->advertised_speed.has ? (uint32_t)link->advertised_speed.value : 0u)
+		    : link->speed.has ? (uint32_t)link->speed.value : 0u;
 		inverse.u.set_link_modes.duplex = !link->autoneg.value ? have_duplex : -1;
 		reason = ncfg_plan_reason_differs(device->name, "ethtool",
 		    describe_modes(builder->plan, want_autoneg, want_speed, want_duplex),
 		    describe_modes(builder->plan, link->autoneg.value,
-		        link->speed.has ? link->speed.value : 0, have_duplex));
+		        link->autoneg.value && link->advertised_speed.has ?
+		            link->advertised_speed.value :
+		            link->speed.has ? link->speed.value : 0, have_duplex));
 		ncfg_builder_gate(builder, device->name, &gate);
 		(void)ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count, &inverse);
 		ncfg_plan_ids_free(&gate);

@@ -231,7 +231,14 @@ static void link_modes_of(const ncfg_observe_kernel_t *genl, const ncfg_genl_fam
 		return;
 	}
 	link->autoneg.has = 1;
-	link->autoneg.value = modes.autoneg;
+	/* A port with no cable in it has negotiated nothing, and a ConnectX-3
+	 * says so as autonegotiation being off; that it offers to is the setting. */
+	link->autoneg.value = modes.autoneg || (!link->carrier && modes.advertises_autoneg);
+	if (modes.advertises) {
+		link->advertised_speed.has = 1;
+		link->advertised_speed.value = (int64_t)modes.advertised_speed;
+		link->speed_restricted = modes.restricted;
+	}
 	if (modes.speed != 0u) {
 		link->speed.has = 1;
 		link->speed.value = (int64_t)modes.speed;
@@ -443,6 +450,8 @@ static void nothing_is_known(ncfg_observed_t *observed)
 		observed->links[at].offloads_fixed = NULL;
 		observed->links[at].offloads_fixed_count = 0;
 		observed->links[at].autoneg.has = 0;
+		observed->links[at].advertised_speed.has = 0;
+		observed->links[at].speed_restricted = 0;
 		observed->links[at].rx_ring.has = 0;
 		observed->links[at].tx_ring.has = 0;
 		observed->links[at].rx_ring_max.has = 0;

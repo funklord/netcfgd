@@ -695,6 +695,11 @@ typedef struct {
 	ncfg_optbool_t autoneg;
 	ncfg_optint_t  speed;
 	char          *duplex;
+	/* The one speed the device offers when it negotiates, 0 where it offers
+	 * several; absent where it does not list its modes (10.966). */
+	ncfg_optint_t  advertised_speed;
+	/* It has others, so that one was somebody's choice. */
+	int            speed_restricted;
 	/* The receive and transmit ring sizes and their maxima, from `RINGS_GET`
 	 * (10.881); absent where the device has none to say. */
 	ncfg_optint_t  rx_ring;

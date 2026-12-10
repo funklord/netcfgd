@@ -183,6 +183,53 @@ static void test_merge(void)
 	ncfg_buf_free(&payload);
 }
 
+/* One of a verbose bitset's entries, as `LINKMODES_GET` lists them. */
+static void mode(ncfg_buf_t *bits, const char *name, int offered)
+{
+	ncfg_buf_t bit;
+
+	ncfg_buf_init(&bit, 0);
+	ncfg_wire_attr_put_u32(&bit, ETHTOOL_A_BITSET_BIT_INDEX, 6);
+	ncfg_wire_attr_put_str(&bit, ETHTOOL_A_BITSET_BIT_NAME, name);
+	if (offered) {
+		ncfg_wire_attr_put(&bit, ETHTOOL_A_BITSET_BIT_VALUE, NULL, 0);
+	}
+	ncfg_wire_attr_put_nested(bits, ETHTOOL_A_BITSET_BITS_BIT, &bit);
+	ncfg_buf_free(&bit);
+}
+
+/* What ml350g6-01's ConnectX-3 ports answer: 56 Gb/s offered alone, and with
+ * no cable in, autonegotiation said to be off. */
+static void test_advertised(void)
+{
+	ncfg_ethtool_link_modes_t modes;
+	ncfg_buf_t                payload, bits, set;
+	int                       forty;
+
+	for (forty = 0; forty < 2; forty++) {
+		memset(&modes, 0, sizeof(modes));
+		reply(&payload, 1, AUTONEG_DISABLE, (uint32_t)SPEED_UNKNOWN, DUPLEX_UNKNOWN);
+		ncfg_buf_init(&bits, 0);
+		ncfg_buf_init(&set, 0);
+		mode(&bits, "Autoneg", 1);
+		mode(&bits, "FIBRE", 1);
+		mode(&bits, "40000baseCR4/Full", forty);
+		mode(&bits, "56000baseCR4/Full", 1);
+		mode(&bits, "56000baseSR4/Full", 1);
+		ncfg_wire_attr_put_u32(&set, ETHTOOL_A_BITSET_SIZE, 92);
+		ncfg_wire_attr_put_nested(&set, ETHTOOL_A_BITSET_BITS, &bits);
+		ncfg_wire_attr_put_nested(&payload, ETHTOOL_A_LINKMODES_OURS, &set);
+		check(ncfg_ethtool_link_modes_merge(&modes, payload.data, payload.length, NULL, 0) &&
+		    modes.known && !modes.autoneg && modes.advertises && modes.advertises_autoneg &&
+		    modes.advertised_speed == (forty ? 0u : 56000u),
+		    forty ? "several speeds on offer are no one speed"
+		          : "the one speed on offer, and that it negotiates, are read");
+		ncfg_buf_free(&bits);
+		ncfg_buf_free(&set);
+		ncfg_buf_free(&payload);
+	}
+}
+
 static const ncfg_observed_link_t *eth0(const ncfg_observed_t *observed)
 {
 	return ncfg_observed_link(observed, "eth0");
@@ -274,6 +321,22 @@ static void test_plan(void)
 	    &document, &observed);
 	check(plan && !planfix_action(plan, "link.set_link_modes"),
 	    "negotiating, at whatever it agreed: nothing, since that speed is not a setting");
+	planfix_release(plan, document, observed);
+
+	plan = plan_for(DEVICE("\"autoneg\":\"on\",\"speed\":56000"),
+	    PLANFIX_LINK("eth0", ",\"autoneg\":true,\"speed\":40000,\"duplex\":\"full\","
+	    "\"advertised_speed\":0"), &document, &observed);
+	action = plan ? planfix_action(plan, "link.set_link_modes") : NULL;
+	check(action && action->op.u.set_link_modes.autoneg == 1 &&
+	    action->op.u.set_link_modes.speed == 56000u,
+	    "negotiating, and offering more than the speed asked for: that one alone");
+	planfix_release(plan, document, observed);
+
+	plan = plan_for(DEVICE("\"autoneg\":\"on\",\"speed\":56000"),
+	    PLANFIX_LINK("eth0", ",\"autoneg\":true,\"advertised_speed\":56000"),
+	    &document, &observed);
+	check(plan && !planfix_action(plan, "link.set_link_modes"),
+	    "offering it alone already, with no cable in: nothing");
 	planfix_release(plan, document, observed);
 
 	plan = plan_for(DEVICE("\"autoneg\":\"off\",\"speed\":100"),
@@ -492,6 +555,7 @@ int main(void)
 	}
 	test_messages();
 	test_merge();
+	test_advertised();
 	test_record(run);
 	test_plan();
 	test_rings();

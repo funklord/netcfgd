@@ -382,6 +382,77 @@ int ncfg_ethtool_link_modes_set_request(ncfg_buf_t *out, const ncfg_genl_family_
 	return built;
 }
 
+/*
+ * The modes a device offers, from a `LINKMODES_GET` reply's `OURS`: its
+ * negotiating, and the one speed they all have. A mode's name begins with its
+ * speed in Mb/s -- "56000baseCR4/Full" -- which is the kernel's own table
+ * read, rather than a copy of its bit numbers kept here. The entries with no
+ * number before `base` are ports, pauses and FECs, and are passed over.
+ *
+ * A set that is compact, or that will not decode, says nothing: the three
+ * above it are still an answer.
+ */
+static void advertised_modes(ncfg_ethtool_link_modes_t *out, const ncfg_wire_attr_t *ours)
+{
+	ncfg_wire_attrs_t area;
+	ncfg_wire_attr_t  bits;
+	uint32_t          speeds[2] = { 0u, 0u }; /* offered, and every one it has */
+	int               several[2] = { 0, 0 };
+
+	ncfg_wire_attrs_start(&area, ours->value, ours->length);
+	if (ncfg_wire_attrs_find(&area, ETHTOOL_A_BITSET_BITS, &bits, NULL, 0) != NCFG_WIRE_OK) {
+		return;
+	}
+	ncfg_wire_attrs_start(&area, bits.value, bits.length);
+	for (;;) {
+		ncfg_wire_attr_t  bit, part;
+		ncfg_wire_attrs_t inside;
+		char              name[64];
+		char             *after = NULL;
+		unsigned long     speed;
+		int               offered, which;
+		ncfg_wire_step_t  step = ncfg_wire_attrs_next(&area, &bit, NULL, 0);
+
+		if (step == NCFG_WIRE_BAD) {
+			return;
+		}
+		if (step == NCFG_WIRE_END) {
+			break;
+		}
+		if (bit.kind != ETHTOOL_A_BITSET_BITS_BIT) {
+			continue;
+		}
+		/* A bit in the set without its value is one it has and does not offer. */
+		ncfg_wire_attrs_start(&inside, bit.value, bit.length);
+		offered = ncfg_wire_attrs_find(&inside, ETHTOOL_A_BITSET_BIT_VALUE, &part, NULL, 0) ==
+		    NCFG_WIRE_OK;
+		ncfg_wire_attrs_start(&inside, bit.value, bit.length);
+		if (ncfg_wire_attrs_find(&inside, ETHTOOL_A_BITSET_BIT_NAME, &part, NULL, 0) !=
+		    NCFG_WIRE_OK || part.length == 0 || part.length > sizeof(name)) {
+			continue;
+		}
+		memcpy(name, part.value, part.length);
+		name[part.length - 1u] = '\0';
+		if (strcmp(name, "Autoneg") == 0) {
+			out->advertises_autoneg = offered;
+			continue;
+		}
+		speed = strtoul(name, &after, 10);
+		if (after == name || strncmp(after, "base", 4) != 0 || speed == 0 ||
+		    speed > UINT32_MAX) {
+			continue;
+		}
+		for (which = offered ? 0 : 1; which < 2; which++) {
+			several[which] = several[which] ||
+			    (speeds[which] != 0u && speeds[which] != (uint32_t)speed);
+			speeds[which] = (uint32_t)speed;
+		}
+	}
+	out->advertises = 1;
+	out->advertised_speed = several[0] ? 0u : speeds[0];
+	out->restricted = out->advertised_speed != 0u && several[1];
+}
+
 int ncfg_ethtool_link_modes_merge(ncfg_ethtool_link_modes_t *out, const void *payload,
     size_t length, char *err, size_t err_size)
 {
@@ -432,6 +503,10 @@ int ncfg_ethtool_link_modes_merge(ncfg_ethtool_link_modes_t *out, const void *pa
 	out->autoneg = autoneg == AUTONEG_ENABLE;
 	out->speed = speed == (uint32_t)SPEED_UNKNOWN ? 0u : speed;
 	out->duplex = duplex == DUPLEX_HALF ? DUPLEX_HALF : duplex == DUPLEX_FULL ? DUPLEX_FULL : -1;
+	if (ncfg_genl_payload_attrs(payload, length, &area, err, err_size) &&
+	    ncfg_wire_attrs_find(&area, ETHTOOL_A_LINKMODES_OURS, &attr, NULL, 0) == NCFG_WIRE_OK) {
+		advertised_modes(out, &attr);
+	}
 	return 1;
 }
 

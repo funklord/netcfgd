@@ -1054,10 +1054,13 @@
 #	}
 #}
 
-# FORCING A LINK, which is what the other half of `ethtool` is for. `autoneg`
-# off is the only state in which `speed` and `duplex` mean anything -- a
-# switch port pinned by hand at the other end, which is the case that needs
-# this at all. The ring sizes are independent of it.
+# FORCING A LINK, which is what the other half of `ethtool` is for: `autoneg`
+# off with a `speed` and a `duplex`, for a switch port pinned by hand at the
+# other end. The ring sizes are independent of it.
+#
+# With `autoneg = "on"`, a `speed` is the only one offered to the other end,
+# as `ethtool -s eth2 autoneg on speed 56000` has it. A Mellanox ConnectX-3
+# runs at 56 Gb/s only when both ends are told so.
 
 #device eth1 {
 #	ethtool {
@@ -1066,6 +1069,12 @@
 #		duplex   = "full"
 #		rx_ring  = 4096
 #		tx_ring  = 4096
+#	}
+#}
+#device eth2 {
+#	ethtool {
+#		autoneg = "on"
+#		speed   = 56000
 #	}
 #}
 #interface eth0 { config = "dhcp" }
