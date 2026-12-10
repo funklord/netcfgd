@@ -2146,25 +2146,72 @@ static int login_verdict(const char *reply, ncfg_login_verdict_t *verdict, char 
 	return 0;
 }
 
+#define LOGIN_BUSY_S 8u
+
+/* `ok busy SECONDS DECIDER`: waited out, 1 to ask again; 0 for any other
+ * answer, and -1 where waiting as long as it says is longer than there is. */
+static int login_busy(const char *reply, unsigned *waited, char *err, size_t err_size)
+{
+	struct timespec pause = { 0, 0 };
+	unsigned long   seconds;
+
+	if (strncmp(reply, "ok busy ", 8u) != 0) {
+		return 0;
+	}
+	seconds = strtoul(reply + 8, NULL, 10);
+	if (!seconds) {
+		seconds = 1u;
+	}
+	if (seconds > LOGIN_BUSY_S - *waited) {
+		say(err, err_size, "whoever decides logins is busy: ask again in %lu s", seconds);
+		return -1;
+	}
+	*waited += (unsigned)seconds;
+	pause.tv_sec = (time_t)seconds;
+	(void)nanosleep(&pause, NULL);
+	return 1;
+}
+
 int ncfg_login_decide(const char *socket, const char *principal, const char *password,
     ncfg_login_verdict_t *verdict, char *err, size_t err_size)
 {
-	char reply[1024];
+	char     reply[1024];
+	unsigned waited = 0;
+	int      busy;
 
 	memset(verdict, 0, sizeof(*verdict));
-	return login_ask_password(socket, "ask login " LOGIN_AUDIENCE " password", principal,
-	           password, reply, sizeof(reply), err, err_size) &&
-	    login_verdict(reply, verdict, err, err_size);
+	do {
+		if (!login_ask_password(socket, "ask login " LOGIN_AUDIENCE " password", principal,
+		        password, reply, sizeof(reply), err, err_size)) {
+			return 0;
+		}
+		busy = login_busy(reply, &waited, err, err_size);
+	} while (busy > 0);
+	return busy == 0 && login_verdict(reply, verdict, err, err_size);
+}
+
+static int login_decide_line(const char *socket, const char *line,
+    ncfg_login_verdict_t *verdict, char *err, size_t err_size)
+{
+	char     reply[1024];
+	unsigned waited = 0;
+	int      busy;
+
+	memset(verdict, 0, sizeof(*verdict));
+	do {
+		if (!login_ask(socket, line, reply, sizeof(reply), err, err_size)) {
+			return 0;
+		}
+		busy = login_busy(reply, &waited, err, err_size);
+	} while (busy > 0);
+	return busy == 0 && login_verdict(reply, verdict, err, err_size);
 }
 
 int ncfg_login_decide_certificate(const char *socket, const char *print,
     ncfg_login_verdict_t *verdict, char *err, size_t err_size)
 {
 	char line[128];
-	char reply[1024];
 
-	memset(verdict, 0, sizeof(*verdict));
 	(void)snprintf(line, sizeof(line), "ask login " LOGIN_AUDIENCE " certificate %.64s", print);
-	return login_ask(socket, line, reply, sizeof(reply), err, err_size) &&
-	    login_verdict(reply, verdict, err, err_size);
+	return login_decide_line(socket, line, verdict, err, err_size);
 }

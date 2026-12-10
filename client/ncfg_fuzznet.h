@@ -380,7 +380,12 @@ int ncfg_login_password(const char *socket, const char *principal, const char *p
  * last one, so that somebody given the name later starts with neither, and
  * keeps both while they may still log in to something else. */
 int ncfg_login_remove(const char *socket, const char *principal, char *err, size_t err_size);
-/* 0 only where nothing was decided; a refusal is a verdict. */
+/*
+ * 0 only where nothing was decided; a refusal is a verdict. **fuzznet may say
+ * it is busy**, which is neither: a host that decides keeps what it spends on
+ * one asking host to a share. It is asked again when it says, for 8 s in all,
+ * which is inside the 10 s FreeRADIUS gives a program.
+ */
 int ncfg_login_decide(const char *socket, const char *principal, const char *password,
     ncfg_login_verdict_t *verdict, char *err, size_t err_size);
 

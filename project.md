@@ -7050,6 +7050,32 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.960 A flood of logins stays with the access point it comes from
+
+Whoever stands by an access point may try as many logins as they like, and the
+holder asked what keeps that from stopping the estate, since *"calls can get
+concentrated in central points of the network"*. fuzznet's answer is its
+cf9a6407; what it means here:
+
+- **`ok busy SECONDS DECIDER` is no verdict.** A host that decides spends at
+  most 0.4 s of each second on logins, shared by the hosts that ask, so a
+  flooded access point uses up its own share and no other's. `ncfg login radius`
+  waits as long as it is told, 8 s in all, inside the 10 s FreeRADIUS gives a
+  program, and asks again. Measured in `login.sh`: forty made-up names are soon
+  told to wait, and the right password asked in the middle of it is admitted.
+- **FreeRADIUS has 32 threads rather than 4**, since one that waits is held.
+- **No name is refused early.** It was proposed here, and the holder saw that it
+  *"will tell the attacker what accounts exist"*. It already did: a made-up name
+  was refused in 0.14 ms and a real one in 85. All take the same now.
+- **Wrong passwords are counted per person and asking host**, and one deciding
+  host alone locks somebody out for 15 minutes after 200 in an hour.
+  Certificates still work, and a new password lifts it.
+
+Also here: a device in by certificate and then by password was remembered as in
+by certificate, since the inner request does not carry the station's address.
+Taking the certificate away would have put it off. The address is an argument
+now, from the outer request, and `hull-login` has the case.
+
 ## 10.959 An access point on 6 GHz
 
 `band = "6"` compiled and the window offered it, and `ncfg apply` then
@@ -7078,6 +7104,13 @@ to make one from. Widths have been read since 10.597, so it is built.
 The plan says what will stop it: a radio or a hostapd without 802.11ax on the
 band, no country, and the US (doc/journal.md 10.585 measured why). A mesh on
 6 GHz is refused when it compiles.
+
+**Not built: naming it in the beacons of the host's 2.4 and 5 GHz access
+points**, by which phones are said to find most 6 GHz ones. hostapd 2.10 leaves
+out a neighbour of the same network (measured, `rnr=1` and `SET_NEIGHBOR`), and
+would take the element through `SET vendor_elements`. But a Linux station found
+the access point on channel 9 with it and without it alike, so nothing here can
+show that it helps; it wants a phone.
 
 `make hull-six`: a station joins at 80, 160 and 40 MHz by SAE and at 20 by
 OWE, as Wi-Fi 6, each with nothing to do after.

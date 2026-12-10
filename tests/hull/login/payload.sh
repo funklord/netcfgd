@@ -488,6 +488,23 @@ say "one connected (${connected:-no state}); another's login gone: ${undisturbed
 say "  its own gone: off in $took s, then ${asked:-no state}"
 station_gone
 
+# The same device in by its certificate and then by her password: what it came
+# by last is what counts, so the certificate going does not put it off.
+printf 'wonderland\n' | L password erin > /dev/null 2>&1
+L certificate add erin "$work/erins-phone.pem" "erin's phone" >> "$work/certificate.log" 2>&1
+presented erins-phone both 300 > /dev/null
+station_gone
+sta_identity=erin
+station "wonderland" both-password
+sta_identity=alice
+sleep 7
+L certificate remove "$(L certificate list 2>/dev/null | sed -n "s/^\([0-9a-f]*\) .*erin's phone\$/\1/p")" >> "$work/certificate.log" 2>&1
+sleep 12
+by_password=$(S status | sed -n 's/^wpa_state=//p')
+password_drops=$(grep -c 'CTRL-EVENT-DISCONNECTED' "$work/sta-both-password.log")
+station_gone
+say "a device in by its certificate, then by password, the certificate taken away: ${by_password:-no state}, $password_drops drop(s)"
+
 # A lost phone is put off alone: erin still has her login, and her password.
 L certificate add erin "$work/erins-phone.pem" "erin's phone" >> "$work/certificate.log" 2>&1
 phone_on=$(presented erins-phone phone-on 300)
@@ -548,6 +565,8 @@ grep -q '"user":"alice"' "$work/clients.json" || { say "  the client list does n
 	{ say "  somebody else's login going put this one off"; failed=1; }
 [ "$connected" = COMPLETED ] && [ "$took" -lt 20 ] && [ "$asked" != COMPLETED ] ||
 	{ say "  a removed login stayed connected"; failed=1; }
+[ "$by_password" = COMPLETED ] && [ "$password_drops" -eq 0 ] ||
+	{ say "  a device in by password was put off for a certificate it no longer used"; failed=1; }
 [ "$phone_on" = COMPLETED ] && [ "$phone_took" -lt 20 ] && [ "$phone_off" != COMPLETED ] ||
 	{ say "  a phone whose certificate was taken away stayed connected"; failed=1; }
 [ "$removed" != COMPLETED ] || { say "  a removed login was still let in"; failed=1; }

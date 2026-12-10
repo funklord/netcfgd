@@ -100,21 +100,21 @@ check $? "  one cut short is refused"
 echo dana > "$R/dana"
 mkdir -p "$R/tls/handshake" && cp "$R/phone.pem" "$R/laptop.pem" "$R/tls/handshake"
 radius() { NCFG_RUN_DIR="$R/run" CALLING_STATION_ID='"02-00-00-00-01-0A"' timeout 10 "$C" login radius "$@"; }
-radius certificate "$R/tls/handshake/phone.pem" > "$R/out" 2>&1 && radius certified "$R/tls" > "$R/out" 2>&1 &&
+radius certificate "$R/tls/handshake/phone.pem" > "$R/out" 2>&1 && radius certified "$R/tls" 02-00-00-00-01-0A > "$R/out" 2>&1 &&
 	grep -q '^User-Name = "dana"$' "$R/out" && grep -q '^Tunnel-Private-Group-Id = "30"$' "$R/out"
 check $? "FreeRADIUS's two calls admit the phone, as dana, into her VLAN"
-radius certified "$R/tls" > "$R/out" 2>&1
+radius certified "$R/tls" 02-00-00-00-01-0A > "$R/out" 2>&1
 [ $? -eq 2 ] && [ ! -s "$R/tls/handshake/carrying-02000000010a" ]
 check $? "  and the verdict is used once"
 [ "$(sed -n 3p "$R/tls/handshake/admitted-02000000010a")" = "$phone" ]
 check $? "  leaving which certificate it was for the daemon"
 L password dana < "$R/dana" > "$R/out" 2>&1
-USER_NAME=dana USER_PASSWORD=dana radius password "$R/tls" > "$R/out" 2>&1 && [ ! -e "$R/tls/handshake/admitted-02000000010a" ]
+USER_NAME=dana USER_PASSWORD=dana radius password "$R/tls" 02-00-00-00-01-0A > "$R/out" 2>&1 && [ ! -e "$R/tls/handshake/admitted-02000000010a" ]
 check $? "  and a login by password after it leaves none"
 radius certificate "$R/tls/handshake/laptop.pem" > "$R/out" 2>&1 && L certificate remove "$phone" > "$R/out" 2>&1
 radius certificate "$R/tls/handshake/phone.pem" > "$R/out" 2>&1
 refused=$?
-! radius certified "$R/tls" > "$R/out" 2>&1 && [ "$refused" -eq 1 ] && [ ! -s "$R/tls/handshake/carrying-02000000010a" ]
+! radius certified "$R/tls" 02-00-00-00-01-0A > "$R/out" 2>&1 && [ "$refused" -eq 1 ] && [ ! -s "$R/tls/handshake/carrying-02000000010a" ]
 check $? "a certificate taken away is refused, and leaves no earlier verdict behind it"
 radius certificate "$R/tls/handshake/laptop.pem" > "$R/out" 2>&1
 check $? "  and the person's other device is not"
@@ -154,6 +154,20 @@ L add finn > "$R/out" 2>&1 && ask 'ask login network password login:finn for%20n
 	grep -q '^ok refuse no%20password' "$R/out"
 check $? "  and their password did not outlive them"
 L remove finn > /dev/null 2>&1
+# A flood at one host is told to wait (fuzznet cf9a6407): a check costs a tenth
+# of a second, and whoever decides spends only a share of each second on one
+# asker. Somebody with the right password waits it out rather than be refused.
+L add gail > "$R/out" 2>&1 && printf 'her own\n' | L password gail > "$R/out" 2>&1
+n=0
+while [ $n -lt 40 ] && ! grep -q '^ok busy' "$R/busy" 2>/dev/null; do
+	ask "ask login network password login:nobody-$n guess" >> "$R/busy"
+	n=$((n + 1))
+done
+grep -q '^ok busy [1-9]' "$R/busy"
+check $? "a flood of made-up names is told to wait, after $n"
+printf 'her own\n' | L check gail > "$R/out" 2>&1 && grep -q 'would be admitted' "$R/out"
+check $? "  and somebody with the right password is admitted in the middle of it"
+L remove gail > /dev/null 2>&1
 # More than one reply holds: fuzznet's is 1024 bytes, so these are pages.
 n=0
 while [ $n -lt 60 ]; do

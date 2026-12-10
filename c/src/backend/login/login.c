@@ -200,7 +200,7 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 		    "\texec ncfg_certified {\n"
 		    "\t\twait = yes\n"
 		    "\t\tprogram = \"/usr/bin/env NCFG_RUN_DIR=%s %s login radius certified "
-		    "%s\"\n"
+		    "%s %%{Calling-Station-Id}\"\n"
 		    "\t\tinput_pairs = request\n"
 		    "\t\toutput_pairs = reply\n"
 		    "\t\tshell_escape = yes\n"
@@ -234,7 +234,7 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	    "log {\n\tdestination = files\n\tfile = %s/radius.log\n\tauth = yes\n}\n"
 	    "security {\n\tallow_core_dumps = no\n\tmax_attributes = 200\n"
 	    "\treject_delay = 0\n\tstatus_server = no\n}\n"
-	    "thread pool {\n\tstart_servers = 2\n\tmax_servers = 4\n\tmin_spare_servers = 1\n"
+	    "thread pool {\n\tstart_servers = 2\n\tmax_servers = 32\n\tmin_spare_servers = 1\n"
 	    "\tmax_spare_servers = 3\n\tmax_requests_per_server = 0\n}\n"
 	    "client hostapd {\n\tipaddr = 127.0.0.1\n\tsecret = %s\n}\n",
 	    point->id ? point->id : "", point->device, dir, dir, dir, dir, dir, dir,
@@ -265,7 +265,8 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	     * radius` takes the quotes off. */
 	    "\texec ncfg_login {\n"
 	    "\t\twait = yes\n"
-	    "\t\tprogram = \"/usr/bin/env NCFG_RUN_DIR=%s %s login radius password %s\"\n"
+	    "\t\tprogram = \"/usr/bin/env NCFG_RUN_DIR=%s %s login radius password %s "
+	    "%%{outer.request:Calling-Station-Id}\"\n"
 	    "\t\tinput_pairs = request\n"
 	    "\t\toutput_pairs = reply\n"
 	    "\t\tshell_escape = yes\n"

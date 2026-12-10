@@ -333,7 +333,7 @@ static void fast_roaming_carries_sae_keys_under_a_roaming_key(void)
 	    "1e76efa2f1c48e99dc6ed03ae8cfd81a88ccc960995b427cccd51d47cc168e2f";
 	ncfg_access_point_t        point = point_of(NCFG_SECURITY_PSK, NCFG_PSK_PROTO_WPA3);
 	ncfg_secret_ref_t          key = { NCFG_SECRET_PROVIDER_FILE, (char *)(void *)"roam" };
-	const ncfg_hostapd_local_t local = { "br0", "02:00:00:AB:01:00", 0, { 0, 0, 0, 0, 0, 0 } };
+	const ncfg_hostapd_local_t local = { "br0", "02:00:00:AB:01:00", 0, { 0, 0, 0, 0, 0, 0, 0, 0 } };
 	ncfg_hostapd_lines_t       lines;
 	char                       message[NCFG_ERROR_MAX];
 	char                       want[160];
@@ -381,7 +381,7 @@ static void fast_roaming_carries_sae_keys_under_a_roaming_key(void)
 	(void)refused_on(&point, &local, "correcthorse", NULL, NCFG_HOSTAPD_MISSING_ROAMING_KEY,
 	    "an unresolved roaming key is refused rather than rendered as a roam that fails");
 	{
-		const ncfg_hostapd_local_t nowhere = { "br0", NULL, 0, { 0, 0, 0, 0, 0, 0 } };
+		const ncfg_hostapd_local_t nowhere = { "br0", NULL, 0, { 0, 0, 0, 0, 0, 0, 0, 0 } };
 
 		(void)refused_on(&point, &nowhere, "correcthorse", "roamingsecret",
 		    NCFG_HOSTAPD_MISSING_ADDRESS,
@@ -451,7 +451,7 @@ static void fast_roaming_is_ft_psk_derived_where_it_runs(void)
 static void a_radio_with_802_11n_is_given_it(void)
 {
 	ncfg_access_point_t        point = point_of(NCFG_SECURITY_PSK, NCFG_PSK_PROTO_WPA2);
-	const ncfg_hostapd_local_t ht = { NULL, NULL, 1, { 0, 0, 0, 0, 0, 0 } };
+	const ncfg_hostapd_local_t ht = { NULL, NULL, 1, { 0, 0, 0, 0, 0, 0, 0, 0 } };
 	ncfg_hostapd_lines_t       lines;
 	char                       message[NCFG_ERROR_MAX];
 
@@ -477,7 +477,7 @@ static ncfg_channel_plan_t plan_of(const char *band, int64_t channel, int64_t wi
     int forty_24, int forty_5, int vht)
 {
 	ncfg_access_point_t point = point_of(NCFG_SECURITY_PSK, NCFG_PSK_PROTO_WPA2);
-	ncfg_radio_widths_t radio = { forty_24, forty_5, vht, vht > 1, 0, 0 };
+	ncfg_radio_widths_t radio = { forty_24, forty_5, vht, vht > 1, 0, 0, 0, 0 };
 	ncfg_channel_plan_t plan;
 	char                text[4];
 
@@ -506,7 +506,7 @@ static int secondary_of(const char *band, int64_t channel, int64_t width, int fo
 static void forty_megahertz_is_given_only_where_it_can_start(void)
 {
 	ncfg_access_point_t  point = point_of(NCFG_SECURITY_PSK, NCFG_PSK_PROTO_WPA2);
-	ncfg_hostapd_local_t local = { NULL, NULL, 1, { 0, 1, 0, 0, 0, 0 } };
+	ncfg_hostapd_local_t local = { NULL, NULL, 1, { 0, 1, 0, 0, 0, 0, 0, 0 } };
 	ncfg_hostapd_lines_t lines;
 	char                 message[NCFG_ERROR_MAX];
 	char                 five[] = "5";
@@ -537,7 +537,7 @@ static void forty_megahertz_is_given_only_where_it_can_start(void)
 	point.width.value = 40;
 	why = NULL;
 	{
-		ncfg_radio_widths_t radio = { 1, 1, 0, 0, 0, 0 };
+		ncfg_radio_widths_t radio = { 1, 1, 0, 0, 0, 0, 0, 0 };
 		ncfg_channel_plan_t plan;
 
 		ncfg_access_point_channel_plan(&point, &radio, &plan, &why);
@@ -575,7 +575,7 @@ static void eighty_megahertz_is_the_block_the_channel_is_in(void)
 	static const int channel[] = { 36, 40, 44, 48, 52, 64, 100, 112, 116, 128, 149, 161 };
 	static const int centre[] = { 42, 42, 42, 42, 58, 58, 106, 106, 122, 122, 155, 155 };
 	ncfg_access_point_t  point = point_of(NCFG_SECURITY_PSK, NCFG_PSK_PROTO_WPA2);
-	ncfg_hostapd_local_t local = { NULL, NULL, 1, { 0, 1, 1, 1, 0, 0 } };
+	ncfg_hostapd_local_t local = { NULL, NULL, 1, { 0, 1, 1, 1, 0, 0, 0, 0 } };
 	ncfg_hostapd_lines_t lines;
 	ncfg_channel_plan_t  plan;
 	char                 message[NCFG_ERROR_MAX];
@@ -736,7 +736,7 @@ static void isolated_stations_are_ap_isolate(void)
 static void a_repeater_s_interface_joins_the_radio_s_bridge(void)
 {
 	ncfg_access_point_t        point = point_of(NCFG_SECURITY_PSK, NCFG_PSK_PROTO_WPA2);
-	const ncfg_hostapd_local_t bridged = { "br0", NULL, 0, { 0, 0, 0, 0, 0, 0 } };
+	const ncfg_hostapd_local_t bridged = { "br0", NULL, 0, { 0, 0, 0, 0, 0, 0, 0, 0 } };
 	ncfg_hostapd_lines_t       lines;
 	char                       message[NCFG_ERROR_MAX];
 
@@ -1121,7 +1121,8 @@ static void a_login_access_point_asks_the_freeradius_beside_it(void)
 		        strstr(text, "default_eap_type = ttls"),
 		    "  ending TTLS with the stored certificate");
 		check(strstr(text, "program = \"/usr/bin/env NCFG_RUN_DIR=/run/netcfgd /usr/bin/ncfg "
-		                   "login radius password /run/netcfgd/hostapd/wlan0.login\"") != NULL,
+		                   "login radius password /run/netcfgd/hostapd/wlan0.login "
+		                   "%{outer.request:Calling-Station-Id}\"") != NULL,
 		    "  and asking `ncfg login radius`, with the daemon's run directory");
 		free(text);
 	}
@@ -1139,7 +1140,7 @@ static void a_login_access_point_asks_the_freeradius_beside_it(void)
 		check(both && strstr(both, "ca_file = /run/x/devices.pem\n") &&
 		        strstr(both, "login radius certificate %{TLS-Client-Cert-Filename}\"") &&
 		        strstr(both, "virtual_server = \"certified\"\n") &&
-		        strstr(both, "login radius certified /run/x\""),
+		        strstr(both, "login radius certified /run/x %{Calling-Station-Id}\""),
 		    "  and one that does asks whose each is, and says so after (10.956)");
 		free(text);
 		free(both);
@@ -1489,9 +1490,9 @@ static void a_station_reply_is_read(void)
 static void eleven_ax_runs_where_the_radio_and_802_11ac_allow(void)
 {
 	ncfg_access_point_t  point = point_of(NCFG_SECURITY_PSK, NCFG_PSK_PROTO_WPA2);
-	ncfg_radio_widths_t  both = { 1, 1, 1, 0, 1, 1 };
-	ncfg_radio_widths_t  no_ac = { 1, 1, 0, 0, 1, 1 };
-	ncfg_hostapd_local_t local = { NULL, NULL, 1, { 1, 1, 1, 0, 1, 1 } };
+	ncfg_radio_widths_t  both = { 1, 1, 1, 0, 1, 1, 0, 0 };
+	ncfg_radio_widths_t  no_ac = { 1, 1, 0, 0, 1, 1, 0, 0 };
+	ncfg_hostapd_local_t local = { NULL, NULL, 1, { 1, 1, 1, 0, 1, 1, 0, 0 } };
 	ncfg_hostapd_lines_t lines;
 	ncfg_channel_plan_t  plan;
 	char                 message[NCFG_ERROR_MAX];

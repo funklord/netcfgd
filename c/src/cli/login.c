@@ -329,11 +329,12 @@ static void radius_undecided(const char *why)
 }
 
 /* Where a station's verdict waits between the two calls, and is kept after
- * them: `dir` is FreeRADIUS's own, whose `handshake` both are in. */
-static int carried_path(const char *dir, char *waiting, char *admitted, size_t size)
+ * them: `dir` is FreeRADIUS's own, whose `handshake` both are in. `station` is
+ * its address as FreeRADIUS has it. */
+static int carried_path(const char *dir, const char *station, char *waiting, char *admitted,
+    size_t size)
 {
-	const char *station = getenv("CALLING_STATION_ID");
-	char       *name;
+	char *name;
 
 	if (!station || !ncfg_login_admitted_path(dir, station, admitted, size)) {
 		return 0;
@@ -367,7 +368,7 @@ static void login_radius_certificate(const char *socket_path, const char *file)
 	if (slash) {
 		*slash = '\0';
 	}
-	if (!slash || !carried_path(directory, path, admitted, sizeof(path))) {
+	if (!slash || !carried_path(directory, getenv("CALLING_STATION_ID"), path, admitted, sizeof(path))) {
 		radius_undecided("no station's address to decide for");
 	}
 	/* An earlier login's, whatever comes of this one. */
@@ -390,7 +391,7 @@ static void login_radius_certificate(const char *socket_path, const char *file)
 	exit(LOGIN_RADIUS_ADMIT);
 }
 
-static void login_radius_certified(const char *directory)
+static void login_radius_certified(const char *directory, const char *station)
 {
 	char  path[600];
 	char  admitted[600];
@@ -399,7 +400,7 @@ static void login_radius_certified(const char *directory)
 	FILE *carried;
 	int   whole;
 
-	if (!carried_path(directory, path, admitted, sizeof(path)) ||
+	if (!carried_path(directory, station, path, admitted, sizeof(path)) ||
 	    !(carried = fopen(path, "re"))) {
 		radius_undecided("no certificate was decided for this station");
 	}
@@ -425,8 +426,10 @@ static void login_radius_certified(const char *directory)
 	exit(LOGIN_RADIUS_ADMIT);
 }
 
-/* `directory` FreeRADIUS's own, or NULL for nobody to tell. */
-static void login_radius(const char *socket_path, const char *directory)
+/* `directory` FreeRADIUS's own and `station` the address that asks, which is
+ * the outer request's and not in this one's environment; or NULL for nobody to
+ * tell. */
+static void login_radius(const char *socket_path, const char *directory, const char *station)
 {
 	char                 path[600];
 	char                 admitted[600];
@@ -455,7 +458,7 @@ static void login_radius(const char *socket_path, const char *directory)
 		exit(LOGIN_RADIUS_REFUSE);
 	}
 	/* By a password this time, whatever it came with before. */
-	if (directory && carried_path(directory, path, admitted, sizeof(path))) {
+	if (directory && carried_path(directory, station, path, admitted, sizeof(path))) {
 		(void)unlink(admitted);
 	}
 	say_vlan(verdict.words);
@@ -499,19 +502,19 @@ int ncfg_cli_login(const ncfg_cli_options_t *options, const char **positional, s
 		return login_certificate(socket_path, positional + 1, count - 1u, err, err_size);
 	}
 	if (strcmp(positional[0], "radius") == 0 && count == 1u) {
-		login_radius(socket_path, NULL);
+		login_radius(socket_path, NULL, NULL);
 	}
-	if (strcmp(positional[0], "radius") == 0 && count == 3u &&
+	if (strcmp(positional[0], "radius") == 0 && count == 4u &&
 	    strcmp(positional[1], "password") == 0) {
-		login_radius(socket_path, positional[2]);
+		login_radius(socket_path, positional[2], positional[3]);
 	}
 	if (strcmp(positional[0], "radius") == 0 && count == 3u &&
 	    strcmp(positional[1], "certificate") == 0) {
 		login_radius_certificate(socket_path, positional[2]);
 	}
-	if (strcmp(positional[0], "radius") == 0 && count == 3u &&
+	if (strcmp(positional[0], "radius") == 0 && count == 4u &&
 	    strcmp(positional[1], "certified") == 0) {
-		login_radius_certified(positional[2]);
+		login_radius_certified(positional[2], positional[3]);
 	}
 	ncfg_error_set(err, err_size, "unknown `ncfg login` subcommand `%.*s`; there are add, "
 	    "password, certificate, remove, list, check and radius", (int)NCFG_CLI_TEXT_MAX, positional[0]);
