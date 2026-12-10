@@ -1756,8 +1756,8 @@ void ncfg_login_in_process(size_t (*ask)(const char *line, char *reply, size_t c
 
 /* Ask, and take any answer but `ok` as the refusal it is, in words for
  * whoever asked. */
-static int login_ask(const char *socket, const char *line, char *reply, size_t reply_size,
-    char *err, size_t err_size)
+static int login_ask_for(const char *socket, const char *line, int wait_ms, char *reply,
+    size_t reply_size, char *err, size_t err_size)
 {
 	char why[256] = "";
 	int  silent = 0;
@@ -1771,7 +1771,7 @@ static int login_ask(const char *socket, const char *line, char *reply, size_t r
 			say(err, err_size, "the daemon's fuzznet node did not answer");
 			return 0;
 		}
-	} else if (!ncfg_fuzznet_ask(socket, line, reply, reply_size, LOGIN_WAIT_MS, &silent, why,
+	} else if (!ncfg_fuzznet_ask(socket, line, reply, reply_size, wait_ms, &silent, why,
 	               sizeof(why))) {
 		say(err, err_size, "%s", why[0] ? why : "the daemon's fuzznet node did not answer");
 		return 0;
@@ -1786,6 +1786,12 @@ static int login_ask(const char *socket, const char *line, char *reply, size_t r
 	}
 	say(err, err_size, "fuzznet refused: %s", strncmp(reply, "error ", 6u) == 0 ? reply + 6 : reply);
 	return 0;
+}
+
+static int login_ask(const char *socket, const char *line, char *reply, size_t reply_size,
+    char *err, size_t err_size)
+{
+	return login_ask_for(socket, line, LOGIN_WAIT_MS, reply, reply_size, err, err_size);
 }
 
 /* One escaped word unescaped whole into `out`, `-` being empty. */
@@ -2086,16 +2092,14 @@ int ncfg_login_set(const char *socket, const char *principal, const char *attrib
 	return login_ask(socket, line, reply, sizeof(reply), err, err_size);
 }
 
-/* `VERB PRINCIPAL PASSWORD`, asked and wiped. */
-static int login_ask_password(const char *socket, const char *verb, const char *principal,
-    const char *password, char *reply, size_t reply_size, char *err, size_t err_size)
+/* `VERB PRINCIPAL PASSWORD` into `line`, the caller's to wipe. */
+static int login_password_line(const char *verb, const char *principal, const char *password,
+    char *line, size_t line_size, char *err, size_t err_size)
 {
 	char         who[LOGIN_ESCAPED(NCFG_LOGIN_PRINCIPAL_MAX)];
 	char         secret[LOGIN_ESCAPED(NCFG_LOGIN_PASSWORD_MAX)];
-	char         line[NCFG_FUZZNET_REQUEST_MAX];
 	const size_t given = strlen(password);
 	int          length = -1;
-	int          answered = 0;
 
 	if (given == 0u || given > NCFG_LOGIN_PASSWORD_MAX) {
 		say(err, err_size, "a password is 1 to %u bytes", NCFG_LOGIN_PASSWORD_MAX);
@@ -2103,25 +2107,31 @@ static int login_ask_password(const char *socket, const char *verb, const char *
 	}
 	if (ncfg_fuzznet_escape(principal, who, sizeof(who)) &&
 	    ncfg_fuzznet_escape(password, secret, sizeof(secret))) {
-		length = snprintf(line, sizeof(line), "%s %s %s", verb, who, secret);
-	}
-	if (length < 0 || (size_t)length >= sizeof(line) - 1u) {
-		say(err, err_size, "that name and password together do not fit in a request to fuzznet");
-	} else {
-		answered = login_ask(socket, line, reply, reply_size, err, err_size);
+		length = snprintf(line, line_size, "%s %s %s", verb, who, secret);
 	}
 	ncfg_fuzznet_wipe(secret, sizeof(secret));
-	ncfg_fuzznet_wipe(line, sizeof(line));
-	return answered;
+	if (length < 0 || (size_t)length >= line_size - 1u) {
+		ncfg_fuzznet_wipe(line, line_size);
+		say(err, err_size, "that name and password together do not fit in a request to fuzznet");
+		return 0;
+	}
+	return 1;
 }
 
 int ncfg_login_password(const char *socket, const char *principal, const char *password,
     char *err, size_t err_size)
 {
+	char line[NCFG_FUZZNET_REQUEST_MAX];
 	char reply[512];
+	int  kept;
 
-	return login_ask_password(socket, "set login-password", principal, password, reply,
-	    sizeof(reply), err, err_size);
+	if (!login_password_line("set login-password", principal, password, line, sizeof(line), err,
+	        err_size)) {
+		return 0;
+	}
+	kept = login_ask(socket, line, reply, sizeof(reply), err, err_size);
+	ncfg_fuzznet_wipe(line, sizeof(line));
+	return kept;
 }
 
 int ncfg_login_remove(const char *socket, const char *principal, char *err, size_t err_size)
@@ -2175,11 +2185,25 @@ static int login_verdict(const char *reply, int challenged, ncfg_login_verdict_t
 	return 0;
 }
 
-#define LOGIN_BUSY_S 8u
+/*
+ * How long a verdict is waited for, whatever the time goes on: a host that
+ * decides being busy, or one that is gone before fuzznet, after 3 s, asks the
+ * next. Inside the 10 s FreeRADIUS gives a program. At 2.5 s a login failed
+ * with the first of two such hosts switched off and the second there.
+ */
+#define LOGIN_VERDICT_MS 9000
+
+static long login_clock_ms(void)
+{
+	struct timespec now = { 0, 0 };
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (long)now.tv_sec * 1000L + now.tv_nsec / 1000000L;
+}
 
 /* `ok busy SECONDS DECIDER`: waited out, 1 to ask again; 0 for any other
- * answer, and -1 where waiting as long as it says is longer than there is. */
-static int login_busy(const char *reply, unsigned *waited, char *err, size_t err_size)
+ * answer, and -1 where that is longer than there is until `until`. */
+static int login_busy(const char *reply, long until, char *err, size_t err_size)
 {
 	struct timespec pause = { 0, 0 };
 	unsigned long   seconds;
@@ -2191,49 +2215,50 @@ static int login_busy(const char *reply, unsigned *waited, char *err, size_t err
 	if (!seconds) {
 		seconds = 1u;
 	}
-	if (seconds > LOGIN_BUSY_S - *waited) {
+	if (seconds > LOGIN_VERDICT_MS / 1000u ||
+	    login_clock_ms() + (long)seconds * 1000L >= until) {
 		say(err, err_size, "whoever decides logins is busy: ask again in %lu s", seconds);
 		return -1;
 	}
-	*waited += (unsigned)seconds;
 	pause.tv_sec = (time_t)seconds;
 	(void)nanosleep(&pause, NULL);
 	return 1;
 }
 
-int ncfg_login_decide(const char *socket, const char *principal, const char *password,
-    ncfg_login_verdict_t *verdict, char *err, size_t err_size)
-{
-	char     reply[1024];
-	unsigned waited = 0;
-	int      busy;
-
-	memset(verdict, 0, sizeof(*verdict));
-	do {
-		if (!login_ask_password(socket, "ask login " LOGIN_AUDIENCE " password", principal,
-		        password, reply, sizeof(reply), err, err_size)) {
-			return 0;
-		}
-		busy = login_busy(reply, &waited, err, err_size);
-	} while (busy > 0);
-	return busy == 0 && login_verdict(reply, 0, verdict, err, err_size);
-}
-
 static int login_decide_line(const char *socket, const char *line, int challenged,
     ncfg_login_verdict_t *verdict, char *err, size_t err_size)
 {
-	char     reply[1024];
-	unsigned waited = 0;
-	int      busy;
+	const long until = login_clock_ms() + LOGIN_VERDICT_MS;
+	char       reply[1024];
+	int        busy;
 
 	memset(verdict, 0, sizeof(*verdict));
 	do {
-		if (!login_ask(socket, line, reply, sizeof(reply), err, err_size)) {
+		const long left = until - login_clock_ms();
+
+		if (!login_ask_for(socket, line, left > 1L ? (int)left : 1, reply, sizeof(reply), err,
+		        err_size)) {
 			return 0;
 		}
-		busy = login_busy(reply, &waited, err, err_size);
+		busy = login_busy(reply, until, err, err_size);
 	} while (busy > 0);
 	return busy == 0 && login_verdict(reply, challenged, verdict, err, err_size);
+}
+
+int ncfg_login_decide(const char *socket, const char *principal, const char *password,
+    ncfg_login_verdict_t *verdict, char *err, size_t err_size)
+{
+	char line[NCFG_FUZZNET_REQUEST_MAX];
+	int  decided;
+
+	memset(verdict, 0, sizeof(*verdict));
+	if (!login_password_line("ask login " LOGIN_AUDIENCE " password", principal, password, line,
+	        sizeof(line), err, err_size)) {
+		return 0;
+	}
+	decided = login_decide_line(socket, line, 0, verdict, err, err_size);
+	ncfg_fuzznet_wipe(line, sizeof(line));
+	return decided;
 }
 
 int ncfg_login_decide_certificate(const char *socket, const char *print,

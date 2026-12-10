@@ -7050,6 +7050,24 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.965 A login reaches the second host that may check it
+
+10.963 advises naming a second authority, and with the first of the two switched
+off a login was refused all the same. fuzznet gives a host 3 s and then asks the
+next; `ncfg` gave fuzznet 2.5 s and said nothing was decided. Every half minute,
+since fuzznet skips a silent host for 30 s, whoever logged in next paid for it.
+A verdict has 9 s in all now, for hosts that are gone and busy ones alike.
+
+`c/tests/login_relay.sh` has the estate no test had: netcfgd's host no
+authority, the root's node the one it asks, and then a second. Each is stopped in
+turn. Also there: with nobody to ask a password lets nobody in and a certificate
+still does, the password may be proved by MSCHAPv2 from over there, and netcfgd's host
+decides by itself once it is named.
+
+A host just named refuses right passwords until it has been sent them, 96 s in
+one run, and a refusal ends the question. Reported to fuzznet; `ncfg login
+authority add` says so meanwhile.
+
 ## 10.964 The phone's window builds again, and one Back is one
 
 The window had not built for Android since 2026-11-21 (3e209e76): a secret's
@@ -7152,7 +7170,7 @@ cf9a6407; what it means here:
 - **`ok busy SECONDS DECIDER` is no verdict.** A host that decides spends at
   most 0.4 s of each second on logins, shared by the hosts that ask, so a
   flooded access point uses up its own share and no other's. `ncfg login radius`
-  waits as long as it is told, 8 s in all, inside the 10 s FreeRADIUS gives a
+  waits as long as it is told, 9 s in all, inside the 10 s FreeRADIUS gives a
   program, and asks again. Measured in `login.sh`: forty made-up names are soon
   told to wait, and the right password asked in the middle of it is admitted.
 - **FreeRADIUS has 32 threads rather than 4**, since one that waits is held.

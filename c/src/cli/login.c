@@ -553,8 +553,8 @@ static int login_authority(const char *socket_path, const char **rest, size_t co
 		if (!ncfg_login_authority_add(socket_path, rest[1], err, err_size)) {
 			return 0;
 		}
-		ncfg_out_writef("%s may say whether a password is right; it has them within a minute\n",
-		    rest[1]);
+		ncfg_out_writef("%s may say whether a password is right. It has to be sent them first, which "
+		                "takes a minute or two; until then it may refuse somebody's right one\n", rest[1]);
 		return 1;
 	}
 	ncfg_error_set(err, err_size, "`ncfg login authority list`, or `add HOST`, a key as `ncfg hosts` "
