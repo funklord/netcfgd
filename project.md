@@ -7163,7 +7163,9 @@ one stored PEM, the private key and the chain, so it is a secret leaf.
 - **Its lifetime is the access point's.** Started just before its hostapd
   (`ncfg_login_start`), stopped just after (`stop_access_point`), so the
   planner has no new object: every restart of the access point restarts
-  both. Its files are `<run>/hostapd/<radio>.login/`, 0700.
+  both. Its files are `<run>/hostapd/<radio>.login/`, 0700, and its pid
+  `<radio>.login.pid` beside hostapd's: the leftovers check reads pid files
+  one directory down, and reported a healthy FreeRADIUS as a stray.
 - **The port is the radio's name**, FNV-1a into 18200 to 19199
   (`ncfg_login_port`), so the document, a running hostapd and the plan agree
   on it with no file between them; two radios meeting on one port are

@@ -1031,6 +1031,8 @@ static void a_login_access_point_asks_the_freeradius_beside_it(void)
 
 		(void)snprintf(listen, sizeof(listen), "ipaddr = 127.0.0.1\n\t\tport = %s\n", port);
 		check(strstr(text, listen) != NULL, "  listening on loopback at that port alone");
+		check(strstr(text, "pidfile = /run/netcfgd/hostapd/wlan0.login.pid\n") != NULL,
+		    "  its pid where netcfgd looks for the ones it recorded");
 		check(strstr(text, "client hostapd {\n\tipaddr = 127.0.0.1\n\tsecret = 001122") != NULL,
 		    "  knowing hostapd on loopback by the shared secret");
 		check(strstr(text, "certificate_file = /run/netcfgd/hostapd/wlan0.login/server.pem") &&

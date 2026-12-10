@@ -148,7 +148,7 @@ cert radius.rig "$work/etc/secrets/office-cert"
 as_service "$build/ncfg" apply > "$work/apply.log" 2>&1
 say "ncfg apply rc=$?"
 say "  rendered: $(grep -E '^(ieee8021x|wpa_key_mgmt|auth_server_addr|auth_server_port|dynamic_vlan)=' "$work/run/hostapd/wlan0.conf" 2>/dev/null | tr '\n' ' ')"
-fr_pid=$(cat "$work/run/hostapd/wlan0.login/radiusd.pid" 2>/dev/null)
+fr_pid=$(cat "$work/run/hostapd/wlan0.login.pid" 2>/dev/null)
 [ -n "$fr_pid" ] && [ -d "/proc/$fr_pid" ] || fr_pid=
 say "  FreeRADIUS: $([ -n "$fr_pid" ] && echo "running, pid $fr_pid" || echo 'not running')"
 n=0
@@ -234,7 +234,7 @@ cp "$work/office-cert.old" "$work/etc/secrets/office-cert"
 # FreeRADIUS gone from under a live hostapd: every station would be refused,
 # so the access point is down, the plan says so, and an apply brings it back
 # with the secret hostapd already has.
-fr_pid=$(cat "$work/run/hostapd/wlan0.login/radiusd.pid" 2>/dev/null)
+fr_pid=$(cat "$work/run/hostapd/wlan0.login.pid" 2>/dev/null)
 [ -n "$fr_pid" ] && kill -KILL "$fr_pid" 2>/dev/null
 n=0
 while [ -n "$fr_pid" ] && [ -d "/proc/$fr_pid" ] && [ "$n" -lt 50 ]; do
@@ -244,7 +244,7 @@ done
 "$build/ncfg" plan > "$work/plan-died.log" 2>&1
 died=$(grep -c 'backend.start wlan0' "$work/plan-died.log")
 as_service "$build/ncfg" apply > "$work/apply-died.log" 2>&1
-back_pid=$(cat "$work/run/hostapd/wlan0.login/radiusd.pid" 2>/dev/null)
+back_pid=$(cat "$work/run/hostapd/wlan0.login.pid" 2>/dev/null)
 [ -n "$back_pid" ] && [ -d "/proc/$back_pid" ] || back_pid=
 say "FreeRADIUS killed: the plan starts wlan0 $died time(s); after apply $([ -n "$back_pid" ] && echo "running, pid $back_pid" || echo 'not running')"
 station "wonderland" revived

@@ -139,7 +139,10 @@ char *ncfg_login_config_text(const ncfg_access_point_t *point, const char *run,
 	    "run_dir = %s\n"
 	    "db_dir = %s\n"
 	    "libdir = /usr/lib/freeradius\n"
-	    "pidfile = %s/radiusd.pid\n"
+	    /* Beside hostapd's rather than inside: `leftovers.c` reads the pid
+	     * files one directory down, and would report this one's process as a
+	     * stray at every restart of the service. */
+	    "pidfile = %s.pid\n"
 	    "name = freeradius\n"
 	    "max_request_time = 30\n"
 	    "cleanup_delay = 5\n"
@@ -231,7 +234,8 @@ pid_t ncfg_login_running_pid(const char *run, const char *device)
 	pid_t pid;
 
 	if (!ncfg_login_dir(run, device, dir, sizeof(dir)) ||
-	    !ncfg_backend_join(pid_file, sizeof(pid_file), dir, "radiusd.pid", NULL, 0)) {
+	    !ncfg_backend_path(pid_file, sizeof(pid_file), run, "hostapd", device, ".login.pid",
+	        NULL, 0)) {
 		return 0;
 	}
 	/* The directory is in its command line (`-d`), and names the radio. */
