@@ -211,9 +211,41 @@ static void a_bridge_another_table_drops_is_said(void)
 	planfix_release(plan, document, observed);
 }
 
+/* Open to its estate behind netcfgd's own dropping input: said, until a rule
+ * lets the port in (10.966). */
+static void a_remote_the_firewall_shuts_out_is_said(void)
+{
+#define REMOTE_FIREWALL(rules) \
+	"{\"schema_version\":{\"major\":1,\"minor\":1},\"generated_by\":\"t\"," \
+	"\"globals\":{\"remote\":{\"view\":true}},\"devices\":[],\"interfaces\":[]," \
+	"\"networks\":[],\"firewall\":{\"input\":{\"policy\":\"drop\",\"rules\":[" rules "]}}}"
+	static const char *const shut = REMOTE_FIREWALL("");
+	static const char *const let = REMOTE_FIREWALL("{\"name\":\"estate\","
+	    "\"action\":\"accept\",\"protocol\":\"udp\",\"ports\":[48090]}");
+	int which;
+
+	for (which = 0; which < 2; which++) {
+		const char      *text = which ? let : shut;
+		char             err[NCFG_ERROR_MAX] = "";
+		ncfg_document_t *document = ncfg_document_read(text, strlen(text), err, sizeof(err));
+		ncfg_observed_t *observed = planfix_observed("\"links\":[]");
+		ncfg_plan_t     *plan = document && observed ?
+		    ncfg_plan_build(document, observed, NULL, err, sizeof(err)) : NULL;
+
+		if (!plan) {
+			printf("  %s\n", err);
+		}
+		check(plan && planfix_warned(plan, "accepting UDP 48090") == !which,
+		    which ? "  and not once a rule lets the port in"
+		          : "a machine open to its estate and shut by its own firewall is said");
+		planfix_release(plan, document, observed);
+	}
+}
+
 int main(void)
 {
 	a_bridge_another_table_drops_is_said();
+	a_remote_the_firewall_shuts_out_is_said();
 	a_masquerade_whose_replies_are_dropped_is_said();
 	no_replies_is_said_once();
 	a_dhcpv6_client_and_ipv6_are_said();

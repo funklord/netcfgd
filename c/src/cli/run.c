@@ -54,6 +54,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 /*
@@ -1607,6 +1608,13 @@ static int command_join(const char *const *positional, size_t count_of)
 		        &silent, why, sizeof(why)) && strstr(reply, "idle")) {
 			return fail("the host did not let this user in");
 		}
+		/* Ten seconds is long on any network. Silence is all a firewall
+		 * that drops says, so this is where it has to be said. */
+		if (looks == 20) {
+			(void)fprintf(stderr, "ncfg: no answer yet. The host that drew the code has to be "
+			    "on, the code not used or run out, and its firewall has to let UDP port %u "
+			    "in; `ncfg pair` there says more. Still asking.\n", NCFG_FUZZNET_PORT);
+		}
 		(void)nanosleep(&look, NULL);
 	}
 	return fail("the host did not answer");
@@ -2837,10 +2845,96 @@ static int at_refused(const char *command, const ncfg_cli_options_t *options,
 	return 0;
 }
 
+/* Whether the host of KEY answers, and calls itself TEXT, with its domain or
+ * without. */
+static int host_is_called(const char *socket, const char *key, const char *text)
+{
+	char             why[NCFG_ERROR_MAX];
+	char            *json = NULL;
+	size_t           size = 0;
+	ncfg_json_doc_t *doc = NULL;
+	ncfg_observed_t *observed = NULL;
+	int              is = 0;
+
+	if (ncfg_fuzznet_status_at(socket, key, &json, &size, why, sizeof(why))) {
+		doc = ncfg_json_parse(json, size, why, sizeof(why));
+	}
+	free(json);
+	if (doc) {
+		observed = ncfg_observed_from_status(doc, ncfg_json_root(doc), why, sizeof(why));
+		ncfg_json_free(doc);
+	}
+	if (observed && observed->hostname) {
+		const size_t name = strcspn(observed->hostname, ".");
+
+		is = strcasecmp(observed->hostname, text) == 0 ||
+		    (strlen(text) == name && strncasecmp(observed->hostname, text, name) == 0);
+	}
+	ncfg_observed_free(observed);
+	return is;
+}
+
+/*
+ * Whose key `--at TEXT` means: a key whole, the start of one, or the name a
+ * host calls itself -- `--at nas`, where the key is 64 digits nobody types.
+ *
+ * A name is asked of every host, since none of them told this one theirs, and
+ * since two of one name are refused rather than chosen between: what follows
+ * may change a machine. A key or its start asks nobody.
+ */
+static int resolve_at(const char *text, char *out, size_t out_size, char *err, size_t err_size)
+{
+	static char  keys[4096][NCFG_FUZZNET_KEY_TEXT];
+	char         socket[1100];
+	char         why[NCFG_ERROR_MAX];
+	const char  *found = NULL;
+	const size_t length = strlen(text);
+	const int    hex = length >= 4u && strspn(text, "0123456789abcdef") == length;
+	size_t       count = 0;
+	int          by_name;
+
+	if (ncfg_fuzznet_target_is_many(text) || (hex && length >= 64u)) {
+		(void)snprintf(out, out_size, "%s", text);
+		return 1;
+	}
+	why[0] = '\0';
+	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket)) ||
+	    !ncfg_fuzznet_members(socket, keys, sizeof(keys) / sizeof(keys[0]), &count, why,
+	        sizeof(why))) {
+		ncfg_error_set(err, err_size, "%s", why[0] ? why : "this user's host did not answer");
+		return 0;
+	}
+	for (by_name = !hex; !found && by_name < 2; by_name++) {
+		size_t at;
+
+		for (at = 0; at < count; at++) {
+			if (by_name ? !host_is_called(socket, keys[at], text)
+			            : strncmp(keys[at], text, length) != 0) {
+				continue;
+			}
+			if (found) {
+				ncfg_error_set(err, err_size, "`%s` is both %.16s and %.16s: give enough of "
+				    "the key to tell them apart", text, found, keys[at]);
+				return 0;
+			}
+			found = keys[at];
+		}
+	}
+	if (!found) {
+		ncfg_error_set(err, err_size, "no host of your estate that answers is `%s`; `ncfg "
+		    "hosts` lists their keys, and the start of one will do", text);
+		return 0;
+	}
+	(void)snprintf(out, out_size, "%s", found);
+	return 1;
+}
+
 static int dispatch(const char *command, const ncfg_cli_options_t *options,
     const char **positional, size_t count)
 {
-	int refused;
+	ncfg_cli_options_t resolved;
+	char               host[NCFG_FUZZNET_KEY_TEXT + 64];
+	int                refused;
 
 	if (options->no_rollback && (!options->at || strcmp(command, "apply") != 0)) {
 		return fail("--no-rollback is for `apply --at HOST`: on this machine "
@@ -2854,8 +2948,15 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	if (options->at) {
 		char why[NCFG_ERROR_MAX];
 
-		if (!ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, why, sizeof(why))) {
+		if (!ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, why, sizeof(why)) ||
+		    !resolve_at(options->at, host, sizeof(host), why, sizeof(why))) {
 			return fail(why);
+		}
+		resolved = *options;
+		resolved.at = host;
+		options = &resolved;
+		if (strcmp(command, "status") != 0) {
+			ncfg_cli_ask_through(host);
 		}
 	}
 	if (strcmp(command, "wifi") == 0) {

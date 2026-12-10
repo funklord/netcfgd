@@ -7092,6 +7092,16 @@ What a newcomer met, each fixed here:
 - **A made-up address passed for a network**: dhcpcd and ConnMan both put a
   default route beside a 169.254 address, which the switch took for success.
 
+- **A window over no change counted as work**: with `confirm` set, as the guide
+  advises, `ncfg plan` never again said *nothing to do*, and warned that its own
+  timer could not be undone.
+- **An address taken over was nobody's to remove**, so one changed in the file kept
+  the old one beside it. The takeover marks the fixed addresses it was told of.
+- **Joining the machines failed in silence** behind iptables, at both ends. `ncfg
+  pair` names the firewall that drops and the line to add, `ncfg join` says after
+  ten seconds what to look at, and `ncfg plan` warns where it is netcfgd's own
+  firewall. `--at` takes the name a host calls itself, or the start of its key.
+
 **On the desktop itself, read only:** `ncfg draft` there gives the lease, the bridge
 with its chosen address, both ports at 9000 and 56 Gb/s, and leaves Docker's
 bridge alone; planned against the machine, it leaves one thing to do, the DHCP

@@ -114,6 +114,44 @@ static int port_is_served(void)
 	return held;
 }
 
+/*
+ * The firewall somebody else loaded, where it drops what it was not told of:
+ * a join is a datagram to this port, and one dropped is silence at both ends.
+ * netcfgd cannot read whether a rule there lets it in, so this says what to
+ * look for rather than that anything is wrong. Its own firewall is the
+ * plan's to warn of. From the daemon's record, as this is asked of the daemon.
+ */
+static void note_firewall(const char *run_dir)
+{
+	char             path[NCFG_CLI_TEXT_MAX + 32];
+	char            *text = NULL;
+	size_t           room = 0;
+	FILE            *file;
+	ncfg_observed_t *observed = NULL;
+
+	(void)snprintf(path, sizeof(path), "%s/observed.json", run_dir);
+	file = fopen(path, "re");
+	if (!file) {
+		return;
+	}
+	/* One document, read to its end: there is no NUL in it to stop at. */
+	if (getdelim(&text, &room, '\0', file) > 0) {
+		observed = ncfg_observed_read(text, strlen(text), NULL, 0);
+	}
+	free(text);
+	(void)fclose(file);
+	for (size_t at = 0; observed && at < observed->input_dropper_count; at++) {
+		const char *one = observed->input_droppers[at];
+		const int   six = strncmp(one, "ip6 ", 4) == 0;
+
+		printf("This machine's firewall (%s) drops what no rule of its accepts, and this\n"
+		       "comes in on UDP port %u. If none lets it in:\n"
+		       "  %s -I INPUT -p udp --dport %u -j ACCEPT\n", one, NCFG_FUZZNET_PORT,
+		    six ? "ip6tables" : "iptables", NCFG_FUZZNET_PORT);
+	}
+	ncfg_observed_free(observed);
+}
+
 static int ask_node(const char *socket_path, const char *line, char *reply, size_t size,
     char *err, size_t err_size)
 {
@@ -187,6 +225,7 @@ static int pair_open(const ncfg_cli_options_t *options, const char *run_dir, cha
 			return 0;
 		}
 		puts("Open. Devices of this machine's estate may read and change its network.");
+		note_firewall(run_dir);
 		return 1;
 	}
 	puts("Open, once netcfgd restarts: it reads this at its start.");
@@ -436,12 +475,14 @@ int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, si
 		return 0;
 	}
 	ncfg_cli_pair_draw(stdout, modules, size);
-	printf("\nScan this with the netcfgd app. It works once, for %u minutes, and %s.\n"
+	printf("\nScan this with the netcfgd app, or on another computer give `ncfg join` the\n"
+	       "line below. It works once, for %u minutes, and %s.\n"
 	       "It reaches this machine at %s, port %u.\n\n%s\n\n",
 	    PAIR_LIFE / 60u,
 	    confirm ? "you will be asked here before anybody who scans it joins"
 	            : "whoever scans it may join, so show it to nobody else",
 	    address, NCFG_FUZZNET_PORT, reply + 3);
+	note_firewall(run_dir);
 	(void)fflush(stdout);
 	for (unsigned waited = 0; waited < PAIR_LIFE; waited++) {
 		long now = members_of(socket_path);

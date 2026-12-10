@@ -23,7 +23,7 @@
 #     seen by `monitor --at A` from A's events cursor; and an
 #     apply with a window, confirmed from B, then finds no second window,
 #     and a window nobody confirms reverts by itself;
-#   - and a key that is not one is refused before anything is asked.
+#   - and a name none of them has is refused, as is the start of no key.
 #
 # HOW IT STOPS: every wait is bounded (socket waits by a count of 0.5 s
 # looks, the status by a 90 s deadline), each client call is under
@@ -209,8 +209,10 @@ XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" status --at "$other" > "$R/other.out" 2>&
 code=$?
 [ $code -ne 0 ] && [ $code -ne 124 ]
 check $? "  a host that is no member is refused, not waited on ($(head -c 60 "$R/other.out"))"
-XDG_RUNTIME_DIR=$R/xdg timeout 10 "$C" status --at "not-a-key" 2>&1 | grep -q '64 lower-case hex'
-check $? "  and a key that is not one is refused before anything is asked"
+XDG_RUNTIME_DIR=$R/xdg timeout 30 "$C" status --at "no-such-host" 2>&1 | grep -q 'no host of your estate'
+check $? "  and a name none of them has is refused as one"
+XDG_RUNTIME_DIR=$R/xdg timeout 30 "$C" status --at "00000007" 2>&1 | grep -q 'no host of your estate'
+check $? "  as is what begins nobody's key"
 
 # A's remote tier closed: the same ask is denied by A, naming the tier.
 # A restarted on its store keeps the estate, and B stays a member.

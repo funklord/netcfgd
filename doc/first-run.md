@@ -40,6 +40,21 @@ with `global { confirm = 60 }` in it: netcfgd applies the file when you save
 it, and undoes that after 60 seconds unless you say `ncfg confirm`. A file that
 does not compile changes nothing, and `ncfg plan` names the line.
 
+**To see and change one machine from another**, join them once. On the machine to
+be reached, then on the one you sit at:
+
+```
+sudo ncfg pair open               # this machine may be reached by its estate
+sudo ncfg pair                    # prints a code, good once, for ten minutes
+```
+```
+ncfg join FZI1:...                # the code; as yourself, not as root
+ncfg status --at nas              # by the name it calls itself
+```
+
+It comes in on UDP port 48090. A firewall you loaded yourself has to let that in;
+`ncfg pair` names the firewall and the line to add.
+
 **A laptop on wifi** is the one case the package does not take over by itself,
 because the passphrase is nothing it can read: it says so, and the rest of this
 page is for it.

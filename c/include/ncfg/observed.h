@@ -1580,6 +1580,10 @@ typedef struct {
 	 * br_netfilter sends them through the IP hooks. Omitted when empty. */
 	char  **forward_droppers;
 	size_t  forward_dropper_count;
+	/* And the input chains whose policy drops, the same way: what somebody
+	 * asking this machine meets (10.966). Omitted when empty. */
+	char  **input_droppers;
+	size_t  input_dropper_count;
 	/* `/proc/sys/net/bridge/bridge-nf-call-iptables` and `-ip6tables`: on,
 	 * a bridge's forwarded IPv4 or IPv6 frames pass every table's forward
 	 * chain. Unknown where br_netfilter is not loaded, which is off. */

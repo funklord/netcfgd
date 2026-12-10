@@ -109,6 +109,13 @@ at() { # $1 file: `ncfg status --at` until it answers, or 16 looks
 }
 at "$R/status"
 check $? "\`ncfg --at\` reaches that host through it ($(head -c 40 "$R/status"))"
+# And by what a person would type: the start of the key, or the host's name.
+timeout 8 "$C" status --at "$(printf '%.8s' "$key")" > "$R/begun" 2>&1 && grep -q "^node $key" "$R/begun"
+check $? "  and the start of its key is enough"
+timeout 20 "$C" status --at "$(uname -n)" > "$R/named" 2>&1 && grep -q "^node $key" "$R/named"
+check $? "  as is the name the host calls itself"
+! timeout 20 "$C" status --at no-such-host > "$R/unnamed" 2>&1 && grep -q 'no host of your estate' "$R/unnamed"
+check $? "  and a name nobody has is refused as one"
 
 # A code that asks first: turned away, then let in, by the person at the terminal.
 mkdir -p "$R/d2" "$R/d2xdg" "$R/d3" "$R/d3xdg"
