@@ -174,3 +174,8 @@ override_dh_auto_test:
 # clean. The package's own trees, and dist/ as before.
 override_dh_auto_clean:
 	DEB_BUILD_DIR=$(DEB_BUILD_DIR) $(MAKE) clean
+
+# The units' Documentation= names the guide as it is, and a person on a
+# console opens it with whatever is there.
+override_dh_compress:
+	dh_compress -Xfirst-run.md
