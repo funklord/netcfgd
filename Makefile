@@ -2388,7 +2388,7 @@ hull_image = stamp=$(HULL_SPEC_DIR)/$(1).sha256; mkdir -p $(HULL_SPEC_DIR); \
 # `(backend vm)`, and a spec that changes that wants its own bound.
 hull: hull-hwsim hull-sandbox hull-resolved hull-openrc hull-natcap hull-wire hull-delegation \
       hull-delegation-lossy hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds \
-      hull-roam-sae hull-steer hull-width hull-dhcp-server hull-ap-lease hull-slaac \
+      hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac \
       hull-upnp hull-openwrt hull-openwrt-select hull-radius hull-login
 
 # DHCPv6 prefix delegation across a wire, on the harness `hull-wire` proved.
@@ -2695,6 +2695,23 @@ hull-width:
 	fi; \
 	sed 's/^/width: /' tests/hull/width/verdict/width; \
 	grep -q '^VERDICT ok' tests/hull/width/verdict/width
+
+# 6 GHz (10.959): one vm, two hwsim radios in Canada, netcfgd's access point at
+# each width and a station that must join it there, and what the plan and the
+# compiler say where one cannot run. The regdom rig's image.
+hull-six:
+	@$(MAKE) --no-print-directory -C c
+	@$(call hull_says,netcfgd/regdom)
+	@$(call hull_image,regdom)
+	@rm -f tests/hull/six/verdict/six
+	@$(call hull_verdict,tests/hull/six/verdict)
+	@timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f tests/hull/six/hull.conf || true
+	@if [ ! -f tests/hull/six/verdict/six ]; then \
+		echo "six: the payload left no verdict, so it never ran"; \
+		exit 1; \
+	fi; \
+	sed 's/^/six: /' tests/hull/six/verdict/six; \
+	grep -q '^VERDICT ok' tests/hull/six/verdict/six
 
 # A DHCP server netcfgd configures (0297, 10.601): one vm, a veth pair,
 # netcfgd's `dhcp_server` on one end and a dhcpcd client in a namespace on the
@@ -3351,7 +3368,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-rescue hull-takeover hull-takeover-openrc hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-rescue hull-takeover hull-takeover-openrc hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

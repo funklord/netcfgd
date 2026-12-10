@@ -56,18 +56,18 @@ const choice bands[] = {
 	{ "let hostapd choose", "" },
 	{ "2.4 GHz", "2.4" },
 	{ "5 GHz", "5" },
-	{ "6 GHz", "6" },
+	{ "6 GHz -- WPA3, and a country", "6" },
 };
 
-/* How wide the radio runs (10.597-10.599). The first is the channel's own
- * width, which is what writing nothing means; 80 and 160 exist only on 5 GHz,
- * and the compiler says so for a 2.4 GHz channel. */
+/* How wide the radio runs (10.597-10.599, 10.959). The first is the channel's
+ * own width, which is what writing nothing means; 80 and 160 do not exist on
+ * 2.4 GHz, and the compiler says so. */
 const choice widths[] = {
 	{ "as the channel allows", "" },
 	{ "20 MHz", "20" },
 	{ "40 MHz", "40" },
-	{ "80 MHz -- 5 GHz", "80" },
-	{ "160 MHz -- 5 GHz, mostly radar channels", "160" },
+	{ "80 MHz -- 5 and 6 GHz", "80" },
+	{ "160 MHz -- 6 GHz, or 5 GHz by radar channels", "160" },
 };
 
 /* Who may associate. One list or the other, never both, because hostapd reads

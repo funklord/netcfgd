@@ -423,7 +423,9 @@ static void radio_plan(const ncfg_builder_t *builder, const ncfg_access_point_t 
 			for (at = 0; at < link->high_efficiency_count; at++) {
 				widths.he_24 |= strcmp(link->high_efficiency[at], "2.4") == 0;
 				widths.he_5 |= strcmp(link->high_efficiency[at], "5") == 0;
+				widths.he_6 |= strcmp(link->high_efficiency[at], "6") == 0;
 			}
+			widths.he160_6 = widths.he_6 && link->hundred_sixty_mhz_6;
 		}
 	}
 	ncfg_access_point_channel_plan(point, &widths, plan, why);
@@ -434,12 +436,58 @@ static void radio_plan(const ncfg_builder_t *builder, const ncfg_access_point_t 
  * (10.597, 10.598): the reason is the rule's own sentence. Only where the
  * radio's answer was read, since "not known" is not a reason to say no.
  */
+/* Whether `regdom` is `country`, in either case. */
+static int regdom_is(const char *regdom, const char *country)
+{
+	return regdom && strcasecmp(regdom, country) == 0;
+}
+
+/*
+ * What keeps an access point off 6 GHz (10.959), said before hostapd meets it:
+ * a radio or a hostapd without 802.11ax there, no country, and a country whose
+ * rules allow none.
+ */
+static void warn_six(ncfg_builder_t *builder, const ncfg_access_point_t *point)
+{
+	const ncfg_observed_link_t *link = ncfg_observed_link(builder->observed, point->device);
+	const ncfg_device_t        *device = ncfg_plan_device(builder->desired, point->device);
+	ncfg_channel_plan_t         plan;
+	const char                 *why = NULL;
+
+	if (link && link->high_throughput.has) {
+		radio_plan(builder, point, point->device, &plan, &why);
+		if (why) {
+			ncfg_plan_warnf(builder->plan, point->device, plan.width > 20 ?
+			    "access point `%s` on 6 GHz runs narrower than its `width`: %s" :
+			    "access point `%s` is on 6 GHz: %s, so hostapd may not start there", point->id,
+			    why);
+		}
+	}
+	if (!point->regdom && !(device && device->wifi && device->wifi->regdom)) {
+		ncfg_plan_warnf(builder->plan, point->device,
+		    "access point `%s` is on 6 GHz and names no country: nowhere is 6 GHz allowed "
+		    "without one, so hostapd will not start unless something else has set it. Add "
+		    "`regdom = \"SE\"`, for yours", point->id);
+	} else if (regdom_is(point->regdom ? point->regdom : device->wifi->regdom, "US")) {
+		/* Measured (doc/journal.md 10.585): the database marks the whole band
+		 * as one to listen on first, and hostapd refuses every channel. */
+		ncfg_plan_warnf(builder->plan, point->device,
+		    "access point `%s` is on 6 GHz in the US, where Linux's regulatory database "
+		    "lets no access point start on that band: hostapd will refuse the channel",
+		    point->id);
+	}
+}
+
 static void warn_width(ncfg_builder_t *builder, const ncfg_access_point_t *point)
 {
 	const ncfg_observed_link_t *link;
 	ncfg_channel_plan_t         plan;
 	const char                 *why = NULL;
 
+	if (point->device && point->band && strcmp(point->band, "6") == 0) {
+		warn_six(builder, point);
+		return;
+	}
 	if (!point->device || !point->width.has || point->width.value <= 20) {
 		return;
 	}
@@ -629,6 +677,7 @@ void ncfg_plan_access_point_warn(ncfg_builder_t *builder)
 		 * exactly when somebody starts looking for the fault.
 		 */
 		if (point->channel.has &&
+		    !(point->band && strcmp(point->band, "6") == 0) &&
 		    ncfg_channel_needs_radar_detection(point->channel.value)) {
 			ncfg_plan_warnf(builder->plan, point->device,
 			    "access point `%s` is on channel %lld, which is shared with radar "
@@ -821,6 +870,7 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 	char                                radius_wanted[NCFG_SSID_MAX_LEN * 2u + 1u];
 	char                                radius_started[NCFG_SSID_MAX_LEN * 2u + 1u];
 	ncfg_channel_plan_t                 wanted;
+	ncfg_optint_t                       wanted_channel;
 	ncfg_reason_t                       reason;
 
 	ncfg_access_point_mobility_domain(point, domain);
@@ -852,7 +902,7 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		field = "access_point.ssid";
 		ssid_hex(&point->ssid, desired, sizeof(desired));
 		ssid_hex(&started->ssid, observed, sizeof(observed));
-	} else if ((point->channel.has ? point->channel.value : 0) !=
+	} else if (ncfg_access_point_channel(point) !=
 	    (started->channel.has ? started->channel.value : 0)) {
 		/*
 		 * **The number this build would write, against the number in the file
@@ -865,7 +915,10 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		 * silenced it silenced the real edit with it.
 		 */
 		field = "access_point.channel";
-		channel_text(&point->channel, desired, sizeof(desired));
+		wanted_channel.has = 1;
+		wanted_channel.value = ncfg_access_point_channel(point);
+		channel_text(wanted_channel.value ? &wanted_channel : &point->channel, desired,
+		    sizeof(desired));
 		channel_text(&started->channel, observed, sizeof(observed));
 	} else if (!same_text(ncfg_access_point_effective_band(point->band, &point->channel),
 	    started->band)) {
@@ -935,11 +988,12 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		    point->isolate_stations ? "true" : "false");
 		(void)snprintf(observed, sizeof(observed), "%s",
 		    started->isolate_stations ? "true" : "false");
-	} else if (radio_has_ht(builder, device) >= 0 &&
+	} else if (!wanted.op_class && radio_has_ht(builder, device) >= 0 &&
 	    (started->high_throughput != 0) != (radio_has_ht(builder, device) != 0)) {
 		/* `ieee80211n` is read once, and is the radio's answer rather than the
 		 * document's (10.596): an access point started before this build
-		 * wrote it is restarted once to take its HT rates. */
+		 * wrote it is restarted once to take its HT rates. Not on 6 GHz,
+		 * which has none and is written none (10.959). */
 		field = "access_point.ieee80211n";
 		(void)snprintf(desired, sizeof(desired), "%s",
 		    radio_has_ht(builder, device) ? "true" : "false");

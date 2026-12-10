@@ -64,6 +64,7 @@
  * wrong in one arm of a switch and right in the other. */
 #define BAND_24 "2.4"
 #define BAND_5  "5"
+#define BAND_6  "6"
 
 const char *ncfg_access_point_effective_band(const char *band, const ncfg_optint_t *channel)
 {
@@ -74,13 +75,11 @@ const char *ncfg_access_point_effective_band(const char *band, const ncfg_optint
 		if (strcmp(band, BAND_5) == 0) {
 			return BAND_5;
 		}
-		/*
-		 * `6` reaches here, and so does anything that got past the compiler.
-		 * NULL rather than a guess, and the caller tells the two apart: "a
-		 * band this build cannot render" has to stay a different answer from
-		 * "not a band", because the compiler accepts `6` on purpose so that
-		 * the renderer can refuse it in its own words.
-		 */
+		/* Only ever by name: its channel numbers are the other bands' too. */
+		if (strcmp(band, BAND_6) == 0) {
+			return BAND_6;
+		}
+		/* Whatever got past the compiler: NULL rather than a guess. */
 		return NULL;
 	}
 	if (!channel || !channel->has) {
@@ -145,6 +144,18 @@ static int block_of_160(int64_t channel)
 	return 0;
 }
 
+/* 6 GHz's blocks are the band plan's own, each starting where the last one
+ * ended from channel 1, so one sum gives the centre for every width: 0 where
+ * the block would run past the band, 225 to 233 having no 80 MHz one and 233
+ * no 40. */
+static int block_of_6(int64_t channel, int width)
+{
+	const int64_t span = width / 5;
+	const int64_t first = 1 + (channel - 1) / span * span;
+
+	return first + span - 4 > 233 ? 0 : (int)(first + span / 2 - 2);
+}
+
 /* `why` set only where nothing earlier set it, so the first reason a wider
  * width was not given is the one said. */
 static void reason(const char **why, const char *sentence)
@@ -152,6 +163,50 @@ static void reason(const char **why, const char *sentence)
 	if (why && !*why) {
 		*why = sentence;
 	}
+}
+
+/* An access point on 6 GHz (10.959): 802.11ax and nothing older, no channel
+ * shared with radar, and the width said by the operating class. */
+static void plan_six(const ncfg_access_point_t *access_point, const ncfg_radio_widths_t *radio,
+    ncfg_channel_plan_t *out, const char **why)
+{
+	const int64_t channel = ncfg_access_point_channel(access_point);
+	int           width = access_point->width.has ? (int)access_point->width.value : 80;
+
+	/* Said whatever the radio answered: there is no older mode to fall to. */
+	out->he = 1;
+	out->op_class = 131;
+	if (!radio) {
+		return;
+	}
+	if (!radio->he_6) {
+		reason(why, "the radio, or this machine's hostapd, cannot run an access point on 6 GHz");
+		return;
+	}
+	if (width == 160 && !radio->he160_6) {
+		reason(why, "the radio cannot do 160 MHz");
+		width = 80;
+	}
+	for (; width >= 40; width /= 2) {
+		out->centre = block_of_6(channel, width);
+		if (out->centre) {
+			out->width = width;
+			out->op_class = width == 160 ? 134 : width == 80 ? 133 : 132;
+			return;
+		}
+		reason(why, "the channel is too near the top of the band for that width");
+	}
+}
+
+int64_t ncfg_access_point_channel(const ncfg_access_point_t *access_point)
+{
+	const char *band = ncfg_access_point_effective_band(access_point->band,
+	    &access_point->channel);
+
+	if (access_point->channel.has && access_point->channel.value != 0) {
+		return access_point->channel.value;
+	}
+	return band && strcmp(band, BAND_6) == 0 ? 5 : 0;
 }
 
 void ncfg_access_point_channel_plan(const ncfg_access_point_t *access_point,
@@ -167,6 +222,10 @@ void ncfg_access_point_channel_plan(const ncfg_access_point_t *access_point,
 	out->width = 20;
 	if (why) {
 		*why = NULL;
+	}
+	if (band && strcmp(band, BAND_6) == 0) {
+		plan_six(access_point, radio, out, why);
+		return;
 	}
 	/* A band this build cannot render, or a channel outside its band, is
 	 * refused by the renderer in its own words; 20 MHz is all this says. */
@@ -271,6 +330,9 @@ int ncfg_channel_in_band(const char *band, int64_t channel)
 	if (band && strcmp(band, BAND_24) == 0) {
 		return channel >= 1 && channel <= 14;
 	}
+	if (band && strcmp(band, BAND_6) == 0) {
+		return channel >= 1 && channel <= 233 && channel % 4 == 1;
+	}
 	return channel >= 36 && channel <= 177;
 }
 
@@ -296,6 +358,16 @@ const char *ncfg_access_point_key_mgmt(const ncfg_access_point_t *point)
 {
 	if (!point) {
 		return NULL;
+	}
+	/* 6 GHz has no WPA2 (10.959), and hostapd refuses a file offering it there,
+	 * so what the other bands offer beside WPA3 is left out. */
+	if (point->band && strcmp(point->band, BAND_6) == 0) {
+		if (ncfg_security_is_enterprise(&point->security)) {
+			return "WPA-EAP-SHA256";
+		}
+		if (point->security.kind == NCFG_SECURITY_PSK) {
+			return point->fast_roaming && point->roaming_key ? "SAE FT-SAE" : "SAE";
+		}
 	}
 	if (point->fast_roaming && point->security.kind == NCFG_SECURITY_PSK) {
 		/* FT-SAE only with a key to carry SAE's keys between access points;

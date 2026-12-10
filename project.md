@@ -7050,6 +7050,38 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.959 An access point on 6 GHz
+
+`band = "6"` compiled and the window offered it, and `ncfg apply` then
+refused: hostapd needs an operating class there and this build had no width
+to make one from. Widths have been read since 10.597, so it is built.
+
+**Each line is what hostapd 2.10 ran in a vm** (hwsim, Canada):
+
+- `op_class` 131 to 134 is the band and the width, 20 to 160 MHz. Without it
+  the channel number is taken for a 5 GHz one.
+- 40 MHz with no `he_oper_centr_freq_seg0_idx` runs at 20 and says nothing, so
+  the centre is written from 40 up. It is one sum: the blocks run unbroken
+  from channel 1. 229 has no 80 MHz block and 233 no 40, and fall back.
+- **`channel=0` chooses a 5 GHz channel**, so one without a `channel` is on 5.
+- No `ieee80211n` or `ac`, which the band has not. The planner compared the
+  first with the radio's answer and restarted the access point on every pass;
+  found by the rig's second plan.
+- **No open network and no WPA2.** A `psk` is WPA3 there whatever `proto` the
+  other bands share with it, by hash-to-element alone (`sae_pwe=1`), and a file
+  offering WPA2 beside it is refused by hostapd. Enterprise is
+  `WPA-EAP-SHA256` with protected management frames required: a station logged
+  in there by 10.954's `login`, at 80 MHz, into her VLAN.
+
+80 MHz by default as on 5 GHz; 160 when asked, with no radar to wait for.
+`hundred_sixty_mhz_6` is the radio's own answer, 802.11ac having none here.
+The plan says what will stop it: a radio or a hostapd without 802.11ax on the
+band, no country, and the US (doc/journal.md 10.585 measured why). A mesh on
+6 GHz is refused when it compiles.
+
+`make hull-six`: a station joins at 80, 160 and 40 MHz by SAE and at 20 by
+OWE, as Wi-Fi 6, each with nothing to do after.
+
 ## 10.958 Somebody whose login went is put off at once
 
 hostapd asks a station again once an hour, so a removed login, or a lost

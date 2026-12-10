@@ -859,15 +859,95 @@ static void a_channel_in_no_band_is_refused_even_with_no_band_declared(void)
 	    "and so is channel 200, past the top of the 5 GHz range");
 }
 
+/*
+ * 6 GHz (10.959), every width as hostapd 2.10 ran it in a vm: the operating
+ * class names the band and the width, the centre is the block's, and nothing
+ * older than 802.11ax is written.
+ */
+static void six_gigahertz_says_its_band_and_width_by_operating_class(void)
+{
+	static const struct {
+		int         channel;
+		int         width;
+		const char *op_class;
+		const char *chwidth;
+		const char *centre;
+	} rows[] = {
+		{ 5, 20, "131", NULL, NULL }, { 5, 40, "132", NULL, "3" }, { 5, 80, "133", "1", "7" },
+		{ 5, 160, "134", "2", "15" }, { 37, 160, "134", "2", "47" }, { 221, 80, "133", "1", "215" },
+		{ 229, 80, "132", NULL, "227" }, { 233, 160, "131", NULL, NULL },
+	};
+	ncfg_access_point_t  point = point_of(NCFG_SECURITY_PSK, NCFG_PSK_PROTO_WPA2_WPA3);
+	ncfg_hostapd_local_t local;
+	ncfg_hostapd_lines_t lines;
+	size_t               at;
+	char                 err[NCFG_ERROR_MAX];
+	int                  as_measured = 1;
+
+	memset(&local, 0, sizeof(local));
+	local.high_throughput = 1;
+	local.widths.vht_5 = 1;
+	local.widths.he_5 = 1;
+	local.widths.he_6 = 1;
+	local.widths.he160_6 = 1;
+	point.band = (char *)(void *)"6";
+	point.channel.has = 1;
+	point.width.has = 1;
+	for (at = 0; at < sizeof(rows) / sizeof(rows[0]); at++) {
+		const char *got;
+
+		point.channel.value = rows[at].channel;
+		point.width.value = rows[at].width;
+		err[0] = '\0';
+		if (!ncfg_hostapd_config(&point, &local, "/run/h", "correcthorse", NULL, &lines, NULL, err,
+		        sizeof(err))) {
+			as_measured = 0;
+			continue;
+		}
+		got = ncfg_hostapd_value_of(&lines, "op_class");
+		as_measured = as_measured && got && strcmp(got, rows[at].op_class) == 0;
+		got = ncfg_hostapd_value_of(&lines, "he_oper_chwidth");
+		as_measured = as_measured && (got ? rows[at].chwidth && strcmp(got, rows[at].chwidth) == 0
+		                                  : !rows[at].chwidth);
+		got = ncfg_hostapd_value_of(&lines, "he_oper_centr_freq_seg0_idx");
+		as_measured = as_measured && (got ? rows[at].centre && strcmp(got, rows[at].centre) == 0
+		                                  : !rows[at].centre);
+		as_measured = as_measured && !ncfg_hostapd_value_of(&lines, "ieee80211n") &&
+		    !ncfg_hostapd_value_of(&lines, "ieee80211ac") &&
+		    !ncfg_hostapd_value_of(&lines, "ht_capab");
+		check_text(ncfg_hostapd_value_of(&lines, "wpa_key_mgmt"), "SAE",
+		    "6 GHz: WPA3 alone, whatever the other bands offer beside it");
+		check_text(ncfg_hostapd_value_of(&lines, "sae_pwe"), "1", "  by hash-to-element");
+		ncfg_hostapd_lines_free(&lines);
+	}
+	check(as_measured, "6 GHz: the class, the width and the centre hostapd ran with");
+	point.channel.has = 0;
+	point.width.has = 0;
+	if (ncfg_hostapd_config(&point, &local, "/run/h", "correcthorse", NULL, &lines, NULL, err,
+	        sizeof(err))) {
+		check_text(ncfg_hostapd_value_of(&lines, "channel"), "5",
+		    "  and with no channel, one of its own, since hostapd would choose a 5 GHz one");
+		ncfg_hostapd_lines_free(&lines);
+	}
+	point.channel.has = 1;
+	point.channel.value = 6;
+	(void)refused(&point, "correcthorse", NCFG_HOSTAPD_CHANNEL_NOT_IN_BAND,
+	    "  and channel 6 is no channel of its");
+}
+
 static void six_gigahertz_and_unknown_bands_are_refused_differently(void)
 {
 	ncfg_access_point_t point = point_of(NCFG_SECURITY_OPEN, NCFG_PSK_PROTO_WPA2);
 
-	/* "A band this build cannot do" stays a different answer from "not a band",
-	 * which is why the compiler accepts `6` deliberately. */
 	point.band = (char *)(void *)"6";
+	point.channel.value = 5;
 	(void)refused(&point, NULL, NCFG_HOSTAPD_SIX_GIGAHERTZ,
-	    "6 GHz is refused as a band this build cannot render");
+	    "an open network is refused on 6 GHz, which has none");
+	point = point_of(NCFG_SECURITY_PSK, NCFG_PSK_PROTO_WPA2);
+	point.band = (char *)(void *)"6";
+	point.channel.value = 5;
+	(void)refused(&point, "correcthorse", NCFG_HOSTAPD_SIX_GIGAHERTZ,
+	    "and so is WPA2 alone");
 	point.band = (char *)(void *)"5g";
 	(void)refused(&point, NULL, NCFG_HOSTAPD_UNKNOWN_BAND,
 	    "and `5g` is refused as not a band at all, which is a different answer");
@@ -1852,8 +1932,9 @@ static void the_credential_reaches_no_diagnostic(const char *run, const char *st
 		(void)refused(&bad, CANARY, NCFG_HOSTAPD_CHANNEL_NOT_IN_BAND,
 		    "a canary on a channel outside its band is refused");
 		bad.band = (char *)(void *)"6";
-		(void)refused(&bad, CANARY, NCFG_HOSTAPD_SIX_GIGAHERTZ,
-		    "a canary on 6 GHz is refused");
+		bad.channel.value = 6;
+		(void)refused(&bad, CANARY, NCFG_HOSTAPD_CHANNEL_NOT_IN_BAND,
+		    "a canary on a channel 6 GHz has not is refused");
 		bad.band = NULL;
 		bad.regdom = (char *)(void *)"SWE";
 		(void)refused(&bad, CANARY, NCFG_HOSTAPD_MALFORMED_REGDOM,
@@ -1907,6 +1988,7 @@ int main(void)
 	no_channel_asks_hostapd_to_choose();
 	a_channel_that_contradicts_its_band_is_refused();
 	a_channel_in_no_band_is_refused_even_with_no_band_declared();
+	six_gigahertz_says_its_band_and_width_by_operating_class();
 	six_gigahertz_and_unknown_bands_are_refused_differently();
 	a_regdom_is_advertised_as_well_as_recorded();
 	enterprise_is_refused_by_name();

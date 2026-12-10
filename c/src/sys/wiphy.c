@@ -37,7 +37,8 @@ int ncfg_wiphy_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32
 
 /* Whether a band's interface-type data has HE for an access point. -1 for
  * a malformed area. */
-static int band_has_he_for_ap(const ncfg_wire_attr_t *data, char *err, size_t err_size)
+static int band_has_he_for_ap(const ncfg_wire_attr_t *data, unsigned char *widths, char *err,
+    size_t err_size)
 {
 	ncfg_wire_attrs_t entries;
 	ncfg_wire_attr_t  entry;
@@ -75,6 +76,7 @@ static int band_has_he_for_ap(const ncfg_wire_attr_t *data, char *err, size_t er
 			return -1;
 		}
 		if (found == NCFG_WIRE_OK && phy.length > 0u) {
+			*widths = phy.value[0];
 			return 1;
 		}
 	}
@@ -127,7 +129,8 @@ int ncfg_wiphy_parse(const void *payload, size_t length, ncfg_wiphy_t *out, char
 			return 0;
 		}
 		if (found == NCFG_WIRE_OK) {
-			int he = band_has_he_for_ap(&capability, err, err_size);
+			unsigned char widths = 0;
+			int           he = band_has_he_for_ap(&capability, &widths, err, err_size);
 
 			if (he < 0) {
 				return 0;
@@ -137,6 +140,12 @@ int ncfg_wiphy_parse(const void *payload, size_t length, ncfg_wiphy_t *out, char
 			}
 			if (he && band.kind == NL80211_BAND_5GHZ) {
 				out->he_5 = 1;
+			}
+			/* Which widths, for the band with nothing but this to say it: bit
+			 * 2 of the first octet is 40 and 80 MHz, bit 3 is 160. */
+			if (he && band.kind == NL80211_BAND_6GHZ && (widths & 0x04u) != 0u) {
+				out->he_6 = 1;
+				out->he160_6 = (widths & 0x08u) != 0u;
 			}
 		}
 		found = ncfg_wire_attrs_find(&inside, NL80211_BAND_ATTR_VHT_CAPA, &capability, err,

@@ -533,6 +533,9 @@ int ncfg_main_service_of(ncfg_main_world_t *world, char *err, size_t err_size)
 				world->ht[world->ht_count].widths.he_24 = 1;
 			} else if (strcmp(link->high_efficiency[band], "5") == 0) {
 				world->ht[world->ht_count].widths.he_5 = 1;
+			} else if (strcmp(link->high_efficiency[band], "6") == 0) {
+				world->ht[world->ht_count].widths.he_6 = 1;
+				world->ht[world->ht_count].widths.he160_6 = link->hundred_sixty_mhz_6;
 			}
 		}
 		world->ht_count++;

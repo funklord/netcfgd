@@ -1104,11 +1104,7 @@ void ncfg_render_access_point(const ncfg_access_point_t *point, const ncfg_overr
 		 * channels this cannot write back. Measured: 0, 20, 300 and 65535 each rendered
 		 * and then failed the round trip in the compiler's own words.
 		 *
-		 * A band with no channel range of its own -- `6`, which the compiler accepts
-		 * deliberately -- writes the channel as it stands. Band 6 is refused by the
-		 * hostapd renderer, which is where it belongs: the configuration language reads
-		 * `band = "6"` back perfectly well, so refusing it here would stop a profile
-		 * saving over something this file can in fact write.
+		 * What is no band at all writes the channel as it stands; the compiler says so.
 		 */
 		const char *band = ncfg_access_point_effective_band(point->band,
 		    &point->channel);
@@ -1147,7 +1143,7 @@ void ncfg_render_access_point(const ncfg_access_point_t *point, const ncfg_overr
 	if (point->width.has) {
 		const char *band = ncfg_access_point_effective_band(point->band, &point->channel);
 
-		if (point->width.value >= 80 && band && strcmp(band, "5") != 0) {
+		if (point->width.value >= 80 && band && strcmp(band, "2.4") == 0) {
 			ncfg_render_refuse(missing, "access_point", point->id,
 			    "a width of %lld MHz on 2.4 GHz", (long long)point->width.value);
 		} else if (point->width.value == 20 || point->width.value == 40 ||

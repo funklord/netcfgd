@@ -53,6 +53,9 @@ typedef struct {
 	 * stations and one for access points. */
 	int      he_24;
 	int      he_5;
+	/* On 6 GHz (10.959), to 80 MHz, and to 160. */
+	int      he_6;
+	int      he160_6;
 } ncfg_wiphy_t;
 
 /* A split dump of every radio, to a family resolved. */

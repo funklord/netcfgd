@@ -145,6 +145,19 @@ static ncfg_observed_access_point_t *started_with(const char *run_dir, const cha
 		out->eighty_mhz = strcmp(value, "1") == 0;
 		out->hundred_sixty_mhz = strcmp(value, "2") == 0;
 	}
+	/* 6 GHz says its band and width by operating class, 131 to 134 for 20 to
+	 * 160 MHz (10.959); `hw_mode` there reads as 5 GHz. */
+	if (observe_config_value(text, "op_class", value, sizeof(value))) {
+		const long op_class = strtol(value, NULL, 10);
+
+		if (op_class >= 131 && op_class <= 134) {
+			free(out->band);
+			out->band = observe_dup("6");
+			out->forty_mhz = op_class == 132;
+			out->eighty_mhz = op_class == 133;
+			out->hundred_sixty_mhz = op_class == 134;
+		}
+	}
 	/* 10.947: the RADIUS server, which hostapd reads once. */
 	if (observe_config_value(text, "auth_server_addr", value, sizeof(value))) {
 		out->radius_server = observe_dup(value);

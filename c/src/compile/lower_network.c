@@ -1547,17 +1547,17 @@ static int check_channel_in_band(ncfg_lower_ctx_t *ctx, const ncfg_access_point_
 	ncfg_diag(ctx, channel_span, "channel %lld is not in the %s GHz band: %s",
 	    (long long)access_point->channel.value, band,
 	    access_point->band
-	        ? "2.4 GHz is channels 1-14 and 5 GHz is 36-177; drop `band` to let the channel "
-	          "number say which"
+	        ? "2.4 GHz is channels 1-14, 5 GHz is 36-177 and 6 GHz is 1, 5, 9 and so on to "
+	          "233; without `band` the number says which of the first two"
 	        : "2.4 GHz is channels 1-14 and 5 GHz is 36-177");
 	return 0;
 }
 
-/* Whether a band the model worked out is 5 GHz; NULL is a band the renderer
- * refuses, and not this check's to judge. */
-static int is_five(const char *band)
+/* Whether a band the model worked out has 80 and 160 MHz, which is every one
+ * but 2.4; NULL is not a band, and not this check's to judge. */
+static int is_wide(const char *band)
 {
-	return !band || strcmp(band, "5") == 0;
+	return !band || strcmp(band, "2.4") != 0;
 }
 
 /* Every list an access control block holds. */
@@ -1607,7 +1607,8 @@ static void access_point_free(ncfg_access_point_t *access_point)
 int ncfg_can_roam_fast(const ncfg_access_point_t *point)
 {
 	return point->security.kind == NCFG_SECURITY_PSK &&
-	    (point->security.psk.proto != NCFG_PSK_PROTO_WPA3 || point->roaming_key);
+	    ((point->security.psk.proto != NCFG_PSK_PROTO_WPA3 &&
+	         !(point->band && strcmp(point->band, "6") == 0)) || point->roaming_key);
 }
 
 int ncfg_roaming_key_serves(const ncfg_access_point_t *point)
@@ -1681,9 +1682,9 @@ static int check_fast_roaming(ncfg_lower_ctx_t *ctx, const ncfg_access_point_t *
 		    "keys from the passphrase", point->id);
 		return 0;
 	}
-	if (point->security.psk.proto == NCFG_PSK_PROTO_WPA3 && !point->roaming_key) {
+	if (!ncfg_can_roam_fast(point)) {
 		ncfg_diag(ctx, roaming_span,
-		    "access point `%s` asks for fast roaming on `proto = \"wpa3\"` with no "
+		    "access point `%s` asks for fast roaming on WPA3 alone, which 6 GHz is, with no "
 		    "`roaming_key`: SAE's keys come out of each association, so the access points "
 		    "hand them to each other over the LAN under a key they share. Add "
 		    "`roaming_key = \"@secret:NAME\"`, the same on every access point of the "
@@ -2133,10 +2134,20 @@ int ncfg_lower_access_point(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *me
 	if (!check_channel_in_band(ctx, &access_point, channel_span)) {
 		goto refused;
 	}
-	/* 80 and 160 MHz exist only in 5 GHz (10.598, 10.599); the band is known here, from
+	if (access_point.band && strcmp(access_point.band, "6") == 0 &&
+	    (access_point.security.kind == NCFG_SECURITY_OPEN ||
+	        (access_point.security.kind == NCFG_SECURITY_PSK &&
+	            access_point.security.psk.proto == NCFG_PSK_PROTO_WPA2))) {
+		ncfg_diag(ctx, block->span,
+		    "access point `%s` is on 6 GHz, which has no open network and no WPA2: give its "
+		    "`wifi` block a `psk`, which is WPA3 there, or `owe = true`, or a `login` or "
+		    "`radius` block", access_point.id);
+		goto refused;
+	}
+	/* 80 and 160 MHz exist only above 2.4 GHz (10.598, 10.599); the band is known here, from
 	 * `band` or the channel, or it is 2.4 by default. */
 	if (access_point.width.has && access_point.width.value >= 80 &&
-	    !is_five(ncfg_access_point_effective_band(access_point.band, &access_point.channel))) {
+	    !is_wide(ncfg_access_point_effective_band(access_point.band, &access_point.channel))) {
 		ncfg_diag(ctx, width_span,
 		    "access point `%s` asks for `width = %lld` on 2.4 GHz, and %lld MHz is a 5 GHz "
 		    "width: set `band = \"5\"`, or a 5 GHz `channel`, or a narrower width",
@@ -2308,6 +2319,11 @@ int ncfg_lower_mesh(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged, nc
 	 * to, which no mesh peer would negotiate. */
 	if (mesh.security.kind == NCFG_SECURITY_PSK) {
 		mesh.security.psk.proto = NCFG_PSK_PROTO_WPA3;
+	}
+	if (mesh.band && strcmp(mesh.band, "6") == 0) {
+		ncfg_diag(ctx, channel_span, "mesh `%s` is on 6 GHz, where netcfgd runs access points "
+		    "and no mesh: use 2.4 or 5", mesh.id);
+		goto refused;
 	}
 	band = ncfg_access_point_effective_band(mesh.band, &mesh.channel);
 	if (band && !ncfg_channel_in_band(band, mesh.channel.value)) {

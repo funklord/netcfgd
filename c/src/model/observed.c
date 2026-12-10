@@ -730,6 +730,8 @@ static const ncfg_field_t observed_link_fields[] = {
 	    .offset = offsetof(ncfg_observed_link_t, very_high_throughput) },
 	{ .name = "hundred_sixty_mhz", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
 	    .offset = offsetof(ncfg_observed_link_t, hundred_sixty_mhz) },
+	{ .name = "hundred_sixty_mhz_6", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_observed_link_t, hundred_sixty_mhz_6) },
 	{ .name = "high_efficiency", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_observed_link_t, high_efficiency),
 	    .count_offset = offsetof(ncfg_observed_link_t, high_efficiency_count) },

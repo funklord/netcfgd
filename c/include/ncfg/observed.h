@@ -616,6 +616,8 @@ typedef struct {
 	 * `high_throughput`. */
 	int            very_high_throughput;
 	int            hundred_sixty_mhz;
+	/* And 160 MHz on 6 GHz, by 802.11ax (10.959). */
+	int            hundred_sixty_mhz_6;
 	/* The bands in which it has 802.11ax for an access point (10.600),
 	 * answered with `high_throughput`. */
 	char         **high_efficiency;

@@ -39,6 +39,7 @@ static const char POLICY_MARKER[] = "# netcfgd policy: ";
  * band; and the 5 GHz one likewise. */
 static const char BAND_24[] = "2.4";
 static const char BAND_5[] = "5";
+static const char BAND_6[] = "6";
 
 /* `hostapd.h`'s, now that the currency pass reads the line back and has to
  * agree with what this writes. Kept as names here so the checks below read as
@@ -158,19 +159,13 @@ static int band_of(const ncfg_access_point_t *access_point, const char **band_ou
 	const char *band;
 
 	if (access_point->band) {
-		if (strcmp(access_point->band, "6") == 0) {
-			return refuse(NCFG_HOSTAPD_SIX_GIGAHERTZ, why, err, err_size,
-			    "the 6 GHz band needs an operating class and HE parameters, which the "
-			    "document has no fields for and which this build has never run against a "
-			    "radio. Use \"2.4\" or \"5\"");
-		}
 		declared = ncfg_access_point_effective_band(access_point->band, NULL);
 		if (!declared) {
 			if (why) {
 				*why = NCFG_HOSTAPD_UNKNOWN_BAND;
 			}
 			ncfg_error_set(err, err_size,
-			    "`%s` is not a band this build knows. Use \"2.4\" or \"5\", or leave "
+			    "`%s` is not a band this build knows. Use \"2.4\", \"5\" or \"6\", or leave "
 			    "`band` out and let the channel number say which",
 			    access_point->band);
 			return 0;
@@ -387,15 +382,19 @@ static int roaming_lines(ncfg_hostapd_lines_t *lines, const ncfg_access_point_t 
 	return ok;
 }
 
+static const char SIX_SECURITY[] = "6 GHz has no open network and no WPA2: give it a `psk`, which is "
+    "WPA3 there, `owe = true`, or logins";
+
 int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
     const ncfg_hostapd_local_t *local, const char *ctrl_dir, const char *passphrase,
     const char *roaming_key, ncfg_hostapd_lines_t *out, ncfg_hostapd_unsupported_t *why,
     char *err, size_t err_size)
 {
-	static const ncfg_hostapd_local_t nothing_local = { NULL, NULL, 0, { 0, 0, 0, 0, 0, 0 } };
+	static const ncfg_hostapd_local_t nothing_local = { NULL, NULL, 0, { 0, 0, 0, 0, 0, 0, 0, 0 } };
 	const char                       *bridge;
 	static const char hex[] = "0123456789abcdef";
 	const char       *band = BAND_24;
+	int               six;
 	char              ssid[NCFG_SSID_MAX_LEN * 2u + 1u];
 	char              channel[24];
 	char              acl_file[NCFG_HOSTAPD_PATH_MAX];
@@ -418,6 +417,7 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 	if (!band_of(access_point, &band, why, err, err_size)) {
 		return 0;
 	}
+	six = strcmp(band, BAND_6) == 0;
 	/* Before anything is rendered, for the reason the passphrase is refused:
 	 * an access point up and offering FT-SAE it cannot complete fails every
 	 * WPA3 roam with nothing to say why. */
@@ -450,12 +450,8 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 	 * pick one. That is what "absent means the implementation chooses" means
 	 * here, and it beats naming a default that would put every netcfgd access
 	 * point in the country on the same channel. */
-	if (access_point->channel.has) {
-		(void)snprintf(channel, sizeof(channel), "%lld",
-		    (long long)access_point->channel.value);
-	} else {
-		(void)snprintf(channel, sizeof(channel), "0");
-	}
+	(void)snprintf(channel, sizeof(channel), "%lld",
+	    (long long)ncfg_access_point_channel(access_point));
 
 	if (!add_line(out, "interface", access_point->device ? access_point->device : "", 0) ||
 	    !add_line(out, "driver", "nl80211", 0) || !add_line(out, "ctrl_interface", ctrl_dir, 0) ||
@@ -513,7 +509,7 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 	 * radio has are a further reading this build does not take yet. WMM,
 	 * which HT requires, follows by hostapd's own default.
 	 */
-	if (local->high_throughput && !add_line(out, "ieee80211n", "1", 0)) {
+	if (local->high_throughput && !six && !add_line(out, "ieee80211n", "1", 0)) {
 		ncfg_hostapd_lines_free(out);
 		ncfg_error_set(err, err_size, "out of memory rendering 802.11n");
 		return 0;
@@ -522,7 +518,32 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 	 * 10.598), and nothing else in `ht_capab` or `vht_capab`: the direction
 	 * and the block are the only parts of them this build reads the radio
 	 * for. */
-	if (local->high_throughput) {
+	if (six) {
+		/* 6 GHz (10.959): 802.11ax alone, the band and the width in the
+		 * operating class. Measured: without the class hostapd takes the
+		 * number for a 5 GHz channel, and 40 MHz runs as 20 without its
+		 * centre. Written whatever the radio answered, since there is nothing
+		 * older to fall back to; the plan says where it cannot run. */
+		ncfg_channel_plan_t plan;
+		char                number[12];
+		int                 ok;
+
+		ncfg_access_point_channel_plan(access_point, &local->widths, &plan, NULL);
+		(void)snprintf(number, sizeof(number), "%d", plan.op_class);
+		ok = add_line(out, "op_class", number, 0) && add_line(out, "ieee80211ax", "1", 0);
+		if (ok && plan.width >= 80) {
+			ok = add_line(out, "he_oper_chwidth", plan.width == 160 ? "2" : "1", 0);
+		}
+		if (ok && plan.width >= 40) {
+			(void)snprintf(number, sizeof(number), "%d", plan.centre);
+			ok = add_line(out, "he_oper_centr_freq_seg0_idx", number, 0);
+		}
+		if (!ok) {
+			ncfg_hostapd_lines_free(out);
+			ncfg_error_set(err, err_size, "out of memory rendering the 6 GHz channel");
+			return 0;
+		}
+	} else if (local->high_throughput) {
 		ncfg_channel_plan_t plan;
 		char                centre[8];
 		int                 ok = 1;
@@ -598,16 +619,30 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 
 	switch (access_point->security.kind) {
 	case NCFG_SECURITY_OPEN:
+		if (six) {
+			ncfg_hostapd_lines_free(out);
+			return refuse(NCFG_HOSTAPD_SIX_GIGAHERTZ, why, err, err_size, SIX_SECURITY);
+		}
 		break;
 	case NCFG_SECURITY_PSK:
+		if (six && access_point->security.psk.proto == NCFG_PSK_PROTO_WPA2) {
+			ncfg_hostapd_lines_free(out);
+			return refuse(NCFG_HOSTAPD_SIX_GIGAHERTZ, why, err, err_size, SIX_SECURITY);
+		}
 		if (!passphrase) {
 			ncfg_hostapd_lines_free(out);
 			return refuse(NCFG_HOSTAPD_MISSING_PASSPHRASE, why, err, err_size,
 			    "this access point needs a passphrase and none was resolved");
 		}
-		if (!psk_lines(out, access_point->security.psk.proto,
+		if (!psk_lines(out, six ? NCFG_PSK_PROTO_WPA3 : access_point->security.psk.proto,
 		    ncfg_access_point_key_mgmt(access_point), passphrase, why, err, err_size)) {
 			ncfg_hostapd_lines_free(out);
+			return 0;
+		}
+		/* 6 GHz takes SAE by hash-to-element alone (10.959). */
+		if (six && !add_line(out, "sae_pwe", "1", 0)) {
+			ncfg_hostapd_lines_free(out);
+			ncfg_error_set(err, err_size, "out of memory rendering SAE");
 			return 0;
 		}
 		/* The network's own passwords (10.935), in a file of their own beside
@@ -666,7 +701,8 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 		 * none still joins by WPA-EAP. */
 		if (!add_line(out, "ieee8021x", "1", 0) || !add_line(out, "wpa", "2", 0) ||
 		    !add_line(out, "wpa_key_mgmt", ncfg_access_point_key_mgmt(access_point), 0) ||
-		    !add_line(out, "rsn_pairwise", "CCMP", 0) || !add_line(out, "ieee80211w", "1", 0) ||
+		    !add_line(out, "rsn_pairwise", "CCMP", 0) ||
+		    !add_line(out, "ieee80211w", six ? "2" : "1", 0) ||
 		    !add_line(out, "auth_server_addr",
 		        access_point->security.kind == NCFG_SECURITY_LOGIN ? "127.0.0.1" :
 		        access_point->security.radius.server ? access_point->security.radius.server :

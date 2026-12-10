@@ -1625,6 +1625,60 @@ static void forty_megahertz_is_part_of_what_an_access_point_was_started_as(void)
 #define VHT_LINK HT_LINK(",\"high_throughput\":true,\"forty_mhz\":[\"5\"],\"very_high_throughput\":true")
 
 /*
+ * 6 GHz (10.959): what hostapd was started with there is what the document
+ * says, or it restarts for ever -- it is written no 802.11n, which every other
+ * access point on such a radio has -- and what keeps one off the band is said.
+ */
+#define SIX_LINK HT_LINK(",\"high_throughput\":true,\"forty_mhz\":[\"5\"]," \
+	"\"high_efficiency\":[\"5\",\"6\"]")
+#define SIX_POINT(extra) POINT(",\"security\":{\"type\":\"psk\",\"passphrase\":{\"provider\":\"file\"," \
+	"\"name\":\"home\"},\"proto\":\"wpa2_wpa3\"},\"band\":\"6\"" extra)
+#define SIX_STARTED(extra) STARTED_WITH(",\"channel\":5,\"band\":\"6\",\"key_mgmt\":\"SAE\"," \
+	"\"high_efficiency\":true" extra)
+#define HAS_HE ",\"hostapd_has_he\":true"
+
+static void six_gigahertz_settles_and_says_what_stands_against_it(void)
+{
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan = planfix_plan(RADIO, RADIO_INTERFACE, "",
+	    SIX_POINT(",\"regdom\":\"CA\""), "\"links\":[" SIX_LINK "],"
+	    RUNNING(SIX_STARTED(",\"eighty_mhz\":true,\"regdom\":\"CA\"")) HAS_HE, &document, &observed);
+	const ncfg_action_t *stop;
+
+	check(plan && plan->action_count == 0u && !planfix_warned(plan, "is on 6 GHz"),
+	    "a 6 GHz access point running as written plans nothing, and nothing is said");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(RADIO, RADIO_INTERFACE, "", SIX_POINT(",\"regdom\":\"CA\",\"width\":160"),
+	    "\"links\":[" SIX_LINK "],"
+	    RUNNING(SIX_STARTED(",\"eighty_mhz\":true,\"regdom\":\"CA\"")) HAS_HE, &document, &observed);
+	check(plan && plan->action_count == 0u && planfix_warned(plan, "narrower than its `width`"),
+	    "  one asking for 160 MHz of a radio without it stays at 80, and is told");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(RADIO, RADIO_INTERFACE, "", SIX_POINT(",\"regdom\":\"CA\",\"width\":40"),
+	    "\"links\":[" SIX_LINK "],"
+	    RUNNING(SIX_STARTED(",\"eighty_mhz\":true,\"regdom\":\"CA\"")) HAS_HE, &document, &observed);
+	stop = plan ? planfix_action(plan, "backend.stop") : NULL;
+	check(stop && strcmp(stop->reason.field, "access_point.width") == 0,
+	    "  and a changed width restarts it");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(RADIO, RADIO_INTERFACE, "", SIX_POINT(""), "\"links\":["
+	    FORTY_LINK("\"5\"") "]" HAS_HE, &document, &observed);
+	check(plan && planfix_warned(plan, "cannot run an access point on 6 GHz") &&
+	        planfix_warned(plan, "names no country"),
+	    "a radio without 6 GHz is said before hostapd meets it, and so is no country");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(RADIO, RADIO_INTERFACE, "", SIX_POINT(",\"regdom\":\"us\""),
+	    "\"links\":[" SIX_LINK "]" HAS_HE, &document, &observed);
+	check(plan && planfix_warned(plan, "in the US"), "  and the US, which allows none there");
+	planfix_release(plan, document, observed);
+}
+
+/*
  * 802.11ac and 80 MHz are part of what hostapd was started as (10.598): a 5
  * GHz access point on a VHT radio, started at 40 MHz without it, restarts
  * once for the width; started at 80 without 802.11ac recorded -- a file no
@@ -1842,6 +1896,7 @@ int main(void)
 	an_access_point_on_a_radio_with_802_11n_takes_it_once();
 	forty_megahertz_is_part_of_what_an_access_point_was_started_as();
 	eighty_megahertz_is_part_of_what_an_access_point_was_started_as();
+	six_gigahertz_settles_and_says_what_stands_against_it();
 	a_hundred_sixty_mhz_access_point_restarts_and_says_it_waits();
 	eleven_ax_is_wanted_only_where_hostapd_has_it();
 	a_feature_hostapd_lacks_is_said_and_802_11ac_withheld();

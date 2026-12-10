@@ -2204,7 +2204,7 @@ typedef struct {
 
 /*
  * Which band an access point will actually be brought up in, as the document
- * spells it -- `"2.4"`, `"5"`, or NULL for one this build cannot render.
+ * spells it -- `"2.4"`, `"5"`, `"6"`, or NULL for what is no band.
  *
  * **Stated once, here, because three modules need it and two of them may not
  * ask the third** (0222). The hostapd renderer picks a `hw_mode` from it; the
@@ -2221,7 +2221,7 @@ typedef struct {
  * the split is at 14: 1..=14 is 2.4 GHz and nothing else, while the numbers
  * above belong to 5 GHz. An access point that states neither is 2.4 GHz, which
  * every radio has and which automatic channel selection can then choose
- * within.
+ * within. 6 GHz is only ever stated: its numbers are the other bands' too.
  */
 const char *ncfg_access_point_effective_band(const char *band, const ncfg_optint_t *channel);
 
@@ -2238,6 +2238,13 @@ const char *ncfg_access_point_effective_band(const char *band, const ncfg_optint
  * the document already has a way to say and gets told rather than agreed with.
  */
 int ncfg_channel_in_band(const char *band, int64_t channel);
+
+/*
+ * The channel an access point is given, 0 for hostapd to survey the band and
+ * choose. Never 0 on 6 GHz: measured, hostapd 2.10 asked to choose there chose
+ * a 5 GHz channel, so with none written it is 5, the first a station scans.
+ */
+int64_t ncfg_access_point_channel(const ncfg_access_point_t *access_point);
 
 /*
  * The range a DHCP server on `interface` hands out (0297), as two dotted
@@ -2315,6 +2322,9 @@ typedef struct {
 	 * that will run it was built with it (10.600). */
 	int he_24;
 	int he_5;
+	/* And on 6 GHz (10.959), which has nothing older: to 80 MHz, and to 160. */
+	int he_6;
+	int he160_6;
 } ncfg_radio_widths_t;
 
 /* What an access point is given: its width in MHz, the 40 MHz secondary (1
@@ -2329,6 +2339,9 @@ typedef struct {
 	/* And 802.11ax: on 2.4 GHz where the radio has it, on 5 GHz only beside
 	 * 802.11ac -- measured, HE without VHT under it ran as Wi-Fi 4. */
 	int he;
+	/* 6 GHz's operating class, which is what says both the band and the width
+	 * to hostapd there; 0 on the others. */
+	int op_class;
 } ncfg_channel_plan_t;
 
 /*
