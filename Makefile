@@ -786,8 +786,12 @@ deb: version-check
 	@# debian/.debhelper because dh_strip collects every build's debug file
 	@# there and only the skipped clean emptied it, so -dbgsym would carry
 	@# the debug files of binaries built before. Not dh_clean, which also
-	@# deletes every *.orig, *.rej and *~ in the tree.
-	rm -f debian/debhelper-build-stamp
+	@# deletes every *.orig, *.rej and *~ in the tree. debian/files lists
+	@# what the last build made, which this rule has since moved to $(DIST),
+	@# and dpkg-genchanges fstats each name it lists: "cannot fstat file"
+	@# on the first build after a version change, in any tree that built
+	@# before -- a fresh clone has none, which is why it did not show there.
+	rm -f debian/debhelper-build-stamp debian/files
 	rm -rf debian/.debhelper
 	DEB_BUILD_DIR=$(DEB_BUILD_DIR) DEB_BUILD_PROFILES="$(DEB_BUILD_PROFILES)" \
 		dpkg-buildpackage -b -us -uc -nc
