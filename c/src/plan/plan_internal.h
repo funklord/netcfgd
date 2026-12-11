@@ -294,6 +294,9 @@ const char *ncfg_plan_made_on(const ncfg_device_t *device);
 uint32_t ncfg_plan_master(ncfg_builder_t *builder, const char *name);
 void ncfg_plan_device_up(ncfg_builder_t *builder, const ncfg_device_t *device, uint32_t enslaved);
 
+/* The loopback up, where it is down and the document does not name it. */
+void ncfg_plan_loopback(ncfg_builder_t *builder);
+
 /* Whether netcfgd raises a device with no `interface` block of its own: a
  * bridge's or bond's port, an `ifb`, or the parent of something it raises. */
 int ncfg_plan_device_is_raised(const ncfg_document_t *desired, const ncfg_device_t *device);

@@ -895,6 +895,7 @@ ncfg_plan_t *ncfg_plan_build(const ncfg_document_t *desired, const ncfg_observed
 	 * minutes on a real network. Decision 0073.
 	 */
 	ncfg_plan_accept_ra(&builder);
+	ncfg_plan_loopback(&builder);
 	for (i = 0; i < desired->device_count; i++) {
 		ncfg_plan_bridge_mtu_warn(&builder, &desired->devices[i]);
 	}

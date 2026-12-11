@@ -775,6 +775,46 @@ void ncfg_plan_device_up(ncfg_builder_t *builder, const ncfg_device_t *device, u
 	ncfg_plan_ids_free(&deps);
 }
 
+/*
+ * **The loopback up, unless the document says otherwise.** Nothing else may
+ * raise it: systemd does as pid 1, but under OpenRC on Debian or Devuan, and
+ * under sysvinit, it was ifupdown's `networking` service that read `auto lo`
+ * -- the service `netcfgd_select.sh` turns off. A laptop taken from ifupdown
+ * to netcfgd rebooted with `lo` down, 127.0.0.1 routed out of `eth0`, and the
+ * local dnsmasq it resolved through unreachable, so no name was answered
+ * while the uplink and its lease were fine (reported from a trial of the
+ * holder's laptop, 2026-12-11).
+ *
+ * Only the link: the kernel gives the loopback 127.0.0.1/8, and ::1 where
+ * IPv6 is on, as it comes up. A document naming `lo` decides for itself, and
+ * that is the way to keep it down. Planned before anything else is raised, as
+ * what is about to start may listen on it.
+ */
+void ncfg_plan_loopback(ncfg_builder_t *builder)
+{
+	static const char *const     name = "lo";
+	const ncfg_observed_link_t *link;
+	ncfg_op_t                   op;
+	ncfg_op_t                   inverse;
+	ncfg_reason_t               reason;
+
+	if (ncfg_plan_interface(builder->desired, name) || ncfg_plan_device(builder->desired, name)) {
+		return;
+	}
+	link = ncfg_observed_link(builder->observed, name);
+	if (!link || link->up) {
+		return;
+	}
+	memset(&op, 0, sizeof(op));
+	op.kind = NCFG_OP_LINK_UP;
+	op.u.named.name = name;
+	memset(&inverse, 0, sizeof(inverse));
+	inverse.kind = NCFG_OP_LINK_DOWN;
+	inverse.u.named.name = name;
+	reason = ncfg_plan_reason_differs(name, "link", "up", "down");
+	(void)ncfg_builder_push(builder, &op, &reason, NULL, 0, &inverse);
+}
+
 /* ------------------------------------------------------------------------ *
  * Hooks
  * ------------------------------------------------------------------------ */

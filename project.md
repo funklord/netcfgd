@@ -7052,6 +7052,34 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.988 netcfgd raises the loopback
+
+**After the switch from ifupdown, nothing brought `lo` up at boot** -- found by
+~/claude taking the holder's laptop (Devuan, OpenRC under sysvinit) from wicd
+and ifupdown to netcfgd 0.10, in a VM of its own disk. ifupdown's `networking`
+service read `auto lo`; `netcfgd_select.sh` turns that service off, and
+Debian's OpenRC has no `loopback` service of its own. So after a reboot `lo`
+was down, 127.0.0.1 was routed out of `eth0`, and dnsmasq, the local resolver
+on it, answered nothing: every lookup failed while the uplink and its lease
+were fine. systemd raises `lo` as pid 1, which is why no systemd machine met
+it, and `tests/hull/takeover/nas.sh` never rebooted after the switch.
+
+Now the planner brings `lo` up wherever it is down and the document does not
+name it (`ncfg_plan_loopback`), before anything else is raised, since what is
+about to start may listen on it. Only the link: the kernel gives it 127.0.0.1/8,
+and ::1 where IPv6 is on, as it comes up. A document naming `lo` decides for
+itself, and `interface lo { enabled = false }` keeps it down.
+
+Two other answers were offered and not taken. `netcfgd_select.sh` refusing to
+turn `networking` off while it is all that raises `lo` would keep ifupdown
+half in charge, and it would not cover Alpine or a machine that never had
+ifupdown. Asking the operator to write `interface lo` would put a line into
+every document for something no machine is without.
+
+`tests/live/loopback.sh` starts in a fresh namespace, where `lo` is down as it
+is at boot: the daemon raises it, 127.0.0.1 is on it and routed through it, and
+a document naming it keeps it down. Without the pass the first three fail.
+
 ## 10.987 wifi_trouble.sh tested a scan the CLI no longer gives up on
 
 `wifi_trouble.sh` failed two checks, from 10.972 on: a scan the fake answers

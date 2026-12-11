@@ -3791,6 +3791,9 @@ live:
 	@# A portal check that hangs does not hold the daemon (10.983). Under
 	@# NCFG_LIVE: a dummy link is all it needs.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/portal_hang.sh"
+	@# The loopback raised where the document does not name it (10.988): a
+	@# fresh namespace starts with it down, as a machine without ifupdown boots.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/loopback.sh"
 	@# A supplicant that has bound its socket and stopped answering. Both what
 	@# netcfgd says about it and how long it takes to say it -- the round trip
 	@# is in the reconcile loop.
