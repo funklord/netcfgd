@@ -2824,18 +2824,25 @@ hull-systemd-takeover: c-build-for-home
 # A laptop whose way out is wifi, on NetworkManager, given the package (10.970):
 # the two commands it names, a wrong passphrase first, a cable put in, and back.
 hull-wifi-takeover: c-build-for-home
-	@if ! $(HULL) images 2>/dev/null | grep -q 'netcfgd/wifi-takeover'; then \
-		timeout -k 30 $(HULL_TIMEOUT) $(HULL) build -f tests/hull/wifi-takeover/hull.conf netcfgd/wifi-takeover; \
-	fi
-	@sh tests/hull/package.sh tests/hull/wifi-takeover/verdict/netcfgd.deb
-	@rm -f tests/hull/wifi-takeover/verdict/laptop tests/hull/wifi-takeover/verdict/cable \
-		tests/hull/wifi-takeover/verdict/stop
-	@timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f tests/hull/wifi-takeover/hull.conf || true
-	@if [ ! -f tests/hull/wifi-takeover/verdict/laptop ]; then \
+	@$(call wifi_takeover,hull.conf,netcfgd/wifi-takeover)
+
+# The same on Devuan, under sysvinit.
+hull-wifi-takeover-devuan: c-build-for-home
+	@$(call wifi_takeover,devuan.conf,netcfgd/wifi-takeover-devuan)
+
+WIFI_TAKEOVER = tests/hull/wifi-takeover
+wifi_takeover = \
+	if ! $(HULL) images 2>/dev/null | grep -q '$(2) '; then \
+		timeout -k 30 $(HULL_TIMEOUT) $(HULL) build -f $(WIFI_TAKEOVER)/$(1) $(2); \
+	fi; \
+	sh tests/hull/package.sh $(WIFI_TAKEOVER)/verdict/netcfgd.deb || exit 1; \
+	rm -f $(WIFI_TAKEOVER)/verdict/laptop $(WIFI_TAKEOVER)/verdict/cable $(WIFI_TAKEOVER)/verdict/stop; \
+	timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f $(WIFI_TAKEOVER)/$(1) || true; \
+	if [ ! -f $(WIFI_TAKEOVER)/verdict/laptop ]; then \
 		echo "wifi-takeover: the laptop left no verdict, so it never ran"; exit 1; \
 	fi; \
-	sed 's/^/wifi-takeover: /' tests/hull/wifi-takeover/verdict/laptop; \
-	grep -q '^VERDICT ok' tests/hull/wifi-takeover/verdict/laptop
+	sed 's/^/wifi-takeover: /' $(WIFI_TAKEOVER)/verdict/laptop; \
+	grep -q '^VERDICT ok' $(WIFI_TAKEOVER)/verdict/laptop
 
 # The same machines as they run today, left up for an hour to try it by hand.
 hull-home-hands-on: c-build-for-home

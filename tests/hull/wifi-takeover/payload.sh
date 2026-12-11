@@ -24,7 +24,6 @@ check() { # $1 what, $2 actual, $3 expected
 }
 reaches() { waitfor 'ping -c1 -W1 192.0.2.1' 60 && echo yes || echo no; }
 names() { waitfor 'getent hosts example.net' 30; getent hosts example.net | awk '{ print $1 }'; }
-runs() { systemctl is-active "$1"; }
 way_out() { ip -4 route show default | sort -t' ' -k1 | awk '{ m = 0; for (i = 1; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "metric") m = $(i + 1) } print m, d }' | sort -n | head -1 | cut -d' ' -f2; }
 
 check "today: on the wifi by NetworkManager" "$(reaches) $(names) $(way_out)" "yes 192.0.2.1 $wifi"
@@ -52,6 +51,14 @@ check "the right one: names resolve" "$(names)" 192.0.2.1
 waitfor 'ncfg plan 2>/dev/null | grep -qx "nothing to do"' 30
 check "the right one: nothing left to do, and nothing to warn of" "$(ncfg plan 2>/dev/null)" "nothing to do"
 
+# The DHCP client killed outright, which nothing but looking for it tells of:
+# without another the laptop is off the network when the lease runs out (10.971).
+pkill -9 -x dhcpcd
+waitfor '[ "$(pgrep -xc dhcpcd)" -gt 1 ]' 30
+sleep 5
+check "a DHCP client that died is started again, and the address stays" \
+	"$(pgrep -f "^dhcpcd: $wifi \\[ip4" | wc -l) $(reaches) $(way_out)" "1 yes $wifi"
+
 # The cable. NetworkManager had a client on that port, and so has netcfgd.
 touch "$v/cable"
 waitfor "[ \"\$(way_out)\" = $cable ]" 90
@@ -65,6 +72,6 @@ check "back: on both by NetworkManager" \
 
 netcfgd_select.sh netcfgd > "$v/again.log" 2>&1
 check "again: it answers 0, on the network" "$? $(reaches) $(way_out)" "0 yes $cable"
-journalctl -b --no-pager > "$v/journal.log" 2>&1
+if [ -n "$systemd" ]; then journalctl -b --no-pager; else cat /var/log/netcfgd.log; fi > "$v/journal.log" 2>&1
 if [ "$failed" = 0 ]; then say "VERDICT ok"; else say "VERDICT bad"; fi
 exit 0

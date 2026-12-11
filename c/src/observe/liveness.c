@@ -53,14 +53,12 @@
  *   `ncfg_dhcp_running_pid` takes the program, because the pid file lives in a
  *   directory named after the client. The record does not carry which one was
  *   started, so both netcfgd can start are tried -- and either answering is
- *   enough. **dhcpcd is neither**: `dhcp.h` says in as many words that it has
- *   no pid file of netcfgd's and no mark in its process image, so a dhcpcd
- *   machine's clients are left alone here and `ncfg_dhcpcd_whose` is the
- *   question to ask about one.
+ *   enough. **dhcpcd is neither**: it has no pid file of netcfgd's, and
+ *   `ncfg_dhcpcd_gone` looks for it in the process table.
  *
  *   What separates the two is **whether the file is there**, not whether it
  *   answered. No file for either program is dhcpcd, or a client from before
- *   this build, and neither may be buried on that. A file netcfgd wrote that
+ *   this build, and neither may be buried on that alone. A file netcfgd wrote that
  *   names nothing is netcfgd's own record of a client that has gone, and is
  *   the one case here that may clear.
  */
@@ -74,6 +72,7 @@
 #include "ncfg/process.h"
 #include "ncfg/service.h"
 #include "ncfg/dhcp_server.h"
+#include "ncfg/pppoe.h"
 #include "ncfg/upnp.h"
 #include "ncfg/ra.h"
 #include "ncfg/supplicant.h"
@@ -262,14 +261,15 @@ static pid_t pid_of_backend(const ncfg_observed_backend_t *backend, const char *
 		if (pid <= 0 && !dhcp_pid_file(run_dir, "udhcpc", backend->interface) &&
 		    !dhcp_pid_file(run_dir, "busybox", backend->interface)) {
 			/*
-			 * **Not answerable, rather than answered `no`.** dhcpcd is the
-			 * default client on a Debian machine and netcfgd gives it no pid
-			 * file at all, so clearing on a missing file would report every
-			 * dhcpcd client on the machine as dead -- and the planner would
-			 * restart a client that is running, taking the lease down to do
-			 * it. `dhcp.h` names `ncfg_dhcpcd_whose` as the question for one
-			 * of those, and it needs the machine's paths, which an observation
-			 * pass is not given.
+			 * dhcpcd, then, the default client on a Debian machine, which
+			 * netcfgd gives no pid file at all. **A missing file is no
+			 * answer**: clearing on it would report every dhcpcd client on the
+			 * machine as dead, and the planner would restart one that is
+			 * running, taking the lease down to do it. `ncfg_dhcpcd_gone`
+			 * looks for the client itself. Until it did this arm never
+			 * answered, so a dhcpcd that died stayed `running` for ever and the
+			 * machine went off the network when its lease ran out, with a plan
+			 * of nothing to do (project.md 10.971).
 			 *
 			 * **The file's absence is the test, not the pid's.** A pid file
 			 * that is there and names nothing is netcfgd's own record of a
@@ -279,17 +279,33 @@ static pid_t pid_of_backend(const ncfg_observed_backend_t *backend, const char *
 			 * lease at all (doc/journal.md 10.237). The Rust asks `path.exists()`
 			 * first for the same reason.
 			 */
-			*answerable = 0;
+			*answerable = ncfg_dhcpcd_gone(run_dir, backend->interface,
+			    backend->kind == (int)NCFG_BACKEND_DHCP4 ? NCFG_DHCP_FAMILY_V4
+			                                             : NCFG_DHCP_FAMILY_V6);
 		}
 		return pid;
-	case NCFG_BACKEND_PPPOE:
-		/* The Rust answers this one, through an options file `pppd` carries in
-		 * its own `argv`. This port does not start `pppd` at all -- a pppoe
-		 * `link.create` is refused by name -- so there is nothing of netcfgd's
-		 * to find, and saying "gone" about a session netcfgd never started is
-		 * the invention this pass is arranged to avoid. */
-		*answerable = 0;
-		return 0;
+	case NCFG_BACKEND_PPPOE: {
+		/*
+		 * pppd, found as a stop finds it, and while it dials -- before there
+		 * is an interface to name a pid file after -- by the options file in
+		 * its arguments. That file is there from before it starts until it is
+		 * stopped, so with it and no pppd, the session's has gone. This said
+		 * that netcfgd starts no pppd, long after it did, and a line whose
+		 * pppd died stayed down (project.md 10.971).
+		 */
+		char options[512];
+
+		pid = ncfg_pppoe_running_pid(run_dir, backend->interface, NULL);
+		if (pid > 0) {
+			return pid;
+		}
+		if (!ncfg_pppoe_options_path(run_dir, backend->interface, options, sizeof(options), NULL,
+		        0) || access(options, F_OK) != 0) {
+			*answerable = 0;
+			return 0;
+		}
+		return ncfg_process_pid_by_marker(options);
+	}
 	case NCFG_BACKEND_WIREGUARD:
 	case NCFG_BACKEND_DNS:
 		/* Neither is a process netcfgd starts: WireGuard is a kernel device

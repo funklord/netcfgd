@@ -30,6 +30,7 @@
 
 #include "ncfg/base.h"
 #include "ncfg/dhcp.h"
+#include "ncfg/pppoe.h"
 #include "ncfg/hostapd.h"
 #include "ncfg/process.h"
 #include "ncfg/service.h"
@@ -352,6 +353,110 @@ static void a_client_netcfgd_gave_no_pid_file_is_left_alone(void)
 	check(observed->backend_count == 1u && observed->backends[0].running,
 	    "a DHCP client with no pid file of netcfgd's is unanswerable, not dead");
 	ncfg_observed_free(observed);
+}
+
+/* A process of PROGRAM's name whose arguments are ARGV, as dhcpcd and pppd are
+ * seen: `sleep` by another name. 0 where this machine's would not run so. */
+static pid_t named_child(const char *program, const char *const *argv)
+{
+	char  path[512];
+	pid_t child;
+	int   waited;
+
+	(void)snprintf(path, sizeof(path), "%s/%s", base, program);
+	if (access(path, F_OK) != 0 && symlink("/bin/sleep", path) != 0) {
+		return 0;
+	}
+	child = fork();
+	if (child == 0) {
+		(void)execv(path, (char *const *)(uintptr_t)argv);
+		_exit(127);
+	}
+	for (waited = 0; child > 0 && waited < 100; waited++) {
+		char name[64] = "";
+
+		if (ncfg_process_program_of(child, name, sizeof(name)) && strcmp(name, program) == 0) {
+			return child;
+		}
+		pause_briefly();
+	}
+	return 0;
+}
+
+static int still_running(int kind, const char *iface)
+{
+	ncfg_observed_t *observed = observed_with(kind, iface, 1);
+	char             message[NCFG_ERROR_MAX] = "";
+	int              running;
+
+	if (!observed) {
+		return -1;
+	}
+	(void)ncfg_observe_backend_liveness(observed, run_dir, message, sizeof(message));
+	running = observed->backends[0].running;
+	ncfg_observed_free(observed);
+	return running;
+}
+
+/* dhcpcd killed outright: it was `running` until the lease ran out and after
+ * (project.md 10.971). */
+static void a_dhcpcd_that_has_died_is_seen(void)
+{
+	static const char *const ours[] = { "dhcpcd: eth-live [ip4]", "60", NULL };
+	static const char *const theirs[] = { "dhcpcd: eth-live2 [ip4]", "60", NULL };
+	char                     path[NCFG_DHCP_PATH_MAX];
+	char                     dir[NCFG_DHCP_PATH_MAX];
+	pid_t                    client, other;
+
+	if (!ncfg_dhcp_client_dir(run_dir, "dhcpcd", dir, sizeof(dir), NULL, 0) ||
+	    !ncfg_dhcp_config_path(run_dir, "eth-live", NCFG_DHCP_FAMILY_V4, path, sizeof(path), NULL,
+	        0)) {
+		check(0, "the mark of a dhcpcd client could be named");
+		return;
+	}
+	testdir_mkdirp(dir);
+	check(symlink("/nonexistent/dhcpcd.conf", path) == 0, "a dhcpcd was started on eth-live");
+	client = named_child("dhcpcd", ours);
+	other = named_child("dhcpcd", theirs);
+	if (client <= 0 || other <= 0) {
+		printf("note no `sleep` to stand for dhcpcd here, so its death is not tried\n");
+		return;
+	}
+	check(still_running(NCFG_BACKEND_DHCP4, "eth-live") == 1, "while it lives it is left alone");
+	(void)kill(client, SIGKILL);
+	(void)waitpid(client, NULL, 0);
+	check(still_running(NCFG_BACKEND_DHCP4, "eth-live") == 0,
+	    "killed, it is seen to have gone, though eth-live2's runs");
+	(void)kill(other, SIGKILL);
+	(void)waitpid(other, NULL, 0);
+}
+
+static void a_pppd_that_has_died_is_seen(void)
+{
+	char  path[NCFG_PPPOE_PATH_MAX];
+	FILE *file;
+
+	check(still_running(NCFG_BACKEND_PPPOE, "ppp-none") == 1,
+	    "a session netcfgd wrote no options for is not called dead");
+	if (!ncfg_pppoe_run_dir(run_dir, path, sizeof(path), NULL, 0)) {
+		check(0, "the session's directory could be named");
+		return;
+	}
+	testdir_mkdirp(path);
+	(void)ncfg_pppoe_options_path(run_dir, "ppp-live", path, sizeof(path), NULL, 0);
+	file = fopen(path, "w");
+	if (file) {
+		(void)fclose(file);
+	}
+	{
+		const pid_t pppd = marked_child(path);
+
+		check(pppd > 0 && still_running(NCFG_BACKEND_PPPOE, "ppp-live") == 1,
+		    "a pppd still dialling, with no interface yet, is found by its options");
+		reap();
+		check(still_running(NCFG_BACKEND_PPPOE, "ppp-live") == 0,
+		    "and one that has died is seen to have gone");
+	}
 }
 
 /*
@@ -693,6 +798,8 @@ int main(void)
 	a_daemon_that_has_died_stops_being_running();
 	it_only_ever_clears();
 	a_client_netcfgd_gave_no_pid_file_is_left_alone();
+	a_dhcpcd_that_has_died_is_seen();
+	a_pppd_that_has_died_is_seen();
 	a_kind_that_is_not_a_process_is_left_alone();
 	a_running_client_says_what_it_was_started_with();
 	a_client_that_has_died_reports_no_metric();

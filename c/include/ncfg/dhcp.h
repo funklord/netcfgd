@@ -520,6 +520,17 @@ typedef enum {
 } ncfg_dhcpcd_whose_t;
 
 /*
+ * Whether the dhcpcd netcfgd started on IFACE has gone: 1 only where that is
+ * known. It leaves no pid file of netcfgd's and overwrites its command line, but
+ * what it overwrites it with names its interface and family, `dhcpcd: eth0
+ * [ip4]`, and every one of its helpers the interface. So: netcfgd's mark is
+ * there, the process table can be read, and no dhcpcd in this network namespace
+ * is called that. One whose name cannot be read counts as running, since a client
+ * restarted for nothing takes its lease down with it (project.md 10.971).
+ */
+int ncfg_dhcpcd_gone(const char *run, const char *iface, const char *family);
+
+/*
  * Ask a running dhcpcd whose it is.
  *
  * `ncfg_dhcpcd_config_file_of` is the socket and the parsing;

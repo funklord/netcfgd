@@ -466,6 +466,71 @@ ncfg_dhcpcd_whose_t ncfg_dhcpcd_whose(const char *run, const char *iface, const 
 	return answer;
 }
 
+/* Whether `text` holds WORD with nothing of an interface's name beside it. */
+static int names_word(const char *text, const char *word)
+{
+	static const char in_a_name[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-@:";
+	const size_t      length = strlen(word);
+	const char       *at;
+
+	for (at = strstr(text, word); at; at = strstr(at + 1, word)) {
+		if ((at == text || !strchr(in_a_name, at[-1])) &&
+		    (at[length] == '\0' || !strchr(in_a_name, at[length]))) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+int ncfg_dhcpcd_gone(const char *run, const char *iface, const char *family)
+{
+	static const char *const program[] = { "dhcpcd" };
+	ncfg_process_ref_t       running[256];
+	const char *other = strcmp(family, NCFG_DHCP_FAMILY_V4) == 0 ? "[ip6]" : "[ip4]";
+	struct stat mark;
+	char        path[NCFG_DHCP_PATH_MAX];
+	size_t      count, at;
+
+	/* `/proc` mounted to hide other users' processes shows none of them, which
+	 * is not knowing. */
+	if (!ncfg_dhcp_config_path(run, iface, family, path, sizeof(path), NULL, 0) ||
+	    lstat(path, &mark) != 0 || access("/proc/1/cmdline", R_OK) != 0) {
+		return 0;
+	}
+	count = ncfg_process_pids_of_programs(program, 1u, running,
+	    sizeof(running) / sizeof(running[0]));
+	if (count > sizeof(running) / sizeof(running[0])) {
+		return 0;
+	}
+	for (at = 0; at < count; at++) {
+		char   title[512];
+		FILE  *file;
+		size_t got, byte;
+
+		(void)snprintf(path, sizeof(path), "/proc/%ld/cmdline", (long)running[at].pid);
+		file = fopen(path, "re");
+		if (!file) {
+			if (errno == ENOENT || errno == ESRCH) {
+				continue; /* it went while we looked */
+			}
+			return 0;
+		}
+		got = fread(title, 1, sizeof(title) - 1u, file);
+		(void)fclose(file);
+		title[got] = '\0';
+		for (byte = 0; byte < got; byte++) {
+			if (title[byte] == '\0') {
+				title[byte] = ' ';
+			}
+		}
+		if (names_word(title, iface) && !strstr(title, other) &&
+		    ncfg_process_shares_network_namespace(running[at].pid)) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
 pid_t ncfg_dhcp_running_pid(const char *run, const char *program, const char *iface)
 {
 	char pid_path[NCFG_DHCP_PATH_MAX];

@@ -7050,9 +7050,27 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.971 A DHCP client that dies is missed
+
+**A dhcpcd that died was `running` to netcfgd for ever.** `ncfg plan` had nothing
+to do, and the machine went off the network when its lease ran out. The liveness
+pass said it could not tell, since dhcpcd leaves no pid file of netcfgd's and
+overwrites its command line. What it overwrites it with names the interface and
+the family, so with netcfgd's mark there and no dhcpcd so named, the client has
+gone; where the process table cannot be read it is left alone as before. Killed on
+a virtual laptop, another had the lease a second later. A PPPoE session's pppd had
+the same answer, from a comment that netcfgd starts none, and is found by the
+options file in its arguments.
+
+Found by `make hull-wifi-takeover-devuan`, 10.970's laptop under sysvinit, where
+`/run/netcfgd` outlives the daemon: after a wrong passphrase the switcher had
+stopped the client, and the next netcfgd took the record's word that it ran. On
+systemd the record goes with the daemon, which hid it.
+
 ## 10.970 A laptop on wifi, given the package
 
-The servers of 10.966 are cabled. `make hull-wifi-takeover` is the next kind of
+The servers of 10.966 are cabled. `make hull-wifi-takeover`, and `-devuan` under
+sysvinit, is the next kind of
 machine in line: a laptop on a WPA2 network by NetworkManager, with a port for a
 cable, whose owner installs the package and does what it prints. It was safe, the
 laptop staying on its network, and what followed was not:
