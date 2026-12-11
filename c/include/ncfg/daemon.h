@@ -3073,6 +3073,9 @@ typedef struct {
 	ncfg_daemon_state_t   *state;
 	ncfg_probes_t         *probes;
 	ncfg_sims_t           *sims;
+	/* When each WireGuard peer named by a host was last looked up (10.979,
+	 * apply/wg_endpoint.c). May be NULL, which looks nothing up. */
+	struct ncfg_wg_endpoints *wg_endpoints;
 	/* What an open window covers. May be NULL, which is a caller that does
 	 * not arm from this loop; a daemon that restarted inside a window has one
 	 * that is empty, and `ncfg_confirm_revert` says what that falls back to. */

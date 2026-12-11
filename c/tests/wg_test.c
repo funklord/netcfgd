@@ -35,6 +35,7 @@
  *   the buffer. A short read tested as a prefix of a longer one is not tested.
  *   wire_test.c has the long version of this note.
  */
+#include "ncfg/apply.h"
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
 #include "ncfg/document.h"
@@ -43,7 +44,9 @@
 #include "ncfg/value.h"
 #include "ncfg/wire.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1163,6 +1166,136 @@ static void coalescing_cases(void)
 	ncfg_buf_free(&second);
 }
 
+/*
+ * The last handshake, which is what says a peer has gone quiet (10.979). Read
+ * as the kernel writes it, a `struct __kernel_timespec`; zero is never, and a
+ * reply carrying it in any other size is refused rather than read short.
+ */
+static void handshake_cases(void)
+{
+	unsigned char key[NCFG_WG_KEY_LEN];
+	ncfg_wg_state_t state;
+	ncfg_genl_header_t header;
+	ncfg_buf_t reply;
+	ncfg_buf_t peer;
+	ncfg_buf_t array;
+	int64_t when[2] = { 1765400000, 123 };
+	char err[NCFG_ERROR_MAX];
+	size_t size;
+
+	fill_key(key, 7);
+	for (size = 0; size < 2u; size++) {
+		header.cmd = WG_CMD_GET_DEVICE;
+		header.version = WG_GENL_VERSION;
+		ncfg_buf_init(&reply, 0);
+		ncfg_genl_header_encode(&header, &reply);
+		ncfg_buf_init(&peer, 0);
+		ncfg_wire_attr_put(&peer, WGPEER_A_PUBLIC_KEY, key, NCFG_WG_KEY_LEN);
+		ncfg_wire_attr_put(&peer, WGPEER_A_LAST_HANDSHAKE_TIME, when,
+		    size == 0 ? sizeof(when) : sizeof(when[0]));
+		ncfg_buf_init(&array, 0);
+		ncfg_wire_attr_put_nested(&array, 0, &peer);
+		ncfg_wire_attr_put_nested(&reply, WGDEVICE_A_PEERS, &array);
+		memset(&state, 0, sizeof(state));
+		if (size == 0) {
+			check(ncfg_wg_state_merge(&state, reply.data, reply.length, err, sizeof(err))
+			    && state.peer_count == 1u
+			    && state.peers[0].last_handshake == 1765400000,
+			    "a peer's last handshake is read, in seconds");
+		} else {
+			check(!ncfg_wg_state_merge(&state, reply.data, reply.length, err,
+			    sizeof(err)), "a last handshake of the wrong size is refused");
+		}
+		ncfg_wg_state_free(&state);
+		ncfg_buf_free(&array);
+		ncfg_buf_free(&peer);
+		ncfg_buf_free(&reply);
+	}
+}
+
+/*
+ * Moving one peer: its key, `UPDATE_ONLY`, the endpoint, and nothing the
+ * device or the peer's routing holds (10.979).
+ */
+static void set_endpoint_cases(void)
+{
+	unsigned char key[NCFG_WG_KEY_LEN];
+	ncfg_genl_family_t family;
+	ncfg_wg_messages_t messages;
+	ncfg_wire_message_t message;
+	ncfg_wire_ip_t where;
+	const uint8_t *bytes;
+	size_t length;
+	raw_attr_t top[RAW_MAX];
+	raw_attr_t slots[RAW_MAX];
+	raw_attr_t inside[RAW_MAX];
+	size_t top_count;
+	size_t slot_count;
+	size_t inside_count;
+	const raw_attr_t *found;
+	uint32_t flags = 0;
+	char err[NCFG_ERROR_MAX];
+
+	fill_key(key, 3);
+	sample_family(&family);
+	memset(&where, 0, sizeof(where));
+	if (!ncfg_wire_ip_parse("192.0.2.9", &where, NULL, 0)) {
+		check(0, "the fixture address parses");
+		return;
+	}
+	if (!ncfg_wg_set_endpoint_build(&messages, &family, 5, "wg0", key, &where, 51820, err,
+	    sizeof(err)) || messages.count != 1u
+	    || !message_attrs(&messages.message[0], &message, &bytes, &length)) {
+		check(0, "moving a peer builds one message");
+		ncfg_wg_messages_free(&messages);
+		return;
+	}
+	top_count = raw_attrs(bytes, length, top, RAW_MAX);
+	check(top_count == 2u, "it carries the name and the peer, and nothing of the device");
+	check(raw_find(top, top_count, WGDEVICE_A_FLAGS) == NULL,
+	    "  no device flag, so no peer is replaced");
+	found = raw_find(top, top_count, WGDEVICE_A_PEERS);
+	slot_count = found ? raw_attrs(found->value, found->length, slots, RAW_MAX) : 0;
+	check(slot_count == 1u, "one peer");
+	inside_count = slot_count == 1u
+	    ? raw_attrs(slots[0].value, slots[0].length, inside, RAW_MAX) : 0;
+	check(inside_count == 3u, "  with its key, a flag and the endpoint only");
+	found = raw_find(inside, inside_count, WGPEER_A_FLAGS);
+	if (found && found->length == sizeof(flags)) {
+		memcpy(&flags, found->value, sizeof(flags));
+	}
+	check(flags == WGPEER_F_UPDATE_ONLY,
+	    "  update only, so a peer removed meanwhile is not made again");
+	found = raw_find(inside, inside_count, WGPEER_A_PUBLIC_KEY);
+	check(found && found->length == NCFG_WG_KEY_LEN
+	    && memcmp(found->value, key, NCFG_WG_KEY_LEN) == 0, "  the key is the peer's");
+	found = raw_find(inside, inside_count, WGPEER_A_ENDPOINT);
+	check(found && found->length == sizeof(struct sockaddr_in)
+	    && ((const struct sockaddr_in *)(const void *)found->value)->sin_port == htons(51820)
+	    && memcmp(&((const struct sockaddr_in *)(const void *)found->value)->sin_addr,
+	        where.bytes, 4u) == 0, "  and the endpoint is the one asked for");
+	ncfg_wg_messages_free(&messages);
+
+	check(!ncfg_wg_set_endpoint_build(&messages, &family, 5, "a-name-far-too-long", key,
+	    &where, 51820, err, sizeof(err)) && messages.count == 0u,
+	    "a name that is no interface name is refused, with nothing built");
+}
+
+/* When a peer is looked up again (10.979): quiet past 135 seconds or never
+ * handshaken, and at most every thirty seconds. */
+static void quiet_cases(void)
+{
+	check(ncfg_wg_endpoint_quiet(0, 1765400000), "a peer never handshaken is quiet");
+	check(!ncfg_wg_endpoint_quiet(1765400000 - 135, 1765400000),
+	    "one that handshook 135 seconds ago is not yet");
+	check(ncfg_wg_endpoint_quiet(1765400000 - 136, 1765400000), "one second later it is");
+	check(!ncfg_wg_endpoint_quiet(1765400000 + 5, 1765400000),
+	    "a handshake ahead of this clock is not quiet");
+	check(ncfg_wg_endpoint_due(0, 1000), "a peer never looked at is due");
+	check(!ncfg_wg_endpoint_due(1000, 30999), "and not again inside thirty seconds");
+	check(ncfg_wg_endpoint_due(1000, 31000), "but at thirty");
+}
+
 static void reply_truncation_cases(void)
 {
 	unsigned char key[NCFG_WG_KEY_LEN];
@@ -1324,6 +1457,9 @@ int main(void)
 	coalescing_cases();
 	reply_truncation_cases();
 	get_request_cases();
+	handshake_cases();
+	set_endpoint_cases();
+	quiet_cases();
 
 	if (failures == 0) {
 		printf("wg_test: all checks passed\n");

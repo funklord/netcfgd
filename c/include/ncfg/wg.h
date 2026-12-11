@@ -194,6 +194,20 @@ typedef struct {
 int ncfg_wg_set_device_build(ncfg_wg_messages_t *out, const ncfg_genl_family_t *family,
     uint32_t seq, const ncfg_wg_request_t *request, char *err, size_t err_size);
 
+/*
+ * Build the `SET_DEVICE` that moves one peer to another endpoint, and nothing
+ * else.
+ *
+ * For a peer whose endpoint is a host name that has moved (10.979). Not
+ * `ncfg_wg_set_device_build` with one peer, which writes the device's port and
+ * mark and replaces the peer's allowed IPs -- a lookup is not the place to
+ * change any of those. `WGPEER_F_UPDATE_ONLY`, so that a peer removed between
+ * the lookup and this message is not made again by it. One message, `seq`.
+ */
+int ncfg_wg_set_endpoint_build(ncfg_wg_messages_t *out, const ncfg_genl_family_t *family,
+    uint32_t seq, const char *name, const unsigned char public_key[NCFG_WG_KEY_LEN],
+    const ncfg_wire_ip_t *endpoint, uint16_t port, char *err, size_t err_size);
+
 /* Release the messages, scrubbing them first: see the header comment. Freeing
  * something that was never built is nothing. */
 void ncfg_wg_messages_free(ncfg_wg_messages_t *messages);
@@ -230,6 +244,10 @@ typedef struct {
 	size_t                allowed_ip_count;
 	/* Seconds, zero meaning off. */
 	uint16_t              keepalive;
+	/* The last handshake, in seconds of the wall clock; zero for never. The
+	 * kernel's own clock, `CLOCK_REALTIME`, which is why it is compared with
+	 * `time()` and not with a monotonic one. */
+	int64_t               last_handshake;
 } ncfg_wg_peer_state_t;
 
 /*

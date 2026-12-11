@@ -1798,6 +1798,11 @@ int ncfg_reconcile_pass(ncfg_reconcile_t *loop, const ncfg_reconcile_wake_t *wak
 	}
 	report->probes_changed = probes_changed;
 	advance_failed_sims(loop, probes_changed);
+	/* On the tick only, and before anything re-observes: moving a peer
+	 * changes nothing the planner compares, so it plans nothing either way. */
+	if (wake->ticked && loop->wg_endpoints) {
+		(void)ncfg_wg_endpoints_refresh(loop->wg_endpoints, loop->state->desired);
+	}
 
 	if (ncfg_reconcile_looks(wake, probes_changed)) {
 		look(loop, config_is_new, requests, request_count, report);

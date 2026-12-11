@@ -3855,6 +3855,11 @@ live:
 	@# CAP_NET_ADMIN. The independent reader is `wg`, observing the same
 	@# kernel through its own code; it was the Rust ncfg until 0317.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "sh tests/live/c_wireguard.sh"
+	@# A peer named by a host, looked up again once it goes quiet and moved
+	@# where the name now points, while one that handshakes is left alone
+	@# (10.979). The module and `wg` again, so not under NCFG_LIVE; a mount
+	@# namespace for its own /etc/hosts.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rmn sh -c "sh tests/live/wg_endpoint.sh"
 	@# Every setting netcfgd sends a supplicant, for a network of every kind
 	@# under every MAC policy, sent to a real `wpa_supplicant -Dwired` on
 	@# loopback. The Rust's `live.rs` asked this of the Rust; nothing asked it

@@ -1050,4 +1050,29 @@ int ncfg_firewall_zone_clients_sync(const ncfg_document_t *desired,
 #define NCFG_SLOT_DIR "/var/lib/netcfgd/slot"
 const char *ncfg_slot_dir(void);
 
+/* ------------------------------------------------------------------------ *
+ * A WireGuard peer's host name, looked up again when the peer goes quiet
+ * (10.979; apply/wg_endpoint.c)
+ * ------------------------------------------------------------------------ */
+
+typedef struct ncfg_wg_endpoints ncfg_wg_endpoints_t;
+
+/* When each peer was last looked at. NULL out of memory. */
+ncfg_wg_endpoints_t *ncfg_wg_endpoints_new(void);
+void ncfg_wg_endpoints_free(ncfg_wg_endpoints_t *endpoints);
+
+/*
+ * Every peer of `desired` whose endpoint is a host name and that has gone
+ * quiet, looked up again and moved where the name now points. Bounded: each
+ * lookup in a child with a deadline, and each peer at most every thirty
+ * seconds. Returns how many peers were moved; what happened is logged.
+ */
+size_t ncfg_wg_endpoints_refresh(ncfg_wg_endpoints_t *endpoints, const ncfg_document_t *desired);
+
+/* The two rules, for a test: a last handshake (wall-clock seconds, 0 for
+ * never) that makes a peer quiet at `now`, and a previous look (monotonic
+ * milliseconds, 0 for never) that makes it due again at `now_ms`. */
+int ncfg_wg_endpoint_quiet(int64_t last_handshake, int64_t now);
+int ncfg_wg_endpoint_due(int64_t looked, int64_t now_ms);
+
 #endif /* NCFG_APPLY_H */

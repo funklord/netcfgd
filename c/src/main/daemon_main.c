@@ -1655,13 +1655,15 @@ static int start(const options_t *options)
 
 	loop.probes = ncfg_probes_new(err, sizeof(err));
 	loop.sims = ncfg_sims_new(err, sizeof(err));
+	loop.wg_endpoints = ncfg_wg_endpoints_new();
 	/* fuzznetd's own default socket for this user, or NCFG_FUZZNET_SOCKET
 	 * where a test or an unusual layout names another (10.666). A recorder
 	 * that could not be made records nothing; that is not a reason to stop. */
 	loop.seen = ncfg_seen_new(getenv("NCFG_FUZZNET_SOCKET"));
-	if (!loop.probes || !loop.sims) {
+	if (!loop.probes || !loop.sims || !loop.wg_endpoints) {
 		ncfg_probes_free(loop.probes);
 		ncfg_sims_free(loop.sims);
+		ncfg_wg_endpoints_free(loop.wg_endpoints);
 		ncfg_seen_free(loop.seen);
 		ncfg_main_policy_free(&policy);
 		ncfg_daemon_state_free(&state);
@@ -1693,6 +1695,7 @@ static int start(const options_t *options)
 	    sizeof(err))) {
 		ncfg_probes_free(loop.probes);
 		ncfg_sims_free(loop.sims);
+		ncfg_wg_endpoints_free(loop.wg_endpoints);
 		ncfg_seen_free(loop.seen);
 		ncfg_main_policy_free(&policy);
 		ncfg_daemon_state_free(&state);
@@ -2040,6 +2043,7 @@ done:
 	ncfg_main_subscribers_close(&subscribers);
 	ncfg_probes_free(loop.probes);
 	ncfg_sims_free(loop.sims);
+	ncfg_wg_endpoints_free(loop.wg_endpoints);
 	ncfg_seen_free(loop.seen);
 	ncfg_node_close(node);
 	ncfg_confirm_armed_free(&armed);

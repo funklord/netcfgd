@@ -7050,6 +7050,48 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.979 A peer named by a host is looked up again when it goes quiet
+
+A WireGuard endpoint written as a name was looked up once, when its peer was
+configured. A home server on an address its provider moves, or a provider that
+renumbers, then left the tunnel sending to the old address for as long as the
+daemon ran, and nothing would ever correct it: the planner leaves the endpoint
+out of its comparison on purpose, because the kernel moves it whenever the peer
+roams (plan/wireguard.c). The endpoint is where to look first, not desired
+state, and this is the other half of that decision.
+
+**On the tick, a peer is looked up again when it is quiet**: its last handshake
+older than 135 seconds, or none at all. A session is renewed every two minutes
+while traffic flows, so a peer that is talking handshakes well inside that. It
+is the rule `reresolve-dns.sh` in wireguard-tools uses. **A peer that answers is
+never looked up**: wherever it is, the kernel knows, and a nameserver could only
+send it somewhere worse. Each peer is looked at no more than every thirty
+seconds, and a tunnel switched off (`enabled = false`, a `switch`) not at all,
+so a VPN somebody turned off does not keep asking its nameserver.
+
+**The loop never waits for the answer**: a child is started on one tick and its
+answer collected on a later one, and killed after 25 seconds. The nameserver may
+be behind the very tunnel that went quiet, and glibc asks nameservers in turn,
+five seconds each and twice over -- so a deadline short enough to wait out in the
+loop (five seconds was the first) kills exactly the lookup whose first nameserver
+is the dead tunnel's, and one long enough stops the daemon answering anybody
+meanwhile. Whether the peer is still quiet is asked again when the answer comes.
+What is sent is the endpoint alone, with `WGPEER_F_UPDATE_ONLY` -- not the port, mark, keys or allowed IPs,
+which are the planner's -- so a peer removed meanwhile is not made again.
+
+The last handshake is read in `sys/wg.c` and not carried into the observation,
+whose fields are the frozen schema's; `apply/wg_endpoint.c` asks the kernel
+itself, and only for tunnels with a peer named by a host.
+
+`tests/live/wg_endpoint.sh` moves two names in a hosts file bind-mounted over
+`/etc/hosts`: the peer nobody answers for follows its name within one look, the
+one handshaking with a second device in the namespace stays where it is, and the
+plan is empty afterwards. With the daemon's call taken out, the first two checks
+fail and the rest pass.
+
+Not done: the first lookup, at apply, still runs in the loop with the resolver's
+own timeouts (`ncfg_kernel_endpoint`).
+
 ## 10.978 A VPN from the tray
 
 Those who know no networking have the tray, and a VPN was a row in the window's table
@@ -7144,8 +7186,8 @@ but the marked packets there. It worked at the first try and not after it:
   nameserver in the file at once, and the others are beside the tunnel. Not for an
   OpenVPN whose default route only its server names: its block has to say `default`.
 
-Not done: an endpoint whose address changes while the tunnel is up is not looked up
-again.
+An endpoint whose address changes while the tunnel is up is looked up again once
+its peer goes quiet: 10.979.
 
 ## 10.973 Changing networks, and netcfgd killed its own DHCP clients
 

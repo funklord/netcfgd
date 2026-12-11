@@ -702,6 +702,63 @@ void ncfg_wg_messages_free(ncfg_wg_messages_t *messages)
 	memset(messages, 0, sizeof(*messages));
 }
 
+int ncfg_wg_set_endpoint_build(ncfg_wg_messages_t *out, const ncfg_genl_family_t *family,
+    uint32_t seq, const char *name, const unsigned char public_key[NCFG_WG_KEY_LEN],
+    const ncfg_wire_ip_t *endpoint, uint16_t port, char *err, size_t err_size)
+{
+	unsigned char      sockaddr[sizeof(struct sockaddr_in6)];
+	size_t             length = 0;
+	ncfg_genl_header_t header;
+	ncfg_buf_t         peer;
+	ncfg_buf_t         peers;
+	ncfg_buf_t         attrs;
+	ncfg_buf_t         message;
+	int                ok;
+
+	if (!out) {
+		ncfg_error_set(err, err_size, "a request needs somewhere to be built");
+		return 0;
+	}
+	memset(out, 0, sizeof(*out));
+	if (!family || !public_key || !endpoint) {
+		ncfg_error_set(err, err_size,
+		    "moving a peer needs a resolved family, its key and where it is now");
+		return 0;
+	}
+	if (!ifname_fits(name, err, err_size)
+	    || !endpoint_bytes(endpoint, port, sockaddr, &length, err, err_size)) {
+		return 0;
+	}
+	header.cmd = WG_CMD_SET_DEVICE;
+	header.version = WG_GENL_VERSION;
+	ncfg_buf_init(&peer, 0);
+	ncfg_buf_init(&peers, 0);
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put(&peer, WGPEER_A_PUBLIC_KEY, public_key, NCFG_WG_KEY_LEN);
+	ncfg_wire_attr_put_u32(&peer, WGPEER_A_FLAGS, WGPEER_F_UPDATE_ONLY);
+	ncfg_wire_attr_put(&peer, WGPEER_A_ENDPOINT, sockaddr, length);
+	ncfg_wire_attr_put_nested(&peers, 0, &peer);
+	ncfg_wire_attr_put_str(&attrs, WGDEVICE_A_IFNAME, name);
+	ncfg_wire_attr_put_nested(&attrs, WGDEVICE_A_PEERS, &peers);
+	ok = !ncfg_buf_failed(&attrs);
+	if (!ok) {
+		ncfg_error_set(err, err_size, "moving a peer of `%s` could not be encoded", name);
+	}
+	if (ok) {
+		ncfg_buf_init(&message, 0);
+		ok = ncfg_genl_build_request(&message, family->id, &header, NLM_F_ACK, seq,
+		    &attrs, err, err_size) && messages_append(out, &message, err, err_size);
+		ncfg_buf_free(&message);
+	}
+	ncfg_buf_free(&peer);
+	ncfg_buf_free(&peers);
+	ncfg_buf_free(&attrs);
+	if (!ok) {
+		ncfg_wg_messages_free(out);
+	}
+	return ok;
+}
+
 int ncfg_wg_get_device_request(ncfg_buf_t *out, const ncfg_genl_family_t *family,
     uint32_t seq, const char *name, char *err, size_t err_size)
 {
@@ -880,6 +937,25 @@ static int peer_parse(ncfg_wg_peer_state_t *out, const ncfg_wire_attr_t *entry, 
 			return 0;
 		}
 		out->has_endpoint = 1;
+	}
+
+	step = ncfg_wire_attrs_find(&inside, WGPEER_A_LAST_HANDSHAKE_TIME, &attr, err, err_size);
+	if (step == NCFG_WIRE_BAD) {
+		return 0;
+	}
+	if (step == NCFG_WIRE_OK) {
+		int64_t when[2];
+
+		/* A `struct __kernel_timespec`, declared `NLA_EXACT_LEN`: two
+		 * 64-bit fields whatever the machine's own `time_t`. */
+		if (attr.length != sizeof(when)) {
+			ncfg_error_set(err, err_size,
+			    "a peer's last handshake is %zu bytes, not %zu", attr.length,
+			    sizeof(when));
+			return 0;
+		}
+		memcpy(when, attr.value, sizeof(when));
+		out->last_handshake = when[0] > 0 ? when[0] : 0;
 	}
 
 	step = ncfg_wire_attrs_find(&inside, WGPEER_A_PERSISTENT_KEEPALIVE_INTERVAL, &attr,
