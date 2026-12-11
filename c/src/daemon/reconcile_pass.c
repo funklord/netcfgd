@@ -56,6 +56,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+/* For `ncfg_apply_failure_repeated`, which wants a clock that does not go
+ * back; never 0. */
+static int64_t monotonic_seconds(void)
+{
+	struct timespec now;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+		return 1;
+	}
+	return (int64_t)now.tv_sec + 1;
+}
 
 /*
  * How many devices one pass may clear a SIM note for.
@@ -1140,12 +1153,17 @@ static void reconcile_drift(ncfg_reconcile_t *loop, const ncfg_plan_t *plan, int
 	 */
 	if (ncfg_journal_failure(&journal)) {
 		const ncfg_record_t *failure = ncfg_journal_failure(&journal);
+		char                 said[NCFG_ERROR_MAX * 2];
 
-		ncfg_log_emitf("apply", NCFG_LOG_ERROR,
+		/* Said again on every retry of the same failure, it is said more
+		 * quietly for ten minutes, as the failure's own line is (10.982). */
+		(void)snprintf(said, sizeof(said),
 		    "reconcile stopped at %s: %s; %zu done, %zu unmet, %zu not attempted",
 		    failure->op, failure->error ? failure->error : "no detail",
 		    ncfg_journal_done(&journal), ncfg_journal_unmet(&journal),
 		    ncfg_journal_skipped(&journal));
+		ncfg_log_emit("apply", ncfg_apply_failure_repeated("reconcile", NULL, said,
+		    monotonic_seconds()) ? NCFG_LOG_VERBOSE : NCFG_LOG_ERROR, said);
 	} else if (ncfg_journal_unmet(&journal) > 0) {
 		/*
 		 * **A pass that left something red said nothing at all without
@@ -1155,10 +1173,14 @@ static void reconcile_drift(ncfg_reconcile_t *loop, const ncfg_plan_t *plan, int
 		 * One line rather than one per action, since the per-action detail
 		 * is already in the journal and in `plan.last.json`.
 		 */
-		ncfg_log_emitf("apply", NCFG_LOG_WARNING,
+		char said[NCFG_ERROR_MAX];
+
+		(void)snprintf(said, sizeof(said),
 		    "reconcile left %zu action(s) unmet; %zu done. This part of the "
 		    "configuration is not in effect and the rest of the pass applied",
 		    ncfg_journal_unmet(&journal), ncfg_journal_done(&journal));
+		ncfg_log_emit("apply", ncfg_apply_failure_repeated("reconcile", NULL, said,
+		    monotonic_seconds()) ? NCFG_LOG_VERBOSE : NCFG_LOG_WARNING, said);
 	}
 	report->reconciled = 1;
 	report->actions_done = ncfg_journal_done(&journal);

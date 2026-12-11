@@ -201,6 +201,24 @@ const char *ncfg_outcome_name(int outcome);
 int ncfg_apply_optional(const ncfg_op_t *op);
 
 /*
+ * Whether this failure was said at `ERROR` in the last ten minutes (10.982).
+ *
+ * The daemon retries a failed apply by itself, and each retry failed aloud:
+ * a laptop offline with a VPN named by a host logged one `ERROR` a tick,
+ * some 17,000 a day. So the same op failing on the same interface with the
+ * same words is said again at `VERBOSE` until ten minutes have passed, and
+ * then at `ERROR` once more; the journal still records every one. Asking
+ * counts as saying it when the answer is 0. `now` is in seconds of a clock
+ * that does not go back. A bounded memory: the oldest is forgotten first.
+ */
+int ncfg_apply_failure_repeated(const char *op, const char *about, const char *error,
+    int64_t now);
+
+/* Every failure forgotten, so the next is said at `ERROR`: for a test, whose
+ * cases share one process where the daemon's retries share one loop. */
+void ncfg_apply_failures_forget(void);
+
+/*
  * One line of the journal.
  *
  * Carries the reason as well as the outcome, because an operator reading this

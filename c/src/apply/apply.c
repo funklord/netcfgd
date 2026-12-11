@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* ------------------------------------------------------------------------ *
  * What this build can carry out
@@ -209,6 +210,69 @@ static int creatable(const ncfg_interface_kind_t *kind, const char *name, char *
 static int ifb_device(const char *name)
 {
 	return name != NULL && strncmp(name, "ifb-", 4u) == 0;
+}
+
+/* How long a failure said at `ERROR` is said more quietly, and how many are
+ * remembered: more failures than that at once is not a laptop offline. */
+#define REPEAT_SECONDS 600
+#define REPEATS        32
+
+typedef struct {
+	uint64_t said; /* FNV-1a of op, interface and words */
+	int64_t  when;
+} repeat_t;
+
+static repeat_t repeats[REPEATS];
+
+static uint64_t fnv(uint64_t hash, const char *text)
+{
+	const unsigned char *at = (const unsigned char *)(text ? text : "");
+
+	for (; *at; at++) {
+		hash = (hash ^ *at) * 1099511628211u;
+	}
+	/* The terminator too, so that "ab" + "c" is not "a" + "bc". */
+	return hash * 1099511628211u;
+}
+
+int ncfg_apply_failure_repeated(const char *op, const char *about, const char *error,
+    int64_t now)
+{
+	uint64_t said = fnv(fnv(fnv(14695981039346656037u, op), about), error);
+	size_t   oldest = 0;
+	size_t   at;
+
+	for (at = 0; at < REPEATS; at++) {
+		if (repeats[at].when != 0 && repeats[at].said == said) {
+			if (now - repeats[at].when < REPEAT_SECONDS) {
+				return 1;
+			}
+			repeats[at].when = now;
+			return 0;
+		}
+		if (repeats[at].when < repeats[oldest].when) {
+			oldest = at;
+		}
+	}
+	repeats[oldest].said = said;
+	repeats[oldest].when = now;
+	return 0;
+}
+
+void ncfg_apply_failures_forget(void)
+{
+	memset(repeats, 0, sizeof(repeats));
+}
+
+static int64_t monotonic_seconds(void)
+{
+	struct timespec now;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+		return 0;
+	}
+	/* Never 0, which marks an empty slot. */
+	return (int64_t)now.tv_sec + 1;
 }
 
 int ncfg_apply_optional(const ncfg_op_t *op)
@@ -743,7 +807,10 @@ static int run_plan(const ncfg_plan_t *plan, const ncfg_executor_t *executor,
 			 * is skipped" and the difference is the whole of this change.
 			 */
 			if (narrates) {
-				ncfg_log_aboutf("apply", record.interface, NCFG_LOG_ERROR,
+				ncfg_log_aboutf("apply", record.interface,
+				    ncfg_apply_failure_repeated(record.op, record.interface,
+				        record.error, monotonic_seconds())
+				        ? NCFG_LOG_VERBOSE : NCFG_LOG_ERROR,
 				    "%s failed: %s -- %s", record.op, record.error,
 				    optional ? "this part of the configuration is not in "
 				    "effect and the rest of the plan continues"

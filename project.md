@@ -7050,6 +7050,29 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.982 A failure the daemon retries is said once, not once a tick
+
+The daemon retries an apply that left something unmet, and every retry said so
+at `ERROR`, with a `WARNING` summary beside it. Measured with 10.981's laptop
+offline: five failure lines in twenty seconds, one a tick, some 17,000 a day,
+plus the summary each time -- a journal nobody can read the first one in.
+
+**The same failure in the same words is said at `VERBOSE` for ten minutes, then
+at `ERROR` again** (`ncfg_apply_failure_repeated`): keyed on the op, the
+interface and the words, so a failure that changes -- from "being looked up" to
+the resolver's own reason -- is said at once, and so is another interface's. The
+pass summary (`reconcile left N action(s) unmet`, `reconcile stopped at`) takes
+the same rule. The journal and `plan.last.json` still record every one; only the
+log is quieter. Thirty-two failures are remembered, the oldest forgotten first,
+which is more than a machine fails at once in any way that is not already loud.
+
+Measured again over the same twenty seconds: the two failures said once each in
+their two forms, the summary twice (2 done, then 0), and nothing after.
+`apply_test` checks the rule, and `ncfg_apply_failures_forget` keeps a case from
+inheriting an earlier one's memory -- which is how the rule was first seen to
+work: `a_failure_is_on_the_log_as_one` failed, its failure said a moment before
+by another case.
+
 ## 10.981 A laptop with a VPN and no network kept the daemon from answering
 
 Measured after 10.979, in a namespace with a WireGuard peer named by a host and
@@ -7081,8 +7104,8 @@ answers meanwhile, and once the hosts file names it the peer is configured with
 nobody applying again. With the executor given no lookups, all four fail -- the
 apply took the whole twenty seconds its client allowed.
 
-Not done: while a name stays unanswered its failure is logged
-as often as the daemon retries.
+While a name stayed unanswered its failure was logged as often as the daemon
+retried, until 10.982.
 
 ## 10.980 Back is taken from Qt on the phone
 

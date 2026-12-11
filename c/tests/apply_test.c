@@ -419,6 +419,9 @@ static void a_failure_is_on_the_log_as_one(void)
 	char            said[4096];
 	ncfg_severity_t was = ncfg_log_accepted();
 
+	/* An earlier case failed the same action in the same words, and a repeat
+	 * is said more quietly (10.982). */
+	ncfg_apply_failures_forget();
 	ncfg_log_accept(NCFG_LOG_ERROR);
 	check(said_while(apply_a_plan_that_fails, said, sizeof(said)),
 	    "a plan with a failing action is applied with stderr captured");
@@ -3173,8 +3176,30 @@ static void what_an_apply_did_is_recorded(void)
 	}
 }
 
+/* 10.982: one failure said at ERROR, its repeats quieter for ten minutes. */
+static void repeated_failure_cases(void)
+{
+	ncfg_apply_failures_forget();
+	check(!ncfg_apply_failure_repeated("wg.set_peers", "wg0", "no name", 1000),
+	    "a failure is said the first time");
+	check(ncfg_apply_failure_repeated("wg.set_peers", "wg0", "no name", 1005),
+	    "and the same one five seconds later is a repeat");
+	check(!ncfg_apply_failure_repeated("wg.set_peers", "wg1", "no name", 1005),
+	    "the same words about another interface are not");
+	check(!ncfg_apply_failure_repeated("wg.set_peers", "wg0", "another reason", 1005),
+	    "nor other words about the same one");
+	check(ncfg_apply_failure_repeated("wg.set_peers", "wg0", "no name", 1599),
+	    "a repeat until ten minutes have passed");
+	check(!ncfg_apply_failure_repeated("wg.set_peers", "wg0", "no name", 1600),
+	    "and said again at ten minutes");
+	check(ncfg_apply_failure_repeated("wg.set_peers", "wg0", "no name", 1601),
+	    "counting the ten minutes from then");
+	ncfg_apply_failures_forget();
+}
+
 int main(void)
 {
+	repeated_failure_cases();
 	/* The suite at `WARNING`: applying now logs every action at `INFO`, and
 	 * sixty of them between the check lines is noise nobody reads. The two
 	 * cases that are ABOUT the log turn it up and put it back. */
