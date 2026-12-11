@@ -67,6 +67,9 @@ android {
 	# Its own manifest, or the app is Qt's org.qtproject.example and collides
 	# with every other project that left the default.
 	ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android
+	# Back is taken from Qt and queued (src/phone/one_back.h), through
+	# QWindowSystemInterface, which Qt keeps in a private header.
+	QT += gui-private
 	# fuzznet's floor: it builds at 28, which is the node riding in the app.
 	ANDROID_MIN_SDK_VERSION = 28
 	# The first screen (10.720), only here: a desktop has no use for a camera.

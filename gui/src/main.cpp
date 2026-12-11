@@ -234,6 +234,7 @@ int main(int argc, char **argv)
 
 #ifdef Q_OS_ANDROID
 	application.installEventFilter(new ncfg_one_back(&application));
+	ncfg_one_back::take_from_android();
 #endif
 
 	ncfg_connection connection;

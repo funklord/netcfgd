@@ -23,8 +23,10 @@
         android:hardwareAccelerated="true"
         android:label="netcfgd"
         android:icon="-- %%INSERT_APP_ICON%% --"
-        android:enableOnBackInvokedCallback="true"
+        android:enableOnBackInvokedCallback="false"
         android:allowBackup="false">
+        <!-- Back callbacks off, so that a swipe reaches BackKey.java as a key
+             and Qt never answers it on Android's thread (one_back.h). -->
         <!-- No backup: the store holds this device's keys, and a copy of them
              somewhere the person cannot see is what pairing per device is
              there to avoid. -->

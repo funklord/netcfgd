@@ -7,6 +7,15 @@
 #include <QKeyEvent>
 #include <QWidget>
 
+#ifdef Q_OS_ANDROID
+#include <QJniEnvironment>
+#include <QJniObject>
+
+#include <qpa/qwindowsysteminterface.h>
+#endif
+
+bool ncfg_one_back::taken = false;
+
 ncfg_one_back::ncfg_one_back(QObject *parent)
     : QObject(parent)
 {
@@ -53,6 +62,12 @@ bool ncfg_one_back::eventFilter(QObject *watched, QEvent *event)
 			closed = true;
 			open->close();
 			event->accept();
+		} else if (taken) {
+			/* Nothing was open, so this Back was for the program; with the
+			 * key taken from Qt, Qt no longer sends it to the background. */
+			leave();
+			event->accept();
+			return true;
 		}
 		return closed;
 	}
@@ -69,3 +84,52 @@ bool ncfg_one_back::eventFilter(QObject *watched, QEvent *event)
 	held = false;
 	return false;
 }
+
+#ifdef Q_OS_ANDROID
+
+/*
+ * On Android's own thread. Queued among the touches that came before it,
+ * and not waited for: see BackKey.java.
+ */
+static void back_pressed(JNIEnv *, jclass)
+{
+	for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+		QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::AsynchronousDelivery>(
+		    nullptr, type, Qt::Key_Back, Qt::NoModifier);
+	}
+}
+
+void ncfg_one_back::take_from_android()
+{
+	const char *const class_name = "se/vibes/netcfgd/BackKey";
+	const JNINativeMethod methods[] = {
+		{ "pressed", "()V", reinterpret_cast<void *>(back_pressed) },
+	};
+	QJniEnvironment env;
+
+	/* Where it cannot be had, Qt keeps Back, and with it what it does to
+	 * a Back nothing took. */
+	if (!env.registerNativeMethods(class_name, methods, 1)) {
+		qWarning("netcfgd: Back is left to Qt");
+		return;
+	}
+	taken = true;
+	QJniObject::callStaticMethod<void>(class_name, "take", "(Landroid/content/Context;)V",
+	    QNativeInterface::QAndroidApplication::context().object());
+}
+
+void ncfg_one_back::leave()
+{
+	QNativeInterface::QAndroidApplication::runOnAndroidMainThread([] {
+		QJniObject(QNativeInterface::QAndroidApplication::context())
+		    .callMethod<jboolean>("moveTaskToBack", "(Z)Z", true);
+	});
+}
+
+#else
+
+void ncfg_one_back::leave()
+{
+}
+
+#endif

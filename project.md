@@ -7050,6 +7050,28 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.980 Back is taken from Qt on the phone
+
+**Back pressed while a drop-down opens freezes a Qt Widgets program on Android
+for good** -- bbq-predictor's finding (2026-12-11, API 36, Qt 6.12): Qt delivers
+Back from Android's main thread and waits there for its own, which may be
+waiting for Android's to give the drop-down just opened its surface. Its cure
+is taken whole: `enableOnBackInvokedCallback="false"`, so that a swipe is a key
+too; a proxy round the window's callback that takes Back from Qt
+(`gui/android/src/se/vibes/netcfgd/BackKey.java`); and the key queued for Qt's
+thread rather than waited for (`ncfg_one_back::take_from_android`). With the key
+taken, Qt no longer sends the program to the background for a Back nothing took,
+so `one_back` does, by `moveTaskToBack`. Where the Java class cannot be had, Qt
+keeps Back as before.
+
+Measured on a hull phone (android:36, x86_64): Back from the pairing screen and
+a Back swipe both leave; with Android's camera permission dialog open, Back
+closes the dialog only; with the keyboard up for the code, Back closes the
+keyboard and the next leaves. `gui/tests/phone_back` passes. **The freeze itself
+was not reproduced here**: the pairing screen has no drop-down, and the window
+behind it needs a paired host. The cure rests on bbq-predictor's 70 tries without
+a freeze, and on Android's and Qt's code being the same in both programs.
+
 ## 10.979 A peer named by a host is looked up again when it goes quiet
 
 A WireGuard endpoint written as a name was looked up once, when its peer was
