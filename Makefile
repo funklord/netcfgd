@@ -2365,28 +2365,24 @@ HULL_SPEC_DIR  ?= build/hull-spec
 # Refuse early with something actionable, then say what we are standing on.
 # `command -v` so that `HULL=hull` off a PATH works as well as a path does.
 #
-# **The commit comes from `hull --version`, not from the checkout the binary
-# sits in**, since hull `f48d7c2` puts it on a line of its own. The first
-# version of this asked git for the HEAD of that directory, and the difference
-# is not theoretical: measured 2026-10-23, the binary answered
-# `f48d7c28516b-dirty` while that checkout's HEAD was `48139be` -- two commits
-# on, because a binary is as old as the last build and a tree is as new as the
-# last pull. The git lookup stays as the fall-back for a hull too old to say,
-# marked as derived so a reader is not told the binary claimed it.
+# **What names the build is `hull --version`'s first line**: hull 0.90 took the
+# commit out of the program, by the version rule, and every installed build has
+# its own number (`git log -- VERSION` in hull says which commit). A hull from
+# before that prints a `commit` line, shown where it is there. **Never the
+# checkout the binary sits in**: measured 2026-10-23, a binary answered
+# `f48d7c28516b-dirty` while that checkout's HEAD was `48139be`, two commits on,
+# because a binary is as old as the last build and a tree as new as the last
+# pull -- the fall-back to it went with hull's own commit line (hull's message,
+# 2026-12-11).
 hull_says = command -v $(HULL) >/dev/null 2>&1 || \
 		{ echo "hull: $(HULL) is not runnable. hull is a sibling project," >&2; \
 		  echo "hull:   not vendored here -- build it there and set HULL=<path>." >&2; \
 		  exit 1; }; \
 	said=$$($(HULL) --version 2>/dev/null); \
 	commit=$$(printf '%s\n' "$$said" | sed -n 's/^commit //p' | head -1); \
-	if [ -z "$$commit" ]; then \
-		derived=$$(git -C "$$(dirname "$$(command -v $(HULL))")" rev-parse --short HEAD \
-			2>/dev/null); \
-		commit=$${derived:+$$derived, derived from its checkout}; \
-	fi; \
-	printf 'hull: %s (%s), image %s\n' \
+	printf 'hull: %s%s, image %s\n' \
 		"$$(printf '%s\n' "$$said" | head -1)" \
-		"$${commit:-commit unknown}" "$(1)"
+		"$${commit:+ ($$commit)}" "$(1)"
 
 # Make a rig's verdict directory, replacing one another account made.
 #

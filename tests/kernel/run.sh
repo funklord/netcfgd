@@ -108,9 +108,12 @@ for program in netcfgd ncfg; do
 		exit 1
 	}
 done
-printf 'run.sh: %s, %s, %s job(s), image %s\n' \
+# The version line names the build (hull 0.90 took the commit line out); a hull
+# older than that still prints one, and it is shown where it is there.
+hull_commit=$("$hull" --version 2>/dev/null | sed -n 's/^commit //p' | head -1)
+printf 'run.sh: %s%s, %s job(s), image %s\n' \
 	"$("$hull" --version 2>/dev/null | head -1)" \
-	"$("$hull" --version 2>/dev/null | sed -n 's/^commit //p' | head -1)" \
+	"${hull_commit:+ ($hull_commit)}" \
 	"$jobs" "$image"
 
 mkdir -p "$out"
