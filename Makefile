@@ -2114,7 +2114,9 @@ rss:
 # one pin, fuzznet abd7179c (2026-12-08): 2748-2872 before it, 3320 after, netcfgd's own
 # level at 420 across them, and is signalled to fuzznet. It does not grow in use: 200
 # configuration changes added 140 KB, all in the first fifty. 7752 + 290, the spread 264.
-RSS_NODE_LIMIT_KB ?= 8042
+# 2026-12-11, later: fuzznet 457c2adf holds no memory for tables with nobody in them
+# (its sec 1770): eight runs read 5960-6104, RssAnon 1740 to 1864, below November. 6104 + 300.
+RSS_NODE_LIMIT_KB ?= 6404
 rss-node:
 	@$(MAKE) --no-print-directory rss RSS_NAME=rss-node RSS_DAEMON_OPTIONS= \
 		RSS_SOCKET=fuzznet.sock RSS_LIMIT_KB=$(RSS_NODE_LIMIT_KB)
