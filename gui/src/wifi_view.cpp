@@ -8,10 +8,12 @@
 #include "network_dialog.h"
 
 #include "add_network_dialog.h"
+#include "layout.h"
 #include "ncfg_connection.h"
 
+#include <qtkit/flow_layout.h>
+
 #include <QComboBox>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMessageBox>
@@ -81,10 +83,9 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 {
 	auto *layout = new QVBoxLayout(this);
 
-	auto *controls = new QHBoxLayout();
-	controls->addWidget(new QLabel(QStringLiteral("interface"), this));
+	auto *controls = new qtkit_flow_layout(nullptr, 0);
 	interfaces = new QComboBox(this);
-	controls->addWidget(interfaces);
+	controls->addWidget(ncfg_labelled(QStringLiteral("interface"), interfaces, this));
 
 	scan_button = new QPushButton(QStringLiteral("scan"), this);
 	join_button = new QPushButton(QStringLiteral("join"), this);
@@ -100,7 +101,6 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	controls->addWidget(hidden_button);
 	controls->addWidget(leave_button);
 	controls->addWidget(activate_button);
-	controls->addStretch();
 	layout->addLayout(controls);
 
 	status = new QLabel(this);
@@ -154,7 +154,7 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	 * different questions: the table above is what is around this machine,
 	 * and this is what the configuration holds. Keeping them in one table
 	 * with a flag would mean a saved network out of range had no row. */
-	auto *saved_controls = new QHBoxLayout();
+	auto *saved_controls = new qtkit_flow_layout(nullptr, 0);
 	saved_controls->addWidget(new QLabel(QStringLiteral("saved networks"), this));
 	edit_button = new QPushButton(QStringLiteral("view / change"), this);
 	edit_button->setObjectName(QStringLiteral("edit_saved"));
@@ -175,7 +175,6 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	 * also called add and does something different: that one adds what the
 	 * scan found, and this one writes a network that need not be in range. */
 	saved_controls->addWidget(manual_button);
-	saved_controls->addStretch();
 	layout->addLayout(saved_controls);
 
 	saved_table = new QTableWidget(0, saved_column_count, this);
@@ -196,7 +195,7 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	 * network is somewhere this machine joins and an access point is a network
 	 * it runs. hostapd's configuration is netcfgd's to generate, and until
 	 * this there was no way to see one, let alone write one. */
-	auto *ap_controls = new QHBoxLayout();
+	auto *ap_controls = new qtkit_flow_layout(nullptr, 0);
 	ap_controls->addWidget(new QLabel(QStringLiteral("access points this machine offers"),
 	    this));
 	ap_edit_button = new QPushButton(QStringLiteral("view / change"), this);
@@ -206,7 +205,6 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	ap_new_button->setObjectName(QStringLiteral("new_access_point"));
 	ap_controls->addWidget(ap_edit_button);
 	ap_controls->addWidget(ap_new_button);
-	ap_controls->addStretch();
 	layout->addLayout(ap_controls);
 
 	ap_table = new QTableWidget(0, ap_column_count, this);

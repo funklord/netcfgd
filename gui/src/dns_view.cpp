@@ -1,12 +1,14 @@
 #include "dns_view.h"
 
+#include "layout.h"
 #include "ncfg_connection.h"
+
+#include <qtkit/flow_layout.h>
 
 #include <QComboBox>
 #include <QRegularExpression>
 #include <QLineEdit>
 #include <QFormLayout>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -59,19 +61,17 @@ ncfg_dns_view::ncfg_dns_view(ncfg_connection *connection, QWidget *parent)
 	detail->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	layout->addWidget(detail);
 
-	auto *controls = new QHBoxLayout();
-	controls->addWidget(new QLabel(QStringLiteral("mode"), this));
+	auto *controls = new qtkit_flow_layout(nullptr, 0);
 	mode = new QComboBox(this);
 	mode->setObjectName(QStringLiteral("dns_mode"));
 	for (int i = 0; i < mode_count; i++) {
 		mode->addItem(QString::fromLatin1(modes[i].says), QString::fromLatin1(modes[i].key));
 	}
-	controls->addWidget(mode);
+	controls->addWidget(ncfg_labelled(QStringLiteral("mode"), mode, this));
 
 	apply_button = new QPushButton(QStringLiteral("set"), this);
 	apply_button->setObjectName(QStringLiteral("dns_apply"));
 	controls->addWidget(apply_button);
-	controls->addStretch();
 	layout->addLayout(controls);
 
 	/* The servers and search domains every interface's own are added to.

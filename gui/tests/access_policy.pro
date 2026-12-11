@@ -34,3 +34,6 @@ HEADERS += ../src/access_view.h ../src/ncfg_connection.h
 # build, so these probes tested the GUI against a daemon nothing installs --
 # and one that has never heard of `dhcp_server` (doc/journal.md 10.606).
 DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)

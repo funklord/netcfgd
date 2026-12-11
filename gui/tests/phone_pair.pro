@@ -25,3 +25,6 @@ SOURCES += phone_pair.cpp ../src/pair_code.cpp \
 	$$QUIRC/quirc.c $$QUIRC/decode.c $$QUIRC/identify.c $$QUIRC/version_db.c \
 	$$FUZZNET/qr/qr.c
 HEADERS += ../src/phone/phone_host.h ../src/phone/code_reader.h ../src/phone/pair_view.h ../src/layout.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)

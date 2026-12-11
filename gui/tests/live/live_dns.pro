@@ -26,5 +26,8 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += live_dns.cpp ../../src/ncfg_connection.cpp \
-	../../src/dns_view.cpp
+	../../src/dns_view.cpp ../../src/layout.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/dns_view.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../../qtkit/qtkit.pri)

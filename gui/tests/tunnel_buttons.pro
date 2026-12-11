@@ -29,3 +29,6 @@ HEADERS += $$files($$PWD/../src/*.h)
 # The C daemon that ships (0266), started for real: the request crosses the
 # socket and the daemon judges it against the document.
 DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)

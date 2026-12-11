@@ -23,3 +23,6 @@ SOURCES += live_secrets.cpp ../../src/ncfg_connection.cpp \
 	../../src/secrets_view.cpp ../../src/table_view.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/secrets_view.h \
 	../../src/table_view.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../../qtkit/qtkit.pri)

@@ -26,9 +26,9 @@
 #include <QStringList>
 #include <QWidget>
 
-class QHBoxLayout;
 class QLabel;
 class QTableWidget;
+class qtkit_flow_layout;
 
 class ncfg_table_view : public QWidget {
 	Q_OBJECT
@@ -58,11 +58,10 @@ public:
 
 	/* For the views that have buttons. They sit between the table and the
 	 * note, left-aligned, and the space stays on the right however many are
-	 * added.
+	 * added; where they do not fit in one row they take several (10.990).
 	 *
-	 * A method rather than the layout itself, because the layout carries a
-	 * trailing stretch and `addWidget` would put a button after it -- which
-	 * looks like a spacing bug and is an API that invites one. */
+	 * A method rather than the layout itself, so the views need not know
+	 * what kind of layout holds their buttons. */
 	void add_control(QWidget *control);
 
 	/* The row the operator has selected, or -1. */
@@ -80,7 +79,7 @@ signals:
 
 private:
 	QTableWidget *table;
-	QHBoxLayout  *controls_row = nullptr;
+	qtkit_flow_layout *controls_row = nullptr;
 	QLabel       *note;
 	bool          note_is_error = false;
 };

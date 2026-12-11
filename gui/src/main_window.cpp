@@ -69,6 +69,83 @@ extern "C" {
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QAction>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QPainter>
+#include <QTextLayout>
+#include <QTextOption>
+#include <QtMath>
+
+/*
+ * **The line naming the host, which wraps even inside the key** (10.990). It
+ * holds the whole key, as it must, and a label wraps only between words: so on
+ * a phone the key was the window's minimum width and the window ran off the
+ * screen. Spaces, zero-width or soft, would let it wrap and spoil the key for
+ * whoever copied it. So this draws the text breaking between words where it
+ * can and anywhere where it cannot, and copies it whole, by its Copy action,
+ * in place of selecting it with the mouse.
+ */
+class wrapping_label : public QLabel {
+public:
+	explicit wrapping_label(QWidget *parent) : QLabel(parent)
+	{
+		auto *copy = new QAction(QStringLiteral("Copy"), this);
+
+		connect(copy, &QAction::triggered, this,
+		        [this]() { QGuiApplication::clipboard()->setText(text()); });
+		addAction(copy);
+		setContextMenuPolicy(Qt::ActionsContextMenu);
+		QSizePolicy policy = sizePolicy();
+		policy.setHeightForWidth(true);
+		setSizePolicy(policy);
+	}
+
+	bool hasHeightForWidth() const override { return true; }
+	int heightForWidth(int width) const override { return laid_out(width).height(); }
+	QSize minimumSizeHint() const override
+	{
+		return QSize(fontMetrics().averageCharWidth() * 8, fontMetrics().height());
+	}
+	QSize sizeHint() const override
+	{
+		return QSize(fontMetrics().horizontalAdvance(text()), fontMetrics().height());
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter painter(this);
+
+		painter.setPen(palette().color(QPalette::WindowText));
+		painter.drawText(QRectF(contentsRect()), text(), option());
+	}
+
+private:
+	static QTextOption option()
+	{
+		QTextOption wrap(Qt::AlignLeft | Qt::AlignTop);
+
+		wrap.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+		return wrap;
+	}
+
+	/* The text's size at this width, as `paintEvent` draws it. */
+	QSize laid_out(int width) const
+	{
+		QTextLayout layout(text(), font());
+		qreal       height = 0;
+
+		layout.setTextOption(option());
+		layout.beginLayout();
+		for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+			line.setLineWidth(qMax(width, 1));
+			height += line.height();
+		}
+		layout.endLayout();
+		return QSize(width, qMax(qCeil(height), fontMetrics().height()));
+	}
+};
 
 /* How long a sentence stands in the status line before a count takes it. */
 static const int STATUS_HELD = 15000;
@@ -85,8 +162,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 * configure a router across the room must never leave the operator
 	 * unsure whose network they are about to change. Above the tabs, so it
 	 * is true of every one of them. */
-	where = new QLabel(central);
-	where->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	where = new wrapping_label(central);
 	layout->addWidget(where);
 
 	tabs = new QTabWidget(central);

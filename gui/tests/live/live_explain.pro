@@ -22,3 +22,6 @@ SOURCES += live_explain.cpp ../../src/ncfg_connection.cpp \
 	../../src/explain_dialog.cpp ../../src/table_view.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/explain_dialog.h \
 	../../src/table_view.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../../qtkit/qtkit.pri)

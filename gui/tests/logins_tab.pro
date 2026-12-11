@@ -30,3 +30,6 @@ HEADERS += ../src/logins_view.h ../src/table_view.h ../src/ncfg_connection.h
 # the configuration has to come from somewhere and the socket round trip is the
 # thing under test.
 DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)

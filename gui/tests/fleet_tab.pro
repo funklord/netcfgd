@@ -22,3 +22,6 @@ WINDOW_SOURCES = $$files($$PWD/../src/*.cpp)
 WINDOW_SOURCES -= $$PWD/../src/main.cpp
 SOURCES += fleet_tab.cpp $$WINDOW_SOURCES
 HEADERS += $$files($$PWD/../src/*.h)
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)

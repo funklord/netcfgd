@@ -19,9 +19,12 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += firewall_counts.cpp ../src/firewall_view.cpp ../src/firewall_dialog.cpp \
-           ../src/table_view.cpp ../src/ncfg_connection.cpp
+           ../src/table_view.cpp ../src/ncfg_connection.cpp ../src/layout.cpp
 HEADERS += ../src/firewall_view.h ../src/firewall_dialog.h ../src/table_view.h \
            ../src/ncfg_connection.h
 
 # The C daemon, which is the one that ships (0266), as firewall_load.pro has it.
 DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)

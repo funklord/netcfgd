@@ -41,12 +41,25 @@ constexpr bool ncfg_device_has_local()
 #endif
 }
 
+class QWidget;
+
+/* A label and its field as one piece, for a row that flows (10.990): left to
+ * the flow, "output" ended one line and its box began the next. */
+QWidget *ncfg_labelled(const QString &label, QWidget *field, QWidget *parent);
+
 /*
  * Every dialog fits the mobile layout (10.728). The dialogs are the desktop's, but
  * a form's labels took half of a phone's width and left the fields behind a scroll
  * bar, in a window narrower than the screen. So what changes is how each is shown,
  * in one place, rather than forty dialogs knowing: filling the screen, with each
  * label over its field. Installed on the application.
+ *
+ * And the window itself (10.990): a page is as wide as its widest row, and on a
+ * hull phone the window ran off the right of the screen, tabs and sentences cut,
+ * because a combo box was as wide as its longest choice, a sentence did not wrap,
+ * and a form put its labels beside its fields. So on the mobile layout every label
+ * wraps, every combo box is ten characters wide however long its choices, and the
+ * window's forms put their labels over their fields as the dialogs' do.
  */
 class ncfg_mobile_fit : public QObject {
 public:

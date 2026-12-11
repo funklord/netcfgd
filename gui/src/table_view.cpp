@@ -3,7 +3,8 @@
  */
 #include "table_view.h"
 
-#include <QHBoxLayout>
+#include <qtkit/flow_layout.h>
+
 #include <QHeaderView>
 #include <QLabel>
 #include <QSignalBlocker>
@@ -28,8 +29,10 @@ ncfg_table_view::ncfg_table_view(const QStringList &columns, const QString &obje
 	table->horizontalHeader()->setStretchLastSection(true);
 	layout->addWidget(table);
 
-	controls_row = new QHBoxLayout();
-	controls_row->addStretch();
+	/* A row that becomes rows where one will not fit: the firewall's eight
+	 * buttons in one row made every page of the window at least 737 pixels
+	 * wide, half as wide again as a phone (10.990). */
+	controls_row = new qtkit_flow_layout(nullptr, 0);
 	layout->addLayout(controls_row);
 
 	note = new QLabel(this);
@@ -104,8 +107,8 @@ void ncfg_table_view::set_note(const QString &text)
 
 void ncfg_table_view::add_control(QWidget *control)
 {
-	/* Before the stretch the constructor added, so buttons stay left. */
-	controls_row->insertWidget(controls_row->count() - 1, control);
+	/* Left, in the order added: the flow leaves what is spare at the end. */
+	controls_row->addWidget(control);
 }
 
 int ncfg_table_view::selected_row() const

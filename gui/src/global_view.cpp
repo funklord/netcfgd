@@ -6,13 +6,15 @@
 #include "counted.h"
 #include "ncfg_connection.h"
 
+#include <qtkit/flow_layout.h>
+
 #include <QComboBox>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSpacerItem>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -55,6 +57,19 @@ const char *const upnp_warning =
 
 } /* namespace */
 
+/*
+ * A line edit as wide as the words it shows when empty, up to a phone's width.
+ * Its rows flow (10.990), and a flow gives a field the width it asks for rather
+ * than the window's spare room, which cut "SE -- blank to follow the machine"
+ * to "SE -- blank to foll..." on a desktop that had the room.
+ */
+static void wide_enough(QLineEdit *field)
+{
+	const int words = field->fontMetrics().horizontalAdvance(field->placeholderText());
+
+	field->setMinimumWidth(qMin(words + 2 * field->fontMetrics().averageCharWidth() + 8, 300));
+}
+
 ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
     : QWidget(parent), connection(connection)
 {
@@ -71,16 +86,17 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	table->horizontalHeader()->setStretchLastSection(true);
 	layout->addWidget(table);
 
-	auto *controls = new QHBoxLayout();
+	auto *controls = new qtkit_flow_layout(nullptr, 0);
 	networking_button = new QPushButton(this);
 	networking_button->setObjectName(QStringLiteral("toggle_networking"));
 	networking_button->setEnabled(false);
 	controls->addWidget(networking_button);
-	controls->addSpacing(24);
+	controls->addItem(new QSpacerItem(24, 0, QSizePolicy::Fixed, QSizePolicy::Minimum));
 	country = new QLineEdit(this);
 	country->setObjectName(QStringLiteral("global_country"));
 	country->setPlaceholderText(QStringLiteral("SE -- blank to follow the machine"));
 	country->setMaxLength(2);
+	wide_enough(country);
 	country->setToolTip(QStringLiteral(
 	    "Pins the country whose radio rules apply. Left blank, netcfgd follows the country "
 	    "the access points around it advertise, which is what a laptop that travels "
@@ -89,29 +105,29 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	country_button = new QPushButton(QStringLiteral("set country"), this);
 	country_button->setObjectName(QStringLiteral("global_set_country"));
 	controls->addWidget(country_button);
-	controls->addStretch();
 	layout->addLayout(controls);
 
-	auto *upnp_row = new QHBoxLayout();
+	auto *upnp_row = new qtkit_flow_layout(nullptr, 0);
 	upnp_uplink = new QLineEdit(this);
 	upnp_uplink->setObjectName(QStringLiteral("global_upnp_uplink"));
 	upnp_uplink->setPlaceholderText(QStringLiteral("uplink, wan0"));
+	wide_enough(upnp_uplink);
 	upnp_uplink->setToolTip(QStringLiteral(
 	    "The interface ports are mapped on: the one facing the internet, with NAT on."));
 	upnp_row->addWidget(upnp_uplink);
 	upnp_lan = new QLineEdit(this);
 	upnp_lan->setObjectName(QStringLiteral("global_upnp_lan"));
 	upnp_lan->setPlaceholderText(QStringLiteral("LAN interfaces, lan0, lan1"));
+	wide_enough(upnp_lan);
 	upnp_lan->setToolTip(QStringLiteral(
 	    "The interfaces whose devices may ask for a mapping."));
 	upnp_row->addWidget(upnp_lan);
 	upnp_button = new QPushButton(QStringLiteral("turn UPnP on"), this);
 	upnp_button->setObjectName(QStringLiteral("global_toggle_upnp"));
 	upnp_row->addWidget(upnp_button);
-	upnp_row->addStretch();
 	layout->addLayout(upnp_row);
 
-	auto *offload_row = new QHBoxLayout();
+	auto *offload_row = new qtkit_flow_layout(nullptr, 0);
 	offload = new QComboBox(this);
 	offload->setObjectName(QStringLiteral("global_offload"));
 	offload->addItem(QStringLiteral("flow offload off"), QString());
@@ -124,13 +140,13 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	offload_button = new QPushButton(QStringLiteral("set offload"), this);
 	offload_button->setObjectName(QStringLiteral("global_set_offload"));
 	offload_row->addWidget(offload_button);
-	offload_row->addStretch();
 	layout->addLayout(offload_row);
 
-	auto *host_row = new QHBoxLayout();
+	auto *host_row = new qtkit_flow_layout(nullptr, 0);
 	hostname = new QLineEdit(this);
 	hostname->setObjectName(QStringLiteral("global_hostname"));
 	hostname->setPlaceholderText(QStringLiteral("hostname, or dhcp -- blank leaves it alone"));
+	wide_enough(hostname);
 	hostname->setToolTip(QStringLiteral(
 	    "The name this machine gives itself. `dhcp` takes the one the network's DHCP "
 	    "server hands out. Blank: netcfgd does not touch the hostname."));
@@ -138,7 +154,7 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	auto *hostname_button = new QPushButton(QStringLiteral("set hostname"), this);
 	hostname_button->setObjectName(QStringLiteral("global_set_hostname"));
 	host_row->addWidget(hostname_button);
-	host_row->addSpacing(24);
+	host_row->addItem(new QSpacerItem(24, 0, QSizePolicy::Fixed, QSizePolicy::Minimum));
 	confirm = new QSpinBox(this);
 	confirm->setObjectName(QStringLiteral("global_confirm"));
 	confirm->setRange(0, 86400);
@@ -151,7 +167,7 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	auto *confirm_button = new QPushButton(QStringLiteral("set window"), this);
 	confirm_button->setObjectName(QStringLiteral("global_set_confirm"));
 	host_row->addWidget(confirm_button);
-	host_row->addSpacing(24);
+	host_row->addItem(new QSpacerItem(24, 0, QSizePolicy::Fixed, QSizePolicy::Minimum));
 	drift = new QComboBox(this);
 	drift->setObjectName(QStringLiteral("global_on_drift"));
 	drift->addItem(QStringLiteral("on drift: default (reconcile)"), QString());
@@ -166,7 +182,6 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	auto *drift_button = new QPushButton(QStringLiteral("set"), this);
 	drift_button->setObjectName(QStringLiteral("global_set_drift"));
 	host_row->addWidget(drift_button);
-	host_row->addStretch();
 	layout->addLayout(host_row);
 
 	note = new QLabel(this);

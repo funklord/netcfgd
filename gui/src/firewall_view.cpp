@@ -5,7 +5,10 @@
 
 #include "counted.h"
 #include "firewall_dialog.h"
+#include "layout.h"
 #include "table_view.h"
+
+#include <qtkit/flow_layout.h>
 
 #include <QComboBox>
 #include <QDialog>
@@ -75,22 +78,18 @@ ncfg_firewall_view::ncfg_firewall_view(ncfg_connection *connection, QWidget *par
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
 
-	auto *policies = new QHBoxLayout();
+	auto *policies = new qtkit_flow_layout(nullptr, 0);
 	input_policy = policy_box(this, QStringLiteral("firewall_input_policy"));
 	forward_policy = policy_box(this, QStringLiteral("firewall_forward_policy"));
 	output_policy = policy_box(this, QStringLiteral("firewall_output_policy"));
-	policies->addWidget(new QLabel(QStringLiteral("input"), this));
-	policies->addWidget(input_policy);
-	policies->addWidget(new QLabel(QStringLiteral("forward"), this));
-	policies->addWidget(forward_policy);
-	policies->addWidget(new QLabel(QStringLiteral("output"), this));
-	policies->addWidget(output_policy);
+	policies->addWidget(ncfg_labelled(QStringLiteral("input"), input_policy, this));
+	policies->addWidget(ncfg_labelled(QStringLiteral("forward"), forward_policy, this));
+	policies->addWidget(ncfg_labelled(QStringLiteral("output"), output_policy, this));
 	/* A button rather than writing on every change of a box: a policy of
 	 * `drop` chosen on the way to another choice is not a thing to write. */
 	auto *policies_button = new QPushButton(QStringLiteral("set policies"), this);
 	policies_button->setObjectName(QStringLiteral("firewall_set_policies"));
 	policies->addWidget(policies_button);
-	policies->addStretch();
 	layout->addLayout(policies);
 	/* The presets the firewall uses (0341), comma- or space-separated; their
 	 * blocks are written in the files tab, as a library is. */

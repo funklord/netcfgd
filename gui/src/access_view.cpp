@@ -5,10 +5,11 @@
 
 #include "ncfg_connection.h"
 
+#include <qtkit/flow_layout.h>
+
 #include <QComboBox>
 #include <QFormLayout>
 #include <QFrame>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QProcess>
 #include <QPushButton>
@@ -166,7 +167,7 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	note->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	layout->addWidget(note);
 
-	auto *buttons = new QHBoxLayout();
+	auto *buttons = new qtkit_flow_layout(nullptr, 0);
 	unlock_button = new QPushButton(QStringLiteral("&Administrator Mode..."), this);
 	leave_button = new QPushButton(QStringLiteral("&Leave Administrator Mode"), this);
 	apply_button = new QPushButton(QStringLiteral("Apply"), this);
@@ -174,7 +175,6 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	buttons->addWidget(unlock_button);
 	buttons->addWidget(leave_button);
 	buttons->addWidget(apply_button);
-	buttons->addStretch();
 	layout->addLayout(buttons);
 	layout->addStretch();
 

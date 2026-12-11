@@ -25,3 +25,6 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += access_identity.cpp ../src/access_view.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/access_view.h ../src/ncfg_connection.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)

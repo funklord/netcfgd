@@ -7052,6 +7052,52 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.990 The window fits a phone
+
+**Paired at last (10.989), the window on a hull phone ran off the right of the
+screen**: the second row of tabs ended at "blueto", the table's columns and the
+status sentence were cut, at 1080 pixels and density 420, which is 411 wide.
+Measured offscreen with the mobile fit: the window's minimum was 788. A tab
+widget is as wide as its widest page, shown or not, and six pages were wider
+than a phone: global 762, firewall 737, wifi 599, access 539, dns 498 and
+devices 442.
+
+Four causes, each fixed where it lives:
+
+- **A row of controls in a `QHBoxLayout` is as wide as all of them.** The table
+  views' buttons (eight on the firewall's) and ten rows in the global, wifi,
+  firewall, access and dns pages are qtkit's flow layout now, which takes a
+  second line where one does not fit. A label and its field stay one piece
+  (`ncfg_labelled`): left to the flow, "output" ended one line and its box
+  began the next.
+- **A combo box is as wide as its longest choice**: on the mobile layout every
+  one is ten characters wide.
+- **A sentence that does not wrap is as wide as itself**: on the mobile layout
+  every label wraps.
+- **A form puts its labels beside its fields**: on the mobile layout the window's
+  forms put them over, as the dialogs' have since 10.728.
+
+The fit walks the whole window when it is shown, and each widget as it is
+polished: the pages behind the tabs are not polished until they are shown, yet
+their width is the window's.
+
+**One sentence cannot wrap: the line naming the host**, whose 64-character key
+has nowhere to break, and which must show the whole key. Spaces, zero-width or
+soft, would spoil the key for whoever copied it. So that line draws its text
+breaking between words where it can and anywhere where it cannot, and copies it
+whole by a Copy action, in place of selecting it with the mouse. With all of it
+the window's minimum is 297, and on the hull phone it fits: the key on two
+lines, the tabs scrolling, the status sentence wrapped.
+
+On a desktop with room nothing moves but one thing: a flow gives a field the
+width it asks for, not the window's spare room, so the global page's four
+fields are as wide as their placeholder text (up to 300), which the first try
+cut to "SE -- blank to foll...". The 23 GUI test projects that compile these
+views take qtkit's `.pri`, and four `layout.cpp`. Ten of them were run and pass
+(`about_menu`, `fleet_tab`, `node_menu`, `join_host`, `phone_pair`,
+`firewall_counts`, `global_load`, `dns_tab`, `access_frame`, `table_selection`),
+and all sixteen of `make live`'s GUI projects build.
+
 ## 10.989 Back while the window starts froze the phone app, and 10.980 cures it
 
 **A Back, or a Back swipe, in the first second or so after the app opens froze

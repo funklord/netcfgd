@@ -17,3 +17,6 @@ INCLUDEPATH += $$PWD/../src
 
 SOURCES += table_selection.cpp ../src/table_view.cpp
 HEADERS += ../src/table_view.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)

@@ -33,7 +33,7 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 # rather than a missing source until you know.
 SOURCES += live_wifi.cpp ../../src/ncfg_connection.cpp ../../src/wifi_view.cpp \
 	../../src/add_network_dialog.cpp ../../src/network_dialog.cpp \
-	../../src/access_point_dialog.cpp
+	../../src/access_point_dialog.cpp ../../src/layout.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/wifi_view.h \
 	../../src/add_network_dialog.h ../../src/network_dialog.h \
 	../../src/access_point_dialog.h
@@ -45,3 +45,6 @@ HEADERS += ../../src/address_editors.h
 # The network dialog carries hooks with the shared editor (10.616).
 SOURCES += ../../src/hook_dialog.cpp
 HEADERS += ../../src/hook_dialog.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../../qtkit/qtkit.pri)
