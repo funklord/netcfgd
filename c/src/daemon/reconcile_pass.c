@@ -1214,7 +1214,10 @@ static void reconcile_drift(ncfg_reconcile_t *loop, const ncfg_plan_t *plan, int
 	ncfg_sims_cycled(loop->sims, cycled, cycles, &journal);
 	(void)ncfg_daemon_state_reobserve(loop->state, &moved, message, sizeof(message));
 	arm_window(loop, restricted, &journal, &arming, report);
-	if (config_is_new && !report->armed && ncfg_journal_succeeded(&journal)) {
+	/* And only where all of it went in: what a policy held back -- an
+	 * interface that only reports -- is not on the machine (10.986). */
+	if (config_is_new && !report->armed && ncfg_journal_succeeded(&journal) &&
+	    restricted->action_count == plan->action_count) {
 		change_stands(loop);
 	}
 

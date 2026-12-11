@@ -7052,6 +7052,26 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.986 Two more places that recorded a fallback nothing had reached
+
+The lens 10.985 gives -- a record written on a condition that also holds when
+nothing happened -- over the other writers of the last-good:
+
+- **`ncfg apply` with no window** recorded the document whatever the apply did
+  (`settle_without_a_window`). An apply that stopped part-way left a machine in
+  no configuration anybody wrote, and the next window's revert pointed at it --
+  the shape `a_startup_apply_that_failed_records_no_last_good` keeps out of the
+  start. It records now only what went in whole.
+- **The pass's own apply of a new configuration** recorded it once the
+  *restricted* plan succeeded, though what a policy held back -- an interface
+  that only reports -- is not on the machine. It records now only where the
+  restricted plan is the whole plan.
+
+The startup apply and arming were already right. `reconcile_test` has a request
+the executor refuses and an edit reaching one reconciling and one reporting
+interface; each leaves the last-good alone, and each fails with its condition
+taken back out.
+
 ## 10.985 A window armed after an edit fell back to the edit itself
 
 `make -k live` after 10.984 stopped at `confirm.sh`, three checks failing: an

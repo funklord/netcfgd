@@ -74,7 +74,7 @@ static ncfg_document_t *window_target(const ncfg_reconcile_t *loop, uint32_t sec
  * is the whole fix: the window resolves on its own terms, and this apply is
  * inside it rather than instead of it.
  */
-static void settle_without_a_window(ncfg_reconcile_t *loop)
+static void settle_without_a_window(ncfg_reconcile_t *loop, const ncfg_journal_t *journal)
 {
 	ncfg_confirm_window_t window;
 
@@ -85,7 +85,14 @@ static void settle_without_a_window(ncfg_reconcile_t *loop)
 		return;
 	}
 	ncfg_confirm_armed_free(loop->armed);
-	if (loop->state->desired) {
+	/*
+	 * **Only what went in whole** (10.986): an apply that stopped part-way
+	 * left a machine in no configuration anybody wrote, and recording the
+	 * document as last-good pointed the next window's revert at it -- the
+	 * shape `a_startup_apply_that_failed_records_no_last_good` keeps out of
+	 * the start, and 10.985's, written where nothing had stood.
+	 */
+	if (loop->state->desired && ncfg_journal_succeeded(journal)) {
 		(void)ncfg_confirm_write_last_good(loop->state->paths.run, loop->state->desired,
 		    NULL, 0u);
 	}
@@ -241,7 +248,7 @@ int ncfg_daemon_apply_request(ncfg_reconcile_t *loop, const ncfg_daemon_apply_as
 	if (seconds > 0u) {
 		ncfg_daemon_arm_window(loop, plan, out, seconds, last_good, NULL);
 	} else {
-		settle_without_a_window(loop);
+		settle_without_a_window(loop, out);
 	}
 	ncfg_plan_free(plan);
 	ncfg_document_free(last_good);

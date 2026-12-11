@@ -2365,6 +2365,58 @@ static void a_reported_edit_is_not_what_a_window_falls_back_to(const char *base)
 	harness_stop(&harness);
 }
 
+/* Two links, each up with no address, for an edit that reaches only one. */
+#define TWO_BARE_LINKS                                                         \
+	"\"links\":[{\"name\":\"eth0\",\"index\":2,\"mtu\":1500,\"up\":true,"   \
+	"\"carrier\":true,\"ownership\":\"unknown\"},"                            \
+	"{\"name\":\"eth1\",\"index\":3,\"mtu\":1500,\"up\":true,"             \
+	"\"carrier\":true,\"ownership\":\"unknown\"}]"
+
+/*
+ * **Nor is an edit half of which was only reported** (10.986): with one
+ * interface reconciling and the other reporting, the pass puts in the first
+ * half and the second is not on the machine, so the document is not what it is
+ * in.
+ */
+static void a_half_reported_edit_is_not_what_a_window_falls_back_to(const char *base)
+{
+	harness_t               harness;
+	ncfg_reconcile_wake_t   wake;
+	ncfg_reconcile_report_t report;
+	ncfg_document_t        *found;
+	char                    err[NCFG_ERROR_MAX];
+
+	if (!harness_start(&harness, base, "half-reported")) {
+		check(0, "a loop to start");
+		harness_stop(&harness);
+		return;
+	}
+	harness.state.observe = observe_fixture;
+	harness.machine.body = TWO_BARE_LINKS;
+	harness.state.observe_context = &harness.machine;
+	harness.state.observed = observed_of(TWO_BARE_LINKS);
+	err[0] = '\0';
+	check(ncfg_reconcile_establish_last_good(&harness.state, err, sizeof(err)),
+	    "an empty last-good stands before anything is applied");
+	write_config(harness.config,
+	    "interface eth0 {\n\tconfig = \"192.0.2.10/24\"\n\ton_drift = \"reconcile\"\n}\n"
+	    "interface eth1 {\n\tconfig = \"198.51.100.10/24\"\n\ton_drift = \"report\"\n}\n");
+	memset(&wake, 0, sizeof(wake));
+	ncfg_reconcile_collapse(&wake, NCFG_WOKE_CONFIG);
+	memset(&report, 0, sizeof(report));
+	err[0] = '\0';
+	(void)ncfg_reconcile_pass(&harness.loop, &wake, NULL, 0u, NULL, 0u, &report, err,
+	    sizeof(err));
+	check(step_at(&harness.world, "op:addr.add") >= 0,
+	    "an edit reaching a reconciling and a reporting interface puts in the first");
+	err[0] = '\0';
+	found = ncfg_confirm_read_last_good(harness.run, err, sizeof(err));
+	check(found != NULL && ncfg_reconcile_document_is_empty(found),
+	    "  and the half only reported keeps it from being what a window falls back to");
+	ncfg_document_free(found);
+	harness_stop(&harness);
+}
+
 static void the_startup_apply_records_a_last_good_and_arms_nothing(const char *base)
 {
 	harness_t               harness;
@@ -2591,6 +2643,39 @@ static void an_apply_request_does_the_work_and_records_it(const char *base)
 	    "and what was applied became what a future window falls back to");
 	ncfg_document_free(last_good);
 
+	ncfg_confirm_armed_free(&armed);
+	harness_stop(&harness);
+}
+
+/*
+ * **An apply request that stopped part-way is not what a window falls back
+ * to** (10.986), as a startup apply that failed is not.
+ */
+static void a_failed_apply_request_records_no_last_good(const char *base)
+{
+	harness_t               harness;
+	ncfg_confirm_armed_t    armed;
+	ncfg_daemon_apply_ask_t ask = asking_for_nothing();
+	ncfg_journal_t          journal;
+	ncfg_document_t        *last_good;
+	char                    err[NCFG_ERROR_MAX];
+
+	memset(&armed, 0, sizeof(armed));
+	if (!request_harness(&harness, &armed, base, "request-fails", WITHOUT_A_MODEM,
+	        BARE_LINK)) {
+		harness_stop(&harness);
+		return;
+	}
+	harness.world.refuse = "addr.add";
+	err[0] = '\0';
+	(void)ncfg_daemon_apply_request(&harness.loop, &ask, &journal, err, sizeof(err));
+	check(!ncfg_journal_succeeded(&journal), "an apply request the executor refuses fails");
+	ncfg_journal_free(&journal);
+	err[0] = '\0';
+	last_good = ncfg_confirm_read_last_good(harness.run, err, sizeof(err));
+	check(last_good == NULL || ncfg_reconcile_document_is_empty(last_good),
+	    "  and the document it did not put in is not what a window falls back to");
+	ncfg_document_free(last_good);
 	ncfg_confirm_armed_free(&armed);
 	harness_stop(&harness);
 }
@@ -2964,9 +3049,11 @@ int main(void)
 	a_loop_with_no_seams_still_observes(base);
 	the_startup_apply_records_a_last_good_and_arms_nothing(base);
 	a_reported_edit_is_not_what_a_window_falls_back_to(base);
+	a_half_reported_edit_is_not_what_a_window_falls_back_to(base);
 	a_startup_apply_that_failed_records_no_last_good(base);
 
 	an_apply_request_does_the_work_and_records_it(base);
+	a_failed_apply_request_records_no_last_good(base);
 	an_apply_may_arm_a_window_and_a_second_may_not(base);
 	a_window_of_no_seconds_is_a_refusal_to_arm(base);
 	a_confirm_closes_the_window_and_keeps_what_ran(base);
