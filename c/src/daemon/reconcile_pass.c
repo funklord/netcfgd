@@ -1158,7 +1158,16 @@ static void reconcile_drift(ncfg_reconcile_t *loop, const ncfg_plan_t *plan, int
 	}
 	schedule_follows_clock(loop, plan, restricted);
 	if (restricted->action_count == 0u) {
-		if (config_is_new) {
+		/*
+		 * **Stands only where the machine already matches it.** Under
+		 * `on_drift = "report"` the restricted plan is empty because the
+		 * drift was reported rather than applied, and recording the new
+		 * document then made a configuration that never touched the machine
+		 * the one a window falls back to: `ncfg apply --confirm-within`
+		 * after an edit armed against the edit itself, the expiry "reverted"
+		 * onto it and put the refused change straight back (10.985).
+		 */
+		if (config_is_new && plan->action_count == 0u) {
 			change_stands(loop);
 		}
 		ncfg_plan_free(restricted);

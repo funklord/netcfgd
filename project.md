@@ -7052,6 +7052,32 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.985 A window armed after an edit fell back to the edit itself
+
+`make -k live` after 10.984 stopped at `confirm.sh`, three checks failing: an
+unconfirmed MTU was not put back, a change the daemon applied for itself armed
+no window, and an unconfirmed one did not revert. The same three fail at
+980c8e9f, built in a worktree, so not this session's; they came with a7c0222d
+(0343), the night before.
+
+The revert ran -- "undid 2 of 2 applied action(s)" -- and then re-planned onto
+the last-good document and **set the MTU to 1400 again**: the last-good was the
+edit. 0343 records a configuration as the one to fall back to when it stands
+without a window, and counted a pass whose restricted plan was empty as standing.
+Under `on_drift = "report"` it is empty because the drift was reported rather
+than applied, so the edited file, read on reload and never applied, became the
+last-good; `ncfg apply --confirm-within` then armed against the very change it
+existed to undo, and the commit-confirm safety net put the refused change back.
+
+**A change stands without an apply only where the full plan is empty too** --
+the machine already matches it. Every other reason the restricted plan can be
+empty (a policy that reports, a member set aside) is a change that has not gone
+in. `confirm.sh` passes whole again; 0343's own case, a change applied under no
+window, still stands, by the other caller, after its apply succeeds.
+`reconcile_test`'s `a_reported_edit_is_not_what_a_window_falls_back_to` reloads
+an edit under `report` and finds the last-good untouched; with the old condition
+it fails.
+
 ## 10.984 An uplink probe that hangs no longer holds the daemon
 
 The same lens a third time: an uplink probe (0119, opt-in) ran its program and

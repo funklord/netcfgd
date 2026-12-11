@@ -2317,6 +2317,54 @@ static void a_loop_with_no_seams_still_observes(const char *base)
  * never applied would revert to *nothing* -- taking down everything netcfgd
  * had just brought up, N seconds after start, with no operator present.
  */
+/*
+ * **A reported edit is not the configuration a window falls back to** (10.985).
+ *
+ * Under `on_drift = "report"` a reloaded file plans an apply that the pass
+ * only reports. 0343 counted that empty restricted plan as the change having
+ * stood and recorded the file as last-good, so the next
+ * `apply --confirm-within` armed against the edit itself and its expiry put the
+ * refused change back.
+ */
+static void a_reported_edit_is_not_what_a_window_falls_back_to(const char *base)
+{
+	harness_t               harness;
+	ncfg_reconcile_wake_t   wake;
+	ncfg_reconcile_report_t report;
+	ncfg_document_t        *found;
+	char                    err[NCFG_ERROR_MAX];
+
+	if (!harness_start(&harness, base, "reported")) {
+		check(0, "a loop to start");
+		harness_stop(&harness);
+		return;
+	}
+	harness.state.observe = observe_fixture;
+	harness.machine.body = BARE_LINK;
+	harness.state.observe_context = &harness.machine;
+	harness.state.observed = observed_of(BARE_LINK);
+	err[0] = '\0';
+	check(ncfg_reconcile_establish_last_good(&harness.state, err, sizeof(err)),
+	    "an empty last-good stands before anything is applied");
+	write_config(harness.config,
+	    "global {\n\ton_drift = \"report\"\n}\n"
+	    "interface eth0 {\n\tconfig = \"192.0.2.10/24\"\n}\n");
+	memset(&wake, 0, sizeof(wake));
+	ncfg_reconcile_collapse(&wake, NCFG_WOKE_CONFIG);
+	memset(&report, 0, sizeof(report));
+	err[0] = '\0';
+	(void)ncfg_reconcile_pass(&harness.loop, &wake, NULL, 0u, NULL, 0u, &report, err,
+	    sizeof(err));
+	check(report.reloaded && step_at(&harness.world, "op:") < 0,
+	    "an edit read under `report` is reloaded and applies nothing");
+	err[0] = '\0';
+	found = ncfg_confirm_read_last_good(harness.run, err, sizeof(err));
+	check(found != NULL && ncfg_reconcile_document_is_empty(found),
+	    "  and the last-good is still what the machine is in, not the edit");
+	ncfg_document_free(found);
+	harness_stop(&harness);
+}
+
 static void the_startup_apply_records_a_last_good_and_arms_nothing(const char *base)
 {
 	harness_t               harness;
@@ -2915,6 +2963,7 @@ int main(void)
 	a_link_local_address_is_not_a_joining(base);
 	a_loop_with_no_seams_still_observes(base);
 	the_startup_apply_records_a_last_good_and_arms_nothing(base);
+	a_reported_edit_is_not_what_a_window_falls_back_to(base);
 	a_startup_apply_that_failed_records_no_last_good(base);
 
 	an_apply_request_does_the_work_and_records_it(base);
