@@ -21,6 +21,8 @@ fi
 
 trap 'touch "${v:?}/stop"' EXIT INT TERM
 sh tests/hull/package.sh "$v/netcfgd.deb" || exit 1
+# And a later build of it, to upgrade to.
+sh tests/hull/package.sh "$v/netcfgd-next.deb" "$(cut -d- -f1 VERSION)-999" || exit 1
 
 images=$($HULL images 2>/dev/null)
 for box in nas backup ml350; do

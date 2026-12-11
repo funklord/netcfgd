@@ -1,7 +1,8 @@
 #!/bin/sh
 # The package as `make deb` left it in dist/, with this tree's scripts and
 # daemon in it, written to $1: a rig installs what somebody would install
-# today, and a full package build is minutes. From the repository's root.
+# today, and a full package build is minutes. $2, where given, is the version it
+# says it is, for an upgrade. From the repository's root.
 set -eu
 deb="dist/netcfgd_$(cat VERSION)_amd64.deb"
 [ -f "$deb" ] || { echo "no package to install; run \`make deb\` first"; exit 1; }
@@ -21,4 +22,5 @@ for script in postinst prerm postrm; do
 	chmod 755 "$work/pkg/DEBIAN/$script"
 done
 cp debian/netcfgd.triggers "$work/pkg/DEBIAN/triggers"
+[ -z "${2:-}" ] || sed -i "s/^Version: .*/Version: $2/" "$work/pkg/DEBIAN/control"
 dpkg-deb --root-owner-group -b "$work/pkg" "$1" > /dev/null

@@ -122,6 +122,28 @@ check "  and its netcfgd killed: it starts with what it had" "$(waits 40 has bac
 wait $!
 check "  and the desktop is not told that it was kept" "$(grep -c '^rc 1' "$v/killed.log")" 1
 
+# ---- A later build installed over it: nothing it runs may notice.
+for box in nas backup ml350; do
+	case $box in nas) at=10.0.0.11 ;; backup) at=10.0.0.15 ;; ml350) at=10.0.0.3 ;; esac
+	state='echo $(pgrep -x dhcpcd | sort -n) $(ip -4 -o addr show scope global | awk "{ print \$2, \$4 }" | sort) $(ip -4 route show default)'
+	was=$(on "$box" "$state")
+	ran=$(on "$box" 'pgrep -xo netcfgd')
+	on router "(ping -i 0.2 -w 60 $at > /tmp/upgrade-$box 2>&1 < /dev/null &); sleep 1"
+	T=100 on "$box" 'apt-get install -y /verdict/netcfgd-next.deb' > "$v/upgrade-$box.log" 2>&1
+	check "$box is upgraded" "$(on "$box" "dpkg-query -W -f '\${Version}' netcfgd")" "$(cut -d- -f1 VERSION)-999"
+	check "  the new netcfgd runs, and one of it" \
+		"$(waits 30 eval '[ "$(on $box "pgrep -xc netcfgd")" = 1 ] && [ "$(on $box "pgrep -xo netcfgd")" != "$ran" ]')" yes
+	check "  with nothing to do" "$(waits 30 eval 'on $box "ncfg plan" | grep -qx "nothing to do"')" yes
+	check "  the same DHCP clients, addresses and route" "$(on "$box" "$state")" "$was"
+	sleep 5
+	on router 'pkill -INT -x ping; sleep 1'
+	check "  no ping lost" "$(on router "grep -o '[0-9.]*% packet loss' /tmp/upgrade-$box")" "0% packet loss"
+done
+check "  the desktop's NAS is there throughout" "$(on ml350 'timeout 20 cat /mnt/nas/file')" hello
+for box in nas backup ml350; do
+	check "  and the desktop reaches $box again" "$(waits 150 answers "$box")" yes
+done
+
 # ---- The window, as the same user.
 if [ ! -x gui/build/netcfgd-gui ]; then
 	echo "home: from one: the window was NOT tried: \`make gui\` builds it"

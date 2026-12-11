@@ -7050,6 +7050,19 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.969 An upgrade in place, on machines like the holder's
+
+*Updatable without tearing down what runs underneath* (holder, 2026-08-25) had
+been tried for a daemon restart and never for the package on sysvinit or OpenRC.
+`make hull-home` now installs a later build over the running one on all three, in
+use from each other. The NAS and the backup box kept their DHCP client, addresses
+and route, and the router lost no ping to either.
+
+**On the desktop the old netcfgd ran on.** The postinst asks `invoke-rc.d`, which
+allows a restart only of what has a link in the runlevel's `rc2.d`; where OpenRC
+runs, services are in `/etc/runlevels` instead, so it did nothing and answered 0.
+A fix reached the disk and not the process. OpenRC is asked itself there.
+
 ## 10.968 Three machines configured from one
 
 The holder, 2026-12-11: *installing on all three and then configuring them all

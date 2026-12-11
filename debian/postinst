@@ -197,6 +197,18 @@ configure)
 	if [ -n "$2" ]; then
 		if [ -d /run/systemd/system ]; then
 			deb-systemd-invoke try-restart netcfgd.service >/dev/null 2>&1 || true
+		elif [ -e /run/openrc/softlevel ] && command -v rc-service >/dev/null 2>&1; then
+			# invoke-rc.d allows only what has a link in rc2.d, also
+			# where OpenRC runs and keeps its own list: it did nothing
+			# and said 0, and the old netcfgd ran on (10.969). Asked of
+			# policy-rc.d as it would have: 101 is no.
+			allowed=0
+			if [ -x /usr/sbin/policy-rc.d ]; then
+				/usr/sbin/policy-rc.d netcfgd try-restart || allowed=$?
+			fi
+			if [ "$allowed" != 101 ]; then
+				rc-service netcfgd try-restart >/dev/null 2>&1 || true
+			fi
 		elif command -v invoke-rc.d >/dev/null 2>&1; then
 			invoke-rc.d netcfgd try-restart >/dev/null 2>&1 || true
 		fi
