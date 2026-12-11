@@ -7083,6 +7083,12 @@ dialog. Ten more GUI test projects take qtkit's `.pri` or `layout.cpp`, found by
 reading which sources each compiles rather than by name. `make -C gui test`, all
 44, passes, and the sixteen `make live` GUI projects build.
 
+**`gui/tests/phone_fit` holds both of these**, since no desktop shows a row that
+has grown too wide: the window, its host line given a whole key, and eighteen
+dialogs, each opened with no daemon under the mobile fit, none and nothing in
+one wider than 380. With the linkset's row and the table views' buttons put
+back in a `QHBoxLayout` it fails, at 486 and 763.
+
 ## 10.991 The window's top was under Android's bars
 
 **On the hull phone the toolbar -- which machine, Refresh, Apply -- was out of

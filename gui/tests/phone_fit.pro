@@ -1,0 +1,24 @@
+# gui/tests/phone_fit.pro -- the window and its dialogs fit a phone
+# (project.md 10.990, 10.992). The whole window, as about_menu.pro builds it.
+
+TEMPLATE = app
+TARGET = phone_fit
+QT += widgets
+CONFIG += c++17 console
+CONFIG -= app_bundle
+
+QMAKE_CXXFLAGS_RELEASE -= -O2
+QMAKE_CXXFLAGS_RELEASE += -Os
+
+CLIENT_DIR = $$PWD/../../client
+INCLUDEPATH += $$CLIENT_DIR $$PWD/../src
+LIBS += $$CLIENT_DIR/libncfg_client.a
+PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
+
+WINDOW_SOURCES = $$files($$PWD/../src/*.cpp)
+WINDOW_SOURCES -= $$PWD/../src/main.cpp
+SOURCES += phone_fit.cpp $$WINDOW_SOURCES
+HEADERS += $$files($$PWD/../src/*.h)
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)
