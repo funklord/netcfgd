@@ -1,8 +1,9 @@
 #!/bin/sh
 # The home rig: hull.conf, then the boxes it leaves started cold (project.md
-# 10.966). Run as `make hull-home`, from the repository's root.
+# 10.966), and those configured from one of them (10.968, from_one.sh). Run as `make hull-home`, from the repository's root.
 #
 #     run.sh HULL           the whole of it, with a verdict
+#     run.sh HULL cold      its second half, on the images the first one kept
 #     run.sh HULL hands-on  today's machines, left up for an hour to try
 #
 # HOW IT STOPS: each wait is bounded below, the machines leave on
@@ -69,20 +70,25 @@ if [ "${2:-}" = hands-on ]; then
 	exit 0
 fi
 
-start "$here/hull.conf" first
-verdicts 1500
-report first
-if [ "$bad" = 0 ]; then
+if [ "${2:-}" != cold ]; then
+	start "$here/hull.conf" first
+	verdicts 1500
+	report first
+fi
+if [ "$bad" = 0 ] && [ "${2:-}" != cold ]; then
 	for box in nas backup ml350; do
 		timeout 180 "$HULL" commit "$box" "netcfgd/home-$box-after" > "$v/commit.log" 2>&1 ||
 			{ cat "$v/commit.log"; bad=1; }
 	done
 fi
-finish
+[ "${2:-}" = cold ] || finish
 if [ "$bad" = 0 ]; then
 	start "$here/cold.conf" cold
 	verdicts 600
 	report cold
+	if [ "$bad" = 0 ]; then
+		timeout -k 30 1800 bash "$here/from_one.sh" "$HULL" || bad=1
+	fi
 	finish
 fi
 exit "$bad"

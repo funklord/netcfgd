@@ -1,0 +1,172 @@
+#!/bin/bash
+# The three boxes configured from one of them (project.md 10.968, decision
+# 0343): somebody with no rights on the desktop joins the estate and changes the
+# NAS and the backup box from there, by `ncfg --at` and by the window, each also
+# done wrong. Run by run.sh on the boxes its cold start left.
+#
+#     from_one.sh HULL
+#
+# HOW IT STOPS: every step is under a timeout, and nothing loops without a count.
+set -u
+hull=$1
+v=tests/hull/home/verdict
+failed=0
+check() { # $1 what, $2 actual, $3 expected
+	if [ "$2" = "$3" ]; then echo "home: from one: ok   $1"; else
+		echo "home: from one: FAIL $1 -- expected '$3', got '$2'"
+		failed=1
+	fi
+}
+on() { # BOX COMMAND, as root there; its stderr with its stdout
+	timeout "${T:-60}" "$hull" exec "$1" -- sh -c "export PATH=/usr/sbin:/sbin:/usr/bin:/bin; ${*:2}" \
+		2> >(grep -v 'running core is another build' >&2)
+}
+ann() { T=${T:-100} on ml350 "su - ann -c '{ $*; } 2>&1'"; }
+waits() { # SECONDS, then a command of this script: whether it came true
+	local until=$((SECONDS + $1))
+	shift
+	while [ "$SECONDS" -lt "$until" ]; do
+		"$@" > /dev/null 2>&1 && { echo yes; return; }
+		sleep 2
+	done
+	echo no
+}
+put() { # HOST NAME LINES: what ncfg said, and its status
+	ann "printf \"$3\" | ncfg config put $2 --replace --at $1; echo rc \$?"
+}
+address() { on "$1" "ip -4 -o addr show $2" | awk '{ print $4 }' | tr '\n' ' '; }
+has() { [ "$(address "$1" "$2")" = "$3 " ]; }
+answers() { ann "timeout 12 ncfg status --at $1" | grep -q '^node '; }
+file() { on "$1" "cat /etc/netcfgd/conf.d/$2.conf"; }
+said() { echo "$1" | grep -c "$2"; }
+
+# ---- One estate, as doc/first-run.md has it.
+for box in nas backup ml350; do
+	# The image's own name is what init gave all three back.
+	on "$box" "hostname $box"
+	on "$box" 'ncfg pair open > /dev/null; iptables -I INPUT -p udp --dport 48090 -j ACCEPT'
+done
+code() {
+	on nas '(timeout 60 ncfg pair > /tmp/code 2>&1 < /dev/null &); sleep 4'
+	on nas 'grep -o "FZI1:[A-Z0-9]*" /tmp/code | head -1'
+}
+sleep 3
+for box in backup ml350; do
+	new=$(code)
+	check "$box joins the estate" "$(T=130 on "$box" "ncfg pair join $new" | grep -c '^joined')" 1
+	sleep 2
+done
+on ml350 'useradd -m -s /bin/sh ann'
+new=$(code)
+check "a user on the desktop joins it" "$(ann "timeout 60 ncfg join $new > /dev/null; echo \$?")" 0
+on ml350 "su - ann -c '(timeout 3000 ncfg host > /dev/null 2>&1 < /dev/null &)'"
+for box in nas backup ml350; do
+	check "they reach $box by its name" "$(waits 240 answers "$box")" yes
+done
+check "a second estate is refused before its code is spent" \
+	"$(said "$(ann 'ncfg join FZI1:ANYTHING; echo rc $?')" 'in an estate already\|^rc 1')" 2
+
+# ---- Looking first.
+check "the backup box's plan, from the desktop" "$(ann 'ncfg plan --at backup' | head -1)" "nothing to do"
+check "a file of the NAS's, from the desktop" "$(ann 'ncfg config get interface-eth0 --at nas')" \
+	"$(file nas interface-eth0)"
+
+# ---- Interfaces.
+check "an address for a spare port of the NAS's: kept" \
+	"$(said "$(put nas interface-eth1 'interface eth1 {\n\tconfig = \"172.16.1.1/24\"\n}\n')" '^rc 0')" 1
+check "  and there" "$(address nas eth1)" "172.16.1.1/24 "
+put nas interface-eth1 'interface eth1 {\n\tconfig = \"172.16.1.2/24\"\n}\n' > /dev/null
+check "another in the same subnet is there at once" "$(address nas eth1)" "172.16.1.2/24 "
+check "the storage net, on the NAS and the backup box" "$(
+	put nas interface-br-storage 'interface br-storage {\n\tconfig = [\"10.1.0.1/24\", \"10.1.0.11/24\"]\n}\n' | grep -c '^rc 0'
+	put backup interface-br-storage 'interface br-storage {\n\tconfig = [\"10.1.0.3/24\", \"10.1.0.13/24\"]\n}\n' | grep -c '^rc 0')" \
+	"$(printf '1\n1')"
+check "  full frames between them by the new addresses" \
+	"$(on backup 'ping -c1 -W2 -M do -s 8972 -I 10.1.0.13 10.1.0.11 | grep -c " 0% packet loss"')" 1
+check "  and the desktop has the NAS's files still" "$(on ml350 'timeout 20 cat /mnt/nas/file')" hello
+
+# ---- Firewalls: what iptables does today, in netcfgd's words and then alone.
+ports() { on router "sh /payload/ports.sh $1 21 22 80 111 443 631 635 2049 4045 5432 8080 8443 27117"; }
+nas_today=$(ports 10.0.0.11)
+backup_today=$(ports 10.0.0.15)
+sed '/accept "estate"/,/^\t\t}/d' tests/hull/home/firewall/nas.conf > "$v/shut.conf"
+out=$(ann 'ncfg config put firewall --at nas < /verdict/shut.conf; echo rc $?')
+check "a firewall that shuts the estate out is refused" "$(said "$out" '^rc 1\|would shut out the host')" 2
+check "  and not left behind" "$(on nas 'ls /etc/netcfgd/conf.d | grep -c firewall')" 0
+for box in nas backup; do
+	check "$box's own is taken" \
+		"$(ann "ncfg config put firewall --at $box < /payload/firewall/$box.conf; echo rc \$?" | tail -1)" "rc 0"
+	on "$box" 'netfilter-persistent flush; iptables -P INPUT ACCEPT' > /dev/null 2>&1
+done
+check "the NAS lets in what it did" "$(ports 10.0.0.11)" "$nas_today"
+check "the backup box lets in what it did" "$(ports 10.0.0.15)" "$backup_today"
+
+# ---- Cut off by the change, by one and by all.
+old=$(file nas interface-eth0)
+bad='interface eth0 {\n\tconfig = \"10.77.0.1/16\"\n}\n'
+out=$(put nas interface-eth0 "$bad")
+check "a change that cuts the NAS off is said not to stand" "$(said "$out" '^rc 1\|puts back')" 2
+check "  it takes it back by itself" "$(waits 60 has nas eth0 10.0.0.11/16)" yes
+check "  its file too" "$(file nas interface-eth0)" "$old"
+check "  and is reached again" "$(waits 120 answers nas)" yes
+check "  the changes before it stand" "$(address nas eth1)" "172.16.1.2/24 "
+out=$(T=118 put estate interface-eth1 'interface eth1 {\n\tconfig = \"172.16.2.2/24\"\n}\n')
+check "one change for all of them: kept by both servers" "$(address nas eth1)$(address backup eth1)" \
+	"172.16.2.2/24 172.16.2.2/24 "
+
+# ---- netcfgd killed while it waits.
+(put backup interface-eth0 "$bad" > "$v/killed.log" 2>&1) &
+check "the backup box, cut off" "$(waits 20 has backup eth0 10.77.0.1/16)" yes
+on backup 'pkill -9 -x netcfgd; sleep 1; /etc/init.d/netcfgd restart' > /dev/null 2>&1
+check "  and its netcfgd killed: it starts with what it had" "$(waits 40 has backup eth0 10.0.0.15/16)" yes
+wait $!
+check "  and the desktop is not told that it was kept" "$(grep -c '^rc 1' "$v/killed.log")" 1
+
+# ---- The window, as the same user.
+if [ ! -x gui/build/netcfgd-gui ]; then
+	echo "home: from one: the window was NOT tried: \`make gui\` builds it"
+	exit "$failed"
+fi
+cp gui/build/netcfgd-gui "$v/netcfgd-gui"
+shot() { on ml350 "DISPLAY=:77 import -window root /verdict/window-$1.png"; }
+point() { on ml350 "DISPLAY=:77 xdotool $*"; }
+key=$(ann 'ncfg status --at nas' | awk '$1 == "node" { print $2 }')
+on ml350 "install -m755 /verdict/netcfgd-gui /usr/local/bin/netcfgd-gui
+	setsid nohup Xvfb :77 -ac -screen 0 1280x900x24 > /dev/null 2>&1 < /dev/null &
+	sleep 2; DISPLAY=:77 setsid nohup openbox > /dev/null 2>&1 < /dev/null &
+	sleep 2; (setsid nohup su - ann -c \"DISPLAY=:77 timeout 900 /usr/local/bin/netcfgd-gui --at $key\" \
+		> /verdict/window.log 2>&1 < /dev/null &)"
+titled() { point "search --onlyvisible --name '$1'"; }
+check "the window opens on the NAS and says so" "$(waits 60 titled 'netcfgd: nas')" yes
+sleep 3
+# In a window's own coordinates, as where it opens on the screen varies by its
+# frame and its status line. WINDOW X Y [XDOTOOL...]
+click() { point "search --onlyvisible --name '$1' mousemove --window %1 $2 $3 click ${*:4} 1 sleep 1"; }
+# A row of the links table opened, the old address out and a new one in.
+configure() { # ROW-Y ADDRESS
+	local dialog='^interface: eth. -- on nas'
+	click '^netcfgd: nas' 100 "$1" --repeat 2 --delay 80
+	check "  the dialog says which machine's" "$(waits 20 titled "$dialog")" yes
+	sleep 2
+	click "$dialog" 245 26
+	click "$dialog" 722 107
+	click "$dialog" 252 107
+	click "$dialog" 229 173
+	click "$dialog" 397 107
+	point "type '$2'"
+	click "$dialog" 636 107
+	shot "dialog-$1"
+	click "$dialog" 831 577
+}
+configure 232 172.16.4.4/24
+check "an address given to the NAS in the window" "$(waits 20 has nas eth1 172.16.4.4/24)" yes
+sleep 65
+check "  stands when the minute is over" "$(address nas eth1)" "172.16.4.4/24 "
+shot after
+configure 202 10.77.0.1/16
+check "one that cuts the NAS off" "$(waits 20 has nas eth0 10.77.0.1/16)" yes
+check "  is waited for in a window that stays alive" "$(waits 20 titled 'Waiting for the other host')" yes
+shot waiting
+check "  and is taken back" "$(waits 90 has nas eth0 10.0.0.11/16)" yes
+shot undone
+exit "$failed"
