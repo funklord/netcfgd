@@ -94,6 +94,9 @@ if [ "$(head -1 /etc/resolv.conf)" != "# SENTINEL: tests/live/c_dns_delivery.sh.
 	exit 1
 fi
 echo "ok   the machine's own resolv.conf is behind a bind mount"
+# The loopback up, as on any machine: in a fresh namespace it is down, and
+# netcfgd would raise it (10.988) in the middle of the plans compared below.
+ip link set lo up
 
 # And the two directories the forwarders default into. Absent is what makes
 # those cases safe to run at all.
