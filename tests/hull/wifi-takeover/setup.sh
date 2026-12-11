@@ -19,8 +19,8 @@ if [ -n "$systemd" ]; then
 else
 	waitfor '[ "$(runlevel 2>/dev/null | cut -d" " -f2)" = 2 ]' 180
 fi
-modprobe mac80211_hwsim radios=2
-waitfor '[ "$(ls -d /sys/class/net/*/phy80211 | wc -l)" = 2 ]' 10
+modprobe mac80211_hwsim radios=3
+waitfor '[ "$(ls -d /sys/class/net/*/phy80211 | wc -l)" = 3 ]' 10
 radios=$(for p in /sys/class/net/*/phy80211; do basename "${p%/phy80211}"; done | sort -V)
 wifi=$(echo "$radios" | sed -n 1p)
 ap=$(echo "$radios" | sed -n 2p)
@@ -43,6 +43,16 @@ ip netns exec air hostapd -B /tmp/hostapd.conf > /tmp/hostapd.log 2>&1
 ip netns exec air dnsmasq --interface="$ap" --bind-interfaces --dhcp-authoritative --no-resolv --no-hosts \
 	--dhcp-range=192.0.2.100,192.0.2.150,255.255.255.0,1h --dhcp-option=option:router,192.0.2.1 \
 	--address=/example.net/192.0.2.1 --dhcp-leasefile=/tmp/leases --pid-file=/tmp/dnsmasq.pid
+# Another network, for later: `Cafe`, open only to whoever knows its passphrase.
+cafe=$(echo "$radios" | sed -n 3p)
+iw phy "$(cat "/sys/class/net/$cafe/phy80211/name")" set netns name air
+ip netns exec air ip addr add 203.0.113.1/24 dev "$cafe"
+sed "s/^interface=.*/interface=$cafe/; s/^ssid=.*/ssid=Cafe/; s/^channel=.*/channel=6/; s/^wpa_passphrase=.*/wpa_passphrase=flat white/" \
+	/tmp/hostapd.conf > /tmp/cafe.conf
+ip netns exec air hostapd -B /tmp/cafe.conf > /tmp/cafe.log 2>&1
+ip netns exec air dnsmasq --interface="$cafe" --except-interface=lo --bind-interfaces --dhcp-authoritative --no-resolv --no-hosts \
+	--dhcp-range=203.0.113.100,203.0.113.150,255.255.255.0,1h --dhcp-option=option:router,203.0.113.1 \
+	--address=/example.net/203.0.113.1 --dhcp-leasefile=/tmp/cafe.leases --pid-file=/tmp/cafe.pid
 cable=$(for p in /sys/class/net/*/device; do basename "${p%/device}"; done | grep -v "^wlan" | sort -V | head -1)
 rm -f /etc/resolv.conf
 printf '[main]\nplugins=keyfile\n[keyfile]\nunmanaged-devices=none\n' > /etc/NetworkManager/conf.d/10-managed.conf

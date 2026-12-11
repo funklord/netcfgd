@@ -1,7 +1,11 @@
 #!/usr/bin/expect -f
-# `ncfg wifi add SSID`, typed by somebody: add.exp SSID PASSPHRASE
-set timeout 30
-spawn ncfg wifi add [lindex $argv 0]
+# `ncfg wifi add SSID`, typed by somebody: add.exp SSID PASSPHRASE [USER]
+set timeout 60
+if {[llength $argv] > 2} {
+	spawn su - [lindex $argv 2] -c "ncfg wifi add '[lindex $argv 0]'"
+} else {
+	spawn ncfg wifi add [lindex $argv 0]
+}
 expect {
 	-re {[Pp]assphrase[^\n]*: ?$} { send "[lindex $argv 1]\r"; exp_continue }
 	eof

@@ -67,6 +67,40 @@ sleep 3
 check "a supplicant that died is started again, and joins" "$(reaches) $(names) $(way_out)" \
 	"yes 192.0.2.1 $wifi"
 
+# Somebody with no rights but those given them, as the guide has it: refused in
+# words, let in without netcfgd starting again, and out again as soon (10.972).
+useradd -m -s /bin/sh ann && usermod -aG netcfgd ann
+ann() { su - ann -c "$1" 2>&1; }
+check "a user with no right is told so, and how to get it" \
+	"$(ann 'ncfg wifi status' | grep -c 'may not look.*ncfg control set --laptop')" 1
+ncfg control set --laptop group:netcfgd > /dev/null
+waitfor "ann 'ncfg wifi status' | grep -q COMPLETED" 20
+check "given it, they are let in" "$(ann 'ncfg wifi status' | grep -c COMPLETED)" 1
+check "  and see the other network too" "$(ann 'ncfg wifi scan' | grep -c ' Cafe')" 1
+expect /payload/add.exp Cafe "flat black" ann > "$v/cafe.log" 2>&1
+check "they add it, with a passphrase that is wrong" "$?" 0
+ann 'ncfg wifi connect Cafe' > "$v/cafe-wrong.log"
+check "  which is said, and the laptop stays on the network it had" \
+	"$(grep -ci 'passphrase\|WRONG_KEY' "$v/cafe-wrong.log" | sed 's/^[1-9].*/said/') $(reaches)" "said yes"
+expect /payload/add.exp Cafe "flat white" ann >> "$v/cafe.log" 2>&1
+check "  they put it right by adding it again" "$?" 0
+on() { # NETWORK GATEWAY: joined by them, with a lease and names there
+	ann "ncfg wifi connect \"$1\"" > /dev/null
+	waitfor "getent hosts example.net | grep -q '^$2 '" 40
+	getent hosts example.net | awk '{ print $1 }'
+}
+client=$(pgrep -f "^dhcpcd: $wifi \\[ip4" | head -1)
+check "to the cafe and home again, three times, with names at each" \
+	"$(for turn in 1 2 3; do on Cafe 203.0.113.1; on 'Home Net' 192.0.2.1; done | tr '\n' ' ')" \
+	"203.0.113.1 192.0.2.1 203.0.113.1 192.0.2.1 203.0.113.1 192.0.2.1 "
+check "  and netcfgd takes none of it for a fight over resolv.conf" \
+	"$({ if [ -f /var/log/netcfgd.log ]; then cat /var/log/netcfgd.log; else
+		journalctl -b -u netcfgd; fi; } | grep -c 'taken back\|took /etc/resolv.conf back')" 0
+check "  its DHCP client being the one it was" "$(pgrep -f "^dhcpcd: $wifi \\[ip4" | head -1)" "$client"
+ncfg control set --laptop root > /dev/null
+waitfor "ann 'ncfg wifi status' | grep -q 'may not look'" 20
+check "the right taken back, they are out" "$(ann 'ncfg wifi status' | grep -c 'may not look')" 1
+
 # The cable. NetworkManager had a client on that port, and so has netcfgd.
 touch "$v/cable"
 waitfor "[ \"\$(way_out)\" = $cable ]" 90
