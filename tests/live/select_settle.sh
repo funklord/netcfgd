@@ -100,10 +100,11 @@ ip route add $ours
 ln -s x /run/netcfgd/dhcpcd/e1-4.conf
 echo '{}' > /run/netcfgd/desired/e1.json
 (sleep 1; unlink /run/netcfgd/desired/e1.json) &
+renamed=$!
 check "a client of the configuration before this one is not waited for" 0 \
 	"$ours
 default dev e1 scope link metric 5000"
-wait
+wait "$renamed"
 
 if [ "$failures" -ne 0 ]; then
 	echo "select_settle.sh: $failures check(s) failed"
