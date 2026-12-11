@@ -25,3 +25,9 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += apply_actionable.cpp ../src/apply_dialog.cpp ../src/plan_view.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/apply_dialog.h ../src/plan_view.h ../src/ncfg_connection.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)
+
+# ncfg_labelled, ncfg_wide_enough and ncfg_wrapping_label (10.990).
+SOURCES += ../src/layout.cpp

@@ -16,6 +16,7 @@
 #ifndef NCFG_GUI_LAYOUT_H
 #define NCFG_GUI_LAYOUT_H
 
+#include <QLabel>
 #include <QObject>
 #include <QString>
 
@@ -41,11 +42,45 @@ constexpr bool ncfg_device_has_local()
 #endif
 }
 
+class QLineEdit;
 class QWidget;
 
 /* A label and its field as one piece, for a row that flows (10.990): left to
  * the flow, "output" ended one line and its box began the next. */
 QWidget *ncfg_labelled(const QString &label, QWidget *field, QWidget *parent);
+
+/* A field as wide as the words it shows when empty, up to a phone's width. A
+ * flow gives a field the width it asks for rather than the window's spare
+ * room, which cut "SE -- blank to follow the machine" to "SE -- blank to
+ * foll..." on a desktop that had the room (10.990). */
+void ncfg_wide_enough(QLineEdit *field);
+
+/*
+ * **A line naming a host, which wraps even inside the key** (10.990). It holds
+ * the whole key, as it must, and a label wraps only between words: so on a
+ * phone the key was the window's minimum width and the window ran off the
+ * screen. Spaces, zero-width or soft, would let it wrap and spoil the key for
+ * whoever copied it. So this draws its text breaking between words where it
+ * can and anywhere where it cannot, and copies it whole, by its Copy action,
+ * in place of selecting it with the mouse. The window's line and the apply
+ * dialog's (10.992).
+ */
+class ncfg_wrapping_label : public QLabel {
+public:
+	explicit ncfg_wrapping_label(QWidget *parent);
+
+	bool  hasHeightForWidth() const override;
+	int   heightForWidth(int width) const override;
+	QSize minimumSizeHint() const override;
+	QSize sizeHint() const override;
+
+protected:
+	void paintEvent(QPaintEvent *event) override;
+
+private:
+	/* The text's height at this width, as `paintEvent` draws it. */
+	int laid_out(int width) const;
+};
 
 /*
  * Every dialog fits the mobile layout (10.728). The dialogs are the desktop's, but

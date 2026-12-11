@@ -36,3 +36,9 @@ HEADERS += ../../src/address_editors.h
 # The network dialog carries hooks with the shared editor (10.616).
 SOURCES += ../../src/hook_dialog.cpp
 HEADERS += ../../src/hook_dialog.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../../qtkit/qtkit.pri)
+
+# ncfg_labelled, ncfg_wide_enough and ncfg_wrapping_label (10.990).
+SOURCES += ../../src/layout.cpp

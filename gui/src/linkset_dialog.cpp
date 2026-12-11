@@ -10,10 +10,11 @@
 #include "linkset_dialog.h"
 #include "fixed_name.h"
 
+#include <qtkit/flow_layout.h>
+
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -99,7 +100,8 @@ ncfg_linkset_dialog::ncfg_linkset_dialog(ncfg_connection *connection, const QStr
 	layout->addWidget(new QLabel(QStringLiteral("members, best first:"), this));
 	layout->addWidget(members);
 
-	auto *order = new QHBoxLayout();
+	/* A row that becomes rows on a phone (10.992). */
+	auto *order = new qtkit_flow_layout(nullptr, 0);
 	candidates = new QComboBox(this);
 	candidates->setObjectName(QStringLiteral("linkset_candidates"));
 	add_button = new QPushButton(QStringLiteral("add"), this);
@@ -110,7 +112,7 @@ ncfg_linkset_dialog::ncfg_linkset_dialog(ncfg_connection *connection, const QStr
 	up_button->setObjectName(QStringLiteral("linkset_up"));
 	down_button = new QPushButton(QStringLiteral("down"), this);
 	down_button->setObjectName(QStringLiteral("linkset_down"));
-	order->addWidget(candidates, 1);
+	order->addWidget(candidates);
 	order->addWidget(add_button);
 	order->addWidget(drop_button);
 	order->addWidget(up_button);

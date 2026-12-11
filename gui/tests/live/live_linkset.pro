@@ -22,3 +22,6 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += live_linkset.cpp ../../src/ncfg_connection.cpp ../../src/linkset_dialog.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/linkset_dialog.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../../qtkit/qtkit.pri)

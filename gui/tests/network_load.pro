@@ -34,3 +34,9 @@ HEADERS += ../src/network_dialog.h ../src/address_editors.h ../src/hook_dialog.h
 # build, so these probes tested the GUI against a daemon nothing installs --
 # and one that has never heard of `dhcp_server` (doc/journal.md 10.606).
 DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
+
+# The flow layout the views put their rows in (10.990).
+include(../../qtkit/qtkit.pri)
+
+# ncfg_labelled, ncfg_wide_enough and ncfg_wrapping_label (10.990).
+SOURCES += ../src/layout.cpp

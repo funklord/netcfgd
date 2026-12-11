@@ -4,8 +4,11 @@
 
 #include "address_editors.h"
 
+#include "layout.h"
+
+#include <qtkit/flow_layout.h>
+
 #include <QComboBox>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QListWidget>
@@ -74,7 +77,8 @@ ncfg_addressing_editor::ncfg_addressing_editor(const QString &prefix, QWidget *p
 	list->setMaximumHeight(110);
 	layout->addWidget(list);
 
-	auto *row = new QHBoxLayout();
+	/* A row that becomes rows on a phone (10.992). */
+	auto *row = new qtkit_flow_layout(nullptr, 0);
 	kind = new QComboBox(this);
 	kind->setObjectName(prefix + QStringLiteral("_source_kind"));
 	for (const choice &one : sources) {
@@ -95,9 +99,11 @@ ncfg_addressing_editor::ncfg_addressing_editor(const QString &prefix, QWidget *p
 	    a_button(QStringLiteral("remove"), prefix + QStringLiteral("_source_drop"), this);
 	up_button = a_button(QStringLiteral("up"), prefix + QStringLiteral("_source_up"), this);
 	down_button = a_button(QStringLiteral("down"), prefix + QStringLiteral("_source_down"), this);
+	ncfg_wide_enough(address);
+	ncfg_wide_enough(options);
 	row->addWidget(kind);
-	row->addWidget(address, 1);
-	row->addWidget(options, 1);
+	row->addWidget(address);
+	row->addWidget(options);
 	row->addWidget(add_button);
 	row->addWidget(drop_button);
 	row->addWidget(up_button);
@@ -271,14 +277,13 @@ ncfg_route_editor::ncfg_route_editor(const QString &prefix, QWidget *parent)
 	    "this link even outside its subnet."));
 	layout->addWidget(table);
 
-	auto *row = new QHBoxLayout();
+	auto *row = new qtkit_flow_layout(nullptr, 0);
 	add_button =
 	    a_button(QStringLiteral("add route"), prefix + QStringLiteral("_route_add"), this);
 	drop_button =
 	    a_button(QStringLiteral("remove route"), prefix + QStringLiteral("_route_drop"), this);
 	row->addWidget(add_button);
 	row->addWidget(drop_button);
-	row->addStretch(1);
 	layout->addLayout(row);
 
 	connect(add_button, &QPushButton::clicked, this, [this]() {

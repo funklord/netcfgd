@@ -3,7 +3,11 @@
  */
 #include "apply_dialog.h"
 
+#include "layout.h"
+
 #include "plan_view.h"
+
+#include <qtkit/flow_layout.h>
 
 #include <QBrush>
 #include <QCheckBox>
@@ -11,7 +15,6 @@
 #include <QDialogButtonBox>
 #include <QFont>
 #include <QGroupBox>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
@@ -53,10 +56,9 @@ ncfg_apply_dialog::ncfg_apply_dialog(ncfg_connection *connection, QWidget *paren
 	 * can configure a router across the room must never leave the operator
 	 * unsure what they are about to reconfigure (gui/project.md sec 4), and
 	 * the apply dialog is the last moment that can be said. */
-	auto *where = new QLabel(QStringLiteral("About to change netcfgd at %1")
-	                 .arg(connection->where()),
-	             this);
-	where->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	auto *where = new ncfg_wrapping_label(this);
+
+	where->setText(QStringLiteral("About to change netcfgd at %1").arg(connection->where()));
 	layout->addWidget(where);
 
 	/* Render-only: the plan it shows is the plan this dialog applies. See
@@ -75,7 +77,7 @@ ncfg_apply_dialog::ncfg_apply_dialog(ncfg_connection *connection, QWidget *paren
 	layout->addWidget(consent_box);
 
 	auto *window_box = new QGroupBox(QStringLiteral("Confirm window"), this);
-	auto *window_layout = new QHBoxLayout(window_box);
+	auto *window_layout = new qtkit_flow_layout(window_box);
 	arm_window = new QCheckBox(
 	    QStringLiteral("Arm a confirm window; the change is undone unless confirmed"),
 	    window_box);
@@ -95,7 +97,6 @@ ncfg_apply_dialog::ncfg_apply_dialog(ncfg_connection *connection, QWidget *paren
 	window_seconds->setValue(machines > 0 ? static_cast<int>(machines) : default_window_seconds);
 	window_seconds->setSuffix(QStringLiteral(" s"));
 	window_layout->addWidget(window_seconds);
-	window_layout->addStretch(1);
 	connect(arm_window, &QCheckBox::toggled, window_seconds, &QSpinBox::setEnabled);
 	layout->addWidget(window_box);
 

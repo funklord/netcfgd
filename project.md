@@ -7052,6 +7052,37 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.992 The dialogs fit a phone
+
+**Clear of the bars (10.991), the first dialog opened on the hull phone ran off
+its right edge**, its last buttons out of reach. Measured offscreen with the
+mobile fit, eight dialogs opened with no daemon: the linkset dialog 486 wide,
+the apply dialog 490, and the scrolled contents of the interface, device, access
+point and saved network dialogs 377 to 574, against a phone's 411.
+
+Two causes. The rows: the addressing editor's (a choice, two fields and four
+buttons), the routes', the linkset's and the apply dialog's confirm window flow
+now, as the window's did in 10.990, the fields as wide as their placeholder
+(`ncfg_wide_enough`, moved out of the global page to be shared). And the check
+boxes: a check box cannot wrap its sentence, and "Arm a confirm window; the
+change is undone unless confirmed" was a dialog's minimum width, so on the
+mobile layout a check box's sentence longer than 260 pixels is broken between
+words onto lines of its own. After: every dialog at most 360, nothing in one
+wider than 380.
+
+**The apply dialog names the host too, and cut its key at the phone's edge**:
+"About to change netcfgd at host 28fb...", the last twelve characters gone, on
+the dialog that is the last moment to say whose network changes. It is the
+window's wrapping line now (`ncfg_wrapping_label`, moved into `layout`), and on
+the phone the whole key shows, on two lines. The linkset and apply dialogs were
+opened on the hull phone after: both inside the screen, every button in reach.
+
+On a desktop the addressing editor's row is now a row and a half: its fields no
+longer stretch, so its last three buttons take a second line in a 900-pixel
+dialog. Ten more GUI test projects take qtkit's `.pri` or `layout.cpp`, found by
+reading which sources each compiles rather than by name. `make -C gui test`, all
+44, passes, and the sixteen `make live` GUI projects build.
+
 ## 10.991 The window's top was under Android's bars
 
 **On the hull phone the toolbar -- which machine, Refresh, Apply -- was out of

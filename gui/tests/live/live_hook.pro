@@ -28,3 +28,9 @@ HEADERS += ../../src/ncfg_connection.h ../../src/hook_dialog.h \
 # The addressing list and route table both dialogs share (10.615).
 SOURCES += ../../src/address_editors.cpp
 HEADERS += ../../src/address_editors.h
+
+# The flow layout the views put their rows in (10.990).
+include(../../../qtkit/qtkit.pri)
+
+# ncfg_labelled, ncfg_wide_enough and ncfg_wrapping_label (10.990).
+SOURCES += ../../src/layout.cpp
