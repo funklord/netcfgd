@@ -35,7 +35,7 @@ architecture=$2
 out=$3
 here=$(cd "$(dirname "$0")/.." && pwd)
 # A later build of a release, 0.10-001, has no hyphen here.
-version=$(sed 's/-/_p/' "$here/VERSION")
+version=${NCFG_PACKAGE_VERSION:-$(sed 's/-/_p/' "$here/VERSION")}
 apk=${APK:-}
 
 if [ -z "$apk" ] || [ ! -x "$apk" ]; then
@@ -83,7 +83,16 @@ cat > "$work/root/lib/upgrade/keep.d/netcfgd" <<'KEEP'
 /etc/rc.d/K89netcfgd
 KEEP
 
+cat > "$work/post-upgrade" <<'SCRIPT'
+#!/bin/sh
+# The netcfgd that runs is the one before this until it is started again, and
+# what it runs is kept across that (0134). One that does not run is not started.
+[ -n "$IPKG_INSTROOT" ] || ! pidof netcfgd > /dev/null 2>&1 || /etc/init.d/netcfgd restart
+exit 0
+SCRIPT
+
 unshare -r "$apk" mkpkg \
+	--script "post-upgrade:$work/post-upgrade" \
 	--info "name:netcfgd" \
 	--info "version:$version" \
 	--info "arch:$architecture" \

@@ -20,6 +20,10 @@ configure)
 	if [ -n "$2" ]; then
 		if [ -d /run/systemd/system ]; then
 			deb-systemd-invoke try-restart netcfgd-nm.service >/dev/null 2>&1 || true
+		elif [ -e /run/openrc/softlevel ] && command -v rc-service >/dev/null 2>&1; then
+			# Not by invoke-rc.d, which does nothing there and says 0: see
+			# netcfgd's own postinst (10.969).
+			rc-service netcfgd-nm try-restart >/dev/null 2>&1 || true
 		elif command -v invoke-rc.d >/dev/null 2>&1; then
 			invoke-rc.d netcfgd-nm try-restart >/dev/null 2>&1 || true
 		fi

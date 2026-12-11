@@ -47,7 +47,11 @@ say "pid 1 is $(cat /proc/1/comm); $(grep DISTRIB_RELEASE /etc/openwrt_release)"
 n=0
 until ubus call service list >/dev/null 2>&1 || [ $n -gt 40 ]; do sleep 1; n=$((n + 1)); done
 ubus call service list >/dev/null 2>&1 || { say "VERDICT bad: procd's ubus never answered"; exit 0; }
-insmod /payload/dummy.ko 2>> "$out"
+# The module of the kernel that runs: hull's own, which it brings with it, and
+# the host's, handed over beside this file, where that is what booted.
+dummy=$(find /usr/lib/modules /lib/modules -name dummy.ko 2>/dev/null | grep "/$(uname -r)/" | head -1)
+insmod "${dummy:-/payload/dummy.ko}" 2>> "$out"
+say "kernel $(uname -r), dummy from ${dummy:-the host}"
 
 mkdir -p /etc/netcfgd
 printf 'device dummy0 {\n\tkind = "dummy"\n}\ninterface dummy0 {\n\tconfig = "192.0.2.1/32"\n}\n' \
@@ -157,6 +161,24 @@ said=$(/etc/init.d/netcfgd reload 2>&1 | head -1)
 took=$(wait_for 192.0.2.4)
 say "reload ($said): dummy0 $(address)after $took s"
 [ "$took" != never ] || failed=1
+
+# A later build over the running one: the new program runs, and what the old one
+# put on the machine is there throughout (project.md 10.969).
+if [ -e /payload/netcfgd-next.apk ]; then
+	before=$(pidof netcfgd)
+	apk add --allow-untrusted --no-network $force /payload/netcfgd-next.apk >> "$out" 2>&1
+	# The old one gone, and one that is no init script of the same name: it
+	# has netcfgd's socket in its run directory again.
+	n=0
+	lost=no
+	until { [ ! -d "/proc/$before" ] && /usr/bin/ncfg status > /dev/null 2>&1; } || [ $n -gt 30 ]; do
+		address | grep -q 192.0.2.4 || lost=yes
+		sleep 1
+		n=$((n + 1))
+	done
+	say "upgraded to $(apk list -I netcfgd 2>/dev/null | cut -d' ' -f1): process $before, then $(pidof netcfgd) after $n s; address lost meanwhile $lost"
+	[ ! -d "/proc/$before" ] && [ -n "$(pidof netcfgd)" ] && [ "$lost" = no ] || failed=1
+fi
 
 /etc/init.d/netcfgd stop
 n=0

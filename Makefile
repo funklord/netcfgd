@@ -3077,6 +3077,9 @@ hull-openwrt:
 	@# (10.813), so what is tested is the package and not a copy beside it.
 	@$(MAKE) --no-print-directory $(APK)
 	@APK=$(APK) sh tool/openwrt_apk.sh c/netcfgd-static x86_64 tests/hull/openwrt/netcfgd.apk
+	@# And a later build of it, to upgrade to.
+	@NCFG_PACKAGE_VERSION=99.00 APK=$(APK) sh tool/openwrt_apk.sh c/netcfgd-static x86_64 \
+		tests/hull/openwrt/netcfgd-next.apk
 	@module=$$(find /lib/modules/$$(uname -r) -name 'dummy.ko*' | head -1); \
 	case "$$module" in \
 	"") echo "openwrt: this kernel has no dummy module to hand the guest" >&2; exit 1 ;; \

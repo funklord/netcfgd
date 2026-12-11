@@ -82,6 +82,15 @@ Maintainer: Nabeel Sowan <nabeel@vibes.se>
 Description: A network configuration daemon whose text file is the source of truth
 CONTROL
 
+cat > "$work/control/postinst" <<'SCRIPT'
+#!/bin/sh
+# The netcfgd that runs is the one before this until it is started again, and
+# what it runs is kept across that (0134). One that does not run is not started.
+[ -n "$IPKG_INSTROOT" ] || ! pidof netcfgd > /dev/null 2>&1 || /etc/init.d/netcfgd restart
+exit 0
+SCRIPT
+chmod 755 "$work/control/postinst"
+
 echo 2.0 > "$work/debian-binary"
 (cd "$work/data" && tar --owner=0 --group=0 -czf ../data.tar.gz .)
 (cd "$work/control" && tar --owner=0 --group=0 -czf ../control.tar.gz .)

@@ -285,7 +285,7 @@ new_route_on() { # $1 device: the default route there that was not before
 # brings may be the old one word for word -- NetworkManager gives a cable the
 # metric 100 a laptop's draft does (project.md 10.970).
 leased_since() { # $1 device
-	at=$(stat -c %Y "/run/netcfgd/reported/$1" 2>/dev/null) && [ "$at" -ge "$before_at" ] &&
+	at=$(date -r "/run/netcfgd/reported/$1" +%s 2>/dev/null) && [ "$at" -ge "$before_at" ] &&
 		ip -4 route show default dev "$1" 2>/dev/null | grep -q .
 }
 settle() {

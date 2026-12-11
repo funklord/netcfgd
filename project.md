@@ -7080,7 +7080,9 @@ and route, and the router lost no ping to either.
 **On the desktop the old netcfgd ran on.** The postinst asks `invoke-rc.d`, which
 allows a restart only of what has a link in the runlevel's `rc2.d`; where OpenRC
 runs, services are in `/etc/runlevels` instead, so it did nothing and answered 0.
-A fix reached the disk and not the process. OpenRC is asked itself there.
+A fix reached the disk and not the process. OpenRC is asked itself there, and
+by `netcfgd-nm`'s package too. OpenWrt's packages restarted nothing on an upgrade;
+they restart a netcfgd that runs, which `make hull-openwrt` holds under procd.
 
 ## 10.968 Three machines configured from one
 
