@@ -1366,6 +1366,10 @@ public:
 	 * once it has asked -- the tunnel's addresses say when it is up. `wifi`
 	 * tier, for set_radio's reason. */
 	bool set_tunnel(const QString &interface, bool activate, QString *error);
+	/* Take in a WireGuard VPN as its provider hands it out, a `wg-quick` file's
+	 * TEXT, as the tunnel NAME: `ncfg tunnel add` (project.md 10.975). It is off
+	 * afterwards. `left_out` gets a line for each thing in it not taken. */
+	bool add_tunnel(const QString &name, const QByteArray &text, QString *left_out, QString *error);
 	/* A firewall slot's member written live (0340); `lifetime` empty for the
 	 * slot's own. */
 	bool set_slot_member(const QString &slot, const QString &address, bool add,

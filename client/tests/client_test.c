@@ -22,6 +22,7 @@
 #include "../ncfg_client.h"
 #include "../ncfg_fuzznet.h"
 #include "../ncfg_json.h"
+#include "../ncfg_wgquick.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -3618,6 +3619,76 @@ static void login_attributes(void)
 	        !ncfg_login_principal(longest, who, sizeof(who)), "");
 }
 
+#define WG_KEY "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+
+/* What a file becomes, or what is said of it, has WANTED in it. */
+static int wgquick_gives(const char *file, int taken, const char *wanted)
+{
+	ncfg_wgquick_t tunnel;
+	char           why[NCFG_ERROR_MAX] = "";
+	const int      took = ncfg_wgquick_read("se-1", file, &tunnel, why, sizeof(why));
+	const int      found = took == taken && strstr(took ? tunnel.text : why, wanted) != NULL &&
+	    !strstr(took ? tunnel.text : why, "SECRET");
+
+	if (!found) {
+		printf("  got: %s\n", took ? tunnel.text : why);
+	}
+	ncfg_wgquick_free(&tunnel);
+	return found;
+}
+
+static void a_providers_file_is_a_tunnel(void)
+{
+	static const char interface[] = "[Interface]\nPrivateKey = " WG_KEY "\n";
+	static const char peer[] = "[Peer]\nPublicKey=" WG_KEY "\n";
+	ncfg_wgquick_t    tunnel;
+	char              file[2048];
+	char              name[16];
+	char              why[NCFG_ERROR_MAX] = "";
+
+	printf("\n-- a wg-quick file (10.975)\n");
+	ok("it is named for the file, where that can name an interface",
+	    ncfg_wgquick_name_of("/home/ann/se-1.conf", name, sizeof(name)) && !strcmp(name, "se-1") &&
+	    !ncfg_wgquick_name_of("my vpn.conf", name, sizeof(name)) &&
+	    !ncfg_wgquick_name_of("sweden-stockholm-001.conf", name, sizeof(name)), why);
+
+	(void)snprintf(file, sizeof(file), "%sAddress = 10.9.0.2, fd09::2/128\nDNS = 10.9.0.1, corp.example"
+	    "\nPostUp = iptables -A x # theirs\r\n\n%sPresharedKey = " WG_KEY "\nAllowedIPs = 0.0.0.0/0,::/0\n"
+	    "Endpoint = se.vpn.example:51820\nPersistentKeepalive = 25\n", interface, peer);
+	ok("one that takes everything has its addresses, names and the rules for both families",
+	    ncfg_wgquick_read("se-1", file, &tunnel, why, sizeof(why)) &&
+	    strstr(tunnel.text, "enabled = false") && strstr(tunnel.text, "\"10.9.0.2/32\", \"fd09::2/128\"") &&
+	    strstr(tunnel.text, "servers = [\"10.9.0.1\"]") && strstr(tunnel.text, "search = [\"corp.example\"]") &&
+	    strstr(tunnel.text, "family = \"inet6\"") && strstr(tunnel.text, "suppress_prefixlength = 0"), why);
+	ok("its keys are secrets",
+	    tunnel.secret_count == 2u && !strcmp(tunnel.secrets[0].name, "se-1") &&
+	    !strcmp(tunnel.secrets[1].name, "se-1-psk1") && !strcmp(tunnel.secrets[1].value, WG_KEY), why);
+	ok("and a command in it is named and not taken",
+	    tunnel.notes && strstr(tunnel.notes, "PostUp") && !strstr(tunnel.text, "iptables"), why);
+	ncfg_wgquick_free(&tunnel);
+
+	(void)snprintf(file, sizeof(file), "%s%sAllowedIPs = 10.1.2.3/8, 192.0.2.0/24\n", interface, peer);
+	ok("one for some networks has a route to each, and no rule",
+	    wgquick_gives(file, 1, "routes = [\"10.0.0.0/8\", \"192.0.2.0/24\"]") &&
+	    !wgquick_gives(file, 1, "rule"), why);
+	(void)snprintf(file, sizeof(file), "%sTable = off\n%sAllowedIPs = 0.0.0.0/0\n", interface, peer);
+	ok("and `Table = off` has none",
+	    wgquick_gives(file, 1, "allowed_ips") && !wgquick_gives(file, 1, "routes"), why);
+
+	(void)snprintf(file, sizeof(file), "%s%sAllowedIPs = 0.0.0.0/0\nEndpoint = a\"b:1\n", interface, peer);
+	ok("a quote is refused, by its line",
+	    wgquick_gives(file, 0, "line 6: `Endpoint`"), why);
+	(void)snprintf(file, sizeof(file), "%sDNS = 1.1.1.1\"\n%sAllowedIPs = 0.0.0.0/0\n", interface, peer);
+	ok("wherever it is",
+	    wgquick_gives(file, 0, "line 3"), why);
+	ok("a key is never quoted back",
+	    wgquick_gives("[Interface]\nPrivateKey = SECRET\n", 0, "line 2"), why);
+	ok("a file cut short is refused",
+	    wgquick_gives(interface, 0, "no [Peer]"), why);
+	ok("and so is another VPN's",
+	    wgquick_gives("client\nremote x 1194\n", 0, "line 1 is not"), why);
+}
+
 int main(int argc, char **argv)
 {
 	/* `--facts OUT WITNESS`: the conformance dump, not the test run. */
@@ -3628,6 +3699,7 @@ int main(int argc, char **argv)
 
 	const char *witness = (argc > 1) ? argv[1] : "../doc/schema/socket.json";
 
+	a_providers_file_is_a_tunnel();
 	reader_accepts_the_witness(witness);
 	reader_reads_what_it_should();
 	login_attributes();

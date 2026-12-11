@@ -32,6 +32,10 @@ class ncfg_devices_view : public QWidget {
 public:
 	explicit ncfg_devices_view(ncfg_connection *connection, QWidget *parent = nullptr);
 
+	/* What `add a VPN...` does once a file is chosen: named for the file, or by
+	 * whoever is asked where that cannot name an interface. */
+	void add_vpn_file(const QString &path);
+
 public slots:
 	void refresh();
 
@@ -47,6 +51,8 @@ private slots:
 	 * control here that needs no row selected, because the device being made
 	 * is not in the list yet. */
 	void new_device();
+	/* Ask which file, and take it in. */
+	void add_vpn();
 	/* Bring the selected IPsec tunnel up, or take it down: what
 	 * `ncfg tunnel up|down` asks. Only an `xfrm` device has these. */
 	void tunnel_up();
@@ -58,6 +64,7 @@ private:
 	QList<ncfg_device_row> rows;
 	QPushButton *configure_button;
 	QPushButton *new_button;
+	QPushButton *add_vpn_button;
 	QPushButton *tunnel_up_button;
 	QPushButton *tunnel_down_button;
 

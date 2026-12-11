@@ -7050,6 +7050,31 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.975 A provider's WireGuard file
+
+What a person with a VPN has is a `wg-quick` file, and netcfgd had nothing that took
+one, nor an example of a WireGuard block outside the test scripts. 10.974's block
+needs a mark, a table and two rules for each family, which nobody should work out
+from such a file. `ncfg tunnel add FILE [NAME]` takes it, `remove` takes it out with
+its keys, and the window has *add a VPN...*; `client/ncfg_wgquick.c` is the reader of
+both.
+
+- **Added off.** A tunnel that takes everything would cut the one who adds it from
+  afar. `enabled = false` is in what it writes, and `up` overrides that (0329).
+- **Mark, table and priorities come from the tunnel's name**, so that several, as
+  from a provider with one file for each city, do not meet. Two that do are refused
+  by the compiler.
+- **Its commands are named and left out**: a hook is root's to write, and the file
+  came from somewhere else. `client/fuzz/wgquick.c` holds that what comes out is the
+  blocks this reader writes, whatever the file says.
+- Rejected: netcfgd reading the file in place, as it does an `.ovpn`. Its keys would
+  stay in a file netcfgd does not own, and the window could not show or change it.
+
+With both families in it, an IPv6 default route was added again on every pass: the
+kernel reports `default` for either family and it was compared as text, so one
+family's could also stand for the other's. An observed route says `family` where it
+is an IPv6 default.
+
 ## 10.974 A VPN on a laptop that changes networks
 
 WireGuard taking everything, as a provider's file asks for, on 10.972's laptop:

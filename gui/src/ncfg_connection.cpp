@@ -13,6 +13,7 @@
 
 extern "C" {
 #include "ncfg_fuzznet.h"
+#include "ncfg_wgquick.h"
 }
 
 #include <QCryptographicHash>
@@ -2465,6 +2466,37 @@ bool ncfg_connection::set_slot_member(const QString &slot, const QString &addres
 		return false;
 	}
 	return true;
+}
+
+bool ncfg_connection::add_tunnel(const QString &name, const QByteArray &text, QString *left_out,
+    QString *error)
+{
+	ncfg_wgquick_t tunnel;
+	char           why[NCFG_ERROR_MAX] = "";
+	size_t         stored = 0;
+
+	if (!ncfg_wgquick_read(name.toUtf8().constData(), text.constData(), &tunnel, why, sizeof(why))) {
+		*error = QString::fromUtf8(why);
+		return false;
+	}
+	/* The keys first, which the configuration is refused without, and away again
+	 * where it is refused with them. Never over one that is there. */
+	bool ok = true;
+	while (ok && stored < tunnel.secret_count) {
+		ok = secret_put(QString::fromUtf8(tunnel.secrets[stored].name),
+		    QString::fromUtf8(tunnel.secrets[stored].value), false, error);
+		stored += ok ? 1 : 0;
+	}
+	ok = ok && config_put(name, QString::fromUtf8(tunnel.text), false, error);
+	while (!ok && stored > 0) {
+		QString ignored;
+		(void)secret_delete(QString::fromUtf8(tunnel.secrets[--stored].name), &ignored);
+	}
+	if (left_out) {
+		*left_out = QString::fromUtf8(tunnel.notes).trimmed();
+	}
+	ncfg_wgquick_free(&tunnel);
+	return ok;
 }
 
 bool ncfg_connection::set_tunnel(const QString &interface, bool activate, QString *error)

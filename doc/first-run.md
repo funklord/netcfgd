@@ -952,6 +952,27 @@ charon instead. Both are in the `laptop` tier, beside joining a network. In the
 window, the same two are `bring up` and `take down` in the `devices` tab, on the
 tunnel's row.
 
+## 12. A WireGuard VPN, from its provider's file
+
+A VPN's provider hands out a `wg-quick` file. netcfgd takes it in as it is, and
+the tunnel is named for the file:
+
+```sh
+sudo ncfg tunnel add office.conf     # or: ncfg tunnel add FILE NAME
+ncfg tunnel up office                # the `laptop` right is enough for this
+ncfg tunnel down office
+sudo ncfg tunnel remove office       # its keys too
+```
+
+In the window it is *add a VPN...* under *machine*, *devices*, and *bring up* and
+*take down* beside it.
+
+It is off until you turn it on, and stays as you left it through a restart. With
+`AllowedIPs = 0.0.0.0/0` everything goes through it while it is on, and only its own
+nameserver is asked. The keys are stored as secrets and the rest is written to
+`/etc/netcfgd/conf.d/office.conf`, which is yours to change. Commands in the file
+(`PostUp` and the like) are left out, and it says which.
+
 ## When something goes wrong
 
 **Ask what netcfgd thinks it did.** `ncfg status` for what the kernel has,

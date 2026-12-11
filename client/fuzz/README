@@ -17,6 +17,8 @@ already fuzzed from the daemon's side; the typed walk had nothing.
               a `QSocketNotifier` where the `for` is -- and the loop is
               bounded, because a reader with three answers and a buffer it
               keeps can fail to progress without failing.
+    wgquick   a VPN provider's file (`ncfg_wgquick.c`): whatever it holds, what
+              comes out is the blocks that reader writes and no others.
 
 **What the GUI itself parses is not here, and that is a measurement rather
 than an omission.** Its views split strings this library already parsed --

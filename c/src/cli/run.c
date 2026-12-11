@@ -422,10 +422,17 @@ static int command_tunnel(const ncfg_cli_options_t *options, const char **positi
 	int                  up;
 	int                  code;
 
+	if (count > 0u && (strcmp(positional[0], "add") == 0 ||
+	    strcmp(positional[0], "remove") == 0)) {
+		char err[NCFG_ERROR_MAX] = "";
+
+		return ncfg_cli_tunnel(options, positional, count, err, sizeof(err)) ?
+		    NCFG_CLI_EXIT_OK : fail(err);
+	}
 	if (count != 2u || (strcmp(positional[0], "up") != 0 &&
 	    strcmp(positional[0], "down") != 0)) {
 		return fail("usage: ncfg tunnel up|down IFACE, where IFACE is a `wireguard`, "
-		    "`openvpn` or `xfrm` device");
+		    "`openvpn` or `xfrm` device; or ncfg tunnel add FILE [NAME], or remove NAME");
 	}
 	up = strcmp(positional[0], "up") == 0;
 	memset(&request, 0, sizeof(request));

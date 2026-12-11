@@ -8,6 +8,13 @@
 #include "ncfg_connection.h"
 #include "table_view.h"
 
+extern "C" {
+#include "ncfg_wgquick.h"
+}
+
+#include <QFile>
+#include <QFileDialog>
+#include <QInputDialog>
 #include <QPushButton>
 #include <QStringList>
 #include <QVBoxLayout>
@@ -35,6 +42,10 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 	new_button = new QPushButton(QStringLiteral("new device..."), this);
 	new_button->setObjectName(QStringLiteral("new_device"));
 	table->add_control(new_button);
+	/* What a VPN's provider hands out is a file, and not the fields of a device. */
+	add_vpn_button = new QPushButton(QStringLiteral("add a VPN..."), this);
+	add_vpn_button->setObjectName(QStringLiteral("add_vpn"));
+	table->add_control(add_vpn_button);
 	/* **Where a tunnel is brought up.** An IPsec tunnel's connection is
 	 * strongSwan's (0325), and until this the only way to ask for it from
 	 * netcfgd was `ncfg tunnel up` in a terminal. The device row is the
@@ -55,6 +66,7 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 	connect(configure_button, &QPushButton::clicked, this,
 	    &ncfg_devices_view::configure_selected);
 	connect(new_button, &QPushButton::clicked, this, &ncfg_devices_view::new_device);
+	connect(add_vpn_button, &QPushButton::clicked, this, &ncfg_devices_view::add_vpn);
 	connect(table, &ncfg_table_view::activated, this,
 	    &ncfg_devices_view::configure_selected);
 	connect(tunnel_up_button, &QPushButton::clicked, this, &ncfg_devices_view::tunnel_up);
@@ -161,6 +173,48 @@ void ncfg_devices_view::new_device()
 		return;
 	}
 	emit reported(dialog.outcome());
+	emit changed();
+	refresh();
+}
+
+void ncfg_devices_view::add_vpn()
+{
+	const QString path = QFileDialog::getOpenFileName(this,
+	    QStringLiteral("the WireGuard file of the VPN's provider"), QString(),
+	    QStringLiteral("WireGuard (*.conf);;everything (*)"));
+	if (!path.isEmpty()) {
+		add_vpn_file(path);
+	}
+}
+
+void ncfg_devices_view::add_vpn_file(const QString &path)
+{
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly)) {
+		emit reported(QStringLiteral("could not read %1").arg(path));
+		return;
+	}
+	const QByteArray text = file.read(65536);
+	char             held[16];
+	QString          name;
+	if (ncfg_wgquick_name_of(path.toUtf8().constData(), held, sizeof(held))) {
+		name = QString::fromUtf8(held);
+	} else {
+		name = QInputDialog::getText(this, QStringLiteral("add a VPN"),
+		    QStringLiteral("a name for it, at most fifteen letters, digits, - and _"))
+		           .trimmed();
+		if (name.isEmpty()) {
+			return;
+		}
+	}
+	QString left_out;
+	QString error;
+	if (!connection->add_tunnel(name, text, &left_out, &error)) {
+		emit reported(error);
+		return;
+	}
+	emit reported(QStringLiteral("added %1, which is off: `bring up` turns it on%2")
+	        .arg(name, left_out.isEmpty() ? QString() : QStringLiteral(" -- ") + left_out));
 	emit changed();
 	refresh();
 }
