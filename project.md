@@ -7050,6 +7050,17 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.978 A VPN from the tray
+
+Those who know no networking have the tray, and a VPN was a row in the window's table
+of devices. The tray's menu has *VPN* with a tick for each, under the wifi, where the
+configuration has one, and its first line says which are on. It asks what *bring up*
+and *take down* ask, at the same `laptop` right.
+
+On Android a new wallpaper ended the program: Qt's manifest leaves out six of the
+changes Android now tells an activity of, and for one not listed it makes the activity
+again. All that the SDK names are listed.
+
 ## 10.977 An interface held down has nothing on it
 
 10.974 found that `enabled = false` was read for the link and for two kinds of

@@ -148,6 +148,10 @@ public:
 	 * for the reason `line_for` is. */
 	static QString notice_for(const ncfg_connectivity_row &before,
 	                          const ncfg_connectivity_row &after);
+	/* Whether the VPN `name` of `kind` is on, by the links: there and not down,
+	 * and an IPsec one only with the address its connection brings. */
+	static bool vpn_is_on(const QString &name, const QString &kind,
+	    const QList<ncfg_link_row> &links);
 	/* The submenu's entries, strongest first, from a scan and the network the
 	 * radio is on. Public for the reason the icon functions are: the menu
 	 * itself needs a notification host, and this is the part of it that
@@ -193,6 +197,7 @@ private:
 	QAction         *state_action;
 	QAction         *disconnect_action;
 	QMenu           *profile_menu;
+	QMenu           *vpn_menu;
 	QMenu           *join_menu;
 	QString          radio;
 	/* The last scan the operator asked for, kept so that the submenu can be
@@ -222,6 +227,10 @@ private:
 	 * would go quietly stale, which is the failure this tray exists to not
 	 * have. */
 	void rebuild_profiles();
+	/* One tick for each VPN this machine's configuration has, and no submenu
+	 * where it has none. Answers the names of those that are on. */
+	QStringList rebuild_vpns(const QList<ncfg_link_row> &links);
+	void set_vpn(const QString &name, bool on);
 };
 
 #endif /* NCFG_TRAY_H */

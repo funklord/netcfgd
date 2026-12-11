@@ -113,6 +113,10 @@ ncfg_tray::ncfg_tray(ncfg_connection *connection, QObject *parent)
 	disconnect_action = menu->addAction(QStringLiteral("Disconnect wifi"));
 	connect(disconnect_action, &QAction::triggered, this, &ncfg_tray::disconnect_radio);
 
+	/* Under the wifi, since that is when somebody turns one on (10.978). */
+	vpn_menu = menu->addMenu(QStringLiteral("VPN"));
+	vpn_menu->menuAction()->setVisible(false);
+
 	/* Empty until the first refresh fills it. A submenu rather than a flat
 	 * list: a machine may have several profiles and they would otherwise
 	 * crowd out the two entries somebody opens this menu for. */
@@ -235,6 +239,10 @@ void ncfg_tray::refresh()
 		line += QStringLiteral(" -- gave up on %1 after repeated failures, usually a wrong "
 		                       "passphrase")
 		            .arg(given_up.join(QStringLiteral(", ")));
+	}
+	const QStringList on = rebuild_vpns(links);
+	if (!on.isEmpty()) {
+		line += QStringLiteral(" -- VPN %1 on").arg(on.join(QStringLiteral(", ")));
 	}
 	state_action->setText(line);
 	icon->setToolTip(line);
@@ -720,6 +728,56 @@ void ncfg_tray::rebuild_profiles()
 		const QString name = profile.name;
 		connect(action, &QAction::triggered, this, [this, name] { choose_profile(name); });
 	}
+}
+
+bool ncfg_tray::vpn_is_on(const QString &name, const QString &kind,
+    const QList<ncfg_link_row> &links)
+{
+	for (const ncfg_link_row &link : links) {
+		if (link.name == name) {
+			return link.state != QLatin1String("down") &&
+			       (kind != QLatin1String("xfrm") || !link.addresses.isEmpty());
+		}
+	}
+	return false;
+}
+
+QStringList ncfg_tray::rebuild_vpns(const QList<ncfg_link_row> &links)
+{
+	QList<ncfg_device_row> devices;
+	QStringList on;
+	QString error;
+
+	vpn_menu->clear();
+	(void)connection->devices(&devices, &error);
+	for (const ncfg_device_row &device : devices) {
+		if (device.kind != QLatin1String("wireguard") && device.kind != QLatin1String("openvpn") &&
+		    device.kind != QLatin1String("xfrm")) {
+			continue;
+		}
+		const bool is_on = vpn_is_on(device.name, device.kind, links);
+		QAction *action = vpn_menu->addAction(device.name);
+		action->setCheckable(true);
+		action->setChecked(is_on);
+		if (is_on) {
+			on << device.name;
+		}
+		const QString name = device.name;
+		connect(action, &QAction::triggered, this, [this, name, is_on] { set_vpn(name, !is_on); });
+	}
+	vpn_menu->menuAction()->setVisible(!vpn_menu->isEmpty());
+	return on;
+}
+
+void ncfg_tray::set_vpn(const QString &name, bool on)
+{
+	QString error;
+	if (!connection->set_tunnel(name, on, &error)) {
+		/* The daemon's words, as everywhere here; and the tick put back. */
+		QMessageBox::warning(nullptr, QStringLiteral("netcfgd"), error);
+	}
+	refresh();
+	emit changed();
 }
 
 void ncfg_tray::choose_profile(const QString &name)

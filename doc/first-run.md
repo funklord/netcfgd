@@ -965,7 +965,7 @@ sudo ncfg tunnel remove office       # its keys too
 ```
 
 In the window it is *add a VPN...* under *machine*, *devices*, and *bring up* and
-*take down* beside it.
+*take down* beside it. The tray's menu has it under *VPN*.
 
 It is off until you turn it on, and stays as you left it through a restart. With
 `AllowedIPs = 0.0.0.0/0` everything goes through it while it is on, and only its own

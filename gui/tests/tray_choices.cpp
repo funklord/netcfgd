@@ -162,6 +162,20 @@ int main(int argc, char **argv)
 	/* The line at the top of the menu, where the daemon names no link: it
 	 * does that wherever no default route runs (10.777), and the line said
 	 * "offline" for a machine with an address on a network. */
+	{
+		ncfg_link_row office;
+		office.name = QStringLiteral("office");
+		office.state = QStringLiteral("down");
+		check(!ncfg_tray::vpn_is_on(office.name, QStringLiteral("wireguard"), {}),
+		      "a VPN with no link is off");
+		check(!ncfg_tray::vpn_is_on(office.name, QStringLiteral("wireguard"), { office }),
+		      "and one whose link is down");
+		office.state = QStringLiteral("up");
+		check(ncfg_tray::vpn_is_on(office.name, QStringLiteral("wireguard"), { office }),
+		      "one whose link is up is on");
+		check(!ncfg_tray::vpn_is_on(office.name, QStringLiteral("xfrm"), { office }),
+		      "but an IPsec one once its connection brought an address");
+	}
 	check(ncfg_tray::line_for(at(ncfg_rung_local, "")) ==
 	          QStringLiteral("connected, no default route"),
 	    "an address and no route, with no link named, is not offline");
