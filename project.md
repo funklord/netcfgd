@@ -7050,6 +7050,24 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.973 Changing networks, and netcfgd killed its own DHCP clients
+
+On 10.972's laptop, after some moves between two wifi networks: *terminated dhcpcd
+(pid 1381): it took /etc/resolv.conf back 3 times running and netcfgd owns that
+file*, nine times over, and both interfaces without a lease until the next pass
+started the clients again. Two faults, and either was enough:
+
+- **Every delivery of name servers in a row counted as a reclaim**, though a laptop
+  that joins another network delivers other servers each time. Only the same
+  delivery again is a file put back, and a different one starts the count.
+- **The sweep knew netcfgd's dhcpcd by the service it runs in, which only systemd
+  has.** Under sysvinit and OpenRC, the holder's desktop among them, it was a
+  stranger. It is known by netcfgd's mark on the interface its title names, as
+  10.971's liveness is, and its helpers by their parent.
+
+`make hull-wifi-takeover-devuan` goes between the two networks three times, and the
+client at the end is the one at the start.
+
 ## 10.972 An ordinary user joins a second wifi network
 
 `make hull-wifi-takeover` stopped at the owner's own network. Somebody in group

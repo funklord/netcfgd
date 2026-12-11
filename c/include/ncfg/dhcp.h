@@ -531,6 +531,14 @@ typedef enum {
 int ncfg_dhcpcd_gone(const char *run, const char *iface, const char *family);
 
 /*
+ * Whether PID, a dhcpcd, is one netcfgd started or a helper of it: named for an
+ * interface netcfgd's mark is on, or the child of such a one. By the mark and not
+ * by the service it runs in, which only systemd has: without one netcfgd's own
+ * clients were strangers to it, and were killed (project.md 10.973).
+ */
+int ncfg_dhcpcd_is_ours(const char *run, pid_t pid);
+
+/*
  * Ask a running dhcpcd whose it is.
  *
  * `ncfg_dhcpcd_config_file_of` is the socket and the parsing;

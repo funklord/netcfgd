@@ -11,7 +11,10 @@
  *   2. a process in netcfgd's own service, which is how netcfgd finds the
  *      children it has no record of -- dhcpcd writes its pid file to
  *      `/run/dhcpcd/<iface>-4.pid`, where netcfgd does not look, and forks
- *      three helpers that appear in no pid file at all (0198);
+ *      three helpers that appear in no pid file at all (0198)
+ *      -- and, where no systemd says so, a dhcpcd named for an interface that
+ *      has netcfgd's mark, or a helper of one: under sysvinit this sweep killed
+ *      the machine's own DHCP clients (project.md 10.973);
  *   3. a process in another network namespace, which is not configuring
  *      netcfgd's interfaces whatever it is called;
  *   4. a process *another* service manager holds up, which is not the same as
@@ -26,6 +29,7 @@
  */
 #include "ncfg/daemon.h"
 
+#include "ncfg/dhcp.h"
 #include "ncfg/log.h"
 #include "ncfg/process.h"
 
@@ -325,7 +329,8 @@ size_t ncfg_resolv_sweep(const char *run_dir, const ncfg_resolv_machine_t *machi
 
 		/* Not a diagnostic anybody needs on every pass: netcfgd's own dhcpcd
 		 * is on the list by construction and is not interference. */
-		if (is_ours(ours, our_total, pid)) {
+		if (is_ours(ours, our_total, pid) ||
+		    (strcmp(program, "dhcpcd") == 0 && ncfg_dhcpcd_is_ours(run_dir, pid))) {
 			continue;
 		}
 		if (machine->in_our_service(machine->state, pid)) {

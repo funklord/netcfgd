@@ -720,6 +720,42 @@ int ncfg_reconcile_reclaimed(const ncfg_plan_t *plan)
 	return 0;
 }
 
+static uint64_t mix(uint64_t sum, const char *text)
+{
+	const char *at;
+
+	/* The NUL as well, so that two names are not the one they run into. */
+	for (at = text ? text : "";; at++) {
+		sum = (sum ^ (unsigned char)*at) * 1099511628211u;
+		if (*at == '\0') {
+			return sum;
+		}
+	}
+}
+
+uint64_t ncfg_reconcile_delivered(const ncfg_plan_t *plan)
+{
+	uint64_t sum = 0;
+	size_t   at, i;
+
+	for (at = 0; plan && at < plan->action_count; at++) {
+		const ncfg_op_t         *op = &plan->actions[at].op;
+		const ncfg_dns_policy_t *policy = op->u.dns.policy;
+
+		if (op->kind != (int)NCFG_OP_DNS_APPLY) {
+			continue;
+		}
+		sum = mix(sum ? sum : 14695981039346656037u, op->u.dns.scope);
+		for (i = 0; policy && i < policy->server_count; i++) {
+			sum = mix(sum, policy->servers[i].addr);
+		}
+		for (i = 0; policy && i < policy->search_count; i++) {
+			sum = mix(sum, policy->search[i]);
+		}
+	}
+	return sum;
+}
+
 int ncfg_reconcile_sweeps(unsigned *reclaims, int reclaimed)
 {
 	if (!reclaims) {

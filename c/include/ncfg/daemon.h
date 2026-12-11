@@ -2846,6 +2846,14 @@ void ncfg_portal_answered(int verdict, unsigned attempts, ncfg_portal_answer_t *
 int ncfg_reconcile_reclaimed(const ncfg_plan_t *plan);
 
 /*
+ * What the plan's resolver writes deliver, as a number: the same one twice is a
+ * file put back, and another is a machine that has changed networks. Counting
+ * those as well, three moves between wifi networks were a fight over the file
+ * (project.md 10.973). 0 where it delivers nothing.
+ */
+uint64_t ncfg_reconcile_delivered(const ncfg_plan_t *plan);
+
+/*
  * Move the reclaim count, and say whether it is time to sweep.
  *
  * Reset on any drift pass that did not have to reclaim, so the count means
@@ -3083,8 +3091,10 @@ typedef struct {
 	 * `ncfg_reconcile_start` and cleared by the first explicit apply.
 	 */
 	int      holding;
-	/* Reclaims in a row, which `NCFG_RESOLV_PATIENCE` bounds. */
+	/* Reclaims in a row, which `NCFG_RESOLV_PATIENCE` bounds, and what was
+	 * delivered by the last of them. */
 	unsigned reclaims;
+	uint64_t reclaimed;
 	/*
 	 * How many times the counter above has filled and been swept.
 	 *

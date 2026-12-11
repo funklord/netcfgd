@@ -1022,6 +1022,38 @@ static void a_reclaim_is_asked_of_the_plan(void)
 	ncfg_plan_free(plan);
 }
 
+/* A laptop going from one wifi network to the next delivers other name servers
+ * each time, and is no fight over the file; the same ones again are (10.973). */
+static void another_network_is_not_the_file_taken_back(void)
+{
+	ncfg_dns_server_t home = { 0 }, cafe = { 0 };
+	ncfg_dns_policy_t policy = { 0 };
+	ncfg_plan_t      *plan;
+	uint64_t          at_home;
+	char              home_at[] = "192.0.2.1", cafe_at[] = "203.0.113.1";
+	char              err[NCFG_ERROR_MAX];
+
+	home.addr = home_at;
+	cafe.addr = cafe_at;
+	policy.servers = &home;
+	policy.server_count = 1u;
+	plan = ncfg_plan_new(err, sizeof(err));
+	if (!plan) {
+		check(0, "a plan to ask");
+		return;
+	}
+	(void)add_mtu(plan, "eth0", NULL, 0u);
+	check(ncfg_reconcile_delivered(plan) == 0u, "a plan that delivers no resolver has no number");
+	(void)add_dns(plan);
+	plan->actions[1].op.u.dns.policy = &policy;
+	at_home = ncfg_reconcile_delivered(plan);
+	check(at_home != 0u && ncfg_reconcile_delivered(plan) == at_home,
+	    "the same servers again are the same delivery");
+	policy.servers = &cafe;
+	check(ncfg_reconcile_delivered(plan) != at_home, "and another network's are not");
+	ncfg_plan_free(plan);
+}
+
 static void a_window_is_armed_only_over_a_change(void)
 {
 	ncfg_document_t *empty = ncfg_document_new(NULL, 0u);
@@ -2861,6 +2893,7 @@ int main(void)
 	an_inconclusive_check_does_not_consume_the_transition();
 	the_reclaim_count_means_in_a_row();
 	a_reclaim_is_asked_of_the_plan();
+	another_network_is_not_the_file_taken_back();
 	a_window_is_armed_only_over_a_change();
 
 	the_order_of_one_pass_is_the_contract(base);

@@ -423,6 +423,11 @@ static void a_dhcpcd_that_has_died_is_seen(void)
 		return;
 	}
 	check(still_running(NCFG_BACKEND_DHCP4, "eth-live") == 1, "while it lives it is left alone");
+	/* Which is how the resolver guard knows whom not to stop, on a machine whose
+	 * init gives netcfgd's children no service of their own (10.973). */
+	check(ncfg_dhcpcd_is_ours(run_dir, client), "and is netcfgd's, by the mark on its interface");
+	check(!ncfg_dhcpcd_is_ours(run_dir, other) && !ncfg_dhcpcd_is_ours(run_dir, getpid()),
+	    "where one on an interface without it is somebody else's");
 	(void)kill(client, SIGKILL);
 	(void)waitpid(client, NULL, 0);
 	check(still_running(NCFG_BACKEND_DHCP4, "eth-live") == 0,

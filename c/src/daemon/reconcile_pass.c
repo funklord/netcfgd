@@ -959,6 +959,12 @@ static void change_stands(ncfg_reconcile_t *loop)
 static void guard_resolv(ncfg_reconcile_t *loop, const ncfg_plan_t *applied,
     ncfg_reconcile_report_t *report)
 {
+	const uint64_t delivered = ncfg_reconcile_delivered(applied);
+
+	if (delivered != 0u && delivered != loop->reclaimed) {
+		loop->reclaims = 0;
+		loop->reclaimed = delivered;
+	}
 	if (!ncfg_reconcile_sweeps(&loop->reclaims, ncfg_reconcile_reclaimed(applied))) {
 		return;
 	}

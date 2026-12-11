@@ -18,6 +18,7 @@
 #include "ncfg/log.h"
 #include "ncfg/process.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <stdarg.h>
 #include <signal.h>
@@ -482,6 +483,78 @@ static int names_word(const char *text, const char *word)
 	return 0;
 }
 
+/* What PID calls itself, its arguments a space apart: 1, 0 where it has gone, and
+ * -1 where that is not to be read. */
+static int title_of(pid_t pid, char *title, size_t size)
+{
+	char   path[64];
+	FILE  *file;
+	size_t got, byte;
+
+	(void)snprintf(path, sizeof(path), "/proc/%ld/cmdline", (long)pid);
+	file = fopen(path, "re");
+	if (!file) {
+		return errno == ENOENT || errno == ESRCH ? 0 : -1;
+	}
+	got = fread(title, 1, size - 1u, file);
+	(void)fclose(file);
+	title[got] = '\0';
+	for (byte = 0; byte < got; byte++) {
+		if (title[byte] == '\0') {
+			title[byte] = ' ';
+		}
+	}
+	return 1;
+}
+
+/* Whether the title names an interface that has netcfgd's mark. */
+static int names_one_marked(const char *run, const char *title)
+{
+	char           dir[NCFG_DHCP_PATH_MAX];
+	DIR           *marks;
+	struct dirent *entry;
+	int            found = 0;
+
+	if (!ncfg_dhcp_client_dir(run, "dhcpcd", dir, sizeof(dir), NULL, 0) ||
+	    !(marks = opendir(dir))) {
+		return 0;
+	}
+	while (!found && (entry = readdir(marks)) != NULL) {
+		char        iface[64];
+		const char *end = strstr(entry->d_name, "-4.conf");
+
+		end = end ? end : strstr(entry->d_name, "-6.conf");
+		if (end && end[7] == '\0' && (size_t)(end - entry->d_name) < sizeof(iface)) {
+			(void)snprintf(iface, sizeof(iface), "%.*s", (int)(end - entry->d_name), entry->d_name);
+			found = names_word(title, iface);
+		}
+	}
+	(void)closedir(marks);
+	return found;
+}
+
+int ncfg_dhcpcd_is_ours(const char *run, pid_t pid)
+{
+	int up;
+
+	/* Its helpers are two deep at the most, and one that serves an address and
+	 * not an interface is named for that address. */
+	for (up = 0; up < 4 && pid > 1; up++) {
+		char title[512];
+		char program[NCFG_PROGRAM_MAX];
+
+		if (!ncfg_process_program_of(pid, program, sizeof(program)) ||
+		    strcmp(program, "dhcpcd") != 0 || title_of(pid, title, sizeof(title)) <= 0) {
+			return 0;
+		}
+		if (names_one_marked(run, title)) {
+			return 1;
+		}
+		pid = ncfg_process_parent_of(pid);
+	}
+	return 0;
+}
+
 int ncfg_dhcpcd_gone(const char *run, const char *iface, const char *family)
 {
 	static const char *const program[] = { "dhcpcd" };
@@ -503,25 +576,14 @@ int ncfg_dhcpcd_gone(const char *run, const char *iface, const char *family)
 		return 0;
 	}
 	for (at = 0; at < count; at++) {
-		char   title[512];
-		FILE  *file;
-		size_t got, byte;
+		char      title[512];
+		const int read_it = title_of(running[at].pid, title, sizeof(title));
 
-		(void)snprintf(path, sizeof(path), "/proc/%ld/cmdline", (long)running[at].pid);
-		file = fopen(path, "re");
-		if (!file) {
-			if (errno == ENOENT || errno == ESRCH) {
-				continue; /* it went while we looked */
-			}
+		if (read_it < 0) {
 			return 0;
 		}
-		got = fread(title, 1, sizeof(title) - 1u, file);
-		(void)fclose(file);
-		title[got] = '\0';
-		for (byte = 0; byte < got; byte++) {
-			if (title[byte] == '\0') {
-				title[byte] = ' ';
-			}
+		if (read_it == 0) {
+			continue; /* it went while we looked */
 		}
 		if (names_word(title, iface) && !strstr(title, other) &&
 		    ncfg_process_shares_network_namespace(running[at].pid)) {
