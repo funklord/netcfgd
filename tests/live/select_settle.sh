@@ -81,6 +81,22 @@ before via 10.0.0.1 dev e0 proto dhcp src 10.0.0.11 metric 100
 netcfgds
 check "nor where netcfgd's own client never gets a lease" 1 "$old"
 
+# ConnMan's link-local route on a port a configuration tried before had a client
+# on: what that one left in /run stands until netcfgd has read the new one.
+ip link add e1 type dummy
+ip link set e1 up
+ip route add default dev e1 scope link metric 5000
+before via 10.0.0.1 dev e0
+netcfgds
+ip route add $ours
+ln -s x /run/netcfgd/dhcpcd/e1-4.conf
+echo '{}' > /run/netcfgd/desired/e1.json
+(sleep 1; unlink /run/netcfgd/desired/e1.json) &
+check "a client of the configuration before this one is not waited for" 0 \
+	"$ours
+default dev e1 scope link metric 5000"
+wait
+
 if [ "$failures" -ne 0 ]; then
 	echo "select_settle.sh: $failures check(s) failed"
 	exit 1

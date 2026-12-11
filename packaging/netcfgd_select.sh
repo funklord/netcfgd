@@ -280,8 +280,20 @@ settle() {
 			waited=$((waited + 1))
 		done
 		[ -L "/run/netcfgd/dhcpcd/$device-4.conf" ] || continue
-		waited=0
+		# **Only while the configuration names it.** The client's mark outlives
+		# the client, so one from a configuration tried before was waited on
+		# for a lease nobody asked for, and a good switch went back. The list
+		# of what is named may be that one's too, until netcfgd has read the
+		# new configuration: so it is looked at every time, and believed the
+		# second, since it is emptied before it is written.
+		waited=0 unnamed=0
 		while [ -z "$(new_route_on "$device")" ]; do
+			if [ -e "/run/netcfgd/desired/$device.json" ]; then
+				unnamed=0
+			else
+				unnamed=$((unnamed + 1))
+				[ "$unnamed" -lt 2 ] || continue 2
+			fi
 			if [ "$waited" -ge "$patience" ]; then
 				say "netcfgd's DHCP client got no lease on $device in ${patience}s"
 				return 1

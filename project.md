@@ -7083,6 +7083,10 @@ box, each also done wrong.
   added and the old one deleted, and the kernel took both: the later addresses of a
   subnet go with the first. systemd turns that off for the machines it boots, so it
   showed only under sysvinit. netcfgd turns it off for the interface first.
+- **A switch to a good configuration went back after a bad one was tried.** The
+  switcher waited for a lease on a port only the earlier configuration had a
+  client on, since a client's mark in /run outlives it, and ConnMan had left a
+  link-local default route there. Seen on one run in three.
 - **In the window**: hosts were 64 digits until somebody opened the fleet tab; no
   dialog said which machine's `eth0` it changed; `fuzznet answered denied` was all
   a user without rights was told; and what came of a save was replaced by a count
