@@ -65,7 +65,7 @@ static ncfg_observed_t *delivered(const char *mode, const char *server)
  * every comparison differ and prove nothing. */
 static char *as_delivered(const ncfg_observed_t *observed)
 {
-	ncfg_dns_scope_t scope;
+	ncfg_dns_scope_t scope = { 0 };
 	ncfg_dns_flat_t  flat;
 	char             message[NCFG_ERROR_MAX];
 	char            *text;

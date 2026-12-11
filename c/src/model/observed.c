@@ -1365,6 +1365,10 @@ static const ncfg_custom_t backend_restart_custom = { backend_restart_read,
 static const ncfg_field_t applied_dns_fields[] = {
 	{ .name = "scope", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
 	    .offset = offsetof(ncfg_applied_dns_t, scope) },
+	{ .name = "tunnel", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_applied_dns_t, tunnel) },
+	{ .name = "alone", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_applied_dns_t, alone) },
 	{ .name = "policy", .kind = NCFG_F_STRUCT, .flags = NCFG_FF_REQUIRED,
 	    .type = &dns_policy_type, .offset = offsetof(ncfg_applied_dns_t, policy) }
 };

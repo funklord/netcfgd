@@ -337,6 +337,82 @@ static void a_device_the_kernel_has_not_answered_for_plans_nothing(void)
 	planfix_release(plan, document, observed);
 }
 
+/* The rule that sends everything without the tunnel's mark into it, against what
+ * a kernel reports of it: a mask nobody wrote. */
+#define RULE(body) "\"rules\":[{" body ",\"priority\":32765,\"family\":\"inet\"," \
+	"\"table\":51820,\"action\":\"lookup\",\"invert\":true"
+
+static int rule_stands(const char *wanted, const char *kernel)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan("", "", "", wanted, kernel, &document, &observed);
+	const int        stands = plan && planfix_count(plan, "rule.add") == 0u &&
+	    planfix_count(plan, "rule.del") == 0u;
+
+	planfix_release(plan, document, observed);
+	return stands;
+}
+
+static void a_mark_without_a_mask_is_one_of_all_ones(void)
+{
+	check(rule_stands("," RULE("\"id\":\"all\",\"fwmark\":51820") "}]",
+	    RULE("\"fwmark\":51820,\"fwmask\":4294967295") ",\"ownership\":\"ours\"}]"),
+	    "a rule by a mark stands, the kernel naming the mask nobody wrote");
+	check(!rule_stands("," RULE("\"id\":\"all\",\"fwmark\":51820") "}]",
+	    RULE("\"fwmark\":51820,\"fwmask\":255") ",\"ownership\":\"ours\"}]"),
+	    "and with another mask it is another rule");
+	check(rule_stands("," RULE("\"id\":\"all\",\"fwmark\":0,\"fwmask\":255") "}]",
+	    RULE("\"fwmask\":255") ",\"ownership\":\"ours\"}]"),
+	    "a mark of 0, which the kernel leaves out, stands");
+}
+
+/* A VPN switched off (0329): the kernel takes no route through a link that is
+ * down, so planning one is an error on every pass until it is on again. */
+static void a_tunnel_switched_off_has_no_route_to_add(void)
+{
+	static const char *const enabled[] = { "true", "false" };
+	int                      off;
+
+	for (off = 0; off < 2; off++) {
+		char             interface[256];
+		ncfg_document_t *document;
+		ncfg_observed_t *observed;
+		ncfg_plan_t     *plan;
+
+		(void)snprintf(interface, sizeof(interface), "{\"name\":\"wg0\",\"enabled\":%s,"
+		    "\"addressing\":[],\"routes\":[{\"destination\":\"10.9.0.0/24\"}]}", enabled[off]);
+		plan = planfix_plan(WG_DEVICE("\"peers\":[]"), interface, "", "",
+		    "\"links\":[" WG_LINK("\"listen_port\":51820,\"peers\":[]") "]", &document, &observed);
+		check(plan && planfix_count(plan, "route.add") == (off ? 0u : 1u),
+		    off ? "a tunnel switched off has none of its routes planned" :
+		        "a tunnel's route is planned");
+		planfix_release(plan, document, observed);
+	}
+}
+
+/* Nothing is sent into a tunnel before it has its peer: the question of what
+ * address the peer's name has would go there too, and never be answered. */
+static void a_route_waits_for_the_peers(void)
+{
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan = planfix_plan(WG_DEVICE("\"peers\":[{\"name\":\"p\",\"public_key\":\""
+	    PEER_ONE "\",\"endpoint\":\"vpn.example:51820\",\"allowed_ips\":[\"0.0.0.0/0\"]}]"),
+	    "{\"name\":\"wg0\",\"addressing\":[],\"routes\":[{\"destination\":\"default\"}]}", "", "",
+	    "\"links\":[" WG_LINK("\"listen_port\":51820,\"peers\":[]") "]", &document, &observed);
+	const ncfg_action_t *peers = plan ? planfix_action(plan, "wg.set_peers") : NULL;
+	const ncfg_action_t *route = plan ? planfix_action(plan, "route.add") : NULL;
+	int                  waits = 0;
+	size_t               at;
+
+	for (at = 0; peers && route && at < route->depends_count; at++) {
+		waits = waits || route->depends_on[at] == peers->id;
+	}
+	check(waits, "a route into a tunnel waits for the tunnel's peers");
+	planfix_release(plan, document, observed);
+}
+
 int main(void)
 {
 	an_edited_listen_port_is_corrected_and_can_be_put_back();
@@ -352,6 +428,9 @@ int main(void)
 	an_unanswered_preshared_question_replaces_nothing();
 	the_kernels_peer_order_is_not_a_difference();
 	a_device_the_kernel_has_not_answered_for_plans_nothing();
+	a_mark_without_a_mask_is_one_of_all_ones();
+	a_tunnel_switched_off_has_no_route_to_add();
+	a_route_waits_for_the_peers();
 
 	printf("plan_wireguard_test: %d checks, %d failed\n", checks, failures);
 	return failures == 0 ? 0 : 1;

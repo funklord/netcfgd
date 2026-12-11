@@ -65,14 +65,34 @@ static int same_number(ncfg_optint_t left, ncfg_optint_t right)
 	return left.has == right.has && (!left.has || left.value == right.value);
 }
 
+/*
+ * Whether two rules pick packets by the same mark.
+ *
+ * By what the kernel keeps and not by what was written: a mark with no mask is
+ * reported with one of all ones, and a mark of 0 not at all. Compared as
+ * written, a rule with a `fwmark` and no `fwmask` -- a VPN that takes everything
+ * -- was removed and put back on every pass, and what was sent meanwhile went
+ * out beside the tunnel (project.md 10.974).
+ */
+static int same_mark(ncfg_optint_t mark, ncfg_optint_t mask, ncfg_optint_t other_mark,
+    ncfg_optint_t other_mask)
+{
+	const long long one = mark.has ? (long long)mark.value : 0;
+	const long long other = other_mark.has ? (long long)other_mark.value : 0;
+	const long long all = 0xffffffffLL;
+
+	return one == other &&
+	    (mask.has ? (long long)mask.value : one ? all : 0) ==
+	    (other_mask.has ? (long long)other_mask.value : other ? all : 0);
+}
+
 /* Whether a desired rule and an observed one are the same rule. */
 static int same_rule(const ncfg_routing_rule_t *desired, const ncfg_observed_rule_t *observed)
 {
 	return same_address(desired->from, observed->from) &&
 	    same_address(desired->to, observed->to) &&
 	    same_text(desired->iif, observed->iif) && same_text(desired->oif, observed->oif) &&
-	    same_number(desired->fwmark, observed->fwmark) &&
-	    same_number(desired->fwmask, observed->fwmask) &&
+	    same_mark(desired->fwmark, desired->fwmask, observed->fwmark, observed->fwmask) &&
 	    desired->action == observed->action &&
 	    same_number(desired->suppress_prefixlength, observed->suppress_prefixlength) &&
 	    desired->l3mdev == observed->l3mdev && desired->invert == observed->invert &&

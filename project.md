@@ -7050,6 +7050,32 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.974 A VPN on a laptop that changes networks
+
+WireGuard taking everything, as a provider's file asks for, on 10.972's laptop:
+a `fwmark`, a default route in a table of its own and the two rules that send all
+but the marked packets there. It worked at the first try and not after it:
+
+- **The rule was removed and put back on every pass**, and what was sent meanwhile
+  went out beside the tunnel. The kernel reports a mask of all ones for a mark
+  written without one, and the two were compared as written.
+- **At boot it could wait for itself.** A provider's endpoint is a host name, which
+  nothing can look up before there is a network; by then the tunnel had its route
+  and its nameserver in place, so the question went into the tunnel it was for. It
+  came right only where the network's own nameserver is on its own subnet. Routes
+  wait for the peers, and the nameserver is not used before the kernel has them.
+- **Switched off, it left its nameserver first in the file**, five seconds for every
+  name, and its route failed on every pass. An interface held down (0329) has no
+  route planned and gives no nameserver.
+- **A cable's nameserver came before the VPN's**, in the order of the names `eth0`
+  and `wg0`. A tunnel's come first, as NetworkManager has it, and those of one with
+  a default route are the only ones, as `wg-quick` has it: musl asks every
+  nameserver in the file at once, and the others are beside the tunnel. Not for an
+  OpenVPN whose default route only its server names: its block has to say `default`.
+
+Not done: an endpoint whose address changes while the tunnel is up is not looked up
+again.
+
 ## 10.973 Changing networks, and netcfgd killed its own DHCP clients
 
 On 10.972's laptop, after some moves between two wifi networks: *terminated dhcpcd

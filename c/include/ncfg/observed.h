@@ -1338,6 +1338,8 @@ typedef struct {
  */
 typedef struct {
 	char             *scope; /* an interface name, or `globals` */
+	int               tunnel; /* `ncfg_dns_scope_t`'s, and its `alone` */
+	int               alone;
 	ncfg_dns_policy_t policy;
 } ncfg_applied_dns_t;
 
@@ -1763,6 +1765,13 @@ void ncfg_observed_forwards_free(ncfg_observed_forward_t *forwards, size_t count
 typedef struct {
 	const char              *name; /* an interface name, or `globals` */
 	const ncfg_dns_policy_t *policy;
+	/* A VPN's, whose nameservers are asked before any other interface's: they
+	 * know the names behind it, and the others say there are none such. By name
+	 * alone `eth0` came before `wg0` (project.md 10.974). */
+	int                      tunnel;
+	/* One that takes all traffic, and whose nameservers are then the only ones:
+	 * the others' are beside it, and musl asks every one in the file at once. */
+	int                      alone;
 } ncfg_dns_scope_t;
 
 /* ------------------------------------------------------------------------ *

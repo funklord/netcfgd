@@ -580,6 +580,8 @@ static int note_dns(ncfg_owned_state_t *owned, const ncfg_dns_scope_t *scopes, s
 				continue;
 			}
 			borrowed[borrowed_count].scope = (char *)(uintptr_t)scopes[at].name;
+			borrowed[borrowed_count].tunnel = scopes[at].tunnel;
+			borrowed[borrowed_count].alone = scopes[at].alone;
 			borrowed[borrowed_count].policy = *scopes[at].policy;
 			borrowed_count++;
 		}

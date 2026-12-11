@@ -96,7 +96,7 @@ static const char *intern(ncfg_dns_scopes_t *scopes, const char *text)
 }
 
 static int scopes_push(ncfg_dns_scopes_t *scopes, const char *name,
-    const ncfg_dns_policy_t *policy)
+    const ncfg_dns_policy_t *policy, int tunnel, int alone)
 {
 	ncfg_dns_scope_t *grown;
 	size_t            wanted;
@@ -115,6 +115,8 @@ static int scopes_push(ncfg_dns_scopes_t *scopes, const char *name,
 	}
 	scopes->items[scopes->count].name = name;
 	scopes->items[scopes->count].policy = policy;
+	scopes->items[scopes->count].tunnel = tunnel;
+	scopes->items[scopes->count].alone = alone;
 	scopes->count++;
 	return 1;
 }
@@ -122,6 +124,41 @@ static int scopes_push(ncfg_dns_scopes_t *scopes, const char *name,
 /* ------------------------------------------------------------------------ *
  * What a report contributes
  * ------------------------------------------------------------------------ */
+
+/* Whether all that goes nowhere else goes out by this interface, by its own
+ * routes. */
+static int takes_everything(const ncfg_interface_t *interface)
+{
+	size_t i;
+
+	for (i = 0; i < interface->route_count; i++) {
+		const char *to = interface->routes[i].destination;
+
+		if (to && (strcmp(to, "default") == 0 || strcmp(to, "0.0.0.0/0") == 0 ||
+		    strcmp(to, "::/0") == 0)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/*
+ * Whether this is a WireGuard device whose peers the kernel has not been given:
+ * one whose peer is named by a host name nobody could look up yet, as on every
+ * laptop at boot. Its nameservers are behind it, and in the file they are asked
+ * for the very name it waits for (project.md 10.974).
+ */
+static int no_peer_yet(const ncfg_device_t *device, const ncfg_observed_t *observed)
+{
+	const ncfg_observed_link_t *link;
+
+	if (!device || !observed || device->kind.kind != NCFG_KIND_WIREGUARD ||
+	    device->kind.wireguard.peer_count == 0u) {
+		return 0;
+	}
+	link = ncfg_observed_link(observed, device->name);
+	return !link || (link->wireguard && link->wireguard->peer_count == 0u);
+}
 
 /*
  * Whether this interface asked for what a report has to offer.
@@ -342,7 +379,7 @@ ncfg_dns_scopes_t *ncfg_dns_scopes_of(const ncfg_document_t *desired,
 		return NULL;
 	}
 	if (desired->globals.dns.mode.mode != NCFG_DNS_MODE_NONE) {
-		if (!scopes_push(scopes, NCFG_DNS_GLOBAL_SCOPE, &desired->globals.dns)) {
+		if (!scopes_push(scopes, NCFG_DNS_GLOBAL_SCOPE, &desired->globals.dns, 0, 0)) {
 			goto no_memory;
 		}
 	}
@@ -352,6 +389,7 @@ ncfg_dns_scopes_t *ncfg_dns_scopes_of(const ncfg_document_t *desired,
 		const ncfg_observed_report_t *report;
 		const ncfg_dns_policy_t      *policy;
 		int                           offers = 0;
+		int                           tunnel;
 
 		/*
 		 * An unmanaged device contributes no scope. `dns.apply` is host-wide,
@@ -359,6 +397,12 @@ ncfg_dns_scopes_t *ncfg_dns_scopes_of(const ncfg_document_t *desired,
 		 * not see it -- this is where it has to be asked.
 		 */
 		if (device && !device->managed) {
+			continue;
+		}
+		/* Nor does one held down: a VPN switched off has its nameservers
+		 * behind it, and left first in the file they cost every lookup the
+		 * five seconds it takes to go on to the next (project.md 10.974). */
+		if (!interface->enabled || no_peer_yet(device, observed)) {
 			continue;
 		}
 		report = claimed(interface) ? report_for(observed, interface->name) : NULL;
@@ -381,7 +425,10 @@ ncfg_dns_scopes_t *ncfg_dns_scopes_of(const ncfg_document_t *desired,
 		}
 		policy = build_scope(scopes, &desired->globals.dns.mode, interface->dns,
 		    offers ? report : NULL);
-		if (!policy || !scopes_push(scopes, interface->name, policy)) {
+		tunnel = device && (device->kind.kind == NCFG_KIND_WIREGUARD ||
+		    device->kind.kind == NCFG_KIND_OPENVPN || device->kind.kind == NCFG_KIND_XFRM);
+		if (!policy || !scopes_push(scopes, interface->name, policy, tunnel,
+		        tunnel && takes_everything(interface))) {
 			goto no_memory;
 		}
 	}

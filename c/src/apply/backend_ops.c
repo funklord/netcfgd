@@ -1301,6 +1301,8 @@ int ncfg_service_dns_apply(const ncfg_service_t *service, const char *scope,
 			return 0;
 		}
 		alone.name = scope;
+		alone.tunnel = 0;
+		alone.alone = 0;
 		alone.policy = policy;
 		scopes = &alone;
 		count = 1u;

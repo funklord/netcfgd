@@ -383,6 +383,95 @@ static void adopting_without_a_release_refuses_rather_than_leaking_quietly(void)
 	ncfg_plan_free(plan);
 }
 
+/* A VPN beside a cable (project.md 10.974): its nameservers are asked first,
+ * though `eth0` comes before `wg0`, and none of them while it is switched off. */
+static void a_vpn_is_asked_first_and_not_when_it_is_off(void)
+{
+	static const char *const enabled[] = { "true", "false" };
+	int                      off;
+
+	for (off = 0; off < 2; off++) {
+		char                    message[NCFG_ERROR_MAX] = "";
+		char                    interfaces[512];
+		ncfg_document_t        *document;
+		ncfg_dns_scopes_t      *scopes;
+		const ncfg_dns_scope_t *items;
+		ncfg_dns_flat_t         flat;
+		size_t                  count = 0;
+
+		(void)snprintf(interfaces, sizeof(interfaces),
+		    "{\"name\":\"eth0\",\"addressing\":[],\"dns\":{\"servers\":[{\"addr\":\"192.0.2.1\"}]}},"
+		    "{\"name\":\"wg0\",\"addressing\":[],\"enabled\":%s,"
+		    "\"dns\":{\"servers\":[{\"addr\":\"10.9.0.1\"}]}}", enabled[off]);
+		document = document_of(RESOLV_GLOBALS, ETH0_DEVICE ",{\"name\":\"wg0\",\"kind\":"
+		    "{\"kind\":\"wire_guard\",\"private_key\":{\"provider\":\"keyring\","
+		    "\"name\":\"wg\"},\"peers\":[]}}", interfaces);
+		scopes = ncfg_dns_scopes_of(document, NULL, message, sizeof(message));
+		items = ncfg_dns_scopes_items(scopes, &count);
+		if (!ncfg_dns_flatten(items, count, &flat, message, sizeof(message))) {
+			check(0, message);
+		} else if (off) {
+			check(flat.server_count >= 1u && strcmp(flat.servers[0]->addr, "192.0.2.1") == 0 &&
+			    scope_named(items, count, "wg0") == NULL,
+			    "and one switched off has none in the file");
+		} else {
+			check(flat.server_count >= 2u && strcmp(flat.servers[0]->addr, "10.9.0.1") == 0 &&
+			    strcmp(flat.servers[1]->addr, "192.0.2.1") == 0,
+			    "a VPN's nameserver is before the cable's");
+		}
+		ncfg_dns_flat_free(&flat);
+		ncfg_dns_scopes_free(scopes);
+		ncfg_document_free(document);
+	}
+}
+
+/* The same VPN taking everything: its nameserver is the only one, since the
+ * network's own is beside it -- but not before the kernel has its peer, whose name
+ * the network's own has to be asked for. */
+static void a_vpn_that_takes_everything_is_asked_alone(void)
+{
+	static const char *const peers[] = { "{\"public_key\":"
+	    "\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"allowed_ips\":[\"0.0.0.0/0\"]}", "" };
+	int                      waits;
+
+	for (waits = 0; waits < 2; waits++) {
+		char                    message[NCFG_ERROR_MAX] = "";
+		char                    links[512];
+		ncfg_document_t        *document = document_of(RESOLV_GLOBALS, ETH0_DEVICE
+		    ",{\"name\":\"wg0\",\"kind\":{\"kind\":\"wire_guard\",\"private_key\":"
+		    "{\"provider\":\"keyring\",\"name\":\"wg\"},\"peers\":[{\"name\":\"p\",\"public_key\":"
+		    "\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"endpoint\":\"vpn.example:51820\","
+		    "\"allowed_ips\":[\"0.0.0.0/0\"]}]}}",
+		    "{\"name\":\"eth0\",\"addressing\":[],\"dns\":{\"servers\":[{\"addr\":\"192.0.2.1\"}]}},"
+		    "{\"name\":\"wg0\",\"addressing\":[],\"routes\":[{\"destination\":\"default\"}],"
+		    "\"dns\":{\"servers\":[{\"addr\":\"10.9.0.1\"}]}}");
+		ncfg_observed_t        *observed;
+		ncfg_dns_scopes_t      *scopes;
+		const ncfg_dns_scope_t *items;
+		ncfg_dns_flat_t         flat;
+		size_t                  count = 0;
+
+		(void)snprintf(links, sizeof(links), "\"links\":[" PLANFIX_LINK("wg0",
+		    ",\"kind\":\"wireguard\",\"wireguard\":{\"listen_port\":1,\"peers\":[%s]}") "]",
+		    peers[waits]);
+		observed = planfix_observed(links);
+		scopes = ncfg_dns_scopes_of(document, observed, message, sizeof(message));
+		items = ncfg_dns_scopes_items(scopes, &count);
+		if (!observed || !ncfg_dns_flatten(items, count, &flat, message, sizeof(message))) {
+			check(0, message);
+		} else {
+			check(flat.server_count >= 1u && strcmp(flat.servers[0]->addr,
+			    waits ? "192.0.2.1" : "10.9.0.1") == 0 && (waits || flat.server_count == 1u),
+			    waits ? "and until it has its peer the network's own are asked" :
+			        "a VPN that takes everything has the only nameserver");
+			ncfg_dns_flat_free(&flat);
+		}
+		ncfg_dns_scopes_free(scopes);
+		ncfg_observed_free(observed);
+		ncfg_document_free(document);
+	}
+}
+
 int main(void)
 {
 	a_document_that_manages_no_dns_has_no_scopes();
@@ -392,6 +481,8 @@ int main(void)
 	an_unmanaged_device_contributes_nothing_to_the_daemon_either();
 	the_documents_servers_come_before_the_networks();
 	a_scope_borrows_where_it_did_not_have_to_merge();
+	a_vpn_is_asked_first_and_not_when_it_is_off();
+	a_vpn_that_takes_everything_is_asked_alone();
 
 	a_plan_names_fewer_scopes_than_a_machine_has();
 

@@ -360,6 +360,12 @@ void ncfg_plan_route(ncfg_builder_t *builder, const ncfg_interface_t *interface,
 		ncfg_plan_standby_warn(builder, interface->name);
 		return;
 	}
+	/* The kernel takes no route through a link that is down, and takes away
+	 * those there were: a VPN switched off (0329) failed at each of its routes
+	 * on every pass, for as long as it was off (project.md 10.974). */
+	if (!interface->enabled) {
+		return;
+	}
 	/*
 	 * A route down a cable that is not plugged in is a black hole, and a lower
 	 * metric would make the kernel prefer it over the wifi that works. So an
@@ -408,6 +414,17 @@ void ncfg_plan_route(ncfg_builder_t *builder, const ncfg_interface_t *interface,
 	up = ncfg_builder_link_up(builder, interface->name);
 	if (up != NCFG_PLAN_NO_ACTION) {
 		ncfg_plan_ids_push(builder->plan, &deps, up);
+	}
+	/* And for a WireGuard device's peers, where they are being set: without them
+	 * what is sent into it goes nowhere, the question among it of what address
+	 * the peer's own name has (project.md 10.974). */
+	for (i = 0; i < builder->plan->action_count; i++) {
+		const ncfg_action_t *action = &builder->plan->actions[i];
+
+		if (action->op.kind == NCFG_OP_WG_SET_PEERS &&
+		    text_equal(action->op.u.wg_peers.iface, interface->name)) {
+			ncfg_plan_ids_push(builder->plan, &deps, action->id);
+		}
 	}
 	/* Rule 4: a route whose next hop lies in an address's subnet waits for
 	 * that address. An onlink route is exempt, which is what onlink means. */

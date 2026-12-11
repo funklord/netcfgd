@@ -259,6 +259,34 @@ check "the rule is gone" "$(rule_count 1000)" "0"
 check "and the kernel's own rules are untouched" \
 	"$(rule_count 0)$(rule_count 32766)$(rule_count 32767)" "111"
 
+# What sends everything into a VPN but the VPN's own packets. The kernel says
+# what nobody wrote -- a mask of all ones for a mark without one -- and a rule
+# compared with that as written was put in anew on every pass (10.974).
+write_config <<'CONF'
+device probe0 {
+	kind   = "dummy"
+}
+interface probe0 {
+	config = "10.9.9.1/24"
+}
+rule "main" {
+	priority              = 32764
+	lookup                = 254
+	suppress_prefixlength = 0
+}
+rule "all" {
+	priority = 32765
+	fwmark   = 51820
+	invert   = true
+	lookup   = 51820
+}
+CONF
+apply "a rule by a mark with no mask"
+check "everything without the mark is looked up in the VPN's table" \
+	"$(rule_at 32765 | grep -c 'not from all fwmark 0xca6c lookup 51820' || true)" "1"
+check "and a second plan has nothing to do with it" \
+	"$("$ncfg" plan 2>&1 | grep -c 'rule\.' || true)" "0"
+
 echo
 if [ "$failures" -eq 0 ]; then
 	echo "rules.sh: all checks passed"

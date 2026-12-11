@@ -129,7 +129,7 @@ static void interface_scopes_come_before_globals(void)
 	ncfg_dns_server_t  eth0_servers[] = { { 0 } };
 	ncfg_dns_policy_t  global;
 	ncfg_dns_policy_t  eth0;
-	ncfg_dns_scope_t   scopes[2];
+	ncfg_dns_scope_t   scopes[2] = { { 0 } };
 	ncfg_dns_flat_t    flat;
 	char               message[NCFG_ERROR_MAX];
 
@@ -162,7 +162,7 @@ static void duplicates_keep_their_first_position(void)
 	ncfg_dns_server_t two_servers[2];
 	ncfg_dns_policy_t one;
 	ncfg_dns_policy_t two;
-	ncfg_dns_scope_t  scopes[2];
+	ncfg_dns_scope_t  scopes[2] = { { 0 } };
 	ncfg_dns_flat_t   flat;
 	char              message[NCFG_ERROR_MAX];
 
@@ -195,7 +195,7 @@ static void beyond_three_servers_the_rest_are_commented(void)
 {
 	ncfg_dns_server_t many[4];
 	ncfg_dns_policy_t policy;
-	ncfg_dns_scope_t  scope;
+	ncfg_dns_scope_t  scope = { 0 };
 	ncfg_dns_flat_t   flat;
 	char              message[NCFG_ERROR_MAX];
 	char             *text;
@@ -280,7 +280,7 @@ static void the_forwarders_route_rather_than_flatten(void)
 	ncfg_dns_server_t     servers[1];
 	ncfg_routing_domain_t domains[2];
 	ncfg_dns_policy_t     policy;
-	ncfg_dns_scope_t      scope;
+	ncfg_dns_scope_t      scope = { 0 };
 	char                  message[NCFG_ERROR_MAX];
 	char                 *text;
 
@@ -597,7 +597,7 @@ static void a_delivery_with_no_target_writes_nothing(void)
 {
 	ncfg_dns_server_t  servers[1];
 	ncfg_dns_policy_t  policy;
-	ncfg_dns_scope_t   scope;
+	ncfg_dns_scope_t   scope = { 0 };
 	ncfg_dns_targets_t targets;
 	char               message[NCFG_ERROR_MAX];
 
@@ -622,7 +622,7 @@ static void scopes_that_disagree_about_the_mode_are_refused(void)
 {
 	ncfg_dns_policy_t  one;
 	ncfg_dns_policy_t  two;
-	ncfg_dns_scope_t   scopes[2];
+	ncfg_dns_scope_t   scopes[2] = { { 0 } };
 	ncfg_dns_targets_t targets;
 	char               message[NCFG_ERROR_MAX];
 
@@ -654,7 +654,7 @@ static void scopes_that_disagree_about_the_mode_are_refused(void)
 static void the_none_mode_touches_nothing(const char *base)
 {
 	ncfg_dns_policy_t  policy;
-	ncfg_dns_scope_t   scope;
+	ncfg_dns_scope_t   scope = { 0 };
 	ncfg_dns_targets_t targets;
 	char               message[NCFG_ERROR_MAX];
 	char               recorded[1024];
@@ -688,7 +688,7 @@ static void a_delivery_writes_the_file_and_the_record(const char *base)
 	ncfg_dns_server_t     servers[1];
 	ncfg_routing_domain_t domains[1];
 	ncfg_dns_policy_t     policy;
-	ncfg_dns_scope_t      scope;
+	ncfg_dns_scope_t      scope = { 0 };
 	ncfg_dns_targets_t    targets;
 	char                  run[512];
 	char                  resolv[1024];
@@ -770,7 +770,7 @@ static void a_staging_write_that_fails_leaves_nothing_behind(const char *base)
 {
 	ncfg_dns_server_t  servers[1];
 	ncfg_dns_policy_t  policy;
-	ncfg_dns_scope_t   scope;
+	ncfg_dns_scope_t   scope = { 0 };
 	ncfg_dns_targets_t targets;
 	struct rlimit      was;
 	struct rlimit      tiny;
@@ -847,7 +847,7 @@ static void a_staging_write_that_fails_leaves_nothing_behind(const char *base)
 static void a_forwarder_with_no_directory_is_refused(const char *base)
 {
 	ncfg_dns_policy_t  policy;
-	ncfg_dns_scope_t   scope;
+	ncfg_dns_scope_t   scope = { 0 };
 	ncfg_dns_targets_t targets;
 	char               absent[512];
 	char               message[NCFG_ERROR_MAX];
@@ -970,7 +970,7 @@ static void a_servers_port_and_name_reach_the_forwarders(void)
 {
 	ncfg_dns_server_t servers[2];
 	ncfg_dns_policy_t policy;
-	ncfg_dns_scope_t  scope;
+	ncfg_dns_scope_t  scope = { 0 };
 	char              message[NCFG_ERROR_MAX];
 	char             *text;
 
@@ -1022,7 +1022,7 @@ static void resolved_is_told_the_port_the_name_tls_and_dnssec(const char *base)
 {
 	ncfg_dns_server_t  servers[2];
 	ncfg_dns_policy_t  policy;
-	ncfg_dns_scope_t   scope;
+	ncfg_dns_scope_t   scope = { 0 };
 	ncfg_dns_targets_t targets;
 	char               run[512];
 	char               stub[1024];
@@ -1126,7 +1126,7 @@ static void resolved_is_told_the_port_the_name_tls_and_dnssec(const char *base)
 	 * `lo`, written and reloaded only when it changes, and taken back --
 	 * removed and resolved restarted -- when no globals scope is left. */
 	{
-		ncfg_dns_scope_t  both[2];
+		ncfg_dns_scope_t  both[2] = { { 0 } };
 		ncfg_dns_policy_t globals = policy_of(servers, 1u, NULL, 0u);
 		char             *text;
 

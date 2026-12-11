@@ -52,6 +52,8 @@ static char *expected_text(const ncfg_observed_t *observed, char *err, size_t er
 	}
 	for (at = 0u; at < observed->dns_count; at++) {
 		scopes[at].name = observed->dns[at].scope;
+		scopes[at].tunnel = observed->dns[at].tunnel;
+		scopes[at].alone = observed->dns[at].alone;
 		scopes[at].policy = &observed->dns[at].policy;
 	}
 	if (!ncfg_dns_flatten(scopes, observed->dns_count, &flat, err, err_size)) {

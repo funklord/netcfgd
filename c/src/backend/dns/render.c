@@ -89,8 +89,8 @@ static int is_global(const ncfg_dns_scope_t *scope)
 }
 
 /* Fold one scope into the flat answer, first occurrence winning. */
-static int absorb(ncfg_dns_flat_t *flat, const ncfg_dns_scope_t *scope, size_t *server_capacity,
-    size_t *search_capacity, size_t *option_capacity)
+static int absorb(ncfg_dns_flat_t *flat, const ncfg_dns_scope_t *scope, int with_servers,
+    size_t *server_capacity, size_t *search_capacity, size_t *option_capacity)
 {
 	const ncfg_dns_policy_t *policy = scope->policy;
 	size_t                   at;
@@ -98,7 +98,7 @@ static int absorb(ncfg_dns_flat_t *flat, const ncfg_dns_scope_t *scope, size_t *
 	if (!policy) {
 		return 1;
 	}
-	for (at = 0u; at < policy->server_count; at++) {
+	for (at = 0u; with_servers && at < policy->server_count; at++) {
 		if (!holds_server(flat, &policy->servers[at]) &&
 		    !push((const void ***)&flat->servers, &flat->server_count, server_capacity,
 		    &policy->servers[at])) {
@@ -129,6 +129,8 @@ int ncfg_dns_flatten(const ncfg_dns_scope_t *scopes, size_t count, ncfg_dns_flat
 	size_t search_capacity = 0;
 	size_t option_capacity = 0;
 	size_t at;
+	int    pass;
+	int    alone = 0;
 
 	if (!out) {
 		ncfg_error_set(err, err_size, "the dns scopes were flattened with nowhere to put the "
@@ -137,24 +139,24 @@ int ncfg_dns_flatten(const ncfg_dns_scope_t *scopes, size_t count, ncfg_dns_flat
 	}
 	memset(out, 0, sizeof(*out));
 
-	/* **Interfaces first, globals last**: a specific answer should be consulted
-	 * before the fallback, and a flat resolver's only notion of "specific" is
-	 * "earlier in the list". Two passes rather than a sort, because the order
-	 * within each group is the caller's and must not move. */
+	/* **Tunnels first, then interfaces, globals last**: a specific answer should
+	 * be consulted before the fallback, and a flat resolver's only notion of
+	 * "specific" is "earlier in the list". Passes rather than a sort, because the
+	 * order within each group is the caller's and must not move. */
 	for (at = 0u; at < count; at++) {
-		if (!is_global(&scopes[at]) &&
-		    !absorb(out, &scopes[at], &server_capacity, &search_capacity, &option_capacity)) {
-			ncfg_dns_flat_free(out);
-			ncfg_error_set(err, err_size, "out of memory flattening the dns scopes");
-			return 0;
-		}
+		alone = alone || (scopes[at].alone && scopes[at].policy &&
+		    scopes[at].policy->server_count != 0u);
 	}
-	for (at = 0u; at < count; at++) {
-		if (is_global(&scopes[at]) &&
-		    !absorb(out, &scopes[at], &server_capacity, &search_capacity, &option_capacity)) {
-			ncfg_dns_flat_free(out);
-			ncfg_error_set(err, err_size, "out of memory flattening the dns scopes");
-			return 0;
+	for (pass = 0; pass < 3; pass++) {
+		for (at = 0u; at < count; at++) {
+			const int group = is_global(&scopes[at]) ? 2 : scopes[at].tunnel ? 0 : 1;
+
+			if (group == pass && !absorb(out, &scopes[at], !alone || scopes[at].alone, &server_capacity,
+			        &search_capacity, &option_capacity)) {
+				ncfg_dns_flat_free(out);
+				ncfg_error_set(err, err_size, "out of memory flattening the dns scopes");
+				return 0;
+			}
 		}
 	}
 	return 1;
