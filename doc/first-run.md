@@ -6,7 +6,7 @@ One command, on a Debian or Devuan machine that gets its network from
 ifupdown, ConnMan, NetworkManager or systemd-networkd now:
 
 ```
-sudo apt install ./netcfgd_0.1_amd64.deb
+sudo apt install ./netcfgd_0.10_amd64.deb
 ```
 
 With no configuration in `/etc/netcfgd`, it writes one from what the machine
@@ -56,6 +56,29 @@ ncfg status --at nas              # by the name it calls itself
 
 It comes in on UDP port 48090. A firewall you loaded yourself has to let that in;
 `ncfg pair` names the firewall and the line to add.
+
+**A third machine** is brought into the same estate rather than joined by you
+again. Take a new code from a machine that is in it, and on the new one:
+
+```
+sudo ncfg pair open
+sudo ncfg pair join FZI1:...      # this one as root: the machine joins, not you
+```
+
+From then on every machine is in `ncfg --at` and in the window's list, within a
+minute or two. Look first, then change:
+
+```
+ncfg plan --at backup             # what it would do now
+ncfg config list --at backup      # the files it has
+ncfg config get interface-eth1 --at backup > eth1.conf
+ncfg config put interface-eth1 --replace --at backup < eth1.conf
+```
+
+**A change that cuts the other machine off undoes itself.** It is kept once that
+machine has heard from yours after it, which is a moment; if it has not within a
+minute, it puts back what it had, and `ncfg` says so. `--at estate` changes every
+machine at once, each undoing its own.
 
 **A laptop on wifi** is the one case the package does not take over by itself,
 because the passphrase is nothing it can read: it says so, and the rest of this

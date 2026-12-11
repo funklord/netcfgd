@@ -22,6 +22,10 @@ find_package( TDE )
 tde_setup_architecture_flags( )
 tde_setup_largefiles( )
 
+# What About says: the VERSION file, the one place the version is stated.
+file( STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION" NETCFGD_VERSION LIMIT_COUNT 1 )
+add_definitions( "-DNETCFGD_VERSION_TEXT=\"${NETCFGD_VERSION}\"" )
+
 # The C client library, which is what makes this cheap: nothing here
 # reimplements the socket protocol.
 set( NCFG_CLIENT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../client"

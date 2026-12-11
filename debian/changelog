@@ -1,3 +1,13 @@
+netcfgd (0.10) unstable; urgency=medium
+
+  * Several machines are set up from one: `ncfg --at` and the window read and
+    change another host's network, and a change that cuts that host off is
+    undone by it within a minute.
+  * Installing on a running machine drafts its configuration from what runs,
+    and puts back what ran before when that loses the network.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 11 Dec 2026 00:51:08 +0100
+
 netcfgd (0.1) unstable; urgency=medium
 
   * Package with debhelper. The version comes from the VERSION file at the

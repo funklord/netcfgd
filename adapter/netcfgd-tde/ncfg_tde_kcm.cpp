@@ -81,7 +81,7 @@ ncfg_tde_kcm::ncfg_tde_kcm( TQWidget *parent, const char *name, const TQStringLi
 
 	top->addStretch(1);
 
-	setAboutData(new TDEAboutData("kcm_netcfgd", I18N_NOOP("netcfgd"), "0.1"));
+	setAboutData(new TDEAboutData("kcm_netcfgd", I18N_NOOP("netcfgd"), NETCFGD_VERSION_TEXT));
 	load();
 }
 

@@ -79,7 +79,7 @@ private:
 int main( int argc, char **argv )
 {
 	TDEAboutData about("netcfgd-tde-tray", I18N_NOOP("netcfgd"),
-	                   "0.1", description, TDEAboutData::License_GPL_V2);
+	                   NETCFGD_VERSION_TEXT, description, TDEAboutData::License_GPL_V2);
 
 	TDECmdLineArgs::init(argc, argv, &about);
 	KUniqueApplication::addCmdLineOptions();

@@ -34,7 +34,8 @@ program=$1
 architecture=$2
 out=$3
 here=$(cd "$(dirname "$0")/.." && pwd)
-version=$(cat "$here/VERSION")
+# A later build of a release, 0.10-001, has no hyphen here.
+version=$(sed 's/-/_p/' "$here/VERSION")
 apk=${APK:-}
 
 if [ -z "$apk" ] || [ ! -x "$apk" ]; then

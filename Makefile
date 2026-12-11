@@ -638,6 +638,7 @@ tde-container:
 		-v "$$PWD:/src:ro" $(TDE_IMAGE) sh -c '\
 		set -e; mkdir -p /tmp/w/adapter; \
 		cp -r /src/client /tmp/w/client; \
+		cp /src/VERSION /tmp/w/VERSION; \
 		cp -r /src/adapter/netcfgd-tde /tmp/w/adapter/netcfgd-tde; \
 		rm -rf /tmp/w/adapter/netcfgd-tde/build; \
 		rm -f /tmp/w/client/ncfg_client.o /tmp/w/client/ncfg_json.o \
@@ -728,24 +729,18 @@ install-procd:
 # written a line, and this project's whole shape is that it says what it will
 # do before doing it.
 #
-# The version is the crate's, plus enough of the git history to sort: a package
-# built from a later commit must upgrade one built from an earlier, or an
-# evaluation cannot install twice.
+# The version is VERSION's, raised in the commit a package to be installed is
+# built from; `git log -- VERSION` says which commit that was.
 PKG_NAME    ?= netcfgd
-# The one place the version is stated; Cargo.toml and debian/changelog
-# are checked against it by `make version-check`.
+# The one place the version is stated; debian/changelog is checked against it
+# by `make version-check`.
 VERSION     ?= $(shell cat VERSION)
 GIT_COUNT   := $(shell git rev-list --count HEAD 2>/dev/null || echo 0)
-GIT_SHA     := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
-# Two spellings of one version, because the two formats disagree about what a
-# pre-release looks like. Debian takes `~`, which sorts *before* the release it
-# is heading for, and accepts the commit hash. Alpine's grammar takes neither:
-# a version is digits and dots with a `_git` suffix, so the hash cannot go in
-# it. Both increase with the commit count, which is what an evaluator needs --
-# a package built from a later commit must upgrade one built from an earlier.
-# Alpine keeps the git suffix: its packages are built from a snapshot
-# tarball rather than a release, and the count distinguishes them.
-APK_VERSION ?= $(VERSION)_git$(GIT_COUNT)
+# `0.10` is a release and `0.10-001` a later build of it, which Debian takes as
+# they stand. Alpine's grammar and OpenWrt's have no hyphen: a build is
+# `0.10_p001` there. Alpine keeps the git suffix: its packages are built from a
+# snapshot tarball rather than a release, and the count distinguishes them.
+APK_VERSION ?= $(subst -,_p,$(VERSION))_git$(GIT_COUNT)
 # Not committed anywhere: a maintainer field belongs to whoever built the
 # package, and a name baked into a template is wrong for everybody else.
 MAINTAINER  ?= $(shell git config user.name 2>/dev/null || echo netcfgd) <$(shell git config user.email 2>/dev/null || echo netcfgd@localhost)>
@@ -913,7 +908,7 @@ deb: version-check
 	fi; \
 	[ $$fail -eq 0 ] || exit 1; \
 	echo "deb: $$seen packages, $$checked with a postinst, none enables, starts or stops anything"
-	@ls -1 $(DIST)/*.deb
+	@ls -1 $(DIST)/netcfgd*_$(VERSION)_*.deb
 
 # VERSION is the source; debian/changelog is held to it.
 version-check:
@@ -1076,7 +1071,7 @@ installed-diff:
 	found=0; changed=0; \
 	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/ncfg-installed.XXXXXX"); \
 	trap 'rm -rf "$$tmp"' EXIT INT TERM; \
-	for deb in $(DIST)/*.deb; do \
+	for deb in $(DIST)/netcfgd*_$(VERSION)_*.deb; do \
 		[ -e "$$deb" ] || { echo "installed-diff: no packages; run make deb first"; exit 1; }; \
 		case "$$deb" in *-dbgsym_*) continue ;; esac; \
 		rm -rf "$$tmp/x"; mkdir -p "$$tmp/x"; \
@@ -3033,8 +3028,8 @@ openwrt-apk: $(APK)
 	@$(MAKE) --no-print-directory -C c netcfgd-static
 	@mkdir -p build
 	@APK=$(APK) sh tool/openwrt_apk.sh c/netcfgd-static $(OPENWRT_ARCH) \
-		build/netcfgd-$$(cat VERSION)-$(OPENWRT_ARCH).apk
-	@echo "openwrt-apk: build/netcfgd-$$(cat VERSION)-$(OPENWRT_ARCH).apk"
+		build/netcfgd-$$(sed 's/-/_p/' VERSION)-$(OPENWRT_ARCH).apk
+	@echo "openwrt-apk: build/netcfgd-$$(sed 's/-/_p/' VERSION)-$(OPENWRT_ARCH).apk"
 
 hull-openwrt:
 	@$(MAKE) --no-print-directory -C c netcfgd-static
