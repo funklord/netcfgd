@@ -1654,6 +1654,8 @@ static int start(const options_t *options)
 	ncfg_main_watchers_init(&watchers);
 
 	loop.probes = ncfg_probes_new(err, sizeof(err));
+	/* Started on one tick and read on a later one (10.984). */
+	ncfg_probes_wait(loop.probes, 0);
 	loop.sims = ncfg_sims_new(err, sizeof(err));
 	loop.wg_endpoints = ncfg_wg_endpoints_new();
 	/* fuzznetd's own default socket for this user, or NCFG_FUZZNET_SOCKET

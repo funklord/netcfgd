@@ -9,11 +9,16 @@
  * next.
  *
  * WHAT THIS FILE SPAWNS, AND WHAT STOPS IT
- *   One child per due probe, in its own process group, with a deadline taken
- *   from `CLOCK_MONOTONIC` before the fork. There is no loop that spawns, no
- *   recursion and no path that leaves a process behind: at the deadline the
- *   whole *group* gets `SIGTERM`, then `SIGKILL` after a grace period, and the
- *   child is reaped before this returns. The group and not the child, because
+ *   One child per due probe, never a second while the first runs, in its own
+ *   process group, with a deadline taken from `CLOCK_MONOTONIC` at the fork.
+ *   There is no loop that spawns, no recursion and no path that leaves a
+ *   process behind: at the deadline the whole *group* gets `SIGTERM`, then
+ *   `SIGKILL` after a grace period, and the child is reaped. **Not necessarily
+ *   before this returns** (10.984): the daemon starts a probe on one tick and
+ *   reads it on a later one, so a child lives in its tally between ticks, and
+ *   is ended and reaped when its answer is read, at its deadline, or when its
+ *   tally goes -- a probe removed from the document, or the set freed. The
+ *   group and not the child, because
  *   a probe is usually a script and the `curl` it started is a grandchild --
  *   signalling only the shell leaves the grandchild running and reparented to
  *   init, with the daemon no longer waiting for work that is still happening.
@@ -109,6 +114,20 @@ typedef struct {
 	int            set_aside;
 	/* What the program last said, or why it was set aside. Owned. */
 	char          *detail;
+	/*
+	 * A run started and not yet answered (10.984): `child` is 0 for none, and
+	 * nothing below it means anything then. The daemon starts a probe on one
+	 * tick and reads it on a later one, because waiting for it held the loop
+	 * for the probe's whole timeout -- exactly when the uplink is dead.
+	 */
+	pid_t          child;
+	int            said_fd;
+	int            reading;
+	int64_t        deadline; /* monotonic milliseconds */
+	int64_t        timeout;  /* seconds, for the sentence */
+	char          *command;  /* owned, for the sentence */
+	size_t         held;
+	char           window[STDERR_KEEP];
 } tally_t;
 
 struct ncfg_probes {
@@ -119,6 +138,9 @@ struct ncfg_probes {
 	size_t               capacity;
 	ncfg_probes_clock_fn clock;
 	void                *clock_context;
+	/* How long a tick waits for a run: negative for to the end, which is
+	 * every caller but the daemon's loop; see `ncfg_probes_wait`. */
+	int                  wait_ms;
 };
 
 /* What one run of a probe did. */
@@ -228,8 +250,15 @@ static int wants_dhcp(const ncfg_interface_t *interface)
  * The tallies
  * ------------------------------------------------------------------------ */
 
+static void end_it(pid_t child);
+
 static void tally_release(tally_t *tally)
 {
+	if (tally->child > 0) {
+		(void)close(tally->said_fd);
+		end_it(tally->child);
+	}
+	free(tally->command);
 	free(tally->name);
 	free(tally->detail);
 	memset(tally, 0, sizeof(*tally));
@@ -599,19 +628,12 @@ static void end_it(pid_t child)
  * black hole does not exit, and a runner that waited would stop asking about
  * every other interface too.
  */
-static void run(const ncfg_probe_policy_t *policy, outcome_t *out)
+static int start(tally_t *tally, const ncfg_probe_policy_t *policy, outcome_t *out)
 {
-	char  **argv;
-	int     said[2];
-	pid_t   child;
-	int64_t deadline;
-	char    window[STDERR_KEEP];
-	size_t  held = 0;
-	int     reading = 1;
-	int     status = 0;
-	int     exec_errno = 0;
-	int     ended = 0;
-	unsigned round;
+	char **argv;
+	int    said[2];
+	pid_t  child;
+	int    exec_errno = 0;
 
 	out->ok = 0;
 	out->started = 0;
@@ -621,12 +643,12 @@ static void run(const ncfg_probe_policy_t *policy, outcome_t *out)
 	if (!argv) {
 		out->detail = sentence("cannot run %s: there was no memory to build its "
 		    "arguments", policy->command);
-		return;
+		return 0;
 	}
 	if (pipe(said) != 0) {
 		free(argv);
 		out->detail = sentence("cannot run %s: %s", policy->command, strerror(errno));
-		return;
+		return 0;
 	}
 	/*
 	 * The read end is non-blocking, because the drain happens in the same loop
@@ -641,7 +663,7 @@ static void run(const ncfg_probe_policy_t *policy, outcome_t *out)
 		(void)close(said[1]);
 		free(argv);
 		out->detail = sentence("cannot run %s: %s", policy->command, strerror(errno));
-		return;
+		return 0;
 	}
 
 	/*
@@ -658,57 +680,82 @@ static void run(const ncfg_probe_policy_t *policy, outcome_t *out)
 		(void)close(said[0]);
 		out->detail = sentence("cannot run %s: %s", policy->command,
 		    exec_errno ? strerror(exec_errno) : "the process could not be started");
-		return;
+		return 0;
 	}
-	out->started = 1;
+	free(tally->command);
+	tally->command = duplicate(policy->command);
+	tally->child = child;
+	tally->said_fd = said[0];
+	tally->reading = 1;
+	tally->held = 0;
+	tally->timeout = ncfg_probe_timeout(policy);
+	tally->deadline = monotonic_milliseconds() +
+	    (tally->timeout > 0 ? tally->timeout * 1000 : 0);
+	return 1;
+}
 
-	deadline = monotonic_milliseconds() +
-	    (ncfg_probe_timeout(policy) > 0 ? ncfg_probe_timeout(policy) * 1000 : 0);
+/*
+ * What a started run said, waiting at most `wait_ms` for it (negative: to the
+ * end). 0 while it is still going; 1 with `out` filled and the child reaped --
+ * its answer, or a failure once its deadline passed.
+ */
+static int collect(tally_t *tally, int wait_ms, outcome_t *out)
+{
+	int64_t  until = monotonic_milliseconds() + (wait_ms > 0 ? wait_ms : 0);
+	int      status = 0;
+	unsigned round;
+
+	out->ok = 0;
+	out->started = 1;
+	out->detail = NULL;
 	for (;;) {
 		pid_t answered;
 
-		if (reading && drain(said[0], window, &held) == DRAIN_DONE) {
-			reading = 0;
+		if (tally->reading && drain(tally->said_fd, tally->window, &tally->held) ==
+		    DRAIN_DONE) {
+			tally->reading = 0;
 		}
-		answered = waitpid(child, &status, WNOHANG);
-		if (answered == child) {
-			ended = 1;
+		answered = waitpid(tally->child, &status, WNOHANG);
+		if (answered == tally->child) {
 			break;
 		}
 		if (answered < 0 && errno != EINTR) {
-			(void)close(said[0]);
+			(void)close(tally->said_fd);
+			tally->child = 0;
 			out->detail = sentence("cannot wait for the probe: %s", strerror(errno));
-			return;
+			return 1;
 		}
-		if (monotonic_milliseconds() >= deadline) {
-			break;
+		if (monotonic_milliseconds() >= tally->deadline) {
+			end_it(tally->child);
+			(void)close(tally->said_fd);
+			tally->child = 0;
+			/*
+			 * A hanging probe is a failing link rather than a broken script:
+			 * it started, so it is answering, just not in time. Timing out
+			 * for ever must not set it aside -- that is exactly the black
+			 * hole 0119 is about.
+			 */
+			out->detail = sentence("no answer within %llds, so it was killed",
+			    (long long)tally->timeout);
+			return 1;
+		}
+		if (wait_ms >= 0 && monotonic_milliseconds() >= until) {
+			return 0;
 		}
 		rest(POLL_MILLISECONDS);
 	}
 
-	if (!ended) {
-		end_it(child);
-		(void)close(said[0]);
-		/*
-		 * A hanging probe is a failing link rather than a broken script: it
-		 * started, so it is answering, just not in time. Timing out for ever
-		 * must not set it aside -- that is exactly the black hole 0119 is
-		 * about.
-		 */
-		out->detail = sentence("no answer within %llds, so it was killed",
-		    (long long)ncfg_probe_timeout(policy));
-		return;
-	}
-
 	/* Whatever was still in the pipe when it exited, bounded. */
-	for (round = 0; reading && round < (unsigned)FINAL_DRAINS; round++) {
-		if (drain(said[0], window, &held) != DRAIN_MORE) {
+	for (round = 0; tally->reading && round < (unsigned)FINAL_DRAINS; round++) {
+		if (drain(tally->said_fd, tally->window, &tally->held) != DRAIN_MORE) {
 			break;
 		}
 	}
-	(void)close(said[0]);
+	(void)close(tally->said_fd);
+	tally->child = 0;
 	out->ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
-	out->detail = trim_detail(window, held);
+	out->detail = trim_detail(tally->window, tally->held);
+	return 1;
 }
 
 /* ------------------------------------------------------------------------ *
@@ -721,8 +768,17 @@ ncfg_probes_t *ncfg_probes_new(char *err, size_t err_size)
 
 	if (!probes) {
 		ncfg_error_set(err, err_size, "there was no memory for the probe verdicts");
+		return NULL;
 	}
+	probes->wait_ms = -1;
 	return probes;
+}
+
+void ncfg_probes_wait(ncfg_probes_t *probes, int wait_ms)
+{
+	if (probes) {
+		probes->wait_ms = wait_ms;
+	}
 }
 
 void ncfg_probes_free(ncfg_probes_t *probes)
@@ -792,6 +848,102 @@ static int forget_the_unconfigured(ncfg_probes_t *probes, const ncfg_document_t 
 	return dropped;
 }
 
+/*
+ * One answer counted into its tally, and whether the verdict moved. The
+ * answer's detail becomes the tally's.
+ */
+static int account(tally_t *tally, const ncfg_probe_policy_t *policy, outcome_t *outcome,
+    int64_t now)
+{
+	int moved = 0;
+	/*
+	 * A dwell suppresses the *change*, not the running: the program keeps
+	 * being asked, so the counts stay current and the moment the dwell
+	 * expires the verdict reflects what has been happening rather than one
+	 * stale result.
+	 */
+	int held = tally->settled_set && now < tally->settled_until;
+
+	free(tally->detail);
+	tally->detail = outcome->detail;
+	outcome->detail = NULL;
+
+	/*
+	 * **A program that cannot be started says nothing about the link.**
+	 * Counted apart, and after enough of them the probe is set aside and
+	 * its verdict cleared rather than left at false: withholding an
+	 * interface's routes for ever because of a typo in `command` is how a
+	 * probe takes a machine off the network and keeps it there. The verdict
+	 * going absent means "nobody asked", which is what a probe that never
+	 * ran amounts to -- and it is loud rather than quiet, which is the half
+	 * the original concern was really about.
+	 */
+	if (!outcome->started) {
+		tally->start_failures = one_more(tally->start_failures);
+		if (tally->start_failures >= (uint32_t)NCFG_PROBE_START_FAILURES_BEFORE_SET_ASIDE) {
+			char *why = sentence("set aside after %lu attempts: %s",
+			    (unsigned long)tally->start_failures,
+			    tally->detail ? tally->detail : "it could not be started");
+
+			tally->set_aside = 1;
+			if (why) {
+				free(tally->detail);
+				tally->detail = why;
+			}
+			if (tally->verdict.has) {
+				tally->verdict.has = 0;
+				tally->verdict.value = 0;
+				moved = 1;
+			}
+		}
+		return moved;
+	}
+	tally->start_failures = 0;
+
+	/*
+	 * Counted as consecutive runs in one direction: a success resets the
+	 * failure run and the other way about. Hysteresis is the whole feature,
+	 * and a tally that let them accumulate independently would flip on a
+	 * link that alternated.
+	 */
+	if (outcome->ok) {
+		tally->failures = 0;
+		tally->successes = one_more(tally->successes);
+		if (!held && (int64_t)tally->successes >= ncfg_probe_up_after(policy) &&
+		    !already(tally, 1)) {
+			tally->verdict.has = 1;
+			tally->verdict.value = 1;
+			dwell(tally, policy, now);
+			moved = 1;
+		}
+	} else {
+		tally->successes = 0;
+		tally->failures = one_more(tally->failures);
+		if (!held && (int64_t)tally->failures >= ncfg_probe_down_after(policy) &&
+		    !already(tally, 0)) {
+			tally->verdict.has = 1;
+			tally->verdict.value = 0;
+			dwell(tally, policy, now);
+			moved = 1;
+		}
+	}
+	return moved;
+}
+
+/* The policy an interface's probe runs under now, or NULL where none does. */
+static const ncfg_probe_policy_t *policy_of(const ncfg_document_t *desired, const char *name)
+{
+	size_t i;
+
+	for (i = 0; i < desired->interface_count; i++) {
+		if (desired->interfaces[i].probe && desired->interfaces[i].name &&
+		    strcmp(desired->interfaces[i].name, name) == 0) {
+			return desired->interfaces[i].probe;
+		}
+	}
+	return NULL;
+}
+
 int ncfg_probes_run_due(ncfg_probes_t *probes, const ncfg_document_t *desired,
     const ncfg_observed_t *observed, int *changed, char *err, size_t err_size)
 {
@@ -812,12 +964,12 @@ int ncfg_probes_run_due(ncfg_probes_t *probes, const ncfg_document_t *desired,
 	}
 
 	now = scheduled_now(probes);
+	/* First every probe that is due is started, or answered at once. */
 	for (i = 0; i < desired->interface_count; i++) {
 		const ncfg_interface_t    *interface = &desired->interfaces[i];
 		const ncfg_probe_policy_t *policy = interface->probe;
 		tally_t                   *tally;
 		outcome_t                  outcome;
-		int                        held;
 
 		if (!policy || !interface->name) {
 			continue;
@@ -825,6 +977,10 @@ int ncfg_probes_run_due(ncfg_probes_t *probes, const ncfg_document_t *desired,
 		tally = tally_for(probes, interface->name, err, err_size);
 		if (!tally) {
 			return 0;
+		}
+		/* One run at a time: the last is still being answered. */
+		if (tally->child > 0) {
+			continue;
 		}
 		if (tally->due_set && now < tally->due) {
 			continue;
@@ -840,13 +996,6 @@ int ncfg_probes_run_due(ncfg_probes_t *probes, const ncfg_document_t *desired,
 		if (tally->set_aside) {
 			continue;
 		}
-		/*
-		 * A dwell suppresses the *change*, not the running: the program keeps
-		 * being asked, so the counts stay current and the moment the dwell
-		 * expires the verdict reflects what has been happening rather than one
-		 * stale result.
-		 */
-		held = tally->settled_set && now < tally->settled_until;
 
 		/*
 		 * **The precondition, and only where there is a lease to want** (0191).
@@ -866,72 +1015,33 @@ int ncfg_probes_run_due(ncfg_probes_t *probes, const ncfg_document_t *desired,
 			outcome.started = 1;
 			outcome.detail = duplicate("no DHCP lease on this interface, so the "
 			    "probe was not run: a client has installed no route here");
-		} else {
-			run(policy, &outcome);
-		}
-		free(tally->detail);
-		tally->detail = outcome.detail;
-
-		/*
-		 * **A program that cannot be started says nothing about the link.**
-		 * Counted apart, and after enough of them the probe is set aside and
-		 * its verdict cleared rather than left at false: withholding an
-		 * interface's routes for ever because of a typo in `command` is how a
-		 * probe takes a machine off the network and keeps it there. The verdict
-		 * going absent means "nobody asked", which is what a probe that never
-		 * ran amounts to -- and it is loud rather than quiet, which is the half
-		 * the original concern was really about.
-		 */
-		if (!outcome.started) {
-			tally->start_failures = one_more(tally->start_failures);
-			if (tally->start_failures >=
-			    (uint32_t)NCFG_PROBE_START_FAILURES_BEFORE_SET_ASIDE) {
-				char *why = sentence("set aside after %lu attempts: %s",
-				    (unsigned long)tally->start_failures,
-				    tally->detail ? tally->detail : "it could not be started");
-
-				tally->set_aside = 1;
-				if (why) {
-					free(tally->detail);
-					tally->detail = why;
-				}
-				if (tally->verdict.has) {
-					tally->verdict.has = 0;
-					tally->verdict.value = 0;
-					moved = 1;
-				}
-			}
+			moved |= account(tally, policy, &outcome, now);
 			continue;
 		}
-		tally->start_failures = 0;
-
-		/*
-		 * Counted as consecutive runs in one direction: a success resets the
-		 * failure run and the other way about. Hysteresis is the whole feature,
-		 * and a tally that let them accumulate independently would flip on a
-		 * link that alternated.
-		 */
-		if (outcome.ok) {
-			tally->failures = 0;
-			tally->successes = one_more(tally->successes);
-			if (!held && (int64_t)tally->successes >= ncfg_probe_up_after(policy) &&
-			    !already(tally, 1)) {
-				tally->verdict.has = 1;
-				tally->verdict.value = 1;
-				dwell(tally, policy, now);
-				moved = 1;
-			}
-		} else {
-			tally->successes = 0;
-			tally->failures = one_more(tally->failures);
-			if (!held && (int64_t)tally->failures >= ncfg_probe_down_after(policy) &&
-			    !already(tally, 0)) {
-				tally->verdict.has = 1;
-				tally->verdict.value = 0;
-				dwell(tally, policy, now);
-				moved = 1;
-			}
+		if (!start(tally, policy, &outcome)) {
+			moved |= account(tally, policy, &outcome, now);
 		}
+	}
+
+	/*
+	 * Then every run still going -- this tick's and earlier ones' -- is read,
+	 * waiting as long as `ncfg_probes_wait` allows: nothing in the daemon's
+	 * loop, so a probe against a dead uplink costs the loop nothing (10.984).
+	 */
+	for (i = 0; i < probes->count; i++) {
+		tally_t                   *tally = &probes->at[i];
+		const ncfg_probe_policy_t *policy;
+		outcome_t                  outcome;
+
+		if (tally->child <= 0 || !collect(tally, probes->wait_ms, &outcome)) {
+			continue;
+		}
+		policy = policy_of(desired, tally->name);
+		if (!policy) {
+			free(outcome.detail);
+			continue;
+		}
+		moved |= account(tally, policy, &outcome, now);
 	}
 
 	if (forget_the_unconfigured(probes, desired)) {

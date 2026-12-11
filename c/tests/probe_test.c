@@ -567,6 +567,94 @@ static void a_probe_that_hangs_is_killed_along_with_what_it_started(const char *
 	(void)unlink(marker);
 }
 
+/* ----------------------------------------------- the loop does not wait */
+
+static int64_t real_milliseconds(void)
+{
+	struct timespec now;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+/*
+ * **The daemon's loop asks a probe and does not wait for it** (10.984): a
+ * probe exists for a dead uplink, and waiting for it held the loop for its
+ * whole timeout exactly then. The answer is read on a later tick.
+ */
+static void a_probe_the_loop_does_not_wait_for_is_read_later(const char *base)
+{
+	char             path[512];
+	ncfg_document_t *document;
+	ncfg_probes_t   *probes = probes_new();
+	int64_t          began;
+	int              rounds = 0;
+	struct timespec  pause;
+
+	ncfg_probes_wait(probes, 0);
+	document = with_probe(script(base, "slow.sh", "#!/bin/sh\nsleep 1\nexit 0\n", path,
+	    sizeof(path)), 5, 0, NULL);
+	began = real_milliseconds();
+	(void)tick(probes, document, NULL);
+	check(real_milliseconds() - began < 500, "a tick does not wait for the probe it started");
+	check(verdict_is(probes, "eth0", -1), "  and there is no verdict yet");
+	pause.tv_sec = 0;
+	pause.tv_nsec = 100L * 1000L * 1000L;
+	while (verdict_is(probes, "eth0", -1) && rounds < 50) {
+		(void)nanosleep(&pause, NULL);
+		(void)tick(probes, document, NULL);
+		rounds++;
+	}
+	check(verdict_is(probes, "eth0", 1), "  a later tick reads its answer");
+	ncfg_probes_free(probes);
+	ncfg_document_free(document);
+}
+
+/* And one that hangs is still killed at its timeout, with no tick waiting
+ * for it, and nothing it started outlives the set it belonged to. */
+static void a_hanging_probe_the_loop_does_not_wait_for_is_killed(const char *base)
+{
+	char             path[512];
+	char             marker[512];
+	char             body[1024];
+	ncfg_document_t *document;
+	ncfg_probes_t   *probes = probes_new();
+	int64_t          began;
+	int64_t          slowest = 0;
+	const char      *said;
+	struct timespec  pause;
+
+	ncfg_probes_wait(probes, 0);
+	(void)testdir_in(base, "outlived", marker, sizeof(marker));
+	(void)snprintf(body, sizeof(body), "#!/bin/sh\n( sleep 3; touch %s ) &\nwait\n",
+	    marker);
+	document = with_probe(script(base, "hangs-later.sh", body, path, sizeof(path)), 1, 0,
+	    NULL);
+	pause.tv_sec = 0;
+	pause.tv_nsec = 100L * 1000L * 1000L;
+	began = real_milliseconds();
+	while (!verdict_is(probes, "eth0", 0) && real_milliseconds() - began < 4000) {
+		int64_t one = real_milliseconds();
+
+		(void)tick(probes, document, NULL);
+		if (real_milliseconds() - one > slowest) {
+			slowest = real_milliseconds() - one;
+		}
+		(void)nanosleep(&pause, NULL);
+	}
+	check(slowest < 500, "no tick waits for a probe that hangs");
+	said = ncfg_probes_detail(probes, "eth0");
+	check(verdict_is(probes, "eth0", 0) && said && strstr(said, "no answer within 1s"),
+	    "  and it is killed at its timeout, a failing link");
+	ncfg_probes_free(probes);
+	pause.tv_sec = 3;
+	pause.tv_nsec = 500L * 1000L * 1000L;
+	(void)nanosleep(&pause, NULL);
+	check(!testdir_exists(marker), "  and what it started went with it");
+	ncfg_document_free(document);
+	(void)unlink(marker);
+}
+
 /* ----------------------------------------------------------- setting aside */
 
 /*
@@ -953,6 +1041,8 @@ int main(void)
 	the_detail_is_the_last_non_empty_line_and_its_tail(base);
 	a_probe_that_says_a_great_deal_is_still_heard_out(base);
 	a_probe_that_hangs_is_killed_along_with_what_it_started(base);
+	a_probe_the_loop_does_not_wait_for_is_read_later(base);
+	a_hanging_probe_the_loop_does_not_wait_for_is_killed(base);
 
 	a_probe_that_cannot_run_is_set_aside_with_a_reason(base);
 

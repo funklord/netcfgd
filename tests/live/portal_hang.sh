@@ -1,5 +1,6 @@
 #!/bin/sh
-# A captive-portal check that hangs does not hold the daemon (10.983).
+# A captive-portal check that hangs does not hold the daemon (10.983), and
+# neither does an uplink probe that hangs (10.984).
 #
 #     unshare -rn sh tests/live/portal_hang.sh
 #
@@ -11,6 +12,10 @@
 # ten seconds at a time. Now the probe is started on one tick and read on a
 # later one, so the daemon answers throughout -- and still says, a tick late,
 # that the network could not be checked.
+#
+# Beside it, an uplink probe (0119) that never answers, `sleep 30` under a
+# four-second timeout every second: the daemon waited out each one, which is
+# a probe doing its job on a dead uplink. Started and read later now too.
 #
 # HOW IT STOPS: one daemon, killed by pid in the trap; twenty rounds of one
 # `ncfg status` under `timeout 3` and a second's sleep.
@@ -56,6 +61,12 @@ device portal0 {
 }
 interface portal0 {
 	config = "10.3.3.1/24"
+	probe {
+		command  = "/bin/sleep"
+		args     = ["30"]
+		interval = 1
+		timeout  = 4
+	}
 }
 CONF
 
@@ -78,6 +89,7 @@ daemon=$!
 rounds=0
 slow=0
 worst=0
+probing=0
 while [ "$rounds" -lt 20 ]; do
 	rounds=$((rounds + 1))
 	started=$(date +%s%N)
@@ -85,15 +97,19 @@ while [ "$rounds" -lt 20 ]; do
 	took=$(( ($(date +%s%N) - started) / 1000000 ))
 	[ "$took" -gt "$worst" ] && worst=$took
 	[ "$took" -gt 2000 ] && slow=$((slow + 1))
+	# The probe's own program, a child of the daemon, running meanwhile.
+	ps -o comm= --ppid "$daemon" 2>/dev/null | grep -qx sleep && probing=$((probing + 1))
 	sleep 1
 done
 
-check "the daemon answers within two seconds while the portal check hangs" \
+check "the daemon answers within two seconds while the portal check and a probe hang" \
 	"$slow slow, worst ${worst} ms" "0 slow, worst ${worst} ms"
 check "  and says the network could not be checked" \
 	"$(grep -c 'could not be checked' "$work/daemon.log" | sed 's/^[1-9][0-9]*$/said/')" said
-check "  leaving no helper behind it but the one still pending" \
-	"$(ps -o pid= --ppid "$daemon" 2>/dev/null | wc -l | awk '{ print ($1 <= 1) ? "yes" : "no, " $1 }')" yes
+check "  while the uplink probe was seen running" \
+	"$([ "$probing" -gt 0 ] && echo yes || echo no)" yes
+check "  leaving no helper behind but the two still pending" \
+	"$(ps -o pid= --ppid "$daemon" 2>/dev/null | wc -l | awk '{ print ($1 <= 2) ? "yes" : "no, " $1 }')" yes
 
 echo
 if [ "$failures" -eq 0 ]; then

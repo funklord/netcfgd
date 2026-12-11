@@ -7050,6 +7050,30 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.984 An uplink probe that hangs no longer holds the daemon
+
+The same lens a third time: an uplink probe (0119, opt-in) ran its program and
+waited for it, up to its timeout -- five seconds by default, every interval of
+every probed interface. A probe exists for the uplink that is dead, which is
+exactly when it waits out its timeout, so a router whose uplink failed spent a
+sixth of its time not answering. Measured with `sleep 30` under a four-second
+timeout every second: ten `ncfg status` calls in twenty took more than two
+seconds.
+
+**The daemon starts a probe on one tick and reads it on a later one**
+(`ncfg_probes_wait(probes, 0)`; `probe.c` split into `start`, `collect` and
+`account`). A run in progress lives in its tally and blocks a second; it is
+ended and reaped when its answer is read, at its deadline, or when its tally
+goes. The verdict arithmetic is unchanged and runs when the answer arrives. Every
+other caller still waits, the default, so the probe suite's other cases
+kept their meaning untouched; two new ones run with no wait -- a slow probe read
+on a later tick, and a hanging one killed at its timeout with no tick waiting
+and nothing it started outliving it -- and both fail with `collect` made to wait.
+
+`tests/live/portal_hang.sh` runs the hanging probe beside the hanging portal
+check: twenty of twenty answered within two seconds, with the probe's program
+seen running; with the daemon waiting for probes again, ten were slow.
+
 ## 10.983 A captive-portal check that hangs no longer holds the daemon
 
 The lens of 10.981 -- something in the daemon's loop that waits on the network --

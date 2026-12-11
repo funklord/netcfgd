@@ -1200,6 +1200,14 @@ void ncfg_probes_free(ncfg_probes_t *probes);
 void ncfg_probes_clock(ncfg_probes_t *probes, ncfg_probes_clock_fn clock, void *context);
 
 /*
+ * How long `ncfg_probes_run_due` waits for a probe it started: negative, the
+ * default, to the probe's end -- its timeout at most -- and 0 not at all, the
+ * run read on a later call. The daemon's loop sets 0 (10.984): a probe exists
+ * for a dead uplink, and waiting for it held the loop for its whole timeout.
+ */
+void ncfg_probes_wait(ncfg_probes_t *probes, int wait_ms);
+
+/*
  * Run whatever is due, and say whether any verdict changed.
  *
  * `*changed` is what the caller needs, because it is the only reason to
