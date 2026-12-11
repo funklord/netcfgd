@@ -470,6 +470,13 @@ check "and the count of attempts the supplicant reported" \
 # lasts its full ten seconds. While it is out, an unrelated request has to come
 # back promptly -- promptly meaning "not queued behind ten seconds", which is
 # what a two-second bound tests without being flaky on a loaded machine.
+#
+# **Three of them**, because `ncfg wifi scan` asks again, twice at most, when a
+# scan did not finish (10.972: a 6 GHz sweep outlasts the daemon's wait, and
+# asking again joins it). With one silent scan the second ask was answered
+# fresh, and these checks failed against a product doing what 10.972 meant.
+send 'SILENT_NEXT_SCAN'
+send 'SILENT_NEXT_SCAN'
 send 'SILENT_NEXT_SCAN'
 sleep 1
 "$build/ncfg" wifi scan wlan0 > "$work/slow_scan" 2>&1 &
@@ -489,6 +496,14 @@ check "and the silent scan gives up and says the results are stale" \
 	"$(grep -c 'previous scan' "$work/slow_scan" || true)" 1
 check "and says it was the deadline rather than a refusal" \
 	"$(grep -c 'did not finish within 10s' "$work/slow_scan" || true)" 1
+
+# And the half 10.972 is for: a scan that did not finish once is asked again,
+# and the second answer, which came, is what is shown -- fresh, unlabelled.
+send 'SILENT_NEXT_SCAN'
+sleep 1
+"$build/ncfg" wifi scan wlan0 > "$work/once_slow_scan" 2>&1 || true
+check "a scan silent once is asked again and shown fresh" \
+	"$(grep -c 'previous scan' "$work/once_slow_scan" || true) $(grep -c 'HomeFiber' "$work/once_slow_scan" || true)" "0 1"
 
 if [ "$failures" -eq 0 ]; then
 	echo "wifi_trouble.sh: all checks passed"

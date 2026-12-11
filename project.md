@@ -7052,6 +7052,20 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.987 wifi_trouble.sh tested a scan the CLI no longer gives up on
+
+`wifi_trouble.sh` failed two checks, from 10.972 on: a scan the fake answers
+with nothing was to come back labelled as the previous scan's results, and came
+back fresh. Traced with the daemon's ask path instrumented: the silent scan did
+time out and its stale answer reached the client whole -- and then `ncfg wifi
+scan` asked again, as 10.972 made it (twice at most, to join a 6 GHz sweep still
+under way), and the second scan, not silent, answered. The product was doing what
+10.972 meant; the test held the premise from before it.
+
+So the test makes all three asks silent, and the stale label is checked where it
+now belongs, after the last; and a new check takes the half 10.972 is for -- one
+silent scan, asked again and shown fresh. Nothing changed in netcfgd.
+
 ## 10.986 Two more places that recorded a fallback nothing had reached
 
 The lens 10.985 gives -- a record written on a condition that also holds when
