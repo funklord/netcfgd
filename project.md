@@ -2,9 +2,9 @@
 
 **Status: a proof of concept, substantially built, thoroughly checked, and still not proven.** Milestones M1 through M9 are worked, with the state of each in §7 and what to pick up next in §10. The design is what is under test, and **§10's *What would prove it* is the bar** — until those are met, this is a system that works everywhere it has been run and has not been run in the places that matter.
 
-**Deferred is not broken, and this is the distinction to read the document with.** Size, language and multiple client implementations are all *refinements that come after the concept proves itself*, not promises being missed now. Reading a deferred measurement as a contradiction produces work nobody wanted: the 2.3 MB install against §10.2's sub-megabyte router figure is a measurement not yet taken on a target nobody has built for, and `size-budget.txt` is deliberately a **ratchet against drift** rather than a tier goal ([0024](doc/decision/0024-one-binary-and-what-a-megabyte-would-actually-cost.md), [0104](doc/decision/0104-the-four-megabytes-belonged-to-a-tier-that-was-dropped.md)).
+**Deferred is not broken, and this is the distinction to read the document with.** Size and multiple client implementations are both *refinements that come after the concept proves itself*, not promises being missed now. Reading a deferred measurement as a contradiction produces work nobody wanted: the 2.3 MB install against §10.2's sub-megabyte router figure is a measurement not yet taken on a target nobody has built for, and `size-budget.txt` is deliberately a **ratchet against drift** rather than a tier goal ([0024](doc/decision/0024-one-binary-and-what-a-megabyte-would-actually-cost.md), [0104](doc/decision/0104-the-four-megabytes-belonged-to-a-tier-that-was-dropped.md)).
 
-**A proof of concept is not licence for bad code, and here the structure is half of what is being proven.** The concept is a config-driven reconcile loop; the *claim* is that it can be built with a frozen model, no mandatory dependencies, `forbid(unsafe_code)` outside one audited crate, and gates that catch their own blind spots. Code written carelessly now does not prove that claim, it hides it — and poorly written code is not something a later pass repairs cheaply. **Everything in `code-style.md` and §9 applies at full strength.** What a proof of concept relaxes is *scope and measurement*, never craft.
+**A proof of concept is not licence for bad code, and here the structure is half of what is being proven.** The concept is a config-driven reconcile loop; the *claim* is that it can be built in C with a frozen model, no mandatory dependencies, every parser fuzzed and the suite run under ASan and UBSan, and gates that catch their own blind spots. C refuses nothing at compile time that Rust's `forbid(unsafe_code)` once did, so what the language does not check has to be checked by something that runs (constraint 4). Code written carelessly now does not prove that claim, it hides it — and poorly written code is not something a later pass repairs cheaply. **Everything in `code-style.md` and §9 applies at full strength.** What a proof of concept relaxes is *scope and measurement*, never craft.
 
 This document is the working brief; `netcfgd-design.md` is the reference design and holds all rationale. Where the two disagree, this document wins for *what to build*, the design doc wins for *why*.
 
@@ -24,32 +24,15 @@ This document is the working brief; `netcfgd-design.md` is the reference design 
 
 **Handing a device away:** `device X { managed = false }` stops netcfgd operating on it and changes nothing; adding `on_unmanage = "clear"` removes everything netcfgd owns first, credentials included ([0035](doc/decision/0035-managed-false-means-it.md), [0037](doc/decision/0037-clear-then-unmanage.md)).
 
-**Names:** project and daemon `netcfgd`; CLI `ncfg`; TUI is `ncfg tui` (a subcommand, not a separate binary); adapters `netcfgd-nm` and `netcfgd-restconf`; build tiers `netcfgd-embedded` / `netcfgd-full` (nano dropped, [0021](doc/decision/0021-no-nano-tier.md)); hook env prefix `NCFG_`. Language: **Rust**.
+**Names:** project and daemon `netcfgd`; CLI `ncfg`; TUI is `ncfg tui` (a subcommand, not a separate binary); adapters `netcfgd-nm` and `netcfgd-restconf`; build tiers `netcfgd-embedded` / `netcfgd-full` (nano dropped, [0021](doc/decision/0021-no-nano-tier.md)); hook env prefix `NCFG_`. Language: **C11**, the GUIs C++17 on Qt Widgets. netcfgd was first written in Rust; the C port replaced it, and the Rust was deleted on 2026-11-09 ([0317](doc/decision/0317-the-rust-is-retired.md)). Decision records older than that still speak of crates and cargo: what they decided about networking stands, their Rust is history.
 
 ---
 
 ## 0. Do this first: reserve the names
 
-Verified free on 2026-07-28: `netcfgd` and `ncfg` on both crates.io and GitHub. Crate names are **first-come and unreclaimable** — yanking removes a version, it does not free the name. Reserve before any public mention.
+Verified free on 2026-07-28: `netcfgd` and `ncfg` on GitHub, and on crates.io while netcfgd was Rust. Reserve before any public mention: create the org (or user repo) `netcfgd` and the repo `netcfgd` on GitHub. The crates.io names stopped mattering with [0317](doc/decision/0317-the-rust-is-retired.md): nothing of netcfgd is published there, and no crate is wanted.
 
-```bash
-# 1. GitHub: create org (or user repo) `netcfgd`, repo `netcfgd`.
-
-# 2. crates.io: publish minimal placeholders.
-#    Requires a verified email on crates.io and `cargo login`.
-cargo new --lib ncfg && cd ncfg
-# Cargo.toml must have: description, license, repository, readme
-#   description = "Reserved for the netcfgd network configuration tool (CLI). Not yet released."
-#   license = "MIT OR Apache-2.0"
-#   repository = "https://github.com/netcfgd/netcfgd"
-cargo publish
-cd .. && cargo new --lib netcfgd && cd netcfgd   # same treatment
-cargo publish
-```
-
-Also cheap and worth taking while you are there: `netcfgd-nm`, `netcfgd-restconf`, `netcfgd-model`. Publishing a placeholder for a project you are actually starting is accepted practice on crates.io; publishing names you have no intent to use is not, so keep the list short and the descriptions honest.
-
-Note the crate name and the installed binary name need not match — if anything is ever contested, the binary can still be `/usr/bin/ncfg` while the crate is `netcfgd-cli`.
+The package names are Debian's and Alpine's (`netcfgd`, `netcfgd-gui`, `netcfgd-nm`), and the installed CLI is `/usr/bin/ncfg` whatever a package is called.
 
 ---
 
@@ -60,9 +43,10 @@ Note the crate name and the installed binary name need not match — if anything
 
    **One file sits in `/etc/netcfgd` that no feature created**, since 2026-08-20: `netcfgd.conf.example`, installed by `make install` and by the packages. It is netifrc's `net.example` shape — every feature, commented, in the directory being configured — and it is there for the machine this constraint is written for, which has no network and therefore no way to look anything up. The constraint is about *capability*: a directory that appears because a feature exists tells the reader netcfgd might be doing something, and this file cannot, because netcfgd never reads it. The loader takes `netcfgd.conf` by exact name and `conf.d/*.conf` by extension, and it is neither — asserted in `crates/netcfgd-compile/tests/example.rs` rather than left as a property somebody remembers. The footprint gate is unaffected either way: it runs against `tests/footprint/etc`, not against an install.
 3. **Core has no mandatory dependencies** beyond libc and the kernel. No D-Bus, no glib, no polkit, no systemd. Adapters carry their own dependencies in their own packages.
-4. **`#![forbid(unsafe_code)]` everywhere except `netcfgd-sys`**, which is the sole audited exception and carries its own fuzz targets and review bar.
+4. **Netlink is reached through `c/src/sys/` alone, and what C cannot refuse is checked by running it.** This was `#![forbid(unsafe_code)]` everywhere except one audited crate, `netcfgd-sys` ([0012](doc/decision/0012-one-audited-crate-not-one-protocol.md)), until the Rust went ([0317](doc/decision/0317-the-rust-is-retired.md)). What it bounded was *audit surface*: one place where syscalls and pointer arithmetic live, reviewed to one bar. **In C that is a property, not a guarantee**: nothing refuses to build a pointer error in any file, so state the property and do not claim the guarantee.
 
-   **This is the one constraint written in a language rather than in a property, and the language is not settled.** The copyright holder has said netcfgd may be rewritten in C or C++ at some point, so constraint 4 is the only one of the nine that a rewrite would have to restate rather than carry across. What it is really bounding is *audit surface* -- one place where syscalls and pointer arithmetic live, one thing to review to that bar, one fuzz target set, one Makefile gate that reads "everything except this one name" ([0012](doc/decision/0012-one-audited-crate-not-one-protocol.md)). That property is expressible in C: one directory, and a gate naming which translation units may call into the kernel. What is *not* expressible is the guarantee -- `forbid(unsafe_code)` is checked by the compiler and refuses to build, while a directory convention is checked by whoever is looking. **State the property when restating it, and do not claim the guarantee.** Only three decision records lean on it as load-bearing (0012, 0027, [0133](doc/decision/0133-reuse-was-never-the-question-the-form-of-reuse-was.md)); 35 of 160 mention Rust at all (re-counted 2026-09-06 with `grep -rl 'Rust\|rust\b' doc/decision/`), and the rest are about networking and would survive a rewrite untouched. **The transition, if it is attempted, is planned in [doc/c-transition.md](doc/c-transition.md) and nowhere else** -- deliberately a separate file rather than a section here, on the holder's instruction, so that abandoning it is one deletion rather than an unpicking. It carries the measurement that decides the question: serde is 508,084 bytes, 18.3% of the installed binary, of which the JSON library itself is 28,688 and the rest is generated codecs -- so the cheap experiment is to replace those codecs *in Rust* and re-measure before writing any C.
+   **What holds today.** Netlink, generic netlink, ethtool, nftables, the radio and the tunnel device are reached through `c/src/sys/`. Fifteen parsers of outside input have a fuzz target each (`FUZZ_TARGETS` in `c/Makefile`), and `make c-test` replays their committed corpora; `make c-san` runs the suite under ASan and UBSan and `make c-32` as 32-bit code, both by hand. **What does not hold:** the boundary is a convention with no gate. Measured 2026-12-12: every netlink socket is opened in `sys/`, but eleven files outside it open sockets of their own -- Unix and UDP ones for the daemon's server, the node, the client and the supplicant, dhcpcd and OpenVPN control channels, and in rescue a raw ICMP socket and an `AF_PACKET` one -- and a program is `exec`ed from ten, none of them in `sys/`. A gate naming which translation units may open a socket or `exec` is open work, beside the five properties 0317 left without one (10.759).
+
 5. **The desired-state document never contains secret material.** Only `SecretRef` indirections. This is invariant across local files, `/run` state, and any future wire transmission.
 6. **The one-way rule.** No change to the model, config language or socket API may be justified *solely* by an adapter's needs (NM, RESTCONF/YANG, or anything else). If an adapter wants a concept, it must independently be something a local user would want in their own config file.
 
