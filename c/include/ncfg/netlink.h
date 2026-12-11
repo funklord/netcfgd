@@ -801,8 +801,9 @@ typedef struct {
 	int            has_index;
 	/* Output interface index. */
 	uint32_t       index;
-	/* `AF_UNSPEC` for a default route. */
+	/* `AF_UNSPEC` for a default route, whose family only `family` then says. */
 	ncfg_wire_ip_t destination;
+	uint8_t        family;
 	uint8_t        dst_len;
 	ncfg_wire_ip_t gateway;
 	int            has_metric;

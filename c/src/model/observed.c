@@ -908,7 +908,9 @@ static const ncfg_field_t observed_route_fields[] = {
 	{ .name = "ownership", .kind = NCFG_F_ENUM, .flags = NCFG_FF_REQUIRED,
 	    .choices = &ownership_set, .offset = offsetof(ncfg_observed_route_t, ownership) },
 	{ .name = "origin", .kind = NCFG_F_OPT_ENUM, .choices = &origin_set,
-	    .offset = offsetof(ncfg_observed_route_t, origin) }
+	    .offset = offsetof(ncfg_observed_route_t, origin) },
+	{ .name = "family", .kind = NCFG_F_OPT_ENUM, .choices = &rule_family_set,
+	    .offset = offsetof(ncfg_observed_route_t, family) }
 };
 static const ncfg_type_t observed_route_type = TYPE("observed route", observed_route_fields);
 

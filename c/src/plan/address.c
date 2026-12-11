@@ -116,6 +116,30 @@ int ncfg_plan_address_equal(const char *left, const char *right)
 }
 
 /*
+ * Whether two destinations are one. A default is written `default`, `0.0.0.0/0`
+ * or `::/0` and reported as `default` in both families, so it is compared by
+ * family: by what was written, what was reported, or the gateway. As text, `::/0`
+ * was added on every pass and one family's stood for the other's (10.975).
+ */
+static int same_destination(const ncfg_route_t *desired, const ncfg_observed_route_t *observed)
+{
+	const char *to = desired->destination ? desired->destination : "";
+	const char *seen = observed->destination ? observed->destination : "";
+	const int   six = strcmp(to, "::/0") == 0;
+	int         seen_six;
+
+	if (strcmp(to, "default") != 0 && strcmp(to, "0.0.0.0/0") != 0 && !six) {
+		return strcmp(to, seen) == 0;
+	}
+	seen_six = strcmp(seen, "::/0") == 0 || (observed->family.has &&
+	    observed->family.value == NCFG_RULE_FAMILY_INET6) ||
+	    (observed->via && strchr(observed->via, ':'));
+	return (strcmp(seen, "default") == 0 || strcmp(seen, "0.0.0.0/0") == 0 ||
+	    strcmp(seen, "::/0") == 0) &&
+	    seen_six == (six || (desired->via && strchr(desired->via, ':')));
+}
+
+/*
  * Whether a desired route is the one the kernel already holds.
  *
  * The table defaults on both sides, because a document that says nothing and a
@@ -129,7 +153,7 @@ int ncfg_plan_route_matches(const ncfg_route_t *desired, const ncfg_observed_rou
 	int64_t observed_table = observed->table.has ? observed->table.value :
 	    NCFG_ROUTE_MAIN_TABLE;
 
-	return text_equal(desired->destination, observed->destination) &&
+	return same_destination(desired, observed) &&
 	    text_equal(desired->via, observed->via) && desired_table == observed_table &&
 	    text_equal(desired->src, observed->src) &&
 	    (!desired->metric.has ||
@@ -542,7 +566,9 @@ static void teardown_routes(ncfg_builder_t *builder)
 			continue;
 		}
 		memset(&model, 0, sizeof(model));
-		model.destination = seen->destination;
+		/* By the family it has, or what goes is the other's. */
+		model.destination = seen->family.has && !seen->via ? (char *)(uintptr_t)"::/0" :
+		    seen->destination;
 		model.via = seen->via;
 		model.metric = seen->metric;
 		model.table = seen->table;

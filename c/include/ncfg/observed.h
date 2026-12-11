@@ -833,6 +833,9 @@ typedef struct {
 	ncfg_optint_t proto; /* `rtm_protocol` */
 	int           ownership; /* ncfg_ownership_t */
 	ncfg_optint_t origin;    /* ncfg_origin_t where `has` */
+	/* Where nothing else says it: an IPv6 `default`, which the kernel reports
+	 * as it does an IPv4 one. ncfg_rule_family_t where `has`. */
+	ncfg_optint_t family;
 } ncfg_observed_route_t;
 
 /*

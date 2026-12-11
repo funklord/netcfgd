@@ -413,6 +413,40 @@ static void a_route_waits_for_the_peers(void)
 	planfix_release(plan, document, observed);
 }
 
+/* Everything in both families, against the kernel's one word for both. */
+static void each_familys_default_is_its_own(void)
+{
+#define SEEN(more) "{\"interface\":\"wg0\",\"destination\":\"default\",\"table\":7,\"proto\":110," \
+	"\"ownership\":\"ours\",\"origin\":\"static\"" more "}"
+	static const struct {
+		const char *routes;
+		size_t      adds;
+		const char *says;
+	} cases[] = {
+		{ SEEN("") "," SEEN(",\"family\":\"inet6\""), 0u, "both there, neither is added again" },
+		{ SEEN(""), 1u, "IPv4's does not stand for IPv6's" },
+		{ SEEN(",\"family\":\"inet6\""), 1u, "nor IPv6's for IPv4's" },
+	};
+	size_t at;
+
+	for (at = 0; at < sizeof(cases) / sizeof(cases[0]); at++) {
+		char             observation[1024];
+		ncfg_document_t *document;
+		ncfg_observed_t *observed;
+		ncfg_plan_t     *plan;
+
+		(void)snprintf(observation, sizeof(observation), "\"links\":["
+		    WG_LINK("\"listen_port\":51820,\"peers\":[]") "],\"routes\":[%s]", cases[at].routes);
+		plan = planfix_plan(WG_DEVICE("\"peers\":[]"), "{\"name\":\"wg0\",\"addressing\":[],"
+		    "\"routes\":[{\"destination\":\"default\",\"table\":7},"
+		    "{\"destination\":\"::/0\",\"table\":7}]}", "", "", observation, &document, &observed);
+		check(plan && planfix_count(plan, "route.add") == cases[at].adds &&
+		    planfix_count(plan, "route.del") == 0u, cases[at].says);
+		planfix_release(plan, document, observed);
+	}
+#undef SEEN
+}
+
 int main(void)
 {
 	an_edited_listen_port_is_corrected_and_can_be_put_back();
@@ -431,6 +465,7 @@ int main(void)
 	a_mark_without_a_mask_is_one_of_all_ones();
 	a_tunnel_switched_off_has_no_route_to_add();
 	a_route_waits_for_the_peers();
+	each_familys_default_is_its_own();
 
 	printf("plan_wireguard_test: %d checks, %d failed\n", checks, failures);
 	return failures == 0 ? 0 : 1;

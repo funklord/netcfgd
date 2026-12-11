@@ -580,6 +580,8 @@ static int build_routes(const ncfg_observe_snapshot_t *snapshot,
 		    !ip_text(&record->prefsrc, &route->src, err, err_size)) {
 			return 0;
 		}
+		route->family = record->family == AF_INET6 && strcmp(destination, "default") == 0 ?
+		    some_int(NCFG_RULE_FAMILY_INET6) : no_int();
 		route->metric = record->has_metric ? some_int(record->metric) : no_int();
 		route->table = some_int(record->table);
 		/* **Absent, deliberately.** The record carries `rtm_scope` and

@@ -940,6 +940,7 @@ int ncfg_dump_route(const void *payload, size_t length, ncfg_route_record_t *out
 	if (!found) {
 		out->table = info.table;
 	}
+	out->family = info.family;
 	out->dst_len = info.dst_len;
 	out->protocol = info.protocol;
 	out->scope = info.scope;
