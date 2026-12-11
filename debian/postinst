@@ -46,6 +46,15 @@ take_over() {
 			echo "netcfgd: NOT in charge of this network yet, because taking over"
 			echo "netcfgd:   as it stands would lose it:"
 			echo "$why" | sed -n 's/^ncfg: /netcfgd:   /p'
+			if [ -n "$(find /etc/netcfgd/conf.d -name '*.conf' 2>/dev/null)" ]; then
+				# The wifi alone is missing (10.970).
+				echo "netcfgd: Two commands finish it. The first asks for the passphrase:"
+				echo "netcfgd:     ncfg wifi add \"NAME OF THE NETWORK\""
+				echo "netcfgd:     netcfgd_select.sh netcfgd"
+				echo "netcfgd:   If the network is not up after the second, what runs now"
+				echo "netcfgd:   comes back by itself."
+				return 0
+			fi
 			echo "netcfgd:   \`ncfg draft\` prints what could be written down, and"
 			echo "netcfgd:   \`ncfg wifi add SSID\` a wireless network. Once /etc/netcfgd"
 			echo "netcfgd:   has the whole of it:  netcfgd_select.sh netcfgd"

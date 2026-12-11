@@ -81,8 +81,21 @@ minute, it puts back what it had, and `ncfg` says so. `--at estate` changes ever
 machine at once, each undoing its own.
 
 **A laptop on wifi** is the one case the package does not take over by itself,
-because the passphrase is nothing it can read: it says so, and the rest of this
-page is for it.
+because the passphrase is nothing it can read. It writes down the rest, leaves
+everything running, and two commands finish it:
+
+```
+sudo ncfg wifi add "Home Net"     # asks for the passphrase
+sudo netcfgd_select.sh netcfgd
+```
+
+If the network is not up half a minute after the second, with a mistyped
+passphrase for one, what ran before comes back by itself: `ncfg wifi forget
+"Home Net"`, and both again. A cable takes over from the wifi whenever one is
+in. `sudo netcfgd_select.sh back` is what ran before, at any time.
+
+The rest of this page is the other way there, from source and one interface at
+a time.
 
 # A laptop, one interface at a time
 

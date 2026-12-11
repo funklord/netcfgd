@@ -27,7 +27,8 @@ patience=3 before_routes='' before_leased=''
 say() { :; }
 run() { "$@"; }
 eval "$(grep '^is_old_route() ' "$repo/packaging/netcfgd_select.sh")"
-for one in real_defaults note_before new_route_on settle; do
+eval "$(grep '^before_at=' "$repo/packaging/netcfgd_select.sh")"
+for one in real_defaults note_before new_route_on leased_since settle; do
 	eval "$(sed -n "/^$one() {/,/^}/p" "$repo/packaging/netcfgd_select.sh")"
 done
 failures=0
@@ -80,6 +81,13 @@ check "what it left is no success where the configuration names no such port" 1 
 before via 10.0.0.1 dev e0 proto dhcp src 10.0.0.11 metric 100
 netcfgds
 check "nor where netcfgd's own client never gets a lease" 1 "$old"
+
+before via 10.0.0.1 dev e0 proto dhcp src 10.0.0.11 metric 100
+netcfgds
+mkdir -p /run/netcfgd/reported
+: > /run/netcfgd/reported/e0
+check "and a lease that brings the old route word for word is netcfgd's" 0 "$old"
+unlink /run/netcfgd/reported/e0
 
 # ConnMan's link-local route on a port a configuration tried before had a client
 # on: what that one left in /run stands until netcfgd has read the new one.

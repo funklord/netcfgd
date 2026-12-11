@@ -233,11 +233,15 @@ static void test_static(void)
 
 static void test_not_written(void)
 {
+	/* This machine's own cards are not the laptop's. */
+	const int apart = setenv("NCFG_SYS_CLASS_NET", "/nonexistent", 1);
+
 	ncfg_draft_facts_t facts;
 	ncfg_draft_t       said;
 	ncfg_document_t   *document;
 	char              *text;
 
+	check(apart == 0, "looked at apart from this machine");
 	memset(&facts, 0, sizeof(facts));
 	text = draft("{\"links\":[" LINK("wlan0", ",\"wireless\":true") "," LINK("eth0", "") ","
 	    LINK("wg0", ",\"kind\":\"wireguard\"") "],\"addresses\":["
@@ -246,6 +250,10 @@ static void test_not_written(void)
 	    ROUTE("wlan0", "default", "192.0.2.1", "") "]}", &facts, &said);
 	check(text && strcmp(said.uplink_missing, "wlan0") == 0 && said.addressed == 0u,
 	    "a laptop on wifi: the way out is a network only its owner can write");
+	check(said.uplink_is_radio && has(text, "mode = \"write_resolv_conf\"") && !has(text, "servers = "),
+	    "  its nameservers are each network's, so the ones it has now are not written");
+	check(has(text, "interface eth0 {\n\tconfig = \"dhcp\"\n\tdns { }") &&
+	    has(text, "preference = 100"), "  and a cable put in later takes a lease, and the lead");
 	check(has(text, "ncfg wifi add") && has(text, "# wg0: a WireGuard tunnel"),
 	    "and what is missing is said, with how to write it");
 	document = text ? compiled(text) : NULL;

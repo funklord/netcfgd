@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+# `ncfg wifi add SSID`, typed by somebody: add.exp SSID PASSPHRASE
+set timeout 30
+spawn ncfg wifi add [lindex $argv 0]
+expect {
+	-re {[Pp]assphrase[^\n]*: ?$} { send "[lindex $argv 1]\r"; exp_continue }
+	eof
+}
+catch wait result
+exit [lindex $result 3]

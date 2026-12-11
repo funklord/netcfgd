@@ -5,6 +5,7 @@
 
 #include "ncfg/base.h"
 #include "ncfg/config.h"
+#include "ncfg/radio.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -37,6 +38,22 @@
 static int begins(const char *text, const char *with)
 {
 	return strncmp(text, with, strlen(with)) == 0;
+}
+
+/* Whether the link is a card: `/sys/class/net/NAME/device`. One the kernel
+ * shows nothing of, as in a test, is taken for what it is called. */
+static int is_hardware(const char *name)
+{
+	const char *root = getenv(NCFG_RADIO_CLASS_NET_ENV);
+	char        path[512];
+
+	root = root && root[0] ? root : "/sys/class/net";
+	(void)snprintf(path, sizeof(path), "%s/%s", root, name);
+	if (access(path, F_OK) != 0) {
+		return 1;
+	}
+	(void)snprintf(path, sizeof(path), "%s/%s/device", root, name);
+	return access(path, F_OK) == 0;
 }
 
 static int is_kind(const ncfg_observed_link_t *link, const char *kind)
@@ -720,7 +737,7 @@ int ncfg_draft_make(const ncfg_observed_t *observed, const ncfg_draft_facts_t *f
 {
 	ncfg_buf_t text, notes;
 	size_t     at;
-	int        any_lease = 0, dns, ok;
+	int        any_lease = 0, by_radio = 0, dns, ok;
 
 	memset(out, 0, sizeof(*out));
 	ncfg_buf_init(&text, 0);
@@ -730,12 +747,15 @@ int ncfg_draft_make(const ncfg_observed_t *observed, const ncfg_draft_facts_t *f
 		const ncfg_observed_link_t *link = &observed->links[at];
 		how_t                       how = how_addressed(observed, facts, link);
 
+		by_radio = by_radio || (link->wireless && carries_default(observed, link->name));
 		if (is_written(link) && !link->wireless && !maker_of(link) &&
 		    (how.dhcp4 || how.dhcp6 || how.slaac)) {
 			any_lease = 1;
 		}
 	}
-	dns = write_dns(facts, any_lease, &text, &notes);
+	/* A machine out by wifi takes its nameservers from whichever network it is
+	 * on: the ones it has now are this network's. */
+	dns = write_dns(facts, any_lease || by_radio, &text, &notes);
 	ok = add_file(out, "50-dns", "", &text);
 
 	for (at = 0; ok && at < observed->link_count; at++) {
@@ -762,7 +782,22 @@ int ncfg_draft_make(const ncfg_observed_t *observed, const ncfg_draft_facts_t *f
 			if (carries_default(observed, link->name) && out->uplink_missing[0] == '\0') {
 				(void)snprintf(out->uplink_missing, sizeof(out->uplink_missing), "%s",
 				    link->name);
+				out->uplink_is_radio = link->wireless;
 			}
+			continue;
+		}
+		/* **A laptop's cable port, with no cable in it.** What ran before took
+		 * a lease there whenever one was plugged in, and preferred it. */
+		if (by_radio && !addressed && !link->master && is_kind(link, "") &&
+		    !is_parent(observed, link->name) &&
+		    ncfg_link_category_of(link, NULL) == NCFG_LINK_CATEGORY_ETHERNET &&
+		    is_hardware(link->name)) {
+			write_device(observed, link, &text);
+			ok = add_file(out, "device-", link->name, &text);
+			ncfg_buf_addf(&text, "interface %s {\n\tconfig = \"dhcp\"\n%s\t# With a cable in, this is the way out rather "
+			    "than the wifi.\n\tpreference = 100\n}\n", link->name,
+			    dns ? "\tdns { }\t# the nameservers this network hands out\n" : "");
+			ok = ok && add_file(out, "interface-", link->name, &text);
 			continue;
 		}
 		if (!written_master(observed, link) && !addressed && !is_parent(observed, link->name) &&

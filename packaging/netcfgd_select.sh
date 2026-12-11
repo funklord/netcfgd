@@ -217,6 +217,16 @@ remember() {
 	grep -qxF -- "$*" "$replaced" 2>/dev/null || echo "$*" >> "$replaced"
 }
 
+# Masked, and noted where it was not before: `back` started NetworkManager again
+# with wpa_supplicant still masked, and a laptop on wifi had no network with
+# everything running (project.md 10.970).
+mask() {
+	if [ "$(systemctl is-enabled "$1" 2>/dev/null)" != masked ]; then
+		remember masked "$1"
+	fi
+	run systemctl mask "$1"
+}
+
 # Whether something is mounted over the network: ifupdown's own list.
 network_mounted() {
 	awk '$1 ~ "^(/dev/nbd|/dev/nd[a-z]|/dev/etherd/e)" ||
@@ -255,7 +265,9 @@ release_from_ifupdown() {
 # netcfgd.conf does not name is nobody's. 1 where the network is not netcfgd's.
 before_routes=
 before_leased=
+before_at=0
 note_before() {
+	before_at=$(date +%s)
 	before_routes=$(ip -4 route show default 2>/dev/null | sed 's/ linkdown//; s/ onlink//; s/ *$//')
 	before_leased=$(ip -4 -o addr show scope global dynamic 2>/dev/null | awk '{ print $2, $4 }')
 }
@@ -267,6 +279,14 @@ new_route_on() { # $1 device: the default route there that was not before
 			whole=$(echo "$one" | sed "s/^\(default\( via [^ ]*\)\?\)/\1 dev $1/")
 			is_old_route "$whole" || { echo "$one"; break; }
 		done
+}
+# Whether netcfgd's client has had a lease on it since the switch began: its
+# hook writes the report then. Asked where the routes cannot tell, as the one it
+# brings may be the old one word for word -- NetworkManager gives a cable the
+# metric 100 a laptop's draft does (project.md 10.970).
+leased_since() { # $1 device
+	at=$(stat -c %Y "/run/netcfgd/reported/$1" 2>/dev/null) && [ "$at" -ge "$before_at" ] &&
+		ip -4 route show default dev "$1" 2>/dev/null | grep -q .
 }
 settle() {
 	[ "$patience" -gt 0 ] || return 0
@@ -288,6 +308,11 @@ settle() {
 		# second, since it is emptied before it is written.
 		waited=0 unnamed=0
 		while [ -z "$(new_route_on "$device")" ]; do
+			if leased_since "$device"; then
+				# The route follows the report, where it is another.
+				sleep 1
+				break
+			fi
 			if [ -e "/run/netcfgd/desired/$device.json" ]; then
 				unnamed=0
 			else
@@ -301,6 +326,7 @@ settle() {
 			sleep 1
 			waited=$((waited + 1))
 		done
+		[ -n "$(new_route_on "$device")" ] || continue
 		source=$(new_route_on "$device" | sed -n 's/.* src \([^ ]*\).*/\1/p')
 		# **Only one that is still there, and named whole.** `ip route del`
 		# takes the first route that has what it is told, so the old client's
@@ -390,6 +416,10 @@ confirm_online() {
 	machine_is_online && return 0
 
 	primary=$(unit_of "$manager" | cut -d' ' -f1)
+	if [ "$manager" = back ]; then
+		primary=$(sed -n 's/^manager //p' "$replaced" | head -n 1)
+		manager="what ran before"
+	fi
 	say "$manager was selected, but this machine has no default route ${patience}s later"
 	if [ -d /run/systemd/system ]; then
 		say "  $primary is $(systemctl is-active "$primary" 2>/dev/null || echo unknown)"
@@ -1100,7 +1130,7 @@ stand_down() {
 			# boot and does nothing about another package's dependency, an
 			# upgrade, or `systemctl start` typed by hand. A mask is what
 			# makes it stay down.
-			run systemctl mask "$unit"
+			mask "$unit"
 		done
 	else
 		sysv_down "$manager" manager
@@ -1231,7 +1261,7 @@ stand_aside() {
 		# *not* masked would abort the whole script and leave the machine
 		# half-switched. Caught by running it.
 		if [ -n "$mask_it" ]; then
-			run systemctl mask "$unit"
+			mask "$unit"
 		fi
 	done
 }
@@ -1355,7 +1385,14 @@ back)
 	stand_down netcfgd
 	undivert
 	started=
+	# All of them first: what is started next may need one that is only masked.
+	if [ -d /run/systemd/system ]; then
+		while read -r role service; do
+			if [ "$role" = masked ]; then run systemctl unmask "$service"; fi
+		done < "$replaced"
+	fi
 	while read -r role service; do
+		[ "$role" != masked ] || continue
 		say "  $service"
 		if [ -d /run/systemd/system ]; then
 			run systemctl unmask "$service"
@@ -1381,8 +1418,8 @@ back)
 		fi
 		started=yes
 	done < "$replaced"
-	[ -n "$dry" ] || rm -f "$replaced"
 	if [ -n "$started" ] && confirm_online back; then
+		[ -n "$dry" ] || rm -f "$replaced"
 		say "the machine is as it was before netcfgd"
 	else
 		say "what ran before netcfgd is started again; the network is not up"

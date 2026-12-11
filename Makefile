@@ -2821,6 +2821,22 @@ hull-systemd-takeover: c-build-for-home
 		grep -q '^VERDICT ok' tests/hull/systemd-takeover/verdict/$$box || bad=1; \
 	done; exit $$bad
 
+# A laptop whose way out is wifi, on NetworkManager, given the package (10.970):
+# the two commands it names, a wrong passphrase first, a cable put in, and back.
+hull-wifi-takeover: c-build-for-home
+	@if ! $(HULL) images 2>/dev/null | grep -q 'netcfgd/wifi-takeover'; then \
+		timeout -k 30 $(HULL_TIMEOUT) $(HULL) build -f tests/hull/wifi-takeover/hull.conf netcfgd/wifi-takeover; \
+	fi
+	@sh tests/hull/package.sh tests/hull/wifi-takeover/verdict/netcfgd.deb
+	@rm -f tests/hull/wifi-takeover/verdict/laptop tests/hull/wifi-takeover/verdict/cable \
+		tests/hull/wifi-takeover/verdict/stop
+	@timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f tests/hull/wifi-takeover/hull.conf || true
+	@if [ ! -f tests/hull/wifi-takeover/verdict/laptop ]; then \
+		echo "wifi-takeover: the laptop left no verdict, so it never ran"; exit 1; \
+	fi; \
+	sed 's/^/wifi-takeover: /' tests/hull/wifi-takeover/verdict/laptop; \
+	grep -q '^VERDICT ok' tests/hull/wifi-takeover/verdict/laptop
+
 # The same machines as they run today, left up for an hour to try it by hand.
 hull-home-hands-on: c-build-for-home
 	@sh tests/hull/home/run.sh $(HULL) hands-on

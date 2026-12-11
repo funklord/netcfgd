@@ -340,6 +340,33 @@ static void release_scopes(void *scopes)
 	ncfg_dns_scopes_free(scopes);
 }
 
+/*
+ * A `dns { }` that nothing carries out. The empty block is "use the nameservers
+ * this network hands out", and who writes them where is `global`'s to say: with
+ * no mode there it came to nothing, and a laptop given its wifi by `ncfg wifi
+ * add` was on the network with no name resolving and a plan of nothing to do
+ * (project.md 10.970).
+ */
+static void warn_dns_with_no_mode(ncfg_builder_t *builder)
+{
+	size_t i;
+
+	if (builder->desired->globals.dns.mode.mode != NCFG_DNS_MODE_NONE) {
+		return;
+	}
+	for (i = 0; i < builder->desired->interface_count; i++) {
+		const ncfg_interface_t *interface = &builder->desired->interfaces[i];
+
+		if (interface->dns && interface->dns->mode.mode == NCFG_DNS_MODE_NONE) {
+			ncfg_plan_warnf(builder->plan, interface->name,
+			    "its `dns` block names or asks for nameservers, and nothing says who writes "
+			    "them, so /etc/resolv.conf stays as it is: add `global { dns { mode = "
+			    "\"write_resolv_conf\" } }`, or another mode");
+			return;
+		}
+	}
+}
+
 void ncfg_plan_dns(ncfg_builder_t *builder)
 {
 	ncfg_dns_scopes_t      *owner;
@@ -352,6 +379,7 @@ void ncfg_plan_dns(ncfg_builder_t *builder)
 	int                     any_departed = 0;
 	size_t                  i;
 
+	warn_dns_with_no_mode(builder);
 	owner = ncfg_dns_scopes_of(builder->desired, builder->observed, NULL, 0);
 	if (!owner) {
 		builder->plan->failed = 1;

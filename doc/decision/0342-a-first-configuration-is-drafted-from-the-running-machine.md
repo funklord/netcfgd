@@ -68,3 +68,14 @@ and netcfgd stood aside for a manager that was no longer running.
 - **Drafting on every start without a configuration.** A configuration is
   somebody's, and one that changed with the weather would be nobody's. It is
   written once, as a file to read and change.
+
+## Amended 2026-12-11: out by wifi, all but the passphrase is written
+
+Where the way out is a wifi network, the package wrote nothing and left a laptop's
+owner to write the rest: `ncfg wifi add` gave the network, and nothing said who
+writes `/etc/resolv.conf`, so the switch succeeded and no name resolved (project.md
+10.970). **`ncfg draft write` writes everything but the network now**, still
+answers 1, and the package names the two commands that are left. The nameservers of
+the moment are not written: they are this network's and the laptop leaves it. **An
+Ethernet port with nothing on it gets DHCP**, with the preference, as what ran
+before gave it; on a machine out by cable a port with no address stays unwritten.

@@ -1972,6 +1972,13 @@ static int command_draft(const ncfg_cli_options_t *options, const char **positio
 	free(file.text);
 	if (!document) {
 		code = failf("what `ncfg draft` wrote does not compile, which is a fault in it: %s", err);
+	} else if (keep && draft.uplink_is_radio) {
+		/* Everything but the one thing nobody can read off the machine, so that
+		 * what is left to do is one command and not a configuration. */
+		code = !ncfg_draft_store(&draft, config_dir, err, sizeof(err)) ? fail(err)
+		    : failf("this machine is on the network by %s, a wifi network whose passphrase is "
+		      "nothing to be read here. The rest is written, in %s/conf.d", draft.uplink_missing,
+		      config_dir);
 	} else if (draft.uplink_missing[0] != '\0') {
 		code = failf("the default route leaves by %s, which a draft cannot configure: with it "
 		    "alone the machine would be off the network", draft.uplink_missing);

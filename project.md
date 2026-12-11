@@ -7050,6 +7050,25 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.970 A laptop on wifi, given the package
+
+The servers of 10.966 are cabled. `make hull-wifi-takeover` is the next kind of
+machine in line: a laptop on a WPA2 network by NetworkManager, with a port for a
+cable, whose owner installs the package and does what it prints. It was safe, the
+laptop staying on its network, and what followed was not:
+
+- **After the switch no name resolved, with a plan of nothing to do.** 0342 has
+  what is written now. A `dns` block that no `global` mode carries out is warned of.
+- **`netcfgd_select.sh back` left the wifi dead.** It started NetworkManager again
+  and left `wpa_supplicant` masked, having noted only what was enabled, where
+  Debian starts it by D-Bus. Every mask is noted and undone. So did a wrong
+  passphrase, whose switch goes back by itself.
+- **With a cable in, a good switch went back**: `no lease in 30s`. NetworkManager
+  gives a cable the metric 100, as the draft does, so netcfgd's route was the old
+  one word for word and was taken for it. The client's own report decides.
+- The plan's advice about another manager, under systemd, was to copy a drop-in,
+  which has no way back. It is the switcher on every machine.
+
 ## 10.969 An upgrade in place, on machines like the holder's
 
 *Updatable without tearing down what runs underneath* (holder, 2026-08-25) had

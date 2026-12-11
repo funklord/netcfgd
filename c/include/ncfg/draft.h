@@ -63,6 +63,9 @@ typedef struct {
 	/* The link the default route leaves by and the draft does not carry, or
 	 * empty. */
 	char   uplink_missing[16];
+	/* That link is a radio: its network and passphrase are all that is
+	 * missing, and `ncfg wifi add` asks for both. */
+	int    uplink_is_radio;
 	ncfg_draft_file_t *files;
 	size_t             file_count;
 	/* What is not in them and why, as comments; NULL where there is nothing
