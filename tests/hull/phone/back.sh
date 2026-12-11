@@ -4,7 +4,8 @@
 #
 #     sh tests/hull/phone/back.sh HULL APK [TRIES]
 #
-# With PHONE_SHOT=FILE it ends with a picture of the window, paired.
+# With PHONE_SHOT=FILE it ends with a picture of the window, paired, and with
+# PHONE_HOLD=SECONDS it then leaves the phone up that long, at most an hour.
 #
 # Qt hands Back over from Android's main thread and waits there for its own
 # thread to take it. At start its own thread is showing the window and
@@ -173,6 +174,12 @@ if [ -n "${PHONE_SHOT:-}" ]; then
 	on_phone screencap -p /sdcard/back-window.png
 	"$adb" -s "$serial" pull /sdcard/back-window.png "$PHONE_SHOT" > /dev/null 2>&1
 	on_phone am force-stop "$app"
+fi
+# And the phone left up, paired, for a person or a session to look at, where
+# PHONE_HOLD names how many seconds (at most an hour).
+if [ -n "${PHONE_HOLD:-}" ]; then
+	echo "     holding the phone at $serial for $PHONE_HOLD s"
+	sleep "$(( PHONE_HOLD < 3600 ? PHONE_HOLD : 3600 ))"
 fi
 echo
 if [ "$frozen" -eq 0 ]; then

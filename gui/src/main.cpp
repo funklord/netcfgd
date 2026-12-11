@@ -39,6 +39,7 @@
 #  include "phone/one_back.h"
 #  include "phone/pair_view.h"
 #  include "phone/phone_host.h"
+#  include <QJniObject>
 #  include <QStandardPaths>
 extern "C" {
 #  include "ncfg_fuzznet.h"
@@ -235,6 +236,11 @@ int main(int argc, char **argv)
 #ifdef Q_OS_ANDROID
 	application.installEventFilter(new ncfg_one_back(&application));
 	ncfg_one_back::take_from_android();
+	/* Android 15 on draws its bars over the app (10.991): ClearOfBars.java
+	 * measures how far, and the mobile fit keeps each window clear of it. */
+	QJniObject::callStaticMethod<void>("se/vibes/netcfgd/ClearOfBars", "keep",
+	                                   "(Landroid/content/Context;)V",
+	                                   QNativeInterface::QAndroidApplication::context().object());
 #endif
 
 	ncfg_connection connection;

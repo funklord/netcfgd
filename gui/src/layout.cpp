@@ -6,7 +6,15 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMainWindow>
 #include <QMessageBox>
+#include <QPointer>
+#include <QTimer>
+#include <QtMath>
+#ifdef Q_OS_ANDROID
+#  include <QJniEnvironment>
+#  include <QJniObject>
+#endif
 
 ncfg_layout ncfg_layout_for_device()
 {
@@ -39,6 +47,50 @@ QWidget *ncfg_labelled(const QString &label, QWidget *field, QWidget *parent)
 	row->addWidget(words);
 	row->addWidget(field);
 	return piece;
+}
+
+/*
+ * How far Android's bars lie over a window that fills the screen, in its own
+ * pixels (10.991); nothing elsewhere. ClearOfBars.java measures it, on
+ * Android's thread, and this only reads what it last found.
+ */
+static QMargins bars_over(const QWidget *window)
+{
+#ifdef Q_OS_ANDROID
+	QJniObject  found = QJniObject::callStaticObjectMethod("se/vibes/netcfgd/ClearOfBars", "over",
+	                                                       "()[I");
+	QJniEnvironment env;
+
+	if (!found.isValid() || env->GetArrayLength(found.object<jintArray>()) != 4) {
+		return QMargins();
+	}
+	jint        side[4];
+	const qreal ratio = window->devicePixelRatio();
+
+	env->GetIntArrayRegion(found.object<jintArray>(), 0, 4, side);
+	return QMargins(qCeil(side[0] / ratio), qCeil(side[1] / ratio), qCeil(side[2] / ratio),
+	                qCeil(side[3] / ratio));
+#else
+	Q_UNUSED(window);
+	return QMargins();
+#endif
+}
+
+/* The main window and every dialog fill a phone's screen; a message box and
+ * a drop-down do not. */
+static bool fills_the_screen(const QWidget *window)
+{
+	return qobject_cast<const QMainWindow *>(window) ||
+	       (qobject_cast<const QDialog *>(window) && !qobject_cast<const QMessageBox *>(window));
+}
+
+static void keep_clear(QWidget *window)
+{
+	const QMargins clear = bars_over(window);
+
+	if (window->contentsMargins() != clear) {
+		window->setContentsMargins(clear);
+	}
 }
 
 /* A sentence wraps, and a choice is ten characters wide. */
@@ -76,6 +128,27 @@ bool ncfg_mobile_fit::eventFilter(QObject *watched, QEvent *event)
 		}
 		if (dialog && !qobject_cast<QMessageBox *>(dialog)) {
 			dialog->setWindowState(dialog->windowState() | Qt::WindowMaximized);
+		}
+		/* Clear of the bars now, and again once Android has laid its own
+		 * out, which may be after the window is first shown. */
+		if (widget && widget->isWindow() && fills_the_screen(widget)) {
+			const QPointer<QWidget> later(widget);
+
+			keep_clear(widget);
+			for (const int wait : {300, 1500}) {
+				QTimer::singleShot(wait, widget, [later]() {
+					if (later) {
+						keep_clear(later);
+					}
+				});
+			}
+		}
+	}
+	if (event->type() == QEvent::Resize) {
+		auto *widget = qobject_cast<QWidget *>(watched);
+
+		if (widget && widget->isWindow() && fills_the_screen(widget)) {
+			keep_clear(widget);
 		}
 	}
 	return QObject::eventFilter(watched, event);

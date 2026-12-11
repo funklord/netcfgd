@@ -7052,6 +7052,32 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.991 The window's top was under Android's bars
+
+**On the hull phone the toolbar -- which machine, Refresh, Apply -- was out of
+reach, under Android's title bar**, and so was the first line naming the host.
+Android 15 gives an app that targets it the whole screen and draws its bars
+over the app; Android 16 no longer lets the app decline. Measured with `dumpsys`
+on the paired phone (10.989): the window `EDGE_TO_EDGE_ENFORCED`, Qt's views at
+0 to 1920, and Android's title bar over the first 210 pixels of them (status bar
+63, title 147), the gesture bar over the last 63. Who is in it: everybody with
+a phone on Android 15 or later, where the app has no other way to Apply.
+
+`ClearOfBars.java` measures how far the bars lie over the view Qt draws in, on
+Android's thread as they are laid out, and the mobile fit spends that as the
+contents margins of the main window and of every dialog, which fill the screen;
+a message box and a drop-down do not. Measured as an overlap rather than taken
+from the insets, since an older Android insets the window itself and then
+nothing lies over it. Qt's safe area could not help: it is the display cutout
+alone, as fuzzypickles found on a Fold (its project.md sec 26), which arrived at
+the same shape. Padding Android's view instead moved Qt's window without making
+it smaller, and cut off its bottom.
+
+On the phone after: the toolbar just under the title bar, the status line just
+above the gesture bar, a drop-down opening over its box, a dialog clear of both
+bars and closed by Back. `PHONE_HOLD` keeps `back.sh`'s paired phone up to look
+at, which is how it was measured.
+
 ## 10.990 The window fits a phone
 
 **Paired at last (10.989), the window on a hull phone ran off the right of the
