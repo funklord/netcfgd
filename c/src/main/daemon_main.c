@@ -2047,6 +2047,7 @@ done:
 	ncfg_probes_free(loop.probes);
 	ncfg_sims_free(loop.sims);
 	ncfg_wg_endpoints_free(loop.wg_endpoints);
+	ncfg_reconcile_portal_end();
 	ncfg_seen_free(loop.seen);
 	ncfg_node_close(node);
 	ncfg_confirm_armed_free(&armed);

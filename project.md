@@ -7037,11 +7037,13 @@ The test now dumps netcfgd's last thirty lines and the fake's log when the
 attach count is zero, because a count was not enough to say why and the work
 directory goes on exit. That is an instrument, not a fix.
 
-### Open, and not yet classified
+### ~~Open, and not yet classified~~ -- passing, 2026-12-11
 
-`wifi_journey.sh` (1 check), `dhcpcd_orphan.sh` (2), `tunnel.sh` (2), `wifi.sh`,
-`acl.sh`, and `dhcp.sh` -- which is confirmed as the 0178 hook family and should
-go the way `hooks.sh` and `exec_refused.sh` went. `sandbox_writes.sh` is the one
+`wifi_journey.sh`, `dhcpcd_orphan.sh`, `tunnel.sh`, `wifi.sh`, `acl.sh` and
+`dhcp.sh` were listed here as failing. Run again on 2026-12-11 (4f6373e2 and
+later), each the way `make live` runs it: every one passes, `tunnel.sh` against
+a real openvpn and `dhcp.sh` with all 25 of its checks. Nothing was changed for
+them in this pass; what fixed each is in the entries since. `sandbox_writes.sh` is the one
 that is not a defect: it drives the unit's real sandbox and needs systemd and
 root, and under `NCFG_LIVE` it refuses to skip, which is the bargain that file
 already records.
@@ -7099,6 +7101,13 @@ with the blocking probe put back in the seam it fails (seven slow, the worst at
 its three-second limit). `portal.sh` waited a fixed three seconds for "could not
 be checked", which its own comment already called marginal on a busy machine;
 the line now comes a tick later, so it waits for it, up to fifteen.
+
+**And a daemon that stops ends them** (`ncfg_reconcile_portal_end`): a probe
+pending between ticks is held only by the daemon, and on its way out nothing
+else would end it -- the helper was left to its own six-second alarm,
+reparented to init. `portal_hang.sh` stops the daemon and finds neither the
+portal helper nor the probe's program behind it, by a port and a sleep unique to
+the run; without the call, the helper was still there.
 
 ## 10.982 A failure the daemon retries is said once, not once a tick
 

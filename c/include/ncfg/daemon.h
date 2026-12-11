@@ -2984,6 +2984,10 @@ void ncfg_reconcile_hook_run(void *context, const ncfg_hook_ref_t *hook,
  */
 void ncfg_reconcile_portal_probe(void *context, const char *url, ncfg_portal_result_t *out);
 
+/* Every portal probe still pending ended and reaped, for a daemon on its way
+ * out: they live between ticks now (10.983), so nothing else would. */
+void ncfg_reconcile_portal_end(void);
+
 /*
  * Everything the pass reaches the world through.
  *

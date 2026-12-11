@@ -54,16 +54,20 @@ ip link set lo up
 ip addr add 10.77.0.1/24 dev ncfg-void
 ip link set ncfg-void up
 
-cat > "$work/etc/netcfgd.conf" <<'CONF'
+# A port and a sleep this run alone uses, so that what the daemon leaves behind
+# can be looked for by name in a pid namespace shared with the whole machine.
+port=$((20000 + $$ % 20000))
+nap="30.$$"
+cat > "$work/etc/netcfgd.conf" <<CONF
 device portal0 {
-	wifi { portal_check = "http://10.77.0.53:8731/generate_204" }
+	wifi { portal_check = "http://10.77.0.53:$port/generate_204" }
 	kind = "dummy"
 }
 interface portal0 {
 	config = "10.3.3.1/24"
 	probe {
 		command  = "/bin/sleep"
-		args     = ["30"]
+		args     = ["$nap"]
 		interval = 1
 		timeout  = 4
 	}
@@ -110,6 +114,19 @@ check "  while the uplink probe was seen running" \
 	"$([ "$probing" -gt 0 ] && echo yes || echo no)" yes
 check "  leaving no helper behind but the two still pending" \
 	"$(ps -o pid= --ppid "$daemon" 2>/dev/null | wc -l | awk '{ print ($1 <= 2) ? "yes" : "no, " $1 }')" yes
+
+# And a daemon that stops ends what it had pending rather than leaving it to
+# its own alarm: both live between ticks now, so nothing else would.
+kill "$daemon" 2>/dev/null || true
+waited=0
+while kill -0 "$daemon" 2>/dev/null && [ "$waited" -lt 100 ]; do
+	waited=$((waited + 1))
+	sleep 0.1
+done
+daemon=
+sleep 0.5
+check "a daemon that stops leaves no probe of either kind behind" \
+	"$(pgrep -f "10\.77\.0\.53:$port|[s]leep $nap" | wc -l)" 0
 
 echo
 if [ "$failures" -eq 0 ]; then

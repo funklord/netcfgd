@@ -198,6 +198,16 @@ void ncfg_reconcile_hook_run(void *context, const ncfg_hook_ref_t *hook,
 static ncfg_portal_pending_t portals[PORTALS_PENDING];
 static int                   portals_asked[PORTALS_PENDING];
 
+void ncfg_reconcile_portal_end(void)
+{
+	size_t at;
+
+	for (at = 0; at < PORTALS_PENDING; at++) {
+		ncfg_portal_abandon(&portals[at]);
+		portals_asked[at] = 0;
+	}
+}
+
 void ncfg_reconcile_portal_probe(void *context, const char *url, ncfg_portal_result_t *out)
 {
 	size_t at;
