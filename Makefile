@@ -796,6 +796,21 @@ deb: version-check
 	DEB_BUILD_DIR=$(DEB_BUILD_DIR) DEB_BUILD_PROFILES="$(DEB_BUILD_PROFILES)" \
 		dpkg-buildpackage -b -us -uc -nc
 	@mkdir -p $(DIST)
+	@# The last version's packages out first, by this project's names: while
+	@# the version stood still each build overwrote the last, and now they
+	@# lie side by side, a check over `*.deb` sees both, and `apt-get install
+	@# ./*.deb` takes the old one -- it installs the last file named, and
+	@# `0.80_` sorts after `0.80-001_` (debian-packaging skill). Only other
+	@# versions: a `make deb` without the GUI profile leaves the GUI's
+	@# package of this version where `make deb-gui` put it.
+	@for f in $(DIST)/netcfgd_*.deb $(DIST)/netcfgd-dbgsym_*.deb \
+	          $(DIST)/netcfgd-nm_*.deb $(DIST)/netcfgd-nm-dbgsym_*.deb \
+	          $(DIST)/netcfgd-modem_*.deb \
+	          $(DIST)/netcfgd-gui_*.deb $(DIST)/netcfgd-gui-dbgsym_*.deb \
+	          $(DIST)/netcfgd-trinity_*.deb $(DIST)/netcfgd-trinity-dbgsym_*.deb \
+	          $(DIST)/netcfgd_*.buildinfo $(DIST)/netcfgd_*.changes; do \
+		case "$$f" in *_$(VERSION)_*) ;; *) [ -e "$$f" ] && rm -f "$$f" || true ;; esac; \
+	done
 	@# Every artifact by name, `-dbgsym` and the shim included. A glob that
 	@# names only the source package leaves a binary package in the parent
 	@# directory for ever -- which is what raidcfgd's rule found, and adding a
