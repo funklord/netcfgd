@@ -59,6 +59,14 @@ sleep 5
 check "a DHCP client that died is started again, and the address stays" \
 	"$(pgrep -f "^dhcpcd: $wifi \\[ip4" | wc -l) $(reaches) $(way_out)" "1 yes $wifi"
 
+# And wpa_supplicant, without which there is no wifi at all.
+old=$(pgrep -xo wpa_supplicant)
+pkill -9 -x wpa_supplicant
+waitfor '[ -n "$(pgrep -xo wpa_supplicant)" ] && [ "$(pgrep -xo wpa_supplicant)" != "$old" ]' 60
+sleep 3
+check "a supplicant that died is started again, and joins" "$(reaches) $(names) $(way_out)" \
+	"yes 192.0.2.1 $wifi"
+
 # The cable. NetworkManager had a client on that port, and so has netcfgd.
 touch "$v/cable"
 waitfor "[ \"\$(way_out)\" = $cable ]" 90
