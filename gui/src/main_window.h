@@ -19,6 +19,7 @@
 #define NCFG_MAIN_WINDOW_H
 
 #include <QHash>
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QString>
 #include <QStringList>
@@ -124,7 +125,13 @@ private:
 	/* The node box, and the 15-second refresh a node needs for want of an
 	 * event stream; the socket this machine's daemon was reached on, to go
 	 * back to (10.699). */
-	class QComboBox   *nodes;
+	class QComboBox   *nodes = nullptr;
+	QString            host_shown() const;
+	void               name_window();
+	void               say_status(const QString &text);
+	QElapsedTimer      said_until;
+	QWidget           *shown_pane = nullptr;
+	bool               eventFilter(QObject *watched, QEvent *event) override;
 	class QPushButton *join_button = nullptr;
 	/* Every node at once, where there are any (10.710); null otherwise. */
 	class ncfg_fleet_view *fleet = nullptr;

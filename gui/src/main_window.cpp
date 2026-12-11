@@ -50,7 +50,9 @@ extern "C" {
 #include <QMessageBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDialog>
 #include <QDir>
+#include <QEvent>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QProcess>
@@ -64,6 +66,9 @@ extern "C" {
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
+
+/* How long a sentence stands in the status line before a count takes it. */
+static const int STATUS_HELD = 15000;
 
 ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
     : QMainWindow(parent), connection(connection)
@@ -253,6 +258,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	}
 
 	setCentralWidget(central);
+	qApp->installEventFilter(this);
 
 	/*
 	 * **Help, holding About**, where hydra, beerssh and fuzzypickles keep it:
@@ -343,6 +349,21 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 			if (index >= 0) {
 				nodes->setItemText(index,
 				                   QStringLiteral("%1 (%2)").arg(host, key.left(16)));
+				name_window();
+			}
+		});
+		/* **Until each has said its name.** A host is asked once a round, and
+		 * one that was away for the first stayed 64 digits in the box until
+		 * somebody opened the tab. Bounded: one that is gone for good is. */
+		connect(fleet, &ncfg_fleet_view::finished_round, this, [this, tries = 0]() mutable {
+			bool nameless = false;
+
+			for (int at = 0; at < nodes->count(); at++) {
+				nameless = nameless || (!nodes->itemData(at).toString().isEmpty() &&
+				                        nodes->itemText(at) == nodes->itemData(at).toString());
+			}
+			if (nameless && tries++ < 20) {
+				QTimer::singleShot(15000, fleet, &ncfg_fleet_view::refresh);
 			}
 		});
 		/* Once, without waiting for the tab to be opened: the box is in front
@@ -630,12 +651,58 @@ void ncfg_main_window::node_chosen(int index)
 		nodes->setCurrentIndex(qMax(0, nodes->findData(was_node)));
 	}
 	follow_node();
+	said_until.invalidate();
 	refresh();
 	/* After, as the pane in front says its own count when it refreshes; and not
 	 * by `note`, which hears only that pane. */
 	if (!failed.isEmpty()) {
 		status->setText(failed);
 	}
+}
+
+/* What the host this window is on calls itself, or the start of its key; empty
+ * on this machine. */
+QString ncfg_main_window::host_shown() const
+{
+	const QString key = connection->node();
+	const int     index = nodes ? nodes->findData(key) : -1;
+
+	if (key.isEmpty()) {
+		return QString();
+	}
+	if (index >= 0 && nodes->itemText(index) != key) {
+		return nodes->itemText(index).section(QStringLiteral(" ("), 0, 0);
+	}
+	return key.left(16);
+}
+
+void ncfg_main_window::name_window()
+{
+	const QString host = host_shown();
+
+	setWindowTitle(host.isEmpty() ? QStringLiteral("netcfgd")
+	                              : QStringLiteral("netcfgd: %1").arg(host));
+}
+
+/*
+ * **Every dialog says whose it is.** Three machines have an `eth0` each, and
+ * `interface: eth0` was the whole title of the window that changes one of them.
+ * Here rather than in the twenty that set a title, so the next one has it too.
+ */
+bool ncfg_main_window::eventFilter(QObject *watched, QEvent *event)
+{
+	if (event->type() == QEvent::Show && !connection->node().isEmpty()) {
+		auto *dialog = qobject_cast<QDialog *>(watched);
+
+		if (dialog && dialog->objectName() != QLatin1String("settle_wait")) {
+			const QString mark = QStringLiteral(" -- on %1").arg(host_shown());
+
+			if (!dialog->windowTitle().endsWith(mark)) {
+				dialog->setWindowTitle(dialog->windowTitle() + mark);
+			}
+		}
+	}
+	return QMainWindow::eventFilter(watched, event);
 }
 
 void ncfg_main_window::refresh()
@@ -649,6 +716,7 @@ void ncfg_main_window::refresh()
 	 */
 	connection->reopen_if_broken();
 	where->setText(QStringLiteral("netcfgd at %1").arg(connection->where()));
+	name_window();
 
 	if (tray) {
 		tray->refresh();
@@ -763,8 +831,36 @@ void ncfg_main_window::note(const QString &summary)
 	 * The *leaf*, not the group: comparing against the outer widget would
 	 * match nothing at all now, and every pane's summary would be dropped. */
 	if (from == current_pane()) {
-		status->setText(summary);
+		say_status(summary);
 	}
+}
+
+/*
+ * **What came of an act stays long enough to read.** Every pane says what it did
+ * and then reads itself again, and the count that says -- `no firewall
+ * configured` -- took the line at once: a refused change looked like a button
+ * that does nothing. So a count waits while a sentence is up, and takes the line
+ * after it; another sentence does not wait.
+ */
+void ncfg_main_window::say_status(const QString &text)
+{
+	const bool sentence = text.size() > 60;
+
+	if (!sentence && said_until.isValid() && said_until.elapsed() < STATUS_HELD) {
+		return;
+	}
+	status->setText(text);
+	if (!sentence) {
+		said_until.invalidate();
+		return;
+	}
+	said_until.start();
+	QTimer::singleShot(STATUS_HELD, status, [this]() {
+		if (said_until.isValid() && said_until.elapsed() >= STATUS_HELD - 50) {
+			said_until.invalidate();
+			status->setText(summaries.value(current_pane()));
+		}
+	});
 }
 
 QWidget *ncfg_main_window::current_pane() const
@@ -781,7 +877,13 @@ QWidget *ncfg_main_window::current_pane() const
 
 void ncfg_main_window::tab_changed()
 {
-	status->setText(summaries.value(current_pane()));
+	/* `reload` comes here too, after every save, and what the save came to is
+	 * still to be read then. */
+	if (shown_pane != current_pane() || !said_until.isValid()) {
+		said_until.invalidate();
+		status->setText(summaries.value(current_pane()));
+	}
+	shown_pane = current_pane();
 	/* And ask again for the tab now in front of the operator. Without this a
 	 * pane that went stale while another was showing stays stale until the
 	 * next event, and "the tab I am looking at is current" is the property

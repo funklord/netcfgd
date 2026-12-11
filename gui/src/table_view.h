@@ -82,6 +82,7 @@ private:
 	QTableWidget *table;
 	QHBoxLayout  *controls_row = nullptr;
 	QLabel       *note;
+	bool          note_is_error = false;
 };
 
 #endif /* NCFG_TABLE_VIEW_H */

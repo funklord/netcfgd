@@ -59,6 +59,11 @@ void ncfg_table_view::show_rows(const QList<QStringList> &rows)
 	                         : QString();
 	int found = -1;
 
+	/* What went wrong last time is no longer so: the line outlived the failure
+	 * and stood under another host's links. */
+	if (note_is_error) {
+		set_note(QString());
+	}
 	{
 		const QSignalBlocker quiet(table);
 		table->setRowCount(rows.size());
@@ -88,11 +93,13 @@ void ncfg_table_view::show_error(const QString &error)
 {
 	table->setRowCount(0);
 	note->setText(error);
+	note_is_error = true;
 }
 
 void ncfg_table_view::set_note(const QString &text)
 {
 	note->setText(text);
+	note_is_error = false;
 }
 
 void ncfg_table_view::add_control(QWidget *control)

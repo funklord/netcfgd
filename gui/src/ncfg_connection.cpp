@@ -9,6 +9,8 @@
  */
 #include "ncfg_connection.h"
 
+#include "settle_wait.h"
+
 extern "C" {
 #include "ncfg_fuzznet.h"
 }
@@ -202,6 +204,7 @@ bool ncfg_connection::open_at(const QString &key, QString *error)
 	 * reaches nothing yet, and the first request says what was wrong. */
 	(void)ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, message, sizeof(message));
 	client = ncfg_client_open_at(requested.constData(), message, sizeof(message));
+	ncfg_client_set_waiting(client, settle_wait, nullptr);
 	if (!client) {
 		if (error) {
 			*error = QString::fromUtf8(message);
