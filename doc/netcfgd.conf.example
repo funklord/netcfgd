@@ -1876,6 +1876,12 @@
 
 # WIREGUARD. The private key is a secret reference like every other
 # credential; the peers each carry a public key, which is not secret.
+#
+# `allowed_ips` is what a peer may send and be sent, and is no route: each
+# network behind it needs one in the `interface` block. A VPN's provider, or
+# `wg-quick`, has a file with all of it, which `ncfg tunnel add FILE` takes in;
+# do that too for one that takes everything (`0.0.0.0/0`), which also needs a
+# table and rules of its own.
 
 #device wg0 {
 #	wireguard {
@@ -1893,6 +1899,7 @@
 #}
 #interface wg0 {
 #	config = "10.9.0.2/24"
+#	routes = "192.168.50.0/24"
 #}
 
 # A SWITCH holds an interface up or down apart from its block (0329). It is
