@@ -483,7 +483,7 @@ int ncfg_cli_config(const ncfg_cli_options_t *options, const char **positional, 
     char *err, size_t err_size)
 {
 	if (count == 0) {
-		ncfg_error_set(err, err_size, "`ncfg config` takes `put` or `rm`");
+		ncfg_error_set(err, err_size, "`ncfg config` takes `list`, `get`, `put` or `rm`");
 		return 0;
 	}
 	if (strcmp(positional[0], "put") == 0) {
@@ -492,7 +492,19 @@ int ncfg_cli_config(const ncfg_cli_options_t *options, const char **positional, 
 	if (strcmp(positional[0], "rm") == 0) {
 		return remove_one(positional + 1, count - 1, options, err, err_size);
 	}
-	ncfg_error_set(err, err_size, "unknown config subcommand `%.*s`; it is `put` or `rm`",
+	if (strcmp(positional[0], "list") == 0 && count == 1) {
+		return ncfg_cli_config_read(options, NULL, err, err_size);
+	}
+	if (strcmp(positional[0], "get") == 0) {
+		if (count != 2) {
+			ncfg_error_set(err, err_size, "`ncfg config get` takes the name of one, as `ncfg "
+			    "config list` has it");
+			return 0;
+		}
+		return ncfg_cli_config_read(options, positional[1], err, err_size);
+	}
+	ncfg_error_set(err, err_size, "unknown config subcommand `%.*s`; it is `list`, `get`, `put` "
+	    "or `rm`",
 	    (int)NCFG_CLI_TEXT_MAX, positional[0]);
 	return 0;
 }

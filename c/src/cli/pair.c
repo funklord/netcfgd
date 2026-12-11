@@ -70,30 +70,6 @@ void ncfg_cli_pair_draw(FILE *out, const uint8_t *modules, size_t size)
 	}
 }
 
-/* The address this machine reaches the world from: connecting a datagram socket
- * sends nothing, and the kernel's route lookup picks the source. */
-static int outward_address(char *out, size_t size)
-{
-	struct sockaddr_in to;
-	struct sockaddr_in from;
-	socklen_t          length = sizeof(from);
-	int                fd = socket(AF_INET, SOCK_DGRAM, 0);
-	int                ok;
-
-	if (fd < 0) {
-		return 0;
-	}
-	memset(&to, 0, sizeof(to));
-	to.sin_family = AF_INET;
-	to.sin_port = htons(9);
-	to.sin_addr.s_addr = htonl(0xc0000201u); /* 192.0.2.1, documentation's */
-	ok = connect(fd, (struct sockaddr *)&to, sizeof(to)) == 0 &&
-	    getsockname(fd, (struct sockaddr *)&from, &length) == 0 &&
-	    inet_ntop(AF_INET, &from.sin_addr, out, (socklen_t)size) != NULL;
-	close(fd);
-	return ok;
-}
-
 /* Whether something holds netcfgd's port: binding it is the question that needs
  * no privilege and no second opinion on what the config said at the start. A
  * dual-stack socket, so it meets a holder of either family. */
@@ -445,11 +421,14 @@ int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, si
 		    "restart netcfgd");
 		return 0;
 	}
-	if (!outward_address(address, sizeof(address))) {
+	if (!ncfg_node_outward_address(address, sizeof(address))) {
 		ncfg_error_set(err, err_size,
 		    "this machine has no route out, so a code could say nowhere to reach it");
 		return 0;
 	}
+	/* Beside it, so that the daemon may move it when this machine does. */
+	(void)snprintf(line, sizeof(line), "set setting host netcfgd/address %s", address);
+	(void)ask_node(socket_path, line, reply, sizeof(reply), NULL, 0);
 	(void)snprintf(line, sizeof(line), "set setting host net/address %s %u", address,
 	    NCFG_FUZZNET_PORT);
 	if (!ask_node(socket_path, line, reply, sizeof(reply), err, err_size)) {
@@ -475,8 +454,10 @@ int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, si
 		return 0;
 	}
 	ncfg_cli_pair_draw(stdout, modules, size);
-	printf("\nScan this with the netcfgd app, or on another computer give `ncfg join` the\n"
-	       "line below. It works once, for %u minutes, and %s.\n"
+	printf("\nTo manage this machine from a phone, scan this with the netcfgd app; from another\n"
+	       "computer, run there as yourself `ncfg join` with the line below. To manage another\n"
+	       "machine together with this one, run there `sudo ncfg pair join` with it instead.\n"
+	       "It works once, for %u minutes, and %s.\n"
 	       "It reaches this machine at %s, port %u.\n\n%s\n\n",
 	    PAIR_LIFE / 60u,
 	    confirm ? "you will be asked here before anybody who scans it joins"

@@ -44,7 +44,20 @@ struct ncfg_client {
 	/* Another node of the estate, by its key, where this client asks that
 	 * node rather than a socket (10.698); "" for a socket. `fd` is -1 then. */
 	char   at[65];
+	/* Called while that node is waited for after a change (0343). */
+	void (*waiting)(void *context, unsigned seconds);
+	void  *waiting_context;
+	int    busy; /* in a request that is waiting, where `waiting` may ask again */
 };
+
+void ncfg_client_set_waiting(ncfg_client_t *client,
+    void (*waiting)(void *context, unsigned seconds), void *context)
+{
+	if (client) {
+		client->waiting = waiting;
+		client->waiting_context = context;
+	}
+}
 
 static void set_error(char *err, size_t err_size, const char *format, ...)
 {
@@ -391,7 +404,7 @@ static char *read_line(ncfg_client_t *client, size_t *length_out, char *err, siz
 	}
 }
 
-ncfg_json_doc_t *ncfg_client_request(ncfg_client_t *client, const char *request,
+static ncfg_json_doc_t *request_once(ncfg_client_t *client, const char *request,
                      char *err, size_t err_size)
 {
 	if (err && err_size) {
@@ -418,9 +431,25 @@ ncfg_json_doc_t *ncfg_client_request(ncfg_client_t *client, const char *request,
 		char   socket[1100];
 		char  *answer = NULL;
 		size_t answer_length = 0;
+		int    settles = 0;
 
-		if (!ncfg_fuzznet_user_socket(socket, sizeof(socket)) ||
-		    !ncfg_fuzznet_ask_at(socket, client->at, request, &answer, &answer_length, err,
+		if (!ncfg_fuzznet_user_socket(socket, sizeof(socket))) {
+			set_error(err, err_size, "this user's host socket path does not fit");
+			client->broken = 1;
+			return NULL;
+		}
+		/* Said before it is written, so that the host waits to hear from a
+		 * client that will tell it, and from no other (0343). */
+		if (ncfg_fuzznet_request_writes(request)) {
+			const ncfg_settles_t how = ncfg_fuzznet_settles_at(socket, client->at, err, err_size);
+
+			if (how == NCFG_SETTLES_UNREACHED) {
+				client->broken = 1;
+				return NULL;
+			}
+			settles = how == NCFG_SETTLES;
+		}
+		if (!ncfg_fuzznet_ask_at(socket, client->at, request, &answer, &answer_length, err,
 		        err_size)) {
 			client->broken = 1;
 			return NULL;
@@ -432,6 +461,16 @@ ncfg_json_doc_t *ncfg_client_request(ncfg_client_t *client, const char *request,
 		if (!answered) {
 			set_error(err, err_size, "that node sent something this cannot read: %s",
 			    parse_failed);
+		}
+		/* Written there, and not yet known to have left a way back here. */
+		if (answered && settles &&
+		    ncfg_json_string_equals(answered, ncfg_json_member(answered,
+		        ncfg_json_root(answered), "response"), "ok") &&
+		    ncfg_fuzznet_settle_at(socket, client->at, client->waiting,
+		        client->waiting_context, err, err_size) == NCFG_SETTLED_LOST) {
+			ncfg_json_free(answered);
+			client->broken = 1;
+			return NULL;
 		}
 		return answered;
 	}
@@ -493,6 +532,31 @@ ncfg_json_doc_t *ncfg_client_request(ncfg_client_t *client, const char *request,
 		return NULL;
 	}
 	return doc;
+}
+
+/*
+ * **One at a time.** A window keeps itself drawn while another host is waited
+ * for, so its own timers run in there and ask; answered, a failure in one marked
+ * this client broken, and the window then closed it under the request still
+ * using it. Refused without a mark, the next tick asks again (0343).
+ */
+ncfg_json_doc_t *ncfg_client_request(ncfg_client_t *client, const char *request, char *err,
+    size_t err_size)
+{
+	ncfg_json_doc_t *answer;
+
+	if (client && client->busy) {
+		set_error(err, err_size, "waiting for that host after a change");
+		return NULL;
+	}
+	if (client) {
+		client->busy = 1;
+	}
+	answer = request_once(client, request, err, err_size);
+	if (client) {
+		client->busy = 0;
+	}
+	return answer;
 }
 
 int ncfg_client_broken(const ncfg_client_t *client)

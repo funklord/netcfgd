@@ -610,6 +610,7 @@ int ncfg_confirm_keep(ncfg_daemon_state_t *state, ncfg_confirm_armed_t *armed,
 	(void)ncfg_confirm_clear_window(state->paths.run, NULL, 0u);
 	/* The change stood, so there is nothing to take back. */
 	ncfg_confirm_armed_free(armed);
+	ncfg_guard_stands(state);
 	/*
 	 * And it becomes what a future revert falls back to -- the document the
 	 * window covered, which the caller passes because it is the only one that
@@ -732,6 +733,7 @@ int ncfg_confirm_revert(ncfg_daemon_state_t *state, ncfg_confirm_armed_t *armed,
 	}
 	ncfg_log_emitf("confirm", NCFG_LOG_NOTE, "reverting to %.12s (%s)", window.last_good_hash,
 	    reason ? reason : "no reason given");
+	ncfg_guard_undo(state);
 
 	/*
 	 * **What the window covered, not what is on disk now.** An operator

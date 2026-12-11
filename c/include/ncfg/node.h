@@ -213,6 +213,9 @@ ncfg_node_serve_t ncfg_node_serve(ncfg_node_t *node, const char *const *extra,
  * screen is clean. 0 where it does not fit. */
 int ncfg_node_qr(const char *text, uint8_t *out, size_t cap, size_t *size);
 
+/* The address this machine reaches the world from, or 0 with no route out. */
+int ncfg_node_outward_address(char *out, size_t size);
+
 /* A line asked of this node in-process, as its own user (fuzznet's
  * `fzn_daemon_local`): the reply's length with its newline, or 0 where the node
  * is not serving. Only from the loop's `tick`. */

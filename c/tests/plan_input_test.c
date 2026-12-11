@@ -219,7 +219,9 @@ static void a_remote_the_firewall_shuts_out_is_said(void)
 	"{\"schema_version\":{\"major\":1,\"minor\":1},\"generated_by\":\"t\"," \
 	"\"globals\":{\"remote\":{\"view\":true}},\"devices\":[],\"interfaces\":[]," \
 	"\"networks\":[],\"firewall\":{\"input\":{\"policy\":\"drop\",\"rules\":[" rules "]}}}"
-	static const char *const shut = REMOTE_FIREWALL("");
+	/* The loopback's rule is in every firewall and lets nobody in. */
+	static const char *const shut = REMOTE_FIREWALL("{\"name\":\"loopback\","
+	    "\"action\":\"accept\",\"interface\":\"lo\"}");
 	static const char *const let = REMOTE_FIREWALL("{\"name\":\"estate\","
 	    "\"action\":\"accept\",\"protocol\":\"udp\",\"ports\":[48090]}");
 	int which;

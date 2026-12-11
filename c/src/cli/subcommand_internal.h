@@ -182,4 +182,15 @@ int ncfg_cli_say_json(const ncfg_json_writer_t *writer, const char *what, char *
 void ncfg_cli_refused_locally(int denied, const char *message, const char *socket_path, char *err,
     size_t err_size);
 
+/* ------------------------------------------------------------------------ *
+ * Another host's, as its daemon answered (elsewhere.c)
+ * ------------------------------------------------------------------------ */
+
+void ncfg_cli_print_plan_answer(const ncfg_json_doc_t *doc, uint32_t plan);
+void ncfg_cli_print_explanation_answer(const ncfg_proto_explanation_t *answer);
+/* `ncfg config list`, and `get NAME` where one is given: the daemon's, here or
+ * at another host. 0 with a sentence. */
+int ncfg_cli_config_read(const ncfg_cli_options_t *options, const char *name, char *err,
+    size_t err_size);
+
 #endif /* NCFG_CLI_SUBCOMMAND_INTERNAL_H */

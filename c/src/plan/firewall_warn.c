@@ -86,6 +86,9 @@ int ncfg_plan_input_accepts(const ncfg_document_t *desired, const char *iface, i
 		if (rule->action != NCFG_FIREWALL_ACCEPT ||
 		    (rule->protocol != NCFG_FIREWALL_PROTO_ANY && rule->protocol != protocol) ||
 		    (rule->interface && iface && strcmp(rule->interface, iface) != 0) ||
+		    /* Asked of no interface in particular, the loopback's own rule is no
+		     * answer: every firewall has one, accepting everything there. */
+		    (rule->interface && !iface && strcmp(rule->interface, "lo") == 0) ||
 		    !names_state(rule, "new")) {
 			continue;
 		}
@@ -106,6 +109,11 @@ int ncfg_plan_input_accepts(const ncfg_document_t *desired, const char *iface, i
 		}
 	}
 	return 0;
+}
+
+int ncfg_plan_lets_the_estate_in(const ncfg_document_t *desired)
+{
+	return ncfg_plan_input_accepts(desired, NULL, NCFG_FIREWALL_PROTO_UDP, NCFG_FUZZNET_PORT);
 }
 
 /* Whether a rule lets replies to the router's own traffic back in. */

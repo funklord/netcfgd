@@ -7050,6 +7050,47 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.968 Three machines configured from one
+
+The holder, 2026-12-11: *installing on all three and then configuring them all
+from one machine. interfaces, firewall etc.*, in virtual machines, and from the
+window also. 10.966 had taken each over by itself and never asked one about
+another. On `make hull-home`'s machines, a user on the desktop with no rights on
+it joined the estate and did the rest from there, by `ncfg --at` and by the
+window: an interface, the storage net and the firewall on the NAS and the backup
+box, each also done wrong.
+
+- **A wrong address for the port a host is reached by cut it off for good.** A
+  change from another host now stands once that host is heard again, and is undone
+  otherwise, files and all; a firewall that would shut the estate out is refused
+  ([0343](doc/decision/0343-a-change-from-another-host-stands-once-that-host-is-heard-again.md)).
+  The window shows the wait and stays alive in it.
+- **A change asked for through the daemon never got a `confirm` window**, set or
+  not: the request re-reads the configuration before it answers, so the pass after
+  it took the change for drift. And only a start recorded what a window falls back
+  to, so a revert went past every change made since.
+- **A machine that joined with `ncfg pair join` was reached by nobody but the
+  estate's root.** Hosts learn each other's address from a setting that only
+  `ncfg pair` wrote, on the machine that shows the code. The daemon writes its own
+  now where its estate may reach it, moves it when the machine's address moves,
+  and leaves one set by hand, a router's outside address.
+- **`ncfg join` to a second machine's code printed the first one's key and exit
+  0.** A person is in one estate, and a second machine is brought into it; it says
+  so before it asks. `ncfg pair` says which of the two commands its code is for.
+- **Nothing could be looked at before it was changed**: `plan` and `explain`
+  take `--at`, and `ncfg config list` and `get` show the files in force.
+- **An address changed within its subnet was away for a second.** The new one was
+  added and the old one deleted, and the kernel took both: the later addresses of a
+  subnet go with the first. systemd turns that off for the machines it boots, so it
+  showed only under sysvinit. netcfgd turns it off for the interface first.
+- **In the window**: hosts were 64 digits until somebody opened the fleet tab; no
+  dialog said which machine's `eth0` it changed; `fuzznet answered denied` was all
+  a user without rights was told; and what came of a save was replaced by a count
+  at once, so a refused one looked like a button that does nothing.
+
+**A host is not moved to a new address from afar** by the address it is reached
+at: it is not found there within the minute, and the change is undone (0343).
+
 ## 10.967 Where systemd runs, the package could not start
 
 `make hull-systemd-takeover` is 10.966's path on the Debian most people have: a

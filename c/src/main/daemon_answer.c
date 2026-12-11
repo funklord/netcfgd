@@ -38,6 +38,7 @@
 #include "loop_internal.h"
 
 #include "ncfg/wifi_profile.h"
+#include "ncfg_fuzznet.h"
 
 #include "ncfg/config.h"
 #include "ncfg/log.h"
@@ -391,6 +392,44 @@ static int answer_apply(ncfg_main_desk_t *desk, const ncfg_proto_apply_t *ask, n
 	encoded = ncfg_daemon_journal_encode(&journal, out, err, err_size);
 	ncfg_journal_free(&journal);
 	return encoded;
+}
+
+/*
+ * The host that asked for the change open here, heard from after it (0343).
+ *
+ * Its first call shows that it reaches this machine and its second that the
+ * answer to the first came back: a lost default route lets the one through and
+ * not the other. The sentences are `ncfg_fuzznet_settle_at`'s to read.
+ */
+static int answer_reached(ncfg_main_desk_t *desk, int64_t times, ncfg_buf_t *out, char *err,
+    size_t err_size)
+{
+	ncfg_confirm_window_t open;
+
+	switch (ncfg_guard_reached(desk->state,
+	    ncfg_confirm_read_window(desk->state->paths.run, &open), times)) {
+	case NCFG_REACHED_NOT_YET:
+		ncfg_error_set(err, err_size, "reached: the change is not in effect yet");
+		return 0;
+	case NCFG_REACHED_UNDONE:
+		ncfg_error_set(err, err_size, "reached: the change was undone");
+		return 0;
+	case NCFG_REACHED_ONCE:
+		ncfg_error_set(err, err_size, "reached: heard, and to be heard again");
+		return 0;
+	case NCFG_REACHED_A_PERSONS:
+		ncfg_error_set(err, err_size, "reached: `confirm` is set there, so a person keeps it");
+		return 0;
+	case NCFG_REACHED_KEEP:
+		if (!ncfg_daemon_confirm_request(desk->loop, err, err_size)) {
+			return 0;
+		}
+		break;
+	case NCFG_REACHED_NOTHING:
+	default:
+		break;
+	}
+	return ncfg_daemon_ok_encode(out, err, err_size);
 }
 
 static int answer_confirm(ncfg_main_desk_t *desk, ncfg_buf_t *out, char *err, size_t err_size)
@@ -1602,11 +1641,26 @@ static int answer_plan(ncfg_main_desk_t *desk, ncfg_buf_t *out, char *err, size_
  * when the new one does not compile, and reporting the write as having failed
  * would be the one untrue answer available.
  */
-static int wrote_configuration(ncfg_main_desk_t *desk, int answered)
+static int wrote_configuration(ncfg_main_desk_t *desk, ncfg_guard_look_t *before,
+    ncfg_arrival_t arrival, int answered, ncfg_buf_t *out, char *err, size_t err_size)
 {
-	char why[NCFG_ERROR_MAX];
+	char      why[NCFG_ERROR_MAX];
+	const int was_let_in = ncfg_plan_lets_the_estate_in(desk->state->desired);
 
-	if (!answered || !desk->state) {
+	if (answered && arrival == NCFG_ARRIVED_REMOTE && was_let_in &&
+	    ncfg_daemon_state_reload(desk->state, why, sizeof(why)) &&
+	    !ncfg_plan_lets_the_estate_in(desk->state->desired)) {
+		ncfg_guard_take_back(desk->state, before);
+		(void)ncfg_daemon_state_reload(desk->state, why, sizeof(why));
+		out->length = 0;
+		ncfg_error_set(err, err_size, "not done: this firewall would shut out the host that "
+		    "asks for it, and every other of the estate, with no rule accepting UDP %u. Add "
+		    "`accept \"estate\" { protocol = \"udp\"; port = %u }` to its `input`",
+		    NCFG_FUZZNET_PORT, NCFG_FUZZNET_PORT);
+		return 0;
+	}
+	ncfg_guard_changed(desk->state, before, arrival == NCFG_ARRIVED_REMOTE);
+	if (!answered) {
 		return answered;
 	}
 	why[0] = '\0';
@@ -1638,17 +1692,16 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
     size_t err_size)
 {
 	ncfg_main_desk_t *desk = context;
+	ncfg_guard_look_t before;
 	const char       *unported;
 
 	/*
-	 * Neither is read, and that is a property rather than an oversight: the
-	 * request has already been through `ncfg_authz_permitted`, which is the
-	 * one place in this library that decides who may do what. An arm here
-	 * consulting the peer or the arrival would be the second implementation
-	 * of that question.
+	 * Neither decides what is allowed, and that is a property rather than an
+	 * oversight: the request has already been through `ncfg_authz_permitted`,
+	 * which is the one place in this library that decides who may do what.
+	 * The arrival says only whether a change may have cut its asker off.
 	 */
 	(void)peer;
-	(void)arrival;
 
 	if (!desk || !desk->state || !request || !out) {
 		ncfg_error_set(err, err_size, "this daemon has nothing to answer a request with");
@@ -1673,7 +1726,9 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 	case NCFG_PROTO_REQ_APPLY:
 		return answer_apply(desk, &request->u.apply, out, err, err_size);
 	case NCFG_PROTO_REQ_CONFIRM:
-		return answer_confirm(desk, out, err, err_size);
+		return request->u.reached.present && desk->loop
+		    ? answer_reached(desk, request->u.reached.value, out, err, err_size)
+		    : answer_confirm(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_REVERT:
 		return answer_revert(desk, out, err, err_size);
 	/*
@@ -1715,11 +1770,13 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 	case NCFG_PROTO_REQ_WIFI_CONNECT:
 		return answer_wifi_connect(desk, &request->u.wifi_connect, out, err, err_size);
 	case NCFG_PROTO_REQ_WIFI_ADD:
-		return wrote_configuration(desk,
-		    answer_wifi_add(desk, &request->u.wifi_add, out, err, err_size));
+		ncfg_guard_look(desk->state, &before);
+		return wrote_configuration(desk, &before, arrival,
+		    answer_wifi_add(desk, &request->u.wifi_add, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_WIFI_FORGET:
-		return wrote_configuration(desk,
-		    answer_wifi_forget(desk, request->u.id, out, err, err_size));
+		ncfg_guard_look(desk->state, &before);
+		return wrote_configuration(desk, &before, arrival,
+		    answer_wifi_forget(desk, request->u.id, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_RADIOS:
 		return ncfg_wifi_radios(&desk->where, desk->state->desired, desk->state->observed,
 		    out, err, err_size);
@@ -1730,11 +1787,13 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 	case NCFG_PROTO_REQ_SLOT_SET:
 		return answer_slot_set(desk, &request->u.slot_set, out, err, err_size);
 	case NCFG_PROTO_REQ_CONFIG_PUT:
-		return wrote_configuration(desk,
-		    answer_config_put(desk, &request->u.put, out, err, err_size));
+		ncfg_guard_look(desk->state, &before);
+		return wrote_configuration(desk, &before, arrival,
+		    answer_config_put(desk, &request->u.put, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_CONFIG_DELETE:
-		return wrote_configuration(desk,
-		    answer_config_delete(desk, request->u.name, out, err, err_size));
+		ncfg_guard_look(desk->state, &before);
+		return wrote_configuration(desk, &before, arrival,
+		    answer_config_delete(desk, request->u.name, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_SECRET_PUT:
 		return answer_secret_put(desk, &request->u.secret_put, out, err, err_size);
 	case NCFG_PROTO_REQ_SECRET_DELETE:
@@ -1742,11 +1801,13 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 	case NCFG_PROTO_REQ_SECRET_GET:
 		return answer_secret_get(desk, request->u.name, out, err, err_size);
 	case NCFG_PROTO_REQ_PROFILE_SET:
-		return wrote_configuration(desk,
-		    answer_profile_set(desk, request->u.name, out, err, err_size));
+		ncfg_guard_look(desk->state, &before);
+		return wrote_configuration(desk, &before, arrival,
+		    answer_profile_set(desk, request->u.name, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_PROFILE_SAVE:
-		return wrote_configuration(desk,
-		    answer_profile_save(desk, &request->u.profile_save, out, err, err_size));
+		ncfg_guard_look(desk->state, &before);
+		return wrote_configuration(desk, &before, arrival,
+		    answer_profile_save(desk, &request->u.profile_save, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_PROFILE_DELETE:
 		return answer_profile_delete(desk, request->u.name, out, err, err_size);
 	/*

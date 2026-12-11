@@ -484,6 +484,9 @@ typedef struct {
 	ncfg_proto_request_kind_t kind;
 	union {
 		ncfg_proto_apply_t        apply;
+		/* confirm: a count where a host says it is heard from again after its
+		 * own change, and absent where a person keeps one (0343). */
+		ncfg_proto_int_t          reached;
 		ncfg_proto_subject_t      explain;
 		/* wifi_scan, wifi_status, wifi_disconnect, ap_stations */
 		ncfg_proto_str_t          interface;

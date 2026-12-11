@@ -260,6 +260,49 @@ int ncfg_fuzznet_status_at(const char *socket, const char *host, char **out, siz
 int ncfg_fuzznet_ask_at(const char *socket, const char *host, const char *request, char **out,
     size_t *length, char *err, size_t err_size);
 
+/* Whether a request line writes that host's configuration, so that it waits to
+ * hear from this one again (doc/decision/0343). */
+int ncfg_fuzznet_request_writes(const char *request);
+
+/*
+ * Before such a request: tell HOST that this client will say it is reached, so
+ * that it waits for that. One told nothing keeps the change as it always did --
+ * an older client's good changes would otherwise be undone a minute later with
+ * nobody told -- and a host from before this says it does not know it.
+ */
+typedef enum {
+	NCFG_SETTLES_UNREACHED, /* with a sentence; nothing was written */
+	NCFG_SETTLES_NOT,
+	NCFG_SETTLES
+} ncfg_settles_t;
+
+ncfg_settles_t ncfg_fuzznet_settles_at(const char *socket, const char *host, char *err,
+    size_t err_size);
+
+/* The request line that says so, before and after: each with a number of its
+ * own, higher than the last. */
+void ncfg_fuzznet_reached_line(char *out, size_t out_size);
+
+/*
+ * After such a request was answered: say to HOST that it is still reached, until
+ * it takes the change as standing. A host that is not heard puts back what it
+ * had by itself within the minute.
+ *
+ * `waiting`, where given, is called between tries, with how many seconds have
+ * gone, and once at the end with NCFG_SETTLE_OVER: a window keeps itself
+ * drawn in it.
+ */
+#define NCFG_SETTLE_OVER (~0u)
+
+typedef enum {
+	NCFG_SETTLED_LOST,   /* not reached since; `err` says it is being undone */
+	NCFG_SETTLED_KEPT,   /* the change stands */
+	NCFG_SETTLED_PERSONS /* `confirm` is set there: `ncfg confirm --at` keeps it */
+} ncfg_settled_t;
+
+ncfg_settled_t ncfg_fuzznet_settle_at(const char *socket, const char *host,
+    void (*waiting)(void *context, unsigned seconds), void *context, char *err, size_t err_size);
+
 /* An event's subject as fuzznet carries it: lower-case letters and hyphens,
  * at most 16, and its NUL. */
 #define NCFG_FUZZNET_SUBJECT_TEXT 17u

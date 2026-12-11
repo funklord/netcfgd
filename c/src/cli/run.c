@@ -30,6 +30,7 @@
  *   this program has always said.
  */
 #include "cli_internal.h"
+#include "subcommand_internal.h"
 
 #include "ncfg/apply.h"
 #include "ncfg/base.h"
@@ -1586,6 +1587,25 @@ static int command_join(const char *const *positional, size_t count_of)
 	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket))) {
 		return fail("this user's host socket path does not fit");
 	}
+	/*
+	 * **One estate a person, and said before anything is asked.** A host starts
+	 * as an estate of its own, so joining a second one looked like the way to
+	 * reach a second machine. This answered at once with the first one's key,
+	 * and the code had meanwhile paired the two in a way that kept them from
+	 * ever reaching each other once the machine was brought into the estate
+	 * (project.md 10.968).
+	 */
+	{
+		size_t members = 0;
+
+		if (ncfg_fuzznet_members(socket, keys, sizeof(keys) / sizeof(keys[0]), &members, why,
+		        sizeof(why)) && members > 0u) {
+			return failf("you are in an estate already, the one %.16s is in, and a person is in "
+			    "one. To reach another machine from here too, bring it in: `sudo ncfg pair` on a "
+			    "machine of that estate prints a code, and on the new one it is `sudo ncfg pair "
+			    "open` and `sudo ncfg pair join CODE`", keys[0]);
+		}
+	}
 	if (snprintf(line, sizeof(line), "add join %s", positional[0]) >= (int)sizeof(line)) {
 		return fail("that code is too long to be one");
 	}
@@ -1827,6 +1847,27 @@ static int command_plan(const ncfg_cli_options_t *options)
 	ncfg_plan_t        *plan;
 	int                 code = NCFG_CLI_EXIT_OK;
 
+	if (options->at) {
+		ncfg_proto_request_t ask;
+		ncfg_proto_message_t answer;
+
+		if (options->json) {
+			return fail("`plan --at` prints for a person, and has no --json");
+		}
+		memset(&ask, 0, sizeof(ask));
+		ask.kind = NCFG_PROTO_REQ_PLAN;
+		if (!ask_or_fail(options, &ask, &answer, &code)) {
+			return code;
+		}
+		if (answer.u.response.kind == NCFG_PROTO_RESP_PLAN) {
+			ncfg_cli_print_plan_answer(answer.u.response.u.payload.doc,
+			    answer.u.response.u.payload.object);
+		} else {
+			code = fail("that host answered something else than a plan");
+		}
+		ncfg_proto_message_free(&answer);
+		return code;
+	}
 	document = compile_config(options, run_dir, sizeof(run_dir), NULL, 0, err, sizeof(err));
 	if (!document) {
 		return fail(err);
@@ -1999,6 +2040,25 @@ static int command_explain(const ncfg_cli_options_t *options, const char **posit
 	} else {
 		return fail("explain what? try `ncfg explain interface eth0`, `ncfg explain "
 		    "address eth0 10.0.0.1/24`, or `ncfg explain route eth0 default`");
+	}
+	if (options->at) {
+		ncfg_proto_request_t ask;
+		ncfg_proto_message_t answer;
+		int                  code = NCFG_CLI_EXIT_OK;
+
+		memset(&ask, 0, sizeof(ask));
+		ask.kind = NCFG_PROTO_REQ_EXPLAIN;
+		ask.u.explain = subject;
+		if (!ask_or_fail(options, &ask, &answer, &code)) {
+			return code;
+		}
+		if (answer.u.response.kind == NCFG_PROTO_RESP_EXPLANATION) {
+			ncfg_cli_print_explanation_answer(&answer.u.response.u.explanation);
+		} else {
+			code = fail("that host answered something else than an explanation");
+		}
+		ncfg_proto_message_free(&answer);
+		return code;
 	}
 	/*
 	 * Compiled fresh rather than read from `/run`, so the answer describes the
@@ -2790,8 +2850,8 @@ static int subcommand(int (*run)(const ncfg_cli_options_t *, const char **, size
 static int at_refused(const char *command, const ncfg_cli_options_t *options,
     const char **positional, size_t count)
 {
-	static const char *const carried[] = { "wifi", "modem", "reload", "confirm", "revert",
-		"apply", "config", "secret", "profile", "tui", "monitor", "tunnel", "slot" };
+	static const char *const carried[] = { "plan", "explain", "wifi", "modem", "reload", "confirm",
+		"revert", "apply", "config", "secret", "profile", "tui", "monitor", "tunnel", "slot" };
 	char   why[NCFG_ERROR_MAX];
 	size_t at;
 

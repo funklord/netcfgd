@@ -597,6 +597,23 @@ typedef struct {
 	int         ran_maybe;  /* the request may have reached the daemon */
 } asked_t;
 
+/* What a reply other than `ok` means to the person asking. fuzznet's own word
+ * for a caller the policy gives nothing is `denied`, which names neither who
+ * refused nor what to do; HOST is NULL on this machine. */
+static void say_refusal(const char *reply, const char *host, char *err, size_t err_size)
+{
+	if (strncmp(reply, "denied", 6) == 0 && host) {
+		say(err, err_size, "that host lets no other look at its network: `sudo ncfg pair open` "
+		    "on it lets the devices of its estate in");
+	} else if (strncmp(reply, "denied", 6) == 0) {
+		say(err, err_size, "this user may not look at this machine's network. To let them: `sudo "
+		    "ncfg control set --laptop group:netcfgd`, `sudo usermod -aG netcfgd NAME`, and log "
+		    "in again");
+	} else {
+		say(err, err_size, "%.160s", strncmp(reply, "error ", 6) == 0 ? reply + 6 : reply);
+	}
+}
+
 /* One page over fuzznet: `rrpc status [at HOST] FROM` on the socket in
  * `context`, the answer unescaped. A call across the estate waits for
  * fuzznet's round, three seconds (its sec 853), so it is given more. */
@@ -648,7 +665,7 @@ static int fuzznet_page(void *context, size_t from, char *page, size_t cap, size
 		return 0;
 	}
 	if (strncmp(reply, "ok ", 3) != 0) {
-		say(err, err_size, "fuzznet answered %.160s", reply);
+		say_refusal(reply, asked->host, err, err_size);
 		return 0;
 	}
 	n = ncfg_fuzznet_unescape(reply + 3, strlen(reply + 3), page, cap);
@@ -1048,6 +1065,119 @@ int ncfg_fuzznet_ask_at(const char *socket, const char *host, const char *reques
 		    (unsigned long long)ncfg_status_page_digest(request, strlen(request)));
 	}
 	return pages_of_work(&asked, out, length, err, err_size);
+}
+
+int ncfg_fuzznet_request_writes(const char *request)
+{
+	static const char *const verbs[] = { "config_put", "config_delete", "profile_set",
+		"profile_save", "wifi_add", "wifi_forget" };
+	const char *tag = request ? strstr(request, "\"request\":\"") : NULL;
+	size_t      at;
+
+	for (at = 0; tag && at < sizeof(verbs) / sizeof(verbs[0]); at++) {
+		const size_t length = strlen(verbs[at]);
+
+		if (strncmp(tag + 11, verbs[at], length) == 0 && tag[11 + length] == '"') {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* The host waits 60 s; what is said after 50 it may not hear in time. */
+#define SETTLE_SECONDS 50
+
+void ncfg_fuzznet_reached_line(char *out, size_t out_size)
+{
+	static long long last;
+	long long        now = (long long)time(NULL) * 64;
+
+	/* Rising, and never one said before: the same line asked again may be
+	 * answered from what was said the first time, and one that does not rise
+	 * is the same call heard twice. */
+	last = now > last ? now : last + 1;
+	(void)snprintf(out, out_size, "{\"request\":\"confirm\",\"reached\":%lld}", last);
+}
+
+ncfg_settles_t ncfg_fuzznet_settles_at(const char *socket, const char *host, char *err,
+    size_t err_size)
+{
+	char   line[64];
+	char  *answer = NULL;
+	size_t length = 0;
+	int    knows;
+
+	ncfg_fuzznet_reached_line(line, sizeof(line));
+	if (!ncfg_fuzznet_ask_at(socket, host, line, &answer, &length, err, err_size)) {
+		return NCFG_SETTLES_UNREACHED;
+	}
+	/* A host from before this refuses the member by name, and never waits. */
+	knows = strstr(answer, "\"response\":\"ok\"") != NULL || strstr(answer, "\"reached: ") != NULL;
+	free(answer);
+	return knows ? NCFG_SETTLES : NCFG_SETTLES_NOT;
+}
+
+static ncfg_settled_t settle(const char *socket, const char *host,
+    void (*waiting)(void *context, unsigned seconds), void *context, char *err, size_t err_size)
+{
+	const struct timespec pause = { 0, 400000000L };
+	struct timespec       now;
+	time_t                began;
+	char                  why[256] = "";
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	began = now.tv_sec;
+	while (now.tv_sec - began < SETTLE_SECONDS) {
+		char   line[64];
+		char  *answer = NULL;
+		size_t length = 0;
+		int    at_once = 0;
+
+		ncfg_fuzznet_reached_line(line, sizeof(line));
+		if (ncfg_fuzznet_ask_at(socket, host, line, &answer, &length, why, sizeof(why))) {
+			if (strstr(answer, "\"response\":\"ok\"")) {
+				free(answer);
+				return NCFG_SETTLED_KEPT;
+			}
+			if (strstr(answer, "a person keeps it")) {
+				free(answer);
+				return NCFG_SETTLED_PERSONS;
+			}
+			if (strstr(answer, "the change was undone")) {
+				free(answer);
+				say(err, err_size, "that host has undone the change, and has what it had before");
+				return NCFG_SETTLED_LOST;
+			}
+			if (!strstr(answer, "\"reached: ")) {
+				say(err, err_size, "that host answered %.160s", answer);
+				free(answer);
+				return NCFG_SETTLED_LOST;
+			}
+			at_once = strstr(answer, "to be heard again") != NULL;
+			free(answer);
+		}
+		(void)clock_gettime(CLOCK_MONOTONIC, &now);
+		if (waiting) {
+			waiting(context, (unsigned)(now.tv_sec - began));
+		}
+		if (!at_once) {
+			(void)nanosleep(&pause, NULL);
+		}
+	}
+	say(err, err_size, "the change was made, and that host has not been reached since, so it puts "
+	    "back what it had: give it a minute (%.120s)", why[0] ? why : "no answer");
+	return NCFG_SETTLED_LOST;
+}
+
+ncfg_settled_t ncfg_fuzznet_settle_at(const char *socket, const char *host,
+    void (*waiting)(void *context, unsigned seconds), void *context, char *err, size_t err_size)
+{
+	const ncfg_settled_t how = settle(socket, host, waiting, context, err, err_size);
+
+	if (waiting) {
+		waiting(context, NCFG_SETTLE_OVER);
+	}
+	return how;
 }
 
 int ncfg_fuzznet_run_dir_of(const char *socket_path, char *out, size_t out_size)

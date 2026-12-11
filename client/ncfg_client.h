@@ -52,6 +52,15 @@ typedef struct ncfg_client ncfg_client_t;
 const char *ncfg_client_default_socket(void);
 
 /*
+ * A change to another node is kept only once that node has heard from this one
+ * after it (doc/decision/0343), so a request that writes there can take a
+ * moment, and most of a minute where the change cut the two apart. `waiting`
+ * is called between tries: what a window keeps itself drawn in.
+ */
+void ncfg_client_set_waiting(ncfg_client_t *client,
+    void (*waiting)(void *context, unsigned seconds), void *context);
+
+/*
  * Open a connection. `socket_path` may be NULL for the default.
  *
  * Returns NULL and fills `err` with a sentence naming what could not be

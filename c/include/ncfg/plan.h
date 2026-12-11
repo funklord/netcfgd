@@ -859,4 +859,10 @@ ncfg_optint_t ncfg_plan_confirm_window(const ncfg_document_t *desired,
  */
 int ncfg_plan_takes_reports(const ncfg_document_t *desired, const ncfg_interface_t *interface);
 
+/* Whether netcfgd's own firewall, as this document has it, lets other hosts of
+ * the estate reach this one: the port its node is asked on. A host that is
+ * talked to while the rule goes is still reached until the kernel forgets the
+ * conversation, so this is asked of the document and not of the wire (0343). */
+int ncfg_plan_lets_the_estate_in(const ncfg_document_t *desired);
+
 #endif /* NCFG_PLAN_H */

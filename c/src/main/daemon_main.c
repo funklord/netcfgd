@@ -1004,6 +1004,7 @@ typedef struct {
 	ncfg_main_subscribers_t  *subscribers;
 	const char               *run_dir;
 	ncfg_main_store_watch_t   store_watch;
+	ncfg_main_address_watch_t address_watch;
 	ncfg_main_logins_t        logins;
 	const ncfg_main_desk_t   *desk;
 	/* A stop a round taken for a request heard, for the next tick to hand on. */
@@ -1313,6 +1314,9 @@ static int node_tick(void *context)
 		    (uint64_t)now.tv_sec);
 		if (told) {
 			(void)ncfg_node_publish_event(told);
+		}
+		if (driven->policy && ncfg_main_remote_is_open(&driven->policy->remote)) {
+			ncfg_main_address_look(&driven->address_watch, (uint64_t)now.tv_sec);
 		}
 		if (driven->desk && driven->desk->state) {
 			ncfg_main_logins_look(&driven->logins, driven->run_dir, driven->desk->state->desired,

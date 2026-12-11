@@ -294,6 +294,57 @@ const char *ncfg_cli_asking_host(void)
 	return through_host;
 }
 
+static void say_waiting(void *context, unsigned seconds)
+{
+	(void)context;
+	if (seconds == 5u) {
+		(void)fprintf(stderr, "ncfg: waiting to reach it again after the change\n");
+	}
+}
+
+/*
+ * Many hosts, each waiting to hear from this one (0343): said to all of them a
+ * few times over, since one that has not applied it yet, or is heard for the
+ * first time, asks to be told again. One that is never reached undoes it by
+ * itself, which its row cannot show.
+ */
+static int every_row_ok(const char *rows)
+{
+	const char *colon;
+
+	for (colon = strchr(rows, ':'); colon; colon = strchr(colon + 1, ':')) {
+		const size_t length = strcspn(colon + 1, " \n");
+
+		if (!(length == 2u && strncmp(colon + 1, "ok", 2u) == 0) &&
+		    !(length == 7u && strncmp(colon + 1, "unknown", 7u) == 0)) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static int settle_many(const char *socket)
+{
+	const struct timespec pause = { 1, 0 };
+	char                  rows[2048];
+	char                  line[64];
+	char                  err[NCFG_ERROR_MAX];
+	unsigned              times;
+
+	rows[0] = '\0';
+	for (times = 1; times <= 12u; times++) {
+		(void)nanosleep(&pause, NULL);
+		ncfg_fuzznet_reached_line(line, sizeof(line));
+		if (ncfg_fuzznet_do_many(socket, through_host, line, rows, sizeof(rows), err,
+		        sizeof(err)) && every_row_ok(rows)) {
+			return 1;
+		}
+	}
+	(void)fprintf(stderr, "ncfg: not every host said that the change stands; one that did not "
+	    "hear from this machine puts back what it had within a minute: %.200s\n", rows);
+	return 0;
+}
+
 /*
  * The request asked of another node (0312, 10.694): its socket's own line, as
  * `rrpc ask at HOST`, through this user's host, and the answer read as
@@ -308,6 +359,8 @@ static int ask_elsewhere(const ncfg_proto_request_t *request, ncfg_proto_message
 	char      *answer = NULL;
 	size_t     length = 0;
 	int        read_it;
+	int        writes;
+	int        settles = 0;
 
 	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket))) {
 		ncfg_error_set(err, err_size, "this user's host socket path does not fit");
@@ -332,16 +385,36 @@ static int ask_elsewhere(const ncfg_proto_request_t *request, ncfg_proto_message
 	if (ncfg_fuzznet_target_is_many(through_host)) {
 		char rows[2048];
 		int  every;
+		int  stands;
 
+		if (ncfg_fuzznet_request_writes(ncfg_buf_text(&line))) {
+			char first[64];
+
+			ncfg_fuzznet_reached_line(first, sizeof(first));
+			(void)ncfg_fuzznet_do_many(socket, through_host, first, rows, sizeof(rows), err,
+			    err_size);
+		}
 		read_it = ncfg_fuzznet_do_many(socket, through_host, ncfg_buf_text(&line), rows,
 		    sizeof(rows), err, err_size);
+		stands = !read_it || !ncfg_fuzznet_request_writes(ncfg_buf_text(&line)) ||
+		    settle_many(socket);
 		ncfg_buf_free(&line);
 		if (!read_it) {
 			return 0;
 		}
 		every = ncfg_cli_print_propagated(rows);
 		(void)fflush(stdout);
-		exit(every ? NCFG_CLI_EXIT_OK : NCFG_CLI_EXIT_FAILED);
+		exit(every && stands ? NCFG_CLI_EXIT_OK : NCFG_CLI_EXIT_FAILED);
+	}
+	writes = ncfg_fuzznet_request_writes(ncfg_buf_text(&line));
+	if (writes) {
+		const ncfg_settles_t how = ncfg_fuzznet_settles_at(socket, through_host, err, err_size);
+
+		if (how == NCFG_SETTLES_UNREACHED) {
+			ncfg_buf_free(&line);
+			return 0;
+		}
+		settles = how == NCFG_SETTLES;
 	}
 	read_it = ncfg_fuzznet_ask_at(socket, through_host, ncfg_buf_text(&line), &answer, &length,
 	    err, err_size);
@@ -351,6 +424,21 @@ static int ask_elsewhere(const ncfg_proto_request_t *request, ncfg_proto_message
 	}
 	read_it = ncfg_proto_response_read(answer, length, out, err, err_size);
 	free(answer);
+	if (read_it && settles && out->kind == NCFG_PROTO_MESSAGE_RESPONSE &&
+	    out->u.response.kind == NCFG_PROTO_RESP_OK) {
+		switch (ncfg_fuzznet_settle_at(socket, through_host, say_waiting, NULL, err, err_size)) {
+		case NCFG_SETTLED_KEPT:
+			break;
+		case NCFG_SETTLED_PERSONS:
+			(void)fprintf(stderr, "ncfg: that host has `confirm` set, so it undoes this unless "
+			    "`ncfg confirm --at` keeps it\n");
+			break;
+		case NCFG_SETTLED_LOST:
+		default:
+			ncfg_proto_message_free(out);
+			return 0;
+		}
+	}
 	return read_it;
 }
 

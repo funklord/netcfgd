@@ -64,6 +64,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 
 /* The shared member lists, named after what they belong to. */
 static const char *const members_none[1] = { NULL };
+static const char *const members_confirm[] = { "reached" };
 static const char *const members_apply[] = {
 	"confirm", "allow_disruption", "strand_credentials", "restart_wedged", "no_rollback"
 };
@@ -111,7 +112,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	EMPTY,                  /* status */
 	EMPTY,                  /* plan */
 	LIST(members_apply),
-	EMPTY,                  /* confirm */
+	LIST(members_confirm),
 	EMPTY,                  /* revert */
 	EMPTY,                  /* reload */
 	EMPTY,                  /* show */
@@ -309,7 +310,6 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 	case NCFG_PROTO_REQ_HELLO:
 	case NCFG_PROTO_REQ_STATUS:
 	case NCFG_PROTO_REQ_PLAN:
-	case NCFG_PROTO_REQ_CONFIRM:
 	case NCFG_PROTO_REQ_REVERT:
 	case NCFG_PROTO_REQ_RELOAD:
 	case NCFG_PROTO_REQ_SHOW:
@@ -321,6 +321,9 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 	case NCFG_PROTO_REQ_MODEM_LIST:
 	case NCFG_PROTO_REQ_SECRET_LIST:
 	case NCFG_PROTO_REQ_RADIOS:
+		break;
+	case NCFG_PROTO_REQ_CONFIRM:
+		member_int_if(writer, "reached", request->u.reached);
 		break;
 	case NCFG_PROTO_REQ_APPLY:
 		member_int_if(writer, "confirm", request->u.apply.confirm);
@@ -673,7 +676,6 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 	case NCFG_PROTO_REQ_HELLO:
 	case NCFG_PROTO_REQ_STATUS:
 	case NCFG_PROTO_REQ_PLAN:
-	case NCFG_PROTO_REQ_CONFIRM:
 	case NCFG_PROTO_REQ_REVERT:
 	case NCFG_PROTO_REQ_RELOAD:
 	case NCFG_PROTO_REQ_SHOW:
@@ -685,6 +687,11 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 	case NCFG_PROTO_REQ_MODEM_LIST:
 	case NCFG_PROTO_REQ_SECRET_LIST:
 	case NCFG_PROTO_REQ_RADIOS:
+		break;
+	case NCFG_PROTO_REQ_CONFIRM:
+		if (!ncfg_proto_get_int(dec, object, "reached", 0, what, &out->u.reached)) {
+			return 0;
+		}
 		break;
 	case NCFG_PROTO_REQ_APPLY:
 		if (!ncfg_proto_get_int(dec, object, "confirm", 0, what,

@@ -123,6 +123,74 @@ const char *ncfg_main_store_look(ncfg_main_store_watch_t *watch, const char *run
 	return "net-store-bad";
 }
 
+/* Whether a setting's answer, `ok WHO VALUE` with the space inside it escaped,
+ * holds an address and port that start with ADDRESS. */
+static int holds_address(const char *answer, const char *address)
+{
+	const char  *value = strncmp(answer, "ok ", 3) == 0 ? strchr(answer + 3, ' ') : NULL;
+	const size_t length = strlen(address);
+
+	return value && strncmp(value + 1, address, length) == 0 &&
+	    (value[1 + length] == '%' || value[1 + length] == '\n' || value[1 + length] == '\0');
+}
+
+int ncfg_main_address_due(const char *published, const char *ours, const char *here)
+{
+	char        wrote[64] = "";
+	const char *value;
+
+	if (!here[0] || strncmp(published, "ok ", 3) != 0 || holds_address(published, here)) {
+		return 0;
+	}
+	if (strncmp(published, "ok absent", 9) == 0) {
+		return 1;
+	}
+	value = strncmp(ours, "ok ", 3) == 0 ? strchr(ours + 3, ' ') : NULL;
+	if (value) {
+		(void)snprintf(wrote, sizeof(wrote), "%.*s", (int)strcspn(value + 1, " \n"), value + 1);
+	}
+	return wrote[0] && holds_address(published, wrote);
+}
+
+void ncfg_main_address_look(ncfg_main_address_watch_t *watch, uint64_t now)
+{
+	char   here[64] = "";
+	char   published[512];
+	char   ours[512];
+	char   line[160];
+	int    settled;
+	size_t got;
+
+	if (watch->looked && now - watch->looked < STORE_LOOK_SECONDS) {
+		return;
+	}
+	watch->looked = now ? now : 1u;
+	if (!ncfg_node_outward_address(here, sizeof(here))) {
+		return;
+	}
+	settled = strcmp(watch->seen, here) == 0;
+	(void)snprintf(watch->seen, sizeof(watch->seen), "%s", here);
+	if (!settled) {
+		return;
+	}
+	got = ncfg_node_local("get setting host net/address", published, sizeof(published) - 1u);
+	published[got] = '\0';
+	got = ncfg_node_local("get setting host netcfgd/address", ours, sizeof(ours) - 1u);
+	ours[got] = '\0';
+	if (!ncfg_main_address_due(published, ours, here)) {
+		return;
+	}
+	(void)snprintf(line, sizeof(line), "set setting host netcfgd/address %s", here);
+	(void)ncfg_node_local(line, ours, sizeof(ours));
+	(void)snprintf(line, sizeof(line), "set setting host net/address %s %u", here,
+	    NCFG_FUZZNET_PORT);
+	got = ncfg_node_local(line, published, sizeof(published) - 1u);
+	published[got] = '\0';
+	if (strncmp(published, "ok", 2) == 0) {
+		ncfg_log_emitf("node", NCFG_LOG_NOTE, "the estate finds this machine at %s", here);
+	}
+}
+
 /* The line, NUL-ended, into `out`: 0 where it does not fit or holds a NUL. */
 static int line_of(const char *request, size_t length, char *out, size_t out_size)
 {

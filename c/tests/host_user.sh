@@ -89,6 +89,12 @@ check $? "\`ncfg join\` takes the code and says which host let it in"
 wait $pair
 key=$(cat "$R/join")
 
+# A person is in one estate, and a second code is not asked with: it printed the
+# first host's key, and paired the two in a way neither could use (10.968).
+timeout 35 "$C" join "$code" > "$R/again" 2>&1
+[ $? -ne 0 ] && grep -q 'in an estate already' "$R/again" && grep -q 'ncfg pair join' "$R/again"
+check $? "a second \`ncfg join\` is refused, and says how another machine comes in"
+
 timeout 5 "$C" hosts > "$R/nodes" 2>&1
 grep -q "^$key" "$R/nodes"
 check $? "\`ncfg hosts\` lists that host"

@@ -35,11 +35,14 @@
 
 #include "ncfg_fuzznet.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
+#include <netinet/in.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -626,6 +629,30 @@ void ncfg_node_refuse_huge_pages(char *const *argv)
 int ncfg_node_qr(const char *text, uint8_t *out, size_t cap, size_t *size)
 {
 	return fzn_qr_encode(text, strlen(text), FZN_QR_LEVEL_L, out, cap, size) == FZN_QR_OK;
+}
+
+/* The address this machine reaches the world from: connecting a datagram socket
+ * sends nothing, and the kernel's route lookup picks the source. */
+int ncfg_node_outward_address(char *out, size_t size)
+{
+	struct sockaddr_in to;
+	struct sockaddr_in from;
+	socklen_t          length = sizeof(from);
+	int                fd = socket(AF_INET, SOCK_DGRAM, 0);
+	int                ok;
+
+	if (fd < 0) {
+		return 0;
+	}
+	memset(&to, 0, sizeof(to));
+	to.sin_family = AF_INET;
+	to.sin_port = htons(9);
+	to.sin_addr.s_addr = htonl(0xc0000201u); /* 192.0.2.1, documentation's */
+	ok = connect(fd, (struct sockaddr *)&to, sizeof(to)) == 0 &&
+	    getsockname(fd, (struct sockaddr *)&from, &length) == 0 &&
+	    inet_ntop(AF_INET, &from.sin_addr, out, (socklen_t)size) != NULL;
+	close(fd);
+	return ok;
 }
 
 size_t ncfg_node_local(const char *line, char *reply, size_t cap)

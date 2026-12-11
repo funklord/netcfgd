@@ -821,6 +821,7 @@ typedef struct {
 	ncfg_arm_t       answer;
 	uint32_t         seconds;
 	ncfg_document_t *last_good;
+	int              reach; /* the host that asked closes it, by being heard */
 } arming_t;
 
 /*
@@ -838,6 +839,13 @@ static void decide_arming(ncfg_reconcile_t *loop, int config_is_new, arming_t *o
 
 	memset(out, 0, sizeof(*out));
 	window = ncfg_plan_confirm_window(loop->state->desired, NULL);
+	/* From another host, a change waits to hear from it again whatever the
+	 * document says of windows: it may be the one that cut it off (0343). */
+	if (loop->state->guard_remote && !(window.has && window.value > 0)) {
+		window.has = 1;
+		window.value = NCFG_GUARD_SECONDS;
+		out->reach = 1;
+	}
 	if (config_is_new && window.has && window.value > 0) {
 		message[0] = '\0';
 		out->last_good = ncfg_confirm_may_arm(loop->state, message, sizeof(message));
@@ -922,6 +930,28 @@ static void arm_window(ncfg_reconcile_t *loop, const ncfg_plan_t *applied,
 	}
 	ncfg_daemon_arm_window(loop, applied, journal, arming->seconds, arming->last_good,
 	    &report->armed);
+	if (report->armed) {
+		ncfg_guard_armed(loop->state, arming->reach);
+	}
+}
+
+/*
+ * A change that went in with no window is what the next window falls back to.
+ *
+ * Only the start recorded one, so a window over a later change put back the
+ * configuration the daemon had started with, and every edit made in between
+ * went with the one that was refused (0343).
+ */
+static void change_stands(ncfg_reconcile_t *loop)
+{
+	char message[NCFG_ERROR_MAX] = "";
+
+	if (!ncfg_confirm_write_last_good(loop->state->paths.run, loop->state->desired, message,
+	        sizeof(message))) {
+		ncfg_log_emitf("confirm", NCFG_LOG_WARNING, "this configuration could not be recorded "
+		    "as the one to fall back to: %s", message);
+	}
+	ncfg_guard_stands(loop->state);
 }
 
 /* Count the reclaim, and sweep where something will not stop taking
@@ -1045,6 +1075,9 @@ static void reconcile_drift(ncfg_reconcile_t *loop, const ncfg_plan_t *plan, int
 	}
 	schedule_follows_clock(loop, plan, restricted);
 	if (restricted->action_count == 0u) {
+		if (config_is_new) {
+			change_stands(loop);
+		}
 		ncfg_plan_free(restricted);
 		ncfg_buf_free(&dropped);
 		return;
@@ -1089,6 +1122,9 @@ static void reconcile_drift(ncfg_reconcile_t *loop, const ncfg_plan_t *plan, int
 	ncfg_sims_cycled(loop->sims, cycled, cycles, &journal);
 	(void)ncfg_daemon_state_reobserve(loop->state, &moved, message, sizeof(message));
 	arm_window(loop, restricted, &journal, &arming, report);
+	if (config_is_new && !report->armed && ncfg_journal_succeeded(&journal)) {
+		change_stands(loop);
+	}
 
 	/*
 	 * **A failed reconcile used to say nothing at all.** The startup apply
@@ -1494,7 +1530,12 @@ static void look(ncfg_reconcile_t *loop, int config_is_new, const ncfg_proto_req
 		ncfg_plan_free(plan);
 		return;
 	}
-	reconcile_drift(loop, plan, config_is_new, report);
+	/* **A change asked for through this daemon is new here although it was read
+	 * already**: the request re-reads the configuration before it answers, so
+	 * the pass after it found nothing changed, took the change for drift and
+	 * gave it no window -- every save from the window, `confirm` set or not
+	 * (0343). One put off by an open window is as new once that closes. */
+	reconcile_drift(loop, plan, config_is_new || loop->state->guard_pending, report);
 	ncfg_plan_free(plan);
 }
 

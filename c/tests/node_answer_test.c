@@ -99,6 +99,25 @@ static void only_somebody_whose_login_went_is_put_off(void)
 	    "  until it would have heard: a daemon started since the login went");
 }
 
+/* Where the estate finds this machine: told where nobody was, and moved only
+ * where it was this daemon that told it. */
+static void an_address_is_told_and_moved(void)
+{
+	check(ncfg_main_address_due("ok absent\n", "ok absent\n", "10.0.0.15"),
+	    "a machine that joined and told nobody where it is tells them");
+	check(!ncfg_main_address_due("ok host 10.0.0.15%2048090\n", "ok host 10.0.0.15\n", "10.0.0.15"),
+	    "  once");
+	check(ncfg_main_address_due("ok host 10.0.0.15%2048090\n", "ok host 10.0.0.15\n", "10.0.0.1"),
+	    "  and again when it moves, to one that starts the same too");
+	check(!ncfg_main_address_due("ok host 198.51.100.7%2048090\n", "ok host 10.0.0.15\n",
+	          "10.0.0.15") &&
+	        !ncfg_main_address_due("ok host 198.51.100.7%2048090\n", "ok absent\n", "10.0.0.15"),
+	    "one set by hand, a router's outside address, is left");
+	check(!ncfg_main_address_due("denied\n", "denied\n", "10.0.0.15") &&
+	        !ncfg_main_address_due("", "", "10.0.0.15"),
+	    "and a node that does not say is told nothing");
+}
+
 int main(void)
 {
 	ncfg_main_policy_t policy;
@@ -117,6 +136,7 @@ int main(void)
 	check(ncfg_daemon_status_encode(&observed, &whole, err, sizeof(err)) && whole.length > 20u,
 	    "the control socket's status, to compare against");
 	whole_status = &whole;
+	an_address_is_told_and_moved();
 
 	n = ask(&policy, &observed, 0, "get status", reply, sizeof(reply));
 	check(n > 0 && strncmp(reply, "denied ", 7) == 0 && strstr(reply, "`view`") != NULL,

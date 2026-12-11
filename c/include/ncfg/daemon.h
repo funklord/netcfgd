@@ -986,7 +986,55 @@ typedef struct {
 	 * stamped on every observation as `seen_stations`. */
 	char                  **seen_stations;
 	size_t                  seen_station_count;
+	/* A change asked for through this daemon, until it stands (0343): written
+	 * and not yet applied; from another host; its window is one that host
+	 * closes by being heard; and the first time it was. What it replaced is in
+	 * `<run>/undo`, which a restart inside the window has too. */
+	int                     guard_pending;
+	int                     guard_remote;
+	int                     guard_reach;
+	int64_t                 guard_heard;
+	/* Until when (CLOCK_MONOTONIC, seconds) a host that said it will report
+	 * back may write; the wait is for its changes and no other's. */
+	int64_t                 guard_announced;
+	/* The last change was put back, and none has been asked for since. */
+	int                     guard_undone;
 } ncfg_daemon_state_t;
+
+/* How long a change from another host waits to hear from it again, where the
+ * configuration sets no `confirm` of its own. */
+#define NCFG_GUARD_SECONDS 60
+
+/* The drop-ins as they are, taken before a request that may write them. */
+typedef struct {
+	char **paths;
+	char **texts;
+	size_t count;
+} ncfg_guard_look_t;
+
+typedef enum {
+	NCFG_REACHED_NOTHING,   /* no window is open, so nothing waits */
+	NCFG_REACHED_UNDONE, /* put back already: by the window, a person or a restart */
+	NCFG_REACHED_NOT_YET,   /* the change is not in effect yet */
+	NCFG_REACHED_A_PERSONS, /* the window is `confirm`'s, a person's to settle */
+	NCFG_REACHED_ONCE,      /* heard; the next one shows the answer arrived too */
+	NCFG_REACHED_KEEP       /* heard twice: the change stands */
+} ncfg_guard_reached_t;
+
+void ncfg_guard_look(const ncfg_daemon_state_t *state, ncfg_guard_look_t *out);
+/* Put the drop-ins back as `before` has them, which this frees: a request that
+ * is refused after it was written. */
+void ncfg_guard_take_back(const ncfg_daemon_state_t *state, ncfg_guard_look_t *before);
+/* What a request changed since `before`, which this frees, kept to be put back. */
+void ncfg_guard_changed(ncfg_daemon_state_t *state, ncfg_guard_look_t *before, int remote);
+/* The change is in effect and a window is open over it. */
+void ncfg_guard_armed(ncfg_daemon_state_t *state, int reach);
+/* The change stands; or it does not, and the files go back. */
+void ncfg_guard_stands(ncfg_daemon_state_t *state);
+void ncfg_guard_undo(ncfg_daemon_state_t *state);
+/* The asking host is heard, for the TIMES-th time it says. */
+ncfg_guard_reached_t ncfg_guard_reached(ncfg_daemon_state_t *state, int window_open,
+    int64_t times);
 
 /*
  * Set one up over three directories, reading nothing yet.

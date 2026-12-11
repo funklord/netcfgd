@@ -217,10 +217,13 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	memset(out, 0, sizeof(*out));
 	out->kind = kind;
 	switch (kind) {
+	case NCFG_PROTO_REQ_CONFIRM:
+		out->u.reached.present = 1;
+		out->u.reached.value = 2;
+		return 1;
 	case NCFG_PROTO_REQ_HELLO:
 	case NCFG_PROTO_REQ_STATUS:
 	case NCFG_PROTO_REQ_PLAN:
-	case NCFG_PROTO_REQ_CONFIRM:
 	case NCFG_PROTO_REQ_REVERT:
 	case NCFG_PROTO_REQ_RELOAD:
 	case NCFG_PROTO_REQ_SHOW:

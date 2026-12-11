@@ -355,6 +355,25 @@ const char *ncfg_main_store_look(ncfg_main_store_watch_t *watch, const char *run
     uint64_t now);
 
 /*
+ * Where the estate finds this machine, kept to where it is (project.md 10.968).
+ *
+ * Hosts of an estate learn each other's address from one record, and only `ncfg
+ * pair` wrote it, so a machine that had joined with `ncfg pair join` was reached
+ * by the estate's root and by nobody else; and a machine whose lease moved stayed
+ * at the old one. What was set by hand -- a router's outside address -- is not
+ * this daemon's to move, so what it wrote is kept beside it as `netcfgd/address`.
+ */
+typedef struct {
+	uint64_t looked;
+	char     seen[64]; /* at the last look: one moment's address is not told */
+} ncfg_main_address_watch_t;
+
+/* Whether HERE is to be published, from the node's answers about `net/address`
+ * and `netcfgd/address`. */
+int  ncfg_main_address_due(const char *published, const char *ours, const char *here);
+void ncfg_main_address_look(ncfg_main_address_watch_t *watch, uint64_t now);
+
+/*
  * A request an operator of this node's estate sent over fuzznet's remote hop
  * (decision 0311, `daemon_node.c`): `request` the line, `contact` whether
  * fuzznet says the sender is a contact rather than a member. The answer's
