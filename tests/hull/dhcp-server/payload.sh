@@ -100,7 +100,7 @@ say "after the lease changed: $(grep -E 'backend\.' "$work/plan-lease.log" | hea
 say "ncfg apply rc=$?"
 pid2=$(cat "$work/run/dhcp-server/lan0.pid" 2>/dev/null)
 # Read now: the stages after this one rewrite the file.
-lease_line=$(grep -c '^dhcp-range=lan0,192.168.7.100,192.168.7.249,3600$' "$work/run/dhcp-server/lan0.conf")
+lease_line=$(grep -c '^dhcp-range=set:lan0,192.168.7.100,192.168.7.249,3600$' "$work/run/dhcp-server/lan0.conf")
 kept=$(cat "$work/run/dhcp-server/lan0.leases" 2>/dev/null)
 say "  dnsmasq pid $pid1 -> $pid2; lease file kept: $(printf '%s' "$kept" | grep -c "$mac")"
 

@@ -322,6 +322,14 @@ C
 settled held-down <<'C'
 interface d0 { config = ["192.0.2.1/24", "2001:db8::1/64"]; routes = "default via 192.0.2.254"; enabled = false }
 C
+settled held-down-dhcp <<'C'
+interface d0 {
+	config = ["192.0.2.1/24", "dhcp"]
+	enabled = false
+	dhcp_server { range = "192.0.2.10-192.0.2.20" }
+}
+C
+
 # Edits to what is there already.
 edited() { # NAME, before, after
 	before=$2

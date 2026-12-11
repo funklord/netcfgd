@@ -1316,6 +1316,14 @@ void ncfg_plan_interface_contents(ncfg_builder_t *builder, const ncfg_interface_
 
 		(void)plan_disable(builder, interface, &base, &disabled);
 	}
+	/* **Held down is nothing on it, and not only the link down.** What follows
+	 * starts what raises a link again -- a DHCP client and a supplicant both do --
+	 * and what cannot run without one, on every pass (project.md 10.977). */
+	if (!interface->enabled) {
+		plan_carrier_hook(builder, interface, &base, &addressing);
+		goto done;
+	}
+
 	/*
 	 * 802.1X comes before addressing, not after. A port that has not
 	 * authenticated drops everything, so a DHCP client started first would
@@ -1409,6 +1417,7 @@ void ncfg_plan_interface_contents(ncfg_builder_t *builder, const ncfg_interface_
 	 */
 	plan_carrier_hook(builder, interface, &base, &addressing);
 
+done:
 	ncfg_plan_ids_free(&base);
 	ncfg_plan_ids_free(&up_deps);
 	ncfg_plan_ids_free(&addressing);

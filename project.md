@@ -7050,6 +7050,19 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.977 An interface held down has nothing on it
+
+10.974 found that `enabled = false` was read for the link and for two kinds of
+session, and by nothing else. A DHCP client, a supplicant, an access point or a server
+that ran there ran on, and the first two raise the link again, so the interface was
+not down; with none running, one was started at every pass, and the `post_up` hook ran
+for an address put on a link that was off. Held down, nothing is planned for it but
+going down, and what runs on it is stopped.
+
+Trying it found that a DHCP server could not serve an interface whose name is hex
+digits alone, `d0` or `cafe`: dnsmasq takes the bare word for an address and refuses
+the file. The tag is written `set:NAME`.
+
 ## 10.976 What was applied is what is found
 
 10.974 and 10.975 had one shape: the kernel says a thing its own way, the planner

@@ -251,7 +251,7 @@ static void no_dhcpv6_serves_dhcpv4_alone(const char *run, ncfg_interface_t *lan
 	}
 	(void)ncfg_dhcp_server_config_path(run, lan->name, config, sizeof(config), NULL, 0);
 	text = testdir_read(config, NULL);
-	check(text && !strstr(text, "constructor:") && strstr(text, "dhcp-range=br0,192.168.1."),
+	check(text && !strstr(text, "constructor:") && strstr(text, "dhcp-range=set:br0,192.168.1."),
 	    "  its DHCPv4 range alone");
 	free(text);
 	check(ncfg_dhcp_server_dhcpv6_off(run, lan->name, why, sizeof(why)) &&
@@ -302,7 +302,7 @@ int main(void)
 	    "a DHCP server is dnsmasq with its DNS side off, bound to its interface");
 	check(text && has_line(text, "user=nobody"),
 	    "  running as the user its owner check accepts, said rather than defaulted");
-	check(text && has_line(text, "dhcp-range=br0,192.168.1.100,192.168.1.249,43200") &&
+	check(text && has_line(text, "dhcp-range=set:br0,192.168.1.100,192.168.1.249,43200") &&
 	    has_line(text, "dhcp-leasefile=/run/netcfgd/dhcp-server/br0.leases"),
 	    "  serving the default range for twelve hours, its leases under the run directory");
 	check(text && !strstr(text, "dhcp-option=6"),
@@ -333,7 +333,7 @@ int main(void)
 	server.lease.value = 3600;
 	text = ncfg_dhcp_server_render(NULL, &lan, "/x.leases", NULL, message, sizeof(message));
 	check(text && has_line(text, "dhcp-option=6,192.168.1.1,9.9.9.9") &&
-	    has_line(text, "dhcp-range=br0,192.168.1.100,192.168.1.249,3600"),
+	    has_line(text, "dhcp-range=set:br0,192.168.1.100,192.168.1.249,3600"),
 	    "the DNS servers named are offered, in order, and the lease is the one stated");
 	check(ncfg_dhcp_server_summary(NULL, &lan, summary, sizeof(summary)) &&
 	    strcmp(summary, "192.168.1.100-192.168.1.249, 3600 s, dns 192.168.1.1 9.9.9.9") == 0,

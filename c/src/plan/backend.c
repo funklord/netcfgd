@@ -166,8 +166,14 @@ void ncfg_plan_backend(ncfg_builder_t *builder, const char *name, int kind, cons
 static int backend_wanted(const ncfg_builder_t *builder, const ncfg_observed_backend_t *backend,
     const char **field)
 {
-	const ncfg_interface_t *interface;
+	const ncfg_interface_t *interface = ncfg_plan_interface(builder->desired, backend->interface);
 
+	/* An interface held down has nothing running on it: what does raises the link
+	 * again, or waits on one that is not coming (project.md 10.977). */
+	if (interface && !interface->enabled) {
+		*field = "enabled";
+		return 0;
+	}
 	switch (backend->kind) {
 	case NCFG_BACKEND_DHCP4:
 	case NCFG_BACKEND_DHCP6:
@@ -183,7 +189,6 @@ static int backend_wanted(const ncfg_builder_t *builder, const ncfg_observed_bac
 		 * dial-up line and it is still an address nobody asked for.
 		 */
 		*field = "addressing";
-		interface = ncfg_plan_interface(builder->desired, backend->interface);
 		return interface && addressing_asks_for(interface, backend->kind);
 	case NCFG_BACKEND_SUPPLICANT:
 		/* Both blocks, because 0008 puts wired 802.1X on the same supplicant
@@ -193,11 +198,9 @@ static int backend_wanted(const ncfg_builder_t *builder, const ncfg_observed_bac
 		    backend->interface);
 	case NCFG_BACKEND_ROUTER_ADVERT:
 		*field = "advertise";
-		interface = ncfg_plan_interface(builder->desired, backend->interface);
 		return interface && interface->advertise;
 	case NCFG_BACKEND_DHCP_SERVER:
 		*field = "dhcp_server";
-		interface = ncfg_plan_interface(builder->desired, backend->interface);
 		return interface && interface->dhcp_server;
 	case NCFG_BACKEND_ACCESS_POINT:
 		/* Asked in `ncfg_plan_access_point_wanted` for the supplicant's

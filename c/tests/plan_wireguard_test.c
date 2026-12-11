@@ -486,6 +486,32 @@ static void each_familys_default_is_its_own(void)
 #undef SEEN
 }
 
+/* An interface held down has nothing on it: none of what raises a link again is
+ * started, and what runs there is stopped (10.977). */
+static void nothing_runs_on_an_interface_held_down(void)
+{
+	static const char *const enabled[] = { "true", "false" };
+	int                      off;
+
+	for (off = 0; off < 2; off++) {
+		char             interface[256];
+		ncfg_document_t *document;
+		ncfg_observed_t *observed;
+		ncfg_plan_t     *plan;
+
+		(void)snprintf(interface, sizeof(interface), "{\"name\":\"eth0\",\"enabled\":%s,"
+		    "\"addressing\":[{\"source\":\"dhcp4\"},{\"source\":\"dhcp6\"}]}", enabled[off]);
+		plan = planfix_plan("", interface, "", "", "\"links\":[" PLANFIX_LINK("eth0", "") "],"
+		    "\"backends\":[{\"kind\":\"dhcp4\",\"interface\":\"eth0\",\"running\":true}]",
+		    &document, &observed);
+		check(plan && planfix_count(plan, "backend.start") == (off ? 0u : 1u) &&
+		    planfix_count(plan, "backend.stop") == (off ? 1u : 0u),
+		    off ? "held down, its client is stopped and no other started" :
+		        "a client that runs is kept, and the other started");
+		planfix_release(plan, document, observed);
+	}
+}
+
 int main(void)
 {
 	an_edited_listen_port_is_corrected_and_can_be_put_back();
@@ -505,6 +531,7 @@ int main(void)
 	what_the_kernel_makes_of_a_zero_and_a_bond();
 	a_tunnel_switched_off_has_no_route_to_add();
 	a_route_waits_for_the_peers();
+	nothing_runs_on_an_interface_held_down();
 	each_familys_default_is_its_own();
 
 	printf("plan_wireguard_test: %d checks, %d failed\n", checks, failures);

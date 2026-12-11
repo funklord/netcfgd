@@ -540,7 +540,9 @@ static char *render(const ncfg_document_t *document, const ncfg_interface_t *int
 	    /* Said rather than left to the build's default, so the owner the
 	     * running server is checked against is the one it runs as. */
 	    "user=" DHCP_SERVER_USER "\n"
-	    "dhcp-range=%s,%s,%s,%lld\n"
+	    /* `set:`, or a name of hex digits alone, `d0` or `cafe`, is read as an
+	     * address and the file refused (10.977). */
+	    "dhcp-range=set:%s,%s,%s,%lld\n"
 	    "dhcp-leasefile=%s\n",
 	    interface->name, interface->name, start, end,
 	    server->lease.has ? (long long)server->lease.value
