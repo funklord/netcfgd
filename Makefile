@@ -155,14 +155,20 @@ check-ci: $(PORTABLE_GATES)
 # report a clean pass. Fixing the shared tool is not this tree's to do and is
 # raised where those tools are kept; what belongs here is the check below, and
 # it stands on its own -- nothing outside this repository is needed to run it.
+# The hull rigs' scripts too, which no gate read until 10.989 added one: some
+# are bash, run by bash, so each is parsed by the shell its first line names.
 SHELL_SCRIPTS = helper/* tests/live/*.sh c/tests/*.sh tool/*.sh tool/vm/*.sh \
-                tool/vm/payload/*.sh packaging/probe/* packaging/hook/*
+                tool/vm/payload/*.sh packaging/probe/* packaging/hook/* \
+                tests/hull/*.sh tests/hull/*/*.sh
 
 shell:
 	@count=0; \
 	for script in $(SHELL_SCRIPTS); do \
 		[ -f "$$script" ] || continue; \
-		sh -n "$$script" || exit 1; \
+		case "$$(head -1 "$$script")" in \
+		*bash*) bash -n "$$script" || exit 1 ;; \
+		*) sh -n "$$script" || exit 1 ;; \
+		esac; \
 		count=$$((count + 1)); \
 	done; \
 	if [ "$$count" -lt 10 ]; then \
@@ -2680,6 +2686,15 @@ hull-radius:
 # A station logging in, decided by fuzznet (project.md 10.954): hostapd asks
 # FreeRADIUS on the same host, which ends the TLS and asks `ncfg login radius`
 # the inner question. Its own image, the regdom one with FreeRADIUS added.
+# Back while the window on a phone starts (10.989): a hull phone paired with
+# a netcfgd in a namespace of its own, Back sent at random moments of a cold
+# start, and any start that freezes fails it. The APK is built by hand first:
+# make -C gui android ANDROID_ABI=x86_64.
+PHONE_APK ?= gui/build-android-x86_64/netcfgd-gui-$(VERSION)-x86_64.apk
+hull-phone-back:
+	@$(MAKE) --no-print-directory -C c
+	@timeout -k 60 3000 sh tests/hull/phone/back.sh $(HULL) $(PHONE_APK)
+
 hull-login:
 	@$(MAKE) --no-print-directory -C c
 	@$(call hull_says,netcfgd/login)
@@ -3474,7 +3489,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-rescue hull-takeover hull-takeover-openrc hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-rescue hull-takeover hull-takeover-openrc hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

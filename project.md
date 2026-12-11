@@ -7052,6 +7052,35 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.989 Back while the window starts froze the phone app, and 10.980 cures it
+
+**A Back, or a Back swipe, in the first second or so after the app opens froze
+it for good**, until Android offered to close it. Reproduced on a hull phone
+(android:36, x86_64) paired with a netcfgd, which 10.980 could not do: 15 of 24
+cold starts froze with Back sent at a random moment 0.5 to 4 seconds in, on a
+build from before 10.980, and 0 of 24 on one after. Who is in it: anybody who
+opens the app and changes their mind.
+
+It is 10.980's deadlock with another trigger. Android's trace of the frozen app:
+its main thread in `QtInputDelegate.onKeyDown`, waiting in Qt's synchronous
+`handleKeyEvent`; Qt's thread in `main`, showing the window, waiting in
+`QOpenGLContext::makeCurrent` for the surface only Android's main thread can
+give. bbq-predictor's trigger, Back while a drop-down opens, was not seen here:
+no freeze in about forty tries on the build from before 10.980, with Back
+from 17 ms into the tap to 250 ms after it, by `input` and by `sendevent`.
+
+`make hull-phone-back` (`tests/hull/phone/back.sh`) is the check, and needs
+nothing of the holder's: a throwaway hull phone, a netcfgd serving a fuzznet
+node in a network namespace of its own, `relay.py` carrying the phone's
+datagrams from 10.0.2.2 into that namespace, the invite typed on the phone, and
+Back sent through the phone's own keyboard device at a random moment of each
+cold start. Any freeze fails it. On the build from before 10.980 it failed, 5
+of 24, every Back sent 0.77 to 1.16 seconds in; on the build after, 0 of
+40, eleven of them in that second. The APK is built by hand first, as before.
+
+`make shell` reads the hull rigs' scripts now, 75 of them that no gate had
+parsed, each by the shell its first line names: `home/from_one.sh` is bash.
+
 ## 10.988 netcfgd raises the loopback
 
 **After the switch from ifupdown, nothing brought `lo` up at boot** -- found by
@@ -7271,10 +7300,9 @@ keeps Back as before.
 Measured on a hull phone (android:36, x86_64): Back from the pairing screen and
 a Back swipe both leave; with Android's camera permission dialog open, Back
 closes the dialog only; with the keyboard up for the code, Back closes the
-keyboard and the next leaves. `gui/tests/phone_back` passes. **The freeze itself
-was not reproduced here**: the pairing screen has no drop-down, and the window
-behind it needs a paired host. The cure rests on bbq-predictor's 70 tries without
-a freeze, and on Android's and Qt's code being the same in both programs.
+keyboard and the next leaves. `gui/tests/phone_back` passes. The freeze was
+reproduced afterwards with a paired host, at the window's start rather than on a
+drop-down, and this cures it: 10.989.
 
 ## 10.979 A peer named by a host is looked up again when it goes quiet
 
