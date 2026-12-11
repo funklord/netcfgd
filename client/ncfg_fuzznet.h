@@ -260,6 +260,10 @@ int ncfg_fuzznet_status_at(const char *socket, const char *host, char **out, siz
 int ncfg_fuzznet_ask_at(const char *socket, const char *host, const char *request, char **out,
     size_t *length, char *err, size_t err_size);
 
+/* Whether a sentence one of these gave is this machine's daemon refusing this
+ * user, which is an answer and no reason to say that none runs. */
+int ncfg_fuzznet_says_may_not(const char *why);
+
 /* Whether a request line writes that host's configuration, so that it waits to
  * hear from this one again (doc/decision/0343). */
 int ncfg_fuzznet_request_writes(const char *request);

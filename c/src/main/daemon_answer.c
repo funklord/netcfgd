@@ -1866,3 +1866,22 @@ int ncfg_main_stream(void *context, int fd, char *err, size_t err_size)
 	 * server sends back. */
 	return ncfg_main_subscribers_add(desk->subscribers, fd, err, err_size);
 }
+
+/*
+ * A request from a socket's server, which judged it by the policy it was started
+ * with: judged once more by the one in force, so that a right taken away is gone
+ * at once (project.md 10.972). Only ever stricter, as the first gate stands.
+ */
+int ncfg_main_answer_again_permitted(void *context, const ncfg_proto_request_t *request,
+    const ncfg_peer_t *peer, ncfg_arrival_t arrival, ncfg_buf_t *out, char *err, size_t err_size)
+{
+	const ncfg_main_desk_t   *desk = context;
+	const ncfg_authz_roots_t  roots = ncfg_authz_roots_default();
+
+	if (desk && desk->state && desk->state->desired && request &&
+	    !ncfg_authz_permitted(&roots, &desk->state->desired->globals.control,
+	        &desk->state->desired->globals.remote, arrival, peer, request, err, err_size)) {
+		return 0;
+	}
+	return ncfg_main_answer(context, request, peer, arrival, out, err, err_size);
+}

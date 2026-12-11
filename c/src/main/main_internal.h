@@ -315,10 +315,10 @@ int ncfg_main_netcfgd_where(const struct ncfg_main_options *options, ncfg_main_w
  * socket at the document's own block would leave it reading freed memory the
  * first time somebody wrote in the configuration directory.
  *
- * It also means the socket's permissions do not follow a reload, which is the
- * Rust's behaviour as well -- it clones the policy before binding -- and is
- * worth knowing rather than discovering: opening `control { view = "any" }`
- * takes effect when the daemon is restarted.
+ * It also means that who may open a socket *file* does not follow a reload.
+ * What is asked over fuzznet does (`ncfg_main_policy_follow`), and a request from
+ * a socket is judged again by the configuration in force before it is answered,
+ * so that a right taken away is gone at once (project.md 10.972).
  */
 typedef struct {
 	ncfg_control_t       control;
@@ -560,6 +560,10 @@ int ncfg_main_policy_copy(const ncfg_document_t *document, ncfg_main_policy_t *o
 
 /* The one free for it. Freeing one never filled in is nothing. */
 void ncfg_main_policy_free(ncfg_main_policy_t *policy);
+
+/* Make POLICY what DOCUMENT has, 1 where it was another. One that says nothing,
+ * as where none compiles, leaves it. On the loop's thread alone. */
+int ncfg_main_policy_follow(ncfg_main_policy_t *policy, const ncfg_document_t *document);
 
 /* Whether a remote policy opens anything at all. A remote socket is bound only
  * where it does, because a listening socket that reaches the network is the

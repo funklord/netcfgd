@@ -574,6 +574,7 @@ static int ask_noting(const char *socket_path, const ncfg_proto_request_t *reque
 	const char         *answer = NULL;
 	size_t              length = 0;
 	char                run_dir[NCFG_CLI_TEXT_MAX];
+	char                refused[NCFG_ERROR_MAX] = "";
 	int                 fd;
 	int                 read_it;
 
@@ -613,10 +614,20 @@ static int ask_noting(const char *socket_path, const ncfg_proto_request_t *reque
 			return 0;
 		}
 		line.data[whole] = '\n';
+		if (ncfg_fuzznet_says_may_not(why)) {
+			(void)snprintf(refused, sizeof(refused), "%s", why);
+		}
 	}
 	fd = connect_to(socket_path, absent, err, err_size);
 	if (fd < 0) {
 		ncfg_buf_free(&line);
+		/* It runs and refused, so what was missing is a right and no socket. */
+		if (refused[0] != '\0') {
+			if (absent) {
+				*absent = 0;
+			}
+			ncfg_error_set(err, err_size, "%s", refused);
+		}
 		return 0;
 	}
 	if (!send_all(fd, ncfg_buf_text(&line), line.length)) {

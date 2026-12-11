@@ -597,6 +597,13 @@ typedef struct {
 	int         ran_maybe;  /* the request may have reached the daemon */
 } asked_t;
 
+#define MAY_NOT "this user may not look at this machine's network"
+
+int ncfg_fuzznet_says_may_not(const char *why)
+{
+	return why && strncmp(why, MAY_NOT, sizeof(MAY_NOT) - 1u) == 0;
+}
+
 /* What a reply other than `ok` means to the person asking. fuzznet's own word
  * for a caller the policy gives nothing is `denied`, which names neither who
  * refused nor what to do; HOST is NULL on this machine. */
@@ -606,7 +613,7 @@ static void say_refusal(const char *reply, const char *host, char *err, size_t e
 		say(err, err_size, "that host lets no other look at its network: `sudo ncfg pair open` "
 		    "on it lets the devices of its estate in");
 	} else if (strncmp(reply, "denied", 6) == 0) {
-		say(err, err_size, "this user may not look at this machine's network. To let them: `sudo "
+		say(err, err_size, MAY_NOT ". To let them: `sudo "
 		    "ncfg control set --laptop group:netcfgd`, `sudo usermod -aG netcfgd NAME`, and log "
 		    "in again");
 	} else {

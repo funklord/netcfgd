@@ -725,6 +725,27 @@ static void the_control_policy_is_copied_and_outlives_its_document(void)
 		return;
 	}
 	err[0] = '\0';
+	/* Rights follow the configuration (10.972): given and taken away while the
+	 * daemon runs, and nothing said where nothing changed. */
+	(void)ncfg_main_policy_copy(NULL, &policy, err, sizeof(err));
+	check(ncfg_main_policy_follow(&policy, document) &&
+	    policy.control.laptop.kind == NCFG_PRINCIPAL_ANY &&
+	    ncfg_main_remote_is_open(&policy.remote), "a right given is had by a daemon that runs");
+	check(!ncfg_main_policy_follow(&policy, document), "  once, and not at every look");
+	check(!ncfg_main_policy_follow(&policy, NULL) &&
+	    policy.control.laptop.kind == NCFG_PRINCIPAL_ANY,
+	    "a configuration that did not compile takes none away");
+	{
+		ncfg_document_t *closed = ncfg_document_new(NULL, 0u);
+
+		check(closed && ncfg_main_policy_follow(&policy, closed) &&
+		    policy.control.laptop.kind == NCFG_PRINCIPAL_ROOT &&
+		    policy.control.view.kind == NCFG_PRINCIPAL_ROOT &&
+		    !ncfg_main_remote_is_open(&policy.remote), "and one taken away is gone");
+		ncfg_document_free(closed);
+	}
+	ncfg_main_policy_free(&policy);
+
 	check(ncfg_main_policy_copy(document, &policy, err, sizeof(err)),
 	    "a document's control policy is copied");
 	ncfg_document_free(document);

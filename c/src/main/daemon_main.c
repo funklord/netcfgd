@@ -646,6 +646,33 @@ void ncfg_main_policy_free(ncfg_main_policy_t *policy)
 	memset(policy, 0, sizeof(*policy));
 }
 
+static int principal_same(const ncfg_principal_t *one, const ncfg_principal_t *other)
+{
+	return one->kind == other->kind && strcmp(one->name ? one->name : "",
+	    other->name ? other->name : "") == 0;
+}
+
+int ncfg_main_policy_follow(ncfg_main_policy_t *policy, const ncfg_document_t *document)
+{
+	const ncfg_control_t       *control = document ? &document->globals.control : NULL;
+	const ncfg_remote_policy_t *remote = document ? &document->globals.remote : NULL;
+	ncfg_main_policy_t          now;
+	char                        err[NCFG_ERROR_MAX];
+
+	if (!document || (principal_same(&policy->control.view, &control->view) &&
+	    principal_same(&policy->control.laptop, &control->laptop) &&
+	    principal_same(&policy->control.root, &control->root) &&
+	    principal_same(&policy->remote.agent, &remote->agent) &&
+	    policy->remote.view == remote->view && policy->remote.laptop == remote->laptop &&
+	    policy->remote.root == remote->root) ||
+	    !ncfg_main_policy_copy(document, &now, err, sizeof(err))) {
+		return 0;
+	}
+	ncfg_main_policy_free(policy);
+	*policy = now;
+	return 1;
+}
+
 int ncfg_main_remote_is_open(const ncfg_remote_policy_t *remote)
 {
 	if (!remote) {
@@ -991,9 +1018,11 @@ typedef struct {
 	const ncfg_main_run_t    *run;
 	ncfg_main_outside_t       outside;
 	ncfg_seen_t              *seen;
-	/* What the 0309 verbs answer from and are judged by: the same policy the
-	 * control socket's servers hold, read here on the loop's own thread. */
+	/* What the 0309 verbs answer from and are judged by. */
 	const ncfg_main_policy_t *policy;
+	/* What `policy` is: this loop's own, which follows the configuration. The
+	 * servers' threads read the one they were started with. */
+	ncfg_main_policy_t        current;
 	ncfg_authz_roots_t        roots;
 	/* Whether the `status` permit has been put in step with the tiers. */
 	int                       permitted;
@@ -1301,6 +1330,16 @@ static int node_tick(void *context)
 	node_driven_t           *driven = context;
 	ncfg_main_round_report_t report;
 
+	/* **As the configuration has it now**: read once at the start, a right
+	 * given did nothing until netcfgd was started again, and one taken away
+	 * was still had, over the estate too (project.md 10.972). */
+	if (driven->desk && driven->desk->state &&
+	    ncfg_main_policy_follow(&driven->current, driven->desk->state->desired)) {
+		ncfg_log_emitf("control", NCFG_LOG_NOTE, "who may ask this daemon is as the "
+		    "configuration has it now%s", ncfg_main_remote_is_open(&driven->current.remote)
+		    ? ", its estate among them" : "");
+		driven->permitted = 0;
+	}
 	if (!driven->permitted) {
 		driven->permitted = 1;
 		node_permits(driven->policy);
@@ -1398,15 +1437,19 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 	driven.run_dir = run_dir;
 	ncfg_main_outside_begin(run, &driven.outside);
 	driven.seen = seen;
-	driven.policy = policy;
+	if (!ncfg_main_policy_copy(desk->state->desired, &driven.current, err, sizeof(err))) {
+		ncfg_log_emitf("control", NCFG_LOG_ERROR, "%s", err);
+		return 0;
+	}
+	driven.policy = &driven.current;
 	driven.roots = ncfg_authz_roots_default();
 	driven.ask.answer = ncfg_main_answer;
 	driven.ask.freshen = node_freshen;
 	driven.ask.freshen_context = &driven;
 	driven.ask.context = desk;
 	driven.desk = desk;
-	driven.ask.control = &policy->control;
-	driven.ask.remote = &policy->remote;
+	driven.ask.control = &driven.current.control;
+	driven.ask.remote = &driven.current.remote;
 	driven.ask.roots = driven.roots;
 	driven.subscribers = desk->subscribers;
 	loop.context = &driven;
@@ -1815,7 +1858,7 @@ static int start(const options_t *options)
 	desk.loop = &loop;
 
 	err[0] = '\0';
-	if (!ncfg_main_mailbox_open(&mailbox, ncfg_main_answer, ncfg_main_stream, &desk,
+	if (!ncfg_main_mailbox_open(&mailbox, ncfg_main_answer_again_permitted, ncfg_main_stream, &desk,
 	    watchers.nudge_write, err, sizeof(err))) {
 		code = cannot("this daemon cannot take requests", err);
 		goto done;

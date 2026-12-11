@@ -7050,6 +7050,27 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.972 An ordinary user joins a second wifi network
+
+`make hull-wifi-takeover` stopped at the owner's own network. Somebody in group
+`netcfgd`, with the window and with `ncfg`, then met these in turn:
+
+- **A right given did nothing until netcfgd was started again, and one taken away
+  was still had**, by a local user and by another host of the estate. The policy was
+  copied at the start. It follows the configuration in force, and a request that
+  waits is judged again by it. A configuration that does not compile changes none.
+- **Refused, they were told of a missing socket.** They are told that they may not
+  look, and the commands that let them.
+- **A scan with the network not in it yet** said so once and stopped. `ncfg` and
+  the window ask again, twice at most.
+- **A mistyped passphrase could not be put right** but by forgetting the network:
+  storing a credential by name needs the `root` right. Adding the same network
+  again, word for word, with another passphrase replaces the passphrase and needs
+  what adding did. With any setting changed, or a block written by hand, it is
+  refused as before. The window's *view / change* does the same.
+- In the window the cursor began in *call it*, where a passphrase typed at once
+  would have been the network's name; and `COMPLETED on Cafe` is *connected to*.
+
 ## 10.971 A DHCP client that dies is missed
 
 **A dhcpcd that died was `running` to netcfgd for ever.** `ncfg plan` had nothing

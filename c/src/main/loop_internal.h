@@ -1717,6 +1717,10 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
     const ncfg_peer_t *peer, ncfg_arrival_t arrival, ncfg_buf_t *out, char *err,
     size_t err_size);
 
+/* The same for a socket's server, judged again by the policy in force. */
+int ncfg_main_answer_again_permitted(void *context, const ncfg_proto_request_t *request,
+    const ncfg_peer_t *peer, ncfg_arrival_t arrival, ncfg_buf_t *out, char *err, size_t err_size);
+
 /*
  * `ncfg_daemon_stream_fn`, reached through `ncfg_main_mailbox_stream` so that
  * it runs on the loop's thread.
