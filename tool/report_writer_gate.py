@@ -44,6 +44,7 @@ ROOTS = ["helper", "packaging"]
 # passed this gate on its first run, which is why the pattern is anchored on
 # the slash *before* the segment and excludes the fragment tree by its suffix.
 SINGLE = re.compile(r"/reported(?!\.d)")
+DATED = re.compile(r'\bdate -r "[^"]*"')
 FRAGMENT = re.compile(r"/reported\.d\b")
 
 
@@ -86,7 +87,9 @@ def writers():
 			code = "\n".join(
 				line for line in text.splitlines() if not line.lstrip().startswith("#")
 			)
-			if SINGLE.search(code):
+			# Asking for the file's date is how the switcher sees that a lease is
+			# new, and writes nothing.
+			if SINGLE.search(DATED.sub("", code)):
 				found.append(str(path))
 	return found
 
