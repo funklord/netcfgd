@@ -108,7 +108,8 @@
  * that this one is recognisable as a copyright notice and carries a name and
  * an address -- rather than restating the string and agreeing with itself.
  */
-#define NCFG_CLI_VERSION   "0.1.0"
+/* VERSION's, which `make version-check` holds this to. */
+#define NCFG_CLI_VERSION   "0.10"
 #define NCFG_CLI_COPYRIGHT "Copyright (C) 2026 Nabeel Sowan <nabeel@vibes.se>"
 
 /* ------------------------------------------------------------------------ *

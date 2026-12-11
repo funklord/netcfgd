@@ -3,8 +3,8 @@
 # daemon in it, written to $1: a rig installs what somebody would install
 # today, and a full package build is minutes. From the repository's root.
 set -eu
-deb=$(ls dist/netcfgd_*_amd64.deb 2>/dev/null | head -1)
-[ -n "$deb" ] || { echo "no package to install; run \`make deb\` first"; exit 1; }
+deb="dist/netcfgd_$(cat VERSION)_amd64.deb"
+[ -f "$deb" ] || { echo "no package to install; run \`make deb\` first"; exit 1; }
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-package.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT INT TERM
 dpkg-deb -R "$deb" "$work/pkg"

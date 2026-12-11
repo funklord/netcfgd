@@ -910,13 +910,17 @@ deb: version-check
 	echo "deb: $$seen packages, $$checked with a postinst, none enables, starts or stops anything"
 	@ls -1 $(DIST)/netcfgd*_$(VERSION)_*.deb
 
-# VERSION is the source; debian/changelog is held to it.
+# VERSION is the source; debian/changelog and what the programs print are held to it.
 version-check:
 	@file=$$(cat VERSION); \
 	changelog=$$(dpkg-parsechangelog -SVersion 2>/dev/null); \
 	rc=0; \
 	if [ -n "$$changelog" ] && [ "$$file" != "$$changelog" ]; then \
 		echo "version-check: VERSION says $$file, debian/changelog says $$changelog"; rc=1; \
+	fi; \
+	said=$$(sed -n 's/^#define NCFG_CLI_VERSION  *"\(.*\)"$$/\1/p' c/include/ncfg/cli.h); \
+	if [ "$$file" != "$$said" ]; then \
+		echo "version-check: VERSION says $$file, c/include/ncfg/cli.h says $$said"; rc=1; \
 	fi; \
 	[ $$rc -eq 0 ] && echo "version-check: $$file, in step"; \
 	exit $$rc
