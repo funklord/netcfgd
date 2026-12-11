@@ -1338,6 +1338,8 @@ typedef struct {
 	 * shipped resolving nothing and asking nobody.
 	 */
 	char                     class_net[NCFG_RADIO_ROOT_MAX];
+	/* Borrowed from `where`; see there. */
+	struct ncfg_wg_endpoints *wg_endpoints;
 } ncfg_main_world_t;
 
 /*
@@ -1410,6 +1412,9 @@ typedef struct {
 	const char *openvpn_program;
 	const char *supplicant_program;
 	const char *autoip_program;
+	/* The loop's WireGuard lookups, borrowed, so that an apply never waits for a
+	 * peer's host name (10.981). */
+	struct ncfg_wg_endpoints *wg_endpoints;
 } ncfg_main_world_where_t;
 
 /*

@@ -60,6 +60,8 @@ struct ncfg_kernel {
 	/* Where `file` secrets live. NULL means the machine's own directory, which
 	 * is what `secrets.h` reads a NULL `secrets_dir` as. */
 	const ncfg_secret_resolver_t *secrets;
+	/* Borrowed; see `ncfg_kernel_set_endpoints`. */
+	struct ncfg_wg_endpoints *endpoints;
 };
 
 /* How long a request waits for the kernel before it is a failure rather than a
@@ -116,6 +118,13 @@ void ncfg_kernel_set_secrets(ncfg_kernel_t *kernel, const ncfg_secret_resolver_t
 {
 	if (kernel) {
 		kernel->secrets = resolver;
+	}
+}
+
+void ncfg_kernel_set_endpoints(ncfg_kernel_t *kernel, struct ncfg_wg_endpoints *endpoints)
+{
+	if (kernel) {
+		kernel->endpoints = endpoints;
 	}
 }
 
@@ -803,6 +812,7 @@ static int execute(void *state, const ncfg_op_t *op, char *err, size_t err_size)
 	 * arm writes no record -- see `ncfg_kernel_world_t`. */
 	world.run_dir = kernel->service ? kernel->service->run_dir : NULL;
 	world.resolve = resolve_index;
+	world.endpoints = kernel->endpoints;
 	switch ((ncfg_op_kind_t)op->kind) {
 	case NCFG_OP_LINK_CREATE:
 		if (!create_link(kernel, op, err, err_size)) {

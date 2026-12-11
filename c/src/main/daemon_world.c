@@ -465,6 +465,7 @@ int ncfg_main_world_open(ncfg_main_world_t *world, const ncfg_main_world_where_t
 	world->openvpn_program = where->openvpn_program;
 	world->supplicant_program = where->supplicant_program;
 	world->autoip_program = where->autoip_program;
+	world->wg_endpoints = where->wg_endpoints;
 	world->secrets.secrets_dir = where->secrets_dir;
 	world->secrets.materialise_dir = where->certs_dir;
 	world->state = state;
@@ -627,6 +628,7 @@ int ncfg_main_world_executor_open(void *context, ncfg_executor_t *out, char *err
 	ncfg_kernel_set_document(world->kernel, world->state ? world->state->desired : NULL);
 	ncfg_kernel_set_secrets(world->kernel,
 	    world->secrets.secrets_dir || world->secrets.materialise_dir ? &world->secrets : NULL);
+	ncfg_kernel_set_endpoints(world->kernel, world->wg_endpoints);
 	ncfg_kernel_executor(world->kernel, out);
 	world->open = 1;
 	return 1;

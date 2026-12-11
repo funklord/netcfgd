@@ -76,6 +76,19 @@
  * lookup is over before its peer is due again. */
 #define LOOKUP_MILLISECONDS 25000
 
+/* How soon a name that has not answered is asked again for an apply: soon
+ * enough that a laptop joining a network has its VPN within seconds. */
+#define NAME_RETRY_MILLISECONDS 10000
+
+/* How long the call that starts a name's lookup waits for it: a nameserver that
+ * works answers in milliseconds, and an apply that failed only for want of
+ * them would leave `ncfg apply` to be run twice. A dead one costs this once a
+ * lookup, never a tick. */
+#define NAME_FIRST_WAIT_MILLISECONDS 2000
+
+/* How long a name no apply has asked for is kept. */
+#define NAME_FORGET_MILLISECONDS 600000
+
 /* What the child writes back: under `PIPE_BUF`, so it arrives whole or not at
  * all. The sentence is the resolver's, and carries no secret. */
 typedef struct {
@@ -85,18 +98,40 @@ typedef struct {
 	char           why[256];
 } answer_t;
 
+/* One lookup in a child: none pending where `child` is 0. */
+typedef struct {
+	pid_t   child;
+	int     reading; /* its pipe, or -1 */
+	int64_t started; /* monotonic milliseconds */
+} lookup_t;
+
+/* A quiet peer's record, for the refresher. */
 typedef struct {
 	char         *iface;
 	unsigned char key[NCFG_WG_KEY_LEN];
-	int64_t       looked;  /* monotonic milliseconds */
-	int           seen;    /* in this pass's document */
-	pid_t         child;   /* a lookup pending, or 0 */
-	int           reading; /* its pipe, or -1 */
+	int64_t       looked; /* monotonic milliseconds */
+	int           seen;   /* in this pass's document */
+	lookup_t      lookup;
 } attempt_t;
+
+/* A name the daemon's apply asked for, and what it last answered. */
+typedef struct {
+	char          *text;
+	lookup_t       lookup;
+	int            has;
+	ncfg_wire_ip_t address;
+	uint16_t       port;
+	int64_t        answered; /* monotonic milliseconds */
+	int64_t        tried;
+	int64_t        used;
+	char           why[NCFG_ERROR_MAX];
+} name_t;
 
 struct ncfg_wg_endpoints {
 	attempt_t *attempts;
 	size_t     count;
+	name_t    *names;
+	size_t     name_count;
 };
 
 int ncfg_wg_endpoint_quiet(int64_t last_handshake, int64_t now)
@@ -120,21 +155,21 @@ static int64_t monotonic_milliseconds(void)
 }
 
 /* A pending lookup ended: killed if it is still running, reaped either way. */
-static void end_lookup(attempt_t *attempt)
+static void end_lookup(lookup_t *lookup)
 {
 	int status = 0;
 
-	if (attempt->child > 0) {
-		(void)kill(attempt->child, SIGKILL);
-		while (waitpid(attempt->child, &status, 0) < 0 && errno == EINTR) {
+	if (lookup->child > 0) {
+		(void)kill(lookup->child, SIGKILL);
+		while (waitpid(lookup->child, &status, 0) < 0 && errno == EINTR) {
 			continue;
 		}
 	}
-	if (attempt->reading >= 0) {
-		close(attempt->reading);
+	if (lookup->reading >= 0) {
+		close(lookup->reading);
 	}
-	attempt->child = 0;
-	attempt->reading = -1;
+	lookup->child = 0;
+	lookup->reading = -1;
 }
 
 ncfg_wg_endpoints_t *ncfg_wg_endpoints_new(void)
@@ -150,10 +185,15 @@ void ncfg_wg_endpoints_free(ncfg_wg_endpoints_t *endpoints)
 		return;
 	}
 	for (at = 0; at < endpoints->count; at++) {
-		end_lookup(&endpoints->attempts[at]);
+		end_lookup(&endpoints->attempts[at].lookup);
 		free(endpoints->attempts[at].iface);
 	}
+	for (at = 0; at < endpoints->name_count; at++) {
+		end_lookup(&endpoints->names[at].lookup);
+		free(endpoints->names[at].text);
+	}
 	free(endpoints->attempts);
+	free(endpoints->names);
 	free(endpoints);
 }
 
@@ -176,7 +216,7 @@ static attempt_t *attempt_for(ncfg_wg_endpoints_t *endpoints, const char *iface,
 	}
 	endpoints->attempts = grown;
 	memset(&grown[endpoints->count], 0, sizeof(*grown));
-	grown[endpoints->count].reading = -1;
+	grown[endpoints->count].lookup.reading = -1;
 	grown[endpoints->count].iface = strdup(iface);
 	if (!grown[endpoints->count].iface) {
 		return NULL;
@@ -198,15 +238,16 @@ static void forget_unseen(ncfg_wg_endpoints_t *endpoints)
 			endpoints->attempts[at].seen = 0;
 			endpoints->attempts[kept++] = endpoints->attempts[at];
 		} else {
-			end_lookup(&endpoints->attempts[at]);
+			end_lookup(&endpoints->attempts[at].lookup);
 			free(endpoints->attempts[at].iface);
 		}
 	}
 	endpoints->count = kept;
 }
 
-/* A child looking `text` up, its answer to come down `attempt->reading`. */
-static int start_lookup(attempt_t *attempt, const char *text, char *err, size_t err_size)
+/* A child looking `text` up, its answer to come down `lookup->reading`. */
+static int start_lookup(lookup_t *lookup, const char *text, int64_t now_ms, char *err,
+    size_t err_size)
 {
 	answer_t answer;
 	pid_t    child;
@@ -237,8 +278,9 @@ static int start_lookup(attempt_t *attempt, const char *text, char *err, size_t 
 		_exit(0);
 	}
 	close(fds[1]);
-	attempt->child = child;
-	attempt->reading = fds[0];
+	lookup->child = child;
+	lookup->reading = fds[0];
+	lookup->started = now_ms;
 	return 1;
 }
 
@@ -249,29 +291,29 @@ typedef enum { PENDING, ANSWERED, FAILED } collected_t;
  * the lookup; PENDING leaves it running, unless it has had its time, which is
  * FAILED with a sentence saying so.
  */
-static collected_t collect(attempt_t *attempt, const char *text, int64_t now_ms,
+static collected_t collect(lookup_t *lookup, const char *text, int64_t now_ms,
     ncfg_wire_ip_t *address, uint16_t *port, char *err, size_t err_size)
 {
 	struct pollfd ready;
 	answer_t      answer;
 	ssize_t       got = -1;
 
-	ready.fd = attempt->reading;
+	ready.fd = lookup->reading;
 	ready.events = POLLIN;
 	ready.revents = 0;
 	if (poll(&ready, 1, 0) <= 0) {
-		if (now_ms - attempt->looked < LOOKUP_MILLISECONDS) {
+		if (now_ms - lookup->started < LOOKUP_MILLISECONDS) {
 			return PENDING;
 		}
-		end_lookup(attempt);
+		end_lookup(lookup);
 		ncfg_error_set(err, err_size, "`%s` was not answered within %d seconds", text,
 		    LOOKUP_MILLISECONDS / 1000);
 		return FAILED;
 	}
 	do {
-		got = read(attempt->reading, &answer, sizeof(answer));
+		got = read(lookup->reading, &answer, sizeof(answer));
 	} while (got < 0 && errno == EINTR);
-	end_lookup(attempt);
+	end_lookup(lookup);
 	if (got != (ssize_t)sizeof(answer)) {
 		ncfg_error_set(err, err_size, "the lookup of `%s` ended without an answer", text);
 		return FAILED;
@@ -284,6 +326,162 @@ static collected_t collect(attempt_t *attempt, const char *text, int64_t now_ms,
 	*address = answer.address;
 	*port = answer.port;
 	return ANSWERED;
+}
+
+/* ------------------------------------------------------------------------ *
+ * Names the daemon's apply asks for (10.981)
+ * ------------------------------------------------------------------------ */
+
+/* This name's record, made where there is none; NULL only out of memory. */
+static name_t *name_for(ncfg_wg_endpoints_t *endpoints, const char *text)
+{
+	name_t *grown;
+	size_t  at;
+
+	for (at = 0; at < endpoints->name_count; at++) {
+		if (strcmp(endpoints->names[at].text, text) == 0) {
+			return &endpoints->names[at];
+		}
+	}
+	grown = realloc(endpoints->names, (endpoints->name_count + 1u) * sizeof(*grown));
+	if (!grown) {
+		return NULL;
+	}
+	endpoints->names = grown;
+	memset(&grown[endpoints->name_count], 0, sizeof(*grown));
+	grown[endpoints->name_count].lookup.reading = -1;
+	grown[endpoints->name_count].text = strdup(text);
+	if (!grown[endpoints->name_count].text) {
+		return NULL;
+	}
+	return &grown[endpoints->name_count++];
+}
+
+/* An answer kept for the next apply that asks, whoever looked it up. */
+static void remember(ncfg_wg_endpoints_t *endpoints, const char *text,
+    const ncfg_wire_ip_t *address, uint16_t port, int64_t now_ms)
+{
+	name_t *name = name_for(endpoints, text);
+
+	if (!name) {
+		return;
+	}
+	name->has = 1;
+	name->address = *address;
+	name->port = port;
+	name->answered = now_ms;
+	name->why[0] = '\0';
+}
+
+/* Names no apply has asked for in `NAME_FORGET_MILLISECONDS`, dropped with any
+ * lookup they had pending: the list is bounded by what the document names. */
+static void forget_unused_names(ncfg_wg_endpoints_t *endpoints, int64_t now_ms)
+{
+	size_t kept = 0;
+	size_t at;
+
+	for (at = 0; at < endpoints->name_count; at++) {
+		name_t *name = &endpoints->names[at];
+
+		if (now_ms - name->used < NAME_FORGET_MILLISECONDS) {
+			endpoints->names[kept++] = *name;
+		} else {
+			end_lookup(&name->lookup);
+			free(name->text);
+		}
+	}
+	endpoints->name_count = kept;
+}
+
+int ncfg_wg_endpoints_resolve(ncfg_wg_endpoints_t *endpoints, const char *text,
+    ncfg_wire_ip_t *address, uint16_t *port, char *err, size_t err_size)
+{
+	int64_t now_ms = monotonic_milliseconds();
+	name_t *name;
+	char    why[NCFG_ERROR_MAX];
+
+	if (!endpoints || !text) {
+		return ncfg_kernel_endpoint(text, address, port, err, err_size);
+	}
+	/* A literal costs nothing and waits for nothing. */
+	if (ncfg_wg_endpoint_parse(text, address, port, NULL, 0)) {
+		return 1;
+	}
+	name = name_for(endpoints, text);
+	if (!name) {
+		ncfg_error_set(err, err_size, "out of memory keeping track of `%s`", text);
+		return 0;
+	}
+	name->used = now_ms;
+	if (name->lookup.child > 0) {
+		ncfg_wire_ip_t found;
+		uint16_t       found_port = 0;
+
+		switch (collect(&name->lookup, text, now_ms, &found, &found_port, why,
+		    sizeof(why))) {
+		case PENDING:
+			break;
+		case ANSWERED:
+			remember(endpoints, text, &found, found_port, now_ms);
+			break;
+		case FAILED:
+			(void)snprintf(name->why, sizeof(name->why), "%s", why);
+			break;
+		}
+	}
+	/* What was answered last, and asked again behind it once it is old; a
+	 * peer configured from it is put right by the refresher if it is wrong. */
+	if (name->has) {
+		if (name->lookup.child == 0 && now_ms - name->answered >= RETRY_MILLISECONDS
+		    && now_ms - name->tried >= NAME_RETRY_MILLISECONDS) {
+			name->tried = now_ms;
+			(void)start_lookup(&name->lookup, text, now_ms, why, sizeof(why));
+		}
+		*address = name->address;
+		*port = name->port;
+		return 1;
+	}
+	if (name->lookup.child == 0 && (name->tried == 0
+	    || now_ms - name->tried >= NAME_RETRY_MILLISECONDS)) {
+		struct pollfd ready;
+		ncfg_wire_ip_t found;
+		uint16_t       found_port = 0;
+
+		name->tried = now_ms;
+		if (!start_lookup(&name->lookup, text, now_ms, why, sizeof(why))) {
+			ncfg_error_set(err, err_size, "cannot look `%s` up: %s", text, why);
+			return 0;
+		}
+		ready.fd = name->lookup.reading;
+		ready.events = POLLIN;
+		ready.revents = 0;
+		while (poll(&ready, 1, NAME_FIRST_WAIT_MILLISECONDS) < 0 && errno == EINTR) {
+			continue;
+		}
+		switch (collect(&name->lookup, text, now_ms, &found, &found_port, why,
+		    sizeof(why))) {
+		case PENDING:
+			break;
+		case ANSWERED:
+			remember(endpoints, text, &found, found_port, now_ms);
+			*address = found;
+			*port = found_port;
+			return 1;
+		case FAILED:
+			(void)snprintf(name->why, sizeof(name->why), "%s", why);
+			break;
+		}
+	}
+	if (name->why[0]) {
+		/* The resolver's sentence names the endpoint already. */
+		ncfg_error_set(err, err_size,
+		    "%s; it is asked again, and the peer is configured once it answers",
+		    name->why);
+	} else {
+		ncfg_error_set(err, err_size,
+		    "`%s` is being looked up, and the peer is configured once it answers", text);
+	}
+	return 0;
 }
 
 /* What the kernel holds for one device, or 0 with nothing to say about it. */
@@ -438,8 +636,8 @@ static size_t refresh_peer(ncfg_wg_endpoints_t *endpoints, device_t *device,
 		return 0;
 	}
 	attempt->seen = 1;
-	if (attempt->child > 0) {
-		switch (collect(attempt, peer->endpoint, now_ms, &address, &port, why,
+	if (attempt->lookup.child > 0) {
+		switch (collect(&attempt->lookup, peer->endpoint, now_ms, &address, &port, why,
 		    sizeof(why))) {
 		case PENDING:
 			return 0;
@@ -450,6 +648,7 @@ static size_t refresh_peer(ncfg_wg_endpoints_t *endpoints, device_t *device,
 			    why);
 			return 0;
 		case ANSWERED:
+			remember(endpoints, peer->endpoint, &address, port, now_ms);
 			return (size_t)act(device, peer, &address, port);
 		}
 		return 0;
@@ -462,7 +661,7 @@ static size_t refresh_peer(ncfg_wg_endpoints_t *endpoints, device_t *device,
 	if (!held || !ncfg_wg_endpoint_quiet(held->last_handshake, (int64_t)time(NULL))) {
 		return 0;
 	}
-	if (!start_lookup(attempt, peer->endpoint, why, sizeof(why))) {
+	if (!start_lookup(&attempt->lookup, peer->endpoint, now_ms, why, sizeof(why))) {
 		ncfg_log_emitf("wireguard", NCFG_LOG_WARNING,
 		    "%s: peer `%s` is quiet, and `%s` could not be looked up again: %s",
 		    device->device->name, peer->name ? peer->name : "?", peer->endpoint, why);
@@ -560,5 +759,6 @@ size_t ncfg_wg_endpoints_refresh(ncfg_wg_endpoints_t *endpoints, const ncfg_docu
 		ncfg_netlink_close(&socket);
 	}
 	forget_unseen(endpoints);
+	forget_unused_names(endpoints, now_ms);
 	return moved;
 }

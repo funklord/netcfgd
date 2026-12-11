@@ -7050,6 +7050,40 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.981 A laptop with a VPN and no network kept the daemon from answering
+
+Measured after 10.979, in a namespace with a WireGuard peer named by a host and
+the only nameserver behind a dummy link that drops what it is sent: **every
+`ncfg status` from the tenth second on went unanswered** (six of six timed out at
+ten seconds). The daemon retries a failed apply on its own, and each retry of
+`wg.set_peers` looked the name up in the loop and waited out the resolver -- so
+a laptop that started without a network, with a VPN configured by name, had a
+tray, a window and an `ncfg` that all hung for as long as it stayed offline.
+
+**The daemon's apply now never waits for a name** (`ncfg_wg_endpoints_resolve`,
+the lookups of 10.979 shared): a literal is its own answer; a name answers from
+what it last said, asked again behind that once it is thirty seconds old; and a
+name with no answer yet starts a lookup in a child, waits for it **two seconds**
+and no longer, and otherwise fails the op saying it is being looked up -- the
+retry that hung before collects the answer later. The two seconds are for the
+nameserver that works, which answers in milliseconds: without them every new
+peer's first apply failed and `ncfg apply` had to be run twice. A name not
+answered is asked again every ten seconds, so a laptop joining a network has its
+VPN within seconds of a nameserver. Failing the op rather than configuring the
+peer without an endpoint keeps 10.974's rule: a tunnel's routes wait for its
+peer, so a full tunnel's lookup never goes into the tunnel it is for. `ncfg
+apply --oneshot`, with no daemon behind it, still waits for the resolver.
+
+Measured again: fifteen of fifteen answered, in 130 to 280 ms.
+`tests/live/wg_endpoint.sh` adds a peer while the nameserver is silent: the apply
+comes back within five seconds saying the name is being looked up, the daemon
+answers meanwhile, and once the hosts file names it the peer is configured with
+nobody applying again. With the executor given no lookups, all four fail -- the
+apply took the whole twenty seconds its client allowed.
+
+Not done: while a name stays unanswered its failure is logged
+as often as the daemon retries.
+
 ## 10.980 Back is taken from Qt on the phone
 
 **Back pressed while a drop-down opens freezes a Qt Widgets program on Android
@@ -7111,8 +7145,8 @@ one handshaking with a second device in the namespace stays where it is, and the
 plan is empty afterwards. With the daemon's call taken out, the first two checks
 fail and the rest pass.
 
-Not done: the first lookup, at apply, still runs in the loop with the resolver's
-own timeouts (`ncfg_kernel_endpoint`).
+The first lookup, at apply, ran in the loop with the resolver's own timeouts
+until 10.981.
 
 ## 10.978 A VPN from the tray
 

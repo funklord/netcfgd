@@ -62,6 +62,9 @@
 #include "ncfg/tun.h"
 #include "ncfg/wg.h"
 
+/* The daemon's WireGuard lookups, apply/wg_endpoint.c; opaque here. */
+struct ncfg_wg_endpoints;
+
 /* ------------------------------------------------------------------------ *
  * The seams
  * ------------------------------------------------------------------------ */
@@ -397,6 +400,15 @@ int ncfg_kernel_wg_build(ncfg_wg_messages_t *out, ncfg_buf_t *record,
 int ncfg_kernel_endpoint(const char *text, ncfg_wire_ip_t *address, uint16_t *port, char *err,
     size_t err_size);
 
+/*
+ * The same, for the daemon, without waiting (10.981; wg_endpoint.c): a literal,
+ * or the last answer the name gave, or a refusal saying it is being looked up
+ * -- the lookup started in a child, its answer there for a later call. With
+ * `endpoints` NULL it is `ncfg_kernel_endpoint`.
+ */
+int ncfg_wg_endpoints_resolve(struct ncfg_wg_endpoints *endpoints, const char *text,
+    ncfg_wire_ip_t *address, uint16_t *port, char *err, size_t err_size);
+
 /* The `FEATURES_SET` for a `link.set_offloads`. Every feature the op names is
  * sent, on ones flagged and off ones not -- `ethtool.h`'s mask bitset, where
  * absent *is* the spelling of off. */
@@ -533,6 +545,9 @@ typedef struct {
 	const char                  *run_dir;
 	ncfg_kernel_index_fn         resolve;
 	void                        *context;
+	/* The daemon's lookups, so that a peer's host name never holds its loop
+	 * (10.981). NULL looks a name up and waits, which is `ncfg apply`. */
+	struct ncfg_wg_endpoints    *endpoints;
 } ncfg_kernel_world_t;
 
 /*

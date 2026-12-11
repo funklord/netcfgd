@@ -221,7 +221,8 @@ static void material_free(material_t *material)
 }
 
 static int material_build(material_t *material, const ncfg_wg_peer_t *peers, size_t count,
-    const char *iface, const ncfg_secret_resolver_t *resolver, char *err, size_t err_size)
+    const char *iface, const ncfg_secret_resolver_t *resolver, struct ncfg_wg_endpoints *endpoints,
+    char *err, size_t err_size)
 {
 	size_t i;
 
@@ -255,8 +256,12 @@ static int material_build(material_t *material, const ncfg_wg_peer_t *peers, siz
 		if (peer->endpoint) {
 			char why[NCFG_ERROR_MAX];
 
-			if (!ncfg_kernel_endpoint(peer->endpoint, &material->at[i].endpoint,
-			    &material->at[i].endpoint_port, why, sizeof(why))) {
+			/* The daemon's names never wait (10.981): an answer it
+			 * already has, or a refusal while one is looked up. A
+			 * caller with no daemon behind it waits for the resolver. */
+			if (!ncfg_wg_endpoints_resolve(endpoints, peer->endpoint,
+			    &material->at[i].endpoint, &material->at[i].endpoint_port, why,
+			    sizeof(why))) {
 				ncfg_error_set(err, err_size, "%s: %s", about, why);
 				material_free(material);
 				return 0;
@@ -386,10 +391,23 @@ int ncfg_kernel_wg_ready(const ncfg_op_t *op, const ncfg_document_t *document,
 	return ok;
 }
 
+static int wg_build(ncfg_wg_messages_t *out, ncfg_buf_t *record,
+    const ncfg_genl_family_t *family, uint32_t seq, const ncfg_op_t *op,
+    const ncfg_document_t *document, const ncfg_secret_resolver_t *resolver,
+    struct ncfg_wg_endpoints *endpoints, char *err, size_t err_size);
+
 int ncfg_kernel_wg_build(ncfg_wg_messages_t *out, ncfg_buf_t *record,
     const ncfg_genl_family_t *family, uint32_t seq, const ncfg_op_t *op,
     const ncfg_document_t *document, const ncfg_secret_resolver_t *resolver, char *err,
     size_t err_size)
+{
+	return wg_build(out, record, family, seq, op, document, resolver, NULL, err, err_size);
+}
+
+static int wg_build(ncfg_wg_messages_t *out, ncfg_buf_t *record,
+    const ncfg_genl_family_t *family, uint32_t seq, const ncfg_op_t *op,
+    const ncfg_document_t *document, const ncfg_secret_resolver_t *resolver,
+    struct ncfg_wg_endpoints *endpoints, char *err, size_t err_size)
 {
 	ncfg_wireguard_config_t config;
 	ncfg_wg_request_t       request;
@@ -483,7 +501,7 @@ int ncfg_kernel_wg_build(ncfg_wg_messages_t *out, ncfg_buf_t *record,
 		return 0;
 	}
 	if (!material_build(&material, config.peers, config.peer_count, request.name, resolver,
-	    err, err_size)) {
+	    endpoints, err, err_size)) {
 		return 0;
 	}
 	request.material = material.at;
@@ -731,8 +749,8 @@ int ncfg_kernel_wg_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, cha
 	seq = ncfg_netlink_take_seq(&socket);
 	memset(&messages, 0, sizeof(messages));
 	ncfg_buf_init(&record, 0);
-	ok = ncfg_kernel_wg_build(&messages, world->run_dir ? &record : NULL, &family, seq, op,
-	    world->document, world->secrets, err, err_size);
+	ok = wg_build(&messages, world->run_dir ? &record : NULL, &family, seq, op,
+	    world->document, world->secrets, world->endpoints, err, err_size);
 	for (i = 0; ok && i < messages.count; i++) {
 		char doing[NCFG_ERROR_MAX];
 

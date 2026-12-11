@@ -188,6 +188,28 @@ if mount --bind "$work/resolv.conf" /etc/resolv.conf 2>/dev/null; then
 	check "  and the daemon answered within two seconds throughout" "$slow" 0
 	check "  and far stays where it was, the name answering nothing" \
 		"$(endpoint_of "$far_public")" 192.0.2.2:51820
+
+	# A peer added while the nameserver is still silent, which is a laptop
+	# with a VPN and no network: the apply must come back rather than wait
+	# for the resolver, the daemon go on answering, and once the name
+	# answers the peer is configured with nobody applying again (10.981).
+	late_public=$(wg genkey | wg pubkey)
+	sed -i "s|^\t\tpeer near {|\t\tpeer late {\n\t\t\tpublic_key  = \"$late_public\"\n\t\t\tallowed_ips = \"10.9.2.0/24\"\n\t\t\tendpoint    = \"late.netcfgd.test:51820\"\n\t\t}\n\t\tpeer near {|" \
+		"$work/etc/netcfgd.conf"
+	check "  (the peer is in the configuration)" "$(grep -c "peer late" "$work/etc/netcfgd.conf")" 1
+	NCFG_RUN_DIR="$work/run" "$build/ncfg" reload > /dev/null 2>&1 || true
+	started=$(date +%s)
+	NCFG_RUN_DIR="$work/run" timeout 20 "$build/ncfg" apply > "$work/apply.out" 2>&1 || true
+	took=$(( $(date +%s) - started ))
+	check "an apply naming a peer the silent nameserver cannot answer comes back within 5 s" \
+		"$([ "$took" -le 5 ] && echo yes || echo "no, $took s")" yes
+	check "  saying the name is being looked up" \
+		"$(grep -c 'late.netcfgd.test' "$work/apply.out" | sed 's/^[1-9][0-9]*$/said/')" said
+	check "  and the daemon answers meanwhile" \
+		"$(NCFG_RUN_DIR="$work/run" timeout 2 "$build/ncfg" status > /dev/null 2>&1 && echo yes || echo no)" yes
+	printf '127.0.0.1 localhost\n192.0.2.3 near.netcfgd.test\n192.0.2.7 late.netcfgd.test\n' > "$work/hosts"
+	check "once the name answers, late is configured with nobody applying again" \
+		"$(within "$(at "$late_public" 192.0.2.7:51820)" 600)" yes
 	umount /etc/resolv.conf 2>/dev/null || true
 else
 	echo "skip a lookup that hangs: cannot bind-mount over /etc/resolv.conf"

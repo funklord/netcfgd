@@ -1691,6 +1691,7 @@ static int start(const options_t *options)
 	 * which the modules that run them deliberately do not read for
 	 * themselves. */
 	ncfg_main_world_where_from_environment(&world_where);
+	world_where.wg_endpoints = loop.wg_endpoints;
 	if (!ncfg_main_world_open(&world, &world_where, &state, &subscribers, &watchers, err,
 	    sizeof(err))) {
 		ncfg_probes_free(loop.probes);

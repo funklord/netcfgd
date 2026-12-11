@@ -756,6 +756,16 @@ void ncfg_kernel_set_document(ncfg_kernel_t *kernel, const ncfg_document_t *docu
  */
 void ncfg_kernel_set_secrets(ncfg_kernel_t *kernel, const ncfg_secret_resolver_t *resolver);
 
+/*
+ * The daemon's WireGuard lookups (apply/wg_endpoint.c), borrowed: a peer's
+ * host name is then answered from what was looked up before, or refused while
+ * a child looks it up, and never waited for in the daemon's loop (10.981).
+ * Without it a name is looked up and waited for, which is what `ncfg apply`
+ * wants. Declared here, defined with the rest of the lookups below.
+ */
+struct ncfg_wg_endpoints;
+void ncfg_kernel_set_endpoints(ncfg_kernel_t *kernel, struct ncfg_wg_endpoints *endpoints);
+
 /* Fill in the seam. `out` borrows `kernel` and must not outlive it. */
 void ncfg_kernel_executor(ncfg_kernel_t *kernel, ncfg_executor_t *out);
 

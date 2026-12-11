@@ -35,6 +35,7 @@
  *   the buffer. A short read tested as a prefix of a longer one is not tested.
  *   wire_test.c has the long version of this note.
  */
+#include "../src/apply/kernel_internal.h"
 #include "ncfg/apply.h"
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
@@ -50,6 +51,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 
 static int failures;
 
@@ -1296,6 +1298,35 @@ static void quiet_cases(void)
 	check(ncfg_wg_endpoint_due(1000, 31000), "but at thirty");
 }
 
+/* The daemon's resolver (10.981): a literal at once, a name that answers
+ * within the first wait at once, and nothing left running afterwards. */
+static void resolve_cases(void)
+{
+	ncfg_wg_endpoints_t *endpoints = ncfg_wg_endpoints_new();
+	ncfg_wire_ip_t       address;
+	uint16_t             port = 0;
+	char                 err[NCFG_ERROR_MAX];
+
+	if (!endpoints) {
+		check(0, "a resolver is made");
+		return;
+	}
+	memset(&address, 0, sizeof(address));
+	check(ncfg_wg_endpoints_resolve(endpoints, "192.0.2.9:51820", &address, &port, err,
+	    sizeof(err)) && address.family == AF_INET && port == 51820,
+	    "a literal endpoint is its own answer");
+	port = 0;
+	check(ncfg_wg_endpoints_resolve(endpoints, "localhost:51821", &address, &port, err,
+	    sizeof(err)) && port == 51821,
+	    "a name the resolver answers at once is answered on the first asking");
+	port = 0;
+	check(ncfg_wg_endpoints_resolve(endpoints, "localhost:51821", &address, &port, err,
+	    sizeof(err)) && port == 51821, "and from what was kept the next time");
+	ncfg_wg_endpoints_free(endpoints);
+	check(waitpid(-1, NULL, WNOHANG) < 0 && errno == ECHILD,
+	    "and no lookup is left running or unreaped");
+}
+
 static void reply_truncation_cases(void)
 {
 	unsigned char key[NCFG_WG_KEY_LEN];
@@ -1460,6 +1491,7 @@ int main(void)
 	handshake_cases();
 	set_endpoint_cases();
 	quiet_cases();
+	resolve_cases();
 
 	if (failures == 0) {
 		printf("wg_test: all checks passed\n");
