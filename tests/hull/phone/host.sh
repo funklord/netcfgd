@@ -19,7 +19,14 @@ mkdir -p "$work/node" "$work/run" "$work/conf" "$work/xdg/fuzznet"
 # TMPDIR, and fuzznet will not serve its socket from 2700.
 chmod 00700 "$work/node" "$work/xdg" "$work/xdg/fuzznet"
 socket=$work/xdg/fuzznet/fuzznetd.sock
+# Open to devices as `ncfg pair open` leaves a machine, so the phone's window
+# shows this one's links rather than a refusal.
 cat > "$work/conf/netcfgd.conf" <<'CONF'
+global {
+	remote {
+		root = true
+	}
+}
 interface dummy0 { config = "192.0.2.10/24" }
 CONF
 export XDG_RUNTIME_DIR="$work/xdg" NCFG_RUN_DIR="$work/run" NCFG_CONFIG_DIR="$work/conf"
