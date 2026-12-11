@@ -587,6 +587,46 @@ define android_verify_signature
 		exit 1; \
 	fi
 	$(call android_verify_compact,$(1))
+	$(call android_verify_version,$(1))
+endef
+
+# The program inside says the version the package is named by.
+#
+# VERSION reaches the manifest and the file name through make, and the program
+# through a define that recompiles nothing when it moves. hydra's 0.10-001 was
+# 0.10-001 in both and "0.10" inside, waiting to be installed (2026-12-11),
+# and nothing had looked. So the project's own libraries are read for VERSION
+# as a whole word: 0.10 is not found in 0.10-001, nor the other way round.
+# In UTF-16 as well, which is how QStringLiteral keeps it. Qt's, FFmpeg's and
+# OpenSSL's libraries are left out, since a short version turns up in those.
+#
+# A program that never names its version cannot pass; ANDROID_VERSION_OK=1
+# lets one through. With VERSION empty there is nothing to look for, said.
+define android_verify_version
+	@if [ -z "$(VERSION)" ]; then \
+		echo "android: VERSION is empty, so what $(1) says is UNCHECKED." >&2; \
+	elif ! command -v python3 >/dev/null 2>&1; then \
+		echo "android: no python3, so the version inside $(1) is UNCHECKED." >&2; \
+		[ "$(ANDROID_VERSION_OK)" = 1 ] || exit 1; \
+	else \
+		held=$$(python3 -I -c 'import re, sys, zipfile; \
+z = zipfile.ZipFile(sys.argv[1]); v = re.escape(sys.argv[2]); \
+word = "(?<![0-9.])" + v + "(?![0-9.]|-[0-9])"; \
+own = [n for n in z.namelist() if re.match("lib/.*[.]so$$", n) and not \
+       re.match("lib(Qt[0-9]|plugins_|av|sw|crypto|ssl|c[+][+])", n.split("/")[-1])]; \
+said = lambda b: any(re.search(word, b[i:].decode(c, "replace")) \
+                     for c, i in (("latin-1", 0), ("utf-16-le", 0), ("utf-16-le", 1))); \
+print(*[n.split("/")[-1] for n in own if said(z.read(n))])' "$(1)" "$(VERSION)") || exit 1; \
+		if [ -z "$$held" ]; then \
+			echo "android: $(1) is named $(VERSION), and no program in it" >&2; \
+			echo "android:   says so. A version handed over as a define recompiles" >&2; \
+			echo "android:   nothing when VERSION moves: build from clean, then see" >&2; \
+			echo "android:   the makefile-hazards skill. ANDROID_VERSION_OK=1 skips this." >&2; \
+			[ "$(ANDROID_VERSION_OK)" = 1 ] || exit 1; \
+		else \
+			echo "android: $$held says $(VERSION)"; \
+		fi; \
+	fi
 endef
 
 # How much of the artifact is dead space, read from the file rather than
