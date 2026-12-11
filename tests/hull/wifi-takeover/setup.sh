@@ -42,7 +42,7 @@ CONF
 ip netns exec air hostapd -B /tmp/hostapd.conf > /tmp/hostapd.log 2>&1
 ip netns exec air dnsmasq --interface="$ap" --bind-interfaces --dhcp-authoritative --no-resolv --no-hosts \
 	--dhcp-range=192.0.2.100,192.0.2.150,255.255.255.0,1h --dhcp-option=option:router,192.0.2.1 \
-	--address=/example.net/192.0.2.1 --dhcp-leasefile=/tmp/leases --pid-file=/tmp/dnsmasq.pid
+	--address=/example.net/192.0.2.1 --address=/provider.example/198.18.0.1 --dhcp-leasefile=/tmp/leases --pid-file=/tmp/dnsmasq.pid
 # Another network, for later: `Cafe`, open only to whoever knows its passphrase.
 cafe=$(echo "$radios" | sed -n 3p)
 iw phy "$(cat "/sys/class/net/$cafe/phy80211/name")" set netns name air
@@ -52,7 +52,27 @@ sed "s/^interface=.*/interface=$cafe/; s/^ssid=.*/ssid=Cafe/; s/^channel=.*/chan
 ip netns exec air hostapd -B /tmp/cafe.conf > /tmp/cafe.log 2>&1
 ip netns exec air dnsmasq --interface="$cafe" --except-interface=lo --bind-interfaces --dhcp-authoritative --no-resolv --no-hosts \
 	--dhcp-range=203.0.113.100,203.0.113.150,255.255.255.0,1h --dhcp-option=option:router,203.0.113.1 \
-	--address=/example.net/203.0.113.1 --dhcp-leasefile=/tmp/cafe.leases --pid-file=/tmp/cafe.pid
+	--address=/example.net/203.0.113.1 --address=/provider.example/198.18.0.1 --dhcp-leasefile=/tmp/cafe.leases --pid-file=/tmp/cafe.pid
+# And a VPN's provider behind both, with the file it hands out: everything through
+# it, by a server that has a name.
+modprobe wireguard
+(
+	umask 077
+	cd /tmp
+	for one in server laptop; do wg genkey > $one.key; wg pubkey < $one.key > $one.pub; done
+	printf '[Interface]\nPrivateKey = %s\nAddress = 10.9.0.2/32, fd09::2/128\nDNS = 10.9.0.1\n' \
+		"$(cat laptop.key)" > /root/office.conf
+	printf '[Peer]\nPublicKey = %s\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = vpn.provider.example:51820\n' \
+		"$(cat server.pub)" >> /root/office.conf
+)
+ip netns exec air ip addr add 198.18.0.1/32 dev lo
+ip netns exec air ip link add provider type wireguard
+ip netns exec air wg set provider private-key /tmp/server.key listen-port 51820 \
+	peer "$(cat /tmp/laptop.pub)" allowed-ips 10.9.0.2/32,fd09::2/128
+ip netns exec air ip addr add 10.9.0.1/24 dev provider
+ip netns exec air ip link set provider up
+ip netns exec air dnsmasq --listen-address=10.9.0.1 --bind-interfaces --no-resolv --no-hosts \
+	--address=/office.example/10.9.0.1 --pid-file=/tmp/vpn.pid
 cable=$(for p in /sys/class/net/*/device; do basename "${p%/device}"; done | grep -v "^wlan" | sort -V | head -1)
 rm -f /etc/resolv.conf
 printf '[main]\nplugins=keyfile\n[keyfile]\nunmanaged-devices=none\n' > /etc/NetworkManager/conf.d/10-managed.conf

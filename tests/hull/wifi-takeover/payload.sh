@@ -97,6 +97,38 @@ check "  and netcfgd takes none of it for a fight over resolv.conf" \
 	"$({ if [ -f /var/log/netcfgd.log ]; then cat /var/log/netcfgd.log; else
 		journalctl -b -u netcfgd; fi; } | grep -c 'taken back\|took /etc/resolv.conf back')" 0
 check "  its DHCP client being the one it was" "$(pgrep -f "^dhcpcd: $wifi \\[ip4" | head -1)" "$client"
+
+# The file a VPN's provider hands out (10.975), turned on by them: everything goes
+# through it at either network, and nothing of it is left when it is off.
+ncfg tunnel add /root/office.conf > "$v/vpn.log" 2>&1
+check "a VPN's file is taken in, and it is off" \
+	"$? $(getent hosts x.office.example | wc -l) $(grep -c 'is off' "$v/vpn.log")" "0 0 1"
+vpn() { # what is asked, who answers for the VPN's names, the way out, and the plan
+	waitfor "[ \"\$(ncfg plan 2>/dev/null)\" = 'nothing to do' ]" 40
+	echo "$(sed -n 's/^nameserver //p' /etc/resolv.conf | tr '\n' ' ')$(getent hosts x.office.example |
+		awk '{ print $1 }') $(ip route get 198.18.9.9 | grep -o 'dev [^ ]*') $(ncfg plan 2>/dev/null)"
+}
+ann 'ncfg tunnel up office' > /dev/null
+waitfor 'getent hosts x.office.example' 30
+on="10.9.0.1 10.9.0.1 dev office nothing to do"
+check "  on, everything is sent through it and its nameserver asked alone" "$(vpn)" "$on"
+rules=$(ncfg status --json | grep -c '"priority"')
+ann 'ncfg wifi connect Cafe' > /dev/null
+waitfor "ip -4 addr show $wifi | grep -q 203.0.113" 40
+check "  and so at the cafe" "$(vpn)" "$on"
+netcfgd_restart() { if [ -n "$systemd" ]; then systemctl restart netcfgd; else /etc/init.d/netcfgd restart; fi; }
+netcfgd_restart > /dev/null 2>&1
+waitfor 'ncfg status' 30
+sleep 10
+check "  and with netcfgd started again" "$(vpn) $(ncfg status --json | grep -c '"priority"')" "$on $rules"
+ann 'ncfg tunnel down office' > /dev/null
+check "  off, nothing of it is left in the way" "$(vpn)" "203.0.113.1  dev $wifi nothing to do"
+ncfg tunnel remove office > /dev/null 2>&1
+ncfg apply > /dev/null 2>&1
+check "  and removed, its keys are gone" "$? $(ls /etc/netcfgd/secrets | grep -c office)" "0 0"
+ann 'ncfg wifi connect "Home Net"' > /dev/null
+check "  home again" "$(reaches)" yes
+
 ncfg control set --laptop root > /dev/null
 waitfor "ann 'ncfg wifi status' | grep -q 'may not look'" 20
 check "the right taken back, they are out" "$(ann 'ncfg wifi status' | grep -c 'may not look')" 1
