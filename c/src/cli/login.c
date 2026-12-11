@@ -325,7 +325,7 @@ static void say_vlan(const char *attributes)
 }
 
 /* FreeRADIUS's program exits with the verdict, so none of these returns. */
-static void radius_undecided(const char *why)
+static _Noreturn void radius_undecided(const char *why)
 {
 	fprintf(stderr, "ncfg login radius: %s\n", why);
 	exit(LOGIN_RADIUS_FAIL);
