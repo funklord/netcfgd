@@ -3016,6 +3016,12 @@ typedef struct {
 	 * implementation that does it for real, and it always produces a verdict
 	 * -- a probe that could not be run has not found a portal, so everything
 	 * that can go wrong is `unreachable` with a sentence and is retried.
+	 *
+	 * **Or `pending`, and the pass asks again next tick** (10.983): the real
+	 * one starts the helper and collects it later, because waiting for it held
+	 * the daemon's loop up to seven seconds an attempt. Called once more at the
+	 * end of each pass with `url` and `out` NULL, so that a probe no device
+	 * asked about is ended; a double ignores that call.
 	 */
 	void (*portal)(void *context, const char *url, ncfg_portal_result_t *out);
 	/*

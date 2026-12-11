@@ -7050,6 +7050,32 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.983 A captive-portal check that hangs no longer holds the daemon
+
+The lens of 10.981 -- something in the daemon's loop that waits on the network --
+found one more: the captive-portal check (`portal_check`, opt-in) ran its helper
+in a child, which is right, and then **waited for it**, up to seven seconds an
+attempt and six attempts a join. On a network whose nameserver or gateway is
+dead, met at the moment somebody joins it, that held the loop some forty seconds
+in seven-second pieces: measured with the URL behind a dummy link that drops
+everything, three `ncfg status` calls in twenty took more than two seconds and
+the worst ran into its ten-second limit.
+
+**The daemon starts the probe on one tick and reads it on a later one**
+(`ncfg_portal_start`, `ncfg_portal_collect`; `ncfg_portal_probe` is the two with
+a wait, for a caller that can). A pending probe answers `pending`, which counts
+no attempt and records nothing; one pending a URL, eight at most; and the pass
+calls the seam once more at its end, so a probe no device asked about is killed
+and reaped then rather than left for whenever one asks again. The helper's own
+alarm and the parent's deadline are unchanged.
+
+Measured again: twenty of twenty answered, the worst in 149 ms, and the network
+still said to be unreachable. `tests/live/portal_hang.sh` is that measurement;
+with the blocking probe put back in the seam it fails (seven slow, the worst at
+its three-second limit). `portal.sh` waited a fixed three seconds for "could not
+be checked", which its own comment already called marginal on a busy machine;
+the line now comes a tick later, so it waits for it, up to fifteen.
+
 ## 10.982 A failure the daemon retries is said once, not once a tick
 
 The daemon retries an apply that left something unmet, and every retry said so

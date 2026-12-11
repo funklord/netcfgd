@@ -272,6 +272,7 @@ const char *ncfg_portal_verdict_name(int verdict)
 		return "portal";
 	case NCFG_PORTAL_VERDICT_UNREACHABLE:
 		return "unreachable";
+	case NCFG_PORTAL_VERDICT_PENDING:
 	default:
 		return NULL;
 	}
@@ -714,38 +715,35 @@ static void end_it(pid_t child)
 	}
 }
 
-void ncfg_portal_probe(const char *helper_program, const char *url, int expect,
-    ncfg_portal_result_t *out)
+int ncfg_portal_start(ncfg_portal_pending_t *pending, const char *helper_program,
+    const char *url, int expect, ncfg_portal_result_t *out)
 {
-	char      said[NCFG_ERROR_MAX];
-	int       channel[2];
-	pid_t     child;
-	int       exec_errno = 0;
-	int       status = 0;
-	size_t    filled = 0u;
-	long long deadline;
-	int       finished = 0;
+	int   channel[2];
+	pid_t child;
+	int   exec_errno = 0;
 
-	if (!out) {
-		return;
+	if (!pending || !out) {
+		return 0;
 	}
+	memset(pending, 0, sizeof(*pending));
+	pending->channel = -1;
 	if (!helper_program || helper_program[0] == '\0' || !url || url[0] == '\0') {
 		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE,
 		    "a portal check needs a URL and a helper to fetch it with, and this one "
 		    "was given neither");
-		return;
+		return 0;
 	}
 	if (pipe(channel) != 0) {
 		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "could not start the probe helper: %s",
 		    strerror(errno));
-		return;
+		return 0;
 	}
 	if (fcntl(channel[0], F_SETFD, FD_CLOEXEC) != 0) {
 		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "could not start the probe helper: %s",
 		    strerror(errno));
 		(void)close(channel[0]);
 		(void)close(channel[1]);
-		return;
+		return 0;
 	}
 
 	child = spawn(helper_program, url, channel[1], &exec_errno);
@@ -754,68 +752,43 @@ void ncfg_portal_probe(const char *helper_program, const char *url, int expect,
 		(void)close(channel[0]);
 		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "could not start the probe helper: %s",
 		    strerror(exec_errno ? exec_errno : ENOENT));
+		return 0;
+	}
+	pending->child = child;
+	pending->channel = channel[0];
+	pending->expect = expect;
+	/* The child's own alarm, and a second to say what it found. */
+	pending->deadline = monotonic_milliseconds() + (NCFG_PORTAL_CHILD_SECONDS + 1) * 1000;
+	(void)snprintf(pending->url, sizeof(pending->url), "%s", url);
+	return 1;
+}
+
+void ncfg_portal_abandon(ncfg_portal_pending_t *pending)
+{
+	if (!pending || pending->child <= 0) {
 		return;
 	}
-
-	/*
-	 * Read what it says, to end of file or to the deadline, whichever comes
-	 * first. Bounded both ways: `said` is one sentence and anything past it is
-	 * read and dropped, so a helper that will not stop talking cannot make
-	 * this allocate, and the clock is watched in the same loop so it cannot
-	 * make this wait either.
-	 */
-	said[0] = '\0';
-	deadline = monotonic_milliseconds() + (NCFG_PORTAL_CHILD_SECONDS + 1) * 1000;
-	for (;;) {
-		struct pollfd watch;
-		long long     left = deadline - monotonic_milliseconds();
-		int           ready;
-
-		if (left <= 0) {
-			break;
-		}
-		memset(&watch, 0, sizeof(watch));
-		watch.fd = channel[0];
-		watch.events = POLLIN;
-		ready = poll(&watch, 1u, left > 1000 ? 1000 : (int)left);
-		if (ready < 0) {
-			if (errno == EINTR) {
-				continue;
-			}
-			break;
-		}
-		if (ready == 1) {
-			char    chunk[256];
-			ssize_t got = read(channel[0], chunk, sizeof(chunk));
-
-			if (got < 0 && errno == EINTR) {
-				continue;
-			}
-			if (got <= 0) {
-				finished = 1;
-				break;
-			}
-			if (filled + 1u < sizeof(said)) {
-				size_t room = sizeof(said) - 1u - filled;
-				size_t take = (size_t)got < room ? (size_t)got : room;
-
-				memcpy(said + filled, chunk, take);
-				filled += take;
-				said[filled] = '\0';
-			}
-		}
+	if (pending->channel >= 0) {
+		(void)close(pending->channel);
 	}
-	(void)close(channel[0]);
-	trim_end(said);
+	end_it(pending->child);
+	memset(pending, 0, sizeof(*pending));
+	pending->channel = -1;
+}
 
-	if (!finished) {
-		end_it(child);
-		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "the probe of %s did not finish", url);
-		return;
-	}
-	while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+/* What a finished helper said, its exit read. The pending probe is over. */
+static void conclude(ncfg_portal_pending_t *pending, ncfg_portal_result_t *out)
+{
+	const char *url = pending->url;
+	int         status = 0;
+
+	(void)close(pending->channel);
+	pending->channel = -1;
+	trim_end(pending->said);
+	while (waitpid(pending->child, &status, 0) < 0 && errno == EINTR) {
 		continue;
 	}
+	pending->child = 0;
 	if (!WIFEXITED(status)) {
 		/* Killed, which on this path means its own alarm. */
 		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "the probe of %s did not finish", url);
@@ -823,21 +796,118 @@ void ncfg_portal_probe(const char *helper_program, const char *url, int expect,
 	}
 	switch (WEXITSTATUS(status)) {
 	case 0:
-		ncfg_portal_verdict(said, expect, out);
+		ncfg_portal_verdict(pending->said, pending->expect, out);
 		return;
 	case 1:
-		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "%s", said);
+		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "%s", pending->said);
 		return;
 	case 2:
 		/* The child refused to do the work because it could not give up what
 		 * it holds. Reported as its own sentence: a probe that ran anyway
 		 * would be the thing this exists to prevent, quietly. */
 		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE,
-		    "the probe helper would not drop its privileges, so it did not run: %s", said);
+		    "the probe helper would not drop its privileges, so it did not run: %s",
+		    pending->said);
 		return;
 	default:
 		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "the probe helper exited with %d",
 		    WEXITSTATUS(status));
 		return;
+	}
+}
+
+int ncfg_portal_collect(ncfg_portal_pending_t *pending, int wait_ms, ncfg_portal_result_t *out)
+{
+	long long until;
+
+	if (!pending || !out || pending->child <= 0) {
+		return 1;
+	}
+	until = monotonic_milliseconds() + (wait_ms > 0 ? wait_ms : 0);
+	/*
+	 * Read what it says, to end of file or to the deadline, whichever comes
+	 * first. Bounded both ways: `said` is one sentence and anything past it is
+	 * read and dropped, so a helper that will not stop talking cannot make
+	 * this allocate, and the clock is watched in the same loop so it cannot
+	 * make this wait either.
+	 */
+	for (;;) {
+		struct pollfd watch;
+		long long     now = monotonic_milliseconds();
+		long long     left = pending->deadline - now;
+		long long     budget = until - now;
+		int           ready;
+
+		if (left <= 0) {
+			char url[sizeof(pending->url)];
+
+			(void)snprintf(url, sizeof(url), "%s", pending->url);
+			ncfg_portal_abandon(pending);
+			say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "the probe of %s did not finish", url);
+			return 1;
+		}
+		if (budget < 0) {
+			budget = 0;
+		}
+		if (budget > left) {
+			budget = left;
+		}
+		memset(&watch, 0, sizeof(watch));
+		watch.fd = pending->channel;
+		watch.events = POLLIN;
+		ready = poll(&watch, 1u, budget > 1000 ? 1000 : (int)budget);
+		if (ready < 0) {
+			if (errno == EINTR) {
+				continue;
+			}
+			ncfg_portal_abandon(pending);
+			say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "the probe's pipe failed: %s",
+			    strerror(errno));
+			return 1;
+		}
+		if (ready == 0) {
+			if (monotonic_milliseconds() >= until) {
+				return 0;
+			}
+			continue;
+		}
+		{
+			char    chunk[256];
+			ssize_t got = read(pending->channel, chunk, sizeof(chunk));
+
+			if (got < 0 && errno == EINTR) {
+				continue;
+			}
+			if (got <= 0) {
+				conclude(pending, out);
+				return 1;
+			}
+			if (pending->filled + 1u < sizeof(pending->said)) {
+				size_t room = sizeof(pending->said) - 1u - pending->filled;
+				size_t take = (size_t)got < room ? (size_t)got : room;
+
+				memcpy(pending->said + pending->filled, chunk, take);
+				pending->filled += take;
+				pending->said[pending->filled] = '\0';
+			}
+		}
+	}
+}
+
+void ncfg_portal_probe(const char *helper_program, const char *url, int expect,
+    ncfg_portal_result_t *out)
+{
+	ncfg_portal_pending_t pending;
+
+	if (!out) {
+		return;
+	}
+	if (!ncfg_portal_start(&pending, helper_program, url, expect, out)) {
+		return;
+	}
+	/* Waited for, which is what a caller outside the daemon's loop wants;
+	 * the daemon collects without waiting (10.983). */
+	while (!ncfg_portal_collect(&pending, (NCFG_PORTAL_CHILD_SECONDS + 1) * 1000, out)) {
+		continue;
 	}
 }

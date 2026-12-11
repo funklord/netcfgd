@@ -1236,6 +1236,11 @@ static void world_portal(void *context, const char *url, ncfg_portal_result_t *o
 {
 	world_t *world = context;
 
+	/* The end of a pass, which the real one uses to end what nobody asked
+	 * about (10.983); a double has nothing pending. */
+	if (!url) {
+		return;
+	}
 	step(world, "portal:%s", url);
 	out->verdict = world->verdict;
 	(void)snprintf(out->detail, sizeof(out->detail), "the double answered");

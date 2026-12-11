@@ -61,6 +61,7 @@
 #define NCFG_PORTAL_H
 
 #include <stddef.h>
+#include <sys/types.h>
 
 #include "ncfg/base.h"
 
@@ -143,7 +144,10 @@ typedef enum {
 	/* Something answered, and not with what was asked for. */
 	NCFG_PORTAL_VERDICT_PORTAL,
 	/* Nothing answered. Not a portal -- a portal is a thing that *replies*. */
-	NCFG_PORTAL_VERDICT_UNREACHABLE
+	NCFG_PORTAL_VERDICT_UNREACHABLE,
+	/* Not yet: the helper is still at it, and the daemon asks again on a later
+	 * tick rather than waiting (10.983). Never recorded and has no word. */
+	NCFG_PORTAL_VERDICT_PENDING
 } ncfg_portal_verdict_t;
 
 /* The word this verdict is written as. NULL outside the set, `value.h`'s
@@ -287,6 +291,37 @@ int ncfg_portal_fetch(const char *url, char *status_line, size_t status_size, ch
  * says why, at length. `said` is `NCFG_ERROR_MAX` bytes.
  */
 int ncfg_portal_helper(const char *url, char *said, size_t said_size);
+
+/*
+ * A probe started and not yet answered (10.983).
+ *
+ * `ncfg_portal_probe` waits for its helper, up to seven seconds, and six
+ * attempts at a join on a network whose nameserver is dead held the daemon's
+ * loop for some forty seconds -- the tray frozen exactly while somebody joins.
+ * So the daemon starts a probe, and collects it on later ticks without waiting.
+ * Plain storage, as a result is.
+ */
+typedef struct {
+	pid_t     child;   /* 0 when none is pending */
+	int       channel; /* the helper's report, or -1 */
+	long long deadline;
+	int       expect;
+	size_t    filled;
+	char      said[NCFG_ERROR_MAX];
+	char      url[NCFG_ERROR_MAX];
+} ncfg_portal_pending_t;
+
+/* Start the helper on `url`. 1 started; 0 with `out` saying why it was not. */
+int ncfg_portal_start(ncfg_portal_pending_t *pending, const char *helper_program,
+    const char *url, int expect, ncfg_portal_result_t *out);
+
+/* Read what the helper has said, waiting at most `wait_ms`. 0 while it is still
+ * at it; 1 with `out` filled and nothing left running -- its answer, or
+ * `unreachable` once its deadline has passed, the helper killed and reaped. */
+int ncfg_portal_collect(ncfg_portal_pending_t *pending, int wait_ms, ncfg_portal_result_t *out);
+
+/* Kill and reap a pending probe; nothing pending is nothing. */
+void ncfg_portal_abandon(ncfg_portal_pending_t *pending);
 
 /*
  * Fetch the URL in a child that holds nothing, and say what answered.

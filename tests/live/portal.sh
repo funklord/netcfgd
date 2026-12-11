@@ -229,8 +229,16 @@ check "a network where nothing answers does not run the portal hook" "$(runs)" "
 # what fits inside a `sleep 3` is not fixed when the loop may tick at 5s.
 #
 # The intent is that it said so rather than going quiet, which is growth and
-# not a total.
+# not a total. **Waited for, up to fifteen seconds**: the daemon starts the probe
+# on one tick and reads its answer on a later one (10.983), so the line comes a
+# tick after the probe rather than inside it.
+waited=0
 said_now=$(grep -c 'could not be checked' "$work/daemon.log" || true)
+while [ "$said_now" -le "$said_before" ] && [ "$waited" -lt 150 ]; do
+	waited=$((waited + 1))
+	sleep 0.1
+	said_now=$(grep -c 'could not be checked' "$work/daemon.log" || true)
+done
 check "and says it could not be checked" \
 	"$([ "$said_now" -gt "$said_before" ] && echo said || echo silent)" "said"
 

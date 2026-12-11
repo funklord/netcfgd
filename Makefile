@@ -3792,6 +3792,9 @@ live:
 	@# The captive portal check, against a real HTTP server: the probe is a
 	@# question rather than a change, so no apply can exercise it either.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/portal.sh"
+	@# A portal check that hangs does not hold the daemon (10.983). Under
+	@# NCFG_LIVE: a dummy link is all it needs.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/portal_hang.sh"
 	@# A supplicant that has bound its socket and stopped answering. Both what
 	@# netcfgd says about it and how long it takes to say it -- the round trip
 	@# is in the reconcile loop.

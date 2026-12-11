@@ -187,13 +187,61 @@ void ncfg_reconcile_hook_run(void *context, const ncfg_hook_ref_t *hook,
 	}
 }
 
+/*
+ * The probes started and not yet answered, one a URL (10.983). A URL rather
+ * than a device because the helper asks along the machine's own routes, so two
+ * radios checking one URL get one answer. Bounded: more URLs than this pending
+ * at once are answered `unreachable` and asked again next time.
+ */
+#define PORTALS_PENDING 8
+
+static ncfg_portal_pending_t portals[PORTALS_PENDING];
+static int                   portals_asked[PORTALS_PENDING];
+
 void ncfg_reconcile_portal_probe(void *context, const char *url, ncfg_portal_result_t *out)
 {
+	size_t at;
+	size_t free_at = PORTALS_PENDING;
+
 	(void)context;
+	/* No URL: the pass is over, and a probe no device asked about this pass
+	 * is killed and reaped rather than left to whenever one asks again. */
+	if (!url) {
+		for (at = 0; at < PORTALS_PENDING; at++) {
+			if (!portals_asked[at]) {
+				ncfg_portal_abandon(&portals[at]);
+			}
+			portals_asked[at] = 0;
+		}
+		return;
+	}
+	for (at = 0; at < PORTALS_PENDING; at++) {
+		if (portals[at].child > 0 && strcmp(portals[at].url, url) == 0) {
+			portals_asked[at] = 1;
+			if (!ncfg_portal_collect(&portals[at], 0, out)) {
+				out->verdict = (int)NCFG_PORTAL_VERDICT_PENDING;
+			}
+			return;
+		}
+		if (portals[at].child <= 0 && free_at == PORTALS_PENDING) {
+			free_at = at;
+		}
+	}
+	if (free_at == PORTALS_PENDING) {
+		out->verdict = (int)NCFG_PORTAL_VERDICT_UNREACHABLE;
+		(void)snprintf(out->detail, sizeof(out->detail),
+		    "too many portal checks at once; %s is asked again later", url);
+		return;
+	}
 	/* This process' own image, run under the helper's name with the URL as
 	 * its one argument, which is what `portal.h` says a caller in the daemon
-	 * passes. There is no default in the struct and none invented here. */
-	ncfg_portal_probe(NCFG_PORTAL_OWN_IMAGE, url, NCFG_PORTAL_EXPECT_DEFAULT, out);
+	 * passes. There is no default in the struct and none invented here. The
+	 * answer is read on a later tick: the daemon's loop never waits for it. */
+	if (ncfg_portal_start(&portals[free_at], NCFG_PORTAL_OWN_IMAGE, url,
+	    NCFG_PORTAL_EXPECT_DEFAULT, out)) {
+		portals_asked[free_at] = 1;
+		out->verdict = (int)NCFG_PORTAL_VERDICT_PENDING;
+	}
 }
 
 /* Every hook of one phase in one list, run on the interface named. A name
@@ -767,6 +815,10 @@ static void portal_checks(ncfg_reconcile_t *loop)
 		 * be run has not found a portal. */
 		found.verdict = (int)NCFG_PORTAL_VERDICT_UNREACHABLE;
 		loop->world.portal(loop->world.context, url, &found);
+		/* Still at it: asked again next tick, and no attempt counted. */
+		if (found.verdict == (int)NCFG_PORTAL_VERDICT_PENDING) {
+			continue;
+		}
 		ncfg_portal_answered(found.verdict, attempts, &answer);
 		say_about_portal(device->name, found.verdict, &answer, found.detail);
 		tell(&told, device->name, answer.record);
@@ -780,6 +832,8 @@ static void portal_checks(ncfg_reconcile_t *loop)
 		(void)snprintf(reason, sizeof(reason), "a captive portal answered: %s", found.detail);
 		run_hooks(loop, interface, NCFG_HOOK_PHASE_PORTAL, reason, "NCFG_URL", url);
 	}
+	/* The pass is over: what nobody asked about is ended (10.983). */
+	loop->world.portal(loop->world.context, NULL, NULL);
 	remember(loop->state->paths.run, &told);
 }
 
