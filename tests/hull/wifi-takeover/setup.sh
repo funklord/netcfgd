@@ -6,7 +6,8 @@
 PATH=/usr/sbin:/sbin:/usr/bin:/bin
 waitfor() { n=0; while ! eval "$1" >/dev/null 2>&1 && [ "$n" -lt "$(($2 * 2))" ]; do sleep 0.5; n=$((n + 1)); done; eval "$1" >/dev/null 2>&1; }
 systemd=
-if [ -d /run/systemd/system ]; then systemd=yes; fi
+# By what /sbin/init is, since this may run before systemd has said it is there.
+case "$(readlink -f /sbin/init)" in */systemd) systemd=yes ;; esac
 # Whether NetworkManager or netcfgd runs, in systemd's word for it.
 runs() {
 	if [ -n "$systemd" ]; then systemctl is-active "$1"; else

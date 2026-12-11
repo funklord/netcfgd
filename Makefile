@@ -2050,7 +2050,10 @@ footprint:
 # adds 40..100 KB to each, so what splits them happens earlier and is not in
 # what netcfgd allocates. So, as before, the observed peak plus a band wider
 # than the spread: 3380 + 264, the spread being 256.
-RSS_LIMIT_KB ?= 3644
+# **2026-12-11**: eight runs read 3420 to 3720, with RssAnon 420..424 in every
+# one, against 396..400: 24 KB of its own in five weeks, and the rest is text.
+# The peak and a band wider than the spread: 3720 + 320, the spread being 300.
+RSS_LIMIT_KB ?= 4040
 RSS_NAME ?= rss
 RSS_DAEMON_OPTIONS ?= --fuzznet-dir ""
 RSS_SOCKET ?= netcfgd.sock
@@ -2107,7 +2110,11 @@ rss:
 # after, RssAnon 2948 to 3684 -- and level since; signalled to fuzznet.
 # 2026-11-21, later (10.893): fuzznet c20c1a66 stopped writing zeroes over calloc'd
 # tables; read 6472-6652 KB, RssAnon 2760, so 6652 + 328.
-RSS_NODE_LIMIT_KB ?= 6980
+# 2026-12-11 (10.971): eight runs read 7488-7752, RssAnon 3336 to 3464. It came with
+# one pin, fuzznet abd7179c (2026-12-08): 2748-2872 before it, 3320 after, netcfgd's own
+# level at 420 across them, and is signalled to fuzznet. It does not grow in use: 200
+# configuration changes added 140 KB, all in the first fifty. 7752 + 290, the spread 264.
+RSS_NODE_LIMIT_KB ?= 8042
 rss-node:
 	@$(MAKE) --no-print-directory rss RSS_NAME=rss-node RSS_DAEMON_OPTIONS= \
 		RSS_SOCKET=fuzznet.sock RSS_LIMIT_KB=$(RSS_NODE_LIMIT_KB)
