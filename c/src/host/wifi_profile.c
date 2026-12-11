@@ -99,8 +99,8 @@ int ncfg_wifi_profile_label_taken(const char *id, char *err, size_t err_size)
 	    "it names the block, the file and the credential. If this is a different "
 	    "network that happens to have the same SSID -- an open one beside a WPA2 one, "
 	    "say -- give it a label of its own with `--id`; the SSID itself is kept exactly, "
-	    "and two blocks may share it. If it is the same network, edit the configuration, "
-	    "or forget it and add it again",
+	    "and two blocks may share it. If it is the same network, added with other "
+	    "settings, edit the configuration, or forget it and add it again",
 	    id ? id : "");
 	return 0;
 }
@@ -620,6 +620,23 @@ static int credential_is_usable(const ncfg_wifi_profile_t *profile, const char *
 	return 1;
 }
 
+/* All of PATH, to be freed, or NULL. */
+static char *text_of_file(const char *path)
+{
+	FILE  *file = fopen(path, "re");
+	char  *text = NULL;
+	size_t room = 0;
+
+	if (file) {
+		if (getdelim(&text, &room, '\0', file) < 0) {
+			free(text);
+			text = NULL;
+		}
+		(void)fclose(file);
+	}
+	return text;
+}
+
 int ncfg_wifi_profile_install(const char *config_dir, const char *factory_dir,
     const ncfg_wifi_profile_t *profile, const char *credential, size_t credential_length,
     ncfg_wifi_installed_t *out, int *denied, char *err, size_t err_size)
@@ -664,6 +681,29 @@ int ncfg_wifi_profile_install(const char *config_dir, const char *factory_dir,
 	 * symlink where the block goes is a file this did not write, and following
 	 * it would edit whatever owns the target.
 	 */
+	if (profile->taken) {
+		char *there = NULL;
+
+		if (!wants_credential(profile) || lstat(file, &about) != 0 || !S_ISREG(about.st_mode) ||
+		    !ncfg_wifi_profile_render(profile, &text, err, err_size) ||
+		    !(there = text_of_file(file)) || strcmp(there, ncfg_buf_text(&text)) != 0) {
+			free(there);
+			(void)ncfg_wifi_profile_label_taken(profile->id, err, err_size);
+			goto done;
+		}
+		free(there);
+		if (!credential_is_usable(profile, credential, credential_length, err, err_size) ||
+		    !ncfg_config_write_atomically(secret, credential, credential_length, 0600u, denied, err,
+		        err_size)) {
+			goto done;
+		}
+		if (out) {
+			out->secret = secret;
+			secret = NULL;
+		}
+		ok = 1;
+		goto done;
+	}
 	if (lstat(file, &about) == 0) {
 		ncfg_error_set(err, err_size,
 		    "%s already exists -- refusing to overwrite a file this did not write",

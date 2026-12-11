@@ -107,13 +107,17 @@ QString ncfg_link_addresses_shown(const ncfg_link_row &link)
 
 QString ncfg_wifi_status_row::summary() const
 {
-	QString line = QStringLiteral("%1: %2").arg(interface, state);
+	/* The supplicant's word is kept where it says something: `COMPLETED` is
+	 * its own for being on a network, which is what a person asks. */
+	const QString word = state == QLatin1String("COMPLETED") ? QStringLiteral("connected") : state;
+	QString       line = QStringLiteral("%1: %2").arg(interface, word);
 	if (!display.isEmpty()) {
-		line += QStringLiteral(" on %1").arg(display);
+		line += QStringLiteral(" %1 %2").arg(word == state ? QStringLiteral("on") : QStringLiteral("to"),
+		                                     display);
 	}
 	if (!display.isEmpty() && network.isEmpty()) {
 		line += QStringLiteral(" -- not from any network block");
-	} else if (!network.isEmpty()) {
+	} else if (!network.isEmpty() && network != display) {
 		line += QStringLiteral(" (%1)").arg(network);
 	}
 	/* Last, and whatever else the line says: a radio that is switched off

@@ -79,6 +79,8 @@ private:
 	QLineEdit   *id;
 	QLineEdit   *ssid_hex;
 	QComboBox   *security;
+	/* The block as the dialog opened with it: the same at Save is no change. */
+	QString      opened_with;
 	QComboBox   *proto;
 	QComboBox   *eap_method;
 	QLineEdit   *identity;

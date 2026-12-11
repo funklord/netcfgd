@@ -375,6 +375,7 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	connect(credential, &QLineEdit::textChanged, this, &ncfg_network_dialog::revalidate);
 
 	security_changed();
+	opened_with = block_text();
 }
 
 void ncfg_network_dialog::security_changed()
@@ -644,6 +645,21 @@ void ncfg_network_dialog::submit()
 			note->setText(QStringLiteral("a WPA passphrase is 8 to 63 octets and this one is "
 			              "%1 -- a character outside ASCII counts as more than one")
 			                  .arg(octets));
+			return;
+		}
+		/* **Nothing but the passphrase, for a network added here**: the same
+		 * request as adding it, which whoever may add one may make. Storing a
+		 * credential by name is root's, so somebody who had mistyped theirs
+		 * could not put it right but by forgetting the network (10.972). */
+		if (editing && block_text() == opened_with &&
+		    security->currentData().toString() == QLatin1String("psk") &&
+		    connection->wifi_add(ssid_hex->text().isEmpty()
+		                             ? QString::fromLatin1(before.id.toUtf8().toHex())
+		                             : ssid_hex->text(),
+		        before.id, credential->text(), proto->currentData().toString(),
+		        hidden->isChecked(), nullptr, &error)) {
+			summary = QStringLiteral("stored the passphrase of \"%1\"; `join` uses it").arg(before.id);
+			accept();
 			return;
 		}
 		const QString reference = credential_reference();

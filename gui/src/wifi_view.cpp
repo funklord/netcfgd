@@ -774,6 +774,12 @@ void ncfg_wifi_view::update_status()
 
 void ncfg_wifi_view::scan()
 {
+	looks = 0;
+	look_on();
+}
+
+void ncfg_wifi_view::look_on()
+{
 	const QString interface = chosen_interface();
 	if (interface.isEmpty()) {
 		return;
@@ -879,7 +885,16 @@ void ncfg_wifi_view::scan()
 	 * line prints it above the table: a caveat read after the rows is one the
 	 * operator has already acted on. */
 	QString summary;
-	if (!stale.isEmpty()) {
+	/* **Asked again by itself, twice at the most**: a radio with 6 GHz has more
+	 * to look through than netcfgd waits for, and what it found was there for
+	 * the next press of `scan` and not for this one. Asking joins the sweep
+	 * that is already under way (project.md 10.972). */
+	const bool unfinished = stale.contains(QStringLiteral("did not finish within"));
+	if (unfinished && looks < 2) {
+		looks++;
+		summary = QStringLiteral("%1 is still looking; these are what it knew before").arg(interface);
+		QTimer::singleShot(200, this, &ncfg_wifi_view::look_on);
+	} else if (!stale.isEmpty()) {
 		summary = QStringLiteral("%1: these are the previous scan's results -- %2")
 		                  .arg(interface, stale);
 		if (!points.isEmpty()) {
@@ -890,8 +905,8 @@ void ncfg_wifi_view::scan()
 	} else if (points.isEmpty()) {
 		summary = QStringLiteral("%1 found nothing").arg(interface);
 	} else {
-		summary = QStringLiteral("%1: %2 access points, %3 configured -- the rest need a "
-		                 "`network` block before they can be joined")
+		summary = QStringLiteral("%1: %2 access points, %3 configured -- for one that is not, "
+		                 "`add` asks for its passphrase")
 		                  .arg(interface)
 		                  .arg(points.size())
 		                  .arg(joinable);

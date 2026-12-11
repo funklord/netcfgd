@@ -61,6 +61,8 @@ signals:
 
 private slots:
 	void scan();
+	/* The scan itself, again where the radio had not finished. */
+	void look_on();
 	void join();
 	void add();
 	/* A network that does not broadcast its name, so no scan row can stand
@@ -103,6 +105,7 @@ private:
 	 * where netcfgd is the only manager sees nothing. */
 	QLabel          *contention;
 	QPushButton     *scan_button;
+	int looks = 0;
 	QPushButton     *join_button;
 	QPushButton     *add_button;
 	QPushButton *hidden_button;

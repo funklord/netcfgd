@@ -2316,6 +2316,10 @@ typedef struct {
 	const char          *phase2;
 	const char          *ca_cert;
 	const char          *client_cert;
+	/* A block of this name is configured already. Asked for again word for
+	 * word, with another credential, that is a passphrase put right; anything
+	 * else is refused as a label that is taken (project.md 10.972). */
+	int                  taken;
 } ncfg_wifi_profile_t;
 
 /*

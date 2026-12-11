@@ -607,6 +607,51 @@ static void nothing_is_left_behind_by_a_refusal(void)
  * Forgetting
  * ------------------------------------------------------------------------ */
 
+static int file_is(const char *path, const char *text)
+{
+	char  got[512] = "";
+	FILE *file = fopen(path, "r");
+
+	if (!file) {
+		return 0;
+	}
+	got[fread(got, 1, sizeof(got) - 1u, file)] = '\0';
+	(void)fclose(file);
+	return strcmp(got, text) == 0;
+}
+
+/* A mistyped passphrase put right by adding the same network again, which the
+ * `laptop` right may, where storing a credential by name is root's (10.972). */
+static void a_passphrase_is_put_right_and_nothing_else(void)
+{
+	ncfg_wifi_profile_t profile;
+	char                err[NCFG_ERROR_MAX];
+
+	printf("\n-- the same network again, with another passphrase\n");
+	fresh_tree();
+	plain(&profile, "Cafe");
+	profile.security = NCFG_WIFI_SECURITY_PSK;
+	check(ncfg_wifi_profile_install(config_dir, factory_dir, &profile, "flat black", 10u, NULL, NULL,
+	    err, sizeof(err)), "added with a passphrase that is wrong");
+	check(!ncfg_wifi_profile_install(config_dir, factory_dir, &profile, "flat white", 10u, NULL,
+	    NULL, err, sizeof(err)), "a caller that does not know it is there is still refused");
+	profile.taken = 1;
+	check(ncfg_wifi_profile_install(config_dir, factory_dir, &profile, "flat white", 10u, NULL, NULL,
+	        err, sizeof(err)) && file_is(in(in(config_dir, "secrets"), "Cafe"), "flat white"),
+	    "one that does puts the passphrase right");
+	profile.hidden = 1;
+	check(!ncfg_wifi_profile_install(config_dir, factory_dir, &profile, "long black", 10u, NULL,
+	        NULL, err, sizeof(err)) && strstr(kept(err), "already configured") != NULL &&
+	        file_is(in(in(config_dir, "secrets"), "Cafe"), "flat white"),
+	    "with any setting changed it is another network, and nothing is stored");
+	plain(&profile, "Elsewhere");
+	profile.security = NCFG_WIFI_SECURITY_PSK;
+	profile.taken = 1;
+	check(!ncfg_wifi_profile_install(config_dir, factory_dir, &profile, "flat white", 10u, NULL,
+	        NULL, err, sizeof(err)) && !testdir_exists(in(in(config_dir, "secrets"), "Elsewhere")),
+	    "nor is one written by hand somewhere else touched");
+}
+
 static void forgetting_a_network(void)
 {
 	ncfg_wifi_profile_t   profile;
@@ -861,6 +906,7 @@ int main(void)
 	an_id_that_escapes_the_directory();
 	every_field_survives_being_written();
 	nothing_is_left_behind_by_a_refusal();
+	a_passphrase_is_put_right_and_nothing_else();
 	forgetting_a_network();
 	what_a_forget_refuses();
 	the_daemon_s_seam_writes_the_same_file();

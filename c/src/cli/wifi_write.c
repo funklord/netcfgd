@@ -680,7 +680,11 @@ static void report(const ncfg_wifi_installed_t *written, const char *id,
     const ncfg_cli_wifi_t *wanted, const ncfg_document_t *before, const char *activated,
     const ncfg_cli_options_t *options)
 {
-	ncfg_out_writef("wrote %s\n", written->file ? written->file : "");
+	if (!written->file) {
+		ncfg_out_writef("stored the passphrase of `%s`, which was configured already\n", id);
+		return;
+	}
+	ncfg_out_writef("wrote %s\n", written->file);
 	if (written->secret) {
 		ncfg_out_writef("wrote %s (mode 0600)\n", written->secret);
 	}
@@ -841,7 +845,8 @@ static int add_over_socket(const char *socket_path, const ncfg_wifi_profile_t *p
 		 * this process never compiled the document to see what could join. */
 		return say_added(NULL, profile->id, wanted, NULL, activated, err, err_size);
 	}
-	ncfg_out_writef("added `%s` through netcfgd\n", profile->id);
+	ncfg_out_writef(profile->taken ? "stored the passphrase of `%s`, which was configured already, "
+	    "through netcfgd\n" : "added `%s` through netcfgd\n", profile->id);
 	ncfg_out_line("the configuration is root's, so this went to the daemon rather than "
 	    "straight to a file");
 	ncfg_out_writef("`ncfg wifi connect \"%s\"` joins it now\n", profile->id);
@@ -947,10 +952,14 @@ int ncfg_cli_wifi_add(const ncfg_cli_options_t *options, const char **positional
 	for (at = 0; document && at < document->network_count; at++) {
 		if (document->networks[at].id &&
 		    strcmp(document->networks[at].id, id) == 0) {
-			/* The daemon's arm refuses the same thing; the sentence is
-			 * `wifi_profile.h`'s so that the two cannot drift apart. */
-			(void)ncfg_wifi_profile_label_taken(id, err, err_size);
-			goto done;
+			/* The same network again is a passphrase put right, which the
+			 * installer takes and nothing else; a network with none has
+			 * nothing to put right. */
+			if (profile.security != NCFG_WIFI_SECURITY_PSK) {
+				(void)ncfg_wifi_profile_label_taken(id, err, err_size);
+				goto done;
+			}
+			profile.taken = 1;
 		}
 	}
 

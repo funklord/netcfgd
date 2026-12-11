@@ -534,6 +534,8 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 	char                 interface[NCFG_CLI_TEXT_MAX];
 	ncfg_proto_request_t request;
 	ncfg_proto_message_t message;
+	char                 stale[NCFG_CLI_TEXT_MAX];
+	int                  looks;
 	int                  code = NCFG_CLI_EXIT_FAILED;
 
 	if (count == 0) {
@@ -630,6 +632,17 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 
 	if (!ask_or_fail(options, &request, &message, &code)) {
 		return code;
+	}
+	/* A radio with 6 GHz has more to look through than netcfgd waits for, and
+	 * asking again joins the sweep under way: twice more at the most, or what it
+	 * found is there only for the next time somebody asks (10.972). */
+	for (looks = 0; looks < 2 && message.u.response.kind == NCFG_PROTO_RESP_WIFI_SCAN &&
+	    strncmp(ncfg_cli_text(message.u.response.u.wifi_scan.stale, stale, sizeof(stale)),
+	        "the scan did not finish", 23) == 0; looks++) {
+		ncfg_proto_message_free(&message);
+		if (!ask_or_fail(options, &request, &message, &code)) {
+			return code;
+		}
 	}
 	/*
 	 * **The same answer, rendered twice, from the same decoded structure.**

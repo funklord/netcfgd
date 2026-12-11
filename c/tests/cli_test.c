@@ -1200,7 +1200,7 @@ static void a_scan_is_a_column_per_fact(void)
 	line(printed, " -70 dBm   2412 MHz  open     hex:ff00ff",
 	    "and an SSID that is not text keeps its hex, prefixed");
 	line(printed, "a name in brackets is a `network` block: `ncfg wifi connect ID` joins it. "
-	    "The rest need config written first, which needs the admin tier.",
+	    "For one without, `ncfg wifi add SSID` writes it and asks for the passphrase.",
 	    "and the note appears because something was unconfigured");
 
 	/*

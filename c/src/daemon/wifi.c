@@ -1584,18 +1584,19 @@ int ncfg_wifi_configure_network(const ncfg_document_t *document,
 		    "the ssid itself is kept exactly, as hex");
 		return 0;
 	}
-	/* Refused before anything is written. A second block with the same label
-	 * is a compile error, which would break every interface on the machine to
-	 * add one network. */
+	/* A second block with the same label is a compile error, which would break
+	 * every interface on the machine to add one network. With a passphrase the
+	 * installer is asked, which takes the same network with another one and
+	 * nothing else; without, it is refused before anything is written. */
 	for (at = 0; document && at < document->network_count; at++) {
-		if (document->networks[at].id &&
-		    strcmp(document->networks[at].id, profile.id) == 0) {
-			/* `wifi_profile.h` owns the sentence, because the CLI's own
-			 * path refuses the same thing and the two used to say it
-			 * separately. */
-			return ncfg_wifi_profile_label_taken(document->networks[at].id, err,
-			    err_size);
+		if (!document->networks[at].id ||
+		    strcmp(document->networks[at].id, profile.id) != 0) {
+			continue;
 		}
+		if (!wanted->passphrase.bytes || wanted->eap.present || wanted->owe) {
+			return ncfg_wifi_profile_label_taken(document->networks[at].id, err, err_size);
+		}
+		profile.taken = 1;
 	}
 	/*
 	 * An enterprise network is its own shape and takes the branch before the

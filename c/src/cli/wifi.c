@@ -91,8 +91,8 @@ void ncfg_cli_print_scan(const ncfg_proto_scan_t *scan)
 	if (any_unconfigured) {
 		ncfg_out_line("");
 		ncfg_out_line("a name in brackets is a `network` block: `ncfg wifi connect ID` "
-		    "joins it. The rest need config written first, which needs the admin "
-		    "tier.");
+		    "joins it. For one without, `ncfg wifi add SSID` writes it and asks for "
+		    "the passphrase.");
 	}
 }
 

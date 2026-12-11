@@ -147,6 +147,9 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 		 * window title. The one field in this client that holds a secret. */
 		passphrase->setEchoMode(QLineEdit::Password);
 		form->addRow(QStringLiteral("passphrase"), passphrase);
+		/* Where somebody starts typing: in `call it`, the first field, their
+		 * passphrase would be the network's name, for all to read. */
+		passphrase->setFocus();
 
 		proto = new QComboBox(this);
 		/* Empty first, and it is the default: netcfgd negotiates WPA2 and
