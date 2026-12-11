@@ -46,8 +46,15 @@ CLIENT_LIB = $$CLIENT_DIR/libncfg_client.a
 
 INCLUDEPATH += $$CLIENT_DIR
 
-# The one place the version is stated, for `--version`.
-DEFINES += NETCFGD_VERSION_TEXT=\\\"$$cat($$PWD/../VERSION)\\\"
+# The one place the version is stated, for `--version` and About: in a header,
+# since a define on the command line compiles nothing again when VERSION moves,
+# and a window of 0.10 went on saying 0.1. The last line has make look again.
+INCLUDEPATH += $$OUT_PWD
+NETCFGD_VERSION_IS = $$cat($$PWD/../VERSION, singleline)
+NETCFGD_VERSION_LINE = "$${LITERAL_HASH}define NETCFGD_VERSION_TEXT \"$$NETCFGD_VERSION_IS\""
+NETCFGD_VERSION_OLD = $$cat($$OUT_PWD/version_stamp.h, lines)
+!equals(NETCFGD_VERSION_OLD, $$NETCFGD_VERSION_LINE): write_file($$OUT_PWD/version_stamp.h, NETCFGD_VERSION_LINE)
+QMAKE_INTERNAL_INCLUDED_FILES += $$PWD/../VERSION
 
 android {
 	# The same three sources, compiled by the kit rather than linked from an

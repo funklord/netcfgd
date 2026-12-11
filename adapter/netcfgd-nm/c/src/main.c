@@ -22,6 +22,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/* VERSION's, which the top `make version-check` holds this to. */
+#define NETCFGD_NM_VERSION "0.10"
+
 #define NMC_BUS_NAME     "org.freedesktop.NetworkManager"
 #define NMC_MANAGER_PATH "/org/freedesktop/NetworkManager"
 #define NMC_DEVICES_PATH "/org/freedesktop/NetworkManager/Devices"
@@ -420,7 +423,7 @@ int main(int argc, char **argv)
 			usage();
 			return 0;
 		} else if (strcmp(argv[1], "--version") == 0) {
-			printf("netcfgd-nm 0.1.0\n");
+			printf("netcfgd-nm %s\n", NETCFGD_NM_VERSION);
 			return 0;
 		} else {
 			fprintf(stderr, "netcfgd-nm: unknown option `%s`\n", argv[1]);

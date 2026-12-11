@@ -44,6 +44,9 @@ extern "C" {
 #include <QMenuBar>
 
 /* `VERSION`, by gui.pro, as main.cpp has it. */
+#if __has_include("version_stamp.h")
+#include "version_stamp.h"
+#endif
 #ifndef NETCFGD_VERSION_TEXT
 #define NETCFGD_VERSION_TEXT "(version not given to this build)"
 #endif

@@ -23,6 +23,9 @@
 #include <cstring>
 
 /* `VERSION`, by gui.pro; a build that reads no .pro says so rather than guess. */
+#if __has_include("version_stamp.h")
+#include "version_stamp.h"
+#endif
 #ifndef NETCFGD_VERSION_TEXT
 #define NETCFGD_VERSION_TEXT "(version not given to this build)"
 #endif

@@ -908,6 +908,21 @@ deb: version-check
 	fi; \
 	[ $$fail -eq 0 ] || exit 1; \
 	echo "deb: $$seen packages, $$checked with a postinst, none enables, starts or stops anything"
+	@# What each packaged program says, asked of it: the first packages of 0.10
+	@# held three that said 0.1 or 0.1.0, and version-check reads only files.
+	@asked=0; \
+	for one in netcfgd/usr/sbin/netcfgd netcfgd/usr/bin/ncfg netcfgd-nm/usr/bin/netcfgd-nm \
+	           netcfgd-gui/usr/bin/netcfgd-gui; do \
+		[ -x "debian/$$one" ] || continue; \
+		asked=$$(( asked + 1 )); \
+		said=$$(QT_QPA_PLATFORM=offscreen timeout 20 "debian/$$one" --version 2>/dev/null | head -1); \
+		case "$$said" in \
+		*" $(VERSION)") ;; \
+		*) echo "deb: $$one says '$$said', and VERSION $(VERSION)"; exit 1 ;; \
+		esac; \
+	done; \
+	[ "$$asked" -gt 1 ] || { echo "deb: asked $$asked packaged program(s) their version"; exit 1; }; \
+	echo "deb: $$asked packaged programs say $(VERSION)"
 	@ls -1 $(DIST)/netcfgd*_$(VERSION)_*.deb
 
 # VERSION is the source; debian/changelog and what the programs print are held to it.
@@ -921,6 +936,10 @@ version-check:
 	said=$$(sed -n 's/^#define NCFG_CLI_VERSION  *"\(.*\)"$$/\1/p' c/include/ncfg/cli.h); \
 	if [ "$$file" != "$$said" ]; then \
 		echo "version-check: VERSION says $$file, c/include/ncfg/cli.h says $$said"; rc=1; \
+	fi; \
+	said=$$(sed -n 's/^#define NETCFGD_NM_VERSION "\(.*\)"$$/\1/p' adapter/netcfgd-nm/c/src/main.c); \
+	if [ "$$file" != "$$said" ]; then \
+		echo "version-check: VERSION says $$file, netcfgd-nm's main.c says $$said"; rc=1; \
 	fi; \
 	[ $$rc -eq 0 ] && echo "version-check: $$file, in step"; \
 	exit $$rc
