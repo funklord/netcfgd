@@ -107,7 +107,14 @@ done
 grep -q dummy7 "$R/run/desired.json" 2>/dev/null
 check $? "an edit to the configuration is compiled"
 
-timeout 10 "$C" status --json --run-dir "$R/run" 2>/dev/null | grep -q 'aa:bb:cc:00:00:07'
+# The records are read in steps, in the pass after the configuration is taken in.
+n=0
+until timeout 10 "$C" status --json --run-dir "$R/run" 2>/dev/null | grep -q 'aa:bb:cc:00:00:07' ||
+	[ $n -gt 20 ]; do
+	sleep 0.2
+	n=$((n + 1))
+done
+[ $n -le 20 ]
 check $? "the station that fuzznetd recorded is read back in-process, in ncfg status"
 
 # The same over fuzznet alone (10.689): a daemon with a node binds no control
