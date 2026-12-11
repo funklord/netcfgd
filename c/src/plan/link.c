@@ -587,6 +587,21 @@ static uint32_t plan_master(ncfg_builder_t *builder, const char *name)
 		return NCFG_PLAN_NO_ACTION;
 	}
 	if (wanted && (!current || strcmp(current, wanted) != 0)) {
+		/* **A bond takes no link that is up**, and answers EPERM, so the port a
+		 * machine was using never got into one (project.md 10.976). Down first;
+		 * the bond raises its members itself. */
+		if (link && link->up && ncfg_plan_device(builder->desired, wanted) &&
+		    ncfg_plan_device(builder->desired, wanted)->kind.kind == NCFG_KIND_BOND) {
+			memset(&op, 0, sizeof(op));
+			op.kind = NCFG_OP_LINK_DOWN;
+			op.u.named.name = name;
+			inverse = op;
+			inverse.kind = NCFG_OP_LINK_UP;
+			reason = ncfg_plan_reason_differs(name, "master", wanted,
+			    current ? current : "<absent>");
+			id = ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count, &inverse);
+			ncfg_plan_ids_push(builder->plan, &gate, id);
+		}
 		memset(&op, 0, sizeof(op));
 		op.kind = NCFG_OP_LINK_SET_MASTER;
 		op.u.set_master.name = name;
@@ -1301,7 +1316,6 @@ void ncfg_plan_interface_contents(ncfg_builder_t *builder, const ncfg_interface_
 
 		(void)plan_disable(builder, interface, &base, &disabled);
 	}
-
 	/*
 	 * 802.1X comes before addressing, not after. A port that has not
 	 * authenticated drops everything, so a DHCP client started first would

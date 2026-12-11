@@ -7050,6 +7050,28 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.976 What was applied is what is found
+
+10.974 and 10.975 had one shape: the kernel says a thing its own way, the planner
+compares it as written, and it is taken down and put up again on every pass.
+`tests/live/settled.sh` asks it of everything at once. Each route, rule, address and
+kind of device is applied to a real kernel and planned again, which must be empty; so
+is a port moved into a bond or a bridge and back, and an edit to each. It found:
+
+- **A port in use could not be put into a bond.** The kernel takes none that is up,
+  and says EPERM, which netcfgd explained as a missing privilege. It goes down first.
+- **A route with several ways out was not seen at all.** The kernel makes one of two
+  IPv6 routes that differ only in those, so with two uplinks, or on the way from a
+  bridge back to the port, netcfgd added its default again on every pass, was refused,
+  and skipped the rest. Each way out is a route now.
+- **A rule with a `fwmark` of 0 could not be removed**, and the failure skipped the
+  rest of every later apply. A rule for one host, or for `0.0.0.0/0`, and a route with
+  `metric = 0` were put in anew on every pass.
+
+Open: an edited `table` of a VRF, and a veth's renamed `peer`, change nothing and
+nothing says so, where a VXLAN's `id` or a bond's `mode` is said. The table is not
+observed, and a peer that has gone to another namespace must not be taken for one.
+
 ## 10.975 A provider's WireGuard file
 
 What a person with a VPN has is a `wg-quick` file, and netcfgd had nothing that took

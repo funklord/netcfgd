@@ -188,6 +188,13 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 		ncfg_link_record_free(&link);
 		(void)ncfg_dump_address(data, length, &address, err, sizeof(err));
 		(void)ncfg_dump_route(data, length, &route, err, sizeof(err));
+		{
+			size_t hop = 0;
+
+			while (ncfg_dump_route_hop(data, length, hop, &route)) {
+				hop++;
+			}
+		}
 		(void)ncfg_dump_bridge_vlans(data, length, &vlans, err, sizeof(err));
 		ncfg_bridge_vlan_records_free(&vlans);
 		(void)ncfg_qdisc_entry_read(data, length, &entry, &qdisc, err, sizeof(err));

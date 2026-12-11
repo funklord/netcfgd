@@ -562,6 +562,18 @@ static int dump_routes(round_t *round, char *err, size_t err_size)
 			skip(round->capture, why);
 			continue;
 		}
+		if (!record.has_index) {
+			size_t hop;
+
+			for (hop = 0; ncfg_dump_route_hop(reply.items[at].bytes, reply.items[at].length,
+			    hop, &record); hop++) {
+				if (!push_route(round, &record, err, err_size)) {
+					ncfg_netlink_reply_free(&reply);
+					return 0;
+				}
+			}
+			continue;
+		}
 		if (!push_route(round, &record, err, err_size)) {
 			ncfg_netlink_reply_free(&reply);
 			return 0;

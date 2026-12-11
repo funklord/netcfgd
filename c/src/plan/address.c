@@ -140,6 +140,24 @@ static int same_destination(const ncfg_route_t *desired, const ncfg_observed_rou
 }
 
 /*
+ * Whether a metric that was written is the one that is there. 0 is the kernel's
+ * own word for none: an IPv4 route then has none to report, and an IPv6 one is
+ * given 1024. As written, such a route was added and removed on every pass
+ * (project.md 10.976).
+ */
+static int same_metric(const ncfg_route_t *desired, const ncfg_observed_route_t *observed)
+{
+	const int six = observed->family.has || (observed->via && strchr(observed->via, ':')) ||
+	    (observed->destination && strchr(observed->destination, ':'));
+	const int64_t there = observed->metric.has ? observed->metric.value : 0;
+
+	if (!desired->metric.has) {
+		return 1;
+	}
+	return there == (desired->metric.value == 0 && six ? 1024 : desired->metric.value);
+}
+
+/*
  * Whether a desired route is the one the kernel already holds.
  *
  * The table defaults on both sides, because a document that says nothing and a
@@ -155,9 +173,7 @@ int ncfg_plan_route_matches(const ncfg_route_t *desired, const ncfg_observed_rou
 
 	return same_destination(desired, observed) &&
 	    text_equal(desired->via, observed->via) && desired_table == observed_table &&
-	    text_equal(desired->src, observed->src) &&
-	    (!desired->metric.has ||
-	        (observed->metric.has && desired->metric.value == observed->metric.value));
+	    text_equal(desired->src, observed->src) && same_metric(desired, observed);
 }
 
 const char *ncfg_plan_render_route(ncfg_plan_t *plan, const ncfg_route_t *route)

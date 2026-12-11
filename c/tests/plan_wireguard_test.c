@@ -365,6 +365,45 @@ static void a_mark_without_a_mask_is_one_of_all_ones(void)
 	check(rule_stands("," RULE("\"id\":\"all\",\"fwmark\":0,\"fwmask\":255") "}]",
 	    RULE("\"fwmask\":255") ",\"ownership\":\"ours\"}]"),
 	    "a mark of 0, which the kernel leaves out, stands");
+	check(rule_stands("," RULE("\"id\":\"all\",\"from\":\"192.0.2.7\",\"to\":\"0.0.0.0/0\"") "}]",
+	    RULE("\"from\":\"192.0.2.7/32\"") ",\"ownership\":\"ours\"}]"),
+	    "one host is itself with its whole length, and everything is no selector (10.976)");
+	check(!rule_stands("," RULE("\"id\":\"all\",\"from\":\"192.0.2.7\"") "}]",
+	    RULE("\"from\":\"192.0.2.0/24\"") ",\"ownership\":\"ours\"}]"),
+	    "and not the network it is in");
+}
+
+/* A metric of 0 is none: an IPv4 route reports none, an IPv6 one 1024. And a port
+ * in use goes down before a bond may have it. Both 10.976. */
+static void what_the_kernel_makes_of_a_zero_and_a_bond(void)
+{
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan = planfix_plan(WG_DEVICE("\"peers\":[]"),
+	    "{\"name\":\"wg0\",\"addressing\":[],\"routes\":[{\"destination\":\"10.0.0.0/8\",\"metric\":0},"
+	    "{\"destination\":\"2001:db8::/32\",\"metric\":0}]}", "", "",
+	    "\"links\":[" WG_LINK("\"listen_port\":1,\"peers\":[]") "],\"routes\":["
+	    "{\"interface\":\"wg0\",\"destination\":\"10.0.0.0/8\",\"proto\":110,\"ownership\":\"ours\","
+	    "\"origin\":\"static\"},{\"interface\":\"wg0\",\"destination\":\"2001:db8::/32\",\"metric\":1024,"
+	    "\"proto\":110,\"ownership\":\"ours\",\"origin\":\"static\"}]", &document, &observed);
+	const ncfg_action_t *down, *into;
+	size_t               at;
+	int                  waits = 0;
+
+	check(plan && planfix_count(plan, "route.add") == 0u && planfix_count(plan, "route.del") == 0u,
+	    "a metric of 0 is what the kernel made of it");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan("{\"name\":\"bond0\",\"kind\":{\"kind\":\"bond\",\"members\":[\"eth0\"],\"mode\":\"active-backup\"}},"
+	    "{\"name\":\"eth0\",\"kind\":{\"kind\":\"physical\"},\"master\":\"bond0\"}", "", "", "",
+	    "\"links\":[" PLANFIX_LINK("eth0", "") "]", &document, &observed);
+	down = plan ? planfix_action(plan, "link.down") : NULL;
+	into = plan ? planfix_action(plan, "link.set_master") : NULL;
+	for (at = 0; down && into && at < into->depends_count; at++) {
+		waits = waits || into->depends_on[at] == down->id;
+	}
+	check(waits, "a port that is up goes down before it is put into a bond");
+	planfix_release(plan, document, observed);
 }
 
 /* A VPN switched off (0329): the kernel takes no route through a link that is
@@ -463,6 +502,7 @@ int main(void)
 	the_kernels_peer_order_is_not_a_difference();
 	a_device_the_kernel_has_not_answered_for_plans_nothing();
 	a_mark_without_a_mask_is_one_of_all_ones();
+	what_the_kernel_makes_of_a_zero_and_a_bond();
 	a_tunnel_switched_off_has_no_route_to_add();
 	a_route_waits_for_the_peers();
 	each_familys_default_is_its_own();

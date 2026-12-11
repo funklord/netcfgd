@@ -35,21 +35,25 @@
  * ------------------------------------------------------------------------ */
 
 /*
- * Whether two optional selectors are the same selector.
- *
- * The addresses go through `ncfg_plan_address_equal` rather than `strcmp`,
- * which the Rust does not do: the compiler canonicalises what the document
- * says, so the two spellings agree for a document that came through it -- and
- * a rule reaching the planner some other way is exactly the case 10.200
- * records, where one value written twice reads as two and the rule is torn
- * down and reinstalled on every apply.
+ * Whether two selectors pick the same packets. One address is reported with its
+ * whole length, and everything is reported as no selector at all, so `from` a
+ * host or `0.0.0.0/0` was another rule on every pass (project.md 10.976).
  */
-static int same_address(const char *left, const char *right)
+static int same_selector(const char *left, const char *right)
 {
-	if (!left || !right) {
-		return left == right;
+	ncfg_address_t one, other;
+	const int      has_one = left && ncfg_address_parse(left, &one, NULL, 0) &&
+	    !(one.has_prefix && one.prefix == 0);
+	const int      has_other = right && ncfg_address_parse(right, &other, NULL, 0) &&
+	    !(other.has_prefix && other.prefix == 0);
+
+	if (!has_one || !has_other) {
+		return has_one == has_other;
 	}
-	return ncfg_plan_address_equal(left, right);
+	return one.is_ipv6 == other.is_ipv6 &&
+	    (one.has_prefix ? one.prefix : one.is_ipv6 ? 128 : 32) ==
+	    (other.has_prefix ? other.prefix : other.is_ipv6 ? 128 : 32) &&
+	    memcmp(one.bytes, other.bytes, one.is_ipv6 ? 16u : 4u) == 0;
 }
 
 static int same_text(const char *left, const char *right)
@@ -89,8 +93,8 @@ static int same_mark(ncfg_optint_t mark, ncfg_optint_t mask, ncfg_optint_t other
 /* Whether a desired rule and an observed one are the same rule. */
 static int same_rule(const ncfg_routing_rule_t *desired, const ncfg_observed_rule_t *observed)
 {
-	return same_address(desired->from, observed->from) &&
-	    same_address(desired->to, observed->to) &&
+	return same_selector(desired->from, observed->from) &&
+	    same_selector(desired->to, observed->to) &&
 	    same_text(desired->iif, observed->iif) && same_text(desired->oif, observed->oif) &&
 	    same_mark(desired->fwmark, desired->fwmask, observed->fwmark, observed->fwmask) &&
 	    desired->action == observed->action &&
@@ -126,6 +130,11 @@ static const ncfg_routing_rule_t *to_desired(ncfg_plan_t *plan,
 	rule.oif = observed->oif;
 	rule.fwmark = observed->fwmark;
 	rule.fwmask = observed->fwmask;
+	if (rule.fwmask.has && !rule.fwmark.has) {
+		/* A mask alone is the kernel's way to say a mark of 0. */
+		rule.fwmark.has = 1;
+		rule.fwmark.value = 0;
+	}
 	rule.table = observed->table;
 	rule.action = observed->action;
 	rule.suppress_prefixlength = observed->suppress_prefixlength;

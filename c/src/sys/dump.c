@@ -947,6 +947,48 @@ int ncfg_dump_route(const void *payload, size_t length, ncfg_route_record_t *out
 	return 1;
 }
 
+int ncfg_dump_route_hop(const void *payload, size_t length, size_t which,
+    ncfg_route_record_t *route)
+{
+	ncfg_wire_attrs_t area;
+	ncfg_wire_attr_t  several;
+	int               present = 0;
+	size_t            at = 0;
+
+	if (length < NCFG_WIRE_RTMSG_LEN) {
+		return 0;
+	}
+	ncfg_wire_attrs_start(&area, (const uint8_t *)payload + NCFG_WIRE_RTMSG_LEN,
+	    length - NCFG_WIRE_RTMSG_LEN);
+	if (!area_find(&area, RTA_MULTIPATH, &several, &present, NULL, 0) || !present) {
+		return 0;
+	}
+	/* Each is a `struct rtnexthop` and then attributes, to its own length and
+	 * rounded up to the next four bytes. */
+	while (several.length - at >= sizeof(struct rtnexthop)) {
+		struct rtnexthop hop;
+
+		memcpy(&hop, several.value + at, sizeof(hop));
+		if (hop.rtnh_len < sizeof(hop) || hop.rtnh_len > several.length - at) {
+			return 0;
+		}
+		if (which-- == 0u) {
+			ncfg_wire_attrs_t own;
+
+			ncfg_wire_attrs_start(&own, several.value + at + sizeof(hop),
+			    hop.rtnh_len - sizeof(hop));
+			route->has_index = 1;
+			route->index = (uint32_t)hop.rtnh_ifindex;
+			return area_ip(&own, RTA_GATEWAY, &route->gateway, 0, NULL, 0);
+		}
+		at += ((size_t)hop.rtnh_len + 3u) & ~(size_t)3u;
+		if (at > several.length) {
+			return 0;
+		}
+	}
+	return 0;
+}
+
 int ncfg_address_record_cidr(const ncfg_address_record_t *record, char *out, size_t out_size,
     char *err, size_t err_size)
 {

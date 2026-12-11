@@ -912,6 +912,18 @@ int ncfg_dump_route(const void *payload, size_t length, ncfg_route_record_t *out
     char *err, size_t err_size);
 
 /*
+ * The way out WHICH, from 0, of a route that has several: its interface and
+ * gateway go into ROUTE, which `ncfg_dump_route` filled in. 0 where there are no
+ * more, and at once for a route with one, which has an interface of its own.
+ *
+ * The kernel makes one route of two IPv6 ones that differ only there, so a
+ * machine with two uplinks has such a route without anybody having written it
+ * (project.md 10.976).
+ */
+int ncfg_dump_route_hop(const void *payload, size_t length, size_t which,
+    ncfg_route_record_t *route);
+
+/*
  * One neighbour from an `RTM_GETNEIGH` dump (10.934): its address and its
  * hardware address, lowercase, where the kernel holds a usable entry with
  * both -- not one failed or unresolved, nor an IPv6 link-local address. 0
