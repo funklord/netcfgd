@@ -49,6 +49,7 @@
  *   separately, which is what the class costs when it has no name: each
  *   instance looks like its own oversight.
  */
+#include "ncfg/nft.h"
 #include "ncfg/schedule.h"
 #include "ncfg/render.h"
 
@@ -1294,32 +1295,8 @@ static const char *firewall_action_word(int action)
 
 static const char *firewall_protocol_word(int protocol)
 {
-	switch (protocol) {
-	case NCFG_FIREWALL_PROTO_ANY:
-		return "any";
-	case NCFG_FIREWALL_PROTO_TCP:
-		return "tcp";
-	case NCFG_FIREWALL_PROTO_UDP:
-		return "udp";
-	case NCFG_FIREWALL_PROTO_ICMP:
-		return "icmp";
-	case NCFG_FIREWALL_PROTO_ICMPV6:
-		return "icmpv6";
-	case NCFG_FIREWALL_PROTO_GRE:
-		return "gre";
-	case NCFG_FIREWALL_PROTO_ESP:
-		return "esp";
-	case NCFG_FIREWALL_PROTO_AH:
-		return "ah";
-	case NCFG_FIREWALL_PROTO_SCTP:
-		return "sctp";
-	case NCFG_FIREWALL_PROTO_IPIP:
-		return "ipip";
-	case NCFG_FIREWALL_PROTO_SIT:
-		return "sit";
-	default:
-		return NULL;
-	}
+	/* nft.c's table, the one every reader uses (10.1004). */
+	return ncfg_nft_protocol_word(protocol);
 }
 
 /* Why `text` is not an interface a rule may match -- a link's name, or the
@@ -1497,7 +1474,10 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	ncfg_buf_add_text(body, " {\n");
 	/* `any` is the default and is left out, which keeps a rule that matches
 	 * every protocol as short as it reads. */
-	if (rule->protocol != NCFG_FIREWALL_PROTO_ANY) {
+	if (rule->protocol == NCFG_FIREWALL_PROTO_NUMBER) {
+		/* By its number where the language has no word (10.1004). */
+		ncfg_buf_addf(body, "\t\t\tprotocol = %lld\n", (long long)rule->protocol_number);
+	} else if (rule->protocol != NCFG_FIREWALL_PROTO_ANY) {
 		ncfg_buf_addf(body, "\t\t\tprotocol = \"%s\"\n", protocol);
 	}
 	if (rule->port_count == 1u && rule->port_range_count == 0u) {

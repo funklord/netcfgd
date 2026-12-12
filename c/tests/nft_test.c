@@ -1428,7 +1428,7 @@ static void exclusions_are_written_and_read_back(void)
 	check(back[2].not_icmp_type_count == 1u && back[2].not_icmp_types[0] == 5u,
 	    "  an excluded ICMP type reads back");
 	check(back[3].not_protocol_count == 1u &&
-	        back[3].not_protocols[0] == NCFG_FIREWALL_PROTO_UDP && back[3].not_mac_count == 1u &&
+	        back[3].not_protocols[0] == IPPROTO_UDP && back[3].not_mac_count == 1u &&
 	        strcmp(back[3].not_mac[0], "aa:bb:cc:*") == 0,
 	    "  an excluded protocol and station prefix read back");
 	check(strcmp(back[0].digest, back[1].digest) == 0,

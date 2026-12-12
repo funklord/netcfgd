@@ -25,8 +25,8 @@ const char *const chain_names[] = { "input", "forward", "output", "prerouting",
 
 /* 0294's vocabulary, the whole of it. */
 const char *const action_words[] = { "accept", "drop", "reject", "continue" };
-const char *const protocol_words[] = { "any", "tcp", "udp", "sctp", "icmp", "icmpv6", "gre",
-	"esp", "ah", "ipip", "sit" };
+const char *const protocol_words[] = { "any", "tcp", "udp", "sctp", "dccp", "udplite",
+	"icmp", "icmpv6", "igmp", "gre", "esp", "ah", "ipip", "sit", "ospf", "pim", "vrrp", "l2tp" };
 
 QString quoted(const QString &text)
 {
@@ -59,7 +59,11 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 	body << QStringLiteral("\t\t%1 %2 {").arg(rule.action, quoted(rule.name));
 	/* `any` is the default and the renderer leaves it out too. */
 	if (!rule.protocol.isEmpty() && rule.protocol != QLatin1String("any")) {
-		body << QStringLiteral("\t\t\tprotocol = %1").arg(quoted(rule.protocol));
+		bool number = false;
+		(void)rule.protocol.toInt(&number);
+		/* A number is written as one (10.1004). */
+		body << QStringLiteral("\t\t\tprotocol = %1")
+		            .arg(number ? rule.protocol : quoted(rule.protocol));
 	}
 	if (!rule.ports.isEmpty() || !rule.port_ranges.isEmpty()) {
 		QStringList numbers;
@@ -344,6 +348,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	form->addRow(QStringLiteral("action"), action);
 
 	protocol = new QComboBox(this);
+	/* Editable, so any IP protocol may be typed by number (10.1004). */
+	protocol->setEditable(true);
 	protocol->setObjectName(QStringLiteral("firewall_protocol"));
 	for (const char *word : protocol_words) {
 		protocol->addItem(QString::fromLatin1(word), QString::fromLatin1(word));
@@ -612,7 +618,12 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		numbers << rule.port_ranges;
 		name->setText(rule.name);
 		action->setCurrentIndex(action->findData(rule.action));
-		protocol->setCurrentIndex(protocol->findData(rule.protocol));
+		/* A protocol by number is typed into the box (10.1004). */
+		if (protocol->findData(rule.protocol) >= 0) {
+			protocol->setCurrentIndex(protocol->findData(rule.protocol));
+		} else {
+			protocol->setEditText(rule.protocol);
+		}
 		ports->setText(numbers.join(QStringLiteral(", ")));
 		from->setText(rule.from.join(QStringLiteral(", ")));
 		to->setText(rule.to.join(QStringLiteral(", ")));
@@ -713,7 +724,22 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 		return false;
 	}
 	rule->action = action->currentData().toString();
-	rule->protocol = protocol->currentData().toString();
+	/* A number typed into the box is any IP protocol (10.1004). */
+	{
+		const QString typed = protocol->currentText().trimmed();
+		bool          number = false;
+		const int     value = typed.toInt(&number);
+
+		if (number) {
+			if (value < 1 || value > 255) {
+				note->setText(QStringLiteral("\"%1\" is not an IP protocol: 1 to 255").arg(typed));
+				return false;
+			}
+			rule->protocol = typed;
+		} else {
+			rule->protocol = protocol->currentData().toString();
+		}
+	}
 	for (const QString &text : split_list(ports->text())) {
 		bool      number = false;
 		const int port = text.toInt(&number);

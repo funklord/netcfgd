@@ -2804,7 +2804,17 @@ typedef enum {
 	NCFG_FIREWALL_PROTO_AH,
 	NCFG_FIREWALL_PROTO_SCTP,
 	NCFG_FIREWALL_PROTO_IPIP,
-	NCFG_FIREWALL_PROTO_SIT
+	NCFG_FIREWALL_PROTO_SIT,
+	/* The rest an operator names (10.1004), after the earlier ones so that
+	 * no stored value moves; and any other by its number, `protocol_number`. */
+	NCFG_FIREWALL_PROTO_IGMP,
+	NCFG_FIREWALL_PROTO_DCCP,
+	NCFG_FIREWALL_PROTO_OSPF,
+	NCFG_FIREWALL_PROTO_PIM,
+	NCFG_FIREWALL_PROTO_VRRP,
+	NCFG_FIREWALL_PROTO_L2TP,
+	NCFG_FIREWALL_PROTO_UDPLITE,
+	NCFG_FIREWALL_PROTO_NUMBER
 } ncfg_firewall_protocol_t;
 
 typedef enum {
@@ -2819,6 +2829,9 @@ typedef struct {
 	char    *name;
 	int      action;   /* ncfg_firewall_action_t */
 	int      protocol; /* ncfg_firewall_protocol_t */
+	/* The IP protocol's number where `protocol` is NCFG_FIREWALL_PROTO_NUMBER
+	 * (10.1004), 0 otherwise and omitted then. */
+	int64_t  protocol_number;
 	/* Ports, which only a protocol that has them may carry -- the lowerer
 	 * refuses `port` with `icmp`, since a document that compiles and cannot
 	 * be rendered is worse than one that is refused. */

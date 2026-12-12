@@ -560,6 +560,34 @@ check "nft loads the ruleset it saved" "$(cat "$work/load")" ""
 "$ncfg" plan > "$work/plan" 2>&1 || true
 check "  and the plan still converges on it" "$(cat "$work/plan")" "nothing to do"
 
+# Any IP protocol (10.1004): a word, a number with a word, a number without.
+write_etc <<'CONF'
+firewall {
+	input {
+		policy = "accept"
+		accept "ospf" { protocol = 89 }
+		accept "exp" { protocol = 253 }
+		drop "odd" { not_protocol = [17, 253] }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "protocols by number are applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "a number with a word is written as the word" 'meta l4proto ospf counter accept comment "name=ospf'
+has "  and one without, as itself" 'meta l4proto 253 counter accept comment "name=exp'
+has "  and excluded the same way" 'meta l4proto != udp meta l4proto != 253 counter drop comment "name=odd'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with them" "$(cat "$work/plan")" "nothing to do"
+handle=$(nft -a list chain inet netcfgd input | sed -n 's/.*name=exp.*# handle \([0-9]*\).*/\1/p')
+comment=$(nft list chain inet netcfgd input | sed -n 's/.*comment "\(name=exp[^"]*\)".*/\1/p')
+nft replace rule inet netcfgd input handle "$handle" meta l4proto 254 counter accept comment "\"$comment\""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "another number under the same identity is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+
 # Who sent it (10.1002): a name looked up on this host, and a number.
 write_etc <<'CONF'
 firewall {

@@ -539,6 +539,8 @@
 #   - `reject_with` names another ICMP answer for a `reject`:
 #     `host-unreachable`, `no-route` or `admin-prohibited` (10.998).
 #   - A port may be a range, as a string: `port = [27015, "6000-6010"]`.
+#   - `protocol` also takes dccp, udplite, igmp, ospf, pim, vrrp and l2tp,
+#     and any other IP protocol by its number: `protocol = 253` (10.1004).
 #   - `source_port` matches where a packet comes from, numbers and ranges as
 #     `port` takes them: `source_port = 53` lets DNS answers in (10.997).
 #   - `interface` and `out_interface` may end in `*` for every link whose

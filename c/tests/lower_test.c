@@ -5051,7 +5051,7 @@ static void firewall_tunnel_protocol_cases(void)
 	    "\t\taccept \"x\" { protocol = \"gre\"; port = 22 }\n\t}\n}\n",
 	    "no protocol that has them", "a port on a gre rule is refused");
 	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
-	    "\t\taccept \"x\" { protocol = \"ospf\" }\n\t}\n}\n",
+	    "\t\taccept \"x\" { protocol = \"ospfv9\" }\n\t}\n}\n",
 	    "not a protocol netcfgd matches", "a protocol outside the set is refused");
 }
 
@@ -5358,6 +5358,36 @@ static void firewall_mangle_cases(void)
 	    "not a DSCP", "a DSCP that is none is refused");
 }
 
+/* Any IP protocol, by word or number (10.1004). */
+static void firewall_protocol_number_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\taccept \"ospf\" { protocol = 89 }\n"
+	    "\t\taccept \"exp\" { protocol = 253 }\n"
+	    "\t\taccept \"dccp\" { protocol = \"dccp\"; port = 5004 }\n"
+	    "\t\tdrop \"odd\" { not_protocol = [17, 253, \"vrrp\"] }\n\t}\n}\n",
+	    "protocols by word and by number compile, and render back");
+	check(document && document->firewall && document->firewall->input.rule_count == 4u &&
+	        document->firewall->input.rules[0].protocol == NCFG_FIREWALL_PROTO_OSPF &&
+	        document->firewall->input.rules[1].protocol == NCFG_FIREWALL_PROTO_NUMBER &&
+	        document->firewall->input.rules[1].protocol_number == 253,
+	    "  a number becomes its word where it has one, and stays a number otherwise");
+	check(document && document->firewall && document->firewall->input.rule_count == 4u &&
+	        document->firewall->input.rules[3].not_protocol_count == 3u &&
+	        strcmp(document->firewall->input.rules[3].not_protocols[0], "udp") == 0 &&
+	        strcmp(document->firewall->input.rules[3].not_protocols[1], "253") == 0,
+	    "  and an excluded number the same way");
+	ncfg_document_free(document);
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { protocol = 256 }\n\t}\n}\n",
+	    "not an IP protocol", "a protocol past 255 is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { protocol = \"carrier-pigeon\" }\n\t}\n}\n",
+	    "not a protocol netcfgd matches", "a protocol that is no word is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5415,6 +5445,7 @@ int main(void)
 	firewall_connections_cases();
 	firewall_owner_cases();
 	firewall_mangle_cases();
+	firewall_protocol_number_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

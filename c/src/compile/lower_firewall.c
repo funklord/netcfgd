@@ -36,6 +36,7 @@
  */
 #include "lower_internal.h"
 
+#include "ncfg/nft.h"
 #include "ncfg/schedule.h"
 #include "ncfg/base.h"
 
@@ -163,66 +164,64 @@ static void chain_policy(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *ass
 	free(word);
 }
 
-/* The protocol a word names, or -1. */
+/* The protocol a word names, or -1: the table nft.c keeps (10.1004). */
 static int protocol_word(const char *word)
 {
-	static const struct {
-		const char *word;
-		int         protocol;
-	} words[] = {
-		{ "any", NCFG_FIREWALL_PROTO_ANY }, { "tcp", NCFG_FIREWALL_PROTO_TCP },
-		{ "udp", NCFG_FIREWALL_PROTO_UDP }, { "icmp", NCFG_FIREWALL_PROTO_ICMP },
-		{ "icmpv6", NCFG_FIREWALL_PROTO_ICMPV6 }, { "gre", NCFG_FIREWALL_PROTO_GRE },
-		{ "esp", NCFG_FIREWALL_PROTO_ESP }, { "ah", NCFG_FIREWALL_PROTO_AH },
-		{ "sctp", NCFG_FIREWALL_PROTO_SCTP }, { "ipip", NCFG_FIREWALL_PROTO_IPIP },
-		{ "sit", NCFG_FIREWALL_PROTO_SIT },
-	};
-	size_t at;
+	const int protocol = ncfg_nft_protocol_from_word(word);
 
-	for (at = 0; at < sizeof(words) / sizeof(words[0]); at++) {
-		if (strcmp(word, words[at].word) == 0) {
-			return words[at].protocol;
-		}
-	}
-	return -1;
+	return protocol == NCFG_FIREWALL_PROTO_NUMBER ? -1 : protocol;
 }
 
+/* `protocol`: a word, or any IP protocol by its number, 1 to 255, written as
+ * a number or as its digits -- by its word where the language has one, so a
+ * rule reads the same however it was written (10.1004). */
 static void rule_protocol(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
-    int *out)
+    ncfg_firewall_rule_t *rule)
 {
-	char *word = ncfg_as_string(ctx, assignment->value);
+	int64_t number = -1;
+	char   *word = NULL;
 
-	if (!word) {
+	if (assignment->value->kind == NCFG_AST_NUMBER) {
+		if (!ncfg_as_i64(ctx, assignment->value, &number)) {
+			return;
+		}
+	} else {
+		word = ncfg_as_string(ctx, assignment->value);
+		if (!word) {
+			return;
+		}
+		if (word[0] >= '0' && word[0] <= '9') {
+			char *end = NULL;
+
+			number = strtoll(word, &end, 10);
+			if (!end || *end != '\0') {
+				number = 0;
+			}
+		}
+	}
+	if (word && number < 0) {
+		const int protocol = protocol_word(word);
+
+		if (protocol < 0) {
+			ncfg_diag(ctx, assignment->span,
+			    "`%s` is not a protocol netcfgd matches: one of any, tcp, udp, sctp, dccp, "
+			    "udplite, icmp, icmpv6, igmp, gre, esp, ah, ipip, sit, ospf, pim, vrrp, l2tp, "
+			    "or any other by its number (0294, 0335, 10.1004)", word);
+		} else {
+			rule->protocol = protocol;
+			rule->protocol_number = 0;
+		}
+		free(word);
 		return;
 	}
-	if (strcmp(word, "any") == 0) {
-		*out = NCFG_FIREWALL_PROTO_ANY;
-	} else if (strcmp(word, "tcp") == 0) {
-		*out = NCFG_FIREWALL_PROTO_TCP;
-	} else if (strcmp(word, "udp") == 0) {
-		*out = NCFG_FIREWALL_PROTO_UDP;
-	} else if (strcmp(word, "icmp") == 0) {
-		*out = NCFG_FIREWALL_PROTO_ICMP;
-	} else if (strcmp(word, "icmpv6") == 0) {
-		*out = NCFG_FIREWALL_PROTO_ICMPV6;
-	} else if (strcmp(word, "gre") == 0) {
-		*out = NCFG_FIREWALL_PROTO_GRE;
-	} else if (strcmp(word, "esp") == 0) {
-		*out = NCFG_FIREWALL_PROTO_ESP;
-	} else if (strcmp(word, "ah") == 0) {
-		*out = NCFG_FIREWALL_PROTO_AH;
-	} else if (strcmp(word, "sctp") == 0) {
-		*out = NCFG_FIREWALL_PROTO_SCTP;
-	} else if (strcmp(word, "ipip") == 0) {
-		*out = NCFG_FIREWALL_PROTO_IPIP;
-	} else if (strcmp(word, "sit") == 0) {
-		*out = NCFG_FIREWALL_PROTO_SIT;
-	} else {
-		ncfg_diag(ctx, assignment->span,
-		    "`%s` is not a protocol netcfgd matches: one of any, tcp, udp, sctp, icmp, "
-		    "icmpv6, gre, esp, ah, ipip, sit (0294, 0335)", word);
-	}
 	free(word);
+	if (number < 1 || number > 255) {
+		ncfg_diag(ctx, assignment->span, "%lld is not an IP protocol: 1 to 255",
+		    (long long)number);
+		return;
+	}
+	rule->protocol = ncfg_nft_protocol_of_number((uint8_t)number);
+	rule->protocol_number = rule->protocol == NCFG_FIREWALL_PROTO_NUMBER ? number : 0;
 }
 
 /*
@@ -1094,34 +1093,83 @@ static void rule_dscp(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assign
 	out->value = number;
 }
 
-/* `not_protocol`: the words `protocol` takes, `any` excepted. */
+/* `not_protocol`: the words `protocol` takes, `any` excepted, and numbers,
+ * each kept as its word where it has one (10.1004). */
 static void rule_not_protocols(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
     ncfg_firewall_rule_t *rule)
 {
-	ncfg_words_t words;
-	size_t       i;
+	const ncfg_ast_value_t *value = assignment->value;
+	ncfg_ast_value_t *const *entries;
+	ncfg_ast_value_t        *single[1];
+	size_t                   total;
+	size_t                   i;
 
-	memset(&words, 0, sizeof(words));
-	if (!ncfg_as_words(ctx, assignment->value, &words)) {
-		ncfg_words_free(&words);
-		return;
+	if (value->kind == NCFG_AST_LIST) {
+		entries = value->entries.at;
+		total = value->entries.count;
+	} else {
+		single[0] = (ncfg_ast_value_t *)value;
+		entries = single;
+		total = 1u;
 	}
-	for (i = 0; i < words.count; i++) {
-		const int protocol = protocol_word(words.at[i].text);
+	for (i = 0; i < total; i++) {
+		int64_t number = -1;
+		char   *word = NULL;
+		char    text[16];
 
-		if (protocol < 0 || protocol == NCFG_FIREWALL_PROTO_ANY) {
-			ncfg_diag(ctx, words.at[i].span,
-			    "`%s` is not a protocol to exclude: one of tcp, udp, sctp, icmp, icmpv6, "
-			    "gre, esp, ah, ipip, sit", words.at[i].text);
+		if (entries[i]->kind == NCFG_AST_NUMBER) {
+			if (!ncfg_as_i64(ctx, entries[i], &number)) {
+				continue;
+			}
+		} else if (entries[i]->kind == NCFG_AST_STRING) {
+			word = ncfg_as_string(ctx, entries[i]);
+			if (!word) {
+				continue;
+			}
+			if (word[0] >= '0' && word[0] <= '9') {
+				char *end = NULL;
+
+				number = strtoll(word, &end, 10);
+				if (!end || *end != '\0') {
+					number = 0;
+				}
+			}
+		} else {
+			ncfg_diag(ctx, entries[i]->span, "a protocol is a word or a number, found %s",
+			    ncfg_ast_value_describe(entries[i]));
 			continue;
 		}
-		if (!ncfg_has_string(rule->not_protocols, rule->not_protocol_count,
-		        words.at[i].text)) {
-			(void)ncfg_push_string(ctx, &rule->not_protocols, &rule->not_protocol_count,
-			    words.at[i].text);
+		if (number >= 0) {
+			int named;
+
+			if (number < 1 || number > 255) {
+				ncfg_diag(ctx, entries[i]->span, "%lld is not an IP protocol: 1 to 255",
+				    (long long)number);
+				free(word);
+				continue;
+			}
+			named = ncfg_nft_protocol_of_number((uint8_t)number);
+			if (named != NCFG_FIREWALL_PROTO_NUMBER) {
+				(void)snprintf(text, sizeof(text), "%s", ncfg_nft_protocol_word(named));
+			} else {
+				(void)snprintf(text, sizeof(text), "%lld", (long long)number);
+			}
+		} else {
+			const int protocol = protocol_word(word);
+
+			if (protocol < 0 || protocol == NCFG_FIREWALL_PROTO_ANY) {
+				ncfg_diag(ctx, entries[i]->span, "`%s` is not a protocol to exclude: a word "
+				    "`protocol` takes, or a number 1 to 255", word);
+				free(word);
+				continue;
+			}
+			(void)snprintf(text, sizeof(text), "%s", word);
+		}
+		free(word);
+		if (!ncfg_has_string(rule->not_protocols, rule->not_protocol_count, text)) {
+			(void)ncfg_push_string(ctx, &rule->not_protocols, &rule->not_protocol_count, text);
 		}
 	}
-	ncfg_words_free(&words);
 }
 
 /*
@@ -1287,7 +1335,7 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 		assignment = &item->as.assignment;
 		key = assignment->key;
 		if (strcmp(key, "protocol") == 0) {
-			rule_protocol(ctx, assignment, &rule.protocol);
+			rule_protocol(ctx, assignment, &rule);
 		} else if (strcmp(key, "port") == 0) {
 			rule_ports(ctx, assignment, &rule);
 		} else if (strcmp(key, "from") == 0) {
@@ -1505,7 +1553,9 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 	if ((rule.port_count > 0 || rule.port_range_count > 0) &&
 	    rule.protocol != NCFG_FIREWALL_PROTO_TCP &&
 	    rule.protocol != NCFG_FIREWALL_PROTO_UDP &&
-	    rule.protocol != NCFG_FIREWALL_PROTO_SCTP) {
+	    rule.protocol != NCFG_FIREWALL_PROTO_SCTP &&
+	    rule.protocol != NCFG_FIREWALL_PROTO_DCCP &&
+	    rule.protocol != NCFG_FIREWALL_PROTO_UDPLITE) {
 		ncfg_diag(ctx, block->span,
 		    "rule `%s` matches ports with no protocol that has them: add "
 		    "`protocol = \"tcp\"`, `\"udp\"` or `\"sctp\"`", rule.name);

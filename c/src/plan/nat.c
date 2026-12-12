@@ -142,7 +142,11 @@ static int protocol_of(const char *word)
 {
 	int protocol;
 
-	for (protocol = NCFG_FIREWALL_PROTO_ANY; word && protocol <= NCFG_FIREWALL_PROTO_SIT;
+	/* A number is one the language has no word for (10.1004). */
+	if (word && word[0] >= '0' && word[0] <= '9') {
+		return NCFG_FIREWALL_PROTO_NUMBER;
+	}
+	for (protocol = NCFG_FIREWALL_PROTO_ANY; word && protocol < NCFG_FIREWALL_PROTO_NUMBER;
 	    protocol++) {
 		const char *known = ncfg_nft_protocol_word(protocol);
 
@@ -278,6 +282,9 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->name = strdup(one->name);
 			rule->action = action_of(one->action);
 			rule->protocol = protocol_of(one->protocol);
+			if (rule->protocol == NCFG_FIREWALL_PROTO_NUMBER) {
+				rule->protocol_number = strtoll(one->protocol, NULL, 10);
+			}
 			rule->interface = one->interface ? strdup(one->interface) : NULL;
 			rule->out_interface = one->out_interface ? strdup(one->out_interface) : NULL;
 			rule->translated = one->translated;

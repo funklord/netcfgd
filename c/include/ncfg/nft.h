@@ -585,6 +585,7 @@ typedef struct ncfg_nft_kernel_rule {
 	char     digest[NCFG_NFT_DIGEST_HEX + 1u];
 	int      action;   /* ncfg_firewall_action_t */
 	int      protocol; /* ncfg_firewall_protocol_t */
+	uint8_t  protocol_number; /* where `protocol` is NCFG_FIREWALL_PROTO_NUMBER, 10.1004 */
 	int      has_port;
 	uint16_t port;
 	/* A destination port range, "LOW-HIGH", or empty (0331). */
@@ -646,6 +647,7 @@ typedef struct ncfg_nft_kernel_rule {
 	size_t   not_mac_count;
 	uint8_t  not_icmp_types[NCFG_FIREWALL_NOT_MAX];
 	size_t   not_icmp_type_count;
+	/* IANA numbers (10.1004). */
 	int      not_protocols[NCFG_FIREWALL_NOT_MAX];
 	size_t   not_protocol_count;
 	/* The source port, "N" or "LOW-HIGH", or empty; and the ones it must
@@ -730,6 +732,12 @@ void ncfg_nft_kernel_rule_time(const ncfg_nft_kernel_rule_t *rule, char *out, si
  * `ncfg_nft_kernel_rule_t`'s bits, by index. NULL outside each set. */
 const char *ncfg_nft_action_word(int action);
 const char *ncfg_nft_protocol_word(int protocol);
+/* The protocol a number is, by its word where the language has one, and
+ * NCFG_FIREWALL_PROTO_NUMBER otherwise; and a kernel rule's protocol as the
+ * observation writes it, a word or a decimal number (10.1004). */
+int  ncfg_nft_protocol_of_number(uint8_t number);
+void ncfg_nft_kernel_protocol_text(const ncfg_nft_kernel_rule_t *rule, char *out,
+    size_t out_size);
 /* The protocol a word of those names, or -1 (0345). */
 int ncfg_nft_protocol_from_word(const char *word);
 /* An exclusion of a kernel rule as the observation's text (0345): `which` 0

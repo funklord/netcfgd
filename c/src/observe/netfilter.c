@@ -379,7 +379,13 @@ int ncfg_observe_firewall_rule(const ncfg_nft_kernel_rule_t *one,
 	out->name = observe_dup(one->name);
 	out->digest = observe_dup(one->digest);
 	out->action = observe_dup(ncfg_nft_kernel_rule_action_word(one));
-	out->protocol = observe_dup(ncfg_nft_protocol_word(one->protocol));
+	{
+		/* A word, or a number where the language has none (10.1004). */
+		char protocol[16];
+
+		ncfg_nft_kernel_protocol_text(one, protocol, sizeof(protocol));
+		out->protocol = observe_dup(protocol);
+	}
 	if (!out->chain || !out->name || !out->digest || !out->action || !out->protocol) {
 		return 0;
 	}

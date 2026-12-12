@@ -208,7 +208,7 @@ static const char every_key[] =
     "\t\taccept \"ping\" { protocol = \"icmp\"; icmp_type = 8; not_icmp_type = 0 }\n"
     "\t\treject \"ident\" { protocol = \"tcp\"; port = 113; reset = true; user = \"nobody\"; "
     "group = 0; not_user = [0]; not_group = [\"65534\"] }\n"
-    "\t\tdrop \"odd\" { not_protocol = [\"tcp\", \"udp\"]; limit_over = \"5/1m\" }\n"
+    "\t\tdrop \"odd\" { not_protocol = [\"tcp\", \"udp\", 89]; limit_over = \"5/1m\" }\n"
     "\t}\n"
     /* 0346 */
     "\tprerouting {\n"
@@ -221,6 +221,7 @@ static const char every_key[] =
     "\tpostrouting {\n"
     "\t\tpolicy = \"drop\"\n"
     "\t\tcontinue \"conn\" { set_ct_mark = \"0x100\" }\n"
+    "\t\taccept \"exp\" { protocol = 253 }\n"
     "\t}\n"
     "}\n";
 
@@ -304,6 +305,12 @@ int main(int argc, char **argv)
 		                   ? QStringLiteral("notrack") : QString()),
 		    QStringLiteral("pre drop 3 continue 0x20/0xf0 46 notrack"),
 		    "  and prerouting and postrouting, with what their rules set (0346)");
+		check(loaded.postrouting.rules.size() > 1 && loaded.output.rules.size() > 2
+		          ? loaded.postrouting.rules.at(1).protocol + QLatin1Char(' ') +
+		                loaded.output.rules.at(2).not_protocols.join(QLatin1Char(','))
+		          : QString(),
+		    QStringLiteral("253 tcp,udp,ospf"),
+		    "  and a protocol with no word by number, one with a word by it (10.1004)");
 		check(loaded.output.rules.size() > 1
 		          ? QStringLiteral("%1 %2 %3 %4")
 		                .arg(loaded.output.rules.at(1).user, loaded.output.rules.at(1).group,

@@ -1350,32 +1350,89 @@ static uint32_t state_bit(const char *word)
 	return 0;
 }
 
+/* Every protocol the language names, its word and its IANA number (0294,
+ * 0335, 10.1004): one table, read both ways. */
+static const struct {
+	int         protocol;
+	const char *word;
+	uint8_t     number;
+} PROTOCOLS[] = {
+	{ NCFG_FIREWALL_PROTO_TCP, "tcp", IPPROTO_TCP },
+	{ NCFG_FIREWALL_PROTO_UDP, "udp", IPPROTO_UDP },
+	{ NCFG_FIREWALL_PROTO_ICMP, "icmp", IPPROTO_ICMP },
+	{ NCFG_FIREWALL_PROTO_ICMPV6, "icmpv6", IPPROTO_ICMPV6 },
+	{ NCFG_FIREWALL_PROTO_GRE, "gre", IPPROTO_GRE },
+	{ NCFG_FIREWALL_PROTO_ESP, "esp", IPPROTO_ESP },
+	{ NCFG_FIREWALL_PROTO_AH, "ah", IPPROTO_AH },
+	{ NCFG_FIREWALL_PROTO_SCTP, "sctp", IPPROTO_SCTP },
+	{ NCFG_FIREWALL_PROTO_IPIP, "ipip", IPPROTO_IPIP },
+	{ NCFG_FIREWALL_PROTO_SIT, "sit", IPPROTO_IPV6 },
+	{ NCFG_FIREWALL_PROTO_IGMP, "igmp", 2u },
+	{ NCFG_FIREWALL_PROTO_DCCP, "dccp", 33u },
+	{ NCFG_FIREWALL_PROTO_OSPF, "ospf", 89u },
+	{ NCFG_FIREWALL_PROTO_PIM, "pim", 103u },
+	{ NCFG_FIREWALL_PROTO_VRRP, "vrrp", 112u },
+	{ NCFG_FIREWALL_PROTO_L2TP, "l2tp", 115u },
+	{ NCFG_FIREWALL_PROTO_UDPLITE, "udplite", 136u },
+};
+
 static uint8_t protocol_number(int protocol)
 {
-	switch (protocol) {
-	case NCFG_FIREWALL_PROTO_TCP:
-		return IPPROTO_TCP;
-	case NCFG_FIREWALL_PROTO_UDP:
-		return IPPROTO_UDP;
-	case NCFG_FIREWALL_PROTO_ICMP:
-		return IPPROTO_ICMP;
-	case NCFG_FIREWALL_PROTO_ICMPV6:
-		return IPPROTO_ICMPV6;
-	case NCFG_FIREWALL_PROTO_GRE:
-		return IPPROTO_GRE;
-	case NCFG_FIREWALL_PROTO_ESP:
-		return IPPROTO_ESP;
-	case NCFG_FIREWALL_PROTO_AH:
-		return IPPROTO_AH;
-	case NCFG_FIREWALL_PROTO_SCTP:
-		return IPPROTO_SCTP;
-	case NCFG_FIREWALL_PROTO_IPIP:
-		return IPPROTO_IPIP;
-	case NCFG_FIREWALL_PROTO_SIT:
-		return IPPROTO_IPV6;
-	default:
-		return 0;
+	size_t at;
+
+	for (at = 0; at < sizeof(PROTOCOLS) / sizeof(PROTOCOLS[0]); at++) {
+		if (PROTOCOLS[at].protocol == protocol) {
+			return PROTOCOLS[at].number;
+		}
 	}
+	return 0;
+}
+
+int ncfg_nft_protocol_of_number(uint8_t number)
+{
+	size_t at;
+
+	for (at = 0; at < sizeof(PROTOCOLS) / sizeof(PROTOCOLS[0]); at++) {
+		if (PROTOCOLS[at].number == number) {
+			return PROTOCOLS[at].protocol;
+		}
+	}
+	return NCFG_FIREWALL_PROTO_NUMBER;
+}
+
+/* A protocol as an exclusion or an observation writes it: its word, or its
+ * number in decimal where it has none. */
+static void protocol_text(int protocol, uint8_t number, char *out, size_t out_size)
+{
+	const char *word = protocol == NCFG_FIREWALL_PROTO_NUMBER ? NULL
+	                                                          : ncfg_nft_protocol_word(protocol);
+
+	if (word) {
+		(void)snprintf(out, out_size, "%s", word);
+	} else {
+		(void)snprintf(out, out_size, "%u", (unsigned)number);
+	}
+}
+
+void ncfg_nft_kernel_protocol_text(const ncfg_nft_kernel_rule_t *rule, char *out,
+    size_t out_size)
+{
+	protocol_text(rule->protocol, rule->protocol_number, out, out_size);
+}
+
+/* A protocol's number from what an exclusion holds: a word, or a decimal
+ * number. 0 for neither. */
+static uint8_t protocol_number_of_text(const char *text)
+{
+	const int protocol = ncfg_nft_protocol_from_word(text);
+	char     *end = NULL;
+	long      number;
+
+	if (protocol > NCFG_FIREWALL_PROTO_ANY && protocol != NCFG_FIREWALL_PROTO_NUMBER) {
+		return protocol_number(protocol);
+	}
+	number = text ? strtol(text, &end, 10) : 0;
+	return end && *end == '\0' && number > 0 && number < 256 ? (uint8_t)number : 0u;
 }
 
 /*
@@ -1425,6 +1482,10 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	 * language's order rather than as written: a set, as nftables holds it. */
 	ncfg_buf_addf(out, "chain %s\naction %d\nprotocol %d\n", chain, rule->action,
 	    rule->protocol);
+	/* Only where it is one (10.1004). */
+	if (rule->protocol == NCFG_FIREWALL_PROTO_NUMBER) {
+		ncfg_buf_addf(out, "protocol_number %lld\n", (long long)rule->protocol_number);
+	}
 	for (at = 0; at < rule->port_count; at++) {
 		ncfg_buf_addf(out, "port %lld\n", (long long)rule->ports[at]);
 	}
@@ -2138,7 +2199,9 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		put_cmp(&expressions, NFT_CMP_EQ, &family, 1u);
 	}
 	if (rule->protocol != NCFG_FIREWALL_PROTO_ANY) {
-		const uint8_t number = protocol_number(rule->protocol);
+		/* A protocol by its number where the language has no word (10.1004). */
+		const uint8_t number = rule->protocol == NCFG_FIREWALL_PROTO_NUMBER
+		    ? (uint8_t)rule->protocol_number : protocol_number(rule->protocol);
 
 		put_meta(&expressions, NFT_META_L4PROTO);
 		put_cmp(&expressions, NFT_CMP_EQ, &number, 1u);
@@ -2200,8 +2263,7 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 	 * tested in that family's kernel rule, which the expansion makes.
 	 */
 	for (at = 0; at < rule->not_protocol_count; at++) {
-		const int     protocol = ncfg_nft_protocol_from_word(rule->not_protocols[at]);
-		const uint8_t number = protocol_number(protocol);
+		const uint8_t number = protocol_number_of_text(rule->not_protocols[at]);
 
 		put_meta(&expressions, NFT_META_L4PROTO);
 		put_cmp(&expressions, NFT_CMP_NEQ, &number, 1u);
@@ -4727,17 +4789,14 @@ static int read_not_cmp(reading_t *reading, const uint8_t *value, size_t length,
 		case NFT_META_L4PROTO: {
 			int protocol;
 
+			(void)protocol;
 			if (length != 1u || !NOT_ROOM(out->not_protocol_count)) {
 				return 0;
 			}
-			for (protocol = NCFG_FIREWALL_PROTO_TCP; protocol <= NCFG_FIREWALL_PROTO_SIT;
-			     protocol++) {
-				if (protocol_number(protocol) == value[0]) {
-					out->not_protocols[out->not_protocol_count++] = protocol;
-					return 1;
-				}
-			}
-			return 0;
+			/* Kept as the number (10.1004), written as its word where it has
+			 * one. */
+			out->not_protocols[out->not_protocol_count++] = value[0];
+			return 1;
 		}
 		case NFT_META_SKUID:
 		case NFT_META_SKGID: {
@@ -4950,40 +5009,11 @@ static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
 			if (length != 1u) {
 				break;
 			}
-			switch (value[0]) {
-			case IPPROTO_TCP:
-				out->protocol = NCFG_FIREWALL_PROTO_TCP;
-				return 1;
-			case IPPROTO_UDP:
-				out->protocol = NCFG_FIREWALL_PROTO_UDP;
-				return 1;
-			case IPPROTO_ICMP:
-				out->protocol = NCFG_FIREWALL_PROTO_ICMP;
-				return 1;
-			case IPPROTO_ICMPV6:
-				out->protocol = NCFG_FIREWALL_PROTO_ICMPV6;
-				return 1;
-			case IPPROTO_GRE:
-				out->protocol = NCFG_FIREWALL_PROTO_GRE;
-				return 1;
-			case IPPROTO_ESP:
-				out->protocol = NCFG_FIREWALL_PROTO_ESP;
-				return 1;
-			case IPPROTO_AH:
-				out->protocol = NCFG_FIREWALL_PROTO_AH;
-				return 1;
-			case IPPROTO_SCTP:
-				out->protocol = NCFG_FIREWALL_PROTO_SCTP;
-				return 1;
-			case IPPROTO_IPIP:
-				out->protocol = NCFG_FIREWALL_PROTO_IPIP;
-				return 1;
-			case IPPROTO_IPV6:
-				out->protocol = NCFG_FIREWALL_PROTO_SIT;
-				return 1;
-			default:
-				break;
-			}
+			/* Every number reads: by its word where the language has one,
+			 * by itself otherwise (10.1004). */
+			out->protocol = ncfg_nft_protocol_of_number(value[0]);
+			out->protocol_number = out->protocol == NCFG_FIREWALL_PROTO_NUMBER ? value[0] : 0u;
+			return 1;
 			break;
 		case NFT_META_IIFNAME:
 		case NFT_META_OIFNAME: {
@@ -6622,32 +6652,20 @@ const char *ncfg_nft_action_word(int action)
 
 const char *ncfg_nft_protocol_word(int protocol)
 {
-	switch (protocol) {
-	case NCFG_FIREWALL_PROTO_ANY:
+	size_t at;
+
+	if (protocol == NCFG_FIREWALL_PROTO_ANY) {
 		return "any";
-	case NCFG_FIREWALL_PROTO_TCP:
-		return "tcp";
-	case NCFG_FIREWALL_PROTO_UDP:
-		return "udp";
-	case NCFG_FIREWALL_PROTO_ICMP:
-		return "icmp";
-	case NCFG_FIREWALL_PROTO_ICMPV6:
-		return "icmpv6";
-	case NCFG_FIREWALL_PROTO_GRE:
-		return "gre";
-	case NCFG_FIREWALL_PROTO_ESP:
-		return "esp";
-	case NCFG_FIREWALL_PROTO_AH:
-		return "ah";
-	case NCFG_FIREWALL_PROTO_SCTP:
-		return "sctp";
-	case NCFG_FIREWALL_PROTO_IPIP:
-		return "ipip";
-	case NCFG_FIREWALL_PROTO_SIT:
-		return "sit";
-	default:
-		return NULL;
 	}
+	if (protocol == NCFG_FIREWALL_PROTO_NUMBER) {
+		return "number";
+	}
+	for (at = 0; at < sizeof(PROTOCOLS) / sizeof(PROTOCOLS[0]); at++) {
+		if (PROTOCOLS[at].protocol == protocol) {
+			return PROTOCOLS[at].word;
+		}
+	}
+	return NULL;
 }
 
 const char *ncfg_nft_state_word(unsigned bit)
@@ -6663,7 +6681,7 @@ int ncfg_nft_protocol_from_word(const char *word)
 {
 	int protocol;
 
-	for (protocol = NCFG_FIREWALL_PROTO_ANY; protocol <= NCFG_FIREWALL_PROTO_SIT; protocol++) {
+	for (protocol = NCFG_FIREWALL_PROTO_ANY; protocol <= NCFG_FIREWALL_PROTO_NUMBER; protocol++) {
 		const char *one = ncfg_nft_protocol_word(protocol);
 
 		if (word && one && strcmp(one, word) == 0) {
@@ -6805,9 +6823,10 @@ int ncfg_nft_kernel_rule_exclusion_text(const ncfg_nft_kernel_rule_t *rule, int 
 		(void)snprintf(out, out_size, "%u", (unsigned)rule->not_icmp_types[at]);
 		return 1;
 	}
-	if (which == 1 && at < rule->not_protocol_count &&
-	    ncfg_nft_protocol_word(rule->not_protocols[at])) {
-		(void)snprintf(out, out_size, "%s", ncfg_nft_protocol_word(rule->not_protocols[at]));
+	if (which == 1 && at < rule->not_protocol_count) {
+		const int protocol = ncfg_nft_protocol_of_number((uint8_t)rule->not_protocols[at]);
+
+		protocol_text(protocol, (uint8_t)rule->not_protocols[at], out, out_size);
 		return 1;
 	}
 	return 0;
@@ -6876,6 +6895,16 @@ static int same_exclusions(const ncfg_nft_kernel_rule_t *expected,
 	return 1;
 }
 
+/* A protocol as text on both sides, a number where it has no word (10.1004). */
+static int same_protocol(const ncfg_nft_kernel_rule_t *expected,
+    const ncfg_observed_firewall_rule_t *observed)
+{
+	char text[16];
+
+	ncfg_nft_kernel_protocol_text(expected, text, sizeof(text));
+	return same_text(text, observed->protocol);
+}
+
 int ncfg_nft_kernel_rule_matches(const ncfg_nft_kernel_rule_t *expected,
     const ncfg_observed_firewall_rule_t *observed)
 {
@@ -6889,7 +6918,7 @@ int ncfg_nft_kernel_rule_matches(const ncfg_nft_kernel_rule_t *expected,
 	    !same_text(expected->name, observed->name) ||
 	    !same_text(expected->digest, observed->digest) ||
 	    !same_text(ncfg_nft_kernel_rule_action_word(expected), observed->action) ||
-	    !same_text(ncfg_nft_protocol_word(expected->protocol), observed->protocol) ||
+	    !same_protocol(expected, observed) ||
 	    expected->has_port != observed->port.has ||
 	    (expected->has_port && (int64_t)expected->port != observed->port.value) ||
 	    !same_text(expected->from, observed->from) || !same_text(expected->to, observed->to) ||

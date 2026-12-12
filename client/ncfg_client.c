@@ -3591,6 +3591,20 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 				return 0;
 			}
 		}
+		/* A protocol with no word is its number, as the language writes it
+		 * (10.1004). */
+		if (strcmp(rule->protocol, "number") == 0) {
+			char number[8];
+
+			(void)snprintf(number, sizeof(number), "%lld",
+			    (long long)ncfg_json_int(doc, ncfg_json_member(doc, entry, "protocol_number"),
+			        0));
+			free(rule->protocol);
+			rule->protocol = dup_string(number);
+			if (!rule->protocol) {
+				return 0;
+			}
+		}
 	}
 	return 1;
 }

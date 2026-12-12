@@ -7036,6 +7036,34 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1004 Any IP protocol, by word or number {#firewall-protocol-number}
+
+Status:  settled 2026-12-13
+Decides: firewall-protocol-number
+
+The ninth of the holder's "complete, not cherrypicked" (10.996): 10.895 lists
+protocols as `tcp udp icmp icmpv6 any`, since grown by 0335's tunnels, and
+nothing else -- no OSPF for a router, no VRRP, no IGMP. `protocol` now takes
+dccp, udplite, igmp, ospf, pim, vrrp and l2tp beside the earlier words, and any
+other IP protocol by its number; a number is kept as its word where it has
+one, so `protocol = 89` and `protocol = "ospf"` are one rule. A protocol with
+no word is `number` in the document with `protocol_number` beside it, and is
+written back as the number. `not_protocol` takes numbers too, the same way.
+Ports are allowed on dccp and udplite, whose header has them where tcp's are.
+
+**One table now names every protocol** -- its word, its enum and its IANA
+number -- in nft.c, which the compiler, the renderer, the reader and the
+undo copy all read: there were four hand-kept lists, and a fifth word would
+have had to go into each. A kernel rule keeps excluded protocols as numbers,
+so a number with no word reads back as itself.
+
+Tests: lower_test (a number with a word and without, excluded numbers, two
+refusals; the old "outside the set" case, which used `ospf`, now names a
+word that is none), tests/live/firewall.sh (nft prints `meta l4proto ospf`,
+`meta l4proto 253` and `!= udp != 253`; converged; another number under the
+same identity planned back, which fails with the protocol's comparison
+removed), firewall_load.
+
 ## 10.1003 Prerouting and postrouting chains, and what a rule sets {#firewall-mangle}
 
 Status:  settled 2026-12-13

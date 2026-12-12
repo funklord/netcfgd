@@ -2892,7 +2892,8 @@ static const ncfg_enum_t firewall_policy_set = WORD_SET("firewall policy", firew
  * inside the column limit and matches `NCFG_FIREWALL_PROTO_*`; the word an
  * operator reads is still "firewall protocol". */
 static const char *const firewall_proto_words[] = { "any", "tcp", "udp", "icmp", "icmpv6",
-	"gre", "esp", "ah", "sctp", "ipip", "sit" };
+	"gre", "esp", "ah", "sctp", "ipip", "sit", "igmp", "dccp", "ospf", "pim", "vrrp", "l2tp",
+	"udplite", "number" };
 static const ncfg_enum_t firewall_proto_set = WORD_SET("firewall protocol", firewall_proto_words);
 
 static const ncfg_field_t firewall_rule_fields[] = {
@@ -2906,6 +2907,9 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	 * protocol says so in the document instead of saying nothing. */
 	{ .name = "protocol", .kind = NCFG_F_ENUM, .choices = &firewall_proto_set,
 	    .offset = offsetof(ncfg_firewall_rule_t, protocol) },
+	/* Absent unless the protocol is `number` (10.1004). */
+	{ .name = "protocol_number", .kind = NCFG_F_INT, R_U8, .flags = NCFG_FF_OMIT_ZERO,
+	    .offset = offsetof(ncfg_firewall_rule_t, protocol_number) },
 	{ .name = "ports", .kind = NCFG_F_INT_LIST, R_U16, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_firewall_rule_t, ports),
 	    .count_offset = offsetof(ncfg_firewall_rule_t, port_count) },
