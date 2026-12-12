@@ -568,8 +568,9 @@ static void render_control(const ncfg_control_t *control, ncfg_buf_t *body)
 	tiers[0] = &control->view;
 	tiers[1] = &control->laptop;
 	tiers[2] = &control->root;
-	if (principal_is_root(tiers[0]) && principal_is_root(tiers[1]) &&
-	    principal_is_root(tiers[2])) {
+	/* The default -- every tier the netcfgd group's (10.994) -- is left out, so
+	 * it goes on following the default; anything else is written whole. */
+	if (ncfg_control_is_default(control)) {
 		return;
 	}
 	ncfg_buf_add_text(body, "\tcontrol {\n");

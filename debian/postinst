@@ -89,9 +89,11 @@ configure)
 	# who joined that group years ago for an unrelated reason. Empty, so
 	# joining it is a thing somebody did.
 	#
-	# The group is created and *no policy is written*. Installing netcfgd must
-	# not change how this machine's network works, and a policy widens who may
-	# configure it -- so that stays one command the operator runs.
+	# The group is created and no policy is written: netcfgd's own default
+	# opens `view` and `laptop` to it, and `root` stays root's (project.md
+	# 10.994). So a member can use the window and the tray on a new install
+	# with no command after it, and nobody is a member until somebody adds
+	# them.
 	if ! getent group netcfgd >/dev/null 2>&1; then
 		addgroup --system netcfgd >/dev/null 2>&1 || true
 	fi
@@ -179,11 +181,11 @@ configure)
 	echo "netcfgd:   which netcfgd never reads. It is there for a machine with"
 	echo "netcfgd:   no network to look anything up with."
 	echo "netcfgd:"
-	echo "netcfgd:   a client run by an ordinary user is refused until you say so:"
-	echo "netcfgd:     ncfg control set --laptop group:netcfgd"
+	echo "netcfgd:   the window and the tray work for a member of the netcfgd group:"
 	echo "netcfgd:     usermod -aG netcfgd USER   # then log out and back in"
-	echo "netcfgd:   that covers scanning, joining and adding a network. Changing"
-	echo "netcfgd:   anything else stays root; ncfg control show prints the policy"
+	echo "netcfgd:   that covers seeing the network, scanning, joining and adding one."
+	echo "netcfgd:   Anything else is root's, which the window asks for when it needs"
+	echo "netcfgd:   it; ncfg control show prints the policy"
 
 	# **An upgrade restarts a daemon that is already running, and only that.**
 	# `$2` is the version being upgraded from, so it is empty on a first

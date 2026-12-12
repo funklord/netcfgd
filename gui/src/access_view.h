@@ -24,9 +24,11 @@
  *   the operator to run, which is the answer with no dependency at all.
  *
  * WHY THIS TAB EXISTS AT ALL
- *   Every tier defaults to root, so a client run by a desktop user is refused
- *   before it can show anything. This is the one screen that is useful while
- *   everything else is saying no, and it is where the operator is sent.
+ *   `view` and `laptop` default to the netcfgd group and `root` to root
+ *   (project.md 10.994), so a desktop user outside the group is refused
+ *   before anything can be shown, and a member is refused what is root's. This
+ *   is the one screen that is useful while everything else is saying no, and
+ *   it is where the operator is sent.
  */
 #ifndef NCFG_ACCESS_VIEW_H
 #define NCFG_ACCESS_VIEW_H

@@ -119,6 +119,20 @@ if [ "$box" = ml350 ]; then
 	check "install: the connection, the NAS and names kept through it" \
 		"$(tail -1 "$v/$box-continuity.log")" kept
 fi
+# A new installation answers the netcfgd group, with no step after it
+# (project.md 10.994): a member reads and is not refused a laptop request; a
+# root one is root's, reached by the window's administrator mode; somebody
+# outside the group reaches nothing.
+useradd -m -G netcfgd member > /dev/null 2>&1
+useradd -m outsider > /dev/null 2>&1
+as() { su -s /bin/sh "$1" -c "$2" 2>&1; }
+check "install: a member of the netcfgd group reads, as installed" \
+	"$(as member 'ncfg status > /dev/null 2>&1 && echo yes')" yes
+check "install: and is not refused a laptop request" \
+	"$(as member 'ncfg wifi scan' | grep -c 'not permitted')" 0
+check "install: a root request is root's" "$(as member 'ncfg reload' | grep -c 'not permitted')" 1
+check "install: somebody outside the group reaches nothing" \
+	"$(as outsider 'ncfg status > /dev/null 2>&1 || echo refused')" refused
 touch "$v/installed-$box"
 waitfor "[ -f $v/installed-nas ] && [ -f $v/installed-backup ] && [ -f $v/installed-ml350 ]" 600
 

@@ -2564,6 +2564,24 @@ typedef struct {
 } ncfg_control_t;
 
 /*
+ * What the tiers are open to where no configuration says (project.md 10.994):
+ * `view` and `laptop` -- reading, joining and leaving networks, a radio or a
+ * tunnel up and down -- to the `netcfgd` group the package makes, empty until
+ * somebody is put in it, so joining it is the act that grants; `root` stays
+ * root's, which a member reaches through the window's administrator mode
+ * (0118). The holder, 2026-12-12: a user in that group can do it all on a new
+ * installation, with no step after it, and the default is the wifi tier. A
+ * machine with no such group grants nobody but root by it. A document's tiers
+ * start here and a written key replaces one; a daemon that has no document at
+ * all stays root-only, its policy zeroed.
+ */
+#define NCFG_DEFAULT_GROUP "netcfgd"
+int  ncfg_principal_set_default(ncfg_principal_t *principal);
+int  ncfg_principal_is_default(const ncfg_principal_t *principal);
+int  ncfg_control_set_default(ncfg_control_t *control);
+int  ncfg_control_is_default(const ncfg_control_t *control);
+
+/*
  * Which tiers a caller that arrived on the remote socket may use at all.
  *
  * **Booleans and not principals**, which is 0128's substance: the local policy

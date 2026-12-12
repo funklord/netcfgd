@@ -738,9 +738,12 @@ static void the_control_policy_is_copied_and_outlives_its_document(void)
 	{
 		ncfg_document_t *closed = ncfg_document_new(NULL, 0u);
 
+		/* Taken away, a grant goes back to the default (10.994), not to
+		 * whatever was there before it. */
 		check(closed && ncfg_main_policy_follow(&policy, closed) &&
-		    policy.control.laptop.kind == NCFG_PRINCIPAL_ROOT &&
-		    policy.control.view.kind == NCFG_PRINCIPAL_ROOT &&
+		    ncfg_principal_is_default(&policy.control.laptop) &&
+		    ncfg_principal_is_default(&policy.control.view) &&
+		    policy.control.root.kind == NCFG_PRINCIPAL_ROOT &&
 		    !ncfg_main_remote_is_open(&policy.remote), "and one taken away is gone");
 		ncfg_document_free(closed);
 	}

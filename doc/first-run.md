@@ -351,19 +351,11 @@ At this stage, if it goes wrong, `nmcli device set wlp0s20f3 managed yes` and
 ## 7. If you want a client that is not run as root
 
 Everything above is `ncfg` from a root shell, which needs no policy at all.
-The moment you want `ncfg tui` in your own terminal, or the GUI, or its tray
-icon, you hit the one thing that is not in any of the steps above: **every
-tier defaults to root, and the socket's mode follows the policy.** So a client
-run by you is refused before it can show anything, and the message you get
-names the socket rather than the reason.
-
-Two ways to change that, and neither is the only one.
-
-**The group.** The packages reserve `netcfgd`, empty, and it grants nothing
-until a policy points at it:
+For `ncfg tui` in your own terminal, the GUI or its tray icon, be in the
+`netcfgd` group. The packages make it, empty, and **by default it holds the
+`view` and `laptop` tiers**; `root` stays root's.
 
 ```sh
-sudo ncfg control set --laptop group:netcfgd
 sudo usermod -aG netcfgd "$USER"   # adduser on Alpine
 ```
 
@@ -375,13 +367,11 @@ traffic goes. Open it to a group only if you mean that group to have root.
 
 Then log out and back in -- the kernel gives a session its group memberships
 when it starts, so a shell you already had open still has the old set. `ncfg
-control show` prints the policy at any time, and `ncfg control set` edits the
-`global` block you wrote in step 1 rather than adding a second one.
-
-**Or the client's access tab**, which does the same thing through
-`Administrator Mode...`: the editors come alive inside a red frame and Apply
-runs that same command as root. Use whichever you prefer; they write the same
-file, and it is ordinary configuration you can read, diff and delete.
+control show` prints the policy at any time, and `ncfg control set` changes
+it -- `--laptop root` closes a machine to the group, `--laptop group:staff`
+opens it to another -- in the `global` block you wrote in step 1 rather than a
+second one. The client's access tab does the same through `Administrator
+Mode...`, and that mode is also how the window does a `root` thing for you.
 
 **What that does not give you is `root`**, and the difference matters more
 than it looks:

@@ -7036,6 +7036,61 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.994 A new installation lets the netcfgd group use the window
+
+Status:  settled 2026-12-12
+Decides: default-control-policy
+
+The holder, 2026-12-12, after netcfgd went onto ml350 (10.993): *everything
+needs to be doable from a user in the netcfgd group*, *this cannot occur on new
+installations*, and *the default was the wifi one*. It could not be done: every
+tier defaulted to root, so the socket was root-only, and the window and the tray
+started at login reached nothing until somebody ran `ncfg control set` -- which
+the postinst printed and nobody had. 0327 said "the shipped policy opens `view`
+to the `netcfgd` group"; nothing had shipped one since the postinst stopped
+writing it.
+
+**Where nothing says otherwise, `view` and `laptop` are the `netcfgd` group's,
+and `root` is root's.** The group is what the package makes and leaves empty, so
+the grant is the act of joining it, and `laptop` -- the old `wifi` tier -- is
+what a person at their own machine needs: see the network, scan, join, add and
+forget, a radio or a VPN on and off. `root` stays the tier 0327 named for what
+it is; a member reaches it through the window's administrator mode (0118),
+which asks for an administrator's password.
+
+It is netcfgd's default, not a file the package writes. A `control` block in a
+shipped drop-in would collide with the first `ncfg control set` -- two files
+setting one sub-block of `global` is a compile error (0147) -- and a written
+value would pin what nobody chose. So a document's tiers start there and a
+written key replaces one, `root = "root"` included; `ncfg show` and a snapshot
+leave the default out. A machine with no `netcfgd` group grants nobody by it, as
+a principal naming a group that does not exist grants nothing; and a daemon with
+no document at all keeps its zeroed, root-only policy. An existing install
+changes the same way on upgrade unless its configuration says otherwise.
+
+`make hull-home` checks it right after the package goes on, on all three boxes
+and both rc systems, with no other step: a member of the group reads, is not
+refused `ncfg wifi scan`, and is refused `ncfg reload` as root's; somebody
+outside the group reaches nothing.
+
+`cli_control_test` holds the default and that a tier closed to `root` stays
+root; six of its checks fail with the default taken out. The socket witness
+moved by one value, an empty document's `view` and `laptop`, and by no shape, so
+neither schema number moves. A document read from JSON starts at the default
+too, and reading `"root"` over it drops the group's name, which would otherwise
+have made two equal principals compare different.
+
+**Three suites had been reading the network of the machine they ran on**, and
+the day netcfgd ran this one they failed: an empty configuration planned to
+delete 10.1.0.5, the storage bridge's address, now netcfgd's. `cli_apply_test`
+failed seven checks so at a51e4e40, before this change, and `node_fleet.sh`'s
+node A asked to remove it -- refused only because the suite runs without root;
+as root it would have taken the NAS mount's link. `cli_test` met the machine's
+own configuration and run directory. The first two now re-run themselves in a
+network namespace of their own with `lo` up, as `node_ram_host.sh` and
+`node_remote.sh` already did, and say so where none is to be had; the third
+gives `ncfg` directories of its own.
+
 ## 10.993 Taking ml350 over cut its network for 6 s and its names for 11
 
 The holder, 2026-12-12, before netcfgd goes on ml350g6-01, the machine every

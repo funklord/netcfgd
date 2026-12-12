@@ -631,11 +631,13 @@ static void show_prints_three_tiers_and_says_what_root_only_means(void)
 	capture_begin();
 	check(ncfg_cli_control(options, positional, 1u, err, sizeof(err)), "`control show` runs");
 	printed = capture_end();
-	line(printed, "view    root", "a default policy is root at every tier");
-	line(printed, "laptop  root", "including laptop");
-	line(printed, "root    root", "including root");
-	line(printed, "every tier is root, so the socket is root-only and no client run",
-	    "and the note says why no client can reach the socket");
+	/* The default (10.994): the netcfgd group may look and use the laptop
+	 * tier, and root is root's. */
+	line(printed, "view    group:netcfgd", "a default policy opens view to the netcfgd group");
+	line(printed, "laptop  group:netcfgd", "and laptop");
+	line(printed, "root    root", "and root stays root's");
+	check(strstr(printed, "every tier is root") == NULL,
+	    "and says nothing of a root-only socket, which this is not");
 	fixture_clear();
 }
 
@@ -650,7 +652,7 @@ static void set_writes_the_drop_in_it_owns_and_reports_the_path(void)
 
 	fixture(&base, base_config);
 	options = *base;
-	options.control.view = "group:netcfgd";
+	options.control.view = "group:staff";
 	positional[0] = "set";
 
 	capture_begin();
@@ -663,8 +665,8 @@ static void set_writes_the_drop_in_it_owns_and_reports_the_path(void)
 	(void)snprintf(expected, sizeof(expected), "%s/conf.d/00-control.conf", config_dir);
 	line(printed, expected, "it reports the drop-in it owns, by the path it composed");
 	check(testdir_exists(expected), "and the file is there");
-	line(printed, "view    group:netcfgd", "the tier that was named changed");
-	line(printed, "laptop  root", "and one that was not is left alone");
+	line(printed, "view    group:staff", "the tier that was named changed");
+	line(printed, "laptop  group:netcfgd", "and one that was not is left alone");
 	line(printed, "netcfgd applies this when it next reads its configuration. A member of",
 	    "and a policy beyond root says what still has to happen");
 
@@ -674,7 +676,22 @@ static void set_writes_the_drop_in_it_owns_and_reports_the_path(void)
 	positional[0] = "show";
 	(void)ncfg_cli_control(&options, positional, 1u, err, sizeof(err));
 	printed = capture_end();
-	line(printed, "view    group:netcfgd", "and `control show` reads it back");
+	line(printed, "view    group:staff", "and `control show` reads it back");
+
+	/* Closed back to root, a tier stays root: a written key replaces the
+	 * default, `root` too. */
+	options.control.view = NULL;
+	options.control.laptop = "root";
+	positional[0] = "set";
+	capture_begin();
+	check(ncfg_cli_control(&options, positional, 1u, err, sizeof(err)),
+	    "`control set --laptop root` runs");
+	(void)capture_end();
+	positional[0] = "show";
+	capture_begin();
+	(void)ncfg_cli_control(&options, positional, 1u, err, sizeof(err));
+	printed = capture_end();
+	line(printed, "laptop  root", "and a tier closed to root stays root");
 	fixture_clear();
 }
 
@@ -722,14 +739,14 @@ static void json_prints_the_tiers_and_nothing_addressed_to_a_person(void)
 	    "`control show --json` runs");
 	printed = capture_end();
 	check(one_json_line(printed), "  it prints one object on one line and nothing else");
-	line(printed, "{\"view\":\"root\",\"laptop\":\"root\",\"root\":\"root\"}",
+	line(printed, "{\"view\":\"group:netcfgd\",\"laptop\":\"group:netcfgd\",\"root\":\"root\"}",
 	    "  the three tiers, in the order the block writes them");
 	check(strstr(printed, "every tier is root") == NULL,
 	    "  and the paragraph explaining root-only is not on the stream");
 	check(strstr(printed, "\"path\"") == NULL,
 	    "  and `show` names no file: it compiled the whole layered configuration");
 
-	options.control.view = "group:netcfgd";
+	options.control.view = "group:staff";
 	positional[0] = "set";
 	capture_begin();
 	check(ncfg_cli_control(&options, positional, 1u, err, sizeof(err)),
@@ -741,9 +758,9 @@ static void json_prints_the_tiers_and_nothing_addressed_to_a_person(void)
 	check(strstr(printed, wanted) != NULL,
 	    "  and names the drop-in it wrote, which the table printed on its own line");
 	check(testdir_exists(expected), "  and the file is there");
-	check(strstr(printed, "\"view\":\"group:netcfgd\"") != NULL,
+	check(strstr(printed, "\"view\":\"group:staff\"") != NULL,
 	    "  the tier that was named is spelled as the renderer spells it");
-	check(strstr(printed, "\"laptop\":\"root\"") != NULL,
+	check(strstr(printed, "\"laptop\":\"group:netcfgd\"") != NULL,
 	    "  and one that was not is left alone");
 	check(strstr(printed, "netcfgd applies this") == NULL &&
 	    strstr(printed, "log out") == NULL,
@@ -755,7 +772,7 @@ static void json_prints_the_tiers_and_nothing_addressed_to_a_person(void)
 	capture_begin();
 	(void)ncfg_cli_control(&options, positional, 1u, err, sizeof(err));
 	printed = capture_end();
-	check(strstr(printed, "\"view\":\"group:netcfgd\"") != NULL,
+	check(strstr(printed, "\"view\":\"group:staff\"") != NULL,
 	    "  and `control show --json` reads back what `set --json` wrote");
 	fixture_clear();
 }

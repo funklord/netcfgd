@@ -93,7 +93,9 @@ in passing. Its refusal says "uid 0" so it is not read as the tier.
 - **`ap_stations` stays in `view`**, and the protocol document keeps
   saying what it exposes: other people's hardware addresses, signal
   strengths and DHCP names. The shipped policy opens `view` to the
-  `netcfgd` group (0118), not to `any`.
+  `netcfgd` group (0118), not to `any` -- and since 2026-12-12 `laptop`
+  too, which is netcfgd's own default and no longer a file anybody writes
+  (project.md 10.994).
 
 ## Rejected
 

@@ -2584,6 +2584,9 @@ static int principal_read(const ncfg_json_doc_t *doc, uint32_t node, void *field
 	if (ncfg_json_type(doc, node) == NCFG_JSON_STRING) {
 		for (i = 0; i < 2u; i++) {
 			if (ncfg_json_string_equals(doc, node, principal_words[i])) {
+				/* Over a default that named a group, which a word has none of. */
+				free(principal->name);
+				principal->name = NULL;
 				principal->kind = (int)i;
 				return 1;
 			}
@@ -3096,6 +3099,14 @@ ncfg_document_t *ncfg_document_new(char *err, size_t err_size)
 	}
 	document->schema_version.major = NCFG_SCHEMA_MAJOR;
 	document->schema_version.minor = NCFG_SCHEMA_MINOR;
+	/* Who may ask, where the configuration does not say (10.994): every
+	 * document starts there, an empty configuration's included, and a
+	 * `control` key replaces its tier. */
+	if (!ncfg_control_set_default(&document->globals.control)) {
+		ncfg_error_set(err, err_size, "out of memory building an empty document");
+		ncfg_document_free(document);
+		return NULL;
+	}
 	return document;
 }
 
@@ -3227,7 +3238,8 @@ ncfg_document_t *ncfg_document_read(const char *text, size_t length, char *err, 
 		ncfg_error_set(err, err_size, "out of memory reading a document");
 		return NULL;
 	}
-	if (!ncfg_type_init(&document_type, document)) {
+	if (!ncfg_type_init(&document_type, document) ||
+	    !ncfg_control_set_default(&document->globals.control)) {
 		ncfg_error_set(err, err_size, "out of memory reading a document");
 		goto refused;
 	}
@@ -3373,4 +3385,44 @@ void ncfg_wol_text(uint32_t modes, char *out, size_t size)
 		return;
 	}
 	out[used] = '\0';
+}
+
+int ncfg_principal_set_default(ncfg_principal_t *principal)
+{
+	char *name = malloc(sizeof(NCFG_DEFAULT_GROUP));
+
+	if (!principal || !name) {
+		free(name);
+		return 0;
+	}
+	memcpy(name, NCFG_DEFAULT_GROUP, sizeof(NCFG_DEFAULT_GROUP));
+	free(principal->name);
+	principal->kind = NCFG_PRINCIPAL_GROUP;
+	principal->name = name;
+	return 1;
+}
+
+int ncfg_principal_is_default(const ncfg_principal_t *principal)
+{
+	return principal && principal->kind == NCFG_PRINCIPAL_GROUP && principal->name &&
+	    strcmp(principal->name, NCFG_DEFAULT_GROUP) == 0;
+}
+
+int ncfg_control_set_default(ncfg_control_t *control)
+{
+	if (!control || !ncfg_principal_set_default(&control->view) ||
+	    !ncfg_principal_set_default(&control->laptop)) {
+		return 0;
+	}
+	free(control->root.name);
+	control->root.name = NULL;
+	control->root.kind = NCFG_PRINCIPAL_ROOT;
+	return 1;
+}
+
+int ncfg_control_is_default(const ncfg_control_t *control)
+{
+	return control && ncfg_principal_is_default(&control->view) &&
+	    ncfg_principal_is_default(&control->laptop) &&
+	    control->root.kind == NCFG_PRINCIPAL_ROOT;
 }
