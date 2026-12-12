@@ -49,7 +49,7 @@ set -u
 
 pattern=${1:?usage: hull-guest-cpu.sh <machine-pattern> <verdict-file>}
 verdict=${2:?usage: hull-guest-cpu.sh <machine-pattern> <verdict-file>}
-hull=${HULL:-$HOME/src/hull/build/hull}
+hull=${HULL:-hull}
 window=${HULL_SAMPLE_WINDOW:-2}
 idle=${HULL_SAMPLE_IDLE:-18}
 # A little longer than the rig's own timeout, so the sampler is never the thing
@@ -61,7 +61,7 @@ say() { printf '%s\n' "$*" > "$verdict"; }
 
 say "guest cpu: no sample taken yet"
 command -v "$hull" >/dev/null 2>&1 || {
-	say "guest cpu: $hull is not runnable, so nothing was sampled"
+	say "guest cpu: $hull is not installed, so nothing was sampled (install the hull package)"
 	exit 0
 }
 

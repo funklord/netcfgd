@@ -2360,12 +2360,12 @@ vm-image:
 # NOT IN `check` AND NOT IN `live`, for the VM tier's reasons (0275) plus one
 # of its own: each wants `/dev/kvm`, minutes, and a sibling project's binary.
 #
-# **`hull` is a sibling checkout, not vendored**, so `HULL` is a variable and
-# nothing here hard-codes a path. That is the live-sibling cost
-# `harmonization.md` names -- what it builds against is whatever that session
-# left it as -- which is why every run prints the version and commit it rested
-# on rather than leaving a report to claim one.
-HULL           ?= $(HOME)/src/hull/build/hull
+# **The installed `hull`, from its package** (holder, 2026-12-12: our own
+# tools are used installed). `HULL=<path>` still runs a build tree for
+# somebody working on hull; the default was `~/src/hull/build/hull`, which by
+# then was two weeks stale and said `hull 0.1`. Every run prints the version it
+# rested on rather than leaving a report to claim one.
+HULL           ?= hull
 HULL_TIMEOUT   ?= 900
 HULL_SPEC_DIR  ?= build/hull-spec
 
@@ -2394,8 +2394,9 @@ HULL_SPEC_DIR  ?= build/hull-spec
 # pull -- the fall-back to it went with hull's own commit line (hull's message,
 # 2026-12-11).
 hull_says = command -v $(HULL) >/dev/null 2>&1 || \
-		{ echo "hull: $(HULL) is not runnable. hull is a sibling project," >&2; \
-		  echo "hull:   not vendored here -- build it there and set HULL=<path>." >&2; \
+		{ echo "hull: $(HULL) is not installed, and these rigs need it:" >&2; \
+		  echo "hull:   install the hull package (apt install hull), or set" >&2; \
+		  echo "hull:   HULL=<path> to a build of it." >&2; \
 		  exit 1; }; \
 	said=$$($(HULL) --version 2>/dev/null); \
 	commit=$$(printf '%s\n' "$$said" | sed -n 's/^commit //p' | head -1); \

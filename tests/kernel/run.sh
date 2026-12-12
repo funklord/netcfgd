@@ -76,7 +76,7 @@ out=${2:-dist/kernel}
 build=${NCFG_BUILD:-c}
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo=$(CDPATH= cd -- "$here/../.." && pwd)
-hull=${HULL:-$HOME/src/hull/build/hull}
+hull=${HULL:-hull}
 jobs=${KERNEL_JOBS:-$(nproc 2>/dev/null || echo 4)}
 boot_seconds=${KERNEL_BOOT_SECONDS:-400}
 image=${NATCAP_IMAGE:-netcfgd/natcap}
@@ -93,8 +93,8 @@ USAGE
 	exit 1
 fi
 command -v "$hull" >/dev/null 2>&1 || {
-	echo "run.sh: $hull is not runnable. hull is a sibling project, not" >&2
-	echo "run.sh:   vendored here -- build it there and set HULL=<path>." >&2
+	echo "run.sh: $hull is not installed, and this needs it: install the hull" >&2
+	echo "run.sh:   package (apt install hull), or set HULL=<path> to a build of it." >&2
 	exit 1
 }
 "$hull" images 2>/dev/null | grep -q "^$(echo "$image" | sed 's/[]\/$*.^|[]/\\&/g')[[:space:]]" || {
