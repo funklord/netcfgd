@@ -3,12 +3,26 @@
 # daemon in it, written to $1: a rig installs what somebody would install
 # today, and a full package build is minutes. $2, where given, is the version it
 # says it is, for an upgrade. From the repository's root.
+#
+# NCFG_DEB_AS_BUILT=1 takes the package exactly as built, nothing of the tree's
+# in it: for the build about to be installed on a real machine, whose daemon is
+# the package build's and not this tree's plain one (project.md 10.993).
 set -eu
 deb="dist/netcfgd_$(cat VERSION)_amd64.deb"
 [ -f "$deb" ] || { echo "no package to install; run \`make deb\` first"; exit 1; }
+if [ -n "${NCFG_DEB_AS_BUILT:-}" ] && [ -z "${2:-}" ]; then
+	cp "$deb" "$1"
+	exit 0
+fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-package.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT INT TERM
 dpkg-deb -R "$deb" "$work/pkg"
+if [ -n "${NCFG_DEB_AS_BUILT:-}" ]; then
+	# Only the version it says, for the upgrade.
+	sed -i "s/^Version: .*/Version: $2/" "$work/pkg/DEBIAN/control"
+	dpkg-deb --root-owner-group -b "$work/pkg" "$1" > /dev/null
+	exit 0
+fi
 install -m 0755 packaging/netcfgd_select.sh "$work/pkg/usr/sbin/netcfgd_select.sh"
 install -m 0755 packaging/hooks/dhcpcd-hook "$work/pkg/usr/libexec/netcfgd/dhcpcd-hook"
 install -m 0755 packaging/sysvinit/netcfgd "$work/pkg/etc/init.d/netcfgd"

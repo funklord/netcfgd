@@ -7109,6 +7109,23 @@ back what ConnMan holds there as its own stop did. The real ml350's eth1 has no
 cable and ConnMan configures nothing on it, so the rig's setup turns ConnMan's
 addressing off on that port, and every box checks that the internet answers.
 
+**On ml350g6-01, 2026-12-12.** The last rig runs passed whole (`make
+hull-home`, 251 checks), the second on the exact package to be installed
+(`NCFG_DEB_AS_BUILT=1` makes `tests/hull/package.sh` take the build as it is,
+nothing of the tree's laid over it). Then 0.80-001 went on by `dpkg -i` --
+apt and emerge both refused over an unrelated pair of situ's packages -- under
+a watch of the session's own, root and detached, that would have run `back`
+unless confirmed within 15 minutes, or at once after 20 s with the gateway, a
+name, the internet's 443 or a statfs of the NAS failing. It never saw the
+machine unhealthy. eth0 kept 10.0.0.3 under netcfgd's dhcpcd, br-storage and
+the NAS mount were untouched, the firewall and mounts were as before, and
+`ncfg plan` had nothing to do. `global { confirm = 60 }` went in next, then
+`ncfg pair open`, whose daemon restart a record five times a second crossed
+with no failed lookup, gateway, NAS or address in 206 samples; the holder's
+user joined, and `ncfg status --at ml350g6-01` answers through the estate. The
+other machines join later; they reach it on UDP 48090, which ml350's own
+iptables rules do not yet let in.
+
 **A timeout with a revert off OpenWrt too.** `--confirm=N` held a switch only
 under procd, where one manager is enabled at a time and stays so until
 `confirm`. On sysvinit, OpenRC and systemd what a switch to netcfgd replaces is
