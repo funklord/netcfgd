@@ -1160,18 +1160,8 @@ connman_lets_go() {
 	# 0.7 s of them while the switcher waited for the process to be reaped.
 	connman_own_file
 	if [ -d /run/systemd/system ]; then
-		dropin=/run/systemd/system/connman.service.d/zz-netcfgd-keep-links.conf
-		mkdir -p "${dropin%/*}" &&
-			printf '[Service]\nKillSignal=SIGKILL\nSendSIGKILL=no\nRestart=no\n' > "$dropin"
-		systemctl daemon-reload >/dev/null 2>&1 || true
-		if systemctl is-enabled --quiet connman.service 2>/dev/null; then
-			remember manager connman.service
-		fi
-		systemctl stop connman.service >/dev/null 2>&1 || true
+		stop_keeping_links connman.service
 		connman_own_file
-		rm -f "$dropin"
-		rmdir "${dropin%/*}" 2>/dev/null || true
-		systemctl daemon-reload >/dev/null 2>&1 || true
 	else
 		pkill -KILL -x connmand 2>/dev/null || true
 		connman_own_file
@@ -1185,6 +1175,45 @@ connman_lets_go() {
 	fi
 	connman_own_file
 	say "ConnMan ended with every link netcfgd keeps as it was"
+}
+
+# Stop a systemd unit with SIGKILL, which its daemon cannot act on, so it leaves
+# every address and route it put on a link for netcfgd to take over as they
+# stand. Its unit may restart on failure, so a runtime drop-in makes SIGKILL the
+# stop signal and the restart none for this one stop, and goes again.
+stop_keeping_links() { # $1 the unit
+	dropin=/run/systemd/system/$1.d/zz-netcfgd-keep-links.conf
+	mkdir -p "${dropin%/*}" &&
+		printf '[Service]\nKillSignal=SIGKILL\nSendSIGKILL=no\nRestart=no\n' > "$dropin"
+	systemctl daemon-reload >/dev/null 2>&1 || true
+	if systemctl is-enabled --quiet "$1" 2>/dev/null; then
+		remember manager "$1"
+	fi
+	systemctl stop "$1" >/dev/null 2>&1 || true
+	# Killed, systemd calls the unit failed; it was ended on purpose.
+	systemctl reset-failed "$1" >/dev/null 2>&1 || true
+	rm -f "$dropin"
+	rmdir "${dropin%/*}" 2>/dev/null || true
+	systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+# **systemd-networkd drops what DHCP gave it as it stops** (project.md 10.995):
+# `KeepConfiguration=` defaults to no, so on the switch a server under networkd
+# had no address for 36 s, until netcfgd's client had a lease. Its socket goes
+# first, since it starts networkd again on the next netlink message.
+networkd_lets_go() {
+	[ -d /run/systemd/system ] && systemctl is-active --quiet systemd-networkd.service 2>/dev/null ||
+		return 0
+	if [ -n "$dry" ]; then
+		say "would: end systemd-networkd by SIGKILL, links kept"
+		return 0
+	fi
+	if systemctl is-enabled --quiet systemd-networkd.socket 2>/dev/null; then
+		remember manager systemd-networkd.socket
+	fi
+	systemctl stop systemd-networkd.socket >/dev/null 2>&1 || true
+	stop_keeping_links systemd-networkd.service
+	say "systemd-networkd ended with every link netcfgd keeps as it was"
 }
 
 connman_own_file() {
@@ -1643,6 +1672,7 @@ none)
 	if [ "$target" = netcfgd ] && [ -n "$keep_up" ]; then
 		release_from_ifupdown
 		connman_lets_go
+		networkd_lets_go
 	fi
 	for manager in $managers; do
 		[ "$manager" = "$target" ] && continue

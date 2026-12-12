@@ -43,7 +43,34 @@ check "today: $manager has it on the network" "$(reaches)" yes
 was=$(ip -4 -o addr show "$lan" | awk '{ print $4 }')
 say "     on $was"
 
+# Watched through the install, five times a second: its address, the gateway and
+# a name (project.md 10.995). NetworkManager and networkd are both said to leave
+# their links configured as they stop; this is where that is measured.
+(
+	end=$(($(date +%s) + 120))
+	while [ "$(date +%s)" -lt "$end" ] && [ ! -e /tmp/watch-end ]; do
+		a=$(ip -4 -o addr show "$lan" | grep -c " ${was%/*}/")
+		p=$(ping -c1 -W1 192.0.2.1 > /dev/null 2>&1 && echo 1 || echo 0)
+		g=$(timeout 2 getent hosts example.net > /dev/null && echo 1 || echo 0)
+		echo "$(date +%T.%N | cut -c1-12) $a$p$g"
+		sleep 0.2
+	done > /tmp/watch
+) &
+watcher=$!
 apt-get install -y --no-install-recommends /debs/*.deb "$v/netcfgd.deb" > "$v/$box-install.log" 2>&1
+sleep 5
+touch /tmp/watch-end
+wait "$watcher"
+cp /tmp/watch "$v/$box-watch"
+# Whether the address itself stays is the client identity's, which is the
+# holder's to decide (project.md 10.995): said, not checked. Where it changes,
+# the instant of the change -- two samples, 0.4 s -- is that question's too.
+kept=$([ "$(awk '{ print substr($2, 1, 1) }' /tmp/watch | grep -c 0)" = 0 ] && echo yes || echo no)
+lost=$(awk '{ print substr($2, 2) }' /tmp/watch | grep -vc '^11$')
+if [ "$kept" = no ] && [ "$lost" -le 2 ]; then lost=0; fi
+check "install: the gateway and names all the way through" \
+	"$lost $([ "$(wc -l < /tmp/watch)" -ge 20 ] && echo watched)" "0 watched"
+say "     its address kept through it: $kept"
 check "install: it says the network is its own now" \
 	"$(grep -c "netcfgd is now this machine's network daemon" "$v/$box-install.log")" 1
 check "install: netcfgd runs" "$(systemctl is-active netcfgd)" active

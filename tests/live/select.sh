@@ -68,6 +68,13 @@ mkdir -p "$work/bin"
 cat > "$work/bin/systemctl" <<'STUB'
 #!/bin/sh
 echo "$@" >> "$SEL_LOG"
+# What a unit is stopped under, where a runtime drop-in says (10.995).
+if [ "${1:-}" = stop ] && [ -n "${2:-}" ]; then
+	for f in "/run/systemd/system/$2.d"/*.conf; do
+		[ -f "$f" ] && echo "dropin $2: $(tr '\n' ' ' < "$f")" >> "$SEL_LOG"
+	done
+fi
+exit 0
 STUB
 cat > "$work/bin/deb-systemd-invoke" <<'STUB'
 #!/bin/sh
@@ -287,6 +294,26 @@ check "selecting NetworkManager does not mask NetworkManager" \
 	"$(count networkmanager 'mask NetworkManager.service')" "0"
 check "and gives NetworkManager the supplicant it needs" \
 	"$(count networkmanager 'start wpa_supplicant.service')" "1"
+
+# **networkd taken over as the links stand** (10.995): its socket stopped first,
+# so nothing starts it again, then the service ended by SIGKILL with no restart,
+# and not left `failed` -- the first three calls; standing it down afterwards
+# stops both again, which is nothing to a stopped unit. Its own run, `--keep-up` given, rather than whatever a
+# mounted network filesystem on the host decides.
+SEL_LOG="$work/networkd.log"; export SEL_LOG
+: > "$SEL_LOG"
+unshare -rmn sh -c '
+	mount -t tmpfs tmpfs /run
+	mount -t tmpfs tmpfs /var/lib
+	mkdir -p /run/systemd/system
+	PATH="$1/bin:$PATH" sh "$2" --no-wait --keep-up netcfgd > /dev/null 2>&1 || true
+' sh "$work" "$select_sh" 2>/dev/null || true
+order=$(grep -n -E '^stop systemd-networkd.(socket|service)$|^reset-failed systemd-networkd.service$' \
+	"$work/networkd.log" | cut -d: -f2 | head -n 3 | tr '\n' ',')
+check "networkd: its socket is stopped, then it is, then it is not called failed" \
+	"$order" "stop systemd-networkd.socket,stop systemd-networkd.service,reset-failed systemd-networkd.service,"
+check "  and it was stopped by SIGKILL, with no restart" \
+	"$(grep -c '^dropin systemd-networkd.service: \[Service\] KillSignal=SIGKILL SendSIGKILL=no Restart=no' "$work/networkd.log")" "1"
 
 # A resolver is not a network manager. Masking it broke `dns_mode = resolved`,
 # which is the arrangement 0007 recommends.

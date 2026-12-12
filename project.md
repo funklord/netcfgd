@@ -7036,6 +7036,51 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.995 Watched through the switch on wifi, under NetworkManager and under networkd {#dhcp-client-identity}
+
+Status:  open
+Decides: dhcp-client-identity
+
+10.993's watch, taken to the rigs that stand for the other machines: the holder's
+laptops lost their connection again and again under netcfgd, on wifi and DNS.
+
+**On wifi, daily use holds.** `make hull-wifi-takeover`, after the switch to
+netcfgd: three minutes of one TCP connection held to the access point's side, a
+name every second, a scan every 15 s as the tray asks, and a 2-minute lease
+renewed through it. Nothing stalled over 2 s and no lookup failed. (The rig's
+images gain netcat for it.) Its passage for a user without rights is rewritten
+for 10.994, which had broken it: outside the group they are told to join it, and
+in it they are let in with nothing set.
+
+**Under systemd, the switch itself cost something on both boxes** of `make
+hull-systemd-takeover`, watched five times a second for the address, the
+gateway and a name:
+
+- **systemd-networkd drops what DHCP gave it as it stops** -- `KeepConfiguration=`
+  defaults to no -- so the server had no address for 36 s, until netcfgd's client
+  had a lease. The switcher now ends networkd by SIGKILL, its socket stopped first
+  so it does not start it again, by the runtime drop-in 10.993 made for ConnMan
+  (`stop_keeping_links`), and the links stay for netcfgd to take over.
+- **The address changes where the server keeps leases by client identifier**,
+  on both boxes. The gateway's lease file: NetworkManager named itself
+  `01:<mac>`, the hardware address; networkd and netcfgd's dhcpcd a DUID
+  (`ff:...`), dhcpcd because Debian's `/etc/dhcpcd.conf` says `duid`. dhclient
+  sends none, and a server keys it on the hardware address. A switch from either
+  of those meets the server as a client it has not seen, and is offered another
+  address: every connection open then is cut. ml350 kept 10.0.0.3 only because
+  its router reserves by hardware address (10.882 left exactly this unchecked).
+
+**Open, the holder's:** which identity netcfgd's DHCPv4 client gives. 10.908
+removed `client_id` and settled that dhcpcd runs on the operator's
+`dhcpcd.conf`, and netcfgd cannot tell a `duid` line Debian shipped from one an
+operator chose. The options: (a) netcfgd's dhcpcd sends the hardware address
+(`-I 01:<mac>`), which keeps the address from NetworkManager and dhclient on
+every server measured and costs networkd's machines one change at the switch;
+(b) a `client_id` key again, written by `ncfg draft` from what the old client
+used; (c) as now. Best guess: (a), since the clients a takeover replaces most
+are NetworkManager and dhclient. Until then the rig checks that the gateway and
+names hold through the switch, and says whether the address was kept.
+
 ## 10.994 A new installation lets the netcfgd group use the window
 
 Status:  settled 2026-12-12
