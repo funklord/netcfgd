@@ -2925,7 +2925,43 @@ typedef struct {
 	 */
 	char   **utc_pieces;
 	size_t   utc_piece_count;
+	/*
+	 * **What the packet must not be**, one list per match (0345): `not_from`,
+	 * `not_to`, `not_port`, `not_interface`, `not_out_interface`, `not_mac`,
+	 * `not_icmp_type` and `not_protocol`. A packet matching any entry of any
+	 * of them is not the rule's -- nftables' `!=`, every entry its own test --
+	 * and the rule's positive matches still expand one kernel rule per
+	 * combination. All omitted when empty, so every ruleset before 0345 is
+	 * the document it was.
+	 *
+	 * Addresses are kept IPv4 first, then IPv6, then slots, each in the
+	 * order written: an exclusion of one family is a test on that family's
+	 * kernel rules only, and the undo copy reads them back in that order.
+	 * Ports as text, a number or "LOW-HIGH", since both kinds share a list.
+	 * Protocols as the words `protocol` takes.
+	 */
+	char   **not_from;
+	size_t   not_from_count;
+	char   **not_to;
+	size_t   not_to_count;
+	char   **not_ports;
+	size_t   not_port_count;
+	char   **not_interfaces;
+	size_t   not_interface_count;
+	char   **not_out_interfaces;
+	size_t   not_out_interface_count;
+	char   **not_mac;
+	size_t   not_mac_count;
+	int64_t *not_icmp_types;
+	size_t   not_icmp_type_count;
+	char   **not_protocols;
+	size_t   not_protocol_count;
 } ncfg_firewall_rule_t;
+
+/* At most this many entries in each of a rule's exclusion lists (0345): each
+ * is a test in every kernel rule the rule becomes, and the reader holds them
+ * in fixed room. */
+#define NCFG_FIREWALL_NOT_MAX 16u
 
 /*
  * The packet mark's bit netcfgd reserves (0338): a logged `over` rule's log

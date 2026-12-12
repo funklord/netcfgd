@@ -7036,6 +7036,45 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.996 A rule may say what a packet must not be, and match `eth*` {#firewall-exclusions}
+
+Status:  settled 2026-12-12
+Decides: firewall-exclusions
+
+The holder, 2026-12-12, after the NAS's and ml350's iptables rules were held
+against the language: "Add these features, netcfgd needs to be complete. Not
+cherrypicked." This is the first of them, the one the NAS's own rules needed:
+`-d 127.0.0.0/8 ! -i lo -j DROP` had no translation. Recorded in
+[0345](doc/decision/0345-a-rule-may-say-what-a-packet-must-not-be.md).
+
+**`not_from`, `not_to`, `not_port`, `not_interface`, `not_out_interface`,
+`not_mac`, `not_icmp_type` and `not_protocol`**, each a list whose every entry is
+an nftables `!=`; and `*` at the end of any interface. What was measured on
+the way:
+
+- **An excluded address is its family's.** nftables' `ip saddr !=` matches
+  IPv4 packets only, so a rule naming no address and excluding some is a
+  kernel rule per family, each with its own family's tests -- otherwise
+  `not_from = "10.0.0.5"` would have dropped every IPv6 packet out of the
+  rule. The undo copy rebuilds the list from the per-family rows, which is
+  why the compiler keeps excluded addresses IPv4 first.
+- **nft pads an interface name to IFNAMSIZ** when it compiles one from text,
+  where netcfgd writes its length and a terminator. The reader now takes both;
+  the first version of this change refused nft's, and a ruleset saved and
+  loaded with `nft -f` stopped converging -- caught by `tests/live/firewall.sh`,
+  which reloads it.
+- **The swap check is the one that can fail.** With the comparison of
+  exclusions removed, the live test's "an exclusion removed under the same
+  identity is planned back" fails, and passes with it -- measured after a
+  first control that rebuilt only the examples and so proved nothing.
+
+Tests: lower_test (every key, eight refusals, the cap of 16), nft_test (seven
+checks of a round trip, the split by family among them), tests/live/firewall.sh
+(the kernel holds each as nft prints it, an excluded slot as an inverted
+lookup, converged, reloaded by nft and still converged, the swap planned
+back). The window's rule dialog has a field per list, the client reads each,
+and the table summarises them.
+
 ## 10.995 Watched through the switch on wifi, under NetworkManager and under networkd {#dhcp-client-identity}
 
 Status:  settled 2026-12-12

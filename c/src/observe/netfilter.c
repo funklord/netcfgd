@@ -413,6 +413,55 @@ static int observed_rule(const ncfg_nft_kernel_rule_t *one, ncfg_observed_firewa
 			return 0;
 		}
 	}
+	/* The exclusions (0345), as text. */
+	{
+		struct {
+			const char *base;
+			size_t      stride;
+			size_t      count;
+			char     ***list;
+			size_t     *list_count;
+		} lists[] = {
+			{ one->not_from[0], sizeof(one->not_from[0]), one->not_from_count, &out->not_from,
+			    &out->not_from_count },
+			{ one->not_to[0], sizeof(one->not_to[0]), one->not_to_count, &out->not_to,
+			    &out->not_to_count },
+			{ one->not_ports[0], sizeof(one->not_ports[0]), one->not_port_count,
+			    &out->not_ports, &out->not_port_count },
+			{ one->not_interfaces[0], sizeof(one->not_interfaces[0]),
+			    one->not_interface_count, &out->not_interfaces, &out->not_interface_count },
+			{ one->not_out_interfaces[0], sizeof(one->not_out_interfaces[0]),
+			    one->not_out_interface_count, &out->not_out_interfaces,
+			    &out->not_out_interface_count },
+			{ one->not_mac[0], sizeof(one->not_mac[0]), one->not_mac_count, &out->not_mac,
+			    &out->not_mac_count },
+		};
+		size_t l;
+		size_t at;
+
+		for (l = 0; l < sizeof(lists) / sizeof(lists[0]); l++) {
+			for (at = 0; at < lists[l].count; at++) {
+				if (!observe_list_add(lists[l].list, lists[l].list_count,
+				        lists[l].base + at * lists[l].stride)) {
+					return 0;
+				}
+			}
+		}
+		for (l = 0; l < 2u; l++) {
+			const size_t count = l == 0 ? one->not_icmp_type_count : one->not_protocol_count;
+
+			for (at = 0; at < count; at++) {
+				char text[16];
+
+				if (!ncfg_nft_kernel_rule_exclusion_text(one, (int)l, at, text, sizeof(text)) ||
+				    !observe_list_add(l == 0 ? &out->not_icmp_types : &out->not_protocols,
+				        l == 0 ? &out->not_icmp_type_count : &out->not_protocol_count,
+				        text)) {
+					return 0;
+				}
+			}
+		}
+	}
 	out->translated = one->translated;
 	out->reset = one->reset;
 	out->marked = one->marked;

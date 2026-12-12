@@ -1677,6 +1677,25 @@ typedef struct {
 	 * 32399"`, day then inclusive seconds, `any` for every day -- NULL for a
 	 * rule with none (10.663). */
 	char         *time;
+	/* What the packet must not be (0345), as the kernel rule tests it: its
+	 * family's addresses, ports as "N" or "LOW-HIGH", ICMP types as numbers
+	 * and protocols as words, all text. Each omitted when empty. */
+	char        **not_from;
+	size_t        not_from_count;
+	char        **not_to;
+	size_t        not_to_count;
+	char        **not_ports;
+	size_t        not_port_count;
+	char        **not_interfaces;
+	size_t        not_interface_count;
+	char        **not_out_interfaces;
+	size_t        not_out_interface_count;
+	char        **not_mac;
+	size_t        not_mac_count;
+	char        **not_icmp_types;
+	size_t        not_icmp_type_count;
+	char        **not_protocols;
+	size_t        not_protocol_count;
 } ncfg_observed_firewall_rule_t;
 
 /*

@@ -1331,6 +1331,18 @@ typedef struct {
 	int   reset;
 	/* ICMP types (0333) as numbers, ", "-joined, empty where none. */
 	char *icmp_types;
+	/* What the packet must not be (0345), each ", "-joined as the document
+	 * keeps it, empty where none: addresses, ports and ranges as text,
+	 * interfaces and patterns, stations, ICMP types as numbers, protocols as
+	 * words. Read so a Save keeps them. */
+	char *not_from;
+	char *not_to;
+	char *not_ports;
+	char *not_interfaces;
+	char *not_out_interfaces;
+	char *not_mac;
+	char *not_icmp_types;
+	char *not_protocols;
 } ncfg_firewall_entry_t;
 
 /* One slot (0340): a set the chain opens for live updates. `timeout` is

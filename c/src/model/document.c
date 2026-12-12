@@ -2961,7 +2961,32 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	    .count_offset = offsetof(ncfg_firewall_rule_t, day_count) },
 	{ .name = "utc_pieces", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_firewall_rule_t, utc_pieces),
-	    .count_offset = offsetof(ncfg_firewall_rule_t, utc_piece_count) }
+	    .count_offset = offsetof(ncfg_firewall_rule_t, utc_piece_count) },
+	/* What the packet must not be (0345), each omitted when empty. */
+	{ .name = "not_from", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_from),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_from_count) },
+	{ .name = "not_to", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_to),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_to_count) },
+	{ .name = "not_ports", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_ports),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_port_count) },
+	{ .name = "not_interfaces", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_interfaces),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_interface_count) },
+	{ .name = "not_out_interfaces", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_out_interfaces),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_out_interface_count) },
+	{ .name = "not_mac", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_mac),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_mac_count) },
+	{ .name = "not_icmp_types", .kind = NCFG_F_INT_LIST, R_U8, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_icmp_types),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_icmp_type_count) },
+	{ .name = "not_protocols", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_protocols),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_protocol_count) }
 };
 static const ncfg_type_t firewall_rule_type = TYPE("firewall rule", firewall_rule_fields);
 

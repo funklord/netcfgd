@@ -66,6 +66,14 @@ static void rule_free(ncfg_firewall_rule_t *rule)
 	free(rule->over);
 	ncfg_strings_free(rule->days, rule->day_count);
 	ncfg_strings_free(rule->utc_pieces, rule->utc_piece_count);
+	ncfg_strings_free(rule->not_from, rule->not_from_count);
+	ncfg_strings_free(rule->not_to, rule->not_to_count);
+	ncfg_strings_free(rule->not_ports, rule->not_port_count);
+	ncfg_strings_free(rule->not_interfaces, rule->not_interface_count);
+	ncfg_strings_free(rule->not_out_interfaces, rule->not_out_interface_count);
+	ncfg_strings_free(rule->not_mac, rule->not_mac_count);
+	free(rule->not_icmp_types);
+	ncfg_strings_free(rule->not_protocols, rule->not_protocol_count);
 	memset(rule, 0, sizeof(*rule));
 }
 
@@ -132,6 +140,30 @@ static void chain_policy(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *ass
 		    "-- write a `reject` rule at the end of the chain instead", word);
 	}
 	free(word);
+}
+
+/* The protocol a word names, or -1. */
+static int protocol_word(const char *word)
+{
+	static const struct {
+		const char *word;
+		int         protocol;
+	} words[] = {
+		{ "any", NCFG_FIREWALL_PROTO_ANY }, { "tcp", NCFG_FIREWALL_PROTO_TCP },
+		{ "udp", NCFG_FIREWALL_PROTO_UDP }, { "icmp", NCFG_FIREWALL_PROTO_ICMP },
+		{ "icmpv6", NCFG_FIREWALL_PROTO_ICMPV6 }, { "gre", NCFG_FIREWALL_PROTO_GRE },
+		{ "esp", NCFG_FIREWALL_PROTO_ESP }, { "ah", NCFG_FIREWALL_PROTO_AH },
+		{ "sctp", NCFG_FIREWALL_PROTO_SCTP }, { "ipip", NCFG_FIREWALL_PROTO_IPIP },
+		{ "sit", NCFG_FIREWALL_PROTO_SIT },
+	};
+	size_t at;
+
+	for (at = 0; at < sizeof(words) / sizeof(words[0]); at++) {
+		if (strcmp(word, words[at].word) == 0) {
+			return words[at].protocol;
+		}
+	}
+	return -1;
 }
 
 static void rule_protocol(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
@@ -330,7 +362,7 @@ static void rule_icmp_types(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *
 /* The words kept by `rule_icmp_types`, as numbers, for the protocol the rule
  * names. 0 where any is refused, with the diagnostic said. */
 static int resolve_icmp_types(ncfg_lower_ctx_t *ctx, const ncfg_ast_value_t *value,
-    ncfg_firewall_rule_t *rule)
+    const ncfg_firewall_rule_t *rule, int64_t **types, size_t *type_count)
 {
 	ncfg_ast_value_t *const *entries;
 	ncfg_ast_value_t        *one[1];
@@ -346,10 +378,10 @@ static int resolve_icmp_types(ncfg_lower_ctx_t *ctx, const ncfg_ast_value_t *val
 		entries = one;
 		count = 1u;
 	}
-	free(rule->icmp_types);
-	rule->icmp_types = count ? calloc(count, sizeof(*rule->icmp_types)) : NULL;
-	rule->icmp_type_count = 0;
-	if (count && !rule->icmp_types) {
+	free(*types);
+	*types = count ? calloc(count, sizeof(**types)) : NULL;
+	*type_count = 0;
+	if (count && !*types) {
 		ncfg_lower_oom(ctx);
 		return 0;
 	}
@@ -383,7 +415,7 @@ static int resolve_icmp_types(ncfg_lower_ctx_t *ctx, const ncfg_ast_value_t *val
 			    ncfg_ast_value_describe(entries[i]));
 			return 0;
 		}
-		rule->icmp_types[rule->icmp_type_count++] = type;
+		(*types)[(*type_count)++] = type;
 	}
 	return 1;
 }
@@ -622,6 +654,314 @@ static void rule_days(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assign
  * once a diagnostic exists; carrying on is what makes a compile report every
  * fault rather than the first.
  */
+/*
+ * An interface a rule matches: a link's name, or the start of one and a `*`,
+ * `"eth*"`, which is nftables' own wildcard (0345) -- every link whose name
+ * begins so. Nothing else of a pattern: a `*` anywhere but last, or alone,
+ * is refused, since nftables would read the first as a literal and the
+ * second matches what no `interface` at all already does.
+ */
+static char *interface_pattern(ncfg_lower_ctx_t *ctx, const char *text, ncfg_span_t span)
+{
+	const size_t length = strlen(text);
+	char        *copy;
+
+	if (length > 1u && text[length - 1u] == '*') {
+		/* IFNAMSIZ, a terminator counted. */
+		char prefix[16];
+
+		if (length - 1u >= sizeof(prefix) - 1u || memchr(text, '*', length - 1u)) {
+			ncfg_diag(ctx, span, "`%s` is not an interface pattern: the start of a link's "
+			    "name and one `*` at the end, as \"eth*\"", text);
+			return NULL;
+		}
+		memcpy(prefix, text, length - 1u);
+		prefix[length - 1u] = '\0';
+		if (!ncfg_name_ok(ctx, prefix, span, ncfg_link_name_help)) {
+			return NULL;
+		}
+	} else if (!ncfg_name_ok(ctx, text, span, ncfg_link_name_help)) {
+		return NULL;
+	}
+	copy = strdup(text);
+	if (!copy) {
+		ncfg_lower_oom(ctx);
+	}
+	return copy;
+}
+
+static char *rule_interface(ncfg_lower_ctx_t *ctx, const ncfg_ast_value_t *value)
+{
+	char *text = ncfg_as_string(ctx, value);
+	char *pattern;
+
+	if (!text) {
+		return NULL;
+	}
+	pattern = interface_pattern(ctx, text, value->span);
+	free(text);
+	return pattern;
+}
+
+/* `not_interface` and `not_out_interface`: a name or a list, each a link's
+ * name or a pattern. */
+static void rule_not_interfaces(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
+    char ***out, size_t *count)
+{
+	ncfg_words_t words;
+	size_t       i;
+
+	memset(&words, 0, sizeof(words));
+	if (!ncfg_as_words(ctx, assignment->value, &words)) {
+		ncfg_words_free(&words);
+		return;
+	}
+	ncfg_strings_free(*out, *count);
+	*out = NULL;
+	*count = 0;
+	for (i = 0; i < words.count; i++) {
+		char *pattern = interface_pattern(ctx, words.at[i].text, words.at[i].span);
+
+		if (pattern && !ncfg_has_string(*out, *count, pattern)) {
+			(void)ncfg_push_string(ctx, out, count, pattern);
+		}
+		free(pattern);
+	}
+	ncfg_words_free(&words);
+}
+
+/* Which family an address as written is: 4, 6, or 0 for a slot. */
+static int address_family(const char *text)
+{
+	if (strncmp(text, "@slot:", 6u) == 0) {
+		return 0;
+	}
+	return strchr(text, ':') ? 6 : 4;
+}
+
+/* An exclusion list in the order the builder tests it (0345): IPv4 first,
+ * then IPv6, then slots, each as written. */
+static void order_by_family(char **list, size_t count)
+{
+	static const int order[3] = { 4, 6, 0 };
+	char           **sorted;
+	size_t           at;
+	size_t           kept = 0;
+	int              pass;
+
+	if (count < 2u || !(sorted = malloc(count * sizeof(*sorted)))) {
+		return;
+	}
+	for (pass = 0; pass < 3; pass++) {
+		for (at = 0; at < count; at++) {
+			if (address_family(list[at]) == order[pass]) {
+				sorted[kept++] = list[at];
+			}
+		}
+	}
+	memcpy(list, sorted, count * sizeof(*sorted));
+	free(sorted);
+}
+
+/* `not_port`: numbers and "LOW-HIGH" ranges, kept as text, one spelling. */
+static void rule_not_ports(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
+    ncfg_firewall_rule_t *rule)
+{
+	const ncfg_ast_value_t *value = assignment->value;
+	ncfg_ast_value_t *const *entries;
+	ncfg_ast_value_t        *one[1];
+	size_t                   count;
+	size_t                   i;
+
+	if (value->kind == NCFG_AST_LIST) {
+		entries = value->entries.at;
+		count = value->entries.count;
+	} else {
+		one[0] = (ncfg_ast_value_t *)value;
+		entries = one;
+		count = 1u;
+	}
+	ncfg_strings_free(rule->not_ports, rule->not_port_count);
+	rule->not_ports = NULL;
+	rule->not_port_count = 0;
+	for (i = 0; i < count; i++) {
+		char normal[16];
+
+		if (entries[i]->kind == NCFG_AST_STRING) {
+			unsigned long low = 0, high = 0;
+			char          tail = 0;
+			char         *text = ncfg_as_string(ctx, entries[i]);
+
+			if (!text) {
+				continue;
+			}
+			if (sscanf(text, "%lu-%lu%c", &low, &high, &tail) != 2 || low < 1 ||
+			    high > 65535 || low >= high) {
+				ncfg_diag(ctx, entries[i]->span,
+				    "`%s` is not a port range: two ports from 1 to 65535 with a dash, "
+				    "the lower first, as \"1000-2000\"", text);
+				free(text);
+				continue;
+			}
+			free(text);
+			(void)snprintf(normal, sizeof(normal), "%lu-%lu", low, high);
+		} else if (entries[i]->kind == NCFG_AST_NUMBER) {
+			int64_t port = 0;
+
+			if (!ncfg_as_i64(ctx, entries[i], &port)) {
+				continue;
+			}
+			if (port < 1 || port > 65535) {
+				ncfg_diag(ctx, entries[i]->span, "%lld is not a port: 1 to 65535",
+				    (long long)port);
+				continue;
+			}
+			(void)snprintf(normal, sizeof(normal), "%lld", (long long)port);
+		} else {
+			ncfg_diag(ctx, entries[i]->span,
+			    "a port is a number or a range as \"1000-2000\", found %s",
+			    ncfg_ast_value_describe(entries[i]));
+			continue;
+		}
+		if (!ncfg_has_string(rule->not_ports, rule->not_port_count, normal)) {
+			(void)ncfg_push_string(ctx, &rule->not_ports, &rule->not_port_count, normal);
+		}
+	}
+}
+
+/* `not_mac`: stations and `aa:bb:cc:*` prefixes, normalised and sorted as
+ * `mac` is. */
+static void rule_not_macs(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
+    ncfg_firewall_rule_t *rule)
+{
+	ncfg_words_t words;
+	size_t       i;
+
+	memset(&words, 0, sizeof(words));
+	if (!ncfg_as_words(ctx, assignment->value, &words)) {
+		ncfg_words_free(&words);
+		return;
+	}
+	for (i = 0; i < words.count; i++) {
+		const char *text = words.at[i].text;
+		char        why[NCFG_ERROR_MAX];
+		char        normal[NCFG_STATION_ADDRESS_SIZE];
+
+		if (ncfg_station_is_prefix(text)
+		    ? !ncfg_station_prefix_normalize(text, normal, sizeof(normal), why, sizeof(why))
+		    : !ncfg_station_address_normalize(text, normal, sizeof(normal), why,
+		          sizeof(why))) {
+			ncfg_diag(ctx, words.at[i].span, "%s", why);
+			continue;
+		}
+		if (!ncfg_has_string(rule->not_mac, rule->not_mac_count, normal)) {
+			(void)ncfg_push_string(ctx, &rule->not_mac, &rule->not_mac_count, normal);
+		}
+	}
+	ncfg_words_free(&words);
+}
+
+/* `not_protocol`: the words `protocol` takes, `any` excepted. */
+static void rule_not_protocols(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
+    ncfg_firewall_rule_t *rule)
+{
+	ncfg_words_t words;
+	size_t       i;
+
+	memset(&words, 0, sizeof(words));
+	if (!ncfg_as_words(ctx, assignment->value, &words)) {
+		ncfg_words_free(&words);
+		return;
+	}
+	for (i = 0; i < words.count; i++) {
+		const int protocol = protocol_word(words.at[i].text);
+
+		if (protocol < 0 || protocol == NCFG_FIREWALL_PROTO_ANY) {
+			ncfg_diag(ctx, words.at[i].span,
+			    "`%s` is not a protocol to exclude: one of tcp, udp, sctp, icmp, icmpv6, "
+			    "gre, esp, ah, ipip, sit", words.at[i].text);
+			continue;
+		}
+		if (!ncfg_has_string(rule->not_protocols, rule->not_protocol_count,
+		        words.at[i].text)) {
+			(void)ncfg_push_string(ctx, &rule->not_protocols, &rule->not_protocol_count,
+			    words.at[i].text);
+		}
+	}
+	ncfg_words_free(&words);
+}
+
+/*
+ * The checks 0345 puts on a rule's exclusions, once every key is read. 0 with
+ * the diagnostic said.
+ */
+static int check_exclusions(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
+    ncfg_firewall_rule_t *rule)
+{
+	char *const *lists[2] = { rule->from, rule->to };
+	const size_t counts[2] = { rule->from_count, rule->to_count };
+	char *const *nots[2] = { rule->not_from, rule->not_to };
+	const size_t not_counts[2] = { rule->not_from_count, rule->not_to_count };
+	const char  *keys[2] = { "from", "to" };
+	int          side;
+
+	{
+		const size_t sizes[] = { rule->not_from_count, rule->not_to_count, rule->not_port_count,
+			rule->not_interface_count, rule->not_out_interface_count, rule->not_mac_count,
+			rule->not_icmp_type_count, rule->not_protocol_count };
+		size_t       at;
+
+		for (at = 0; at < sizeof(sizes) / sizeof(sizes[0]); at++) {
+			if (sizes[at] > NCFG_FIREWALL_NOT_MAX) {
+				ncfg_diag(ctx, block->span, "rule `%s` excludes %zu of one kind, and %u is "
+				    "the most: each is a test in every kernel rule it becomes; split it",
+				    rule->name, sizes[at], (unsigned)NCFG_FIREWALL_NOT_MAX);
+				return 0;
+			}
+		}
+	}
+	if (rule->not_port_count && rule->protocol != NCFG_FIREWALL_PROTO_TCP &&
+	    rule->protocol != NCFG_FIREWALL_PROTO_UDP && rule->protocol != NCFG_FIREWALL_PROTO_SCTP) {
+		ncfg_diag(ctx, block->span, "rule `%s` excludes ports with no protocol that has them: "
+		    "add `protocol = \"tcp\"`, `\"udp\"` or `\"sctp\"`", rule->name);
+		return 0;
+	}
+	if (rule->not_protocol_count && rule->protocol != NCFG_FIREWALL_PROTO_ANY) {
+		ncfg_diag(ctx, block->span, "rule `%s` matches one protocol and excludes others: "
+		    "a rule of one protocol is none of the rest already", rule->name);
+		return 0;
+	}
+	/* **An exclusion of a family no address of the rule is** could never
+	 * apply: every packet the rule matches is of the other family. */
+	for (side = 0; side < 2; side++) {
+		size_t at;
+		size_t n;
+
+		if (!counts[side]) {
+			continue;
+		}
+		for (n = 0; n < not_counts[side]; n++) {
+			const int family = address_family(nots[side][n]);
+			int       met = family == 0;
+
+			for (at = 0; !met && at < counts[side]; at++) {
+				const int one = address_family(lists[side][at]);
+
+				met = one == 0 || one == family;
+			}
+			if (!met) {
+				ncfg_diag(ctx, block->span, "rule `%s` excludes `%s` from `%s`, which holds "
+				    "no address of its family: it could never apply", rule->name,
+				    nots[side][n], keys[side]);
+				return 0;
+			}
+		}
+	}
+	order_by_family(rule->not_from, rule->not_from_count);
+	order_by_family(rule->not_to, rule->not_to_count);
+	return 1;
+}
+
 static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int action,
     ncfg_firewall_rule_t *out)
 {
@@ -629,6 +969,7 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 	size_t                  i;
 	/* `icmp_type` as written, read once the protocol is known (0333). */
 	const ncfg_ast_value_t *icmp_written = NULL;
+	const ncfg_ast_value_t *not_icmp_written = NULL;
 
 	memset(&rule, 0, sizeof(rule));
 	rule.action = action;
@@ -671,10 +1012,28 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			rule_addresses(ctx, assignment, &rule.to, &rule.to_count);
 		} else if (strcmp(key, "interface") == 0) {
 			free(rule.interface);
-			rule.interface = ncfg_as_interface_name(ctx, assignment->value);
+			rule.interface = rule_interface(ctx, assignment->value);
 		} else if (strcmp(key, "out_interface") == 0) {
 			free(rule.out_interface);
-			rule.out_interface = ncfg_as_interface_name(ctx, assignment->value);
+			rule.out_interface = rule_interface(ctx, assignment->value);
+		} else if (strcmp(key, "not_from") == 0) {
+			rule_addresses(ctx, assignment, &rule.not_from, &rule.not_from_count);
+		} else if (strcmp(key, "not_to") == 0) {
+			rule_addresses(ctx, assignment, &rule.not_to, &rule.not_to_count);
+		} else if (strcmp(key, "not_port") == 0) {
+			rule_not_ports(ctx, assignment, &rule);
+		} else if (strcmp(key, "not_interface") == 0) {
+			rule_not_interfaces(ctx, assignment, &rule.not_interfaces,
+			    &rule.not_interface_count);
+		} else if (strcmp(key, "not_out_interface") == 0) {
+			rule_not_interfaces(ctx, assignment, &rule.not_out_interfaces,
+			    &rule.not_out_interface_count);
+		} else if (strcmp(key, "not_mac") == 0) {
+			rule_not_macs(ctx, assignment, &rule);
+		} else if (strcmp(key, "not_icmp_type") == 0) {
+			not_icmp_written = assignment->value;
+		} else if (strcmp(key, "not_protocol") == 0) {
+			rule_not_protocols(ctx, assignment, &rule);
 		} else if (strcmp(key, "state") == 0) {
 			rule_states(ctx, assignment, &rule);
 		} else if (strcmp(key, "translated") == 0) {
@@ -709,7 +1068,8 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			ncfg_diag(ctx, assignment->span,
 			    "`%s` is not a firewall rule key: one of protocol, port, from, to, "
 			    "interface, out_interface, state, translated, mac, hours, days, over, log, "
-			    "reset, icmp_type",
+			    "reset, icmp_type, and not_ before from, to, port, interface, "
+			    "out_interface, mac, icmp_type or protocol",
 			    key);
 		}
 	}
@@ -726,10 +1086,30 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			rule_free(&rule);
 			return 0;
 		}
-		if (!resolve_icmp_types(ctx, icmp_written, &rule)) {
+		if (!resolve_icmp_types(ctx, icmp_written, &rule, &rule.icmp_types,
+		        &rule.icmp_type_count)) {
 			rule_free(&rule);
 			return 0;
 		}
+	}
+	if (not_icmp_written) {
+		if (rule.protocol != NCFG_FIREWALL_PROTO_ICMP &&
+		    rule.protocol != NCFG_FIREWALL_PROTO_ICMPV6) {
+			ncfg_diag(ctx, block->span,
+			    "rule `%s` excludes an ICMP type with no ICMP protocol: add `protocol = "
+			    "\"icmp\"` or `\"icmpv6\"`", rule.name);
+			rule_free(&rule);
+			return 0;
+		}
+		if (!resolve_icmp_types(ctx, not_icmp_written, &rule, &rule.not_icmp_types,
+		        &rule.not_icmp_type_count)) {
+			rule_free(&rule);
+			return 0;
+		}
+	}
+	if (!check_exclusions(ctx, block, &rule)) {
+		rule_free(&rule);
+		return 0;
 	}
 	/* **A reset answers a TCP connection and nothing else** (0332): the kernel
 	 * refuses `reject with tcp reset` on a rule that is not tcp's, and a
@@ -998,7 +1378,8 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			/* **Where a packet leaves, in the one chain that has both ends**
 			 * (0302). In `input` nothing leaves, and in `output` the
 			 * interface a packet leaves by is already `interface`. */
-			if (rule.out_interface && strcmp(chain_name, "forward") != 0) {
+			if ((rule.out_interface || rule.not_out_interface_count) &&
+			    strcmp(chain_name, "forward") != 0) {
 				ncfg_diag(ctx, item->as.block.span,
 				    "rule `%s` matches `out_interface` in the %s chain: only a forwarded "
 				    "packet has an interface it arrives on and one it leaves by%s",
@@ -1023,7 +1404,7 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 				continue;
 			}
 			if (strcmp(chain_name, "output") == 0 &&
-			    (rule.mac_count || rule.mac_list_count)) {
+			    (rule.mac_count || rule.mac_list_count || rule.not_mac_count)) {
 				ncfg_diag(ctx, item->as.block.span,
 				    "rule `%s` matches `mac` in the output chain, where a packet "
 				    "this host sends has no sending station to match; match it in "
@@ -1215,10 +1596,23 @@ static void check_slot_references(ncfg_lower_ctx_t *ctx, const ncfg_firewall_t *
 		for (r = 0; r < chains[c]->rule_count; r++) {
 			const ncfg_firewall_rule_t *rule = &chains[c]->rules[r];
 
-			for (a = 0; a < rule->from_count + rule->to_count; a++) {
-				const char *one = a < rule->from_count ? rule->from[a]
-				                                       : rule->to[a - rule->from_count];
+			/* Named, and excluded (0345), on either side. */
+			const size_t named = rule->from_count + rule->to_count;
+			const size_t excluded = rule->not_from_count + rule->not_to_count;
+
+			for (a = 0; a < named + excluded; a++) {
+				const char *one;
 				int         known = 0;
+
+				if (a < rule->from_count) {
+					one = rule->from[a];
+				} else if (a < named) {
+					one = rule->to[a - rule->from_count];
+				} else if (a < named + rule->not_from_count) {
+					one = rule->not_from[a - named];
+				} else {
+					one = rule->not_to[a - named - rule->not_from_count];
+				}
 
 				if (strncmp(one, "@slot:", 6u) != 0) {
 					continue;

@@ -330,6 +330,37 @@ static void print_firewall(const ncfg_observed_t *observed)
 			if (rule->out_interface) {
 				ncfg_out_writef(" out_interface %s", rule->out_interface);
 			}
+			/* What the packet must not be (0345), each list as `not_KEY A,B`. */
+			{
+				struct {
+					const char  *key;
+					char *const *list;
+					size_t       count;
+				} nots[] = {
+					{ "not_protocol", rule->not_protocols, rule->not_protocol_count },
+					{ "not_port", rule->not_ports, rule->not_port_count },
+					{ "not_type", rule->not_icmp_types, rule->not_icmp_type_count },
+					{ "not_from", rule->not_from, rule->not_from_count },
+					{ "not_to", rule->not_to, rule->not_to_count },
+					{ "not_interface", rule->not_interfaces, rule->not_interface_count },
+					{ "not_out_interface", rule->not_out_interfaces,
+					    rule->not_out_interface_count },
+					{ "not_mac", rule->not_mac, rule->not_mac_count },
+				};
+				size_t n;
+				size_t one;
+
+				for (n = 0; n < sizeof(nots) / sizeof(nots[0]); n++) {
+					for (one = 0; one < nots[n].count; one++) {
+						if (one == 0u) {
+							ncfg_out_writef(" %s ", nots[n].key);
+						} else {
+							ncfg_out_writef(",");
+						}
+						ncfg_out_writef("%s", nots[n].list[one]);
+					}
+				}
+			}
 			if (rule->time) {
 				ncfg_schedule_piece_t piece;
 				char                  shown[64];

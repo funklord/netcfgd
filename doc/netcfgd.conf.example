@@ -510,6 +510,15 @@
 #     closed port does, rather than ICMP port-unreachable (0332). For ident
 #     on 113, say, so a mail exchange does not wait for it.
 #   - A port may be a range, as a string: `port = [27015, "6000-6010"]`.
+#   - `interface` and `out_interface` may end in `*` for every link whose
+#     name begins so: `interface = "veth*"` (0345).
+#   - What a packet must NOT be, one list per match (0345): `not_from`,
+#     `not_to`, `not_port`, `not_interface`, `not_out_interface`, `not_mac`,
+#     `not_icmp_type` and `not_protocol`. A packet matching any entry is not
+#     the rule's: `drop "martians" { to = "127.0.0.0/8"; not_interface =
+#     "lo" }` is iptables' `-d 127.0.0.0/8 ! -i lo -j DROP`. An address
+#     excluded from a rule naming no address applies to its own family only,
+#     so `not_from = "10.0.0.5"` leaves IPv6 matched.
 #   - `icmp_type` on an `icmp` or `icmpv6` rule names its message types, by
 #     name or number: `icmp_type = ["nd-neighbor-solicit", 136]` (0333).
 #     The names are the protocol's own -- echo-request is 8 or 128.

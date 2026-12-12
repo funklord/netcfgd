@@ -310,6 +310,74 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 		/* A schedule's UTC pieces, kept as the kernel holds them: the local
 		 * schedule cannot be recovered from them, and the builder takes them
 		 * as they are, so the restored rules digest as these do (10.663). */
+		/* The exclusions (0345): a family's addresses come from that
+		 * family's row, in the order the compiler keeps them -- IPv4 rows
+		 * first -- so the union is the list as written. */
+		for (c = 0; c < one->not_from_count; c++) {
+			if (!add_text(&rule->not_from, &rule->not_from_count, one->not_from[c])) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+		}
+		for (c = 0; c < one->not_to_count; c++) {
+			if (!add_text(&rule->not_to, &rule->not_to_count, one->not_to[c])) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+		}
+		for (c = 0; c < one->not_port_count; c++) {
+			if (!add_text(&rule->not_ports, &rule->not_port_count, one->not_ports[c])) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+		}
+		for (c = 0; c < one->not_interface_count; c++) {
+			if (!add_text(&rule->not_interfaces, &rule->not_interface_count,
+			        one->not_interfaces[c])) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+		}
+		for (c = 0; c < one->not_out_interface_count; c++) {
+			if (!add_text(&rule->not_out_interfaces, &rule->not_out_interface_count,
+			        one->not_out_interfaces[c])) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+		}
+		for (c = 0; c < one->not_mac_count; c++) {
+			if (!add_text(&rule->not_mac, &rule->not_mac_count, one->not_mac[c])) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+		}
+		for (c = 0; c < one->not_protocol_count; c++) {
+			if (!add_text(&rule->not_protocols, &rule->not_protocol_count,
+			        one->not_protocols[c])) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+		}
+		for (c = 0; c < one->not_icmp_type_count; c++) {
+			const int64_t type = strtoll(one->not_icmp_types[c], NULL, 10);
+			size_t        t;
+			int           known = 0;
+
+			for (t = 0; t < rule->not_icmp_type_count; t++) {
+				known = known || rule->not_icmp_types[t] == type;
+			}
+			if (!known) {
+				int64_t *grown = realloc(rule->not_icmp_types,
+				    (rule->not_icmp_type_count + 1u) * sizeof(*rule->not_icmp_types));
+
+				if (!grown) {
+					ncfg_firewall_free(firewall);
+					return NULL;
+				}
+				rule->not_icmp_types = grown;
+				rule->not_icmp_types[rule->not_icmp_type_count++] = type;
+			}
+		}
 		if (!add_text(&rule->from, &rule->from_count, one->from) ||
 		    !add_text(&rule->to, &rule->to_count, one->to) ||
 		    !add_text(&rule->mac, &rule->mac_count, one->mac) ||

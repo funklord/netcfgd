@@ -438,6 +438,64 @@ nft replace rule inet netcfgd input handle "$handle" tcp dport 113 reject commen
 check "a reset swapped for ICMP under the same identity is planned back" \
 	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
 
+# What a packet must not be (0345), and interface patterns. The NAS's own
+# rule, "nothing for 127/8 but on lo", is one `not_interface`; an address
+# exclusion with no address beside it is a kernel rule per family; and what
+# the kernel holds is read back the same, so the plan converges -- and still
+# does once nft has saved the ruleset and loaded it again.
+write_etc <<'CONF'
+firewall {
+	input {
+		policy = "accept"
+		drop "martians" { to = "127.0.0.0/8"; not_interface = "lo" }
+		accept "lan" { interface = "veth*"; not_interface = ["veth9", "vethx*"] }
+		drop "ssh" { protocol = "tcp"; port = 22; not_from = ["10.0.0.5", "fd00::/8"] }
+		accept "high" { protocol = "tcp"; port = "1000-9000"; not_port = [2049, "4045-4049"] }
+		drop "icmp" { protocol = "icmp"; not_icmp_type = ["echo-request", 0] }
+		drop "rest" { not_protocol = ["tcp", "udp"]; not_mac = "aa:bb:cc:*" }
+	}
+	forward {
+		policy = "accept"
+		drop "out" { interface = "br0"; not_out_interface = "wg*" }
+	}
+	output { policy = "accept" }
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "exclusions are applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+cp "$work/listed" "${NCFG_EXCLUSION_LISTING:-/dev/null}" 2>/dev/null || true
+has "the martians rule is nft's own iifname !=" \
+	'ip daddr 127.0.0.0/8 iifname != "lo" counter drop comment "name=martians'
+has "an interface pattern and excluded ones" \
+	'iifname "veth*" iifname != "veth9" iifname != "vethx*" counter accept comment "name=lan'
+has "an excluded IPv4 source in the IPv4 rule" \
+	'tcp dport 22 ip saddr != 10.0.0.5 counter drop comment "name=ssh'
+has "and the excluded IPv6 network in the IPv6 one" \
+	'tcp dport 22 ip6 saddr != fd00::/8 counter drop comment "name=ssh'
+has "an excluded port and range inside a range" \
+	'tcp dport 1000-9000 tcp dport != 2049 tcp dport != 4045-4049 counter accept comment "name=high'
+has "excluded ICMP types" \
+	'icmp type != echo-request icmp type != echo-reply counter drop comment "name=icmp'
+has "excluded protocols and a station prefix" \
+	'meta l4proto != tcp meta l4proto != udp ether saddr & ff:ff:ff:00:00:00 != aa:bb:cc:00:00:00 counter drop comment "name=rest'
+has "an excluded leaving interface pattern" \
+	'iifname "br0" oifname != "wg*" counter drop comment "name=out'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with them" "$(cat "$work/plan")" "nothing to do"
+nft list ruleset > "$work/saved" 2>&1 || true
+nft flush ruleset && nft -f "$work/saved" > "$work/load" 2>&1 || true
+check "nft loads the ruleset it saved" "$(cat "$work/load")" ""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "  and the plan still converges on it" "$(cat "$work/plan")" "nothing to do"
+# The same identity without its exclusion is a difference the reader sees.
+handle=$(nft -a list chain inet netcfgd input | sed -n 's/.*name=martians.*# handle \([0-9]*\).*/\1/p')
+comment=$(nft list chain inet netcfgd input | sed -n 's/.*comment "\(name=martians[^"]*\)".*/\1/p')
+nft replace rule inet netcfgd input handle "$handle" ip daddr 127.0.0.0/8 counter drop comment "\"$comment\""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "an exclusion removed under the same identity is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+
 # A per-source meter (10.885) in a unit nft can print (10.898): 8 in 15 minutes
 # is the same bucket as 32 an hour with a burst of 8, and nft has no word for a
 # 900-second unit -- it printed `8/error`, and a ruleset saved from it would not
@@ -833,6 +891,7 @@ firewall {
 	forward {
 		policy = "drop"
 		accept "to-printers" { to = ["@slot:printers"] }
+		drop "not-printers" { protocol = "tcp"; not_to = ["@slot:printers"] }
 	}
 	output { policy = "accept" }
 }
@@ -841,6 +900,8 @@ CONF
 nft list ruleset > "$work/listed" 2>&1 || true
 check "a rule naming a slot looks each family up in its set" \
 	"$(grep -c 'daddr @slot-printers-[46] counter packets 0 bytes 0 accept comment "name=to-printers' "$work/listed" || true)" "2"
+check "a rule excluding a slot looks each family up inverted (0345)" \
+	"$(grep -c 'daddr != @slot-printers-[46] counter packets 0 bytes 0 drop comment "name=not-printers' "$work/listed" || true)" "2"
 "$ncfg" plan > "$work/plan" 2>&1 || true
 check "and a rule naming a slot is converged" "$(cat "$work/plan")" "nothing to do"
 

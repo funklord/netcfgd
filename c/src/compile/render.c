@@ -1322,6 +1322,41 @@ static const char *firewall_protocol_word(int protocol)
 	}
 }
 
+/* Why `text` is not an interface a rule may match -- a link's name, or the
+ * start of one and a `*` (0345) -- or NULL where it is. */
+static const char *interface_pattern_unusable(const char *text)
+{
+	char         prefix[16];
+	const size_t length = strlen(text);
+
+	if (length > 1u && text[length - 1u] == '*') {
+		if (length - 1u >= sizeof(prefix) - 1u || memchr(text, '*', length - 1u)) {
+			return "a pattern has one `*`, at the end";
+		}
+		memcpy(prefix, text, length - 1u);
+		prefix[length - 1u] = '\0';
+		return ncfg_usable_name(prefix);
+	}
+	return ncfg_usable_name(text);
+}
+
+/* A list of words as `KEY = [...]`, quoted. */
+static void render_words(ncfg_buf_t *body, const char *key, char *const *words, size_t count)
+{
+	ncfg_render_list_t list;
+	size_t             at;
+
+	if (count == 0u) {
+		return;
+	}
+	ncfg_render_list_init(&list);
+	for (at = 0; at < count; at++) {
+		ncfg_render_quote(ncfg_render_list_next(&list), words[at]);
+	}
+	ncfg_render_list_emit(body, "\t\t\t", key, &list, 0);
+	ncfg_render_list_free(&list);
+}
+
 static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *body,
     ncfg_unrenderable_t *missing, const char *chain)
 {
@@ -1339,14 +1374,24 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	 * written: the extreme sweep found it once the example configuration's
 	 * forward chain named one (10.623), for `interface` as much as for the
 	 * new `out_interface`. */
-	if ((rule->interface && ncfg_usable_name(rule->interface)) ||
-	    (rule->out_interface && ncfg_usable_name(rule->out_interface))) {
-		ncfg_render_refuse(missing, "firewall", chain,
-		    "rule `%s` names an interface that is not one: %s",
-		    rule->name ? rule->name : "(unnamed)",
-		    ncfg_usable_name(rule->interface && ncfg_usable_name(rule->interface)
-		                         ? rule->interface : rule->out_interface));
-		return;
+	{
+		const char *why = rule->interface ? interface_pattern_unusable(rule->interface) : NULL;
+
+		if (!why && rule->out_interface) {
+			why = interface_pattern_unusable(rule->out_interface);
+		}
+		for (at = 0; !why && at < rule->not_interface_count; at++) {
+			why = interface_pattern_unusable(rule->not_interfaces[at]);
+		}
+		for (at = 0; !why && at < rule->not_out_interface_count; at++) {
+			why = interface_pattern_unusable(rule->not_out_interfaces[at]);
+		}
+		if (why) {
+			ncfg_render_refuse(missing, "firewall", chain,
+			    "rule `%s` names an interface that is not one: %s",
+			    rule->name ? rule->name : "(unnamed)", why);
+			return;
+		}
 	}
 	/* UTC pieces belong to an undo copy rebuilt from the kernel (10.663),
 	 * whose local schedule is gone: there is nothing to write back as
@@ -1473,6 +1518,40 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 		}
 		ncfg_buf_add_text(body, "]\n");
 	}
+	/* The exclusions (0345), each as its positive key is written. */
+	render_words(body, "not_from", rule->not_from, rule->not_from_count);
+	render_words(body, "not_to", rule->not_to, rule->not_to_count);
+	if (rule->not_port_count) {
+		ncfg_buf_add_text(body, "\t\t\tnot_port = [");
+		for (at = 0; at < rule->not_port_count; at++) {
+			if (strchr(rule->not_ports[at], '-')) {
+				ncfg_buf_addf(body, "%s\"%s\"", at ? ", " : "", rule->not_ports[at]);
+			} else {
+				ncfg_buf_addf(body, "%s%s", at ? ", " : "", rule->not_ports[at]);
+			}
+		}
+		ncfg_buf_add_text(body, "]\n");
+	}
+	render_words(body, "not_interface", rule->not_interfaces, rule->not_interface_count);
+	render_words(body, "not_out_interface", rule->not_out_interfaces,
+	    rule->not_out_interface_count);
+	render_words(body, "not_mac", rule->not_mac, rule->not_mac_count);
+	if (rule->not_icmp_type_count) {
+		ncfg_buf_add_text(body, "\t\t\tnot_icmp_type = [");
+		for (at = 0; at < rule->not_icmp_type_count; at++) {
+			const char *name = ncfg_icmp_type_name(
+			    rule->protocol == NCFG_FIREWALL_PROTO_ICMPV6, rule->not_icmp_types[at]);
+
+			if (name) {
+				ncfg_buf_addf(body, "%s\"%s\"", at ? ", " : "", name);
+			} else {
+				ncfg_buf_addf(body, "%s%lld", at ? ", " : "",
+				    (long long)rule->not_icmp_types[at]);
+			}
+		}
+		ncfg_buf_add_text(body, "]\n");
+	}
+	render_words(body, "not_protocol", rule->not_protocols, rule->not_protocol_count);
 	if (rule->log) {
 		ncfg_buf_add_text(body, "\t\t\tlog = true\n");
 	}

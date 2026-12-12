@@ -606,6 +606,27 @@ typedef struct {
 	uint32_t hour_to;
 	int      has_day;
 	uint8_t  day; /* 0 Sunday to 6 Saturday */
+	/* What the packet must not be (0345), each list in the order the
+	 * builder tests it: the addresses of this kernel rule's family only, and
+	 * slots as `@slot:NAME`; ports as "N" or "LOW-HIGH"; protocols as
+	 * `ncfg_firewall_protocol_t`. An interface pattern, "eth*", is read back
+	 * as written, in these and in `interface` and `out_interface`. */
+	char     not_from[NCFG_FIREWALL_NOT_MAX][64];
+	size_t   not_from_count;
+	char     not_to[NCFG_FIREWALL_NOT_MAX][64];
+	size_t   not_to_count;
+	char     not_ports[NCFG_FIREWALL_NOT_MAX][16];
+	size_t   not_port_count;
+	char     not_interfaces[NCFG_FIREWALL_NOT_MAX][NCFG_NFT_IFNAME_MAX];
+	size_t   not_interface_count;
+	char     not_out_interfaces[NCFG_FIREWALL_NOT_MAX][NCFG_NFT_IFNAME_MAX];
+	size_t   not_out_interface_count;
+	char     not_mac[NCFG_FIREWALL_NOT_MAX][NCFG_STATION_ADDRESS_SIZE];
+	size_t   not_mac_count;
+	uint8_t  not_icmp_types[NCFG_FIREWALL_NOT_MAX];
+	size_t   not_icmp_type_count;
+	int      not_protocols[NCFG_FIREWALL_NOT_MAX];
+	size_t   not_protocol_count;
 } ncfg_nft_kernel_rule_t;
 
 /* "log" for a log rule (0330), else the action's word. */
@@ -633,6 +654,12 @@ void ncfg_nft_kernel_rule_time(const ncfg_nft_kernel_rule_t *rule, char *out, si
  * `ncfg_nft_kernel_rule_t`'s bits, by index. NULL outside each set. */
 const char *ncfg_nft_action_word(int action);
 const char *ncfg_nft_protocol_word(int protocol);
+/* The protocol a word of those names, or -1 (0345). */
+int ncfg_nft_protocol_from_word(const char *word);
+/* An exclusion of a kernel rule as the observation's text (0345): `which` 0
+ * an ICMP type as its number, 1 a protocol as its word. 0 past the list. */
+int ncfg_nft_kernel_rule_exclusion_text(const ncfg_nft_kernel_rule_t *rule, int which,
+    size_t at, char *out, size_t out_size);
 const char *ncfg_nft_state_word(unsigned bit);
 
 /*

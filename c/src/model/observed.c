@@ -1442,7 +1442,32 @@ static const ncfg_field_t observed_firewall_rule_fields[] = {
 	{ .name = "mac", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_firewall_rule_t, mac) },
 	/* Absent where unset (10.663), so every observation written before it
 	 * reads and writes back unchanged. */
-	{ .name = "time", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_firewall_rule_t, time) }
+	{ .name = "time", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_firewall_rule_t, time) },
+	/* The exclusions (0345), each omitted when empty. */
+	{ .name = "not_from", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_from),
+	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_from_count) },
+	{ .name = "not_to", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_to),
+	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_to_count) },
+	{ .name = "not_ports", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_ports),
+	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_port_count) },
+	{ .name = "not_interfaces", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_interfaces),
+	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_interface_count) },
+	{ .name = "not_out_interfaces", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_out_interfaces),
+	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_out_interface_count) },
+	{ .name = "not_mac", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_mac),
+	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_mac_count) },
+	{ .name = "not_icmp_types", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_icmp_types),
+	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_icmp_type_count) },
+	{ .name = "not_protocols", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_protocols),
+	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_protocol_count) }
 };
 static const ncfg_type_t observed_firewall_rule_type =
     TYPE("observed firewall rule", observed_firewall_rule_fields);

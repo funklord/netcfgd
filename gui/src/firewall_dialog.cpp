@@ -114,6 +114,39 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 		}
 		body << QStringLiteral("\t\t\ticmp_type = [%1]").arg(numbers.join(QStringLiteral(", ")));
 	}
+	/* What the packet must not be (0345). */
+	const struct {
+		const char        *key;
+		const QStringList *list;
+	} nots[] = {
+		{ "not_from", &rule.not_from },
+		{ "not_to", &rule.not_to },
+		{ "not_interface", &rule.not_interfaces },
+		{ "not_out_interface", &rule.not_out_interfaces },
+		{ "not_mac", &rule.not_mac },
+		{ "not_protocol", &rule.not_protocols },
+	};
+	for (const auto &one : nots) {
+		if (!one.list->isEmpty()) {
+			body << QStringLiteral("\t\t\t%1 = %2")
+			            .arg(QString::fromLatin1(one.key), quoted_list(*one.list));
+		}
+	}
+	if (!rule.not_ports.isEmpty()) {
+		QStringList each;
+		for (const QString &port : rule.not_ports) {
+			each << (port.contains(QLatin1Char('-')) ? quoted(port) : port);
+		}
+		body << QStringLiteral("\t\t\tnot_port = [%1]").arg(each.join(QStringLiteral(", ")));
+	}
+	if (!rule.not_icmp_types.isEmpty()) {
+		QStringList numbers;
+		for (int type : rule.not_icmp_types) {
+			numbers << QString::number(type);
+		}
+		body << QStringLiteral("\t\t\tnot_icmp_type = [%1]")
+		            .arg(numbers.join(QStringLiteral(", ")));
+	}
 	body << QStringLiteral("\t\t}");
 }
 
@@ -339,6 +372,33 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "A reject of tcp answers with a reset, as a closed port does, rather than an ICMP "
 	    "port-unreachable. Only for reject with protocol tcp."));
 	form->addRow(QString(), reset);
+	/* 0345: what the packet must not be. Each a list, and a packet matching
+	 * any entry of any of them is not the rule's. */
+	const struct {
+		QLineEdit **edit;
+		const char *object;
+		const char *label;
+		const char *hint;
+	} excluding[] = {
+		{ &not_from, "firewall_not_from", "except from", "10.0.0.5, fd00::/8" },
+		{ &not_to, "firewall_not_to", "except to", "127.0.0.0/8" },
+		{ &not_ports, "firewall_not_ports", "except ports", "2049, 4045-4049" },
+		{ &not_interfaces, "firewall_not_interfaces", "except on", "lo, docker*" },
+		{ &not_out_interfaces, "firewall_not_out_interfaces", "except leaving by", "wg*" },
+		{ &not_mac, "firewall_not_mac", "except stations", "aa:bb:cc:*" },
+		{ &not_icmp_types, "firewall_not_icmp_types", "except ICMP types", "5, 13" },
+		{ &not_protocols, "firewall_not_protocols", "except protocols", "tcp, udp" },
+	};
+	for (const auto &one : excluding) {
+		*one.edit = new QLineEdit(this);
+		(*one.edit)->setObjectName(QString::fromLatin1(one.object));
+		(*one.edit)->setPlaceholderText(
+		    QStringLiteral("%1 -- blank for none").arg(QString::fromLatin1(one.hint)));
+		(*one.edit)->setToolTip(QStringLiteral(
+		    "A packet matching any of these is not this rule's. An interface may end in * "
+		    "for every link whose name begins so."));
+		form->addRow(QString::fromLatin1(one.label), *one.edit);
+	}
 	layout->addLayout(form);
 
 	note = new QLabel(this);
@@ -395,6 +455,18 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 			types << QString::number(type);
 		}
 		icmp_types->setText(types.join(QStringLiteral(", ")));
+		not_from->setText(rule.not_from.join(QStringLiteral(", ")));
+		not_to->setText(rule.not_to.join(QStringLiteral(", ")));
+		not_ports->setText(rule.not_ports.join(QStringLiteral(", ")));
+		not_interfaces->setText(rule.not_interfaces.join(QStringLiteral(", ")));
+		not_out_interfaces->setText(rule.not_out_interfaces.join(QStringLiteral(", ")));
+		not_mac->setText(rule.not_mac.join(QStringLiteral(", ")));
+		QStringList not_types;
+		for (int type : rule.not_icmp_types) {
+			not_types << QString::number(type);
+		}
+		not_icmp_types->setText(not_types.join(QStringLiteral(", ")));
+		not_protocols->setText(rule.not_protocols.join(QStringLiteral(", ")));
 	}
 	connect(chain, &QComboBox::currentIndexChanged, this,
 	    &ncfg_firewall_rule_dialog::shape_changed);
@@ -418,8 +490,11 @@ void ncfg_firewall_rule_dialog::shape_changed()
 
 bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 {
-	const QLineEdit *values[] = { name,          ports,    from,  to,   interface,
-	                              out_interface, stations, hours, days };
+	const QLineEdit *values[] = { name,          ports,    from,          to,
+	                              interface,     out_interface, stations, hours,
+	                              days,          not_from, not_to,        not_ports,
+	                              not_interfaces, not_out_interfaces, not_mac,
+	                              not_icmp_types, not_protocols };
 	for (const QLineEdit *value : values) {
 		if (!safe_value(value->text())) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash or a "
@@ -506,6 +581,25 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 			return false;
 		}
 		rule->icmp_types << type;
+	}
+	/* The exclusions as typed: the compiler checks each and names the line
+	 * (0345), so the window keeps no second copy of the rules. */
+	rule->not_from = split_list(not_from->text());
+	rule->not_to = split_list(not_to->text());
+	rule->not_ports = split_list(not_ports->text());
+	rule->not_interfaces = split_list(not_interfaces->text());
+	rule->not_out_interfaces = split_list(not_out_interfaces->text());
+	rule->not_mac = split_list(not_mac->text());
+	rule->not_protocols = split_list(not_protocols->text());
+	for (const QString &text : split_list(not_icmp_types->text())) {
+		bool      number = false;
+		const int type = text.toInt(&number);
+		if (!number || type < 0 || type > 255) {
+			note->setText(QStringLiteral("\"%1\" is not an ICMP type: a number, 0 to 255")
+			                  .arg(text));
+			return false;
+		}
+		rule->not_icmp_types << type;
 	}
 	return true;
 }

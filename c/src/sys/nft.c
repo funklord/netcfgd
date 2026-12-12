@@ -1093,7 +1093,8 @@ static int parse_address(const char *text, nft_address_t *out, char *err, size_t
 }
 
 /* Load an address field, mask it where the prefix is short, compare. */
-static void put_address_match(ncfg_buf_t *list, const nft_address_t *address, int source)
+static void put_address_match(ncfg_buf_t *list, const nft_address_t *address, int source,
+    int negate)
 {
 	uint8_t  mask[16];
 	uint8_t  network[16];
@@ -1117,6 +1118,10 @@ static void put_address_match(ncfg_buf_t *list, const nft_address_t *address, in
 		ncfg_buf_init(&data, 0);
 		ncfg_wire_attr_put_str(&data, NFTA_LOOKUP_SET, set_name);
 		put_be32(&data, NFTA_LOOKUP_SREG, NFT_REG_1);
+		/* `!= @set`, as nft writes it: the lookup inverted (0345). */
+		if (negate) {
+			put_be32(&data, NFTA_LOOKUP_FLAGS, NFT_LOOKUP_F_INV);
+		}
 		put_expression(list, "lookup", &data);
 		ncfg_buf_free(&data);
 		return;
@@ -1131,7 +1136,49 @@ static void put_address_match(ncfg_buf_t *list, const nft_address_t *address, in
 	if (address->prefix < address->length * 8u) {
 		put_mask(list, mask, address->length);
 	}
-	put_cmp(list, NFT_CMP_EQ, network, address->length);
+	put_cmp(list, negate ? NFT_CMP_NEQ : NFT_CMP_EQ, network, address->length);
+}
+
+/*
+ * An interface name or pattern compared with the loaded one (0345): a name
+ * with its terminator, as nft writes `iifname "eth0"`; a pattern, "eth*", as
+ * the bytes before the `*` and no terminator, which is how nft writes
+ * `iifname "eth*"` -- the kernel compares that many bytes and no more.
+ */
+static void put_interface_cmp(ncfg_buf_t *list, uint32_t op, const char *name)
+{
+	const size_t length = strlen(name);
+
+	if (length > 1u && name[length - 1u] == '*') {
+		put_cmp(list, op, name, length - 1u);
+	} else {
+		put_cmp(list, op, name, length + 1u);
+	}
+}
+
+/* A destination port or range from its text, "N" or "LOW-HIGH", compared
+ * with `op` (NFT_RANGE_EQ or _NEQ). The port is loaded by the caller. */
+static void put_port_text(ncfg_buf_t *list, const char *text, int negate)
+{
+	unsigned long low = 0, high = 0;
+
+	if (sscanf(text, "%lu-%lu", &low, &high) == 2) {
+		uint16_t   from_port = htons((uint16_t)low);
+		uint16_t   to_port = htons((uint16_t)high);
+		ncfg_buf_t range;
+
+		ncfg_buf_init(&range, 0);
+		put_be32(&range, NFTA_RANGE_SREG, NFT_REG_1);
+		put_be32(&range, NFTA_RANGE_OP, negate ? NFT_RANGE_NEQ : NFT_RANGE_EQ);
+		put_data(&range, NFTA_RANGE_FROM_DATA, &from_port, sizeof(from_port));
+		put_data(&range, NFTA_RANGE_TO_DATA, &to_port, sizeof(to_port));
+		put_expression(list, "range", &range);
+		ncfg_buf_free(&range);
+	} else {
+		const uint16_t port = htons((uint16_t)strtoul(text, NULL, 10));
+
+		put_cmp(list, negate ? NFT_CMP_NEQ : NFT_CMP_EQ, &port, sizeof(port));
+	}
 }
 
 /* An address's bytes and prefix, as the text the digest and the decoder share:
@@ -1324,6 +1371,38 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	}
 	for (at = 0; at < rule->mac_count; at++) {
 		ncfg_buf_addf(out, "mac %s\n", rule->mac[at]);
+	}
+	/* The exclusions (0345), each only where set, so no digest written before
+	 * them changes; addresses as the decoder prints them. */
+	for (at = 0; at < rule->not_from_count; at++) {
+		char shown[64];
+
+		normal_address(rule->not_from[at], shown, sizeof(shown));
+		ncfg_buf_addf(out, "not_from %s\n", shown);
+	}
+	for (at = 0; at < rule->not_to_count; at++) {
+		char shown[64];
+
+		normal_address(rule->not_to[at], shown, sizeof(shown));
+		ncfg_buf_addf(out, "not_to %s\n", shown);
+	}
+	for (at = 0; at < rule->not_port_count; at++) {
+		ncfg_buf_addf(out, "not_port %s\n", rule->not_ports[at]);
+	}
+	for (at = 0; at < rule->not_interface_count; at++) {
+		ncfg_buf_addf(out, "not_interface %s\n", rule->not_interfaces[at]);
+	}
+	for (at = 0; at < rule->not_out_interface_count; at++) {
+		ncfg_buf_addf(out, "not_out_interface %s\n", rule->not_out_interfaces[at]);
+	}
+	for (at = 0; at < rule->not_mac_count; at++) {
+		ncfg_buf_addf(out, "not_mac %s\n", rule->not_mac[at]);
+	}
+	for (at = 0; at < rule->not_icmp_type_count; at++) {
+		ncfg_buf_addf(out, "not_icmp_type %lld\n", (long long)rule->not_icmp_types[at]);
+	}
+	for (at = 0; at < rule->not_protocol_count; at++) {
+		ncfg_buf_addf(out, "not_protocol %s\n", rule->not_protocols[at]);
 	}
 	/* The schedule as the kernel will hold it, so the digest moves when the
 	 * offset does -- a summer-time change is a firewall the planner sees as
@@ -1655,8 +1734,9 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		family = to.nfproto;
 	}
 	/* An `over` rule with no address names its family itself: the meter's
-	 * key is one family's source address. */
-	if (!family && rule->over) {
+	 * key is one family's source address. So does a rule split by family for
+	 * its exclusions (0345). The caller passes 0 where it did not split. */
+	if (!family && over_family) {
 		family = over_family;
 	}
 
@@ -1704,22 +1784,84 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		ncfg_buf_free(&range);
 	}
 	if (rule->from_count) {
-		put_address_match(&expressions, &from, 1);
+		put_address_match(&expressions, &from, 1, 0);
 	}
 	if (rule->to_count) {
-		put_address_match(&expressions, &to, 0);
+		put_address_match(&expressions, &to, 0, 0);
 	}
 	if (rule->interface) {
 		put_meta(&expressions, strcmp(chain, NCFG_NFT_CHAIN_OUTPUT) == 0 ? NFT_META_OIFNAME
 		                                                              : NFT_META_IIFNAME);
-		put_cmp(&expressions, NFT_CMP_EQ, rule->interface, strlen(rule->interface) + 1u);
+		put_interface_cmp(&expressions, NFT_CMP_EQ, rule->interface);
 	}
 	/* `oifname`, in the forward chain where `interface` was `iifname` (0302).
 	 * The compiler refuses it in the other two chains. */
 	if (rule->out_interface) {
 		put_meta(&expressions, NFT_META_OIFNAME);
-		put_cmp(&expressions, NFT_CMP_EQ, rule->out_interface,
-		    strlen(rule->out_interface) + 1u);
+		put_interface_cmp(&expressions, NFT_CMP_EQ, rule->out_interface);
+	}
+	/*
+	 * **What the packet must not be** (0345), after every positive match:
+	 * each entry its own `!=` test, so a packet matching any of them is not
+	 * the rule's. An address of the other family than this kernel rule's is
+	 * no test here -- a packet of this family never carries it -- and is
+	 * tested in that family's kernel rule, which the expansion makes.
+	 */
+	for (at = 0; at < rule->not_protocol_count; at++) {
+		const int     protocol = ncfg_nft_protocol_from_word(rule->not_protocols[at]);
+		const uint8_t number = protocol_number(protocol);
+
+		put_meta(&expressions, NFT_META_L4PROTO);
+		put_cmp(&expressions, NFT_CMP_NEQ, &number, 1u);
+	}
+	for (at = 0; at < rule->not_port_count; at++) {
+		put_payload(&expressions, NFT_PAYLOAD_TRANSPORT_HEADER, 2u, 2u);
+		put_port_text(&expressions, rule->not_ports[at], 1);
+	}
+	for (at = 0; at < rule->not_icmp_type_count; at++) {
+		const uint8_t type = (uint8_t)rule->not_icmp_types[at];
+
+		put_payload(&expressions, NFT_PAYLOAD_TRANSPORT_HEADER, 0u, 1u);
+		put_cmp(&expressions, NFT_CMP_NEQ, &type, 1u);
+	}
+	{
+		char *const *lists[2] = { rule->not_from, rule->not_to };
+		const size_t counts[2] = { rule->not_from_count, rule->not_to_count };
+		int          side;
+
+		for (side = 0; side < 2; side++) {
+			for (at = 0; at < counts[side]; at++) {
+				const char   *text = lists[side][at];
+				char          slot[NCFG_FIREWALL_SLOT_NAME_MAX + 16u];
+				nft_address_t excluded;
+
+				if (strncmp(text, "@slot:", 6u) == 0) {
+					if (!family) {
+						continue;
+					}
+					(void)snprintf(slot, sizeof(slot), "%s/%c", text,
+					    family == NFPROTO_IPV6 ? '6' : '4');
+					text = slot;
+				}
+				if (!parse_address(text, &excluded, err, err_size)) {
+					ncfg_buf_free(&expressions);
+					return 0;
+				}
+				if (excluded.nfproto != family) {
+					continue;
+				}
+				put_address_match(&expressions, &excluded, side == 0, 1);
+			}
+		}
+	}
+	for (at = 0; at < rule->not_interface_count; at++) {
+		put_meta(&expressions, strcmp(chain, NCFG_NFT_CHAIN_OUTPUT) == 0 ? NFT_META_OIFNAME
+		                                                              : NFT_META_IIFNAME);
+		put_interface_cmp(&expressions, NFT_CMP_NEQ, rule->not_interfaces[at]);
+	}
+	for (at = 0; at < rule->not_out_interface_count; at++) {
+		put_meta(&expressions, NFT_META_OIFNAME);
+		put_interface_cmp(&expressions, NFT_CMP_NEQ, rule->not_out_interfaces[at]);
 	}
 	if (rule->state_count) {
 		uint32_t bits = 0;
@@ -1784,6 +1926,41 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 			put_mask(&expressions, mask, sizeof(mask));
 		}
 		put_cmp(&expressions, NFT_CMP_EQ, mac, sizeof(mac));
+	}
+	/* The stations a packet must not come from (0345), behind the same
+	 * dependency nft puts in front of `ether saddr !=`: the device is
+	 * Ethernet's, written once. */
+	for (at = 0; at < rule->not_mac_count; at++) {
+		uint8_t        mac[6];
+		uint8_t        mask[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+		const uint16_t ether = ARPHRD_ETHER;
+		const int      prefix = ncfg_station_is_prefix(rule->not_mac[at]);
+		unsigned       octet[6] = { 0, 0, 0, 0, 0, 0 };
+		size_t         o;
+
+		if (sscanf(rule->not_mac[at], "%2x:%2x:%2x:%2x:%2x:%2x", &octet[0], &octet[1],
+		        &octet[2], &octet[3], &octet[4], &octet[5]) < (prefix ? 3 : 6)) {
+			ncfg_buf_free(&expressions);
+			ncfg_error_set(err, err_size, "rule `%s/%s` has a station `%s` it cannot read",
+			    chain, rule->name, rule->not_mac[at]);
+			return 0;
+		}
+		for (o = 0; o < 6u; o++) {
+			mac[o] = (uint8_t)octet[o];
+		}
+		if (prefix) {
+			mask[3] = mask[4] = mask[5] = 0;
+			mac[3] = mac[4] = mac[5] = 0;
+		}
+		if (at == 0u && !rule->mac_count) {
+			put_meta(&expressions, NFT_META_IIFTYPE);
+			put_cmp(&expressions, NFT_CMP_EQ, &ether, sizeof(ether));
+		}
+		put_payload(&expressions, NFT_PAYLOAD_LL_HEADER, 6u, 6u);
+		if (prefix) {
+			put_mask(&expressions, mask, sizeof(mask));
+		}
+		put_cmp(&expressions, NFT_CMP_NEQ, mac, sizeof(mac));
 	}
 	if (piece) {
 		put_schedule(&expressions, piece);
@@ -2047,6 +2224,18 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 			    rule->protocol == NCFG_FIREWALL_PROTO_ICMP ? "icmp" : "icmpv6");
 			return 0;
 		}
+	} else if (!rule->from_count && !rule->to_count &&
+	    (rule->not_from_count || rule->not_to_count)) {
+		/* **An exclusion of addresses splits a rule that names none by
+		 * family** (0345): an address test belongs to one family's header,
+		 * so each family gets its kernel rule, with its own exclusions and
+		 * none of the other's. ICMP is one family's. */
+		families = 2u;
+		if (rule->protocol == NCFG_FIREWALL_PROTO_ICMP) {
+			has[1] = 0;
+		} else if (rule->protocol == NCFG_FIREWALL_PROTO_ICMPV6) {
+			has[0] = 0;
+		}
 	}
 	/*
 	 * **An `over` rule is one kernel rule per family as well**, where no
@@ -2058,7 +2247,7 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 		const uint8_t family = fam == 0u ? NFPROTO_IPV4 : NFPROTO_IPV6;
 		const uint32_t set_id = *seq + 1000000u;
 
-		if (rule->over && !has[fam]) {
+		if (!has[fam]) {
 			continue;
 		}
 		if (rule->over) {
@@ -2128,8 +2317,9 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 
 						for (pass = rule->log ? 0 : 1; pass < 2; pass++) {
 							ncfg_buf_init(&attrs, 0);
-							ok = firewall_rule(&attrs, chain, &one, piece, comment, family,
-							    set_id, pass == 0, err, err_size);
+							ok = firewall_rule(&attrs, chain, &one, piece, comment,
+							    families > 1u ? family : 0u, set_id, pass == 0, err,
+							    err_size);
 							if (ok) {
 								*last_acked = *seq;
 								ok = build(transaction, NFT_MSG_NEWRULE,
@@ -2377,13 +2567,13 @@ static void forward_rule(ncfg_buf_t *attrs, const ncfg_forward_rule_t *forward,
 		put_cmp(&expressions, NFT_CMP_EQ, forward->via, strlen(forward->via) + 1u);
 		put_meta(&expressions, NFT_META_NFPROTO);
 		put_cmp(&expressions, NFT_CMP_EQ, &ipv4, 1u);
-		put_address_match(&expressions, &parts->network, 1);
+		put_address_match(&expressions, &parts->network, 1, 0);
 		memset(&host, 0, sizeof(host));
 		host.nfproto = NFPROTO_IPV4;
 		host.length = 4u;
 		host.prefix = 32u;
 		memcpy(host.bytes, parts->to, 4u);
-		put_address_match(&expressions, &host, 0);
+		put_address_match(&expressions, &host, 0, 0);
 	} else {
 		put_meta(&expressions, NFT_META_IIFNAME);
 		put_cmp(&expressions,
@@ -2397,13 +2587,13 @@ static void forward_rule(ncfg_buf_t *attrs, const ncfg_forward_rule_t *forward,
 			memcpy(host.bytes, parts->address, 4u);
 			put_meta(&expressions, NFT_META_NFPROTO);
 			put_cmp(&expressions, NFT_CMP_EQ, &ipv4, 1u);
-			put_address_match(&expressions, &host, 0);
+			put_address_match(&expressions, &host, 0, 0);
 		} else if (parts->has_from) {
 			put_meta(&expressions, NFT_META_NFPROTO);
 			put_cmp(&expressions, NFT_CMP_EQ, &ipv4, 1u);
 		}
 		if (parts->has_from) {
-			put_address_match(&expressions, &parts->from, 1);
+			put_address_match(&expressions, &parts->from, 1, 0);
 		}
 		/* An IPv6 forward says its family, as `dnat ip6 to` makes nft do:
 		 * the translation alone would pass IPv4 by, but the rule should not
@@ -3891,6 +4081,147 @@ static int prefix_of(const uint8_t *mask, size_t length)
 	return ones;
 }
 
+/* An interface compared as nft writes it, back to the text it came from: a
+ * name with its terminator, or a pattern's bytes and none, read as "eth*"
+ * (0345). 0 for bytes that are neither. */
+static int interface_text(const uint8_t *value, size_t length, char *out, size_t out_size)
+{
+	if (length == 0u || length > NCFG_NFT_IFNAME_MAX || out_size < NCFG_NFT_IFNAME_MAX) {
+		return 0;
+	}
+	/* A name, terminated -- netcfgd writes its length and the terminator,
+	 * nft compiling from text pads it to IFNAMSIZ, and both are the name. */
+	if (memchr(value, '\0', length)) {
+		memcpy(out, value, length);
+		return 1;
+	}
+	if (length + 2u > NCFG_NFT_IFNAME_MAX) {
+		return 0;
+	}
+	memcpy(out, value, length);
+	out[length] = '*';
+	out[length + 1u] = '\0';
+	return 1;
+}
+
+/* One more entry for a fixed exclusion list; 0 where it is full. */
+#define NOT_ROOM(count) ((count) < NCFG_FIREWALL_NOT_MAX)
+
+/*
+ * A `!=` test (0345), as the builder writes one: the loaded value against an
+ * excluded one, appended to the list it belongs to. 0 for any other.
+ */
+static int read_not_cmp(reading_t *reading, const uint8_t *value, size_t length,
+    ncfg_nft_kernel_rule_t *out)
+{
+	if (reading->what == LOADED_META) {
+		switch (reading->key) {
+		case NFT_META_L4PROTO: {
+			int protocol;
+
+			if (length != 1u || !NOT_ROOM(out->not_protocol_count)) {
+				return 0;
+			}
+			for (protocol = NCFG_FIREWALL_PROTO_TCP; protocol <= NCFG_FIREWALL_PROTO_SIT;
+			     protocol++) {
+				if (protocol_number(protocol) == value[0]) {
+					out->not_protocols[out->not_protocol_count++] = protocol;
+					return 1;
+				}
+			}
+			return 0;
+		}
+		case NFT_META_IIFNAME:
+		case NFT_META_OIFNAME:
+			if (reading->key == NFT_META_OIFNAME &&
+			    strcmp(out->chain, NCFG_NFT_CHAIN_FORWARD) == 0) {
+				return NOT_ROOM(out->not_out_interface_count) &&
+				    interface_text(value, length,
+				        out->not_out_interfaces[out->not_out_interface_count++],
+				        NCFG_NFT_IFNAME_MAX);
+			}
+			return NOT_ROOM(out->not_interface_count) &&
+			    interface_text(value, length, out->not_interfaces[out->not_interface_count++],
+			        NCFG_NFT_IFNAME_MAX);
+		default:
+			return 0;
+		}
+	}
+	if (reading->what != LOADED_PAYLOAD) {
+		return 0;
+	}
+	if (reading->base == NFT_PAYLOAD_TRANSPORT_HEADER && reading->offset == 2u &&
+	    reading->length == 2u && length == 2u && reading->mask_length == 0u) {
+		uint16_t port;
+
+		if (!NOT_ROOM(out->not_port_count)) {
+			return 0;
+		}
+		memcpy(&port, value, sizeof(port));
+		(void)snprintf(out->not_ports[out->not_port_count++], sizeof(out->not_ports[0]), "%u",
+		    (unsigned)ntohs(port));
+		return 1;
+	}
+	if (reading->base == NFT_PAYLOAD_TRANSPORT_HEADER && reading->offset == 0u &&
+	    reading->length == 1u && length == 1u && reading->mask_length == 0u) {
+		if (!NOT_ROOM(out->not_icmp_type_count)) {
+			return 0;
+		}
+		out->not_icmp_types[out->not_icmp_type_count++] = value[0];
+		return 1;
+	}
+	if (reading->base == NFT_PAYLOAD_NETWORK_HEADER && length == reading->length &&
+	    length >= 1u &&
+	    ((reading->length <= 4u && reading->family == NFPROTO_IPV4 &&
+	    (reading->offset == 12u || reading->offset == 16u)) ||
+	    (reading->length <= 16u && reading->family == NFPROTO_IPV6 &&
+	    (reading->offset == 8u || reading->offset == 24u)))) {
+		const int source = reading->offset == 12u || reading->offset == 8u;
+		int       prefix = (int)(length * 8u);
+		uint8_t   whole[16];
+		size_t   *count = source ? &out->not_from_count : &out->not_to_count;
+		char     *into;
+
+		if (!NOT_ROOM(*count)) {
+			return 0;
+		}
+		if (reading->mask_length) {
+			prefix = prefix_of(reading->mask, reading->mask_length);
+			if (prefix < 0 || reading->mask_length != length) {
+				return 0;
+			}
+		}
+		into = source ? out->not_from[*count] : out->not_to[*count];
+		memset(whole, 0, sizeof(whole));
+		memcpy(whole, value, length);
+		format_address(reading->family, whole, (uint32_t)prefix, into, sizeof(out->not_from[0]));
+		(*count)++;
+		return 1;
+	}
+	if (reading->base == NFT_PAYLOAD_LL_HEADER && reading->offset == 6u &&
+	    reading->length == 6u && length == 6u) {
+		static const uint8_t oui[6] = { 0xff, 0xff, 0xff, 0, 0, 0 };
+		char                *into;
+
+		if (!NOT_ROOM(out->not_mac_count)) {
+			return 0;
+		}
+		into = out->not_mac[out->not_mac_count];
+		if (reading->mask_length == 0u) {
+			(void)snprintf(into, sizeof(out->not_mac[0]), "%02x:%02x:%02x:%02x:%02x:%02x",
+			    value[0], value[1], value[2], value[3], value[4], value[5]);
+		} else if (reading->mask_length == 6u && memcmp(reading->mask, oui, 6u) == 0) {
+			(void)snprintf(into, sizeof(out->not_mac[0]), "%02x:%02x:%02x:*", value[0],
+			    value[1], value[2]);
+		} else {
+			return 0;
+		}
+		out->not_mac_count++;
+		return 1;
+	}
+	return 0;
+}
+
 static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
     ncfg_nft_kernel_rule_t *out, char *err, size_t err_size)
 {
@@ -3939,9 +4270,16 @@ static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
 		out->translated = 1;
 		return 1;
 	}
+	if (op == NFT_CMP_NEQ) {
+		if (read_not_cmp(reading, value, length, out)) {
+			return 1;
+		}
+		ncfg_error_set(err, err_size, "an exclusion netcfgd does not write");
+		return 0;
+	}
 	if (op != NFT_CMP_EQ) {
-		ncfg_error_set(err, err_size, "a comparison other than equality, which netcfgd "
-		    "writes only for a conntrack state");
+		ncfg_error_set(err, err_size, "a comparison other than equality or its negation, "
+		    "which netcfgd does not write");
 		return 0;
 	}
 	if (reading->what == LOADED_META) {
@@ -4003,11 +4341,9 @@ static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
 			    ? out->out_interface
 			    : out->interface;
 
-			if (length == 0u || length > NCFG_NFT_IFNAME_MAX ||
-			    memchr(value, '\0', length) == NULL || into[0]) {
+			if (into[0] || !interface_text(value, length, into, NCFG_NFT_IFNAME_MAX)) {
 				break;
 			}
-			memcpy(into, value, length);
 			return 1;
 		}
 		case NFT_META_TIME_DAY:
@@ -4633,10 +4969,12 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			uint16_t       low;
 			uint16_t       high;
 
+			(void)be32_member(&data, NFTA_RANGE_OP, &op);
 			if (reading.base != NFT_PAYLOAD_TRANSPORT_HEADER || reading.offset != 2u ||
-			    reading.length != 2u || reading.mask_length != 0u || out->has_port ||
-			    out->port_range[0] || !be32_member(&data, NFTA_RANGE_OP, &op) ||
-			    op != NFT_RANGE_EQ ||
+			    reading.length != 2u || reading.mask_length != 0u ||
+			    (op == NFT_RANGE_EQ && (out->has_port || out->port_range[0])) ||
+			    (op == NFT_RANGE_NEQ && !NOT_ROOM(out->not_port_count)) ||
+			    (op != NFT_RANGE_EQ && op != NFT_RANGE_NEQ) ||
 			    !data_value(&data, NFTA_RANGE_FROM_DATA, &from, &from_length) ||
 			    !data_value(&data, NFTA_RANGE_TO_DATA, &to, &to_length) ||
 			    from_length != 2u || to_length != 2u) {
@@ -4653,8 +4991,11 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 				    "write", out->name);
 				return 0;
 			}
-			(void)snprintf(out->port_range, sizeof(out->port_range), "%u-%u", (unsigned)low,
-			    (unsigned)high);
+			/* An excluded range (0345) into its list, the range written into
+			 * the one place a rule has for it. */
+			(void)snprintf(op == NFT_RANGE_NEQ ? out->not_ports[out->not_port_count++]
+			                                   : out->port_range,
+			    sizeof(out->port_range), "%u-%u", (unsigned)low, (unsigned)high);
 			reading.what = LOADED_NONE;
 		} else if (strcmp(name, "range") == 0) {
 			const uint8_t *from = NULL;
@@ -4778,6 +5119,32 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 				return 0;
 			}
 			set[named - 2u] = '\0';
+			{
+				uint32_t flags = 0;
+
+				(void)be32_member(&data, NFTA_LOOKUP_FLAGS, &flags);
+				if (flags & ~(uint32_t)NFT_LOOKUP_F_INV) {
+					ncfg_error_set(err, err_size, "rule `%s` looks up a set in a way netcfgd "
+					    "does not write", out->name);
+					return 0;
+				}
+				if (flags & NFT_LOOKUP_F_INV) {
+					/* `!= @slot` (0345): an excluded slot. */
+					size_t *count = source ? &out->not_from_count : &out->not_to_count;
+
+					if (!NOT_ROOM(*count)) {
+						ncfg_error_set(err, err_size, "rule `%s` excludes more than netcfgd "
+						    "writes", out->name);
+						return 0;
+					}
+					(void)snprintf(source ? out->not_from[*count] : out->not_to[*count],
+					    sizeof(out->not_from[0]), "@slot:%.48s", set + 5);
+					(*count)++;
+					reading.what = LOADED_NONE;
+					reading.mask_length = 0;
+					continue;
+				}
+			}
 			(void)snprintf(source ? out->from : out->to, sizeof(out->from), "@slot:%.48s",
 			    set + 5);
 			reading.what = LOADED_NONE;
@@ -5328,6 +5695,20 @@ const char *ncfg_nft_state_word(unsigned bit)
 
 /* Two optional strings: absent and empty are one answer, which is how the
  * decoder leaves a match it did not see. */
+int ncfg_nft_protocol_from_word(const char *word)
+{
+	int protocol;
+
+	for (protocol = NCFG_FIREWALL_PROTO_ANY; protocol <= NCFG_FIREWALL_PROTO_SIT; protocol++) {
+		const char *one = ncfg_nft_protocol_word(protocol);
+
+		if (word && one && strcmp(one, word) == 0) {
+			return protocol;
+		}
+	}
+	return -1;
+}
+
 void ncfg_nft_kernel_rule_time(const ncfg_nft_kernel_rule_t *rule, char *out, size_t out_size)
 {
 	ncfg_schedule_piece_t piece;
@@ -5347,6 +5728,80 @@ void ncfg_nft_kernel_rule_time(const ncfg_nft_kernel_rule_t *rule, char *out, si
 static int same_text(const char *one, const char *other)
 {
 	return strcmp(one ? one : "", other ? other : "") == 0;
+}
+
+/* A fixed exclusion list against an observed one, entry by entry. */
+static int same_strided(const char *base, size_t stride, size_t count, char *const *list,
+    size_t list_count)
+{
+	size_t at;
+
+	if (count != list_count) {
+		return 0;
+	}
+	for (at = 0; at < count; at++) {
+		if (!same_text(base + at * stride, list[at])) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+int ncfg_nft_kernel_rule_exclusion_text(const ncfg_nft_kernel_rule_t *rule, int which,
+    size_t at, char *out, size_t out_size)
+{
+	if (which == 0 && at < rule->not_icmp_type_count) {
+		(void)snprintf(out, out_size, "%u", (unsigned)rule->not_icmp_types[at]);
+		return 1;
+	}
+	if (which == 1 && at < rule->not_protocol_count &&
+	    ncfg_nft_protocol_word(rule->not_protocols[at])) {
+		(void)snprintf(out, out_size, "%s", ncfg_nft_protocol_word(rule->not_protocols[at]));
+		return 1;
+	}
+	return 0;
+}
+
+static int same_exclusions(const ncfg_nft_kernel_rule_t *expected,
+    const ncfg_observed_firewall_rule_t *observed)
+{
+	size_t at;
+
+	if (!same_strided(expected->not_from[0], sizeof(expected->not_from[0]),
+	        expected->not_from_count, observed->not_from, observed->not_from_count) ||
+	    !same_strided(expected->not_to[0], sizeof(expected->not_to[0]), expected->not_to_count,
+	        observed->not_to, observed->not_to_count) ||
+	    !same_strided(expected->not_ports[0], sizeof(expected->not_ports[0]),
+	        expected->not_port_count, observed->not_ports, observed->not_port_count) ||
+	    !same_strided(expected->not_interfaces[0], sizeof(expected->not_interfaces[0]),
+	        expected->not_interface_count, observed->not_interfaces,
+	        observed->not_interface_count) ||
+	    !same_strided(expected->not_out_interfaces[0], sizeof(expected->not_out_interfaces[0]),
+	        expected->not_out_interface_count, observed->not_out_interfaces,
+	        observed->not_out_interface_count) ||
+	    !same_strided(expected->not_mac[0], sizeof(expected->not_mac[0]),
+	        expected->not_mac_count, observed->not_mac, observed->not_mac_count) ||
+	    expected->not_icmp_type_count != observed->not_icmp_type_count ||
+	    expected->not_protocol_count != observed->not_protocol_count) {
+		return 0;
+	}
+	for (at = 0; at < expected->not_icmp_type_count; at++) {
+		char text[8];
+
+		(void)ncfg_nft_kernel_rule_exclusion_text(expected, 0, at, text, sizeof(text));
+		if (!same_text(text, observed->not_icmp_types[at])) {
+			return 0;
+		}
+	}
+	for (at = 0; at < expected->not_protocol_count; at++) {
+		char text[16];
+
+		if (!ncfg_nft_kernel_rule_exclusion_text(expected, 1, at, text, sizeof(text)) ||
+		    !same_text(text, observed->not_protocols[at])) {
+			return 0;
+		}
+	}
+	return 1;
 }
 
 int ncfg_nft_kernel_rule_matches(const ncfg_nft_kernel_rule_t *expected,
@@ -5376,7 +5831,8 @@ int ncfg_nft_kernel_rule_matches(const ncfg_nft_kernel_rule_t *expected,
 	    (expected->marked != 0) != (observed->marked != 0) ||
 	    (expected->counted != 0) != (observed->packets.has != 0) ||
 	    expected->has_icmp_type != observed->icmp_type.has ||
-	    (expected->has_icmp_type && (int64_t)expected->icmp_type != observed->icmp_type.value)) {
+	    (expected->has_icmp_type && (int64_t)expected->icmp_type != observed->icmp_type.value) ||
+	    !same_exclusions(expected, observed)) {
 		return 0;
 	}
 	{

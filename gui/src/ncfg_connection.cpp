@@ -1887,6 +1887,16 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		for (const QString &type : firewall_list(entry.icmp_types)) {
 			rule.icmp_types << type.toInt();
 		}
+		rule.not_from = firewall_list(entry.not_from);
+		rule.not_to = firewall_list(entry.not_to);
+		rule.not_ports = firewall_list(entry.not_ports);
+		rule.not_interfaces = firewall_list(entry.not_interfaces);
+		rule.not_out_interfaces = firewall_list(entry.not_out_interfaces);
+		rule.not_mac = firewall_list(entry.not_mac);
+		for (const QString &type : firewall_list(entry.not_icmp_types)) {
+			rule.not_icmp_types << type.toInt();
+		}
+		rule.not_protocols = firewall_list(entry.not_protocols);
 		row.rules << rule;
 	}
 	return row;

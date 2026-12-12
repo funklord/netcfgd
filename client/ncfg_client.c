@@ -3319,6 +3319,14 @@ static void firewall_chain_free(ncfg_firewall_chain_entry_t *chain)
 		free(rule->days);
 		free(rule->icmp_types);
 		free(rule->over);
+		free(rule->not_from);
+		free(rule->not_to);
+		free(rule->not_ports);
+		free(rule->not_interfaces);
+		free(rule->not_out_interfaces);
+		free(rule->not_mac);
+		free(rule->not_icmp_types);
+		free(rule->not_protocols);
 	}
 	free(chain->rules);
 	free(chain->policy);
@@ -3500,6 +3508,21 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 		rule->reset = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "reset"), 0);
 		rule->icmp_types = firewall_ports(doc, ncfg_json_member(doc, entry, "icmp_types"));
 		if (!rule->icmp_types) {
+			return 0;
+		}
+		rule->not_from = join_strings(doc, ncfg_json_member(doc, entry, "not_from"));
+		rule->not_to = join_strings(doc, ncfg_json_member(doc, entry, "not_to"));
+		rule->not_ports = join_strings(doc, ncfg_json_member(doc, entry, "not_ports"));
+		rule->not_interfaces = join_strings(doc, ncfg_json_member(doc, entry, "not_interfaces"));
+		rule->not_out_interfaces =
+		    join_strings(doc, ncfg_json_member(doc, entry, "not_out_interfaces"));
+		rule->not_mac = join_strings(doc, ncfg_json_member(doc, entry, "not_mac"));
+		rule->not_icmp_types =
+		    firewall_ports(doc, ncfg_json_member(doc, entry, "not_icmp_types"));
+		rule->not_protocols = join_strings(doc, ncfg_json_member(doc, entry, "not_protocols"));
+		if (!rule->not_from || !rule->not_to || !rule->not_ports || !rule->not_interfaces ||
+		    !rule->not_out_interfaces || !rule->not_mac || !rule->not_icmp_types ||
+		    !rule->not_protocols) {
 			return 0;
 		}
 		if (!rule->name || !rule->action || !rule->protocol || !rule->ports || !rule->from ||

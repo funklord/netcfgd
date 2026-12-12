@@ -1333,6 +1333,106 @@ static void a_reset_reads_back_as_a_reset(void)
 	ncfg_buf_free(&out);
 }
 
+/* The kernel rules one input chain of `rules` becomes, read back; their count. */
+static size_t read_back(ncfg_firewall_rule_t *rules, size_t count, ncfg_nft_kernel_rule_t *out,
+    size_t out_max)
+{
+	ncfg_firewall_t      firewall;
+	ncfg_buf_t           built;
+	ncfg_nft_batch_t     batch;
+	ncfg_wire_messages_t walk;
+	ncfg_wire_message_t  message;
+	char                 err[NCFG_ERROR_MAX];
+	size_t               read = 0;
+
+	memset(&firewall, 0, sizeof(firewall));
+	firewall.input.policy = NCFG_FIREWALL_POLICY_DROP;
+	firewall.input.rules = rules;
+	firewall.input.rule_count = count;
+	ncfg_buf_init(&built, 0);
+	if (!ncfg_nft_build_replace(&built, 1u, 0, NULL, 0, &firewall, &batch, err, sizeof(err))) {
+		printf("    build: %s\n", err);
+		ncfg_buf_free(&built);
+		return 0;
+	}
+	ncfg_wire_messages_start(&walk, built.data, built.length);
+	while (ncfg_wire_messages_next(&walk, &message, NULL, 0) == NCFG_WIRE_OK) {
+		if ((message.header.kind & 0xffu) != NFT_MSG_NEWRULE || read >= out_max) {
+			continue;
+		}
+		if (ncfg_nft_firewall_rule_read(message.payload, message.payload_length, &out[read],
+		        err, sizeof(err))) {
+			read++;
+		} else {
+			printf("    read: %s\n", err);
+		}
+	}
+	ncfg_buf_free(&built);
+	return read;
+}
+
+/* What a packet must not be (0345), written and read back: an address
+ * exclusion with no address beside it splits by family, each kernel rule
+ * testing only its own family's; every other list comes back whole. */
+static void exclusions_are_written_and_read_back(void)
+{
+	char                  *v_from[] = { (char *)"10.0.0.5", (char *)"fd00::/8" };
+	char                  *v_ports[] = { (char *)"2049", (char *)"4045-4049" };
+	char                  *v_ifs[] = { (char *)"lo", (char *)"docker*" };
+	char                  *v_mac[] = { (char *)"aa:bb:cc:*" };
+	char                  *v_protocols[] = { (char *)"udp" };
+	int64_t                v_types[] = { 5 };
+	ncfg_firewall_rule_t   rules[4];
+	ncfg_nft_kernel_rule_t back[8];
+	size_t                 count;
+
+	memset(rules, 0, sizeof(rules));
+	rules[0].name = (char *)"ssh";
+	rules[0].action = NCFG_FIREWALL_ACCEPT;
+	rules[0].protocol = NCFG_FIREWALL_PROTO_TCP;
+	rules[0].not_from = v_from;
+	rules[0].not_from_count = 2u;
+	rules[0].not_ports = v_ports;
+	rules[0].not_port_count = 2u;
+	rules[0].interface = (char *)"eth*";
+	rules[0].not_interfaces = v_ifs;
+	rules[0].not_interface_count = 2u;
+	rules[1].name = (char *)"icmp";
+	rules[1].action = NCFG_FIREWALL_ACCEPT;
+	rules[1].protocol = NCFG_FIREWALL_PROTO_ICMP;
+	rules[1].not_icmp_types = v_types;
+	rules[1].not_icmp_type_count = 1u;
+	rules[2].name = (char *)"rest";
+	rules[2].action = NCFG_FIREWALL_DROP;
+	rules[2].not_protocols = v_protocols;
+	rules[2].not_protocol_count = 1u;
+	rules[2].not_mac = v_mac;
+	rules[2].not_mac_count = 1u;
+	count = read_back(rules, 3u, back, 8u);
+	check(count == 4u, "exclusions: four kernel rules, the address one split by family");
+	if (count != 4u) {
+		return;
+	}
+	check(back[0].not_from_count == 1u && strcmp(back[0].not_from[0], "10.0.0.5") == 0 &&
+	        back[1].not_from_count == 1u && strcmp(back[1].not_from[0], "fd00::/8") == 0,
+	    "  each family's kernel rule tests its own family's address only");
+	check(back[0].not_port_count == 2u && strcmp(back[0].not_ports[0], "2049") == 0 &&
+	        strcmp(back[0].not_ports[1], "4045-4049") == 0,
+	    "  a port and a range excluded read back as written");
+	check(strcmp(back[0].interface, "eth*") == 0 && back[0].not_interface_count == 2u &&
+	        strcmp(back[0].not_interfaces[0], "lo") == 0 &&
+	        strcmp(back[0].not_interfaces[1], "docker*") == 0,
+	    "  an interface pattern and excluded interfaces read back as written");
+	check(back[2].not_icmp_type_count == 1u && back[2].not_icmp_types[0] == 5u,
+	    "  an excluded ICMP type reads back");
+	check(back[3].not_protocol_count == 1u &&
+	        back[3].not_protocols[0] == NCFG_FIREWALL_PROTO_UDP && back[3].not_mac_count == 1u &&
+	        strcmp(back[3].not_mac[0], "aa:bb:cc:*") == 0,
+	    "  an excluded protocol and station prefix read back");
+	check(strcmp(back[0].digest, back[1].digest) == 0,
+	    "  both families' rules carry the written rule's one digest");
+}
+
 /* The comment's digest of a one-rule input chain, at the fixed offset. */
 static void digest_of(ncfg_firewall_rule_t *rule, char *out, size_t out_size)
 {
@@ -2714,6 +2814,7 @@ int main(void)
 	a_logged_rule_is_a_log_then_its_verdict();
 	a_port_range_is_one_kernel_rule();
 	a_reset_reads_back_as_a_reset();
+	exclusions_are_written_and_read_back();
 	icmp_types_are_one_kernel_rule_each();
 	tunnel_protocols_read_back();
 	an_mss_clamp_is_two_rules_an_interface();

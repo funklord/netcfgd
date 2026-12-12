@@ -5067,6 +5067,81 @@ static void clamp_mss_cases(void)
 	ncfg_document_free(document);
 }
 
+/* What a packet must not be (0345), and interface patterns. */
+static void firewall_exclusion_cases(void)
+{
+	ncfg_document_t            *document;
+	const ncfg_firewall_rule_t *rule;
+
+	document = compiles("firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tdrop \"martians\" { to = \"127.0.0.0/8\"; not_interface = \"lo\" }\n"
+	    "\t\taccept \"lan\" { interface = \"eth*\"; not_interface = [\"eth9\", \"ethx*\"] }\n"
+	    "\t\taccept \"ssh\" { protocol = \"tcp\"; port = 22; not_from = [\"fd00::/8\", "
+	    "\"10.0.0.5\", \"10.9.0.0/16\"] }\n"
+	    "\t\taccept \"high\" { protocol = \"tcp\"; port = \"1000-9000\"; "
+	    "not_port = [2049, \"4045-4049\"] }\n"
+	    "\t\taccept \"icmp\" { protocol = \"icmp\"; not_icmp_type = [\"redirect\", 13] }\n"
+	    "\t\tdrop \"other\" { not_protocol = [\"tcp\", \"udp\"]; not_mac = "
+	    "\"AA:BB:CC:*\" }\n\t}\n\tforward {\n\t\tpolicy = \"drop\"\n"
+	    "\t\taccept \"out\" { interface = \"br0\"; not_out_interface = \"wg*\" }\n\t}\n}\n",
+	    "exclusions and interface patterns compile, and render back");
+	check(document && document->firewall && document->firewall->input.rule_count == 6u,
+	    "  six input rules");
+	if (document && document->firewall && document->firewall->input.rule_count == 6u) {
+		rule = &document->firewall->input.rules[0];
+		check(rule->not_interface_count == 1u && strcmp(rule->not_interfaces[0], "lo") == 0,
+		    "  an excluded interface is kept");
+		rule = &document->firewall->input.rules[1];
+		check(rule->interface && strcmp(rule->interface, "eth*") == 0 &&
+		        rule->not_interface_count == 2u,
+		    "  a pattern is kept as written");
+		rule = &document->firewall->input.rules[2];
+		check(rule->not_from_count == 3u && strcmp(rule->not_from[0], "10.0.0.5") == 0 &&
+		        strcmp(rule->not_from[1], "10.9.0.0/16") == 0 &&
+		        strcmp(rule->not_from[2], "fd00::/8") == 0,
+		    "  excluded addresses are kept IPv4 first, each family as written");
+		rule = &document->firewall->input.rules[3];
+		check(rule->not_port_count == 2u && strcmp(rule->not_ports[0], "2049") == 0 &&
+		        strcmp(rule->not_ports[1], "4045-4049") == 0,
+		    "  excluded ports and ranges are kept as text");
+		rule = &document->firewall->input.rules[4];
+		check(rule->not_icmp_type_count == 2u && rule->not_icmp_types[0] == 5 &&
+		        rule->not_icmp_types[1] == 13,
+		    "  excluded ICMP types are numbers");
+		rule = &document->firewall->input.rules[5];
+		check(rule->not_protocol_count == 2u && rule->not_mac_count == 1u &&
+		        strcmp(rule->not_mac[0], "aa:bb:cc:*") == 0,
+		    "  excluded protocols and stations are kept, stations normalised");
+	}
+	ncfg_document_free(document);
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { not_port = 22 }\n\t}\n}\n",
+	    "excludes ports with no protocol", "an excluded port with no protocol is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { protocol = \"tcp\"; not_protocol = \"udp\" }\n\t}\n}\n",
+	    "excludes others", "a protocol and an excluded protocol together are refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { from = \"10.0.0.0/8\"; not_from = \"fd00::1\" }\n\t}\n}\n",
+	    "could never apply", "an exclusion of a family the rule's addresses lack is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { protocol = \"tcp\"; not_icmp_type = 8 }\n\t}\n}\n",
+	    "no ICMP protocol", "an excluded ICMP type on tcp is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { interface = \"e*th*\" }\n\t}\n}\n",
+	    "not an interface pattern", "a `*` short of the end is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { not_out_interface = \"eth0\" }\n\t}\n}\n",
+	    "out_interface", "an excluded leaving interface outside forward is refused");
+	refuses("firewall {\n\toutput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { not_mac = \"aa:bb:cc:dd:ee:ff\" }\n\t}\n}\n",
+	    "output chain", "an excluded station in output is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { not_interface = [\"a1\", \"a2\", \"a3\", \"a4\", \"a5\", "
+	    "\"a6\", \"a7\", \"a8\", \"a9\", \"b1\", \"b2\", \"b3\", \"b4\", \"b5\", \"b6\", "
+	    "\"b7\", \"b8\"] }\n\t}\n}\n",
+	    "is the most", "seventeen exclusions of one kind are refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5116,6 +5191,7 @@ int main(void)
 	clamp_mss_cases();
 	firewall_port_range_cases();
 	firewall_reset_cases();
+	firewall_exclusion_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

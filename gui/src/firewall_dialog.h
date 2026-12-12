@@ -103,6 +103,15 @@ private:
 	QLineEdit *icmp_types;
 	QCheckBox *log;
 	QCheckBox *reset;
+	/* 0345 */
+	QLineEdit *not_from;
+	QLineEdit *not_to;
+	QLineEdit *not_ports;
+	QLineEdit *not_interfaces;
+	QLineEdit *not_out_interfaces;
+	QLineEdit *not_mac;
+	QLineEdit *not_icmp_types;
+	QLineEdit *not_protocols;
 	QLabel      *note;
 	QPushButton *save_button;
 };

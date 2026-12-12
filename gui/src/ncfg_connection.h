@@ -391,6 +391,16 @@ struct ncfg_firewall_rule_row {
 	bool        reset = false;
 	/* ICMP types (0333), as numbers. */
 	QList<int>  icmp_types;
+	/* What the packet must not be (0345), as the document keeps each list:
+	 * ports and ranges as text, ICMP types as numbers, protocols as words. */
+	QStringList not_from;
+	QStringList not_to;
+	QStringList not_ports;
+	QStringList not_interfaces;
+	QStringList not_out_interfaces;
+	QStringList not_mac;
+	QList<int>  not_icmp_types;
+	QStringList not_protocols;
 };
 
 /* One slot (0340), carried so a Save keeps it: the tab has no editor for
