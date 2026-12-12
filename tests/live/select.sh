@@ -614,6 +614,14 @@ check "and the names go where ConnMan sent them, before it goes" \
 	"$(section connman netcfgd 'resolv nameserver 10.0.0.1') $(section connman netcfgd 'resolv nameserver 10.0.0.2') $(section connman netcfgd 'resolv search vibes.se')" "1 1 1"
 check "and back puts ConnMan's file back" \
 	"$(section connman back "resolv link $work/connman/resolv.conf")" "1"
+# A timeout with a revert, off OpenWrt too (10.993): unconfirmed, the switch is
+# undone by `back`; confirmed in time, it stays.
+SEL_OPTIONS=--confirm=2 SEL_WAIT=5 sysv_run unconfirmed openrc netcfgd
+check "--confirm=N: unconfirmed, what ran before is started again" \
+	"$(grep -c '^rc-service networking start$' "$work/unconfirmed.log" || true)" "1"
+SEL_OPTIONS=--confirm=2 SEL_WAIT=5 sysv_run confirmed openrc netcfgd confirm
+check "--confirm=N: confirmed in time, it stays" \
+	"$(grep -c '^rc-service networking start$' "$work/confirmed.log" || true)" "0"
 fi
 
 echo

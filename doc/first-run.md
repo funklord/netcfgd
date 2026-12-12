@@ -25,6 +25,10 @@ ncfg plan                         # says `nothing to do`
 sudo netcfgd_select.sh back       # if you want the old way back, at any time
 ```
 
+Switching by hand, `sudo netcfgd_select.sh netcfgd --keep-up --confirm=120`
+goes back by itself unless `sudo netcfgd_select.sh confirm` comes within two
+minutes.
+
 Look at the first before installing, if you would rather: `ncfg draft` prints
 that configuration and changes nothing, and needs only the program.
 

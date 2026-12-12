@@ -74,7 +74,7 @@ usage: $me [netcfgd|back|networkmanager|networkd|connman|ifupdown|netifd|none|co
   ifupdown        stand the others down and run ifupdown, /etc/network/interfaces
   netifd          stand the others down and run OpenWrt's netifd
   none            unmask everything and start nothing -- what prerm uses
-  confirm         keep a switch made on OpenWrt, inside its window
+  confirm         keep a switch made with --confirm, inside its window
 
   --dry-run       say what would happen and change nothing
   --wait-online=N wait up to N seconds for a default route (default 30)
@@ -84,8 +84,10 @@ usage: $me [netcfgd|back|networkmanager|networkd|connman|ifupdown|netifd|none|co
                   netcfgd.conf that says what the machine runs now
   --stay          keep netcfgd though the network did not come up; otherwise a
                   machine that was online goes back to what it ran before
-  --confirm=N     on OpenWrt, switch back unless confirmed within N
-                  seconds (default 120; 0 makes the switch at once)
+  --confirm=N     switch back unless '$me confirm' comes within N
+                  seconds: on OpenWrt the old manager stays enabled meanwhile
+                  (default 120; 0 makes the switch at once); elsewhere a
+                  switch to netcfgd is made, and undone by 'back'
 USAGE
 }
 
@@ -116,6 +118,9 @@ renamed=
 # on the old manager, since nothing was disabled. Not on the other rc systems,
 # whose machines have a console and whose behaviour is unchanged.
 window=120
+# Set by `--confirm=N`. Elsewhere than OpenWrt a switch to netcfgd is then
+# made whole and undone by `back` unless confirmed in time (10.993).
+confirm_asked=
 # Set while a switch is held: stop and start, but do not disable or enable.
 holding=
 # Where a held switch is recorded: tmpfs, so a reboot forgets it with the rest.
@@ -126,7 +131,7 @@ for argument in "$@"; do
 	--no-wait) patience=0 ;;
 	--stay) stay=yes ;;
 	--keep-up) keep_up=yes ;;
-	--confirm=*) window=${argument#*=} ;;
+	--confirm=*) window=${argument#*=} confirm_asked=yes ;;
 	--wait-online=*) patience=${argument#*=} ;;
 	-h | --help)
 		usage
@@ -1388,6 +1393,33 @@ enabled_manager_other_than() {
 	return 0
 }
 
+# A switch that undoes itself unless `confirm` comes in time: $1 is what to
+# select then. Detached from the operator's session, which is the one most
+# likely to be cut by the switch: HUP ignored, the terminal let go. **It acts
+# only on its own switch's record**, by the token this run writes: a watcher a
+# supersede failed to stop must not wake to a newer switch's record and undo
+# that one instead.
+start_watcher() {
+	case "$0" in
+	/*) self=$0 ;;
+	*) self=$(pwd)/$0 ;;
+	esac
+	token=$$
+	(
+		trap '' HUP
+		sleep "$window"
+		mine=
+		read -r _ _ _ mine < "$pending" 2>/dev/null || true
+		if [ "$mine" = "$token" ]; then
+			rm -f "$pending"
+			command -v logger >/dev/null 2>&1 &&
+				logger -t netcfgd_select "no confirm within ${window}s: back to $1"
+			"$self" "$1" --confirm=0 --no-wait
+		fi
+	) < /dev/null > /dev/null 2>&1 &
+	echo "$1 $target $! $token" > "$pending"
+}
+
 # Make a held switch stick: the old manager disabled, the new one enabled.
 keep_switch() {
 	previous=$1
@@ -1415,8 +1447,13 @@ if [ "$target" = confirm ]; then
 	if [ -n "${watcher:-}" ] && [ -d "/proc/$watcher" ]; then
 		run kill "$watcher" 2>/dev/null || true
 	fi
-	keep_switch "$previous" "$selected"
-	say "$selected is kept; $previous is disabled and stays down at the next boot"
+	if [ "$previous" = back ]; then
+		# Made whole already; only the undoing is called off.
+		say "$selected is kept"
+	else
+		keep_switch "$previous" "$selected"
+		say "$selected is kept; $previous is disabled and stays down at the next boot"
+	fi
 	exit 0
 fi
 # **A new switch supersedes one that waits**, rather than being refused: the
@@ -1607,29 +1644,7 @@ none)
 	bring_up "$target"
 	warn_about_netplan
 	if [ -n "$holding" ]; then
-		case "$0" in
-		/*) self=$0 ;;
-		*) self=$(pwd)/$0 ;;
-		esac
-		# Detached from the operator's session, which is the one most likely
-		# to be cut by the switch: HUP ignored, the terminal let go. **It acts
-		# only on its own switch's record**, by the token this run writes: a
-		# watcher a supersede failed to stop must not wake to a newer switch's
-		# record and undo that one instead.
-		token=$$
-		(
-			trap '' HUP
-			sleep "$window"
-			mine=
-			read -r _ _ _ mine < "$pending" 2>/dev/null || true
-			if [ "$mine" = "$token" ]; then
-				rm -f "$pending"
-				command -v logger >/dev/null 2>&1 &&
-					logger -t netcfgd_select "no confirm within ${window}s: back to $previous"
-				"$self" "$previous" --confirm=0 --no-wait
-			fi
-		) < /dev/null > /dev/null 2>&1 &
-		echo "$previous $target $! $token" > "$pending"
+		start_watcher "$previous"
 		say "$target runs now; $previous is stopped and still enabled"
 		say "  '$me confirm' within ${window}s keeps $target, or $previous comes back"
 	fi
@@ -1649,6 +1664,11 @@ none)
 	fi
 	if [ -n "$settled" ] && confirm_online "$target"; then
 		say "$target is now this machine's network daemon"
+		if [ "$target" = netcfgd ] && [ -n "$confirm_asked" ] && [ "$window" -gt 0 ] &&
+			[ -z "$holding" ] && [ -s "$replaced" ]; then
+			start_watcher back
+			say "  '$me confirm' within ${window}s keeps it, or what ran before comes back"
+		fi
 	else
 		say "$target is selected and its units are running; the network is not up"
 		# A machine that had a network and lost it to this switch is given

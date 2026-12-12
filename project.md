@@ -7079,6 +7079,16 @@ Once in the first run the held connection ended four seconds into the install,
 before the switch; its record went with a file the watch itself removed, so
 nothing says why yet. The rig keeps nc's status and error now.
 
+**A timeout with a revert off OpenWrt too.** `--confirm=N` held a switch only
+under procd, where one manager is enabled at a time and stays so until
+`confirm`. On sysvinit, OpenRC and systemd what a switch to netcfgd replaces is
+a set -- ml350's is ifupdown, ConnMan and a dhcpcd service -- which `back`
+already restores from its record. So there the switch is made whole and a
+detached watcher runs `back` unless `netcfgd_select.sh confirm` comes within N
+seconds; a reboot inside the window comes up on netcfgd, which is the
+difference from OpenWrt's. `select.sh`: unconfirmed, ifupdown is started again;
+confirmed, it is not. Each fails with its half taken out.
+
 ## 10.992 The dialogs fit a phone
 
 **Clear of the bars (10.991), the first dialog opened on the hull phone ran off
