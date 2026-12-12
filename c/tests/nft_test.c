@@ -1529,6 +1529,8 @@ static void the_undo_copy_restores_what_it_read(void)
 	rules[1].source_port_count = 2u;
 	rules[1].not_source_ports = ports;
 	rules[1].not_source_port_count = 1u;
+	/* A connection count on a rule of both families (10.1001). */
+	rules[1].connections_over = 9;
 	rules[2].name = (char *)"icmp";
 	rules[2].action = NCFG_FIREWALL_DROP;
 	rules[2].protocol = NCFG_FIREWALL_PROTO_ICMP;

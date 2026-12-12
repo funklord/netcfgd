@@ -5241,6 +5241,30 @@ static void firewall_limit_cases(void)
 	    "not a rate `limit` takes", "a limit that is no rate is refused, naming its key");
 }
 
+/* Connections per source (10.1001). */
+static void firewall_connections_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\treject \"ssh-conns\" { protocol = \"tcp\"; port = 22; state = \"new\"; "
+	    "connections_over = 4; reset = true }\n\t}\n}\n",
+	    "a connection count compiles, and renders back");
+	check(document && document->firewall && document->firewall->input.rule_count == 1u &&
+	        document->firewall->input.rules[0].connections_over == 4,
+	    "  kept");
+	ncfg_document_free(document);
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\taccept \"x\" { connections_over = 4 }\n\t}\n}\n",
+	    "per-source limit", "a connection count on an accept is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { connections_over = 4; over = \"8/1m\" }\n\t}\n}\n",
+	    "write a rule for each", "a connection count beside `over` is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { connections_over = 0 }\n\t}\n}\n",
+	    "not a count of connections", "a count of none is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5295,6 +5319,7 @@ int main(void)
 	firewall_reject_with_cases();
 	firewall_tcp_flag_cases();
 	firewall_limit_cases();
+	firewall_connections_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

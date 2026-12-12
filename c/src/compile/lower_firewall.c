@@ -980,6 +980,13 @@ static int check_exclusions(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block
 		    "add `protocol = \"tcp\"`, `\"udp\"` or `\"sctp\"`", rule->name);
 		return 0;
 	}
+	/* One meter per rule: `over` and `connections_over` each key a set on
+	 * the source, and two sets in one rule are two rules (10.1001). */
+	if (rule->over && rule->connections_over) {
+		ncfg_diag(ctx, block->span, "rule `%s` counts both `over` and `connections_over`: "
+		    "write a rule for each", rule->name);
+		return 0;
+	}
 	if (rule->limit && rule->limit_over) {
 		ncfg_diag(ctx, block->span, "rule `%s` has both `limit` and `limit_over`: a rule is "
 		    "within its rate or past it, and two rules say both", rule->name);
@@ -1142,6 +1149,17 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			rule_rate(ctx, assignment, &rule.limit);
 		} else if (strcmp(key, "limit_over") == 0) {
 			rule_rate(ctx, assignment, &rule.limit_over);
+		} else if (strcmp(key, "connections_over") == 0) {
+			int64_t count = 0;
+
+			if (ncfg_as_i64(ctx, assignment->value, &count)) {
+				if (count < 1 || count > 65535) {
+					ncfg_diag(ctx, assignment->span, "%lld is not a count of connections: 1 "
+					    "to 65535", (long long)count);
+				} else {
+					rule.connections_over = count;
+				}
+			}
 		} else if (strcmp(key, "log") == 0) {
 			int flag;
 
@@ -1179,6 +1197,7 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			    "`%s` is not a firewall rule key: one of protocol, port, from, to, "
 			    "interface, out_interface, state, translated, mac, hours, days, over, log, "
 			    "reset, reject_with, icmp_type, source_port, tcp_flags, limit, limit_over, "
+			    "connections_over, "
 			    "and not_ before "
 			    "from, to, port, tcp_flags, "
 			    "source_port, interface, out_interface, mac, icmp_type or protocol",
@@ -1512,11 +1531,12 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			 * the source is somebody else -- and only as a reason to stop
 			 * them: an `accept` past a rate would let in exactly what the
 			 * rate is there to keep out. */
-			if (rule.over && (strcmp(chain_name, "output") == 0 ||
+			if ((rule.over || rule.connections_over) && (strcmp(chain_name, "output") == 0 ||
 			    rule.action == NCFG_FIREWALL_ACCEPT)) {
 				ncfg_diag(ctx, item->as.block.span,
-				    "rule `%s` counts `over` %s: it is a per-source limit, for a `drop` "
+				    "rule `%s` counts `%s` %s: it is a per-source limit, for a `drop` "
 				    "or `reject` in `input` or `forward`", rule.name,
+				    rule.over ? "over" : "connections_over",
 				    rule.action == NCFG_FIREWALL_ACCEPT ? "on an accept"
 				                                        : "in the output chain");
 				rule_free(&rule);

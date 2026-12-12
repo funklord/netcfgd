@@ -122,6 +122,7 @@ private:
 	/* 10.1000 */
 	QLineEdit *limit;
 	QLineEdit *limit_over;
+	QLineEdit *connections_over; /* 10.1001 */
 	QLabel      *note;
 	QPushButton *save_button;
 };

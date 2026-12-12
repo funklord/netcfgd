@@ -1711,6 +1711,8 @@ typedef struct {
 	 * (10.1000). */
 	char         *limit;
 	char         *limit_over;
+	/* `ct count over N` per source, 0 where none (10.1001). */
+	int64_t       connections_over;
 } ncfg_observed_firewall_rule_t;
 
 /*

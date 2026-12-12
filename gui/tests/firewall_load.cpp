@@ -156,7 +156,7 @@ static QString dump(const ncfg_firewall_settings &settings)
 				rule.not_out_interfaces.join(QLatin1Char(',')), rule.not_mac.join(QLatin1Char(',')),
 				not_types.join(QLatin1Char(',')), rule.not_protocols.join(QLatin1Char(',')),
 				rule.tcp_flags.join(QLatin1Char(',')), rule.not_tcp_flags.join(QLatin1Char(',')),
-				rule.limit, rule.limit_over }
+				rule.limit, rule.limit_over, QString::number(rule.connections_over) }
 			             .join(QLatin1Char('|'));
 		}
 	}
@@ -180,6 +180,7 @@ static const char every_key[] =
     "not_from = [\"10.0.0.5\"]; not_port = [2223]; source_port = \"1024-65535\"; "
     "not_source_port = 1900; not_interface = [\"eth9\"] }\n"
     "\t\treject \"kids\" { mac = [\"@host_list:kids\", \"aa:bb:cc:*\"]; log = true; "
+    "connections_over = 6; "
     "reject_with = \"admin-prohibited\"; not_mac = [\"aa:bb:cc:dd:ee:ff\"] }\n"
     "\t\tdrop \"ssh-guard\" { protocol = \"tcp\"; port = 22; state = [\"new\"]; over = \"8/15m\"; "
     "tcp_flags = [\"syn\"]; not_tcp_flags = [\"ack\", \"rst\"] }\n"
@@ -266,6 +267,8 @@ int main(int argc, char **argv)
 		    "  and what it excludes, and its source ports");
 		check(loaded.input.rules.at(2).reject_with, QStringLiteral("admin-prohibited"),
 		    "  and a reject's answer (10.998)");
+		check(QString::number(loaded.input.rules.at(2).connections_over), QStringLiteral("6"),
+		    "  and a connection count per source (10.1001)");
 		check(loaded.input.rules.at(3).tcp_flags.join(QLatin1Char(',')) + QLatin1Char('/') +
 		          loaded.input.rules.at(3).not_tcp_flags.join(QLatin1Char(',')),
 		    QStringLiteral("syn/rst,ack"), "  and the TCP flags set and clear (10.999)");

@@ -496,6 +496,34 @@ nft replace rule inet netcfgd input handle "$handle" ip daddr 127.0.0.0/8 counte
 check "an exclusion removed under the same identity is planned back" \
 	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
 
+# Connections per source (10.1001): nft's own `ct count over`, a set per family.
+write_etc <<'CONF'
+firewall {
+	input {
+		policy = "accept"
+		reject "ssh-conns" { protocol = "tcp"; port = 22; state = "new"; connections_over = 4; reset = true }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "a connection count is applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "IPv4 sources counted in their set" '{ ip saddr ct count over 4 } counter reject with tcp reset comment "name=ssh-conns'
+has "and IPv6 sources in theirs" '{ ip6 saddr ct count over 4 } counter reject with tcp reset comment "name=ssh-conns'
+check "  one set and one rule a family" \
+	"$(grep -c 'ct count over 4 } counter packets 0 bytes 0 reject with tcp reset comment "name=ssh-conns' "$work/listed" || true) $(grep -c 'set conn-' "$work/listed" || true)" "2 2"
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with it" "$(cat "$work/plan")" "nothing to do"
+handle=$(nft -a list chain inet netcfgd input | sed -n 's/.*ip saddr ct count.*name=ssh-conns.*# handle \([0-9]*\).*/\1/p')
+set4=$(nft list chain inet netcfgd input | sed -n 's/.*add @\(conn-[0-9a-f]*-4\).*/\1/p')
+comment=$(nft list chain inet netcfgd input | sed -n 's/.*ip saddr ct count.*comment "\(name=ssh-conns[^"]*\)".*/\1/p')
+nft replace rule inet netcfgd input handle "$handle" meta nfproto ipv4 tcp dport 22 ct state new add @"$set4" { ip saddr ct count over 5 } counter reject with tcp reset comment "\"$comment\""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "another count under the same identity is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+
 # A rate for the whole rule (10.1000): within it, and past it beside a log --
 # whose own rate is a `limit` too, so the reader has to tell the two apart.
 write_etc <<'CONF'

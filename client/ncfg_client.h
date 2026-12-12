@@ -1355,6 +1355,8 @@ typedef struct {
 	 * where none (10.1000). */
 	char *limit;
 	char *limit_over;
+	/* `ct count over N` per source, 0 for none (10.1001). */
+	long  connections_over;
 } ncfg_firewall_entry_t;
 
 /* One slot (0340): a set the chain opens for live updates. `timeout` is

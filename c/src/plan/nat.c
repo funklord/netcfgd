@@ -274,6 +274,7 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->reset = one->reset;
 			rule->over = one->over ? strdup(one->over) : NULL;
 			rule->reject_with = one->reject_with ? strdup(one->reject_with) : NULL;
+			rule->connections_over = one->connections_over;
 			/* The rule's rate (10.1000); a log's row carries it too. */
 			if ((one->limit && !(rule->limit = strdup(one->limit))) ||
 			    (one->limit_over && !(rule->limit_over = strdup(one->limit_over)))) {

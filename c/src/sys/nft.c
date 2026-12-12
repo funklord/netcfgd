@@ -306,9 +306,10 @@ static int audit_message(const ncfg_wire_message_t *message, char *err, size_t e
 		    err_size) &&
 		    chain_must_be_ours(&area, NFTA_RULE_CHAIN, err, err_size);
 	case NFT_MSG_NEWSET:
-		/* An `over` rule's meter (10.885) or a slot's set (0340): a set in
-		 * netcfgd's table, named as `over_set_name` or
-		 * `ncfg_nft_slot_set_name` names one, and nothing else. */
+		/* An `over` rule's meter (10.885), a `connections_over` count
+		 * (10.1001) or a slot's set (0340): a set in netcfgd's table, named
+		 * as `over_set_name`, `conn_set_name` or `ncfg_nft_slot_set_name`
+		 * names one, and nothing else. */
 		{
 			char set_name[NCFG_NFT_NAME_MAX];
 
@@ -316,9 +317,11 @@ static int audit_message(const ncfg_wire_message_t *message, char *err, size_t e
 			    !read_name(&area, NFTA_SET_NAME, set_name, sizeof(set_name), err, err_size)) {
 				return 0;
 			}
-			if (strncmp(set_name, "over-", 5) != 0 && strncmp(set_name, "slot-", 5) != 0) {
+			if (strncmp(set_name, "over-", 5) != 0 && strncmp(set_name, "slot-", 5) != 0 &&
+			    strncmp(set_name, "conn-", 5) != 0) {
 				ncfg_error_set(err, err_size,
-				    "a set `%s`, which is neither an `over` meter nor a slot", set_name);
+				    "a set `%s`, which is neither an `over` meter, a connection count nor a "
+				    "slot", set_name);
 				return 0;
 			}
 			return 1;
@@ -1408,6 +1411,10 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	for (at = 0; at < rule->not_protocol_count; at++) {
 		ncfg_buf_addf(out, "not_protocol %s\n", rule->not_protocols[at]);
 	}
+	/* 10.1001, only where set. */
+	if (rule->connections_over) {
+		ncfg_buf_addf(out, "connections_over %lld\n", (long long)rule->connections_over);
+	}
 	/* 10.1000, only where set. */
 	if (rule->limit) {
 		ncfg_buf_addf(out, "limit %s\n", rule->limit);
@@ -1636,6 +1643,76 @@ static void put_over(ncfg_buf_t *expressions, const char *over, uint8_t family,
 	ncfg_buf_free(&data);
 	ncfg_buf_free(&expr);
 	ncfg_buf_free(&limit);
+}
+
+/* The set `connections_over` counts in (10.1001), as `over_set_name` names a
+ * meter's: `conn-`, the digest's first twelve, the family. */
+static void conn_set_name(const char *comment, uint8_t family, char *out, size_t out_size)
+{
+	const char *digest = comment ? strstr(comment, "sha256=") : NULL;
+
+	(void)snprintf(out, out_size, "conn-%.12s-%c", digest ? digest + 7 : "unknown",
+	    family == NFPROTO_IPV6 ? '6' : '4');
+}
+
+/* The set itself, as nft makes one for `add @SET { ip saddr ct count over N }`:
+ * dynamic, no timeout -- an entry stays while its source has connections --
+ * and nft's default bound on the sources it holds (10.1001). */
+static int conn_set_message(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *last_acked,
+    const char *set_name, uint32_t set_id, uint8_t family, char *err, size_t err_size)
+{
+	ncfg_buf_t attrs;
+	ncfg_buf_t desc;
+	int        ok;
+
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put_str(&attrs, NFTA_SET_TABLE, NCFG_NFT_TABLE);
+	ncfg_wire_attr_put_str(&attrs, NFTA_SET_NAME, set_name);
+	put_be32(&attrs, NFTA_SET_FLAGS, NFT_SET_EVAL);
+	put_be32(&attrs, NFTA_SET_KEY_TYPE, family == NFPROTO_IPV6 ? 8u : 7u);
+	put_be32(&attrs, NFTA_SET_KEY_LEN, family == NFPROTO_IPV6 ? 16u : 4u);
+	put_be32(&attrs, NFTA_SET_ID, set_id);
+	ncfg_buf_init(&desc, 0);
+	put_be32(&desc, NFTA_SET_DESC_SIZE, 65535u);
+	ncfg_wire_attr_put_nested(&attrs, NFTA_SET_DESC, &desc);
+	ncfg_buf_free(&desc);
+	*last_acked = *seq;
+	ok = build(transaction, NFT_MSG_NEWSET, (uint16_t)(NLM_F_ACK | NLM_F_CREATE), (*seq)++,
+	    NFPROTO_INET, &attrs, err, err_size);
+	ncfg_buf_free(&attrs);
+	return ok;
+}
+
+/* `add @SET { ip saddr ct count over N }`: the source into register 1 and a
+ * `dynset` adding it with a `connlimit` that matches past N (10.1001). */
+static void put_connections(ncfg_buf_t *expressions, int64_t count, uint8_t family,
+    const char *set_name, uint32_t set_id)
+{
+	ncfg_buf_t data;
+	ncfg_buf_t connlimit;
+	ncfg_buf_t expr;
+
+	if (family == NFPROTO_IPV6) {
+		put_payload(expressions, NFT_PAYLOAD_NETWORK_HEADER, 8u, 16u);
+	} else {
+		put_payload(expressions, NFT_PAYLOAD_NETWORK_HEADER, 12u, 4u);
+	}
+	ncfg_buf_init(&connlimit, 0);
+	put_be32(&connlimit, NFTA_CONNLIMIT_COUNT, (uint32_t)count);
+	put_be32(&connlimit, NFTA_CONNLIMIT_FLAGS, NFT_CONNLIMIT_F_INV);
+	ncfg_buf_init(&expr, 0);
+	ncfg_wire_attr_put_str(&expr, NFTA_EXPR_NAME, "connlimit");
+	ncfg_wire_attr_put_nested(&expr, NFTA_EXPR_DATA, &connlimit);
+	ncfg_buf_init(&data, 0);
+	ncfg_wire_attr_put_str(&data, NFTA_DYNSET_SET_NAME, set_name);
+	put_be32(&data, NFTA_DYNSET_SET_ID, set_id);
+	put_be32(&data, NFTA_DYNSET_OP, NFT_DYNSET_OP_ADD);
+	put_be32(&data, NFTA_DYNSET_SREG_KEY, NFT_REG_1);
+	ncfg_wire_attr_put_nested(&data, NFTA_DYNSET_EXPR, &expr);
+	put_expression(expressions, "dynset", &data);
+	ncfg_buf_free(&data);
+	ncfg_buf_free(&expr);
+	ncfg_buf_free(&connlimit);
 }
 
 /* The meter itself, in the transaction before the first rule using it. */
@@ -2046,6 +2123,12 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 	 * rule matches the bit in place of the meter and clears it again, so
 	 * nothing after netcfgd's chain sees it.
 	 */
+	if (rule->connections_over) {
+		char set_name[NCFG_NFT_NAME_MAX];
+
+		conn_set_name(comment, family, set_name, sizeof(set_name));
+		put_connections(&expressions, rule->connections_over, family, set_name, over_set_id);
+	}
 	if (rule->over && rule->log && !as_log) {
 		put_mark_test(&expressions);
 		put_mark_set(&expressions, 0u);
@@ -2272,8 +2355,9 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 		return 0;
 	}
 	/* Which families an `over` rule counts in: those its addresses name, or
-	 * both where it names none. */
-	if (rule->over) {
+	 * both where it names none. `connections_over` keys its set the same way
+	 * (10.1001). */
+	if (rule->over || rule->connections_over) {
 		char *const *named = rule->from_count ? rule->from : rule->to;
 		const size_t named_count = rule->from_count ? rule->from_count : rule->to_count;
 		nft_address_t one_address;
@@ -2336,6 +2420,14 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 			        rule->over, err, err_size)) {
 				return 0;
 			}
+		} else if (rule->connections_over) {
+			char set_name[NCFG_NFT_NAME_MAX];
+
+			conn_set_name(comment, family, set_name, sizeof(set_name));
+			if (!conn_set_message(transaction, seq, last_acked, set_name, set_id, family, err,
+			        err_size)) {
+				return 0;
+			}
 		}
 		for (p = 0; p < ports; p++) {
 			for (f = 0; f < froms; f++) {
@@ -2386,7 +2478,7 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 						}
 						/* A family the meter is not for: an address of the
 						 * other family is a rule the other set counts. */
-						if (rule->over &&
+						if ((rule->over || rule->connections_over) &&
 						    ((one.from_count && parse_address(one.from[0], &a, NULL, 0) &&
 						    a.nfproto != family) ||
 						    (one.to_count && parse_address(one.to[0], &b, NULL, 0) &&
@@ -4040,6 +4132,42 @@ static int be64_member(const ncfg_wire_attrs_t *area, uint16_t kind, uint64_t *o
  * loaded just before it, an update with one `limit` that counts packets and
  * matches over its rate -- exactly `put_over`'s shape, and nothing else.
  */
+/* `add @SET { ip saddr ct count over N }` exactly as `put_connections` writes
+ * it, into `connections_over` (10.1001). 0 for any other dynset. */
+static int read_connections(const reading_t *reading, const ncfg_wire_attrs_t *data,
+    ncfg_nft_kernel_rule_t *out)
+{
+	ncfg_wire_attr_t  nest;
+	ncfg_wire_attrs_t one;
+	ncfg_wire_attr_t  limit_data;
+	ncfg_wire_attrs_t limit;
+	char              name[16];
+	uint32_t          op = 0, count = 0, flags = 0;
+
+	if (out->connections_over || reading->what != LOADED_PAYLOAD ||
+	    reading->base != NFT_PAYLOAD_NETWORK_HEADER ||
+	    !((reading->offset == 12u && reading->length == 4u) ||
+	    (reading->offset == 8u && reading->length == 16u)) ||
+	    !be32_member(data, NFTA_DYNSET_OP, &op) || op != NFT_DYNSET_OP_ADD ||
+	    ncfg_wire_attrs_find(data, NFTA_DYNSET_EXPR, &nest, NULL, 0) != NCFG_WIRE_OK) {
+		return 0;
+	}
+	ncfg_wire_attrs_start(&one, nest.value, nest.length);
+	if (!read_name(&one, NFTA_EXPR_NAME, name, sizeof(name), NULL, 0) ||
+	    strcmp(name, "connlimit") != 0 ||
+	    ncfg_wire_attrs_find(&one, NFTA_EXPR_DATA, &limit_data, NULL, 0) != NCFG_WIRE_OK) {
+		return 0;
+	}
+	ncfg_wire_attrs_start(&limit, limit_data.value, limit_data.length);
+	if (!be32_member(&limit, NFTA_CONNLIMIT_COUNT, &count) || count == 0u ||
+	    count > 65535u || !be32_member(&limit, NFTA_CONNLIMIT_FLAGS, &flags) ||
+	    flags != NFT_CONNLIMIT_F_INV) {
+		return 0;
+	}
+	out->connections_over = count;
+	return 1;
+}
+
 static int read_over(const reading_t *reading, const ncfg_wire_attrs_t *data,
     ncfg_nft_kernel_rule_t *out)
 {
@@ -5444,6 +5572,9 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			out->counted = 1;
 			(void)be64_member(&data, NFTA_COUNTER_PACKETS, &out->packets);
 			(void)be64_member(&data, NFTA_COUNTER_BYTES, &out->bytes);
+		} else if (strcmp(name, "dynset") == 0 && read_connections(&reading, &data, out)) {
+			/* `connections_over` (10.1001), read before `over`'s meter. */
+			reading.what = LOADED_NONE;
 		} else if (strcmp(name, "dynset") == 0) {
 			if (out->over[0] || mark_tested || !read_over(&reading, &data, out)) {
 				ncfg_error_set(err, err_size, "rule `%s` has a `dynset` netcfgd does not "
@@ -6033,6 +6164,7 @@ static int same_exclusions(const ncfg_nft_kernel_rule_t *expected,
 	    !same_text(expected->source_port, observed->source_port) ||
 	    !same_text(expected->reject_with, observed->reject_with) ||
 	    !same_tcp_flags(expected, observed) ||
+	    (int64_t)expected->connections_over != observed->connections_over ||
 	    !same_text(expected->limit_over ? "" : expected->limit, observed->limit) ||
 	    !same_text(expected->limit_over ? expected->limit : "", observed->limit_over) ||
 	    expected->not_icmp_type_count != observed->not_icmp_type_count ||

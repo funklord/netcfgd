@@ -104,6 +104,9 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 	if (!rule.limit.isEmpty()) {
 		body << QStringLiteral("\t\t\tlimit = %1").arg(quoted(rule.limit));
 	}
+	if (rule.connections_over > 0) {
+		body << QStringLiteral("\t\t\tconnections_over = %1").arg(rule.connections_over);
+	}
 	if (!rule.limit_over.isEmpty()) {
 		body << QStringLiteral("\t\t\tlimit_over = %1").arg(quoted(rule.limit_over));
 	}
@@ -394,6 +397,14 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "Match only past this rate, every source together: a drop of 100/1s keeps a flood "
 	    "to a hundred a second."));
 	form->addRow(QStringLiteral("only past, in all"), limit_over);
+	/* 10.1001: open connections per source, on a drop or a reject. */
+	connections_over = new QLineEdit(this);
+	connections_over->setObjectName(QStringLiteral("firewall_connections_over"));
+	connections_over->setPlaceholderText(QStringLiteral("4 -- blank for any number"));
+	connections_over->setToolTip(QStringLiteral(
+	    "Match a source address only while it has more than this many connections open: a "
+	    "reject of 4 on ssh lets each address hold four."));
+	form->addRow(QStringLiteral("only past connections"), connections_over);
 	/* 0330: rated to ten a minute in the kernel; beside `over` too, the
 	 * meter counted once (0338). */
 	log = new QCheckBox(QStringLiteral("write matches to the kernel log"), this);
@@ -502,6 +513,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		translated->setChecked(rule.translated);
 		over->setText(rule.over);
 		limit->setText(rule.limit);
+		connections_over->setText(rule.connections_over > 0
+		                              ? QString::number(rule.connections_over) : QString());
 		limit_over->setText(rule.limit_over);
 		log->setChecked(rule.log);
 		reset->setChecked(rule.reset);
@@ -633,6 +646,15 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->translated = translated->isChecked();
 	rule->over = over->text().trimmed();
 	rule->limit = limit->text().trimmed();
+	if (!connections_over->text().trimmed().isEmpty()) {
+		bool number = false;
+		rule->connections_over = connections_over->text().trimmed().toInt(&number);
+		if (!number || rule->connections_over < 1 || rule->connections_over > 65535) {
+			note->setText(QStringLiteral("\"%1\" is not a count of connections: 1 to 65535")
+			                  .arg(connections_over->text().trimmed()));
+			return false;
+		}
+	}
 	rule->limit_over = limit_over->text().trimmed();
 	rule->log = log->isChecked();
 	rule->reset = reset->isChecked();

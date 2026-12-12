@@ -7036,6 +7036,31 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1001 A rule may count a source's open connections {#firewall-connections}
+
+Status:  settled 2026-12-12
+Decides: firewall-connections
+
+The sixth of the holder's "complete, not cherrypicked" (10.996): 10.895 lists
+connection counts (`ct count`) as absent. `connections_over = N` makes a
+`drop` or `reject` match a source address while it has more than N
+connections open -- iptables' `connlimit`, nftables' `add @SET { ip saddr ct
+count over N }`. Measured from nft itself before writing a byte: a set with
+`flags dynamic` and no timeout (an entry stays while its source has
+connections), the `dynset` op `add` rather than `over`'s `update`, a
+`connlimit` with the inverted flag.
+
+It keys a set on the source as `over` does, so it follows `over`'s rules:
+one set per family where no address picked one, refused on an `accept` and
+in `output`, and not beside `over` in one rule -- two meters are two rules.
+The sets are named `conn-` and the digest's first twelve, and the write
+guard that lets netcfgd make only its own sets now names them too.
+
+Tests: lower_test (kept, three refusals), the undo-copy test (a count on a
+rule of both families), tests/live/firewall.sh (a set and a rule per family
+as nft prints them, converged, another count under the same identity planned
+back -- which fails with the count's comparison removed), firewall_load.
+
 ## 10.1000 A rule may have a rate of its own, every source together {#firewall-limit}
 
 Status:  settled 2026-12-12

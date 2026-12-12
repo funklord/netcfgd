@@ -509,6 +509,9 @@
 #   - `reset = true` on a `reject` of tcp answers with a TCP reset, as a
 #     closed port does, rather than ICMP port-unreachable (0332). For ident
 #     on 113, say, so a mail exchange does not wait for it.
+#   - `connections_over = 4` makes a `drop` or `reject` match a source
+#     address only while it has more than four connections open, counted
+#     per source as `over` counts packets (10.1001). Not beside `over`.
 #   - `limit = "10/1s"` matches while the rule, every source together, is
 #     within that rate; `limit_over = "100/1m"` matches past it. A count and
 #     a duration as `over` takes them, the count also the burst (10.1000).

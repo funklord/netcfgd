@@ -1603,6 +1603,10 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	if (rule->limit) {
 		ncfg_buf_addf(body, "\t\t\tlimit = \"%s\"\n", rule->limit);
 	}
+	if (rule->connections_over > 0) {
+		ncfg_buf_addf(body, "\t\t\tconnections_over = %lld\n",
+		    (long long)rule->connections_over);
+	}
 	if (rule->limit_over) {
 		ncfg_buf_addf(body, "\t\t\tlimit_over = \"%s\"\n", rule->limit_over);
 	}

@@ -3007,7 +3007,10 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	/* Both absent where unset (10.1000). */
 	{ .name = "limit", .kind = NCFG_F_STR, .offset = offsetof(ncfg_firewall_rule_t, limit) },
 	{ .name = "limit_over", .kind = NCFG_F_STR,
-	    .offset = offsetof(ncfg_firewall_rule_t, limit_over) }
+	    .offset = offsetof(ncfg_firewall_rule_t, limit_over) },
+	/* Absent where 0 (10.1001). */
+	{ .name = "connections_over", .kind = NCFG_F_INT, R_U16, .flags = NCFG_FF_OMIT_ZERO,
+	    .offset = offsetof(ncfg_firewall_rule_t, connections_over) }
 };
 static const ncfg_type_t firewall_rule_type = TYPE("firewall rule", firewall_rule_fields);
 

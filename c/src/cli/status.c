@@ -324,6 +324,9 @@ static void print_firewall(const ncfg_observed_t *observed)
 			if (rule->limit) {
 				ncfg_out_writef(" limit %s", rule->limit);
 			}
+			if (rule->connections_over) {
+				ncfg_out_writef(" connections_over %lld", (long long)rule->connections_over);
+			}
 			if (rule->limit_over) {
 				ncfg_out_writef(" limit_over %s", rule->limit_over);
 			}

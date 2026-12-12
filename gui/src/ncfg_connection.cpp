@@ -1903,6 +1903,7 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.tcp_flags = firewall_list(entry.tcp_flags);
 		rule.not_tcp_flags = firewall_list(entry.not_tcp_flags);
 		rule.limit = from_c(entry.limit);
+		rule.connections_over = (int)entry.connections_over;
 		rule.limit_over = from_c(entry.limit_over);
 		row.rules << rule;
 	}

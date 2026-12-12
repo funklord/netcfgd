@@ -642,6 +642,8 @@ typedef struct ncfg_nft_kernel_rule {
 	 * matches past the rate rather than within it (10.1000). */
 	char     limit[48];
 	int      limit_over;
+	/* `ct count over N` per source, or 0 (10.1001). */
+	uint32_t connections_over;
 } ncfg_nft_kernel_rule_t;
 
 /* A kernel rule's TCP flags as the observation's words, "syn,ack" for the set

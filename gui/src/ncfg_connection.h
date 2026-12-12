@@ -412,6 +412,8 @@ struct ncfg_firewall_rule_row {
 	/* A rate for the whole rule, within or past it (10.1000). */
 	QString     limit;
 	QString     limit_over;
+	/* `ct count over N` per source, 0 for none (10.1001). */
+	int         connections_over = 0;
 };
 
 /* One slot (0340), carried so a Save keeps it: the tab has no editor for

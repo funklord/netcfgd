@@ -2992,6 +2992,13 @@ typedef struct {
 	 */
 	char    *limit;
 	char    *limit_over;
+	/*
+	 * `connections_over = N` (10.1001): the rule matches a source address
+	 * that has more than N connections open -- nftables' `ct count over N`
+	 * in a set keyed on the source, as `over` keys its meter. 0 for none,
+	 * and omitted then.
+	 */
+	int64_t  connections_over;
 } ncfg_firewall_rule_t;
 
 /* The word for an ICMPX code a reject may answer with (10.998), or NULL; and
