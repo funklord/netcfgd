@@ -51,6 +51,40 @@ check "the right one: names resolve" "$(names)" 192.0.2.1
 waitfor 'ncfg plan 2>/dev/null | grep -qx "nothing to do"' 30
 check "the right one: nothing left to do, and nothing to warn of" "$(ncfg plan 2>/dev/null)" "nothing to do"
 
+# Daily use on the wifi, which is where the holder's laptop kept losing its
+# connection (project.md 10.995): one TCP connection held to the access point's
+# side, a line a second; a name every second; a scan every 15 s, as the tray
+# asks; three minutes, through renewals of a 2-minute lease. Nothing may drop.
+ip netns exec air sh -c 'nc -lk 192.0.2.1 9 | while read -r l; do echo "$(date +%s) $l"; done > /tmp/wheld' &
+sleep 1
+: > /tmp/wdns
+(
+	n=0
+	while [ "$n" -lt 185 ]; do n=$((n + 1)); echo "line $n"; sleep 1; done |
+		nc -N 192.0.2.1 9 2> /tmp/wheld.err
+	echo "$?" > /tmp/wheld.rc
+) &
+held=$!
+(
+	n=0
+	while [ "$n" -lt 180 ]; do
+		timeout 3 getent hosts example.net > /dev/null || echo "$(date +%s)" >> /tmp/wdns
+		sleep 1
+		n=$((n + 1))
+	done
+) &
+names_watch=$!
+n=0
+while [ "$n" -lt 12 ]; do timeout 20 ncfg wifi scan > /dev/null 2>&1; sleep 15; n=$((n + 1)); done
+wait "$held" "$names_watch"
+pkill -f 'nc -lk 192.0.2.1 9'
+gap=$(awk 'NR > 1 && $1 - p > m { m = $1 - p } { p = $1 } END { print m + 0 }' /tmp/wheld)
+check "daily use on the wifi: a held connection through scans and renewals" \
+	"$(cat /tmp/wheld.rc) $([ "$(wc -l < /tmp/wheld)" -ge 175 ] && echo whole) $([ "$gap" -le 3 ] && echo steady)" \
+	"0 whole steady"
+check "  and names all the while" "$(wc -l < /tmp/wdns)" 0
+cp /tmp/wheld /tmp/wdns "$v/" 2> /dev/null
+
 # The DHCP client killed outright, which nothing but looking for it tells of:
 # without another the laptop is off the network when the lease runs out (10.971).
 pkill -9 -x dhcpcd
@@ -69,13 +103,15 @@ check "a supplicant that died is started again, and joins" "$(reaches) $(names) 
 
 # Somebody with no rights but those given them, as the guide has it: refused in
 # words, let in without netcfgd starting again, and out again as soon (10.972).
-useradd -m -s /bin/sh ann && usermod -aG netcfgd ann
+# Since 10.994 the netcfgd group holds view and laptop by default, so being put
+# in it is the whole of being given the right.
+useradd -m -s /bin/sh ann
 ann() { su - ann -c "$1" 2>&1; }
-check "a user with no right is told so, and how to get it" \
-	"$(ann 'ncfg wifi status' | grep -c 'may not look.*ncfg control set --laptop')" 1
-ncfg control set --laptop group:netcfgd > /dev/null
+check "a user outside the netcfgd group is told so, and how to get in" \
+	"$(ann 'ncfg wifi status' | grep -c 'may not look.*usermod -aG netcfgd')" 1
+usermod -aG netcfgd ann
 waitfor "ann 'ncfg wifi status' | grep -q COMPLETED" 20
-check "given it, they are let in" "$(ann 'ncfg wifi status' | grep -c COMPLETED)" 1
+check "put in it, they are let in, with nothing else set" "$(ann 'ncfg wifi status' | grep -c COMPLETED)" 1
 check "  and see the other network too" "$(ann 'ncfg wifi scan' | grep -c ' Cafe')" 1
 expect /payload/add.exp Cafe "flat black" ann > "$v/cafe.log" 2>&1
 check "they add it, with a passphrase that is wrong" "$?" 0
@@ -129,7 +165,7 @@ check "  and removed, its keys are gone" "$? $(ls /etc/netcfgd/secrets | grep -c
 ann 'ncfg wifi connect "Home Net"' > /dev/null
 check "  home again" "$(reaches)" yes
 
-ncfg control set --laptop root > /dev/null
+ncfg control set --view root --laptop root > /dev/null
 waitfor "ann 'ncfg wifi status' | grep -q 'may not look'" 20
 check "the right taken back, they are out" "$(ann 'ncfg wifi status' | grep -c 'may not look')" 1
 

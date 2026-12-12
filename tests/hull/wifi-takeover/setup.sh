@@ -41,7 +41,7 @@ wpa_passphrase=correct horse
 CONF
 ip netns exec air hostapd -B /tmp/hostapd.conf > /tmp/hostapd.log 2>&1
 ip netns exec air dnsmasq --interface="$ap" --bind-interfaces --dhcp-authoritative --no-resolv --no-hosts \
-	--dhcp-range=192.0.2.100,192.0.2.150,255.255.255.0,1h --dhcp-option=option:router,192.0.2.1 \
+	--dhcp-range=192.0.2.100,192.0.2.150,255.255.255.0,2m --dhcp-option=option:router,192.0.2.1 \
 	--address=/example.net/192.0.2.1 --address=/provider.example/198.18.0.1 --dhcp-leasefile=/tmp/leases --pid-file=/tmp/dnsmasq.pid
 # Another network, for later: `Cafe`, open only to whoever knows its passphrase.
 cafe=$(echo "$radios" | sed -n 3p)
