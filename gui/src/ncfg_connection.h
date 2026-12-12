@@ -469,6 +469,8 @@ struct ncfg_firewall_settings {
 struct ncfg_host_list_row {
 	QString     name;
 	QStringList mac;
+	/* Its addresses and networks (10.1005). */
+	QStringList addresses;
 };
 
 /* One zone (10.927, 10.928): the zones it reaches, and each client's cap as

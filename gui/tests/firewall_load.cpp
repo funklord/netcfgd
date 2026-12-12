@@ -173,7 +173,7 @@ static QString dump(const ncfg_firewall_settings &settings)
 
 static const char base[] =
     "global { control { root = \"any\" } }\n"
-    "host_list \"kids\" { mac = [\"00:11:22:33:44:01\"] }\n"
+    "host_list \"kids\" { mac = [\"00:11:22:33:44:01\"]; address = [\"192.0.2.50\"] }\n"
     /* A preset from the library, outside the tab's drop-in (0341). */
     "preset \"mail\" { output { drop \"smtp\" { protocol = \"tcp\"; port = 25 } } }\n";
 
@@ -200,7 +200,7 @@ static const char every_key[] =
     "\t\tdrop \"guest-lan\" { interface = \"guest0\"; out_interface = \"lan0\"; "
     "hours = \"22:00-07:00\"; days = [\"mon\", \"tue\"]; translated = true; "
     "not_out_interface = [\"wg*\"]; not_to = [\"192.0.2.1\"] }\n"
-    "\t\taccept \"out\" { out_interface = \"wan0\"; to = [\"192.0.2.0/24\"]; "
+    "\t\taccept \"out\" { out_interface = \"wan0\"; to = [\"@host_list:kids\", \"192.0.2.0/24\"]; "
     "protocol = \"tcp\"; port = \"8000-8010\" }\n"
     "\t}\n"
     "\toutput {\n"
@@ -346,6 +346,10 @@ int main(int argc, char **argv)
 		/* 0331: a range, which a Save that read only numbers would delete. */
 		check(loaded.forward.rules.at(1).port_ranges.join(QLatin1Char(',')),
 		    QStringLiteral("8000-8010"), "  and a port range");
+		/* 10.1005: the list's name, not the address it stands for, so a
+		 * Save does not pin the rule to today's list. */
+		check(loaded.forward.rules.at(1).to.join(QLatin1Char(',')),
+		    QStringLiteral("@host_list:kids,192.0.2.0/24"), "  and a host list named in `to`");
 		/* 0330: a Save that did not read it would stop the rule logging. */
 		check(loaded.input.rules.size() > 2 && loaded.input.rules.at(2).log
 		          ? QStringLiteral("yes") : QStringLiteral("no"),

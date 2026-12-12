@@ -212,6 +212,10 @@ typedef struct {
 
 void ncfg_words_free(ncfg_words_t *words);
 
+/* Every firewall rule's `@host_list:NAME` addresses resolved (10.1005), once
+ * every block is read, as its stations are. */
+void ncfg_lower_firewall_host_addresses(ncfg_lower_ctx_t *ctx, ncfg_span_t span);
+
 /* ------------------------------------------------------------------------ *
  * Reading a value
  *

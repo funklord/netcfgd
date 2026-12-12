@@ -2498,7 +2498,11 @@ static const ncfg_field_t host_list_fields[] = {
 	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
 	    .offset = offsetof(ncfg_host_list_t, name) },
 	{ .name = "mac", .kind = NCFG_F_STR_LIST, .offset = offsetof(ncfg_host_list_t, mac),
-	    .count_offset = offsetof(ncfg_host_list_t, mac_count) }
+	    .count_offset = offsetof(ncfg_host_list_t, mac_count) },
+	/* Absent when empty (10.1005). */
+	{ .name = "address", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_host_list_t, addresses),
+	    .count_offset = offsetof(ncfg_host_list_t, address_count) }
 };
 static const ncfg_type_t host_list_type = TYPE("host list", host_list_fields);
 
@@ -3043,7 +3047,21 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	{ .name = "ct_mark", .kind = NCFG_F_STR,
 	    .offset = offsetof(ncfg_firewall_rule_t, ct_mark) },
 	{ .name = "dscp", .kind = NCFG_F_OPT_INT, .low = 0, .high = 63,
-	    .offset = offsetof(ncfg_firewall_rule_t, dscp) }
+	    .offset = offsetof(ncfg_firewall_rule_t, dscp) },
+	/* What was written where a host list was named (10.1005), each absent
+	 * when empty. */
+	{ .name = "from_written", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, from_written),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, from_written_count) },
+	{ .name = "to_written", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, to_written),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, to_written_count) },
+	{ .name = "not_from_written", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_from_written),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_from_written_count) },
+	{ .name = "not_to_written", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_to_written),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_to_written_count) }
 };
 static const ncfg_type_t firewall_rule_type = TYPE("firewall rule", firewall_rule_fields);
 

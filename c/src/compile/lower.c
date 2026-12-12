@@ -1520,6 +1520,8 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	ncfg_lower_zones(&ctx);
 	ncfg_lower_presets(&ctx, merged);
 	resolve_firewall_host_lists(&ctx, firewall_span, firewall_source);
+	ctx.source = firewall_source;
+	ncfg_lower_firewall_host_addresses(&ctx, firewall_span);
 	resolve_forward_hosts(&ctx, forwarders, forwarder_count);
 	resolve_block_lists(&ctx, blockers, blocker_count);
 	apply_switches(&ctx, switches, switch_count);

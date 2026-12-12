@@ -1345,7 +1345,19 @@ void ncfg_render_host_list(const ncfg_host_list_t *list, const ncfg_overrides_t 
 		}
 		ncfg_render_quote(text, list->mac[i]);
 	}
-	ncfg_buf_add_text(text, "]\n}\n");
+	ncfg_buf_add_text(text, "]\n");
+	/* Only where it has some (10.1005). */
+	if (list->address_count) {
+		ncfg_buf_add_text(text, "\taddress = [");
+		for (i = 0; i < list->address_count; i++) {
+			if (i) {
+				ncfg_buf_add_text(text, ", ");
+			}
+			ncfg_render_quote(text, list->addresses[i]);
+		}
+		ncfg_buf_add_text(text, "]\n");
+	}
+	ncfg_buf_add_text(text, "}\n");
 }
 
 /* A zone (10.927): its name and what it reaches. Its compiled rules are not

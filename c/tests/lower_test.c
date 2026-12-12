@@ -2066,8 +2066,9 @@ static void host_list_cases(void)
 	    "does not name a host list", "a reference with no name is refused");
 	refuses("host_list \"office\" { mac = [\"nonsense\"] }\n",
 	    "six colon-separated octets", "a host list holds addresses");
-	refuses("host_list \"office\" { address = [\"192.0.2.1\"] }\n",
-	    "unknown host_list key", "and only addresses, for now");
+	/* It holds addresses too since 10.1005, and nothing else. */
+	refuses("host_list \"office\" { owner = \"192.0.2.1\" }\n",
+	    "unknown host_list key", "and only stations and addresses");
 	refuses("host_list \"two words\" { mac = [] }\n", "cannot name a host list",
 	    "a name a reference could not spell is refused");
 
@@ -5388,6 +5389,47 @@ static void firewall_protocol_number_cases(void)
 	    "not a protocol netcfgd matches", "a protocol that is no word is refused");
 }
 
+/* A host list's addresses, named by a rule (10.1005). */
+static void firewall_host_address_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("host_list \"printers\" { mac = [\"00:11:22:33:44:55\"]; "
+	    "address = [\"10.0.0.20\", \"2001:DB8::20\", \"10.9.0.0/16\"] }\n"
+	    "firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\taccept \"print\" { protocol = \"tcp\"; port = 631; "
+	    "from = [\"@host_list:printers\", \"192.0.2.1\"] }\n"
+	    "\t\tdrop \"no-printers\" { protocol = \"tcp\"; port = 22; "
+	    "not_from = \"@host_list:printers\" }\n\t}\n}\n",
+	    "a rule naming a host list's addresses compiles, and renders back");
+	check(document && document->host_list_count == 1u &&
+	        document->host_lists[0].address_count == 3u &&
+	        strcmp(document->host_lists[0].addresses[1], "2001:db8::20") == 0,
+	    "  the list keeps its addresses in the kernel's spelling");
+	if (document && document->firewall && document->firewall->input.rule_count == 2u) {
+		const ncfg_firewall_rule_t *print = &document->firewall->input.rules[0];
+		const ncfg_firewall_rule_t *none = &document->firewall->input.rules[1];
+
+		check(print->from_count == 4u && strcmp(print->from[0], "10.0.0.20") == 0 &&
+		        strcmp(print->from[3], "192.0.2.1") == 0 && print->from_written_count == 2u &&
+		        strcmp(print->from_written[0], "@host_list:printers") == 0,
+		    "  a rule's addresses resolved, what was written kept");
+		check(none->not_from_count == 3u && strcmp(none->not_from[0], "10.0.0.20") == 0 &&
+		        strcmp(none->not_from[2], "2001:db8::20") == 0,
+		    "  and an exclusion's, IPv4 first");
+	}
+	ncfg_document_free(document);
+	refuses("host_list \"x\" { mac = [\"00:11:22:33:44:55\"] }\n"
+	    "firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"y\" { from = \"@host_list:x\" }\n\t}\n}\n",
+	    "lists no `address`", "a host list with no address named by a rule is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"y\" { to = \"@host_list:nobody\" }\n\t}\n}\n",
+	    "no `host_list` block declares", "a host list nobody declares is refused");
+	refuses("host_list \"x\" { mac = []; address = [\"10.0.0.300\"] }\n",
+	    "not an address or a network", "a host list's address that is none is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5446,6 +5488,7 @@ int main(void)
 	firewall_owner_cases();
 	firewall_mangle_cases();
 	firewall_protocol_number_cases();
+	firewall_host_address_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

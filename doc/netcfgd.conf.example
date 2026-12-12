@@ -494,7 +494,8 @@
 #     and the one rule a forward chain that drops needs for all of them), and
 #     `mac` --
 #     the sending station, by address, by manufacturer prefix (`aa:bb:cc:*`)
-#     or by `"@host_list:NAME"`, in `input` and `forward` only.
+#     or by `"@host_list:NAME"`, in `input` and `forward` only. `from` and
+#     `to` may name a host list's addresses the same way (10.1005).
 #   - `hours` and `days` say when a rule applies, in this machine's local time:
 #     `hours = "22:00-07:00"` (one that ends before it starts runs past
 #     midnight into the next day) and `days = ["mon", "tue"]`. Either alone is
@@ -1474,6 +1475,17 @@
 #host_list "family" {
 #	mac = ["00:11:22:33:44:01", "00:11:22:33:44:02"]
 #}
+
+# A host list may hold the hosts' addresses and networks too, either family,
+# and a firewall rule names them in `from`, `to`, `not_from` or `not_to` as
+# "@host_list:NAME" beside any addresses written there (10.1005):
+
+#host_list "printers" {
+#	mac     = []
+#	address = ["10.0.0.20", "2001:db8::20"]
+#}
+#firewall { forward { policy = "drop"
+#	accept "to-printers" { protocol = "tcp"; port = 631; to = "@host_list:printers" } } }
 
 # A list, or a list it names, can also hold an OUI prefix -- the
 # manufacturer's three octets and a star. hostapd itself holds only exact

@@ -26,6 +26,14 @@ QString ncfg_host_list_block(const ncfg_host_list_row &list)
 	if (!quoted.isEmpty()) {
 		block += QStringLiteral("\tmac = [%1]\n").arg(quoted.join(QStringLiteral(", ")));
 	}
+	/* Its addresses (10.1005), where it has some. */
+	QStringList addresses;
+	for (const QString &one : list.addresses) {
+		addresses << QStringLiteral("\"%1\"").arg(one);
+	}
+	if (!addresses.isEmpty()) {
+		block += QStringLiteral("\taddress = [%1]\n").arg(addresses.join(QStringLiteral(", ")));
+	}
 	return block + QStringLiteral("}\n");
 }
 
@@ -53,6 +61,14 @@ ncfg_host_list_dialog::ncfg_host_list_dialog(ncfg_connection *connection,
 	    "lets in the stations with that prefix that were ever seen, here or elsewhere "
 	    "in the estate; one never seen stays out."));
 	form->addRow(QStringLiteral("stations"), members);
+	/* 10.1005: what a firewall rule's `from` or `to` naming the list matches. */
+	addresses = new QPlainTextEdit(existing.addresses.join(QLatin1Char('\n')), this);
+	addresses->setObjectName(QStringLiteral("host_list_addresses"));
+	addresses->setPlaceholderText(QStringLiteral(
+	    "One address or network per line: 10.0.0.20, 2001:db8::/48"));
+	addresses->setToolTip(QStringLiteral(
+	    "A firewall rule naming the list in from or to matches these."));
+	form->addRow(QStringLiteral("addresses"), addresses);
 	layout->addLayout(form);
 
 	note = new QLabel(this);
@@ -82,6 +98,9 @@ void ncfg_host_list_dialog::submit()
 	list.name = name->text().trimmed();
 	list.mac = members->toPlainText().split(QRegularExpression(QStringLiteral("[,\\s]+")),
 	    Qt::SkipEmptyParts);
+	/* Checked by the compiler, which names the line (10.1005). */
+	list.addresses = addresses->toPlainText().split(
+	    QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
 
 	/* A name becomes a file name and a word other blocks quote, so it is
 	 * held to the plain characters both can carry. */

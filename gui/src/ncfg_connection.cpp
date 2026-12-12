@@ -1986,6 +1986,7 @@ bool ncfg_connection::host_lists(QList<ncfg_host_list_row> *out, QString *error)
 		ncfg_host_list_row row;
 		row.name = from_c(found.items[i].name);
 		row.mac = firewall_list(found.items[i].mac);
+		row.addresses = firewall_list(found.items[i].addresses);
 		out->append(row);
 	}
 	ncfg_host_lists_free(&found);

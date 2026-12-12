@@ -114,6 +114,11 @@ static QString listed(ncfg_connection *connection)
 	QStringList each;
 	for (const ncfg_host_list_row &list : lists) {
 		each << QStringLiteral("%1=%2").arg(list.name, list.mac.join(QLatin1Char(',')));
+		/* Its addresses where it has some (10.1005), so a Save that lost
+		 * them shows. */
+		if (!list.addresses.isEmpty()) {
+			each.last() += QStringLiteral("|%1").arg(list.addresses.join(QLatin1Char(',')));
+		}
 	}
 	return each.join(QLatin1Char(' '));
 }
@@ -136,7 +141,8 @@ int main(int argc, char **argv)
 	                   "\t\tdrop \"kids\" { mac = [\"@host_list:kids\"] }\n\t}\n"
 	                   "\tforward { policy = \"accept\" }\n\toutput { policy = \"accept\" }\n}\n"),
 	    QStringLiteral("host_list \"kids\" {\n"
-	                   "\tmac = [\"00:11:22:33:44:01\", \"00:11:22:33:44:02\"]\n}\n"));
+	                   "\tmac = [\"00:11:22:33:44:01\", \"00:11:22:33:44:02\"]\n"
+	                   "\taddress = [\"10.0.0.20\", \"2001:db8::20\"]\n}\n"));
 	ncfg_connection connection;
 	QString         error;
 	if (socket.isEmpty() || !connection.open(socket, &error)) {
@@ -146,8 +152,9 @@ int main(int argc, char **argv)
 	}
 
 	const QString before = listed(&connection);
-	check(before, QStringLiteral("kids=00:11:22:33:44:01,00:11:22:33:44:02"),
-	    "a host list reads, every station");
+	check(before,
+	    QStringLiteral("kids=00:11:22:33:44:01,00:11:22:33:44:02|10.0.0.20,2001:db8::20"),
+	    "a host list reads, every station and address");
 
 	QList<ncfg_host_list_row> lists;
 	connection.host_lists(&lists, &error);

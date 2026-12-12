@@ -1498,25 +1498,17 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 		}
 		ncfg_buf_add_text(body, "]\n");
 	}
-	if (rule->from_count != 0u) {
-		ncfg_render_list_t list;
-
-		ncfg_render_list_init(&list);
-		for (at = 0; at < rule->from_count; at++) {
-			ncfg_render_quote(ncfg_render_list_next(&list), rule->from[at]);
-		}
-		ncfg_render_list_emit(body, "\t\t\t", "from", &list, 0);
-		ncfg_render_list_free(&list);
+	/* What was written where a host list was named (10.1005), and the
+	 * addresses themselves otherwise. */
+	if (rule->from_written_count) {
+		render_words(body, "from", rule->from_written, rule->from_written_count);
+	} else {
+		render_words(body, "from", rule->from, rule->from_count);
 	}
-	if (rule->to_count != 0u) {
-		ncfg_render_list_t list;
-
-		ncfg_render_list_init(&list);
-		for (at = 0; at < rule->to_count; at++) {
-			ncfg_render_quote(ncfg_render_list_next(&list), rule->to[at]);
-		}
-		ncfg_render_list_emit(body, "\t\t\t", "to", &list, 0);
-		ncfg_render_list_free(&list);
+	if (rule->to_written_count) {
+		render_words(body, "to", rule->to_written, rule->to_written_count);
+	} else {
+		render_words(body, "to", rule->to, rule->to_count);
 	}
 	if (rule->interface) {
 		ncfg_buf_add_text(body, "\t\t\tinterface = ");
@@ -1555,8 +1547,11 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 		ncfg_buf_add_text(body, "]\n");
 	}
 	/* The exclusions (0345), each as its positive key is written. */
-	render_words(body, "not_from", rule->not_from, rule->not_from_count);
-	render_words(body, "not_to", rule->not_to, rule->not_to_count);
+	render_words(body, "not_from",
+	    rule->not_from_written_count ? rule->not_from_written : rule->not_from,
+	    rule->not_from_written_count ? rule->not_from_written_count : rule->not_from_count);
+	render_words(body, "not_to", rule->not_to_written_count ? rule->not_to_written : rule->not_to,
+	    rule->not_to_written_count ? rule->not_to_written_count : rule->not_to_count);
 	render_port_texts(body, "not_port", rule->not_ports, rule->not_port_count);
 	render_port_texts(body, "source_port", rule->source_ports, rule->source_port_count);
 	render_port_texts(body, "not_source_port", rule->not_source_ports,

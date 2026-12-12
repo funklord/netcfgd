@@ -960,6 +960,21 @@ static char *join_addresses(const ncfg_json_doc_t *doc, uint32_t addresses, cons
  * next caller -- with no filtering to do, because the array is already only
  * what was asked for.
  */
+static char *join_strings(const ncfg_json_doc_t *doc, uint32_t array);
+
+/* A rule's address list as written: `KEY_written` where the rule named a
+ * host list (10.1005), `KEY` otherwise. */
+static char *join_written(const ncfg_json_doc_t *doc, uint32_t entry, const char *key,
+    const char *written)
+{
+	uint32_t found = ncfg_json_member(doc, entry, written);
+
+	if (ncfg_json_count(doc, found) > 0u) {
+		return join_strings(doc, found);
+	}
+	return join_strings(doc, ncfg_json_member(doc, entry, key));
+}
+
 static char *join_strings(const ncfg_json_doc_t *doc, uint32_t array)
 {
 	char *joined = dup_text("", 0);
@@ -3513,8 +3528,10 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 				}
 			}
 		}
-		rule->from = join_strings(doc, ncfg_json_member(doc, entry, "from"));
-		rule->to = join_strings(doc, ncfg_json_member(doc, entry, "to"));
+		/* What was written where a host list was named (10.1005), so a Save
+		 * keeps the name rather than pinning today's addresses. */
+		rule->from = join_written(doc, entry, "from", "from_written");
+		rule->to = join_written(doc, entry, "to", "to_written");
 		rule->interface = member_text(doc, entry, "interface");
 		rule->out_interface = member_text(doc, entry, "out_interface");
 		rule->states = join_strings(doc, ncfg_json_member(doc, entry, "states"));
@@ -3529,8 +3546,8 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 		if (!rule->icmp_types) {
 			return 0;
 		}
-		rule->not_from = join_strings(doc, ncfg_json_member(doc, entry, "not_from"));
-		rule->not_to = join_strings(doc, ncfg_json_member(doc, entry, "not_to"));
+		rule->not_from = join_written(doc, entry, "not_from", "not_from_written");
+		rule->not_to = join_written(doc, entry, "not_to", "not_to_written");
 		rule->not_ports = join_strings(doc, ncfg_json_member(doc, entry, "not_ports"));
 		rule->not_interfaces = join_strings(doc, ncfg_json_member(doc, entry, "not_interfaces"));
 		rule->not_out_interfaces =
@@ -4214,6 +4231,7 @@ void ncfg_host_lists_free(ncfg_host_lists_t *lists)
 	for (size_t i = 0; i < lists->count; i++) {
 		free(lists->items[i].name);
 		free(lists->items[i].mac);
+		free(lists->items[i].addresses);
 	}
 	free(lists->items);
 	lists->items = NULL;
@@ -4257,7 +4275,8 @@ int ncfg_client_host_lists(ncfg_client_t *client, ncfg_host_lists_t *out, char *
 
 		out->items[i].name = member_text(doc, entry, "name");
 		out->items[i].mac = join_strings(doc, ncfg_json_member(doc, entry, "mac"));
-		if (!out->items[i].name || !out->items[i].mac) {
+		out->items[i].addresses = join_strings(doc, ncfg_json_member(doc, entry, "address"));
+		if (!out->items[i].name || !out->items[i].mac || !out->items[i].addresses) {
 			ncfg_host_lists_free(out);
 			set_error(err, err_size, "out of memory");
 			ncfg_json_free(doc);

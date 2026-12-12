@@ -86,6 +86,10 @@ static void rule_free(ncfg_firewall_rule_t *rule)
 	free(rule->group);
 	ncfg_strings_free(rule->not_users, rule->not_user_count);
 	ncfg_strings_free(rule->not_groups, rule->not_group_count);
+	ncfg_strings_free(rule->from_written, rule->from_written_count);
+	ncfg_strings_free(rule->to_written, rule->to_written_count);
+	ncfg_strings_free(rule->not_from_written, rule->not_from_written_count);
+	ncfg_strings_free(rule->not_to_written, rule->not_to_written_count);
 	free(rule->set_mark);
 	free(rule->set_ct_mark);
 	free(rule->mark);
@@ -755,7 +759,10 @@ static void rule_not_interfaces(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment
 /* Which family an address as written is: 4, 6, or 0 for a slot. */
 static int address_family(const char *text)
 {
-	if (strncmp(text, "@slot:", 6u) == 0) {
+	/* A slot is both families, and a host list's are known once it is
+	 * resolved (10.1005). */
+	if (strncmp(text, "@slot:", 6u) == 0 || strncmp(text, NCFG_HOST_LIST_PREFIX,
+	        strlen(NCFG_HOST_LIST_PREFIX)) == 0) {
 		return 0;
 	}
 	return strchr(text, ':') ? 6 : 4;
@@ -2092,6 +2099,103 @@ static void check_slot_references(ncfg_lower_ctx_t *ctx, const ncfg_firewall_t *
 					    "rule `%s` names `%s`, and the firewall opens no slot `%s`",
 					    rule->name, one, one + 6);
 				}
+			}
+		}
+	}
+}
+
+/*
+ * One of a rule's address lists with each `@host_list:NAME` replaced by the
+ * list's addresses (10.1005), what was written kept in `written`. 0 where a
+ * name no list declares, or one with no address, is said.
+ */
+static int resolve_addresses(ncfg_lower_ctx_t *ctx, ncfg_span_t span, const char *chain,
+    const char *rule, const char *key, char ***list, size_t *count, char ***written,
+    size_t *written_count)
+{
+	const size_t prefix = strlen(NCFG_HOST_LIST_PREFIX);
+	char       **resolved = NULL;
+	size_t       resolved_count = 0;
+	size_t       at;
+	int          named = 0;
+
+	for (at = 0; at < *count; at++) {
+		named = named || strncmp((*list)[at], NCFG_HOST_LIST_PREFIX, prefix) == 0;
+	}
+	if (!named) {
+		return 1;
+	}
+	for (at = 0; at < *count; at++) {
+		const char             *one = (*list)[at];
+		const ncfg_host_list_t *host_list = NULL;
+		size_t                  find;
+
+		if (strncmp(one, NCFG_HOST_LIST_PREFIX, prefix) != 0) {
+			if (!ncfg_has_string(resolved, resolved_count, one)) {
+				(void)ncfg_push_string(ctx, &resolved, &resolved_count, one);
+			}
+			continue;
+		}
+		for (find = 0; find < ctx->document->host_list_count; find++) {
+			if (strcmp(ctx->document->host_lists[find].name, one + prefix) == 0) {
+				host_list = &ctx->document->host_lists[find];
+			}
+		}
+		if (!host_list || host_list->address_count == 0u) {
+			ncfg_diag(ctx, span, "firewall rule `%s/%s` names host list `%s` in `%s`, %s",
+			    chain, rule, one + prefix, key,
+			    host_list ? "which lists no `address`" : "which no `host_list` block declares");
+			ncfg_strings_free(resolved, resolved_count);
+			return 0;
+		}
+		for (find = 0; find < host_list->address_count; find++) {
+			if (!ncfg_has_string(resolved, resolved_count, host_list->addresses[find])) {
+				(void)ncfg_push_string(ctx, &resolved, &resolved_count,
+				    host_list->addresses[find]);
+			}
+		}
+	}
+	ncfg_strings_free(*written, *written_count);
+	*written = *list;
+	*written_count = *count;
+	*list = resolved;
+	*count = resolved_count;
+	return 1;
+}
+
+void ncfg_lower_firewall_host_addresses(ncfg_lower_ctx_t *ctx, ncfg_span_t span)
+{
+	size_t c;
+
+	if (!ctx || !ctx->document || !ctx->document->firewall) {
+		return;
+	}
+	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		ncfg_firewall_chain_t *chain = ncfg_firewall_chain_of(ctx->document->firewall, c);
+		size_t                 r;
+
+		for (r = 0; chain && r < chain->rule_count; r++) {
+			ncfg_firewall_rule_t *rule = &chain->rules[r];
+			const char           *word = ncfg_firewall_chain_word(c);
+			ncfg_ast_block_t      block;
+
+			if (!resolve_addresses(ctx, span, word, rule->name, "from", &rule->from,
+			        &rule->from_count, &rule->from_written, &rule->from_written_count) ||
+			    !resolve_addresses(ctx, span, word, rule->name, "to", &rule->to,
+			        &rule->to_count, &rule->to_written, &rule->to_written_count) ||
+			    !resolve_addresses(ctx, span, word, rule->name, "not_from", &rule->not_from,
+			        &rule->not_from_count, &rule->not_from_written,
+			        &rule->not_from_written_count) ||
+			    !resolve_addresses(ctx, span, word, rule->name, "not_to", &rule->not_to,
+			        &rule->not_to_count, &rule->not_to_written, &rule->not_to_written_count)) {
+				continue;
+			}
+			/* The exclusions' checks again, now their families are known. */
+			if (rule->from_written_count || rule->to_written_count ||
+			    rule->not_from_written_count || rule->not_to_written_count) {
+				memset(&block, 0, sizeof(block));
+				block.span = span;
+				(void)check_exclusions(ctx, &block, rule);
 			}
 		}
 	}

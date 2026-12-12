@@ -52,6 +52,7 @@ private:
 
 	QLineEdit      *name;
 	QPlainTextEdit *members;
+	QPlainTextEdit *addresses; /* 10.1005 */
 	QLabel         *note;
 };
 

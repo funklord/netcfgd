@@ -1433,6 +1433,8 @@ int ncfg_client_firewall(ncfg_client_t *client, ncfg_firewall_config_t *out, cha
 typedef struct {
 	char *name;
 	char *mac;
+	/* Its addresses and networks (10.1005), ", "-joined, "" where none. */
+	char *addresses;
 } ncfg_host_list_entry_t;
 
 typedef struct {

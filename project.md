@@ -7036,6 +7036,39 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1005 A host list holds addresses, and a rule names them {#firewall-host-addresses}
+
+Status:  settled 2026-12-13
+Decides: firewall-host-addresses
+
+The tenth of the holder's "complete, not cherrypicked" (10.996): 10.895 lists
+"no named address sets and nothing feeding one from a file". A `host_list`
+already named a set of hosts by station; it now holds their addresses too,
+`address = ["10.0.0.20", "2001:db8::/48"]`, in the kernel's spelling, and a
+rule's `from`, `to`, `not_from` or `not_to` names them as
+`"@host_list:NAME"`, beside addresses written there.
+
+**One block rather than a second kind of list**: a host is known by its
+station and its address both, and the merge, the renderer and the window's
+host-list editor were already there. Resolved as an access point's station
+lists are, once every block is read: the rule's list holds the addresses, and
+what was written is kept beside it (`from_written` and the like) only where a
+list is named, for the renderer, the client and so the window -- so a save
+keeps the name rather than pinning today's addresses. A list nobody declares,
+or one with no address, is refused naming the rule; an exclusion's families
+are checked again once they are known.
+
+Not done, and said: a list fed from a file or a URL. That is live membership,
+which is what a slot is for (0340), written by `ncfg slot add`; a reader that
+keeps a slot filled from a feed is a program of its own beside netcfgd.
+
+Tests: lower_test (resolved in order, what was written kept, an exclusion
+IPv4 first, three refusals; the old case that refused `address` "for now"
+names a key that is still none), tests/live/firewall.sh (both families'
+addresses in the kernel, converged, a list's address changed planned
+again), host_list_load and firewall_load (a list's addresses through its
+editor; a rule naming a list keeps the name through a save).
+
 ## 10.1004 Any IP protocol, by word or number {#firewall-protocol-number}
 
 Status:  settled 2026-12-13

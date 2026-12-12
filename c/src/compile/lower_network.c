@@ -1474,9 +1474,33 @@ int ncfg_lower_host_list(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merge
 			continue;
 		}
 		assignment = &item->as.assignment;
+		/* The hosts' addresses (10.1005), each in the kernel's spelling. */
+		if (strcmp(assignment->key, "address") == 0) {
+			if (!ncfg_as_words(ctx, assignment->value, &words)) {
+				ncfg_words_free(&words);
+				continue;
+			}
+			for (at = 0; at < words.count; at++) {
+				char why[NCFG_ERROR_MAX];
+				char normal[NCFG_ADDRESS_MAX];
+
+				if (!ncfg_address_canonical(words.at[at].text, normal, sizeof(normal), why,
+				        sizeof(why))) {
+					ncfg_diag(ctx, words.at[at].span, "`%s` is not an address or a network: %s",
+					    words.at[at].text, why);
+					continue;
+				}
+				if (!ncfg_has_string(out->addresses, out->address_count, normal)) {
+					(void)ncfg_push_string(ctx, &out->addresses, &out->address_count, normal);
+				}
+			}
+			ncfg_words_free(&words);
+			continue;
+		}
 		if (strcmp(assignment->key, "mac") != 0) {
 			ncfg_diag(ctx, assignment->span,
-			    "unknown host_list key `%s`: a host list holds `mac` addresses", assignment->key);
+			    "unknown host_list key `%s`: a host list holds `mac` addresses and `address` "
+			    "networks", assignment->key);
 			continue;
 		}
 		if (!ncfg_as_words(ctx, assignment->value, &words)) {

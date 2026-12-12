@@ -560,6 +560,30 @@ check "nft loads the ruleset it saved" "$(cat "$work/load")" ""
 "$ncfg" plan > "$work/plan" 2>&1 || true
 check "  and the plan still converges on it" "$(cat "$work/plan")" "nothing to do"
 
+# A host list's addresses named by a rule (10.1005).
+write_etc <<'CONF'
+host_list "printers" { mac = []; address = ["10.0.0.20", "2001:db8::20"] }
+firewall {
+	input {
+		policy = "accept"
+		accept "print" { protocol = "tcp"; port = 631; from = "@host_list:printers" }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "a rule naming a host list is applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "  its IPv4 address" 'tcp dport 631 ip saddr 10.0.0.20 counter accept comment "name=print'
+has "  and its IPv6 one" 'tcp dport 631 ip6 saddr 2001:db8::20 counter accept comment "name=print'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with it" "$(cat "$work/plan")" "nothing to do"
+sed -i 's/"2001:db8::20"/"2001:db8::21"/' "$work/etc/netcfgd.conf"
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "a list's address changed is a rule planned again" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+
 # Any IP protocol (10.1004): a word, a number with a word, a number without.
 write_etc <<'CONF'
 firewall {

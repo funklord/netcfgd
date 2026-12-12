@@ -1954,6 +1954,11 @@ typedef struct {
 	char   *name; /* the label, and the sorting key */
 	char  **mac;
 	size_t  mac_count;
+	/* The hosts' addresses and networks, either family, in the kernel's
+	 * spelling and the order written (10.1005): what a firewall rule's
+	 * `from` or `to` naming the list matches. Omitted when empty. */
+	char  **addresses;
+	size_t  address_count;
 } ncfg_host_list_t;
 
 /*
@@ -3043,6 +3048,21 @@ typedef struct {
 	char         *mark;
 	char         *ct_mark;
 	ncfg_optint_t dscp;
+	/*
+	 * Where `from`, `to`, `not_from` or `not_to` named a host list,
+	 * `"@host_list:NAME"` (10.1005): what was written, lists and addresses
+	 * in the order written, kept for the renderer; the list itself holds the
+	 * addresses the names resolved to. Filled only where a list is named, so
+	 * a rule naming none is the document it was.
+	 */
+	char        **from_written;
+	size_t        from_written_count;
+	char        **to_written;
+	size_t        to_written_count;
+	char        **not_from_written;
+	size_t        not_from_written_count;
+	char        **not_to_written;
+	size_t        not_to_written_count;
 } ncfg_firewall_rule_t;
 
 /* A DSCP's number for a name -- `ef`, `cs0` to `cs7`, `af11` to `af43`, `le`
