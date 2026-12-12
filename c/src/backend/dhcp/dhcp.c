@@ -378,6 +378,19 @@ int ncfg_dhcp_dhcpcd_args(const char *program, const char *family, const char *i
 	    (!push(out, "-o") || !push(out, NCFG_DHCPCD_OPTIONS_V4))) {
 		return too_long(program, err, err_size);
 	}
+	/*
+	 * **The hardware address is who this client says it is** (10.995): an
+	 * empty `-I` is dhcpcd's `01:<mac>`, the identifier NetworkManager sends
+	 * and the address a server keys dhclient's lease on. A DUID -- Debian's
+	 * dhcpcd.conf says `duid` -- met the server as a client it had never
+	 * seen, and a takeover from either was offered another address. dhcpcd
+	 * applies its command line after its file and `-I` clears the DUID, so
+	 * this wins over the file's `duid` and `clientid` alike. DHCPv6 keeps
+	 * its DUID, which that protocol requires.
+	 */
+	if (strcmp(family, NCFG_DHCP_FAMILY_V4) == 0 && (!push(out, "-I") || !push(out, ""))) {
+		return too_long(program, err, err_size);
+	}
 	if (metric && metric->has) {
 		size_t at = strlen(out->metric) + 1u;
 		int    written;

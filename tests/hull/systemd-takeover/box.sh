@@ -62,15 +62,21 @@ sleep 5
 touch /tmp/watch-end
 wait "$watcher"
 cp /tmp/watch "$v/$box-watch"
-# Whether the address itself stays is the client identity's, which is the
-# holder's to decide (project.md 10.995): said, not checked. Where it changes,
+# Whether the address itself stays is the client identity's (project.md
+# 10.995): netcfgd's dhcpcd names itself by the hardware address, as
+# NetworkManager does, so from NetworkManager it is kept, checked; networkd
+# named itself by a DUID, so there it changes once, said. Where it changes,
 # the instant of the change -- two samples, 0.4 s -- is that question's too.
 kept=$([ "$(awk '{ print substr($2, 1, 1) }' /tmp/watch | grep -c 0)" = 0 ] && echo yes || echo no)
 lost=$(awk '{ print substr($2, 2) }' /tmp/watch | grep -vc '^11$')
 if [ "$kept" = no ] && [ "$lost" -le 2 ]; then lost=0; fi
 check "install: the gateway and names all the way through" \
 	"$lost $([ "$(wc -l < /tmp/watch)" -ge 20 ] && echo watched)" "0 watched"
-say "     its address kept through it: $kept"
+if [ "$manager" = NetworkManager.service ]; then
+	check "install: its address kept through it" "$kept" yes
+else
+	say "     its address kept through it: $kept"
+fi
 check "install: it says the network is its own now" \
 	"$(grep -c "netcfgd is now this machine's network daemon" "$v/$box-install.log")" 1
 check "install: netcfgd runs" "$(systemctl is-active netcfgd)" active

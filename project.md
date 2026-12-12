@@ -7038,7 +7038,7 @@ the first failure will hide for as long as nobody runs it to the end.
 
 ## 10.995 Watched through the switch on wifi, under NetworkManager and under networkd {#dhcp-client-identity}
 
-Status:  open
+Status:  settled 2026-12-12
 Decides: dhcp-client-identity
 
 10.993's watch, taken to the rigs that stand for the other machines: the holder's
@@ -7070,16 +7070,24 @@ gateway and a name:
   address: every connection open then is cut. ml350 kept 10.0.0.3 only because
   its router reserves by hardware address (10.882 left exactly this unchecked).
 
-**Open, the holder's:** which identity netcfgd's DHCPv4 client gives. 10.908
-removed `client_id` and settled that dhcpcd runs on the operator's
-`dhcpcd.conf`, and netcfgd cannot tell a `duid` line Debian shipped from one an
-operator chose. The options: (a) netcfgd's dhcpcd sends the hardware address
-(`-I 01:<mac>`), which keeps the address from NetworkManager and dhclient on
-every server measured and costs networkd's machines one change at the switch;
-(b) a `client_id` key again, written by `ncfg draft` from what the old client
-used; (c) as now. Best guess: (a), since the clients a takeover replaces most
-are NetworkManager and dhclient. Until then the rig checks that the gateway and
-names hold through the switch, and says whether the address was kept.
+**Settled by the holder, 2026-12-12: netcfgd's DHCPv4 client names itself by
+its hardware address** -- option (a) of three. netcfgd's dhcpcd is started with
+`-I ''`, which dhcpcd sends as `01:<mac>`: NetworkManager's identifier, and the
+address a server keys dhclient's lease on, so a takeover from either keeps its
+address on every server measured. A machine networkd ran changes address once,
+at the switch, since networkd named itself by a DUID. dhcpcd applies its
+command line after its file and `-I` clears the DUID (read in dhcpcd 10.5.3's
+`if-options.c` and `dhcp.c`), so this wins over the file's `duid`, and over an
+operator's `clientid` too: 10.908's "dhcpcd runs on the operator's
+`dhcpcd.conf`" holds for every other option. DHCPv6 keeps its DUID, which that
+protocol requires; busybox udhcpc, the fallback, sends `01:<mac>` already.
+Rejected: (b) a `client_id` key written by `ncfg draft` from what the old
+client used, which 10.908 removed and which would carry the old client's
+choice into every later machine; (c) leaving the DUID, which cost every
+takeover from NetworkManager or dhclient its address. A dhcpcd netcfgd adopted
+keeps the identity it was started with until it is next started.
+`make hull-systemd-takeover` now checks that the NetworkManager box keeps its
+address through the switch, and says whether networkd's did.
 
 ## 10.994 A new installation lets the netcfgd group use the window
 
