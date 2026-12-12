@@ -613,9 +613,11 @@ static void say_refusal(const char *reply, const char *host, char *err, size_t e
 		say(err, err_size, "that host lets no other look at its network: `sudo ncfg pair open` "
 		    "on it lets the devices of its estate in");
 	} else if (strncmp(reply, "denied", 6) == 0) {
-		say(err, err_size, MAY_NOT ". To let them: `sudo "
-		    "ncfg control set --laptop group:netcfgd`, `sudo usermod -aG netcfgd NAME`, and log "
-		    "in again");
+		/* The netcfgd group holds `view` and `laptop` unless the
+		 * configuration says otherwise (10.994), so joining it is the step;
+		 * `control show` says who a machine that changed that is open to. */
+		say(err, err_size, MAY_NOT ". To let them: `sudo usermod -aG netcfgd NAME`, "
+		    "and log in again; `ncfg control show` says who this machine is open to");
 	} else {
 		say(err, err_size, "%.160s", strncmp(reply, "error ", 6) == 0 ? reply + 6 : reply);
 	}

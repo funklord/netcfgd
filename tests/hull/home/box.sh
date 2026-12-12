@@ -126,13 +126,17 @@ fi
 useradd -m -G netcfgd member > /dev/null 2>&1
 useradd -m outsider > /dev/null 2>&1
 as() { su -s /bin/sh "$1" -c "$2" 2>&1; }
+# Each asked of the daemon itself: `ncfg status` reads the kernel by itself and
+# answers anybody, so it says nothing about who may ask.
 check "install: a member of the netcfgd group reads, as installed" \
-	"$(as member 'ncfg status > /dev/null 2>&1 && echo yes')" yes
-check "install: and is not refused a laptop request" \
-	"$(as member 'ncfg wifi scan' | grep -c 'not permitted')" 0
+	"$(as member 'ncfg config list' | grep -c 'netcfgd.conf')" 1
+check "install: and a laptop request reaches the daemon" \
+	"$(as member 'ncfg wifi scan eth0' | grep -c -E 'not permitted|may not look|supplicant')" 1
+check "install: and it was not a refusal" \
+	"$(as member 'ncfg wifi scan eth0' | grep -c -E 'not permitted|may not look')" 0
 check "install: a root request is root's" "$(as member 'ncfg reload' | grep -c 'not permitted')" 1
-check "install: somebody outside the group reaches nothing" \
-	"$(as outsider 'ncfg status > /dev/null 2>&1 || echo refused')" refused
+check "install: somebody outside the group may not look" \
+	"$(as outsider 'ncfg config list' | grep -c 'may not look')" 1
 touch "$v/installed-$box"
 waitfor "[ -f $v/installed-nas ] && [ -f $v/installed-backup ] && [ -f $v/installed-ml350 ]" 600
 
