@@ -65,6 +65,9 @@ QString matches(const ncfg_firewall_rule_row &rule)
 	if (!rule.stations.isEmpty()) {
 		parts << QStringLiteral("mac %1").arg(rule.stations.join(QLatin1Char(',')));
 	}
+	if (!rule.source_ports.isEmpty()) {
+		parts << QStringLiteral("source port %1").arg(rule.source_ports.join(QLatin1Char(',')));
+	}
 	/* What the packet must not be (0345), as `not KEY A,B`. */
 	QStringList not_types;
 	for (int type : rule.not_icmp_types) {
@@ -77,7 +80,7 @@ QString matches(const ncfg_firewall_rule_row &rule)
 		{ "protocol", rule.not_protocols }, { "port", rule.not_ports },
 		{ "type", not_types }, { "from", rule.not_from }, { "to", rule.not_to },
 		{ "on", rule.not_interfaces }, { "out", rule.not_out_interfaces },
-		{ "mac", rule.not_mac },
+		{ "mac", rule.not_mac }, { "source port", rule.not_source_ports },
 	};
 	for (const auto &one : nots) {
 		if (!one.list.isEmpty()) {

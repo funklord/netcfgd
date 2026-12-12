@@ -401,6 +401,9 @@ struct ncfg_firewall_rule_row {
 	QStringList not_mac;
 	QList<int>  not_icmp_types;
 	QStringList not_protocols;
+	/* Source ports and the ones excluded (10.997), "N" or "LOW-HIGH". */
+	QStringList source_ports;
+	QStringList not_source_ports;
 };
 
 /* One slot (0340), carried so a Save keeps it: the tab has no editor for

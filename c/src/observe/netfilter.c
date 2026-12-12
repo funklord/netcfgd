@@ -396,7 +396,8 @@ static int observed_rule(const ncfg_nft_kernel_rule_t *one, ncfg_observed_firewa
 	    (one->out_interface[0] && !(out->out_interface = observe_dup(one->out_interface))) ||
 	    (one->mac[0] && !(out->mac = observe_dup(one->mac))) ||
 	    (one->over[0] && !(out->over = observe_dup(one->over))) ||
-	    (one->port_range[0] && !(out->port_range = observe_dup(one->port_range)))) {
+	    (one->port_range[0] && !(out->port_range = observe_dup(one->port_range))) ||
+	    (one->source_port[0] && !(out->source_port = observe_dup(one->source_port)))) {
 		return 0;
 	}
 	if (one->has_hours) {
@@ -435,6 +436,9 @@ static int observed_rule(const ncfg_nft_kernel_rule_t *one, ncfg_observed_firewa
 			    &out->not_out_interface_count },
 			{ one->not_mac[0], sizeof(one->not_mac[0]), one->not_mac_count, &out->not_mac,
 			    &out->not_mac_count },
+			{ one->not_source_ports[0], sizeof(one->not_source_ports[0]),
+			    one->not_source_port_count, &out->not_source_ports,
+			    &out->not_source_port_count },
 		};
 		size_t l;
 		size_t at;

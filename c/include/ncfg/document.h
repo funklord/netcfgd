@@ -2956,6 +2956,16 @@ typedef struct {
 	size_t   not_icmp_type_count;
 	char   **not_protocols;
 	size_t   not_protocol_count;
+	/*
+	 * The source port (10.997): numbers and "LOW-HIGH" ranges as text, as
+	 * `not_ports` keeps them, for a protocol that has ports -- one kernel rule
+	 * per entry, as `port` is; and the ones it must not be. Both omitted when
+	 * empty.
+	 */
+	char   **source_ports;
+	size_t   source_port_count;
+	char   **not_source_ports;
+	size_t   not_source_port_count;
 } ncfg_firewall_rule_t;
 
 /* At most this many entries in each of a rule's exclusion lists (0345): each

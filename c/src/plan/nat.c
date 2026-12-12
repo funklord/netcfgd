@@ -358,6 +358,17 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 				return NULL;
 			}
 		}
+		for (c = 0; c < one->not_source_port_count; c++) {
+			if (!add_text(&rule->not_source_ports, &rule->not_source_port_count,
+			        one->not_source_ports[c])) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+		}
+		if (!add_text(&rule->source_ports, &rule->source_port_count, one->source_port)) {
+			ncfg_firewall_free(firewall);
+			return NULL;
+		}
 		for (c = 0; c < one->not_icmp_type_count; c++) {
 			const int64_t type = strtoll(one->not_icmp_types[c], NULL, 10);
 			size_t        t;

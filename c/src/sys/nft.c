@@ -1404,6 +1404,13 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	for (at = 0; at < rule->not_protocol_count; at++) {
 		ncfg_buf_addf(out, "not_protocol %s\n", rule->not_protocols[at]);
 	}
+	/* 10.997, only where set. */
+	for (at = 0; at < rule->source_port_count; at++) {
+		ncfg_buf_addf(out, "source_port %s\n", rule->source_ports[at]);
+	}
+	for (at = 0; at < rule->not_source_port_count; at++) {
+		ncfg_buf_addf(out, "not_source_port %s\n", rule->not_source_ports[at]);
+	}
 	/* The schedule as the kernel will hold it, so the digest moves when the
 	 * offset does -- a summer-time change is a firewall the planner sees as
 	 * not the document's. Only where one is set, so no digest written before
@@ -1818,6 +1825,16 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		put_payload(&expressions, NFT_PAYLOAD_TRANSPORT_HEADER, 2u, 2u);
 		put_port_text(&expressions, rule->not_ports[at], 1);
 	}
+	/* The source port (10.997): the transport header's first two bytes,
+	 * one per kernel rule, and the ones excluded. */
+	if (rule->source_port_count) {
+		put_payload(&expressions, NFT_PAYLOAD_TRANSPORT_HEADER, 0u, 2u);
+		put_port_text(&expressions, rule->source_ports[0], 0);
+	}
+	for (at = 0; at < rule->not_source_port_count; at++) {
+		put_payload(&expressions, NFT_PAYLOAD_TRANSPORT_HEADER, 0u, 2u);
+		put_port_text(&expressions, rule->not_source_ports[at], 1);
+	}
 	for (at = 0; at < rule->not_icmp_type_count; at++) {
 		const uint8_t type = (uint8_t)rule->not_icmp_types[at];
 
@@ -2166,6 +2183,8 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 	const size_t froms = rule->from_count ? rule->from_count : 1u;
 	const size_t tos = rule->to_count ? rule->to_count : 1u;
 	const size_t macs = rule->mac_count ? rule->mac_count : 1u;
+	/* Source ports multiply as ports do (10.997). */
+	const size_t sports = rule->source_port_count ? rule->source_port_count : 1u;
 	char         comment[NCFG_NFT_COMMENT_MAX + 1u];
 	ncfg_schedule_piece_t pieces[NCFG_SCHEDULE_PIECES_MAX];
 	const long   piece_count = rule_pieces(rule, pieces);
@@ -2180,12 +2199,12 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 		    chain, rule->name);
 		return 0;
 	}
-	if (ports * froms * tos * macs * times > FIREWALL_EXPANSION_MAX) {
+	if (ports * sports * froms * tos * macs * times > FIREWALL_EXPANSION_MAX) {
 		ncfg_error_set(err, err_size,
 		    "rule `%s/%s` would be %zu kernel rules, one per combination of its ports, "
 		    "addresses, stations and the pieces its schedule is in UTC, and %u is the most "
 		    "one rule may become; split it",
-		    chain, rule->name, ports * froms * tos * macs * times,
+		    chain, rule->name, ports * sports * froms * tos * macs * times,
 		    (unsigned)FIREWALL_EXPANSION_MAX);
 		return 0;
 	}
@@ -2262,11 +2281,12 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 		for (p = 0; p < ports; p++) {
 			for (f = 0; f < froms; f++) {
 				for (t = 0; t < tos; t++) {
-					for (m = 0; m < macs * times; m++) {
+					for (m = 0; m < macs * times * sports; m++) {
 						ncfg_firewall_rule_t one = *rule;
-						const size_t         mac_at = m / times;
+						const size_t         sport_at = m % sports;
+						const size_t         mac_at = (m / sports) / times;
 						const ncfg_schedule_piece_t *piece =
-						    piece_count > 0 ? &pieces[m % times] : NULL;
+						    piece_count > 0 ? &pieces[(m / sports) % times] : NULL;
 						nft_address_t        a;
 						nft_address_t        b;
 						ncfg_buf_t           attrs;
@@ -2290,6 +2310,9 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 						one.to = rule->to_count ? &rule->to[t] : NULL;
 						one.mac_count = rule->mac_count ? 1u : 0u;
 						one.mac = rule->mac_count ? &rule->mac[mac_at] : NULL;
+						one.source_port_count = rule->source_port_count ? 1u : 0u;
+						one.source_ports = rule->source_port_count
+						    ? &rule->source_ports[sport_at] : NULL;
 						/* A source of one family and a destination of the other
 						 * is a combination no packet carries: skipped, not
 						 * written as a rule that can never match. */
@@ -4163,6 +4186,18 @@ static int read_not_cmp(reading_t *reading, const uint8_t *value, size_t length,
 		return 1;
 	}
 	if (reading->base == NFT_PAYLOAD_TRANSPORT_HEADER && reading->offset == 0u &&
+	    reading->length == 2u && length == 2u && reading->mask_length == 0u) {
+		uint16_t port;
+
+		if (!NOT_ROOM(out->not_source_port_count)) {
+			return 0;
+		}
+		memcpy(&port, value, sizeof(port));
+		(void)snprintf(out->not_source_ports[out->not_source_port_count++],
+		    sizeof(out->not_source_ports[0]), "%u", (unsigned)ntohs(port));
+		return 1;
+	}
+	if (reading->base == NFT_PAYLOAD_TRANSPORT_HEADER && reading->offset == 0u &&
 	    reading->length == 1u && length == 1u && reading->mask_length == 0u) {
 		if (!NOT_ROOM(out->not_icmp_type_count)) {
 			return 0;
@@ -4378,6 +4413,17 @@ static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
 			memcpy(&port, value, sizeof(port));
 			out->has_port = 1;
 			out->port = ntohs(port);
+			return 1;
+		}
+		/* The source port (10.997), the transport header's first two bytes. */
+		if (reading->base == NFT_PAYLOAD_TRANSPORT_HEADER && reading->offset == 0u &&
+		    reading->length == 2u && length == 2u && reading->mask_length == 0u &&
+		    !out->source_port[0]) {
+			uint16_t port;
+
+			memcpy(&port, value, sizeof(port));
+			(void)snprintf(out->source_port, sizeof(out->source_port), "%u",
+			    (unsigned)ntohs(port));
 			return 1;
 		}
 		/* An ICMP type, the transport header's first byte (0333). */
@@ -4969,11 +5015,16 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			uint16_t       low;
 			uint16_t       high;
 
+			const int      source = reading.offset == 0u;
+
 			(void)be32_member(&data, NFTA_RANGE_OP, &op);
-			if (reading.base != NFT_PAYLOAD_TRANSPORT_HEADER || reading.offset != 2u ||
+			if (reading.base != NFT_PAYLOAD_TRANSPORT_HEADER ||
+			    (reading.offset != 2u && reading.offset != 0u) ||
 			    reading.length != 2u || reading.mask_length != 0u ||
-			    (op == NFT_RANGE_EQ && (out->has_port || out->port_range[0])) ||
-			    (op == NFT_RANGE_NEQ && !NOT_ROOM(out->not_port_count)) ||
+			    (op == NFT_RANGE_EQ && !source && (out->has_port || out->port_range[0])) ||
+			    (op == NFT_RANGE_EQ && source && out->source_port[0]) ||
+			    (op == NFT_RANGE_NEQ && !source && !NOT_ROOM(out->not_port_count)) ||
+			    (op == NFT_RANGE_NEQ && source && !NOT_ROOM(out->not_source_port_count)) ||
 			    (op != NFT_RANGE_EQ && op != NFT_RANGE_NEQ) ||
 			    !data_value(&data, NFTA_RANGE_FROM_DATA, &from, &from_length) ||
 			    !data_value(&data, NFTA_RANGE_TO_DATA, &to, &to_length) ||
@@ -4993,9 +5044,20 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			}
 			/* An excluded range (0345) into its list, the range written into
 			 * the one place a rule has for it. */
-			(void)snprintf(op == NFT_RANGE_NEQ ? out->not_ports[out->not_port_count++]
-			                                   : out->port_range,
-			    sizeof(out->port_range), "%u-%u", (unsigned)low, (unsigned)high);
+			{
+				char *into;
+
+				if (source) {
+					into = op == NFT_RANGE_NEQ
+					    ? out->not_source_ports[out->not_source_port_count++]
+					    : out->source_port;
+				} else {
+					into = op == NFT_RANGE_NEQ ? out->not_ports[out->not_port_count++]
+					                           : out->port_range;
+				}
+				(void)snprintf(into, sizeof(out->port_range), "%u-%u", (unsigned)low,
+				    (unsigned)high);
+			}
 			reading.what = LOADED_NONE;
 		} else if (strcmp(name, "range") == 0) {
 			const uint8_t *from = NULL;
@@ -5781,6 +5843,10 @@ static int same_exclusions(const ncfg_nft_kernel_rule_t *expected,
 	        observed->not_out_interface_count) ||
 	    !same_strided(expected->not_mac[0], sizeof(expected->not_mac[0]),
 	        expected->not_mac_count, observed->not_mac, observed->not_mac_count) ||
+	    !same_strided(expected->not_source_ports[0], sizeof(expected->not_source_ports[0]),
+	        expected->not_source_port_count, observed->not_source_ports,
+	        observed->not_source_port_count) ||
+	    !same_text(expected->source_port, observed->source_port) ||
 	    expected->not_icmp_type_count != observed->not_icmp_type_count ||
 	    expected->not_protocol_count != observed->not_protocol_count) {
 		return 0;

@@ -74,6 +74,8 @@ static void rule_free(ncfg_firewall_rule_t *rule)
 	ncfg_strings_free(rule->not_mac, rule->not_mac_count);
 	free(rule->not_icmp_types);
 	ncfg_strings_free(rule->not_protocols, rule->not_protocol_count);
+	ncfg_strings_free(rule->source_ports, rule->source_port_count);
+	ncfg_strings_free(rule->not_source_ports, rule->not_source_port_count);
 	memset(rule, 0, sizeof(*rule));
 }
 
@@ -763,9 +765,10 @@ static void order_by_family(char **list, size_t count)
 	free(sorted);
 }
 
-/* `not_port`: numbers and "LOW-HIGH" ranges, kept as text, one spelling. */
-static void rule_not_ports(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
-    ncfg_firewall_rule_t *rule)
+/* `not_port`, `source_port`, `not_source_port`: numbers and "LOW-HIGH"
+ * ranges, kept as text, one spelling. */
+static void rule_port_texts(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
+    char ***list, size_t *list_count)
 {
 	const ncfg_ast_value_t *value = assignment->value;
 	ncfg_ast_value_t *const *entries;
@@ -781,9 +784,9 @@ static void rule_not_ports(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *a
 		entries = one;
 		count = 1u;
 	}
-	ncfg_strings_free(rule->not_ports, rule->not_port_count);
-	rule->not_ports = NULL;
-	rule->not_port_count = 0;
+	ncfg_strings_free(*list, *list_count);
+	*list = NULL;
+	*list_count = 0;
 	for (i = 0; i < count; i++) {
 		char normal[16];
 
@@ -823,8 +826,8 @@ static void rule_not_ports(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *a
 			    ncfg_ast_value_describe(entries[i]));
 			continue;
 		}
-		if (!ncfg_has_string(rule->not_ports, rule->not_port_count, normal)) {
-			(void)ncfg_push_string(ctx, &rule->not_ports, &rule->not_port_count, normal);
+		if (!ncfg_has_string(*list, *list_count, normal)) {
+			(void)ncfg_push_string(ctx, list, list_count, normal);
 		}
 	}
 }
@@ -906,7 +909,8 @@ static int check_exclusions(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block
 	int          side;
 
 	{
-		const size_t sizes[] = { rule->not_from_count, rule->not_to_count, rule->not_port_count,
+		const size_t sizes[] = { rule->not_source_port_count, rule->not_from_count,
+			rule->not_to_count, rule->not_port_count,
 			rule->not_interface_count, rule->not_out_interface_count, rule->not_mac_count,
 			rule->not_icmp_type_count, rule->not_protocol_count };
 		size_t       at;
@@ -919,6 +923,13 @@ static int check_exclusions(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block
 				return 0;
 			}
 		}
+	}
+	if ((rule->source_port_count || rule->not_source_port_count) &&
+	    rule->protocol != NCFG_FIREWALL_PROTO_TCP && rule->protocol != NCFG_FIREWALL_PROTO_UDP &&
+	    rule->protocol != NCFG_FIREWALL_PROTO_SCTP) {
+		ncfg_diag(ctx, block->span, "rule `%s` matches source ports with no protocol that has "
+		    "them: add `protocol = \"tcp\"`, `\"udp\"` or `\"sctp\"`", rule->name);
+		return 0;
 	}
 	if (rule->not_port_count && rule->protocol != NCFG_FIREWALL_PROTO_TCP &&
 	    rule->protocol != NCFG_FIREWALL_PROTO_UDP && rule->protocol != NCFG_FIREWALL_PROTO_SCTP) {
@@ -1021,7 +1032,12 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 		} else if (strcmp(key, "not_to") == 0) {
 			rule_addresses(ctx, assignment, &rule.not_to, &rule.not_to_count);
 		} else if (strcmp(key, "not_port") == 0) {
-			rule_not_ports(ctx, assignment, &rule);
+			rule_port_texts(ctx, assignment, &rule.not_ports, &rule.not_port_count);
+		} else if (strcmp(key, "source_port") == 0) {
+			rule_port_texts(ctx, assignment, &rule.source_ports, &rule.source_port_count);
+		} else if (strcmp(key, "not_source_port") == 0) {
+			rule_port_texts(ctx, assignment, &rule.not_source_ports,
+			    &rule.not_source_port_count);
 		} else if (strcmp(key, "not_interface") == 0) {
 			rule_not_interfaces(ctx, assignment, &rule.not_interfaces,
 			    &rule.not_interface_count);
@@ -1068,8 +1084,8 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			ncfg_diag(ctx, assignment->span,
 			    "`%s` is not a firewall rule key: one of protocol, port, from, to, "
 			    "interface, out_interface, state, translated, mac, hours, days, over, log, "
-			    "reset, icmp_type, and not_ before from, to, port, interface, "
-			    "out_interface, mac, icmp_type or protocol",
+			    "reset, icmp_type, source_port, and not_ before from, to, port, "
+			    "source_port, interface, out_interface, mac, icmp_type or protocol",
 			    key);
 		}
 	}

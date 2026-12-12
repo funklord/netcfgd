@@ -1357,6 +1357,27 @@ static void render_words(ncfg_buf_t *body, const char *key, char *const *words, 
 	ncfg_render_list_free(&list);
 }
 
+/* Ports kept as text, `KEY = [22, "1000-2000"]`: a number bare, a range as the
+ * string the language reads it from. */
+static void render_port_texts(ncfg_buf_t *body, const char *key, char *const *ports,
+    size_t count)
+{
+	size_t at;
+
+	if (count == 0u) {
+		return;
+	}
+	ncfg_buf_addf(body, "\t\t\t%s = [", key);
+	for (at = 0; at < count; at++) {
+		if (strchr(ports[at], '-')) {
+			ncfg_buf_addf(body, "%s\"%s\"", at ? ", " : "", ports[at]);
+		} else {
+			ncfg_buf_addf(body, "%s%s", at ? ", " : "", ports[at]);
+		}
+	}
+	ncfg_buf_add_text(body, "]\n");
+}
+
 static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *body,
     ncfg_unrenderable_t *missing, const char *chain)
 {
@@ -1521,17 +1542,10 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	/* The exclusions (0345), each as its positive key is written. */
 	render_words(body, "not_from", rule->not_from, rule->not_from_count);
 	render_words(body, "not_to", rule->not_to, rule->not_to_count);
-	if (rule->not_port_count) {
-		ncfg_buf_add_text(body, "\t\t\tnot_port = [");
-		for (at = 0; at < rule->not_port_count; at++) {
-			if (strchr(rule->not_ports[at], '-')) {
-				ncfg_buf_addf(body, "%s\"%s\"", at ? ", " : "", rule->not_ports[at]);
-			} else {
-				ncfg_buf_addf(body, "%s%s", at ? ", " : "", rule->not_ports[at]);
-			}
-		}
-		ncfg_buf_add_text(body, "]\n");
-	}
+	render_port_texts(body, "not_port", rule->not_ports, rule->not_port_count);
+	render_port_texts(body, "source_port", rule->source_ports, rule->source_port_count);
+	render_port_texts(body, "not_source_port", rule->not_source_ports,
+	    rule->not_source_port_count);
 	render_words(body, "not_interface", rule->not_interfaces, rule->not_interface_count);
 	render_words(body, "not_out_interface", rule->not_out_interfaces,
 	    rule->not_out_interface_count);

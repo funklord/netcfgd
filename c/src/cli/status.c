@@ -312,6 +312,9 @@ static void print_firewall(const ncfg_observed_t *observed)
 			if (rule->port_range) {
 				ncfg_out_writef(" port %s", rule->port_range);
 			}
+			if (rule->source_port) {
+				ncfg_out_writef(" source_port %s", rule->source_port);
+			}
 			if (rule->reset) {
 				ncfg_out_writef(" with a reset");
 			}
@@ -346,6 +349,8 @@ static void print_firewall(const ncfg_observed_t *observed)
 					{ "not_out_interface", rule->not_out_interfaces,
 					    rule->not_out_interface_count },
 					{ "not_mac", rule->not_mac, rule->not_mac_count },
+					{ "not_source_port", rule->not_source_ports,
+					    rule->not_source_port_count },
 				};
 				size_t n;
 				size_t one;

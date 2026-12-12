@@ -7036,6 +7036,26 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.997 A rule may match the source port {#firewall-source-port}
+
+Status:  settled 2026-12-12
+Decides: firewall-source-port
+
+The second of the holder's "complete, not cherrypicked" (10.996): 10.895 lists
+"no source port". `source_port` takes what `port` takes -- numbers and
+"LOW-HIGH" ranges -- for tcp, udp or sctp, one kernel rule per entry as a
+destination port is, and `not_source_port` the ones excluded, as 0345's other
+lists. Kept as text in the document, as `not_port` is, since numbers and
+ranges share one list. The transport header's first two bytes, where an ICMP
+type is its first byte: the reader tells them apart by length.
+
+Tests: lower_test (compiles and renders back; refused with no protocol),
+nft_test (a kernel rule per entry, the exclusions beside, no destination port
+read into them), tests/live/firewall.sh (nft prints `udp sport 53 udp sport
+!= 1900` and the range; converged; a port swapped under the same identity is
+planned back, which fails with the source port's comparison removed). The
+window has both fields, the client both lists.
+
 ## 10.996 A rule may say what a packet must not be, and match `eth*` {#firewall-exclusions}
 
 Status:  settled 2026-12-12

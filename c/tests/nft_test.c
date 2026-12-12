@@ -1433,6 +1433,34 @@ static void exclusions_are_written_and_read_back(void)
 	    "  both families' rules carry the written rule's one digest");
 }
 
+/* Source ports (10.997): one kernel rule per entry, read back with the ones
+ * excluded. */
+static void source_ports_are_written_and_read_back(void)
+{
+	char                  *sports[] = { (char *)"53", (char *)"1024-65535" };
+	char                  *not_sports[] = { (char *)"1900", (char *)"5000-5010" };
+	ncfg_firewall_rule_t   rule;
+	ncfg_nft_kernel_rule_t back[4];
+	size_t                 count;
+
+	memset(&rule, 0, sizeof(rule));
+	rule.name = (char *)"replies";
+	rule.action = NCFG_FIREWALL_ACCEPT;
+	rule.protocol = NCFG_FIREWALL_PROTO_UDP;
+	rule.source_ports = sports;
+	rule.source_port_count = 2u;
+	rule.not_source_ports = not_sports;
+	rule.not_source_port_count = 2u;
+	count = read_back(&rule, 1u, back, 4u);
+	check(count == 2u && strcmp(back[0].source_port, "53") == 0 &&
+	        strcmp(back[1].source_port, "1024-65535") == 0,
+	    "source ports: a kernel rule each, read back as written");
+	check(count == 2u && back[1].not_source_port_count == 2u &&
+	        strcmp(back[1].not_source_ports[0], "1900") == 0 &&
+	        strcmp(back[1].not_source_ports[1], "5000-5010") == 0 && !back[1].has_port,
+	    "  with the ones excluded, and no destination port read into them");
+}
+
 /* The comment's digest of a one-rule input chain, at the fixed offset. */
 static void digest_of(ncfg_firewall_rule_t *rule, char *out, size_t out_size)
 {
@@ -2815,6 +2843,7 @@ int main(void)
 	a_port_range_is_one_kernel_rule();
 	a_reset_reads_back_as_a_reset();
 	exclusions_are_written_and_read_back();
+	source_ports_are_written_and_read_back();
 	icmp_types_are_one_kernel_rule_each();
 	tunnel_protocols_read_back();
 	an_mss_clamp_is_two_rules_an_interface();

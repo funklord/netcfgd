@@ -1696,6 +1696,11 @@ typedef struct {
 	size_t        not_icmp_type_count;
 	char        **not_protocols;
 	size_t        not_protocol_count;
+	/* The source port, "N" or "LOW-HIGH", NULL where none; and the ones it
+	 * must not be, omitted when empty (10.997). */
+	char         *source_port;
+	char        **not_source_ports;
+	size_t        not_source_port_count;
 } ncfg_observed_firewall_rule_t;
 
 /*

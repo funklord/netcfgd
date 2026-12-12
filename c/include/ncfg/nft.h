@@ -627,6 +627,11 @@ typedef struct {
 	size_t   not_icmp_type_count;
 	int      not_protocols[NCFG_FIREWALL_NOT_MAX];
 	size_t   not_protocol_count;
+	/* The source port, "N" or "LOW-HIGH", or empty; and the ones it must
+	 * not be (10.997). */
+	char     source_port[16];
+	char     not_source_ports[NCFG_FIREWALL_NOT_MAX][16];
+	size_t   not_source_port_count;
 } ncfg_nft_kernel_rule_t;
 
 /* "log" for a log rule (0330), else the action's word. */

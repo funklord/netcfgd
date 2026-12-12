@@ -3327,6 +3327,8 @@ static void firewall_chain_free(ncfg_firewall_chain_entry_t *chain)
 		free(rule->not_mac);
 		free(rule->not_icmp_types);
 		free(rule->not_protocols);
+		free(rule->source_ports);
+		free(rule->not_source_ports);
 	}
 	free(chain->rules);
 	free(chain->policy);
@@ -3520,9 +3522,12 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 		rule->not_icmp_types =
 		    firewall_ports(doc, ncfg_json_member(doc, entry, "not_icmp_types"));
 		rule->not_protocols = join_strings(doc, ncfg_json_member(doc, entry, "not_protocols"));
+		rule->source_ports = join_strings(doc, ncfg_json_member(doc, entry, "source_ports"));
+		rule->not_source_ports =
+		    join_strings(doc, ncfg_json_member(doc, entry, "not_source_ports"));
 		if (!rule->not_from || !rule->not_to || !rule->not_ports || !rule->not_interfaces ||
 		    !rule->not_out_interfaces || !rule->not_mac || !rule->not_icmp_types ||
-		    !rule->not_protocols) {
+		    !rule->not_protocols || !rule->source_ports || !rule->not_source_ports) {
 			return 0;
 		}
 		if (!rule->name || !rule->action || !rule->protocol || !rule->ports || !rule->from ||

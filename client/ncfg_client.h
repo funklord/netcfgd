@@ -1343,6 +1343,9 @@ typedef struct {
 	char *not_mac;
 	char *not_icmp_types;
 	char *not_protocols;
+	/* Source ports and the ones excluded (10.997), as `ports`. */
+	char *source_ports;
+	char *not_source_ports;
 } ncfg_firewall_entry_t;
 
 /* One slot (0340): a set the chain opens for live updates. `timeout` is

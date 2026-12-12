@@ -496,6 +496,31 @@ nft replace rule inet netcfgd input handle "$handle" ip daddr 127.0.0.0/8 counte
 check "an exclusion removed under the same identity is planned back" \
 	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
 
+# The source port (10.997), a kernel rule per entry, and the ones excluded.
+write_etc <<'CONF'
+firewall {
+	input {
+		policy = "accept"
+		accept "dns" { protocol = "udp"; source_port = [53, "1024-65535"]; not_source_port = 1900 }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "source ports are applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "a source port" 'udp sport 53 udp sport != 1900 counter accept comment "name=dns'
+has "and a source range beside it" 'udp sport 1024-65535 udp sport != 1900 counter accept comment "name=dns'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with them" "$(cat "$work/plan")" "nothing to do"
+handle=$(nft -a list chain inet netcfgd input | sed -n 's/.*sport 53 .*name=dns.*# handle \([0-9]*\).*/\1/p')
+comment=$(nft list chain inet netcfgd input | sed -n 's/.*sport 53 .*comment "\(name=dns[^"]*\)".*/\1/p')
+nft replace rule inet netcfgd input handle "$handle" udp sport 54 udp sport != 1900 counter accept comment "\"$comment\""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "a source port swapped under the same identity is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+
 # A per-source meter (10.885) in a unit nft can print (10.898): 8 in 15 minutes
 # is the same bucket as 32 an hour with a burst of 8, and nft has no word for a
 # 900-second unit -- it printed `8/error`, and a ruleset saved from it would not

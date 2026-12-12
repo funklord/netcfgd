@@ -5142,6 +5142,27 @@ static void firewall_exclusion_cases(void)
 	    "is the most", "seventeen exclusions of one kind are refused");
 }
 
+/* The source port (10.997), and the ones excluded. */
+static void firewall_source_port_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\taccept \"dns\" { protocol = \"udp\"; source_port = 53 }\n"
+	    "\t\taccept \"high\" { protocol = \"tcp\"; source_port = [\"1024-65535\", 80]; "
+	    "not_source_port = 1900 }\n\t}\n}\n",
+	    "source ports compile, and render back");
+	check(document && document->firewall && document->firewall->input.rule_count == 2u &&
+	        document->firewall->input.rules[1].source_port_count == 2u &&
+	        strcmp(document->firewall->input.rules[1].source_ports[0], "1024-65535") == 0 &&
+	        document->firewall->input.rules[1].not_source_port_count == 1u,
+	    "  kept as text, ranges and numbers");
+	ncfg_document_free(document);
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { source_port = 53 }\n\t}\n}\n",
+	    "source ports with no protocol", "a source port with no protocol is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5192,6 +5213,7 @@ int main(void)
 	firewall_port_range_cases();
 	firewall_reset_cases();
 	firewall_exclusion_cases();
+	firewall_source_port_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

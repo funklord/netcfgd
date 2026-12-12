@@ -2986,7 +2986,14 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	    .count_offset = offsetof(ncfg_firewall_rule_t, not_icmp_type_count) },
 	{ .name = "not_protocols", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_firewall_rule_t, not_protocols),
-	    .count_offset = offsetof(ncfg_firewall_rule_t, not_protocol_count) }
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_protocol_count) },
+	/* The source port (10.997), omitted when empty. */
+	{ .name = "source_ports", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, source_ports),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, source_port_count) },
+	{ .name = "not_source_ports", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_source_ports),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_source_port_count) }
 };
 static const ncfg_type_t firewall_rule_type = TYPE("firewall rule", firewall_rule_fields);
 
