@@ -1,3 +1,13 @@
+netcfgd (0.80-001) unstable; urgency=medium
+
+  * Taking over from ConnMan keeps every lookup working: its servers are
+    written where /etc/resolv.conf points before ConnMan is ended, and
+    Debian's connman script linking the file back no longer undoes that.
+  * A port ConnMan held that the configuration does not name is given back
+    as ConnMan's own stop would have, its link-local route with it.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 12 Dec 2026 13:30:00 +0100
+
 netcfgd (0.80) unstable; urgency=medium
 
   * Taking a machine over keeps what it is using: a held connection, an NFS
