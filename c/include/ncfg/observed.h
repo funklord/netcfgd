@@ -1713,6 +1713,14 @@ typedef struct {
 	char         *limit_over;
 	/* `ct count over N` per source, 0 where none (10.1001). */
 	int64_t       connections_over;
+	/* Who sent it, as ids in decimal, and the ones it must not be
+	 * (10.1002). */
+	char         *user;
+	char         *group;
+	char        **not_users;
+	size_t        not_user_count;
+	char        **not_groups;
+	size_t        not_group_count;
 } ncfg_observed_firewall_rule_t;
 
 /*

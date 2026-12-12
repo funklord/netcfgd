@@ -1603,6 +1603,18 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	if (rule->limit) {
 		ncfg_buf_addf(body, "\t\t\tlimit = \"%s\"\n", rule->limit);
 	}
+	if (rule->user) {
+		ncfg_buf_add_text(body, "\t\t\tuser = ");
+		ncfg_render_quote(body, rule->user);
+		ncfg_buf_add_text(body, "\n");
+	}
+	if (rule->group) {
+		ncfg_buf_add_text(body, "\t\t\tgroup = ");
+		ncfg_render_quote(body, rule->group);
+		ncfg_buf_add_text(body, "\n");
+	}
+	render_words(body, "not_user", rule->not_users, rule->not_user_count);
+	render_words(body, "not_group", rule->not_groups, rule->not_group_count);
 	if (rule->connections_over > 0) {
 		ncfg_buf_addf(body, "\t\t\tconnections_over = %lld\n",
 		    (long long)rule->connections_over);

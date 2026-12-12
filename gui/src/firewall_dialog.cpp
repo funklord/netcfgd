@@ -104,6 +104,18 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 	if (!rule.limit.isEmpty()) {
 		body << QStringLiteral("\t\t\tlimit = %1").arg(quoted(rule.limit));
 	}
+	if (!rule.user.isEmpty()) {
+		body << QStringLiteral("\t\t\tuser = %1").arg(quoted(rule.user));
+	}
+	if (!rule.group.isEmpty()) {
+		body << QStringLiteral("\t\t\tgroup = %1").arg(quoted(rule.group));
+	}
+	if (!rule.not_users.isEmpty()) {
+		body << QStringLiteral("\t\t\tnot_user = %1").arg(quoted_list(rule.not_users));
+	}
+	if (!rule.not_groups.isEmpty()) {
+		body << QStringLiteral("\t\t\tnot_group = %1").arg(quoted_list(rule.not_groups));
+	}
 	if (rule.connections_over > 0) {
 		body << QStringLiteral("\t\t\tconnections_over = %1").arg(rule.connections_over);
 	}
@@ -405,6 +417,18 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "Match a source address only while it has more than this many connections open: a "
 	    "reject of 4 on ssh lets each address hold four."));
 	form->addRow(QStringLiteral("only past connections"), connections_over);
+	/* 10.1002: who sent it, in the output chain. */
+	user = new QLineEdit(this);
+	user->setObjectName(QStringLiteral("firewall_user"));
+	user->setPlaceholderText(QStringLiteral("www-data or 33 -- blank for anyone"));
+	user->setToolTip(QStringLiteral(
+	    "Only in output: the user whose program sent the packet, by name or number."));
+	form->addRow(QStringLiteral("sent by user"), user);
+	group = new QLineEdit(this);
+	group->setObjectName(QStringLiteral("firewall_group"));
+	group->setPlaceholderText(QStringLiteral("blank for any group"));
+	group->setToolTip(QStringLiteral("Only in output: the sending program's group."));
+	form->addRow(QStringLiteral("sent by group"), group);
 	/* 0330: rated to ten a minute in the kernel; beside `over` too, the
 	 * meter counted once (0338). */
 	log = new QCheckBox(QStringLiteral("write matches to the kernel log"), this);
@@ -451,6 +475,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		{ &not_icmp_types, "firewall_not_icmp_types", "except ICMP types", "5, 13" },
 		{ &not_protocols, "firewall_not_protocols", "except protocols", "tcp, udp" },
 		{ &tcp_flags, "firewall_tcp_flags", "tcp flags set", "syn" },
+		{ &not_users, "firewall_not_users", "except sent by users", "nobody" },
+		{ &not_groups, "firewall_not_groups", "except sent by groups", "65534" },
 		{ &not_tcp_flags, "firewall_not_tcp_flags", "tcp flags clear", "ack, rst, fin" },
 	};
 	for (const auto &one : excluding) {
@@ -513,6 +539,10 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		translated->setChecked(rule.translated);
 		over->setText(rule.over);
 		limit->setText(rule.limit);
+		user->setText(rule.user);
+		group->setText(rule.group);
+		not_users->setText(rule.not_users.join(QStringLiteral(", ")));
+		not_groups->setText(rule.not_groups.join(QStringLiteral(", ")));
 		connections_over->setText(rule.connections_over > 0
 		                              ? QString::number(rule.connections_over) : QString());
 		limit_over->setText(rule.limit_over);
@@ -569,7 +599,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              not_interfaces, not_out_interfaces, not_mac,
 	                              not_icmp_types, not_protocols, source_ports,
 	                              not_source_ports, tcp_flags, not_tcp_flags, limit,
-	                              limit_over };
+	                              limit_over, user, group, not_users, not_groups };
 	for (const QLineEdit *value : values) {
 		if (!safe_value(value->text())) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash or a "
@@ -646,6 +676,10 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->translated = translated->isChecked();
 	rule->over = over->text().trimmed();
 	rule->limit = limit->text().trimmed();
+	rule->user = user->text().trimmed();
+	rule->group = group->text().trimmed();
+	rule->not_users = split_list(not_users->text());
+	rule->not_groups = split_list(not_groups->text());
 	if (!connections_over->text().trimmed().isEmpty()) {
 		bool number = false;
 		rule->connections_over = connections_over->text().trimmed().toInt(&number);

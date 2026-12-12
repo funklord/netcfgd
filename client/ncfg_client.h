@@ -1357,6 +1357,12 @@ typedef struct {
 	char *limit_over;
 	/* `ct count over N` per source, 0 for none (10.1001). */
 	long  connections_over;
+	/* Who sent it (10.1002): a user and a group as written, "" where none,
+	 * and the ones excluded, ", "-joined. */
+	char *user;
+	char *group;
+	char *not_users;
+	char *not_groups;
 } ncfg_firewall_entry_t;
 
 /* One slot (0340): a set the chain opens for live updates. `timeout` is

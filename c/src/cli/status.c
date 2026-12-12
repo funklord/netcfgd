@@ -324,6 +324,12 @@ static void print_firewall(const ncfg_observed_t *observed)
 			if (rule->limit) {
 				ncfg_out_writef(" limit %s", rule->limit);
 			}
+			if (rule->user) {
+				ncfg_out_writef(" user %s", rule->user);
+			}
+			if (rule->group) {
+				ncfg_out_writef(" group %s", rule->group);
+			}
 			if (rule->connections_over) {
 				ncfg_out_writef(" connections_over %lld", (long long)rule->connections_over);
 			}
@@ -369,6 +375,8 @@ static void print_firewall(const ncfg_observed_t *observed)
 					{ "not_mac", rule->not_mac, rule->not_mac_count },
 					{ "not_source_port", rule->not_source_ports,
 					    rule->not_source_port_count },
+					{ "not_user", rule->not_users, rule->not_user_count },
+					{ "not_group", rule->not_groups, rule->not_group_count },
 				};
 				size_t n;
 				size_t one;

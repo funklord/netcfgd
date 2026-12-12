@@ -403,6 +403,31 @@ int ncfg_observe_firewall_rule(const ncfg_nft_kernel_rule_t *one,
 		return 0;
 	}
 	out->connections_over = one->connections_over;
+	{
+		char   text[16];
+		size_t at;
+
+		ncfg_nft_owner_texts(one, 0, 0, text, sizeof(text));
+		if (text[0] && !(out->user = observe_dup(text))) {
+			return 0;
+		}
+		ncfg_nft_owner_texts(one, 1, 0, text, sizeof(text));
+		if (text[0] && !(out->group = observe_dup(text))) {
+			return 0;
+		}
+		for (at = 0; at < one->not_uid_count; at++) {
+			ncfg_nft_owner_texts(one, 2, at, text, sizeof(text));
+			if (!observe_list_add(&out->not_users, &out->not_user_count, text)) {
+				return 0;
+			}
+		}
+		for (at = 0; at < one->not_gid_count; at++) {
+			ncfg_nft_owner_texts(one, 3, at, text, sizeof(text));
+			if (!observe_list_add(&out->not_groups, &out->not_group_count, text)) {
+				return 0;
+			}
+		}
+	}
 	if (one->limit[0] &&
 	    !(*(one->limit_over ? &out->limit_over : &out->limit) = observe_dup(one->limit))) {
 		return 0;

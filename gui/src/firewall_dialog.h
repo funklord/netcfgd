@@ -123,6 +123,11 @@ private:
 	QLineEdit *limit;
 	QLineEdit *limit_over;
 	QLineEdit *connections_over; /* 10.1001 */
+	/* 10.1002 */
+	QLineEdit *user;
+	QLineEdit *group;
+	QLineEdit *not_users;
+	QLineEdit *not_groups;
 	QLabel      *note;
 	QPushButton *save_button;
 };

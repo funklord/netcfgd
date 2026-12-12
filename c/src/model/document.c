@@ -3010,7 +3010,16 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	    .offset = offsetof(ncfg_firewall_rule_t, limit_over) },
 	/* Absent where 0 (10.1001). */
 	{ .name = "connections_over", .kind = NCFG_F_INT, R_U16, .flags = NCFG_FF_OMIT_ZERO,
-	    .offset = offsetof(ncfg_firewall_rule_t, connections_over) }
+	    .offset = offsetof(ncfg_firewall_rule_t, connections_over) },
+	/* Each absent where unset (10.1002). */
+	{ .name = "user", .kind = NCFG_F_STR, .offset = offsetof(ncfg_firewall_rule_t, user) },
+	{ .name = "group", .kind = NCFG_F_STR, .offset = offsetof(ncfg_firewall_rule_t, group) },
+	{ .name = "not_users", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_users),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_user_count) },
+	{ .name = "not_groups", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_groups),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_group_count) }
 };
 static const ncfg_type_t firewall_rule_type = TYPE("firewall rule", firewall_rule_fields);
 

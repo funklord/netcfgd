@@ -644,7 +644,27 @@ typedef struct ncfg_nft_kernel_rule {
 	int      limit_over;
 	/* `ct count over N` per source, or 0 (10.1001). */
 	uint32_t connections_over;
+	/* Who sent it (10.1002): the socket's user and group ids, and the ones
+	 * it must not be. */
+	int      has_uid;
+	uint32_t uid;
+	int      has_gid;
+	uint32_t gid;
+	uint32_t not_uids[NCFG_FIREWALL_NOT_MAX];
+	size_t   not_uid_count;
+	uint32_t not_gids[NCFG_FIREWALL_NOT_MAX];
+	size_t   not_gid_count;
 } ncfg_nft_kernel_rule_t;
+
+/* A user or group, a name or a number, as this host's id (10.1002): 1, or 0
+ * where it has no such account. */
+int ncfg_nft_owner_id(const char *text, int group, uint32_t *id);
+
+/* A kernel rule's owner as the observation's text, the id in decimal, ""
+ * where none: `which` 0 the user, 1 the group, 2 and 3 excluded users and
+ * groups by index. */
+void ncfg_nft_owner_texts(const ncfg_nft_kernel_rule_t *rule, int which, size_t at,
+    char *out, size_t out_size);
 
 /* A kernel rule's TCP flags as the observation's words, "syn,ack" for the set
  * ones (`clear` 0) or the clear ones (`clear` 1); "" for none (10.999). */

@@ -20,7 +20,9 @@
 #include "ncfg/wire.h"
 
 #include <arpa/inet.h>
+#include <grp.h>
 #include <netinet/in.h>
+#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1159,6 +1161,56 @@ static void put_interface_cmp(ncfg_buf_t *list, uint32_t op, const char *name)
 	}
 }
 
+int ncfg_nft_owner_id(const char *text, int group, uint32_t *id)
+{
+	const char *at;
+	int         digits = text && text[0];
+
+	for (at = text; digits && *at; at++) {
+		digits = *at >= '0' && *at <= '9';
+	}
+	if (digits) {
+		const unsigned long long number = strtoull(text, NULL, 10);
+
+		if (number >= 4294967295ULL) {
+			return 0;
+		}
+		*id = (uint32_t)number;
+		return 1;
+	}
+	if (group) {
+		const struct group *found = text ? getgrnam(text) : NULL;
+
+		if (!found) {
+			return 0;
+		}
+		*id = (uint32_t)found->gr_gid;
+		return 1;
+	} else {
+		const struct passwd *found = text ? getpwnam(text) : NULL;
+
+		if (!found) {
+			return 0;
+		}
+		*id = (uint32_t)found->pw_uid;
+		return 1;
+	}
+}
+
+/* An owner as the digest has it: the id it resolves to, so a rule restored
+ * from the kernel -- which holds only the id -- digests as the one written;
+ * the name where this host has none, which the builder then refuses. */
+static void owner_text(const char *text, int group, char *out, size_t out_size)
+{
+	uint32_t id = 0;
+
+	if (ncfg_nft_owner_id(text, group, &id)) {
+		(void)snprintf(out, out_size, "%lu", (unsigned long)id);
+	} else {
+		(void)snprintf(out, out_size, "%s", text ? text : "");
+	}
+}
+
 /* A destination port or range from its text, "N" or "LOW-HIGH", compared
  * with `op` (NFT_RANGE_EQ or _NEQ). The port is loaded by the caller. */
 static void put_port_text(ncfg_buf_t *list, const char *text, int negate)
@@ -1410,6 +1462,27 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	}
 	for (at = 0; at < rule->not_protocol_count; at++) {
 		ncfg_buf_addf(out, "not_protocol %s\n", rule->not_protocols[at]);
+	}
+	/* 10.1002, only where set: the ids. */
+	{
+		char id[48];
+
+		if (rule->user) {
+			owner_text(rule->user, 0, id, sizeof(id));
+			ncfg_buf_addf(out, "user %s\n", id);
+		}
+		if (rule->group) {
+			owner_text(rule->group, 1, id, sizeof(id));
+			ncfg_buf_addf(out, "group %s\n", id);
+		}
+		for (at = 0; at < rule->not_user_count; at++) {
+			owner_text(rule->not_users[at], 0, id, sizeof(id));
+			ncfg_buf_addf(out, "not_user %s\n", id);
+		}
+		for (at = 0; at < rule->not_group_count; at++) {
+			owner_text(rule->not_groups[at], 1, id, sizeof(id));
+			ncfg_buf_addf(out, "not_group %s\n", id);
+		}
 	}
 	/* 10.1001, only where set. */
 	if (rule->connections_over) {
@@ -1987,6 +2060,33 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		put_meta(&expressions, strcmp(chain, NCFG_NFT_CHAIN_OUTPUT) == 0 ? NFT_META_OIFNAME
 		                                                              : NFT_META_IIFNAME);
 		put_interface_cmp(&expressions, NFT_CMP_NEQ, rule->not_interfaces[at]);
+	}
+	/* Who sent it (10.1002): the socket's owner, host order as nft writes
+	 * `meta skuid`, looked up here so a name follows this host's accounts. */
+	{
+		const char *const one[2] = { rule->user, rule->group };
+		char *const      *nots[2] = { rule->not_users, rule->not_groups };
+		const size_t      counts[2] = { rule->not_user_count, rule->not_group_count };
+		int               kind;
+
+		for (kind = 0; kind < 2; kind++) {
+			const uint32_t key = kind ? NFT_META_SKGID : NFT_META_SKUID;
+			uint32_t       id = 0;
+
+			for (at = 0; at < counts[kind] + (one[kind] ? 1u : 0u); at++) {
+				const int   positive = one[kind] && at == 0u;
+				const char *text = positive ? one[kind] : nots[kind][at - (one[kind] ? 1u : 0u)];
+
+				if (!ncfg_nft_owner_id(text, kind, &id)) {
+					ncfg_buf_free(&expressions);
+					ncfg_error_set(err, err_size, "rule `%s/%s` names %s `%s`, which this host "
+					    "does not have", chain, rule->name, kind ? "group" : "user", text);
+					return 0;
+				}
+				put_meta(&expressions, key);
+				put_cmp(&expressions, positive ? NFT_CMP_EQ : NFT_CMP_NEQ, &id, sizeof(id));
+			}
+		}
 	}
 	for (at = 0; at < rule->not_out_interface_count; at++) {
 		put_meta(&expressions, NFT_META_OIFNAME);
@@ -4341,6 +4441,19 @@ static int read_not_cmp(reading_t *reading, const uint8_t *value, size_t length,
 			}
 			return 0;
 		}
+		case NFT_META_SKUID:
+		case NFT_META_SKGID: {
+			uint32_t id;
+			size_t  *count = reading->key == NFT_META_SKUID ? &out->not_uid_count
+			                                               : &out->not_gid_count;
+
+			if (length != sizeof(id) || !NOT_ROOM(*count)) {
+				return 0;
+			}
+			memcpy(&id, value, sizeof(id));
+			(reading->key == NFT_META_SKUID ? out->not_uids : out->not_gids)[(*count)++] = id;
+			return 1;
+		}
 		case NFT_META_IIFNAME:
 		case NFT_META_OIFNAME:
 			if (reading->key == NFT_META_OIFNAME &&
@@ -4567,6 +4680,27 @@ static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
 				break;
 			}
 			return 1;
+		}
+		case NFT_META_SKUID:
+		case NFT_META_SKGID: {
+			/* Who sent it (10.1002), once each. */
+			uint32_t id;
+
+			if (length != sizeof(id)) {
+				break;
+			}
+			memcpy(&id, value, sizeof(id));
+			if (reading->key == NFT_META_SKUID && !out->has_uid) {
+				out->has_uid = 1;
+				out->uid = id;
+				return 1;
+			}
+			if (reading->key == NFT_META_SKGID && !out->has_gid) {
+				out->has_gid = 1;
+				out->gid = id;
+				return 1;
+			}
+			break;
 		}
 		case NFT_META_TIME_DAY:
 			/* A schedule piece's day (10.663). A second is not a rule
@@ -6095,6 +6229,52 @@ void ncfg_nft_tcp_flags_text(const ncfg_nft_kernel_rule_t *rule, int clear, char
 	}
 }
 
+void ncfg_nft_owner_texts(const ncfg_nft_kernel_rule_t *rule, int which, size_t at,
+    char *out, size_t out_size)
+{
+	out[0] = '\0';
+	if (which == 0 && rule->has_uid) {
+		(void)snprintf(out, out_size, "%lu", (unsigned long)rule->uid);
+	} else if (which == 1 && rule->has_gid) {
+		(void)snprintf(out, out_size, "%lu", (unsigned long)rule->gid);
+	} else if (which == 2 && at < rule->not_uid_count) {
+		(void)snprintf(out, out_size, "%lu", (unsigned long)rule->not_uids[at]);
+	} else if (which == 3 && at < rule->not_gid_count) {
+		(void)snprintf(out, out_size, "%lu", (unsigned long)rule->not_gids[at]);
+	}
+}
+
+/* Owners as ids on both sides (10.1002). */
+static int same_owners(const ncfg_nft_kernel_rule_t *expected,
+    const ncfg_observed_firewall_rule_t *observed)
+{
+	char   text[16];
+	size_t at;
+
+	ncfg_nft_owner_texts(expected, 0, 0, text, sizeof(text));
+	if (!same_text(text, observed->user)) {
+		return 0;
+	}
+	ncfg_nft_owner_texts(expected, 1, 0, text, sizeof(text));
+	if (!same_text(text, observed->group) || expected->not_uid_count != observed->not_user_count ||
+	    expected->not_gid_count != observed->not_group_count) {
+		return 0;
+	}
+	for (at = 0; at < expected->not_uid_count; at++) {
+		ncfg_nft_owner_texts(expected, 2, at, text, sizeof(text));
+		if (!same_text(text, observed->not_users[at])) {
+			return 0;
+		}
+	}
+	for (at = 0; at < expected->not_gid_count; at++) {
+		ncfg_nft_owner_texts(expected, 3, at, text, sizeof(text));
+		if (!same_text(text, observed->not_groups[at])) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
 /* TCP flags as text on both sides (10.999). */
 static int same_tcp_flags(const ncfg_nft_kernel_rule_t *expected,
     const ncfg_observed_firewall_rule_t *observed)
@@ -6165,6 +6345,7 @@ static int same_exclusions(const ncfg_nft_kernel_rule_t *expected,
 	    !same_text(expected->reject_with, observed->reject_with) ||
 	    !same_tcp_flags(expected, observed) ||
 	    (int64_t)expected->connections_over != observed->connections_over ||
+	    !same_owners(expected, observed) ||
 	    !same_text(expected->limit_over ? "" : expected->limit, observed->limit) ||
 	    !same_text(expected->limit_over ? expected->limit : "", observed->limit_over) ||
 	    expected->not_icmp_type_count != observed->not_icmp_type_count ||

@@ -1481,6 +1481,7 @@ static void the_undo_copy_restores_what_it_read(void)
 	char                    *protocols[] = { (char *)"udp" };
 	char                    *ranges[] = { (char *)"6000-6010" };
 	char                    *syn[] = { (char *)"syn" };
+	char                    *groups[] = { (char *)"65534" };
 	char                    *ack_rst[] = { (char *)"rst", (char *)"ack" };
 	int64_t                  types[] = { 5 };
 	int64_t                  dports[] = { 22 };
@@ -1548,6 +1549,15 @@ static void the_undo_copy_restores_what_it_read(void)
 	firewall.input.policy = NCFG_FIREWALL_POLICY_DROP;
 	firewall.input.rules = rules;
 	firewall.input.rule_count = 4u;
+	/* Who sent it (10.1002), in output, by number so no account is asked. */
+	rules[4].name = (char *)"owned";
+	rules[4].action = NCFG_FIREWALL_DROP;
+	rules[4].user = (char *)"0";
+	rules[4].not_groups = groups;
+	rules[4].not_group_count = 1u;
+	firewall.output.policy = NCFG_FIREWALL_POLICY_ACCEPT;
+	firewall.output.rules = &rules[4];
+	firewall.output.rule_count = 1u;
 	if (!observed || !(observed->input = strdup("drop")) ||
 	    !(observed->forward = strdup("accept")) || !(observed->output = strdup("accept"))) {
 		check(0, "the undo copy: memory");
@@ -1585,6 +1595,9 @@ static void the_undo_copy_restores_what_it_read(void)
 	if (!matches && copy) {
 		printf("    %s\n", refusal[0] ? refusal : "(no refusal: a rule differs)");
 	}
+	check(copy && copy->output.rule_count == 1u && copy->output.rules[0].user &&
+	        strcmp(copy->output.rules[0].user, "0") == 0,
+	    "  an owner is kept as its id");
 	check(copy && copy->input.rule_count == 4u && copy->input.rules[0].reset &&
 	        copy->input.rules[0].log && copy->input.rules[1].reject_with &&
 	        strcmp(copy->input.rules[1].reject_with, "admin-prohibited") == 0,

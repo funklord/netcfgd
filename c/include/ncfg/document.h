@@ -2999,6 +2999,18 @@ typedef struct {
 	 * and omitted then.
 	 */
 	int64_t  connections_over;
+	/*
+	 * Who sent it (10.1002), in `output` only, where a packet has a socket
+	 * and the socket an owner: a user and a group, each a name or a number,
+	 * kept as written and looked up when the rule is built; and the ones it
+	 * must not be. NULL and empty where unset, and omitted then.
+	 */
+	char    *user;
+	char    *group;
+	char   **not_users;
+	size_t   not_user_count;
+	char   **not_groups;
+	size_t   not_group_count;
 } ncfg_firewall_rule_t;
 
 /* The word for an ICMPX code a reject may answer with (10.998), or NULL; and

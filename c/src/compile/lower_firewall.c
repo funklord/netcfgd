@@ -81,6 +81,10 @@ static void rule_free(ncfg_firewall_rule_t *rule)
 	ncfg_strings_free(rule->not_tcp_flags, rule->not_tcp_flag_count);
 	free(rule->limit);
 	free(rule->limit_over);
+	free(rule->user);
+	free(rule->group);
+	ncfg_strings_free(rule->not_users, rule->not_user_count);
+	ncfg_strings_free(rule->not_groups, rule->not_group_count);
 	memset(rule, 0, sizeof(*rule));
 }
 
@@ -907,6 +911,103 @@ static void rule_tcp_flags(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *a
 	}
 }
 
+/* Whether `text` can name a user or a group (10.1002): a number, or a name of
+ * the letters, digits, `_`, `-` and `.` the shadow tools take, not starting
+ * with a digit or `-`, a `$` allowed last for a machine account. */
+static int owner_ok(const char *text)
+{
+	size_t at;
+	size_t length = strlen(text);
+	int    digits = 1;
+
+	if (length == 0u || length > 32u) {
+		return 0;
+	}
+	for (at = 0; at < length; at++) {
+		const char c = text[at];
+
+		digits = digits && c >= '0' && c <= '9';
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		    c == '_' || c == '-' || c == '.' || (c == '$' && at + 1u == length))) {
+			return 0;
+		}
+	}
+	if (digits) {
+		return length <= 10u && strtoull(text, NULL, 10) < 4294967295ULL;
+	}
+	return !(text[0] >= '0' && text[0] <= '9') && text[0] != '-';
+}
+
+/* `user`, `group`: one name or number; `not_user`, `not_group`: a list of
+ * either. Numbers are kept as their text, so the list is one kind. */
+static void rule_owner(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
+    char **one, char ***list, size_t *count)
+{
+	const ncfg_ast_value_t *value = assignment->value;
+	ncfg_ast_value_t *const *entries;
+	ncfg_ast_value_t        *single[1];
+	size_t                   total;
+	size_t                   i;
+
+	if (value->kind == NCFG_AST_LIST) {
+		entries = value->entries.at;
+		total = value->entries.count;
+	} else {
+		single[0] = (ncfg_ast_value_t *)value;
+		entries = single;
+		total = 1u;
+	}
+	if (one && total != 1u) {
+		ncfg_diag(ctx, assignment->span, "`%s` names one owner; `not_%s` takes a list",
+		    assignment->key, assignment->key);
+		return;
+	}
+	for (i = 0; i < total; i++) {
+		char  text[40];
+		char *word = NULL;
+
+		if (entries[i]->kind == NCFG_AST_NUMBER) {
+			int64_t number = 0;
+
+			if (!ncfg_as_i64(ctx, entries[i], &number)) {
+				continue;
+			}
+			if (number < 0 || number >= 4294967295LL) {
+				ncfg_diag(ctx, entries[i]->span, "%lld is not a user or group id",
+				    (long long)number);
+				continue;
+			}
+			(void)snprintf(text, sizeof(text), "%lld", (long long)number);
+		} else if (entries[i]->kind == NCFG_AST_STRING) {
+			word = ncfg_as_string(ctx, entries[i]);
+			if (!word) {
+				continue;
+			}
+			if (!owner_ok(word)) {
+				ncfg_diag(ctx, entries[i]->span, "`%s` is not a user or group: a name or a "
+				    "number", word);
+				free(word);
+				continue;
+			}
+			(void)snprintf(text, sizeof(text), "%s", word);
+			free(word);
+		} else {
+			ncfg_diag(ctx, entries[i]->span, "an owner is a name or a number, found %s",
+			    ncfg_ast_value_describe(entries[i]));
+			continue;
+		}
+		if (one) {
+			free(*one);
+			*one = strdup(text);
+			if (!*one) {
+				ncfg_lower_oom(ctx);
+			}
+		} else if (!ncfg_has_string(*list, *count, text)) {
+			(void)ncfg_push_string(ctx, list, count, text);
+		}
+	}
+}
+
 /* `not_protocol`: the words `protocol` takes, `any` excepted. */
 static void rule_not_protocols(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
     ncfg_firewall_rule_t *rule)
@@ -952,7 +1053,8 @@ static int check_exclusions(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block
 	int          side;
 
 	{
-		const size_t sizes[] = { rule->not_source_port_count, rule->not_from_count,
+		const size_t sizes[] = { rule->not_user_count, rule->not_group_count,
+			rule->not_source_port_count, rule->not_from_count,
 			rule->not_to_count, rule->not_port_count,
 			rule->not_interface_count, rule->not_out_interface_count, rule->not_mac_count,
 			rule->not_icmp_type_count, rule->not_protocol_count };
@@ -1149,6 +1251,14 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			rule_rate(ctx, assignment, &rule.limit);
 		} else if (strcmp(key, "limit_over") == 0) {
 			rule_rate(ctx, assignment, &rule.limit_over);
+		} else if (strcmp(key, "user") == 0) {
+			rule_owner(ctx, assignment, &rule.user, NULL, NULL);
+		} else if (strcmp(key, "group") == 0) {
+			rule_owner(ctx, assignment, &rule.group, NULL, NULL);
+		} else if (strcmp(key, "not_user") == 0) {
+			rule_owner(ctx, assignment, NULL, &rule.not_users, &rule.not_user_count);
+		} else if (strcmp(key, "not_group") == 0) {
+			rule_owner(ctx, assignment, NULL, &rule.not_groups, &rule.not_group_count);
 		} else if (strcmp(key, "connections_over") == 0) {
 			int64_t count = 0;
 
@@ -1197,9 +1307,9 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			    "`%s` is not a firewall rule key: one of protocol, port, from, to, "
 			    "interface, out_interface, state, translated, mac, hours, days, over, log, "
 			    "reset, reject_with, icmp_type, source_port, tcp_flags, limit, limit_over, "
-			    "connections_over, "
+			    "connections_over, user, group, "
 			    "and not_ before "
-			    "from, to, port, tcp_flags, "
+			    "from, to, port, tcp_flags, user, group, "
 			    "source_port, interface, out_interface, mac, icmp_type or protocol",
 			    key);
 		}
@@ -1539,6 +1649,17 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 				    rule.over ? "over" : "connections_over",
 				    rule.action == NCFG_FIREWALL_ACCEPT ? "on an accept"
 				                                        : "in the output chain");
+				rule_free(&rule);
+				continue;
+			}
+			/* **Only a packet this host sends has an owner** (10.1002): its
+			 * socket's. One arriving or passing through has none to match. */
+			if (strcmp(chain_name, "output") != 0 && (rule.user || rule.group ||
+			    rule.not_user_count || rule.not_group_count)) {
+				ncfg_diag(ctx, item->as.block.span,
+				    "rule `%s` matches who sent a packet in the %s chain: only a packet "
+				    "this host sends has an owner; match it in `output`", rule.name,
+				    chain_name);
 				rule_free(&rule);
 				continue;
 			}

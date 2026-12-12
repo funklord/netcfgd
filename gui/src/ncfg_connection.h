@@ -414,6 +414,11 @@ struct ncfg_firewall_rule_row {
 	QString     limit_over;
 	/* `ct count over N` per source, 0 for none (10.1001). */
 	int         connections_over = 0;
+	/* Who sent it, and who it must not be (10.1002). */
+	QString     user;
+	QString     group;
+	QStringList not_users;
+	QStringList not_groups;
 };
 
 /* One slot (0340), carried so a Save keeps it: the tab has no editor for

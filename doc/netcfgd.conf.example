@@ -509,6 +509,10 @@
 #   - `reset = true` on a `reject` of tcp answers with a TCP reset, as a
 #     closed port does, rather than ICMP port-unreachable (0332). For ident
 #     on 113, say, so a mail exchange does not wait for it.
+#   - `user` and `group`, in `output` only, match who sent a packet -- the
+#     sending program's user and group, by name or number, looked up on
+#     this host when the rule is written: `reject "mail" { protocol = "tcp";
+#     port = 25; not_user = "postfix" }` (10.1002).
 #   - `connections_over = 4` makes a `drop` or `reject` match a source
 #     address only while it has more than four connections open, counted
 #     per source as `over` counts packets (10.1001). Not beside `over`.

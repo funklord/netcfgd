@@ -275,6 +275,25 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->over = one->over ? strdup(one->over) : NULL;
 			rule->reject_with = one->reject_with ? strdup(one->reject_with) : NULL;
 			rule->connections_over = one->connections_over;
+			/* Owners as the ids the kernel holds (10.1002); the digest is
+			 * taken over the ids, so the copy digests as the rule written. */
+			if ((one->user && !(rule->user = strdup(one->user))) ||
+			    (one->group && !(rule->group = strdup(one->group)))) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+			for (c = 0; c < one->not_user_count; c++) {
+				if (!add_text(&rule->not_users, &rule->not_user_count, one->not_users[c])) {
+					ncfg_firewall_free(firewall);
+					return NULL;
+				}
+			}
+			for (c = 0; c < one->not_group_count; c++) {
+				if (!add_text(&rule->not_groups, &rule->not_group_count, one->not_groups[c])) {
+					ncfg_firewall_free(firewall);
+					return NULL;
+				}
+			}
 			/* The rule's rate (10.1000); a log's row carries it too. */
 			if ((one->limit && !(rule->limit = strdup(one->limit))) ||
 			    (one->limit_over && !(rule->limit_over = strdup(one->limit_over)))) {

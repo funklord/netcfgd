@@ -7036,6 +7036,30 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1002 A rule in output may match who sent the packet {#firewall-owner}
+
+Status:  settled 2026-12-12
+Decides: firewall-owner
+
+The seventh of the holder's "complete, not cherrypicked" (10.996): 10.895 lists
+the owner match as absent. `user` and `group` match the socket's owner --
+nftables' `meta skuid` and `skgid`, iptables' `-m owner` -- and `not_user`
+and `not_group` the ones it must not be. Only in `output`, where a packet has
+a socket: one arriving or passing through has no owner, and a rule matching
+one there is refused.
+
+**A name is kept as written and looked up when the rule is built**, so the
+document says `postfix` and the kernel holds that account's id on this host.
+The digest is taken over the id, not the name: the kernel holds only the id,
+and the undo copy rebuilt from it must digest as the rule that was written.
+A name this host has no account for refuses the build, naming the rule.
+
+Tests: lower_test (names and numbers in one list, three refusals), the
+undo-copy test (an owner kept as its id), tests/live/firewall.sh (`meta skuid
+0 meta skgid != 65534` from `user = "root"`, converged, another owner under
+the same identity planned back -- which fails with the owner's comparison
+removed), firewall_load.
+
 ## 10.1001 A rule may count a source's open connections {#firewall-connections}
 
 Status:  settled 2026-12-12

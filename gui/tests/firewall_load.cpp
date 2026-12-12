@@ -156,7 +156,9 @@ static QString dump(const ncfg_firewall_settings &settings)
 				rule.not_out_interfaces.join(QLatin1Char(',')), rule.not_mac.join(QLatin1Char(',')),
 				not_types.join(QLatin1Char(',')), rule.not_protocols.join(QLatin1Char(',')),
 				rule.tcp_flags.join(QLatin1Char(',')), rule.not_tcp_flags.join(QLatin1Char(',')),
-				rule.limit, rule.limit_over, QString::number(rule.connections_over) }
+				rule.limit, rule.limit_over, QString::number(rule.connections_over), rule.user,
+				rule.group, rule.not_users.join(QLatin1Char(',')),
+				rule.not_groups.join(QLatin1Char(',')) }
 			             .join(QLatin1Char('|'));
 		}
 	}
@@ -198,7 +200,8 @@ static const char every_key[] =
     "\toutput {\n"
     "\t\tpolicy = \"accept\"\n"
     "\t\taccept \"ping\" { protocol = \"icmp\"; icmp_type = 8; not_icmp_type = 0 }\n"
-    "\t\treject \"ident\" { protocol = \"tcp\"; port = 113; reset = true }\n"
+    "\t\treject \"ident\" { protocol = \"tcp\"; port = 113; reset = true; user = \"nobody\"; "
+    "group = 0; not_user = [0]; not_group = [\"65534\"] }\n"
     "\t\tdrop \"odd\" { not_protocol = [\"tcp\", \"udp\"]; limit_over = \"5/1m\" }\n"
     "\t}\n"
     "}\n";
@@ -269,6 +272,13 @@ int main(int argc, char **argv)
 		    "  and a reject's answer (10.998)");
 		check(QString::number(loaded.input.rules.at(2).connections_over), QStringLiteral("6"),
 		    "  and a connection count per source (10.1001)");
+		check(loaded.output.rules.size() > 1
+		          ? QStringLiteral("%1 %2 %3 %4")
+		                .arg(loaded.output.rules.at(1).user, loaded.output.rules.at(1).group,
+		                    loaded.output.rules.at(1).not_users.join(QLatin1Char(',')),
+		                    loaded.output.rules.at(1).not_groups.join(QLatin1Char(',')))
+		          : QString(),
+		    QStringLiteral("nobody 0 0 65534"), "  and who sent it (10.1002)");
 		check(loaded.input.rules.at(3).tcp_flags.join(QLatin1Char(',')) + QLatin1Char('/') +
 		          loaded.input.rules.at(3).not_tcp_flags.join(QLatin1Char(',')),
 		    QStringLiteral("syn/rst,ack"), "  and the TCP flags set and clear (10.999)");

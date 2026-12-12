@@ -72,6 +72,12 @@ QString matches(const ncfg_firewall_rule_row &rule)
 		}
 		parts << QStringLiteral("flags %1").arg(flags.join(QLatin1Char(',')));
 	}
+	if (!rule.user.isEmpty()) {
+		parts << QStringLiteral("user %1").arg(rule.user);
+	}
+	if (!rule.group.isEmpty()) {
+		parts << QStringLiteral("group %1").arg(rule.group);
+	}
 	if (!rule.source_ports.isEmpty()) {
 		parts << QStringLiteral("source port %1").arg(rule.source_ports.join(QLatin1Char(',')));
 	}
@@ -88,6 +94,7 @@ QString matches(const ncfg_firewall_rule_row &rule)
 		{ "type", not_types }, { "from", rule.not_from }, { "to", rule.not_to },
 		{ "on", rule.not_interfaces }, { "out", rule.not_out_interfaces },
 		{ "mac", rule.not_mac }, { "source port", rule.not_source_ports },
+		{ "user", rule.not_users }, { "group", rule.not_groups },
 	};
 	for (const auto &one : nots) {
 		if (!one.list.isEmpty()) {

@@ -5265,6 +5265,32 @@ static void firewall_connections_cases(void)
 	    "not a count of connections", "a count of none is refused");
 }
 
+/* Who sent it (10.1002). */
+static void firewall_owner_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("firewall {\n\toutput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\treject \"nobody-out\" { user = \"nobody\"; not_group = [0, \"adm\"] }\n"
+	    "\t\taccept \"root-out\" { user = 0 }\n\t}\n}\n",
+	    "owners compile, and render back");
+	check(document && document->firewall && document->firewall->output.rule_count == 2u &&
+	        strcmp(document->firewall->output.rules[0].user, "nobody") == 0 &&
+	        document->firewall->output.rules[0].not_group_count == 2u &&
+	        strcmp(document->firewall->output.rules[1].user, "0") == 0,
+	    "  kept as written, a name or a number");
+	ncfg_document_free(document);
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { user = \"root\" }\n\t}\n}\n",
+	    "only a packet this host sends", "an owner outside output is refused");
+	refuses("firewall {\n\toutput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { user = \"r;m\" }\n\t}\n}\n",
+	    "not a user or group", "an owner that is no name is refused");
+	refuses("firewall {\n\toutput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { user = [\"a\", \"b\"] }\n\t}\n}\n",
+	    "names one owner", "two users in `user` are refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5320,6 +5346,7 @@ int main(void)
 	firewall_tcp_flag_cases();
 	firewall_limit_cases();
 	firewall_connections_cases();
+	firewall_owner_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

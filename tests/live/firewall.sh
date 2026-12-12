@@ -496,6 +496,30 @@ nft replace rule inet netcfgd input handle "$handle" ip daddr 127.0.0.0/8 counte
 check "an exclusion removed under the same identity is planned back" \
 	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
 
+# Who sent it (10.1002): a name looked up on this host, and a number.
+write_etc <<'CONF'
+firewall {
+	input { policy = "accept" }
+	forward { policy = "accept" }
+	output {
+		policy = "accept"
+		accept "root-out" { user = "root"; not_group = 65534 }
+	}
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "an owner is applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "the user by id and a group excluded" 'meta skuid 0 meta skgid != 65534 counter accept comment "name=root-out'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with it" "$(cat "$work/plan")" "nothing to do"
+handle=$(nft -a list chain inet netcfgd output | sed -n 's/.*name=root-out.*# handle \([0-9]*\).*/\1/p')
+comment=$(nft list chain inet netcfgd output | sed -n 's/.*comment "\(name=root-out[^"]*\)".*/\1/p')
+nft replace rule inet netcfgd output handle "$handle" meta skuid 1 meta skgid != 65534 counter accept comment "\"$comment\""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "another owner under the same identity is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+
 # Connections per source (10.1001): nft's own `ct count over`, a set per family.
 write_etc <<'CONF'
 firewall {
