@@ -1,3 +1,21 @@
+netcfgd (0.80) unstable; urgency=medium
+
+  * Taking a machine over keeps what it is using: a held connection, an NFS
+    mount and name lookups go on through the switch, and this is checked.
+  * netcfgd_select.sh --confirm=N goes back by itself unless confirmed, on
+    sysvinit, OpenRC and systemd as on OpenWrt.
+  * The loopback is brought up where nothing else does, as after a switch
+    from ifupdown under sysvinit or OpenRC.
+  * A VPN whose peer is named and not reachable no longer holds up every
+    command; its name is looked up again later.
+  * A change made with a confirm window falls back to what was last whole,
+    never to an edit that was only reported or half applied.
+  * Captive-portal and uplink checks no longer hold up the daemon.
+  * The phone window fits a phone, keeps clear of Android's bars, and Back
+    no longer freezes it.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 12 Dec 2026 11:30:00 +0100
+
 netcfgd (0.10) unstable; urgency=medium
 
   * Several machines are set up from one: `ncfg --at` and the window read and
