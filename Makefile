@@ -1256,6 +1256,11 @@ packaging:
 	@# a live script, or listed with why. The Rust's supplicant_coverage held
 	@# this until 0317; settings measured by hand kept being measured again.
 	@python3 tool/supplicant_coverage_gate.py
+	@# Constraint 4 in C: netlink only in c/src/sys/, and every other socket
+	@# or program started from a file named with its reason. The compiler
+	@# refused unsafe code outside one crate while netcfgd was Rust; C
+	@# refuses nothing, so the audit surface is a list a gate holds.
+	@python3 tool/boundary_gate.py
 	@# Every key the configuration language accepts against what the renderer
 	@# writes. `require_lease` was accepted, defaulted on, and written nowhere,
 	@# so a saved profile came back requiring a lease its probe had been told
