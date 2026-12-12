@@ -40,6 +40,7 @@
 #include "ncfg/config.h"
 #include "ncfg/log.h"
 #include "ncfg/observe.h"
+#include "ncfg/state.h"
 
 #include "testdir.h"
 
@@ -48,6 +49,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <signal.h>
 #include <sys/wait.h>
@@ -1968,7 +1970,28 @@ static void apply_with_no_machine_refuses_and_changes_nothing(void)
 {
 	char       *argv[] = { (char *)"ncfg", (char *)"apply" };
 	int         code = 0;
-	const char *said = ran(argv, 2, &code);
+	const char *said;
+	char        config[512];
+	char        run[512];
+
+	/*
+	 * **In directories of its own.** With the machine's, the refusal asserted
+	 * here was the one this suite met only while no netcfgd ran where it was
+	 * built: on ml350g6-01, once netcfgd ran its network (project.md 10.994),
+	 * `ncfg apply` stopped before the seam, on the machine's own configuration
+	 * and run directory, and both checks below failed for that.
+	 */
+	(void)snprintf(config, sizeof(config), "%s/no-machine-config", testdir_path);
+	(void)snprintf(run, sizeof(run), "%s/no-machine-run", testdir_path);
+	(void)mkdir(config, 0700);
+	(void)mkdir(run, 0700);
+	(void)setenv(NCFG_CONFIG_DIR_ENV, config, 1);
+	(void)setenv(NCFG_FACTORY_DIR_ENV, config, 1);
+	(void)setenv(NCFG_RUN_DIR_ENV, run, 1);
+	said = ran(argv, 2, &code);
+	(void)unsetenv(NCFG_CONFIG_DIR_ENV);
+	(void)unsetenv(NCFG_FACTORY_DIR_ENV);
+	(void)unsetenv(NCFG_RUN_DIR_ENV);
 
 	check(code == NCFG_CLI_EXIT_FAILED, "`ncfg apply` with no machine is refused");
 	check(strstr(said, "no way to reach the machine") != NULL,

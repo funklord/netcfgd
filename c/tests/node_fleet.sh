@@ -30,6 +30,18 @@
 # `timeout`, both daemons are under `timeout -k 5 150`
 # and killed by pid at the end on every path (`trap`). The directory is
 # mktemp's, checked by shape, and removed at the end.
+# **In a network namespace of its own**, `lo` up for the two hosts on it. A's
+# empty configuration plans nothing only where nothing on the network is
+# netcfgd's: on ml350g6-01, once netcfgd ran its network, A planned to delete the
+# storage bridge's 10.1.0.5 -- refused only because this runs without root
+# (project.md 10.994). Where there is no namespace to be had it says so and runs
+# where it is, as before.
+if [ "${1:-}" != inside ]; then
+	if unshare -Urn true 2>/dev/null; then
+		exec unshare -Urn sh -c 'ip link set lo up && exec sh "$0" inside' "$0"
+	fi
+	echo "node_fleet: no network namespace here, so this runs on the machine's own network"
+fi
 here=$(cd "$(dirname "$0")/.." && pwd)
 # Each side nameable, so that `make hull-mips` can put a big-endian operator in
 # an estate with a little-endian node (10.747). The default is this build's.

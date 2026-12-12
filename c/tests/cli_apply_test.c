@@ -872,8 +872,35 @@ static void the_default_program_applies_nothing(void)
 	    "it refuses before it observes, so it writes nothing at all");
 }
 
-int main(void)
+/*
+ * **In a network namespace of its own**, re-run under `unshare -rn` with `lo` up.
+ * An empty plan is "nothing to do" only on a machine whose addresses nobody
+ * claims: once netcfgd ran the machine the suite was built on -- ml350g6-01,
+ * 2026-12-12 -- its storage bridge's address was netcfgd's, and an empty
+ * configuration planned to delete it, failing seven checks here that said
+ * nothing about the code (project.md 10.994). Where user namespaces are not to
+ * be had it says so and runs where it is, as it always did.
+ */
+static void isolate(char **argv)
 {
+	if (getenv("NCFG_CLI_APPLY_ISOLATED")) {
+		return;
+	}
+	if (setenv("NCFG_CLI_APPLY_ISOLATED", "1", 1) != 0) {
+		return;
+	}
+	if (system("unshare -rn true > /dev/null 2>&1") == 0) {
+		execlp("unshare", "unshare", "-rn", "sh", "-c", "ip link set lo up && exec \"$0\"",
+		    argv[0], (char *)NULL);
+	}
+	fprintf(stderr, "cli_apply_test: no network namespace to be had, so this runs against "
+	    "the machine's own network, which an address netcfgd owns can fail\n");
+}
+
+int main(int argc, char **argv)
+{
+	(void)argc;
+	isolate(argv);
 	base = testdir_make("cli-apply");
 	(void)snprintf(capture_file, sizeof(capture_file), "%s/stdout", base);
 	(void)snprintf(complaint_file, sizeof(complaint_file), "%s/stderr", base);
