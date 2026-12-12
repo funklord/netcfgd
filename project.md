@@ -7075,9 +7075,39 @@ fail without the call. Its namespace gets a process table of its own, since
 on a desktop with ConnMan and a mounted NAS the host's connmand was the one a
 test would have found.
 
-Once in the first run the held connection ended four seconds into the install,
-before the switch; its record went with a file the watch itself removed, so
-nothing says why yet. The rig keeps nc's status and error now.
+**The second run kept the link and still lost the names, for 8 s.** A record
+twice a second on the rig's ml350 showed the switcher's file in place at
+11:21:34.76 and ConnMan's symlink back at :35.56: Debian's connman init script
+runs `ln -sf /run/connman/resolv.conf /etc/` at its top level, whatever it is
+asked -- `stop` and `zap` too -- under a guard that compares a literal string
+and is always true. The switcher's own `rc-service connman zap`, then `stop`,
+undid what it had written a moment before. So the servers are read from
+`connmanctl` while ConnMan runs, and the file is written once the managers are
+down (`connman_names_after`). `select.sh`'s `rc-service` relinks as Debian's
+script does, and the check fails with the file written in the old place.
+
+The fourth run kept the held connection whole -- 314 lines, never more than
+2 s apart -- and the NAS, and lost one lookup, at 11:45:45: between ConnMan's
+end and that write the script still runs, and each run points /etc/resolv.conf
+back at ConnMan's file, which named the proxy just gone. So ConnMan's own file
+is written with its servers too, before it is ended and again at once after;
+whatever the link points at then answers. Written only after, as first tried,
+the fifth run lost one lookup still: a record ten times a second showed 0.7 s
+of them failing while the switcher waited for the process to be reaped. Before
+and after, the same record went 417 lookups through the install without a
+failure. `select.sh`'s stand-in script records what that file names each time
+it runs, and that check fails without the write; the timing is the rig's.
+
+**ConnMan's ordinary stop also cleaned up after itself, and SIGKILL does not.**
+On the rig's ml350 the spare port eth1 has a link and no DHCP, and ConnMan gave
+it a link-local address and a default route ahead of eth0's -- so "the
+internet" was unreachable before anything was installed, which is why the held
+connection never carried a line in either run, and after the switch that route
+stayed ("the old client's route is gone" failed). A service on a port
+netcfgd's configuration does not name is now disconnected first, which gives
+back what ConnMan holds there as its own stop did. The real ml350's eth1 has no
+cable and ConnMan configures nothing on it, so the rig's setup turns ConnMan's
+addressing off on that port, and every box checks that the internet answers.
 
 **A timeout with a revert off OpenWrt too.** `--confirm=N` held a switch only
 under procd, where one manager is enabled at a time and stays so until

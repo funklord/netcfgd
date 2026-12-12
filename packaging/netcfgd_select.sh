@@ -1109,45 +1109,56 @@ sweep_children() {
 # pointed at ConnMan's proxy on 127.0.0.1, which answered nothing for the 11 s
 # until netcfgd's client had a lease. A held connection over it was cut.
 #
-# So where the interfaces are taken over as they stand, the names move first --
-# /etc/resolv.conf, if it is ConnMan's, becomes a file naming the servers
-# ConnMan itself was forwarding to -- and ConnMan is ended by SIGKILL, which
-# leaves every link, address and route as they are for netcfgd to claim. Under
-# systemd its unit restarts on failure, so a runtime drop-in makes SIGKILL the
-# stop signal and the restart none, for the one stop, and goes again. `back`
-# puts the symlink back (`resolv` in the record).
+# So where the interfaces are taken over as they stand, ConnMan is ended by
+# SIGKILL, which it cannot act on, so every link, address and route netcfgd is
+# to keep stays for it to claim. What ConnMan holds on a port netcfgd's
+# configuration does not name -- a link-local address and a default route
+# through a spare port with a cable and no DHCP -- is given back first, by
+# disconnecting that service, as ConnMan's own stop would have. Under systemd
+# its unit restarts on failure, so a runtime drop-in makes SIGKILL the stop
+# signal and the restart none, for the one stop, and goes again.
+#
+# The names are moved by `connman_names_after`, once the managers are down:
+# Debian's connman script links /etc/resolv.conf back to ConnMan's file each
+# time it is run, `stop` and `zap` among them, so a file written before them
+# was undone within a second. The servers are read here, while `connmanctl`
+# still has somebody to ask. `back` puts the link back (`resolv` in the record).
 resolv_conf=${NCFG_RESOLV_CONF:-/etc/resolv.conf}
+config_dir=${NCFG_CONFIG_DIR:-/etc/netcfgd}
+connman_servers=
+connman_domains=
+connman_link=
 connman_lets_go() {
 	pgrep -x connmand >/dev/null 2>&1 || return 0
 	if [ -n "$dry" ]; then
 		say "would: move names off ConnMan's proxy and end ConnMan by SIGKILL, links kept"
 		return 0
 	fi
-	link=$(readlink "$resolv_conf" 2>/dev/null || true)
+	named=$(sed -n 's/^[[:space:]]*interface[[:space:]]\{1,\}\([^[:space:]{]*\).*/\1/p' \
+		"$config_dir/netcfgd.conf" "$config_dir"/conf.d/*.conf 2>/dev/null | sort -u)
+	if command -v connmanctl >/dev/null 2>&1; then
+		for service in $(connmanctl services 2>/dev/null | sed -n 's/^\*.[OR] .* \([^ ]*\)$/\1/p'); do
+			details=$(connmanctl services "$service" 2>/dev/null)
+			device=$(echo "$details" | sed -n 's/^ *Ethernet = \[.*Interface=\([^,]*\),.*/\1/p' | head -n 1)
+			if [ -n "$device" ] && ! printf '%s\n' "$named" | grep -qxF -- "$device"; then
+				say "ConnMan gives $device back, which netcfgd's configuration does not name"
+				connmanctl disconnect "$service" >/dev/null 2>&1 || true
+				continue
+			fi
+			connman_servers="$connman_servers $(echo "$details" | sed -n 's/^ *Nameservers = \[ \(.*\) \]$/\1/p' | tr -d ',')"
+			connman_domains="$connman_domains $(echo "$details" | sed -n 's/^ *Domains = \[ \(.*\) \]$/\1/p' | tr -d ',')"
+		done
+	fi
+	connman_servers=$(echo $connman_servers)
+	connman_domains=$(echo $connman_domains)
 	case "$(readlink -f "$resolv_conf" 2>/dev/null)" in
-	*/connman/*)
-		servers= domains=
-		if command -v connmanctl >/dev/null 2>&1; then
-			for service in $(connmanctl services 2>/dev/null | sed -n 's/^\*.[OR] .* \([^ ]*\)$/\1/p'); do
-				details=$(connmanctl services "$service" 2>/dev/null)
-				servers="$servers $(echo "$details" | sed -n 's/^ *Nameservers = \[ \(.*\) \]$/\1/p' | tr -d ',')"
-				domains="$domains $(echo "$details" | sed -n 's/^ *Domains = \[ \(.*\) \]$/\1/p' | tr -d ',')"
-			done
-		fi
-		servers=$(echo $servers)
-		if [ -n "$servers" ]; then
-			{
-				echo "# Written by $me as ConnMan went, from the servers it forwarded to."
-				echo "# netcfgd writes this file from here on."
-				domains=$(echo $domains)
-				[ -z "$domains" ] || echo "search $domains"
-				for server in $servers; do echo "nameserver $server"; done
-			} > "$resolv_conf.netcfgd-new" &&
-				mv -f "$resolv_conf.netcfgd-new" "$resolv_conf" &&
-				[ -z "$link" ] || remember resolv "$link"
-		fi
-		;;
+	*/connman/*) connman_link=$(readlink "$resolv_conf" 2>/dev/null || true) ;;
 	esac
+	# Its own file names its servers before it goes, and again as soon as it
+	# has: until the managers are down its script links /etc/resolv.conf back
+	# to that file, and lookups sent to a proxy that is gone fail at once --
+	# 0.7 s of them while the switcher waited for the process to be reaped.
+	connman_own_file
 	if [ -d /run/systemd/system ]; then
 		dropin=/run/systemd/system/connman.service.d/zz-netcfgd-keep-links.conf
 		mkdir -p "${dropin%/*}" &&
@@ -1157,11 +1168,13 @@ connman_lets_go() {
 			remember manager connman.service
 		fi
 		systemctl stop connman.service >/dev/null 2>&1 || true
+		connman_own_file
 		rm -f "$dropin"
 		rmdir "${dropin%/*}" 2>/dev/null || true
 		systemctl daemon-reload >/dev/null 2>&1 || true
 	else
 		pkill -KILL -x connmand 2>/dev/null || true
+		connman_own_file
 		waited=0
 		while pgrep -x connmand >/dev/null 2>&1 && [ "$waited" -lt 10 ]; do
 			sleep 0.5
@@ -1170,7 +1183,38 @@ connman_lets_go() {
 		# OpenRC would call it crashed; it was ended on purpose.
 		if openrc_runs; then rc-service connman zap >/dev/null 2>&1 || true; fi
 	fi
-	say "ConnMan ended with every link as it was; names go to ${servers:-what it left}"
+	connman_own_file
+	say "ConnMan ended with every link netcfgd keeps as it was"
+}
+
+connman_own_file() {
+	[ -n "$connman_link" ] && [ -n "$connman_servers" ] || return 0
+	connman_file=$(readlink -f "$resolv_conf" 2>/dev/null || true)
+	case "$connman_file" in
+	*/connman/*) connman_write_names "$connman_file" ;;
+	esac
+}
+
+connman_write_names() { # $1 the file
+	{
+		echo "# Written by $me as ConnMan went, from the servers it forwarded to."
+		echo "# netcfgd writes this file from here on."
+		[ -z "$connman_domains" ] || echo "search $connman_domains"
+		for server in $connman_servers; do echo "nameserver $server"; done
+	} > "$1.netcfgd-new" && mv -f "$1.netcfgd-new" "$1"
+}
+
+# The second half: ConnMan's resolver file, become a file naming the servers it
+# was forwarding to, after the last thing that would link it back has run.
+connman_names_after() {
+	[ -n "$connman_link" ] && [ -n "$connman_servers" ] || return 0
+	case "$(readlink -f "$resolv_conf" 2>/dev/null)" in
+	*/connman/*) ;;
+	*) return 0 ;;
+	esac
+	connman_write_names "$resolv_conf" &&
+		remember resolv "$connman_link" &&
+		say "names go to $connman_servers, as they did through ConnMan"
 }
 
 stand_down() {
@@ -1604,6 +1648,7 @@ none)
 		[ "$manager" = "$target" ] && continue
 		stand_down "$manager"
 	done
+	connman_names_after
 
 	# 2. The radios and tools, decided by what the selected manager needs
 	#    rather than by which of them is the target. This is the half that

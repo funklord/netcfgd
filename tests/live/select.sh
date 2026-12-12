@@ -441,7 +441,17 @@ echo "update-rc.d $*" >> "$SEL_LOG"
 STUB
 chmod +x "$work/sysv-bin/update-rc.d"
 mkdir -p "$work/openrc-bin"
-printf '#!/bin/sh\necho "rc-service $*" >> "$SEL_LOG"\n' > "$work/openrc-bin/rc-service"
+# Debian's connman script links /etc/resolv.conf to ConnMan's file whatever it
+# is asked, `stop` and `zap` included (10.993); this one does where a test has
+# given it the file.
+cat > "$work/openrc-bin/rc-service" <<'STUB'
+#!/bin/sh
+echo "rc-service $*" >> "$SEL_LOG"
+if [ "$1" = connman ] && [ -n "${SEL_CONNMAN_FILE:-}" ]; then
+	ln -sfn "$SEL_CONNMAN_FILE" "$NCFG_RESOLV_CONF"
+	echo "connman's file at $2: $(grep -h '^nameserver' "$SEL_CONNMAN_FILE" | tr '\n' ' ')" >> "$SEL_LOG"
+fi
+STUB
 # `show -v` answers as a Devuan box with OpenRC does: Debian's `networking`
 # says `Default-Start: S`, so OpenRC has it in `boot`, the rest in
 # `default`. The switcher once deleted from `default` only, and ifupdown
@@ -456,17 +466,29 @@ fi
 echo "rc-update $*" >> "$SEL_LOG"
 STUB
 chmod +x "$work/openrc-bin/rc-service" "$work/openrc-bin/rc-update"
-# connmanctl as a desktop on a cable answers it: one service up, its servers.
+# connmanctl as a desktop on a cable answers it: eth0 up with its servers, and
+# a spare port with a cable and no DHCP, which ConnMan gave a link-local
+# address and a default route.
 mkdir -p "$work/bin"
 cat > "$work/bin/connmanctl" <<'STUB'
 #!/bin/sh
-if [ "${1:-}" = services ] && [ -z "${2:-}" ]; then
+case "${1:-} ${2:-}" in
+'services ')
 	printf '%s\n' '*AO Wired                ethernet_1cc1def05e4a_cable' \
+		'*AR Wired                ethernet_52540000aaaa_cable' \
 		'*   Wired                ethernet_506b4b4f6ad2_cable'
-elif [ "${1:-}" = services ]; then
+	;;
+'services ethernet_1cc1def05e4a_cable')
 	printf '%s\n' '  Nameservers = [ 10.0.0.1, 10.0.0.2 ]' '  Nameservers.Configuration = [  ]' \
-		'  Domains = [ vibes.se ]'
-fi
+		'  Domains = [ vibes.se ]' \
+		'  Ethernet = [ Method=auto, Interface=eth0, Address=1C:C1:DE:F0:5E:4A, MTU=1500 ]'
+	;;
+'services ethernet_52540000aaaa_cable')
+	printf '%s\n' '  Nameservers = [ 192.0.2.53 ]' \
+		'  Ethernet = [ Method=auto, Interface=eth1, Address=52:54:00:00:AA:AA, MTU=1500 ]'
+	;;
+disconnect*) echo "connmanctl $*" >> "$SEL_LOG" ;;
+esac
 STUB
 chmod +x "$work/bin/connmanctl"
 sysv_run() {
@@ -510,6 +532,10 @@ sysv_run() {
 			echo "nameserver 127.0.0.1" > "$work/connman/resolv.conf"
 			ln -sfn "$work/connman/resolv.conf" "$work/etc/resolv.conf"
 			NCFG_RESOLV_CONF=$work/etc/resolv.conf; export NCFG_RESOLV_CONF
+			SEL_CONNMAN_FILE=$work/connman/resolv.conf; export SEL_CONNMAN_FILE
+			mkdir -p "$work/conf/conf.d"
+			printf "interface eth0 {\n\tconfig = \"dhcp\"\n}\n" > "$work/conf/conf.d/interface-eth0.conf"
+			NCFG_CONFIG_DIR=$work/conf; export NCFG_CONFIG_DIR
 			printf "%s\n" "#!/bin/sh" "trap \"echo connmand ended by TERM >> \$SEL_LOG; exit 0\" TERM" \
 				"sleep 300 & wait" > "$work/connmand"
 			chmod +x "$work/connmand"
@@ -610,8 +636,14 @@ SEL_CONNMAND=1 SEL_OPTIONS=--keep-up sysv_run connman openrc netcfgd back
 check "keeping the links: ConnMan is ended by SIGKILL, which it cannot act on" \
 	"$(section connman netcfgd 'connmand 0') $(section connman netcfgd 'connmand ended by TERM')" "1 0"
 check "and OpenRC is told it was meant" "$(section connman netcfgd 'rc-service connman zap')" "1"
-check "and the names go where ConnMan sent them, before it goes" \
+check "and ConnMan gives back a port the configuration does not name, first" \
+	"$(section connman netcfgd 'connmanctl disconnect ethernet_52540000aaaa_cable') $(section connman netcfgd 'connmanctl disconnect ethernet_1cc1def05e4a_cable')" "1 0"
+check "and the names are ConnMan's for the ports netcfgd keeps" \
+	"$(section connman netcfgd 'resolv nameserver 192.0.2.53')" "0"
+check "and they go where ConnMan sent them, after its script last ran" \
 	"$(section connman netcfgd 'resolv nameserver 10.0.0.1') $(section connman netcfgd 'resolv nameserver 10.0.0.2') $(section connman netcfgd 'resolv search vibes.se')" "1 1 1"
+check "and while its script still runs, what it links to names the servers" \
+	"$(section connman netcfgd "connman's file at stop: nameserver 10.0.0.1 nameserver 10.0.0.2 ")" "1"
 check "and back puts ConnMan's file back" \
 	"$(section connman back "resolv link $work/connman/resolv.conf")" "1"
 # A timeout with a revert, off OpenWrt too (10.993): unconfirmed, the switch is

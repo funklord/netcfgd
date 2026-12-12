@@ -32,7 +32,7 @@ for box in nas backup ml350; do
 done
 
 start() { # $1 the spec, $2 the log's name
-	rm -f "${v:?}/stop" "${v:?}/watch" "${v:?}/held" "${v:?}/continuity-end" "${v:?}/nas" "${v:?}/backup" "${v:?}/ml350"
+	rm -f "${v:?}/stop" "${v:?}/watch" "${v:?}/held" "${v:?}/continuity-end" "${v:?}/ml350-continuity.log" "${v:?}/nas" "${v:?}/backup" "${v:?}/ml350"
 	for mark in mac ready today installed round; do
 		rm -f "${v:?}/${mark:?}-nas" "${v:?}/${mark:?}-backup" "${v:?}/${mark:?}-ml350"
 	done

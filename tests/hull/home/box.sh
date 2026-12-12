@@ -50,6 +50,8 @@ the_box_works() { # $1 when
 	check "$1: full 9000-byte frames to the other two" "$(jumbo)" all
 	waitfor '[ "$(name)" = 203.0.113.1 ]' 20
 	check "$1: names resolve" "$(name)" 203.0.113.1
+	waitfor 'ping -c1 -W1 203.0.113.1' 20
+	check "$1: the internet answers" "$(ping -c1 -W2 203.0.113.1 > /dev/null 2>&1 && echo yes)" yes
 	check "$1: its firewall is in force" "$(iptables -S INPUT | head -1)" "-P INPUT DROP"
 	if [ "$box" = ml350 ]; then
 		check "$1: the NAS's files" "$(timeout 60 cat /mnt/nas/file 2>&1)" hello
