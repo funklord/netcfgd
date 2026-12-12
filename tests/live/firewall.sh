@@ -496,6 +496,33 @@ nft replace rule inet netcfgd input handle "$handle" ip daddr 127.0.0.0/8 counte
 check "an exclusion removed under the same identity is planned back" \
 	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
 
+# A rate for the whole rule (10.1000): within it, and past it beside a log --
+# whose own rate is a `limit` too, so the reader has to tell the two apart.
+write_etc <<'CONF'
+firewall {
+	input {
+		policy = "accept"
+		accept "ping" { protocol = "icmp"; limit = "10/1s" }
+		drop "flood" { protocol = "udp"; limit_over = "100/1m"; log = true }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "whole-rule rates are applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "a rate within" 'meta l4proto icmp limit rate 10/second burst 10 packets counter accept comment "name=ping'
+has "a rate past, in the verdict's rule" 'meta l4proto udp limit rate over 100/minute burst 100 packets counter drop comment "name=flood'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with them" "$(cat "$work/plan")" "nothing to do"
+handle=$(nft -a list chain inet netcfgd input | sed -n 's/.*accept.*name=ping.*# handle \([0-9]*\).*/\1/p')
+comment=$(nft list chain inet netcfgd input | sed -n 's/.*accept comment "\(name=ping[^"]*\)".*/\1/p')
+nft replace rule inet netcfgd input handle "$handle" meta l4proto icmp limit rate 20/second burst 20 packets counter accept comment "\"$comment\""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "another rate under the same identity is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+
 # TCP flags (10.999): a new connection that is not a SYN, and the Christmas tree.
 write_etc <<'CONF'
 firewall {

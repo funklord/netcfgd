@@ -402,6 +402,10 @@ int ncfg_observe_firewall_rule(const ncfg_nft_kernel_rule_t *one,
 	    (one->reject_with[0] && !(out->reject_with = observe_dup(one->reject_with)))) {
 		return 0;
 	}
+	if (one->limit[0] &&
+	    !(*(one->limit_over ? &out->limit_over : &out->limit) = observe_dup(one->limit))) {
+		return 0;
+	}
 	if (one->has_tcp_flags) {
 		char flags[64];
 

@@ -409,6 +409,9 @@ struct ncfg_firewall_rule_row {
 	/* TCP flags that must be set, and clear (10.999). */
 	QStringList tcp_flags;
 	QStringList not_tcp_flags;
+	/* A rate for the whole rule, within or past it (10.1000). */
+	QString     limit;
+	QString     limit_over;
 };
 
 /* One slot (0340), carried so a Save keeps it: the tab has no editor for

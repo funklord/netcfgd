@@ -119,6 +119,9 @@ private:
 	/* 10.999 */
 	QLineEdit *tcp_flags;
 	QLineEdit *not_tcp_flags;
+	/* 10.1000 */
+	QLineEdit *limit;
+	QLineEdit *limit_over;
 	QLabel      *note;
 	QPushButton *save_button;
 };

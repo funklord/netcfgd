@@ -2983,6 +2983,15 @@ typedef struct {
 	size_t   tcp_flag_count;
 	char   **not_tcp_flags;
 	size_t   not_tcp_flag_count;
+	/*
+	 * A rate for the whole rule, not per source (10.1000): `limit` matches
+	 * packets while the rule is within it, `limit_over` those past it --
+	 * nftables' `limit rate` and `limit rate over`. Kept as `over` is,
+	 * "COUNT/SECONDSs", the count also the burst. At most one; NULL where
+	 * unset, and omitted then.
+	 */
+	char    *limit;
+	char    *limit_over;
 } ncfg_firewall_rule_t;
 
 /* The word for an ICMPX code a reject may answer with (10.998), or NULL; and

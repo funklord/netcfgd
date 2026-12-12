@@ -1519,6 +1519,8 @@ static void the_undo_copy_restores_what_it_read(void)
 	rules[0].tcp_flag_count = 1u;
 	rules[0].not_tcp_flags = ack_rst;
 	rules[0].not_tcp_flag_count = 2u;
+	/* A rate of the rule's own beside the log's, in both kernel rows. */
+	rules[0].limit_over = (char *)"10/60s";
 	rules[1].name = (char *)"answers";
 	rules[1].action = NCFG_FIREWALL_REJECT;
 	rules[1].protocol = NCFG_FIREWALL_PROTO_UDP;

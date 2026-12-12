@@ -101,6 +101,12 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 	if (!rule.over.isEmpty()) {
 		body << QStringLiteral("\t\t\tover = %1").arg(quoted(rule.over));
 	}
+	if (!rule.limit.isEmpty()) {
+		body << QStringLiteral("\t\t\tlimit = %1").arg(quoted(rule.limit));
+	}
+	if (!rule.limit_over.isEmpty()) {
+		body << QStringLiteral("\t\t\tlimit_over = %1").arg(quoted(rule.limit_over));
+	}
 	if (rule.log) {
 		body << QStringLiteral("\t\t\tlog = true");
 	}
@@ -373,6 +379,21 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "Match a source address's packets only past this rate, counted per address: "
 	    "a drop with 8/15m lets each address make eight connections a quarter of an hour."));
 	form->addRow(QStringLiteral("only over"), over);
+	/* 10.1000: a rate for the whole rule, every source together. */
+	limit = new QLineEdit(this);
+	limit->setObjectName(QStringLiteral("firewall_limit"));
+	limit->setPlaceholderText(QStringLiteral("10/1s -- blank to match every packet"));
+	limit->setToolTip(QStringLiteral(
+	    "Match only while the rule, every source together, is within this rate: an accept "
+	    "of 10/1s lets ten a second through and the chain decides the rest."));
+	form->addRow(QStringLiteral("only within"), limit);
+	limit_over = new QLineEdit(this);
+	limit_over->setObjectName(QStringLiteral("firewall_limit_over"));
+	limit_over->setPlaceholderText(QStringLiteral("100/1s -- blank to match every packet"));
+	limit_over->setToolTip(QStringLiteral(
+	    "Match only past this rate, every source together: a drop of 100/1s keeps a flood "
+	    "to a hundred a second."));
+	form->addRow(QStringLiteral("only past, in all"), limit_over);
 	/* 0330: rated to ten a minute in the kernel; beside `over` too, the
 	 * meter counted once (0338). */
 	log = new QCheckBox(QStringLiteral("write matches to the kernel log"), this);
@@ -480,6 +501,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		days->setText(rule.days.join(QStringLiteral(", ")));
 		translated->setChecked(rule.translated);
 		over->setText(rule.over);
+		limit->setText(rule.limit);
+		limit_over->setText(rule.limit_over);
 		log->setChecked(rule.log);
 		reset->setChecked(rule.reset);
 		QStringList types;
@@ -532,7 +555,8 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              days,          not_from, not_to,        not_ports,
 	                              not_interfaces, not_out_interfaces, not_mac,
 	                              not_icmp_types, not_protocols, source_ports,
-	                              not_source_ports, tcp_flags, not_tcp_flags };
+	                              not_source_ports, tcp_flags, not_tcp_flags, limit,
+	                              limit_over };
 	for (const QLineEdit *value : values) {
 		if (!safe_value(value->text())) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash or a "
@@ -608,6 +632,8 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->days = split_list(days->text());
 	rule->translated = translated->isChecked();
 	rule->over = over->text().trimmed();
+	rule->limit = limit->text().trimmed();
+	rule->limit_over = limit_over->text().trimmed();
 	rule->log = log->isChecked();
 	rule->reset = reset->isChecked();
 	for (const QString &text : split_list(icmp_types->text())) {

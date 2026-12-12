@@ -638,6 +638,10 @@ typedef struct ncfg_nft_kernel_rule {
 	int      has_tcp_flags;
 	uint8_t  tcp_flags_mask;
 	uint8_t  tcp_flags_set;
+	/* A rate for the whole rule, "COUNT/SECONDSs", or empty; and whether it
+	 * matches past the rate rather than within it (10.1000). */
+	char     limit[48];
+	int      limit_over;
 } ncfg_nft_kernel_rule_t;
 
 /* A kernel rule's TCP flags as the observation's words, "syn,ack" for the set

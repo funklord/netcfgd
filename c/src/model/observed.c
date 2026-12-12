@@ -1479,7 +1479,11 @@ static const ncfg_field_t observed_firewall_rule_fields[] = {
 	{ .name = "tcp_flags", .kind = NCFG_F_STR,
 	    .offset = offsetof(ncfg_observed_firewall_rule_t, tcp_flags) },
 	{ .name = "not_tcp_flags", .kind = NCFG_F_STR,
-	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_tcp_flags) }
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_tcp_flags) },
+	{ .name = "limit", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, limit) },
+	{ .name = "limit_over", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, limit_over) }
 };
 static const ncfg_type_t observed_firewall_rule_type =
     TYPE("observed firewall rule", observed_firewall_rule_fields);

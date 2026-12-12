@@ -1436,17 +1436,26 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	}
 	/* `over` the same way (10.885): the shape the compiler keeps,
 	 * "COUNT/SECONDSs" within its bounds, or a refusal. */
-	if (rule->over) {
-		unsigned long count = 0, seconds = 0;
-		char          unit = 0, tail = 0;
+	{
+		/* And `limit` and `limit_over` the same way (10.1000). */
+		const char *rates[3] = { rule->over, rule->limit, rule->limit_over };
+		size_t      r;
 
-		if (sscanf(rule->over, "%lu/%lu%c%c", &count, &seconds, &unit, &tail) != 3 ||
-		    unit != 's' || count == 0 || count > 1000000UL || seconds == 0 ||
-		    seconds > 604800UL) {
-			ncfg_render_refuse(missing, "firewall", chain,
-			    "rule `%s` counts over `%s`, which is not a rate the language writes",
-			    rule->name ? rule->name : "(unnamed)", rule->over);
-			return;
+		for (r = 0; r < 3u; r++) {
+			unsigned long count = 0, seconds = 0;
+			char          unit = 0, tail = 0;
+
+			if (!rates[r]) {
+				continue;
+			}
+			if (sscanf(rates[r], "%lu/%lu%c%c", &count, &seconds, &unit, &tail) != 3 ||
+			    unit != 's' || count == 0 || count > 1000000UL || seconds == 0 ||
+			    seconds > 604800UL) {
+				ncfg_render_refuse(missing, "firewall", chain,
+				    "rule `%s` counts at `%s`, which is not a rate the language writes",
+				    rule->name ? rule->name : "(unnamed)", rates[r]);
+				return;
+			}
 		}
 	}
 	if (rule->reject_with && ncfg_firewall_reject_code(rule->reject_with) < 0) {
@@ -1590,6 +1599,12 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	}
 	if (rule->over) {
 		ncfg_buf_addf(body, "\t\t\tover = \"%s\"\n", rule->over);
+	}
+	if (rule->limit) {
+		ncfg_buf_addf(body, "\t\t\tlimit = \"%s\"\n", rule->limit);
+	}
+	if (rule->limit_over) {
+		ncfg_buf_addf(body, "\t\t\tlimit_over = \"%s\"\n", rule->limit_over);
 	}
 	/* The lists named, then what was written beside them; where no list is
 	 * named, `mac` is what was written (10.592). */

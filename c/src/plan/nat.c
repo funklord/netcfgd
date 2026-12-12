@@ -274,6 +274,12 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->reset = one->reset;
 			rule->over = one->over ? strdup(one->over) : NULL;
 			rule->reject_with = one->reject_with ? strdup(one->reject_with) : NULL;
+			/* The rule's rate (10.1000); a log's row carries it too. */
+			if ((one->limit && !(rule->limit = strdup(one->limit))) ||
+			    (one->limit_over && !(rule->limit_over = strdup(one->limit_over)))) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
 			/* TCP flags as words, back into lists (10.999). */
 			if (!split_words(one->tcp_flags, &rule->tcp_flags, &rule->tcp_flag_count) ||
 			    !split_words(one->not_tcp_flags, &rule->not_tcp_flags,

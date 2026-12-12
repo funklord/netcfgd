@@ -1408,6 +1408,13 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	for (at = 0; at < rule->not_protocol_count; at++) {
 		ncfg_buf_addf(out, "not_protocol %s\n", rule->not_protocols[at]);
 	}
+	/* 10.1000, only where set. */
+	if (rule->limit) {
+		ncfg_buf_addf(out, "limit %s\n", rule->limit);
+	}
+	if (rule->limit_over) {
+		ncfg_buf_addf(out, "limit_over %s\n", rule->limit_over);
+	}
 	/* 10.999, only where set. */
 	for (at = 0; at < rule->tcp_flag_count; at++) {
 		ncfg_buf_addf(out, "tcp_flag %s\n", rule->tcp_flags[at]);
@@ -2009,6 +2016,26 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 	}
 	if (piece) {
 		put_schedule(&expressions, piece);
+	}
+	/* A rate for the whole rule (10.1000): nftables' `limit rate`, the count
+	 * its burst as `over`'s is, inverted for `limit_over`. In the log's rule
+	 * too, which then logs what the verdict's rule decides on. */
+	if (rule->limit || rule->limit_over) {
+		uint64_t   count = 0, seconds = 0, rate = 0, unit = 0;
+		int        bytes = 0, destination = 0;
+		ncfg_buf_t limit;
+
+		(void)over_spec(rule->limit ? rule->limit : rule->limit_over, &count, &seconds,
+		    &bytes, &destination);
+		over_rate(count, seconds, &rate, &unit);
+		ncfg_buf_init(&limit, 0);
+		put_be64(&limit, NFTA_LIMIT_RATE, rate);
+		put_be64(&limit, NFTA_LIMIT_UNIT, unit);
+		put_be32(&limit, NFTA_LIMIT_BURST, (uint32_t)count);
+		put_be32(&limit, NFTA_LIMIT_TYPE, NFT_LIMIT_PKTS);
+		put_be32(&limit, NFTA_LIMIT_FLAGS, rule->limit_over ? NFT_LIMIT_F_INV : 0u);
+		put_expression(&expressions, "limit", &limit);
+		ncfg_buf_free(&limit);
 	}
 	/*
 	 * **A logged `over` rule evaluates its meter once, in the log's rule**
@@ -4891,9 +4918,51 @@ int ncfg_nft_rule_slot(const void *payload, size_t length, ncfg_nft_kernel_slot_
 	return verdict && at == sizeof(order) / sizeof(order[0]) + 1u;
 }
 
+/* A `limit` expression read and not yet placed (10.1000): a log's own, where
+ * `log` follows, or the rule's `limit` or `limit_over`. */
+typedef struct {
+	int      have;
+	uint64_t rate;
+	uint64_t unit;
+	uint32_t burst;
+	uint32_t type;
+	uint32_t flags;
+} pending_limit_t;
+
+/* Whether a held limit is the one `put_log` writes (0330). */
+static int log_shaped(const pending_limit_t *limit)
+{
+	return limit->have && limit->rate == LOG_RATE && limit->unit == LOG_UNIT &&
+	    limit->burst == LOG_BURST && limit->type == NFT_LIMIT_PKTS && limit->flags == 0u;
+}
+
+/* A held limit as the rule's own, exactly as the builder writes one: packets,
+ * the count its burst, the unit `over_rate` picks. 0 for anything else. */
+static int take_limit(const pending_limit_t *limit, ncfg_nft_kernel_rule_t *out)
+{
+	uint64_t window;
+	uint64_t want_rate = 0, want_unit = 0;
+
+	if (!limit->have || out->limit[0] || limit->type != NFT_LIMIT_PKTS || limit->rate == 0u ||
+	    limit->unit == 0u || limit->burst == 0u || (limit->flags & ~(uint32_t)NFT_LIMIT_F_INV) ||
+	    limit->unit > UINT64_MAX / limit->burst || (limit->unit * limit->burst) % limit->rate) {
+		return 0;
+	}
+	window = limit->unit * limit->burst / limit->rate;
+	over_rate(limit->burst, window, &want_rate, &want_unit);
+	if (want_rate != limit->rate || want_unit != limit->unit) {
+		return 0;
+	}
+	(void)snprintf(out->limit, sizeof(out->limit), "%lu/%llus", (unsigned long)limit->burst,
+	    (unsigned long long)window);
+	out->limit_over = (limit->flags & NFT_LIMIT_F_INV) != 0u;
+	return 1;
+}
+
 int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
     ncfg_nft_kernel_rule_t *out, char *err, size_t err_size)
 {
+	pending_limit_t   held;
 	ncfg_wire_attrs_t area;
 	ncfg_wire_attrs_t expressions;
 	ncfg_wire_attr_t  attr;
@@ -4917,6 +4986,7 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 	}
 	memset(out, 0, sizeof(*out));
 	memset(&reading, 0, sizeof(reading));
+	memset(&held, 0, sizeof(held));
 	out->protocol = NCFG_FIREWALL_PROTO_ANY;
 	if (!payload_attrs(payload, length, &area, err, err_size)) {
 		return 0;
@@ -4977,11 +5047,15 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			    out->name);
 			return 0;
 		}
-		/* A log's `limit` is followed by its `log` and by nothing else. */
-		if (logging == 1 && strcmp(name, "log") != 0) {
-			ncfg_error_set(err, err_size, "rule `%s` has a `limit` netcfgd does not write",
-			    out->name);
-			return 0;
+		/* A held `limit` followed by anything but `log` or another `limit`
+		 * is the rule's own (10.1000). */
+		if (held.have && strcmp(name, "log") != 0 && strcmp(name, "limit") != 0) {
+			if (!take_limit(&held, out)) {
+				ncfg_error_set(err, err_size, "rule `%s` has a `limit` netcfgd does not "
+				    "write", out->name);
+				return 0;
+			}
+			held.have = 0;
 		}
 		if (strcmp(name, "meta") == 0 && ncfg_wire_attrs_find(&data, NFTA_META_SREG, &stored,
 		        NULL, 0) == NCFG_WIRE_OK) {
@@ -5322,20 +5396,25 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			out->action = NCFG_FIREWALL_REJECT;
 			verdict = 1;
 		} else if (strcmp(name, "limit") == 0) {
-			/* Only as `put_log` writes it, and only once (0330). */
-			uint64_t rate = 0, unit = 0;
-			uint32_t burst = 0, type = 0, flags = 1;
-
-			if (logging || !be64_member(&data, NFTA_LIMIT_RATE, &rate) || rate != LOG_RATE ||
-			    !be64_member(&data, NFTA_LIMIT_UNIT, &unit) || unit != LOG_UNIT ||
-			    !be32_member(&data, NFTA_LIMIT_BURST, &burst) || burst != LOG_BURST ||
-			    !be32_member(&data, NFTA_LIMIT_TYPE, &type) || type != NFT_LIMIT_PKTS ||
-			    (be32_member(&data, NFTA_LIMIT_FLAGS, &flags) && flags != 0u)) {
+			/* Held until what follows says whose it is: the log's, ahead of
+			 * `log` (0330), or the rule's (10.1000). A second one means the
+			 * first was the rule's. */
+			if (held.have && !take_limit(&held, out)) {
 				ncfg_error_set(err, err_size, "rule `%s` has a `limit` netcfgd does not write",
 				    out->name);
 				return 0;
 			}
-			logging = 1;
+			memset(&held, 0, sizeof(held));
+			if (logging || !be64_member(&data, NFTA_LIMIT_RATE, &held.rate) ||
+			    !be64_member(&data, NFTA_LIMIT_UNIT, &held.unit) ||
+			    !be32_member(&data, NFTA_LIMIT_BURST, &held.burst) ||
+			    !be32_member(&data, NFTA_LIMIT_TYPE, &held.type)) {
+				ncfg_error_set(err, err_size, "rule `%s` has a `limit` netcfgd does not write",
+				    out->name);
+				return 0;
+			}
+			(void)be32_member(&data, NFTA_LIMIT_FLAGS, &held.flags);
+			held.have = 1;
 		} else if (strcmp(name, "log") == 0) {
 			char want[LOG_PREFIX_MAX];
 			char said[LOG_PREFIX_MAX + 1u];
@@ -5343,13 +5422,14 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			/* The prefix names the rule, so one that does not is not this
 			 * rule's log: something wrote it, and it is not netcfgd. */
 			log_prefix(out->chain, out->name, want, sizeof(want));
-			if (logging != 1 ||
+			if (!log_shaped(&held) ||
 			    !read_name(&data, NFTA_LOG_PREFIX, said, sizeof(said), NULL, 0) ||
 			    strcmp(said, want) != 0) {
 				ncfg_error_set(err, err_size, "rule `%s` has a `log` netcfgd does not write",
 				    out->name);
 				return 0;
 			}
+			held.have = 0;
 			logging = 2;
 			out->log = 1;
 			verdict = 1;
@@ -5377,7 +5457,7 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			return 0;
 		}
 	}
-	if (!verdict) {
+	if (!verdict || held.have) {
 		ncfg_error_set(err, err_size, "rule `%s` has no verdict", out->name);
 		return 0;
 	}
@@ -5953,6 +6033,8 @@ static int same_exclusions(const ncfg_nft_kernel_rule_t *expected,
 	    !same_text(expected->source_port, observed->source_port) ||
 	    !same_text(expected->reject_with, observed->reject_with) ||
 	    !same_tcp_flags(expected, observed) ||
+	    !same_text(expected->limit_over ? "" : expected->limit, observed->limit) ||
+	    !same_text(expected->limit_over ? expected->limit : "", observed->limit_over) ||
 	    expected->not_icmp_type_count != observed->not_icmp_type_count ||
 	    expected->not_protocol_count != observed->not_protocol_count) {
 		return 0;

@@ -509,6 +509,9 @@
 #   - `reset = true` on a `reject` of tcp answers with a TCP reset, as a
 #     closed port does, rather than ICMP port-unreachable (0332). For ident
 #     on 113, say, so a mail exchange does not wait for it.
+#   - `limit = "10/1s"` matches while the rule, every source together, is
+#     within that rate; `limit_over = "100/1m"` matches past it. A count and
+#     a duration as `over` takes them, the count also the burst (10.1000).
 #   - `tcp_flags` and `not_tcp_flags` on a tcp rule: the flags that must be
 #     set and those that must be clear, the rest not looked at -- `state =
 #     "new"; not_tcp_flags = "syn"` is a new connection that is no SYN

@@ -321,6 +321,12 @@ static void print_firewall(const ncfg_observed_t *observed)
 			if (rule->reject_with) {
 				ncfg_out_writef(" with %s", rule->reject_with);
 			}
+			if (rule->limit) {
+				ncfg_out_writef(" limit %s", rule->limit);
+			}
+			if (rule->limit_over) {
+				ncfg_out_writef(" limit_over %s", rule->limit_over);
+			}
 			if (rule->tcp_flags) {
 				ncfg_out_writef(" tcp_flags %s", rule->tcp_flags);
 			}

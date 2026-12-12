@@ -1902,6 +1902,8 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.reject_with = from_c(entry.reject_with);
 		rule.tcp_flags = firewall_list(entry.tcp_flags);
 		rule.not_tcp_flags = firewall_list(entry.not_tcp_flags);
+		rule.limit = from_c(entry.limit);
+		rule.limit_over = from_c(entry.limit_over);
 		row.rules << rule;
 	}
 	return row;

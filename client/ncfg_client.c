@@ -3332,6 +3332,8 @@ static void firewall_chain_free(ncfg_firewall_chain_entry_t *chain)
 		free(rule->reject_with);
 		free(rule->tcp_flags);
 		free(rule->not_tcp_flags);
+		free(rule->limit);
+		free(rule->limit_over);
 	}
 	free(chain->rules);
 	free(chain->policy);
@@ -3531,7 +3533,10 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 		rule->reject_with = member_text(doc, entry, "reject_with");
 		rule->tcp_flags = join_strings(doc, ncfg_json_member(doc, entry, "tcp_flags"));
 		rule->not_tcp_flags = join_strings(doc, ncfg_json_member(doc, entry, "not_tcp_flags"));
-		if (!rule->reject_with || !rule->tcp_flags || !rule->not_tcp_flags) {
+		rule->limit = member_text(doc, entry, "limit");
+		rule->limit_over = member_text(doc, entry, "limit_over");
+		if (!rule->reject_with || !rule->tcp_flags || !rule->not_tcp_flags || !rule->limit ||
+		    !rule->limit_over) {
 			return 0;
 		}
 		if (!rule->not_from || !rule->not_to || !rule->not_ports || !rule->not_interfaces ||

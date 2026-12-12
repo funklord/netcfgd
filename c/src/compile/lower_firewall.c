@@ -79,6 +79,8 @@ static void rule_free(ncfg_firewall_rule_t *rule)
 	free(rule->reject_with);
 	ncfg_strings_free(rule->tcp_flags, rule->tcp_flag_count);
 	ncfg_strings_free(rule->not_tcp_flags, rule->not_tcp_flag_count);
+	free(rule->limit);
+	free(rule->limit_over);
 	memset(rule, 0, sizeof(*rule));
 }
 
@@ -573,8 +575,10 @@ static void rule_hours(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assig
  * arithmetic stays sane: at least one packet, at most a million, over a
  * second to a week.
  */
-static void rule_over(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
-    ncfg_firewall_rule_t *rule)
+/* A rate as `over`, `limit` and `limit_over` take it, into `*out` kept as
+ * "COUNT/SECONDSs". */
+static void rule_rate(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
+    char **out)
 {
 	char         *text = ncfg_as_string(ctx, assignment->value);
 	char          normal[48];
@@ -589,21 +593,21 @@ static void rule_over(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assign
 	    (unit != 's' && unit != 'm' && unit != 'h' && unit != 'd') || count == 0 ||
 	    count > 1000000UL || amount == 0 || amount > 604800UL) {
 		ncfg_diag(ctx, assignment->span,
-		    "`%s` is not a rate `over` takes: a count, a slash and a duration in s, m, h "
-		    "or d, such as \"8/15m\"", text);
+		    "`%s` is not a rate `%s` takes: a count, a slash and a duration in s, m, h "
+		    "or d, such as \"8/15m\"", text, assignment->key);
 		free(text);
 		return;
 	}
 	free(text);
 	seconds = amount * (unit == 's' ? 1UL : unit == 'm' ? 60UL : unit == 'h' ? 3600UL : 86400UL);
 	if (seconds > 604800UL) {
-		ncfg_diag(ctx, assignment->span, "`over` counts over a week at most");
+		ncfg_diag(ctx, assignment->span, "`%s` counts over a week at most", assignment->key);
 		return;
 	}
 	(void)snprintf(normal, sizeof(normal), "%lu/%lus", count, seconds);
-	free(rule->over);
-	rule->over = strdup(normal);
-	if (!rule->over) {
+	free(*out);
+	*out = strdup(normal);
+	if (!*out) {
 		ncfg_diag(ctx, assignment->span, "out of memory");
 	}
 }
@@ -976,6 +980,11 @@ static int check_exclusions(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block
 		    "add `protocol = \"tcp\"`, `\"udp\"` or `\"sctp\"`", rule->name);
 		return 0;
 	}
+	if (rule->limit && rule->limit_over) {
+		ncfg_diag(ctx, block->span, "rule `%s` has both `limit` and `limit_over`: a rule is "
+		    "within its rate or past it, and two rules say both", rule->name);
+		return 0;
+	}
 	if ((rule->tcp_flag_count || rule->not_tcp_flag_count) &&
 	    rule->protocol != NCFG_FIREWALL_PROTO_TCP) {
 		ncfg_diag(ctx, block->span, "rule `%s` matches TCP flags without `protocol = "
@@ -1128,7 +1137,11 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 		} else if (strcmp(key, "days") == 0) {
 			rule_days(ctx, assignment, &rule);
 		} else if (strcmp(key, "over") == 0) {
-			rule_over(ctx, assignment, &rule);
+			rule_rate(ctx, assignment, &rule.over);
+		} else if (strcmp(key, "limit") == 0) {
+			rule_rate(ctx, assignment, &rule.limit);
+		} else if (strcmp(key, "limit_over") == 0) {
+			rule_rate(ctx, assignment, &rule.limit_over);
 		} else if (strcmp(key, "log") == 0) {
 			int flag;
 
@@ -1165,7 +1178,8 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			ncfg_diag(ctx, assignment->span,
 			    "`%s` is not a firewall rule key: one of protocol, port, from, to, "
 			    "interface, out_interface, state, translated, mac, hours, days, over, log, "
-			    "reset, reject_with, icmp_type, source_port, tcp_flags, and not_ before "
+			    "reset, reject_with, icmp_type, source_port, tcp_flags, limit, limit_over, "
+			    "and not_ before "
 			    "from, to, port, tcp_flags, "
 			    "source_port, interface, out_interface, mac, icmp_type or protocol",
 			    key);

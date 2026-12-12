@@ -7036,6 +7036,31 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1000 A rule may have a rate of its own, every source together {#firewall-limit}
+
+Status:  settled 2026-12-12
+Decides: firewall-limit
+
+The fifth of the holder's "complete, not cherrypicked" (10.996): 10.895 lists
+"a global `limit`" as absent -- `over` counts per source, and nothing could
+say "ten pings a second, whoever sends them". `limit` matches while the rule
+is within a rate and `limit_over` past it, nftables' `limit rate` and `limit
+rate over`; a count and a duration as `over` takes them, kept in seconds, the
+count also the burst as `over`'s is. At most one of the two.
+
+**A log's rate is a `limit` expression too**, so a logged rule with one of
+its own has two in its log's kernel row. The reader holds a `limit` until it
+sees what follows: `log` makes it the log's, anything else -- a second
+`limit`, the counter, the verdict -- the rule's. The undo-copy test puts one
+on a logged reject whose rate is the log's own ten a minute, with a burst of
+its own, and reads both rows back.
+
+Tests: lower_test (seconds kept, two refusals naming the key),
+tests/live/firewall.sh (nft prints `limit rate 10/second burst 10 packets`
+and `limit rate over 100/minute burst 100 packets` beside a log, converged,
+another rate under the same identity planned back -- which fails with the
+rate's comparison removed), the undo-copy test, firewall_load.
+
 ## 10.999 A rule may match TCP flags {#firewall-tcp-flags}
 
 Status:  settled 2026-12-12

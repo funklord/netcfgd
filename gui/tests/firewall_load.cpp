@@ -155,7 +155,8 @@ static QString dump(const ncfg_firewall_settings &settings)
 				rule.not_interfaces.join(QLatin1Char(',')),
 				rule.not_out_interfaces.join(QLatin1Char(',')), rule.not_mac.join(QLatin1Char(',')),
 				not_types.join(QLatin1Char(',')), rule.not_protocols.join(QLatin1Char(',')),
-				rule.tcp_flags.join(QLatin1Char(',')), rule.not_tcp_flags.join(QLatin1Char(',')) }
+				rule.tcp_flags.join(QLatin1Char(',')), rule.not_tcp_flags.join(QLatin1Char(',')),
+				rule.limit, rule.limit_over }
 			             .join(QLatin1Char('|'));
 		}
 	}
@@ -173,7 +174,7 @@ static const char every_key[] =
     "\tpresets = [\"mail\"]\n"
     "\tinput {\n"
     "\t\tpolicy = \"drop\"\n"
-    "\t\taccept \"established\" { state = [\"established\", \"related\"] }\n"
+    "\t\taccept \"established\" { state = [\"established\", \"related\"]; limit = \"1000/1s\" }\n"
     "\t\taccept \"ssh\" { protocol = \"tcp\"; port = [22, 2222]; "
     "from = [\"10.0.0.0/8\", \"fd00::/8\"]; interface = \"eth*\"; "
     "not_from = [\"10.0.0.5\"]; not_port = [2223]; source_port = \"1024-65535\"; "
@@ -197,7 +198,7 @@ static const char every_key[] =
     "\t\tpolicy = \"accept\"\n"
     "\t\taccept \"ping\" { protocol = \"icmp\"; icmp_type = 8; not_icmp_type = 0 }\n"
     "\t\treject \"ident\" { protocol = \"tcp\"; port = 113; reset = true }\n"
-    "\t\tdrop \"odd\" { not_protocol = [\"tcp\", \"udp\"] }\n"
+    "\t\tdrop \"odd\" { not_protocol = [\"tcp\", \"udp\"]; limit_over = \"5/1m\" }\n"
     "\t}\n"
     "}\n";
 
@@ -270,6 +271,9 @@ int main(int argc, char **argv)
 		    QStringLiteral("syn/rst,ack"), "  and the TCP flags set and clear (10.999)");
 		check(loaded.input.rules.at(0).states.join(QLatin1Char(',')),
 		    QStringLiteral("established,related"), "  its states");
+		check(loaded.input.rules.at(0).limit + QLatin1Char(' ') +
+		          (loaded.output.rules.size() > 2 ? loaded.output.rules.at(2).limit_over : QString()),
+		    QStringLiteral("1000/1s 5/60s"), "  and whole-rule rates, within and past (10.1000)");
 		/* The list by name, not the addresses it stood for: a save would
 		 * otherwise pin the rule to today's list. */
 		check(loaded.input.rules.at(2).stations.join(QLatin1Char(',')),

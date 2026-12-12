@@ -5218,6 +5218,29 @@ static void firewall_tcp_flag_cases(void)
 	    "not a TCP flag", "a word that is no flag is refused");
 }
 
+/* A rate for the whole rule (10.1000). */
+static void firewall_limit_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\taccept \"ping\" { protocol = \"icmp\"; limit = \"10/1s\" }\n"
+	    "\t\tdrop \"flood\" { protocol = \"udp\"; limit_over = \"100/1m\"; log = true }\n"
+	    "\t}\n}\n",
+	    "whole-rule rates compile, and render back");
+	check(document && document->firewall && document->firewall->input.rule_count == 2u &&
+	        strcmp(document->firewall->input.rules[0].limit, "10/1s") == 0 &&
+	        strcmp(document->firewall->input.rules[1].limit_over, "100/60s") == 0,
+	    "  kept in seconds, as `over` is");
+	ncfg_document_free(document);
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { limit = \"1/1s\"; limit_over = \"2/1s\" }\n\t}\n}\n",
+	    "within its rate or past it", "a limit within and past together is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { limit = \"often\" }\n\t}\n}\n",
+	    "not a rate `limit` takes", "a limit that is no rate is refused, naming its key");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5271,6 +5294,7 @@ int main(void)
 	firewall_source_port_cases();
 	firewall_reject_with_cases();
 	firewall_tcp_flag_cases();
+	firewall_limit_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

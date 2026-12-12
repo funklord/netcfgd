@@ -3003,7 +3003,11 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	    .count_offset = offsetof(ncfg_firewall_rule_t, tcp_flag_count) },
 	{ .name = "not_tcp_flags", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_firewall_rule_t, not_tcp_flags),
-	    .count_offset = offsetof(ncfg_firewall_rule_t, not_tcp_flag_count) }
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_tcp_flag_count) },
+	/* Both absent where unset (10.1000). */
+	{ .name = "limit", .kind = NCFG_F_STR, .offset = offsetof(ncfg_firewall_rule_t, limit) },
+	{ .name = "limit_over", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_firewall_rule_t, limit_over) }
 };
 static const ncfg_type_t firewall_rule_type = TYPE("firewall rule", firewall_rule_fields);
 

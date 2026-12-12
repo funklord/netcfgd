@@ -1707,6 +1707,10 @@ typedef struct {
 	 * NULL where none (10.999). */
 	char         *tcp_flags;
 	char         *not_tcp_flags;
+	/* A rate for the whole rule, within it or past it, each NULL where none
+	 * (10.1000). */
+	char         *limit;
+	char         *limit_over;
 } ncfg_observed_firewall_rule_t;
 
 /*
