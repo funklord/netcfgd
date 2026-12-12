@@ -1252,6 +1252,10 @@ packaging:
 	@# fclose of a file it wrote. The Rust's `write` gate held this until
 	@# 0317 deleted it; the C held it on the day this was ported (10.759).
 	@python3 tool/write_gate.py
+	@# Every setting the C sends a supplicant is read back from a real one by
+	@# a live script, or listed with why. The Rust's supplicant_coverage held
+	@# this until 0317; settings measured by hand kept being measured again.
+	@python3 tool/supplicant_coverage_gate.py
 	@# Every key the configuration language accepts against what the renderer
 	@# writes. `require_lease` was accepted, defaulted on, and written nowhere,
 	@# so a saved profile came back requiring a lease its probe had been told

@@ -45,7 +45,7 @@ The package names are Debian's and Alpine's (`netcfgd`, `netcfgd-gui`, `netcfgd-
 3. **Core has no mandatory dependencies** beyond libc and the kernel. No D-Bus, no glib, no polkit, no systemd. Adapters carry their own dependencies in their own packages.
 4. **Netlink is reached through `c/src/sys/` alone, and what C cannot refuse is checked by running it.** This was `#![forbid(unsafe_code)]` everywhere except one audited crate, `netcfgd-sys` ([0012](doc/decision/0012-one-audited-crate-not-one-protocol.md)), until the Rust went ([0317](doc/decision/0317-the-rust-is-retired.md)). What it bounded was *audit surface*: one place where syscalls and pointer arithmetic live, reviewed to one bar. **In C that is a property, not a guarantee**: nothing refuses to build a pointer error in any file, so state the property and do not claim the guarantee.
 
-   **What holds today.** Netlink, generic netlink, ethtool, nftables, the radio and the tunnel device are reached through `c/src/sys/`. Fifteen parsers of outside input have a fuzz target each (`FUZZ_TARGETS` in `c/Makefile`), and `make c-test` replays their committed corpora; `make c-san` runs the suite under ASan and UBSan and `make c-32` as 32-bit code, both by hand. **What does not hold:** the boundary is a convention with no gate. Measured 2026-12-12: every netlink socket is opened in `sys/`, but eleven files outside it open sockets of their own -- Unix and UDP ones for the daemon's server, the node, the client and the supplicant, dhcpcd and OpenVPN control channels, and in rescue a raw ICMP socket and an `AF_PACKET` one -- and a program is `exec`ed from ten, none of them in `sys/`. A gate naming which translation units may open a socket or `exec` is open work, as is the one of 0317's five deleted gates the C still has no counterpart for (10.759).
+   **What holds today.** Netlink, generic netlink, ethtool, nftables, the radio and the tunnel device are reached through `c/src/sys/`. Fifteen parsers of outside input have a fuzz target each (`FUZZ_TARGETS` in `c/Makefile`), and `make c-test` replays their committed corpora; `make c-san` runs the suite under ASan and UBSan and `make c-32` as 32-bit code, both by hand. **What does not hold:** the boundary is a convention with no gate. Measured 2026-12-12: every netlink socket is opened in `sys/`, but eleven files outside it open sockets of their own -- Unix and UDP ones for the daemon's server, the node, the client and the supplicant, dhcpcd and OpenVPN control channels, and in rescue a raw ICMP socket and an `AF_PACKET` one -- and a program is `exec`ed from ten, none of them in `sys/`. A gate naming which translation units may open a socket or `exec` is open work; 0317's five deleted gates all have a counterpart in the C now (10.759).
 
 5. **The desired-state document never contains secret material.** Only `SecretRef` indirections. This is invariant across local files, `/run` state, and any future wire transmission.
 6. **The one-way rule.** No change to the model, config language or socket API may be justified *solely* by an adapter's needs (NM, RESTCONF/YANG, or anything else). If an adapter wants a concept, it must independently be something a local user would want in their own config file.
@@ -11775,7 +11775,14 @@ machine".
   clang` builds with `-Wall -Werror`, so an op added to the taxonomy without an arm does not
   build. `write` is `tool/write_gate.py`, in `make packaging`: a write, rename or sync whose
   result is thrown away, or the `fclose` of a file opened to write, is refused unless cast to
-  `(void)`. It found nothing on the day it went in. `supplicant_coverage` is still open.
+  `(void)`. It found nothing on the day it went in. `supplicant_coverage` is
+  `tool/supplicant_coverage_gate.py`: every setting the C sends a supplicant is read back from a
+  real one in `tests/live/`, or named in `tool/supplicant-unexercised.txt` with why. Ported, it
+  found 20 of 31 read back by nothing; `wifi.sh` and `dot1x.sh` now read back ten of them (WPA2's
+  four, a hidden network's scan, two pinned access points, roaming's `bgscan`, the address
+  policy, the server checks of PEAP), and ten stay listed: the globals an apply sends, which
+  `enterprise.sh` asserts only against a fake supplicant, a mesh point's three, and EAP-TLS's
+  certificate and key, which no live script renders -- a gap rather than a limit.
 - Under `resolvconf` and `openresolv`, one interface's delivery runs the helper four times,
   twice with an empty `lo.netcfgd` record. Both implementations did it, so the comparison could
   not see it, and `c_dns_delivery.sh` now pins it. Read since: `dns.apply` and `dns.apply f0`

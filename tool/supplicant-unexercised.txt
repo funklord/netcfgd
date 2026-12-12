@@ -1,0 +1,23 @@
+# Settings netcfgd sends a supplicant that no live script reads back from a
+# real one, each with why. tool/supplicant_coverage_gate.py refuses a sent
+# setting that is neither read back in tests/live/*.sh nor named here, and a
+# line here that is.
+#
+# The globals go out with WIFI_SET_PROFILES, which only an apply runs; the
+# namespace scripts that drive a real supplicant load networks by `wifi
+# connect` instead. enterprise.sh applies against a fake supplicant and
+# asserts each command was sent, which is acceptance unseen by a real one.
+okc sent by an apply only; enterprise.sh asserts the command to a fake supplicant
+sae_pwe sent by an apply only; enterprise.sh asserts the command to a fake supplicant
+preassoc_mac_addr sent by an apply only; enterprise.sh asserts the command to a fake supplicant
+rand_addr_lifetime sent by an apply only; enterprise.sh asserts the command to a fake supplicant
+country sent by the regdom op in an apply; no live script reads it back
+# A mesh point needs a driver that meshes, and the wired driver the namespace
+# scripts give the supplicant does not.
+mode a mesh point only, which the wired driver cannot be
+frequency a mesh point only, which the wired driver cannot be
+beacon_int a mesh point only, which the wired driver cannot be
+# No live script renders an EAP-TLS network: dot1x.sh and enterprise.sh are
+# PEAP. A gap, not a reason it cannot be done.
+client_cert EAP-TLS only, and no live script has an EAP-TLS network
+private_key EAP-TLS only, and no live script has an EAP-TLS network

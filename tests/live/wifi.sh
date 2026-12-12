@@ -89,7 +89,20 @@ device lo {
 
 network "HomeFiber" {
 	wifi   { psk = "@secret:HomeFiber"; proto = "wpa3" }
+	bssid  = "02:00:00:00:00:09"
 	metric = 100
+	config = "dhcp"
+}
+
+# **Office is here for what HomeFiber does not send**: WPA2's settings, a
+# hidden network's active scan, and roaming among two access points, which is
+# `bssid_accept` and `bgscan`. tool/supplicant_coverage_gate.py reads this
+# file for the settings a real supplicant was shown, so a setting netcfgd
+# sends that no check here reads back fails the build until one does.
+network "Office" {
+	hidden = true
+	bssid  = ["02:00:00:00:00:01", "02:00:00:00:00:02"]
+	wifi   { psk = "@secret:Office"; proto = "wpa2"; roam { } }
 	config = "dhcp"
 }
 
@@ -100,6 +113,8 @@ network "Cafe" {
 CONF
 printf 'hunter2hunter2' > "$work/etc/secrets/HomeFiber"
 chmod 600 "$work/etc/secrets/HomeFiber"
+printf 'officeofficeoffice' > "$work/etc/secrets/Office"
+chmod 600 "$work/etc/secrets/Office"
 
 export NCFG_CONFIG_DIR="$work/etc"
 export NCFG_RUN_DIR="$work/run"
@@ -216,6 +231,27 @@ check "the metric reaches the supplicant, inverted into a priority" \
 # can only ask whether one arrived and not what it was.
 check "the passphrase resolved from the secrets directory" \
 	"$("$cli" -p "$work/ctrl" -i lo get_network 0 sae_password)" "*"
+# The radio's own address, since the device names no `mac` policy: the
+# supplicant's default, -1, would defer to a global netcfgd does not set.
+check "one pinned access point is the only one it may join" \
+	"$("$cli" -p "$work/ctrl" -i lo get_network 0 bssid)" "02:00:00:00:00:09"
+check "the permanent address is asked for" \
+	"$("$cli" -p "$work/ctrl" -i lo get_network 0 mac_addr)" "0"
+
+# Office goes in beside HomeFiber rather than over it, so it is found by its
+# SSID and not assumed to be network 0.
+attempt=$("$ncfg" wifi connect Office 2>&1 || true)
+contains "connect loads a second network" "$attempt" "did not join within"
+office=$("$cli" -p "$work/ctrl" -i lo list_networks | awk -F '\t' '$2 == "Office" { print $1 }')
+office_get() { "$cli" -p "$work/ctrl" -i lo get_network "$office" "$1"; }
+check "WPA2 offers PSK and fast transition" "$(office_get key_mgmt)" "WPA-PSK FT-PSK"
+check "WPA2 is RSN, never WPA1" "$(office_get proto)" "RSN"
+check "WPA2 offers protected management frames" "$(office_get ieee80211w)" "1"
+check "WPA2's passphrase goes in as psk" "$(office_get psk)" "*"
+check "a hidden network is scanned for by name" "$(office_get scan_ssid)" "1"
+check "two access points are the ones it may join" "$(office_get bssid_accept)" \
+	"02:00:00:00:00:01 02:00:00:00:00:02"
+contains "roaming among them is a background scan" "$(office_get bgscan)" '"simple:'
 
 # The boundary, from the outside: `connect` joins what the config describes
 # and cannot be talked into anything else.

@@ -86,6 +86,8 @@ interface lo {
 		password = "@secret:corp"
 		ca_cert  = "/etc/ssl/certs/ca-certificates.crt"
 		phase2   = "auth=MSCHAPV2"
+		anonymous_identity  = "anonymous@corp.example"
+		domain_suffix_match = "radius.corp.example"
 	}
 	config = "null"
 }
@@ -171,6 +173,11 @@ check "the method carried through" "$(get eap)" "PEAP"
 check "the identity is quoted" "$(get identity)" '"dave@corp.example"'
 check "the inner method carried through" "$(get phase2)" '"auth=MSCHAPV2"'
 check "the password resolved from the secrets directory" "$(get password)" "*"
+# The server's checks, which are what stop a rogue access point collecting
+# the password: the certificate authority by path, and the name it must carry.
+check "the CA bundle is named by its path" "$(get ca_cert)" '"/etc/ssl/certs/ca-certificates.crt"'
+check "the server's name is matched by suffix" "$(get domain_suffix_match)" '"radius.corp.example"'
+check "the outer identity is the anonymous one" "$(get anonymous_identity)" '"anonymous@corp.example"'
 
 # Decision 0015: the document is the only authority, and that must not rest on
 # a default nobody set.
