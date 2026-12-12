@@ -1,3 +1,11 @@
+netcfgd (0.80-002) unstable; urgency=medium
+
+  * A member of the netcfgd group can use the window and the tray on a new
+    installation, with nothing to set first: seeing the network, scanning,
+    joining and adding one. What is root's asks for an administrator.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 12 Dec 2026 16:00:00 +0100
+
 netcfgd (0.80-001) unstable; urgency=medium
 
   * Taking over from ConnMan keeps every lookup working: its servers are
