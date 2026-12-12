@@ -96,7 +96,10 @@ check "today: what starts at boot" "$(starts_at_boot)" "$before"
 touch "$v/today-$box"
 waitfor "[ -f $v/today-nas ] && [ -f $v/today-backup ] && [ -f $v/today-ml350 ]" 240
 
-# ---- The package, and nothing else.
+# ---- The package, and nothing else. On ml350 what it was using is
+# watched through the switch and for five minutes after it, which at the
+# router's 2-minute lease is several renewals (continuity.sh).
+if [ "$box" = ml350 ]; then sh /payload/continuity.sh start; fi
 apt-get install -y /debs/*.deb "$v/netcfgd.deb" > "$v/$box-install.log" 2>&1
 check "install: it says the network is its own now" \
 	"$(grep -c "netcfgd is now this machine's network daemon" "$v/$box-install.log")" 1
@@ -109,8 +112,13 @@ netcfgd_runs_it install
 check "install: the old client's route is gone" "$(ip -4 route show default proto boot | wc -l)" 0
 check "install: a fixed address it took over is its own now" \
 	"$(ip addr show br-storage | grep -c "inet $storage/24 .*proto 0x6e")" 1
+if [ "$box" = ml350 ]; then
+	sh /payload/continuity.sh check 300 > "$v/$box-continuity.log" 2>&1
+	check "install: the connection, the NAS and names kept through it" \
+		"$(tail -1 "$v/$box-continuity.log")" kept
+fi
 touch "$v/installed-$box"
-waitfor "[ -f $v/installed-nas ] && [ -f $v/installed-backup ] && [ -f $v/installed-ml350 ]" 240
+waitfor "[ -f $v/installed-nas ] && [ -f $v/installed-backup ] && [ -f $v/installed-ml350 ]" 600
 
 # ---- One at a time from here, or a test of one box's network fails on
 # another's being away.

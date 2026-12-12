@@ -456,6 +456,19 @@ fi
 echo "rc-update $*" >> "$SEL_LOG"
 STUB
 chmod +x "$work/openrc-bin/rc-service" "$work/openrc-bin/rc-update"
+# connmanctl as a desktop on a cable answers it: one service up, its servers.
+mkdir -p "$work/bin"
+cat > "$work/bin/connmanctl" <<'STUB'
+#!/bin/sh
+if [ "${1:-}" = services ] && [ -z "${2:-}" ]; then
+	printf '%s\n' '*AO Wired                ethernet_1cc1def05e4a_cable' \
+		'*   Wired                ethernet_506b4b4f6ad2_cable'
+elif [ "${1:-}" = services ]; then
+	printf '%s\n' '  Nameservers = [ 10.0.0.1, 10.0.0.2 ]' '  Nameservers.Configuration = [  ]' \
+		'  Domains = [ vibes.se ]'
+fi
+STUB
+chmod +x "$work/bin/connmanctl"
 sysv_run() {
 	# $1 the log's name, $2 `sysv` or `openrc` -- whether OpenRC is running --
 	# and $3.. the targets in order. Both sets of stubs are always on PATH, so
@@ -464,7 +477,10 @@ sysv_run() {
 	shift 2
 	SEL_LOG="$work/$log.log"; export SEL_LOG
 	: > "$SEL_LOG"
-	unshare -rmn sh -c '
+	# **A process table of its own** (`-pf --mount-proc`): the switcher ends a
+	# running connmand by name where it keeps the links (10.993), and on a
+	# desktop with ConnMan and a mounted NAS the host's own was what it found.
+	unshare -rmnpf --mount-proc sh -c '
 		set -eu
 		work=$1; sel=$2; rc=$3
 		shift 3
@@ -487,10 +503,34 @@ sysv_run() {
 		done
 		echo "# Default-Start:     2 3 4 5" >> /etc/init.d/network-manager
 		export PATH="$work/sysv-bin:$work/openrc-bin:$work/bin:$PATH"
+		# ConnMan running, its proxy in resolv.conf (10.993): a stand-in
+		# connmand to be ended, and the file the switcher writes is this test file.
+		if [ -n "${SEL_CONNMAND:-}" ]; then
+			mkdir -p "$work/connman" "$work/etc"
+			echo "nameserver 127.0.0.1" > "$work/connman/resolv.conf"
+			ln -sfn "$work/connman/resolv.conf" "$work/etc/resolv.conf"
+			NCFG_RESOLV_CONF=$work/etc/resolv.conf; export NCFG_RESOLV_CONF
+			printf "%s\n" "#!/bin/sh" "trap \"echo connmand ended by TERM >> \$SEL_LOG; exit 0\" TERM" \
+				"sleep 300 & wait" > "$work/connmand"
+			chmod +x "$work/connmand"
+			"$work/connmand" &
+			sleep 0.2
+		fi
 		for target in "$@"; do
 			echo "== $target" >> "$SEL_LOG"
-			sh "$sel" --no-wait "$target" > /dev/null 2>&1 || true
+			# shellcheck disable=SC2086 # options, or none
+			sh "$sel" --no-wait ${SEL_OPTIONS:-} "$target" > /dev/null 2>&1 || true
+			if [ -n "${SEL_CONNMAND:-}" ]; then
+				echo "connmand $(pgrep -xc connmand || true)" >> "$SEL_LOG"
+				if [ -L "$work/etc/resolv.conf" ]; then
+					echo "resolv link $(readlink "$work/etc/resolv.conf")" >> "$SEL_LOG"
+				else
+					sed "s/^/resolv /" "$work/etc/resolv.conf" >> "$SEL_LOG"
+				fi
+			fi
 		done
+		# For a watcher a switch left behind, which this namespace would end.
+		[ -z "${SEL_WAIT:-}" ] || sleep "$SEL_WAIT"
 	' sh "$work" "$select_sh" "$rc" "$@" 2>/dev/null || true
 }
 # Lines of one selection's section of the log.
@@ -564,6 +604,16 @@ sysv_run noback openrc netcfgd networkmanager back
 check "choosing another manager is a choice: back leads nowhere after it" \
 	"$(section noback back 'rc-service .* start')" "0"
 check "and touches no sysv-rc link while OpenRC runs" "$(grep -c '^update-rc.d' "$work/openrc.log" || true)" "0"
+# ConnMan, taken over as the links stand (10.993): stopped the ordinary way it
+# takes its devices down, and its proxy goes with it.
+SEL_CONNMAND=1 SEL_OPTIONS=--keep-up sysv_run connman openrc netcfgd back
+check "keeping the links: ConnMan is ended by SIGKILL, which it cannot act on" \
+	"$(section connman netcfgd 'connmand 0') $(section connman netcfgd 'connmand ended by TERM')" "1 0"
+check "and OpenRC is told it was meant" "$(section connman netcfgd 'rc-service connman zap')" "1"
+check "and the names go where ConnMan sent them, before it goes" \
+	"$(section connman netcfgd 'resolv nameserver 10.0.0.1') $(section connman netcfgd 'resolv nameserver 10.0.0.2') $(section connman netcfgd 'resolv search vibes.se')" "1 1 1"
+check "and back puts ConnMan's file back" \
+	"$(section connman back "resolv link $work/connman/resolv.conf")" "1"
 fi
 
 echo

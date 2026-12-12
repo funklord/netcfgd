@@ -1097,6 +1097,77 @@ sweep_children() {
 	done
 }
 
+# **ConnMan takes its links down as it exits**, and the names with them
+# (project.md 10.993). Stopped the ordinary way, its ethernet plugin sets each
+# device it holds down on the way out: on ml350's shape the desktop was off its
+# network for 6 s in the middle of a `--keep-up` switch, and its resolv.conf
+# pointed at ConnMan's proxy on 127.0.0.1, which answered nothing for the 11 s
+# until netcfgd's client had a lease. A held connection over it was cut.
+#
+# So where the interfaces are taken over as they stand, the names move first --
+# /etc/resolv.conf, if it is ConnMan's, becomes a file naming the servers
+# ConnMan itself was forwarding to -- and ConnMan is ended by SIGKILL, which
+# leaves every link, address and route as they are for netcfgd to claim. Under
+# systemd its unit restarts on failure, so a runtime drop-in makes SIGKILL the
+# stop signal and the restart none, for the one stop, and goes again. `back`
+# puts the symlink back (`resolv` in the record).
+resolv_conf=${NCFG_RESOLV_CONF:-/etc/resolv.conf}
+connman_lets_go() {
+	pgrep -x connmand >/dev/null 2>&1 || return 0
+	if [ -n "$dry" ]; then
+		say "would: move names off ConnMan's proxy and end ConnMan by SIGKILL, links kept"
+		return 0
+	fi
+	link=$(readlink "$resolv_conf" 2>/dev/null || true)
+	case "$(readlink -f "$resolv_conf" 2>/dev/null)" in
+	*/connman/*)
+		servers= domains=
+		if command -v connmanctl >/dev/null 2>&1; then
+			for service in $(connmanctl services 2>/dev/null | sed -n 's/^\*.[OR] .* \([^ ]*\)$/\1/p'); do
+				details=$(connmanctl services "$service" 2>/dev/null)
+				servers="$servers $(echo "$details" | sed -n 's/^ *Nameservers = \[ \(.*\) \]$/\1/p' | tr -d ',')"
+				domains="$domains $(echo "$details" | sed -n 's/^ *Domains = \[ \(.*\) \]$/\1/p' | tr -d ',')"
+			done
+		fi
+		servers=$(echo $servers)
+		if [ -n "$servers" ]; then
+			{
+				echo "# Written by $me as ConnMan went, from the servers it forwarded to."
+				echo "# netcfgd writes this file from here on."
+				domains=$(echo $domains)
+				[ -z "$domains" ] || echo "search $domains"
+				for server in $servers; do echo "nameserver $server"; done
+			} > "$resolv_conf.netcfgd-new" &&
+				mv -f "$resolv_conf.netcfgd-new" "$resolv_conf" &&
+				[ -z "$link" ] || remember resolv "$link"
+		fi
+		;;
+	esac
+	if [ -d /run/systemd/system ]; then
+		dropin=/run/systemd/system/connman.service.d/zz-netcfgd-keep-links.conf
+		mkdir -p "${dropin%/*}" &&
+			printf '[Service]\nKillSignal=SIGKILL\nSendSIGKILL=no\nRestart=no\n' > "$dropin"
+		systemctl daemon-reload >/dev/null 2>&1 || true
+		if systemctl is-enabled --quiet connman.service 2>/dev/null; then
+			remember manager connman.service
+		fi
+		systemctl stop connman.service >/dev/null 2>&1 || true
+		rm -f "$dropin"
+		rmdir "${dropin%/*}" 2>/dev/null || true
+		systemctl daemon-reload >/dev/null 2>&1 || true
+	else
+		pkill -KILL -x connmand 2>/dev/null || true
+		waited=0
+		while pgrep -x connmand >/dev/null 2>&1 && [ "$waited" -lt 10 ]; do
+			sleep 0.5
+			waited=$((waited + 1))
+		done
+		# OpenRC would call it crashed; it was ended on purpose.
+		if openrc_runs; then rc-service connman zap >/dev/null 2>&1 || true; fi
+	fi
+	say "ConnMan ended with every link as it was; names go to ${servers:-what it left}"
+}
+
 stand_down() {
 	manager=$1
 
@@ -1393,6 +1464,7 @@ back)
 	fi
 	while read -r role service; do
 		[ "$role" != masked ] || continue
+		[ "$role" != resolv ] || continue
 		say "  $service"
 		if [ -d /run/systemd/system ]; then
 			run systemctl unmask "$service"
@@ -1418,6 +1490,9 @@ back)
 		fi
 		started=yes
 	done < "$replaced"
+	# The names, once what writes them runs again.
+	resolv_link=$(sed -n 's/^resolv //p' "$replaced" | head -n 1)
+	if [ -n "$resolv_link" ]; then run ln -sfn "$resolv_link" "$resolv_conf"; fi
 	if [ -n "$started" ] && confirm_online back; then
 		[ -n "$dry" ] || rm -f "$replaced"
 		say "the machine is as it was before netcfgd"
@@ -1484,7 +1559,10 @@ none)
 		say "a network filesystem is mounted, so ifupdown does not take the interfaces down"
 		keep_up=yes
 	fi
-	if [ "$target" = netcfgd ] && [ -n "$keep_up" ]; then release_from_ifupdown; fi
+	if [ "$target" = netcfgd ] && [ -n "$keep_up" ]; then
+		release_from_ifupdown
+		connman_lets_go
+	fi
 	for manager in $managers; do
 		[ "$manager" = "$target" ] && continue
 		stand_down "$manager"

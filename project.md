@@ -7036,6 +7036,49 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.993 Taking ml350 over cut its network for 6 s and its names for 11
+
+The holder, 2026-12-12, before netcfgd goes on ml350g6-01, the machine every
+session here runs on: *do not break NFS, nor take down the internet
+connection*, and a timeout with a revert for each step -- the laptop had lost
+its connection again and again under netcfgd, on wifi and DNS. `make
+hull-home`'s checks had all passed on ml350's shape, and every one of them
+looks at the end state: the address, the NAS's file, a name, each read once
+the switch was over.
+
+So the rig now watches ml350 through the install's takeover and five minutes
+after it, at a 2-minute lease so that renewals fall inside
+(`tests/hull/home/continuity.sh`): one TCP connection to "the internet"
+carrying a line a second, the NAS's file read every half second, a name
+looked up every second. It failed at once. The router lost ml350 for 6 s,
+10:19:38 to :44, and no name resolved for 11 s from the same moment. The NAS
+and the backup box, taken over the same way without ConnMan, lost nothing.
+
+**ConnMan takes its links down as it exits.** Its ethernet plugin sets each
+device down when the daemon stops, and on ml350 it holds eth0 beside
+ifupdown's dhclient: netcfgd's first line after the switch was `link.up
+enabled: true (was false)`. And /etc/resolv.conf was a link to ConnMan's
+file naming its own proxy on 127.0.0.1, which died with it; nothing answered
+until netcfgd's client had a lease and wrote the file.
+
+Where the switch keeps the interfaces as they stand (`--keep-up`, which
+installing does and a mounted NAS forces), `netcfgd_select.sh` now moves the
+names first -- a ConnMan resolv.conf becomes a file naming the servers ConnMan
+was forwarding to, from `connmanctl` -- and ends ConnMan by SIGKILL, which it
+cannot act on, so every link, address and route stays for netcfgd to claim.
+Under systemd its unit restarts on failure, so a runtime drop-in makes SIGKILL
+the stop signal and the restart none for that one stop. `back` puts the link
+back. `tests/live/select.sh` runs a stand-in connmand that writes down a
+SIGTERM, a `connmanctl` that answers as ml350's does, and a resolv.conf of its
+own (`NCFG_RESOLV_CONF`, the daemon's variable): three of its four new checks
+fail without the call. Its namespace gets a process table of its own, since
+on a desktop with ConnMan and a mounted NAS the host's connmand was the one a
+test would have found.
+
+Once in the first run the held connection ended four seconds into the install,
+before the switch; its record went with a file the watch itself removed, so
+nothing says why yet. The rig keeps nc's status and error now.
+
 ## 10.992 The dialogs fit a phone
 
 **Clear of the bars (10.991), the first dialog opened on the hull phone ran off
