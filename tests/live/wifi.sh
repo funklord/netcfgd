@@ -106,6 +106,19 @@ network "Office" {
 	config = "dhcp"
 }
 
+# **Corp is EAP-TLS**, the one method whose certificate and key are files the
+# supplicant opens: it takes the paths when the network is loaded and opens
+# them only to authenticate, so empty files are enough to read the paths back.
+network "Corp" {
+	wifi {
+		eap         = "tls"
+		identity    = "you@corp.example"
+		client_cert = "/NCFG_WORK/certs/you.pem"
+		private_key = "/NCFG_WORK/certs/you.key"
+	}
+	config = "dhcp"
+}
+
 network "Cafe" {
 	wifi   { open = true }
 	config = "dhcp"
@@ -113,6 +126,11 @@ network "Cafe" {
 CONF
 printf 'hunter2hunter2' > "$work/etc/secrets/HomeFiber"
 chmod 600 "$work/etc/secrets/HomeFiber"
+mkdir -p "$work/certs"
+: > "$work/certs/you.pem"
+: > "$work/certs/you.key"
+sed "s|/NCFG_WORK|$work|" "$work/etc/netcfgd.conf" > "$work/etc/netcfgd.conf.new"
+mv "$work/etc/netcfgd.conf.new" "$work/etc/netcfgd.conf"
 printf 'officeofficeoffice' > "$work/etc/secrets/Office"
 chmod 600 "$work/etc/secrets/Office"
 
@@ -253,6 +271,13 @@ check "two access points are the ones it may join" "$(office_get bssid_accept)" 
 	"02:00:00:00:00:01 02:00:00:00:00:02"
 contains "roaming among them is a background scan" "$(office_get bgscan)" '"simple:'
 
+attempt=$("$ncfg" wifi connect Corp 2>&1 || true)
+contains "connect loads an EAP-TLS network" "$attempt" "did not join within"
+corp=$("$cli" -p "$work/ctrl" -i lo list_networks | awk -F '\t' '$2 == "Corp" { print $1 }')
+corp_get() { "$cli" -p "$work/ctrl" -i lo get_network "$corp" "$1"; }
+check "the client certificate is named by its path" "$(corp_get client_cert)" "\"$work/certs/you.pem\""
+check "and so is its key" "$(corp_get private_key)" "\"$work/certs/you.key\""
+
 # The boundary, from the outside: `connect` joins what the config describes
 # and cannot be talked into anything else.
 #
@@ -267,7 +292,7 @@ contains "roaming among them is a background scan" "$(office_get bgscan)" '"simp
 unknown=$("$ncfg" wifi connect Neighbour 2>&1 || true)
 contains "an unconfigured network is refused" "$unknown" "no \`network\` block"
 contains "and the refusal names the verb that adds one" "$unknown" "ncfg wifi add"
-contains "and lists what is available" "$unknown" "Cafe, HomeFiber"
+contains "and lists what is available" "$unknown" "Cafe, Corp, HomeFiber, Office"
 
 contains "disconnect works" "$("$ncfg" wifi disconnect)" "disconnected"
 

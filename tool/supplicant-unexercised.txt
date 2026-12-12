@@ -17,7 +17,3 @@ country sent by the regdom op in an apply; no live script reads it back
 mode a mesh point only, which the wired driver cannot be
 frequency a mesh point only, which the wired driver cannot be
 beacon_int a mesh point only, which the wired driver cannot be
-# No live script renders an EAP-TLS network: dot1x.sh and enterprise.sh are
-# PEAP. A gap, not a reason it cannot be done.
-client_cert EAP-TLS only, and no live script has an EAP-TLS network
-private_key EAP-TLS only, and no live script has an EAP-TLS network

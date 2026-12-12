@@ -11778,11 +11778,11 @@ machine".
   `(void)`. It found nothing on the day it went in. `supplicant_coverage` is
   `tool/supplicant_coverage_gate.py`: every setting the C sends a supplicant is read back from a
   real one in `tests/live/`, or named in `tool/supplicant-unexercised.txt` with why. Ported, it
-  found 20 of 31 read back by nothing; `wifi.sh` and `dot1x.sh` now read back ten of them (WPA2's
-  four, a hidden network's scan, two pinned access points, roaming's `bgscan`, the address
-  policy, the server checks of PEAP), and ten stay listed: the globals an apply sends, which
-  `enterprise.sh` asserts only against a fake supplicant, a mesh point's three, and EAP-TLS's
-  certificate and key, which no live script renders -- a gap rather than a limit.
+  found 20 of 31 read back by nothing; `wifi.sh` and `dot1x.sh` now read back twelve of them
+  (WPA2's, a hidden network's scan, one and two pinned access points, roaming's `bgscan`, the
+  address policy, PEAP's server checks, EAP-TLS's certificate and key), and eight stay listed:
+  the globals an apply sends, which `enterprise.sh` asserts only against a fake supplicant, and
+  a mesh point's three, which the wired driver cannot be.
 - Under `resolvconf` and `openresolv`, one interface's delivery runs the helper four times,
   twice with an empty `lo.netcfgd` record. Both implementations did it, so the comparison could
   not see it, and `c_dns_delivery.sh` now pins it. Read since: `dns.apply` and `dns.apply f0`
