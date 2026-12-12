@@ -6,7 +6,7 @@ One command, on a Debian or Devuan machine that gets its network from
 ifupdown, ConnMan, NetworkManager or systemd-networkd now:
 
 ```
-sudo apt install ./netcfgd_0.80-002_amd64.deb
+sudo apt install ./netcfgd_0.80-003_amd64.deb
 ```
 
 With no configuration in `/etc/netcfgd`, it writes one from what the machine
