@@ -84,33 +84,38 @@ static void member_strings(ncfg_json_writer_t *writer, const char *name,
  */
 static void write_firewall_summary(ncfg_json_writer_t *writer, const ncfg_firewall_t *firewall)
 {
-	const ncfg_firewall_chain_t *chains[3] = { &firewall->input, &firewall->forward,
-		&firewall->output };
-	static const char *const     names[3] = { "input", "forward", "output" };
-	size_t                       c;
+	size_t c;
 
 	ncfg_json_write_key(writer, "firewall");
 	ncfg_json_write_object_begin(writer);
-	for (c = 0; c < 3u; c++) {
-		size_t r;
+	/* Every chain, the two of 0346 only where present. */
+	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		const ncfg_firewall_chain_t *chain = ncfg_firewall_chain_at(firewall, c);
+		size_t                       r;
 
-		ncfg_json_write_key(writer, names[c]);
+		if (!chain) {
+			continue;
+		}
+		ncfg_json_write_key(writer, ncfg_firewall_chain_word(c));
 		ncfg_json_write_object_begin(writer);
 		ncfg_json_write_member_string(writer, "policy",
-		    chains[c]->policy == NCFG_FIREWALL_POLICY_DROP ? "drop" : "accept");
+		    chain->policy == NCFG_FIREWALL_POLICY_DROP ? "drop" : "accept");
 		ncfg_json_write_key(writer, "rules");
 		ncfg_json_write_array_begin(writer);
-		for (r = 0; r < chains[c]->rule_count; r++) {
+		for (r = 0; r < chain->rule_count; r++) {
 			ncfg_buf_t text;
 			char       digest[NCFG_SHA256_HEX_SIZE];
 
 			ncfg_buf_init(&text, 0);
-			(void)ncfg_nft_firewall_rule_text(names[c], &chains[c]->rules[r], &text);
+			/* The kernel chain the rule is written to, as its digest is taken
+			 * (0346): a `notrack` rule's is its hook's raw chain. */
+			(void)ncfg_nft_firewall_rule_text(ncfg_nft_kernel_chain(c, chain->rules[r].notrack),
+			    &chain->rules[r], &text);
 			ncfg_sha256_hex(text.data, text.length, digest);
 			ncfg_buf_free(&text);
 			digest[NCFG_NFT_DIGEST_HEX] = '\0';
 			ncfg_json_write_object_begin(writer);
-			member_text(writer, "name", chains[c]->rules[r].name);
+			member_text(writer, "name", chain->rules[r].name);
 			ncfg_json_write_member_string(writer, "digest", digest);
 			ncfg_json_write_object_end(writer);
 		}

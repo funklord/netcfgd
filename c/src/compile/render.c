@@ -1381,7 +1381,9 @@ static void render_port_texts(ncfg_buf_t *body, const char *key, char *const *po
 static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *body,
     ncfg_unrenderable_t *missing, const char *chain)
 {
-	const char *action = firewall_action_word(rule->action);
+	/* A rule that sets and goes on is `continue` (0346). */
+	const char *action = rule->action == NCFG_FIREWALL_NONE ? "continue"
+	                                                        : firewall_action_word(rule->action);
 	const char *protocol = firewall_protocol_word(rule->protocol);
 	size_t      at;
 
@@ -1454,6 +1456,24 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 				ncfg_render_refuse(missing, "firewall", chain,
 				    "rule `%s` counts at `%s`, which is not a rate the language writes",
 				    rule->name ? rule->name : "(unnamed)", rates[r]);
+				return;
+			}
+		}
+	}
+	{
+		/* Marks the compiler would refuse are refused here too (0346). */
+		const char *const marks[4] = { rule->mark, rule->ct_mark, rule->set_mark,
+			rule->set_ct_mark };
+		size_t            m;
+
+		for (m = 0; m < 4u; m++) {
+			char normal[32];
+
+			if (marks[m] && (!ncfg_firewall_mark_normal(marks[m], normal, sizeof(normal)) ||
+			    strcmp(normal, marks[m]) != 0)) {
+				ncfg_render_refuse(missing, "firewall", chain,
+				    "rule `%s` has a mark `%s` the language does not write",
+				    rule->name ? rule->name : "(unnamed)", marks[m]);
 				return;
 			}
 		}
@@ -1603,6 +1623,43 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	if (rule->limit) {
 		ncfg_buf_addf(body, "\t\t\tlimit = \"%s\"\n", rule->limit);
 	}
+	/* Marks and DSCP matched, then what the rule sets (0346); a DSCP by name
+	 * where it has one. */
+	{
+		const char *const marks[4] = { rule->mark, rule->ct_mark, rule->set_mark,
+			rule->set_ct_mark };
+		const char *const keys[4] = { "mark", "ct_mark", "set_mark", "set_ct_mark" };
+		const ncfg_optint_t *dscps[2] = { &rule->dscp, &rule->set_dscp };
+		const char *const dscp_keys[2] = { "dscp", "set_dscp" };
+		size_t            m;
+
+		for (m = 0; m < 4u; m++) {
+			if (marks[m]) {
+				ncfg_buf_addf(body, "\t\t\t%s = ", keys[m]);
+				ncfg_render_quote(body, marks[m]);
+				ncfg_buf_add_text(body, "\n");
+			}
+		}
+		for (m = 0; m < 2u; m++) {
+			const char *name = dscps[m]->has ? ncfg_firewall_dscp_name(dscps[m]->value) : NULL;
+
+			if (name) {
+				ncfg_buf_addf(body, "\t\t\t%s = \"%s\"\n", dscp_keys[m], name);
+			} else if (dscps[m]->has) {
+				ncfg_buf_addf(body, "\t\t\t%s = %lld\n", dscp_keys[m],
+				    (long long)dscps[m]->value);
+			}
+		}
+		if (rule->restore_mark) {
+			ncfg_buf_add_text(body, "\t\t\trestore_mark = true\n");
+		}
+		if (rule->save_mark) {
+			ncfg_buf_add_text(body, "\t\t\tsave_mark = true\n");
+		}
+		if (rule->notrack) {
+			ncfg_buf_add_text(body, "\t\t\tnotrack = true\n");
+		}
+	}
 	if (rule->user) {
 		ncfg_buf_add_text(body, "\t\t\tuser = ");
 		ncfg_render_quote(body, rule->user);
@@ -1726,15 +1783,15 @@ static void render_firewall_chain(const ncfg_firewall_chain_t *chain, const char
 static void render_presets(const ncfg_firewall_t *firewall, ncfg_buf_t *text,
     ncfg_unrenderable_t *missing)
 {
-	static const char *const names[3] = { "input", "forward", "output" };
-	const ncfg_firewall_chain_t *chains[3];
+	const ncfg_firewall_chain_t *chains[NCFG_FIREWALL_CHAIN_COUNT];
 	size_t                       p, c, r;
 
-	chains[0] = &firewall->input;
-	chains[1] = &firewall->forward;
-	chains[2] = &firewall->output;
-	for (c = 0; c < 3u; c++) {
-		for (r = 0; r < chains[c]->rule_count; r++) {
+	/* Every chain, the two of 0346 where present. */
+	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		chains[c] = ncfg_firewall_chain_at(firewall, c);
+	}
+	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		for (r = 0; chains[c] && r < chains[c]->rule_count; r++) {
 			const char *slash = strchr(chains[c]->rules[r].name, '/');
 			int         listed = 0;
 
@@ -1748,7 +1805,7 @@ static void render_presets(const ncfg_firewall_t *firewall, ncfg_buf_t *text,
 				        (size_t)(slash - chains[c]->rules[r].name)) == 0);
 			}
 			if (!listed) {
-				ncfg_render_refuse(missing, "firewall", names[c],
+				ncfg_render_refuse(missing, "firewall", ncfg_firewall_chain_word(c),
 				    "rule `%s` is a preset's, and the firewall uses no such preset",
 				    chains[c]->rules[r].name);
 			}
@@ -1761,21 +1818,21 @@ static void render_presets(const ncfg_firewall_t *firewall, ncfg_buf_t *text,
 		ncfg_buf_add_text(text, "\npreset ");
 		ncfg_render_quote(text, preset);
 		ncfg_buf_add_text(text, " {\n");
-		for (c = 0; c < 3u; c++) {
+		for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
 			int opened = 0;
 
-			for (r = 0; r < chains[c]->rule_count; r++) {
+			for (r = 0; chains[c] && r < chains[c]->rule_count; r++) {
 				ncfg_firewall_rule_t one = chains[c]->rules[r];
 
 				if (strncmp(one.name, preset, length) != 0 || one.name[length] != '/') {
 					continue;
 				}
 				if (!opened) {
-					ncfg_buf_addf(text, "\t%s {\n", names[c]);
+					ncfg_buf_addf(text, "\t%s {\n", ncfg_firewall_chain_word(c));
 					opened = 1;
 				}
 				one.name = one.name + length + 1u;
-				render_firewall_rule(&one, text, missing, names[c]);
+				render_firewall_rule(&one, text, missing, ncfg_firewall_chain_word(c));
 			}
 			if (opened) {
 				ncfg_buf_add_text(text, "\t}\n");
@@ -1812,6 +1869,13 @@ static void render_firewall(const ncfg_document_t *document, ncfg_buf_t *text,
 	render_firewall_chain(&document->firewall->input, "input", &body, missing);
 	render_firewall_chain(&document->firewall->forward, "forward", &body, missing);
 	render_firewall_chain(&document->firewall->output, "output", &body, missing);
+	/* Only where present (0346). */
+	if (document->firewall->prerouting) {
+		render_firewall_chain(document->firewall->prerouting, "prerouting", &body, missing);
+	}
+	if (document->firewall->postrouting) {
+		render_firewall_chain(document->firewall->postrouting, "postrouting", &body, missing);
+	}
 	ncfg_buf_add_text(text, "\nfirewall {\n");
 	ncfg_buf_add_text(text, ncfg_buf_text(&body));
 	ncfg_buf_add_text(text, "}\n");

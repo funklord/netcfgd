@@ -20,10 +20,11 @@ const char *const ncfg_firewall_drop_in = "firewall";
 
 namespace {
 
-const char *const chain_names[] = { "input", "forward", "output" };
+const char *const chain_names[] = { "input", "forward", "output", "prerouting",
+	"postrouting" };
 
 /* 0294's vocabulary, the whole of it. */
-const char *const action_words[] = { "accept", "drop", "reject" };
+const char *const action_words[] = { "accept", "drop", "reject", "continue" };
 const char *const protocol_words[] = { "any", "tcp", "udp", "sctp", "icmp", "icmpv6", "gre",
 	"esp", "ah", "ipip", "sit" };
 
@@ -103,6 +104,35 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 	}
 	if (!rule.limit.isEmpty()) {
 		body << QStringLiteral("\t\t\tlimit = %1").arg(quoted(rule.limit));
+	}
+	/* Marks and DSCP (0346). */
+	const struct {
+		const char    *key;
+		const QString *value;
+	} marks[] = {
+		{ "mark", &rule.mark }, { "ct_mark", &rule.ct_mark }, { "set_mark", &rule.set_mark },
+		{ "set_ct_mark", &rule.set_ct_mark },
+	};
+	for (const auto &one : marks) {
+		if (!one.value->isEmpty()) {
+			body << QStringLiteral("\t\t\t%1 = %2").arg(QString::fromLatin1(one.key),
+			    quoted(*one.value));
+		}
+	}
+	if (rule.dscp >= 0) {
+		body << QStringLiteral("\t\t\tdscp = %1").arg(rule.dscp);
+	}
+	if (rule.set_dscp >= 0) {
+		body << QStringLiteral("\t\t\tset_dscp = %1").arg(rule.set_dscp);
+	}
+	if (rule.restore_mark) {
+		body << QStringLiteral("\t\t\trestore_mark = true");
+	}
+	if (rule.save_mark) {
+		body << QStringLiteral("\t\t\tsave_mark = true");
+	}
+	if (rule.notrack) {
+		body << QStringLiteral("\t\t\tnotrack = true");
 	}
 	if (!rule.user.isEmpty()) {
 		body << QStringLiteral("\t\t\tuser = %1").arg(quoted(rule.user));
@@ -202,6 +232,15 @@ ncfg_firewall_chain_row *ncfg_firewall_chain(ncfg_firewall_settings *settings,
 	if (name == QLatin1String("output")) {
 		return &settings->output;
 	}
+	/* 0346: asking for one is about to put something in it. */
+	if (name == QLatin1String("prerouting")) {
+		settings->has_prerouting = true;
+		return &settings->prerouting;
+	}
+	if (name == QLatin1String("postrouting")) {
+		settings->has_postrouting = true;
+		return &settings->postrouting;
+	}
 	return nullptr;
 }
 
@@ -209,13 +248,23 @@ QString ncfg_firewall_block(const ncfg_firewall_settings &settings)
 {
 	QStringList body;
 	const ncfg_firewall_chain_row *chains[] = { &settings.input, &settings.forward,
-		&settings.output };
+		&settings.output, &settings.prerouting, &settings.postrouting };
+	/* The mangle chains where the document has them or something is in them
+	 * (0346): an absent one is not one accepting everything. */
+	const bool written[] = { true, true, true,
+		settings.has_prerouting || !settings.prerouting.rules.isEmpty() ||
+		    settings.prerouting.policy == QLatin1String("drop"),
+		settings.has_postrouting || !settings.postrouting.rules.isEmpty() ||
+		    settings.postrouting.policy == QLatin1String("drop") };
 
 	body << QStringLiteral("firewall {");
 	if (!settings.presets.isEmpty()) {
 		body << QStringLiteral("\tpresets = %1").arg(quoted_list(settings.presets));
 	}
-	for (int c = 0; c < 3; c++) {
+	for (int c = 0; c < 5; c++) {
+		if (!written[c]) {
+			continue;
+		}
 		/* **The policy is always written**: the compiler refuses a chain
 		 * without one, and a block with no policy for a chain nobody set
 		 * up would be refused rather than mean "accept". */
@@ -272,6 +321,11 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    QStringLiteral("input"));
 	chain->addItem(QStringLiteral("forward -- traffic through it"), QStringLiteral("forward"));
 	chain->addItem(QStringLiteral("output -- traffic from it"), QStringLiteral("output"));
+	/* 0346 */
+	chain->addItem(QStringLiteral("prerouting -- before routing, to mark"),
+	    QStringLiteral("prerouting"));
+	chain->addItem(QStringLiteral("postrouting -- after routing, on the way out"),
+	    QStringLiteral("postrouting"));
 	form->addRow(QStringLiteral("chain"), chain);
 
 	name = new QLineEdit(this);
@@ -285,7 +339,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		action->addItem(QString::fromLatin1(word), QString::fromLatin1(word));
 	}
 	action->setToolTip(QStringLiteral(
-	    "reject answers the sender that the packet was refused; drop says nothing."));
+	    "reject answers the sender that the packet was refused; drop says nothing; continue "
+	    "sets what the rule sets and lets the packet go on."));
 	form->addRow(QStringLiteral("action"), action);
 
 	protocol = new QComboBox(this);
@@ -429,6 +484,40 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	group->setPlaceholderText(QStringLiteral("blank for any group"));
 	group->setToolTip(QStringLiteral("Only in output: the sending program's group."));
 	form->addRow(QStringLiteral("sent by group"), group);
+	/* 0346: marks and DSCP, matched and set. */
+	const struct {
+		QLineEdit **edit;
+		const char *object;
+		const char *label;
+		const char *hint;
+	} marking[] = {
+		{ &mark, "firewall_mark", "packet mark", "0x3/0xf" },
+		{ &ct_mark, "firewall_ct_mark", "connection mark", "0x5" },
+		{ &dscp, "firewall_dscp", "DSCP", "46 -- ef" },
+		{ &set_mark, "firewall_set_mark", "set packet mark", "0x20/0xf0" },
+		{ &set_ct_mark, "firewall_set_ct_mark", "set connection mark", "0x100" },
+		{ &set_dscp, "firewall_set_dscp", "set DSCP", "46 -- ef; 34 -- af41" },
+	};
+	for (const auto &one : marking) {
+		*one.edit = new QLineEdit(this);
+		(*one.edit)->setObjectName(QString::fromLatin1(one.object));
+		(*one.edit)->setPlaceholderText(
+		    QStringLiteral("%1 -- blank for none").arg(QString::fromLatin1(one.hint)));
+		form->addRow(QString::fromLatin1(one.label), *one.edit);
+	}
+	restore_mark = new QCheckBox(QStringLiteral("copy the connection's mark onto the packet"),
+	    this);
+	restore_mark->setObjectName(QStringLiteral("firewall_restore_mark"));
+	form->addRow(QString(), restore_mark);
+	save_mark = new QCheckBox(QStringLiteral("copy the packet's mark onto the connection"), this);
+	save_mark->setObjectName(QStringLiteral("firewall_save_mark"));
+	form->addRow(QString(), save_mark);
+	notrack = new QCheckBox(QStringLiteral("skip connection tracking"), this);
+	notrack->setObjectName(QStringLiteral("firewall_notrack"));
+	notrack->setToolTip(QStringLiteral(
+	    "Only in prerouting and output; the rule runs before that chain's other rules, "
+	    "ahead of connection tracking."));
+	form->addRow(QString(), notrack);
 	/* 0330: rated to ten a minute in the kernel; beside `over` too, the
 	 * meter counted once (0338). */
 	log = new QCheckBox(QStringLiteral("write matches to the kernel log"), this);
@@ -540,6 +629,15 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		over->setText(rule.over);
 		limit->setText(rule.limit);
 		user->setText(rule.user);
+		mark->setText(rule.mark);
+		ct_mark->setText(rule.ct_mark);
+		dscp->setText(rule.dscp >= 0 ? QString::number(rule.dscp) : QString());
+		set_mark->setText(rule.set_mark);
+		set_ct_mark->setText(rule.set_ct_mark);
+		set_dscp->setText(rule.set_dscp >= 0 ? QString::number(rule.set_dscp) : QString());
+		restore_mark->setChecked(rule.restore_mark);
+		save_mark->setChecked(rule.save_mark);
+		notrack->setChecked(rule.notrack);
 		group->setText(rule.group);
 		not_users->setText(rule.not_users.join(QStringLiteral(", ")));
 		not_groups->setText(rule.not_groups.join(QStringLiteral(", ")));
@@ -599,7 +697,8 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              not_interfaces, not_out_interfaces, not_mac,
 	                              not_icmp_types, not_protocols, source_ports,
 	                              not_source_ports, tcp_flags, not_tcp_flags, limit,
-	                              limit_over, user, group, not_users, not_groups };
+	                              limit_over, user, group, not_users, not_groups,
+	                              mark, ct_mark, dscp, set_mark, set_ct_mark, set_dscp };
 	for (const QLineEdit *value : values) {
 		if (!safe_value(value->text())) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash or a "
@@ -676,6 +775,32 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->translated = translated->isChecked();
 	rule->over = over->text().trimmed();
 	rule->limit = limit->text().trimmed();
+	rule->mark = mark->text().trimmed();
+	rule->ct_mark = ct_mark->text().trimmed();
+	rule->set_mark = set_mark->text().trimmed();
+	rule->set_ct_mark = set_ct_mark->text().trimmed();
+	rule->restore_mark = restore_mark->isChecked();
+	rule->save_mark = save_mark->isChecked();
+	rule->notrack = notrack->isChecked();
+	/* A DSCP by number here, which is what the document keeps. */
+	const struct {
+		QLineEdit *edit;
+		int       *into;
+	} dscps[] = { { dscp, &rule->dscp }, { set_dscp, &rule->set_dscp } };
+	for (const auto &one : dscps) {
+		const QString text = one.edit->text().trimmed();
+		bool          number = false;
+
+		*one.into = -1;
+		if (text.isEmpty()) {
+			continue;
+		}
+		*one.into = text.toInt(&number);
+		if (!number || *one.into < 0 || *one.into > 63) {
+			note->setText(QStringLiteral("\"%1\" is not a DSCP: a number, 0 to 63").arg(text));
+			return false;
+		}
+	}
 	rule->user = user->text().trimmed();
 	rule->group = group->text().trimmed();
 	rule->not_users = split_list(not_users->text());

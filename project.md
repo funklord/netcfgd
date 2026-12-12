@@ -7036,6 +7036,62 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1003 Prerouting and postrouting chains, and what a rule sets {#firewall-mangle}
+
+Status:  settled 2026-12-13
+Decides: firewall-mangle
+
+The eighth of the holder's "complete, not cherrypicked" (10.996), and the one
+the queuing half waits on: 10.895 lists chains beyond the three filter hooks,
+marks set or matched ("policy routing can match one nothing in the firewall
+sets"), DSCP and notrack as absent. Recorded in
+[0346](doc/decision/0346-prerouting-and-postrouting-chains-and-what-a-rule-sets.md).
+
+`prerouting` and `postrouting` chains at the mangle priority, present only
+where written; `set_mark`, `set_ct_mark`, `restore_mark`, `save_mark`,
+`set_dscp`, `notrack`; matches `mark`, `ct_mark`, `dscp`; and the action
+`continue`. What was measured on the way, every encoding taken from `nft
+--debug=netlink` before a byte was written:
+
+- **Two names were taken**: netcfgd's table already has `prerouting` (port
+  forwards, a NAT chain) and `postrouting` (masquerade), so the kernel chains
+  are `mangle-prerouting` and `mangle-postrouting`, and a `notrack` rule goes
+  to `raw-prerouting` or `raw-output` at -300 -- tracking has already run by
+  the mangle priority, and a notrack there does nothing.
+- **An output chain that sets a mark has to be a `route` chain**, or the
+  packet is not routed again and policy routing by mark never sees it. The
+  observer skipped every chain that was not `filter`, so the first live run
+  read netcfgd's own output chain as absent and planned it again forever; it
+  now takes netcfgd's `route` output chain.
+- **The rule action set had three words for a four-valued enum**: `continue`
+  is the action slots already had as `none`, and writing a rule's JSON failed
+  outright ("a member name where its value belongs") until the word was there
+  -- which `lower_test`'s round trip caught and could not name.
+- A DSCP is its family's header, so a rule naming no address and touching one
+  splits by family, as an excluded address does (0345). The packet mark's
+  reserved top bit (0338) is refused in every mark, and the reader tells the
+  reserved bit's own shape -- a mask keeping every bit but that one -- from a
+  rule's masked mark, which never keeps the top bit clear.
+- A preset may carry the two chains; its rules open one where the host has
+  none, at `accept`.
+- **An optional struct field needs its `element_size`**, or the reader
+  allocates nothing and writes past it: the plan carries its firewall as a
+  JSON copy, and the first copy of a firewall with `prerouting` corrupted the
+  heap -- the window's firewall_load saw the daemon die on a save, and
+  nft_test now copies the every-key firewall and holds the copy to matching
+  (it segfaulted before the fix). Every other optional struct and list field
+  in the tree was checked for the same omission; none had it.
+
+Tests: lower_test (every key, both chains present only where written, seven
+refusals; the old case refusing `prerouting` as unowned now names `ingress`),
+the undo-copy test (both chains back, `continue`, what each rule sets),
+tests/live/firewall.sh (every line as nft prints it -- route output chain, a
+masked mark, a saved mark, DSCP in each family, raw chains -- converged,
+saved and reloaded by nft and converged again, another DSCP under the same
+identity planned back, which fails with the DSCP's comparison removed;
+`ncfg status` names the raw chains as before connection tracking),
+firewall_load (both chains and their rules through a save).
+
 ## 10.1002 A rule in output may match who sent the packet {#firewall-owner}
 
 Status:  settled 2026-12-12

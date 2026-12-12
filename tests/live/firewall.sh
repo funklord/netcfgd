@@ -496,6 +496,70 @@ nft replace rule inet netcfgd input handle "$handle" ip daddr 127.0.0.0/8 counte
 check "an exclusion removed under the same identity is planned back" \
 	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
 
+# Prerouting and postrouting, and what a rule sets (0346): marks, DSCP in
+# each family, a mark restored and saved, a rule that skips tracking -- in
+# its hook's raw chain -- and an output chain that sets a mark, which is a
+# route chain. Converged, saved and loaded by nft, and converged again.
+write_etc <<'CONF'
+firewall {
+	input { policy = "accept" }
+	forward { policy = "accept" }
+	output {
+		policy = "accept"
+		continue "mail" { protocol = "tcp"; port = 25; set_mark = 9 }
+		accept "dns-out" { protocol = "udp"; port = 53; notrack = true }
+	}
+	prerouting {
+		policy = "accept"
+		continue "restore" { restore_mark = true }
+		continue "voice" { protocol = "udp"; port = 5060; set_mark = "0x20/0xf0"; save_mark = true; set_dscp = "ef" }
+		drop "marked" { mark = "0x3/0xf"; ct_mark = 5; dscp = "cs6" }
+		continue "ntp" { protocol = "udp"; port = 123; notrack = true }
+	}
+	postrouting {
+		policy = "accept"
+		continue "conn" { set_ct_mark = "0x100/0xff00" }
+	}
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "prerouting, postrouting and what rules set are applied" \
+	"$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "an output chain that sets a mark is a route chain" 'type route hook output priority filter; policy accept;'
+has "  and sets it as nft would" 'tcp dport 25 meta mark set 0x00000009 counter comment "name=mail'
+has "the mangle prerouting chain" 'type filter hook prerouting priority mangle; policy accept;'
+has "  restores the connection's mark" 'meta mark set ct mark counter comment "name=restore'
+has "  sets a masked mark, saves it, and sets IPv4's DSCP" \
+	'meta nfproto ipv4 udp dport 5060 meta mark set meta mark & 0xffffff2f | 0x00000020 ct mark set meta mark ip dscp set ef counter comment "name=voice'
+has "  and IPv6's in a rule of its own" \
+	'meta nfproto ipv6 udp dport 5060 meta mark set meta mark & 0xffffff2f | 0x00000020 ct mark set meta mark ip6 dscp set ef counter comment "name=voice'
+has "  matches marks and a DSCP" \
+	'meta mark & 0x0000000f == 0x00000003 ct mark 0x00000005 ip dscp cs6 counter drop comment "name=marked'
+has "the mangle postrouting chain sets a connection mark's bits" \
+	'ct mark set ct mark & 0xffff01ff | 0x00000100 counter comment "name=conn'
+has "a rule skipping tracking is in prerouting's raw chain" \
+	'udp dport 123 notrack counter comment "name=ntp'
+has "  and output's, before tracking" 'type filter hook output priority raw; policy accept;'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with them" "$(cat "$work/plan")" "nothing to do"
+"$ncfg" status > "$work/status" 2>&1 || true
+check "ncfg status lists the chains, the raw ones said as such" \
+	"$(grep -cE '^  (prerouting: policy accept|postrouting: policy accept|prerouting, before connection tracking:|output, before connection tracking:)$' "$work/status" || true)" "4"
+# Another DSCP under the same identity is a difference the reader sees.
+handle=$(nft -a list chain inet netcfgd mangle-prerouting | sed -n 's/.*ip dscp set ef.*name=voice.*# handle \([0-9]*\).*/\1/p')
+comment=$(nft list chain inet netcfgd mangle-prerouting | sed -n 's/.*ip dscp set ef.*comment "\(name=voice[^"]*\)".*/\1/p')
+nft replace rule inet netcfgd mangle-prerouting handle "$handle" meta nfproto ipv4 udp dport 5060 meta mark set meta mark \& 0xffffff0f \| 0x20 ct mark set meta mark ip dscp set af41 counter comment "\"$comment\""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "another DSCP under the same identity is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+"$ncfg" apply > "$work/apply" 2>&1 || true
+nft list ruleset > "$work/saved" 2>&1 || true
+nft flush ruleset && nft -f "$work/saved" > "$work/load" 2>&1 || true
+check "nft loads the ruleset it saved" "$(cat "$work/load")" ""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "  and the plan still converges on it" "$(cat "$work/plan")" "nothing to do"
+
 # Who sent it (10.1002): a name looked up on this host, and a number.
 write_etc <<'CONF'
 firewall {

@@ -77,6 +77,8 @@ private:
 	QComboBox       *input_policy;
 	QComboBox       *forward_policy;
 	QComboBox       *output_policy;
+	QComboBox       *prerouting_policy;  /* 0346 */
+	QComboBox       *postrouting_policy; /* 0346 */
 	QPushButton     *edit_button;
 	QPushButton     *up_button;
 	QPushButton     *down_button;

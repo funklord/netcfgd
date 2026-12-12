@@ -1721,6 +1721,16 @@ typedef struct {
 	size_t        not_user_count;
 	char        **not_groups;
 	size_t        not_group_count;
+	/* Marks and DSCP matched and set (0346), each absent where none. */
+	char         *mark;
+	char         *ct_mark;
+	ncfg_optint_t dscp;
+	char         *set_mark;
+	char         *set_ct_mark;
+	int           restore_mark;
+	int           save_mark;
+	ncfg_optint_t set_dscp;
+	int           notrack;
 } ncfg_observed_firewall_rule_t;
 
 /*
@@ -1750,6 +1760,9 @@ typedef struct ncfg_observed_firewall {
 	char                          *input;
 	char                          *forward;
 	char                          *output;
+	/* The mangle chains' policies (0346), NULL where the chain is not there. */
+	char                          *prerouting;
+	char                          *postrouting;
 	/* In chain order -- input, forward, output -- and the kernel's within
 	 * each, which is the order the rules run in. */
 	ncfg_observed_firewall_rule_t *rules;

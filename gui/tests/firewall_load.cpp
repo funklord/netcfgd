@@ -112,8 +112,10 @@ static QString dump(const ncfg_firewall_settings &settings)
 {
 	QStringList lines;
 	const ncfg_firewall_chain_row *chains[] = { &settings.input, &settings.forward,
-		&settings.output };
+		&settings.output, &settings.prerouting, &settings.postrouting };
 	lines << QStringLiteral("present=%1").arg(settings.present);
+	lines << QStringLiteral("mangle=%1/%2").arg(settings.has_prerouting)
+	             .arg(settings.has_postrouting);
 	lines << QStringLiteral("presets=%1").arg(settings.presets.join(QLatin1Char(',')));
 	for (const ncfg_firewall_chain_row *chain : chains) {
 		lines << QStringLiteral("policy=%1").arg(chain->policy);
@@ -158,7 +160,11 @@ static QString dump(const ncfg_firewall_settings &settings)
 				rule.tcp_flags.join(QLatin1Char(',')), rule.not_tcp_flags.join(QLatin1Char(',')),
 				rule.limit, rule.limit_over, QString::number(rule.connections_over), rule.user,
 				rule.group, rule.not_users.join(QLatin1Char(',')),
-				rule.not_groups.join(QLatin1Char(',')) }
+				rule.not_groups.join(QLatin1Char(',')), rule.mark, rule.ct_mark,
+				QString::number(rule.dscp), rule.set_mark, rule.set_ct_mark,
+				QString::number(rule.set_dscp), rule.restore_mark ? QStringLiteral("restore") : QString(),
+				rule.save_mark ? QStringLiteral("save") : QString(),
+				rule.notrack ? QStringLiteral("notrack") : QString() }
 			             .join(QLatin1Char('|'));
 		}
 	}
@@ -203,6 +209,18 @@ static const char every_key[] =
     "\t\treject \"ident\" { protocol = \"tcp\"; port = 113; reset = true; user = \"nobody\"; "
     "group = 0; not_user = [0]; not_group = [\"65534\"] }\n"
     "\t\tdrop \"odd\" { not_protocol = [\"tcp\", \"udp\"]; limit_over = \"5/1m\" }\n"
+    "\t}\n"
+    /* 0346 */
+    "\tprerouting {\n"
+    "\t\tpolicy = \"accept\"\n"
+    "\t\tcontinue \"voice\" { protocol = \"udp\"; port = 5060; set_mark = \"0x20/0xf0\"; "
+    "save_mark = true; restore_mark = true; set_dscp = 46 }\n"
+    "\t\tdrop \"marked\" { mark = \"0x3\"; ct_mark = \"0x5/0xf\"; dscp = 48 }\n"
+    "\t\tcontinue \"ntp\" { protocol = \"udp\"; port = 123; notrack = true }\n"
+    "\t}\n"
+    "\tpostrouting {\n"
+    "\t\tpolicy = \"drop\"\n"
+    "\t\tcontinue \"conn\" { set_ct_mark = \"0x100\" }\n"
     "\t}\n"
     "}\n";
 
@@ -272,6 +290,20 @@ int main(int argc, char **argv)
 		    "  and a reject's answer (10.998)");
 		check(QString::number(loaded.input.rules.at(2).connections_over), QStringLiteral("6"),
 		    "  and a connection count per source (10.1001)");
+		/* 0346: the mangle chains and what their rules set. */
+		check(QStringLiteral("%1 %2 %3 %4 %5 %6 %7")
+		          .arg(loaded.has_prerouting ? QStringLiteral("pre") : QString(),
+		              loaded.has_postrouting ? loaded.postrouting.policy : QString())
+		          .arg(loaded.prerouting.rules.size())
+		          .arg(loaded.prerouting.rules.isEmpty() ? QString()
+		                                                 : loaded.prerouting.rules.at(0).action,
+		              loaded.prerouting.rules.isEmpty() ? QString()
+		                                                : loaded.prerouting.rules.at(0).set_mark)
+		          .arg(loaded.prerouting.rules.isEmpty() ? -2 : loaded.prerouting.rules.at(0).set_dscp)
+		          .arg(loaded.prerouting.rules.size() > 2 && loaded.prerouting.rules.at(2).notrack
+		                   ? QStringLiteral("notrack") : QString()),
+		    QStringLiteral("pre drop 3 continue 0x20/0xf0 46 notrack"),
+		    "  and prerouting and postrouting, with what their rules set (0346)");
 		check(loaded.output.rules.size() > 1
 		          ? QStringLiteral("%1 %2 %3 %4")
 		                .arg(loaded.output.rules.at(1).user, loaded.output.rules.at(1).group,

@@ -1494,7 +1494,25 @@ static const ncfg_field_t observed_firewall_rule_fields[] = {
 	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_user_count) },
 	{ .name = "not_groups", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_groups),
-	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_group_count) }
+	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_group_count) },
+	/* 0346, each absent where unset. */
+	{ .name = "mark", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_firewall_rule_t, mark) },
+	{ .name = "ct_mark", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, ct_mark) },
+	{ .name = "dscp", .kind = NCFG_F_OPT_INT, .low = 0, .high = 63,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, dscp) },
+	{ .name = "set_mark", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, set_mark) },
+	{ .name = "set_ct_mark", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, set_ct_mark) },
+	{ .name = "restore_mark", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, restore_mark) },
+	{ .name = "save_mark", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, save_mark) },
+	{ .name = "set_dscp", .kind = NCFG_F_OPT_INT, .low = 0, .high = 63,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, set_dscp) },
+	{ .name = "notrack", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, notrack) }
 };
 static const ncfg_type_t observed_firewall_rule_type =
     TYPE("observed firewall rule", observed_firewall_rule_fields);
@@ -1531,6 +1549,11 @@ static const ncfg_field_t observed_firewall_fields[] = {
 	{ .name = "forward", .kind = NCFG_F_STR,
 	    .offset = offsetof(ncfg_observed_firewall_t, forward) },
 	{ .name = "output", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_firewall_t, output) },
+	/* Absent where the chain is not there (0346). */
+	{ .name = "prerouting", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_firewall_t, prerouting) },
+	{ .name = "postrouting", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_firewall_t, postrouting) },
 	{ .name = "rules", .kind = NCFG_F_LIST, .type = &observed_firewall_rule_type,
 	    .element_size = sizeof(ncfg_observed_firewall_rule_t),
 	    .offset = offsetof(ncfg_observed_firewall_t, rules),

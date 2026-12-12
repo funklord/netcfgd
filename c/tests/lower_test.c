@@ -3463,8 +3463,9 @@ static void firewall_cases(void)
 	refuses("firewall { input { policy = \"drop\";\n"
 	    "\taccept \"back\" { state = [\"established\", \"releated\"] } } }\n",
 	    "not a connection state", "a misspelled connection state is refused");
-	/* The three hooks netcfgd owns, named so a typo does not become silence. */
-	refuses("firewall { prerouting { policy = \"drop\" } }\n", "not a firewall chain",
+	/* The hooks netcfgd owns, named so a typo does not become silence. Since
+	 * 0346 prerouting and postrouting are among them. */
+	refuses("firewall { ingress { policy = \"drop\" } }\n", "not a firewall chain",
 	    "a chain netcfgd does not own is refused");
 	refuses("firewall { input { policy = \"drop\"; mangle \"x\" { } } }\n",
 	    "not a firewall action", "an action that is not one of the three is refused");
@@ -5291,6 +5292,72 @@ static void firewall_owner_cases(void)
 	    "names one owner", "two users in `user` are refused");
 }
 
+/* Prerouting and postrouting, and what a rule sets (0346). */
+static void firewall_mangle_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("firewall {\n\toutput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tcontinue \"mail\" { protocol = \"tcp\"; port = 25; set_mark = 9 }\n"
+	    "\t\taccept \"dns\" { protocol = \"udp\"; port = 53; notrack = true }\n\t}\n"
+	    "\tprerouting {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tcontinue \"restore\" { restore_mark = true }\n"
+	    "\t\tcontinue \"voice\" { protocol = \"udp\"; port = 5060; set_mark = \"0x20/0xF0\"; "
+	    "save_mark = true; set_dscp = \"ef\" }\n"
+	    "\t\tdrop \"marked\" { mark = \"3/0xf\"; ct_mark = 5; dscp = 48 }\n\t}\n"
+	    "\tpostrouting {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tcontinue \"ct\" { set_ct_mark = \"0x100/0xff00\" }\n\t}\n}\n",
+	    "prerouting, postrouting and what a rule sets compile, and render back");
+	check(document && document->firewall && document->firewall->prerouting &&
+	        document->firewall->postrouting &&
+	        document->firewall->postrouting->policy == NCFG_FIREWALL_POLICY_DROP &&
+	        document->firewall->prerouting->rule_count == 3u,
+	    "  both chains, present where written");
+	if (document && document->firewall && document->firewall->prerouting &&
+	    document->firewall->prerouting->rule_count == 3u) {
+		const ncfg_firewall_rule_t *voice = &document->firewall->prerouting->rules[1];
+		const ncfg_firewall_rule_t *marked = &document->firewall->prerouting->rules[2];
+
+		check(voice->action == NCFG_FIREWALL_NONE && strcmp(voice->set_mark, "0x20/0xf0") == 0 &&
+		        voice->save_mark && voice->set_dscp.has && voice->set_dscp.value == 46,
+		    "  continue, a masked mark normalised, a DSCP by name");
+		check(strcmp(marked->mark, "0x3/0xf") == 0 && strcmp(marked->ct_mark, "0x5") == 0 &&
+		        marked->dscp.has && marked->dscp.value == 48,
+		    "  marks and a DSCP matched");
+		check(strcmp(document->firewall->output.rules[0].set_mark, "0x9") == 0 &&
+		        document->firewall->output.rules[1].notrack,
+		    "  a mark set in output, and a rule that skips tracking");
+	}
+	ncfg_document_free(document);
+	document = compiles("firewall {\n\tinput { policy = \"accept\" }\n}\n",
+	    "a firewall without them has neither");
+	check(document && document->firewall && !document->firewall->prerouting &&
+	        !document->firewall->postrouting,
+	    "  and is the document it was");
+	ncfg_document_free(document);
+	refuses("firewall {\n\tprerouting {\n\t\tpolicy = \"accept\"\n"
+	    "\t\treject \"x\" { protocol = \"tcp\" }\n\t}\n}\n",
+	    "cannot answer", "a reject in prerouting is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\taccept \"x\" { notrack = true }\n\t}\n}\n",
+	    "already run", "notrack in input is refused");
+	refuses("firewall {\n\tprerouting {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tcontinue \"x\" { set_mark = \"0x80000001\" }\n\t}\n}\n",
+	    "keeps for itself", "a mark using netcfgd's bit is refused");
+	refuses("firewall {\n\tprerouting {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tcontinue \"x\" { protocol = \"tcp\" }\n\t}\n}\n",
+	    "sets nothing", "a continue that sets nothing is refused");
+	refuses("firewall {\n\tprerouting {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tslot \"s\" { action = \"drop\"; match = \"from\" }\n\t}\n}\n",
+	    "a slot in the prerouting chain", "a slot in prerouting is refused");
+	refuses("firewall {\n\tprerouting {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tcontinue \"x\" { set_mark = \"0x30/0x10\" }\n\t}\n}\n",
+	    "not a mark", "a mark outside its mask is refused");
+	refuses("firewall {\n\tprerouting {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tcontinue \"x\" { set_dscp = \"af99\" }\n\t}\n}\n",
+	    "not a DSCP", "a DSCP that is none is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5347,6 +5414,7 @@ int main(void)
 	firewall_limit_cases();
 	firewall_connections_cases();
 	firewall_owner_cases();
+	firewall_mangle_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

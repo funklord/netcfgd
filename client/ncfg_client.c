@@ -3338,6 +3338,10 @@ static void firewall_chain_free(ncfg_firewall_chain_entry_t *chain)
 		free(rule->group);
 		free(rule->not_users);
 		free(rule->not_groups);
+		free(rule->mark);
+		free(rule->ct_mark);
+		free(rule->set_mark);
+		free(rule->set_ct_mark);
 	}
 	free(chain->rules);
 	free(chain->policy);
@@ -3362,6 +3366,10 @@ void ncfg_firewall_config_free(ncfg_firewall_config_t *firewall)
 	firewall_chain_free(&firewall->input);
 	firewall_chain_free(&firewall->forward);
 	firewall_chain_free(&firewall->output);
+	firewall_chain_free(&firewall->prerouting);
+	firewall_chain_free(&firewall->postrouting);
+	firewall->has_prerouting = 0;
+	firewall->has_postrouting = 0;
 	free(firewall->presets);
 	firewall->presets = NULL;
 	firewall->present = 0;
@@ -3539,6 +3547,19 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 		rule->not_tcp_flags = join_strings(doc, ncfg_json_member(doc, entry, "not_tcp_flags"));
 		rule->connections_over =
 		    (long)ncfg_json_int(doc, ncfg_json_member(doc, entry, "connections_over"), 0);
+		rule->mark = member_text(doc, entry, "mark");
+		rule->ct_mark = member_text(doc, entry, "ct_mark");
+		rule->set_mark = member_text(doc, entry, "set_mark");
+		rule->set_ct_mark = member_text(doc, entry, "set_ct_mark");
+		if (!rule->mark || !rule->ct_mark || !rule->set_mark || !rule->set_ct_mark) {
+			return 0;
+		}
+		rule->dscp = (long)ncfg_json_int(doc, ncfg_json_member(doc, entry, "dscp"), -1);
+		rule->set_dscp = (long)ncfg_json_int(doc, ncfg_json_member(doc, entry, "set_dscp"), -1);
+		rule->restore_mark =
+		    ncfg_json_bool(doc, ncfg_json_member(doc, entry, "restore_mark"), 0);
+		rule->save_mark = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "save_mark"), 0);
+		rule->notrack = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "notrack"), 0);
 		rule->user = member_text(doc, entry, "user");
 		rule->group = member_text(doc, entry, "group");
 		rule->not_users = join_strings(doc, ncfg_json_member(doc, entry, "not_users"));
@@ -3602,7 +3623,16 @@ int ncfg_client_firewall(ncfg_client_t *client, ncfg_firewall_config_t *out, cha
 	if (!out->presets ||
 	    !read_firewall_chain(doc, ncfg_json_member(doc, firewall, "input"), &out->input) ||
 	    !read_firewall_chain(doc, ncfg_json_member(doc, firewall, "forward"), &out->forward) ||
-	    !read_firewall_chain(doc, ncfg_json_member(doc, firewall, "output"), &out->output)) {
+	    !read_firewall_chain(doc, ncfg_json_member(doc, firewall, "output"), &out->output) ||
+	    /* 0346: only where the document has them. */
+	    ((out->has_prerouting = ncfg_json_type(doc, ncfg_json_member(doc, firewall,
+	        "prerouting")) == NCFG_JSON_OBJECT) &&
+	    !read_firewall_chain(doc, ncfg_json_member(doc, firewall, "prerouting"),
+	        &out->prerouting)) ||
+	    ((out->has_postrouting = ncfg_json_type(doc, ncfg_json_member(doc, firewall,
+	        "postrouting")) == NCFG_JSON_OBJECT) &&
+	    !read_firewall_chain(doc, ncfg_json_member(doc, firewall, "postrouting"),
+	        &out->postrouting))) {
 		ncfg_firewall_config_free(out);
 		set_error(err, err_size, "out of memory");
 		ncfg_json_free(doc);

@@ -1363,6 +1363,17 @@ typedef struct {
 	char *group;
 	char *not_users;
 	char *not_groups;
+	/* Marks and DSCP matched and set (0346): marks as the document keeps
+	 * them, "" where none; DSCPs as numbers, -1 where none. */
+	char *mark;
+	char *ct_mark;
+	long  dscp;
+	char *set_mark;
+	char *set_ct_mark;
+	int   restore_mark;
+	int   save_mark;
+	long  set_dscp;
+	int   notrack;
 } ncfg_firewall_entry_t;
 
 /* One slot (0340): a set the chain opens for live updates. `timeout` is
@@ -1393,6 +1404,12 @@ typedef struct {
 	ncfg_firewall_chain_entry_t input;
 	ncfg_firewall_chain_entry_t forward;
 	ncfg_firewall_chain_entry_t output;
+	/* The mangle chains (0346), each with `present` saying whether the
+	 * document has it. */
+	int                         has_prerouting;
+	ncfg_firewall_chain_entry_t prerouting;
+	int                         has_postrouting;
+	ncfg_firewall_chain_entry_t postrouting;
 	/* The presets the firewall uses (0341), ", "-joined, empty for none.
 	 * Their rules are in the chains, named `PRESET/RULE`, and belong to the
 	 * preset rather than to the block a Save writes. */

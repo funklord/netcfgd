@@ -75,6 +75,34 @@ QString matches(const ncfg_firewall_rule_row &rule)
 	if (!rule.user.isEmpty()) {
 		parts << QStringLiteral("user %1").arg(rule.user);
 	}
+	/* 0346 */
+	if (!rule.mark.isEmpty()) {
+		parts << QStringLiteral("mark %1").arg(rule.mark);
+	}
+	if (!rule.ct_mark.isEmpty()) {
+		parts << QStringLiteral("ct mark %1").arg(rule.ct_mark);
+	}
+	if (rule.dscp >= 0) {
+		parts << QStringLiteral("dscp %1").arg(rule.dscp);
+	}
+	if (rule.notrack) {
+		parts << QStringLiteral("untracked");
+	}
+	if (rule.restore_mark) {
+		parts << QStringLiteral("restore mark");
+	}
+	if (!rule.set_mark.isEmpty()) {
+		parts << QStringLiteral("set mark %1").arg(rule.set_mark);
+	}
+	if (rule.save_mark) {
+		parts << QStringLiteral("save mark");
+	}
+	if (!rule.set_ct_mark.isEmpty()) {
+		parts << QStringLiteral("set ct mark %1").arg(rule.set_ct_mark);
+	}
+	if (rule.set_dscp >= 0) {
+		parts << QStringLiteral("set dscp %1").arg(rule.set_dscp);
+	}
 	if (!rule.group.isEmpty()) {
 		parts << QStringLiteral("group %1").arg(rule.group);
 	}
@@ -119,9 +147,14 @@ ncfg_firewall_view::ncfg_firewall_view(ncfg_connection *connection, QWidget *par
 	input_policy = policy_box(this, QStringLiteral("firewall_input_policy"));
 	forward_policy = policy_box(this, QStringLiteral("firewall_forward_policy"));
 	output_policy = policy_box(this, QStringLiteral("firewall_output_policy"));
+	prerouting_policy = policy_box(this, QStringLiteral("firewall_prerouting_policy"));
+	postrouting_policy = policy_box(this, QStringLiteral("firewall_postrouting_policy"));
 	policies->addWidget(ncfg_labelled(QStringLiteral("input"), input_policy, this));
 	policies->addWidget(ncfg_labelled(QStringLiteral("forward"), forward_policy, this));
 	policies->addWidget(ncfg_labelled(QStringLiteral("output"), output_policy, this));
+	/* 0346: written only where the document has the chain, or a drop. */
+	policies->addWidget(ncfg_labelled(QStringLiteral("prerouting"), prerouting_policy, this));
+	policies->addWidget(ncfg_labelled(QStringLiteral("postrouting"), postrouting_policy, this));
 	/* A button rather than writing on every change of a box: a policy of
 	 * `drop` chosen on the way to another choice is not a thing to write. */
 	auto *policies_button = new QPushButton(QStringLiteral("set policies"), this);
@@ -236,6 +269,8 @@ void ncfg_firewall_view::refresh()
 		{ "input", &settings.input, input_policy },
 		{ "forward", &settings.forward, forward_policy },
 		{ "output", &settings.output, output_policy },
+		{ "prerouting", &settings.prerouting, prerouting_policy },
+		{ "postrouting", &settings.postrouting, postrouting_policy },
 	};
 	/* What each rule has matched (10.901). A read that fails costs this
 	 * column and nothing else, as UPnP's mappings cost their rows. */
@@ -448,6 +483,8 @@ void ncfg_firewall_view::set_policies()
 	next.input.policy = input_policy->currentData().toString();
 	next.forward.policy = forward_policy->currentData().toString();
 	next.output.policy = output_policy->currentData().toString();
+	next.prerouting.policy = prerouting_policy->currentData().toString();
+	next.postrouting.policy = postrouting_policy->currentData().toString();
 	write(next, QStringLiteral("policies input %1, forward %2, output %3")
 	                   .arg(next.input.policy, next.forward.policy,
 	                       next.output.policy));
@@ -492,6 +529,7 @@ QString ncfg_firewall_view::slot_at(int row) const
 	if (row < 0 || row >= places.size() || places.at(row).second >= 0) {
 		return QString();
 	}
+	/* Slots are the three filter chains' alone (0346). */
 	const ncfg_firewall_chain_row *chain =
 	    places.at(row).first == QLatin1String("input")     ? &settings.input
 	    : places.at(row).first == QLatin1String("forward") ? &settings.forward

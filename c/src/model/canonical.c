@@ -490,21 +490,23 @@ void ncfg_document_canonicalize(ncfg_document_t *document)
 	 * happened to be written (10.592). The rules themselves are never sorted
 	 * -- their order is the policy. */
 	if (document->firewall) {
-		ncfg_firewall_chain_t *chains[3];
-		size_t                 c;
+		size_t c;
 
-		chains[0] = &document->firewall->input;
-		chains[1] = &document->firewall->forward;
-		chains[2] = &document->firewall->output;
-		for (c = 0; c < 3u; c++) {
-			size_t r;
+		for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+			ncfg_firewall_chain_t *chain = ncfg_firewall_chain_of(document->firewall, c);
+			size_t                 r;
 
-			for (r = 0; r < chains[c]->rule_count; r++) {
-				ncfg_firewall_rule_t *rule = &chains[c]->rules[r];
+			if (!chain) {
+				continue;
+			}
+			for (r = 0; r < chain->rule_count; r++) {
+				ncfg_firewall_rule_t *rule = &chain->rules[r];
 
 				sort_set(rule->mac, &rule->mac_count);
 				sort_set(rule->mac_lists, &rule->mac_list_count);
 				sort_set(rule->mac_written, &rule->mac_written_count);
+				/* An excluded station is a set as a matched one is (0345). */
+				sort_set(rule->not_mac, &rule->not_mac_count);
 			}
 		}
 	}
@@ -828,9 +830,12 @@ static int check_slots(const ncfg_firewall_t *firewall, char *err, size_t err_si
 			}
 		}
 	}
-	for (c = 0; c < 3u; c++) {
-		for (s = 0; s < chains[c]->rule_count; s++) {
-			const char *name = chains[c]->rules[s].name;
+	/* Every chain's rules, the two of 0346 where present. */
+	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		const ncfg_firewall_chain_t *chain = ncfg_firewall_chain_at(firewall, c);
+
+		for (s = 0; chain && s < chain->rule_count; s++) {
+			const char *name = chain->rules[s].name;
 			const char *slash = name ? strchr(name, '/') : NULL;
 			int         listed = 0;
 

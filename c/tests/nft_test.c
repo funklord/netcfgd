@@ -1482,6 +1482,9 @@ static void the_undo_copy_restores_what_it_read(void)
 	char                    *ranges[] = { (char *)"6000-6010" };
 	char                    *syn[] = { (char *)"syn" };
 	char                    *groups[] = { (char *)"65534" };
+	ncfg_firewall_rule_t     mangle[4];
+	ncfg_firewall_chain_t    pre;
+	ncfg_firewall_chain_t    post;
 	char                    *ack_rst[] = { (char *)"rst", (char *)"ack" };
 	int64_t                  types[] = { 5 };
 	int64_t                  dports[] = { 22 };
@@ -1558,8 +1561,41 @@ static void the_undo_copy_restores_what_it_read(void)
 	firewall.output.policy = NCFG_FIREWALL_POLICY_ACCEPT;
 	firewall.output.rules = &rules[4];
 	firewall.output.rule_count = 1u;
+	/* Prerouting and postrouting, and what a rule sets (0346). */
+	memset(mangle, 0, sizeof(mangle));
+	mangle[0].name = (char *)"voice";
+	mangle[0].action = NCFG_FIREWALL_NONE;
+	mangle[0].protocol = NCFG_FIREWALL_PROTO_UDP;
+	mangle[0].restore_mark = 1;
+	mangle[0].set_mark = (char *)"0x20/0xf0";
+	mangle[0].save_mark = 1;
+	mangle[0].set_dscp.has = 1;
+	mangle[0].set_dscp.value = 46;
+	mangle[1].name = (char *)"marked";
+	mangle[1].action = NCFG_FIREWALL_DROP;
+	mangle[1].mark = (char *)"0x3/0xf";
+	mangle[1].ct_mark = (char *)"0x5";
+	mangle[1].dscp.has = 1;
+	mangle[1].dscp.value = 48;
+	mangle[2].name = (char *)"untracked";
+	mangle[2].action = NCFG_FIREWALL_NONE;
+	mangle[2].notrack = 1;
+	mangle[3].name = (char *)"conn";
+	mangle[3].action = NCFG_FIREWALL_NONE;
+	mangle[3].set_ct_mark = (char *)"0x100/0xff00";
+	memset(&pre, 0, sizeof(pre));
+	pre.policy = NCFG_FIREWALL_POLICY_ACCEPT;
+	pre.rules = mangle;
+	pre.rule_count = 3u;
+	memset(&post, 0, sizeof(post));
+	post.policy = NCFG_FIREWALL_POLICY_DROP;
+	post.rules = &mangle[3];
+	post.rule_count = 1u;
+	firewall.prerouting = &pre;
+	firewall.postrouting = &post;
 	if (!observed || !(observed->input = strdup("drop")) ||
-	    !(observed->forward = strdup("accept")) || !(observed->output = strdup("accept"))) {
+	    !(observed->forward = strdup("accept")) || !(observed->output = strdup("accept")) ||
+	    !(observed->prerouting = strdup("accept")) || !(observed->postrouting = strdup("drop"))) {
 		check(0, "the undo copy: memory");
 		ncfg_observed_firewall_free(observed);
 		return;
@@ -1589,12 +1625,28 @@ static void the_undo_copy_restores_what_it_read(void)
 		(void)ncfg_observe_firewall_rule(&one, &observed->rules[observed->rule_count++]);
 	}
 	ncfg_buf_free(&built);
+	/* The plan carries its firewall as a copy, through the type's own JSON:
+	 * every key has to survive that too. */
+	{
+		ncfg_firewall_t *carried = ncfg_firewall_copy(&firewall);
+
+		check(carried && ncfg_nft_firewall_matches(carried, observed, refusal, sizeof(refusal)),
+		    "the firewall a plan carries, copied, is the one it was copied from");
+		ncfg_firewall_free(carried);
+	}
 	copy = ncfg_plan_firewall_installed(observed);
 	matches = copy && ncfg_nft_firewall_matches(copy, observed, refusal, sizeof(refusal));
 	check(matches, "the undo copy of a firewall using every key is what was installed");
 	if (!matches && copy) {
 		printf("    %s\n", refusal[0] ? refusal : "(no refusal: a rule differs)");
 	}
+	check(copy && copy->prerouting && copy->postrouting && copy->prerouting->rule_count == 3u &&
+	        copy->postrouting->rule_count == 1u &&
+	        copy->postrouting->policy == NCFG_FIREWALL_POLICY_DROP &&
+	        copy->prerouting->rules[0].action == NCFG_FIREWALL_NONE &&
+	        copy->prerouting->rules[0].save_mark && copy->prerouting->rules[0].restore_mark &&
+	        copy->prerouting->rules[2].notrack,
+	    "  prerouting and postrouting come back, with what their rules set");
 	check(copy && copy->output.rule_count == 1u && copy->output.rules[0].user &&
 	        strcmp(copy->output.rules[0].user, "0") == 0,
 	    "  an owner is kept as its id");

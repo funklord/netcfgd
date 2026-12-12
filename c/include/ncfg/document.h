@@ -3011,7 +3011,39 @@ typedef struct {
 	size_t   not_user_count;
 	char   **not_groups;
 	size_t   not_group_count;
+	/*
+	 * What the rule sets (0346), before its verdict, in this order:
+	 * `restore_mark` (the connection's mark onto the packet), `set_mark`,
+	 * `save_mark` (the packet's onto the connection), `set_ct_mark`,
+	 * `set_dscp`. Marks as "0xVALUE" or "0xVALUE/0xMASK", lowercase hex;
+	 * DSCP as its number, 0 to 63. And `notrack`, which writes the rule into
+	 * the raw chain of its hook. Each omitted where unset.
+	 */
+	char         *set_mark;
+	char         *set_ct_mark;
+	int           restore_mark;
+	int           save_mark;
+	ncfg_optint_t set_dscp;
+	int           notrack;
+	/* What it matches of the same (0346): marks as `set_mark` keeps them,
+	 * DSCP as a number. Each omitted where unset. */
+	char         *mark;
+	char         *ct_mark;
+	ncfg_optint_t dscp;
 } ncfg_firewall_rule_t;
+
+/* A DSCP's number for a name -- `ef`, `cs0` to `cs7`, `af11` to `af43`, `le`
+ * -- or for a decimal number 0 to 63, or -1; and the name for a number, or
+ * NULL (0346). */
+int         ncfg_firewall_dscp_number(const char *text);
+const char *ncfg_firewall_dscp_name(int64_t number);
+
+/* A mark as written, "0x20", "32", "0x20/0xf0", normalised to "0xVALUE" or
+ * "0xVALUE/0xMASK" lowercase, into `out`: 1, or 0 for text that is not one
+ * (0346). The value must lie inside the mask. */
+int ncfg_firewall_mark_normal(const char *text, char *out, size_t out_size);
+/* The value and mask of a normalised mark; the mask is all ones without one. */
+int ncfg_firewall_mark_parts(const char *text, uint32_t *value, uint32_t *mask);
 
 /* The word for an ICMPX code a reject may answer with (10.998), or NULL; and
  * the code for a word, or -1. Port-unreachable, the default, is a word too. */
@@ -3114,6 +3146,10 @@ typedef struct {
 	ncfg_firewall_chain_t input;
 	ncfg_firewall_chain_t forward;
 	ncfg_firewall_chain_t output;
+	/* The mangle-priority chains (0346), NULL where not written, so a
+	 * firewall without them is the document it was. */
+	ncfg_firewall_chain_t *prerouting;
+	ncfg_firewall_chain_t *postrouting;
 	/* The presets this firewall uses, in the order named (0341). Their rules
 	 * are already in the chains, after the written ones, each named
 	 * `PRESET/RULE`; the names are kept so the firewall renders as written.
@@ -3219,6 +3255,16 @@ int ncfg_on_drift_default(const ncfg_globals_t *globals);
  * NULL in, NULL out; NULL out otherwise means out of memory. */
 ncfg_firewall_t *ncfg_firewall_copy(const ncfg_firewall_t *firewall);
 void ncfg_firewall_free(ncfg_firewall_t *firewall);
+
+/* Every chain a firewall may have, in one fixed order -- input, forward,
+ * output, prerouting, postrouting -- by index below
+ * NCFG_FIREWALL_CHAIN_COUNT: the chain, NULL where this firewall has none,
+ * and its name in the language (0346). */
+#define NCFG_FIREWALL_CHAIN_COUNT 5u
+ncfg_firewall_chain_t       *ncfg_firewall_chain_of(ncfg_firewall_t *firewall, size_t index);
+const ncfg_firewall_chain_t *ncfg_firewall_chain_at(const ncfg_firewall_t *firewall,
+    size_t index);
+const char                  *ncfg_firewall_chain_word(size_t index);
 /* A DHCP server and every member its field table declares, then the struct:
  * one free that cannot fall behind a field added later (0303). */
 void ncfg_dhcp_server_free(ncfg_dhcp_server_t *server);

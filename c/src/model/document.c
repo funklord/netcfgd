@@ -2874,7 +2874,8 @@ static const ncfg_type_t globals_type = TYPE("globals block", globals_fields);
  * The firewall, layer one (0294)
  * ------------------------------------------------------------------------ */
 
-static const char *const firewall_action_words[] = { "accept", "drop", "reject" };
+/* `continue` is NCFG_FIREWALL_NONE on a rule (0346): it sets and goes on. */
+static const char *const firewall_action_words[] = { "accept", "drop", "reject", "continue" };
 static const ncfg_enum_t firewall_action_set = WORD_SET("firewall action", firewall_action_words);
 /* A slot's, which may also be `none` (10.933), in the enum's order. */
 static const char *const firewall_slot_action_words[] = { "accept", "drop", "reject", "none" };
@@ -3019,7 +3020,26 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	    .count_offset = offsetof(ncfg_firewall_rule_t, not_user_count) },
 	{ .name = "not_groups", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_firewall_rule_t, not_groups),
-	    .count_offset = offsetof(ncfg_firewall_rule_t, not_group_count) }
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_group_count) },
+	/* What a rule sets and matches of marks and DSCP (0346), each absent
+	 * where unset. */
+	{ .name = "set_mark", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_firewall_rule_t, set_mark) },
+	{ .name = "set_ct_mark", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_firewall_rule_t, set_ct_mark) },
+	{ .name = "restore_mark", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_firewall_rule_t, restore_mark) },
+	{ .name = "save_mark", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_firewall_rule_t, save_mark) },
+	{ .name = "set_dscp", .kind = NCFG_F_OPT_INT, .low = 0, .high = 63,
+	    .offset = offsetof(ncfg_firewall_rule_t, set_dscp) },
+	{ .name = "notrack", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_firewall_rule_t, notrack) },
+	{ .name = "mark", .kind = NCFG_F_STR, .offset = offsetof(ncfg_firewall_rule_t, mark) },
+	{ .name = "ct_mark", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_firewall_rule_t, ct_mark) },
+	{ .name = "dscp", .kind = NCFG_F_OPT_INT, .low = 0, .high = 63,
+	    .offset = offsetof(ncfg_firewall_rule_t, dscp) }
 };
 static const ncfg_type_t firewall_rule_type = TYPE("firewall rule", firewall_rule_fields);
 
@@ -3067,6 +3087,13 @@ static const ncfg_field_t firewall_fields[] = {
 	    .offset = offsetof(ncfg_firewall_t, forward) },
 	{ .name = "output", .kind = NCFG_F_STRUCT, .type = &firewall_chain_type,
 	    .offset = offsetof(ncfg_firewall_t, output) },
+	/* Absent where not written (0346). */
+	{ .name = "prerouting", .kind = NCFG_F_OPT_STRUCT, .type = &firewall_chain_type,
+	    .element_size = sizeof(ncfg_firewall_chain_t),
+	    .offset = offsetof(ncfg_firewall_t, prerouting) },
+	{ .name = "postrouting", .kind = NCFG_F_OPT_STRUCT, .type = &firewall_chain_type,
+	    .element_size = sizeof(ncfg_firewall_chain_t),
+	    .offset = offsetof(ncfg_firewall_t, postrouting) },
 	{ .name = "presets", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_firewall_t, presets),
 	    .count_offset = offsetof(ncfg_firewall_t, preset_count) }
@@ -3283,6 +3310,126 @@ unsigned ncfg_firewall_tcp_flag_bit(const char *word)
 const char *ncfg_firewall_tcp_flag_word(unsigned index)
 {
 	return index < 8u ? tcp_flag_words[index] : NULL;
+}
+
+/* The names RFC 4594 and RFC 8622 give DSCPs, as nft spells them (0346). */
+static const struct {
+	const char *name;
+	int         number;
+} dscp_names[] = {
+	{ "cs0", 0 }, { "cs1", 8 }, { "cs2", 16 }, { "cs3", 24 }, { "cs4", 32 }, { "cs5", 40 },
+	{ "cs6", 48 }, { "cs7", 56 }, { "af11", 10 }, { "af12", 12 }, { "af13", 14 },
+	{ "af21", 18 }, { "af22", 20 }, { "af23", 22 }, { "af31", 26 }, { "af32", 28 },
+	{ "af33", 30 }, { "af41", 34 }, { "af42", 36 }, { "af43", 38 }, { "ef", 46 },
+	{ "va", 44 }, { "le", 1 },
+};
+
+int ncfg_firewall_dscp_number(const char *text)
+{
+	size_t at;
+	char  *end = NULL;
+	long   number;
+
+	if (!text || !text[0]) {
+		return -1;
+	}
+	for (at = 0; at < sizeof(dscp_names) / sizeof(dscp_names[0]); at++) {
+		if (strcmp(dscp_names[at].name, text) == 0) {
+			return dscp_names[at].number;
+		}
+	}
+	number = strtol(text, &end, 10);
+	return end && *end == '\0' && number >= 0 && number <= 63 ? (int)number : -1;
+}
+
+const char *ncfg_firewall_dscp_name(int64_t number)
+{
+	size_t at;
+
+	for (at = 0; at < sizeof(dscp_names) / sizeof(dscp_names[0]); at++) {
+		if (dscp_names[at].number == number) {
+			return dscp_names[at].name;
+		}
+	}
+	return NULL;
+}
+
+int ncfg_firewall_mark_parts(const char *text, uint32_t *value, uint32_t *mask)
+{
+	unsigned long long v = 0, m = 0xffffffffULL;
+	char              *end = NULL;
+
+	if (!text || !text[0]) {
+		return 0;
+	}
+	v = strtoull(text, &end, 0);
+	if (!end || end == text || v > 0xffffffffULL) {
+		return 0;
+	}
+	if (*end == '/') {
+		const char *mask_text = end + 1;
+
+		m = strtoull(mask_text, &end, 0);
+		if (!end || end == mask_text || m > 0xffffffffULL || m == 0u) {
+			return 0;
+		}
+	}
+	if (*end != '\0' || (v & ~m) != 0u) {
+		return 0;
+	}
+	*value = (uint32_t)v;
+	*mask = (uint32_t)m;
+	return 1;
+}
+
+int ncfg_firewall_mark_normal(const char *text, char *out, size_t out_size)
+{
+	uint32_t value = 0, mask = 0;
+
+	if (!ncfg_firewall_mark_parts(text, &value, &mask)) {
+		return 0;
+	}
+	if (mask == 0xffffffffu) {
+		(void)snprintf(out, out_size, "0x%x", (unsigned)value);
+	} else {
+		(void)snprintf(out, out_size, "0x%x/0x%x", (unsigned)value, (unsigned)mask);
+	}
+	return 1;
+}
+
+ncfg_firewall_chain_t *ncfg_firewall_chain_of(ncfg_firewall_t *firewall, size_t index)
+{
+	if (!firewall) {
+		return NULL;
+	}
+	switch (index) {
+	case 0:
+		return &firewall->input;
+	case 1:
+		return &firewall->forward;
+	case 2:
+		return &firewall->output;
+	case 3:
+		return firewall->prerouting;
+	case 4:
+		return firewall->postrouting;
+	default:
+		return NULL;
+	}
+}
+
+const ncfg_firewall_chain_t *ncfg_firewall_chain_at(const ncfg_firewall_t *firewall,
+    size_t index)
+{
+	return ncfg_firewall_chain_of((ncfg_firewall_t *)firewall, index);
+}
+
+const char *ncfg_firewall_chain_word(size_t index)
+{
+	static const char *const words[NCFG_FIREWALL_CHAIN_COUNT] = { "input", "forward",
+		"output", "prerouting", "postrouting" };
+
+	return index < NCFG_FIREWALL_CHAIN_COUNT ? words[index] : NULL;
 }
 
 void ncfg_firewall_free(ncfg_firewall_t *firewall)

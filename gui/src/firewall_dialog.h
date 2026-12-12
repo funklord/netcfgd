@@ -128,6 +128,16 @@ private:
 	QLineEdit *group;
 	QLineEdit *not_users;
 	QLineEdit *not_groups;
+	/* 0346 */
+	QLineEdit *mark;
+	QLineEdit *ct_mark;
+	QLineEdit *dscp;
+	QLineEdit *set_mark;
+	QLineEdit *set_ct_mark;
+	QLineEdit *set_dscp;
+	QCheckBox *restore_mark;
+	QCheckBox *save_mark;
+	QCheckBox *notrack;
 	QLabel      *note;
 	QPushButton *save_button;
 };

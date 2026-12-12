@@ -216,24 +216,32 @@ ncfg_firewall_t *ncfg_plan_firewall_installed(const ncfg_observed_firewall_t *ob
 static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 {
 	ncfg_firewall_t       *firewall = calloc(1u, sizeof(*firewall));
-	ncfg_firewall_chain_t *chains[3];
-	const char            *names[3] = { "input", "forward", "output" };
-	const char            *policies[3];
+	const char            *policies[NCFG_FIREWALL_CHAIN_COUNT];
 	size_t                 c;
 	size_t                 at;
 
 	if (!firewall) {
 		return NULL;
 	}
-	chains[0] = &firewall->input;
-	chains[1] = &firewall->forward;
-	chains[2] = &firewall->output;
 	policies[0] = observed->input;
 	policies[1] = observed->forward;
 	policies[2] = observed->output;
-	for (c = 0; c < 3u; c++) {
-		chains[c]->policy = policies[c] && strcmp(policies[c], "drop") == 0
-		    ? NCFG_FIREWALL_POLICY_DROP : NCFG_FIREWALL_POLICY_ACCEPT;
+	policies[3] = observed->prerouting;
+	policies[4] = observed->postrouting;
+	/* The mangle chains where the kernel has them (0346). */
+	if ((observed->prerouting && !(firewall->prerouting = calloc(1u, sizeof(ncfg_firewall_chain_t)))) ||
+	    (observed->postrouting &&
+	    !(firewall->postrouting = calloc(1u, sizeof(ncfg_firewall_chain_t))))) {
+		ncfg_firewall_free(firewall);
+		return NULL;
+	}
+	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		ncfg_firewall_chain_t *one = ncfg_firewall_chain_of(firewall, c);
+
+		if (one) {
+			one->policy = policies[c] && strcmp(policies[c], "drop") == 0
+			    ? NCFG_FIREWALL_POLICY_DROP : NCFG_FIREWALL_POLICY_ACCEPT;
+		}
 	}
 	for (at = 0; at < observed->rule_count; at++) {
 		const ncfg_observed_firewall_rule_t *one = &observed->rules[at];
@@ -244,10 +252,12 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 		const int                            logs = one->action &&
 		    strcmp(one->action, "log") == 0;
 
-		for (c = 0; c < 3u; c++) {
-			if (strcmp(one->chain, names[c]) == 0) {
-				chain = chains[c];
-			}
+		/* Each kernel chain into its language chain: a raw chain's rules are
+		 * their hook's (0346). */
+		{
+			const int index = ncfg_nft_document_chain(one->chain);
+
+			chain = index >= 0 ? ncfg_firewall_chain_of(firewall, (size_t)index) : NULL;
 		}
 		if (!chain) {
 			continue;
@@ -275,6 +285,14 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->over = one->over ? strdup(one->over) : NULL;
 			rule->reject_with = one->reject_with ? strdup(one->reject_with) : NULL;
 			rule->connections_over = one->connections_over;
+			/* Marks and DSCP (0346): what it matches on every row, what it
+			 * sets on the verdict's. */
+			if ((one->mark && !(rule->mark = strdup(one->mark))) ||
+			    (one->ct_mark && !(rule->ct_mark = strdup(one->ct_mark)))) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+			rule->dscp = one->dscp;
 			/* Owners as the ids the kernel holds (10.1002); the digest is
 			 * taken over the ids, so the copy digests as the rule written. */
 			if ((one->user && !(rule->user = strdup(one->user))) ||
@@ -331,6 +349,18 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->action = action_of(one->action);
 			/* The answer is the verdict's row's: a logged rule's first row
 			 * is its log, which carries none (0332, 10.998). */
+			rule->restore_mark = one->restore_mark;
+			rule->save_mark = one->save_mark;
+			rule->notrack = one->notrack;
+			if (one->set_dscp.has) {
+				rule->set_dscp = one->set_dscp;
+			}
+			if ((one->set_mark && !rule->set_mark && !(rule->set_mark = strdup(one->set_mark))) ||
+			    (one->set_ct_mark && !rule->set_ct_mark &&
+			    !(rule->set_ct_mark = strdup(one->set_ct_mark)))) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
 			rule->reset = one->reset;
 			if (one->reject_with && !rule->reject_with &&
 			    !(rule->reject_with = strdup(one->reject_with))) {
@@ -474,11 +504,12 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 	 * met -- which is the order `presets` named them, since each preset's
 	 * rules follow the one before. A preset that contributed no rule leaves
 	 * nothing in the kernel to recover it from, and changes nothing there. */
-	for (c = 0; c < 3u; c++) {
-		size_t r;
+	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		const ncfg_firewall_chain_t *chain = ncfg_firewall_chain_of(firewall, c);
+		size_t                       r;
 
-		for (r = 0; r < chains[c]->rule_count; r++) {
-			const char *name = chains[c]->rules[r].name;
+		for (r = 0; chain && r < chain->rule_count; r++) {
+			const char *name = chain->rules[r].name;
 			const char *slash = strchr(name, '/');
 			char        preset[NCFG_FIREWALL_SLOT_NAME_MAX + 1u];
 			size_t      p;
@@ -506,9 +537,10 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 		size_t                               s;
 		int                                  known = 0;
 
+		/* A slot is a filter chain's (0346). */
 		for (c = 0; c < 3u; c++) {
-			if (one->chain && strcmp(one->chain, names[c]) == 0) {
-				chain = chains[c];
+			if (one->chain && strcmp(one->chain, ncfg_firewall_chain_word(c)) == 0) {
+				chain = ncfg_firewall_chain_of(firewall, c);
 			}
 		}
 		if (!chain || !one->name) {

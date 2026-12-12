@@ -743,23 +743,24 @@ static void resolve_host_lists(ncfg_lower_ctx_t *ctx, const deferred_t *referrer
 static void resolve_firewall_host_lists(ncfg_lower_ctx_t *ctx, ncfg_span_t span,
     const char *source)
 {
-	static const char *const names[3] = { "input", "forward", "output" };
 	ncfg_firewall_t          *firewall = ctx->document->firewall;
-	ncfg_firewall_chain_t    *chains[3];
 	size_t                    c;
 
 	if (!firewall) {
 		return;
 	}
 	ctx->source = source;
-	chains[0] = &firewall->input;
-	chains[1] = &firewall->forward;
-	chains[2] = &firewall->output;
-	for (c = 0; c < 3; c++) {
-		size_t r;
+	/* Every chain, the two of 0346 where present. */
+	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		ncfg_firewall_chain_t *chain = ncfg_firewall_chain_of(firewall, c);
+		size_t                 r;
 
-		for (r = 0; r < chains[c]->rule_count; r++) {
-			ncfg_firewall_rule_t *rule = &chains[c]->rules[r];
+		if (!chain) {
+			continue;
+		}
+
+		for (r = 0; r < chain->rule_count; r++) {
+			ncfg_firewall_rule_t *rule = &chain->rules[r];
 			size_t                at;
 
 			for (at = 0; at < rule->mac_list_count; at++) {
@@ -776,7 +777,7 @@ static void resolve_firewall_host_lists(ncfg_lower_ctx_t *ctx, ncfg_span_t span,
 				if (!list) {
 					ncfg_diag(ctx, span,
 					    "firewall rule `%s/%s` names host list `%s`, which no "
-					    "`host_list` block declares", names[c], rule->name,
+					    "`host_list` block declares", ncfg_firewall_chain_word(c), rule->name,
 					    rule->mac_lists[at]);
 					continue;
 				}

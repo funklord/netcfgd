@@ -101,6 +101,27 @@
 /* MSS clamping (0334): a `filter` chain at the forward hook, priority mangle,
  * holding two rules per interface that clamps. */
 #define NCFG_NFT_CHAIN_MSS     "mss"
+/* The mangle-priority chains of 0346, and the raw-priority ones a `notrack`
+ * rule is written to: netcfgd's table already has a `prerouting` (port
+ * forwards) and NAT's `postrouting`, so these carry what they are for. */
+#define NCFG_NFT_CHAIN_MANGLE_PRE  "mangle-prerouting"
+#define NCFG_NFT_CHAIN_MANGLE_POST "mangle-postrouting"
+#define NCFG_NFT_CHAIN_RAW_PRE     "raw-prerouting"
+#define NCFG_NFT_CHAIN_RAW_OUTPUT  "raw-output"
+
+/* The firewall's kernel chains in the one order the builder writes them and
+ * the observer reads them: input, forward, output, then the four above. */
+#define NCFG_NFT_FILTER_CHAIN_COUNT 7u
+const char *ncfg_nft_filter_chain(size_t index);
+
+/* The kernel chain a rule of the firewall's chain `index` (0 input to 4
+ * postrouting, `ncfg_firewall_chain_word`'s order) is written to: its own,
+ * or its hook's raw chain where it carries `notrack` (0346). */
+const char *ncfg_nft_kernel_chain(size_t index, int notrack);
+
+/* The language's chain, 0 to 4, a kernel chain holds the rules of; and -1
+ * for a name that is none of the seven. */
+int ncfg_nft_document_chain(const char *kernel_chain);
 
 /*
  * The table miniupnpd adds UPnP and NAT-PMP mappings to (0310): netcfgd's by
@@ -654,6 +675,19 @@ typedef struct ncfg_nft_kernel_rule {
 	size_t   not_uid_count;
 	uint32_t not_gids[NCFG_FIREWALL_NOT_MAX];
 	size_t   not_gid_count;
+	/* What it matches and sets of marks and DSCP (0346): marks as
+	 * `ncfg_firewall_mark_normal` writes them, empty where none. */
+	char     mark[32];
+	char     ct_mark[32];
+	int      has_dscp;
+	uint8_t  dscp;
+	char     set_mark[32];
+	char     set_ct_mark[32];
+	int      restore_mark;
+	int      save_mark;
+	int      has_set_dscp;
+	uint8_t  set_dscp;
+	int      notrack;
 } ncfg_nft_kernel_rule_t;
 
 /* A user or group, a name or a number, as this host's id (10.1002): 1, or 0

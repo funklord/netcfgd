@@ -21,6 +21,7 @@
 #include "ncfg/cli.h"
 
 #include "ncfg/log.h"
+#include "ncfg/nft.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -255,9 +256,13 @@ static void print_bluetooth(const ncfg_observed_t *observed)
  */
 static void print_firewall(const ncfg_observed_t *observed)
 {
-	static const char *const chains[3] = { "input", "forward", "output" };
+	/* The seven kernel chains (0346): the raw ones are their hook's, ahead
+	 * of connection tracking, and said so. */
+	static const char *const labels[NCFG_NFT_FILTER_CHAIN_COUNT] = { "input", "forward",
+		"output", "prerouting", "postrouting", "prerouting, before connection tracking",
+		"output, before connection tracking" };
 	const ncfg_observed_firewall_t *firewall = observed->firewall;
-	const char                     *policies[3];
+	const char                     *policies[NCFG_NFT_FILTER_CHAIN_COUNT];
 	size_t                          c;
 	size_t                          at;
 	size_t                          member;
@@ -268,16 +273,36 @@ static void print_firewall(const ncfg_observed_t *observed)
 	policies[0] = firewall->input;
 	policies[1] = firewall->forward;
 	policies[2] = firewall->output;
+	policies[3] = firewall->prerouting;
+	policies[4] = firewall->postrouting;
+	policies[5] = NULL;
+	policies[6] = NULL;
 	ncfg_out_line("");
 	ncfg_out_line("firewall (netcfgd's nftables table)");
-	for (c = 0; c < 3u; c++) {
-		ncfg_out_writef("  %s: policy %s\n", chains[c], policies[c] ? policies[c] : "absent");
+	for (c = 0; c < NCFG_NFT_FILTER_CHAIN_COUNT; c++) {
+		const char *kernel = ncfg_nft_filter_chain(c);
+		int         held = 0;
+
+		for (at = 0; at < firewall->rule_count; at++) {
+			held = held || (firewall->rules[at].chain &&
+			    strcmp(firewall->rules[at].chain, kernel) == 0);
+		}
+		/* The three filter chains always; the rest where the kernel has them. */
+		if (c >= 3u && !policies[c] && !held) {
+			continue;
+		}
+		if (c >= 5u) {
+			ncfg_out_writef("  %s:\n", labels[c]);
+		} else {
+			ncfg_out_writef("  %s: policy %s\n", labels[c],
+			    policies[c] ? policies[c] : "absent");
+		}
 		/* The slots first, as the kernel meets them (0340): one line a
 		 * family, with what its rule has matched. */
 		for (at = 0; at < firewall->slot_count; at++) {
 			const ncfg_observed_firewall_slot_t *slot = &firewall->slots[at];
 
-			if (!slot->chain || strcmp(slot->chain, chains[c]) != 0) {
+			if (!slot->chain || strcmp(slot->chain, kernel) != 0) {
 				continue;
 			}
 			/* `none` only counts, a set other rules name (10.933). */
@@ -299,7 +324,7 @@ static void print_firewall(const ncfg_observed_t *observed)
 			const ncfg_observed_firewall_rule_t *rule = &firewall->rules[at];
 			size_t                               state;
 
-			if (strcmp(rule->chain, chains[c]) != 0) {
+			if (strcmp(rule->chain, kernel) != 0) {
 				continue;
 			}
 			ncfg_out_writef("    %s %s", rule->action, rule->name);
@@ -326,6 +351,34 @@ static void print_firewall(const ncfg_observed_t *observed)
 			}
 			if (rule->user) {
 				ncfg_out_writef(" user %s", rule->user);
+			}
+			/* Marks and DSCP, matched and set (0346). */
+			if (rule->mark) {
+				ncfg_out_writef(" mark %s", rule->mark);
+			}
+			if (rule->ct_mark) {
+				ncfg_out_writef(" ct_mark %s", rule->ct_mark);
+			}
+			if (rule->dscp.has) {
+				ncfg_out_writef(" dscp %lld", (long long)rule->dscp.value);
+			}
+			if (rule->notrack) {
+				ncfg_out_writef(" notrack");
+			}
+			if (rule->restore_mark) {
+				ncfg_out_writef(" restore_mark");
+			}
+			if (rule->set_mark) {
+				ncfg_out_writef(" set_mark %s", rule->set_mark);
+			}
+			if (rule->save_mark) {
+				ncfg_out_writef(" save_mark");
+			}
+			if (rule->set_ct_mark) {
+				ncfg_out_writef(" set_ct_mark %s", rule->set_ct_mark);
+			}
+			if (rule->set_dscp.has) {
+				ncfg_out_writef(" set_dscp %lld", (long long)rule->set_dscp.value);
 			}
 			if (rule->group) {
 				ncfg_out_writef(" group %s", rule->group);

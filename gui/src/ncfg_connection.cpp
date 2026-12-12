@@ -1908,6 +1908,15 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.group = from_c(entry.group);
 		rule.not_users = firewall_list(entry.not_users);
 		rule.not_groups = firewall_list(entry.not_groups);
+		rule.mark = from_c(entry.mark);
+		rule.ct_mark = from_c(entry.ct_mark);
+		rule.dscp = (int)entry.dscp;
+		rule.set_mark = from_c(entry.set_mark);
+		rule.set_ct_mark = from_c(entry.set_ct_mark);
+		rule.restore_mark = entry.restore_mark != 0;
+		rule.save_mark = entry.save_mark != 0;
+		rule.set_dscp = (int)entry.set_dscp;
+		rule.notrack = entry.notrack != 0;
 		rule.limit_over = from_c(entry.limit_over);
 		row.rules << rule;
 	}
@@ -1940,6 +1949,14 @@ bool ncfg_connection::firewall(ncfg_firewall_settings *out, QString *error)
 	out->input = firewall_chain(found.input);
 	out->forward = firewall_chain(found.forward);
 	out->output = firewall_chain(found.output);
+	out->has_prerouting = found.has_prerouting != 0;
+	out->has_postrouting = found.has_postrouting != 0;
+	if (out->has_prerouting) {
+		out->prerouting = firewall_chain(found.prerouting);
+	}
+	if (out->has_postrouting) {
+		out->postrouting = firewall_chain(found.postrouting);
+	}
 	ncfg_firewall_config_free(&found);
 	return true;
 }
@@ -2044,9 +2061,18 @@ bool ncfg_connection::firewall_counts(QHash<QString, ncfg_firewall_count_row> *o
 			    row);
 			continue;
 		}
-		out->insert(QStringLiteral("%1/%2").arg(from_c(found.items[i].chain),
-		                from_c(found.items[i].name)),
-		    row);
+		/* The language's chain, a raw or mangle one named for its hook
+		 * (0346), as the view asks. */
+		QString chain = from_c(found.items[i].chain);
+		if (chain == QLatin1String("mangle-prerouting") ||
+		    chain == QLatin1String("raw-prerouting")) {
+			chain = QStringLiteral("prerouting");
+		} else if (chain == QLatin1String("mangle-postrouting")) {
+			chain = QStringLiteral("postrouting");
+		} else if (chain == QLatin1String("raw-output")) {
+			chain = QStringLiteral("output");
+		}
+		out->insert(QStringLiteral("%1/%2").arg(chain, from_c(found.items[i].name)), row);
 	}
 	ncfg_firewall_counts_free(&found);
 	return true;

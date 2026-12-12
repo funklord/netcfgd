@@ -212,7 +212,48 @@ static int name_must_be(const ncfg_wire_attrs_t *area, uint16_t kind, const char
  * chains of 0294. A fifth name in a message is refused by the audit. */
 static const char *const OUR_CHAINS[] = { NCFG_NFT_CHAIN, NCFG_NFT_CHAIN_INPUT,
 	NCFG_NFT_CHAIN_FORWARD, NCFG_NFT_CHAIN_OUTPUT, NCFG_NFT_CHAIN_PREROUTING,
-	NCFG_NFT_CHAIN_OFFLOAD, NCFG_NFT_CHAIN_MSS };
+	NCFG_NFT_CHAIN_OFFLOAD, NCFG_NFT_CHAIN_MSS, NCFG_NFT_CHAIN_MANGLE_PRE,
+	NCFG_NFT_CHAIN_MANGLE_POST, NCFG_NFT_CHAIN_RAW_PRE, NCFG_NFT_CHAIN_RAW_OUTPUT };
+
+const char *ncfg_nft_filter_chain(size_t index)
+{
+	static const char *const chains[NCFG_NFT_FILTER_CHAIN_COUNT] = { NCFG_NFT_CHAIN_INPUT,
+		NCFG_NFT_CHAIN_FORWARD, NCFG_NFT_CHAIN_OUTPUT, NCFG_NFT_CHAIN_MANGLE_PRE,
+		NCFG_NFT_CHAIN_MANGLE_POST, NCFG_NFT_CHAIN_RAW_PRE, NCFG_NFT_CHAIN_RAW_OUTPUT };
+
+	return index < NCFG_NFT_FILTER_CHAIN_COUNT ? chains[index] : NULL;
+}
+
+const char *ncfg_nft_kernel_chain(size_t index, int notrack)
+{
+	switch (index) {
+	case 0:
+		return NCFG_NFT_CHAIN_INPUT;
+	case 1:
+		return NCFG_NFT_CHAIN_FORWARD;
+	case 2:
+		return notrack ? NCFG_NFT_CHAIN_RAW_OUTPUT : NCFG_NFT_CHAIN_OUTPUT;
+	case 3:
+		return notrack ? NCFG_NFT_CHAIN_RAW_PRE : NCFG_NFT_CHAIN_MANGLE_PRE;
+	case 4:
+		return NCFG_NFT_CHAIN_MANGLE_POST;
+	default:
+		return NULL;
+	}
+}
+
+int ncfg_nft_document_chain(const char *kernel_chain)
+{
+	static const int documents[NCFG_NFT_FILTER_CHAIN_COUNT] = { 0, 1, 2, 3, 4, 3, 2 };
+	size_t           at;
+
+	for (at = 0; kernel_chain && at < NCFG_NFT_FILTER_CHAIN_COUNT; at++) {
+		if (strcmp(ncfg_nft_filter_chain(at), kernel_chain) == 0) {
+			return documents[at];
+		}
+	}
+	return -1;
+}
 
 static int chain_must_be_ours(const ncfg_wire_attrs_t *area, uint16_t kind, char *err,
     size_t err_size)
@@ -858,6 +899,25 @@ static void masquerade_rule(ncfg_buf_t *rule, const char *uplink)
  * ------------------------------------------------------------------------ */
 
 /* A filter base chain: `type filter hook HOOK priority 0; policy POLICY;`. */
+/* A base chain at `hook` and `priority`, of `type` -- `filter`, or `route`
+ * for an output chain that sets a mark (0346). */
+static void base_chain(ncfg_buf_t *attrs, const char *name, uint32_t hook, int32_t priority,
+    const char *type, int policy)
+{
+	ncfg_buf_t nest;
+
+	ncfg_buf_init(&nest, 0);
+	put_be32(&nest, NFTA_HOOK_HOOKNUM, hook);
+	put_be32(&nest, NFTA_HOOK_PRIORITY, (uint32_t)priority);
+	ncfg_wire_attr_put_str(attrs, NFTA_CHAIN_TABLE, NCFG_NFT_TABLE);
+	ncfg_wire_attr_put_str(attrs, NFTA_CHAIN_NAME, name);
+	ncfg_wire_attr_put_nested(attrs, NFTA_CHAIN_HOOK, &nest);
+	ncfg_wire_attr_put_str(attrs, NFTA_CHAIN_TYPE, type);
+	put_be32(attrs, NFTA_CHAIN_POLICY,
+	    policy == NCFG_FIREWALL_POLICY_DROP ? (uint32_t)NF_DROP : (uint32_t)NF_ACCEPT);
+	ncfg_buf_free(&nest);
+}
+
 static void filter_chain(ncfg_buf_t *attrs, const char *name, uint32_t hook, int policy)
 {
 	ncfg_buf_t nest;
@@ -1463,6 +1523,34 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	for (at = 0; at < rule->not_protocol_count; at++) {
 		ncfg_buf_addf(out, "not_protocol %s\n", rule->not_protocols[at]);
 	}
+	/* 0346, only where set. */
+	if (rule->mark) {
+		ncfg_buf_addf(out, "mark %s\n", rule->mark);
+	}
+	if (rule->ct_mark) {
+		ncfg_buf_addf(out, "ct_mark %s\n", rule->ct_mark);
+	}
+	if (rule->dscp.has) {
+		ncfg_buf_addf(out, "dscp %lld\n", (long long)rule->dscp.value);
+	}
+	if (rule->notrack) {
+		ncfg_buf_add_text(out, "notrack\n");
+	}
+	if (rule->restore_mark) {
+		ncfg_buf_add_text(out, "restore_mark\n");
+	}
+	if (rule->set_mark) {
+		ncfg_buf_addf(out, "set_mark %s\n", rule->set_mark);
+	}
+	if (rule->save_mark) {
+		ncfg_buf_add_text(out, "save_mark\n");
+	}
+	if (rule->set_ct_mark) {
+		ncfg_buf_addf(out, "set_ct_mark %s\n", rule->set_ct_mark);
+	}
+	if (rule->set_dscp.has) {
+		ncfg_buf_addf(out, "set_dscp %lld\n", (long long)rule->set_dscp.value);
+	}
 	/* 10.1002, only where set: the ids. */
 	{
 		char id[48];
@@ -1883,6 +1971,135 @@ static void put_log(ncfg_buf_t *expressions, const char *chain, const char *name
 	ncfg_buf_free(&data);
 }
 
+/* `ct KEY` into register 1. */
+static void put_ct(ncfg_buf_t *list, uint32_t key)
+{
+	ncfg_buf_t data;
+
+	ncfg_buf_init(&data, 0);
+	put_be32(&data, NFTA_CT_KEY, key);
+	put_be32(&data, NFTA_CT_DREG, NFT_REG_1);
+	put_expression(list, "ct", &data);
+	ncfg_buf_free(&data);
+}
+
+/* An `immediate` loading BYTES into REGISTER, defined with the port forwards
+ * that met it first; a whole mark uses it as nft writes `meta mark set 0x7`. */
+static void put_immediate(ncfg_buf_t *list, uint32_t reg, const void *bytes, size_t length);
+
+/* Register 1 stored into the packet's (`ct` 0) or the connection's mark. */
+static void put_mark_store(ncfg_buf_t *list, int ct)
+{
+	ncfg_buf_t data;
+
+	ncfg_buf_init(&data, 0);
+	if (ct) {
+		put_be32(&data, NFTA_CT_KEY, NFT_CT_MARK);
+		put_be32(&data, NFTA_CT_SREG, NFT_REG_1);
+		put_expression(list, "ct", &data);
+	} else {
+		put_be32(&data, NFTA_META_KEY, NFT_META_MARK);
+		put_be32(&data, NFTA_META_SREG, NFT_REG_1);
+		put_expression(list, "meta", &data);
+	}
+	ncfg_buf_free(&data);
+}
+
+/* `meta mark set` or `ct mark set` a written mark (0346), as nft writes each:
+ * a whole value as an immediate, a value under a mask as the mark loaded,
+ * the mask's bits cleared and the value's set. */
+static void put_mark_written(ncfg_buf_t *list, const char *text, int ct)
+{
+	uint32_t value = 0, mask = 0;
+
+	(void)ncfg_firewall_mark_parts(text, &value, &mask);
+	if (mask == 0xffffffffu) {
+		put_immediate(list, NFT_REG_1, &value, sizeof(value));
+	} else {
+		const uint32_t keep = ~mask;
+
+		if (ct) {
+			put_ct(list, NFT_CT_MARK);
+		} else {
+			put_meta(list, NFT_META_MARK);
+		}
+		put_bitwise(list, &keep, &value, sizeof(value));
+	}
+	put_mark_store(list, ct);
+}
+
+/* `meta mark` or `ct mark` matched against a written mark: masked where it
+ * has a mask, host order as nft writes it. */
+static void put_mark_match(ncfg_buf_t *list, const char *text, int ct)
+{
+	uint32_t value = 0, mask = 0;
+
+	(void)ncfg_firewall_mark_parts(text, &value, &mask);
+	if (ct) {
+		put_ct(list, NFT_CT_MARK);
+	} else {
+		put_meta(list, NFT_META_MARK);
+	}
+	if (mask != 0xffffffffu) {
+		put_mask(list, (const uint8_t *)&mask, sizeof(mask));
+	}
+	put_cmp(list, NFT_CMP_EQ, &value, sizeof(value));
+}
+
+/* `ip dscp D` or `ip6 dscp D` (0346), as nft writes them: IPv4's TOS byte,
+ * masked to its top six bits; IPv6's traffic class, astride the first two
+ * bytes. */
+static void put_dscp_match(ncfg_buf_t *list, uint8_t family, uint8_t dscp)
+{
+	if (family == NFPROTO_IPV6) {
+		const uint8_t mask[2] = { 0x0f, 0xc0 };
+		const uint8_t value[2] = { (uint8_t)(dscp >> 2), (uint8_t)((dscp & 3u) << 6) };
+
+		put_payload(list, NFT_PAYLOAD_NETWORK_HEADER, 0u, 2u);
+		put_mask(list, mask, sizeof(mask));
+		put_cmp(list, NFT_CMP_EQ, value, sizeof(value));
+	} else {
+		const uint8_t mask = 0xfc;
+		const uint8_t value = (uint8_t)(dscp << 2);
+
+		put_payload(list, NFT_PAYLOAD_NETWORK_HEADER, 1u, 1u);
+		put_mask(list, &mask, 1u);
+		put_cmp(list, NFT_CMP_EQ, &value, 1u);
+	}
+}
+
+/* `ip dscp set D` or `ip6 dscp set D`, as nft writes them: the two bytes
+ * loaded, the DSCP's bits replaced, written back -- IPv4's with its header
+ * checksum mended, at offset 10. */
+static void put_dscp_set(ncfg_buf_t *list, uint8_t family, uint8_t dscp)
+{
+	ncfg_buf_t data;
+
+	put_payload(list, NFT_PAYLOAD_NETWORK_HEADER, 0u, 2u);
+	if (family == NFPROTO_IPV6) {
+		const uint8_t keep[2] = { 0xf0, 0x3f };
+		const uint8_t value[2] = { (uint8_t)(dscp >> 2), (uint8_t)((dscp & 3u) << 6) };
+
+		put_bitwise(list, keep, value, sizeof(keep));
+	} else {
+		const uint8_t keep[2] = { 0xff, 0x03 };
+		const uint8_t value[2] = { 0x00, (uint8_t)(dscp << 2) };
+
+		put_bitwise(list, keep, value, sizeof(keep));
+	}
+	ncfg_buf_init(&data, 0);
+	put_be32(&data, NFTA_PAYLOAD_SREG, NFT_REG_1);
+	put_be32(&data, NFTA_PAYLOAD_BASE, NFT_PAYLOAD_NETWORK_HEADER);
+	put_be32(&data, NFTA_PAYLOAD_OFFSET, 0u);
+	put_be32(&data, NFTA_PAYLOAD_LEN, 2u);
+	put_be32(&data, NFTA_PAYLOAD_CSUM_TYPE,
+	    family == NFPROTO_IPV6 ? NFT_PAYLOAD_CSUM_NONE : NFT_PAYLOAD_CSUM_INET);
+	put_be32(&data, NFTA_PAYLOAD_CSUM_OFFSET, family == NFPROTO_IPV6 ? 0u : 10u);
+	put_be32(&data, NFTA_PAYLOAD_CSUM_FLAGS, 0u);
+	put_expression(list, "payload", &data);
+	ncfg_buf_free(&data);
+}
+
 static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewall_rule_t *rule,
     const ncfg_schedule_piece_t *piece, const char *comment, uint8_t over_family,
     uint32_t over_set_id, int as_log, char *err, size_t err_size)
@@ -2009,6 +2226,17 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		put_payload(&expressions, NFT_PAYLOAD_TRANSPORT_HEADER, 13u, 1u);
 		put_mask(&expressions, &mask, 1u);
 		put_cmp(&expressions, NFT_CMP_EQ, &set, 1u);
+	}
+	/* Marks and DSCP matched (0346). A DSCP needs a family, which the
+	 * expansion has given a rule that names none. */
+	if (rule->mark) {
+		put_mark_match(&expressions, rule->mark, 0);
+	}
+	if (rule->ct_mark) {
+		put_mark_match(&expressions, rule->ct_mark, 1);
+	}
+	if (rule->dscp.has && family) {
+		put_dscp_match(&expressions, family, (uint8_t)rule->dscp.value);
 	}
 	/* The source port (10.997): the transport header's first two bytes,
 	 * one per kernel rule, and the ones excluded. */
@@ -2246,6 +2474,35 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 	}
 
 	/*
+	 * **What the rule sets, once, in the verdict's row** (0346) -- not the
+	 * log's, which would set it twice -- in the language's one order:
+	 * notrack, restore, set mark, save, set connection mark, set DSCP.
+	 */
+	if (!as_log) {
+		if (rule->notrack) {
+			ncfg_buf_init(&data, 0);
+			put_expression(&expressions, "notrack", &data);
+			ncfg_buf_free(&data);
+		}
+		if (rule->restore_mark) {
+			put_ct(&expressions, NFT_CT_MARK);
+			put_mark_store(&expressions, 0);
+		}
+		if (rule->set_mark) {
+			put_mark_written(&expressions, rule->set_mark, 0);
+		}
+		if (rule->save_mark) {
+			put_meta(&expressions, NFT_META_MARK);
+			put_mark_store(&expressions, 1);
+		}
+		if (rule->set_ct_mark) {
+			put_mark_written(&expressions, rule->set_ct_mark, 1);
+		}
+		if (rule->set_dscp.has && family) {
+			put_dscp_set(&expressions, family, (uint8_t)rule->set_dscp.value);
+		}
+	}
+	/*
 	 * **A counter ahead of every verdict** (10.901), as nft 1.1.3 writes
 	 * `counter`: both members, zero. A firewall that cannot say whether a
 	 * rule is matching cannot be debugged, and `ncfg status` shows the
@@ -2265,6 +2522,8 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 	ncfg_buf_init(&data, 0);
 	if (as_log) {
 		put_log(&expressions, chain, rule->name);
+	} else if (rule->action == NCFG_FIREWALL_NONE) {
+		/* `continue` (0346): no verdict, so the packet goes on. */
 	} else if (rule->action == NCFG_FIREWALL_REJECT && rule->reset) {
 		/* `reject with tcp reset` (0332): the type alone, as nft writes it. */
 		put_be32(&data, NFTA_REJECT_TYPE, NFT_REJECT_TCP_RST);
@@ -2487,7 +2746,7 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 			return 0;
 		}
 	} else if (!rule->from_count && !rule->to_count &&
-	    (rule->not_from_count || rule->not_to_count)) {
+	    (rule->not_from_count || rule->not_to_count || rule->dscp.has || rule->set_dscp.has)) {
 		/* **An exclusion of addresses splits a rule that names none by
 		 * family** (0345): an address test belongs to one family's header,
 		 * so each family gets its kernel rule, with its own exclusions and
@@ -3734,31 +3993,69 @@ int ncfg_nft_build_replace_carrying(ncfg_buf_t *out, uint32_t first_seq, int tab
 			    err, err_size);
 		}
 		if (ok && firewall) {
-			const ncfg_firewall_chain_t *chains[3] = { &firewall->input, &firewall->forward,
-				&firewall->output };
-			static const char *const names[3] = { NCFG_NFT_CHAIN_INPUT,
-				NCFG_NFT_CHAIN_FORWARD, NCFG_NFT_CHAIN_OUTPUT };
-			static const uint32_t hooks[3] = { NF_INET_LOCAL_IN, NF_INET_FORWARD,
-				NF_INET_LOCAL_OUT };
-			size_t c;
+			/*
+			 * The seven kernel chains in `ncfg_nft_filter_chain`'s order, which
+			 * the observer reads them in (0346): the three filter chains, the
+			 * two mangle ones where written, and the raw ones where a rule
+			 * skips tracking. A rule goes to its chain's kernel chain, or to its
+			 * hook's raw chain with `notrack`. `output` is a `route` chain where
+			 * a rule there sets a mark or a DSCP: only such a chain routes a
+			 * packet this host sends again.
+			 */
+			static const uint32_t hooks[NCFG_NFT_FILTER_CHAIN_COUNT] = { NF_INET_LOCAL_IN,
+				NF_INET_FORWARD, NF_INET_LOCAL_OUT, NF_INET_PRE_ROUTING, NF_INET_POST_ROUTING,
+				NF_INET_PRE_ROUTING, NF_INET_LOCAL_OUT };
+			static const int32_t priorities[NCFG_NFT_FILTER_CHAIN_COUNT] = { 0, 0, 0,
+				NF_IP_PRI_MANGLE, NF_IP_PRI_MANGLE, NF_IP_PRI_RAW, NF_IP_PRI_RAW };
+			static const int sources[NCFG_NFT_FILTER_CHAIN_COUNT] = { 0, 1, 2, 3, 4, 3, 2 };
+			size_t k;
 
-			for (c = 0; ok && c < 3u; c++) {
-				size_t r;
+			for (k = 0; ok && k < NCFG_NFT_FILTER_CHAIN_COUNT; k++) {
+				const ncfg_firewall_chain_t *chain =
+				    ncfg_firewall_chain_at(firewall, (size_t)sources[k]);
+				const int raw = k >= 5u;
+				const char *name = ncfg_nft_filter_chain(k);
+				const char *type = "filter";
+				size_t      r;
+				int         wanted = chain != NULL;
 
+				if (chain && raw) {
+					wanted = 0;
+					for (r = 0; r < chain->rule_count; r++) {
+						wanted = wanted || chain->rules[r].notrack;
+					}
+				}
+				if (!wanted) {
+					continue;
+				}
+				if (k == 2u) {
+					for (r = 0; r < chain->rule_count; r++) {
+						const ncfg_firewall_rule_t *one = &chain->rules[r];
+
+						if (!one->notrack && (one->set_mark || one->restore_mark ||
+						        one->set_dscp.has)) {
+							type = "route";
+						}
+					}
+				}
 				ncfg_buf_init(&attrs, 0);
-				filter_chain(&attrs, names[c], hooks[c], chains[c]->policy);
+				base_chain(&attrs, name, hooks[k], priorities[k], type,
+				    raw ? NCFG_FIREWALL_POLICY_ACCEPT : chain->policy);
 				last_acked = seq;
 				ok = build(&transaction, NFT_MSG_NEWCHAIN,
 				    (uint16_t)(NLM_F_ACK | NLM_F_CREATE), seq++, NFPROTO_INET, &attrs,
 				    err, err_size);
 				ncfg_buf_free(&attrs);
-				if (ok) {
-					ok = slot_messages(&transaction, &seq, &last_acked, names[c],
-					    chains[c], members, member_count, err, err_size);
+				if (ok && k < 3u) {
+					ok = slot_messages(&transaction, &seq, &last_acked, name, chain, members,
+					    member_count, err, err_size);
 				}
-				for (r = 0; ok && r < chains[c]->rule_count; r++) {
-					ok = firewall_rule_messages(&transaction, &seq, &last_acked, names[c],
-					    &chains[c]->rules[r], err, err_size);
+				for (r = 0; ok && r < chain->rule_count; r++) {
+					if ((chain->rules[r].notrack != 0) != raw) {
+						continue;
+					}
+					ok = firewall_rule_messages(&transaction, &seq, &last_acked, name,
+					    &chain->rules[r], err, err_size);
 				}
 			}
 		}
@@ -4185,7 +4482,7 @@ int ncfg_nft_rule_uplink(const void *payload, size_t length, char *out, size_t o
  * ------------------------------------------------------------------------ */
 
 /* What register 1 holds as the expressions are walked. */
-enum { LOADED_NONE, LOADED_META, LOADED_PAYLOAD, LOADED_CT };
+enum { LOADED_NONE, LOADED_META, LOADED_PAYLOAD, LOADED_CT, LOADED_IMMEDIATE };
 
 typedef struct {
 	int      what;
@@ -4198,6 +4495,7 @@ typedef struct {
 	size_t   mask_length; /* 0 where nothing was masked */
 	uint8_t  family; /* from `meta nfproto`, for the addresses after it */
 	int      swapped; /* `meta hour` turned to network order, ready to range */
+	uint32_t immediate; /* a mark's value, `immediate reg 1` (0346) */
 } reading_t;
 
 static int be32_member(const ncfg_wire_attrs_t *area, uint16_t kind, uint32_t *out)
@@ -4592,6 +4890,29 @@ static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
 		}
 		return 1;
 	}
+	/* The connection's mark matched (0346), masked where it has one. */
+	if (reading->what == LOADED_CT && reading->key == NFT_CT_MARK && op == NFT_CMP_EQ &&
+	    length == 4u && !out->ct_mark[0] &&
+	    (reading->mask_length == 0u || reading->mask_length == 4u)) {
+		uint32_t want = 0;
+		uint32_t mask = 0xffffffffu;
+		char     text[32];
+
+		memcpy(&want, value, sizeof(want));
+		if (reading->mask_length == 4u) {
+			memcpy(&mask, reading->mask, sizeof(mask));
+		}
+		if (mask == 0xffffffffu) {
+			(void)snprintf(text, sizeof(text), "0x%x", (unsigned)want);
+		} else {
+			(void)snprintf(text, sizeof(text), "0x%x/0x%x", (unsigned)want, (unsigned)mask);
+		}
+		if (ncfg_firewall_mark_normal(text, out->ct_mark, sizeof(out->ct_mark))) {
+			return 1;
+		}
+		ncfg_error_set(err, err_size, "a connection mark test netcfgd does not write");
+		return 0;
+	}
 	if (reading->what == LOADED_CT && reading->key == NFT_CT_STATUS) {
 		uint32_t bits = 0;
 		uint32_t zero = 0;
@@ -4734,6 +5055,25 @@ static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
 			memcpy(&port, value, sizeof(port));
 			out->has_port = 1;
 			out->port = ntohs(port);
+			return 1;
+		}
+		/* A DSCP (0346): IPv4's TOS byte masked to six bits, or IPv6's
+		 * traffic class astride two bytes, as nft writes each. */
+		if (reading->base == NFT_PAYLOAD_NETWORK_HEADER && !out->has_dscp &&
+		    reading->family == NFPROTO_IPV4 && reading->offset == 1u &&
+		    reading->length == 1u && length == 1u && reading->mask_length == 1u &&
+		    reading->mask[0] == 0xfcu && (value[0] & 0x03u) == 0u) {
+			out->has_dscp = 1;
+			out->dscp = (uint8_t)(value[0] >> 2);
+			return 1;
+		}
+		if (reading->base == NFT_PAYLOAD_NETWORK_HEADER && !out->has_dscp &&
+		    reading->family == NFPROTO_IPV6 && reading->offset == 0u &&
+		    reading->length == 2u && length == 2u && reading->mask_length == 2u &&
+		    reading->mask[0] == 0x0fu && reading->mask[1] == 0xc0u &&
+		    (value[0] & 0xf0u) == 0u && (value[1] & 0x3fu) == 0u) {
+			out->has_dscp = 1;
+			out->dscp = (uint8_t)(((value[0] & 0x0fu) << 2) | (value[1] >> 6));
 			return 1;
 		}
 		/* TCP flags (10.999): byte 13, masked, once. */
@@ -5221,10 +5561,35 @@ static int take_limit(const pending_limit_t *limit, ncfg_nft_kernel_rule_t *out)
 	return 1;
 }
 
+/* A mark store's text from what register 1 was made of (0346): a whole
+ * value, or the mark loaded with `keep` kept and `value` set. 0 for any
+ * other shape. */
+static int stored_mark(const reading_t *reading, uint32_t loaded_key, char *out,
+    size_t out_size)
+{
+	uint32_t keep = 0, value = 0;
+	char     text[32];
+
+	if (reading->what == LOADED_IMMEDIATE) {
+		(void)snprintf(text, sizeof(text), "0x%x", (unsigned)reading->immediate);
+	} else if (reading->key == loaded_key && reading->mask_length == 4u) {
+		memcpy(&keep, reading->mask, sizeof(keep));
+		memcpy(&value, reading->xor_bytes, sizeof(value));
+		if (keep == 0xffffffffu || (value & keep) != 0u) {
+			return 0;
+		}
+		(void)snprintf(text, sizeof(text), "0x%x/0x%x", (unsigned)value, (unsigned)~keep);
+	} else {
+		return 0;
+	}
+	return ncfg_firewall_mark_normal(text, out, out_size);
+}
+
 int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
     ncfg_nft_kernel_rule_t *out, char *err, size_t err_size)
 {
 	pending_limit_t   held;
+	uint32_t          immediate_register = 0;
 	ncfg_wire_attrs_t area;
 	ncfg_wire_attrs_t expressions;
 	ncfg_wire_attr_t  attr;
@@ -5260,10 +5625,8 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 		return 0;
 	}
 	if (!read_name(&area, NFTA_RULE_CHAIN, out->chain, sizeof(out->chain), err, err_size) ||
-	    (strcmp(out->chain, NCFG_NFT_CHAIN_INPUT) != 0 &&
-	    strcmp(out->chain, NCFG_NFT_CHAIN_FORWARD) != 0 &&
-	    strcmp(out->chain, NCFG_NFT_CHAIN_OUTPUT) != 0)) {
-		ncfg_error_set(err, err_size, "a rule outside the three filter chains");
+	    ncfg_nft_document_chain(out->chain) < 0) {
+		ncfg_error_set(err, err_size, "a rule outside the firewall's chains");
 		return 0;
 	}
 	if (!read_comment(&area, out)) {
@@ -5331,6 +5694,25 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			    reading.mask_length == 4u) {
 				memcpy(&mask, reading.mask, sizeof(mask));
 				memcpy(&xor_value, reading.xor_bytes, sizeof(xor_value));
+			}
+			/* The rule's own (0346): `meta mark set ct mark`, a whole value,
+			 * or the mark with a mask's bits replaced -- never the reserved
+			 * bit's shape below, whose mask keeps every bit but that one. */
+			if (key == NFT_META_MARK && reading.what == LOADED_CT &&
+			    reading.key == NFT_CT_MARK && reading.mask_length == 0u &&
+			    !out->restore_mark && !out->set_mark[0]) {
+				out->restore_mark = 1;
+				reading.what = LOADED_NONE;
+				continue;
+			}
+			if (key == NFT_META_MARK && !out->set_mark[0] &&
+			    !(reading.what == LOADED_META && mask == ~NCFG_NFT_MARK_BIT) &&
+			    (reading.what == LOADED_IMMEDIATE ||
+			    (reading.what == LOADED_META && reading.key == NFT_META_MARK)) &&
+			    stored_mark(&reading, NFT_META_MARK, out->set_mark, sizeof(out->set_mark))) {
+				reading.what = LOADED_NONE;
+				reading.mask_length = 0;
+				continue;
 			}
 			if (key != NFT_META_MARK || reading.what != LOADED_META ||
 			    reading.key != NFT_META_MARK || reading.mask_length != 4u ||
@@ -5469,10 +5851,73 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			out->hour_to = last;
 			reading.what = LOADED_NONE;
 			reading.swapped = 0;
+		} else if (strcmp(name, "ct") == 0 &&
+		    ncfg_wire_attrs_find(&data, NFTA_CT_SREG, &stored, NULL, 0) == NCFG_WIRE_OK) {
+			/* `ct mark set` (0346): the packet's mark (`save_mark`), a whole
+			 * value, or the connection's mark with a mask's bits replaced. */
+			uint32_t key = 0;
+
+			(void)be32_member(&data, NFTA_CT_KEY, &key);
+			if (key == NFT_CT_MARK && reading.what == LOADED_META &&
+			    reading.key == NFT_META_MARK && reading.mask_length == 0u && !out->save_mark) {
+				out->save_mark = 1;
+			} else if (key != NFT_CT_MARK || out->set_ct_mark[0] ||
+			    !(reading.what == LOADED_IMMEDIATE || reading.what == LOADED_CT) ||
+			    !stored_mark(&reading, NFT_CT_MARK, out->set_ct_mark,
+			        sizeof(out->set_ct_mark))) {
+				ncfg_error_set(err, err_size, "rule `%s` sets a connection value netcfgd "
+				    "does not write", out->name);
+				return 0;
+			}
+			reading.what = LOADED_NONE;
+			reading.mask_length = 0;
 		} else if (strcmp(name, "ct") == 0) {
 			reading.what = LOADED_CT;
 			reading.mask_length = 0;
 			(void)be32_member(&data, NFTA_CT_KEY, &reading.key);
+		} else if (strcmp(name, "payload") == 0 &&
+		    ncfg_wire_attrs_find(&data, NFTA_PAYLOAD_SREG, &stored, NULL, 0) == NCFG_WIRE_OK) {
+			/* `ip dscp set` or `ip6 dscp set` (0346), exactly as
+			 * `put_dscp_set` writes them for the family the rule named. */
+			uint32_t base = 0, offset = 1, size = 0, csum = 9, csum_offset = 99;
+			uint8_t  dscp = 0;
+			int      shaped = 0;
+
+			(void)be32_member(&data, NFTA_PAYLOAD_BASE, &base);
+			(void)be32_member(&data, NFTA_PAYLOAD_OFFSET, &offset);
+			(void)be32_member(&data, NFTA_PAYLOAD_LEN, &size);
+			(void)be32_member(&data, NFTA_PAYLOAD_CSUM_TYPE, &csum);
+			(void)be32_member(&data, NFTA_PAYLOAD_CSUM_OFFSET, &csum_offset);
+			if (base == NFT_PAYLOAD_NETWORK_HEADER && offset == 0u && size == 2u &&
+			    reading.what == LOADED_PAYLOAD && reading.base == NFT_PAYLOAD_NETWORK_HEADER &&
+			    reading.offset == 0u && reading.length == 2u && reading.mask_length == 2u &&
+			    !out->has_set_dscp) {
+				if (reading.family == NFPROTO_IPV4 && csum == NFT_PAYLOAD_CSUM_INET &&
+				    csum_offset == 10u && reading.mask[0] == 0xff && reading.mask[1] == 0x03 &&
+				    reading.xor_bytes[0] == 0u && (reading.xor_bytes[1] & 0x03u) == 0u) {
+					dscp = (uint8_t)(reading.xor_bytes[1] >> 2);
+					shaped = 1;
+				} else if (reading.family == NFPROTO_IPV6 && csum == NFT_PAYLOAD_CSUM_NONE &&
+				    reading.mask[0] == 0xf0 && reading.mask[1] == 0x3f &&
+				    (reading.xor_bytes[0] & 0xf0u) == 0u &&
+				    (reading.xor_bytes[1] & 0x3fu) == 0u) {
+					dscp = (uint8_t)(((reading.xor_bytes[0] & 0x0fu) << 2) |
+					    (reading.xor_bytes[1] >> 6));
+					shaped = 1;
+				}
+			}
+			if (!shaped) {
+				ncfg_error_set(err, err_size, "rule `%s` writes a header netcfgd does not "
+				    "write", out->name);
+				return 0;
+			}
+			out->has_set_dscp = 1;
+			out->set_dscp = dscp;
+			reading.what = LOADED_NONE;
+			reading.mask_length = 0;
+		} else if (strcmp(name, "notrack") == 0 && !out->notrack) {
+			/* 0346. */
+			out->notrack = 1;
 		} else if (strcmp(name, "payload") == 0) {
 			reading.what = LOADED_PAYLOAD;
 			reading.mask_length = 0;
@@ -5502,8 +5947,13 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			for (at = 0; at < mask_length; at++) {
 				flips = flips || reading.xor_bytes[at];
 			}
-			/* Only the mark is ever flipped as well as masked (0338). */
-			if (flips && !(reading.what == LOADED_META && reading.key == NFT_META_MARK)) {
+			/* Only a mark (0338, 0346) and a DSCP being written (0346) are
+			 * flipped as well as masked. */
+			if (flips && !(reading.what == LOADED_META && reading.key == NFT_META_MARK) &&
+			    !(reading.what == LOADED_CT && reading.key == NFT_CT_MARK) &&
+			    !(reading.what == LOADED_PAYLOAD &&
+			    reading.base == NFT_PAYLOAD_NETWORK_HEADER && reading.offset == 0u &&
+			    reading.length == 2u)) {
 				ncfg_error_set(err, err_size, "rule `%s` has a mask netcfgd does not write",
 				    out->name);
 				return 0;
@@ -5527,6 +5977,26 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			}
 			if (data_value(&data, NFTA_CMP_DATA, &value, &value_length) && value_length == 4u) {
 				memcpy(&want, value, sizeof(want));
+			}
+			/* A mark the rule matches (0346): never the reserved bit, so
+			 * never its test's shape. */
+			if (be32_member(&data, NFTA_CMP_OP, &op) && op == NFT_CMP_EQ && xor_value == 0u &&
+			    !out->mark[0] && !(mask == NCFG_NFT_MARK_BIT && want == NCFG_NFT_MARK_BIT) &&
+			    value_length == 4u) {
+				char text[32];
+
+				if (reading.mask_length == 4u) {
+					(void)snprintf(text, sizeof(text), "0x%x/0x%x", (unsigned)want,
+					    (unsigned)mask);
+				} else {
+					(void)snprintf(text, sizeof(text), "0x%x", (unsigned)want);
+				}
+				if ((reading.mask_length == 0u || reading.mask_length == 4u) &&
+				    ncfg_firewall_mark_normal(text, out->mark, sizeof(out->mark))) {
+					reading.what = LOADED_NONE;
+					reading.mask_length = 0;
+					continue;
+				}
 			}
 			if (!be32_member(&data, NFTA_CMP_OP, &op) || op != NFT_CMP_EQ ||
 			    mask != NCFG_NFT_MARK_BIT || xor_value != 0u || want != NCFG_NFT_MARK_BIT ||
@@ -5594,6 +6064,24 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 				return 0;
 			}
 			reading.what = LOADED_NONE;
+			reading.mask_length = 0;
+		} else if (strcmp(name, "immediate") == 0 &&
+		    be32_member(&data, NFTA_IMMEDIATE_DREG, &immediate_register) &&
+		    immediate_register != NFT_REG_VERDICT) {
+			/* A value into register 1 (0346): a whole mark `put_mark_written`
+			 * stores next. */
+			const uint8_t *value = NULL;
+			size_t         value_length = 0;
+
+			if (immediate_register != NFT_REG_1 ||
+			    !data_value(&data, NFTA_IMMEDIATE_DATA, &value, &value_length) ||
+			    value_length != 4u) {
+				ncfg_error_set(err, err_size, "rule `%s` loads a value netcfgd does not write",
+				    out->name);
+				return 0;
+			}
+			memcpy(&reading.immediate, value, sizeof(reading.immediate));
+			reading.what = LOADED_IMMEDIATE;
 			reading.mask_length = 0;
 		} else if (strcmp(name, "immediate") == 0) {
 			ncfg_wire_attr_t  outer;
@@ -5721,6 +6209,12 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			    "does not write", out->name, name);
 			return 0;
 		}
+	}
+	/* A counted rule with no verdict is a `continue` (0346): it sets, and the
+	 * packet goes on. */
+	if (!verdict && out->counted && !held.have) {
+		out->action = NCFG_FIREWALL_NONE;
+		verdict = 1;
 	}
 	if (!verdict || held.have) {
 		ncfg_error_set(err, err_size, "rule `%s` has no verdict", out->name);
@@ -6346,6 +6840,17 @@ static int same_exclusions(const ncfg_nft_kernel_rule_t *expected,
 	    !same_tcp_flags(expected, observed) ||
 	    (int64_t)expected->connections_over != observed->connections_over ||
 	    !same_owners(expected, observed) ||
+	    !same_text(expected->mark, observed->mark) ||
+	    !same_text(expected->ct_mark, observed->ct_mark) ||
+	    !same_text(expected->set_mark, observed->set_mark) ||
+	    !same_text(expected->set_ct_mark, observed->set_ct_mark) ||
+	    expected->has_dscp != observed->dscp.has ||
+	    (expected->has_dscp && (int64_t)expected->dscp != observed->dscp.value) ||
+	    expected->has_set_dscp != observed->set_dscp.has ||
+	    (expected->has_set_dscp && (int64_t)expected->set_dscp != observed->set_dscp.value) ||
+	    (expected->restore_mark != 0) != (observed->restore_mark != 0) ||
+	    (expected->save_mark != 0) != (observed->save_mark != 0) ||
+	    (expected->notrack != 0) != (observed->notrack != 0) ||
 	    !same_text(expected->limit_over ? "" : expected->limit, observed->limit) ||
 	    !same_text(expected->limit_over ? expected->limit : "", observed->limit_over) ||
 	    expected->not_icmp_type_count != observed->not_icmp_type_count ||
@@ -6461,7 +6966,12 @@ int ncfg_nft_firewall_matches(const ncfg_firewall_t *desired,
 	    strcmp(policy_text(desired->input.policy), observed->input ? observed->input : "") ||
 	    strcmp(policy_text(desired->forward.policy),
 	        observed->forward ? observed->forward : "") ||
-	    strcmp(policy_text(desired->output.policy), observed->output ? observed->output : "")) {
+	    strcmp(policy_text(desired->output.policy), observed->output ? observed->output : "") ||
+	    /* The mangle chains (0346), present on both sides or neither. */
+	    !same_text(desired->prerouting ? policy_text(desired->prerouting->policy) : NULL,
+	        observed->prerouting) ||
+	    !same_text(desired->postrouting ? policy_text(desired->postrouting->policy) : NULL,
+	        observed->postrouting)) {
 		return 0;
 	}
 	ncfg_buf_init(&built, 0);

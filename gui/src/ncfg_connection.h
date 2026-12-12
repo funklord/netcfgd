@@ -419,6 +419,16 @@ struct ncfg_firewall_rule_row {
 	QString     group;
 	QStringList not_users;
 	QStringList not_groups;
+	/* Marks and DSCP matched and set (0346); a DSCP -1 for none. */
+	QString     mark;
+	QString     ct_mark;
+	int         dscp = -1;
+	QString     set_mark;
+	QString     set_ct_mark;
+	bool        restore_mark = false;
+	bool        save_mark = false;
+	int         set_dscp = -1;
+	bool        notrack = false;
 };
 
 /* One slot (0340), carried so a Save keeps it: the tab has no editor for
@@ -444,6 +454,12 @@ struct ncfg_firewall_settings {
 	ncfg_firewall_chain_row input;
 	ncfg_firewall_chain_row forward;
 	ncfg_firewall_chain_row output;
+	/* The mangle chains (0346): written where the document has them, or
+	 * where a rule or a dropping policy is put there. */
+	bool                    has_prerouting = false;
+	ncfg_firewall_chain_row prerouting;
+	bool                    has_postrouting = false;
+	ncfg_firewall_chain_row postrouting;
 	/* The presets used (0341). Their rules are in the chains, named
 	 * `PRESET/RULE`, and are written by the preset, not by a Save here. */
 	QStringList             presets;
