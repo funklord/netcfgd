@@ -509,6 +509,8 @@
 #   - `reset = true` on a `reject` of tcp answers with a TCP reset, as a
 #     closed port does, rather than ICMP port-unreachable (0332). For ident
 #     on 113, say, so a mail exchange does not wait for it.
+#   - `reject_with` names another ICMP answer for a `reject`:
+#     `host-unreachable`, `no-route` or `admin-prohibited` (10.998).
 #   - A port may be a range, as a string: `port = [27015, "6000-6010"]`.
 #   - `source_port` matches where a packet comes from, numbers and ranges as
 #     `port` takes them: `source_port = 53` lets DNS answers in (10.997).

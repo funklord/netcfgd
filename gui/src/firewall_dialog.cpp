@@ -107,6 +107,9 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 	if (rule.reset) {
 		body << QStringLiteral("\t\t\treset = true");
 	}
+	if (!rule.reject_with.isEmpty()) {
+		body << QStringLiteral("\t\t\treject_with = %1").arg(quoted(rule.reject_with));
+	}
 	if (!rule.icmp_types.isEmpty()) {
 		QStringList numbers;
 		for (int type : rule.icmp_types) {
@@ -384,6 +387,17 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "A reject of tcp answers with a reset, as a closed port does, rather than an ICMP "
 	    "port-unreachable. Only for reject with protocol tcp."));
 	form->addRow(QString(), reset);
+	/* 10.998: what a reject answers with, nftables' icmpx codes. */
+	reject_with = new QComboBox(this);
+	reject_with->setObjectName(QStringLiteral("firewall_reject_with"));
+	reject_with->addItem(QStringLiteral("port unreachable"), QString());
+	reject_with->addItem(QStringLiteral("host unreachable"), QStringLiteral("host-unreachable"));
+	reject_with->addItem(QStringLiteral("no route"), QStringLiteral("no-route"));
+	reject_with->addItem(QStringLiteral("administratively prohibited"),
+	    QStringLiteral("admin-prohibited"));
+	reject_with->setToolTip(QStringLiteral(
+	    "The ICMP answer a reject sends. Only for reject, and not beside a tcp reset."));
+	form->addRow(QStringLiteral("reject answers"), reject_with);
 	/* 0345: what the packet must not be. Each a list, and a packet matching
 	 * any entry of any of them is not the rule's. */
 	const struct {
@@ -482,6 +496,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		not_icmp_types->setText(not_types.join(QStringLiteral(", ")));
 		not_protocols->setText(rule.not_protocols.join(QStringLiteral(", ")));
 		source_ports->setText(rule.source_ports.join(QStringLiteral(", ")));
+		reject_with->setCurrentIndex(qMax(0, reject_with->findData(rule.reject_with)));
 		not_source_ports->setText(rule.not_source_ports.join(QStringLiteral(", ")));
 	}
 	connect(chain, &QComboBox::currentIndexChanged, this,
@@ -609,6 +624,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->not_mac = split_list(not_mac->text());
 	rule->not_protocols = split_list(not_protocols->text());
 	rule->source_ports = split_list(source_ports->text());
+	rule->reject_with = reject_with->currentData().toString();
 	rule->not_source_ports = split_list(not_source_ports->text());
 	for (const QString &text : split_list(not_icmp_types->text())) {
 		bool      number = false;

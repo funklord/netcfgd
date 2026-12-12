@@ -865,4 +865,12 @@ int ncfg_plan_takes_reports(const ncfg_document_t *desired, const ncfg_interface
  * conversation, so this is asked of the document and not of the wire (0343). */
 int ncfg_plan_lets_the_estate_in(const ncfg_document_t *desired);
 
+/*
+ * The installed firewall put back together as a document's, which is what an
+ * nftables op's inverse restores: the rules of a chain sharing a name in a row
+ * are one written rule. Public so a test can hold it to the one property that
+ * matters -- written back, it is what was read. NULL on out of memory.
+ */
+ncfg_firewall_t *ncfg_plan_firewall_installed(const ncfg_observed_firewall_t *observed);
+
 #endif /* NCFG_PLAN_H */

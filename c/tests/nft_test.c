@@ -26,7 +26,9 @@
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
 #include "ncfg/nft.h"
+#include "ncfg/observe.h"
 #include "ncfg/observed.h"
+#include "ncfg/plan.h"
 #include "ncfg/schedule.h"
 #include "ncfg/sha256.h"
 #include "ncfg/wire.h"
@@ -1461,6 +1463,126 @@ static void source_ports_are_written_and_read_back(void)
 	    "  with the ones excluded, and no destination port read into them");
 }
 
+/*
+ * The undo copy (`ncfg_plan_firewall_installed`) holds to one property: what
+ * it puts back is what it read. A firewall using every key is built, read back
+ * as the kernel would answer, observed, put back together and compared with
+ * the observation as the planner compares a document with one -- a key the
+ * copy loses is a firewall a failed apply would not restore.
+ */
+static void the_undo_copy_restores_what_it_read(void)
+{
+	char                    *from[] = { (char *)"10.0.0.5", (char *)"fd00::/8" };
+	char                    *ports[] = { (char *)"2049", (char *)"4045-4049" };
+	char                    *ifs[] = { (char *)"lo", (char *)"docker*" };
+	char                    *sports[] = { (char *)"53", (char *)"1024-2048" };
+	char                    *states[] = { (char *)"new" };
+	char                    *mac[] = { (char *)"aa:bb:cc:*" };
+	char                    *protocols[] = { (char *)"udp" };
+	char                    *ranges[] = { (char *)"6000-6010" };
+	int64_t                  types[] = { 5 };
+	int64_t                  dports[] = { 22 };
+	ncfg_firewall_rule_t     rules[5];
+	ncfg_firewall_t          firewall;
+	ncfg_firewall_t         *copy;
+	ncfg_buf_t               built;
+	ncfg_nft_batch_t         batch;
+	ncfg_wire_messages_t     walk;
+	ncfg_wire_message_t      message;
+	ncfg_observed_firewall_t *observed = calloc(1u, sizeof(*observed));
+	char                     err[NCFG_ERROR_MAX];
+	char                     refusal[NCFG_ERROR_MAX];
+	int                      matches;
+
+	memset(rules, 0, sizeof(rules));
+	rules[0].name = (char *)"ssh";
+	rules[0].action = NCFG_FIREWALL_REJECT;
+	rules[0].protocol = NCFG_FIREWALL_PROTO_TCP;
+	rules[0].reset = 1;
+	rules[0].log = 1;
+	rules[0].ports = dports;
+	rules[0].port_count = 1u;
+	rules[0].port_ranges = ranges;
+	rules[0].port_range_count = 1u;
+	rules[0].states = states;
+	rules[0].state_count = 1u;
+	rules[0].not_from = from;
+	rules[0].not_from_count = 2u;
+	rules[0].not_ports = ports;
+	rules[0].not_port_count = 2u;
+	rules[0].interface = (char *)"eth*";
+	rules[0].not_interfaces = ifs;
+	rules[0].not_interface_count = 2u;
+	rules[1].name = (char *)"answers";
+	rules[1].action = NCFG_FIREWALL_REJECT;
+	rules[1].protocol = NCFG_FIREWALL_PROTO_UDP;
+	rules[1].reject_with = (char *)"admin-prohibited";
+	rules[1].source_ports = sports;
+	rules[1].source_port_count = 2u;
+	rules[1].not_source_ports = ports;
+	rules[1].not_source_port_count = 1u;
+	rules[2].name = (char *)"icmp";
+	rules[2].action = NCFG_FIREWALL_DROP;
+	rules[2].protocol = NCFG_FIREWALL_PROTO_ICMP;
+	rules[2].not_icmp_types = types;
+	rules[2].not_icmp_type_count = 1u;
+	rules[3].name = (char *)"rest";
+	rules[3].action = NCFG_FIREWALL_DROP;
+	rules[3].not_protocols = protocols;
+	rules[3].not_protocol_count = 1u;
+	rules[3].not_mac = mac;
+	rules[3].not_mac_count = 1u;
+	rules[3].mac = mac;
+	rules[3].mac_count = 1u;
+	memset(&firewall, 0, sizeof(firewall));
+	firewall.input.policy = NCFG_FIREWALL_POLICY_DROP;
+	firewall.input.rules = rules;
+	firewall.input.rule_count = 4u;
+	if (!observed || !(observed->input = strdup("drop")) ||
+	    !(observed->forward = strdup("accept")) || !(observed->output = strdup("accept"))) {
+		check(0, "the undo copy: memory");
+		ncfg_observed_firewall_free(observed);
+		return;
+	}
+	ncfg_buf_init(&built, 0);
+	if (!ncfg_nft_build_replace(&built, 1u, 0, NULL, 0, &firewall, &batch, err, sizeof(err))) {
+		check(0, "the undo copy: the firewall is built");
+		printf("    %s\n", err);
+		ncfg_buf_free(&built);
+		return;
+	}
+	ncfg_wire_messages_start(&walk, built.data, built.length);
+	while (ncfg_wire_messages_next(&walk, &message, NULL, 0) == NCFG_WIRE_OK) {
+		ncfg_nft_kernel_rule_t           one;
+		ncfg_observed_firewall_rule_t   *grown;
+
+		if ((message.header.kind & 0xffu) != NFT_MSG_NEWRULE ||
+		    !ncfg_nft_firewall_rule_read(message.payload, message.payload_length, &one, NULL,
+		        0)) {
+			continue;
+		}
+		grown = realloc(observed->rules, (observed->rule_count + 1u) * sizeof(*observed->rules));
+		if (!grown) {
+			break;
+		}
+		observed->rules = grown;
+		(void)ncfg_observe_firewall_rule(&one, &observed->rules[observed->rule_count++]);
+	}
+	ncfg_buf_free(&built);
+	copy = ncfg_plan_firewall_installed(observed);
+	matches = copy && ncfg_nft_firewall_matches(copy, observed, refusal, sizeof(refusal));
+	check(matches, "the undo copy of a firewall using every key is what was installed");
+	if (!matches && copy) {
+		printf("    %s\n", refusal[0] ? refusal : "(no refusal: a rule differs)");
+	}
+	check(copy && copy->input.rule_count == 4u && copy->input.rules[0].reset &&
+	        copy->input.rules[0].log && copy->input.rules[1].reject_with &&
+	        strcmp(copy->input.rules[1].reject_with, "admin-prohibited") == 0,
+	    "  a logged reject keeps its reset, and an answer is kept");
+	ncfg_firewall_free(copy);
+	ncfg_observed_firewall_free(observed);
+}
+
 /* The comment's digest of a one-rule input chain, at the fixed offset. */
 static void digest_of(ncfg_firewall_rule_t *rule, char *out, size_t out_size)
 {
@@ -2844,6 +2966,7 @@ int main(void)
 	a_reset_reads_back_as_a_reset();
 	exclusions_are_written_and_read_back();
 	source_ports_are_written_and_read_back();
+	the_undo_copy_restores_what_it_read();
 	icmp_types_are_one_kernel_rule_each();
 	tunnel_protocols_read_back();
 	an_mss_clamp_is_two_rules_an_interface();

@@ -2993,7 +2993,10 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	    .count_offset = offsetof(ncfg_firewall_rule_t, source_port_count) },
 	{ .name = "not_source_ports", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_firewall_rule_t, not_source_ports),
-	    .count_offset = offsetof(ncfg_firewall_rule_t, not_source_port_count) }
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_source_port_count) },
+	/* Absent for the default answer (10.998). */
+	{ .name = "reject_with", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_firewall_rule_t, reject_with) }
 };
 static const ncfg_type_t firewall_rule_type = TYPE("firewall rule", firewall_rule_fields);
 
@@ -3212,6 +3215,30 @@ void ncfg_dhcp_server_free(ncfg_dhcp_server_t *server)
 	}
 	ncfg_type_free(&dhcp_server_type, server);
 	free(server);
+}
+
+/* nftables' ICMPX codes, in their own order: `NFT_REJECT_ICMPX_NO_ROUTE` is 0
+ * (10.998). */
+static const char *const reject_words[] = { "no-route", "port-unreachable",
+	"host-unreachable", "admin-prohibited" };
+
+const char *ncfg_firewall_reject_word(int code)
+{
+	return code >= 0 && code < (int)(sizeof(reject_words) / sizeof(reject_words[0]))
+	    ? reject_words[code] : NULL;
+}
+
+int ncfg_firewall_reject_code(const char *word)
+{
+	int code;
+
+	for (code = 0; word && code < (int)(sizeof(reject_words) / sizeof(reject_words[0]));
+	     code++) {
+		if (strcmp(reject_words[code], word) == 0) {
+			return code;
+		}
+	}
+	return -1;
 }
 
 void ncfg_firewall_free(ncfg_firewall_t *firewall)

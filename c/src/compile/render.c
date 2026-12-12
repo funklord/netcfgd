@@ -1449,6 +1449,12 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 			return;
 		}
 	}
+	if (rule->reject_with && ncfg_firewall_reject_code(rule->reject_with) < 0) {
+		ncfg_render_refuse(missing, "firewall", chain,
+		    "rule `%s` answers with `%s`, which is not an answer a reject gives",
+		    rule->name ? rule->name : "(unnamed)", rule->reject_with);
+		return;
+	}
 	for (at = 0; at < rule->day_count; at++) {
 		if (ncfg_schedule_day(rule->days[at], NULL) < 0) {
 			ncfg_render_refuse(missing, "firewall", chain,
@@ -1571,6 +1577,11 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	}
 	if (rule->reset) {
 		ncfg_buf_add_text(body, "\t\t\treset = true\n");
+	}
+	if (rule->reject_with) {
+		ncfg_buf_add_text(body, "\t\t\treject_with = ");
+		ncfg_render_quote(body, rule->reject_with);
+		ncfg_buf_add_text(body, "\n");
 	}
 	if (rule->translated) {
 		ncfg_buf_add_text(body, "\t\t\ttranslated = true\n");

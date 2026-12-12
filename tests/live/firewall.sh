@@ -496,6 +496,30 @@ nft replace rule inet netcfgd input handle "$handle" ip daddr 127.0.0.0/8 counte
 check "an exclusion removed under the same identity is planned back" \
 	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
 
+# What a reject answers with (10.998).
+write_etc <<'CONF'
+firewall {
+	input {
+		policy = "accept"
+		reject "lan" { from = "10.9.0.0/16"; reject_with = "admin-prohibited" }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "a reject's answer is applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "the kernel answers admin-prohibited" 'ip saddr 10.9.0.0/16 counter reject with icmpx admin-prohibited comment "name=lan'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with it" "$(cat "$work/plan")" "nothing to do"
+handle=$(nft -a list chain inet netcfgd input | sed -n 's/.*name=lan.*# handle \([0-9]*\).*/\1/p')
+comment=$(nft list chain inet netcfgd input | sed -n 's/.*comment "\(name=lan[^"]*\)".*/\1/p')
+nft replace rule inet netcfgd input handle "$handle" ip saddr 10.9.0.0/16 counter reject with icmpx host-unreachable comment "\"$comment\""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "another answer under the same identity is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+
 # The source port (10.997), a kernel rule per entry, and the ones excluded.
 write_etc <<'CONF'
 firewall {

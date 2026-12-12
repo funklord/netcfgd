@@ -76,6 +76,7 @@ static void rule_free(ncfg_firewall_rule_t *rule)
 	ncfg_strings_free(rule->not_protocols, rule->not_protocol_count);
 	ncfg_strings_free(rule->source_ports, rule->source_port_count);
 	ncfg_strings_free(rule->not_source_ports, rule->not_source_port_count);
+	free(rule->reject_with);
 	memset(rule, 0, sizeof(*rule));
 }
 
@@ -1074,6 +1075,24 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			}
 		} else if (strcmp(key, "icmp_type") == 0) {
 			rule_icmp_types(ctx, assignment, &icmp_written);
+		} else if (strcmp(key, "reject_with") == 0) {
+			char *word = ncfg_as_string(ctx, assignment->value);
+
+			if (word && ncfg_firewall_reject_code(word) < 0) {
+				ncfg_diag(ctx, assignment->span, "`%s` is not an answer a reject gives: one "
+				    "of port-unreachable, host-unreachable, no-route, admin-prohibited, or "
+				    "`reset = true` for tcp", word);
+				free(word);
+				word = NULL;
+			}
+			free(rule.reject_with);
+			/* The default is no key at all, so a rule that names it is the
+			 * document one that does not. */
+			if (word && strcmp(word, "port-unreachable") == 0) {
+				free(word);
+				word = NULL;
+			}
+			rule.reject_with = word;
 		} else if (strcmp(key, "reset") == 0) {
 			int flag;
 
@@ -1084,7 +1103,7 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			ncfg_diag(ctx, assignment->span,
 			    "`%s` is not a firewall rule key: one of protocol, port, from, to, "
 			    "interface, out_interface, state, translated, mac, hours, days, over, log, "
-			    "reset, icmp_type, source_port, and not_ before from, to, port, "
+			    "reset, reject_with, icmp_type, source_port, and not_ before from, to, port, "
 			    "source_port, interface, out_interface, mac, icmp_type or protocol",
 			    key);
 		}
@@ -1124,6 +1143,13 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 		}
 	}
 	if (!check_exclusions(ctx, block, &rule)) {
+		rule_free(&rule);
+		return 0;
+	}
+	/* **An answer belongs to a reject** (10.998), and a reset is TCP's own. */
+	if (rule.reject_with && (rule.action != NCFG_FIREWALL_REJECT || rule.reset)) {
+		ncfg_diag(ctx, block->span, "rule `%s` answers with `%s`, which only a `reject` "
+		    "without `reset` can", rule.name, rule.reject_with);
 		rule_free(&rule);
 		return 0;
 	}

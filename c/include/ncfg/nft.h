@@ -558,7 +558,7 @@ int ncfg_nft_build_table_rule_dump(ncfg_buf_t *out, uint32_t seq, char *err, siz
  * written only where it is short of the family's length -- so a digest
  * recomputed from this agrees with the one netcfgd wrote.
  */
-typedef struct {
+typedef struct ncfg_nft_kernel_rule {
 	char     chain[NCFG_NFT_NAME_MAX];
 	char     name[NCFG_NFT_COMMENT_MAX + 1u];
 	char     digest[NCFG_NFT_DIGEST_HEX + 1u];
@@ -632,6 +632,8 @@ typedef struct {
 	char     source_port[16];
 	char     not_source_ports[NCFG_FIREWALL_NOT_MAX][16];
 	size_t   not_source_port_count;
+	/* A reject's answer where not the default, as its word (10.998). */
+	char     reject_with[24];
 } ncfg_nft_kernel_rule_t;
 
 /* "log" for a log rule (0330), else the action's word. */

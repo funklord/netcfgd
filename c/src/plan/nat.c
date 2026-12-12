@@ -186,6 +186,13 @@ static int add_text(char ***list, size_t *count, const char *text)
  * the order the builder expanded them in. A rule the decoder refused is not
  * restorable and is not in it. NULL on out of memory.
  */
+static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed);
+
+ncfg_firewall_t *ncfg_plan_firewall_installed(const ncfg_observed_firewall_t *observed)
+{
+	return observed ? installed(observed) : NULL;
+}
+
 static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 {
 	ncfg_firewall_t       *firewall = calloc(1u, sizeof(*firewall));
@@ -246,6 +253,11 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->translated = one->translated;
 			rule->reset = one->reset;
 			rule->over = one->over ? strdup(one->over) : NULL;
+			rule->reject_with = one->reject_with ? strdup(one->reject_with) : NULL;
+			if (one->reject_with && !rule->reject_with) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
 			if (!rule->name || (one->interface && !rule->interface) ||
 			    (one->over && !rule->over) ||
 			    (one->out_interface && !rule->out_interface)) {
@@ -264,6 +276,14 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->log = 1;
 		} else {
 			rule->action = action_of(one->action);
+			/* The answer is the verdict's row's: a logged rule's first row
+			 * is its log, which carries none (0332, 10.998). */
+			rule->reset = one->reset;
+			if (one->reject_with && !rule->reject_with &&
+			    !(rule->reject_with = strdup(one->reject_with))) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
 		}
 		if (one->port.has) {
 			size_t p;

@@ -1701,6 +1701,8 @@ typedef struct {
 	char         *source_port;
 	char        **not_source_ports;
 	size_t        not_source_port_count;
+	/* A reject's answer where not the default (10.998), NULL otherwise. */
+	char         *reject_with;
 } ncfg_observed_firewall_rule_t;
 
 /*

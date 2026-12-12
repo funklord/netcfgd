@@ -404,6 +404,8 @@ struct ncfg_firewall_rule_row {
 	/* Source ports and the ones excluded (10.997), "N" or "LOW-HIGH". */
 	QStringList source_ports;
 	QStringList not_source_ports;
+	/* A reject's answer (10.998), empty for port-unreachable. */
+	QString     reject_with;
 };
 
 /* One slot (0340), carried so a Save keeps it: the tab has no editor for

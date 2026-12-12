@@ -369,7 +369,8 @@ static int observed_slot_add(ncfg_observed_firewall_t *found, const ncfg_nft_ker
 	return out->chain && out->name && out->action && out->match;
 }
 
-static int observed_rule(const ncfg_nft_kernel_rule_t *one, ncfg_observed_firewall_rule_t *out)
+int ncfg_observe_firewall_rule(const ncfg_nft_kernel_rule_t *one,
+    ncfg_observed_firewall_rule_t *out)
 {
 	unsigned bit;
 
@@ -397,7 +398,8 @@ static int observed_rule(const ncfg_nft_kernel_rule_t *one, ncfg_observed_firewa
 	    (one->mac[0] && !(out->mac = observe_dup(one->mac))) ||
 	    (one->over[0] && !(out->over = observe_dup(one->over))) ||
 	    (one->port_range[0] && !(out->port_range = observe_dup(one->port_range))) ||
-	    (one->source_port[0] && !(out->source_port = observe_dup(one->source_port)))) {
+	    (one->source_port[0] && !(out->source_port = observe_dup(one->source_port))) ||
+	    (one->reject_with[0] && !(out->reject_with = observe_dup(one->reject_with)))) {
 		return 0;
 	}
 	if (one->has_hours) {
@@ -654,7 +656,7 @@ static int read_firewall(const ncfg_observe_kernel_t *kernel, const ncfg_netlink
 			}
 			found->rules = slot;
 			found->rule_count++;
-			if (!observed_rule(&one, &found->rules[found->rule_count - 1u])) {
+			if (!ncfg_observe_firewall_rule(&one, &found->rules[found->rule_count - 1u])) {
 				ncfg_observed_firewall_free(found);
 				ncfg_error_set(err, err_size, "out of memory recording the firewall");
 				return 0;

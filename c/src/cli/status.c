@@ -318,6 +318,9 @@ static void print_firewall(const ncfg_observed_t *observed)
 			if (rule->reset) {
 				ncfg_out_writef(" with a reset");
 			}
+			if (rule->reject_with) {
+				ncfg_out_writef(" with %s", rule->reject_with);
+			}
 			if (rule->icmp_type.has) {
 				ncfg_out_writef(" type %lld", (long long)rule->icmp_type.value);
 			}

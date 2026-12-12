@@ -7036,6 +7036,37 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.998 A reject may name its answer, and the undo copy keeps what it read {#firewall-reject-with}
+
+Status:  settled 2026-12-12
+Decides: firewall-reject-with
+
+The third of the holder's "complete, not cherrypicked" (10.996). 0332 gave a tcp
+reject its reset and rejected "a general `with`" because nobody had asked;
+the holder has now asked for all of it. `reject_with` takes the codes
+nftables' `icmpx` has, which are the ones that mean the same in both
+families: `host-unreachable`, `no-route`, `admin-prohibited`, and
+`port-unreachable`, the default, which is no key at all. Refused on anything
+but a `reject`, and beside `reset`. Family-only codes (`net-prohibited` and
+the like) would need a rule per family and an answer an operator cannot tell
+from these; refused by name.
+
+**The undo copy had never been tested, and was wrong.** What an nftables op's
+inverse restores is the installed firewall put back together
+(`ncfg_plan_firewall_installed`). A logged rule's first kernel row is its
+log, which carries no answer, and the copy took `reset` from that row: a
+failed apply over a logged `reject ... reset = true` would have put it back
+answering with ICMP. nft_test now builds a firewall using every key, reads
+it back, observes it, rebuilds it and holds the copy to matching the
+observation as the planner would; it fails with the old copy and passes
+with the answer taken from the verdict's row.
+
+Tests: lower_test (compiles, the default dropped, three refusals), the
+undo-copy test, tests/live/firewall.sh (`reject with icmpx admin-prohibited`,
+converged, another answer under the same identity planned back), and the
+window's firewall_load, which now carries every key 0332 to 10.998 added
+through a save -- reset and ICMP types had never been in it.
+
 ## 10.997 A rule may match the source port {#firewall-source-port}
 
 Status:  settled 2026-12-12

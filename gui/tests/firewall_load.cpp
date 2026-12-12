@@ -136,6 +136,26 @@ static QString dump(const ncfg_firewall_settings &settings)
 				rule.translated ? QStringLiteral("translated") : QString(), rule.over,
 				rule.log ? QStringLiteral("log") : QString() }
 			             .join(QLatin1Char('|'));
+			/* The keys added since, on a line of their own so the line
+			 * above reads as it always has (0332, 0333, 0345, 10.997,
+			 * 10.998). */
+			QStringList types;
+			for (int type : rule.icmp_types) {
+				types << QString::number(type);
+			}
+			QStringList not_types;
+			for (int type : rule.not_icmp_types) {
+				not_types << QString::number(type);
+			}
+			lines << QStringList { QStringLiteral("  "),
+				rule.reset ? QStringLiteral("reset") : QString(), rule.reject_with,
+				types.join(QLatin1Char(',')), rule.source_ports.join(QLatin1Char(',')),
+				rule.not_source_ports.join(QLatin1Char(',')), rule.not_from.join(QLatin1Char(',')),
+				rule.not_to.join(QLatin1Char(',')), rule.not_ports.join(QLatin1Char(',')),
+				rule.not_interfaces.join(QLatin1Char(',')),
+				rule.not_out_interfaces.join(QLatin1Char(',')), rule.not_mac.join(QLatin1Char(',')),
+				not_types.join(QLatin1Char(',')), rule.not_protocols.join(QLatin1Char(',')) }
+			             .join(QLatin1Char('|'));
 		}
 	}
 	return lines.join(QLatin1Char('\n'));
@@ -154,8 +174,11 @@ static const char every_key[] =
     "\t\tpolicy = \"drop\"\n"
     "\t\taccept \"established\" { state = [\"established\", \"related\"] }\n"
     "\t\taccept \"ssh\" { protocol = \"tcp\"; port = [22, 2222]; "
-    "from = [\"10.0.0.0/8\", \"fd00::/8\"]; interface = \"eth0\" }\n"
-    "\t\treject \"kids\" { mac = [\"@host_list:kids\", \"aa:bb:cc:*\"]; log = true }\n"
+    "from = [\"10.0.0.0/8\", \"fd00::/8\"]; interface = \"eth*\"; "
+    "not_from = [\"10.0.0.5\"]; not_port = [2223]; source_port = \"1024-65535\"; "
+    "not_source_port = 1900; not_interface = [\"eth9\"] }\n"
+    "\t\treject \"kids\" { mac = [\"@host_list:kids\", \"aa:bb:cc:*\"]; log = true; "
+    "reject_with = \"admin-prohibited\"; not_mac = [\"aa:bb:cc:dd:ee:ff\"] }\n"
     "\t\tdrop \"ssh-guard\" { protocol = \"tcp\"; port = 22; state = [\"new\"]; over = \"8/15m\" }\n"
     "\t}\n"
     "\tforward {\n"
@@ -163,11 +186,17 @@ static const char every_key[] =
     "\t\tslot \"quarantine\" { action = \"drop\"; match = \"from\" }\n"
     "\t\tslot \"guests\" { action = \"accept\"; match = \"to\"; timeout = \"1h\" }\n"
     "\t\tdrop \"guest-lan\" { interface = \"guest0\"; out_interface = \"lan0\"; "
-    "hours = \"22:00-07:00\"; days = [\"mon\", \"tue\"]; translated = true }\n"
+    "hours = \"22:00-07:00\"; days = [\"mon\", \"tue\"]; translated = true; "
+    "not_out_interface = [\"wg*\"]; not_to = [\"192.0.2.1\"] }\n"
     "\t\taccept \"out\" { out_interface = \"wan0\"; to = [\"192.0.2.0/24\"]; "
     "protocol = \"tcp\"; port = \"8000-8010\" }\n"
     "\t}\n"
-    "\toutput { policy = \"accept\" }\n"
+    "\toutput {\n"
+    "\t\tpolicy = \"accept\"\n"
+    "\t\taccept \"ping\" { protocol = \"icmp\"; icmp_type = 8; not_icmp_type = 0 }\n"
+    "\t\treject \"ident\" { protocol = \"tcp\"; port = 113; reset = true }\n"
+    "\t\tdrop \"odd\" { not_protocol = [\"tcp\", \"udp\"] }\n"
+    "\t}\n"
     "}\n";
 
 int main(int argc, char **argv)
@@ -206,12 +235,12 @@ int main(int argc, char **argv)
 	              QString::number(loaded.input.rules.size()),
 	              QString::number(loaded.forward.rules.size()),
 	              QString::number(loaded.output.rules.size())),
-	    QStringLiteral("1 drop drop accept 4/2/1"), "  every chain, its policy and its rules");
+	    QStringLiteral("1 drop drop accept 4/2/4"), "  every chain, its policy and its rules");
 	/* 0341: the preset's rule is in its chain, under its preset's name, and
 	 * a Save writes the list and leaves the rule to the preset. */
 	check(QStringLiteral("%1 %2")
 	          .arg(loaded.presets.join(QLatin1Char(',')),
-	              loaded.output.rules.isEmpty() ? QString() : loaded.output.rules.at(0).name),
+	              loaded.output.rules.isEmpty() ? QString() : loaded.output.rules.last().name),
 	    QStringLiteral("mail mail/smtp"), "  and the preset it uses, with its rule");
 	/* The counts the check above asserts. This read `== 3` from before the
 	 * SSH guard was the fourth input rule (10.885), so every check below was
@@ -222,8 +251,18 @@ int main(int argc, char **argv)
 		          .arg(ssh.name, ssh.action, ssh.protocol)
 		          .arg(ssh.ports.size() == 2 ? ssh.ports[1] : -1)
 		          .arg(ssh.from.join(QLatin1Char(',')), ssh.interface),
-		    QStringLiteral("ssh accept tcp:2222 10.0.0.0/8,fd00::/8 eth0"),
-		    "  a rule's ports, sources and interface");
+		    QStringLiteral("ssh accept tcp:2222 10.0.0.0/8,fd00::/8 eth*"),
+		    "  a rule's ports, sources and interface pattern");
+		/* 0345 and 10.997: a Save that did not read them would widen it. */
+		check(QStringLiteral("%1 %2 %3 %4 %5")
+		          .arg(ssh.not_from.join(QLatin1Char(',')), ssh.not_ports.join(QLatin1Char(',')),
+		              ssh.source_ports.join(QLatin1Char(',')),
+		              ssh.not_source_ports.join(QLatin1Char(',')),
+		              ssh.not_interfaces.join(QLatin1Char(','))),
+		    QStringLiteral("10.0.0.5 2223 1024-65535 1900 eth9"),
+		    "  and what it excludes, and its source ports");
+		check(loaded.input.rules.at(2).reject_with, QStringLiteral("admin-prohibited"),
+		    "  and a reject's answer (10.998)");
 		check(loaded.input.rules.at(0).states.join(QLatin1Char(',')),
 		    QStringLiteral("established,related"), "  its states");
 		/* The list by name, not the addresses it stood for: a save would

@@ -1369,6 +1369,10 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	if (rule->reset) {
 		ncfg_buf_add_text(out, "reset\n");
 	}
+	/* Only where set (10.998). */
+	if (rule->reject_with) {
+		ncfg_buf_addf(out, "reject_with %s\n", rule->reject_with);
+	}
 	for (at = 0; at < rule->mac_count; at++) {
 		ncfg_buf_addf(out, "mac %s\n", rule->mac[at]);
 	}
@@ -2032,7 +2036,11 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		put_be32(&data, NFTA_REJECT_TYPE, NFT_REJECT_TCP_RST);
 		put_expression(&expressions, "reject", &data);
 	} else if (rule->action == NCFG_FIREWALL_REJECT) {
-		const uint8_t code = NFT_REJECT_ICMPX_PORT_UNREACH;
+		/* `reject with icmpx type WORD` (10.998), port-unreachable where the
+		 * rule names none. */
+		const int     named = rule->reject_with ? ncfg_firewall_reject_code(rule->reject_with)
+		                                        : -1;
+		const uint8_t code = named >= 0 ? (uint8_t)named : NFT_REJECT_ICMPX_PORT_UNREACH;
 
 		put_be32(&data, NFTA_REJECT_TYPE, NFT_REJECT_ICMPX_UNREACH);
 		ncfg_wire_attr_put(&data, NFTA_REJECT_ICMP_CODE, &code, 1u);
@@ -5256,6 +5264,28 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 				return 0;
 			}
 			out->reset = type == NFT_REJECT_TCP_RST;
+			/* The answer's code (10.998), kept where it is not the
+			 * default. */
+			if (type == NFT_REJECT_ICMPX_UNREACH) {
+				const uint8_t *code = NULL;
+				size_t         code_length = 0;
+				ncfg_wire_attr_t found;
+
+				if (ncfg_wire_attrs_find(&data, NFTA_REJECT_ICMP_CODE, &found, NULL, 0) ==
+				        NCFG_WIRE_OK && found.length >= 1u) {
+					code = found.value;
+					code_length = found.length;
+				}
+				if (code && code_length >= 1u && code[0] != NFT_REJECT_ICMPX_PORT_UNREACH) {
+					if (!ncfg_firewall_reject_word(code[0])) {
+						ncfg_error_set(err, err_size, "rule `%s` rejects with a code netcfgd "
+						    "does not write", out->name);
+						return 0;
+					}
+					(void)snprintf(out->reject_with, sizeof(out->reject_with), "%s",
+					    ncfg_firewall_reject_word(code[0]));
+				}
+			}
 			out->action = NCFG_FIREWALL_REJECT;
 			verdict = 1;
 		} else if (strcmp(name, "limit") == 0) {
@@ -5847,6 +5877,7 @@ static int same_exclusions(const ncfg_nft_kernel_rule_t *expected,
 	        expected->not_source_port_count, observed->not_source_ports,
 	        observed->not_source_port_count) ||
 	    !same_text(expected->source_port, observed->source_port) ||
+	    !same_text(expected->reject_with, observed->reject_with) ||
 	    expected->not_icmp_type_count != observed->not_icmp_type_count ||
 	    expected->not_protocol_count != observed->not_protocol_count) {
 		return 0;

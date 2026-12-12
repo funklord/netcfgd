@@ -859,6 +859,14 @@ int ncfg_observe_augment_host(ncfg_observed_t *observed, const ncfg_observe_root
 int ncfg_observe_netfilter_from(const ncfg_observe_kernel_t *kernel, ncfg_observed_t *observed,
     char *err, size_t err_size);
 
+/* One kernel rule of the firewall as the observation holds it, words for
+ * enums: what the pass above does for each rule it reads, public so a test
+ * can observe a transaction netcfgd built. 0 on out of memory, `out` then
+ * partly filled for its owner to free. */
+struct ncfg_nft_kernel_rule;
+int ncfg_observe_firewall_rule(const struct ncfg_nft_kernel_rule *one,
+    ncfg_observed_firewall_rule_t *out);
+
 /* ------------------------------------------------------------------------ *
  * Which driver offloads each interface has on
  * ------------------------------------------------------------------------ */

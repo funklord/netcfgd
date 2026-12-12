@@ -2966,7 +2966,19 @@ typedef struct {
 	size_t   source_port_count;
 	char   **not_source_ports;
 	size_t   not_source_port_count;
+	/*
+	 * What a `reject` answers with, where it is not ICMP port-unreachable
+	 * (10.998): `host-unreachable`, `no-route` or `admin-prohibited`, the
+	 * codes nftables' `icmpx` has for both families. NULL for the default,
+	 * and omitted then.
+	 */
+	char    *reject_with;
 } ncfg_firewall_rule_t;
+
+/* The word for an ICMPX code a reject may answer with (10.998), or NULL; and
+ * the code for a word, or -1. Port-unreachable, the default, is a word too. */
+const char *ncfg_firewall_reject_word(int code);
+int         ncfg_firewall_reject_code(const char *word);
 
 /* At most this many entries in each of a rule's exclusion lists (0345): each
  * is a test in every kernel rule the rule becomes, and the reader holds them

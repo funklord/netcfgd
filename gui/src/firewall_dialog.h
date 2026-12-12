@@ -115,6 +115,7 @@ private:
 	/* 10.997 */
 	QLineEdit *source_ports;
 	QLineEdit *not_source_ports;
+	QComboBox *reject_with;
 	QLabel      *note;
 	QPushButton *save_button;
 };
