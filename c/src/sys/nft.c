@@ -1408,6 +1408,13 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	for (at = 0; at < rule->not_protocol_count; at++) {
 		ncfg_buf_addf(out, "not_protocol %s\n", rule->not_protocols[at]);
 	}
+	/* 10.999, only where set. */
+	for (at = 0; at < rule->tcp_flag_count; at++) {
+		ncfg_buf_addf(out, "tcp_flag %s\n", rule->tcp_flags[at]);
+	}
+	for (at = 0; at < rule->not_tcp_flag_count; at++) {
+		ncfg_buf_addf(out, "not_tcp_flag %s\n", rule->not_tcp_flags[at]);
+	}
 	/* 10.997, only where set. */
 	for (at = 0; at < rule->source_port_count; at++) {
 		ncfg_buf_addf(out, "source_port %s\n", rule->source_ports[at]);
@@ -1828,6 +1835,23 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 	for (at = 0; at < rule->not_port_count; at++) {
 		put_payload(&expressions, NFT_PAYLOAD_TRANSPORT_HEADER, 2u, 2u);
 		put_port_text(&expressions, rule->not_ports[at], 1);
+	}
+	/* TCP flags (10.999): byte 13 of the header, masked to the flags named,
+	 * equal to the ones that must be set -- `tcp flags & (syn | ack) == syn`. */
+	if (rule->tcp_flag_count || rule->not_tcp_flag_count) {
+		uint8_t mask = 0;
+		uint8_t set = 0;
+
+		for (at = 0; at < rule->tcp_flag_count; at++) {
+			set = (uint8_t)(set | ncfg_firewall_tcp_flag_bit(rule->tcp_flags[at]));
+		}
+		mask = set;
+		for (at = 0; at < rule->not_tcp_flag_count; at++) {
+			mask = (uint8_t)(mask | ncfg_firewall_tcp_flag_bit(rule->not_tcp_flags[at]));
+		}
+		put_payload(&expressions, NFT_PAYLOAD_TRANSPORT_HEADER, 13u, 1u);
+		put_mask(&expressions, &mask, 1u);
+		put_cmp(&expressions, NFT_CMP_EQ, &set, 1u);
 	}
 	/* The source port (10.997): the transport header's first two bytes,
 	 * one per kernel rule, and the ones excluded. */
@@ -4423,6 +4447,15 @@ static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
 			out->port = ntohs(port);
 			return 1;
 		}
+		/* TCP flags (10.999): byte 13, masked, once. */
+		if (reading->base == NFT_PAYLOAD_TRANSPORT_HEADER && reading->offset == 13u &&
+		    reading->length == 1u && length == 1u && reading->mask_length == 1u &&
+		    !out->has_tcp_flags && (value[0] & ~reading->mask[0]) == 0u) {
+			out->has_tcp_flags = 1;
+			out->tcp_flags_mask = reading->mask[0];
+			out->tcp_flags_set = value[0];
+			return 1;
+		}
 		/* The source port (10.997), the transport header's first two bytes. */
 		if (reading->base == NFT_PAYLOAD_TRANSPORT_HEADER && reading->offset == 0u &&
 		    reading->length == 2u && length == 2u && reading->mask_length == 0u &&
@@ -5822,6 +5855,47 @@ static int same_text(const char *one, const char *other)
 	return strcmp(one ? one : "", other ? other : "") == 0;
 }
 
+void ncfg_nft_tcp_flags_text(const ncfg_nft_kernel_rule_t *rule, int clear, char *out,
+    size_t out_size)
+{
+	size_t   used = 0;
+	unsigned at;
+
+	if (out_size) {
+		out[0] = '\0';
+	}
+	if (!rule->has_tcp_flags) {
+		return;
+	}
+	for (at = 0; at < 8u; at++) {
+		const unsigned bit = 1u << at;
+		const int      want = clear ? (rule->tcp_flags_mask & bit) && !(rule->tcp_flags_set & bit)
+		                            : (rule->tcp_flags_set & bit) != 0u;
+		int            wrote;
+
+		if (!want || used >= out_size) {
+			continue;
+		}
+		wrote = snprintf(out + used, out_size - used, "%s%s", used ? "," : "",
+		    ncfg_firewall_tcp_flag_word(at));
+		if (wrote > 0) {
+			used += (size_t)wrote;
+		}
+	}
+}
+
+/* TCP flags as text on both sides (10.999). */
+static int same_tcp_flags(const ncfg_nft_kernel_rule_t *expected,
+    const ncfg_observed_firewall_rule_t *observed)
+{
+	char set[64];
+	char clear[64];
+
+	ncfg_nft_tcp_flags_text(expected, 0, set, sizeof(set));
+	ncfg_nft_tcp_flags_text(expected, 1, clear, sizeof(clear));
+	return same_text(set, observed->tcp_flags) && same_text(clear, observed->not_tcp_flags);
+}
+
 /* A fixed exclusion list against an observed one, entry by entry. */
 static int same_strided(const char *base, size_t stride, size_t count, char *const *list,
     size_t list_count)
@@ -5878,6 +5952,7 @@ static int same_exclusions(const ncfg_nft_kernel_rule_t *expected,
 	        observed->not_source_port_count) ||
 	    !same_text(expected->source_port, observed->source_port) ||
 	    !same_text(expected->reject_with, observed->reject_with) ||
+	    !same_tcp_flags(expected, observed) ||
 	    expected->not_icmp_type_count != observed->not_icmp_type_count ||
 	    expected->not_protocol_count != observed->not_protocol_count) {
 		return 0;

@@ -5190,6 +5190,34 @@ static void firewall_reject_with_cases(void)
 	    "not an answer a reject gives", "an answer nftables has no code for is refused");
 }
 
+/* TCP flags set and clear (10.999). */
+static void firewall_tcp_flag_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tdrop \"not-syn\" { protocol = \"tcp\"; state = \"new\"; not_tcp_flags = \"syn\" }\n"
+	    "\t\tdrop \"xmas\" { protocol = \"tcp\"; tcp_flags = [\"urg\", \"fin\", \"psh\"] }\n"
+	    "\t}\n}\n",
+	    "TCP flags compile, and render back");
+	check(document && document->firewall && document->firewall->input.rule_count == 2u &&
+	        document->firewall->input.rules[1].tcp_flag_count == 3u &&
+	        strcmp(document->firewall->input.rules[1].tcp_flags[0], "fin") == 0 &&
+	        strcmp(document->firewall->input.rules[1].tcp_flags[2], "urg") == 0,
+	    "  kept in the header's order");
+	ncfg_document_free(document);
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { protocol = \"udp\"; tcp_flags = \"syn\" }\n\t}\n}\n",
+	    "without `protocol", "TCP flags on udp are refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { protocol = \"tcp\"; tcp_flags = \"syn\"; not_tcp_flags = \"syn\" }\n"
+	    "\t}\n}\n",
+	    "both set and clear", "a flag both set and clear is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { protocol = \"tcp\"; tcp_flags = \"syx\" }\n\t}\n}\n",
+	    "not a TCP flag", "a word that is no flag is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5242,6 +5270,7 @@ int main(void)
 	firewall_exclusion_cases();
 	firewall_source_port_cases();
 	firewall_reject_with_cases();
+	firewall_tcp_flag_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

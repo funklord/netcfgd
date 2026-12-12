@@ -2973,12 +2973,27 @@ typedef struct {
 	 * and omitted then.
 	 */
 	char    *reject_with;
+	/*
+	 * TCP flags (10.999): those that must be set, and those that must be
+	 * clear -- the rest not looked at -- as their words, `fin` to `cwr`, in
+	 * the header's order. One test, `tcp flags & (both) == (set)`. Both
+	 * omitted when empty.
+	 */
+	char   **tcp_flags;
+	size_t   tcp_flag_count;
+	char   **not_tcp_flags;
+	size_t   not_tcp_flag_count;
 } ncfg_firewall_rule_t;
 
 /* The word for an ICMPX code a reject may answer with (10.998), or NULL; and
  * the code for a word, or -1. Port-unreachable, the default, is a word too. */
 const char *ncfg_firewall_reject_word(int code);
 int         ncfg_firewall_reject_code(const char *word);
+
+/* A TCP flag's bit for its word, `fin` 0x01 to `cwr` 0x80, or 0; and the word
+ * for bit `index`, 0 to 7, or NULL (10.999). */
+unsigned    ncfg_firewall_tcp_flag_bit(const char *word);
+const char *ncfg_firewall_tcp_flag_word(unsigned index);
 
 /* At most this many entries in each of a rule's exclusion lists (0345): each
  * is a test in every kernel rule the rule becomes, and the reader holds them

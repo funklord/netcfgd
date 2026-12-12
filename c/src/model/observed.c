@@ -1475,7 +1475,11 @@ static const ncfg_field_t observed_firewall_rule_fields[] = {
 	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_source_ports),
 	    .count_offset = offsetof(ncfg_observed_firewall_rule_t, not_source_port_count) },
 	{ .name = "reject_with", .kind = NCFG_F_STR,
-	    .offset = offsetof(ncfg_observed_firewall_rule_t, reject_with) }
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, reject_with) },
+	{ .name = "tcp_flags", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, tcp_flags) },
+	{ .name = "not_tcp_flags", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, not_tcp_flags) }
 };
 static const ncfg_type_t observed_firewall_rule_type =
     TYPE("observed firewall rule", observed_firewall_rule_fields);

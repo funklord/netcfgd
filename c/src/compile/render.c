@@ -1578,6 +1578,8 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	if (rule->reset) {
 		ncfg_buf_add_text(body, "\t\t\treset = true\n");
 	}
+	render_words(body, "tcp_flags", rule->tcp_flags, rule->tcp_flag_count);
+	render_words(body, "not_tcp_flags", rule->not_tcp_flags, rule->not_tcp_flag_count);
 	if (rule->reject_with) {
 		ncfg_buf_add_text(body, "\t\t\treject_with = ");
 		ncfg_render_quote(body, rule->reject_with);

@@ -496,6 +496,34 @@ nft replace rule inet netcfgd input handle "$handle" ip daddr 127.0.0.0/8 counte
 check "an exclusion removed under the same identity is planned back" \
 	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
 
+# TCP flags (10.999): a new connection that is not a SYN, and the Christmas tree.
+write_etc <<'CONF'
+firewall {
+	input {
+		policy = "accept"
+		drop "not-syn" { protocol = "tcp"; state = "new"; not_tcp_flags = "syn" }
+		drop "xmas" { protocol = "tcp"; tcp_flags = ["fin", "psh", "urg"]; not_tcp_flags = "syn" }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "TCP flags are applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "a new connection that is not a SYN" \
+	'tcp flags ! syn ct state new counter drop comment "name=not-syn'
+has "and flags that must be set beside one that must be clear" \
+	'tcp flags & (fin | syn | psh | urg) == fin | psh | urg counter drop comment "name=xmas'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with them" "$(cat "$work/plan")" "nothing to do"
+handle=$(nft -a list chain inet netcfgd input | sed -n 's/.*name=xmas.*# handle \([0-9]*\).*/\1/p')
+comment=$(nft list chain inet netcfgd input | sed -n 's/.*comment "\(name=xmas[^"]*\)".*/\1/p')
+nft replace rule inet netcfgd input handle "$handle" tcp flags \& \(fin \| syn \| psh\) == fin \| psh counter drop comment "\"$comment\""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "other flags under the same identity are planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+
 # What a reject answers with (10.998).
 write_etc <<'CONF'
 firewall {

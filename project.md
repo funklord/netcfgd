@@ -7036,6 +7036,31 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.999 A rule may match TCP flags {#firewall-tcp-flags}
+
+Status:  settled 2026-12-12
+Decides: firewall-tcp-flags
+
+The fourth of the holder's "complete, not cherrypicked" (10.996): 10.895 lists
+TCP flags as absent. `tcp_flags` names the flags that must be set and
+`not_tcp_flags` those that must be clear, on a tcp rule; the rest are not
+looked at. That is nftables' one test, `tcp flags & (named) == (set)`, so the
+two lists are one mask and one value, and any test nftables writes on the
+flags byte can be said: `not_tcp_flags = "syn"` beside `state = "new"` is a
+new connection that is no SYN (nft prints `tcp flags ! syn`), and `tcp_flags
+= ["fin", "psh", "urg"]; not_tcp_flags = "syn"` the Christmas-tree probe. Words
+as nft spells them, kept in the header's order. Refused: a flag in both
+lists, a word that is none, a rule that is not tcp's.
+
+The `not_` form follows 0345's naming, though here it is part of one mask
+rather than a list of `!=` tests: what the operator writes is the same
+either way -- the flags the packet must not have.
+
+Tests: lower_test (order kept, three refusals), the undo-copy test with flags
+on a logged reject, tests/live/firewall.sh (both rules as nft prints them,
+converged, other flags under the same identity planned back -- which fails
+with the flags' comparison removed), firewall_load.
+
 ## 10.998 A reject may name its answer, and the undo copy keeps what it read {#firewall-reject-with}
 
 Status:  settled 2026-12-12

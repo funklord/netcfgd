@@ -1480,6 +1480,8 @@ static void the_undo_copy_restores_what_it_read(void)
 	char                    *mac[] = { (char *)"aa:bb:cc:*" };
 	char                    *protocols[] = { (char *)"udp" };
 	char                    *ranges[] = { (char *)"6000-6010" };
+	char                    *syn[] = { (char *)"syn" };
+	char                    *ack_rst[] = { (char *)"rst", (char *)"ack" };
 	int64_t                  types[] = { 5 };
 	int64_t                  dports[] = { 22 };
 	ncfg_firewall_rule_t     rules[5];
@@ -1513,6 +1515,10 @@ static void the_undo_copy_restores_what_it_read(void)
 	rules[0].interface = (char *)"eth*";
 	rules[0].not_interfaces = ifs;
 	rules[0].not_interface_count = 2u;
+	rules[0].tcp_flags = syn;
+	rules[0].tcp_flag_count = 1u;
+	rules[0].not_tcp_flags = ack_rst;
+	rules[0].not_tcp_flag_count = 2u;
 	rules[1].name = (char *)"answers";
 	rules[1].action = NCFG_FIREWALL_REJECT;
 	rules[1].protocol = NCFG_FIREWALL_PROTO_UDP;

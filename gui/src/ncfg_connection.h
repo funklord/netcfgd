@@ -406,6 +406,9 @@ struct ncfg_firewall_rule_row {
 	QStringList not_source_ports;
 	/* A reject's answer (10.998), empty for port-unreachable. */
 	QString     reject_with;
+	/* TCP flags that must be set, and clear (10.999). */
+	QStringList tcp_flags;
+	QStringList not_tcp_flags;
 };
 
 /* One slot (0340), carried so a Save keeps it: the tab has no editor for

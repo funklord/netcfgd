@@ -188,6 +188,26 @@ static int add_text(char ***list, size_t *count, const char *text)
  */
 static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed);
 
+/* "a,b,c" into a list of its words; NULL is none. 0 on out of memory. */
+static int split_words(const char *text, char ***list, size_t *count)
+{
+	const char *at = text;
+
+	while (at && *at) {
+		const char *comma = strchr(at, ',');
+		const size_t length = comma ? (size_t)(comma - at) : strlen(at);
+		char        *one = strndup(at, length);
+		int          ok = one && add_text(list, count, one);
+
+		free(one);
+		if (!ok) {
+			return 0;
+		}
+		at = comma ? comma + 1 : NULL;
+	}
+	return 1;
+}
+
 ncfg_firewall_t *ncfg_plan_firewall_installed(const ncfg_observed_firewall_t *observed)
 {
 	return observed ? installed(observed) : NULL;
@@ -254,6 +274,13 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->reset = one->reset;
 			rule->over = one->over ? strdup(one->over) : NULL;
 			rule->reject_with = one->reject_with ? strdup(one->reject_with) : NULL;
+			/* TCP flags as words, back into lists (10.999). */
+			if (!split_words(one->tcp_flags, &rule->tcp_flags, &rule->tcp_flag_count) ||
+			    !split_words(one->not_tcp_flags, &rule->not_tcp_flags,
+			        &rule->not_tcp_flag_count)) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
 			if (one->reject_with && !rule->reject_with) {
 				ncfg_firewall_free(firewall);
 				return NULL;

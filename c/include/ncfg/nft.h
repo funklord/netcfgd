@@ -634,7 +634,16 @@ typedef struct ncfg_nft_kernel_rule {
 	size_t   not_source_port_count;
 	/* A reject's answer where not the default, as its word (10.998). */
 	char     reject_with[24];
+	/* TCP flags (10.999): the bits looked at, and of those the ones set. */
+	int      has_tcp_flags;
+	uint8_t  tcp_flags_mask;
+	uint8_t  tcp_flags_set;
 } ncfg_nft_kernel_rule_t;
+
+/* A kernel rule's TCP flags as the observation's words, "syn,ack" for the set
+ * ones (`clear` 0) or the clear ones (`clear` 1); "" for none (10.999). */
+void ncfg_nft_tcp_flags_text(const ncfg_nft_kernel_rule_t *rule, int clear, char *out,
+    size_t out_size);
 
 /* "log" for a log rule (0330), else the action's word. */
 const char *ncfg_nft_kernel_rule_action_word(const ncfg_nft_kernel_rule_t *rule);

@@ -1703,6 +1703,10 @@ typedef struct {
 	size_t        not_source_port_count;
 	/* A reject's answer where not the default (10.998), NULL otherwise. */
 	char         *reject_with;
+	/* TCP flags that must be set and that must be clear, "syn,ack", each
+	 * NULL where none (10.999). */
+	char         *tcp_flags;
+	char         *not_tcp_flags;
 } ncfg_observed_firewall_rule_t;
 
 /*

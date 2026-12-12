@@ -2996,7 +2996,14 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	    .count_offset = offsetof(ncfg_firewall_rule_t, not_source_port_count) },
 	/* Absent for the default answer (10.998). */
 	{ .name = "reject_with", .kind = NCFG_F_STR,
-	    .offset = offsetof(ncfg_firewall_rule_t, reject_with) }
+	    .offset = offsetof(ncfg_firewall_rule_t, reject_with) },
+	/* Both absent when empty (10.999). */
+	{ .name = "tcp_flags", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, tcp_flags),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, tcp_flag_count) },
+	{ .name = "not_tcp_flags", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, not_tcp_flags),
+	    .count_offset = offsetof(ncfg_firewall_rule_t, not_tcp_flag_count) }
 };
 static const ncfg_type_t firewall_rule_type = TYPE("firewall rule", firewall_rule_fields);
 
@@ -3239,6 +3246,27 @@ int ncfg_firewall_reject_code(const char *word)
 		}
 	}
 	return -1;
+}
+
+/* The TCP header's flags, low bit first, as nft names them (10.999). */
+static const char *const tcp_flag_words[] = { "fin", "syn", "rst", "psh", "ack", "urg", "ecn",
+	"cwr" };
+
+unsigned ncfg_firewall_tcp_flag_bit(const char *word)
+{
+	unsigned at;
+
+	for (at = 0; word && at < 8u; at++) {
+		if (strcmp(tcp_flag_words[at], word) == 0) {
+			return 1u << at;
+		}
+	}
+	return 0;
+}
+
+const char *ncfg_firewall_tcp_flag_word(unsigned index)
+{
+	return index < 8u ? tcp_flag_words[index] : NULL;
 }
 
 void ncfg_firewall_free(ncfg_firewall_t *firewall)

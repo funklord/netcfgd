@@ -154,7 +154,8 @@ static QString dump(const ncfg_firewall_settings &settings)
 				rule.not_to.join(QLatin1Char(',')), rule.not_ports.join(QLatin1Char(',')),
 				rule.not_interfaces.join(QLatin1Char(',')),
 				rule.not_out_interfaces.join(QLatin1Char(',')), rule.not_mac.join(QLatin1Char(',')),
-				not_types.join(QLatin1Char(',')), rule.not_protocols.join(QLatin1Char(',')) }
+				not_types.join(QLatin1Char(',')), rule.not_protocols.join(QLatin1Char(',')),
+				rule.tcp_flags.join(QLatin1Char(',')), rule.not_tcp_flags.join(QLatin1Char(',')) }
 			             .join(QLatin1Char('|'));
 		}
 	}
@@ -179,7 +180,8 @@ static const char every_key[] =
     "not_source_port = 1900; not_interface = [\"eth9\"] }\n"
     "\t\treject \"kids\" { mac = [\"@host_list:kids\", \"aa:bb:cc:*\"]; log = true; "
     "reject_with = \"admin-prohibited\"; not_mac = [\"aa:bb:cc:dd:ee:ff\"] }\n"
-    "\t\tdrop \"ssh-guard\" { protocol = \"tcp\"; port = 22; state = [\"new\"]; over = \"8/15m\" }\n"
+    "\t\tdrop \"ssh-guard\" { protocol = \"tcp\"; port = 22; state = [\"new\"]; over = \"8/15m\"; "
+    "tcp_flags = [\"syn\"]; not_tcp_flags = [\"ack\", \"rst\"] }\n"
     "\t}\n"
     "\tforward {\n"
     "\t\tpolicy = \"drop\"\n"
@@ -263,6 +265,9 @@ int main(int argc, char **argv)
 		    "  and what it excludes, and its source ports");
 		check(loaded.input.rules.at(2).reject_with, QStringLiteral("admin-prohibited"),
 		    "  and a reject's answer (10.998)");
+		check(loaded.input.rules.at(3).tcp_flags.join(QLatin1Char(',')) + QLatin1Char('/') +
+		          loaded.input.rules.at(3).not_tcp_flags.join(QLatin1Char(',')),
+		    QStringLiteral("syn/rst,ack"), "  and the TCP flags set and clear (10.999)");
 		check(loaded.input.rules.at(0).states.join(QLatin1Char(',')),
 		    QStringLiteral("established,related"), "  its states");
 		/* The list by name, not the addresses it stood for: a save would

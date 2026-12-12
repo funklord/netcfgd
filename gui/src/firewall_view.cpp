@@ -65,6 +65,13 @@ QString matches(const ncfg_firewall_rule_row &rule)
 	if (!rule.stations.isEmpty()) {
 		parts << QStringLiteral("mac %1").arg(rule.stations.join(QLatin1Char(',')));
 	}
+	if (!rule.tcp_flags.isEmpty() || !rule.not_tcp_flags.isEmpty()) {
+		QStringList flags = rule.tcp_flags;
+		for (const QString &flag : rule.not_tcp_flags) {
+			flags << QStringLiteral("!") + flag;
+		}
+		parts << QStringLiteral("flags %1").arg(flags.join(QLatin1Char(',')));
+	}
 	if (!rule.source_ports.isEmpty()) {
 		parts << QStringLiteral("source port %1").arg(rule.source_ports.join(QLatin1Char(',')));
 	}

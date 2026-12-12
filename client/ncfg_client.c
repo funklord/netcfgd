@@ -3330,6 +3330,8 @@ static void firewall_chain_free(ncfg_firewall_chain_entry_t *chain)
 		free(rule->source_ports);
 		free(rule->not_source_ports);
 		free(rule->reject_with);
+		free(rule->tcp_flags);
+		free(rule->not_tcp_flags);
 	}
 	free(chain->rules);
 	free(chain->policy);
@@ -3527,7 +3529,9 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 		rule->not_source_ports =
 		    join_strings(doc, ncfg_json_member(doc, entry, "not_source_ports"));
 		rule->reject_with = member_text(doc, entry, "reject_with");
-		if (!rule->reject_with) {
+		rule->tcp_flags = join_strings(doc, ncfg_json_member(doc, entry, "tcp_flags"));
+		rule->not_tcp_flags = join_strings(doc, ncfg_json_member(doc, entry, "not_tcp_flags"));
+		if (!rule->reject_with || !rule->tcp_flags || !rule->not_tcp_flags) {
 			return 0;
 		}
 		if (!rule->not_from || !rule->not_to || !rule->not_ports || !rule->not_interfaces ||

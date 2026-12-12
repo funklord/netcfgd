@@ -402,6 +402,18 @@ int ncfg_observe_firewall_rule(const ncfg_nft_kernel_rule_t *one,
 	    (one->reject_with[0] && !(out->reject_with = observe_dup(one->reject_with)))) {
 		return 0;
 	}
+	if (one->has_tcp_flags) {
+		char flags[64];
+
+		ncfg_nft_tcp_flags_text(one, 0, flags, sizeof(flags));
+		if (flags[0] && !(out->tcp_flags = observe_dup(flags))) {
+			return 0;
+		}
+		ncfg_nft_tcp_flags_text(one, 1, flags, sizeof(flags));
+		if (flags[0] && !(out->not_tcp_flags = observe_dup(flags))) {
+			return 0;
+		}
+	}
 	if (one->has_hours) {
 		char text[NCFG_NFT_TIME_TEXT];
 

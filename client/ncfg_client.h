@@ -1348,6 +1348,9 @@ typedef struct {
 	char *not_source_ports;
 	/* What a reject answers with where not the default (10.998), or "". */
 	char *reject_with;
+	/* TCP flags set and clear (10.999), ", "-joined words. */
+	char *tcp_flags;
+	char *not_tcp_flags;
 } ncfg_firewall_entry_t;
 
 /* One slot (0340): a set the chain opens for live updates. `timeout` is

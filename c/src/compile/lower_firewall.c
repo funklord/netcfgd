@@ -77,6 +77,8 @@ static void rule_free(ncfg_firewall_rule_t *rule)
 	ncfg_strings_free(rule->source_ports, rule->source_port_count);
 	ncfg_strings_free(rule->not_source_ports, rule->not_source_port_count);
 	free(rule->reject_with);
+	ncfg_strings_free(rule->tcp_flags, rule->tcp_flag_count);
+	ncfg_strings_free(rule->not_tcp_flags, rule->not_tcp_flag_count);
 	memset(rule, 0, sizeof(*rule));
 }
 
@@ -865,6 +867,42 @@ static void rule_not_macs(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *as
 	ncfg_words_free(&words);
 }
 
+/* `tcp_flags` and `not_tcp_flags`: flag words, kept in the header's order
+ * whatever order they were written in, since the test is one mask (10.999). */
+static void rule_tcp_flags(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
+    char ***list, size_t *count)
+{
+	ncfg_words_t words;
+	unsigned     bits = 0;
+	unsigned     at;
+	size_t       i;
+
+	memset(&words, 0, sizeof(words));
+	if (!ncfg_as_words(ctx, assignment->value, &words)) {
+		ncfg_words_free(&words);
+		return;
+	}
+	for (i = 0; i < words.count; i++) {
+		const unsigned bit = ncfg_firewall_tcp_flag_bit(words.at[i].text);
+
+		if (!bit) {
+			ncfg_diag(ctx, words.at[i].span, "`%s` is not a TCP flag: one of fin, syn, rst, "
+			    "psh, ack, urg, ecn, cwr", words.at[i].text);
+			continue;
+		}
+		bits |= bit;
+	}
+	ncfg_words_free(&words);
+	ncfg_strings_free(*list, *count);
+	*list = NULL;
+	*count = 0;
+	for (at = 0; at < 8u; at++) {
+		if (bits & (1u << at)) {
+			(void)ncfg_push_string(ctx, list, count, ncfg_firewall_tcp_flag_word(at));
+		}
+	}
+}
+
 /* `not_protocol`: the words `protocol` takes, `any` excepted. */
 static void rule_not_protocols(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
     ncfg_firewall_rule_t *rule)
@@ -937,6 +975,26 @@ static int check_exclusions(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block
 		ncfg_diag(ctx, block->span, "rule `%s` excludes ports with no protocol that has them: "
 		    "add `protocol = \"tcp\"`, `\"udp\"` or `\"sctp\"`", rule->name);
 		return 0;
+	}
+	if ((rule->tcp_flag_count || rule->not_tcp_flag_count) &&
+	    rule->protocol != NCFG_FIREWALL_PROTO_TCP) {
+		ncfg_diag(ctx, block->span, "rule `%s` matches TCP flags without `protocol = "
+		    "\"tcp\"`", rule->name);
+		return 0;
+	}
+	{
+		size_t a;
+		size_t b;
+
+		for (a = 0; a < rule->tcp_flag_count; a++) {
+			for (b = 0; b < rule->not_tcp_flag_count; b++) {
+				if (strcmp(rule->tcp_flags[a], rule->not_tcp_flags[b]) == 0) {
+					ncfg_diag(ctx, block->span, "rule `%s` wants `%s` both set and clear, "
+					    "which no packet is", rule->name, rule->tcp_flags[a]);
+					return 0;
+				}
+			}
+		}
 	}
 	if (rule->not_protocol_count && rule->protocol != NCFG_FIREWALL_PROTO_ANY) {
 		ncfg_diag(ctx, block->span, "rule `%s` matches one protocol and excludes others: "
@@ -1049,6 +1107,10 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			rule_not_macs(ctx, assignment, &rule);
 		} else if (strcmp(key, "not_icmp_type") == 0) {
 			not_icmp_written = assignment->value;
+		} else if (strcmp(key, "tcp_flags") == 0) {
+			rule_tcp_flags(ctx, assignment, &rule.tcp_flags, &rule.tcp_flag_count);
+		} else if (strcmp(key, "not_tcp_flags") == 0) {
+			rule_tcp_flags(ctx, assignment, &rule.not_tcp_flags, &rule.not_tcp_flag_count);
 		} else if (strcmp(key, "not_protocol") == 0) {
 			rule_not_protocols(ctx, assignment, &rule);
 		} else if (strcmp(key, "state") == 0) {
@@ -1103,7 +1165,8 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			ncfg_diag(ctx, assignment->span,
 			    "`%s` is not a firewall rule key: one of protocol, port, from, to, "
 			    "interface, out_interface, state, translated, mac, hours, days, over, log, "
-			    "reset, reject_with, icmp_type, source_port, and not_ before from, to, port, "
+			    "reset, reject_with, icmp_type, source_port, tcp_flags, and not_ before "
+			    "from, to, port, tcp_flags, "
 			    "source_port, interface, out_interface, mac, icmp_type or protocol",
 			    key);
 		}

@@ -321,6 +321,12 @@ static void print_firewall(const ncfg_observed_t *observed)
 			if (rule->reject_with) {
 				ncfg_out_writef(" with %s", rule->reject_with);
 			}
+			if (rule->tcp_flags) {
+				ncfg_out_writef(" tcp_flags %s", rule->tcp_flags);
+			}
+			if (rule->not_tcp_flags) {
+				ncfg_out_writef(" not_tcp_flags %s", rule->not_tcp_flags);
+			}
 			if (rule->icmp_type.has) {
 				ncfg_out_writef(" type %lld", (long long)rule->icmp_type.value);
 			}

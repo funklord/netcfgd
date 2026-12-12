@@ -128,6 +128,8 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 		{ "not_out_interface", &rule.not_out_interfaces },
 		{ "not_mac", &rule.not_mac },
 		{ "not_protocol", &rule.not_protocols },
+		{ "tcp_flags", &rule.tcp_flags },
+		{ "not_tcp_flags", &rule.not_tcp_flags },
 	};
 	for (const auto &one : nots) {
 		if (!one.list->isEmpty()) {
@@ -416,6 +418,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		{ &not_mac, "firewall_not_mac", "except stations", "aa:bb:cc:*" },
 		{ &not_icmp_types, "firewall_not_icmp_types", "except ICMP types", "5, 13" },
 		{ &not_protocols, "firewall_not_protocols", "except protocols", "tcp, udp" },
+		{ &tcp_flags, "firewall_tcp_flags", "tcp flags set", "syn" },
+		{ &not_tcp_flags, "firewall_not_tcp_flags", "tcp flags clear", "ack, rst, fin" },
 	};
 	for (const auto &one : excluding) {
 		*one.edit = new QLineEdit(this);
@@ -496,6 +500,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		not_icmp_types->setText(not_types.join(QStringLiteral(", ")));
 		not_protocols->setText(rule.not_protocols.join(QStringLiteral(", ")));
 		source_ports->setText(rule.source_ports.join(QStringLiteral(", ")));
+		tcp_flags->setText(rule.tcp_flags.join(QStringLiteral(", ")));
+		not_tcp_flags->setText(rule.not_tcp_flags.join(QStringLiteral(", ")));
 		reject_with->setCurrentIndex(qMax(0, reject_with->findData(rule.reject_with)));
 		not_source_ports->setText(rule.not_source_ports.join(QStringLiteral(", ")));
 	}
@@ -526,7 +532,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              days,          not_from, not_to,        not_ports,
 	                              not_interfaces, not_out_interfaces, not_mac,
 	                              not_icmp_types, not_protocols, source_ports,
-	                              not_source_ports };
+	                              not_source_ports, tcp_flags, not_tcp_flags };
 	for (const QLineEdit *value : values) {
 		if (!safe_value(value->text())) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash or a "
@@ -624,6 +630,8 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->not_mac = split_list(not_mac->text());
 	rule->not_protocols = split_list(not_protocols->text());
 	rule->source_ports = split_list(source_ports->text());
+	rule->tcp_flags = split_list(tcp_flags->text());
+	rule->not_tcp_flags = split_list(not_tcp_flags->text());
 	rule->reject_with = reject_with->currentData().toString();
 	rule->not_source_ports = split_list(not_source_ports->text());
 	for (const QString &text : split_list(not_icmp_types->text())) {
