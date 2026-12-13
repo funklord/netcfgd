@@ -30,6 +30,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QSpinBox>
 #include <QMetaObject>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -182,6 +183,9 @@ int main(int argc, char **argv)
 	connection.access_points(&points, &error);
 	{
 		ncfg_access_point_dialog dialog(&connection, points.value(0));
+		auto *domain = dialog.findChild<QSpinBox *>(QStringLiteral("ap_mobility_domain"));
+		check(domain ? QString::number(domain->value(), 16) : QStringLiteral("<no spin box>"),
+		    QStringLiteral("4f2a"), "the mobility domain is a number, shown in hexadecimal");
 		QMetaObject::invokeMethod(&dialog, "submit");
 		auto *note = dialog.findChild<QLabel *>(QStringLiteral("ap_note"));
 		check(!dialog.outcome().isEmpty() ? QStringLiteral("saved")

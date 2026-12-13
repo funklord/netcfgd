@@ -96,7 +96,7 @@ private:
 	QCheckBox *wds;
 	/* Fast roaming and the neighbour list (10.612). */
 	QCheckBox    *fast_roaming;
-	QLineEdit    *mobility_domain;
+	QSpinBox     *mobility_domain;
 	ncfg_choice_edit *roaming_key;
 	QTableWidget *neighbours;
 	QTableWidget *keys;

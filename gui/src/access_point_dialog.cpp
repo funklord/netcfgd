@@ -415,10 +415,16 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	                           "points (802.11r)"), this);
 	fast_roaming->setObjectName(QStringLiteral("ap_fast_roaming"));
 	form->addRow(QString(), fast_roaming);
-	mobility_domain = new QLineEdit(this);
+	/* Sixteen bits, shown in hexadecimal as hostapd writes it; the bottom of
+	 * the range is "not written", which derives one from the network. */
+	mobility_domain = new QSpinBox(this);
 	mobility_domain->setObjectName(QStringLiteral("ap_mobility_domain"));
-	mobility_domain->setPlaceholderText(QStringLiteral("four hex digits, the same on every "
-	                                  "access point -- blank derives one"));
+	mobility_domain->setRange(-1, 0xffff);
+	mobility_domain->setDisplayIntegerBase(16);
+	mobility_domain->setValue(-1);
+	mobility_domain->setSpecialValueText(QStringLiteral("derived from the network"));
+	mobility_domain->setToolTip(QStringLiteral("the same on every access point of this "
+	                            "network, in hexadecimal"));
 	form->addRow(QStringLiteral("mobility domain"), mobility_domain);
 	roaming_key = new ncfg_choice_edit(stored, this);
 	roaming_key->setObjectName(QStringLiteral("ap_roaming_key"));
@@ -544,7 +550,9 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 		steering_band->setChecked(existing.steering && existing.steering_band);
 		wds->setChecked(existing.wds);
 		fast_roaming->setChecked(existing.fast_roaming);
-		mobility_domain->setText(existing.mobility_domain);
+		bool hex = false;
+		const int domain = existing.mobility_domain.toInt(&hex, 16);
+		mobility_domain->setValue(hex && domain >= 0 && domain <= 0xffff ? domain : -1);
 		roaming_key->setText(existing.roaming_key);
 		for (const QStringList &one : existing.keys) {
 			const int row = keys->rowCount();
@@ -668,7 +676,10 @@ QString ncfg_access_point_dialog::block_text() const
 	settings.steering = settings.steering_signal < 0 || settings.steering_band;
 	settings.wds = wds->isChecked();
 	settings.fast_roaming = fast_roaming->isChecked();
-	settings.mobility_domain = mobility_domain->text().trimmed();
+	settings.mobility_domain = mobility_domain->value() < 0
+	                           ? QString()
+	                           : QStringLiteral("%1").arg(mobility_domain->value(), 4, 16,
+	                                 QLatin1Char('0'));
 	settings.roaming_key = roaming_key->text().trimmed();
 	for (int row = 0; row < keys->rowCount(); row++) {
 		QStringList one;
@@ -704,8 +715,8 @@ void ncfg_access_point_dialog::submit()
 	/* The passphrase is not one of these: it never reaches the block, and a
 	 * quote is a fine character in one. A reference is, and is checked. */
 	const bool typed = !credential->text().trimmed().startsWith(QLatin1Char('@'));
-	const QLineEdit *values[] = { id, typed ? id : credential, stations,
-		                      mobility_domain, radius_server, radius_vlans };
+	const QLineEdit *values[] = { id, typed ? id : credential, stations, radius_server,
+		                      radius_vlans };
 	QStringList texts = { roaming_key->text(), client_ca->text(), regdom->text() };
 	for (const QLineEdit *value : values) {
 		texts << value->text();
