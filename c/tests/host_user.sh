@@ -59,7 +59,9 @@ export HOME="$R/home" XDG_RUNTIME_DIR="$R/xdg"
 U=$R/xdg/fuzznet/fuzznetd.sock
 unset NCFG_FUZZNET_SOCKET
 
-timeout 5 "$C" hosts > "$R/none" 2>&1
+# A run directory with no daemon in it, so the machine's own netcfgd, which
+# answers its group's members on the default one, is not what is asked.
+timeout 5 "$C" hosts --run-dir "$R/nobody" > "$R/none" 2>&1
 [ $? -ne 0 ] && grep -q 'ncfg join' "$R/none"
 check $? "not yet a host, \`ncfg hosts\` says to join ($(head -1 "$R/none" | cut -c1-40))"
 timeout 5 "$C" status --at "$(printf '%064d' 1)" > "$R/none" 2>&1
