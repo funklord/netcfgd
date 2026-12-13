@@ -31,7 +31,7 @@ ncfg_config_view::ncfg_config_view(ncfg_connection *connection, QWidget *parent)
 	remove_button->setEnabled(false);
 	if (connection->tiers().root == 0) {
 		remove_button->setToolTip(
-		    QStringLiteral("removing a drop-in needs the `root` tier, which this "
+		    QStringLiteral("removing a drop-in needs the `admin` tier, which this "
 		               "connection does not have"));
 	}
 	table->add_control(remove_button);

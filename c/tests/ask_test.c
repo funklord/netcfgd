@@ -252,7 +252,7 @@ int main(void)
 
 	runs = 0;
 	said = once(&ask, NULL, &root, "{\"request\":\"hello\"}", 86000u);
-	check(runs == 0u && strstr(said, "hello") != NULL && strstr(said, "root") != NULL,
+	check(runs == 0u && strstr(said, "hello") != NULL && strstr(said, "\"admin\"") != NULL,
 	    "hello is answered here, with the tiers this caller holds");
 	said = once(&ask, NULL, &root, "{\"request\":\"monitor\"}", 87000u);
 	check(runs == 0u && strstr(said, "stream") != NULL, "monitor is refused as the stream it is");

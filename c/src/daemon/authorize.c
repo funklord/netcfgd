@@ -20,7 +20,8 @@ const char *ncfg_tier_name(int tier)
 	case NCFG_TIER_LAPTOP:
 		return "laptop";
 	case NCFG_TIER_ROOT:
-		return "root";
+		/* `root` from 0327 until 0347, which named it as the holder does. */
+		return "admin";
 	case NCFG_TIER_COUNT:
 	default:
 		return NULL;
@@ -282,7 +283,7 @@ void ncfg_authz_refusal(ncfg_tier_t tier, const ncfg_principal_t *principal, cha
 	ncfg_error_set(err, err_size,
 	    "not permitted: this needs the `%s` tier, which the configuration opens to `%s`. "
 	    "Change it in the `control` block of netcfgd.conf.",
-	    name ? name : "root", rendered);
+	    name ? name : "admin", rendered);
 }
 
 /* Whether the remote policy opens exactly this tier, before nesting. */
@@ -443,7 +444,7 @@ static int check_remote(const ncfg_remote_policy_t *remote, const ncfg_proto_req
 	    "not permitted from off this machine: this needs the `%s` tier, which the "
 	    "configuration does not open remotely. Change it in the `remote` block of "
 	    "netcfgd.conf.",
-	    name ? name : "root");
+	    name ? name : "admin");
 	return 0;
 }
 

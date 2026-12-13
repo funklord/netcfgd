@@ -23,4 +23,3 @@ other        alias of `other_config` in an advertise block; the renderer writes 
 prefix       singular alias of `prefixes` in an advertise block, which the renderer writes as a list
 observe      the word 0327 replaced with `view`, in `control` and `remote`; the renderer writes `view`
 wifi         the word 0327 replaced with `laptop`, in `control` and `remote`; the renderer writes `laptop` (`wifi {` the block is a head, not this key)
-admin        the word 0327 replaced with `root`, in `control` and `remote`; the renderer writes `root`

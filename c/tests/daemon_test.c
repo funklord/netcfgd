@@ -265,7 +265,7 @@ static void a_connection_carries_a_request_and_its_answer(const char *base)
 	check(send_text(fd, "{\"request\":\"hello\"}\n"), "a hello goes out");
 	check(read_line(fd, line, sizeof(line)), "and is answered");
 	check(strstr(line, "\"response\":\"hello\"") != NULL &&
-	        strstr(line, "\"tiers\":[\"view\",\"laptop\",\"root\"]") != NULL,
+	        strstr(line, "\"tiers\":[\"view\",\"laptop\",\"admin\"]") != NULL,
 	    "with the tiers this connection satisfies");
 	detail("hello", line);
 	check(seen.calls == 0, "and the seam was never asked for it");
@@ -1469,7 +1469,7 @@ static void the_answers_this_module_writes_are_the_shapes_the_witness_pins(void)
 	check(ncfg_daemon_hello_encode(tiers, 2u, &out, err, sizeof(err)) &&
 	        strcmp(ncfg_buf_text(&out),
 	            "{\"response\":\"hello\",\"protocol\":{\"major\":1,\"minor\":3},"
-	            "\"schema\":{\"major\":1,\"minor\":1},\"tiers\":[\"view\",\"root\"]}") == 0,
+	            "\"schema\":{\"major\":1,\"minor\":1},\"tiers\":[\"view\",\"admin\"]}") == 0,
 	    "and so is `hello`, tiers and all");
 	detail("hello", ncfg_buf_text(&out));
 	ncfg_buf_free(&out);

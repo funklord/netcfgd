@@ -136,7 +136,7 @@ treated as no membership**, which denies.
 
 Three tiers ([0327](decision/0327-three-tiers-view-laptop-root.md), which
 renamed and reshaped [0013](decision/0013-three-things-a-caller-may-be-allowed-to-do.md)'s),
-each assigned to a principal, and **they nest**: a caller satisfying `root`'s
+each assigned to a principal, and **they nest**: a caller satisfying `admin`'s
 principal holds `laptop` and `view` too, and one satisfying `laptop` holds
 `view`. Root satisfies every one of them, and that is not a bolted-on special
 case: a configuration naming a group and thereby locking root out would be
@@ -148,7 +148,7 @@ reach.
   bounded by the shape of its requests -- each typed, carrying no
   configuration text (0117) -- and not by being called safe: joining a network
   chooses where the machine's traffic goes.
-- **`root`** is everything else, and it is root. Configuration access to a
+- **`admin`** is everything else, and it is root. Configuration access to a
   network tool chooses the machine's routes, resolvers and NAT, and a machine
   whose traffic somebody else chooses is theirs by an ordinary path. Opening
   it to a group hands that group root.
@@ -161,7 +161,7 @@ spelling in `hello`'s `tiers`; netcfgd writes and sends only the new ones.
 |---|---|
 | `view` | `hello`, `status`, `plan`, `show`, `explain`, `monitor`, `wifi_status`, `ap_stations`, `config_list`, `radios`, `probe_list`, `profile_list`, `modem_list`, `secret_list` |
 | `laptop` | `wifi_scan`, `wifi_connect`, `wifi_disconnect`, `wifi_add`, `wifi_forget`, `radio_set`, `tunnel_set` |
-| `root` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set` |
+| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set` |
 
 **All thirty-three, and it stayed at twenty-three for a long time.** The nine
 that were missing -- the five listings, `radio_set`, and the three that write a
@@ -184,14 +184,14 @@ first glance:
   opening `view` to `any` opens all of that too.
 - **`wifi_scan` is not reading.** It transmits probe requests and interrupts
   whatever the radio was doing.
-- **`apply` is `root` even when the only thing in the plan is a wifi
+- **`apply` is `admin` even when the only thing in the plan is a wifi
   association.** A tier that could call `apply` could apply any config change,
-  which would make the `laptop` tier `root` wearing a hat.
-- **`wifi_add` is `laptop`, and was `root` until
+  which would make the `laptop` tier `admin` wearing a hat.
+- **`wifi_add` is `laptop`, and was `admin` until
   [0124](decision/0124-adding-a-network-is-the-wifi-tier-because-0117-made-it-safe.md).**
-  It writes configuration, which is what `root` names -- but it writes
+  It writes configuration, which is what `admin` names -- but it writes
   exactly one `network` block and one secret, because those are the only
-  fields it has. 0013 put it in `admin` (now `root`) when writing config meant writing a
+  fields it has. 0013 put it in `admin` (`root` from 0327, `admin` again from 0347) when writing config meant writing a
   file that could name a hook, called that a gap, and said "until that
   exists". 0117's typed request is what exists. Adding is still not applying:
   a wifi-tier caller writes a network and joins it, and cannot apply anything
@@ -202,7 +202,7 @@ first glance:
   that created both. A tier that may add a network and not remove one leaves a
   caller able to fill a machine with networks it cannot take back, and leaves
   the only removal spelled `config_delete` of `wifi-<id>`, which is netcfgd's
-  own filing and `root`.
+  own filing and `admin`.
 
   The credential is the part worth stating: it goes when the configuration
   after the removal refers to it from nowhere, and stays when anything still
@@ -212,9 +212,9 @@ first glance:
   nobody can undo.
 
 - **`config_list` is `view`, while `config_put` and `config_delete` are
-  `root`.** The tiers divide on what the caller asks netcfgd to do: a viewer may request the data netcfgd holds, and `root` may write all of
+  `admin`.** The tiers divide on what the caller asks netcfgd to do: a viewer may request the data netcfgd holds, and `admin` may write all of
   it through netcfgd. Listing is a request for data, so it is `view`; the
-  two that write are `root`.
+  two that write are `admin`.
 
   **The mode of the files behind it is not part of that argument**, and this
   bullet used to say it was. netcfgd bridges the host gap: the caller may be
@@ -240,12 +240,12 @@ first glance:
   drop-in, no request writes or removes it, and giving it a name would offer a
   client a verb that does not exist for it.
 
-- **`config_put` is `root`, and the tier is not the whole answer for it.**
+- **`config_put` is `admin`, and the tier is not the whole answer for it.**
   It carries configuration, and the same request can hold a wifi network or a
   shell script, so a second gate runs after the tier one: the text is parsed
   and classified, and a production naming a program netcfgd would run as root
   -- a hook, a probe -- needs **uid 0 on this machine**, not only
-  the `root` tier, which a site may have opened to a group. That closes the
+  the `admin` tier, which a site may have opened to a group. That closes the
   direct route to running a program as root and no more: it does not make the
   tier less than root, since the routes and resolvers it may choose are an
   indirect one (0327). This bullet used to say the gate made opening the tier
@@ -257,7 +257,7 @@ first glance:
   and the name is checked by the rule a wifi profile's id follows, so it cannot
   contain a separator, traverse upwards or begin with a dot.
 
-- **`secret_put` is `root`, not `laptop`**, even though `wifi_add` carries a
+- **`secret_put` is `admin`, not `laptop`**, even though `wifi_add` carries a
   passphrase at the wifi tier. The difference is the blast radius of the
   *name*: `wifi_add` writes a secret it also names, for a network it is
   creating, while this writes any name the configuration might refer to --
@@ -266,15 +266,15 @@ first glance:
   calls the one thing on a machine nobody can get back. Replacing an existing
   one has to be asked for, for the same reason.
 
-  **Inbound, except to `root` on the machine itself.** `secret_get` reads one
+  **Inbound, except to the `admin` tier on the machine itself.** `secret_get` reads one
   back ([0328](decision/0328-a-stored-credential-is-shown-to-root-on-its-own-machine.md)):
-  the `root` tier only, where a caller who may choose the resolvers gains
+  the `admin` tier only, where a caller who may choose the resolvers gains
   nothing from a passphrase, and refused from off the machine by kind,
   whatever the `remote` block opens. Nothing else does: 0031's bridge runs one
   way, `GetSecrets` refuses, and the document carries references rather than
   values.
 
-- **`hook_list` is `root`, and it is the one *reading* verb at this tier.**
+- **`hook_list` is `admin`, and it is the one *reading* verb at this tier.**
   It returns the hook scripts themselves, which is the one thing a
   desired-state document cannot carry: a document holding shell would be
   remote code execution with extra steps, so the compiler materialises a body
@@ -289,7 +289,7 @@ first glance:
   operator wrote, in a file the materialiser opens 0700 because it runs as
   root and nobody else needs to read it -- serving that to `view` would
   publish the contents of the one file this daemon takes care to keep to
-  itself. The client that wants it is an editor, which is `root` to save
+  itself. The client that wants it is an editor, which is `admin` to save
   anyway.
 
   This is not the mode argument the `config_list` bullet rules out. That one
@@ -313,7 +313,7 @@ first glance:
   ([0042](decision/0042-only-a-key-nobody-can-revoke-stops-a-plan.md)), and
   unlike `secret_put` it has no `replace` flag to make somebody say it twice --
   a caller asking to delete has said it once already. What guards it is the
-  `root` tier and nothing else, which is worth knowing before a client offers
+  `admin` tier and nothing else, which is worth knowing before a client offers
   a button for it.
 
 - **`profile_delete` is `profile_save` undone**, at its tier (10.801). It
@@ -492,7 +492,7 @@ tag itself.
 | `ap_stations` | `ap_stations` | `interface`, `access_point`, `access_control`, `stations` |
 | `radios` | `radios` | `radios`, each with whether it is activated and whether a supplicant is there |
 | `secrets` | `secret_list` | `secrets`: a name, whether it is `stored`, and what it is `used_by` — never a value |
-| `secret` | `secret_get` | `name` and `value`: the one answer that carries a credential, `root` on this machine only (0328) |
+| `secret` | `secret_get` | `name` and `value`: the one answer that carries a credential, the `admin` tier on this machine only (0328) |
 | `modems` | `modem_list` | `modems` |
 | `profiles` | `profile_list` | `profiles` and which is `chosen` |
 | `configs` | `config_list` | `configs` |
@@ -827,7 +827,7 @@ expressed as a message: the request cannot be used to join something the
 configuration does not already describe, so it stays inside the `laptop` tier.
 
 **`wifi_add` adds one, and it is the only request carrying a credential.** It
-is `root`, it takes **typed fields — never config text and never a path** —
+is `admin`, it takes **typed fields — never config text and never a path** —
 and the daemon renders the block itself, storing the passphrase through the
 secret provider so the file holds an `@secret:` reference and nothing else
 ([0117](decision/0117-adding-a-network-is-a-typed-request-not-a-written-file.md)).

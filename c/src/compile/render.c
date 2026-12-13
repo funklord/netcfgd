@@ -541,7 +541,7 @@ static int principal_is_root(const ncfg_principal_t *principal)
 
 static void render_control(const ncfg_control_t *control, ncfg_buf_t *body)
 {
-	static const char *const keys[] = { "view", "laptop", "root" };
+	static const char *const keys[] = { "view", "laptop", "admin" };
 	const ncfg_principal_t  *tiers[3];
 	/*
 	 * A loop over one of these indexes the other, and the sibling's length is
@@ -626,7 +626,7 @@ static void render_upnp(const ncfg_upnp_t *upnp, ncfg_buf_t *body)
 
 static void render_remote(const ncfg_remote_policy_t *remote, ncfg_buf_t *body)
 {
-	static const char *const keys[] = { "view", "laptop", "root" };
+	static const char *const keys[] = { "view", "laptop", "admin" };
 	int                      tiers[3];
 	/* Paired, as above. */
 	_Static_assert(NCFG_COUNT_OF(keys) == NCFG_COUNT_OF(tiers),
@@ -2023,7 +2023,7 @@ static void render_firewall(const ncfg_document_t *document, ncfg_buf_t *text,
 static void refuse_unwritable_strings(const ncfg_document_t *document,
     ncfg_unrenderable_t *missing)
 {
-	static const char *const tiers[] = { "view", "laptop", "root" };
+	static const char *const tiers[] = { "view", "laptop", "admin" };
 	const ncfg_principal_t  *who[4];
 	ncfg_address_t           address;
 	char                     normal[64];

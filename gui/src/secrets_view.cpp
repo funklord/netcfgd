@@ -52,7 +52,7 @@ ncfg_secrets_view::ncfg_secrets_view(ncfg_connection *connection, QWidget *paren
 	forget_button->setEnabled(false);
 	if (connection->tiers().root == 0) {
 		forget_button->setToolTip(
-		    QStringLiteral("removing a credential needs the `root` tier, which this "
+		    QStringLiteral("removing a credential needs the `admin` tier, which this "
 		               "connection does not have"));
 	}
 	table->add_control(forget_button);
@@ -67,7 +67,7 @@ ncfg_secrets_view::ncfg_secrets_view(ncfg_connection *connection, QWidget *paren
 	store_button->setEnabled(false);
 	if (connection->tiers().root == 0) {
 		store_button->setToolTip(
-		    QStringLiteral("storing a credential needs the root tier, which this "
+		    QStringLiteral("storing a credential needs the admin tier, which this "
 		               "connection does not have"));
 	}
 	table->add_control(store_button);
@@ -80,7 +80,7 @@ ncfg_secrets_view::ncfg_secrets_view(ncfg_connection *connection, QWidget *paren
 	show_button->setEnabled(false);
 	if (connection->tiers().root == 0) {
 		show_button->setToolTip(
-		    QStringLiteral("showing a credential needs the root tier, which this "
+		    QStringLiteral("showing a credential needs the admin tier, which this "
 		               "connection does not have"));
 	} else if (!connection->node().isEmpty()) {
 		show_button->setToolTip(

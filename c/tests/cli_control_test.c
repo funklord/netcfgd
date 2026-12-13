@@ -635,7 +635,7 @@ static void show_prints_three_tiers_and_says_what_root_only_means(void)
 	 * tier, and root is root's. */
 	line(printed, "view    group:netcfgd", "a default policy opens view to the netcfgd group");
 	line(printed, "laptop  group:netcfgd", "and laptop");
-	line(printed, "root    root", "and root stays root's");
+	line(printed, "admin   root", "and root stays root's");
 	check(strstr(printed, "every tier is root") == NULL,
 	    "and says nothing of a root-only socket, which this is not");
 	fixture_clear();
@@ -797,7 +797,7 @@ static void json_prints_the_tiers_and_nothing_addressed_to_a_person(void)
 	printed = capture_end();
 	check(one_json_line(printed), "  it prints one object on one line and nothing else");
 	line(printed,
-	    "{\"view\":\"group:netcfgd\",\"laptop\":\"group:netcfgd\",\"root\":\"root\","
+	    "{\"view\":\"group:netcfgd\",\"laptop\":\"group:netcfgd\",\"admin\":\"root\","
 	    "\"users\":[]}",
 	    "  the three tiers, in the order the block writes them, and no user's grant");
 	check(strstr(printed, "every tier is root") == NULL,
@@ -908,7 +908,7 @@ static void a_global_block_in_the_writable_layer_is_edited_in_place(void)
 	(void)snprintf(path, sizeof(path), "%s/netcfgd.conf", config_dir);
 	line(printed, path, "and the file it reports is the one that had the block");
 	now = testdir_read(path, NULL);
-	check(now != NULL && strstr(now, "root = \"group:netcfgd\"") != NULL,
+	check(now != NULL && strstr(now, "admin = \"group:netcfgd\"") != NULL,
 	    "the policy is in it");
 	check(now != NULL && strstr(now, "dns { mode = \"none\" }") != NULL,
 	    "and the DNS mode beside it is still there, which is the whole invariant");

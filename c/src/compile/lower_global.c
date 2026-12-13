@@ -350,7 +350,7 @@ static void lower_control_key(ncfg_lower_ctx_t *ctx, ncfg_control_t *control,
 		target = &control->root;
 	} else {
 		ncfg_diag(ctx, assignment->span,
-		    "unknown control key `%s`: the tiers are view, laptop and root, and "
+		    "unknown control key `%s`: the tiers are view, laptop and admin, and "
 		    "`user NAME { }` grants one user",
 		    assignment->key);
 		free(principal.name);
@@ -413,7 +413,7 @@ static void lower_remote_key(ncfg_lower_ctx_t *ctx, ncfg_remote_policy_t *remote
 		tier = &remote->root;
 	} else {
 		ncfg_diag(ctx, assignment->span,
-		    "unknown remote key `%s`: the tiers are view, laptop and root; `agent` says "
+		    "unknown remote key `%s`: the tiers are view, laptop and admin; `agent` says "
 		    "who may connect", assignment->key);
 		return;
 	}

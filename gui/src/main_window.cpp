@@ -415,7 +415,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	if (asked && !held.root) {
 		apply_button->setEnabled(false);
 		apply_button->setToolTip(QStringLiteral(
-		    "This connection does not hold the `root` control tier, so netcfgd "
+		    "This connection does not hold the `admin` control tier, so netcfgd "
 		    "would refuse an apply from it."));
 	}
 

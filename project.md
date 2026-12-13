@@ -7074,8 +7074,18 @@ procedure. Until then a host with no remote tier open refuses the forwarded
 call; one that opens a remote tier is reachable at it by every user admitted
 to `ask` on any member -- the hole this closes.
 
+The top tier is `admin` everywhere a person or a client reads it: `hello`'s
+`tiers` (the witness in `doc/schema/socket.json` moved with it), refusals,
+`ncfg control show` and `--json`, the rendered `control` and `remote` keys,
+`--admin`, and the window's text. **The document's JSON keeps `root`** for
+`globals.control` and `globals.remote`, its schema version being unchanged:
+a reader written before this -- a 0.81 window, a script -- finds the key it
+knows. The clients have read both words in `tiers` since 0327, so an older
+window reads a newer daemon's `hello`; `root` is still read as `admin` in a
+file and from an older daemon.
+
 Next, beside that: grants set from another host by an administrator with
-estate access; the top tier called `admin` everywhere, not only in grants.
+estate access.
 
 ## 10.1020 Hashed list entries wait on a resolver that hashes {#hashed-entries}
 

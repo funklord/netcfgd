@@ -144,7 +144,7 @@ said=$(ask "$B" "rrpc ask at $host 0 {\"request\":\"plan\"}")
 echo "$said" | grep -q '^ok ok%20[0-9]*%200%20[0-9]*%20[0-9a-f]\{16\}%0a{"response":"plan"'
 check $? "rrpc ask at A answers a plan, A's remote view tier open ($(echo "$said" | cut -c1-30))"
 said=$(ask "$B" "rrpc ask at $host 0 {\"request\":\"apply\",\"confirm\":90}")
-echo "$said" | grep -qE 'error.*(`|%60)root(`|%60)'
+echo "$said" | grep -qE 'error.*(`|%60)admin(`|%60)'
 check $? "  and refuses an apply, its remote root tier closed"
 
 # `ncfg --at` (10.694): a socket verb asked of A through B, as A's socket
@@ -153,7 +153,7 @@ check $? "  and refuses an apply, its remote root tier closed"
 XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" modem --at "$host" > "$R/modem.out" 2>&1
 check $? "ncfg modem --at A is answered by A ($(head -c 50 "$R/modem.out"))"
 XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" reload --at "$host" > "$R/reload.out" 2>&1
-[ $? -ne 0 ] && grep -q '`root` tier' "$R/reload.out"
+[ $? -ne 0 ] && grep -q '`admin` tier' "$R/reload.out"
 check $? "  ncfg reload --at A is refused by A's closed remote root tier"
 XDG_RUNTIME_DIR=$R/xdg timeout 10 "$C" show --at "$host" 2>&1 | grep -q 'works on this machine'
 check $? "  a command that works here is refused with --at, not done here"
@@ -210,7 +210,7 @@ mkdir "$R/bconf"
 printf 'device lo {\n\tmanaged = false\n}\n' > "$R/drop.conf"
 XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" config put --at "$host" --config-dir "$R/bconf" \
 	lab "$R/drop.conf" > "$R/put.out" 2>&1
-[ $? -ne 0 ] && grep -q '`root` tier' "$R/put.out" && [ -z "$(ls -A "$R/bconf")" ]
+[ $? -ne 0 ] && grep -q '`admin` tier' "$R/put.out" && [ -z "$(ls -A "$R/bconf")" ]
 check $? "  config put --at A is A's refusal, and nothing is written here"
 XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" profile list --at "$host" --config-dir "$R/bconf" \
 	> "$R/profiles.out" 2>&1

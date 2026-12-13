@@ -351,12 +351,12 @@ void ncfg_global_view::refresh()
 		                    : QStringLiteral("none") },
 		{ QStringLiteral("view"), globals.control_view },
 		{ QStringLiteral("laptop"), globals.control_laptop },
-		{ QStringLiteral("root"), globals.control_root },
+		{ QStringLiteral("admin"), globals.control_root },
 		{ QStringLiteral("view, remotely"),
 		    globals.remote_view ? QStringLiteral("yes") : QStringLiteral("no") },
 		{ QStringLiteral("laptop, remotely"),
 		    globals.remote_laptop ? QStringLiteral("yes") : QStringLiteral("no") },
-		{ QStringLiteral("root, remotely"),
+		{ QStringLiteral("admin, remotely"),
 		    globals.remote_root ? QStringLiteral("yes") : QStringLiteral("no") },
 	};
 	constexpr int row_count = static_cast<int>(sizeof(rows) / sizeof(rows[0]));
@@ -394,8 +394,9 @@ void ncfg_global_view::refresh()
 	table->horizontalHeader()->setStretchLastSection(true);
 
 	note->setText(QStringLiteral(
-	    "`view`, `laptop` and `root` are who may ask this machine to do what, and "
-	    "each includes the ones before it. `root` is root: whoever may change the "
+	    "`view`, `laptop` and `admin` are who may ask this machine to do what, and "
+	    "each includes the ones before it; the Access tab grants them user by user. "
+	    "`admin` is root: whoever may change the "
 	    "routes and resolvers chooses where this machine's traffic goes. "
 	    "The dns settings are on their own tab: several files may contribute to the "
 	    "`global` block, which is what stops two tools locking each other out."));

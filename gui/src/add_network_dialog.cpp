@@ -40,7 +40,7 @@ static QWidget *with_chooser(QLineEdit *field, bool may_store, QPushButton **out
 	button->setEnabled(may_store);
 	if (!may_store) {
 		button->setToolTip(QStringLiteral(
-		    "Storing a certificate needs the root tier, and this connection has "
+		    "Storing a certificate needs the admin tier, and this connection has "
 		    "the wifi tier. Somebody who has it can store one with "
 		    "`ncfg secret set NAME < file`, and its name goes in the field."));
 	}

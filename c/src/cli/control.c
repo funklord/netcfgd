@@ -292,7 +292,7 @@ static const ncfg_principal_t *tier_of(const ncfg_control_t *control, size_t whi
 	return &control->root;
 }
 
-static const char *const tier_names[] = { "view", "laptop", "root" };
+static const char *const tier_names[] = { "view", "laptop", "admin" };
 
 /* ------------------------------------------------------------------------ *
  * Rendering
@@ -1028,7 +1028,7 @@ static void print_tiers(const ncfg_control_t *control)
 	    ncfg_cli_principal_render(&control->view, rendered, sizeof(rendered)));
 	ncfg_out_writef("laptop  %s\n",
 	    ncfg_cli_principal_render(&control->laptop, rendered, sizeof(rendered)));
-	ncfg_out_writef("root    %s\n",
+	ncfg_out_writef("admin   %s\n",
 	    ncfg_cli_principal_render(&control->root, rendered, sizeof(rendered)));
 	print_grants(control);
 }
@@ -1131,7 +1131,7 @@ static void report(const ncfg_control_t *control)
 	}
 }
 
-/* Parse `--view`, `--laptop` and `--root`, leaving what was not named alone. */
+/* Parse `--view`, `--laptop` and `--admin`, leaving what was not named alone. */
 static int set(const ncfg_cli_options_t *options, char *err, size_t err_size)
 {
 	ncfg_control_t   control;
@@ -1185,7 +1185,7 @@ static int set(const ncfg_cli_options_t *options, char *err, size_t err_size)
 	if (!named) {
 		control_reset(&control);
 		ncfg_error_set(err, err_size,
-		    "`ncfg control set` needs at least one of --view, --laptop or --root. "
+		    "`ncfg control set` needs at least one of --view, --laptop or --admin. "
 		    "`ncfg control show` prints the policy now");
 		return 0;
 	}
@@ -1316,7 +1316,7 @@ static int user(const ncfg_cli_options_t *options, const char **positional, size
 int ncfg_cli_control_command(const char *line, const ncfg_cli_options_t *options, char *path_out,
     size_t path_size, char *err, size_t err_size)
 {
-	static const char *const tiers[] = { "view", "laptop", "root" };
+	static const char *const tiers[] = { "view", "laptop", "admin" };
 	ncfg_control_t           control;
 	ncfg_principal_t        *into[3];
 	const char              *at = line;
