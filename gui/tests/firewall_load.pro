@@ -23,7 +23,7 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 # here too.
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += firewall_load.cpp ../src/firewall_dialog.cpp ../src/word_checks.cpp ../src/ncfg_connection.cpp
+SOURCES += firewall_load.cpp ../src/firewall_dialog.cpp ../src/word_checks.cpp ../src/choice_edit.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/firewall_dialog.h ../src/ncfg_connection.h
 
 # The daemon this drives, by absolute path: the test starts a real one, because

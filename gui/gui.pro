@@ -186,6 +186,7 @@ SOURCES += \
 	src/layout.cpp \
 	src/item_copy.cpp \
 	src/word_checks.cpp \
+	src/choice_edit.cpp \
 	src/pair_code.cpp \
 	src/leases_view.cpp \
 	src/table_view.cpp \
@@ -242,6 +243,7 @@ HEADERS += \
 	src/layout.h \
 	src/item_copy.h \
 	src/word_checks.h \
+	src/choice_edit.h \
 	src/pair_code.h \
 	src/leases_view.h \
 	src/table_view.h \

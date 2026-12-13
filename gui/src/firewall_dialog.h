@@ -28,6 +28,7 @@
 #include <QString>
 
 class QCheckBox;
+class ncfg_choice_edit;
 class ncfg_word_checks;
 class QComboBox;
 class QLabel;
@@ -92,8 +93,8 @@ private:
 	QLineEdit *ports;
 	QLineEdit *from;
 	QLineEdit *to;
-	QLineEdit *interface;
-	QLineEdit *out_interface;
+	ncfg_choice_edit *interface;
+	ncfg_choice_edit *out_interface;
 	QCheckBox *state_new;
 	QCheckBox *state_established;
 	QCheckBox *state_related;

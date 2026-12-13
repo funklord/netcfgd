@@ -449,8 +449,13 @@ int main(int argc, char **argv)
 		protocol->setCurrentIndex(protocol->findData(QStringLiteral("udp")));
 		dialog.findChild<QLineEdit *>(QStringLiteral("firewall_ports"))
 		    ->setText(QStringLiteral("53"));
-		dialog.findChild<QLineEdit *>(QStringLiteral("firewall_interface"))
-		    ->setText(QStringLiteral("lan0"));
+		auto *on = dialog.findChild<QComboBox *>(QStringLiteral("firewall_interface"));
+		/* The machine's links are offered, `lo` among them (the holder,
+		 * 2026-12-13: choosers rather than text). */
+		check(on && on->findText(QStringLiteral("lo")) > 0 ? QStringLiteral("offered")
+		                                                   : QStringLiteral("not offered"),
+		    QStringLiteral("offered"), "  the interface box offers the machine's links");
+		on->setEditText(QStringLiteral("lan0"));
 		dialog.findChild<QCheckBox *>(QStringLiteral("firewall_state_new"))->setChecked(true);
 		check(press(&dialog, "submit"), QStringLiteral("saved"), "a new input rule saves");
 	}
@@ -464,8 +469,8 @@ int main(int argc, char **argv)
 	/* Leaving by an interface means nothing where nothing leaves. */
 	{
 		ncfg_firewall_rule_dialog dialog(&connection, again, QStringLiteral("input"), 0);
-		dialog.findChild<QLineEdit *>(QStringLiteral("firewall_out_interface"))
-		    ->setText(QStringLiteral("wan0"));
+		dialog.findChild<QComboBox *>(QStringLiteral("firewall_out_interface"))
+		    ->setEditText(QStringLiteral("wan0"));
 		const QString said = press(&dialog, "submit");
 		check(said.startsWith(QStringLiteral("only a forwarded packet")) ? QStringLiteral("refused")
 		                                                                  : said,

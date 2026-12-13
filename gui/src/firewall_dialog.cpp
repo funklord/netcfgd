@@ -3,6 +3,7 @@
  * firewall_dialog.h.
  */
 #include "firewall_dialog.h"
+#include "choice_edit.h"
 #include "word_checks.h"
 
 #include <QCheckBox>
@@ -418,7 +419,20 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	to->setPlaceholderText(QStringLiteral("blank for any destination"));
 	form->addRow(QStringLiteral("to"), to);
 
-	interface = new QLineEdit(this);
+	/* The machine's links to choose from, and a pattern may still be typed
+	 * (choice_edit.h). An error reading them leaves the list empty. */
+	QStringList link_names;
+	{
+		QList<ncfg_link_row> links;
+		QString              ignored;
+
+		if (connection && connection->links(&links, &ignored)) {
+			for (const ncfg_link_row &link : links) {
+				link_names << link.name;
+			}
+		}
+	}
+	interface = new ncfg_choice_edit(link_names, this);
 	interface->setObjectName(QStringLiteral("firewall_interface"));
 	interface->setPlaceholderText(QStringLiteral("blank for any"));
 	interface->setToolTip(QStringLiteral(
@@ -426,7 +440,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	form->addRow(QStringLiteral("interface"), interface);
 
 	/* 0302: forward chain only, where `interface` is where a packet arrived. */
-	out_interface = new QLineEdit(this);
+	out_interface = new ncfg_choice_edit(link_names, this);
 	out_interface->setObjectName(QStringLiteral("firewall_out_interface"));
 	out_interface->setPlaceholderText(QStringLiteral("blank for any"));
 	out_interface->setToolTip(QStringLiteral(
@@ -788,7 +802,7 @@ void ncfg_firewall_rule_dialog::shape_changed()
 bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 {
 	const QLineEdit *values[] = { name,          ports,    from,          to,
-	                              interface,     out_interface, stations, hours,
+	                              stations, hours,
 	                              not_from, not_to,        not_ports,
 	                              not_interfaces, not_out_interfaces, not_mac,
 	                              not_icmp_types, not_protocols, source_ports,
@@ -796,8 +810,12 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              limit_over, user, group, not_users, not_groups,
 	                              mark, ct_mark, dscp, set_mark, set_ct_mark, set_dscp,
 	                              set_class, new_chain };
+	QStringList texts = { interface->text(), out_interface->text() };
 	for (const QLineEdit *value : values) {
-		if (!safe_value(value->text())) {
+		texts << value->text();
+	}
+	for (const QString &text : texts) {
+		if (!safe_value(text)) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash or a "
 			              "newline"));
 			return false;
