@@ -27,6 +27,7 @@
 #include <QDialog>
 #include <QString>
 
+class QSpinBox;
 class QCheckBox;
 class ncfg_choice_edit;
 class ncfg_word_checks;
@@ -127,7 +128,7 @@ private:
 	/* 10.1000 */
 	QLineEdit *limit;
 	QLineEdit *limit_over;
-	QLineEdit *connections_over; /* 10.1001 */
+	QSpinBox  *connections_over; /* 10.1001 */
 	/* 10.1002 */
 	QLineEdit *user;
 	QLineEdit *group;

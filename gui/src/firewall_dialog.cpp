@@ -8,6 +8,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QSpinBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -534,9 +535,11 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "to a hundred a second."));
 	form->addRow(QStringLiteral("only past, in all"), limit_over);
 	/* 10.1001: open connections per source, on a drop or a reject. */
-	connections_over = new QLineEdit(this);
+	/* A count, 1 to 65535, and 0 shown as "any number" for none. */
+	connections_over = new QSpinBox(this);
 	connections_over->setObjectName(QStringLiteral("firewall_connections_over"));
-	connections_over->setPlaceholderText(QStringLiteral("4 -- blank for any number"));
+	connections_over->setRange(0, 65535);
+	connections_over->setSpecialValueText(QStringLiteral("any number"));
 	connections_over->setToolTip(QStringLiteral(
 	    "Match a source address only while it has more than this many connections open: a "
 	    "reject of 4 on ssh lets each address hold four."));
@@ -741,8 +744,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		group->setText(rule.group);
 		not_users->setText(rule.not_users.join(QStringLiteral(", ")));
 		not_groups->setText(rule.not_groups.join(QStringLiteral(", ")));
-		connections_over->setText(rule.connections_over > 0
-		                              ? QString::number(rule.connections_over) : QString());
+		connections_over->setValue(rule.connections_over > 0 ? rule.connections_over : 0);
 		limit_over->setText(rule.limit_over);
 		log->setChecked(rule.log);
 		reset->setChecked(rule.reset);
@@ -942,15 +944,8 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->group = group->text().trimmed();
 	rule->not_users = split_list(not_users->text());
 	rule->not_groups = split_list(not_groups->text());
-	if (!connections_over->text().trimmed().isEmpty()) {
-		bool number = false;
-		rule->connections_over = connections_over->text().trimmed().toInt(&number);
-		if (!number || rule->connections_over < 1 || rule->connections_over > 65535) {
-			note->setText(QStringLiteral("\"%1\" is not a count of connections: 1 to 65535")
-			                  .arg(connections_over->text().trimmed()));
-			return false;
-		}
-	}
+	/* The box holds only 0 to 65535, so there is nothing to refuse. */
+	rule->connections_over = connections_over->value();
 	rule->limit_over = limit_over->text().trimmed();
 	rule->log = log->isChecked();
 	rule->reset = reset->isChecked();
