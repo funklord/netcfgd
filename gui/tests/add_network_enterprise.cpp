@@ -90,8 +90,12 @@ int main(int argc, char **argv)
 	                   QStringLiteral("eduroam"), true, true);
 
 	QLineEdit *identity = edit(&dialog, "eap_identity");
-	QLineEdit *client_cert = edit(&dialog, "eap_client_cert");
-	QLineEdit *ca_cert = edit(&dialog, "eap_ca_cert");
+	/* Drop-downs of the stored names that still take one typed (0127): the
+	 * typing is done in their line edits. */
+	auto *client_box = dialog.findChild<QComboBox *>(QStringLiteral("eap_client_cert"));
+	auto *ca_box = dialog.findChild<QComboBox *>(QStringLiteral("eap_ca_cert"));
+	QLineEdit *client_cert = client_box ? client_box->lineEdit() : nullptr;
+	QLineEdit *ca_cert = ca_box ? ca_box->lineEdit() : nullptr;
 	QPushButton *add = add_button_of(&dialog);
 	check(identity != nullptr, "an enterprise network asks for an identity");
 	check(add != nullptr, "the dialog has an Add button");
@@ -119,7 +123,15 @@ int main(int argc, char **argv)
 	if (!method) {
 		return 1;
 	}
-	check(combos.size() == 1,
+	/* The drop-downs that take a typed value too -- the inner method and the
+	 * two certificates -- are not choices of a generation. */
+	qsizetype choosers = 0;
+	for (QComboBox *candidate : combos) {
+		if (!candidate->isEditable()) {
+			choosers++;
+		}
+	}
+	check(choosers == 1,
 	      "and offers no generation, which the daemon would refuse beside eap");
 
 	check(!add->isEnabled(), "Add is refused with nothing filled in");

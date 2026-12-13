@@ -2,6 +2,7 @@
  * add_network_dialog.cpp -- the dialog described in add_network_dialog.h.
  */
 #include "add_network_dialog.h"
+#include "choice_edit.h"
 
 #include "ncfg_connection.h"
 
@@ -28,7 +29,7 @@
  * missing, tells them what to ask for -- and it is the same choice the wifi
  * tab's join button already makes.
  */
-static QWidget *with_chooser(QLineEdit *field, bool may_store, QPushButton **out)
+static QWidget *with_chooser(QWidget *field, bool may_store, QPushButton **out)
 {
 	auto *row = new QWidget(field->parentWidget());
 	auto *layout = new QHBoxLayout(row);
@@ -113,9 +114,17 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 		    QStringLiteral("optional; who you are outside the tunnel"));
 		form->addRow(QStringLiteral("outer identity"), eap_anonymous);
 
-		eap_phase2 = new QLineEdit(this);
+		/* key=value, as the supplicant takes it (the example file says why a
+		 * bare method name pins nothing). */
+		eap_phase2 = new ncfg_choice_edit({ QStringLiteral("auth=MSCHAPV2"),
+		                                      QStringLiteral("auth=PAP"),
+		                                      QStringLiteral("auth=CHAP"),
+		                                      QStringLiteral("auth=GTC"),
+		                                      QStringLiteral("autheap=MSCHAPV2"),
+		                                      QStringLiteral("autheap=GTC") },
+		    this);
 		eap_phase2->setObjectName(QStringLiteral("eap_phase2"));
-		eap_phase2->setPlaceholderText(QStringLiteral("optional; often mschapv2"));
+		eap_phase2->setPlaceholderText(QStringLiteral("optional; often auth=MSCHAPV2"));
 		form->addRow(QStringLiteral("inner method"), eap_phase2);
 
 		/* What crosses the socket is a *name*: a path would be an
@@ -126,15 +135,29 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 		 * connection holds it and the field still takes a typed name
 		 * where it does not. */
 		const bool may_store = connection->tiers().root != 0;
+		/* The names stored already, offered; one not stored yet is typed. */
+		QStringList stored_names;
+		{
+			QList<ncfg_secret_row> rows;
+			QString                ignored;
+			if (connection->secrets(&rows, &ignored)) {
+				for (const ncfg_secret_row &row : rows) {
+					if (row.stored) {
+						stored_names << row.name;
+					}
+				}
+			}
+			stored_names.sort();
+		}
 
-		eap_ca_cert = new QLineEdit(this);
+		eap_ca_cert = new ncfg_choice_edit(stored_names, this);
 		eap_ca_cert->setObjectName(QStringLiteral("eap_ca_cert"));
 		eap_ca_cert->setPlaceholderText(
 		    QStringLiteral("optional; the name of a stored certificate"));
 		form->addRow(QStringLiteral("server certificate"),
 		         with_chooser(eap_ca_cert, may_store, &ca_cert_button));
 
-		eap_client_cert = new QLineEdit(this);
+		eap_client_cert = new ncfg_choice_edit(stored_names, this);
 		eap_client_cert->setObjectName(QStringLiteral("eap_client_cert"));
 		eap_client_cert->setPlaceholderText(
 		    QStringLiteral("the name of a stored certificate"));
@@ -191,7 +214,7 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 	if (eap_method) {
 		connect(eap_identity, &QLineEdit::textChanged, this,
 		    &ncfg_add_network_dialog::revalidate);
-		connect(eap_client_cert, &QLineEdit::textChanged, this,
+		connect(eap_client_cert, &QComboBox::currentTextChanged, this,
 		    &ncfg_add_network_dialog::revalidate);
 		connect(eap_method, &QComboBox::currentIndexChanged, this,
 		    &ncfg_add_network_dialog::method_changed);
@@ -224,7 +247,7 @@ void ncfg_add_network_dialog::method_changed()
 	if (tls) {
 		passphrase->clear();
 	} else {
-		eap_client_cert->clear();
+		eap_client_cert->setText(QString());
 	}
 
 	/* The key is not a field: for TLS it *is* the credential, so it goes in

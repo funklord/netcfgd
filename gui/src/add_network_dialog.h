@@ -58,6 +58,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class ncfg_choice_edit;
 class QPushButton;
 
 class ncfg_connection;
@@ -153,9 +154,9 @@ private:
 	QComboBox  *eap_method;
 	QLineEdit  *eap_identity;
 	QLineEdit  *eap_anonymous;
-	QLineEdit  *eap_phase2;
-	QLineEdit  *eap_ca_cert;
-	QLineEdit  *eap_client_cert;
+	ncfg_choice_edit *eap_phase2;
+	ncfg_choice_edit *eap_ca_cert;
+	ncfg_choice_edit *eap_client_cert;
 	/* The row labels, kept so the password row can be relabelled and the
 	 * client-certificate row shown only for `tls`. */
 	QLabel     *passphrase_label;
