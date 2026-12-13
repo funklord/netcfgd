@@ -1444,53 +1444,15 @@ static uint32_t state_bit(const char *word)
 }
 
 /* Every protocol the language names, its word and its IANA number (0294,
- * 0335, 10.1004): one table, read both ways. */
-static const struct {
-	int         protocol;
-	const char *word;
-	uint8_t     number;
-} PROTOCOLS[] = {
-	{ NCFG_FIREWALL_PROTO_TCP, "tcp", IPPROTO_TCP },
-	{ NCFG_FIREWALL_PROTO_UDP, "udp", IPPROTO_UDP },
-	{ NCFG_FIREWALL_PROTO_ICMP, "icmp", IPPROTO_ICMP },
-	{ NCFG_FIREWALL_PROTO_ICMPV6, "icmpv6", IPPROTO_ICMPV6 },
-	{ NCFG_FIREWALL_PROTO_GRE, "gre", IPPROTO_GRE },
-	{ NCFG_FIREWALL_PROTO_ESP, "esp", IPPROTO_ESP },
-	{ NCFG_FIREWALL_PROTO_AH, "ah", IPPROTO_AH },
-	{ NCFG_FIREWALL_PROTO_SCTP, "sctp", IPPROTO_SCTP },
-	{ NCFG_FIREWALL_PROTO_IPIP, "ipip", IPPROTO_IPIP },
-	{ NCFG_FIREWALL_PROTO_SIT, "sit", IPPROTO_IPV6 },
-	{ NCFG_FIREWALL_PROTO_IGMP, "igmp", 2u },
-	{ NCFG_FIREWALL_PROTO_DCCP, "dccp", 33u },
-	{ NCFG_FIREWALL_PROTO_OSPF, "ospf", 89u },
-	{ NCFG_FIREWALL_PROTO_PIM, "pim", 103u },
-	{ NCFG_FIREWALL_PROTO_VRRP, "vrrp", 112u },
-	{ NCFG_FIREWALL_PROTO_L2TP, "l2tp", 115u },
-	{ NCFG_FIREWALL_PROTO_UDPLITE, "udplite", 136u },
-};
-
+ * 0335, 10.1004): the model's table, read both ways. */
 static uint8_t protocol_number(int protocol)
 {
-	size_t at;
-
-	for (at = 0; at < sizeof(PROTOCOLS) / sizeof(PROTOCOLS[0]); at++) {
-		if (PROTOCOLS[at].protocol == protocol) {
-			return PROTOCOLS[at].number;
-		}
-	}
-	return 0;
+	return ncfg_firewall_protocol_number(protocol);
 }
 
 int ncfg_nft_protocol_of_number(uint8_t number)
 {
-	size_t at;
-
-	for (at = 0; at < sizeof(PROTOCOLS) / sizeof(PROTOCOLS[0]); at++) {
-		if (PROTOCOLS[at].number == number) {
-			return PROTOCOLS[at].protocol;
-		}
-	}
-	return NCFG_FIREWALL_PROTO_NUMBER;
+	return ncfg_firewall_protocol_of_number(number);
 }
 
 /* A protocol as an exclusion or an observation writes it: its word, or its
@@ -7137,20 +7099,7 @@ const char *ncfg_nft_action_word(int action)
 
 const char *ncfg_nft_protocol_word(int protocol)
 {
-	size_t at;
-
-	if (protocol == NCFG_FIREWALL_PROTO_ANY) {
-		return "any";
-	}
-	if (protocol == NCFG_FIREWALL_PROTO_NUMBER) {
-		return "number";
-	}
-	for (at = 0; at < sizeof(PROTOCOLS) / sizeof(PROTOCOLS[0]); at++) {
-		if (PROTOCOLS[at].protocol == protocol) {
-			return PROTOCOLS[at].word;
-		}
-	}
-	return NULL;
+	return ncfg_firewall_protocol_word(protocol);
 }
 
 const char *ncfg_nft_state_word(unsigned bit)
@@ -7164,16 +7113,7 @@ const char *ncfg_nft_state_word(unsigned bit)
  * decoder leaves a match it did not see. */
 int ncfg_nft_protocol_from_word(const char *word)
 {
-	int protocol;
-
-	for (protocol = NCFG_FIREWALL_PROTO_ANY; protocol <= NCFG_FIREWALL_PROTO_NUMBER; protocol++) {
-		const char *one = ncfg_nft_protocol_word(protocol);
-
-		if (word && one && strcmp(one, word) == 0) {
-			return protocol;
-		}
-	}
-	return -1;
+	return ncfg_firewall_protocol_from_word(word);
 }
 
 void ncfg_nft_kernel_rule_time(const ncfg_nft_kernel_rule_t *rule, char *out, size_t out_size)

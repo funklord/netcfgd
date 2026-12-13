@@ -36,7 +36,6 @@
  */
 #include "lower_internal.h"
 
-#include "ncfg/nft.h"
 #include "ncfg/schedule.h"
 #include "ncfg/base.h"
 
@@ -183,7 +182,7 @@ static void chain_policy(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *ass
 /* The protocol a word names, or -1: the table nft.c keeps (10.1004). */
 static int protocol_word(const char *word)
 {
-	const int protocol = ncfg_nft_protocol_from_word(word);
+	const int protocol = ncfg_firewall_protocol_from_word(word);
 
 	return protocol == NCFG_FIREWALL_PROTO_NUMBER ? -1 : protocol;
 }
@@ -236,7 +235,7 @@ static void rule_protocol(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *as
 		    (long long)number);
 		return;
 	}
-	rule->protocol = ncfg_nft_protocol_of_number((uint8_t)number);
+	rule->protocol = ncfg_firewall_protocol_of_number((unsigned char)number);
 	rule->protocol_number = rule->protocol == NCFG_FIREWALL_PROTO_NUMBER ? number : 0;
 }
 
@@ -1206,9 +1205,9 @@ static void rule_not_protocols(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_
 				free(word);
 				continue;
 			}
-			named = ncfg_nft_protocol_of_number((uint8_t)number);
+			named = ncfg_firewall_protocol_of_number((unsigned char)number);
 			if (named != NCFG_FIREWALL_PROTO_NUMBER) {
-				(void)snprintf(text, sizeof(text), "%s", ncfg_nft_protocol_word(named));
+				(void)snprintf(text, sizeof(text), "%s", ncfg_firewall_protocol_word(named));
 			} else {
 				(void)snprintf(text, sizeof(text), "%lld", (long long)number);
 			}

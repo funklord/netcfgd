@@ -3367,6 +3367,20 @@ int ncfg_on_drift_default(const ncfg_globals_t *globals);
 ncfg_firewall_t *ncfg_firewall_copy(const ncfg_firewall_t *firewall);
 void ncfg_firewall_free(ncfg_firewall_t *firewall);
 
+/* A rule's `protocol` as the language writes it, from the model's own word
+ * table, which nft.c's agrees with; NULL out of range. */
+const char *ncfg_firewall_protocol_word(int protocol);
+
+/* The reverse, -1 for a word the language does not have. */
+int ncfg_firewall_protocol_from_word(const char *word);
+
+/* A protocol's IANA number, 0 for `any` and `number`. */
+unsigned char ncfg_firewall_protocol_number(int protocol);
+
+/* The protocol an IANA number is, NCFG_FIREWALL_PROTO_NUMBER where the
+ * language has no word for it. */
+int ncfg_firewall_protocol_of_number(unsigned char number);
+
 /* Every chain a firewall may have, in one fixed order -- input, forward,
  * output, prerouting, postrouting -- by index below
  * NCFG_FIREWALL_CHAIN_COUNT: the chain, NULL where this firewall has none,

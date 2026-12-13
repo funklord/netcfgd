@@ -49,7 +49,6 @@
  *   separately, which is what the class costs when it has no name: each
  *   instance looks like its own oversight.
  */
-#include "ncfg/nft.h"
 #include "ncfg/schedule.h"
 #include "ncfg/render.h"
 
@@ -1300,8 +1299,9 @@ static const char *firewall_action_word(int action)
 
 static const char *firewall_protocol_word(int protocol)
 {
-	/* nft.c's table, the one every reader uses (10.1004). */
-	return ncfg_nft_protocol_word(protocol);
+	/* The model's word table, which nft.c's agrees with (10.1004): a
+	 * compile-time file does not include sys (0263). */
+	return ncfg_firewall_protocol_word(protocol);
 }
 
 /* Why `text` is not an interface a rule may match -- a link's name, or the

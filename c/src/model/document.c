@@ -2942,6 +2942,59 @@ static const char *const firewall_proto_words[] = { "any", "tcp", "udp", "icmp",
 	"udplite", "number" };
 static const ncfg_enum_t firewall_proto_set = WORD_SET("firewall protocol", firewall_proto_words);
 
+/* Each protocol's IANA number, by the same index as its word (0294, 0335,
+ * 10.1004); 0 for `any` and `number`, which have none of their own. Here
+ * rather than in nft.c so that the compiler can read it without including the
+ * kernel's side (0263); nft.c's functions ask these. */
+static const unsigned char firewall_proto_numbers[] = { 0, 6, 17, 1, 58, 47, 50, 51, 132, 4,
+	41, 2, 33, 89, 103, 112, 115, 136, 0 };
+_Static_assert(sizeof(firewall_proto_numbers) ==
+    sizeof(firewall_proto_words) / sizeof(firewall_proto_words[0]),
+    "a protocol word without a number, or the reverse");
+
+const char *ncfg_firewall_protocol_word(int protocol)
+{
+	if (protocol < 0 ||
+	    (size_t)protocol >= sizeof(firewall_proto_words) / sizeof(firewall_proto_words[0])) {
+		return NULL;
+	}
+	return firewall_proto_words[protocol];
+}
+
+int ncfg_firewall_protocol_from_word(const char *word)
+{
+	size_t at;
+
+	for (at = 0; word && at < sizeof(firewall_proto_words) / sizeof(firewall_proto_words[0]);
+	     at++) {
+		if (strcmp(firewall_proto_words[at], word) == 0) {
+			return (int)at;
+		}
+	}
+	return -1;
+}
+
+unsigned char ncfg_firewall_protocol_number(int protocol)
+{
+	if (protocol <= NCFG_FIREWALL_PROTO_ANY || protocol >= NCFG_FIREWALL_PROTO_NUMBER) {
+		return 0;
+	}
+	return firewall_proto_numbers[protocol];
+}
+
+int ncfg_firewall_protocol_of_number(unsigned char number)
+{
+	int protocol;
+
+	for (protocol = NCFG_FIREWALL_PROTO_ANY + 1; protocol < NCFG_FIREWALL_PROTO_NUMBER;
+	     protocol++) {
+		if (firewall_proto_numbers[protocol] == number) {
+			return protocol;
+		}
+	}
+	return NCFG_FIREWALL_PROTO_NUMBER;
+}
+
 static const ncfg_field_t firewall_rule_fields[] = {
 	/* Required, because it is the rule's identity rather than a label on it:
 	 * 0287's red row names it, and the subject key renders it. */

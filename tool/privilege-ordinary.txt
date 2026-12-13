@@ -279,3 +279,45 @@ server
 secret
 certificate
 client_ca
+#
+# The firewall and queuing language of 2026-12-12/13 (10.996 to 10.1013), classified late: each matches or marks packets, shapes
+# a link or answers a port, which is configuring the network. `not_user` and
+# `not_group` match the sending process's owner as `user` and `group` do and
+# hand nothing to anybody; `nat_address` chooses the address a link's NAT
+# writes; `chain`, `jump` and `goto` stay inside netcfgd's own table.
+ceil
+chain
+connections_over
+ct_mark
+default
+dscp
+limit
+limit_over
+mark
+nat_address
+not_from
+not_group
+not_icmp_type
+not_interface
+not_mac
+not_out_interface
+not_port
+not_protocol
+not_source_port
+not_tcp_flags
+not_to
+not_user
+notrack
+over_by
+queue
+rate
+reject_with
+restore_mark
+save_mark
+set_class
+set_ct_mark
+set_dscp
+set_mark
+source_port
+spoofed
+tcp_flags
