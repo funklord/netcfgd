@@ -11,6 +11,7 @@
 #include <qtkit/flow_layout.h>
 
 #include <QComboBox>
+#include <QSpinBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -462,15 +463,34 @@ void ncfg_firewall_view::slot_dialog(const QString &chain, const ncfg_firewall_s
 	match->addItem(QStringLiteral("destination (to)"), QStringLiteral("to"));
 	match->setCurrentIndex(match->findData(existing.match == QLatin1String("to")
 	                                           ? QStringLiteral("to") : QStringLiteral("from")));
-	auto *timeout = new QLineEdit(existing.timeout > 0
-	                                  ? QStringLiteral("%1s").arg(existing.timeout) : QString(),
-	    &dialog);
-	timeout->setPlaceholderText(QStringLiteral("blank: until removed; or 90s, 30m, 1h, 2d"));
+	/* A count and a unit, the largest unit the stored seconds divide by; 0 is
+	 * "until removed", which writes nothing. */
+	static const long scale[] = { 1, 60, 3600, 86400 };
+	auto *timeout = new QSpinBox(&dialog);
+	timeout->setObjectName(QStringLiteral("slot_lifetime"));
+	timeout->setRange(0, 999999);
+	timeout->setSpecialValueText(QStringLiteral("until removed"));
+	auto *timeout_unit = new QComboBox(&dialog);
+	timeout_unit->setObjectName(QStringLiteral("slot_lifetime_unit"));
+	for (const char *unit : { "seconds", "minutes", "hours", "days" }) {
+		timeout_unit->addItem(QString::fromLatin1(unit));
+	}
+	timeout_unit->setCurrentIndex(0);
+	for (int at = 3; existing.timeout > 0 && at >= 0; at--) {
+		if (existing.timeout % scale[at] == 0 && existing.timeout / scale[at] <= 999999) {
+			timeout->setValue((int)(existing.timeout / scale[at]));
+			timeout_unit->setCurrentIndex(at);
+			break;
+		}
+	}
+	auto *lifetime = new QHBoxLayout();
+	lifetime->addWidget(timeout, 1);
+	lifetime->addWidget(timeout_unit);
 	form->addRow(QStringLiteral("chain"), where);
 	form->addRow(QStringLiteral("name"), name);
 	form->addRow(QStringLiteral("members get"), action);
 	form->addRow(QStringLiteral("matched by"), match);
-	form->addRow(QStringLiteral("lifetime"), timeout);
+	form->addRow(QStringLiteral("lifetime"), lifetime);
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
 	form->addRow(buttons);
 	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -482,21 +502,8 @@ void ncfg_firewall_view::slot_dialog(const QString &chain, const ncfg_firewall_s
 	slot.name = name->text().trimmed();
 	slot.action = action->currentData().toString();
 	slot.match = match->currentData().toString();
-	/* The lifetime in seconds, as the document holds it; the compiler
-	 * refuses a spelling it cannot read, and says why. */
-	const QString life = timeout->text().trimmed();
-	if (!life.isEmpty()) {
-		static const QString units = QStringLiteral("smhd");
-		const qsizetype unit = units.indexOf(life.right(1));
-		bool            number = false;
-		const long      count = life.left(life.size() - 1).toLong(&number);
-		static const long scale[] = { 1, 60, 3600, 86400 };
-		if (unit < 0 || !number || count <= 0) {
-			emit reported(QStringLiteral("`%1` is not a lifetime: a count and s, m, h or d").arg(life));
-			return;
-		}
-		slot.timeout = count * scale[unit];
-	}
+	/* The lifetime in seconds, as the document holds it. */
+	slot.timeout = (long)timeout->value() * scale[timeout_unit->currentIndex()];
 	if (!existing.name.isEmpty() && existing.name != slot.name) {
 		(void)remove_slot(existing.name);
 	}
