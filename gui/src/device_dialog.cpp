@@ -1103,10 +1103,31 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 			qdisc_classes->removeRow(qdisc_classes->currentRow());
 		}
 	});
-	qdisc_default = new QLineEdit(this);
+	/* One of the classes in the table above, offered as the table changes;
+	 * what is typed stays, for a class not added yet. */
+	qdisc_default = new ncfg_choice_edit(QStringList(), this);
 	qdisc_default->setObjectName(QStringLiteral("device_qdisc_default"));
 	qdisc_default->setPlaceholderText(QStringLiteral("bulk -- htb's class for the rest"));
 	form->addRow(QStringLiteral("default class"), qdisc_default);
+	{
+		const auto offer = [this]() {
+			const QString kept = qdisc_default->text();
+
+			qdisc_default->clear();
+			qdisc_default->addItem(QString());
+			for (int row = 0; row < qdisc_classes->rowCount(); row++) {
+				const QTableWidgetItem *cell = qdisc_classes->item(row, 0);
+
+				if (cell && !cell->text().trimmed().isEmpty()) {
+					qdisc_default->addItem(cell->text().trimmed());
+				}
+			}
+			qdisc_default->setText(kept);
+		};
+		connect(qdisc_classes->model(), &QAbstractItemModel::rowsInserted, this, offer);
+		connect(qdisc_classes->model(), &QAbstractItemModel::rowsRemoved, this, offer);
+		connect(qdisc_classes->model(), &QAbstractItemModel::dataChanged, this, offer);
+	}
 
 	/* **A second number, not another field on the same queue.** The kernel
 	 * cannot queue on the way in -- the packets are already here -- so asking

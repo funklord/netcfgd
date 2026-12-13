@@ -364,11 +364,15 @@ int main(int argc, char **argv)
 	{
 		ncfg_device_dialog dialog(&connection, QStringLiteral("dum1"));
 		auto *classes = dialog.findChild<QTableWidget *>(QStringLiteral("device_qdisc_classes"));
-		auto *fallback = dialog.findChild<QLineEdit *>(QStringLiteral("device_qdisc_default"));
+		auto *fallback = dialog.findChild<QComboBox *>(QStringLiteral("device_qdisc_default"));
 		check(classes ? QString::number(classes->rowCount()) : QStringLiteral("<missing>"),
 		    QStringLiteral("3"), "an htb tree's classes load, one row each");
-		check(fallback ? fallback->text() : QStringLiteral("<missing>"), QStringLiteral("bulk"),
+		check(fallback ? fallback->currentText() : QStringLiteral("<missing>"), QStringLiteral("bulk"),
 		    "  and its default");
+		/* Chosen from the table's classes (the holder, 2026-12-13). */
+		check(fallback && fallback->findText(QStringLiteral("bulk")) > 0 ? QStringLiteral("offered")
+		                                                               : QStringLiteral("not offered"),
+		    QStringLiteral("offered"), "  which is offered from the table's classes");
 	}
 	check(save(&connection, QStringLiteral("dum1"), work.path()), QStringLiteral("saved"),
 	    "  and it saves as the tree it was, a rate finer than a kbit included");
