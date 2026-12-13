@@ -100,10 +100,12 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	layout->addLayout(controls);
 
 	auto *upnp_row = new qtkit_flow_layout(nullptr, 0);
-	upnp_uplink = new QLineEdit(this);
+	/* The machine's links offered (choice_edit.h). */
+	upnp_uplink =
+	    new ncfg_choice_edit(connection ? connection->link_names() : QStringList(), this);
 	upnp_uplink->setObjectName(QStringLiteral("global_upnp_uplink"));
 	upnp_uplink->setPlaceholderText(QStringLiteral("uplink, wan0"));
-	ncfg_wide_enough(upnp_uplink);
+	ncfg_wide_enough(upnp_uplink->lineEdit());
 	upnp_uplink->setToolTip(QStringLiteral(
 	    "The interface ports are mapped on: the one facing the internet, with NAT on."));
 	upnp_row->addWidget(upnp_uplink);

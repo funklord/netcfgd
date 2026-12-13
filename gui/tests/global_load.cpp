@@ -283,7 +283,7 @@ int main(int argc, char **argv)
 	}
 	ncfg_global_view upnp_view(&upnp_connection);
 	upnp_view.refresh();
-	auto *uplink = upnp_view.findChild<QLineEdit *>(QStringLiteral("global_upnp_uplink"));
+	auto *uplink = upnp_view.findChild<QComboBox *>(QStringLiteral("global_upnp_uplink"));
 	auto *lans = upnp_view.findChild<QLineEdit *>(QStringLiteral("global_upnp_lan"));
 	const QString drop_in = router.path() + QStringLiteral("/etc/conf.d/50-upnp.conf");
 	auto upnp_of = [&upnp_connection]() {
@@ -298,7 +298,7 @@ int main(int argc, char **argv)
 	};
 	check(upnp_of(), QStringLiteral("<off>"), "UPnP starts off");
 
-	uplink->setText(QStringLiteral("wan0"));
+	uplink->setEditText(QStringLiteral("wan0"));
 	lans->setText(QStringLiteral("lan0"));
 	QMetaObject::invokeMethod(&upnp_view, "write_upnp");
 	check(QFile::exists(drop_in) ? QStringLiteral("written") : QStringLiteral("refused"),
@@ -332,7 +332,7 @@ int main(int argc, char **argv)
 			}
 		});
 		poll.start();
-		uplink->setText(QStringLiteral("wan0"));
+		uplink->setEditText(QStringLiteral("wan0"));
 		lans->setText(QString());
 		QMetaObject::invokeMethod(&upnp_view, "toggle_upnp");
 		QApplication::processEvents();
@@ -340,7 +340,7 @@ int main(int argc, char **argv)
 		check(asked ? QStringLiteral("asked") : QStringLiteral("told"), QStringLiteral("told"),
 		    "a form with no LAN is refused before anybody is asked to open the router");
 	}
-	uplink->setText(QStringLiteral("wan0"));
+	uplink->setEditText(QStringLiteral("wan0"));
 	lans->setText(QStringLiteral(" lan0 ,"));
 	QMetaObject::invokeMethod(&upnp_view, "write_upnp");
 	check(upnp_of(), QStringLiteral("wan0 for lan0"), "with NAT on the uplink, UPnP is on");

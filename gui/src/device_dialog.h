@@ -108,7 +108,7 @@ private:
 	QSpinBox  *ageing_time;
 	QSpinBox  *bridge_priority;
 	/* vlan, macvlan, vxlan, tunnel */
-	QLineEdit *parent_link;
+	ncfg_choice_edit *parent_link;
 	QSpinBox  *vlan_id;
 	QComboBox *vlan_protocol;
 	QLineEdit *peer;
@@ -155,7 +155,7 @@ private:
 	QPushButton  *peer_drop;
 	/* A port of a bridge or bond: what it joins, and the VLANs it carries. */
 	QGroupBox    *port_box;
-	QLineEdit    *master;
+	ncfg_choice_edit *master;
 	QCheckBox    *isolated;
 	QTableWidget *vlans;
 	QPushButton  *vlan_add;

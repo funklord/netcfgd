@@ -31,6 +31,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QComboBox>
 #include <QLineEdit>
 #include <QMetaObject>
 #include <QProcess>
@@ -257,9 +258,9 @@ int main(int argc, char **argv)
 	 * and read back with the range still a range. */
 	{
 		ncfg_device_dialog dialog(&connection, QStringLiteral("eth1"));
-		auto *joins = dialog.findChild<QLineEdit *>(QStringLiteral("device_master"));
+		auto *joins = dialog.findChild<QComboBox *>(QStringLiteral("device_master"));
 		auto *table = dialog.findChild<QTableWidget *>(QStringLiteral("device_vlans"));
-		check(joins ? joins->text() : QStringLiteral("<missing>"), QStringLiteral("br0"),
+		check(joins ? joins->currentText() : QStringLiteral("<missing>"), QStringLiteral("br0"),
 		    "a port's master loads");
 		check(table ? QString::number(table->rowCount()) : QStringLiteral("<missing>"),
 		    QStringLiteral("2"), "and its vlans as two rows, the range kept whole");
@@ -291,10 +292,10 @@ int main(int argc, char **argv)
 	 * in its block, and the dialog refused it for that until 10.613. */
 	{
 		ncfg_device_dialog dialog(&connection, QStringLiteral("eth0"));
-		auto *joins = dialog.findChild<QLineEdit *>(QStringLiteral("device_master"));
-		check(joins && joins->text() == QStringLiteral("br0") && joins->isReadOnly()
+		auto *joins = dialog.findChild<QComboBox *>(QStringLiteral("device_master"));
+		check(joins && joins->currentText() == QStringLiteral("br0") && joins->lineEdit()->isReadOnly()
 		        ? QStringLiteral("shown")
-		        : QStringLiteral("<%1>").arg(joins ? joins->text() : QString()),
+		        : QStringLiteral("<%1>").arg(joins ? joins->currentText() : QString()),
 		    QStringLiteral("shown"), "a member by the bridge's list shows it, read-only");
 	}
 	check(save(&connection, QStringLiteral("eth0"), work.path()), QStringLiteral("saved"),

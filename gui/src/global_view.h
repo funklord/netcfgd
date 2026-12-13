@@ -103,7 +103,7 @@ private:
 	/* Whether `50-regdom` was there at the last refresh, so a blank country
 	 * removes a pin rather than asking to remove a file that is not there. */
 	bool             pinned = false;
-	QLineEdit       *upnp_uplink;
+	ncfg_choice_edit *upnp_uplink;
 	QLineEdit       *upnp_lan;
 	QPushButton     *upnp_button;
 	/* Whether UPnP was on at the last refresh, and whether this tab's

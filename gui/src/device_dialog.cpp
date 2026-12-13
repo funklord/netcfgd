@@ -791,7 +791,24 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	members->setPlaceholderText(QStringLiteral("eth0 eth1 -- the links that join it"));
 	form->addRow(QStringLiteral("members"), members);
 
-	parent_link = new QLineEdit(this);
+	/* The machine's links offered for the one this sits on; the bridges and
+	 * bonds for the one it joins (choice_edit.h). */
+	QStringList link_choices;
+	QStringList joinable;
+	{
+		QList<ncfg_link_row> links;
+		QString              ignored;
+
+		if (connection && connection->links(&links, &ignored)) {
+			for (const ncfg_link_row &link : links) {
+				link_choices << link.name;
+				if (link.kind == QLatin1String("bridge") || link.kind == QLatin1String("bond")) {
+					joinable << link.name;
+				}
+			}
+		}
+	}
+	parent_link = new ncfg_choice_edit(link_choices, this);
 	parent_link->setObjectName(QStringLiteral("device_parent"));
 	parent_link->setPlaceholderText(QStringLiteral("eth0 -- the link it sits on"));
 	form->addRow(QStringLiteral("parent"), parent_link);
@@ -1139,7 +1156,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	port_box = new QGroupBox(QStringLiteral("port of a bridge or bond"), this);
 	port_box->setObjectName(QStringLiteral("device_port_box"));
 	auto *port_form = new QFormLayout(port_box);
-	master = new QLineEdit(this);
+	master = new ncfg_choice_edit(joinable, this);
 	master->setObjectName(QStringLiteral("device_master"));
 	master->setPlaceholderText(QStringLiteral("br0 -- blank for none"));
 	port_form->addRow(QStringLiteral("joins"), master);
@@ -1514,7 +1531,10 @@ void ncfg_device_dialog::load()
 	master->setText(existing.master);
 	isolated->setChecked(existing.isolated);
 	if (existing.master_by_members) {
-		master->setReadOnly(true);
+		/* Fixed: nothing to choose, and the text read-only. */
+		master->clear();
+		master->addItem(existing.master);
+		master->lineEdit()->setReadOnly(true);
 		master->setToolTip(QStringLiteral("%1 lists this device among its members; "
 		    "change it in %1's own block.").arg(existing.master));
 	}
@@ -1892,9 +1912,16 @@ void ncfg_device_dialog::submit()
 		}
 	}
 
-	const QLineEdit *values[] = { mac, portal_check, sim, apn, members, parent_link, phy,
+	const QLineEdit *values[] = { mac, portal_check, sim, apn, members, phy,
 		peer, local, remote, private_key, username, password, service, ac, config, owner,
-		group, master, report_writer, xfrm_connection, xfrm_child };
+		group, report_writer, xfrm_connection, xfrm_child };
+	for (const QString &text : { parent_link->text(), master->text(), regdom->text() }) {
+		if (!safe_value(text)) {
+			note->setText(QStringLiteral("a value cannot carry a quote, a backslash "
+			              "or a newline"));
+			return;
+		}
+	}
 	for (const QLineEdit *value : values) {
 		/* A typed credential never reaches the block, so what it may carry is
 		 * the store's business rather than the language's. */
