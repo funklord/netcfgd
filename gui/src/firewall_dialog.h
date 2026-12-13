@@ -144,7 +144,7 @@ private:
 	QLineEdit *set_mark;
 	QLineEdit *set_ct_mark;
 	QComboBox *set_dscp;
-	QLineEdit *set_class;
+	ncfg_choice_edit *set_class;
 	QCheckBox *restore_mark;
 	QCheckBox *save_mark;
 	QCheckBox *notrack;

@@ -453,6 +453,16 @@ int main(int argc, char **argv)
 		check(press(&dialog, "submit"), QStringLiteral("saved"),
 		    "  and the rule saves unchanged, 89 kept");
 	}
+	/* The class a rule queues in is offered from the htb trees declared. */
+	{
+		ncfg_firewall_rule_dialog dialog(&connection, loaded, QStringLiteral("postrouting"), 2);
+		auto *queue = dialog.findChild<QComboBox *>(QStringLiteral("firewall_set_class"));
+		check(queue && queue->findText(QStringLiteral("dum0:tv")) >= 0
+		          ? queue->currentText() : QStringLiteral("<not offered>"),
+		    QStringLiteral("dum0:tv"), "a rule's class is offered from the trees declared");
+		check(press(&dialog, "submit"), QStringLiteral("saved"),
+		    "  and the rule saves unchanged");
+	}
 	/* A DSCP is chosen from 0 to 63 with the classes named. */
 	{
 		ncfg_firewall_rule_dialog dialog(&connection, loaded, QStringLiteral("prerouting"), 0);

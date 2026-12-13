@@ -587,8 +587,6 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		{ &ct_mark, "firewall_ct_mark", "connection mark", "0x5" },
 		{ &set_mark, "firewall_set_mark", "set packet mark", "0x20/0xf0" },
 		{ &set_ct_mark, "firewall_set_ct_mark", "set connection mark", "0x100" },
-		/* 10.1008: a class of a device's htb tree. */
-		{ &set_class, "firewall_set_class", "queue in class", "wan0:voice" },
 	};
 	for (const auto &one : marking) {
 		*one.edit = new QLineEdit(this);
@@ -596,6 +594,28 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		(*one.edit)->setPlaceholderText(
 		    QStringLiteral("%1 -- blank for none").arg(QString::fromLatin1(one.hint)));
 		form->addRow(QString::fromLatin1(one.label), *one.edit);
+	}
+	/* 10.1008: a class of a device's htb tree, offered from the trees the
+	 * devices declare, DEVICE:CLASS; still typed where one is not yet written. */
+	{
+		QStringList classes;
+		QList<ncfg_device_row> devices;
+		QString                ignored;
+		if (connection && connection->devices(&devices, &ignored)) {
+			for (const ncfg_device_row &device : devices) {
+				ncfg_device_config config;
+				if (!connection->device_config(device.name, &config, &ignored)) {
+					continue;
+				}
+				for (const auto &one : config.qdisc_classes) {
+					classes << device.name + QLatin1Char(':') + one.name;
+				}
+			}
+		}
+		set_class = new ncfg_choice_edit(classes, this);
+		set_class->setObjectName(QStringLiteral("firewall_set_class"));
+		set_class->setPlaceholderText(QStringLiteral("wan0:voice -- blank for none"));
+		form->addRow(QStringLiteral("queue in class"), set_class);
 	}
 	/* A DSCP is 0 to 63, chosen from a list that names the standard classes
 	 * beside their numbers, with "none" first for a rule that leaves it. */
@@ -873,8 +893,8 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              not_source_ports, limit,
 	                              limit_over, user, group, not_users, not_groups,
 	                              mark, ct_mark, set_mark, set_ct_mark,
-	                              set_class, new_chain };
-	QStringList texts = { interface->text(), out_interface->text() };
+	                              new_chain };
+	QStringList texts = { interface->text(), out_interface->text(), set_class->text() };
 	for (const QLineEdit *value : values) {
 		texts << value->text();
 	}
