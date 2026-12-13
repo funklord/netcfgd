@@ -600,6 +600,13 @@ endef
 # In UTF-16 as well, which is how QStringLiteral keeps it. Qt's, FFmpeg's and
 # OpenSSL's libraries are left out, since a short version turns up in those.
 #
+# One library of several can be stale while another says VERSION:
+# fuzzypickles' 0.10-002 APK passed with its GUI library saying 0.10-001,
+# from a version header qmake found in the source directory before the
+# build's (2026-12-13). So an own library that does not say VERSION and
+# carries another MAJOR.NN-BBB fails too. Only that shape is read as a
+# version: a bare 1.02 turns up in code for other reasons.
+#
 # A program that never names its version cannot pass; ANDROID_VERSION_OK=1
 # lets one through. With VERSION empty there is nothing to look for, said.
 define android_verify_version
@@ -614,9 +621,24 @@ z = zipfile.ZipFile(sys.argv[1]); v = re.escape(sys.argv[2]); \
 word = "(?<![0-9.])" + v + "(?![0-9.]|-[0-9])"; \
 own = [n for n in z.namelist() if re.match("lib/.*[.]so$$", n) and not \
        re.match("lib(Qt[0-9]|plugins_|av|sw|crypto|ssl|c[+][+])", n.split("/")[-1])]; \
-said = lambda b: any(re.search(word, b[i:].decode(c, "replace")) \
-                     for c, i in (("latin-1", 0), ("utf-16-le", 0), ("utf-16-le", 1))); \
-print(*[n.split("/")[-1] for n in own if said(z.read(n))])' "$(1)" "$(VERSION)") || exit 1; \
+texts = lambda b: [b[i:].decode(c, "replace") \
+                   for c, i in (("latin-1", 0), ("utf-16-le", 0), ("utf-16-le", 1))]; \
+build = "(?<![0-9.])[0-9]+[.][0-9][0-9]-[0-9][0-9][0-9](?![0-9])"; \
+says = lambda ts: any(re.search(word, s) for s in ts); \
+others = lambda ts: sorted({w for s in ts for w in re.findall(build, s) if w != sys.argv[2]}); \
+libs = [(n.split("/")[-1], texts(z.read(n))) for n in own]; \
+held = [n for n, ts in libs if says(ts)]; \
+stale = [n + " says " + others(ts)[0] for n, ts in libs if not says(ts) and others(ts)]; \
+print(" ".join(held)); print(", ".join(stale))' "$(1)" "$(VERSION)") || exit 1; \
+		stale=$$(printf '%s\n' "$$held" | sed -n 2p); \
+		held=$$(printf '%s\n' "$$held" | sed -n 1p); \
+		if [ -n "$$stale" ]; then \
+			echo "android: $(1) is named $(VERSION), and $$stale." >&2; \
+			echo "android:   A library of the program carries another build's" >&2; \
+			echo "android:   version: a stale define or generated header, as in" >&2; \
+			echo "android:   fuzzypickles 2026-12-13. ANDROID_VERSION_OK=1 skips this." >&2; \
+			[ "$(ANDROID_VERSION_OK)" = 1 ] || exit 1; \
+		fi; \
 		if [ -z "$$held" ]; then \
 			echo "android: $(1) is named $(VERSION), and no program in it" >&2; \
 			echo "android:   says so. A version handed over as a define recompiles" >&2; \
