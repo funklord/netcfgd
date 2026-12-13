@@ -65,6 +65,8 @@ static const char usage_text[] =
     "                           input: `@secret:estate:KEY` in a configuration\n"
     "  ncfg show [options]      print the compiled desired-state document\n"
     "  ncfg block fetch [LIST...] download block lists from their `url`\n"
+    "  ncfg list pack TEXT BINARY  a host list's file in the binary form, which\n"
+    "                           a host list's `file` reads as well as text\n"
     "  ncfg tunnel up|down IFACE  turn a VPN on or off: a `wireguard` or `openvpn`\n"
     "                           device is held by a `switch`, an IPsec `xfrm` one is\n"
     "                           asked of strongSwan\n"

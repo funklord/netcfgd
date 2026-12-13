@@ -2373,6 +2373,45 @@ static void host_lists_are_read(void)
 	    strstr(read_two.problem, "is not the file its sha256 pins") != NULL,
 	    "a file that is not the one pinned is left out, said, and the list's own stays");
 	ncfg_nft_list_free(&read_two);
+
+	/* The binary form (10.1018): packed, it reads back as the same list,
+	 * networks as networks and a range as a range; one that ends inside a
+	 * record is left out whole. */
+	{
+		ncfg_buf_t packed;
+		char       bin[80];
+
+		list.file_sha256 = NULL;
+		list.file_sha256_count = 0u;
+		files[0] = one;
+		(void)snprintf(bin, sizeof(bin), "%s/bin", dir);
+		ncfg_buf_init(&packed, 0);
+		check(ncfg_nft_list_pack(&read_one, &packed) && packed.length ==
+		    NCFG_NFT_LIST_MAGIC_SIZE + 6u + 9u + 6u + 18u,
+		    "a list packs: three networks and a range, at their records' sizes");
+		file = fopen(bin, "wb");
+		if (file) {
+			fwrite(packed.data, 1u, packed.length, file);
+			fclose(file);
+		}
+		files[0] = bin;
+		check(ncfg_nft_list_load(&list, &read_two, err, sizeof(err)) &&
+		    strcmp(read_one.digest, read_two.digest) == 0 && read_two.problem[0] == '\0',
+		    "  and the binary file reads back as the same list");
+		ncfg_nft_list_free(&read_two);
+		file = fopen(bin, "wb");
+		if (file) {
+			fwrite(packed.data, 1u, packed.length - 3u, file);
+			fclose(file);
+		}
+		check(ncfg_nft_list_load(&list, &read_two, err, sizeof(err)) &&
+		    read_two.range_count[0] == 1u && read_two.range_count[1] == 0u &&
+		    strstr(read_two.problem, "is a binary list that does not read") != NULL,
+		    "  one cut short is left out whole, and said");
+		ncfg_nft_list_free(&read_two);
+		ncfg_buf_free(&packed);
+		(void)remove(bin);
+	}
 	ncfg_nft_list_free(&read_one);
 	(void)remove(one);
 	(void)remove(two);

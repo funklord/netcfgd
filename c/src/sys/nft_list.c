@@ -23,6 +23,24 @@
  *   is read as published. Anything else is counted and skipped, as a block
  *   list's lines are: a list is somebody else's file.
  *
+ * THE BINARY FORM
+ *   The holder asked for binary lists as well as text (10.1018): a feed of a
+ *   million networks is 20 MB of text and 6 MB of this, and reading it is a
+ *   copy rather than a parse. A file whose first nine bytes are
+ *   NCFG_NFT_LIST_MAGIC is read as one; anything else as text, so `file`
+ *   takes either. After the magic, records, each a kind byte and its bytes:
+ *
+ *     0x04  an IPv4 network: four address bytes and the prefix length
+ *     0x06  an IPv6 network: sixteen address bytes and the prefix length
+ *     0x44  an IPv4 range: its first and last address, four bytes each
+ *     0x66  an IPv6 range: its first and last address, sixteen bytes each
+ *
+ *   Addresses in network order. A record of another kind, a prefix past its
+ *   family or a range backwards, or a file ending inside a record, and the
+ *   whole file is left out: a binary file is written by a program, and one
+ *   that does not read is not one to take half of. `ncfg list pack` writes
+ *   one from text.
+ *
  * WHAT IS LEFT OUT
  *   A file that is missing, past NCFG_NFT_LIST_FILE_MAX, or whose sha256 is
  *   not the one pinned, contributes nothing, and `problem` says which and
@@ -183,6 +201,54 @@ static void problem(ncfg_nft_list_t *out, const char *path, const char *why)
 	out->left_out++;
 }
 
+/* A binary list's records (10.1018) into `out`: 1, 0 for out of memory, -1
+ * for a file that does not read, with nothing of it kept. */
+static int read_binary(ncfg_nft_list_t *out, const uint8_t *bytes, size_t length)
+{
+	const size_t kept[2] = { out->range_count[0], out->range_count[1] };
+	size_t       at = NCFG_NFT_LIST_MAGIC_SIZE;
+
+	while (at < length) {
+		const uint8_t kind = bytes[at++];
+		const int     six = kind == 0x06u || kind == 0x66u;
+		const size_t  width = six ? 16u : 4u;
+		uint8_t       from[16];
+		uint8_t       to[16];
+
+		if (kind == 0x04u || kind == 0x06u) {
+			uint8_t bit;
+
+			if (length - at < width + 1u || bytes[at + width] > width * 8u) {
+				goto bad;
+			}
+			memcpy(from, bytes + at, width);
+			memcpy(to, bytes + at, width);
+			for (bit = bytes[at + width]; bit < width * 8u; bit++) {
+				from[bit / 8u] = (uint8_t)(from[bit / 8u] & ~(0x80u >> (bit % 8u)));
+				to[bit / 8u] = (uint8_t)(to[bit / 8u] | (0x80u >> (bit % 8u)));
+			}
+			at += width + 1u;
+		} else if (kind == 0x44u || kind == 0x66u) {
+			if (length - at < width * 2u || memcmp(bytes + at, bytes + at + width, width) > 0) {
+				goto bad;
+			}
+			memcpy(from, bytes + at, width);
+			memcpy(to, bytes + at + width, width);
+			at += width * 2u;
+		} else {
+			goto bad;
+		}
+		if (!push_range(out, six, from, to)) {
+			return 0;
+		}
+	}
+	return 1;
+bad:
+	out->range_count[0] = kept[0];
+	out->range_count[1] = kept[1];
+	return -1;
+}
+
 /* One file's entries into `out`; 0 only for out of memory. */
 static int read_file(ncfg_nft_list_t *out, const char *path, const char *pin)
 {
@@ -222,6 +288,16 @@ static int read_file(ncfg_nft_list_t *out, const char *path, const char *pin)
 			free(bytes);
 			return 1;
 		}
+	}
+	if (length >= NCFG_NFT_LIST_MAGIC_SIZE &&
+	    memcmp(bytes, NCFG_NFT_LIST_MAGIC, NCFG_NFT_LIST_MAGIC_SIZE) == 0) {
+		const int read = read_binary(out, (const uint8_t *)bytes, length);
+
+		free(bytes);
+		if (read < 0) {
+			problem(out, path, "is a binary list that does not read");
+		}
+		return read != 0;
 	}
 	for (start = 0, at = 0; at <= length; at++) {
 		if (at == length || bytes[at] == '\n') {
@@ -588,4 +664,68 @@ int ncfg_nft_list_digest(const ncfg_host_list_t *list, char *digest, size_t dige
 	ncfg_nft_list_free(&loaded);
 	ncfg_buf_free(&key);
 	return 1;
+}
+
+/* Whether `from`-`to` is one network, and its prefix length if so. */
+static int prefix_of(const uint8_t *from, const uint8_t *to, size_t width, uint8_t *prefix)
+{
+	size_t bits = width * 8u;
+	size_t at;
+
+	/* The first bit from the right where the two differ ends the host part,
+	 * which has to be all zeros in `from` and all ones in `to`. */
+	while (bits > 0u) {
+		const size_t  bit = bits - 1u;
+		const uint8_t mask = (uint8_t)(0x80u >> (bit % 8u));
+		const int     low = (from[bit / 8u] & mask) != 0;
+		const int     high = (to[bit / 8u] & mask) != 0;
+
+		if (low == high) {
+			break;
+		}
+		if (low || !high) {
+			return 0;
+		}
+		bits--;
+	}
+	for (at = 0; at < bits; at++) {
+		const uint8_t mask = (uint8_t)(0x80u >> (at % 8u));
+
+		if ((from[at / 8u] & mask) != (to[at / 8u] & mask)) {
+			return 0;
+		}
+	}
+	*prefix = (uint8_t)bits;
+	return 1;
+}
+
+int ncfg_nft_list_pack(const ncfg_nft_list_t *loaded, ncfg_buf_t *out)
+{
+	int six;
+
+	ncfg_buf_add(out, NCFG_NFT_LIST_MAGIC, NCFG_NFT_LIST_MAGIC_SIZE);
+	for (six = 0; six < 2; six++) {
+		const size_t width = width_of(six);
+		size_t       at;
+
+		for (at = 0; at < loaded->range_count[six]; at++) {
+			const ncfg_nft_list_range_t *one = &loaded->ranges[six][at];
+			uint8_t                      prefix;
+
+			if (prefix_of(one->from, one->to, width, &prefix)) {
+				const uint8_t kind = six ? 0x06u : 0x04u;
+
+				ncfg_buf_add(out, &kind, 1u);
+				ncfg_buf_add(out, one->from, width);
+				ncfg_buf_add(out, &prefix, 1u);
+			} else {
+				const uint8_t kind = six ? 0x66u : 0x44u;
+
+				ncfg_buf_add(out, &kind, 1u);
+				ncfg_buf_add(out, one->from, width);
+				ncfg_buf_add(out, one->to, width);
+			}
+		}
+	}
+	return !ncfg_buf_failed(out);
 }

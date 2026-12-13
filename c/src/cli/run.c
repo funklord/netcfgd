@@ -47,11 +47,13 @@
 #include "ncfg/observe.h"
 #include "ncfg/plan.h"
 #include "ncfg/hostapd.h"
+#include "ncfg/nft.h"
 #include "ncfg/state.h"
 #include "ncfg/supplicant.h"
 
 #include <errno.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1075,6 +1077,52 @@ static int command_show(const ncfg_cli_options_t *options)
  * runs; the files it replaces are a changed summary, which the next plan
  * restarts the servers for. Every list with a `url` where none is named.
  */
+/*
+ * `ncfg list pack TEXT BINARY` (10.1018): a host list's text file as the
+ * binary form, which the daemon reads by its magic wherever `file` names it.
+ * What it packs is what the daemon would load from TEXT -- merged, the lines
+ * that are no entry skipped and counted -- so packing changes nothing about
+ * what a rule matches. Written beside BINARY and renamed onto it, so a
+ * daemon reading it meanwhile reads the old one whole or the new one whole.
+ */
+static int command_list(const char **positional, size_t count)
+{
+	char             err[NCFG_ERROR_MAX];
+	char            *files[1];
+	ncfg_host_list_t list;
+	ncfg_nft_list_t  loaded;
+	ncfg_buf_t       packed;
+	int              wrote;
+
+	if (count != 3u || strcmp(positional[0], "pack") != 0) {
+		return failf("`ncfg list` needs a subcommand: pack TEXT BINARY");
+	}
+	memset(&list, 0, sizeof(list));
+	list.name = (char *)"pack";
+	files[0] = (char *)(uintptr_t)positional[1];
+	list.file = files;
+	list.file_count = 1u;
+	if (!ncfg_nft_list_load(&list, &loaded, err, sizeof(err))) {
+		return fail(err);
+	}
+	if (loaded.problem[0]) {
+		(void)snprintf(err, sizeof(err), "%s", loaded.problem);
+		ncfg_nft_list_free(&loaded);
+		return fail(err);
+	}
+	ncfg_buf_init(&packed, 0);
+	wrote = ncfg_nft_list_pack(&loaded, &packed) &&
+	    ncfg_write_atomically(positional[2], packed.data, packed.length, 0644u, err, sizeof(err));
+	if (wrote) {
+		ncfg_out_writef("%s: %zu IPv4 and %zu IPv6 networks and ranges, %zu bytes; %zu "
+		    "line(s) skipped\n", positional[2], loaded.range_count[0], loaded.range_count[1],
+		    packed.length, loaded.skipped);
+	}
+	ncfg_buf_free(&packed);
+	ncfg_nft_list_free(&loaded);
+	return wrote ? NCFG_CLI_EXIT_OK : fail(err[0] ? err : "out of memory packing the list");
+}
+
 static int command_block(const ncfg_cli_options_t *options, const char **positional,
     size_t count)
 {
@@ -3175,6 +3223,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "explain") == 0) {
 		return command_explain(options, positional, count);
+	}
+	if (strcmp(command, "list") == 0) {
+		return command_list(positional, count);
 	}
 	if (strcmp(command, "block") == 0) {
 		return command_block(options, positional, count);

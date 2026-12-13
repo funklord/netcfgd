@@ -1592,6 +1592,8 @@
 # naming it look in, so a list of any size is one rule, and a changed file is
 # planned and applied without touching anything else. The files are read when
 # the firewall is planned and applied, never compiled into the document.
+# A file may also be the binary form, which `ncfg list pack TEXT BINARY` writes
+# and which is read by its first bytes, so `file` takes either (10.1018).
 # `sha256` pins the file at the same position ("" for one not pinned); one
 # that does not match, or is missing, is left out with a plan warning, and the
 # rest of the list stays. Naming a file is root's: the daemon reads it as root.

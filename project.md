@@ -7113,6 +7113,33 @@ three cases, by which one the run is in; failed with the old return),
 dhcpcd_orphan.sh; on ml350 the fixed build's plan as a group member said
 nothing to do beside 0.81's dhcpcd start.
 
+## 10.1018 A host list's file may be binary {#host-list-binary}
+
+Status:  settled 2026-12-13
+Decides: host-list-binary
+
+The holder's "binary/hashed/text lists" (10.1017), the binary third. No
+format for address lists is common enough to follow -- ipset saves text, and
+feeds are published as text -- so the form is netcfgd's own, as small as it
+can be: nine bytes of magic, `NCFGLIST` and a version byte 1, then records,
+each a kind byte and its bytes: `0x04` an IPv4 network (address and prefix
+length, 6 bytes), `0x06` an IPv6 one (18), `0x44` an IPv4 range (first and
+last, 9), `0x66` an IPv6 one (33). `file` reads either form, by the magic, so
+nothing in the language changes. A file that does not read -- an unknown
+kind, a prefix past its family, a range backwards, a record cut short -- is
+left out whole with the plan warning, rather than half taken: a binary file
+is a program's output, and one that does not read is not one to trust in part.
+
+`ncfg list pack TEXT BINARY` writes one from text: what the daemon would load
+from TEXT, merged, each range written as a network where it is one, renamed
+onto BINARY so a daemon reading meanwhile reads one whole file or the other.
+Packing a packed file gives the same bytes. The digest is over the ranges, so
+a list moved from text to binary is the same sets and plans nothing.
+
+Tests: nft_test (packs to the records' sizes, reads back as the same list, a
+file cut short left out whole and said), tests/live/firewall.sh (`ncfg list
+pack` writes the magic, and a list pointed at the binary plans nothing).
+
 ## 10.1017 A host list reads files, into two sets of its own {#host-list-files}
 
 Status:  settled 2026-12-13
@@ -7188,10 +7215,13 @@ into each rule as `address` is (a hundred thousand rules); reading the files
 at compile (above); a separate table for the lists, so a replacement need not
 resend them (a rule cannot look in another table's set).
 
-**Not yet**, each its own step: the daemon noticing a changed list file by
-itself, and a list-only change applied as a set refill rather than a table
-replacement (today a changed file is drift the next plan shows, and an apply
-resends every list); the binary list format; hashed entries, which the DNS
+**The daemon takes a changed file by itself**: the set's digest is drift, and
+`on_drift` reconciles by default, so the next pass refills it (943a6b93, live).
+Under `on_drift = "report"` it is reported and waits, as any drift does.
+
+**Not yet**, each its own step: a list-only change applied as a set refill
+rather than a table replacement (an apply resends every list); hashed
+entries, which the DNS
 block lists need rather than the firewall -- dnsmasq matches names, not their
 digests, so that needs netcfgd to answer the hash itself; a list measured at
 200,000 networks on a real root daemon.

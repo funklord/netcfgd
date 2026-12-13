@@ -1380,6 +1380,17 @@ kill "$daemon_pid" 2>/dev/null || true
 wait "$daemon_pid" 2>/dev/null || true
 daemon_pid=""
 
+# The binary form (10.1018): the same list packed is the same sets, so
+# pointing the list at it plans nothing; then back to the text.
+"$ncfg" list pack "$work/feed.txt" "$work/feed.bin" > "$work/said" 2>&1 || true
+check "ncfg list pack writes the binary form" \
+	"$(head -c 9 "$work/feed.bin" 2>/dev/null | tr -d '\001')" "NCFGLIST"
+sed -i "s|$work/feed.txt|$work/feed.bin|" "$work/etc/netcfgd.conf"
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "  and a list reading it instead of the text plans nothing" "$(cat "$work/plan")" \
+	"nothing to do"
+sed -i "s|$work/feed.bin|$work/feed.txt|" "$work/etc/netcfgd.conf"
+
 # Pinned by sha256: the file that matches is read, one that does not is left
 # out and the plan says so, and the list's other entries stay.
 pin=$(sha256sum "$work/feed.txt" | cut -d' ' -f1)

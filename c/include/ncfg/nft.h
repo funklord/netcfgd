@@ -507,6 +507,14 @@ void ncfg_nft_list_set_name(const char *list, int ipv6, char *out, size_t out_si
 int ncfg_nft_list_load(const ncfg_host_list_t *list, ncfg_nft_list_t *out, char *err,
     size_t err_size);
 
+/* A binary list file's first bytes (10.1018); nft_list.c has the records. */
+#define NCFG_NFT_LIST_MAGIC "NCFGLIST\x01"
+#define NCFG_NFT_LIST_MAGIC_SIZE 9u
+
+/* A loaded list as a binary list file: the magic, then each merged range as
+ * a network record where it is one and a range record where not. */
+int ncfg_nft_list_pack(const ncfg_nft_list_t *loaded, ncfg_buf_t *out);
+
 /* One entry as a list file writes it: 1 taken, -1 not an entry, 0 memory. */
 int ncfg_nft_list_entry(ncfg_nft_list_t *out, const char *text);
 
