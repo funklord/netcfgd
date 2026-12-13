@@ -15,6 +15,7 @@
 #include "../src/ncfg_connection.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
@@ -296,7 +297,7 @@ int main(int argc, char **argv)
 	ncfg_global_view upnp_view(&upnp_connection);
 	upnp_view.refresh();
 	auto *uplink = upnp_view.findChild<QComboBox *>(QStringLiteral("global_upnp_uplink"));
-	auto *lans = upnp_view.findChild<QLineEdit *>(QStringLiteral("global_upnp_lan"));
+	auto *lans = upnp_view.findChild<QCheckBox *>(QStringLiteral("global_upnp_lan_lan0"));
 	const QString drop_in = router.path() + QStringLiteral("/etc/conf.d/50-upnp.conf");
 	auto upnp_of = [&upnp_connection]() {
 		ncfg_globals globals;
@@ -311,7 +312,11 @@ int main(int argc, char **argv)
 	check(upnp_of(), QStringLiteral("<off>"), "UPnP starts off");
 
 	uplink->setEditText(QStringLiteral("wan0"));
-	lans->setText(QStringLiteral("lan0"));
+	check(lans ? QStringLiteral("offered") : QStringLiteral("<no box>"), QStringLiteral("offered"),
+	    "UPnP's LAN interfaces are ticked from the links");
+	if (lans) {
+		lans->setChecked(true);
+	}
 	QMetaObject::invokeMethod(&upnp_view, "write_upnp");
 	check(QFile::exists(drop_in) ? QStringLiteral("written") : QStringLiteral("refused"),
 	    QStringLiteral("refused"), "an uplink without NAT is refused by the compiler");
@@ -345,7 +350,9 @@ int main(int argc, char **argv)
 		});
 		poll.start();
 		uplink->setEditText(QStringLiteral("wan0"));
-		lans->setText(QString());
+		if (lans) {
+			lans->setChecked(false);
+		}
 		QMetaObject::invokeMethod(&upnp_view, "toggle_upnp");
 		QApplication::processEvents();
 		poll.stop();
@@ -353,7 +360,9 @@ int main(int argc, char **argv)
 		    "a form with no LAN is refused before anybody is asked to open the router");
 	}
 	uplink->setEditText(QStringLiteral("wan0"));
-	lans->setText(QStringLiteral(" lan0 ,"));
+	if (lans) {
+		lans->setChecked(true);
+	}
 	QMetaObject::invokeMethod(&upnp_view, "write_upnp");
 	check(upnp_of(), QStringLiteral("wan0 for lan0"), "with NAT on the uplink, UPnP is on");
 	check(QFile::exists(nat_drop_in) ? QStringLiteral("written") : QStringLiteral("absent"),

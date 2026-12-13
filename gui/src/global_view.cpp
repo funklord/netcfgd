@@ -2,6 +2,7 @@
  * global_view.cpp -- the host-wide policy described in global_view.h.
  */
 #include "global_view.h"
+#include "word_checks.h"
 #include "choice_edit.h"
 
 #include "counted.h"
@@ -110,10 +111,22 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	upnp_uplink->setToolTip(QStringLiteral(
 	    "The interface ports are mapped on: the one facing the internet, with NAT on."));
 	upnp_row->addWidget(upnp_uplink);
-	upnp_lan = new QLineEdit(this);
-	upnp_lan->setObjectName(QStringLiteral("global_upnp_lan"));
-	upnp_lan->setPlaceholderText(QStringLiteral("LAN interfaces, lan0, lan1"));
-	ncfg_wide_enough(upnp_lan);
+	/* The LAN interfaces, ticked (word_checks.h) from the links there are and
+	 * the interfaces the document declares, so a router configured before its
+	 * card is in can still name one. */
+	QStringList lan_choices = connection ? connection->link_names() : QStringList();
+	{
+		QList<ncfg_inventory_row> rows;
+		QString                   ignored;
+		if (connection && connection->inventory(&rows, &ignored)) {
+			for (const ncfg_inventory_row &row : rows) {
+				if (row.subject == QLatin1String("interface") && !lan_choices.contains(row.name)) {
+					lan_choices << row.name;
+				}
+			}
+		}
+	}
+	upnp_lan = new ncfg_word_checks(lan_choices, QStringLiteral("global_upnp_lan"), this);
 	upnp_lan->setToolTip(QStringLiteral(
 	    "The interfaces whose devices may ask for a mapping."));
 	upnp_row->addWidget(upnp_lan);
@@ -331,7 +344,8 @@ void ncfg_global_view::refresh()
 	upnp_button->setText(upnp_on ? QStringLiteral("turn UPnP off")
 	                             : QStringLiteral("turn UPnP on"));
 	upnp_uplink->setText(globals.upnp_uplink);
-	upnp_lan->setText(globals.upnp_lan);
+	upnp_lan->set_chosen(globals.upnp_lan.split(QRegularExpression(QStringLiteral("[,\\s]+")),
+	    Qt::SkipEmptyParts));
 	upnp_uplink->setEnabled(!upnp_on);
 	upnp_lan->setEnabled(!upnp_on);
 
@@ -515,8 +529,7 @@ void ncfg_global_view::toggle_upnp()
 		 * way, somebody agreed to open their router and was told only then
 		 * that the form was not filled in. */
 		if (upnp_uplink->text().trimmed().isEmpty() ||
-		    upnp_lan->text().split(QLatin1Char(','), Qt::SkipEmptyParts).isEmpty() ||
-		    upnp_lan->text().trimmed().isEmpty()) {
+		    upnp_lan->chosen().isEmpty()) {
 			emit reported(QStringLiteral("UPnP needs the uplink it maps on and at least one "
 			                             "LAN interface"));
 			return;
@@ -555,7 +568,7 @@ void ncfg_global_view::write_upnp()
 
 	const QString uplink = upnp_uplink->text().trimmed();
 	QStringList lans;
-	for (const QString &part : upnp_lan->text().split(QLatin1Char(','))) {
+	for (const QString &part : upnp_lan->chosen()) {
 		const QString name = part.trimmed();
 		if (!name.isEmpty()) {
 			lans << QStringLiteral("\"%1\"").arg(name);

@@ -23,7 +23,7 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 # here too.
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += global_load.cpp ../src/global_view.cpp ../src/ncfg_connection.cpp
+SOURCES += global_load.cpp ../src/global_view.cpp ../src/word_checks.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/global_view.h ../src/ncfg_connection.h
 
 # The daemon this drives, by absolute path: the test starts a real one, because

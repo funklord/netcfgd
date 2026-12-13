@@ -45,6 +45,7 @@ class ncfg_choice_edit;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class ncfg_word_checks;
 class QRadioButton;
 class QPushButton;
 class QSpinBox;
@@ -104,7 +105,7 @@ private:
 	 * removes a pin rather than asking to remove a file that is not there. */
 	bool             pinned = false;
 	ncfg_choice_edit *upnp_uplink;
-	QLineEdit       *upnp_lan;
+	ncfg_word_checks *upnp_lan;
 	QPushButton     *upnp_button;
 	/* Whether UPnP was on at the last refresh, and whether this tab's
 	 * `50-upnp` was what turned it on, which is the only file it removes. */
