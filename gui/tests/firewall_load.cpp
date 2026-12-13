@@ -453,6 +453,18 @@ int main(int argc, char **argv)
 		check(press(&dialog, "submit"), QStringLiteral("saved"),
 		    "  and the rule saves unchanged, 89 kept");
 	}
+	/* A DSCP is chosen from 0 to 63 with the classes named. */
+	{
+		ncfg_firewall_rule_dialog dialog(&connection, loaded, QStringLiteral("prerouting"), 0);
+		auto *setting = dialog.findChild<QComboBox *>(QStringLiteral("firewall_set_dscp"));
+		auto *matching = dialog.findChild<QComboBox *>(QStringLiteral("firewall_dscp"));
+		check(setting && matching ? setting->currentText() + QLatin1Char('/') +
+		                                matching->currentText()
+		                          : QStringLiteral("<no choosers>"),
+		    QStringLiteral("46 -- ef, expedited/none"), "a DSCP is chosen, its class named");
+		check(press(&dialog, "submit"), QStringLiteral("saved"),
+		    "  and the rule saves unchanged");
+	}
 	ncfg_firewall_settings again;
 	check(connection.firewall(&again, &error) ? dump(again) : error, before,
 	    "  and netcfgd compiles back the firewall it had, whole");

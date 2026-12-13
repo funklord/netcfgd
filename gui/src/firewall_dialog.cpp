@@ -585,10 +585,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	} marking[] = {
 		{ &mark, "firewall_mark", "packet mark", "0x3/0xf" },
 		{ &ct_mark, "firewall_ct_mark", "connection mark", "0x5" },
-		{ &dscp, "firewall_dscp", "DSCP", "46 -- ef" },
 		{ &set_mark, "firewall_set_mark", "set packet mark", "0x20/0xf0" },
 		{ &set_ct_mark, "firewall_set_ct_mark", "set connection mark", "0x100" },
-		{ &set_dscp, "firewall_set_dscp", "set DSCP", "46 -- ef; 34 -- af41" },
 		/* 10.1008: a class of a device's htb tree. */
 		{ &set_class, "firewall_set_class", "queue in class", "wan0:voice" },
 	};
@@ -599,6 +597,34 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		    QStringLiteral("%1 -- blank for none").arg(QString::fromLatin1(one.hint)));
 		form->addRow(QString::fromLatin1(one.label), *one.edit);
 	}
+	/* A DSCP is 0 to 63, chosen from a list that names the standard classes
+	 * beside their numbers, with "none" first for a rule that leaves it. */
+	for (QComboBox **box : { &dscp, &set_dscp }) {
+		static const struct {
+			int         value;
+			const char *name;
+		} named[] = { { 0, "cs0, best effort" }, { 1, "le, lower effort" }, { 8, "cs1" },
+			{ 10, "af11" }, { 12, "af12" }, { 14, "af13" }, { 16, "cs2" }, { 18, "af21" },
+			{ 20, "af22" }, { 22, "af23" }, { 24, "cs3" }, { 26, "af31" }, { 28, "af32" },
+			{ 30, "af33" }, { 32, "cs4" }, { 34, "af41" }, { 36, "af42" }, { 38, "af43" },
+			{ 40, "cs5" }, { 44, "va, voice admit" }, { 46, "ef, expedited" },
+			{ 48, "cs6" }, { 56, "cs7" } };
+		*box = new QComboBox(this);
+		(*box)->addItem(QStringLiteral("none"), -1);
+		for (int value = 0; value <= 63; value++) {
+			QString label = QString::number(value);
+			for (const auto &one : named) {
+				if (one.value == value) {
+					label += QStringLiteral(" -- ") + QString::fromLatin1(one.name);
+				}
+			}
+			(*box)->addItem(label, value);
+		}
+	}
+	dscp->setObjectName(QStringLiteral("firewall_dscp"));
+	set_dscp->setObjectName(QStringLiteral("firewall_set_dscp"));
+	form->addRow(QStringLiteral("DSCP"), dscp);
+	form->addRow(QStringLiteral("set DSCP"), set_dscp);
 	restore_mark = new QCheckBox(QStringLiteral("copy the connection's mark onto the packet"),
 	    this);
 	restore_mark->setObjectName(QStringLiteral("firewall_restore_mark"));
@@ -772,7 +798,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		user->setText(rule.user);
 		mark->setText(rule.mark);
 		ct_mark->setText(rule.ct_mark);
-		dscp->setText(rule.dscp >= 0 ? QString::number(rule.dscp) : QString());
+		dscp->setCurrentIndex(qMax(0, dscp->findData(rule.dscp >= 0 ? rule.dscp : -1)));
 		set_mark->setText(rule.set_mark);
 		set_ct_mark->setText(rule.set_ct_mark);
 		set_class->setText(rule.set_class);
@@ -781,7 +807,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 			jump->addItem(rule.jump);
 		}
 		jump->setCurrentText(rule.jump);
-		set_dscp->setText(rule.set_dscp >= 0 ? QString::number(rule.set_dscp) : QString());
+		set_dscp->setCurrentIndex(
+		    qMax(0, set_dscp->findData(rule.set_dscp >= 0 ? rule.set_dscp : -1)));
 		restore_mark->setChecked(rule.restore_mark);
 		save_mark->setChecked(rule.save_mark);
 		notrack->setChecked(rule.notrack);
@@ -845,7 +872,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              not_icmp_types, source_ports,
 	                              not_source_ports, limit,
 	                              limit_over, user, group, not_users, not_groups,
-	                              mark, ct_mark, dscp, set_mark, set_ct_mark, set_dscp,
+	                              mark, ct_mark, set_mark, set_ct_mark,
 	                              set_class, new_chain };
 	QStringList texts = { interface->text(), out_interface->text() };
 	for (const QLineEdit *value : values) {
@@ -969,25 +996,9 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->save_mark = save_mark->isChecked();
 	rule->notrack = notrack->isChecked();
 	rule->spoofed = spoofed->isChecked();
-	/* A DSCP by number here, which is what the document keeps. */
-	const struct {
-		QLineEdit *edit;
-		int       *into;
-	} dscps[] = { { dscp, &rule->dscp }, { set_dscp, &rule->set_dscp } };
-	for (const auto &one : dscps) {
-		const QString text = one.edit->text().trimmed();
-		bool          number = false;
-
-		*one.into = -1;
-		if (text.isEmpty()) {
-			continue;
-		}
-		*one.into = text.toInt(&number);
-		if (!number || *one.into < 0 || *one.into > 63) {
-			note->setText(QStringLiteral("\"%1\" is not a DSCP: a number, 0 to 63").arg(text));
-			return false;
-		}
-	}
+	/* A DSCP by number, which is what the document keeps; -1 is none. */
+	rule->dscp = dscp->currentData().toInt();
+	rule->set_dscp = set_dscp->currentData().toInt();
 	rule->user = user->text().trimmed();
 	rule->group = group->text().trimmed();
 	rule->not_users = split_list(not_users->text());

@@ -140,10 +140,10 @@ private:
 	/* 0346 */
 	QLineEdit *mark;
 	QLineEdit *ct_mark;
-	QLineEdit *dscp;
+	QComboBox *dscp;
 	QLineEdit *set_mark;
 	QLineEdit *set_ct_mark;
-	QLineEdit *set_dscp;
+	QComboBox *set_dscp;
 	QLineEdit *set_class;
 	QCheckBox *restore_mark;
 	QCheckBox *save_mark;
