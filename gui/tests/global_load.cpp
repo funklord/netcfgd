@@ -23,6 +23,7 @@
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QProcess>
+#include <QRadioButton>
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QThread>
@@ -192,6 +193,13 @@ int main(int argc, char **argv)
 		};
 		const QString etc = work.path() + QStringLiteral("/etc/conf.d/");
 		check(globals_of(), QStringLiteral("none 0 reconcile"), "no hostname, window or drift chosen");
+		auto *named = view.findChild<QRadioButton *>(QStringLiteral("global_hostname_static"));
+		check(named && !host->isEnabled() ? QStringLiteral("a choice")
+		                                  : QStringLiteral("<a text field>"),
+		    QStringLiteral("a choice"), "the hostname is a choice of three, its name typed last");
+		if (named) {
+			named->setChecked(true);
+		}
 		host->setText(QStringLiteral("gateway.home"));
 		QMetaObject::invokeMethod(&view, "set_hostname");
 		name->setValue(90);
@@ -207,10 +215,14 @@ int main(int argc, char **argv)
 		QMetaObject::invokeMethod(&view, "set_hostname");
 		check(globals_of(), QStringLiteral("gateway.home 90 report"),
 		    "  a hostname the compiler refuses is not written");
-		host->setText(QStringLiteral("dhcp"));
+		if (auto *lease = view.findChild<QRadioButton *>(QStringLiteral("global_hostname_dhcp"))) {
+			lease->setChecked(true);
+		}
 		QMetaObject::invokeMethod(&view, "set_hostname");
-		check(globals_of(), QStringLiteral("from_dhcp 90 report"), "  and dhcp is the lease's");
-		host->clear();
+		check(globals_of(), QStringLiteral("from_dhcp 90 report"), "  and from DHCP is the lease's");
+		if (auto *alone = view.findChild<QRadioButton *>(QStringLiteral("global_hostname_none"))) {
+			alone->setChecked(true);
+		}
 		QMetaObject::invokeMethod(&view, "set_hostname");
 		name->setValue(0);
 		QMetaObject::invokeMethod(&view, "set_confirm");

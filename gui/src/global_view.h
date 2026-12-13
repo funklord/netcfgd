@@ -45,6 +45,7 @@ class ncfg_choice_edit;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QRadioButton;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
@@ -76,8 +77,7 @@ private slots:
 	void write_upnp();
 	/* Write the flow offload chosen, or remove this tab's file for off. */
 	void set_offload();
-	/* The hostname typed (`dhcp` for the lease's), or leave it alone again
-	 * where it is blank. */
+	/* The hostname chosen: left alone, the lease's, or the name typed. */
 	void set_hostname();
 	/* The commit-confirm window every apply arms, or none at 0. */
 	void set_confirm();
@@ -124,6 +124,9 @@ private:
 	/* Hostname, confirm window and drift, each its own drop-in for the
 	 * reason `50-regdom` is: the default is the file's absence. */
 	QLineEdit       *hostname;
+	QRadioButton    *hostname_none;
+	QRadioButton    *hostname_dhcp;
+	QRadioButton    *hostname_static;
 	bool             hostname_ours = false;
 	QSpinBox        *confirm;
 	bool             confirm_ours = false;

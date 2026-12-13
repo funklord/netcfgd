@@ -18,6 +18,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSpacerItem>
+#include <QRadioButton>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -182,13 +183,25 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	    &ncfg_global_view::set_connectivity);
 
 	auto *host_row = new qtkit_flow_layout(nullptr, 0);
+	/* Three answers, and only the third takes text. */
+	hostname_none = new QRadioButton(QStringLiteral("hostname left alone"), this);
+	hostname_none->setObjectName(QStringLiteral("global_hostname_none"));
+	hostname_dhcp = new QRadioButton(QStringLiteral("from DHCP"), this);
+	hostname_dhcp->setObjectName(QStringLiteral("global_hostname_dhcp"));
+	hostname_dhcp->setToolTip(QStringLiteral("the name the network's DHCP server hands out"));
+	hostname_static = new QRadioButton(QStringLiteral("named"), this);
+	hostname_static->setObjectName(QStringLiteral("global_hostname_static"));
+	hostname_none->setChecked(true);
 	hostname = new QLineEdit(this);
 	hostname->setObjectName(QStringLiteral("global_hostname"));
-	hostname->setPlaceholderText(QStringLiteral("hostname, or dhcp -- blank leaves it alone"));
+	hostname->setPlaceholderText(QStringLiteral("gateway.home"));
 	ncfg_wide_enough(hostname);
-	hostname->setToolTip(QStringLiteral(
-	    "The name this machine gives itself. `dhcp` takes the one the network's DHCP "
-	    "server hands out. Blank: netcfgd does not touch the hostname."));
+	hostname->setToolTip(QStringLiteral("The name this machine gives itself."));
+	hostname->setEnabled(false);
+	connect(hostname_static, &QRadioButton::toggled, hostname, &QWidget::setEnabled);
+	host_row->addWidget(hostname_none);
+	host_row->addWidget(hostname_dhcp);
+	host_row->addWidget(hostname_static);
 	host_row->addWidget(hostname);
 	auto *hostname_button = new QPushButton(QStringLiteral("set hostname"), this);
 	hostname_button->setObjectName(QStringLiteral("global_set_hostname"));
@@ -284,10 +297,13 @@ void ncfg_global_view::refresh()
 	/* `none` and `from_dhcp` are the policy's words; the field takes a name
 	 * or `dhcp`, as the configuration does. */
 	if (globals.hostname == QLatin1String("from_dhcp")) {
-		hostname->setText(QStringLiteral("dhcp"));
-	} else if (globals.hostname == QLatin1String("none")) {
+		hostname_dhcp->setChecked(true);
+		hostname->clear();
+	} else if (globals.hostname == QLatin1String("none") || globals.hostname.isEmpty()) {
+		hostname_none->setChecked(true);
 		hostname->clear();
 	} else {
+		hostname_static->setChecked(true);
 		hostname->setText(globals.hostname);
 	}
 	confirm->setValue(globals.confirm);
@@ -645,8 +661,14 @@ void ncfg_global_view::write_choice(const char *file, bool ours, const char *key
 
 void ncfg_global_view::set_hostname()
 {
-	const QString name = hostname->text().trimmed();
+	const QString name = hostname_dhcp->isChecked()     ? QStringLiteral("dhcp")
+	                     : hostname_static->isChecked() ? hostname->text().trimmed()
+	                                                    : QString();
 
+	if (hostname_static->isChecked() && name.isEmpty()) {
+		emit reported(QStringLiteral("a named hostname needs the name"));
+		return;
+	}
 	/* A quote would end the string early; anything else is the compiler's
 	 * to refuse, and its sentence comes back. */
 	if (name.contains(QLatin1Char('"')) || name.contains(QLatin1Char('\\'))) {
