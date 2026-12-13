@@ -445,6 +445,21 @@ void ncfg_authz_refusal(ncfg_tier_t tier, const ncfg_principal_t *principal, cha
     size_t err_size);
 
 /*
+ * The grant written for the user this peer runs as (0347), or NULL where none
+ * names them and the principals judge.
+ */
+const ncfg_grant_t *ncfg_authz_grant_of(const ncfg_authz_roots_t *roots,
+    const ncfg_control_t *control, const ncfg_peer_t *peer);
+
+/*
+ * Whether this caller may reach the estate's other hosts through this machine's
+ * daemon (0347): root, or a user whose grant says `estate` and is not `none`.
+ * Nobody judged by the principals alone does.
+ */
+int ncfg_authz_estate(const ncfg_authz_roots_t *roots, const ncfg_control_t *control,
+    const ncfg_peer_t *peer);
+
+/*
  * The tier gate: may this caller make a request of this kind?
  *
  * A remote connection is judged by `remote` alone. **Its peer credentials are

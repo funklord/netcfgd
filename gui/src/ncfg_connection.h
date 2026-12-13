@@ -611,6 +611,8 @@ struct ncfg_globals {
 	QString control_view;
 	QString control_laptop;
 	QString control_root;
+	/* Each user's grant (0347): "NAME TIER" or "NAME TIER estate". */
+	QStringList control_users;
 	bool    remote_view = false;
 	bool    remote_laptop = false;
 	bool    remote_root = false;

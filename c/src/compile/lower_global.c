@@ -350,7 +350,8 @@ static void lower_control_key(ncfg_lower_ctx_t *ctx, ncfg_control_t *control,
 		target = &control->root;
 	} else {
 		ncfg_diag(ctx, assignment->span,
-		    "unknown control key `%s`: the tiers are view, laptop and root",
+		    "unknown control key `%s`: the tiers are view, laptop and root, and "
+		    "`user NAME { }` grants one user",
 		    assignment->key);
 		free(principal.name);
 		return;
@@ -719,6 +720,79 @@ static void lower_upnp(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
 	ctx->upnp_source = ctx->source;
 }
 
+/*
+ * `user NAME { tier = "laptop"; estate = false }` inside `control` (0347): one
+ * local user's grant, which replaces the principals for that user alone.
+ * `tier` is required, since a grant that says nothing about what is granted
+ * is a mistake rather than a choice; `estate` is false where unwritten.
+ */
+static void lower_control_user(ncfg_lower_ctx_t *ctx, ncfg_control_t *control,
+    const ncfg_ast_block_t *block)
+{
+	ncfg_grant_t grant;
+	ncfg_grant_t *grown;
+	size_t        i;
+	int           has_tier = 0;
+
+	if (!ncfg_grant_user_valid(block->label)) {
+		ncfg_diag(ctx, block->span,
+		    "`user` takes a local user's name: `user alice { tier = \"laptop\" }`");
+		return;
+	}
+	if (ncfg_control_grant(control, block->label)) {
+		ncfg_diag(ctx, block->span, "user `%s` is granted twice", block->label);
+		return;
+	}
+	memset(&grant, 0, sizeof(grant));
+	for (i = 0; i < block->items.count; i++) {
+		const ncfg_ast_item_t       *item = block->items.at[i];
+		const ncfg_ast_assignment_t *assignment;
+
+		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
+			ncfg_diag(ctx, block->span, "a user's grant holds `tier` and `estate` only");
+			continue;
+		}
+		assignment = &item->as.assignment;
+		if (strcmp(assignment->key, "tier") == 0) {
+			char *text = ncfg_as_string(ctx, assignment->value);
+			int   tier = ncfg_grant_tier_of_word(text);
+
+			if (text && tier < 0) {
+				ncfg_diag(ctx, assignment->value->span,
+				    "`%s` is not a tier: none, view, laptop or admin", text);
+			} else if (text) {
+				grant.tier = tier;
+				has_tier = 1;
+			}
+			free(text);
+		} else if (strcmp(assignment->key, "estate") == 0) {
+			(void)ncfg_as_bool(ctx, assignment->value, &grant.estate);
+		} else {
+			ncfg_diag(ctx, assignment->span,
+			    "`%s` is not a user grant key: `tier` says what the user may do, `estate` "
+			    "whether through this machine they reach the estate's other hosts",
+			    assignment->key);
+		}
+	}
+	if (!has_tier) {
+		ncfg_diag(ctx, block->span,
+		    "user `%s` needs a `tier`: none, view, laptop or admin", block->label);
+		return;
+	}
+	grown = realloc(control->users, (control->user_count + 1u) * sizeof(*grown));
+	grant.user = strdup(block->label);
+	if (!grown || !grant.user) {
+		if (grown) {
+			control->users = grown;
+		}
+		free(grant.user);
+		ncfg_diag(ctx, block->span, "out of memory");
+		return;
+	}
+	control->users = grown;
+	control->users[control->user_count++] = grant;
+}
+
 static void lower_global_sub_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
 {
 	ncfg_globals_t *globals = &ctx->document->globals;
@@ -727,6 +801,11 @@ static void lower_global_sub_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t
 	for (i = 0; i < inner->items.count; i++) {
 		const ncfg_ast_item_t *item = inner->items.at[i];
 
+		if (item->kind == NCFG_AST_ITEM_BLOCK && strcmp(inner->head, "control") == 0 &&
+		    strcmp(item->as.block.head, "user") == 0) {
+			lower_control_user(ctx, &globals->control, &item->as.block);
+			continue;
+		}
 		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
 			continue;
 		}

@@ -28,6 +28,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QTableWidget>
 #include <QList>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -91,8 +92,12 @@ int main(int argc, char **argv)
 		fprintf(stderr, "access_policy: cannot write the configuration\n");
 		return 1;
 	}
+	/* And two users' grants (0347), named for accounts this machine need not
+	 * have, so neither decides what this test's own connection may do. */
 	conf.write("global {\n\tcontrol {\n\t\tview   = \"any\"\n"
-	           "\t\tlaptop = \"group:netcfgd\"\n\t\troot   = \"any\"\n\t}\n}\n");
+	           "\t\tlaptop = \"group:netcfgd\"\n\t\troot   = \"any\"\n"
+	           "\t\tuser ncfg-test-alice { tier = \"view\"; estate = true }\n"
+	           "\t\tuser ncfg-test-bob { tier = \"none\" }\n\t}\n}\n");
 	conf.close();
 
 	QProcess daemon;
@@ -143,6 +148,28 @@ int main(int argc, char **argv)
 	      "laptop shows what the machine has");
 	check(shown(&view, "access_root"), QStringLiteral("any"),
 	      "root shows what the machine has");
+
+	/* The grants table: a row per user, the tier in its drop-down and the
+	 * estate in its check box -- choosers, not text. */
+	const auto tables = view.findChildren<QTableWidget *>(QStringLiteral("access_users"));
+	QTableWidget *table = tables.size() == 1 ? tables.first() : nullptr;
+	check(table ? QString::number(table->rowCount()) : QStringLiteral("no table"),
+	      QStringLiteral("2"), "each user's grant has a row");
+	if (table && table->rowCount() == 2) {
+		const auto *tier = qobject_cast<QComboBox *>(table->cellWidget(0, 1));
+		const auto *other = qobject_cast<QComboBox *>(table->cellWidget(1, 1));
+		check(table->item(0, 0)->text(), QStringLiteral("ncfg-test-alice"), "the first user");
+		check(tier ? tier->currentText() : QString(), QStringLiteral("view"),
+		      "her tier is chosen from a drop-down");
+		check(table->item(0, 2)->checkState() == Qt::Checked ? QStringLiteral("estate")
+		                                                      : QStringLiteral("local"),
+		      QStringLiteral("estate"), "and her estate is a check box, ticked");
+		check(other ? other->currentText() : QString(), QStringLiteral("none"),
+		      "the second user's tier is none");
+		check(table->item(1, 2)->checkState() == Qt::Checked ? QStringLiteral("estate")
+		                                                     : QStringLiteral("local"),
+		      QStringLiteral("local"), "and his estate is not ticked");
+	}
 
 	daemon.kill();
 	daemon.waitForFinished(2000);

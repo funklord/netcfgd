@@ -1746,6 +1746,10 @@ typedef struct {
 	char *control_view;
 	char *control_laptop;
 	char *control_root;
+	/* Each user's grant (0347), "NAME TIER" or "NAME TIER estate", joined
+	 * with ", "; empty where none is written. TIER is none, view, laptop or
+	 * admin. */
+	char *control_users;
 	/* Whether each tier is reachable from off this machine. */
 	int   remote_view;
 	int   remote_laptop;

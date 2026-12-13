@@ -1107,8 +1107,13 @@ static void node_permit(const char *subject, int want, const char *grant)
  * is a principal to admit. netcfgd's gate judges each request behind them. */
 static void node_permits(const ncfg_main_policy_t *policy)
 {
-	const ncfg_principal_t *tiers[3];
-	char                    grant[320];
+	/* The three principals, then each user granted by name and not `none`
+	 * (0347), bounded so the grant fits a setting. */
+	const ncfg_principal_t *tiers[3u + 16u];
+	ncfg_principal_t        named[16];
+	size_t                  tier_count = 3u;
+	size_t                  at;
+	char                    grant[1024];
 	char                   *mark;
 	int                     want;
 
@@ -1123,7 +1128,16 @@ static void node_permits(const ncfg_main_policy_t *policy)
 	tiers[0] = &policy->control.view;
 	tiers[1] = &policy->control.laptop;
 	tiers[2] = &policy->control.root;
-	want = ncfg_main_node_permit_any_of(tiers, 3u, grant, sizeof(grant));
+	for (at = 0; at < policy->control.user_count && tier_count < sizeof(tiers) / sizeof(tiers[0]); at++) {
+		if (policy->control.users[at].tier == NCFG_GRANT_NONE) {
+			continue;
+		}
+		named[tier_count - 3u].kind = NCFG_PRINCIPAL_USER;
+		named[tier_count - 3u].name = policy->control.users[at].user;
+		tiers[tier_count] = &named[tier_count - 3u];
+		tier_count++;
+	}
+	want = ncfg_main_node_permit_any_of(tiers, tier_count, grant, sizeof(grant));
 	node_permit("status", want, grant);
 	node_permit("eventlog", want, grant);
 	node_permit("hosts", want, grant);
@@ -1137,7 +1151,7 @@ static void node_permits(const ncfg_main_policy_t *policy)
 		 * a call, and of no other tier. */
 		want = ncfg_main_node_permit_login(&policy->control.root, login, sizeof(login));
 		node_permit("login", want, login);
-		want = ncfg_main_node_permit_any_of(tiers, 3u, grant, sizeof(grant));
+		want = ncfg_main_node_permit_any_of(tiers, tier_count, grant, sizeof(grant));
 	}
 	/* And the events netcfgd publishes follow it too, held by whoever may read
 	 * the status they say to read: the same grant as a read, in a setting of its

@@ -4427,6 +4427,15 @@ static void example_cases(void)
 
 static void diagnostic_cases(void)
 {
+	refuses("global { control { user alice { estate = true } } }\n", "needs a `tier`",
+	    "a user's grant with no tier");
+	refuses("global { control { user alice { tier = \"owner\" } } }\n", "not a tier",
+	    "a tier that is not one of the four");
+	refuses("global { control { user \"-x\" { tier = \"view\" } } }\n", "local user's name",
+	    "a user name useradd would not take");
+	refuses("global { control { user a { tier = \"view\" }\n user a { tier = \"none\" } } }\n",
+	    "granted twice", "one user granted twice");
+
 	fixture_t        file = { "conf.d/20-wifi.conf", NULL };
 	ncfg_document_t *document;
 

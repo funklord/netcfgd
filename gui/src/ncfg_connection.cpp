@@ -1838,6 +1838,8 @@ bool ncfg_connection::globals(ncfg_globals *out, QString *error)
 	out->control_view = from_c(found.control_view);
 	out->control_laptop = from_c(found.control_laptop);
 	out->control_root = from_c(found.control_root);
+	out->control_users =
+	    from_c(found.control_users).split(QStringLiteral(", "), Qt::SkipEmptyParts);
 	out->remote_view = found.remote_view != 0;
 	out->remote_laptop = found.remote_laptop != 0;
 	out->remote_root = found.remote_root != 0;

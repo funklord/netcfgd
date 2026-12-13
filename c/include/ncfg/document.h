@@ -2628,13 +2628,48 @@ typedef struct {
 	char *name; /* for USER and GROUP */
 } ncfg_principal_t;
 
+/*
+ * One user's grant (0347): what a local user may do through netcfgd, and
+ * whether through this machine they reach the rest of the estate.
+ *
+ * **Being in the `netcfgd` group is only the way to the socket.** What a user
+ * may do there is this, set by an administrator for that user and this app --
+ * raidcfgd keeps its own -- from this machine or any other in the estate.
+ * `none` shuts a member of the group out without taking them out of it.
+ */
+typedef enum {
+	NCFG_GRANT_NONE = 0,
+	NCFG_GRANT_VIEW,
+	NCFG_GRANT_LAPTOP,
+	NCFG_GRANT_ADMIN
+} ncfg_grant_tier_t;
+
+typedef struct {
+	char *user;   /* the sorting key: a local user name */
+	int   tier;   /* ncfg_grant_tier_t */
+	int   estate; /* through this machine's daemon, the estate's other hosts too */
+} ncfg_grant_t;
+
 /* The three tiers of 0327, one principal each; a higher grant includes the
- * lower ones. */
+ * lower ones. A user named in `users` is judged by that grant alone; anybody
+ * else by the principals (0347). */
 typedef struct {
 	ncfg_principal_t view;
 	ncfg_principal_t laptop;
 	ncfg_principal_t root;
+	ncfg_grant_t    *users;
+	size_t           user_count;
 } ncfg_control_t;
+
+/* The grant written for `user`, or NULL. */
+const ncfg_grant_t *ncfg_control_grant(const ncfg_control_t *control, const char *user);
+/* `none`, `view`, `laptop`, `admin`, or NULL. */
+const char         *ncfg_grant_tier_word(int tier);
+/* A name a grant may hold: as useradd takes one -- letters, digits, `.`, `_`
+ * and `-`, not first, at most 32 bytes. */
+int                 ncfg_grant_user_valid(const char *name);
+/* The tier a word names, `root` read as `admin`; -1 for none of them. */
+int                 ncfg_grant_tier_of_word(const char *word);
 
 /*
  * What the tiers are open to where no configuration says (project.md 10.994):

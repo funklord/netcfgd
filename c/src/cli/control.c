@@ -176,22 +176,94 @@ static int principal_copy(const ncfg_principal_t *from, ncfg_principal_t *to)
 
 static void control_reset(ncfg_control_t *control)
 {
+	size_t i;
+
 	principal_reset(&control->view);
 	principal_reset(&control->laptop);
 	principal_reset(&control->root);
+	for (i = 0; i < control->user_count; i++) {
+		free(control->users[i].user);
+	}
+	free(control->users);
+	control->users = NULL;
+	control->user_count = 0u;
+}
+
+/* Set one user's grant (0347), or remove it where `tier` is negative. */
+static int control_grant(ncfg_control_t *control, const char *user, int tier, int estate)
+{
+	ncfg_grant_t *grown;
+	size_t        i;
+
+	for (i = 0; i < control->user_count; i++) {
+		if (strcmp(control->users[i].user, user) != 0) {
+			continue;
+		}
+		if (tier < 0) {
+			free(control->users[i].user);
+			memmove(&control->users[i], &control->users[i + 1u],
+			    (control->user_count - i - 1u) * sizeof(*control->users));
+			control->user_count--;
+			return 1;
+		}
+		control->users[i].tier = tier;
+		control->users[i].estate = estate;
+		return 1;
+	}
+	if (tier < 0) {
+		return 1;
+	}
+	grown = realloc(control->users, (control->user_count + 1u) * sizeof(*grown));
+	if (!grown) {
+		return 0;
+	}
+	control->users = grown;
+	grown[control->user_count].user = strdup(user);
+	if (!grown[control->user_count].user) {
+		return 0;
+	}
+	grown[control->user_count].tier = tier;
+	grown[control->user_count].estate = estate;
+	control->user_count++;
+	return 1;
 }
 
 static int control_copy(const ncfg_control_t *from, ncfg_control_t *to)
 {
+	size_t i;
+
 	memset(to, 0, sizeof(*to));
-	return principal_copy(&from->view, &to->view) &&
-	    principal_copy(&from->laptop, &to->laptop) && principal_copy(&from->root, &to->root);
+	if (!principal_copy(&from->view, &to->view) ||
+	    !principal_copy(&from->laptop, &to->laptop) || !principal_copy(&from->root, &to->root)) {
+		return 0;
+	}
+	for (i = 0; i < from->user_count; i++) {
+		if (!control_grant(to, from->users[i].user, from->users[i].tier,
+		    from->users[i].estate)) {
+			return 0;
+		}
+	}
+	return 1;
 }
 
 static int control_same(const ncfg_control_t *one, const ncfg_control_t *other)
 {
-	return principal_same(&one->view, &other->view) &&
-	    principal_same(&one->laptop, &other->laptop) && principal_same(&one->root, &other->root);
+	size_t i;
+
+	if (!principal_same(&one->view, &other->view) ||
+	    !principal_same(&one->laptop, &other->laptop) ||
+	    !principal_same(&one->root, &other->root) || one->user_count != other->user_count) {
+		return 0;
+	}
+	for (i = 0; i < one->user_count; i++) {
+		const ncfg_grant_t *theirs = ncfg_control_grant(other, one->users[i].user);
+
+		if (!theirs || theirs->tier != one->users[i].tier ||
+		    !theirs->estate != !one->users[i].estate) {
+			return 0;
+		}
+	}
+	return 1;
 }
 
 /*
@@ -238,6 +310,15 @@ static void render_inner(const ncfg_control_t *control, const char *indent, ncfg
 		ncfg_buf_addf(out, "%s%s%s = \"%s\"\n", indent, indent, tier_names[which],
 		    ncfg_cli_principal_render(tier_of(control, which), rendered,
 		    sizeof(rendered)));
+	}
+	/* Each user's grant (0347). The names were checked by the compiler, or by
+	 * `user_word_ok` here, and hold no quote or backslash. */
+	for (which = 0; which < control->user_count; which++) {
+		const ncfg_grant_t *grant = &control->users[which];
+		const char         *word = ncfg_grant_tier_word(grant->tier);
+
+		ncfg_buf_addf(out, "%s%suser \"%s\" { tier = \"%s\"%s }\n", indent, indent, grant->user,
+		    word ? word : "none", grant->estate ? "; estate = true" : "");
 	}
 	ncfg_buf_addf(out, "%s}\n", indent);
 }
@@ -926,6 +1007,19 @@ static int write_policy(const ncfg_control_t *control, const ncfg_cli_options_t 
  * What an operator reads
  * ------------------------------------------------------------------------ */
 
+/* Each user granted by name (0347), who is judged by that alone. */
+static void print_grants(const ncfg_control_t *control)
+{
+	size_t i;
+
+	for (i = 0; i < control->user_count; i++) {
+		const char *word = ncfg_grant_tier_word(control->users[i].tier);
+
+		ncfg_out_writef("user %s  %s%s\n", control->users[i].user, word ? word : "none",
+		    control->users[i].estate ? ", and the estate's other hosts through this one" : "");
+	}
+}
+
 static void print_tiers(const ncfg_control_t *control)
 {
 	char rendered[NCFG_CLI_TEXT_MAX];
@@ -936,6 +1030,7 @@ static void print_tiers(const ncfg_control_t *control)
 	    ncfg_cli_principal_render(&control->laptop, rendered, sizeof(rendered)));
 	ncfg_out_writef("root    %s\n",
 	    ncfg_cli_principal_render(&control->root, rendered, sizeof(rendered)));
+	print_grants(control);
 }
 
 /*
@@ -980,6 +1075,18 @@ static int say_control(const ncfg_control_t *control, const char *path, char *er
 		    ncfg_cli_principal_render(tier_of(control, which), rendered,
 		        sizeof(rendered)));
 	}
+	ncfg_json_write_key(&writer, "users");
+	ncfg_json_write_array_begin(&writer);
+	for (which = 0; which < control->user_count; which++) {
+		const char *word = ncfg_grant_tier_word(control->users[which].tier);
+
+		ncfg_json_write_object_begin(&writer);
+		ncfg_json_write_member_string(&writer, "user", control->users[which].user);
+		ncfg_json_write_member_string(&writer, "tier", word ? word : "none");
+		ncfg_json_write_member_bool(&writer, "estate", control->users[which].estate != 0);
+		ncfg_json_write_object_end(&writer);
+	}
+	ncfg_json_write_array_end(&writer);
 	ncfg_json_write_object_end(&writer);
 	ok = ncfg_cli_say_json(&writer, "the control policy", err, err_size);
 	ncfg_buf_free(&out);
@@ -1098,6 +1205,102 @@ static int set(const ncfg_cli_options_t *options, char *err, size_t err_size)
 	return 1;
 }
 
+/*
+ * `user NAME TIER [estate]`, or `user NAME default` to take the grant away
+ * (0347). Shared by `ncfg control user` and the helper, so the window and the
+ * command line set the same thing the same way.
+ */
+static int user_word_ok(const char *name)
+{
+	size_t i;
+
+	if (!name || name[0] == '\0' || name[0] == '-' || name[0] == '.' ||
+	    (name[0] >= '0' && name[0] <= '9') || strlen(name) > 32u) {
+		return 0;
+	}
+	for (i = 0; name[i]; i++) {
+		const char c = name[i];
+
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		    c == '_' || c == '-')) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static int grant_user(const ncfg_cli_options_t *options, const char *const *words, size_t count,
+    ncfg_control_t *control, char *path, size_t path_size, char *err, size_t err_size)
+{
+	ncfg_document_t *document;
+	int              tier;
+	int              estate = 0;
+
+	if (count < 2u || count > 3u) {
+		ncfg_error_set(err, err_size,
+		    "`user` takes a user's name and a tier -- none, view, laptop or admin -- then "
+		    "`estate` where through this machine they reach the estate's other hosts, or "
+		    "`default` to take the grant away");
+		return 0;
+	}
+	if (!user_word_ok(words[0])) {
+		ncfg_error_set(err, err_size, "`%.*s` is not a local user's name", 64, words[0]);
+		return 0;
+	}
+	tier = strcmp(words[1], "default") == 0 ? -1 : ncfg_grant_tier_of_word(words[1]);
+	if (tier < 0 && strcmp(words[1], "default") != 0) {
+		ncfg_error_set(err, err_size, "`%.*s` is not a tier: none, view, laptop or admin",
+		    64, words[1]);
+		return 0;
+	}
+	if (count == 3u) {
+		if (strcmp(words[2], "estate") != 0 || tier < 0) {
+			ncfg_error_set(err, err_size,
+			    "after the tier, only `estate` may follow, and not after `default`");
+			return 0;
+		}
+		estate = 1;
+	}
+	document = ncfg_cli_compile_to_read(options, err, err_size);
+	if (!document) {
+		return 0;
+	}
+	if (!control_copy(&document->globals.control, control)) {
+		ncfg_document_free(document);
+		ncfg_error_set(err, err_size, "out of memory reading the control policy");
+		return 0;
+	}
+	ncfg_document_free(document);
+	if (!control_grant(control, words[0], tier, estate)) {
+		ncfg_error_set(err, err_size, "out of memory");
+		return 0;
+	}
+	return write_policy(control, options, path, path_size, err, err_size);
+}
+
+static int user(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size)
+{
+	ncfg_control_t control;
+	char           path[NCFG_CLI_PATH_MAX];
+	int            ok;
+
+	memset(&control, 0, sizeof(control));
+	if (!grant_user(options, positional, count, &control, path, sizeof(path), err, err_size)) {
+		control_reset(&control);
+		return 0;
+	}
+	if (options->json) {
+		ok = say_control(&control, path, err, err_size);
+		control_reset(&control);
+		return ok;
+	}
+	ncfg_out_line(path);
+	report(&control);
+	control_reset(&control);
+	return 1;
+}
+
 /* ------------------------------------------------------------------------ *
  * The privileged half of the client's administrator mode
  * ------------------------------------------------------------------------ */
@@ -1131,13 +1334,33 @@ int ncfg_cli_control_command(const char *line, const ncfg_cli_options_t *options
 		ncfg_error_set(err, err_size, "an empty line is not a command");
 		return 0;
 	}
+	if (strncmp(at, "user", 4u) == 0 && is_space(at[4])) {
+		char        copy[NCFG_CLI_CONTROL_COMMAND_MAX + 1u];
+		const char *words[4];
+		size_t      count = 0;
+		char       *cursor;
+		int         ok;
+
+		(void)snprintf(copy, sizeof(copy), "%s", at + 5);
+		for (cursor = strtok(copy, " \t"); cursor; cursor = strtok(NULL, " \t")) {
+			if (count == sizeof(words) / sizeof(words[0])) {
+				ncfg_error_set(err, err_size, "`user` takes at most three words");
+				return 0;
+			}
+			words[count++] = cursor;
+		}
+		ok = grant_user(options, words, count, &control, path_out, path_size, err, err_size);
+		control_reset(&control);
+		return ok;
+	}
 	if (strncmp(at, "set", 3u) != 0 || (at[3] != '\0' && !is_space(at[3]))) {
 		size_t end = 0;
 
 		while (at[end] != '\0' && !is_space(at[end])) {
 			end++;
 		}
-		ncfg_error_set(err, err_size, "unknown command `%.*s`; it is `set`", (int)end, at);
+		ncfg_error_set(err, err_size, "unknown command `%.*s`; it is `set` or `user`", (int)end,
+		    at);
 		return 0;
 	}
 	at += 3;
@@ -1271,7 +1494,7 @@ int ncfg_cli_control(const ncfg_cli_options_t *options, const char **positional,
     char *err, size_t err_size)
 {
 	if (count == 0) {
-		ncfg_error_set(err, err_size, "`ncfg control` takes `show` or `set`");
+		ncfg_error_set(err, err_size, "`ncfg control` takes `show`, `set` or `user`");
 		return 0;
 	}
 	if (strcmp(positional[0], "show") == 0) {
@@ -1279,6 +1502,9 @@ int ncfg_cli_control(const ncfg_cli_options_t *options, const char **positional,
 	}
 	if (strcmp(positional[0], "set") == 0) {
 		return set(options, err, err_size);
+	}
+	if (strcmp(positional[0], "user") == 0) {
+		return user(options, positional + 1, count - 1u, err, err_size);
 	}
 	if (strcmp(positional[0], "helper") == 0) {
 		return helper(options);
@@ -1290,7 +1516,7 @@ int ncfg_cli_control(const ncfg_cli_options_t *options, const char **positional,
 	 * invite somebody to run it by hand and wonder why it appears to hang.
 	 * 0120 documents it.
 	 */
-	ncfg_error_set(err, err_size, "unknown control subcommand `%.*s`; it is `show` or `set`",
+	ncfg_error_set(err, err_size, "unknown control subcommand `%.*s`; it is `show`, `set` or `user`",
 	    (int)NCFG_CLI_TEXT_MAX, positional[0]);
 	return 0;
 }

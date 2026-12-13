@@ -725,6 +725,27 @@ static void the_unmanage_policy_defects(void)
  * `render_rate` picks the largest suffix that divides exactly, so a rate comes
  * back as `100mbit` rather than `100000kbit`.
  */
+/* A user's grant (0347): written as it was, and a block holding only grants
+ * leaves the principals everybody else follows unwritten. */
+static void user_grants_round_trip(void)
+{
+	char *only;
+
+	round_trips("global {\n\tcontrol {\n"
+	    "\t\tuser alice {\n\t\t\ttier = \"admin\"\n\t\t\testate = true\n\t\t}\n"
+	    "\t\tuser bob {\n\t\t\ttier = \"none\"\n\t\t}\n"
+	    "\t}\n}\n",
+	    "a user's grant, its tier and its estate, survives a round trip");
+	only = rendering_of("global { control { user carol { tier = \"view\" } } }\n");
+	check(only && strstr(only, "user carol") != NULL && strstr(only, "laptop =") == NULL,
+	    "and a grant alone does not pin the tiers");
+	free(only);
+	only = rendering_of("global { control { user dave { tier = \"root\" } } }\n");
+	check(only && strstr(only, "tier = \"admin\"") != NULL,
+	    "`root` is read as `admin` and written as it");
+	free(only);
+}
+
 static void ethtool_and_qdisc_round_trip(void)
 {
 	char *toggles;
@@ -4049,6 +4070,7 @@ int main(int argc, char **argv)
 	a_routing_rule_round_trips();
 	an_access_point_round_trips();
 	ethtool_and_qdisc_round_trip();
+	user_grants_round_trip();
 	a_default_roam_block_survives();
 	the_alias_spellings_round_trip();
 	a_vlans_protocol_round_trips();

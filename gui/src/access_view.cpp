@@ -8,12 +8,16 @@
 #include <qtkit/flow_layout.h>
 
 #include <QComboBox>
+#include <QFile>
 #include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
 #include <QFrame>
 #include <QLabel>
 #include <QProcess>
 #include <QPushButton>
 #include <QStandardPaths>
+#include <QTableWidget>
 
 #include <pwd.h>
 #include <unistd.h>
@@ -27,6 +31,30 @@ namespace {
  * `any` is last and is not the default anywhere: it means every process on the
  * machine, and a list that offered it first would be offering it.
  */
+/* This machine's people: accounts at or above the first ordinary uid with a
+ * login shell, as useradd numbers them. */
+QStringList local_accounts()
+{
+	QStringList names;
+	QFile passwd(QStringLiteral("/etc/passwd"));
+	if (!passwd.open(QIODevice::ReadOnly)) {
+		return names;
+	}
+	while (!passwd.atEnd()) {
+		const QStringList fields = QString::fromLocal8Bit(passwd.readLine()).trimmed()
+		                           .split(QLatin1Char(':'));
+		bool numeric = false;
+		const uint uid = fields.size() >= 7 ? fields[2].toUInt(&numeric) : 0;
+		if (!numeric || uid < 1000 || uid == 65534 || fields[6].endsWith(QLatin1String("nologin")) ||
+		    fields[6].endsWith(QLatin1String("false"))) {
+			continue;
+		}
+		names << fields[0];
+	}
+	names.sort();
+	return names;
+}
+
 void fill(QComboBox *box)
 {
 	box->addItem(QStringLiteral("root only"), QStringLiteral("root"));
@@ -110,7 +138,7 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	notice = new QLabel(
 	    QStringLiteral("<b>Changes here require root, whatever this connection holds.</b><br>"
 	               "Who may ask netcfgd for what is the machine's root user's to decide, "
-	               "and a group given the root tier cannot widen its own reach. "
+	               "and a user or group given the admin tier cannot widen its own reach. "
 	               "Click \"Administrator Mode\" to start a "
 	               "privileged helper and edit them."),
 	    this);
@@ -120,10 +148,11 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	layout->addWidget(notice);
 
 	auto *explain = new QLabel(
-	    QStringLiteral("Every tier is root until somebody says otherwise, so a client run "
-	               "by an ordinary user is refused. This changes that, and writes it "
-	               "to netcfgd's configuration as ordinary text you can read and "
-	               "revert."),
+	    QStringLiteral("Members of the netcfgd group reach netcfgd, and hold what the tiers "
+	               "below open to them. A user listed under \"Each user\" holds that "
+	               "grant instead, and only a grant with \"estate\" reaches the estate's "
+	               "other machines through this one. Changes are written to netcfgd's "
+	               "configuration as ordinary text you can read and revert."),
 	    this);
 	explain->setWordWrap(true);
 	layout->addWidget(explain);
@@ -156,8 +185,36 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	form->addRow(QStringLiteral("view -- what the network looks like"), view_choice);
 	form->addRow(QStringLiteral("laptop -- join, add and forget networks; radio and VPN on and off"),
 	    laptop_choice);
-	form->addRow(QStringLiteral("root -- change anything else: this is root on this machine"),
+	form->addRow(QStringLiteral("admin -- change anything else: this is root on this machine"),
 	    root_choice);
+
+	/* Each user's grant (0347): the tier a drop-down of the four, the estate
+	 * a check box, the user chosen from this machine's accounts. */
+	grants = new QTableWidget(0, 3, frame);
+	grants->setObjectName(QStringLiteral("access_users"));
+	grants->setHorizontalHeaderLabels({ QStringLiteral("User"), QStringLiteral("Tier"),
+	    QStringLiteral("Whole estate") });
+	grants->horizontalHeader()->setStretchLastSection(true);
+	grants->verticalHeader()->hide();
+	grants->setSelectionBehavior(QAbstractItemView::SelectRows);
+	grants->setSelectionMode(QAbstractItemView::SingleSelection);
+	form->addRow(QStringLiteral("Each user"), grants);
+	grant_user = new QComboBox(frame);
+	grant_user->setObjectName(QStringLiteral("access_user_name"));
+	grant_user->setEditable(true);
+	for (const QString &name : local_accounts()) {
+		grant_user->addItem(name);
+	}
+	grant_user->setCurrentText(QString());
+	grant_add = new QPushButton(QStringLiteral("Add &User"), frame);
+	grant_remove = new QPushButton(QStringLiteral("&Remove User"), frame);
+	auto *grant_buttons = new QHBoxLayout();
+	grant_buttons->addWidget(grant_user, 1);
+	grant_buttons->addWidget(grant_add);
+	grant_buttons->addWidget(grant_remove);
+	form->addRow(QString(), grant_buttons);
+	connect(grant_add, &QPushButton::clicked, this, &ncfg_access_view::add_grant);
+	connect(grant_remove, &QPushButton::clicked, this, &ncfg_access_view::remove_grant);
 	layout->addWidget(frame);
 
 	note = new QLabel(this);
@@ -220,6 +277,10 @@ void ncfg_access_view::set_administrator_mode(bool live)
 	view_choice->setEnabled(live);
 	laptop_choice->setEnabled(live);
 	root_choice->setEnabled(live);
+	grants->setEnabled(live);
+	grant_user->setEnabled(live);
+	grant_add->setEnabled(live);
+	grant_remove->setEnabled(live);
 	apply_button->setEnabled(live);
 	unlock_button->setEnabled(!live);
 	leave_button->setEnabled(live);
@@ -326,6 +387,64 @@ void ncfg_access_view::load_policy()
 	select(view_choice, globals.control_view);
 	select(laptop_choice, globals.control_laptop);
 	select(root_choice, globals.control_root);
+
+	grants->setRowCount(0);
+	loaded_grants.clear();
+	for (const QString &grant : globals.control_users) {
+		const QStringList words = grant.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+		if (words.size() < 2) {
+			continue;
+		}
+		add_grant_row(words[0], words[1], words.size() > 2 && words[2] == QLatin1String("estate"));
+		loaded_grants << words[0];
+	}
+}
+
+void ncfg_access_view::add_grant_row(const QString &user, const QString &tier, bool estate)
+{
+	const int row = grants->rowCount();
+	auto *name = new QTableWidgetItem(user);
+	name->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
+	auto *whole = new QTableWidgetItem();
+	whole->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+	whole->setCheckState(estate ? Qt::Checked : Qt::Unchecked);
+	auto *choice = new QComboBox(grants);
+	for (const char *word : { "none", "view", "laptop", "admin" }) {
+		choice->addItem(QString::fromLatin1(word));
+	}
+	/* `root` is the word 0327 gave the top tier, read as `admin`. */
+	const int at = choice->findText(tier == QLatin1String("root") ? QStringLiteral("admin") : tier);
+	choice->setCurrentIndex(at >= 0 ? at : 2);
+	grants->insertRow(row);
+	grants->setItem(row, 0, name);
+	grants->setCellWidget(row, 1, choice);
+	grants->setItem(row, 2, whole);
+}
+
+void ncfg_access_view::add_grant()
+{
+	const QString user = grant_user->currentText().trimmed();
+	if (user.isEmpty()) {
+		return;
+	}
+	for (int row = 0; row < grants->rowCount(); row++) {
+		if (grants->item(row, 0)->text() == user) {
+			grants->selectRow(row);
+			return;
+		}
+	}
+	/* The default a user would follow anyway, so adding one changes nothing
+	 * until a tier is chosen. */
+	add_grant_row(user, QStringLiteral("laptop"), false);
+	grant_user->setCurrentText(QString());
+}
+
+void ncfg_access_view::remove_grant()
+{
+	const int row = grants->currentRow();
+	if (row >= 0) {
+		grants->removeRow(row);
+	}
 }
 
 void ncfg_access_view::refresh()
@@ -484,8 +603,24 @@ void ncfg_access_view::apply()
 	 * helper has to parse as a file -- the same rule `wifi_add` follows, and
 	 * for the same reason: a config file may name a hook, which runs as
 	 * root. */
-	const QString command = QStringLiteral("set %1 %2 %3\n")
-	                        .arg(chosen(view_choice), chosen(laptop_choice), chosen(root_choice));
+	QString command = QStringLiteral("set %1 %2 %3\n")
+	                  .arg(chosen(view_choice), chosen(laptop_choice), chosen(root_choice));
+	QStringList kept;
+	for (int row = 0; row < grants->rowCount(); row++) {
+		const QString user = grants->item(row, 0)->text();
+		const auto *choice = qobject_cast<QComboBox *>(grants->cellWidget(row, 1));
+		const bool estate = grants->item(row, 2)->checkState() == Qt::Checked;
+		command += QStringLiteral("user %1 %2%3\n")
+		           .arg(user, choice ? choice->currentText() : QStringLiteral("laptop"),
+		               estate ? QStringLiteral(" estate") : QString());
+		kept << user;
+	}
+	for (const QString &user : loaded_grants) {
+		if (!kept.contains(user)) {
+			command += QStringLiteral("user %1 default\n").arg(user);
+		}
+	}
+	loaded_grants = kept;
 	helper->write(command.toUtf8());
 	note->setText(QStringLiteral("writing..."));
 }

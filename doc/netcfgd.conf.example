@@ -265,14 +265,32 @@
 #
 # The words `observe`, `wifi` and `admin` are still read as these three.
 #
-# Everything defaults to `root`, so a fresh install refuses a desktop client
-# and the socket is mode 0600. That is the single most common reason a GUI
-# will not connect. This is what opens it:
+# Being in the `netcfgd` group is the way to the socket. Where nothing here
+# says otherwise, a member holds `view` and `laptop` (10.994); this is the
+# same thing written out:
 
 #global {
 #	control {
 #		laptop = "group:netcfgd"
 #		root   = "root"
+#	}
+#}
+
+# ONE USER'S GRANT (0347) replaces the tiers above for that user alone, set by
+# root with `ncfg control user NAME TIER [estate]`. The tier is one of none,
+# view, laptop or admin -- `none` shuts out a member of the group without
+# taking them out of it, `admin` is the `root` tier -- and `estate` lets the
+# user reach the estate's other hosts through this machine's daemon. A user
+# needs the group as well, to reach the socket at all. raidcfgd keeps grants
+# of its own.
+
+#global {
+#	control {
+#		user alice {
+#			tier   = "admin"
+#			estate = true
+#		}
+#		user guest { tier = "none" }
 #	}
 #}
 

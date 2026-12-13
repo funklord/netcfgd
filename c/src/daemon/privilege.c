@@ -110,6 +110,10 @@ static const struct {
 	 * implementations: the Rust's privilege gate read only `match` arms, and
 	 * `agent` was an `if`; the C's port of that gate found it (10.760). */
 	{ "remote", "agent", NCFG_PRIV_AUTHORIZATION },
+	/* One user's grant inside `control` (0347): what that user may do, and
+	 * whether through this machine they reach the estate. */
+	{ "user", "tier", NCFG_PRIV_AUTHORIZATION },
+	{ "user", "estate", NCFG_PRIV_AUTHORIZATION },
 	/* A tun device handed to a principal the caller chose. `vxlan`'s `group`
 	 * is a multicast address and is nothing to do with this -- the same word,
 	 * two meanings, which is the second time the block qualifier has earned

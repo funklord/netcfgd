@@ -7036,6 +7036,74 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1021 Each user has a grant, and the group is only the way in {#user-grants}
+
+Status:  settled 2026-12-13
+Decides: user-grants
+
+The holder's model of 2026-12-13, decision 0347: membership of the `netcfgd`
+group is how a user reaches the socket; what they may do there is a grant of
+their own, per user and per app (raidcfgd keeps its own), with four tiers --
+`none`, `view`, `laptop`, `admin` -- and, apart from the tier, whether through
+this machine they reach the estate's other hosts.
+
+Built: `control { user NAME { tier = "..."; estate = true } }` in the
+configuration, `ncfg control user NAME TIER [estate]` and `user NAME default`
+on the command line and in the root helper the window uses. A named user is
+judged by the grant alone (`authorize.c`), `none` refusing even `hello`; one
+not named by the principals, which give the group `laptop` by default. `root`
+is read as `admin`. The grant's keys are authorization, so only uid 0 writes
+one. The node's procedure permits admit each granted user beside the group
+(`node_permits`). Tested in `authorize_test` (a control: the grant branch
+disabled, five of its checks fail), `render_test`, `lower_test` and
+`cli_control_test`.
+
+The window's access view lists each grant: the tier a drop-down of the four,
+the estate a check box, the user chosen from this machine's accounts; Apply
+sends the helper's `user` verbs, and `default` for a row removed
+(`gui/tests/access_policy.cpp` loads two grants from a real daemon).
+
+**The estate through the root daemon waits on fuzznet** (its inbox
+20261213T1730Z). A local caller admitted to netcfgd's `ask` procedure may
+already `call ask at HOST` on the root node, and fuzznet forwards it under
+the node's key without asking netcfgd: one permit covers a call here and a
+call at another host, and the far host cannot tell who asked. Asked of
+fuzznet: a permit, or a hook, for calls at another host, so only grants that
+say `estate` are admitted; and the caller's user name carried to the far
+procedure. Until then a host with no remote tier open refuses the forwarded
+call; one that opens a remote tier is reachable at it by every user admitted
+to `ask` on any member -- the hole this closes.
+
+Next, beside that: grants set from another host by an administrator with
+estate access; the top tier called `admin` everywhere, not only in grants.
+
+## 10.1020 Hashed list entries wait on a resolver that hashes {#hashed-entries}
+
+Status:  open
+Decides: hashed-entries
+
+The holder's "hashed" lists (10.1017) meant both content-addressed files --
+which 10.1017's `sha256` pin is, and fuzznet's sync will be -- and lists whose
+entries are hashes. Entries hashed are of no use in the firewall: an address
+space is small enough that a hash of one is reversed by trying them all, and
+nftables matches addresses. They are what DNS block lists are published as
+where the publisher does not want the list read (Safe Browsing's prefixes are
+the known case). But the LAN's resolver is dnsmasq (0301), which matches names
+and not their digests, so taking a hashed list means netcfgd answering the
+question itself: a forwarder that hashes each name asked and its parents and
+looks the digest up before passing the question on -- a program on the DNS
+path that netcfgd does not have today.
+
+**The holder's to decide**, since it puts netcfgd on every lookup of every
+LAN client: (a) netcfgd grows that forwarder, between the clients and dnsmasq
+or in its place; (b) hashed lists are for transport only, and fuzznet's sync
+carries a list encrypted to its subscribers, who receive the names, which
+dnsmasq then blocks as 0305 does -- the same privacy from everybody but the
+receiving router, with nothing new on the DNS path. My recommendation is (b):
+what a hash hides from a router that must match against it, encryption hides
+better from everyone else.
+
+
 ## 10.1013 A rule may match a spoofed source: the reverse-path check {#reverse-path}
 
 Status:  settled 2026-12-13

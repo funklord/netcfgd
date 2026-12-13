@@ -574,10 +574,28 @@ static void render_control(const ncfg_control_t *control, ncfg_buf_t *body)
 		return;
 	}
 	ncfg_buf_add_text(body, "\tcontrol {\n");
-	for (i = 0; i < NCFG_COUNT_OF(keys); i++) {
-		ncfg_buf_addf(body, "\t\t%s = ", keys[i]);
-		quote_principal(body, tiers[i]);
-		ncfg_buf_add_char(body, '\n');
+	/* The principals only where they differ: a block written for one user's
+	 * grant (0347) must not pin the tiers everybody else follows. */
+	if (!ncfg_principal_is_default(&control->view) ||
+	    !ncfg_principal_is_default(&control->laptop) ||
+	    control->root.kind != NCFG_PRINCIPAL_ROOT) {
+		for (i = 0; i < NCFG_COUNT_OF(keys); i++) {
+			ncfg_buf_addf(body, "\t\t%s = ", keys[i]);
+			quote_principal(body, tiers[i]);
+			ncfg_buf_add_char(body, '\n');
+		}
+	}
+	for (i = 0; i < control->user_count; i++) {
+		const ncfg_grant_t *grant = &control->users[i];
+		const char         *word = ncfg_grant_tier_word(grant->tier);
+
+		ncfg_buf_add_text(body, "\t\tuser ");
+		ncfg_render_label(body, grant->user);
+		ncfg_buf_addf(body, " {\n\t\t\ttier = \"%s\"\n", word ? word : "none");
+		if (grant->estate) {
+			ncfg_buf_add_text(body, "\t\t\testate = true\n");
+		}
+		ncfg_buf_add_text(body, "\t\t}\n");
 	}
 	ncfg_buf_add_text(body, "\t}\n");
 }
@@ -2024,6 +2042,14 @@ static void refuse_unwritable_strings(const ncfg_document_t *document,
 	who[1] = &document->globals.control.laptop;
 	who[2] = &document->globals.control.root;
 	who[3] = &document->globals.remote.agent;
+	for (i = 0; i < document->globals.control.user_count; i++) {
+		const char *user = document->globals.control.users[i].user;
+
+		if (!ncfg_grant_user_valid(user)) {
+			ncfg_render_refuse(missing, "global", NULL,
+			    "a grant for `%s`, which is not a user's name", user ? user : "");
+		}
+	}
 	for (i = 0; i < NCFG_COUNT_OF(who); i++) {
 		if (who[i]->kind != NCFG_PRINCIPAL_USER && who[i]->kind != NCFG_PRINCIPAL_GROUP) {
 			continue;

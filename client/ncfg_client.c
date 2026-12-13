@@ -976,6 +976,46 @@ static char *join_written(const ncfg_json_doc_t *doc, uint32_t entry, const char
 	return join_strings(doc, ncfg_json_member(doc, entry, key));
 }
 
+/* `globals.control.users` as "NAME TIER[ estate]" joined with ", " (0347). */
+static char *grants_text(const ncfg_json_doc_t *doc, uint32_t array)
+{
+	char *joined = dup_text("", 0);
+	size_t length = 0;
+
+	if (!joined) {
+		return NULL;
+	}
+	uint32_t count = ncfg_json_count(doc, array);
+	for (uint32_t i = 0; i < count; i++) {
+		uint32_t entry = ncfg_json_at(doc, array, i);
+		char *user = member_text(doc, entry, "user");
+		char *tier = member_text(doc, entry, "tier");
+		int estate = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "estate"), 0);
+		size_t more;
+		char *grown;
+
+		if (!user || !tier || !user[0]) {
+			free(user);
+			free(tier);
+			continue;
+		}
+		more = (length ? 2u : 0u) + strlen(user) + 1u + strlen(tier) + (estate ? 7u : 0u);
+		grown = realloc(joined, length + more + 1u);
+		if (!grown) {
+			free(user);
+			free(tier);
+			free(joined);
+			return NULL;
+		}
+		joined = grown;
+		length += (size_t)snprintf(joined + length, more + 1u, "%s%s %s%s", length ? ", " : "",
+		    user, tier, estate ? " estate" : "");
+		free(user);
+		free(tier);
+	}
+	return joined;
+}
+
 static char *join_strings(const ncfg_json_doc_t *doc, uint32_t array)
 {
 	char *joined = dup_text("", 0);
@@ -4516,6 +4556,7 @@ void ncfg_globals_free(ncfg_globals_t *globals)
 	free(globals->hostname);
 	free(globals->on_drift);
 	free(globals->control_view);
+	free(globals->control_users);
 	free(globals->control_laptop);
 	free(globals->control_root);
 	memset(globals, 0, sizeof(*globals));
@@ -6188,6 +6229,7 @@ int ncfg_client_globals(ncfg_client_t *client, ncfg_globals_t *out, char *err, s
 	    tier_member_name(doc, control, "laptop", "wifi"));
 	out->control_root = principal_text(doc, control,
 	    tier_member_name(doc, control, "root", "admin"));
+	out->control_users = grants_text(doc, ncfg_json_member(doc, control, "users"));
 
 	uint32_t remote = ncfg_json_member(doc, globals, "remote");
 	out->remote_view = ncfg_json_bool(doc, ncfg_json_member(doc, remote,

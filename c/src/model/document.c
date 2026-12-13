@@ -2687,13 +2687,29 @@ static void principal_release(void *field)
 static const ncfg_custom_t principal_custom = { principal_read, principal_write, NULL,
 	principal_release, NULL };
 
+static const char *const grant_tier_words[] = { "none", "view", "laptop", "admin" };
+static const ncfg_enum_t  grant_tier_set = WORD_SET("tier", grant_tier_words);
+
+static const ncfg_field_t grant_fields[] = {
+	{ .name = "user", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_grant_t, user) },
+	{ .name = "tier", .kind = NCFG_F_ENUM, .choices = &grant_tier_set,
+	    .offset = offsetof(ncfg_grant_t, tier) },
+	{ .name = "estate", .kind = NCFG_F_BOOL, .offset = offsetof(ncfg_grant_t, estate) }
+};
+static const ncfg_type_t grant_type = TYPE("user grant", grant_fields);
+
 static const ncfg_field_t control_fields[] = {
 	{ .name = "view", .kind = NCFG_F_CUSTOM, .custom = &principal_custom,
 	    .offset = offsetof(ncfg_control_t, view) },
 	{ .name = "laptop", .kind = NCFG_F_CUSTOM, .custom = &principal_custom,
 	    .offset = offsetof(ncfg_control_t, laptop) },
 	{ .name = "root", .kind = NCFG_F_CUSTOM, .custom = &principal_custom,
-	    .offset = offsetof(ncfg_control_t, root) }
+	    .offset = offsetof(ncfg_control_t, root) },
+	{ .name = "users", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY, .type = &grant_type,
+	    .element_size = sizeof(ncfg_grant_t),
+	    .offset = offsetof(ncfg_control_t, users),
+	    .count_offset = offsetof(ncfg_control_t, user_count) }
 };
 static const ncfg_type_t control_type = TYPE("control policy", control_fields);
 
@@ -3855,5 +3871,65 @@ int ncfg_control_is_default(const ncfg_control_t *control)
 {
 	return control && ncfg_principal_is_default(&control->view) &&
 	    ncfg_principal_is_default(&control->laptop) &&
-	    control->root.kind == NCFG_PRINCIPAL_ROOT;
+	    control->root.kind == NCFG_PRINCIPAL_ROOT && control->user_count == 0u;
+}
+
+const ncfg_grant_t *ncfg_control_grant(const ncfg_control_t *control, const char *user)
+{
+	size_t i;
+
+	if (!control || !user) {
+		return NULL;
+	}
+	for (i = 0; i < control->user_count; i++) {
+		if (control->users[i].user && strcmp(control->users[i].user, user) == 0) {
+			return &control->users[i];
+		}
+	}
+	return NULL;
+}
+
+int ncfg_grant_user_valid(const char *name)
+{
+	size_t i;
+
+	if (!name || name[0] == '\0' || name[0] == '-' || strlen(name) > 32u) {
+		return 0;
+	}
+	for (i = 0; name[i]; i++) {
+		const char c = name[i];
+
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		    c == '.' || c == '_' || c == '-')) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+const char *ncfg_grant_tier_word(int tier)
+{
+	if (tier < 0 || (size_t)tier >= COUNT_OF(grant_tier_words)) {
+		return NULL;
+	}
+	return grant_tier_words[tier];
+}
+
+int ncfg_grant_tier_of_word(const char *word)
+{
+	size_t i;
+
+	if (!word) {
+		return -1;
+	}
+	/* `root` was the top tier's word from 0327 until 0347. */
+	if (strcmp(word, "root") == 0) {
+		return NCFG_GRANT_ADMIN;
+	}
+	for (i = 0; i < COUNT_OF(grant_tier_words); i++) {
+		if (strcmp(word, grant_tier_words[i]) == 0) {
+			return (int)i;
+		}
+	}
+	return -1;
 }

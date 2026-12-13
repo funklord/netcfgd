@@ -696,6 +696,63 @@ static void set_writes_the_drop_in_it_owns_and_reports_the_path(void)
 }
 
 /*
+ * `ncfg control user` (0347): a user's grant written into the same drop-in,
+ * read back by `show`, changed in place, and taken away by `default` -- and the
+ * helper takes the same words, so the window sets what the command line does.
+ */
+static void user_grants_one_user_and_default_takes_it_away(void)
+{
+	ncfg_cli_options_t        options;
+	const char               *positional[5];
+	const char               *printed;
+	char                      path[4096];
+	char                      err[NCFG_ERROR_MAX];
+	const ncfg_cli_options_t *base;
+
+	fixture(&base, base_config);
+	options = *base;
+	positional[0] = "user";
+	positional[1] = "alice";
+	positional[2] = "admin";
+	positional[3] = "estate";
+	capture_begin();
+	check(ncfg_cli_control(&options, positional, 4u, err, sizeof(err)),
+	    "`control user alice admin estate` runs");
+	printed = capture_end();
+	line(printed, "user alice  admin, and the estate's other hosts through this one",
+	    "and reports the grant");
+	line(printed, "laptop  group:netcfgd", "leaving the tiers everybody else follows alone");
+	positional[0] = "show";
+	capture_begin();
+	(void)ncfg_cli_control(&options, positional, 1u, err, sizeof(err));
+	printed = capture_end();
+	line(printed, "user alice  admin, and the estate's other hosts through this one",
+	    "`control show` reads it back");
+	check(ncfg_cli_control_command("user alice view", &options, path, sizeof(path), err,
+	    sizeof(err)), "the helper's `user` changes it in place");
+	capture_begin();
+	(void)ncfg_cli_control(&options, positional, 1u, err, sizeof(err));
+	printed = capture_end();
+	line(printed, "user alice  view", "to view, and no longer the estate");
+	check(ncfg_cli_control_command("user bob none", &options, path, sizeof(path), err,
+	    sizeof(err)), "a second user is granted beside her");
+	check(ncfg_cli_control_command("user alice default", &options, path, sizeof(path), err,
+	    sizeof(err)), "and `default` takes hers away");
+	capture_begin();
+	(void)ncfg_cli_control(&options, positional, 1u, err, sizeof(err));
+	printed = capture_end();
+	check(strstr(printed, "user alice") == NULL, "so she is no longer listed");
+	line(printed, "user bob  none", "while his stays");
+	check(!ncfg_cli_control_command("user carol owner", &options, path, sizeof(path), err,
+	    sizeof(err)) && strstr(err, "not a tier") != NULL, "a word that is no tier is refused");
+	check(!ncfg_cli_control_command("user \"x\" view", &options, path, sizeof(path), err,
+	    sizeof(err)), "and a name that is no user's");
+	check(!ncfg_cli_control_command("user carol default estate", &options, path, sizeof(path),
+	    err, sizeof(err)), "and `estate` after `default`");
+	fixture_clear();
+}
+
+/*
  * Whether what was printed is one JSON object and nothing else.
  *
  * The contract `--json` makes is that stdout is one value, so a prose line
@@ -739,8 +796,10 @@ static void json_prints_the_tiers_and_nothing_addressed_to_a_person(void)
 	    "`control show --json` runs");
 	printed = capture_end();
 	check(one_json_line(printed), "  it prints one object on one line and nothing else");
-	line(printed, "{\"view\":\"group:netcfgd\",\"laptop\":\"group:netcfgd\",\"root\":\"root\"}",
-	    "  the three tiers, in the order the block writes them");
+	line(printed,
+	    "{\"view\":\"group:netcfgd\",\"laptop\":\"group:netcfgd\",\"root\":\"root\","
+	    "\"users\":[]}",
+	    "  the three tiers, in the order the block writes them, and no user's grant");
 	check(strstr(printed, "every tier is root") == NULL,
 	    "  and the paragraph explaining root-only is not on the stream");
 	check(strstr(printed, "\"path\"") == NULL,
@@ -804,7 +863,7 @@ static void an_unknown_subcommand_is_named_and_helper_is_not_offered(void)
 	err[0] = '\0';
 	check(!ncfg_cli_control(options, positional, 1u, err, sizeof(err)),
 	    "an unknown control subcommand is refused");
-	check(strstr(err, "wibble") != NULL && strstr(err, "`show` or `set`") != NULL,
+	check(strstr(err, "wibble") != NULL && strstr(err, "`show`, `set` or `user`") != NULL,
 	    "and the sentence quotes it and says what there is");
 	check(strstr(err, "helper") == NULL,
 	    "and does not offer `helper`, which is not a command for a person");
@@ -1090,6 +1149,7 @@ int main(void)
 
 	show_prints_three_tiers_and_says_what_root_only_means();
 	set_writes_the_drop_in_it_owns_and_reports_the_path();
+	user_grants_one_user_and_default_takes_it_away();
 	json_prints_the_tiers_and_nothing_addressed_to_a_person();
 	set_with_no_tier_named_refuses();
 	an_unknown_subcommand_is_named_and_helper_is_not_offered();

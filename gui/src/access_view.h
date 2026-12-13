@@ -38,6 +38,7 @@
 
 class QComboBox;
 class QProcess;
+class QTableWidget;
 class QFrame;
 class QLabel;
 class QPushButton;
@@ -92,12 +93,23 @@ private:
 	void set_administrator_mode(bool live);
 
 	void load_policy();
+	/* One row of the grants table (0347). */
+	void add_grant_row(const QString &user, const QString &tier, bool estate);
+	void add_grant();
+	void remove_grant();
 
 	ncfg_connection *connection;
 	QFrame          *frame;
 	QComboBox       *view_choice;
 	QComboBox       *laptop_choice;
 	QComboBox       *root_choice;
+	QTableWidget    *grants;
+	QComboBox       *grant_user;
+	QPushButton     *grant_add;
+	QPushButton     *grant_remove;
+	/* The users granted when the policy was read, so Apply can take away a
+	 * grant whose row was removed. */
+	QStringList      loaded_grants;
 	QLabel          *note;
 	/* TDE's RootInfoWidget: the read-only state saying why it is read-only. */
 	QLabel          *notice;

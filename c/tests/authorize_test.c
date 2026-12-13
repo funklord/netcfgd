@@ -99,6 +99,7 @@ static ncfg_control_t control_of(ncfg_principal_t observe, ncfg_principal_t wifi
 {
 	ncfg_control_t control;
 
+	memset(&control, 0, sizeof(control));
 	control.view = observe;
 	control.laptop = wifi;
 	control.root = admin;
@@ -379,6 +380,7 @@ static void every_tier_against_every_principal(void)
 
 			/* One tier open and the other two shut, so a pass cannot come
 			 * from the tier next door. */
+			memset(&control, 0, sizeof(control));
 			control.view = (tier == 0) ? open : shut;
 			control.laptop = (tier == 1) ? open : shut;
 			control.root = (tier == 2) ? open : shut;
@@ -633,6 +635,70 @@ static void the_tiers_nest(void)
 	remote.root = 1;
 	count = ncfg_authz_granted(&roots, &control, &remote, NCFG_ARRIVED_REMOTE, &user, told);
 	check(count == 3, "and remotely, `root = true` opens laptop and view as well");
+}
+
+/*
+ * A user granted by name (0347) is judged by that grant alone: `none` shuts a
+ * member of the opened group out, `admin` opens everything to one outside it,
+ * and only a grant that says `estate` reaches the other hosts.
+ */
+static void a_user_grant_replaces_the_principals_for_that_user(void)
+{
+	static char          netdev[] = "netdev";
+	static char          alice[] = "alice";
+	static char          bob[] = "bob";
+	ncfg_control_t       control = control_of(principal(NCFG_PRINCIPAL_GROUP, netdev),
+	    principal(NCFG_PRINCIPAL_GROUP, netdev), principal(NCFG_PRINCIPAL_ROOT, NULL));
+	ncfg_grant_t         grants[2];
+	ncfg_authz_roots_t   roots = fixture_roots();
+	ncfg_remote_policy_t remote = remote_default();
+	gid_t                member_groups[] = { 44 };
+	ncfg_peer_t          alice_peer = peer_of(1000, 1000, member_groups, 1);
+	ncfg_peer_t          bob_peer = peer_of(1001, 1001, NULL, 0);
+	ncfg_peer_t          root_peer = peer_of(0, 0, NULL, 0);
+	ncfg_peer_t          carol_peer = peer_of(1002, 1002, member_groups, 1);
+	ncfg_proto_request_t status = request_of(NCFG_PROTO_REQ_STATUS);
+	ncfg_proto_request_t apply = request_of(NCFG_PROTO_REQ_APPLY);
+	ncfg_tier_t          told[NCFG_TIER_COUNT];
+	char                 err[NCFG_ERROR_MAX];
+
+	grants[0].user = alice;
+	grants[0].tier = NCFG_GRANT_NONE;
+	grants[0].estate = 0;
+	grants[1].user = bob;
+	grants[1].tier = NCFG_GRANT_ADMIN;
+	grants[1].estate = 1;
+	check(check_local(&control, &alice_peer, &status, err, sizeof(err)) &&
+	    check_local(&control, &carol_peer, &status, err, sizeof(err)),
+	    "control: before any grant, a member of the opened group reads");
+	control.users = grants;
+	control.user_count = 2u;
+	check(!check_local(&control, &alice_peer, &status, err, sizeof(err)),
+	    "a grant of `none` shuts a member of the group out");
+	check(strstr(err, "`none`") != NULL && strstr(err, "ncfg control user alice") != NULL,
+	    "and the refusal names her grant and how it is changed");
+	check(ncfg_authz_granted(&roots, &control, &remote, NCFG_ARRIVED_LOCAL, &alice_peer, told) ==
+	    0u, "and she is told she holds no tier");
+	check(check_local(&control, &bob_peer, &apply, err, sizeof(err)),
+	    "a grant of `admin` opens apply to a user in no group");
+	check(check_local(&control, &carol_peer, &status, err, sizeof(err)) &&
+	    !check_local(&control, &carol_peer, &apply, err, sizeof(err)),
+	    "and one not named is judged by the principals as before");
+	check(ncfg_authz_estate(&roots, &control, &bob_peer) &&
+	    !ncfg_authz_estate(&roots, &control, &carol_peer) &&
+	    ncfg_authz_estate(&roots, &control, &root_peer),
+	    "the estate is reached by a grant that says so, and by root, and by nobody else");
+	grants[1].tier = NCFG_GRANT_NONE;
+	check(!ncfg_authz_estate(&roots, &control, &bob_peer),
+	    "and not by one whose tier is `none`, whatever it says of the estate");
+	grants[1].tier = NCFG_GRANT_VIEW;
+	check(check_local(&control, &bob_peer, &status, err, sizeof(err)) &&
+	    !check_local(&control, &bob_peer, &apply, err, sizeof(err)),
+	    "a grant of `view` reads and does not apply");
+	check(ncfg_authz_check(&roots, &control, &remote, NCFG_ARRIVED_REMOTE, &bob_peer, &status,
+	    err, sizeof(err)) == 0, "a grant opens nothing to a caller from off the machine");
+	control.users = NULL;
+	control.user_count = 0u;
 }
 
 /*
@@ -909,6 +975,8 @@ static void the_content_gate_refuses_each_privileged_production(void)
 		    "an exec secret provider", "command" },
 		{ "global {\n\tcontrol {\n\t\tadmin = \"any\"\n\t}\n}\n",
 		    "a control-policy widening", "who may ask" },
+		{ "global {\n\tcontrol {\n\t\tuser mallory {\n\t\t\ttier = \"admin\"\n\t\t}\n"
+		    "\t}\n}\n", "a user's grant", "who may ask" },
 		{ "global {\n\tremote {\n\t\tagent = \"any\"\n\t}\n}\n",
 		    "a remote-agent widening", "who may ask" },
 		{ "block_list \"ads\" {\n\tfile = \"/root/.ssh/authorized_keys\"\n\t"
@@ -1263,6 +1331,7 @@ int main(void)
 
 	what_a_peer_is_told_it_may_do_is_what_check_allows();
 	the_tiers_nest();
+	a_user_grant_replaces_the_principals_for_that_user();
 	a_refusal_says_what_to_do_about_it();
 
 	an_open_local_policy_opens_nothing_remotely();

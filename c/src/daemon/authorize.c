@@ -343,13 +343,60 @@ static const ncfg_principal_t *principal_of(const ncfg_control_t *control, ncfg_
  * (0327). The one place the nesting is decided, so `ncfg_authz_check` and
  * `ncfg_authz_granted` cannot come to disagree about it.
  */
+const ncfg_grant_t *ncfg_authz_grant_of(const ncfg_authz_roots_t *roots,
+    const ncfg_control_t *control, const ncfg_peer_t *peer)
+{
+	ncfg_authz_roots_t where = roots ? *roots : ncfg_authz_roots_default();
+	size_t             i;
+
+	if (!control || !peer) {
+		return NULL;
+	}
+	for (i = 0; i < control->user_count; i++) {
+		uid_t uid;
+
+		if (control->users[i].user &&
+		    ncfg_peer_user_id(where.passwd_file, control->users[i].user, &uid) &&
+		    uid == peer->uid) {
+			return &control->users[i];
+		}
+	}
+	return NULL;
+}
+
+int ncfg_authz_estate(const ncfg_authz_roots_t *roots, const ncfg_control_t *control,
+    const ncfg_peer_t *peer)
+{
+	const ncfg_grant_t *grant;
+
+	if (!peer) {
+		return 0;
+	}
+	if (ncfg_peer_is_root(peer)) {
+		return 1;
+	}
+	grant = ncfg_authz_grant_of(roots, control, peer);
+	return grant && grant->estate && grant->tier != NCFG_GRANT_NONE;
+}
+
 static int local_holds(const ncfg_authz_roots_t *roots, const ncfg_control_t *control,
     const ncfg_peer_t *peer, ncfg_tier_t tier)
 {
-	int at;
+	const ncfg_grant_t *grant;
+	int                 at;
 
 	if ((int)tier < 0 || (int)tier >= (int)NCFG_TIER_COUNT) {
 		return 0;
+	}
+	if (ncfg_peer_is_root(peer)) {
+		return 1;
+	}
+	/* A user granted by name is judged by that grant alone (0347): `none` shuts
+	 * out a member of the group, `admin` opens everything to one who is not.
+	 * The grant's words are one above the tiers', `none` being below them. */
+	grant = ncfg_authz_grant_of(roots, control, peer);
+	if (grant) {
+		return grant->tier > (int)tier;
 	}
 	for (at = (int)tier; at < (int)NCFG_TIER_COUNT; at++) {
 		if (ncfg_authz_satisfies(roots, peer, principal_of(control, (ncfg_tier_t)at))) {
@@ -424,6 +471,17 @@ int ncfg_authz_check(const ncfg_authz_roots_t *roots, const ncfg_control_t *cont
 	tier = ncfg_tier_of(request->kind);
 	if (local_holds(roots, control, peer, tier)) {
 		return 1;
+	}
+	if (ncfg_authz_grant_of(roots, control, peer)) {
+		const ncfg_grant_t *grant = ncfg_authz_grant_of(roots, control, peer);
+		const char         *needs = ncfg_tier_name((int)tier);
+		const char         *holds = ncfg_grant_tier_word(grant->tier);
+
+		ncfg_error_set(err, err_size,
+		    "not permitted: this needs the `%s` tier, and user `%s` is granted `%s`. An "
+		    "administrator changes it with `ncfg control user %s TIER`.",
+		    needs ? needs : "admin", grant->user, holds ? holds : "none", grant->user);
+		return 0;
 	}
 	principal = principal_of(control, tier);
 	ncfg_authz_refusal(tier, principal, err, err_size);
