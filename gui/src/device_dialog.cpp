@@ -9,6 +9,7 @@
  * without a daemon.
  */
 #include "device_dialog.h"
+#include "word_checks.h"
 #include "choice_edit.h"
 #include "fixed_name.h"
 
@@ -786,13 +787,6 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	 * and `parent` to four kinds, so a field would have had to live on two
 	 * pages or be explained away with a label pointing at another one. Rows
 	 * that appear and disappear keep one field in one place. */
-	members = new QLineEdit(this);
-	members->setObjectName(QStringLiteral("device_members"));
-	members->setPlaceholderText(QStringLiteral("eth0 eth1 -- the links that join it"));
-	form->addRow(QStringLiteral("members"), members);
-
-	/* The machine's links offered for the one this sits on; the bridges and
-	 * bonds for the one it joins (choice_edit.h). */
 	QStringList link_choices;
 	QStringList joinable;
 	{
@@ -808,6 +802,14 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 			}
 		}
 	}
+	/* The links there are, ticked rather than typed (word_checks.h); one the
+	 * document names that this host does not have is kept as read. */
+	members = new ncfg_word_checks(link_choices, QStringLiteral("device_members"), this);
+	members->setToolTip(QStringLiteral("the links that join it"));
+	form->addRow(QStringLiteral("members"), members);
+
+	/* The machine's links offered for the one this sits on; the bridges and
+	 * bonds for the one it joins (choice_edit.h). */
 	parent_link = new ncfg_choice_edit(link_choices, this);
 	parent_link->setObjectName(QStringLiteral("device_parent"));
 	parent_link->setPlaceholderText(QStringLiteral("eth0 -- the link it sits on"));
@@ -1496,7 +1498,7 @@ void ncfg_device_dialog::load()
 		opened = QStringLiteral("tap");
 	}
 	select(kind, opened);
-	members->setText(existing.members);
+	members->set_chosen(existing.members.split(QLatin1Char(' '), Qt::SkipEmptyParts));
 	stp->setChecked(existing.stp);
 	vlan_filtering->setChecked(existing.vlan_filtering);
 	forward_delay->setValue(existing.forward_delay);
@@ -1651,7 +1653,7 @@ QString ncfg_device_dialog::block_text() const
 {
 	ncfg_device_config settings;
 	settings.kind = kind->currentData().toString();
-	settings.members = members->text().trimmed();
+	settings.members = members->chosen().join(QLatin1Char(' '));
 	settings.stp = stp->isChecked();
 	settings.vlan_filtering = vlan_filtering->isChecked();
 	settings.forward_delay = forward_delay->value();
@@ -1933,10 +1935,11 @@ void ncfg_device_dialog::submit()
 		}
 	}
 
-	const QLineEdit *values[] = { mac, portal_check, sim, apn, members, phy,
+	const QLineEdit *values[] = { mac, portal_check, sim, apn, phy,
 		peer, local, remote, private_key, username, password, service, ac, config, owner,
 		group, report_writer, xfrm_connection, xfrm_child };
-	for (const QString &text : { parent_link->text(), master->text(), regdom->text() }) {
+	for (const QString &text : { parent_link->text(), master->text(), regdom->text(),
+	         members->chosen().join(QLatin1Char(' ')) }) {
 		if (!safe_value(text)) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash "
 			              "or a newline"));

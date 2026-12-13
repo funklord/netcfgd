@@ -23,7 +23,7 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 # here too.
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += device_load.cpp ../src/device_dialog.cpp ../src/ncfg_connection.cpp
+SOURCES += device_load.cpp ../src/device_dialog.cpp ../src/word_checks.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/device_dialog.h ../src/ncfg_connection.h
 
 # The daemon this drives, by absolute path: the test starts a real one, because
@@ -37,3 +37,5 @@ DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
 
 # The chooser the dialogs offer names in (choice_edit.h).
 SOURCES += ../src/choice_edit.cpp
+
+include(../../qtkit/qtkit.pri)

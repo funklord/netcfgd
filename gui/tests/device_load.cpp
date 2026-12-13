@@ -269,6 +269,14 @@ int main(int argc, char **argv)
 		                                            : QStringLiteral("not"),
 		    QStringLiteral("isolated"), "and that it is isolated (10.912)");
 	}
+	/* A bridge's members are ticked from the links there are: `lo` is always
+	 * one, and offered unticked. */
+	{
+		ncfg_device_dialog dialog(&connection, QStringLiteral("br0"));
+		auto *lo = dialog.findChild<QCheckBox *>(QStringLiteral("device_members_lo"));
+		check(lo && !lo->isChecked() ? QStringLiteral("offered") : QStringLiteral("<no box>"),
+		    QStringLiteral("offered"), "a bridge's members are ticked from the links there are");
+	}
 	check(save(&connection, QStringLiteral("eth1"), work.path()), QStringLiteral("saved"),
 	    "a port with vlans can be saved");
 	const QString port = read_file(conf_d + QStringLiteral("device-eth1.conf"));

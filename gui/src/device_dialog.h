@@ -39,6 +39,7 @@ class QFormLayout;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
+class ncfg_word_checks;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
@@ -97,7 +98,7 @@ private:
 	QLineEdit  *name;
 	QComboBox  *kind;
 	/* bridge and bond */
-	QLineEdit *members;
+	ncfg_word_checks *members;
 	QCheckBox *stp;
 	QCheckBox *vlan_filtering;
 	QComboBox *bond_mode;
