@@ -7058,6 +7058,36 @@ datagram from a lan address arriving at the wan interface counted by the
 rule, and the same datagram from the wan host's own address not -- the
 control that says the count is the check); firewall_load.
 
+## 10.1014 Conntrack helpers load by name, never on demand {#helper-autoload}
+
+Status:  settled 2026-12-13
+Decides: helper-autoload
+
+The holder, 2026-12-13: helpers have security faults, so keep them out of the
+kernel until rules that need them are applied. A helper parses a protocol's
+payload in the kernel (FTP's PORT, SIP's SDP, H.323's ASN.1), and the kernel
+asks modprobe for one by alias -- `nfct-helper-ftp`, `ip_conntrack_ftp`,
+`ip_nat_ftp` -- whenever a rule names it. nft lets an unprivileged user
+namespace name one: measuring F22 for 10.895, `unshare -rn nft` loaded
+`nf_conntrack_ftp` into ml350's own kernel.
+
+So the package ships `/usr/lib/modprobe.d/netcfgd-helpers.conf`, which
+blacklists every helper the kernel has, conntrack and NAT. modprobe never
+loads a blacklisted module through an alias and still loads it by its own
+name: measured with `modprobe -C DIR -n -v`, the file turns `nfct-helper-sip`
+and `ip_nat_ftp` from an insmod into nothing, and leaves `nf_conntrack_sip`
+and `nf_nat_sip` by name as they were. **What builds helpers (F22 in 10.895's
+not-built list) loads the module by name before the rule that needs it**,
+and nothing in netcfgd needs one today; nothing on ml350 did either (its
+iptables names no helper, and the module's use count was 0).
+
+Rejected: `install nf_conntrack_ftp /bin/false`, which refuses the load by
+name too, so the rule that needs a helper could not get one; and
+`kernel.modules_disabled`, which stops every later load, netcfgd's own nft
+modules included. Under /usr/lib rather than /etc because it is the package's
+to replace; an empty file of the same name in /etc/modprobe.d undoes it on
+one machine.
+
 ## 10.1012 The window has a control for every key 10.895 listed {#window-gaps}
 
 Status:  settled 2026-12-13
@@ -10950,7 +10980,7 @@ inventory as first taken is in git, `git log -S"no ranges, no source port"`):
 
 **Not built**, and nothing in the tree asks for them yet: interface groups
 (`iifgroup`); address sets fed from a file or a URL; conntrack helpers,
-zones and expectations; `quota`, `numgen`,
+zones and expectations (loaded by name when built: 10.1014); `quota`, `numgen`,
 `queue` to userspace, `dup`, `fwd`, `tproxy`, `synproxy`, `osf`, `socket`;
 NAT64; tc filters other than the firewall's priority. Each would be a key
 on 0294's vocabulary, as every item above was.

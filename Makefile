@@ -421,6 +421,13 @@ install:
 	@# child of the operator's swanctl.conf names it, and charon execs it.
 	install -m 0755 packaging/hooks/ipsec-updown \
 		$(DESTDIR)$(LIBEXECDIR)/netcfgd/ipsec-updown
+	@# Conntrack helpers loaded by name only, never through the alias a rule
+	@# makes the kernel ask for (10.1014): an unprivileged user namespace can
+	@# name one in nft and load its parser into the host's kernel. A file
+	@# of the same name in /etc/modprobe.d replaces it on one machine.
+	install -d $(DESTDIR)$(PREFIX)/lib/modprobe.d
+	install -m 0644 packaging/modprobe/netcfgd-helpers.conf \
+		$(DESTDIR)$(PREFIX)/lib/modprobe.d/netcfgd-helpers.conf
 	@echo "install: netcfgd and ncfg installed; no init glue"
 	@echo "install:   $(SYSCONFDIR)/netcfgd/netcfgd.conf.example documents every feature"
 	@echo "install:   make install-systemd | install-openrc | install-procd"
@@ -4312,6 +4319,7 @@ uninstall:
 	rm -f $(DESTDIR)$(SBINDIR)/netcfgd_select.sh
 	rm -f $(DESTDIR)$(LIBEXECDIR)/netcfgd/dhcpcd-hook
 	rm -f $(DESTDIR)$(LIBEXECDIR)/netcfgd/ipsec-updown
+	rm -f $(DESTDIR)$(PREFIX)/lib/modprobe.d/netcfgd-helpers.conf
 	@# Named, and removed only if this is the last thing in it -- the directory
 	@# is netcfgd's, so an empty one is ours to take away and a non-empty one
 	@# holds something a later version installed that this uninstall does not
