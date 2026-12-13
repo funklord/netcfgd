@@ -7036,6 +7036,35 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1009 A rule's `over` may be bytes a second, per either address {#over-bytes}
+
+Status:  settled 2026-12-13
+Decides: over-bytes
+
+The fourteenth of the holder's "complete, not cherrypicked" (10.996), Q2 of
+the run: a rate per client. 10.928 already built the meter for zones -- a
+limit of type bytes, keyed on the source or the destination, carried as
+`BBYTES/1s[@dst]` -- and said a written rule could spell neither. Now it can:
+`over = "5mbit"` (any string without a slash is read as a rate, in the
+queue's grammar) is bytes a second per address, and `over_by = "destination"`
+keys it on the address a packet goes to, which is what a client receives.
+`over_by` beside a count of packets is refused: that meter is kept for
+whoever sends. The renderer writes the rate back in the largest exact unit,
+`ncfg_render_rate`, now shared with the queue's. The window shows it as the
+rate and a "count per destination" box.
+
+Rejected: a key of its own beside `over`, such as the zone's
+`client_limit`, on a rule. A rule already says which packets; what it counts
+them by is `over`'s business, and one key with two grammars -- a slash or not
+-- reads as the one concept it is.
+
+Tests: lower_test (both forms, three refusals), tests/live/zone_cap.sh (the
+two rules as nft writes them, each keyed on its own end, converged; a client
+held near 5 Mbit/s each way, against 5297 Mbit/s with no cap). With one
+client and one server the throughput cannot tell a destination key from a
+source one -- the server is the only source -- so the key is proved by the
+listing, `ip daddr`, not by the measurement. firewall_load.
+
 ## 10.1008 Queuing has classes: an htb tree, chosen by the firewall {#htb-classes}
 
 Status:  settled 2026-12-13

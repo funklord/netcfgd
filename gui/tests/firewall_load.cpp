@@ -202,7 +202,9 @@ static const char every_key[] =
     "\t\tslot \"guests\" { action = \"accept\"; match = \"to\"; timeout = \"1h\" }\n"
     "\t\tdrop \"guest-lan\" { interface = \"guest0\"; out_interface = \"lan0\"; "
     "hours = \"22:00-07:00\"; days = [\"mon\", \"tue\"]; translated = true; "
-    "not_out_interface = [\"wg*\"]; not_to = [\"192.0.2.1\"] }\n"
+    "not_out_interface = [\"wg*\"]; not_to = [\"192.0.2.1\"]; "
+    /* 10.1009 */
+    "over = \"5mbit\"; over_by = \"destination\" }\n"
     "\t\taccept \"out\" { out_interface = \"wan0\"; to = [\"@host_list:kids\", \"192.0.2.0/24\"]; "
     "protocol = \"tcp\"; port = \"8000-8010\" }\n"
     "\t}\n"
@@ -325,6 +327,13 @@ int main(int argc, char **argv)
 		check(loaded.postrouting.rules.size() > 2 ? loaded.postrouting.rules.at(2).set_class
 		                                          : QStringLiteral("<missing>"),
 		    QStringLiteral("dum0:tv"), "  and the class a rule queues in (10.1008)");
+		check(!loaded.forward.rules.isEmpty()
+		          ? loaded.forward.rules.at(0).over +
+		                (loaded.forward.rules.at(0).over_by_destination
+		                        ? QStringLiteral(" per destination") : QString())
+		          : QStringLiteral("<missing>"),
+		    QStringLiteral("5mbit per destination"),
+		    "  and a rate in bytes, counted per destination (10.1009)");
 		check(loaded.input.rules.at(3).tcp_flags.join(QLatin1Char(',')) + QLatin1Char('/') +
 		          loaded.input.rules.at(3).not_tcp_flags.join(QLatin1Char(',')),
 		    QStringLiteral("syn/rst,ack"), "  and the TCP flags set and clear (10.999)");

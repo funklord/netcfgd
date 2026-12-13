@@ -105,6 +105,9 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 	}
 	if (!rule.over.isEmpty()) {
 		body << QStringLiteral("\t\t\tover = %1").arg(quoted(rule.over));
+		if (rule.over_by_destination) {
+			body << QStringLiteral("\t\t\tover_by = \"destination\"");
+		}
 	}
 	if (!rule.limit.isEmpty()) {
 		body << QStringLiteral("\t\t\tlimit = %1").arg(quoted(rule.limit));
@@ -453,8 +456,16 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	over->setPlaceholderText(QStringLiteral("8/15m -- blank to match every packet"));
 	over->setToolTip(QStringLiteral(
 	    "Match a source address's packets only past this rate, counted per address: "
-	    "a drop with 8/15m lets each address make eight connections a quarter of an hour."));
+	    "a drop with 8/15m lets each address make eight connections a quarter of an hour. "
+	    "A rate such as 5mbit counts bytes a second instead: a drop holds each address "
+	    "to it."));
 	form->addRow(QStringLiteral("only over"), over);
+	/* 10.1009: a rate in bytes, `5mbit`, may be counted per destination --
+	 * what each client receives. */
+	over_by_destination = new QCheckBox(QStringLiteral("count per destination, as 5mbit: "
+	                                                   "what each address receives"), this);
+	over_by_destination->setObjectName(QStringLiteral("firewall_over_by_destination"));
+	form->addRow(QString(), over_by_destination);
 	/* 10.1000: a rate for the whole rule, every source together. */
 	limit = new QLineEdit(this);
 	limit->setObjectName(QStringLiteral("firewall_limit"));
@@ -640,6 +651,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		days->setText(rule.days.join(QStringLiteral(", ")));
 		translated->setChecked(rule.translated);
 		over->setText(rule.over);
+		over_by_destination->setChecked(rule.over_by_destination);
 		limit->setText(rule.limit);
 		user->setText(rule.user);
 		mark->setText(rule.mark);
@@ -804,6 +816,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->days = split_list(days->text());
 	rule->translated = translated->isChecked();
 	rule->over = over->text().trimmed();
+	rule->over_by_destination = over_by_destination->isChecked();
 	rule->limit = limit->text().trimmed();
 	rule->mark = mark->text().trimmed();
 	rule->ct_mark = ct_mark->text().trimmed();

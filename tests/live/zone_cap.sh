@@ -237,6 +237,39 @@ echo "  capped by MAC after $((waited / 2)) s: up $by_mac_up Mbit/s, down $by_ma
 check "and the client is then held near 5 Mbit/s each way" \
 	"$([ "$by_mac_up" -ge 1 ] && [ "$by_mac_up" -le 6 ] && [ "$by_mac_down" -ge 1 ] && [ "$by_mac_down" -le 6 ] && echo held || echo "$by_mac_up/$by_mac_down")" "held"
 
+# 10.1009: the same caps written as rules -- `over` as a rate, per source for
+# what the client sends and per destination for what it receives -- with no
+# zone in the document at all.
+cat > "$work/etc/netcfgd.conf" <<'CONF'
+interface zg0 { config = "10.81.0.1/24"; forwarding = true }
+interface zw0 { config = "10.82.0.1/24"; forwarding = true }
+firewall {
+	input { policy = "accept" }
+	forward {
+		policy = "drop"
+		drop "up" { interface = "zg0"; over = "5mbit" }
+		drop "down" { out_interface = "zg0"; over = "5mbit"; over_by = "destination" }
+		accept "established" { state = ["established", "related"] }
+		accept "out" { interface = "zg0" }
+	}
+	output { policy = "accept" }
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "caps written as rules apply" "$(grep -c '^FAIL' "$work/apply" || true)" "0"
+nft list ruleset > "$work/listed" 2>&1 || true
+check "what arrives from the client is metered in bytes by its source" \
+	"$(grep -c 'iifname "zg0" update @over-[0-9a-f]*-4 { ip saddr timeout 1s limit rate over 625000 bytes/second' "$work/listed" || true)" "1"
+check "and what leaves for it by its destination" \
+	"$(grep -c 'oifname "zg0" update @over-[0-9a-f]*-4 { ip daddr timeout 1s limit rate over 625000 bytes/second' "$work/listed" || true)" "1"
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do" "$(tail -1 "$work/plan")" "nothing to do"
+rule_up=$(measure "")
+rule_down=$(measure -R)
+echo "  capped by rules: up $rule_up Mbit/s, down $rule_down Mbit/s"
+check "a client is held near 5 Mbit/s each way by the rules" \
+	"$([ "$rule_up" -ge 1 ] && [ "$rule_up" -le 6 ] && [ "$rule_down" -ge 1 ] && [ "$rule_down" -le 6 ] && echo held || echo "$rule_up/$rule_down")" "held"
+
 write ''
 "$ncfg" apply > "$work/apply" 2>&1 || true
 free_up=$(measure "")

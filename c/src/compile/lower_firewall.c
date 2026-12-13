@@ -1310,6 +1310,8 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 	/* `icmp_type` as written, read once the protocol is known (0333). */
 	const ncfg_ast_value_t *icmp_written = NULL;
 	const ncfg_ast_value_t *not_icmp_written = NULL;
+	/* `over_by = "destination"` (10.1009), applied once `over` is read. */
+	int                     over_by_destination = 0;
 
 	memset(&rule, 0, sizeof(rule));
 	rule.action = action;
@@ -1398,7 +1400,41 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 		} else if (strcmp(key, "days") == 0) {
 			rule_days(ctx, assignment, &rule);
 		} else if (strcmp(key, "over") == 0) {
-			rule_rate(ctx, assignment, &rule.over);
+			/* **A rate is bytes a second per address** (10.1009), the
+			 * zone cap's meter: `"5mbit"`, in the queue's rate grammar,
+			 * beside the count-in-a-window of 10.885. */
+			char *written = ncfg_as_string(ctx, assignment->value);
+
+			if (written && strchr(written, '/') == NULL) {
+				int64_t bits = 0;
+
+				if (ncfg_lower_rate_bits(ctx, written, assignment->span, &bits)) {
+					char normal[48];
+
+					if (bits / 8 < 1) {
+						ncfg_diag(ctx, assignment->span,
+						    "`over = \"%s\"` is less than a byte a second", written);
+					} else {
+						(void)snprintf(normal, sizeof(normal), "B%lld/1s",
+						    (long long)(bits / 8));
+						free(rule.over);
+						rule.over = strdup(normal);
+					}
+				}
+			} else if (written) {
+				rule_rate(ctx, assignment, &rule.over);
+			}
+			free(written);
+		} else if (strcmp(key, "over_by") == 0) {
+			char *text = ncfg_as_string(ctx, assignment->value);
+
+			if (text && strcmp(text, "destination") == 0) {
+				over_by_destination = 1;
+			} else if (text && strcmp(text, "source") != 0) {
+				ncfg_diag(ctx, assignment->span, "`over_by = \"%s\"` is `source` or "
+				    "`destination`, the address each count is kept for", text);
+			}
+			free(text);
 		} else if (strcmp(key, "limit") == 0) {
 			rule_rate(ctx, assignment, &rule.limit);
 		} else if (strcmp(key, "limit_over") == 0) {
@@ -1540,6 +1576,28 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 	if (!check_exclusions(ctx, block, &rule)) {
 		rule_free(&rule);
 		return 0;
+	}
+	/* **Counting per destination is a byte rate's** (10.1009): a client's
+	 * downloads, keyed on the address they go to. A count of packets is
+	 * kept for whoever sends them. */
+	if (over_by_destination) {
+		char *keyed;
+
+		if (!rule.over || rule.over[0] != 'B') {
+			ncfg_diag(ctx, block->span, "rule `%s` counts `over` per destination, which is "
+			    "for a rate in bytes, as `over = \"5mbit\"`", rule.name);
+			rule_free(&rule);
+			return 0;
+		}
+		keyed = malloc(strlen(rule.over) + 5u);
+		if (!keyed) {
+			ncfg_lower_oom(ctx);
+			rule_free(&rule);
+			return 0;
+		}
+		(void)snprintf(keyed, strlen(rule.over) + 5u, "%s@dst", rule.over);
+		free(rule.over);
+		rule.over = keyed;
 	}
 	/* **An answer belongs to a reject** (10.998), and a reset is TCP's own. */
 	if (rule.reject_with && (rule.action != NCFG_FIREWALL_REJECT || rule.reset)) {

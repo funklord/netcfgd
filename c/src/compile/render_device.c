@@ -676,7 +676,7 @@ static void render_ethtool(const ncfg_link_settings_t *settings, ncfg_buf_t *bod
  * `100mbit` rather than `100000kbit`. A rate that divides by none is written in
  * bits, which the parser also takes.
  */
-static void render_rate(ncfg_buf_t *body, int64_t bits)
+void ncfg_render_rate(ncfg_buf_t *body, int64_t bits)
 {
 	static const struct {
 		const char *suffix;
@@ -969,11 +969,11 @@ static void render_qdisc_classes(const ncfg_qdisc_policy_t *qdisc, const char *n
 			continue;
 		}
 		ncfg_buf_addf(body, "\t\tclass \"%s\" {\n\t\t\trate = ", class->name);
-		render_rate(body, class->rate_bits);
+		ncfg_render_rate(body, class->rate_bits);
 		ncfg_buf_add_char(body, '\n');
 		if (class->ceil_bits.has) {
 			ncfg_buf_add_text(body, "\t\t\tceil = ");
-			render_rate(body, class->ceil_bits.value);
+			ncfg_render_rate(body, class->ceil_bits.value);
 			ncfg_buf_add_char(body, '\n');
 		}
 		if (class->priority.has) {
@@ -1010,7 +1010,7 @@ static void render_qdisc(const ncfg_qdisc_policy_t *qdisc, const char *name, int
 	if (qdisc->bandwidth_bits.has
 	    && rate_is_renderable(qdisc->bandwidth_bits.value, "a bandwidth", name, missing)) {
 		ncfg_buf_add_text(body, "\t\tbandwidth = ");
-		render_rate(body, qdisc->bandwidth_bits.value);
+		ncfg_render_rate(body, qdisc->bandwidth_bits.value);
 		ncfg_buf_add_char(body, '\n');
 	}
 	/* The field, or the rate recovered from the `ifb` the expansion moved it
@@ -1022,7 +1022,7 @@ static void render_qdisc(const ncfg_qdisc_policy_t *qdisc, const char *name, int
 
 		if (rate_is_renderable(rate, "an ingress bandwidth", name, missing)) {
 			ncfg_buf_add_text(body, "\t\tingress_bandwidth = ");
-			render_rate(body, rate);
+			ncfg_render_rate(body, rate);
 			ncfg_buf_add_char(body, '\n');
 		}
 	}

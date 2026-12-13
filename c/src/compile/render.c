@@ -1427,6 +1427,22 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 			if (!rates[r]) {
 				continue;
 			}
+			/* `over`'s bytes a second (10.1009), per source or `@dst`: a
+			 * second's window, as the compiler writes it, and nothing more. */
+			if (r == 0u && rates[r][0] == 'B') {
+				unsigned long long bytes = 0;
+				int                used = 0;
+
+				if (sscanf(rates[r], "B%llu/1s%n", &bytes, &used) != 1 || bytes == 0u ||
+				    bytes > (unsigned long long)INT64_MAX / 8u ||
+				    (rates[r][used] != '\0' && strcmp(rates[r] + used, "@dst") != 0)) {
+					ncfg_render_refuse(missing, "firewall", chain,
+					    "rule `%s` counts at `%s`, which is not a rate the language writes",
+					    rule->name ? rule->name : "(unnamed)", rates[r]);
+					return;
+				}
+				continue;
+			}
 			if (sscanf(rates[r], "%lu/%lu%c%c", &count, &seconds, &unit, &tail) != 3 ||
 			    unit != 's' || count == 0 || count > 1000000UL || seconds == 0 ||
 			    seconds > 604800UL) {
@@ -1620,7 +1636,18 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	if (rule->translated) {
 		ncfg_buf_add_text(body, "\t\t\ttranslated = true\n");
 	}
-	if (rule->over) {
+	if (rule->over && rule->over[0] == 'B') {
+		/* Bytes a second per address (10.1009), written as the rate it is. */
+		unsigned long long bytes = 0;
+
+		(void)sscanf(rule->over, "B%llu", &bytes);
+		ncfg_buf_add_text(body, "\t\t\tover = ");
+		ncfg_render_rate(body, (int64_t)bytes * 8);
+		ncfg_buf_add_text(body, "\n");
+		if (strstr(rule->over, "@dst")) {
+			ncfg_buf_add_text(body, "\t\t\tover_by = \"destination\"\n");
+		}
+	} else if (rule->over) {
 		ncfg_buf_addf(body, "\t\t\tover = \"%s\"\n", rule->over);
 	}
 	if (rule->limit) {

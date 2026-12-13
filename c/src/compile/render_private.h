@@ -41,6 +41,9 @@
  */
 const char *ncfg_render_word(const char *const *words, size_t count, int which);
 const char *ncfg_render_word_or_gap(const char *word);
+/* A rate in bits a second, quoted, in the largest unit that holds it exactly:
+ * `"5mbit"`, or `"1234567bit"` (render_device.c). */
+void ncfg_render_rate(ncfg_buf_t *body, int64_t bits);
 
 /*
  * Record what could not be rendered: "`scope` `name`: what", or "`scope`: what"

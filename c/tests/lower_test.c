@@ -5558,6 +5558,31 @@ static void htb_cases(void)
 	refuses(text, "no classes under it", "choosing a class of a device with no tree is refused");
 }
 
+/* `over` as bytes a second per address, either end (10.1009). */
+static void over_rate_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("firewall {\n\tforward {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tdrop \"up\" { interface = \"lan0\"; over = \"5mbit\" }\n"
+	    "\t\tdrop \"down\" { out_interface = \"lan0\"; over = \"5mbit\"; over_by = \"destination\" }\n"
+	    "\t}\n}\n", "caps written as rules compile, and render back");
+	check(document && document->firewall && document->firewall->forward.rule_count == 2u &&
+	        strcmp(document->firewall->forward.rules[0].over, "B625000/1s") == 0 &&
+	        strcmp(document->firewall->forward.rules[1].over, "B625000/1s@dst") == 0,
+	    "  each a byte meter, the second keyed on the destination");
+	ncfg_document_free(document);
+	refuses("firewall {\n\tforward {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tdrop \"x\" { over = \"8/1m\"; over_by = \"destination\" }\n\t}\n}\n",
+	    "for a rate in bytes", "a count of packets per destination is refused");
+	refuses("firewall {\n\tforward {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tdrop \"x\" { over = \"5mbit\"; over_by = \"both\" }\n\t}\n}\n",
+	    "`source` or `destination`", "an over_by that is neither end is refused");
+	refuses("firewall {\n\tforward {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tdrop \"x\" { over = \"4bit\" }\n\t}\n}\n",
+	    "less than a byte", "a rate under a byte a second is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5620,6 +5645,7 @@ int main(void)
 	port_forward_range_cases();
 	nat_address_cases();
 	htb_cases();
+	over_rate_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

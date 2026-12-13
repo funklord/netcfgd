@@ -1895,6 +1895,27 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.days = firewall_list(entry.days);
 		rule.translated = entry.translated != 0;
 		rule.over = from_c(entry.over);
+		/* Bytes a second per address (10.1009), `B<bytes>/1s[@dst]` in the
+		 * document: shown as the rate the language writes, and who it is
+		 * counted per. */
+		if (rule.over.startsWith(QLatin1Char('B'))) {
+			const qint64 bits = rule.over.mid(1, rule.over.indexOf(QLatin1Char('/')) - 1)
+			                        .toLongLong() * 8;
+			static const struct {
+				const char *suffix;
+				qint64      factor;
+			} units[] = { { "gbit", 1'000'000'000 }, { "mbit", 1'000'000 }, { "kbit", 1'000 },
+				{ "bit", 1 } };
+
+			rule.over_by_destination = rule.over.endsWith(QLatin1String("@dst"));
+			for (const auto &unit : units) {
+				if (bits % unit.factor == 0) {
+					rule.over = QString::number(bits / unit.factor) +
+					    QString::fromLatin1(unit.suffix);
+					break;
+				}
+			}
+		}
 		rule.log = entry.log != 0;
 		rule.reset = entry.reset != 0;
 		for (const QString &type : firewall_list(entry.icmp_types)) {

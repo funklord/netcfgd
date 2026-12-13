@@ -383,8 +383,11 @@ struct ncfg_firewall_rule_row {
 	QString     hours;
 	QStringList days;
 	bool        translated = false;
-	/* `over` (10.885): a drop's per-source rate, "8/900s", empty for none. */
+	/* `over` (10.885): a drop's per-source rate, "8/900s", empty for none;
+	 * or bytes a second per address as the language writes it, "5mbit",
+	 * counted per destination where `over_by_destination` (10.1009). */
 	QString     over;
+	bool        over_by_destination = false;
 	/* `log = true` (0330). */
 	bool        log = false;
 	/* `reset = true` (0332). */

@@ -100,6 +100,7 @@ private:
 	QLineEdit *days;
 	QCheckBox *translated;
 	QLineEdit *over;
+	QCheckBox *over_by_destination;
 	QLineEdit *icmp_types;
 	QCheckBox *log;
 	QCheckBox *reset;

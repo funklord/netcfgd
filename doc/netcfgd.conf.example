@@ -531,7 +531,12 @@
 #     packets only past that rate, counted per source: a brute-force guard,
 #     what an iptables `recent --hitcount` rule did. A count, a slash, and a
 #     duration in s, m, h or d. In `input` and `forward` only, since the
-#     source in `output` is this host.
+#     source in `output` is this host. A rate, `over = "5mbit"`, counts
+#     bytes a second instead, per address: a `drop` holds each client to it.
+#     `over_by = "destination"` counts it for the address a packet goes to,
+#     which is what a client receives (10.1009):
+#     `drop "down" { out_interface = "lan0"; over = "5mbit"; over_by = "destination" }`.
+#     A zone's `client_limit` writes the pair of these for its links.
 #   - `reset = true` on a `reject` of tcp answers with a TCP reset, as a
 #     closed port does, rather than ICMP port-unreachable (0332). For ident
 #     on 113, say, so a mail exchange does not wait for it.
