@@ -86,7 +86,7 @@ private:
 	QComboBox   *eap_method;
 	QLineEdit   *identity;
 	QLineEdit   *anonymous_identity;
-	QLineEdit   *phase2;
+	ncfg_choice_edit *phase2;
 	ncfg_choice_edit *ca_cert;
 	ncfg_choice_edit *client_cert;
 	/* The two an enterprise network can carry that the dialog had no field

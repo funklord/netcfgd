@@ -1,4 +1,5 @@
 #include "interface_dialog.h"
+#include "choice_edit.h"
 #include "word_checks.h"
 
 #include "address_editors.h"
@@ -584,17 +585,31 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	line(&dot1x_identity, "iface_dot1x_identity", QStringLiteral("identity"), QString());
 	line(&dot1x_anonymous_identity, "iface_dot1x_anonymous", QStringLiteral("anonymous identity"),
 	    QStringLiteral("optional, sent in the clear"));
-	line(&dot1x_phase2, "iface_dot1x_phase2", QStringLiteral("phase 2"),
-	    QStringLiteral("mschapv2, for example"));
-	line(&dot1x_ca_cert, "iface_dot1x_ca_cert", QStringLiteral("ca certificate"),
+	/* Phase 2 from the inner methods wpa_supplicant takes, still typed for
+	 * another; the certificates, key and password from the credentials
+	 * stored here, or a path typed (choice_edit.h). */
+	const QStringList stored = connection ? connection->stored_secret_references() : QStringList();
+	const auto choice = [this, form](ncfg_choice_edit **into, const QStringList &choices,
+	                        const char *name, const QString &label, const QString &hint) {
+		*into = new ncfg_choice_edit(choices, this);
+		(*into)->setObjectName(QString::fromLatin1(name));
+		(*into)->setPlaceholderText(hint);
+		form->addRow(label, *into);
+	};
+	choice(&dot1x_phase2,
+	    { QStringLiteral("auth=MSCHAPV2"), QStringLiteral("auth=PAP"),
+	        QStringLiteral("auth=CHAP"), QStringLiteral("auth=GTC"),
+	        QStringLiteral("autheap=MSCHAPV2"), QStringLiteral("autheap=GTC") },
+	    "iface_dot1x_phase2", QStringLiteral("phase 2"), QStringLiteral("auth=MSCHAPV2"));
+	choice(&dot1x_ca_cert, stored, "iface_dot1x_ca_cert", QStringLiteral("ca certificate"),
 	    QStringLiteral("a path, or @secret:NAME"));
 	line(&dot1x_domain_suffix_match, "iface_dot1x_server", QStringLiteral("server name"),
 	    QStringLiteral("the name the server's certificate must carry"));
-	line(&dot1x_client_cert, "iface_dot1x_client_cert", QStringLiteral("client certificate"),
+	choice(&dot1x_client_cert, stored, "iface_dot1x_client_cert",
+	    QStringLiteral("client certificate"), QStringLiteral("a path, or @secret:NAME"));
+	choice(&dot1x_private_key, stored, "iface_dot1x_private_key", QStringLiteral("private key"),
 	    QStringLiteral("a path, or @secret:NAME"));
-	line(&dot1x_private_key, "iface_dot1x_private_key", QStringLiteral("private key"),
-	    QStringLiteral("a path, or @secret:NAME"));
-	line(&dot1x_reference, "iface_dot1x_reference", QStringLiteral("password from"),
+	choice(&dot1x_reference, stored, "iface_dot1x_reference", QStringLiteral("password from"),
 	    QStringLiteral("@secret:NAME -- blank for @secret:dot1x-") + interface);
 	line(&dot1x_password, "iface_dot1x_password", QStringLiteral("password"),
 	    QStringLiteral("blank keeps the stored one"));
@@ -1230,17 +1245,17 @@ QString ncfg_interface_dialog::block_text() const
 		body << QStringLiteral("\t}");
 	}
 	if (dot1x->isChecked()) {
-		const QLineEdit *keys[] = { dot1x_identity, dot1x_anonymous_identity,
-			dot1x_domain_suffix_match, dot1x_ca_cert, dot1x_client_cert, dot1x_private_key,
-			dot1x_phase2 };
+		const QString keys[] = { dot1x_identity->text(), dot1x_anonymous_identity->text(),
+			dot1x_domain_suffix_match->text(), dot1x_ca_cert->text(), dot1x_client_cert->text(),
+			dot1x_private_key->text(), dot1x_phase2->text() };
 		static const char *const words[] = { "identity", "anonymous_identity",
 			"domain_suffix_match", "ca_cert", "client_cert", "private_key", "phase2" };
 		body << QStringLiteral("\tdot1x {");
 		body << QStringLiteral("\t\teap = \"%1\"").arg(dot1x_method->currentData().toString());
 		for (size_t at = 0; at < sizeof(words) / sizeof(words[0]); at++) {
-			if (!keys[at]->text().trimmed().isEmpty()) {
+			if (!keys[at].trimmed().isEmpty()) {
 				body << QStringLiteral("\t\t%1 = \"%2\"")
-				            .arg(QString::fromLatin1(words[at]), keys[at]->text().trimmed());
+				            .arg(QString::fromLatin1(words[at]), keys[at].trimmed());
 			}
 		}
 		/* A password for every method but TLS, and for TLS where one is
@@ -1344,10 +1359,14 @@ void ncfg_interface_dialog::submit()
 		dhcp_boot_file, dhcp_boot_server, dhcp_tftp_server, dhcp_wpad, dhcp_range6, dhcp_relay,
 		advertise_prefixes,
 		ipv6_token, nat_address,
-		guard, dot1x_identity, dot1x_anonymous_identity, dot1x_phase2, dot1x_ca_cert,
-		dot1x_domain_suffix_match, dot1x_client_cert, dot1x_private_key, dot1x_reference };
+		guard, dot1x_identity, dot1x_anonymous_identity, dot1x_domain_suffix_match };
+	QStringList texts = { dot1x_phase2->text(), dot1x_ca_cert->text(), dot1x_client_cert->text(),
+		dot1x_private_key->text(), dot1x_reference->text() };
 	for (const QLineEdit *value : values) {
-		if (!safe_value(value->text())) {
+		texts << value->text();
+	}
+	for (const QString &text : texts) {
+		if (!safe_value(text)) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash "
 			              "or a newline"));
 			return;

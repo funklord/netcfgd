@@ -262,6 +262,15 @@ int main(int argc, char **argv)
 			          ? QStringLiteral("ticked") : QStringLiteral("<not ticked>"),
 			    QStringLiteral("ticked"), "the DHCP server's block lists are ticked, not typed");
 		}
+		/* 802.1X: phase 2 offered from the inner methods, the certificate a
+		 * drop-down of stored credentials still holding the path written. */
+		{
+			auto *inner = widget<QComboBox>(&dialog, "iface_dot1x_phase2");
+			auto *ca = widget<QComboBox>(&dialog, "iface_dot1x_ca_cert");
+			check(inner && ca && inner->findText(QStringLiteral("auth=MSCHAPV2")) >= 0
+			          ? ca->currentText() : QStringLiteral("<not offered>"),
+			    QStringLiteral("/etc/ssl/ca.pem"), "802.1X's phase 2 and certificate are offered");
+		}
 		if (sources && sources->count() == 2) {
 			check(sources->item(0)->data(Qt::UserRole).toString(),
 			    QStringLiteral("dhcp"), "the first source is the lease");

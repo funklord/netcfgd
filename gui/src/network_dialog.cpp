@@ -155,8 +155,15 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	anonymous_identity = new QLineEdit(this);
 	anonymous_identity->setPlaceholderText(QStringLiteral("optional, sent in the clear"));
 	form->addRow(QStringLiteral("anonymous identity"), anonymous_identity);
-	phase2 = new QLineEdit(this);
-	phase2->setPlaceholderText(QStringLiteral("mschapv2, for example"));
+	/* key=value, as the supplicant takes it: a bare method name pins nothing
+	 * (the example file says why), so the common ones are offered whole. */
+	phase2 = new ncfg_choice_edit({ QStringLiteral("auth=MSCHAPV2"), QStringLiteral("auth=PAP"),
+	                                  QStringLiteral("auth=CHAP"), QStringLiteral("auth=GTC"),
+	                                  QStringLiteral("autheap=MSCHAPV2"),
+	                                  QStringLiteral("autheap=GTC") },
+	    this);
+	phase2->setObjectName(QStringLiteral("network_phase2"));
+	phase2->setPlaceholderText(QStringLiteral("auth=MSCHAPV2"));
 	form->addRow(QStringLiteral("phase 2"), phase2);
 	/* A path, or one of the stored secrets offered (choice_edit.h). */
 	const QStringList stored = connection ? connection->stored_secret_references()
@@ -611,9 +618,10 @@ void ncfg_network_dialog::submit()
 	/* Every value that reaches the text is checked, not just the name. The
 	 * dialog composes the block, so the only way a key an operator did not
 	 * choose could appear is through one of these fields. */
-	const QLineEdit *values[] = { id, ssid_hex, identity, anonymous_identity, phase2,
+	const QLineEdit *values[] = { id, ssid_hex, identity, anonymous_identity,
 		domain_suffix_match, bssid, dns_servers, dns_search, dns_domains };
-	QStringList texts = { ca_cert->text(), client_cert->text(), private_key->text() };
+	QStringList texts = { ca_cert->text(), client_cert->text(), private_key->text(),
+		phase2->text() };
 	for (const QLineEdit *value : values) {
 		texts << value->text();
 	}
