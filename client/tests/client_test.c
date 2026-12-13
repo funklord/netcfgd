@@ -3173,7 +3173,8 @@ static void dns_reports_that_it_is_not_managing_resolution(void)
 /*
  * Configured servers are objects, and their addresses come back (10.895).
  * Read as strings until 2026-11-21, so the DNS tab listed blanks; a server's
- * port, and a `domains` list, are named as what the tab cannot write back.
+ * port is named as what the tab cannot write back, and the routing domains
+ * come back as the language writes them, which the tab writes since 10.1012.
  */
 static void dns_servers_are_read_from_their_objects(void)
 {
@@ -3185,7 +3186,8 @@ static void dns_servers_are_read_from_their_objects(void)
 	    "{\"response\":\"document\",\"schema_version\":1,\"globals\":{\"dns\":"
 	    "{\"mode\":\"none\",\"servers\":[{\"addr\":\"9.9.9.9\"},"
 	    "{\"addr\":\"2620:fe::fe\",\"port\":853}],\"search\":[\"home.example\"],"
-	    "\"domains\":[\"corp.example\"]}}}\n"
+	    "\"domains\":[{\"suffix\":\"corp.example\",\"exclusive\":true},"
+	    "{\"suffix\":\"home.example\"}]}}}\n"
 	    "{\"response\":\"status\",\"links\":[],\"addresses\":[],\"routes\":[],"
 	    "\"dns\":[]}\n")) {
 		return;
@@ -3197,9 +3199,11 @@ static void dns_servers_are_read_from_their_objects(void)
 		   dns.server_count == 2 && dns.servers[0] && strcmp(dns.servers[0], "9.9.9.9") == 0 &&
 		       dns.servers[1] && strcmp(dns.servers[1], "2620:fe::fe") == 0,
 		   NULL);
-		ok("and a port and the domains are named as what the tab cannot write",
-		   dns.unmodelled && strstr(dns.unmodelled, "port") && strstr(dns.unmodelled, "domains"),
+		ok("and a port is named as what the tab cannot write",
+		   dns.unmodelled && strstr(dns.unmodelled, "port") && !strstr(dns.unmodelled, "domains"),
 		   dns.unmodelled);
+		ok("and the routing domains come back as written, `~` for an exclusive one",
+		   dns.domains && strcmp(dns.domains, "~corp.example home.example") == 0, dns.domains);
 		ncfg_dns_free(&dns);
 	}
 	staged_close(&staged);

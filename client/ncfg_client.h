@@ -1753,6 +1753,13 @@ typedef struct {
 	char *upnp_lan;
 	/* Flow offload (0319): "software", "hardware", or empty where it is off. */
 	char *flow_offload;
+	/* What may not change (10.550), ", "-joined, empty for nothing. */
+	char *locked;
+	/* What counts as connected (0243): the requirement's word, and the
+	 * interfaces not counted, ", "-joined -- the built-in list where none
+	 * was written. */
+	char *connectivity_requires;
+	char *connectivity_ignore;
 } ncfg_globals_t;
 
 void ncfg_globals_free(ncfg_globals_t *globals);
@@ -2180,6 +2187,8 @@ typedef struct {
 	char     *report_writer;
 	char     *xfrm_connection;
 	char     *xfrm_child;
+	/* A radio's phy (`radio { phy = ... }`), "" for any other kind. */
+	char     *phy;
 	/*
 	 * Queueing, which is where bufferbloat is fixed.
 	 *
@@ -2864,12 +2873,15 @@ typedef struct {
 	size_t server_count;
 	char **search;
 	size_t search_count;
+	/* The routing domains, space-joined as the language writes them, `~`
+	 * before an exclusive one; "" for none. */
+	char  *domains;
 	int    managing;     /* netcfgd holds resolver state right now */
 	/*
 	 * What the global `dns` block holds that the tab cannot write back -- a
-	 * server's port or SNI name, `domains`, `options` -- comma-joined, empty
-	 * where there is none. A tab that saved the block without them would
-	 * delete them, so it refuses instead.
+	 * server's port or SNI name, `options` -- comma-joined, empty where
+	 * there is none. A tab that saved the block without them would delete
+	 * them, so it refuses instead.
 	 */
 	char  *unmodelled;
 	/*

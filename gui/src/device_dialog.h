@@ -141,6 +141,7 @@ private:
 	QLineEdit *report_writer;
 	QLineEdit *xfrm_connection;
 	QLineEdit *xfrm_child;
+	QLineEdit *phy; /* a radio's, 10.1011's window pass */
 	/* Queueing, which is the only way an `ifb` comes into being. */
 	QComboBox *qdisc_kind;
 	/* An htb tree's classes and default (10.1008). */

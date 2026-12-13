@@ -219,6 +219,48 @@ int main(int argc, char **argv)
 		        QString::number(QFile::exists(etc + QStringLiteral("50-drift.conf"))),
 		    QStringLiteral("000"), "  by removing their files, not by writing the default");
 	}
+
+	/* Locks (10.550) and what counts as connected (0243), each its own file,
+	 * and the default by removing it -- the built-in ignore list kept as the
+	 * placeholder rather than written out. */
+	{
+		auto *locks = view.findChild<QLineEdit *>(QStringLiteral("global_locked"));
+		auto *requires_box =
+		    view.findChild<QComboBox *>(QStringLiteral("global_connectivity_requires"));
+		auto *ignore = view.findChild<QLineEdit *>(QStringLiteral("global_connectivity_ignore"));
+		auto  globals_of = [&connection]() {
+			ncfg_globals globals;
+			QString      why;
+			if (!connection.globals(&globals, &why)) {
+				return why;
+			}
+			return QStringLiteral("%1|%2|%3")
+			    .arg(globals.locked.join(QLatin1Char(',')), globals.connectivity_requires,
+			        globals.connectivity_ignore.join(QLatin1Char(',')));
+		};
+		const QString etc = work.path() + QStringLiteral("/etc/conf.d/");
+		const QString before = globals_of();
+		check(ignore && ignore->text().isEmpty() ? QStringLiteral("blank")
+		                                         : QStringLiteral("<not so>"),
+		    QStringLiteral("blank"), "the built-in ignore list is followed, not written out");
+		locks->setText(QStringLiteral("mtu:eth0, addr:eth0/192.0.2.5/24"));
+		QMetaObject::invokeMethod(&view, "set_locked");
+		requires_box->setCurrentIndex(requires_box->findData(QStringLiteral("probe")));
+		ignore->setText(QStringLiteral("docker* veth*"));
+		QMetaObject::invokeMethod(&view, "set_connectivity");
+		check(globals_of(), QStringLiteral("mtu:eth0,addr:eth0/192.0.2.5/24|probe|docker*,veth*"),
+		    "locks and connectivity are each written");
+		locks->clear();
+		QMetaObject::invokeMethod(&view, "set_locked");
+		requires_box->setCurrentIndex(0);
+		ignore->clear();
+		QMetaObject::invokeMethod(&view, "set_connectivity");
+		check(globals_of(), before, "and each back to the default");
+		check(QString::number(QFile::exists(etc + QStringLiteral("50-locked.conf"))) +
+		        QString::number(QFile::exists(etc + QStringLiteral("50-connectivity.conf"))),
+		    QStringLiteral("00"), "  by removing their files");
+	}
+
 	stop(&daemon);
 
 	/* UPnP: an uplink without NAT first, which the compiler refuses and the

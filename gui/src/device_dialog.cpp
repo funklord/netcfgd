@@ -44,9 +44,8 @@ const choice toggles[] = {
 };
 
 /* The kinds this form can hold. `physical` is a real card and asks for
- * nothing; the rest are links netcfgd creates. `radio` is absent, its phy
- * having no field here, and a radio device is refused rather than saved
- * without it (project.md 10.895). */
+ * nothing; the rest are links netcfgd creates, or -- `radio` -- one it
+ * names by its phy. */
 const choice kinds[] = {
 	{ "physical -- a real adapter", "physical" },
 	{ "bridge", "bridge" },
@@ -69,6 +68,10 @@ const choice kinds[] = {
 	{ "tap -- carries ethernet frames", "tap" },
 	{ "dummy", "dummy" },
 	{ "xfrm -- an IPsec tunnel's device", "xfrm" },
+	/* A radio by its phy, and an 802.11s mesh point on one (10.1011's
+	 * window pass; project.md 10.895 listed both as without a form). */
+	{ "radio -- a wireless card, by its phy", "radio" },
+	{ "mesh point -- an 802.11s mesh on a radio", "mesh_point" },
 };
 
 /* The kernel's bonding modes, spelled as the config language spells them --
@@ -551,6 +554,10 @@ QStringList ncfg_device_kind_body(const ncfg_device_config &settings)
 			inner << QStringLiteral("child = \"%1\"").arg(settings.xfrm_child);
 		}
 		body << QStringLiteral("\txfrm { %1 }").arg(inner.join(QStringLiteral("; ")));
+	} else if (kind == QLatin1String("radio")) {
+		body << QStringLiteral("\tradio { phy = \"%1\" }").arg(settings.phy);
+	} else if (kind == QLatin1String("mesh_point")) {
+		body << QStringLiteral("\tmesh_point { parent = \"%1\" }").arg(settings.parent);
 	}
 	return body;
 }
@@ -1017,6 +1024,12 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	xfrm_child->setPlaceholderText(QStringLiteral("its child -- up needs both"));
 	form->addRow(QStringLiteral("child"), xfrm_child);
 
+	/* A radio's phy, as `iw list` names it. */
+	phy = new QLineEdit(this);
+	phy->setObjectName(QStringLiteral("device_phy"));
+	phy->setPlaceholderText(QStringLiteral("phy0 -- the card, as iw names it"));
+	form->addRow(QStringLiteral("phy"), phy);
+
 	/* **Queueing, which is where bufferbloat is fixed** -- and the only way an
 	 * `ifb` device comes into being. Shown for every kind, because any link
 	 * can be shaped: a cable, a radio, a bridge, a tunnel. */
@@ -1365,7 +1378,8 @@ void ncfg_device_dialog::kind_changed()
 		const char *kinds;
 	} rows[] = {
 		{ members, "bridge bond" },
-		{ parent_link, "vlan macvlan vxlan tunnel pppoe" },
+		{ parent_link, "vlan macvlan vxlan tunnel pppoe mesh_point" },
+		{ phy, "radio" },
 		{ stp, "bridge" },
 		{ vlan_filtering, "bridge" },
 		{ forward_delay, "bridge" },
@@ -1479,6 +1493,7 @@ void ncfg_device_dialog::load()
 	report_writer->setText(existing.report_writer);
 	xfrm_connection->setText(existing.xfrm_connection);
 	xfrm_child->setText(existing.xfrm_child);
+	phy->setText(existing.phy);
 	select(qdisc_kind, existing.qdisc_kind);
 	bandwidth->setValue(rate_shown(existing.bandwidth_bits));
 	ingress_bandwidth->setValue(rate_shown(existing.ingress_bandwidth_bits));
@@ -1634,6 +1649,7 @@ QString ncfg_device_dialog::block_text() const
 	settings.report_writer = report_writer->text().trimmed();
 	settings.xfrm_connection = xfrm_connection->text().trimmed();
 	settings.xfrm_child = xfrm_child->text().trimmed();
+	settings.phy = phy->text().trimmed();
 	settings.qdisc_kind = qdisc_kind->currentData().toString();
 	settings.bandwidth_bits = rate_written(bandwidth->value(), existing.bandwidth_bits);
 	settings.qdisc_default = qdisc_default->text().trimmed();
@@ -1756,6 +1772,8 @@ void ncfg_device_dialog::submit()
 		{ "vlan", parent_link->text().trimmed(), "a vlan needs a parent link" },
 		{ "macvlan", parent_link->text().trimmed(), "a macvlan needs a parent link" },
 		{ "veth", peer->text().trimmed(), "a veth pair needs the other end's name" },
+		{ "radio", phy->text().trimmed(), "a radio needs its phy" },
+		{ "mesh_point", parent_link->text().trimmed(), "a mesh point needs the radio it is on" },
 	};
 	for (const auto &one : required) {
 		if (chosen == QLatin1String(one.kind) && one.value.isEmpty()) {
@@ -1873,7 +1891,7 @@ void ncfg_device_dialog::submit()
 		}
 	}
 
-	const QLineEdit *values[] = { mac, regdom, portal_check, sim, apn, members, parent_link,
+	const QLineEdit *values[] = { mac, regdom, portal_check, sim, apn, members, parent_link, phy,
 		peer, local, remote, private_key, username, password, service, ac, config, owner,
 		group, master, report_writer, xfrm_connection, xfrm_child };
 	for (const QLineEdit *value : values) {

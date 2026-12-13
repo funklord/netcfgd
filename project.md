@@ -7036,6 +7036,40 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1012 The window has a control for every key 10.895 listed {#window-gaps}
+
+Status:  settled 2026-12-13
+Decides: window-gaps
+
+W1 of the run. Each key of the run's language work reached the window with
+its own change (10.996 to 10.1011); what remained were the gaps 10.895
+listed, and all but one has a control now:
+
+- **The global tab** writes `locked` (10.550) and `connectivity` (0243) each
+  into a drop-in of its own, `50-locked` and `50-connectivity`, and following
+  the default removes the file rather than writing the default out -- the
+  pattern hostname and drift set (10.902). The connectivity requirement's
+  first entry is the default; the built-in ignore list is not in the document
+  unless written, so the field is blank and says it follows the build.
+- **`remote` stays read-only.** A control for it was written and taken out:
+  the daemon refuses a change to `remote` from anybody but uid 0, not only the
+  root tier, since it changes who may ask netcfgd for what -- so a tab
+  control would fail for every window not run as root, which is the form
+  that lies about what it can do (0120). The way through is the root helper
+  `ncfg control` already is for `control` (0118), whose grammar is
+  deliberately a verb and three principals; whether it grows the remote
+  tiers is a widening of that helper, and the holder's to decide. Until
+  then `remote` is written by hand, as root.
+- **The DNS tab** writes the global routing `domains`, as the interface
+  dialog writes an interface's; a block with `options` is still refused.
+- **The device dialog** offers `radio`, by its `phy`, and `mesh_point`, by the
+  radio it is on; the client named a radio unmodelled and refused it before.
+
+Tests: global_load (each of the three written, read back through the daemon,
+and back to the default by removing its file), dns_tab (domains loaded and
+saved with the block; options refused), device_load (a radio's phy loads,
+and a radio and a mesh point save as they were).
+
 ## 10.1011 Chains of the firewall's own, reached by `jump` and `goto` {#user-chains}
 
 Status:  settled 2026-12-13
@@ -10898,17 +10932,15 @@ matches; conntrack helpers, zones and expectations; `quota`, `numgen`,
 NAT64; tc filters other than the firewall's priority. Each would be a key
 on 0294's vocabulary, as every item above was.
 
-**The window**, against the language: the firewall tab covers every rule key
-and the chain policies; the interface, network, access point, mesh, dns
-record, block list and host list dialogs found nothing missing. What has no
-structured control:
-- device kinds `xfrm`, `radio` and `mesh_point`, and a bridge's
-  `forward_delay`, `hello_time`, `max_age`, `ageing_time`, `priority`;
-- a routing rule's `invert`;
-- `global`: `locked`, `flow_offload` and `connectivity` not shown at all;
-  `hostname`, `on_drift`, `confirm` and `remote` shown read-only; the global
-  dns `servers`, `search` and `domains`.
-The files tab edits any of it as text.
+**The window**, against the language, as it stands after 10.1012: every item
+this inventory listed as having no structured control has one -- a bridge's
+timers and a routing rule's `invert` (below), `xfrm` (10.903), hostname,
+`on_drift` and `confirm` (10.902), flow offload and the global DNS servers and
+search (below), and `radio`, `mesh_point`, `locked`, `connectivity` and the
+global DNS `domains` (10.1012). `remote` stays read-only, for the reason
+10.1012 gives. What the window still cannot write back it refuses to save
+over, naming it: a global DNS server's port or SNI, resolv.conf's `options`,
+DNSSEC and the transport. The files tab edits any of it as text.
 
 **What follows, in order of what a router needs first:** logging and
 counters (a firewall that drops in silence cannot be debugged), port ranges

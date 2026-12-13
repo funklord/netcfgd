@@ -944,6 +944,7 @@ bool ncfg_connection::dns(ncfg_dns_row *out, QString *error)
 	for (size_t i = 0; i < answer.search_count; i++) {
 		out->search << QString::fromUtf8(answer.search[i] ? answer.search[i] : "");
 	}
+	out->domains = QString::fromUtf8(answer.domains ? answer.domains : "");
 	out->managing = answer.managing != 0;
 	out->unmodelled = QString::fromUtf8(answer.unmodelled ? answer.unmodelled : "");
 	ncfg_dns_free(&answer);
@@ -1559,6 +1560,7 @@ bool ncfg_connection::device_config(const QString &device, ncfg_device_config *o
 	out->report_writer = from_c(found.report_writer);
 	out->xfrm_connection = from_c(found.xfrm_connection);
 	out->xfrm_child = from_c(found.xfrm_child);
+	out->phy = from_c(found.phy);
 	out->qdisc_kind = from_c(found.qdisc_kind);
 	out->qdisc_default = from_c(found.qdisc_default);
 	for (size_t i = 0; i < found.qdisc_class_count; i++) {
@@ -1795,6 +1797,10 @@ bool ncfg_connection::globals(ncfg_globals *out, QString *error)
 	out->upnp_uplink = from_c(found.upnp_uplink);
 	out->upnp_lan = from_c(found.upnp_lan);
 	out->flow_offload = from_c(found.flow_offload);
+	out->locked = from_c(found.locked).split(QStringLiteral(", "), Qt::SkipEmptyParts);
+	out->connectivity_requires = from_c(found.connectivity_requires);
+	out->connectivity_ignore =
+	    from_c(found.connectivity_ignore).split(QStringLiteral(", "), Qt::SkipEmptyParts);
 	out->hostname = from_c(found.hostname);
 	out->on_drift = from_c(found.on_drift);
 	out->confirm = found.confirm;

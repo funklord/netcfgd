@@ -15,6 +15,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSpacerItem>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -48,6 +49,9 @@ const char *const offload_drop_in = "50-offload";
 const char *const hostname_drop_in = "50-hostname";
 const char *const confirm_drop_in = "50-confirm";
 const char *const drift_drop_in = "50-drift";
+/* Locks (10.550) and what counts as connected (0243), likewise. */
+const char *const locked_drop_in = "50-locked";
+const char *const connectivity_drop_in = "50-connectivity";
 
 /* The holder's condition for UPnP (10.664 item 5), the plan's own warning in
  * the words a person deciding needs. */
@@ -129,6 +133,51 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	offload_button->setObjectName(QStringLiteral("global_set_offload"));
 	offload_row->addWidget(offload_button);
 	layout->addLayout(offload_row);
+
+	/* **Locks** (10.550): subjects a plan may not change, `mtu:eth0`. */
+	auto *locked_row = new qtkit_flow_layout(nullptr, 0);
+	locked = new QLineEdit(this);
+	locked->setObjectName(QStringLiteral("global_locked"));
+	locked->setPlaceholderText(QStringLiteral("mtu:eth0 -- what no plan may change; blank "
+	                                          "for nothing"));
+	ncfg_wide_enough(locked);
+	locked->setToolTip(QStringLiteral(
+	    "Each a subject the plan names, such as mtu:eth0 or addr:eth0/192.0.2.5/24. A plan "
+	    "that would change one is refused until it is taken off this list."));
+	locked_row->addWidget(locked);
+	auto *locked_button = new QPushButton(QStringLiteral("set locks"), this);
+	locked_button->setObjectName(QStringLiteral("global_set_locked"));
+	locked_row->addWidget(locked_button);
+	layout->addLayout(locked_row);
+
+	/* **What counts as connected** (0243): for the tray, `ncfg wait-online`
+	 * and the estate. */
+	auto *connectivity_row = new qtkit_flow_layout(nullptr, 0);
+	connectivity_requires = new QComboBox(this);
+	connectivity_requires->setObjectName(QStringLiteral("global_connectivity_requires"));
+	connectivity_requires->addItem(QStringLiteral("connected: default (a default route)"),
+	    QString());
+	connectivity_requires->addItem(QStringLiteral("connected: a default route"),
+	    QStringLiteral("route"));
+	connectivity_requires->addItem(QStringLiteral("connected: a probe that answered"),
+	    QStringLiteral("probe"));
+	connectivity_requires->addItem(QStringLiteral("connected: an address is enough"),
+	    QStringLiteral("address"));
+	connectivity_row->addWidget(connectivity_requires);
+	connectivity_ignore = new QLineEdit(this);
+	connectivity_ignore->setObjectName(QStringLiteral("global_connectivity_ignore"));
+	ncfg_wide_enough(connectivity_ignore);
+	connectivity_ignore->setToolTip(QStringLiteral(
+	    "Interfaces that never count, by name or pattern, such as docker* veth*. Blank "
+	    "follows the built-in list of container and virtual links."));
+	connectivity_row->addWidget(connectivity_ignore);
+	auto *connectivity_button = new QPushButton(QStringLiteral("set connectivity"), this);
+	connectivity_button->setObjectName(QStringLiteral("global_set_connectivity"));
+	connectivity_row->addWidget(connectivity_button);
+	layout->addLayout(connectivity_row);
+	connect(locked_button, &QPushButton::clicked, this, &ncfg_global_view::set_locked);
+	connect(connectivity_button, &QPushButton::clicked, this,
+	    &ncfg_global_view::set_connectivity);
 
 	auto *host_row = new qtkit_flow_layout(nullptr, 0);
 	hostname = new QLineEdit(this);
@@ -215,6 +264,8 @@ void ncfg_global_view::refresh()
 	hostname_ours = false;
 	confirm_ours = false;
 	drift_ours = false;
+	locked_ours = false;
+	connectivity_ours = false;
 	if (connection->configs(&files, nullptr)) {
 		for (const ncfg_config_row &file : files) {
 			pinned = pinned || file.name == QLatin1String(country_drop_in);
@@ -223,6 +274,9 @@ void ncfg_global_view::refresh()
 			hostname_ours = hostname_ours || file.name == QLatin1String(hostname_drop_in);
 			confirm_ours = confirm_ours || file.name == QLatin1String(confirm_drop_in);
 			drift_ours = drift_ours || file.name == QLatin1String(drift_drop_in);
+			locked_ours = locked_ours || file.name == QLatin1String(locked_drop_in);
+			connectivity_ours = connectivity_ours ||
+			                    file.name == QLatin1String(connectivity_drop_in);
 		}
 	}
 	/* `none` and `from_dhcp` are the policy's words; the field takes a name
@@ -241,6 +295,20 @@ void ncfg_global_view::refresh()
 	        ? qMax(0, drift->findData(globals.on_drift))
 	        : 0);
 	offload->setCurrentIndex(qMax(0, offload->findData(globals.flow_offload)));
+	locked->setText(globals.locked.join(QLatin1Char(' ')));
+	/* The default entries stand for what no file chose, as the drift's
+	 * does; the built-in list shows greyed where it is followed. */
+	connectivity_requires->setCurrentIndex(connectivity_ours
+	        ? qMax(0, connectivity_requires->findData(globals.connectivity_requires))
+	        : 0);
+	connectivity_ignore->setText(connectivity_ours ? globals.connectivity_ignore.join(
+	                                                     QLatin1Char(' '))
+	                                               : QString());
+	/* The document carries the list only where one was written; blank
+	 * follows the build's. */
+	connectivity_ignore->setPlaceholderText(globals.connectivity_ignore.isEmpty()
+	        ? QStringLiteral("docker* veth* -- blank follows the built-in list")
+	        : globals.connectivity_ignore.join(QLatin1Char(' ')));
 	upnp_on = !globals.upnp_uplink.isEmpty();
 	upnp_button->setText(upnp_on ? QStringLiteral("turn UPnP off")
 	                             : QStringLiteral("turn UPnP on"));
@@ -267,6 +335,15 @@ void ncfg_global_view::refresh()
 		{ QStringLiteral("flow offload"),
 		    globals.flow_offload.isEmpty() ? QStringLiteral("off") : globals.flow_offload },
 		{ QStringLiteral("on drift"), globals.on_drift },
+		{ QStringLiteral("locked"),
+		    globals.locked.isEmpty() ? QStringLiteral("nothing")
+		                             : globals.locked.join(QStringLiteral(", ")) },
+		{ QStringLiteral("connected when"),
+		    QStringLiteral("%1, not counting %2")
+		        .arg(globals.connectivity_requires,
+		            globals.connectivity_ignore.isEmpty()
+		                ? QStringLiteral("the built-in list")
+		                : globals.connectivity_ignore.join(QStringLiteral(", "))) },
 		{ QStringLiteral("confirm window"),
 		    globals.confirm ? ncfg_counted(globals.confirm, "second", "seconds")
 		                    : QStringLiteral("none") },
@@ -599,3 +676,80 @@ void ncfg_global_view::set_drift()
 	    chosen.isEmpty() ? QStringLiteral("drift follows the default")
 	                     : QStringLiteral("on drift, %1").arg(chosen));
 }
+
+void ncfg_global_view::set_locked()
+{
+	static const QRegularExpression unsafe(QStringLiteral("[\"\\\\\\n]"));
+	const QStringList words =
+	    locked->text().split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
+	QStringList       quoted;
+
+	for (const QString &word : words) {
+		if (word.contains(unsafe)) {
+			emit reported(QStringLiteral("a lock cannot carry a quote or a backslash"));
+			return;
+		}
+		quoted << QStringLiteral("\"%1\"").arg(word);
+	}
+	/* Nothing is the file's absence, as every choice here is. */
+	write_choice(locked_drop_in, locked_ours, "locked",
+	    quoted.isEmpty() ? QString() : QStringLiteral("[%1]").arg(quoted.join(", ")),
+	    quoted.isEmpty() ? QStringLiteral("nothing locked from here")
+	                     : QStringLiteral("locked %1").arg(words.join(", ")));
+}
+
+void ncfg_global_view::set_connectivity()
+{
+	static const QRegularExpression unsafe(QStringLiteral("[\"\\\\\\n]"));
+	const QString     requires_word = connectivity_requires->currentData().toString();
+	const QStringList ignored = connectivity_ignore->text().split(
+	    QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
+	QStringList       body;
+	QStringList       quoted;
+	QString           error;
+
+	for (const QString &name : ignored) {
+		if (name.contains(unsafe)) {
+			emit reported(QStringLiteral("an interface name cannot carry a quote or a "
+			                             "backslash"));
+			return;
+		}
+		quoted << QStringLiteral("\"%1\"").arg(name);
+	}
+	/* Each key only where chosen: the rest follows the build. */
+	if (!requires_word.isEmpty()) {
+		body << QStringLiteral("\t\trequires = \"%1\"").arg(requires_word);
+	}
+	if (!quoted.isEmpty()) {
+		body << QStringLiteral("\t\tignore = [%1]").arg(quoted.join(", "));
+	}
+	if (body.isEmpty()) {
+		if (!connectivity_ours) {
+			emit reported(QStringLiteral("connectivity is not chosen from here; another file "
+			                             "chooses it, or it already follows the default"));
+			return;
+		}
+		if (!connection->config_delete(QString::fromLatin1(connectivity_drop_in), &error)) {
+			emit reported(error);
+			return;
+		}
+		emit reported(QStringLiteral("removed %1: connectivity follows the default.")
+		        .arg(QString::fromLatin1(connectivity_drop_in)));
+		emit changed();
+		refresh();
+		return;
+	}
+	const QString text = QStringLiteral("global {\n\tconnectivity {\n%1\n\t}\n}\n")
+	                         .arg(body.join(QLatin1Char('\n')));
+	if (!connection->config_put(QString::fromLatin1(connectivity_drop_in), text, true, &error)) {
+		note->setText(error);
+		emit reported(error);
+		return;
+	}
+	emit reported(QStringLiteral("wrote %1. netcfgd puts it in effect itself; Apply... shows "
+	                             "anything it holds back.")
+	        .arg(QString::fromLatin1(connectivity_drop_in)));
+	emit changed();
+	refresh();
+}
+

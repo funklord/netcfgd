@@ -961,6 +961,7 @@ static char *join_addresses(const ncfg_json_doc_t *doc, uint32_t addresses, cons
  * what was asked for.
  */
 static char *join_strings(const ncfg_json_doc_t *doc, uint32_t array);
+static char *routing_domains(const ncfg_json_doc_t *doc, uint32_t array);
 
 /* A rule's address list as written: `KEY_written` where the rule named a
  * host list (10.1005), `KEY` otherwise. */
@@ -2941,6 +2942,7 @@ void ncfg_dns_free(ncfg_dns_t *dns)
 	}
 	free(dns->mode);
 	free(dns->unmodelled);
+	free(dns->domains);
 	for (size_t i = 0; i < dns->server_count; i++) {
 		free(dns->servers[i]);
 	}
@@ -3063,9 +3065,9 @@ int ncfg_client_dns(ncfg_client_t *client, ncfg_dns_t *out, char *err, size_t er
 		}
 	}
 	out->search = string_list(doc, ncfg_json_member(doc, dns, "search"), &out->search_count);
-	if (ncfg_json_count(doc, ncfg_json_member(doc, dns, "domains")) > 0) {
-		note_unmodelled(&out->unmodelled, "domains");
-	}
+	/* The routing domains, as the interface dialog carries an interface's
+	 * (10.612): the DNS tab writes them back. */
+	out->domains = routing_domains(doc, ncfg_json_member(doc, dns, "domains"));
 	if (ncfg_json_count(doc, ncfg_json_member(doc, dns, "options")) > 0) {
 		note_unmodelled(&out->unmodelled, "options");
 	}
@@ -4502,6 +4504,9 @@ void ncfg_globals_free(ncfg_globals_t *globals)
 	free(globals->upnp_uplink);
 	free(globals->upnp_lan);
 	free(globals->flow_offload);
+	free(globals->locked);
+	free(globals->connectivity_requires);
+	free(globals->connectivity_ignore);
 	free(globals->hostname);
 	free(globals->on_drift);
 	free(globals->control_view);
@@ -5203,6 +5208,7 @@ void ncfg_device_config_free(ncfg_device_config_t *config)
 	free(config->report_writer);
 	free(config->xfrm_connection);
 	free(config->xfrm_child);
+	free(config->phy);
 	free(config->qdisc_kind);
 	for (size_t i = 0; i < config->qdisc_class_count; i++) {
 		free(config->qdisc_classes[i].name);
@@ -5337,6 +5343,7 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 	out->report_writer = member_text(doc, kind, "report_writer");
 	out->xfrm_connection = member_text(doc, kind, "connection");
 	out->xfrm_child = member_text(doc, kind, "child");
+	out->phy = member_text(doc, kind, "phy");
 	if (!out->username || !out->password || !out->service || !out->ac || !out->config
 	    || !out->owner || !out->group || !out->report_writer || !out->xfrm_connection
 	    || !out->xfrm_child) {
@@ -5701,13 +5708,8 @@ int ncfg_client_device_config(ncfg_client_t *client, const char *device,
 	 * so there is nothing for a form to write and the sentence says which of
 	 * the two reasons this is.
 	 */
-	/* **A kind the dialog cannot choose** (project.md 10.895): a radio's
-	 * `radio`, whose block holds a phy -- no field of the form's -- so Save
-	 * would write the device back without it. An IPsec tunnel's `xfrm` was
-	 * the other until its four fields joined the form (10.903). */
-	if (out->kind && strcmp(out->kind, "radio") == 0) {
-		note_unmodelled(&out->unmodelled, "radio (its phy)");
-	}
+	/* A radio's phy, a field of the form's since 10.1011's window pass; it
+	 * was the last kind the dialog could not choose, after `xfrm` (10.903). */
 	if (out->kind && strcmp(out->kind, "ifb") == 0) {
 		note_unmodelled(&out->unmodelled, "ifb (netcfgd makes this one; shape the "
 		    "interface it belongs to)");
@@ -6194,6 +6196,14 @@ int ncfg_client_globals(ncfg_client_t *client, ncfg_globals_t *out, char *err, s
 	out->upnp_uplink = member_text(doc, upnp, "uplink");
 	out->upnp_lan = join_strings(doc, ncfg_json_member(doc, upnp, "lan"));
 	out->flow_offload = member_text(doc, globals, "flow_offload");
+	out->locked = join_strings(doc, ncfg_json_member(doc, globals, "locked"));
+	{
+		uint32_t connectivity = ncfg_json_member(doc, globals, "connectivity");
+
+		out->connectivity_requires = member_text(doc, connectivity, "requires");
+		out->connectivity_ignore = join_strings(doc,
+		    ncfg_json_member(doc, connectivity, "ignore"));
+	}
 
 	ncfg_json_free(doc);
 	return 1;

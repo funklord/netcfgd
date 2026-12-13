@@ -98,8 +98,9 @@ static QString dns_of(ncfg_connection *connection)
 	if (!connection->dns(&row, &error)) {
 		return error;
 	}
-	return QStringLiteral("%1 | %2 | %3")
-	    .arg(row.mode, row.servers.join(QLatin1Char(',')), row.search.join(QLatin1Char(',')));
+	return QStringLiteral("%1 | %2 | %3%4")
+	    .arg(row.mode, row.servers.join(QLatin1Char(',')), row.search.join(QLatin1Char(',')),
+	        row.domains.isEmpty() ? QString() : QStringLiteral(" | ") + row.domains);
 }
 
 int main(int argc, char **argv)
@@ -173,7 +174,8 @@ int main(int argc, char **argv)
 	QProcess      second;
 	const QString other_socket = start(&second, other.path(),
 	    QStringLiteral("global { control { root = \"any\" } }\n"),
-	    QStringLiteral("global { dns {\n\tmode = \"resolved\"\n\tdomains = [\"corp.example\"]\n} }\n"));
+	    QStringLiteral("global { dns {\n\tmode = \"resolved\"\n"
+	                   "\tdomains = [\"~corp.example\", \"home.example\"]\n} }\n"));
 	ncfg_connection other_connection;
 	if (other_socket.isEmpty() || !other_connection.open(other_socket, &error)) {
 		fprintf(stderr, "dns_tab: the second daemon never started\n");
@@ -186,11 +188,40 @@ int main(int argc, char **argv)
 	QObject::connect(&other_view, &ncfg_dns_view::reported,
 	    [&said](const QString &summary) { said = summary; });
 	other_view.refresh();
+	/* Routing domains are the tab's since 10.1011's window pass: loaded,
+	 * and saved untouched as they were. */
+	check(other_view.findChild<QLineEdit *>(QStringLiteral("dns_domains"))->text(),
+	    QStringLiteral("~corp.example home.example"), "a block's routing domains load");
 	QMetaObject::invokeMethod(&other_view, "apply_mode");
-	check(said.contains(QStringLiteral("does not edit")) ? QStringLiteral("refused") : said,
-	    QStringLiteral("refused"), "a block with domains is refused, not saved without them");
+	check(dns_of(&other_connection), QStringLiteral("resolved |  |  | ~corp.example home.example"),
+	    "  and are saved with the block, not deleted by it");
 	second.kill();
 	second.waitForFinished(5000);
+
+	/* What the tab still cannot write back -- resolv.conf's options -- is
+	 * refused rather than saved without it. */
+	QTemporaryDir third_dir;
+	QProcess      third;
+	const QString third_socket = start(&third, third_dir.path(),
+	    QStringLiteral("global { control { root = \"any\" } }\n"),
+	    QStringLiteral("global { dns {\n\tmode = \"write_resolv_conf\"\n"
+	                   "\toptions = [\"edns0\"]\n} }\n"));
+	ncfg_connection third_connection;
+	if (third_socket.isEmpty() || !third_connection.open(third_socket, &error)) {
+		fprintf(stderr, "dns_tab: the third daemon never started\n");
+		third.kill();
+		third.waitForFinished(2000);
+		return 1;
+	}
+	ncfg_dns_view third_view(&third_connection);
+	QObject::connect(&third_view, &ncfg_dns_view::reported,
+	    [&said](const QString &summary) { said = summary; });
+	third_view.refresh();
+	QMetaObject::invokeMethod(&third_view, "apply_mode");
+	check(said.contains(QStringLiteral("does not edit")) ? QStringLiteral("refused") : said,
+	    QStringLiteral("refused"), "a block with options is refused, not saved without them");
+	third.kill();
+	third.waitForFinished(5000);
 
 	if (failures) {
 		fprintf(stderr, "dns_tab: %d check(s) failed\n", failures);

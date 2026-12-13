@@ -618,6 +618,11 @@ struct ncfg_globals {
 	QString upnp_lan;
 	/* Flow offload (0319): "software", "hardware", empty for off. */
 	QString flow_offload;
+	/* What may not change (10.550), and what counts as connected (0243):
+	 * the requirement's word and the interfaces not counted. */
+	QStringList locked;
+	QString     connectivity_requires;
+	QStringList connectivity_ignore;
 };
 
 /*
@@ -917,6 +922,8 @@ struct ncfg_device_config {
 	QString report_writer;
 	QString xfrm_connection;
 	QString xfrm_child;
+	/* A radio's phy, empty for any other kind. */
+	QString phy;
 	/* Queueing. The rates are bits/s, exactly as the document holds them, so
 	 * a rate finer than the form's kbit survives a save (10.613). The ingress
 	 * rate lives on the `ifb` netcfgd synthesised and is joined back here. */
@@ -1072,6 +1079,9 @@ struct ncfg_dns_row {
 	QString     mode;
 	QStringList servers;
 	QStringList search;
+	/* The routing domains as the language writes them, `~` before an
+	 * exclusive one. */
+	QString     domains;
 	bool        managing = false;
 	/* What the global block holds that the tab cannot write back, empty for
 	 * nothing: the tab refuses to save over it. */

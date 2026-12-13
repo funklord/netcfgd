@@ -54,6 +54,7 @@ private:
 	 * into this tab's one file. */
 	QLineEdit       *servers;
 	QLineEdit       *search;
+	QLineEdit       *domains;
 	QLabel          *current;
 	QLabel          *detail;
 	QPushButton     *apply_button;

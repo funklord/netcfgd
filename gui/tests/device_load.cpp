@@ -201,6 +201,12 @@ int main(int argc, char **argv)
 	 * the daemon naming it -- which a form that dropped it could not be. */
 	owned << qMakePair(QStringLiteral("device-ipsec3"),
 	    QStringLiteral("device ipsec3 { xfrm { if_id = 13; report_writer = \"ipsec\" } }\n"));
+	/* A radio by its phy, and a mesh point on one: kinds the dialog could
+	 * not choose until 10.1011's window pass. */
+	owned << qMakePair(QStringLiteral("device-wlan7"),
+	    QStringLiteral("device wlan7 { radio { phy = \"phy3\" } }\n"));
+	owned << qMakePair(QStringLiteral("device-mesh7"),
+	    QStringLiteral("device mesh7 { mesh_point { parent = \"wlan7\" } }\n"));
 	/* An htb tree (10.1008), every class key written somewhere. */
 	owned << qMakePair(QStringLiteral("device-dum1"),
 	    QStringLiteral("device dum1 {\n\tkind = \"dummy\"\n\tqdisc {\n\t\tkind = \"htb\"\n"
@@ -365,6 +371,19 @@ int main(int argc, char **argv)
 	}
 	check(save(&connection, QStringLiteral("dum1"), work.path()), QStringLiteral("saved"),
 	    "  and it saves as the tree it was, a rate finer than a kbit included");
+
+	/* A radio and a mesh point, loaded into their fields and saved as they
+	 * were. */
+	{
+		ncfg_device_dialog dialog(&connection, QStringLiteral("wlan7"));
+		auto *field = dialog.findChild<QLineEdit *>(QStringLiteral("device_phy"));
+		check(field ? field->text() : QStringLiteral("<missing>"), QStringLiteral("phy3"),
+		    "a radio's phy loads");
+	}
+	check(save(&connection, QStringLiteral("wlan7"), work.path()), QStringLiteral("saved"),
+	    "  and it saves as the radio it was");
+	check(save(&connection, QStringLiteral("mesh7"), work.path()), QStringLiteral("saved"),
+	    "a mesh point saves as it was");
 
 	/* A WireGuard device whose keys the keyring and `pass` hold. */
 	check(save(&connection, QStringLiteral("wg0"), work.path()), QStringLiteral("saved"),

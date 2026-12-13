@@ -86,6 +86,12 @@ ncfg_dns_view::ncfg_dns_view(ncfg_connection *connection, QWidget *parent)
 	search->setObjectName(QStringLiteral("dns_search"));
 	search->setPlaceholderText(QStringLiteral("home.example -- blank for none"));
 	lists->addRow(QStringLiteral("search"), search);
+	/* Routing domains, as an interface's are written: a name under one is
+	 * asked of these servers, `~` before one asked of nothing else. */
+	domains = new QLineEdit(this);
+	domains->setObjectName(QStringLiteral("dns_domains"));
+	domains->setPlaceholderText(QStringLiteral("~corp.example -- blank for none"));
+	lists->addRow(QStringLiteral("routing domains"), domains);
 	layout->addLayout(lists);
 
 	/* Said in the tab rather than in a dialog afterwards, because taking over
@@ -142,6 +148,7 @@ void ncfg_dns_view::refresh()
 	}
 	servers->setText(row.servers.join(QStringLiteral(", ")));
 	search->setText(row.search.join(QStringLiteral(", ")));
+	domains->setText(row.domains);
 	unmodelled = row.unmodelled;
 }
 
@@ -191,6 +198,24 @@ void ncfg_dns_view::apply_mode()
 	}
 	if (!search_list.isEmpty()) {
 		block += QStringLiteral("\t\tsearch = [%1]\n").arg(search_list.join(QStringLiteral(", ")));
+	}
+	/* A routing domain, `~` and a name or the name alone. */
+	{
+		const QRegularExpression routed(
+		    QStringLiteral("^~?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$|^~\\.?$"));
+		QStringList              domain_list;
+
+		for (const QString &one : domains->text().split(split, Qt::SkipEmptyParts)) {
+			if (!routed.match(one).hasMatch()) {
+				emit reported(QStringLiteral("\"%1\" is not a routing domain").arg(one));
+				return;
+			}
+			domain_list << QStringLiteral("\"%1\"").arg(one);
+		}
+		if (!domain_list.isEmpty()) {
+			block += QStringLiteral("\t\tdomains = [%1]\n")
+			             .arg(domain_list.join(QStringLiteral(", ")));
+		}
 	}
 	const QString text = block + QStringLiteral("\t}\n}\n");
 

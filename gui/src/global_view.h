@@ -82,6 +82,11 @@ private slots:
 	void set_confirm();
 	/* What netcfgd does when the machine drifts, or the build's default. */
 	void set_drift();
+	/* What may not change (10.550), or nothing locked from here. */
+	void set_locked();
+	/* What counts as connected (0243): the requirement and the interfaces
+	 * not counted, each following the default where left so. */
+	void set_connectivity();
 
 private:
 	/* Write `global { KEY = VALUE }` to `file`, or remove the file where
@@ -108,6 +113,13 @@ private:
 	QPushButton     *offload_button;
 	/* Whether `50-offload` was there at the last refresh: off removes it. */
 	bool             offload_ours = false;
+	/* Locks and connectivity, each its own drop-in for the same reason. */
+	QLineEdit       *locked;
+	bool             locked_ours = false;
+	QComboBox       *connectivity_requires;
+	QLineEdit       *connectivity_ignore;
+	bool             connectivity_ours = false;
+
 	/* Hostname, confirm window and drift, each its own drop-in for the
 	 * reason `50-regdom` is: the default is the file's absence. */
 	QLineEdit       *hostname;
