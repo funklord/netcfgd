@@ -163,6 +163,10 @@ check $? "  and \`ncfg tui\`'s events pane hears it too"
 # one line goes in pieces.
 timeout 10 "$C" plan --run-dir "$R/run" > "$R/plan.out" 2>&1
 check $? "ncfg plan answers over fuzznet's rrpc ask, the socket out of the way"
+# And it is the daemon's plan, not one this user made from what it can see
+# (10.1016): that one says so on stderr.
+! grep -q 'planned from what this user can see' "$R/plan.out"
+check $? "  and it is the daemon's plan, not this user's own look"
 timeout 10 "$C" reload --run-dir "$R/run" > "$R/reload.out" 2>&1
 check $? "  and so does a change, ncfg reload ($(head -c 40 "$R/reload.out"))"
 {

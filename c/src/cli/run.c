@@ -57,6 +57,7 @@
 #include <string.h>
 #include <strings.h>
 #include <time.h>
+#include <unistd.h>
 
 /*
  * `describe_answer` lived here as a `static` copy of the table in `client.c`,
@@ -1856,6 +1857,50 @@ static void plan_options_of(const ncfg_cli_options_t *options, ncfg_plan_options
 	out->restart_wedged_count = options->restart_wedged.count;
 }
 
+/*
+ * **A user's plan is the daemon's** (10.1016). This program observes for
+ * itself, and a user may not read the nftables dumps or root's processes'
+ * namespaces, so a user's own plan replaced a firewall that was installed
+ * and started a dhcpcd that was running. The daemon's plan, which the window
+ * and the TUI show, sees both, and the view tier may ask for it. So where the
+ * caller is not root and named nothing that would make the plan its own -- a
+ * configuration, a consent, JSON -- that is what is printed; `--run-dir` says
+ * only which daemon to ask.
+ * 1 where it was; 0 to plan here, as root does and as a user does where no
+ * daemon answers or this one refuses.
+ */
+static int plan_from_daemon(const ncfg_cli_options_t *options)
+{
+	ncfg_proto_request_t ask;
+	ncfg_proto_message_t answer;
+	char                 path[NCFG_CLI_TEXT_MAX];
+	char                 ignored[NCFG_ERROR_MAX];
+	int                  absent = 0;
+	int                  printed = 0;
+
+	if (geteuid() == 0 || options->json || options->config_dir ||
+	    options->confirm.has || options->allow_disruption.count ||
+	    options->restart_wedged.count || options->strand_credentials.count) {
+		return 0;
+	}
+	if (!socket_for(options, path, sizeof(path))) {
+		return 0;
+	}
+	memset(&ask, 0, sizeof(ask));
+	ask.kind = NCFG_PROTO_REQ_PLAN;
+	if (!ncfg_cli_ask_if_there(path, &ask, &answer, &absent, ignored, sizeof(ignored))) {
+		return 0;
+	}
+	if (answer.kind == NCFG_PROTO_MESSAGE_RESPONSE &&
+	    answer.u.response.kind == NCFG_PROTO_RESP_PLAN) {
+		ncfg_cli_print_plan_answer(answer.u.response.u.payload.doc,
+		    answer.u.response.u.payload.object);
+		printed = 1;
+	}
+	ncfg_proto_message_free(&answer);
+	return printed;
+}
+
 /* `ncfg plan`: what would change, changing nothing. */
 static int command_plan(const ncfg_cli_options_t *options)
 {
@@ -1888,6 +1933,9 @@ static int command_plan(const ncfg_cli_options_t *options)
 		ncfg_proto_message_free(&answer);
 		return code;
 	}
+	if (plan_from_daemon(options)) {
+		return NCFG_CLI_EXIT_OK;
+	}
 	document = compile_config(options, run_dir, sizeof(run_dir), NULL, 0, err, sizeof(err));
 	if (!document) {
 		return fail(err);
@@ -1897,6 +1945,11 @@ static int command_plan(const ncfg_cli_options_t *options)
 		return fail(err);
 	}
 	take_from_daemon(options, observed);
+	if (geteuid() != 0 && !options->json) {
+		(void)fprintf(stderr, "ncfg: planned from what this user can see, which is not "
+		    "the firewall or root's processes;\n"
+		    "ncfg:   the daemon's own plan is a member of the netcfgd group's, or root's\n");
+	}
 	/* Even a plan writes what it decided and what it saw. */
 	(void)ncfg_state_write_desired(run_dir, document, err, sizeof(err));
 	(void)ncfg_state_write_observed(run_dir, observed, err, sizeof(err));

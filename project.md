@@ -7113,6 +7113,34 @@ three cases, by which one the run is in; failed with the old return),
 dhcpcd_orphan.sh; on ml350 the fixed build's plan as a group member said
 nothing to do beside 0.81's dhcpcd start.
 
+## 10.1016 A user's `ncfg plan` is the daemon's {#user-plan}
+
+Status:  settled 2026-12-13
+Decides: user-plan
+
+10.1015's lens, the next instance: what else does a user's plan read as
+absent because it may not look? The firewall. In a namespace with a firewall
+applied by its root, `ncfg plan` as uid 1 planned `nftables.replace ... (was
+<none>)`: the rule and chain dumps answer EPERM, and `netfilter.c` treats
+that as no table on purpose (one meaning for the planner). The same would
+hold for anything behind a root-only socket. Fixing each observer one by one
+would leave the next one wrong, and the daemon already plans from a whole
+observation and answers `plan` to the view tier, which is what the window and
+the TUI show.
+
+So `ncfg plan` from a caller that is not root, with no `--config-dir`, no
+consent (`--confirm`, `--allow-disruption`, `--restart-wedged`,
+`--strand-credentials`) and no `--json`, prints the daemon's plan, found as
+`--run-dir` says. Where no daemon answers or it refuses the caller's tier, it
+plans for itself as before and says on stderr that the plan cannot see the
+firewall or root's processes and whose plan can. Rejected: a flag on every
+observer that could not look, which the planner would have to honour field by
+field; and refusing a user's plan, which `ncfg plan --config-dir` on a draft
+needs. `--json` stays local because the daemon's answer is printed for a
+person, as `plan --at` is. Tests: node_serve.sh (the plan carries no such note,
+and does with the call taken out), node_ram_host.sh; on ml350, a group member
+now sees the daemon's "nothing to do", and funk outside the group the note.
+
 ## 10.1012 The window has a control for every key 10.895 listed {#window-gaps}
 
 Status:  settled 2026-12-13
