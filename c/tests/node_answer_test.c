@@ -19,7 +19,9 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <pwd.h>
 #include <string.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -118,6 +120,85 @@ static void an_address_is_told_and_moved(void)
 	    "and a node that does not say is told nothing");
 }
 
+/* What the hostup procedure asked fuzznet, for the cases below to read. */
+static char hostup_asked[256];
+
+static size_t hostup_ask(const char *line, char *said, size_t said_cap)
+{
+	(void)snprintf(hostup_asked, sizeof(hostup_asked), "%s", line);
+	return (size_t)snprintf(said, said_cap, "ok\n");
+}
+
+/*
+ * fuzznet's holds for a local user (10.1022), judged by that user's grant
+ * (0347): reading is `view`, holding this machine `laptop`, holding another
+ * `laptop` with `estate`. As this test's own user, named in a grant.
+ */
+static void a_hold_is_judged_by_the_users_grant(void)
+{
+	ncfg_main_policy_t policy;
+	ncfg_grant_t       grant;
+	ncfg_peer_t        peer;
+	struct passwd     *me = getpwuid(getuid());
+	char               reply[512];
+	char               expected[128];
+	char               name[64];
+
+	if (getuid() == 0 || !me || !me->pw_name) {
+		printf("%-70s skipped (needs an ordinary user)\n", "a hold is judged by the grant");
+		return;
+	}
+	(void)snprintf(name, sizeof(name), "%s", me->pw_name);
+	memset(&policy, 0, sizeof(policy));
+	memset(&peer, 0, sizeof(peer));
+	peer.uid = getuid();
+	peer.gid = getgid();
+	peer.groups_known = 1;
+	grant.user = name;
+	grant.tier = NCFG_GRANT_VIEW;
+	grant.estate = 0;
+	policy.control.users = &grant;
+	policy.control.user_count = 1u;
+
+	hostup_asked[0] = '\0';
+	(void)ncfg_main_node_hostup(&policy, &peer, "get self", 8u, reply, sizeof(reply), hostup_ask);
+	check(strcmp(hostup_asked, "get hostup self") == 0, "a user granted view reads a hold");
+	hostup_asked[0] = '\0';
+	(void)ncfg_main_node_hostup(&policy, &peer, "hold self 60", 12u, reply, sizeof(reply),
+	    hostup_ask);
+	check(hostup_asked[0] == '\0' && strncmp(reply, "denied ", 7) == 0,
+	    "  and may not hold this machine");
+
+	grant.tier = NCFG_GRANT_LAPTOP;
+	(void)ncfg_main_node_hostup(&policy, &peer, "hold self 60 backup", 19u, reply,
+	    sizeof(reply), hostup_ask);
+	(void)snprintf(expected, sizeof(expected), "add hostup self %s_backup 60", name);
+	check(strcmp(hostup_asked, expected) == 0, "granted laptop, a user holds this machine");
+	hostup_asked[0] = '\0';
+	(void)ncfg_main_node_hostup(&policy, &peer, "hold nas 60", 11u, reply, sizeof(reply),
+	    hostup_ask);
+	check(hostup_asked[0] == '\0' && strstr(reply, "estate") != NULL,
+	    "  and not another, without the estate");
+
+	grant.estate = 1;
+	(void)ncfg_main_node_hostup(&policy, &peer, "hold nas 60", 11u, reply, sizeof(reply),
+	    hostup_ask);
+	check(strncmp(hostup_asked, "add hostup nas ", 15) == 0,
+	    "with the estate in the grant, another machine too");
+	(void)ncfg_main_node_hostup(&policy, &peer, "release nas", 11u, reply, sizeof(reply),
+	    hostup_ask);
+	(void)snprintf(expected, sizeof(expected), "remove hostup nas %s_ncfg", name);
+	check(strcmp(hostup_asked, expected) == 0, "  and lets its own hold go");
+
+	hostup_asked[0] = '\0';
+	(void)ncfg_main_node_hostup(&policy, NULL, "get self", 8u, reply, sizeof(reply), hostup_ask);
+	check(hostup_asked[0] == '\0' && strncmp(reply, "denied ", 7) == 0,
+	    "another host holds through its own node, not this procedure");
+	(void)ncfg_main_node_hostup(&policy, &peer, "hold self 60 Bad!", 17u, reply, sizeof(reply),
+	    hostup_ask);
+	check(strncmp(reply, "malformed ", 10) == 0, "a why outside the tag's alphabet is refused");
+}
+
 int main(void)
 {
 	ncfg_main_policy_t policy;
@@ -137,6 +218,7 @@ int main(void)
 	    "the control socket's status, to compare against");
 	whole_status = &whole;
 	an_address_is_told_and_moved();
+	a_hold_is_judged_by_the_users_grant();
 
 	n = ask(&policy, &observed, 0, "get status", reply, sizeof(reply));
 	check(n > 0 && strncmp(reply, "denied ", 7) == 0 && strstr(reply, "`view`") != NULL,

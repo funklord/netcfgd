@@ -368,6 +368,15 @@ int ncfg_fuzznet_members(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT]
 
 /* The same of a root netcfgd's estate, for a client of that machine, through its
  * `hosts` procedure in `run_dir` (0314). */
+/*
+ * fuzznet's hostup through this machine's netcfgd (project.md 10.1022): ARGS is
+ * `hold TARGET SECONDS [WHY]`, `release TARGET [WHY]`, `get TARGET` or
+ * `list [FROM]`, judged by the caller's grant there; `out` the answer, one
+ * line or several, as netcfgd gave it -- `ok ...`, or `denied ...` and the
+ * like, which is still 1: the call itself went through.
+ */
+int ncfg_fuzznet_root_hostup(const char *run_dir, const char *args, char *out, size_t cap,
+    char *err, size_t err_size);
 int ncfg_fuzznet_root_members(const char *run_dir, char (*keys)[NCFG_FUZZNET_KEY_TEXT],
     size_t cap, size_t *count, char *err, size_t err_size);
 

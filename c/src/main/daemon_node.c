@@ -28,6 +28,10 @@
 #include "loop_internal.h"
 
 #include "ncfg/base.h"
+
+#include <pwd.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include "ncfg/buf.h"
 #include "ncfg/daemon.h"
 #include "ncfg/log.h"
@@ -382,6 +386,155 @@ size_t ncfg_main_node_events(const ncfg_main_policy_t *policy,
 	wrote = page_of(&lines, from, reply, cap, escaped_cap);
 	ncfg_buf_free(&lines);
 	return wrote;
+}
+
+/* A tag word as fuzznet's hostup takes one (its sec 1815): a-z, 0-9, `_` and
+ * `-`, at most `max` of them. */
+static int tag_word(const char *word, size_t max)
+{
+	size_t at;
+
+	if (!word || !word[0]) {
+		return 0;
+	}
+	for (at = 0; word[at]; at++) {
+		const char c = word[at];
+
+		if (at >= max || !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' ||
+		        c == '-')) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* A word of fuzznet's hostup line: letters, digits, `.`, `_` and `-`, at most
+ * `max` of them, so it can neither end the line nor start another word. */
+static int hostup_word(const char *word, size_t max)
+{
+	size_t at;
+
+	if (!word || !word[0]) {
+		return 0;
+	}
+	for (at = 0; word[at]; at++) {
+		const char c = word[at];
+
+		if (at >= max || !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+		        (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
+    const char *args, size_t length, char *reply, size_t cap,
+    size_t (*ask)(const char *line, char *said, size_t said_cap))
+{
+	ncfg_proto_request_t asked;
+	ncfg_authz_roots_t   roots = ncfg_authz_roots_default();
+	char                 line[200];
+	char                 words[4][72];
+	char                 request[256];
+	char                 err[NCFG_ERROR_MAX];
+	char                 who[48];
+	struct passwd        entry;
+	struct passwd       *found = NULL;
+	char                 buffer[1024];
+	int                  count;
+	int                  writes;
+	int                  self;
+	size_t               n;
+
+	if (!policy || !reply || cap == 0u || !ask) {
+		return 0u;
+	}
+	if (!local) {
+		return say(reply, cap, "denied",
+		    "`hostup` is for a user of this machine; another host holds through its own node");
+	}
+	if (!line_of(args ? args : "", args ? length : 0u, line, sizeof(line))) {
+		return say(reply, cap, "malformed", "a hostup request is one short line");
+	}
+	memset(words, 0, sizeof(words));
+	count = sscanf(line, "%71s %71s %71s %71s", words[0], words[1], words[2], words[3]);
+	if (count < 1) {
+		return say(reply, cap, "malformed", "hostup takes hold, release, get or list");
+	}
+	writes = strcmp(words[0], "hold") == 0 || strcmp(words[0], "release") == 0;
+	if (!writes && strcmp(words[0], "get") != 0 && strcmp(words[0], "list") != 0) {
+		return say(reply, cap, "malformed", "hostup takes hold, release, get or list");
+	}
+	if (strcmp(words[0], "list") != 0 && (count < 2 || !hostup_word(words[1], 64u))) {
+		return say(reply, cap, "malformed",
+		    "a machine is `self`, a host's name or the start of its key");
+	}
+	self = strcmp(words[1], "self") == 0;
+	/* Reading is `view`; holding is `laptop`, which takes a radio or a tunnel
+	 * up too, and another machine wants the grant's `estate` besides. */
+	memset(&asked, 0, sizeof(asked));
+	asked.kind = writes ? NCFG_PROTO_REQ_RADIO_SET : NCFG_PROTO_REQ_STATUS;
+	err[0] = '\0';
+	if (!ncfg_authz_permitted(&roots, &policy->control, &policy->remote, NCFG_ARRIVED_LOCAL,
+	        local, &asked, err, sizeof(err))) {
+		return say(reply, cap, "denied", err);
+	}
+	if (writes && !self && !ncfg_authz_estate(&roots, &policy->control, local)) {
+		return say(reply, cap, "denied",
+		    "holding another machine up reaches the estate, and this user's grant does not: "
+		    "an administrator gives it with `ncfg control user NAME TIER estate`");
+	}
+	/* Whose hold it is, by name, so a list says who wants the machine: the
+	 * tag is `WHO_WHY`, and `WHO` the user's name in the tag's alphabet --
+	 * lower case, anything else a `-`. */
+	if (getpwuid_r(local->uid, &entry, buffer, sizeof(buffer), &found) == 0 && found &&
+	    found->pw_name && found->pw_name[0]) {
+		size_t at;
+
+		for (at = 0; found->pw_name[at] && at + 1u < 33u; at++) {
+			const char c = found->pw_name[at];
+
+			who[at] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a')
+			        : ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) ? c : '-';
+		}
+		who[at] = '\0';
+	} else {
+		(void)snprintf(who, sizeof(who), "uid%lu", (unsigned long)local->uid);
+	}
+	if (strcmp(words[0], "hold") == 0) {
+		char         *end = NULL;
+		unsigned long seconds = strtoul(words[2], &end, 10);
+
+		if (count < 3 || !end || *end || seconds == 0ul || seconds > 604800ul) {
+			return say(reply, cap, "malformed", "a hold lasts 1 to 604800 seconds");
+		}
+		if (count == 4 && !tag_word(words[3], 40u)) {
+			return say(reply, cap, "malformed", "why is one word: a-z, 0-9, `_` and `-`");
+		}
+		(void)snprintf(request, sizeof(request), "add hostup %s %s_%s %lu", words[1], who,
+		    count == 4 ? words[3] : "ncfg", seconds);
+	} else if (strcmp(words[0], "release") == 0) {
+		if (count > 3 || (count == 3 && !tag_word(words[2], 40u))) {
+			return say(reply, cap, "malformed", "why is one word: a-z, 0-9, `_` and `-`");
+		}
+		(void)snprintf(request, sizeof(request), "remove hostup %s %s_%s", words[1], who,
+		    count == 3 ? words[2] : "ncfg");
+	} else if (strcmp(words[0], "get") == 0) {
+		(void)snprintf(request, sizeof(request), "get hostup %s", words[1]);
+	} else {
+		unsigned long from = 0;
+
+		if (count > 1 && sscanf(words[1], "%lu", &from) != 1) {
+			return say(reply, cap, "malformed", "`list` takes FROM, or nothing");
+		}
+		(void)snprintf(request, sizeof(request), "list hostup %lu", from);
+	}
+	n = ask(request, reply, cap);
+	if (n == 0u) {
+		return say(reply, cap, "busy", "fuzznet is waiting on a peer; ask again");
+	}
+	return n;
 }
 
 /*

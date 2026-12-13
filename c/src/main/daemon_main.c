@@ -1073,6 +1073,8 @@ typedef struct {
 	ncfg_authz_roots_t        roots;
 	/* Whether the `status` permit has been put in step with the tiers. */
 	int                       permitted;
+	/* The `host/wake` this daemon last wrote, empty for none (10.1022). */
+	char                      wake[48];
 	/* `ask` (0312): the socket's dispatcher on this daemon's desk, and the
 	 * answers kept for callers paging through them. */
 	ncfg_main_ask_t           ask;
@@ -1101,8 +1103,8 @@ typedef struct {
 static void node_setting(const char *setting, int want, const char *grant)
 {
 	char   key[64];
-	char   line[420];
-	char   said[1100];
+	char   line[1200];
+	char   said[1300];
 	size_t n;
 
 	(void)snprintf(key, sizeof(key), "host %s", setting);
@@ -1128,7 +1130,14 @@ static void node_setting(const char *setting, int want, const char *grant)
 		    (value[1 + length] == '\n' || value[1 + length] == '\0')) {
 			return; /* in step already */
 		}
-		(void)snprintf(line, sizeof(line), "set setting %s %s", key, grant);
+		/* Whole or not at all: a grant cut short could end inside one user's
+		 * name and so name another. */
+		if (snprintf(line, sizeof(line), "set setting %s %s", key, grant) >= (int)sizeof(line)) {
+			ncfg_log_emitf("node", NCFG_LOG_WARNING,
+			    "fuzznet's `%s` is left as it was: the grant is too long for one line",
+			    setting);
+			return;
+		}
 	}
 	n = ncfg_node_local(line, said, sizeof(said) - 1u);
 	said[n] = '\0';
@@ -1146,6 +1155,75 @@ static void node_permit(const char *subject, int want, const char *grant)
 	char setting[64];
 
 	(void)snprintf(setting, sizeof(setting), "local/permit/%s", subject);
+	node_setting(setting, want, grant);
+}
+
+/*
+ * fuzznet's `host/wake` (its sec 1815) from what the configuration already
+ * says (10.1022): the first device whose `ethtool { wol }` wakes on the magic
+ * packet -- the kernel's WAKE_MAGIC, uapi, `g` -- and the address the machine
+ * shows for it. So a machine set to wake on LAN can be woken by the estate
+ * with nothing more written. Written when it changes; one netcfgd did not
+ * write is left alone, and one it wrote is taken back when nothing wakes.
+ */
+static void node_wake(node_driven_t *driven)
+{
+	const ncfg_document_t *desired =
+	    driven->desk && driven->desk->state ? driven->desk->state->desired : NULL;
+	const ncfg_observed_t *observed = driven->run->loop && driven->run->loop->state
+	                                      ? driven->run->loop->state->observed
+	                                      : NULL;
+	char                   want[48] = "";
+	size_t                 i;
+
+	for (i = 0; desired && observed && i < desired->device_count && !want[0]; i++) {
+		const ncfg_device_t        *device = &desired->devices[i];
+		const ncfg_observed_link_t *link;
+		uint32_t                    modes = 0;
+
+		if (!device->link_settings || !device->link_settings->wol ||
+		    !ncfg_wol_modes(device->link_settings->wol, &modes) || !(modes & 0x20u)) {
+			continue;
+		}
+		link = ncfg_observed_link(observed, device->name);
+		if (link && link->mac && strlen(link->mac) == 17u) {
+			(void)snprintf(want, sizeof(want), "lan %s", link->mac);
+		}
+	}
+	if (strcmp(want, driven->wake) == 0) {
+		return;
+	}
+	/* Another's -- a smart plug's `object NAME`, a hand's -- is theirs. */
+	{
+		char   said[256];
+		size_t n = ncfg_node_local("get setting host host/wake", said, sizeof(said) - 1u);
+
+		said[n] = '\0';
+		said[strcspn(said, "\r\n")] = '\0';
+		/* `ok WHERE VALUE`, as node_setting reads it. */
+		const char *value = strncmp(said, "ok ", 3) == 0 && strcmp(said, "ok absent") != 0
+		                        ? strchr(said + 3, ' ')
+		                        : NULL;
+
+		if (value && strcmp(value + 1, driven->wake) != 0 && strcmp(value + 1, want) != 0) {
+			if (strcmp(driven->wake, "-") != 0) {
+				ncfg_log_emitf("node", NCFG_LOG_INFO,
+				    "fuzznet's `host/wake` is %s, not netcfgd's, and is left as it is",
+				    value + 1);
+			}
+			(void)snprintf(driven->wake, sizeof(driven->wake), "-");
+			return;
+		}
+	}
+	node_setting("host/wake", want[0] ? 1 : 0, want);
+	(void)snprintf(driven->wake, sizeof(driven->wake), "%s", want);
+}
+
+static void node_permit_at(const char *subject, int want, const char *grant)
+{
+	char setting[64];
+
+	(void)snprintf(setting, sizeof(setting), "local/permit-at/%s", subject);
 	node_setting(setting, want, grant);
 }
 
@@ -1169,6 +1247,7 @@ static void node_permits(const ncfg_main_policy_t *policy)
 		node_permit("status", want, grant);
 		node_permit("eventlog", want, grant);
 		node_permit("hosts", want, grant);
+		node_permit("hostup", want, grant);
 		node_setting("local/events", want, grant);
 		return;
 	}
@@ -1188,8 +1267,38 @@ static void node_permits(const ncfg_main_policy_t *policy)
 	node_permit("status", want, grant);
 	node_permit("eventlog", want, grant);
 	node_permit("hosts", want, grant);
+	node_permit("hostup", want, grant);
 	node_permit("ask", want, grant);
 	node_permit("askpart", want, grant);
+	/* **A call at another host is a grant of its own** (fuzznet sec 1824):
+	 * this node forwards it under its own key, so only a user whose grant
+	 * says `estate` reaches the estate through it (0347). Nobody else, the
+	 * principals included -- root's own user needs no grant. */
+	{
+		const ncfg_principal_t *estate[16];
+		ncfg_principal_t        users[16];
+		size_t                  count = 0;
+		char                    at_grant[1024];
+		int                     at_want;
+
+		for (at = 0; at < policy->control.user_count && count < 16u; at++) {
+			if (policy->control.users[at].tier == NCFG_GRANT_NONE ||
+			    !policy->control.users[at].estate) {
+				continue;
+			}
+			users[count].kind = NCFG_PRINCIPAL_USER;
+			users[count].name = policy->control.users[at].user;
+			estate[count] = &users[count];
+			count++;
+		}
+		at_want = count ? ncfg_main_node_permit_any_of(estate, count, at_grant, sizeof(at_grant))
+		                : 0;
+		if (at_want != 1) {
+			at_grant[0] = '\0';
+		}
+		node_permit_at("ask", at_want == 1, at_grant);
+		node_permit_at("askpart", at_want == 1, at_grant);
+	}
 	{
 		char login[96];
 
@@ -1263,6 +1372,10 @@ static size_t node_call(void *context, const char *name, const uint8_t *key,
 	if (strcmp(name, NCFG_NODE_PROCEDURE_EVENTLOG) == 0) {
 		return ncfg_main_node_events(driven->policy, driven->subscribers, key ? NULL : peer,
 		    args, length, answer, cap, escaped_cap);
+	}
+	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTUP) == 0) {
+		return ncfg_main_node_hostup(driven->policy, key ? NULL : peer, args, length, answer, cap,
+		    ncfg_node_local);
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTS) == 0) {
 		return ncfg_main_node_hosts(driven->policy, key ? NULL : peer, args, length, answer, cap,
@@ -1405,6 +1518,7 @@ static int node_tick(void *context)
 		driven->permitted = 1;
 		node_permits(driven->policy);
 	}
+	node_wake(driven);
 	{
 		struct timespec now;
 		const char     *told;

@@ -7036,6 +7036,55 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1022 A user holds a machine up through netcfgd {#hostup-through-netcfgd}
+
+Status:  settled 2026-12-13
+Decides: hostup-through-netcfgd
+
+The holder, 2026-12-13: fuzznet's hostup -- a hold that wakes a switched-off
+machine for as long as a task needs it, after which it switches itself off
+(fuzznet sec 1815) -- "should be accessible via netcfgd and raidcfgd".
+fuzznet's own verbs are its node's own user's; a user of this machine is no
+estate member (0347) and has none of them, so **the root daemon writes the
+hold for them**, through a procedure of netcfgd's, `hostup`:
+
+    ncfg hold HOST MINUTES [WHY]    add hostup HOST WHO_WHY SECONDS
+    ncfg release HOST [WHY]         remove hostup HOST WHO_WHY
+    ncfg holds [HOST]               get hostup HOST, or list hostup
+
+judged by the caller's grant: reading is `view`; holding this machine
+(`self`) is `laptop`, as taking a radio up is; holding another is `laptop`
+with the grant's `estate`, since it powers on a machine elsewhere. `WHO` is
+the caller's user name in the tag's alphabet (a-z, 0-9, `_`, `-`), so a list
+says whose a hold is and a user lets go of their own. Another host holds
+through its own node, not this procedure. The window's fleet view has
+"Keep it up for an hour" and "Let it go" for the selected machine, which run
+`ncfg hold` and `ncfg release`.
+
+**Waking this machine is what the configuration already says**: a device
+whose `ethtool { wol }` includes `g`, the magic packet, has its address
+written as fuzznet's `host/wake` (`lan AA:BB:...`), so the estate can wake a
+machine set to wake on LAN with nothing more written. One netcfgd did not
+write -- a smart plug's `object NAME` -- is left as it is, and one it wrote
+is taken back when no device wakes so any more.
+
+**Not netcfgd's, on purpose:** switching off is fuzznet's `--switch-off`
+daemon option, which netcfgd passes through with `--fuzznet-arg`, and
+`host/wake` and `host/idle-off` are fuzznet settings (its sec 1815) --
+whether a machine of the holder's switches itself off is the holder's to
+set on that machine.
+
+**And the relay this rests on**: the vendored fuzznet moves to its master
+(permit-at and the caller's name, its sec 1824), and `node_permits` grants
+`local/permit-at/ask` and `askpart` only to the users whose grant says
+`estate`, so a call at another host through this node is theirs alone.
+
+Measured: `tests/hostup.sh` (a hold written, read, listed with whose and
+why, let go; the permit-at grant reaching fuzznet; a dummy link with
+`wol = "g"` published as `host/wake`); `node_answer_test` (the
+judgement by grant, as an ordinary user); `gui/tests/fleet_tab.cpp` (the
+two buttons run the two verbs).
+
 ## 10.1021 Each user has a grant, and the group is only the way in {#user-grants}
 
 Status:  settled 2026-12-13

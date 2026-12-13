@@ -66,6 +66,9 @@ public:
 	bool reload_all();
 	bool add_member(const QString &key, const QString &group);
 	bool seal(const QString &group, const QString &key, const QString &value);
+	/* Hold the selected node's machine up for `minutes` through `ncfg hold`,
+	 * or let this user's hold go where it is 0 (10.1022). */
+	bool hold_selected(int minutes);
 
 public slots:
 	/* One round, unless one is still going: a slow node must not stack up

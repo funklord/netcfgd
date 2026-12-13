@@ -1370,6 +1370,43 @@ int ncfg_fuzznet_root_members(const char *run_dir, char (*keys)[NCFG_FUZZNET_KEY
 	return members_of(path, 1, keys, cap, count, err, err_size);
 }
 
+int ncfg_fuzznet_root_hostup(const char *run_dir, const char *args, char *out, size_t cap,
+    char *err, size_t err_size)
+{
+	char path[1100];
+	char line[256];
+	char reply[4096];
+	long n;
+	int  silent = 0;
+
+	if (!out || cap == 0u || !args) {
+		say(err, err_size, "nothing to ask");
+		return 0;
+	}
+	if (!ncfg_fuzznet_daemon_socket(run_dir, path, sizeof(path))) {
+		say(err, err_size, "no fuzznet socket path fits");
+		return 0;
+	}
+	if (snprintf(line, sizeof(line), "rrpc hostup %s", args) >= (int)sizeof(line)) {
+		say(err, err_size, "the request is too long");
+		return 0;
+	}
+	if (!ncfg_fuzznet_ask(path, line, reply, sizeof(reply), 4000, &silent, err, err_size)) {
+		return 0;
+	}
+	if (strncmp(reply, "ok ", 3) != 0) {
+		say(err, err_size, "this machine's netcfgd answered %.200s", reply);
+		return 0;
+	}
+	n = ncfg_fuzznet_unescape(reply + 3, strcspn(reply + 3, "\r\n"), out, cap - 1u);
+	if (n < 0) {
+		say(err, err_size, "netcfgd's answer is not escaped as fuzznet escapes");
+		return 0;
+	}
+	out[n] = '\0';
+	return 1;
+}
+
 int ncfg_fuzznet_events_at(const char *socket, const char *host, size_t from, size_t *next,
     size_t *first, char (*subjects)[NCFG_FUZZNET_SUBJECT_TEXT], size_t cap, size_t *count,
     char *err, size_t err_size)

@@ -183,6 +183,10 @@ typedef struct {
  * ask fuzznet's `list peer`, its `peer` being no grantable subject (0314). */
 #define NCFG_NODE_PROCEDURE_HOSTS "hosts"
 
+/* And `hostup VERB ...`: fuzznet's holds on a machine, for a local user who is
+ * no member and so has none of fuzznet's own verbs (10.1022). */
+#define NCFG_NODE_PROCEDURE_HOSTUP "hostup"
+
 /*
  * netcfgd's SUBCMDs under fuzznet's FZN_CMD_EXTENSION (its `wire/cmd.h` and
  * `node/types.h`, sec 1085): a request, and the answer to one. A line in each, the same vocabulary

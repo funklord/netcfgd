@@ -78,6 +78,22 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	    "@secret:estate:KEY."));
 	connect(seal_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_seal);
 	table->add_control(seal_button);
+	/* fuzznet's holds (10.1022): the selected machine kept up, woken if it is
+	 * off, through this machine's netcfgd and this user's grant. */
+	auto *hold_button = new QPushButton(QStringLiteral("Keep it up for an hour"), this);
+	hold_button->setObjectName(QStringLiteral("fleet_hold"));
+	hold_button->setToolTip(QStringLiteral(
+	    "Hold the selected machine up for an hour, waking it if it is off. Another "
+	    "machine than this one needs a grant that reaches the estate."));
+	connect(hold_button, &QPushButton::clicked, this, [this]() { (void)hold_selected(60); });
+	table->add_control(hold_button);
+	auto *release_button = new QPushButton(QStringLiteral("Let it go"), this);
+	release_button->setObjectName(QStringLiteral("fleet_release"));
+	release_button->setToolTip(QStringLiteral(
+	    "Let go of your hold on the selected machine; it may switch itself off once "
+	    "nothing holds it."));
+	connect(release_button, &QPushButton::clicked, this, [this]() { (void)hold_selected(0); });
+	table->add_control(release_button);
 	auto *pair_button = new QPushButton(QStringLiteral("Pair a phone..."), this);
 	pair_button->setToolTip(QStringLiteral(
 	    "Show a code the netcfgd app on a phone scans to join this machine's estate."));
@@ -88,6 +104,8 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	 * answers that it could not run a program is no use to the person. */
 	reload_button->hide();
 	member_button->hide();
+	hold_button->hide();
+	release_button->hide();
 	seal_button->hide();
 	pair_button->hide();
 	auto *forget_button = new QPushButton(QStringLiteral("Forget this host..."), this);
@@ -477,6 +495,24 @@ bool ncfg_fleet_view::reload_all()
 		QStringLiteral("estate") };
 
 	return act(arguments, QByteArray());
+}
+
+bool ncfg_fleet_view::hold_selected(int minutes)
+{
+	const QString key = table->selected_cell(KEY_COLUMN);
+
+	if (key.isEmpty()) {
+		action_said = QStringLiteral("Select a node first.");
+		draw();
+		return false;
+	}
+	if (minutes > 0) {
+		return act(QStringList { QStringLiteral("hold"), key, QString::number(minutes),
+		               QStringLiteral("window") },
+		    QByteArray());
+	}
+	return act(QStringList { QStringLiteral("release"), key, QStringLiteral("window") },
+	    QByteArray());
 }
 
 bool ncfg_fleet_view::add_member(const QString &key, const QString &group)

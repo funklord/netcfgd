@@ -88,7 +88,7 @@ int main(int argc, char **argv)
 	check(script.open(QIODevice::WriteOnly), "the stand-in ncfg is written");
 	script.write("#!/bin/sh\n"
 	             "case \"$1\" in\n"
-	             "reload|hosts|secret)\n"
+	             "reload|hosts|secret|hold|release)\n"
 	             "  echo \"$*\" >> \"$FLEET_LOG.acts\"\n"
 	             "  [ \"$1\" = secret ] && cat >> \"$FLEET_LOG.input\"\n"
 	             "  [ \"$FLEET_MODE\" = refuse ] && { echo 'ncfg: group has no members' >&2; "
@@ -200,13 +200,22 @@ int main(int argc, char **argv)
 		check(!worked && said.contains(QStringLiteral("no members")),
 		      "  and reads as a failure, in ncfg's own words", said);
 		setenv("FLEET_MODE", "up", 1);
+		/* The selected machine held for an hour and let go (10.1022). */
+		cells->selectRow(0);
+		const QString held = cell(cells, 0, 6);
+		check(view.hold_selected(60), "keep it up for an hour starts", held);
+		wait();
+		check(view.hold_selected(0), "let it go starts");
+		wait();
 		QFile acts(log + QStringLiteral(".acts"));
 		QFile input(log + QStringLiteral(".input"));
 		const QByteArray asked = acts.open(QIODevice::ReadOnly) ? acts.readAll() : QByteArray();
 		const QByteArray given = input.open(QIODevice::ReadOnly) ? input.readAll() : QByteArray();
 		check(asked.contains("reload --at estate") &&
 		          asked.contains(("hosts member " + up + " zone1").toUtf8()) &&
-		          asked.contains("secret seal zone1 wg/key"),
+		          asked.contains("secret seal zone1 wg/key") &&
+		          asked.contains(("hold " + held + " 60 window").toUtf8()) &&
+		          asked.contains(("release " + held + " window").toUtf8()),
 		      "each is ncfg's own verb", QString::fromUtf8(asked));
 		check(given.startsWith(secret.toUtf8() + '\n'), "the value goes to standard input");
 		check(!asked.contains(secret.toUtf8()), "  and is on no command line");

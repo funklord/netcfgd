@@ -1636,6 +1636,61 @@ static int command_nodes(const ncfg_cli_options_t *options, const char **positio
  * for fifteen minutes, restarting the daemon once it has joined, so a look may meet
  * no node at all; `idle` means something only after that has had time.
  */
+/*
+ * fuzznet's holds on a machine (10.1022), through this machine's netcfgd: a
+ * local user is no estate member and has none of fuzznet's own verbs, so the
+ * root daemon writes the hold for them, judged by their grant (0347).
+ *
+ *     ncfg hold HOST MINUTES [WHY]     keep HOST up, waking it if it is off
+ *     ncfg release HOST [WHY]          let this user's hold go
+ *     ncfg holds [HOST]                what holds which machine
+ */
+static int command_hostup(const ncfg_cli_options_t *options, const char *command,
+    const char **positional, size_t count)
+{
+	char        run_dir[NCFG_CLI_TEXT_MAX];
+	char        args[200];
+	char        answer[4096];
+	char        err[NCFG_ERROR_MAX];
+	const char *why = NULL;
+
+	if (strcmp(command, "hold") == 0) {
+		char         *end = NULL;
+		unsigned long minutes = count >= 2u ? strtoul(positional[1], &end, 10) : 0ul;
+
+		if (count < 2u || count > 3u || !end || *end || minutes == 0ul || minutes > 10080ul) {
+			return fail("`ncfg hold HOST MINUTES [WHY]`: HOST is `self`, a host's name or the "
+			            "start of its key; MINUTES 1 to 10080");
+		}
+		why = count == 3u ? positional[2] : NULL;
+		(void)snprintf(args, sizeof(args), "hold %.64s %lu%s%.40s", positional[0], minutes * 60ul,
+		    why ? " " : "", why ? why : "");
+	} else if (strcmp(command, "release") == 0) {
+		if (count < 1u || count > 2u) {
+			return fail("`ncfg release HOST [WHY]` lets go of this user's hold");
+		}
+		why = count == 2u ? positional[1] : NULL;
+		(void)snprintf(args, sizeof(args), "release %.64s%s%.40s", positional[0],
+		    why ? " " : "", why ? why : "");
+	} else if (count == 1u) {
+		(void)snprintf(args, sizeof(args), "get %.64s", positional[0]);
+	} else if (count == 0u) {
+		(void)snprintf(args, sizeof(args), "list 0");
+	} else {
+		return fail("`ncfg holds [HOST]`");
+	}
+	(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
+	err[0] = '\0';
+	if (!ncfg_fuzznet_root_hostup(run_dir, args, answer, sizeof(answer), err, sizeof(err))) {
+		return fail(err);
+	}
+	if (strncmp(answer, "ok", 2) != 0) {
+		return fail(answer);
+	}
+	ncfg_out_writef("%s%s", answer, answer[0] && answer[strlen(answer) - 1u] == '\n' ? "" : "\n");
+	return NCFG_CLI_EXIT_OK;
+}
+
 static int command_join(const char *const *positional, size_t count_of)
 {
 	static char     keys[16][NCFG_FUZZNET_KEY_TEXT];
@@ -3200,6 +3255,10 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "hosts") == 0) {
 		return command_nodes(options, positional, count);
+	}
+	if (strcmp(command, "hold") == 0 || strcmp(command, "release") == 0 ||
+	    strcmp(command, "holds") == 0) {
+		return command_hostup(options, command, positional, count);
 	}
 	if (strcmp(command, "join") == 0) {
 		return command_join(positional, count);
