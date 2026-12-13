@@ -3,6 +3,7 @@
  * firewall_dialog.h.
  */
 #include "firewall_dialog.h"
+#include "word_checks.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -380,9 +381,17 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "sets what the rule sets and lets the packet go on; jump sends it through a chain "
 	    "of the firewall's own and back, goto through one and not back."));
 	form->addRow(QStringLiteral("action"), action);
-	jump = new QLineEdit(this);
+	/* One of the firewall's own chains, chosen: the compiler refuses a jump to
+	 * a chain it does not have, so typing one only invited a misspelling. */
+	jump = new QComboBox(this);
 	jump->setObjectName(QStringLiteral("firewall_jump"));
-	jump->setPlaceholderText(QStringLiteral("guard -- the chain a jump or goto goes to"));
+	jump->addItem(QString());
+	for (const auto &own : settings.own_chains) {
+		jump->addItem(own.name);
+	}
+	jump->setToolTip(QStringLiteral(
+	    "The firewall's own chain a jump or goto goes to. A chain is made by putting a "
+	    "rule in it, under chain."));
 	form->addRow(QStringLiteral("to chain"), jump);
 
 	protocol = new QComboBox(this);
@@ -461,11 +470,15 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "When the rule applies, in this machine's local time. One that ends before it "
 	    "starts runs past midnight."));
 	form->addRow(QStringLiteral("hours"), hours);
-	days = new QLineEdit(this);
-	days->setObjectName(QStringLiteral("firewall_days"));
-	days->setPlaceholderText(QStringLiteral("mon, tue, wed, thu, fri -- blank for every day"));
+	/* A closed set, ticked rather than typed (word_checks.h). */
+	days = new ncfg_word_checks({ QStringLiteral("mon"), QStringLiteral("tue"),
+	                                QStringLiteral("wed"), QStringLiteral("thu"),
+	                                QStringLiteral("fri"), QStringLiteral("sat"),
+	                                QStringLiteral("sun") },
+	    QStringLiteral("firewall_days"), this);
 	days->setToolTip(QStringLiteral(
-	    "The days the hours apply on. A window past midnight runs into the next day."));
+	    "The days the hours apply on, none ticked for every day. A window past midnight "
+	    "runs into the next day."));
 	form->addRow(QStringLiteral("days"), days);
 	/* 10.670: a connection whose destination a port forward or UPnP mapping
 	 * rewrote, which is how a forward chain lets mapped traffic through. */
@@ -622,10 +635,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		{ &not_mac, "firewall_not_mac", "except stations", "aa:bb:cc:*" },
 		{ &not_icmp_types, "firewall_not_icmp_types", "except ICMP types", "5, 13" },
 		{ &not_protocols, "firewall_not_protocols", "except protocols", "tcp, udp" },
-		{ &tcp_flags, "firewall_tcp_flags", "tcp flags set", "syn" },
 		{ &not_users, "firewall_not_users", "except sent by users", "nobody" },
 		{ &not_groups, "firewall_not_groups", "except sent by groups", "65534" },
-		{ &not_tcp_flags, "firewall_not_tcp_flags", "tcp flags clear", "ack, rst, fin" },
 	};
 	for (const auto &one : excluding) {
 		*one.edit = new QLineEdit(this);
@@ -636,6 +647,19 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		    "A packet matching any of these is not this rule's. An interface may end in * "
 		    "for every link whose name begins so."));
 		form->addRow(QString::fromLatin1(one.label), *one.edit);
+	}
+	/* The TCP flags a packet has set, and those it has clear (10.999): a
+	 * closed set of eight, ticked rather than typed. */
+	{
+		const QStringList flags = { QStringLiteral("fin"), QStringLiteral("syn"),
+			QStringLiteral("rst"), QStringLiteral("psh"), QStringLiteral("ack"),
+			QStringLiteral("urg"), QStringLiteral("ecn"), QStringLiteral("cwr") };
+
+		tcp_flags = new ncfg_word_checks(flags, QStringLiteral("firewall_tcp_flags"), this);
+		form->addRow(QStringLiteral("tcp flags set"), tcp_flags);
+		not_tcp_flags =
+		    new ncfg_word_checks(flags, QStringLiteral("firewall_not_tcp_flags"), this);
+		form->addRow(QStringLiteral("tcp flags clear"), not_tcp_flags);
 	}
 	layout->addLayout(form);
 
@@ -688,7 +712,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		state_invalid->setChecked(rule.states.contains(QStringLiteral("invalid")));
 		stations->setText(rule.stations.join(QStringLiteral(", ")));
 		hours->setText(rule.hours);
-		days->setText(rule.days.join(QStringLiteral(", ")));
+		days->set_chosen(rule.days);
 		translated->setChecked(rule.translated);
 		over->setText(rule.over);
 		over_by_destination->setChecked(rule.over_by_destination);
@@ -700,7 +724,11 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		set_mark->setText(rule.set_mark);
 		set_ct_mark->setText(rule.set_ct_mark);
 		set_class->setText(rule.set_class);
-		jump->setText(rule.jump);
+		/* A target the list lacks is kept, so a load and a save change nothing. */
+		if (jump->findText(rule.jump) < 0) {
+			jump->addItem(rule.jump);
+		}
+		jump->setCurrentText(rule.jump);
 		set_dscp->setText(rule.set_dscp >= 0 ? QString::number(rule.set_dscp) : QString());
 		restore_mark->setChecked(rule.restore_mark);
 		save_mark->setChecked(rule.save_mark);
@@ -732,8 +760,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		not_icmp_types->setText(not_types.join(QStringLiteral(", ")));
 		not_protocols->setText(rule.not_protocols.join(QStringLiteral(", ")));
 		source_ports->setText(rule.source_ports.join(QStringLiteral(", ")));
-		tcp_flags->setText(rule.tcp_flags.join(QStringLiteral(", ")));
-		not_tcp_flags->setText(rule.not_tcp_flags.join(QStringLiteral(", ")));
+		tcp_flags->set_chosen(rule.tcp_flags);
+		not_tcp_flags->set_chosen(rule.not_tcp_flags);
 		reject_with->setCurrentIndex(qMax(0, reject_with->findData(rule.reject_with)));
 		not_source_ports->setText(rule.not_source_ports.join(QStringLiteral(", ")));
 	}
@@ -761,13 +789,13 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 {
 	const QLineEdit *values[] = { name,          ports,    from,          to,
 	                              interface,     out_interface, stations, hours,
-	                              days,          not_from, not_to,        not_ports,
+	                              not_from, not_to,        not_ports,
 	                              not_interfaces, not_out_interfaces, not_mac,
 	                              not_icmp_types, not_protocols, source_ports,
-	                              not_source_ports, tcp_flags, not_tcp_flags, limit,
+	                              not_source_ports, limit,
 	                              limit_over, user, group, not_users, not_groups,
 	                              mark, ct_mark, dscp, set_mark, set_ct_mark, set_dscp,
-	                              set_class, jump, new_chain };
+	                              set_class, new_chain };
 	for (const QLineEdit *value : values) {
 		if (!safe_value(value->text())) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash or a "
@@ -855,7 +883,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	/* Checked by the compiler when the rule is saved, whose sentence names the
 	 * shape to use; a second copy of the rule here would be one to drift. */
 	rule->hours = hours->text().trimmed();
-	rule->days = split_list(days->text());
+	rule->days = days->chosen();
 	rule->translated = translated->isChecked();
 	rule->over = over->text().trimmed();
 	rule->over_by_destination = over_by_destination->isChecked();
@@ -866,7 +894,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->set_ct_mark = set_ct_mark->text().trimmed();
 	rule->set_class = set_class->text().trimmed();
 	/* Where a jump or goto goes, and only those (10.1011). */
-	rule->jump = jump->text().trimmed();
+	rule->jump = jump->currentText().trimmed();
 	{
 		static const QRegularExpression word(QStringLiteral("^[A-Za-z][A-Za-z0-9_-]{0,31}$"));
 		const bool jumps = rule->action == QLatin1String("jump") ||
@@ -938,8 +966,8 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->not_mac = split_list(not_mac->text());
 	rule->not_protocols = split_list(not_protocols->text());
 	rule->source_ports = split_list(source_ports->text());
-	rule->tcp_flags = split_list(tcp_flags->text());
-	rule->not_tcp_flags = split_list(not_tcp_flags->text());
+	rule->tcp_flags = tcp_flags->chosen();
+	rule->not_tcp_flags = not_tcp_flags->chosen();
 	rule->reject_with = reject_with->currentData().toString();
 	rule->not_source_ports = split_list(not_source_ports->text());
 	for (const QString &text : split_list(not_icmp_types->text())) {

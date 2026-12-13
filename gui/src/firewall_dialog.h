@@ -28,6 +28,7 @@
 #include <QString>
 
 class QCheckBox;
+class ncfg_word_checks;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -84,7 +85,7 @@ private:
 
 	QComboBox *chain;
 	QLineEdit *new_chain; /* a new chain of the firewall's own, 10.1011 */
-	QLineEdit *jump;      /* where a jump or goto goes, 10.1011 */
+	QComboBox *jump;      /* where a jump or goto goes, 10.1011 */
 	QLineEdit *name;
 	QComboBox *action;
 	QComboBox *protocol;
@@ -99,7 +100,7 @@ private:
 	QCheckBox *state_invalid;
 	QLineEdit *stations;
 	QLineEdit *hours;
-	QLineEdit *days;
+	ncfg_word_checks *days;
 	QCheckBox *translated;
 	QLineEdit *over;
 	QCheckBox *over_by_destination;
@@ -120,8 +121,8 @@ private:
 	QLineEdit *not_source_ports;
 	QComboBox *reject_with;
 	/* 10.999 */
-	QLineEdit *tcp_flags;
-	QLineEdit *not_tcp_flags;
+	ncfg_word_checks *tcp_flags;
+	ncfg_word_checks *not_tcp_flags;
 	/* 10.1000 */
 	QLineEdit *limit;
 	QLineEdit *limit_over;

@@ -23,7 +23,7 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 # here too.
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += firewall_load.cpp ../src/firewall_dialog.cpp ../src/ncfg_connection.cpp
+SOURCES += firewall_load.cpp ../src/firewall_dialog.cpp ../src/word_checks.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/firewall_dialog.h ../src/ncfg_connection.h
 
 # The daemon this drives, by absolute path: the test starts a real one, because
@@ -34,3 +34,6 @@ HEADERS += ../src/firewall_dialog.h ../src/ncfg_connection.h
 # build, so these probes tested the GUI against a daemon nothing installs --
 # and one that has never heard of `dhcp_server` (doc/journal.md 10.606).
 DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
+
+# The flow layout word_checks puts its boxes in.
+include(../../qtkit/qtkit.pri)
