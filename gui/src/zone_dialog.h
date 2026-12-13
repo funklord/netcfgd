@@ -11,6 +11,7 @@
 
 class QLabel;
 class QLineEdit;
+class ncfg_word_checks;
 class QComboBox;
 class QSpinBox;
 
@@ -37,7 +38,7 @@ private:
 	QString          summary;
 
 	QLineEdit *name;
-	QLineEdit *reach;
+	ncfg_word_checks *reach;
 	QSpinBox  *client_limit;
 	QComboBox *client_limit_unit;
 	QLineEdit *hosts;

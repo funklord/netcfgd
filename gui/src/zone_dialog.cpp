@@ -8,6 +8,7 @@
  */
 #include "zone_dialog.h"
 #include "fixed_name.h"
+#include "word_checks.h"
 
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -64,9 +65,23 @@ ncfg_zone_dialog::ncfg_zone_dialog(ncfg_connection *connection, const ncfg_zone_
 	ncfg_fix_name(name, !before.isEmpty(), QStringLiteral("zone"));
 	form->addRow(QStringLiteral("name"), name);
 
-	reach = new QLineEdit(existing.reach.join(QStringLiteral(", ")), this);
-	reach->setObjectName(QStringLiteral("zone_reach"));
-	reach->setPlaceholderText(QStringLiteral("internet -- the zones its traffic may reach"));
+	/* The zones there are, ticked rather than typed (word_checks.h); a zone
+	 * the document names that this host does not know is kept as read. */
+	QStringList known_zones = { QStringLiteral("internet") };
+	{
+		QList<ncfg_zone_row> rows;
+		QString              ignored;
+		if (connection && connection->zones(&rows, &ignored)) {
+			for (const ncfg_zone_row &row : rows) {
+				if (row.name != existing.name && !known_zones.contains(row.name)) {
+					known_zones << row.name;
+				}
+			}
+		}
+	}
+	reach = new ncfg_word_checks(known_zones, QStringLiteral("zone_reach"), this);
+	reach->set_chosen(existing.reach);
+	reach->setToolTip(QStringLiteral("the zones its traffic may reach"));
 	form->addRow(QStringLiteral("reaches"), reach);
 
 	hosts = new QLineEdit(existing.hosts.join(QStringLiteral(", ")), this);
@@ -137,8 +152,7 @@ void ncfg_zone_dialog::submit()
 {
 	ncfg_zone_row zone;
 	zone.name = name->text().trimmed();
-	zone.reach = reach->text().split(QRegularExpression(QStringLiteral("[,\\s]+")),
-	    Qt::SkipEmptyParts);
+	zone.reach = reach->chosen();
 	zone.client_limit = client_limit->value() == 0
 	                        ? QString()
 	                        : QString::number(client_limit->value()) +

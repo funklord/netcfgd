@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QLabel>
 #include <QSpinBox>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QMetaObject>
@@ -160,8 +161,13 @@ int main(int argc, char **argv)
 	{
 		ncfg_zone_dialog dialog(&connection, ncfg_zone_row());
 		dialog.findChild<QLineEdit *>(QStringLiteral("zone_name"))->setText(QStringLiteral("iot"));
-		dialog.findChild<QLineEdit *>(QStringLiteral("zone_reach"))
-		    ->setText(QStringLiteral("internet"));
+		auto *internet = dialog.findChild<QCheckBox *>(QStringLiteral("zone_reach_internet"));
+		check(internet && dialog.findChild<QCheckBox *>(QStringLiteral("zone_reach_guest"))
+		          ? QStringLiteral("offered") : QStringLiteral("<no boxes>"),
+		    QStringLiteral("offered"), "a zone's reach is ticked from the zones there are");
+		if (internet) {
+			internet->setChecked(true);
+		}
 		check(save(&dialog), QStringLiteral("saved"), "a new zone saves");
 	}
 	check(listed(&connection), QStringLiteral("guest>internet/5mbit internet>/ iot>internet/"),
