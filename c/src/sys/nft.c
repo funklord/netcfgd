@@ -18,6 +18,7 @@
 
 #include "ncfg/sha256.h"
 #include "ncfg/wire.h"
+#include "nft_internal.h"
 
 #include <arpa/inet.h>
 #include <grp.h>
@@ -134,6 +135,17 @@ static int build(ncfg_buf_t *out, uint16_t kind, uint16_t flags, uint32_t seq, u
 	    seq, &body, attrs, err, err_size);
 	ncfg_buf_free(&body);
 	return built;
+}
+
+int ncfg_nft_build_message(ncfg_buf_t *out, uint16_t kind, uint16_t flags, uint32_t seq,
+    uint8_t family, const ncfg_buf_t *attrs, char *err, size_t err_size)
+{
+	return build(out, kind, flags, seq, family, attrs, err, err_size);
+}
+
+void ncfg_nft_put_be32(ncfg_buf_t *out, uint16_t kind, uint32_t value)
+{
+	put_be32(out, kind, value);
 }
 
 /* A batch begin or end marker. */
@@ -341,6 +353,7 @@ static int audit_message(const ncfg_wire_message_t *message, char *err, size_t e
 	case NFT_MSG_GETTABLE:
 	case NFT_MSG_GETCHAIN:
 	case NFT_MSG_GETRULE:
+	case NFT_MSG_GETSET:
 	case NFT_MSG_GETSETELEM:
 		/*
 		 * Reading outside netcfgd's table is deliberate and is not a hole
@@ -376,11 +389,14 @@ static int audit_message(const ncfg_wire_message_t *message, char *err, size_t e
 			    !read_name(&area, NFTA_SET_NAME, set_name, sizeof(set_name), err, err_size)) {
 				return 0;
 			}
+			/* And a host list's (10.1017), `hosts-NAME-4` or `-6`. */
 			if (strncmp(set_name, "over-", 5) != 0 && strncmp(set_name, "slot-", 5) != 0 &&
-			    strncmp(set_name, "conn-", 5) != 0) {
+			    strncmp(set_name, "conn-", 5) != 0 &&
+			    strncmp(set_name, NCFG_NFT_LIST_SET_PREFIX,
+			        strlen(NCFG_NFT_LIST_SET_PREFIX)) != 0) {
 				ncfg_error_set(err, err_size,
-				    "a set `%s`, which is neither an `over` meter, a connection count nor a "
-				    "slot", set_name);
+				    "a set `%s`, which is neither an `over` meter, a connection count, a "
+				    "slot nor a host list", set_name);
 				return 0;
 			}
 			return 1;
@@ -398,8 +414,12 @@ static int audit_message(const ncfg_wire_message_t *message, char *err, size_t e
 			        err_size)) {
 				return 0;
 			}
-			if (strncmp(set_name, "slot-", 5) != 0) {
-				ncfg_error_set(err, err_size, "members of a set `%s`, which is not a slot",
+			/* Or a host list's, filled from its files (10.1017). */
+			if (strncmp(set_name, "slot-", 5) != 0 &&
+			    strncmp(set_name, NCFG_NFT_LIST_SET_PREFIX,
+			        strlen(NCFG_NFT_LIST_SET_PREFIX)) != 0) {
+				ncfg_error_set(err, err_size,
+				    "members of a set `%s`, which is neither a slot nor a host list",
 				    set_name);
 				return 0;
 			}
@@ -1151,10 +1171,25 @@ typedef struct {
 	uint8_t  bytes[16];
 	uint32_t length;
 	uint32_t prefix;
-	/* A slot's set rather than an address (10.932): `@slot:NAME`, expanded to
-	 * one family by the caller as `@slot:NAME/4` or `/6`. Empty otherwise. */
-	char     slot[NCFG_FIREWALL_SLOT_NAME_MAX + 1u];
+	/* A set rather than an address: a slot's, `@slot:NAME` (10.932), or a
+	 * host list's with files, `@host_list:NAME` (10.1017), expanded to one
+	 * family by the caller as `.../4` or `/6`. The kernel set's name; empty
+	 * otherwise. */
+	char     set[NCFG_NFT_NAME_MAX];
 } nft_address_t;
+
+/* How long the set-naming prefix `text` starts with is, `@slot:` or
+ * `@host_list:` (10.1017); 0 for an address. */
+static size_t set_reference(const char *text)
+{
+	if (strncmp(text, "@slot:", 6u) == 0) {
+		return 6u;
+	}
+	if (strncmp(text, NCFG_HOST_LIST_PREFIX, strlen(NCFG_HOST_LIST_PREFIX)) == 0) {
+		return strlen(NCFG_HOST_LIST_PREFIX);
+	}
+	return 0u;
+}
 
 /*
  * One schedule piece, as nft writes `meta hour "08:00"-"09:30" meta day 1`:
@@ -1202,20 +1237,29 @@ static int parse_address(const char *text, nft_address_t *out, char *err, size_t
 	long        prefix = -1;
 
 	memset(out, 0, sizeof(*out));
-	/* A slot's set, one family of it (10.932): only the expanded form, so an
-	 * unexpanded `@slot:NAME` is not taken for either family by mistake. */
-	if (strncmp(text, "@slot:", 6u) == 0) {
-		const size_t name = slash ? (size_t)(slash - text) - 6u : 0u;
+	/* A set, one family of it (10.932, 10.1017): only the expanded form, so
+	 * an unexpanded `@slot:NAME` is not taken for either family by mistake. */
+	if (set_reference(text)) {
+		const size_t skip = set_reference(text);
+		const size_t name = slash && (size_t)(slash - text) > skip
+		    ? (size_t)(slash - text) - skip : 0u;
+		const int    six = slash && slash[1] == '6';
+		char         bare[NCFG_NFT_NAME_MAX];
 
-		if (!slash || name == 0u || name > NCFG_FIREWALL_SLOT_NAME_MAX ||
+		if (!slash || name == 0u || name > NCFG_FIREWALL_SLOT_NAME_MAX + 16u ||
 		    (strcmp(slash, "/4") != 0 && strcmp(slash, "/6") != 0)) {
-			ncfg_error_set(err, err_size, "`%s` is not one family of a slot", text);
+			ncfg_error_set(err, err_size, "`%s` is not one family of a set", text);
 			return 0;
 		}
-		memcpy(out->slot, text + 6, name);
-		out->slot[name] = '\0';
-		out->nfproto = slash[1] == '6' ? NFPROTO_IPV6 : NFPROTO_IPV4;
-		out->length = slash[1] == '6' ? 16u : 4u;
+		memcpy(bare, text + skip, name);
+		bare[name] = '\0';
+		if (skip == 6u) {
+			ncfg_nft_slot_set_name(bare, six, out->set, sizeof(out->set));
+		} else {
+			ncfg_nft_list_set_name(bare, six, out->set, sizeof(out->set));
+		}
+		out->nfproto = six ? NFPROTO_IPV6 : NFPROTO_IPV4;
+		out->length = six ? 16u : 4u;
 		return 1;
 	}
 	if (span == 0u || span >= sizeof(host)) {
@@ -1265,16 +1309,13 @@ static void put_address_match(ncfg_buf_t *list, const nft_address_t *address, in
 		offset = source ? 8u : 24u;
 	}
 	put_payload(list, NFT_PAYLOAD_NETWORK_HEADER, offset, address->length);
-	/* A slot's members (10.932): the address looked up in the slot's set,
-	 * by name -- a set the same transaction makes is found by it. */
-	if (address->slot[0]) {
+	/* A set's members (10.932, 10.1017): the address looked up in it, by
+	 * name -- a set the same transaction makes is found by it. */
+	if (address->set[0]) {
 		ncfg_buf_t data;
-		char       set_name[NCFG_NFT_NAME_MAX];
 
-		ncfg_nft_slot_set_name(address->slot, address->nfproto == NFPROTO_IPV6, set_name,
-		    sizeof(set_name));
 		ncfg_buf_init(&data, 0);
-		ncfg_wire_attr_put_str(&data, NFTA_LOOKUP_SET, set_name);
+		ncfg_wire_attr_put_str(&data, NFTA_LOOKUP_SET, address->set);
 		put_be32(&data, NFTA_LOOKUP_SREG, NFT_REG_1);
 		/* `!= @set`, as nft writes it: the lookup inverted (0345). */
 		if (negate) {
@@ -1415,7 +1456,7 @@ static void normal_address(const char *text, char *out, size_t out_size)
 	uint32_t      at;
 
 	/* A slot's set is its name, never an address (10.932). */
-	if (!parse_address(text, &address, NULL, 0) || address.slot[0]) {
+	if (!parse_address(text, &address, NULL, 0) || address.set[0]) {
 		(void)snprintf(out, out_size, "%s", text);
 		return;
 	}
@@ -2389,10 +2430,10 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		for (side = 0; side < 2; side++) {
 			for (at = 0; at < counts[side]; at++) {
 				const char   *text = lists[side][at];
-				char          slot[NCFG_FIREWALL_SLOT_NAME_MAX + 16u];
+				char          slot[NCFG_NFT_NAME_MAX];
 				nft_address_t excluded;
 
-				if (strncmp(text, "@slot:", 6u) == 0) {
+				if (set_reference(text)) {
 					if (!family) {
 						continue;
 					}
@@ -2783,7 +2824,7 @@ static int expand_slots(char *const *in, size_t count, char ***out, size_t *out_
 	*out = (char **)(uintptr_t)in;
 	*out_count = count;
 	for (at = 0; at < count; at++) {
-		slots += strncmp(in[at], "@slot:", 6u) == 0 && !strchr(in[at], '/');
+		slots += set_reference(in[at]) && !strchr(in[at], '/');
 	}
 	if (!slots) {
 		return 1;
@@ -2793,7 +2834,7 @@ static int expand_slots(char *const *in, size_t count, char ***out, size_t *out_
 		return 0;
 	}
 	for (at = 0; at < count; at++) {
-		if (strncmp(in[at], "@slot:", 6u) == 0 && !strchr(in[at], '/')) {
+		if (set_reference(in[at]) && !strchr(in[at], '/')) {
 			size_t length = strlen(in[at]) + 3u;
 
 			list[to] = malloc(length);
@@ -3923,6 +3964,62 @@ int ncfg_nft_build_slot_dump(ncfg_buf_t *out, uint32_t seq, const char *slot, in
 	return built;
 }
 
+int ncfg_nft_build_set_dump(ncfg_buf_t *out, uint32_t seq, char *err, size_t err_size)
+{
+	ncfg_buf_t attrs;
+	int        built;
+
+	/* Every table's, as the rule dump is: naming netcfgd's table makes a
+	 * machine without one answer ENOENT, a note on every pass. The reader
+	 * keeps netcfgd's. */
+	ncfg_buf_init(&attrs, 0);
+	built = build(out, NFT_MSG_GETSET, NLM_F_DUMP, seq, NFPROTO_INET, &attrs, err, err_size);
+	ncfg_buf_free(&attrs);
+	return built;
+}
+
+int ncfg_nft_list_set_read(const void *payload, size_t length, char *name, size_t name_size,
+    char *digest, size_t digest_size)
+{
+	ncfg_wire_attrs_t area;
+	ncfg_wire_attr_t  attr;
+	char              table[NCFG_NFT_NAME_MAX];
+	const uint8_t    *udata;
+	size_t            at;
+
+	if (!payload_attrs(payload, length, &area, NULL, 0) ||
+	    ((const uint8_t *)payload)[0] != NFPROTO_INET ||
+	    !read_name(&area, NFTA_SET_TABLE, table, sizeof(table), NULL, 0) ||
+	    strcmp(table, NCFG_NFT_TABLE) != 0 ||
+	    !read_name(&area, NFTA_SET_NAME, name, name_size, NULL, 0) ||
+	    strncmp(name, NCFG_NFT_LIST_SET_PREFIX, strlen(NCFG_NFT_LIST_SET_PREFIX)) != 0) {
+		return 0;
+	}
+	digest[0] = '\0';
+	if (ncfg_wire_attrs_find(&area, NFTA_SET_USERDATA, &attr, NULL, 0) != NCFG_WIRE_OK) {
+		return 1;
+	}
+	/* libnftnl's TLVs: a type byte, a length byte, the value. */
+	udata = attr.value;
+	for (at = 0; at + 2u <= attr.length; at += 2u + udata[at + 1u]) {
+		const size_t span = udata[at + 1u];
+		size_t       text;
+
+		if (at + 2u + span > attr.length) {
+			break;
+		}
+		/* The comment's text, without the terminator nft writes. */
+		for (text = 0; text < span && udata[at + 2u + text]; text++) {
+		}
+		if (udata[at] == NCFG_NFT_UDATA_SET_COMMENT && text > 7u &&
+		    memcmp(udata + at + 2u, "sha256=", 7u) == 0 && text - 7u < digest_size) {
+			memcpy(digest, udata + at + 9u, text - 7u);
+			digest[text - 7u] = '\0';
+		}
+	}
+	return 1;
+}
+
 int ncfg_nft_slot_members_read(const void *payload, size_t length,
     ncfg_nft_slot_member_t **members, size_t *count, char *err, size_t err_size)
 {
@@ -4253,6 +4350,17 @@ int ncfg_nft_build_replace_carrying(ncfg_buf_t *out, uint32_t first_seq, int tab
 			static const int sources[NCFG_NFT_FILTER_CHAIN_COUNT] = { 0, 1, 2, 3, 4, 3, 2 };
 			size_t k;
 
+			/* **The host lists' sets before any chain** (10.1017): a rule
+			 * looks one up by name, so it has to be there. Read here, at
+			 * apply, from the files the document names. */
+			for (k = 0; ok && k < firewall->list_count; k++) {
+				ncfg_nft_list_t loaded;
+
+				ok = ncfg_nft_list_load(&firewall->lists[k], &loaded, err, err_size) &&
+				     ncfg_nft_put_list(&transaction, &seq, &last_acked,
+				         firewall->lists[k].name, &loaded, err, err_size);
+				ncfg_nft_list_free(&loaded);
+			}
 			/* **The firewall's own chains first** (10.1011): a rule that
 			 * jumps names a chain that has to exist when the rule is
 			 * added. No hook, no policy; their rules come after the base
@@ -6387,13 +6495,21 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 		    (reading.length == 16u && (reading.offset == 8u || reading.offset == 24u)))) {
 			/* A slot's members (10.932): `ip saddr @slot-NAME-4`, read back as
 			 * the `@slot:NAME` the rule was written with. Only a slot's set. */
-			char         set[NCFG_NFT_NAME_MAX];
+			char         set[NCFG_NFT_NAME_MAX] = "";
 			const int    source = reading.offset == 12u || reading.offset == 8u;
+			/* Or a host list's (10.1017), read back as `@host_list:NAME`. */
+			const size_t list_prefix = strlen(NCFG_NFT_LIST_SET_PREFIX);
+			const int    have = read_name(&data, NFTA_LOOKUP_SET, set, sizeof(set), NULL, 0);
+			const int    list = strncmp(set, NCFG_NFT_LIST_SET_PREFIX, list_prefix) == 0;
+			const size_t skip = list ? list_prefix : 5u;
+			const char  *as = list ? NCFG_HOST_LIST_PREFIX : "@slot:";
 			size_t       named;
 
-			if (!read_name(&data, NFTA_LOOKUP_SET, set, sizeof(set), NULL, 0) ||
-			    strncmp(set, "slot-", 5u) != 0 || (named = strlen(set)) < 8u ||
-			    named > 5u + NCFG_FIREWALL_SLOT_NAME_MAX + 2u ||
+			if (!have ||
+			    (strncmp(set, "slot-", 5u) != 0 &&
+			     strncmp(set, NCFG_NFT_LIST_SET_PREFIX, list_prefix) != 0) ||
+			    (named = strlen(set)) < skip + 3u ||
+			    named > skip + NCFG_FIREWALL_SLOT_NAME_MAX + 2u ||
 			    set[named - 2u] != '-' ||
 			    set[named - 1u] != (reading.length == 16u ? '6' : '4')) {
 				ncfg_error_set(err, err_size, "rule `%s` looks up a set netcfgd does not write",
@@ -6420,15 +6536,15 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 						return 0;
 					}
 					(void)snprintf(source ? out->not_from[*count] : out->not_to[*count],
-					    sizeof(out->not_from[0]), "@slot:%.48s", set + 5);
+					    sizeof(out->not_from[0]), "%s%.48s", as, set + skip);
 					(*count)++;
 					reading.what = LOADED_NONE;
 					reading.mask_length = 0;
 					continue;
 				}
 			}
-			(void)snprintf(source ? out->from : out->to, sizeof(out->from), "@slot:%.48s",
-			    set + 5);
+			(void)snprintf(source ? out->from : out->to, sizeof(out->from), "%s%.48s", as,
+			    set + skip);
 			reading.what = LOADED_NONE;
 			reading.mask_length = 0;
 		} else if (strcmp(name, "cmp") == 0) {
@@ -7438,12 +7554,50 @@ int ncfg_nft_firewall_matches(const ncfg_firewall_t *desired,
 			return 0;
 		}
 	}
+	/* The host lists' sets (10.1017), by the digest each carries against
+	 * what its files hold now: two sets a list, and no others. */
+	if (observed->list_count != desired->list_count * 2u) {
+		return 0;
+	}
+	for (at = 0; at < desired->list_count; at++) {
+		char   digest[NCFG_SHA256_HEX_SIZE];
+		char   problem[512];
+		char   line[NCFG_NFT_NAME_MAX + NCFG_SHA256_HEX_SIZE + 2u];
+		char   set_name[NCFG_NFT_NAME_MAX];
+		int    six;
+		size_t one;
+
+		if (!ncfg_nft_list_digest(&desired->lists[at], digest, sizeof(digest), problem,
+		        sizeof(problem))) {
+			return 0;
+		}
+		for (six = 0; six < 2; six++) {
+			int found = 0;
+
+			ncfg_nft_list_set_name(desired->lists[at].name, six, set_name, sizeof(set_name));
+			(void)snprintf(line, sizeof(line), "%s %s", set_name, digest);
+			for (one = 0; one < observed->list_count; one++) {
+				found = found || strcmp(observed->lists[one], line) == 0;
+			}
+			if (!found) {
+				return 0;
+			}
+		}
+	}
 	at = 0;
 	ncfg_buf_init(&built, 0);
-	if (!ncfg_nft_build_replace(&built, 1u, 0, NULL, 0, desired, &batch, refusal,
-	        refusal_size)) {
-		ncfg_buf_free(&built);
-		return 0;
+	/* Built without the lists' sets, which would read every file again: a
+	 * rule looks one up by name, which needs no set in this transaction. */
+	{
+		ncfg_firewall_t rules_only = *desired;
+
+		rules_only.lists = NULL;
+		rules_only.list_count = 0;
+		if (!ncfg_nft_build_replace(&built, 1u, 0, NULL, 0, &rules_only, &batch, refusal,
+		        refusal_size)) {
+			ncfg_buf_free(&built);
+			return 0;
+		}
 	}
 	ncfg_wire_messages_start(&walk, built.data, built.length);
 	while (same && ncfg_wire_messages_next(&walk, &message, NULL, 0) == NCFG_WIRE_OK) {

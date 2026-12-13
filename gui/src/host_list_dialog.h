@@ -53,6 +53,8 @@ private:
 	QLineEdit      *name;
 	QPlainTextEdit *members;
 	QPlainTextEdit *addresses; /* 10.1005 */
+	QStringList     files;     /* 10.1017, kept as read */
+	QStringList     pins;
 	QLabel         *note;
 };
 

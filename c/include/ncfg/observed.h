@@ -1789,6 +1789,11 @@ typedef struct ncfg_observed_firewall {
 	 * rules follow the base chains' in `rules`, a chain at a time. */
 	char                         **chains;
 	size_t                         chain_count;
+	/* The host lists' sets (10.1017), as `SET DIGEST`, sorted: the digest
+	 * of what each was filled with, from its comment. The members are not
+	 * read back -- a list may hold a million. Omitted when empty. */
+	char                         **lists;
+	size_t                         list_count;
 } ncfg_observed_firewall_t;
 
 /* Release one and what it holds, for the pass that replaces it. NULL is

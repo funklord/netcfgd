@@ -280,7 +280,8 @@ secret
 certificate
 client_ca
 #
-# The firewall and queuing language of 2026-12-12/13 (10.996 to 10.1013), classified late: each matches or marks packets, shapes
+# The firewall and queuing language of 2026-12-12/13 (10.996 to 10.1013, and
+# 10.1017's `sha256`), classified late: each matches or marks packets, shapes
 # a link or answers a port, which is configuring the network. `not_user` and
 # `not_group` match the sending process's owner as `user` and `group` do and
 # hand nothing to anybody; `nat_address` chooses the address a link's NAT
@@ -318,6 +319,7 @@ set_class
 set_ct_mark
 set_dscp
 set_mark
+sha256
 source_port
 spoofed
 tcp_flags

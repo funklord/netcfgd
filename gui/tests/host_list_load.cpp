@@ -21,6 +21,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QLabel>
+#include <QPushButton>
 #include <QLineEdit>
 #include <QMetaObject>
 #include <QPlainTextEdit>
@@ -208,6 +209,31 @@ int main(int argc, char **argv)
 	        ? QStringLiteral("deleted") : error,
 	    QStringLiteral("deleted"), "one nothing names can");
 	stop(&daemon);
+
+	/* A list that reads files (10.1017) is shown and not offered for a save:
+	 * the daemon takes a `file` from root alone. */
+	{
+		ncfg_host_list_row feed;
+		feed.name = QStringLiteral("feed");
+		feed.files << QStringLiteral("/var/lib/netcfgd/list/feed.txt");
+		feed.sha256 << QString();
+		ncfg_host_list_dialog dialog(&connection, feed);
+		auto *shown = dialog.findChild<QLabel *>(QStringLiteral("host_list_files"));
+		auto *note = dialog.findChild<QLabel *>(QStringLiteral("host_list_note"));
+		auto *saving = dialog.findChild<QPushButton *>(QStringLiteral("host_list_save"));
+		check(shown && shown->text().contains(QStringLiteral("feed.txt")) && saving &&
+		        !saving->isEnabled() && note && note->text().contains(QStringLiteral("root"))
+		        ? QStringLiteral("shown, not offered")
+		        : QStringLiteral("offered"),
+		    QStringLiteral("shown, not offered"),
+		    "a list with files shows them and offers no save");
+		check(ncfg_host_list_block(feed).contains(
+		          QStringLiteral("\tfile = [\"/var/lib/netcfgd/list/feed.txt\"]\n")) &&
+		        ncfg_host_list_block(feed).contains(QStringLiteral("\tsha256 = [\"\"]\n"))
+		        ? QStringLiteral("kept")
+		        : ncfg_host_list_block(feed),
+		    QStringLiteral("kept"), "  and its block, written, keeps the files and pins");
+	}
 
 	fprintf(stderr, "host_list_load: %s\n", failures ? "FAILED" : "all checks passed");
 	return failures ? 1 : 0;

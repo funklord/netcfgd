@@ -36,6 +36,7 @@
 #include <arpa/inet.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 
 #include <linux/netfilter.h>
@@ -2293,6 +2294,91 @@ static void a_slot_in_a_rule_is_a_lookup_per_family(void)
 	ncfg_buf_free(&out);
 }
 
+/*
+ * A host list's files (10.1017): what a line may be, what merging makes of
+ * overlaps, that the digest is of what goes into the kernel rather than of
+ * how the file spells it, and that a pinned file which does not match is left
+ * out and said.
+ */
+static void host_lists_are_read(void)
+{
+	char             dir[] = "/tmp/ncfg-nft-list.XXXXXX";
+	char             one[64];
+	char             two[64];
+	char            *files[1];
+	char            *pins[1];
+	char            *own[1] = { (char *)"203.0.113.7" };
+	char             err[NCFG_ERROR_MAX];
+	char             wrong[65];
+	ncfg_host_list_t list;
+	ncfg_nft_list_t  read_one;
+	ncfg_nft_list_t  read_two;
+	ncfg_nft_list_t  entry;
+	FILE            *file;
+
+	memset(&entry, 0, sizeof(entry));
+	check(ncfg_nft_list_entry(&entry, "10.0.0.0/8") == 1 &&
+	    ncfg_nft_list_entry(&entry, "192.0.2.10-192.0.2.20") == 1 &&
+	    ncfg_nft_list_entry(&entry, "2001:db8::/32") == 1,
+	    "a list line may be an address's network, a range or an IPv6 network");
+	check(ncfg_nft_list_entry(&entry, "example.com") == -1 &&
+	    ncfg_nft_list_entry(&entry, "10.0.0.0/33") == -1 &&
+	    ncfg_nft_list_entry(&entry, "192.0.2.20-192.0.2.10") == -1 &&
+	    ncfg_nft_list_entry(&entry, "10.0.0.1-2001:db8::1") == -1,
+	    "  and not a name, a prefix past its family, a range backwards or one across families");
+	ncfg_nft_list_free(&entry);
+
+	if (!mkdtemp(dir)) {
+		check(0, "a directory for the list files");
+		return;
+	}
+	(void)snprintf(one, sizeof(one), "%s/one", dir);
+	(void)snprintf(two, sizeof(two), "%s/two", dir);
+	file = fopen(one, "w");
+	if (file) {
+		fputs("# a feed\n10.0.0.0/8\n10.1.2.3 seen today\n192.0.2.10-192.0.2.20\n"
+		      "192.0.2.21\nnonsense\n2001:db8::/32\n", file);
+		fclose(file);
+	}
+	file = fopen(two, "w");
+	if (file) {
+		fputs("2001:db8::/32\n192.0.2.10-192.0.2.21 ; joined\n10.0.0.0/8\n", file);
+		fclose(file);
+	}
+	memset(&list, 0, sizeof(list));
+	list.name = (char *)"feed";
+	list.addresses = own;
+	list.address_count = 1u;
+	files[0] = one;
+	list.file = files;
+	list.file_count = 1u;
+	check(ncfg_nft_list_load(&list, &read_one, err, sizeof(err)), "a list file is read");
+	check(read_one.range_count[0] == 3u && read_one.range_count[1] == 1u,
+	    "  merged: the address inside a network and the address touching a range are gone");
+	check(read_one.skipped == 1u && read_one.problem[0] == '\0',
+	    "  the line that is no address skipped, and nothing left out");
+	files[0] = two;
+	check(ncfg_nft_list_load(&list, &read_two, err, sizeof(err)) &&
+	    strcmp(read_one.digest, read_two.digest) == 0,
+	    "the same ranges spelled and ordered otherwise have the same digest");
+	ncfg_nft_list_free(&read_two);
+
+	memset(wrong, '0', 64u);
+	wrong[64] = '\0';
+	pins[0] = wrong;
+	list.file_sha256 = pins;
+	list.file_sha256_count = 1u;
+	check(ncfg_nft_list_load(&list, &read_two, err, sizeof(err)) &&
+	    read_two.range_count[0] == 1u && read_two.left_out == 1u &&
+	    strstr(read_two.problem, "is not the file its sha256 pins") != NULL,
+	    "a file that is not the one pinned is left out, said, and the list's own stays");
+	ncfg_nft_list_free(&read_two);
+	ncfg_nft_list_free(&read_one);
+	(void)remove(one);
+	(void)remove(two);
+	(void)rmdir(dir);
+}
+
 int main(void)
 {
 	char err[NCFG_ERROR_MAX];
@@ -2301,6 +2387,7 @@ int main(void)
 	static const char *const two[] = { "wan0", "wwan0" };
 
 	offload_is_written();
+	host_lists_are_read();
 
 	/*
 	 * **The transaction, and the only two names in it.**

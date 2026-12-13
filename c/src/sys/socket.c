@@ -8,8 +8,9 @@
  * discipline has to be a rule instead -- so the rule is that the file holding
  * the socket does no parsing, and the file doing the parsing holds no socket.
  *
- * There are seven syscalls: socket, bind, setsockopt, send, recv, close, and
- * the recv again with `MSG_PEEK`. Everything else here is a loop around them.
+ * There are eight syscalls: socket, bind, getsockopt, setsockopt, send, recv,
+ * close, and the recv again with `MSG_PEEK`. Everything else here is a loop
+ * around them.
  */
 #include "ncfg/netlink.h"
 
@@ -861,6 +862,39 @@ int ncfg_netlink_request(ncfg_netlink_t *netlink, uint16_t kind, uint16_t flags,
 	    NCFG_NETLINK_REPLY_INITIAL, out, err, err_size);
 }
 
+/*
+ * Room in the send buffer for one batch of `length` bytes (10.1017).
+ *
+ * The kernel takes a netlink datagram only if it fits the socket's send
+ * buffer, whose default and ceiling for anybody without CAP_NET_ADMIN is
+ * `net.core.wmem_max` -- 212,992 bytes, measured on ml350, which an nftables
+ * table carrying a list of a few thousand networks passes. nft says to raise
+ * the sysctl; a daemon raising a machine-wide setting for its own batch is
+ * not that daemon's business, so it asks for this socket alone, with
+ * `SO_SNDBUFFORCE`, which root may set past the ceiling, and `SO_SNDBUF`
+ * where it is not root. Quietly: a buffer that stays small is said by the
+ * send that follows, as EMSGSIZE.
+ */
+static void make_room(const ncfg_netlink_t *netlink, size_t length)
+{
+	int       have = 0;
+	socklen_t size = (socklen_t)sizeof(have);
+	int       want;
+
+	if (length > (size_t)(1u << 30)) {
+		return;
+	}
+	want = (int)length + 4096;
+	/* The kernel keeps twice what was set, and says that back. */
+	if (getsockopt(netlink->fd, SOL_SOCKET, SO_SNDBUF, &have, &size) == 0 && have / 2 >= want) {
+		return;
+	}
+	if (setsockopt(netlink->fd, SOL_SOCKET, SO_SNDBUFFORCE, &want, (socklen_t)sizeof(want))
+	    != 0) {
+		(void)setsockopt(netlink->fd, SOL_SOCKET, SO_SNDBUF, &want, (socklen_t)sizeof(want));
+	}
+}
+
 int ncfg_netlink_send_batch(ncfg_netlink_t *netlink, const void *bytes, size_t length,
     uint32_t last_acked, ncfg_netlink_reply_t *out, char *err, size_t err_size)
 {
@@ -871,6 +905,7 @@ int ncfg_netlink_send_batch(ncfg_netlink_t *netlink, const void *bytes, size_t l
 		return 0;
 	}
 	memset(out, 0, sizeof(*out));
+	make_room(netlink, length);
 	if (!send_bytes(netlink, bytes, length, err, err_size)) {
 		return 0;
 	}

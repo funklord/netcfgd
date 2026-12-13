@@ -2282,6 +2282,45 @@ static void check_slot_references(ncfg_lower_ctx_t *ctx, const ncfg_firewall_t *
 	}
 }
 
+/* A host list with files into the firewall's own (10.1017), once, in name
+ * order; the copy is the firewall's, which outlives nothing of the list's. */
+static void take_list(ncfg_lower_ctx_t *ctx, const ncfg_host_list_t *list)
+{
+	ncfg_firewall_t  *firewall = ctx->document->firewall;
+	ncfg_host_list_t *copy;
+	size_t            at;
+	size_t            place;
+
+	for (at = 0; at < firewall->list_count; at++) {
+		if (strcmp(firewall->lists[at].name, list->name) == 0) {
+			return;
+		}
+	}
+	copy = ncfg_push(ctx, &firewall->lists, &firewall->list_count, sizeof(*copy));
+	if (!copy) {
+		return;
+	}
+	memset(copy, 0, sizeof(*copy));
+	copy->name = ncfg_dup(ctx, list->name);
+	for (at = 0; at < list->address_count; at++) {
+		(void)ncfg_push_string(ctx, &copy->addresses, &copy->address_count, list->addresses[at]);
+	}
+	for (at = 0; at < list->file_count; at++) {
+		(void)ncfg_push_string(ctx, &copy->file, &copy->file_count, list->file[at]);
+	}
+	for (at = 0; at < list->file_sha256_count; at++) {
+		(void)ncfg_push_string(ctx, &copy->file_sha256, &copy->file_sha256_count, list->file_sha256[at]);
+	}
+	/* Sorted by name, by moving the new one back into place. */
+	for (place = firewall->list_count - 1u; place > 0u &&
+	     strcmp(firewall->lists[place - 1u].name, firewall->lists[place].name) > 0; place--) {
+		ncfg_host_list_t swap = firewall->lists[place - 1u];
+
+		firewall->lists[place - 1u] = firewall->lists[place];
+		firewall->lists[place] = swap;
+	}
+}
+
 /*
  * One of a rule's address lists with each `@host_list:NAME` replaced by the
  * list's addresses (10.1005), what was written kept in `written`. 0 where a
@@ -2319,12 +2358,23 @@ static int resolve_addresses(ncfg_lower_ctx_t *ctx, ncfg_span_t span, const char
 				host_list = &ctx->document->host_lists[find];
 			}
 		}
-		if (!host_list || host_list->address_count == 0u) {
+		if (!host_list || (host_list->address_count == 0u && host_list->file_count == 0u)) {
 			ncfg_diag(ctx, span, "firewall rule `%s/%s` names host list `%s` in `%s`, %s",
 			    chain, rule, one + prefix, key,
-			    host_list ? "which lists no `address`" : "which no `host_list` block declares");
+			    host_list ? "which lists no `address` and reads no `file`"
+			              : "which no `host_list` block declares");
 			ncfg_strings_free(resolved, resolved_count);
 			return 0;
+		}
+		/* A list with files is the kernel's sets (10.1017): the rule keeps the
+		 * name, which the builder looks up, and the list goes to the firewall
+		 * whole, its own addresses with it. */
+		if (host_list->file_count) {
+			take_list(ctx, host_list);
+			if (!ncfg_has_string(resolved, resolved_count, one)) {
+				(void)ncfg_push_string(ctx, &resolved, &resolved_count, one);
+			}
+			continue;
 		}
 		for (find = 0; find < host_list->address_count; find++) {
 			if (!ncfg_has_string(resolved, resolved_count, host_list->addresses[find])) {

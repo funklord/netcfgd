@@ -1310,6 +1310,84 @@ nft replace rule inet netcfgd mangle-prerouting handle "$handle" counter drop co
 check "the same rule without the check is planned back" \
 	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
 
+# A host list read from a file (10.1017): two interval sets a rule looks in,
+# filled from the file merged -- an overlap, a range, a duplicate, columns and
+# comments, a line that is no address -- and carrying what they hold as a
+# digest, so a changed file is planned and an unchanged one is not.
+cat > "$work/feed.txt" <<'LIST'
+# a feed, as published
+10.0.0.0/8
+10.1.2.3	seen 2026-12-13
+192.0.2.10-192.0.2.20 ; a range
+192.0.2.15
+198.51.100.0/24
+not-an-address
+2001:db8::/32
+LIST
+cat > "$work/etc/netcfgd.conf" <<CONF
+host_list "feed" {
+	address = ["203.0.113.7"]
+	file = ["$work/feed.txt"]
+}
+firewall {
+	input {
+		policy = "accept"
+		drop "feed" { from = "@host_list:feed" }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "a list from a file is applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list set inet netcfgd hosts-feed-4 > "$work/set4" 2>&1 || true
+nft list set inet netcfgd hosts-feed-6 > "$work/set6" 2>&1 || true
+check "its IPv4 set holds the file merged, and the list's own address" \
+	"$(tr -d '\n\t' < "$work/set4" | sed -n 's/.*elements = { \([^}]*\) }.*/\1/p' | tr -d ' ')" \
+	"10.0.0.0/8,192.0.2.10-192.0.2.20,198.51.100.0/24,203.0.113.7"
+check "its IPv6 set the IPv6 network" \
+	"$(tr -d '\n\t' < "$work/set6" | sed -n 's/.*elements = { \([^}]*\) }.*/\1/p' | tr -d ' ')" \
+	"2001:db8::/32"
+check "the set says what it holds" "$(grep -c 'comment "sha256=' "$work/set4" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "the rule looks in the set" 'ip saddr @hosts-feed-4 counter drop comment "name=feed'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with it" "$(cat "$work/plan")" "nothing to do"
+echo "100.64.0.0/10" >> "$work/feed.txt"
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "a changed file is planned" "$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "  and applied" "$(nft list set inet netcfgd hosts-feed-4 | grep -c '100.64.0.0/10' || true)" "1"
+# Pinned by sha256: the file that matches is read, one that does not is left
+# out and the plan says so, and the list's other entries stay.
+pin=$(sha256sum "$work/feed.txt" | cut -d' ' -f1)
+sed -i "s|file = \\[\"$work/feed.txt\"\\]|file = [\"$work/feed.txt\"]; sha256 = [\"$pin\"]|" \
+	"$work/etc/netcfgd.conf"
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "a file its sha256 pins is planned as it was" "$(cat "$work/plan")" "nothing to do"
+echo "192.0.2.200" >> "$work/feed.txt"
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "one that no longer matches is left out, and the plan says so" \
+	"$(grep -c 'host list `feed`: .*feed.txt is not the file its sha256 pins' "$work/plan" || true)" "1"
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "  leaving the list's own address" \
+	"$(nft list set inet netcfgd hosts-feed-4 | tr -d '\n\t ' | sed -n 's/.*elements={\([^}]*\)}.*/\1/p')" \
+	"203.0.113.7"
+
+# A list past what one netlink message holds, so the elements go in several:
+# five thousand networks, none touching another, so none is merged.
+awk 'BEGIN { for (i = 0; i < 5000; i++) printf "10.%d.%d.0/24\n", int(i / 125), i % 125 * 2 }' \
+	> "$work/big.txt"
+sed -i "s|file = \\[\"$work/feed.txt\"\\]; sha256 = \\[\"$pin\"\\]|file = [\"$work/big.txt\"]|" \
+	"$work/etc/netcfgd.conf"
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "a list of five thousand networks is applied" \
+	"$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+check "  and its set holds every one" \
+	"$(nft list set inet netcfgd hosts-feed-4 | grep -o '/24' | wc -l)" "5000"
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "  and the next plan has nothing to do with it" "$(cat "$work/plan")" "nothing to do"
+
 # Taking the firewall out of the document takes it out of the kernel.
 : > "$work/etc/netcfgd.conf"
 "$ncfg" apply > "$work/apply" 2>&1 || true

@@ -1134,10 +1134,13 @@ static void a_ruleset_that_moved_is_read_again(void)
 	queue(&nft.script, &nft.rules);
 	queue(&nft.script, &nft.chains);
 	queue(&nft.script, &nft.flowtables);
+	/* And the set dump (10.1017), which an empty answer serves as well. */
+	queue(&nft.script, &nft.flowtables);
 	queue(&nft.script, &nft.after);
 	queue(&nft.script, &settled);
 	queue(&nft.script, &rules_again);
 	queue(&nft.script, &chains_again);
+	queue(&nft.script, &nft.flowtables);
 	queue(&nft.script, &nft.flowtables);
 	queue(&nft.script, &settled);
 	kernel_of(&nft.kernel, &nft.replay, &nft.script);

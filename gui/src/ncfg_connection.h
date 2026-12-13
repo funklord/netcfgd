@@ -483,6 +483,9 @@ struct ncfg_host_list_row {
 	QStringList mac;
 	/* Its addresses and networks (10.1005). */
 	QStringList addresses;
+	/* The files more are read from and their pins (10.1017), kept as read. */
+	QStringList files;
+	QStringList sha256;
 };
 
 /* One zone (10.927, 10.928): the zones it reaches, and each client's cap as

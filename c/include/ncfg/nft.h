@@ -458,6 +458,80 @@ int ncfg_nft_build_replace_carrying(ncfg_buf_t *out, uint32_t first_seq, int tab
  * `slot-NAME-6`. */
 void ncfg_nft_slot_set_name(const char *slot, int ipv6, char *out, size_t out_size);
 
+/* ------------------------------------------------------------------------
+ * A host list's files, as two kernel sets (10.1017)
+ * ------------------------------------------------------------------------ */
+
+/* The sets' names, `hosts-NAME-4` and `hosts-NAME-6`. */
+#define NCFG_NFT_LIST_SET_PREFIX "hosts-"
+
+/* The most a list file may be, and the most ranges a list holds after
+ * merging: block lists' bounds (0305), which nftables measured well inside. */
+#define NCFG_NFT_LIST_FILE_MAX (64u * 1024u * 1024u)
+#define NCFG_NFT_LIST_RANGES_MAX (1u << 20)
+
+/* Elements in one NEWSETELEM message: an attribute's length is 16 bits, and
+ * an IPv6 element with its flags is 36 bytes. */
+#define NCFG_NFT_LIST_ELEMENTS_PER_MESSAGE 1024u
+
+/* libnftnl's NFTNL_UDATA_SET_COMMENT, the comment `nft list set` prints. */
+#define NCFG_NFT_UDATA_SET_COMMENT 7u
+
+/* One range of addresses, both ends included, in network order. */
+typedef struct {
+	uint8_t from[16];
+	uint8_t to[16];
+} ncfg_nft_list_range_t;
+
+/* A host list as read: [0] IPv4 and [1] IPv6, each sorted and merged. */
+typedef struct {
+	ncfg_nft_list_range_t *ranges[2];
+	size_t                 range_count[2];
+	size_t                 range_room[2];
+	/* SHA-256 of the ranges, which the set carries as `sha256=DIGEST`. */
+	char                   digest[65];
+	/* Lines that were not an entry, files left out, and the first file left
+	 * out with why, "" where none was. Cut at NCFG_NFT_LIST_RANGES_MAX sets
+	 * `over`. */
+	size_t                 skipped;
+	size_t                 left_out;
+	int                    over;
+	char                   problem[512];
+} ncfg_nft_list_t;
+
+void ncfg_nft_list_set_name(const char *list, int ipv6, char *out, size_t out_size);
+
+/* `list`'s own addresses and its files read, merged and digested: 1, or 0
+ * for out of memory. A file that cannot be used is left out and said in
+ * `problem`; that is not a failure. */
+int ncfg_nft_list_load(const ncfg_host_list_t *list, ncfg_nft_list_t *out, char *err,
+    size_t err_size);
+
+/* One entry as a list file writes it: 1 taken, -1 not an entry, 0 memory. */
+int ncfg_nft_list_entry(ncfg_nft_list_t *out, const char *text);
+
+void ncfg_nft_list_free(ncfg_nft_list_t *list);
+
+/* What `list` would fill its sets with, as the digest its sets carry, without
+ * reading a file whose device, inode, size and time are as they were when it
+ * was last read: the planner asks every pass. `problem` as the load's; 1, or
+ * 0 for out of memory. */
+int ncfg_nft_list_digest(const ncfg_host_list_t *list, char *digest, size_t digest_size,
+    char *problem, size_t problem_size);
+
+/* A dump of netcfgd's table's sets. */
+int ncfg_nft_build_set_dump(ncfg_buf_t *out, uint32_t seq, char *err, size_t err_size);
+
+/* One set of the dump: 1 where it is a host list's, its kernel name and the
+ * digest its comment carries ("" for none); 0 for any other set. */
+int ncfg_nft_list_set_read(const void *payload, size_t length, char *name, size_t name_size,
+    char *digest, size_t digest_size);
+
+/* Both sets of a loaded list into a transaction that has made netcfgd's
+ * table, before any rule that looks in them. */
+int ncfg_nft_put_list(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *last_acked,
+    const char *name, const ncfg_nft_list_t *loaded, char *err, size_t err_size);
+
 /* One slot rule read back (0340): the chain, and the slot as its comment
  * carries it, checked against the rule's lookup and verdict. */
 typedef struct {

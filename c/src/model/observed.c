@@ -1577,7 +1577,11 @@ static const ncfg_field_t observed_firewall_fields[] = {
 	/* 10.1011, omitted where none. */
 	{ .name = "chains", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_observed_firewall_t, chains),
-	    .count_offset = offsetof(ncfg_observed_firewall_t, chain_count) }
+	    .count_offset = offsetof(ncfg_observed_firewall_t, chain_count) },
+	/* 10.1017, omitted where none. */
+	{ .name = "lists", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_t, lists),
+	    .count_offset = offsetof(ncfg_observed_firewall_t, list_count) }
 };
 static const ncfg_type_t observed_firewall_type =
     TYPE("observed firewall", observed_firewall_fields);

@@ -1417,6 +1417,27 @@ void ncfg_render_host_list(const ncfg_host_list_t *list, const ncfg_overrides_t 
 		}
 		ncfg_buf_add_text(text, "]\n");
 	}
+	/* Its files and their pins (10.1017), only where it reads some. */
+	if (list->file_count) {
+		ncfg_buf_add_text(text, "\tfile = [");
+		for (i = 0; i < list->file_count; i++) {
+			if (i) {
+				ncfg_buf_add_text(text, ", ");
+			}
+			ncfg_render_quote(text, list->file[i]);
+		}
+		ncfg_buf_add_text(text, "]\n");
+	}
+	if (list->file_sha256_count) {
+		ncfg_buf_add_text(text, "\tsha256 = [");
+		for (i = 0; i < list->file_sha256_count; i++) {
+			if (i) {
+				ncfg_buf_add_text(text, ", ");
+			}
+			ncfg_render_quote(text, list->file_sha256[i]);
+		}
+		ncfg_buf_add_text(text, "]\n");
+	}
 	ncfg_buf_add_text(text, "}\n");
 }
 

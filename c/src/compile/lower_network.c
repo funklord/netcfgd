@@ -1497,10 +1497,35 @@ int ncfg_lower_host_list(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merge
 			ncfg_words_free(&words);
 			continue;
 		}
+		/* Files of more addresses (10.1017), and the digest each is pinned to. */
+		if (strcmp(assignment->key, "file") == 0 || strcmp(assignment->key, "sha256") == 0) {
+			const int pin = assignment->key[0] == 's';
+
+			if (!ncfg_as_words(ctx, assignment->value, &words)) {
+				ncfg_words_free(&words);
+				continue;
+			}
+			for (at = 0; at < words.count; at++) {
+				const char *text = words.at[at].text;
+
+				if (pin ? !ncfg_host_list_sha256_valid(text) : text[0] != '/') {
+					ncfg_diag(ctx, words.at[at].span, pin
+					    ? "`%s` is not a sha256: 64 lowercase hex digits, or \"\" for a "
+					      "file not pinned"
+					    : "`%s` is not an absolute path", text);
+					continue;
+				}
+				(void)ncfg_push_string(ctx, pin ? &out->file_sha256 : &out->file,
+				    pin ? &out->file_sha256_count : &out->file_count, text);
+			}
+			ncfg_words_free(&words);
+			continue;
+		}
 		if (strcmp(assignment->key, "mac") != 0) {
 			ncfg_diag(ctx, assignment->span,
-			    "unknown host_list key `%s`: a host list holds `mac` addresses and `address` "
-			    "networks", assignment->key);
+			    "unknown host_list key `%s`: a host list holds `mac` addresses, `address` "
+			    "networks and the `file`s more are read from, each pinned by `sha256`",
+			    assignment->key);
 			continue;
 		}
 		if (!ncfg_as_words(ctx, assignment->value, &words)) {
@@ -1530,6 +1555,12 @@ int ncfg_lower_host_list(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merge
 			(void)ncfg_push_string_owned(ctx, &out->mac, &out->mac_count, mac);
 		}
 		ncfg_words_free(&words);
+	}
+	ctx->source = merged->source;
+	if (out->file_sha256_count > out->file_count) {
+		ncfg_diag(ctx, block->span,
+		    "host_list `%s` pins %zu files by `sha256` and reads %zu: each digest is the "
+		    "file at its position", out->name, out->file_sha256_count, out->file_count);
 	}
 	return 1;
 }

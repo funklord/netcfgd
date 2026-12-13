@@ -7113,6 +7113,100 @@ three cases, by which one the run is in; failed with the old return),
 dhcpcd_orphan.sh; on ml350 the fixed build's plan as a group member said
 nothing to do beside 0.81's dhcpcd start.
 
+## 10.1017 A host list reads files, into two sets of its own {#host-list-files}
+
+Status:  settled 2026-12-13
+Decides: host-list-files
+
+The holder, 2026-12-13: "We will need to have binary/hashed/text lists of rule
+components yes. and they need to be fast in those cases, they also should
+probably not propagate everywhere but instead handled through a separate
+permission and retention rule in fuzznet. Maybe simply a file sync subsystem
+of some kind?" -- and "hashed" meaning both content-addressed files and hashed
+entries. Distribution is fuzznet's (asked of it in its inbox the same day:
+a name published by a member with a permission of its own, sent to the hosts
+that subscribe, landed at a path by rename). This entry is netcfgd's half:
+reading a list from a file, fast, at the sizes feeds come in.
+
+**The language.** `host_list` gains `file`, absolute paths, and `sha256`,
+lowercase hex pinning the file at the same position ("" for none). A rule
+names the list as before, `@host_list:NAME`. A list with a file is not copied
+into the rules: the compiler keeps the name in the rule and copies the list
+into `firewall.lists`, and the builder makes it two named interval sets in
+netcfgd's table, `hosts-NAME-4` and `hosts-NAME-6`, which the rule looks its
+address up in as a slot's rule does (10.932's lookup, generalised to any set
+name). So a list of any size is one kernel rule per family, the list's own
+`address` entries go into the sets with the files', and a rule may still name
+other addresses beside it.
+
+**When the files are read: at plan and apply, never at compile.** A document
+holding a million networks is not a document (the window, `ncfg show` and
+the estate all carry it), and one compiled from a file goes stale when the
+file moves without the configuration being edited -- 0305's reasoning for
+block lists, followed. The set carries the digest of what it was filled with
+as its comment, `sha256=...` (libnftnl's set comment, which `nft list set`
+prints), so the planner compares a digest and never reads a million elements
+back; the digest is over the merged ranges, so a file reordered, recommented
+or spelled differently is the same list. The planner asks every pass, so the
+digest of a list is cached by each file's device, inode, size and nanosecond
+time, which any write or the rename a sync lands by moves.
+
+**A line** is an address, `ADDRESS/PREFIX` or `FIRST-LAST` of one family; `#`
+and `;` start a comment, only the first word of a line is read (feeds carry
+columns), anything else is counted and skipped. Overlapping and touching
+ranges are merged before sending, since the kernel's interval set refuses an
+overlap. Bounds as block lists': 64 MiB a file, 1,048,576 ranges a list.
+
+**A file that is missing, too large, or not the one its `sha256` pins is left
+out**, with a plan warning naming it, and the rest of the list stays. Refusing
+the apply instead would keep the old ruleset -- and at boot, with no table yet,
+would leave the machine with no firewall at all. Opening what one file held is
+the smaller failure.
+
+**Measured on the way.** nft's encoding of an interval set (`nft
+--debug=netlink`): an end element at the zero address where the first range
+does not start there, then each range's first address and, flagged
+`INTERVAL_END`, the address after its last -- left out where the range runs to
+the top of the family. One NEWSETELEM message holds at most 64 KiB of elements
+(a 16-bit attribute length), so elements go 1,024 to a message. And one
+batch is capped by the socket's send buffer, `net.core.wmem_max`, 212,992
+bytes on ml350: a 200,000-network set does not go in one transaction as it
+stands, and nft's own advice is to raise the sysctl. netcfgd raises its own
+socket's buffer instead, with `SO_SNDBUFFORCE` as root and `SO_SNDBUF`
+otherwise (`make_room` in socket.c). Inside `unshare -rn` only `SO_SNDBUF`
+applies, so the live test stops at five thousand networks; a list at the
+holder's sizes on a real root daemon is not yet measured.
+
+**Privileged.** `host_list { file }` is `NCFG_PRIV_PATH`: the daemon reads it
+as root and says in the plan whether it is there. So the window shows a list
+with files and offers no save for it -- a save would be refused every time
+(0120) -- and keeps the files and pins in the block it writes.
+
+Rejected: a slot fed from the file (0340 makes a slot's members an operator's
+writes, and two writers would have to agree whose list wins); the list copied
+into each rule as `address` is (a hundred thousand rules); reading the files
+at compile (above); a separate table for the lists, so a replacement need not
+resend them (a rule cannot look in another table's set).
+
+**Not yet**, each its own step: the daemon noticing a changed list file by
+itself, and a list-only change applied as a set refill rather than a table
+replacement (today a changed file is drift the next plan shows, and an apply
+resends every list); the binary list format; hashed entries, which the DNS
+block lists need rather than the firewall -- dnsmasq matches names, not their
+digests, so that needs netcfgd to answer the hash itself; a list measured at
+200,000 networks on a real root daemon.
+
+Tests: nft_test (what a line may be, merging, the digest independent of how
+the file spells it, a pin that does not match left out and said), lower_test
+(a path, a pin, no more pins than files; the rule keeps the name and the
+firewall the list), current_test (the fourth dump), authorize_test (a list's
+file is root's), tests/live/firewall.sh (both sets as nft lists them, the
+merge, the digest comment, the rule looking in the set, converged, a changed
+file planned and applied -- and not planned with the digest comparison taken
+out -- a pin that no longer matches left out with the warning, five thousand
+networks across several messages), host_list_load (shown, not offered, and
+kept through a written block).
+
 ## 10.1016 A user's `ncfg plan` is the daemon's {#user-plan}
 
 Status:  settled 2026-12-13
@@ -7431,9 +7525,11 @@ keeps the name rather than pinning today's addresses. A list nobody declares,
 or one with no address, is refused naming the rule; an exclusion's families
 are checked again once they are known.
 
-Not done, and said: a list fed from a file or a URL. That is live membership,
+~~Not done, and said: a list fed from a file or a URL. That is live membership,
 which is what a slot is for (0340), written by `ncfg slot add`; a reader that
-keeps a slot filled from a feed is a program of its own beside netcfgd.
+keeps a slot filled from a feed is a program of its own beside netcfgd.~~
+**Superseded by 10.1017** on the holder's word: a host list reads files, as
+two sets of its own rather than a slot.
 
 Tests: lower_test (resolved in order, what was written kept, an exclusion
 IPv4 first, three refusals; the old case that refused `address` "for now"
@@ -11032,7 +11128,7 @@ inventory as first taken is in git, `git log -S"no ranges, no source port"`):
   10.1009); policing (10.1010).
 
 **Not built**, and nothing in the tree asks for them yet: interface groups
-(`iifgroup`); address sets fed from a file or a URL; conntrack helpers,
+(`iifgroup`); address sets fed from a URL (from a file: 10.1017); conntrack helpers,
 zones and expectations (loaded by name when built: 10.1014); `quota`, `numgen`,
 `queue` to userspace, `dup`, `fwd`, `tproxy`, `synproxy`, `osf`, `socket`;
 NAT64; tc filters other than the firewall's priority. Each would be a key

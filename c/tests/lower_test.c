@@ -2072,6 +2072,30 @@ static void host_list_cases(void)
 	refuses("host_list \"two words\" { mac = [] }\n", "cannot name a host list",
 	    "a name a reference could not spell is refused");
 
+	/* Files of more addresses (10.1017): an absolute path each, a pin each at
+	 * most, and a rule naming the list keeps the name, the list going to the
+	 * firewall whole. */
+	refuses("host_list \"feed\" { file = [\"feed.txt\"] }\n", "is not an absolute path",
+	    "a list's file is an absolute path");
+	refuses("host_list \"feed\" { file = [\"/a\"]; sha256 = [\"ABC\"] }\n",
+	    "is not a sha256", "a pin is 64 lowercase hex digits");
+	refuses("host_list \"feed\" { file = [\"/a\"]; sha256 = [\"\", \"\"] }\n",
+	    "pins 2 files by `sha256` and reads 1", "and there are no more pins than files");
+	document = compiles("host_list \"feed\" { file = [\"/var/lib/netcfgd/list/a\"]; "
+	    "sha256 = [\"\"] }\n"
+	    "firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"feed\" { from = [\"@host_list:feed\", \"192.0.2.1\"] }\n\t}\n"
+	    "\tforward { policy = \"accept\" }\n\toutput { policy = \"accept\" }\n}\n",
+	    "a list with only a file, named by a rule");
+	check(document && document->firewall && document->firewall->list_count == 1u &&
+	    strcmp(document->firewall->lists[0].name, "feed") == 0 &&
+	    document->firewall->lists[0].file_count == 1u &&
+	    document->firewall->input.rule_count == 1u &&
+	    document->firewall->input.rules[0].from_count == 2u &&
+	    strcmp(document->firewall->input.rules[0].from[0], "@host_list:feed") == 0,
+	    "  the rule keeps the list's name beside the address, and the firewall the list");
+	ncfg_document_free(document);
+
 	/* OUI prefixes (10.591): a deny list's, written or through a list. */
 	document = compiles(AP_OPEN
 	    "\taccess_control { deny = [\"AA-BB-CC-*\", \"@host_list:vendors\"] }\n}\n"

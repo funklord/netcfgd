@@ -2543,7 +2543,13 @@ static const ncfg_field_t host_list_fields[] = {
 	/* Absent when empty (10.1005). */
 	{ .name = "address", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_host_list_t, addresses),
-	    .count_offset = offsetof(ncfg_host_list_t, address_count) }
+	    .count_offset = offsetof(ncfg_host_list_t, address_count) },
+	{ .name = "file", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_host_list_t, file),
+	    .count_offset = offsetof(ncfg_host_list_t, file_count) },
+	{ .name = "sha256", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_host_list_t, file_sha256),
+	    .count_offset = offsetof(ncfg_host_list_t, file_sha256_count) }
 };
 static const ncfg_type_t host_list_type = TYPE("host list", host_list_fields);
 
@@ -3242,7 +3248,12 @@ static const ncfg_field_t firewall_fields[] = {
 	{ .name = "chains", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .type = &firewall_user_chain_type, .element_size = sizeof(ncfg_firewall_chain_t),
 	    .offset = offsetof(ncfg_firewall_t, chains),
-	    .count_offset = offsetof(ncfg_firewall_t, chain_count) }
+	    .count_offset = offsetof(ncfg_firewall_t, chain_count) },
+	/* 10.1017, omitted where none. */
+	{ .name = "lists", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &host_list_type, .element_size = sizeof(ncfg_host_list_t),
+	    .offset = offsetof(ncfg_firewall_t, lists),
+	    .count_offset = offsetof(ncfg_firewall_t, list_count) }
 };
 static const ncfg_type_t firewall_type = TYPE("firewall", firewall_fields);
 
@@ -3582,6 +3593,24 @@ const char *ncfg_firewall_chain_word(size_t index)
 		"output", "prerouting", "postrouting" };
 
 	return index < NCFG_FIREWALL_CHAIN_COUNT ? words[index] : NULL;
+}
+
+int ncfg_host_list_sha256_valid(const char *text)
+{
+	size_t at;
+
+	if (!text) {
+		return 0;
+	}
+	if (text[0] == '\0') {
+		return 1;
+	}
+	for (at = 0; text[at]; at++) {
+		if (!((text[at] >= '0' && text[at] <= '9') || (text[at] >= 'a' && text[at] <= 'f'))) {
+			return 0;
+		}
+	}
+	return at == 64u;
 }
 
 void ncfg_firewall_free(ncfg_firewall_t *firewall)

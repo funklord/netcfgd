@@ -2013,7 +2013,21 @@ typedef struct {
 	 * `from` or `to` naming the list matches. Omitted when empty. */
 	char  **addresses;
 	size_t  address_count;
+	/* Files holding more of them (10.1017), absolute paths, read when the
+	 * firewall is planned and applied and never held here: a list of a
+	 * million networks is not a document. A list with a file is a pair of
+	 * named sets in the kernel, which a rule looks in, rather than addresses
+	 * copied into each rule. `sha256` pins the file at the same position,
+	 * lowercase hex, "" for none; a file that does not match is left out with
+	 * a warning, as a missing one is. Both omitted when empty. */
+	char  **file;
+	size_t  file_count;
+	char  **file_sha256;
+	size_t  file_sha256_count;
 } ncfg_host_list_t;
+
+/* How a rule names a host list in `from` or `to`, `@host_list:NAME` (10.1005). */
+#define NCFG_HOST_LIST_PREFIX "@host_list:"
 
 /*
  * A zone (0284's layer three, project.md 10.927): a purpose the estate names --
@@ -3267,6 +3281,11 @@ typedef struct {
 	 * a rule's `jump` or `goto`; omitted when empty. */
 	ncfg_firewall_chain_t *chains;
 	size_t                 chain_count;
+	/* The host lists with a `file` that the rules name (10.1017), copied
+	 * from the document whole, sorted by name: each is two kernel sets the
+	 * transaction fills from the files. Omitted when empty. */
+	ncfg_host_list_t      *lists;
+	size_t                 list_count;
 } ncfg_firewall_t;
 
 /*
@@ -3366,6 +3385,10 @@ int ncfg_on_drift_default(const ncfg_globals_t *globals);
  * NULL in, NULL out; NULL out otherwise means out of memory. */
 ncfg_firewall_t *ncfg_firewall_copy(const ncfg_firewall_t *firewall);
 void ncfg_firewall_free(ncfg_firewall_t *firewall);
+
+/* Whether `text` can pin a host list's file (10.1017): 64 lowercase hex
+ * digits, or "" for a file not pinned. */
+int ncfg_host_list_sha256_valid(const char *text);
 
 /* A rule's `protocol` as the language writes it, from the model's own word
  * table, which nft.c's agrees with; NULL out of range. */

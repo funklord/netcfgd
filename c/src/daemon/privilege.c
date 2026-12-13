@@ -81,6 +81,11 @@ static const struct {
 	 * user can still keep a list. The `url` is ordinary: it chooses what goes
 	 * into a file, and the file is what this guards (10.760). */
 	{ "block_list", "file", NCFG_PRIV_PATH },
+	/* A host list's `file` (10.1017) is read by the daemon as root, and
+	 * whether it is there and what of it is an address is said back in the
+	 * plan: a path chosen by a caller who is not root. Its `sha256` is
+	 * ordinary, a digest of a file root chose. */
+	{ "host_list", "file", NCFG_PRIV_PATH },
 	/* The authorization policy itself, local and remote. Everything that
 	 * decides who may do what is decided by root and nobody else, or the
 	 * tiers below it mean nothing. */

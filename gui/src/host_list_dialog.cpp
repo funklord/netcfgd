@@ -34,6 +34,21 @@ QString ncfg_host_list_block(const ncfg_host_list_row &list)
 	if (!addresses.isEmpty()) {
 		block += QStringLiteral("\taddress = [%1]\n").arg(addresses.join(QStringLiteral(", ")));
 	}
+	/* Its files and their pins (10.1017), written back as they were read: a
+	 * save from this dialog must not drop what it does not edit. */
+	for (int key = 0; key < 2; key++) {
+		const QStringList &values = key ? list.sha256 : list.files;
+		QStringList        quoted_values;
+
+		for (const QString &one : values) {
+			quoted_values << QStringLiteral("\"%1\"").arg(one);
+		}
+		if (!quoted_values.isEmpty()) {
+			block += QStringLiteral("\t%1 = [%2]\n")
+			             .arg(key ? QStringLiteral("sha256") : QStringLiteral("file"),
+			                 quoted_values.join(QStringLiteral(", ")));
+		}
+	}
 	return block + QStringLiteral("}\n");
 }
 
@@ -69,6 +84,20 @@ ncfg_host_list_dialog::ncfg_host_list_dialog(ncfg_connection *connection,
 	addresses->setToolTip(QStringLiteral(
 	    "A firewall rule naming the list in from or to matches these."));
 	form->addRow(QStringLiteral("addresses"), addresses);
+	/* 10.1017: shown and kept, not edited -- a path the daemon reads as root
+	 * is root's to name, in the configuration. */
+	files = existing.files;
+	pins = existing.sha256;
+	if (!files.isEmpty()) {
+		auto *read = new QLabel(files.join(QLatin1Char('\n')), this);
+		read->setObjectName(QStringLiteral("host_list_files"));
+		read->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		read->setWordWrap(true);
+		read->setToolTip(QStringLiteral(
+		    "Read into the firewall's sets when it is applied. Naming a file is root's, "
+		    "in the configuration; saving here keeps these as they are."));
+		form->addRow(QStringLiteral("files"), read);
+	}
 	layout->addLayout(form);
 
 	note = new QLabel(this);
@@ -86,6 +115,17 @@ ncfg_host_list_dialog::ncfg_host_list_dialog(ncfg_connection *connection,
 		drop->setObjectName(QStringLiteral("host_list_remove"));
 		connect(drop, &QPushButton::clicked, this, &ncfg_host_list_dialog::remove);
 	}
+	/* A list with files is the configuration's to change, as root: the
+	 * daemon takes a `file` from no other caller, so a Save here would be
+	 * refused every time (0120). Shown, and not offered. */
+	if (!files.isEmpty()) {
+		members->setReadOnly(true);
+		addresses->setReadOnly(true);
+		save->setEnabled(false);
+		note->setText(QStringLiteral(
+		    "This list reads files, which the daemon reads as root, so it is changed "
+		    "in /etc/netcfgd as root and not here."));
+	}
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	connect(save, &QPushButton::clicked, this, &ncfg_host_list_dialog::submit);
 	layout->addWidget(buttons);
@@ -101,6 +141,8 @@ void ncfg_host_list_dialog::submit()
 	/* Checked by the compiler, which names the line (10.1005). */
 	list.addresses = addresses->toPlainText().split(
 	    QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
+	list.files = files;
+	list.sha256 = pins;
 
 	/* A name becomes a file name and a word other blocks quote, so it is
 	 * held to the plain characters both can carry. */

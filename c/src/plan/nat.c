@@ -28,6 +28,7 @@
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
 #include "ncfg/nft.h"
+#include "ncfg/sha256.h"
 
 #include <arpa/inet.h>
 #include <stdio.h>
@@ -1281,6 +1282,20 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 		}
 		if (offloaded_count > 1u) {
 			qsort(offloaded, offloaded_count, sizeof(*offloaded), by_name);
+		}
+	}
+	/* A host list's file left out (10.1017): its set holds the rest, and the
+	 * rules that look in it match less than the document says. */
+	for (i = 0; desired->firewall && i < desired->firewall->list_count; i++) {
+		char digest[NCFG_SHA256_HEX_SIZE];
+		char problem[512];
+
+		if (ncfg_nft_list_digest(&desired->firewall->lists[i], digest, sizeof(digest), problem,
+		        sizeof(problem)) && problem[0]) {
+			ncfg_plan_warnf(builder->plan, NULL,
+			    "host list `%s`: %s, so its sets hold the rest of it and the rules that "
+			    "look in them match less than the document says",
+			    desired->firewall->lists[i].name, problem);
 		}
 	}
 	offload_wanted = desired->globals.flow_offload.has && offloaded_count != 0u;

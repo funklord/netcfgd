@@ -39,6 +39,7 @@
 
 #include "ncfg/log.h"
 #include "ncfg/nft.h"
+#include "ncfg/sha256.h"
 #include "ncfg/wire.h"
 
 #include <stdio.h>
@@ -1005,6 +1006,36 @@ static int read_slot_members(const ncfg_observe_kernel_t *kernel, ncfg_observed_
 	return 1;
 }
 
+/* The host lists' sets (10.1017): each one's name and the digest it carries,
+ * from a dump of netcfgd's table's sets. */
+static int read_lists(const ncfg_netlink_reply_t *sets, ncfg_observed_t *observed, char *err,
+    size_t err_size)
+{
+	size_t at;
+
+	if (!observed->firewall) {
+		return 1;
+	}
+	for (at = 0; at < sets->count; at++) {
+		char name[NCFG_NFT_NAME_MAX];
+		char digest[NCFG_SHA256_HEX_SIZE];
+		char line[NCFG_NFT_NAME_MAX + NCFG_SHA256_HEX_SIZE + 2u];
+
+		if (!ncfg_nft_list_set_read(sets->items[at].bytes, sets->items[at].length, name,
+		        sizeof(name), digest, sizeof(digest))) {
+			continue;
+		}
+		(void)snprintf(line, sizeof(line), "%s %s", name, digest[0] ? digest : "-");
+		if (!observe_list_add(&observed->firewall->lists, &observed->firewall->list_count,
+		        line)) {
+			ncfg_error_set(err, err_size, "out of memory recording a host list's set");
+			return 0;
+		}
+	}
+	observe_list_sort(observed->firewall->lists, observed->firewall->list_count);
+	return 1;
+}
+
 int ncfg_observe_netfilter_from(const ncfg_observe_kernel_t *kernel, ncfg_observed_t *observed,
     char *err, size_t err_size)
 {
@@ -1080,6 +1111,7 @@ int ncfg_observe_netfilter_from(const ncfg_observe_kernel_t *kernel, ncfg_observ
 				ncfg_netlink_reply_t rules;
 				ncfg_netlink_reply_t chains;
 				ncfg_netlink_reply_t flowtables;
+				ncfg_netlink_reply_t sets;
 				int                  read;
 
 				/* Two dumps a round, as before the firewall: the whole
@@ -1102,16 +1134,25 @@ int ncfg_observe_netfilter_from(const ncfg_observe_kernel_t *kernel, ncfg_observ
 					ncfg_netlink_reply_free(&chains);
 					return 0;
 				}
+				/* The fourth (10.1017): the sets, for the host lists'. */
+				if (!dump(kernel, ncfg_nft_build_set_dump, "set", &sets, err, err_size)) {
+					ncfg_netlink_reply_free(&rules);
+					ncfg_netlink_reply_free(&chains);
+					ncfg_netlink_reply_free(&flowtables);
+					return 0;
+				}
 				read = read_uplinks(kernel, &rules, observed, err, err_size) &&
 				    read_conflicts(kernel, &chains, observed, err, err_size) &&
 				    read_firewall(kernel, &rules, &chains, observed, err, err_size) &&
 				    read_forwards(kernel, &rules, observed, err, err_size) &&
 				    read_offload(&flowtables, &rules, observed, err, err_size) &&
 				    read_clamp(&rules, observed, err, err_size) &&
-				    read_slot_members(kernel, observed, err, err_size);
+				    read_slot_members(kernel, observed, err, err_size) &&
+				    read_lists(&sets, observed, err, err_size);
 				ncfg_netlink_reply_free(&rules);
 				ncfg_netlink_reply_free(&chains);
 				ncfg_netlink_reply_free(&flowtables);
+				ncfg_netlink_reply_free(&sets);
 				if (!read) {
 					return 0;
 				}

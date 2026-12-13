@@ -914,6 +914,8 @@ static void the_content_gate_refuses_each_privileged_production(void)
 		{ "block_list \"ads\" {\n\tfile = \"/root/.ssh/authorized_keys\"\n\t"
 		  "url = \"https://example.org/hosts.txt\"\n}\n",
 		    "a block list's file", "names a path" },
+		{ "host_list \"feed\" {\n\tfile = \"/etc/shadow\"\n}\n",
+		    "a host list's file", "names a path" },
 		{ "interface tun0 {\n\topenvpn {\n\t\tconfig = \"/etc/openvpn/c.conf\"\n\t}\n}\n",
 		    "another program's configuration file", "as root" },
 		{ "include \"/etc/netcfgd/site.conf\"\n", "an include", "another file" },

@@ -1451,6 +1451,10 @@ typedef struct {
 	char *mac;
 	/* Its addresses and networks (10.1005), ", "-joined, "" where none. */
 	char *addresses;
+	/* The files more are read from and their pins (10.1017), the same way.
+	 * A window shows and keeps them: naming a file is root's (privilege.c). */
+	char *file;
+	char *sha256;
 } ncfg_host_list_entry_t;
 
 typedef struct {

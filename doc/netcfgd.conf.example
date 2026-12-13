@@ -1584,6 +1584,25 @@
 #firewall { forward { policy = "drop"
 #	accept "to-printers" { protocol = "tcp"; port = 631; to = "@host_list:printers" } } }
 
+# A host list may read more of them from files (10.1017): a feed of a
+# hundred thousand networks, a country, a block list somebody publishes. One
+# entry to a line -- an address, ADDRESS/PREFIX, or FIRST-LAST -- with `#` and
+# `;` starting a comment and only the first word of a line read; anything else
+# is skipped. A list with files becomes two sets in the kernel that the rules
+# naming it look in, so a list of any size is one rule, and a changed file is
+# planned and applied without touching anything else. The files are read when
+# the firewall is planned and applied, never compiled into the document.
+# `sha256` pins the file at the same position ("" for one not pinned); one
+# that does not match, or is missing, is left out with a plan warning, and the
+# rest of the list stays. Naming a file is root's: the daemon reads it as root.
+
+#host_list "feed" {
+#	file   = ["/var/lib/netcfgd/list/feed.txt"]
+#	sha256 = [""]
+#}
+#firewall { input { policy = "accept"
+#	drop "feed" { from = "@host_list:feed" } } }
+
 # A list, or a list it names, can also hold an OUI prefix -- the
 # manufacturer's three octets and a star. hostapd itself holds only exact
 # addresses (it drops a mask without saying so), so netcfgd expands it. On a

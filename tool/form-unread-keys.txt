@@ -6,3 +6,4 @@ qdisc_fields.ingress_bandwidth_bits	never held by a written device: the compiler
 qdisc_fields.ingress	set only on the synthesised ifb's own qdisc, a device the reader names unmodelled because nobody writes one
 firewall_rule_fields.utc_pieces	never in a compiled document: only an undo copy rebuilt from the kernel carries it (10.663), and no dialog reads an undo copy
 firewall_rule_fields.class_id	derived: the compiler resolves it from `set_class`, which the dialog carries, against the device's htb tree (10.1008); nobody writes the key
+firewall_fields.lists	never written: the compiler copies into it each host list with a `file` that a rule names (10.1017), and the host lists themselves are what a dialog edits

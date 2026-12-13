@@ -4273,6 +4273,8 @@ void ncfg_host_lists_free(ncfg_host_lists_t *lists)
 		free(lists->items[i].name);
 		free(lists->items[i].mac);
 		free(lists->items[i].addresses);
+		free(lists->items[i].file);
+		free(lists->items[i].sha256);
 	}
 	free(lists->items);
 	lists->items = NULL;
@@ -4317,7 +4319,10 @@ int ncfg_client_host_lists(ncfg_client_t *client, ncfg_host_lists_t *out, char *
 		out->items[i].name = member_text(doc, entry, "name");
 		out->items[i].mac = join_strings(doc, ncfg_json_member(doc, entry, "mac"));
 		out->items[i].addresses = join_strings(doc, ncfg_json_member(doc, entry, "address"));
-		if (!out->items[i].name || !out->items[i].mac || !out->items[i].addresses) {
+		out->items[i].file = join_strings(doc, ncfg_json_member(doc, entry, "file"));
+		out->items[i].sha256 = join_strings(doc, ncfg_json_member(doc, entry, "sha256"));
+		if (!out->items[i].name || !out->items[i].mac || !out->items[i].addresses ||
+		    !out->items[i].file || !out->items[i].sha256) {
 			ncfg_host_lists_free(out);
 			set_error(err, err_size, "out of memory");
 			ncfg_json_free(doc);

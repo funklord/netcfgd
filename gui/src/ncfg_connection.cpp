@@ -2043,6 +2043,8 @@ bool ncfg_connection::host_lists(QList<ncfg_host_list_row> *out, QString *error)
 		row.name = from_c(found.items[i].name);
 		row.mac = firewall_list(found.items[i].mac);
 		row.addresses = firewall_list(found.items[i].addresses);
+		row.files = firewall_list(found.items[i].file);
+		row.sha256 = firewall_list(found.items[i].sha256);
 		out->append(row);
 	}
 	ncfg_host_lists_free(&found);
