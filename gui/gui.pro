@@ -184,6 +184,7 @@ SOURCES += \
 	src/stations_view.cpp \
 	src/fleet_view.cpp \
 	src/layout.cpp \
+	src/item_copy.cpp \
 	src/pair_code.cpp \
 	src/leases_view.cpp \
 	src/table_view.cpp \
@@ -238,6 +239,7 @@ HEADERS += \
 	src/stations_view.h \
 	src/fleet_view.h \
 	src/layout.h \
+	src/item_copy.h \
 	src/pair_code.h \
 	src/leases_view.h \
 	src/table_view.h \

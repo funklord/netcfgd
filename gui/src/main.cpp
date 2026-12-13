@@ -7,6 +7,7 @@
  * the same rules `ncfg` uses -- two clients that disagreed about which daemon
  * they meant would be a bad hour for somebody.
  */
+#include "item_copy.h"
 #include "main_window.h"
 #include "ncfg_connection.h"
 #include "tray.h"
@@ -229,6 +230,8 @@ int main(int argc, char **argv)
 	parser.addOption(gui_option);
 #endif
 	parser.process(application);
+	/* Every table and list copies what is selected (item_copy.h). */
+	application.installEventFilter(new ncfg_item_copy(&application));
 	if (ncfg_layout_resolve(parser.value(layout_option)) == ncfg_layout::mobile) {
 		application.installEventFilter(new ncfg_mobile_fit(&application));
 	}
