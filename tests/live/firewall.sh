@@ -1358,6 +1358,28 @@ echo "100.64.0.0/10" >> "$work/feed.txt"
 check "a changed file is planned" "$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
 "$ncfg" apply > "$work/apply" 2>&1 || true
 check "  and applied" "$(nft list set inet netcfgd hosts-feed-4 | grep -c '100.64.0.0/10' || true)" "1"
+# The daemon takes a changed file by itself (10.1017): the set's digest is
+# drift, and `on_drift` reconciles by default, so the next pass refills it.
+"$build/netcfgd" --fuzznet-dir "" > "$work/daemon.log" 2>&1 &
+daemon_pid=$!
+waited=0
+while [ ! -S "$work/run/netcfgd.sock" ] && [ "$waited" -lt 100 ]; do
+	sleep 0.1
+	waited=$((waited + 1))
+done
+echo "198.18.0.0/15" >> "$work/feed.txt"
+waited=0
+while ! nft list set inet netcfgd hosts-feed-4 2>/dev/null | grep -q '198.18.0.0/15' &&
+	[ "$waited" -lt 300 ]; do
+	sleep 0.1
+	waited=$((waited + 1))
+done
+check "a running daemon takes a changed list file by itself" \
+	"$(nft list set inet netcfgd hosts-feed-4 | grep -c '198.18.0.0/15' || true)" "1"
+kill "$daemon_pid" 2>/dev/null || true
+wait "$daemon_pid" 2>/dev/null || true
+daemon_pid=""
+
 # Pinned by sha256: the file that matches is read, one that does not is left
 # out and the plan says so, and the list's other entries stay.
 pin=$(sha256sum "$work/feed.txt" | cut -d' ' -f1)
