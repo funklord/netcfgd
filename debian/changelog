@@ -1,3 +1,10 @@
+netcfgd (0.81-001) unstable; urgency=medium
+
+  * `ncfg plan` from a user shows the daemon's plan; one made from what a
+    user can see says so, and no longer takes root's dhcpcd for gone.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 13 Dec 2026 13:40:00 +0100
+
 netcfgd (0.81) unstable; urgency=medium
 
   * The firewall speaks the rest of nftables a router needs: exclusions and
