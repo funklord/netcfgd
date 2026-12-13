@@ -1,3 +1,19 @@
+netcfgd (0.81) unstable; urgency=medium
+
+  * The firewall speaks the rest of nftables a router needs: exclusions and
+    interface patterns, source ports, reject with a chosen answer, TCP
+    flags, rate limits on a whole rule, connection caps, the sending user
+    and group, prerouting and postrouting with marks, DSCP and notrack, any
+    IP protocol, port-forward ranges and redirects, SNAT to an address,
+    chains of its own reached by jump and goto, and the reverse-path check.
+  * Queuing gains htb class trees chosen by the firewall, byte-rate caps
+    and policing.
+  * The window has a control for each of them.
+  * Conntrack helpers are no longer loaded on demand; whatever needs one
+    loads it by name.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 13 Dec 2026 13:30:00 +0100
+
 netcfgd (0.80-003) unstable; urgency=medium
 
   * Somebody outside the netcfgd group is told to join it, not to change a
