@@ -1370,6 +1370,8 @@ typedef struct {
 	long  dscp;
 	char *set_mark;
 	char *set_ct_mark;
+	/* The htb class it queues in, `DEVICE:CLASS`, "" where none (10.1008). */
+	char *set_class;
 	int   restore_mark;
 	int   save_mark;
 	long  set_dscp;
@@ -2052,6 +2054,18 @@ typedef struct {
  * actually delete is named, so a block carrying nothing a field cannot hold is
  * editable.
  */
+/* One class of an htb tree, as an editor carries it (10.1008): rates in
+ * bits, `ceil_bits` 0 and `priority` -1 where unwritten, `parent` and `queue`
+ * "" where unwritten. */
+typedef struct {
+	char     *name;
+	char     *parent;
+	long long rate_bits;
+	long long ceil_bits;
+	int       priority;
+	char     *queue;
+} ncfg_qdisc_class_entry_t;
+
 typedef struct {
 	int   present;
 	int   managed;
@@ -2172,6 +2186,10 @@ typedef struct {
 	char     *qdisc_kind;
 	long long bandwidth_bits;
 	long long ingress_bandwidth_bits;
+	/* An htb tree's classes and default (10.1008), none and "" otherwise. */
+	ncfg_qdisc_class_entry_t *qdisc_classes;
+	size_t                    qdisc_class_count;
+	char                     *qdisc_default;
 	/*
 	 * The bridge or bond this device is a port of, "" for none, and the VLANs
 	 * it carries as a bridge port.

@@ -1455,6 +1455,34 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 			}
 		}
 	}
+	/* A class chosen by its handle alone is an undo copy's, read off the
+	 * kernel, which has no name to write back (10.1008). */
+	if (rule->class_id && !rule->set_class) {
+		ncfg_render_refuse(missing, "firewall", chain,
+		    "rule `%s` queues in class %llx, which no `set_class` names",
+		    rule->name ? rule->name : "(unnamed)", (unsigned long long)rule->class_id);
+		return;
+	}
+	/* `DEVICE:CLASS`, two words the language takes (10.1008). */
+	if (rule->set_class) {
+		const char *colon = strchr(rule->set_class, ':');
+		size_t      letter;
+		int         plain = colon && colon != rule->set_class && colon[1] != '\0';
+
+		for (letter = 0; plain && rule->set_class[letter] != '\0'; letter++) {
+			const char one = rule->set_class[letter];
+
+			plain = (one >= 'a' && one <= 'z') || (one >= 'A' && one <= 'Z') ||
+			    (one >= '0' && one <= '9') || one == '-' || one == '_' || one == '.' ||
+			    (one == ':' && rule->set_class + letter == colon);
+		}
+		if (!plain) {
+			ncfg_render_refuse(missing, "firewall", chain,
+			    "rule `%s` sets a class `%s` the language does not write",
+			    rule->name ? rule->name : "(unnamed)", rule->set_class);
+			return;
+		}
+	}
 	if (rule->reject_with && ncfg_firewall_reject_code(rule->reject_with) < 0) {
 		ncfg_render_refuse(missing, "firewall", chain,
 		    "rule `%s` answers with `%s`, which is not an answer a reject gives",
@@ -1627,6 +1655,11 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 		}
 		if (rule->restore_mark) {
 			ncfg_buf_add_text(body, "\t\t\trestore_mark = true\n");
+		}
+		if (rule->set_class) {
+			ncfg_buf_add_text(body, "\t\t\tset_class = ");
+			ncfg_render_quote(body, rule->set_class);
+			ncfg_buf_add_text(body, "\n");
 		}
 		if (rule->save_mark) {
 			ncfg_buf_add_text(body, "\t\t\tsave_mark = true\n");

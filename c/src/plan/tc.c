@@ -28,7 +28,10 @@
 #include "plan_internal.h"
 
 #include "ncfg/base.h"
+#include "ncfg/buf.h"
+#include "ncfg/qdisc.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* `cake at 20000000 bit/s`, or the bare kind where nothing is shaped, and
@@ -43,6 +46,69 @@ static const char *describe(ncfg_plan_t *plan, const char *kind, ncfg_optint_t r
 	}
 	return ncfg_plan_internf(plan, "%s at %lld bit/s%s", kind, (long long)rate.value,
 	    nat ? ", per host behind NAT" : "");
+}
+
+/*
+ * The document's htb tree as the observer would read it back (10.1008): the
+ * root class at the link's rate, each class at 0x10 on by its sorted place
+ * under its parent's minor, its ceiling as it takes effect, and the queue
+ * under each leaf. Interned, or NULL where it cannot be written.
+ */
+static const char *wanted_tree(ncfg_plan_t *plan, const ncfg_qdisc_policy_t *policy)
+{
+	ncfg_qdisc_class_record_t classes[NCFG_QDISC_CLASS_MAX];
+	ncfg_buf_t                text;
+	const char               *interned = NULL;
+	size_t                    at;
+
+	if (!policy->bandwidth_bits.has || policy->class_count + 1u > NCFG_QDISC_CLASS_MAX) {
+		return NULL;
+	}
+	memset(classes, 0, sizeof(classes));
+	classes[0].minor = 1u;
+	classes[0].rate_bits = (uint64_t)policy->bandwidth_bits.value;
+	classes[0].ceil_bits = (uint64_t)policy->bandwidth_bits.value;
+	for (at = 0; at < policy->class_count; at++) {
+		const ncfg_qdisc_class_t *class = &policy->classes[at];
+		ncfg_qdisc_class_record_t *one = &classes[at + 1u];
+		const ncfg_qdisc_class_t *walk = class;
+		size_t                    depth;
+		size_t                    other;
+		int                       inner = 0;
+
+		one->minor = ncfg_qdisc_class_minor(policy, class->name);
+		one->parent = class->parent ? ncfg_qdisc_class_minor(policy, class->parent) : 1u;
+		one->rate_bits = (uint64_t)class->rate_bits;
+		one->ceil_bits = (uint64_t)policy->bandwidth_bits.value;
+		for (depth = 0; walk && depth <= policy->class_count; depth++) {
+			if (walk->ceil_bits.has) {
+				one->ceil_bits = (uint64_t)walk->ceil_bits.value;
+				break;
+			}
+			walk = walk->parent ? &policy->classes[ncfg_qdisc_class_minor(policy,
+			    walk->parent) - 0x10u] : NULL;
+		}
+		one->priority = class->priority.has ? (uint32_t)class->priority.value : 0u;
+		for (other = 0; other < policy->class_count; other++) {
+			inner = inner || (policy->classes[other].parent &&
+			    strcmp(policy->classes[other].parent, class->name) == 0);
+		}
+		if (!inner) {
+			const char *queue = ncfg_plan_qdisc_kind_word(class->queue);
+
+			snprintf(one->leaf, sizeof(one->leaf), "%s", queue ? queue : "fq_codel");
+		}
+		if (one->minor == 0 || one->parent == 0) {
+			return NULL;
+		}
+	}
+	ncfg_buf_init(&text, 0);
+	if (ncfg_qdisc_tree_text(classes, policy->class_count + 1u,
+	        ncfg_qdisc_class_minor(policy, policy->default_class), &text, NULL, 0)) {
+		interned = ncfg_plan_intern(plan, ncfg_buf_text(&text));
+	}
+	ncfg_buf_free(&text);
+	return interned;
 }
 
 /* One `qdisc.set`, filled in. */
@@ -157,6 +223,7 @@ void ncfg_plan_qdisc(ncfg_builder_t *builder)
 			op.u.iface.iface = device->name;
 			qdisc_op(&inverse, device->name, current, current_rate, current_ingress,
 			    current_nat);
+			inverse.u.qdisc.tree = link ? link->qdisc_tree : NULL;
 			reason = ncfg_plan_reason_unwanted(device->name, "qdisc", current);
 			ncfg_builder_gate(builder, device->name, &gate);
 			(void)ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count,
@@ -169,6 +236,41 @@ void ncfg_plan_qdisc(ncfg_builder_t *builder)
 			continue;
 		}
 		nat = behind_nat(builder->desired, device);
+		/* **An htb tree is compared whole** (10.1008): its text against the
+		 * one the observer read, which is NULL for any root but netcfgd's
+		 * htb. The tree carries the link's rate, so no rate is compared
+		 * beside it, and an htb is told to find no hosts behind NAT. */
+		if (device->qdisc->kind == NCFG_QDISC_HTB) {
+			const char   *tree = wanted_tree(builder->plan, device->qdisc);
+			const char   *current_tree = link ? link->qdisc_tree : NULL;
+			ncfg_optint_t none = { 0, 0 };
+
+			if (!tree) {
+				continue;
+			}
+			if (current && strcmp(current, wanted) == 0 && current_tree &&
+			    strcmp(current_tree, tree) == 0) {
+				continue;
+			}
+			qdisc_op(&op, device->name, wanted, none, 0, 0);
+			op.u.qdisc.tree = tree;
+			reason = ncfg_plan_reason_differs(device->name, "qdisc",
+			    ncfg_plan_internf(builder->plan, "htb: %s", tree),
+			    current_tree ? ncfg_plan_internf(builder->plan, "htb: %s", current_tree)
+			                 : describe(builder->plan, current, current_rate, current_nat));
+			ncfg_builder_gate(builder, device->name, &gate);
+			if (current) {
+				qdisc_op(&inverse, device->name, current, current_rate, current_ingress,
+				    current_nat);
+				inverse.u.qdisc.tree = current_tree;
+				(void)ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count,
+				    &inverse);
+			} else {
+				(void)ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count, NULL);
+			}
+			ncfg_plan_ids_free(&gate);
+			continue;
+		}
 		if (current && strcmp(current, wanted) == 0 &&
 		    current_rate.has == device->qdisc->bandwidth_bits.has &&
 		    (!current_rate.has ||
@@ -185,6 +287,7 @@ void ncfg_plan_qdisc(ncfg_builder_t *builder)
 		if (current) {
 			qdisc_op(&inverse, device->name, current, current_rate, current_ingress,
 			    current_nat);
+			inverse.u.qdisc.tree = link ? link->qdisc_tree : NULL;
 			(void)ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count,
 			    &inverse);
 		} else {

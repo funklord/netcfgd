@@ -134,7 +134,34 @@ typedef struct {
 	/* Whether `cake` looks a flow's host up in conntrack (`TCA_CAKE_NAT`),
 	 * so hosts behind a masquerade are told apart. */
 	int      nat;
+	/* An `htb` root's default class (10.1008), the minor under its own
+	 * major that unclassified traffic goes to; 0 where it names none. */
+	uint32_t default_class;
 } ncfg_qdisc_record_t;
+
+/*
+ * One class of the htb tree netcfgd writes under its root (10.1008), as it is
+ * written and as it is read back.
+ *
+ * **Minors only.** Every class netcfgd writes is under `6e:`, so a class is
+ * its minor and its parent's; the root class is minor 1 with parent 0, the
+ * others hang off it or off each other. Rates are in **bits**, as everywhere
+ * in this module, and a ceiling is always stated: htb has no "absent" one.
+ */
+typedef struct {
+	uint32_t minor;
+	uint32_t parent;
+	uint64_t rate_bits;
+	uint64_t ceil_bits;
+	uint32_t priority; /* 0 to 7, lower first */
+	/* The scheduler of the qdisc under a leaf class, "" for a class with
+	 * classes under it, which has none. */
+	char     leaf[NCFG_QDISC_KIND_MAX];
+} ncfg_qdisc_class_record_t;
+
+/* The most classes one tree carries: a tree is written and compared whole,
+ * so the bound is what one plan entry holds. */
+#define NCFG_QDISC_CLASS_MAX 256u
 
 /* What to install as the root qdisc. */
 typedef struct {
@@ -170,7 +197,10 @@ typedef enum {
 	NCFG_QDISC_ENTRY_ROOT = 1,
 	/* The ingress hook, which is where a redirect filter lives. Only the
 	 * interface index of `record` means anything. */
-	NCFG_QDISC_ENTRY_INGRESS = 2
+	NCFG_QDISC_ENTRY_INGRESS = 2,
+	/* The qdisc under one of netcfgd's htb classes (10.1008): `record`'s
+	 * `kind`, and its `handle` holding the class's minor. */
+	NCFG_QDISC_ENTRY_LEAF = 3
 } ncfg_qdisc_entry_t;
 
 /* One redirect, read back off a filter dump. */
@@ -362,5 +392,58 @@ int ncfg_qdisc_entry_read(const void *payload, size_t length, ncfg_qdisc_entry_t
  */
 int ncfg_qdisc_redirect_read(const void *payload, size_t length,
     ncfg_qdisc_redirect_t *out, char *err, size_t err_size);
+
+/* ------------------------------------------------------------------------ *
+ * The htb class tree (10.1008)
+ * ------------------------------------------------------------------------ *
+ * A tree is written and compared whole: the root qdisc with its default
+ * class, every class, and the qdisc under each leaf. **One text says all of
+ * it**, so the planner compares two strings and a plan entry carries one:
+ *
+ *   default 11; 1 0 100000000 100000000 0; 10 1 20000000 100000000 1 fq_codel; ...
+ *
+ * -- `default MINOR`, then per class `MINOR PARENT RATE CEIL PRIORITY [LEAF]`,
+ * minors in hex as `tc` prints them, rates in bits, sorted by minor. The
+ * observer writes it from what it read and the planner from the document, so
+ * the two agree exactly where the kernel holds what the document says.
+ */
+
+/* The text for `classes` under `default_class`, sorted by minor; 0 if a
+ * class is malformed or the text does not fit. */
+int ncfg_qdisc_tree_text(const ncfg_qdisc_class_record_t *classes, size_t count,
+    uint32_t default_class, ncfg_buf_t *out, char *err, size_t err_size);
+
+/* The inverse: up to `max` classes and the default out of a tree's text. */
+int ncfg_qdisc_tree_parse(const char *text, ncfg_qdisc_class_record_t *classes, size_t max,
+    size_t *count, uint32_t *default_class, char *err, size_t err_size);
+
+/* `htb` as the root, wearing netcfgd's handle, with `default_class` as where
+ * unclassified traffic goes. A replace, as `ncfg_qdisc_build_set_root`; the
+ * caller deletes the root first, since a replace keeps the classes an htb
+ * already there carries. */
+int ncfg_qdisc_build_htb_root(ncfg_buf_t *out, uint32_t seq, uint32_t index,
+    uint32_t default_class, char *err, size_t err_size);
+
+/* One class under netcfgd's htb root, with the burst `tc` gives one by
+ * default or a millisecond of its rate where that is more, and a quantum
+ * the kernel takes without a warning. */
+int ncfg_qdisc_build_class(ncfg_buf_t *out, uint32_t seq, uint32_t index,
+    const ncfg_qdisc_class_record_t *class, char *err, size_t err_size);
+
+/* The qdisc of `class->leaf` under that class, with a handle the kernel
+ * assigns. */
+int ncfg_qdisc_build_leaf(ncfg_buf_t *out, uint32_t seq, uint32_t index,
+    const ncfg_qdisc_class_record_t *class, char *err, size_t err_size);
+
+/* The classes on one interface. Per interface, as the filter dump is, and a
+ * zero index is refused for the same reason. */
+int ncfg_qdisc_build_class_dump(ncfg_buf_t *out, uint32_t seq, uint32_t index,
+    char *err, size_t err_size);
+
+/* One `RTM_GETTCLASS` dump entry: 1 and `out` filled for an htb class under
+ * netcfgd's handle, its `leaf` left empty for the caller to fill from the
+ * qdisc dump; 0 for anything else, which is not netcfgd's. */
+int ncfg_qdisc_class_read(const void *payload, size_t length, uint32_t *index,
+    ncfg_qdisc_class_record_t *out, char *err, size_t err_size);
 
 #endif /* NCFG_QDISC_H */

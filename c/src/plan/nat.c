@@ -359,6 +359,7 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->restore_mark = one->restore_mark;
 			rule->save_mark = one->save_mark;
 			rule->notrack = one->notrack;
+			rule->class_id = one->class_id;
 			if (one->set_dscp.has) {
 				rule->set_dscp = one->set_dscp;
 			}

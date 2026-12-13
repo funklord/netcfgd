@@ -59,7 +59,7 @@ static const char *const acl_policy_words[] = { "deny", "allow" };
  * word rather than the number: `tc` and `/proc/net` both spell them this
  * way, and the executor sends `IFLA_INFO_KIND` as text. */
 static const char *const qdisc_kind_words[] = { "fq_codel", "cake", "fq", "pfifo_fast",
-	"noqueue" };
+	"noqueue", "htb" };
 
 #define COUNT(array) (sizeof(array) / sizeof((array)[0]))
 

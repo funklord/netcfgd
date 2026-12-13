@@ -351,6 +351,9 @@ static void write_op(ncfg_json_writer_t *writer, const ncfg_op_t *op)
 		if (op->u.qdisc.nat) {
 			ncfg_json_write_member_bool(writer, "nat", 1);
 		}
+		if (op->u.qdisc.tree) {
+			member_text(writer, "tree", op->u.qdisc.tree);
+		}
 		break;
 	case NCFG_OP_QDISC_RESET:
 	case NCFG_OP_INGRESS_REDIRECT_CLEAR:

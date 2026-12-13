@@ -259,6 +259,13 @@ typedef struct {
  * `ncfg_observe_snapshot_free`, which is said here because "there isn't one"
  * is a thing a reader has to be able to find out without reading the source.
  */
+/* One class of netcfgd's htb tree on one interface (10.1008), its leaf's
+ * scheduler joined on from the qdisc dump. */
+typedef struct {
+	uint32_t                  index;
+	ncfg_qdisc_class_record_t class;
+} ncfg_observe_class_t;
+
 typedef struct {
 	const ncfg_link_record_t        *links;
 	size_t                           link_count;
@@ -275,6 +282,10 @@ typedef struct {
 	size_t                           qdisc_root_count;
 	const ncfg_observe_redirect_t   *redirects;
 	size_t                           redirect_count;
+	/* The classes under netcfgd's htb roots (10.1008), asked only of the
+	 * interfaces whose root is one. */
+	const ncfg_observe_class_t      *qdisc_classes;
+	size_t                           qdisc_class_count;
 	const ncfg_rule_record_t        *rules;
 	size_t                           rule_count;
 	/*
@@ -420,6 +431,12 @@ typedef struct {
 	size_t                     qdisc_root_count;
 	ncfg_observe_redirect_t   *redirects;
 	size_t                     redirect_count;
+	ncfg_observe_class_t      *qdisc_classes;
+	size_t                     qdisc_class_count;
+	/* The qdiscs under netcfgd's classes, from the qdisc dump: `index`, and
+	 * the class's minor and scheduler as an entry's `handle` and `kind`. */
+	ncfg_qdisc_record_t       *qdisc_leaves;
+	size_t                     qdisc_leaf_count;
 	ncfg_rule_record_t        *rules;
 	size_t                     rule_count;
 	/*

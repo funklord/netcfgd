@@ -447,6 +447,33 @@ static int build_link(const ncfg_observe_snapshot_t *snapshot, const ncfg_link_r
 		}
 		link->qdisc_ingress = root->ingress;
 		link->qdisc_nat = root->nat;
+		/* netcfgd's htb tree (10.1008), as one text the planner compares
+		 * with the document's. */
+		if (root->handle == NCFG_QDISC_HANDLE && strcmp(root->kind, "htb") == 0) {
+			ncfg_qdisc_class_record_t classes[NCFG_QDISC_CLASS_MAX];
+			size_t                    count = 0;
+			size_t                    at;
+			ncfg_buf_t                text;
+
+			for (at = 0; at < snapshot->qdisc_class_count; at++) {
+				if (snapshot->qdisc_classes[at].index == root->index &&
+				    count < NCFG_QDISC_CLASS_MAX) {
+					classes[count++] = snapshot->qdisc_classes[at].class;
+				}
+			}
+			ncfg_buf_init(&text, 0);
+			if (!ncfg_qdisc_tree_text(classes, count, root->default_class, &text, err,
+			        err_size)) {
+				ncfg_buf_free(&text);
+				return 0;
+			}
+			link->qdisc_tree = observe_dup(ncfg_buf_text(&text));
+			ncfg_buf_free(&text);
+			if (!link->qdisc_tree) {
+				ncfg_error_set(err, err_size, "out of memory recording a class tree");
+				return 0;
+			}
+		}
 		if (root->has_bandwidth) {
 			int64_t bits;
 

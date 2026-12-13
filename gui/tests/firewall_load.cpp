@@ -175,7 +175,10 @@ static const char base[] =
     "global { control { root = \"any\" } }\n"
     "host_list \"kids\" { mac = [\"00:11:22:33:44:01\"]; address = [\"192.0.2.50\"] }\n"
     /* A preset from the library, outside the tab's drop-in (0341). */
-    "preset \"mail\" { output { drop \"smtp\" { protocol = \"tcp\"; port = 25 } } }\n";
+    "preset \"mail\" { output { drop \"smtp\" { protocol = \"tcp\"; port = 25 } } }\n"
+    /* The tree a rule's class is chosen in (10.1008). */
+    "device dum0 { kind = \"dummy\"; qdisc { kind = \"htb\"; bandwidth = \"10mbit\"; "
+    "default = \"rest\"; class \"tv\" { rate = \"5mbit\" }; class \"rest\" { rate = \"1mbit\" } } }\n";
 
 static const char every_key[] =
     "firewall {\n"
@@ -222,6 +225,7 @@ static const char every_key[] =
     "\t\tpolicy = \"drop\"\n"
     "\t\tcontinue \"conn\" { set_ct_mark = \"0x100\" }\n"
     "\t\taccept \"exp\" { protocol = 253 }\n"
+    "\t\tcontinue \"tv\" { protocol = \"udp\"; port = 5004; set_class = \"dum0:tv\" }\n"
     "\t}\n"
     "}\n";
 
@@ -318,6 +322,9 @@ int main(int argc, char **argv)
 		                    loaded.output.rules.at(1).not_groups.join(QLatin1Char(',')))
 		          : QString(),
 		    QStringLiteral("nobody 0 0 65534"), "  and who sent it (10.1002)");
+		check(loaded.postrouting.rules.size() > 2 ? loaded.postrouting.rules.at(2).set_class
+		                                          : QStringLiteral("<missing>"),
+		    QStringLiteral("dum0:tv"), "  and the class a rule queues in (10.1008)");
 		check(loaded.input.rules.at(3).tcp_flags.join(QLatin1Char(',')) + QLatin1Char('/') +
 		          loaded.input.rules.at(3).not_tcp_flags.join(QLatin1Char(',')),
 		    QStringLiteral("syn/rst,ack"), "  and the TCP flags set and clear (10.999)");

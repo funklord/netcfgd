@@ -143,6 +143,9 @@ private:
 	QLineEdit *xfrm_child;
 	/* Queueing, which is the only way an `ifb` comes into being. */
 	QComboBox *qdisc_kind;
+	/* An htb tree's classes and default (10.1008). */
+	QTableWidget *qdisc_classes;
+	QLineEdit    *qdisc_default;
 	QSpinBox  *bandwidth;
 	QSpinBox  *ingress_bandwidth;
 	QWidget      *peer_buttons;

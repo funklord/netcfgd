@@ -115,7 +115,7 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 		const QString *value;
 	} marks[] = {
 		{ "mark", &rule.mark }, { "ct_mark", &rule.ct_mark }, { "set_mark", &rule.set_mark },
-		{ "set_ct_mark", &rule.set_ct_mark },
+		{ "set_ct_mark", &rule.set_ct_mark }, { "set_class", &rule.set_class },
 	};
 	for (const auto &one : marks) {
 		if (!one.value->isEmpty()) {
@@ -503,6 +503,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		{ &set_mark, "firewall_set_mark", "set packet mark", "0x20/0xf0" },
 		{ &set_ct_mark, "firewall_set_ct_mark", "set connection mark", "0x100" },
 		{ &set_dscp, "firewall_set_dscp", "set DSCP", "46 -- ef; 34 -- af41" },
+		/* 10.1008: a class of a device's htb tree. */
+		{ &set_class, "firewall_set_class", "queue in class", "wan0:voice" },
 	};
 	for (const auto &one : marking) {
 		*one.edit = new QLineEdit(this);
@@ -645,6 +647,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		dscp->setText(rule.dscp >= 0 ? QString::number(rule.dscp) : QString());
 		set_mark->setText(rule.set_mark);
 		set_ct_mark->setText(rule.set_ct_mark);
+		set_class->setText(rule.set_class);
 		set_dscp->setText(rule.set_dscp >= 0 ? QString::number(rule.set_dscp) : QString());
 		restore_mark->setChecked(rule.restore_mark);
 		save_mark->setChecked(rule.save_mark);
@@ -709,7 +712,8 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              not_icmp_types, not_protocols, source_ports,
 	                              not_source_ports, tcp_flags, not_tcp_flags, limit,
 	                              limit_over, user, group, not_users, not_groups,
-	                              mark, ct_mark, dscp, set_mark, set_ct_mark, set_dscp };
+	                              mark, ct_mark, dscp, set_mark, set_ct_mark, set_dscp,
+	                              set_class };
 	for (const QLineEdit *value : values) {
 		if (!safe_value(value->text())) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash or a "
@@ -805,6 +809,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->ct_mark = ct_mark->text().trimmed();
 	rule->set_mark = set_mark->text().trimmed();
 	rule->set_ct_mark = set_ct_mark->text().trimmed();
+	rule->set_class = set_class->text().trimmed();
 	rule->restore_mark = restore_mark->isChecked();
 	rule->save_mark = save_mark->isChecked();
 	rule->notrack = notrack->isChecked();

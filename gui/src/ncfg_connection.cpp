@@ -1560,6 +1560,17 @@ bool ncfg_connection::device_config(const QString &device, ncfg_device_config *o
 	out->xfrm_connection = from_c(found.xfrm_connection);
 	out->xfrm_child = from_c(found.xfrm_child);
 	out->qdisc_kind = from_c(found.qdisc_kind);
+	out->qdisc_default = from_c(found.qdisc_default);
+	for (size_t i = 0; i < found.qdisc_class_count; i++) {
+		ncfg_device_config::qdisc_class one;
+		one.name = from_c(found.qdisc_classes[i].name);
+		one.parent = from_c(found.qdisc_classes[i].parent);
+		one.rate_bits = found.qdisc_classes[i].rate_bits;
+		one.ceil_bits = found.qdisc_classes[i].ceil_bits;
+		one.priority = found.qdisc_classes[i].priority;
+		one.queue = from_c(found.qdisc_classes[i].queue);
+		out->qdisc_classes << one;
+	}
 	out->bandwidth_bits = found.bandwidth_bits;
 	out->ingress_bandwidth_bits = found.ingress_bandwidth_bits;
 	out->master = from_c(found.master);
@@ -1914,6 +1925,7 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.ct_mark = from_c(entry.ct_mark);
 		rule.dscp = (int)entry.dscp;
 		rule.set_mark = from_c(entry.set_mark);
+		rule.set_class = from_c(entry.set_class);
 		rule.set_ct_mark = from_c(entry.set_ct_mark);
 		rule.restore_mark = entry.restore_mark != 0;
 		rule.save_mark = entry.save_mark != 0;

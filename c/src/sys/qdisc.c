@@ -12,7 +12,10 @@
 #include "ncfg/wire.h"
 
 #include <arpa/inet.h>
+#include <inttypes.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <linux/if_ether.h>
@@ -661,6 +664,21 @@ int ncfg_qdisc_entry_read(const void *payload, size_t length, ncfg_qdisc_entry_t
 		*what = NCFG_QDISC_ENTRY_INGRESS;
 		return 1;
 	}
+	/* Under one of netcfgd's htb classes (10.1008): which class, and its
+	 * scheduler, are what the tree compares. */
+	if (header.parent != TC_H_ROOT && TC_H_MAJ(header.parent) == NCFG_QDISC_HANDLE &&
+	    TC_H_MIN(header.parent) != 0) {
+		if (!payload_attrs(payload, length, &area, err, err_size) ||
+		    !find_string(&area, TCA_KIND, record->kind, sizeof(record->kind), err,
+		        err_size)) {
+			ncfg_error_set(err, err_size, "a qdisc under class 6e:%x with no scheduler name",
+			    (unsigned)TC_H_MIN(header.parent));
+			return 0;
+		}
+		record->handle = TC_H_MIN(header.parent);
+		*what = NCFG_QDISC_ENTRY_LEAF;
+		return 1;
+	}
 	if (header.parent != TC_H_ROOT) {
 		return 1;
 	}
@@ -674,6 +692,27 @@ int ncfg_qdisc_entry_read(const void *payload, size_t length, ncfg_qdisc_entry_t
 	}
 	record->handle = header.handle;
 	*what = NCFG_QDISC_ENTRY_ROOT;
+
+	/* An htb root's default class (10.1008), out of `struct tc_htb_glob`,
+	 * which is htb's and read only under that name. */
+	if (strcmp(record->kind, "htb") == 0 &&
+	    ncfg_wire_attrs_find(&area, TCA_OPTIONS, &options, NULL, 0) == NCFG_WIRE_OK) {
+		ncfg_wire_attrs_t htb;
+		ncfg_wire_attr_t  init;
+		struct tc_htb_glob glob;
+
+		ncfg_wire_attrs_start(&htb, options.value, options.length);
+		if (ncfg_wire_attrs_find(&htb, TCA_HTB_INIT, &init, NULL, 0) == NCFG_WIRE_OK) {
+			if (init.length < sizeof(glob)) {
+				ncfg_error_set(err, err_size, "an htb root whose options are %zu bytes",
+				    init.length);
+				return 0;
+			}
+			memcpy(&glob, init.value, sizeof(glob));
+			record->default_class = glob.defcls;
+		}
+		return 1;
+	}
 
 	/*
 	 * **The options are read only where the scheduler is `cake`.**
@@ -793,4 +832,326 @@ int ncfg_qdisc_redirect_read(const void *payload, size_t length, ncfg_qdisc_redi
 	}
 	ncfg_error_set(err, err_size, "a `matchall` filter with no `mirred` action");
 	return 0;
+}
+
+/* ------------------------------------------------------------------------ *
+ * The htb class tree (10.1008)
+ * ------------------------------------------------------------------------ */
+
+static int class_order(const void *left, const void *right)
+{
+	const ncfg_qdisc_class_record_t *a = left;
+	const ncfg_qdisc_class_record_t *b = right;
+
+	return a->minor < b->minor ? -1 : a->minor > b->minor;
+}
+
+int ncfg_qdisc_tree_text(const ncfg_qdisc_class_record_t *classes, size_t count,
+    uint32_t default_class, ncfg_buf_t *out, char *err, size_t err_size)
+{
+	ncfg_qdisc_class_record_t *sorted;
+	size_t                     at;
+
+	if (count > NCFG_QDISC_CLASS_MAX || (count > 0 && !classes)) {
+		ncfg_error_set(err, err_size, "%zu classes is more than one tree holds", count);
+		return 0;
+	}
+	sorted = count ? malloc(count * sizeof(*sorted)) : NULL;
+	if (count && !sorted) {
+		ncfg_error_set(err, err_size, "out of memory writing a class tree");
+		return 0;
+	}
+	if (count) {
+		memcpy(sorted, classes, count * sizeof(*sorted));
+		qsort(sorted, count, sizeof(*sorted), class_order);
+	}
+	ncfg_buf_addf(out, "default %x", (unsigned)default_class);
+	for (at = 0; at < count; at++) {
+		const ncfg_qdisc_class_record_t *one = &sorted[at];
+
+		if (one->minor == 0 || one->minor > 0xffffu || one->parent > 0xffffu ||
+		    one->priority > 7u || strchr(one->leaf, ' ') || strchr(one->leaf, ';')) {
+			ncfg_error_set(err, err_size, "class 6e:%x cannot be written in a tree",
+			    (unsigned)one->minor);
+			free(sorted);
+			return 0;
+		}
+		ncfg_buf_addf(out, "; %x %x %" PRIu64 " %" PRIu64 " %u%s%s", (unsigned)one->minor,
+		    (unsigned)one->parent, one->rate_bits, one->ceil_bits, (unsigned)one->priority,
+		    one->leaf[0] ? " " : "", one->leaf);
+	}
+	free(sorted);
+	if (ncfg_buf_failed(out)) {
+		ncfg_error_set(err, err_size, "out of memory writing a class tree");
+		return 0;
+	}
+	return 1;
+}
+
+int ncfg_qdisc_tree_parse(const char *text, ncfg_qdisc_class_record_t *classes, size_t max,
+    size_t *count, uint32_t *default_class, char *err, size_t err_size)
+{
+	const char *at = text;
+	unsigned    fallback = 0;
+	int         used = 0;
+
+	if (!text || !classes || !count || !default_class ||
+	    sscanf(text, "default %x%n", &fallback, &used) != 1) {
+		ncfg_error_set(err, err_size, "a class tree's text starts with its default class");
+		return 0;
+	}
+	*count = 0;
+	*default_class = fallback;
+	at += used;
+	while (*at == ';') {
+		ncfg_qdisc_class_record_t one;
+		unsigned                  minor = 0;
+		unsigned                  parent = 0;
+		unsigned                  priority = 0;
+		char                      leaf[NCFG_QDISC_KIND_MAX] = "";
+		int                       taken = 0;
+		int                       fields;
+
+		memset(&one, 0, sizeof(one));
+		fields = sscanf(at, "; %x %x %" SCNu64 " %" SCNu64 " %u%n", &minor, &parent,
+		    &one.rate_bits, &one.ceil_bits, &priority, &taken);
+		if (fields != 5 || *count >= max || minor == 0 || minor > 0xffffu ||
+		    parent > 0xffffu || priority > 7u) {
+			ncfg_error_set(err, err_size, "a class tree's text has a class it cannot read");
+			return 0;
+		}
+		at += taken;
+		if (*at == ' ') {
+			size_t length = strcspn(at + 1, ";");
+
+			if (length == 0 || length >= sizeof(leaf)) {
+				ncfg_error_set(err, err_size, "a class tree names a scheduler it cannot hold");
+				return 0;
+			}
+			memcpy(leaf, at + 1, length);
+			leaf[length] = '\0';
+			at += 1 + length;
+		}
+		one.minor = minor;
+		one.parent = parent;
+		one.priority = priority;
+		memcpy(one.leaf, leaf, sizeof(leaf));
+		classes[(*count)++] = one;
+	}
+	if (*at != '\0') {
+		ncfg_error_set(err, err_size, "a class tree's text has more after its classes");
+		return 0;
+	}
+	return 1;
+}
+
+int ncfg_qdisc_build_htb_root(ncfg_buf_t *out, uint32_t seq, uint32_t index,
+    uint32_t default_class, char *err, size_t err_size)
+{
+	ncfg_qdisc_tcmsg_t header;
+	ncfg_buf_t         attrs;
+	ncfg_buf_t         options;
+	struct tc_htb_glob glob;
+	int                built;
+
+	memset(&header, 0, sizeof(header));
+	if (!index_field(index, &header.index, err, err_size)) {
+		return 0;
+	}
+	header.parent = TC_H_ROOT;
+	header.handle = NCFG_QDISC_HANDLE;
+	/* What `tc qdisc add ... htb default N` sends: version 3, `r2q` 10. */
+	memset(&glob, 0, sizeof(glob));
+	glob.version = 3;
+	glob.rate2quantum = 10;
+	glob.defcls = default_class;
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put_str(&attrs, TCA_KIND, "htb");
+	ncfg_buf_init(&options, 0);
+	ncfg_wire_attr_put(&options, TCA_HTB_INIT, &glob, sizeof(glob));
+	ncfg_wire_attr_put_nested(&attrs, TCA_OPTIONS, &options);
+	ncfg_buf_free(&options);
+	built = build(out, RTM_NEWQDISC,
+	    (uint16_t)(NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_REPLACE), seq, &header,
+	    &attrs, err, err_size);
+	ncfg_buf_free(&attrs);
+	return built;
+}
+
+/* A rate for `struct tc_ratespec`, which holds 32 bits of bytes; a faster
+ * one goes in its 64-bit attribute and the spec says so with all ones. */
+static void ratespec(struct tc_ratespec *spec, uint64_t bytes)
+{
+	memset(spec, 0, sizeof(*spec));
+	spec->rate = bytes >= UINT32_MAX ? UINT32_MAX : (uint32_t)bytes;
+	spec->linklayer = TC_LINKLAYER_ETHERNET;
+}
+
+/* The time to send `burst` bytes at `bytes` a second, in the kernel's
+ * scheduler ticks of 64 ns (`PSCHED_SHIFT`). */
+static uint32_t burst_ticks(uint64_t bytes)
+{
+	uint64_t burst = bytes / 1000u > 1600u ? bytes / 1000u : 1600u;
+	uint64_t ticks = burst * 1000000000u / bytes / 64u;
+
+	return ticks > UINT32_MAX ? UINT32_MAX : (uint32_t)ticks;
+}
+
+int ncfg_qdisc_build_class(ncfg_buf_t *out, uint32_t seq, uint32_t index,
+    const ncfg_qdisc_class_record_t *class, char *err, size_t err_size)
+{
+	ncfg_qdisc_tcmsg_t header;
+	ncfg_buf_t         attrs;
+	ncfg_buf_t         options;
+	struct tc_htb_opt  opt;
+	uint64_t           rate = 0;
+	uint64_t           ceil = 0;
+	uint64_t           quantum;
+	int                built;
+
+	if (!class || class->minor == 0 || class->minor > 0xffffu || class->parent > 0xffffu ||
+	    class->priority > 7u) {
+		ncfg_error_set(err, err_size, "a class needs a minor, a parent and a priority 0 to 7");
+		return 0;
+	}
+	if (!ncfg_qdisc_rate_bytes(class->rate_bits, &rate, err, err_size) ||
+	    !ncfg_qdisc_rate_bytes(class->ceil_bits, &ceil, err, err_size)) {
+		return 0;
+	}
+	if (ceil < rate) {
+		ncfg_error_set(err, err_size, "class 6e:%x has a ceiling below its rate",
+		    (unsigned)class->minor);
+		return 0;
+	}
+	memset(&header, 0, sizeof(header));
+	if (!index_field(index, &header.index, err, err_size)) {
+		return 0;
+	}
+	header.handle = NCFG_QDISC_HANDLE | class->minor;
+	header.parent = NCFG_QDISC_HANDLE | class->parent;
+	memset(&opt, 0, sizeof(opt));
+	ratespec(&opt.rate, rate);
+	ratespec(&opt.ceil, ceil);
+	opt.buffer = burst_ticks(rate);
+	opt.cbuffer = burst_ticks(ceil);
+	/* What the kernel would take from `r2q` 10, kept inside the range it
+	 * takes without a warning in the log for every class. */
+	quantum = rate / 10u;
+	quantum = quantum < 1514u ? 1514u : quantum > 200000u ? 200000u : quantum;
+	opt.quantum = (uint32_t)quantum;
+	opt.prio = class->priority;
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put_str(&attrs, TCA_KIND, "htb");
+	ncfg_buf_init(&options, 0);
+	ncfg_wire_attr_put(&options, TCA_HTB_PARMS, &opt, sizeof(opt));
+	if (rate >= UINT32_MAX) {
+		put_u64(&options, TCA_HTB_RATE64, rate);
+	}
+	if (ceil >= UINT32_MAX) {
+		put_u64(&options, TCA_HTB_CEIL64, ceil);
+	}
+	ncfg_wire_attr_put_nested(&attrs, TCA_OPTIONS, &options);
+	ncfg_buf_free(&options);
+	built = build(out, RTM_NEWTCLASS,
+	    (uint16_t)(NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL), seq, &header,
+	    &attrs, err, err_size);
+	ncfg_buf_free(&attrs);
+	return built;
+}
+
+int ncfg_qdisc_build_leaf(ncfg_buf_t *out, uint32_t seq, uint32_t index,
+    const ncfg_qdisc_class_record_t *class, char *err, size_t err_size)
+{
+	ncfg_qdisc_tcmsg_t header;
+	ncfg_buf_t         attrs;
+	int                built;
+
+	if (!class || class->minor == 0 || class->minor > 0xffffu || class->leaf[0] == '\0' ||
+	    ncfg_qdisc_shapes(class->leaf)) {
+		/* A shaper under a shaper's class would need its own rate, which a
+		 * leaf does not carry: the class is what shapes. */
+		ncfg_error_set(err, err_size, "a leaf qdisc needs its class and a scheduler that "
+		    "does not shape");
+		return 0;
+	}
+	memset(&header, 0, sizeof(header));
+	if (!index_field(index, &header.index, err, err_size)) {
+		return 0;
+	}
+	header.parent = NCFG_QDISC_HANDLE | class->minor;
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put_str(&attrs, TCA_KIND, class->leaf);
+	built = build(out, RTM_NEWQDISC,
+	    (uint16_t)(NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_REPLACE), seq, &header,
+	    &attrs, err, err_size);
+	ncfg_buf_free(&attrs);
+	return built;
+}
+
+int ncfg_qdisc_build_class_dump(ncfg_buf_t *out, uint32_t seq, uint32_t index,
+    char *err, size_t err_size)
+{
+	ncfg_qdisc_tcmsg_t header;
+
+	memset(&header, 0, sizeof(header));
+	if (!index_field(index, &header.index, err, err_size)) {
+		return 0;
+	}
+	return build(out, RTM_GETTCLASS, (uint16_t)(NLM_F_REQUEST | NLM_F_DUMP), seq, &header,
+	    NULL, err, err_size);
+}
+
+int ncfg_qdisc_class_read(const void *payload, size_t length, uint32_t *index,
+    ncfg_qdisc_class_record_t *out, char *err, size_t err_size)
+{
+	ncfg_qdisc_tcmsg_t header;
+	ncfg_wire_attrs_t  area;
+	ncfg_wire_attrs_t  htb;
+	ncfg_wire_attr_t   attr;
+	struct tc_htb_opt  opt;
+	char               kind[NCFG_QDISC_KIND_MAX];
+	uint64_t           rate;
+	uint64_t           ceil;
+
+	if (!index || !out) {
+		ncfg_error_set(err, err_size, "a class needs somewhere to go");
+		return 0;
+	}
+	memset(out, 0, sizeof(*out));
+	if (!ncfg_qdisc_tcmsg_decode(payload, length, &header, err, err_size) ||
+	    header.index <= 0 || TC_H_MAJ(header.handle) != NCFG_QDISC_HANDLE ||
+	    TC_H_MIN(header.handle) == 0 ||
+	    (header.parent != TC_H_ROOT && TC_H_MAJ(header.parent) != NCFG_QDISC_HANDLE) ||
+	    !payload_attrs(payload, length, &area, err, err_size) ||
+	    !find_string(&area, TCA_KIND, kind, sizeof(kind), NULL, 0) ||
+	    strcmp(kind, "htb") != 0 ||
+	    ncfg_wire_attrs_find(&area, TCA_OPTIONS, &attr, NULL, 0) != NCFG_WIRE_OK) {
+		return 0;
+	}
+	ncfg_wire_attrs_start(&htb, attr.value, attr.length);
+	if (ncfg_wire_attrs_find(&htb, TCA_HTB_PARMS, &attr, NULL, 0) != NCFG_WIRE_OK ||
+	    attr.length < sizeof(opt)) {
+		return 0;
+	}
+	memcpy(&opt, attr.value, sizeof(opt));
+	rate = opt.rate.rate;
+	ceil = opt.ceil.rate;
+	if (ncfg_wire_attrs_find(&htb, TCA_HTB_RATE64, &attr, NULL, 0) == NCFG_WIRE_OK &&
+	    !attr_u64(&attr, &rate, err, err_size)) {
+		return 0;
+	}
+	if (ncfg_wire_attrs_find(&htb, TCA_HTB_CEIL64, &attr, NULL, 0) == NCFG_WIRE_OK &&
+	    !attr_u64(&attr, &ceil, err, err_size)) {
+		return 0;
+	}
+	if (!ncfg_qdisc_rate_bits(rate, &out->rate_bits, err, err_size) ||
+	    !ncfg_qdisc_rate_bits(ceil, &out->ceil_bits, err, err_size)) {
+		return 0;
+	}
+	*index = (uint32_t)header.index;
+	out->minor = TC_H_MIN(header.handle);
+	/* The root class hangs off the qdisc itself, `6e:`, which is minor 0. */
+	out->parent = header.parent == TC_H_ROOT ? 0u : TC_H_MIN(header.parent);
+	out->priority = opt.prio;
+	return 1;
 }

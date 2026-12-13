@@ -166,7 +166,7 @@ Device {                              // the hardware, and what to make of it
   link_settings    : LinkSettings?    // the `ethtool` block; speed, offloads
   kind     : InterfaceKind = Physical // what netcfgd creates, if anything
   master   : string?                  // bridge/bond membership -- a port
-  qdisc    : QdiscPolicy?             // root qdisc only; see 0023
+  qdisc    : QdiscPolicy?             // root qdisc, or an htb tree (10.1008)
   ingress_redirect : string?          // synthesised ifb; see 0023 amendment
   bridge_vlans     : [BridgeVlan]     // the `vlans` key; per-port filtering
 }
@@ -7035,6 +7035,68 @@ already records.
 **None of the four fixes touched the daemon.** Every one was a test holding a
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
+
+## 10.1008 Queuing has classes: an htb tree, chosen by the firewall {#htb-classes}
+
+Status:  settled 2026-12-13
+Decides: htb-classes
+
+The thirteenth of the holder's "complete, not cherrypicked" (10.996), and the
+first on the queuing side: 0283 brought "classes and filters as well as the
+root qdisc" into scope (its question 4) and 10.895 lists "root qdisc only, no
+class tree". `qdisc { kind = "htb" }` takes the link's rate as `bandwidth`
+and shares it out to `class "NAME"` blocks: a `rate` each is promised, a
+`ceil` it may borrow up to (its parent's, or the link's, where unwritten), a
+`priority` 0 to 7 for spare capacity, a `parent` for a class under another,
+and the `queue` under a class with nothing below it (fq_codel unwritten, fq
+or pfifo_fast). `default` is the class traffic nothing chose goes to. The
+compiler refuses a tree htb would run wrongly: no rate or no class, a parent
+that is not a class or loops, a ceiling below the rate or above what is over
+it, classes promised more than their parent, a default that is not a leaf.
+
+**Classification is the firewall's, not a second filter language.** A rule's
+`set_class = "DEVICE:CLASS"` sets `meta priority` to the class's handle, which
+htb reads before any filter; any match the firewall has can choose a class,
+`dscp` included, and `continue` goes on through the chain. Allowed in
+`forward`, `output` and `postrouting` only: forwarding sets the kernel's
+priority from the header's TOS, so one set before routing is gone by the
+time the queue reads it. Only a leaf can be chosen, since htb sends a packet
+aimed at an inner class to the default. Options rejected: tc `u32` or
+`flower` filters, a second match language beside the firewall's for the same
+packets; `fw` filters on a mark, a step between the mark and the class that
+`meta priority` does not need.
+
+**Handles.** Classes are kept sorted by name; a class's minor is 0x10 on by
+its place, so the order the blocks are written in moves nothing. The root
+class is 6e:1 at the link's rate, the root qdisc 6e: as 0137 has it, and the
+queues under leaves take handles the kernel assigns. A tree is compared and
+written whole, as one text (`ncfg_qdisc_tree_text`: the default, then per
+class its minor, parent, rate, ceiling, priority and queue) that the observer
+writes from a class dump and the planner from the document; a difference
+clears the root and writes the root, the classes parents first, and the
+queues. The link runs on the kernel's default for those round trips, only
+when the tree changed. `ncfg status` shows the tree.
+
+Measured first: `tc` writes the root class with parent `6e:`, children under
+`6e:1`, burst 1600 bytes by default and `quantum` from `r2q` 10 with a
+warning past 200000; netcfgd writes the larger of 1600 bytes and a
+millisecond of the rate as burst, and a quantum clamped to what the kernel
+takes without a warning. nft writes `meta priority set 6e:12` as an
+immediate holding the handle in host order and a meta store.
+
+**Found on the way: lower_test's numeric sweep, run over the example's new
+tree, required the renderer to refuse a tree the lowering would refuse** --
+a profile holds what no compile wrote. The checks are one function,
+`ncfg_qdisc_tree_problem`, that both ask.
+
+Tests: qdisc_test (the text read back, a class built read back past 32-bit
+rates, refusals), lower_test (a tree and a rule's class resolved to 6e:11;
+twelve refusals; the sweep), tests/live/qdisc.sh (the tree as `tc` prints
+it, the default and a leaf's scheduler, the rule as nft writes it,
+converged; another rate under a class and another class under the rule
+each planned back, which fail with the tree's or the rule's comparison
+removed; twenty packets to the port the rule names counted in its class
+and twenty others in the default), device_load.
 
 ## 10.1007 NAT may translate to a fixed address {#snat-address}
 

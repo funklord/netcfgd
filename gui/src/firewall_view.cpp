@@ -94,6 +94,9 @@ QString matches(const ncfg_firewall_rule_row &rule)
 	if (!rule.set_mark.isEmpty()) {
 		parts << QStringLiteral("set mark %1").arg(rule.set_mark);
 	}
+	if (!rule.set_class.isEmpty()) {
+		parts << QStringLiteral("class %1").arg(rule.set_class);
+	}
 	if (rule.save_mark) {
 		parts << QStringLiteral("save mark");
 	}

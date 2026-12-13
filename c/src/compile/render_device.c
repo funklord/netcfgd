@@ -10,6 +10,7 @@
 #include "lower_internal.h"
 #include "render_private.h"
 
+#include "ncfg/base.h"
 #include "ncfg/buf.h"
 #include "ncfg/document.h"
 #include "ncfg/value.h"
@@ -904,6 +905,90 @@ static int rate_is_renderable(int64_t bits, const char *what, const char *name,
  * recovering an `ingress_bandwidth` the document no longer holds, which is the
  * same reason `ingress_redirect` is refused a few lines below.
  */
+/* Whether a class or default name is one the language takes back: letters,
+ * digits, `-` and `_`, at most 32. */
+static int class_word(const char *word)
+{
+	size_t at;
+
+	if (!word || word[0] == '\0' || strlen(word) > 32u) {
+		return 0;
+	}
+	for (at = 0; word[at] != '\0'; at++) {
+		const char one = word[at];
+
+		if (!((one >= 'a' && one <= 'z') || (one >= 'A' && one <= 'Z') ||
+		        (one >= '0' && one <= '9') || one == '-' || one == '_')) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* An htb tree's default and classes (10.1008), each class a block. */
+static void render_qdisc_classes(const ncfg_qdisc_policy_t *qdisc, const char *name,
+    ncfg_buf_t *body, ncfg_unrenderable_t *missing)
+{
+	size_t at;
+	char   why[NCFG_ERROR_MAX];
+
+	/* Classes are an htb tree's, and a tree the lowering would refuse is
+	 * refused here: a profile holds what no compile wrote. */
+	if (qdisc->kind != NCFG_QDISC_HTB) {
+		if (qdisc->class_count != 0 || qdisc->default_class) {
+			ncfg_render_refuse(missing, "device", name, "classes under a scheduler that is "
+			    "not htb");
+		}
+		return;
+	}
+	if (ncfg_qdisc_tree_problem(qdisc, why, sizeof(why))) {
+		ncfg_render_refuse(missing, "device", name, "an htb tree: %s", why);
+		return;
+	}
+	if (qdisc->default_class) {
+		if (!class_word(qdisc->default_class)) {
+			ncfg_render_refuse(missing, "device", name, "an htb default that is not a name");
+		} else {
+			ncfg_buf_addf(body, "\t\tdefault = \"%s\"\n", qdisc->default_class);
+		}
+	}
+	for (at = 0; at < qdisc->class_count; at++) {
+		const ncfg_qdisc_class_t *class = &qdisc->classes[at];
+		const char               *queue = ncfg_qdisc_kind_name(class->queue);
+
+		if (!class_word(class->name) || (class->parent && !class_word(class->parent)) ||
+		    !queue || class->queue == NCFG_QDISC_NOQUEUE || class->queue == NCFG_QDISC_HTB ||
+		    class->queue == NCFG_QDISC_CAKE ||
+		    !rate_is_renderable(class->rate_bits, "a class's rate", name, missing) ||
+		    (class->ceil_bits.has &&
+		        !rate_is_renderable(class->ceil_bits.value, "a class's ceiling", name,
+		            missing)) ||
+		    (class->priority.has && (class->priority.value < 0 || class->priority.value > 7))) {
+			ncfg_render_refuse(missing, "device", name, "an htb class `%s`",
+			    class->name ? class->name : "");
+			continue;
+		}
+		ncfg_buf_addf(body, "\t\tclass \"%s\" {\n\t\t\trate = ", class->name);
+		render_rate(body, class->rate_bits);
+		ncfg_buf_add_char(body, '\n');
+		if (class->ceil_bits.has) {
+			ncfg_buf_add_text(body, "\t\t\tceil = ");
+			render_rate(body, class->ceil_bits.value);
+			ncfg_buf_add_char(body, '\n');
+		}
+		if (class->priority.has) {
+			ncfg_buf_addf(body, "\t\t\tpriority = %lld\n", (long long)class->priority.value);
+		}
+		if (class->parent) {
+			ncfg_buf_addf(body, "\t\t\tparent = \"%s\"\n", class->parent);
+		}
+		if (class->queue != NCFG_QDISC_FQ_CODEL) {
+			ncfg_buf_addf(body, "\t\t\tqueue = \"%s\"\n", queue);
+		}
+		ncfg_buf_add_text(body, "\t\t}\n");
+	}
+}
+
 static void render_qdisc(const ncfg_qdisc_policy_t *qdisc, const char *name, int64_t ingress,
     ncfg_buf_t *body, ncfg_unrenderable_t *missing)
 {
@@ -913,7 +998,8 @@ static void render_qdisc(const ncfg_qdisc_policy_t *qdisc, const char *name, int
 	/* `ingress` is the rate recovered from this device's `ifb`, which
 	 * `expand_ingress_shapers` moved off the field below. Nonzero means the
 	 * block form is needed whatever the rest of the policy says. */
-	if (!qdisc->bandwidth_bits.has && !qdisc->ingress_bandwidth_bits.has && ingress == 0) {
+	if (!qdisc->bandwidth_bits.has && !qdisc->ingress_bandwidth_bits.has && ingress == 0 &&
+	    qdisc->kind != NCFG_QDISC_HTB) {
 		ncfg_buf_addf(body, "\tqdisc = \"%s\"\n",
 		    ncfg_render_word_or_gap(ncfg_qdisc_kind_name(qdisc->kind)));
 		return;
@@ -940,6 +1026,7 @@ static void render_qdisc(const ncfg_qdisc_policy_t *qdisc, const char *name, int
 			ncfg_buf_add_char(body, '\n');
 		}
 	}
+	render_qdisc_classes(qdisc, name, body, missing);
 	ncfg_buf_add_text(body, "\t}\n");
 }
 

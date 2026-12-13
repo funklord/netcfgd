@@ -150,7 +150,7 @@ _Static_assert(sizeof(interface_kind_words) / sizeof(interface_kind_words[0]) ==
     (size_t)NCFG_KIND_LAST + 1u, "NCFG_KIND_LAST is not the last kind");
 
 static const char *const qdisc_kind_words[] = { "fq_codel", "cake", "fq", "pfifo_fast",
-	"noqueue" };
+	"noqueue", "htb" };
 static const ncfg_enum_t qdisc_kind_set = WORD_SET("queueing discipline", qdisc_kind_words);
 
 static const char *const toggle_words[] = { "unmanaged", "on", "off" };
@@ -1800,6 +1800,23 @@ static const ncfg_field_t bridge_vlan_fields[] = {
 };
 static const ncfg_type_t bridge_vlan_type = TYPE("bridge vlan", bridge_vlan_fields);
 
+/* One class of an htb tree (10.1008). */
+static const ncfg_field_t qdisc_class_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_qdisc_class_t, name) },
+	{ .name = "parent", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_qdisc_class_t, parent) },
+	{ .name = "rate_bits", .kind = NCFG_F_INT, .flags = NCFG_FF_REQUIRED, R_U64,
+	    .offset = offsetof(ncfg_qdisc_class_t, rate_bits) },
+	{ .name = "ceil_bits", .kind = NCFG_F_OPT_INT, R_U64,
+	    .offset = offsetof(ncfg_qdisc_class_t, ceil_bits) },
+	{ .name = "priority", .kind = NCFG_F_OPT_INT, .low = 0, .high = 7,
+	    .offset = offsetof(ncfg_qdisc_class_t, priority) },
+	{ .name = "queue", .kind = NCFG_F_ENUM, .choices = &qdisc_kind_set,
+	    .offset = offsetof(ncfg_qdisc_class_t, queue) }
+};
+static const ncfg_type_t qdisc_class_type = TYPE("qdisc class", qdisc_class_fields);
+
 static const ncfg_field_t qdisc_fields[] = {
 	{ .name = "kind", .kind = NCFG_F_ENUM, .flags = NCFG_FF_REQUIRED, .choices = &qdisc_kind_set,
 	    .offset = offsetof(ncfg_qdisc_policy_t, kind) },
@@ -1808,9 +1825,28 @@ static const ncfg_field_t qdisc_fields[] = {
 	{ .name = "ingress_bandwidth_bits", .kind = NCFG_F_OPT_INT, R_U64,
 	    .offset = offsetof(ncfg_qdisc_policy_t, ingress_bandwidth_bits) },
 	{ .name = "ingress", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
-	    .offset = offsetof(ncfg_qdisc_policy_t, ingress) }
+	    .offset = offsetof(ncfg_qdisc_policy_t, ingress) },
+	/* 10.1008, omitted where empty. */
+	{ .name = "classes", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &qdisc_class_type, .element_size = sizeof(ncfg_qdisc_class_t),
+	    .offset = offsetof(ncfg_qdisc_policy_t, classes),
+	    .count_offset = offsetof(ncfg_qdisc_policy_t, class_count) },
+	{ .name = "default_class", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_qdisc_policy_t, default_class) }
 };
 static const ncfg_type_t qdisc_type = TYPE("qdisc policy", qdisc_fields);
+
+uint32_t ncfg_qdisc_class_minor(const ncfg_qdisc_policy_t *policy, const char *name)
+{
+	size_t at;
+
+	for (at = 0; policy && name && at < policy->class_count; at++) {
+		if (policy->classes[at].name && strcmp(policy->classes[at].name, name) == 0) {
+			return 0x10u + (uint32_t)at;
+		}
+	}
+	return 0;
+}
 
 static const ncfg_field_t link_settings_fields[] = {
 	{ .name = "autoneg", .kind = NCFG_F_ENUM, .choices = &toggle_set,
@@ -3038,6 +3074,11 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	 * where unset. */
 	{ .name = "set_mark", .kind = NCFG_F_STR,
 	    .offset = offsetof(ncfg_firewall_rule_t, set_mark) },
+	/* 10.1008: the class as written, and its handle. */
+	{ .name = "set_class", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, set_class) },
+	{ .name = "class_id", .kind = NCFG_F_INT, .flags = NCFG_FF_OMIT_ZERO, R_U32,
+	    .offset = offsetof(ncfg_firewall_rule_t, class_id) },
 	{ .name = "set_ct_mark", .kind = NCFG_F_STR,
 	    .offset = offsetof(ncfg_firewall_rule_t, set_ct_mark) },
 	{ .name = "restore_mark", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,

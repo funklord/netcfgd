@@ -693,6 +693,9 @@ typedef struct ncfg_nft_kernel_rule {
 	int      restore_mark;
 	int      save_mark;
 	int      has_set_dscp;
+	/* `meta priority set` (10.1008): the htb class a packet is queued in,
+	 * `0x6e0000 | minor`, or 0 where the rule sets none. */
+	uint32_t set_priority;
 	uint8_t  set_dscp;
 	int      notrack;
 } ncfg_nft_kernel_rule_t;

@@ -201,6 +201,14 @@ int main(int argc, char **argv)
 	 * the daemon naming it -- which a form that dropped it could not be. */
 	owned << qMakePair(QStringLiteral("device-ipsec3"),
 	    QStringLiteral("device ipsec3 { xfrm { if_id = 13; report_writer = \"ipsec\" } }\n"));
+	/* An htb tree (10.1008), every class key written somewhere. */
+	owned << qMakePair(QStringLiteral("device-dum1"),
+	    QStringLiteral("device dum1 {\n\tkind = \"dummy\"\n\tqdisc {\n\t\tkind = \"htb\"\n"
+	                   "\t\tbandwidth = \"100mbit\"\n\t\tdefault = \"bulk\"\n"
+	                   "\t\tclass \"web\" { rate = \"40mbit\"; priority = 1 }\n"
+	                   "\t\tclass \"bulk\" { rate = \"10mbit\"; ceil = \"50mbit\"; queue = \"fq\" }\n"
+	                   "\t\tclass \"video\" { rate = \"1234567bit\"; parent = \"web\" }\n"
+	                   "\t}\n}\n"));
 	owned << qMakePair(QStringLiteral("device-dum0"),
 	    QStringLiteral("device dum0 {\n\tkind = \"dummy\"\n"
 	                   "\tqdisc { kind = \"cake\"; bandwidth = \"1234567bit\" }\n}\n"));
@@ -343,6 +351,20 @@ int main(int argc, char **argv)
 	        ? QString::number(dum0.bandwidth_bits)
 	        : error,
 	    QStringLiteral("1234567"), "  and comes back exact rather than rounded");
+
+	/* An htb tree: its classes in the table and its default, saved for no
+	 * change and compiled to the device it was (10.1008). */
+	{
+		ncfg_device_dialog dialog(&connection, QStringLiteral("dum1"));
+		auto *classes = dialog.findChild<QTableWidget *>(QStringLiteral("device_qdisc_classes"));
+		auto *fallback = dialog.findChild<QLineEdit *>(QStringLiteral("device_qdisc_default"));
+		check(classes ? QString::number(classes->rowCount()) : QStringLiteral("<missing>"),
+		    QStringLiteral("3"), "an htb tree's classes load, one row each");
+		check(fallback ? fallback->text() : QStringLiteral("<missing>"), QStringLiteral("bulk"),
+		    "  and its default");
+	}
+	check(save(&connection, QStringLiteral("dum1"), work.path()), QStringLiteral("saved"),
+	    "  and it saves as the tree it was, a rate finer than a kbit included");
 
 	/* A WireGuard device whose keys the keyring and `pass` hold. */
 	check(save(&connection, QStringLiteral("wg0"), work.path()), QStringLiteral("saved"),

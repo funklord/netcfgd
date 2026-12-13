@@ -816,6 +816,39 @@
 #	config = "dhcp"
 #}
 
+# A CLASS TREE, when traffic has to be told apart rather than shared fairly
+# (10.1008). `htb` takes the link's rate as `bandwidth` and shares it out:
+# each `class` is promised its `rate` whatever else is busy, may borrow up to
+# its `ceil` (the link's, or its parent's, where unwritten) while the link has
+# room, and is offered spare capacity by `priority`, 0 first. A class under
+# another names it as `parent`; what is promised beside one another fits what
+# is promised above. A class with nothing under it queues with `queue` --
+# fq_codel where unwritten, or fq or pfifo_fast -- and `default` is the class
+# traffic nothing chose goes to.
+#
+# Traffic chooses a class in the firewall, by `set_class = "DEVICE:CLASS"` on a
+# rule in `forward`, `output` or `postrouting` -- any match the firewall has,
+# and `continue` to go on through the chain.
+
+#device wan0 {
+#	qdisc {
+#		kind      = "htb"
+#		bandwidth = "100mbit"
+#		default   = "bulk"
+#		class "voice" { rate = "5mbit"; ceil = "20mbit"; priority = 0 }
+#		class "web"   { rate = "40mbit"; priority = 1 }
+#		class "video" { rate = "20mbit"; parent = "web" }
+#		class "bulk"  { rate = "10mbit"; priority = 7; queue = "fq" }
+#	}
+#}
+#firewall {
+#	postrouting {
+#		policy = "accept"
+#		continue "sip" { protocol = "udp"; port = 5060; set_class = "wan0:voice" }
+#		continue "ef"  { dscp = "ef"; set_class = "wan0:voice" }
+#	}
+#}
+
 # A STABLE IPv6 ADDRESS without giving away the hardware address.
 
 #interface eth0 {

@@ -115,6 +115,8 @@ const choice qdiscs[] = {
 	{ "fq", "fq" },
 	{ "pfifo_fast", "pfifo_fast" },
 	{ "noqueue", "noqueue" },
+	/* 10.1008: a class tree, with the classes below. */
+	{ "htb -- classes with a share of the link each", "htb" },
 };
 
 const choice unmanages[] = {
@@ -233,6 +235,30 @@ QString rate_text(qint64 bits)
 {
 	return bits % 1000 == 0 ? QStringLiteral("%1kbit").arg(bits / 1000)
 	                        : QStringLiteral("%1bit").arg(bits);
+}
+
+/* A rate as the language takes one -- `5mbit`, `500kbit`, `2gbit` or bare
+ * bits -- in bits, or 0 for text that is none (10.1008). Decimal, as `tc`. */
+qint64 rate_bits_of(const QString &text)
+{
+	static const struct {
+		const char *suffix;
+		qint64      factor;
+	} units[] = { { "gbit", 1'000'000'000 }, { "mbit", 1'000'000 }, { "kbit", 1'000 },
+		{ "bit", 1 } };
+	const QString lowered = text.trimmed().toLower();
+
+	for (const auto &unit : units) {
+		if (lowered.endsWith(QLatin1String(unit.suffix))) {
+			bool         ok = false;
+			const qint64 number =
+			    lowered.left(lowered.size() - int(strlen(unit.suffix))).toLongLong(&ok);
+			return ok && number > 0 ? number * unit.factor : 0;
+		}
+	}
+	bool         ok = false;
+	const qint64 number = lowered.toLongLong(&ok);
+	return ok && number > 0 ? number : 0;
 }
 
 /* What the form's kbit field shows for a rate in bits: the nearest whole
@@ -585,6 +611,28 @@ QString ncfg_device_block(const QString &name, const ncfg_device_config &setting
 		if (settings.ingress_bandwidth_bits > 0) {
 			body << QStringLiteral("\t\tingress_bandwidth = \"%1\"")
 			        .arg(rate_text(settings.ingress_bandwidth_bits));
+		}
+		/* An htb tree's default and classes (10.1008), each key only
+		 * where written. */
+		if (!settings.qdisc_default.isEmpty()) {
+			body << QStringLiteral("\t\tdefault = \"%1\"").arg(settings.qdisc_default);
+		}
+		for (const auto &one : settings.qdisc_classes) {
+			QString line = QStringLiteral("\t\tclass \"%1\" { rate = \"%2\"")
+			                   .arg(one.name, rate_text(one.rate_bits));
+			if (one.ceil_bits > 0) {
+				line += QStringLiteral("; ceil = \"%1\"").arg(rate_text(one.ceil_bits));
+			}
+			if (one.priority >= 0) {
+				line += QStringLiteral("; priority = %1").arg(one.priority);
+			}
+			if (!one.parent.isEmpty()) {
+				line += QStringLiteral("; parent = \"%1\"").arg(one.parent);
+			}
+			if (!one.queue.isEmpty() && one.queue != QLatin1String("fq_codel")) {
+				line += QStringLiteral("; queue = \"%1\"").arg(one.queue);
+			}
+			body << line + QStringLiteral(" }");
 		}
 		body << QStringLiteral("\t}");
 	}
@@ -986,6 +1034,48 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	    "The real rate of the link going out, which is what lets the scheduler keep "
 	    "the queue in netcfgd rather than in somebody else's modem."));
 	form->addRow(QStringLiteral("bandwidth out"), bandwidth);
+
+	/* **An htb tree** (10.1008): the classes the rate above is shared out
+	 * to, and the one traffic nothing chose goes to. Rates as the language
+	 * writes them, `5mbit`. */
+	qdisc_classes = new QTableWidget(0, 6, this);
+	qdisc_classes->setObjectName(QStringLiteral("device_qdisc_classes"));
+	qdisc_classes->setHorizontalHeaderLabels({ QStringLiteral("class"), QStringLiteral("rate"),
+	    QStringLiteral("ceil"), QStringLiteral("priority"), QStringLiteral("parent"),
+	    QStringLiteral("queue") });
+	qdisc_classes->verticalHeader()->setVisible(false);
+	qdisc_classes->horizontalHeader()->setStretchLastSection(true);
+	qdisc_classes->setSelectionBehavior(QAbstractItemView::SelectRows);
+	qdisc_classes->setSelectionMode(QAbstractItemView::SingleSelection);
+	qdisc_classes->setMaximumHeight(140);
+	qdisc_classes->setToolTip(QStringLiteral(
+	    "htb only. rate is what the class is promised, as 5mbit; ceil what it may borrow up "
+	    "to, blank for its parent's or the link's; priority 0 to 7, 0 offered spare capacity "
+	    "first; parent another class, blank for the top; queue fq_codel, fq or pfifo_fast, "
+	    "blank for fq_codel. A firewall rule chooses a class with set_class = DEVICE:CLASS."));
+	form->addRow(QStringLiteral("classes"), qdisc_classes);
+	auto *class_buttons = new QHBoxLayout();
+	auto *class_add = new QPushButton(QStringLiteral("add"), this);
+	class_add->setObjectName(QStringLiteral("device_qdisc_class_add"));
+	auto *class_drop = new QPushButton(QStringLiteral("remove"), this);
+	class_drop->setObjectName(QStringLiteral("device_qdisc_class_drop"));
+	class_buttons->addWidget(class_add);
+	class_buttons->addWidget(class_drop);
+	class_buttons->addStretch(1);
+	form->addRow(QString(), class_buttons);
+	connect(class_add, &QPushButton::clicked, this, [this]() {
+		qdisc_classes->insertRow(qdisc_classes->rowCount());
+		qdisc_classes->setCurrentCell(qdisc_classes->rowCount() - 1, 0);
+	});
+	connect(class_drop, &QPushButton::clicked, this, [this]() {
+		if (qdisc_classes->currentRow() >= 0) {
+			qdisc_classes->removeRow(qdisc_classes->currentRow());
+		}
+	});
+	qdisc_default = new QLineEdit(this);
+	qdisc_default->setObjectName(QStringLiteral("device_qdisc_default"));
+	qdisc_default->setPlaceholderText(QStringLiteral("bulk -- htb's class for the rest"));
+	form->addRow(QStringLiteral("default class"), qdisc_default);
 
 	/* **A second number, not another field on the same queue.** The kernel
 	 * cannot queue on the way in -- the packets are already here -- so asking
@@ -1392,6 +1482,19 @@ void ncfg_device_dialog::load()
 	select(qdisc_kind, existing.qdisc_kind);
 	bandwidth->setValue(rate_shown(existing.bandwidth_bits));
 	ingress_bandwidth->setValue(rate_shown(existing.ingress_bandwidth_bits));
+	qdisc_default->setText(existing.qdisc_default);
+	for (const auto &one : existing.qdisc_classes) {
+		const int row = qdisc_classes->rowCount();
+		const QStringList cells = { one.name, rate_text(one.rate_bits),
+			one.ceil_bits > 0 ? rate_text(one.ceil_bits) : QString(),
+			one.priority >= 0 ? QString::number(one.priority) : QString(), one.parent,
+			one.queue == QLatin1String("fq_codel") ? QString() : one.queue };
+
+		qdisc_classes->insertRow(row);
+		for (int at = 0; at < cells.size(); at++) {
+			qdisc_classes->setItem(row, at, new QTableWidgetItem(cells[at]));
+		}
+	}
 	master->setText(existing.master);
 	isolated->setChecked(existing.isolated);
 	if (existing.master_by_members) {
@@ -1533,6 +1636,23 @@ QString ncfg_device_dialog::block_text() const
 	settings.xfrm_child = xfrm_child->text().trimmed();
 	settings.qdisc_kind = qdisc_kind->currentData().toString();
 	settings.bandwidth_bits = rate_written(bandwidth->value(), existing.bandwidth_bits);
+	settings.qdisc_default = qdisc_default->text().trimmed();
+	settings.qdisc_classes.clear();
+	for (int row = 0; row < qdisc_classes->rowCount(); row++) {
+		ncfg_device_config::qdisc_class one;
+		const auto cell = [this, row](int column) {
+			const QTableWidgetItem *item = qdisc_classes->item(row, column);
+			return item ? item->text().trimmed() : QString();
+		};
+
+		one.name = cell(0);
+		one.rate_bits = rate_bits_of(cell(1));
+		one.ceil_bits = cell(2).isEmpty() ? 0 : rate_bits_of(cell(2));
+		one.priority = cell(3).isEmpty() ? -1 : cell(3).toInt();
+		one.parent = cell(4);
+		one.queue = cell(5);
+		settings.qdisc_classes << one;
+	}
 	settings.ingress_bandwidth_bits =
 	    rate_written(ingress_bandwidth->value(), existing.ingress_bandwidth_bits);
 	settings.master = master->text().trimmed();
@@ -1657,6 +1777,47 @@ void ncfg_device_dialog::submit()
 		note->setText(QStringLiteral("a shaped rate needs a scheduler to shape with: "
 		              "pick one under `queueing`"));
 		return;
+	}
+	/* An htb tree's rows, each cell the word or rate it must be (10.1008):
+	 * a cell is text written into the block, and one that could close it is
+	 * refused here; the tree's own rules are the compiler's. */
+	{
+		static const QRegularExpression word(QStringLiteral("^[A-Za-z0-9_-]{1,32}$"));
+		const bool htb = qdisc_kind->currentData().toString() == QLatin1String("htb");
+		const auto cell = [this](int row, int column) {
+			const QTableWidgetItem *item = qdisc_classes->item(row, column);
+			return item ? item->text().trimmed() : QString();
+		};
+
+		if (!htb && (qdisc_classes->rowCount() > 0 || !qdisc_default->text().trimmed().isEmpty())) {
+			note->setText(QStringLiteral("classes and a default class are an htb tree's: pick "
+			              "htb under `queueing`, or remove them"));
+			return;
+		}
+		if (htb && (bandwidth->value() == 0 || qdisc_classes->rowCount() == 0 ||
+		        !word.match(qdisc_default->text().trimmed()).hasMatch())) {
+			note->setText(QStringLiteral("an htb tree needs the link's bandwidth out, at least "
+			              "one class, and the default class traffic nothing chose goes to"));
+			return;
+		}
+		for (int row = 0; htb && row < qdisc_classes->rowCount(); row++) {
+			const QString priority = cell(row, 3);
+			const QString queue = cell(row, 5);
+			bool          number = priority.isEmpty();
+			const int     value = priority.toInt(&number);
+
+			if (!word.match(cell(row, 0)).hasMatch() || rate_bits_of(cell(row, 1)) <= 0 ||
+			    (!cell(row, 2).isEmpty() && rate_bits_of(cell(row, 2)) <= 0) ||
+			    (!priority.isEmpty() && (!number || value < 0 || value > 7)) ||
+			    (!cell(row, 4).isEmpty() && !word.match(cell(row, 4)).hasMatch()) ||
+			    (!queue.isEmpty() && queue != QLatin1String("fq_codel") &&
+			        queue != QLatin1String("fq") && queue != QLatin1String("pfifo_fast"))) {
+				note->setText(QStringLiteral("class %1 needs a name, a rate such as 5mbit, and "
+				              "where written a ceiling, a priority 0 to 7, a parent class and "
+				              "a queue of fq_codel, fq or pfifo_fast").arg(row + 1));
+				return;
+			}
+		}
 	}
 	/* The compiler's own rule, said beside the field: ingress shaping puts
 	 * `cake` on an `ifb` device, so the scheduler has to be `cake`. */

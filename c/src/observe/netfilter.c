@@ -418,6 +418,7 @@ int ncfg_observe_firewall_rule(const ncfg_nft_kernel_rule_t *one,
 	}
 	out->dscp.has = one->has_dscp;
 	out->dscp.value = one->dscp;
+	out->class_id = one->set_priority;
 	out->set_dscp.has = one->has_set_dscp;
 	out->set_dscp.value = one->set_dscp;
 	out->restore_mark = one->restore_mark;

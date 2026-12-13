@@ -3357,6 +3357,7 @@ static void firewall_chain_free(ncfg_firewall_chain_entry_t *chain)
 		free(rule->ct_mark);
 		free(rule->set_mark);
 		free(rule->set_ct_mark);
+		free(rule->set_class);
 	}
 	free(chain->rules);
 	free(chain->policy);
@@ -3568,7 +3569,9 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 		rule->ct_mark = member_text(doc, entry, "ct_mark");
 		rule->set_mark = member_text(doc, entry, "set_mark");
 		rule->set_ct_mark = member_text(doc, entry, "set_ct_mark");
-		if (!rule->mark || !rule->ct_mark || !rule->set_mark || !rule->set_ct_mark) {
+		rule->set_class = member_text(doc, entry, "set_class");
+		if (!rule->mark || !rule->ct_mark || !rule->set_mark || !rule->set_ct_mark ||
+		    !rule->set_class) {
 			return 0;
 		}
 		rule->dscp = (long)ncfg_json_int(doc, ncfg_json_member(doc, entry, "dscp"), -1);
@@ -5166,6 +5169,13 @@ void ncfg_device_config_free(ncfg_device_config_t *config)
 	free(config->xfrm_connection);
 	free(config->xfrm_child);
 	free(config->qdisc_kind);
+	for (size_t i = 0; i < config->qdisc_class_count; i++) {
+		free(config->qdisc_classes[i].name);
+		free(config->qdisc_classes[i].parent);
+		free(config->qdisc_classes[i].queue);
+	}
+	free(config->qdisc_classes);
+	free(config->qdisc_default);
 	for (size_t i = 0; i < config->peer_count; i++) {
 		free(config->peers[i].name);
 		free(config->peers[i].public_key);
@@ -5242,12 +5252,13 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 		out->group = dup_string("");
 		out->tun_mode = dup_string("");
 		out->qdisc_kind = dup_string("");
+		out->qdisc_default = dup_string("");
 		out->tunnel_key = -1;
 		return out->members && out->bond_mode && out->parent && out->vlan_protocol
 		    && out->peer && out->macvlan_mode && out->tunnel_mode && out->local
 		    && out->remote && out->private_key && out->username && out->password
 		    && out->service && out->ac && out->config && out->owner && out->group
-		    && out->tun_mode && out->qdisc_kind;
+		    && out->tun_mode && out->qdisc_kind && out->qdisc_default;
 	}
 
 	out->members = joined_words(doc, ncfg_json_member(doc, kind, "members"));
@@ -5392,13 +5403,45 @@ static int read_qdisc(const ncfg_json_doc_t *doc, uint32_t devices, uint32_t fou
 
 	if (ncfg_json_type(doc, qdisc) != NCFG_JSON_OBJECT) {
 		out->qdisc_kind = dup_string("");
-		return out->qdisc_kind != NULL;
+		out->qdisc_default = dup_string("");
+		return out->qdisc_kind != NULL && out->qdisc_default != NULL;
 	}
 	out->qdisc_kind = member_text(doc, qdisc, "kind");
-	if (!out->qdisc_kind) {
+	out->qdisc_default = member_text(doc, qdisc, "default_class");
+	if (!out->qdisc_kind || !out->qdisc_default) {
 		return 0;
 	}
 	out->bandwidth_bits = rate_bits(doc, qdisc, "bandwidth_bits");
+	/* An htb tree's classes (10.1008). */
+	{
+		uint32_t classes = ncfg_json_member(doc, qdisc, "classes");
+		size_t   count = ncfg_json_type(doc, classes) == NCFG_JSON_ARRAY
+		    ? ncfg_json_count(doc, classes) : 0u;
+
+		if (count) {
+			out->qdisc_classes = calloc(count, sizeof(*out->qdisc_classes));
+			if (!out->qdisc_classes) {
+				return 0;
+			}
+		}
+		for (size_t i = 0; i < count; i++) {
+			uint32_t                  entry = ncfg_json_at(doc, classes, (uint32_t)i);
+			ncfg_qdisc_class_entry_t *one = &out->qdisc_classes[i];
+			uint32_t                  priority = ncfg_json_member(doc, entry, "priority");
+
+			out->qdisc_class_count = i + 1u;
+			one->name = member_text(doc, entry, "name");
+			one->parent = member_text(doc, entry, "parent");
+			one->queue = member_text(doc, entry, "queue");
+			one->rate_bits = rate_bits(doc, entry, "rate_bits");
+			one->ceil_bits = rate_bits(doc, entry, "ceil_bits");
+			one->priority = ncfg_json_type(doc, priority) == NCFG_JSON_NUMBER
+			    ? (int)ncfg_json_int(doc, priority, -1) : -1;
+			if (!one->name || !one->parent || !one->queue) {
+				return 0;
+			}
+		}
+	}
 
 	/* The redirect names the `ifb` netcfgd made, and that device's own rate is
 	 * what the operator asked for as `ingress_bandwidth`. */

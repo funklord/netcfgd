@@ -133,12 +133,28 @@ I ip link set side1 up
 # One connection answered by the server, which says who it saw; and one made,
 # printing the answer or `refused`. Each bounded, each one connection.
 serve() { # $1 how long to wait for a client
+	# **The last server first.** One that was dialled for a refusal waits out
+	# its whole time with the port bound, and the steps after it can take
+	# less: the next one then cannot bind, and a forward that works reads as
+	# refused. It wrote its own pid -- the shell's `$!` is a subshell the
+	# signal does not pass through -- so that process is stopped and waited
+	# for, at most five seconds.
+	if [ -s "$work/listening" ]; then
+		server_pid=$(cat "$work/listening")
+		kill "$server_pid" 2>/dev/null || true
+		n=0
+		while [ -d "/proc/$server_pid" ] && [ "$n" -lt 50 ]; do
+			sleep 0.1
+			n=$((n + 1))
+		done
+	fi
 	rm -f "$work/listening"
 	L timeout "$1" python3 -c '
 import socket, sys
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("192.168.1.10", 8443)); s.listen(1)
-open(sys.argv[1], "w").close()
+import os
+open(sys.argv[1], "w").write(str(os.getpid()))
 s.settimeout(int(sys.argv[2]) - 1)
 try:
     c, peer = s.accept(); c.sendall(("through, from %s\n" % peer[0]).encode()); c.close()

@@ -91,6 +91,7 @@ static void rule_free(ncfg_firewall_rule_t *rule)
 	ncfg_strings_free(rule->not_from_written, rule->not_from_written_count);
 	ncfg_strings_free(rule->not_to_written, rule->not_to_written_count);
 	free(rule->set_mark);
+	free(rule->set_class);
 	free(rule->set_ct_mark);
 	free(rule->mark);
 	free(rule->ct_mark);
@@ -1234,10 +1235,10 @@ static int check_exclusions(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block
 	 * nothing to set only counts, which a rule of its own is not for. */
 	if (rule->action == NCFG_FIREWALL_NONE && !rule->set_mark && !rule->set_ct_mark &&
 	    !rule->restore_mark && !rule->save_mark && !rule->set_dscp.has && !rule->notrack &&
-	    !rule->log) {
+	    !rule->log && !rule->set_class) {
 		ncfg_diag(ctx, block->span, "rule `%s` continues and sets nothing: `continue` is for "
 		    "a rule with `set_mark`, `set_ct_mark`, `restore_mark`, `save_mark`, `set_dscp`, "
-		    "`notrack` or `log`", rule->name);
+		    "`set_class`, `notrack` or `log`", rule->name);
 		return 0;
 	}
 	if (rule->limit && rule->limit_over) {
@@ -1404,6 +1405,22 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			rule_rate(ctx, assignment, &rule.limit_over);
 		} else if (strcmp(key, "set_mark") == 0) {
 			rule_mark(ctx, assignment, &rule.set_mark, 1);
+		} else if (strcmp(key, "set_class") == 0) {
+			/* `DEVICE:CLASS` (10.1008), checked against the tree once
+			 * every device is read. */
+			char *text = ncfg_as_string(ctx, assignment->value);
+
+			if (text && (!strchr(text, ':') || text[0] == ':' ||
+			        strchr(text, ':')[1] == '\0' || strchr(strchr(text, ':') + 1, ':'))) {
+				ncfg_diag(ctx, assignment->span, "`set_class = \"%s\"` names a device and "
+				    "one class of its htb tree, as `\"wan0:voice\"`", text);
+				free(text);
+				text = NULL;
+			}
+			if (text) {
+				free(rule.set_class);
+				rule.set_class = text;
+			}
 		} else if (strcmp(key, "set_ct_mark") == 0) {
 			rule_mark(ctx, assignment, &rule.set_ct_mark, 0);
 		} else if (strcmp(key, "mark") == 0) {
@@ -1832,6 +1849,19 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 				ncfg_diag(ctx, item->as.block.span,
 				    "rule `%s` both skips tracking and rejects: a `notrack` rule runs "
 				    "before conntrack, where nothing can be answered", rule.name);
+				rule_free(&rule);
+				continue;
+			}
+			/* **A class is chosen where the packet is already routed**
+			 * (10.1008): forwarding sets the kernel's priority from the
+			 * header's TOS, so one set at prerouting or input is gone by
+			 * the time the queue reads it. */
+			if (rule.set_class && strcmp(chain_name, "forward") != 0 &&
+			    strcmp(chain_name, "output") != 0 && strcmp(chain_name, "postrouting") != 0) {
+				ncfg_diag(ctx, item->as.block.span,
+				    "rule `%s` sets a class in the %s chain, before the kernel routes the "
+				    "packet and sets its own: choose a class in `forward`, `output` or "
+				    "`postrouting`", rule.name, chain_name);
 				rule_free(&rule);
 				continue;
 			}
@@ -3137,6 +3167,62 @@ static void zones_compile(ncfg_lower_ctx_t *ctx)
 					    reached->host_count, zone->hosts, zone->host_count, 1);
 				}
 			}
+		}
+	}
+}
+
+/*
+ * Each `set_class` against the device it names (10.1008): a device whose
+ * qdisc is an htb tree, and a class of it with no classes under it -- htb
+ * puts a packet only in a leaf, and sends one aimed at an inner class to
+ * the default. Resolved to the class's handle, which the kernel rule carries.
+ */
+void ncfg_lower_firewall_classes(ncfg_lower_ctx_t *ctx, ncfg_span_t span)
+{
+	ncfg_firewall_t *firewall = ctx->document->firewall;
+	size_t           c;
+
+	for (c = 0; firewall && c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		ncfg_firewall_chain_t *chain = (ncfg_firewall_chain_t *)ncfg_firewall_chain_at(
+		    firewall, c);
+		size_t                 r;
+
+		for (r = 0; chain && r < chain->rule_count; r++) {
+			ncfg_firewall_rule_t      *rule = &chain->rules[r];
+			const ncfg_qdisc_policy_t *tree = NULL;
+			const char                *colon;
+			uint32_t                   minor = 0;
+			size_t                     d;
+			size_t                     other;
+
+			if (!rule->set_class || !(colon = strchr(rule->set_class, ':'))) {
+				continue;
+			}
+			for (d = 0; d < ctx->document->device_count; d++) {
+				const ncfg_device_t *device = &ctx->document->devices[d];
+
+				if (device->name && strlen(device->name) == (size_t)(colon - rule->set_class) &&
+				    strncmp(device->name, rule->set_class, (size_t)(colon - rule->set_class)) ==
+				        0 && device->qdisc && device->qdisc->kind == NCFG_QDISC_HTB) {
+					tree = device->qdisc;
+				}
+			}
+			if (tree) {
+				minor = ncfg_qdisc_class_minor(tree, colon + 1);
+				for (other = 0; minor && other < tree->class_count; other++) {
+					if (tree->classes[other].parent &&
+					    strcmp(tree->classes[other].parent, colon + 1) == 0) {
+						minor = 0;
+					}
+				}
+			}
+			if (!minor) {
+				ncfg_diag(ctx, span, "rule `%s` sets class `%s`, which is not a class with no "
+				    "classes under it in an htb tree of that device", rule->name,
+				    rule->set_class);
+				continue;
+			}
+			rule->class_id = (int64_t)(0x6e0000u | minor);
 		}
 	}
 }

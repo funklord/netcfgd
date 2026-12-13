@@ -446,6 +446,7 @@ static void intern_op(ncfg_plan_t *plan, const ncfg_op_t *in, ncfg_op_t *out)
 	case NCFG_OP_QDISC_SET:
 		out->u.qdisc.iface = ncfg_plan_intern(plan, in->u.qdisc.iface);
 		out->u.qdisc.kind = ncfg_plan_intern(plan, in->u.qdisc.kind);
+		out->u.qdisc.tree = in->u.qdisc.tree ? ncfg_plan_intern(plan, in->u.qdisc.tree) : NULL;
 		return;
 	case NCFG_OP_QDISC_RESET:
 	case NCFG_OP_INGRESS_REDIRECT_CLEAR:

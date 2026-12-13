@@ -48,6 +48,12 @@ for candidate in /sbin/tc /usr/sbin/tc; do
 	[ -x "$candidate" ] && tc=$candidate && break
 done
 command -v tc >/dev/null 2>&1 && tc=$(command -v tc)
+# nft the same way, for the htb section's firewall rule (10.1008).
+nft=
+for candidate in /usr/sbin/nft /sbin/nft; do
+	[ -x "$candidate" ] && nft=$candidate && break
+done
+command -v nft >/dev/null 2>&1 && nft=$(command -v nft)
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-qdisc.XXXXXX")
 daemon=
@@ -380,6 +386,98 @@ CONF
 		"$(qdisc_of veth0)" "cake"
 else
 	echo "note: no tc(8); the foreign-qdisc check did not run"
+fi
+
+# AN HTB TREE (10.1008): classes under the link's rate, a default, and a
+# firewall rule choosing a class -- read back by tc rather than by netcfgd,
+# and proved by where packets were counted. veth1 up, since a link without
+# carrier is put on `noop` by the kernel and counts nothing.
+if [ -n "$tc" ] && [ -n "$nft" ]; then
+	ip link set veth1 up
+	write_config <<'CONF'
+device veth0 {
+	veth   { peer = "veth1" }
+	qdisc {
+		kind      = "htb"
+		bandwidth = "100mbit"
+		default   = "bulk"
+		class "voice" { rate = "5mbit"; ceil = "20mbit"; priority = 0 }
+		class "web"   { rate = "40mbit"; priority = 1 }
+		class "bulk"  { rate = "10mbit"; ceil = "50mbit"; priority = 7; queue = "fq" }
+		class "video" { rate = "20mbit"; parent = "web" }
+	}
+}
+interface veth0 {
+	config = "10.7.0.1/24"
+}
+firewall {
+	output {
+		policy = "accept"
+		accept "voice" { protocol = "udp"; port = 9999; set_class = "veth0:voice" }
+	}
+}
+CONF
+	apply "an htb tree"
+	check "the root is htb" "$(qdisc_of veth0)" "htb"
+	"$tc" class show dev veth0 > "$work/classes" 2>&1
+	"$tc" qdisc show dev veth0 > "$work/qdiscs" 2>&1
+	# Sorted by name: bulk 10, video 11, voice 12, web 13.
+	check "the root class carries the link's rate" \
+		"$(grep -c 'class htb 6e:1 root rate 100Mbit ceil 100Mbit' "$work/classes" || true)" "1"
+	check "a class is under the root with its rate, ceiling and priority" \
+		"$(grep -c 'class htb 6e:12 parent 6e:1 leaf [0-9a-f]*: prio 0 rate 5Mbit ceil 20Mbit' "$work/classes" || true)" "1"
+	check "a class is under the class it names, with the ceiling over it" \
+		"$(grep -c 'class htb 6e:11 parent 6e:13 leaf [0-9a-f]*: prio 0 rate 20Mbit ceil 100Mbit' "$work/classes" || true)" "1"
+	check "a class with classes under it has no queue of its own" \
+		"$(grep -c 'class htb 6e:13 parent 6e:1 rate 40Mbit' "$work/classes" || true)" "1"
+	check "the default is the class named" \
+		"$(grep -c 'qdisc htb 6e: root .*default 0x10' "$work/qdiscs" || true)" "1"
+	check "and a leaf queues with the scheduler named" \
+		"$(grep -c 'qdisc fq [0-9a-f]*: parent 6e:10 ' "$work/qdiscs" || true)" "1"
+	"$nft" list ruleset > "$work/listed" 2>&1 || true
+	check "the rule chooses the class as nft writes it" \
+		"$(grep -c 'udp dport 9999 meta priority set 6e:12' "$work/listed" || true)" "1"
+	plan=$("$ncfg" plan 2>&1)
+	check "and the next plan has nothing to do with either" \
+		"$(printf '%s' "$plan" | head -1)" "nothing to do"
+	# Another rate under the same class is planned back.
+	"$tc" class change dev veth0 parent 6e:1 classid 6e:12 htb rate 6mbit ceil 20mbit prio 0
+	plan=$("$ncfg" plan 2>&1)
+	check "another rate under a class is planned back" \
+		"$(printf '%s' "$plan" | grep -c 'qdisc\.set' || true)" "1"
+	apply "putting the tree back"
+	# Another class under the same rule is planned back too.
+	handle=$("$nft" -a list chain inet netcfgd output | sed -n 's/.*udp dport 9999 meta priority set 6e:12 .*# handle \([0-9]*\).*/\1/p')
+	comment=$("$nft" list chain inet netcfgd output | sed -n 's/.*udp dport 9999 .*comment "\([^"]*\)".*/\1/p')
+	"$nft" replace rule inet netcfgd output handle "$handle" udp dport 9999 meta priority set 6e:10 counter accept comment "\"$comment\""
+	plan=$("$ncfg" plan 2>&1)
+	check "another class under the same rule is planned back" \
+		"$(printf '%s' "$plan" | grep -c 'nftables\.replace' || true)" "1"
+	apply "putting the rule back"
+	# Where the packets went: twenty to the port the rule names land in its
+	# class, twenty to another port in the default.
+	ip neigh replace 10.7.0.99 lladdr 02:00:00:00:00:99 dev veth0 nud permanent
+	sent_in() { # $1 the class's minor
+		"$tc" -s class show dev veth0 classid "6e:$1" | sed -n 's/.*Sent [0-9]* bytes \([0-9]*\) pkt.*/\1/p'
+	}
+	send() { # $1 the port
+		python3 -c '
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+for _ in range(20):
+    s.sendto(b"x" * 100, ("10.7.0.99", int(sys.argv[1])))
+' "$1"
+	}
+	voice_before=$(sent_in 12)
+	bulk_before=$(sent_in 10)
+	send 9999
+	send 9998
+	sleep 0.5
+	check "packets the rule matches are queued in its class" \
+		"$(( $(sent_in 12) - voice_before ))" "20"
+	check "and the rest in the default" "$(( $(sent_in 10) - bulk_before ))" "20"
+else
+	echo "note: no tc(8) or nft(8); the htb section did not run"
 fi
 
 echo

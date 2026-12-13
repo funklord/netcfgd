@@ -135,6 +135,7 @@ private:
 	QLineEdit *set_mark;
 	QLineEdit *set_ct_mark;
 	QLineEdit *set_dscp;
+	QLineEdit *set_class;
 	QCheckBox *restore_mark;
 	QCheckBox *save_mark;
 	QCheckBox *notrack;

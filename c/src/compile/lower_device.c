@@ -76,7 +76,7 @@ static char *device_mac(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assi
  * document that compiles and describes a different scheduler.
  */
 static const char *const qdisc_kind_words[] = { "fq_codel", "cake", "fq", "pfifo_fast",
-	"noqueue" };
+	"noqueue", "htb" };
 
 int ncfg_qdisc_kind(ncfg_lower_ctx_t *ctx, const char *name, ncfg_span_t span, int *out)
 {
@@ -90,8 +90,7 @@ int ncfg_qdisc_kind(ncfg_lower_ctx_t *ctx, const char *name, ncfg_span_t span, i
 	}
 	ncfg_diag(ctx, span,
 	    "`%s` is not a queueing discipline netcfgd sets: one of fq_codel, cake, fq, "
-	    "pfifo_fast, noqueue; netcfgd sets the root qdisc only, so classful schedulers like "
-	    "`htb` are out of scope (doc/decision/0023)", name);
+	    "pfifo_fast, noqueue, or htb with classes under it", name);
 	return 0;
 }
 
@@ -184,6 +183,259 @@ not_a_rate:
 	return 0;
 }
 
+/* An htb tree's classes, freed with the policy they hang off (10.1008). */
+void ncfg_qdisc_policy_release(ncfg_qdisc_policy_t *policy)
+{
+	size_t at;
+
+	if (!policy) {
+		return;
+	}
+	for (at = 0; at < policy->class_count; at++) {
+		free(policy->classes[at].name);
+		free(policy->classes[at].parent);
+	}
+	free(policy->classes);
+	free(policy->default_class);
+	policy->classes = NULL;
+	policy->class_count = 0;
+	policy->default_class = NULL;
+}
+
+/* Whether `name` can name a class: a slot's alphabet, since a firewall rule
+ * names it as `DEVICE:CLASS`. */
+static int class_name_ok(const char *name)
+{
+	size_t at;
+
+	if (!name || name[0] == '\0' || strlen(name) > 32u) {
+		return 0;
+	}
+	for (at = 0; name[at] != '\0'; at++) {
+		const char one = name[at];
+
+		if (!((one >= 'a' && one <= 'z') || (one >= 'A' && one <= 'Z') ||
+		        (one >= '0' && one <= '9') || one == '-' || one == '_')) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* One `class "NAME" { ... }` of an htb tree (10.1008). */
+static int lower_qdisc_class(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
+    ncfg_qdisc_class_t *out)
+{
+	ncfg_qdisc_class_t class;
+	int                has_rate = 0;
+	size_t             at;
+
+	memset(&class, 0, sizeof(class));
+	class.name = ncfg_require_label(ctx, block);
+	if (!class.name) {
+		return 0;
+	}
+	if (!class_name_ok(class.name)) {
+		ncfg_diag(ctx, block->span, "class `%s`: a name is letters, digits, `-` and `_`, at "
+		    "most 32", class.name);
+		free(class.name);
+		return 0;
+	}
+	for (at = 0; at < block->items.count; at++) {
+		const ncfg_ast_item_t       *item = block->items.at[at];
+		const ncfg_ast_assignment_t *assignment;
+		char                        *text;
+		int64_t                      number;
+
+		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
+			if (item->kind == NCFG_AST_ITEM_BLOCK) {
+				ncfg_diag(ctx, item->as.block.span, "`%s` is not valid inside a class: a "
+				    "class under another names it as its `parent`", item->as.block.head);
+			}
+			continue;
+		}
+		assignment = &item->as.assignment;
+		if (strcmp(assignment->key, "rate") == 0 || strcmp(assignment->key, "ceil") == 0) {
+			text = ncfg_as_string(ctx, assignment->value);
+			if (text && ncfg_lower_rate_bits(ctx, text, assignment->span, &number)) {
+				if (assignment->key[0] == 'r') {
+					class.rate_bits = number;
+					has_rate = 1;
+				} else {
+					class.ceil_bits.has = 1;
+					class.ceil_bits.value = number;
+				}
+			}
+			free(text);
+		} else if (strcmp(assignment->key, "priority") == 0) {
+			if (ncfg_as_i64(ctx, assignment->value, &number)) {
+				if (number < 0 || number > 7) {
+					ncfg_diag(ctx, assignment->span, "`priority = %lld` is not 0 to 7",
+					    (long long)number);
+				} else {
+					class.priority.has = 1;
+					class.priority.value = number;
+				}
+			}
+		} else if (strcmp(assignment->key, "parent") == 0) {
+			text = ncfg_as_string(ctx, assignment->value);
+			if (text) {
+				free(class.parent);
+				class.parent = text;
+			}
+		} else if (strcmp(assignment->key, "queue") == 0) {
+			text = ncfg_as_string(ctx, assignment->value);
+			if (text && ncfg_qdisc_kind(ctx, text, assignment->span, &class.queue) &&
+			    (class.queue == NCFG_QDISC_NOQUEUE || class.queue == NCFG_QDISC_HTB ||
+			    qdisc_shapes(class.queue))) {
+				ncfg_diag(ctx, assignment->span, "class `%s` queues with `%s`: a class's "
+				    "queue is fq_codel, fq or pfifo_fast, since the class is what shapes",
+				    class.name, text);
+				class.queue = NCFG_QDISC_FQ_CODEL;
+			}
+			free(text);
+		} else {
+			ncfg_diag(ctx, assignment->span, "unknown class key `%s`: rate, ceil, priority, "
+			    "parent and queue", assignment->key);
+		}
+	}
+	if (!has_rate || class.rate_bits <= 0) {
+		ncfg_diag(ctx, block->span, "class `%s` needs a `rate`, what it is given whatever "
+		    "else is busy", class.name);
+		free(class.name);
+		free(class.parent);
+		return 0;
+	}
+	*out = class;
+	return 1;
+}
+
+static int class_by_name(const void *left, const void *right)
+{
+	return strcmp(((const ncfg_qdisc_class_t *)left)->name,
+	    ((const ncfg_qdisc_class_t *)right)->name);
+}
+
+static const ncfg_qdisc_class_t *class_named(const ncfg_qdisc_policy_t *policy,
+    const char *name)
+{
+	size_t at;
+
+	for (at = 0; name && at < policy->class_count; at++) {
+		if (strcmp(policy->classes[at].name, name) == 0) {
+			return &policy->classes[at];
+		}
+	}
+	return NULL;
+}
+
+/* A class's ceiling as it takes effect: written, or its parent's, or the
+ * link's at the top. 0 where a parent chain loops. */
+static int64_t class_ceiling(const ncfg_qdisc_policy_t *policy, const ncfg_qdisc_class_t *class)
+{
+	size_t depth;
+
+	for (depth = 0; class && depth <= policy->class_count; depth++) {
+		if (class->ceil_bits.has) {
+			return class->ceil_bits.value;
+		}
+		if (!class->parent) {
+			return policy->bandwidth_bits.value;
+		}
+		class = class_named(policy, class->parent);
+	}
+	return 0;
+}
+
+/* The tree's checks, once every class is read (10.1008): the link's rate and
+ * at least one class, names sorted and their own, a parent that is a class
+ * and no loop, rates that fit what is above them, and a default that is a
+ * leaf -- the only kind of class htb puts a packet in. The lowering and the
+ * renderer both ask, since a profile holds what no compile wrote. NULL where
+ * the tree is sound, else `why`. */
+const char *ncfg_qdisc_tree_problem(const ncfg_qdisc_policy_t *policy, char *why,
+    size_t why_size)
+{
+	size_t at;
+	size_t other;
+
+	if (!policy->bandwidth_bits.has || policy->bandwidth_bits.value <= 0 ||
+	    policy->class_count == 0) {
+		(void)snprintf(why, why_size, "an htb tree needs a `bandwidth`, the link's rate it "
+		    "shares out, and at least one `class`");
+		return why;
+	}
+	for (at = 0; at < policy->class_count; at++) {
+		const ncfg_qdisc_class_t *class = &policy->classes[at];
+		const ncfg_qdisc_class_t *walk = class;
+		int64_t                   above_rate = policy->bandwidth_bits.value;
+		int64_t                   above_ceil = policy->bandwidth_bits.value;
+		int64_t                   children = 0;
+		size_t                    depth;
+
+		if (!class->name || class->rate_bits <= 0) {
+			(void)snprintf(why, why_size, "a class with no name or no rate");
+			return why;
+		}
+		if (at > 0 && strcmp(policy->classes[at - 1].name, class->name) >= 0) {
+			(void)snprintf(why, why_size, "two classes are named `%s`, or are out of order",
+			    class->name);
+			return why;
+		}
+		for (depth = 0; walk && walk->parent && depth <= policy->class_count; depth++) {
+			walk = class_named(policy, walk->parent);
+		}
+		if (!walk || depth > policy->class_count) {
+			(void)snprintf(why, why_size, "class `%s` has a `parent` that is %s", class->name,
+			    walk ? "itself, round a loop" : "not a class of this tree");
+			return why;
+		}
+		if (class->parent) {
+			const ncfg_qdisc_class_t *parent = class_named(policy, class->parent);
+
+			above_rate = parent->rate_bits;
+			above_ceil = class_ceiling(policy, parent);
+		}
+		if (class_ceiling(policy, class) < class->rate_bits ||
+		    class_ceiling(policy, class) > above_ceil) {
+			(void)snprintf(why, why_size, "class `%s` has a ceiling below its rate or above "
+			    "what is over it (%lld bit/s)", class->name, (long long)above_ceil);
+			return why;
+		}
+		/* What is promised under one class fits what it is promised. */
+		for (other = 0; other < policy->class_count; other++) {
+			const ncfg_qdisc_class_t *sibling = &policy->classes[other];
+
+			if ((sibling->parent == NULL) == (class->parent == NULL) &&
+			    (!class->parent || strcmp(sibling->parent, class->parent) == 0)) {
+				children += sibling->rate_bits;
+			}
+		}
+		if (children > above_rate) {
+			(void)snprintf(why, why_size, "the classes beside `%s` are promised %lld bit/s, "
+			    "more than the %lld over them", class->name, (long long)children,
+			    (long long)above_rate);
+			return why;
+		}
+	}
+	{
+		const ncfg_qdisc_class_t *fallback = class_named(policy, policy->default_class);
+
+		for (other = 0; fallback && other < policy->class_count; other++) {
+			if (policy->classes[other].parent &&
+			    strcmp(policy->classes[other].parent, fallback->name) == 0) {
+				fallback = NULL;
+			}
+		}
+		if (!fallback) {
+			(void)snprintf(why, why_size, "an htb tree needs a `default`, the class with no "
+			    "classes under it that traffic nothing classified goes to");
+			return why;
+		}
+	}
+	return NULL;
+}
+
 int ncfg_lower_qdisc(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
     ncfg_qdisc_policy_t *out)
 {
@@ -199,6 +451,28 @@ int ncfg_lower_qdisc(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 		const ncfg_ast_assignment_t *assignment;
 		char                        *text;
 
+		if (item->kind == NCFG_AST_ITEM_BLOCK && strcmp(item->as.block.head, "class") == 0) {
+			ncfg_qdisc_class_t  class;
+			ncfg_qdisc_class_t *grown;
+
+			if (policy.class_count >= 256u) {
+				ncfg_diag(ctx, item->as.block.span, "a tree holds at most 256 classes");
+				continue;
+			}
+			if (!lower_qdisc_class(ctx, &item->as.block, &class)) {
+				continue;
+			}
+			grown = realloc(policy.classes, (policy.class_count + 1u) * sizeof(*grown));
+			if (!grown) {
+				free(class.name);
+				free(class.parent);
+				ncfg_lower_oom(ctx);
+				continue;
+			}
+			policy.classes = grown;
+			policy.classes[policy.class_count++] = class;
+			continue;
+		}
 		if (item->kind == NCFG_AST_ITEM_BLOCK) {
 			ncfg_diag(ctx, item->as.block.span, "`%s` is not valid inside `qdisc`",
 			    item->as.block.head);
@@ -233,6 +507,12 @@ int ncfg_lower_qdisc(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 				}
 				free(text);
 			}
+		} else if (strcmp(assignment->key, "default") == 0) {
+			text = ncfg_as_string(ctx, assignment->value);
+			if (text) {
+				free(policy.default_class);
+				policy.default_class = text;
+			}
 		} else {
 			ncfg_diag(ctx, assignment->span, "unknown qdisc key `%s`", assignment->key);
 		}
@@ -242,6 +522,36 @@ int ncfg_lower_qdisc(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 		ncfg_diag(ctx, block->span,
 		    "a `qdisc` block needs a `kind`: as in `qdisc { kind = \"cake\"; "
 		    "bandwidth = \"100mbit\" }");
+		ncfg_qdisc_policy_release(&policy);
+		return 0;
+	}
+	/* **An htb tree** (10.1008): the link's rate at the root, at least one
+	 * class, and the checks only the whole tree can answer. Classes and a
+	 * default belong to it and to nothing else. */
+	if (policy.kind == NCFG_QDISC_HTB) {
+		if (!policy.bandwidth_bits.has || policy.class_count == 0) {
+			ncfg_diag(ctx, block->span, "an htb tree needs a `bandwidth`, the link's rate it "
+			    "shares out, and at least one `class`");
+			ncfg_qdisc_policy_release(&policy);
+			return 0;
+		}
+		qsort(policy.classes, policy.class_count, sizeof(*policy.classes), class_by_name);
+		{
+			char why[NCFG_ERROR_MAX];
+
+			if (ncfg_qdisc_tree_problem(&policy, why, sizeof(why))) {
+				ncfg_diag(ctx, block->span, "%s", why);
+				ncfg_qdisc_policy_release(&policy);
+				return 0;
+			}
+		}
+		*out = policy;
+		return 1;
+	}
+	if (policy.class_count != 0 || policy.default_class) {
+		ncfg_diag(ctx, block->span, "`%s` has no classes: a `class` and a `default` are an "
+		    "htb tree's", ncfg_qdisc_kind_name(policy.kind));
+		ncfg_qdisc_policy_release(&policy);
 		return 0;
 	}
 	/* Refused rather than ignored. A rate on `fq_codel` is somebody expecting
@@ -937,12 +1247,18 @@ static void lower_structural_key(ncfg_lower_ctx_t *ctx, ncfg_device_t *device,
 		char *name = ncfg_as_string(ctx, assignment->value);
 		int   kind;
 
+		ncfg_qdisc_policy_release(device->qdisc);
 		free(device->qdisc);
 		device->qdisc = NULL;
 		if (!name) {
 			return;
 		}
-		if (ncfg_qdisc_kind(ctx, name, assignment->span, &kind)) {
+		if (!ncfg_qdisc_kind(ctx, name, assignment->span, &kind)) {
+			/* Said by the lookup. */
+		} else if (kind == NCFG_QDISC_HTB) {
+			ncfg_diag(ctx, assignment->span, "`htb` is a tree with a rate and classes: write "
+			    "it as a `qdisc { kind = \"htb\" ... }` block");
+		} else {
 			device->qdisc = calloc(1, sizeof(*device->qdisc));
 			if (!device->qdisc) {
 				ncfg_lower_oom(ctx);
@@ -1052,6 +1368,7 @@ int ncfg_lower_device(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *block,
 			} else if (strcmp(head, "qdisc") == 0) {
 				ncfg_qdisc_policy_t policy;
 
+				ncfg_qdisc_policy_release(device.qdisc);
 				free(device.qdisc);
 				device.qdisc = NULL;
 				if (!ncfg_lower_qdisc(ctx, inner, &policy)) {

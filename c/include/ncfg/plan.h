@@ -325,6 +325,9 @@ typedef struct {
 			/* `cake` told to find hosts behind NAT, on a link netcfgd
 			 * masquerades out of or the ifb shaping one's ingress. */
 			int           nat;
+			/* An htb tree, as `ncfg_qdisc_tree_text` writes it
+			 * (10.1008); NULL for any other scheduler. */
+			const char   *tree;
 		} qdisc;
 		struct {
 			const char *iface;

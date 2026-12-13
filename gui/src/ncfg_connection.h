@@ -425,6 +425,7 @@ struct ncfg_firewall_rule_row {
 	int         dscp = -1;
 	QString     set_mark;
 	QString     set_ct_mark;
+	QString     set_class; /* `DEVICE:CLASS`, 10.1008 */
 	bool        restore_mark = false;
 	bool        save_mark = false;
 	int         set_dscp = -1;
@@ -912,6 +913,18 @@ struct ncfg_device_config {
 	QString qdisc_kind;
 	qint64  bandwidth_bits = 0;
 	qint64  ingress_bandwidth_bits = 0;
+	/* An htb tree's classes and default (10.1008). Rates in bits; a ceiling
+	 * of 0, a priority of -1 and an empty parent or queue are unwritten. */
+	struct qdisc_class {
+		QString name;
+		QString parent;
+		qint64  rate_bits = 0;
+		qint64  ceil_bits = 0;
+		int     priority = -1;
+		QString queue;
+	};
+	QList<qdisc_class> qdisc_classes;
+	QString            qdisc_default;
 	/* The bridge or bond this is a port of, and the VLANs it carries there.
 	 * `master_by_members` where the master's own `members` says so, which is
 	 * where it is then edited. */

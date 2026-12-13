@@ -3268,11 +3268,11 @@ static void qdisc_cases(void)
 		    "  a hundred million of them");
 		ncfg_document_free(document);
 	}
-	/* Decision 0023 keeps netcfgd to the root qdisc, and an open string would
-	 * make that line invisible: `htb` would compile, apply, and produce a
-	 * class-less shaper that drops everything. */
-	refuses("device eth0 { qdisc { kind = \"htb\" } }\n", "classful schedulers like `htb`",
-	    "a classful scheduler is refused with the reason");
+	/* A closed set, not an open string: a scheduler netcfgd does not build
+	 * would compile and apply as something it is not. `htb` is in the set
+	 * since 10.1008, with its classes; `hfsc` is not. */
+	refuses("device eth0 { qdisc { kind = \"hfsc\" } }\n", "or htb with classes under it",
+	    "a scheduler outside the set is refused with the ones it has");
 	/* A rate on `fq_codel` is somebody expecting their line to be shaped, and
 	 * silently dropping it would leave them with an unshaped uplink and a
 	 * config that says otherwise. */
@@ -3795,8 +3795,11 @@ static void interface_cases(void)
  *   - the `access_point "Office"` mapping a RADIUS VLAN names the bridge the
  *     VLAN goes to, and a bridge nothing declares is refused on purpose
  *     (10.950): hostapd would make it, and nothing would address it.
+ *   - the `firewall` choosing htb classes names the device whose tree they
+ *     are in, declared in the block above it, and a class no tree has is
+ *     refused on purpose (10.1008).
  *
- * All seven are correct as documentation and meaningless in isolation. A gate
+ * All eight are correct as documentation and meaningless in isolation. A gate
  * that silently tolerated "anything that does not compile" would tolerate the
  * next real error too. `tool/example_gate.py` keeps the same list.
  */
@@ -3812,6 +3815,8 @@ static const char *const expected_incomplete[] = {
 	/* The RADIUS VLAN's bridge, declared in the blocks above it (10.950). */
 	("access_point \"Office\" {\n\tdevice = \"wlan0\"\n\twifi {\n\t\tradius {\n"
 	 "\t\t\tserver = \"192.0.2.5\"\n\t\t\tsecret = \"@secret:office-radius\"\n\t\t\tvlan"),
+	/* The htb classes' device, declared in the block above it (10.1008). */
+	"firewall {\n\tpostrouting {\n\t\tpolicy = \"accept\"\n\t\tcontinue \"sip\"",
 };
 
 /* Every top-level block head this build accepts. The example calls itself
@@ -5489,6 +5494,70 @@ static void nat_address_cases(void)
 	    "no prefix length", "a network to translate to is refused");
 }
 
+/* An htb tree, and a firewall rule choosing a class of it (10.1008). */
+static void htb_cases(void)
+{
+	static const char *const device =
+	    "device wan0 {\n\tkind = \"dummy\"\n\tqdisc {\n\t\tkind = \"htb\"\n"
+	    "\t\tbandwidth = \"100mbit\"\n\t\tdefault = \"bulk\"\n"
+	    "\t\tclass \"web\" { rate = \"40mbit\"; priority = 1 }\n"
+	    "\t\tclass \"bulk\" { rate = \"10mbit\"; ceil = \"50mbit\"; queue = \"fq\" }\n"
+	    "\t\tclass \"video\" { rate = \"20mbit\"; parent = \"web\" }\n\t}\n}\n";
+	ncfg_document_t *document;
+	char             text[2048];
+
+	snprintf(text, sizeof(text), "%sfirewall {\n\tpostrouting {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tcontinue \"tv\" { protocol = \"udp\"; port = 5004; set_class = \"wan0:video\" }\n"
+	    "\t}\n}\n", device);
+	document = compiles(text, "an htb tree and a rule choosing its class compile, and render back");
+	check(document && document->device_count == 1u && document->devices[0].qdisc &&
+	        document->devices[0].qdisc->class_count == 3u &&
+	        strcmp(document->devices[0].qdisc->classes[0].name, "bulk") == 0,
+	    "  the classes kept sorted by name");
+	check(document && document->firewall && document->firewall->postrouting &&
+	        document->firewall->postrouting->rule_count == 1u &&
+	        document->firewall->postrouting->rules[0].class_id == 0x6e0011,
+	    "  and the rule's class resolved to its handle, 6e:11");
+	ncfg_document_free(document);
+	refuses("device wan0 {\n\tkind = \"dummy\"\n\tqdisc {\n\t\tkind = \"htb\"\n"
+	    "\t\tdefault = \"a\"\n\t\tclass \"a\" { rate = \"1mbit\" }\n\t}\n}\n",
+	    "needs a `bandwidth`", "an htb tree with no bandwidth is refused");
+	refuses("device wan0 {\n\tkind = \"dummy\"\n\tqdisc {\n\t\tkind = \"htb\"\n"
+	    "\t\tbandwidth = \"10mbit\"\n\t\tclass \"a\" { rate = \"1mbit\" }\n\t}\n}\n",
+	    "needs a `default`", "an htb tree with no default is refused");
+	refuses("device wan0 {\n\tkind = \"dummy\"\n\tqdisc {\n\t\tkind = \"htb\"\n"
+	    "\t\tbandwidth = \"10mbit\"\n\t\tdefault = \"a\"\n\t\tclass \"a\" { rate = \"1mbit\" }\n"
+	    "\t\tclass \"b\" { rate = \"1mbit\"; parent = \"a\" }\n\t}\n}\n",
+	    "needs a `default`", "a default with classes under it is refused");
+	refuses("device wan0 {\n\tkind = \"dummy\"\n\tqdisc {\n\t\tkind = \"htb\"\n"
+	    "\t\tbandwidth = \"10mbit\"\n\t\tdefault = \"a\"\n\t\tclass \"a\" { rate = \"6mbit\" }\n"
+	    "\t\tclass \"b\" { rate = \"6mbit\" }\n\t}\n}\n",
+	    "more than the", "classes promised more than the link are refused");
+	refuses("device wan0 {\n\tkind = \"dummy\"\n\tqdisc {\n\t\tkind = \"htb\"\n"
+	    "\t\tbandwidth = \"10mbit\"\n\t\tdefault = \"a\"\n"
+	    "\t\tclass \"a\" { rate = \"1mbit\"; ceil = \"20mbit\" }\n\t}\n}\n",
+	    "ceiling below its rate or above", "a ceiling above the link's is refused");
+	refuses("device wan0 {\n\tkind = \"dummy\"\n\tqdisc {\n\t\tkind = \"htb\"\n"
+	    "\t\tbandwidth = \"10mbit\"\n\t\tdefault = \"a\"\n"
+	    "\t\tclass \"a\" { rate = \"1mbit\"; parent = \"b\" }\n"
+	    "\t\tclass \"b\" { rate = \"1mbit\"; parent = \"a\" }\n\t}\n}\n",
+	    "round a loop", "classes that are each other's parent are refused");
+	refuses("device wan0 {\n\tkind = \"dummy\"\n\tqdisc {\n\t\tkind = \"cake\"\n"
+	    "\t\tclass \"a\" { rate = \"1mbit\" }\n\t}\n}\n",
+	    "htb tree's", "a class under cake is refused");
+	refuses("device wan0 {\n\tqdisc = \"htb\"\n}\n", "write it as a",
+	    "htb in the short form is refused");
+	snprintf(text, sizeof(text), "%sfirewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\taccept \"tv\" { set_class = \"wan0:video\" }\n\t}\n}\n", device);
+	refuses(text, "before the kernel routes", "choosing a class in input is refused");
+	snprintf(text, sizeof(text), "%sfirewall {\n\toutput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\taccept \"tv\" { set_class = \"wan0:web\" }\n\t}\n}\n", device);
+	refuses(text, "no classes under it", "choosing a class with classes under it is refused");
+	snprintf(text, sizeof(text), "%sfirewall {\n\toutput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\taccept \"tv\" { set_class = \"lan0:video\" }\n\t}\n}\n", device);
+	refuses(text, "no classes under it", "choosing a class of a device with no tree is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5550,6 +5619,7 @@ int main(void)
 	firewall_host_address_cases();
 	port_forward_range_cases();
 	nat_address_cases();
+	htb_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

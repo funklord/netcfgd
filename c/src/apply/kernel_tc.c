@@ -41,6 +41,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <string.h>
 
 int ncfg_kernel_build_qdisc(ncfg_buf_t *out, uint32_t seq, uint32_t index,
     const ncfg_op_t *op, char *err, size_t err_size)
@@ -93,6 +94,108 @@ int ncfg_kernel_build_redirect(ncfg_buf_t *first, ncfg_buf_t *second, uint32_t s
  * The arms
  * ------------------------------------------------------------------------ */
 
+/* One message built by `build_one` and sent, as the arms below send. */
+static int send_built(const ncfg_kernel_world_t *world, ncfg_buf_t *message, uint32_t seq,
+    int op_kind, const char *doing, char *err, size_t err_size)
+{
+	int ok = ncfg_kernel_send(world->socket, message, seq, op_kind, doing, err, err_size);
+
+	ncfg_buf_free(message);
+	return ok;
+}
+
+/*
+ * **An htb tree, written whole** (10.1008): the root cleared -- a replace
+ * would keep the classes an htb already there carries -- then the htb root,
+ * the classes parents first, and the queue under each leaf. The link runs on
+ * the kernel's default for the round trips between, which is the price of a
+ * tree that changed, and only then.
+ */
+static int apply_tree(const ncfg_kernel_world_t *world, const ncfg_op_t *op, uint32_t index,
+    const char *iface, char *err, size_t err_size)
+{
+	ncfg_qdisc_class_record_t classes[NCFG_QDISC_CLASS_MAX];
+	unsigned char             written[NCFG_QDISC_CLASS_MAX];
+	ncfg_buf_t                message;
+	char                      doing[NCFG_ERROR_MAX];
+	uint32_t                  fallback = 0;
+	uint32_t                  seq;
+	size_t                    count = 0;
+	size_t                    done = 0;
+	size_t                    pass;
+	size_t                    at;
+
+	if (!ncfg_qdisc_tree_parse(op->u.qdisc.tree, classes, NCFG_QDISC_CLASS_MAX, &count,
+	        &fallback, err, err_size)) {
+		return 0;
+	}
+	memset(written, 0, sizeof(written));
+	seq = ncfg_netlink_take_seq(world->socket);
+	ncfg_buf_init(&message, 0);
+	(void)snprintf(doing, sizeof(doing), "clear the root qdisc on %s before its htb tree",
+	    iface ? iface : "?");
+	/* Tolerated as a reset is: nothing to remove is the state wanted. */
+	if (!ncfg_qdisc_build_delete_root(&message, seq, index, err, err_size) ||
+	    !send_built(world, &message, seq, NCFG_OP_QDISC_RESET, doing, err, err_size)) {
+		ncfg_buf_free(&message);
+		return 0;
+	}
+	seq = ncfg_netlink_take_seq(world->socket);
+	ncfg_buf_init(&message, 0);
+	(void)snprintf(doing, sizeof(doing), "set htb on %s", iface ? iface : "?");
+	if (!ncfg_qdisc_build_htb_root(&message, seq, index, fallback, err, err_size) ||
+	    !send_built(world, &message, seq, op->kind, doing, err, err_size)) {
+		ncfg_buf_free(&message);
+		return 0;
+	}
+	/* Parents first: a pass writes every class whose parent is written,
+	 * and a tree is as deep as it has classes at most. */
+	for (pass = 0; pass <= count && done < count; pass++) {
+		for (at = 0; at < count; at++) {
+			size_t parent;
+			int    ready = classes[at].parent == 0;
+
+			for (parent = 0; !ready && parent < count; parent++) {
+				ready = written[parent] && classes[parent].minor == classes[at].parent;
+			}
+			if (written[at] || !ready) {
+				continue;
+			}
+			seq = ncfg_netlink_take_seq(world->socket);
+			ncfg_buf_init(&message, 0);
+			(void)snprintf(doing, sizeof(doing), "add class 6e:%x on %s",
+			    (unsigned)classes[at].minor, iface ? iface : "?");
+			if (!ncfg_qdisc_build_class(&message, seq, index, &classes[at], err, err_size) ||
+			    !send_built(world, &message, seq, op->kind, doing, err, err_size)) {
+				ncfg_buf_free(&message);
+				return 0;
+			}
+			written[at] = 1;
+			done++;
+		}
+	}
+	if (done < count) {
+		ncfg_error_set(err, err_size, "the htb tree for %s has a class whose parent is not "
+		    "in it", iface ? iface : "?");
+		return 0;
+	}
+	for (at = 0; at < count; at++) {
+		if (classes[at].leaf[0] == '\0') {
+			continue;
+		}
+		seq = ncfg_netlink_take_seq(world->socket);
+		ncfg_buf_init(&message, 0);
+		(void)snprintf(doing, sizeof(doing), "put %s under class 6e:%x on %s",
+		    classes[at].leaf, (unsigned)classes[at].minor, iface ? iface : "?");
+		if (!ncfg_qdisc_build_leaf(&message, seq, index, &classes[at], err, err_size) ||
+		    !send_built(world, &message, seq, op->kind, doing, err, err_size)) {
+			ncfg_buf_free(&message);
+			return 0;
+		}
+	}
+	return 1;
+}
+
 int ncfg_kernel_qdisc_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, char *err,
     size_t err_size)
 {
@@ -123,6 +226,9 @@ int ncfg_kernel_qdisc_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, 
 		return ok;
 	}
 
+	if (op->u.qdisc.tree) {
+		return apply_tree(world, op, index, iface, err, err_size);
+	}
 	(void)snprintf(doing, sizeof(doing), "set %s on %s",
 	    op->u.qdisc.kind ? op->u.qdisc.kind : "a qdisc", iface ? iface : "?");
 	seq = ncfg_netlink_take_seq(world->socket);

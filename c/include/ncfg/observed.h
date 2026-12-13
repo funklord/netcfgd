@@ -730,6 +730,9 @@ typedef struct {
 	 * id sends its traffic to no SA at all. */
 	ncfg_optint_t xfrm_if_id;
 	int           qdisc_ingress;
+	/* netcfgd's htb tree on this link, as `ncfg_qdisc_tree_text` writes it
+	 * (10.1008); NULL where the root is no htb of netcfgd's. */
+	char         *qdisc_tree;
 	char         *ingress_redirect;
 	/* True only when both the IPv4 and the IPv6 sysctl are set: half a
 	 * forwarding interface routes one family and silently blackholes the
@@ -1733,6 +1736,8 @@ typedef struct {
 	int           save_mark;
 	ncfg_optint_t set_dscp;
 	int           notrack;
+	/* The htb class it queues a packet in (10.1008), its handle, 0 for none. */
+	int64_t       class_id;
 } ncfg_observed_firewall_rule_t;
 
 /*

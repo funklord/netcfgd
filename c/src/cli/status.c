@@ -148,6 +148,10 @@ static void print_link_settings(const ncfg_observed_link_t *link,
 		}
 		ncfg_out_writef("    qdisc %s%s%s%s\n", link->qdisc, shaped,
 		    link->qdisc_nat ? ", per host behind NAT" : "", ours);
+		/* netcfgd's htb tree, as the planner compares it (10.1008). */
+		if (link->qdisc_tree) {
+			ncfg_out_writef("    classes %s\n", link->qdisc_tree);
+		}
 	}
 	if (link->ingress_redirect) {
 		ncfg_out_writef("    ingress redirected to %s\n", link->ingress_redirect);
@@ -370,6 +374,10 @@ static void print_firewall(const ncfg_observed_t *observed)
 			}
 			if (rule->set_mark) {
 				ncfg_out_writef(" set_mark %s", rule->set_mark);
+			}
+			if (rule->class_id) {
+				ncfg_out_writef(" class %x:%x", (unsigned)((uint64_t)rule->class_id >> 16),
+				    (unsigned)(rule->class_id & 0xffff));
 			}
 			if (rule->save_mark) {
 				ncfg_out_writef(" save_mark");

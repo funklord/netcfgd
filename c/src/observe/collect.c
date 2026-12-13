@@ -62,6 +62,8 @@ typedef struct {
 	size_t routes;
 	size_t bridge_vlans;
 	size_t qdisc_roots;
+	size_t qdisc_classes;
+	size_t qdisc_leaves;
 	size_t redirects;
 	size_t rules;
 	size_t ingress_hooks;
@@ -255,6 +257,43 @@ static int push_qdisc_root(round_t *round, const ncfg_qdisc_record_t *record, ch
 	capture->qdisc_roots = grown;
 	capture->qdisc_roots[capture->qdisc_root_count] = *record;
 	capture->qdisc_root_count++;
+	return 1;
+}
+
+/* A qdisc under one of netcfgd's classes (10.1008). */
+static int push_qdisc_leaf(round_t *round, const ncfg_qdisc_record_t *record, char *err,
+    size_t err_size)
+{
+	ncfg_observe_capture_t *capture = round->capture;
+	int                     ok = 0;
+	void                   *grown;
+
+	grown = with_room(capture->qdisc_leaves, capture->qdisc_leaf_count,
+	    &round->room.qdisc_leaves, sizeof(*capture->qdisc_leaves), round->max, "leaf qdiscs",
+	    &ok, err, err_size);
+	if (!ok) {
+		return 0;
+	}
+	capture->qdisc_leaves = grown;
+	capture->qdisc_leaves[capture->qdisc_leaf_count++] = *record;
+	return 1;
+}
+
+static int push_qdisc_class(round_t *round, const ncfg_observe_class_t *record, char *err,
+    size_t err_size)
+{
+	ncfg_observe_capture_t *capture = round->capture;
+	int                     ok = 0;
+	void                   *grown;
+
+	grown = with_room(capture->qdisc_classes, capture->qdisc_class_count,
+	    &round->room.qdisc_classes, sizeof(*capture->qdisc_classes), round->max,
+	    "qdisc classes", &ok, err, err_size);
+	if (!ok) {
+		return 0;
+	}
+	capture->qdisc_classes = grown;
+	capture->qdisc_classes[capture->qdisc_class_count++] = *record;
 	return 1;
 }
 
@@ -702,6 +741,11 @@ static int dump_qdiscs(round_t *round, char *err, size_t err_size)
 				ncfg_netlink_reply_free(&reply);
 				return 0;
 			}
+		} else if (what == NCFG_QDISC_ENTRY_LEAF) {
+			if (!push_qdisc_leaf(round, &record, err, err_size)) {
+				ncfg_netlink_reply_free(&reply);
+				return 0;
+			}
 		}
 		/* `NCFG_QDISC_ENTRY_OTHER` is a child of somebody's class tree,
 		 * which is outside 0023's scope and is not a skip: it was read
@@ -794,6 +838,68 @@ static int dump_redirects_on(round_t *round, uint32_t index, char *err, size_t e
 	return 1;
 }
 
+/*
+ * The classes on every interface whose root is netcfgd's htb (10.1008), each
+ * with its leaf's scheduler from the qdisc dump. Per interface, as the filter
+ * dump is, and soft for the same reason: a link gone between two dumps is a
+ * machine that moved, counted rather than fatal.
+ */
+static int dump_classes(round_t *round, char *err, size_t err_size)
+{
+	size_t root;
+
+	for (root = 0; root < round->capture->qdisc_root_count; root++) {
+		const ncfg_qdisc_record_t *record = &round->capture->qdisc_roots[root];
+		ncfg_buf_t                 message;
+		ncfg_buf_t                 body;
+		ncfg_netlink_reply_t       reply;
+		uint16_t                   kind = 0;
+		uint16_t                   flags = 0;
+		char                       why[NCFG_ERROR_MAX];
+		size_t                     at;
+
+		if (record->handle != NCFG_QDISC_HANDLE || strcmp(record->kind, "htb") != 0) {
+			continue;
+		}
+		ncfg_buf_init(&message, 0);
+		ncfg_buf_init(&body, 0);
+		if (!ncfg_qdisc_build_class_dump(&message, 0, record->index, why, sizeof(why)) ||
+		    !ncfg_wire_request_parts(&message, "traffic control", &kind, &flags, &body, why,
+		        sizeof(why)) ||
+		    !ask(round, kind, flags, &body, NULL, &reply, why, sizeof(why))) {
+			unreadable(round->capture, why);
+			ncfg_buf_free(&message);
+			ncfg_buf_free(&body);
+			continue;
+		}
+		ncfg_buf_free(&message);
+		ncfg_buf_free(&body);
+		for (at = 0; at < reply.count; at++) {
+			ncfg_observe_class_t one;
+			size_t               leaf;
+
+			memset(&one, 0, sizeof(one));
+			if (!ncfg_qdisc_class_read(reply.items[at].bytes, reply.items[at].length,
+			        &one.index, &one.class, why, sizeof(why))) {
+				continue;
+			}
+			for (leaf = 0; leaf < round->capture->qdisc_leaf_count; leaf++) {
+				const ncfg_qdisc_record_t *under = &round->capture->qdisc_leaves[leaf];
+
+				if (under->index == one.index && under->handle == one.class.minor) {
+					memcpy(one.class.leaf, under->kind, sizeof(one.class.leaf));
+				}
+			}
+			if (!push_qdisc_class(round, &one, err, err_size)) {
+				ncfg_netlink_reply_free(&reply);
+				return 0;
+			}
+		}
+		ncfg_netlink_reply_free(&reply);
+	}
+	return 1;
+}
+
 static int dump_redirects(round_t *round, char *err, size_t err_size)
 {
 	size_t at;
@@ -883,6 +989,8 @@ static void bind_snapshot(ncfg_observe_capture_t *capture)
 	capture->snapshot.qdisc_root_count = capture->qdisc_root_count;
 	capture->snapshot.redirects = capture->redirects;
 	capture->snapshot.redirect_count = capture->redirect_count;
+	capture->snapshot.qdisc_classes = capture->qdisc_classes;
+	capture->snapshot.qdisc_class_count = capture->qdisc_class_count;
 	capture->snapshot.rules = capture->rules;
 	capture->snapshot.rule_count = capture->rule_count;
 	for (at = 0; at < capture->address_count; at++) {
@@ -910,6 +1018,8 @@ void ncfg_observe_capture_free(ncfg_observe_capture_t *capture)
 	free(capture->routes);
 	free(capture->bridge_vlans);
 	free(capture->qdisc_roots);
+	free(capture->qdisc_classes);
+	free(capture->qdisc_leaves);
 	free(capture->redirects);
 	free(capture->rules);
 	free(capture->ingress_hooks);
@@ -997,7 +1107,8 @@ int ncfg_observe_collect_from(const ncfg_observe_kernel_t *kernel, ncfg_observe_
 	 */
 	if (!dump_links(&round, err, err_size) || !dump_addresses(&round, err, err_size) ||
 	    !dump_routes(&round, err, err_size) || !dump_bridge_vlans(&round, err, err_size) ||
-	    !dump_qdiscs(&round, err, err_size) || !dump_redirects(&round, err, err_size) ||
+	    !dump_qdiscs(&round, err, err_size) || !dump_classes(&round, err, err_size) ||
+	    !dump_redirects(&round, err, err_size) ||
 	    !dump_rules(&round, err, err_size)) {
 		ncfg_observe_capture_free(out);
 		return 0;

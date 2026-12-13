@@ -46,6 +46,9 @@ skipped by pattern, so that a fourth joining them is a failure:
   - the `access_point "Office"` mapping a RADIUS VLAN names the bridge the
 	VLAN goes to, and a bridge nothing declares is refused on purpose
 	(10.950): hostapd would make one, and nothing would address it.
+  - the `firewall` choosing htb classes names the device whose tree they are
+	in, and a class no tree has is refused on purpose (10.1008): the
+	packet would go to the default with nothing said.
 
 Each is correct as documentation and meaningless in isolation. A gate that
 silently tolerated "anything that does not compile" would tolerate the next
@@ -84,6 +87,7 @@ EXPECTED_INCOMPLETE = {
 	'global {\n\tupnp {',
 	'access_point "Office" {\n\tdevice = "wlan0"\n\twifi {\n\t\tradius {\n'
 	'\t\t\tserver = "192.0.2.5"\n\t\t\tsecret = "@secret:office-radius"\n\t\t\tvlan',
+	'firewall {\n\tpostrouting {\n\t\tpolicy = "accept"\n\t\tcontinue "sip"',
 }
 
 

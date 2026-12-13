@@ -1133,8 +1133,33 @@ typedef enum {
 	NCFG_QDISC_CAKE,
 	NCFG_QDISC_FQ,
 	NCFG_QDISC_PFIFO_FAST,
-	NCFG_QDISC_NOQUEUE
+	NCFG_QDISC_NOQUEUE,
+	/* A class tree (10.1008, under 0283's amendment of 0023): the root
+	 * shapes to `bandwidth`, and each class gets a share of it. */
+	NCFG_QDISC_HTB
 } ncfg_qdisc_kind_t;
+
+/*
+ * One class of an `htb` tree (10.1008): a guaranteed `rate`, a `ceil` it may
+ * borrow up to, a `priority` for spare capacity, and the scheduler of the
+ * queue under it where nothing hangs below. **Sorted by name** in the
+ * document, so a class's place -- and the minor it is given, 0x10 on from the
+ * first -- does not move when the blocks are written in another order.
+ */
+typedef struct {
+	char         *name;
+	/* Another class of the tree, NULL for one directly under the root. */
+	char         *parent;
+	int64_t       rate_bits;
+	/* Absent: the parent's ceiling, the link's at the top. */
+	ncfg_optint_t ceil_bits;
+	/* 0 to 7, lower first; absent is 0. */
+	ncfg_optint_t priority;
+	/* A leaf's queue (ncfg_qdisc_kind_t): fq_codel where unwritten, and one
+	 * of the schedulers that do not shape. */
+	int           queue;
+} ncfg_qdisc_class_t;
+
 
 typedef struct {
 	int kind; /* ncfg_qdisc_kind_t */
@@ -1149,7 +1174,16 @@ typedef struct {
 	/* Set on the `cake` that sits on the `ifb`, never on an interface the
 	 * operator named. */
 	int           ingress;
+	/* An `htb` tree's classes and its default (10.1008); empty otherwise,
+	 * and omitted then, so every policy before them is the document it was. */
+	ncfg_qdisc_class_t *classes;
+	size_t              class_count;
+	char               *default_class;
 } ncfg_qdisc_policy_t;
+
+/* The minor `name` has in `policy`'s tree, 0x10 on by its sorted place, or 0
+ * where the tree has no such class (10.1008). */
+uint32_t ncfg_qdisc_class_minor(const ncfg_qdisc_policy_t *policy, const char *name);
 
 /*
  * One VLAN on a bridge port, or on the bridge device itself.
@@ -3063,6 +3097,12 @@ typedef struct {
 	int           save_mark;
 	ncfg_optint_t set_dscp;
 	int           notrack;
+	/* `set_class = "DEVICE:CLASS"` (10.1008): the class of that device's
+	 * htb tree a packet is queued in, as written. `class_id` is its handle,
+	 * `0x6e0000 | minor`, resolved from the tree once every block is read:
+	 * what the kernel's `meta priority` is set to, and what htb reads. */
+	char         *set_class;
+	int64_t       class_id;
 	/* What it matches of the same (0346): marks as `set_mark` keeps them,
 	 * DSCP as a number. Each omitted where unset. */
 	char         *mark;

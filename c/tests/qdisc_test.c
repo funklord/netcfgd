@@ -773,6 +773,72 @@ int main(void)
 		ncfg_buf_free(&request);
 	}
 
+	/* The htb tree (10.1008): its text read back is the tree written, and a
+	 * class built reads back as itself -- the request's payload is a dump
+	 * entry's shape. */
+	{
+		ncfg_qdisc_class_record_t written[3];
+		ncfg_qdisc_class_record_t read[4];
+		ncfg_qdisc_class_record_t one;
+		ncfg_buf_t                tree;
+		ncfg_buf_t                request;
+		ncfg_wire_message_t       message;
+		size_t                    count = 0;
+		uint32_t                  fallback = 0;
+		uint32_t                  index = 0;
+
+		memset(written, 0, sizeof(written));
+		written[0] = (ncfg_qdisc_class_record_t){ 0x12u, 1u, 5000000u, 20000000u, 0u, "fq_codel" };
+		written[1] = (ncfg_qdisc_class_record_t){ 1u, 0u, 100000000u, 100000000u, 0u, "" };
+		written[2] = (ncfg_qdisc_class_record_t){ 0x10u, 1u, 40000000000u, 80000000000u, 7u, "fq" };
+		ncfg_buf_init(&tree, 0);
+		check(ncfg_qdisc_tree_text(written, 3, 0x12u, &tree, err, sizeof(err)) &&
+		        strcmp(ncfg_buf_text(&tree), "default 12; 1 0 100000000 100000000 0; "
+		            "10 1 40000000000 80000000000 7 fq; 12 1 5000000 20000000 0 fq_codel") == 0,
+		    "a tree's text is sorted by minor, in hex, rates in bits");
+		check(ncfg_qdisc_tree_parse(ncfg_buf_text(&tree), read, 4, &count, &fallback, err,
+		          sizeof(err)) && count == 3 && fallback == 0x12u && read[1].minor == 0x10u &&
+		        read[1].rate_bits == 40000000000u && strcmp(read[1].leaf, "fq") == 0 &&
+		        read[0].leaf[0] == '\0',
+		    "  and reads back as the tree written");
+		check(!ncfg_qdisc_tree_parse(ncfg_buf_text(&tree), read, 2, &count, &fallback, err,
+		          sizeof(err)),
+		    "  and a tree with more classes than room is refused rather than cut short");
+		check(!ncfg_qdisc_tree_parse("default 12; 1 0 nonsense", read, 4, &count, &fallback,
+		          err, sizeof(err)),
+		    "  and text that is not a tree is refused");
+		ncfg_buf_free(&tree);
+		/* Over 4 GB/s, so the rate goes in its 64-bit attribute. */
+		ncfg_buf_init(&request, 0);
+		check(ncfg_qdisc_build_class(&request, 1, 7, &written[2], err, sizeof(err)) &&
+		        first_message(&request, &message) &&
+		        ncfg_qdisc_class_read(message.payload, message.payload_length, &index, &one,
+		            err, sizeof(err)) && index == 7u && one.minor == 0x10u && one.parent == 1u &&
+		        one.rate_bits == 40000000000u && one.ceil_bits == 80000000000u &&
+		        one.priority == 7u,
+		    "a class built reads back as itself, a rate past 32 bits included");
+		ncfg_buf_free(&request);
+		ncfg_buf_init(&request, 0);
+		check(ncfg_qdisc_build_class(&request, 1, 7, &written[1], err, sizeof(err)) &&
+		        first_message(&request, &message) &&
+		        ncfg_qdisc_class_read(message.payload, message.payload_length, &index, &one,
+		            err, sizeof(err)) && one.minor == 1u && one.parent == 0u,
+		    "  and the root class hangs off the qdisc, read back as parent 0");
+		ncfg_buf_free(&request);
+		one = written[0];
+		one.ceil_bits = 1000000u;
+		ncfg_buf_init(&request, 0);
+		check(!ncfg_qdisc_build_class(&request, 1, 7, &one, err, sizeof(err)),
+		    "a class with a ceiling below its rate is refused");
+		ncfg_buf_free(&request);
+		one = written[0];
+		snprintf(one.leaf, sizeof(one.leaf), "cake");
+		ncfg_buf_init(&request, 0);
+		check(!ncfg_qdisc_build_leaf(&request, 1, 7, &one, err, sizeof(err)),
+		    "a leaf that would shape on its own is refused");
+		ncfg_buf_free(&request);
+	}
+
 	if (failures) {
 		printf("qdisc: %d check(s) failed\n", failures);
 		return 1;

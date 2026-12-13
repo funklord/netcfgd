@@ -1680,6 +1680,9 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	if (rule->set_mark) {
 		ncfg_buf_addf(out, "set_mark %s\n", rule->set_mark);
 	}
+	if (rule->class_id) {
+		ncfg_buf_addf(out, "class %llx\n", (unsigned long long)rule->class_id);
+	}
 	if (rule->save_mark) {
 		ncfg_buf_add_text(out, "save_mark\n");
 	}
@@ -2629,6 +2632,18 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		}
 		if (rule->set_mark) {
 			put_mark_written(&expressions, rule->set_mark, 0);
+		}
+		/* `meta priority set 6e:N` (10.1008), as nft writes it: the
+		 * handle, host order, into register 1, then the store. */
+		if (rule->class_id) {
+			uint32_t handle = (uint32_t)rule->class_id;
+
+			put_immediate(&expressions, NFT_REG_1, &handle, sizeof(handle));
+			ncfg_buf_init(&data, 0);
+			put_be32(&data, NFTA_META_KEY, NFT_META_PRIORITY);
+			put_be32(&data, NFTA_META_SREG, NFT_REG_1);
+			put_expression(&expressions, "meta", &data);
+			ncfg_buf_free(&data);
 		}
 		if (rule->save_mark) {
 			put_meta(&expressions, NFT_META_MARK);
@@ -5940,6 +5955,13 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			uint32_t xor_value = 0;
 
 			(void)be32_member(&data, NFTA_META_KEY, &key);
+			/* The class a packet is queued in (10.1008). */
+			if (key == NFT_META_PRIORITY && reading.what == LOADED_IMMEDIATE &&
+			    !out->set_priority && reading.immediate != 0u && !logging) {
+				out->set_priority = reading.immediate;
+				reading.what = LOADED_NONE;
+				continue;
+			}
 			if (reading.what == LOADED_META && reading.key == NFT_META_MARK &&
 			    reading.mask_length == 4u) {
 				memcpy(&mask, reading.mask, sizeof(mask));
@@ -7164,6 +7186,7 @@ static int same_exclusions(const ncfg_nft_kernel_rule_t *expected,
 	    !same_text(expected->mark, observed->mark) ||
 	    !same_text(expected->ct_mark, observed->ct_mark) ||
 	    !same_text(expected->set_mark, observed->set_mark) ||
+	    (int64_t)expected->set_priority != observed->class_id ||
 	    !same_text(expected->set_ct_mark, observed->set_ct_mark) ||
 	    expected->has_dscp != observed->dscp.has ||
 	    (expected->has_dscp && (int64_t)expected->dscp != observed->dscp.value) ||

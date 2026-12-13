@@ -215,6 +215,8 @@ void ncfg_words_free(ncfg_words_t *words);
 /* Every firewall rule's `@host_list:NAME` addresses resolved (10.1005), once
  * every block is read, as its stations are. */
 void ncfg_lower_firewall_host_addresses(ncfg_lower_ctx_t *ctx, ncfg_span_t span);
+/* Each rule's `set_class` resolved to its class's handle (10.1008). */
+void ncfg_lower_firewall_classes(ncfg_lower_ctx_t *ctx, ncfg_span_t span);
 
 /* ------------------------------------------------------------------------ *
  * Reading a value
@@ -413,6 +415,12 @@ int ncfg_is_kind_block(const char *head);
 int ncfg_lower_kind_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner,
     ncfg_interface_kind_t *out);
 /* The `qdisc { ... }` block. Returns 0 having reported why. */
+/* What is wrong with an htb tree, or NULL (10.1008); the lowering and the
+ * renderer both ask. */
+const char *ncfg_qdisc_tree_problem(const ncfg_qdisc_policy_t *policy, char *why,
+    size_t why_size);
+/* An htb policy's classes and default, freed (10.1008); the struct stays. */
+void ncfg_qdisc_policy_release(ncfg_qdisc_policy_t *policy);
 int ncfg_lower_qdisc(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
     ncfg_qdisc_policy_t *out);
 /* One of the schedulers decision 0023 allows, or a diagnostic naming them. */
