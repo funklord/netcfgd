@@ -14,6 +14,8 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QLabel>
+#include <QSpinBox>
+#include <QComboBox>
 #include <QLineEdit>
 #include <QMetaObject>
 #include <QProcess>
@@ -206,14 +208,23 @@ int main(int argc, char **argv)
 	}
 	(void)connection.config_delete(QStringLiteral("zone-kids"), &error);
 	(void)connection.config_delete(QStringLiteral("zone-printers"), &error);
+	/* The cap is a number and a unit chosen from tc's, so no text can be
+	 * typed that is not a rate. */
 	{
-		ncfg_zone_dialog dialog(&connection, ncfg_zone_row());
-		dialog.findChild<QLineEdit *>(QStringLiteral("zone_name"))->setText(QStringLiteral("bad"));
-		dialog.findChild<QLineEdit *>(QStringLiteral("zone_client_limit"))
-		    ->setText(QStringLiteral("fast"));
-		const QString said = save(&dialog);
-		check(said.contains(QStringLiteral("not a rate")) ? QStringLiteral("refused") : said,
-		    QStringLiteral("refused"), "a cap that is no rate is refused");
+		QList<ncfg_zone_row> now;
+		connection.zones(&now, &error);
+		ncfg_zone_row guest;
+		for (const ncfg_zone_row &zone : now) {
+			if (zone.name == QStringLiteral("guest")) {
+				guest = zone;
+			}
+		}
+		ncfg_zone_dialog dialog(&connection, guest);
+		auto *number = dialog.findChild<QSpinBox *>(QStringLiteral("zone_client_limit"));
+		auto *unit = dialog.findChild<QComboBox *>(QStringLiteral("zone_client_limit_unit"));
+		check(number && unit ? QString::number(number->value()) + unit->currentData().toString()
+		                     : QStringLiteral("<no chooser>"),
+		    QStringLiteral("5mbit"), "a zone's cap loads as a number and a unit");
 	}
 
 	/* What the dialog's delete does once confirmed. A link is still in

@@ -12,6 +12,9 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QHBoxLayout>
+#include <QComboBox>
+#include <QSpinBox>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
@@ -76,10 +79,34 @@ ncfg_zone_dialog::ncfg_zone_dialog(ncfg_connection *connection, const ncfg_zone_
 	    QStringLiteral("02:aa:bb:cc:dd:01 -- devices in it by MAC, followed through their leases"));
 	form->addRow(QStringLiteral("clients"), clients);
 
-	client_limit = new QLineEdit(existing.client_limit, this);
+	/* A number and its unit, tc's words: 0 is no limit, so nothing is written. */
+	client_limit = new QSpinBox(this);
 	client_limit->setObjectName(QStringLiteral("zone_client_limit"));
-	client_limit->setPlaceholderText(QStringLiteral("5mbit -- each client, each way; empty for none"));
-	form->addRow(QStringLiteral("each client"), client_limit);
+	client_limit->setRange(0, 999999);
+	client_limit->setSpecialValueText(QStringLiteral("no limit"));
+	client_limit->setToolTip(QStringLiteral("each client, each way"));
+	client_limit_unit = new QComboBox(this);
+	client_limit_unit->setObjectName(QStringLiteral("zone_client_limit_unit"));
+	for (const char *unit : { "bit", "kbit", "mbit", "gbit" }) {
+		client_limit_unit->addItem(QString::fromLatin1(unit) + QStringLiteral("/s"),
+		    QString::fromLatin1(unit));
+	}
+	client_limit_unit->setCurrentIndex(2);
+	{
+		static const QRegularExpression written(
+		    QStringLiteral("^([0-9]+)(bit|kbit|mbit|gbit)?$"));
+		const QRegularExpressionMatch found = written.match(existing.client_limit.trimmed());
+		if (found.hasMatch()) {
+			client_limit->setValue(found.captured(1).toInt());
+			const QString unit =
+			    found.captured(2).isEmpty() ? QStringLiteral("bit") : found.captured(2);
+			client_limit_unit->setCurrentIndex(client_limit_unit->findData(unit));
+		}
+	}
+	auto *limit_row = new QHBoxLayout();
+	limit_row->addWidget(client_limit, 1);
+	limit_row->addWidget(client_limit_unit);
+	form->addRow(QStringLiteral("each client"), limit_row);
 	layout->addLayout(form);
 
 	note = new QLabel(QStringLiteral(
@@ -112,7 +139,10 @@ void ncfg_zone_dialog::submit()
 	zone.name = name->text().trimmed();
 	zone.reach = reach->text().split(QRegularExpression(QStringLiteral("[,\\s]+")),
 	    Qt::SkipEmptyParts);
-	zone.client_limit = client_limit->text().trimmed();
+	zone.client_limit = client_limit->value() == 0
+	                        ? QString()
+	                        : QString::number(client_limit->value()) +
+	                              client_limit_unit->currentData().toString();
 	zone.hosts = hosts->text().split(QRegularExpression(QStringLiteral("[,\\s]+")),
 	    Qt::SkipEmptyParts);
 	zone.clients = clients->text().split(QRegularExpression(QStringLiteral("[,\\s]+")),

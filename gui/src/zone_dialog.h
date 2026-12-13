@@ -11,6 +11,8 @@
 
 class QLabel;
 class QLineEdit;
+class QComboBox;
+class QSpinBox;
 
 /* The block a zone is saved as. */
 QString ncfg_zone_block(const ncfg_zone_row &zone);
@@ -36,7 +38,8 @@ private:
 
 	QLineEdit *name;
 	QLineEdit *reach;
-	QLineEdit *client_limit;
+	QSpinBox  *client_limit;
+	QComboBox *client_limit_unit;
 	QLineEdit *hosts;
 	QLineEdit *clients;
 	QLabel    *note;
