@@ -7036,6 +7036,31 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1010 Arriving traffic is policed by a limit in bytes {#ingress-police}
+
+Status:  settled 2026-12-13
+Decides: ingress-police
+
+The fifteenth of the holder's "complete, not cherrypicked" (10.996), Q3 of
+the run, and 0283's "ingress policing". Shaping what arrives needs a queue,
+which is the ifb `ingress_bandwidth` builds; **policing** drops past a rate
+with no queue at all, and the firewall already had the place for it. `limit`
+and `limit_over` take bytes a second as `over` does since 10.1009 -- a value
+without a slash, kept as `BBYTES/1s` -- so `prerouting { drop "police" {
+interface = "wan0"; limit_over = "50mbit" } }` is a policer: nft's own
+`limit rate over N bytes/second`, the burst a cap's eighth of a second. A
+value that is neither form is refused naming the key and both forms.
+
+Rejected: a tc `police` action on the ingress hook, beside the redirect
+filter shaping uses. The two would fight for the one hook, and the firewall
+already matches every packet a policer might want to single out.
+
+Tests: lower_test; nft_test's undo copy over every key now carries a byte
+limit, a per-destination byte `over` and a class handle, and fails with the
+reader's byte branch removed; tests/live/zone_cap.sh (the policer as nft
+writes it, converged; what the link takes in held near 5 Mbit/s while what
+leaves by it ran at 7320); firewall_load.
+
 ## 10.1009 A rule's `over` may be bytes a second, per either address {#over-bytes}
 
 Status:  settled 2026-12-13

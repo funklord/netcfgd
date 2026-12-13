@@ -214,6 +214,8 @@ static const char every_key[] =
     "\t\treject \"ident\" { protocol = \"tcp\"; port = 113; reset = true; user = \"nobody\"; "
     "group = 0; not_user = [0]; not_group = [\"65534\"] }\n"
     "\t\tdrop \"odd\" { not_protocol = [\"tcp\", \"udp\", 89]; limit_over = \"5/1m\" }\n"
+    /* 10.1010: a whole rule's rate in bytes. */
+    "\t\tdrop \"police\" { limit_over = \"20mbit\" }\n"
     "\t}\n"
     /* 0346 */
     "\tprerouting {\n"
@@ -267,7 +269,7 @@ int main(int argc, char **argv)
 	              QString::number(loaded.input.rules.size()),
 	              QString::number(loaded.forward.rules.size()),
 	              QString::number(loaded.output.rules.size())),
-	    QStringLiteral("1 drop drop accept 4/2/4"), "  every chain, its policy and its rules");
+	    QStringLiteral("1 drop drop accept 4/2/5"), "  every chain, its policy and its rules");
 	/* 0341: the preset's rule is in its chain, under its preset's name, and
 	 * a Save writes the list and leaves the rule to the preset. */
 	check(QStringLiteral("%1 %2")
@@ -334,6 +336,9 @@ int main(int argc, char **argv)
 		          : QStringLiteral("<missing>"),
 		    QStringLiteral("5mbit per destination"),
 		    "  and a rate in bytes, counted per destination (10.1009)");
+		check(loaded.output.rules.size() > 3 ? loaded.output.rules.at(3).limit_over
+		                                     : QStringLiteral("<missing>"),
+		    QStringLiteral("20mbit"), "  and a whole rule's rate in bytes (10.1010)");
 		check(loaded.input.rules.at(3).tcp_flags.join(QLatin1Char(',')) + QLatin1Char('/') +
 		          loaded.input.rules.at(3).not_tcp_flags.join(QLatin1Char(',')),
 		    QStringLiteral("syn/rst,ack"), "  and the TCP flags set and clear (10.999)");

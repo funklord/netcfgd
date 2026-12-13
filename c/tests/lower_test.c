@@ -5581,6 +5581,17 @@ static void over_rate_cases(void)
 	refuses("firewall {\n\tforward {\n\t\tpolicy = \"drop\"\n"
 	    "\t\tdrop \"x\" { over = \"4bit\" }\n\t}\n}\n",
 	    "less than a byte", "a rate under a byte a second is refused");
+	/* A whole rule's rate in bytes (10.1010): arriving traffic policed. */
+	document = compiles("firewall {\n\tprerouting {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"police\" { interface = \"wan0\"; limit_over = \"50mbit\" }\n"
+	    "\t\taccept \"some\" { limit = \"1gbit\" }\n\t}\n}\n",
+	    "a policer compiles, and renders back");
+	check(document && document->firewall && document->firewall->prerouting &&
+	        document->firewall->prerouting->rule_count == 2u &&
+	        strcmp(document->firewall->prerouting->rules[0].limit_over, "B6250000/1s") == 0 &&
+	        strcmp(document->firewall->prerouting->rules[1].limit, "B125000000/1s") == 0,
+	    "  each limit kept as bytes a second");
+	ncfg_document_free(document);
 }
 
 static void switch_cases(void)

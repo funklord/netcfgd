@@ -1535,6 +1535,8 @@ static void the_undo_copy_restores_what_it_read(void)
 	rules[1].not_source_port_count = 1u;
 	/* A connection count on a rule of both families (10.1001). */
 	rules[1].connections_over = 9;
+	/* Bytes a second for the whole rule (10.1010). */
+	rules[1].limit = (char *)"B625000/1s";
 	rules[2].name = (char *)"icmp";
 	rules[2].action = NCFG_FIREWALL_DROP;
 	rules[2].protocol = NCFG_FIREWALL_PROTO_ICMP;
@@ -1548,6 +1550,8 @@ static void the_undo_copy_restores_what_it_read(void)
 	rules[3].not_mac_count = 1u;
 	rules[3].mac = mac;
 	rules[3].mac_count = 1u;
+	/* Bytes a second per destination (10.1009). */
+	rules[3].over = (char *)"B625000/1s@dst";
 	memset(&firewall, 0, sizeof(firewall));
 	firewall.input.policy = NCFG_FIREWALL_POLICY_DROP;
 	firewall.input.rules = rules;
@@ -1583,6 +1587,8 @@ static void the_undo_copy_restores_what_it_read(void)
 	mangle[3].name = (char *)"conn";
 	mangle[3].action = NCFG_FIREWALL_NONE;
 	mangle[3].set_ct_mark = (char *)"0x100/0xff00";
+	/* The htb class it queues in (10.1008). */
+	mangle[3].class_id = 0x6e0012;
 	memset(&pre, 0, sizeof(pre));
 	pre.policy = NCFG_FIREWALL_POLICY_ACCEPT;
 	pre.rules = mangle;

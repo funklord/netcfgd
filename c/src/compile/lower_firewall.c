@@ -631,6 +631,45 @@ static void rule_rate(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assign
 }
 
 /*
+ * A count in a window, as `rule_rate` reads it, or **a rate in bytes a
+ * second** (10.1009, 10.1010): any value without a slash, in the queue's rate
+ * grammar, kept as `BBYTES/1s`. `over`'s per address; `limit`'s and
+ * `limit_over`'s for the whole rule, which is how arriving traffic is policed.
+ */
+static void rule_rate_or_bytes(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
+    char **out)
+{
+	char   *written = ncfg_as_string(ctx, assignment->value);
+	int64_t bits = 0;
+
+	if (written && strchr(written, '/') == NULL && (written[0] < '0' || written[0] > '9')) {
+		ncfg_diag(ctx, assignment->span,
+		    "`%s` is not a rate `%s` takes: a count, a slash and a duration in s, m, h or d, "
+		    "such as \"8/15m\", or bytes a second, such as \"5mbit\"", written,
+		    assignment->key);
+	} else if (written && strchr(written, '/') == NULL) {
+		if (ncfg_lower_rate_bits(ctx, written, assignment->span, &bits)) {
+			char normal[48];
+
+			if (bits / 8 < 1) {
+				ncfg_diag(ctx, assignment->span, "`%s = \"%s\"` is less than a byte a second",
+				    assignment->key, written);
+			} else {
+				(void)snprintf(normal, sizeof(normal), "B%lld/1s", (long long)(bits / 8));
+				free(*out);
+				*out = strdup(normal);
+				if (!*out) {
+					ncfg_lower_oom(ctx);
+				}
+			}
+		}
+	} else if (written) {
+		rule_rate(ctx, assignment, out);
+	}
+	free(written);
+}
+
+/*
  * `days`, every word checked before any is kept, as `state`'s are; kept in
  * week order from Monday and once each, since a day is in a set or not.
  */
@@ -1400,31 +1439,7 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 		} else if (strcmp(key, "days") == 0) {
 			rule_days(ctx, assignment, &rule);
 		} else if (strcmp(key, "over") == 0) {
-			/* **A rate is bytes a second per address** (10.1009), the
-			 * zone cap's meter: `"5mbit"`, in the queue's rate grammar,
-			 * beside the count-in-a-window of 10.885. */
-			char *written = ncfg_as_string(ctx, assignment->value);
-
-			if (written && strchr(written, '/') == NULL) {
-				int64_t bits = 0;
-
-				if (ncfg_lower_rate_bits(ctx, written, assignment->span, &bits)) {
-					char normal[48];
-
-					if (bits / 8 < 1) {
-						ncfg_diag(ctx, assignment->span,
-						    "`over = \"%s\"` is less than a byte a second", written);
-					} else {
-						(void)snprintf(normal, sizeof(normal), "B%lld/1s",
-						    (long long)(bits / 8));
-						free(rule.over);
-						rule.over = strdup(normal);
-					}
-				}
-			} else if (written) {
-				rule_rate(ctx, assignment, &rule.over);
-			}
-			free(written);
+			rule_rate_or_bytes(ctx, assignment, &rule.over);
 		} else if (strcmp(key, "over_by") == 0) {
 			char *text = ncfg_as_string(ctx, assignment->value);
 
@@ -1436,9 +1451,9 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			}
 			free(text);
 		} else if (strcmp(key, "limit") == 0) {
-			rule_rate(ctx, assignment, &rule.limit);
+			rule_rate_or_bytes(ctx, assignment, &rule.limit);
 		} else if (strcmp(key, "limit_over") == 0) {
-			rule_rate(ctx, assignment, &rule.limit_over);
+			rule_rate_or_bytes(ctx, assignment, &rule.limit_over);
 		} else if (strcmp(key, "set_mark") == 0) {
 			rule_mark(ctx, assignment, &rule.set_mark, 1);
 		} else if (strcmp(key, "set_class") == 0) {

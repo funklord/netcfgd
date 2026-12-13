@@ -1852,6 +1852,29 @@ bool ncfg_connection::rules(QList<ncfg_rule_row> *out, QString *error)
 	return true;
 }
 
+/* A rate kept as bytes a second, `B<bytes>/1s` with `@dst` after it for a
+ * meter keyed on the destination (10.1009, 10.1010), written as the language
+ * writes the rate -- `5mbit`; anything else as it is. */
+static QString rate_of_bytes(const QString &stored)
+{
+	static const struct {
+		const char *suffix;
+		qint64      factor;
+	} units[] = { { "gbit", 1'000'000'000 }, { "mbit", 1'000'000 }, { "kbit", 1'000 },
+		{ "bit", 1 } };
+
+	if (!stored.startsWith(QLatin1Char('B'))) {
+		return stored;
+	}
+	const qint64 bits = stored.mid(1, stored.indexOf(QLatin1Char('/')) - 1).toLongLong() * 8;
+	for (const auto &unit : units) {
+		if (bits > 0 && bits % unit.factor == 0) {
+			return QString::number(bits / unit.factor) + QString::fromLatin1(unit.suffix);
+		}
+	}
+	return stored;
+}
+
 static QStringList firewall_list(const char *joined)
 {
 	return from_c(joined).split(QStringLiteral(", "), Qt::SkipEmptyParts);
@@ -1895,27 +1918,11 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.days = firewall_list(entry.days);
 		rule.translated = entry.translated != 0;
 		rule.over = from_c(entry.over);
-		/* Bytes a second per address (10.1009), `B<bytes>/1s[@dst]` in the
-		 * document: shown as the rate the language writes, and who it is
-		 * counted per. */
-		if (rule.over.startsWith(QLatin1Char('B'))) {
-			const qint64 bits = rule.over.mid(1, rule.over.indexOf(QLatin1Char('/')) - 1)
-			                        .toLongLong() * 8;
-			static const struct {
-				const char *suffix;
-				qint64      factor;
-			} units[] = { { "gbit", 1'000'000'000 }, { "mbit", 1'000'000 }, { "kbit", 1'000 },
-				{ "bit", 1 } };
-
-			rule.over_by_destination = rule.over.endsWith(QLatin1String("@dst"));
-			for (const auto &unit : units) {
-				if (bits % unit.factor == 0) {
-					rule.over = QString::number(bits / unit.factor) +
-					    QString::fromLatin1(unit.suffix);
-					break;
-				}
-			}
-		}
+		/* Bytes a second (10.1009, 10.1010), `B<bytes>/1s[@dst]` in the
+		 * document: shown as the rate the language writes, and for `over`
+		 * who it is counted per. */
+		rule.over_by_destination = rule.over.endsWith(QLatin1String("@dst"));
+		rule.over = rate_of_bytes(rule.over);
 		rule.log = entry.log != 0;
 		rule.reset = entry.reset != 0;
 		for (const QString &type : firewall_list(entry.icmp_types)) {
@@ -1936,7 +1943,7 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.reject_with = from_c(entry.reject_with);
 		rule.tcp_flags = firewall_list(entry.tcp_flags);
 		rule.not_tcp_flags = firewall_list(entry.not_tcp_flags);
-		rule.limit = from_c(entry.limit);
+		rule.limit = rate_of_bytes(from_c(entry.limit));
 		rule.connections_over = (int)entry.connections_over;
 		rule.user = from_c(entry.user);
 		rule.group = from_c(entry.group);
@@ -1952,7 +1959,7 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.save_mark = entry.save_mark != 0;
 		rule.set_dscp = (int)entry.set_dscp;
 		rule.notrack = entry.notrack != 0;
-		rule.limit_over = from_c(entry.limit_over);
+		rule.limit_over = rate_of_bytes(from_c(entry.limit_over));
 		row.rules << rule;
 	}
 	return row;

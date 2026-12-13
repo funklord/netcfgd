@@ -563,6 +563,10 @@
 #   - `limit = "10/1s"` matches while the rule, every source together, is
 #     within that rate; `limit_over = "100/1m"` matches past it. A count and
 #     a duration as `over` takes them, the count also the burst (10.1000).
+#     Or bytes a second, `limit_over = "50mbit"`, which is how arriving
+#     traffic is policed -- dropped past a rate as it comes in, with no
+#     queue and no ifb (10.1010):
+#     `prerouting { drop "police" { interface = "wan0"; limit_over = "50mbit" } }`.
 #   - `tcp_flags` and `not_tcp_flags` on a tcp rule: the flags that must be
 #     set and those that must be clear, the rest not looked at -- `state =
 #     "new"; not_tcp_flags = "syn"` is a new connection that is no SYN

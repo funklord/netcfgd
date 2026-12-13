@@ -1427,15 +1427,17 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 			if (!rates[r]) {
 				continue;
 			}
-			/* `over`'s bytes a second (10.1009), per source or `@dst`: a
-			 * second's window, as the compiler writes it, and nothing more. */
-			if (r == 0u && rates[r][0] == 'B') {
+			/* Bytes a second (10.1009, 10.1010), `over`'s per source or
+			 * `@dst`, a limit's for the whole rule: a second's window, as
+			 * the compiler writes it, and nothing more. */
+			if (rates[r][0] == 'B') {
 				unsigned long long bytes = 0;
 				int                used = 0;
 
 				if (sscanf(rates[r], "B%llu/1s%n", &bytes, &used) != 1 || bytes == 0u ||
 				    bytes > (unsigned long long)INT64_MAX / 8u ||
-				    (rates[r][used] != '\0' && strcmp(rates[r] + used, "@dst") != 0)) {
+				    (rates[r][used] != '\0' &&
+				        (r != 0u || strcmp(rates[r] + used, "@dst") != 0))) {
 					ncfg_render_refuse(missing, "firewall", chain,
 					    "rule `%s` counts at `%s`, which is not a rate the language writes",
 					    rule->name ? rule->name : "(unnamed)", rates[r]);
@@ -1650,7 +1652,14 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 	} else if (rule->over) {
 		ncfg_buf_addf(body, "\t\t\tover = \"%s\"\n", rule->over);
 	}
-	if (rule->limit) {
+	if (rule->limit && rule->limit[0] == 'B') {
+		unsigned long long bytes = 0;
+
+		(void)sscanf(rule->limit, "B%llu", &bytes);
+		ncfg_buf_add_text(body, "\t\t\tlimit = ");
+		ncfg_render_rate(body, (int64_t)bytes * 8);
+		ncfg_buf_add_text(body, "\n");
+	} else if (rule->limit) {
 		ncfg_buf_addf(body, "\t\t\tlimit = \"%s\"\n", rule->limit);
 	}
 	/* Marks and DSCP matched, then what the rule sets (0346); a DSCP by name
@@ -1711,7 +1720,14 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 		ncfg_buf_addf(body, "\t\t\tconnections_over = %lld\n",
 		    (long long)rule->connections_over);
 	}
-	if (rule->limit_over) {
+	if (rule->limit_over && rule->limit_over[0] == 'B') {
+		unsigned long long bytes = 0;
+
+		(void)sscanf(rule->limit_over, "B%llu", &bytes);
+		ncfg_buf_add_text(body, "\t\t\tlimit_over = ");
+		ncfg_render_rate(body, (int64_t)bytes * 8);
+		ncfg_buf_add_text(body, "\n");
+	} else if (rule->limit_over) {
 		ncfg_buf_addf(body, "\t\t\tlimit_over = \"%s\"\n", rule->limit_over);
 	}
 	/* The lists named, then what was written beside them; where no list is

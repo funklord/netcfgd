@@ -2574,12 +2574,19 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 
 		(void)over_spec(rule->limit ? rule->limit : rule->limit_over, &count, &seconds,
 		    &bytes, &destination);
-		over_rate(count, seconds, &rate, &unit);
+		if (bytes) {
+			/* Bytes a second for the whole rule (10.1010), the burst a
+			 * cap's: an eighth of a second's, never under two frames. */
+			rate = count;
+			unit = seconds;
+		} else {
+			over_rate(count, seconds, &rate, &unit);
+		}
 		ncfg_buf_init(&limit, 0);
 		put_be64(&limit, NFTA_LIMIT_RATE, rate);
 		put_be64(&limit, NFTA_LIMIT_UNIT, unit);
-		put_be32(&limit, NFTA_LIMIT_BURST, (uint32_t)count);
-		put_be32(&limit, NFTA_LIMIT_TYPE, NFT_LIMIT_PKTS);
+		put_be32(&limit, NFTA_LIMIT_BURST, (uint32_t)(bytes ? cap_burst(count) : count));
+		put_be32(&limit, NFTA_LIMIT_TYPE, bytes ? NFT_LIMIT_PKT_BYTES : NFT_LIMIT_PKTS);
 		put_be32(&limit, NFTA_LIMIT_FLAGS, rule->limit_over ? NFT_LIMIT_F_INV : 0u);
 		put_expression(&expressions, "limit", &limit);
 		ncfg_buf_free(&limit);
@@ -5810,6 +5817,15 @@ static int take_limit(const pending_limit_t *limit, ncfg_nft_kernel_rule_t *out)
 	uint64_t window;
 	uint64_t want_rate = 0, want_unit = 0;
 
+	/* Bytes a second (10.1010), exactly as the builder writes them. */
+	if (limit->have && !out->limit[0] && limit->type == NFT_LIMIT_PKT_BYTES &&
+	    limit->unit == 1u && limit->rate != 0u && limit->burst == cap_burst(limit->rate) &&
+	    !(limit->flags & ~(uint32_t)NFT_LIMIT_F_INV)) {
+		(void)snprintf(out->limit, sizeof(out->limit), "B%llu/1s",
+		    (unsigned long long)limit->rate);
+		out->limit_over = (limit->flags & NFT_LIMIT_F_INV) != 0u;
+		return 1;
+	}
 	if (!limit->have || out->limit[0] || limit->type != NFT_LIMIT_PKTS || limit->rate == 0u ||
 	    limit->unit == 0u || limit->burst == 0u || (limit->flags & ~(uint32_t)NFT_LIMIT_F_INV) ||
 	    limit->unit > UINT64_MAX / limit->burst || (limit->unit * limit->burst) % limit->rate) {

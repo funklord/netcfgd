@@ -270,6 +270,37 @@ echo "  capped by rules: up $rule_up Mbit/s, down $rule_down Mbit/s"
 check "a client is held near 5 Mbit/s each way by the rules" \
 	"$([ "$rule_up" -ge 1 ] && [ "$rule_up" -le 6 ] && [ "$rule_down" -ge 1 ] && [ "$rule_down" -le 6 ] && echo held || echo "$rule_up/$rule_down")" "held"
 
+# 10.1010: arriving traffic policed in prerouting -- what the link takes in,
+# every client together, held to a rate by dropping past it, with no queue
+# and no ifb. A limit for the whole rule, in bytes.
+cat > "$work/etc/netcfgd.conf" <<'CONF'
+interface zg0 { config = "10.81.0.1/24"; forwarding = true }
+interface zw0 { config = "10.82.0.1/24"; forwarding = true }
+firewall {
+	input { policy = "accept" }
+	forward { policy = "accept" }
+	output { policy = "accept" }
+	prerouting {
+		policy = "accept"
+		drop "police" { interface = "zg0"; limit_over = "5mbit" }
+	}
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "a policer applies" "$(grep -c '^FAIL' "$work/apply" || true)" "0"
+nft list ruleset > "$work/listed" 2>&1 || true
+check "it is nft's own whole-rule limit in bytes" \
+	"$(grep -c 'iifname "zg0" limit rate over 625000 bytes/second burst 78125 bytes' "$work/listed" || true)" "1"
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do" "$(tail -1 "$work/plan")" "nothing to do"
+police_up=$(measure "")
+police_down=$(measure -R)
+echo "  policed on the way in: up $police_up Mbit/s, down $police_down Mbit/s"
+check "what the link takes in is held near 5 Mbit/s" \
+	"$([ "$police_up" -ge 1 ] && [ "$police_up" -le 6 ] && echo held || echo "$police_up")" "held"
+check "and what leaves by it is not" \
+	"$([ "$police_down" -ge 60 ] && echo free || echo "$police_down")" "free"
+
 write ''
 "$ncfg" apply > "$work/apply" 2>&1 || true
 free_up=$(measure "")
