@@ -595,6 +595,48 @@ static int principal_copy(const ncfg_principal_t *from, ncfg_principal_t *to)
 	return to->name != NULL;
 }
 
+/* Each user's grant (0347), which the daemon judges by as it does the
+ * principals: copied with them, or a grant written in the file would be in
+ * the document and nowhere the gate reads. */
+static int grants_copy(const ncfg_control_t *control, ncfg_main_policy_t *out)
+{
+	size_t i;
+
+	if (control->user_count == 0u) {
+		return 1;
+	}
+	out->control.users = calloc(control->user_count, sizeof(*out->control.users));
+	if (!out->control.users) {
+		return 0;
+	}
+	for (i = 0; i < control->user_count; i++) {
+		out->control.users[i] = control->users[i];
+		out->control.users[i].user = strdup(control->users[i].user ? control->users[i].user : "");
+		if (!out->control.users[i].user) {
+			return 0;
+		}
+		out->control.user_count = i + 1u;
+	}
+	return 1;
+}
+
+static int grants_same(const ncfg_control_t *one, const ncfg_control_t *other)
+{
+	size_t i;
+
+	if (one->user_count != other->user_count) {
+		return 0;
+	}
+	for (i = 0; i < one->user_count; i++) {
+		if (strcmp(one->users[i].user, other->users[i].user) != 0 ||
+		    one->users[i].tier != other->users[i].tier ||
+		    !one->users[i].estate != !other->users[i].estate) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
 int ncfg_main_policy_copy(const ncfg_document_t *document, ncfg_main_policy_t *out, char *err,
     size_t err_size)
 {
@@ -626,7 +668,7 @@ int ncfg_main_policy_copy(const ncfg_document_t *document, ncfg_main_policy_t *o
 	if (!principal_copy(&control->view, &out->control.view) ||
 	    !principal_copy(&control->laptop, &out->control.laptop) ||
 	    !principal_copy(&control->root, &out->control.root) ||
-	    !principal_copy(&remote->agent, &out->remote.agent)) {
+	    !principal_copy(&remote->agent, &out->remote.agent) || !grants_copy(control, out)) {
 		ncfg_main_policy_free(out);
 		ncfg_error_set(err, err_size, "there was not enough memory for the control policy");
 		return 0;
@@ -643,6 +685,10 @@ void ncfg_main_policy_free(ncfg_main_policy_t *policy)
 	free(policy->control.laptop.name);
 	free(policy->control.root.name);
 	free(policy->remote.agent.name);
+	for (size_t i = 0; i < policy->control.user_count; i++) {
+		free(policy->control.users[i].user);
+	}
+	free(policy->control.users);
 	memset(policy, 0, sizeof(*policy));
 }
 
@@ -662,6 +708,7 @@ int ncfg_main_policy_follow(ncfg_main_policy_t *policy, const ncfg_document_t *d
 	if (!document || (principal_same(&policy->control.view, &control->view) &&
 	    principal_same(&policy->control.laptop, &control->laptop) &&
 	    principal_same(&policy->control.root, &control->root) &&
+	    grants_same(&policy->control, control) &&
 	    principal_same(&policy->remote.agent, &remote->agent) &&
 	    policy->remote.view == remote->view && policy->remote.laptop == remote->laptop &&
 	    policy->remote.root == remote->root) ||
