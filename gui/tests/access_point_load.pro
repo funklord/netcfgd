@@ -34,3 +34,6 @@ HEADERS += ../src/access_point_dialog.h ../src/ncfg_connection.h
 # build, so these probes tested the GUI against a daemon nothing installs --
 # and one that has never heard of `dhcp_server` (doc/journal.md 10.606).
 DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
+
+# The chooser the dialogs offer names in (choice_edit.h).
+SOURCES += ../src/choice_edit.cpp

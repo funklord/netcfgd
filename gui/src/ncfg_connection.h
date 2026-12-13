@@ -1660,6 +1660,10 @@ public:
 	/* The credentials this machine holds, by name. Never by value: there is
 	 * no field that could carry one. */
 	bool secrets(QList<ncfg_secret_row> *out, QString *error);
+	/* `@secret:NAME` for each stored secret, sorted, for a key that names one
+	 * to offer them; empty where the daemon will not list them to this
+	 * connection. */
+	QStringList stored_secret_references();
 	/* Write what this machine is running into a profile, and select it.
 	 * Needs `root`. */
 	bool profile_save(const QString &name, bool replace, QString *error);

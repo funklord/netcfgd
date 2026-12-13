@@ -2,6 +2,7 @@
  * access_point_dialog.cpp -- the editor described in access_point_dialog.h.
  */
 #include "access_point_dialog.h"
+#include "choice_edit.h"
 #include "fixed_name.h"
 
 #include <QCheckBox>
@@ -317,7 +318,10 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	    "on this radio's network."));
 	form->addRow(QStringLiteral("VLANs"), radius_vlans);
 
-	client_ca = new QLineEdit(this);
+	/* One of the stored secrets offered (choice_edit.h). */
+	const QStringList stored = connection ? connection->stored_secret_references()
+	                                      : QStringList();
+	client_ca = new ncfg_choice_edit(stored, this);
 	client_ca->setObjectName(QStringLiteral("ap_client_ca"));
 	client_ca->setPlaceholderText(
 	    QStringLiteral("empty: by password only, or @secret:NAME of the CA that signs them"));
@@ -416,7 +420,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	mobility_domain->setPlaceholderText(QStringLiteral("four hex digits, the same on every "
 	                                  "access point -- blank derives one"));
 	form->addRow(QStringLiteral("mobility domain"), mobility_domain);
-	roaming_key = new QLineEdit(this);
+	roaming_key = new ncfg_choice_edit(stored, this);
 	roaming_key->setObjectName(QStringLiteral("ap_roaming_key"));
 	roaming_key->setPlaceholderText(QStringLiteral("@secret:NAME, the same on every access "
 	                              "point"));
@@ -701,10 +705,13 @@ void ncfg_access_point_dialog::submit()
 	 * quote is a fine character in one. A reference is, and is checked. */
 	const bool typed = !credential->text().trimmed().startsWith(QLatin1Char('@'));
 	const QLineEdit *values[] = { id, typed ? id : credential, regdom, stations,
-		                      mobility_domain, roaming_key, radius_server, radius_vlans,
-		                      client_ca };
+		                      mobility_domain, radius_server, radius_vlans };
+	QStringList texts = { roaming_key->text(), client_ca->text() };
 	for (const QLineEdit *value : values) {
-		if (!safe_value(value->text())) {
+		texts << value->text();
+	}
+	for (const QString &text : texts) {
+		if (!safe_value(text)) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash "
 			              "or a newline"));
 			return;

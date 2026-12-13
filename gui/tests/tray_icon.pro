@@ -25,3 +25,6 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += tray_icon.cpp ../src/tray.cpp ../src/add_network_dialog.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/tray.h ../src/add_network_dialog.h ../src/ncfg_connection.h
+
+# The chooser the dialogs offer names in (choice_edit.h).
+SOURCES += ../src/choice_edit.cpp

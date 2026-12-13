@@ -30,6 +30,7 @@
 #include <QDialog>
 #include <QString>
 
+class ncfg_choice_edit;
 class QCheckBox;
 class QComboBox;
 class QFormLayout;
@@ -79,7 +80,7 @@ private:
 	QLineEdit *radius_server;
 	QSpinBox  *radius_port;
 	QLineEdit *radius_vlans;
-	QLineEdit *client_ca;
+	ncfg_choice_edit *client_ca;
 	QComboBox *proto;
 	QComboBox *band;
 	QSpinBox  *channel;
@@ -96,7 +97,7 @@ private:
 	/* Fast roaming and the neighbour list (10.612). */
 	QCheckBox    *fast_roaming;
 	QLineEdit    *mobility_domain;
-	QLineEdit    *roaming_key;
+	ncfg_choice_edit *roaming_key;
 	QTableWidget *neighbours;
 	QTableWidget *keys;
 	QFormLayout  *form_layout;

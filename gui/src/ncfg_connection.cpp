@@ -1070,6 +1070,23 @@ bool ncfg_connection::profile_set(const QString &name, QString *error)
 	return true;
 }
 
+QStringList ncfg_connection::stored_secret_references()
+{
+	QList<ncfg_secret_row> rows;
+	QString                ignored;
+	QStringList            out;
+
+	if (secrets(&rows, &ignored)) {
+		for (const ncfg_secret_row &row : rows) {
+			if (row.stored) {
+				out << QStringLiteral("@secret:%1").arg(row.name);
+			}
+		}
+	}
+	out.sort();
+	return out;
+}
+
 bool ncfg_connection::secrets(QList<ncfg_secret_row> *out, QString *error)
 {
 	if (!out) {

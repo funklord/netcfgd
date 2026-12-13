@@ -1,4 +1,5 @@
 #include "network_dialog.h"
+#include "choice_edit.h"
 #include "fixed_name.h"
 
 #include "address_editors.h"
@@ -157,13 +158,16 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	phase2 = new QLineEdit(this);
 	phase2->setPlaceholderText(QStringLiteral("mschapv2, for example"));
 	form->addRow(QStringLiteral("phase 2"), phase2);
-	ca_cert = new QLineEdit(this);
+	/* A path, or one of the stored secrets offered (choice_edit.h). */
+	const QStringList stored = connection ? connection->stored_secret_references()
+	                                      : QStringList();
+	ca_cert = new ncfg_choice_edit(stored, this);
 	ca_cert->setPlaceholderText(QStringLiteral("path to the issuer's certificate"));
 	form->addRow(QStringLiteral("ca certificate"), ca_cert);
-	client_cert = new QLineEdit(this);
+	client_cert = new ncfg_choice_edit(stored, this);
 	client_cert->setPlaceholderText(QStringLiteral("a path, or @secret:NAME"));
 	form->addRow(QStringLiteral("client certificate"), client_cert);
-	private_key = new QLineEdit(this);
+	private_key = new ncfg_choice_edit(stored, this);
 	private_key->setObjectName(QStringLiteral("network_private_key"));
 	private_key->setPlaceholderText(QStringLiteral("the client's key: a path, or @secret:NAME"));
 	form->addRow(QStringLiteral("private key"), private_key);
@@ -607,11 +611,14 @@ void ncfg_network_dialog::submit()
 	/* Every value that reaches the text is checked, not just the name. The
 	 * dialog composes the block, so the only way a key an operator did not
 	 * choose could appear is through one of these fields. */
-	const QLineEdit *values[] = { id, ssid_hex, identity, anonymous_identity, phase2, ca_cert,
-		client_cert, private_key, domain_suffix_match, bssid, dns_servers, dns_search,
-		dns_domains };
+	const QLineEdit *values[] = { id, ssid_hex, identity, anonymous_identity, phase2,
+		domain_suffix_match, bssid, dns_servers, dns_search, dns_domains };
+	QStringList texts = { ca_cert->text(), client_cert->text(), private_key->text() };
 	for (const QLineEdit *value : values) {
-		if (!safe_value(value->text())) {
+		texts << value->text();
+	}
+	for (const QString &text : texts) {
+		if (!safe_value(text)) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash "
 			              "or a newline"));
 			return;
