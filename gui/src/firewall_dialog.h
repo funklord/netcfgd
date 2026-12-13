@@ -120,7 +120,7 @@ private:
 	QLineEdit *not_out_interfaces;
 	QLineEdit *not_mac;
 	QLineEdit *not_icmp_types;
-	QLineEdit *not_protocols;
+	ncfg_word_checks *not_protocols;
 	/* 10.997 */
 	QLineEdit *source_ports;
 	QLineEdit *not_source_ports;

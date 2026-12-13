@@ -661,7 +661,6 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		{ &not_out_interfaces, "firewall_not_out_interfaces", "except leaving by", "wg*" },
 		{ &not_mac, "firewall_not_mac", "except stations", "aa:bb:cc:*" },
 		{ &not_icmp_types, "firewall_not_icmp_types", "except ICMP types", "5, 13" },
-		{ &not_protocols, "firewall_not_protocols", "except protocols", "tcp, udp" },
 		{ &not_users, "firewall_not_users", "except sent by users", "nobody" },
 		{ &not_groups, "firewall_not_groups", "except sent by groups", "65534" },
 	};
@@ -674,6 +673,19 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		    "A packet matching any of these is not this rule's. An interface may end in * "
 		    "for every link whose name begins so."));
 		form->addRow(QString::fromLatin1(one.label), *one.edit);
+	}
+	/* The protocols a packet must not be, ticked from the words the language
+	 * knows; one written by number (10.1004) is kept as read. */
+	{
+		QStringList words;
+		for (const char *word : protocol_words) {
+			if (qstrcmp(word, "any") != 0) {
+				words << QString::fromLatin1(word);
+			}
+		}
+		not_protocols = new ncfg_word_checks(words, QStringLiteral("firewall_not_protocols"), this);
+		not_protocols->setToolTip(QStringLiteral("A packet of any of these is not this rule's."));
+		form->addRow(QStringLiteral("except protocols"), not_protocols);
 	}
 	/* The TCP flags a packet has set, and those it has clear (10.999): a
 	 * closed set of eight, ticked rather than typed. */
@@ -797,7 +809,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 			not_types << QString::number(type);
 		}
 		not_icmp_types->setText(not_types.join(QStringLiteral(", ")));
-		not_protocols->setText(rule.not_protocols.join(QStringLiteral(", ")));
+		not_protocols->set_chosen(rule.not_protocols);
 		source_ports->setText(rule.source_ports.join(QStringLiteral(", ")));
 		tcp_flags->set_chosen(rule.tcp_flags);
 		not_tcp_flags->set_chosen(rule.not_tcp_flags);
@@ -830,7 +842,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              stations,
 	                              not_from, not_to,        not_ports,
 	                              not_interfaces, not_out_interfaces, not_mac,
-	                              not_icmp_types, not_protocols, source_ports,
+	                              not_icmp_types, source_ports,
 	                              not_source_ports, limit,
 	                              limit_over, user, group, not_users, not_groups,
 	                              mark, ct_mark, dscp, set_mark, set_ct_mark, set_dscp,
@@ -1003,7 +1015,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->not_interfaces = split_list(not_interfaces->text());
 	rule->not_out_interfaces = split_list(not_out_interfaces->text());
 	rule->not_mac = split_list(not_mac->text());
-	rule->not_protocols = split_list(not_protocols->text());
+	rule->not_protocols = not_protocols->chosen();
 	rule->source_ports = split_list(source_ports->text());
 	rule->tcp_flags = tcp_flags->chosen();
 	rule->not_tcp_flags = not_tcp_flags->chosen();

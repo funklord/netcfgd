@@ -440,6 +440,19 @@ int main(int argc, char **argv)
 		check(press(&dialog, "submit"), QStringLiteral("saved"),
 		    "a forward rule saves unchanged through the dialog");
 	}
+	/* The protocols a rule excludes are ticked, and one written by number
+	 * has no box and is kept as read. */
+	{
+		ncfg_firewall_rule_dialog dialog(&connection, loaded, QStringLiteral("output"), 2);
+		auto *tcp = dialog.findChild<QCheckBox *>(QStringLiteral("firewall_not_protocols_tcp"));
+		auto *udp = dialog.findChild<QCheckBox *>(QStringLiteral("firewall_not_protocols_udp"));
+		auto *gre = dialog.findChild<QCheckBox *>(QStringLiteral("firewall_not_protocols_gre"));
+		check(tcp && udp && gre && tcp->isChecked() && udp->isChecked() && !gre->isChecked()
+		          ? QStringLiteral("ticked") : QStringLiteral("<not ticked>"),
+		    QStringLiteral("ticked"), "a rule's excluded protocols are ticked, not typed");
+		check(press(&dialog, "submit"), QStringLiteral("saved"),
+		    "  and the rule saves unchanged, 89 kept");
+	}
 	ncfg_firewall_settings again;
 	check(connection.firewall(&again, &error) ? dump(again) : error, before,
 	    "  and netcfgd compiles back the firewall it had, whole");
