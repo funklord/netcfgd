@@ -682,6 +682,30 @@
 #	}
 #}
 
+# CHAINS OF THE FIREWALL'S OWN (10.1011): `chain "NAME"` holds rules that
+# several places share, and `jump "RULE" { ...; chain = "NAME" }` sends what
+# the rule matches through them -- back here at their end -- where `goto`
+# does not come back. They have no policy and no slots; their rules must be
+# ones every chain that reaches them allows, and the jumps may not loop.
+
+#firewall {
+#	input {
+#		policy = "drop"
+#		jump "ssh" { protocol = "tcp"; port = 22; chain = "guard" }
+#	}
+#	forward {
+#		policy = "drop"
+#		jump "ssh" { protocol = "tcp"; port = 22; chain = "guard" }
+#	}
+#	output {
+#		policy = "accept"
+#	}
+#	chain "guard" {
+#		drop "flood" { state = ["new"]; over = "8/15m" }
+#		accept "rest" { }
+#	}
+#}
+
 # PRESETS: named sets of firewall rules, kept once and used by name (0341). A
 # preset holds chains of rules in the firewall's own grammar and nothing else
 # -- no policy, which is the host's answer, and no slot. A firewall uses one

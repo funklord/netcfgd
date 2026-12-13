@@ -1202,6 +1202,88 @@ check "and is converged" "$(cat "$work/plan")" "nothing to do"
 check "and ncfg status says it counts" \
 	"$(grep -c 'slot printers: counts what it holds' "$work/status" || true)" "2"
 
+# Chains of the firewall's own (10.1011), proved by connections over
+# loopback: a listener on 7777, dialled from 127.0.0.1 and from 127.0.0.2.
+# `guard` drops the second only; a rule after the jump drops the port
+# outright, which `jump` comes back to and `goto` never does.
+cat > "$work/listen.py" <<'PY'
+import socket, sys
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 7777)); s.listen(8)
+s.settimeout(int(sys.argv[1]))
+try:
+    while True:
+        c, _ = s.accept(); c.close()
+except OSError:
+    pass
+PY
+dial_from() { # $1 the source address: "through" or "dropped"
+	timeout 5 python3 -c '
+import socket, sys
+s = socket.socket(); s.settimeout(2)
+s.bind((sys.argv[1], 0))
+try:
+    s.connect(("127.0.0.1", 7777)); print("through")
+except OSError:
+    print("dropped")
+' "$1" 2>/dev/null || echo dropped
+}
+own_chains() { # $1 jump or goto
+	cat > "$work/etc/netcfgd.conf" <<CONF
+firewall {
+	input {
+		policy = "accept"
+		$1 "to-guard" { protocol = "tcp"; port = 7777; chain = "guard" }
+		drop "after" { protocol = "tcp"; port = 7777 }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
+	chain "guard" {
+		drop "second" { protocol = "tcp"; from = ["127.0.0.2"] }
+		jump "deeper" { protocol = "tcp"; chain = "inner" }
+	}
+	chain "inner" {
+		continue "mark" { set_mark = "0x5" }
+	}
+	chain "spare" { }
+}
+CONF
+}
+timeout 60 python3 "$work/listen.py" 50 > /dev/null 2>&1 &
+listener=$!
+own_chains goto
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "chains of the firewall's own are applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
+nft list ruleset > "$work/listed" 2>&1 || true
+has "a goto as nft writes it" 'tcp dport 7777 counter goto chain-guard comment "name=to-guard'
+has "a jump from one chain of the firewall's to another" 'meta l4proto tcp counter jump chain-inner comment "name=deeper'
+has "and the chain it goes to" 'chain chain-inner {'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with them" "$(cat "$work/plan")" "nothing to do"
+check "goto: what guard passes is decided by the chain's policy, not the rule after" \
+	"$(dial_from 127.0.0.1)" "through"
+check "  and what guard drops is dropped" "$(dial_from 127.0.0.2)" "dropped"
+own_chains jump
+"$ncfg" apply > "$work/apply" 2>&1 || true
+check "jump: what guard passes comes back, and the rule after drops it" \
+	"$(dial_from 127.0.0.1)" "dropped"
+# Another chain under the same jump is planned back.
+handle=$(nft -a list chain inet netcfgd input | sed -n 's/.*jump chain-guard comment.*# handle \([0-9]*\).*/\1/p')
+comment=$(nft list chain inet netcfgd input | sed -n 's/.*jump chain-guard comment "\([^"]*\)".*/\1/p')
+nft replace rule inet netcfgd input handle "$handle" tcp dport 7777 counter jump chain-inner comment "\"$comment\""
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "another chain under the same jump is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+# A chain of the firewall's own that the kernel lost is planned back -- an
+# empty one, so no rule differs and only the chain's absence can say so.
+"$ncfg" apply > "$work/apply" 2>&1 || true
+nft delete chain inet netcfgd chain-spare
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "an empty chain the kernel lost is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan" || true)" "1"
+kill "$listener" 2>/dev/null || true
+wait "$listener" 2>/dev/null || true
+
 # Taking the firewall out of the document takes it out of the kernel.
 : > "$work/etc/netcfgd.conf"
 "$ncfg" apply > "$work/apply" 2>&1 || true

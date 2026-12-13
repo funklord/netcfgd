@@ -2838,7 +2838,11 @@ typedef enum {
 	/* A slot's only (10.933): its members counted and no verdict, so the
 	 * packet goes on -- a set other rules name, `@slot:NAME`. No rule takes
 	 * it: a rule with no verdict would only count. */
-	NCFG_FIREWALL_NONE
+	NCFG_FIREWALL_NONE,
+	/* Into a chain of the firewall's own (10.1011), named by the rule's
+	 * `jump`: back here at its end, or, for `goto`, to what called this one. */
+	NCFG_FIREWALL_JUMP,
+	NCFG_FIREWALL_GOTO
 } ncfg_firewall_action_t;
 
 /* A chain's policy, which is what happens to a packet no rule matched. Only
@@ -3103,6 +3107,9 @@ typedef struct {
 	 * what the kernel's `meta priority` is set to, and what htb reads. */
 	char         *set_class;
 	int64_t       class_id;
+	/* The chain of the firewall's own a `jump` or `goto` goes to (10.1011),
+	 * NULL for any other action. */
+	char         *jump;
 	/* What it matches of the same (0346): marks as `set_mark` keeps them,
 	 * DSCP as a number. Each omitted where unset. */
 	char         *mark;
@@ -3213,6 +3220,9 @@ void ncfg_firewall_duration_text(int64_t seconds, char *out, size_t out_size);
 int ncfg_firewall_slot_name_valid(const char *name);
 
 typedef struct {
+	/* A chain of the firewall's own (10.1011): its name, NULL for the base
+	 * chains, which have a hook and a policy instead. */
+	char                 *name;
 	int                   policy; /* ncfg_firewall_policy_t */
 	ncfg_firewall_rule_t *rules;  /* in the document's order, never sorted */
 	size_t                rule_count;
@@ -3249,6 +3259,10 @@ typedef struct {
 	 * Omitted when empty, so a firewall with none is the document it was. */
 	char                **presets;
 	size_t                preset_count;
+	/* The firewall's own chains (10.1011), sorted by name, reached only by
+	 * a rule's `jump` or `goto`; omitted when empty. */
+	ncfg_firewall_chain_t *chains;
+	size_t                 chain_count;
 } ncfg_firewall_t;
 
 /*
@@ -3352,8 +3366,11 @@ void ncfg_firewall_free(ncfg_firewall_t *firewall);
 /* Every chain a firewall may have, in one fixed order -- input, forward,
  * output, prerouting, postrouting -- by index below
  * NCFG_FIREWALL_CHAIN_COUNT: the chain, NULL where this firewall has none,
- * and its name in the language (0346). */
+ * and its name in the language (0346). Past it, to
+ * `ncfg_firewall_chain_total`, the firewall's own chains (10.1011), whose
+ * name is their own. */
 #define NCFG_FIREWALL_CHAIN_COUNT 5u
+size_t                       ncfg_firewall_chain_total(const ncfg_firewall_t *firewall);
 ncfg_firewall_chain_t       *ncfg_firewall_chain_of(ncfg_firewall_t *firewall, size_t index);
 const ncfg_firewall_chain_t *ncfg_firewall_chain_at(const ncfg_firewall_t *firewall,
     size_t index);

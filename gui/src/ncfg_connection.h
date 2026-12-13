@@ -429,6 +429,7 @@ struct ncfg_firewall_rule_row {
 	QString     set_mark;
 	QString     set_ct_mark;
 	QString     set_class; /* `DEVICE:CLASS`, 10.1008 */
+	QString     jump;      /* where a jump or goto goes, 10.1011 */
 	bool        restore_mark = false;
 	bool        save_mark = false;
 	int         set_dscp = -1;
@@ -467,6 +468,12 @@ struct ncfg_firewall_settings {
 	/* The presets used (0341). Their rules are in the chains, named
 	 * `PRESET/RULE`, and are written by the preset, not by a Save here. */
 	QStringList             presets;
+	/* The firewall's own chains (10.1011), by name: rules, no policy. */
+	struct own_chain {
+		QString                 name;
+		ncfg_firewall_chain_row chain;
+	};
+	QList<own_chain>        own_chains;
 };
 
 /* One host list (10.591): its name and its members, as written. */

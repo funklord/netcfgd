@@ -1285,6 +1285,11 @@ static const char *firewall_action_word(int action)
 		return "drop";
 	case NCFG_FIREWALL_REJECT:
 		return "reject";
+	/* Into a chain of the firewall's own (10.1011). */
+	case NCFG_FIREWALL_JUMP:
+		return "jump";
+	case NCFG_FIREWALL_GOTO:
+		return "goto";
 	default:
 		/* `value.h`'s convention: no plausible word for a value that is not
 		 * one. A rule this build cannot name is refused by the caller rather
@@ -1515,9 +1520,21 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 			return;
 		}
 	}
+	/* A jump names its chain, and only a jump names one (10.1011). */
+	if ((rule->action == NCFG_FIREWALL_JUMP || rule->action == NCFG_FIREWALL_GOTO) !=
+	        (rule->jump != NULL) ||
+	    (rule->jump && !ncfg_firewall_slot_name_valid(rule->jump))) {
+		ncfg_render_refuse(missing, "firewall", chain,
+		    "rule `%s` jumps to a chain the language does not write",
+		    rule->name ? rule->name : "(unnamed)");
+		return;
+	}
 	ncfg_buf_addf(body, "\t\t%s ", action);
 	ncfg_render_quote(body, rule->name);
 	ncfg_buf_add_text(body, " {\n");
+	if (rule->jump) {
+		ncfg_buf_addf(body, "\t\t\tchain = \"%s\"\n", rule->jump);
+	}
 	/* `any` is the default and is left out, which keeps a rule that matches
 	 * every protocol as short as it reads. */
 	if (rule->protocol == NCFG_FIREWALL_PROTO_NUMBER) {
@@ -1778,12 +1795,25 @@ static void render_firewall_chain(const ncfg_firewall_chain_t *chain, const char
 {
 	size_t at;
 
-	/* **The policy is always written**, where most keys here are written only
-	 * when they are not the default: a chain with no policy is refused by the
-	 * lowerer, so a rendered chain that omitted it would be a file this
-	 * program wrote and would then refuse to read. */
-	ncfg_buf_addf(body, "\t%s {\n\t\tpolicy = \"%s\"\n", name,
-	    chain->policy == NCFG_FIREWALL_POLICY_DROP ? "drop" : "accept");
+	/* **A chain of the firewall's own** (10.1011): its name, no policy and
+	 * no slots, which it cannot have. */
+	if (chain->name) {
+		if (!ncfg_firewall_slot_name_valid(chain->name) || strlen(chain->name) > 32u ||
+		    chain->slot_count != 0) {
+			ncfg_render_refuse(missing, "firewall", chain->name,
+			    "a chain the language does not write");
+			return;
+		}
+		ncfg_buf_addf(body, "\tchain \"%s\" {\n", chain->name);
+	} else {
+		/* **The policy is always written**, where most keys here are
+		 * written only when they are not the default: a chain with no
+		 * policy is refused by the lowerer, so a rendered chain that
+		 * omitted it would be a file this program wrote and would then
+		 * refuse to read. */
+		ncfg_buf_addf(body, "\t%s {\n\t\tpolicy = \"%s\"\n", name,
+		    chain->policy == NCFG_FIREWALL_POLICY_DROP ? "drop" : "accept");
+	}
 	/* The slots first, since they are evaluated first (0340). */
 	for (at = 0; at < chain->slot_count; at++) {
 		const ncfg_firewall_slot_t *slot = &chain->slots[at];
@@ -1905,6 +1935,33 @@ static void render_firewall(const ncfg_document_t *document, ncfg_buf_t *text,
 		return;
 	}
 	render_presets(document->firewall, text, missing);
+	/* A jump to a chain the firewall does not have is a file the compiler
+	 * would refuse (10.1011). */
+	{
+		size_t c;
+		size_t r;
+		size_t u;
+
+		for (c = 0; c < ncfg_firewall_chain_total(document->firewall); c++) {
+			const ncfg_firewall_chain_t *chain = ncfg_firewall_chain_at(document->firewall, c);
+
+			for (r = 0; chain && r < chain->rule_count; r++) {
+				int known = 0;
+
+				for (u = 0; chain->rules[r].jump && u < document->firewall->chain_count; u++) {
+					known = known || (document->firewall->chains[u].name &&
+					    strcmp(document->firewall->chains[u].name, chain->rules[r].jump) == 0);
+				}
+				if (chain->rules[r].jump && !known) {
+					ncfg_render_refuse(missing, "firewall", chain->name ? chain->name
+					    : ncfg_firewall_chain_word(c), "rule `%s` jumps to `%s`, which is no "
+					    "chain of the firewall's", chain->rules[r].name ? chain->rules[r].name
+					    : "(unnamed)", chain->rules[r].jump);
+					return;
+				}
+			}
+		}
+	}
 	ncfg_buf_init(&body, 0);
 	if (document->firewall->preset_count) {
 		ncfg_render_list_t list;
@@ -1926,6 +1983,15 @@ static void render_firewall(const ncfg_document_t *document, ncfg_buf_t *text,
 	}
 	if (document->firewall->postrouting) {
 		render_firewall_chain(document->firewall->postrouting, "postrouting", &body, missing);
+	}
+	/* The firewall's own chains (10.1011), by name. */
+	{
+		size_t at;
+
+		for (at = 0; at < document->firewall->chain_count; at++) {
+			render_firewall_chain(&document->firewall->chains[at],
+			    document->firewall->chains[at].name, &body, missing);
+		}
 	}
 	ncfg_buf_add_text(text, "\nfirewall {\n");
 	ncfg_buf_add_text(text, ncfg_buf_text(&body));

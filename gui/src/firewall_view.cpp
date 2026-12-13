@@ -97,6 +97,9 @@ QString matches(const ncfg_firewall_rule_row &rule)
 	if (!rule.set_class.isEmpty()) {
 		parts << QStringLiteral("class %1").arg(rule.set_class);
 	}
+	if (!rule.jump.isEmpty()) {
+		parts << QStringLiteral("to chain %1").arg(rule.jump);
+	}
 	if (rule.save_mark) {
 		parts << QStringLiteral("save mark");
 	}
@@ -328,6 +331,24 @@ void ncfg_firewall_view::refresh()
 			rows << QStringList { QString::fromLatin1(one.name), rule.name, rule.action,
 				matches(rule), matched };
 			places << qMakePair(QString::fromLatin1(one.name), i);
+		}
+	}
+	/* The firewall's own chains (10.1011), after the base chains, as the
+	 * kernel holds them. */
+	for (const auto &own : settings.own_chains) {
+		for (int i = 0; i < own.chain.rules.size(); i++) {
+			const ncfg_firewall_rule_row &rule = own.chain.rules.at(i);
+			const QString key = QStringLiteral("%1/%2").arg(own.name, rule.name);
+			QString matched;
+			if (counts.contains(key)) {
+				matched = ncfg_counted(static_cast<qsizetype>(counts.value(key).packets),
+				    "packet", "packets");
+			} else if (counted) {
+				matched = QStringLiteral("not counted yet");
+			}
+			rows << QStringList { QStringLiteral("chain %1").arg(own.name), rule.name,
+				rule.action, matches(rule), matched };
+			places << qMakePair(own.name, i);
 		}
 	}
 	table->show_rows(rows);

@@ -1484,6 +1484,8 @@ static void the_undo_copy_restores_what_it_read(void)
 	char                    *groups[] = { (char *)"65534" };
 	ncfg_firewall_rule_t     mangle[4];
 	ncfg_firewall_chain_t    pre;
+	ncfg_firewall_rule_t     own[3];
+	ncfg_firewall_chain_t    guard;
 	ncfg_firewall_chain_t    post;
 	char                    *ack_rst[] = { (char *)"rst", (char *)"ack" };
 	int64_t                  types[] = { 5 };
@@ -1599,9 +1601,31 @@ static void the_undo_copy_restores_what_it_read(void)
 	post.rule_count = 1u;
 	firewall.prerouting = &pre;
 	firewall.postrouting = &post;
+	/* A chain of the firewall's own, reached by a jump and a goto (10.1011). */
+	memset(own, 0, sizeof(own));
+	own[0].name = (char *)"to-guard";
+	own[0].action = NCFG_FIREWALL_JUMP;
+	own[0].protocol = NCFG_FIREWALL_PROTO_TCP;
+	own[0].jump = (char *)"guard";
+	own[1].name = (char *)"away";
+	own[1].action = NCFG_FIREWALL_GOTO;
+	own[1].jump = (char *)"guard";
+	own[2].name = (char *)"flood";
+	own[2].action = NCFG_FIREWALL_DROP;
+	firewall.forward.policy = NCFG_FIREWALL_POLICY_ACCEPT;
+	firewall.forward.rules = own;
+	firewall.forward.rule_count = 2u;
+	memset(&guard, 0, sizeof(guard));
+	guard.name = (char *)"guard";
+	guard.rules = &own[2];
+	guard.rule_count = 1u;
+	firewall.chains = &guard;
+	firewall.chain_count = 1u;
 	if (!observed || !(observed->input = strdup("drop")) ||
 	    !(observed->forward = strdup("accept")) || !(observed->output = strdup("accept")) ||
-	    !(observed->prerouting = strdup("accept")) || !(observed->postrouting = strdup("drop"))) {
+	    !(observed->prerouting = strdup("accept")) || !(observed->postrouting = strdup("drop")) ||
+	    !(observed->chains = calloc(1u, sizeof(*observed->chains))) ||
+	    !(observed->chains[0] = strdup("guard")) || !(observed->chain_count = 1u)) {
 		check(0, "the undo copy: memory");
 		ncfg_observed_firewall_free(observed);
 		return;

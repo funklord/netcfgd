@@ -210,6 +210,14 @@ static int compare_port_forward(const void *left, const void *right)
 	    ((const ncfg_port_forward_t *)right)->name);
 }
 
+static int compare_firewall_chain(const void *left, const void *right)
+{
+	const char *a = ((const ncfg_firewall_chain_t *)left)->name;
+	const char *b = ((const ncfg_firewall_chain_t *)right)->name;
+
+	return strcmp(a ? a : "", b ? b : "");
+}
+
 static int compare_host_list(const void *left, const void *right)
 {
 	return compare_text(((const ncfg_host_list_t *)left)->name,
@@ -492,7 +500,11 @@ void ncfg_document_canonicalize(ncfg_document_t *document)
 	if (document->firewall) {
 		size_t c;
 
-		for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		/* The firewall's own chains are a set by name (10.1011); what is
+		 * in each is a policy and keeps its order. */
+		stable_sort(document->firewall->chains, document->firewall->chain_count,
+		    sizeof(*document->firewall->chains), compare_firewall_chain);
+		for (c = 0; c < ncfg_firewall_chain_total(document->firewall); c++) {
 			ncfg_firewall_chain_t *chain = ncfg_firewall_chain_of(document->firewall, c);
 			size_t                 r;
 
@@ -830,8 +842,9 @@ static int check_slots(const ncfg_firewall_t *firewall, char *err, size_t err_si
 			}
 		}
 	}
-	/* Every chain's rules, the two of 0346 where present. */
-	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+	/* Every chain's rules, the two of 0346 where present and the firewall's
+	 * own (10.1011). */
+	for (c = 0; c < ncfg_firewall_chain_total(firewall); c++) {
 		const ncfg_firewall_chain_t *chain = ncfg_firewall_chain_at(firewall, c);
 
 		for (s = 0; chain && s < chain->rule_count; s++) {

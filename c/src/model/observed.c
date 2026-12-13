@@ -1507,6 +1507,8 @@ static const ncfg_field_t observed_firewall_rule_fields[] = {
 	    .offset = offsetof(ncfg_observed_firewall_rule_t, set_mark) },
 	{ .name = "class_id", .kind = NCFG_F_INT, .flags = NCFG_FF_OMIT_ZERO, R_U32,
 	    .offset = offsetof(ncfg_observed_firewall_rule_t, class_id) },
+	{ .name = "jump", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, jump) },
 	{ .name = "set_ct_mark", .kind = NCFG_F_STR,
 	    .offset = offsetof(ncfg_observed_firewall_rule_t, set_ct_mark) },
 	{ .name = "restore_mark", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
@@ -1569,7 +1571,11 @@ static const ncfg_field_t observed_firewall_fields[] = {
 	    .type = &observed_firewall_slot_type,
 	    .element_size = sizeof(ncfg_observed_firewall_slot_t),
 	    .offset = offsetof(ncfg_observed_firewall_t, slots),
-	    .count_offset = offsetof(ncfg_observed_firewall_t, slot_count) }
+	    .count_offset = offsetof(ncfg_observed_firewall_t, slot_count) },
+	/* 10.1011, omitted where none. */
+	{ .name = "chains", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_firewall_t, chains),
+	    .count_offset = offsetof(ncfg_observed_firewall_t, chain_count) }
 };
 static const ncfg_type_t observed_firewall_type =
     TYPE("observed firewall", observed_firewall_fields);

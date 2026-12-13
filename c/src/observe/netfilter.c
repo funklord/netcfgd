@@ -413,6 +413,7 @@ int ncfg_observe_firewall_rule(const ncfg_nft_kernel_rule_t *one,
 	if ((one->mark[0] && !(out->mark = observe_dup(one->mark))) ||
 	    (one->ct_mark[0] && !(out->ct_mark = observe_dup(one->ct_mark))) ||
 	    (one->set_mark[0] && !(out->set_mark = observe_dup(one->set_mark))) ||
+	    (one->jump[0] && !(out->jump = observe_dup(one->jump))) ||
 	    (one->set_ct_mark[0] && !(out->set_ct_mark = observe_dup(one->set_ct_mark)))) {
 		return 0;
 	}
@@ -578,6 +579,20 @@ static int read_firewall(const ncfg_observe_kernel_t *kernel, const ncfg_netlink
 		ncfg_nft_chain_t chain;
 		char           **slot = NULL;
 
+		/* A chain of the firewall's own (10.1011): no hook, in netcfgd's
+		 * table, under the prefix. Kept by name; its rules are read after
+		 * the base chains'. */
+		if (ncfg_nft_chain_read(reply->items[at].bytes, reply->items[at].length, &chain, NULL,
+		        0) && !chain.has_hook && strcmp(chain.table, NCFG_NFT_TABLE) == 0 &&
+		    ncfg_nft_user_chain(chain.name)) {
+			if (!observe_list_add(&found->chains, &found->chain_count,
+			        ncfg_nft_user_chain(chain.name))) {
+				ncfg_observed_firewall_free(found);
+				ncfg_error_set(err, err_size, "out of memory recording the firewall");
+				return 0;
+			}
+			continue;
+		}
 		/* netcfgd's own output chain is a `route` one where a rule there sets
 		 * a mark (0346); every other chain read here is a filter. */
 		if (!ncfg_nft_chain_read(reply->items[at].bytes, reply->items[at].length, &chain, NULL,
@@ -675,10 +690,21 @@ static int read_firewall(const ncfg_observe_kernel_t *kernel, const ncfg_netlink
 	}
 
 	reply = rule_dump;
+	/* The firewall's own chains in the builder's order, by name (10.1011). */
+	observe_list_sort(found->chains, found->chain_count);
 	/* Chain order, then the kernel's: the dump's order is per chain, so the
 	 * rules are taken a chain at a time. */
-	/* Every kernel chain of the firewall's, in the builder's order (0346). */
-	for (c = 0; c < NCFG_NFT_FILTER_CHAIN_COUNT; c++) {
+	/* Every kernel chain of the firewall's, in the builder's order (0346),
+	 * then the firewall's own (10.1011). */
+	for (c = 0; c < NCFG_NFT_FILTER_CHAIN_COUNT + found->chain_count; c++) {
+		char kernel_chain[NCFG_NFT_NAME_MAX];
+
+		if (c < NCFG_NFT_FILTER_CHAIN_COUNT) {
+			(void)snprintf(kernel_chain, sizeof(kernel_chain), "%s", ncfg_nft_filter_chain(c));
+		} else {
+			(void)snprintf(kernel_chain, sizeof(kernel_chain), "%s%s",
+			    NCFG_NFT_CHAIN_USER_PREFIX, found->chains[c - NCFG_NFT_FILTER_CHAIN_COUNT]);
+		}
 		for (at = 0; at < reply->count; at++) {
 			ncfg_nft_kernel_rule_t         one;
 			ncfg_observed_firewall_rule_t *slot;
@@ -688,7 +714,7 @@ static int read_firewall(const ncfg_observe_kernel_t *kernel, const ncfg_netlink
 			/* A slot's rule (0340) is read as one, in its chain's pass. */
 			if (ncfg_nft_rule_slot(reply->items[at].bytes, reply->items[at].length,
 			        &opened)) {
-				if (strcmp(opened.chain, ncfg_nft_filter_chain(c)) == 0 &&
+				if (strcmp(opened.chain, kernel_chain) == 0 &&
 				    !observed_slot_add(found, &opened)) {
 					ncfg_observed_firewall_free(found);
 					ncfg_error_set(err, err_size, "out of memory recording the firewall");
@@ -709,7 +735,7 @@ static int read_firewall(const ncfg_observe_kernel_t *kernel, const ncfg_netlink
 				}
 				continue;
 			}
-			if (strcmp(one.chain, ncfg_nft_filter_chain(c)) != 0) {
+			if (strcmp(one.chain, kernel_chain) != 0) {
 				continue;
 			}
 			if (found->rule_count >= ceiling_of(kernel)) {

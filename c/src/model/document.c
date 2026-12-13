@@ -2920,7 +2920,8 @@ static const ncfg_type_t globals_type = TYPE("globals block", globals_fields);
  * ------------------------------------------------------------------------ */
 
 /* `continue` is NCFG_FIREWALL_NONE on a rule (0346): it sets and goes on. */
-static const char *const firewall_action_words[] = { "accept", "drop", "reject", "continue" };
+static const char *const firewall_action_words[] = { "accept", "drop", "reject", "continue",
+	"jump", "goto" };
 static const ncfg_enum_t firewall_action_set = WORD_SET("firewall action", firewall_action_words);
 /* A slot's, which may also be `none` (10.933), in the enum's order. */
 static const char *const firewall_slot_action_words[] = { "accept", "drop", "reject", "none" };
@@ -3077,6 +3078,9 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	/* 10.1008: the class as written, and its handle. */
 	{ .name = "set_class", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_firewall_rule_t, set_class) },
+	/* 10.1011: the chain a `jump` or `goto` goes to. */
+	{ .name = "jump", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_rule_t, jump) },
 	{ .name = "class_id", .kind = NCFG_F_INT, .flags = NCFG_FF_OMIT_ZERO, R_U32,
 	    .offset = offsetof(ncfg_firewall_rule_t, class_id) },
 	{ .name = "set_ct_mark", .kind = NCFG_F_STR,
@@ -3148,6 +3152,19 @@ static const ncfg_field_t firewall_chain_fields[] = {
 };
 static const ncfg_type_t firewall_chain_type = TYPE("firewall chain", firewall_chain_fields);
 
+/* A chain of the firewall's own (10.1011): a name and rules, no hook, no
+ * policy and no slots. */
+static const ncfg_field_t firewall_user_chain_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_firewall_chain_t, name) },
+	{ .name = "rules", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &firewall_rule_type, .element_size = sizeof(ncfg_firewall_rule_t),
+	    .offset = offsetof(ncfg_firewall_chain_t, rules),
+	    .count_offset = offsetof(ncfg_firewall_chain_t, rule_count) }
+};
+static const ncfg_type_t firewall_user_chain_type = TYPE("firewall chain",
+    firewall_user_chain_fields);
+
 static const ncfg_field_t firewall_fields[] = {
 	{ .name = "input", .kind = NCFG_F_STRUCT, .type = &firewall_chain_type,
 	    .offset = offsetof(ncfg_firewall_t, input) },
@@ -3164,7 +3181,12 @@ static const ncfg_field_t firewall_fields[] = {
 	    .offset = offsetof(ncfg_firewall_t, postrouting) },
 	{ .name = "presets", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_firewall_t, presets),
-	    .count_offset = offsetof(ncfg_firewall_t, preset_count) }
+	    .count_offset = offsetof(ncfg_firewall_t, preset_count) },
+	/* 10.1011, omitted where none. */
+	{ .name = "chains", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &firewall_user_chain_type, .element_size = sizeof(ncfg_firewall_chain_t),
+	    .offset = offsetof(ncfg_firewall_t, chains),
+	    .count_offset = offsetof(ncfg_firewall_t, chain_count) }
 };
 static const ncfg_type_t firewall_type = TYPE("firewall", firewall_fields);
 
@@ -3482,8 +3504,14 @@ ncfg_firewall_chain_t *ncfg_firewall_chain_of(ncfg_firewall_t *firewall, size_t 
 	case 4:
 		return firewall->postrouting;
 	default:
-		return NULL;
+		return index - NCFG_FIREWALL_CHAIN_COUNT < firewall->chain_count
+		    ? &firewall->chains[index - NCFG_FIREWALL_CHAIN_COUNT] : NULL;
 	}
+}
+
+size_t ncfg_firewall_chain_total(const ncfg_firewall_t *firewall)
+{
+	return firewall ? NCFG_FIREWALL_CHAIN_COUNT + firewall->chain_count : 0u;
 }
 
 const ncfg_firewall_chain_t *ncfg_firewall_chain_at(const ncfg_firewall_t *firewall,

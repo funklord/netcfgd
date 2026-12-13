@@ -5594,6 +5594,58 @@ static void over_rate_cases(void)
 	ncfg_document_free(document);
 }
 
+/* Chains of the firewall's own, reached by jump and goto (10.1011). */
+static void user_chain_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tjump \"ssh\" { protocol = \"tcp\"; port = 22; chain = \"guard\" }\n\t}\n"
+	    "\tforward {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tgoto \"lan\" { interface = \"lan0\"; chain = \"lan\" }\n\t}\n"
+	    "\tchain \"guard\" {\n\t\tdrop \"flood\" { over = \"8/15m\" }\n"
+	    "\t\tjump \"more\" { chain = \"lan\" }\n\t\taccept \"rest\" { }\n\t}\n"
+	    "\tchain \"lan\" {\n\t\taccept \"web\" { protocol = \"tcp\"; port = 443 }\n\t}\n}\n",
+	    "chains of the firewall's own compile, and render back");
+	check(document && document->firewall && document->firewall->chain_count == 2u &&
+	        strcmp(document->firewall->chains[0].name, "guard") == 0 &&
+	        document->firewall->chains[0].rule_count == 3u &&
+	        document->firewall->input.rules[0].action == NCFG_FIREWALL_JUMP &&
+	        strcmp(document->firewall->input.rules[0].jump, "guard") == 0 &&
+	        document->firewall->forward.rules[0].action == NCFG_FIREWALL_GOTO,
+	    "  sorted by name, each jump naming where it goes");
+	ncfg_document_free(document);
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tjump \"x\" { protocol = \"tcp\" }\n\t}\n}\n",
+	    "needs the `chain` it goes to", "a jump with no chain is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\taccept \"x\" { chain = \"guard\" }\n\t}\n\tchain \"guard\" { }\n}\n",
+	    "only a `jump` or `goto`", "a chain named by an accept is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tjump \"x\" { chain = \"nowhere\" }\n\t}\n}\n",
+	    "not a `chain` of", "a jump to a chain nobody wrote is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tjump \"x\" { chain = \"a\" }\n\t}\n"
+	    "\tchain \"a\" { jump \"y\" { chain = \"b\" } }\n"
+	    "\tchain \"b\" { goto \"z\" { chain = \"a\" } }\n}\n",
+	    "reached again by its own jumps", "chains jumping round a loop are refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tjump \"x\" { chain = \"out\" }\n\t}\n"
+	    "\tchain \"out\" { drop \"y\" { out_interface = \"wan0\" } }\n}\n",
+	    "reached from input", "a chain reached from a hook it does not fit is refused");
+	document = compiles("firewall {\n\tforward {\n\t\tpolicy = \"drop\"\n"
+	    "\t\tjump \"x\" { chain = \"out\" }\n\t}\n"
+	    "\tchain \"out\" { drop \"y\" { out_interface = \"wan0\" } }\n}\n",
+	    "the same chain reached from forward compiles");
+	ncfg_document_free(document);
+	refuses("firewall {\n\tchain \"input\" { }\n}\n", "not a base chain's",
+	    "a chain named as a base chain is refused");
+	refuses("firewall {\n\tchain \"a\" { policy = \"drop\" }\n}\n", "has no policy",
+	    "a policy on a chain of the firewall's own is refused");
+	refuses("firewall {\n\tchain \"a\" { continue \"x\" { notrack = true } }\n}\n",
+	    "which a jump does not reach", "notrack in a chain of the firewall's own is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5657,6 +5709,7 @@ int main(void)
 	nat_address_cases();
 	htb_cases();
 	over_rate_cases();
+	user_chain_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

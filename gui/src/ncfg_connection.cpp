@@ -1954,6 +1954,7 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.dscp = (int)entry.dscp;
 		rule.set_mark = from_c(entry.set_mark);
 		rule.set_class = from_c(entry.set_class);
+		rule.jump = from_c(entry.jump);
 		rule.set_ct_mark = from_c(entry.set_ct_mark);
 		rule.restore_mark = entry.restore_mark != 0;
 		rule.save_mark = entry.save_mark != 0;
@@ -1998,6 +1999,12 @@ bool ncfg_connection::firewall(ncfg_firewall_settings *out, QString *error)
 	}
 	if (out->has_postrouting) {
 		out->postrouting = firewall_chain(found.postrouting);
+	}
+	for (size_t i = 0; i < found.chain_count; i++) {
+		ncfg_firewall_settings::own_chain one;
+		one.name = from_c(found.chains[i].name);
+		one.chain = firewall_chain(found.chains[i].chain);
+		out->own_chains << one;
 	}
 	ncfg_firewall_config_free(&found);
 	return true;
@@ -2114,6 +2121,9 @@ bool ncfg_connection::firewall_counts(QHash<QString, ncfg_firewall_count_row> *o
 			chain = QStringLiteral("postrouting");
 		} else if (chain == QLatin1String("raw-output")) {
 			chain = QStringLiteral("output");
+		} else if (chain.startsWith(QLatin1String("chain-"))) {
+			/* A chain of the firewall's own, by its name (10.1011). */
+			chain = chain.mid(6);
 		}
 		out->insert(QStringLiteral("%1/%2").arg(chain, from_c(found.items[i].name)), row);
 	}

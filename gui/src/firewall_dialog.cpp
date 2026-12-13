@@ -24,7 +24,7 @@ const char *const chain_names[] = { "input", "forward", "output", "prerouting",
 	"postrouting" };
 
 /* 0294's vocabulary, the whole of it. */
-const char *const action_words[] = { "accept", "drop", "reject", "continue" };
+const char *const action_words[] = { "accept", "drop", "reject", "continue", "jump", "goto" };
 const char *const protocol_words[] = { "any", "tcp", "udp", "sctp", "dccp", "udplite",
 	"icmp", "icmpv6", "igmp", "gre", "esp", "ah", "ipip", "sit", "ospf", "pim", "vrrp", "l2tp" };
 
@@ -57,6 +57,10 @@ bool safe_value(const QString &text)
 void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 {
 	body << QStringLiteral("\t\t%1 %2 {").arg(rule.action, quoted(rule.name));
+	/* Where a jump or goto goes (10.1011). */
+	if (!rule.jump.isEmpty()) {
+		body << QStringLiteral("\t\t\tchain = %1").arg(quoted(rule.jump));
+	}
 	/* `any` is the default and the renderer leaves it out too. */
 	if (!rule.protocol.isEmpty() && rule.protocol != QLatin1String("any")) {
 		bool number = false;
@@ -248,6 +252,13 @@ ncfg_firewall_chain_row *ncfg_firewall_chain(ncfg_firewall_settings *settings,
 		settings->has_postrouting = true;
 		return &settings->postrouting;
 	}
+	/* A chain of the firewall's own (10.1011). Not made here: a pointer
+	 * into the list would not survive the next one being added. */
+	for (auto &own : settings->own_chains) {
+		if (own.name == name) {
+			return &own.chain;
+		}
+	}
 	return nullptr;
 }
 
@@ -300,6 +311,14 @@ QString ncfg_firewall_block(const ncfg_firewall_settings &settings)
 		}
 		body << QStringLiteral("\t}");
 	}
+	/* The firewall's own chains (10.1011): a name and rules, no policy. */
+	for (const auto &own : settings.own_chains) {
+		body << QStringLiteral("\tchain %1 {").arg(quoted(own.name));
+		for (const ncfg_firewall_rule_row &rule : own.chain.rules) {
+			write_rule(body, rule);
+		}
+		body << QStringLiteral("\t}");
+	}
 	body << QStringLiteral("}");
 	return body.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
@@ -333,7 +352,15 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    QStringLiteral("prerouting"));
 	chain->addItem(QStringLiteral("postrouting -- after routing, on the way out"),
 	    QStringLiteral("postrouting"));
+	/* The firewall's own chains (10.1011), and a new one by name. */
+	for (const auto &own : settings.own_chains) {
+		chain->addItem(QStringLiteral("chain %1 -- the firewall's own").arg(own.name), own.name);
+	}
 	form->addRow(QStringLiteral("chain"), chain);
+	new_chain = new QLineEdit(this);
+	new_chain->setObjectName(QStringLiteral("firewall_new_chain"));
+	new_chain->setPlaceholderText(QStringLiteral("guard -- or a new chain of the firewall's own"));
+	form->addRow(QString(), new_chain);
 
 	name = new QLineEdit(this);
 	name->setObjectName(QStringLiteral("firewall_name"));
@@ -347,8 +374,13 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	}
 	action->setToolTip(QStringLiteral(
 	    "reject answers the sender that the packet was refused; drop says nothing; continue "
-	    "sets what the rule sets and lets the packet go on."));
+	    "sets what the rule sets and lets the packet go on; jump sends it through a chain "
+	    "of the firewall's own and back, goto through one and not back."));
 	form->addRow(QStringLiteral("action"), action);
+	jump = new QLineEdit(this);
+	jump->setObjectName(QStringLiteral("firewall_jump"));
+	jump->setPlaceholderText(QStringLiteral("guard -- the chain a jump or goto goes to"));
+	form->addRow(QStringLiteral("to chain"), jump);
 
 	protocol = new QComboBox(this);
 	/* Editable, so any IP protocol may be typed by number (10.1004). */
@@ -660,6 +692,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		set_mark->setText(rule.set_mark);
 		set_ct_mark->setText(rule.set_ct_mark);
 		set_class->setText(rule.set_class);
+		jump->setText(rule.jump);
 		set_dscp->setText(rule.set_dscp >= 0 ? QString::number(rule.set_dscp) : QString());
 		restore_mark->setChecked(rule.restore_mark);
 		save_mark->setChecked(rule.save_mark);
@@ -725,7 +758,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              not_source_ports, tcp_flags, not_tcp_flags, limit,
 	                              limit_over, user, group, not_users, not_groups,
 	                              mark, ct_mark, dscp, set_mark, set_ct_mark, set_dscp,
-	                              set_class };
+	                              set_class, jump, new_chain };
 	for (const QLineEdit *value : values) {
 		if (!safe_value(value->text())) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash or a "
@@ -823,6 +856,20 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->set_mark = set_mark->text().trimmed();
 	rule->set_ct_mark = set_ct_mark->text().trimmed();
 	rule->set_class = set_class->text().trimmed();
+	/* Where a jump or goto goes, and only those (10.1011). */
+	rule->jump = jump->text().trimmed();
+	{
+		static const QRegularExpression word(QStringLiteral("^[A-Za-z][A-Za-z0-9_-]{0,31}$"));
+		const bool jumps = rule->action == QLatin1String("jump") ||
+		                   rule->action == QLatin1String("goto");
+
+		if (jumps != !rule->jump.isEmpty() ||
+		    (!rule->jump.isEmpty() && !word.match(rule->jump).hasMatch())) {
+			note->setText(QStringLiteral("a jump or goto names the chain it goes to, and "
+			              "nothing else names one"));
+			return false;
+		}
+	}
 	rule->restore_mark = restore_mark->isChecked();
 	rule->save_mark = save_mark->isChecked();
 	rule->notrack = notrack->isChecked();
@@ -905,8 +952,24 @@ void ncfg_firewall_rule_dialog::submit()
 		return;
 	}
 
-	ncfg_firewall_settings   changed = settings;
-	const QString            target_name = chain->currentData().toString();
+	ncfg_firewall_settings changed = settings;
+	/* A new chain of the firewall's own, made before any pointer into the
+	 * list is taken (10.1011). */
+	const QString          target_name = new_chain->text().trimmed().isEmpty()
+	                                         ? chain->currentData().toString()
+	                                         : new_chain->text().trimmed();
+	if (!ncfg_firewall_chain(&changed, target_name)) {
+		static const QRegularExpression word(QStringLiteral("^[A-Za-z][A-Za-z0-9_-]{0,31}$"));
+
+		if (!word.match(target_name).hasMatch()) {
+			note->setText(QStringLiteral("a chain's name is a letter, then letters, digits, "
+			              "`-` and `_`, at most 32"));
+			return;
+		}
+		ncfg_firewall_settings::own_chain added;
+		added.name = target_name;
+		changed.own_chains << added;
+	}
 	ncfg_firewall_chain_row *source = ncfg_firewall_chain(&changed, original_chain);
 	ncfg_firewall_chain_row *target = ncfg_firewall_chain(&changed, target_name);
 	if (!source || !target) {

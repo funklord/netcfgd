@@ -132,6 +132,12 @@ static int action_of(const char *word)
 	if (word && strcmp(word, "none") == 0) {
 		return NCFG_FIREWALL_NONE;
 	}
+	if (word && strcmp(word, "jump") == 0) {
+		return NCFG_FIREWALL_JUMP;
+	}
+	if (word && strcmp(word, "goto") == 0) {
+		return NCFG_FIREWALL_GOTO;
+	}
 	return NCFG_FIREWALL_ACCEPT;
 }
 
@@ -247,6 +253,22 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			    ? NCFG_FIREWALL_POLICY_DROP : NCFG_FIREWALL_POLICY_ACCEPT;
 		}
 	}
+	/* The firewall's own chains as the kernel holds them (10.1011). */
+	if (observed->chain_count) {
+		firewall->chains = calloc(observed->chain_count, sizeof(*firewall->chains));
+		if (!firewall->chains) {
+			ncfg_firewall_free(firewall);
+			return NULL;
+		}
+		for (c = 0; c < observed->chain_count; c++) {
+			firewall->chain_count = c + 1u;
+			firewall->chains[c].name = strdup(observed->chains[c]);
+			if (!firewall->chains[c].name) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
+		}
+	}
 	for (at = 0; at < observed->rule_count; at++) {
 		const ncfg_observed_firewall_rule_t *one = &observed->rules[at];
 		ncfg_firewall_chain_t               *chain = NULL;
@@ -259,9 +281,15 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 		/* Each kernel chain into its language chain: a raw chain's rules are
 		 * their hook's (0346). */
 		{
-			const int index = ncfg_nft_document_chain(one->chain);
+			const int   index = ncfg_nft_document_chain(one->chain);
+			const char *own = ncfg_nft_user_chain(one->chain);
 
 			chain = index >= 0 ? ncfg_firewall_chain_of(firewall, (size_t)index) : NULL;
+			for (c = 0; !chain && own && c < firewall->chain_count; c++) {
+				if (strcmp(firewall->chains[c].name, own) == 0) {
+					chain = &firewall->chains[c];
+				}
+			}
 		}
 		if (!chain) {
 			continue;
@@ -360,6 +388,10 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->save_mark = one->save_mark;
 			rule->notrack = one->notrack;
 			rule->class_id = one->class_id;
+			if (one->jump && !rule->jump && !(rule->jump = strdup(one->jump))) {
+				ncfg_firewall_free(firewall);
+				return NULL;
+			}
 			if (one->set_dscp.has) {
 				rule->set_dscp = one->set_dscp;
 			}
@@ -583,15 +615,21 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 
 /* What the reason says about a firewall: each chain's policy and rule count. */
 static const char *describe_firewall(ncfg_plan_t *plan, const char *input, size_t in_rules,
-    const char *forward, size_t forward_rules, const char *output, size_t out_rules)
+    const char *forward, size_t forward_rules, const char *output, size_t out_rules,
+    const char *const *chains, size_t chain_count)
 {
 	ncfg_buf_t  buf;
 	const char *text;
+	size_t      at;
 
 	ncfg_buf_init(&buf, 0);
 	ncfg_buf_addf(&buf, "input %s, %zu rule(s); forward %s, %zu; output %s, %zu",
 	    input ? input : "absent", in_rules, forward ? forward : "absent", forward_rules,
 	    output ? output : "absent", out_rules);
+	/* The firewall's own chains, by name (10.1011). */
+	for (at = 0; chains && at < chain_count; at++) {
+		ncfg_buf_addf(&buf, "; chain %s", chains[at]);
+	}
 	text = ncfg_plan_intern(plan, ncfg_buf_text(&buf));
 	ncfg_buf_free(&buf);
 	return text ? text : "<firewall>";
@@ -1425,13 +1463,22 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 		const ncfg_firewall_t          *fw = desired->firewall;
 		const ncfg_observed_firewall_t *seen = builder->observed->firewall;
 
+		const char **names = fw && fw->chain_count ? calloc(fw->chain_count, sizeof(*names))
+		                                           : NULL;
+		size_t       named = 0;
+
+		for (named = 0; names && named < fw->chain_count; named++) {
+			names[named] = fw->chains[named].name;
+		}
 		reason = ncfg_plan_reason_differs(NULL, "firewall",
 		    fw ? describe_firewall(builder->plan, policy_word(fw->input.policy),
 		        fw->input.rule_count, policy_word(fw->forward.policy), fw->forward.rule_count,
-		        policy_word(fw->output.policy), fw->output.rule_count) : "<none>",
+		        policy_word(fw->output.policy), fw->output.rule_count, names, named) : "<none>",
 		    seen ? describe_firewall(builder->plan, seen->input, observed_in(seen, "input"),
 		        seen->forward, observed_in(seen, "forward"), seen->output,
-		        observed_in(seen, "output")) : "<none>");
+		        observed_in(seen, "output"), (const char *const *)seen->chains,
+		        seen->chain_count) : "<none>");
+		free(names);
 	}
 	(void)ncfg_builder_push(builder, &op, &reason, NULL, 0, &inverse);
 	/* `ncfg_plan_add` copies the list and the firewall into the plan, so these

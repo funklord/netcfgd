@@ -7036,6 +7036,52 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1011 Chains of the firewall's own, reached by `jump` and `goto` {#user-chains}
+
+Status:  settled 2026-12-13
+Decides: user-chains
+
+The sixteenth of the holder's "complete, not cherrypicked" (10.996), and the
+last chain-shaped gap in 10.895: no user chains, no `jump`. `chain "NAME" {
+... }` inside `firewall` holds rules and nothing else -- no policy, since a
+packet that reaches its end goes back to the rule that jumped, and no slot or
+`notrack`, which belong to a hook. `jump "RULE" { ...; chain = "NAME" }` sends
+what the rule matches through it and back; `goto` does not come back. Chains
+are kept sorted by name; in the kernel each is a chain with no hook called
+`chain-NAME`, so it can be none of netcfgd's others, and the write audit
+admits that prefix.
+
+**A chain's rules are checked against every hook that reaches it**, through
+any number of jumps: the per-hook checks (reject not at pre/postrouting,
+`out_interface` only in forward, an owner only in output, `set_class` only
+after routing, and the rest) moved out of `lower_chain` into one function,
+`rule_misfit`, asked as a base chain's rules are read and again for each base
+chain a jump reaches a chain from. The kernel validates the same and would
+refuse the transaction naming nothing. A jump to a chain nobody wrote, and
+chains that reach themselves, are refused.
+
+Order is what keeps the comparison a sequence: the builder creates every chain
+of the firewall's own first (a rule may only jump to one that exists), then
+the base chains and their rules, then the own chains' rules by name -- the
+order the observer reads them in. The chain names are compared too, since an
+empty chain has no rule to differ by. `ncfg status`, the plan's description
+and the firewall tab list them; the rule dialog offers them as chains, takes a
+new one by name, and has a "to chain" for a jump.
+
+Measured with `nft --debug=netlink`: `immediate reg 0 jump -> NAME`, the
+verdict code and the chain's name in the verdict data.
+
+Tests: lower_test (a firewall with both, sorted, round trip; nine refusals,
+among them a chain reached from input holding an `out_interface` rule, and
+the same chain reached from forward accepted); nft_test's undo copy over
+every key now carries a jump, a goto and a chain of the firewall's own, and
+fails with the copy's jump removed; tests/live/firewall.sh (both verbs as nft
+writes them, converged; over loopback, `guard` dropping one source and
+passing another, where after `goto` the rule following never runs and after
+`jump` it does and drops; another target under the same jump planned back;
+an empty chain the kernel lost planned back, which fails with the chain
+names left out of the comparison); firewall_load.
+
 ## 10.1010 Arriving traffic is policed by a limit in bytes {#ingress-police}
 
 Status:  settled 2026-12-13
@@ -10817,30 +10863,40 @@ and `output` -- the vocabulary [0294](doc/decision/0294-layer-one-is-named-rules
 called whole for a first version, which left out rate limits, marks, logging,
 sets and raw text on purpose. `over` has since taken the first.
 
-**Present:** conntrack state (no `untracked`), time of day, MAC and OUI with
-`host_list:`, a per-source packet rate on `drop`/`reject` (`over`), port
-forwarding with hairpin (IPv4), masquerade by `nat = true`, both families in
-one `inet` table.
+**As it stands after the run of 2026-12-12/13** (10.996 to 10.1011; the
+inventory as first taken is in git, `git log -S"no ranges, no source port"`):
 
-**Partial:**
-- interfaces match by exact name: no `eth*`, no negation, no groups;
-- `from`/`to` are lists expanded into one kernel rule per pair (256 at most),
-  not a set; no named address sets and nothing feeding one from a file or URL;
-- ports are single numbers and destination only: **no ranges, no source port**;
-- protocols are `tcp udp icmp icmpv6` and `any`: no `gre`, `esp`, `sctp`;
-- `reject` is always icmpx port-unreachable: no `tcp reset`, no type;
-- `port_forward` is one port, tcp or udp, with no external source match;
-- SNAT is masquerade only, never to a fixed address;
-- chains are the three filter hooks: no prerouting/postrouting, no user chains,
-  no `jump`; forwarding between zones is `interface` plus `out_interface`, and
-  zones (0284's layer three) do not exist yet.
+- **Matches.** Conntrack state; time of day; MAC and OUI with `host_list:`;
+  interfaces by exact name or `eth*` pattern; addresses, ports and ranges,
+  source ports, protocols by word or number, ICMP types, TCP flags, packet and
+  conntrack marks, DSCP, the sending user and group -- and the negation of each
+  (0345, 0331, 10.997, 10.1004, 0333, 10.999, 0346, 10.1002). Address lists by
+  `@host_list:NAME` (10.1005) and live sets by `@slot:NAME` (0340).
+- **Rates and counts.** Per source or per destination, in packets or bytes
+  (`over`, 10.885, 10.1009); for the whole rule, the same (`limit`,
+  `limit_over`, 10.1000, 10.1010 -- which is ingress policing); connections
+  per source (10.1001); a counter on every verdict (0337).
+- **Actions.** accept, drop, reject with a TCP reset or an ICMP type
+  (0332, 10.998), `continue` with marks, DSCP or `notrack` set (0346), an
+  htb class chosen (10.1008), `log` (0330), and `jump`/`goto` into chains of
+  the firewall's own (10.1011).
+- **Chains.** input, forward, output; prerouting and postrouting at mangle
+  priority, and the raw hooks for `notrack` (0346); the firewall's own
+  (10.1011); zones over them (10.927).
+- **Translation.** Masquerade, or source NAT to a fixed address (10.1007);
+  port forwards of one port or a range, to a host or to this host's own port
+  (`@self`, a redirect), from a source (0336, 10.1006); MSS clamping (0334);
+  flow offload (0319).
+- **Queuing.** A root qdisc; cake shaping both ways through an ifb; an htb
+  tree with classes chosen by the firewall (10.1008); per-client caps (10.928,
+  10.1009); policing (10.1010).
 
-**Absent:** ICMP type and code, TCP flags, a global `limit`, connection counts
-(`ct count`), **logging** (no `log` at all, so a drop leaves no trace),
-counters, a general `redirect`, setting or matching a packet or conntrack mark
-(policy routing can match one nothing in the firewall sets), **MSS clamping**
-(the PPPoE uplink's usual need), raw/notrack, owner match, negation of any
-match.
+**Not built**, and nothing in the tree asks for them yet: interface groups
+(`iifgroup`); address sets fed from a file or a URL; `fib` reverse-path
+matches; conntrack helpers, zones and expectations; `quota`, `numgen`,
+`queue` to userspace, `dup`, `fwd`, `tproxy`, `synproxy`, `osf`, `socket`;
+NAT64; tc filters other than the firewall's priority. Each would be a key
+on 0294's vocabulary, as every item above was.
 
 **The window**, against the language: the firewall tab covers every rule key
 and the chain policies; the interface, network, access point, mesh, dns
@@ -10883,10 +10939,8 @@ kind's own table, which is how all of it got past; it holds both now.
 [27015, "6000-6010"]`, one kernel rule per range as per port, read back as
 `port_range`. ICMP types are built too:
 [0333](doc/decision/0333-an-icmp-rule-may-name-its-types.md). MSS clamping and
-counters followed (below); setting or matching a mark for policy routing is
-still absent -- netcfgd's own use of the top bit (0338) is internal -- and the
-rest the inventory lists, source ports among it, waits for somebody to ask
-(0331).
+counters followed (below), and marks (0346), source ports and the rest of the
+list in the run summarised above.
 
 **The window sets the global DNS servers and search domains** beside the mode,
 in the DNS tab's own `50-dns`, and flow offload in the global tab's `50-offload`.

@@ -1372,6 +1372,8 @@ typedef struct {
 	char *set_ct_mark;
 	/* The htb class it queues in, `DEVICE:CLASS`, "" where none (10.1008). */
 	char *set_class;
+	/* Where a `jump` or `goto` goes (10.1011), "" for any other action. */
+	char *jump;
 	int   restore_mark;
 	int   save_mark;
 	long  set_dscp;
@@ -1399,6 +1401,13 @@ typedef struct {
 	size_t                      slot_count;
 } ncfg_firewall_chain_entry_t;
 
+/* A chain of the firewall's own (10.1011): its name and its rules; its
+ * `policy` is "", since it has none. */
+typedef struct {
+	char                       *name;
+	ncfg_firewall_chain_entry_t chain;
+} ncfg_firewall_own_chain_t;
+
 /* `present` 0 where the document has no `firewall` block, which is not three
  * chains accepting everything: netcfgd then writes no filter chains at all. */
 typedef struct {
@@ -1416,6 +1425,9 @@ typedef struct {
 	 * Their rules are in the chains, named `PRESET/RULE`, and belong to the
 	 * preset rather than to the block a Save writes. */
 	char                       *presets;
+	/* The firewall's own chains (10.1011), by name: rules and no policy. */
+	ncfg_firewall_own_chain_t  *chains;
+	size_t                      chain_count;
 } ncfg_firewall_config_t;
 
 void ncfg_firewall_config_free(ncfg_firewall_config_t *firewall);

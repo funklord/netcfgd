@@ -108,6 +108,13 @@
 #define NCFG_NFT_CHAIN_MANGLE_POST "mangle-postrouting"
 #define NCFG_NFT_CHAIN_RAW_PRE     "raw-prerouting"
 #define NCFG_NFT_CHAIN_RAW_OUTPUT  "raw-output"
+/* A chain of the firewall's own (10.1011): the prefix, then its name, so it
+ * can be none of the chains above. */
+#define NCFG_NFT_CHAIN_USER_PREFIX "chain-"
+
+/* Whether `kernel_chain` is a chain of the firewall's own, and its name in
+ * the document where it is: past the prefix, a name a chain can have. */
+const char *ncfg_nft_user_chain(const char *kernel_chain);
 
 /* The firewall's kernel chains in the one order the builder writes them and
  * the observer reads them: input, forward, output, then the four above. */
@@ -589,6 +596,9 @@ typedef struct ncfg_nft_kernel_rule {
 	char     name[NCFG_NFT_COMMENT_MAX + 1u];
 	char     digest[NCFG_NFT_DIGEST_HEX + 1u];
 	int      action;   /* ncfg_firewall_action_t */
+	/* Where a `jump` or `goto` goes (10.1011): the chain's document name,
+	 * "" for any other verdict. */
+	char     jump[NCFG_NFT_NAME_MAX];
 	int      protocol; /* ncfg_firewall_protocol_t */
 	uint8_t  protocol_number; /* where `protocol` is NCFG_FIREWALL_PROTO_NUMBER, 10.1004 */
 	int      has_port;

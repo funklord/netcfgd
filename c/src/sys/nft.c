@@ -270,11 +270,27 @@ static int chain_must_be_ours(const ncfg_wire_attrs_t *area, uint16_t kind, char
 			return 1;
 		}
 	}
+	/* The firewall's own chains (10.1011), under their prefix. */
+	if (ncfg_nft_user_chain(name)) {
+		return 1;
+	}
 	ncfg_error_set(err, err_size,
 	    "a message would write to chain `%s`; netcfgd's table holds `postrouting`, "
-	    "`prerouting`, `input`, `forward`, `output`, `offload` and `mss` and nothing else "
-	    "(0022, 0294, 0298, 0319, 0334)", name);
+	    "`prerouting`, `input`, `forward`, `output`, `offload` and `mss`, and the "
+	    "firewall's own `chain-` ones, and nothing else (0022, 0294, 0298, 0319, 0334, "
+	    "10.1011)", name);
 	return 0;
+}
+
+const char *ncfg_nft_user_chain(const char *kernel_chain)
+{
+	const size_t prefix = sizeof(NCFG_NFT_CHAIN_USER_PREFIX) - 1u;
+
+	if (!kernel_chain || strncmp(kernel_chain, NCFG_NFT_CHAIN_USER_PREFIX, prefix) != 0 ||
+	    !ncfg_firewall_slot_name_valid(kernel_chain + prefix)) {
+		return NULL;
+	}
+	return kernel_chain + prefix;
 }
 
 /* A batch marker names its subsystem in `res_id`, and a marker for another one
@@ -1563,6 +1579,10 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	if (rule->protocol == NCFG_FIREWALL_PROTO_NUMBER) {
 		ncfg_buf_addf(out, "protocol_number %lld\n", (long long)rule->protocol_number);
 	}
+	/* Where a jump goes (10.1011). */
+	if (rule->jump) {
+		ncfg_buf_addf(out, "jump %s\n", rule->jump);
+	}
 	for (at = 0; at < rule->port_count; at++) {
 		ncfg_buf_addf(out, "port %lld\n", (long long)rule->ports[at]);
 	}
@@ -2685,6 +2705,25 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		put_log(&expressions, chain, rule->name);
 	} else if (rule->action == NCFG_FIREWALL_NONE) {
 		/* `continue` (0346): no verdict, so the packet goes on. */
+	} else if (rule->action == NCFG_FIREWALL_JUMP || rule->action == NCFG_FIREWALL_GOTO) {
+		/* `jump CHAIN` or `goto CHAIN` (10.1011), as nft writes them: the
+		 * code and the chain's kernel name into the verdict register. */
+		ncfg_buf_t code;
+		char       target[NCFG_NFT_NAME_MAX];
+
+		(void)snprintf(target, sizeof(target), "%s%s", NCFG_NFT_CHAIN_USER_PREFIX,
+		    rule->jump ? rule->jump : "");
+		ncfg_buf_init(&code, 0);
+		put_be32(&code, NFTA_VERDICT_CODE,
+		    rule->action == NCFG_FIREWALL_JUMP ? (uint32_t)NFT_JUMP : (uint32_t)NFT_GOTO);
+		ncfg_wire_attr_put_str(&code, NFTA_VERDICT_CHAIN, target);
+		ncfg_buf_init(&verdict, 0);
+		ncfg_wire_attr_put_nested(&verdict, NFTA_DATA_VERDICT, &code);
+		put_be32(&data, NFTA_IMMEDIATE_DREG, NFT_REG_VERDICT);
+		ncfg_wire_attr_put_nested(&data, NFTA_IMMEDIATE_DATA, &verdict);
+		put_expression(&expressions, "immediate", &data);
+		ncfg_buf_free(&verdict);
+		ncfg_buf_free(&code);
 	} else if (rule->action == NCFG_FIREWALL_REJECT && rule->reset) {
 		/* `reject with tcp reset` (0332): the type alone, as nft writes it. */
 		put_be32(&data, NFTA_REJECT_TYPE, NFT_REJECT_TCP_RST);
@@ -4235,6 +4274,31 @@ int ncfg_nft_build_replace_carrying(ncfg_buf_t *out, uint32_t first_seq, int tab
 			static const int sources[NCFG_NFT_FILTER_CHAIN_COUNT] = { 0, 1, 2, 3, 4, 3, 2 };
 			size_t k;
 
+			/* **The firewall's own chains first** (10.1011): a rule that
+			 * jumps names a chain that has to exist when the rule is
+			 * added. No hook, no policy; their rules come after the base
+			 * chains', by name, which is the order the observer reads. */
+			for (k = 0; ok && k < firewall->chain_count; k++) {
+				char kernel_chain[NCFG_NFT_NAME_MAX];
+
+				if (!firewall->chains[k].name ||
+				    !ncfg_firewall_slot_name_valid(firewall->chains[k].name)) {
+					ncfg_error_set(err, err_size, "a chain of the firewall's own with no "
+					    "name a chain can have");
+					ok = 0;
+					break;
+				}
+				(void)snprintf(kernel_chain, sizeof(kernel_chain), "%s%s",
+				    NCFG_NFT_CHAIN_USER_PREFIX, firewall->chains[k].name);
+				ncfg_buf_init(&attrs, 0);
+				ncfg_wire_attr_put_str(&attrs, NFTA_CHAIN_TABLE, NCFG_NFT_TABLE);
+				ncfg_wire_attr_put_str(&attrs, NFTA_CHAIN_NAME, kernel_chain);
+				last_acked = seq;
+				ok = build(&transaction, NFT_MSG_NEWCHAIN,
+				    (uint16_t)(NLM_F_ACK | NLM_F_CREATE), seq++, NFPROTO_INET, &attrs,
+				    err, err_size);
+				ncfg_buf_free(&attrs);
+			}
 			for (k = 0; ok && k < NCFG_NFT_FILTER_CHAIN_COUNT; k++) {
 				const ncfg_firewall_chain_t *chain =
 				    ncfg_firewall_chain_at(firewall, (size_t)sources[k]);
@@ -4281,6 +4345,18 @@ int ncfg_nft_build_replace_carrying(ncfg_buf_t *out, uint32_t first_seq, int tab
 					}
 					ok = firewall_rule_messages(&transaction, &seq, &last_acked, name,
 					    &chain->rules[r], err, err_size);
+				}
+			}
+			/* The firewall's own chains' rules (10.1011). */
+			for (k = 0; ok && k < firewall->chain_count; k++) {
+				char   kernel_chain[NCFG_NFT_NAME_MAX];
+				size_t r;
+
+				(void)snprintf(kernel_chain, sizeof(kernel_chain), "%s%s",
+				    NCFG_NFT_CHAIN_USER_PREFIX, firewall->chains[k].name);
+				for (r = 0; ok && r < firewall->chains[k].rule_count; r++) {
+					ok = firewall_rule_messages(&transaction, &seq, &last_acked, kernel_chain,
+					    &firewall->chains[k].rules[r], err, err_size);
 				}
 			}
 		}
@@ -5906,7 +5982,7 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 		return 0;
 	}
 	if (!read_name(&area, NFTA_RULE_CHAIN, out->chain, sizeof(out->chain), err, err_size) ||
-	    ncfg_nft_document_chain(out->chain) < 0) {
+	    (ncfg_nft_document_chain(out->chain) < 0 && !ncfg_nft_user_chain(out->chain))) {
 		ncfg_error_set(err, err_size, "a rule outside the firewall's chains");
 		return 0;
 	}
@@ -6390,6 +6466,24 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 				return 0;
 			}
 			ncfg_wire_attrs_start(&verdict_area, inner.value, inner.length);
+			/* Into a chain of the firewall's own (10.1011), by its prefix. */
+			if (be32_member(&verdict_area, NFTA_VERDICT_CODE, &code) &&
+			    (code == (uint32_t)NFT_JUMP || code == (uint32_t)NFT_GOTO)) {
+				char        target[NCFG_NFT_NAME_MAX];
+				const char *own;
+
+				if (!read_name(&verdict_area, NFTA_VERDICT_CHAIN, target, sizeof(target),
+				        NULL, 0) || !(own = ncfg_nft_user_chain(target))) {
+					ncfg_error_set(err, err_size, "rule `%s` jumps to a chain that is not "
+					    "the firewall's own", out->name);
+					return 0;
+				}
+				(void)snprintf(out->jump, sizeof(out->jump), "%s", own);
+				out->action = code == (uint32_t)NFT_JUMP ? NCFG_FIREWALL_JUMP
+				                                         : NCFG_FIREWALL_GOTO;
+				verdict = 1;
+				continue;
+			}
 			if (!be32_member(&verdict_area, NFTA_VERDICT_CODE, &code) ||
 			    (code != NF_ACCEPT && code != NF_DROP)) {
 				ncfg_error_set(err, err_size, "rule `%s` has a verdict netcfgd does not write",
@@ -6985,6 +7079,10 @@ const char *ncfg_nft_action_word(int action)
 		return "reject";
 	case NCFG_FIREWALL_NONE:
 		return "none";
+	case NCFG_FIREWALL_JUMP:
+		return "jump";
+	case NCFG_FIREWALL_GOTO:
+		return "goto";
 	default:
 		return NULL;
 	}
@@ -7258,6 +7356,7 @@ int ncfg_nft_kernel_rule_matches(const ncfg_nft_kernel_rule_t *expected,
 	if (!same_text(expected->chain, observed->chain) ||
 	    !same_text(expected->name, observed->name) ||
 	    !same_text(expected->digest, observed->digest) ||
+	    !same_text(expected->jump[0] ? expected->jump : NULL, observed->jump) ||
 	    !same_text(ncfg_nft_kernel_rule_action_word(expected), observed->action) ||
 	    !same_protocol(expected, observed) ||
 	    expected->has_port != observed->port.has ||
@@ -7332,7 +7431,7 @@ int ncfg_nft_firewall_matches(const ncfg_firewall_t *desired,
 	if (!desired || !observed) {
 		return !desired && !observed;
 	}
-	if (observed->unread_count != 0u ||
+	if (observed->unread_count != 0u || desired->chain_count != observed->chain_count ||
 	    strcmp(policy_text(desired->input.policy), observed->input ? observed->input : "") ||
 	    strcmp(policy_text(desired->forward.policy),
 	        observed->forward ? observed->forward : "") ||
@@ -7344,6 +7443,14 @@ int ncfg_nft_firewall_matches(const ncfg_firewall_t *desired,
 	        observed->postrouting)) {
 		return 0;
 	}
+	/* The firewall's own chains, by name on both sides (10.1011): an empty
+	 * one is in neither side's rules. */
+	for (at = 0; at < desired->chain_count; at++) {
+		if (!same_text(desired->chains[at].name, observed->chains[at])) {
+			return 0;
+		}
+	}
+	at = 0;
 	ncfg_buf_init(&built, 0);
 	if (!ncfg_nft_build_replace(&built, 1u, 0, NULL, 0, desired, &batch, refusal,
 	        refusal_size)) {

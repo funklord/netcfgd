@@ -750,8 +750,9 @@ static void resolve_firewall_host_lists(ncfg_lower_ctx_t *ctx, ncfg_span_t span,
 		return;
 	}
 	ctx->source = source;
-	/* Every chain, the two of 0346 where present. */
-	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+	/* Every chain, the two of 0346 where present, and the firewall's own
+	 * (10.1011). */
+	for (c = 0; c < ncfg_firewall_chain_total(firewall); c++) {
 		ncfg_firewall_chain_t *chain = ncfg_firewall_chain_of(firewall, c);
 		size_t                 r;
 
@@ -777,7 +778,8 @@ static void resolve_firewall_host_lists(ncfg_lower_ctx_t *ctx, ncfg_span_t span,
 				if (!list) {
 					ncfg_diag(ctx, span,
 					    "firewall rule `%s/%s` names host list `%s`, which no "
-					    "`host_list` block declares", ncfg_firewall_chain_word(c), rule->name,
+					    "`host_list` block declares",
+					    chain->name ? chain->name : ncfg_firewall_chain_word(c), rule->name,
 					    rule->mac_lists[at]);
 					continue;
 				}

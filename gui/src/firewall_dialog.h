@@ -83,6 +83,8 @@ private:
 	QString                 summary;
 
 	QComboBox *chain;
+	QLineEdit *new_chain; /* a new chain of the firewall's own, 10.1011 */
+	QLineEdit *jump;      /* where a jump or goto goes, 10.1011 */
 	QLineEdit *name;
 	QComboBox *action;
 	QComboBox *protocol;

@@ -16,7 +16,10 @@
 #include "../src/firewall_dialog.h"
 #include "../src/ncfg_connection.h"
 
+#include <iterator>
+
 #include <QApplication>
+#include <QList>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
@@ -117,7 +120,13 @@ static QString dump(const ncfg_firewall_settings &settings)
 	lines << QStringLiteral("mangle=%1/%2").arg(settings.has_prerouting)
 	             .arg(settings.has_postrouting);
 	lines << QStringLiteral("presets=%1").arg(settings.presets.join(QLatin1Char(',')));
-	for (const ncfg_firewall_chain_row *chain : chains) {
+	QList<const ncfg_firewall_chain_row *> every(std::begin(chains), std::end(chains));
+	/* The firewall's own chains, by name (10.1011). */
+	for (const auto &own : settings.own_chains) {
+		lines << QStringLiteral("own=%1").arg(own.name);
+		every << &own.chain;
+	}
+	for (const ncfg_firewall_chain_row *chain : every) {
 		lines << QStringLiteral("policy=%1").arg(chain->policy);
 		for (const ncfg_firewall_slot_row &slot : chain->slot_list) {
 			lines << QStringLiteral("slot|%1|%2|%3|%4")
@@ -164,7 +173,8 @@ static QString dump(const ncfg_firewall_settings &settings)
 				QString::number(rule.dscp), rule.set_mark, rule.set_ct_mark,
 				QString::number(rule.set_dscp), rule.restore_mark ? QStringLiteral("restore") : QString(),
 				rule.save_mark ? QStringLiteral("save") : QString(),
-				rule.notrack ? QStringLiteral("notrack") : QString() }
+				rule.notrack ? QStringLiteral("notrack") : QString(), rule.set_class,
+				rule.jump, rule.over_by_destination ? QStringLiteral("per-dst") : QString() }
 			             .join(QLatin1Char('|'));
 		}
 	}
@@ -207,7 +217,14 @@ static const char every_key[] =
     "over = \"5mbit\"; over_by = \"destination\" }\n"
     "\t\taccept \"out\" { out_interface = \"wan0\"; to = [\"@host_list:kids\", \"192.0.2.0/24\"]; "
     "protocol = \"tcp\"; port = \"8000-8010\" }\n"
+    /* 10.1011 */
+    "\t\tjump \"to-guard\" { protocol = \"tcp\"; port = 22; chain = \"guard\" }\n"
     "\t}\n"
+    "\tchain \"guard\" {\n"
+    "\t\tdrop \"flood\" { state = [\"new\"]; over = \"8/15m\" }\n"
+    "\t\tgoto \"rest\" { chain = \"spare\" }\n"
+    "\t}\n"
+    "\tchain \"spare\" { }\n"
     "\toutput {\n"
     "\t\tpolicy = \"accept\"\n"
     "\t\taccept \"ping\" { protocol = \"icmp\"; icmp_type = 8; not_icmp_type = 0 }\n"
@@ -269,7 +286,7 @@ int main(int argc, char **argv)
 	              QString::number(loaded.input.rules.size()),
 	              QString::number(loaded.forward.rules.size()),
 	              QString::number(loaded.output.rules.size())),
-	    QStringLiteral("1 drop drop accept 4/2/5"), "  every chain, its policy and its rules");
+	    QStringLiteral("1 drop drop accept 4/3/5"), "  every chain, its policy and its rules");
 	/* 0341: the preset's rule is in its chain, under its preset's name, and
 	 * a Save writes the list and leaves the rule to the preset. */
 	check(QStringLiteral("%1 %2")
@@ -279,7 +296,7 @@ int main(int argc, char **argv)
 	/* The counts the check above asserts. This read `== 3` from before the
 	 * SSH guard was the fourth input rule (10.885), so every check below was
 	 * skipped in silence until 2026-11-21 -- the guard's own among them. */
-	if (loaded.input.rules.size() == 4 && loaded.forward.rules.size() == 2) {
+	if (loaded.input.rules.size() == 4 && loaded.forward.rules.size() == 3) {
 		const ncfg_firewall_rule_row &ssh = loaded.input.rules.at(1);
 		check(QStringLiteral("%1 %2 %3:%4 %5 %6")
 		          .arg(ssh.name, ssh.action, ssh.protocol)
@@ -339,6 +356,20 @@ int main(int argc, char **argv)
 		check(loaded.output.rules.size() > 3 ? loaded.output.rules.at(3).limit_over
 		                                     : QStringLiteral("<missing>"),
 		    QStringLiteral("20mbit"), "  and a whole rule's rate in bytes (10.1010)");
+		/* 10.1011: the firewall's own chains, by name, and where jumps go. */
+		QStringList owned;
+		for (const auto &own : loaded.own_chains) {
+			owned << QStringLiteral("%1:%2").arg(own.name).arg(own.chain.rules.size());
+		}
+		check(owned.join(QLatin1Char(' ')) + QLatin1Char(' ') +
+		          loaded.forward.rules.at(2).action + QLatin1Char('>') +
+		          loaded.forward.rules.at(2).jump +
+		          (loaded.own_chains.isEmpty() || loaded.own_chains.at(0).chain.rules.size() < 2
+		                  ? QString()
+		                  : QLatin1Char(' ') + loaded.own_chains.at(0).chain.rules.at(1).action +
+		                        QLatin1Char('>') + loaded.own_chains.at(0).chain.rules.at(1).jump),
+		    QStringLiteral("guard:2 spare:0 jump>guard goto>spare"),
+		    "  and the firewall's own chains, with where each jump goes (10.1011)");
 		check(loaded.input.rules.at(3).tcp_flags.join(QLatin1Char(',')) + QLatin1Char('/') +
 		          loaded.input.rules.at(3).not_tcp_flags.join(QLatin1Char(',')),
 		    QStringLiteral("syn/rst,ack"), "  and the TCP flags set and clear (10.999)");
@@ -457,7 +488,7 @@ int main(int argc, char **argv)
 	              .arg(again.forward.rules.size())
 	              .arg(again.forward.rules.isEmpty() ? QString() : again.forward.rules.last().name)
 	        : error,
-	    QStringLiteral("4/3 dns"), "  and is in the one it was moved to only");
+	    QStringLiteral("4/4 dns"), "  and is in the one it was moved to only");
 	/* Delete, confirmed: the dialog asks first, so the write is made here as
 	 * the dialog would make it, with the rule taken out. */
 	{

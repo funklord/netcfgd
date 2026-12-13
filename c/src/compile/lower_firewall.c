@@ -92,6 +92,7 @@ static void rule_free(ncfg_firewall_rule_t *rule)
 	ncfg_strings_free(rule->not_to_written, rule->not_to_written_count);
 	free(rule->set_mark);
 	free(rule->set_class);
+	free(rule->jump);
 	free(rule->set_ct_mark);
 	free(rule->mark);
 	free(rule->ct_mark);
@@ -110,6 +111,7 @@ static void chain_free(ncfg_firewall_chain_t *chain)
 		free(chain->slots[i].name);
 	}
 	free(chain->slots);
+	free(chain->name);
 	memset(chain, 0, sizeof(*chain));
 }
 
@@ -139,6 +141,15 @@ static int rule_action(const char *head, int *out)
 	 * counting slot has none. */
 	if (strcmp(head, "continue") == 0) {
 		*out = NCFG_FIREWALL_NONE;
+		return 1;
+	}
+	/* Into a chain of the firewall's own, named by `chain` (10.1011). */
+	if (strcmp(head, "jump") == 0) {
+		*out = NCFG_FIREWALL_JUMP;
+		return 1;
+	}
+	if (strcmp(head, "goto") == 0) {
+		*out = NCFG_FIREWALL_GOTO;
 		return 1;
 	}
 	return 0;
@@ -1456,6 +1467,15 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			rule_rate_or_bytes(ctx, assignment, &rule.limit_over);
 		} else if (strcmp(key, "set_mark") == 0) {
 			rule_mark(ctx, assignment, &rule.set_mark, 1);
+		} else if (strcmp(key, "chain") == 0) {
+			/* Where a `jump` or `goto` goes (10.1011), checked against the
+			 * firewall's chains once every one is read. */
+			char *text = ncfg_as_string(ctx, assignment->value);
+
+			if (text) {
+				free(rule.jump);
+				rule.jump = text;
+			}
 		} else if (strcmp(key, "set_class") == 0) {
 			/* `DEVICE:CLASS` (10.1008), checked against the tree once
 			 * every device is read. */
@@ -1613,6 +1633,15 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 		(void)snprintf(keyed, strlen(rule.over) + 5u, "%s@dst", rule.over);
 		free(rule.over);
 		rule.over = keyed;
+	}
+	/* **A jump names where it goes, and nothing else names a chain**
+	 * (10.1011). */
+	if ((rule.action == NCFG_FIREWALL_JUMP || rule.action == NCFG_FIREWALL_GOTO) != (rule.jump != NULL)) {
+		ncfg_diag(ctx, block->span, rule.jump
+		    ? "rule `%s` names a `chain`, which only a `jump` or `goto` goes to"
+		    : "rule `%s` jumps, and needs the `chain` it goes to", rule.name);
+		rule_free(&rule);
+		return 0;
 	}
 	/* **An answer belongs to a reject** (10.998), and a reset is TCP's own. */
 	if (rule.reject_with && (rule.action != NCFG_FIREWALL_REJECT || rule.reset)) {
@@ -1787,8 +1816,95 @@ static int lower_slot(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
  * which is the host's answer, and no slot, which the host opens -- and each
  * rule is named `PRESET/RULE`.
  */
+/*
+ * What a rule asks that the hook of `chain_name` cannot give, in a sentence,
+ * or NULL (0346, 0302, 10.1002, 10.1008). Asked of a base chain's rules as
+ * they are read, and of a chain of the firewall's own once for every base
+ * chain a jump reaches it from (10.1011): the kernel validates the expressions
+ * against each hook they run at, and a refusal there names nothing.
+ */
+static const char *rule_misfit(const ncfg_firewall_rule_t *rule, const char *chain_name,
+    char *why, size_t why_size)
+{
+	/* The kernel has no way to answer at prerouting or postrouting, and
+	 * conntrack is skipped only before it runs -- at prerouting, or as this
+	 * host sends. */
+	if (rule->action == NCFG_FIREWALL_REJECT && (strcmp(chain_name, "prerouting") == 0 ||
+	    strcmp(chain_name, "postrouting") == 0)) {
+		(void)snprintf(why, why_size, "rule `%s` rejects in the %s chain, where the kernel "
+		    "cannot answer: drop there, or reject in `input` or `forward`", rule->name,
+		    chain_name);
+		return why;
+	}
+	if (rule->notrack && strcmp(chain_name, "prerouting") != 0 &&
+	    strcmp(chain_name, "output") != 0) {
+		(void)snprintf(why, why_size, "rule `%s` skips connection tracking in the %s chain, "
+		    "where it has already run: `notrack` is for `prerouting` and `output`", rule->name,
+		    chain_name);
+		return why;
+	}
+	if (rule->notrack && rule->action == NCFG_FIREWALL_REJECT) {
+		(void)snprintf(why, why_size, "rule `%s` both skips tracking and rejects: a "
+		    "`notrack` rule runs before conntrack, where nothing can be answered", rule->name);
+		return why;
+	}
+	/* **A class is chosen where the packet is already routed** (10.1008):
+	 * forwarding sets the kernel's priority from the header's TOS, so one
+	 * set at prerouting or input is gone by the time the queue reads it. */
+	if (rule->set_class && strcmp(chain_name, "forward") != 0 &&
+	    strcmp(chain_name, "output") != 0 && strcmp(chain_name, "postrouting") != 0) {
+		(void)snprintf(why, why_size, "rule `%s` sets a class in the %s chain, before the "
+		    "kernel routes the packet and sets its own: choose a class in `forward`, "
+		    "`output` or `postrouting`", rule->name, chain_name);
+		return why;
+	}
+	/* **Where a packet leaves, in the one chain that has both ends** (0302).
+	 * In `input` nothing leaves, and in `output` the interface a packet
+	 * leaves by is already `interface`. */
+	if ((rule->out_interface || rule->not_out_interface_count) &&
+	    strcmp(chain_name, "forward") != 0) {
+		(void)snprintf(why, why_size, "rule `%s` matches `out_interface` in the %s chain: "
+		    "only a forwarded packet has an interface it arrives on and one it leaves by%s",
+		    rule->name, chain_name, strcmp(chain_name, "output") == 0
+		        ? "; in `output`, `interface` is the one it leaves by" : "");
+		return why;
+	}
+	/* **`over` counts per source**, so it means something only where the
+	 * source is somebody else -- and only as a reason to stop them: an
+	 * `accept` past a rate would let in exactly what the rate is there to
+	 * keep out. */
+	if ((rule->over || rule->connections_over) && (strcmp(chain_name, "output") == 0 ||
+	    rule->action == NCFG_FIREWALL_ACCEPT)) {
+		(void)snprintf(why, why_size, "rule `%s` counts `%s` %s: it is a per-source limit, "
+		    "for a `drop` or `reject` in `input` or `forward`", rule->name,
+		    rule->over ? "over" : "connections_over",
+		    rule->action == NCFG_FIREWALL_ACCEPT ? "on an accept" : "in the output chain");
+		return why;
+	}
+	/* **Only a packet this host sends has an owner** (10.1002): its
+	 * socket's. One arriving or passing through has none to match. */
+	if (strcmp(chain_name, "output") != 0 && (rule->user || rule->group ||
+	    rule->not_user_count || rule->not_group_count)) {
+		(void)snprintf(why, why_size, "rule `%s` matches who sent a packet in the %s chain: "
+		    "only a packet this host sends has an owner; match it in `output`", rule->name,
+		    chain_name);
+		return why;
+	}
+	/* A packet this host sends has no sending station yet: its link header
+	 * is built after the output hook, so `ether saddr` there would compile
+	 * into a rule that never matches. */
+	if (strcmp(chain_name, "output") == 0 &&
+	    (rule->mac_count || rule->mac_list_count || rule->not_mac_count)) {
+		(void)snprintf(why, why_size, "rule `%s` matches `mac` in the output chain, where a "
+		    "packet this host sends has no sending station to match; match it in `input` "
+		    "or `forward`", rule->name);
+		return why;
+	}
+	return NULL;
+}
+
 static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
-    const char *chain_name, ncfg_firewall_chain_t *out, const char *preset)
+    const char *chain_name, ncfg_firewall_chain_t *out, const char *preset, int user)
 {
 	ncfg_firewall_chain_t chain;
 	int                   policy_named = 0;
@@ -1806,6 +1922,10 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 				    "preset `%s` sets the %s chain's policy: a policy is what the host "
 				    "does with what nothing matched, and is the host's own firewall's "
 				    "to say", preset, chain_name);
+			} else if (user && strcmp(item->as.assignment.key, "policy") == 0) {
+				ncfg_diag(ctx, item->as.assignment.span,
+				    "chain `%s` is the firewall's own and has no policy: a packet that "
+				    "reaches its end goes back to the rule that jumped to it", chain_name);
 			} else if (strcmp(item->as.assignment.key, "policy") == 0) {
 				chain_policy(ctx, &item->as.assignment, &chain.policy);
 				policy_named = 1;
@@ -1825,6 +1945,12 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 		    (strcmp(chain_name, "prerouting") == 0 || strcmp(chain_name, "postrouting") == 0)) {
 			ncfg_diag(ctx, item->as.block.span,
 			    "a slot in the %s chain: a slot opens a set for `input`, `forward` or "
+			    "`output`", chain_name);
+			continue;
+		}
+		if (user && strcmp(item->as.block.head, "slot") == 0) {
+			ncfg_diag(ctx, item->as.block.span,
+			    "a slot in chain `%s`: a slot opens a set for `input`, `forward` or "
 			    "`output`", chain_name);
 			continue;
 		}
@@ -1860,8 +1986,8 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			if (!rule_action(item->as.block.head, &action)) {
 				ncfg_diag(ctx, item->as.block.span,
 				    "`%s` is not a firewall action: a rule is `accept`, `drop`, "
-				    "`reject` or `continue`, each with a name, and a `slot` opens a set "
-				    "for live updates", item->as.block.head);
+				    "`reject`, `continue`, `jump` or `goto`, each with a name, and a "
+				    "`slot` opens a set for live updates", item->as.block.head);
 				continue;
 			}
 			if (!lower_rule(ctx, &item->as.block, action, &rule)) {
@@ -1892,95 +2018,21 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 				free(rule.name);
 				rule.name = named;
 			}
-			/* A packet this host sends has no sending station yet: its link
-			 * header is built after the output hook, so `ether saddr` there
-			 * would compile into a rule that never matches. */
-			/* **Where a packet leaves, in the one chain that has both ends**
-			 * (0302). In `input` nothing leaves, and in `output` the
-			 * interface a packet leaves by is already `interface`. */
-			/* 0346: what the hooks allow. The kernel has no way to answer
-			 * at prerouting or postrouting, and conntrack is skipped only
-			 * before it runs -- at prerouting, or as this host sends. */
-			if (rule.action == NCFG_FIREWALL_REJECT && (strcmp(chain_name, "prerouting") == 0 ||
-			    strcmp(chain_name, "postrouting") == 0)) {
-				ncfg_diag(ctx, item->as.block.span,
-				    "rule `%s` rejects in the %s chain, where the kernel cannot answer: drop "
-				    "there, or reject in `input` or `forward`", rule.name, chain_name);
-				rule_free(&rule);
-				continue;
-			}
-			if (rule.notrack && strcmp(chain_name, "prerouting") != 0 &&
-			    strcmp(chain_name, "output") != 0) {
-				ncfg_diag(ctx, item->as.block.span,
-				    "rule `%s` skips connection tracking in the %s chain, where it has "
-				    "already run: `notrack` is for `prerouting` and `output`", rule.name,
-				    chain_name);
-				rule_free(&rule);
-				continue;
-			}
-			if (rule.notrack && rule.action == NCFG_FIREWALL_REJECT) {
-				ncfg_diag(ctx, item->as.block.span,
-				    "rule `%s` both skips tracking and rejects: a `notrack` rule runs "
-				    "before conntrack, where nothing can be answered", rule.name);
-				rule_free(&rule);
-				continue;
-			}
-			/* **A class is chosen where the packet is already routed**
-			 * (10.1008): forwarding sets the kernel's priority from the
-			 * header's TOS, so one set at prerouting or input is gone by
-			 * the time the queue reads it. */
-			if (rule.set_class && strcmp(chain_name, "forward") != 0 &&
-			    strcmp(chain_name, "output") != 0 && strcmp(chain_name, "postrouting") != 0) {
-				ncfg_diag(ctx, item->as.block.span,
-				    "rule `%s` sets a class in the %s chain, before the kernel routes the "
-				    "packet and sets its own: choose a class in `forward`, `output` or "
-				    "`postrouting`", rule.name, chain_name);
-				rule_free(&rule);
-				continue;
-			}
-			if ((rule.out_interface || rule.not_out_interface_count) &&
-			    strcmp(chain_name, "forward") != 0) {
-				ncfg_diag(ctx, item->as.block.span,
-				    "rule `%s` matches `out_interface` in the %s chain: only a forwarded "
-				    "packet has an interface it arrives on and one it leaves by%s",
-				    rule.name, chain_name,
-				    strcmp(chain_name, "output") == 0
-				        ? "; in `output`, `interface` is the one it leaves by" : "");
-				rule_free(&rule);
-				continue;
-			}
-			/* **`over` counts per source**, so it means something only where
-			 * the source is somebody else -- and only as a reason to stop
-			 * them: an `accept` past a rate would let in exactly what the
-			 * rate is there to keep out. */
-			if ((rule.over || rule.connections_over) && (strcmp(chain_name, "output") == 0 ||
-			    rule.action == NCFG_FIREWALL_ACCEPT)) {
-				ncfg_diag(ctx, item->as.block.span,
-				    "rule `%s` counts `%s` %s: it is a per-source limit, for a `drop` "
-				    "or `reject` in `input` or `forward`", rule.name,
-				    rule.over ? "over" : "connections_over",
-				    rule.action == NCFG_FIREWALL_ACCEPT ? "on an accept"
-				                                        : "in the output chain");
-				rule_free(&rule);
-				continue;
-			}
-			/* **Only a packet this host sends has an owner** (10.1002): its
-			 * socket's. One arriving or passing through has none to match. */
-			if (strcmp(chain_name, "output") != 0 && (rule.user || rule.group ||
-			    rule.not_user_count || rule.not_group_count)) {
-				ncfg_diag(ctx, item->as.block.span,
-				    "rule `%s` matches who sent a packet in the %s chain: only a packet "
-				    "this host sends has an owner; match it in `output`", rule.name,
-				    chain_name);
-				rule_free(&rule);
-				continue;
-			}
-			if (strcmp(chain_name, "output") == 0 &&
-			    (rule.mac_count || rule.mac_list_count || rule.not_mac_count)) {
-				ncfg_diag(ctx, item->as.block.span,
-				    "rule `%s` matches `mac` in the output chain, where a packet "
-				    "this host sends has no sending station to match; match it in "
-				    "`input` or `forward`", rule.name);
+			/* What the hook allows (0346, 0302, 10.1002, 10.1008), asked of
+			 * a base chain here and of a chain of the firewall's own by every
+			 * base chain that reaches it (10.1011). */
+			if (!user) {
+				char why[NCFG_ERROR_MAX];
+
+				if (rule_misfit(&rule, chain_name, why, sizeof(why))) {
+					ncfg_diag(ctx, item->as.block.span, "%s", why);
+					rule_free(&rule);
+					continue;
+				}
+			} else if (rule.notrack) {
+				ncfg_diag(ctx, item->as.block.span, "rule `%s` skips connection tracking in "
+				    "chain `%s`: a `notrack` rule is written into the raw chain of its "
+				    "hook, which a jump does not reach", rule.name, chain_name);
 				rule_free(&rule);
 				continue;
 			}
@@ -2021,7 +2073,7 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	 * answers are "everything else is allowed" and "everything else is
 	 * blocked", and a firewall whose author did not say which is not a
 	 * firewall. */
-	if (!policy_named && !preset) {
+	if (!policy_named && !preset && !user) {
 		ncfg_diag(ctx, block->span,
 		    "chain `%s` has no `policy`: say `policy = \"accept\"` or `\"drop\"`, since "
 		    "the two are opposite answers for every packet no rule matched", chain_name);
@@ -2149,7 +2201,7 @@ static int lower_preset(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged
 		}
 		seen[c] = 1;
 		(void)lower_chain(ctx, &item->as.block, ncfg_firewall_chain_word(c), &chains[c],
-		    preset);
+		    preset, 0);
 	}
 	return 1;
 }
@@ -2167,9 +2219,13 @@ static void check_slot_references(ncfg_lower_ctx_t *ctx, const ncfg_firewall_t *
 	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
 		chains[c] = ncfg_firewall_chain_at(firewall, c);
 	}
-	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
-		for (r = 0; chains[c] && r < chains[c]->rule_count; r++) {
-			const ncfg_firewall_rule_t *rule = &chains[c]->rules[r];
+	/* Every chain's rules, the firewall's own chains' too (10.1011); the
+	 * slots are the base chains'. */
+	for (c = 0; c < ncfg_firewall_chain_total(firewall); c++) {
+		const ncfg_firewall_chain_t *chain = ncfg_firewall_chain_at(firewall, c);
+
+		for (r = 0; chain && r < chain->rule_count; r++) {
+			const ncfg_firewall_rule_t *rule = &chain->rules[r];
 
 			/* Named, and excluded (0345), on either side. */
 			const size_t named = rule->from_count + rule->to_count;
@@ -2273,13 +2329,13 @@ void ncfg_lower_firewall_host_addresses(ncfg_lower_ctx_t *ctx, ncfg_span_t span)
 	if (!ctx || !ctx->document || !ctx->document->firewall) {
 		return;
 	}
-	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+	for (c = 0; c < ncfg_firewall_chain_total(ctx->document->firewall); c++) {
 		ncfg_firewall_chain_t *chain = ncfg_firewall_chain_of(ctx->document->firewall, c);
 		size_t                 r;
 
 		for (r = 0; chain && r < chain->rule_count; r++) {
 			ncfg_firewall_rule_t *rule = &chain->rules[r];
-			const char           *word = ncfg_firewall_chain_word(c);
+			const char           *word = chain->name ? chain->name : ncfg_firewall_chain_word(c);
 			ncfg_ast_block_t      block;
 
 			if (!resolve_addresses(ctx, span, word, rule->name, "from", &rule->from,
@@ -2393,6 +2449,133 @@ void ncfg_lower_presets(ncfg_lower_ctx_t *ctx, const struct ncfg_merged *merged)
 	check_slot_references(ctx, firewall);
 }
 
+static int chain_order(const void *left, const void *right)
+{
+	return strcmp(((const ncfg_firewall_chain_t *)left)->name,
+	    ((const ncfg_firewall_chain_t *)right)->name);
+}
+
+/* The chain of the firewall's own named `name`, by its index past the base
+ * chains, or -1. */
+static long chain_index(const ncfg_firewall_t *firewall, const char *name)
+{
+	size_t at;
+
+	for (at = 0; name && at < firewall->chain_count; at++) {
+		if (strcmp(firewall->chains[at].name, name) == 0) {
+			return (long)at;
+		}
+	}
+	return -1;
+}
+
+/*
+ * Every chain a base chain reaches through jumps, marked in `reached`, and 0
+ * where a chain is reached again on the way into itself -- a loop, which the
+ * kernel refuses and which no packet could leave. Bounded by the depth, which
+ * is at most the number of chains.
+ */
+static int walk_jumps(const ncfg_firewall_t *firewall, const ncfg_firewall_chain_t *from,
+    unsigned char *reached, unsigned char *on_path, size_t depth)
+{
+	size_t r;
+
+	if (depth > firewall->chain_count) {
+		return 0;
+	}
+	for (r = 0; r < from->rule_count; r++) {
+		long next = chain_index(firewall, from->rules[r].jump);
+
+		if (next < 0) {
+			continue;
+		}
+		if (on_path[next]) {
+			return 0;
+		}
+		reached[next] = 1;
+		on_path[next] = 1;
+		if (!walk_jumps(firewall, &firewall->chains[next], reached, on_path, depth + 1u)) {
+			return 0;
+		}
+		on_path[next] = 0;
+	}
+	return 1;
+}
+
+/*
+ * The jumps, once every chain is read (10.1011): each goes to a chain of the
+ * firewall's own; none loops; and every rule of a chain is one the hook of
+ * every base chain that reaches it allows -- `rule_misfit`, asked once per
+ * base chain, since the kernel checks the expressions against each hook a
+ * jump brings them to.
+ */
+static void check_jumps(ncfg_lower_ctx_t *ctx, ncfg_span_t span, const ncfg_firewall_t *firewall)
+{
+	unsigned char *reached;
+	unsigned char *on_path;
+	size_t         c;
+	size_t         r;
+	size_t         u;
+
+	for (c = 0; c < ncfg_firewall_chain_total(firewall); c++) {
+		const ncfg_firewall_chain_t *chain = ncfg_firewall_chain_at(firewall, c);
+
+		for (r = 0; chain && r < chain->rule_count; r++) {
+			if (chain->rules[r].jump && chain_index(firewall, chain->rules[r].jump) < 0) {
+				ncfg_diag(ctx, span, "rule `%s` jumps to `%s`, which is not a `chain` of "
+				    "this firewall", chain->rules[r].name, chain->rules[r].jump);
+				return;
+			}
+		}
+	}
+	if (firewall->chain_count == 0) {
+		return;
+	}
+	reached = calloc(firewall->chain_count, 1u);
+	on_path = calloc(firewall->chain_count, 1u);
+	if (!reached || !on_path) {
+		free(reached);
+		free(on_path);
+		ncfg_lower_oom(ctx);
+		return;
+	}
+	/* A loop among the chains, whoever reaches them. */
+	for (u = 0; u < firewall->chain_count; u++) {
+		memset(on_path, 0, firewall->chain_count);
+		on_path[u] = 1;
+		if (!walk_jumps(firewall, &firewall->chains[u], reached, on_path, 0)) {
+			ncfg_diag(ctx, span, "chain `%s` is reached again by its own jumps: a loop the "
+			    "kernel refuses, and that no packet could leave", firewall->chains[u].name);
+			free(reached);
+			free(on_path);
+			return;
+		}
+	}
+	for (c = 0; c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+		const ncfg_firewall_chain_t *base = ncfg_firewall_chain_at(firewall, c);
+
+		if (!base) {
+			continue;
+		}
+		memset(reached, 0, firewall->chain_count);
+		memset(on_path, 0, firewall->chain_count);
+		(void)walk_jumps(firewall, base, reached, on_path, 0);
+		for (u = 0; u < firewall->chain_count; u++) {
+			for (r = 0; reached[u] && r < firewall->chains[u].rule_count; r++) {
+				char why[NCFG_ERROR_MAX];
+
+				if (rule_misfit(&firewall->chains[u].rules[r], ncfg_firewall_chain_word(c),
+				        why, sizeof(why))) {
+					ncfg_diag(ctx, span, "chain `%s`, reached from %s: %s",
+					    firewall->chains[u].name, ncfg_firewall_chain_word(c), why);
+				}
+			}
+		}
+	}
+	free(reached);
+	free(on_path);
+}
+
 void ncfg_lower_firewall(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged)
 {
 	ncfg_firewall_t *firewall;
@@ -2490,10 +2673,52 @@ void ncfg_lower_firewall(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merge
 					(*slot)->policy = NCFG_FIREWALL_POLICY_ACCEPT;
 				}
 				target = *slot;
+			} else if (strcmp(head, "chain") == 0) {
+				/* **A chain of the firewall's own** (10.1011): a name, rules,
+				 * reached by `jump` and `goto`. */
+				ncfg_firewall_chain_t  chain;
+				ncfg_firewall_chain_t *grown;
+				char                  *name = ncfg_require_label(ctx, &item->as.block);
+				size_t                 other;
+				int                    taken = 0;
+
+				if (!name) {
+					continue;
+				}
+				for (other = 0; other < NCFG_FIREWALL_CHAIN_COUNT; other++) {
+					taken = taken || strcmp(name, ncfg_firewall_chain_word(other)) == 0;
+				}
+				for (other = 0; other < firewall->chain_count; other++) {
+					taken = taken || strcmp(name, firewall->chains[other].name) == 0;
+				}
+				if (!ncfg_firewall_slot_name_valid(name) || strlen(name) > 32u || taken) {
+					ncfg_diag(ctx, item->as.block.span, "chain `%s`: a name is a letter, then "
+					    "letters, digits, `-` and `_`, at most 32, and not a base chain's or "
+					    "another chain's", name);
+					free(name);
+					continue;
+				}
+				if (!lower_chain(ctx, &item->as.block, name, &chain, NULL, 1)) {
+					free(name);
+					continue;
+				}
+				grown = realloc(firewall->chains,
+				    (firewall->chain_count + 1u) * sizeof(*grown));
+				if (!grown) {
+					chain_free(&chain);
+					free(name);
+					ncfg_lower_oom(ctx);
+					continue;
+				}
+				chain.name = name;
+				firewall->chains = grown;
+				firewall->chains[firewall->chain_count++] = chain;
+				continue;
 			} else {
 				ncfg_diag(ctx, item->as.block.span,
-				    "`%s` is not a firewall chain: input, forward and output, and "
-				    "prerouting and postrouting (0294, 0346)", head);
+				    "`%s` is not a firewall chain: input, forward and output, "
+				    "prerouting and postrouting (0294, 0346), or a `chain` of the "
+				    "firewall's own (10.1011)", head);
 				continue;
 			}
 			if (*seen) {
@@ -2503,7 +2728,7 @@ void ncfg_lower_firewall(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merge
 				continue;
 			}
 			*seen = 1;
-			(void)lower_chain(ctx, &item->as.block, head, target, NULL);
+			(void)lower_chain(ctx, &item->as.block, head, target, NULL, 0);
 		}
 	}
 	/* **A slot's name is the firewall's, not the chain's** (0340): a live
@@ -2545,6 +2770,10 @@ void ncfg_lower_firewall(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merge
 			    NCFG_FIREWALL_SLOT_MAX);
 		}
 	}
+	if (firewall->chain_count) {
+		qsort(firewall->chains, firewall->chain_count, sizeof(*firewall->chains), chain_order);
+	}
+	check_jumps(ctx, merged->block->span, firewall);
 	ctx->document->firewall = firewall;
 }
 
@@ -3255,7 +3484,7 @@ void ncfg_lower_firewall_classes(ncfg_lower_ctx_t *ctx, ncfg_span_t span)
 	ncfg_firewall_t *firewall = ctx->document->firewall;
 	size_t           c;
 
-	for (c = 0; firewall && c < NCFG_FIREWALL_CHAIN_COUNT; c++) {
+	for (c = 0; firewall && c < ncfg_firewall_chain_total(firewall); c++) {
 		ncfg_firewall_chain_t *chain = (ncfg_firewall_chain_t *)ncfg_firewall_chain_at(
 		    firewall, c);
 		size_t                 r;

@@ -1738,6 +1738,8 @@ typedef struct {
 	int           notrack;
 	/* The htb class it queues a packet in (10.1008), its handle, 0 for none. */
 	int64_t       class_id;
+	/* Where a `jump` or `goto` goes (10.1011), NULL for any other verdict. */
+	char         *jump;
 } ncfg_observed_firewall_rule_t;
 
 /*
@@ -1781,6 +1783,10 @@ typedef struct ncfg_observed_firewall {
 	/* In chain order and the kernel's within each, as the rules are. */
 	ncfg_observed_firewall_slot_t *slots;
 	size_t                         slot_count;
+	/* The firewall's own chains (10.1011), by document name, sorted: their
+	 * rules follow the base chains' in `rules`, a chain at a time. */
+	char                         **chains;
+	size_t                         chain_count;
 } ncfg_observed_firewall_t;
 
 /* Release one and what it holds, for the pass that replaces it. NULL is

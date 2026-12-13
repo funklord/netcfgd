@@ -3358,6 +3358,7 @@ static void firewall_chain_free(ncfg_firewall_chain_entry_t *chain)
 		free(rule->set_mark);
 		free(rule->set_ct_mark);
 		free(rule->set_class);
+		free(rule->jump);
 	}
 	free(chain->rules);
 	free(chain->policy);
@@ -3388,6 +3389,13 @@ void ncfg_firewall_config_free(ncfg_firewall_config_t *firewall)
 	firewall->has_postrouting = 0;
 	free(firewall->presets);
 	firewall->presets = NULL;
+	for (size_t i = 0; i < firewall->chain_count; i++) {
+		free(firewall->chains[i].name);
+		firewall_chain_free(&firewall->chains[i].chain);
+	}
+	free(firewall->chains);
+	firewall->chains = NULL;
+	firewall->chain_count = 0;
 	firewall->present = 0;
 }
 
@@ -3570,8 +3578,9 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 		rule->set_mark = member_text(doc, entry, "set_mark");
 		rule->set_ct_mark = member_text(doc, entry, "set_ct_mark");
 		rule->set_class = member_text(doc, entry, "set_class");
+		rule->jump = member_text(doc, entry, "jump");
 		if (!rule->mark || !rule->ct_mark || !rule->set_mark || !rule->set_ct_mark ||
-		    !rule->set_class) {
+		    !rule->set_class || !rule->jump) {
 			return 0;
 		}
 		rule->dscp = (long)ncfg_json_int(doc, ncfg_json_member(doc, entry, "dscp"), -1);
@@ -3671,6 +3680,32 @@ int ncfg_client_firewall(ncfg_client_t *client, ncfg_firewall_config_t *out, cha
 		set_error(err, err_size, "out of memory");
 		ncfg_json_free(doc);
 		return 0;
+	}
+	/* The firewall's own chains (10.1011). */
+	{
+		uint32_t chains = ncfg_json_member(doc, firewall, "chains");
+		size_t   count = ncfg_json_type(doc, chains) == NCFG_JSON_ARRAY
+		    ? ncfg_json_count(doc, chains) : 0u;
+
+		if (count && !(out->chains = calloc(count, sizeof(*out->chains)))) {
+			ncfg_firewall_config_free(out);
+			set_error(err, err_size, "out of memory");
+			ncfg_json_free(doc);
+			return 0;
+		}
+		for (size_t i = 0; i < count; i++) {
+			uint32_t entry = ncfg_json_at(doc, chains, (uint32_t)i);
+
+			out->chain_count = i + 1u;
+			out->chains[i].name = member_text(doc, entry, "name");
+			if (!out->chains[i].name ||
+			    !read_firewall_chain(doc, entry, &out->chains[i].chain)) {
+				ncfg_firewall_config_free(out);
+				set_error(err, err_size, "out of memory");
+				ncfg_json_free(doc);
+				return 0;
+			}
+		}
 	}
 	ncfg_json_free(doc);
 	return 1;

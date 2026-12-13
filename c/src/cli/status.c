@@ -283,19 +283,26 @@ static void print_firewall(const ncfg_observed_t *observed)
 	policies[6] = NULL;
 	ncfg_out_line("");
 	ncfg_out_line("firewall (netcfgd's nftables table)");
-	for (c = 0; c < NCFG_NFT_FILTER_CHAIN_COUNT; c++) {
-		const char *kernel = ncfg_nft_filter_chain(c);
+	/* The kernel's chains of the firewall's, then its own (10.1011). */
+	for (c = 0; c < NCFG_NFT_FILTER_CHAIN_COUNT + firewall->chain_count; c++) {
+		char        own[NCFG_NFT_NAME_MAX];
+		const char *kernel = c < NCFG_NFT_FILTER_CHAIN_COUNT ? ncfg_nft_filter_chain(c) : own;
 		int         held = 0;
 
+		if (c >= NCFG_NFT_FILTER_CHAIN_COUNT) {
+			(void)snprintf(own, sizeof(own), "%s%s", NCFG_NFT_CHAIN_USER_PREFIX,
+			    firewall->chains[c - NCFG_NFT_FILTER_CHAIN_COUNT]);
+		}
 		for (at = 0; at < firewall->rule_count; at++) {
 			held = held || (firewall->rules[at].chain &&
 			    strcmp(firewall->rules[at].chain, kernel) == 0);
 		}
 		/* The three filter chains always; the rest where the kernel has them. */
-		if (c >= 3u && !policies[c] && !held) {
+		if (c >= NCFG_NFT_FILTER_CHAIN_COUNT) {
+			ncfg_out_writef("  chain %s:\n", firewall->chains[c - NCFG_NFT_FILTER_CHAIN_COUNT]);
+		} else if (c >= 3u && !policies[c] && !held) {
 			continue;
-		}
-		if (c >= 5u) {
+		} else if (c >= 5u) {
 			ncfg_out_writef("  %s:\n", labels[c]);
 		} else {
 			ncfg_out_writef("  %s: policy %s\n", labels[c],
@@ -374,6 +381,9 @@ static void print_firewall(const ncfg_observed_t *observed)
 			}
 			if (rule->set_mark) {
 				ncfg_out_writef(" set_mark %s", rule->set_mark);
+			}
+			if (rule->jump) {
+				ncfg_out_writef(" to chain %s", rule->jump);
 			}
 			if (rule->class_id) {
 				ncfg_out_writef(" class %x:%x", (unsigned)((uint64_t)rule->class_id >> 16),
