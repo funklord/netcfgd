@@ -100,6 +100,9 @@ QString matches(const ncfg_firewall_rule_row &rule)
 	if (!rule.jump.isEmpty()) {
 		parts << QStringLiteral("to chain %1").arg(rule.jump);
 	}
+	if (rule.spoofed) {
+		parts << QStringLiteral("spoofed");
+	}
 	if (rule.save_mark) {
 		parts << QStringLiteral("save mark");
 	}

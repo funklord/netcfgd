@@ -537,6 +537,12 @@
 #     which is what a client receives (10.1009):
 #     `drop "down" { out_interface = "lan0"; over = "5mbit"; over_by = "destination" }`.
 #     A zone's `client_limit` writes the pair of these for its links.
+#   - `spoofed = true` matches a packet whose source this host would not
+#     route back out of the interface it came in by -- the reverse-path
+#     check, nft's `fib saddr . iif oif missing`, what a router drops at the
+#     door: `prerouting { drop "spoofed" { interface = "wan0"; spoofed = true } }`.
+#     In `prerouting`, `input` and `forward`, which a packet comes in by
+#     (10.1013).
 #   - `reset = true` on a `reject` of tcp answers with a TCP reset, as a
 #     closed port does, rather than ICMP port-unreachable (0332). For ident
 #     on 113, say, so a mail exchange does not wait for it.

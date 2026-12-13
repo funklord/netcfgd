@@ -3081,6 +3081,9 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	/* 10.1011: the chain a `jump` or `goto` goes to. */
 	{ .name = "jump", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_firewall_rule_t, jump) },
+	/* 10.1013, absent when false. */
+	{ .name = "spoofed", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_firewall_rule_t, spoofed) },
 	{ .name = "class_id", .kind = NCFG_F_INT, .flags = NCFG_FF_OMIT_ZERO, R_U32,
 	    .offset = offsetof(ncfg_firewall_rule_t, class_id) },
 	{ .name = "set_ct_mark", .kind = NCFG_F_STR,

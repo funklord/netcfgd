@@ -444,6 +444,52 @@ nft replace rule inet netcfgd postrouting handle "$handle" oifname "wan0" snat i
 check "another address under the same uplink is planned back" \
 	"$(grep -c 'nftables.replace' "$work/plan.log" || true)" "1"
 
+# The reverse-path check (10.1013), by a forged packet: the wan host sends
+# from a lan address, which the router would route back out by lan0 and not
+# by wan0, and the rule counts it; the same packet from the wan host's own
+# address is not counted -- the control that says the count is the check.
+W ip addr add 192.168.1.66/32 dev peer0
+cat > "$work/etc/netcfgd.conf" <<'CONF'
+interface wan0 {
+	config = "203.0.113.1/24"
+	forwarding = true
+}
+interface lan0 {
+	config = "192.168.1.1/24"
+	forwarding = true
+}
+firewall {
+	input { policy = "accept" }
+	forward { policy = "accept" }
+	output { policy = "accept" }
+	prerouting {
+		policy = "accept"
+		drop "spoofed" { interface = "wan0"; spoofed = true }
+	}
+}
+CONF
+"$ncfg" apply > "$work/apply.log" 2>&1 || true
+counted() {
+	nft list chain inet netcfgd mangle-prerouting 2>/dev/null |
+		sed -n 's/.*fib saddr . iif oif missing counter packets \([0-9]*\) .*/\1/p'
+}
+send_from() { # $1 the source address, one UDP datagram to the router
+	W timeout 5 python3 -c '
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind((sys.argv[1], 0))
+s.sendto(b"x", ("203.0.113.1", 9))
+' "$1" 2>/dev/null || true
+}
+before=$(counted)
+send_from 203.0.113.2
+check "a packet from the address its interface leads back to is not counted" \
+	"$(( $(counted) - before ))" "0"
+send_from 192.168.1.66
+check "a packet from a lan address arriving from the wan is counted as spoofed" \
+	"$(( $(counted) - before ))" "1"
+W ip addr del 192.168.1.66/32 dev peer0
+
 write_config ""
 "$ncfg" apply > "$work/apply.log" 2>&1 || true
 nft list ruleset > "$work/listed" 2>&1 || true

@@ -1966,6 +1966,7 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.save_mark = entry.save_mark != 0;
 		rule.set_dscp = (int)entry.set_dscp;
 		rule.notrack = entry.notrack != 0;
+		rule.spoofed = entry.spoofed != 0;
 		rule.limit_over = rate_of_bytes(from_c(entry.limit_over));
 		row.rules << rule;
 	}

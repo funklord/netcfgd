@@ -1378,6 +1378,8 @@ typedef struct {
 	int   save_mark;
 	long  set_dscp;
 	int   notrack;
+	/* The reverse-path check (10.1013). */
+	int   spoofed;
 } ncfg_firewall_entry_t;
 
 /* One slot (0340): a set the chain opens for live updates. `timeout` is

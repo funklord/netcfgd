@@ -173,7 +173,8 @@ static QString dump(const ncfg_firewall_settings &settings)
 				QString::number(rule.dscp), rule.set_mark, rule.set_ct_mark,
 				QString::number(rule.set_dscp), rule.restore_mark ? QStringLiteral("restore") : QString(),
 				rule.save_mark ? QStringLiteral("save") : QString(),
-				rule.notrack ? QStringLiteral("notrack") : QString(), rule.set_class,
+				rule.notrack ? QStringLiteral("notrack") : QString(),
+				rule.spoofed ? QStringLiteral("spoofed") : QString(), rule.set_class,
 				rule.jump, rule.over_by_destination ? QStringLiteral("per-dst") : QString() }
 			             .join(QLatin1Char('|'));
 		}
@@ -241,6 +242,8 @@ static const char every_key[] =
     "save_mark = true; restore_mark = true; set_dscp = 46 }\n"
     "\t\tdrop \"marked\" { mark = \"0x3\"; ct_mark = \"0x5/0xf\"; dscp = 48 }\n"
     "\t\tcontinue \"ntp\" { protocol = \"udp\"; port = 123; notrack = true }\n"
+    /* 10.1013 */
+    "\t\tdrop \"spoofed\" { spoofed = true }\n"
     "\t}\n"
     "\tpostrouting {\n"
     "\t\tpolicy = \"drop\"\n"
@@ -328,7 +331,7 @@ int main(int argc, char **argv)
 		          .arg(loaded.prerouting.rules.isEmpty() ? -2 : loaded.prerouting.rules.at(0).set_dscp)
 		          .arg(loaded.prerouting.rules.size() > 2 && loaded.prerouting.rules.at(2).notrack
 		                   ? QStringLiteral("notrack") : QString()),
-		    QStringLiteral("pre drop 3 continue 0x20/0xf0 46 notrack"),
+		    QStringLiteral("pre drop 4 continue 0x20/0xf0 46 notrack"),
 		    "  and prerouting and postrouting, with what their rules set (0346)");
 		check(loaded.postrouting.rules.size() > 1 && loaded.output.rules.size() > 2
 		          ? loaded.postrouting.rules.at(1).protocol + QLatin1Char(' ') +
@@ -370,6 +373,9 @@ int main(int argc, char **argv)
 		                        QLatin1Char('>') + loaded.own_chains.at(0).chain.rules.at(1).jump),
 		    QStringLiteral("guard:2 spare:0 jump>guard goto>spare"),
 		    "  and the firewall's own chains, with where each jump goes (10.1011)");
+		check(loaded.prerouting.rules.size() > 3 && loaded.prerouting.rules.at(3).spoofed
+		          ? QStringLiteral("spoofed") : QStringLiteral("<not>"),
+		    QStringLiteral("spoofed"), "  and the reverse-path check (10.1013)");
 		check(loaded.input.rules.at(3).tcp_flags.join(QLatin1Char(',')) + QLatin1Char('/') +
 		          loaded.input.rules.at(3).not_tcp_flags.join(QLatin1Char(',')),
 		    QStringLiteral("syn/rst,ack"), "  and the TCP flags set and clear (10.999)");

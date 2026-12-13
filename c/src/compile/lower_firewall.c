@@ -1467,6 +1467,16 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			rule_rate_or_bytes(ctx, assignment, &rule.limit_over);
 		} else if (strcmp(key, "set_mark") == 0) {
 			rule_mark(ctx, assignment, &rule.set_mark, 1);
+		} else if (strcmp(key, "spoofed") == 0) {
+			/* The reverse-path check (10.1013). Only `true` says anything:
+			 * a packet that is not spoofed is every other packet. */
+			int flag = 0;
+
+			if (ncfg_as_bool(ctx, assignment->value, &flag) && !flag) {
+				ncfg_diag(ctx, assignment->span, "`spoofed = false` matches every packet the "
+				    "check passes, which is what leaving it out does");
+			}
+			rule.spoofed = flag;
 		} else if (strcmp(key, "chain") == 0) {
 			/* Where a `jump` or `goto` goes (10.1011), checked against the
 			 * firewall's chains once every one is read. */
@@ -1888,6 +1898,16 @@ static const char *rule_misfit(const ncfg_firewall_rule_t *rule, const char *cha
 		(void)snprintf(why, why_size, "rule `%s` matches who sent a packet in the %s chain: "
 		    "only a packet this host sends has an owner; match it in `output`", rule->name,
 		    chain_name);
+		return why;
+	}
+	/* **The reverse path is asked of the interface a packet came in by**
+	 * (10.1013), which a packet this host sends does not have: the kernel
+	 * takes the check at prerouting, input and forward only. */
+	if (rule->spoofed && strcmp(chain_name, "prerouting") != 0 &&
+	    strcmp(chain_name, "input") != 0 && strcmp(chain_name, "forward") != 0) {
+		(void)snprintf(why, why_size, "rule `%s` checks the reverse path in the %s chain: only "
+		    "a packet that came in by an interface has one; check it in `prerouting`, "
+		    "`input` or `forward`", rule->name, chain_name);
 		return why;
 	}
 	/* A packet this host sends has no sending station yet: its link header

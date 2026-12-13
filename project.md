@@ -7036,6 +7036,28 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1013 A rule may match a spoofed source: the reverse-path check {#reverse-path}
+
+Status:  settled 2026-12-13
+Decides: reverse-path
+
+The first of what 10.895 lists as not built, taken because every router
+firewall carries it: OpenWrt's fw4 writes it into prerouting, as the kernel's
+`rp_filter` sysctl does without saying so in any ruleset. `spoofed = true`
+matches a packet whose source this host would not route back out of the
+interface it came in by -- nft's `fib saddr . iif oif missing`, measured with
+`nft --debug=netlink`: a `fib` expression with the source, the input
+interface and the existence flag into register 1, compared with zero. The
+kernel takes it at prerouting, input and forward, and `rule_misfit` refuses
+it elsewhere, a chain of the firewall's own reached from output included.
+`spoofed = false` is refused, since it says what leaving the key out says.
+
+Tests: lower_test; tests/live/firewall.sh (as nft writes it, converged, and
+the same rule without the check planned back); tests/live/port_forward.sh (a
+datagram from a lan address arriving at the wan interface counted by the
+rule, and the same datagram from the wan host's own address not -- the
+control that says the count is the check); firewall_load.
+
 ## 10.1012 The window has a control for every key 10.895 listed {#window-gaps}
 
 Status:  settled 2026-12-13
@@ -10901,6 +10923,7 @@ sets and raw text on purpose. `over` has since taken the first.
 inventory as first taken is in git, `git log -S"no ranges, no source port"`):
 
 - **Matches.** Conntrack state; time of day; MAC and OUI with `host_list:`;
+  a spoofed source, the reverse-path check (10.1013);
   interfaces by exact name or `eth*` pattern; addresses, ports and ranges,
   source ports, protocols by word or number, ICMP types, TCP flags, packet and
   conntrack marks, DSCP, the sending user and group -- and the negation of each
@@ -10926,8 +10949,8 @@ inventory as first taken is in git, `git log -S"no ranges, no source port"`):
   10.1009); policing (10.1010).
 
 **Not built**, and nothing in the tree asks for them yet: interface groups
-(`iifgroup`); address sets fed from a file or a URL; `fib` reverse-path
-matches; conntrack helpers, zones and expectations; `quota`, `numgen`,
+(`iifgroup`); address sets fed from a file or a URL; conntrack helpers,
+zones and expectations; `quota`, `numgen`,
 `queue` to userspace, `dup`, `fwd`, `tproxy`, `synproxy`, `osf`, `socket`;
 NAT64; tc filters other than the firewall's priority. Each would be a key
 on 0294's vocabulary, as every item above was.

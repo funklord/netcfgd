@@ -3591,6 +3591,7 @@ static int read_firewall_chain(const ncfg_json_doc_t *doc, uint32_t object,
 		    ncfg_json_bool(doc, ncfg_json_member(doc, entry, "restore_mark"), 0);
 		rule->save_mark = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "save_mark"), 0);
 		rule->notrack = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "notrack"), 0);
+		rule->spoofed = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "spoofed"), 0);
 		rule->user = member_text(doc, entry, "user");
 		rule->group = member_text(doc, entry, "group");
 		rule->not_users = join_strings(doc, ncfg_json_member(doc, entry, "not_users"));

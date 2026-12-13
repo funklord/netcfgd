@@ -3110,6 +3110,10 @@ typedef struct {
 	/* The chain of the firewall's own a `jump` or `goto` goes to (10.1011),
 	 * NULL for any other action. */
 	char         *jump;
+	/* `spoofed = true` (10.1013): a packet whose source this host would not
+	 * route back out of the interface it came in by -- the reverse-path
+	 * check, nft's `fib saddr . iif oif missing`. */
+	int           spoofed;
 	/* What it matches of the same (0346): marks as `set_mark` keeps them,
 	 * DSCP as a number. Each omitted where unset. */
 	char         *mark;

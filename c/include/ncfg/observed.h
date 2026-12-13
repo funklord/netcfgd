@@ -1740,6 +1740,8 @@ typedef struct {
 	int64_t       class_id;
 	/* Where a `jump` or `goto` goes (10.1011), NULL for any other verdict. */
 	char         *jump;
+	/* The reverse-path check (10.1013). */
+	int           spoofed;
 } ncfg_observed_firewall_rule_t;
 
 /*

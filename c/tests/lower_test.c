@@ -5644,6 +5644,20 @@ static void user_chain_cases(void)
 	    "a policy on a chain of the firewall's own is refused");
 	refuses("firewall {\n\tchain \"a\" { continue \"x\" { notrack = true } }\n}\n",
 	    "which a jump does not reach", "notrack in a chain of the firewall's own is refused");
+	/* The reverse-path check (10.1013). */
+	document = compiles("firewall {\n\tprerouting {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"spoofed\" { spoofed = true }\n\t}\n}\n",
+	    "the reverse-path check compiles, and renders back");
+	check(document && document->firewall && document->firewall->prerouting &&
+	        document->firewall->prerouting->rules[0].spoofed,
+	    "  kept on the rule");
+	ncfg_document_free(document);
+	refuses("firewall {\n\toutput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { spoofed = true }\n\t}\n}\n",
+	    "only a packet that came in", "the reverse-path check in output is refused");
+	refuses("firewall {\n\tinput {\n\t\tpolicy = \"accept\"\n"
+	    "\t\tdrop \"x\" { spoofed = false }\n\t}\n}\n",
+	    "what leaving it out does", "spoofed = false is refused as saying nothing");
 }
 
 static void switch_cases(void)

@@ -434,6 +434,7 @@ struct ncfg_firewall_rule_row {
 	bool        save_mark = false;
 	int         set_dscp = -1;
 	bool        notrack = false;
+	bool        spoofed = false; /* the reverse-path check, 10.1013 */
 };
 
 /* One slot (0340), carried so a Save keeps it: the tab has no editor for

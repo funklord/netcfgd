@@ -142,6 +142,9 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 	if (rule.save_mark) {
 		body << QStringLiteral("\t\t\tsave_mark = true");
 	}
+	if (rule.spoofed) {
+		body << QStringLiteral("\t\t\tspoofed = true");
+	}
 	if (rule.notrack) {
 		body << QStringLiteral("\t\t\tnotrack = true");
 	}
@@ -569,6 +572,11 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "Only in prerouting and output; the rule runs before that chain's other rules, "
 	    "ahead of connection tracking."));
 	form->addRow(QString(), notrack);
+	/* 10.1013 */
+	spoofed = new QCheckBox(QStringLiteral("spoofed: a source not routed back out the "
+	                                       "interface it came in by"), this);
+	spoofed->setObjectName(QStringLiteral("firewall_spoofed"));
+	form->addRow(QString(), spoofed);
 	/* 0330: rated to ten a minute in the kernel; beside `over` too, the
 	 * meter counted once (0338). */
 	log = new QCheckBox(QStringLiteral("write matches to the kernel log"), this);
@@ -697,6 +705,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		restore_mark->setChecked(rule.restore_mark);
 		save_mark->setChecked(rule.save_mark);
 		notrack->setChecked(rule.notrack);
+		spoofed->setChecked(rule.spoofed);
 		group->setText(rule.group);
 		not_users->setText(rule.not_users.join(QStringLiteral(", ")));
 		not_groups->setText(rule.not_groups.join(QStringLiteral(", ")));
@@ -873,6 +882,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->restore_mark = restore_mark->isChecked();
 	rule->save_mark = save_mark->isChecked();
 	rule->notrack = notrack->isChecked();
+	rule->spoofed = spoofed->isChecked();
 	/* A DSCP by number here, which is what the document keeps. */
 	const struct {
 		QLineEdit *edit;

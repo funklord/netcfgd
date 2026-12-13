@@ -599,6 +599,8 @@ typedef struct ncfg_nft_kernel_rule {
 	/* Where a `jump` or `goto` goes (10.1011): the chain's document name,
 	 * "" for any other verdict. */
 	char     jump[NCFG_NFT_NAME_MAX];
+	/* `fib saddr . iif oif missing` (10.1013). */
+	int      spoofed;
 	int      protocol; /* ncfg_firewall_protocol_t */
 	uint8_t  protocol_number; /* where `protocol` is NCFG_FIREWALL_PROTO_NUMBER, 10.1004 */
 	int      has_port;

@@ -142,6 +142,7 @@ private:
 	QCheckBox *restore_mark;
 	QCheckBox *save_mark;
 	QCheckBox *notrack;
+	QCheckBox *spoofed;
 	QLabel      *note;
 	QPushButton *save_button;
 };

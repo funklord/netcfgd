@@ -1630,6 +1630,9 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	if (rule->translated) {
 		ncfg_buf_add_text(out, "translated\n");
 	}
+	if (rule->spoofed) {
+		ncfg_buf_add_text(out, "spoofed\n");
+	}
 	/* Only where set, so no digest written before 10.885 changes. */
 	if (rule->over) {
 		ncfg_buf_addf(out, "over %s\n", rule->over);
@@ -2513,6 +2516,20 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		ncfg_buf_free(&data);
 		put_mask(&expressions, (const uint8_t *)&bits, sizeof(bits));
 		put_cmp(&expressions, NFT_CMP_NEQ, &none, sizeof(none));
+	}
+	/* `fib saddr . iif oif missing` (10.1013), as nft writes it: whether a
+	 * route back to the source leaves by the interface the packet came in
+	 * by, into register 1, compared with nothing. */
+	if (rule->spoofed) {
+		uint32_t missing = 0;
+
+		ncfg_buf_init(&data, 0);
+		put_be32(&data, NFTA_FIB_DREG, NFT_REG_1);
+		put_be32(&data, NFTA_FIB_RESULT, NFT_FIB_RESULT_OIF);
+		put_be32(&data, NFTA_FIB_FLAGS, NFTA_FIB_F_SADDR | NFTA_FIB_F_IIF | NFTA_FIB_F_PRESENT);
+		put_expression(&expressions, "fib", &data);
+		ncfg_buf_free(&data);
+		put_cmp(&expressions, NFT_CMP_EQ, &missing, sizeof(missing));
 	}
 	if (rule->mac_count) {
 		uint8_t        mac[6];
@@ -4862,7 +4879,7 @@ int ncfg_nft_rule_uplink(const void *payload, size_t length, char *out, size_t o
  * ------------------------------------------------------------------------ */
 
 /* What register 1 holds as the expressions are walked. */
-enum { LOADED_NONE, LOADED_META, LOADED_PAYLOAD, LOADED_CT, LOADED_IMMEDIATE };
+enum { LOADED_NONE, LOADED_META, LOADED_PAYLOAD, LOADED_CT, LOADED_IMMEDIATE, LOADED_FIB };
 
 typedef struct {
 	int      what;
@@ -5289,6 +5306,19 @@ static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
 		}
 		ncfg_error_set(err, err_size, "a connection mark test netcfgd does not write");
 		return 0;
+	}
+	/* The reverse path missing (10.1013): nothing found, in whichever width
+	 * the register was compared at. */
+	if (reading->what == LOADED_FIB) {
+		static const uint8_t zero[4] = { 0, 0, 0, 0 };
+
+		if (op != NFT_CMP_EQ || (length != 1u && length != 4u) ||
+		    memcmp(value, zero, length) != 0) {
+			ncfg_error_set(err, err_size, "a reverse-path test netcfgd does not write");
+			return 0;
+		}
+		out->spoofed = 1;
+		return 1;
 	}
 	if (reading->what == LOADED_CT && reading->key == NFT_CT_STATUS) {
 		uint32_t bits = 0;
@@ -6239,6 +6269,23 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			reading.what = LOADED_CT;
 			reading.mask_length = 0;
 			(void)be32_member(&data, NFTA_CT_KEY, &reading.key);
+		} else if (strcmp(name, "fib") == 0) {
+			/* The reverse-path check (10.1013), and only as netcfgd writes
+			 * it: the source, the interface it came in by, whether a route
+			 * exists. */
+			uint32_t result = 0, flags = 0, dreg = 0;
+
+			if (!be32_member(&data, NFTA_FIB_RESULT, &result) ||
+			    !be32_member(&data, NFTA_FIB_FLAGS, &flags) ||
+			    !be32_member(&data, NFTA_FIB_DREG, &dreg) || result != NFT_FIB_RESULT_OIF ||
+			    flags != (NFTA_FIB_F_SADDR | NFTA_FIB_F_IIF | NFTA_FIB_F_PRESENT) ||
+			    dreg != NFT_REG_1) {
+				ncfg_error_set(err, err_size, "rule `%s` asks the routing table a question "
+				    "netcfgd does not write", out->name);
+				return 0;
+			}
+			reading.what = LOADED_FIB;
+			reading.mask_length = 0;
 		} else if (strcmp(name, "payload") == 0 &&
 		    ncfg_wire_attrs_find(&data, NFTA_PAYLOAD_SREG, &stored, NULL, 0) == NCFG_WIRE_OK) {
 			/* `ip dscp set` or `ip6 dscp set` (0346), exactly as
@@ -7366,6 +7413,7 @@ int ncfg_nft_kernel_rule_matches(const ncfg_nft_kernel_rule_t *expected,
 	    !same_text(expected->out_interface, observed->out_interface) ||
 	    !same_text(expected->mac, observed->mac) ||
 	    (expected->translated != 0) != (observed->translated != 0) ||
+	    (expected->spoofed != 0) != (observed->spoofed != 0) ||
 	    !same_text(expected->over, observed->over) ||
 	    !same_text(expected->port_range, observed->port_range) ||
 	    (expected->reset != 0) != (observed->reset != 0) ||
