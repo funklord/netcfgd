@@ -597,9 +597,22 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 
 	/* The estate's zone this link is in (10.927): a name the estate declares,
 	 * which the compiler checks. */
-	zone = new QLineEdit(this);
+	/* One of the zones the configuration declares, which the compiler
+	 * refuses otherwise: chosen, not typed (the holder, 2026-12-13). */
+	zone = new QComboBox(this);
 	zone->setObjectName(QStringLiteral("iface_zone"));
-	zone->setPlaceholderText(QStringLiteral("guest -- a zone the estate declares"));
+	zone->addItem(QString());
+	{
+		QList<ncfg_zone_row> zones;
+		QString              ignored;
+
+		if (connection && connection->zones(&zones, &ignored)) {
+			for (const ncfg_zone_row &one : zones) {
+				zone->addItem(one.name);
+			}
+		}
+	}
+	zone->setToolTip(QStringLiteral("The zone this link is in; blank for none."));
 	form->addRow(QStringLiteral("zone"), zone);
 	ipv6_token = new QLineEdit(this);
 	ipv6_token->setObjectName(QStringLiteral("iface_ipv6_token"));
@@ -775,7 +788,11 @@ void ncfg_interface_dialog::load_existing()
 	advertise_dns->setChecked(existing.advertise_dns);
 	advertise_lifetime->setValue(existing.advertise_lifetime > 0 ? existing.advertise_lifetime : 0);
 	ipv6_token->setText(existing.ipv6_token);
-	zone->setText(existing.zone);
+	/* A zone the list lacks is kept, so a load and a save change nothing. */
+	if (!existing.zone.isEmpty() && zone->findText(existing.zone) < 0) {
+		zone->addItem(existing.zone);
+	}
+	zone->setCurrentText(existing.zone);
 	guard->setText(existing.guard);
 	dot1x->setChecked(existing.dot1x);
 	{
@@ -1219,8 +1236,8 @@ QString ncfg_interface_dialog::block_text() const
 		}
 		body << QStringLiteral("\t}");
 	}
-	if (!zone->text().trimmed().isEmpty()) {
-		body << QStringLiteral("\tzone = \"%1\"").arg(zone->text().trimmed());
+	if (!zone->currentText().trimmed().isEmpty()) {
+		body << QStringLiteral("\tzone = \"%1\"").arg(zone->currentText().trimmed());
 	}
 	if (!ipv6_token->text().trimmed().isEmpty()) {
 		body << QStringLiteral("\tipv6_token = \"%1\"").arg(ipv6_token->text().trimmed());
@@ -1311,7 +1328,7 @@ void ncfg_interface_dialog::submit()
 		probe_command, probe_args, dhcp_range, dhcp_dns, dhcp_gateway, dhcp_domain, dhcp_ntp,
 		dhcp_boot_file, dhcp_boot_server, dhcp_tftp_server, dhcp_wpad, dhcp_range6, dhcp_relay,
 		dhcp_block, advertise_prefixes,
-		ipv6_token, zone, nat_address,
+		ipv6_token, nat_address,
 		guard, dot1x_identity, dot1x_anonymous_identity, dot1x_phase2, dot1x_ca_cert,
 		dot1x_domain_suffix_match, dot1x_client_cert, dot1x_private_key, dot1x_reference };
 	for (const QLineEdit *value : values) {

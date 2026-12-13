@@ -137,7 +137,7 @@ private:
 	QTableWidget *dhcp_options;
 	QTableWidget *forwards;
 	QLineEdit   *ipv6_token;
-	QLineEdit   *zone;
+	QComboBox   *zone;
 	QLineEdit   *nat_address;
 	QLineEdit   *guard;
 	/* Wired 802.1X (10.612): the same keys a network's `wifi` block takes,
