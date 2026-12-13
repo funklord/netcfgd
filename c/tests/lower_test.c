@@ -5430,6 +5430,43 @@ static void firewall_host_address_cases(void)
 	    "not an address or a network", "a host list's address that is none is refused");
 }
 
+/* A forwarded range, and a forward to this host (10.1006). */
+static void port_forward_range_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("interface wan0 {\n\tconfig = \"203.0.113.1/24\"\n\tforwarding = true\n"
+	    "\tport_forward \"games\" { protocol = \"udp\"; port = \"27000-27015\"; "
+	    "to = \"192.168.1.10\" }\n}\n"
+	    "interface lan0 {\n\tconfig = \"192.168.1.1/24\"\n"
+	    "\tport_forward \"proxy\" { protocol = \"tcp\"; port = 80; to = \"@self\"; "
+	    "to_port = 3128 }\n}\n",
+	    "a forwarded range and a forward to this host compile, and render back");
+	check(document && document->interface_count == 2u, "  both interfaces");
+	if (document && document->interface_count == 2u) {
+		const ncfg_interface_t *lan = &document->interfaces[0];
+		const ncfg_interface_t *wan = &document->interfaces[1];
+
+		check(wan->port_forward_count == 1u && wan->port_forwards[0].port == 27000 &&
+		        wan->port_forwards[0].port_last == 27015 && !wan->port_forwards[0].to_port.has,
+		    "  a range keeps its first and last port");
+		check(lan->port_forward_count == 1u &&
+		        strcmp(lan->port_forwards[0].to, NCFG_PORT_FORWARD_SELF) == 0,
+		    "  and `@self` is kept as written");
+	}
+	ncfg_document_free(document);
+	refuses("interface wan0 {\n\tport_forward \"x\" { protocol = \"tcp\"; port = \"80-90\"; "
+	    "to = \"192.168.1.10\"; to_port = 8080 }\n}\n",
+	    "the same ports", "a range with a to_port is refused");
+	refuses("interface wan0 {\n\tport_forward \"x\" { protocol = \"tcp\"; port = 80; "
+	    "to = \"@self\"; hairpin = false }\n}\n",
+	    "no return path", "a forward to this host with hairpin is refused");
+	refuses("interface wan0 {\n"
+	    "\tport_forward \"x\" { protocol = \"tcp\"; port = \"80-90\"; to = \"192.168.1.10\" }\n"
+	    "\tport_forward \"y\" { protocol = \"tcp\"; port = 85; to = \"192.168.1.11\" }\n}\n",
+	    "would never match", "a port inside another forward's range is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5489,6 +5526,7 @@ int main(void)
 	firewall_mangle_cases();
 	firewall_protocol_number_cases();
 	firewall_host_address_cases();
+	port_forward_range_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

@@ -1838,6 +1838,9 @@ typedef struct {
 	char *name;
 	char *protocol;
 	int   port;
+	/* A range's last port, 0 for one port (10.1006). `to` is "@self" for a
+	 * forward to this host. */
+	int   port_last;
 	char *to;
 	int   to_port;
 	int   hairpin;

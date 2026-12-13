@@ -87,6 +87,21 @@ bool is_port(const QString &text)
 	return ok && value >= 1 && value <= 65535;
 }
 
+/* "LOW-HIGH", two ports with the lower first (10.1006). */
+bool is_port_range(const QString &text)
+{
+	const QStringList ends = text.split(QLatin1Char('-'));
+	bool              low_ok = false;
+	bool              high_ok = false;
+
+	if (ends.size() != 2) {
+		return false;
+	}
+	const int low = ends.at(0).toInt(&low_ok);
+	const int high = ends.at(1).toInt(&high_ok);
+	return low_ok && high_ok && low >= 1 && high <= 65535 && low < high;
+}
+
 /* A name, a MAC or an address in a cell: no quote, backslash, brace,
  * semicolon or space, which is everything a cell could use to say more than
  * its value. */
@@ -480,7 +495,9 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	        QStringLiteral("to"), QStringLiteral("to port"), QStringLiteral("hairpin"),
 	        QStringLiteral("from") });
 	forwards->setToolTip(QStringLiteral(
-	    "protocol is tcp or udp; to port blank for the same port; hairpin blank or yes for "
+	    "protocol is tcp or udp; port a number or a range, 6000-6010, which reaches the host on "
+	    "the same ports; to an address, a reservation's name, or @self for this host; "
+	    "to port blank for the same port; hairpin blank or yes for "
 	    "reachable from inside too (0299), no to turn that off; from blank for anyone, or the "
 	    "one IPv4 address or network allowed to use it, such as 203.0.113.0/24 (0336)."));
 
@@ -719,7 +736,11 @@ void ncfg_interface_dialog::load_existing()
 		put_row(reservations, { one.name, one.mac, one.address });
 	}
 	for (const auto &one : existing.port_forwards) {
-		put_row(forwards, { one.name, one.protocol, QString::number(one.port), one.to,
+		/* A range as it is written, "6000-6010" (10.1006). */
+		put_row(forwards, { one.name, one.protocol,
+		    one.port_last > 0 ? QStringLiteral("%1-%2").arg(one.port).arg(one.port_last)
+		                      : QString::number(one.port),
+		    one.to,
 		    one.to_port > 0 ? QString::number(one.to_port) : QString(),
 		    one.hairpin < 0 ? QString() : (one.hairpin ? QStringLiteral("yes")
 		                                               : QStringLiteral("no")),
@@ -1116,10 +1137,14 @@ QString ncfg_interface_dialog::block_text() const
 		body << QStringLiteral("\t}");
 	}
 	for (int row = 0; row < forwards->rowCount(); row++) {
-		QString line = QStringLiteral("\tport_forward \"%1\" { protocol = \"%2\"; port = %3; "
+		/* A range is a string in the language (10.1006). */
+		const QString port = text_at(forwards, row, 2);
+		QString       line = QStringLiteral("\tport_forward \"%1\" { protocol = \"%2\"; port = %3; "
 		                              "to = \"%4\"")
 		                   .arg(text_at(forwards, row, 0), text_at(forwards, row, 1),
-		                       text_at(forwards, row, 2), text_at(forwards, row, 3));
+		                       port.contains(QLatin1Char('-')) ? QStringLiteral("\"%1\"").arg(port)
+		                                                       : port,
+		                       text_at(forwards, row, 3));
 		if (!text_at(forwards, row, 4).isEmpty()) {
 			line += QStringLiteral("; to_port = %1").arg(text_at(forwards, row, 4));
 		}
@@ -1316,7 +1341,8 @@ void ncfg_interface_dialog::submit()
 		const QString hairpin = text_at(forwards, row, 5);
 		if (!is_word(text_at(forwards, row, 0)) || !is_word(text_at(forwards, row, 3)) ||
 		    (protocol != QLatin1String("tcp") && protocol != QLatin1String("udp")) ||
-		    !is_port(text_at(forwards, row, 2)) ||
+		    /* A port, or a range of them (10.1006). */
+		    !(is_port(text_at(forwards, row, 2)) || is_port_range(text_at(forwards, row, 2))) ||
 		    (!text_at(forwards, row, 4).isEmpty() && !is_port(text_at(forwards, row, 4))) ||
 		    (!hairpin.isEmpty() && hairpin != QLatin1String("yes") &&
 		    hairpin != QLatin1String("no")) ||

@@ -753,6 +753,27 @@ static void lower_port_forward(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *bl
 				    "`%s` is not a protocol a port forward can match: tcp or udp", text);
 			}
 			free(text);
+		} else if (strcmp(assignment->key, "port") == 0 &&
+		    assignment->value->kind == NCFG_AST_STRING) {
+			/* A range, "6000-6010" (10.1006), the host's ports the same. */
+			char         *text = ncfg_as_string(ctx, assignment->value);
+			unsigned long low = 0, high = 0;
+			char          tail = 0;
+
+			if (!text) {
+				continue;
+			}
+			if (sscanf(text, "%lu-%lu%c", &low, &high, &tail) != 2 || low < 1 ||
+			    high > 65535 || low >= high) {
+				ncfg_diag(ctx, assignment->span, "`%s` is not a port range: two ports from "
+				    "1 to 65535 with a dash, the lower first, as \"6000-6010\"", text);
+				free(text);
+				continue;
+			}
+			free(text);
+			forward.port = (int64_t)low;
+			forward.port_last = (int64_t)high;
+			has_port = 1;
 		} else if (strcmp(assignment->key, "port") == 0 ||
 		    strcmp(assignment->key, "to_port") == 0) {
 			if (!ncfg_as_i64(ctx, assignment->value, &value)) {
@@ -782,6 +803,15 @@ static void lower_port_forward(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *bl
 			ncfg_address_t address;
 
 			if (!text) {
+				continue;
+			}
+			/* **This host** (10.1006): a redirect to one of its own ports --
+			 * a proxy that traffic passing through is turned to. */
+			if (strcmp(text, NCFG_PORT_FORWARD_SELF) == 0) {
+				free(forward.to);
+				free(forward.to_host);
+				forward.to_host = NULL;
+				forward.to = text;
 				continue;
 			}
 			/* **A reservation's name** (10.618), so the host's address is
@@ -825,6 +855,20 @@ static void lower_port_forward(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *bl
 			    assignment->key);
 		}
 	}
+	/* A range keeps the host's ports as they are: one to_port cannot say
+	 * where each of them goes (10.1006). */
+	if (forward.port_last && forward.to_port.has) {
+		ncfg_diag(ctx, block->span, "port_forward `%s` forwards a range of ports and names a "
+		    "`to_port`: a range reaches the host on the same ports", forward.name);
+		forward.to_port.has = 0;
+		has_port = 0;
+	}
+	if (forward.to && strcmp(forward.to, NCFG_PORT_FORWARD_SELF) == 0 && forward.hairpin.has) {
+		ncfg_diag(ctx, block->span, "port_forward `%s` goes to this host, so there is no "
+		    "return path to `hairpin`", forward.name);
+		forward.hairpin.has = 0;
+		has_port = 0;
+	}
 	if (!has_protocol || !has_port || (!forward.to && !forward.to_host)) {
 		ncfg_diag(ctx, block->span, "port_forward `%s` needs a `protocol`, a `port` and a `to`",
 		    forward.name);
@@ -837,8 +881,14 @@ static void lower_port_forward(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *bl
 	for (i = 0; i < interface->port_forward_count; i++) {
 		const ncfg_port_forward_t *earlier = &interface->port_forwards[i];
 
+		/* A range overlapping a port, or another range, is the same clash
+		 * (10.1006). */
+		const int64_t earlier_last = earlier->port_last ? earlier->port_last : earlier->port;
+		const int64_t last = forward.port_last ? forward.port_last : forward.port;
+
 		if (strcmp(earlier->name, forward.name) == 0 ||
-		    (earlier->protocol == forward.protocol && earlier->port == forward.port)) {
+		    (earlier->protocol == forward.protocol && earlier->port <= last &&
+		    forward.port <= earlier_last)) {
 			ncfg_diag(ctx, block->span,
 			    "port_forward `%s` on `%s` has the name or the port of `%s`: the first would "
 			    "win and the second would never match", forward.name, interface->name,

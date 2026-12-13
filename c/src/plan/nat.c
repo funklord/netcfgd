@@ -833,12 +833,23 @@ static ncfg_forward_rule_t *wanted_forwards(ncfg_builder_t *builder, size_t *cou
 			rule.name = forward->name;
 			rule.protocol = forward->protocol;
 			rule.port = (uint16_t)forward->port;
+			rule.port_last = (uint16_t)forward->port_last;
 			rule.to = forward->to;
 			rule.to_port = (uint16_t)(forward->to_port.has ? forward->to_port.value
 			                                               : forward->port);
 			/* The forward and its reflections; the return path only
 			 * carries what they let in (0336). */
 			rule.from = forward->from;
+			/* To this host (10.1006): one redirect, and nothing to reflect
+			 * or carry back -- the host it sends to is this one. */
+			if (forward->to && strcmp(forward->to, NCFG_PORT_FORWARD_SELF) == 0) {
+				rule.kind = NCFG_FORWARD_RULE_REDIRECT;
+				rule.to = NULL;
+				if (!add_rule(&rules, count, &room, &rule)) {
+					goto oom;
+				}
+				continue;
+			}
 			if (!add_rule(&rules, count, &room, &rule)) {
 				goto oom;
 			}
@@ -919,7 +930,9 @@ static ncfg_forward_rule_t *installed_forwards(const ncfg_observed_t *observed, 
 		rules[at].kind = seen->kind && strcmp(seen->kind, "reflect") == 0
 		    ? NCFG_FORWARD_RULE_REFLECT
 		    : seen->kind && strcmp(seen->kind, "hairpin") == 0 ? NCFG_FORWARD_RULE_HAIRPIN
-		                                                       : NCFG_FORWARD_RULE_FORWARD;
+		    : seen->kind && strcmp(seen->kind, "redirect") == 0 ? NCFG_FORWARD_RULE_REDIRECT
+		                                                        : NCFG_FORWARD_RULE_FORWARD;
+		rules[at].port_last = (uint16_t)seen->port_last;
 		rules[at].interface = seen->interface;
 		rules[at].name = seen->name;
 		rules[at].protocol = seen->protocol && strcmp(seen->protocol, "udp") == 0
@@ -950,6 +963,7 @@ static int same_forwards(const ncfg_forward_rule_t *wanted, size_t count,
 		if (rule_order(&wanted[at], &installed[at]) != 0 ||
 		    wanted[at].protocol != installed[at].protocol ||
 		    wanted[at].port != installed[at].port || wanted[at].to_port != installed[at].to_port ||
+		    wanted[at].port_last != installed[at].port_last ||
 		    text_order(wanted[at].to, installed[at].to) != 0 ||
 		    text_order(wanted[at].via, installed[at].via) != 0 ||
 		    text_order(wanted[at].from, installed[at].from) != 0) {
@@ -985,6 +999,12 @@ static const char *describe_forwards(ncfg_plan_t *plan, const ncfg_forward_rule_
 				ncfg_buf_addf(&buf, " from %s", rule->from);
 			}
 			first = 0;
+		} else if (rule->kind == NCFG_FORWARD_RULE_REDIRECT) {
+			ncfg_buf_addf(&buf, "%s%s/%s %s %u -> this host:%u", first ? "" : "; ",
+			    rule->interface ? rule->interface : "", rule->name ? rule->name : "",
+			    rule->protocol == NCFG_PORT_FORWARD_UDP ? "udp" : "tcp", (unsigned)rule->port,
+			    (unsigned)rule->to_port);
+			first = 0;
 		} else if (rule->kind == NCFG_FORWARD_RULE_REFLECT) {
 			ncfg_buf_addf(&buf, ", reflected at %s", rule->address ? rule->address : "");
 		} else {
@@ -1011,7 +1031,34 @@ static void warn_forwards(ncfg_builder_t *builder)
 	for (i = 0; i < desired->interface_count; i++) {
 		const ncfg_interface_t *interface = &desired->interfaces[i];
 
+		size_t passing = 0;
+
 		if (interface->port_forward_count == 0u) {
+			continue;
+		}
+		/* A redirect is to this host (10.1006): nothing is forwarded, so the
+		 * interface's setting is not asked; what is, is whether the input
+		 * chain lets the port in. */
+		for (at = 0; at < interface->port_forward_count; at++) {
+			const ncfg_port_forward_t *forward = &interface->port_forwards[at];
+
+			if (forward->to && strcmp(forward->to, NCFG_PORT_FORWARD_SELF) == 0) {
+				const int64_t port = forward->to_port.has ? forward->to_port.value : forward->port;
+
+				if (!ncfg_plan_input_accepts(desired, interface->name,
+				        forward->protocol == NCFG_PORT_FORWARD_UDP ? NCFG_FIREWALL_PROTO_UDP
+				                                                   : NCFG_FIREWALL_PROTO_TCP,
+				        port)) {
+					ncfg_plan_warnf(builder->plan, interface->name,
+					    "port forward `%s/%s` redirects to this host's port %lld, and the "
+					    "firewall's input chain drops it: accept it on `%s`", interface->name,
+					    forward->name, (long long)port, interface->name);
+				}
+			} else {
+				passing++;
+			}
+		}
+		if (passing == 0u) {
 			continue;
 		}
 		if (!interface->forwarding.has || !interface->forwarding.value) {
@@ -1029,6 +1076,9 @@ static void warn_forwards(ncfg_builder_t *builder)
 			const char                *via = NULL;
 			const char                *network = NULL;
 
+			if (forward->to && strcmp(forward->to, NCFG_PORT_FORWARD_SELF) == 0) {
+				continue;
+			}
 			if ((!forward->hairpin.has || forward->hairpin.value) &&
 			    !network_of(builder->plan, desired, forward->to, &via, &network)) {
 				ncfg_plan_warnf(builder->plan, interface->name,
@@ -1046,7 +1096,8 @@ static void warn_forwards(ncfg_builder_t *builder)
 			const ncfg_port_forward_t   *forward = &interface->port_forwards[at];
 			const ncfg_firewall_chain_t *chain = &desired->firewall->forward;
 			int                          accepted =
-			    ncfg_plan_forward_accepts_translated(desired);
+			    ncfg_plan_forward_accepts_translated(desired) ||
+			    (forward->to && strcmp(forward->to, NCFG_PORT_FORWARD_SELF) == 0);
 			size_t                       r;
 			size_t                       t;
 

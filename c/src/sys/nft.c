@@ -2965,7 +2965,8 @@ static void prerouting_chain(ncfg_buf_t *attrs)
 static const char *forward_role(int kind)
 {
 	return kind == NCFG_FORWARD_RULE_REFLECT ? "reflect"
-	    : kind == NCFG_FORWARD_RULE_HAIRPIN  ? "hairpin" : "";
+	    : kind == NCFG_FORWARD_RULE_HAIRPIN  ? "hairpin"
+	    : kind == NCFG_FORWARD_RULE_REDIRECT ? "redirect" : "";
 }
 
 /* The chain a kind of forward rule sits in: the return path is source NAT. */
@@ -2976,13 +2977,21 @@ static const char *forward_chain(int kind)
 
 int ncfg_nft_forward_text(const ncfg_forward_rule_t *forward, ncfg_buf_t *out)
 {
-	if (!forward || !out || !forward->interface || !forward->name || !forward->to) {
+	/* A redirect goes to this host and names no address (10.1006). */
+	const char *to = forward && forward->kind == NCFG_FORWARD_RULE_REDIRECT
+	    ? NCFG_PORT_FORWARD_SELF : forward ? forward->to : NULL;
+
+	if (!forward || !out || !forward->interface || !forward->name || !to) {
 		return 0;
 	}
 	ncfg_buf_addf(out, "chain %s\ninterface %s\nprotocol %s\nport %u\nto %s\nto_port %u\n",
 	    forward_chain(forward->kind), forward->interface,
 	    forward->protocol == NCFG_PORT_FORWARD_UDP ? "udp" : "tcp", (unsigned)forward->port,
-	    forward->to, (unsigned)forward->to_port);
+	    to, (unsigned)forward->to_port);
+	/* Only where it is a range (10.1006), so no digest before it changes. */
+	if (forward->port_last) {
+		ncfg_buf_addf(out, "port_last %u\n", (unsigned)forward->port_last);
+	}
 	/* The forward itself has no role line, so its digest is the one 0298
 	 * wrote and an installed forward from before 0299 still reads as itself. */
 	if (forward->kind != NCFG_FORWARD_RULE_FORWARD) {
@@ -3025,12 +3034,28 @@ static int forward_checked(const ncfg_forward_rule_t *forward, forward_parts_t *
 	int         wrote;
 
 	memset(parts, 0, sizeof(*parts));
-	if (!forward->name || !forward->to) {
+	if (!forward->name || (!forward->to && forward->kind != NCFG_FORWARD_RULE_REDIRECT)) {
 		ncfg_error_set(err, err_size, "a port forward with no name or no address");
 		return 0;
 	}
 	if (!valid_uplink(forward->interface, err, err_size)) {
 		return 0;
+	}
+	if (forward->port_last && forward->port_last <= forward->port) {
+		ncfg_error_set(err, err_size, "port forward `%s/%s` has a range that ends before it "
+		    "starts", forward->interface, forward->name);
+		return 0;
+	}
+	/* A redirect sends to this host (10.1006): no address, IPv4 or IPv6
+	 * alike, and a source it is limited to is either family's. */
+	if (forward->kind == NCFG_FORWARD_RULE_REDIRECT) {
+		if (forward->port == 0u || forward->to_port == 0u) {
+			ncfg_error_set(err, err_size, "port forward `%s/%s` has a port of 0",
+			    forward->interface, forward->name);
+			return 0;
+		}
+		parts->to_length = 4u;
+		goto redirect_checked;
 	}
 	/* **IPv6 for a plain forward only** (0305): DNS interception sends to
 	 * the router's own IPv6 address. A reflection and a return path are the
@@ -3070,6 +3095,7 @@ static int forward_checked(const ncfg_forward_rule_t *forward, forward_parts_t *
 			return 0;
 		}
 	}
+redirect_checked:
 	/* A source (0336) limits who arrives, so it is the forward's and its
 	 * reflections', never the return path's; and an IPv4 forward's. */
 	if (forward->from) {
@@ -3084,7 +3110,8 @@ static int forward_checked(const ncfg_forward_rule_t *forward, forward_parts_t *
 		parts->has_from = 1;
 	}
 	if (forward->kind != NCFG_FORWARD_RULE_FORWARD && forward->kind != NCFG_FORWARD_RULE_REFLECT &&
-	    forward->kind != NCFG_FORWARD_RULE_HAIRPIN) {
+	    forward->kind != NCFG_FORWARD_RULE_HAIRPIN &&
+	    forward->kind != NCFG_FORWARD_RULE_REDIRECT) {
 		ncfg_error_set(err, err_size, "port forward `%s/%s` is of a kind netcfgd does not write",
 		    forward->interface, forward->name);
 		return 0;
@@ -3201,10 +3228,47 @@ static void forward_rule(ncfg_buf_t *attrs, const ncfg_forward_rule_t *forward,
 	put_meta(&expressions, NFT_META_L4PROTO);
 	put_cmp(&expressions, NFT_CMP_EQ, &number, 1u);
 	put_payload(&expressions, NFT_PAYLOAD_TRANSPORT_HEADER, 2u, 2u);
-	put_cmp(&expressions, NFT_CMP_EQ, &port, sizeof(port));
+	if (forward->port_last) {
+		/* A range (10.1006), as nft writes `tcp dport 6000-6010`; the host's
+		 * ports are the same, so the return path's range is too. */
+		char range[16];
+
+		(void)snprintf(range, sizeof(range), "%u-%u",
+		    (unsigned)(forward->kind == NCFG_FORWARD_RULE_HAIRPIN ? forward->to_port
+		                                                          : forward->port),
+		    (unsigned)(forward->port_last + (forward->kind == NCFG_FORWARD_RULE_HAIRPIN
+		                                         ? forward->to_port - forward->port : 0)));
+		put_port_text(&expressions, range, 0);
+	} else {
+		put_cmp(&expressions, NFT_CMP_EQ, &port, sizeof(port));
+	}
 	if (forward->kind == NCFG_FORWARD_RULE_HAIRPIN) {
 		ncfg_buf_init(&data, 0);
 		put_expression(&expressions, "masq", &data);
+		ncfg_buf_free(&data);
+	} else if (forward->kind == NCFG_FORWARD_RULE_REDIRECT) {
+		/* `redirect to :Q` (10.1006), as nft writes it; a range keeps its
+		 * ports and is a bare `redirect`. */
+		ncfg_buf_init(&data, 0);
+		if (!forward->port_last) {
+			put_immediate(&expressions, NFT_REG_1, &to_port, sizeof(to_port));
+			put_be32(&data, NFTA_REDIR_REG_PROTO_MIN, NFT_REG_1);
+			put_be32(&data, NFTA_REDIR_REG_PROTO_MAX, NFT_REG_1);
+			put_be32(&data, NFTA_REDIR_FLAGS, NF_NAT_RANGE_PROTO_SPECIFIED);
+		}
+		put_expression(&expressions, "redir", &data);
+		ncfg_buf_free(&data);
+	} else if (forward->port_last) {
+		/* A range to the host's same ports: the address alone, as nft writes
+		 * `dnat ip to A` (10.1006). */
+		put_immediate(&expressions, NFT_REG_1, parts->to, parts->to_length);
+		ncfg_buf_init(&data, 0);
+		put_be32(&data, NFTA_NAT_TYPE, NFT_NAT_DNAT);
+		put_be32(&data, NFTA_NAT_FAMILY, parts->to_length == 16u ? NFPROTO_IPV6 : NFPROTO_IPV4);
+		put_be32(&data, NFTA_NAT_REG_ADDR_MIN, NFT_REG_1);
+		put_be32(&data, NFTA_NAT_REG_ADDR_MAX, NFT_REG_1);
+		put_be32(&data, NFTA_NAT_FLAGS, NF_NAT_RANGE_MAP_IPS);
+		put_expression(&expressions, "nat", &data);
 		ncfg_buf_free(&data);
 	} else {
 		put_immediate(&expressions, NFT_REG_1, parts->to, parts->to_length);
@@ -6300,6 +6364,8 @@ typedef struct {
 	int      nat;
 	uint32_t nat_family;
 	int      masq;
+	uint16_t dport_last; /* a range's last port (10.1006) */
+	int      redir;      /* `redirect` (10.1006) */
 } forward_seen_t;
 
 /* One comparison, into what the register held. 0 for one netcfgd does not
@@ -6437,6 +6503,8 @@ int ncfg_nft_forward_read(const void *payload, size_t length, ncfg_nft_kernel_fo
 		out->kind = NCFG_FORWARD_RULE_REFLECT;
 	} else if (strcmp(role, "hairpin") == 0) {
 		out->kind = NCFG_FORWARD_RULE_HAIRPIN;
+	} else if (strcmp(role, "redirect") == 0) {
+		out->kind = NCFG_FORWARD_RULE_REDIRECT;
 	} else {
 		ncfg_error_set(err, err_size, "forward `%s` names a role `%s` netcfgd does not write",
 		    identity.name, role);
@@ -6475,7 +6543,7 @@ int ncfg_nft_forward_read(const void *payload, size_t length, ncfg_nft_kernel_fo
 		    NCFG_WIRE_OK) {
 			ncfg_wire_attrs_start(&data, data_attr.value, data_attr.length);
 		}
-		if (seen.nat || seen.masq) {
+		if (seen.nat || seen.masq || seen.redir) {
 			ncfg_error_set(err, err_size, "forward `%s` has an expression after its translation",
 			    identity.name);
 			return 0;
@@ -6512,6 +6580,63 @@ int ncfg_nft_forward_read(const void *payload, size_t length, ncfg_nft_kernel_fo
 			}
 			reading.what = LOADED_NONE;
 			reading.mask_length = 0;
+		} else if (strcmp(name, "range") == 0 && reading.what == LOADED_PAYLOAD &&
+		    reading.base == NFT_PAYLOAD_TRANSPORT_HEADER && reading.offset == 2u &&
+		    reading.length == 2u && !seen.has_dport) {
+			/* A range of ports (10.1006), as `put_port_text` writes one. */
+			const uint8_t *low = NULL;
+			const uint8_t *high = NULL;
+			size_t         low_length = 0, high_length = 0;
+			uint16_t       first, last;
+
+			if (!be32_member(&data, NFTA_RANGE_OP, &value) || value != NFT_RANGE_EQ ||
+			    !data_value(&data, NFTA_RANGE_FROM_DATA, &low, &low_length) ||
+			    !data_value(&data, NFTA_RANGE_TO_DATA, &high, &high_length) ||
+			    low_length != 2u || high_length != 2u) {
+				ncfg_error_set(err, err_size, "forward `%s` has a range netcfgd does not write",
+				    identity.name);
+				return 0;
+			}
+			memcpy(&first, low, 2u);
+			memcpy(&last, high, 2u);
+			seen.has_dport = 1;
+			seen.dport = ntohs(first);
+			seen.dport_last = ntohs(last);
+			if (seen.dport_last <= seen.dport) {
+				ncfg_error_set(err, err_size, "forward `%s` has a range netcfgd does not write",
+				    identity.name);
+				return 0;
+			}
+			reading.what = LOADED_NONE;
+		} else if (strcmp(name, "immediate") == 0 && out->kind == NCFG_FORWARD_RULE_REDIRECT) {
+			/* A redirect's port into register 1 (10.1006). */
+			const uint32_t reg = register_of(&data, NFTA_IMMEDIATE_DREG);
+			uint16_t       port;
+
+			if (reg != NFT_REG_1 || seen.has_to_port ||
+			    !data_value(&data, NFTA_IMMEDIATE_DATA, &bytes, &bytes_length) ||
+			    bytes_length != 2u) {
+				ncfg_error_set(err, err_size, "forward `%s` loads something netcfgd does not "
+				    "write", identity.name);
+				return 0;
+			}
+			memcpy(&port, bytes, 2u);
+			seen.to_port = ntohs(port);
+			seen.has_to_port = 1;
+		} else if (strcmp(name, "redir") == 0) {
+			/* `redirect to :Q`, the port in register 1, or a bare `redirect`
+			 * keeping a range's ports (10.1006). */
+			const uint32_t low = register_of(&data, NFTA_REDIR_REG_PROTO_MIN);
+			const uint32_t high = register_of(&data, NFTA_REDIR_REG_PROTO_MAX);
+
+			if (out->kind != NCFG_FORWARD_RULE_REDIRECT ||
+			    (seen.has_to_port ? low != NFT_REG_1 || (high != 0u && high != NFT_REG_1)
+			                      : low != 0u || high != 0u)) {
+				ncfg_error_set(err, err_size, "forward `%s` redirects in a way netcfgd does not "
+				    "write", identity.name);
+				return 0;
+			}
+			seen.redir = 1;
 		} else if (strcmp(name, "immediate") == 0) {
 			const uint32_t reg = register_of(&data, NFTA_IMMEDIATE_DREG);
 
@@ -6541,7 +6666,9 @@ int ncfg_nft_forward_read(const void *payload, size_t length, ncfg_nft_kernel_fo
 			    (register_of(&data, NFTA_NAT_FAMILY) != NFPROTO_IPV4 &&
 			    register_of(&data, NFTA_NAT_FAMILY) != NFPROTO_IPV6) ||
 			    register_of(&data, NFTA_NAT_REG_ADDR_MIN) != NFT_REG_1 ||
-			    register_of(&data, NFTA_NAT_REG_PROTO_MIN) != NFT_REG_2 ||
+			    /* A range keeps its ports, and names none (10.1006). */
+			    register_of(&data, NFTA_NAT_REG_PROTO_MIN) !=
+			        (seen.dport_last ? 0u : (uint32_t)NFT_REG_2) ||
 			    (register_of(&data, NFTA_NAT_REG_ADDR_MAX) != 0u &&
 			    register_of(&data, NFTA_NAT_REG_ADDR_MAX) != NFT_REG_1) ||
 			    (register_of(&data, NFTA_NAT_REG_PROTO_MAX) != 0u &&
@@ -6568,14 +6695,23 @@ int ncfg_nft_forward_read(const void *payload, size_t length, ncfg_nft_kernel_fo
 		 * source (0336), or IPv6 with one (0305) -- the family, the address
 		 * and the translation agreeing. */
 		shape = seen.iif_op == 1 && !seen.oif[0] && seen.ipv4 == seen.has_saddr &&
-		    !seen.has_daddr && seen.has_to && seen.has_to_port && seen.nat &&
+		    !seen.has_daddr && seen.has_to && (seen.has_to_port != (seen.dport_last != 0u)) &&
+		    seen.nat &&
 		    (seen.ipv6 ? seen.to_length == 16u && seen.nat_family == NFPROTO_IPV6
 		               : seen.to_length == 4u && seen.nat_family == NFPROTO_IPV4);
 		break;
 	case NCFG_FORWARD_RULE_REFLECT:
 		shape = seen.iif_op == 2 && !seen.oif[0] && seen.ipv4 &&
-		    seen.has_daddr && seen.has_to && seen.to_length == 4u && seen.has_to_port &&
+		    seen.has_daddr && seen.has_to && seen.to_length == 4u &&
+		    (seen.has_to_port != (seen.dport_last != 0u)) &&
 		    seen.nat && seen.nat_family == NFPROTO_IPV4;
+		break;
+	case NCFG_FORWARD_RULE_REDIRECT:
+		/* 10.1006: the interface, a source with its family where one is
+		 * named, and a redirect -- with a port, or keeping a range's. */
+		shape = seen.iif_op == 1 && !seen.oif[0] && seen.ipv4 == seen.has_saddr &&
+		    !seen.ipv6 && !seen.has_daddr && !seen.has_to && seen.redir &&
+		    (seen.has_to_port != (seen.dport_last != 0u));
 		break;
 	default:
 		shape = seen.iif_op == 0 && seen.oif[0] && seen.ipv4 && !seen.ipv6 && seen.has_saddr &&
@@ -6589,6 +6725,11 @@ int ncfg_nft_forward_read(const void *payload, size_t length, ncfg_nft_kernel_fo
 	}
 	out->protocol = seen.proto == IPPROTO_UDP ? NCFG_PORT_FORWARD_UDP : NCFG_PORT_FORWARD_TCP;
 	out->port = seen.dport;
+	out->port_last = seen.dport_last;
+	/* A range reaches the host on its own ports (10.1006). */
+	if (seen.dport_last && !seen.has_to_port) {
+		seen.to_port = seen.dport;
+	}
 	if (out->kind == NCFG_FORWARD_RULE_HAIRPIN) {
 		char net[16];
 
@@ -6620,6 +6761,11 @@ int ncfg_nft_forward_read(const void *payload, size_t length, ncfg_nft_kernel_fo
 		}
 	}
 	out->to_port = seen.to_port;
+	/* A redirect sends to this host, and names no address (10.1006). */
+	if (out->kind == NCFG_FORWARD_RULE_REDIRECT) {
+		out->to[0] = '\0';
+		return 1;
+	}
 	if (!inet_ntop(seen.to_length == 16u ? AF_INET6 : AF_INET, seen.to, out->to,
 	        sizeof(out->to))) {
 		ncfg_error_set(err, err_size, "forward `%s` sends to an address it cannot print",

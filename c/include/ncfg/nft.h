@@ -515,6 +515,7 @@ typedef struct {
 	char     digest[NCFG_NFT_DIGEST_HEX + 1u];
 	int      protocol;
 	uint16_t port;
+	uint16_t port_last;    /* a range's last port, or 0 (10.1006) */
 	char     to[48];       /* an IPv6 host only for a forward (0305) */
 	uint16_t to_port;
 	char     address[16];  /* reflect */

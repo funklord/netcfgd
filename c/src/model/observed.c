@@ -1613,6 +1613,9 @@ static const ncfg_field_t observed_forward_fields[] = {
 	    .offset = offsetof(ncfg_observed_forward_t, protocol) },
 	{ .name = "port", .kind = NCFG_F_INT, R_U16,
 	    .offset = offsetof(ncfg_observed_forward_t, port) },
+	/* Absent for one port (10.1006). */
+	{ .name = "port_last", .kind = NCFG_F_INT, R_U16, .flags = NCFG_FF_OMIT_ZERO,
+	    .offset = offsetof(ncfg_observed_forward_t, port_last) },
 	{ .name = "to", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_forward_t, to) },
 	{ .name = "to_port", .kind = NCFG_F_INT, R_U16,
 	    .offset = offsetof(ncfg_observed_forward_t, to_port) },

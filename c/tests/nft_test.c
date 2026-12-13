@@ -1876,9 +1876,9 @@ static void forwards_are_written_and_read_back(void)
 	static const char *const  uplinks[] = { "wan0" };
 	const ncfg_forward_rule_t forwards[2] = {
 		{ NCFG_FORWARD_RULE_FORWARD, "wan0", "web", NCFG_PORT_FORWARD_TCP, 443u, "192.168.1.10",
-		    8443u, NULL, NULL, NULL, NULL },
+		    8443u, NULL, NULL, NULL, NULL, 0u },
 		{ NCFG_FORWARD_RULE_FORWARD, "wan0", "dns", NCFG_PORT_FORWARD_UDP, 53u, "192.168.1.11",
-		    53u, NULL, NULL, NULL, NULL },
+		    53u, NULL, NULL, NULL, NULL, 0u },
 	};
 	ncfg_forward_rule_t       bad;
 	ncfg_buf_t                out;
@@ -1947,7 +1947,7 @@ static void forwards_are_written_and_read_back(void)
 	 * own IPv6 address, read back with its family and in inet_ntop's form. */
 	{
 		const ncfg_forward_rule_t six = { NCFG_FORWARD_RULE_FORWARD, "lan0", "dns6+udp",
-			NCFG_PORT_FORWARD_UDP, 53u, "fd00:7::1", 53u, NULL, NULL, NULL, NULL };
+			NCFG_PORT_FORWARD_UDP, 53u, "fd00:7::1", 53u, NULL, NULL, NULL, NULL, 0u };
 		int                       found = 0;
 
 		ncfg_buf_init(&out, 0);
@@ -2054,11 +2054,11 @@ static void reflections_and_return_paths_are_read_back(void)
 {
 	const ncfg_forward_rule_t rules[3] = {
 		{ NCFG_FORWARD_RULE_FORWARD, "wan0", "web", NCFG_PORT_FORWARD_TCP, 443u, "192.168.1.10",
-		    8443u, NULL, NULL, NULL, NULL },
+		    8443u, NULL, NULL, NULL, NULL, 0u },
 		{ NCFG_FORWARD_RULE_REFLECT, "wan0", "web", NCFG_PORT_FORWARD_TCP, 443u, "192.168.1.10",
-		    8443u, "203.0.113.1", NULL, NULL, NULL },
+		    8443u, "203.0.113.1", NULL, NULL, NULL, 0u },
 		{ NCFG_FORWARD_RULE_HAIRPIN, "wan0", "web", NCFG_PORT_FORWARD_TCP, 8443u, "192.168.1.10",
-		    8443u, NULL, "192.168.1.0/24", "lan0", NULL },
+		    8443u, NULL, "192.168.1.0/24", "lan0", NULL, 0u },
 	};
 	ncfg_buf_t           out;
 	ncfg_nft_batch_t     batch;

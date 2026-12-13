@@ -888,7 +888,9 @@ static int read_forwards(const ncfg_observe_kernel_t *kernel, const ncfg_netlink
 		slot = &grown[observed->port_forward_count++];
 		memset(slot, 0, sizeof(*slot));
 		slot->kind = observe_dup(one.kind == NCFG_FORWARD_RULE_REFLECT ? "reflect"
-		    : one.kind == NCFG_FORWARD_RULE_HAIRPIN ? "hairpin" : "forward");
+		    : one.kind == NCFG_FORWARD_RULE_HAIRPIN ? "hairpin"
+		    : one.kind == NCFG_FORWARD_RULE_REDIRECT ? "redirect" : "forward");
+		slot->port_last = one.port_last;
 		if ((one.address[0] && !(slot->address = observe_dup(one.address))) ||
 		    (one.from[0] && !(slot->from = observe_dup(one.from))) ||
 		    (one.network[0] && !(slot->network = observe_dup(one.network))) ||

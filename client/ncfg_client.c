@@ -5905,6 +5905,8 @@ int ncfg_client_interface_config(ncfg_client_t *client, const char *interface,
 				one->name = member_text(doc, entry, "name");
 				one->protocol = member_text(doc, entry, "protocol");
 				one->port = (int)ncfg_json_int(doc, ncfg_json_member(doc, entry, "port"), 0);
+				one->port_last =
+				    (int)ncfg_json_int(doc, ncfg_json_member(doc, entry, "port_last"), 0);
 				/* The reservation's name where the forward named one
 				 * (10.618), so the dialog writes the name back rather than
 				 * pinning the forward to the address it stood for. */

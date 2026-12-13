@@ -720,7 +720,8 @@ struct ncfg_interface_config {
 		QString name;
 		QString protocol;
 		int     port = 0;
-		QString to;
+		int     port_last = 0; /* a range's last port, 10.1006 */
+		QString to;            /* "@self" for this host, 10.1006 */
 		int     to_port = -1; /* -1: the same port */
 		int     hairpin = -1; /* -1: unset, which is on */
 		QString from;         /* empty: anyone (0336) */

@@ -1628,6 +1628,8 @@ typedef struct ncfg_observed_forward {
 	char   *digest;
 	char   *protocol;
 	int64_t port;
+	/* A range's last port, 0 for one port (10.1006). */
+	int64_t port_last;
 	char   *to;
 	int64_t to_port;
 	/* The source a forward or reflection is limited to (0336), or NULL. */

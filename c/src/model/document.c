@@ -2062,6 +2062,9 @@ static const ncfg_field_t port_forward_fields[] = {
 	    .choices = &port_forward_proto_set, .offset = offsetof(ncfg_port_forward_t, protocol) },
 	{ .name = "port", .kind = NCFG_F_INT, R_U16, .flags = NCFG_FF_REQUIRED,
 	    .offset = offsetof(ncfg_port_forward_t, port) },
+	/* Absent for a single port (10.1006). */
+	{ .name = "port_last", .kind = NCFG_F_INT, R_U16, .flags = NCFG_FF_OMIT_ZERO,
+	    .offset = offsetof(ncfg_port_forward_t, port_last) },
 	{ .name = "to", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
 	    .offset = offsetof(ncfg_port_forward_t, to) },
 	/* Absent unless `to` named a reservation (10.618), so a document written

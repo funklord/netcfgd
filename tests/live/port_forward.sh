@@ -162,6 +162,48 @@ except OSError:
 ' 2>&1 || true
 }
 
+# A port other than 443 (10.1006), the same way.
+dial_port() { # $1 the namespace function, $2 the port
+	"$1" timeout 5 python3 "$work/dial_port.py" "$2" 2>&1 || true
+}
+cat > "$work/dial_port.py" <<'PY'
+import socket, sys
+try:
+    s = socket.create_connection(("203.0.113.1", int(sys.argv[1])), timeout=3)
+    print(s.recv(100).decode().strip() or "refused")
+except OSError:
+    print("refused")
+PY
+cat > "$work/dial_any.py" <<'PY'
+import socket
+try:
+    s = socket.create_connection(("198.51.100.7", 80), timeout=3)
+    print(s.recv(100).decode().strip() or "refused")
+except OSError:
+    print("refused")
+PY
+# A proxy on the router itself, this namespace, port 3128 (10.1006).
+cat > "$work/proxy.py" <<'PY'
+import socket, sys
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("0.0.0.0", 3128)); s.listen(1)
+open(sys.argv[1], "w").close()
+s.settimeout(int(sys.argv[2]) - 1)
+try:
+    c, peer = s.accept(); c.sendall(("proxy, from %s\n" % peer[0]).encode()); c.close()
+except OSError:
+    pass
+PY
+proxy() { # $1 how long to wait for a client
+	rm -f "$work/proxying"
+	timeout "$1" python3 "$work/proxy.py" "$work/proxying" "$1" > "$work/proxy.log" 2>&1 &
+	n=0
+	while [ ! -e "$work/proxying" ] && [ "$n" -lt 50 ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+}
+
 mkdir -p "$work/etc" "$work/run"
 export NCFG_CONFIG_DIR="$work/etc" NCFG_RUN_DIR="$work/run"
 ncfg="$build/ncfg"
@@ -271,6 +313,51 @@ write_config '	port_forward "web" { protocol = "tcp"; port = 443; to = "192.168.
 "$ncfg" apply > "$work/apply.log" 2>&1 || true
 serve 8
 check "and with another network named it does not" "$(dial W)" "refused"
+
+# A range of ports (10.1006): the host's are the same, so 8443 arrives as
+# 8443 -- nft's own `dnat ip to A`, no port named.
+write_config '	port_forward "games" { protocol = "tcp"; port = "8440-8450"; to = "192.168.1.10" }'
+"$ncfg" apply > "$work/apply.log" 2>&1 || true
+nft list ruleset > "$work/listed" 2>&1 || true
+has "a range is forwarded as nft writes it, the host's ports the same" "$work/listed" \
+	'iifname "wan0" tcp dport 8440-8450 dnat ip to 192.168.1.10 comment "name=wan0/games'
+"$ncfg" plan > "$work/plan.log" 2>&1 || true
+check "and the next plan has nothing to do with it" "$(head -1 "$work/plan.log")" "nothing to do"
+serve 8
+check "a port inside the range reaches the host on that port" "$(dial_port W 8443)" \
+	"through, from 203.0.113.2"
+# Another range under the same identity is a difference the reader sees.
+handle=$(nft -a list chain inet netcfgd prerouting | sed -n 's/.*tcp dport 8440-8450 .*name=wan0\/games sha.*# handle \([0-9]*\).*/\1/p')
+comment=$(nft list chain inet netcfgd prerouting | sed -n 's/.*tcp dport 8440-8450 .*comment "\(name=wan0\/games sha[^"]*\)".*/\1/p')
+nft replace rule inet netcfgd prerouting handle "$handle" iifname "wan0" tcp dport 8440-8451 dnat ip to 192.168.1.10 comment "\"$comment\""
+"$ncfg" plan > "$work/plan.log" 2>&1 || true
+check "another range under the same identity is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan.log" || true)" "1"
+
+# To this host (10.1006): a lan host's connection to any address on port 80
+# is turned to a proxy on the router's own 3128 -- a redirect, nothing
+# forwarded. The router is this namespace.
+I ip route add default via 192.168.1.1 2>/dev/null || true
+cat > "$work/etc/netcfgd.conf" <<'CONF'
+interface wan0 {
+	config = "203.0.113.1/24"
+	forwarding = true
+}
+interface lan0 {
+	config = "192.168.1.1/24"
+	forwarding = true
+	port_forward "proxy" { protocol = "tcp"; port = 80; to = "@self"; to_port = 3128 }
+}
+CONF
+"$ncfg" apply > "$work/apply.log" 2>&1 || true
+nft list ruleset > "$work/listed" 2>&1 || true
+has "a forward to this host is nft's own redirect" "$work/listed" \
+	'iifname "lan0" tcp dport 80 redirect to :3128 comment "name=lan0/proxy@redirect'
+"$ncfg" plan > "$work/plan.log" 2>&1 || true
+check "and the next plan has nothing to do with it" "$(head -1 "$work/plan.log")" "nothing to do"
+proxy 8
+check "a lan host's connection to any address reaches the router's proxy" \
+	"$(I timeout 5 python3 "$work/dial_any.py" 2>&1 || true)" "proxy, from 192.168.1.20"
 
 write_config ""
 "$ncfg" apply > "$work/apply.log" 2>&1 || true

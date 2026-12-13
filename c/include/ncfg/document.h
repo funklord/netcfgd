@@ -1598,6 +1598,9 @@ typedef struct {
 	char         *name; /* the label, and the sorting key */
 	int           protocol; /* ncfg_port_forward_protocol_t */
 	int64_t       port;
+	/* The last port of a range, `port = "6000-6010"`, the host's ports the
+	 * same (10.1006); 0 for a single port, and omitted then. */
+	int64_t       port_last;
 	/* The host's IPv4 address: what every rule uses. */
 	char         *to;
 	/* Where `to` named a reservation rather than an address -- `to = "nas"`
@@ -1629,8 +1632,13 @@ typedef struct {
 typedef enum {
 	NCFG_FORWARD_RULE_FORWARD,
 	NCFG_FORWARD_RULE_REFLECT,
-	NCFG_FORWARD_RULE_HAIRPIN
+	NCFG_FORWARD_RULE_HAIRPIN,
+	/* `to = "@self"` (10.1006): to a port of this host, `redirect`. */
+	NCFG_FORWARD_RULE_REDIRECT
 } ncfg_forward_rule_kind_t;
+
+/* What `to` holds for a forward to this host (10.1006). */
+#define NCFG_PORT_FORWARD_SELF "@self"
 
 typedef struct {
 	int         kind; /* ncfg_forward_rule_kind_t */
@@ -1644,6 +1652,9 @@ typedef struct {
 	const char *network; /* HAIRPIN: the host's network, as a CIDR */
 	const char *via;     /* HAIRPIN: the interface towards the host */
 	const char *from;    /* FORWARD, REFLECT: the source allowed, or NULL (0336) */
+	/* A range's last port, or 0 (10.1006); last, so a rule written out
+	 * field by field before it still reads as one port. */
+	uint16_t    port_last;
 } ncfg_forward_rule_t;
 
 #define NCFG_DHCP_SERVER_LEASE_DEFAULT 43200

@@ -360,6 +360,20 @@
 #	on_drift    = "report"
 #}
 
+# PORT FORWARDS (0298) live on the interface traffic arrives on: a port, or a
+# range of them reaching the host on the same ports, sent to a host behind --
+# by address or by a `dhcp_server` reservation's name -- or to this host with
+# `to = "@self"`, which turns a connection to any address into one to a port
+# of this machine, as a proxy wants (10.1006):
+
+#interface wan0 {
+#	port_forward "web"   { protocol = "tcp"; port = 443; to = "192.168.1.10"; to_port = 8443 }
+#	port_forward "games" { protocol = "udp"; port = "27000-27015"; to = "192.168.1.10" }
+#}
+#interface lan0 {
+#	port_forward "proxy" { protocol = "tcp"; port = 80; to = "@self"; to_port = 3128 }
+#}
+
 # `preference` is which interface wins when several could carry the default
 # route -- lower is better, and it is how a wired cable takes over from wifi.
 # `enabled = false` keeps the configuration and leaves the link down.

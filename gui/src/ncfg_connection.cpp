@@ -1724,6 +1724,7 @@ bool ncfg_connection::interface_config(const QString &interface, ncfg_interface_
 		one.name = from_c(found.port_forwards[i].name);
 		one.protocol = from_c(found.port_forwards[i].protocol);
 		one.port = found.port_forwards[i].port;
+		one.port_last = found.port_forwards[i].port_last;
 		one.to = from_c(found.port_forwards[i].to);
 		one.to_port = found.port_forwards[i].to_port;
 		one.hairpin = found.port_forwards[i].hairpin;

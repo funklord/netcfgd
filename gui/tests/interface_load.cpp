@@ -214,6 +214,11 @@ int main(int argc, char **argv)
 		                   "to = \"tv\"; to_port = 8443; hairpin = false; "
 		                   /* 0336: written with host bits, kept as the network. */
 		                   "from = \"203.0.113.9/24\" }\n"
+		                   /* 10.1006: a range, and one to this host. */
+		                   "\tport_forward \"games\" { protocol = \"udp\"; port = \"27000-27015\"; "
+		                   "to = \"tv\" }\n"
+		                   "\tport_forward \"proxy\" { protocol = \"tcp\"; port = 80; "
+		                   "to = \"@self\"; to_port = 3128 }\n"
 		                   "\tipv6_token = \"::5\"\n"
 		                   "\tguard = \"nfs root\"\n"
 		                   "\tadvertise { backend = \"radvd\"; prefixes = [\"@pd:wan0/1\"]; "
@@ -355,6 +360,10 @@ int main(int argc, char **argv)
 		        wrote.contains(QStringLiteral("port_forward \"web\" { protocol = \"tcp\"; port = "
 		                                    "443; to = \"tv\"; to_port = 8443; hairpin = "
 		                                    "false; from = \"203.0.113.0/24\" }")) &&
+		        wrote.contains(QStringLiteral("port_forward \"games\" { protocol = \"udp\"; "
+		                                    "port = \"27000-27015\"; to = \"tv\" }")) &&
+		        wrote.contains(QStringLiteral("port_forward \"proxy\" { protocol = \"tcp\"; "
+		                                    "port = 80; to = \"@self\"; to_port = 3128 }")) &&
 		        wrote.contains(QStringLiteral("ipv6_token = \"::5\"")) &&
 		        wrote.contains(QStringLiteral("guard = \"nfs root\"")) &&
 		        wrote.contains(QStringLiteral("\tadvertise {\n\t\tbackend = \"radvd\"\n"

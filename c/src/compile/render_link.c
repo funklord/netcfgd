@@ -814,10 +814,16 @@ static void render_port_forwards(const ncfg_interface_t *interface, ncfg_buf_t *
 			    forward->name ? forward->name : "");
 			continue;
 		}
-		ncfg_buf_addf(body, "\tport_forward \"%s\" {\n\t\tprotocol = \"%s\"\n"
-		    "\t\tport = %lld\n\t\tto = \"%s\"\n", forward->name,
-		    forward->protocol == NCFG_PORT_FORWARD_UDP ? "udp" : "tcp",
-		    (long long)forward->port, to);
+		ncfg_buf_addf(body, "\tport_forward \"%s\" {\n\t\tprotocol = \"%s\"\n", forward->name,
+		    forward->protocol == NCFG_PORT_FORWARD_UDP ? "udp" : "tcp");
+		/* A range as the string it is written as (10.1006). */
+		if (forward->port_last > forward->port) {
+			ncfg_buf_addf(body, "\t\tport = \"%lld-%lld\"\n", (long long)forward->port,
+			    (long long)forward->port_last);
+		} else {
+			ncfg_buf_addf(body, "\t\tport = %lld\n", (long long)forward->port);
+		}
+		ncfg_buf_addf(body, "\t\tto = \"%s\"\n", to);
 		if (forward->to_port.has) {
 			ncfg_buf_addf(body, "\t\tto_port = %lld\n", (long long)forward->to_port.value);
 		}

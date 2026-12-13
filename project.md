@@ -7036,6 +7036,37 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1006 A port forward may carry a range, or go to this host {#forward-range-redirect}
+
+Status:  settled 2026-12-13
+Decides: forward-range-redirect
+
+The eleventh of the holder's "complete, not cherrypicked" (10.996): 10.895 lists
+"`port_forward` is one port" and "no general `redirect`". `port = "6000-6010"`
+forwards a range; the host's ports are the same, which is nftables' own
+`dnat ip to A` with no port named, and a `to_port` beside a range is refused,
+since one port cannot say where each of them goes. `to = "@self"` sends to
+this host -- nft's `redirect to :PORT` -- so a forward on a LAN interface
+turns a connection to any address into one to a local proxy; it has nothing
+to reflect or carry back, so `hairpin` beside it is refused. A range
+overlapping another forward's port on the interface is refused as two equal
+ports were.
+
+Measured first with `nft --debug=netlink`: a range is one `range` expression
+over the destination port; the range's DNAT loads the address alone with
+`addr_min` and `addr_max` both register 1 and the map-IPs flag; a redirect
+loads the port into register 1 for `redir`. The reader takes each as written,
+the kind of a redirect named `@redirect` in its identity. The planner's
+warnings fit: a redirect needs no `forwarding` and no forward-chain accept,
+and is warned about where the input chain drops its port.
+
+Tests: lower_test (a range and `@self` kept, three refusals),
+tests/live/port_forward.sh (a range in the kernel as nft writes it, converged,
+a connection to a port inside it reaching the host on that port; another
+range under the same identity planned back, which fails with the range's
+comparison removed; a lan host's connection to an outside address reaching a
+proxy on the router), interface_load (both through the window's save).
+
 ## 10.1005 A host list holds addresses, and a rule names them {#firewall-host-addresses}
 
 Status:  settled 2026-12-13
