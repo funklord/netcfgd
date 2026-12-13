@@ -4,6 +4,7 @@
 #include "choice_edit.h"
 
 #include <QLineEdit>
+#include <QLocale>
 
 ncfg_choice_edit::ncfg_choice_edit(const QStringList &choices, QWidget *parent)
     : QComboBox(parent)
@@ -29,4 +30,21 @@ void ncfg_choice_edit::setText(const QString &text)
 void ncfg_choice_edit::setPlaceholderText(const QString &text)
 {
 	lineEdit()->setPlaceholderText(text);
+}
+
+ncfg_choice_edit *ncfg_country_choice(QWidget *parent)
+{
+	QStringList codes;
+
+	for (int at = QLocale::AnyTerritory + 1; at <= QLocale::LastTerritory; at++) {
+		const QString code = QLocale::territoryToCode(static_cast<QLocale::Territory>(at));
+
+		if (code.size() == 2 && !codes.contains(code)) {
+			codes << code;
+		}
+	}
+	codes.sort();
+	auto *box = new ncfg_choice_edit(codes, parent);
+	box->lineEdit()->setMaxLength(2);
+	return box;
 }

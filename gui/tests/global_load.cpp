@@ -129,17 +129,20 @@ int main(int argc, char **argv)
 
 	ncfg_global_view view(&connection);
 	view.refresh();
-	auto *country = view.findChild<QLineEdit *>(QStringLiteral("global_country"));
-	country->setText(QStringLiteral("se"));
+	auto *country = view.findChild<QComboBox *>(QStringLiteral("global_country"));
+	check(country && country->findText(QStringLiteral("SE")) > 0 ? QStringLiteral("offered")
+	                                                         : QStringLiteral("not offered"),
+	    QStringLiteral("offered"), "the country box offers the codes, SE among them");
+	country->setEditText(QStringLiteral("se"));
 	QMetaObject::invokeMethod(&view, "set_country");
 	check(country_of(&connection), QStringLiteral("SE"), "a country typed is pinned, in capitals");
-	check(country->text(), QStringLiteral("SE"), "  and the field shows the pin");
+	check(country->currentText(), QStringLiteral("SE"), "  and the field shows the pin");
 
-	country->setText(QStringLiteral("1"));
+	country->setEditText(QStringLiteral("1"));
 	QMetaObject::invokeMethod(&view, "set_country");
 	check(country_of(&connection), QStringLiteral("SE"), "one character is not a country");
 
-	country->setText(QString());
+	country->setEditText(QString());
 	QMetaObject::invokeMethod(&view, "set_country");
 	check(country_of(&connection), QStringLiteral("<follows>"), "a blank unpins it");
 	check(QFile::exists(work.path() + QStringLiteral("/etc/conf.d/50-regdom.conf"))

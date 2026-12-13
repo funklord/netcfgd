@@ -9,6 +9,7 @@
  * without a daemon.
  */
 #include "device_dialog.h"
+#include "choice_edit.h"
 #include "fixed_name.h"
 
 #include <QCheckBox>
@@ -1261,7 +1262,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	    "addresses, which takes four-address frames -- and an access point that "
 	    "accepts them."));
 	radio->addRow(QString(), wds);
-	regdom = new QLineEdit(this);
+	regdom = ncfg_country_choice(this);
 	regdom->setObjectName(QStringLiteral("device_regdom"));
 	regdom->setPlaceholderText(QStringLiteral("SE -- the country the radio is in"));
 	radio->addRow(QStringLiteral("regulatory domain"), regdom);
@@ -1891,7 +1892,7 @@ void ncfg_device_dialog::submit()
 		}
 	}
 
-	const QLineEdit *values[] = { mac, regdom, portal_check, sim, apn, members, parent_link, phy,
+	const QLineEdit *values[] = { mac, portal_check, sim, apn, members, parent_link, phy,
 		peer, local, remote, private_key, username, password, service, ac, config, owner,
 		group, master, report_writer, xfrm_connection, xfrm_child };
 	for (const QLineEdit *value : values) {

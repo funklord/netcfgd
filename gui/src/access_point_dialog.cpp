@@ -346,7 +346,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	channel->setSpecialValueText(QStringLiteral("hostapd chooses"));
 	form->addRow(QStringLiteral("channel"), channel);
 
-	regdom = new QLineEdit(this);
+	regdom = ncfg_country_choice(this);
 	regdom->setObjectName(QStringLiteral("ap_regdom"));
 	regdom->setPlaceholderText(QStringLiteral("SE -- the country it is in"));
 	form->addRow(QStringLiteral("regulatory domain"), regdom);
@@ -704,9 +704,9 @@ void ncfg_access_point_dialog::submit()
 	/* The passphrase is not one of these: it never reaches the block, and a
 	 * quote is a fine character in one. A reference is, and is checked. */
 	const bool typed = !credential->text().trimmed().startsWith(QLatin1Char('@'));
-	const QLineEdit *values[] = { id, typed ? id : credential, regdom, stations,
+	const QLineEdit *values[] = { id, typed ? id : credential, stations,
 		                      mobility_domain, radius_server, radius_vlans };
-	QStringList texts = { roaming_key->text(), client_ca->text() };
+	QStringList texts = { roaming_key->text(), client_ca->text(), regdom->text() };
 	for (const QLineEdit *value : values) {
 		texts << value->text();
 	}

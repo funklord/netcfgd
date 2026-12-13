@@ -24,4 +24,12 @@ public:
 	void    setPlaceholderText(const QString &text);
 };
 
+/*
+ * A country, as a regulatory domain takes one: the two-letter codes Qt's own
+ * territory table holds (`QLocale::territoryToCode`), sorted, so the list is
+ * the toolkit's and not one this project keeps. Two letters may still be
+ * typed, and a blank follows the machine where the key allows that.
+ */
+ncfg_choice_edit *ncfg_country_choice(QWidget *parent);
+
 #endif /* NCFG_CHOICE_EDIT_H */

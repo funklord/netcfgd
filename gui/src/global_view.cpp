@@ -2,6 +2,7 @@
  * global_view.cpp -- the host-wide policy described in global_view.h.
  */
 #include "global_view.h"
+#include "choice_edit.h"
 
 #include "counted.h"
 #include "layout.h"
@@ -84,11 +85,10 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	networking_button->setEnabled(false);
 	controls->addWidget(networking_button);
 	controls->addItem(new QSpacerItem(24, 0, QSizePolicy::Fixed, QSizePolicy::Minimum));
-	country = new QLineEdit(this);
+	country = ncfg_country_choice(this);
 	country->setObjectName(QStringLiteral("global_country"));
 	country->setPlaceholderText(QStringLiteral("SE -- blank to follow the machine"));
-	country->setMaxLength(2);
-	ncfg_wide_enough(country);
+	ncfg_wide_enough(country->lineEdit());
 	country->setToolTip(QStringLiteral(
 	    "Pins the country whose radio rules apply. Left blank, netcfgd follows the country "
 	    "the access points around it advertise, which is what a laptop that travels "

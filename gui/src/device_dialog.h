@@ -32,6 +32,7 @@
 #include <QDialog>
 #include <QString>
 
+class ncfg_choice_edit;
 class QCheckBox;
 class QComboBox;
 class QFormLayout;
@@ -185,7 +186,7 @@ private:
 	QComboBox *mac_policy;
 	QCheckBox *scan_randomization;
 	QCheckBox *wds;
-	QLineEdit *regdom;
+	ncfg_choice_edit *regdom;
 	QLineEdit *portal_check;
 	/* The modem half, likewise. */
 	QGroupBox *modem_box;

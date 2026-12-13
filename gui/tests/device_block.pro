@@ -24,3 +24,6 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += device_block.cpp ../src/device_dialog.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/device_dialog.h ../src/ncfg_connection.h
+
+# The chooser the dialogs offer names in (choice_edit.h).
+SOURCES += ../src/choice_edit.cpp

@@ -84,7 +84,7 @@ private:
 	QComboBox *proto;
 	QComboBox *band;
 	QSpinBox  *channel;
-	QLineEdit *regdom;
+	ncfg_choice_edit *regdom;
 	QCheckBox *hidden;
 	QCheckBox *isolate_stations;
 	QComboBox *acl_policy;
