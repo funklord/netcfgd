@@ -325,6 +325,10 @@ code=$?
 [ $code -eq 0 ] && grep -q "^$key16  ok" "$R/estate2.out" &&
 	grep -q '^1 of 1 netcfgd node(s) carried it out (2 of 2 host(s) answered, 1 serving no netcfgd)' "$R/estate2.out"
 check $? "with its admin tier open, reload --at estate is carried out on A ($(tail -1 "$R/estate2.out" | cut -c1-30))"
+# A change asked of A by another host is logged with whom that host says
+# it was made for (10.1022): a claim, the key being what is proved.
+grep -q 'asks for config_put, for user ' "$R/a3.log"
+check $? "  and A logs each change with the user the asking host names ($(grep -o 'asks for config_put, for user [^ ]*' "$R/a3.log" | head -1))"
 # The remote safety path (0312): an apply from another host carries a window,
 # and is confirmed from there. A's configuration changes nothing here (lo,
 # unmanaged), so the apply has no actions to need privilege for.

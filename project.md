@@ -7079,6 +7079,11 @@ set on that machine.
 `local/permit-at/ask` and `askpart` only to the users whose grant says
 `estate`, so a call at another host through this node is theirs alone.
 
+**A change from another host names its user in the log**: the far daemon
+logs `host KEY asks for KIND, for user NAME`, NAME being what the asking
+host says (fuzznet's `fzn_daemon_call_claimed_user`) -- a claim by an estate
+member, never proof, so it is logged and decides nothing (`node_fleet.sh`).
+
 Measured: `tests/hostup.sh` (a hold written, read, listed with whose and
 why, let go; the permit-at grant reaching fuzznet; a dummy link with
 `wol = "g"` published as `host/wake`); `node_answer_test` (the

@@ -674,6 +674,11 @@ int ncfg_node_outward_address(char *out, size_t size)
 	return ok;
 }
 
+const char *ncfg_node_claimed_user(void)
+{
+	return fzn_daemon_call_claimed_user();
+}
+
 size_t ncfg_node_local(const char *line, char *reply, size_t cap)
 {
 	return fzn_daemon_local(line, reply, cap);

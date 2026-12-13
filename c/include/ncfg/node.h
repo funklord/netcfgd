@@ -225,6 +225,11 @@ int ncfg_node_outward_address(char *out, size_t size);
  * is not serving. Only from the loop's `tick`. */
 size_t ncfg_node_local(const char *line, char *reply, size_t cap);
 
+/* The user a call forwarded by another host says it was made for (fuzznet's
+ * `fzn_daemon_call_claimed_user`, its sec 1824), while that call is being
+ * answered: a claim by an estate member, to log, never proof. NULL for none. */
+const char *ncfg_node_claimed_user(void);
+
 /*
  * No transparent huge pages for this process, as the first thing it does:
  * fuzznet's `fzn_daemon_refuse_huge_pages` (its sec 862), which refuses them

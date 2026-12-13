@@ -617,6 +617,21 @@ size_t ncfg_main_ask(ncfg_main_ask_t *ask, const uint8_t *key, const ncfg_peer_t
 		               "so it is not run again to make another; ask from 0 for a new one",
 		    reply, cap, escaped_cap);
 	}
+	/* **Who asked, as far as anybody says** (10.1022): a change from another
+	 * host is logged with the user that host says it was made for -- its
+	 * claim, not proof; the key is what is proved. */
+	if (key && from == 0u && ncfg_tier_of(message.u.request.kind) != NCFG_TIER_VIEW) {
+		const char *claimed = ncfg_node_claimed_user();
+		const char *what = ncfg_proto_request_name((int)message.u.request.kind);
+		char        who[NCFG_NODE_KEY_HEX];
+		size_t      digit;
+
+		for (digit = 0; digit < 8u; digit++) {
+			(void)snprintf(who + digit * 2u, 3u, "%02x", key[digit]);
+		}
+		ncfg_log_emitf("ask", NCFG_LOG_NOTE, "host %s asks for %s, for user %.64s", who,
+		    what ? what : "a request", claimed && claimed[0] ? claimed : "unnamed");
+	}
 	ncfg_buf_init(&out, NCFG_PROTO_MAX_LINE * 64u);
 	err[0] = '\0';
 	{
