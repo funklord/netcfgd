@@ -1257,6 +1257,7 @@ static void a_qdisc_that_is_neither(void)
 	ncfg_observe_kernel_t  kernel;
 	ncfg_observe_capture_t capture;
 	ncfg_buf_t             body;
+	ncfg_buf_t             classes;
 	ncfg_qdisc_tcmsg_t     header;
 	char                   err[NCFG_ERROR_MAX];
 
@@ -1275,12 +1276,18 @@ static void a_qdisc_that_is_neither(void)
 	append_message(&machine.qdiscs, RTM_NEWQDISC, 0, &body, NULL);
 	append_done(&machine.qdiscs);
 
+	/* The root wears netcfgd's handle, so its classes are asked for after
+	 * the qdisc dump (10.1008): none, here. */
+	ncfg_buf_init(&classes, 0);
+	append_done(&classes);
+
 	memset(&script, 0, sizeof(script));
 	queue(&script, &machine.links);
 	queue(&script, &machine.addresses);
 	queue(&script, &machine.routes);
 	queue(&script, &machine.bridge_vlans);
 	queue(&script, &machine.qdiscs);
+	queue(&script, &classes);
 	queue(&script, &machine.rules);
 	recorder_start(&recorder, &script);
 	kernel_of(&kernel, &recorder, 0);
@@ -1293,9 +1300,12 @@ static void a_qdisc_that_is_neither(void)
 	check(capture.ingress_hook_count == 0, "and it is not mistaken for an ingress hook");
 	check(capture.skipped == 0,
 	    "nor counted as a payload nobody could read, which it plainly was");
+	check(capture.qdisc_class_count == 0u,
+	    "  and a leaf under somebody else's class is no class of netcfgd's");
 	ncfg_observe_capture_free(&capture);
 	recorder_free(&recorder);
 	ncfg_buf_free(&body);
+	ncfg_buf_free(&classes);
 	machine_free(&machine);
 }
 
