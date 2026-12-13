@@ -453,6 +453,18 @@ int main(int argc, char **argv)
 		check(press(&dialog, "submit"), QStringLiteral("saved"),
 		    "  and the rule saves unchanged, 89 kept");
 	}
+	/* Who sent it: this machine's accounts offered, a number still typed. */
+	{
+		ncfg_firewall_rule_dialog dialog(&connection, loaded, QStringLiteral("output"), 1);
+		auto *who = dialog.findChild<QComboBox *>(QStringLiteral("firewall_user"));
+		auto *which = dialog.findChild<QComboBox *>(QStringLiteral("firewall_group"));
+		check(who && which && who->findText(QStringLiteral("root")) >= 0
+		          ? who->currentText() + QLatin1Char('/') + which->currentText()
+		          : QStringLiteral("<not offered>"),
+		    QStringLiteral("nobody/0"), "a rule's sender is chosen from the accounts, or typed");
+		check(press(&dialog, "submit"), QStringLiteral("saved"),
+		    "  and the rule saves unchanged");
+	}
 	/* The class a rule queues in is offered from the htb trees declared. */
 	{
 		ncfg_firewall_rule_dialog dialog(&connection, loaded, QStringLiteral("postrouting"), 2);

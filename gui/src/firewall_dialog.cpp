@@ -12,6 +12,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QFile>
 #include <QLabel>
 #include <QTimeEdit>
 #include <QLineEdit>
@@ -565,13 +566,30 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "reject of 4 on ssh lets each address hold four."));
 	form->addRow(QStringLiteral("only past connections"), connections_over);
 	/* 10.1002: who sent it, in the output chain. */
-	user = new QLineEdit(this);
+	/* The accounts and groups this machine has, offered by name; a number,
+	 * or a name not here yet, is still typed. */
+	const auto names_in = [](const QString &path) {
+		QStringList names;
+		QFile file(path);
+		if (file.open(QIODevice::ReadOnly)) {
+			while (!file.atEnd()) {
+				const QString line = QString::fromLocal8Bit(file.readLine());
+				const qsizetype colon = line.indexOf(QLatin1Char(':'));
+				if (colon > 0 && !line.startsWith(QLatin1Char('#'))) {
+					names << line.left(colon);
+				}
+			}
+		}
+		names.sort();
+		return names;
+	};
+	user = new ncfg_choice_edit(names_in(QStringLiteral("/etc/passwd")), this);
 	user->setObjectName(QStringLiteral("firewall_user"));
 	user->setPlaceholderText(QStringLiteral("www-data or 33 -- blank for anyone"));
 	user->setToolTip(QStringLiteral(
 	    "Only in output: the user whose program sent the packet, by name or number."));
 	form->addRow(QStringLiteral("sent by user"), user);
-	group = new QLineEdit(this);
+	group = new ncfg_choice_edit(names_in(QStringLiteral("/etc/group")), this);
 	group->setObjectName(QStringLiteral("firewall_group"));
 	group->setPlaceholderText(QStringLiteral("blank for any group"));
 	group->setToolTip(QStringLiteral("Only in output: the sending program's group."));
@@ -891,10 +909,11 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	                              not_interfaces, not_out_interfaces, not_mac,
 	                              not_icmp_types, source_ports,
 	                              not_source_ports, limit,
-	                              limit_over, user, group, not_users, not_groups,
+	                              limit_over, not_users, not_groups,
 	                              mark, ct_mark, set_mark, set_ct_mark,
 	                              new_chain };
-	QStringList texts = { interface->text(), out_interface->text(), set_class->text() };
+	QStringList texts = { interface->text(), out_interface->text(), set_class->text(),
+		user->text(), group->text() };
 	for (const QLineEdit *value : values) {
 		texts << value->text();
 	}

@@ -133,8 +133,8 @@ private:
 	QLineEdit *limit_over;
 	QSpinBox  *connections_over; /* 10.1001 */
 	/* 10.1002 */
-	QLineEdit *user;
-	QLineEdit *group;
+	ncfg_choice_edit *user;
+	ncfg_choice_edit *group;
 	QLineEdit *not_users;
 	QLineEdit *not_groups;
 	/* 0346 */
