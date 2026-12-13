@@ -200,7 +200,7 @@ static int read_uplinks(const ncfg_observe_kernel_t *kernel, const ncfg_netlink_
 
 	note[0] = '\0';
 	for (at = 0; at < reply_of->count; at++) {
-		char                   name[NCFG_NFT_IFNAME_MAX];
+		char                   name[NCFG_NFT_UPLINK_MAX];
 		char                   why[NCFG_ERROR_MAX];
 		ncfg_nft_kernel_rule_t firewall;
 

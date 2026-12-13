@@ -188,6 +188,8 @@ int main(int argc, char **argv)
 		                   "\tpreference = 50\n"
 		                   "\tforwarding = true\n"
 		                   "\tnat = true\n"
+		                   /* 10.1007: kept as the kernel prints it. */
+		                   "\tnat_address = \"2001:DB8::9\"\n"
 		                   /* 0334, which a Save that did not read it would drop. */
 		                   "\tclamp_mss = true\n"
 		                   "\tdhcp_server { range = \"192.0.2.50-192.0.2.60\"; lease = 3600; "
@@ -364,6 +366,7 @@ int main(int argc, char **argv)
 		                                    "port = \"27000-27015\"; to = \"tv\" }")) &&
 		        wrote.contains(QStringLiteral("port_forward \"proxy\" { protocol = \"tcp\"; "
 		                                    "port = 80; to = \"@self\"; to_port = 3128 }")) &&
+		        wrote.contains(QStringLiteral("nat_address = \"2001:db8::9\"")) &&
 		        wrote.contains(QStringLiteral("ipv6_token = \"::5\"")) &&
 		        wrote.contains(QStringLiteral("guard = \"nfs root\"")) &&
 		        wrote.contains(QStringLiteral("\tadvertise {\n\t\tbackend = \"radvd\"\n"

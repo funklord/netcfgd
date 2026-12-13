@@ -1164,7 +1164,24 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 		const ncfg_interface_t *interface = &desired->interfaces[i];
 
 		if (interface->nat.has && interface->nat.value) {
-			wanted[count++] = interface->name;
+			/* `NAME ADDRESS` for source NAT to an address (10.1007): a
+			 * space is in no interface name, so the one entry says both. */
+			if (interface->nat_address) {
+				ncfg_buf_t entry;
+
+				ncfg_buf_init(&entry, 0);
+				ncfg_buf_addf(&entry, "%s %s", interface->name, interface->nat_address);
+				wanted[count] = ncfg_plan_intern(builder->plan, ncfg_buf_text(&entry));
+				ncfg_buf_free(&entry);
+				if (!wanted[count]) {
+					free(wanted);
+					builder->plan->failed = 1;
+					return;
+				}
+				count++;
+			} else {
+				wanted[count++] = interface->name;
+			}
 		}
 		if (interface->forwarding.has && interface->forwarding.value) {
 			forwarding = 1;

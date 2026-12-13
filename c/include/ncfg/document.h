@@ -1639,6 +1639,10 @@ typedef enum {
 
 /* What `to` holds for a forward to this host (10.1006). */
 #define NCFG_PORT_FORWARD_SELF "@self"
+/* The longest forward name (10.1006): it is carried in each kernel rule's
+ * comment beside the interface, the role and the digest, as a slot's name
+ * is in a set's. */
+#define NCFG_PORT_FORWARD_NAME_MAX 32u
 
 typedef struct {
 	int         kind; /* ncfg_forward_rule_kind_t */
@@ -1763,6 +1767,11 @@ typedef struct ncfg_interface {
 	 * without NAT sends private addresses at the internet, NAT without
 	 * forwarding translates packets the kernel already dropped. */
 	ncfg_optbool_t         nat;
+	/* `nat_address = "A"` (10.1007): traffic of A's family leaving here is
+	 * translated to A rather than masqueraded to whatever the interface
+	 * holds -- a fixed address, or one of several. Canonical, as the kernel
+	 * prints it; NULL for a masquerade. Implies `nat`. */
+	char                  *nat_address;
 	/* `clamp_mss = true` (0334): a forwarded TCP connection's SYN, either way
 	 * across this interface, has its MSS lowered to what the route's MTU
 	 * carries -- what keeps a site whose path drops ICMP from hanging behind

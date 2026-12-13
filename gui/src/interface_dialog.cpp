@@ -365,6 +365,15 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	nat = new QCheckBox(QStringLiteral("NAT -- share this uplink with other interfaces"), this);
 	nat->setObjectName(QStringLiteral("iface_nat"));
 	form->addRow(QString(), nat);
+	/* 10.1007: the address the NAT translates to, where the uplink has more
+	 * than one or a fixed one; empty for whatever the interface holds. */
+	nat_address = new QLineEdit(this);
+	nat_address->setObjectName(QStringLiteral("iface_nat_address"));
+	nat_address->setPlaceholderText(QStringLiteral("blank -- the interface's own address"));
+	nat_address->setToolTip(QStringLiteral(
+	    "One IPv4 or IPv6 address that traffic leaving here is translated to, rather than "
+	    "the address the interface holds. Setting it turns NAT on."));
+	form->addRow(QStringLiteral("NAT address"), nat_address);
 	/* 0334: what a PPPoE uplink needs so sites whose path drops ICMP load. */
 	clamp_mss = new QCheckBox(QStringLiteral("clamp TCP MSS to the route -- for a PPPoE or "
 	                                         "tunnel uplink"), this);
@@ -712,6 +721,7 @@ void ncfg_interface_dialog::load_existing()
 	enabled->setChecked(existing.enabled);
 	forwarding->setChecked(existing.forwarding);
 	nat->setChecked(existing.nat);
+	nat_address->setText(existing.nat_address);
 	clamp_mss->setChecked(existing.clamp_mss);
 	dhcp_server->setChecked(existing.dhcp_server);
 	dhcp_range->setText(existing.dhcp_range);
@@ -1046,6 +1056,9 @@ QString ncfg_interface_dialog::block_text() const
 	if (nat->isChecked()) {
 		body << QStringLiteral("\tnat = true");
 	}
+	if (!nat_address->text().trimmed().isEmpty()) {
+		body << QStringLiteral("\tnat_address = \"%1\"").arg(nat_address->text().trimmed());
+	}
 	if (clamp_mss->isChecked()) {
 		body << QStringLiteral("\tclamp_mss = true");
 	}
@@ -1298,7 +1311,7 @@ void ncfg_interface_dialog::submit()
 		probe_command, probe_args, dhcp_range, dhcp_dns, dhcp_gateway, dhcp_domain, dhcp_ntp,
 		dhcp_boot_file, dhcp_boot_server, dhcp_tftp_server, dhcp_wpad, dhcp_range6, dhcp_relay,
 		dhcp_block, advertise_prefixes,
-		ipv6_token, zone,
+		ipv6_token, zone, nat_address,
 		guard, dot1x_identity, dot1x_anonymous_identity, dot1x_phase2, dot1x_ca_cert,
 		dot1x_domain_suffix_match, dot1x_client_cert, dot1x_private_key, dot1x_reference };
 	for (const QLineEdit *value : values) {

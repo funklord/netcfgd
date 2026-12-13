@@ -178,6 +178,10 @@ int ncfg_nft_document_chain(const char *kernel_chain);
  */
 #define NCFG_NFT_IFNAME_MAX 16u
 
+/* An uplink entry: an interface name, or `NAME ADDRESS` for source NAT to
+ * that address (10.1007) -- the name, a space, and the longest IPv6 text. */
+#define NCFG_NFT_UPLINK_MAX (NCFG_NFT_IFNAME_MAX + 1u + 46u)
+
 /* `sizeof(struct nfgenmsg)`: the family, a version byte and a big-endian
  * `res_id`, in front of every nftables message's attributes. */
 #define NCFG_NFT_NFGENMSG_LEN 4u
@@ -818,5 +822,12 @@ int ncfg_nft_chain_is_source_nat(const ncfg_nft_chain_t *chain);
  */
 int ncfg_nft_rule_uplink(const void *payload, size_t length, char *out, size_t out_size,
     char *err, size_t err_size);
+
+/* An uplink entry's halves (10.1007): the interface name into `name`, and the
+ * address after the space into `address` with its length (4 or 16), or 0
+ * where the entry is a name alone, a masquerade. 0 for an entry that is
+ * neither. */
+int ncfg_nft_uplink_split(const char *entry, char name[NCFG_NFT_IFNAME_MAX],
+    uint8_t address[16], size_t *address_length);
 
 #endif /* NCFG_NFT_H */

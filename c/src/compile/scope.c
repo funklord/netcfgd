@@ -271,6 +271,7 @@ static const struct {
 	 */
 	{ NCFG_BLOCK_INTERFACE, "vlans", NCFG_SCOPE_GROUP },
 	{ NCFG_BLOCK_INTERFACE, "nat", NCFG_SCOPE_GROUP },
+	{ NCFG_BLOCK_INTERFACE, "nat_address", NCFG_SCOPE_GROUP },
 	/* The clamp goes with the NAT it usually sits beside (0334). */
 	{ NCFG_BLOCK_INTERFACE, "clamp_mss", NCFG_SCOPE_GROUP },
 	{ NCFG_BLOCK_INTERFACE, "advertise.prefix", NCFG_SCOPE_GROUP },
@@ -425,6 +426,8 @@ static const struct {
 	/* Which zone a link is in travels as its address does: the estate sees
 	 * and manages it, and it means the same on any host (10.927). */
 	{ NCFG_BLOCK_INTERFACE, "zone", 0x00020032u },
+	/* Source NAT to a fixed address, beside `nat` (10.1007). */
+	{ NCFG_BLOCK_INTERFACE, "nat_address", 0x00020033u },
 
 	/*
 	 * network -- estate-wide entire but for its hooks, so everything the

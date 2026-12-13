@@ -713,6 +713,12 @@ static void lower_port_forward(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *bl
 	/* The identity in the kernel is `IF/NAME@ROLE` (0299), so the label may
 	 * hold neither separator -- nor anything else a comment would carry
 	 * badly. */
+	if (strlen(forward.name) > NCFG_PORT_FORWARD_NAME_MAX) {
+		ncfg_diag(ctx, block->span, "port_forward `%s`: a name is at most %u characters",
+		    forward.name, NCFG_PORT_FORWARD_NAME_MAX);
+		free(forward.name);
+		return;
+	}
 	for (i = 0; forward.name[i]; i++) {
 		const char one = forward.name[i];
 
@@ -1317,6 +1323,29 @@ static void lower_interface_key(ncfg_lower_ctx_t *ctx, ncfg_interface_t *interfa
 		}
 		return;
 	}
+	/* Source NAT to one address (10.1007), kept as the kernel prints it so
+	 * the installed rule reads back equal. */
+	if (strcmp(key, "nat_address") == 0) {
+		char          *text = ncfg_as_string(ctx, assignment->value);
+		char           canonical[64];
+		ncfg_address_t address;
+
+		if (!text) {
+			return;
+		}
+		if (!ncfg_address_parse(text, &address, NULL, 0) || address.has_prefix ||
+		    !ncfg_address_canonical(text, canonical, sizeof(canonical), NULL, 0)) {
+			ncfg_diag(ctx, assignment->span,
+			    "`%s` is not an address to translate to: one IPv4 or IPv6 address, with no "
+			    "prefix length", text);
+			free(text);
+			return;
+		}
+		free(text);
+		free(interface->nat_address);
+		interface->nat_address = strdup(canonical);
+		return;
+	}
 	if (strcmp(key, "clamp_mss") == 0) {
 		if (ncfg_as_bool(ctx, assignment->value, &flag)) {
 			interface->clamp_mss = flag;
@@ -1496,6 +1525,20 @@ int ncfg_lower_interface(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *block
 		}
 	}
 
+	/* `nat_address` is the address the NAT translates to, so it is NAT
+	 * (10.1007): beside an unwritten `nat` it implies one, and beside
+	 * `nat = false` it contradicts it. */
+	if (interface.nat_address) {
+		if (interface.nat.has && !interface.nat.value) {
+			ctx->source = block->source;
+			ncfg_diag(ctx, block->block->span,
+			    "interface `%s` says `nat = false` and names a `nat_address` to translate "
+			    "to: remove one", interface.name);
+		} else {
+			interface.nat.has = 1;
+			interface.nat.value = 1;
+		}
+	}
 	/* The range against the address it is served from, now that `config`
 	 * has been read wherever in the block it was (0297). */
 	if (interface.dhcp_server) {

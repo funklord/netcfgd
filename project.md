@@ -7036,6 +7036,47 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1007 NAT may translate to a fixed address {#snat-address}
+
+Status:  settled 2026-12-13
+Decides: snat-address
+
+The twelfth of the holder's "complete, not cherrypicked" (10.996): 10.895
+lists "masquerade only, no SNAT to an address". `nat_address = "A"` on an
+interface turns its `oifname "X" masquerade` into `oifname "X" snat ip to A`
+(or `ip6`): the address a server out there sees is the one named, not the
+interface's first -- what a second public address, or a fixed one on a link
+whose own address moves, wants. It is NAT by itself, and beside `nat = false`
+it is refused. Only A's family is translated: a masquerade in netcfgd's
+`inet` table covered both, and translating the other family to an address of
+this one is not something nft can say.
+
+The plan carries it in the uplink list as `NAME ADDRESS`: a space is in no
+interface name, so one entry says both, and every list, comparison and undo
+copy that carried names carries these unchanged. Measured with
+`nft --debug=netlink`: the address loaded into register 1 by an immediate,
+`nat snat` with that register as its lowest address; the kernel dumps it back
+with the highest address as the same register and the map-IPs flag, which
+the reader accepts and nothing else. Kept canonical at compile time, so an
+IPv6 address written in capitals reads back equal.
+
+**Found on the way: the port-forward renderer checked nothing the language
+does.** lower_test's numeric sweep, which reads documents a profile could
+hold and requires each to render back or be refused, had never met a port
+forward, because the example had none until 10.1006 added one. It wrote
+names with spaces and colons, `to` values that are not hosts and `to_port =
+0`, and the next compile refused each. The renderer now asks the lowering's
+questions (`forward_writable`), and a forward name is at most 32 characters
+(`NCFG_PORT_FORWARD_NAME_MAX`), since it is carried in every kernel rule's
+comment.
+
+Tests: lower_test (kept canonical, NAT without `nat = true`, two refusals;
+the sweep clean), tests/live/port_forward.sh (as nft writes it, converged; a
+lan host's connection out arriving from the address named, where the same
+connection under a masquerade arrives from the uplink's first; another
+address under the uplink planned back, which fails with the reader's address
+ignored), tests/live/nat.sh unchanged, interface_load.
+
 ## 10.1006 A port forward may carry a range, or go to this host {#forward-range-redirect}
 
 Status:  settled 2026-12-13

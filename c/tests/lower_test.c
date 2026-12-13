@@ -5467,6 +5467,28 @@ static void port_forward_range_cases(void)
 	    "would never match", "a port inside another forward's range is refused");
 }
 
+/* Source NAT to an address (10.1007). */
+static void nat_address_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("interface wan0 {\n\tconfig = \"203.0.113.1/24\"\n"
+	    "\tnat_address = \"2001:DB8::5\"\n}\n",
+	    "an address to translate to compiles, and renders back");
+	check(document && document->interface_count == 1u &&
+	        document->interfaces[0].nat_address &&
+	        strcmp(document->interfaces[0].nat_address, "2001:db8::5") == 0,
+	    "  kept as the kernel prints it");
+	check(document && document->interface_count == 1u && document->interfaces[0].nat.has &&
+	        document->interfaces[0].nat.value,
+	    "  and it is NAT without `nat = true` written");
+	ncfg_document_free(document);
+	refuses("interface wan0 {\n\tnat = false\n\tnat_address = \"203.0.113.9\"\n}\n",
+	    "remove one", "an address to translate to beside `nat = false` is refused");
+	refuses("interface wan0 {\n\tnat_address = \"203.0.113.0/24\"\n}\n",
+	    "no prefix length", "a network to translate to is refused");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5527,6 +5549,7 @@ int main(void)
 	firewall_protocol_number_cases();
 	firewall_host_address_cases();
 	port_forward_range_cases();
+	nat_address_cases();
 	firewall_icmp_type_cases();
 	firewall_log_cases();
 	dns_cases();

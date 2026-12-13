@@ -194,6 +194,35 @@ try:
 except OSError:
     pass
 PY
+# A server outside, in the wan namespace, saying who it saw (10.1007).
+cat > "$work/dial_out.py" <<'PY'
+import socket
+try:
+    s = socket.create_connection(("203.0.113.2", 8080), timeout=3)
+    print(s.recv(100).decode().strip() or "refused")
+except OSError:
+    print("refused")
+PY
+cat > "$work/outside.py" <<'PY'
+import socket, sys
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("203.0.113.2", 8080)); s.listen(1)
+open(sys.argv[1], "w").close()
+s.settimeout(int(sys.argv[2]) - 1)
+try:
+    c, peer = s.accept(); c.sendall(("outside, from %s\n" % peer[0]).encode()); c.close()
+except OSError:
+    pass
+PY
+outside() { # $1 how long to wait for a client
+	rm -f "$work/outside-ready"
+	W timeout "$1" python3 "$work/outside.py" "$work/outside-ready" "$1" > "$work/outside.log" 2>&1 &
+	n=0
+	while [ ! -e "$work/outside-ready" ] && [ "$n" -lt 50 ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+}
 proxy() { # $1 how long to wait for a client
 	rm -f "$work/proxying"
 	timeout "$1" python3 "$work/proxy.py" "$work/proxying" "$1" > "$work/proxy.log" 2>&1 &
@@ -358,6 +387,46 @@ check "and the next plan has nothing to do with it" "$(head -1 "$work/plan.log")
 proxy 8
 check "a lan host's connection to any address reaches the router's proxy" \
 	"$(I timeout 5 python3 "$work/dial_any.py" 2>&1 || true)" "proxy, from 192.168.1.20"
+
+# Source NAT to a fixed address (10.1007): the router holds a second
+# address on the uplink, and a lan host's connection out arrives from it
+# rather than from the interface's first. The same connection under a plain
+# masquerade arrives from the first, which is what makes the address the
+# thing proved.
+nat_config() { # $1 the uplink's NAT lines
+	cat > "$work/etc/netcfgd.conf" <<CONF
+interface wan0 {
+	config = ["203.0.113.1/24", "203.0.113.9/24"]
+	forwarding = true
+$1
+}
+interface lan0 {
+	config = "192.168.1.1/24"
+	forwarding = true
+}
+CONF
+}
+nat_config '	nat = true'
+"$ncfg" apply > "$work/apply.log" 2>&1 || true
+outside 8
+check "a masqueraded connection out arrives from the uplink's first address" \
+	"$(I timeout 5 python3 "$work/dial_out.py" 2>&1 || true)" "outside, from 203.0.113.1"
+nat_config '	nat_address = "203.0.113.9"'
+"$ncfg" apply > "$work/apply.log" 2>&1 || true
+nft list ruleset > "$work/listed" 2>&1 || true
+has "source NAT to an address is nft's own snat" "$work/listed" \
+	'oifname "wan0" snat ip to 203.0.113.9'
+"$ncfg" plan > "$work/plan.log" 2>&1 || true
+check "and the next plan has nothing to do with it" "$(head -1 "$work/plan.log")" "nothing to do"
+outside 8
+check "a connection out arrives from the address named" \
+	"$(I timeout 5 python3 "$work/dial_out.py" 2>&1 || true)" "outside, from 203.0.113.9"
+# Another address under the same uplink is a difference the reader sees.
+handle=$(nft -a list chain inet netcfgd postrouting | sed -n 's/.*oifname "wan0" snat ip to 203.0.113.9 # handle \([0-9]*\).*/\1/p')
+nft replace rule inet netcfgd postrouting handle "$handle" oifname "wan0" snat ip to 203.0.113.1
+"$ncfg" plan > "$work/plan.log" 2>&1 || true
+check "another address under the same uplink is planned back" \
+	"$(grep -c 'nftables.replace' "$work/plan.log" || true)" "1"
 
 write_config ""
 "$ncfg" apply > "$work/apply.log" 2>&1 || true

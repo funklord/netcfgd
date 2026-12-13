@@ -374,6 +374,17 @@
 #	port_forward "proxy" { protocol = "tcp"; port = 80; to = "@self"; to_port = 3128 }
 #}
 
+# SOURCE NAT TO AN ADDRESS (10.1007). `nat = true` masquerades: traffic leaving
+# the uplink takes whatever address the interface holds. `nat_address` names
+# the one it takes instead -- a fixed address, or one of several the uplink
+# carries -- and is NAT by itself. Traffic of the other family is left
+# untranslated.
+
+#interface wan0 {
+#	config      = ["203.0.113.1/24", "203.0.113.9/24"]
+#	nat_address = "203.0.113.9"
+#}
+
 # `preference` is which interface wins when several could carry the default
 # route -- lower is better, and it is how a wired cable takes over from wifi.
 # `enabled = false` keeps the configuration and leaves the link down.

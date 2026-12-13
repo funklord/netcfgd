@@ -561,6 +561,20 @@ static void render_interface_keys(const ncfg_interface_t *interface, ncfg_buf_t 
 	if (interface->nat.has) {
 		ncfg_buf_addf(body, "\tnat = %s\n", interface->nat.value ? "true" : "false");
 	}
+	if (interface->nat_address) {
+		ncfg_address_t address;
+
+		/* One address and nothing else, as the lowering takes it (10.1007). */
+		if (!ncfg_address_parse(interface->nat_address, &address, NULL, 0) ||
+		    address.has_prefix) {
+			ncfg_render_refuse(missing, "interface", interface->name,
+			    "a `nat_address` that is not one address");
+		} else {
+			ncfg_buf_add_text(body, "\tnat_address = ");
+			ncfg_render_quote(body, interface->nat_address);
+			ncfg_buf_add_text(body, "\n");
+		}
+	}
 	if (interface->dot1x) {
 		/* The same eight keys a wireless network's EAP uses, which is why the
 		 * parser shares `WifiKeys` between them -- so this shares `render_eap`
@@ -791,6 +805,48 @@ static void render_dhcp_server(const ncfg_interface_t *interface, ncfg_buf_t *bo
 	ncfg_buf_add_text(body, "\t}\n");
 }
 
+/* Whether a forward holds only what the language takes back (0298,
+ * 10.1006): a document read from a profile or a state file did not come from
+ * compiling, so the lowering's checks are asked again here rather than a
+ * block written that the next compile refuses. */
+static int forward_writable(const ncfg_port_forward_t *forward)
+{
+	ncfg_address_t address;
+	size_t         at;
+
+	if (!forward->name || forward->name[0] == '\0' ||
+	    strlen(forward->name) > NCFG_PORT_FORWARD_NAME_MAX) {
+		return 0;
+	}
+	for (at = 0; forward->name[at] != '\0'; at++) {
+		const char one = forward->name[at];
+
+		if (!((one >= 'a' && one <= 'z') || (one >= 'A' && one <= 'Z') ||
+		        (one >= '0' && one <= '9') || one == '-' || one == '_' || one == '.')) {
+			return 0;
+		}
+	}
+	if (forward->port < 1 || forward->port > 65535 ||
+	    (forward->port_last != 0 &&
+	        (forward->port_last <= forward->port || forward->port_last > 65535)) ||
+	    (forward->to_port.has && (forward->to_port.value < 1 || forward->to_port.value > 65535))) {
+		return 0;
+	}
+	if (forward->to_host) {
+		return strspn(forward->to_host, "0123456789.") != strlen(forward->to_host) &&
+		    ncfg_dhcp_server_plain_name(forward->to_host);
+	}
+	if (!forward->to) {
+		return 0;
+	}
+	if (strcmp(forward->to, NCFG_PORT_FORWARD_SELF) == 0) {
+		return 1;
+	}
+	return ncfg_address_parse(forward->to, &address, NULL, 0) && !address.is_ipv6 &&
+	    !address.has_prefix && address.bytes[0] != 0u && address.bytes[0] != 127u &&
+	    address.bytes[0] < 224u;
+}
+
 /* An interface's port forwards (0298), one block each. Every value was
  * checked by the compiler, and a name or address the renderer could not write
  * back is refused rather than quoted wrong. */
@@ -807,9 +863,7 @@ static void render_port_forwards(const ncfg_interface_t *interface, ncfg_buf_t *
 		 * following the reservation the moment it is restored. */
 		const char *to = forward->to_host ? forward->to_host : forward->to;
 
-		if (!forward->name || !to || strchr(forward->name, '"') ||
-		    strchr(to, '"') || (forward->from && strchr(forward->from, '"')) ||
-		    forward->port < 1 || forward->port > 65535) {
+		if (!forward_writable(forward) || (forward->from && strchr(forward->from, '"'))) {
 			ncfg_render_refuse(missing, "interface", interface->name, "a port forward `%s`",
 			    forward->name ? forward->name : "");
 			continue;

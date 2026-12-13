@@ -769,7 +769,29 @@ int ncfg_nft_gen_read(const void *payload, size_t length, uint32_t *out, char *e
  * happen -- and silence is the failure mode this whole module is arranged
  * against.
  */
-static int valid_uplink(const char *name, char *err, size_t err_size)
+static int valid_uplink_name(const char *name, char *err, size_t err_size);
+static void put_immediate(ncfg_buf_t *list, uint32_t reg, const void *bytes, size_t length);
+
+/* An uplink entry: a name, or `NAME ADDRESS` (10.1007). */
+static int valid_uplink(const char *entry, char *err, size_t err_size)
+{
+	char    name[NCFG_NFT_IFNAME_MAX];
+	uint8_t address[16];
+	size_t  address_length;
+
+	if (entry && strchr(entry, ' ')) {
+		if (!ncfg_nft_uplink_split(entry, name, address, &address_length) ||
+		    address_length == 0) {
+			ncfg_error_set(err, err_size,
+			    "`%s` is not an interface and the address it translates to", entry);
+			return 0;
+		}
+		return valid_uplink_name(name, err, err_size);
+	}
+	return valid_uplink_name(entry, err, err_size);
+}
+
+static int valid_uplink_name(const char *name, char *err, size_t err_size)
 {
 	size_t at;
 
@@ -842,13 +864,56 @@ static void put_expression(ncfg_buf_t *list, const char *name, const ncfg_buf_t 
  * the outgoing interface name into a register, compare it, and if the
  * comparison passes, masquerade.
  */
-static void masquerade_rule(ncfg_buf_t *rule, const char *uplink)
+int ncfg_nft_uplink_split(const char *entry, char name[NCFG_NFT_IFNAME_MAX],
+    uint8_t address[16], size_t *address_length)
+{
+	const char *space;
+	size_t      name_length;
+
+	if (!entry || !name || !address || !address_length) {
+		return 0;
+	}
+	*address_length = 0;
+	space = strchr(entry, ' ');
+	name_length = space ? (size_t)(space - entry) : strlen(entry);
+	if (name_length == 0 || name_length >= NCFG_NFT_IFNAME_MAX) {
+		return 0;
+	}
+	memcpy(name, entry, name_length);
+	name[name_length] = '\0';
+	if (!space) {
+		return 1;
+	}
+	if (inet_pton(AF_INET, space + 1, address) == 1) {
+		*address_length = 4u;
+		return 1;
+	}
+	if (inet_pton(AF_INET6, space + 1, address) == 1) {
+		*address_length = 16u;
+		return 1;
+	}
+	return 0;
+}
+
+/* `oifname "X" masquerade`, or `oifname "X" snat ip to A` where the entry
+ * names an address (10.1007), as nft writes it: the address loaded into
+ * register 1 and `nat snat` with that register as its lowest address. */
+static void masquerade_rule(ncfg_buf_t *rule, const char *entry)
 {
 	ncfg_buf_t meta;
 	ncfg_buf_t cmp;
 	ncfg_buf_t value;
 	ncfg_buf_t empty;
 	ncfg_buf_t expressions;
+	char       uplink[NCFG_NFT_IFNAME_MAX];
+	uint8_t    address[16];
+	size_t     address_length = 0;
+
+	if (!ncfg_nft_uplink_split(entry, uplink, address, &address_length)) {
+		/* `valid_uplink` refused it first; an empty rule the kernel refuses
+		 * rather than a guess. */
+		uplink[0] = '\0';
+	}
 
 	ncfg_buf_init(&meta, 0);
 	/* `NFT_META_OIFNAME` comes from the kernel's own enum. The Rust counts
@@ -881,7 +946,19 @@ static void masquerade_rule(ncfg_buf_t *rule, const char *uplink)
 	ncfg_buf_init(&expressions, 0);
 	put_expression(&expressions, "meta", &meta);
 	put_expression(&expressions, "cmp", &cmp);
-	put_expression(&expressions, "masq", &empty);
+	if (address_length != 0) {
+		ncfg_buf_t data;
+
+		put_immediate(&expressions, NFT_REG_1, address, address_length);
+		ncfg_buf_init(&data, 0);
+		put_be32(&data, NFTA_NAT_TYPE, NFT_NAT_SNAT);
+		put_be32(&data, NFTA_NAT_FAMILY, address_length == 16u ? NFPROTO_IPV6 : NFPROTO_IPV4);
+		put_be32(&data, NFTA_NAT_REG_ADDR_MIN, NFT_REG_1);
+		put_expression(&expressions, "nat", &data);
+		ncfg_buf_free(&data);
+	} else {
+		put_expression(&expressions, "masq", &empty);
+	}
 
 	ncfg_wire_attr_put_str(rule, NFTA_RULE_TABLE, NCFG_NFT_TABLE);
 	ncfg_wire_attr_put_str(rule, NFTA_RULE_CHAIN, NCFG_NFT_CHAIN);
@@ -3038,7 +3115,7 @@ static int forward_checked(const ncfg_forward_rule_t *forward, forward_parts_t *
 		ncfg_error_set(err, err_size, "a port forward with no name or no address");
 		return 0;
 	}
-	if (!valid_uplink(forward->interface, err, err_size)) {
+	if (!valid_uplink_name(forward->interface, err, err_size)) {
 		return 0;
 	}
 	if (forward->port_last && forward->port_last <= forward->port) {
@@ -3091,7 +3168,7 @@ static int forward_checked(const ncfg_forward_rule_t *forward, forward_parts_t *
 			    forward->network ? forward->network : "");
 			return 0;
 		}
-		if (!valid_uplink(forward->via, err, err_size)) {
+		if (!valid_uplink_name(forward->via, err, err_size)) {
 			return 0;
 		}
 	}
@@ -3377,7 +3454,7 @@ int ncfg_nft_put_offload(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *last_
 		return 0;
 	}
 	for (at = 0; at < device_count; at++) {
-		if (!valid_uplink(devices[at], err, err_size)) {
+		if (!valid_uplink_name(devices[at], err, err_size)) {
 			return 0;
 		}
 	}
@@ -4423,6 +4500,12 @@ typedef struct {
 	uint32_t loaded_into;
 	uint32_t compared_from;
 	char     name[NCFG_NFT_IFNAME_MAX];
+	/* Source NAT to an address (10.1007): the address an immediate loaded
+	 * into register 1, and whether a `nat snat` then took it. */
+	uint8_t  address[16];
+	size_t   address_length;
+	int      translates;
+	int      unknown;
 } masquerade_t;
 
 static int read_meta(const ncfg_wire_attrs_t *data, masquerade_t *seen)
@@ -4552,6 +4635,66 @@ int ncfg_nft_rule_uplink(const void *payload, size_t length, char *out, size_t o
 			continue;
 		}
 		ncfg_wire_attrs_start(&data, attr.value, attr.length);
+		/* `snat ip to A` (10.1007): the address into register 1, then a
+		 * source NAT from it and nothing else -- no port, no second
+		 * address, no flags nft would not write for that. */
+		if (strcmp(name, "immediate") == 0) {
+			ncfg_wire_attrs_t value;
+			ncfg_wire_attr_t  dreg;
+			ncfg_wire_attr_t  bytes;
+			uint32_t          reg = 0;
+
+			if (ncfg_wire_attrs_find(&data, NFTA_IMMEDIATE_DREG, &dreg, NULL, 0) !=
+			        NCFG_WIRE_OK || !attr_be32(&dreg, &reg, NULL, 0) || reg != NFT_REG_1 ||
+			    ncfg_wire_attrs_find(&data, NFTA_IMMEDIATE_DATA, &bytes, NULL, 0) !=
+			        NCFG_WIRE_OK) {
+				seen.unknown = 1;
+				continue;
+			}
+			ncfg_wire_attrs_start(&value, bytes.value, bytes.length);
+			if (ncfg_wire_attrs_find(&value, NFTA_DATA_VALUE, &bytes, NULL, 0) !=
+			        NCFG_WIRE_OK || (bytes.length != 4u && bytes.length != 16u)) {
+				seen.unknown = 1;
+				continue;
+			}
+			memcpy(seen.address, bytes.value, bytes.length);
+			seen.address_length = bytes.length;
+			continue;
+		}
+		if (strcmp(name, "nat") == 0) {
+			ncfg_wire_attr_t one;
+			uint32_t         type = 0;
+			uint32_t         family = 0;
+			uint32_t         reg = 0;
+
+			if (ncfg_wire_attrs_find(&data, NFTA_NAT_TYPE, &one, NULL, 0) != NCFG_WIRE_OK ||
+			    !attr_be32(&one, &type, NULL, 0) || type != NFT_NAT_SNAT ||
+			    ncfg_wire_attrs_find(&data, NFTA_NAT_FAMILY, &one, NULL, 0) != NCFG_WIRE_OK ||
+			    !attr_be32(&one, &family, NULL, 0) ||
+			    family != (seen.address_length == 16u ? NFPROTO_IPV6 : NFPROTO_IPV4) ||
+			    ncfg_wire_attrs_find(&data, NFTA_NAT_REG_ADDR_MIN, &one, NULL, 0) !=
+			        NCFG_WIRE_OK || !attr_be32(&one, &reg, NULL, 0) || reg != NFT_REG_1 ||
+			    seen.address_length == 0 ||
+			    ncfg_wire_attrs_find(&data, NFTA_NAT_REG_PROTO_MIN, &one, NULL, 0) ==
+			        NCFG_WIRE_OK) {
+				seen.unknown = 1;
+				continue;
+			}
+			/* The kernel fills in what nft left out and dumps it: the
+			 * highest address as the lowest's register, and the map-IPs
+			 * flag. Anything else is a range or a flag netcfgd never asks
+			 * for. */
+			if ((ncfg_wire_attrs_find(&data, NFTA_NAT_REG_ADDR_MAX, &one, NULL, 0) ==
+			            NCFG_WIRE_OK &&
+			        (!attr_be32(&one, &reg, NULL, 0) || reg != NFT_REG_1)) ||
+			    (ncfg_wire_attrs_find(&data, NFTA_NAT_FLAGS, &one, NULL, 0) == NCFG_WIRE_OK &&
+			        (!attr_be32(&one, &type, NULL, 0) || (type & ~(uint32_t)NF_NAT_RANGE_MAP_IPS) != 0u))) {
+				seen.unknown = 1;
+				continue;
+			}
+			seen.translates = 1;
+			continue;
+		}
 		/* Each refusal says so: the observer logs the first, and one that
 		 * said nothing logged whatever its buffer held (10.899). */
 		if (strcmp(name, "meta") == 0 && !read_meta(&data, &seen)) {
@@ -4571,10 +4714,10 @@ int ncfg_nft_rule_uplink(const void *payload, size_t length, char *out, size_t o
 	 * comparison and no `masq` matches traffic and does nothing to it, and
 	 * calling that an uplink would report NAT that is not happening.
 	 */
-	if (!seen.reads_oifname || !seen.compares_equal || !seen.masquerades ||
-	    seen.name[0] == '\0') {
+	if (!seen.reads_oifname || !seen.compares_equal ||
+	    seen.masquerades == seen.translates || seen.unknown || seen.name[0] == '\0') {
 		ncfg_error_set(err, err_size,
-		    "a rule that is not the `oifname \"X\" masquerade` netcfgd writes");
+		    "a rule that is not the `oifname \"X\" masquerade` or `snat` netcfgd writes");
 		return 0;
 	}
 	/*
@@ -4598,6 +4741,19 @@ int ncfg_nft_rule_uplink(const void *payload, size_t length, char *out, size_t o
 		    "a %zu-byte interface name does not fit a %zu-byte buffer",
 		    strlen(seen.name), out_size - 1u);
 		return 0;
+	}
+	if (seen.translates) {
+		char text[INET6_ADDRSTRLEN];
+
+		if (!inet_ntop(seen.address_length == 16u ? AF_INET6 : AF_INET, seen.address, text,
+		        sizeof(text)) ||
+		    strlen(seen.name) + 1u + strlen(text) >= out_size) {
+			ncfg_error_set(err, err_size, "a source NAT's address does not fit %zu bytes",
+			    out_size);
+			return 0;
+		}
+		snprintf(out, out_size, "%s %s", seen.name, text);
+		return 1;
 	}
 	memcpy(out, seen.name, strlen(seen.name) + 1u);
 	return 1;
