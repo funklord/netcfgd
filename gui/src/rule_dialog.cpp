@@ -2,6 +2,7 @@
  * rule_dialog.cpp -- the editor described in rule_dialog.h.
  */
 #include "rule_dialog.h"
+#include "choice_edit.h"
 #include "fixed_name.h"
 
 #include <QCheckBox>
@@ -174,12 +175,14 @@ ncfg_rule_dialog::ncfg_rule_dialog(ncfg_connection *connection, const ncfg_rule_
 	to->setPlaceholderText(QStringLiteral("blank matches any destination"));
 	form->addRow(QStringLiteral("to"), to);
 
-	iif = new QLineEdit(this);
+	/* The machine's links offered; a name not up yet is still typed. */
+	const QStringList link_names = connection ? connection->link_names() : QStringList();
+	iif = new ncfg_choice_edit(link_names, this);
 	iif->setObjectName(QStringLiteral("rule_iif"));
 	iif->setPlaceholderText(QStringLiteral("the interface it arrived on"));
 	form->addRow(QStringLiteral("incoming interface"), iif);
 
-	oif = new QLineEdit(this);
+	oif = new ncfg_choice_edit(link_names, this);
 	oif->setObjectName(QStringLiteral("rule_oif"));
 	oif->setPlaceholderText(QStringLiteral("the interface it is bound to"));
 	form->addRow(QStringLiteral("outgoing interface"), oif);
@@ -308,9 +311,9 @@ QString ncfg_rule_dialog::block_text() const
 
 void ncfg_rule_dialog::submit()
 {
-	const QLineEdit *values[] = { id, from, to, iif, oif };
-	for (const QLineEdit *value : values) {
-		if (!safe_value(value->text())) {
+	const QStringList texts = { id->text(), from->text(), to->text(), iif->text(), oif->text() };
+	for (const QString &text : texts) {
+		if (!safe_value(text)) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash "
 			              "or a newline"));
 			return;

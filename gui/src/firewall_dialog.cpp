@@ -421,17 +421,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 
 	/* The machine's links to choose from, and a pattern may still be typed
 	 * (choice_edit.h). An error reading them leaves the list empty. */
-	QStringList link_names;
-	{
-		QList<ncfg_link_row> links;
-		QString              ignored;
-
-		if (connection && connection->links(&links, &ignored)) {
-			for (const ncfg_link_row &link : links) {
-				link_names << link.name;
-			}
-		}
-	}
+	const QStringList link_names = connection ? connection->link_names() : QStringList();
 	interface = new ncfg_choice_edit(link_names, this);
 	interface->setObjectName(QStringLiteral("firewall_interface"));
 	interface->setPlaceholderText(QStringLiteral("blank for any"));

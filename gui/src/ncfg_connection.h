@@ -1664,6 +1664,9 @@ public:
 	 * to offer them; empty where the daemon will not list them to this
 	 * connection. */
 	QStringList stored_secret_references();
+	/* The links the daemon observes, by name, for a key that names one to
+	 * offer them; empty where it would not say. */
+	QStringList link_names();
 	/* Write what this machine is running into a profile, and select it.
 	 * Needs `root`. */
 	bool profile_save(const QString &name, bool replace, QString *error);

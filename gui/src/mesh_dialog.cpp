@@ -2,6 +2,7 @@
  * mesh_dialog.cpp -- the editor described in mesh_dialog.h.
  */
 #include "mesh_dialog.h"
+#include "choice_edit.h"
 #include "fixed_name.h"
 
 #include <QComboBox>
@@ -63,7 +64,9 @@ ncfg_mesh_dialog::ncfg_mesh_dialog(ncfg_connection *connection, const ncfg_mesh_
 	ncfg_fix_name(id, !before.id.isEmpty(), QStringLiteral("mesh"));
 	form->addRow(QStringLiteral("mesh ID"), id);
 
-	device = new QLineEdit(existing.device, this);
+	/* The machine's links offered; a radio named here is the mesh's. */
+	device = new ncfg_choice_edit(connection ? connection->link_names() : QStringList(), this);
+	device->setText(existing.device);
 	device->setObjectName(QStringLiteral("mesh_device"));
 	device->setPlaceholderText(QStringLiteral("wlan1 -- given to the mesh, and nothing else"));
 	form->addRow(QStringLiteral("radio"), device);
@@ -152,8 +155,8 @@ void ncfg_mesh_dialog::submit()
 	}
 	/* A typed password never reaches the block, and may hold a quote. */
 	const bool typed = !credential->text().trimmed().startsWith(QLatin1Char('@'));
-	for (const QLineEdit *value : { id, device, typed ? id : credential }) {
-		if (!safe_value(value->text())) {
+	for (const QString &text : { id->text(), device->text(), (typed ? id : credential)->text() }) {
+		if (!safe_value(text)) {
 			note->setText(QStringLiteral("a value cannot carry a quote, a backslash or a "
 			              "newline"));
 			return;

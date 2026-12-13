@@ -22,6 +22,7 @@
 #include <QDialog>
 #include <QString>
 
+class ncfg_choice_edit;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -51,7 +52,7 @@ private:
 	QString          summary;
 
 	QLineEdit *id;
-	QLineEdit *device;
+	ncfg_choice_edit *device;
 	QSpinBox  *channel;
 	QComboBox *band;
 	QComboBox *security;

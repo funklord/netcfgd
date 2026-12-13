@@ -1070,6 +1070,20 @@ bool ncfg_connection::profile_set(const QString &name, QString *error)
 	return true;
 }
 
+QStringList ncfg_connection::link_names()
+{
+	QList<ncfg_link_row> rows;
+	QString              ignored;
+	QStringList          out;
+
+	if (links(&rows, &ignored)) {
+		for (const ncfg_link_row &row : rows) {
+			out << row.name;
+		}
+	}
+	return out;
+}
+
 QStringList ncfg_connection::stored_secret_references()
 {
 	QList<ncfg_secret_row> rows;

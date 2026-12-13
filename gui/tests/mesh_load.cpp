@@ -166,8 +166,8 @@ int main(int argc, char **argv)
 	{
 		ncfg_mesh_dialog dialog(&connection, ncfg_mesh_row());
 		dialog.findChild<QLineEdit *>(QStringLiteral("mesh_id"))->setText(QStringLiteral("attic"));
-		dialog.findChild<QLineEdit *>(QStringLiteral("mesh_device"))
-		    ->setText(QStringLiteral("wlan3"));
+		dialog.findChild<QComboBox *>(QStringLiteral("mesh_device"))
+		    ->setEditText(QStringLiteral("wlan3"));
 		const QString said = save(&dialog);
 		check(said.contains(QStringLiteral("needs a channel")) ? QStringLiteral("refused") : said,
 		    QStringLiteral("refused"), "a mesh with no channel is refused");
@@ -183,8 +183,8 @@ int main(int argc, char **argv)
 	{
 		ncfg_mesh_dialog dialog(&connection, ncfg_mesh_row());
 		dialog.findChild<QLineEdit *>(QStringLiteral("mesh_id"))->setText(QStringLiteral("cellar"));
-		dialog.findChild<QLineEdit *>(QStringLiteral("mesh_device"))
-		    ->setText(QStringLiteral("wlan2"));
+		dialog.findChild<QComboBox *>(QStringLiteral("mesh_device"))
+		    ->setEditText(QStringLiteral("wlan2"));
 		dialog.findChild<QSpinBox *>(QStringLiteral("mesh_channel"))->setValue(36);
 		dialog.findChild<QLineEdit *>(QStringLiteral("mesh_credential"))
 		    ->setText(QStringLiteral("@secret:cellar"));
