@@ -13,6 +13,7 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QTimeEdit>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
@@ -468,13 +469,32 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 
 	/* 10.663: in the machine's local time; netcfgd turns it into the UTC the
 	 * kernel's clock reads, and follows a summer-time change. */
-	hours = new QLineEdit(this);
+	/* Two times rather than text: the box says whether the rule has hours at
+	 * all, and each end is a clock that cannot hold anything but a time. */
+	hours = new QCheckBox(QStringLiteral("only from"), this);
 	hours->setObjectName(QStringLiteral("firewall_hours"));
-	hours->setPlaceholderText(QStringLiteral("22:00-07:00 -- blank for all day"));
-	hours->setToolTip(QStringLiteral(
-	    "When the rule applies, in this machine's local time. One that ends before it "
-	    "starts runs past midnight."));
-	form->addRow(QStringLiteral("hours"), hours);
+	hours_from = new QTimeEdit(QTime(22, 0), this);
+	hours_from->setObjectName(QStringLiteral("firewall_hours_from"));
+	hours_from->setDisplayFormat(QStringLiteral("HH:mm"));
+	hours_to = new QTimeEdit(QTime(7, 0), this);
+	hours_to->setObjectName(QStringLiteral("firewall_hours_to"));
+	hours_to->setDisplayFormat(QStringLiteral("HH:mm"));
+	hours_from->setEnabled(false);
+	hours_to->setEnabled(false);
+	connect(hours, &QCheckBox::toggled, hours_from, &QWidget::setEnabled);
+	connect(hours, &QCheckBox::toggled, hours_to, &QWidget::setEnabled);
+	for (QWidget *one : std::initializer_list<QWidget *>{ hours, hours_from, hours_to }) {
+		one->setToolTip(QStringLiteral(
+		    "When the rule applies, in this machine's local time; unticked, all day. One "
+		    "that ends before it starts runs past midnight."));
+	}
+	auto *hours_row = new QHBoxLayout();
+	hours_row->addWidget(hours);
+	hours_row->addWidget(hours_from);
+	hours_row->addWidget(new QLabel(QStringLiteral("to"), this));
+	hours_row->addWidget(hours_to);
+	hours_row->addStretch(1);
+	form->addRow(QStringLiteral("hours"), hours_row);
 	/* A closed set, ticked rather than typed (word_checks.h). */
 	days = new ncfg_word_checks({ QStringLiteral("mon"), QStringLiteral("tue"),
 	                                QStringLiteral("wed"), QStringLiteral("thu"),
@@ -718,7 +738,20 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		state_related->setChecked(rule.states.contains(QStringLiteral("related")));
 		state_invalid->setChecked(rule.states.contains(QStringLiteral("invalid")));
 		stations->setText(rule.stations.join(QStringLiteral(", ")));
-		hours->setText(rule.hours);
+		{
+			const QStringList ends = rule.hours.split(QLatin1Char('-'));
+			const QTime start = ends.size() == 2
+			                        ? QTime::fromString(ends[0].trimmed(), QStringLiteral("H:mm"))
+			                        : QTime();
+			const QTime end = ends.size() == 2
+			                      ? QTime::fromString(ends[1].trimmed(), QStringLiteral("H:mm"))
+			                      : QTime();
+			hours->setChecked(start.isValid() && end.isValid());
+			if (start.isValid() && end.isValid()) {
+				hours_from->setTime(start);
+				hours_to->setTime(end);
+			}
+		}
 		days->set_chosen(rule.days);
 		translated->setChecked(rule.translated);
 		over->setText(rule.over);
@@ -794,7 +827,7 @@ void ncfg_firewall_rule_dialog::shape_changed()
 bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 {
 	const QLineEdit *values[] = { name,          ports,    from,          to,
-	                              stations, hours,
+	                              stations,
 	                              not_from, not_to,        not_ports,
 	                              not_interfaces, not_out_interfaces, not_mac,
 	                              not_icmp_types, not_protocols, source_ports,
@@ -892,7 +925,10 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->stations = split_list(stations->text());
 	/* Checked by the compiler when the rule is saved, whose sentence names the
 	 * shape to use; a second copy of the rule here would be one to drift. */
-	rule->hours = hours->text().trimmed();
+	rule->hours = hours->isChecked()
+	                  ? hours_from->time().toString(QStringLiteral("HH:mm")) +
+	                        QLatin1Char('-') + hours_to->time().toString(QStringLiteral("HH:mm"))
+	                  : QString();
 	rule->days = days->chosen();
 	rule->translated = translated->isChecked();
 	rule->over = over->text().trimmed();

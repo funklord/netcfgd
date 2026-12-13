@@ -34,6 +34,7 @@ class ncfg_word_checks;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QTimeEdit;
 class QPushButton;
 
 /* The drop-in the firewall is written to. */
@@ -101,7 +102,9 @@ private:
 	QCheckBox *state_related;
 	QCheckBox *state_invalid;
 	QLineEdit *stations;
-	QLineEdit *hours;
+	QCheckBox *hours;
+	QTimeEdit *hours_from;
+	QTimeEdit *hours_to;
 	ncfg_word_checks *days;
 	QCheckBox *translated;
 	QLineEdit *over;

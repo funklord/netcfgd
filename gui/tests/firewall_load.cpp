@@ -25,6 +25,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QTimeEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMetaObject>
@@ -428,6 +429,14 @@ int main(int argc, char **argv)
 	const QString before = dump(loaded);
 	{
 		ncfg_firewall_rule_dialog dialog(&connection, loaded, QStringLiteral("forward"), 0);
+		auto *from = dialog.findChild<QTimeEdit *>(QStringLiteral("firewall_hours_from"));
+		auto *until = dialog.findChild<QTimeEdit *>(QStringLiteral("firewall_hours_to"));
+		auto *timed = dialog.findChild<QCheckBox *>(QStringLiteral("firewall_hours"));
+		check(from && until && timed && timed->isChecked()
+		          ? from->time().toString(QStringLiteral("HH:mm")) + QLatin1Char('-') +
+		                until->time().toString(QStringLiteral("HH:mm"))
+		          : QStringLiteral("<no times>"),
+		    QStringLiteral("22:00-07:00"), "a rule's hours are two times, not text");
 		check(press(&dialog, "submit"), QStringLiteral("saved"),
 		    "a forward rule saves unchanged through the dialog");
 	}
