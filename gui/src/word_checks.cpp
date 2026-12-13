@@ -28,17 +28,27 @@ QStringList ncfg_word_checks::chosen() const
 {
 	QStringList out;
 
+	/* In the order the document wrote them, where it did -- a list whose order
+	 * is its meaning, or only its author's, comes back as written -- and a
+	 * word ticked since in the order of the boxes. */
+	for (const QString &one : order) {
+		const qsizetype at = words.indexOf(one);
+		if ((at >= 0 && boxes[at]->isChecked()) || (at < 0 && kept.contains(one))) {
+			out << one;
+		}
+	}
 	for (int at = 0; at < boxes.size(); at++) {
-		if (boxes[at]->isChecked()) {
+		if (boxes[at]->isChecked() && !out.contains(words[at])) {
 			out << words[at];
 		}
 	}
-	return out + kept;
+	return out;
 }
 
 void ncfg_word_checks::set_chosen(const QStringList &chosen)
 {
 	kept.clear();
+	order = chosen;
 	for (int at = 0; at < boxes.size(); at++) {
 		boxes[at]->setChecked(chosen.contains(words[at]));
 	}

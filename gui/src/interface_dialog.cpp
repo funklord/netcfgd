@@ -1,4 +1,5 @@
 #include "interface_dialog.h"
+#include "word_checks.h"
 
 #include "address_editors.h"
 
@@ -455,14 +456,28 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 		    "::100-::1ff -- suffixes in this interface's prefix; blank for none" },
 		{ &dhcp_relay, "iface_dhcp_relay", "relay to",
 		    "DHCP servers to pass requests to, by address -- instead of serving" },
-		{ &dhcp_block, "iface_dhcp_block", "block lists",
-		    "block lists to apply, by name -- needs DNS answered here" },
 	};
 	for (const auto &one : options) {
 		*one.field = new QLineEdit(this);
 		(*one.field)->setObjectName(QString::fromLatin1(one.object));
 		(*one.field)->setPlaceholderText(QString::fromLatin1(one.placeholder));
 		form->addRow(QString::fromLatin1(one.label), *one.field);
+	}
+
+	/* The block lists there are, ticked rather than typed (word_checks.h);
+	 * one the document names that is not defined is kept as read. */
+	{
+		QStringList lists;
+		QList<ncfg_block_list_row> rows;
+		QString                    ignored;
+		if (connection && connection->block_lists(&rows, &ignored)) {
+			for (const ncfg_block_list_row &row : rows) {
+				lists << row.name;
+			}
+		}
+		dhcp_block = new ncfg_word_checks(lists, QStringLiteral("iface_dhcp_block"), this);
+		dhcp_block->setToolTip(QStringLiteral("block lists to apply; needs DNS answered here"));
+		form->addRow(QStringLiteral("block lists"), dhcp_block);
 	}
 
 	const auto serving = [this](bool on) {
@@ -472,10 +487,10 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 		dhcp_dns_forward->setEnabled(on);
 		dhcp_dns_intercept->setEnabled(on);
 		for (QLineEdit *field : { dhcp_gateway, dhcp_domain, dhcp_ntp, dhcp_boot_file,
-		         dhcp_boot_server, dhcp_tftp_server, dhcp_wpad, dhcp_range6, dhcp_relay,
-		         dhcp_block }) {
+		         dhcp_boot_server, dhcp_tftp_server, dhcp_wpad, dhcp_range6, dhcp_relay }) {
 			field->setEnabled(on);
 		}
+		dhcp_block->setEnabled(on);
 	};
 	connect(dhcp_server, &QCheckBox::toggled, this, serving);
 	serving(false);
@@ -751,7 +766,7 @@ void ncfg_interface_dialog::load_existing()
 	dhcp_wpad->setText(existing.dhcp_wpad);
 	dhcp_range6->setText(existing.dhcp_range6);
 	dhcp_relay->setText(existing.dhcp_relay);
-	dhcp_block->setText(existing.dhcp_block);
+	dhcp_block->set_chosen(existing.dhcp_block.split(QLatin1Char(' '), Qt::SkipEmptyParts));
 	for (const auto &one : existing.dhcp_options) {
 		put_row(dhcp_options, { one.name, QString::number(one.code), one.kind, one.value });
 	}
@@ -1134,7 +1149,7 @@ QString ncfg_interface_dialog::block_text() const
 			served << QStringLiteral("\t\trelay = [%1]").arg(relays.join(QStringLiteral(", ")));
 		}
 		QStringList blocks;
-		for (const QString &one : dhcp_block->text().split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+		for (const QString &one : dhcp_block->chosen()) {
 			blocks << QStringLiteral("\"%1\"").arg(one);
 		}
 		if (!blocks.isEmpty()) {
@@ -1327,7 +1342,7 @@ void ncfg_interface_dialog::submit()
 	const QLineEdit *values[] = { dns_servers, dns_search, dns_domains,
 		probe_command, probe_args, dhcp_range, dhcp_dns, dhcp_gateway, dhcp_domain, dhcp_ntp,
 		dhcp_boot_file, dhcp_boot_server, dhcp_tftp_server, dhcp_wpad, dhcp_range6, dhcp_relay,
-		dhcp_block, advertise_prefixes,
+		advertise_prefixes,
 		ipv6_token, nat_address,
 		guard, dot1x_identity, dot1x_anonymous_identity, dot1x_phase2, dot1x_ca_cert,
 		dot1x_domain_suffix_match, dot1x_client_cert, dot1x_private_key, dot1x_reference };

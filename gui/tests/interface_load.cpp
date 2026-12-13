@@ -253,6 +253,15 @@ int main(int argc, char **argv)
 		auto *sources = widget<QListWidget>(&dialog, "iface_sources");
 		check(QString::number(sources ? sources->count() : -1), QStringLiteral("2"),
 		    "both addressing sources are loaded");
+		/* The block lists there are, ticked; the save below writes them in
+		 * the order the document had, not the boxes'. */
+		{
+			auto *ads = widget<QCheckBox>(&dialog, "iface_dhcp_block_ads");
+			auto *malware = widget<QCheckBox>(&dialog, "iface_dhcp_block_malware");
+			check(ads && malware && ads->isChecked() && malware->isChecked()
+			          ? QStringLiteral("ticked") : QStringLiteral("<not ticked>"),
+			    QStringLiteral("ticked"), "the DHCP server's block lists are ticked, not typed");
+		}
 		if (sources && sources->count() == 2) {
 			check(sources->item(0)->data(Qt::UserRole).toString(),
 			    QStringLiteral("dhcp"), "the first source is the lease");

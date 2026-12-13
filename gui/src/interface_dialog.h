@@ -44,6 +44,7 @@ class QComboBox;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
+class ncfg_word_checks;
 class QListWidget;
 class QPushButton;
 class QSpinBox;
@@ -175,7 +176,7 @@ private:
 	QLineEdit   *dhcp_wpad;
 	QLineEdit   *dhcp_range6;
 	QLineEdit   *dhcp_relay;
-	QLineEdit   *dhcp_block;
+	ncfg_word_checks *dhcp_block;
 	ncfg_hooks_editor *hooks;
 	QComboBox   *detection;
 	/* What the daemon said, kept so the editor can be handed the text rather

@@ -30,6 +30,8 @@ private:
 	QList<QCheckBox *> boxes;
 	/* Words the document had that this set has no box for, kept as read. */
 	QStringList        kept;
+	/* The words as set_chosen was given them, whose order chosen() keeps. */
+	QStringList        order;
 };
 
 #endif /* NCFG_WORD_CHECKS_H */
