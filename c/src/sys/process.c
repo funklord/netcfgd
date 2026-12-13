@@ -678,6 +678,11 @@ int ncfg_process_in_our_service(pid_t pid)
 
 int ncfg_process_shares_network_namespace(pid_t pid)
 {
+	return ncfg_process_network_namespace_same(pid) == 1;
+}
+
+int ncfg_process_network_namespace_same(pid_t pid)
+{
 	char path[64];
 	char mine[128];
 	char theirs[128];
@@ -693,7 +698,7 @@ int ncfg_process_shares_network_namespace(pid_t pid)
 	}
 	got = readlink(path, theirs, sizeof(theirs) - 1);
 	if (got < 0) {
-		return 0;
+		return errno == EACCES && geteuid() != 0 ? -1 : 0;
 	}
 	theirs[got] = '\0';
 	return strcmp(mine, theirs) == 0;

@@ -598,8 +598,10 @@ int ncfg_dhcpcd_gone(const char *run, const char *iface, const char *family)
 		if (read_it == 0) {
 			continue; /* it went while we looked */
 		}
+		/* One for this interface whose namespace this caller may not read
+		 * is not known to be gone either (10.1015). */
 		if (names_word(title, iface) && !strstr(title, other) &&
-		    ncfg_process_shares_network_namespace(running[at].pid)) {
+		    ncfg_process_network_namespace_same(running[at].pid) != 0) {
 			return 0;
 		}
 	}

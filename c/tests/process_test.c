@@ -651,6 +651,31 @@ int main(void)
 		    "this process shares its own network namespace");
 		check(!ncfg_process_shares_network_namespace(0x00400000),
 		    "and a process that is not there fails closed");
+
+		/* 10.1015: an observer that may not read init's namespace does not
+		 * know, and says so; root, or a root of its own user namespace,
+		 * answers. Which case this run is decides the expectation, so the
+		 * check holds as a user and under `unshare -rn`. */
+		check(ncfg_process_network_namespace_same(getpid()) == 1,
+		    "the observer's question answers 1 for this process");
+		check(ncfg_process_network_namespace_same(0x00400000) == 0,
+		    "and 0, not 'cannot tell', for a process that is not there");
+		{
+			char ns[128];
+			const int readable = readlink("/proc/1/ns/net", ns, sizeof(ns)) >= 0;
+			const int same = ncfg_process_network_namespace_same(1);
+
+			if (readable) {
+				check(same == 0 || same == 1, "init's namespace, read, is an answer");
+			} else if (geteuid() != 0) {
+				check(same == -1, "a user who may not read init's namespace cannot tell");
+				check(!ncfg_process_shares_network_namespace(1),
+				    "and the fail-closed question still says no");
+			} else {
+				check(same == 0, "a root that may not read it is in a user namespace "
+				    "of its own, and init is outside it");
+			}
+		}
 	}
 
 	/* ---------------------------------------------------------------

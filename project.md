@@ -7088,6 +7088,31 @@ modules included. Under /usr/lib rather than /etc because it is the package's
 to replace; an empty file of the same name in /etc/modprobe.d undoes it on
 one machine.
 
+## 10.1015 A user's plan does not take root's dhcpcd for gone {#observer-namespace}
+
+Status:  settled 2026-12-13
+Decides: observer-namespace
+
+Found installing 0.81 on ml350: `ncfg plan` as funk, in the netcfgd group,
+planned `backend.start eth0 dhcp4` and a confirm window, where root's plan
+said nothing to do. `ncfg plan` observes for itself (only the regulatory
+setter and the seen stations come from the daemon), and dhcpcd has no pid file
+of netcfgd's, so `ncfg_dhcpcd_gone` finds it by its title and then asks
+whether it is in this network namespace. `/proc/PID/ns/net` of root's process
+is behind the ptrace check while its command line is not, so the readlink
+failed with EACCES and the fail-closed answer, "another namespace", made the
+running client gone.
+
+`ncfg_process_network_namespace_same` answers -1 for that case: EACCES and
+not root. Root reads every namespace, so a root that cannot is one of its own
+user namespace (`unshare -rn`, the live suite) looking outside it, and stays
+0. `ncfg_dhcpcd_gone` treats -1 as not gone; the fail-closed
+`ncfg_process_shares_network_namespace` still says no to it, since it guards
+signals and adoption, which only root does. Tests: process_test (each of the
+three cases, by which one the run is in; failed with the old return),
+dhcpcd_orphan.sh; on ml350 the fixed build's plan as a group member said
+nothing to do beside 0.81's dhcpcd start.
+
 ## 10.1012 The window has a control for every key 10.895 listed {#window-gaps}
 
 Status:  settled 2026-12-13

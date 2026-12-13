@@ -354,6 +354,21 @@ int ncfg_process_supervised_by_another(const char *theirs, const char *ours);
 int ncfg_process_shares_network_namespace(pid_t pid);
 
 /*
+ * The same question for an observer, which may not be able to answer it: 1
+ * where `pid` is in this network namespace, 0 where it is in another, and -1
+ * where this process may not read the other's namespace and is not root.
+ *
+ * **Not knowing is not "another"** when the question is whether something is
+ * still running. A user's `ncfg plan` cannot read root's dhcpcd's namespace
+ * (`/proc/PID/ns/net` is behind the ptrace check, its command line is not),
+ * and reading that as "elsewhere" planned a dhcpcd start for an interface it
+ * was serving (10.1015). Root reads every namespace on the machine, so a
+ * root that cannot -- `unshare -rn`, which the live suite runs under -- is
+ * looking at a process outside its own user namespace, and that is 0.
+ */
+int ncfg_process_network_namespace_same(pid_t pid);
+
+/*
  * Ask a process to terminate.
  *
  * `SIGTERM` rather than `SIGKILL`, always: `pppd` on a `SIGTERM` hangs up the
