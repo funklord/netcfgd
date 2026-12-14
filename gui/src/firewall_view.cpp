@@ -11,7 +11,10 @@
 
 #include <qtkit/flow_layout.h>
 
+#include <algorithm>
+
 #include <QComboBox>
+#include <QFontDatabase>
 #include <QSpinBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -20,6 +23,7 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QVBoxLayout>
@@ -30,6 +34,9 @@ QComboBox *policy_box(QWidget *parent, const QString &object)
 {
 	auto *box = new QComboBox(parent);
 	box->setObjectName(object);
+	/* What a chain netcfgd does not write reads as (10.1034): "accept" there
+	 * was taken for the machine's policy, on one whose INPUT dropped. */
+	box->addItem(QStringLiteral("not netcfgd's"), QString());
 	box->addItem(QStringLiteral("accept"), QStringLiteral("accept"));
 	box->addItem(QStringLiteral("drop"), QStringLiteral("drop"));
 	return box;
@@ -175,18 +182,30 @@ ncfg_firewall_view::ncfg_firewall_view(ncfg_connection *connection, QWidget *par
 	/* The presets the firewall uses (0341), ticked from those the
 	 * configuration defines -- their blocks are written in the files tab, as
 	 * a library is -- in the order the firewall names them, a box ticked
-	 * since after them (the holder, 2026-12-13: choosers, not lines to type). */
+	 * since after them (the holder, 2026-12-13: choosers, not lines to type).
+	 * **Shown only where there is a preset to choose** (the holder,
+	 * 2026-12-14: "no idea what it's supposed to do or what it did"): a row
+	 * of nothing beside a button that wrote nothing explained nothing. */
 	presets_row = new QHBoxLayout();
 	presets_checks = new ncfg_word_checks(QStringList(), QStringLiteral("firewall_presets"), this);
-	presets_checks->setToolTip(QStringLiteral(
-	    "Presets used, after this firewall's rules. A preset is a `preset \"NAME\"` block, "
-	    "written in the files tab."));
-	auto *presets_button = new QPushButton(QStringLiteral("set presets"), this);
+	const QString presets_said = QStringLiteral(
+	    "A preset is a named set of rules -- a web server's, a NAS's -- written once in its "
+	    "own `preset \"NAME\"` block (files tab) and used by name. Tick the ones this "
+	    "firewall uses: their rules come after its own.");
+	presets_checks->setToolTip(presets_said);
+	presets_button = new QPushButton(QStringLiteral("use the ticked presets"), this);
 	presets_button->setObjectName(QStringLiteral("firewall_set_presets"));
-	presets_row->addWidget(new QLabel(QStringLiteral("presets"), this));
+	presets_button->setToolTip(presets_said);
+	presets_label = new QLabel(QStringLiteral("presets used"), this);
+	presets_label->setToolTip(presets_said);
+	presets_row->addWidget(presets_label);
 	presets_row->addWidget(presets_checks, 1);
 	presets_row->addWidget(presets_button);
 	layout->addLayout(presets_row);
+	for (QWidget *one : { static_cast<QWidget *>(presets_label), static_cast<QWidget *>(presets_checks),
+	         static_cast<QWidget *>(presets_button) }) {
+		one->setVisible(false);
+	}
 	connect(presets_button, &QPushButton::clicked, this,
 	        [this]() { (void)set_presets(presets_checks->chosen()); });
 
@@ -194,7 +213,17 @@ ncfg_firewall_view::ncfg_firewall_view(ncfg_connection *connection, QWidget *par
 	columns << QStringLiteral("chain") << QStringLiteral("name") << QStringLiteral("action")
 	        << QStringLiteral("matches") << QStringLiteral("matched");
 	table = new ncfg_table_view(columns, QStringLiteral("firewall_view_note"), this);
-	layout->addWidget(table);
+	layout->addWidget(table, 3);
+	/* What else filters this machine (10.1034): read here, changed by
+	 * whatever wrote it. A packet meets all of it as well as netcfgd's. */
+	layout->addWidget(new QLabel(QStringLiteral(
+	    "Also filtering this machine -- not netcfgd's, and left as they are:"), this));
+	elsewhere = new QPlainTextEdit(this);
+	elsewhere->setObjectName(QStringLiteral("firewall_elsewhere"));
+	elsewhere->setReadOnly(true);
+	elsewhere->setLineWrapMode(QPlainTextEdit::NoWrap);
+	elsewhere->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	layout->addWidget(elsewhere, 2);
 
 	edit_button = new QPushButton(QStringLiteral("view / change"), this);
 	edit_button->setObjectName(QStringLiteral("firewall_edit"));
@@ -292,6 +321,10 @@ void ncfg_firewall_view::refresh()
 			presets_words = words;
 		}
 		presets_checks->set_chosen(settings.presets);
+		for (QWidget *one : { static_cast<QWidget *>(presets_label),
+		         static_cast<QWidget *>(presets_checks), static_cast<QWidget *>(presets_button) }) {
+			one->setVisible(!words.isEmpty());
+		}
 	}
 
 	const struct {
@@ -311,7 +344,13 @@ void ncfg_firewall_view::refresh()
 	const bool counted = connection->firewall_counts(&counts, nullptr);
 	QList<QStringList> rows;
 	for (const auto &one : chains) {
-		const int at = one.box->findData(one.chain->policy);
+		/* A chain netcfgd writes, by its policy; one it does not -- no
+		 * `firewall`, or a mangle chain the document lacks -- reads so. */
+		const bool written = settings.present &&
+		    (one.box == prerouting_policy   ? settings.has_prerouting
+		     : one.box == postrouting_policy ? settings.has_postrouting
+		                                     : true);
+		const int at = written ? one.box->findData(one.chain->policy) : 0;
 		one.box->setCurrentIndex(at >= 0 ? at : 0);
 		/* The slots first, as the kernel meets them (0340). A negative place
 		 * says the row is a slot, which this tab shows and does not edit. */
@@ -379,6 +418,13 @@ void ncfg_firewall_view::refresh()
 		}
 	}
 	table->show_rows(rows);
+	show_elsewhere();
+	/* Room for what filters: the rules where netcfgd holds some, what else
+	 * does where it holds none. */
+	if (auto *box = qobject_cast<QVBoxLayout *>(layout())) {
+		box->setStretchFactor(table, rows.isEmpty() ? 1 : 3);
+		box->setStretchFactor(elsewhere, rows.isEmpty() ? 4 : 2);
+	}
 
 	if (!settings.present) {
 		table->set_note(QStringLiteral(
@@ -395,6 +441,71 @@ void ncfg_firewall_view::refresh()
 	    "this machine's own replies is warned about. `matched` is what nftables has "
 	    "counted for the rule since netcfgd last replaced its table."));
 	emit reported(ncfg_counted(rows.size(), "firewall rule", "firewall rules"));
+}
+
+/* What else filters this machine, as text (10.1034): nftables chains other
+ * programs hold at netcfgd's hooks, then legacy iptables' rules. */
+void ncfg_firewall_view::show_elsewhere()
+{
+	ncfg_firewall_elsewhere_rows found;
+	QString                      error;
+	QStringList                  text;
+
+	if (!connection->firewall_elsewhere(&found, &error)) {
+		elsewhere->setPlainText(QStringLiteral("could not be read: %1").arg(error));
+		return;
+	}
+	if (!found.neighbours.isEmpty()) {
+		text << QStringLiteral("nftables, other programs' chains at the same hooks:");
+		for (const QString &chain : found.neighbours) {
+			/* `ip filter/INPUT (input)`; a dropper is named without the hook. */
+			const int     hook = chain.lastIndexOf(QStringLiteral(" ("));
+			const QString name = hook > 0 ? chain.left(hook) : chain;
+			const bool    drops = found.input_droppers.contains(name) ||
+			    found.forward_droppers.contains(name);
+			text << QStringLiteral("  %1%2").arg(chain,
+			    drops ? QStringLiteral("  -- drops what nothing accepts") : QString());
+		}
+	}
+	const struct {
+		const char        *title;
+		const QStringList *lines;
+	} legacy[] = {
+		{ "legacy iptables (IPv4), as iptables-legacy-save prints it:", &found.legacy4 },
+		{ "legacy ip6tables (IPv6):", &found.legacy6 },
+	};
+	for (const auto &one : legacy) {
+		if (one.lines->isEmpty()) {
+			continue;
+		}
+		if (!text.isEmpty()) {
+			text << QString();
+		}
+		text << QString::fromLatin1(one.title);
+		/* `*filter` first: it is what filters, and the save program puts it
+		 * after nat and mangle. Each table is a block from `*NAME` to the
+		 * next. */
+		QList<QStringList> blocks;
+		for (const QString &line : *one.lines) {
+			if (line.startsWith(QLatin1Char('*')) || blocks.isEmpty()) {
+				blocks << QStringList();
+			}
+			blocks.last() << line;
+		}
+		std::stable_sort(blocks.begin(), blocks.end(), [](const QStringList &a, const QStringList &b) {
+			return a.first() == QLatin1String("*filter") && b.first() != QLatin1String("*filter");
+		});
+		for (const QStringList &block : blocks) {
+			for (const QString &line : block) {
+				text << QStringLiteral("  ") + line;
+			}
+		}
+	}
+	if (text.isEmpty()) {
+		text << QStringLiteral("nothing: netcfgd's firewall, where there is one, is all a "
+		                       "packet meets here");
+	}
+	elsewhere->setPlainText(text.join(QLatin1Char('\n')));
 }
 
 bool ncfg_firewall_view::write(const ncfg_firewall_settings &next, const QString &said)
@@ -554,12 +665,20 @@ void ncfg_firewall_view::slot_dialog(const QString &chain, const ncfg_firewall_s
 void ncfg_firewall_view::set_policies()
 {
 	ncfg_firewall_settings next = settings;
+	/* "not netcfgd's" on a base chain is accept once there is a firewall:
+	 * netcfgd's chain then passes everything to what else filters. */
+	const auto policy = [](QComboBox *box) {
+		const QString chosen = box->currentData().toString();
+		return chosen.isEmpty() ? QStringLiteral("accept") : chosen;
+	};
 	next.present = true;
-	next.input.policy = input_policy->currentData().toString();
-	next.forward.policy = forward_policy->currentData().toString();
-	next.output.policy = output_policy->currentData().toString();
-	next.prerouting.policy = prerouting_policy->currentData().toString();
-	next.postrouting.policy = postrouting_policy->currentData().toString();
+	next.input.policy = policy(input_policy);
+	next.forward.policy = policy(forward_policy);
+	next.output.policy = policy(output_policy);
+	next.has_prerouting = !prerouting_policy->currentData().toString().isEmpty();
+	next.has_postrouting = !postrouting_policy->currentData().toString().isEmpty();
+	next.prerouting.policy = policy(prerouting_policy);
+	next.postrouting.policy = policy(postrouting_policy);
 	write(next, QStringLiteral("policies input %1, forward %2, output %3")
 	                   .arg(next.input.policy, next.forward.policy,
 	                       next.output.policy));

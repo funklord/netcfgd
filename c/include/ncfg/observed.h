@@ -1603,6 +1603,14 @@ typedef struct {
 	 * asking this machine meets (10.966). Omitted when empty. */
 	char  **input_droppers;
 	size_t  input_dropper_count;
+	/* What legacy iptables holds (x_tables, 10.1034), one line of
+	 * `iptables-legacy-save` each, counters and dated comments taken out: for
+	 * a person to see, since nftables cannot show it and no plan reads it.
+	 * Omitted where the kernel holds no legacy table. */
+	char  **iptables_legacy;
+	size_t  iptables_legacy_count;
+	char  **ip6tables_legacy;
+	size_t  ip6tables_legacy_count;
 	/* `/proc/sys/net/bridge/bridge-nf-call-iptables` and `-ip6tables`: on,
 	 * a bridge's forwarded IPv4 or IPv6 frames pass every table's forward
 	 * chain. Unknown where br_netfilter is not loaded, which is off. */

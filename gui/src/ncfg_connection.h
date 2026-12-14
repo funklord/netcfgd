@@ -481,6 +481,15 @@ struct ncfg_firewall_settings {
 	QList<own_chain>        own_chains;
 };
 
+/* What filters this machine besides netcfgd (10.1034). */
+struct ncfg_firewall_elsewhere_rows {
+	QStringList neighbours;
+	QStringList input_droppers;
+	QStringList forward_droppers;
+	QStringList legacy4;
+	QStringList legacy6;
+};
+
 /* One host list (10.591): its name and its members, as written. */
 struct ncfg_host_list_row {
 	QString     name;
@@ -1625,6 +1634,10 @@ public:
 	/* What each installed rule has matched since netcfgd last replaced its
 	 * table (10.901), keyed `chain/name`, from the observation. */
 	bool firewall_counts(QHash<QString, ncfg_firewall_count_row> *out, QString *error);
+	/* What filters this machine besides netcfgd (10.1034): other programs'
+	 * nftables chains at its hooks, which of them drop by default, and what
+	 * legacy iptables holds, as lines -- from the observation. */
+	bool firewall_elsewhere(ncfg_firewall_elsewhere_rows *out, QString *error);
 	/* The host lists the configuration declares, for the tab that edits
 	 * them. */
 	bool host_lists(QList<ncfg_host_list_row> *out, QString *error);

@@ -1542,6 +1542,30 @@ void ncfg_firewall_counts_free(ncfg_firewall_counts_t *counts);
 int ncfg_client_firewall_counts(ncfg_client_t *client, ncfg_firewall_counts_t *out, char *err,
     size_t err_size);
 
+/*
+ * What filters this machine besides netcfgd (10.1034), out of the observation:
+ * other programs' nftables chains at the hooks netcfgd's firewall uses, which
+ * of their input and forward chains drop by default, and legacy iptables'
+ * lines, IPv4 and IPv6. netcfgd leaves all of it as it is; it is for a person
+ * to see what a packet meets.
+ */
+typedef struct {
+	char  **neighbours;
+	size_t  neighbour_count;
+	char  **input_droppers;
+	size_t  input_dropper_count;
+	char  **forward_droppers;
+	size_t  forward_dropper_count;
+	char  **legacy4;
+	size_t  legacy4_count;
+	char  **legacy6;
+	size_t  legacy6_count;
+} ncfg_firewall_elsewhere_t;
+
+void ncfg_firewall_elsewhere_free(ncfg_firewall_elsewhere_t *found);
+int  ncfg_client_firewall_elsewhere(ncfg_client_t *client, ncfg_firewall_elsewhere_t *out,
+    char *err, size_t err_size);
+
 /* One port a UPnP or NAT-PMP client had mapped (0310, 10.675): `protocol`
  * TCP or UDP, the port on the uplink, the LAN host and port it reaches,
  * `expires` a Unix time (0 for never), and the client's own description. */

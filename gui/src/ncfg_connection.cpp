@@ -2120,6 +2120,42 @@ bool ncfg_connection::zones(QList<ncfg_zone_row> *out, QString *error)
 	return true;
 }
 
+bool ncfg_connection::firewall_elsewhere(ncfg_firewall_elsewhere_rows *out, QString *error)
+{
+	if (!out) {
+		return false;
+	}
+	*out = ncfg_firewall_elsewhere_rows();
+	if (!client) {
+		if (error) {
+			*error = QStringLiteral("not connected");
+		}
+		return false;
+	}
+	ncfg_firewall_elsewhere_t found = {};
+	char message[NCFG_ERROR_MAX];
+	if (!ncfg_client_firewall_elsewhere(client, &found, message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	const auto lines = [](char **list, size_t count) {
+		QStringList result;
+		for (size_t i = 0; i < count; i++) {
+			result << QString::fromUtf8(list[i] ? list[i] : "");
+		}
+		return result;
+	};
+	out->neighbours = lines(found.neighbours, found.neighbour_count);
+	out->input_droppers = lines(found.input_droppers, found.input_dropper_count);
+	out->forward_droppers = lines(found.forward_droppers, found.forward_dropper_count);
+	out->legacy4 = lines(found.legacy4, found.legacy4_count);
+	out->legacy6 = lines(found.legacy6, found.legacy6_count);
+	ncfg_firewall_elsewhere_free(&found);
+	return true;
+}
+
 bool ncfg_connection::firewall_counts(QHash<QString, ncfg_firewall_count_row> *out,
     QString *error)
 {

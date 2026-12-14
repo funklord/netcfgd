@@ -27,7 +27,9 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QProcess>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QComboBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QThread>
@@ -291,6 +293,18 @@ int main(int argc, char **argv)
 		check(web && mail && web->isChecked() && !mail->isChecked() ? QStringLiteral("offered")
 		                                                             : QStringLiteral("not"),
 		    QStringLiteral("offered"), "the presets defined are offered, the one used ticked");
+		/* Shown because there are presets to choose (10.1034); a firewall
+		 * with none defined hides the row. */
+		auto *use = view.findChild<QPushButton *>(QStringLiteral("firewall_set_presets"));
+		check(use && !use->isHidden() ? QStringLiteral("shown") : QStringLiteral("hidden"),
+		    QStringLiteral("shown"), "  the button using them is there, as there are some");
+		auto *also = view.findChild<QPlainTextEdit *>(QStringLiteral("firewall_elsewhere"));
+		check(also && !also->toPlainText().isEmpty() ? QStringLiteral("said")
+		                                              : QStringLiteral("empty"),
+		    QStringLiteral("said"), "what else filters this machine is said, if only that nothing does");
+		auto *input = view.findChild<QComboBox *>(QStringLiteral("firewall_input_policy"));
+		check(input ? input->currentText() : QString(), QStringLiteral("accept"),
+		    "a policy the firewall writes reads as written, not as not netcfgd's");
 		if (mail) {
 			mail->setChecked(true);
 		}

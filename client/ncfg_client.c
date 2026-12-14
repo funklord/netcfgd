@@ -3946,6 +3946,71 @@ void ncfg_firewall_counts_free(ncfg_firewall_counts_t *counts)
 	counts->count = 0;
 }
 
+static void lines_free(char **lines, size_t count)
+{
+	for (size_t i = 0; i < count; i++) {
+		free(lines[i]);
+	}
+	free(lines);
+}
+
+void ncfg_firewall_elsewhere_free(ncfg_firewall_elsewhere_t *found)
+{
+	if (!found) {
+		return;
+	}
+	lines_free(found->neighbours, found->neighbour_count);
+	lines_free(found->input_droppers, found->input_dropper_count);
+	lines_free(found->forward_droppers, found->forward_dropper_count);
+	lines_free(found->legacy4, found->legacy4_count);
+	lines_free(found->legacy6, found->legacy6_count);
+	memset(found, 0, sizeof(*found));
+}
+
+int ncfg_client_firewall_elsewhere(ncfg_client_t *client, ncfg_firewall_elsewhere_t *out,
+    char *err, size_t err_size)
+{
+	if (!out) {
+		set_error(err, err_size, "no result to fill in");
+		return 0;
+	}
+	memset(out, 0, sizeof(*out));
+	ncfg_json_doc_t *doc = ncfg_client_status(client, err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+	const uint32_t root = ncfg_json_root(doc);
+	const struct {
+		const char *name;
+		char     ***list;
+		size_t     *count;
+	} fields[] = {
+		{ "filter_neighbours", &out->neighbours, &out->neighbour_count },
+		{ "input_droppers", &out->input_droppers, &out->input_dropper_count },
+		{ "forward_droppers", &out->forward_droppers, &out->forward_dropper_count },
+		{ "iptables_legacy", &out->legacy4, &out->legacy4_count },
+		{ "ip6tables_legacy", &out->legacy6, &out->legacy6_count },
+	};
+	for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+		const uint32_t array = ncfg_json_member(doc, root, fields[i].name);
+
+		*fields[i].list = string_list(doc, array, fields[i].count);
+		if (*fields[i].count && !*fields[i].list) {
+			*fields[i].count = 0;
+			ncfg_firewall_elsewhere_free(out);
+			ncfg_json_free(doc);
+			set_error(err, err_size, "out of memory");
+			return 0;
+		}
+	}
+	ncfg_json_free(doc);
+	return 1;
+}
+
 int ncfg_client_firewall_counts(ncfg_client_t *client, ncfg_firewall_counts_t *out, char *err,
     size_t err_size)
 {

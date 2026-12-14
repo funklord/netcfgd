@@ -70,6 +70,7 @@ private:
 	QString slot_at(int row) const;
 	void ask_member(bool add);
 	bool write(const ncfg_firewall_settings &next, const QString &said);
+	void show_elsewhere();
 	void slot_dialog(const QString &chain, const ncfg_firewall_slot_row &existing);
 
 	ncfg_connection        *connection;
@@ -92,7 +93,11 @@ private:
 	/* One box a preset defined or used, rebuilt when that set changes. */
 	class ncfg_word_checks *presets_checks;
 	class QHBoxLayout      *presets_row;
+	class QLabel           *presets_label;
+	class QPushButton      *presets_button;
 	QStringList             presets_words;
+	/* What filters this machine besides netcfgd (10.1034), read-only. */
+	class QPlainTextEdit   *elsewhere;
 };
 
 #endif /* NCFG_FIREWALL_VIEW_H */

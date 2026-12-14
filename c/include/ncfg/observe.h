@@ -876,6 +876,17 @@ int ncfg_observe_augment_host(ncfg_observed_t *observed, const ncfg_observe_root
 int ncfg_observe_netfilter_from(const ncfg_observe_kernel_t *kernel, ncfg_observed_t *observed,
     char *err, size_t err_size);
 
+/*
+ * What legacy iptables holds, into `iptables_legacy` and `ip6tables_legacy`
+ * (10.1034): `iptables-legacy-save`'s lines, where the kernel holds a legacy
+ * table at all, read at most every 30 s. Never fails the observation.
+ */
+int ncfg_observe_legacy_firewall(ncfg_observed_t *observed, const ncfg_observe_roots_t *roots,
+    char *err, size_t err_size);
+/* For a test: the save programs to run in place of the installed ones, and
+ * the last answers forgotten. */
+void ncfg_observe_legacy_programs(const char *ipv4, const char *ipv6);
+
 /* One kernel rule of the firewall as the observation holds it, words for
  * enums: what the pass above does for each rule it reads, public so a test
  * can observe a transaction netcfgd built. 0 on out of memory, `out` then

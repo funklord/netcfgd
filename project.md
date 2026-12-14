@@ -7036,6 +7036,50 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1034 The firewall view shows what else filters this machine {#firewall-elsewhere}
+
+Status:  settled 2026-12-14
+Decides: firewall-elsewhere
+
+The holder, 2026-12-14: "Firewall config seems completely broken, doesn't show
+anything from iptables and the set presets button is just confusing, no idea
+what it's supposed to do or what it did when I pressed it." On the ml350 the
+tab showed an empty rule table, policies of `accept` on all five hooks and a
+`presets` row with nothing in it -- on a machine whose INPUT and FORWARD drop.
+
+**Its filtering is legacy iptables** (x_tables; `iptables -V` says
+`(legacy)`), which nftables cannot see, and netcfgd read firewalls only through
+nftables: its own table and other programs' chains at its hooks. Now the
+observation also carries `iptables_legacy` and `ip6tables_legacy`, the lines
+`iptables-legacy-save` prints -- the one place observation runs a program,
+bounded: only where `/proc/net/ip_tables_names` lists a table, at most every
+30 s, 5 s and 256 KiB, counters and dated comments taken out so an unchanged
+firewall is an unchanged observation; where the program cannot be run, a line
+says so rather than an empty list reading as no firewall. Parsing the kernel's
+x_tables blob instead was the alternative: no program run, but a decoder per
+match type and an unknown match shown as a bare name. No plan reads these
+lines; they are for a person.
+
+**The tab** gains "also filtering this machine -- not netcfgd's, and left as
+they are": other programs' nftables chains at netcfgd's hooks, marked where
+they drop what nothing accepts, then legacy iptables, its `filter` table first.
+It takes most of the room where netcfgd holds no rules. A chain netcfgd does
+not write -- no `firewall` block, or a mangle hook the document lacks -- reads
+`not netcfgd's` instead of `accept`, and setting the policies from there makes
+those `accept` (netcfgd's chain then passes everything on to what else
+filters). **The presets row shows only where a preset is defined or used**:
+pressed with nothing to tick it wrote nothing, which is why it seemed to do
+nothing. Where it shows, it is "presets used", the button "use the ticked
+presets", and each says what a preset is (0341).
+
+Measured: `legacy_test` (fixture /proc and stand-in save programs: lines
+cleaned, nothing run where nothing is loaded, the 30 s kept, a failing program
+said), and `legacy_test real` as root on the ml350, 55 lines; the window
+against an observe-only second daemon (`--no-apply-on-start`, its own empty
+configuration and run directory) on the ml350, showing `*filter`, `:INPUT DROP`
+and every rule; `gui/tests/firewall_counts` (the row shown where presets are,
+the section said, a written policy read as written).
+
 ## 10.1033 What netcfgd replaced is kept down, whatever brings it back {#rivals-kept-down}
 
 Status:  settled 2026-12-14
