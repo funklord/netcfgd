@@ -1,3 +1,23 @@
+netcfgd (0.82) unstable; urgency=medium
+
+  * Each user has a grant of their own -- none, view, laptop or admin, and
+    whether it reaches the estate -- and the group is only the way in. A
+    user who is no host reaches other hosts through root's node, reading
+    there by any estate grant and changing only by an admin's; a grant can
+    be set on another host from here.
+  * Hold a machine up, turn it on and off through netcfgd; a host list's or
+    block list's file can be the estate's named file.
+  * What is wrong here is said to the estate as alarms: a configuration
+    that does not compile, drift nothing will put back, a change waiting to
+    be confirmed, a dead uplink, a resolv.conf fight. `ncfg alarms` lists
+    them, the fleet view and the tray show them.
+  * A captive portal is said until somebody signs in: the tray offers its
+    page, and NetworkManager's clients are told PORTAL.
+  * Host lists read files, text or binary; the window offers choices where
+    it asked for names.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 04:40:00 +0100
+
 netcfgd (0.81-001) unstable; urgency=medium
 
   * `ncfg plan` from a user shows the daemon's plan; one made from what a

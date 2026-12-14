@@ -7036,6 +7036,32 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1031 0.82 onto ml350g6-01 and acemagic-s1 {#next-machine}
+
+Status:  open
+Decides: next-machine
+
+The holder, 2026-12-14: "install it on another host too", and then "You can
+install it on s1 that is booting now". A first install is a takeover (the
+postinst writes down what the machine runs and runs `netcfgd_select.sh
+netcfgd`), so the machine had to be named; acemagic-s1 turned out to run
+netcfgd already, 0.80-003, unrecorded in `~/claude`'s inventory, with
+`networking` stood down -- an upgrade, not a takeover.
+
+**ml350g6-01, 0.81-001 to 0.82** (`netcfgd` and `netcfgd-gui`) by emerge from
+the local debs, its plan the same as `apt-get -s`'s: the daemon restarted in
+place, gateway, a name lookup, the NAS mount and eth0's 10.0.0.3 unchanged
+across it, `ncfg plan` nothing to do, `dpkg --audit` silent, the new
+procedures' permits written, `ncfg alarms` answering as funk.
+
+**acemagic-s1, 0.80-003 to 0.82**, the same two packages, the same plan from
+emerge and apt, run detached as root with a guard that would have run `back`
+had the gateway stopped answering for a minute. Afterwards s1 answered ping
+and timed out every TCP connection, ssh and fuzznet included, from a ml350
+that reaches other machines normally: something on s1 drops them, a
+firewall the most likely. Under investigation at s1's console; open until
+s1 is reachable and the cause is known.
+
 ## 10.1030 A fight over resolv.conf that netcfgd cannot win is an alarm {#resolv-alarm}
 
 Status:  settled 2026-12-14
