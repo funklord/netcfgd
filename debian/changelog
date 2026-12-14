@@ -1,3 +1,13 @@
+netcfgd (0.86) unstable; urgency=medium
+
+  * A laptop's cable and wifi are grouped as uplink: the cable while one
+    is plugged in, the wifi when not, chosen by carrier. Written when the
+    radio is taken on, by `ncfg uplink`, or by the links tab's "cable,
+    then wifi"; never on a machine that routes for others.
+  * A radio taken on ranks after the cable (preference 600).
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 22:42:00 +0100
+
 netcfgd (0.85) unstable; urgency=medium
 
   * Wifi joins with a card whose driver cannot protect management frames
