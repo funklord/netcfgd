@@ -2110,6 +2110,8 @@ static void the_link_kinds_round_trip(void)
 	    "\t\tageing_time = 300\n\t\tpriority = 4096\n\t\tvlan_filtering = true\n\t}\n}\n"
 	    "device bond0 {\n\tbond {\n\t\tmembers = [\"eth2\", \"eth3\"]\n"
 	    "\t\tmode = \"802.3ad\"\n\t\tmiimon = 100\n\t}\n}\n"
+	    "device bond1 {\n\tbond {\n\t\tmembers = [\"eth4\", \"wlan0\"]\n"
+	    "\t\tmode = \"active-backup\"\n\t\tprimary = \"eth4\"\n\t}\n}\n"
 	    "device vlan10 {\n\tvlan { parent = \"eth0\"; id = 10 }\n}\n"
 	    "device vx0 {\n\tvxlan { id = 42; parent = \"eth0\" }\n}\n"
 	    "device mgmt {\n\tvrf { table = 100 }\n}\n"

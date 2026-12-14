@@ -170,6 +170,8 @@ typedef struct {
 	uint8_t       mode;
 	/* Link monitoring interval in milliseconds. */
 	ncfg_optint_t miimon;
+	/* The index of the member used whenever it has link. */
+	ncfg_optint_t primary;
 } ncfg_ops_bond_t;
 
 typedef struct {
@@ -381,7 +383,7 @@ int ncfg_ops_set_bridge_attrs(ncfg_buf_t *out, uint32_t seq, uint32_t index,
  * message otherwise -- monitoring interval included.
  */
 int ncfg_ops_set_bond_attrs(ncfg_buf_t *out, uint32_t seq, uint32_t index, ncfg_optint_t mode,
-    ncfg_optint_t miimon, char *err, size_t err_size);
+    ncfg_optint_t miimon, ncfg_optint_t primary, char *err, size_t err_size);
 
 /*
  * One change to a bridge VLAN.

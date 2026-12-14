@@ -5322,6 +5322,7 @@ void ncfg_device_config_free(ncfg_device_config_t *config)
 	free(config->kind);
 	free(config->members);
 	free(config->bond_mode);
+	free(config->bond_primary);
 	free(config->parent);
 	free(config->vlan_protocol);
 	free(config->peer);
@@ -5409,6 +5410,7 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 	if (kind == NCFG_JSON_NONE || ncfg_json_type(doc, kind) != NCFG_JSON_OBJECT) {
 		out->members = dup_string("");
 		out->bond_mode = dup_string("");
+		out->bond_primary = dup_string("");
 		out->parent = dup_string("");
 		out->vlan_protocol = dup_string("");
 		out->peer = dup_string("");
@@ -5428,8 +5430,8 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 		out->qdisc_kind = dup_string("");
 		out->qdisc_default = dup_string("");
 		out->tunnel_key = -1;
-		return out->members && out->bond_mode && out->parent && out->vlan_protocol
-		    && out->peer && out->macvlan_mode && out->tunnel_mode && out->local
+		return out->members && out->bond_mode && out->bond_primary && out->parent
+		    && out->vlan_protocol && out->peer && out->macvlan_mode && out->tunnel_mode && out->local
 		    && out->remote && out->private_key && out->username && out->password
 		    && out->service && out->ac && out->config && out->owner && out->group
 		    && out->tun_mode && out->qdisc_kind && out->qdisc_default;
@@ -5444,6 +5446,7 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 	out->ageing_time = (int)ncfg_json_int(doc, ncfg_json_member(doc, kind, "ageing_time"), -1);
 	out->bridge_priority = (int)ncfg_json_int(doc, ncfg_json_member(doc, kind, "priority"), -1);
 	out->bond_mode = member_text(doc, kind, "mode");
+	out->bond_primary = member_text(doc, kind, "primary");
 	out->miimon = (int)ncfg_json_int(doc, ncfg_json_member(doc, kind, "miimon"), 0);
 	out->parent = member_text(doc, kind, "parent");
 	out->vlan_protocol = member_text(doc, kind, "protocol");
@@ -5544,8 +5547,8 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 	}
 	free(word);
 
-	return out->members && out->bond_mode && out->parent && out->vlan_protocol && out->peer
-	    && out->macvlan_mode && out->tunnel_mode && out->local && out->remote;
+	return out->members && out->bond_mode && out->bond_primary && out->parent
+	    && out->vlan_protocol && out->peer && out->macvlan_mode && out->tunnel_mode && out->local && out->remote;
 }
 
 /*

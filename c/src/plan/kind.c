@@ -190,6 +190,14 @@ static void push_kind(ncfg_builder_t *builder, const char *name, int op_kind,
  * A bond
  * ------------------------------------------------------------------------ */
 
+/* Whether the kernel holds `member` enslaved to `bond`. */
+static int member_of(const ncfg_builder_t *builder, const char *member, const char *bond)
+{
+	const ncfg_observed_link_t *link = ncfg_observed_link(builder->observed, member);
+
+	return link && link->master && strcmp(link->master, bond) == 0;
+}
+
 /* Whether anything the kernel holds is enslaved to this name. */
 static int has_members(const ncfg_builder_t *builder, const char *name)
 {
@@ -259,6 +267,17 @@ void ncfg_plan_bond(ncfg_builder_t *builder, const ncfg_device_t *device)
 		difference.field = "bond.miimon";
 		difference.desired = rendered(builder->plan, device->kind.bond.miimon, "ms");
 		difference.observed = rendered(builder->plan, running->miimon, "ms");
+	} else if (device->kind.bond.primary && member_of(builder, device->kind.bond.primary,
+	               device->name) &&
+	    (!running->primary || strcmp(running->primary, device->kind.bond.primary) != 0)) {
+		/*
+		 * **Only once the member is in.** The kernel reports a primary only
+		 * while that member is enslaved, so asking before would plan the
+		 * same correction on every pass for a radio whose card is out.
+		 */
+		difference.field = "bond.primary";
+		difference.desired = device->kind.bond.primary;
+		difference.observed = running->primary ? running->primary : "none";
 	} else {
 		return;
 	}

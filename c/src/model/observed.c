@@ -621,7 +621,8 @@ static const ncfg_type_t accept_ra_type = TYPE("accept_ra state", accept_ra_fiel
 static const ncfg_field_t observed_bond_fields[] = {
 	{ .name = "mode", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_bond_t, mode) },
 	{ .name = "miimon", .kind = NCFG_F_OPT_INT, R_U32,
-	    .offset = offsetof(ncfg_observed_bond_t, miimon) }
+	    .offset = offsetof(ncfg_observed_bond_t, miimon) },
+	{ .name = "primary", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_bond_t, primary) }
 };
 static const ncfg_type_t observed_bond_type = TYPE("observed bond", observed_bond_fields);
 

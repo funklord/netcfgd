@@ -326,6 +326,7 @@ void ncfg_plan_write_interface_kind(ncfg_json_writer_t *writer, const ncfg_inter
 		member_enum(writer, "mode", kind->bond.mode, bond_mode_words,
 		    COUNT(bond_mode_words));
 		member_optint(writer, "miimon", kind->bond.miimon);
+		member_text(writer, "primary", kind->bond.primary);
 		break;
 	case NCFG_KIND_VLAN:
 		member_text(writer, "parent", kind->vlan.parent);

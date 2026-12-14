@@ -405,6 +405,9 @@ QStringList ncfg_device_kind_body(const ncfg_device_config &settings)
 		if (settings.miimon > 0) {
 			body << QStringLiteral("\t\tmiimon = %1").arg(settings.miimon);
 		}
+		if (!settings.bond_primary.isEmpty()) {
+			body << QStringLiteral("\t\tprimary = \"%1\"").arg(settings.bond_primary);
+		}
 		body << QStringLiteral("\t}");
 	} else if (kind == QLatin1String("vlan")) {
 		body << QStringLiteral("\tvlan {");
@@ -855,6 +858,17 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	miimon->setRange(0, 60000);
 	miimon->setSpecialValueText(QStringLiteral("unset"));
 	form->addRow(QStringLiteral("link check, ms"), miimon);
+	/* A chooser over the links, as the members are: the compiler refuses one
+	 * that is not a member, in the words the apply shows. */
+	bond_primary = new QComboBox(this);
+	bond_primary->setObjectName(QStringLiteral("device_bond_primary"));
+	bond_primary->addItem(QStringLiteral("none"), QString());
+	for (const QString &choice : link_choices) {
+		bond_primary->addItem(choice, choice);
+	}
+	bond_primary->setToolTip(QStringLiteral("The member used whenever it has link -- a "
+	    "laptop's cable, with its wifi as the other member."));
+	form->addRow(QStringLiteral("preferred member"), bond_primary);
 
 	vlan_id = new QSpinBox(this);
 	vlan_id->setObjectName(QStringLiteral("device_vlan_id"));
@@ -1430,6 +1444,7 @@ void ncfg_device_dialog::kind_changed()
 		{ bridge_priority, "bridge" },
 		{ bond_mode, "bond" },
 		{ miimon, "bond" },
+		{ bond_primary, "bond" },
 		{ vlan_id, "vlan" },
 		{ vlan_protocol, "vlan" },
 		{ peer, "veth" },
@@ -1508,6 +1523,7 @@ void ncfg_device_dialog::load()
 	bridge_priority->setValue(existing.bridge_priority);
 	select(bond_mode, existing.bond_mode);
 	miimon->setValue(existing.miimon);
+	select(bond_primary, existing.bond_primary);
 	parent_link->setText(existing.parent);
 	vlan_id->setValue(existing.vlan_id < 0 ? 0 : existing.vlan_id);
 	select(vlan_protocol, existing.vlan_protocol);
@@ -1663,6 +1679,7 @@ QString ncfg_device_dialog::block_text() const
 	settings.bridge_priority = bridge_priority->value();
 	settings.bond_mode = bond_mode->currentData().toString();
 	settings.miimon = miimon->value();
+	settings.bond_primary = bond_primary->currentData().toString();
 	settings.parent = parent_link->text().trimmed();
 	settings.vlan_id = vlan_id->value();
 	settings.vlan_protocol = vlan_protocol->currentData().toString();

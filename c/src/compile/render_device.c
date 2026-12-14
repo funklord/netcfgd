@@ -116,6 +116,11 @@ static void render_bond(const ncfg_bond_config_t *bond, ncfg_buf_t *body)
 	if (bond->miimon.has) {
 		ncfg_buf_addf(body, "\t\tmiimon = %lld\n", (long long)bond->miimon.value);
 	}
+	if (bond->primary) {
+		ncfg_buf_add_text(body, "\t\tprimary = ");
+		ncfg_render_quote(body, bond->primary);
+		ncfg_buf_add_text(body, "\n");
+	}
 	ncfg_buf_add_text(body, "\t}\n");
 }
 
@@ -439,6 +444,28 @@ static void render_kind(const ncfg_interface_kind_t *kind, const char *name, ncf
 		render_bridge(&kind->bridge, body);
 		break;
 	case NCFG_KIND_BOND:
+		/* A document read from JSON can hold a `primary` the language
+		 * refuses (10.1039): not a name, not a member, or in a mode with no
+		 * member in use. Named, as the vlan id below, rather than written. */
+		if (kind->bond.primary) {
+			const char *why = ncfg_usable_name(kind->bond.primary);
+			int         member = 0;
+			size_t      at;
+
+			for (at = 0; at < kind->bond.member_count; at++) {
+				member = member || (kind->bond.members[at] &&
+				    strcmp(kind->bond.members[at], kind->bond.primary) == 0);
+			}
+			if (why || !member || (kind->bond.mode != NCFG_BOND_MODE_ACTIVE_BACKUP &&
+			    kind->bond.mode != NCFG_BOND_MODE_BALANCE_TLB &&
+			    kind->bond.mode != NCFG_BOND_MODE_BALANCE_ALB)) {
+				ncfg_render_refuse(missing, "device", name,
+				    "a bond's `primary` the language would refuse: %s",
+				    why ? why : !member ? "not one of its members"
+				    : "a mode with no member in use");
+				break;
+			}
+		}
 		render_bond(&kind->bond, body);
 		break;
 	case NCFG_KIND_VLAN:
@@ -758,12 +785,13 @@ static int our_ifb_name(const char *name, const char *shaped)
  * and its `report_writer`, `connection` and `child` (0323, 10.863, 10.864) --
  * configs a synthesised `ifb` never carries, so `bare_ifb` needs no clause for
  * any of them; nor 656 from 2026-11-21, the bridge's `max_age` (10.889). 648
- * from 2026-11-23, when the device's `match` left the model (0339). */
+ * from 2026-11-23, when the device's `match` left the model (0339); 656 from
+ * 2026-12-14, the bond's `primary` (10.1039), which an `ifb` never has. */
 /* Only here, because the point is that whoever adds a field meets it, and the
  * figure is an ABI's: i386 and a 32-bit ARM do not even agree with each other,
  * and a build for a router must not stop over a reminder (10.741). */
 #ifdef __x86_64__
-#define NCFG_RENDER_DEVICE_SIZE 648u /* measured, x86-64, 2026-11-23 */
+#define NCFG_RENDER_DEVICE_SIZE 656u /* measured, x86-64, 2026-12-14 */
 _Static_assert(sizeof(ncfg_device_t) == NCFG_RENDER_DEVICE_SIZE,
     "ncfg_device_t changed shape: bare_ifb() enumerates its fields, so re-read it");
 #endif

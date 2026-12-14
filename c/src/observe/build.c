@@ -234,8 +234,8 @@ static ncfg_optint_t recorded_origin(const ncfg_observe_owned_t *list, size_t co
  * One link
  * ------------------------------------------------------------------------ */
 
-static int build_bond(const ncfg_link_record_t *record, ncfg_observed_link_t *link, char *err,
-    size_t err_size)
+static int build_bond(const ncfg_observe_snapshot_t *snapshot, const ncfg_link_record_t *record,
+    ncfg_observed_link_t *link, char *err, size_t err_size)
 {
 	const char *name;
 
@@ -255,6 +255,14 @@ static int build_bond(const ncfg_link_record_t *record, ncfg_observed_link_t *li
 		}
 	}
 	link->bond->miimon = record->bond.has_miimon ? some_int(record->bond.miimon) : no_int();
+	name = record->bond.has_primary ? name_of(snapshot, record->bond.primary) : NULL;
+	if (name) {
+		link->bond->primary = observe_dup(name);
+		if (!link->bond->primary) {
+			ncfg_error_set(err, err_size, "out of memory recording a bond");
+			return 0;
+		}
+	}
 	return 1;
 }
 
@@ -326,12 +334,12 @@ static int build_vxlan(const ncfg_link_record_t *record, ncfg_observed_link_t *l
 	return 1;
 }
 
-static int build_kinds(const ncfg_link_record_t *record, ncfg_observed_link_t *link, char *err,
-    size_t err_size)
+static int build_kinds(const ncfg_observe_snapshot_t *snapshot, const ncfg_link_record_t *record,
+    ncfg_observed_link_t *link, char *err, size_t err_size)
 {
 	const char *name;
 
-	if (record->has_bond && !build_bond(record, link, err, err_size)) {
+	if (record->has_bond && !build_bond(snapshot, record, link, err, err_size)) {
 		return 0;
 	}
 	if (record->has_bridge && !build_bridge(record, link, err, err_size)) {
@@ -503,7 +511,7 @@ static int build_link(const ncfg_observe_snapshot_t *snapshot, const ncfg_link_r
 	 * down. A link nobody recorded is never deleted. */
 	link->ownership = ncfg_observe_link_ownership(record->altnames, record->altname_count,
 	    observe_list_has(prior->created_links, prior->created_link_count, record->name));
-	return build_kinds(record, link, err, err_size);
+	return build_kinds(snapshot, record, link, err, err_size);
 }
 
 /* ------------------------------------------------------------------------ *

@@ -2055,6 +2055,31 @@
 #	config = "dhcp"
 #}
 
+# A laptop's cable and wifi as one link, which keeps its address -- and the
+# connections open over it -- when the cable comes out or goes back in. Only
+# where both reach the same LAN (the access point bridged to the switch the
+# cable goes to). `primary` is the member used whenever it has link, so the
+# bond goes back to the cable; the radio keeps an `interface` block of its own
+# so its supplicant runs. The bond gives every member the cable's MAC, so the
+# radio's driver has to accept one it did not come with; most do (it is the
+# Debian wiki's recipe), and this has not been tried here with a real card.
+# The `uplink` group (`ncfg uplink`) is the simpler
+# way where the two are different networks: it switches the route, and open
+# connections are lost.
+#
+#device bond0 {
+#	bond {
+#		members = ["eth0", "wlan0"]
+#		mode    = "active-backup"
+#		miimon  = 100
+#		primary = "eth0"
+#	}
+#}
+#interface wlan0 { }
+#interface bond0 {
+#	config = "192.168.1.20/24"
+#}
+
 # A RADIO WITH NO INTERFACE: OpenWrt makes none by itself, so a stock router has
 # `phy0` and no `wlan0` until something asks. `radio` asks, and takes the phy's
 # name from `iw dev` or /sys/class/ieee80211. Elsewhere the driver has made one

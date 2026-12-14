@@ -1606,6 +1606,7 @@ bool ncfg_connection::device_config(const QString &device, ncfg_device_config *o
 	out->vlan_filtering = found.vlan_filtering != 0;
 	out->bond_mode = from_c(found.bond_mode);
 	out->miimon = found.miimon;
+	out->bond_primary = from_c(found.bond_primary);
 	out->forward_delay = found.forward_delay;
 	out->hello_time = found.hello_time;
 	out->max_age = found.max_age;

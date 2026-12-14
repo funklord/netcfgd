@@ -156,6 +156,16 @@ int main(int argc, char **argv)
 		check(bonded.contains(QStringLiteral("mode = \"802.3ad\"")),
 		    "a bond names its mode, hyphens and dots as the kernel spells them");
 		check(bonded.contains(QStringLiteral("miimon = 100")), "and its link check");
+		check(!bonded.contains(QStringLiteral("primary")), "and no preferred member unasked");
+
+		ncfg_device_config laptop;
+		laptop.kind = QStringLiteral("bond");
+		laptop.members = QStringLiteral("eth0 wlan0");
+		laptop.bond_mode = QStringLiteral("active-backup");
+		laptop.bond_primary = QStringLiteral("eth0");
+		check(ncfg_device_block(QStringLiteral("bond0"), laptop)
+		          .contains(QStringLiteral("primary = \"eth0\"")),
+		    "a bond names the member it goes back to (10.1039)");
 
 		ncfg_device_config vlan;
 		vlan.kind = QStringLiteral("vlan");

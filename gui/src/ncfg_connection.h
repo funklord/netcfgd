@@ -914,6 +914,8 @@ struct ncfg_device_config {
 	bool    vlan_filtering = false;
 	QString bond_mode;
 	int     miimon = 0;
+	/* The member used whenever it has link; empty for none. */
+	QString bond_primary;
 	QString parent;
 	int     vlan_id = -1;
 	QString vlan_protocol;

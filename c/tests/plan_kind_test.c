@@ -498,6 +498,56 @@ static void a_bond_with_members_is_told_rather_than_tried(void)
 	planfix_release(plan, document, observed);
 }
 
+/*
+ * The member a bond prefers (10.1039): corrected once it is enslaved, and
+ * not asked for before -- the kernel reports a primary only then, so asking
+ * earlier would plan the same correction on every pass.
+ */
+static void a_bond_primary_is_set_once_the_member_is_in(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan(
+	    "{\"name\":\"bond0\",\"kind\":{\"kind\":\"bond\",\"members\":[\"eth0\",\"wlan0\"],"
+	    "\"mode\":\"active-backup\",\"primary\":\"eth0\"}},"
+	    "{\"name\":\"eth0\",\"kind\":{\"kind\":\"physical\"},\"master\":\"bond0\"}",
+	    "", "", "",
+	    "\"links\":[" PLANFIX_LINK("bond0",
+	    ",\"kind\":\"bond\",\"bond\":{\"mode\":\"active-backup\"}") ","
+	    PLANFIX_LINK("eth0", ",\"master\":\"bond0\"") "]",
+	    &document, &observed);
+	const ncfg_action_t *action;
+
+	action = plan ? planfix_for_field(plan, "link.set_bond", "bond.primary") : NULL;
+	check(action && !action->op.u.set_bond.mode,
+	    "a bond whose preferred member is in, and not its primary, is corrected");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(
+	    "{\"name\":\"bond0\",\"kind\":{\"kind\":\"bond\",\"members\":[\"eth0\",\"wlan0\"],"
+	    "\"mode\":\"active-backup\",\"primary\":\"eth0\"}}",
+	    "", "", "",
+	    "\"links\":[" PLANFIX_LINK("bond0",
+	    ",\"kind\":\"bond\",\"bond\":{\"mode\":\"active-backup\"}") "]",
+	    &document, &observed);
+	check(plan && !planfix_for_field(plan, "link.set_bond", "bond.primary"),
+	    "  and one whose preferred member is not in yet is left until it is");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(
+	    "{\"name\":\"bond0\",\"kind\":{\"kind\":\"bond\",\"members\":[\"eth0\",\"wlan0\"],"
+	    "\"mode\":\"active-backup\",\"primary\":\"eth0\"}},"
+	    "{\"name\":\"eth0\",\"kind\":{\"kind\":\"physical\"},\"master\":\"bond0\"}",
+	    "", "", "",
+	    "\"links\":[" PLANFIX_LINK("bond0",
+	    ",\"kind\":\"bond\",\"bond\":{\"mode\":\"active-backup\",\"primary\":\"eth0\"}") ","
+	    PLANFIX_LINK("eth0", ",\"master\":\"bond0\"") "]",
+	    &document, &observed);
+	check(plan && !planfix_for_field(plan, "link.set_bond", "bond.primary"),
+	    "  and one that already has it is left alone");
+	planfix_release(plan, document, observed);
+}
+
 /* A mode netcfgd has no word for is somebody else's choice, expressed in
  * something this build cannot describe. Nothing is corrected on one. */
 static void a_mode_netcfgd_cannot_name_is_not_corrected(void)
@@ -1118,6 +1168,7 @@ int main(void)
 	a_bridge_setting_the_document_omits_is_not_compared();
 	a_bond_mode_moves_on_a_bond_with_no_members();
 	a_bond_with_members_is_told_rather_than_tried();
+	a_bond_primary_is_set_once_the_member_is_in();
 	a_vlan_parent_is_brought_up();
 	a_guest_bridge_on_a_vlan_comes_up_in_order();
 	a_bridge_with_no_interface_block_is_said_to_be_left_down();

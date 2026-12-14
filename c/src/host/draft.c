@@ -470,6 +470,9 @@ static void write_device(const ncfg_observed_t *observed, const ncfg_observed_li
 		if (link->bond) {
 			number(&body, "miimon", link->bond->miimon, 0);
 		}
+		if (link->bond && link->bond->primary) {
+			ncfg_buf_addf(&body, "\t\tprimary = \"%s\"\n", link->bond->primary);
+		}
 		ncfg_buf_addf(&body, "\t}\n");
 	} else if (is_kind(link, "vlan") && link->vlan && link->vlan->id.has && link->parent) {
 		ncfg_buf_addf(&body, "\tvlan {\n\t\tparent = \"%s\"\n\t\tid = %lld\n\t}\n",

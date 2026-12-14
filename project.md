@@ -7036,6 +7036,44 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1039 A bond's `primary`: the member it goes back to {#bond-primary}
+
+Status:  settled 2026-12-14
+Decides: bond-primary
+
+The holder had a script that switched a laptop between wifi and wired without
+dropping connections, on a static address. That is an `active-backup` bond of
+the cable and the radio: the address lives on the bond, so it and the
+connections over it survive the switch -- which the `uplink` set (10.1038)
+cannot do, since it moves the route between two addresses. netcfgd could write
+the bond, and lacked the one thing that makes it a laptop's: `primary`, without
+which the bond stays on the wifi after the cable comes back. Asked: "add
+primary to bonds so the bond switches back to the cable".
+
+`primary = "eth0"` in a `bond` block, through every layer `max_age` went
+(10.889): document and renderer, the compiler refusing a primary that is not a
+member (the kernel records one and never uses it) and one in a mode with no
+member in use (only active-backup, balance-tlb and balance-alb have one -- the
+kernel would refuse it at apply time, after the bond was made); sent as
+`IFLA_BOND_PRIMARY`, an index resolved at apply time, on create where the
+member exists and by `link.set_bond` otherwise; read back by name from the
+dump; written by the draft; and a "preferred member" chooser in the window.
+**The correction is planned only once the member is enslaved**: the kernel
+reports a primary only then, so asking earlier would plan it on every pass for
+a radio whose card is out -- `plan_kind_test` fails with that guard taken out.
+`tests/live/c_link_settings.sh` builds the bond in a namespace and holds the
+behaviour: the primary goes down, the bond moves; it comes back, the bond
+returns to it.
+
+**Not tried: a real radio in a bond.** The bond gives every member the
+cable's MAC, so the radio's driver has to accept one it did not come with
+(most do; it is the Debian wiki's recipe), and its supplicant runs on the
+enslaved radio from an empty `interface wlan0 { }`. Both cable and access
+point must be on one LAN. The example says all three. Not added:
+`primary_reselect` (the kernel's default, `always`, is the one a laptop
+wants) and `fail_over_mac` (for a driver that refuses the MAC) -- each waits
+for a machine that needs it.
+
 ## 10.1038 A laptop's `uplink` group, written for it, and never for a router {#laptop-uplink}
 
 Status:  settled 2026-12-14

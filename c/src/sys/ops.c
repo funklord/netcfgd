@@ -412,6 +412,15 @@ static int info_data(ncfg_buf_t *data, const ncfg_ops_newlink_t *link, int chang
 			}
 			ncfg_wire_attr_put_u32(data, IFLA_BOND_MIIMON, number);
 		}
+		/* After the mode, which the kernel reads first: a primary is
+		 * refused in a mode that has no member in use. */
+		if (link->bond.primary.has) {
+			if (!ncfg_ops_narrow(link->bond.primary, UINT32_MAX, "a bond's primary", &number,
+			    err, err_size)) {
+				return 0;
+			}
+			ncfg_wire_attr_put_u32(data, IFLA_BOND_PRIMARY, number);
+		}
 		break;
 	case NCFG_OPS_LINK_VXLAN:
 		/*
@@ -874,7 +883,7 @@ int ncfg_ops_set_bridge_attrs(ncfg_buf_t *out, uint32_t seq, uint32_t index,
 }
 
 int ncfg_ops_set_bond_attrs(ncfg_buf_t *out, uint32_t seq, uint32_t index, ncfg_optint_t mode,
-    ncfg_optint_t miimon, char *err, size_t err_size)
+    ncfg_optint_t miimon, ncfg_optint_t primary, char *err, size_t err_size)
 {
 	ncfg_buf_t data;
 	uint32_t number = 0;
@@ -894,6 +903,13 @@ int ncfg_ops_set_bond_attrs(ncfg_buf_t *out, uint32_t seq, uint32_t index, ncfg_
 		built = ncfg_ops_narrow(miimon, UINT32_MAX, "a bond's miimon", &number, err, err_size);
 		if (built) {
 			ncfg_wire_attr_put_u32(&data, IFLA_BOND_MIIMON, number);
+		}
+	}
+	if (built && primary.has) {
+		built = ncfg_ops_narrow(primary, UINT32_MAX, "a bond's primary", &number, err,
+		    err_size);
+		if (built) {
+			ncfg_wire_attr_put_u32(&data, IFLA_BOND_PRIMARY, number);
 		}
 	}
 	if (built) {

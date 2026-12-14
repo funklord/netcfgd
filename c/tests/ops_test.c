@@ -1017,7 +1017,7 @@ int main(void)
 		ncfg_buf_free(&buf);
 
 		ncfg_buf_init(&buf, 0);
-		check(ncfg_ops_set_bond_attrs(&buf, SEQ, 6, some(1), some(100), err,
+		check(ncfg_ops_set_bond_attrs(&buf, SEQ, 6, some(1), some(100), absent, err,
 		    sizeof(err)) && info_data_of(&buf, &data) &&
 		    u8_of(&data, IFLA_BOND_MODE) == 1u &&
 		    u32_of(&data, IFLA_BOND_MIIMON) == 100u &&
@@ -1029,11 +1029,12 @@ int main(void)
 		 * the whole message otherwise -- monitoring interval included -- so
 		 * the caller can leave the mode out and still move the interval. */
 		ncfg_buf_init(&buf, 0);
-		check(ncfg_ops_set_bond_attrs(&buf, SEQ, 6, absent, some(100), err,
+		check(ncfg_ops_set_bond_attrs(&buf, SEQ, 6, absent, some(100), some(4), err,
 		    sizeof(err)) && info_data_of(&buf, &data) &&
 		    absent_attr(&data, IFLA_BOND_MODE) &&
-		    u32_of(&data, IFLA_BOND_MIIMON) == 100u,
-		    "and an absent mode leaves the interval sendable on its own");
+		    u32_of(&data, IFLA_BOND_MIIMON) == 100u &&
+		    u32_of(&data, IFLA_BOND_PRIMARY) == 4u,
+		    "and an absent mode leaves the interval and the primary sendable on their own");
 		ncfg_buf_free(&buf);
 
 		memset(&vlan, 0, sizeof(vlan));
@@ -1560,7 +1561,7 @@ int main(void)
 		REFUSED(ncfg_ops_set_bridge_attrs(&buf, SEQ, 5, &attrs, err, sizeof(err)),
 		    "a bridge priority past sixteen bits is refused");
 
-		REFUSED(ncfg_ops_set_bond_attrs(&buf, SEQ, 6, some(300), absent, err,
+		REFUSED(ncfg_ops_set_bond_attrs(&buf, SEQ, 6, some(300), absent, absent, err,
 		    sizeof(err)), "a bond mode past a byte is refused");
 
 		route.table = some(1);

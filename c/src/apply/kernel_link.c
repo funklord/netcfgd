@@ -321,6 +321,20 @@ int ncfg_kernel_newlink_of(const ncfg_interface_kind_t *kind, const char *name,
 		}
 		out->bond.mode = (uint8_t)mode;
 		out->bond.miimon = kind->bond.miimon;
+		/*
+		 * The primary by index, where it can be found. A member that is not
+		 * there yet -- a radio whose card is out -- leaves it unsent rather
+		 * than refusing the bond: the plan's correction sends it once the
+		 * member is in.
+		 */
+		if (kind->bond.primary && resolve) {
+			char     ignored[NCFG_ERROR_MAX];
+			uint32_t primary = resolve(context, kind->bond.primary, ignored,
+			    sizeof(ignored));
+
+			out->bond.primary.has = primary != 0;
+			out->bond.primary.value = (int64_t)primary;
+		}
 		return 1;
 	}
 	case NCFG_KIND_VLAN: {
@@ -705,7 +719,8 @@ int ncfg_kernel_build_bridge_now(ncfg_buf_t *out, uint32_t seq, uint32_t index,
 }
 
 int ncfg_kernel_build_bond(ncfg_buf_t *out, uint32_t seq, uint32_t index, const char *name,
-    const ncfg_interface_kind_t *kind, int with_mode, char *err, size_t err_size)
+    const ncfg_interface_kind_t *kind, int with_mode, ncfg_optint_t primary, char *err,
+    size_t err_size)
 {
 	ncfg_optint_t mode;
 
@@ -727,7 +742,8 @@ int ncfg_kernel_build_bond(ncfg_buf_t *out, uint32_t seq, uint32_t index, const 
 		mode.has = 1;
 		mode.value = number;
 	}
-	return ncfg_ops_set_bond_attrs(out, seq, index, mode, kind->bond.miimon, err, err_size);
+	return ncfg_ops_set_bond_attrs(out, seq, index, mode, kind->bond.miimon, primary, err,
+	    err_size);
 }
 
 int ncfg_kernel_build_kind(ncfg_buf_t *out, uint32_t seq, uint32_t index, const char *name,
@@ -879,8 +895,21 @@ int ncfg_kernel_link_kind_op(const ncfg_kernel_world_t *world, const ncfg_op_t *
 		built = ncfg_kernel_build_bridge_now(&message, seq, index, kind,
 		    bridge_filters_now(name), err, err_size);
 	} else if (op->kind == NCFG_OP_LINK_SET_BOND) {
+		ncfg_optint_t primary = { 0, 0 };
+
+		/* By index, now: the member has to be there for a primary to mean
+		 * anything, and the planner only asks once it is enslaved. */
+		if (kind->bond.primary) {
+			uint32_t found = world->resolve(world->context, kind->bond.primary, err, err_size);
+
+			if (found == 0) {
+				return 0;
+			}
+			primary.has = 1;
+			primary.value = (int64_t)found;
+		}
 		built = ncfg_kernel_build_bond(&message, seq, index, name, kind,
-		    op->u.set_bond.mode, err, err_size);
+		    op->u.set_bond.mode, primary, err, err_size);
 	} else {
 		built = ncfg_kernel_build_kind(&message, seq, index, name, kind, world->resolve,
 		    world->context, err, err_size);

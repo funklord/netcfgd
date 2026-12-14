@@ -155,6 +155,40 @@ check "  in 802.3ad" "$(value_of bond0 mode)" "802.3ad"
 check "  monitoring its links every 250ms" "$(value_of bond0 miimon)" "250"
 ip link del bond0 2>/dev/null || true
 
+# A bond's preferred member (10.1039): what lets a laptop's bond of cable and
+# wifi go back to the cable. Sent as the member's index, so it is resolved at
+# apply time; the kernel reports it only once the member is enslaved, and the
+# plan after it must have nothing to correct.
+ip link add pa0 type dummy 2>/dev/null
+ip link add pa1 type dummy 2>/dev/null
+apply_c "a bond with a preferred member comes up" "bond1" 'device bond1 {
+	bond {
+		members = ["pa0", "pa1"]
+		mode    = "active-backup"
+		miimon  = 100
+		primary = "pa1"
+	}
+}
+interface bond1 {
+	config = "10.9.3.1/24"
+}' bond_primary
+check "  with pa1 as its primary" "$(value_of bond1 primary)" "pa1"
+check "  and pa1 in use" "$(value_of bond1 active_slave)" "pa1"
+check "  and the plan after it has nothing to do" \
+	"$(NCFG_CONFIG_DIR="$work/bond_primary/etc" NCFG_RUN_DIR="$work/bond_primary/run" \
+	   timeout 60 "$repo/c/ncfg" plan 2>&1 | grep -c 'link.set_bond')" "0"
+# The point of it: the cable goes, the bond moves; the cable comes back, the
+# bond goes back to it. miimon is 100 ms, so half a second is five looks.
+ip link set pa1 down
+sleep 0.5
+check "  pa1 down: the bond moves to pa0" "$(value_of bond1 active_slave)" "pa0"
+ip link set pa1 up
+sleep 0.5
+check "  pa1 back: the bond returns to it" "$(value_of bond1 active_slave)" "pa1"
+ip link del bond1 2>/dev/null || true
+ip link del pa0 2>/dev/null || true
+ip link del pa1 2>/dev/null || true
+
 apply_c "a vxlan comes up" "vx0" 'device vx0 {
 	vxlan {
 		vni    = 42

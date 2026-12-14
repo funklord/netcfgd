@@ -440,6 +440,9 @@ static int read_bond(ncfg_bond_info_t *out, const ncfg_wire_attrs_t *data, char 
 	if (!area_u32(data, IFLA_BOND_MIIMON, &out->miimon, &out->has_miimon, err, err_size)) {
 		return 0;
 	}
+	if (!area_u32(data, IFLA_BOND_PRIMARY, &out->primary, &out->has_primary, err, err_size)) {
+		return 0;
+	}
 	return 1;
 }
 

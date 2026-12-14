@@ -685,6 +685,10 @@ static void check_bridge(const fixture_t *fixture)
 	}
 }
 
+/* No primary sent: the bond builders take one, and these cases are about the
+ * mode and the interval. */
+static const ncfg_optint_t none = { 0, 0 };
+
 static void check_bond(const fixture_t *fixture)
 {
 	const ncfg_interface_kind_t *kind;
@@ -698,7 +702,7 @@ static void check_bond(const fixture_t *fixture)
 	check(kind != NULL, "the document's bond block is found by name");
 
 	ncfg_buf_init(&message, 0);
-	check(ncfg_kernel_build_bond(&message, 7u, 12u, "bond0", kind, 1, err, sizeof(err)),
+	check(ncfg_kernel_build_bond(&message, 7u, 12u, "bond0", kind, 1, none, err, sizeof(err)),
 	    "a bond's mode and interval build into a message");
 	check(kind_nest(&message, word, sizeof(word), &data) && strcmp(word, "bond") == 0,
 	    "carrying a `bond` kind nest");
@@ -715,7 +719,7 @@ static void check_bond(const fixture_t *fixture)
 	ncfg_buf_free(&message);
 
 	ncfg_buf_init(&message, 0);
-	check(ncfg_kernel_build_bond(&message, 7u, 12u, "bond0", kind, 0, err, sizeof(err)),
+	check(ncfg_kernel_build_bond(&message, 7u, 12u, "bond0", kind, 0, none, err, sizeof(err)),
 	    "a bond whose mode the planner says is not meant still builds");
 	check(kind_nest(&message, word, sizeof(word), &data), "with its kind nest");
 	(void)u8_of(&data, IFLA_BOND_MODE, &found);
@@ -1183,7 +1187,7 @@ static void check_kind_refusals(const fixture_t *fixture)
 	broken.devices[1].kind.bond.mode = 99;
 	ncfg_buf_init(&message, 0);
 	err[0] = '\0';
-	check(!ncfg_kernel_build_bond(&message, 1u, 12u, "bond0", &broken.devices[1].kind, 1, err,
+	check(!ncfg_kernel_build_bond(&message, 1u, 12u, "bond0", &broken.devices[1].kind, 1, none, err,
 	    sizeof(err)) && strstr(err, "bonding mode") != NULL,
 	    "and on the correct-an-existing path, which is the other builder");
 	ncfg_buf_free(&message);

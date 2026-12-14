@@ -103,6 +103,7 @@ private:
 	QCheckBox *vlan_filtering;
 	QComboBox *bond_mode;
 	QSpinBox  *miimon;
+	QComboBox *bond_primary;
 	QSpinBox  *forward_delay;
 	QSpinBox  *hello_time;
 	QSpinBox  *max_age;

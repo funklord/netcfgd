@@ -3077,6 +3077,21 @@ static void kind_cases(void)
 	    "is not a bonding mode", "a mode the kernel would reject is refused here");
 	refuses("device bond0 { bond { members = \"eth0\" } }\n", "a bond needs a `mode`",
 	    "a bond with no mode is refused");
+	document = compiles("device bond0 { bond { members = [\"eth0\", \"wlan0\"]; "
+	    "mode = \"active-backup\"; primary = \"eth0\" } }\n",
+	    "a bond takes the member it prefers (10.1039)");
+	if (document) {
+		device = device_named(document, "bond0");
+		check(device && device->kind.bond.primary &&
+		    strcmp(device->kind.bond.primary, "eth0") == 0, "  and keeps its name");
+		ncfg_document_free(document);
+	}
+	refuses("device bond0 { bond { members = [\"eth0\"]; mode = \"active-backup\"; "
+	    "primary = \"eth9\" } }\n", "is not one of the bond's `members`",
+	    "a primary that is not a member is refused, not recorded and ignored");
+	refuses("device bond0 { bond { members = [\"eth0\", \"eth1\"]; mode = \"802.3ad\"; "
+	    "primary = \"eth0\" } }\n", "only active-backup, balance-tlb and balance-alb",
+	    "and one in a mode with no member in use is refused here, not by the kernel");
 
 	document = compiles("device vlan10 { vlan { parent = \"eth0\"; id = 10 } }\n",
 	    "a vlan block sets the kind");

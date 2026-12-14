@@ -214,7 +214,8 @@ int ncfg_kernel_build_bridge_now(ncfg_buf_t *out, uint32_t seq, uint32_t index,
  * mode it will not take also fails to set the monitoring interval beside it.
  */
 int ncfg_kernel_build_bond(ncfg_buf_t *out, uint32_t seq, uint32_t index, const char *name,
-    const ncfg_interface_kind_t *kind, int with_mode, char *err, size_t err_size);
+    const ncfg_interface_kind_t *kind, int with_mode, ncfg_optint_t primary, char *err,
+    size_t err_size);
 
 /*
  * The kind nest of a macvlan, a tunnel or a VXLAN, re-sent whole.

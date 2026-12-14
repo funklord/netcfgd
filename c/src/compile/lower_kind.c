@@ -139,10 +139,12 @@ static int lower_bond(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	ncfg_bond_config_t           config;
 	const ncfg_ast_item_t       *item;
 	const ncfg_ast_assignment_t *assignment;
+	ncfg_span_t                  primary_span;
 	size_t                       at;
 	int                          mode_seen = 0;
 
 	memset(&config, 0, sizeof(config));
+	memset(&primary_span, 0, sizeof(primary_span));
 	FOR_ASSIGNMENTS(block, item, assignment) {
 		const char *key = assignment->key;
 
@@ -164,8 +166,35 @@ static int lower_bond(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			free(text);
 		} else if (strcmp(key, "miimon") == 0) {
 			ncfg_as_u32_opt(ctx, assignment->value, &config.miimon);
+		} else if (strcmp(key, "primary") == 0) {
+			free(config.primary);
+			config.primary = ncfg_as_interface_name(ctx, assignment->value);
+			primary_span = assignment->span;
 		} else {
 			ncfg_diag(ctx, assignment->span, "unknown bond key `%s`", key);
+		}
+	}
+	/*
+	 * **Refused here rather than by the kernel's errno.** A primary outside
+	 * the members is recorded by the kernel and never used, which looks
+	 * configured and does nothing; one in a mode with no member in use is
+	 * refused by the kernel at apply time, after the bond was made.
+	 */
+	if (config.primary && mode_seen) {
+		int member = 0;
+
+		for (at = 0; at < config.member_count; at++) {
+			member = member || strcmp(config.members[at], config.primary) == 0;
+		}
+		if (!member) {
+			ncfg_diag(ctx, primary_span, "`primary = \"%s\"` is not one of the bond's "
+			    "`members`", config.primary);
+		}
+		if (config.mode != NCFG_BOND_MODE_ACTIVE_BACKUP &&
+		    config.mode != NCFG_BOND_MODE_BALANCE_TLB &&
+		    config.mode != NCFG_BOND_MODE_BALANCE_ALB) {
+			ncfg_diag(ctx, primary_span, "a `primary` is a member used whenever it has "
+			    "link, which only active-backup, balance-tlb and balance-alb have");
 		}
 	}
 	if (!mode_seen) {
@@ -178,6 +207,7 @@ static int lower_bond(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			free(config.members[i]);
 		}
 		free(config.members);
+		free(config.primary);
 		return 0;
 	}
 	out->kind = NCFG_KIND_BOND;

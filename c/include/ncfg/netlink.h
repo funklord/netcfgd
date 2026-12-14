@@ -587,6 +587,9 @@ typedef struct {
 	int      has_miimon;
 	/* Link monitoring interval, milliseconds. */
 	uint32_t miimon;
+	/* The primary member's index, reported only once it is enslaved. */
+	int      has_primary;
+	uint32_t primary;
 } ncfg_bond_info_t;
 
 /*

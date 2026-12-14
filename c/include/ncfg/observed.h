@@ -444,6 +444,9 @@ typedef struct {
 	 * than a number against a name. NULL for a mode netcfgd has no word for. */
 	char         *mode;
 	ncfg_optint_t miimon; /* milliseconds */
+	/* The primary member by name. The kernel reports it only while that
+	 * member is enslaved, so NULL is also "named, and not in yet". */
+	char         *primary;
 } ncfg_observed_bond_t;
 
 /*

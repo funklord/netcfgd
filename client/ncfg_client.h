@@ -2165,6 +2165,7 @@ typedef struct {
 	/* bond. */
 	char *bond_mode;
 	int   miimon; /* 0 where the document states none */
+	char *bond_primary; /* "" where the document states none */
 	/* vlan and macvlan and vxlan and tunnel: what it sits on. */
 	char *parent;
 	/* vlan. */

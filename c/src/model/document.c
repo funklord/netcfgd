@@ -1359,7 +1359,8 @@ static const ncfg_field_t bond_fields[] = {
 	{ .name = "mode", .kind = NCFG_F_ENUM, .choices = &bond_mode_set,
 	    .fallback = NCFG_BOND_MODE_ACTIVE_BACKUP, .offset = offsetof(ncfg_bond_config_t, mode) },
 	{ .name = "miimon", .kind = NCFG_F_OPT_INT, R_U32,
-	    .offset = offsetof(ncfg_bond_config_t, miimon) }
+	    .offset = offsetof(ncfg_bond_config_t, miimon) },
+	{ .name = "primary", .kind = NCFG_F_STR, .offset = offsetof(ncfg_bond_config_t, primary) }
 };
 static const ncfg_type_t bond_type = TAGGED("bond", bond_fields, "kind");
 

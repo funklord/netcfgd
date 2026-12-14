@@ -647,6 +647,10 @@ typedef struct {
 	size_t        member_count;
 	int           mode; /* ncfg_bond_mode_t */
 	ncfg_optint_t miimon;
+	/* The member used whenever it has link, in the modes that have one in
+	 * use (active-backup, balance-tlb, balance-alb): the cable of a laptop
+	 * whose wifi is the other member (10.1039). NULL for none. */
+	char         *primary;
 } ncfg_bond_config_t;
 
 /*
