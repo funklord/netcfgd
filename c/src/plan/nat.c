@@ -637,19 +637,6 @@ static const char *describe_firewall(ncfg_plan_t *plan, const char *input, size_
 	return text ? text : "<firewall>";
 }
 
-static size_t observed_in(const ncfg_observed_firewall_t *observed, const char *chain)
-{
-	size_t at;
-	size_t count = 0;
-
-	/* A log's own kernel rule (0330) is not a rule of the chain's. */
-	for (at = 0; observed && at < observed->rule_count; at++) {
-		count += strcmp(observed->rules[at].chain, chain) == 0 &&
-		    !(observed->rules[at].action && strcmp(observed->rules[at].action, "log") == 0);
-	}
-	return count;
-}
-
 /* ------------------------------------------------------------------------ *
  * Port forwards (0298)
  * ------------------------------------------------------------------------ */
@@ -1490,10 +1477,12 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 		    fw ? describe_firewall(builder->plan, policy_word(fw->input.policy),
 		        fw->input.rule_count, policy_word(fw->forward.policy), fw->forward.rule_count,
 		        policy_word(fw->output.policy), fw->output.rule_count, names, named) : "<none>",
-		    seen ? describe_firewall(builder->plan, seen->input, observed_in(seen, "input"),
-		        seen->forward, observed_in(seen, "forward"), seen->output,
-		        observed_in(seen, "output"), (const char *const *)seen->chains,
-		        seen->chain_count) : "<none>");
+		    /* Written rules on both sides: `was` folds the kernel's rows
+		     * back into them, where a row count read a rule gained as two
+		     * lost. */
+		    seen && was ? describe_firewall(builder->plan, seen->input, was->input.rule_count,
+		        seen->forward, was->forward.rule_count, seen->output, was->output.rule_count,
+		        (const char *const *)seen->chains, seen->chain_count) : "<none>");
 		free(names);
 	}
 	(void)ncfg_builder_push(builder, &op, &reason, NULL, 0, &inverse);

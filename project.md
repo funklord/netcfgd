@@ -7063,9 +7063,31 @@ minutes (`ssh-guard`, `over = "8/15m"`), and a watch probing port 22 every few
 seconds kept it tripped -- ping is accepted, so ping went on answering, which
 read like a fault the upgrade made. **Reach a guarded machine over one
 multiplexed connection** (`ssh -o ControlMaster`), and never poll its ssh port.
-fuzznet's UDP 48090 is not in s1's rules, so s1 is no estate member yet. Read after 15 quiet minutes over one connection: 0.82 and its window,
+Read after 15 quiet minutes over one connection: 0.82 and its window,
 eth0 10.0.0.36 and the default route by DHCP as before, names resolving,
 `ncfg plan` nothing to do, `dpkg --audit` silent, roc-recv still running.
+
+**s1 joined the ml350's estate** the same day, on the holder's yes for each
+firewall: s1's own (`accept "fuzznet"`, udp 48090, confirmed in a window) and
+`ncfg pair open`; the ml350's iptables (`-s 10.0.0.0/16 -p udp --dport 48090`,
+live and in `rules.v4`, edited by hand because the live table holds Docker's
+chains, which the file never had); then `sudo ncfg pair` there and `sudo ncfg
+pair join` on s1. `ncfg status --at` answers both ways, by name and by key. A
+user's own host that has been off (the holder's, 10 h) learns of a new member
+only once it runs again; until then the estate's `fzn.silent` alarm names it.
+
+**The firewall's change read as a loss.** s1's log said "10 rule(s) (was 12)"
+for a firewall that had gained one: the reason counted written rules wanted
+against kernel rows held, and one written rule can be several rows. Both sides
+count written rules now, the installed side through the same fold that builds
+the inverse (`installed()`); `plan_setting_test` holds it (failed before).
+
+Open, the holder's: dl180g6-03, the backup box, into the estate (asked
+2026-12-14). It runs ifupdown, not netcfgd, so joining is a first install and a
+takeover; `ncfg draft` from 0.82 read its eth0 (DHCP), `br-storage` (10.1.0.3,
+STP, eth2 and eth3 at 9000 and 56 Gb/s) cleanly. Its Wake-on-LAN, the only way
+it is woken, is eth0's driver default (`g`), which netcfgd leaves alone, and a
+stopping netcfgd leaves its links up (0134); not yet tried on the box.
 
 ## 10.1030 A fight over resolv.conf that netcfgd cannot win is an alarm {#resolv-alarm}
 

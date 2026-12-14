@@ -492,6 +492,22 @@ static void the_firewall_is_planned_with_the_table(void)
 	    planfix_action(plan, "nftables.replace")->inverse.u.nftables.firewall->input.rule_count == 1u,
 	    "  with an inverse that puts the installed firewall back, not an empty table");
 	planfix_release(plan, document, observed);
+
+	/* One written rule the kernel holds as two rows -- a port each -- is one
+	 * rule on both sides of the reason. It counted kernel rows against written
+	 * rules, so a machine that had gained a rule read "10 rule(s) (was 12)". */
+	plan = planfix_plan("", "", "", FIREWALL_DOCUMENT,
+	    "\"links\":[],\"firewall\":{\"input\":\"drop\",\"forward\":\"drop\",\"output\":\"accept\","
+	    "\"rules\":[{\"chain\":\"input\",\"name\":\"ssh\",\"digest\":\"0000000000000000\","
+	    "\"action\":\"accept\",\"protocol\":\"tcp\",\"port\":22,\"packets\":0,\"bytes\":0},"
+	    "{\"chain\":\"input\",\"name\":\"ssh\",\"digest\":\"0000000000000000\","
+	    "\"action\":\"accept\",\"protocol\":\"tcp\",\"port\":2222,\"packets\":0,\"bytes\":0}]}",
+	    &document, &observed);
+	check(plan && planfix_for_field(plan, "nftables.replace", "firewall") &&
+	    strstr(planfix_for_field(plan, "nftables.replace", "firewall")->reason.observed,
+	        "input drop, 1 rule(s)") != NULL,
+	    "the firewall held counts written rules, not the kernel's rows");
+	planfix_release(plan, document, observed);
 }
 
 /*
