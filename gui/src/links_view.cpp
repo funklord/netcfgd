@@ -410,7 +410,7 @@ void ncfg_links_view::make_uplink()
 		return;
 	}
 	emit reported(QStringLiteral("wrote the `uplink` group: the cable while one is in, the "
-	    "wifi when not. Apply puts it to work."));
+	    "wifi when not. netcfgd acts on it now, or at apply where it only reports drift."));
 	emit changed();
 	refresh();
 }

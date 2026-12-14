@@ -2295,8 +2295,10 @@ static int command_uplink(const ncfg_cli_options_t *options, size_t count)
 	if (!ok) {
 		return fail(err);
 	}
+	/* Not "`ncfg apply` puts it to work": `on_drift` defaults to `reconcile`,
+	 * so the daemon acts on the write at once, and on funklapthai it did. */
 	ncfg_out_line("wrote the `uplink` group: the cable while one is in, the wifi when not. "
-	    "`ncfg apply` puts it to work");
+	    "netcfgd acts on it now, or at `ncfg apply` where `on_drift` is `report`");
 	return NCFG_CLI_EXIT_OK;
 }
 
