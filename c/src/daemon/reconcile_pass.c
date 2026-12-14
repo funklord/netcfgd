@@ -1066,6 +1066,7 @@ static void guard_resolv(ncfg_reconcile_t *loop, const ncfg_plan_t *applied,
 		    "/etc/resolv.conf has been taken back %d times running and this daemon "
 		    "was given no way to look at what is doing it",
 		    NCFG_RESOLV_PATIENCE);
+		loop->resolv_fought_at = now_of(&loop->world);
 		return;
 	}
 	report->signalled = ncfg_resolv_sweep(loop->state->paths.run, loop->world.resolv);
@@ -1073,6 +1074,7 @@ static void guard_resolv(ncfg_reconcile_t *loop, const ncfg_plan_t *applied,
 		loop->resolv_episodes++;
 	}
 	if (report->signalled == 0u) {
+		loop->resolv_fought_at = now_of(&loop->world);
 		/*
 		 * Said here rather than inside the sweep, which is this function's
 		 * own rule one line up: whoever sweeps says what they are sweeping.

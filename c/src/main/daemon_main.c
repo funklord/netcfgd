@@ -1788,7 +1788,8 @@ static int node_tick(void *context)
 
 			driven->alarms.last = (uint64_t)now.tv_sec;
 			ncfg_main_alarms_want(driven->desk->state, driven->run->loop,
-			    ncfg_confirm_read_window(driven->desk->state->paths.run, &open), want, known);
+			    ncfg_confirm_read_window(driven->desk->state->paths.run, &open),
+			    ncfg_confirm_now(), want, known);
 			ncfg_main_alarms_say(&driven->alarms, want, known, ncfg_node_local);
 		}
 	}

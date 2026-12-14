@@ -229,6 +229,36 @@ await_ours || true
 check "and the file is netcfgd's again afterwards" \
 	"$(grep -c '^nameserver 192.0.2.53' "$work/resolv.conf" || true)" "1"
 
+# 5. **One the sweep does not know** (project.md 10.1030): a program by a name
+# no known writer has cannot be stopped, so netcfgd says so to the estate as
+# its `netcfgd.resolv` alarm, where somebody can see it from elsewhere.
+cp "$(command -v python3)" "$work/bin/rewriter"
+"$work/bin/rewriter" -c 'import sys, time
+while True:
+	open(sys.argv[1], "w").write("nameserver 203.0.113.98\n")
+	time.sleep(1)' "$work/resolv.conf" &
+rewriter=$!
+started="$started $rewriter"
+alarms() {
+	python3 -I -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(6); s.connect(sys.argv[1])
+s.sendall(b"list alarm\n"); out = b""
+while not out.endswith(b"\n"):
+    b = s.recv(65536)
+    if not b: break
+    out += b
+print(out.decode(errors="replace").strip())' "$work/run/fuzznet.sock" 2>&1
+}
+waited=0
+until alarms | grep -q 'netcfgd.resolv' || [ "$waited" -gt 900 ]; do
+	waited=$((waited + 1))
+	sleep 0.1
+done
+check "a writer the sweep cannot stop is the estate's alarm netcfgd.resolv" \
+	"$(alarms | grep -c 'netcfgd.resolv,warning' || true)" "1"
+kill "$rewriter" 2>/dev/null || true
+
 echo
 if [ "$failures" -eq 0 ]; then
 	echo "resolv_defended.sh: all checks passed"

@@ -14,6 +14,7 @@
 
 #include "ncfg/daemon.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -27,7 +28,8 @@ static void check(int condition, const char *what)
 	}
 }
 
-static char said[16][320];
+static char     said[16][320];
+static uint64_t now_s = 100000u;
 static int  said_count;
 static int  refusing;
 
@@ -58,7 +60,7 @@ static void look(ncfg_main_alarms_t *alarms, const ncfg_daemon_state_t *state,
 	int  known[NCFG_MAIN_ALARM_COUNT];
 
 	said_count = 0;
-	ncfg_main_alarms_want(state, loop, window, want, known);
+	ncfg_main_alarms_want(state, loop, window, now_s, want, known);
 	ncfg_main_alarms_say(alarms, want, known, fake);
 }
 
@@ -78,8 +80,9 @@ int main(void)
 	memset(&alarms, 0, sizeof(alarms));
 
 	look(&alarms, &state, &loop, 0);
-	check(said_count == 3 && heard("remove alarm netcfgd.config") &&
-	          heard("remove alarm netcfgd.confirm") && heard("remove alarm netcfgd.probe"),
+	check(said_count == 4 && heard("remove alarm netcfgd.config") &&
+	          heard("remove alarm netcfgd.confirm") && heard("remove alarm netcfgd.probe") &&
+	          heard("remove alarm netcfgd.resolv"),
 	    "the first look clears what an earlier run may have left");
 	check(!heard("remove alarm netcfgd.drift"), "  but not a drift before the first pass");
 	look(&alarms, &state, &loop, 0);
@@ -150,12 +153,23 @@ int main(void)
 		state.observed = NULL;
 	}
 
+	/* A resolv.conf fight netcfgd could not stop (10.1030): two minutes. */
+	loop.resolv_fought_at = now_s - 30u;
+	look(&alarms, &state, &loop, 0);
+	check(said_count == 1 && heard("add alarm netcfgd.resolv warning another program"),
+	    "a resolv.conf fight netcfgd could not stop raises netcfgd.resolv");
+	now_s += 200u;
+	look(&alarms, &state, &loop, 0);
+	check(said_count == 1 && heard("remove alarm netcfgd.resolv"),
+	    "  and two minutes on with no fight seen, it is cleared");
+	loop.resolv_fought_at = 0u;
+
 	memset(long_text, 'x', sizeof(long_text) - 1u);
 	state.diagnostics = long_text;
 	loop.drift_standing = 1;
 	(void)snprintf(loop.drift_standing_first, sizeof(loop.drift_standing_first), "%.150s",
 	    long_text);
-	ncfg_main_alarms_want(&state, &loop, 1, want, known);
+	ncfg_main_alarms_want(&state, &loop, 1, now_s, want, known);
 	for (kind = 0; kind < NCFG_MAIN_ALARM_COUNT; kind++) {
 		const char *sentence_at = strchr(want[kind], ' ');
 
@@ -167,7 +181,7 @@ int main(void)
 	}
 	check(longest, "no sentence is longer than fuzznet's 160 characters");
 	state.diagnostics = (char *)"caf\xc3\xa9 is not a word";
-	ncfg_main_alarms_want(&state, &loop, 0, want, known);
+	ncfg_main_alarms_want(&state, &loop, 0, now_s, want, known);
 	check(strstr(want[NCFG_MAIN_ALARM_CONFIG], "caf?? is not") != NULL,
 	    "  and none carries a byte outside ASCII");
 

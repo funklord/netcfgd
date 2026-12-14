@@ -442,6 +442,7 @@ enum {
 	NCFG_MAIN_ALARM_DRIFT,
 	NCFG_MAIN_ALARM_CONFIRM,
 	NCFG_MAIN_ALARM_PROBE,
+	NCFG_MAIN_ALARM_RESOLV,
 	NCFG_MAIN_ALARM_COUNT
 };
 #define NCFG_MAIN_ALARM_SENTENCE 160u
@@ -455,7 +456,7 @@ typedef struct {
 } ncfg_main_alarms_t;
 
 void ncfg_main_alarms_want(const ncfg_daemon_state_t *state, const ncfg_reconcile_t *loop,
-    int window_open, char (*want)[NCFG_MAIN_ALARM_TEXT], int *known);
+    int window_open, uint64_t now, char (*want)[NCFG_MAIN_ALARM_TEXT], int *known);
 void ncfg_main_alarms_say(ncfg_main_alarms_t *alarms, char (*want)[NCFG_MAIN_ALARM_TEXT],
     const int *known, size_t (*ask)(const char *line, char *said, size_t said_cap));
 

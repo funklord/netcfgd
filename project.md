@@ -7036,6 +7036,26 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1030 A fight over resolv.conf that netcfgd cannot win is an alarm {#resolv-alarm}
+
+Status:  settled 2026-12-14
+Decides: resolv-alarm
+
+When something keeps taking `/etc/resolv.conf` back, netcfgd puts it back and,
+past its patience, sweeps the programs known to write it (0161's guard). One
+it cannot stop -- a program by a name it does not know, one another service
+manager restarts, or no way to look at all -- was a log line repeated every
+episode, while names quietly resolved through somebody else's servers. That is
+a standing condition and now the estate's `netcfgd.resolv` alarm (10.1024).
+The fight is seen only on passes that apply something, so a quiet pass cannot
+say it ended: the alarm stands for two minutes after the last fight that could
+not be won (`resolv_fought_at`), and is cleared by the look after that.
+
+Measured: `tests/live/resolv_defended.sh` (in its own pid namespace, a writer
+under a name the sweep does not know raises it in fuzznet's `list alarm`; a
+sabotage dropping the record failed it); `alarms_test` (raised, and cleared two
+minutes on).
+
 ## 10.1029 A captive portal is said until somebody signs in {#portal-said}
 
 Status:  settled 2026-12-14
@@ -7230,7 +7250,7 @@ cleared by detecting that the problem is gone; raidcfgd raises its own
 (`raidcfgd.array`). netcfgd raised none, so a machine running on the last
 configuration that compiled looked, from the estate, like one that was fine.
 
-**Four, each a condition netcfgd already knew**, looked at every ten seconds
+**Five, each a condition netcfgd already knew**, looked at every ten seconds
 from the node's tick (`daemon_alarms.c`):
 
 | subject | level | while |
@@ -7239,6 +7259,7 @@ from the node's tick (`daemon_alarms.c`):
 | `netcfgd.drift` | warning | the machine differs from its configuration and no pass will put it back (`report`, a refusal); how many, and the first |
 | `netcfgd.confirm` | warning | a change is applied and waits to be confirmed, and is put back if it is not |
 | `netcfgd.probe` | warning | an uplink's probe says it carries nothing (0119); how many, the first and the probe's own words. A link nobody probes is never this |
+| `netcfgd.resolv` | warning | another program keeps taking `/etc/resolv.conf` back and the sweep could not stop it (10.1030), within the last two minutes |
 
 **Only a change is said**: raised, its sentence moved, or cleared; fuzznet
 writes only changes too, but a line a look is still a line. A refusal is

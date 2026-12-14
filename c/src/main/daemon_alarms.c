@@ -18,6 +18,9 @@
  *                             it is put back if it is not
  *   netcfgd.probe    warning  an uplink's probe says it carries nothing (0119);
  *                             a link nobody probes is never this
+ *   netcfgd.resolv   warning  another program keeps taking /etc/resolv.conf
+ *                             back and netcfgd could not stop it, within the
+ *                             last two minutes (10.1030)
  *
  * Only a change is said: raised, its sentence moved, or cleared. A drift is
  * not cleared before the first pass has looked, or a restart would write a
@@ -36,6 +39,7 @@ static const char *const subject[NCFG_MAIN_ALARM_COUNT] = {
 	[NCFG_MAIN_ALARM_DRIFT] = "netcfgd.drift",
 	[NCFG_MAIN_ALARM_CONFIRM] = "netcfgd.confirm",
 	[NCFG_MAIN_ALARM_PROBE] = "netcfgd.probe",
+	[NCFG_MAIN_ALARM_RESOLV] = "netcfgd.resolv",
 };
 
 /* A sentence for one line of fuzznet's: its first line, in ASCII -- a byte
@@ -54,7 +58,7 @@ static void sentence(char *out, size_t cap, const char *text)
 }
 
 void ncfg_main_alarms_want(const ncfg_daemon_state_t *state, const ncfg_reconcile_t *loop,
-    int window_open, char (*want)[NCFG_MAIN_ALARM_TEXT], int *known)
+    int window_open, uint64_t now, char (*want)[NCFG_MAIN_ALARM_TEXT], int *known)
 {
 	char line[NCFG_MAIN_ALARM_TEXT];
 	int  kind;
@@ -96,6 +100,12 @@ void ncfg_main_alarms_want(const ncfg_daemon_state_t *state, const ncfg_reconcil
 			    "warning %zu uplink(s) carry nothing, by their probe: %.32s%s%.80s", dead,
 			    first ? first : "?", line[0] ? ": " : "", line);
 		}
+	}
+	if (loop && loop->resolv_fought_at != 0u && now >= loop->resolv_fought_at &&
+	    now - loop->resolv_fought_at < 120u) {
+		(void)snprintf(want[NCFG_MAIN_ALARM_RESOLV], NCFG_MAIN_ALARM_TEXT,
+		    "warning another program keeps taking /etc/resolv.conf back and netcfgd could "
+		    "not stop it, so names may not resolve as configured; the log names it");
 	}
 	if (window_open) {
 		(void)snprintf(want[NCFG_MAIN_ALARM_CONFIRM], NCFG_MAIN_ALARM_TEXT,

@@ -3190,6 +3190,11 @@ typedef struct {
 	size_t   drift_standing;
 	char     drift_standing_first[160];
 	int      drift_looked;
+	/* When (`ncfg_confirm_now`, seconds) `/etc/resolv.conf` was last taken
+	 * back past the patience with nothing netcfgd could stop, 0 for never:
+	 * the estate's `netcfgd.resolv` alarm stands for two minutes after
+	 * (10.1030), a fight being seen only on passes that apply something. */
+	uint64_t resolv_fought_at;
 	/* The time asleep since boot that the last pass saw, CLOCK_BOOTTIME less
 	 * CLOCK_MONOTONIC (10.810); `has_asleep_seen` is false before the first. */
 	uint64_t asleep_seen;
