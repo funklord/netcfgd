@@ -319,11 +319,12 @@ static inline void fake_handle(struct fake *state, char *command, const struct s
 		/* wpa_supplicant's own words for the management ciphers its driver
 		 * has; none of them is what a radio without BIP answers. */
 		static const char bip[] = "AES-128-CMAC BIP-GMAC-128 BIP-GMAC-256 BIP-CMAC-256\n";
-		static const char none[] = "\n";
 
 		if (state->no_bip_next) {
+			/* Nothing at all, not even a newline: what funklapthai's
+			 * supplicant answered, read with wpa_cli on 2026-12-14. */
 			state->no_bip_next = 0;
-			fake_reply(state, from, from_length, none, sizeof(none) - 1u);
+			fake_reply(state, from, from_length, "", 0u);
 		} else {
 			fake_reply(state, from, from_length, bip, sizeof(bip) - 1u);
 		}
