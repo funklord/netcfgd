@@ -58,6 +58,7 @@ private slots:
 	/* Make a new group of links. The one thing in this tab that needs no row
 	 * selected: there is nothing to select yet. */
 	void new_linkset();
+	void make_uplink();
 	/* Ask netcfgd why the selected interface is the way it is.
 	 *
 	 * **The tab answers "what" and could not answer "why".** `ncfg explain`
@@ -84,6 +85,7 @@ private:
 	QPushButton     *configure_button;
 	QPushButton     *explain_button;
 	QPushButton     *group_button;
+	QPushButton     *uplink_button;
 };
 
 #endif /* NCFG_LINKS_VIEW_H */

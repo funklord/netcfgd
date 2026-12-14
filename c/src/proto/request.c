@@ -60,6 +60,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"tunnel_set",
 	"secret_get",
 	"slot_set",
+	"uplink_make",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -148,6 +149,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	LIST(members_radio_set),/* tunnel_set: interface and activate, a radio's */
 	LIST(members_name),     /* secret_get */
 	LIST(members_slot_set),
+	EMPTY,                  /* uplink_make */
 };
 
 #undef LIST
@@ -321,6 +323,7 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 	case NCFG_PROTO_REQ_MODEM_LIST:
 	case NCFG_PROTO_REQ_SECRET_LIST:
 	case NCFG_PROTO_REQ_RADIOS:
+	case NCFG_PROTO_REQ_UPLINK_MAKE:
 		break;
 	case NCFG_PROTO_REQ_CONFIRM:
 		member_int_if(writer, "reached", request->u.reached);
@@ -687,6 +690,7 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 	case NCFG_PROTO_REQ_MODEM_LIST:
 	case NCFG_PROTO_REQ_SECRET_LIST:
 	case NCFG_PROTO_REQ_RADIOS:
+	case NCFG_PROTO_REQ_UPLINK_MAKE:
 		break;
 	case NCFG_PROTO_REQ_CONFIRM:
 		if (!ncfg_proto_get_int(dec, object, "reached", 0, what, &out->u.reached)) {

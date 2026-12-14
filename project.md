@@ -7036,6 +7036,62 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1038 A laptop's `uplink` group, written for it, and never for a router {#laptop-uplink}
+
+Status:  settled 2026-12-14
+Decides: laptop-uplink
+
+The holder: "A laptop user should be able to create the uplink group that
+allows them to automatically switch between wired and wifi, maybe it should
+even appear by default?" funklapthai, taken over by 0.85, had none: it
+switched by metric alone, the cable's 100 against the lease's 3003 on the
+radio, with no group saying which link is in use and the spare keeping a
+second default route.
+
+**By link state, and nothing guessed.** The set chooses by carrier (0248), the
+fact netcfgd observes; a probe stays something an operator writes. Asked
+whether to fail over from a cable that is plugged in and leads nowhere, the
+holder: "No cable detection heuristics (optional for who ever wants it, not
+recommended), that is a broken idea. we detect links."
+
+**What was wrong underneath: a radio ranked first.** 0248 ranks members by
+`preference`, absent reading as 0, the strongest. The draft writes the
+laptop's cable with `preference = 100`; activation wrote the radio's interface
+block with none -- so any set of the two, the gui's "new group..." included,
+chose the wifi with the cable plugged in. Activation now writes `preference =
+600` on the radio (`NCFG_WIFI_RADIO_PREFERENCE`). A radio file still exactly as
+an older activation wrote it is rewritten to the new text when a set is made;
+one somebody edited is refused, naming the line to add.
+
+**Three ways it is written, one composer** (`src/daemon/uplink.c`):
+`ncfg_wifi_set_radio` writes it when activating the radio completes the pair,
+which is what a laptop's takeover does (`ncfg wifi add` after `ncfg draft
+write`) -- the default the holder asked about; `ncfg uplink` writes it on a
+machine already running, through the daemon (`uplink_make`, `laptop` tier, no
+members, so the shape is the bound) or directly with none; and the links tab's
+"cable, then wifi", shown where there is a radio and no `uplink`. Members are
+client links only: an interface block on a plain wired card or a radio, by
+DHCP or SLAAC, cables first, each kind by preference. `ncfg wifi add` needs no
+change: the member is the radio, so every network joined on it is in the set.
+
+**Never on a machine that routes for others** -- the holder asked what this
+"consumer default" does if it lands on a NAT server, a router or a bridge. The
+set withholds the routes of the members it did not choose, and `uplink` is what
+the connectivity verdict reads. A LAN port in it would lose the routes to the
+subnets behind it; and NAT is an interface's setting, so a router that failed
+over to its wifi would send its LAN's traffic out untranslated. So any of:
+`forwarding`, `nat` or `nat_address`, a `dhcp_server`, router advertisements,
+port forwards, `upnp`, an access point, a mesh, or a bridge or bond on the
+machine, and no set is written -- activation still takes the radio on and logs
+why, and `ncfg uplink` and the button say it, pointing at the links tab where a
+router's failover is written by hand beside its NAT. A cable with a static
+address is left out even on a laptop, being the shape of a LAN port.
+
+`tests/uplink_test.c` composes against compiled documents and observations,
+then compiles what was written and asks `ncfg_linkset_choose`: the cable while
+it has carrier, the wifi when it has not. It failed three checks with the
+radio's preference taken out of activation.
+
 ## 10.1037 funklapthai: no PMF without BIP, and a lease netcfgd already held {#laptop-wifi-pmf}
 
 Status:  settled 2026-12-14
@@ -7081,6 +7137,13 @@ The holder wants every other network manager off the laptop -- ifupdown,
 isc-dhcp-client, the dhcpcd service package, the wicd, NetworkManager and
 ConnMan leftovers -- once netcfgd holds its network; that is the laptop's
 operator's (`~/claude`), as 10.1033 has it.
+
+Done there with 0.85 (2026-12-14, `~/claude`'s report): wlan0 joined
+WPA2-PSK without PMF through netcfgd's supplicant, eth0 and wlan0 leased by
+netcfgd's dhcpcd, the switch kept with exit 0; ceni, dhcpcd5, dhcpcd, ifupdown
+and isc-dhcp-client/-common removed, NetworkManager's and wicd's configs
+purged, dhcpcd-base and wpasupplicant kept, `ncfg plan` nothing to do after.
+The boot is not yet seen: a reboot waits for the holder's word.
 
 ## 10.1036 `ncfg pair` names legacy iptables that would drop a join {#pair-legacy-firewall}
 

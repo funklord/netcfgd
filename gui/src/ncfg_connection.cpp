@@ -2670,6 +2670,25 @@ bool ncfg_connection::set_radio(const QString &interface, bool activate, QString
 	return true;
 }
 
+bool ncfg_connection::make_uplink(QString *error)
+{
+	if (!client) {
+		if (error) {
+			*error = QStringLiteral("not connected");
+		}
+		return false;
+	}
+
+	char message[NCFG_ERROR_MAX];
+	if (!ncfg_client_uplink_make(client, message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	return true;
+}
+
 bool ncfg_connection::set_slot_member(const QString &slot, const QString &address, bool add,
     const QString &lifetime, QString *error)
 {

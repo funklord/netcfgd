@@ -342,6 +342,10 @@ typedef enum {
 	/* A live write into a firewall slot (0340): a member added or removed,
 	 * at once and without an apply. `u.slot_set`. */
 	NCFG_PROTO_REQ_SLOT_SET,
+	/* The `uplink` set a laptop wants, cable then wifi, composed by the
+	 * daemon from its own document (10.1038). No members: the shape is the
+	 * bound, which is what keeps it at the `laptop` tier. */
+	NCFG_PROTO_REQ_UPLINK_MAKE,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT

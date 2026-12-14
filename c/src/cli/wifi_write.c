@@ -482,6 +482,14 @@ static int activate(const char *interface, const ncfg_cli_options_t *options, ch
 	ncfg_buf_free(&blocks);
 	if (!ok) {
 		ncfg_cli_refused_locally(denied, said, socket_path, err, err_size);
+		return ok;
+	}
+	/* The laptop's `uplink` set, as the daemon writes it with a radio
+	 * (10.1038). Not this call's failure where it cannot be written: what
+	 * was asked for was the radio. */
+	if (ncfg_cli_uplink_here(options, said, sizeof(said)) && !options->json) {
+		ncfg_out_line("wrote the `uplink` group too: the cable while one is in, the wifi "
+		    "when not");
 	}
 	return ok;
 }

@@ -2116,6 +2116,41 @@ int ncfg_wifi_radio_drop_in(const char *interface, char *out, size_t out_size, c
 int ncfg_wifi_radio_blocks(const char *interface, ncfg_buf_t *out, char *err, size_t err_size);
 
 /*
+ * A radio ranks after the cable: `preference = 600` in the radio's interface
+ * block, where a draft writes 100 on a laptop's cable. Lower wins, and an
+ * absent preference reads as 0 (0248), so a radio with none beat the cable
+ * in any set of the two.
+ */
+#define NCFG_WIFI_RADIO_PREFERENCE 600
+
+/*
+ * The blocks activation wrote up to 0.85, before the preference: what
+ * `ncfg_uplink_compose` compares a radio's file against, to know that it is
+ * still netcfgd's own text and may be rewritten.
+ */
+int ncfg_wifi_radio_blocks_before_preference(const char *interface, ncfg_buf_t *out, char *err,
+    size_t err_size);
+
+/*
+ * The `uplink` set a laptop wants, composed from the document (uplink.c says
+ * why it refuses a machine that routes for others, and why it may rewrite a
+ * radio's file). `block` is the drop-in's text; `refresh` names the radios
+ * whose files are an older activation's and are rewritten first.
+ */
+#define NCFG_UPLINK_DROP_IN "linkset-uplink"
+typedef struct {
+	char   *block;
+	char  **refresh;
+	size_t  refresh_count;
+} ncfg_uplink_t;
+
+int  ncfg_uplink_compose(const char *config_dir, const ncfg_document_t *document,
+    const ncfg_observed_t *observed, ncfg_uplink_t *out, char *err, size_t err_size);
+int  ncfg_uplink_write(const char *config_dir, const char *factory_dir,
+    const ncfg_uplink_t *uplink, int *denied, char *err, size_t err_size);
+void ncfg_uplink_free(ncfg_uplink_t *uplink);
+
+/*
  * The radios this machine has, and what netcfgd is doing about each.
  *
  * **From the kernel, not from the document.** A list built out of `device`
@@ -2180,6 +2215,9 @@ typedef int (*ncfg_wifi_apply_fn)(void *context, const char *interface, char *er
  */
 int ncfg_wifi_set_radio(ncfg_daemon_state_t *state, const char *interface, int activate,
     ncfg_wifi_apply_fn apply, void *apply_context, ncfg_buf_t *out, char *err, size_t err_size);
+
+/* `uplink_make`: compose, write, reload, and answer `ok` (uplink.c). */
+int ncfg_uplink_make(ncfg_daemon_state_t *state, ncfg_buf_t *out, char *err, size_t err_size);
 
 /*
  * `SCAN`, then `SCAN_RESULTS`.

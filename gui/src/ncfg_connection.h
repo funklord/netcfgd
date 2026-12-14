@@ -1473,6 +1473,11 @@ public:
 	 * no hook and no path. */
 	bool set_radio(const QString &interface, bool activate, QString *error);
 
+	/* Group the cable and the wifi as `uplink` (10.1038). The daemon writes
+	 * it from its own document, and refuses a machine that routes for
+	 * others, in a sentence that says so. `laptop` tier: nothing crosses. */
+	bool make_uplink(QString *error);
+
 	/* Bring an IPsec tunnel up or take it down (10.864): the daemon asks
 	 * strongSwan for what the tunnel's `xfrm` block names, and this returns
 	 * once it has asked -- the tunnel's addresses say when it is up. `wifi`

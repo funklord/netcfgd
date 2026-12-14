@@ -249,6 +249,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_RADIO_SET:
 	case NCFG_PROTO_REQ_TUNNEL_SET:
 	case NCFG_PROTO_REQ_SLOT_SET:
+	case NCFG_PROTO_REQ_UPLINK_MAKE:
 	/* The three that are a model and an envelope: `daemon.h` encodes each
 	 * from the model's own writer, so none can come to disagree with the file
 	 * of the same shape under `/run`. */
@@ -1786,6 +1787,10 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_tunnel_set(desk, &request->u.tunnel_set, out, err, err_size);
 	case NCFG_PROTO_REQ_SLOT_SET:
 		return answer_slot_set(desk, &request->u.slot_set, out, err, err_size);
+	case NCFG_PROTO_REQ_UPLINK_MAKE:
+		ncfg_guard_look(desk->state, &before);
+		return wrote_configuration(desk, &before, arrival,
+		    ncfg_uplink_make(desk->state, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_CONFIG_PUT:
 		ncfg_guard_look(desk->state, &before);
 		return wrote_configuration(desk, &before, arrival,

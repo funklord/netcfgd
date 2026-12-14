@@ -189,7 +189,10 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	 * to be less. Never from off the machine, whatever the remote policy
 	 * opens: `check_remote` refuses it by kind, because a credential does not
 	 * travel (0029). */
-	[NCFG_PROTO_REQ_SECRET_GET] = NCFG_TIER_ROOT
+	[NCFG_PROTO_REQ_SECRET_GET] = NCFG_TIER_ROOT,
+	/* A laptop's own way out, as taking a radio on is: it writes only the
+	 * set the daemon composes, and refuses a machine that routes. */
+	[NCFG_PROTO_REQ_UPLINK_MAKE] = NCFG_TIER_LAPTOP
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)

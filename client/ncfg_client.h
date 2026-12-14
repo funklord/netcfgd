@@ -2965,6 +2965,14 @@ int ncfg_client_radio_set(ncfg_client_t *client, const char *interface, int acti
               size_t err_size);
 
 /*
+ * Write the `uplink` group a laptop wants: the cable while one is in, the
+ * wifi when not (10.1038). The daemon composes it from its own document, and
+ * refuses a machine that routes for others -- so, like radio_set, the request
+ * carries nothing and sits at the `laptop` tier.
+ */
+int ncfg_client_uplink_make(ncfg_client_t *client, char *err, size_t err_size);
+
+/*
  * Bring an IPsec tunnel up, or take it down: `ncfg tunnel up|down` (10.864).
  *
  * The daemon asks strongSwan for the `connection` and `child` the tunnel's

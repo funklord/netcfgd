@@ -14,6 +14,7 @@
 
 #include <QComboBox>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QStringList>
@@ -108,6 +109,16 @@ ncfg_links_view::ncfg_links_view(ncfg_connection *connection, QWidget *parent)
 	group_button = new QPushButton(QStringLiteral("new group..."), this);
 	group_button->setObjectName(QStringLiteral("new_linkset"));
 	table->add_control(group_button);
+	/* **The group every laptop wants, in one press** (10.1038): the cable
+	 * while one is in, the wifi when not. Shown only where there is a radio
+	 * and no `uplink` yet; the daemon decides the rest, and says so where
+	 * the machine routes for others. */
+	uplink_button = new QPushButton(QStringLiteral("cable, then wifi"), this);
+	uplink_button->setObjectName(QStringLiteral("make_uplink"));
+	uplink_button->setToolTip(QStringLiteral("Group the cable and the wifi as `uplink`: the "
+	    "cable while one is plugged in, the wifi when not, chosen by the link itself."));
+	uplink_button->setVisible(false);
+	table->add_control(uplink_button);
 
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
@@ -119,6 +130,7 @@ ncfg_links_view::ncfg_links_view(ncfg_connection *connection, QWidget *parent)
 	connect(table, &ncfg_table_view::activated, this, &ncfg_links_view::configure_selected);
 	connect(explain_button, &QPushButton::clicked, this, &ncfg_links_view::explain_selected);
 	connect(group_button, &QPushButton::clicked, this, &ncfg_links_view::new_linkset);
+	connect(uplink_button, &QPushButton::clicked, this, &ncfg_links_view::make_uplink);
 	connect(table, &ncfg_table_view::selection_changed, this, [this]() {
 		const bool chosen = table->selected_row() >= 0;
 		configure_button->setEnabled(chosen);
@@ -161,6 +173,15 @@ void ncfg_links_view::refresh()
 	if (!connection->linksets(&sets, &ignored)) {
 		sets.clear();
 	}
+	bool radio = false;
+	bool grouped = false;
+	for (const ncfg_link_row &link : links) {
+		radio = radio || link.wireless;
+	}
+	for (const ncfg_linkset_row &set : sets) {
+		grouped = grouped || set.name == QLatin1String("uplink");
+	}
+	uplink_button->setVisible(radio && !grouped);
 	rebuild_filter();
 	redraw();
 }
@@ -378,6 +399,20 @@ void ncfg_links_view::configure_selected()
 void ncfg_links_view::new_linkset()
 {
 	configure_linkset(QString());
+}
+
+void ncfg_links_view::make_uplink()
+{
+	QString error;
+	if (!connection->make_uplink(&error)) {
+		QMessageBox::warning(this, QStringLiteral("cable, then wifi"), error);
+		emit reported(error);
+		return;
+	}
+	emit reported(QStringLiteral("wrote the `uplink` group: the cable while one is in, the "
+	    "wifi when not. Apply puts it to work."));
+	emit changed();
+	refresh();
 }
 
 void ncfg_links_view::configure_linkset(const QString &name)

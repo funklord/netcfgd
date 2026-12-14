@@ -6869,6 +6869,18 @@ int ncfg_client_radio_set(ncfg_client_t *client, const char *interface, int acti
 	return interface_set(client, "radio_set", interface, activate, err, err_size);
 }
 
+int ncfg_client_uplink_make(ncfg_client_t *client, char *err, size_t err_size)
+{
+	ncfg_json_doc_t *doc = ncfg_client_request(client, "{\"request\":\"uplink_make\"}", err,
+	    err_size);
+	if (!doc) {
+		return 0;
+	}
+	int done = !took_refusal(doc, err, err_size);
+	ncfg_json_free(doc);
+	return done;
+}
+
 int ncfg_client_slot_set(ncfg_client_t *client, const char *slot, const char *address, int add,
     const char *lifetime, char *err, size_t err_size)
 {

@@ -487,7 +487,8 @@ int ncfg_wifi_radio_drop_in(const char *interface, char *out, size_t out_size, c
 	return 1;
 }
 
-int ncfg_wifi_radio_blocks(const char *interface, ncfg_buf_t *out, char *err, size_t err_size)
+static int radio_blocks(const char *interface, int ranked, ncfg_buf_t *out, char *err,
+    size_t err_size)
 {
 	/*
 	 * Built line by line rather than as one string with continuations. The
@@ -536,13 +537,31 @@ int ncfg_wifi_radio_blocks(const char *interface, ncfg_buf_t *out, char *err, si
 	ncfg_buf_addf(out,
 	    "\ninterface %s {\n\tconfig = \"dhcp\"\n"
 	    "\t# Use the nameservers the lease hands out. Delete it to keep the\n"
-	    "\t# resolver this machine already had.\n\tdns { }\n}\n", interface);
+	    "\t# resolver this machine already had.\n\tdns { }\n", interface);
+	if (ranked) {
+		/* After the cable, whose draft writes 100: an absent preference
+		 * reads as 0 and would rank the wifi first in any set (0248). */
+		ncfg_buf_addf(out, "\t# After a cable, which is written with 100; lower wins.\n"
+		    "\tpreference = %d\n", NCFG_WIFI_RADIO_PREFERENCE);
+	}
+	ncfg_buf_add_text(out, "}\n");
 	if (ncfg_buf_failed(out)) {
 		ncfg_error_set(err, err_size,
 		    "the configuration for `%s` could not be built", interface);
 		return 0;
 	}
 	return 1;
+}
+
+int ncfg_wifi_radio_blocks(const char *interface, ncfg_buf_t *out, char *err, size_t err_size)
+{
+	return radio_blocks(interface, 1, out, err, err_size);
+}
+
+int ncfg_wifi_radio_blocks_before_preference(const char *interface, ncfg_buf_t *out, char *err,
+    size_t err_size)
+{
+	return radio_blocks(interface, 0, out, err, err_size);
 }
 
 /* -------------------------------------------------------------- the radios */
@@ -666,6 +685,30 @@ int ncfg_wifi_set_radio(ncfg_daemon_state_t *state, const char *interface, int a
 	 * the radio.
 	 */
 	(void)ncfg_daemon_state_reload(state, why, sizeof(why));
+	/*
+	 * **The laptop's `uplink` set, written with the radio that completes
+	 * it** (10.1038): a cable and now a radio, both taking their address as
+	 * a client, on a machine that routes for nobody. Where it cannot be
+	 * written -- a router, a desktop with no cable written, a set already
+	 * there -- the radio is still taken on, and the reason is logged rather
+	 * than answered, since what was asked for was the radio.
+	 */
+	if (activate) {
+		ncfg_uplink_t uplink;
+
+		if (ncfg_uplink_compose(state->paths.config, state->desired, state->observed, &uplink,
+		        why, sizeof(why)) &&
+		    ncfg_uplink_write(state->paths.config, state->paths.factory, &uplink, NULL, why,
+		        sizeof(why))) {
+			ncfg_log_emitf("config", NCFG_LOG_INFO, "wrote the `uplink` group with %s: "
+			    "the cable while one is in, the wifi when not", interface);
+			(void)ncfg_daemon_state_reload(state, why, sizeof(why));
+		} else {
+			ncfg_log_emitf("config", NCFG_LOG_INFO, "no `uplink` group written with %s: %s",
+			    interface, why);
+		}
+		ncfg_uplink_free(&uplink);
+	}
 	if (activate && !apply(apply_context, interface, err, err_size)) {
 		return 0;
 	}

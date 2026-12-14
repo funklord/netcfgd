@@ -235,6 +235,7 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	case NCFG_PROTO_REQ_MODEM_LIST:
 	case NCFG_PROTO_REQ_SECRET_LIST:
 	case NCFG_PROTO_REQ_RADIOS:
+	case NCFG_PROTO_REQ_UPLINK_MAKE:
 		return 1;
 	case NCFG_PROTO_REQ_APPLY:
 		out->u.apply.confirm.present = 1;

@@ -82,6 +82,7 @@ static const struct {
 	{ NCFG_PROTO_REQ_RADIO_SET, NCFG_ORDER_IDEMPOTENT, "the radio is in that state" },
 	{ NCFG_PROTO_REQ_TUNNEL_SET, NCFG_ORDER_IDEMPOTENT, "the tunnel is in that state" },
 	{ NCFG_PROTO_REQ_SLOT_SET, NCFG_ORDER_IDEMPOTENT, "the member is in its slot or not" },
+	{ NCFG_PROTO_REQ_UPLINK_MAKE, NCFG_ORDER_AT_MOST_ONCE, "a second finds the set and refuses" },
 	{ NCFG_PROTO_REQ_APPLY, NCFG_ORDER_IDEMPOTENT, "convergence converges" },
 	{ NCFG_PROTO_REQ_RELOAD, NCFG_ORDER_IDEMPOTENT, "re-reading reads the same" },
 	{ NCFG_PROTO_REQ_WIFI_CONNECT, NCFG_ORDER_IDEMPOTENT, "associated to that network" },

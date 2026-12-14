@@ -1153,6 +1153,9 @@ int ncfg_cli_daemon_listening(const char *socket_path);
  * `ncfg_cli_describe_answer`, since a client that quietly treats an unexpected
  * answer as success is the bug this project keeps refusing to write.
  */
+/* The `uplink` set written directly, where no daemon listens (run.c). */
+int ncfg_cli_uplink_here(const ncfg_cli_options_t *options, char *err, size_t err_size);
+
 int ncfg_cli_ask_ok(const char *socket_path, const ncfg_proto_request_t *request, char *err,
     size_t err_size);
 

@@ -2235,6 +2235,72 @@ static int command_plan(const ncfg_cli_options_t *options)
 }
 
 /*
+ * The `uplink` set, written here where no daemon is listening: the console
+ * of a machine with no network, which is who `ncfg wifi add` writes files
+ * directly for. The daemon composes the same set through the same calls
+ * (`ncfg_uplink_make`), so the two cannot disagree about what it holds.
+ */
+int ncfg_cli_uplink_here(const ncfg_cli_options_t *options, char *err, size_t err_size)
+{
+	char             run_dir[NCFG_CLI_TEXT_MAX];
+	char             config_dir[NCFG_CLI_TEXT_MAX];
+	char             factory_dir[NCFG_CLI_TEXT_MAX];
+	ncfg_document_t *document;
+	ncfg_observed_t *observed = NULL;
+	ncfg_uplink_t    uplink;
+	int              denied = 0;
+	int              ok;
+
+	document = compile_config(options, run_dir, sizeof(run_dir), NULL, 0, err, err_size);
+	if (!document) {
+		return 0;
+	}
+	if (!observe_now(options, run_dir, document, &observed, err, err_size)) {
+		ncfg_document_free(document);
+		return 0;
+	}
+	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
+	(void)ncfg_config_resolve_factory_dir(options->factory_dir, factory_dir,
+	    sizeof(factory_dir));
+	ok = ncfg_uplink_compose(config_dir, document, observed, &uplink, err, err_size) &&
+	    ncfg_uplink_write(config_dir, factory_dir, &uplink, &denied, err, err_size);
+	ncfg_uplink_free(&uplink);
+	ncfg_observed_free(observed);
+	ncfg_document_free(document);
+	return ok;
+}
+
+/* `ncfg uplink`: through the daemon where one listens, here where none does. */
+static int command_uplink(const ncfg_cli_options_t *options, size_t count)
+{
+	char                 socket_path[NCFG_CLI_PATH_MAX];
+	char                 err[NCFG_ERROR_MAX];
+	ncfg_proto_request_t request;
+	int                  ok;
+
+	if (count > 0u) {
+		return fail("`ncfg uplink` takes nothing: it groups the cable and the wifi this "
+		    "machine already has");
+	}
+	if (!ncfg_cli_daemon_socket(options, socket_path, sizeof(socket_path))) {
+		return fail("the run directory makes a socket path too long to connect to");
+	}
+	if (ncfg_cli_daemon_listening(socket_path)) {
+		memset(&request, 0, sizeof(request));
+		request.kind = NCFG_PROTO_REQ_UPLINK_MAKE;
+		ok = ncfg_cli_ask_ok(socket_path, &request, err, sizeof(err));
+	} else {
+		ok = ncfg_cli_uplink_here(options, err, sizeof(err));
+	}
+	if (!ok) {
+		return fail(err);
+	}
+	ncfg_out_line("wrote the `uplink` group: the cable while one is in, the wifi when not. "
+	    "`ncfg apply` puts it to work");
+	return NCFG_CLI_EXIT_OK;
+}
+
+/*
  * `ncfg draft`: a configuration for this machine as it runs now, on stdout.
  * `ncfg draft write` keeps it, as the drop-ins the window and `ncfg config`
  * change, where there is no configuration yet.
@@ -3443,6 +3509,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "draft") == 0) {
 		return command_draft(options, positional, count);
+	}
+	if (strcmp(command, "uplink") == 0) {
+		return command_uplink(options, count);
 	}
 	if (strcmp(command, "apply") == 0) {
 		return command_apply(options);

@@ -43,6 +43,8 @@ static const char usage_text[] =
     "  ncfg --version           the version, and who holds the copyright\n"
     "  ncfg draft [write]       a first configuration, from how this machine runs\n"
     "                           now: print it, or keep it where there is none\n"
+    "  ncfg uplink              group the cable and the wifi: the cable while one\n"
+    "                           is in, the wifi when not (a laptop, not a router)\n"
     "  ncfg plan [options]      show what would change, and change nothing\n"
     "  ncfg apply [options]     make the observed state match the config\n"
     "  ncfg status [options]    show what is currently observed\n"
