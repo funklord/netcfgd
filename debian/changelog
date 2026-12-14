@@ -1,3 +1,18 @@
+netcfgd (0.83) unstable; urgency=medium
+
+  * What netcfgd replaced stays down: an upgrade, a package's restart,
+    udev's hotplug or a hand that brings ifupdown, ConnMan, NetworkManager
+    or another manager back is stood down again -- after every apt and dpkg
+    run, and by the daemon each minute -- and the estate is told. While
+    netcfgd runs the network, packages may not start them, and an interface
+    one of them claims is not given up to it.
+  * A machine taken over is written down as one its estate can wake, where
+    its card wakes on LAN.
+  * A firewall change counts the rules it had as written, not as the
+    kernel holds them.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 16:40:00 +0100
+
 netcfgd (0.82) unstable; urgency=medium
 
   * Each user has a grant of their own -- none, view, laptop or admin, and
