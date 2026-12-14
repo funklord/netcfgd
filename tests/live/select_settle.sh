@@ -28,7 +28,7 @@ say() { :; }
 run() { "$@"; }
 eval "$(grep '^is_old_route() ' "$repo/packaging/netcfgd_select.sh")"
 eval "$(grep '^before_at=' "$repo/packaging/netcfgd_select.sh")"
-for one in real_defaults note_before new_route_on leased_since settle; do
+for one in pids_by_comm real_defaults note_before new_route_on leased_since settle; do
 	eval "$(sed -n "/^$one() {/,/^}/p" "$repo/packaging/netcfgd_select.sh")"
 done
 failures=0
@@ -105,6 +105,28 @@ check "a client of the configuration before this one is not waited for" 0 \
 	"$ours
 default dev e1 scope link metric 5000"
 wait "$renamed"
+
+# netcfgd's own client already held e0 before the switch -- its daemon ran
+# first, as `ncfg wifi add` starts it (funklapthai, 10.1037): settled at once,
+# and what ifupdown left beside it goes. The client is `sleep` named dhcpcd,
+# its command line set as dhcpcd's own is, and killed below.
+mkdir -p /run/fake /run/netcfgd/reported
+cp "$(command -v sleep)" /run/fake/dhcpcd
+bash -c 'exec -a "dhcpcd: e0 [ip4]" /run/fake/dhcpcd 20' &
+held=$!
+sleep 0.3
+ip addr add 10.0.0.11/16 dev e0 valid_lft 500 preferred_lft 500
+ip route add default via 10.0.0.1 dev e0
+ip route add $ours
+netcfgds
+: > /run/netcfgd/reported/e0
+note_before
+check "netcfgd's client holding the lease before the switch is settled, not waited on" 0 \
+	"$ours
+default dev e1 scope link metric 5000"
+kill "$held" 2>/dev/null || true
+wait "$held" 2>/dev/null || true
+unlink /run/netcfgd/reported/e0
 
 if [ "$failures" -ne 0 ]; then
 	echo "select_settle.sh: $failures check(s) failed"

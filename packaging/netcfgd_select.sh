@@ -277,6 +277,27 @@ note_before() {
 	before_at=$(date +%s)
 	before_routes=$(ip -4 route show default 2>/dev/null | sed 's/ linkdown//; s/ onlink//; s/ *$//')
 	before_leased=$(ip -4 -o addr show scope global dynamic 2>/dev/null | awk '{ print $2, $4 }')
+	# **The devices netcfgd's own client already holds** (10.1037): its
+	# daemon can run before the switch -- `ncfg wifi add` starts it -- and
+	# its lease then came before the switch, so the wait below never saw one
+	# arrive, called the network not up, and went back (funklapthai,
+	# 2026-12-14). Its mark, its report, and the client itself running: the
+	# mark outlives the client, and a dhcpcd service's master names itself
+	# `[master]`, not the device.
+	before_ours=
+	for held_mark in /run/netcfgd/dhcpcd/*-4.conf; do
+		[ -e "$held_mark" ] || [ -L "$held_mark" ] || continue
+		held_device=${held_mark##*/}
+		held_device=${held_device%-4.conf}
+		[ -e "/run/netcfgd/reported/$held_device" ] || continue
+		for held_pid in $(pids_by_comm dhcpcd); do
+			if tr '\0' ' ' < "/proc/$held_pid/cmdline" 2>/dev/null |
+				grep -q "^dhcpcd: $held_device \[ip4\]"; then
+				before_ours="$before_ours $held_device"
+				break
+			fi
+		done
+	done
 }
 is_old_route() { printf '%s\n' "$before_routes" | grep -qxF -- "$1"; }
 new_route_on() { # $1 device: the default route there that was not before
@@ -307,6 +328,22 @@ settle() {
 			waited=$((waited + 1))
 		done
 		[ -L "/run/netcfgd/dhcpcd/$device-4.conf" ] || continue
+		# Held by netcfgd's client before the switch: settled, its lease the
+		# one to keep. What the manager before left beside it goes -- a
+		# default route that is not netcfgd's, whose client's are `proto dhcp`.
+		case " $before_ours " in
+		*" $device "*)
+			ip -4 route show default 2>/dev/null | sed 's/ linkdown//; s/ onlink//; s/ *$//' |
+				grep " dev $device\( \|$\)" | grep -v ' proto dhcp' | while read -r old; do
+				is_old_route "$old" || continue
+				case "$old" in *' proto '*) ;; *) old="$old proto boot" ;; esac
+				case "$old" in *' metric '*) ;; *) old="$old metric 0" ;; esac
+				# shellcheck disable=SC2086 # the route's own words, one by one.
+				run ip -4 route del $old
+			done
+			continue
+			;;
+		esac
 		# **Only while the configuration names it.** The client's mark outlives
 		# the client, so one from a configuration tried before was waited on
 		# for a lease nobody asked for, and a good switch went back. The list
