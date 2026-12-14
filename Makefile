@@ -942,10 +942,14 @@ deb: version-check
 	echo "deb: $$seen packages, $$checked with a postinst, none enables, starts or stops anything"
 	@# What each packaged program says, asked of it: the first packages of 0.10
 	@# held three that said 0.1 or 0.1.0, and version-check reads only files.
+	@# Only a package this version built: a plain `make deb` builds no GUI and
+	@# leaves debian/netcfgd-gui as the last `deb-gui` staged it, and asking that
+	@# stopped the 0.86 build over a 0.85 window nobody was packaging.
 	@asked=0; \
 	for one in netcfgd/usr/sbin/netcfgd netcfgd/usr/bin/ncfg netcfgd-nm/usr/bin/netcfgd-nm \
 	           netcfgd-gui/usr/bin/netcfgd-gui; do \
 		[ -x "debian/$$one" ] || continue; \
+		ls $(DIST)/$${one%%/*}_$(VERSION)_*.deb >/dev/null 2>&1 || continue; \
 		asked=$$(( asked + 1 )); \
 		said=$$(QT_QPA_PLATFORM=offscreen timeout 20 "debian/$$one" --version 2>/dev/null | head -1); \
 		case "$$said" in \
