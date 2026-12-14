@@ -183,7 +183,7 @@ static void a_laptop_gets_the_cable_then_the_wifi(void)
 	    "  and both are written");
 	ncfg_uplink_free(&uplink);
 	radio = read_file("radio-wlan0");
-	check(radio && strstr(radio, "preference = 600") != NULL,
+	check(radio && strstr(radio, "preference = 3000") != NULL,
 	    "  the radio now ranks after the cable");
 	free(radio);
 
@@ -207,7 +207,7 @@ static void an_edited_radio_is_not_touched(void)
 	write_file("radio-wlan0", "device wlan0 {\n\twifi {\n\t\tautoconnect = true\n\t}\n}\n"
 	    "interface wlan0 {\n\tconfig = \"dhcp\"\n}\n");
 	check(!compose(BOTH_UP, &uplink, err, sizeof(err)) &&
-	    strstr(err, "Add `preference = 600` to `interface wlan0`") != NULL,
+	    strstr(err, "Add `preference = 3000` to `interface wlan0`") != NULL,
 	    "is refused, with the line to add, rather than rewritten");
 
 	write_file("radio-wlan0", "device wlan0 {\n\twifi {\n\t\tautoconnect = true\n\t}\n}\n"

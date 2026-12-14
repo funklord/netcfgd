@@ -31,7 +31,7 @@
  *   0248 ranks by `preference`, absent reading as 0, the strongest. The cable
  *   a draft writes has `preference = 100`, and until 0.86 the radio block
  *   activation wrote had none -- so a set of the two would have chosen the
- *   wifi with the cable plugged in. Activation now writes 600. A radio file
+ *   wifi with the cable plugged in. Activation now writes 3000. A radio file
  *   still exactly as an older activation wrote it is rewritten to the current
  *   text, which differs only by that line; one somebody edited is not touched,
  *   and the refusal names the line to add.

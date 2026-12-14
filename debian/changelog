@@ -4,7 +4,8 @@ netcfgd (0.86) unstable; urgency=medium
     is plugged in, the wifi when not, chosen by carrier. Written when the
     radio is taken on, by `ncfg uplink`, or by the links tab's "cable,
     then wifi"; never on a machine that routes for others.
-  * A radio taken on ranks after the cable (preference 600).
+  * A radio taken on ranks after the cable (preference 3000, dhcpcd's own
+    number for a radio).
 
  -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 22:42:00 +0100
 

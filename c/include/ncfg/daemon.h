@@ -2116,12 +2116,17 @@ int ncfg_wifi_radio_drop_in(const char *interface, char *out, size_t out_size, c
 int ncfg_wifi_radio_blocks(const char *interface, ncfg_buf_t *out, char *err, size_t err_size);
 
 /*
- * A radio ranks after the cable: `preference = 600` in the radio's interface
- * block, where a draft writes 100 on a laptop's cable. Lower wins, and an
- * absent preference reads as 0 (0248), so a radio with none beat the cable
- * in any set of the two.
+ * A radio ranks after the cable: `preference = 3000` in the radio's interface
+ * block, where a draft writes 100 on a laptop's cable, or none. Lower wins,
+ * and an absent preference reads as 0 (0248), so a radio with none beat the
+ * cable in any set of the two.
+ *
+ * **3000, dhcpcd's own number for a radio** (3000 + ifindex, where a wired
+ * lease gets 1000 + ifindex). A cable written with no preference keeps its
+ * lease's metric in the kernel, and 600 -- the first choice -- would have put
+ * the wifi ahead of it on any machine with no set to decide.
  */
-#define NCFG_WIFI_RADIO_PREFERENCE 600
+#define NCFG_WIFI_RADIO_PREFERENCE 3000
 
 /*
  * The blocks activation wrote up to 0.85, before the preference: what

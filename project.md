@@ -7059,7 +7059,12 @@ recommended), that is a broken idea. we detect links."
 laptop's cable with `preference = 100`; activation wrote the radio's interface
 block with none -- so any set of the two, the gui's "new group..." included,
 chose the wifi with the cable plugged in. Activation now writes `preference =
-600` on the radio (`NCFG_WIFI_RADIO_PREFERENCE`). A radio file still exactly as
+3000` on the radio (`NCFG_WIFI_RADIO_PREFERENCE`): dhcpcd's own number for a
+radio, 3000 + ifindex against a wired lease's 1000 + ifindex. 600 was the
+first choice and was wrong, found on funklapthai before it shipped: a cable
+written with no preference -- the draft writes 100 only for a port with no
+lease at takeover -- keeps its lease's metric in the kernel, about 1002, and
+600 would have put the wifi ahead of it wherever no set decides. A radio file still exactly as
 an older activation wrote it is rewritten to the new text when a set is made;
 one somebody edited is refused, naming the line to add.
 
