@@ -94,6 +94,10 @@ int main(int argc, char **argv)
 	             "  [ \"$FLEET_MODE\" = refuse ] && { echo 'ncfg: group has no members' >&2; "
 	             "exit 1; }\n"
 	             "  echo 'first line'; echo '1 of 1 netcfgd node(s) carried it out'; exit 0;;\n"
+	             "alarms)\n"
+	             "  echo 'aaaaaaaaaaaaaaaa warning netcfgd.drift unseen: 1 thing(s) differ'\n"
+	             "  echo 'aaaaaaaaaaaaaaaa error netcfgd.config seen: the configuration does not "
+	             "compile'; exit 0;;\n"
 	             "holds)\n"
 	             "  printf 'ok 0 2 0 aaaaaaaaaaaaaaaa,1111111111111111,funk_backup,0,3600,0,"
 	             "4102444800 bbbbbbbbbbbbbbbb,1111111111111111,old_x,0,60,0,1\\n'; exit 0;;\n"
@@ -157,6 +161,11 @@ int main(int argc, char **argv)
 	check(cell(cells, 0, 6) == QStringLiteral("1: funk_backup") && cell(cells, 1, 6).isEmpty(),
 	      "the machine a hold stands on says whose, and one whose hold ended says none",
 	      cell(cells, 0, 6) + QStringLiteral(" / ") + cell(cells, 1, 6));
+	/* Its alarms (10.1026), by `ncfg alarms`: how many, the worst whole. */
+	check(cell(cells, 0, 7) ==
+	              QStringLiteral("2: error netcfgd.config: the configuration does not compile") &&
+	          cell(cells, 1, 7).isEmpty(),
+	      "a machine's alarms say how many, the worst first", cell(cells, 0, 7));
 	setenv("FLEET_MODE", "up", 1);
 
 	QStringList seen;
@@ -210,7 +219,7 @@ int main(int argc, char **argv)
 		setenv("FLEET_MODE", "up", 1);
 		/* The selected machine held for an hour and let go (10.1022). */
 		cells->selectRow(0);
-		const QString held = cell(cells, 0, 7);
+		const QString held = cell(cells, 0, 8);
 		check(view.hold_selected(60), "keep it up for an hour starts", held);
 		wait();
 		check(view.hold_selected(0), "let it go starts");

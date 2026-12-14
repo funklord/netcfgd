@@ -7036,6 +7036,36 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1026 The estate's alarms, read through this machine's netcfgd {#alarms-through-netcfgd}
+
+Status:  settled 2026-12-14
+Decides: alarms-through-netcfgd
+
+fuzznet's `list alarm` is its node's own user's (its sec 1817), and a user of
+this machine is no estate member (0347), so the alarms 10.1024 raises -- and
+every other host's, `fzn.` and `raidcfgd.` among them -- reached nobody but
+root. Root's node now has a procedure for them, `alarms`, as it has `hostup`:
+
+    ncfg alarms                      HOST LEVEL SUBJECT SEEN: TEXT, a line each
+    ncfg alarms seen HOST SUBJECT    marks one seen; it stays until it is mended
+
+Reading is `view`, as the status is; marking one seen changes the record every
+host keeps, so it is `laptop`. Another host reads its own list. The window's
+fleet view has an "alarms" column, filled once a round by `ncfg alarms`: how
+many stand on each machine, and the worst whole -- "2: error netcfgd.config:
+the configuration does not compile". Nothing here clears an alarm: that is
+the raising check's, fuzznet's rule.
+
+*Rejected:* building fuzznet's own alarms view into the window. It asks
+fuzznet's verbs directly, which a user here may not, and brings fuzznet's GUI
+sources into a window that links none of them; a column and a verb serve the
+person who needs to see that a machine is in trouble.
+
+Measured: `tests/hostup.sh` (the live alarm in `ncfg alarms`, marked seen and
+still standing, then cleared once mended); `node_answer_test` (view reads, may
+not mark seen, laptop may; another host refused; a host not 16 digits
+malformed); `gui/tests/fleet_tab.cpp` (the column: how many, the worst first).
+
 ## 10.1025 A grant set from another host {#grant-from-the-estate}
 
 Status:  settled 2026-12-14

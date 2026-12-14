@@ -1251,6 +1251,7 @@ static void node_permits(const ncfg_main_policy_t *policy)
 		node_permit("hosts", want, grant);
 		node_permit("hostup", want, grant);
 		node_permit("askview", want, grant);
+		node_permit("alarms", want, grant);
 		node_setting("local/events", want, grant);
 		return;
 	}
@@ -1274,6 +1275,7 @@ static void node_permits(const ncfg_main_policy_t *policy)
 	node_permit("ask", want, grant);
 	node_permit("askpart", want, grant);
 	node_permit("askview", want, grant);
+	node_permit("alarms", want, grant);
 	/* **A call at another host is a grant of its own** (fuzznet sec 1824):
 	 * this node forwards it under its own key, and the far host judges that
 	 * key, not the user, so the grant is what caps it (10.1023). A user whose
@@ -1407,6 +1409,10 @@ static size_t node_call(void *context, const char *name, const uint8_t *key,
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTUP) == 0) {
 		return ncfg_main_node_hostup(driven->policy, key ? NULL : peer, args, length, answer, cap,
+		    ncfg_node_local);
+	}
+	if (strcmp(name, NCFG_NODE_PROCEDURE_ALARMS) == 0) {
+		return ncfg_main_node_alarms(driven->policy, key ? NULL : peer, args, length, answer, cap,
 		    ncfg_node_local);
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_GRANT) == 0) {

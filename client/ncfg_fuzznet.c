@@ -1449,6 +1449,12 @@ int ncfg_fuzznet_root_members(const char *run_dir, char (*keys)[NCFG_FUZZNET_KEY
 int ncfg_fuzznet_root_hostup(const char *run_dir, const char *args, char *out, size_t cap,
     char *err, size_t err_size)
 {
+	return ncfg_fuzznet_root_call(run_dir, "hostup", args, out, cap, err, err_size);
+}
+
+int ncfg_fuzznet_root_call(const char *run_dir, const char *procedure, const char *args,
+    char *out, size_t cap, char *err, size_t err_size)
+{
 	char path[1100];
 	char line[256];
 	char reply[4096];
@@ -1463,7 +1469,8 @@ int ncfg_fuzznet_root_hostup(const char *run_dir, const char *args, char *out, s
 		say(err, err_size, "no fuzznet socket path fits");
 		return 0;
 	}
-	if (snprintf(line, sizeof(line), "rrpc hostup %s", args) >= (int)sizeof(line)) {
+	if (!procedure || snprintf(line, sizeof(line), "rrpc %s %s", procedure, args) >=
+	        (int)sizeof(line)) {
 		say(err, err_size, "the request is too long");
 		return 0;
 	}

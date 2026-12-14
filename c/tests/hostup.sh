@@ -124,6 +124,16 @@ n=0
 until alarms | grep -q 'netcfgd.config' || [ $n -gt 50 ]; do sleep 0.5; n=$((n + 1)); done
 alarms | grep -q 'netcfgd.config'
 check $? "a configuration that does not compile is the estate's alarm netcfgd.config"
+# The same through this machine's netcfgd, for a user who is no node user
+# (10.1026): listed a line each, and marked seen, which clears nothing.
+timeout 10 "$C" alarms --run-dir "$R/run" > "$R/alarms.cli" 2>&1
+grep -q '^[0-9a-f]\{16\} error netcfgd.config unseen: the configuration does not compile' \
+	"$R/alarms.cli"
+check $? "\`ncfg alarms\` lists it ($(grep netcfgd "$R/alarms.cli" | cut -c1-50))"
+raiser=$(sed -n 's/^\([0-9a-f]\{16\}\) error netcfgd.config .*/\1/p' "$R/alarms.cli")
+timeout 10 "$C" alarms seen "$raiser" netcfgd.config --run-dir "$R/run" > /dev/null 2>&1 &&
+	timeout 10 "$C" alarms --run-dir "$R/run" 2>&1 | grep -q ' netcfgd.config seen: '
+check $? "  and \`ncfg alarms seen\` marks it seen, still standing"
 rm -f "$R/conf/conf.d/broken.conf"
 n=0
 while alarms | grep -q 'netcfgd.config' && [ $n -le 50 ]; do sleep 0.5; n=$((n + 1)); done

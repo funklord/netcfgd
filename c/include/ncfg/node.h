@@ -197,6 +197,10 @@ typedef struct {
  * operator of the estate (0347, project.md 10.1025). */
 #define NCFG_NODE_PROCEDURE_GRANT "grant"
 
+/* And `alarms list [FROM]` or `alarms seen HOST SUBJECT`: the estate's alarms
+ * for a user of this machine (project.md 10.1026). */
+#define NCFG_NODE_PROCEDURE_ALARMS "alarms"
+
 /*
  * netcfgd's SUBCMDs under fuzznet's FZN_CMD_EXTENSION (its `wire/cmd.h` and
  * `node/types.h`, sec 1085): a request, and the answer to one. A line in each, the same vocabulary

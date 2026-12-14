@@ -46,7 +46,7 @@ static const int ROUND_EVERY = 60000;
 /* `reload --at estate` waits on every host's round. */
 static const int ACTION_WAIT = 120000;
 /* The last column, where `open_selected` reads the whole key back. */
-static const int KEY_COLUMN = 7;
+static const int KEY_COLUMN = 8;
 
 ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *parent)
     : QWidget(parent), members(std::move(members))
@@ -55,7 +55,7 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	columns << QStringLiteral("host") << QStringLiteral("state")
 	        << QStringLiteral("connectivity") << QStringLiteral("primary")
 	        << QStringLiteral("links up") << QStringLiteral("answered")
-	        << QStringLiteral("held up by") << QStringLiteral("key");
+	        << QStringLiteral("held up by") << QStringLiteral("alarms") << QStringLiteral("key");
 	table = new ncfg_table_view(columns, QStringLiteral("fleet_note"), this);
 	auto *open_button = new QPushButton(QStringLiteral("Open"), this);
 	open_button->setObjectName(QStringLiteral("fleet_open"));
@@ -352,7 +352,7 @@ void ncfg_fleet_view::draw()
 			row.connectivity, row.primary, row.links,
 			row.answered.isValid() ? row.answered.toString(QStringLiteral("HH:mm:ss"))
 			                       : QStringLiteral("never"),
-			held.value(key.left(16)), key };
+			held.value(key.left(16)), alarmed.value(key.left(16)), key };
 	}
 	table->show_rows(lines);
 	if (auto *cells = table->findChild<QTableWidget *>(); cells && selected >= 0) {
@@ -398,41 +398,88 @@ QHash<QString, QString> ncfg_fleet_view::read_holds(const QByteArray &out, qint6
 	return said;
 }
 
-/* `ncfg holds` once a round, beside the statuses and not counted among them:
- * a round is over when every node has answered, holds or none. */
+QHash<QString, QString> ncfg_fleet_view::read_alarms(const QByteArray &out)
+{
+	static const QStringList    worst { QStringLiteral("critical"), QStringLiteral("error"),
+		QStringLiteral("warning"), QStringLiteral("note") };
+	QHash<QString, int>         count;
+	QHash<QString, QString>     shown;
+	QHash<QString, qsizetype>   rank;
+	QHash<QString, QString>     said;
+
+	for (const QByteArray &raw : out.split('\n')) {
+		const QString           line = QString::fromUtf8(raw);
+		const qsizetype         colon = line.indexOf(QStringLiteral(": "));
+		const QStringList       head = line.left(colon).split(QLatin1Char(' '));
+		const qsizetype         level = head.size() == 4 ? worst.indexOf(head[1]) : -1;
+
+		if (colon < 0 || head.size() != 4 || head[0].size() != 16 || level < 0) {
+			continue;
+		}
+		count[head[0]]++;
+		if (!rank.contains(head[0]) || level < rank[head[0]]) {
+			rank[head[0]] = level;
+			shown[head[0]] = QStringLiteral("%1 %2: %3").arg(head[1], head[2], line.mid(colon + 2));
+		}
+	}
+	for (auto it = count.constBegin(); it != count.constEnd(); ++it) {
+		said[it.key()] = QStringLiteral("%1: %2").arg(it.value()).arg(shown[it.key()]);
+	}
+	return said;
+}
+
+static QHash<QString, QString> read_holds_now(const QByteArray &out)
+{
+	return ncfg_fleet_view::read_holds(out, QDateTime::currentSecsSinceEpoch());
+}
+
+/* `ncfg holds` and `ncfg alarms` once a round, beside the statuses and not
+ * counted among them: a round is over when every node has answered. */
 void ncfg_fleet_view::ask_holds()
 {
+	ask_column(QStringLiteral("holds"), &held, &holds_asked, read_holds_now);
+	ask_column(QStringLiteral("alarms"), &alarmed, &alarms_asked, read_alarms);
+}
+
+void ncfg_fleet_view::ask_column(const QString &verb, QHash<QString, QString> *into, bool *asked,
+                                 QHash<QString, QString> (*read)(const QByteArray &))
+{
 #ifndef Q_OS_ANDROID
-	if (holds_asked) {
+	if (*asked) {
 		return;
 	}
-	holds_asked = true;
+	*asked = true;
 	auto *process = new QProcess(this);
 	auto *limit = new QTimer(process);
 
 	limit->setSingleShot(true);
 	limit->setInterval(wait);
 	connect(limit, &QTimer::timeout, process, &QProcess::kill);
-	connect(process, &QProcess::finished, this, [this, process](int code,
-	                                                             QProcess::ExitStatus how) {
+	connect(process, &QProcess::finished, this,
+	        [this, process, into, asked, read](int code, QProcess::ExitStatus how) {
 		const QByteArray out = process->readAllStandardOutput();
 
 		process->deleteLater();
-		holds_asked = false;
+		*asked = false;
 		/* A failure leaves what was last known: a missed read is not "none". */
 		if (how == QProcess::NormalExit && code == 0) {
-			held = read_holds(out, QDateTime::currentSecsSinceEpoch());
+			*into = read(out);
 			draw();
 		}
 	});
-	connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError what) {
+	connect(process, &QProcess::errorOccurred, this, [process, asked](QProcess::ProcessError what) {
 		if (what == QProcess::FailedToStart) {
 			process->deleteLater();
-			holds_asked = false;
+			*asked = false;
 		}
 	});
-	process->start(QStringLiteral("ncfg"), QStringList { QStringLiteral("holds") });
+	process->start(QStringLiteral("ncfg"), QStringList { verb });
 	limit->start();
+#else
+	(void)verb;
+	(void)into;
+	(void)asked;
+	(void)read;
 #endif
 }
 

@@ -417,6 +417,15 @@ size_t ncfg_main_node_grant(const ncfg_main_policy_t *policy, const uint8_t *key
     const char *config_dir, const char *factory_dir, const char *args, size_t length,
     char *reply, size_t cap);
 
+/*
+ * The estate's alarms for a user of this machine (project.md 10.1026), who may
+ * not ask fuzznet's `list alarm`, it being the node's own user's: `list
+ * [FROM]` at `view`, `seen HOST SUBJECT` at `laptop`.
+ */
+size_t ncfg_main_node_alarms(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
+    const char *args, size_t length, char *reply, size_t cap,
+    size_t (*ask)(const char *line, char *said, size_t said_cap));
+
 size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
     const char *args, size_t length, char *reply, size_t cap,
     size_t (*ask)(const char *line, char *said, size_t said_cap));

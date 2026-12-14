@@ -1737,6 +1737,104 @@ static int command_grant_at(const ncfg_cli_options_t *options, const char **posi
 	return NCFG_CLI_EXIT_OK;
 }
 
+/*
+ * The estate's alarms (fuzznet sec 1817, project.md 10.1026), through this
+ * machine's netcfgd, whose node keeps the estate's list:
+ *
+ *     ncfg alarms                      HOST LEVEL SUBJECT SEEN: TEXT, a line each
+ *     ncfg alarms seen HOST SUBJECT    a person has seen it; it stays until mended
+ */
+static int command_alarms(const ncfg_cli_options_t *options, const char **positional,
+    size_t count)
+{
+	char   run_dir[NCFG_CLI_TEXT_MAX];
+	char   args[160];
+	char   answer[4096];
+	char   err[NCFG_ERROR_MAX];
+	size_t from = 0;
+	int    page;
+
+	(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
+	if (count > 0u && strcmp(positional[0], "seen") == 0) {
+		if (count != 3u || snprintf(args, sizeof(args), "seen %.64s %.64s", positional[1],
+		                       positional[2]) >= (int)sizeof(args)) {
+			return fail("`ncfg alarms seen HOST SUBJECT`: HOST the 16 digits `ncfg alarms` "
+			            "names it by");
+		}
+		err[0] = '\0';
+		if (!ncfg_fuzznet_root_call(run_dir, "alarms", args, answer, sizeof(answer), err,
+		        sizeof(err))) {
+			return fail(err);
+		}
+		if (strncmp(answer, "ok", 2) != 0) {
+			return fail(answer);
+		}
+		return NCFG_CLI_EXIT_OK;
+	}
+	if (count > 0u) {
+		return fail("`ncfg alarms` lists them; `ncfg alarms seen HOST SUBJECT` marks one seen");
+	}
+	/* A page at a time, as fuzznet gives them, and no more pages than a list
+	 * of 64 each could need: a node answering `more` for ever is a fault, not
+	 * a reason to ask for ever. */
+	for (page = 0; page < 256; page++) {
+		size_t shown = 0;
+		int    more = 0;
+		char  *word;
+		char  *rest;
+		int    at;
+
+		(void)snprintf(args, sizeof(args), "list %zu", from);
+		err[0] = '\0';
+		if (!ncfg_fuzznet_root_call(run_dir, "alarms", args, answer, sizeof(answer), err,
+		        sizeof(err))) {
+			return fail(err);
+		}
+		if (strncmp(answer, "ok ", 3) != 0) {
+			return fail(answer);
+		}
+		rest = answer + 3;
+		for (at = 0; (word = strtok_r(at == 0 ? rest : NULL, " \r\n", &rest)) != NULL; at++) {
+			char       *field[6];
+			char        text[512];
+			long        n;
+			int         f;
+			char       *cut = word;
+
+			if (at == 1) {
+				shown = (size_t)strtoul(word, NULL, 10);
+			} else if (at == 2) {
+				more = word[0] == '1';
+			}
+			if (at < 3) {
+				continue;
+			}
+			for (f = 0; f < 6; f++) {
+				field[f] = cut;
+				cut = f < 5 ? strchr(cut, ',') : NULL;
+				if (f < 5 && !cut) {
+					break;
+				}
+				if (cut) {
+					*cut++ = '\0';
+				}
+			}
+			if (f < 5) {
+				continue;
+			}
+			n = ncfg_fuzznet_unescape(field[5], strlen(field[5]), text, sizeof(text) - 1u);
+			text[n > 0 ? n : 0] = '\0';
+			ncfg_out_writef("%s %s %s %s: %s\n", field[0], field[2], field[1],
+			    strcmp(field[4], "0") != 0 ? "seen" : "unseen", text);
+		}
+		if (!more || shown == 0u) {
+			return NCFG_CLI_EXIT_OK;
+		}
+		from += shown;
+	}
+	return fail("the alarm list did not end after 256 pages");
+}
+
 static int command_join(const char *const *positional, size_t count_of)
 {
 	static char     keys[16][NCFG_FUZZNET_KEY_TEXT];
@@ -3331,6 +3429,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "join") == 0) {
 		return command_join(positional, count);
+	}
+	if (strcmp(command, "alarms") == 0) {
+		return command_alarms(options, positional, count);
 	}
 	/* `ncfg host` first on the line is `main`'s, whose options are fuzznet's and
 	 * not this parser's. Here is one with an option of `ncfg`'s before it. */

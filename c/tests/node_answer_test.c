@@ -171,7 +171,28 @@ static void a_hold_is_judged_by_the_users_grant(void)
 	check(hostup_asked[0] == '\0' && strncmp(reply, "denied ", 7) == 0,
 	    "  and may not hold this machine");
 
+	/* The estate's alarms (10.1026): reading is `view`'s, marking one seen
+	 * is not. */
+	hostup_asked[0] = '\0';
+	(void)ncfg_main_node_alarms(&policy, &peer, "list", 4u, reply, sizeof(reply), hostup_ask);
+	check(strcmp(hostup_asked, "list alarm 0") == 0, "a user granted view reads the alarms");
+	hostup_asked[0] = '\0';
+	(void)ncfg_main_node_alarms(&policy, &peer, "seen 0123456789abcdef netcfgd.config", 36u,
+	    reply, sizeof(reply), hostup_ask);
+	check(hostup_asked[0] == '\0' && strncmp(reply, "denied ", 7) == 0,
+	    "  and may not mark one seen");
+	(void)ncfg_main_node_alarms(&policy, NULL, "list", 4u, reply, sizeof(reply), hostup_ask);
+	check(strncmp(reply, "denied ", 7) == 0, "  and another host reads its own list");
+	(void)ncfg_main_node_alarms(&policy, &peer, "seen 0123 x", 11u, reply, sizeof(reply),
+	    hostup_ask);
+	check(strncmp(reply, "malformed ", 10) == 0, "  a host not 16 digits is malformed");
+
 	grant.tier = NCFG_GRANT_LAPTOP;
+	hostup_asked[0] = '\0';
+	(void)ncfg_main_node_alarms(&policy, &peer, "seen 0123456789abcdef netcfgd.config", 36u,
+	    reply, sizeof(reply), hostup_ask);
+	check(strcmp(hostup_asked, "set alarm 0123456789abcdef netcfgd.config seen") == 0,
+	    "granted laptop, a user marks one seen");
 	(void)ncfg_main_node_hostup(&policy, &peer, "hold self 60 backup", 19u, reply,
 	    sizeof(reply), hostup_ask);
 	(void)snprintf(expected, sizeof(expected), "add hostup self %s_backup 60", name);

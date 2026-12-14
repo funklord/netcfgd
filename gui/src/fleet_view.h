@@ -63,6 +63,10 @@ public:
 	 * the holds standing at `now` (seconds since 1970) on each machine, by the
 	 * first 16 digits of its key: "2: funk_backup, nas_ncfg". */
 	static QHash<QString, QString> read_holds(const QByteArray &out, qint64 now);
+	/* What `ncfg alarms` printed -- `HOST LEVEL SUBJECT SEEN: TEXT` a line --
+	 * as each machine's, by the first 16 digits of its key: how many, and the
+	 * worst said whole, "2: error netcfgd.config: the configuration ...". */
+	static QHash<QString, QString> read_alarms(const QByteArray &out);
 
 	/* How long one node is waited for. A probe shortens it. */
 	void set_wait(int milliseconds);
@@ -108,6 +112,10 @@ private:
 	void ask_seal();
 	void ask_pair();
 	void ask_holds();
+	/* One `ncfg` run a round whose output fills a column, kept as last known
+	 * where it fails: `ncfg holds` and `ncfg alarms`. */
+	void ask_column(const QString &verb, QHash<QString, QString> *into, bool *asked,
+	                QHash<QString, QString> (*read)(const QByteArray &));
 	bool act(const QStringList &arguments, const QByteArray &input);
 
 	std::function<QStringList()>  members;
@@ -119,6 +127,9 @@ private:
 	/* The holds standing on each machine, by the start of its key (10.1022). */
 	QHash<QString, QString>       held;
 	bool                          holds_asked = false;
+	/* What is wrong on each machine, by the same (10.1026). */
+	QHash<QString, QString>       alarmed;
+	bool                          alarms_asked = false;
 	/* What the last action said, under the table until the next. */
 	QString                       action_said;
 	bool                          acting = false;

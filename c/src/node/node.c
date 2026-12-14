@@ -611,6 +611,24 @@ static size_t serve_do(void *ctx, const uint8_t *caller, const fzn_peer_t *from,
 	    FZN_DAEMON_CALL_ESCAPED_MAX);
 }
 
+/* A call of `alarms` (10.1026): the same shape, its own name. */
+static size_t serve_alarms(void *ctx, const uint8_t *caller, const fzn_peer_t *from,
+    const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
+{
+	ncfg_peer_t peer;
+
+	(void)ctx;
+	if (!serving || !serving->call || (!caller && !from)) {
+		return 0u;
+	}
+	if (!caller) {
+		peer_of(from, &peer);
+	}
+	return serving->call(serving->context, NCFG_NODE_PROCEDURE_ALARMS, caller,
+	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
+	    FZN_DAEMON_CALL_ESCAPED_MAX);
+}
+
 /* A call of `grant` (10.1025): the same shape, its own name. */
 static size_t serve_grant(void *ctx, const uint8_t *caller, const fzn_peer_t *from,
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
@@ -657,6 +675,7 @@ static const fzn_daemon_procedure_t procedures[] = {
 	{ NCFG_NODE_PROCEDURE_HOSTS, serve_hosts, NULL },
 	{ NCFG_NODE_PROCEDURE_HOSTUP, serve_hostup, NULL },
 	{ NCFG_NODE_PROCEDURE_GRANT, serve_grant, NULL },
+	{ NCFG_NODE_PROCEDURE_ALARMS, serve_alarms, NULL },
 };
 
 static void serve_tick(void *ctx, uint64_t now)

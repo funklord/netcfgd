@@ -395,6 +395,10 @@ int ncfg_fuzznet_members(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT]
  */
 int ncfg_fuzznet_root_hostup(const char *run_dir, const char *args, char *out, size_t cap,
     char *err, size_t err_size);
+/* The same for any of root's procedures: `rrpc PROCEDURE ARGS` on the node in
+ * `run_dir`, its answer unescaped into `out`. */
+int ncfg_fuzznet_root_call(const char *run_dir, const char *procedure, const char *args,
+    char *out, size_t cap, char *err, size_t err_size);
 int ncfg_fuzznet_root_members(const char *run_dir, char (*keys)[NCFG_FUZZNET_KEY_TEXT],
     size_t cap, size_t *count, char *err, size_t err_size);
 

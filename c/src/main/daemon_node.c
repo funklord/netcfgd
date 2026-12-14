@@ -551,6 +551,64 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
 	return n;
 }
 
+size_t ncfg_main_node_alarms(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
+    const char *args, size_t length, char *reply, size_t cap,
+    size_t (*ask)(const char *line, char *said, size_t said_cap))
+{
+	ncfg_proto_request_t asked;
+	ncfg_authz_roots_t   roots = ncfg_authz_roots_default();
+	char                 line[200];
+	char                 words[3][72];
+	char                 request[200];
+	char                 err[NCFG_ERROR_MAX];
+	unsigned long        from = 0;
+	int                  count;
+	int                  seen;
+	size_t               n;
+
+	if (!policy || !reply || cap == 0u || !ask) {
+		return 0u;
+	}
+	if (!local) {
+		return say(reply, cap, "denied",
+		    "`alarms` is for a user of this machine; another host reads its own list");
+	}
+	if (!line_of(args ? args : "", args ? length : 0u, line, sizeof(line))) {
+		return say(reply, cap, "malformed", "an alarms request is one short line");
+	}
+	memset(words, 0, sizeof(words));
+	count = sscanf(line, "%71s %71s %71s", words[0], words[1], words[2]);
+	seen = count >= 1 && strcmp(words[0], "seen") == 0;
+	if (count < 1 || (!seen && strcmp(words[0], "list") != 0) ||
+	    (seen && (count != 3 || strlen(words[1]) != 16u ||
+	                 strspn(words[1], "0123456789abcdef") != 16u || !hostup_word(words[2], 64u))) ||
+	    (!seen && count > 2) ||
+	    (!seen && count == 2 && (strspn(words[1], "0123456789") != strlen(words[1]) ||
+	                                sscanf(words[1], "%lu", &from) != 1))) {
+		return say(reply, cap, "malformed",
+		    "alarms takes `list [FROM]`, or `seen HOST SUBJECT` with HOST 16 hex digits");
+	}
+	/* Reading the estate's alarms is `view`, as its status is; marking one
+	 * seen changes the record every host keeps, so it is `laptop`. */
+	memset(&asked, 0, sizeof(asked));
+	asked.kind = seen ? NCFG_PROTO_REQ_RADIO_SET : NCFG_PROTO_REQ_STATUS;
+	err[0] = '\0';
+	if (!ncfg_authz_permitted(&roots, &policy->control, &policy->remote, NCFG_ARRIVED_LOCAL,
+	        local, &asked, err, sizeof(err))) {
+		return say(reply, cap, "denied", err);
+	}
+	if (seen) {
+		(void)snprintf(request, sizeof(request), "set alarm %s %s seen", words[1], words[2]);
+	} else {
+		(void)snprintf(request, sizeof(request), "list alarm %lu", from);
+	}
+	n = ask(request, reply, cap);
+	if (n == 0u) {
+		return say(reply, cap, "busy", "fuzznet is waiting on a peer; ask again");
+	}
+	return n;
+}
+
 /* A user name as a grant takes one: a lower-case letter or `_` first, then
  * those, digits, `.` and `-`, at most 32 -- what `useradd` makes, and no word
  * that could end the helper's line or start another. */
