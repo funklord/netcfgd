@@ -7036,6 +7036,42 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1027 A list's file can be the estate's named file {#named-list-files}
+
+Status:  settled 2026-12-14
+Decides: named-list-files
+
+10.1017 asked fuzznet for the distribution of list files, and fuzznet built
+it (its sec 1821, a7c5b818): a member allowed to publishes a file under a
+name, and a host that sets `named/NAME /PATH` gets each version landed at PATH
+by rename, its SHA-256 beside it. netcfgd already reads such a file as it is;
+what was left was the subscription, which a person would otherwise set in
+fuzznet by hand and keep in step with the configuration by hand.
+
+**A file in `/var/lib/netcfgd/named/` is the estate's named file of that
+name** (`NCFG_NAMED_DIR`): a host list's or a block list's `file` there,
+`/var/lib/netcfgd/named/ads`, and netcfgd subscribes this host to `ads` --
+`named/ads` set to that path, the directory made -- and lets go of a name it
+subscribed once no list names it, every ten seconds from the node's tick, as
+it writes `host/wake` from `ethtool`. A name is a-z, 0-9, `.`, `_`, `-`, at
+most 40, not starting with `.`; a file anywhere else is the operator's own,
+and a subscription a person set by hand is theirs. Publishing stays fuzznet's
+(`fuzznet named-add` on the member allowed to), and the `sha256` pin, where
+one is written, still decides whether a landed version is read.
+
+*Rejected:* a `named = "NAME"` key on the lists. A path already says where the
+file is read from; a second key saying where it comes from could disagree
+with it, and adding to the document's schema is a cost the convention does
+not need.
+
+*Not yet:* a subscription this daemon wrote before a restart is not known to
+be its own after it, so one no list names by then stays until a person takes
+it back; it lands a file nobody reads.
+
+Measured: `tests/hostup.sh` (a host list's file there subscribes this host,
+read back from fuzznet's own setting; the drop-in removed, it is let go -- a
+sabotage leaving it failed that check).
+
 ## 10.1026 The estate's alarms, read through this machine's netcfgd {#alarms-through-netcfgd}
 
 Status:  settled 2026-12-14

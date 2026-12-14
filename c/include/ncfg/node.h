@@ -202,6 +202,16 @@ typedef struct {
 #define NCFG_NODE_PROCEDURE_ALARMS "alarms"
 
 /*
+ * Where the estate's named files land (fuzznet sec 1821, project.md 10.1027): a
+ * host list's or a block list's `file` here, `NCFG_NAMED_DIR NAME`, is the
+ * estate's file NAME, and this host subscribes to it -- `named/NAME` set to
+ * that path -- for as long as a list names it. NAME a-z, 0-9, `.`, `_`, `-`,
+ * at most NCFG_NAMED_NAME_MAX.
+ */
+#define NCFG_NAMED_DIR      "/var/lib/netcfgd/named/"
+#define NCFG_NAMED_NAME_MAX 40u
+
+/*
  * netcfgd's SUBCMDs under fuzznet's FZN_CMD_EXTENSION (its `wire/cmd.h` and
  * `node/types.h`, sec 1085): a request, and the answer to one. A line in each, the same vocabulary
  * as the local socket's (10.685).

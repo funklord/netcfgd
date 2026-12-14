@@ -59,6 +59,7 @@
 #include "ncfg/supplicant.h"
 
 #include <errno.h>
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -1077,6 +1078,12 @@ typedef struct {
 	ncfg_main_alarms_t        alarms;
 	/* The `host/wake` this daemon last wrote, empty for none (10.1022). */
 	char                      wake[48];
+	/* The named files this daemon subscribed this host to (10.1027), and
+	 * when it last looked. */
+	char                      named[32][NCFG_NAMED_NAME_MAX + 1u];
+	size_t                    named_count;
+	uint64_t                  named_last;
+	int                       named_dir_said;
 	/* `ask` (0312): the socket's dispatcher on this daemon's desk, and the
 	 * answers kept for callers paging through them. */
 	ncfg_main_ask_t           ask;
@@ -1219,6 +1226,107 @@ static void node_wake(node_driven_t *driven)
 	}
 	node_setting("host/wake", want[0] ? 1 : 0, want);
 	(void)snprintf(driven->wake, sizeof(driven->wake), "%s", want);
+}
+
+/* The estate's name a list's file is, where it lies in NCFG_NAMED_DIR: 1 with
+ * it in `out`, else 0 -- a file anywhere else is the operator's own. */
+static int named_of(const char *path, char *out, size_t cap)
+{
+	const size_t dir = sizeof(NCFG_NAMED_DIR) - 1u;
+	const char  *name = path + dir;
+	size_t       at;
+
+	if (!path || strncmp(path, NCFG_NAMED_DIR, dir) != 0 || !name[0] ||
+	    strlen(name) > NCFG_NAMED_NAME_MAX || strlen(name) + 1u > cap || name[0] == '.') {
+		return 0;
+	}
+	for (at = 0; name[at]; at++) {
+		const char c = name[at];
+
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+		        c == '-')) {
+			return 0;
+		}
+	}
+	memcpy(out, name, strlen(name) + 1u);
+	return 1;
+}
+
+/*
+ * The named files this host wants (10.1027): every host list's or block list's
+ * file in NCFG_NAMED_DIR, subscribed as `named/NAME`, so the estate lands each
+ * there; one netcfgd subscribed and no list names any more is let go. One a
+ * person set by hand, under another name, is theirs. Every 10 s.
+ */
+static void node_named(node_driven_t *driven, uint64_t now)
+{
+	const ncfg_document_t *desired =
+	    driven->desk && driven->desk->state ? driven->desk->state->desired : NULL;
+	char                   want[32][NCFG_NAMED_NAME_MAX + 1u];
+	size_t                 want_count = 0;
+	size_t                 i;
+	size_t                 j;
+
+	if (driven->named_last != 0u && now < driven->named_last + 10u) {
+		return;
+	}
+	driven->named_last = now;
+	if (!desired) {
+		return; /* nothing compiled yet: no reason to let anything go */
+	}
+	for (i = 0; i < desired->host_list_count + desired->block_list_count; i++) {
+		const int     host = i < desired->host_list_count;
+		char *const  *file = host ? desired->host_lists[i].file
+		                          : desired->block_lists[i - desired->host_list_count].file;
+		const size_t  count = host ? desired->host_lists[i].file_count
+		                           : desired->block_lists[i - desired->host_list_count].file_count;
+
+		for (j = 0; j < count && want_count < 32u; j++) {
+			char   name[NCFG_NAMED_NAME_MAX + 1u];
+			size_t seen;
+			int    had = 0;
+
+			if (!named_of(file[j], name, sizeof(name))) {
+				continue;
+			}
+			for (seen = 0; seen < want_count && !had; seen++) {
+				had = strcmp(want[seen], name) == 0;
+			}
+			if (!had) {
+				memcpy(want[want_count++], name, sizeof(name));
+			}
+		}
+	}
+	/* fuzznet lands a file by rename into its directory, which has to be. */
+	if (want_count && mkdir(NCFG_NAMED_DIR, 0755) != 0 && errno != EEXIST &&
+	    !driven->named_dir_said) {
+		driven->named_dir_said = 1;
+		ncfg_log_emitf("node", NCFG_LOG_WARNING, "%s could not be made (%s), so the estate's "
+		    "named files cannot land there", NCFG_NAMED_DIR, strerror(errno));
+	}
+	for (i = 0; i < want_count; i++) {
+		char key[64];
+		char path[sizeof(NCFG_NAMED_DIR) + NCFG_NAMED_NAME_MAX];
+
+		(void)snprintf(key, sizeof(key), "named/%.40s", want[i]);
+		(void)snprintf(path, sizeof(path), "%s%.40s", NCFG_NAMED_DIR, want[i]);
+		node_setting(key, 1, path);
+	}
+	for (i = 0; i < driven->named_count; i++) {
+		int still = 0;
+
+		for (j = 0; j < want_count && !still; j++) {
+			still = strcmp(want[j], driven->named[i]) == 0;
+		}
+		if (!still) {
+			char key[64];
+
+			(void)snprintf(key, sizeof(key), "named/%s", driven->named[i]);
+			node_setting(key, 0, "");
+		}
+	}
+	memcpy(driven->named, want, want_count * sizeof(want[0]));
+	driven->named_count = want_count;
 }
 
 static void node_permit_at(const char *subject, int want, const char *grant)
@@ -1562,6 +1670,12 @@ static int node_tick(void *context)
 		node_permits(driven->policy);
 	}
 	node_wake(driven);
+	{
+		struct timespec looked;
+
+		(void)clock_gettime(CLOCK_MONOTONIC, &looked);
+		node_named(driven, (uint64_t)looked.tv_sec);
+	}
 	{
 		struct timespec now;
 		const char     *told;

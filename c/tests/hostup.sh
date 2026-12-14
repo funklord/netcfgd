@@ -106,6 +106,30 @@ check $? "  and the grant's user may call hostup here"
 grep -q 'host/wake`: lan 02:00:00:00:00:42' "$R/daemon.log"
 check $? "a link set to wake on the magic packet tells the estate how to wake this one"
 
+# The estate's named files (10.1027): a list's file in the named directory
+# subscribes this host to that name, and a list no longer naming it lets it go.
+setting() {
+	timeout 8 python3 -I -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(6); s.connect(sys.argv[1])
+s.sendall(("get setting host " + sys.argv[2] + "\n").encode()); out = b""
+while not out.endswith(b"\n"):
+    b = s.recv(4096)
+    if not b: break
+    out += b
+print(out.decode(errors="replace").strip())' "$R/run/fuzznet.sock" "$1" 2>&1
+}
+printf 'host_list "ads" {\n\tfile = ["/var/lib/netcfgd/named/ads"]\n}\n' > "$R/conf/conf.d/named.conf"
+n=0
+until setting named/ads | grep -q '/var/lib/netcfgd/named/ads' || [ $n -gt 40 ]; do sleep 0.5; n=$((n + 1)); done
+setting named/ads | grep -q '/var/lib/netcfgd/named/ads'
+check $? "a host list's file in the named directory subscribes this host to it"
+rm -f "$R/conf/conf.d/named.conf"
+n=0
+while ! setting named/ads | grep -q 'absent' && [ $n -le 40 ]; do sleep 0.5; n=$((n + 1)); done
+setting named/ads | grep -q 'absent'
+check $? "  and once no list names it, it is let go ($(setting named/ads | cut -c1-30))"
+
 # The estate's alarms (10.1024): a configuration that does not compile is
 # raised as `netcfgd.config` in fuzznet's own list, and cleared once mended.
 alarms() {

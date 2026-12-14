@@ -1623,6 +1623,16 @@
 #firewall { input { policy = "accept"
 #	drop "feed" { from = "@host_list:feed" } } }
 
+# A file in /var/lib/netcfgd/named/ is the estate's named file of that name
+# (10.1027): netcfgd subscribes this host to it in fuzznet, which lands each
+# version there as the member allowed to publish it sends one
+# (`fuzznet named-add --name ads --file ...` on that machine), and lets it go
+# once no list names it. A host list's or a block list's alike.
+
+#host_list "ads" {
+#	file = ["/var/lib/netcfgd/named/ads"]
+#}
+
 # A list, or a list it names, can also hold an OUI prefix -- the
 # manufacturer's three octets and a star. hostapd itself holds only exact
 # addresses (it drops a mask without saying so), so netcfgd expands it. On a
