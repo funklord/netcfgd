@@ -6,6 +6,11 @@
 #include "add_network_dialog.h"
 #include "ncfg_connection.h"
 
+/* C, and its headers carry no guards of their own (main_window.cpp). */
+extern "C" {
+#include "ncfg_fuzznet.h"
+}
+
 #include <QAction>
 #include <QIcon>
 #include <QActionGroup>
@@ -136,12 +141,72 @@ ncfg_tray::ncfg_tray(ncfg_connection *connection, QObject *parent)
 	refresh();
 }
 
+QStringList ncfg_tray::alarm_notices(const QByteArray &answer, QSet<QString> *known, bool first)
+{
+	QStringList             said;
+	const QList<QByteArray> words = answer.simplified().split(' ');
+
+	if (words.size() < 4 || words[0] != "ok") {
+		return said;
+	}
+	for (int at = 4; at < words.size(); at++) {
+		const QList<QByteArray> field = words[at].split(',');
+
+		if (field.size() != 6 || field[0].size() != 16 || field[4] != "0" ||
+		    (field[2] != "error" && field[2] != "critical")) {
+			continue;
+		}
+		/* Its raising, by when: raised again, it is news again. */
+		const QString key = QString::fromLatin1(field[0] + ',' + field[1] + ',' + field[3]);
+		if (known->contains(key)) {
+			continue;
+		}
+		known->insert(key);
+		if (!first) {
+			char      text[512];
+			const long n = ncfg_fuzznet_unescape(field[5].constData(), (size_t)field[5].size(),
+			                                     text, sizeof(text) - 1u);
+
+			text[n > 0 ? n : 0] = '\0';
+			said << QStringLiteral("%1: %2 %3: %4")
+			            .arg(QString::fromLatin1(field[0]), QString::fromLatin1(field[2]),
+			                 QString::fromLatin1(field[1]), QString::fromUtf8(text));
+		}
+	}
+	return said;
+}
+
 void ncfg_tray::refresh()
 {
 	/* **Its own connection, so it reopens its own** (10.699): the window's
 	 * refresh reopens the window's, which may be another node's, and the
 	 * tray is always this machine's. */
 	connection->reopen_if_broken();
+
+#ifndef Q_OS_ANDROID
+	/* **What has gone wrong on the estate's machines** (10.1028), through
+	 * root's node beside this machine's socket, at most every 30 s: an alarm
+	 * nobody is shown is one nobody acts on. */
+	if (!alarms_last.isValid() || alarms_last.secsTo(QDateTime::currentDateTime()) >= 30) {
+		const QByteArray where = connection->where().toUtf8();
+		char             run[512];
+		char             answer[4096];
+		char             err[256];
+
+		alarms_last = QDateTime::currentDateTime();
+		if (connection->node().isEmpty() &&
+		    ncfg_fuzznet_run_dir_of(where.constData(), run, sizeof(run)) &&
+		    ncfg_fuzznet_root_call(run, "alarms", "list 0", answer, sizeof(answer), err,
+		                           sizeof(err))) {
+			for (const QString &notice :
+			     alarm_notices(QByteArray(answer), &alarms_known, !alarms_looked)) {
+				icon->showMessage(QStringLiteral("netcfgd"), notice, QSystemTrayIcon::Warning,
+				                  8000);
+			}
+			alarms_looked = true;
+		}
+	}
+#endif
 
 	/* Before the link check, and unconditionally: a daemon that refuses
 	 * `links` refuses `profiles` too, and the submenu then carries the same

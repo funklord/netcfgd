@@ -58,7 +58,9 @@
 #include <QDateTime>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 
 #include <QIcon>
 
@@ -159,6 +161,14 @@ public:
 	static QList<ncfg_tray_choice> choices(const QList<ncfg_access_point_row> &scanned,
 	                                       const QString &current);
 	static QList<ncfg_tray_new_choice> new_choices(const QList<ncfg_access_point_row> &scanned);
+	/* What to say of the estate's alarms (project.md 10.1028), from root's
+	 * `alarms list` answer: one notice for each `error` or `critical` alarm
+	 * not seen, raised since this tray last looked -- by its machine, its
+	 * subject and its sentence. `known` holds what was looked at before, a
+	 * raise again being new; on the first look nothing is said, which is
+	 * where things stand rather than news. Public for the reason the others
+	 * are. */
+	static QStringList alarm_notices(const QByteArray &answer, QSet<QString> *known, bool first);
 
 	void refresh();
 
@@ -192,6 +202,10 @@ private:
 	ncfg_tray(ncfg_connection *connection, QObject *parent);
 
 	ncfg_connection *connection;
+	/* The estate's alarms already looked at, and when last (10.1028). */
+	QSet<QString>    alarms_known;
+	bool             alarms_looked = false;
+	QDateTime        alarms_last;
 	QSystemTrayIcon *icon;
 	QMenu           *menu;
 	QAction         *state_action;

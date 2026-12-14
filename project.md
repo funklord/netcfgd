@@ -7036,6 +7036,25 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1028 The tray says when something on the estate goes wrong {#tray-alarms}
+
+Status:  settled 2026-12-14
+Decides: tray-alarms
+
+An alarm nobody is shown is one nobody acts on, and the fleet view's column
+(10.1026) is read only by somebody already looking. fuzznet gives its hosts a
+notice for the same reason (its sec 1817, `fzn_alarms_notice`). The tray now
+asks root's `alarms` procedure at most every 30 seconds and says, once, each
+`error` or `critical` alarm not seen and raised since it last looked: "HOST:
+critical raidcfgd.array: RAID 6 degraded". Never on its first look, which is
+where things stand rather than news -- the rule its connectivity notices
+already follow; never a warning, which drift and a dead probe raise on a
+laptop between networks more often than anybody wants a bubble; and an alarm
+raised again is new again, being known by when it was raised.
+
+Measured: `gui/tests/tray_choices.cpp` (the first look silent; a new unseen
+critical said in its own words and nothing else; the same not said twice).
+
 ## 10.1027 A list's file can be the estate's named file {#named-list-files}
 
 Status:  settled 2026-12-14

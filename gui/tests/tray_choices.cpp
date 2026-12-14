@@ -212,5 +212,24 @@ int main(int argc, char **argv)
 	check(status.summary().contains(QStringLiteral("gave up on Office")),
 	    "and one that has names the network");
 
+	/* The estate's alarms (10.1028): nothing on the first look; then an
+	 * unseen error raised since, once; a warning, a seen one, never. */
+	{
+		QSet<QString>    known;
+		const QByteArray first = "ok 0 1 0 aaaaaaaaaaaaaaaa,netcfgd.config,error,100,0,old";
+		const QByteArray later = "ok 0 4 0 aaaaaaaaaaaaaaaa,netcfgd.config,error,100,0,old "
+		                         "bbbbbbbbbbbbbbbb,raidcfgd.array,critical,200,0,RAID%206%20degraded "
+		                         "cccccccccccccccc,netcfgd.drift,warning,300,0,drift "
+		                         "dddddddddddddddd,netcfgd.config,error,400,1,seen";
+
+		check(ncfg_tray::alarm_notices(first, &known, true).isEmpty(),
+		      "the first look at the alarms says nothing");
+		const QStringList said = ncfg_tray::alarm_notices(later, &known, false);
+		check(said == QStringList { QStringLiteral(
+		                  "bbbbbbbbbbbbbbbb: critical raidcfgd.array: RAID 6 degraded") },
+		      "  then a new unseen critical is said, in its own words, and nothing else");
+		check(ncfg_tray::alarm_notices(later, &known, false).isEmpty(), "  and only once");
+	}
+
 	return failures ? 1 : 0;
 }
