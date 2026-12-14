@@ -7038,7 +7038,7 @@ the first failure will hide for as long as nobody runs it to the end.
 
 ## 10.1031 0.82 onto ml350g6-01 and acemagic-s1 {#next-machine}
 
-Status:  open
+Status:  settled 2026-12-14
 Decides: next-machine
 
 The holder, 2026-12-14: "install it on another host too", and then "You can
@@ -7056,11 +7056,16 @@ procedures' permits written, `ncfg alarms` answering as funk.
 
 **acemagic-s1, 0.80-003 to 0.82**, the same two packages, the same plan from
 emerge and apt, run detached as root with a guard that would have run `back`
-had the gateway stopped answering for a minute. Afterwards s1 answered ping
-and timed out every TCP connection, ssh and fuzznet included, from a ml350
-that reaches other machines normally: something on s1 drops them, a
-firewall the most likely. Under investigation at s1's console; open until
-s1 is reachable and the cause is known.
+had the gateway stopped answering for a minute. The upgrade went through
+(`emerge` 0, 0.82 running, the guard never went back). What followed was the
+session's own doing: s1's firewall drops new ssh connections past 8 in 15
+minutes (`ssh-guard`, `over = "8/15m"`), and a watch probing port 22 every few
+seconds kept it tripped -- ping is accepted, so ping went on answering, which
+read like a fault the upgrade made. **Reach a guarded machine over one
+multiplexed connection** (`ssh -o ControlMaster`), and never poll its ssh port.
+fuzznet's UDP 48090 is not in s1's rules, so s1 is no estate member yet. Read after 15 quiet minutes over one connection: 0.82 and its window,
+eth0 10.0.0.36 and the default route by DHCP as before, names resolving,
+`ncfg plan` nothing to do, `dpkg --audit` silent, roc-recv still running.
 
 ## 10.1030 A fight over resolv.conf that netcfgd cannot win is an alarm {#resolv-alarm}
 
