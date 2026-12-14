@@ -33,7 +33,9 @@
 #ifndef NCFG_ACCESS_VIEW_H
 #define NCFG_ACCESS_VIEW_H
 
+#include <QList>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 class QComboBox;
@@ -91,6 +93,13 @@ private:
 	 * `live` is only ever true because a helper reported uid 0. It is not a
 	 * mode the client may put itself into. */
 	void set_administrator_mode(bool live);
+	/* On another host (project.md 10.1025): the grants open for editing, sent
+	 * there by `ncfg control user ... --at HOST`, which that host judges. No
+	 * helper and no red frame, since nothing here becomes root; the three
+	 * tiers stay shut, since nothing sets them from another host. */
+	void set_remote_editing(bool live);
+	/* The next `ncfg` of a remote Apply, until none is left. */
+	void send_next_grant();
 
 	void load_policy();
 	/* One row of the grants table (0347). */
@@ -121,6 +130,10 @@ private:
 	 * that exists rather than about a bool this class set. */
 	QProcess        *helper = nullptr;
 	bool             administrator = false;
+	/* Editing another host's grants, and what is left to send of an Apply. */
+	bool             remote_editing = false;
+	QList<QStringList> grants_to_send;
+	QStringList      grants_refused;
 };
 
 #endif /* NCFG_ACCESS_VIEW_H */

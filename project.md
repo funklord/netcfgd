@@ -7088,6 +7088,16 @@ host asked, for which user it says. A caller on HOST itself is refused: there,
 root writes a grant with `ncfg control user`, and only uid 0 does (0347).
 Root's node grants `local/permit-at/grant` to admins with `estate` alone.
 
+**The window's access view on another host** sends its grants the same way.
+It had read that host's policy and, in Administrator Mode, written it through
+a root helper on *this* machine -- another host's tiers and grants applied
+here, under a red frame that was true about the helper and false about the
+machine. On another host it now starts no helper, keeps the three tiers shut
+(nothing sets them from elsewhere), and Apply runs `ncfg control user ...
+--at HOST` for each grant, `default` for one removed
+(`gui/tests/access_remote.cpp`; a sabotage dropping the guard ran the
+elevator and failed four checks).
+
 *Rejected:* carrying the grant as a `config_put` of the file that holds the
 `global` block, with the content gate letting a remote admin write grants.
 The file carries its other privileged productions too -- a hook's body could

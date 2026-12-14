@@ -207,6 +207,7 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	}
 	grant_user->setCurrentText(QString());
 	grant_add = new QPushButton(QStringLiteral("Add &User"), frame);
+	grant_add->setObjectName(QStringLiteral("access_user_add"));
 	grant_remove = new QPushButton(QStringLiteral("&Remove User"), frame);
 	auto *grant_buttons = new QHBoxLayout();
 	grant_buttons->addWidget(grant_user, 1);
@@ -228,6 +229,7 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	unlock_button = new QPushButton(QStringLiteral("&Administrator Mode..."), this);
 	leave_button = new QPushButton(QStringLiteral("&Leave Administrator Mode"), this);
 	apply_button = new QPushButton(QStringLiteral("Apply"), this);
+	apply_button->setObjectName(QStringLiteral("access_apply"));
 	apply_button->setEnabled(false);
 	buttons->addWidget(unlock_button);
 	buttons->addWidget(leave_button);
@@ -236,7 +238,14 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	layout->addStretch();
 
 	connect(unlock_button, &QPushButton::clicked, this, &ncfg_access_view::unlock);
-	connect(leave_button, &QPushButton::clicked, this, &ncfg_access_view::stop_helper);
+	connect(leave_button, &QPushButton::clicked, this, [this]() {
+		if (remote_editing) {
+			set_remote_editing(false);
+			note->clear();
+		} else {
+			stop_helper();
+		}
+	});
 	connect(apply_button, &QPushButton::clicked, this, &ncfg_access_view::apply);
 
 	set_administrator_mode(false);
@@ -468,9 +477,33 @@ void ncfg_access_view::refresh()
 	emit reported(note->text());
 }
 
+void ncfg_access_view::set_remote_editing(bool live)
+{
+	remote_editing = live;
+	grants->setEnabled(live);
+	grant_user->setEnabled(live);
+	grant_add->setEnabled(live);
+	grant_remove->setEnabled(live);
+	apply_button->setEnabled(live);
+	unlock_button->setEnabled(!live);
+	leave_button->setEnabled(live);
+}
+
 void ncfg_access_view::unlock()
 {
-	if (helper) {
+	if (helper || remote_editing) {
+		return;
+	}
+	/* **Another host's policy is not this machine's to write.** The editors
+	 * hold what that host said; a helper here would write it into this
+	 * machine's configuration. Its grants are set there instead (10.1025). */
+	if (!connection->node().isEmpty()) {
+		set_remote_editing(true);
+		note->setText(QStringLiteral(
+		    "Editing the grants of host %1. Each is sent there, and that host "
+		    "takes it only from a host its `remote` block gives admin; through "
+		    "this machine, only an admin whose grant reaches the estate may send "
+		    "it. Its three tiers are set on that machine.").arg(connection->node().left(16)));
 		return;
 	}
 
@@ -568,8 +601,74 @@ void ncfg_access_view::helper_finished()
 	}
 }
 
+void ncfg_access_view::send_next_grant()
+{
+	if (grants_to_send.isEmpty()) {
+		note->setText(grants_refused.isEmpty()
+		              ? QStringLiteral("sent to host %1; it applies them when it next reads "
+		                               "its configuration.").arg(connection->node().left(16))
+		              : grants_refused.join(QLatin1Char('\n')));
+		apply_button->setEnabled(remote_editing);
+		emit changed();
+		return;
+	}
+	const QStringList arguments = grants_to_send.takeFirst();
+	auto             *process = new QProcess(this);
+
+	connect(process, &QProcess::finished, this,
+	        [this, process, arguments](int code, QProcess::ExitStatus how) {
+		const QString said = QString::fromUtf8(process->readAllStandardError()).trimmed();
+
+		process->deleteLater();
+		if (how != QProcess::NormalExit || code != 0) {
+			grants_refused << QStringLiteral("%1: %2").arg(arguments.value(2),
+			                                               said.isEmpty() ? QStringLiteral("refused") : said);
+		}
+		send_next_grant();
+	});
+	connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError what) {
+		if (what == QProcess::FailedToStart) {
+			process->deleteLater();
+			grants_to_send.clear();
+			grants_refused << QStringLiteral("`ncfg` could not be run");
+			send_next_grant();
+		}
+	});
+	process->start(QStringLiteral("ncfg"), arguments);
+}
+
 void ncfg_access_view::apply()
 {
+	if (remote_editing) {
+		const QString host = connection->node();
+		QStringList   kept;
+
+		grants_to_send.clear();
+		grants_refused.clear();
+		for (int row = 0; row < grants->rowCount(); row++) {
+			const QString user = grants->item(row, 0)->text();
+			const auto   *choice = qobject_cast<QComboBox *>(grants->cellWidget(row, 1));
+			QStringList   arguments { QStringLiteral("control"), QStringLiteral("user"), user,
+				choice ? choice->currentText() : QStringLiteral("laptop") };
+
+			if (grants->item(row, 2)->checkState() == Qt::Checked) {
+				arguments << QStringLiteral("estate");
+			}
+			grants_to_send << (arguments << QStringLiteral("--at") << host);
+			kept << user;
+		}
+		for (const QString &user : loaded_grants) {
+			if (!kept.contains(user)) {
+				grants_to_send << QStringList { QStringLiteral("control"), QStringLiteral("user"),
+					user, QStringLiteral("default"), QStringLiteral("--at"), host };
+			}
+		}
+		loaded_grants = kept;
+		apply_button->setEnabled(false);
+		note->setText(QStringLiteral("sending..."));
+		send_next_grant();
+		return;
+	}
 	if (!helper || !administrator) {
 		return;
 	}
