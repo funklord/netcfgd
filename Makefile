@@ -2953,6 +2953,22 @@ hull-storage-ring:
 # Autonegotiation, speed and duplex on a real driver (10.877): virtio-net in a
 # vm, on a bare segment's NIC so the machine's own network is not touched,
 # read back through sysfs rather than through netcfgd's own netlink reading.
+# A bond made where the bonding module is not loaded yet, as at boot (10.1039):
+# the module's own bond0 meets netcfgd's create, and netcfgd takes it on.
+hull-bond-boot:
+	@$(MAKE) --no-print-directory -C c
+	@$(call hull_says,netcfgd/hwsim)
+	@$(call hull_image,hwsim)
+	@rm -f tests/hull/bond-boot/verdict/bond-boot
+	@$(call hull_verdict,tests/hull/bond-boot/verdict)
+	@timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f tests/hull/bond-boot/hull.conf || true
+	@if [ ! -f tests/hull/bond-boot/verdict/bond-boot ]; then \
+		echo "bond-boot: the payload left no verdict, so it never ran"; \
+		exit 1; \
+	fi; \
+	sed 's/^/bond-boot: /' tests/hull/bond-boot/verdict/bond-boot; \
+	grep -q '^VERDICT ok' tests/hull/bond-boot/verdict/bond-boot
+
 hull-link-modes:
 	@$(MAKE) --no-print-directory -C c
 	@$(call hull_says,netcfgd/hwsim)
@@ -3514,7 +3530,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-rescue hull-takeover hull-takeover-openrc hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

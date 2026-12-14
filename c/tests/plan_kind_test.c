@@ -546,6 +546,23 @@ static void a_bond_primary_is_set_once_the_member_is_in(void)
 	check(plan && !planfix_for_field(plan, "link.set_bond", "bond.primary"),
 	    "  and one that already has it is left alone");
 	planfix_release(plan, document, observed);
+
+	/* funklapthai's: a bond running round-robin refuses a primary, and asking
+	 * every pass logged the refusal every five seconds. The mode warning is
+	 * what to act on. */
+	plan = planfix_plan(
+	    "{\"name\":\"bond0\",\"kind\":{\"kind\":\"bond\",\"members\":[\"eth0\",\"wlan0\"],"
+	    "\"mode\":\"active-backup\",\"primary\":\"eth0\"}},"
+	    "{\"name\":\"eth0\",\"kind\":{\"kind\":\"physical\"},\"master\":\"bond0\"}",
+	    "", "", "",
+	    "\"links\":[" PLANFIX_LINK("bond0",
+	    ",\"kind\":\"bond\",\"bond\":{\"mode\":\"balance-rr\"}") ","
+	    PLANFIX_LINK("eth0", ",\"master\":\"bond0\"") "]",
+	    &document, &observed);
+	check(plan && !planfix_for_field(plan, "link.set_bond", "bond.primary") &&
+	    planfix_warned(plan, "will not change it while the bond has members"),
+	    "  and a bond running a mode with no primary is told, not asked for one");
+	planfix_release(plan, document, observed);
 }
 
 /* A mode netcfgd has no word for is somebody else's choice, expressed in

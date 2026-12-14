@@ -190,6 +190,20 @@ static void push_kind(ncfg_builder_t *builder, const char *name, int op_kind,
  * A bond
  * ------------------------------------------------------------------------ */
 
+/*
+ * Whether the bond as it runs has a member in use, and so a primary.
+ *
+ * **Asked of the kernel's mode, not the document's.** A bond running in
+ * another mode refuses `primary` outright, and the correction was planned
+ * again every pass: funklapthai logged the refusal every five seconds while
+ * its bond ran round-robin. The mode warning above is what to act on there.
+ */
+static int running_has_primary(const ncfg_observed_bond_t *running)
+{
+	return running->mode && (strcmp(running->mode, "active-backup") == 0 ||
+	    strcmp(running->mode, "balance-tlb") == 0 || strcmp(running->mode, "balance-alb") == 0);
+}
+
 /* Whether the kernel holds `member` enslaved to `bond`. */
 static int member_of(const ncfg_builder_t *builder, const char *member, const char *bond)
 {
@@ -268,7 +282,7 @@ void ncfg_plan_bond(ncfg_builder_t *builder, const ncfg_device_t *device)
 		difference.desired = rendered(builder->plan, device->kind.bond.miimon, "ms");
 		difference.observed = rendered(builder->plan, running->miimon, "ms");
 	} else if (device->kind.bond.primary && member_of(builder, device->kind.bond.primary,
-	               device->name) &&
+	               device->name) && running_has_primary(running) &&
 	    (!running->primary || strcmp(running->primary, device->kind.bond.primary) != 0)) {
 		/*
 		 * **Only once the member is in.** The kernel reports a primary only

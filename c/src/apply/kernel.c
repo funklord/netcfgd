@@ -38,6 +38,7 @@
 #include "ncfg/value.h"
 #include "ncfg/wire.h"
 
+#include <errno.h>
 #include <net/if.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -317,6 +318,61 @@ static int wireless_link(const char *name)
 	return wrote > 0 && (size_t)wrote < sizeof(path) && access(path, F_OK) == 0;
 }
 
+/*
+ * A bond the kernel made under this create (10.1039).
+ *
+ * **Asking for a bond loads the bonding module, and the module makes a bond
+ * of its own**: `max_bonds` defaults to 1, so `bond0` appears, round-robin,
+ * inside the very request that asked for `bond0` -- which then fails EEXIST.
+ * On funklapthai the plan went on to enslave the cable and the radio into it,
+ * and a round-robin bond took the place of the active-backup one asked for,
+ * refusing `primary` every five seconds after. So the name is adopted: its
+ * mode and settings are set as the create would have set them. **Only while
+ * it has no members**, which the kernel enforces for a mode -- a bond that
+ * already has some is somebody's, and the refusal stands.
+ */
+static int adopt_bond(ncfg_kernel_t *kernel, const ncfg_op_t *op, char *err, size_t err_size)
+{
+	const char   *name = op->u.link_create.name;
+	ncfg_buf_t    message;
+	ncfg_optint_t primary = { 0, 0 };
+	char          refused[NCFG_ERROR_MAX];
+	char          doing[NCFG_ERROR_MAX];
+	uint32_t      index;
+	uint32_t      seq;
+	int           built;
+
+	(void)snprintf(refused, sizeof(refused), "%s", err);
+	index = resolve_index(NULL, name, err, err_size);
+	if (index == 0) {
+		return 0;
+	}
+	if (op->u.link_create.kind->bond.primary) {
+		char     quiet[NCFG_ERROR_MAX];
+		uint32_t found = resolve_index(NULL, op->u.link_create.kind->bond.primary, quiet,
+		    sizeof(quiet));
+
+		primary.has = found != 0;
+		primary.value = (int64_t)found;
+	}
+	seq = ncfg_netlink_take_seq(&kernel->socket);
+	ncfg_buf_init(&message, 0);
+	built = ncfg_kernel_build_bond(&message, seq, index, name, op->u.link_create.kind, 1, primary,
+	    err, err_size);
+	(void)snprintf(doing, sizeof(doing), "take on the %s the bonding module made", name);
+	built = built && send_built(kernel, &message, seq, NCFG_OP_LINK_SET_BOND, doing, err,
+	    err_size);
+	ncfg_buf_free(&message);
+	if (!built) {
+		ncfg_error_set(err, err_size, "%s; and it could not be taken on as netcfgd's, so it "
+		    "is somebody else's", refused);
+		return 0;
+	}
+	ncfg_log_aboutf("apply", name, NCFG_LOG_INFO, "%s was already there, as the bonding "
+	    "module makes one when it loads; taken on and set as configured", name);
+	return 1;
+}
+
 static int create_link(ncfg_kernel_t *kernel, const ncfg_op_t *op, char *err, size_t err_size)
 {
 	ncfg_ops_newlink_t link;
@@ -358,7 +414,17 @@ static int create_link(ncfg_kernel_t *kernel, const ncfg_op_t *op, char *err, si
 	seq = ncfg_netlink_take_seq(&kernel->socket);
 	ncfg_buf_init(&message, 0);
 	built = ncfg_ops_create_link(&message, seq, op->u.link_create.name, &link, err, err_size);
-	if (built) {
+	if (built && link.kind == NCFG_OPS_LINK_BOND) {
+		char doing[NCFG_ERROR_MAX];
+		int  code = 0;
+
+		(void)snprintf(doing, sizeof(doing), "create %s", op->u.link_create.name);
+		built = ncfg_kernel_send_reporting(&kernel->socket, &message, seq, &code, doing, err,
+		    err_size);
+		if (!built && code == EEXIST) {
+			built = adopt_bond(kernel, op, err, err_size);
+		}
+	} else if (built) {
 		char doing[NCFG_ERROR_MAX];
 
 		(void)snprintf(doing, sizeof(doing), "create %s", op->u.link_create.name);

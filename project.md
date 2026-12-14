@@ -7074,6 +7074,31 @@ point must be on one LAN. The example says all three. Not added:
 wants) and `fail_over_mac` (for a driver that refuses the MAC) -- each waits
 for a machine that needs it.
 
+**On funklapthai (2026-12-15) the radio took the cable's MAC and joined at
+once**, the bond took the cable's lease (10.0.0.105) over the wifi, and the
+first two of the three unknowns above are answered for an Intel 6205. Two
+faults showed first, both fixed with `make hull-bond-boot`:
+
+* **The bonding module makes a bond of its own.** Asking for a bond loads the
+  module, and `max_bonds` defaults to 1, so a round-robin `bond0` appeared
+  inside the very request that asked for `bond0`, which failed EEXIST; the plan
+  then enslaved the cable and the radio into it. netcfgd now takes an empty
+  bond its own create collided with on as its own and sets the mode and the
+  rest (`adopt_bond`, `apply/kernel.c`); one that already has members stays
+  somebody else's. A namespace cannot show it -- the module makes its bond in
+  the initial namespace, once, when it loads -- so the rig is a fresh VM, and
+  with the adoption taken out it reproduces funklapthai's round-robin bond.
+* **`primary` was asked of a bond running a mode without one**, every pass:
+  the kernel logged the refusal every five seconds. The correction is now
+  planned only where the running mode has a member in use; the mode warning
+  is the thing to act on otherwise.
+
+And one fault of the session's own, recorded so it is not repeated: **a
+configuration write on a machine whose daemon reconciles is an apply**, with no
+confirm window. Taking the radio's own DHCP away ahead of the bond took the
+laptop off the network until the next write brought the bond up; the order
+that keeps a way in is the bond first, then the members.
+
 ## 10.1038 A laptop's `uplink` group, written for it, and never for a router {#laptop-uplink}
 
 Status:  settled 2026-12-14
