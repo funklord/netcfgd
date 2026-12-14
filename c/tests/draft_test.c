@@ -86,7 +86,7 @@ static int has(const char *text, const char *what)
 static const char ml350[] =
     "{\"links\":["
     LINK("lo", "") ","
-    LINK("eth0", ",\"mac\":\"1c:c1:de:f0:5e:4a\"") ","
+    LINK("eth0", ",\"mac\":\"1c:c1:de:f0:5e:4a\",\"wol\":32,\"wol_supported\":63") ","
     LINK("eth1", ",\"mac\":\"1c:c1:de:f0:5e:4b\"") ","
     "{\"name\":\"eth2\",\"index\":4,\"up\":true,\"carrier\":false,\"mtu\":9000,"
     "\"mac\":\"50:6b:4b:4f:6a:d1\",\"master\":\"br-storage\",\"autoneg\":true,"
@@ -116,7 +116,7 @@ static const char ml350[] =
 static void test_stored(const ncfg_draft_t *said)
 {
 	static const char *const names[] = { "50-dns", "device-br-storage", "interface-br-storage",
-		"interface-eth0", "device-eth2", "device-eth3" };
+		"device-eth0", "interface-eth0", "device-eth2", "device-eth3" };
 	char                  dir[] = "/tmp/netcfgd-c-draft-XXXXXX";
 	char                  path[200];
 	char                  err[NCFG_ERROR_MAX] = "";
@@ -188,6 +188,10 @@ static void test_ml350(void)
 	check(has(text, "# bond0: no address and nothing in it") && !has(text, "device bond0"),
 	    "the bond the kernel makes by itself is not written down");
 	check(has(text, "# eth1: no address"), "a port with nothing on it is named");
+	check(has(text, "device eth0 {\n\t# It wakes by these, and its estate may wake it so.\n"
+	    "\tethtool {\n\t\twol = \"g\"\n\t}\n}"),
+	    "Wake-on-LAN that is on is written down, so the estate may wake the machine");
+	check(!has(text, "device eth1 {"), "  and a port with it off gets no block for it");
 	document = text ? compiled(text) : NULL;
 	check(document != NULL, "and it compiles");
 	ncfg_document_free(document);

@@ -475,11 +475,37 @@ static void write_device(const ncfg_observed_t *observed, const ncfg_observed_li
 		ncfg_buf_addf(&body, "\tvlan {\n\t\tparent = \"%s\"\n\t\tid = %lld\n\t}\n",
 		    link->parent, (long long)link->vlan->id.value);
 	}
-	if (link->advertised_speed.has && link->advertised_speed.value > 0 && link->autoneg.has &&
-	    link->autoneg.value && link->speed_restricted) {
-		ncfg_buf_addf(&body, "\t# It offers this speed alone, of those it has.\n"
-		    "\tethtool {\n\t\tautoneg = \"on\"\n\t\tspeed = %lld\n\t}\n",
-		    (long long)link->advertised_speed.value);
+	{
+		const int speed = link->advertised_speed.has && link->advertised_speed.value > 0 &&
+		    link->autoneg.has && link->autoneg.value && link->speed_restricted;
+		/*
+		 * **Wake-on-LAN that is on is written down**, whoever turned it on --
+		 * a driver's default included -- because the configuration is where
+		 * the estate learns a machine can be woken (`host/wake`, 10.1022). A
+		 * box that is off between jobs and woken only by its magic packet
+		 * (dl180g6-03) would otherwise join as one nobody can wake.
+		 */
+		const int wol = link->wol.has && link->wol.value > 0;
+		char      letters[16];
+
+		if (speed) {
+			ncfg_buf_addf(&body, "\t# It offers this speed alone, of those it has.\n");
+		}
+		if (wol) {
+			ncfg_wol_text((uint32_t)link->wol.value, letters, sizeof(letters));
+			ncfg_buf_addf(&body, "\t# It wakes by these, and its estate may wake it so.\n");
+		}
+		if (speed || wol) {
+			ncfg_buf_addf(&body, "\tethtool {\n");
+			if (speed) {
+				ncfg_buf_addf(&body, "\t\tautoneg = \"on\"\n\t\tspeed = %lld\n",
+				    (long long)link->advertised_speed.value);
+			}
+			if (wol) {
+				ncfg_buf_addf(&body, "\t\twol = \"%s\"\n", letters);
+			}
+			ncfg_buf_addf(&body, "\t}\n");
+		}
 	}
 	if (body.length > 0) {
 		ncfg_buf_addf(out, "device %s {\n%s}\n", link->name, ncfg_buf_text(&body));

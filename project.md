@@ -7036,6 +7036,30 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1032 The draft writes down Wake-on-LAN that is on {#draft-wol}
+
+Status:  settled 2026-12-14
+Decides: draft-wol
+
+The estate learns that a machine can be woken from its configuration alone:
+`host/wake` is written from the first device whose `ethtool { wol }` has `g`
+(10.1022). `ncfg draft`, which writes a first install's configuration, wrote no
+`wol`, so a machine taken over joined as one nobody could wake, even with its
+card armed. dl180g6-03 shows the cost: it is off between backups, the magic
+packet is the only way it comes up, and its `g` is the driver's default, which
+ifupdown never names.
+
+**What is on is written, whoever armed it**, the driver included: the draft
+says what the machine runs, as it does for an MTU or a forced speed, and here
+the setting is also what the estate needs. The cost is the one *a config file
+records choices* names: a driver default becomes a pinned value. It is taken
+because the takeover keeps the machine as it was, and a later change of default
+by a driver is one this machine's owner should hear about rather than lose
+waking to. Off is written as nothing, so a card that cannot wake gets no block.
+
+Measured: `draft_test` (eth0 with `g` gets `ethtool { wol = "g" }`, a port with
+it off gets no block, and the stored directory compiles).
+
 ## 10.1031 0.82 onto ml350g6-01 and acemagic-s1 {#next-machine}
 
 Status:  settled 2026-12-14
@@ -7086,8 +7110,9 @@ Open, the holder's: dl180g6-03, the backup box, into the estate (asked
 2026-12-14). It runs ifupdown, not netcfgd, so joining is a first install and a
 takeover; `ncfg draft` from 0.82 read its eth0 (DHCP), `br-storage` (10.1.0.3,
 STP, eth2 and eth3 at 9000 and 56 Gb/s) cleanly. Its Wake-on-LAN, the only way
-it is woken, is eth0's driver default (`g`), which netcfgd leaves alone, and a
-stopping netcfgd leaves its links up (0134); not yet tried on the box.
+it is woken, is eth0's driver default (`g`), which the draft now writes down
+(10.1032), and a stopping netcfgd leaves its links up (0134); not yet tried on
+the box.
 
 ## 10.1030 A fight over resolv.conf that netcfgd cannot win is an alarm {#resolv-alarm}
 
