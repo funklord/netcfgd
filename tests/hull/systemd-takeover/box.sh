@@ -57,6 +57,9 @@ say "     on $was"
 	done > /tmp/watch
 ) &
 watcher=$!
+# Docker's images ship a policy-rc.d refusing every start, which no real
+# machine has; netcfgd leaves one that is not its own alone (10.1033).
+rm -f /usr/sbin/policy-rc.d
 apt-get install -y --no-install-recommends /debs/*.deb "$v/netcfgd.deb" > "$v/$box-install.log" 2>&1
 sleep 5
 touch /tmp/watch-end
@@ -90,6 +93,22 @@ waitfor 'getent hosts example.net' 20
 check "install: names resolve" "$(getent hosts example.net | awk '{ print $1 }')" 192.0.2.1
 check "install: the old client's route is gone" \
 	"$(ip -4 route show default | grep -c 'default')" 1
+check "install: packages may not start what it replaced" \
+	"$(sed -n 2p /usr/sbin/policy-rc.d 2>/dev/null | grep -c '^# netcfgd:')" 1
+# The daemon's check each minute (10.1033) under systemd: a unit state it could
+# not clear would be stood down, alarmed and the clients rebound every minute.
+sleep 150
+check "install: two minutes on, nothing has come back" \
+	"$(journalctl -b --no-pager -u netcfgd 2>/dev/null | grep -c 'came back: ')" 0
+check "  and the check never failed" \
+	"$(journalctl -b --no-pager 2>/dev/null | grep -c 'netcfgd_select.sh reassert failed')" 0
+# The control: what replaced netcfgd's mask by hand is found within the minute.
+systemctl unmask "$manager" > /dev/null 2>&1
+waitfor "[ \"\$(systemctl is-enabled $manager 2>/dev/null)\" = masked ]" 90
+check "  a mask taken off by hand is put back by the daemon" "$(enabled "$manager")" masked
+sleep 15
+check "  and said" \
+	"$([ "$(journalctl -b --no-pager -u netcfgd 2>/dev/null | grep -c 'came back: ')" -gt 0 ] && echo said || echo silent)" said
 
 netcfgd_select.sh back > "$v/$box-back.log" 2>&1
 check "back: it answers 0" "$?" 0

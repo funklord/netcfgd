@@ -7117,8 +7117,11 @@ stood down by the daemon, eth0 keeping 10.0.0.11, and the router's probes of
 the LAN passing after it. The switch's own tests (`tests/live/select.sh`,
 `select_settle.sh`) and `alarms_test` (the background run, its deadline, the
 alarm, what an exit says of ownership, the rebind once a streak) hold the rest.
-Not tried: a real machine, systemd (the masks were the answer there before), and
-a cold boot after phase U.
+Since tried: real machines (10.1031: the ml350, s1, -03), a cold boot with the
+holds (`make hull-home`), and systemd (`make hull-systemd-takeover`, from
+NetworkManager and from networkd): two and a half minutes of the daemon's
+check after the takeover find nothing come back, and a mask taken off by hand
+is put back within the minute and said.
 
 **A record is not a rival.** Before the ml350's upgrade, `reassert --dry-run`
 there found OpenRC still calling ConnMan and ifupdown `started` -- records from
