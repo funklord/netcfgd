@@ -300,6 +300,105 @@ static int populate(ncfg_supplicant_client_t *client, const ncfg_supplicant_sett
 	return 1;
 }
 
+/*
+ * **What the radio cannot protect is not asked of it** (project.md 10.1037).
+ *
+ * Every WPA2 arm asks for protected management frames where the access point
+ * offers them (`ieee80211w=1`), and a radio whose driver has no BIP-CMAC --
+ * the Intel 6205 under iwldvm, funklapthai's, 2026-12-14 -- associates with
+ * one that does, cannot install the integrity group key, and is thrown off:
+ * "Failed to configure IGTK to the driver", then CONN_FAILED, over and over,
+ * where ifupdown's supplicant, asking nothing, joined at once.
+ *
+ * wpa_supplicant knows what its driver can do: `GET_CAPABILITY group_mgmt`
+ * lists the management ciphers (`AES-128-CMAC` is BIP-CMAC-128, the one PMF
+ * needs). Where it is missing the network is given without `ieee80211w`, and
+ * without the SAE and OWE modes, which require PMF; where nothing is left --
+ * WPA3 alone -- it is refused, saying why. Where the supplicant cannot say
+ * (older ones answer FAIL), the settings are given as rendered.
+ */
+static void drop_setting(ncfg_supplicant_settings_t *settings, size_t at)
+{
+	free(settings->items[at].variable);
+	free(settings->items[at].value);
+	memmove(&settings->items[at], &settings->items[at + 1u],
+	    (settings->count - at - 1u) * sizeof(settings->items[0]));
+	settings->count--;
+}
+
+static int fit_to_radio(ncfg_supplicant_client_t *client, ncfg_supplicant_settings_t *settings,
+    const char *network, char *err, size_t err_size)
+{
+	char   body[512];
+	char   ignored[NCFG_ERROR_MAX];
+	size_t at;
+
+	if (!ncfg_supplicant_ask(client, "GET_CAPABILITY group_mgmt", body, sizeof(body), ignored,
+	    sizeof(ignored)) || strstr(body, "AES-128-CMAC")) {
+		return 1;
+	}
+	for (at = 0; at < settings->count; at++) {
+		ncfg_supplicant_setting_t *one = &settings->items[at];
+
+		if (strcmp(one->variable, "ieee80211w") == 0 && one->value &&
+		    strcmp(one->value, "2") == 0) {
+			ncfg_error_set(err, err_size,
+			    "`%s` requires protected management frames (WPA3), and this radio's "
+			    "driver cannot do them -- it has no BIP-CMAC; a WPA2 network, or a driver "
+			    "option for software crypto (iwlwifi's swcrypto=1), would join", network);
+			return 0;
+		}
+	}
+	for (at = 0; at < settings->count; at++) {
+		ncfg_supplicant_setting_t *one = &settings->items[at];
+
+		if (strcmp(one->variable, "key_mgmt") == 0 && one->value) {
+			char  kept[256] = "";
+			char *copy = strdup(one->value);
+			char *word;
+			char *rest = NULL;
+
+			if (!copy) {
+				ncfg_error_set(err, err_size, "out of memory fitting a network to its radio");
+				return 0;
+			}
+			for (word = strtok_r(copy, " ", &rest); word; word = strtok_r(NULL, " ", &rest)) {
+				if (strstr(word, "SAE") || strcmp(word, "OWE") == 0) {
+					continue;
+				}
+				(void)snprintf(kept + strlen(kept), sizeof(kept) - strlen(kept), "%s%s",
+				    kept[0] ? " " : "", word);
+			}
+			free(copy);
+			if (!kept[0]) {
+				ncfg_error_set(err, err_size,
+				    "`%s` can be joined only with protected management frames, and this "
+				    "radio's driver cannot do them (no BIP-CMAC)", network);
+				return 0;
+			}
+			if (strcmp(kept, one->value) != 0) {
+				char *fitted = strdup(kept);
+
+				if (!fitted) {
+					ncfg_error_set(err, err_size,
+					    "out of memory fitting a network to its radio");
+					return 0;
+				}
+				free(one->value);
+				one->value = fitted;
+			}
+		}
+	}
+	for (at = 0; at < settings->count;) {
+		if (strcmp(settings->items[at].variable, "ieee80211w") == 0) {
+			drop_setting(settings, at);
+		} else {
+			at++;
+		}
+	}
+	return 1;
+}
+
 int ncfg_supplicant_add_network(ncfg_supplicant_client_t *client,
     const ncfg_wifi_network_t *network, int mac_policy, const ncfg_secret_resolver_t *resolver,
     uint32_t *id_out, char *err, size_t err_size)
@@ -348,6 +447,11 @@ int ncfg_supplicant_add_network(ncfg_supplicant_client_t *client,
 	 * leaves nothing behind in the supplicant. */
 	if (!ncfg_supplicant_settings(network, resolved, mac_policy, resolver, &settings, err,
 	    err_size)) {
+		return 0;
+	}
+	if (!fit_to_radio(client, &settings, network->id ? network->id : "this network", err,
+	    err_size)) {
+		ncfg_supplicant_settings_free(&settings);
 		return 0;
 	}
 	if (!populate(client, &settings, resolver, &id, err, err_size)) {

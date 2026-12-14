@@ -7036,6 +7036,52 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1037 funklapthai: no PMF without BIP, and a lease netcfgd already held {#laptop-wifi-pmf}
+
+Status:  settled 2026-12-14
+Decides: laptop-wifi-pmf
+
+`~/claude`'s session on funklapthai (an X220, Devuan 6, an Intel Centrino
+Advanced-N 6205 under iwlwifi/iwldvm) installed 0.84 on the holder's word
+("install netcfgd so we get wifi"), and the takeover went back after 30 s.
+Two faults, both netcfgd's.
+
+**PMF asked of a radio that cannot do it.** Every WPA2 arm sends
+`ieee80211w=1` (protected management frames where the access point offers
+them), and the transitional arm offers SAE, which requires them. The 6205's
+driver has no BIP-CMAC -- `iw phy` lists no `00-0f-ac:6` -- so against a
+PMF-capable access point it associated, could not install the integrity group
+key ("Failed to configure IGTK to the driver") and was thrown off, over and
+over; ifupdown's supplicant, asking nothing, joined at once. Now the network is
+fitted to the radio as it is handed over: wpa_supplicant's `GET_CAPABILITY
+group_mgmt` says which management ciphers its driver has, and where
+`AES-128-CMAC` is missing the network goes without `ieee80211w` and without the
+SAE and OWE modes; WPA3 alone is refused, saying why (and that a driver option
+for software crypto, iwlwifi's `swcrypto=1`, would give it). Where the
+supplicant cannot say, the settings go as rendered. Asking nl80211 for the
+phy's cipher suites was the alternative: a second reader of a fact the
+supplicant already holds, and it would have to be threaded through every
+caller of the renderer. `supplicant_client_test` holds it against the fake
+supplicant, which now answers `GET_CAPABILITY group_mgmt` as a radio with BIP
+or, once told `NO_BIP_NEXT`, without.
+
+**A lease netcfgd's own client already held read as no lease.** After `ncfg
+wifi add` netcfgd's daemon runs before the switch, and its dhcpcd had leased
+eth0 at 19:48:44; at the switch (19:49:04) the restarted daemon adopted that
+client, and `netcfgd_select.sh`'s wait looked for a default route new since the
+switch, or a lease reported since, saw neither, said "no lease on eth0 in
+30s" and went back. (Read in the laptop's syslog: the dhcpcd that "held" eth0
+was netcfgd's -- `back` stopped it as such.) Now the switch notes the devices
+netcfgd's client already holds -- its mark, its report and the client running,
+`dhcpcd: DEV [ip4]` -- counts them as settled, and takes away the default
+route the manager before left beside them (netcfgd's client's are `proto
+dhcp`). `tests/live/select_settle.sh` holds it, and failed with it set aside.
+
+The holder wants every other network manager off the laptop -- ifupdown,
+isc-dhcp-client, the dhcpcd service package, the wicd, NetworkManager and
+ConnMan leftovers -- once netcfgd holds its network; that is the laptop's
+operator's (`~/claude`), as 10.1033 has it.
+
 ## 10.1036 `ncfg pair` names legacy iptables that would drop a join {#pair-legacy-firewall}
 
 Status:  settled 2026-12-14

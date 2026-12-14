@@ -166,6 +166,9 @@ struct fake {
 	char               reject_first[64];
 	char               fail_scan[64];
 	char               fail_join[64];
+	/* The next `GET_CAPABILITY group_mgmt` answers as a radio whose driver
+	 * has no BIP-CMAC (10.1037): the Intel 6205 under iwldvm. */
+	int                no_bip_next;
 	unsigned long      canary_seen;
 	/* Written out as it changes rather than at the end, because the end may
 	 * be a signal: a count this process never got to record is a proof the
@@ -305,6 +308,25 @@ static inline void fake_handle(struct fake *state, char *command, const struct s
 		 * treated it as the outcome pass. */
 		state->disconnect_first = 1;
 		fake_reply(state, from, from_length, "OK\n", 3u);
+		return;
+	}
+	if (strcmp(command, "NO_BIP_NEXT") == 0) {
+		state->no_bip_next = 1;
+		fake_reply(state, from, from_length, "OK\n", 3u);
+		return;
+	}
+	if (strcmp(command, "GET_CAPABILITY group_mgmt") == 0) {
+		/* wpa_supplicant's own words for the management ciphers its driver
+		 * has; none of them is what a radio without BIP answers. */
+		static const char bip[] = "AES-128-CMAC BIP-GMAC-128 BIP-GMAC-256 BIP-CMAC-256\n";
+		static const char none[] = "\n";
+
+		if (state->no_bip_next) {
+			state->no_bip_next = 0;
+			fake_reply(state, from, from_length, none, sizeof(none) - 1u);
+		} else {
+			fake_reply(state, from, from_length, bip, sizeof(bip) - 1u);
+		}
 		return;
 	}
 	if (starts_with(command, "FAIL_NEXT_JOIN ")) {

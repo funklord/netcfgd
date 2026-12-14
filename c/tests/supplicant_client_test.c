@@ -893,6 +893,39 @@ static void a_network_reaches_the_supplicant_in_order(const char *dir,
 	    strstr(heard, "\nENABLE_NETWORK 0\n") == NULL,
 	    "and left disabled, because `autoconnect = false` is not `join when in range`");
 	free(heard);
+
+	/* A radio with BIP is asked for PMF where the access point offers it,
+	 * and one without is not (10.1037): funklapthai's Intel 6205 could not
+	 * install the integrity key and was thrown off, over and over. */
+	fake_forget();
+	network.autoconnect = 1;
+	network.security.psk.proto = NCFG_PSK_PROTO_WPA2_WPA3;
+	check(ncfg_supplicant_add_network(client, &network, NCFG_MAC_POLICY_PERMANENT, resolver,
+	    &id, message, sizeof(message)), "a WPA2/WPA3 network to a radio that has BIP-CMAC");
+	heard = fake_heard();
+	check(strstr(heard, "ieee80211w 1") != NULL && strstr(heard, "WPA-PSK SAE FT-PSK FT-SAE"),
+	    "  asks for PMF where offered, and offers SAE beside WPA-PSK");
+	free(heard);
+	fake_forget();
+	check(ncfg_supplicant_command(client, "NO_BIP_NEXT", message, sizeof(message)) &&
+	    ncfg_supplicant_add_network(client, &network, NCFG_MAC_POLICY_PERMANENT, resolver,
+	    &id, message, sizeof(message)), "the same network to a radio without BIP-CMAC");
+	heard = fake_heard();
+	check(strstr(heard, "ieee80211w") == NULL, "  asks for no PMF");
+	check(strstr(heard, "key_mgmt WPA-PSK FT-PSK\n") != NULL,
+	    "  and offers no SAE, which requires it");
+	free(heard);
+	fake_forget();
+	network.security.psk.proto = NCFG_PSK_PROTO_WPA3;
+	message[0] = '\0';
+	check(ncfg_supplicant_command(client, "NO_BIP_NEXT", message, sizeof(message)) &&
+	    !ncfg_supplicant_add_network(client, &network, NCFG_MAC_POLICY_PERMANENT, resolver,
+	    &id, message, sizeof(message)) && strstr(kept(message), "BIP-CMAC") != NULL,
+	    "a WPA3 network to a radio without it is refused, saying why");
+	heard = fake_heard();
+	check(strstr(heard, "ADD_NETWORK") == NULL, "  and nothing is left in the supplicant");
+	free(heard);
+	network.security.psk.proto = NCFG_PSK_PROTO_WPA2;
 	ncfg_supplicant_client_free(client);
 }
 
