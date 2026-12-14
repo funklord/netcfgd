@@ -7132,6 +7132,13 @@ nothing is said to have come back; the reset after a real stand-down is the
 same. Phase U5 holds it: a planted record, the script wrapped to leave a mark
 if it runs, exit 0, the record gone, no mark.
 
+**On an upgrade the postinst runs `reassert` itself.** dpkg's path triggers do
+not fire for a package's own files: the ml350's and s1's upgrades to 0.83-002
+(2026-12-14) wrote the policy file and the udev holds only at the daemon's
+first-minute check. Measured on the ml350 before it: the old records cleared,
+`invoke-rc.d --query` answering 101 for connman, networking and dhcpcd and 104
+for ssh.
+
 The contention check still only reports a claim by a program the switch does not
 know: an operator's own daemons are common, and nothing here stands them down.
 
@@ -7228,6 +7235,19 @@ the ml350's code: `status --at` answers between -03 and the ml350 both ways,
 and from -03 to s1 once the root's list reached it (50 s). Its record of what
 was replaced names `wicd`, a package removed long ago whose script and links
 stayed; `back` would try to start it and fail, harmlessly.
+
+**All three on 0.83-002** the same day, on the holder's word: the ml350 and s1
+(netcfgd and netcfgd-gui from 0.82) and -03 (from 0.83-001), each by emerge with
+the plan `apt-get -s` gave, each keeping its address, route, names and, on the
+ml350, its NAS mount; `ncfg plan` nothing to do on each. -001 was not installed
+on the ml350 because of 10.1033's stale-record finding.
+
+**ConnMan and wicd go around 2026-12-21** (the holder: "they contain nothing a
+system requires and pose a risk"). Measured by simulation: on the ml350 a purge of
+connman takes cmst, its tray, and nothing else; on -03 wicd is only configuration
+left behind; s1 has neither. A week first, so that `back` can still return the
+ml350 to exactly what it ran while 0.83-002 sees -03's backup nights. The removal
+is an operator's act on those machines (`~/claude`, told), not netcfgd's (10.1033).
 
 **netcfgd did not know its own wake address after a restart.** fuzznet answers
 a setting percent-escaped, `lan%203c:4a:...`, and it was compared raw: -03's

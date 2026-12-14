@@ -102,7 +102,15 @@ waitfor "[ -f $v/today-nas ] && [ -f $v/today-backup ] && [ -f $v/today-ml350 ]"
 # watched through the switch and for five minutes after it, which at the
 # router's 2-minute lease is several renewals (continuity.sh).
 if [ "$box" = ml350 ]; then sh /payload/continuity.sh start; fi
+# Docker's base images ship a policy-rc.d refusing every start, which none of
+# these machines has; netcfgd leaves one that is not its own alone (10.1033).
+rm -f /usr/sbin/policy-rc.d
 apt-get install -y /debs/*.deb "$v/netcfgd.deb" > "$v/$box-install.log" 2>&1
+check "install: packages may not start what it replaced" \
+	"$(sed -n 2p /usr/sbin/policy-rc.d 2>/dev/null | grep -c '^# netcfgd:')" 1
+check "install: ifupdown's hotplug rule is held off" \
+	"$(head -n 1 /etc/udev/rules.d/*.rules 2>/dev/null | grep -c 'netcfgd: ifupdown hotplug')" \
+	"$(grep -lE 'ifupdown-hotplug|net\.agent|ifup@' /lib/udev/rules.d/*.rules /usr/lib/udev/rules.d/*.rules 2>/dev/null | xargs -n1 basename 2>/dev/null | sort -u | wc -l)"
 check "install: it says the network is its own now" \
 	"$(grep -c "netcfgd is now this machine's network daemon" "$v/$box-install.log")" 1
 check "install: the window may change what it wrote: a file of eth0's own" \

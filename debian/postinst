@@ -234,6 +234,11 @@ configure)
 		elif command -v invoke-rc.d >/dev/null 2>&1; then
 			invoke-rc.d netcfgd try-restart >/dev/null 2>&1 || true
 		fi
+		# **What this release keeps down, kept down now** (10.1033): dpkg's
+		# path triggers do not fire for this package's own files -- the
+		# ml350's and s1's upgrades to 0.83-002 waited for the daemon's
+		# first-minute check. Silent where netcfgd does not run the network.
+		/usr/sbin/netcfgd_select.sh reassert || true
 	fi
 	;;
 abort-upgrade | abort-remove | abort-deconfigure) ;;

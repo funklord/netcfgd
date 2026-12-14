@@ -128,8 +128,14 @@ for box in nas backup ml350; do
 	state='echo $(pgrep -x dhcpcd | sort -n) $(ip -4 -o addr show scope global | awk "{ print \$2, \$4 }" | sort) $(ip -4 route show default)'
 	was=$(on "$box" "$state")
 	ran=$(on "$box" 'pgrep -xo netcfgd')
+	# The postinst keeps down what this release keeps down (10.1033): its
+	# policy file, taken away here, is back as apt returns -- before the new
+	# daemon's first check, a minute after it starts.
+	on "$box" 'rm -f /usr/sbin/policy-rc.d'
 	on router "(ping -i 0.2 -w 60 $at > /tmp/upgrade-$box 2>&1 < /dev/null &); sleep 1"
 	T=100 on "$box" 'apt-get install -y /verdict/netcfgd-next.deb' > "$v/upgrade-$box.log" 2>&1
+	check "  its postinst keeps packages from starting what it replaced" \
+		"$(on "$box" 'sed -n 2p /usr/sbin/policy-rc.d 2>/dev/null | grep -c "^# netcfgd:"')" 1
 	check "$box is upgraded" "$(on "$box" "dpkg-query -W -f '\${Version}' netcfgd")" "$(cut -d- -f1 VERSION)-999"
 	check "  the new netcfgd runs, and one of it" \
 		"$(waits 30 eval '[ "$(on $box "pgrep -xc netcfgd")" = 1 ] && [ "$(on $box "pgrep -xo netcfgd")" != "$ran" ]')" yes
