@@ -7154,7 +7154,7 @@ waking to. Off is written as nothing, so a card that cannot wake gets no block.
 Measured: `draft_test` (eth0 with `g` gets `ethtool { wol = "g" }`, a port with
 it off gets no block, and the stored directory compiles).
 
-## 10.1031 0.82 onto ml350g6-01 and acemagic-s1 {#next-machine}
+## 10.1031 0.82 onto ml350g6-01 and acemagic-s1, 0.83 onto dl180g6-03, all one estate {#next-machine}
 
 Status:  settled 2026-12-14
 Decides: next-machine
@@ -7200,13 +7200,28 @@ against kernel rows held, and one written rule can be several rows. Both sides
 count written rules now, the installed side through the same fold that builds
 the inverse (`installed()`); `plan_setting_test` holds it (failed before).
 
-Open, the holder's: dl180g6-03, the backup box, into the estate (asked
-2026-12-14). It runs ifupdown, not netcfgd, so joining is a first install and a
-takeover; `ncfg draft` from 0.82 read its eth0 (DHCP), `br-storage` (10.1.0.3,
-STP, eth2 and eth3 at 9000 and 56 Gb/s) cleanly. Its Wake-on-LAN, the only way
-it is woken, is eth0's driver default (`g`), which the draft now writes down
-(10.1032), and a stopping netcfgd leaves its links up (0134); not yet tried on
-the box.
+**dl180g6-03 joined** the same day, on the holder's yes ("install it on -03
+and join it"), and only once 10.1033 was in: it is off between backups and
+boots each night, so a package upgrade there re-enabling ifupdown would have
+come up beside netcfgd. Woken by its magic packet (it was off), 0.83 by emerge
+from the local deb -- its plan the same as `apt-get -s`'s, dhcpcd-base and
+netcfgd -- detached, with a guard that would have run `back` had the gateway
+gone for a minute; it never did. The takeover wrote eth0 (DHCP, with `wol =
+"g"`, 10.1032), `br-storage` and both 56 Gb/s ports, stood `networking` down,
+and held ifupdown's two hotplug rules and policy-rc.d; `ncfg plan` nothing to
+do, 9000-byte pings to -01 and the ml350 on the storage net, eth2 at 56 Gb/s,
+Wake-on `g`. Its iptables lets 48090 in from 10.0.0.0/16 (rules.v4, the old
+at rules.v4.before-48090), `ncfg pair open`, then `sudo ncfg pair join` with
+the ml350's code: `status --at` answers between -03 and the ml350 both ways,
+and from -03 to s1 once the root's list reached it (50 s). Its record of what
+was replaced names `wicd`, a package removed long ago whose script and links
+stayed; `back` would try to start it and fail, harmlessly.
+
+**netcfgd did not know its own wake address after a restart.** fuzznet answers
+a setting percent-escaped, `lan%203c:4a:...`, and it was compared raw: -03's
+daemon called the value it had set "not netcfgd's" and would never have
+changed it again. Settings are read unescaped now; `tests/hostup.sh` holds it
+across a restart (failed with the fix set aside).
 
 ## 10.1030 A fight over resolv.conf that netcfgd cannot win is an alarm {#resolv-alarm}
 

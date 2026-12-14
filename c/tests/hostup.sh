@@ -184,6 +184,12 @@ n=0
 until setting named/stale | grep -q 'absent' || [ $n -gt 50 ]; do sleep 0.5; n=$((n + 1)); done
 setting named/stale | grep -q 'absent' && setting named/mine | grep -q '/srv/mine'
 check $? "a subscription an earlier run left is let go, a person's kept"
+# fuzznet answers a setting percent-escaped: `lan%2002:...`. Compared raw, the
+# wake address the last run set read as somebody else's after a restart and was
+# never updated again (dl180g6-03, 2026-12-14).
+grep -q 'host/wake` is .*not netcfgd' "$R/daemon2.log"
+[ $? -ne 0 ]
+check $? "after a restart the wake address it set is still its own"
 
 kill -TERM "$daemon" 2>/dev/null
 wait "$daemon" 2>/dev/null

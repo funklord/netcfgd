@@ -1114,6 +1114,32 @@ typedef struct {
  * `ncfg_main_node_permit` said. Asked in-process on the loop's first pass,
  * because `fzn_daemon_local` answers only inside it.
  */
+/*
+ * A setting's value out of fuzznet's `ok WHERE VALUE` answer, unescaped: it
+ * travels percent-escaped, so `host/wake`'s `lan MAC` comes back as
+ * `lan%20MAC`, which compared raw read as somebody else's and was left alone
+ * for good (dl180g6-03, 2026-12-14). NULL where the answer holds no value.
+ */
+static const char *setting_value(const char *said, char *out, size_t cap)
+{
+	const char *value;
+	size_t      length;
+	long        got;
+
+	if (strncmp(said, "ok ", 3) != 0 || strncmp(said, "ok absent", 9) == 0 ||
+	    !(value = strchr(said + 3, ' '))) {
+		return NULL;
+	}
+	value++;
+	length = strcspn(value, "\r\n");
+	got = ncfg_fuzznet_unescape(value, length, out, cap - 1u);
+	if (got < 0 || memchr(out, '\0', (size_t)got)) {
+		return NULL;
+	}
+	out[got] = '\0';
+	return out;
+}
+
 static void node_setting(const char *setting, int want, const char *grant)
 {
 	char   key[64];
@@ -1137,11 +1163,10 @@ static void node_setting(const char *setting, int want, const char *grant)
 		}
 		(void)snprintf(line, sizeof(line), "remove setting %s", key);
 	} else {
-		const char *value = strchr(said + (n > 3u ? 3u : n), ' ');
-		size_t      length = strlen(grant);
+		char        held[1200];
+		const char *value = setting_value(said, held, sizeof(held));
 
-		if (strncmp(said, "ok ", 3) == 0 && value && strncmp(value + 1, grant, length) == 0 &&
-		    (value[1 + length] == '\n' || value[1 + length] == '\0')) {
+		if (value && strcmp(value, grant) == 0) {
 			return; /* in step already */
 		}
 		/* Whole or not at all: a grant cut short could end inside one user's
@@ -1212,18 +1237,17 @@ static void node_wake(node_driven_t *driven)
 		char   said[256];
 		size_t n = ncfg_node_local("get setting host host/wake", said, sizeof(said) - 1u);
 
-		said[n] = '\0';
-		said[strcspn(said, "\r\n")] = '\0';
-		/* `ok WHERE VALUE`, as node_setting reads it. */
-		const char *value = strncmp(said, "ok ", 3) == 0 && strcmp(said, "ok absent") != 0
-		                        ? strchr(said + 3, ' ')
-		                        : NULL;
+		char        held[256];
+		const char *value;
 
-		if (value && strcmp(value + 1, driven->wake) != 0 && strcmp(value + 1, want) != 0) {
+		said[n] = '\0';
+		/* `ok WHERE VALUE`, unescaped, as node_setting reads it. */
+		value = setting_value(said, held, sizeof(held));
+		if (value && strcmp(value, driven->wake) != 0 && strcmp(value, want) != 0) {
 			if (strcmp(driven->wake, "-") != 0) {
 				ncfg_log_emitf("node", NCFG_LOG_INFO,
 				    "fuzznet's `host/wake` is %s, not netcfgd's, and is left as it is",
-				    value + 1);
+				    value);
 			}
 			(void)snprintf(driven->wake, sizeof(driven->wake), "-");
 			return;
