@@ -16,6 +16,8 @@
  *                             refusal)
  *   netcfgd.confirm  warning  a change is applied and waits to be confirmed;
  *                             it is put back if it is not
+ *   netcfgd.probe    warning  an uplink's probe says it carries nothing (0119);
+ *                             a link nobody probes is never this
  *
  * Only a change is said: raised, its sentence moved, or cleared. A drift is
  * not cleared before the first pass has looked, or a restart would write a
@@ -33,6 +35,7 @@ static const char *const subject[NCFG_MAIN_ALARM_COUNT] = {
 	[NCFG_MAIN_ALARM_CONFIG] = "netcfgd.config",
 	[NCFG_MAIN_ALARM_DRIFT] = "netcfgd.drift",
 	[NCFG_MAIN_ALARM_CONFIRM] = "netcfgd.confirm",
+	[NCFG_MAIN_ALARM_PROBE] = "netcfgd.probe",
 };
 
 /* A sentence for one line of fuzznet's: its first line, in ASCII -- a byte
@@ -71,6 +74,28 @@ void ncfg_main_alarms_want(const ncfg_daemon_state_t *state, const ncfg_reconcil
 		(void)snprintf(want[NCFG_MAIN_ALARM_DRIFT], NCFG_MAIN_ALARM_TEXT,
 		    "warning %zu thing(s) differ from the configuration and no pass will put them back; "
 		    "`ncfg plan` lists them: %.80s", loop->drift_standing, line);
+	}
+	if (state && state->observed) {
+		const ncfg_observed_t *observed = state->observed;
+		size_t                 dead = 0;
+		size_t                 at;
+		const char            *first = NULL;
+		const char            *why = NULL;
+
+		for (at = 0; at < observed->link_count; at++) {
+			const ncfg_observed_link_t *link = &observed->links[at];
+
+			if (link->reachable.has && !link->reachable.value && dead++ == 0u) {
+				first = link->name;
+				why = link->probe_detail;
+			}
+		}
+		if (dead > 0u) {
+			sentence(line, 80u, why ? why : "");
+			(void)snprintf(want[NCFG_MAIN_ALARM_PROBE], NCFG_MAIN_ALARM_TEXT,
+			    "warning %zu uplink(s) carry nothing, by their probe: %.32s%s%.80s", dead,
+			    first ? first : "?", line[0] ? ": " : "", line);
+		}
 	}
 	if (window_open) {
 		(void)snprintf(want[NCFG_MAIN_ALARM_CONFIRM], NCFG_MAIN_ALARM_TEXT,

@@ -7114,7 +7114,7 @@ cleared by detecting that the problem is gone; raidcfgd raises its own
 (`raidcfgd.array`). netcfgd raised none, so a machine running on the last
 configuration that compiled looked, from the estate, like one that was fine.
 
-**Three, each a condition netcfgd already knew**, looked at every ten seconds
+**Four, each a condition netcfgd already knew**, looked at every ten seconds
 from the node's tick (`daemon_alarms.c`):
 
 | subject | level | while |
@@ -7122,6 +7122,7 @@ from the node's tick (`daemon_alarms.c`):
 | `netcfgd.config` | error | the configuration does not compile, so the last that did stands; the sentence its first diagnostic line |
 | `netcfgd.drift` | warning | the machine differs from its configuration and no pass will put it back (`report`, a refusal); how many, and the first |
 | `netcfgd.confirm` | warning | a change is applied and waits to be confirmed, and is put back if it is not |
+| `netcfgd.probe` | warning | an uplink's probe says it carries nothing (0119); how many, the first and the probe's own words. A link nobody probes is never this |
 
 **Only a change is said**: raised, its sentence moved, or cleared; fuzznet
 writes only changes too, but a line a look is still a line. A refusal is
@@ -7140,7 +7141,7 @@ the time.
 
 Measured: `tests/alarms_test.c` (each raise, the silence while nothing moves,
 a moved sentence, each clear, the first look's clear and the drift it
-leaves alone, a refusal asked again, the length and the bytes);
+leaves alone, a dead uplink by its probe and one nobody probes, a refusal asked again, the length and the bytes);
 `tests/hostup.sh` (a configuration that does not compile raises
 `netcfgd.config` in fuzznet's own `list alarm`, and mended, it is cleared).
 That check failed first: fuzznet takes the level as a word -- `error`,

@@ -78,8 +78,8 @@ int main(void)
 	memset(&alarms, 0, sizeof(alarms));
 
 	look(&alarms, &state, &loop, 0);
-	check(said_count == 2 && heard("remove alarm netcfgd.config") &&
-	          heard("remove alarm netcfgd.confirm"),
+	check(said_count == 3 && heard("remove alarm netcfgd.config") &&
+	          heard("remove alarm netcfgd.confirm") && heard("remove alarm netcfgd.probe"),
 	    "the first look clears what an earlier run may have left");
 	check(!heard("remove alarm netcfgd.drift"), "  but not a drift before the first pass");
 	look(&alarms, &state, &loop, 0);
@@ -124,6 +124,32 @@ int main(void)
 	look(&alarms, &state, &loop, 0);
 	check(said_count == 1 && heard("remove alarm netcfgd.confirm"), "  is asked again");
 
+	/* An uplink its probe says carries nothing (0119): and one nobody
+	 * probes, `reachable` absent, is no fault. */
+	{
+		static ncfg_observed_link_t links[2];
+		static ncfg_observed_t      observed;
+
+		memset(links, 0, sizeof(links));
+		memset(&observed, 0, sizeof(observed));
+		links[0].name = (char *)"eth0";
+		links[1].name = (char *)"wan0";
+		links[1].reachable.has = 1;
+		links[1].reachable.value = 0;
+		links[1].probe_detail = (char *)"ping: 192.0.2.1 unreachable";
+		observed.links = links;
+		observed.link_count = 2;
+		state.observed = &observed;
+		look(&alarms, &state, &loop, 0);
+		check(said_count == 1 && heard("add alarm netcfgd.probe warning 1 uplink(s) carry nothing") &&
+		          strstr(said[0], "wan0: ping: 192.0.2.1"),
+		    "an uplink its probe says is dead raises netcfgd.probe, the probe's own words");
+		links[1].reachable.value = 1;
+		look(&alarms, &state, &loop, 0);
+		check(said_count == 1 && heard("remove alarm netcfgd.probe"), "  and alive, it is cleared");
+		state.observed = NULL;
+	}
+
 	memset(long_text, 'x', sizeof(long_text) - 1u);
 	state.diagnostics = long_text;
 	loop.drift_standing = 1;
@@ -133,6 +159,9 @@ int main(void)
 	for (kind = 0; kind < NCFG_MAIN_ALARM_COUNT; kind++) {
 		const char *sentence_at = strchr(want[kind], ' ');
 
+		if (!want[kind][0]) {
+			continue; /* not wanted: no observation here */
+		}
 		longest = longest && sentence_at && strlen(sentence_at + 1) >= 1u &&
 		    strlen(sentence_at + 1) <= NCFG_MAIN_ALARM_SENTENCE;
 	}
