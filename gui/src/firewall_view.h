@@ -42,6 +42,10 @@ public:
 	 * controls write them; public for the reason the one above is. A slot
 	 * of the same name is replaced, so this edits as well as adds. */
 	bool set_presets(const QStringList &presets);
+	/* The presets the configuration defines -- each `preset "NAME"` block
+	 * heading a line of a file, `override` or not -- in the order first met,
+	 * which is what the tab offers to tick (0341). */
+	static QStringList defined_presets(const QList<ncfg_config_row> &files);
 	bool put_slot(const QString &chain, const ncfg_firewall_slot_row &slot);
 	bool remove_slot(const QString &name);
 
@@ -85,7 +89,10 @@ private:
 	QPushButton     *member_add_button;
 	QPushButton     *member_remove_button;
 	QPushButton     *slot_delete_button;
-	class QLineEdit *presets_edit;
+	/* One box a preset defined or used, rebuilt when that set changes. */
+	class ncfg_word_checks *presets_checks;
+	class QHBoxLayout      *presets_row;
+	QStringList             presets_words;
 };
 
 #endif /* NCFG_FIREWALL_VIEW_H */

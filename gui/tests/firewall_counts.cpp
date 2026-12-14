@@ -22,6 +22,7 @@
 #include "../src/ncfg_connection.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -86,7 +87,8 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	conf.write("global { control { root = \"any\" } }\n"
-	           "preset \"web\" { input { accept \"http\" { protocol = \"tcp\"; port = 80 } } }\n");
+	           "preset \"web\" { input { accept \"http\" { protocol = \"tcp\"; port = 80 } } }\n"
+	           "preset \"mail\" { input { accept \"smtp\" { protocol = \"tcp\"; port = 25 } } }\n");
 	conf.close();
 	/* The firewall in the drop-in the tab writes, as the window keeps it:
 	 * in netcfgd.conf, a write from the tab would be a second block. */
@@ -282,6 +284,26 @@ int main(int argc, char **argv)
 		const QMetaObject::Connection listening = QObject::connect(&view,
 		    &ncfg_firewall_view::reported,
 		    [&why_refused](const QString &summary) { why_refused = summary; });
+		/* Offered as boxes (the holder, 2026-12-13): the one used ticked, the
+		 * one defined and unused not; ticking it adds it after. */
+		QCheckBox *web = view.findChild<QCheckBox *>(QStringLiteral("firewall_presets_web"));
+		QCheckBox *mail = view.findChild<QCheckBox *>(QStringLiteral("firewall_presets_mail"));
+		check(web && mail && web->isChecked() && !mail->isChecked() ? QStringLiteral("offered")
+		                                                             : QStringLiteral("not"),
+		    QStringLiteral("offered"), "the presets defined are offered, the one used ticked");
+		if (mail) {
+			mail->setChecked(true);
+		}
+		if (auto *set = view.findChild<QPushButton *>(QStringLiteral("firewall_set_presets"))) {
+			set->click();
+		}
+		{
+			ncfg_firewall_settings ticked;
+			QString                why;
+			check(connection.firewall(&ticked, &why) ? ticked.presets.join(QLatin1Char(','))
+			                                         : why,
+			    QStringLiteral("web,mail"), "  and one ticked is written after the used one");
+		}
 		check(view.set_presets({ QStringLiteral("web") }) ? QStringLiteral("written")
 		                                                   : why_refused,
 		    QStringLiteral("written"), "the presets list is written from the tab");

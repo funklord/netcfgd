@@ -7,6 +7,7 @@
 #include "firewall_dialog.h"
 #include "layout.h"
 #include "table_view.h"
+#include "word_checks.h"
 
 #include <qtkit/flow_layout.h>
 
@@ -171,23 +172,23 @@ ncfg_firewall_view::ncfg_firewall_view(ncfg_connection *connection, QWidget *par
 	policies_button->setObjectName(QStringLiteral("firewall_set_policies"));
 	policies->addWidget(policies_button);
 	layout->addLayout(policies);
-	/* The presets the firewall uses (0341), comma- or space-separated; their
-	 * blocks are written in the files tab, as a library is. */
-	auto *presets_row = new QHBoxLayout();
-	presets_edit = new QLineEdit(this);
-	presets_edit->setObjectName(QStringLiteral("firewall_presets"));
-	presets_edit->setPlaceholderText(QStringLiteral("presets used, after this firewall's rules"));
-	presets_edit->setAccessibleName(QStringLiteral("presets"));
+	/* The presets the firewall uses (0341), ticked from those the
+	 * configuration defines -- their blocks are written in the files tab, as
+	 * a library is -- in the order the firewall names them, a box ticked
+	 * since after them (the holder, 2026-12-13: choosers, not lines to type). */
+	presets_row = new QHBoxLayout();
+	presets_checks = new ncfg_word_checks(QStringList(), QStringLiteral("firewall_presets"), this);
+	presets_checks->setToolTip(QStringLiteral(
+	    "Presets used, after this firewall's rules. A preset is a `preset \"NAME\"` block, "
+	    "written in the files tab."));
 	auto *presets_button = new QPushButton(QStringLiteral("set presets"), this);
 	presets_button->setObjectName(QStringLiteral("firewall_set_presets"));
 	presets_row->addWidget(new QLabel(QStringLiteral("presets"), this));
-	presets_row->addWidget(presets_edit, 1);
+	presets_row->addWidget(presets_checks, 1);
 	presets_row->addWidget(presets_button);
 	layout->addLayout(presets_row);
-	connect(presets_button, &QPushButton::clicked, this, [this]() {
-		(void)set_presets(presets_edit->text().split(QRegularExpression(QStringLiteral("[,\\s]+")),
-		    Qt::SkipEmptyParts));
-	});
+	connect(presets_button, &QPushButton::clicked, this,
+	        [this]() { (void)set_presets(presets_checks->chosen()); });
 
 	QStringList columns;
 	columns << QStringLiteral("chain") << QStringLiteral("name") << QStringLiteral("action")
@@ -269,7 +270,29 @@ void ncfg_firewall_view::refresh()
 		return;
 	}
 	settings = found;
-	presets_edit->setText(settings.presets.join(QStringLiteral(", ")));
+	{
+		QList<ncfg_config_row> files;
+		QStringList            words;
+
+		if (connection->configs(&files, nullptr)) {
+			words = defined_presets(files);
+		}
+		for (const QString &used : settings.presets) {
+			if (!words.contains(used)) {
+				words << used; /* used and not defined: the compiler says so */
+			}
+		}
+		if (words != presets_words) {
+			auto *fresh = new ncfg_word_checks(words, QStringLiteral("firewall_presets"), this);
+
+			fresh->setToolTip(presets_checks->toolTip());
+			delete presets_row->replaceWidget(presets_checks, fresh);
+			presets_checks->deleteLater();
+			presets_checks = fresh;
+			presets_words = words;
+		}
+		presets_checks->set_chosen(settings.presets);
+	}
 
 	const struct {
 		const char                    *name;
@@ -386,6 +409,24 @@ bool ncfg_firewall_view::write(const ncfg_firewall_settings &next, const QString
 	refresh();
 	emit changed();
 	return true;
+}
+
+QStringList ncfg_firewall_view::defined_presets(const QList<ncfg_config_row> &files)
+{
+	static const QRegularExpression head(
+	    QStringLiteral("^\\s*(?:override\\s+)?preset\\s+\"([^\"]+)\"\\s*\\{"));
+	QStringList found;
+
+	for (const ncfg_config_row &file : files) {
+		for (const QString &line : file.text.split(QLatin1Char('\n'))) {
+			const QRegularExpressionMatch match = head.match(line);
+
+			if (match.hasMatch() && !found.contains(match.captured(1))) {
+				found << match.captured(1);
+			}
+		}
+	}
+	return found;
 }
 
 bool ncfg_firewall_view::set_presets(const QStringList &presets)
