@@ -176,15 +176,17 @@ configure() { # ROW-Y ADDRESS
 	click '^netcfgd: nas' 100 "$1" --repeat 2 --delay 80
 	check "  the dialog says which machine's" "$(waits 20 titled "$dialog")" yes
 	sleep 2
+	# The dialog as it lays out since the window's choosers (2026-12-13): the
+	# row under the address list at 146, wider, Save at the right.
 	click "$dialog" 245 26
-	click "$dialog" 722 107
-	click "$dialog" 252 107
-	click "$dialog" 229 173
-	click "$dialog" 397 107
+	click "$dialog" 896 146
+	click "$dialog" 252 146
+	click "$dialog" 229 212
+	click "$dialog" 458 146
 	point "type '$2'"
-	click "$dialog" 636 107
+	click "$dialog" 810 146
 	shot "dialog-$1"
-	click "$dialog" 831 577
+	click "$dialog" 1005 576
 }
 configure 232 172.16.4.4/24
 check "an address given to the NAS in the window" "$(waits 20 has nas eth1 172.16.4.4/24)" yes
