@@ -1,3 +1,14 @@
+netcfgd (0.84) unstable; urgency=medium
+
+  * The firewall tab shows what else filters the machine: other programs'
+    nftables chains and legacy iptables' rules, which netcfgd leaves as
+    they are. A hook netcfgd does not write says so instead of "accept",
+    and the presets row shows only where there is a preset to choose.
+  * The links and devices tabs say who made each card and what it is.
+  * An upgrade keeps what netcfgd replaced down as it ends.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 21:30:00 +0100
+
 netcfgd (0.83-002) unstable; urgency=medium
 
   * On OpenRC, a record that a replaced manager is started, with nothing of
