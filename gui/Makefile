@@ -169,7 +169,9 @@ qtty:
 # qmake only when its input moved, so a second `make` writes nothing: `qtty` is
 # phony, and as a plain prerequisite it ran qmake every time. Order-only here, and
 # its library is named, because gui.pro decides `--tui` by whether that exists.
-$(BUILD_DIR)/Makefile: gui.pro $(wildcard $(QTTY_LIB)) $(BUILD_DIR)/flags.source | qtty qtkit
+# VERSION too: gui.pro writes version_stamp.h when qmake runs, and this rule
+# was the only way in, so the 0.86 package's window still said 0.85.
+$(BUILD_DIR)/Makefile: gui.pro ../VERSION $(wildcard $(QTTY_LIB)) $(BUILD_DIR)/flags.source | qtty qtkit
 	@mkdir -p $(BUILD_DIR)
 	cd $(BUILD_DIR) && $(QMAKE) ../gui.pro "QMAKE_CFLAGS+=$$GUI_HANDED_CFLAGS" \
 		"QMAKE_CXXFLAGS+=$$GUI_HANDED_CXXFLAGS" "QMAKE_LFLAGS+=$$GUI_HANDED_LFLAGS"
