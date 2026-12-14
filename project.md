@@ -7036,6 +7036,23 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1036 `ncfg pair` names legacy iptables that would drop a join {#pair-legacy-firewall}
+
+Status:  settled 2026-12-14
+Decides: pair-legacy-firewall
+
+`ncfg pair` says, before it waits, which firewall would drop the join's
+datagram: until now only other programs' nftables input chains whose policy
+drops. On 2026-12-14 the ml350's and dl180g6-03's joins were dropped by legacy
+iptables -- INPUT DROP, nothing for UDP 48090 -- and pair said nothing; the cause
+was found by hand. With the legacy lines in the observation (10.1034) it now
+says so where legacy `filter` INPUT drops by default and no INPUT rule there
+names the port, with the command to let it in from the LAN and the file
+iptables-persistent loads at boot. A rule naming the port is taken as letting it
+in; what else it matches is the operator's. `pair_firewall_test` holds the
+ml350's ruleset before and after its rule, an accepting INPUT, the port named in
+another table, and nftables' droppers as before.
+
 ## 10.1035 A link's card: vendor, model and driver {#link-hardware}
 
 Status:  settled 2026-12-14

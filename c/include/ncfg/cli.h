@@ -1087,6 +1087,12 @@ int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, si
  * blocks with the standard's quiet zone, black on white. */
 void ncfg_cli_pair_draw(FILE *out, const uint8_t *modules, size_t size);
 
+/* What `ncfg pair` says of a firewall that would drop a join (10.1036), from
+ * an observation: nftables chains of others whose input policy drops, and
+ * legacy iptables whose filter INPUT drops with no INPUT rule naming the
+ * port. Each a paragraph ending in the command to let it in. */
+void ncfg_cli_pair_firewall_notes(FILE *out, const ncfg_observed_t *observed, unsigned port);
+
 /* `ncfg login`: who may log in to this estate's networks, kept by fuzznet,
  * and the inner check FreeRADIUS asks (10.954). */
 int ncfg_cli_login(const ncfg_cli_options_t *options, const char **positional, size_t count,

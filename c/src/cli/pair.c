@@ -116,16 +116,65 @@ static void note_firewall(const char *run_dir)
 	}
 	free(text);
 	(void)fclose(file);
+	if (observed) {
+		ncfg_cli_pair_firewall_notes(stdout, observed, NCFG_FUZZNET_PORT);
+	}
+	ncfg_observed_free(observed);
+}
+
+/* Whether legacy iptables, by its saved lines, drops a datagram to `port`:
+ * its filter table's INPUT policy drops, and no INPUT rule names the port.
+ * A rule naming it is taken as letting it in -- what it matches besides is
+ * the operator's (a LAN-only source, as the ml350's). */
+static int legacy_drops(char **lines, size_t count, unsigned port)
+{
+	char   word[32];
+	int    filter = 0;
+	int    drops = 0;
+	size_t at;
+
+	(void)snprintf(word, sizeof(word), "%u", port);
+	for (at = 0; at < count; at++) {
+		const char *line = lines[at];
+
+		if (line[0] == '*') {
+			filter = strcmp(line, "*filter") == 0;
+		} else if (filter && strcmp(line, ":INPUT DROP") == 0) {
+			drops = 1;
+		} else if (filter && strncmp(line, "-A INPUT ", 9) == 0 && strstr(line, word) &&
+		           strstr(line, "-j ACCEPT")) {
+			return 0;
+		}
+	}
+	return drops;
+}
+
+void ncfg_cli_pair_firewall_notes(FILE *out, const ncfg_observed_t *observed, unsigned port)
+{
 	for (size_t at = 0; observed && at < observed->input_dropper_count; at++) {
 		const char *one = observed->input_droppers[at];
 		const int   six = strncmp(one, "ip6 ", 4) == 0;
 
-		printf("This machine's firewall (%s) drops what no rule of its accepts, and this\n"
-		       "comes in on UDP port %u. If none lets it in:\n"
-		       "  %s -I INPUT -p udp --dport %u -j ACCEPT\n", one, NCFG_FUZZNET_PORT,
-		    six ? "ip6tables" : "iptables", NCFG_FUZZNET_PORT);
+		fprintf(out, "This machine's firewall (%s) drops what no rule of its accepts, and this\n"
+		             "comes in on UDP port %u. If none lets it in:\n"
+		             "  %s -I INPUT -p udp --dport %u -j ACCEPT\n", one, port,
+		    six ? "ip6tables" : "iptables", port);
 	}
-	ncfg_observed_free(observed);
+	/* Legacy iptables, which nftables cannot see (10.1034): what dropped
+	 * the ml350's and dl180g6-03's joins on 2026-12-14 while this said
+	 * nothing. */
+	if (observed && legacy_drops(observed->iptables_legacy, observed->iptables_legacy_count, port)) {
+		fprintf(out, "This machine's legacy iptables drops what its filter INPUT does not accept,\n"
+		             "and no INPUT rule there names UDP port %u, which this comes in on. To let it\n"
+		             "in from the LAN, and keep it at the next boot where iptables-persistent loads\n"
+		             "/etc/iptables/rules.v4:\n"
+		             "  iptables -I INPUT -s LAN/PREFIX -p udp --dport %u -j ACCEPT\n", port, port);
+	}
+	if (observed &&
+	    legacy_drops(observed->ip6tables_legacy, observed->ip6tables_legacy_count, port)) {
+		fprintf(out, "Its legacy ip6tables drops it the same way:\n"
+		             "  ip6tables -I INPUT -p udp --dport %u -j ACCEPT\n", port);
+	}
 }
 
 static int ask_node(const char *socket_path, const char *line, char *reply, size_t size,
