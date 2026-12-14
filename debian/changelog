@@ -1,3 +1,16 @@
+netcfgd (0.87) unstable; urgency=medium
+
+  * Three shipped profiles for a laptop's cable and wifi, which cannot be
+    deleted: cable-then-wifi (the cable while one is in, the wifi when
+    not), keep-connections (one bond, one address, connections kept) and
+    any-network (both up, the metrics decide). Each is one word,
+    `global { cable_and_wifi = ... }`, so it names no interface.
+  * A bond made where the bonding module was not yet loaded -- at boot --
+    is no longer left round-robin: the bond the module makes under
+    netcfgd's create is taken on and set as configured.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 00:40:21 +0100
+
 netcfgd (0.86-001) unstable; urgency=medium
 
   * A bond takes `primary`, the member it goes back to whenever it has
