@@ -7036,6 +7036,104 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1025 A grant set from another host {#grant-from-the-estate}
+
+Status:  settled 2026-12-14
+Decides: grant-from-the-estate
+
+0347 listed, as built after it, grants "set from anywhere": an administrator
+with estate access setting a user's grant on another host. 10.1023 made that
+phrase mean one thing: through root's node only a grant of `admin` with
+`estate` may change anything at another host. So:
+
+    ncfg control user NAME TIER [estate] --at HOST     rrpc grant at HOST NAME TIER [estate]
+    ncfg control user NAME default --at HOST
+
+goes to HOST's `grant` procedure, which HOST judges as it judges any change
+from the estate -- its `remote` block must give the caller `admin` -- and then
+writes exactly as its root helper's `user` verb does (`ncfg_cli_control_command`,
+"everything the helper is allowed to do"), splicing the `global` block where
+it lives and proving that nothing but the policy moved. The far host logs which
+host asked, for which user it says. A caller on HOST itself is refused: there,
+root writes a grant with `ncfg control user`, and only uid 0 does (0347).
+Root's node grants `local/permit-at/grant` to admins with `estate` alone.
+
+*Rejected:* carrying the grant as a `config_put` of the file that holds the
+`global` block, with the content gate letting a remote admin write grants.
+The file carries its other privileged productions too -- a hook's body could
+change under the same name, and the gate sees names -- so it would either
+refuse every real file or let a hook through. A procedure that can write one
+user's grant and nothing else has nothing else to let through.
+
+Measured: `node_answer_test` (denied to a host given no admin, and to a caller
+here; a name outside the alphabet and a third word but `estate` malformed;
+given admin, the grant is written into the `global` block beside what was
+there; the scratch tree removed and its removal checked); `node_at_root.sh`
+(through root's node to a host whose `remote` gives only `view`: refused).
+
+## 10.1023 Another host through root's node, capped by the grant {#at-through-root}
+
+Status:  settled 2026-12-14
+Decides: at-through-root
+
+**`ncfg --at HOST` for a user who is no host of their own** goes through this
+machine's root node, as `ncfg hosts` already did (0314): a user who has not
+joined has no fuzznetd, and 0347 makes them a client of the root daemon. The
+CLI decides it once per run (`ncfg_fuzznet_at_through_root`), and every
+`--at` path -- `status`, `monitor` and the TUI's events, a socket verb asked
+by `ask`, a name or the start of a key resolved by root's `hosts` procedure
+in place of fuzznet's `list peer` -- takes its socket from
+`ncfg_fuzznet_at_socket`. A user who has joined goes through their own host,
+as before.
+
+**The grant has to be the cap, because the far host cannot be.** fuzznet
+forwards a local caller's call under this node's key (its sec 1824), and the
+far host judges that key by its `remote` block; the user's name travels only
+as a claim, which decides nothing (10.1022). So a user granted `view` with
+`estate`, admitted to `ask` at other hosts as 10.1021 left it, could change
+anything there that the far host lets this node change. fuzznet admits a call
+at another host by its procedure's name (`local/permit-at/NAME`), so the
+split is by name:
+
+- **reading is any `estate` grant's**: `status`, fuzznet's `events`, and
+  `askview` -- `ask` for reads alone, which the far host refuses for any
+  request above `view` whoever calls, before any other gate;
+- **changing is an `admin` grant's**: `ask`, `askpart` and `do`.
+
+Through root's node the client asks by `askview` first, and by `ask` where
+the far host answers that the request is no read, or knows no `askview` (an
+older netcfgd): which requests are reads is the far host's tier table, and a
+copy in the client would come to disagree with it. Both answers come before
+anything runs, so the second asking runs it once; a change costs one round
+trip more. The first cut chose by the client's `ncfg_fuzznet_request_writes`,
+which knows only the configuration's writes, so `reload` went by `askview`
+-- and its check passed, both refusals naming `admin`; the check now asks
+that the refusal is not askview's, and a sabotage dropping the second asking
+fails it. A `laptop` grant changes nothing elsewhere: the holder's model gives
+the lower tiers this machine, and the estate flag reach (0347).
+*Rejected:* the far host capping by a tier the near host claims -- sound,
+since a claim could only lower what the key already gets, but it needs
+fuzznet to carry a second claim and every far host to read it, where a
+procedure name is judged by the permit fuzznet already has; and one
+procedure per tier (`asklaptop`) -- a third name for a reach nobody asked for.
+
+The window does the same: for a user who is no host, its machine box lists
+the estate as root's `hosts` gives it, a node opened from it is asked through
+root's node, and its events cursor read there; the fleet view runs `ncfg`,
+and so follows the CLI.
+
+Measured: `tests/node_at_root.sh` (two netcfgd daemons, B joined to A; a
+client with no store and no host socket: `status --at`, `hosts`, a key's
+start resolved, `plan --at` by `askview`, `reload --at` by `ask` refused by
+A's closed admin tier, `wifi scan --at` by A's laptop tier, `askview`
+refusing a change; a sabotage making
+`askview` refuse everything failed the plan, so the read did go by it);
+`ask_test` (reads pass, a change, a `laptop` request and a staged request
+refused, root's own included); `tests/hostup.sh` (the permit-at grants: the
+three reading names to both estate grants, the three changing ones to the
+admin's alone); `gui/tests/node_menu.cpp` (a window with no store reads a
+node's events cursor from root's node socket).
+
 ## 10.1022 A user holds a machine up through netcfgd {#hostup-through-netcfgd}
 
 Status:  settled 2026-12-13
@@ -7133,16 +7231,10 @@ the estate a check box, the user chosen from this machine's accounts; Apply
 sends the helper's `user` verbs, and `default` for a row removed
 (`gui/tests/access_policy.cpp` loads two grants from a real daemon).
 
-**The estate through the root daemon waits on fuzznet** (its inbox
-20261213T1730Z). A local caller admitted to netcfgd's `ask` procedure may
-already `call ask at HOST` on the root node, and fuzznet forwards it under
-the node's key without asking netcfgd: one permit covers a call here and a
-call at another host, and the far host cannot tell who asked. Asked of
-fuzznet: a permit, or a hook, for calls at another host, so only grants that
-say `estate` are admitted; and the caller's user name carried to the far
-procedure. Until then a host with no remote tier open refuses the forwarded
-call; one that opens a remote tier is reachable at it by every user admitted
-to `ask` on any member -- the hole this closes.
+**The estate through the root daemon** is 10.1023: fuzznet's permit-at
+(its sec 1824) admits a call at another host by a grant of its own, and
+netcfgd gives the reading procedures to every grant that says `estate` and
+the changing ones to an `admin`'s alone.
 
 The top tier is `admin` everywhere a person or a client reads it: `hello`'s
 `tiers` (the witness in `doc/schema/socket.json` moved with it), refusals,
@@ -7154,8 +7246,8 @@ knows. The clients have read both words in `tiers` since 0327, so an older
 window reads a newer daemon's `hello`; `root` is still read as `admin` in a
 file and from an older daemon.
 
-Next, beside that: grants set from another host by an administrator with
-estate access.
+Grants set from another host by an administrator with estate access are
+10.1025.
 
 ## 10.1020 Hashed list entries wait on a resolver that hashes {#hashed-entries}
 

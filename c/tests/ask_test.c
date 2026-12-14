@@ -262,6 +262,31 @@ int main(void)
 	reply[n < sizeof(reply) ? n : sizeof(reply) - 1u] = '\0';
 	check(n > 0u && strstr(reply, "offset") != NULL, "and so are arguments without an offset");
 
+	/* `askview` (10.1023): reads pass to `ask`, a change is refused before any
+	 * gate or the daemon sees it, even for a caller who may do everything. */
+	runs = 0;
+	(void)snprintf(args, sizeof(args), "0 {\"request\":\"status\"}");
+	n = ncfg_main_ask_view(&ask, NULL, &root, args, strlen(args), reply, sizeof(reply), 0u,
+	    89500u);
+	reply[n < sizeof(reply) ? n : sizeof(reply) - 1u] = '\0';
+	check(n > 0u && runs == 1u, "askview carries a read to the daemon");
+	(void)snprintf(args, sizeof(args), "0 {\"request\":\"reload\"}");
+	n = ncfg_main_ask_view(&ask, NULL, &root, args, strlen(args), reply, sizeof(reply), 0u,
+	    89600u);
+	reply[n < sizeof(reply) ? n : sizeof(reply) - 1u] = '\0';
+	check(runs == 1u && strstr(reply, "reads alone") != NULL,
+	    "  and refuses a change, root's own included");
+	(void)snprintf(args, sizeof(args), "0 {\"request\":\"wifi_scan\"}");
+	n = ncfg_main_ask_view(&ask, NULL, &root, args, strlen(args), reply, sizeof(reply), 0u,
+	    89700u);
+	reply[n < sizeof(reply) ? n : sizeof(reply) - 1u] = '\0';
+	check(runs == 1u && strstr(reply, "reads alone") != NULL, "  and anything above view");
+	(void)snprintf(args, sizeof(args), "0 @0123456789abcdef");
+	n = ncfg_main_ask_view(&ask, NULL, &root, args, strlen(args), reply, sizeof(reply), 0u,
+	    89800u);
+	reply[n < sizeof(reply) ? n : sizeof(reply) - 1u] = '\0';
+	check(runs == 1u && strstr(reply, "reads alone") != NULL, "  and a request staged in pieces");
+
 	/* Two operators, each part-way through an answer: each gets its own. */
 	runs = 0;
 	(void)snprintf(args, sizeof(args), "0 {\"request\":\"plan\"}");

@@ -14,6 +14,7 @@
 
 #include "ncfg/buf.h"
 #include "ncfg/daemon.h"
+#include "ncfg/node.h"
 #include "ncfg/proto.h"
 #include "ncfg_fuzznet.h"
 
@@ -22,6 +23,7 @@
 #include <pwd.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 static int failures;
 
@@ -215,6 +217,70 @@ static void a_hold_is_judged_by_the_users_grant(void)
 	check(strncmp(reply, "malformed ", 10) == 0, "a why outside the tag's alphabet is refused");
 }
 
+/* A grant set from another host (10.1025): only an operator this machine's
+ * `remote` block gives `admin`, never a caller here, and written as root's
+ * helper writes it. The configuration is a mkdtemp tree, removed by name. */
+static void a_grant_from_the_estate_needs_its_admin(void)
+{
+	static const uint8_t key[NCFG_NODE_KEY_LEN] = { 5 };
+	ncfg_main_policy_t   policy;
+	ncfg_peer_t          peer;
+	char                 base[] = "/tmp/ncfg-grant-XXXXXX";
+	char                 conf[64];
+	char                 factory[64];
+	char                 file[96];
+	char                 reply[1200];
+	char                 text[512];
+	FILE                *f;
+	size_t               n;
+	int                  gone;
+
+	if (!mkdtemp(base)) {
+		check(0, "a scratch configuration is made");
+		return;
+	}
+	(void)snprintf(conf, sizeof(conf), "%s/conf", base);
+	(void)snprintf(factory, sizeof(factory), "%s/factory", base);
+	(void)snprintf(file, sizeof(file), "%s/netcfgd.conf", conf);
+	f = (mkdir(conf, 0700) == 0 && mkdir(factory, 0700) == 0) ? fopen(file, "w") : NULL;
+	if (f) {
+		(void)fputs("global {\n\thostname = \"far\"\n}\n", f);
+		(void)fclose(f);
+	}
+	memset(&policy, 0, sizeof(policy));
+	memset(&peer, 0, sizeof(peer));
+
+	(void)ncfg_main_node_grant(&policy, key, conf, factory, "nobody view", 11u, reply,
+	    sizeof(reply));
+	check(strncmp(reply, "denied ", 7) == 0, "a grant from a host this one gives no admin is denied");
+	(void)ncfg_main_node_grant(&policy, NULL, conf, factory, "nobody view", 11u, reply,
+	    sizeof(reply));
+	check(strncmp(reply, "denied ", 7) == 0, "  and from this machine, where root writes it");
+	policy.remote.root = 1;
+	(void)ncfg_main_node_grant(&policy, key, conf, factory, "No;body view", 12u, reply,
+	    sizeof(reply));
+	check(strncmp(reply, "malformed ", 10) == 0, "a user name outside the alphabet is malformed");
+	(void)ncfg_main_node_grant(&policy, key, conf, factory, "nobody view root", 16u, reply,
+	    sizeof(reply));
+	check(strncmp(reply, "malformed ", 10) == 0, "  and so is a third word but `estate`");
+	(void)ncfg_main_node_grant(&policy, key, conf, factory, "nobody laptop estate", 20u, reply,
+	    sizeof(reply));
+	check(strncmp(reply, "ok ", 3) == 0, "a host this one gives admin sets a grant");
+	text[0] = '\0';
+	f = fopen(file, "r");
+	n = f ? fread(text, 1u, sizeof(text) - 1u, f) : 0u;
+	text[n] = '\0';
+	if (f) {
+		(void)fclose(f);
+	}
+	check(strstr(text, "user \"nobody\"") && strstr(text, "laptop") && strstr(text, "estate") &&
+	          strstr(text, "hostname = \"far\""),
+	    "  in the global block, beside what was there");
+
+	gone = unlink(file) == 0 && rmdir(conf) == 0 && rmdir(factory) == 0 && rmdir(base) == 0;
+	check(gone, "the scratch configuration is gone, nothing beside it left");
+}
+
 int main(void)
 {
 	ncfg_main_policy_t policy;
@@ -235,6 +301,7 @@ int main(void)
 	whole_status = &whole;
 	an_address_is_told_and_moved();
 	a_hold_is_judged_by_the_users_grant();
+	a_grant_from_the_estate_needs_its_admin();
 
 	n = ask(&policy, &observed, 0, "get status", reply, sizeof(reply));
 	check(n > 0 && strncmp(reply, "denied ", 7) == 0 && strstr(reply, "`view`") != NULL,

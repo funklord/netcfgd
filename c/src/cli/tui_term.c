@@ -727,7 +727,7 @@ static void loop(ncfg_tui_t *tui, const char *socket_path, int events_fd,
 				size_t      at;
 
 				event_ticks = 0;
-				if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+				if (ncfg_fuzznet_at_socket(socket, sizeof(socket)) &&
 				    ncfg_fuzznet_events_at(socket, ncfg_cli_asking_host(),
 				        cursor_known ? node_cursor : (size_t)-1 / 2u, &next, &first,
 				        subjects, 64u, &got, ignored, sizeof(ignored))) {

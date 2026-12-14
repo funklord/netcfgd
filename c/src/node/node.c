@@ -556,6 +556,24 @@ static size_t serve_ask(void *ctx, const uint8_t *caller, const fzn_peer_t *from
 	    FZN_DAEMON_CALL_ESCAPED_MAX);
 }
 
+/* A call of `askview` (10.1023): `ask` for reads alone. */
+static size_t serve_ask_view(void *ctx, const uint8_t *caller, const fzn_peer_t *from,
+    const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
+{
+	ncfg_peer_t peer;
+
+	(void)ctx;
+	if (!serving || !serving->call || (!caller && !from)) {
+		return 0u;
+	}
+	if (!caller) {
+		peer_of(from, &peer);
+	}
+	return serving->call(serving->context, NCFG_NODE_PROCEDURE_ASK_VIEW, caller,
+	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
+	    FZN_DAEMON_CALL_ESCAPED_MAX);
+}
+
 /* A call of `askpart` (10.695): a piece of a long request. Its answer is a
  * short line, so no escaped bound beyond the plain one. */
 static size_t serve_ask_part(void *ctx, const uint8_t *caller, const fzn_peer_t *from,
@@ -593,6 +611,24 @@ static size_t serve_do(void *ctx, const uint8_t *caller, const fzn_peer_t *from,
 	    FZN_DAEMON_CALL_ESCAPED_MAX);
 }
 
+/* A call of `grant` (10.1025): the same shape, its own name. */
+static size_t serve_grant(void *ctx, const uint8_t *caller, const fzn_peer_t *from,
+    const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
+{
+	ncfg_peer_t peer;
+
+	(void)ctx;
+	if (!serving || !serving->call || (!caller && !from)) {
+		return 0u;
+	}
+	if (!caller) {
+		peer_of(from, &peer);
+	}
+	return serving->call(serving->context, NCFG_NODE_PROCEDURE_GRANT, caller,
+	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
+	    FZN_DAEMON_CALL_ESCAPED_MAX);
+}
+
 /* A call of `hostup` (10.1022): the same shape, its own name. */
 static size_t serve_hostup(void *ctx, const uint8_t *caller, const fzn_peer_t *from,
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
@@ -614,11 +650,13 @@ static size_t serve_hostup(void *ctx, const uint8_t *caller, const fzn_peer_t *f
 static const fzn_daemon_procedure_t procedures[] = {
 	{ NCFG_NODE_PROCEDURE_STATUS, serve_status, NULL },
 	{ NCFG_NODE_PROCEDURE_ASK, serve_ask, NULL },
+	{ NCFG_NODE_PROCEDURE_ASK_VIEW, serve_ask_view, NULL },
 	{ NCFG_NODE_PROCEDURE_ASK_PART, serve_ask_part, NULL },
 	{ NCFG_NODE_PROCEDURE_DO, serve_do, NULL },
 	{ NCFG_NODE_PROCEDURE_EVENTLOG, serve_eventlog, NULL },
 	{ NCFG_NODE_PROCEDURE_HOSTS, serve_hosts, NULL },
 	{ NCFG_NODE_PROCEDURE_HOSTUP, serve_hostup, NULL },
+	{ NCFG_NODE_PROCEDURE_GRANT, serve_grant, NULL },
 };
 
 static void serve_tick(void *ctx, uint64_t now)

@@ -52,6 +52,9 @@ int main(int argc, char **argv)
 	QTemporaryDir empty;
 	setenv("XDG_RUNTIME_DIR", qPrintable(empty.path()), 1);
 	setenv("NCFG_RUN_DIR", qPrintable(empty.path()), 1);
+	/* And no store, so the person running this is no host whatever their own
+	 * account holds: the window goes through root's node (10.1023). */
+	setenv("XDG_DATA_HOME", qPrintable(empty.path()), 1);
 	QApplication app(argc, argv);
 	const QString key = QStringLiteral(
 	    "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef");
@@ -71,12 +74,13 @@ int main(int argc, char **argv)
 	check(polling, "  and the window reads the node's events cursor every 5 seconds");
 
 	{
-		/* The node's events cursor (10.704): a fake fuzznetd on this user's
-		 * socket answers `rrpc events` twice -- where the node is, then one
-		 * event past it -- and the second read lists it in the events tab. */
+		/* The node's events cursor (10.704): a fake fuzznetd on root's node
+		 * socket, where a user who is no host reaches another node (10.1023),
+		 * answers `rrpc events` twice -- where the node is, then one event
+		 * past it -- and the second read lists it in the events tab. */
 		static const char *const answers[] = { "ok 5%205\n", "ok 6%205%20net-drift%20-\n" };
-		const QByteArray dir = (empty.path() + QStringLiteral("/fuzznet")).toUtf8();
-		const QByteArray sock = dir + "/fuzznetd.sock";
+		const QByteArray dir = empty.path().toUtf8();
+		const QByteArray sock = dir + "/fuzznet.sock";
 		struct sockaddr_un address;
 		int listener = socket(AF_UNIX, SOCK_STREAM, 0);
 

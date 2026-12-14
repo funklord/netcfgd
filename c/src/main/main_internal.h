@@ -406,6 +406,17 @@ size_t ncfg_main_node_hosts(const ncfg_main_policy_t *policy, const ncfg_peer_t 
  * `admin`, and another machine wants the grant's `estate` besides (0347). Not
  * for another host, which holds through its own node.
  */
+/*
+ * A grant set from another host (0347's "from anywhere", project.md 10.1025):
+ * `USER TIER [estate]` or `USER default`, from an operator of the estate whom
+ * this machine's `remote` block gives `admin`, written exactly as the root
+ * helper's `user` verb writes it. A caller on this machine is refused: root
+ * writes a grant here with `ncfg control user`.
+ */
+size_t ncfg_main_node_grant(const ncfg_main_policy_t *policy, const uint8_t *key,
+    const char *config_dir, const char *factory_dir, const char *args, size_t length,
+    char *reply, size_t cap);
+
 size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
     const char *args, size_t length, char *reply, size_t cap,
     size_t (*ask)(const char *line, char *said, size_t said_cap));
@@ -544,6 +555,16 @@ typedef struct {
  * is a page too, the socket's error line.
  */
 size_t ncfg_main_ask(ncfg_main_ask_t *ask, const uint8_t *key, const ncfg_peer_t *peer,
+    const char *args, size_t length, char *reply, size_t cap, size_t escaped_cap,
+    uint64_t now_ms);
+
+/*
+ * The same for `rrpc askview FROM REQUEST` (10.1023): a request above `view`
+ * is refused before anything else judges it, whoever the caller -- reads
+ * alone, so a node may grant it at other hosts to a user who may only read.
+ * A request staged by `askpart` is refused too: reads are short.
+ */
+size_t ncfg_main_ask_view(ncfg_main_ask_t *ask, const uint8_t *key, const ncfg_peer_t *peer,
     const char *args, size_t length, char *reply, size_t cap, size_t escaped_cap,
     uint64_t now_ms);
 

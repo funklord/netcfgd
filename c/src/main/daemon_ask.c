@@ -523,6 +523,41 @@ static int job_start(ncfg_main_ask_job_t *job, uint64_t asked, const uint8_t *ke
 	return 1;
 }
 
+size_t ncfg_main_ask_view(ncfg_main_ask_t *ask, const uint8_t *key, const ncfg_peer_t *peer,
+    const char *args, size_t length, char *reply, size_t cap, size_t escaped_cap,
+    uint64_t now_ms)
+{
+	ncfg_proto_message_t message;
+	char                 err[NCFG_ERROR_MAX];
+	size_t               at = 0;
+	int                  read_only;
+
+	if (!ask || !args || !reply || cap == 0u || (!key && !peer)) {
+		return 0u;
+	}
+	while (at < length && at < 10u && args[at] >= '0' && args[at] <= '9') {
+		at++;
+	}
+	if (at == 0u || at >= length || args[at] != ' ') {
+		return refused("`askview` takes an offset and a request: askview FROM {\"request\":...}",
+		    reply, cap, escaped_cap);
+	}
+	/* Judged on the request itself, before any slot or page: a later page
+	 * of a read is the same request again, and is judged the same way. */
+	memset(&message, 0, sizeof(message));
+	read_only = ncfg_proto_request_read(args + at + 1u, length - at - 1u, &message, err,
+	                sizeof(err)) &&
+	    message.kind == NCFG_PROTO_MESSAGE_REQUEST &&
+	    ncfg_tier_of(message.u.request.kind) == NCFG_TIER_VIEW;
+	ncfg_proto_message_free(&message);
+	if (!read_only) {
+		return refused("`askview` carries reads alone; a change goes by `ask`, which this "
+		               "caller's node grants only to an admin's grant that reaches the estate",
+		    reply, cap, escaped_cap);
+	}
+	return ncfg_main_ask(ask, key, peer, args, length, reply, cap, escaped_cap, now_ms);
+}
+
 size_t ncfg_main_ask(ncfg_main_ask_t *ask, const uint8_t *key, const ncfg_peer_t *peer,
     const char *args, size_t length, char *reply, size_t cap, size_t escaped_cap,
     uint64_t now_ms)

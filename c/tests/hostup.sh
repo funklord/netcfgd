@@ -41,7 +41,7 @@ chmod 700 "$R/a"
 # then told as this machine's way to be woken.
 ip link add dum0 type dummy
 ip link set dum0 address 02:00:00:00:00:42
-printf 'global {\n\tcontrol {\n\t\tuser nobody { tier = "laptop"; estate = true }\n\t}\n}\n' \
+printf 'global {\n\tcontrol {\n\t\tuser nobody { tier = "laptop"; estate = true }\n\t\tuser daemon { tier = "admin"; estate = true }\n\t}\n}\n' \
 	> "$R/conf/netcfgd.conf"
 printf 'device dum0 {\n\tethtool { wol = "g" }\n}\n' > "$R/conf/conf.d/wake.conf"
 timeout -k 2 50 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
@@ -91,8 +91,16 @@ timeout 5 "$C" hold 'a b' 5 --run-dir "$R/run" > /dev/null 2>&1
 [ $? -ne 0 ]
 check $? "and a machine that is not one word"
 
-grep -q 'local/permit-at/ask`: local:nobody=x' "$R/daemon.log"
-check $? "a grant with the estate may call at another host, by fuzznet's permit-at"
+# Reading elsewhere is any estate grant's; changing elsewhere an admin's
+# (10.1023), since the far host judges this node's key, not the user.
+grep -q 'local/permit-at/askview`: local:nobody=x local:daemon=x' "$R/daemon.log" &&
+	grep -q 'local/permit-at/status`: local:nobody=x local:daemon=x' "$R/daemon.log" &&
+	grep -q 'local/permit-at/events`: local:nobody=x local:daemon=x' "$R/daemon.log"
+check $? "a grant with the estate may read at another host, by fuzznet's permit-at"
+grep -q 'local/permit-at/ask`: local:daemon=x$' "$R/daemon.log" &&
+	grep -q 'local/permit-at/askpart`: local:daemon=x$' "$R/daemon.log" &&
+	grep -q 'local/permit-at/do`: local:daemon=x$' "$R/daemon.log"
+check $? "  and only an admin's may change anything there"
 grep -q 'local/permit/hostup`: .*local:nobody=x' "$R/daemon.log"
 check $? "  and the grant's user may call hostup here"
 grep -q 'host/wake`: lan 02:00:00:00:00:42' "$R/daemon.log"

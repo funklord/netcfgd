@@ -33,6 +33,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ncfg/buf.h"
+#include "ncfg/cli.h"
 #include "ncfg/daemon.h"
 #include "ncfg/log.h"
 #include "ncfg/node.h"
@@ -548,6 +549,88 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
 		return say(reply, cap, "busy", "fuzznet is waiting on a peer; ask again");
 	}
 	return n;
+}
+
+/* A user name as a grant takes one: a lower-case letter or `_` first, then
+ * those, digits, `.` and `-`, at most 32 -- what `useradd` makes, and no word
+ * that could end the helper's line or start another. */
+static int user_word(const char *word)
+{
+	size_t at;
+
+	if (!word || !((word[0] >= 'a' && word[0] <= 'z') || word[0] == '_')) {
+		return 0;
+	}
+	for (at = 0; word[at]; at++) {
+		const char c = word[at];
+
+		if (at >= 32u || !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' ||
+		        c == '.' || c == '-')) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+size_t ncfg_main_node_grant(const ncfg_main_policy_t *policy, const uint8_t *key,
+    const char *config_dir, const char *factory_dir, const char *args, size_t length,
+    char *reply, size_t cap)
+{
+	ncfg_proto_request_t asked;
+	ncfg_authz_roots_t   roots = ncfg_authz_roots_default();
+	ncfg_cli_options_t   options;
+	char                 line[200];
+	char                 words[4][48];
+	char                 command[160];
+	char                 path[1024];
+	char                 err[NCFG_ERROR_MAX];
+	char                 who[NCFG_NODE_KEY_HEX];
+	const char          *claimed;
+	int                  count;
+
+	if (!policy || !reply || cap == 0u) {
+		return 0u;
+	}
+	if (!key) {
+		return say(reply, cap, "denied",
+		    "a grant on this machine is written here by root: `ncfg control user`");
+	}
+	if (!line_of(args ? args : "", args ? length : 0u, line, sizeof(line))) {
+		return say(reply, cap, "malformed", "a grant is one short line");
+	}
+	memset(words, 0, sizeof(words));
+	count = sscanf(line, "%47s %47s %47s %47s", words[0], words[1], words[2], words[3]);
+	if (count < 2 || count > 3 || !user_word(words[0]) ||
+	    (count == 3 && strcmp(words[2], "estate") != 0)) {
+		return say(reply, cap, "malformed",
+		    "a grant is USER TIER [estate], or USER default; TIER none, view, laptop or admin");
+	}
+	/* What `ncfg control user` may do as root here, an operator of the estate
+	 * may do from there -- the holder's "set from anywhere" (0347) -- and only
+	 * one this machine's `remote` block lets change everything: `admin`. */
+	memset(&asked, 0, sizeof(asked));
+	asked.kind = NCFG_PROTO_REQ_RELOAD;
+	err[0] = '\0';
+	if (!ncfg_authz_permitted(&roots, &policy->control, &policy->remote, NCFG_ARRIVED_REMOTE,
+	        NULL, &asked, err, sizeof(err))) {
+		return say(reply, cap, "denied", err);
+	}
+	(void)snprintf(command, sizeof(command), "user %s %s%s", words[0], words[1],
+	    count == 3 ? " estate" : "");
+	memset(&options, 0, sizeof(options));
+	options.config_dir = config_dir;
+	options.factory_dir = factory_dir;
+	err[0] = '\0';
+	ncfg_node_key_hex(key, who);
+	claimed = ncfg_node_claimed_user();
+	if (!ncfg_cli_control_command(command, &options, path, sizeof(path), err, sizeof(err))) {
+		ncfg_log_emitf("control", NCFG_LOG_WARNING, "host %.16s, for user %s, could not set "
+		    "the grant %s: %s", who, claimed ? claimed : "unnamed", command + 5, err);
+		return say(reply, cap, "refused", err);
+	}
+	ncfg_log_emitf("control", NCFG_LOG_NOTE, "host %.16s, for user %s, set the grant %s in %s",
+	    who, claimed ? claimed : "unnamed", command + 5, path);
+	return say(reply, cap, "ok", path);
 }
 
 /*

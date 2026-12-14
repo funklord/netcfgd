@@ -794,7 +794,7 @@ static int command_monitor_at(const ncfg_cli_options_t *options)
 	size_t      count = 0;
 	size_t      at;
 
-	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket))) {
+	if (!ncfg_fuzznet_at_socket(socket, sizeof(socket))) {
 		return fail("this user's host socket path does not fit");
 	}
 	if (!ncfg_fuzznet_events_at(socket, options->at, cursor, &next, &first, subjects,
@@ -1499,7 +1499,7 @@ static int command_status_at(const ncfg_cli_options_t *options)
 	ncfg_observed_t *observed;
 	int              code = NCFG_CLI_EXIT_OK;
 
-	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket))) {
+	if (!ncfg_fuzznet_at_socket(socket, sizeof(socket))) {
 		return fail("this user's host socket path does not fit");
 	}
 	err[0] = '\0';
@@ -1696,6 +1696,44 @@ static int command_hostup(const ncfg_cli_options_t *options, const char *command
 		return fail(answer);
 	}
 	ncfg_out_writef("%s%s", answer, answer[0] && answer[strlen(answer) - 1u] == '\n' ? "" : "\n");
+	return NCFG_CLI_EXIT_OK;
+}
+
+/*
+ * `ncfg control user NAME TIER [estate] --at HOST`, or `NAME default`: a grant
+ * on another machine, set there by its `grant` procedure as root's helper sets
+ * one here (0347's "from anywhere", 10.1025). That host's `remote` block must
+ * give this one `admin`, and through root's node only an admin's grant with
+ * `estate` may ask it.
+ */
+static int command_grant_at(const ncfg_cli_options_t *options, const char **positional,
+    size_t count)
+{
+	char socket[1100];
+	char args[160];
+	char answer[1024];
+	char err[NCFG_ERROR_MAX];
+
+	if (count < 3u || count > 4u || strcmp(positional[0], "user") != 0) {
+		return fail("with --at, `ncfg control` sets one user's grant there: `ncfg control "
+		            "user NAME TIER [estate] --at HOST`, or `NAME default`");
+	}
+	if (snprintf(args, sizeof(args), "%s %s%s%s", positional[1], positional[2],
+	        count == 4u ? " " : "", count == 4u ? positional[3] : "") >= (int)sizeof(args)) {
+		return fail("that grant is too long to send");
+	}
+	if (!ncfg_fuzznet_at_socket(socket, sizeof(socket))) {
+		return fail("this user's host socket path does not fit");
+	}
+	err[0] = '\0';
+	if (!ncfg_fuzznet_grant_at(socket, options->at, args, answer, sizeof(answer), err,
+	        sizeof(err))) {
+		return fail(err);
+	}
+	if (strncmp(answer, "ok", 2) != 0) {
+		return fail(answer);
+	}
+	ncfg_out_writef("%s: %s\n", options->at, answer[2] == ' ' ? answer + 3 : answer);
 	return NCFG_CLI_EXIT_OK;
 }
 
@@ -3076,6 +3114,10 @@ static int at_refused(const char *command, const ncfg_cli_options_t *options,
 	if (strcmp(command, "status") == 0) {
 		return 0; /* its own path, the `status` procedure */
 	}
+	/* A grant there: its own path too, the `grant` procedure (10.1025). */
+	if (strcmp(command, "control") == 0 && count > 0 && strcmp(positional[0], "user") == 0) {
+		return 0;
+	}
 	for (at = 0; at < sizeof(carried) / sizeof(carried[0]); at++) {
 		if (strcmp(command, carried[at]) == 0) {
 			break;
@@ -3150,7 +3192,8 @@ static int host_is_called(const char *socket, const char *key, const char *text)
  * since two of one name are refused rather than chosen between: what follows
  * may change a machine. A key or its start asks nobody.
  */
-static int resolve_at(const char *text, char *out, size_t out_size, char *err, size_t err_size)
+static int resolve_at(const char *run_dir, const char *text, char *out, size_t out_size,
+    char *err, size_t err_size)
 {
 	static char  keys[4096][NCFG_FUZZNET_KEY_TEXT];
 	char         socket[1100];
@@ -3166,9 +3209,14 @@ static int resolve_at(const char *text, char *out, size_t out_size, char *err, s
 		return 1;
 	}
 	why[0] = '\0';
-	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket)) ||
-	    !ncfg_fuzznet_members(socket, keys, sizeof(keys) / sizeof(keys[0]), &count, why,
-	        sizeof(why))) {
+	/* Through root's node the estate is root's `hosts` procedure: a user who
+	 * is no host may not ask fuzznet's `list peer` (0314). */
+	if (!ncfg_fuzznet_at_socket(socket, sizeof(socket)) ||
+	    !(ncfg_fuzznet_at_is_root()
+	            ? ncfg_fuzznet_root_members(run_dir, keys, sizeof(keys) / sizeof(keys[0]), &count,
+	                  why, sizeof(why))
+	            : ncfg_fuzznet_members(socket, keys, sizeof(keys) / sizeof(keys[0]), &count, why,
+	                  sizeof(why)))) {
 		ncfg_error_set(err, err_size, "%s", why[0] ? why : "this user's host did not answer");
 		return 0;
 	}
@@ -3212,12 +3260,24 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 		return refused;
 	}
 	/* Reaching another host is what this user's host is for, so asking to
-	 * starts it. Nothing else does: this machine's own verbs need none. */
+	 * starts it. Nothing else does: this machine's own verbs need none. A
+	 * user who is no host goes through root's node instead, as `ncfg hosts`
+	 * does, judged by their grant there (10.1023). */
 	if (options->at) {
 		char why[NCFG_ERROR_MAX];
+		char run_dir[NCFG_CLI_TEXT_MAX];
 
-		if (!ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, why, sizeof(why)) ||
-		    !resolve_at(options->at, host, sizeof(host), why, sizeof(why))) {
+		(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
+		why[0] = '\0';
+		if (!ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, why, sizeof(why))) {
+			if (ncfg_fuzznet_user_joined()) {
+				return fail(why);
+			}
+			if (!ncfg_fuzznet_at_through_root(run_dir, 1)) {
+				return fail(why); /* no node here to go through: join */
+			}
+		}
+		if (!resolve_at(run_dir, options->at, host, sizeof(host), why, sizeof(why))) {
 			return fail(why);
 		}
 		resolved = *options;
@@ -3297,6 +3357,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "block") == 0) {
 		return command_block(options, positional, count);
+	}
+	if (strcmp(command, "control") == 0 && options->at) {
+		return command_grant_at(options, positional, count);
 	}
 	if (strcmp(command, "control") == 0) {
 		return subcommand(ncfg_cli_control, options, positional, count);

@@ -587,6 +587,10 @@ int ncfg_fuzznet_daemon_socket(const char *run_dir, char *out, size_t out_size)
 
 /* Where a page is asked: a socket, and the host for a call across the estate
  * (NULL for the daemon on this machine). */
+/* Root's node, where `--at` goes for a user who is no host (10.1023); "" while
+ * it goes through this user's own. */
+static char at_root[1100];
+
 typedef struct {
 	const char *path;
 	const char *host;
@@ -595,6 +599,7 @@ typedef struct {
 	char        staged[18]; /* `@DIGEST` once it went in pieces, else "" */
 	int         wait_ms;    /* for `ask` on this machine; else fuzznet's round */
 	int         ran_maybe;  /* the request may have reached the daemon */
+	int         by_ask;     /* through root, `ask` even for what may be a read */
 } asked_t;
 
 #define MAY_NOT "this user may not look at this machine's network"
@@ -644,8 +649,15 @@ static int fuzznet_page(void *context, size_t from, char *page, size_t cap, size
 		}
 	} else if (asked->request) {
 		const char *request = asked->staged[0] ? asked->staged : asked->request;
+		/* Through root's node a read goes by `askview`, the procedure it
+		 * grants a reader at other hosts; a change by `ask`, an admin's. */
+		const char *procedure = asked->host && at_root[0] && !asked->staged[0] &&
+		        !asked->by_ask && strcmp(asked->path, at_root) == 0 &&
+		        !ncfg_fuzznet_request_writes(request)
+		    ? "askview" : "ask";
 		int wrote = asked->host
-		    ? snprintf(line, sizeof(line), "rrpc ask at %s %zu %s", asked->host, from, request)
+		    ? snprintf(line, sizeof(line), "rrpc %s at %s %zu %s", procedure, asked->host, from,
+		          request)
 		    : snprintf(line, sizeof(line), "rrpc ask %zu %s", from, request);
 
 		if (wrote <= 0 || (size_t)wrote >= sizeof(line)) {
@@ -725,6 +737,39 @@ int ncfg_fuzznet_status(const char *run_dir, char **out, size_t *length, char *e
 	memset(&asked, 0, sizeof(asked));
 	asked.path = path;
 	return ncfg_status_pages_join(fuzznet_page, &asked, out, length, err, err_size);
+}
+
+static int user_host_answers(const char *socket_path);
+
+int ncfg_fuzznet_at_through_root(const char *run_dir, int answering)
+{
+	/* A command wants a node that answers now: with none, it says what it
+	 * said before there was a way through root, which is to join. A window
+	 * that lives long takes the path, for a node that comes up later. */
+	if (!ncfg_fuzznet_daemon_socket(run_dir, at_root, sizeof(at_root)) ||
+	    (answering && !user_host_answers(at_root))) {
+		at_root[0] = '\0';
+		return 0;
+	}
+	return 1;
+}
+
+int ncfg_fuzznet_at_is_root(void)
+{
+	return at_root[0] != '\0';
+}
+
+int ncfg_fuzznet_at_socket(char *out, size_t out_size)
+{
+	if (!out || out_size == 0u) {
+		return 0;
+	}
+	if (at_root[0]) {
+		const int wrote = snprintf(out, out_size, "%s", at_root);
+
+		return wrote > 0 && (size_t)wrote < out_size;
+	}
+	return ncfg_fuzznet_user_socket(out, out_size);
 }
 
 int ncfg_fuzznet_user_socket(char *out, size_t out_size)
@@ -1073,7 +1118,38 @@ int ncfg_fuzznet_ask_at(const char *socket, const char *host, const char *reques
 		(void)snprintf(asked.staged, sizeof(asked.staged), "@%016llx",
 		    (unsigned long long)ncfg_status_page_digest(request, strlen(request)));
 	}
-	return pages_of_work(&asked, out, length, err, err_size);
+	/*
+	 * **Through root's node a request goes by `askview` first** (10.1023),
+	 * and by `ask` where that host answers that it is no read, or knows no
+	 * `askview`: which requests are reads is the far host's table, and a
+	 * second copy here would come to disagree with it. Either answer is
+	 * given before anything runs, so asking again runs it once.
+	 */
+	{
+		const int by_view = at_root[0] && !asked.staged[0] && strcmp(socket, at_root) == 0 &&
+		    !ncfg_fuzznet_request_writes(request);
+		const int got = pages_of_work(&asked, out, length, err, err_size);
+
+		if (!by_view || (got ? !(strstr(*out, "\"error\"") &&
+		                           strstr(*out, "`askview` carries reads alone"))
+		                     : !(err && strstr(err, "no procedure askview")))) {
+			return got;
+		}
+		if (got) {
+			free(*out);
+			*out = NULL;
+			*length = 0;
+		}
+		memset(&asked, 0, sizeof(asked));
+		asked.path = socket;
+		asked.host = host;
+		asked.request = request;
+		asked.by_ask = 1;
+		if (err && err_size) {
+			err[0] = '\0';
+		}
+		return pages_of_work(&asked, out, length, err, err_size);
+	}
 }
 
 int ncfg_fuzznet_request_writes(const char *request)
@@ -1404,6 +1480,41 @@ int ncfg_fuzznet_root_hostup(const char *run_dir, const char *args, char *out, s
 		return 0;
 	}
 	out[n] = '\0';
+	return 1;
+}
+
+int ncfg_fuzznet_grant_at(const char *socket, const char *host, const char *args, char *out,
+    size_t cap, char *err, size_t err_size)
+{
+	char line[NCFG_FUZZNET_REQUEST_MAX];
+	char reply[2048];
+	long n;
+	int  silent = 0;
+
+	if (!socket || !host || !args || !out || cap == 0u || strchr(args, '\n')) {
+		say(err, err_size, "nothing to ask");
+		return 0;
+	}
+	if (snprintf(line, sizeof(line), "rrpc grant at %s %s", host, args) >= (int)sizeof(line)) {
+		say(err, err_size, "the request is too long");
+		return 0;
+	}
+	if (!ncfg_fuzznet_ask(socket, line, reply, sizeof(reply), 8000, &silent, err, err_size)) {
+		return 0;
+	}
+	if (strncmp(reply, "ok ", 3) != 0) {
+		say(err, err_size, "fuzznet answered %.200s", reply);
+		return 0;
+	}
+	n = ncfg_fuzznet_unescape(reply + 3, strcspn(reply + 3, "\r\n"), out, cap - 1u);
+	if (n < 0) {
+		say(err, err_size, "that host's answer is not escaped as fuzznet escapes");
+		return 0;
+	}
+	out[n] = '\0';
+	while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == '\r')) {
+		out[--n] = '\0';
+	}
 	return 1;
 }
 

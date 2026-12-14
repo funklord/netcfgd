@@ -1248,6 +1248,7 @@ static void node_permits(const ncfg_main_policy_t *policy)
 		node_permit("eventlog", want, grant);
 		node_permit("hosts", want, grant);
 		node_permit("hostup", want, grant);
+		node_permit("askview", want, grant);
 		node_setting("local/events", want, grant);
 		return;
 	}
@@ -1270,34 +1271,58 @@ static void node_permits(const ncfg_main_policy_t *policy)
 	node_permit("hostup", want, grant);
 	node_permit("ask", want, grant);
 	node_permit("askpart", want, grant);
+	node_permit("askview", want, grant);
 	/* **A call at another host is a grant of its own** (fuzznet sec 1824):
-	 * this node forwards it under its own key, so only a user whose grant
-	 * says `estate` reaches the estate through it (0347). Nobody else, the
-	 * principals included -- root's own user needs no grant. */
+	 * this node forwards it under its own key, and the far host judges that
+	 * key, not the user, so the grant is what caps it (10.1023). A user whose
+	 * grant says `estate` may read there -- `status`, fuzznet's `events`, and `askview`,
+	 * which carries reads alone -- and only one whose grant is `admin` may
+	 * change anything -- `ask`, `askpart`, `do`, `grant`. Nobody else, the principals
+	 * included: root's own user needs no grant. */
 	{
-		const ncfg_principal_t *estate[16];
+		const ncfg_principal_t *readers[16];
+		const ncfg_principal_t *admins[16];
 		ncfg_principal_t        users[16];
-		size_t                  count = 0;
-		char                    at_grant[1024];
-		int                     at_want;
+		size_t                  reader_count = 0;
+		size_t                  admin_count = 0;
+		char                    read_grant[1024];
+		char                    admin_grant[1024];
+		int                     read_want;
+		int                     admin_want;
 
-		for (at = 0; at < policy->control.user_count && count < 16u; at++) {
+		for (at = 0; at < policy->control.user_count && reader_count < 16u; at++) {
 			if (policy->control.users[at].tier == NCFG_GRANT_NONE ||
 			    !policy->control.users[at].estate) {
 				continue;
 			}
-			users[count].kind = NCFG_PRINCIPAL_USER;
-			users[count].name = policy->control.users[at].user;
-			estate[count] = &users[count];
-			count++;
+			users[reader_count].kind = NCFG_PRINCIPAL_USER;
+			users[reader_count].name = policy->control.users[at].user;
+			readers[reader_count] = &users[reader_count];
+			if (policy->control.users[at].tier == NCFG_GRANT_ADMIN) {
+				admins[admin_count] = &users[reader_count];
+				admin_count++;
+			}
+			reader_count++;
 		}
-		at_want = count ? ncfg_main_node_permit_any_of(estate, count, at_grant, sizeof(at_grant))
-		                : 0;
-		if (at_want != 1) {
-			at_grant[0] = '\0';
+		read_want = reader_count ? ncfg_main_node_permit_any_of(readers, reader_count, read_grant,
+		                               sizeof(read_grant))
+		                         : 0;
+		if (read_want != 1) {
+			read_grant[0] = '\0';
 		}
-		node_permit_at("ask", at_want == 1, at_grant);
-		node_permit_at("askpart", at_want == 1, at_grant);
+		admin_want = admin_count ? ncfg_main_node_permit_any_of(admins, admin_count, admin_grant,
+		                               sizeof(admin_grant))
+		                         : 0;
+		if (admin_want != 1) {
+			admin_grant[0] = '\0';
+		}
+		node_permit_at("status", read_want == 1, read_grant);
+		node_permit_at("events", read_want == 1, read_grant);
+		node_permit_at("askview", read_want == 1, read_grant);
+		node_permit_at("ask", admin_want == 1, admin_grant);
+		node_permit_at("askpart", admin_want == 1, admin_grant);
+		node_permit_at("do", admin_want == 1, admin_grant);
+		node_permit_at("grant", admin_want == 1, admin_grant);
 	}
 	{
 		char login[96];
@@ -1369,6 +1394,11 @@ static size_t node_call(void *context, const char *name, const uint8_t *key,
 		return ncfg_main_ask(&driven->ask, key, key ? NULL : peer, args, length, answer, cap,
 		    escaped_cap, (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u);
 	}
+	if (strcmp(name, NCFG_NODE_PROCEDURE_ASK_VIEW) == 0) {
+		(void)clock_gettime(CLOCK_MONOTONIC, &now);
+		return ncfg_main_ask_view(&driven->ask, key, key ? NULL : peer, args, length, answer,
+		    cap, escaped_cap, (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u);
+	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_EVENTLOG) == 0) {
 		return ncfg_main_node_events(driven->policy, driven->subscribers, key ? NULL : peer,
 		    args, length, answer, cap, escaped_cap);
@@ -1376,6 +1406,11 @@ static size_t node_call(void *context, const char *name, const uint8_t *key,
 	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTUP) == 0) {
 		return ncfg_main_node_hostup(driven->policy, key ? NULL : peer, args, length, answer, cap,
 		    ncfg_node_local);
+	}
+	if (strcmp(name, NCFG_NODE_PROCEDURE_GRANT) == 0) {
+		return ncfg_main_node_grant(driven->policy, key,
+		    driven->desk ? driven->desk->config_dir : NULL,
+		    driven->desk ? driven->desk->factory_dir : NULL, args, length, answer, cap);
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTS) == 0) {
 		return ncfg_main_node_hosts(driven->policy, key ? NULL : peer, args, length, answer, cap,

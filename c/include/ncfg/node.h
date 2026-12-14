@@ -173,6 +173,12 @@ typedef struct {
 /* And `ask FROM REQUEST`: any request the control socket reads, answered as
  * the socket answers it (0312, 10.693). */
 #define NCFG_NODE_PROCEDURE_ASK "ask"
+/* And `askview FROM REQUEST`: `ask` for reads alone -- a request whose tier is
+ * above `view` is refused whoever calls. fuzznet admits a call at another host
+ * by the procedure's name (its sec 1824), so this is the name a node grants to
+ * a user whose grant reaches the estate for reading, and `ask` only to one
+ * whose grant is `admin` (10.1023). */
+#define NCFG_NODE_PROCEDURE_ASK_VIEW "askview"
 /* And `askpart`, a piece of a request too long for one line (10.695). */
 #define NCFG_NODE_PROCEDURE_ASK_PART "askpart"
 /* And `do`, a request carried out, for propagation to many hosts (10.708). */
@@ -186,6 +192,10 @@ typedef struct {
 /* And `hostup VERB ...`: fuzznet's holds on a machine, for a local user who is
  * no member and so has none of fuzznet's own verbs (10.1022). */
 #define NCFG_NODE_PROCEDURE_HOSTUP "hostup"
+
+/* And `grant USER TIER [estate]`: a user's grant on this machine, set by an
+ * operator of the estate (0347, project.md 10.1025). */
+#define NCFG_NODE_PROCEDURE_GRANT "grant"
 
 /*
  * netcfgd's SUBCMDs under fuzznet's FZN_CMD_EXTENSION (its `wire/cmd.h` and

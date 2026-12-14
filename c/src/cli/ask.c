@@ -362,7 +362,7 @@ static int ask_elsewhere(const ncfg_proto_request_t *request, ncfg_proto_message
 	int        writes;
 	int        settles = 0;
 
-	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket))) {
+	if (!ncfg_fuzznet_at_socket(socket, sizeof(socket))) {
 		ncfg_error_set(err, err_size, "this user's host socket path does not fit");
 		return 0;
 	}

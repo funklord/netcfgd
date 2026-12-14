@@ -435,6 +435,8 @@ test: $(TESTS) $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
 	timeout 120 sh tests/host_user.sh || fail=1; \
 	echo "== tests/hostup.sh"; \
 	timeout 80 sh tests/hostup.sh || fail=1; \
+	echo "== tests/node_at_root.sh"; \
+	timeout 220 sh tests/node_at_root.sh || fail=1; \
 	echo "== tests/ncfg_waits.sh"; \
 	timeout 90 sh tests/ncfg_waits.sh || fail=1; \
 	echo "== tests/node_remote.sh"; \

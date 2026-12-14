@@ -504,14 +504,32 @@ QStringList ncfg_main_window::estate_members()
 	size_t      count = 0;
 	QStringList found;
 	static bool started = false;
+	static char root_run[512];
 
 	/* Held for as long as this window runs, by a person who has joined something
 	 * (0314): their daemon is what knows, and it stops with the last client. */
-	if (!started) {
+	if (!started && !root_run[0]) {
 		started = ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, ignored, sizeof(ignored)) != 0;
+#ifndef Q_OS_ANDROID
+		/* One who has not is a client of this machine (0314): the estate as
+		 * root's node lists it, and another host reached through that node,
+		 * judged by their grant there (10.1023). Decided once, beside the
+		 * default socket, `$NCFG_RUN_DIR`'s where that is set. */
+		if (!started && !ncfg_fuzznet_user_joined()) {
+			const char *local = ncfg_client_default_socket();
+
+			if (!local || !ncfg_fuzznet_run_dir_of(local, root_run, sizeof(root_run)) ||
+			    !ncfg_fuzznet_at_through_root(root_run, 0)) {
+				root_run[0] = '\0';
+			}
+		}
+#endif
 	}
-	if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
-	    ncfg_fuzznet_members(socket, keys, 256u, &count, ignored, sizeof(ignored))) {
+	if (root_run[0] ? ncfg_fuzznet_root_members(root_run, keys, 256u, &count, ignored,
+	                      sizeof(ignored))
+	                : ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+	                      ncfg_fuzznet_members(socket, keys, 256u, &count, ignored,
+	                          sizeof(ignored))) {
 		for (size_t at = 0; at < count; at++) {
 			found << QString::fromUtf8(keys[at]);
 		}
@@ -533,7 +551,7 @@ void ncfg_main_window::poll_node()
 		return;
 	}
 	const size_t from = cursor_known ? node_cursor : (size_t)-1 / 2u;
-	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket)) ||
+	if (!ncfg_fuzznet_at_socket(socket, sizeof(socket)) ||
 	    !ncfg_fuzznet_events_at(socket, key.constData(), from, &next, &first, subjects, 64u,
 	                            &count, err, sizeof(err))) {
 		/* No cursor to read: refresh on the old clock rather than never. */

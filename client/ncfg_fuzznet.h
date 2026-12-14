@@ -213,6 +213,24 @@ void ncfg_fuzznet_events_end(ncfg_fuzznet_events_t *events);
  */
 int ncfg_fuzznet_user_socket(char *out, size_t out_size);
 
+/*
+ * Where a call at another host goes (10.1023): this user's own host, or -- once
+ * `ncfg_fuzznet_at_through_root` has said so for this process -- the root
+ * daemon's node in `run_dir`, for a user who is no host and whose grant there
+ * says `estate`. Through root a read goes by `askview`, a change by `ask`, which
+ * root's node grants only to an admin's grant. 0 where the path does not fit, or
+ * `answering` asks for a node answering there now and none does, which leaves
+ * calls going through this user's own.
+ */
+int ncfg_fuzznet_at_through_root(const char *run_dir, int answering);
+/* A user's grant on HOST by its `grant` procedure (10.1025): ARGS `USER TIER
+ * [estate]` or `USER default`; `out` that host's answer, `ok PATH` or a
+ * refusal, which is still 1: the call went through. */
+int ncfg_fuzznet_grant_at(const char *socket, const char *host, const char *args, char *out,
+    size_t cap, char *err, size_t err_size);
+int ncfg_fuzznet_at_is_root(void);
+int ncfg_fuzznet_at_socket(char *out, size_t out_size);
+
 /* The file beside that socket whose shared lock is a client's hold on the daemon
  * (0314). Into `out`; 0 where it does not fit. */
 int ncfg_fuzznet_user_lock(char *out, size_t out_size);
