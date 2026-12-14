@@ -444,6 +444,7 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
 	char                 buffer[1024];
 	int                  count;
 	int                  writes;
+	int                  switched;
 	int                  self;
 	size_t               n;
 
@@ -460,21 +461,29 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
 	memset(words, 0, sizeof(words));
 	count = sscanf(line, "%71s %71s %71s %71s", words[0], words[1], words[2], words[3]);
 	if (count < 1) {
-		return say(reply, cap, "malformed", "hostup takes hold, release, get or list");
+		return say(reply, cap, "malformed", "hostup takes hold, release, on, off, get or list");
 	}
-	writes = strcmp(words[0], "hold") == 0 || strcmp(words[0], "release") == 0;
+	switched = strcmp(words[0], "on") == 0 || strcmp(words[0], "off") == 0;
+	writes = switched || strcmp(words[0], "hold") == 0 || strcmp(words[0], "release") == 0;
 	if (!writes && strcmp(words[0], "get") != 0 && strcmp(words[0], "list") != 0) {
-		return say(reply, cap, "malformed", "hostup takes hold, release, get or list");
+		return say(reply, cap, "malformed", "hostup takes hold, release, on, off, get or list");
+	}
+	if (switched && count != 2) {
+		return say(reply, cap, "malformed", "`on TARGET` and `off TARGET` take nothing more");
 	}
 	if (strcmp(words[0], "list") != 0 && (count < 2 || !hostup_word(words[1], 64u))) {
 		return say(reply, cap, "malformed",
 		    "a machine is `self`, a host's name or the start of its key");
 	}
 	self = strcmp(words[1], "self") == 0;
-	/* Reading is `view`; holding is `laptop`, which takes a radio or a tunnel
-	 * up too, and another machine wants the grant's `estate` besides. */
+	/* Reading is `view`; holding and turning on are `laptop`, which takes a
+	 * radio or a tunnel up too; turning off is `admin`, as raidcfgd has it,
+	 * since a machine nothing holds may still be somebody's at its keyboard.
+	 * Another machine wants the grant's `estate` besides. */
 	memset(&asked, 0, sizeof(asked));
-	asked.kind = writes ? NCFG_PROTO_REQ_RADIO_SET : NCFG_PROTO_REQ_STATUS;
+	asked.kind = strcmp(words[0], "off") == 0 ? NCFG_PROTO_REQ_RELOAD
+	           : writes                       ? NCFG_PROTO_REQ_RADIO_SET
+	                                          : NCFG_PROTO_REQ_STATUS;
 	err[0] = '\0';
 	if (!ncfg_authz_permitted(&roots, &policy->control, &policy->remote, NCFG_ARRIVED_LOCAL,
 	        local, &asked, err, sizeof(err))) {
@@ -482,7 +491,7 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
 	}
 	if (writes && !self && !ncfg_authz_estate(&roots, &policy->control, local)) {
 		return say(reply, cap, "denied",
-		    "holding another machine up reaches the estate, and this user's grant does not: "
+		    "holding, or turning on or off, another machine reaches the estate, and this user's grant does not: "
 		    "an administrator gives it with `ncfg control user NAME TIER estate`");
 	}
 	/* Whose hold it is, by name, so a list says who wants the machine: the
@@ -502,7 +511,11 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
 	} else {
 		(void)snprintf(who, sizeof(who), "uid%lu", (unsigned long)local->uid);
 	}
-	if (strcmp(words[0], "hold") == 0) {
+	if (switched) {
+		/* fuzznet's switch (its sec 1827): on wakes TARGET once and keeps it on,
+		 * no hold; off hands it back to its holds, off now if nothing holds it. */
+		(void)snprintf(request, sizeof(request), "set hostup %s %s", words[1], words[0]);
+	} else if (strcmp(words[0], "hold") == 0) {
 		char         *end = NULL;
 		unsigned long seconds = strtoul(words[2], &end, 10);
 

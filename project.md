@@ -7061,6 +7061,21 @@ through its own node, not this procedure. The window's fleet view has
 "Keep it up for an hour" and "Let it go" for the selected machine, which run
 `ncfg hold` and `ncfg release`.
 
+**Turning a machine on and off by hand** (fuzznet sec 1827, the holder's
+design, 2026-12-13), through the same procedure, as raidcfgd offers it
+(its 5fb7e44):
+
+    ncfg turn-on HOST               set hostup HOST on
+    ncfg turn-off HOST              set hostup HOST off
+
+On wakes the machine once and keeps it on whatever its idle time, as one a
+person switched on -- no hold; off hands it back to its holds: off now if
+nothing holds it, else kept up for them (`ok held N`). **On is `laptop`, as a
+hold is; off is `admin`**, the line raidcfgd drew: a machine nothing holds may
+still be somebody's at its keyboard, and an off cannot be taken back the way
+a hold can. Another machine wants the grant's `estate` for either. The fleet
+view has "Turn on" and "Turn off" beside the hold buttons.
+
 **Waking this machine is what the configuration already says**: a device
 whose `ethtool { wol }` includes `g`, the magic packet, has its address
 written as fuzznet's `host/wake` (`lan AA:BB:...`), so the estate can wake a
@@ -7085,10 +7100,11 @@ host says (fuzznet's `fzn_daemon_call_claimed_user`) -- a claim by an estate
 member, never proof, so it is logged and decides nothing (`node_fleet.sh`).
 
 Measured: `tests/hostup.sh` (a hold written, read, listed with whose and
-why, let go; the permit-at grant reaching fuzznet; a dummy link with
+why, let go; turned on, and turned off under a hold answered `held 1`; the permit-at grant reaching fuzznet; a dummy link with
 `wol = "g"` published as `host/wake`); `node_answer_test` (the
-judgement by grant, as an ordinary user); `gui/tests/fleet_tab.cpp` (the
-two buttons run the two verbs).
+judgement by grant, as an ordinary user -- off refused to `laptop`, which
+a sabotage making it `laptop`'s showed failing); `gui/tests/fleet_tab.cpp`
+(the four buttons run the four verbs).
 
 ## 10.1021 Each user has a grant, and the group is only the way in {#user-grants}
 

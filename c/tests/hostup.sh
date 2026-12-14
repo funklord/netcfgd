@@ -1,6 +1,7 @@
 #!/bin/sh
 # hostup.sh -- fuzznet's holds through this machine's netcfgd (project.md
-# 10.1022): `ncfg hold`, `ncfg holds` and `ncfg release`, which a local user who
+# 10.1022): `ncfg hold`, `ncfg holds`, `ncfg release`, `ncfg turn-on` and
+# `ncfg turn-off`, which a local user who
 # is no estate member reaches through the root daemon. Run by `make test`.
 #
 # In a user namespace the caller is uid 0 there, so this is root's path; who
@@ -68,6 +69,20 @@ check $? "\`ncfg release self backup\` lets it go"
 timeout 5 "$C" holds self --run-dir "$R/run" > "$R/after" 2>&1
 grep -q '^ok idle' "$R/after"
 check $? "  and the machine reads idle again"
+
+# fuzznet's switch (its sec 1827): on keeps a machine on, no hold; off hands it
+# back to its holds -- under one it is kept up and says so. No --switch-off is
+# given, so nothing here can switch the machine the test runs on off.
+timeout 5 "$C" turn-on self --run-dir "$R/run" > "$R/on" 2>&1
+check $? "\`ncfg turn-on self\` is taken ($(head -c 40 "$R/on"))"
+timeout 5 "$C" hold self 5 backup --run-dir "$R/run" > /dev/null 2>&1
+timeout 5 "$C" turn-off self --run-dir "$R/run" > "$R/off" 2>&1
+[ $? -eq 0 ] && grep -q '^ok held 1' "$R/off"
+check $? "\`ncfg turn-off self\` under a hold is answered held ($(head -c 40 "$R/off"))"
+timeout 5 "$C" release self backup --run-dir "$R/run" > /dev/null 2>&1
+timeout 5 "$C" turn-off self extra --run-dir "$R/run" > /dev/null 2>&1
+[ $? -ne 0 ]
+check $? "\`turn-off\` takes one machine and nothing more"
 
 timeout 5 "$C" hold self 0 --run-dir "$R/run" > /dev/null 2>&1
 [ $? -ne 0 ]

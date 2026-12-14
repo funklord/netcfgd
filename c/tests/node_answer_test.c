@@ -189,6 +189,22 @@ static void a_hold_is_judged_by_the_users_grant(void)
 	    hostup_ask);
 	(void)snprintf(expected, sizeof(expected), "remove hostup nas %s_ncfg", name);
 	check(strcmp(hostup_asked, expected) == 0, "  and lets its own hold go");
+	(void)ncfg_main_node_hostup(&policy, &peer, "on nas", 6u, reply, sizeof(reply), hostup_ask);
+	check(strcmp(hostup_asked, "set hostup nas on") == 0,
+	    "granted laptop and the estate, a user turns another machine on");
+	hostup_asked[0] = '\0';
+	(void)ncfg_main_node_hostup(&policy, &peer, "off self", 8u, reply, sizeof(reply), hostup_ask);
+	check(hostup_asked[0] == '\0' && strncmp(reply, "denied ", 7) == 0,
+	    "  but turning one off is admin's");
+	grant.tier = NCFG_GRANT_ADMIN;
+	(void)ncfg_main_node_hostup(&policy, &peer, "off self", 8u, reply, sizeof(reply), hostup_ask);
+	check(strcmp(hostup_asked, "set hostup self off") == 0, "granted admin, a user turns it off");
+	hostup_asked[0] = '\0';
+	(void)ncfg_main_node_hostup(&policy, &peer, "off self now", 12u, reply, sizeof(reply),
+	    hostup_ask);
+	check(hostup_asked[0] == '\0' && strncmp(reply, "malformed ", 10) == 0,
+	    "  and `off` takes nothing past the machine");
+	grant.tier = NCFG_GRANT_LAPTOP;
 
 	hostup_asked[0] = '\0';
 	(void)ncfg_main_node_hostup(&policy, NULL, "get self", 8u, reply, sizeof(reply), hostup_ask);

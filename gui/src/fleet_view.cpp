@@ -94,6 +94,22 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	    "nothing holds it."));
 	connect(release_button, &QPushButton::clicked, this, [this]() { (void)hold_selected(0); });
 	table->add_control(release_button);
+	/* fuzznet's switch (its sec 1827): on wakes the machine and keeps it on,
+	 * as one a person switched on; off hands it back to its holds. */
+	auto *on_button = new QPushButton(QStringLiteral("Turn on"), this);
+	on_button->setObjectName(QStringLiteral("fleet_turn_on"));
+	on_button->setToolTip(QStringLiteral(
+	    "Wake the selected machine if it is off and keep it on, whatever its idle time, "
+	    "until it is turned off."));
+	connect(on_button, &QPushButton::clicked, this, [this]() { (void)switch_selected(true); });
+	table->add_control(on_button);
+	auto *off_button = new QPushButton(QStringLiteral("Turn off"), this);
+	off_button->setObjectName(QStringLiteral("fleet_turn_off"));
+	off_button->setToolTip(QStringLiteral(
+	    "Switch the selected machine off now if nothing holds it; if something does, it "
+	    "stays up for the holds and goes off when they end. Needs the admin grant."));
+	connect(off_button, &QPushButton::clicked, this, [this]() { (void)switch_selected(false); });
+	table->add_control(off_button);
 	auto *pair_button = new QPushButton(QStringLiteral("Pair a phone..."), this);
 	pair_button->setToolTip(QStringLiteral(
 	    "Show a code the netcfgd app on a phone scans to join this machine's estate."));
@@ -106,6 +122,8 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	member_button->hide();
 	hold_button->hide();
 	release_button->hide();
+	on_button->hide();
+	off_button->hide();
 	seal_button->hide();
 	pair_button->hide();
 	auto *forget_button = new QPushButton(QStringLiteral("Forget this host..."), this);
@@ -512,6 +530,19 @@ bool ncfg_fleet_view::hold_selected(int minutes)
 		    QByteArray());
 	}
 	return act(QStringList { QStringLiteral("release"), key, QStringLiteral("window") },
+	    QByteArray());
+}
+
+bool ncfg_fleet_view::switch_selected(bool on)
+{
+	const QString key = table->selected_cell(KEY_COLUMN);
+
+	if (key.isEmpty()) {
+		action_said = QStringLiteral("Select a node first.");
+		draw();
+		return false;
+	}
+	return act(QStringList { on ? QStringLiteral("turn-on") : QStringLiteral("turn-off"), key },
 	    QByteArray());
 }
 

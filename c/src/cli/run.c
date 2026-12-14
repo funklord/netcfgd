@@ -1644,6 +1644,8 @@ static int command_nodes(const ncfg_cli_options_t *options, const char **positio
  *     ncfg hold HOST MINUTES [WHY]     keep HOST up, waking it if it is off
  *     ncfg release HOST [WHY]          let this user's hold go
  *     ncfg holds [HOST]                what holds which machine
+ *     ncfg turn-on HOST                wake it, and keep it on until turned off
+ *     ncfg turn-off HOST               off now unless held; holds rule it again
  */
 static int command_hostup(const ncfg_cli_options_t *options, const char *command,
     const char **positional, size_t count)
@@ -1672,6 +1674,12 @@ static int command_hostup(const ncfg_cli_options_t *options, const char *command
 		why = count == 2u ? positional[1] : NULL;
 		(void)snprintf(args, sizeof(args), "release %.64s%s%.40s", positional[0],
 		    why ? " " : "", why ? why : "");
+	} else if (strcmp(command, "turn-on") == 0 || strcmp(command, "turn-off") == 0) {
+		if (count != 1u) {
+			return fail("`ncfg turn-on HOST` and `ncfg turn-off HOST`: HOST is `self`, a "
+			            "host's name or the start of its key");
+		}
+		(void)snprintf(args, sizeof(args), "%s %.64s", command + 5, positional[0]);
 	} else if (count == 1u) {
 		(void)snprintf(args, sizeof(args), "get %.64s", positional[0]);
 	} else if (count == 0u) {
@@ -3257,7 +3265,8 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 		return command_nodes(options, positional, count);
 	}
 	if (strcmp(command, "hold") == 0 || strcmp(command, "release") == 0 ||
-	    strcmp(command, "holds") == 0) {
+	    strcmp(command, "holds") == 0 || strcmp(command, "turn-on") == 0 ||
+	    strcmp(command, "turn-off") == 0) {
 		return command_hostup(options, command, positional, count);
 	}
 	if (strcmp(command, "join") == 0) {

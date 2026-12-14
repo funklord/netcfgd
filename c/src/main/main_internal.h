@@ -399,10 +399,11 @@ size_t ncfg_main_node_hosts(const ncfg_main_policy_t *policy, const ncfg_peer_t 
 
 /*
  * fuzznet's hostup for a local user of this machine (10.1022): `hold TARGET
- * SECONDS [WHY]`, `release TARGET [WHY]`, `get TARGET`, `list [FROM]`. A hold
- * is written as this node's, tagged with the caller's user name, and judged
- * by netcfgd's grant: reading is `view`, holding this machine (`self`) is
- * `laptop`, holding another is `laptop` and the grant's `estate` (0347). Not
+ * SECONDS [WHY]`, `release TARGET [WHY]`, `on TARGET`, `off TARGET`, `get
+ * TARGET`, `list [FROM]`. A hold is written as this node's, tagged with the
+ * caller's user name, and judged by netcfgd's grant: reading is `view`,
+ * holding or turning on this machine (`self`) is `laptop`, turning it off
+ * `admin`, and another machine wants the grant's `estate` besides (0347). Not
  * for another host, which holds through its own node.
  */
 size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,

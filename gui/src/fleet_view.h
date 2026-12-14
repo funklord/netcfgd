@@ -69,6 +69,9 @@ public:
 	/* Hold the selected node's machine up for `minutes` through `ncfg hold`,
 	 * or let this user's hold go where it is 0 (10.1022). */
 	bool hold_selected(int minutes);
+	/* Turn the selected node's machine on or off through `ncfg turn-on` and
+	 * `ncfg turn-off`: on keeps it on, off hands it back to its holds. */
+	bool switch_selected(bool on);
 
 public slots:
 	/* One round, unless one is still going: a slow node must not stack up

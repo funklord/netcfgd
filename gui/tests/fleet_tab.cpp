@@ -88,7 +88,7 @@ int main(int argc, char **argv)
 	check(script.open(QIODevice::WriteOnly), "the stand-in ncfg is written");
 	script.write("#!/bin/sh\n"
 	             "case \"$1\" in\n"
-	             "reload|hosts|secret|hold|release)\n"
+	             "reload|hosts|secret|hold|release|turn-on|turn-off)\n"
 	             "  echo \"$*\" >> \"$FLEET_LOG.acts\"\n"
 	             "  [ \"$1\" = secret ] && cat >> \"$FLEET_LOG.input\"\n"
 	             "  [ \"$FLEET_MODE\" = refuse ] && { echo 'ncfg: group has no members' >&2; "
@@ -207,6 +207,10 @@ int main(int argc, char **argv)
 		wait();
 		check(view.hold_selected(0), "let it go starts");
 		wait();
+		check(view.switch_selected(true), "turn on starts");
+		wait();
+		check(view.switch_selected(false), "turn off starts");
+		wait();
 		QFile acts(log + QStringLiteral(".acts"));
 		QFile input(log + QStringLiteral(".input"));
 		const QByteArray asked = acts.open(QIODevice::ReadOnly) ? acts.readAll() : QByteArray();
@@ -215,7 +219,9 @@ int main(int argc, char **argv)
 		          asked.contains(("hosts member " + up + " zone1").toUtf8()) &&
 		          asked.contains("secret seal zone1 wg/key") &&
 		          asked.contains(("hold " + held + " 60 window").toUtf8()) &&
-		          asked.contains(("release " + held + " window").toUtf8()),
+		          asked.contains(("release " + held + " window").toUtf8()) &&
+		          asked.contains(("turn-on " + held + "\n").toUtf8()) &&
+		          asked.contains(("turn-off " + held + "\n").toUtf8()),
 		      "each is ncfg's own verb", QString::fromUtf8(asked));
 		check(given.startsWith(secret.toUtf8() + '\n'), "the value goes to standard input");
 		check(!asked.contains(secret.toUtf8()), "  and is on no command line");
