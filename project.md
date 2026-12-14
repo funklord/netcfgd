@@ -7036,6 +7036,41 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1035 A link's card: vendor, model and driver {#link-hardware}
+
+Status:  settled 2026-12-14
+Decides: link-hardware
+
+The holder, 2026-12-14: "When listing devices and links we should have a
+mfg/vendor/model column." Each observed link with a card behind it -- sysfs's
+`class/net/NAME/device` -- now carries `vendor`, `model` and `driver`; a
+virtual one has none.
+
+**The names are udev's record of the card, keyed by its bus address**
+(`/run/udev/data/+pci:0000:05:00.0`, `ID_VENDOR_FROM_DATABASE` and
+`ID_MODEL_FROM_DATABASE`), not its record of the interface: that one is named
+by ifindex (`n2`) and does not say which interface it is, so a daemon in a
+network namespace of its own would have read the host's eth0 for its own index
+2. Failing udev -- OpenWrt has none -- a USB card's own manufacturer and
+product strings, then the numbers the kernel has, `pci 15b3:1007` or `usb
+0bda:8153`, as lspci and lsusb print them; the driver is the uevent's. The
+udev root is `NCFG_UDEV_DATA_ROOT` (default `/run/udev/data`), and **empty asks
+nothing**, so a test's zeroed roots never read the machine's cards. Parsing
+pci.ids was the alternative for machines without udev; not taken, since a
+machine without udev is mostly one without pci.ids too, and the numbers are
+what a person looks up there anyway.
+
+**The window** shows a `hardware` column in the links and devices tabs, last
+so it never costs the MAC its width (which a column added mid-table once did):
+the vendor without its legal form and the model without the board it sits on --
+"Broadcom NetXtreme BCM5715 Gigabit Ethernet" -- and in the cell's tooltip the
+names whole, with the driver.
+
+Measured: `hardware_test` (a PCI card named by udev, the same with udev not
+asked, a USB card by its strings, a virtual link with nothing) and
+`hardware_test real` on the ml350 (both Broadcom ports `tg3`, both ConnectX-3
+Pro ports `mlx4_core`); the window against an observe-only daemon there.
+
 ## 10.1034 The firewall view shows what else filters this machine {#firewall-elsewhere}
 
 Status:  settled 2026-12-14

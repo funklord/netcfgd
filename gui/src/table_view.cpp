@@ -45,6 +45,13 @@ ncfg_table_view::ncfg_table_view(const QStringList &columns, const QString &obje
 	connect(table, &QTableWidget::doubleClicked, this, &ncfg_table_view::activated);
 }
 
+void ncfg_table_view::set_cell_tip(int row, int column, const QString &text)
+{
+	if (QTableWidgetItem *item = table->item(row, column)) {
+		item->setToolTip(text);
+	}
+}
+
 void ncfg_table_view::show_rows(const QList<QStringList> &rows)
 {
 	const int columns = table->columnCount();

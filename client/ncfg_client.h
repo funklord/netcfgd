@@ -188,6 +188,11 @@ typedef struct {
 	char *name;
 	char *kind;      /* the kernel's link kind; "" for a real NIC */
 	char *mac;
+	/* The card behind it (10.1035), NULL on a virtual link or from a daemon
+	 * that does not say: who made it, what it is, the kernel's driver. */
+	char *vendor;
+	char *model;
+	char *driver;
 	char *addresses; /* comma-separated, already ordered by the daemon */
 	int   mtu;
 	int   up;

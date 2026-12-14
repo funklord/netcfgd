@@ -657,6 +657,13 @@ typedef struct {
 	char   *probe_detail;
 	int64_t mtu;
 	char   *mac;
+	/* The card behind it, where there is one (10.1035): who made it and what
+	 * it is, as the hardware database names them -- or the bus's numbers,
+	 * `pci 15b3:1007`, where nothing does -- and the kernel's driver. NULL on
+	 * a virtual link. */
+	char   *vendor;
+	char   *model;
+	char   *driver;
 	char   *master; /* bridge or bond this link is enslaved to */
 	/* The device this virtual link rides on. A VLAN's and a macvlan's parent,
 	 * a tunnel's and a VXLAN's underlay: one field, because the document has

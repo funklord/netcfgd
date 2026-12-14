@@ -153,6 +153,10 @@ struct ncfg_link_row {
 	QString kind;
 	QString state;
 	QString mac;
+	/* The card behind it (10.1035): empty on a virtual link. */
+	QString vendor;
+	QString model;
+	QString driver;
 	QString addresses;
 	/* The prefixes an upstream delegated over this link, comma-joined;
 	 * empty where none. */
@@ -201,6 +205,14 @@ QString ncfg_link_state_shown(const ncfg_link_row &link);
  * prefix is not an address on this link, it is what the router hands on.
  */
 QString ncfg_link_addresses_shown(const ncfg_link_row &link);
+
+/*
+ * The hardware cell for a link (10.1035): who made its card and what it is,
+ * short -- "Mellanox MT27520 Family [ConnectX-3 Pro]" -- and in `*full`, for a
+ * tooltip, the names as the database has them and the driver. Empty on a
+ * virtual link.
+ */
+QString ncfg_link_hardware_shown(const ncfg_link_row &link, QString *full = nullptr);
 
 /*
  * One saved wireless network, as the document describes it.

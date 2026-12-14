@@ -21,6 +21,8 @@ extern "C" {
 
 #include <cstring>
 
+#include <QRegularExpression>
+
 namespace {
 
 /*
@@ -94,6 +96,45 @@ QString ncfg_link_state_shown(const ncfg_link_row &link)
 		shown += QStringLiteral(" half");
 	}
 	return shown;
+}
+
+QString ncfg_link_hardware_shown(const ncfg_link_row &link, QString *full)
+{
+	/* The database's company names carry their legal form -- "Broadcom Inc.
+	 * and subsidiaries", "Intel Corporation" -- which a column has no room
+	 * for and a reader does not need; the tooltip keeps them whole. */
+	QString vendor = link.vendor;
+	static const char *const forms[] = { " Inc. and subsidiaries", " Technologies", " Corporation",
+		" Semiconductor Corp.", " Semiconductor Co., Ltd.", " Co., Ltd.", " Corp.", " Inc.",
+		", Inc.", " Ltd.", " GmbH", " AG" };
+	for (const char *form : forms) {
+		if (vendor.endsWith(QLatin1String(form))) {
+			vendor.chop(static_cast<int>(strlen(form)));
+			break;
+		}
+	}
+	/* A model the database qualifies with the board it sits on keeps the
+	 * chip: "NetXtreme BCM5715 Gigabit Ethernet (NC326i ...)". */
+	QString model = link.model;
+	const int board = model.indexOf(QStringLiteral(" ("));
+	if (board > 0) {
+		model.truncate(board);
+	}
+	if (full) {
+		QStringList said;
+		if (!link.vendor.isEmpty()) {
+			said << link.vendor;
+		}
+		if (!link.model.isEmpty()) {
+			said << link.model;
+		}
+		if (!link.driver.isEmpty()) {
+			said << QStringLiteral("driver %1").arg(link.driver);
+		}
+		*full = said.join(QStringLiteral("\n"));
+	}
+	return QStringList { vendor, model }.filter(QRegularExpression(QStringLiteral("."))).join(
+	    QLatin1Char(' '));
 }
 
 QString ncfg_link_addresses_shown(const ncfg_link_row &link)
@@ -567,6 +608,9 @@ bool ncfg_connection::links(QList<ncfg_link_row> *out, QString *error)
 		row.speed = link.speed;
 		row.duplex = from_c(link.duplex);
 		row.mac = from_c(link.mac);
+		row.vendor = from_c(link.vendor);
+		row.model = from_c(link.model);
+		row.driver = from_c(link.driver);
 		row.addresses = from_c(link.addresses);
 		row.delegated = from_c(link.delegated);
 		row.default_route = link.default_route != 0;

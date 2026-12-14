@@ -164,6 +164,10 @@ int ncfg_observe_roots_default(ncfg_observe_roots_t *out, char *err, size_t err_
 	    sizeof(out->proc), err, err_size)) {
 		return 0;
 	}
+	if (!root_from_env(NCFG_OBSERVE_UDEV_ROOT_ENV, NCFG_OBSERVE_UDEV_ROOT_DEFAULT, out->udev,
+	    sizeof(out->udev), err, err_size)) {
+		return 0;
+	}
 	return root_from_env(NCFG_OBSERVE_SYS_ROOT_ENV, NCFG_OBSERVE_SYS_ROOT_DEFAULT, out->sys,
 	    sizeof(out->sys), err, err_size);
 }

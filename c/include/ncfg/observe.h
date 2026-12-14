@@ -189,6 +189,9 @@
 #define NCFG_OBSERVE_SYS_ROOT_ENV "NCFG_SYS_ROOT"
 
 #define NCFG_OBSERVE_PROC_ROOT_DEFAULT "/proc"
+/* udev's records, for a card's vendor and model (10.1035). */
+#define NCFG_OBSERVE_UDEV_ROOT_ENV "NCFG_UDEV_DATA_ROOT"
+#define NCFG_OBSERVE_UDEV_ROOT_DEFAULT "/run/udev/data"
 #define NCFG_OBSERVE_SYS_ROOT_DEFAULT "/sys"
 
 /*
@@ -225,6 +228,10 @@ typedef struct {
 	 * the program they would start.
 	 */
 	char hostapd[NCFG_OBSERVE_ROOT_MAX];
+	/* udev's records (10.1035), for the names of a link's card. **Empty asks
+	 * nothing**, as a test's zeroed roots are: the machine's would name the
+	 * machine's cards. `ncfg_observe_roots_default` fills it. */
+	char udev[NCFG_OBSERVE_ROOT_MAX];
 } ncfg_observe_roots_t;
 
 /*
@@ -886,6 +893,14 @@ int ncfg_observe_legacy_firewall(ncfg_observed_t *observed, const ncfg_observe_r
 /* For a test: the save programs to run in place of the installed ones, and
  * the last answers forgotten. */
 void ncfg_observe_legacy_programs(const char *ipv4, const char *ipv6);
+
+/*
+ * Each link's card, where it has one (10.1035): `vendor`, `model` and
+ * `driver`, from udev's record of the card under `roots->udev` and sysfs under
+ * `roots->class_net`. Fails only out of memory.
+ */
+int ncfg_observe_hardware(ncfg_observed_t *observed, const ncfg_observe_roots_t *roots,
+    char *err, size_t err_size);
 
 /* One kernel rule of the firewall as the observation holds it, words for
  * enums: what the pass above does for each rule it reads, public so a test

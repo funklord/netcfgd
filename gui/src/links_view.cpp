@@ -60,7 +60,11 @@ ncfg_links_view::ncfg_links_view(ncfg_connection *connection, QWidget *parent)
 	        << QStringLiteral("set")
 	        << QStringLiteral("state") << QStringLiteral("device")
 	        << QStringLiteral("addresses") << QStringLiteral("mtu")
-	        << QStringLiteral("mac");
+	        << QStringLiteral("mac")
+	        /* Who made the card and what it is (10.1035, the holder's
+	         * "mfg/vendor/model"). Last, so it never costs the MAC its width,
+	         * which is what a column added mid-table once did. */
+	        << QStringLiteral("hardware");
 	table = new ncfg_table_view(columns, QStringLiteral("devices_note"), this);
 
 	/* **The filter, and why its words come from the daemon.**
@@ -199,6 +203,7 @@ void ncfg_links_view::redraw()
 {
 	const QString wanted = filter->currentText();
 	QList<QStringList> rows;
+	QStringList        tips; /* the hardware cell's whole names, row by row */
 	int hidden = 0;
 
 	/* Drawn from the union where the daemon reports one, and from the
@@ -248,6 +253,9 @@ void ncfg_links_view::redraw()
 			cells << (seen ? ncfg_link_addresses_shown(*seen) : QString());
 			cells << (seen && seen->mtu ? QString::number(seen->mtu) : QString());
 			cells << (seen ? seen->mac : QString());
+			QString full;
+			cells << (seen ? ncfg_link_hardware_shown(*seen, &full) : QString());
+			tips << full;
 			rows << cells;
 		}
 	} else {
@@ -279,10 +287,16 @@ void ncfg_links_view::redraw()
 			cells << ncfg_link_addresses_shown(link);
 			cells << (link.mtu ? QString::number(link.mtu) : QString());
 			cells << link.mac;
+			QString full;
+			cells << ncfg_link_hardware_shown(link, &full);
+			tips << full;
 			rows << cells;
 		}
 	}
 	table->show_rows(rows);
+	for (int row = 0; row < tips.size(); row++) {
+		table->set_cell_tip(row, 10, tips.at(row));
+	}
 
 	/* The hidden count, said rather than left to be noticed. A filtered list
 	 * that looks like the whole machine is how somebody concludes an

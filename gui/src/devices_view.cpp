@@ -14,6 +14,7 @@ extern "C" {
 
 #include <QFile>
 #include <QFileDialog>
+#include <QHash>
 #include <QInputDialog>
 #include <QPushButton>
 #include <QStringList>
@@ -29,7 +30,10 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 	columns << QStringLiteral("device") << QStringLiteral("kind")
 	        << QStringLiteral("present") << QStringLiteral("managed")
 	        << QStringLiteral("policy") << QStringLiteral("mac")
-	        << QStringLiteral("mtu");
+	        << QStringLiteral("mtu")
+	        /* "A device is the hardware" (the note below): who made it and
+	         * what it is (10.1035), from the link of its name. */
+	        << QStringLiteral("hardware");
 	table = new ncfg_table_view(columns, QStringLiteral("devices_note"), this);
 
 	configure_button = new QPushButton(QStringLiteral("configure"), this);
@@ -134,7 +138,18 @@ void ncfg_devices_view::refresh()
 		return;
 	}
 
+	/* The cards, by link name. A read that fails costs this column only. */
+	QHash<QString, ncfg_link_row> cards;
+	{
+		QList<ncfg_link_row> links;
+		if (connection->links(&links, nullptr)) {
+			for (const ncfg_link_row &link : links) {
+				cards.insert(link.name, link);
+			}
+		}
+	}
 	QList<QStringList> drawn;
+	QStringList        tips;
 	int described = 0;
 	for (const ncfg_device_row &device : rows) {
 		QStringList cells;
@@ -154,12 +169,19 @@ void ncfg_devices_view::refresh()
 		cells << device.policy;
 		cells << device.mac;
 		cells << (device.mtu > 0 ? QString::number(device.mtu) : QString());
+		QString full;
+		cells << (cards.contains(device.name) ? ncfg_link_hardware_shown(cards.value(device.name), &full)
+		                                      : QString());
+		tips << full;
 		drawn << cells;
 		if (device.configured) {
 			described++;
 		}
 	}
 	table->show_rows(drawn);
+	for (int row = 0; row < tips.size(); row++) {
+		table->set_cell_tip(row, 7, tips.at(row));
+	}
 	table->set_note(QStringLiteral("%1 device(s), %2 described by the configuration. "
 	            "A device is the hardware; what it carries is in `links`.")
 	        .arg(drawn.size())

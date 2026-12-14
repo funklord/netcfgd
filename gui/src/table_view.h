@@ -46,6 +46,8 @@ public:
 	 * with too few entries leaves the rest blank rather than being refused,
 	 * because a view that draws nothing is worse than one drawing less. */
 	void show_rows(const QList<QStringList> &rows);
+	/* A cell's tooltip, after show_rows: for what a short cell leaves out. */
+	void set_cell_tip(int row, int column, const QString &text);
 
 	/* The daemon's own words, and no rows. A refusal names the tier it wanted
 	 * (0013), and replacing that with "could not load" throws away the one
