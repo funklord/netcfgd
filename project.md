@@ -2656,14 +2656,16 @@ block heuristic belong to the first and not the second.
 
 ### The one profile that can be shipped
 
-**`offline` is shipped; everything else is per machine.** It is installed to
+**`offline` is shipped, and since 2026-12-15 three more for a laptop's cable
+and wifi ([10.1040](#cable-and-wifi)); everything else is per machine.** It is installed to
 `$(DATADIR)/netcfgd/profile/offline`, so `ncfg profile list` shows it as
 `(shipped)` and an operator's own copy at `/etc/netcfgd/profile/offline`
 layers over it -- the factory-and-runtime rule, one directory down.
 
-It is the only profile a package *can* ship, and the reason is worth stating
-because it shaped the feature. Every other useful profile names this machine's
-interfaces, and a package cannot know them. So "no networking" needed one
+It was the only profile a package *could* ship, and the reason shaped the
+feature. A useful profile names this machine's interfaces, and a package cannot
+know them -- unless it says one host-wide word the compiler expands, which is
+what `cable_and_wifi` does for the three of 10.1040. So "no networking" needed one
 host-wide key rather than a list of interfaces:
 
 ```
@@ -7035,6 +7037,49 @@ already records.
 **None of the four fixes touched the daemon.** Every one was a test holding a
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
+
+## 10.1040 Three shipped profiles for a laptop's cable and wifi {#cable-and-wifi}
+
+Status:  settled 2026-12-15
+Decides: cable-and-wifi
+
+The holder, after the bond went onto funklapthai: "we should make all of these
+alternatives into default profiles. The case where we just want any network
+and don't care about connections might be preferred by others", and "I mean
+included undeletable profiles".
+
+**Shipped, and so one word each.** The profiles section held that `offline`
+was the only profile a package could ship, because every other useful one
+names the machine's interfaces. These three need none, for the reason
+`networking = "off"` needed none: a host-wide key the compiler expands
+against the document. `global { cable_and_wifi = ... }`, where a radio is an
+interface whose device has a `wifi` block and a cable any other plain
+interface taking an address by DHCP or SLAAC:
+
+| Profile | Word | What it makes |
+|---|---|---|
+| `cable-then-wifi` | `switch` | the `uplink` set, cable first; a radio with no preference gets 3000 (10.1038) |
+| `keep-connections` | `bond` | `bond0`, active-backup, primary the cable, the cable's addressing moved onto it, every member none (10.1039) |
+| `any-network` | `any` | no set: both up, each its own address, the metrics decide |
+
+**The key is consumed by lowering, not kept in the document**, which holds
+what it expanded to. Kept, a rendering would carry the word and its bond
+both and recompile to two `bond0`s; consumed, `ncfg show` says what runs and
+`lower_test` renders and recompiles each expansion. Refused, with the reason,
+where the machine routes for others (10.1038's list, plus a bridge or a bond
+already there), and where there is not both a cable and a radio -- so choosing
+one there is refused at selection rather than half applied.
+
+**Undeletable was already so**: `ncfg profile delete` of a shipped profile
+answers that it "came with this machine, so there is nothing of yours to
+delete", and an operator's own copy of the name layers over it. The tray's
+Profile menu and the window's profiles view list shipped ones already, marked
+so. `lower_test` compiles each shipped file over a laptop, and failed with
+one word misspelt.
+
+**Not done here:** choosing among them for the person. Which is right
+depends on whether the cable and the access point share a LAN, which netcfgd
+could find out (the same gateway's MAC on both) and has not been asked to.
 
 ## 10.1039 A bond's `primary`: the member it goes back to {#bond-primary}
 

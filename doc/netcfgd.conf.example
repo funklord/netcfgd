@@ -219,6 +219,27 @@
 #	networking = "off"
 #}
 
+# What a laptop's cable and wifi are to each other, in one word -- for the
+# same reason: a shipped profile cannot name this machine's interfaces. A
+# cable is a plain interface taking an address by DHCP or SLAAC, a radio one
+# whose device has a `wifi` block.
+#
+#   switch  the `uplink` group: the cable while one is plugged in, the wifi
+#           when not, by carrier. Each keeps its own address, so connections
+#           over the cable are lost when it comes out.
+#   bond    one active-backup `bond0`, the cable its primary, the cable's
+#           address moved onto it: connections survive the switch. Only where
+#           the cable and the access point are on one LAN.
+#   any     both up, each its own address, the metrics decide; takes an
+#           `uplink` group away.
+#
+# Refused on a machine that routes for others. The shipped profiles
+# `cable-then-wifi`, `keep-connections` and `any-network` are each this key.
+
+#global {
+#	cable_and_wifi = "switch"
+#}
+
 # The hostname, from the DHCP lease or pinned here.
 
 #global {

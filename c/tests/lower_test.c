@@ -3834,11 +3834,14 @@ static void interface_cases(void)
  *   - the `access_point "Office"` mapping a RADIUS VLAN names the bridge the
  *     VLAN goes to, and a bridge nothing declares is refused on purpose
  *     (10.950): hostapd would make it, and nothing would address it.
+ *   - `cable_and_wifi` is expanded against a cable and a radio, and refused
+ *     where there are none (10.1040); `cable_and_wifi_is_one_word` and the
+ *     shipped profiles compile it over a laptop.
  *   - the `firewall` choosing htb classes names the device whose tree they
  *     are in, declared in the block above it, and a class no tree has is
  *     refused on purpose (10.1008).
  *
- * All eight are correct as documentation and meaningless in isolation. A gate
+ * All nine are correct as documentation and meaningless in isolation. A gate
  * that silently tolerated "anything that does not compile" would tolerate the
  * next real error too. `tool/example_gate.py` keeps the same list.
  */
@@ -3856,6 +3859,7 @@ static const char *const expected_incomplete[] = {
 	 "\t\t\tserver = \"192.0.2.5\"\n\t\t\tsecret = \"@secret:office-radius\"\n\t\t\tvlan"),
 	/* The htb classes' device, declared in the block above it (10.1008). */
 	"firewall {\n\tpostrouting {\n\t\tpolicy = \"accept\"\n\t\tcontinue \"sip\"",
+	"global {\n\tcable_and_wifi = \"switch\"",
 };
 
 /* Every top-level block head this build accepts. The example calls itself
@@ -4180,6 +4184,133 @@ static void numeric_extremes(const ncfg_document_t *document, size_t line, size_
 		}
 	}
 	ncfg_buf_free(&canonical);
+}
+
+/*
+ * `cable_and_wifi` (10.1040): one word a shipped profile can say, expanded
+ * against the document. Each case goes through `compiles`, which also renders
+ * the result and recompiles it -- the word is consumed, so what is written
+ * back has to be the expansion itself.
+ */
+#define LAPTOP \
+	"interface eth0 {\n\tconfig = \"dhcp\"\n\tpreference = 100\n}\n" \
+	"device wlan0 {\n\twifi {\n\t\tautoconnect = true\n\t}\n}\n" \
+	"interface wlan0 {\n\tconfig = \"dhcp\"\n}\n"
+
+static void cable_and_wifi_is_one_word(void)
+{
+	ncfg_document_t        *document;
+	const ncfg_device_t    *device;
+	const ncfg_interface_t *interface;
+
+	document = compiles(LAPTOP "global { cable_and_wifi = \"switch\" }\n",
+	    "`cable_and_wifi = \"switch\"` groups the cable and the radio (10.1040)");
+	if (document) {
+		check(document->linkset_count == 1u &&
+		    strcmp(document->linksets[0].name, "uplink") == 0 &&
+		    document->linksets[0].member_count == 2u &&
+		    strcmp(document->linksets[0].members[0], "eth0") == 0 &&
+		    strcmp(document->linksets[0].members[1], "wlan0") == 0,
+		    "  as `uplink`, the cable first");
+		interface = interface_named(document, "wlan0");
+		check(interface && interface->preference.has && interface->preference.value == 3000,
+		    "  and the radio, having no preference, ranks after the cable");
+		ncfg_document_free(document);
+	}
+
+	document = compiles(LAPTOP "global { cable_and_wifi = \"bond\" }\n",
+	    "`cable_and_wifi = \"bond\"` makes one link of the two");
+	if (document) {
+		device = device_named(document, "bond0");
+		check(device && device->kind.kind == NCFG_KIND_BOND &&
+		    device->kind.bond.mode == NCFG_BOND_MODE_ACTIVE_BACKUP &&
+		    device->kind.bond.primary && strcmp(device->kind.bond.primary, "eth0") == 0 &&
+		    device->kind.bond.member_count == 2u,
+		    "  bond0, active-backup, the cable its primary");
+		interface = interface_named(document, "bond0");
+		check(interface && interface->addressing_count == 1u &&
+		    interface->addressing[0].kind == NCFG_ADDRESS_SOURCE_DHCP4,
+		    "  with the cable's address moved onto it");
+		interface = interface_named(document, "eth0");
+		check(interface && interface->addressing_count == 0u, "  the cable keeps none");
+		interface = interface_named(document, "wlan0");
+		check(interface && interface->addressing_count == 0u, "  nor the radio");
+		device = device_named(document, "wlan0");
+		check(device && device->master && strcmp(device->master, "bond0") == 0 && device->wifi,
+		    "  which is a member, and keeps its wifi");
+		device = device_named(document, "eth0");
+		check(device && device->master && strcmp(device->master, "bond0") == 0,
+		    "  as the cable is, given a device of its own");
+		ncfg_document_free(document);
+	}
+
+	document = compiles(LAPTOP "linkset \"uplink\" {\n\tmembers = [\"eth0\", \"wlan0\"]\n}\n"
+	    "global { cable_and_wifi = \"any\" }\n",
+	    "`cable_and_wifi = \"any\"` takes the uplink group away");
+	if (document) {
+		check(document->linkset_count == 0u, "  so neither link is held back as a spare");
+		ncfg_document_free(document);
+	}
+
+	refuses(LAPTOP "interface eth1 {\n\tconfig = \"10.1.1.1/24\"\n\tforwarding = true\n}\n"
+	    "global { cable_and_wifi = \"switch\" }\n", "routes for others",
+	    "`cable_and_wifi` is refused on a machine that routes, naming why");
+	refuses("interface eth0 {\n\tconfig = \"dhcp\"\n}\nglobal { cable_and_wifi = \"bond\" }\n",
+	    "no radio", "and on one with no radio");
+	refuses(LAPTOP "global { cable_and_wifi = \"fast\" }\n", "is not a cable_and_wifi setting",
+	    "and a word it does not know is refused with the three it does");
+}
+
+/*
+ * The profiles the package ships, each over a laptop's own configuration
+ * (10.1040). Read from packaging/ rather than restated: a shipped file that
+ * stopped compiling would otherwise be found by whoever chose it.
+ */
+static void the_shipped_profiles_compile(void)
+{
+	static const char *const names[] = { "offline", "cable-then-wifi", "keep-connections",
+		"any-network" };
+	size_t at;
+
+	for (at = 0; at < sizeof(names) / sizeof(names[0]); at++) {
+		char             path[256];
+		char             what[160];
+		char            *text = NULL;
+		char            *both;
+		long             size = -1;
+		FILE            *handle;
+		ncfg_document_t *document;
+
+		(void)snprintf(path, sizeof(path), "../packaging/profile/%s/10-%s.conf", names[at],
+		    names[at]);
+		handle = fopen(path, "rb");
+		if (handle && fseek(handle, 0, SEEK_END) == 0 && (size = ftell(handle)) >= 0 &&
+		    fseek(handle, 0, SEEK_SET) == 0) {
+			text = calloc(1, (size_t)size + 1u);
+			if (text && fread(text, 1, (size_t)size, handle) != (size_t)size) {
+				free(text);
+				text = NULL;
+			}
+		}
+		if (handle) {
+			(void)fclose(handle);
+		}
+		(void)snprintf(what, sizeof(what), "the shipped `%s` profile compiles over a laptop",
+		    names[at]);
+		if (!text) {
+			check(0, what);
+			continue;
+		}
+		both = calloc(1, strlen(LAPTOP) + strlen(text) + 1u);
+		if (both) {
+			strcpy(both, LAPTOP);
+			strcat(both, text);
+			document = compiles(both, what);
+			ncfg_document_free(document);
+		}
+		free(both);
+		free(text);
+	}
 }
 
 static void example_cases(void)
@@ -5799,6 +5930,8 @@ int main(void)
 	interface_cases();
 	diagnostic_cases();
 	ownership_cases();
+	cable_and_wifi_is_one_word();
+	the_shipped_profiles_compile();
 	example_cases();
 	provenance_cases();
 

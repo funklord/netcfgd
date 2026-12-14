@@ -342,6 +342,9 @@ PREFIX  ?= /usr
 SBINDIR ?= $(PREFIX)/sbin
 BINDIR  ?= $(PREFIX)/bin
 DATADIR ?= $(PREFIX)/share
+# The profiles under packaging/profile that the package ships, each one file
+# named 10-NAME.conf. Shipped ones cannot be deleted, only shadowed (10.1040).
+SHIPPED_PROFILES = offline cable-then-wifi keep-connections any-network
 # Where netcfgd's own executables that are not commands go. `libexec` and not
 # `share`, because these are run rather than read -- and not /run, which is the
 # whole point: systemd mounts /run `noexec` by default, so a script generated
@@ -434,13 +437,15 @@ install:
 	@# The profiles the package ships. Under $(DATADIR) rather than /etc, so
 	@# they are the package's to replace on upgrade; an operator's own go in
 	@# $(SYSCONFDIR)/netcfgd/profile, which layers over these and which the
-	@# package never writes. `offline` is the one profile that can be shipped
-	@# at all: every other useful profile names this machine's interfaces, and
-	@# a package cannot know them.
-	install -d $(DESTDIR)$(DATADIR)/netcfgd/profile/offline
-	install -m 0644 packaging/profile/offline/10-offline.conf \
-		$(DESTDIR)$(DATADIR)/netcfgd/profile/offline/10-offline.conf
-	@echo "install:   ncfg profile list shows the shipped offline profile"
+	@# package never writes. A shipped profile cannot name this machine's
+	@# interfaces, so each is one host-wide word: `networking = "off"`, and
+	@# the three `cable_and_wifi` ways (10.1040).
+	@for p in $(SHIPPED_PROFILES); do \
+		install -d $(DESTDIR)$(DATADIR)/netcfgd/profile/$$p && \
+		install -m 0644 packaging/profile/$$p/10-$$p.conf \
+			$(DESTDIR)$(DATADIR)/netcfgd/profile/$$p/10-$$p.conf || exit 1; \
+	done
+	@echo "install:   ncfg profile list shows the shipped profiles: $(SHIPPED_PROFILES)"
 	@# Constraint 2: the filesystem reflects use. conf.d/, secrets/ and hooks/
 	@# appear when something needs them, so they are not created here. The
 	@# example is not a feature's file and creates no capability, which is why
@@ -4374,8 +4379,10 @@ uninstall:
 	@rmdir $(DESTDIR)$(PREFIX)/share/netcfgd/hook 2>/dev/null || true
 	@# The shipped profile, by name. An operator's own profiles live under
 	@# $(SYSCONFDIR)/netcfgd/profile and are not touched.
-	rm -f $(DESTDIR)$(DATADIR)/netcfgd/profile/offline/10-offline.conf
-	@rmdir $(DESTDIR)$(DATADIR)/netcfgd/profile/offline 2>/dev/null || true
+	@for p in $(SHIPPED_PROFILES); do \
+		rm -f $(DESTDIR)$(DATADIR)/netcfgd/profile/$$p/10-$$p.conf; \
+		rmdir $(DESTDIR)$(DATADIR)/netcfgd/profile/$$p 2>/dev/null || true; \
+	done
 	@rmdir $(DESTDIR)$(DATADIR)/netcfgd/profile 2>/dev/null || true
 	@# This one is ours: `install` wrote it, so `uninstall` takes it away. The
 	@# operator's own configuration beside it is not, and is left alone.

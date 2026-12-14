@@ -609,6 +609,28 @@ void ncfg_lower_global_key(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *a
 		ncfg_words_free(&words);
 		return;
 	}
+	if (strcmp(key, "cable_and_wifi") == 0) {
+		char *word = ncfg_as_string(ctx, assignment->value);
+
+		if (!word) {
+			return;
+		}
+		if (strcmp(word, "switch") == 0) {
+			ctx->cable_and_wifi = NCFG_CABLE_AND_WIFI_SWITCH;
+		} else if (strcmp(word, "bond") == 0) {
+			ctx->cable_and_wifi = NCFG_CABLE_AND_WIFI_BOND;
+		} else if (strcmp(word, "any") == 0) {
+			ctx->cable_and_wifi = NCFG_CABLE_AND_WIFI_ANY;
+		} else {
+			ncfg_diag(ctx, assignment->span, "`%s` is not a cable_and_wifi setting: one of: "
+			    "switch (the cable while one is in, the wifi when not), bond (one address, "
+			    "connections kept), any (both up, the metrics decide)", word);
+		}
+		ctx->cable_and_wifi_span = assignment->span;
+		ctx->cable_and_wifi_source = ctx->source;
+		free(word);
+		return;
+	}
 	if (strcmp(key, "networking") == 0) {
 		char *word = ncfg_as_string(ctx, assignment->value);
 

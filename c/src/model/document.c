@@ -3375,6 +3375,25 @@ int ncfg_on_drift_default(const ncfg_globals_t *globals)
 	    NCFG_DRIFT_POLICY_RECONCILE;
 }
 
+void ncfg_interface_drop_addressing(struct ncfg_interface *interface)
+{
+	ncfg_interface_t dropped;
+
+	if (!interface) {
+		return;
+	}
+	/* Through the type's own free, on a struct holding only these, so what an
+	 * address source owns is freed by the table that knows its shape. */
+	memset(&dropped, 0, sizeof(dropped));
+	dropped.addressing = interface->addressing;
+	dropped.addressing_count = interface->addressing_count;
+	dropped.dns = interface->dns;
+	interface->addressing = NULL;
+	interface->addressing_count = 0;
+	interface->dns = NULL;
+	ncfg_type_free(&interface_type, &dropped);
+}
+
 void ncfg_document_free(ncfg_document_t *document)
 {
 	if (!document) {

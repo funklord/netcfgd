@@ -101,7 +101,24 @@ typedef struct {
 	ncfg_span_t             zones_span;
 	const char             *zones_source;
 	int                     zones_seen;
+	/* `global { cable_and_wifi = ... }` (10.1040): what the cable and the
+	 * radio are to be. Expanded once every block is lowered, and **not kept in
+	 * the document**: the document holds what it expanded to, so a rendering
+	 * recompiles to the same thing and `ncfg show` says what runs. */
+	int                     cable_and_wifi; /* ncfg_cable_and_wifi_t */
+	ncfg_span_t             cable_and_wifi_span;
+	const char             *cable_and_wifi_source;
 } ncfg_lower_ctx_t;
+
+typedef enum {
+	NCFG_CABLE_AND_WIFI_UNSAID = 0,
+	/* The `uplink` set: the cable while one is in, the wifi when not. */
+	NCFG_CABLE_AND_WIFI_SWITCH,
+	/* One active-backup bond, primary the cable: one address, connections kept. */
+	NCFG_CABLE_AND_WIFI_BOND,
+	/* Both up, each its own address, the metrics decide: no set. */
+	NCFG_CABLE_AND_WIFI_ANY
+} ncfg_cable_and_wifi_t;
 
 /* Note that something could not be allocated. Sticky. */
 void ncfg_lower_oom(ncfg_lower_ctx_t *ctx);

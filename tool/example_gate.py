@@ -88,6 +88,9 @@ EXPECTED_INCOMPLETE = {
 	'access_point "Office" {\n\tdevice = "wlan0"\n\twifi {\n\t\tradius {\n'
 	'\t\t\tserver = "192.0.2.5"\n\t\t\tsecret = "@secret:office-radius"\n\t\t\tvlan',
 	'firewall {\n\tpostrouting {\n\t\tpolicy = "accept"\n\t\tcontinue "sip"',
+	# Expanded against a cable and a radio, and refused where there are none
+	# (10.1040); lower_test compiles it, and the shipped profiles, over a laptop.
+	'global {\n\tcable_and_wifi = "switch"',
 }
 
 

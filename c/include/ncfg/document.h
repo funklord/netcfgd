@@ -2593,6 +2593,17 @@ typedef struct {
 #define NCFG_LINKSET_UPLINK "uplink"
 
 /*
+ * A radio's rank after a cable: dhcpcd's own number for a radio, 3000 +
+ * ifindex against a wired lease's 1000 + ifindex (10.1038). Activation writes
+ * it, and `cable_and_wifi = "switch"` gives it to a radio that has none.
+ */
+#define NCFG_RADIO_PREFERENCE 3000
+
+/* Free an interface's addressing and its `dns`, leaving it with neither: a
+ * member of a bond the compiler made takes no address of its own (10.1040). */
+void ncfg_interface_drop_addressing(struct ncfg_interface *interface);
+
+/*
  * A named set of links, one of which is used at a time.
  *
  * Failover said once, for links of any kind: a laptop with a cable and two

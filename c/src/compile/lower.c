@@ -228,6 +228,333 @@ static void expand_members(ncfg_lower_ctx_t *ctx, const deferred_t *memberships,
 }
 
 /* ------------------------------------------------------------------------ *
+ * A laptop's cable and wifi, in one word (10.1040)
+ * ------------------------------------------------------------------------ */
+
+/*
+ * WHY A WORD AND NOT A PROFILE OF BLOCKS
+ *   The holder asked for the three ways a laptop uses its cable and its wifi
+ *   as profiles that ship and cannot be deleted. A shipped profile cannot name
+ *   this machine's interfaces -- the reason `offline` was the only one that
+ *   shipped -- so it says one host-wide word and this expands it against the
+ *   document, as `networking = "off"` is expanded: a radio is an interface
+ *   whose device has a `wifi` block; a cable is any other plain interface
+ *   taking an address by DHCP or SLAAC.
+ *
+ *   **Never on a machine that routes for others**, for 10.1038's reasons: a
+ *   set withholds a LAN port's routes, a bond takes its address, and NAT stays
+ *   on the interface it is set on. Refused here, so a profile chosen on a
+ *   router is refused at selection with the reason.
+ */
+
+static ncfg_device_t *device_called(ncfg_document_t *document, const char *name)
+{
+	size_t at;
+
+	for (at = 0; at < document->device_count; at++) {
+		if (document->devices[at].name && strcmp(document->devices[at].name, name) == 0) {
+			return &document->devices[at];
+		}
+	}
+	return NULL;
+}
+
+static int takes_a_lease(const ncfg_interface_t *interface)
+{
+	size_t at;
+	int    leased = 0;
+
+	for (at = 0; at < interface->addressing_count; at++) {
+		switch (interface->addressing[at].kind) {
+		case NCFG_ADDRESS_SOURCE_DHCP4:
+		case NCFG_ADDRESS_SOURCE_DHCP6:
+		case NCFG_ADDRESS_SOURCE_SLAAC:
+			leased = 1;
+			break;
+		case NCFG_ADDRESS_SOURCE_STATIC:
+		case NCFG_ADDRESS_SOURCE_DELEGATED:
+			return 0;
+		default:
+			break;
+		}
+	}
+	return leased;
+}
+
+static int is_radio_of(ncfg_document_t *document, const ncfg_interface_t *interface)
+{
+	const ncfg_device_t *device = device_called(document, interface->name);
+
+	return device && device->managed && device->wifi && !device->master;
+}
+
+static int is_cable_of(ncfg_document_t *document, const ncfg_interface_t *interface)
+{
+	const ncfg_device_t *device = device_called(document, interface->name);
+
+	if (strcmp(interface->name, "lo") == 0 || !interface->enabled || is_radio_of(document,
+	        interface)) {
+		return 0;
+	}
+	if (device && (!device->managed || device->master || device->wifi ||
+	        device->kind.kind != (int)NCFG_KIND_PHYSICAL)) {
+		return 0;
+	}
+	return takes_a_lease(interface);
+}
+
+/* What makes this machine one that routes for others, or NULL. */
+static const char *routes_for_others(const ncfg_document_t *document, const char **named)
+{
+	size_t at;
+
+	*named = NULL;
+	for (at = 0; at < document->interface_count; at++) {
+		const ncfg_interface_t *interface = &document->interfaces[at];
+
+		*named = interface->name;
+		if (interface->forwarding.has && interface->forwarding.value) {
+			return "forwards";
+		}
+		if ((interface->nat.has && interface->nat.value) || interface->nat_address) {
+			return "translates addresses (nat)";
+		}
+		if (interface->dhcp_server) {
+			return "serves DHCP";
+		}
+		if (interface->advertise) {
+			return "sends router advertisements";
+		}
+		if (interface->port_forward_count > 0u) {
+			return "forwards ports";
+		}
+	}
+	for (at = 0; at < document->device_count; at++) {
+		*named = document->devices[at].name;
+		if (document->devices[at].kind.kind == (int)NCFG_KIND_BRIDGE) {
+			return "is a bridge";
+		}
+		if (document->devices[at].kind.kind == (int)NCFG_KIND_BOND) {
+			return "is a bond already";
+		}
+	}
+	*named = NULL;
+	if (document->globals.upnp) {
+		return "answers UPnP";
+	}
+	if (document->access_point_count > 0u) {
+		return "is an access point";
+	}
+	if (document->mesh_count > 0u) {
+		return "is a mesh node";
+	}
+	return NULL;
+}
+
+static void drop_uplink_set(ncfg_document_t *document)
+{
+	size_t at;
+
+	for (at = 0; at < document->linkset_count; at++) {
+		ncfg_linkset_t *set = &document->linksets[at];
+
+		if (!set->name || strcmp(set->name, NCFG_LINKSET_UPLINK) != 0) {
+			continue;
+		}
+		ncfg_strings_free(set->members, set->member_count);
+		free(set->name);
+		memmove(set, set + 1, (document->linkset_count - at - 1u) * sizeof(*set));
+		document->linkset_count--;
+		return;
+	}
+}
+
+/* Indices, cables by rank then name, radios by name. Not pointers: the
+ * interface array grows below, and a pointer into it would not survive. */
+static size_t collect(ncfg_document_t *document, int radios, size_t *out, size_t most)
+{
+	size_t count = 0;
+	size_t at;
+
+	for (at = 0; at < document->interface_count && count < most; at++) {
+		const ncfg_interface_t *interface = &document->interfaces[at];
+
+		if (radios ? is_radio_of(document, interface) : is_cable_of(document, interface)) {
+			out[count++] = at;
+		}
+	}
+	for (at = 1; at < count; at++) {
+		size_t hold = out[at];
+		size_t step = at;
+
+		while (step > 0) {
+			const ncfg_interface_t *left = &document->interfaces[out[step - 1u]];
+			const ncfg_interface_t *right = &document->interfaces[hold];
+			int64_t left_rank = left->preference.has ? left->preference.value : 0;
+			int64_t right_rank = right->preference.has ? right->preference.value : 0;
+
+			if ((radios || left_rank == right_rank) ? strcmp(left->name, right->name) <= 0
+			    : left_rank < right_rank) {
+				break;
+			}
+			out[step] = out[step - 1u];
+			step--;
+		}
+		out[step] = hold;
+	}
+	return count;
+}
+
+static void expand_cable_and_wifi(ncfg_lower_ctx_t *ctx)
+{
+	ncfg_document_t *document = ctx->document;
+	size_t           cables[16];
+	size_t           radios[16];
+	size_t           cable_count;
+	size_t           radio_count;
+	const char      *named;
+	const char      *why;
+	size_t           at;
+
+	if (ctx->cable_and_wifi == NCFG_CABLE_AND_WIFI_UNSAID) {
+		return;
+	}
+	ctx->source = ctx->cable_and_wifi_source;
+	if (ctx->cable_and_wifi == NCFG_CABLE_AND_WIFI_ANY) {
+		/* Both up and the metrics deciding is what a machine with no set
+		 * does; the word takes away the set activation may have written. */
+		drop_uplink_set(document);
+		return;
+	}
+	why = routes_for_others(document, &named);
+	if (why) {
+		ncfg_diag(ctx, ctx->cable_and_wifi_span, "this machine routes for others -- %s%s%s -- "
+		    "so `cable_and_wifi` cannot be used here: a set would withhold the routes of the "
+		    "links it did not choose and a bond would take their addresses, while NAT stays on "
+		    "the interface it is set on", named ? named : "", named ? " " : "", why);
+		return;
+	}
+	cable_count = collect(document, 0, cables, sizeof(cables) / sizeof(cables[0]));
+	radio_count = collect(document, 1, radios, sizeof(radios) / sizeof(radios[0]));
+	if (cable_count == 0u || radio_count == 0u) {
+		ncfg_diag(ctx, ctx->cable_and_wifi_span, "`cable_and_wifi` needs a cable and a radio this "
+		    "machine takes an address on by DHCP, and it has %s: `ncfg wifi add` takes a radio "
+		    "on, and `ncfg draft write` writes a cable", cable_count == 0u ?
+		    (radio_count == 0u ? "neither" : "no cable") : "no radio");
+		return;
+	}
+	drop_uplink_set(document);
+
+	if (ctx->cable_and_wifi == NCFG_CABLE_AND_WIFI_SWITCH) {
+		ncfg_linkset_t *set;
+
+		for (at = 0; at < radio_count; at++) {
+			ncfg_interface_t *radio = &document->interfaces[radios[at]];
+
+			if (!radio->preference.has) {
+				radio->preference.has = 1;
+				radio->preference.value = NCFG_RADIO_PREFERENCE;
+			}
+		}
+		set = ncfg_push(ctx, &document->linksets, &document->linkset_count, sizeof(*set));
+		if (!set) {
+			return;
+		}
+		set->name = ncfg_dup(ctx, NCFG_LINKSET_UPLINK);
+		for (at = 0; at < cable_count + radio_count; at++) {
+			size_t index = at < cable_count ? cables[at] : radios[at - cable_count];
+
+			(void)ncfg_push_string(ctx, &set->members, &set->member_count,
+			    document->interfaces[index].name);
+		}
+		return;
+	}
+
+	/* The bond. Its address is the first cable's, moved rather than copied,
+	 * and every member takes none of its own. */
+	{
+		ncfg_interface_t  bond_interface;
+		ncfg_interface_t *slot;
+		ncfg_device_t    *bond;
+		char             *members[32];
+		size_t            member_count = 0;
+
+		if (device_called(document, "bond0")) {
+			ncfg_diag(ctx, ctx->cable_and_wifi_span, "`cable_and_wifi = \"bond\"` makes "
+			    "`bond0`, and this machine already has a device by that name");
+			return;
+		}
+		for (at = 0; at < document->interface_count; at++) {
+			if (strcmp(document->interfaces[at].name, "bond0") == 0) {
+				ncfg_diag(ctx, ctx->cable_and_wifi_span, "`cable_and_wifi = \"bond\"` "
+				    "makes `bond0`, and an `interface bond0` is already written");
+				return;
+			}
+		}
+		memset(&bond_interface, 0, sizeof(bond_interface));
+		bond_interface.name = ncfg_dup(ctx, "bond0");
+		bond_interface.enabled = 1;
+		{
+			ncfg_interface_t *first = &document->interfaces[cables[0]];
+
+			bond_interface.addressing = first->addressing;
+			bond_interface.addressing_count = first->addressing_count;
+			bond_interface.dns = first->dns;
+			first->addressing = NULL;
+			first->addressing_count = 0;
+			first->dns = NULL;
+		}
+		for (at = 0; at < cable_count + radio_count; at++) {
+			size_t index = at < cable_count ? cables[at] : radios[at - cable_count];
+
+			ncfg_interface_drop_addressing(&document->interfaces[index]);
+			members[member_count++] = ncfg_dup(ctx, document->interfaces[index].name);
+		}
+		slot = ncfg_push(ctx, &document->interfaces, &document->interface_count,
+		    sizeof(*slot));
+		if (slot) {
+			*slot = bond_interface;
+		} else {
+			free(bond_interface.name);
+			ncfg_interface_drop_addressing(&bond_interface);
+		}
+		/* The members' devices first and the bond's last: pushing a device can
+		 * move the array, and a pointer to the bond taken before would not
+		 * survive a member's device being made after it. */
+		for (at = 0; at < member_count; at++) {
+			ncfg_device_t *member = device_called(document, members[at]);
+
+			if (!member) {
+				member = push_device(ctx, members[at]);
+			}
+			if (member && !member->master) {
+				member->master = ncfg_dup(ctx, "bond0");
+			}
+		}
+		bond = push_device(ctx, "bond0");
+		if (!bond) {
+			for (at = 0; at < member_count; at++) {
+				free(members[at]);
+			}
+			return;
+		}
+		/* Declared, so the renderer writes it: the word is consumed, and a
+		 * rendering that left the bond out would recompile to another
+		 * machine. */
+		bond->declared = 1;
+		bond->kind.kind = NCFG_KIND_BOND;
+		bond->kind.bond.mode = NCFG_BOND_MODE_ACTIVE_BACKUP;
+		bond->kind.bond.miimon.has = 1;
+		bond->kind.bond.miimon.value = 100;
+		bond->kind.bond.primary = ncfg_dup(ctx, members[0]);
+		for (at = 0; at < member_count; at++) {
+			(void)ncfg_push_string_owned(ctx, &bond->kind.bond.members,
+			    &bond->kind.bond.member_count, members[at]);
+		}
+	}
+}
+
+/* ------------------------------------------------------------------------ *
  * Ingress shaping
  * ------------------------------------------------------------------------ */
 
@@ -1479,6 +1806,7 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	}
 
 	expand_members(&ctx, memberships, membership_count);
+	expand_cable_and_wifi(&ctx);
 	expand_ingress_shapers(&ctx, shapers, shaper_count);
 	check_linksets(&ctx, linksets, linkset_count);
 	resolve_host_lists(&ctx, referrers, referrer_count);

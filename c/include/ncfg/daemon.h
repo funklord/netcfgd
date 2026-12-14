@@ -2126,7 +2126,7 @@ int ncfg_wifi_radio_blocks(const char *interface, ncfg_buf_t *out, char *err, si
  * lease's metric in the kernel, and 600 -- the first choice -- would have put
  * the wifi ahead of it on any machine with no set to decide.
  */
-#define NCFG_WIFI_RADIO_PREFERENCE 3000
+#define NCFG_WIFI_RADIO_PREFERENCE NCFG_RADIO_PREFERENCE
 
 /*
  * The blocks activation wrote up to 0.85, before the preference: what
