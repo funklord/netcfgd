@@ -343,12 +343,23 @@ typedef struct {
 	int   wireless;
 } ncfg_primary_t;
 
+/* Where a captive portal answered, and how to reach its sign-in. */
+typedef struct {
+	char *interface;
+	char *url;
+} ncfg_portal_seen_t;
+
 typedef struct {
 	int             rung; /* ncfg_rung_t */
 	/* NULL at `offline`, and also where the machine is addressed on something
 	 * but has no default route to rank -- there is no *main* link when nothing
 	 * is carrying anything. */
 	ncfg_primary_t *primary;
+	/* A captive portal stands between this machine and everything else
+	 * (project.md 10.1029): the interface it was found on, and the URL the
+	 * operator named to check by, which is also a page that brings up the
+	 * portal's sign-in. NULL where none was found, or none is checked for. */
+	ncfg_portal_seen_t *portal;
 } ncfg_connectivity_t;
 
 /*

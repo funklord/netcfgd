@@ -7036,6 +7036,53 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1029 A captive portal is said until somebody signs in {#portal-said}
+
+Status:  settled 2026-12-14
+Decides: portal-said
+
+`portal.h` names the failure: a network hands out an address, a gateway and a
+resolver, answers every request with its own login page, "and nothing works,
+which is the failure an operator spends twenty minutes on before thinking to
+open a browser". netcfgd found it -- where the operator names a `portal_check`
+URL (0061, 0095: it has none of its own) -- logged it and ran the `portal`
+hooks, and then kept only "addressed", the same record as a clear network. So
+the people the project says must never meet a wall, who join a network and
+nothing more, were told nothing: the tray said connected, and pages would not
+load.
+
+**The verdict is kept, and asked again until it clears.** A portal is
+recorded as `portal` (`NCFG_PORTAL_RECORD_PORTAL`) and checked again each pass;
+still a portal, or not answering, is the same news and said to nobody, and the
+hooks do not run again; clear -- somebody signed in -- is logged ("the captive
+portal lets traffic through now") and recorded `addressed`, after which it is
+not asked again until the interface goes bare, as before. Each recheck is a
+request to the portal itself, which is answering every request anyway.
+
+**And it is said where people look.** The connectivity verdict carries
+`portal`, the interface and the operator's check URL -- a page that brings up
+the portal's sign-in -- derived from that record (`ncfg_observe_derive`); the
+observed witness holds it, a minor bump. The tray's line says "this network
+wants you to sign in first", a "Sign in to this network..." entry opens the URL
+in the desktop's browser, and the tray says so when a portal appears and when
+signing in clears it. The NetworkManager shim answers `Connectivity` with NM's
+own `PORTAL` (2), which plasma-nm and nm-applet turn into their sign-in prompt
+-- netcfgd's concept projected, not NM's pressed in (constraint 6).
+
+The TDE tray says the same two notices; it has no menu entry to open the
+page, so its notice names the URL (compiled against TDE R14.1 by `make
+tde-container`; not run, as nothing here runs a TDE session).
+
+Measured: `tests/live/portal.sh` (a real HTTP server redirecting: the verdict
+names the portal by the URL, NM's `Connectivity` on a private bus reads 2, the
+hook does not run again; answering 204 then, "lets traffic through now" is
+logged, the verdict carries none and NM's reads otherwise -- sabotages keeping
+the old record, and dropping the shim's `PORTAL`, each failed it);
+`reconcile_test` (a standing portal asked again without its hooks; once clear,
+not asked again); `observe_test` (on the verdict only for a `portal` record,
+replaced on a second derive); `gui/tests/tray_choices.cpp` (the two notices,
+and a portal still there is not news).
+
 ## 10.1028 The tray says when something on the estate goes wrong {#tray-alarms}
 
 Status:  settled 2026-12-14

@@ -2793,6 +2793,12 @@ int ncfg_reconcile_tells(const char *last_told, const char *summary);
 #define NCFG_PORTAL_RECORD_DONE   "addressed"
 #define NCFG_PORTAL_RECORD_BARE   "bare"
 #define NCFG_PORTAL_RECORD_TRYING "trying:"
+/* A portal answered, and has not let traffic through since (10.1029): asked
+ * again every pass, so the record moves to `addressed` once a person signs in,
+ * and what clients read off the connectivity verdict while it stands. The
+ * word `ncfg_observe_derive` reads, spelled there as well since `observe`
+ * does not include this header. */
+#define NCFG_PORTAL_RECORD_PORTAL "portal"
 
 /*
  * How many times an inconclusive check is retried before it gives up.

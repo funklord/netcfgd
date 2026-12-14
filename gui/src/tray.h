@@ -210,6 +210,9 @@ private:
 	QMenu           *menu;
 	QAction         *state_action;
 	QAction         *disconnect_action;
+	/* Shown while a captive portal stands (10.1029): opens its sign-in. */
+	QAction         *sign_in_action;
+	QString          sign_in_url;
 	QMenu           *profile_menu;
 	QMenu           *vpn_menu;
 	QMenu           *join_menu;

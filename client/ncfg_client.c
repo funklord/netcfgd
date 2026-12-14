@@ -1668,6 +1668,19 @@ static int convert_connectivity(const ncfg_json_doc_t *doc, ncfg_connectivity_t 
 			return 0;
 		}
 	}
+	/* An older daemon says nothing of a portal, which reads as none. */
+	uint32_t portal = ncfg_json_member(doc, object, "portal");
+	if (ncfg_json_type(doc, portal) == NCFG_JSON_OBJECT) {
+		out->portal_interface = member_text(doc, portal, "interface");
+		out->portal_url = member_text(doc, portal, "url");
+	} else {
+		out->portal_interface = strdup("");
+		out->portal_url = strdup("");
+	}
+	if (!out->portal_interface || !out->portal_url) {
+		set_error(err, err_size, "out of memory");
+		return 0;
+	}
 	return 1;
 }
 
@@ -1678,6 +1691,8 @@ void ncfg_connectivity_free(ncfg_connectivity_t *connectivity)
 	}
 	free(connectivity->interface);
 	free(connectivity->label);
+	free(connectivity->portal_interface);
+	free(connectivity->portal_url);
 	memset(connectivity, 0, sizeof(*connectivity));
 }
 

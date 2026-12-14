@@ -40,6 +40,7 @@
 #define NM_STATE_DISCONNECTED      20u
 #define NM_STATE_CONNECTED_GLOBAL  70u
 #define NM_CONNECTIVITY_UNKNOWN    0u
+#define NM_CONNECTIVITY_PORTAL     2u
 #define NM_CONNECTIVITY_FULL       4u
 #define NM_METERED_GUESS_NO        4u
 
@@ -91,7 +92,7 @@ static int say_empty(DBusMessageIter *into, const char *signature)
  * Returns 1 having filled `rung`, or 0 where netcfgd could not be asked --
  * which the two callers turn into NM's `UNKNOWN` rather than into an error.
  */
-static int rung_now(nmc_state_t *state, ncfg_rung_t *rung)
+static int rung_now(nmc_state_t *state, ncfg_rung_t *rung, int *portal)
 {
 	ncfg_client_t      *client = nmc_state_client(state);
 	ncfg_connectivity_t answer;
@@ -105,6 +106,9 @@ static int rung_now(nmc_state_t *state, ncfg_rung_t *rung)
 		return 0;
 	}
 	*rung = answer.rung;
+	if (portal) {
+		*portal = answer.portal_url && answer.portal_url[0];
+	}
 	/* The strings in it are the library's to free and this wants none of
 	 * them, so it is freed immediately rather than at the end of a scope
 	 * that might grow a return in the middle. */
@@ -116,7 +120,7 @@ dbus_uint32_t nmc_manager_state_now(nmc_state_t *state)
 {
 	ncfg_rung_t rung = ncfg_rung_offline;
 
-	if (!rung_now(state, &rung)) {
+	if (!rung_now(state, &rung, NULL)) {
 		/* A netcfgd that cannot be reached is NM's UNKNOWN. A confident
 		 * DISCONNECTED would put a permanent warning on a desktop whose
 		 * network is fine and whose daemon is restarting. */
@@ -141,11 +145,19 @@ static int say_state(DBusMessageIter *into, void *object, char *err, size_t err_
 static int say_connectivity(DBusMessageIter *into, void *object, char *err, size_t err_size)
 {
 	ncfg_rung_t rung = ncfg_rung_offline;
+	int         portal = 0;
 
 	(void)err;
 	(void)err_size;
-	if (!rung_now(object, &rung)) {
+	if (!rung_now(object, &rung, &portal)) {
 		return say_u32(into, NM_CONNECTIVITY_UNKNOWN);
+	}
+	/* **A captive portal netcfgd found** (project.md 10.1029) is NM's own
+	 * `PORTAL`, which a desktop's applet turns into its sign-in prompt: the
+	 * concept is netcfgd's, so this is the shim projecting it, not NM's
+	 * model pressing in (constraint 6). */
+	if (portal) {
+		return say_u32(into, NM_CONNECTIVITY_PORTAL);
 	}
 	/* `FULL` only for a rung a probe confirmed. Everything below it is
 	 * UNKNOWN and not `LIMITED`: netcfgd has not measured limited. */

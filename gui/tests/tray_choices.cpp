@@ -212,6 +212,26 @@ int main(int argc, char **argv)
 	check(status.summary().contains(QStringLiteral("gave up on Office")),
 	    "and one that has names the network");
 
+	/* A captive portal (10.1029): said when it appears, and when signing in
+	 * clears it -- news the rung does not carry, being routed throughout. */
+	{
+		ncfg_connectivity_row clear;
+		ncfg_connectivity_row behind;
+
+		clear.rung = ncfg_rung_routed;
+		clear.connected = true;
+		clear.label = QStringLiteral("Cafe");
+		behind = clear;
+		behind.portal_interface = QStringLiteral("wlan0");
+		behind.portal_url = QStringLiteral("http://example.com/generate_204");
+		check(ncfg_tray::notice_for(clear, behind).startsWith(
+		          QStringLiteral("Cafe wants you to sign in")),
+		      "a captive portal found is said, by the network's name");
+		check(ncfg_tray::notice_for(behind, clear).startsWith(QStringLiteral("Signed in: Cafe")),
+		      "  and signing in that clears it is said too");
+		check(ncfg_tray::notice_for(behind, behind).isEmpty(), "  and a portal still there is not news");
+	}
+
 	/* The estate's alarms (10.1028): nothing on the first look; then an
 	 * unseen error raised since, once; a warning, a seen one, never. */
 	{

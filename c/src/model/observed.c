@@ -578,12 +578,23 @@ static const ncfg_field_t primary_fields[] = {
 };
 static const ncfg_type_t primary_type = TYPE("primary link", primary_fields);
 
+static const ncfg_field_t portal_seen_fields[] = {
+	{ .name = "interface", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_portal_seen_t, interface) },
+	{ .name = "url", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_portal_seen_t, url) }
+};
+static const ncfg_type_t portal_seen_type = TYPE("captive portal", portal_seen_fields);
+
 static const ncfg_field_t connectivity_fields[] = {
 	{ .name = "rung", .kind = NCFG_F_ENUM, .flags = NCFG_FF_REQUIRED, .choices = &rung_set,
 	    .offset = offsetof(ncfg_connectivity_t, rung) },
 	{ .name = "primary", .kind = NCFG_F_OPT_STRUCT, .type = &primary_type,
 	    .element_size = sizeof(ncfg_primary_t),
-	    .offset = offsetof(ncfg_connectivity_t, primary) }
+	    .offset = offsetof(ncfg_connectivity_t, primary) },
+	{ .name = "portal", .kind = NCFG_F_OPT_STRUCT, .type = &portal_seen_type,
+	    .element_size = sizeof(ncfg_portal_seen_t),
+	    .offset = offsetof(ncfg_connectivity_t, portal) }
 };
 static const ncfg_type_t connectivity_type = TYPE("connectivity verdict", connectivity_fields);
 

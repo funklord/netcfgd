@@ -829,6 +829,19 @@ static void portal_checks(ncfg_reconcile_t *loop)
 		if (found.verdict == (int)NCFG_PORTAL_VERDICT_PENDING) {
 			continue;
 		}
+		/* **Behind a portal already** (10.1029): asked again to see whether
+		 * a person has signed in. Still a portal, or not answering, is the
+		 * same news as last time and said to nobody; clear is the news. */
+		if (was && strcmp(was, NCFG_PORTAL_RECORD_PORTAL) == 0) {
+			if (found.verdict == (int)NCFG_PORTAL_VERDICT_CLEAR) {
+				ncfg_log_emitf("portal", NCFG_LOG_NOTE,
+				    "%s: the captive portal lets traffic through now", device->name);
+				tell(&told, device->name, NCFG_PORTAL_RECORD_DONE);
+			} else {
+				tell(&told, device->name, NCFG_PORTAL_RECORD_PORTAL);
+			}
+			continue;
+		}
 		ncfg_portal_answered(found.verdict, attempts, &answer);
 		say_about_portal(device->name, found.verdict, &answer, found.detail);
 		tell(&told, device->name, answer.record);

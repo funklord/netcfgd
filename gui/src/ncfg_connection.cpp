@@ -429,6 +429,8 @@ bool ncfg_connection::connectivity(ncfg_connectivity_row *out, QString *error)
 
 	out->rung = answer.rung;
 	out->connected = answer.connected;
+	out->portal_interface = QString::fromUtf8(answer.portal_interface);
+	out->portal_url = QString::fromUtf8(answer.portal_url);
 	out->interface = from_c(answer.interface);
 	out->label = from_c(answer.label);
 	out->wireless = answer.wireless;

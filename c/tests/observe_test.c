@@ -35,6 +35,8 @@
  */
 #include "ncfg/base.h"
 #include "ncfg/document.h"
+#include "ncfg/lower.h"
+#include "ncfg/parse.h"
 #include "ncfg/observe.h"
 #include "ncfg/observed.h"
 
@@ -1445,6 +1447,63 @@ static void a_set_with_no_usable_member_stops_at_what_it_is_holding(void)
  * are on -- and everything here being derived is what makes running it twice
  * cost one pass and change nothing that was already right.
  */
+/*
+ * 10.1029: a captive portal the loop found is on the connectivity verdict, with
+ * the URL the operator named for the check -- a page that brings up the
+ * portal's sign-in -- so a tray can say "sign in" and open it. Not there for a
+ * record that is not `portal`, or for a device with no check URL.
+ */
+static void the_verdict_carries_a_portal(void)
+{
+	static const char text[] =
+	    "device wlan0 {\n\twifi {\n\t\tportal_check = \"http://example.com/generate_204\"\n"
+	    "\t}\n}\n";
+	ncfg_ast_file_t            *file = NULL;
+	ncfg_source_t               source;
+	ncfg_document_t            *document = NULL;
+	ncfg_observed_t            *observed = bare_observation();
+	ncfg_observed_hook_state_t *told;
+	char                        message[NCFG_ERROR_MAX];
+
+	if (ncfg_parse(text, strlen(text), &file, NULL, message, sizeof(message))) {
+		source.name = "netcfgd.conf";
+		source.file = file;
+		document = ncfg_compile(&source, 1u, ncfg_hook_sink_unwritten(), NULL, message,
+		    sizeof(message));
+		ncfg_ast_file_free(file);
+	}
+	told = calloc(1u, sizeof(*told));
+	if (!check(document && told, "a document with a portal check, and a record")) {
+		free(told);
+		ncfg_document_free(document);
+		ncfg_observed_free(observed);
+		return;
+	}
+	add_link(observed, "wlan0", 1, 1);
+	add_address(observed, "wlan0", "10.0.0.5/24");
+	add_default_route(observed, "wlan0", 1, 200);
+	told->interface = strdup("wlan0");
+	told->phase = (int)NCFG_HOOK_PHASE_PORTAL;
+	told->value = strdup("addressed");
+	observed->hook_state = told;
+	observed->hook_state_count = 1u;
+	check(ncfg_observe_derive(observed, document, message, sizeof(message)) &&
+	          observed->connectivity && !observed->connectivity->portal,
+	    "a portal checked and clear is no portal on the verdict");
+	free(told->value);
+	told->value = strdup("portal");
+	check(ncfg_observe_derive(observed, document, message, sizeof(message)) &&
+	          observed->connectivity && observed->connectivity->portal &&
+	          strcmp(observed->connectivity->portal->interface, "wlan0") == 0 &&
+	          strcmp(observed->connectivity->portal->url, "http://example.com/generate_204") == 0,
+	    "one found is on the verdict, by its interface and the check's URL");
+	check(ncfg_observe_derive(observed, document, message, sizeof(message)) &&
+	          observed->connectivity && observed->connectivity->portal,
+	    "  and deriving again replaces it rather than leaking the first");
+	ncfg_document_free(document);
+	ncfg_observed_free(observed);
+}
+
 static void derive_runs_again_once_the_verdicts_are_on(void)
 {
 	ncfg_observed_t *observed = bare_observation();
@@ -1588,6 +1647,7 @@ int main(void)
 	a_set_with_no_usable_member_stops_at_what_it_is_holding();
 
 	derive_runs_again_once_the_verdicts_are_on();
+	the_verdict_carries_a_portal();
 	the_prior_hands_its_aggregates_over();
 
 	remove_fixture();

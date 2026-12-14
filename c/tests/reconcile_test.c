@@ -970,7 +970,7 @@ static void an_inconclusive_check_does_not_consume_the_transition(void)
 	    "an operator to a login page that is not there");
 
 	ncfg_portal_answered(NCFG_PORTAL_VERDICT_PORTAL, 0u, &answer);
-	check(answer.run_hooks && strcmp(answer.record, NCFG_PORTAL_RECORD_DONE) == 0 &&
+	check(answer.run_hooks && strcmp(answer.record, NCFG_PORTAL_RECORD_PORTAL) == 0 &&
 	        !answer.retrying,
 	    "something that answered with the wrong thing is a portal, and runs the hooks");
 	ncfg_portal_answered(NCFG_PORTAL_VERDICT_CLEAR, 0u, &answer);
@@ -1586,8 +1586,20 @@ static void the_order_of_one_pass_is_the_contract(const char *base)
 	 * one unapplied bridge in the GUI walk's events tab. */
 	check(step_at(&harness.world, "event:drift") < 0,
 	    "and announces no second drift event for it");
+	/* 10.1029: a portal stands until a person signs in, so it is asked again
+	 * each pass -- and its hooks, which fired on finding it, are not run
+	 * again for the same portal. */
+	check(step_at(&harness.world, "portal:") >= 0 && step_at(&harness.world, "hook:portal") < 0,
+	    "and the portal, still standing, is asked again without its hooks again");
+	harness.world.verdict = NCFG_PORTAL_VERDICT_CLEAR;
+	harness.world.count = 0;
+	(void)ncfg_reconcile_pass(&harness.loop, &wake, NULL, 0u, NULL, 0u, &report, err,
+	    sizeof(err));
+	harness.world.count = 0;
+	(void)ncfg_reconcile_pass(&harness.loop, &wake, NULL, 0u, NULL, 0u, &report, err,
+	    sizeof(err));
 	check(step_at(&harness.world, "portal:") < 0,
-	    "and the portal, already answered for, is not asked again");
+	    "  and once signed in -- the check clear -- it is not asked again");
 	check(step_at(&harness.world, "op:link.set_mtu") >= 0,
 	    "while the reconcile still runs, because the machine is still wrong");
 

@@ -14,12 +14,14 @@ extern "C" {
 #include <QAction>
 #include <QIcon>
 #include <QActionGroup>
+#include <QDesktopServices>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
 #include <QSystemTrayIcon>
 #include <QTimer>
+#include <QUrl>
 
 #include <cstdlib>
 #include <vector>
@@ -107,6 +109,16 @@ ncfg_tray::ncfg_tray(ncfg_connection *connection, QObject *parent)
 	state_action = menu->addAction(QStringLiteral("netcfgd"));
 	state_action->setEnabled(false);
 	menu->addSeparator();
+
+	/* A captive portal in the way (10.1029): the one thing to do about it is
+	 * sign in, so it is the first entry while it stands. */
+	sign_in_action = menu->addAction(QStringLiteral("Sign in to this network..."));
+	sign_in_action->setVisible(false);
+	connect(sign_in_action, &QAction::triggered, this, [this]() {
+		if (!sign_in_url.isEmpty()) {
+			(void)QDesktopServices::openUrl(QUrl(sign_in_url));
+		}
+	});
 
 	QAction *show = menu->addAction(QStringLiteral("Show window"));
 	connect(show, &QAction::triggered, this, &ncfg_tray::window_requested);
@@ -309,6 +321,14 @@ void ncfg_tray::refresh()
 	if (!on.isEmpty()) {
 		line += QStringLiteral(" -- VPN %1 on").arg(on.join(QStringLiteral(", ")));
 	}
+	/* **Connected, and nothing gets through**: the network wants a sign-in
+	 * first, which a person finds out from a page that will not load unless
+	 * something says so (10.1029). */
+	if (!state.portal_url.isEmpty()) {
+		line += QStringLiteral(" -- this network wants you to sign in first");
+	}
+	sign_in_url = state.portal_url;
+	sign_in_action->setVisible(!sign_in_url.isEmpty());
 	state_action->setText(line);
 	icon->setToolTip(line);
 	icon->setIcon(state_icon(reach));
@@ -386,6 +406,17 @@ QString ncfg_tray::line_for(const ncfg_connectivity_row &state)
 QString ncfg_tray::notice_for(const ncfg_connectivity_row &before,
                               const ncfg_connectivity_row &after)
 {
+	/* A sign-in wanted, or done (10.1029): news the rung alone does not
+	 * carry, since a portal leaves the machine routed throughout. */
+	if (before.portal_url.isEmpty() && !after.portal_url.isEmpty()) {
+		return QStringLiteral("%1 wants you to sign in before anything gets through. "
+		                      "\"Sign in to this network...\" in this menu opens its page.")
+		    .arg(after.label.isEmpty() ? after.portal_interface : after.label);
+	}
+	if (!before.portal_url.isEmpty() && after.portal_url.isEmpty() && after.connected) {
+		return QStringLiteral("Signed in: %1 lets traffic through now.")
+		    .arg(after.label.isEmpty() ? before.portal_interface : after.label);
+	}
 	const QByteArray was = before.label.toUtf8();
 	const QByteArray now = after.label.toUtf8();
 	char *said = ncfg_connectivity_notice(before.rung, was.constData(), after.rung,

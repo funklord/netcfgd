@@ -448,11 +448,55 @@ int ncfg_observe_derive(ncfg_observed_t *observed, const ncfg_document_t *docume
 	    &connectivity, err, err_size)) {
 		return 0;
 	}
+	/* **A captive portal the loop found** (10.1029): its record under the
+	 * `portal` phase says so, and the operator's check URL is how a person
+	 * reaches the sign-in. The primary link's first, else any. */
+	for (at = 0; connectivity && document && at < observed->hook_state_count; at++) {
+		const ncfg_observed_hook_state_t *told = &observed->hook_state[at];
+		const char                       *url = NULL;
+		size_t                            device;
+
+		if (told->phase != (int)NCFG_HOOK_PHASE_PORTAL || !told->value || !told->interface ||
+		    strcmp(told->value, "portal") != 0 /* NCFG_PORTAL_RECORD_PORTAL */) {
+			continue;
+		}
+		for (device = 0; device < document->device_count && !url; device++) {
+			if (document->devices[device].name && document->devices[device].wifi &&
+			    strcmp(document->devices[device].name, told->interface) == 0) {
+				url = document->devices[device].wifi->portal_check;
+			}
+		}
+		if (!url || (connectivity->portal && !(connectivity->primary &&
+		    strcmp(connectivity->primary->interface, told->interface) == 0))) {
+			continue;
+		}
+		if (connectivity->portal) {
+			free(connectivity->portal->interface);
+			free(connectivity->portal->url);
+			free(connectivity->portal);
+		}
+		connectivity->portal = calloc(1u, sizeof(*connectivity->portal));
+		if (connectivity->portal) {
+			connectivity->portal->interface = strdup(told->interface);
+			connectivity->portal->url = strdup(url);
+			if (!connectivity->portal->interface || !connectivity->portal->url) {
+				free(connectivity->portal->interface);
+				free(connectivity->portal->url);
+				free(connectivity->portal);
+				connectivity->portal = NULL;
+			}
+		}
+	}
 	if (observed->connectivity) {
 		if (observed->connectivity->primary) {
 			free(observed->connectivity->primary->interface);
 			free(observed->connectivity->primary->label);
 			free(observed->connectivity->primary);
+		}
+		if (observed->connectivity->portal) {
+			free(observed->connectivity->portal->interface);
+			free(observed->connectivity->portal->url);
+			free(observed->connectivity->portal);
 		}
 		free(observed->connectivity);
 	}

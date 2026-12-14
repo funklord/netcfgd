@@ -142,6 +142,10 @@ struct ncfg_connectivity_row {
 	 * name otherwise. What to put in a tooltip. */
 	QString     label;
 	bool        wireless = false;
+	/* A captive portal in the way (10.1029): where, and the operator's check
+	 * URL, which brings up its sign-in. Empty where none stands. */
+	QString     portal_interface;
+	QString     portal_url;
 };
 
 struct ncfg_link_row {

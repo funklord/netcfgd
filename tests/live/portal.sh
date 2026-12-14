@@ -51,8 +51,10 @@ command -v python3 >/dev/null 2>&1 || skip "no python3"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-portal.XXXXXX")
 daemon=
 server=
+shim_pid=
+bus=
 cleanup() {
-	for pid in $daemon $server; do
+	for pid in $daemon $server $shim_pid $bus; do
 		kill "$pid" 2>/dev/null || true
 		wait "$pid" 2>/dev/null || true
 	done
@@ -201,6 +203,72 @@ check "and which url was fetched" \
 	"$(grep -c 'url=http://127.0.0.1:8731/generate_204' "$log" || true)" 1
 check "and what the network said instead" \
 	"$(grep -c 'got 302' "$log" || true)" 1
+
+# **A portal stands until somebody signs in** (project.md 10.1029): the
+# connectivity verdict says so, with the URL to open, it is asked again
+# without running the hook again, and once the server lets requests through
+# it says so and the verdict carries no portal.
+portal_said() {
+	"$build/ncfg" status --json 2>/dev/null | python3 -c '
+import json, sys
+c = json.load(sys.stdin).get("connectivity") or {}
+print((c.get("portal") or {}).get("url", ""))' 2>/dev/null || true
+}
+check "the connectivity verdict names the portal by the url to open" \
+	"$(portal_said)" "http://127.0.0.1:8731/generate_204"
+
+# And NetworkManager's clients are told the same, as NM's own `PORTAL` (2),
+# which a desktop's applet turns into its sign-in prompt: the shim on a
+# private bus, read with gdbus. Skipped, saying so, where there is no bus.
+shim="${NCFG_NM_SHIM:-$repo/adapter/netcfgd-nm/c/netcfgd-nm}"
+nm_connectivity() {
+	DBUS_SESSION_BUS_ADDRESS="$address" timeout 5 gdbus call --session \
+		--dest org.freedesktop.NetworkManager --object-path /org/freedesktop/NetworkManager \
+		--method org.freedesktop.DBus.Properties.Get org.freedesktop.NetworkManager \
+		Connectivity 2>/dev/null | sed -n 's/.*uint32 \([0-9]*\).*/\1/p'
+}
+address=
+if [ -x "$shim" ] && command -v dbus-daemon >/dev/null 2>&1 && command -v gdbus >/dev/null 2>&1; then
+	eval "$(dbus-daemon --session --print-address=1 --print-pid=1 --fork | {
+		read -r a
+		read -r p
+		echo "address='$a'; bus=$p"
+	})"
+	DBUS_SESSION_BUS_ADDRESS="$address" "$shim" --session > "$work/nm.log" 2>&1 &
+	shim_pid=$!
+	# The library reads the status over fuzznet, which can trail the socket's
+	# by a pass or two: a bounded wait, 15 s.
+	waited=0
+	while [ "$(nm_connectivity)" != 2 ] && [ "$waited" -lt 150 ]; do
+		waited=$((waited + 1))
+		sleep 0.1
+	done
+	check "NetworkManager's clients are told it is a portal" "$(nm_connectivity)" 2
+else
+	echo "portal.sh: no shim or no bus here, so NM's view is not checked"
+fi
+sleep 6
+check "and it is asked again without its hook again" "$(runs)" 1
+echo clear > "$work/mode"
+waited=0
+while ! grep -q 'lets traffic through now' "$work/daemon.log" && [ "$waited" -lt 150 ]; do
+	waited=$((waited + 1))
+	sleep 0.1
+done
+check "signing in -- the check clear -- is said" \
+	"$(grep -c 'portal0: the captive portal lets traffic through now' "$work/daemon.log" || true)" 1
+check "  and the verdict carries no portal" "$(portal_said)" ""
+if [ -n "$address" ]; then
+	waited=0
+	while [ "$(nm_connectivity)" = 2 ] && [ "$waited" -lt 150 ]; do
+		waited=$((waited + 1))
+		sleep 0.1
+	done
+	check "  and NM's clients are no longer told portal" \
+		"$( [ "$(nm_connectivity)" != 2 ] && echo moved )" moved
+fi
+# And the server back to a portal, which the checks below expect of it.
+grep -q 'login.example' "$work/server.py" && echo portal > "$work/mode"
 
 # A network where nothing answers is not a portal. A portal is a thing that
 # *replies*; calling a dead network one sends the operator to a login page that

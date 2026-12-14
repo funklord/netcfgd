@@ -5,6 +5,10 @@
       "interface": "wlan0",
       "label": "n-office",
       "wireless": true
+    },
+    "portal": {
+      "interface": "wlan0",
+      "url": "http://example.com/generate_204"
     }
   },
   "inventory": [

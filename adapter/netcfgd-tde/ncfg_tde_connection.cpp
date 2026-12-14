@@ -216,15 +216,28 @@ ncfg_tde_connection::reach ncfg_tde_connection::daemon_reach( reach derived )
 	const TQString label = TQString::fromUtf8(answer.label ? answer.label : "");
 	/* The notice is decided by the client library, so this tray and the Qt
 	 * one say the same thing about the same change. */
+	const TQString portal = TQString::fromUtf8(answer.portal_url ? answer.portal_url : "");
 	if (m_known) {
 		char *said = ncfg_connectivity_notice((ncfg_rung_t)m_rung, m_label.utf8().data(),
 		                                      rung, answer.label ? answer.label : "");
 		m_notice = said ? TQString::fromUtf8(said) : TQString::null;
 		free(said);
+		/* A captive portal found, or signed in to (10.1029): news the rung
+		 * does not carry, since a portal leaves the machine routed. This
+		 * tray has no entry to open it, so the notice names the page. */
+		if (m_portal.isEmpty() && !portal.isEmpty()) {
+			m_notice = TQString("%1 wants you to sign in before anything gets through: "
+			                    "open %2").arg(label.isEmpty() ? TQString("this network") : label)
+			               .arg(portal);
+		} else if (!m_portal.isEmpty() && portal.isEmpty() && answer.connected) {
+			m_notice = TQString("Signed in: %1 lets traffic through now.")
+			               .arg(label.isEmpty() ? TQString("this network") : label);
+		}
 	}
 	m_known = true;
 	m_rung = (int)rung;
 	m_label = label;
+	m_portal = portal;
 	ncfg_connectivity_free(&answer);
 
 	switch (rung) {

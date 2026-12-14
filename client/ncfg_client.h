@@ -511,6 +511,11 @@ typedef struct {
 	char       *interface;
 	char       *label;
 	int         wireless;
+	/* A captive portal is in the way (10.1029): the interface it answered on
+	 * and the URL the operator named to check by, which brings up its sign-in.
+	 * "" for both where none stands. */
+	char       *portal_interface;
+	char       *portal_url;
 } ncfg_connectivity_t;
 
 /*

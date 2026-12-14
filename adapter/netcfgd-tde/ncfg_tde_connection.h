@@ -120,6 +120,8 @@ private:
 	bool         m_known;
 	int          m_rung;
 	TQString     m_label;
+	/* The captive portal's sign-in URL while one stands (10.1029). */
+	TQString     m_portal;
 
 	void forget_tiers();
 	bool refresh_tiers();

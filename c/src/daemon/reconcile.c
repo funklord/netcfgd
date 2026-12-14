@@ -694,8 +694,12 @@ void ncfg_portal_answered(int verdict, unsigned attempts, ncfg_portal_answer_t *
 		(void)snprintf(out->record, sizeof(out->record), "%s", NCFG_PORTAL_RECORD_DONE);
 		return;
 	}
-	(void)snprintf(out->record, sizeof(out->record), "%s", NCFG_PORTAL_RECORD_DONE);
-	/* Two verdicts, one record, and they are not the same finding. `Clear`
+	/* A portal is kept as one (10.1029), asked about again each pass until a
+	 * person signs in and the check comes back clear. */
+	(void)snprintf(out->record, sizeof(out->record), "%s",
+	    verdict == (int)NCFG_PORTAL_VERDICT_PORTAL ? NCFG_PORTAL_RECORD_PORTAL
+	                                               : NCFG_PORTAL_RECORD_DONE);
+	/* Two verdicts, two records, and they are not the same finding. `Clear`
 	 * means nothing is in the way, which is said to the log and to nobody
 	 * else: a hook that ran on every successful join is a hook nobody keeps. */
 	out->run_hooks = verdict == (int)NCFG_PORTAL_VERDICT_PORTAL ? 1 : 0;
