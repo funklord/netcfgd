@@ -76,7 +76,18 @@ take_over() {
 
 case "$1" in
 triggered)
-	take_over
+	# `$2` names every trigger that fired, the takeover's and the paths'.
+	case " $2 " in
+	*" netcfgd-take-over "*) take_over ;;
+	esac
+	case " $2 " in
+	*" /"*)
+		# A package brought an init script, a unit or a udev rule: whatever
+		# it re-enabled or started of what netcfgd replaced is stood down
+		# again. Silent where there is nothing to keep (10.1033).
+		/usr/sbin/netcfgd_select.sh reassert || true
+		;;
+	esac
 	;;
 configure)
 	# Reserved, and empty. 0118: a client run by a desktop user cannot reach a

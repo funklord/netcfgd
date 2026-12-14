@@ -1076,6 +1076,10 @@ typedef struct {
 	int                       permitted;
 	/* What this daemon last said to the estate's alarms (10.1024). */
 	ncfg_main_alarms_t        alarms;
+	/* What netcfgd replaced, kept down (10.1033); NULL where not the
+	 * system daemon. */
+	ncfg_main_rival_t         rival;
+	const char               *rival_program;
 	/* The `host/wake` this daemon last wrote, empty for none (10.1022). */
 	char                      wake[48];
 	/* The named files this daemon subscribed this host to (10.1027), and
@@ -1790,6 +1794,17 @@ static int node_tick(void *context)
 			ncfg_main_alarms_want(driven->desk->state, driven->run->loop,
 			    ncfg_confirm_read_window(driven->desk->state->paths.run, &open),
 			    ncfg_confirm_now(), want, known);
+			if (ncfg_main_rival_look(&driven->rival, driven->rival_program,
+			    (uint64_t)now.tv_sec) && driven->run->loop && driven->run->loop->world.slept) {
+				/* A rival may have taken an address with it (10.1033), and a
+				 * client contention stopped is started again by a pass: this
+				 * tick's, rather than whenever the machine next moves. */
+				driven->run->loop->world.slept(driven->run->loop->world.context,
+				    driven->run->loop->state, 0u);
+				driven->outside.deadline = 0u;
+			}
+			ncfg_main_rival_want(&driven->rival, (uint64_t)now.tv_sec,
+			    want[NCFG_MAIN_ALARM_RIVAL], sizeof(want[NCFG_MAIN_ALARM_RIVAL]));
 			ncfg_main_alarms_say(&driven->alarms, want, known, ncfg_node_local);
 		}
 	}
@@ -1866,6 +1881,7 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 	memset(&driven, 0, sizeof(driven));
 	driven.run = run;
 	driven.run_dir = run_dir;
+	driven.rival_program = ncfg_main_rival_program(run_dir);
 	ncfg_main_outside_begin(run, &driven.outside);
 	driven.seen = seen;
 	if (!ncfg_main_policy_copy(desk->state->desired, &driven.current, err, sizeof(err))) {

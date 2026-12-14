@@ -12,7 +12,7 @@
 # Always exits 0 and reports through /verdict/nas.
 #
 # HOW IT STOPS: every wait is bounded (240 s at most); the listeners exit
-# by themselves after ten minutes; the machine ends with this.
+# by themselves after twenty minutes; the machine ends with this.
 set -u
 PATH=/usr/sbin:/sbin:/usr/bin:/bin
 v=/verdict
@@ -65,6 +65,9 @@ install -m 0755 /repo/c/netcfgd /usr/sbin/netcfgd
 ln -sf /usr/sbin/netcfgd /usr/bin/ncfg
 install -m 0755 /repo/packaging/sysvinit/netcfgd /etc/init.d/netcfgd
 install -m 0755 /repo/packaging/sysvinit/netcfgd-wait-online /etc/init.d/netcfgd-wait-online
+# Where the package puts it, and where the daemon looks to keep the managers it
+# replaced down (10.1033).
+install -m 0755 /repo/packaging/netcfgd_select.sh /usr/sbin/netcfgd_select.sh
 # A filesystem that waits for the network, as the NAS's clients mount it.
 # tmpfs stands in for NFS: what is tested is who mounts a `_netdev` line once
 # ifupdown, whose if-up.d hook did it, is gone (10.890).
@@ -100,7 +103,11 @@ fi
 # on ml350 (10.966). netcfgd belongs in the same one.
 level=$(rc-update show -v 2>/dev/null | sed -n 's/^ *networking | *\([a-z]*\).*/\1/p')
 say "     ifupdown's runlevel: ${level:-none, sysv-rc}"
-sh /repo/packaging/netcfgd_select.sh netcfgd > $v/nas-select.log 2>&1
+# Docker's base images ship a policy-rc.d that refuses every start, which no
+# real machine has: it would make phase U's restart pass for the wrong reason,
+# and the switch leaves a file that is somebody else's alone (10.1033).
+rm -f /usr/sbin/policy-rc.d
+sh /usr/sbin/netcfgd_select.sh netcfgd > $v/nas-select.log 2>&1
 say "     select exited $?"
 waitfor 'ip -4 addr show eth0 | grep -q 10.0.0.11 && ! pgrep -x dhclient' 120
 check "B: no dhclient left from ifupdown" "$(pgrep -x dhclient | wc -l)" "0"
@@ -139,6 +146,87 @@ done
 ps -eo pid,args | grep -E '[d]hcpcd|[u]dhcpc|[d]hclient|[n]etcfgd' >> $v/nas-dhcp.txt 2>&1
 cp /var/log/netcfgd.log $v/nas-netcfgd.log 2>/dev/null
 check "B: netcfgd's log is kept under sysvinit" "$(test -s /var/log/netcfgd.log && echo kept)" "kept"
+
+# ---- Phase U: what may bring ifupdown back, and netcfgd keeping it down
+# (project.md 10.1033). Nothing here reads ifupdown's scripts: an upgrade is
+# replayed through dpkg, a package's restart through invoke-rc.d, a NIC
+# appearing through udev, and then something none of them foresees.
+networking_at_boot() {
+	if [ "$rc" = openrc ]; then
+		rc-update show -v 2>/dev/null | grep -c '^ *networking | *[a-z]'
+	else
+		ls /etc/rcS.d /etc/rc2.d | grep -c '^S.*networking$'
+	fi
+}
+ifupdown_holds() { grep -cv '^lo=' /run/network/ifstate 2>/dev/null || true; }
+network_kept() { # $1 the phase
+	check "$1: eth0 keeps 10.0.0.11" "$(ip -4 -br addr show eth0 | grep -o 10.0.0.11)" "10.0.0.11"
+	check "$1: eth1 keeps 10.1.0.1/24" "$(ip -4 -br addr show eth1 | grep -o 10.1.0.1/24)" "10.1.0.1/24"
+	check "$1: netcfgd still runs" "$(pgrep -x netcfgd | wc -l | tr -d ' ')" "1"
+}
+check "U: selecting netcfgd held ifupdown's hotplug rule off" \
+	"$(head -n 1 /etc/udev/rules.d/*ifupdown*.rules 2>/dev/null | grep -c 'netcfgd: ifupdown hotplug')" "1"
+check "U: and keeps packages from starting what it replaced" \
+	"$(sed -n 2p /usr/sbin/policy-rc.d 2>/dev/null | grep -c '^# netcfgd:')" "1"
+# U1: ifupdown upgraded. The installed package repacked from dpkg's own record
+# -- files, control, maintainer scripts -- and installed over itself, which is
+# dpkg's upgrade path: preinst upgrade, postinst configure OLD, triggers.
+repack=/tmp/repack/ifupdown
+mkdir -p $repack/DEBIAN
+dpkg-query -s ifupdown | grep -v -e '^Status:' -e '^Conffiles:' -e '^ /' > $repack/DEBIAN/control
+for part in preinst postinst prerm postrm conffiles triggers; do
+	[ -f /var/lib/dpkg/info/ifupdown.$part ] && cp /var/lib/dpkg/info/ifupdown.$part $repack/DEBIAN/$part
+done
+dpkg -L ifupdown | while read -r f; do
+	if [ -f "$f" ] || [ -L "$f" ]; then cp -a --parents "$f" $repack/; fi
+done
+dpkg-deb -b $repack /tmp/ifupdown.deb > $v/nas-repack.log 2>&1
+dpkg -i /tmp/ifupdown.deb > $v/nas-upgrade.log 2>&1
+say "     after ifupdown's upgrade: networking enabled at boot $(networking_at_boot) time(s)"
+sh /usr/sbin/netcfgd_select.sh reassert > $v/nas-reassert.log 2>&1
+say "     reassert exited $? ($(tr '\n' ' ' < $v/nas-reassert.log | cut -c1-200))"
+check "U1: after ifupdown's upgrade and the hook, it does not start at boot" "$(networking_at_boot)" "0"
+check "U1: and ifupdown holds no interface" "$(ifupdown_holds)" "0"
+network_kept U1
+# U2: a package's maintainer script restarting it, as connman's does.
+invoke-rc.d networking restart > $v/nas-invoke.log 2>&1
+sleep 2
+check "U2: invoke-rc.d's restart is refused: no dhclient" "$(pgrep -x dhclient | wc -l | tr -d ' ')" "0"
+check "U2: and ifupdown holds no interface" "$(ifupdown_holds)" "0"
+network_kept U2
+# U3: eth0 appearing, as udev's coldplug says at every boot.
+udevadm trigger --action=add --subsystem-match=net --sysname-match=eth0 > $v/nas-udev.log 2>&1
+udevadm settle --timeout=20 >> $v/nas-udev.log 2>&1
+sleep 3
+check "U3: udev's add for eth0 runs no ifup: no dhclient" "$(pgrep -x dhclient | wc -l | tr -d ' ')" "0"
+network_kept U3
+# U4: what no hook foresees -- enabled for boot and started by hand, past
+# every guard. The daemon's own minute is what is left to catch it.
+# Started in the background: ifupdown's start waits on its dhclient, which a
+# NAK for the lease netcfgd holds keeps asking for a minute and more.
+if [ "$rc" = openrc ]; then
+	rc-update add networking "$level" > $v/nas-unforeseen.log 2>&1
+	rc-service networking start >> $v/nas-unforeseen.log 2>&1 &
+else
+	update-rc.d networking enable > $v/nas-unforeseen.log 2>&1
+	/etc/init.d/networking start >> $v/nas-unforeseen.log 2>&1 &
+fi
+waitfor 'pgrep -x dhclient' 30
+check "U4: the control -- ifupdown really is back: dhclient runs" \
+	"$([ "$(pgrep -x dhclient | wc -l)" -gt 0 ] && echo yes || echo no)" "yes"
+waitfor '! pgrep -x dhclient && [ "$(networking_at_boot)" = 0 ]' 150
+# What a rival that ran may have taken, netcfgd's client gets back.
+waitfor 'ip -4 addr show eth0 | grep -q 10.0.0.11' 90
+check "U4: the daemon stood it down again: no dhclient" "$(pgrep -x dhclient | wc -l | tr -d ' ')" "0"
+check "U4: and not at boot" "$(networking_at_boot)" "0"
+# Said when the daemon collects the check, on its next tick after it ends.
+waitfor "grep -q 'came back: ' /var/log/netcfgd.log" 30
+check "U4: and its log says what came back" \
+	"$([ "$(grep -c 'came back: ' /var/log/netcfgd.log)" -gt 0 ] && echo said || echo silent)" "said"
+network_kept U4
+cp /var/log/netcfgd.log $v/nas-netcfgd-U.log 2>/dev/null
+ip -br addr > $v/nas-U-addr.txt 2>&1
+ps -eo pid,args | grep -E '[d]hcpcd|[d]hclient|[n]etcfgd|[i]fup' >> $v/nas-U-addr.txt 2>&1
 touch $v/nas-B-ready
 if ! waitfor "[ -f $v/router-B-done ]" 240; then
 	say "VERDICT bad: the router never probed phase B"

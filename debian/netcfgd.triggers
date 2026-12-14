@@ -1,3 +1,12 @@
 # The takeover on a first install, run once every package of the same dpkg run
 # is configured (debian/postinst).
 interest-noawait netcfgd-take-over
+# A package that installs an init script, a unit or a udev rule may bring back
+# a network daemon netcfgd replaced: `netcfgd_select.sh reassert` after it, for
+# `dpkg -i` as well as apt (project.md 10.1033). Directories, not names, so a
+# package renaming its script is still seen.
+interest-noawait /etc/init.d
+interest-noawait /lib/systemd/system
+interest-noawait /usr/lib/systemd/system
+interest-noawait /lib/udev/rules.d
+interest-noawait /usr/lib/udev/rules.d

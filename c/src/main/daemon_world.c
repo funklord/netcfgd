@@ -39,6 +39,7 @@
  *   drains a subscriber.
  */
 #include "loop_internal.h"
+#include "main_internal.h"
 
 #include "ncfg/json_write.h"
 #include "ncfg/log.h"
@@ -918,6 +919,30 @@ int ncfg_main_world_release_contended(void *context, ncfg_daemon_state_t *state,
 		 * the Rust, which does both every five seconds for the life of the
 		 * daemon to arrive here (0184, doc/journal.md 10.200).
 		 */
+		ncfg_contenders_free(&found);
+		return 1;
+	}
+	/*
+	 * **Not given up where netcfgd is the selected daemon** (10.1033). The
+	 * claimants contention.c knows are the managers the switch stands down,
+	 * so a claim here is one of them come back -- an upgrade, a hand -- and
+	 * yielding to it handed a NAS's eth0 to an ifupdown that was stood down
+	 * a minute later, leaving nobody on it. The rival check runs now instead.
+	 */
+	if (ncfg_main_rival_owns() != 0) {
+		/* Not known yet -- the check's first minute, a boot -- is asked now
+		 * and the interface kept until it answers, a few seconds; an answer
+		 * that netcfgd is not the selected daemon yields as before. */
+		for (at = 0; at < found.count; at++) {
+			ncfg_log_emitf("contention", NCFG_LOG_WARNING,
+			    ncfg_main_rival_owns() == 1
+			        ? "%s claims an interface netcfgd runs, and netcfgd is this machine's "
+			          "network daemon: %s is stood down rather than the interface given up"
+			        : "%s claims an interface netcfgd runs: asking whether netcfgd is this "
+			          "machine's network daemon before giving it up to %s",
+			    found.at[at].name, found.at[at].name);
+		}
+		ncfg_main_rival_kick();
 		ncfg_contenders_free(&found);
 		return 1;
 	}

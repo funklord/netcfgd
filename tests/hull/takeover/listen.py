@@ -14,4 +14,4 @@ def serve(port):
 
 for p in sys.argv[1:]:
 	threading.Thread(target=serve, args=(int(p),), daemon=True).start()
-threading.Event().wait(600)
+threading.Event().wait(1200)

@@ -64,7 +64,7 @@ export PATH
 
 usage() {
 	cat <<USAGE
-usage: $me [netcfgd|back|networkmanager|networkd|connman|ifupdown|netifd|none|confirm]
+usage: $me [netcfgd|back|networkmanager|networkd|connman|ifupdown|netifd|none|confirm|reassert]
 
   netcfgd         stand the others down and run netcfgd  (the default)
   back            stand netcfgd down and run what it replaced, as it was
@@ -75,6 +75,8 @@ usage: $me [netcfgd|back|networkmanager|networkd|connman|ifupdown|netifd|none|co
   netifd          stand the others down and run OpenWrt's netifd
   none            unmask everything and start nothing -- what prerm uses
   confirm         keep a switch made with --confirm, inside its window
+  reassert        where netcfgd runs the network, stand down again whatever
+                  came back -- what a package upgrade and the daemon run
 
   --dry-run       say what would happen and change nothing
   --wait-online=N wait up to N seconds for a default route (default 30)
@@ -137,7 +139,7 @@ for argument in "$@"; do
 		usage
 		exit 0
 		;;
-	netcfgd | back | networkmanager | networkd | connman | ifupdown | netifd | none | confirm)
+	netcfgd | back | networkmanager | networkd | connman | ifupdown | netifd | none | confirm | reassert)
 		target=$argument
 		;;
 	*)
@@ -1444,6 +1446,219 @@ warn_about_netplan() {
 }
 
 # ---------------------------------------------------------------------------
+# **Keeping it so** (project.md 10.1033). Selecting netcfgd stops, disables and
+# masks the others, and that is a state at one moment: an upgrade of ifupdown,
+# ConnMan or NetworkManager runs its own maintainer scripts afterwards, and
+# what those do is theirs to change in any release. Read on the holder's
+# machines, 2026-12-14: on OpenRC `update-rc.d connman defaults` is
+# `rc-update add`, so every upgrade enabled ConnMan for the next boot again,
+# and its `invoke-rc.d connman restart` was let through by the sysv start
+# links nobody reads at boot there -- ConnMan back beside netcfgd, taking the
+# links down as it goes. So nothing here reads a package's scripts. It asks
+# the init system what a rival can do now -- start at boot, run, be started by
+# a package -- whatever made it so, and stands it down again: after every dpkg
+# run (apt's hook and dpkg's triggers), and from the daemon itself, which
+# catches what neither anticipates.
+
+# Whether netcfgd is what this machine was told to run: enabled at boot.
+netcfgd_owns() {
+	if [ -d /run/systemd/system ]; then
+		systemctl is-enabled --quiet netcfgd.service 2>/dev/null
+	elif procd_runs; then
+		/etc/init.d/netcfgd enabled 2>/dev/null
+	elif openrc_runs; then
+		rc-update show -v 2>/dev/null | grep -q '^ *netcfgd | *[a-z]'
+	else
+		sysv_enabled netcfgd
+	fi
+}
+
+# A manager's daemon, by `comm`, for "is it running" where there is no unit
+# to ask. ifupdown has none: its running is the record it keeps.
+daemon_of() {
+	case "$1" in
+	networkmanager) echo NetworkManager ;;
+	networkd) echo systemd-network ;;
+	connman) echo connmand ;;
+	wicd) echo wicd ;;
+	netifd) echo netifd ;;
+	esac
+}
+
+# Whether a script has a start link in /etc/rc?.d: what a sysv-rc boot reads.
+# **Not asked on OpenRC**, where nothing boots from them and the switch leaves
+# them alone (`tests/live/select.sh`); invoke-rc.d does read them there, and
+# the policy file below is what answers it.
+sysv_start_link() {
+	for link in /etc/rc[S2345].d/S[0-9][0-9]"$1"; do
+		if [ -e "$link" ]; then return 0; fi
+	done
+	return 1
+}
+
+# What a rival can do now: start at boot, run, or be started by a package.
+# Each a line, empty when nothing; asked of the init system and /proc only.
+revived() {
+	if [ -d /run/systemd/system ]; then
+		for unit in $(unit_of "$1"); do
+			state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+			case "$state" in
+			'' | masked | masked-runtime | not-found) ;;
+			*) echo "$unit is $state, not masked" ;;
+			esac
+			case "$unit" in
+			*@.service) ;;
+			*) if systemctl is-active --quiet "$unit" 2>/dev/null; then echo "$unit runs"; fi ;;
+			esac
+		done
+	else
+		for script in $(script_of "$1"); do
+			[ -x "/etc/init.d/$script" ] || continue
+			if procd_runs; then
+				if "/etc/init.d/$script" enabled 2>/dev/null; then echo "$script starts at boot"; fi
+				continue
+			fi
+			if openrc_runs; then
+				if rc-update show -v 2>/dev/null | grep -q "^ *$script | *[a-z]"; then
+					echo "$script is in an OpenRC runlevel"
+				fi
+				if [ -e "/run/openrc/started/$script" ]; then echo "$script is started"; fi
+			elif sysv_start_link "$script"; then
+				echo "$script has a start link"
+			fi
+		done
+	fi
+	if [ "$1" = ifupdown ] && [ -s /run/network/ifstate ] && grep -qv '^lo=' /run/network/ifstate; then
+		echo "ifupdown holds $(grep -v '^lo=' /run/network/ifstate | cut -d= -f1 | tr '\n' ' ')"
+	fi
+	program=$(daemon_of "$1")
+	if [ -n "$program" ]; then
+		for pid in $(pids_by_comm "$program"); do
+			if in_our_netns "$pid"; then
+				echo "$program runs (pid $pid)"
+				break
+			fi
+		done
+	fi
+}
+
+# **ifupdown's udev hook** runs `ifup` -- or, under systemd, starts `ifup@` --
+# for every `allow-hotplug` interface that appears, outside any init script:
+# at every boot, by udev's coldplug, and whenever a driver comes back. Standing
+# `networking` down never reached it. A rules file of the same name in
+# /etc/udev/rules.d replaces the package's (udev(7)); this one holds a comment
+# and nothing else, and it is found by what the package's file runs rather
+# than by its name, which a release can change.
+hotplug_marker='# netcfgd: ifupdown hotplug is held off while netcfgd runs the network.'
+udev_rules=${NCFG_UDEV_RULES_DIR:-/etc/udev/rules.d}
+hotplug_rules() {
+	for dir in /lib/udev/rules.d /usr/lib/udev/rules.d; do
+		for file in "$dir"/*.rules; do
+			if [ -e "$file" ] && grep -qE 'ifupdown-hotplug|net\.agent|ifup@' "$file"; then
+				echo "${file##*/}"
+			fi
+		done
+	done | sort -u
+}
+hotplug_held_by_us() {
+	[ -e "$1" ] && [ "$(head -n 1 "$1" 2>/dev/null)" = "$hotplug_marker" ]
+}
+hold_hotplug() {
+	for name in $(hotplug_rules); do
+		over=$udev_rules/$name
+		if hotplug_held_by_us "$over"; then continue; fi
+		if [ -e "$over" ]; then
+			say "note: $over is somebody else's; ifupdown's hotplug hook is left to it"
+			continue
+		fi
+		say "holding ifupdown's hotplug hook off ($over)"
+		[ -n "$dry" ] && continue
+		# **A write refused is said, never fatal**: under `set -eu` a failed
+		# redirection ends the script, and this runs in the middle of a
+		# switch -- a read-only /etc, a sandbox -- that must finish.
+		if ! { mkdir -p "$udev_rules" && printf '%s\n%s\n%s\n' "$hotplug_marker" \
+			"# Its package's rule ran ifup beside netcfgd for each allow-hotplug interface." \
+			"# netcfgd_select.sh removes this when anything else is selected." > "$over"; } 2>/dev/null; then
+			say "  could not write $over; ifupdown's hotplug may run ifup beside netcfgd"
+		fi
+	done
+}
+release_hotplug() {
+	for over in "$udev_rules"/*.rules; do
+		if hotplug_held_by_us "$over"; then
+			say "giving ifupdown its hotplug hook back"
+			run rm -f "$over"
+		fi
+	done
+}
+
+# **invoke-rc.d asks /usr/sbin/policy-rc.d** before a maintainer script
+# starts, restarts or reloads a service (invoke-rc.d(8)), on sysvinit, OpenRC
+# and systemd alike, and it is how Debian policy (9.3.3) says a package must
+# start one. While netcfgd runs the network it forbids that for the daemons it
+# replaced and allows everything else; a forbidden action is not an error to
+# the package. Written only where there is none: a file that is somebody
+# else's -- a container's, a build root's -- is theirs, and said so.
+policy_file=${NCFG_POLICY_RC_D:-/usr/sbin/policy-rc.d}
+policy_marker='# netcfgd: no package starts a network daemon netcfgd replaced.'
+policy_held_by_us() {
+	[ -e "$policy_file" ] && sed -n 2p "$policy_file" 2>/dev/null | grep -qxF -- "$policy_marker"
+}
+hold_policy() {
+	if [ -e "$policy_file" ] && ! policy_held_by_us; then
+		say "note: $policy_file is somebody else's; a package may still start what"
+		say "  netcfgd replaced, and '$me reassert' stands it down after"
+		return 0
+	fi
+	names=
+	for entry in $managers dhcpcd; do
+		[ "$entry" = netcfgd ] && continue
+		names="$names $(script_of "$entry") $(unit_of "$entry")"
+	done
+	names=$(echo $names)
+	if policy_held_by_us && grep -qxF -- "rivals=' $names '" "$policy_file"; then return 0; fi
+	say "keeping packages from starting what netcfgd replaced ($policy_file)"
+	[ -n "$dry" ] && return 0
+	if ! { cat > "$policy_file.netcfgd-new"; } 2>/dev/null <<POLICY
+#!/bin/sh
+$policy_marker
+# Asked by invoke-rc.d as: [--quiet] ID "ACTIONS" [RUNLEVEL]. While netcfgd
+# runs this machine's network, the network daemons it replaced are not
+# started by a package -- an upgrade restarting one would take the links from
+# netcfgd. Everything else is allowed. netcfgd_select.sh removes this file
+# when anything else is selected.
+rivals=' $names '
+[ "\$1" = --quiet ] && shift
+case "\$rivals" in
+*" \$1 "*) ;;
+*) exit 0 ;;
+esac
+for action in \$2; do
+	case "\$action" in
+	stop | force-stop | status | "(stop)") ;;
+	*) exit 101 ;;
+	esac
+done
+exit 0
+POLICY
+	then
+		say "  could not write $policy_file; a package may start what netcfgd replaced"
+		return 0
+	fi
+	if ! { chmod 0755 "$policy_file.netcfgd-new" && mv -f "$policy_file.netcfgd-new" "$policy_file"; } 2>/dev/null; then
+		rm -f "$policy_file.netcfgd-new" 2>/dev/null || true
+		say "  could not put $policy_file in place; a package may start what netcfgd replaced"
+	fi
+	return 0
+}
+release_policy() {
+	if policy_held_by_us; then
+		say "packages may start network daemons again ($policy_file removed)"
+		run rm -f "$policy_file"
+	fi
+}
+
+# ---------------------------------------------------------------------------
 
 # **Captured here, before a single unit is stopped.** Stopping netcfgd.service
 # deletes /run/netcfgd and takes the dhcpcd markers with it, so anything that
@@ -1551,8 +1766,17 @@ fi
 # Selecting anything else is a choice of its own, and what netcfgd replaced
 # before it is no longer where `back` leads.
 case "$target" in
-netcfgd | back | none) ;;
+netcfgd | back | none | reassert) ;;
 *) [ -n "$dry" ] || rm -f "$replaced" ;;
+esac
+# Held only while netcfgd runs the network: any other selection, `back` and
+# `none` give them back first.
+case "$target" in
+netcfgd | reassert | confirm) ;;
+*)
+	release_policy
+	release_hotplug
+	;;
 esac
 
 case "$target" in
@@ -1609,6 +1833,61 @@ back)
 	else
 		say "what ran before netcfgd is started again; the network is not up"
 		exit 1
+	fi
+	;;
+reassert)
+	# Exit 0: nothing had come back. 3: something had, and was stood down
+	# again -- the daemon's alarm. 4: netcfgd is not the selected daemon here,
+	# or a held switch has not been confirmed -- the daemon then yields an
+	# interface another manager claims, as it always did.
+	# Silent when there is nothing to keep, since apt runs this after every
+	# dpkg run on every machine with the package. A held switch keeps the old
+	# manager enabled on purpose until it is confirmed, so it is left alone.
+	if ! netcfgd_owns || [ -e "$pending" ]; then
+		exit 4
+	fi
+	again=
+	for manager in $managers; do
+		[ "$manager" = netcfgd ] && continue
+		found=$(revived "$manager") || true
+		[ -n "$found" ] || continue
+		printf '%s\n' "$found" | while read -r line; do say "came back: $line"; done
+		# The interfaces stay as netcfgd holds them, as `--keep-up` does.
+		case "$manager" in
+		ifupdown) release_from_ifupdown ;;
+		connman) connman_lets_go ;;
+		networkd) networkd_lets_go ;;
+		esac
+		stand_down "$manager"
+		# **OpenRC keeps its own record of what is started**, and a stop the
+		# script refused -- ifupdown's with a network filesystem mounted, the
+		# ml350's NAS -- leaves it saying `started`, which every later look
+		# would take for the manager come back: stood down, alarmed and the
+		# clients rebound each minute, for ever. Nothing of it runs now, so
+		# the record is reset, as `connman_lets_go` does for ConnMan.
+		if openrc_runs; then
+			for script in $(script_of "$manager"); do
+				if [ -e "/run/openrc/started/$script" ]; then run rc-service "$script" zap; fi
+			done
+		fi
+		again=yes
+	done
+	connman_names_after
+	for service in $radios $tools; do
+		found=$(revived "$service") || true
+		case "$found" in
+		*'is enabled'* | *'in an OpenRC runlevel'* | *'has a start link'* | *'starts at boot'*)
+			say "came back: $(printf '%s\n' "$found" | head -n 1)"
+			stand_aside "$service"
+			again=yes
+			;;
+		esac
+	done
+	hold_hotplug
+	hold_policy
+	if [ -n "$again" ]; then
+		say "stood down again; netcfgd runs the network"
+		exit 3
 	fi
 	;;
 none)
@@ -1717,6 +1996,10 @@ none)
 	done
 
 	bring_up "$target"
+	if [ "$target" = netcfgd ]; then
+		hold_hotplug
+		hold_policy
+	fi
 	warn_about_netplan
 	if [ -n "$holding" ]; then
 		start_watcher "$previous"

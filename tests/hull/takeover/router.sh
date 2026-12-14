@@ -4,7 +4,7 @@
 # 10.0.0.3, ml350's address, exempt from the SSH guard) and from the storage
 # net (10.1.0.5). Results go to /verdict/router-A and router-B.
 #
-# HOW IT STOPS: every wait is bounded (240 s at most), and the machine
+# HOW IT STOPS: every wait is bounded (480 s at most), and the machine
 # ends when this does.
 set -u
 PATH=/usr/sbin:/sbin:/usr/bin:/bin
@@ -53,7 +53,8 @@ matrix() { # $1 phase
 }
 
 for phase in A B; do
-	if ! waitfor $v/nas-$phase-ready 240; then
+	# B waits on phase U too, whose last step allows the daemon 150 s.
+	if ! waitfor $v/nas-$phase-ready 480; then
 		echo "router: nas never said phase $phase was ready" > $v/router-$phase
 		exit 0
 	fi

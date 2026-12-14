@@ -54,6 +54,7 @@
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 /* ------------------------------------------------------------------------ *
  * What a program leaves with
@@ -443,6 +444,7 @@ enum {
 	NCFG_MAIN_ALARM_CONFIRM,
 	NCFG_MAIN_ALARM_PROBE,
 	NCFG_MAIN_ALARM_RESOLV,
+	NCFG_MAIN_ALARM_RIVAL,
 	NCFG_MAIN_ALARM_COUNT
 };
 #define NCFG_MAIN_ALARM_SENTENCE 160u
@@ -459,6 +461,32 @@ void ncfg_main_alarms_want(const ncfg_daemon_state_t *state, const ncfg_reconcil
     int window_open, uint64_t now, char (*want)[NCFG_MAIN_ALARM_TEXT], int *known);
 void ncfg_main_alarms_say(ncfg_main_alarms_t *alarms, char (*want)[NCFG_MAIN_ALARM_TEXT],
     const int *known, size_t (*ask)(const char *line, char *said, size_t said_cap));
+
+/* The network daemons netcfgd replaced, kept from coming back (10.1033):
+ * `netcfgd_select.sh reassert` run in the background every minute. */
+typedef struct {
+	pid_t    child;
+	int      out;
+	uint64_t started;
+	uint64_t next;
+	uint64_t stood_down_at;
+	int      streak;
+	size_t   used;
+	char     output[1024];
+	char     found[112];
+} ncfg_main_rival_t;
+
+const char *ncfg_main_rival_program(const char *run_dir);
+/* 1 where a run that ended this look stood something down and the run
+ * before it did not: the DHCP clients are rebound once per streak. */
+int         ncfg_main_rival_look(ncfg_main_rival_t *rival, const char *program, uint64_t now);
+/* What the last run said of netcfgd: 1 the selected daemon, 0 not (always
+ * 0 in a daemon that does not check), -1 not known yet. And a run asked for
+ * now, by a claim seen on an interface. */
+int         ncfg_main_rival_owns(void);
+void        ncfg_main_rival_kick(void);
+void        ncfg_main_rival_want(const ncfg_main_rival_t *rival, uint64_t now, char *want,
+    size_t cap);
 
 int ncfg_main_node_permit(const ncfg_principal_t *observe, char *out, size_t size);
 

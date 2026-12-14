@@ -1,0 +1,6 @@
+// netcfgd: after each dpkg run apt makes, a network daemon netcfgd replaced
+// that a package brought back -- enabled for the next boot, started, or
+// startable by the next upgrade -- is stood down again. It does nothing where
+// netcfgd does not run the network, and it never fails apt.
+// netcfgd_select.sh reassert; project.md 10.1033.
+DPkg::Post-Invoke { "if [ -x /usr/sbin/netcfgd_select.sh ]; then /usr/sbin/netcfgd_select.sh reassert || true; fi"; };

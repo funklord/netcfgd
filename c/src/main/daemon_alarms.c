@@ -21,6 +21,8 @@
  *   netcfgd.resolv   warning  another program keeps taking /etc/resolv.conf
  *                             back and netcfgd could not stop it, within the
  *                             last two minutes (10.1030)
+ *   netcfgd.rival    warning  a network daemon netcfgd replaced came back and
+ *                             was stood down again, within the hour (10.1033)
  *
  * Only a change is said: raised, its sentence moved, or cleared. A drift is
  * not cleared before the first pass has looked, or a restart would write a
@@ -40,6 +42,7 @@ static const char *const subject[NCFG_MAIN_ALARM_COUNT] = {
 	[NCFG_MAIN_ALARM_CONFIRM] = "netcfgd.confirm",
 	[NCFG_MAIN_ALARM_PROBE] = "netcfgd.probe",
 	[NCFG_MAIN_ALARM_RESOLV] = "netcfgd.resolv",
+	[NCFG_MAIN_ALARM_RIVAL] = "netcfgd.rival",
 };
 
 /* A sentence for one line of fuzznet's: its first line, in ASCII -- a byte

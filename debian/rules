@@ -84,6 +84,9 @@ override_dh_auto_install:
 	# under /usr/share rather than /etc: these are examples the package owns
 	# and replaces on upgrade. An operator's own go in /etc/netcfgd/probe,
 	# which the package does not write.
+	@# Re-asserting after every apt run (project.md 10.1033). A conffile.
+	install -Dm644 packaging/apt/80netcfgd \
+		$(CURDIR)/debian/netcfgd/etc/apt/apt.conf.d/80netcfgd
 	install -Dm755 packaging/probe/default \
 		$(CURDIR)/debian/netcfgd/usr/share/netcfgd/probe/default
 	@# The guide the units' Documentation= names, which nothing installed.

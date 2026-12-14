@@ -7036,6 +7036,100 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1033 What netcfgd replaced is kept down, whatever brings it back {#rivals-kept-down}
+
+Status:  settled 2026-12-14
+Decides: rivals-kept-down
+
+The holder, 2026-12-14, before dl180g6-03 was joined: "are we removing/managing
+everything that conflicts or interferes with netcfgd? Remember they might wreck
+or down our network when they get updated", then "Make these fixes permanent
+in netcfgd not specialty for my machines", and "those packages may change
+their upgrade scripts at a later point, so we need to guess what is possible in
+the future".
+
+**What was found, on the ml350 (OpenRC under sysvinit).** Selecting netcfgd had
+stopped and disabled ConnMan, dhcpcd and ifupdown and left their packages, as
+0168 decided. Their maintainer scripts undo that today: `update-rc.d connman
+defaults` is `rc-update add` on OpenRC, so each upgrade enables ConnMan for the
+next boot, and its `invoke-rc.d connman restart` passes, because invoke-rc.d
+asks the /etc/rc?.d start links, which OpenRC never reads and the switch never
+touched -- ConnMan started beside netcfgd, taking the links down as it exits
+(10.993). dhcpcd's and ifupdown's `defaults` re-enable theirs for the next boot
+the same way. And ifupdown's udev rule runs `ifup` for every `allow-hotplug`
+interface that appears, at every boot's coldplug, outside any init script.
+
+**Not by reading packages' scripts**, which change. Three layers, each asking
+the init system and /proc what a rival can do now -- start at boot, run, or be
+started by a package -- whatever made it so:
+
+- **`netcfgd_select.sh reassert`**: where netcfgd is the selected daemon, each
+  manager that can do any of those is stood down again, interfaces kept as
+  `--keep-up` keeps them; silent, exit 0, when nothing had come back, exit 3
+  when something had. A held OpenWrt switch is left alone.
+- **After every package operation**: apt's `DPkg::Post-Invoke`
+  (`/etc/apt/apt.conf.d/80netcfgd`), and dpkg triggers on the directories init
+  scripts, units and udev rules live in -- directories, so a script renamed in
+  a later release still fires them.
+- **The daemon, every minute**, runs the same `reassert` in the background (not
+  in its first minute, while a switch finishes): the line behind the hooks,
+  for what none of them foresees -- an operator, a script that bypasses
+  invoke-rc.d, a package on a machine without apt. What it stood down is the
+  estate's `netcfgd.rival` warning for an hour. Only the system daemon: root,
+  the default run directory, the installed script.
+
+And two holds made while netcfgd is selected, given back by any other selection,
+`back` and `none`: **`/usr/sbin/policy-rc.d`** forbids a package starting,
+restarting or reloading the daemons netcfgd replaced (invoke-rc.d(8), the way
+Debian policy 9.3.3 has packages start services, on every init system) and
+allows everything else; written only where there is none, since a container's
+or a build root's is theirs. **ifupdown's hotplug rule** is overridden by an
+empty file of the same name in /etc/udev/rules.d, found by what the package's
+rule runs, not by its name. On OpenRC the rivals' sysv start links stay as they
+are, as the switch always left them: nothing boots from them there, and the
+policy file is what answers invoke-rc.d, which does read them.
+
+**Contention no longer yields to them.** contention.c gave an interface up to
+any manager that claimed it, right where netcfgd is merely installed beside
+one. The rig's first run showed what that does here: ifupdown started by hand
+claimed eth0, netcfgd stopped its own client and left eth0 to it, the check
+stood ifupdown down a minute later, and nobody held eth0 -- its address gone,
+the NAS off the LAN. Now `reassert`'s exit says whether netcfgd is the selected
+daemon (4: it is not), and where it is, a claim by a manager the switch knows
+runs the check at once instead of yielding; where that is not known yet -- the
+first minute, a boot -- the interface is kept the few seconds the check takes.
+A daemon that does not run the check (every test daemon) yields as before.
+After a stand-down the DHCP clients are asked to rebind, as after a sleep, and
+a pass runs on that tick: a rival that ran may have taken an address with it
+(ifupdown's dhclient, NAKed for netcfgd's lease, deconfigures the interface).
+The rebind is once per streak, and on OpenRC a stop the script refused leaves
+its `started` record reset (`zap`), so nothing that cannot be cleared turns
+into a rebind every minute.
+
+**Measured** (`make hull-takeover-openrc`, `make hull-takeover`; phase U of
+`tests/hull/takeover/nas.sh`), on Devuan excalibur with OpenRC and with sysv-rc:
+ifupdown upgraded through dpkg -- repacked from dpkg's own record and installed
+over itself, its scripts as they are -- which on OpenRC put `networking` back
+in a runlevel, and on sysv-rc did not; `invoke-rc.d networking restart`
+refused; udev's `add` for eth0 starting no `ifup`; and, past every guard,
+networking enabled and started by hand -- dhclient running, the control -- then
+stood down by the daemon, eth0 keeping 10.0.0.11, and the router's probes of
+the LAN passing after it. The switch's own tests (`tests/live/select.sh`,
+`select_settle.sh`) and `alarms_test` (the background run, its deadline, the
+alarm, what an exit says of ownership, the rebind once a streak) hold the rest.
+Not tried: a real machine, systemd (the masks were the answer there before), and
+a cold boot after phase U.
+
+The contention check still only reports a claim by a program the switch does not
+know: an operator's own daemons are common, and nothing here stands them down.
+
+**Removing the packages instead** was the other answer, and the holder's word
+"removing" allowed it. It is not taken: NetworkManager's package carries the
+library desktop applets need (netcfgd-nm serves them, 0168), ifupdown's carries
+/etc/network/interfaces that `back` needs, and a removal is the one step here
+`back` could not undo. A machine whose operator wants them gone removes them;
+nothing above depends on them being installed.
+
 ## 10.1032 The draft writes down Wake-on-LAN that is on {#draft-wol}
 
 Status:  settled 2026-12-14
