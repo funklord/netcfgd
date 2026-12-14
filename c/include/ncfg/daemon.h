@@ -3177,6 +3177,13 @@ typedef struct {
 	 */
 	uint64_t drift_announced[NCFG_DRIFT_MAX];
 	size_t   drift_announced_count;
+	/* Of the last pass's drifts, how many it was not going to put back, the
+	 * first of them in `drift_standing_first` ("IFACE: summary"), and
+	 * whether a pass has looked at all: what the estate's alarm says
+	 * (10.1024), and nothing said before the first look. */
+	size_t   drift_standing;
+	char     drift_standing_first[160];
+	int      drift_looked;
 	/* The time asleep since boot that the last pass saw, CLOCK_BOOTTIME less
 	 * CLOCK_MONOTONIC (10.810); `has_asleep_seen` is false before the first. */
 	uint64_t asleep_seen;

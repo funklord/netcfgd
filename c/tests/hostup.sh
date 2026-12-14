@@ -8,7 +8,7 @@
 # else may hold is authorize's, and the procedure's own refusals are said here.
 #
 # HOW IT STOPS: the whole of it runs in one network namespace under `timeout -k
-# 2 60`; the daemon is under a timeout of its own and killed by pid; waits are
+# 2 120`; the daemon is under a timeout of its own and killed by pid; waits are
 # counts of 0.5 s looks. The directory is mktemp's, checked by shape, and
 # removed at the end.
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,7 +17,7 @@ if [ "$1" != inside ]; then
 		echo "hostup: no user namespaces here, so nothing was looked at"
 		exit 1
 	fi
-	exec timeout -k 2 60 unshare -Urn sh "$0" inside
+	exec timeout -k 2 120 unshare -Urn sh "$0" inside
 fi
 N=$here/netcfgd
 C=$here/ncfg
@@ -44,7 +44,7 @@ ip link set dum0 address 02:00:00:00:00:42
 printf 'global {\n\tcontrol {\n\t\tuser nobody { tier = "laptop"; estate = true }\n\t\tuser daemon { tier = "admin"; estate = true }\n\t}\n}\n' \
 	> "$R/conf/netcfgd.conf"
 printf 'device dum0 {\n\tethtool { wol = "g" }\n}\n' > "$R/conf/conf.d/wake.conf"
-timeout -k 2 50 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
+timeout -k 2 110 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
 	--fuzznet-dir "$R/a" --fuzznet-arg --no-log-file > "$R/daemon.log" 2>&1 &
 daemon=$!
 pids="$pids $daemon"
@@ -106,7 +106,32 @@ check $? "  and the grant's user may call hostup here"
 grep -q 'host/wake`: lan 02:00:00:00:00:42' "$R/daemon.log"
 check $? "a link set to wake on the magic packet tells the estate how to wake this one"
 
+# The estate's alarms (10.1024): a configuration that does not compile is
+# raised as `netcfgd.config` in fuzznet's own list, and cleared once mended.
+alarms() {
+	timeout 8 python3 -I -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(6); s.connect(sys.argv[1])
+s.sendall(b"list alarm\n"); out = b""
+while not out.endswith(b"\n"):
+    b = s.recv(65536)
+    if not b: break
+    out += b
+print(out.decode(errors="replace").strip())' "$R/run/fuzznet.sock" 2>&1
+}
+printf 'devise dum0 {\n}\n' > "$R/conf/conf.d/broken.conf"
+n=0
+until alarms | grep -q 'netcfgd.config' || [ $n -gt 50 ]; do sleep 0.5; n=$((n + 1)); done
+alarms | grep -q 'netcfgd.config'
+check $? "a configuration that does not compile is the estate's alarm netcfgd.config"
+rm -f "$R/conf/conf.d/broken.conf"
+n=0
+while alarms | grep -q 'netcfgd.config' && [ $n -le 50 ]; do sleep 0.5; n=$((n + 1)); done
+alarms > "$R/alarms.after"
+grep -q '^ok' "$R/alarms.after" && ! grep -q 'netcfgd.config' "$R/alarms.after"
+check $? "  and mended, it is cleared ($(head -c 40 "$R/alarms.after"))"
+
 kill -TERM "$daemon" 2>/dev/null
 wait "$daemon" 2>/dev/null
-[ $failed -ne 0 ] && grep -E "permit|control|error" "$R/daemon.log" | head -20
+[ $failed -ne 0 ] && grep -E "permit|control|error|alarm|reload|compile" "$R/daemon.log" | head -30
 exit $failed

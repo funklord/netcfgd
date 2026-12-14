@@ -7071,6 +7071,53 @@ given admin, the grant is written into the `global` block beside what was
 there; the scratch tree removed and its removal checked); `node_at_root.sh`
 (through root's node to a host whose `remote` gives only `view`: refused).
 
+## 10.1024 netcfgd's faults are the estate's alarms {#netcfgd-alarms}
+
+Status:  settled 2026-12-14
+Decides: netcfgd-alarms
+
+fuzznet keeps alarms for the estate (its sec 1817): a condition raised while a
+check finds it and cleared by that check the first time it does not, never by
+hand, carried to every host. The holder asked for it wanting "hundreds if not
+thousands of alarms" hooked in "from other existing code and subsystems", and
+cleared by detecting that the problem is gone; raidcfgd raises its own
+(`raidcfgd.array`). netcfgd raised none, so a machine running on the last
+configuration that compiled looked, from the estate, like one that was fine.
+
+**Three, each a condition netcfgd already knew**, looked at every ten seconds
+from the node's tick (`daemon_alarms.c`):
+
+| subject | level | while |
+|---|---|---|
+| `netcfgd.config` | error | the configuration does not compile, so the last that did stands; the sentence its first diagnostic line |
+| `netcfgd.drift` | warning | the machine differs from its configuration and no pass will put it back (`report`, a refusal); how many, and the first |
+| `netcfgd.confirm` | warning | a change is applied and waits to be confirmed, and is put back if it is not |
+
+**Only a change is said**: raised, its sentence moved, or cleared; fuzznet
+writes only changes too, but a line a look is still a line. A refusal is
+asked again at the next look rather than believed. **The first look clears
+what an earlier run left**, since a fault mended while netcfgd was stopped
+has no other look to clear it -- except a drift, which is not looked at
+before the first pass has run: clearing it then and raising it a pass later
+would write both for every drift that stood across a restart, the churn
+fuzznet's own checks wait five minutes to avoid. A sentence is ASCII and at
+most fuzznet's 160 characters.
+
+*Not raised:* a failed apply, a refused request, a probe that failed once --
+events with no end a check could see, which stay log lines (fuzznet's rule);
+and connectivity below `online`, which a laptop between networks is most of
+the time.
+
+Measured: `tests/alarms_test.c` (each raise, the silence while nothing moves,
+a moved sentence, each clear, the first look's clear and the drift it
+leaves alone, a refusal asked again, the length and the bytes);
+`tests/hostup.sh` (a configuration that does not compile raises
+`netcfgd.config` in fuzznet's own `list alarm`, and mended, it is cleared).
+That check failed first: fuzznet takes the level as a word -- `error`,
+`warning` -- and the first cut sent the letter its list shows, which the
+unit test's fake had accepted. A refusal is now logged, once while it
+stands.
+
 ## 10.1023 Another host through root's node, capped by the grant {#at-through-root}
 
 Status:  settled 2026-12-14

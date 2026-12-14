@@ -421,6 +421,34 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
     const char *args, size_t length, char *reply, size_t cap,
     size_t (*ask)(const char *line, char *said, size_t said_cap));
 
+/*
+ * netcfgd's alarms in the estate's list (fuzznet sec 1817, project.md 10.1024):
+ * a condition raised while a look finds it, cleared by the look that does not.
+ * `want` is each one's `LEVEL SENTENCE`, empty for none, and `known` 0 where
+ * nothing has looked yet (a drift before the first pass), which neither raises
+ * nor clears. `say` tells fuzznet what moved since it last took something.
+ */
+enum {
+	NCFG_MAIN_ALARM_CONFIG,
+	NCFG_MAIN_ALARM_DRIFT,
+	NCFG_MAIN_ALARM_CONFIRM,
+	NCFG_MAIN_ALARM_COUNT
+};
+#define NCFG_MAIN_ALARM_SENTENCE 160u
+#define NCFG_MAIN_ALARM_TEXT     (NCFG_MAIN_ALARM_SENTENCE + 64u)
+
+typedef struct {
+	char said[NCFG_MAIN_ALARM_COUNT][NCFG_MAIN_ALARM_TEXT];
+	int  looked[NCFG_MAIN_ALARM_COUNT];
+	char refused[NCFG_MAIN_ALARM_COUNT][128];
+	uint64_t last;
+} ncfg_main_alarms_t;
+
+void ncfg_main_alarms_want(const ncfg_daemon_state_t *state, const ncfg_reconcile_t *loop,
+    int window_open, char (*want)[NCFG_MAIN_ALARM_TEXT], int *known);
+void ncfg_main_alarms_say(ncfg_main_alarms_t *alarms, char (*want)[NCFG_MAIN_ALARM_TEXT],
+    const int *known, size_t (*ask)(const char *line, char *said, size_t said_cap));
+
 int ncfg_main_node_permit(const ncfg_principal_t *observe, char *out, size_t size);
 
 /*

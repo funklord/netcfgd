@@ -434,7 +434,7 @@ test: $(TESTS) $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
 	echo "== tests/host_user.sh"; \
 	timeout 120 sh tests/host_user.sh || fail=1; \
 	echo "== tests/hostup.sh"; \
-	timeout 80 sh tests/hostup.sh || fail=1; \
+	timeout 140 sh tests/hostup.sh || fail=1; \
 	echo "== tests/node_at_root.sh"; \
 	timeout 220 sh tests/node_at_root.sh || fail=1; \
 	echo "== tests/ncfg_waits.sh"; \
@@ -479,6 +479,8 @@ tests/%_test: tests/%_test.c $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
 # that decides when a process stops. `world_test` and `answer_test` are the
 # other two halves of the same sentence.
 tests/node_answer_test: tests/node_answer_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+tests/alarms_test: tests/alarms_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
 	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 tests/ask_test: tests/ask_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
 	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@

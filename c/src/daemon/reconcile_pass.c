@@ -1596,6 +1596,16 @@ static void look(ncfg_reconcile_t *loop, int config_is_new, const ncfg_proto_req
 		memcpy(loop->drift_announced, now, drifts->count * sizeof(now[0]));
 		loop->drift_announced_count = drifts->count;
 	}
+	loop->drift_standing = 0;
+	loop->drift_standing_first[0] = '\0';
+	for (at = 0; at < drifts->count; at++) {
+		if (!drifts->at[at].acting && loop->drift_standing++ == 0u) {
+			(void)snprintf(loop->drift_standing_first, sizeof(loop->drift_standing_first),
+			    "%s: %s", drifts->at[at].interface ? drifts->at[at].interface : "?",
+			    drifts->at[at].summary);
+		}
+	}
+	loop->drift_looked = 1;
 	if (drifts->total > drifts->count) {
 		ncfg_log_emitf("apply", NCFG_LOG_NOTE,
 		    "%zu of %zu drifting things are reported; the rest are the same fight",

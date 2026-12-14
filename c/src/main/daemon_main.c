@@ -1073,6 +1073,8 @@ typedef struct {
 	ncfg_authz_roots_t        roots;
 	/* Whether the `status` permit has been put in step with the tiers. */
 	int                       permitted;
+	/* What this daemon last said to the estate's alarms (10.1024). */
+	ncfg_main_alarms_t        alarms;
 	/* The `host/wake` this daemon last wrote, empty for none (10.1022). */
 	char                      wake[48];
 	/* `ask` (0312): the socket's dispatcher on this daemon's desk, and the
@@ -1570,6 +1572,19 @@ static int node_tick(void *context)
 		if (driven->desk && driven->desk->state) {
 			ncfg_main_logins_look(&driven->logins, driven->run_dir, driven->desk->state->desired,
 			    (uint64_t)now.tv_sec);
+		}
+		/* What is wrong here, for the estate (10.1024): every ten seconds,
+		 * as fuzznet's own checks look. */
+		if (driven->desk && driven->desk->state &&
+		    (driven->alarms.last == 0u || (uint64_t)now.tv_sec >= driven->alarms.last + 10u)) {
+			char                  want[NCFG_MAIN_ALARM_COUNT][NCFG_MAIN_ALARM_TEXT];
+			int                   known[NCFG_MAIN_ALARM_COUNT];
+			ncfg_confirm_window_t open;
+
+			driven->alarms.last = (uint64_t)now.tv_sec;
+			ncfg_main_alarms_want(driven->desk->state, driven->run->loop,
+			    ncfg_confirm_read_window(driven->desk->state->paths.run, &open), want, known);
+			ncfg_main_alarms_say(&driven->alarms, want, known, ncfg_node_local);
 		}
 	}
 	/* **netcfgd's events into fuzznet's** (10.703), from the tick, which is
