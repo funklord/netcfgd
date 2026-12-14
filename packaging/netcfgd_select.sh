@@ -1542,6 +1542,19 @@ revived() {
 	fi
 }
 
+# OpenRC's record that a manager's script is started, cleared without running
+# the script: `rc-service zap` runs it, and a Debian script does what it does
+# at the top whatever the verb (ConnMan's relinks /etc/resolv.conf). The record
+# is a link in /run/openrc/started, which is all `zap` takes away.
+clear_openrc_record() {
+	for script in $(script_of "$1"); do
+		if [ -L "/run/openrc/started/$script" ] || [ -e "/run/openrc/started/$script" ]; then
+			say "OpenRC's record says $script is started and nothing of it runs: cleared"
+			run rm -f "/run/openrc/started/$script"
+		fi
+	done
+}
+
 # **ifupdown's udev hook** runs `ifup` -- or, under systemd, starts `ifup@` --
 # for every `allow-hotplug` interface that appears, outside any init script:
 # at every boot, by udev's coldplug, and whenever a driver comes back. Standing
@@ -1851,6 +1864,17 @@ reassert)
 		[ "$manager" = netcfgd ] && continue
 		found=$(revived "$manager") || true
 		[ -n "$found" ] || continue
+		# **Only OpenRC's record says it is started, and nothing of it runs**:
+		# bookkeeping from a boot before the switch (the ml350's said ConnMan
+		# and ifupdown were started two days after netcfgd took over). Its
+		# script is not run for that -- ConnMan's relinks /etc/resolv.conf to
+		# its own file whenever it is run, any verb, and with ConnMan gone the
+		# machine would lose its names -- the record is cleared, and nothing
+		# is said to have come back.
+		if openrc_runs && ! printf '%s\n' "$found" | grep -qv ' is started$'; then
+			clear_openrc_record "$manager"
+			continue
+		fi
 		printf '%s\n' "$found" | while read -r line; do say "came back: $line"; done
 		# The interfaces stay as netcfgd holds them, as `--keep-up` does.
 		case "$manager" in
@@ -1865,11 +1889,7 @@ reassert)
 		# would take for the manager come back: stood down, alarmed and the
 		# clients rebound each minute, for ever. Nothing of it runs now, so
 		# the record is reset, as `connman_lets_go` does for ConnMan.
-		if openrc_runs; then
-			for script in $(script_of "$manager"); do
-				if [ -e "/run/openrc/started/$script" ]; then run rc-service "$script" zap; fi
-			done
-		fi
+		if openrc_runs; then clear_openrc_record "$manager"; fi
 		again=yes
 	done
 	connman_names_after

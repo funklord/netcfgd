@@ -7120,6 +7120,18 @@ alarm, what an exit says of ownership, the rebind once a streak) hold the rest.
 Not tried: a real machine, systemd (the masks were the answer there before), and
 a cold boot after phase U.
 
+**A record is not a rival.** Before the ml350's upgrade, `reassert --dry-run`
+there found OpenRC still calling ConnMan and ifupdown `started` -- records from
+the boot of 12-10, two days before the takeover, nothing of either running --
+and would have run their scripts to stop them. Debian's ConnMan script relinks
+/etc/resolv.conf to ConnMan's own file whenever it is run, any verb, so the
+ml350 would have pointed its names at a proxy that is not there. Where only
+that record speaks, it is cleared without running anything (it is a link in
+/run/openrc/started, all `zap` takes away, and `zap` runs the script too), and
+nothing is said to have come back; the reset after a real stand-down is the
+same. Phase U5 holds it: a planted record, the script wrapped to leave a mark
+if it runs, exit 0, the record gone, no mark.
+
 The contention check still only reports a claim by a program the switch does not
 know: an operator's own daemons are common, and nothing here stands them down.
 

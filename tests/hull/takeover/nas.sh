@@ -224,6 +224,24 @@ waitfor "grep -q 'came back: ' /var/log/netcfgd.log" 30
 check "U4: and its log says what came back" \
 	"$([ "$(grep -c 'came back: ' /var/log/netcfgd.log)" -gt 0 ] && echo said || echo silent)" "said"
 network_kept U4
+# U5, OpenRC only: a `started` record left from before the switch, nothing of
+# it running -- the ml350's, 2026-12-14. It is cleared without running the
+# script (ConnMan's relinks /etc/resolv.conf at every run), and is no alarm.
+if [ "$rc" = openrc ]; then
+	waitfor '! pgrep -f "netcfgd_select.sh reassert"' 60
+	ln -sf /etc/init.d/networking /run/openrc/started/networking
+	# Any run of the script, by any verb, leaves a mark.
+	mv /etc/init.d/networking /etc/init.d/networking.real
+	printf '#!/bin/sh\ntouch /tmp/networking-ran\nexec /etc/init.d/networking.real "$@"\n' > /etc/init.d/networking
+	chmod 0755 /etc/init.d/networking
+	rm -f /tmp/networking-ran
+	sh /usr/sbin/netcfgd_select.sh reassert > $v/nas-stale.log 2>&1
+	check "U5: a stale OpenRC record alone is no rival come back (exit 0)" "$?" "0"
+	check "U5: and it is cleared" "$([ -e /run/openrc/started/networking ] && echo kept || echo cleared)" "cleared"
+	check "U5: without running networking's script" "$([ -e /tmp/networking-ran ] && echo ran || echo not-run)" "not-run"
+	mv -f /etc/init.d/networking.real /etc/init.d/networking
+	network_kept U5
+fi
 cp /var/log/netcfgd.log $v/nas-netcfgd-U.log 2>/dev/null
 ip -br addr > $v/nas-U-addr.txt 2>&1
 ps -eo pid,args | grep -E '[d]hcpcd|[d]hclient|[n]etcfgd|[i]fup' >> $v/nas-U-addr.txt 2>&1
