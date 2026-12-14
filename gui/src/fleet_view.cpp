@@ -46,7 +46,7 @@ static const int ROUND_EVERY = 60000;
 /* `reload --at estate` waits on every host's round. */
 static const int ACTION_WAIT = 120000;
 /* The last column, where `open_selected` reads the whole key back. */
-static const int KEY_COLUMN = 6;
+static const int KEY_COLUMN = 7;
 
 ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *parent)
     : QWidget(parent), members(std::move(members))
@@ -55,7 +55,7 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	columns << QStringLiteral("host") << QStringLiteral("state")
 	        << QStringLiteral("connectivity") << QStringLiteral("primary")
 	        << QStringLiteral("links up") << QStringLiteral("answered")
-	        << QStringLiteral("key");
+	        << QStringLiteral("held up by") << QStringLiteral("key");
 	table = new ncfg_table_view(columns, QStringLiteral("fleet_note"), this);
 	auto *open_button = new QPushButton(QStringLiteral("Open"), this);
 	open_button->setObjectName(QStringLiteral("fleet_open"));
@@ -214,6 +214,7 @@ void ncfg_fleet_view::refresh()
 		}
 	}
 	waiting = keys;
+	ask_holds();
 	for (const QString &key : keys) {
 		ncfg_fleet_row &row = rows[key];
 
@@ -351,7 +352,7 @@ void ncfg_fleet_view::draw()
 			row.connectivity, row.primary, row.links,
 			row.answered.isValid() ? row.answered.toString(QStringLiteral("HH:mm:ss"))
 			                       : QStringLiteral("never"),
-			key };
+			held.value(key.left(16)), key };
 	}
 	table->show_rows(lines);
 	if (auto *cells = table->findChild<QTableWidget *>(); cells && selected >= 0) {
@@ -371,6 +372,70 @@ void ncfg_fleet_view::draw()
 	emit reported(summary);
 }
 
+QHash<QString, QString> ncfg_fleet_view::read_holds(const QByteArray &out, qint64 now)
+{
+	QHash<QString, QStringList> tags;
+	QHash<QString, QString>     said;
+	const QList<QByteArray>     words = out.simplified().split(' ');
+
+	if (words.size() < 4 || words[0] != "ok") {
+		return said;
+	}
+	for (int at = 4; at < words.size(); at++) {
+		const QList<QByteArray> field = words[at].split(',');
+		bool                    read = false;
+		const qint64            until = field.size() == 7 ? field[6].toLongLong(&read) : 0;
+
+		/* Standing now: one waiting for its window, or past it, holds nothing. */
+		if (read && field[0].size() == 16 && until > now) {
+			tags[QString::fromLatin1(field[0])] << QString::fromUtf8(field[2]);
+		}
+	}
+	for (auto it = tags.constBegin(); it != tags.constEnd(); ++it) {
+		said[it.key()] = QStringLiteral("%1: %2").arg(it.value().size()).arg(
+		    it.value().join(QStringLiteral(", ")));
+	}
+	return said;
+}
+
+/* `ncfg holds` once a round, beside the statuses and not counted among them:
+ * a round is over when every node has answered, holds or none. */
+void ncfg_fleet_view::ask_holds()
+{
+#ifndef Q_OS_ANDROID
+	if (holds_asked) {
+		return;
+	}
+	holds_asked = true;
+	auto *process = new QProcess(this);
+	auto *limit = new QTimer(process);
+
+	limit->setSingleShot(true);
+	limit->setInterval(wait);
+	connect(limit, &QTimer::timeout, process, &QProcess::kill);
+	connect(process, &QProcess::finished, this, [this, process](int code,
+	                                                             QProcess::ExitStatus how) {
+		const QByteArray out = process->readAllStandardOutput();
+
+		process->deleteLater();
+		holds_asked = false;
+		/* A failure leaves what was last known: a missed read is not "none". */
+		if (how == QProcess::NormalExit && code == 0) {
+			held = read_holds(out, QDateTime::currentSecsSinceEpoch());
+			draw();
+		}
+	});
+	connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError what) {
+		if (what == QProcess::FailedToStart) {
+			process->deleteLater();
+			holds_asked = false;
+		}
+	});
+	process->start(QStringLiteral("ncfg"), QStringList { QStringLiteral("holds") });
+	limit->start();
+#endif
+}
+
 bool ncfg_fleet_view::act(const QStringList &arguments, const QByteArray &input)
 {
 	if (acting) {
@@ -387,6 +452,7 @@ bool ncfg_fleet_view::act(const QStringList &arguments, const QByteArray &input)
 		process->deleteLater();
 		acting = false;
 		action_said = said;
+		ask_holds(); /* a hold or a switch may have changed them */
 		draw();
 		emit acted(worked, said);
 	};

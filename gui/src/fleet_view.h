@@ -58,6 +58,11 @@ public:
 
 	/* Fill a row from `ncfg status --json`; false for what is not one. */
 	static bool read_status(const QByteArray &json, ncfg_fleet_row *row);
+	/* What `ncfg holds` printed -- fuzznet's `list hostup` page, `ok AT SHOWN
+	 * MORE` and a row a hold, `TARGET,HOLDER,TAG,FROM,FOR,EVERY,UNTIL` -- as
+	 * the holds standing at `now` (seconds since 1970) on each machine, by the
+	 * first 16 digits of its key: "2: funk_backup, nas_ncfg". */
+	static QHash<QString, QString> read_holds(const QByteArray &out, qint64 now);
 
 	/* How long one node is waited for. A probe shortens it. */
 	void set_wait(int milliseconds);
@@ -102,6 +107,7 @@ private:
 	void ask_member();
 	void ask_seal();
 	void ask_pair();
+	void ask_holds();
 	bool act(const QStringList &arguments, const QByteArray &input);
 
 	std::function<QStringList()>  members;
@@ -110,6 +116,9 @@ private:
 	QStringList                   keys;
 	QStringList                   waiting;
 	QHash<QString, ncfg_fleet_row> rows;
+	/* The holds standing on each machine, by the start of its key (10.1022). */
+	QHash<QString, QString>       held;
+	bool                          holds_asked = false;
 	/* What the last action said, under the table until the next. */
 	QString                       action_said;
 	bool                          acting = false;

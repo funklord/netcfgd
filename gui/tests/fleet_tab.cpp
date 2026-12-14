@@ -94,6 +94,9 @@ int main(int argc, char **argv)
 	             "  [ \"$FLEET_MODE\" = refuse ] && { echo 'ncfg: group has no members' >&2; "
 	             "exit 1; }\n"
 	             "  echo 'first line'; echo '1 of 1 netcfgd node(s) carried it out'; exit 0;;\n"
+	             "holds)\n"
+	             "  printf 'ok 0 2 0 aaaaaaaaaaaaaaaa,1111111111111111,funk_backup,0,3600,0,"
+	             "4102444800 bbbbbbbbbbbbbbbb,1111111111111111,old_x,0,60,0,1\\n'; exit 0;;\n"
 	             "esac\n"
 	             "echo + >> \"$FLEET_LOG\"\n"
 	             "case \"$3\" in\n"
@@ -149,6 +152,11 @@ int main(int argc, char **argv)
 	          cell(cells, 0, 5) != QStringLiteral("never"),
 	      "a node that stops answering keeps its name and when it last did",
 	      cell(cells, 0, 1));
+	/* The holds (10.1022), read once a round by `ncfg holds`: one standing,
+	 * one long past its window, which holds nothing. */
+	check(cell(cells, 0, 6) == QStringLiteral("1: funk_backup") && cell(cells, 1, 6).isEmpty(),
+	      "the machine a hold stands on says whose, and one whose hold ended says none",
+	      cell(cells, 0, 6) + QStringLiteral(" / ") + cell(cells, 1, 6));
 	setenv("FLEET_MODE", "up", 1);
 
 	QStringList seen;
@@ -202,7 +210,7 @@ int main(int argc, char **argv)
 		setenv("FLEET_MODE", "up", 1);
 		/* The selected machine held for an hour and let go (10.1022). */
 		cells->selectRow(0);
-		const QString held = cell(cells, 0, 6);
+		const QString held = cell(cells, 0, 7);
 		check(view.hold_selected(60), "keep it up for an hour starts", held);
 		wait();
 		check(view.hold_selected(0), "let it go starts");
