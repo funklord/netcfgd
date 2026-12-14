@@ -7083,13 +7083,17 @@ file is read from; a second key saying where it comes from could disagree
 with it, and adding to the document's schema is a cost the convention does
 not need.
 
-*Not yet:* a subscription this daemon wrote before a restart is not known to
-be its own after it, so one no list names by then stays until a person takes
-it back; it lands a file nobody reads.
+**A restart forgets nothing it wrote**: at its first look netcfgd lists
+fuzznet's settings and takes as its own each `named/NAME` this host holds
+whose value is `NCFG_NAMED_DIR NAME` -- the path it would write, which a
+person's own subscription would not be -- so one no list names any more is
+let go then too.
 
 Measured: `tests/hostup.sh` (a host list's file there subscribes this host,
 read back from fuzznet's own setting; the drop-in removed, it is let go -- a
-sabotage leaving it failed that check).
+sabotage leaving it failed that check; across a restart, a stale one in the
+directory let go and one elsewhere kept -- a sabotage skipping the adoption
+failed it).
 
 ## 10.1026 The estate's alarms, read through this machine's netcfgd {#alarms-through-netcfgd}
 

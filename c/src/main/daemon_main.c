@@ -1083,6 +1083,7 @@ typedef struct {
 	char                      named[32][NCFG_NAMED_NAME_MAX + 1u];
 	size_t                    named_count;
 	uint64_t                  named_last;
+	int                       named_adopted;
 	int                       named_dir_said;
 	/* `ask` (0312): the socket's dispatcher on this daemon's desk, and the
 	 * answers kept for callers paging through them. */
@@ -1253,6 +1254,85 @@ static int named_of(const char *path, char *out, size_t cap)
 }
 
 /*
+ * At the first look, the subscriptions an earlier run left (10.1027): each
+ * `named/NAME` this host holds whose path is NCFG_NAMED_DIR NAME is netcfgd's
+ * by that very path -- a person's own would land elsewhere -- and is taken as
+ * one this daemon wrote, so the look lets it go if no list names it now.
+ * fuzznet's `list setting` pages are every scope's; this host's value is asked
+ * of each name found. Bounded: 64 pages, 32 names.
+ */
+static void named_adopt(node_driven_t *driven)
+{
+	size_t from = 0;
+	int    page;
+
+	for (page = 0; page < 64; page++) {
+		char   line[64];
+		char   said[8192];
+		char  *rest;
+		char  *word;
+		size_t n;
+		size_t shown = 0;
+		int    more = 0;
+		int    at;
+
+		(void)snprintf(line, sizeof(line), "list setting %zu", from);
+		n = ncfg_node_local(line, said, sizeof(said) - 1u);
+		said[n] = '\0';
+		if (strncmp(said, "ok ", 3) != 0) {
+			return;
+		}
+		rest = said + 3;
+		for (at = 0; (word = strtok_r(at == 0 ? rest : NULL, " \r\n", &rest)) != NULL; at++) {
+			char  *key;
+			char  *end;
+			char   name[NCFG_NAMED_NAME_MAX + 1u];
+			char   get[96];
+			char   value[256];
+			char   path[sizeof(NCFG_NAMED_DIR) + NCFG_NAMED_NAME_MAX];
+			size_t i;
+			int    had = 0;
+
+			if (at == 1) {
+				shown = (size_t)strtoul(word, NULL, 10);
+			} else if (at == 2) {
+				more = word[0] == '1';
+			}
+			if (at < 3 || strncmp(word, "host,", 5) != 0 ||
+			    !(key = strchr(word + 5, ',')) || strncmp(key + 1, "named/", 6) != 0) {
+				continue;
+			}
+			key += 7;
+			end = strchr(key, ',');
+			if (!end || (size_t)(end - key) > NCFG_NAMED_NAME_MAX || end == key) {
+				continue;
+			}
+			memcpy(name, key, (size_t)(end - key));
+			name[end - key] = '\0';
+			(void)snprintf(path, sizeof(path), "%s%s", NCFG_NAMED_DIR, name);
+			if (!named_of(path, name, sizeof(name))) {
+				continue;
+			}
+			for (i = 0; i < driven->named_count && !had; i++) {
+				had = strcmp(driven->named[i], name) == 0;
+			}
+			(void)snprintf(get, sizeof(get), "get setting host named/%s", name);
+			value[ncfg_node_local(get, value, sizeof(value) - 1u)] = '\0';
+			value[strcspn(value, "\r\n")] = '\0';
+			/* `ok WHERE VALUE`: this host's, and the path netcfgd would write. */
+			end = strncmp(value, "ok ", 3) == 0 ? strchr(value + 3, ' ') : NULL;
+			if (!had && end && strcmp(end + 1, path) == 0 && driven->named_count < 32u) {
+				memcpy(driven->named[driven->named_count++], name, strlen(name) + 1u);
+			}
+		}
+		if (!more || shown == 0u) {
+			return;
+		}
+		from += shown;
+	}
+}
+
+/*
  * The named files this host wants (10.1027): every host list's or block list's
  * file in NCFG_NAMED_DIR, subscribed as `named/NAME`, so the estate lands each
  * there; one netcfgd subscribed and no list names any more is let go. One a
@@ -1272,7 +1352,12 @@ static void node_named(node_driven_t *driven, uint64_t now)
 	}
 	driven->named_last = now;
 	if (!desired) {
-		return; /* nothing compiled yet: no reason to let anything go */
+		driven->named_last = 0u; /* the first look waits for a document */
+		return;                  /* and nothing compiled is no reason to let go */
+	}
+	if (!driven->named_adopted) {
+		driven->named_adopted = 1;
+		named_adopt(driven);
 	}
 	for (i = 0; i < desired->host_list_count + desired->block_list_count; i++) {
 		const int     host = i < desired->host_list_count;

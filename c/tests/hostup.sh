@@ -165,6 +165,26 @@ alarms > "$R/alarms.after"
 grep -q '^ok' "$R/alarms.after" && ! grep -q 'netcfgd.config' "$R/alarms.after"
 check $? "  and mended, it is cleared ($(head -c 40 "$R/alarms.after"))"
 
+# One an earlier run subscribed and no list names now (10.1027): netcfgd's by
+# its path, so the next start lets it go; one elsewhere is a person's.
+python3 -I -c '
+import socket, sys
+for line in sys.argv[2:]:
+    s = socket.socket(socket.AF_UNIX); s.settimeout(6); s.connect(sys.argv[1])
+    s.sendall((line + "\n").encode()); s.recv(4096)' "$R/run/fuzznet.sock" \
+	"set setting host named/stale /var/lib/netcfgd/named/stale" \
+	"set setting host named/mine /srv/mine" > /dev/null 2>&1
+kill -TERM "$daemon" 2>/dev/null
+wait "$daemon" 2>/dev/null
+timeout -k 2 40 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
+	--fuzznet-dir "$R/a" --fuzznet-arg --no-log-file > "$R/daemon2.log" 2>&1 &
+daemon=$!
+pids="$pids $daemon"
+n=0
+until setting named/stale | grep -q 'absent' || [ $n -gt 50 ]; do sleep 0.5; n=$((n + 1)); done
+setting named/stale | grep -q 'absent' && setting named/mine | grep -q '/srv/mine'
+check $? "a subscription an earlier run left is let go, a person's kept"
+
 kill -TERM "$daemon" 2>/dev/null
 wait "$daemon" 2>/dev/null
 [ $failed -ne 0 ] && grep -E "permit|control|error|alarm|reload|compile" "$R/daemon.log" | head -30
