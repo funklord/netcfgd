@@ -1,3 +1,11 @@
+netcfgd (0.83-002) unstable; urgency=medium
+
+  * On OpenRC, a record that a replaced manager is started, with nothing of
+    it running, is cleared without running its script -- ConnMan's would
+    have taken /etc/resolv.conf.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 18:20:00 +0100
+
 netcfgd (0.83-001) unstable; urgency=medium
 
   * A wake address netcfgd set is still its own after a restart, and kept
