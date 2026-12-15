@@ -570,6 +570,12 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
 	if (n == 0u) {
 		return say(reply, cap, "busy", "fuzznet is waiting on a peer; ask again");
 	}
+	/* A list says whose machine and by whom by name too, where the estate
+	 * knows one: a key's sixteen digits are what fuzznet keeps, not what a
+	 * person reads. */
+	if (strncmp(request, "list hostup", 11) == 0) {
+		n = ncfg_main_hostup_named(reply, cap, n, ask);
+	}
 	return n;
 }
 

@@ -8142,8 +8142,13 @@ fuzznet's own line, `ok 0 2 0 3d83...,30a4...,netcfgd_nfs,1797313832,...`. Now
 `dl180g6-01: held until 09:06, by 2 holds; heard 21 s ago`, and with no
 machine one hold a line -- whose machine, by whom, as what tag, until when, a
 start to come and a repeat said -- paged through `list hostup` until it stops
-moving (`hostup_text_test`). The list names machines by key: the user's side
-reads no other host's `host/name`. An answer it does not know is printed as
+moving (`hostup_text_test`). **And by name**: the user's side reads no other
+host's `host/name`, so the daemon, relaying fuzznet's `list hostup`, follows
+each row with `,MACHINE,HOLDER` -- each host's `host/name`, `-` where none or
+one that could end a field -- and a reader of fuzznet's seven fields still
+reads its seven: `dl180g6-01  held by ml350g6-01 as netcfgd_nfs until 09:06`,
+and `machine_name`, `holder_name` in the JSON (`holds_test`, which fails with
+the naming taken out). An answer it does not know is printed as
 it came. **`ncfg holds --json`** gives the same holds as fields --
 `{"holds":[{"machine","holder","tag","from","for","every","until"}]}` --
 and the fleet view reads that, not the sentences and no longer fuzznet's line

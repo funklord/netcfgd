@@ -2,6 +2,7 @@
  * hostup_text_test.c -- fuzznet's hostup answers as `ncfg holds` says them
  * (project.md 10.1022), from the lines the ml350's node gave on 2026-12-15.
  */
+#include "ncfg/buf.h"
 #include "ncfg/cli.h"
 
 #include <stdio.h>
@@ -64,6 +65,34 @@ int main(void)
 	          NOW, out, sizeof(out), &next) &&
 	        strstr(out, "from 2026-12-16") && strstr(out, "again each period") && next == 1u,
 	    "a hold to come says when it starts and that it repeats, and more is paged");
+	check(ncfg_cli_hostup_list_text("ok 0 1 0 "
+	          "3d83d3269059f1ff,30a4b9a31cd2ce25,netcfgd_nfs,1797313832,900,0,1797314732,"
+	          "dl180g6-01,ml350g6-01\n", NOW, out, sizeof(out), &next) &&
+	        strcmp(out, "dl180g6-01  held by ml350g6-01 as netcfgd_nfs until 06:05\n") == 0,
+	    "where the daemon named the machines, the line says their names");
+	check(ncfg_cli_hostup_list_text("ok 0 1 0 "
+	          "3d83d3269059f1ff,30a4b9a31cd2ce25,netcfgd_nfs,1797313832,900,0,1797314732,-,"
+	          "ml350g6-01\n", NOW, out, sizeof(out), &next) &&
+	        strncmp(out, "3d83d3269059f1ff  held by ml350g6-01 ", 37) == 0,
+	    "  and a machine with no name keeps its key");
+	{
+		ncfg_buf_t         json;
+		ncfg_json_writer_t writer;
+
+		ncfg_buf_init(&json, 0);
+		ncfg_json_write_init(&writer, &json);
+		ncfg_json_write_array_begin(&writer);
+		(void)ncfg_cli_hostup_list_json("ok 0 1 0 "
+		    "3d83d3269059f1ff,30a4b9a31cd2ce25,netcfgd_nfs,1797313832,900,0,1797314732,"
+		    "dl180g6-01,-\n", &writer, &next);
+		ncfg_json_write_array_end(&writer);
+		check(ncfg_json_write_done(&writer) &&
+		        strstr(json.data, "\"machine_name\":\"dl180g6-01\"") != NULL &&
+		        strstr(json.data, "holder_name") == NULL &&
+		        strstr(json.data, "\"until\":1797314732") != NULL,
+		    "and the JSON carries a name where there is one");
+		ncfg_buf_free(&json);
+	}
 	check(ncfg_cli_hostup_list_text("ok 0 0 0\n", NOW, out, sizeof(out), &next) &&
 	        out[0] == '\0' && next == 0u,
 	    "an empty list is empty");

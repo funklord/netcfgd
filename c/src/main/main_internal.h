@@ -552,6 +552,12 @@ void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *obser
  * `err` where none does or two do. */
 int ncfg_main_host_by_prefix(const char *prefix, char *key, size_t key_cap, char *err,
     size_t err_cap, size_t (*ask)(const char *line, char *said, size_t said_cap));
+/* fuzznet's `list hostup` answer, each row followed by `,TARGET,HOLDER`: the
+ * two hosts' names as `host/name` says them, `-` where none can be said. A
+ * reader of fuzznet's seven fields still reads its seven. The new length; the
+ * answer as it was where it is not a list or would not fit. */
+size_t ncfg_main_hostup_named(char *reply, size_t cap, size_t length,
+    size_t (*ask)(const char *line, char *said, size_t said_cap));
 /* This machine's name in the estate, its hostname as fuzznet's `host/name`,
  * where nobody else has set one; what netcfgd wrote is kept as `netcfgd/name`.
  * At most every minute. */

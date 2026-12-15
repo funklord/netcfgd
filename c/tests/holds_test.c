@@ -73,6 +73,10 @@ static size_t fake(const char *line, char *said, size_t cap)
 		         ",10.0.0.11:48090,paired,2,dl180g6-01\n";
 	} else if (strcmp(line, "get setting host=" NAS_KEY " netcfgd/addresses") == 0) {
 		answer = "ok host 10.0.0.11%2010.1.0.1\n";
+	} else if (strcmp(line, "get setting host=" NAS_KEY " host/name") == 0) {
+		answer = "ok host dl180g6-01\n";
+	} else if (strcmp(line, "get setting host=" BACKUP_KEY " host/name") == 0) {
+		answer = "ok host a%20name,with%20commas\n";
 	} else if (strcmp(line, "get setting host=" BACKUP_KEY " netcfgd/addresses") == 0) {
 		answer = "ok host 10.0.0.15%2010.1.0.3\n";
 	} else if (strncmp(line, "get setting", 11) == 0) {
@@ -275,6 +279,26 @@ static ncfg_observed_t *named(const char *hostname)
 	return observed;
 }
 
+static void a_list_of_holds_names_its_machines(void)
+{
+	char   reply[1024];
+	size_t n;
+
+	n = (size_t)snprintf(reply, sizeof(reply), "ok 0 2 0 "
+	    "0101010101010101,0303030303030303,netcfgd_nfs,10,900,0,910 "
+	    "0303030303030303,9999999999999999,funk_backup,10,60,0,70\n");
+	n = ncfg_main_hostup_named(reply, sizeof(reply), n, fake);
+	check(strcmp(reply, "ok 0 2 0 "
+	                    "0101010101010101,0303030303030303,netcfgd_nfs,10,900,0,910,dl180g6-01,- "
+	                    "0303030303030303,9999999999999999,funk_backup,10,60,0,70,-,-\n") == 0 &&
+	        n == strlen(reply),
+	    "each hold is followed by its machines' names; one unsafe in a row, or none, is `-`");
+	n = (size_t)snprintf(reply, sizeof(reply), "denied no\n");
+	check(ncfg_main_hostup_named(reply, sizeof(reply), n, fake) == n &&
+	        strcmp(reply, "denied no\n") == 0,
+	    "an answer that is not a list is left as it came");
+}
+
 static void the_host_is_named_where_nobody_named_it(void)
 {
 	ncfg_main_name_t name;
@@ -312,6 +336,7 @@ int main(void)
 	a_refused_hold_is_tried_again();
 	the_addresses_are_published_when_they_change();
 	the_host_is_named_where_nobody_named_it();
+	a_list_of_holds_names_its_machines();
 	printf("holds_test: %d of %d checks failed\n", failures, checks);
 	return failures ? 1 : 0;
 }

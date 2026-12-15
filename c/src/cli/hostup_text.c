@@ -97,6 +97,30 @@ int ncfg_cli_hostup_get_text(const char *who, const char *answer, time_t now, ch
 	return 0;
 }
 
+/* A row's two names, where netcfgd's daemon added them past fuzznet's seven
+ * fields: `-` and absent are both "none", left empty. */
+static void row_names(const char *row, char *target, char *holder, size_t cap)
+{
+	const char *at = row;
+	int         commas = 0;
+	char        one[64] = "";
+	char        two[64] = "";
+
+	target[0] = holder[0] = '\0';
+	while (*at && *at != ' ' && *at != '\n' && commas < 7) {
+		commas += *at++ == ',';
+	}
+	if (commas < 7 || sscanf(at, "%63[^, \n],%63[^, \n]", one, two) != 2) {
+		return;
+	}
+	if (strcmp(one, "-") != 0) {
+		(void)snprintf(target, cap, "%s", one);
+	}
+	if (strcmp(two, "-") != 0) {
+		(void)snprintf(holder, cap, "%s", two);
+	}
+}
+
 int ncfg_cli_hostup_list_text(const char *answer, time_t now, char *out, size_t cap,
     unsigned long *next)
 {
@@ -133,6 +157,16 @@ int ncfg_cli_hostup_list_text(const char *answer, time_t now, char *out, size_t 
 
 		if (sscanf(row, "%31[^,],%31[^,],%95[^,],%llu,%llu,%llu,%llu", target, holder, tag,
 		        &start, &lasts, &every, &until) == 7) {
+			char machine_name[64];
+			char holder_name[64];
+
+			row_names(row, machine_name, holder_name, sizeof(machine_name));
+			if (machine_name[0]) {
+				(void)snprintf(target, sizeof(target), "%.31s", machine_name);
+			}
+			if (holder_name[0]) {
+				(void)snprintf(holder, sizeof(holder), "%.31s", holder_name);
+			}
 			moment(until, now, when, sizeof(when));
 			if (start > (unsigned long long)now) {
 				moment(start, now, begun, sizeof(begun));
@@ -183,9 +217,19 @@ int ncfg_cli_hostup_list_json(const char *answer, ncfg_json_writer_t *writer,
 
 		if (sscanf(row, "%31[^,],%31[^,],%95[^,],%llu,%llu,%llu,%llu", target, holder, tag,
 		        &start, &lasts, &every, &until) == 7) {
+			char machine_name[64];
+			char holder_name[64];
+
+			row_names(row, machine_name, holder_name, sizeof(machine_name));
 			ncfg_json_write_object_begin(writer);
 			ncfg_json_write_member_string(writer, "machine", target);
+			if (machine_name[0]) {
+				ncfg_json_write_member_string(writer, "machine_name", machine_name);
+			}
 			ncfg_json_write_member_string(writer, "holder", holder);
+			if (holder_name[0]) {
+				ncfg_json_write_member_string(writer, "holder_name", holder_name);
+			}
 			ncfg_json_write_member_string(writer, "tag", tag);
 			ncfg_json_write_key(writer, "from");
 			ncfg_json_write_uint(writer, start);

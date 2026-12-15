@@ -64,7 +64,7 @@ timeout 5 "$C" holds --json --run-dir "$R/run" > "$R/list" 2>&1
 [ $? -eq 0 ] && grep -q '"tag":"[a-z0-9-]*_backup"' "$R/list" && grep -q '"for":300' "$R/list"
 check $? "  and the list names whose and why, for 300 s, as JSON"
 timeout 5 "$C" holds --run-dir "$R/run" > "$R/said" 2>&1
-[ $? -eq 0 ] && grep -q ' held by [0-9a-f]* as [a-z0-9-]*_backup until ' "$R/said"
+[ $? -eq 0 ] && grep -q ' held by [^ ]* as [a-z0-9-]*_backup until ' "$R/said"
 check $? "  and says it, one hold a line"
 
 timeout 5 "$C" release self backup --run-dir "$R/run" > "$R/release" 2>&1

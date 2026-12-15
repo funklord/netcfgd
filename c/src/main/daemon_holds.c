@@ -533,3 +533,118 @@ int ncfg_main_host_by_prefix(const char *prefix, char *key, size_t key_cap, char
 	(void)snprintf(key, key_cap, "%s", found);
 	return 1;
 }
+
+/* A host's name as a row may carry it: what `host/name` says, where it is
+ * letters, digits, `.`, `_` and `-` alone, so it cannot end a field. */
+static int name_word(const char *text)
+{
+	size_t at;
+
+	for (at = 0; text[at]; at++) {
+		const char c = text[at];
+
+		if (at >= 63u || !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+		        (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) {
+			return 0;
+		}
+	}
+	return at > 0u;
+}
+
+size_t ncfg_main_hostup_named(char *reply, size_t cap, size_t length,
+    size_t (*ask)(const char *line, char *said, size_t said_cap))
+{
+	struct {
+		char id[17];
+		char name[64];
+	} known[32];
+	size_t        known_count = 0;
+	char          listed[8192];
+	char          out[8192];
+	size_t        used = 0;
+	unsigned long from = 0;
+	unsigned long shown = 0;
+	int           more = 0;
+	const char   *row = reply;
+	int           skip;
+	size_t        n;
+	char         *line;
+	char         *save = NULL;
+
+	if (length == 0u || length >= cap) {
+		return length;
+	}
+	reply[length] = '\0';
+	if (sscanf(reply, "ok %lu %lu %d", &from, &shown, &more) != 3) {
+		return length;
+	}
+	/* Every host's whole key, to read its name by; one listing a call. */
+	n = ask("list sibling 0", listed, sizeof(listed) - 1u);
+	listed[n] = '\0';
+	for (line = strtok_r(listed, " \n", &save); line && known_count < 32u;
+	     line = strtok_r(NULL, " \n", &save)) {
+		char asked[160];
+		char answer[512];
+		char value[256];
+
+		if (strcspn(line, ",") != 64u || line[64] != ',') {
+			continue;
+		}
+		(void)snprintf(known[known_count].id, sizeof(known[0].id), "%.16s", line);
+		(void)snprintf(asked, sizeof(asked), "get setting host=%.64s host/name", line);
+		n = ask(asked, answer, sizeof(answer) - 1u);
+		answer[n] = '\0';
+		if (setting_value(answer, value, sizeof(value)) && name_word(value)) {
+			(void)snprintf(known[known_count].name, sizeof(known[0].name), "%.63s", value);
+		} else {
+			(void)snprintf(known[known_count].name, sizeof(known[0].name), "-");
+		}
+		known_count++;
+	}
+	for (skip = 0; skip < 4 && row; skip++) {
+		row = strchr(row, ' ');
+		row = row ? row + 1 : NULL;
+	}
+	if (!row) {
+		return length;
+	}
+	used = (size_t)snprintf(out, sizeof(out), "%.*s", (int)(row - reply), reply);
+	while (*row && *row != '\n') {
+		const size_t field = strcspn(row, " \n");
+		const char  *names[2] = { "-", "-" };
+		size_t       which;
+		int          wrote;
+
+		for (which = 0; which < 2u; which++) {
+			const char *id = which == 0u ? row : strchr(row, ',');
+			size_t      at;
+
+			if (which == 1u) {
+				id = id ? id + 1 : NULL;
+			}
+			for (at = 0; id && at < known_count; at++) {
+				if (strncmp(known[at].id, id, 16) == 0) {
+					names[which] = known[at].name;
+					break;
+				}
+			}
+		}
+		wrote = snprintf(out + used, sizeof(out) - used, "%.*s,%s,%s%s", (int)field, row,
+		    names[0], names[1], row[field] == ' ' ? " " : "");
+		if (wrote < 0 || (size_t)wrote >= sizeof(out) - used) {
+			return length;
+		}
+		used += (size_t)wrote;
+		row += field;
+		if (*row == ' ') {
+			row++;
+		}
+	}
+	if (used + 2u > cap || used + 2u > sizeof(out)) {
+		return length;
+	}
+	out[used++] = '\n';
+	out[used] = '\0';
+	memcpy(reply, out, used + 1u);
+	return used;
+}
