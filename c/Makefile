@@ -12,6 +12,7 @@
 #   make test       -- link the program and run every check under tests/
 #   make DEBUG=1    -- unoptimized and symbol-rich (-Og -g)
 #   make SANITIZE=1 -- ASan and UBSan, independent of DEBUG; combine freely
+#   make NOLOG=1    -- every log entry compiled out, to measure what logging costs
 #   make clean      -- objects and binaries
 #
 #   DEBUG and SANITIZE are checked for being SET and given no default, which is
@@ -178,6 +179,14 @@ DEPS = $(OBJS:.o=.d) $(PROGRAM_OBJS:.o=.d) $(SHARED_OBJS:.o=.d) \
 
 ifdef DEBUG
 CFLAGS := $(filter-out -Os,$(CFLAGS)) -Og -g
+endif
+
+# Every log entry compiled out (`ncfg/log.h`), to measure what logging costs.
+# The shell tests are told, and skip -- saying so -- a check whose only
+# witness is netcfgd's log.
+ifdef NOLOG
+CFLAGS  += -DNCFG_LOG_COMPILED_OUT
+export NCFG_TEST_NOLOG = 1
 endif
 
 ifdef SANITIZE

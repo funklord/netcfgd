@@ -396,6 +396,10 @@ static void what_was_applied_is_on_the_log(void)
 	check(said_while(apply_a_small_plan, said, sizeof(said)),
 	    "a plan is applied with stderr captured");
 	ncfg_log_accept(was);
+	if (!NCFG_LOG_ENTRIES) {
+		printf("%-70s %s\n", "what was applied, on the log", "skipped: logging is compiled out");
+		return;
+	}
 
 	check(strstr(said, "[apply/eth0]") != NULL,
 	    "the line is filed under the interface, which is what selects one link");
@@ -426,6 +430,10 @@ static void a_failure_is_on_the_log_as_one(void)
 	check(said_while(apply_a_plan_that_fails, said, sizeof(said)),
 	    "a plan with a failing action is applied with stderr captured");
 	ncfg_log_accept(was);
+	if (!NCFG_LOG_ENTRIES) {
+		printf("%-70s %s\n", "a failure, on the log", "skipped: logging is compiled out");
+		return;
+	}
 
 	check(strstr(said, "failed:") != NULL,
 	    "the failure is on the log at `error`, where the changes are not");
@@ -1040,8 +1048,10 @@ static void the_skip_that_makes_no_room_is_on_the_log(void)
 	 * an operator reading the log needs to find. */
 	ncfg_log_accept(NCFG_LOG_WARNING);
 	check(said_while(apply_room_maker_narrated, said, sizeof(said)) &&
-	    strstr(said, "is not done: everything that waits on it cannot run") != NULL,
-	    "a best-effort skip of what makes room for the unready is on the log");
+	    (!NCFG_LOG_ENTRIES ||
+	        strstr(said, "is not done: everything that waits on it cannot run") != NULL),
+	    NCFG_LOG_ENTRIES ? "a best-effort skip of what makes room for the unready is on the log"
+	                     : "a best-effort skip runs (its log line is compiled out)");
 	ncfg_log_accept(was);
 }
 

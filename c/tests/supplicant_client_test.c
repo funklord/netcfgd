@@ -1322,8 +1322,13 @@ int main(void)
 		size_t length = 0;
 		char  *said = testdir_read(stderr_path, &length);
 
-		check(said && strstr(said, "-> SET_NETWORK 0 psk") != NULL,
-		    "the control exchange is on the log, so this sweep is reading something");
+		if (NCFG_LOG_ENTRIES) {
+			check(said && strstr(said, "-> SET_NETWORK 0 psk") != NULL,
+			    "the control exchange is on the log, so this sweep is reading something");
+		} else {
+			printf("%-72s %s\n", "the control exchange, on the log",
+			    "skipped: logging is compiled out");
+		}
 		check(said && !strstr(said, CANARY),
 		    "nothing this module said on stderr carries the material");
 		free(said);

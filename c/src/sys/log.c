@@ -176,7 +176,7 @@ void ncfg_log_accept_from_env(void)
 	}
 	/* Said rather than ignored: a misspelt level that silently keeps the
 	 * default is the whole family of faults this tree spent a day on. */
-	ncfg_log_emitf("log", NCFG_LOG_WARNING,
+	(ncfg_log_emitf)("log", NCFG_LOG_WARNING,
 	    "NCFG_LOG=`%s` is not a level, so `%s` still applies. Levels: "
 	    "critical, error, warning, note, info, verbose, debug",
 	    word, ncfg_log_name((int)ncfg_log_accepted()));
@@ -216,7 +216,7 @@ const char *ncfg_log_accepted_subsystem(void)
 	return accepted_subsystem;
 }
 
-void ncfg_log_emit(const char *subsystem, ncfg_severity_t severity, const char *text)
+void (ncfg_log_emit)(const char *subsystem, ncfg_severity_t severity, const char *text)
 {
 	char line[NCFG_LOG_MAX];
 	const char *label;
@@ -272,7 +272,7 @@ void ncfg_log_emit(const char *subsystem, ncfg_severity_t severity, const char *
 	}
 }
 
-void ncfg_log_emitf(const char *subsystem, ncfg_severity_t severity, const char *format, ...)
+void (ncfg_log_emitf)(const char *subsystem, ncfg_severity_t severity, const char *format, ...)
 {
 	char text[NCFG_LOG_MAX];
 	va_list args;
@@ -294,10 +294,10 @@ void ncfg_log_emitf(const char *subsystem, ncfg_severity_t severity, const char 
 	if (written < 0) {
 		return;
 	}
-	ncfg_log_emit(subsystem, severity, text);
+	(ncfg_log_emit)(subsystem, severity, text);
 }
 
-void ncfg_log_aboutf(const char *subsystem, const char *about, ncfg_severity_t severity,
+void (ncfg_log_aboutf)(const char *subsystem, const char *about, ncfg_severity_t severity,
     const char *format, ...)
 {
 	char    path[NCFG_LOG_SUBSYSTEM_MAX];
@@ -330,5 +330,5 @@ void ncfg_log_aboutf(const char *subsystem, const char *about, ncfg_severity_t s
 	if (written < 0) {
 		return;
 	}
-	ncfg_log_emit(path, severity, text);
+	(ncfg_log_emit)(path, severity, text);
 }

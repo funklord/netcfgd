@@ -30,6 +30,9 @@ failed=0
 check() { # $1 0 for ok, $2 what
 	if [ "$1" -eq 0 ]; then printf '%-72s ok\n' "$2"; else printf '%-72s FAILED\n' "$2"; failed=1; fi
 }
+logged() { # as check, for a witness that is netcfgd's log: skipped where it is compiled out
+	if [ -n "${NCFG_TEST_NOLOG:-}" ]; then printf '%-72s skipped: logging is compiled out\n' "$2"; else check "$@"; fi
+}
 ask() { # $1 line: one reply line from fuzznet's socket
 	timeout 10 python3 -I -c '
 import socket, sys
@@ -88,7 +91,7 @@ check $? "a store that has filled still takes a record, as RAM"
 says 'IN TROUBLE.*on ram'
 check $? "a store that fills is said in \`ncfg status\`"
 grep -q 'fuzznet is in trouble.*on ram' "$R/a.log"
-check $? "  and logged"
+logged $? "  and logged"
 [ -d "/proc/$daemon" ]
 check $? "  and the daemon is still up"
 truncate -s 0 "$R/store/filler"
@@ -98,8 +101,10 @@ while timeout 5 "$C" status --run-dir "$R/run" 2>&1 | grep -q 'IN TROUBLE' && [ 
 	sleep 0.5
 	n=$((n + 1))
 done
-[ $n -lt 120 ] && grep -q 'on its disk again' "$R/a.log"
-check $? "  and when it has room the line goes, and the log says so"
+[ $n -lt 120 ]
+check $? "  and when it has room the line goes"
+grep -q 'on its disk again' "$R/a.log"
+logged $? "  and the log says so"
 n=0
 until grep -q 'net-store-ok' "$R/events" 2>/dev/null || [ $n -gt 10 ]; do sleep 0.5; n=$((n + 1)); done
 grep -q 'net-store-bad' "$R/events" && grep -q 'net-store-ok' "$R/events"
@@ -133,7 +138,7 @@ start b.log
 says 'IN TROUBLE.*did not open'
 check $? "a store that will not open is said in \`ncfg status\`"
 grep -q 'no fuzznet node' "$R/b.log"
-check $? "  and logged"
+logged $? "  and logged"
 # And once it can, nobody has to restart anything. execv keeps the pid.
 rm -f "$R/store" "$R/fz.sock"
 mkdir "$R/store"

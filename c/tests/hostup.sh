@@ -31,6 +31,9 @@ failed=0
 check() { # $1 0 for ok, $2 what
 	if [ "$1" -eq 0 ]; then printf '%-72s ok\n' "$2"; else printf '%-72s FAILED\n' "$2"; failed=1; fi
 }
+logged() { # as check, for a witness that is netcfgd's log: skipped where it is compiled out
+	if [ -n "${NCFG_TEST_NOLOG:-}" ]; then printf '%-72s skipped: logging is compiled out\n' "$2"; else check "$@"; fi
+}
 ip link set lo up
 
 mkdir -p "$R/a" "$R/run" "$R/conf/conf.d"
@@ -99,15 +102,15 @@ check $? "and a machine that is not one word"
 grep -q 'local/permit-at/askview`: local:nobody=x local:daemon=x' "$R/daemon.log" &&
 	grep -q 'local/permit-at/status`: local:nobody=x local:daemon=x' "$R/daemon.log" &&
 	grep -q 'local/permit-at/events`: local:nobody=x local:daemon=x' "$R/daemon.log"
-check $? "a grant with the estate may read at another host, by fuzznet's permit-at"
+logged $? "a grant with the estate may read at another host, by fuzznet's permit-at"
 grep -q 'local/permit-at/ask`: local:daemon=x$' "$R/daemon.log" &&
 	grep -q 'local/permit-at/askpart`: local:daemon=x$' "$R/daemon.log" &&
 	grep -q 'local/permit-at/do`: local:daemon=x$' "$R/daemon.log"
-check $? "  and only an admin's may change anything there"
+logged $? "  and only an admin's may change anything there"
 grep -q 'local/permit/hostup`: .*local:nobody=x' "$R/daemon.log"
-check $? "  and the grant's user may call hostup here"
+logged $? "  and the grant's user may call hostup here"
 grep -q 'host/wake`: lan 02:00:00:00:00:42' "$R/daemon.log"
-check $? "a link set to wake on the magic packet tells the estate how to wake this one"
+logged $? "a link set to wake on the magic packet tells the estate how to wake this one"
 
 # The estate's named files (10.1027): a list's file in the named directory
 # subscribes this host to that name, and a list no longer naming it lets it go.

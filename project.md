@@ -7038,6 +7038,33 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1048 One switch compiles every log entry out {#log-compiled-out}
+
+Status:  settled 2026-12-15
+Decides: log-compiled-out
+
+The holder's rule of 2026-12-15: whatever a tree logs with, one build switch
+removes every entry -- arguments, strings and calls -- so that what logging
+costs can be measured against a build without it, and that build has to
+build and pass its suite. netcfgd's daemon and CLI log through three calls of
+`ncfg/log.h`, at 284 sites; under `NCFG_LOG_COMPILED_OUT` (`make NOLOG=1` in
+c/, `make c-nolog` at the root) each is `sizeof` of a call to a function
+declared and never defined. That evaluates nothing and emits nothing, yet
+still uses the arguments: the first cut, `((void)0)`, left 24 warnings for
+values and helpers that exist only to be logged. `sys/log.c` names its
+functions in parentheses, which a function-like macro does not touch, and so
+does `log_test`, which tests the logger rather than a caller of it.
+
+**Measured** (x86_64, -Os): the program's text is 3,387,358 bytes with the
+entries and 3,347,614 without, 39,744 bytes or 1.2%; a logged sentence (`NO
+ROLLBACK ... nothing will undo`) is absent from the binary built without.
+Built without, the suite passes, with 15 checks that read netcfgd's log as
+their only witness saying `skipped: logging is compiled out` -- C tests by
+`NCFG_LOG_ENTRIES`, the shell tests by `NCFG_TEST_NOLOG`, which `NOLOG=1`
+exports -- rather than failing, or passing over nothing. Not in `check`,
+for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
+of its own worth a switch (one Qt call); fuzznet has its own.
+
 ## 10.1047 Visitors from outside the estate, off unless written {#visitors}
 
 Status:  settled 2026-12-15

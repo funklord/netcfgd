@@ -300,6 +300,14 @@ c-san:
 c-32:
 	$(MAKE) --no-print-directory -C c test CC='$(CC) -m32'
 
+# The C suite with every log entry compiled out (`c/include/ncfg/log.h`), the
+# holder's rule of 2026-12-15: one switch removes them all, so what logging costs
+# can be measured, and that build has to build and pass. By hand, as `c-32` is;
+# it rebuilds the tree in place, and the next plain build rebuilds it back.
+.PHONY: c-nolog
+c-nolog:
+	$(MAKE) --no-print-directory -C c test NOLOG=1
+
 client-test: client/tests/client_test
 	@$(MAKE) --no-print-directory -C client test
 

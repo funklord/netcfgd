@@ -140,27 +140,27 @@ static int captured(void (*emit)(void), char *out, size_t out_size)
 
 static void emit_with_an_interface(void)
 {
-	ncfg_log_aboutf("dhcp", "wlp0s20f3", NCFG_LOG_INFO, "leased %s", "10.0.0.1");
+	(ncfg_log_aboutf)("dhcp", "wlp0s20f3", NCFG_LOG_INFO, "leased %s", "10.0.0.1");
 }
 
 static void emit_with_no_interface(void)
 {
-	ncfg_log_aboutf("dhcp", NULL, NCFG_LOG_INFO, "nothing to name");
+	(ncfg_log_aboutf)("dhcp", NULL, NCFG_LOG_INFO, "nothing to name");
 }
 
 static void emit_with_an_empty_interface(void)
 {
-	ncfg_log_aboutf("dhcp", "", NCFG_LOG_INFO, "nothing to name");
+	(ncfg_log_aboutf)("dhcp", "", NCFG_LOG_INFO, "nothing to name");
 }
 
 static void emit_a_neighbour(void)
 {
-	ncfg_log_emitf("dhcpcd", NCFG_LOG_INFO, "from a neighbouring path");
+	(ncfg_log_emitf)("dhcpcd", NCFG_LOG_INFO, "from a neighbouring path");
 }
 
 static void emit_under_the_filter(void)
 {
-	ncfg_log_aboutf("dhcp", "wlp0s20f3", NCFG_LOG_INFO, "under the filter");
+	(ncfg_log_aboutf)("dhcp", "wlp0s20f3", NCFG_LOG_INFO, "under the filter");
 }
 
 static void the_path_reaches_the_rendered_line(void)

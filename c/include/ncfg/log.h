@@ -210,6 +210,36 @@ void ncfg_log_aboutf(const char *subsystem, const char *about, ncfg_severity_t s
     const char *format, ...);
 
 /*
+ * **One switch compiles every entry out** (the holder, 2026-12-15): built with
+ * `NCFG_LOG_COMPILED_OUT` -- `make NOLOG=1` in c/, `make c-nolog` at the root --
+ * the three calls above are nothing at all, arguments and strings included, so
+ * what logging costs is measured against a build without it. Turning the level
+ * down at run time is not that: the check and the call stay. `sys/log.c` names
+ * the functions in parentheses, which a function-like macro does not touch.
+ * Arguments are not evaluated, so none may carry an effect the code relies on.
+ */
+/* Whether entries are compiled in: a test that reads the log as its witness
+ * says it skipped rather than failing, or passing, over nothing. */
+#ifdef NCFG_LOG_COMPILED_OUT
+#define NCFG_LOG_ENTRIES 0
+#else
+#define NCFG_LOG_ENTRIES 1
+#endif
+
+#ifdef NCFG_LOG_COMPILED_OUT
+/* Declared and never defined: named only inside `sizeof`, which evaluates
+ * nothing and emits nothing, so a value or a helper that exists only to be
+ * logged is still used, and the arguments are still type-checked. */
+int ncfg_log_compiled_out(const char *subsystem, ...);
+#define ncfg_log_emit(subsystem, severity, text) \
+	((void)sizeof(ncfg_log_compiled_out((subsystem), (severity), (text))))
+#define ncfg_log_emitf(subsystem, severity, ...) \
+	((void)sizeof(ncfg_log_compiled_out((subsystem), (severity), __VA_ARGS__)))
+#define ncfg_log_aboutf(subsystem, about, severity, ...) \
+	((void)sizeof(ncfg_log_compiled_out((subsystem), (about), (severity), __VA_ARGS__)))
+#endif
+
+/*
  * Whether a subsystem path lies at or under a filter path.
  *
  * `dhcp` matches `dhcp` and `dhcp/wlp0s20f3`; it does not match `dhcpcd`. That

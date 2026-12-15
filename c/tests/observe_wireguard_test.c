@@ -1025,8 +1025,12 @@ static void nothing_that_identifies_a_key_leaves_this_pass(void)
 	}
 
 	said = testdir_read(log_path, &said_length);
-	check(said != NULL && said_length > 0,
-	    "this pass said something on standard error, so the sweep is not vacuous");
+	if (NCFG_LOG_ENTRIES) {
+		check(said != NULL && said_length > 0,
+		    "this pass said something on standard error, so the sweep is not vacuous");
+	} else {
+		printf("%-72s %s\n", "this pass, on standard error", "skipped: logging is compiled out");
+	}
 	check(!said || strstr(said, CANARY) == NULL,
 	    "and nothing it said carries the material");
 	check(!said || strstr(said, CANARY_DIGEST) == NULL,

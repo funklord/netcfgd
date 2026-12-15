@@ -66,6 +66,9 @@ trap stop EXIT
 check() { # $1 0 for ok, $2 what
 	if [ "$1" -eq 0 ]; then printf '%-72s ok\n' "$2"; else printf '%-72s FAILED\n' "$2"; failed=1; fi
 }
+logged() { # as check, for a witness that is netcfgd's log: skipped where it is compiled out
+	if [ -n "${NCFG_TEST_NOLOG:-}" ]; then printf '%-72s skipped: logging is compiled out\n' "$2"; else check "$@"; fi
+}
 ask() { # $1 socket, $2 line: one reply line from a fuzznet local socket
 	timeout 10 python3 -I -c '
 import socket, sys
@@ -328,7 +331,7 @@ check $? "with its admin tier open, reload --at estate is carried out on A ($(ta
 # A change asked of A by another host is logged with whom that host says
 # it was made for (10.1022): a claim, the key being what is proved.
 grep -q 'asks for config_put, for user ' "$R/a3.log"
-check $? "  and A logs each change with the user the asking host names ($(grep -o 'asks for config_put, for user [^ ]*' "$R/a3.log" | head -1))"
+logged $? "  and A logs each change with the user the asking host names ($(grep -o 'asks for config_put, for user [^ ]*' "$R/a3.log" | head -1))"
 # The remote safety path (0312): an apply from another host carries a window,
 # and is confirmed from there. A's configuration changes nothing here (lo,
 # unmanaged), so the apply has no actions to need privilege for.
@@ -355,7 +358,7 @@ check $? "--no-rollback applies on A ($(tail -1 "$R/stands.out" | cut -c1-50))"
 grep -q 'nothing will undo' "$R/stands.out"
 check $? "  and the one who asked is told nothing will undo it"
 grep -q 'NO ROLLBACK:.*firmware flashed' "$R/a3.log" && grep -q 'NO ROLLBACK: applied' "$R/a3.log"
-check $? "  and A logs who asked, why, and that it stands"
+logged $? "  and A logs who asked, why, and that it stands"
 XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" confirm --at "$host" > "$R/stands2.out" 2>&1
 [ $? -ne 0 ] && grep -q 'no confirm window' "$R/stands2.out"
 check $? "  and no window was armed"
@@ -366,10 +369,11 @@ XDG_RUNTIME_DIR=$R/xdg timeout 90 "$C" apply --at "$host" --confirm-within 3 \
 # Waited for by what A says, not by a sleep: the window is A's loop to close,
 # and how soon it does is A's tick, which a fixed sleep would be guessing.
 deadline=$(( $(date +%s) + 30 ))
-until grep -qi 'revert' "$R/a3.log" || [ "$(date +%s)" -ge $deadline ]; do sleep 0.5; done
+[ -n "${NCFG_TEST_NOLOG:-}" ] ||
+	until grep -qi 'revert' "$R/a3.log" || [ "$(date +%s)" -ge $deadline ]; do sleep 0.5; done
 XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" confirm --at "$host" > "$R/confirm3.out" 2>&1
 [ $? -ne 0 ] && grep -qi 'revert' "$R/a3.log"
-check $? "  and a window nobody confirms reverts by itself ($(grep -i revert "$R/a3.log" | tail -1 | cut -c1-50))"
+logged $? "  and a window nobody confirms reverts by itself ($(grep -i revert "$R/a3.log" | tail -1 | cut -c1-50))"
 
 ! grep -q 'runtime error\|Sanitizer' "$R/a.log" "$R/a2.log" "$R/a3.log"
 check $? "netcfgd's log carries no sanitizer report"

@@ -643,9 +643,14 @@ static void a_supplicant_event_reaches_the_log(const char *base)
 	(void)close(saved_stderr);
 
 	said = testdir_read(log_path, NULL);
-	check(said != NULL && strstr(said, "wlan0: joined a0:a4:7f:23:9a:cf") != NULL,
-	    "an association the supplicant reported is in the daemon's log");
-	if (!said || strstr(said, "wlan0: joined a0:a4:7f:23:9a:cf") == NULL) {
+	if (!NCFG_LOG_ENTRIES) {
+		printf("%-72s %s\n", "an association, on the daemon's log",
+		    "skipped: logging is compiled out");
+	} else {
+		check(said != NULL && strstr(said, "wlan0: joined a0:a4:7f:23:9a:cf") != NULL,
+		    "an association the supplicant reported is in the daemon's log");
+	}
+	if (NCFG_LOG_ENTRIES && (!said || strstr(said, "wlan0: joined a0:a4:7f:23:9a:cf") == NULL)) {
 		detail("what it said", said ? said : "(nothing)");
 	}
 	free(said);
