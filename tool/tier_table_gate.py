@@ -121,11 +121,14 @@ def tabled():
 	"""Wire name to tier, read from the document's table."""
 	out = {}
 	for line in DOC.read_text().splitlines():
-		row = re.match(r"^\|\s*`(view|laptop|root)`\s*\|(.*)\|\s*$", line)
+		# `admin` is the table's word for the C's ROOT since ee549cdb: the
+		# holder calls the top tier admin, and the JSON keeps `root`.
+		row = re.match(r"^\|\s*`(view|laptop|root|admin)`\s*\|(.*)\|\s*$", line)
 		if not row:
 			continue
+		tier = "root" if row.group(1) == "admin" else row.group(1)
 		for name in re.findall(r"`([a-z_]+)`", row.group(2)):
-			out[name] = row.group(1)
+			out[name] = tier
 	return out
 
 

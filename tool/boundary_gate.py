@@ -62,7 +62,9 @@ ALLOWED = {
 		"host/secrets.c": "a secret's command",
 		"main/daemon_answer.c": "swanctl, started detached to bring a tunnel up or down",
 		"main/daemon_main.c": "the daemon starting over on itself once the fuzznet store opens",
+		"main/daemon_rival.c": "netcfgd_select.sh reassert, keeping what netcfgd replaced down (10.1033)",
 		"main/rescue_main.c": "rescue starting its own netcfgd",
+		"observe/legacy.c": "iptables-legacy-save, to show a legacy firewall beside netcfgd's (10.1034)",
 	},
 }
 

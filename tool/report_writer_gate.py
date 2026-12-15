@@ -45,6 +45,9 @@ ROOTS = ["helper", "packaging"]
 # the slash *before* the segment and excludes the fragment tree by its suffix.
 SINGLE = re.compile(r"/reported(?!\.d)")
 DATED = re.compile(r'\bdate -r "[^"]*"')
+# Asking whether the file is there writes nothing either: the switcher checks
+# that netcfgd's own client reported a device (10.1037).
+EXISTS = re.compile(r'\[ -[efs] "[^"]*" \]')
 FRAGMENT = re.compile(r"/reported\.d\b")
 
 
@@ -89,7 +92,7 @@ def writers():
 			)
 			# Asking for the file's date is how the switcher sees that a lease is
 			# new, and writes nothing.
-			if SINGLE.search(DATED.sub("", code)):
+			if SINGLE.search(EXISTS.sub("", DATED.sub("", code))):
 				found.append(str(path))
 	return found
 

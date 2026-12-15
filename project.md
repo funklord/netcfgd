@@ -7082,7 +7082,15 @@ keys added to the language since 10.1039 (`primary`, `cable_and_wifi`, `nfs`,
 `ssh`) were classified ordinary for the privilege gate, and `cable_and_wifi`
 waived for the renderer, consumed by the lowering -- two of those had been
 failing that gate since 10.1039 and 10.1040, which `make c-test` does not
-run.
+run. `make packaging` had three more, each a gate a change of
+2026-12-13/14 did not update: the boundary gate did not list `observe/legacy.c`
+(10.1034, `iptables-legacy-save`) or `main/daemon_rival.c` (10.1033, `reassert`)
+as starting a program; the tier gate read only `root` after ee549cdb wrote the
+table's top row as `admin`; and the report-writer gate took 10.1037's
+`[ -e ".../reported/$dev" ]` for a write. Each gate learnt the case, none was
+waived. **Run `make check`'s cheap gates, not only `make c-test`, before a
+release**: `claims`, `packaging`, `module-order`, `registry`, `shell` and
+`default-goal` take minutes.
 
 Measured: `in_use_test` (an ssh session on its link, operators by IPv4, IPv6
 and bare address, a line that is no address nothing), `plan_test` (nfs off
