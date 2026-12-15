@@ -263,6 +263,8 @@ void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *obser
 	char   wanted[NCFG_MAIN_HOLDS_MAX][64];
 	size_t wanted_count = 0;
 	size_t clients = 0;
+	const char *client[NCFG_MAIN_HOLDS_MAX * 4u];
+	size_t      clients_named = 0;
 	size_t at;
 
 	if (!observed || !ask || (holds->looked && now - holds->looked < LOOK_SECONDS)) {
@@ -302,7 +304,20 @@ void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *obser
 			size_t      known;
 
 			if (strncmp(use, "nfs server for ", 15) == 0) {
-				clients++;
+				/* Once each: one client is on the bridge and on its ports. */
+				size_t seen;
+
+				for (seen = 0; seen < clients_named; seen++) {
+					if (strcmp(client[seen], use) == 0) {
+						break;
+					}
+				}
+				if (seen == clients_named) {
+					clients++;
+					if (clients_named < NCFG_MAIN_HOLDS_MAX * 4u) {
+						client[clients_named++] = use;
+					}
+				}
 				continue;
 			}
 			if (strncmp(use, "nfs mount from ", 15) != 0) {
@@ -319,6 +334,7 @@ void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *obser
 		}
 	}
 
+	holds->served_clients = clients;
 	/* The server holds itself while a client is connected. */
 	if (clients && (!holds->serving || now - holds->served >= RENEW_SECONDS)) {
 		if (hostup("add", "self", SERVER_TAG, "NFS clients", ask)) {

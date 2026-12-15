@@ -526,6 +526,7 @@ typedef struct {
 	char     addresses[NCFG_MAIN_HOLDS_ADDRESSES]; /* as last published */
 	int      serving;                              /* this machine's own hold */
 	uint64_t served;
+	size_t   served_clients; /* at the last look, each once */
 	struct {
 		char     key[72];
 		char     address[64];

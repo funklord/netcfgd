@@ -147,6 +147,25 @@ static void a_server_holds_itself_while_a_client_is_connected(void)
 	ncfg_main_holds_look(&holds, served, 1000u, fake);
 	check(was_asked("add hostup self netcfgd_nfs-server 900") && holds.serving,
 	    "a server with clients holds itself");
+	check(holds.served_clients == 2u, "counting each client once");
+	{
+		/* One client on a bridge and on its port is one client. */
+		static const char bridged[] =
+		    "{\"links\":[{\"name\":\"br-storage\",\"index\":6,\"mtu\":9000,\"up\":true,"
+		    "\"carrier\":true,\"ownership\":\"unknown\",\"in_use\":[\"nfs server for 10.1.0.5\"]},"
+		    "{\"name\":\"eth2\",\"index\":3,\"mtu\":9000,\"up\":true,\"carrier\":true,"
+		    "\"ownership\":\"unknown\",\"master\":\"br-storage\","
+		    "\"in_use\":[\"nfs server for 10.1.0.5\"]}],\"addresses\":[]}";
+		char              message[256] = "";
+		ncfg_observed_t  *one = ncfg_observed_read(bridged, strlen(bridged), message,
+		     sizeof(message));
+		ncfg_main_holds_t again;
+
+		memset(&again, 0, sizeof(again));
+		ncfg_main_holds_look(&again, one, 1000u, fake);
+		check(one && again.served_clients == 1u, "and one client on a bridge and its port once");
+		ncfg_observed_free(one);
+	}
 	asked_count = 0;
 	ncfg_main_holds_look(&holds, idle, 1100u, fake);
 	check(was_asked("remove hostup self netcfgd_nfs-server") && !holds.serving,

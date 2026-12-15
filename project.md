@@ -7115,6 +7115,31 @@ wait for by itself. Not built: ssh sessions guarding their link (the same
 reader would find them); a key turning any of this off, waiting for a
 machine that wants it.
 
+**Onto the machines, 2026-12-15**, on the holder's word ("take over -01 too,
+keep the NFS up"). The ml350 from 0.85 to 0.88, then 0.88-001 (netcfgd and
+netcfgd-gui by emerge, the plan the same as `apt-get -s`'s), synced first:
+the same NFS connection, 10.1.0.5:897 to 10.1.0.1:2049, before and after
+each, `~/nas` answering, `ncfg plan` nothing to do. Its first 0.88 run
+published docker0's 172.17.0.1, which every machine with docker has, from a
+link that was down; only addresses on links up with carrier are published
+since (0.88-001). **dl180g6-01 taken over** from ifupdown with 0.88-001
+(netcfgd and dhcpcd-base, the plan the same as `apt-get -s`'s), detached as
+root with a guard pinging the gateway over eth0 and the ml350 over
+`br-storage` every 5 s, set to run `back` after a minute of failures; no look
+failed, and a watch from the ml350 found the storage path and `~/nas`
+answering every 10 s throughout. A preview first, with the 0.88 binary in
+scratch directories: the draft was ifupdown's own -- `br-storage` 10.1.0.1/24,
+STP, forward delay 4, max age 6, priority 4096, both ports 56 Gb/s at MTU
+9000, eth0 by DHCP with `wol = "g"` -- and its plan only started dhcpcd on
+eth0. After: the same NFS connection, eth0's 10.0.0.11 and the default route
+by dhcpcd, STP on, both ports 56000 at 9000, `networking` stood down, `ncfg
+plan` nothing to do, `dpkg --audit` silent, -03 answering on the storage
+net, and -01 holding itself up for its client. Its log counted that one
+client three times, once on the bridge and once on each port; clients are
+counted once since. **-01 is not yet in the estate**, so the ml350 cannot
+find it by its published addresses and does not hold it: joining needs its
+firewall opened to fuzznet's UDP 48090, which is the holder's to say.
+
 Measured: `in_use_test` (the NAS's and the ml350's own `/proc` texts: a
 client on the bridge and its two ports, an ssh session and the listener
 using nothing, IPv6, `mountaddr=` not taken, an nfs4 share on the default
