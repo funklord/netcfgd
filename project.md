@@ -8192,6 +8192,15 @@ set on that machine.
 `local/permit-at/ask` and `askpart` only to the users whose grant says
 `estate`, so a call at another host through this node is theirs alone.
 
+**When the fuzznet pin moves past its sec 1835, a visitor must not be root
+here.** fuzznet's visits (inbox 20261215T1115Z) let a login the node's owner
+admits run verbs "as the node's own user", naming them by
+`fzn_daemon_visitor()`; netcfgd's daemon is that user, and its procedures
+judge a caller with no key as this machine's own -- root. So a visitor given
+`visit/permit/ask` would have root's tier. Before taking the pin: judge a
+visitor as an operator of the estate (the `remote` block) or refuse them.
+Nothing is exposed today: the pinned fuzznet (1b8f5a48) has no visits.
+
 **A change from another host names its user in the log**: the far daemon
 logs `host KEY asks for KIND, for user NAME`, NAME being what the asking
 host says (fuzznet's `fzn_daemon_call_claimed_user`) -- a claim by an estate

@@ -1139,4 +1139,9 @@ netcfgd
 # fixes around it (10.966), measured against the commit before. The rest, +321,888, came
 # with the logins and fuzznet's pins from 1640ff38 to b7f8f6cd, and was not measured as it
 # went: this gate was not run then, and nor was the privilege gate.
-total 3515056
+# 2026-12-15: 3,882,264, +367,208 over the 5 days since. Measured once this time: the tree
+# at 0b6b37c8, built clean, was 3,856,360, so today's links in use, NFS holds, host names
+# and readable holds are +25,904. The +341,304 before them is the alarms, the firewall
+# view and legacy iptables, link hardware, the laptop uplink, the bond's primary and the
+# shipped profiles (10.1024-10.1040), unmeasured as they went: this gate was not run.
+total 3882264
