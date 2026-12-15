@@ -1102,6 +1102,8 @@ typedef struct {
 	ncfg_main_holds_t         holds;
 	/* This machine's name in the estate (10.1041). */
 	ncfg_main_name_t          name;
+	/* The estate's operators acting here, for their links (10.1042). */
+	ncfg_main_operators_t     operators;
 	const ncfg_main_desk_t   *desk;
 	/* A stop a round taken for a request heard, for the next tick to hand on. */
 	int                       stopping;
@@ -1811,9 +1813,11 @@ static int node_tick(void *context)
 			    (uint64_t)now.tv_sec);
 		}
 		if (driven->run->loop && driven->run->loop->state) {
-			ncfg_main_holds_look(&driven->holds, driven->run->loop->state->observed,
-			    (uint64_t)now.tv_sec, ncfg_node_local);
+			ncfg_main_holds_look(&driven->holds, driven->run->loop->state->desired,
+			    driven->run->loop->state->observed, (uint64_t)now.tv_sec, ncfg_node_local);
 			ncfg_main_name_look(&driven->name, driven->run->loop->state->observed,
+			    (uint64_t)now.tv_sec, ncfg_node_local);
+			ncfg_main_operators_look(&driven->operators, &driven->ask, driven->run_dir,
 			    (uint64_t)now.tv_sec, ncfg_node_local);
 		}
 		/* What is wrong here, for the estate (10.1024): every ten seconds,

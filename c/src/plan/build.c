@@ -739,8 +739,29 @@ static void prepare(ncfg_builder_t *builder)
 		const ncfg_observed_link_t *link = &builder->observed->links[i];
 		ncfg_plan_guard_t          *grown;
 		const char                 *reason;
+		const char                 *first = NULL;
+		size_t                      counted = 0;
+		size_t                      one;
 
-		if (!link->name || link->in_use_count == 0u) {
+		/* **Only the kinds the document lets count** (`global { in_use }`,
+		 * 10.1042): each line opens with its kind's word. */
+		for (one = 0; link->name && one < link->in_use_count; one++) {
+			char   kind[16];
+			size_t length = strcspn(link->in_use[one], " ");
+
+			if (length >= sizeof(kind)) {
+				continue;
+			}
+			memcpy(kind, link->in_use[one], length);
+			kind[length] = '\0';
+			if (ncfg_in_use_counts(desired, kind)) {
+				counted++;
+				if (!first) {
+					first = link->in_use[one];
+				}
+			}
+		}
+		if (!first) {
 			continue;
 		}
 		grown = realloc(builder->guards,
@@ -750,8 +771,8 @@ static void prepare(ncfg_builder_t *builder)
 			return;
 		}
 		builder->guards = grown;
-		reason = ncfg_plan_internf(builder->plan, "in use: %s%s", link->in_use[0],
-		    link->in_use_count > 1u ? ", and more (`ncfg status`)" : "");
+		reason = ncfg_plan_internf(builder->plan, "in use: %s%s", first,
+		    counted > 1u ? ", and more (`ncfg status`)" : "");
 		grown[builder->guard_count].interface = ncfg_plan_internf(builder->plan, "%s", link->name);
 		grown[builder->guard_count].reason = reason;
 		if (!reason || !grown[builder->guard_count].interface) {

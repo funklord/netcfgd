@@ -277,6 +277,39 @@ int main(int argc, char **argv)
 		    QStringLiteral("00"), "  by removing their files");
 	}
 
+	/* What keeps a link from being cut (10.1042): a choice written as itself,
+	 * the others left to the default, and the default by removing the file. */
+	{
+		auto *ssh = view.findChild<QComboBox *>(QStringLiteral("global_in_use_ssh"));
+		auto  in_use_of = [&connection]() {
+			ncfg_globals globals;
+			QString      why;
+			if (!connection.globals(&globals, &why)) {
+				return why;
+			}
+			return QStringLiteral("%1 %2 %3")
+			    .arg(globals.in_use_nfs).arg(globals.in_use_ssh).arg(globals.in_use_estate);
+		};
+		const QString file = work.path() + QStringLiteral("/etc/conf.d/50-in-use.conf");
+
+		check(in_use_of(), QStringLiteral("-1 -1 -1"), "nothing chooses what keeps a link");
+		ssh->setCurrentIndex(ssh->findData(0));
+		QMetaObject::invokeMethod(&view, "set_in_use");
+		check(in_use_of(), QStringLiteral("-1 0 -1"), "ssh not kept is a choice, alone");
+		QFile written(file);
+		const QString text = written.open(QIODevice::ReadOnly)
+		    ? QString::fromUtf8(written.readAll()) : QString();
+		check(text.contains(QStringLiteral("ssh = false")) && !text.contains(QStringLiteral("nfs"))
+		        ? QStringLiteral("only ssh") : text,
+		    QStringLiteral("only ssh"), "  and only it is written");
+		view.refresh();
+		check(ssh->currentData().toString(), QStringLiteral("0"), "  and the chooser shows it");
+		ssh->setCurrentIndex(0);
+		QMetaObject::invokeMethod(&view, "set_in_use");
+		check(in_use_of() + (QFile::exists(file) ? QStringLiteral(" left") : QString()),
+		    QStringLiteral("-1 -1 -1"), "and back to the default by removing its file");
+	}
+
 	stop(&daemon);
 
 	/* UPnP: an uplink without NAT first, which the compiler refuses and the

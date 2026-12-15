@@ -117,7 +117,8 @@ static void a_server_guards_the_link_its_clients_come_over(void)
 	check(says(observed, "eth2", "nfs server for 10.1.0.5") &&
 	        says(observed, "eth3", "nfs server for 10.1.0.5"),
 	    "and the bridge's ports carry it too");
-	check(uses(observed, "eth0") == 0u, "an ssh session and the listener use nothing");
+	check(says(observed, "eth0", "ssh from 10.0.0.3") && uses(observed, "eth0") == 1u,
+	    "an ssh session uses the link it came over, and the listener nothing");
 
 	check(ncfg_observe_in_use_from(observed, NULL, nas_tcp6, NULL, message, sizeof(message)) &&
 	        says(observed, "eth0", "nfs server for fd00::5") && uses(observed, "br-storage") == 0u,
@@ -161,6 +162,26 @@ static void a_client_guards_the_link_its_share_is_mounted_over(void)
 	    "`mountaddr=` is not taken for the server's address");
 	check(says(observed, "eth0", "nfs mount from 192.0.2.7") && uses(observed, "eth0") == 1u,
 	    "an nfs4 share from afar is on the default route's link");
+	ncfg_observed_free(observed);
+}
+
+/* The estate's operators, as the daemon writes them into its run directory:
+ * on the link that reaches each, its port and brackets left off. */
+static void an_operator_of_the_estate_uses_the_link_they_reach_it_by(void)
+{
+	ncfg_observed_t *observed = machine(nas);
+	char             message[128] = "";
+
+	check(observed && ncfg_observe_in_use_with(observed, NULL, NULL, NULL,
+	                      "10.0.0.3:48090 ml350g6-01\n10.1.0.5 storage-op\n"
+	                      "[fd00::3]:48090 v6-op\nnot-an-address x\n",
+	                      message, sizeof(message)),
+	    "the operators' file reads");
+	check(says(observed, "eth0", "estate operator ml350g6-01 from 10.0.0.3") &&
+	        says(observed, "br-storage", "estate operator storage-op from 10.1.0.5") &&
+	        says(observed, "eth0", "estate operator v6-op from fd00::3"),
+	    "each operator is on the link that reaches them, IPv6 and a bare address too");
+	check(uses(observed, "eth0") == 2u, "and a line that is no address is nothing");
 	ncfg_observed_free(observed);
 }
 
@@ -220,24 +241,24 @@ static void the_mounts_count_only_in_process_ones_namespace(void)
 
 	(void)snprintf(path, sizeof(path), "%s/self/ns/net", root);
 	(void)symlink("net:[4026531840]", path);
-	check(observed && ncfg_observe_in_use(observed, &roots, message, sizeof(message)) &&
+	check(observed && ncfg_observe_in_use(observed, &roots, NULL, message, sizeof(message)) &&
 	        uses(observed, "br-storage") == 0u,
 	    "where process 1's namespace cannot be read, mounts are not counted");
 
 	(void)snprintf(path, sizeof(path), "%s/1/ns/net", root);
 	(void)symlink("net:[4026532000]", path);
-	check(ncfg_observe_in_use(observed, &roots, message, sizeof(message)) &&
+	check(ncfg_observe_in_use(observed, &roots, NULL, message, sizeof(message)) &&
 	        uses(observed, "br-storage") == 0u,
 	    "nor in a namespace other than process 1's");
 
 	(void)unlink(path);
 	(void)symlink("net:[4026531840]", path);
-	check(ncfg_observe_in_use(observed, &roots, message, sizeof(message)) &&
+	check(ncfg_observe_in_use(observed, &roots, NULL, message, sizeof(message)) &&
 	        says(observed, "br-storage", "nfs mount from 10.1.0.1"),
 	    "and in process 1's they are");
 
 	memset(&roots, 0, sizeof(roots));
-	check(ncfg_observe_in_use(observed, &roots, message, sizeof(message)) &&
+	check(ncfg_observe_in_use(observed, &roots, NULL, message, sizeof(message)) &&
 	        says(observed, "br-storage", "nfs mount from 10.1.0.1"),
 	    "an empty proc root asks nothing and changes nothing");
 	ncfg_observed_free(observed);
@@ -266,6 +287,7 @@ int main(void)
 {
 	a_server_guards_the_link_its_clients_come_over();
 	a_client_guards_the_link_its_share_is_mounted_over();
+	an_operator_of_the_estate_uses_the_link_they_reach_it_by();
 	many_clients_are_counted_not_listed();
 	the_mounts_count_only_in_process_ones_namespace();
 	printf("in_use_test: %d of %d checks failed\n", failures, checks);

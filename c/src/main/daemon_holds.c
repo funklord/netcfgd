@@ -26,12 +26,14 @@
 #include "main_internal.h"
 
 #include "ncfg/log.h"
+#include "ncfg/observe.h"
 #include "ncfg/observed.h"
 
 #include <arpa/inet.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define LOOK_SECONDS 60u
 #define HOLD_SECONDS 900u
@@ -256,9 +258,13 @@ static int hostup(const char *verb, const char *target, const char *tag, const c
 	return 1;
 }
 
-void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *observed,
-    uint64_t now, size_t (*ask)(const char *line, char *said, size_t said_cap))
+void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_document_t *desired,
+    const ncfg_observed_t *observed, uint64_t now,
+    size_t (*ask)(const char *line, char *said, size_t said_cap))
 {
+	/* `global { in_use { nfs = false } }` (10.1042) holds nothing up: what
+	 * was held is let go below, as for a share no longer mounted. */
+	const int counts = ncfg_in_use_counts(desired, "nfs");
 	char   addresses[NCFG_MAIN_HOLDS_ADDRESSES];
 	char   wanted[NCFG_MAIN_HOLDS_MAX][64];
 	size_t wanted_count = 0;
@@ -303,6 +309,9 @@ void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *obser
 			const char *use = link->in_use[one];
 			size_t      known;
 
+			if (!counts) {
+				continue;
+			}
 			if (strncmp(use, "nfs server for ", 15) == 0) {
 				/* Once each: one client is on the bridge and on its ports. */
 				size_t seen;
@@ -669,4 +678,119 @@ size_t ncfg_main_hostup_named(char *reply, size_t cap, size_t length,
 	out[used] = '\0';
 	memcpy(reply, out, used + 1u);
 	return used;
+}
+
+/*
+ * The estate's operators who changed this machine lately, where the estate
+ * reaches each, written to NCFG_OBSERVE_IN_USE_ESTATE in the run directory
+ * for the observation to put on a link (10.1042). `list sibling`'s rows say
+ * both: `KEY,WHERE,PAIRED,HEARD,NAME`. An operator is one for
+ * OPERATOR_SECONDS after their last change; the file is replaced only when
+ * what it says moves, and removed when nobody is left.
+ */
+#define OPERATOR_SECONDS 600u
+#define OPERATORS_LOOK_SECONDS 30u
+
+int ncfg_main_operators_text(ncfg_main_ask_t *ask, uint64_t now, char *out, size_t cap,
+    size_t (*fuzznet)(const char *line, char *said, size_t said_cap))
+{
+	char   listed[8192];
+	size_t used = 0;
+	size_t n;
+	size_t at;
+	int    any = 0;
+
+	out[0] = '\0';
+	for (at = 0; at < ask->operator_count; at++) {
+		any |= now - ask->operators[at].at < OPERATOR_SECONDS;
+	}
+	if (!any) {
+		return 1;
+	}
+	n = fuzznet("list sibling 0", listed, sizeof(listed) - 1u);
+	listed[n] = '\0';
+	if (strncmp(listed, "ok ", 3) != 0) {
+		return 0;
+	}
+	for (at = 0; at < ask->operator_count; at++) {
+		char        hex[65];
+		const char *row;
+		size_t      digit;
+
+		if (now - ask->operators[at].at >= OPERATOR_SECONDS) {
+			continue;
+		}
+		for (digit = 0; digit < 32u; digit++) {
+			(void)snprintf(hex + digit * 2u, 3u, "%02x", ask->operators[at].key[digit]);
+		}
+		row = strstr(listed, hex);
+		if (row && (row[64] == ',')) {
+			char where[80] = "";
+			char name[72] = "";
+
+			if (sscanf(row + 65, "%79[^,],%*[^,],%*[^,],%71[^ \n]", where, name) >= 1 &&
+			    where[0] && strcmp(where, "-") != 0) {
+				int wrote;
+
+				if (!name[0] || strchr(name, '%')) {
+					(void)snprintf(name, sizeof(name), "%.16s", hex);
+				}
+				wrote = snprintf(out + used, cap - used, "%s %s\n", where,
+				    strcmp(name, "-") == 0 ? hex : name);
+				if (wrote < 0 || (size_t)wrote >= cap - used) {
+					break;
+				}
+				used += (size_t)wrote;
+			}
+		}
+	}
+	return 1;
+}
+
+void ncfg_main_operators_look(ncfg_main_operators_t *watch, ncfg_main_ask_t *ask,
+    const char *run_dir, uint64_t now,
+    size_t (*fuzznet)(const char *line, char *said, size_t said_cap))
+{
+	char path[4096];
+	char text[2048];
+
+	if (!run_dir || !run_dir[0] || !ask || !fuzznet ||
+	    (watch->looked && now - watch->looked < OPERATORS_LOOK_SECONDS)) {
+		return;
+	}
+	watch->looked = now ? now : 1u;
+	if (!ncfg_main_operators_text(ask, now, text, sizeof(text), fuzznet) ||
+	    strcmp(text, watch->said) == 0) {
+		return;
+	}
+	(void)snprintf(path, sizeof(path), "%s/%s", run_dir, NCFG_OBSERVE_IN_USE_ESTATE);
+	if (!text[0]) {
+		if (unlink(path) != 0) {
+			ncfg_log_emitf("holds", NCFG_LOG_DEBUG, "could not remove %s, the estate's "
+			    "operators no longer acting here", path);
+		}
+		ncfg_log_emitf("holds", NCFG_LOG_INFO,
+		    "no operator of the estate has changed this machine for %u min: their links "
+		    "are no longer guarded for them", OPERATOR_SECONDS / 60u);
+	} else {
+		char  partial[4200];
+		FILE *file;
+
+		(void)snprintf(partial, sizeof(partial), "%s.new", path);
+		file = fopen(partial, "we");
+		if (!file || fputs(text, file) < 0 || fclose(file) != 0 || rename(partial, path) != 0) {
+			ncfg_log_emitf("holds", NCFG_LOG_WARNING,
+			    "could not write %s, so an operator of the estate acting here is not "
+			    "known to the planner", path);
+			if (file) {
+				(void)unlink(partial);
+			}
+			return;
+		}
+		ncfg_log_emitf("holds", NCFG_LOG_INFO,
+		    "an operator of the estate is changing this machine (%.*s): the link they "
+		    "reach it by is guarded for %u min after their last change",
+		    (int)strcspn(text, "\n"), text, OPERATOR_SECONDS / 60u);
+	}
+	(void)snprintf(watch->said, sizeof(watch->said), "%s", text);
 }

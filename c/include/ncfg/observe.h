@@ -911,7 +911,13 @@ int ncfg_observe_hardware(ncfg_observed_t *observed, const ncfg_observe_roots_t 
  * memory.
  */
 int ncfg_observe_in_use(ncfg_observed_t *observed, const ncfg_observe_roots_t *roots,
-    char *err, size_t err_size);
+    const char *run_dir, char *err, size_t err_size);
+/* The operators of the estate acting on this machine lately, which the daemon
+ * writes in its run directory as `ADDRESS NAME` lines (10.1042). */
+#define NCFG_OBSERVE_IN_USE_ESTATE "in-use-estate"
+/* The same as `ncfg_observe_in_use_from`, with that file's text too. */
+int ncfg_observe_in_use_with(ncfg_observed_t *observed, const char *tcp, const char *tcp6,
+    const char *mounts, const char *operators, char *err, size_t err_size);
 /* The same from the texts themselves, any of them NULL for none: for a
  * test, and the whole of the decision. */
 int ncfg_observe_in_use_from(ncfg_observed_t *observed, const char *tcp, const char *tcp6,

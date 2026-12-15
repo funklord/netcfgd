@@ -624,6 +624,27 @@ static void render_upnp(const ncfg_upnp_t *upnp, ncfg_buf_t *body)
 	ncfg_buf_add_text(body, "\t}\n");
 }
 
+/* `in_use { ... }` (10.1042): only the keys a choice was made for, so a
+ * profile saved from a document that follows the defaults goes on following
+ * them. */
+static void render_in_use(const ncfg_in_use_policy_t *policy, ncfg_buf_t *body)
+{
+	if (!policy || (!policy->nfs.has && !policy->ssh.has && !policy->estate.has)) {
+		return;
+	}
+	ncfg_buf_add_text(body, "\tin_use {\n");
+	if (policy->nfs.has) {
+		ncfg_buf_addf(body, "\t\tnfs = %s\n", policy->nfs.value ? "true" : "false");
+	}
+	if (policy->ssh.has) {
+		ncfg_buf_addf(body, "\t\tssh = %s\n", policy->ssh.value ? "true" : "false");
+	}
+	if (policy->estate.has) {
+		ncfg_buf_addf(body, "\t\testate = %s\n", policy->estate.value ? "true" : "false");
+	}
+	ncfg_buf_add_text(body, "\t}\n");
+}
+
 static void render_remote(const ncfg_remote_policy_t *remote, ncfg_buf_t *body)
 {
 	static const char *const keys[] = { "view", "laptop", "admin" };
@@ -781,6 +802,7 @@ static void render_globals(const ncfg_document_t *document, ncfg_buf_t *text)
 	render_control(&globals->control, &body);
 	render_remote(&globals->remote, &body);
 	render_upnp(globals->upnp, &body);
+	render_in_use(globals->in_use, &body);
 	render_connectivity(&globals->connectivity, &body);
 
 	if (ncfg_buf_text(&body)[0] != '\0') {

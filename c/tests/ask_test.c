@@ -212,9 +212,11 @@ int main(void)
 	said = once(&ask, operator_key, NULL, "{\"request\":\"apply\",\"confirm\":null}", 82000u);
 	check(runs == 0u && strstr(said, "confirm window") != NULL,
 	    "an operator's apply without a window is refused before it reaches the daemon");
+	check(ask.operator_count == 0u, "  and, refused, notes no operator acting here (10.1042)");
 	said = once(&ask, operator_key, NULL, "{\"request\":\"apply\",\"confirm\":90}", 83000u);
 	check(runs == 1u && strncmp(said, "{\"response\":\"x\"", 15) == 0,
 	    "  and with one, applied");
+	check(ask.operator_count == 1u, "  and, applied, notes the operator");
 
 	runs = 0;
 	said = once(&ask, NULL, &user, "{\"request\":\"plan\"}", 84000u);
@@ -289,6 +291,7 @@ int main(void)
 
 	/* Two operators, each part-way through an answer: each gets its own. */
 	runs = 0;
+	ask.operator_count = 0; /* the changes above were operators' too */
 	(void)snprintf(args, sizeof(args), "0 {\"request\":\"plan\"}");
 	(void)ncfg_main_ask(&ask, operator_key, NULL, args, strlen(args), reply, sizeof(reply),
 	    200u, 90000u);
@@ -296,6 +299,17 @@ int main(void)
 	    90000u);
 	pages = gather(&ask, operator_key, NULL, "{\"request\":\"plan\"}", 200u, 90000u, &joined);
 	check(pages > 10u && runs == 3u, "two callers' answers are kept apart");
+	/* 10.1042: an operator's read is not their changing this machine. */
+	check(ask.operator_count == 0u, "an operator's read notes no operator acting here");
+	(void)snprintf(args, sizeof(args), "0 {\"request\":\"reload\"}");
+	(void)ncfg_main_ask(&ask, operator_key, NULL, args, strlen(args), reply, sizeof(reply),
+	    200u, 90100u);
+	check(ask.operator_count == 1u && ask.operators[0].key[0] == 7u &&
+	        ask.operators[0].at > 0u,
+	    "  and a change from another host notes them, for the link they reach it by");
+	(void)ncfg_main_ask(&ask, operator_key, NULL, args, strlen(args), reply, sizeof(reply),
+	    200u, 90200u);
+	check(ask.operator_count == 1u, "  once, however often they ask");
 
 	/* A request too long for one line, in pieces (10.695). */
 	{

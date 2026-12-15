@@ -7038,6 +7038,64 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1042 An ssh session and an operator of the estate keep their link, each a choice {#in-use-kinds}
+
+Status:  settled 2026-12-15
+Decides: in-use-kinds
+
+The holder, 2026-12-15, answering 10.1041's open question: "yes, lock the
+controlling ssh and netcfgd session's links. This should all be
+configurable." So two more uses join NFS in each link's `in_use`, and
+which uses count is the document's:
+
+    global { in_use { nfs = false; ssh = false; estate = false } }
+
+**Each a choice, absent meaning the default** -- on, all three -- held as an
+optional boolean, so a document that never wrote one follows the build and a
+profile saved from it writes nothing (`working-practice.md`, a config file
+records choices). `ncfg_in_use_counts` answers for the planner and the holds.
+
+* **`ssh`**: an established connection to local port 22, `ssh from ADDRESS`,
+  on the link holding the local address. Inbound only: a session this machine
+  opened elsewhere uses nothing here. Port 22 alone; an sshd on another port
+  is not seen. It guards the link and holds nothing up -- the holder: "it
+  should still be able to shut down".
+* **`estate`**: an operator of the estate who **changed** this machine --
+  noted where every request is judged (`answer` in `daemon_ask.c`), past the
+  request's own refusals, so an apply refused for having no confirm window
+  notes nobody. Reads are not counted: the fleet view reads every machine
+  every round, which would guard every LAN link for ever. For ten minutes
+  after their last change; every 30 s the tick writes where the estate reaches
+  each (`list sibling`'s WHERE) with their name to `in-use-estate` in the run
+  directory, replaced only when it moves, and the observation puts each on
+  the link that reaches them: `estate operator ml350g6-01 from 10.0.0.3`.
+* **`nfs`** as 10.1041; set false, it guards nothing and holds nothing up,
+  and a hold it had written is let go.
+
+The planner guards a link for the first use that counts and quotes it; a
+link whose uses all are off is not guarded. A guard the operator wrote is
+still quoted first. The window's global tab has the three choices --
+"default (kept)", "kept", "not kept" -- in their own drop-in, `50-in-use`,
+removed when all three go back to the default. `estate` here is not the
+grant's `user { estate }`, which stays privileged in its own block; the four
+keys added to the language since 10.1039 (`primary`, `cable_and_wifi`, `nfs`,
+`ssh`) were classified ordinary for the privilege gate, and `cable_and_wifi`
+waived for the renderer, consumed by the lowering -- two of those had been
+failing that gate since 10.1039 and 10.1040, which `make c-test` does not
+run.
+
+Measured: `in_use_test` (an ssh session on its link, operators by IPv4, IPv6
+and bare address, a line that is no address nothing), `plan_test` (nfs off
+leaves ssh guarding, both off nothing, no choice both), `holds_test` (nfs off
+lets the hold go and writes none; an operator said by where the estate
+reaches them, and not ten minutes on), `ask_test` (a read notes no operator,
+a refused apply none, an applied one and a reload one, once), `lower_test` and
+`render_test` (the block compiles, refuses an unknown key, round-trips, and
+writes only the choices made; `in_use { }`, a block with no choice, is no
+block -- kept, it was the one mutation of the example that did not round-trip),
+and the window's `global_load` against a real
+daemon (one choice written alone, shown, and removed back to the default).
+
 ## 10.1041 A link NFS runs over is not cut, and a share holds its server up {#nfs-in-use}
 
 Status:  settled 2026-12-15

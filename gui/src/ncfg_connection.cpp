@@ -1926,6 +1926,9 @@ bool ncfg_connection::globals(ncfg_globals *out, QString *error)
 	out->connectivity_requires = from_c(found.connectivity_requires);
 	out->connectivity_ignore =
 	    from_c(found.connectivity_ignore).split(QStringLiteral(", "), Qt::SkipEmptyParts);
+	out->in_use_nfs = found.in_use_nfs;
+	out->in_use_ssh = found.in_use_ssh;
+	out->in_use_estate = found.in_use_estate;
 	out->hostname = from_c(found.hostname);
 	out->on_drift = from_c(found.on_drift);
 	out->confirm = found.confirm;

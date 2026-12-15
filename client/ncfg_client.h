@@ -1810,6 +1810,11 @@ typedef struct {
 	 * was written. */
 	char *connectivity_requires;
 	char *connectivity_ignore;
+	/* What keeps a link from being cut (10.1042), each -1 where the document
+	 * makes no choice and the default stands, else 0 or 1. */
+	int   in_use_nfs;
+	int   in_use_ssh;
+	int   in_use_estate;
 } ncfg_globals_t;
 
 void ncfg_globals_free(ncfg_globals_t *globals);

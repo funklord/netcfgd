@@ -545,8 +545,9 @@ typedef struct {
 
 /* At most every minute, `now` any steady clock's; asks fuzznet through `ask`,
  * in-process from the tick. */
-void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *observed,
-    uint64_t now, size_t (*ask)(const char *line, char *said, size_t said_cap));
+void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_document_t *desired,
+    const ncfg_observed_t *observed, uint64_t now,
+    size_t (*ask)(const char *line, char *said, size_t said_cap));
 /* The whole key of the one host of this estate whose key starts with
  * `prefix`, as `list sibling` names them: 1 with it in `key`; 0 with why in
  * `err` where none does or two do. */
@@ -656,6 +657,7 @@ typedef struct {
 void                 ncfg_main_ask_capture(ncfg_main_ask_job_t *job);
 ncfg_main_ask_job_t *ncfg_main_ask_capturing(void);
 
+#define NCFG_MAIN_OPERATORS_MAX 8u
 typedef struct {
 	/* The socket's dispatcher and its desk: `ncfg_main_answer`. NULL answers
 	 * nothing but `hello`, which is this module's. */
@@ -671,7 +673,29 @@ typedef struct {
 	ncfg_authz_roots_t          roots;
 	ncfg_main_ask_slot_t        slots[NCFG_MAIN_ASK_SLOTS];
 	ncfg_main_ask_part_t        parts[NCFG_MAIN_ASK_SLOTS];
+	/* The estate's operators who changed something here, and when, on the
+	 * monotonic clock in seconds (10.1042): what keeps their link from
+	 * being cut while they work. */
+	struct {
+		uint8_t  key[32];
+		uint64_t at;
+	} operators[NCFG_MAIN_OPERATORS_MAX];
+	size_t                      operator_count;
 } ncfg_main_ask_t;
+
+/* The estate's operators acting here lately, into the run directory's
+ * NCFG_OBSERVE_IN_USE_ESTATE for the observation (10.1042): at most every 30
+ * s, the file moved only when what it says does. `..._text` is what it says,
+ * `ADDRESS NAME` a line: 1, or 0 where fuzznet did not list its hosts. */
+typedef struct {
+	uint64_t looked;
+	char     said[2048];
+} ncfg_main_operators_t;
+int  ncfg_main_operators_text(ncfg_main_ask_t *ask, uint64_t now, char *out, size_t cap,
+    size_t (*fuzznet)(const char *line, char *said, size_t said_cap));
+void ncfg_main_operators_look(ncfg_main_operators_t *watch, ncfg_main_ask_t *ask,
+    const char *run_dir, uint64_t now,
+    size_t (*fuzznet)(const char *line, char *said, size_t said_cap));
 
 /*
  * One page of the answer to `rrpc ask FROM REQUEST`, `args` being `FROM

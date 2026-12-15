@@ -1,6 +1,6 @@
 /*
- * in_use.c -- what is using each link now, for the links NFS runs over
- * (project.md 10.1041).
+ * in_use.c -- what is using each link now: NFS, an ssh session, an operator
+ * of the estate (project.md 10.1041, 10.1042).
  *
  * The holder, 2026-12-15: an NFS server's links, and the client's, must not
  * be cut by netcfgd while the share is in use. So a link carrying NFS says
@@ -27,6 +27,14 @@
  * daemon in a namespace of its own -- every live test here -- still sees the
  * host's mount table, and would guard its own links for the host's mounts.
  *
+ * Two more since (10.1042, the holder's "lock the controlling ssh and
+ * netcfgd session's links"): **an ssh session**, an established connection
+ * to local port 22 (`ssh from ADDRESS`); and **an operator of the estate**
+ * who changed this machine lately, from the file the daemon keeps in its run
+ * directory (`estate operator NAME from ADDRESS`), on the link that reaches
+ * them. Every line opens with its kind's word, which `global { in_use }`
+ * counts or not; the observation says them all, the document decides.
+ *
  * A link's use reaches the links it rides on too: a bridge's or a bond's
  * members, which are the links an apply would take down to cut it.
  */
@@ -48,6 +56,7 @@
 /* What one link says it is used by, at most; the rest is counted. */
 #define IN_USE_SHOWN 8u
 #define NFS_PORT 2049u
+#define SSH_PORT 22u
 #define TCP_ESTABLISHED 1u
 
 typedef struct {
@@ -270,8 +279,9 @@ static int socket_address(const char *field, int family, address_t *address, uns
 	return 1;
 }
 
-/* Every established connection to local port 2049 in a `/proc/net/tcp` or
- * `tcp6` text: the client's address on the link holding the local one. */
+/* Every established connection to local port 2049 -- an NFS client -- or 22
+ * -- a session to this machine's sshd -- in a `/proc/net/tcp` or `tcp6` text:
+ * the other end's address, on the link holding the local one. */
 static int serving(ncfg_observed_t *observed, const char *text, int family)
 {
 	const char *line = text;
@@ -288,17 +298,19 @@ static int serving(ncfg_observed_t *observed, const char *text, int family)
 
 		if (sscanf(line, " %*[0-9]: %63s %63s %x", local, remote, &state) == 3 &&
 		    state == TCP_ESTABLISHED && socket_address(local, family, &here, &port) &&
-		    port == NFS_PORT && socket_address(remote, family, &there, &their_port)) {
+		    (port == NFS_PORT || port == SSH_PORT) &&
+		    socket_address(remote, family, &there, &their_port)) {
 			ncfg_observed_link_t *link = link_holding(observed, &here);
 			char                  client[INET6_ADDRSTRLEN];
 			char                  use[96];
 
 			address_text(&there, client, sizeof(client));
-			(void)snprintf(use, sizeof(use), "nfs server for %s", client);
+			(void)snprintf(use, sizeof(use), port == NFS_PORT ? "nfs server for %s" : "ssh from %s",
+			    client);
 			if (!link) {
 				ncfg_log_emitf("observe", NCFG_LOG_DEBUG,
-				    "an NFS connection from %s is to an address no link holds; nothing guarded",
-				    client);
+				    "a connection from %s to local port %u is to an address no link holds; "
+				    "nothing guarded", client, port);
 			} else if (!use_link(observed, link, use)) {
 				return 0;
 			}
@@ -358,8 +370,56 @@ static int mounted(ncfg_observed_t *observed, const char *text)
 	return 1;
 }
 
+/* The estate's operators acting here lately, as the daemon writes them into
+ * its run directory: one `ADDRESS NAME` a line, ADDRESS where the estate
+ * reaches that operator (an IP, its port after a `:` left off). */
+static int operated(ncfg_observed_t *observed, const char *text)
+{
+	const char *line = text;
+
+	while (line && *line) {
+		char        where[80];
+		char        name[72];
+		const char *next = strchr(line, '\n');
+
+		if (sscanf(line, "%79s %71s", where, name) == 2) {
+			address_t             operator_at;
+			ncfg_observed_link_t *link;
+			char                  use[192];
+			char                 *colon = strrchr(where, ':');
+
+			/* `10.0.0.3:48090`, `[fd00::3]:48090` or a bare address. */
+			if (where[0] == '[') {
+				char *close = strchr(where, ']');
+
+				if (close) {
+					*close = '\0';
+				}
+				memmove(where, where + 1, strlen(where));
+			} else if (colon && strchr(where, ':') == colon) {
+				*colon = '\0';
+			}
+			if (address_of(where, &operator_at) &&
+			    (link = link_reaching(observed, &operator_at)) != NULL) {
+				(void)snprintf(use, sizeof(use), "estate operator %s from %s", name, where);
+				if (!use_link(observed, link, use)) {
+					return 0;
+				}
+			}
+		}
+		line = next ? next + 1 : NULL;
+	}
+	return 1;
+}
+
 int ncfg_observe_in_use_from(ncfg_observed_t *observed, const char *tcp, const char *tcp6,
     const char *mounts, char *err, size_t err_size)
+{
+	return ncfg_observe_in_use_with(observed, tcp, tcp6, mounts, NULL, err, err_size);
+}
+
+int ncfg_observe_in_use_with(ncfg_observed_t *observed, const char *tcp, const char *tcp6,
+    const char *mounts, const char *operators, char *err, size_t err_size)
 {
 	size_t at;
 
@@ -376,7 +436,8 @@ int ncfg_observe_in_use_from(ncfg_observed_t *observed, const char *tcp, const c
 	}
 	if ((tcp && !serving(observed, tcp, AF_INET)) ||
 	    (tcp6 && !serving(observed, tcp6, AF_INET6)) ||
-	    (mounts && !mounted(observed, mounts))) {
+	    (mounts && !mounted(observed, mounts)) ||
+	    (operators && !operated(observed, operators))) {
 		ncfg_error_set(err, err_size, "out of memory while saying what uses each link");
 		return 0;
 	}
@@ -423,13 +484,14 @@ static int in_first_namespace(const char *proc)
 	return strcmp(mine, first) == 0;
 }
 
-int ncfg_observe_in_use(ncfg_observed_t *observed, const ncfg_observe_roots_t *roots, char *err,
-    size_t err_size)
+int ncfg_observe_in_use(ncfg_observed_t *observed, const ncfg_observe_roots_t *roots,
+    const char *run_dir, char *err, size_t err_size)
 {
-	char  path[IN_USE_PATH];
+	char  path[IN_USE_PATH + PATH_MAX];
 	char *tcp;
 	char *tcp6;
 	char *mounts = NULL;
+	char *operators = NULL;
 	int   done;
 
 	if (!roots->proc[0]) {
@@ -443,9 +505,14 @@ int ncfg_observe_in_use(ncfg_observed_t *observed, const ncfg_observe_roots_t *r
 		(void)snprintf(path, sizeof(path), "%s/self/mounts", roots->proc);
 		mounts = text_of(path);
 	}
-	done = ncfg_observe_in_use_from(observed, tcp, tcp6, mounts, err, err_size);
+	if (run_dir && run_dir[0]) {
+		(void)snprintf(path, sizeof(path), "%s/%s", run_dir, NCFG_OBSERVE_IN_USE_ESTATE);
+		operators = text_of(path);
+	}
+	done = ncfg_observe_in_use_with(observed, tcp, tcp6, mounts, operators, err, err_size);
 	free(tcp);
 	free(tcp6);
 	free(mounts);
+	free(operators);
 	return done;
 }

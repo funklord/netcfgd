@@ -1501,6 +1501,45 @@ static void a_link_in_use_is_guarded_until_named(void)
 	release(plan, document, observed);
 }
 
+/* 10.1042: what counts as a use is the document's to say, each kind on
+ * unless it says otherwise, and only the uses that count guard a link. */
+static void only_the_uses_the_document_counts_guard_a_link(void)
+{
+	static const char *const nfs_and_ssh =
+	    "\"links\":[{\"name\":\"eth0\",\"index\":2,\"mtu\":1500,\"up\":true,"
+	    "\"carrier\":true,\"ownership\":\"unknown\","
+	    "\"in_use\":[\"nfs server for 10.0.0.5\",\"ssh from 10.0.0.3\"]}],"
+	    "\"addresses\":[{\"interface\":\"eth0\",\"address\":\"10.0.0.99/24\","
+	    "\"proto\":110,\"ownership\":\"ours\",\"origin\":\"static\"}]";
+	static const char *const body =
+	    "\"devices\":[{\"name\":\"eth0\",\"kind\":{\"kind\":\"physical\"}}],"
+	    "\"interfaces\":[{\"name\":\"eth0\","
+	    "\"addressing\":[{\"source\":\"static\",\"address\":\"10.0.0.1/24\"}]}]";
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan;
+
+	plan = plan_of("{\"in_use\":{\"nfs\":false}}", body, nfs_and_ssh, NULL, &document,
+	    &observed);
+	check(plan && plan->refusal_count == 1u &&
+	        strcmp(plan->refusals[0].guard, "in use: ssh from 10.0.0.3") == 0,
+	    "with nfs not counted, the ssh session alone guards the link");
+	release(plan, document, observed);
+
+	plan = plan_of("{\"in_use\":{\"nfs\":false,\"ssh\":false}}", body, nfs_and_ssh, NULL,
+	    &document, &observed);
+	check(plan && plan->refusal_count == 0u && has_name(plan, "addr.del"),
+	    "  and with neither counted, nothing does");
+	release(plan, document, observed);
+
+	plan = plan_of("{}", body, nfs_and_ssh, NULL, &document, &observed);
+	check(plan && plan->refusal_count == 1u &&
+	        strcmp(plan->refusals[0].guard,
+	            "in use: nfs server for 10.0.0.5, and more (`ncfg status`)") == 0,
+	    "  while a document that says nothing counts both");
+	release(plan, document, observed);
+}
+
 /* Consent is per interface, and it unblocks exactly that one. */
 static void consent_unblocks_the_named_interface_and_no_other(void)
 {
@@ -2679,6 +2718,7 @@ int main(void)
 	nothing_foreign_is_ever_removed();
 	a_guard_refuses_a_disruptive_action_at_plan_time();
 	a_link_in_use_is_guarded_until_named();
+	only_the_uses_the_document_counts_guard_a_link();
 	consent_unblocks_the_named_interface_and_no_other();
 
 	a_cycle_takes_the_link_down_and_brings_it_back();

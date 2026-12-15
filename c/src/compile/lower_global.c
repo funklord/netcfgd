@@ -743,6 +743,66 @@ static void lower_upnp(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
 }
 
 /*
+ * `in_use { nfs = false; ssh = false; estate = false }` inside `global`
+ * (10.1042): which uses keep a link from being cut. Each key a boolean, and
+ * one unwritten is no choice -- the default stands -- so a block written with
+ * nothing in it says nothing.
+ */
+static void lower_in_use(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
+{
+	ncfg_globals_t       *globals = &ctx->document->globals;
+	ncfg_in_use_policy_t *policy;
+	size_t                i;
+
+	if (globals->in_use) {
+		ncfg_diag(ctx, inner->span, "`in_use` is written twice in `global`; write it once");
+		return;
+	}
+	policy = calloc(1u, sizeof(*policy));
+	if (!policy) {
+		ncfg_lower_oom(ctx);
+		return;
+	}
+	for (i = 0; i < inner->items.count; i++) {
+		const ncfg_ast_item_t       *item = inner->items.at[i];
+		const ncfg_ast_assignment_t *assignment;
+		ncfg_optbool_t              *slot;
+		int                          flag;
+
+		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
+			ncfg_diag(ctx, inner->span, "`in_use` holds `nfs`, `ssh` and `estate`, and no blocks");
+			continue;
+		}
+		assignment = &item->as.assignment;
+		if (strcmp(assignment->key, "nfs") == 0) {
+			slot = &policy->nfs;
+		} else if (strcmp(assignment->key, "ssh") == 0) {
+			slot = &policy->ssh;
+		} else if (strcmp(assignment->key, "estate") == 0) {
+			slot = &policy->estate;
+		} else {
+			ncfg_diag(ctx, assignment->span,
+			    "`%s` is not an in_use key: `nfs` (NFS clients and mounts, which also hold "
+			    "the server up), `ssh` (a session to this machine's sshd) and `estate` (an "
+			    "operator of the estate acting here) each keep their link from being cut",
+			    assignment->key);
+			continue;
+		}
+		if (ncfg_as_bool(ctx, assignment->value, &flag)) {
+			slot->has = 1;
+			slot->value = flag;
+		}
+	}
+	/* **A block with no choice in it is no block**: kept, it read back from a
+	 * profile as nothing at all, since there is nothing to write. */
+	if (!policy->nfs.has && !policy->ssh.has && !policy->estate.has) {
+		free(policy);
+		return;
+	}
+	globals->in_use = policy;
+}
+
+/*
  * `user NAME { tier = "laptop"; estate = false }` inside `control` (0347): one
  * local user's grant, which replaces the principals for that user alone.
  * `tier` is required, since a grant that says nothing about what is granted
@@ -865,6 +925,8 @@ void ncfg_lower_global_block(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *b
 				lower_global_sub_block(ctx, &item->as.block);
 			} else if (strcmp(head, "upnp") == 0) {
 				lower_upnp(ctx, &item->as.block);
+			} else if (strcmp(head, "in_use") == 0) {
+				lower_in_use(ctx, &item->as.block);
 			} else {
 				ncfg_diag(ctx, item->as.block.span, "`%s` is not valid inside `global`", head);
 			}

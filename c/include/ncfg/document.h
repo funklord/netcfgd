@@ -2739,6 +2739,24 @@ typedef struct {
 	char   *uplink;
 } ncfg_upnp_t;
 
+/*
+ * What counts as using a link, so the planner will not cut it, and as using
+ * the machine, so it is held up (project.md 10.1041, 10.1042):
+ *
+ *     global { in_use { nfs = false; ssh = false; estate = false } }
+ *
+ * **Each a choice, absent meaning the default** (on, all three today), so a
+ * document that never wrote one follows the build: `nfs` an NFS client of
+ * this machine or a share it mounts, which also holds the server up; `ssh` a
+ * session to this machine's sshd, which guards its link and holds nothing;
+ * `estate` an operator of the estate acting on this machine now, likewise.
+ */
+typedef struct {
+	ncfg_optbool_t nfs;
+	ncfg_optbool_t ssh;
+	ncfg_optbool_t estate;
+} ncfg_in_use_policy_t;
+
 /* What the document says should count as connected. */
 typedef enum {
 	NCFG_REQUIRES_ROUTE, /* a default route; what a machine with no probe can know */
@@ -2873,6 +2891,8 @@ typedef struct {
 	ncfg_connectivity_policy_t connectivity;
 	/* UPnP and NAT-PMP, or NULL for off (0310). */
 	ncfg_upnp_t               *upnp;
+	/* What counts as using a link (10.1042), or NULL for every default. */
+	ncfg_in_use_policy_t      *in_use;
 } ncfg_globals_t;
 
 /* ------------------------------------------------------------------------ *
@@ -3397,6 +3417,10 @@ typedef struct {
 	ncfg_zone_t             *zones; /* sorted by name */
 	size_t                   zone_count;
 } ncfg_document_t;
+
+/* Whether uses of `kind` (`nfs`, `ssh`, `estate`) count here, the default
+ * where the document says nothing. An unknown kind does not. */
+int ncfg_in_use_counts(const ncfg_document_t *document, const char *kind);
 
 /*
  * An empty document with every default in place.

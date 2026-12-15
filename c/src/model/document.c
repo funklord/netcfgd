@@ -2885,6 +2885,34 @@ static const ncfg_field_t upnp_fields[] = {
 };
 static const ncfg_type_t upnp_type = TYPE("upnp", upnp_fields);
 
+static const ncfg_field_t in_use_fields[] = {
+	{ .name = "nfs", .kind = NCFG_F_OPT_BOOL, .offset = offsetof(ncfg_in_use_policy_t, nfs) },
+	{ .name = "ssh", .kind = NCFG_F_OPT_BOOL, .offset = offsetof(ncfg_in_use_policy_t, ssh) },
+	{ .name = "estate", .kind = NCFG_F_OPT_BOOL,
+	    .offset = offsetof(ncfg_in_use_policy_t, estate) }
+};
+static const ncfg_type_t in_use_type = TYPE("in use", in_use_fields);
+
+int ncfg_in_use_counts(const ncfg_document_t *document, const char *kind)
+{
+	const ncfg_in_use_policy_t *policy = document ? document->globals.in_use : NULL;
+	const ncfg_optbool_t       *chosen;
+
+	if (!kind) {
+		return 0;
+	}
+	if (strcmp(kind, "nfs") == 0) {
+		chosen = policy ? &policy->nfs : NULL;
+	} else if (strcmp(kind, "ssh") == 0) {
+		chosen = policy ? &policy->ssh : NULL;
+	} else if (strcmp(kind, "estate") == 0) {
+		chosen = policy ? &policy->estate : NULL;
+	} else {
+		return 0;
+	}
+	return chosen && chosen->has ? chosen->value != 0 : 1;
+}
+
 static const ncfg_field_t globals_fields[] = {
 	{ .name = "dns", .kind = NCFG_F_STRUCT, .type = &dns_policy_type,
 	    .offset = offsetof(ncfg_globals_t, dns) },
@@ -2934,7 +2962,9 @@ static const ncfg_field_t globals_fields[] = {
 	/* Absent when off (0310), which is what keeps every document before it
 	 * byte for byte what it was, and the Rust half's renderings with it. */
 	{ .name = "upnp", .kind = NCFG_F_OPT_STRUCT, .type = &upnp_type,
-	    .element_size = sizeof(ncfg_upnp_t), .offset = offsetof(ncfg_globals_t, upnp) }
+	    .element_size = sizeof(ncfg_upnp_t), .offset = offsetof(ncfg_globals_t, upnp) },
+	{ .name = "in_use", .kind = NCFG_F_OPT_STRUCT, .type = &in_use_type,
+	    .element_size = sizeof(ncfg_in_use_policy_t), .offset = offsetof(ncfg_globals_t, in_use) }
 };
 static const ncfg_type_t globals_type = TYPE("globals block", globals_fields);
 

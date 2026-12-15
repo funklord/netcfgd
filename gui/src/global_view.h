@@ -89,6 +89,7 @@ private slots:
 	/* What counts as connected (0243): the requirement and the interfaces
 	 * not counted, each following the default where left so. */
 	void set_connectivity();
+	void set_in_use();
 
 private:
 	/* Write `global { KEY = VALUE }` to `file`, or remove the file where
@@ -121,6 +122,12 @@ private:
 	QComboBox       *connectivity_requires;
 	QLineEdit       *connectivity_ignore;
 	bool             connectivity_ours = false;
+	/* What keeps a link from being cut (10.1042): three choices, each
+	 * Default (on), on or off, in a drop-in of their own. */
+	QComboBox       *in_use_nfs;
+	QComboBox       *in_use_ssh;
+	QComboBox       *in_use_estate;
+	bool             in_use_ours = false;
 
 	/* Hostname, confirm window and drift, each its own drop-in for the
 	 * reason `50-regdom` is: the default is the file's absence. */

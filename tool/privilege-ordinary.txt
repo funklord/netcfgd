@@ -323,3 +323,13 @@ sha256
 source_port
 spoofed
 tcp_flags
+
+# Reviewed 2026-12-15: a bond's `primary` member (10.1039), the laptop profiles'
+# `cable_and_wifi` (10.1040), and `in_use { nfs, ssh, estate }` (10.1042), which
+# say what keeps a link from being cut -- none grants more than configuring the
+# network. `estate` there is not the grant's `user { estate }`, which privilege.c
+# keeps privileged in its own block.
+cable_and_wifi
+nfs
+primary
+ssh

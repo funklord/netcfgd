@@ -1159,6 +1159,16 @@ static void the_hostname_policy_round_trips(void)
 	    "interface wan0 {\n\tconfig = \"81.0.0.1/24\"\n\tnat = true\n}\n"
 	    "global {\n\tupnp {\n\t\tlan = [\"lan0\"]\n\t\tuplink = \"wan0\"\n\t}\n}\n",
 	    "UPnP survives a round trip (0310)");
+	round_trips("global {\n\tin_use {\n\t\tnfs = true\n\t\tssh = false\n\t}\n}\n",
+	    "what counts as using a link survives a round trip (10.1042)");
+	stated = rendering_of("global { in_use { ssh = false } }\n");
+	check(stated && strstr(stated, "ssh = false") != NULL && strstr(stated, "nfs") == NULL &&
+	        strstr(stated, "estate") == NULL,
+	    "  and only the choices made are written, so the rest goes on following the default");
+	free(stated);
+	stated = rendering_of("global { in_use { } }\n");
+	check(stated && strstr(stated, "in_use") == NULL, "  and an empty block writes nothing");
+	free(stated);
 	stated = rendering_of("global { hostname = \"router\" }\n");
 	check(stated && strstr(stated, "hostname = \"router\"") != NULL,
 	    "written as itself, not as the policy");

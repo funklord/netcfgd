@@ -6379,6 +6379,17 @@ int ncfg_client_globals(ncfg_client_t *client, ncfg_globals_t *out, char *err, s
 		out->connectivity_ignore = join_strings(doc,
 		    ncfg_json_member(doc, connectivity, "ignore"));
 	}
+	{
+		uint32_t in_use = ncfg_json_member(doc, globals, "in_use");
+		uint32_t nfs = ncfg_json_member(doc, in_use, "nfs");
+		uint32_t ssh = ncfg_json_member(doc, in_use, "ssh");
+		uint32_t estate = ncfg_json_member(doc, in_use, "estate");
+
+		/* Absent is no choice, which a bool's fallback cannot say. */
+		out->in_use_nfs = nfs == NCFG_JSON_NONE ? -1 : ncfg_json_bool(doc, nfs, 1);
+		out->in_use_ssh = ssh == NCFG_JSON_NONE ? -1 : ncfg_json_bool(doc, ssh, 1);
+		out->in_use_estate = estate == NCFG_JSON_NONE ? -1 : ncfg_json_bool(doc, estate, 1);
+	}
 
 	ncfg_json_free(doc);
 	return 1;

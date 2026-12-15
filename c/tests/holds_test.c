@@ -5,6 +5,7 @@
  */
 #include "../src/main/main_internal.h"
 
+#include "ncfg/document.h"
 #include "ncfg/observed.h"
 
 #include <stdio.h>
@@ -145,7 +146,7 @@ static void a_client_holds_its_server_while_mounted(void)
 
 	memset(&holds, 0, sizeof(holds));
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, mounted, 1000u, fake);
+	ncfg_main_holds_look(&holds, NULL, mounted, 1000u, fake);
 	check(was_asked("set setting host netcfgd/addresses 10.1.0.5"),
 	    "this machine's addresses are published; loopback, link-local and a down link's left out");
 	check(was_asked("add hostup " NAS_KEY " netcfgd_nfs 900"),
@@ -153,20 +154,20 @@ static void a_client_holds_its_server_while_mounted(void)
 	check(asked_like("add hostup self") == 0u, "a client does not hold itself");
 
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, mounted, 1030u, fake);
+	ncfg_main_holds_look(&holds, NULL, mounted, 1030u, fake);
 	check(asked_count == 0u, "nothing is asked again within the minute");
 
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, mounted, 1100u, fake);
+	ncfg_main_holds_look(&holds, NULL, mounted, 1100u, fake);
 	check(asked_count == 0u, "nor the hold written again before it is due");
 
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, mounted, 1300u, fake);
+	ncfg_main_holds_look(&holds, NULL, mounted, 1300u, fake);
 	check(was_asked("add hostup " NAS_KEY " netcfgd_nfs 900") && asked_like("list sibling") == 0u,
 	    "it is renewed after five minutes, the server's key remembered");
 
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, gone, 1400u, fake);
+	ncfg_main_holds_look(&holds, NULL, gone, 1400u, fake);
 	check(was_asked("remove hostup " NAS_KEY " netcfgd_nfs") && holds.held_count == 0u,
 	    "unmounted, the server is let go at once");
 	ncfg_observed_free(mounted);
@@ -182,7 +183,7 @@ static void a_server_holds_itself_while_a_client_is_connected(void)
 
 	memset(&holds, 0, sizeof(holds));
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, served, 1000u, fake);
+	ncfg_main_holds_look(&holds, NULL, served, 1000u, fake);
 	check(was_asked("add hostup self netcfgd_nfs-server 900") && holds.serving,
 	    "a server with clients holds itself");
 	check(holds.served_clients == 2u, "counting each client once");
@@ -200,16 +201,16 @@ static void a_server_holds_itself_while_a_client_is_connected(void)
 		ncfg_main_holds_t again;
 
 		memset(&again, 0, sizeof(again));
-		ncfg_main_holds_look(&again, one, 1000u, fake);
+		ncfg_main_holds_look(&again, NULL, one, 1000u, fake);
 		check(one && again.served_clients == 1u, "and one client on a bridge and its port once");
 		ncfg_observed_free(one);
 	}
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, idle, 1100u, fake);
+	ncfg_main_holds_look(&holds, NULL, idle, 1100u, fake);
 	check(was_asked("remove hostup self netcfgd_nfs-server") && !holds.serving,
 	    "and lets go when the last one is gone");
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, idle, 1200u, fake);
+	ncfg_main_holds_look(&holds, NULL, idle, 1200u, fake);
 	check(asked_count == 0u, "after which an idle machine asks nothing");
 	ncfg_observed_free(served);
 	ncfg_observed_free(idle);
@@ -222,11 +223,11 @@ static void a_server_outside_the_estate_is_not_held(void)
 
 	memset(&holds, 0, sizeof(holds));
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, mounted, 1000u, fake);
+	ncfg_main_holds_look(&holds, NULL, mounted, 1000u, fake);
 	check(asked_like("add hostup") == 0u && holds.held_count == 0u,
 	    "a server no host publishes is not held");
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, mounted, 1100u, fake);
+	ncfg_main_holds_look(&holds, NULL, mounted, 1100u, fake);
 	check(asked_like("list sibling") == 0u, "and is not looked for again for a while");
 	ncfg_observed_free(mounted);
 }
@@ -238,11 +239,11 @@ static void a_refused_hold_is_tried_again(void)
 
 	memset(&holds, 0, sizeof(holds));
 	refuse_holds = 1;
-	ncfg_main_holds_look(&holds, mounted, 1000u, fake);
+	ncfg_main_holds_look(&holds, NULL, mounted, 1000u, fake);
 	check(holds.held_count == 0u, "a hold fuzznet refused is not recorded as held");
 	refuse_holds = 0;
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, mounted, 1060u, fake);
+	ncfg_main_holds_look(&holds, NULL, mounted, 1060u, fake);
 	check(was_asked("add hostup " NAS_KEY " netcfgd_nfs 900") && holds.held_count == 1u,
 	    "and is asked for again at the next look");
 	ncfg_observed_free(mounted);
@@ -257,11 +258,11 @@ static void the_addresses_are_published_when_they_change(void)
 
 	memset(&holds, 0, sizeof(holds));
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, one, 1000u, fake);
+	ncfg_main_holds_look(&holds, NULL, one, 1000u, fake);
 	asked_count = 0;
-	ncfg_main_holds_look(&holds, one, 1100u, fake);
+	ncfg_main_holds_look(&holds, NULL, one, 1100u, fake);
 	check(asked_like("set setting") == 0u, "unchanged addresses are not written again");
-	ncfg_main_holds_look(&holds, two, 1200u, fake);
+	ncfg_main_holds_look(&holds, NULL, two, 1200u, fake);
 	check(was_asked("set setting host netcfgd/addresses 10.1.0.5 fd00::5"),
 	    "a new one is, whole");
 	ncfg_observed_free(one);
@@ -309,6 +310,52 @@ static void a_list_of_holds_names_its_machines(void)
 	    "an answer that is not a list is left as it came");
 }
 
+/* 10.1042: `in_use { nfs = false }` holds nothing up, and lets go of what it
+ * held. */
+static void nfs_not_counted_holds_nothing(void)
+{
+	static const char text[] =
+	    "{\"schema_version\":{\"major\":1,\"minor\":1},\"generated_by\":\"holds_test\","
+	    "\"globals\":{\"in_use\":{\"nfs\":false}},\"devices\":[],\"interfaces\":[],"
+	    "\"networks\":[]}";
+	char              message[256] = "";
+	ncfg_document_t  *off = ncfg_document_read(text, strlen(text), message, sizeof(message));
+	ncfg_observed_t  *mounted = machine(",\"in_use\":[\"nfs mount from 10.1.0.1\"]", "");
+	ncfg_main_holds_t holds;
+
+	memset(&holds, 0, sizeof(holds));
+	ncfg_main_holds_look(&holds, NULL, mounted, 1000u, fake);
+	check(holds.held_count == 1u, "with nfs counted, a mount holds its server");
+	asked_count = 0;
+	ncfg_main_holds_look(&holds, off, mounted, 1100u, fake);
+	check(off && holds.held_count == 0u && was_asked("remove hostup " NAS_KEY " netcfgd_nfs") &&
+	        asked_like("add hostup") == 0u,
+	    "  and with it not counted, the hold is let go and none is written");
+	ncfg_document_free(off);
+	ncfg_observed_free(mounted);
+}
+
+/* 10.1042: the estate's operators who changed this machine lately, where the
+ * estate reaches each, for the observation. */
+static void an_operator_is_said_where_the_estate_reaches_them(void)
+{
+	ncfg_main_ask_t ask;
+	char            text[512];
+	size_t          at;
+
+	memset(&ask, 0, sizeof(ask));
+	for (at = 0; at < 32u; at++) {
+		ask.operators[0].key[at] = 0x03;
+	}
+	ask.operators[0].at = 1000u;
+	ask.operator_count = 1u;
+	check(ncfg_main_operators_text(&ask, 1100u, text, sizeof(text), fake) &&
+	        strcmp(text, "10.0.0.15:48090 dl180g6-03\n") == 0,
+	    "an operator who changed this machine is said by where the estate reaches them");
+	check(ncfg_main_operators_text(&ask, 1700u, text, sizeof(text), fake) && text[0] == '\0',
+	    "  and ten minutes after their last change, not at all");
+}
+
 static void the_host_is_named_where_nobody_named_it(void)
 {
 	ncfg_main_name_t name;
@@ -347,6 +394,8 @@ int main(void)
 	the_addresses_are_published_when_they_change();
 	the_host_is_named_where_nobody_named_it();
 	a_list_of_holds_names_its_machines();
+	nfs_not_counted_holds_nothing();
+	an_operator_is_said_where_the_estate_reaches_them();
 	printf("holds_test: %d of %d checks failed\n", failures, checks);
 	return failures ? 1 : 0;
 }

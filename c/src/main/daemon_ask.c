@@ -436,6 +436,30 @@ static int answer(ncfg_main_ask_t *ask, const ncfg_proto_request_t *request,
 	    !remote_apply_allowed(&request->u.apply, key, err, err_size)) {
 		return 0;
 	}
+	/* **An operator changing this machine is using the link they reach it
+	 * by** (10.1042): noted here, once every request's refusals are past, and turned
+	 * into a link by the tick. Reads are not: the fleet view reads every
+	 * machine every round, and would guard every LAN link for ever. */
+	if (arrival == NCFG_ARRIVED_REMOTE && key && ncfg_tier_of(request->kind) != NCFG_TIER_VIEW) {
+		struct timespec now;
+		size_t          at;
+		size_t          oldest = 0;
+
+		(void)clock_gettime(CLOCK_MONOTONIC, &now);
+		for (at = 0; at < ask->operator_count; at++) {
+			if (memcmp(ask->operators[at].key, key, sizeof(ask->operators[at].key)) == 0) {
+				break;
+			}
+			if (ask->operators[at].at < ask->operators[oldest].at) {
+				oldest = at;
+			}
+		}
+		if (at == ask->operator_count) {
+			at = ask->operator_count < NCFG_MAIN_OPERATORS_MAX ? ask->operator_count++ : oldest;
+			memcpy(ask->operators[at].key, key, sizeof(ask->operators[at].key));
+		}
+		ask->operators[at].at = (uint64_t)now.tv_sec;
+	}
 	if (request->kind == NCFG_PROTO_REQ_HELLO) {
 		ncfg_tier_t told[NCFG_TIER_COUNT];
 		size_t      count = ncfg_authz_granted(&ask->roots, ask->control, ask->remote,

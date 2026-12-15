@@ -542,6 +542,28 @@
 #	}
 #}
 
+# WHAT KEEPS A LINK FROM BEING CUT. netcfgd does not take a link down, nor
+# take away its address, while something is using it -- the same refusal an
+# `interface { guard = "..." }` gives, waived for one apply by
+# `ncfg apply --allow-disruption LINK`. Three kinds, each on unless written
+# off; one left unwritten follows the default of the netcfgd that runs it:
+#
+#   - `nfs`: NFS clients connected to this machine, and shares it has mounted
+#     (by the mount's `addr=`). A mounted share also holds its server up
+#     through the estate's hostup, so it is not switched off under the mount.
+#   - `ssh`: a session to this machine's sshd, on the link it came over. It
+#     holds nothing up: the machine can still be shut down.
+#   - `estate`: an operator of the estate who changed this machine, on the
+#     link they reach it by, for ten minutes after their last change.
+#
+# `ncfg status` and the window's links tab say what uses each link.
+
+#global {
+#	in_use {
+#		ssh = false
+#	}
+#}
+
 # A FIREWALL for this host (decision 0294). Three chains -- `input`, `forward`
 # and `output` -- in netcfgd's own nftables table, so nothing anybody else
 # writes is touched. Each chain has a `policy` (`accept` or `drop`) and named

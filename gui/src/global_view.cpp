@@ -55,6 +55,23 @@ const char *const drift_drop_in = "50-drift";
 /* Locks (10.550) and what counts as connected (0243), likewise. */
 const char *const locked_drop_in = "50-locked";
 const char *const connectivity_drop_in = "50-connectivity";
+/* What keeps a link from being cut (10.1042), likewise. */
+const char *const in_use_drop_in = "50-in-use";
+
+/* One of `in_use`'s three choices: the default, which follows the build and
+ * says what that is today, then on and off, which survive a change of it. */
+QComboBox *in_use_choice(QWidget *parent, const QString &name, const QString &what,
+                         const QString &tip)
+{
+	auto *box = new QComboBox(parent);
+
+	box->setObjectName(name);
+	box->addItem(QStringLiteral("%1: default (kept)").arg(what), -1);
+	box->addItem(QStringLiteral("%1: kept").arg(what), 1);
+	box->addItem(QStringLiteral("%1: not kept").arg(what), 0);
+	box->setToolTip(tip);
+	return box;
+}
 
 /* The holder's condition for UPnP (10.664 item 5), the plan's own warning in
  * the words a person deciding needs. */
@@ -195,6 +212,30 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	connect(connectivity_button, &QPushButton::clicked, this,
 	    &ncfg_global_view::set_connectivity);
 
+	/* What keeps a link from being cut (10.1042): a change that would take
+	 * one down waits for `--allow-disruption`, as a guard's does. */
+	auto *in_use_row = new qtkit_flow_layout(nullptr, 0);
+	in_use_nfs = in_use_choice(this, QStringLiteral("global_in_use_nfs"),
+	    QStringLiteral("NFS links"),
+	    QStringLiteral("A link NFS clients use, or a mounted share comes over, is not cut; "
+	                   "a mounted share also holds its server up."));
+	in_use_ssh = in_use_choice(this, QStringLiteral("global_in_use_ssh"),
+	    QStringLiteral("ssh links"),
+	    QStringLiteral("The link an ssh session to this machine comes over is not cut. It "
+	                   "holds nothing up: the machine can still be shut down."));
+	in_use_estate = in_use_choice(this, QStringLiteral("global_in_use_estate"),
+	    QStringLiteral("operator links"),
+	    QStringLiteral("The link an operator of the estate reaches this machine by is not cut "
+	                   "for ten minutes after they last changed it."));
+	in_use_row->addWidget(in_use_nfs);
+	in_use_row->addWidget(in_use_ssh);
+	in_use_row->addWidget(in_use_estate);
+	auto *in_use_button = new QPushButton(QStringLiteral("set in use"), this);
+	in_use_button->setObjectName(QStringLiteral("global_set_in_use"));
+	in_use_row->addWidget(in_use_button);
+	layout->addLayout(in_use_row);
+	connect(in_use_button, &QPushButton::clicked, this, &ncfg_global_view::set_in_use);
+
 	auto *host_row = new qtkit_flow_layout(nullptr, 0);
 	/* Three answers, and only the third takes text. */
 	hostname_none = new QRadioButton(QStringLiteral("hostname left alone"), this);
@@ -294,6 +335,7 @@ void ncfg_global_view::refresh()
 	drift_ours = false;
 	locked_ours = false;
 	connectivity_ours = false;
+	in_use_ours = false;
 	if (connection->configs(&files, nullptr)) {
 		for (const ncfg_config_row &file : files) {
 			pinned = pinned || file.name == QLatin1String(country_drop_in);
@@ -305,6 +347,7 @@ void ncfg_global_view::refresh()
 			locked_ours = locked_ours || file.name == QLatin1String(locked_drop_in);
 			connectivity_ours = connectivity_ours ||
 			                    file.name == QLatin1String(connectivity_drop_in);
+			in_use_ours = in_use_ours || file.name == QLatin1String(in_use_drop_in);
 		}
 	}
 	/* `none` and `from_dhcp` are the policy's words; the field takes a name
@@ -340,6 +383,11 @@ void ncfg_global_view::refresh()
 	connectivity_ignore->setPlaceholderText(globals.connectivity_ignore.isEmpty()
 	        ? QStringLiteral("docker* veth* -- blank follows the built-in list")
 	        : globals.connectivity_ignore.join(QLatin1Char(' ')));
+	/* Each shows the choice the document makes, wherever it was written; no
+	 * choice is the default entry. */
+	in_use_nfs->setCurrentIndex(qMax(0, in_use_nfs->findData(globals.in_use_nfs)));
+	in_use_ssh->setCurrentIndex(qMax(0, in_use_ssh->findData(globals.in_use_ssh)));
+	in_use_estate->setCurrentIndex(qMax(0, in_use_estate->findData(globals.in_use_estate)));
 	upnp_on = !globals.upnp_uplink.isEmpty();
 	upnp_button->setText(upnp_on ? QStringLiteral("turn UPnP off")
 	                             : QStringLiteral("turn UPnP on"));
@@ -791,3 +839,49 @@ void ncfg_global_view::set_connectivity()
 	refresh();
 }
 
+void ncfg_global_view::set_in_use()
+{
+	const QList<QPair<QComboBox *, const char *>> keys {
+		{ in_use_nfs, "nfs" }, { in_use_ssh, "ssh" }, { in_use_estate, "estate" }
+	};
+	QStringList body;
+	QString     error;
+
+	/* Each key only where chosen: the rest follows the build. */
+	for (const auto &key : keys) {
+		const int chosen = key.first->currentData().toInt();
+
+		if (chosen >= 0) {
+			body << QStringLiteral("\t\t%1 = %2")
+			            .arg(QString::fromLatin1(key.second),
+			                chosen ? QStringLiteral("true") : QStringLiteral("false"));
+		}
+	}
+	if (body.isEmpty()) {
+		if (!in_use_ours) {
+			emit reported(QStringLiteral("what keeps a link is not chosen from here; another "
+			                             "file chooses it, or it already follows the default"));
+			return;
+		}
+		if (!connection->config_delete(QString::fromLatin1(in_use_drop_in), &error)) {
+			emit reported(error);
+			return;
+		}
+		emit reported(QStringLiteral("removed %1: what keeps a link follows the default.")
+		        .arg(QString::fromLatin1(in_use_drop_in)));
+		emit changed();
+		refresh();
+		return;
+	}
+	const QString text = QStringLiteral("global {\n\tin_use {\n%1\n\t}\n}\n")
+	                         .arg(body.join(QLatin1Char('\n')));
+	if (!connection->config_put(QString::fromLatin1(in_use_drop_in), text, true, &error)) {
+		note->setText(error);
+		emit reported(error);
+		return;
+	}
+	emit reported(QStringLiteral("wrote %1. netcfgd puts it in effect itself.")
+	        .arg(QString::fromLatin1(in_use_drop_in)));
+	emit changed();
+	refresh();
+}

@@ -662,6 +662,11 @@ struct ncfg_globals {
 	QStringList locked;
 	QString     connectivity_requires;
 	QStringList connectivity_ignore;
+	/* What keeps a link from being cut (10.1042): -1 where no choice is
+	 * made and the default (on) stands, else 0 or 1. */
+	int in_use_nfs = -1;
+	int in_use_ssh = -1;
+	int in_use_estate = -1;
 };
 
 /*

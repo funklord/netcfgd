@@ -746,6 +746,32 @@ static void global_cases(void)
 	    "  and a block with no LAN interfaces");
 	refuses("global { hostname = \"a..b\" }\n", "is not a hostname",
 	    "an empty label is not a hostname");
+	/* What counts as using a link (10.1042): each a choice, an unwritten one
+	 * none, and an unknown key refused naming the three. */
+	document = compiles("global { in_use { ssh = false } }\n", "in_use compiles");
+	if (document) {
+		check(document->globals.in_use && document->globals.in_use->ssh.has &&
+		        !document->globals.in_use->ssh.value && !document->globals.in_use->nfs.has &&
+		        !ncfg_in_use_counts(document, "ssh") && ncfg_in_use_counts(document, "nfs") &&
+		        ncfg_in_use_counts(document, "estate"),
+		    "  ssh off is a choice, the others follow the default");
+		ncfg_document_free(document);
+	}
+	document = compiles("global { hostname = \"a\" }\n", "a document without in_use");
+	if (document) {
+		check(!document->globals.in_use && ncfg_in_use_counts(document, "nfs") &&
+		        ncfg_in_use_counts(document, "ssh") && ncfg_in_use_counts(document, "estate") &&
+		        !ncfg_in_use_counts(document, "smb"),
+		    "  counts every kind it knows, and none it does not");
+		ncfg_document_free(document);
+	}
+	document = compiles("global { in_use { } }\n", "an empty in_use compiles");
+	if (document) {
+		check(!document->globals.in_use, "  and is no block at all, having no choice in it");
+		ncfg_document_free(document);
+	}
+	refuses("global { in_use { smb = false } }\n", "is not an in_use key",
+	    "an in_use key it does not know is refused");
 
 	/* **The document default is `reconcile`, which is not C's zero value.**
 	 * Every symptom of the milestone was a configuration written, a correct
