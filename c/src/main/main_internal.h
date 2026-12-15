@@ -547,6 +547,11 @@ typedef struct {
  * in-process from the tick. */
 void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *observed,
     uint64_t now, size_t (*ask)(const char *line, char *said, size_t said_cap));
+/* The whole key of the one host of this estate whose key starts with
+ * `prefix`, as `list sibling` names them: 1 with it in `key`; 0 with why in
+ * `err` where none does or two do. */
+int ncfg_main_host_by_prefix(const char *prefix, char *key, size_t key_cap, char *err,
+    size_t err_cap, size_t (*ask)(const char *line, char *said, size_t said_cap));
 /* This machine's name in the estate, its hostname as fuzznet's `host/name`,
  * where nobody else has set one; what netcfgd wrote is kept as `netcfgd/name`.
  * At most every minute. */

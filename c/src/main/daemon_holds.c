@@ -478,3 +478,58 @@ void ncfg_main_name_look(ncfg_main_name_t *name, const ncfg_observed_t *observed
 	    "this host is %s in the estate (`host/name`%s), so it is held and switched by that name",
 	    want, has_held ? ", which netcfgd had written before" : "");
 }
+
+int ncfg_main_host_by_prefix(const char *prefix, char *key, size_t key_cap, char *err,
+    size_t err_cap, size_t (*ask)(const char *line, char *said, size_t said_cap))
+{
+	const size_t  length = strlen(prefix);
+	unsigned long from = 0;
+	unsigned      page;
+	char          found[72] = "";
+
+	for (page = 0; page < SIBLING_PAGES; page++) {
+		char          line[64];
+		char          said[8192];
+		unsigned long total = 0;
+		unsigned long first = 0;
+		unsigned long rows = 0;
+		size_t        n;
+		char         *row;
+		char         *save = NULL;
+
+		(void)snprintf(line, sizeof(line), "list sibling %lu", from);
+		n = ask(line, said, sizeof(said) - 1u);
+		said[n] = '\0';
+		if (sscanf(said, "ok %lu %lu", &total, &first) != 2) {
+			(void)snprintf(err, err_cap, "the estate's hosts could not be listed: %.*s",
+			    (int)strcspn(said, "\n"), n ? said : "no answer");
+			return 0;
+		}
+		for (row = strtok_r(said, " \n", &save); row; row = strtok_r(NULL, " \n", &save)) {
+			if (strcspn(row, ",") != 64u || row[64] != ',') {
+				continue; /* `ok`, TOTAL and FROM */
+			}
+			rows++;
+			if (strncmp(row, prefix, length) != 0) {
+				continue;
+			}
+			if (found[0] && strncmp(found, row, 64) != 0) {
+				(void)snprintf(err, err_cap, "`%s` starts both %.16s and %.16s: give more of "
+				    "the key", prefix, found, row);
+				return 0;
+			}
+			(void)snprintf(found, sizeof(found), "%.64s", row);
+		}
+		from = first + rows;
+		if (rows == 0u || from >= total) {
+			break;
+		}
+	}
+	if (!found[0]) {
+		(void)snprintf(err, err_cap, "no host of this estate has a key starting `%s`; "
+		    "`ncfg hosts` lists them", prefix);
+		return 0;
+	}
+	(void)snprintf(key, key_cap, "%s", found);
+	return 1;
+}

@@ -7111,7 +7111,12 @@ traffic, the cable-detection heuristic again. **The check in fuzznet**: it
 holds only generic features, and NFS is one service; the item sent to its
 inbox was withdrawn, and its other one stands -- fuzznet's switch-off should
 honour a login1 inhibitor blocking shutdown, which root's poweroff does not
-wait for by itself. Not built: ssh sessions guarding their link (the same
+wait for by itself. **Built in fuzznet b90b6abe** (its sec 1830, inbox
+20261215T0740Z): a blocking `shutdown` inhibitor stands like a hold at the
+moment of switching off, logged with who and why; a delay one does not count,
+no login1 holds nothing, and a bus silent for 2 s keeps the machine on. netcfgd
+has it when its fuzznet pin moves past that commit; nothing netcfgd builds
+uses the `fzn_root_ops_t` member or estate row field it added. Not built: ssh sessions guarding their link (the same
 reader would find them); a key turning any of this off, waiting for a
 machine that wants it.
 
@@ -7161,6 +7166,13 @@ it wrote as `netcfgd/name`: a name it wrote follows the hostname, a name a
 person set is left (`holds_test`, which fails with that guard taken out).
 Two programs of one machine would both name themselves so, and hostup takes
 the first; diskcfgd is installed nowhere yet.
+
+**0.88-002 on all three** the same day, on the holder's word: the ml350
+and -01 from 0.88-001, -03 from 0.85 (up already, held through hostup for the
+upgrade and let go after), each by emerge with `apt-get -s`'s plan, the NFS
+connection the same across each, `ncfg plan` nothing to do; each named itself,
+and `ncfg holds dl180g6-01` and `dl180g6-03` answer by name. debrepo carries
+0.88-002, the version they run.
 
 Measured: `in_use_test` (the NAS's and the ml350's own `/proc` texts: a
 client on the bridge and its two ports, an ssh session and the listener
@@ -8115,6 +8127,15 @@ set on that machine.
 logs `host KEY asks for KIND, for user NAME`, NAME being what the asking
 host says (fuzznet's `fzn_daemon_call_claimed_user`) -- a claim by an estate
 member, never proof, so it is logged and decides nothing (`node_fleet.sh`).
+
+**The start of a key, as `--at` takes it** (2026-12-15): fuzznet's hostup
+reads a target key's first 16 digits and refuses fewer, so `ncfg hold 3f73a764
+60` said "no such host" while the help offered "the start of its key". The
+procedure now makes a start of 4 to 15 digits whole among the hosts `list
+sibling` names, after the caller's grant is judged, and refuses one two hosts
+share rather than choosing -- a hold may wake a machine -- or one no host has
+(`node_answer_test`, which fails with the lookup taken out). As with `--at`, a
+word of hex digits alone is read as a key, not a name.
 
 Measured: `tests/hostup.sh` (a hold written, read, listed with whose and
 why, let go; turned on, and turned off under a hold answered `held 1`; the permit-at grant reaching fuzznet; a dummy link with

@@ -131,6 +131,19 @@ static size_t hostup_ask(const char *line, char *said, size_t said_cap)
 	return (size_t)snprintf(said, said_cap, "ok\n");
 }
 
+/* The same, with an estate of two hosts whose keys share their first five
+ * digits, as `list sibling` names them. */
+#define HOST_A "3f73a764505e39ff93d760fc202859fd486893de39eeff82a3eb5a822a6d7d6d"
+#define HOST_B "3f73b000000000000000000000000000000000000000000000000000000000b0"
+static size_t estate_ask(const char *line, char *said, size_t said_cap)
+{
+	if (strncmp(line, "list sibling", 12) == 0) {
+		return (size_t)snprintf(said, said_cap, "ok 2 0 " HOST_A ",10.0.0.15:48090,paired,3,"
+		    "dl180g6-03 " HOST_B ",10.0.0.16:48090,paired,9,other\n");
+	}
+	return hostup_ask(line, said, said_cap);
+}
+
 /*
  * fuzznet's holds for a local user (10.1022), judged by that user's grant
  * (0347): reading is `view`, holding this machine `laptop`, holding another
@@ -143,7 +156,7 @@ static void a_hold_is_judged_by_the_users_grant(void)
 	ncfg_peer_t        peer;
 	struct passwd     *me = getpwuid(getuid());
 	char               reply[512];
-	char               expected[128];
+	char               expected[192];
 	char               name[64];
 
 	if (getuid() == 0 || !me || !me->pw_name) {
@@ -212,6 +225,25 @@ static void a_hold_is_judged_by_the_users_grant(void)
 	    hostup_ask);
 	(void)snprintf(expected, sizeof(expected), "remove hostup nas %s_ncfg", name);
 	check(strcmp(hostup_asked, expected) == 0, "  and lets its own hold go");
+	(void)ncfg_main_node_hostup(&policy, &peer, "hold 3f73a7 60", 14u, reply, sizeof(reply),
+	    estate_ask);
+	(void)snprintf(expected, sizeof(expected), "add hostup %s %s_ncfg 60", HOST_A, name);
+	check(strcmp(hostup_asked, expected) == 0,
+	    "the start of a key is made whole among the estate's hosts");
+	hostup_asked[0] = '\0';
+	(void)ncfg_main_node_hostup(&policy, &peer, "hold 3f73 60", 12u, reply, sizeof(reply),
+	    estate_ask);
+	check(hostup_asked[0] == '\0' && strncmp(reply, "error ", 6) == 0 &&
+	        strstr(reply, "both") != NULL,
+	    "  and one two hosts share is refused, not chosen between");
+	(void)ncfg_main_node_hostup(&policy, &peer, "get beef12", 10u, reply, sizeof(reply),
+	    estate_ask);
+	check(strncmp(reply, "error ", 6) == 0 && strstr(reply, "no host") != NULL,
+	    "  and one no host has is refused");
+	(void)ncfg_main_node_hostup(&policy, &peer, "get 3f73a764505e39ff", 20u, reply,
+	    sizeof(reply), estate_ask);
+	check(strcmp(hostup_asked, "get hostup 3f73a764505e39ff") == 0,
+	    "  while sixteen digits go to fuzznet as they are");
 	(void)ncfg_main_node_hostup(&policy, &peer, "on nas", 6u, reply, sizeof(reply), hostup_ask);
 	check(strcmp(hostup_asked, "set hostup nas on") == 0,
 	    "granted laptop and the estate, a user turns another machine on");

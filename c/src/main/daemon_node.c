@@ -495,6 +495,28 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
 		    "holding, or turning on or off, another machine reaches the estate, and this user's grant does not: "
 		    "an administrator gives it with `ncfg control user NAME TIER estate`");
 	}
+	/* **The start of a key, as `--at` takes one** (4 digits up): fuzznet's
+	 * hostup reads a key's first 16 and refuses fewer, so a shorter start is
+	 * made whole here, among the estate's hosts, and one two hosts share is
+	 * refused rather than chosen between -- a hold may wake a machine. */
+	if (!self && strcmp(words[0], "list") != 0) {
+		const size_t typed = strlen(words[1]);
+
+		if (typed >= 4u && typed < 16u && strspn(words[1], "0123456789abcdef") == typed) {
+			char whole[72];
+			char why[NCFG_ERROR_MAX];
+
+			if (!ncfg_main_host_by_prefix(words[1], whole, sizeof(whole), why, sizeof(why),
+			        ask)) {
+				ncfg_log_emitf("node", NCFG_LOG_INFO, "hostup for `%s` refused: %s", words[1],
+				    why);
+				return say(reply, cap, "error", why);
+			}
+			ncfg_log_emitf("node", NCFG_LOG_DEBUG, "hostup's `%s` is the host %.16s", words[1],
+			    whole);
+			(void)snprintf(words[1], sizeof(words[1]), "%s", whole);
+		}
+	}
 	/* Whose hold it is, by name, so a list says who wants the machine: the
 	 * tag is `WHO_WHY`, and `WHO` the user's name in the tag's alphabet --
 	 * lower case, anything else a `-`. */
