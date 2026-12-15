@@ -137,6 +137,52 @@ QString ncfg_link_hardware_shown(const ncfg_link_row &link, QString *full)
 	    QLatin1Char(' '));
 }
 
+QString ncfg_link_in_use_shown(const ncfg_link_row &link, QString *full)
+{
+	if (link.in_use.isEmpty()) {
+		if (full) {
+			full->clear();
+		}
+		return QString();
+	}
+	/* Each line is `WHAT for|from ADDRESS`, or `and N more`: the cell counts
+	 * each WHAT, the tooltip keeps the lines. */
+	const QStringList uses = link.in_use.split(QStringLiteral("; "), Qt::SkipEmptyParts);
+	QStringList       kinds;
+	QList<int>        counts;
+	for (const QString &use : uses) {
+		int at = use.indexOf(QStringLiteral(" for "));
+		if (at < 0) {
+			at = use.indexOf(QStringLiteral(" from "));
+		}
+		if (at < 0) {
+			if (!counts.isEmpty() && use.startsWith(QStringLiteral("and "))) {
+				counts.last() += use.mid(4).section(QLatin1Char(' '), 0, 0).toInt();
+			}
+			continue;
+		}
+		const QString kind = use.left(at);
+		const int     known = kinds.indexOf(kind);
+		if (known < 0) {
+			kinds << kind;
+			counts << 1;
+		} else {
+			counts[known]++;
+		}
+	}
+	QStringList shown;
+	for (int i = 0; i < kinds.size(); i++) {
+		shown << (counts.at(i) > 1 ? QStringLiteral("%1 (%2)").arg(kinds.at(i)).arg(counts.at(i))
+		                           : kinds.at(i));
+	}
+	if (full) {
+		*full = uses.join(QLatin1Char('\n')) +
+		    QStringLiteral("\n\nnetcfgd will not disrupt this link while it is in use, unless an "
+		                   "apply names it with --allow-disruption.");
+	}
+	return shown.join(QStringLiteral(", "));
+}
+
 QString ncfg_link_addresses_shown(const ncfg_link_row &link)
 {
 	if (link.delegated.isEmpty()) {
@@ -611,6 +657,7 @@ bool ncfg_connection::links(QList<ncfg_link_row> *out, QString *error)
 		row.vendor = from_c(link.vendor);
 		row.model = from_c(link.model);
 		row.driver = from_c(link.driver);
+		row.in_use = from_c(link.in_use);
 		row.addresses = from_c(link.addresses);
 		row.delegated = from_c(link.delegated);
 		row.default_route = link.default_route != 0;

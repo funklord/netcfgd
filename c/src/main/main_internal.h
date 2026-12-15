@@ -513,6 +513,44 @@ typedef struct {
 } ncfg_main_logins_t;
 
 /*
+ * An NFS share in use holds its server up (project.md 10.1041,
+ * `daemon_holds.c`): a client holds the machine it mounts from, a server
+ * holds itself while a client is connected, each through fuzznet's hostup and
+ * renewed while wanted; and this machine's addresses are published as
+ * `netcfgd/addresses` for a client to find it by.
+ */
+#define NCFG_MAIN_HOLDS_MAX 8u
+#define NCFG_MAIN_HOLDS_ADDRESSES 512u
+typedef struct {
+	uint64_t looked;
+	char     addresses[NCFG_MAIN_HOLDS_ADDRESSES]; /* as last published */
+	int      serving;                              /* this machine's own hold */
+	uint64_t served;
+	struct {
+		char     key[72];
+		char     address[64];
+		uint64_t renewed;
+		uint64_t seen;
+	} held[NCFG_MAIN_HOLDS_MAX];
+	size_t held_count;
+	/* Which host publishes an address, "" for none, and when that was found. */
+	struct {
+		char     address[64];
+		char     key[72];
+		uint64_t at;
+	} known[NCFG_MAIN_HOLDS_MAX];
+	size_t known_count;
+} ncfg_main_holds_t;
+
+/* At most every minute, `now` any steady clock's; asks fuzznet through `ask`,
+ * in-process from the tick. */
+void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *observed,
+    uint64_t now, size_t (*ask)(const char *line, char *said, size_t said_cap));
+/* This machine's addresses an estate could reach it by, space-separated: 1
+ * where there is one. */
+int ncfg_main_holds_addresses(const ncfg_observed_t *observed, char *out, size_t cap);
+
+/*
  * Put off the stations of `desired`'s `login` access points whose person, or
  * whose certificate, may no longer log in (10.958). At most every few seconds,
  * `now` being any steady clock's; asks fuzznet in-process, so from the tick.

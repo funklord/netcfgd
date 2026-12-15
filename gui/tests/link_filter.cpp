@@ -136,6 +136,27 @@ int main(int argc, char **argv)
 	check(ncfg_configured_word(true, QStringLiteral("br0")) == QStringLiteral("yes"),
 	      "and one with a block of its own says yes");
 
+	/* 10.1041: what uses a link, counted per kind in the cell, every line
+	 * and the guard it means in the tooltip; empty for nothing. */
+	{
+		ncfg_link_row link;
+		QString       full;
+
+		check(ncfg_link_in_use_shown(link, &full).isEmpty() && full.isEmpty(),
+		    "a link nothing uses shows nothing");
+		link.in_use = QStringLiteral("nfs server for 10.1.0.5; nfs server for 10.1.0.3; "
+		                             "nfs mount from 10.1.0.1");
+		check(ncfg_link_in_use_shown(link, &full) ==
+		        QStringLiteral("nfs server (2), nfs mount"),
+		    "uses are counted per kind");
+		check(full.startsWith(QStringLiteral("nfs server for 10.1.0.5\nnfs server for 10.1.0.3\n")) &&
+		        full.contains(QStringLiteral("--allow-disruption")),
+		    "the tooltip keeps each line and says what it means");
+		link.in_use = QStringLiteral("nfs server for 10.1.0.5; and 3 more");
+		check(ncfg_link_in_use_shown(link) == QStringLiteral("nfs server (4)"),
+		    "the daemon's `and N more` is counted in");
+	}
+
 	if (failures == 0) {
 		fprintf(stderr, "link_filter: all checks passed\n");
 	} else {

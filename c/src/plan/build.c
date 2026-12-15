@@ -729,6 +729,37 @@ static void prepare(ncfg_builder_t *builder)
 		grown[builder->guard_count].reason = interface->guard->reason;
 		builder->guard_count++;
 	}
+	/*
+	 * **And a link in use now** (10.1041): NFS over it, read by the
+	 * observation each time it is asked. Guarded as a document's guard is,
+	 * after them so a reason the operator wrote is the one quoted, and waived
+	 * the same way, by `--allow-disruption` for one apply.
+	 */
+	for (i = 0; builder->observed && i < builder->observed->link_count; i++) {
+		const ncfg_observed_link_t *link = &builder->observed->links[i];
+		ncfg_plan_guard_t          *grown;
+		const char                 *reason;
+
+		if (!link->name || link->in_use_count == 0u) {
+			continue;
+		}
+		grown = realloc(builder->guards,
+		    (builder->guard_count + 1u) * sizeof(*builder->guards));
+		if (!grown) {
+			builder->plan->failed = 1;
+			return;
+		}
+		builder->guards = grown;
+		reason = ncfg_plan_internf(builder->plan, "in use: %s%s", link->in_use[0],
+		    link->in_use_count > 1u ? ", and more (`ncfg status`)" : "");
+		grown[builder->guard_count].interface = ncfg_plan_internf(builder->plan, "%s", link->name);
+		grown[builder->guard_count].reason = reason;
+		if (!reason || !grown[builder->guard_count].interface) {
+			builder->plan->failed = 1;
+			return;
+		}
+		builder->guard_count++;
+	}
 	for (i = 0; i < desired->device_count; i++) {
 		const ncfg_device_t *device = &desired->devices[i];
 

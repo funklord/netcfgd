@@ -902,6 +902,21 @@ void ncfg_observe_legacy_programs(const char *ipv4, const char *ipv6);
 int ncfg_observe_hardware(ncfg_observed_t *observed, const ncfg_observe_roots_t *roots,
     char *err, size_t err_size);
 
+/*
+ * What is using each link now (10.1041), into each link's `in_use`: NFS
+ * clients connected to this machine's port 2049, read from `roots->proc`'s
+ * `net/tcp` and `net/tcp6`, and NFS shares this machine has mounted, from
+ * its `self/mounts` where it shares process 1's network namespace. Read
+ * fresh each time. Empty `roots->proc` asks nothing. Fails only out of
+ * memory.
+ */
+int ncfg_observe_in_use(ncfg_observed_t *observed, const ncfg_observe_roots_t *roots,
+    char *err, size_t err_size);
+/* The same from the texts themselves, any of them NULL for none: for a
+ * test, and the whole of the decision. */
+int ncfg_observe_in_use_from(ncfg_observed_t *observed, const char *tcp, const char *tcp6,
+    const char *mounts, char *err, size_t err_size);
+
 /* One kernel rule of the firewall as the observation holds it, words for
  * enums: what the pass above does for each rule it reads, public so a test
  * can observe a transaction netcfgd built. 0 on out of memory, `out` then

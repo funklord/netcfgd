@@ -157,6 +157,9 @@ struct ncfg_link_row {
 	QString vendor;
 	QString model;
 	QString driver;
+	/* What is using it now (10.1041), the daemon's lines joined with "; ";
+	 * empty for nothing. */
+	QString in_use;
 	QString addresses;
 	/* The prefixes an upstream delegated over this link, comma-joined;
 	 * empty where none. */
@@ -213,6 +216,9 @@ QString ncfg_link_addresses_shown(const ncfg_link_row &link);
  * virtual link.
  */
 QString ncfg_link_hardware_shown(const ncfg_link_row &link, QString *full = nullptr);
+/* What uses a link, short for a cell ("nfs server (2)", "nfs mount"), with
+ * every line and what it means for an apply in `full`. Empty for nothing. */
+QString ncfg_link_in_use_shown(const ncfg_link_row &link, QString *full = nullptr);
 
 /*
  * One saved wireless network, as the document describes it.

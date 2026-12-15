@@ -1448,6 +1448,59 @@ static void a_guard_refuses_a_disruptive_action_at_plan_time(void)
 	release(plan, document, observed);
 }
 
+/* 10.1041: a link the observation says is in use is guarded as a document's
+ * guard is -- refused with what uses it, waived by naming it -- and a guard
+ * the operator wrote is the one quoted where both stand. */
+static void a_link_in_use_is_guarded_until_named(void)
+{
+	static const char *const consented[] = { "eth0" };
+	static const char *const in_use_link =
+	    "\"links\":[{\"name\":\"eth0\",\"index\":2,\"mtu\":1500,\"up\":true,"
+	    "\"carrier\":true,\"ownership\":\"unknown\","
+	    "\"in_use\":[\"nfs server for 10.0.0.5\",\"nfs mount from 10.0.0.7\"]}],"
+	    "\"addresses\":[{\"interface\":\"eth0\",\"address\":\"10.0.0.99/24\","
+	    "\"proto\":110,\"ownership\":\"ours\",\"origin\":\"static\"}]";
+	ncfg_plan_options_t options;
+	ncfg_document_t    *document;
+	ncfg_observed_t    *observed;
+	ncfg_plan_t        *plan;
+
+	plan = plan_of("{}",
+	    "\"devices\":[{\"name\":\"eth0\",\"kind\":{\"kind\":\"physical\"}}],"
+	    "\"interfaces\":[{\"name\":\"eth0\","
+	    "\"addressing\":[{\"source\":\"static\",\"address\":\"10.0.0.1/24\"}]}]",
+	    in_use_link, NULL, &document, &observed);
+	check(plan && !has_name(plan, "addr.del") && plan->refusal_count == 1u &&
+	    strcmp(plan->refusals[0].guard,
+	        "in use: nfs server for 10.0.0.5, and more (`ncfg status`)") == 0 &&
+	    strcmp(plan->refusals[0].override_with, "ncfg apply --allow-disruption eth0") == 0,
+	    "a link in use is not disrupted, and the refusal says what uses it");
+	check(plan && has_name(plan, "addr.add"), "while adding to it still happens");
+	release(plan, document, observed);
+
+	memset(&options, 0, sizeof(options));
+	options.allow_disruption = consented;
+	options.allow_disruption_count = 1u;
+	plan = plan_of("{}",
+	    "\"devices\":[{\"name\":\"eth0\",\"kind\":{\"kind\":\"physical\"}}],"
+	    "\"interfaces\":[{\"name\":\"eth0\","
+	    "\"addressing\":[{\"source\":\"static\",\"address\":\"10.0.0.1/24\"}]}]",
+	    in_use_link, &options, &document, &observed);
+	check(plan && has_name(plan, "addr.del") && plan->refusal_count == 0u,
+	    "and naming it in --allow-disruption lets the change through");
+	release(plan, document, observed);
+
+	plan = plan_of("{}",
+	    "\"devices\":[{\"name\":\"eth0\",\"kind\":{\"kind\":\"physical\"}}],"
+	    "\"interfaces\":[{\"name\":\"eth0\","
+	    "\"addressing\":[{\"source\":\"static\",\"address\":\"10.0.0.1/24\"}],"
+	    "\"guard\":{\"reason\":\"nfs root\"}}]",
+	    in_use_link, NULL, &document, &observed);
+	check(plan && plan->refusal_count == 1u && strcmp(plan->refusals[0].guard, "nfs root") == 0,
+	    "a guard the operator wrote is the reason given where both stand");
+	release(plan, document, observed);
+}
+
 /* Consent is per interface, and it unblocks exactly that one. */
 static void consent_unblocks_the_named_interface_and_no_other(void)
 {
@@ -2625,6 +2678,7 @@ int main(void)
 
 	nothing_foreign_is_ever_removed();
 	a_guard_refuses_a_disruptive_action_at_plan_time();
+	a_link_in_use_is_guarded_until_named();
 	consent_unblocks_the_named_interface_and_no_other();
 
 	a_cycle_takes_the_link_down_and_brings_it_back();

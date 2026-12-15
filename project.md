@@ -7038,6 +7038,97 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1041 A link NFS runs over is not cut, and a share holds its server up {#nfs-in-use}
+
+Status:  settled 2026-12-15
+Decides: nfs-in-use
+
+The holder, 2026-12-15, after fuzznet's hostup was found to switch a machine
+off with only its own holds counted: "the nfs server was the main point" --
+netcfgd should keep an NFS server's links, and the client's, from being cut,
+and the server from being switched off, while the share is in use. And "all
+of this needs to be in the gui too".
+
+**What uses a link is read when the question is asked, never stored**: each
+observed link carries `in_use`, one line per use, read afresh by every
+observation (`observe/in_use.c`). Nothing is set when a client comes and
+taken away when it goes, so a daemon that dies leaves nothing behind.
+
+* **The server: the socket table.** The estate mounts NFSv3 (`vers=3` on the
+  ml350), and a v3 server keeps no list of its clients: `rmtab`/`showmount
+  -a` on -01 listed a mount over eth0 long gone and missed the live one over
+  `br-storage`, and `/proc/fs/nfsd/clients` is NFSv4's alone, empty there.
+  An established TCP connection to local port 2049 is a client using the
+  share now -- `nfs server for 10.1.0.5` -- on the link holding the local
+  address. Not measured: the Linux client closes an idle v3 connection after
+  a few minutes, so on the server this means "used lately", which is when
+  cutting a link hurts.
+* **The client: its mount table.** An `nfs`/`nfs4` line's `addr=` (not
+  `mountaddr=`) is the server -- `nfs mount from 10.1.0.1` -- on the link the
+  main table routes it by, longest prefix then metric. Exact, for as long as
+  the share is mounted. **Counted only in process 1's network namespace**: a
+  daemon in a namespace of its own, as every live test here runs, still
+  sees the host's mount table and would guard its own links for the host's
+  mounts; an unreadable `/proc/1/ns/net` (an unprivileged namespace) is no.
+* **A use reaches the links it rides on**: a bridge's ports and a bond's
+  members, the links an apply would take down to cut it. At most eight lines
+  a link, the last counting the rest (`and 4 more`).
+
+**The planner guards a link in use** exactly as it guards `interface { guard
+= ... }` (decision 0010): a disruptive action on it is refused, the refusal
+saying `in use: nfs server for 10.1.0.5`, and `--allow-disruption LINK`
+waives it for one apply. A guard the operator wrote is quoted first where
+both stand. Additive work still happens. An automatic reconcile has no
+waiver, so it never cuts one; the refusal is in its plan.
+
+**The holds** (`main/daemon_holds.c`, from the fuzznet tick, every minute),
+through the hostup the users already hold with (10.1022):
+
+* **A client holds the machine it mounts from** (`netcfgd_nfs`) for as long
+  as the share is mounted -- a stored hold, so a server that is off is woken
+  for it. The server is found by address: every netcfgd publishes its
+  machine's addresses, loopback and link-local left out, as the host
+  setting `netcfgd/addresses`, and a client reads it of each host `list
+  sibling` names, remembering the answer ten minutes. A server no host
+  publishes is no machine of the estate, said once, and not held.
+* **A server holds itself** (`self`, `netcfgd_nfs-server`) while a client is
+  connected, for a client outside the estate.
+* **Renewed, never only taken away**: written for 900 s and again every
+  300 s while wanted, so a daemon that dies leaves nothing past one hold;
+  let go at once when no longer wanted. A hold fuzznet refused is asked for
+  again at the next look.
+
+**Shown everywhere it is read**: `ncfg status` prints `in use: ...` under the
+link; the client library's `ncfg_link_t` has `in_use`; the links tab has an
+`in use` column beside `state` -- `nfs server (2), nfs mount` -- with every
+line and what it means for an apply in its tooltip; the holds are in the
+fleet view's hold list like anybody's.
+
+Rejected, with the holder: **a session or an open connection in general
+holding the machine up** -- "an sshd might want to set a lock on an
+interface too, but it should still be able to shut down"; and counting
+traffic, the cable-detection heuristic again. **The check in fuzznet**: it
+holds only generic features, and NFS is one service; the item sent to its
+inbox was withdrawn, and its other one stands -- fuzznet's switch-off should
+honour a login1 inhibitor blocking shutdown, which root's poweroff does not
+wait for by itself. Not built: ssh sessions guarding their link (the same
+reader would find them); a key turning any of this off, waiting for a
+machine that wants it.
+
+Measured: `in_use_test` (the NAS's and the ml350's own `/proc` texts: a
+client on the bridge and its two ports, an ssh session and the listener
+using nothing, IPv6, `mountaddr=` not taken, an nfs4 share on the default
+route's link, eleven clients counted, the namespace rule both ways);
+`plan_test` (refused with what uses it, waived by naming it, the operator's
+guard quoted first -- fails with the observed guards taken out);
+`holds_test` (a fake fuzznet: published, found, held, not rewritten within
+five minutes, renewed after, let go when unmounted; a server holding itself
+and letting go; one outside the estate not held nor looked for again; a
+refused hold asked again -- fails with the renewal guard broken); the GUI's
+`link_filter` (the cell and its tooltip). On the ml350 itself, `ncfg status`
+as root shows `in use: nfs mount from 10.1.0.1` under `br-storage`, `eth2`
+and `eth3`.
+
 ## 10.1040 Three shipped profiles for a laptop's cable and wifi {#cable-and-wifi}
 
 Status:  settled 2026-12-15

@@ -193,6 +193,10 @@ typedef struct {
 	char *vendor;
 	char *model;
 	char *driver;
+	/* What is using it now (10.1041): `nfs server for 10.1.0.5; nfs mount
+	 * from 10.1.0.1`, "" for nothing. netcfgd will not disrupt a link in use
+	 * unless an apply names it with `--allow-disruption`. */
+	char *in_use;
 	char *addresses; /* comma-separated, already ordered by the daemon */
 	int   mtu;
 	int   up;

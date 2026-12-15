@@ -59,7 +59,11 @@ ncfg_links_view::ncfg_links_view(ncfg_connection *connection, QWidget *parent)
 	         * document says about the row -- and before the observed columns
 	         * for the same reason. */
 	        << QStringLiteral("set")
-	        << QStringLiteral("state") << QStringLiteral("device")
+	        << QStringLiteral("state")
+	        /* What uses the link now (10.1041): NFS served or mounted over
+	         * it, which netcfgd will not cut. Beside `state`, being part of
+	         * the same answer -- what the link is doing. */
+	        << QStringLiteral("in use") << QStringLiteral("device")
 	        << QStringLiteral("addresses") << QStringLiteral("mtu")
 	        << QStringLiteral("mac")
 	        /* Who made the card and what it is (10.1035, the holder's
@@ -225,6 +229,7 @@ void ncfg_links_view::redraw()
 	const QString wanted = filter->currentText();
 	QList<QStringList> rows;
 	QStringList        tips; /* the hardware cell's whole names, row by row */
+	QStringList        uses; /* the in-use cell's whole lines, row by row */
 	int hidden = 0;
 
 	/* Drawn from the union where the daemon reports one, and from the
@@ -267,6 +272,9 @@ void ncfg_links_view::redraw()
 			} else {
 				cells << (seen ? ncfg_link_state_shown(*seen) : QString());
 			}
+			QString used;
+			cells << (seen ? ncfg_link_in_use_shown(*seen, &used) : QString());
+			uses << used;
 			/* Which hardware is carrying it, for a network. Blank for an
 			 * interface, which carries itself and would only repeat column
 			 * one. */
@@ -300,6 +308,9 @@ void ncfg_links_view::redraw()
 			 * report, and this window does not work them out for itself. */
 			cells << QString();
 			cells << ncfg_link_state_shown(link);
+			QString used;
+			cells << ncfg_link_in_use_shown(link, &used);
+			uses << used;
 			/* No inventory, so no carrier is known. The kernel's own view has
 			 * the network on the radio's row, which is the shape this column
 			 * replaced -- leaving it blank says less than it could, and says
@@ -316,7 +327,10 @@ void ncfg_links_view::redraw()
 	}
 	table->show_rows(rows);
 	for (int row = 0; row < tips.size(); row++) {
-		table->set_cell_tip(row, 10, tips.at(row));
+		table->set_cell_tip(row, 11, tips.at(row));
+	}
+	for (int row = 0; row < uses.size(); row++) {
+		table->set_cell_tip(row, 6, uses.at(row));
 	}
 
 	/* The hidden count, said rather than left to be noticed. A filtered list

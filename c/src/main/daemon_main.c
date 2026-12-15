@@ -1098,6 +1098,8 @@ typedef struct {
 	ncfg_main_store_watch_t   store_watch;
 	ncfg_main_address_watch_t address_watch;
 	ncfg_main_logins_t        logins;
+	/* The holds an NFS share in use writes (10.1041). */
+	ncfg_main_holds_t         holds;
 	const ncfg_main_desk_t   *desk;
 	/* A stop a round taken for a request heard, for the next tick to hand on. */
 	int                       stopping;
@@ -1805,6 +1807,10 @@ static int node_tick(void *context)
 		if (driven->desk && driven->desk->state) {
 			ncfg_main_logins_look(&driven->logins, driven->run_dir, driven->desk->state->desired,
 			    (uint64_t)now.tv_sec);
+		}
+		if (driven->run->loop && driven->run->loop->state) {
+			ncfg_main_holds_look(&driven->holds, driven->run->loop->state->observed,
+			    (uint64_t)now.tv_sec, ncfg_node_local);
 		}
 		/* What is wrong here, for the estate (10.1024): every ten seconds,
 		 * as fuzznet's own checks look. */

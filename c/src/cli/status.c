@@ -1048,6 +1048,11 @@ void ncfg_cli_print_status(const ncfg_observed_t *observed)
 		for (one = 0; one < link->mesh_peer_count; one++) {
 			ncfg_out_writef("    mesh peer %s\n", link->mesh_peers[one]);
 		}
+		/* What uses it now (10.1041), which netcfgd will not cut unless an
+		 * apply names it with --allow-disruption. */
+		for (one = 0; one < link->in_use_count; one++) {
+			ncfg_out_writef("    in use: %s\n", link->in_use[one]);
+		}
 		print_link_settings(link, observed);
 		print_report(observed, link->name);
 		for (one = 0; one < observed->route_count; one++) {

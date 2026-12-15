@@ -778,6 +778,7 @@ void ncfg_links_free(ncfg_links_t *links)
 		free(links->items[i].vendor);
 		free(links->items[i].model);
 		free(links->items[i].driver);
+		free(links->items[i].in_use);
 		free(links->items[i].duplex);
 		free(links->items[i].addresses);
 		free(links->items[i].default_via);
@@ -911,6 +912,40 @@ static char *join_delegated(const ncfg_json_doc_t *doc, uint32_t delegations, co
 			length += prefix_length;
 			joined[length] = '\0';
 		}
+	}
+	return joined;
+}
+
+/* A link's `in_use` lines (10.1041), joined with "; "; "" for none. */
+static char *join_in_use(const ncfg_json_doc_t *doc, uint32_t uses)
+{
+	char  *joined = dup_text("", 0);
+	size_t length = 0;
+
+	if (!joined) {
+		return NULL;
+	}
+	uint32_t count = ncfg_json_count(doc, uses);
+	for (uint32_t i = 0; i < count; i++) {
+		size_t      use_length = 0;
+		const char *use = ncfg_json_string(doc, ncfg_json_at(doc, uses, i), &use_length);
+
+		if (!use || !use_length) {
+			continue;
+		}
+		char *grown = realloc(joined, length + (length ? 2u : 0u) + use_length + 1u);
+		if (!grown) {
+			free(joined);
+			return NULL;
+		}
+		joined = grown;
+		if (length) {
+			memcpy(joined + length, "; ", 2u);
+			length += 2u;
+		}
+		memcpy(joined + length, use, use_length);
+		length += use_length;
+		joined[length] = '\0';
 	}
 	return joined;
 }
@@ -1208,6 +1243,7 @@ static int convert_links(const ncfg_json_doc_t *doc, ncfg_links_t *out, char *er
 		item->vendor = member_text(doc, link, "vendor");
 		item->model = member_text(doc, link, "model");
 		item->driver = member_text(doc, link, "driver");
+		item->in_use = join_in_use(doc, ncfg_json_member(doc, link, "in_use"));
 		item->mtu = (int)ncfg_json_int(doc, ncfg_json_member(doc, link, "mtu"), 0);
 		item->up = ncfg_json_bool(doc, ncfg_json_member(doc, link, "up"), 0);
 		item->carrier = ncfg_json_bool(doc, ncfg_json_member(doc, link, "carrier"), 0);

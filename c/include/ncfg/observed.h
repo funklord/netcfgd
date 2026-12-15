@@ -667,6 +667,11 @@ typedef struct {
 	char   *vendor;
 	char   *model;
 	char   *driver;
+	/* What is using it now (10.1041): one line each -- `nfs server for ADDRESS`,
+	 * `nfs mount from ADDRESS` -- on the link carrying the use and the links it
+	 * rides on. The planner guards a link with any. Omitted when empty. */
+	char  **in_use;
+	size_t  in_use_count;
 	char   *master; /* bridge or bond this link is enslaved to */
 	/* The device this virtual link rides on. A VLAN's and a macvlan's parent,
 	 * a tunnel's and a VXLAN's underlay: one field, because the document has
