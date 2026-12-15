@@ -7117,7 +7117,10 @@ moment of switching off, logged with who and why; a delay one does not count,
 no login1 holds nothing, and a bus silent for 2 s keeps the machine on. netcfgd
 has it when its fuzznet pin moves past that commit; nothing netcfgd builds
 uses the `fzn_root_ops_t` member or estate row field it added. Not built: ssh sessions guarding their link (the same
-reader would find them); a key turning any of this off, waiting for a
+reader would find them) -- **open, the holder's** (asked 2026-12-15): on a
+server with a live ssh session, nearly always, a change cutting eth0 would
+then need `--allow-disruption`, beside the confirm window that already reverts
+one that cuts its caller off; a key turning any of this off, waiting for a
 machine that wants it.
 
 **Onto the machines, 2026-12-15**, on the holder's word ("take over -01 too,
