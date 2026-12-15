@@ -52,22 +52,25 @@ n=0
 until [ -S "$R/run/fuzznet.sock" ] || [ $n -gt 20 ]; do sleep 0.5; n=$((n + 1)); done
 
 timeout 5 "$C" holds self --run-dir "$R/run" > "$R/idle" 2>&1
-[ $? -eq 0 ] && grep -q '^ok idle' "$R/idle"
+[ $? -eq 0 ] && grep -q '^self: nothing holds it' "$R/idle"
 check $? "an unheld machine reads idle ($(head -c 40 "$R/idle"))"
 
 timeout 5 "$C" hold self 5 backup --run-dir "$R/run" > "$R/hold" 2>&1
 check $? "\`ncfg hold self 5 backup\` writes a hold ($(head -c 40 "$R/hold"))"
 timeout 5 "$C" holds self --run-dir "$R/run" > "$R/held" 2>&1
-[ $? -eq 0 ] && grep -q '^ok held' "$R/held"
+[ $? -eq 0 ] && grep -q '^self: held until .*by 1 hold;' "$R/held"
 check $? "  and the machine reads held"
-timeout 5 "$C" holds --run-dir "$R/run" > "$R/list" 2>&1
-[ $? -eq 0 ] && grep -q '_backup,' "$R/list" && grep -q ',300,' "$R/list"
-check $? "  and the list names whose and why, for 300 s"
+timeout 5 "$C" holds --json --run-dir "$R/run" > "$R/list" 2>&1
+[ $? -eq 0 ] && grep -q '"tag":"[a-z0-9-]*_backup"' "$R/list" && grep -q '"for":300' "$R/list"
+check $? "  and the list names whose and why, for 300 s, as JSON"
+timeout 5 "$C" holds --run-dir "$R/run" > "$R/said" 2>&1
+[ $? -eq 0 ] && grep -q ' held by [0-9a-f]* as [a-z0-9-]*_backup until ' "$R/said"
+check $? "  and says it, one hold a line"
 
 timeout 5 "$C" release self backup --run-dir "$R/run" > "$R/release" 2>&1
 check $? "\`ncfg release self backup\` lets it go"
 timeout 5 "$C" holds self --run-dir "$R/run" > "$R/after" 2>&1
-grep -q '^ok idle' "$R/after"
+grep -q '^self: nothing holds it' "$R/after"
 check $? "  and the machine reads idle again"
 
 # fuzznet's switch (its sec 1827): on keeps a machine on, no hold; off hands it

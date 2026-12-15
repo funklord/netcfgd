@@ -8137,6 +8137,20 @@ share rather than choosing -- a hold may wake a machine -- or one no host has
 (`node_answer_test`, which fails with the lookup taken out). As with `--at`, a
 word of hex digits alone is read as a key, not a name.
 
+**`ncfg holds` says it as a person reads it** (2026-12-15): it printed
+fuzznet's own line, `ok 0 2 0 3d83...,30a4...,netcfgd_nfs,1797313832,...`. Now
+`dl180g6-01: held until 09:06, by 2 holds; heard 21 s ago`, and with no
+machine one hold a line -- whose machine, by whom, as what tag, until when, a
+start to come and a repeat said -- paged through `list hostup` until it stops
+moving (`hostup_text_test`). The list names machines by key: the user's side
+reads no other host's `host/name`. An answer it does not know is printed as
+it came. **`ncfg holds --json`** gives the same holds as fields --
+`{"holds":[{"machine","holder","tag","from","for","every","until"}]}` --
+and the fleet view reads that, not the sentences and no longer fuzznet's line
+(`fleet_tab`, whose fake `ncfg` refuses to answer without `--json`, fails if
+the window asks for the old form; `tests/hostup.sh` holds both against a real
+node).
+
 Measured: `tests/hostup.sh` (a hold written, read, listed with whose and
 why, let go; turned on, and turned off under a hold answered `held 1`; the permit-at grant reaching fuzznet; a dummy link with
 `wol = "g"` published as `host/wake`); `node_answer_test` (the

@@ -1647,6 +1647,85 @@ static int command_nodes(const ncfg_cli_options_t *options, const char **positio
  *     ncfg turn-on HOST                wake it, and keep it on until turned off
  *     ncfg turn-off HOST               off now unless held; holds rule it again
  */
+/* Every hold in the estate, a page of fuzznet's `list hostup` at a time, as
+ * `ncfg_cli_hostup_list_text` says them. Bounded: a page that does not move
+ * FROM forward ends it. */
+static int holds_listed(const ncfg_cli_options_t *options)
+{
+	char               run_dir[NCFG_CLI_TEXT_MAX];
+	unsigned long      from = 0;
+	unsigned           pages;
+	int                any = 0;
+	ncfg_buf_t         json;
+	ncfg_json_writer_t writer;
+
+	(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
+	/* `--json` is for a program -- the window's fleet view reads it -- so it
+	 * says the same holds as fields, not sentences. */
+	if (options->json) {
+		ncfg_buf_init(&json, 0);
+		ncfg_json_write_init(&writer, &json);
+		ncfg_json_write_object_begin(&writer);
+		ncfg_json_write_key(&writer, "holds");
+		ncfg_json_write_array_begin(&writer);
+	}
+	for (pages = 0; pages < 64u; pages++) {
+		char          args[40];
+		char          answer[4096];
+		char          shown[8192];
+		char          err[NCFG_ERROR_MAX];
+		unsigned long next = 0;
+
+		(void)snprintf(args, sizeof(args), "list %lu", from);
+		err[0] = '\0';
+		if (!ncfg_fuzznet_root_hostup(run_dir, args, answer, sizeof(answer), err, sizeof(err)) ||
+		    strncmp(answer, "ok", 2) != 0) {
+			if (options->json) {
+				ncfg_buf_free(&json);
+			}
+			return fail(err[0] ? err : answer);
+		}
+		if (options->json) {
+			if (!ncfg_cli_hostup_list_json(answer, &writer, &next)) {
+				ncfg_buf_free(&json);
+				return fail(answer);
+			}
+			if (next <= from) {
+				break;
+			}
+			from = next;
+			continue;
+		}
+		if (!ncfg_cli_hostup_list_text(answer, time(NULL), shown, sizeof(shown), &next)) {
+			ncfg_out_writef("%s%s", answer,
+			    answer[0] && answer[strlen(answer) - 1u] == '\n' ? "" : "\n");
+			return NCFG_CLI_EXIT_OK;
+		}
+		any |= shown[0] != '\0';
+		ncfg_out_writef("%s", shown);
+		if (next <= from) {
+			break;
+		}
+		from = next;
+	}
+	if (options->json) {
+		int written;
+
+		ncfg_json_write_array_end(&writer);
+		ncfg_json_write_object_end(&writer);
+		written = ncfg_json_write_done(&writer);
+		if (written) {
+			ncfg_out_writef("%.*s\n", (int)json.length, json.data);
+		}
+		ncfg_buf_free(&json);
+		return written ? NCFG_CLI_EXIT_OK : fail("the holds would not write as JSON");
+	}
+	if (!any) {
+		ncfg_out_writef("nothing holds any machine of this estate\n");
+	}
+	return NCFG_CLI_EXIT_OK;
+}
+
 static int command_hostup(const ncfg_cli_options_t *options, const char *command,
     const char **positional, size_t count)
 {
@@ -1683,7 +1762,7 @@ static int command_hostup(const ncfg_cli_options_t *options, const char *command
 	} else if (count == 1u) {
 		(void)snprintf(args, sizeof(args), "get %.64s", positional[0]);
 	} else if (count == 0u) {
-		(void)snprintf(args, sizeof(args), "list 0");
+		return holds_listed(options);
 	} else {
 		return fail("`ncfg holds [HOST]`");
 	}
@@ -1694,6 +1773,14 @@ static int command_hostup(const ncfg_cli_options_t *options, const char *command
 	}
 	if (strncmp(answer, "ok", 2) != 0) {
 		return fail(answer);
+	}
+	if (count == 1u && strcmp(command, "holds") == 0) {
+		char shown[512];
+
+		if (ncfg_cli_hostup_get_text(positional[0], answer, time(NULL), shown, sizeof(shown))) {
+			ncfg_out_writef("%s", shown);
+			return NCFG_CLI_EXIT_OK;
+		}
 	}
 	ncfg_out_writef("%s%s", answer, answer[0] && answer[strlen(answer) - 1u] == '\n' ? "" : "\n");
 	return NCFG_CLI_EXIT_OK;

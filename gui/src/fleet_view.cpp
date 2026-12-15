@@ -376,19 +376,19 @@ QHash<QString, QString> ncfg_fleet_view::read_holds(const QByteArray &out, qint6
 {
 	QHash<QString, QStringList> tags;
 	QHash<QString, QString>     said;
-	const QList<QByteArray>     words = out.simplified().split(' ');
+	/* `ncfg holds --json`: the holds as fields, one object each. */
+	const QJsonArray holds = QJsonDocument::fromJson(out).object().value(
+	    QStringLiteral("holds")).toArray();
 
-	if (words.size() < 4 || words[0] != "ok") {
-		return said;
-	}
-	for (int at = 4; at < words.size(); at++) {
-		const QList<QByteArray> field = words[at].split(',');
-		bool                    read = false;
-		const qint64            until = field.size() == 7 ? field[6].toLongLong(&read) : 0;
+	for (const QJsonValue &one : holds) {
+		const QJsonObject hold    = one.toObject();
+		const QString     machine = hold.value(QStringLiteral("machine")).toString();
+		const qint64      from    = hold.value(QStringLiteral("from")).toInteger();
+		const qint64      until   = hold.value(QStringLiteral("until")).toInteger();
 
 		/* Standing now: one waiting for its window, or past it, holds nothing. */
-		if (read && field[0].size() == 16 && until > now) {
-			tags[QString::fromLatin1(field[0])] << QString::fromUtf8(field[2]);
+		if (machine.size() == 16 && from <= now && until > now) {
+			tags[machine] << hold.value(QStringLiteral("tag")).toString();
 		}
 	}
 	for (auto it = tags.constBegin(); it != tags.constEnd(); ++it) {
@@ -437,7 +437,7 @@ static QHash<QString, QString> read_holds_now(const QByteArray &out)
  * counted among them: a round is over when every node has answered. */
 void ncfg_fleet_view::ask_holds()
 {
-	ask_column(QStringLiteral("holds"), &held, &holds_asked, read_holds_now);
+	ask_column(QStringLiteral("holds --json"), &held, &holds_asked, read_holds_now);
 	ask_column(QStringLiteral("alarms"), &alarmed, &alarms_asked, read_alarms);
 }
 
@@ -473,7 +473,7 @@ void ncfg_fleet_view::ask_column(const QString &verb, QHash<QString, QString> *i
 			*asked = false;
 		}
 	});
-	process->start(QStringLiteral("ncfg"), QStringList { verb });
+	process->start(QStringLiteral("ncfg"), verb.split(QLatin1Char(' ')));
 	limit->start();
 #else
 	(void)verb;

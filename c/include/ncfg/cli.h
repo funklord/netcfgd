@@ -72,6 +72,7 @@
 #include "ncfg/apply.h"
 #include "ncfg/document.h"
 #include "ncfg/explain.h"
+#include "ncfg/json_write.h"
 #include "ncfg/observed.h"
 #include "ncfg/plan.h"
 #include "ncfg/proto.h"
@@ -79,6 +80,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <time.h>
 
 /* ------------------------------------------------------------------------ *
  * What the program leaves with
@@ -360,6 +362,17 @@ void ncfg_cli_print_version(void);
  * rather than about any one interface.
  */
 void ncfg_cli_print_status(const ncfg_observed_t *observed);
+/* fuzznet's hostup answers as a person reads them (10.1022): `get`'s line for
+ * the machine `who`, and a page of `list`'s rows, one hold a line, with `next`
+ * the FROM of the page after, 0 for none. 0 where the answer is not one. */
+int ncfg_cli_hostup_get_text(const char *who, const char *answer, time_t now, char *out,
+    size_t cap);
+int ncfg_cli_hostup_list_text(const char *answer, time_t now, char *out, size_t cap,
+    unsigned long *next);
+/* The same rows as JSON objects -- machine, holder, tag, and from, for, every
+ * and until in seconds -- into an array `writer` has open. */
+int ncfg_cli_hostup_list_json(const char *answer, ncfg_json_writer_t *writer,
+    unsigned long *next);
 
 /*
  * The daemon's fuzznet node, from what it published at `<run_dir>/node`
