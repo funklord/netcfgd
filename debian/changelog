@@ -1,3 +1,11 @@
+netcfgd (0.88-001) unstable; urgency=medium
+
+  * Only addresses on links that are up with carrier are published for an
+    NFS client to find its server by: a down docker0's 172.17.0.1 is on
+    every machine that runs docker.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 06:21:19 +0100
+
 netcfgd (0.88) unstable; urgency=medium
 
   * A link NFS runs over is not cut: the observation says what uses each
