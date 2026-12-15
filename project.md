@@ -7038,6 +7038,34 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1043 fuzznet 2995b95e: visits, guarded first {#fuzznet-2995b95e}
+
+Status:  settled 2026-12-15
+Decides: fuzznet-2995b95e
+
+The holder, 2026-12-15: "move the fuzznet pin and install 0.88-005 on all
+three", once the visitor guard (10.1022) was in. The pin moves 57 commits,
+1b8f5a48 to 2995b95e: visits (fuzznet sec 1835) and the connect view (1834),
+lost and stolen marks (1831), the switch-off asking login1 (1830), the
+machine's id derived from the estate and `/etc/machine-id` (d0de1654), and a
+run of tables allocated at first use. netcfgd needed no change to build:
+`fzn_daemon_visitor`, declared weak in `node/node.c`, is defined now (`nm`:
+`T`), so the guard is live; `make c-test`, `client-test`, `packaging`,
+`linkage` and `bss` pass unchanged. Size moved +70,656 to 3,952,920, inside
+the budget's tolerance. `rss-node` moved past its limit: 6,328-6,492 KB that
+morning, 6,520-6,668 at the pin (RssAnon 1,968 to 2,020-2,040), so its
+budget is 6,968 by the Makefile's rule, the peak and a band wider than the
+spread; signalled to fuzznet.
+
+Installed the same day, before the pin moved: **0.88-003 and 0.88-004 on all
+three**, each by the rule that a build is tested on one less important host
+first and goes out through debrepo (global guidelines, 2026-12-15): -03 by
+emerge from the file, held up through hostup and let go after; then -01, the
+NFS connection the same before and after; then debrepo, and the ml350 by
+`emerge --sync` and `emerge -u`. On 0.88-004, -03's eth0 showed `ssh from
+10.0.0.3`, and after a `reload` from the ml350, `estate operator ml350g6-01
+from 10.0.0.3` (10.1042).
+
 ## 10.1042 An ssh session and an operator of the estate keep their link, each a choice {#in-use-kinds}
 
 Status:  settled 2026-12-15

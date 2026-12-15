@@ -2170,7 +2170,11 @@ rss:
 # configuration changes added 140 KB, all in the first fifty. 7752 + 290, the spread 264.
 # 2026-12-11, later: fuzznet 457c2adf holds no memory for tables with nobody in them
 # (its sec 1770): eight runs read 5960-6104, RssAnon 1740 to 1864, below November. 6104 + 300.
-RSS_NODE_LIMIT_KB ?= 6404
+# 2026-12-15: fuzznet 1b8f5a48 -> 2995b95e (57 commits: visits, the connect view, lost and
+# stolen marks, the inhibitor check). Before it the same day: 6328-6492, RssAnon 1968; at it,
+# eight runs read 6520-6668, RssAnon 2020 to 2040 -- about 170 KB at the peak, 60 of it
+# anonymous, signalled to fuzznet. 6668 + 300, the spread 148.
+RSS_NODE_LIMIT_KB ?= 6968
 rss-node:
 	@$(MAKE) --no-print-directory rss RSS_NAME=rss-node RSS_DAEMON_OPTIONS= \
 		RSS_SOCKET=fuzznet.sock RSS_LIMIT_KB=$(RSS_NODE_LIMIT_KB)
