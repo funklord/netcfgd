@@ -8151,7 +8151,9 @@ each row with `,MACHINE,HOLDER` -- each host's `host/name`, `-` where none or
 one that could end a field -- and a reader of fuzznet's seven fields still
 reads its seven: `dl180g6-01  held by ml350g6-01 as netcfgd_nfs until 09:06`,
 and `machine_name`, `holder_name` in the JSON (`holds_test`, which fails with
-the naming taken out). An answer it does not know is printed as
+the naming taken out). `list sibling` leaves out the host asking, so a list
+read on -03 named every machine but -03; its own key and name come from `get
+identity` and its own `host/name` beside it. An answer it does not know is printed as
 it came. **`ncfg holds --json`** gives the same holds as fields --
 `{"holds":[{"machine","holder","tag","from","for","every","until"}]}` --
 and the fleet view reads that, not the sentences and no longer fuzznet's line

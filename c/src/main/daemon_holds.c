@@ -578,7 +578,29 @@ size_t ncfg_main_hostup_named(char *reply, size_t cap, size_t length,
 	if (sscanf(reply, "ok %lu %lu %d", &from, &shown, &more) != 3) {
 		return length;
 	}
-	/* Every host's whole key, to read its name by; one listing a call. */
+	/* **This host too**: `list sibling` names the others, so a list read on
+	 * -03 named every machine but -03. Its key from `get identity`, `ok HOST
+	 * ROOT`, its name from its own `host/name`. */
+	{
+		char me[256];
+		char answer[512];
+		char value[256];
+
+		n = ask("get identity", me, sizeof(me) - 1u);
+		me[n] = '\0';
+		if (strncmp(me, "ok ", 3) == 0 && strspn(me + 3, "0123456789abcdef") >= 64u) {
+			(void)snprintf(known[0].id, sizeof(known[0].id), "%.16s", me + 3);
+			n = ask("get setting host host/name", answer, sizeof(answer) - 1u);
+			answer[n] = '\0';
+			if (setting_value(answer, value, sizeof(value)) && name_word(value)) {
+				(void)snprintf(known[0].name, sizeof(known[0].name), "%.63s", value);
+			} else {
+				(void)snprintf(known[0].name, sizeof(known[0].name), "-");
+			}
+			known_count = 1;
+		}
+	}
+	/* Every other host's whole key, to read its name by; one listing a call. */
 	n = ask("list sibling 0", listed, sizeof(listed) - 1u);
 	listed[n] = '\0';
 	for (line = strtok_r(listed, " \n", &save); line && known_count < 32u;
