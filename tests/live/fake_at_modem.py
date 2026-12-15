@@ -59,6 +59,12 @@ parser.add_argument(
 parser.add_argument("--dns", default="10.255.0.10,10.255.0.42")
 parser.add_argument("--never-attach", action="store_true")
 parser.add_argument("--iccid", default="8944000000000000000")
+# A modem that hears and says nothing: the helper must say so rather than
+# carry on as though it had been answered.
+parser.add_argument("--deaf", action="store_true")
+# An Ericsson F5521gw says `*EMRDY: 1` unasked (funklapthai, 2026-12-15): sent
+# before each answer, it must not be taken for one.
+parser.add_argument("--ready-noise", action="store_true")
 args = parser.parse_args()
 
 primary, secondary = pty.openpty()
@@ -90,8 +96,12 @@ while True:
 	if not line:
 		continue
 
+	if args.deaf:
+		continue
 	if state["echo"]:
 		answer(line + "\r")
+	if args.ready_noise:
+		answer("\r\n*EMRDY: 1\r\n")
 
 	if line == "ATE0":
 		state["echo"] = False

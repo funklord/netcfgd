@@ -26,9 +26,10 @@
 #
 #   vid:pid  key=value key=value ...
 #
-#   data=       ecm | mbim | qmi | rndis  -- the data path the firmware offers
+#   data=       ecm | ncm | mbim | qmi | rndis  -- the data path the firmware offers
 #   helper=     at | mbim                 -- which helper can drive it
-#   at=         N                         -- ttyUSB index that answers AT and
+#   at=         N                         -- tty index (ttyUSB, or ttyACM on a
+#                                            cdc_acm module) that answers AT and
 #                                            that a modem manager does not hold
 #
 # **Why `at=` is usually not the first port that answers.** A module presents
@@ -145,3 +146,14 @@
 # a profile in this state reads as "every APN is wrong" and means none of them
 # was the problem. `AT+CEER` is what the AT helper prints on a failed attach
 # for this reason.
+
+# Ericsson F5521gw, in a ThinkPad X220's WWAN slot (funklapthai). Measured
+# 2026-12-15 with no SIM: `wwan0` is `cdc_ncm`, beside `/dev/cdc-wdm0` and
+# `cdc-wdm1`, and three `cdc_acm` ports, `ttyACM0` to `2`; `ttyACM0` and `1`
+# answer AT (`ATI`: F5521gw), no modem manager running. **It answers every open
+# of a port with `*EMRDY: 1` and drops the command in flight when DTR falls**,
+# which is why the AT helper holds its port open. 3G (HSPA) and 2G only, and 3G
+# is off in Sweden; with no SIM it refuses even a scan (`AT+COPS=?`), so its
+# antenna, its SIM slot, autoconnect and what starts NCM data (Ericsson's
+# `AT*ENAP`) are not measured.
+0bdb:1911  data=ncm helper=at at=1 note=F5521gw,3G-only,EMRDY-on-open,no-SIM-when-read

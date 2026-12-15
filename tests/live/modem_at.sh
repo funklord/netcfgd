@@ -377,6 +377,22 @@ contains "and says what that may cost" "$out" "route almost nothing"
 unset NCFG_RUN_DIR
 stop_modem
 
+# 10. **A modem that answers nothing is said to**, since every caller goes on
+#     with `|| true`: without the line, `status` exited 0 having learnt
+#     nothing, which is what the F5521gw got before the port was held open.
+start_modem --deaf
+out=$(sh "$helper" status -p "$port" -t 1 2>&1 || true)
+contains "a modem that answers nothing is said to" "$out" "no answer to \`AT+CGREG?\`"
+stop_modem
+
+# 11. And a module's unsolicited `*EMRDY: 1` before an answer is not taken
+#     for it: the answer still arrives and is read.
+start_modem --ready-noise
+out=$(sh "$helper" status -p "$port" 2>&1 || true)
+contains "an unsolicited line before the answer leaves the answer read" "$out" "+CGREG: 0,1"
+lacks "  and nothing goes unanswered" "$out" "no answer"
+stop_modem
+
 echo
 if [ "$failures" -eq 0 ]; then
 	echo "modem_at.sh: all checks passed"

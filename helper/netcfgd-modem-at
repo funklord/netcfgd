@@ -274,8 +274,19 @@ fi
 # command arrives before its answer and every parser below has to skip a line
 # it did not ask for. `ATE0` turns the *modem's* echo off and is sent first for
 # the same reason, because a tty setting cannot control what the far end sends.
-stty -F "$port" 115200 raw -echo -echoe -echok -crtscts min 0 time 1 2>/dev/null ||
+#
+# **`-hupcl`, and the port held open on descriptor 3 from here to the end.**
+# Each open of a modem's tty raises DTR and each close drops it, and a module
+# can take both as a call: an Ericsson F5521gw (funklapthai, 2026-12-15)
+# answers every open with `*EMRDY: 1` and drops the command in flight when DTR
+# falls. This helper opened the port afresh for every write and every read,
+# so on that module no command was ever answered: every `at` ran out its
+# deadline printing `*EMRDY: 1`, and `status` exited 0 having learnt nothing.
+# A pty, which the test's fake modem is, has no DTR, so the suite never saw it.
+stty -F "$port" 115200 raw -echo -echoe -echok -crtscts -hupcl min 0 time 1 2>/dev/null ||
 	{ echo "netcfgd-modem-at: cannot configure $port" >&2; exit 1; }
+exec 3<>"$port" ||
+	{ echo "netcfgd-modem-at: cannot open $port" >&2; exit 1; }
 
 # Send one command and print everything up to the final result code.
 #
@@ -284,18 +295,21 @@ stty -F "$port" 115200 raw -echo -echoe -echok -crtscts min 0 time 1 2>/dev/null
 # of lines would hang on exactly that. `+CFUN=1,1` also takes seconds to answer
 # and a fixed short read would call a working modem broken.
 at() {
-	printf '%s\r' "$1" > "$port"
+	printf '%s\r' "$1" >&3
 	deadline=$(( $(date +%s) + timeout ))
 	while [ "$(date +%s)" -lt "$deadline" ]; do
-		# `head -c` rather than `read`: a modem sends CR-terminated lines and
+		# `dd` rather than `read`: a modem sends CR-terminated lines and
 		# `read` waits for LF, which some firmwares send and some do not.
-		chunk=$(dd if="$port" bs=1 count=256 2>/dev/null | tr -d '\r' || true)
+		chunk=$(dd bs=1 count=256 <&3 2>/dev/null | tr -d '\r' || true)
 		[ -n "$chunk" ] || continue
 		printf '%s\n' "$chunk"
 		case $chunk in
 		*OK*|*ERROR*) return 0 ;;
 		esac
 	done
+	# Said, because every caller goes on with `|| true`: a modem that answers
+	# nothing would otherwise look like one that answered nothing useful.
+	echo "netcfgd-modem-at: no answer to \`$1\` on $port within ${timeout} s" >&2
 	return 1
 }
 

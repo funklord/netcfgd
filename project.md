@@ -7038,6 +7038,37 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1044 The AT helper meets a second real module, and held its port open {#modem-at-dtr}
+
+Status:  settled 2026-12-15
+Decides: modem-at-dtr
+
+The holder, 2026-12-15, of funklapthai's WWAN card: "You can test your modem
+probing on this one". It is an Ericsson F5521gw (`0bdb:1911`): `wwan0` on
+`cdc_ncm`, `cdc-wdm0` and `1`, `ttyACM0` to `2`; 3G and 2G only, 3G being off
+in Sweden; no SIM in it (`+CME ERROR: SIM not inserted`, `*ESIMSR: 0`), and
+with none it refuses even a scan, so its antenna and SIM slot need a look
+inside, which the holder will take.
+
+**`netcfgd-modem-at` could not talk to it at all.** Its two read-only modes,
+`status` and `iccid`, ran every command out to its deadline -- 25 s and 15 s
+-- printing `*EMRDY: 1` and nothing else, and exited 0. The helper opened the
+tty afresh for every write and every read; each open raises DTR, which this
+module answers with `*EMRDY: 1`, and each close drops it, which drops the
+command in flight. A probe holding one descriptor got every answer. So the
+helper now sets `-hupcl` and holds the port open on descriptor 3 from start
+to end, and says on stderr when a command gets no answer at all -- every
+caller goes on with `|| true`, so a dead modem read as a quiet one. On the
+F5521gw, `status` answers in 1 s: `+CGREG: 0,0`, `+CGATT: 0`, no context, no
+grant; `iccid` an ERROR, there being no card. **The suite could not have seen
+it**: its fake modem is a pty, and a pty has no DTR. It gains `--deaf` (the
+helper must say a modem answered nothing; fails with the line taken out) and
+`--ready-noise` (`*EMRDY: 1` before each answer is not taken for one).
+`attach` and `monitor`, which write a context and start the bearer, were not
+run: with no SIM there is nothing to attach to, and what starts this module's
+NCM data (Ericsson's `AT*ENAP`) is unmeasured. The quirks table has its row,
+`data=ncm` and `ttyACM` added to its format.
+
 ## 10.1043 fuzznet 2995b95e: visits, guarded first {#fuzznet-2995b95e}
 
 Status:  settled 2026-12-15
