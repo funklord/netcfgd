@@ -405,3 +405,76 @@ void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *obser
 	}
 }
 
+/*
+ * This machine's name in the estate (project.md 10.1041): fuzznet finds a host
+ * by name -- `ncfg hold dl180g6-03 60`, `ncfg holds dl180g6-01` -- only through
+ * its `host/name` setting, which nothing set on these machines, so every name
+ * was "no such host". A hold by name must work on a machine that is off, which
+ * asking each host its status cannot, so the name is the stored setting.
+ *
+ * **The setting is a person's to choose**, so it is written only where nobody
+ * has, and what netcfgd wrote is kept beside it as `netcfgd/name`: a name it
+ * wrote follows the hostname, a name somebody else set is left as it is.
+ */
+void ncfg_main_name_look(ncfg_main_name_t *name, const ncfg_observed_t *observed, uint64_t now,
+    size_t (*ask)(const char *line, char *said, size_t said_cap))
+{
+	char   want[64];
+	char   said[512];
+	char   held[256] = "";
+	char   ours[256] = "";
+	char   line[160];
+	size_t n;
+	int    has_held;
+
+	if (!observed || !observed->hostname || !observed->hostname[0] || !ask ||
+	    (name->looked && now - name->looked < LOOK_SECONDS)) {
+		return;
+	}
+	name->looked = now ? now : 1u;
+	(void)snprintf(want, sizeof(want), "%.*s", (int)strcspn(observed->hostname, ". \t\n"),
+	    observed->hostname);
+	if (!want[0] || strcmp(want, name->said) == 0) {
+		return;
+	}
+	n = ask("get setting host host/name", said, sizeof(said) - 1u);
+	said[n] = '\0';
+	if (strncmp(said, "ok", 2) != 0) {
+		ncfg_log_emitf("holds", NCFG_LOG_DEBUG, "could not read this host's `host/name`: %.*s",
+		    (int)strcspn(said, "\n"), n ? said : "no answer");
+		return;
+	}
+	has_held = setting_value(said, held, sizeof(held));
+	n = ask("get setting host netcfgd/name", said, sizeof(said) - 1u);
+	said[n] = '\0';
+	(void)setting_value(said, ours, sizeof(ours));
+	if (has_held && strcmp(held, want) == 0) {
+		(void)snprintf(name->said, sizeof(name->said), "%s", want);
+		return;
+	}
+	if (has_held && strcmp(held, ours) != 0) {
+		ncfg_log_emitf("holds", NCFG_LOG_INFO,
+		    "this host's `host/name` is %s, set by somebody else, and is left as it is; "
+		    "the estate finds it by that name, not %s", held, want);
+		(void)snprintf(name->said, sizeof(name->said), "%s", want);
+		return;
+	}
+	(void)snprintf(line, sizeof(line), "set setting host netcfgd/name %s", want);
+	n = ask(line, said, sizeof(said) - 1u);
+	said[n] = '\0';
+	if (strncmp(said, "ok", 2) == 0) {
+		(void)snprintf(line, sizeof(line), "set setting host host/name %s", want);
+		n = ask(line, said, sizeof(said) - 1u);
+		said[n] = '\0';
+	}
+	if (strncmp(said, "ok", 2) != 0) {
+		ncfg_log_emitf("holds", NCFG_LOG_WARNING,
+		    "could not name this host %s in the estate: %.*s", want,
+		    (int)strcspn(said, "\n"), n ? said : "no answer");
+		return;
+	}
+	(void)snprintf(name->said, sizeof(name->said), "%s", want);
+	ncfg_log_emitf("holds", NCFG_LOG_INFO,
+	    "this host is %s in the estate (`host/name`%s), so it is held and switched by that name",
+	    want, has_held ? ", which netcfgd had written before" : "");
+}

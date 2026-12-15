@@ -1100,6 +1100,8 @@ typedef struct {
 	ncfg_main_logins_t        logins;
 	/* The holds an NFS share in use writes (10.1041). */
 	ncfg_main_holds_t         holds;
+	/* This machine's name in the estate (10.1041). */
+	ncfg_main_name_t          name;
 	const ncfg_main_desk_t   *desk;
 	/* A stop a round taken for a request heard, for the next tick to hand on. */
 	int                       stopping;
@@ -1810,6 +1812,8 @@ static int node_tick(void *context)
 		}
 		if (driven->run->loop && driven->run->loop->state) {
 			ncfg_main_holds_look(&driven->holds, driven->run->loop->state->observed,
+			    (uint64_t)now.tv_sec, ncfg_node_local);
+			ncfg_main_name_look(&driven->name, driven->run->loop->state->observed,
 			    (uint64_t)now.tv_sec, ncfg_node_local);
 		}
 		/* What is wrong here, for the estate (10.1024): every ten seconds,

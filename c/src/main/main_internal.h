@@ -547,6 +547,15 @@ typedef struct {
  * in-process from the tick. */
 void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_observed_t *observed,
     uint64_t now, size_t (*ask)(const char *line, char *said, size_t said_cap));
+/* This machine's name in the estate, its hostname as fuzznet's `host/name`,
+ * where nobody else has set one; what netcfgd wrote is kept as `netcfgd/name`.
+ * At most every minute. */
+typedef struct {
+	uint64_t looked;
+	char     said[64]; /* the name that stands, once it does */
+} ncfg_main_name_t;
+void ncfg_main_name_look(ncfg_main_name_t *name, const ncfg_observed_t *observed, uint64_t now,
+    size_t (*ask)(const char *line, char *said, size_t said_cap));
 /* This machine's addresses an estate could reach it by, space-separated: 1
  * where there is one. */
 int ncfg_main_holds_addresses(const ncfg_observed_t *observed, char *out, size_t cap);

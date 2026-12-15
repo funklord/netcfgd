@@ -31,12 +31,42 @@ static char asked[64][200];
 static size_t asked_count;
 static int    refuse_holds;
 
+/* This host's own settings, as the fake keeps them: `host/name` and
+ * `netcfgd/name`, "" for absent. */
+static char host_name[64];
+static char netcfgd_name[64];
+
+static size_t own_setting(const char *line, char *said, size_t cap)
+{
+	char *field = NULL;
+
+	if (strncmp(line, "get setting host host/name", 26) == 0) {
+		field = host_name;
+	} else if (strncmp(line, "get setting host netcfgd/name", 29) == 0) {
+		field = netcfgd_name;
+	} else if (strncmp(line, "set setting host host/name ", 27) == 0) {
+		(void)snprintf(host_name, sizeof(host_name), "%s", line + 27);
+		return (size_t)snprintf(said, cap, "ok\n");
+	} else if (strncmp(line, "set setting host netcfgd/name ", 30) == 0) {
+		(void)snprintf(netcfgd_name, sizeof(netcfgd_name), "%s", line + 30);
+		return (size_t)snprintf(said, cap, "ok\n");
+	} else {
+		return 0;
+	}
+	return field[0] ? (size_t)snprintf(said, cap, "ok host %s\n", field)
+	                : (size_t)snprintf(said, cap, "ok absent\n");
+}
+
 static size_t fake(const char *line, char *said, size_t cap)
 {
 	const char *answer = "ok";
+	size_t      own;
 
 	if (asked_count < sizeof(asked) / sizeof(asked[0])) {
 		(void)snprintf(asked[asked_count++], sizeof(asked[0]), "%s", line);
+	}
+	if ((own = own_setting(line, said, cap)) != 0) {
+		return own;
 	}
 	if (strncmp(line, "list sibling", 12) == 0) {
 		answer = "ok 2 0 " BACKUP_KEY ",10.0.0.15:48090,paired,3,dl180g6-03 " NAS_KEY
@@ -230,6 +260,50 @@ static void the_addresses_are_published_when_they_change(void)
 	ncfg_observed_free(two);
 }
 
+static ncfg_observed_t *named(const char *hostname)
+{
+	char             text[512];
+	char             message[256] = "";
+	ncfg_observed_t *observed;
+
+	(void)snprintf(text, sizeof(text), "{\"hostname\":\"%s\",\"links\":[],\"addresses\":[]}",
+	    hostname);
+	observed = ncfg_observed_read(text, strlen(text), message, sizeof(message));
+	if (!observed) {
+		printf("  fixture observation did not read: %s\n", message);
+	}
+	return observed;
+}
+
+static void the_host_is_named_where_nobody_named_it(void)
+{
+	ncfg_main_name_t name;
+	ncfg_observed_t *nas = named("dl180g6-01.example");
+	ncfg_observed_t *renamed = named("nas");
+
+	memset(&name, 0, sizeof(name));
+	host_name[0] = netcfgd_name[0] = '\0';
+	ncfg_main_name_look(&name, nas, 1000u, fake);
+	check(strcmp(host_name, "dl180g6-01") == 0 && strcmp(netcfgd_name, "dl180g6-01") == 0,
+	    "an unnamed host is named its hostname, the domain left off");
+	asked_count = 0;
+	ncfg_main_name_look(&name, nas, 1100u, fake);
+	check(asked_count == 0u, "and once named, nothing is asked again");
+
+	memset(&name, 0, sizeof(name));
+	ncfg_main_name_look(&name, renamed, 2000u, fake);
+	check(strcmp(host_name, "nas") == 0, "a name netcfgd wrote follows the hostname");
+
+	memset(&name, 0, sizeof(name));
+	(void)snprintf(host_name, sizeof(host_name), "my%%20NAS");
+	ncfg_main_name_look(&name, nas, 3000u, fake);
+	check(strcmp(host_name, "my%20NAS") == 0 && strcmp(netcfgd_name, "nas") == 0,
+	    "a name somebody else set is left as it is");
+	ncfg_observed_free(nas);
+	ncfg_observed_free(renamed);
+	host_name[0] = netcfgd_name[0] = '\0';
+}
+
 int main(void)
 {
 	a_client_holds_its_server_while_mounted();
@@ -237,6 +311,7 @@ int main(void)
 	a_server_outside_the_estate_is_not_held();
 	a_refused_hold_is_tried_again();
 	the_addresses_are_published_when_they_change();
+	the_host_is_named_where_nobody_named_it();
 	printf("holds_test: %d of %d checks failed\n", failures, checks);
 	return failures ? 1 : 0;
 }

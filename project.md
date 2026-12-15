@@ -7140,6 +7140,28 @@ counted once since. **-01 is not yet in the estate**, so the ml350 cannot
 find it by its published addresses and does not hold it: joining needs its
 firewall opened to fuzznet's UDP 48090, which is the holder's to say.
 
+**-01 joined the estate** the same day, on the holder's word ("open 48090 on
+-01 and join it"): UDP 48090 from 10.0.0.0/16 in its legacy iptables, live and
+in `rules.v4` after the debrepo lines (the old file kept as
+`rules.v4.before-48090`; live table and file compared first, the same rules),
+`ncfg pair open`, then `ncfg pair join` with the ml350's code. `ncfg pair`
+waits for a joiner, so a code read from its output before the join is a wait
+on itself: draw it in the background and read it from a file. Within ten
+minutes -- the time "no host publishes it" is believed -- the ml350 found -01
+by its published 10.1.0.1 and held it, and -01 held itself for its client.
+
+**A host's name, for hostup** (`ncfg_main_name_look`). `ncfg holds dl180g6-01`
+said "no such host" for every machine, the ml350 itself included, while
+`status --at dl180g6-01` worked: `--at` asks each host its status and matches
+the hostname, and hostup's names are fuzznet's, matched against each host's
+`host/name` setting, which nothing set. Asking each host cannot work for a
+hold, which is for a machine that is off, so each netcfgd now writes its
+hostname, the domain left off, as `host/name` where nobody has, keeping what
+it wrote as `netcfgd/name`: a name it wrote follows the hostname, a name a
+person set is left (`holds_test`, which fails with that guard taken out).
+Two programs of one machine would both name themselves so, and hostup takes
+the first; diskcfgd is installed nowhere yet.
+
 Measured: `in_use_test` (the NAS's and the ml350's own `/proc` texts: a
 client on the bridge and its two ports, an ssh session and the listener
 using nothing, IPv6, `mountaddr=` not taken, an nfs4 share on the default
