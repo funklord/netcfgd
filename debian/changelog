@@ -1,3 +1,16 @@
+netcfgd (0.88-006) unstable; urgency=medium
+
+  * fuzznet eb50d230: visitors from outside the estate, off unless
+    `remote { visitors }` says how far one goes; a visitor may read the
+    status and be reached by the start of a key.
+  * The window hears a machine join the estate, and Refresh refreshes.
+  * The AT modem helper holds its port open (a module that hangs up on
+    DTR answers), and unlocks a SIM by its PIN, spent with care.
+  * `ncfg hosts` says so when it has nothing to list.
+  * `make c-nolog` builds with every log entry compiled out.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 20:18:35 +0100
+
 netcfgd (0.88-005) unstable; urgency=medium
 
   * fuzznet 2995b95e: visits and the connect view, lost and stolen marks,
