@@ -59,6 +59,21 @@ static int global_address(const char *text)
 	    !(bytes[0] == 169u && bytes[1] == 254u);
 }
 
+/* Whether `name` is up with a carrier. An address on a link that is down
+ * reaches nothing -- and a down `docker0` has 172.17.0.1, which every machine
+ * running docker has, so publishing it would name the wrong server. */
+static int carried(const ncfg_observed_t *observed, const char *name)
+{
+	size_t at;
+
+	for (at = 0; name && at < observed->link_count; at++) {
+		if (observed->links[at].name && strcmp(observed->links[at].name, name) == 0) {
+			return observed->links[at].up && observed->links[at].carrier;
+		}
+	}
+	return 0;
+}
+
 int ncfg_main_holds_addresses(const ncfg_observed_t *observed, char *out, size_t cap)
 {
 	size_t at;
@@ -70,7 +85,7 @@ int ncfg_main_holds_addresses(const ncfg_observed_t *observed, char *out, size_t
 		size_t      length;
 		char        plain[64];
 
-		if (!text || !global_address(text)) {
+		if (!text || !global_address(text) || !carried(observed, observed->addresses[at].interface)) {
 			continue;
 		}
 		(void)snprintf(plain, sizeof(plain), "%.*s", (int)strcspn(text, "/"), text);

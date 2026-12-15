@@ -84,10 +84,13 @@ static ncfg_observed_t *machine(const char *in_use, const char *more_addresses)
 
 	(void)snprintf(text, sizeof(text),
 	    "{\"links\":[{\"name\":\"br-storage\",\"index\":6,\"mtu\":9000,\"up\":true,"
-	    "\"carrier\":true,\"ownership\":\"unknown\"%s}],"
+	    "\"carrier\":true,\"ownership\":\"unknown\"%s},"
+	    "{\"name\":\"docker0\",\"index\":7,\"mtu\":1500,\"up\":false,\"carrier\":false,"
+	    "\"ownership\":\"unknown\"}],"
 	    "\"addresses\":[{\"interface\":\"lo\",\"address\":\"127.0.0.1/8\",\"ownership\":\"ours\"},"
 	    "{\"interface\":\"br-storage\",\"address\":\"10.1.0.5/24\",\"ownership\":\"ours\"},"
-	    "{\"interface\":\"br-storage\",\"address\":\"fe80::1/64\",\"ownership\":\"ours\"}%s]}",
+	    "{\"interface\":\"br-storage\",\"address\":\"fe80::1/64\",\"ownership\":\"ours\"},"
+	    "{\"interface\":\"docker0\",\"address\":\"172.17.0.1/16\",\"ownership\":\"foreign\"}%s]}",
 	    in_use, more_addresses);
 	observed = ncfg_observed_read(text, strlen(text), message, sizeof(message));
 	if (!observed) {
@@ -106,7 +109,7 @@ static void a_client_holds_its_server_while_mounted(void)
 	asked_count = 0;
 	ncfg_main_holds_look(&holds, mounted, 1000u, fake);
 	check(was_asked("set setting host netcfgd/addresses 10.1.0.5"),
-	    "this machine's addresses are published, loopback and link-local left out");
+	    "this machine's addresses are published; loopback, link-local and a down link's left out");
 	check(was_asked("add hostup " NAS_KEY " netcfgd_nfs 900"),
 	    "the server is found by its published address and held");
 	check(asked_like("add hostup self") == 0u, "a client does not hold itself");
