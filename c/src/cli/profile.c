@@ -146,6 +146,12 @@ static int ask_daemon(const ncfg_cli_options_t *options, listing_t *out)
 		    message.u.response.u.profiles.items[which].name, name, sizeof(name)));
 		out->entries[which].shipped =
 		    message.u.response.u.profiles.items[which].shipped ? 1 : 0;
+		if (ncfg_proto_str_present(message.u.response.u.profiles.items[which].about)) {
+			char about[NCFG_CLI_TEXT_MAX];
+
+			out->entries[which].about = dup_text(ncfg_cli_text(
+			    message.u.response.u.profiles.items[which].about, about, sizeof(about)));
+		}
 	}
 	if (ncfg_proto_str_present(message.u.response.u.profiles.chosen)) {
 		char name[NCFG_CLI_TEXT_MAX];
@@ -315,6 +321,9 @@ static int say_profiles(const listing_t *found, const char *chosen, char *err, s
 		ncfg_json_write_member_string(&writer, "name",
 		    found->entries[which].name ? found->entries[which].name : "");
 		ncfg_json_write_member_bool(&writer, "shipped", found->entries[which].shipped);
+		if (found->entries[which].about) {
+			ncfg_json_write_member_string(&writer, "about", found->entries[which].about);
+		}
 		ncfg_json_write_object_end(&writer);
 	}
 	ncfg_json_write_array_end(&writer);
@@ -360,6 +369,10 @@ static int list(const ncfg_cli_options_t *options, char *err, size_t err_size)
 
 		ncfg_out_writef("%s %s  (%s)\n", mark, name,
 		    found.entries[which].shipped ? "shipped" : "yours");
+		/* What choosing it means, under its name (10.1040). */
+		if (found.entries[which].about) {
+			ncfg_out_writef("      %s\n", found.entries[which].about);
+		}
 	}
 	listing_free(&found);
 	free(chosen);

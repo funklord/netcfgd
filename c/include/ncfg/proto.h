@@ -723,6 +723,8 @@ typedef struct {
 typedef struct {
 	ncfg_proto_str_t name;
 	unsigned char    shipped;
+	/* What it does, in a sentence; absent where it says nothing (10.1040). */
+	ncfg_proto_str_t about;
 } ncfg_proto_profile_t;
 
 typedef struct {

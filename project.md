@@ -7077,6 +7077,16 @@ Profile menu and the window's profiles view list shipped ones already, marked
 so. `lower_test` compiles each shipped file over a laptop, and failed with
 one word misspelt.
 
+**Each says what it does where it is chosen.** `keep-connections` means
+nothing to somebody who does not read configuration, and the tray is where
+they choose. The profile list now carries `about`: the opening comment
+paragraph of a profile's first drop-in, its "The NAME profile:" lead-in
+dropped. It is read from the file, so a profile an operator writes explains
+itself the same way, and an edit to the comment is an edit to the
+description. The tray shows it as each entry's tooltip, the profiles view on
+the name, `ncfg profile list` under it. The member is optional, so an older
+client reads the list as before.
+
 **Not done here:** choosing among them for the person. Which is right
 depends on whether the cable and the access point share a LAN, which netcfgd
 could find out (the same gateway's MAC on both) and has not been asked to.

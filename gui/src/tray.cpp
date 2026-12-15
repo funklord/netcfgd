@@ -138,6 +138,9 @@ ncfg_tray::ncfg_tray(ncfg_connection *connection, QObject *parent)
 	 * list: a machine may have several profiles and they would otherwise
 	 * crowd out the two entries somebody opens this menu for. */
 	profile_menu = menu->addMenu(QStringLiteral("Profile"));
+	/* Each profile's tooltip says what choosing it does (10.1040); a menu
+	 * shows none unless asked to. */
+	profile_menu->setToolTipsVisible(true);
 
 	menu->addSeparator();
 	QAction *quit = menu->addAction(QStringLiteral("Quit"));
@@ -818,6 +821,9 @@ void ncfg_tray::rebuild_profiles()
 		    ? QStringLiteral("%1  (shipped)").arg(profile.name)
 		    : profile.name;
 		QAction *action = profile_menu->addAction(label);
+		/* What choosing it does (10.1040): a tray is where somebody who does
+		 * not read configuration chooses, and the names alone do not say. */
+		action->setToolTip(profile.about);
 		action->setCheckable(true);
 		action->setChecked(profile.name == chosen);
 		group->addAction(action);

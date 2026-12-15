@@ -1135,6 +1135,8 @@ void ncfg_client_probes_free(ncfg_probes_t *probes);
 typedef struct {
 	char *name;
 	int   shipped;
+	/* What choosing it does, in a sentence, or NULL (10.1040). */
+	char *about;
 } ncfg_profile_t;
 
 typedef struct {

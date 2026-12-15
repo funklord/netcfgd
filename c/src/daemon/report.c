@@ -239,6 +239,10 @@ int ncfg_daemon_profiles_encode(const ncfg_profile_entry_t *entries, size_t coun
 		ncfg_json_write_member_string(&writer, "name",
 		    entries[at].name ? entries[at].name : "");
 		ncfg_json_write_member_bool(&writer, "shipped", entries[at].shipped ? 1 : 0);
+		/* Absent where the profile says nothing about itself (10.1040). */
+		if (entries[at].about) {
+			ncfg_json_write_member_string(&writer, "about", entries[at].about);
+		}
 		ncfg_json_write_object_end(&writer);
 	}
 	ncfg_json_write_array_end(&writer);

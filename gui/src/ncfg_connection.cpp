@@ -2608,6 +2608,7 @@ bool ncfg_connection::profiles(QList<ncfg_profile_row> *out, QString *chosen, QS
 		ncfg_profile_row row;
 		row.name = from_c(found.items[i].name);
 		row.shipped = found.items[i].shipped != 0;
+		row.about = from_c(found.items[i].about);
 		out->append(row);
 	}
 	if (chosen) {

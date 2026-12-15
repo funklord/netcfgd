@@ -455,7 +455,8 @@ static int decode_profiles(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_re
 
 		if (!element(dec, array, at, "`profiles`", &entry) ||
 		    !ncfg_proto_get_str(dec, entry, "name", 1, one, &items[at].name) ||
-		    !ncfg_proto_get_bool(dec, entry, "shipped", 1, 0, one, &items[at].shipped)) {
+		    !ncfg_proto_get_bool(dec, entry, "shipped", 1, 0, one, &items[at].shipped) ||
+		    !ncfg_proto_get_str(dec, entry, "about", 0, one, &items[at].about)) {
 			return 0;
 		}
 	}

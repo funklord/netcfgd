@@ -49,12 +49,103 @@ void ncfg_profile_entries_free(ncfg_profile_entry_t *entries, size_t count)
 
 	for (i = 0; i < count; i++) {
 		free(entries[i].name);
+		free(entries[i].about);
 	}
 	free(entries);
 }
 
+/*
+ * What a profile says it does: the first comment paragraph of the drop-in
+ * that sorts first in its directory, joined into one line.
+ *
+ * Read from the file rather than kept beside it, so a profile an operator
+ * writes explains itself the same way a shipped one does, and an edit to the
+ * comment is an edit to the description. NULL where there is none.
+ */
+static char *profile_about(const char *directory)
+{
+	DIR                 *open_dir = opendir(directory);
+	const struct dirent *entry;
+	char                 first[256];
+	char                 path[1024];
+	char                 text[4096];
+	char                 about[512];
+	size_t               length = 0;
+	size_t               got;
+	FILE                *file;
+	char                *line;
+	char                *next;
+	char                *copy;
+	const char          *start;
+
+	if (!open_dir) {
+		return NULL;
+	}
+	first[0] = '\0';
+	while ((entry = readdir(open_dir)) != NULL) {
+		size_t name_length = strlen(entry->d_name);
+
+		if (name_length > 5u && strcmp(entry->d_name + name_length - 5u, ".conf") == 0 &&
+		    name_length < sizeof(first) && (first[0] == '\0' || strcmp(entry->d_name,
+		    first) < 0)) {
+			memcpy(first, entry->d_name, name_length + 1u);
+		}
+	}
+	(void)closedir(open_dir);
+	if (first[0] == '\0' || (size_t)snprintf(path, sizeof(path), "%s/%s", directory, first) >=
+	    sizeof(path) || !(file = fopen(path, "re"))) {
+		return NULL;
+	}
+	got = fread(text, 1, sizeof(text) - 1u, file);
+	(void)fclose(file);
+	text[got] = '\0';
+	about[0] = '\0';
+	for (line = text; line && *line; line = next) {
+		next = strchr(line, '\n');
+		if (next) {
+			*next++ = '\0';
+		}
+		if (line[0] != '#') {
+			break;
+		}
+		line++;
+		while (*line == ' ' || *line == '\t') {
+			line++;
+		}
+		if (*line == '\0') {
+			if (length > 0u) {
+				break;
+			}
+			continue;
+		}
+		length += (size_t)snprintf(about + length, sizeof(about) - length, "%s%s",
+		    length ? " " : "", line);
+		if (length >= sizeof(about) - 1u) {
+			break;
+		}
+	}
+	if (length == 0u) {
+		return NULL;
+	}
+	/* "The offline profile: this machine does no networking." says the name a
+	 * menu already shows; what follows the colon is the description. */
+	start = about;
+	if (strncmp(about, "The ", 4u) == 0 && strstr(about, " profile: ") &&
+	    strstr(about, " profile: ") - about < 64) {
+		start = strstr(about, " profile: ") + 10;
+	}
+	copy = malloc(strlen(start) + 1u);
+	if (copy) {
+		memcpy(copy, start, strlen(start) + 1u);
+		if (copy[0] >= 'a' && copy[0] <= 'z') {
+			copy[0] = (char)(copy[0] - 'a' + 'A');
+		}
+	}
+	return copy;
+}
+
 static int entries_add(ncfg_profile_entry_t **entries, size_t *count, size_t *capacity,
-    const char *name, int shipped)
+    const char *name, int shipped, const char *directory)
 {
 	char *copy;
 	size_t i;
@@ -81,6 +172,7 @@ static int entries_add(ncfg_profile_entry_t **entries, size_t *count, size_t *ca
 	memcpy(copy, name, strlen(name) + 1u);
 	(*entries)[*count].name = copy;
 	(*entries)[*count].shipped = shipped;
+	(*entries)[*count].about = profile_about(directory);
 	(*count)++;
 	return 1;
 }
@@ -135,7 +227,7 @@ int ncfg_profile_list(const char *config_dir, const char *factory_dir,
 				return 0;
 			}
 			if (stat(path, &about) == 0 && S_ISDIR(about.st_mode) &&
-			    !entries_add(&found, &count, &capacity, entry->d_name, which != 0u)) {
+			    !entries_add(&found, &count, &capacity, entry->d_name, which != 0u, path)) {
 				free(path);
 				(void)closedir(open_dir);
 				free(directory);

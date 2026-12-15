@@ -530,6 +530,11 @@ int ncfg_config_remove_drop_in(const char *config_dir, const char *factory_dir, 
 typedef struct {
 	char *name;
 	int   shipped;
+	/* What it does, in a sentence: the opening comment paragraph of its first
+	 * drop-in, its "The NAME profile:" lead-in dropped, so a tray can say what
+	 * choosing it means to somebody who does not read configuration
+	 * (10.1040). NULL where the profile says nothing about itself. */
+	char *about;
 } ncfg_profile_entry_t;
 
 void ncfg_profile_entries_free(ncfg_profile_entry_t *entries, size_t count);

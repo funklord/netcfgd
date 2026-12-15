@@ -100,6 +100,13 @@ void ncfg_profiles_view::refresh()
 		rows << cells;
 	}
 	table->show_rows(rows);
+	/* What each does, on its name (10.1040): `keep-connections` means
+	 * nothing to somebody who does not read configuration. Row 0 is "none". */
+	for (int at = 0; at < found.size(); at++) {
+		if (!found.at(at).about.isEmpty()) {
+			table->set_cell_tip(at + 1, 0, found.at(at).about);
+		}
+	}
 
 	table->set_note(QStringLiteral(
 	    "A profile is a directory of drop-ins layered over conf.d, so one machine can "

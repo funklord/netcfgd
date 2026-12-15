@@ -3189,6 +3189,7 @@ void ncfg_profiles_free(ncfg_profiles_t *profiles)
 	}
 	for (size_t i = 0; i < profiles->count; i++) {
 		free(profiles->items[i].name);
+		free(profiles->items[i].about);
 	}
 	free(profiles->items);
 	free(profiles->chosen);
@@ -3245,6 +3246,7 @@ int ncfg_client_profiles(ncfg_client_t *client, ncfg_profiles_t *out, char *err,
 		out->items[i].name = member_text(doc, entry, "name");
 		out->items[i].shipped =
 		    ncfg_json_bool(doc, ncfg_json_member(doc, entry, "shipped"), 0);
+		out->items[i].about = member_text(doc, entry, "about");
 	}
 	ncfg_json_free(doc);
 	return 1;

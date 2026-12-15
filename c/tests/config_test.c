@@ -617,6 +617,35 @@ static void profiles(const char *root)
 		    strcmp(entries[1].name, "offline") == 0, "  in name order");
 		check(count == 2u && !entries[0].shipped && !entries[1].shipped,
 		    "  and a name in both layers is the operator's");
+		check(count == 2u && !entries[0].about && !entries[1].about,
+		    "  and one that says nothing of itself has no description");
+		ncfg_profile_entries_free(entries, count);
+	}
+	{
+		/* What a profile says it does (10.1040): the first comment paragraph
+		 * of its first drop-in, the "The NAME profile:" lead-in dropped. */
+		const file_t files[] = {
+			{ "profile/home/20-later.conf", "# Not this one.\n" },
+			{ "profile/home/10-home.conf",
+			  "# The home profile: the printer, and\n# the VPN off.\n#\n# More.\n"
+			  "device eth0 { mtu = 1500 }\n" },
+			{ "profile/plain/10.conf", "#\n# Says what it is\n# over two lines.\n#\n" }
+		};
+		const char           *config = tree(root, "pl-about", files, 3u);
+		ncfg_profile_entry_t *entries = NULL;
+		size_t                count = 0;
+
+		char                  kept[512];
+
+		(void)snprintf(kept, sizeof(kept), "%s", config);
+		check(ncfg_profile_list(kept, kept, &entries, &count, err, sizeof(err)) &&
+		    count == 2u, "two profiles that describe themselves are listed");
+		check(count == 2u && entries[0].about &&
+		    strcmp(entries[0].about, "The printer, and the VPN off.") == 0,
+		    "  the first paragraph of the first drop-in, its lead-in dropped");
+		check(count == 2u && entries[1].about &&
+		    strcmp(entries[1].about, "Says what it is over two lines.") == 0,
+		    "  and one with no lead-in kept as written, blank comment lines skipped");
 		ncfg_profile_entries_free(entries, count);
 	}
 }

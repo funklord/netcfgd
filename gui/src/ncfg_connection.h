@@ -245,6 +245,8 @@ struct ncfg_probe_row {
 struct ncfg_profile_row {
 	QString name;
 	bool    shipped = false;
+	/* What choosing it does, in a sentence; empty where it says nothing. */
+	QString about;
 };
 
 /*
