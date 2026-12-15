@@ -1164,6 +1164,34 @@ static void lower_modem(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			free(modem->apn);
 			modem->apn = check_hook_word(ctx, text, assignment->value->span, "an APN");
 			free(text);
+		} else if (strcmp(assignment->key, "pin") == 0) {
+			ncfg_secret_ref_t reference;
+
+			/* A secret kept on this machine, by name: the helper reads it
+			 * with `ncfg secret get NAME`, which takes nothing else. */
+			memset(&reference, 0, sizeof(reference));
+			if (!ncfg_as_secret(ctx, assignment->value, &reference)) {
+				continue;
+			}
+			if (reference.provider != NCFG_SECRET_PROVIDER_FILE) {
+				ncfg_diag(ctx, assignment->value->span,
+				    "a SIM's PIN is a secret kept on this machine, `@secret:NAME`: the "
+				    "modem's helper reads it with `ncfg secret get NAME`, which takes no "
+				    "other provider");
+				free(reference.name);
+				continue;
+			}
+			if (modem->pin) {
+				free(modem->pin->name);
+			} else {
+				modem->pin = calloc(1u, sizeof(*modem->pin));
+				if (!modem->pin) {
+					free(reference.name);
+					ncfg_lower_oom(ctx);
+					continue;
+				}
+			}
+			*modem->pin = reference;
 		} else {
 			ncfg_diag(ctx, assignment->span, "unknown modem key `%s`", assignment->key);
 		}

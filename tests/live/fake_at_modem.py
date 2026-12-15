@@ -65,7 +65,20 @@ parser.add_argument("--deaf", action="store_true")
 # An Ericsson F5521gw says `*EMRDY: 1` unasked (funklapthai, 2026-12-15): sent
 # before each answer, it must not be taken for one.
 parser.add_argument("--ready-noise", action="store_true")
+# The SIM (10.1045): none at all, locked by a PIN with this many tries left,
+# or locked by its PUK. Each PIN offered is appended to --attempts, so a test
+# counts what the helper spent.
+parser.add_argument("--no-sim", action="store_true")
+parser.add_argument("--sim-pin", default="")
+parser.add_argument("--pin-tries", type=int, default=3)
+parser.add_argument("--no-cpinr", action="store_true")
+parser.add_argument("--puk", action="store_true")
+parser.add_argument("--attempts", default="")
 args = parser.parse_args()
+if args.sim_pin:
+	state_locked, state_tries = True, args.pin_tries
+else:
+	state_locked, state_tries = False, 0
 
 primary, secondary = pty.openpty()
 path = os.ttyname(secondary)
@@ -73,7 +86,7 @@ if args.print_path:
 	sys.stdout.write(path + "\n")
 	sys.stdout.flush()
 
-state = {"apn": "", "echo": True}
+state = {"apn": "", "echo": True, "locked": state_locked, "tries": state_tries}
 
 
 def answer(text):
@@ -106,6 +119,34 @@ while True:
 	if line == "ATE0":
 		state["echo"] = False
 		answer("\r\nOK\r\n")
+	elif line == "AT+CMEE=2":
+		answer("\r\nOK\r\n")
+	elif line == "AT+CPIN?":
+		if args.no_sim:
+			answer("\r\n+CME ERROR: SIM not inserted\r\n")
+		elif args.puk:
+			answer("\r\n+CPIN: SIM PUK\r\n\r\nOK\r\n")
+		elif state["locked"]:
+			answer("\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n")
+		else:
+			answer("\r\n+CPIN: READY\r\n\r\nOK\r\n")
+	elif line.startswith("AT+CPINR"):
+		if args.no_cpinr:
+			answer("\r\nERROR\r\n")
+		else:
+			answer("\r\n+CPINR: SIM PIN,%d,10\r\n\r\nOK\r\n" % state["tries"])
+	elif line.startswith("AT+CPIN="):
+		offered = re.findall(r'"([^"]*)"', line)
+		offered = offered[0] if offered else ""
+		if args.attempts:
+			with open(args.attempts, "a") as log:
+				log.write("attempt\n")
+		if state["locked"] and offered == args.sim_pin:
+			state["locked"] = False
+			answer("\r\nOK\r\n")
+		else:
+			state["tries"] = max(0, state["tries"] - 1)
+			answer("\r\n+CME ERROR: incorrect password\r\n")
 	elif line.startswith("AT+CGDCONT=") and "," in line:
 		wanted = re.findall(r'"([^"]*)"', line)
 		# The request, stored as written. A real module keeps what it was

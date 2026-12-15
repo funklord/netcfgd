@@ -333,3 +333,4 @@ cable_and_wifi
 nfs
 primary
 ssh
+pin

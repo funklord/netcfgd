@@ -69,6 +69,7 @@ interface=
 apn=
 user=
 password=
+pin_secret=
 interval=30
 
 while [ $# -gt 0 ]; do
@@ -78,6 +79,7 @@ while [ $# -gt 0 ]; do
 	-a|--apn)       apn=${2:?--apn needs a name}; shift 2 ;;
 	-u|--user)      user=${2:?--user needs a name}; shift 2 ;;
 	-p|--password)  password=${2:?--password needs a value}; shift 2 ;;
+	-P|--pin)       pin_secret=${2:?--pin needs the name of a secret}; shift 2 ;;
 	-n|--interval)  interval=${2:?--interval needs seconds}; shift 2 ;;
 	-h|--help)      usage 0 ;;
 	*) echo "netcfgd-modem-umbim: unknown option $1" >&2; exit 2 ;;
@@ -106,6 +108,8 @@ elif [ -n "$from_document" ] && [ "$from_document" != "$apn" ]; then
 	echo "netcfgd-modem-umbim: --apn \`$apn\` overrides \`$from_document\`," >&2
 	echo "netcfgd-modem-umbim:   which netcfgd published in $selection" >&2
 fi
+
+[ -n "$pin_secret" ] || pin_secret=$(published pin)
 
 # The transaction id, carried across the calls in one sequence. OpenWrt starts
 # at 1 and increments after each command; the number itself means nothing to
@@ -159,6 +163,76 @@ to_report() {
 	'
 }
 
+# **The SIM's PIN** (project.md 10.1045), on the rules the other two helpers
+# keep: a PUK lock is said and nothing spent; a PIN is entered only while
+# more than one try remains, never again once refused until its secret is
+# set anew (noted as the secret file's name and mtime, never the PIN), and
+# fetched from the daemon with `ncfg secret get` only now. `umbim pinstate`
+# exits 2 where a PIN is required, as OpenWrt's own `mbim.sh` reads it.
+# Like `mbimcli`, `umbim unlock` takes the PIN on its command line, readable
+# in /proc for the instant it runs.
+pin_refused="$selection.pin-refused"
+secrets_dir=${NCFG_SECRETS_DIR:-/etc/netcfgd/secrets}
+ncfg_program=${NCFG_MODEM_NCFG:-ncfg}
+
+pin_stamp() {
+	stamp=$(stat -c %Y "$secrets_dir/$pin_secret" 2>/dev/null || echo absent)
+	printf '%s %s\n' "$pin_secret" "$stamp"
+}
+
+unlock_sim() {
+	status=0
+	said=$(umbim pinstate 2>&1) || status=$?
+	# The call ran in a subshell, whose transaction id is lost with it: move
+	# this shell's on, or the next call reuses it (tests/live/umbim.sh).
+	tid=$((tid + 1))
+	[ "$status" -eq 0 ] && return 0
+	if [ "$status" -ne 2 ]; then
+		echo "netcfgd-modem-umbim: pinstate failed on $device" >&2
+		return 1
+	fi
+	case $said in
+	*puk*|*PUK*)
+		echo "netcfgd-modem-umbim: the SIM on $interface is locked by its PUK, which" >&2
+		echo "netcfgd-modem-umbim:   netcfgd never tries: unlock it in a phone" >&2
+		return 1 ;;
+	esac
+	if [ -z "$pin_secret" ]; then
+		echo "netcfgd-modem-umbim: the SIM is locked and no PIN is configured: add" >&2
+		echo "netcfgd-modem-umbim:   \`pin = \"@secret:NAME\"\` to the device's \`modem\` block" >&2
+		return 1
+	fi
+	if [ -f "$pin_refused" ] && [ "$(cat "$pin_refused")" = "$(pin_stamp)" ]; then
+		echo "netcfgd-modem-umbim: the SIM refused the PIN in \`$pin_secret\` before; it is not" >&2
+		echo "netcfgd-modem-umbim:   tried again until \`ncfg secret set $pin_secret\`" >&2
+		return 1
+	fi
+	tries=$(printf '%s\n' "$said" | sed -n 's/.*remaining attempts: *\([0-9]*\).*/\1/p' | head -1)
+	if [ -n "$tries" ] && [ "$tries" -lt 2 ]; then
+		echo "netcfgd-modem-umbim: the SIM has $tries PIN try left; the last is a person's" >&2
+		return 1
+	fi
+	pin=$("$ncfg_program" secret get "$pin_secret" 2>/dev/null) || pin=
+	case $pin in
+	''|*[!0-9]*)
+		pin=
+		echo "netcfgd-modem-umbim: \`$pin_secret\` did not give a PIN of digits" >&2
+		return 1 ;;
+	esac
+	if umbim unlock "$pin" > /dev/null 2>&1; then
+		pin=
+		rm -f "$pin_refused" 2>/dev/null
+		echo "netcfgd-modem-umbim: the SIM took the PIN in \`$pin_secret\`" >&2
+		return 0
+	fi
+	pin=
+	mkdir -p "$run_dir/modem" 2>/dev/null || true
+	pin_stamp > "$pin_refused" 2>/dev/null || true
+	echo "netcfgd-modem-umbim: the SIM refused the PIN in \`$pin_secret\`: not tried again" >&2
+	echo "netcfgd-modem-umbim:   until \`ncfg secret set $pin_secret\`" >&2
+	return 1
+}
+
 # The order is OpenWrt's. Each step is allowed to fail loudly rather than being
 # retried here: a modem that will not register is not a modem that registers if
 # asked twice in the same second, and netcfgd's own probe is what decides
@@ -167,7 +241,12 @@ bring_up() {
 	[ -n "$device" ] || { echo "netcfgd-modem-umbim: --device is required" >&2; exit 2; }
 	[ -n "$apn" ] || { echo "netcfgd-modem-umbim: --apn is required" >&2; exit 2; }
 
-	for step in caps pinstate subscriber registration attach; do
+	if ! umbim caps > /dev/null; then
+		echo "netcfgd-modem-umbim: caps failed on $device" >&2
+		exit 1
+	fi
+	unlock_sim || exit 1
+	for step in subscriber registration attach; do
 		if ! umbim "$step" > /dev/null; then
 			echo "netcfgd-modem-umbim: $step failed on $device" >&2
 			exit 1

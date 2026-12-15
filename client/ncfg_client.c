@@ -5407,6 +5407,7 @@ void ncfg_device_config_free(ncfg_device_config_t *config)
 	free(config->portal_check);
 	free(config->sim);
 	free(config->apn);
+	free(config->sim_pin);
 	free(config->master);
 	free(config->bridge_vlans);
 	free(config->unmodelled);
@@ -5849,9 +5850,11 @@ int ncfg_client_device_config(ncfg_client_t *client, const char *device,
 		out->has_modem = 1;
 		out->sim = joined_words(doc, ncfg_json_member(doc, modem, "sim"));
 		out->apn = member_text(doc, modem, "apn");
+		out->sim_pin = member_text(doc, ncfg_json_member(doc, modem, "pin"), "name");
 	} else {
 		out->sim = dup_string("");
 		out->apn = dup_string("");
+		out->sim_pin = dup_string("");
 	}
 
 	/*

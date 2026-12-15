@@ -737,6 +737,10 @@ QString ncfg_device_block(const QString &name, const ncfg_device_config &setting
 		if (!settings.apn.isEmpty()) {
 			body << QStringLiteral("\t\tapn = \"%1\"").arg(settings.apn);
 		}
+		/* The secret's name, never a PIN (10.1045). */
+		if (!settings.sim_pin.isEmpty()) {
+			body << QStringLiteral("\t\tpin = \"@secret:%1\"").arg(settings.sim_pin);
+		}
 		body << QStringLiteral("\t}");
 	}
 
@@ -1337,6 +1341,15 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	apn = new QLineEdit(this);
 	apn->setObjectName(QStringLiteral("device_apn"));
 	cellular->addRow(QStringLiteral("apn"), apn);
+	/* The PIN's secret by name: the value is set apart, with `ncfg secret set`
+	 * or the secrets tab, and never travels in a configuration (10.1045). */
+	sim_pin = new QLineEdit(this);
+	sim_pin->setObjectName(QStringLiteral("device_sim_pin"));
+	sim_pin->setPlaceholderText(QStringLiteral("simpin -- a secret's name, for a locked SIM"));
+	sim_pin->setToolTip(QStringLiteral("The name of the secret holding this SIM's PIN. The "
+	    "helper enters it only while more than one try remains, and never again once refused "
+	    "until the secret is set anew."));
+	cellular->addRow(QStringLiteral("SIM PIN secret"), sim_pin);
 	content->addWidget(modem_box);
 	content->addStretch(1);
 
@@ -1642,6 +1655,7 @@ void ncfg_device_dialog::load()
 	if (existing.has_modem) {
 		sim->setText(existing.sim);
 		apn->setText(existing.apn);
+		sim_pin->setText(existing.sim_pin);
 	}
 
 	if (!existing.unmodelled.isEmpty()) {
@@ -1787,6 +1801,7 @@ QString ncfg_device_dialog::block_text() const
 	settings.has_modem = existing.has_modem;
 	settings.sim = sim->text().trimmed();
 	settings.apn = apn->text().trimmed();
+	settings.sim_pin = sim_pin->text().trimmed();
 	return ncfg_device_block(name->text().trimmed(), settings);
 }
 
@@ -1952,7 +1967,7 @@ void ncfg_device_dialog::submit()
 		}
 	}
 
-	const QLineEdit *values[] = { mac, portal_check, sim, apn, phy,
+	const QLineEdit *values[] = { mac, portal_check, sim, apn, sim_pin, phy,
 		peer, local, remote, private_key, username, password, service, ac, config, owner,
 		group, report_writer, xfrm_connection, xfrm_child };
 	for (const QString &text : { parent_link->text(), master->text(), regdom->text(),

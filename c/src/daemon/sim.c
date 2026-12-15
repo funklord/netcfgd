@@ -253,7 +253,7 @@ static char *selection_path(const char *run_dir, const char *device)
  * truncated source name.
  */
 static int publish(const char *run_dir, const char *device, const char *sim, const char *apn,
-    char *err, size_t err_size)
+    const ncfg_secret_ref_t *pin, char *err, size_t err_size)
 {
 	ncfg_buf_t body;
 	char      *path = selection_path(run_dir, device);
@@ -270,6 +270,12 @@ static int publish(const char *run_dir, const char *device, const char *sim, con
 	}
 	if (apn) {
 		ncfg_buf_addf(&body, "apn=%s\n", apn);
+	}
+	/* **The secret's name, never its value** (10.1045): `/run` holds no
+	 * secret material, and the helper asks the daemon for the value with
+	 * `ncfg secret get NAME` only when the SIM is locked. */
+	if (pin && pin->name) {
+		ncfg_buf_addf(&body, "pin=%s\n", pin->name);
 	}
 	if (ncfg_buf_failed(&body)) {
 		ncfg_buf_free(&body);
@@ -353,7 +359,7 @@ int ncfg_sims_sync(ncfg_sims_t *sims, const ncfg_document_t *document, const cha
 		if (!publish(run_dir, device->name,
 		        state->chosen < device->modem->sim_count ?
 		            device->modem->sim[state->chosen] : NULL,
-		        device->modem->apn, ok ? why : NULL, ok ? sizeof(why) : 0u)) {
+		        device->modem->apn, device->modem->pin, ok ? why : NULL, ok ? sizeof(why) : 0u)) {
 			/* The first failure is the one reported: a run directory that
 			 * cannot be written fails the same way for every device, and five
 			 * copies of one sentence is four fewer facts than it looks. */
@@ -426,7 +432,8 @@ int ncfg_sims_advance(ncfg_sims_t *sims, const ncfg_document_t *document, const 
 	 * stays: `ncfg_sims_sync` republishes from the index on the next reload, so
 	 * a `/run` that was full for a moment catches up rather than leaving this
 	 * module and the file permanently disagreeing. */
-	if (!publish(run_dir, device, policy->sim[state->chosen], policy->apn, err, err_size)) {
+	if (!publish(run_dir, device, policy->sim[state->chosen], policy->apn, policy->pin, err,
+	        err_size)) {
 		return 0;
 	}
 	if (moved_to) {

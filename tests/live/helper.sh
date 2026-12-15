@@ -111,7 +111,10 @@ check "the helper connected with the apn it was given" \
 # device -- and closing it drops the session on a good many modems, so the
 # connect would succeed and the query would come back empty.
 check "and through the proxy, so the session survives the second command" \
-	"$(grep -c -- '--device-open-proxy' "$FAKE_MBIMCLI_LOG" || true)" "2"
+	"$(grep -vc -- '--device-open-proxy' "$FAKE_MBIMCLI_LOG" || true)" "0"
+# Four calls since the SIM is read first (10.1045): its ready state and its
+# PIN state, then the connect and the query.
+check "  every one of them" "$(grep -c -- '--device-open-proxy' "$FAKE_MBIMCLI_LOG" || true)" "4"
 
 # The APN netcfgd published, taken from the file rather than a flag. 0150 put
 # it in the document and 0152 published it; this is the half that makes it

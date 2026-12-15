@@ -1761,6 +1761,7 @@ bool ncfg_connection::device_config(const QString &device, ncfg_device_config *o
 	out->has_modem = found.has_modem != 0;
 	out->sim = from_c(found.sim);
 	out->apn = from_c(found.apn);
+	out->sim_pin = from_c(found.sim_pin);
 	out->unmodelled = from_c(found.unmodelled);
 	ncfg_device_config_free(&found);
 	return true;

@@ -2265,6 +2265,8 @@ static void a_modem_policy_round_trips(void)
 	    "\t\tapn = \"im.cxn\"\n\t}\n}\n", "a modem's SIM order and APN round trip");
 	round_trips("device wwan0 { modem { sim = \"socket\" } }\n",
 	    "and so does a single-SIM board");
+	round_trips("device wwan0 {\n\tmodem {\n\t\tapn = \"im.cxn\"\n\t\tpin = \"@secret:simpin\"\n"
+	    "\t}\n}\n", "and a SIM's PIN, as its reference (10.1045)");
 
 	one = rendering_of("device wwan0 { modem { sim = \"socket\" } }\n");
 	check(holds(one, "\t\tsim = \"socket\"\n"),

@@ -1179,6 +1179,7 @@
 #	modem {
 #		sim = ["esim", "socket"]
 #		apn = "im.cxn"
+#		pin = "@secret:simpin"
 #	}
 #}
 
@@ -1206,6 +1207,14 @@
 # and would agree with itself on a link that had been substituted out from
 # under it.
 #
+# `pin` names the secret holding a locked SIM's PIN -- `ncfg secret set simpin`
+# -- and never the PIN itself. The modem helper reads the SIM's lock first and
+# asks netcfgd for the value only when the SIM wants it. It enters a PIN only
+# while more than one try remains, so the last is yours, and never again once
+# the SIM refused it, until the secret is set anew: a helper restarted by a
+# service would otherwise spend all three and lock the SIM to its PUK, which
+# it never tries. A SIM with no PIN needs no `pin`.
+
 # A CELLULAR INTERFACE TAKES ITS ADDRESS FROM THE LEASE AND ITS NAMESERVERS
 # FROM NOWHERE. Note what this block does not have.
 

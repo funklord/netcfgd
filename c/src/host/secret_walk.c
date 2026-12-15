@@ -243,6 +243,10 @@ static void references_of(references_t *refs, const ncfg_document_t *document)
 		if (device->kind.kind == NCFG_KIND_OPENVPN && device->kind.openvpn.password) {
 			notef(refs, device->kind.openvpn.password, "interface %s", text(device->name));
 		}
+		/* A modem's SIM PIN (10.1045). */
+		if (device->modem && device->modem->pin) {
+			notef(refs, device->modem->pin, "device %s (SIM PIN)", text(device->name));
+		}
 	}
 
 	for (i = 0; i < document->interface_count; i++) {

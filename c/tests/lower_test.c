@@ -3002,6 +3002,21 @@ static void device_cases(void)
 	 * `AT+CGDCONT=1,"IP","<apn>"`, where a quote ends the command early. */
 	refuses("device wwan0 { modem { apn = \"im.\\\"cxn\" } }\n", "quote, a backslash",
 	    "an apn that would break an AT command is refused");
+	/* The SIM's PIN (10.1045): a secret kept here, by name, and no other. */
+	document = compiles("device wwan0 { modem { pin = \"@secret:simpin\" } }\n",
+	    "a modem's PIN is a secret reference");
+	if (document) {
+		device = device_named(document, "wwan0");
+		check(device && device->modem && device->modem->pin &&
+		        device->modem->pin->provider == NCFG_SECRET_PROVIDER_FILE &&
+		        strcmp(device->modem->pin->name, "simpin") == 0,
+		    "  by name, kept on this machine");
+		ncfg_document_free(document);
+	}
+	refuses("device wwan0 { modem { pin = \"1234\" } }\n", "secret",
+	    "a PIN written as its value is refused");
+	refuses("device wwan0 { modem { pin = \"@secret:pass:sim\" } }\n", "ncfg secret get",
+	    "and a PIN from another provider, which the helper cannot read");
 	refuses("device wwan0 { modem { imsi = \"1234\" } }\n", "unknown modem key",
 	    "an unknown modem key is refused");
 

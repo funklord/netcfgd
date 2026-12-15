@@ -230,6 +230,20 @@ static void one_record(ncfg_journal_t *journal, const char *interface, int outco
 
 /* ------------------------------------------------------- what is published */
 
+/* 10.1045: a PIN is published as its secret's name, never a value. */
+static void a_pin_is_published_by_name(const char *base)
+{
+	char             run[1024];
+	ncfg_document_t *document = compiled("device wwan0 {\n\tmodem {\n\t\tapn = \"im.cxn\"\n"
+	                                     "\t\tpin = \"@secret:simpin\"\n\t}\n}\n");
+	ncfg_sims_t     *sims = sims_new();
+
+	sync_it(sims, document, run_directory(base, "pin", run, sizeof(run)));
+	check(says(run, "pin=simpin"), "a SIM's PIN is published as its secret's name");
+	ncfg_sims_free(sims);
+	ncfg_document_free(document);
+}
+
 static void the_first_source_is_chosen_and_published(const char *base)
 {
 	char             run[1024];
@@ -807,6 +821,7 @@ int main(void)
 	const char *base = testdir_make("sim");
 
 	the_first_source_is_chosen_and_published(base);
+	a_pin_is_published_by_name(base);
 	a_modem_with_no_sources_still_publishes_its_apn(base);
 	publishing_leaves_no_staging_file_behind(base);
 

@@ -1022,6 +1022,8 @@ struct ncfg_device_config {
 	bool    has_modem = false;
 	QString sim;
 	QString apn;
+	/* The SIM PIN's secret, by name; empty for none (10.1045). */
+	QString sim_pin;
 	QString unmodelled;
 };
 

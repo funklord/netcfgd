@@ -11,6 +11,9 @@
 #   -i NAME   the ECM interface: names the log lines, and the file netcfgd
 #             publishes the APN in, so -a can be left off
 #   -w SECS   how long to wait for netcfgd to publish that file, 30
+#   -P NAME   the SIM PIN's secret, read with `ncfg secret get NAME` only
+#             when the SIM asks; netcfgd publishes it as `pin=`, so it too
+#             can be left off
 #
 # ## WHY THIS EXISTS BESIDE THE MBIM ONE
 #
@@ -162,11 +165,12 @@ set -eu
 # helper's idiom and stops the two drifting apart -- and keeps the alignment
 # out of the script body, where the style gate wants tabs.
 usage() {
-	sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 port=
 apn=
+pin_secret=
 interface=
 timeout=5
 interval=15
@@ -187,6 +191,7 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	-p|--port)      port=${2:?--port needs a path}; shift 2 ;;
 	-a|--apn)       apn=${2:?--apn needs a name}; shift 2 ;;
+	-P|--pin)       pin_secret=${2:?--pin needs the name of a secret}; shift 2 ;;
 	-i|--interface) interface=${2:?--interface needs a name}; shift 2 ;;
 	-t|--timeout)   timeout=${2:?--timeout needs seconds}; shift 2 ;;
 	-n|--interval)  interval=${2:?--interval needs seconds}; shift 2 ;;
@@ -265,6 +270,8 @@ elif [ -n "$from_document" ] && [ "$from_document" != "$apn" ]; then
 	echo "netcfgd-modem-at:   which netcfgd published in $selection" >&2
 fi
 
+[ -n "$pin_secret" ] || pin_secret=$(published pin)
+
 [ -n "$port" ] || { echo "netcfgd-modem-at: --port is required" >&2; exit 2; }
 [ -c "$port" ] || { echo "netcfgd-modem-at: $port is not a character device" >&2; exit 2; }
 
@@ -310,6 +317,23 @@ at() {
 	# Said, because every caller goes on with `|| true`: a modem that answers
 	# nothing would otherwise look like one that answered nothing useful.
 	echo "netcfgd-modem-at: no answer to \`$1\` on $port within ${timeout} s" >&2
+	return 1
+}
+
+# `at`, for a command that carries a secret: on no answer it says so without
+# naming the command.
+at_quiet() {
+	printf '%s\r' "$1" >&3
+	deadline=$(( $(date +%s) + timeout ))
+	while [ "$(date +%s)" -lt "$deadline" ]; do
+		chunk=$(dd bs=1 count=256 <&3 2>/dev/null | tr -d '\r' || true)
+		[ -n "$chunk" ] || continue
+		printf '%s\n' "$chunk"
+		case $chunk in
+		*OK*|*ERROR*) return 0 ;;
+		esac
+	done
+	echo "netcfgd-modem-at: no answer to a command carrying a secret on $port within ${timeout} s" >&2
 	return 1
 }
 
@@ -439,8 +463,99 @@ report_card() {
 	echo "netcfgd-modem-at: $source holds card $iccid" >&2
 }
 
+# **The SIM, unlocked or said to be what it is** (project.md 10.1045). Read
+# first, because every step after it fails on a locked SIM with a message
+# that does not say so. Verbose errors (`+CMEE=2`, until the module restarts)
+# are what tell "no SIM" from "locked".
+#
+# **The PIN is spent with care**, as a SIM locks to its PUK after three
+# wrong ones and this runs unattended and is restarted:
+# - entered only where the SIM says fewer than two tries remain is not so --
+#   `+CPINR`, where the module has it; the last try is a person's;
+# - a PIN the SIM refused is not entered again until its secret is set anew:
+#   the refusal is noted beside the selection as the secret file's name and
+#   modification time -- never the PIN, nor a hash of one, which for four
+#   digits is the PIN;
+# - a PUK is never tried;
+# - the value is fetched from the daemon (`ncfg secret get`) only now, and
+#   never written to a log, the command's own text included.
+pin_refused="$selection.pin-refused"
+secrets_dir=${NCFG_SECRETS_DIR:-/etc/netcfgd/secrets}
+ncfg_program=${NCFG_MODEM_NCFG:-ncfg}
+
+# What names this PIN's secret as it stands: its file's mtime, or `absent`.
+pin_stamp() {
+	stamp=$(stat -c %Y "$secrets_dir/$pin_secret" 2>/dev/null || echo absent)
+	printf '%s %s\n' "$pin_secret" "$stamp"
+}
+
+unlock_sim() {
+	at "AT+CMEE=2" >/dev/null 2>&1 || true
+	state=$(at "AT+CPIN?" || true)
+	case $state in
+	*"+CPIN: READY"*)
+		return 0 ;;
+	*"SIM PUK"*)
+		echo "netcfgd-modem-at: the SIM is locked by its PUK${interface:+ on $interface}," >&2
+		echo "netcfgd-modem-at:   which netcfgd never tries: unlock it in a phone" >&2
+		return 1 ;;
+	*"+CPIN: SIM PIN"*)
+		;;
+	*"not inserted"*|*"SIM failure"*)
+		echo "netcfgd-modem-at: no SIM in the module${interface:+ on $interface}" >&2
+		return 1 ;;
+	*)
+		echo "netcfgd-modem-at: the SIM's state could not be read: $(printf '%s' "$state" | tr '\n' ' ')" >&2
+		return 1 ;;
+	esac
+	if [ -z "$pin_secret" ]; then
+		echo "netcfgd-modem-at: the SIM is locked and no PIN is configured: add" >&2
+		echo "netcfgd-modem-at:   \`pin = \"@secret:NAME\"\` to the device's \`modem\` block" >&2
+		echo "netcfgd-modem-at:   and \`ncfg secret set NAME\`" >&2
+		return 1
+	fi
+	if [ -f "$pin_refused" ] && [ "$(cat "$pin_refused")" = "$(pin_stamp)" ]; then
+		echo "netcfgd-modem-at: the SIM refused the PIN in \`$pin_secret\` before, and" >&2
+		echo "netcfgd-modem-at:   it is not tried again until \`ncfg secret set $pin_secret\`" >&2
+		return 1
+	fi
+	tries=$(at 'AT+CPINR="SIM PIN"' 2>/dev/null | sed -n 's/.*+CPINR: *"\{0,1\}SIM PIN"\{0,1\}, *\([0-9]*\).*/\1/p' | head -1)
+	if [ -n "$tries" ] && [ "$tries" -lt 2 ]; then
+		echo "netcfgd-modem-at: the SIM has $tries PIN try left; the last is a person's" >&2
+		return 1
+	fi
+	pin=$("$ncfg_program" secret get "$pin_secret" 2>/dev/null) || pin=
+	case $pin in
+	''|*[!0-9]*)
+		echo "netcfgd-modem-at: \`$pin_secret\` did not give a PIN: \`ncfg secret get\` failed" >&2
+		echo "netcfgd-modem-at:   or holds something not 4 to 8 digits" >&2
+		pin=
+		return 1 ;;
+	esac
+	if [ "${#pin}" -lt 4 ] || [ "${#pin}" -gt 8 ]; then
+		echo "netcfgd-modem-at: \`$pin_secret\` holds ${#pin} digits; a PIN has 4 to 8" >&2
+		pin=
+		return 1
+	fi
+	# The command carries the PIN, so its own text is never logged: `at` would
+	# name it if the module did not answer.
+	answer=$(at_quiet "AT+CPIN=\"$pin\"" || true)
+	pin=
+	case $answer in
+	*OK*)
+		rm -f "$pin_refused" 2>/dev/null
+		echo "netcfgd-modem-at: the SIM took the PIN in \`$pin_secret\`" >&2
+		return 0 ;;
+	esac
+	pin_stamp > "$pin_refused" 2>/dev/null || true
+	echo "netcfgd-modem-at: the SIM refused the PIN in \`$pin_secret\`: not tried again" >&2
+	echo "netcfgd-modem-at:   until \`ncfg secret set $pin_secret\`" >&2
+	return 1
+}
+
 do_attach() {
 	quiet
+	unlock_sim || return 1
 	set_apn || return 1
 
 	# **Wait first, then dial, rather than choosing by module.**
@@ -595,6 +710,8 @@ monitor)
 	;;
 status)
 	quiet
+	at "AT+CMEE=2" >/dev/null 2>&1 || true
+	at "AT+CPIN?" || true
 	at "AT+CGREG?" || true
 	at "AT+CGATT?" || true
 	# Both, and in this order, because the pair is the point: `+CGDCONT?` is

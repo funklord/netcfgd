@@ -393,6 +393,69 @@ contains "an unsolicited line before the answer leaves the answer read" "$out" "
 lacks "  and nothing goes unanswered" "$out" "no answer"
 stop_modem
 
+# 12. **The SIM, and its PIN** (10.1045). A stand-in `ncfg` answers `secret
+#     get` from a directory, as the daemon would from its store; the PIN is
+#     1234 throughout, so no output may contain it.
+mkdir -p "$work/secrets" "$work/run/modem"
+printf '1234\n' > "$work/secrets/simpin"
+cat > "$work/ncfg" <<'FAKE'
+#!/bin/sh
+[ "$1" = secret ] && [ "$2" = get ] && cat "$NCFG_SECRETS_DIR/$3"
+FAKE
+chmod +x "$work/ncfg"
+export NCFG_MODEM_NCFG="$work/ncfg" NCFG_SECRETS_DIR="$work/secrets" NCFG_RUN_DIR="$work/run"
+
+start_modem --no-sim
+out=$(sh "$helper" attach -p "$port" -i wwan0 -a im.cxn -t 2 2>&1 || true)
+contains "a module with no SIM says so" "$out" "no SIM in the module"
+lacks "  and goes no further" "$out" "activating context"
+out=$(sh "$helper" status -p "$port" 2>&1 || true)
+contains "  and status shows the SIM's state" "$out" "SIM not inserted"
+stop_modem
+
+start_modem --sim-pin 1234
+out=$(sh "$helper" attach -p "$port" -i wwan0 -a im.cxn -t 2 2>&1 || true)
+contains "a locked SIM with no PIN configured says what to add" "$out" "no PIN is configured"
+stop_modem
+
+: > "$work/attempts"
+start_modem --sim-pin 1234 --attempts "$work/attempts"
+out=$(sh "$helper" attach -p "$port" -i wwan0 -a im.cxn -P simpin -t 2 2>&1 || true)
+contains "the PIN in the secret unlocks the SIM" "$out" "took the PIN"
+contains "  and the attach goes on" "$out" "attached"
+lacks "  and the PIN is in no output" "$out" "1234"
+stop_modem
+
+printf '9999\n' > "$work/secrets/simpin"
+: > "$work/attempts"
+start_modem --sim-pin 1234 --attempts "$work/attempts"
+out=$(sh "$helper" attach -p "$port" -i wwan0 -a im.cxn -P simpin -t 2 2>&1 || true)
+contains "a wrong PIN is refused, and said" "$out" "refused the PIN"
+out=$(sh "$helper" attach -p "$port" -i wwan0 -a im.cxn -P simpin -t 2 2>&1 || true)
+contains "  and is not tried again" "$out" "not tried again until"
+check "  so the SIM was offered it once, not on every restart" \
+	"$(wc -l < "$work/attempts" | tr -d ' ')" "1"
+lacks "  and the wrong PIN is in no output either" "$out" "9999"
+sleep 1
+printf '1234\n' > "$work/secrets/simpin"
+out=$(sh "$helper" attach -p "$port" -i wwan0 -a im.cxn -P simpin -t 2 2>&1 || true)
+contains "  until the secret is set anew" "$out" "took the PIN"
+stop_modem
+
+: > "$work/attempts"
+rm -f "$work/run/modem/wwan0.pin-refused"
+start_modem --sim-pin 1234 --pin-tries 1 --attempts "$work/attempts"
+out=$(sh "$helper" attach -p "$port" -i wwan0 -a im.cxn -P simpin -t 2 2>&1 || true)
+contains "with one try left the PIN is not spent" "$out" "the last is a person's"
+check "  and the SIM was offered nothing" "$(wc -l < "$work/attempts" | tr -d ' ')" "0"
+stop_modem
+
+start_modem --puk
+out=$(sh "$helper" attach -p "$port" -i wwan0 -a im.cxn -P simpin -t 2 2>&1 || true)
+contains "a SIM locked by its PUK is said, and no PUK tried" "$out" "never tries"
+stop_modem
+unset NCFG_MODEM_NCFG NCFG_SECRETS_DIR NCFG_RUN_DIR
+
 echo
 if [ "$failures" -eq 0 ]; then
 	echo "modem_at.sh: all checks passed"

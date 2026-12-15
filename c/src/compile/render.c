@@ -1266,6 +1266,11 @@ static void refuse_nameless_secrets(const ncfg_document_t *document,
 		default:
 			break;
 		}
+		/* A modem's SIM PIN (10.1045), whatever the device's kind. */
+		if (device->modem) {
+			refuse_nameless_secret(missing, "device", device->name, "a SIM `pin`",
+			    device->modem->pin);
+		}
 	}
 	for (i = 0; i < document->interface_count; i++) {
 		if (document->interfaces[i].dot1x) {

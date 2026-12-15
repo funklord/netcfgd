@@ -2311,6 +2311,8 @@ typedef struct {
 	int   has_modem;
 	char *sim; /* the sources in order, space-joined */
 	char *apn;
+	/* The SIM PIN's secret, by name (`@secret:NAME`), "" for none (10.1045). */
+	char *sim_pin;
 	char *unmodelled;
 } ncfg_device_config_t;
 

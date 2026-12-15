@@ -470,6 +470,21 @@ int main(int argc, char **argv)
 		    "and one that would make the drop-in's name a path");
 	}
 
+	/* A modem's SIM PIN (10.1045): its secret by name, never a value, and
+	 * nothing at all where none is set. */
+	{
+		ncfg_device_config modem;
+		modem.has_modem = true;
+		modem.apn = QStringLiteral("im.cxn");
+		modem.sim_pin = QStringLiteral("simpin");
+		const QString with = ncfg_device_block(QStringLiteral("wwan0"), modem);
+		check(with.contains(QStringLiteral("\t\tpin = \"@secret:simpin\"")),
+		    "a SIM's PIN is written as its secret's reference");
+		modem.sim_pin.clear();
+		check(!ncfg_device_block(QStringLiteral("wwan0"), modem).contains(QStringLiteral("pin")),
+		    "  and no PIN is written where none is set");
+	}
+
 	if (failures == 0) {
 		fprintf(stderr, "device_block: all checks passed\n");
 	} else {

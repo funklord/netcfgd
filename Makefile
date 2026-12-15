@@ -4012,6 +4012,9 @@ live:
 	@# hardware: the fake is a real character device, so termios, CR-terminated
 	@# writes and byte-at-a-time reads are exercised rather than stubbed.
 	@timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/modem_at.sh
+	@# The MBIM and umbim helpers and a SIM's PIN (10.1045): absent, locked,
+	@# refused, out of tries, PUK -- against the fakes, with no root.
+	@timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/modem_pin.sh
 	@# The gpiod SIM-select hook, against an expander that is a Python script.
 	@# No root and no board: what is faked is the expander, and what runs is
 	@# the hook -- its backgrounding, its bounded wait, its kill, its check

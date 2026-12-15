@@ -61,6 +61,7 @@ interface=
 apn=
 user=
 password=
+pin_secret=
 interval=30
 
 while [ $# -gt 0 ]; do
@@ -70,6 +71,7 @@ while [ $# -gt 0 ]; do
 		-a|--apn)       apn=${2:?--apn needs a name}; shift 2 ;;
 		-u|--user)      user=${2:?--user needs a name}; shift 2 ;;
 		-p|--password)  password=${2:?--password needs a value}; shift 2 ;;
+		-P|--pin)       pin_secret=${2:?--pin needs the name of a secret}; shift 2 ;;
 		-n|--interval)  interval=${2:?--interval needs seconds}; shift 2 ;;
 		-h|--help)      usage 0 ;;
 		*) echo "netcfgd-modem-mbim: unknown option $1" >&2; exit 2 ;;
@@ -108,6 +110,8 @@ elif [ -n "$from_document" ] && [ "$from_document" != "$apn" ]; then
 	echo "netcfgd-modem-mbim: --apn \`$apn\` overrides \`$from_document\`," >&2
 	echo "netcfgd-modem-mbim:   which netcfgd published in $selection" >&2
 fi
+
+[ -n "$pin_secret" ] || pin_secret=$(published pin)
 
 mbimcli=${MBIMCLI:-mbimcli}
 
@@ -160,10 +164,103 @@ to_report() {
 	"
 }
 
+# **The SIM, unlocked or said to be what it is** (project.md 10.1045), on the
+# rules `netcfgd-modem-at` keeps: a SIM with no card, a PUK lock, or a state
+# this cannot read is said and nothing spent; a PIN is entered only while the
+# SIM says more than one try remains, never again once refused until its
+# secret is set anew -- noted as the secret file's name and mtime, never the
+# PIN -- and fetched from the daemon with `ncfg secret get` only now.
+#
+# **Read loosely, as two words in either case**: libmbim's labels have moved
+# between releases ("PIN state", "PinState"), and a reading that does not
+# match costs a message, never a PIN.
+#
+# **One exposure this cannot avoid, said rather than hidden**: `mbimcli` takes
+# the PIN only on its command line (`--enter-pin=`), so for the instant that
+# command runs, any user of this machine can read it from /proc. The same is
+# already true of `--password` above. The AT helper writes its PIN to the tty
+# and has no such window.
+pin_refused="$selection.pin-refused"
+secrets_dir=${NCFG_SECRETS_DIR:-/etc/netcfgd/secrets}
+ncfg_program=${NCFG_MODEM_NCFG:-ncfg}
+
+pin_stamp() {
+	stamp=$(stat -c %Y "$secrets_dir/$pin_secret" 2>/dev/null || echo absent)
+	printf '%s %s\n' "$pin_secret" "$stamp"
+}
+
+unlock_sim() {
+	ready=$(mbim --query-subscriber-ready-status 2>/dev/null \
+		| sed -n "s/^[[:space:]]*[Rr]eady state: '\(.*\)'\$/\1/p" | head -1)
+	case $ready in
+	sim-not-inserted)
+		echo "netcfgd-modem-mbim: no SIM in the module on $interface" >&2
+		return 1 ;;
+	bad-sim|failure)
+		echo "netcfgd-modem-mbim: the SIM on $interface reads as $ready" >&2
+		return 1 ;;
+	esac
+	pin=$(mbim --query-pin-state 2>/dev/null || true)
+	state=$(printf '%s\n' "$pin" | sed -n "s/^[[:space:]]*[Pp][Ii][Nn] *[Ss]tate: '\(.*\)'\$/\1/p" | head -1)
+	kind=$(printf '%s\n' "$pin" | sed -n "s/^[[:space:]]*[Pp][Ii][Nn] *[Tt]ype: '\(.*\)'\$/\1/p" | head -1)
+	tries=$(printf '%s\n' "$pin" | sed -n "s/^[[:space:]]*[Rr]emaining *[Aa]ttempts: '\([0-9]*\)'\$/\1/p" | head -1)
+	pin=
+	case $state in
+	unlocked)
+		return 0 ;;
+	locked)
+		;;
+	*)
+		[ "$ready" = initialized ] && return 0
+		echo "netcfgd-modem-mbim: the SIM's lock on $interface could not be read" >&2
+		return 1 ;;
+	esac
+	case $kind in
+	*puk*)
+		echo "netcfgd-modem-mbim: the SIM on $interface is locked by its PUK, which" >&2
+		echo "netcfgd-modem-mbim:   netcfgd never tries: unlock it in a phone" >&2
+		return 1 ;;
+	esac
+	if [ -z "$pin_secret" ]; then
+		echo "netcfgd-modem-mbim: the SIM is locked and no PIN is configured: add" >&2
+		echo "netcfgd-modem-mbim:   \`pin = \"@secret:NAME\"\` to the device's \`modem\` block" >&2
+		return 1
+	fi
+	if [ -f "$pin_refused" ] && [ "$(cat "$pin_refused")" = "$(pin_stamp)" ]; then
+		echo "netcfgd-modem-mbim: the SIM refused the PIN in \`$pin_secret\` before; it is not" >&2
+		echo "netcfgd-modem-mbim:   tried again until \`ncfg secret set $pin_secret\`" >&2
+		return 1
+	fi
+	if [ -n "$tries" ] && [ "$tries" -lt 2 ]; then
+		echo "netcfgd-modem-mbim: the SIM has $tries PIN try left; the last is a person's" >&2
+		return 1
+	fi
+	pin=$("$ncfg_program" secret get "$pin_secret" 2>/dev/null) || pin=
+	case $pin in
+	''|*[!0-9]*)
+		pin=
+		echo "netcfgd-modem-mbim: \`$pin_secret\` did not give a PIN of digits" >&2
+		return 1 ;;
+	esac
+	if mbim --enter-pin="$pin" > /dev/null 2>&1; then
+		pin=
+		rm -f "$pin_refused" 2>/dev/null
+		echo "netcfgd-modem-mbim: the SIM took the PIN in \`$pin_secret\`" >&2
+		return 0
+	fi
+	pin=
+	mkdir -p "$run_dir/modem" 2>/dev/null || true
+	pin_stamp > "$pin_refused" 2>/dev/null || true
+	echo "netcfgd-modem-mbim: the SIM refused the PIN in \`$pin_secret\`: not tried again" >&2
+	echo "netcfgd-modem-mbim:   until \`ncfg secret set $pin_secret\`" >&2
+	return 1
+}
+
 # Connect the bearer and write what the network gave us.
 connect_bearer() {
 	[ -n "$device" ] || { echo "netcfgd-modem-mbim: --device is required" >&2; exit 2; }
 	[ -n "$apn" ] || { echo "netcfgd-modem-mbim: --apn is required" >&2; exit 2; }
+	unlock_sim || exit 1
 
 	# `access-string` is the APN. Credentials are passed only when given: an
 	# empty `username=` is not the same as no username to every network.

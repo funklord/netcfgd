@@ -194,6 +194,7 @@ private:
 	QGroupBox *modem_box;
 	QLineEdit *sim;
 	QLineEdit *apn;
+	QLineEdit *sim_pin;
 
 	QLabel      *note;
 	QPushButton *save_button;

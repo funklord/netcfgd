@@ -1388,6 +1388,14 @@ typedef struct {
 	 * connecting, since asking for an APN the subscription does not carry gets
 	 * the network's own default rather than an error. */
 	char   *apn;
+	/*
+	 * The SIM's PIN, as a reference to a secret kept on this machine
+	 * (`@secret:NAME`), or NULL for a SIM that asks for none. **Never the
+	 * value**: the published selection carries the name, and the helper asks
+	 * the daemon for the value with `ncfg secret get` only when the SIM is
+	 * locked -- `/run` holds no secret material (`secrets.h`).
+	 */
+	ncfg_secret_ref_t *pin;
 } ncfg_modem_policy_t;
 
 /* What netcfgd does with a device it is about to stop managing. A policy

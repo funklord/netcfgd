@@ -24,8 +24,47 @@ set -eu
 
 [ -n "${FAKE_MBIMCLI_LOG:-}" ] && printf '%s\n' "$*" >> "$FAKE_MBIMCLI_LOG"
 
+# The SIM (10.1045), as libmbim prints it, read from the environment:
+# FAKE_MBIMCLI_READY the ready state ('initialized' where unset),
+# FAKE_MBIMCLI_SIM_PIN the PIN of a locked SIM, FAKE_MBIMCLI_PIN_TRIES its
+# tries, FAKE_MBIMCLI_PUK for a PUK lock, and FAKE_MBIMCLI_UNLOCKED a file
+# whose existence says the right PIN was entered.
+pin_locked() {
+	[ -n "${FAKE_MBIMCLI_SIM_PIN:-}${FAKE_MBIMCLI_PUK:-}" ] || return 1
+	[ -z "${FAKE_MBIMCLI_UNLOCKED:-}" ] || [ ! -f "$FAKE_MBIMCLI_UNLOCKED" ]
+}
+
 for argument in "$@"; do
 	case $argument in
+	--query-subscriber-ready-status*)
+		printf '[/dev/cdc-wdm0] Subscriber ready status retrieved:\n'
+		printf '\t      Ready state: %s\n' "'${FAKE_MBIMCLI_READY:-initialized}'"
+		exit 0
+		;;
+	--query-pin-state*)
+		printf '[/dev/cdc-wdm0] PIN info:\n'
+		if pin_locked; then
+			printf '\t         PIN state: %s\n' "'locked'"
+			if [ -n "${FAKE_MBIMCLI_PUK:-}" ]; then
+				printf '\t          PIN type: %s\n' "'puk1'"
+			else
+				printf '\t          PIN type: %s\n' "'pin1'"
+			fi
+			printf '\tRemaining attempts: %s\n' "'${FAKE_MBIMCLI_PIN_TRIES:-3}'"
+		else
+			printf '\t         PIN state: %s\n' "'unlocked'"
+		fi
+		exit 0
+		;;
+	--enter-pin=*)
+		if [ "${argument#--enter-pin=}" = "${FAKE_MBIMCLI_SIM_PIN:-}" ]; then
+			: > "$FAKE_MBIMCLI_UNLOCKED"
+			echo "[/dev/cdc-wdm0] PIN operation successful"
+			exit 0
+		fi
+		echo "error: couldn't enter PIN: Failure" >&2
+		exit 1
+		;;
 	--connect=*)
 		# `mbimcli --connect` prints a summary that the helper discards. What
 		# matters is the exit status.

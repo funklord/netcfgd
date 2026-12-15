@@ -23,8 +23,32 @@ while [ $# -gt 0 ]; do
 done
 
 case $command in
-caps|pinstate|subscriber|attach)
+caps|subscriber|attach)
 	echo "  ${command}: ok"
+	;;
+pinstate)
+	# As OpenWrt's `mbim.sh` reads it (10.1045): exit 2 where a PIN is
+	# required, with its type and the attempts left.
+	if [ -n "${FAKE_UMBIM_SIM_PIN:-}${FAKE_UMBIM_PUK:-}" ] &&
+		{ [ -z "${FAKE_UMBIM_UNLOCKED:-}" ] || [ ! -f "$FAKE_UMBIM_UNLOCKED" ]; }; then
+		if [ -n "${FAKE_UMBIM_PUK:-}" ]; then
+			echo "  required pin: 11 (puk1)"
+		else
+			echo "  required pin: 3 (pin1)"
+		fi
+		echo "  remaining attempts: ${FAKE_UMBIM_PIN_TRIES:-3}"
+		exit 2
+	fi
+	echo "  pinstate: unlocked"
+	;;
+unlock)
+	if [ "${1:-}" = "${FAKE_UMBIM_SIM_PIN:-}" ]; then
+		: > "$FAKE_UMBIM_UNLOCKED"
+		echo "  unlock: ok"
+		exit 0
+	fi
+	echo "  unlock: failed" >&2
+	exit 1
 	;;
 registration)
 	# The failure the monitor loop exists to notice.

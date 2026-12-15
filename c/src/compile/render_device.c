@@ -1134,6 +1134,12 @@ static void render_modem(const ncfg_modem_policy_t *modem, ncfg_buf_t *body)
 		ncfg_render_quote(body, modem->apn);
 		ncfg_buf_add_char(body, '\n');
 	}
+	/* The reference, never a value: the document carries no other (10.1045). */
+	if (modem->pin) {
+		ncfg_buf_add_text(body, "\t\tpin = ");
+		ncfg_render_quote_secret(body, modem->pin);
+		ncfg_buf_add_char(body, '\n');
+	}
 	ncfg_buf_add_text(body, "\t}\n");
 }
 

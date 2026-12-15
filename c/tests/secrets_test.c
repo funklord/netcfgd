@@ -524,7 +524,7 @@ static ncfg_document_t *every_shape(void)
 		printf("could not make a document: %s\n", message);
 		exit(1);
 	}
-	document->devices = calloc(3u, sizeof(*document->devices));
+	document->devices = calloc(4u, sizeof(*document->devices));
 	document->interfaces = calloc(1u, sizeof(*document->interfaces));
 	document->networks = calloc(2u, sizeof(*document->networks));
 	document->access_points = calloc(2u, sizeof(*document->access_points));
@@ -533,7 +533,7 @@ static ncfg_document_t *every_shape(void)
 		printf("out of memory building the fixture\n");
 		exit(1);
 	}
-	document->device_count = 3u;
+	document->device_count = 4u;
 	document->interface_count = 1u;
 	document->network_count = 2u;
 	document->access_point_count = 2u;
@@ -568,6 +568,15 @@ static ncfg_document_t *every_shape(void)
 	device->kind.kind = NCFG_KIND_OPENVPN;
 	device->kind.openvpn.config = own("/etc/openvpn/work.ovpn");
 	device->kind.openvpn.password = ref_to("openvpn-password");
+
+	/* A modem's SIM PIN (10.1045). */
+	device = &document->devices[3];
+	device->name = own("wwan0");
+	device->modem = calloc(1u, sizeof(*device->modem));
+	if (!device->modem) {
+		exit(1);
+	}
+	device->modem->pin = ref_to("sim-pin");
 
 	interface = &document->interfaces[0];
 	interface->name = own("eth0");
@@ -657,6 +666,7 @@ static void a_credential_in_every_shape_is_found(const char *config_dir)
 		{ "wg-preshared", "interface wg0 (peer hub)" },
 		{ "pppoe-password", "interface ppp0" },
 		{ "openvpn-password", "interface vpn0" },
+		{ "sim-pin", "device wwan0 (SIM PIN)" },
 		{ "wired-8021x", "interface eth0 (802.1X)" },
 		{ "wired-client-key", "interface eth0 (802.1X client key)" },
 		{ "cafe-psk", "network Cafe" },

@@ -7038,6 +7038,62 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1045 A SIM's PIN, kept by name and spent with care {#sim-pin}
+
+Status:  settled 2026-12-15
+Decides: sim-pin
+
+The holder, 2026-12-15: "add SIM PIN handling to the modem helpers". None of
+the three -- `netcfgd-modem-at`, `-mbim`, `-umbim` -- read a SIM's lock, so a
+locked SIM, which is how most arrive, failed an attach with nothing saying
+why, and nowhere could a PIN be configured.
+
+**Configured as a reference, never a value**: `device wwan0 { modem { pin =
+"@secret:simpin" } }`, a secret kept on this machine; another provider is
+refused at compile time, as the helpers read it with `ncfg secret get NAME`,
+which takes no other. **`/run` holds no secret material** (`secrets.h`), so
+the published selection carries `pin=simpin`, the name, and the helper asks
+the daemon for the value only when the SIM is locked. It is in the secrets
+walk (`secrets_test`'s every-shape fixture), renders back as its reference,
+and the window's device dialog has a "SIM PIN secret" field, which the
+form-coverage gate required: without it, Save would have dropped the PIN. A
+reference the language cannot write back -- no name, or one holding the
+provider's colon -- is refused by the renderer, as every other secret's is:
+the extreme-values round trip found it.
+
+**Each helper reads the SIM first, and spends a PIN with care**, because a
+SIM locks to its PUK after three wrong ones and these run unattended and are
+restarted by a service manager:
+
+* no SIM, or a bad one, is said, and nothing written to the modem -- the AT
+  helper's `attach` on funklapthai's F5521gw now stops at once with "no SIM
+  in the module", where it would have written a context;
+* locked with no `pin` configured: says what to add;
+* a PIN is entered only while the SIM says more than one try remains (`+CPINR`,
+  MBIM's remaining attempts, `umbim pinstate`) -- the last is a person's;
+* **a PIN the SIM refused is not entered again until its secret is set anew**:
+  the refusal is noted beside the selection as the secret file's name and
+  modification time. Never the PIN, nor a hash of it: a four-digit PIN's hash
+  is the PIN;
+* a PUK is never tried;
+* the PIN is in no log line, the AT command's own text included (`at_quiet`).
+
+**One exposure the MBIM helpers cannot avoid**: `mbimcli --enter-pin=` and
+`umbim unlock` take the PIN on their command line, readable in `/proc` by any
+local user for the instant they run -- as `--password` already was for the
+APN's credentials. The AT helper writes to the tty and has no such window.
+The holder's to weigh; nothing in libmbim or umbim offers another way in.
+
+Measured: `modem_at.sh` against the pty (no SIM, locked without a PIN, the
+right PIN, a wrong one offered once and not on the next run, until the secret
+is set anew; one try left, nothing offered; PUK; the PIN in no output), and
+`modem_pin.sh`, new, the same for MBIM and umbim against their fakes; each
+helper's refusal record and the AT helper's tries check taken out make them
+fail. `umbim.sh` caught the transaction id the `pinstate` subshell lost.
+`lower_test`, `render_test`, `secrets_test`, `sim_test`, and the window's
+`device_block`. An unquoted apostrophe in an option's error text (`${2:?...
+secret's name}`) had made the whole AT helper unparseable; `sh -n` caught it.
+
 ## 10.1044 The AT helper meets a second real module, and held its port open {#modem-at-dtr}
 
 Status:  settled 2026-12-15

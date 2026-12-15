@@ -1900,7 +1900,9 @@ static const ncfg_field_t modem_fields[] = {
 	{ .name = "sim", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_modem_policy_t, sim),
 	    .count_offset = offsetof(ncfg_modem_policy_t, sim_count) },
-	{ .name = "apn", .kind = NCFG_F_STR, .offset = offsetof(ncfg_modem_policy_t, apn) }
+	{ .name = "apn", .kind = NCFG_F_STR, .offset = offsetof(ncfg_modem_policy_t, apn) },
+	{ .name = "pin", .kind = NCFG_F_OPT_STRUCT, .type = &secret_ref_type,
+	    .element_size = sizeof(ncfg_secret_ref_t), .offset = offsetof(ncfg_modem_policy_t, pin) }
 };
 static const ncfg_type_t modem_type = TYPE("modem policy", modem_fields);
 
