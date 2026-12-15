@@ -157,8 +157,12 @@ static const char *visiting(ncfg_main_ask_t *ask, const ncfg_remote_policy_t *re
 
 	(void)now;
 	(void)snprintf(args, sizeof(args), "0 %s", request);
-	n = ncfg_main_node_visit(ask, remote, NCFG_NODE_PROCEDURE_ASK, args, strlen(args), reply,
-	    sizeof(reply), 0u);
+	ncfg_main_policy_t policy;
+
+	memset(&policy, 0, sizeof(policy));
+	policy.remote = *remote;
+	n = ncfg_main_node_visit(ask, &policy, NULL, NCFG_NODE_PROCEDURE_ASK, args, strlen(args),
+	    reply, sizeof(reply), 0u);
 	if (n > 7u && strncmp(reply, "denied ", 7) == 0) {
 		(void)snprintf(text, sizeof(text), "%.*s", (int)n, reply);
 		return text;
@@ -502,8 +506,14 @@ int main(void)
 		          NCFG_VISITORS_VIEW && judged.view && !judged.laptop,
 		    "  and a visitor the owner let only look stays at view");
 
-		n = ncfg_main_node_visit(&guest, &open_estate, NCFG_NODE_PROCEDURE_ASK, "0 {}", 4u,
-		    reply, sizeof(reply), 0u);
+		{
+			ncfg_main_policy_t machine;
+
+			memset(&machine, 0, sizeof(machine));
+			machine.remote = open_estate;
+			n = ncfg_main_node_visit(&guest, &machine, NULL, NCFG_NODE_PROCEDURE_ASK, "0 {}", 4u,
+			    reply, sizeof(reply), 0u);
+		}
 		check(n == 0u, "with nobody visiting, a call nobody can be judged for is not answered");
 
 		ncfg_node_visiting_source = as_visitor;
@@ -518,6 +528,26 @@ int main(void)
 		said = visiting(&guest, &open_estate, "{\"request\":\"plan\"}", 0u);
 		check(runs == 1u && strncmp(said, "{\"response\":\"x\"", 15) == 0,
 		    "  with `visitors = \"view\"`, a visitor's read is answered");
+		/* `status`, the first thing a visitor asks (fuzznet's live test):
+		 * past the gate at view, where only the missing observation stops it,
+		 * and denied where `visitors` is none. */
+		{
+			ncfg_main_policy_t machine;
+
+			memset(&machine, 0, sizeof(machine));
+			machine.remote = open_estate;
+			n = ncfg_main_node_visit(&guest, &machine, NULL, NCFG_NODE_PROCEDURE_STATUS, "", 0u,
+			    reply, sizeof(reply), 0u);
+			reply[n < sizeof(reply) ? n : sizeof(reply) - 1u] = '\0';
+			check(n > 0u && strncmp(reply, "error ", 6) == 0 && strstr(reply, "observation"),
+			    "  and their `status` passes the gate at view");
+			machine.remote.visitors.has = 0;
+			n = ncfg_main_node_visit(&guest, &machine, NULL, NCFG_NODE_PROCEDURE_STATUS, "", 0u,
+			    reply, sizeof(reply), 0u);
+			reply[n < sizeof(reply) ? n : sizeof(reply) - 1u] = '\0';
+			check(n > 0u && strncmp(reply, "denied ", 7) == 0,
+			    "  which `visitors` unwritten refuses");
+		}
 		said = visiting(&guest, &open_estate, "{\"request\":\"apply\",\"confirm\":90}", 0u);
 		check(runs == 1u && strstr(said, "error") != NULL && strstr(said, "visitor") != NULL,
 		    "  and their change refused, though the estate's `remote` opens admin, saying why");

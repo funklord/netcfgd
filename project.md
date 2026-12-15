@@ -7091,9 +7091,10 @@ tiers -- `visit/admin` to admin, a write permit to laptop, a read permit to
 view -- and `visitors`. From there a visitor is a remote caller: no stored
 credential's value (0327), an apply only with a confirm window, and never
 noted as an operator of the estate (10.1042), whose link-keeping is for the
-estate's own. **Only `ask`, `askview` and `askpart` take them**; `do` is the
-estate's propagation, and `status`, `eventlog`, `hosts`, `hostup`, `grant`
-and `alarms` judge an estate key or a local user.
+estate's own. **Only `status`, `ask`, `askview` and `askpart` take them**
+(`status` since the live test below); `do` is the estate's propagation, and
+`eventlog`, `hosts`, `hostup`, `grant` and `alarms` judge an estate key or a
+local user.
 
 **Each visitor stands under a key of their own**, BLAKE2b of "netcfgd
 visitor " and their principal: `ask`'s kept answers, its job and `askpart`'s
@@ -7114,9 +7115,24 @@ admin; the owner's grant and `visitors` each cap the other; a visitor's
 read, a change refused at view, an apply needing a window, no operator noted,
 two principals two keys; a sabotage letting the grant alone decide fails 9
 checks), `main_test` (followed on reload, taken away again), `lower_test`,
-`render_test` (round trip), `gui/tests/global_load` (read and shown). Not
-yet run against a live visitor: that needs a host whose owner has opened
-`visit/` to somebody, which is the holder's step.
+`render_test` (round trip), `gui/tests/global_load` (read and shown).
+
+**Run live by fuzznet's session the same evening** (its inbox note,
+2026-12-15): a netcfgd at 914b3a48 with folders of its own, a `fuzznetd` as the
+visitor's user host logged in by `add visit CODE login:al PASSWORD`, then
+`ncfg ... --at KEY`. `explain` and `plan` answered at `visitors = "view"`,
+`reload` refused there and done at admin, `secret set` stored and `secret get`
+refused even at admin, each refusal and change logged as `login:al,
+visiting`. What the host needs: `visit/audience NAME`, the login with a
+password, and `visit/permit/{status,ask,askview,askpart} login:al=rx` (or
+`visit/admin`), beside `visitors`. **Two gaps, fixed after it:** `status` was
+not welcomed, so `ncfg status --at` -- the first thing a visitor types --
+failed at every grant with advice to open the machine to its estate; it is
+welcomed now and judged at view like the rest (`ask_test`). And `--at` found a
+visited machine only by its whole key, reading `list peer` alone; it reads
+fuzznet's `list visit` too, the visits that are `in`, so the start of a key
+does (`ncfg_fuzznet_visits`, `client_test`, which fails with the `in` filter
+taken out).
 
 ## 10.1046 The window hears a machine join, and Refresh refreshes {#window-hears-joins}
 

@@ -2363,6 +2363,58 @@ static void the_user_hosts_events_are_held(void)
 	rmdir(dir);
 }
 
+/* 10.1047: the machines this user's host is visiting, from `list visit`: only
+ * a visit that is `in`, by its key. A child plays the host, bounded by an alarm. */
+static void the_machines_visited_are_listed(void)
+{
+	char  dir[] = "/tmp/ncfg-visits.XXXXXX";
+	char  path[256];
+	char  why[NCFG_ERROR_MAX] = "";
+	char  keys[4][NCFG_FUZZNET_KEY_TEXT];
+	size_t count = 0;
+	pid_t child;
+	int   listener;
+	int   listed;
+
+	if (!mkdtemp(dir)) {
+		ok("a directory for the host", 0, strerror(errno));
+		return;
+	}
+	snprintf(path, sizeof(path), "%s/fz.sock", dir);
+	listener = listen_at(path);
+	if (listener < 0) {
+		ok("the host listens", 0, strerror(errno));
+		return;
+	}
+	child = fork();
+	if (child == 0) {
+		char asked[64];
+		int  server;
+
+		alarm(10);
+		server = accept(listener, NULL, NULL);
+		if (server >= 0 && read_request(server, asked, sizeof(asked)) > 0 &&
+		    strcmp(asked, "list visit 0\n") == 0) {
+			send_bytes(server, "ok 0 2 0 "
+			    "c0d36508f3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,"
+			    "login:al,192.0.2.7:46688,in,lab,40,2 "
+			    "d1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,"
+			    "login:al,192.0.2.8:46688,refused,-,0,0\n");
+		}
+		sleep(1);
+		_exit(0);
+	}
+	listed = ncfg_fuzznet_visits(path, keys, 4u, &count, why, sizeof(why));
+	ok("the visits are listed", listed, why);
+	ok("  only the one that is in, by its whole key",
+	   listed && count == 1u && strncmp(keys[0], "c0d36508f3aa", 12u) == 0 &&
+	       strlen(keys[0]) == 64u, NULL);
+	(void)waitpid(child, NULL, 0);
+	close(listener);
+	unlink(path);
+	rmdir(dir);
+}
+
 /* ----------------------------------------------------------------- monitor */
 
 static void the_monitor_hands_over_one_event_at_a_time(void)
@@ -3812,6 +3864,7 @@ int main(int argc, char **argv)
 	the_handshake_says_what_this_connection_may_do();
 	consent_goes_out_the_way_the_daemon_spells_it();
 	the_user_hosts_events_are_held();
+	the_machines_visited_are_listed();
 	the_monitor_hands_over_one_event_at_a_time();
 	a_refused_stream_says_which_tier_it_wanted();
 	freeing_what_was_never_filled_in_is_nothing();

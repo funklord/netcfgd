@@ -693,9 +693,9 @@ typedef struct {
 void ncfg_main_ask_visiting(const ncfg_remote_policy_t *policy, const char *principal);
 /* A visitor's call of a welcomed procedure, judged by `remote { visitors }` and
  * their grant from fuzznet (10.1047); 0 where nobody is visiting. */
-size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_remote_policy_t *remote,
-    const char *name, const char *args, size_t length, char *answer, size_t cap,
-    size_t escaped_cap);
+size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_main_policy_t *policy,
+    const ncfg_observed_t *observed, const char *name, const char *args, size_t length,
+    char *answer, size_t cap, size_t escaped_cap);
 
 /* The estate's operators acting here lately, into the run directory's
  * NCFG_OBSERVE_IN_USE_ESTATE for the observation (10.1042): at most every 30

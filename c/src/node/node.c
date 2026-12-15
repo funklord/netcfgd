@@ -489,17 +489,17 @@ static size_t serve_status(void *ctx, const uint8_t *caller, const fzn_peer_t *f
 	ncfg_peer_t peer;
 
 	(void)ctx;
-	if (!serving || !serving->call || (!caller && !from)) {
+	if (!serving || !serving->call || (!caller && !from && !ncfg_node_visiting(NULL))) {
 		return 0u;
 	}
-	if (!caller) {
+	if (!caller && from) {
 		peer_of(from, &peer);
 	}
 	/* The most an answer may be, escaped, and still reach its caller, here
 	 * or across hosts: fuzznet's own bound (its sec 863), which this
 	 * computed as FZN_REPLY_MAX - 5 until fuzznet named it. */
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_STATUS, caller,
-	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
+	    caller || !from ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
 	    FZN_DAEMON_CALL_ESCAPED_MAX);
 }
 
@@ -809,11 +809,13 @@ int ncfg_node_visiting(ncfg_node_visit_t *visit)
 	return 1;
 }
 
-/* `do` is not here: it is the estate's propagation (fuzznet sec 872), and a
- * visitor is none of the estate. Nor `status`, `eventlog`, `hosts`,
- * `hostup`, `grant` or `alarms`, which judge an estate key or a local user. */
-const char *const ncfg_node_welcomed[] = { NCFG_NODE_PROCEDURE_ASK, NCFG_NODE_PROCEDURE_ASK_VIEW,
-	NCFG_NODE_PROCEDURE_ASK_PART, NULL };
+/* `status` is here because it is the first thing a visitor asks (fuzznet's
+ * live test, 2026-12-15), judged at view as the rest are. `do` is not: it is
+ * the estate's propagation (fuzznet sec 872), and a visitor is none of the
+ * estate. Nor `eventlog`, `hosts`, `hostup`, `grant` or `alarms`, which judge
+ * an estate key or a local user. */
+const char *const ncfg_node_welcomed[] = { NCFG_NODE_PROCEDURE_STATUS, NCFG_NODE_PROCEDURE_ASK,
+	NCFG_NODE_PROCEDURE_ASK_VIEW, NCFG_NODE_PROCEDURE_ASK_PART, NULL };
 
 size_t ncfg_node_local(const char *line, char *reply, size_t cap)
 {

@@ -407,6 +407,11 @@ int ncfg_fuzznet_root_hostup(const char *run_dir, const char *args, char *out, s
  * `run_dir`, its answer unescaped into `out`. */
 int ncfg_fuzznet_root_call(const char *run_dir, const char *procedure, const char *args,
     char *out, size_t cap, char *err, size_t err_size);
+/* The machines this user's own host is logged in at as a visitor (fuzznet sec
+ * 1835, `list visit`), by key, only those whose visit is `in`: where `--at`
+ * may go outside the estate. 1, or 0 with a sentence. */
+int ncfg_fuzznet_visits(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT], size_t cap,
+    size_t *count, char *err, size_t err_size);
 int ncfg_fuzznet_root_members(const char *run_dir, char (*keys)[NCFG_FUZZNET_KEY_TEXT],
     size_t cap, size_t *count, char *err, size_t err_size);
 

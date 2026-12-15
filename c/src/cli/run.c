@@ -3480,6 +3480,19 @@ static int resolve_at(const char *run_dir, const char *text, char *out, size_t o
 		ncfg_error_set(err, err_size, "%s", why[0] ? why : "this user's host did not answer");
 		return 0;
 	}
+	/* **And the machines this user is visiting** (10.1047), whose keys no
+	 * estate lists: fuzznet's live test found `--at` reached one only by all
+	 * 64 digits. Through root's node there are none, visits being a user
+	 * host's own. Not listed is not a failure: the estate is still searched. */
+	if (!ncfg_fuzznet_at_is_root() && count < sizeof(keys) / sizeof(keys[0])) {
+		size_t visited = 0;
+
+		why[0] = '\0';
+		if (ncfg_fuzznet_visits(socket, keys + count, sizeof(keys) / sizeof(keys[0]) - count,
+		        &visited, why, sizeof(why))) {
+			count += visited;
+		}
+	}
 	for (by_name = !hex; !found && by_name < 2; by_name++) {
 		size_t at;
 
@@ -3497,8 +3510,9 @@ static int resolve_at(const char *run_dir, const char *text, char *out, size_t o
 		}
 	}
 	if (!found) {
-		ncfg_error_set(err, err_size, "no host of your estate that answers is `%s`; `ncfg "
-		    "hosts` lists their keys, and the start of one will do", text);
+		ncfg_error_set(err, err_size, "no host of your estate that answers, nor one you are "
+		    "visiting, is `%s`; `ncfg hosts` lists the estate's keys, and the start of one "
+		    "will do", text);
 		return 0;
 	}
 	(void)snprintf(out, out_size, "%s", found);

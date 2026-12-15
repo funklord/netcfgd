@@ -1434,6 +1434,77 @@ int ncfg_fuzznet_members(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT]
 	return members_of(socket, 0, keys, cap, count, err, err_size);
 }
 
+int ncfg_fuzznet_visits(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT], size_t cap,
+    size_t *count, char *err, size_t err_size)
+{
+	char     reply[4096];
+	unsigned from = 0;
+	unsigned pages;
+
+	if (!socket || !keys || !count) {
+		say(err, err_size, "nowhere to list the visits into");
+		return 0;
+	}
+	*count = 0;
+	/* Bounded: a page that does not move FROM forward ends it. */
+	for (pages = 0; pages < 64u; pages++) {
+		char          line[32];
+		char         *at;
+		char         *end;
+		unsigned long f;
+		unsigned long shown;
+		unsigned long more;
+		int           silent = 0;
+
+		(void)snprintf(line, sizeof(line), "list visit %u", from);
+		if (!ncfg_fuzznet_ask(socket, line, reply, sizeof(reply), 2000, &silent, err,
+		        err_size)) {
+			return 0;
+		}
+		if (strncmp(reply, "ok ", 3) != 0) {
+			say(err, err_size, "fuzznet answered %.160s", reply);
+			return 0;
+		}
+		f = strtoul(reply + 3, &end, 10);
+		at = end;
+		shown = strtoul(at, &end, 10);
+		at = end;
+		more = strtoul(at, &end, 10);
+		if (end == at || f != from) {
+			say(err, err_size, "fuzznet's visit list is not one: %.80s", reply);
+			return 0;
+		}
+		at = end;
+		/* Rows `HOST,PRINCIPAL,WHERE:PORT,STATE,...`, a space before each;
+		 * only a visit that is `in` is somewhere a call can go. */
+		while (*at == ' ') {
+			char  *row = ++at;
+			size_t length = strcspn(row, " \r\n");
+			char  *comma = memchr(row, ',', length);
+			char  *state = row;
+			size_t field;
+
+			at = row + length;
+			for (field = 0; field < 3u && state; field++) {
+				state = memchr(state, ',', (size_t)(at - state));
+				state = state ? state + 1 : NULL;
+			}
+			if (!comma || (size_t)(comma - row) != NCFG_FUZZNET_KEY_TEXT - 1u || !state ||
+			    strncmp(state, "in,", 3u) != 0 || *count >= cap) {
+				continue;
+			}
+			memcpy(keys[*count], row, NCFG_FUZZNET_KEY_TEXT - 1u);
+			keys[*count][NCFG_FUZZNET_KEY_TEXT - 1u] = '\0';
+			(*count)++;
+		}
+		if (more == 0u || shown == 0u) {
+			return 1;
+		}
+		from += (unsigned)shown;
+	}
+	return 1;
+}
+
 int ncfg_fuzznet_root_members(const char *run_dir, char (*keys)[NCFG_FUZZNET_KEY_TEXT],
     size_t cap, size_t *count, char *err, size_t err_size)
 {

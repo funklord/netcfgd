@@ -438,12 +438,12 @@ static int hostup_word(const char *word, size_t max)
  * host's owner granted them, never by the `remote` block that opens this
  * machine to its estate.
  */
-size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_remote_policy_t *remote,
-    const char *name, const char *args, size_t length, char *answer, size_t cap,
-    size_t escaped_cap)
+size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_main_policy_t *policy,
+    const ncfg_observed_t *observed, const char *name, const char *args, size_t length,
+    char *answer, size_t cap, size_t escaped_cap)
 {
 	ncfg_node_visit_t    visit;
-	ncfg_remote_policy_t policy;
+	ncfg_remote_policy_t judged;
 	struct timespec      now;
 	size_t               said;
 	uint64_t             now_ms;
@@ -452,7 +452,7 @@ size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_remote_policy_t *re
 	if (!ncfg_node_visiting(&visit)) {
 		return 0u;
 	}
-	tier = ncfg_authz_visitor_policy(remote, visit.granted, &policy);
+	tier = ncfg_authz_visitor_policy(&policy->remote, visit.granted, &judged);
 	if (tier == NCFG_VISITORS_NONE) {
 		int wrote;
 
@@ -467,8 +467,16 @@ size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_remote_policy_t *re
 	}
 	(void)clock_gettime(CLOCK_MONOTONIC, &now);
 	now_ms = (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
-	ncfg_main_ask_visiting(&policy, visit.principal);
-	if (strcmp(name, NCFG_NODE_PROCEDURE_ASK_PART) == 0) {
+	ncfg_main_ask_visiting(&judged, visit.principal);
+	if (strcmp(name, NCFG_NODE_PROCEDURE_STATUS) == 0) {
+		/* The status as an operator's is judged, by the `remote` policy, here
+		 * the visitor's: the rest of the policy is the machine's own. */
+		ncfg_main_policy_t visited = *policy;
+
+		visited.remote = judged;
+		said = ncfg_main_node_status(&visited, observed, NULL, args, length, answer, cap,
+		    escaped_cap);
+	} else if (strcmp(name, NCFG_NODE_PROCEDURE_ASK_PART) == 0) {
 		said = ncfg_main_ask_part(ask, visit.key, NULL, args, length, answer, cap, now_ms);
 	} else if (strcmp(name, NCFG_NODE_PROCEDURE_ASK) == 0) {
 		said = ncfg_main_ask(ask, visit.key, NULL, args, length, answer, cap, escaped_cap,

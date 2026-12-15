@@ -1615,8 +1615,10 @@ static size_t node_call(void *context, const char *name, const uint8_t *key,
 	size_t          refused;
 
 	if (!key && !peer) {
-		return ncfg_main_node_visit(&driven->ask, &driven->policy->remote, name, args, length,
-		    answer, cap, escaped_cap);
+		return ncfg_main_node_visit(&driven->ask, driven->policy,
+		    driven->run->loop && driven->run->loop->state ? driven->run->loop->state->observed
+		                                                  : NULL,
+		    name, args, length, answer, cap, escaped_cap);
 	}
 	if ((refused = ncfg_main_visitor_refused(answer, cap)) != 0u) {
 		return refused;
