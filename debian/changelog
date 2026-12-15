@@ -1,3 +1,14 @@
+netcfgd (0.88-004) unstable; urgency=medium
+
+  * An ssh session to this machine, and an operator of the estate who
+    changed it in the last ten minutes, keep the link they came over from
+    being cut, beside NFS. `global { in_use { nfs; ssh; estate } }`
+    chooses which count, each on unless written off; the window's global
+    tab has the three choices.
+  * `ncfg holds` names the machine it runs on too.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 12:22:16 +0100
+
 netcfgd (0.88-003) unstable; urgency=medium
 
   * `ncfg hold`, `holds`, `turn-on` and `turn-off` take the start of a
