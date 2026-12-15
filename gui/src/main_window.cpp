@@ -40,6 +40,7 @@ extern "C" {
 
 #include "layout.h"
 
+#include <QSocketNotifier>
 #include <QApplication>
 #include <QMenuBar>
 
@@ -69,6 +70,10 @@ extern "C" {
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
+
+#ifndef Q_OS_ANDROID
+#include <unistd.h>
+#endif
 
 /* How long a sentence stands in the status line before a count takes it. */
 static const int STATUS_HELD = 15000;
@@ -371,6 +376,15 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 		/* Once, without waiting for the tab to be opened: the box is in front
 		 * from the start. The tab keeps its own rounds after that. */
 		QTimer::singleShot(0, fleet, &ncfg_fleet_view::refresh);
+		/* **A machine that joins later is told of, not looked for** (10.1046).
+		 * Rounds ran only when the tab was opened and while a name was
+		 * missing, so funklapthai, joined with the window open, stayed out of
+		 * the tab and the box until somebody switched tabs (2026-12-15). The
+		 * user's own host says when its estate changes -- `event estate`, a
+		 * member's record applied among them -- and the window asks then. */
+		members_seen = estate_members();
+		members_seen.sort();
+		hold_estate_events();
 		tabs->addTab(fleet, QStringLiteral("fleet"));
 	}
 	tools->addWidget(nodes);
@@ -496,6 +510,87 @@ void ncfg_main_window::closeEvent(QCloseEvent *event)
 
 /* The estate's other members, as this user's host lists them; none for a
  * user with no node. */
+/*
+ * The user's own host's events, held for the window's life (10.1046): `estate`
+ * and `member` say the estate changed, which is when its members are asked
+ * again. Eventually consistent rather than polled: what a host's journal
+ * takes in from its peers, a join among it, reaches the window in the event
+ * that applied it. A dropped stream is held again a few seconds on, and
+ * between the two a Refresh still looks; where this user has no host of its
+ * own (a client of root's node, 0314), fuzznet passes only netcfgd's own
+ * events, and the tab and Refresh are what look.
+ */
+void ncfg_main_window::hold_estate_events()
+{
+#ifndef Q_OS_ANDROID
+	char why[NCFG_ERROR_MAX];
+	const int fd = ncfg_fuzznet_user_events_hold(why, sizeof(why));
+
+	if (fd < 0) {
+		QTimer::singleShot(estate_retry_ms, this, &ncfg_main_window::hold_estate_events);
+		estate_retry_ms = qMin(estate_retry_ms * 2, 60000);
+		return;
+	}
+	estate_retry_ms = 5000;
+	estate_fd = fd;
+	estate_heard.clear();
+	estate_events = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+	connect(estate_events, &QSocketNotifier::activated, this, [this]() {
+		char          chunk[512];
+		const ssize_t got = ::read(estate_fd, chunk, sizeof(chunk));
+
+		if (got <= 0) {
+			/* The host went away or dropped this subscriber (fuzznet sec
+			 * 609): held again, and a look meanwhile, for what was missed. */
+			estate_events->setEnabled(false);
+			estate_events->deleteLater();
+			estate_events = nullptr;
+			::close(estate_fd);
+			estate_fd = -1;
+			look_for_members();
+			QTimer::singleShot(estate_retry_ms, this, &ncfg_main_window::hold_estate_events);
+			return;
+		}
+		estate_heard.append(chunk, static_cast<int>(got));
+		int end;
+		bool changed = false;
+		while ((end = estate_heard.indexOf('\n')) >= 0) {
+			const QByteArray line = estate_heard.left(end);
+			estate_heard.remove(0, end + 1);
+			changed = changed || line.startsWith("event estate ") ||
+			          line.startsWith("event member ");
+		}
+		if (changed) {
+			look_for_members();
+		}
+	});
+	/* What changed while nothing held the stream. */
+	look_for_members();
+#endif
+}
+
+/* A machine joined or left: the box learns it and the fleet asks a round.
+ * Membership is a local question; the round, which asks every machine, runs
+ * only when the answer moved, and the fleet keeps one asked during a round. */
+void ncfg_main_window::look_for_members()
+{
+	if (!fleet) {
+		return;
+	}
+	QStringList now = estate_members();
+	now.sort();
+	if (now == members_seen) {
+		return;
+	}
+	members_seen = now;
+	for (const QString &key : now) {
+		if (nodes->findData(key) < 0) {
+			nodes->addItem(key, key);
+		}
+	}
+	fleet->refresh();
+}
+
 QStringList ncfg_main_window::estate_members()
 {
 	static char keys[256][NCFG_FUZZNET_KEY_TEXT];
@@ -741,6 +836,11 @@ void ncfg_main_window::refresh()
 	if (tray) {
 		tray->refresh();
 	}
+
+	/* **Whichever tab is in front**, the estate is asked for its members:
+	 * a machine that joined reached neither the box nor the fleet tab from
+	 * any other tab's Refresh (2026-12-15). */
+	look_for_members();
 
 	QWidget *current = current_pane();
 	if (current == links) {

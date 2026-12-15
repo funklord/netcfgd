@@ -1719,18 +1719,18 @@ int ncfg_fuzznet_do_many(const char *socket, const char *target, const char *req
 	return 1;
 }
 
-int ncfg_fuzznet_events_hold(const char *run_dir, char *why, size_t why_size)
+/* `get events` held on the fuzznet socket at `path`: the descriptor past its
+ * `ok events`, or -1 with a sentence. */
+static int hold_events_at(const char *path, char *why, size_t why_size)
 {
 	static const char  request[] = "get events\n";
 	struct sockaddr_un address;
-	char               path[1100];
 	char               buffer[256];
 	char               reply[256];
 	size_t             have = 0;
 	int                fd;
 
-	if (!ncfg_fuzznet_daemon_socket(run_dir, path, sizeof(path)) ||
-	    strlen(path) >= sizeof(address.sun_path)) {
+	if (strlen(path) >= sizeof(address.sun_path)) {
 		say(why, why_size, "no fuzznet socket path fits");
 		return -1;
 	}
@@ -1766,11 +1766,33 @@ int ncfg_fuzznet_events_hold(const char *run_dir, char *why, size_t why_size)
 	memcpy(reply, buffer, have);
 	reply[have] = '\0';
 	if (strcmp(reply, "ok events") != 0) {
-		say(why, why_size, "fuzznet would not hold netcfgd's events: %.160s", reply);
+		say(why, why_size, "fuzznet would not hold its events: %.160s", reply);
 		(void)close(fd);
 		return -1;
 	}
 	return fd;
+}
+
+int ncfg_fuzznet_events_hold(const char *run_dir, char *why, size_t why_size)
+{
+	char path[1100];
+
+	if (!ncfg_fuzznet_daemon_socket(run_dir, path, sizeof(path))) {
+		say(why, why_size, "no fuzznet socket path fits");
+		return -1;
+	}
+	return hold_events_at(path, why, why_size);
+}
+
+int ncfg_fuzznet_user_events_hold(char *why, size_t why_size)
+{
+	char path[1100];
+
+	if (!ncfg_fuzznet_user_socket(path, sizeof(path))) {
+		say(why, why_size, "this user's fuzznet socket path does not fit");
+		return -1;
+	}
+	return hold_events_at(path, why, why_size);
 }
 
 static int event_json(const char *line, char *out, size_t out_size)

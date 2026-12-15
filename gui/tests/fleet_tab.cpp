@@ -276,6 +276,30 @@ int main(int argc, char **argv)
 	members.removeLast();
 	check(round_of(&view) && cells->rowCount() == 9, "a node gone from the estate leaves the table");
 
+	/* A refresh asked for during a round is kept, not dropped (10.1046): the
+	 * window's Refresh, pressed while a round ran, did nothing at all. Two
+	 * asked back to back make two rounds. */
+	{
+		QEventLoop loop;
+		QTimer     limit;
+		int        rounds = 0;
+
+		limit.setSingleShot(true);
+		QObject::connect(&limit, &QTimer::timeout, &loop, &QEventLoop::quit);
+		auto counted = QObject::connect(&view, &ncfg_fleet_view::finished_round, &loop, [&]() {
+			if (++rounds == 2) {
+				loop.quit();
+			}
+		});
+		limit.start(30000);
+		view.refresh();
+		view.refresh();
+		loop.exec();
+		QObject::disconnect(counted);
+		check(rounds == 2, "a refresh asked for during a round runs when that round ends",
+		      QStringLiteral("%1 round(s)").arg(rounds));
+	}
+
 	/* Closed with a node still being asked, which a window now does from its
 	 * first moment: the process ends with it and nobody hears it end. */
 	{

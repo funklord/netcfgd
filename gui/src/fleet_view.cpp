@@ -204,9 +204,14 @@ bool ncfg_fleet_view::read_status(const QByteArray &json, ncfg_fleet_row *row)
 
 void ncfg_fleet_view::refresh()
 {
+	/* **A refresh asked for during a round is kept, not dropped**: the
+	 * Refresh button pressed while one ran did nothing at all, and said
+	 * nothing (2026-12-15). It runs when this round is over. */
 	if (asking > 0 || !waiting.isEmpty()) {
+		again = true;
 		return;
 	}
+	again = false;
 	keys = members();
 	for (const QString &gone : rows.keys()) {
 		if (!keys.contains(gone)) {
@@ -335,6 +340,9 @@ void ncfg_fleet_view::answered(const QString &key, int code, const QByteArray &o
 	start_next();
 	if (asking == 0 && waiting.isEmpty()) {
 		emit finished_round();
+		if (again) {
+			QTimer::singleShot(0, this, &ncfg_fleet_view::refresh);
+		}
 	}
 }
 

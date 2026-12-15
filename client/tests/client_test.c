@@ -2303,6 +2303,66 @@ static void a_daemon_refusal_is_a_zero_and_its_own_message(void)
 	staged_close(&staged);
 }
 
+/* ------------------------------------------------------- the user's events */
+
+/* 10.1046: this user's own host's events, held on its socket under
+ * $XDG_RUNTIME_DIR, past `ok events`, with what follows left to the reader. A
+ * child plays the host, bounded by an alarm. */
+static void the_user_hosts_events_are_held(void)
+{
+	char  dir[] = "/tmp/ncfg-user-events.XXXXXX";
+	char  path[256];
+	char  why[NCFG_ERROR_MAX] = "";
+	char  line[64] = "";
+	pid_t child;
+	int   listener;
+	int   fd;
+
+	if (!mkdtemp(dir)) {
+		ok("a runtime directory for the user's host", 0, strerror(errno));
+		return;
+	}
+	snprintf(path, sizeof(path), "%s/fuzznet", dir);
+	(void)mkdir(path, 0700);
+	snprintf(path, sizeof(path), "%s/fuzznet/fuzznetd.sock", dir);
+	listener = listen_at(path);
+	if (listener < 0) {
+		ok("the user's host listens", 0, strerror(errno));
+		return;
+	}
+	child = fork();
+	if (child == 0) {
+		char asked[64];
+		int  server;
+
+		alarm(10);
+		server = accept(listener, NULL, NULL);
+		if (server >= 0 && read_request(server, asked, sizeof(asked)) > 0 &&
+		    strcmp(asked, "get events\n") == 0) {
+			send_bytes(server, "ok events\nevent estate -\n");
+		}
+		sleep(1);
+		_exit(0);
+	}
+	(void)setenv("XDG_RUNTIME_DIR", dir, 1);
+	fd = ncfg_fuzznet_user_events_hold(why, sizeof(why));
+	ok("this user's host's events are held on its socket", fd >= 0, why);
+	if (fd >= 0) {
+		ssize_t got = read(fd, line, sizeof(line) - 1u);
+
+		line[got > 0 ? got : 0] = '\0';
+		equals("  and what follows `ok events` is left to the reader", line,
+		       "event estate -\n");
+		close(fd);
+	}
+	(void)waitpid(child, NULL, 0);
+	close(listener);
+	unlink(path);
+	snprintf(path, sizeof(path), "%s/fuzznet", dir);
+	rmdir(path);
+	rmdir(dir);
+}
+
 /* ----------------------------------------------------------------- monitor */
 
 static void the_monitor_hands_over_one_event_at_a_time(void)
@@ -3751,6 +3811,7 @@ int main(int argc, char **argv)
 	a_daemon_refusal_is_a_zero_and_its_own_message();
 	the_handshake_says_what_this_connection_may_do();
 	consent_goes_out_the_way_the_daemon_spells_it();
+	the_user_hosts_events_are_held();
 	the_monitor_hands_over_one_event_at_a_time();
 	a_refused_stream_says_which_tier_it_wanted();
 	freeing_what_was_never_filled_in_is_nothing();

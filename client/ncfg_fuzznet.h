@@ -172,6 +172,14 @@ int ncfg_fuzznet_status(const char *run_dir, char **out, size_t *length, char *e
  * which follows the `view` tier, and `any` has no such grant.
  */
 int ncfg_fuzznet_events_hold(const char *run_dir, char *why, size_t why_size);
+/*
+ * This user's own host's events, held (10.1046): `get events` on
+ * `ncfg_fuzznet_user_socket`, where this user is the node's own and so hears
+ * fuzznet's own subjects as well -- `event estate -` when the journal applies
+ * an estate object, a member joining among them. The descriptor, blocking,
+ * past its `ok events`; -1 with a sentence.
+ */
+int ncfg_fuzznet_user_events_hold(char *why, size_t why_size);
 
 /*
  * For a caller fuzznet will not hold, with no control socket to turn to, as under

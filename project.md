@@ -7038,6 +7038,47 @@ already records.
 premise the product had changed under it, which is what a suite that halts on
 the first failure will hide for as long as nobody runs it to the end.
 
+## 10.1046 The window hears a machine join, and Refresh refreshes {#window-hears-joins}
+
+Status:  settled 2026-12-15
+Decides: window-hears-joins
+
+funklapthai joined the estate with the window open on the ml350, and the
+holder: "my netcfgd cannot see it", then, once switching tabs had shown it,
+"what is the point of a refresh button if it doesn't refresh?", and "These
+updates need to be eventual consensus, pure polling doesn't cut it."
+
+Three faults, each its own:
+
+* **Nothing asked again once every machine had a name.** The fleet view's
+  rounds ran when its tab was opened, and after that only while a machine's
+  name was missing; so a machine joining later reached neither the tab nor
+  the machine box above it until somebody switched tabs.
+* **Refresh refreshed only the tab in front**, so from any other tab it never
+  asked the estate at all; and on the fleet tab a refresh during a round was
+  dropped without a word. It is kept now and runs when the round ends
+  (`fleet_tab`, which fails with that taken out), and Refresh asks the
+  estate's membership whichever tab is in front.
+* **The answer is an event, not a poll.** The user's own host -- on which the
+  person is the node's own user -- publishes `event estate -` whenever its
+  journal applies estate objects, a member's record among them, and `event
+  member KEY` (fuzznet sec 609); measured on the ml350, a hold written and let
+  go elsewhere reached the user's host as `event hostup -` within a second.
+  So the window holds that stream for its life
+  (`ncfg_fuzznet_user_events_hold`, `client_test`) and asks the membership,
+  a local question, when either arrives; a round asks the machines only if
+  the answer moved. A dropped stream is held again after 5 s, doubling to a
+  minute, with a look on each drop for what was missed meanwhile. A first
+  version polled once a minute instead; the holder's word replaced it before
+  it was committed.
+
+**Not covered, said rather than hidden:** a person who is no host of their own
+reaches the estate through root's node (0314), and fuzznet passes such a
+caller only the extension's own events (its sec 899), never `estate`; for
+them the tab and Refresh are still what look. The window's own wiring has no
+test of its own: the parts are the client's held stream and the fleet's kept
+refresh, each tested; the event's arrival was measured live.
+
 ## 10.1045 A SIM's PIN, kept by name and spent with care {#sim-pin}
 
 Status:  settled 2026-12-15

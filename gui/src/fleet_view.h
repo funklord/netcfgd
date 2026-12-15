@@ -134,6 +134,8 @@ private:
 	QString                       action_said;
 	bool                          acting = false;
 	int                           asking = 0;
+	/* A refresh was asked for while a round ran: one more when it ends. */
+	bool                          again = false;
 	int                           wait = 35000;
 };
 

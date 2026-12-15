@@ -22,10 +22,12 @@
 #include <QElapsedTimer>
 #include <QMainWindow>
 #include <QString>
+#include <QByteArray>
 #include <QStringList>
 
 class QLabel;
 class QTabWidget;
+class QSocketNotifier;
 class QTimer;
 
 class ncfg_connection;
@@ -67,6 +69,8 @@ public slots:
 	 * mean two extra round trips for a pane nobody is looking at, and the
 	 * events pane has nothing to re-ask in the first place -- it is fed. */
 	void refresh();
+	void look_for_members();
+	void hold_estate_events();
 
 	/* Everything, after something changed the machine. */
 	void reload();
@@ -137,6 +141,14 @@ private:
 	class ncfg_fleet_view *fleet = nullptr;
 	static QStringList estate_members();
 	QTimer            *poll;
+	/* The estate's members at the last look, sorted, to notice one joining. */
+	QStringList        members_seen;
+	/* The user's own host's events (10.1046): the stream, what is half read of
+	 * it, and how long before it is held again once dropped. */
+	QSocketNotifier   *estate_events = nullptr;
+	int                estate_fd = -1;
+	QByteArray         estate_heard;
+	int                estate_retry_ms = 5000;
 	QString            home_socket;
 	void               follow_node();
 	/* Where the node's events were last read to, once known (10.704). */
