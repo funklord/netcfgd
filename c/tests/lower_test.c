@@ -867,6 +867,23 @@ static void global_cases(void)
 		    "  and `agent` is a principal");
 		ncfg_document_free(document);
 	}
+	/* 10.1047: how far a visitor goes, a tier word, none where unwritten. */
+	document = compiles("global { remote { root = true\n visitors = \"laptop\" } }\n",
+	    "`visitors` takes a tier word");
+	if (document) {
+		check(document->globals.remote.visitors.has &&
+		    document->globals.remote.visitors.value == NCFG_VISITORS_LAPTOP,
+		    "  and holds it");
+		ncfg_document_free(document);
+	}
+	document = compiles("global { remote { root = true } }\n",
+	    "a remote block without `visitors`");
+	if (document) {
+		check(!document->globals.remote.visitors.has, "  takes no visitor");
+		ncfg_document_free(document);
+	}
+	refuses("global { remote { visitors = \"everyone\" } }\n", "none, view, laptop or admin",
+	    "a word that is no tier is refused, naming the four");
 	refuses("global { remote { observe = \"user:alice\" } }\n",
 	    "no principal to check", "a principal on a remote tier is refused with the reason");
 	document = compiles("global {\n\tremote {\n\t\twifi = true\n\t}\n}\n",

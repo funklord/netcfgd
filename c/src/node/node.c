@@ -12,6 +12,7 @@
 #include "ncfg/node.h"
 
 #include "ncfg/base.h"
+#include "ncfg/document.h"
 #include "ncfg/secrets.h"
 
 #include "chain/service.h"
@@ -545,14 +546,14 @@ static size_t serve_ask(void *ctx, const uint8_t *caller, const fzn_peer_t *from
 	ncfg_peer_t peer;
 
 	(void)ctx;
-	if (!serving || !serving->call || (!caller && !from)) {
+	if (!serving || !serving->call || (!caller && !from && !ncfg_node_visiting(NULL))) {
 		return 0u;
 	}
-	if (!caller) {
+	if (!caller && from) {
 		peer_of(from, &peer);
 	}
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_ASK, caller,
-	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
+	    caller || !from ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
 	    FZN_DAEMON_CALL_ESCAPED_MAX);
 }
 
@@ -563,14 +564,14 @@ static size_t serve_ask_view(void *ctx, const uint8_t *caller, const fzn_peer_t 
 	ncfg_peer_t peer;
 
 	(void)ctx;
-	if (!serving || !serving->call || (!caller && !from)) {
+	if (!serving || !serving->call || (!caller && !from && !ncfg_node_visiting(NULL))) {
 		return 0u;
 	}
-	if (!caller) {
+	if (!caller && from) {
 		peer_of(from, &peer);
 	}
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_ASK_VIEW, caller,
-	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
+	    caller || !from ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
 	    FZN_DAEMON_CALL_ESCAPED_MAX);
 }
 
@@ -582,14 +583,14 @@ static size_t serve_ask_part(void *ctx, const uint8_t *caller, const fzn_peer_t 
 	ncfg_peer_t peer;
 
 	(void)ctx;
-	if (!serving || !serving->call || (!caller && !from)) {
+	if (!serving || !serving->call || (!caller && !from && !ncfg_node_visiting(NULL))) {
 		return 0u;
 	}
-	if (!caller) {
+	if (!caller && from) {
 		peer_of(from, &peer);
 	}
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_ASK_PART, caller,
-	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
+	    caller || !from ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
 	    FZN_DAEMON_CALL_ESCAPED_MAX);
 }
 
@@ -736,18 +737,11 @@ const char *ncfg_node_claimed_user(void)
 	return fzn_daemon_call_claimed_user();
 }
 
-/*
- * **Declared weak, because the pinned fuzznet has no visits yet** (its sec
- * 1835, project.md 10.1022): absent, the symbol is NULL and nobody is a
- * visitor, which is true; once the pin moves, `node/daemon.o` -- linked here
- * already for every other `fzn_daemon_` call -- defines it and this binds.
- * A test stands in a visitor through `ncfg_node_visitor_source`.
- */
-extern const char *fzn_daemon_visitor(void) __attribute__((weak));
-
+/* fuzznet's visitor (its sec 1835); a test stands one in through
+ * `ncfg_node_visitor_source`. */
 static const char *visitor_from_fuzznet(void)
 {
-	return fzn_daemon_visitor ? fzn_daemon_visitor() : NULL;
+	return fzn_daemon_visitor();
 }
 
 const char *(*ncfg_node_visitor_source)(void) = visitor_from_fuzznet;
@@ -756,6 +750,70 @@ const char *ncfg_node_visitor(void)
 {
 	return ncfg_node_visitor_source ? ncfg_node_visitor_source() : NULL;
 }
+
+/* What fuzznet says of a visitor in a welcomed procedure (its sec 1840), as
+ * netcfgd's tiers: everything, changes, a look, or nothing. */
+static int visiting_from_fuzznet(ncfg_node_visit_t *visit)
+{
+	const fzn_daemon_visiting_t *visiting = fzn_daemon_visiting();
+
+	if (!visiting || !visiting->principal) {
+		return 0;
+	}
+	visit->principal = visiting->principal;
+	visit->granted = visiting->admin        ? NCFG_VISITORS_ADMIN
+	                 : visiting->may_change ? NCFG_VISITORS_LAPTOP
+	                 : visiting->may_read   ? NCFG_VISITORS_VIEW
+	                                        : NCFG_VISITORS_NONE;
+	return 1;
+}
+
+int (*ncfg_node_visiting_source)(ncfg_node_visit_t *visit) = visiting_from_fuzznet;
+
+int ncfg_node_visiting(ncfg_node_visit_t *visit)
+{
+	static const char domain[] = "netcfgd visitor ";
+	ncfg_node_visit_t ignored;
+	uint8_t           seed[sizeof(domain) + 256u];
+	size_t            said;
+
+	if (!visit) {
+		visit = &ignored;
+	}
+	memset(visit, 0, sizeof(*visit));
+	if (!ncfg_node_visiting_source || !ncfg_node_visiting_source(visit) || !visit->principal) {
+		return 0;
+	}
+	/* **Refused, not cut**: two principals cut to the same 256 bytes would
+	 * stand under one key and share each other's kept answers. */
+	said = strlen(visit->principal);
+	if (said > 256u) {
+		ncfg_log_emitf("visit", NCFG_LOG_WARNING, "a visitor's principal of %zu bytes is "
+		    "past the 256 netcfgd keys one by; not answered", said);
+		return 0;
+	}
+	memcpy(seed, domain, sizeof(domain) - 1u);
+	memcpy(seed + sizeof(domain) - 1u, visit->principal, said);
+	{
+		fzn_hash_ops_t hash;
+
+		fzn_hash_monocypher_init(&hash);
+		/* Nonzero is success, fuzznet's way round (session/commitment.h). */
+		if (!hash.hash(hash.ctx, visit->key, sizeof(visit->key), seed,
+		        sizeof(domain) - 1u + said)) {
+			ncfg_log_emitf("visit", NCFG_LOG_ERROR, "no key could be made for %.128s, "
+			    "visiting; not answered", visit->principal);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* `do` is not here: it is the estate's propagation (fuzznet sec 872), and a
+ * visitor is none of the estate. Nor `status`, `eventlog`, `hosts`,
+ * `hostup`, `grant` or `alarms`, which judge an estate key or a local user. */
+const char *const ncfg_node_welcomed[] = { NCFG_NODE_PROCEDURE_ASK, NCFG_NODE_PROCEDURE_ASK_VIEW,
+	NCFG_NODE_PROCEDURE_ASK_PART, NULL };
 
 size_t ncfg_node_local(const char *line, char *reply, size_t cap)
 {
@@ -816,6 +874,10 @@ ncfg_node_serve_t ncfg_node_serve(ncfg_node_t *node, const char *const *extra,
 		loop->begin(loop->context);
 	}
 	ncfg_secret_estate_install(estate_read);
+	/* Whether anybody visits at all is the host's `visit/` settings, off as
+	 * fuzznet comes, and how far netcfgd lets one go is `remote { visitors }`,
+	 * none unwritten (10.1047): naming the procedures lets neither happen. */
+	fzn_daemon_welcome_visitors(ncfg_node_welcomed, 0);
 	code = fzn_daemon_main(argc, argv, &ext);
 	ncfg_secret_estate_install(NULL);
 	serving = NULL;

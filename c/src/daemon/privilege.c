@@ -110,6 +110,9 @@ static const struct {
 	 * implementations: the Rust's privilege gate read only `match` arms, and
 	 * `agent` was an `if`; the C's port of that gate found it (10.760). */
 	{ "remote", "agent", NCFG_PRIV_AUTHORIZATION },
+	/* How far a visitor from outside the estate goes (10.1047): who may
+	 * reach this machine, so root's to write. */
+	{ "remote", "visitors", NCFG_PRIV_AUTHORIZATION },
 	/* One user's grant inside `control` (0347): what that user may do, and
 	 * whether through this machine they reach the estate. */
 	{ "user", "tier", NCFG_PRIV_AUTHORIZATION },

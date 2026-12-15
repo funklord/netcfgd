@@ -666,6 +666,9 @@ int ncfg_main_policy_copy(const ncfg_document_t *document, ncfg_main_policy_t *o
 	out->remote.view = remote->view;
 	out->remote.laptop = remote->laptop;
 	out->remote.root = remote->root;
+	/* How far a visitor goes (10.1047): a field copied one by one is a field
+	 * that can be forgotten, and one forgotten here is none for ever. */
+	out->remote.visitors = remote->visitors;
 	if (!principal_copy(&control->view, &out->control.view) ||
 	    !principal_copy(&control->laptop, &out->control.laptop) ||
 	    !principal_copy(&control->root, &out->control.root) ||
@@ -712,7 +715,9 @@ int ncfg_main_policy_follow(ncfg_main_policy_t *policy, const ncfg_document_t *d
 	    grants_same(&policy->control, control) &&
 	    principal_same(&policy->remote.agent, &remote->agent) &&
 	    policy->remote.view == remote->view && policy->remote.laptop == remote->laptop &&
-	    policy->remote.root == remote->root) ||
+	    policy->remote.root == remote->root &&
+	    policy->remote.visitors.has == remote->visitors.has &&
+	    policy->remote.visitors.value == remote->visitors.value) ||
 	    !ncfg_main_policy_copy(document, &now, err, sizeof(err))) {
 		return 0;
 	}
@@ -1594,6 +1599,7 @@ static size_t node_remote(void *context, const uint8_t key[NCFG_NODE_KEY_LEN], i
 	    contact, body, length, reply, cap);
 }
 
+
 /*
  * A call of one of netcfgd's procedures through fuzznet (`rrpc status
  * [FROM]`, 10.688): a caller on this machine judged by netcfgd's tiers as on
@@ -1609,7 +1615,8 @@ static size_t node_call(void *context, const char *name, const uint8_t *key,
 	size_t          refused;
 
 	if (!key && !peer) {
-		return 0u;
+		return ncfg_main_node_visit(&driven->ask, &driven->policy->remote, name, args, length,
+		    answer, cap, escaped_cap);
 	}
 	if ((refused = ncfg_main_visitor_refused(answer, cap)) != 0u) {
 		return refused;

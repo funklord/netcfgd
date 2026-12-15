@@ -2344,6 +2344,13 @@ static void the_globals_two_silent_drops_round_trip(void)
 	    "\t\tignore = \"docker0\"\n\t}\n"),
 	    "and so is what counts as connected and what is ignored");
 	free(rendered);
+
+	/* 10.1047: a visitor's ceiling round trips, alone in the block too. */
+	text = "global {\n\tremote {\n\t\tvisitors = \"view\"\n\t}\n}\n";
+	rendered = rendering_of(text);
+	round_trips(text, "`visitors` alone round trips");
+	check(holds(rendered, "\t\tvisitors = \"view\"\n"), "  and is in the text");
+	free(rendered);
 }
 
 /*

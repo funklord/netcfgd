@@ -263,6 +263,26 @@ const char *ncfg_node_visitor(void);
 extern const char *(*ncfg_node_visitor_source)(void);
 
 /*
+ * A visitor in a procedure that takes them (10.1047): who, and the tier the
+ * host's owner granted them in fuzznet's `visit/` settings -- `visit/admin`
+ * the top, a permit with `w` laptop, with `r` view -- as an `ncfg_visitors_t`.
+ * 1 while one is being answered, 0 otherwise.
+ */
+typedef struct {
+	const char *principal;
+	int         granted;
+	/* A key of their own, BLAKE2b of who they are: what keeps their staged
+	 * requests and kept answers apart from everybody else's. */
+	uint8_t     key[32];
+} ncfg_node_visit_t;
+int ncfg_node_visiting(ncfg_node_visit_t *visit);
+/* Where `ncfg_node_visiting` asks: fuzznet, unless a test stands in. */
+extern int (*ncfg_node_visiting_source)(ncfg_node_visit_t *visit);
+/* The procedures a visitor reaches at all (10.1047), ended by NULL: the ones
+ * judged by the request's tier, which `ncfg_main_ask` and its kin do. */
+extern const char *const ncfg_node_welcomed[];
+
+/*
  * No transparent huge pages for this process, as the first thing it does:
  * fuzznet's `fzn_daemon_refuse_huge_pages` (its sec 862), which refuses them
  * and, where one was faulted before `main` -- in the loop's large bss --

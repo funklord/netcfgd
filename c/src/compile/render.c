@@ -657,7 +657,8 @@ static void render_remote(const ncfg_remote_policy_t *remote, ncfg_buf_t *body)
 	tiers[0] = remote->view;
 	tiers[1] = remote->laptop;
 	tiers[2] = remote->root;
-	if (!tiers[0] && !tiers[1] && !tiers[2] && principal_is_root(&remote->agent)) {
+	if (!tiers[0] && !tiers[1] && !tiers[2] && principal_is_root(&remote->agent) &&
+	    !remote->visitors.has) {
 		return;
 	}
 	ncfg_buf_add_text(body, "\tremote {\n");
@@ -677,6 +678,13 @@ static void render_remote(const ncfg_remote_policy_t *remote, ncfg_buf_t *body)
 		ncfg_buf_add_text(body, "\t\tagent = ");
 		quote_principal(body, &remote->agent);
 		ncfg_buf_add_char(body, '\n');
+	}
+	if (remote->visitors.has) {
+		static const char *const words[] = { "none", "view", "laptop", "admin" };
+		const int64_t            at = remote->visitors.value;
+
+		ncfg_buf_addf(body, "\t\tvisitors = \"%s\"\n",
+		    at >= 0 && at < (int64_t)NCFG_COUNT_OF(words) ? words[at] : "none");
 	}
 	ncfg_buf_add_text(body, "\t}\n");
 }

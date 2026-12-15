@@ -419,6 +419,25 @@ static int local_holds(const ncfg_authz_roots_t *roots, const ncfg_control_t *co
  * appearing to check the right one. The agent decides who the caller is; this
  * decides what remote can ever reach, whoever they are.
  */
+int ncfg_authz_visitor_policy(const ncfg_remote_policy_t *remote, int granted,
+    ncfg_remote_policy_t *out)
+{
+	int cap = remote && remote->visitors.has ? (int)remote->visitors.value : NCFG_VISITORS_NONE;
+
+	memset(out, 0, sizeof(*out));
+	if (granted < cap) {
+		cap = granted;
+	}
+	if (cap < NCFG_VISITORS_NONE || cap > NCFG_VISITORS_ADMIN) {
+		cap = NCFG_VISITORS_NONE;
+	}
+	/* `remote_allows` nests, so the top flag opens the ones below it. */
+	out->view = cap == NCFG_VISITORS_VIEW;
+	out->laptop = cap == NCFG_VISITORS_LAPTOP;
+	out->root = cap == NCFG_VISITORS_ADMIN;
+	return cap;
+}
+
 static int check_remote(const ncfg_remote_policy_t *remote, const ncfg_proto_request_t *request,
     char *err, size_t err_size)
 {

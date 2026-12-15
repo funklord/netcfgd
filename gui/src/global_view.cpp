@@ -436,6 +436,10 @@ void ncfg_global_view::refresh()
 		    globals.remote_laptop ? QStringLiteral("yes") : QStringLiteral("no") },
 		{ QStringLiteral("admin, remotely"),
 		    globals.remote_root ? QStringLiteral("yes") : QStringLiteral("no") },
+		/* 10.1047: visitors, whom the estate's tiers above do not reach. */
+		{ QStringLiteral("visitors from outside the estate"),
+		    globals.remote_visitors.isEmpty() ? QStringLiteral("none")
+		                                      : globals.remote_visitors },
 	};
 	constexpr int row_count = static_cast<int>(sizeof(rows) / sizeof(rows[0]));
 

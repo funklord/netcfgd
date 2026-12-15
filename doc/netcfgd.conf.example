@@ -346,6 +346,24 @@
 # follows the most permissive tier, so a policy naming a group netcfgd cannot
 # reach is refused loudly at startup rather than quietly ignored.
 
+# VISITORS are people from outside this machine's estate whom its fuzznet
+# lets in -- a login on this host, or a contact who is no member. The tiers
+# above do not reach them: they open the machine to its estate, and a visitor
+# is none of it. `visitors` is the highest tier one may use, and none where it
+# is not written:
+#
+#global {
+#	remote {
+#		root     = true
+#		visitors = "view"
+#	}
+#}
+#
+# fuzznet decides who visits at all (its `visit/` settings, off as it comes)
+# and what each may do there; netcfgd gives a visitor the lower of that and
+# this. A visitor never reads a stored credential's value, and changes only
+# with a confirm window, as an operator does.
+
 
 ##############################################################################
 # INTERFACES

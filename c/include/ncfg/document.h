@@ -2730,7 +2730,21 @@ typedef struct {
 	 * Root by default, so a machine that opens remote access without saying
 	 * who runs the agent has a socket only root can reach (0159). */
 	ncfg_principal_t agent;
+	/* **How far a visitor may go** (10.1047): somebody let in by fuzznet's
+	 * `visit/` settings -- a login, or a contact who is no member -- is none of
+	 * this machine's users nor of its estate. An `ncfg_visitors_t` where
+	 * `has`; nobody where unwritten, and a visitor's own grant from fuzznet
+	 * caps it again. */
+	ncfg_optint_t    visitors;
 } ncfg_remote_policy_t;
+
+/* The highest tier a visitor reaches (10.1047), in tier order. */
+typedef enum {
+	NCFG_VISITORS_NONE,
+	NCFG_VISITORS_VIEW,
+	NCFG_VISITORS_LAPTOP,
+	NCFG_VISITORS_ADMIN,
+} ncfg_visitors_t;
 
 /*
  * UPnP IGD and NAT-PMP/PCP on a router (0310): miniupnpd, started by netcfgd,

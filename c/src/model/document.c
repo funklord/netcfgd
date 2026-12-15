@@ -96,6 +96,10 @@ static const ncfg_enum_t secret_provider_set = WORD_SET("secret provider", secre
 static const char *const slaac_privacy_words[] = { "none", "prefer_temporary" };
 static const ncfg_enum_t slaac_privacy_set = WORD_SET("slaac privacy", slaac_privacy_words);
 
+/* In `ncfg_visitors_t`'s order, the tier words `control` uses. */
+static const char *const visitors_words[] = { "none", "view", "laptop", "admin" };
+static const ncfg_enum_t visitors_set = WORD_SET("visitors", visitors_words);
+
 static const char *const address_source_words[] = { "static", "delegated", "dhcp4", "dhcp6",
 	"slaac", "link_local", "reported" };
 static const ncfg_enum_t address_source_set = WORD_SET("addressing source", address_source_words);
@@ -2721,7 +2725,9 @@ static const ncfg_field_t remote_fields[] = {
 	{ .name = "laptop", .kind = NCFG_F_BOOL, .offset = offsetof(ncfg_remote_policy_t, laptop) },
 	{ .name = "root", .kind = NCFG_F_BOOL, .offset = offsetof(ncfg_remote_policy_t, root) },
 	{ .name = "agent", .kind = NCFG_F_CUSTOM, .custom = &principal_custom,
-	    .offset = offsetof(ncfg_remote_policy_t, agent) }
+	    .offset = offsetof(ncfg_remote_policy_t, agent) },
+	{ .name = "visitors", .kind = NCFG_F_OPT_ENUM, .choices = &visitors_set,
+	    .offset = offsetof(ncfg_remote_policy_t, visitors) }
 };
 static const ncfg_type_t remote_type = TYPE("remote policy", remote_fields);
 

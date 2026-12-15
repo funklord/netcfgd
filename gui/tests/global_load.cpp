@@ -17,6 +17,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QTableWidget>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -117,7 +118,8 @@ int main(int argc, char **argv)
 	QTemporaryDir work;
 	QProcess      daemon;
 	const QString socket = start(&daemon, work.path(),
-	    QStringLiteral("global { control { root = \"any\" } }\n"),
+	    QStringLiteral("global {\n\tcontrol { root = \"any\" }\n"
+	                   "\tremote { visitors = \"view\" }\n}\n"),
 	    QString());
 	ncfg_connection connection;
 	QString         error;
@@ -131,6 +133,25 @@ int main(int argc, char **argv)
 
 	ncfg_global_view view(&connection);
 	view.refresh();
+
+	/* 10.1047: how far a visitor goes is read, and shown beside the remote
+	 * tiers it is not one of. */
+	{
+		ncfg_globals globals;
+		QString      why;
+		auto        *shown = view.findChild<QTableWidget *>();
+		QString      row;
+
+		check(connection.globals(&globals, &why) ? globals.remote_visitors : why,
+		    QStringLiteral("view"), "`visitors` is read from the configuration");
+		for (int at = 0; shown && at < shown->rowCount(); at++) {
+			if (shown->item(at, 0) &&
+			    shown->item(at, 0)->text() == QStringLiteral("visitors from outside the estate")) {
+				row = shown->item(at, 1) ? shown->item(at, 1)->text() : QString();
+			}
+		}
+		check(row, QStringLiteral("view"), "  and shown in the table");
+	}
 	auto *country = view.findChild<QComboBox *>(QStringLiteral("global_country"));
 	check(country && country->findText(QStringLiteral("SE")) > 0 ? QStringLiteral("offered")
 	                                                         : QStringLiteral("not offered"),

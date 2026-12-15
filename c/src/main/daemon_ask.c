@@ -49,6 +49,18 @@
 
 #define ASK_KEPT_MS 60000u
 
+/* **A visitor being answered on this thread** (10.1047): the policy that
+ * judges them in place of the `remote` block, and who they are, for a log;
+ * NULL for every other caller. Set around one call by `ncfg_main_ask_visiting`. */
+static _Thread_local const ncfg_remote_policy_t *visiting_policy;
+static _Thread_local const char                 *visiting_principal;
+
+void ncfg_main_ask_visiting(const ncfg_remote_policy_t *policy, const char *principal)
+{
+	visiting_policy = policy;
+	visiting_principal = policy ? principal : NULL;
+}
+
 /* The same caller, asking the same thing: a remote key, or a local uid. */
 static int same_caller(const ncfg_main_ask_slot_t *slot, const uint8_t *key,
     const ncfg_peer_t *peer)
@@ -410,7 +422,8 @@ static int remote_apply_allowed(const ncfg_proto_apply_t *apply, const uint8_t *
 	}
 	ncfg_node_key_hex(key, who);
 	ncfg_log_emitf("apply", NCFG_LOG_ERROR, "NO ROLLBACK: %s asked for an apply nothing will "
-	    "undo, because: %.*s", who, (int)apply->no_rollback.length, apply->no_rollback.bytes);
+	    "undo, because: %.*s", visiting_principal ? visiting_principal : who,
+	    (int)apply->no_rollback.length, apply->no_rollback.bytes);
 	return 1;
 }
 
@@ -422,9 +435,28 @@ static int answer(ncfg_main_ask_t *ask, const ncfg_proto_request_t *request,
     const ncfg_peer_t *peer, const uint8_t *key, ncfg_arrival_t arrival, ncfg_buf_t *out,
     char *err, size_t err_size)
 {
-	if (!ncfg_authz_permitted(&ask->roots, ask->control, ask->remote, arrival, peer, request,
-	        err, err_size)) {
+	const ncfg_remote_policy_t *remote = visiting_policy ? visiting_policy : ask->remote;
+
+	if (!ncfg_authz_permitted(&ask->roots, ask->control, remote, arrival, peer, request, err,
+	        err_size)) {
+		if (visiting_policy) {
+			const char *needs = ncfg_tier_name((int)ncfg_tier_of(request->kind));
+
+			if (request->kind != NCFG_PROTO_REQ_SECRET_GET) {
+				ncfg_error_set(err, err_size,
+				    "not permitted to a visitor: this needs the `%s` tier, past what this "
+				    "machine's `remote { visitors }` and its owner's `visit/` grant for you "
+				    "allow", needs ? needs : "admin");
+			}
+			ncfg_log_emitf("visit", NCFG_LOG_NOTE, "%s, visiting, asked for what their "
+			    "tier does not reach; refused: %s", visiting_principal ? visiting_principal :
+			    "a visitor", err);
+		}
 		return 0;
+	}
+	if (visiting_policy && ncfg_tier_of(request->kind) != NCFG_TIER_VIEW) {
+		ncfg_log_emitf("visit", NCFG_LOG_NOTE, "%s, visiting, changes this machine",
+		    visiting_principal ? visiting_principal : "a visitor");
 	}
 	if (request->kind == NCFG_PROTO_REQ_MONITOR) {
 		ncfg_error_set(err, err_size,
@@ -440,7 +472,8 @@ static int answer(ncfg_main_ask_t *ask, const ncfg_proto_request_t *request,
 	 * by** (10.1042): noted here, once every request's refusals are past, and turned
 	 * into a link by the tick. Reads are not: the fleet view reads every
 	 * machine every round, and would guard every LAN link for ever. */
-	if (arrival == NCFG_ARRIVED_REMOTE && key && ncfg_tier_of(request->kind) != NCFG_TIER_VIEW) {
+	if (arrival == NCFG_ARRIVED_REMOTE && key && !visiting_policy &&
+	    ncfg_tier_of(request->kind) != NCFG_TIER_VIEW) {
 		struct timespec now;
 		size_t          at;
 		size_t          oldest = 0;
@@ -462,8 +495,8 @@ static int answer(ncfg_main_ask_t *ask, const ncfg_proto_request_t *request,
 	}
 	if (request->kind == NCFG_PROTO_REQ_HELLO) {
 		ncfg_tier_t told[NCFG_TIER_COUNT];
-		size_t      count = ncfg_authz_granted(&ask->roots, ask->control, ask->remote,
-		    arrival, peer, told);
+		size_t      count = ncfg_authz_granted(&ask->roots, ask->control, remote, arrival,
+		    peer, told);
 
 		return ncfg_daemon_hello_encode(told, count, out, err, err_size);
 	}
@@ -679,7 +712,8 @@ size_t ncfg_main_ask(ncfg_main_ask_t *ask, const uint8_t *key, const ncfg_peer_t
 	/* **Who asked, as far as anybody says** (10.1022): a change from another
 	 * host is logged with the user that host says it was made for -- its
 	 * claim, not proof; the key is what is proved. */
-	if (key && from == 0u && ncfg_tier_of(message.u.request.kind) != NCFG_TIER_VIEW) {
+	if (key && from == 0u && !visiting_policy &&
+	    ncfg_tier_of(message.u.request.kind) != NCFG_TIER_VIEW) {
 		const char *claimed = ncfg_node_claimed_user();
 		const char *what = ncfg_proto_request_name((int)message.u.request.kind);
 		char        who[NCFG_NODE_KEY_HEX];

@@ -1794,6 +1794,9 @@ typedef struct {
 	int   remote_view;
 	int   remote_laptop;
 	int   remote_root;
+	/* How far a visitor from outside the estate goes (10.1047): none, view,
+	 * laptop or admin; empty where unwritten, which is none. */
+	char *remote_visitors;
 	/* The country the machine is pinned to (0296), or empty where it
 	 * follows what its radios hear. */
 	char *regdom;

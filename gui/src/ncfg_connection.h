@@ -649,6 +649,8 @@ struct ncfg_globals {
 	bool    remote_view = false;
 	bool    remote_laptop = false;
 	bool    remote_root = false;
+	/* How far a visitor goes (10.1047), empty where unwritten: none. */
+	QString remote_visitors;
 	/* The pinned country (0296), empty where it follows the machine. */
 	QString regdom;
 	/* UPnP (0310): the uplink, empty where it is off, and the LAN

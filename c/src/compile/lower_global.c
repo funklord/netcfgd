@@ -403,6 +403,35 @@ static void lower_remote_key(ncfg_lower_ctx_t *ctx, ncfg_remote_policy_t *remote
 		free(text);
 		return;
 	}
+	/*
+	 * **A visitor's ceiling, a word rather than a flag** (10.1047): the
+	 * tiers below are opened to the estate's callers, and a visitor is none of
+	 * them, so a host open to its estate stays shut to strangers until this
+	 * says otherwise.
+	 */
+	if (strcmp(assignment->key, "visitors") == 0) {
+		static const char *const words[] = { "none", "view", "laptop", "admin" };
+		char  *text = ncfg_as_string(ctx, assignment->value);
+		size_t at;
+
+		if (!text) {
+			return;
+		}
+		for (at = 0; at < (sizeof(words) / sizeof(words[0])); at++) {
+			if (strcmp(text, words[at]) == 0) {
+				remote->visitors.has = 1;
+				remote->visitors.value = (int64_t)at;
+				break;
+			}
+		}
+		if (at == (sizeof(words) / sizeof(words[0]))) {
+			ncfg_diag(ctx, assignment->value->span,
+			    "`visitors` is the highest tier somebody visiting from outside the estate "
+			    "reaches: none, view, laptop or admin");
+		}
+		free(text);
+		return;
+	}
 	/* The same words as `control`, old ones included (0327). */
 	if (strcmp(assignment->key, "view") == 0 || strcmp(assignment->key, "observe") == 0) {
 		tier = &remote->view;
@@ -414,7 +443,7 @@ static void lower_remote_key(ncfg_lower_ctx_t *ctx, ncfg_remote_policy_t *remote
 	} else {
 		ncfg_diag(ctx, assignment->span,
 		    "unknown remote key `%s`: the tiers are view, laptop and admin; `agent` says "
-		    "who may connect", assignment->key);
+		    "who may connect, `visitors` how far a visitor goes", assignment->key);
 		return;
 	}
 	if (!ncfg_as_bool(ctx, assignment->value, &flag)) {

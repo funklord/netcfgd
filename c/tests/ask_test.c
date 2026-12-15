@@ -18,6 +18,8 @@
 
 #include "ncfg/buf.h"
 #include "ncfg/daemon.h"
+#include "ncfg/document.h"
+#include "ncfg/node.h"
 #include "ncfg/proto.h"
 
 #include <stdio.h>
@@ -123,6 +125,44 @@ static const char *once(ncfg_main_ask_t *ask, const uint8_t *key, const ncfg_pee
 
 	(void)snprintf(args, sizeof(args), "0 %s", request);
 	n = ncfg_main_ask(ask, key, peer, args, strlen(args), reply, sizeof(reply), 0u, now);
+	if (!n || !ncfg_status_page_read(reply, n, &page) || page.count >= sizeof(text)) {
+		return "";
+	}
+	memcpy(text, page.bytes, page.count);
+	text[page.count] = '\0';
+	return text;
+}
+
+/* 10.1047: a visitor as fuzznet hands one over in a welcomed procedure, and
+ * what the host's owner granted them. */
+static const char *visitor_name = "login:alice";
+static int         visitor_granted = NCFG_VISITORS_ADMIN;
+
+static int as_visitor(ncfg_node_visit_t *visit)
+{
+	visit->principal = visitor_name;
+	visit->granted = visitor_granted;
+	return 1;
+}
+
+/* The page a visitor's `ask` of `request` answers, as text. */
+static const char *visiting(ncfg_main_ask_t *ask, const ncfg_remote_policy_t *remote,
+    const char *request, uint64_t now)
+{
+	static char        text[2048];
+	char               args[512];
+	char               reply[2048];
+	ncfg_status_page_t page;
+	size_t             n;
+
+	(void)now;
+	(void)snprintf(args, sizeof(args), "0 %s", request);
+	n = ncfg_main_node_visit(ask, remote, NCFG_NODE_PROCEDURE_ASK, args, strlen(args), reply,
+	    sizeof(reply), 0u);
+	if (n > 7u && strncmp(reply, "denied ", 7) == 0) {
+		(void)snprintf(text, sizeof(text), "%.*s", (int)n, reply);
+		return text;
+	}
 	if (!n || !ncfg_status_page_read(reply, n, &page) || page.count >= sizeof(text)) {
 		return "";
 	}
@@ -430,6 +470,99 @@ int main(void)
 		n = ncfg_main_do(&refusing, operator_key, NULL, apply, strlen(apply), reply,
 		    sizeof(reply), 120003u);
 		check(n == 0u, "  nor where the daemon answered with an error");
+	}
+
+	/* 10.1047: visitors -- off unless `remote { visitors }` says, capped by
+	 * the owner's grant in fuzznet, and never by the estate's `remote` tiers. */
+	{
+		ncfg_remote_policy_t open_estate;
+		ncfg_remote_policy_t judged;
+		ncfg_main_ask_t      guest = ask;
+		size_t               at_slot;
+		int                  second_key_differs = 0;
+		uint8_t              alice[32];
+		ncfg_node_visit_t    visit;
+
+		memset(guest.slots, 0, sizeof(guest.slots));
+		memset(guest.parts, 0, sizeof(guest.parts));
+		guest.answer = fake_answer;
+		guest.operator_count = 0;
+		memset(&open_estate, 0, sizeof(open_estate));
+		open_estate.view = open_estate.laptop = open_estate.root = 1;
+
+		check(ncfg_authz_visitor_policy(&open_estate, NCFG_VISITORS_ADMIN, &judged) ==
+		          NCFG_VISITORS_NONE && !judged.view && !judged.laptop && !judged.root,
+		    "a machine open to its estate takes no visitor while `visitors` is unwritten");
+		open_estate.visitors.has = 1;
+		open_estate.visitors.value = NCFG_VISITORS_LAPTOP;
+		check(ncfg_authz_visitor_policy(&open_estate, NCFG_VISITORS_ADMIN, &judged) ==
+		          NCFG_VISITORS_LAPTOP && judged.laptop && !judged.root,
+		    "  `visitors = \"laptop\"` caps an owner's `visit/admin` at laptop");
+		check(ncfg_authz_visitor_policy(&open_estate, NCFG_VISITORS_VIEW, &judged) ==
+		          NCFG_VISITORS_VIEW && judged.view && !judged.laptop,
+		    "  and a visitor the owner let only look stays at view");
+
+		n = ncfg_main_node_visit(&guest, &open_estate, NCFG_NODE_PROCEDURE_ASK, "0 {}", 4u,
+		    reply, sizeof(reply), 0u);
+		check(n == 0u, "with nobody visiting, a call nobody can be judged for is not answered");
+
+		ncfg_node_visiting_source = as_visitor;
+		runs = 0;
+		open_estate.visitors.has = 0;
+		said = visiting(&guest, &open_estate, "{\"request\":\"plan\"}", 0u);
+		check(runs == 0u && strncmp(said, "denied ", 7) == 0 && strstr(said, "visitors"),
+		    "a visitor to a machine whose `visitors` is unwritten is refused, and told why");
+
+		open_estate.visitors.has = 1;
+		open_estate.visitors.value = NCFG_VISITORS_VIEW;
+		said = visiting(&guest, &open_estate, "{\"request\":\"plan\"}", 0u);
+		check(runs == 1u && strncmp(said, "{\"response\":\"x\"", 15) == 0,
+		    "  with `visitors = \"view\"`, a visitor's read is answered");
+		said = visiting(&guest, &open_estate, "{\"request\":\"apply\",\"confirm\":90}", 0u);
+		check(runs == 1u && strstr(said, "error") != NULL && strstr(said, "visitor") != NULL,
+		    "  and their change refused, though the estate's `remote` opens admin, saying why");
+
+		open_estate.visitors.value = NCFG_VISITORS_ADMIN;
+		visitor_granted = NCFG_VISITORS_VIEW;
+		said = visiting(&guest, &open_estate, "{\"request\":\"apply\",\"confirm\":90}", 0u);
+		check(runs == 1u && strstr(said, "error") != NULL,
+		    "with `visitors = \"admin\"`, a visitor the owner let only look changes nothing");
+		visitor_granted = NCFG_VISITORS_ADMIN;
+		said = visiting(&guest, &open_estate, "{\"request\":\"apply\",\"confirm\":null}", 0u);
+		check(runs == 1u && strstr(said, "confirm window") != NULL,
+		    "  one granted everything applies only with a confirm window, as an operator");
+		said = visiting(&guest, &open_estate, "{\"request\":\"apply\",\"confirm\":90}", 0u);
+		check(runs == 2u && strncmp(said, "{\"response\":\"x\"", 15) == 0,
+		    "  and with one, applies");
+		check(guest.operator_count == 0u,
+		    "  and is noted as no operator of the estate (10.1042)");
+
+		(void)ncfg_node_visiting(&visit);
+		memcpy(alice, visit.key, sizeof(alice));
+		visitor_name = "login:bob";
+		(void)ncfg_node_visiting(&visit);
+		second_key_differs = memcmp(alice, visit.key, sizeof(alice)) != 0;
+		check(second_key_differs, "two visitors stand under keys of their own");
+		for (at_slot = 0; at_slot < NCFG_MAIN_ASK_SLOTS; at_slot++) {
+			if (guest.slots[at_slot].remote &&
+			    memcmp(guest.slots[at_slot].key, visit.key, sizeof(visit.key)) == 0) {
+				second_key_differs = 0;
+			}
+		}
+		check(second_key_differs, "  so bob is handed none of alice's kept answers");
+		{
+			static char long_name[300];
+
+			memset(long_name, 'a', sizeof(long_name) - 1u);
+			long_name[sizeof(long_name) - 1u] = '\0';
+			visitor_name = long_name;
+			check(!ncfg_node_visiting(&visit),
+			    "a principal past 256 bytes is not answered, rather than cut to share a key");
+		}
+		visitor_name = "login:alice";
+		ncfg_node_visiting_source = NULL;
+		check(!ncfg_node_visiting(&visit), "with no source of visitors at all, nobody visits");
+		ncfg_main_ask_free(&guest);
 	}
 
 	ncfg_buf_free(&joined);

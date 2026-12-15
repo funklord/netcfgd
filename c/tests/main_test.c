@@ -732,6 +732,21 @@ static void the_control_policy_is_copied_and_outlives_its_document(void)
 	    policy.control.laptop.kind == NCFG_PRINCIPAL_ANY &&
 	    ncfg_main_remote_is_open(&policy.remote), "a right given is had by a daemon that runs");
 	check(!ncfg_main_policy_follow(&policy, document), "  once, and not at every look");
+	/* 10.1047: a visitor's ceiling follows too, alone of everything else. */
+	{
+		ncfg_document_t *visited = ncfg_document_read(text, strlen(text), err, sizeof(err));
+
+		if (visited) {
+			visited->globals.remote.visitors.has = 1;
+			visited->globals.remote.visitors.value = NCFG_VISITORS_VIEW;
+		}
+		check(visited && ncfg_main_policy_follow(&policy, visited) &&
+		    policy.remote.visitors.has && policy.remote.visitors.value == NCFG_VISITORS_VIEW,
+		    "a change to `visitors` alone is followed while the daemon runs");
+		check(ncfg_main_policy_follow(&policy, document) && !policy.remote.visitors.has,
+		    "  and taken away again");
+		ncfg_document_free(visited);
+	}
 	check(!ncfg_main_policy_follow(&policy, NULL) &&
 	    policy.control.laptop.kind == NCFG_PRINCIPAL_ANY,
 	    "a configuration that did not compile takes none away");

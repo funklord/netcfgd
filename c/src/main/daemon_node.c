@@ -430,12 +430,71 @@ static int hostup_word(const char *word, size_t max)
 }
 
 /*
+ * **A visitor's call** (10.1047): somebody fuzznet let in from outside the
+ * estate, in a procedure `ncfg_node_welcomed` names. They have neither a key
+ * nor a peer, so they stand under a key of their own, made from who they are
+ * -- which keeps their staged requests and kept answers apart from anybody
+ * else's -- and are judged by the lower of `remote { visitors }` and what the
+ * host's owner granted them, never by the `remote` block that opens this
+ * machine to its estate.
+ */
+size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_remote_policy_t *remote,
+    const char *name, const char *args, size_t length, char *answer, size_t cap,
+    size_t escaped_cap)
+{
+	ncfg_node_visit_t    visit;
+	ncfg_remote_policy_t policy;
+	struct timespec      now;
+	size_t               said;
+	uint64_t             now_ms;
+	int                  tier;
+
+	if (!ncfg_node_visiting(&visit)) {
+		return 0u;
+	}
+	tier = ncfg_authz_visitor_policy(remote, visit.granted, &policy);
+	if (tier == NCFG_VISITORS_NONE) {
+		int wrote;
+
+		ncfg_log_emitf("visit", NCFG_LOG_NOTE, "%.128s, visiting, called %s; refused: %s",
+		    visit.principal, name,
+		    visit.granted == NCFG_VISITORS_NONE
+		        ? "the host's owner granted them nothing here"
+		        : "this machine takes no visitors (`remote { visitors }`)");
+		wrote = snprintf(answer, cap, "denied netcfgd on this machine takes no visitors: "
+		    "its `remote { visitors }` says how far one may go, and says none\n");
+		return wrote > 0 && (size_t)wrote < cap ? (size_t)wrote : 0u;
+	}
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	now_ms = (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+	ncfg_main_ask_visiting(&policy, visit.principal);
+	if (strcmp(name, NCFG_NODE_PROCEDURE_ASK_PART) == 0) {
+		said = ncfg_main_ask_part(ask, visit.key, NULL, args, length, answer, cap, now_ms);
+	} else if (strcmp(name, NCFG_NODE_PROCEDURE_ASK) == 0) {
+		said = ncfg_main_ask(ask, visit.key, NULL, args, length, answer, cap, escaped_cap,
+		    now_ms);
+	} else if (strcmp(name, NCFG_NODE_PROCEDURE_ASK_VIEW) == 0) {
+		said = ncfg_main_ask_view(ask, visit.key, NULL, args, length, answer, cap,
+		    escaped_cap, now_ms);
+	} else {
+		said = 0u; /* not welcomed: fuzznet refuses it before here */
+	}
+	ncfg_main_ask_visiting(NULL, NULL);
+	return said;
+}
+
+/*
  * **A visitor is refused here, whatever they ask** (project.md 10.1022).
  * fuzznet runs a visitor's line as the node's own user, which this daemon is,
  * with no peer credentials of their own: judged as they arrive, a person the
  * node's owner let in to look would have root's tier -- and `get status PATH`
  * would write a root-owned file wherever they named. Nothing netcfgd answers
  * locally is for somebody who is not of this machine or its estate.
+ *
+ * Since fuzznet eb50d230 a visitor reaches only the procedures netcfgd
+ * welcomes (10.1047), with neither key nor peer, and is judged there by
+ * `remote { visitors }`; everywhere else fuzznet refuses them first. This
+ * stays as the second lock on every path that was not welcomed.
  */
 size_t ncfg_main_visitor_refused(char *reply, size_t cap)
 {

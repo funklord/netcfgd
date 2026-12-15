@@ -504,6 +504,16 @@ int ncfg_authz_permitted(const ncfg_authz_roots_t *roots, const ncfg_control_t *
     const ncfg_proto_request_t *request, char *err, size_t err_size);
 
 /*
+ * **A visitor's policy** (10.1047): the `remote` policy a caller from outside
+ * the estate is judged by, the lower of `remote { visitors }` -- none where
+ * unwritten -- and `granted`, the tier the host's owner gave them in fuzznet,
+ * both `ncfg_visitors_t`. Into `out`, which opens that tier and nothing else of
+ * `remote`'s; returns the tier, NCFG_VISITORS_NONE opening nothing.
+ */
+int ncfg_authz_visitor_policy(const ncfg_remote_policy_t *remote, int granted,
+    ncfg_remote_policy_t *out);
+
+/*
  * Every tier this peer satisfies, written into `out` in tier order.
  *
  * The same question `ncfg_authz_check` asks per request, asked once for all

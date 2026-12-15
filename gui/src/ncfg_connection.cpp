@@ -1941,6 +1941,7 @@ bool ncfg_connection::globals(ncfg_globals *out, QString *error)
 	out->remote_view = found.remote_view != 0;
 	out->remote_laptop = found.remote_laptop != 0;
 	out->remote_root = found.remote_root != 0;
+	out->remote_visitors = from_c(found.remote_visitors);
 	ncfg_globals_free(&found);
 	return true;
 }

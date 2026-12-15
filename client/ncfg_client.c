@@ -4670,6 +4670,7 @@ void ncfg_globals_free(ncfg_globals_t *globals)
 	}
 	free(globals->networking);
 	free(globals->profile);
+	free(globals->remote_visitors);
 	free(globals->regdom);
 	free(globals->upnp_uplink);
 	free(globals->upnp_lan);
@@ -6368,6 +6369,7 @@ int ncfg_client_globals(ncfg_client_t *client, ncfg_globals_t *out, char *err, s
 	    tier_member_name(doc, remote, "laptop", "wifi")), 0);
 	out->remote_root = ncfg_json_bool(doc, ncfg_json_member(doc, remote,
 	    tier_member_name(doc, remote, "root", "admin")), 0);
+	out->remote_visitors = member_text(doc, remote, "visitors");
 	out->regdom = member_text(doc, globals, "regdom");
 
 	uint32_t upnp = ncfg_json_member(doc, globals, "upnp");
