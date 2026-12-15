@@ -47,3 +47,7 @@
 # and left ttyUSB3, checked by looking at what had the ports open rather than
 # assumed from the port order.
 SUBSYSTEM=="tty", ATTRS{idVendor}=="2c7c", ATTRS{idProduct}=="6007", ENV{ID_USB_INTERFACE_NUM}=="03", SYMLINK+="netcfgd-modem-at", ENV{ID_MM_PORT_IGNORE}="1"
+
+# Ericsson F5521gw (funklapthai's WWAN slot): `ttyACM1`, interface 03, the
+# second of its two ports that answer AT.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0bdb", ATTRS{idProduct}=="1911", ENV{ID_USB_INTERFACE_NUM}=="03", SYMLINK+="netcfgd-modem-at", ENV{ID_MM_PORT_IGNORE}="1"

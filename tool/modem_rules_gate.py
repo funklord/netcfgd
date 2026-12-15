@@ -105,11 +105,17 @@ def main():
 			)
 			continue
 		number, interface = entries[identifier]
-		expected = f"{int(values['at']):02d}"
+		# **The tty's index is its interface's number only on some modules**:
+		# a Quectel's ttyUSB3 is interface 03, an Ericsson F5521gw's ttyACM1 is
+		# 03 too (measured on funklapthai, 2026-12-15). `usbif=` says so where
+		# they differ, and is then what the rule has to match.
+		said = values.get("usbif", values["at"])
+		expected = f"{int(said):02d}"
 		if interface != expected:
 			failures.append(
 				f"{RULES}:{number}: {identifier} matches interface "
-				f"`{interface}`, and {TABLE} says `at={values['at']}` "
+				f"`{interface}`, and {TABLE} says "
+				f"`{'usbif' if 'usbif' in values else 'at'}={said}` "
 				f"(which is `{expected}` here)"
 			)
 

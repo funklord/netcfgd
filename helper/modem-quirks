@@ -38,6 +38,10 @@
 # at the primary on such a machine gets a timeout that looks like a module
 # fault and is contention. The row below says 3 for the one module measured;
 # an example showing 2 is illustrative and not a default.
+#   usbif=      NN                        -- the USB interface that tty is, where
+#                                            it is not `at=`'s number: on a
+#                                            cdc_acm module the ttys count 0, 1,
+#                                            2 and the interfaces 01, 03, 09
 #   autoconnect=yes | no                  -- the module dials its own context
 #                                            on registration
 #   note=       free text, no spaces around `=`
@@ -156,4 +160,4 @@
 # is off in Sweden; with no SIM it refuses even a scan (`AT+COPS=?`), so its
 # antenna, its SIM slot, autoconnect and what starts NCM data (Ericsson's
 # `AT*ENAP`) are not measured.
-0bdb:1911  data=ncm helper=at at=1 note=F5521gw,3G-only,EMRDY-on-open,no-SIM-when-read
+0bdb:1911  data=ncm helper=at at=1 usbif=03 note=F5521gw,3G-only,EMRDY-on-open,no-SIM-when-read
