@@ -512,8 +512,8 @@ void ncfg_main_window::closeEvent(QCloseEvent *event)
  * user with no node. */
 /*
  * The user's own host's events, held for the window's life (10.1046): `estate`
- * and `member` say the estate changed, which is when its members are asked
- * again. Eventually consistent rather than polled: what a host's journal
+ * and `member` say the estate changed, and `visit` that a visit began or ended
+ * (fuzznet sec 1835, 10.1047), which is when the machines are asked again. Eventually consistent rather than polled: what a host's journal
  * takes in from its peers, a join among it, reaches the window in the event
  * that applied it. A dropped stream is held again a few seconds on, and
  * between the two a Refresh still looks; where this user has no host of its
@@ -558,7 +558,7 @@ void ncfg_main_window::hold_estate_events()
 			const QByteArray line = estate_heard.left(end);
 			estate_heard.remove(0, end + 1);
 			changed = changed || line.startsWith("event estate ") ||
-			          line.startsWith("event member ");
+			          line.startsWith("event member ") || line.startsWith("event visit ");
 		}
 		if (changed) {
 			look_for_members();
@@ -627,6 +627,19 @@ QStringList ncfg_main_window::estate_members()
 	                          sizeof(ignored))) {
 		for (size_t at = 0; at < count; at++) {
 			found << QString::fromUtf8(keys[at]);
+		}
+	}
+	/* **And the machines this person is visiting** (10.1047): outside the
+	 * estate, reached by the visit their own host holds, which `ncfg --at`
+	 * already finds. A visit is a user host's, so none through root's node. */
+	if (!root_run[0] && ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+	    ncfg_fuzznet_visits(socket, keys, 256u, &count, ignored, sizeof(ignored))) {
+		for (size_t at = 0; at < count; at++) {
+			const QString key = QString::fromUtf8(keys[at]);
+
+			if (!found.contains(key)) {
+				found << key;
+			}
 		}
 	}
 	return found;

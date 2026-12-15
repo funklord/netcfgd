@@ -7134,6 +7134,13 @@ fuzznet's `list visit` too, the visits that are `in`, so the start of a key
 does (`ncfg_fuzznet_visits`, `client_test`, which fails with the `in` filter
 taken out).
 
+**The window lists them too**: its machine box and fleet tab take the
+machines this person is visiting beside the estate's, by the same
+`ncfg_fuzznet_visits`, and ask again when the user's host publishes `event
+visit` as one begins or ends. A node opened from the box is asked through the
+user's host, which goes by the visit. Not exercised against a live visit: the
+client call is tested, the window's use of it was built and not run.
+
 ## 10.1046 The window hears a machine join, and Refresh refreshes {#window-hears-joins}
 
 Status:  settled 2026-12-15
