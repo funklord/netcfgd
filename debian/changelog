@@ -1,3 +1,15 @@
+netcfgd (0.88) unstable; urgency=medium
+
+  * A link NFS runs over is not cut: the observation says what uses each
+    link (clients connected to this server, shares mounted from another),
+    and the planner refuses to disrupt it unless an apply names it with
+    --allow-disruption. `ncfg status` and the links tab show the uses.
+  * A share in use holds its server up through fuzznet's hostup: a client
+    holds the machine it mounts from, a server holds itself while a
+    client is connected. Each machine publishes its addresses for this.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 06:00:59 +0100
+
 netcfgd (0.87-001) unstable; urgency=medium
 
   * Each profile says what it does where it is chosen: the tray's tooltip,
