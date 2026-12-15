@@ -1627,6 +1627,13 @@ static int command_nodes(const ncfg_cli_options_t *options, const char **positio
 	for (at = 0; at < count; at++) {
 		ncfg_out_writef("%s\n", keys[at]);
 	}
+	/* **Nothing at all read as a fault**: a host in no estate lists no member,
+	 * itself included, and printed nothing. Said on stderr, so a script reading
+	 * the keys still reads none. */
+	if (count == 0u) {
+		(void)fprintf(stderr, "ncfg: no hosts: this machine is in no estate yet; "
+		                      "`ncfg pair` makes one or joins one\n");
+	}
 	return NCFG_CLI_EXIT_OK;
 }
 
