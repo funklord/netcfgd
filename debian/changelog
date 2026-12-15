@@ -1,3 +1,12 @@
+netcfgd (0.88-005) unstable; urgency=medium
+
+  * fuzznet 2995b95e: visits and the connect view, lost and stolen marks,
+    a switch-off that waits for a blocking login1 inhibitor, and tables
+    allocated at first use. A visitor is refused by every procedure and
+    by the daemon's local line.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 13:24:45 +0100
+
 netcfgd (0.88-004) unstable; urgency=medium
 
   * An ssh session to this machine, and an operator of the estate who
