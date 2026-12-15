@@ -1,3 +1,12 @@
+netcfgd (0.88-002) unstable; urgency=medium
+
+  * Each host names itself in the estate (`host/name`, its hostname) where
+    nobody has, so `ncfg hold`, `holds` and `turn-on` find it by name,
+    also while it is off. A name somebody set is left as it is.
+  * An NFS server counts each connected client once.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 07:16:11 +0100
+
 netcfgd (0.88-001) unstable; urgency=medium
 
   * Only addresses on links that are up with carrier are published for an
