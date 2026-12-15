@@ -7148,6 +7148,22 @@ faults showed first, both fixed with `make hull-bond-boot`:
   planned only where the running mode has a member in use; the mode warning
   is the thing to act on otherwise.
 
+**The last unknown, at boot and with live connections, held on 0.87-001
+(2026-12-15).** After a reboot with the cable out, `bond0` came up
+active-backup, both members enslaved at 7 s and the radio active at 10.5 s,
+the lease the same, `ncfg plan` empty. Cable in at 04:30:21: the bond made
+`eth0` active within the second. An ssh session the holder held open was
+unaffected by the cable going in and out, and 20 MB sent to the laptop over the
+cable arrived on `eth0`, with `wlan0`'s counters unmoved -- so the bond really
+runs on the cable, not on the radio all along.
+
+That reboot showed one thing about laptops rather than netcfgd: **with the lid
+shut, `reboot` suspended the machine.** On Devuan the shutdown goes through
+sysvinit, which elogind does not know about; ending the desktop session
+released its lid inhibitor, and elogind acted on the shut lid a second later.
+The reboot finished only when the lid was opened, 46 minutes on. Reboot a
+laptop with `elogind-inhibit --what=handle-lid-switch:sleep reboot`.
+
 And one fault of the session's own, recorded so it is not repeated: **a
 configuration write on a machine whose daemon reconciles is an apply**, with no
 confirm window. Taking the radio's own DHCP away ahead of the bond took the
