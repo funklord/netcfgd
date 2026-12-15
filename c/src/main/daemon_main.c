@@ -1606,9 +1606,13 @@ static size_t node_call(void *context, const char *name, const uint8_t *key,
 {
 	node_driven_t  *driven = context;
 	struct timespec now;
+	size_t          refused;
 
 	if (!key && !peer) {
 		return 0u;
+	}
+	if ((refused = ncfg_main_visitor_refused(answer, cap)) != 0u) {
+		return refused;
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_DO) == 0) {
 		(void)clock_gettime(CLOCK_MONOTONIC, &now);
@@ -1682,6 +1686,9 @@ static size_t node_answer(void *context, const ncfg_peer_t *peer, const char *li
 
 	if (strncmp(line, verb, sizeof(verb) - 1u) != 0) {
 		return 0u;
+	}
+	if ((wrote = (int)ncfg_main_visitor_refused(reply, cap)) != 0) {
+		return (size_t)wrote;
 	}
 	path = line + sizeof(verb) - 1u;
 	memset(&request, 0, sizeof(request));

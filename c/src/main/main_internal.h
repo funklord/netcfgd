@@ -431,6 +431,11 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
     const char *args, size_t length, char *reply, size_t cap,
     size_t (*ask)(const char *line, char *said, size_t said_cap));
 
+/* Where the caller is a fuzznet visitor (`ncfg_node_visitor`), the refusal's
+ * length in `reply`, logged; 0 for anybody else. First in every answer the
+ * node hands this daemon (10.1022). */
+size_t ncfg_main_visitor_refused(char *reply, size_t cap);
+
 /*
  * netcfgd's alarms in the estate's list (fuzznet sec 1817, project.md 10.1024):
  * a condition raised while a look finds it, cleared by the look that does not.

@@ -253,6 +253,14 @@ size_t ncfg_node_local(const char *line, char *reply, size_t cap);
  * `fzn_daemon_call_claimed_user`, its sec 1824), while that call is being
  * answered: a claim by an estate member, to log, never proof. NULL for none. */
 const char *ncfg_node_claimed_user(void);
+/* Who is asking, where it is a visitor -- somebody logged in here from a
+ * machine not of this estate, as `login:alice` (fuzznet sec 1835) -- and NULL
+ * otherwise, as while no fuzznet that has visits is linked. fuzznet runs a
+ * visitor's line as the node's own user, which this daemon is, so a caller it
+ * hands over is not to be judged by who it says it is (10.1022). */
+const char *ncfg_node_visitor(void);
+/* Where `ncfg_node_visitor` asks: fuzznet, unless a test stands in. */
+extern const char *(*ncfg_node_visitor_source)(void);
 
 /*
  * No transparent huge pages for this process, as the first thing it does:

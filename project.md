@@ -8197,9 +8197,21 @@ here.** fuzznet's visits (inbox 20261215T1115Z) let a login the node's owner
 admits run verbs "as the node's own user", naming them by
 `fzn_daemon_visitor()`; netcfgd's daemon is that user, and its procedures
 judge a caller with no key as this machine's own -- root. So a visitor given
-`visit/permit/ask` would have root's tier. Before taking the pin: judge a
-visitor as an operator of the estate (the `remote` block) or refuse them.
-Nothing is exposed today: the pinned fuzznet (1b8f5a48) has no visits.
+`visit/permit/ask` would have root's tier -- and `get status PATH`, the
+daemon's local line, writes a file owned by its caller at PATH, so a root-owned
+file wherever a visitor named. **Built before the pin moves** (2026-12-15, the
+holder's "add the visitor guard before the fuzznet pin moves"): every answer the
+node hands this daemon -- its procedures and its local line -- refuses a visitor
+first (`ncfg_main_visitor_refused`), logged with who they logged in as.
+Refused rather than judged as an operator: nothing netcfgd answers locally is
+for somebody of neither this machine nor its estate, and an operator's grant
+comes from the `remote` block, which a visitor's login is not. The pinned
+fuzznet (1b8f5a48) has no visits, so `fzn_daemon_visitor` is declared weak in
+`node/node.c`: absent, it is NULL -- `nm` shows `w` -- and nobody is a visitor;
+once the pin moves, the object that defines every other `fzn_daemon_` call
+defines it too and it binds. `node.c` compiles against fuzznet's own header,
+which declares it plainly. `node_answer_test` stands a visitor in and sees the
+refusal, and with the pinned fuzznet sees nobody refused.
 
 **A change from another host names its user in the log**: the far daemon
 logs `host KEY asks for KIND, for user NAME`, NAME being what the asking

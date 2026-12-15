@@ -334,6 +334,32 @@ static void a_grant_from_the_estate_needs_its_admin(void)
 	check(gone, "the scratch configuration is gone, nothing beside it left");
 }
 
+/* A visitor, as fuzznet names one while their line runs (its sec 1835). */
+static const char *as_visitor(void)
+{
+	return "login:alice";
+}
+
+/*
+ * 10.1022: a fuzznet visitor runs as the node's own user, root here, so every
+ * answer the node hands this daemon refuses one before anything else.
+ */
+static void a_visitor_is_refused_whatever_they_ask(void)
+{
+	char   reply[512];
+	size_t n;
+
+	check(ncfg_node_visitor() == NULL && ncfg_main_visitor_refused(reply, sizeof(reply)) == 0u,
+	    "with the pinned fuzznet, nobody is a visitor, and nothing is refused for being one");
+	ncfg_node_visitor_source = as_visitor;
+	n = ncfg_main_visitor_refused(reply, sizeof(reply));
+	check(n > 0u && strncmp(reply, "denied ", 7) == 0 && strstr(reply, "visitor") != NULL,
+	    "  while a visitor is refused, and told why");
+	ncfg_node_visitor_source = NULL;
+	check(ncfg_main_visitor_refused(reply, sizeof(reply)) == 0u,
+	    "  and with no source of visitors at all, nobody is one");
+}
+
 int main(void)
 {
 	ncfg_main_policy_t policy;
@@ -346,6 +372,7 @@ int main(void)
 	size_t             count;
 	ncfg_status_page_t past;
 
+	a_visitor_is_refused_whatever_they_ask();
 	memset(&policy, 0, sizeof(policy));
 	memset(&observed, 0, sizeof(observed));
 	ncfg_buf_init(&whole, NCFG_PROTO_MAX_LINE);

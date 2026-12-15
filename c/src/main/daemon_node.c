@@ -429,6 +429,29 @@ static int hostup_word(const char *word, size_t max)
 	return 1;
 }
 
+/*
+ * **A visitor is refused here, whatever they ask** (project.md 10.1022).
+ * fuzznet runs a visitor's line as the node's own user, which this daemon is,
+ * with no peer credentials of their own: judged as they arrive, a person the
+ * node's owner let in to look would have root's tier -- and `get status PATH`
+ * would write a root-owned file wherever they named. Nothing netcfgd answers
+ * locally is for somebody who is not of this machine or its estate.
+ */
+size_t ncfg_main_visitor_refused(char *reply, size_t cap)
+{
+	const char *visitor = ncfg_node_visitor();
+
+	if (!visitor) {
+		return 0u;
+	}
+	ncfg_log_emitf("node", NCFG_LOG_NOTE,
+	    "%.64s, a visitor logged in from elsewhere, asked netcfgd; refused, as a visitor "
+	    "runs as this node's own user and netcfgd would take them for root", visitor);
+	return say(reply, cap, "denied",
+	    "a visitor is not one of this machine's users nor of its estate, and netcfgd answers "
+	    "neither its socket's verbs nor its procedures for one");
+}
+
 size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
     const char *args, size_t length, char *reply, size_t cap,
     size_t (*ask)(const char *line, char *said, size_t said_cap))

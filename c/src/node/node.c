@@ -736,6 +736,27 @@ const char *ncfg_node_claimed_user(void)
 	return fzn_daemon_call_claimed_user();
 }
 
+/*
+ * **Declared weak, because the pinned fuzznet has no visits yet** (its sec
+ * 1835, project.md 10.1022): absent, the symbol is NULL and nobody is a
+ * visitor, which is true; once the pin moves, `node/daemon.o` -- linked here
+ * already for every other `fzn_daemon_` call -- defines it and this binds.
+ * A test stands in a visitor through `ncfg_node_visitor_source`.
+ */
+extern const char *fzn_daemon_visitor(void) __attribute__((weak));
+
+static const char *visitor_from_fuzznet(void)
+{
+	return fzn_daemon_visitor ? fzn_daemon_visitor() : NULL;
+}
+
+const char *(*ncfg_node_visitor_source)(void) = visitor_from_fuzznet;
+
+const char *ncfg_node_visitor(void)
+{
+	return ncfg_node_visitor_source ? ncfg_node_visitor_source() : NULL;
+}
+
 size_t ncfg_node_local(const char *line, char *reply, size_t cap)
 {
 	return fzn_daemon_local(line, reply, cap);
