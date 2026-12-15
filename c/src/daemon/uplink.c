@@ -42,6 +42,7 @@
 #include "ncfg/config.h"
 #include "ncfg/document.h"
 #include "ncfg/linkset.h"
+#include "ncfg/log.h"
 #include "ncfg/observed.h"
 
 #include <stdio.h>
@@ -352,10 +353,18 @@ int ncfg_uplink_make(ncfg_daemon_state_t *state, ncfg_buf_t *out, char *err, siz
 	}
 	if (!ncfg_uplink_compose(state->paths.config, state->desired, state->observed, &uplink, err,
 	        err_size)) {
+		ncfg_log_emitf("config", NCFG_LOG_INFO, "asked for the `uplink` group, and wrote none: %s",
+		    err);
 		return 0;
 	}
 	ok = ncfg_uplink_write(state->paths.config, state->paths.factory, &uplink, NULL, err,
 	    err_size);
+	if (ok) {
+		ncfg_log_emitf("config", NCFG_LOG_INFO, "wrote the `uplink` group, as asked; %zu "
+		    "radio file(s) rewritten with their preference", uplink.refresh_count);
+	} else {
+		ncfg_log_emitf("config", NCFG_LOG_WARNING, "could not write the `uplink` group: %s", err);
+	}
 	ncfg_uplink_free(&uplink);
 	if (!ok) {
 		return 0;
