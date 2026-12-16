@@ -382,6 +382,11 @@ void ncfg_main_address_look(ncfg_main_address_watch_t *watch, uint64_t now);
  */
 size_t ncfg_main_node_remote(const ncfg_main_policy_t *policy, const ncfg_observed_t *observed,
     int contact, const char *request, size_t length, char *reply, size_t cap);
+/* One page of `whole` from `from` into `reply`: the header and as many bytes as
+ * fit `cap`, and fit `escaped_cap` once escaped where that is not 0. 0 where not
+ * even the header would. */
+size_t ncfg_main_page_of(const char *whole, size_t total, uint64_t digest, size_t from,
+    char *reply, size_t cap, size_t escaped_cap);
 /* The status procedure's page (`rrpc status [FROM]`, fuzznet sec 853):
  * `local` the caller's peer on this machine, or NULL for an operator of the
  * estate. `escaped_cap`, where not 0, bounds the page as fuzznet escapes it. */

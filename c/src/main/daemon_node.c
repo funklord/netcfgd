@@ -218,73 +218,61 @@ static size_t say(char *reply, size_t cap, const char *word, const char *sentenc
 }
 
 /*
- * The length of `text` as fuzznet's local grammar escapes it (its sec 668): a
- * byte up to a space, a `%`, a comma or DEL takes three.
+ * The status being read, rendered once and kept while its pages are asked for.
+ *
+ * A page is under 900 bytes, what one reply line or datagram carries, so a
+ * machine with twenty links is forty of them, and each rendered and digested the
+ * whole answer again: 60 ms of the daemon for one `ncfg status`, 1.7 s at 400
+ * links, paid too by a router a phone asks (project.md 10.1051). **And it keeps
+ * a read whole**: where the machine moved between two pages their digests
+ * differed and the reader began again, which a long status of a busy machine
+ * could do for ever.
+ *
+ * The first page renders, always, so what is read is never older than the
+ * reading of it. Freed with the last page, and a reader that went away in the
+ * middle leaves one answer until the next. Every caller is judged before this is
+ * looked at, and one that may read the status reads the same one. On the node's
+ * loop alone, as every procedure is.
  */
-static size_t escaped_length(const char *text, size_t length)
+#define STATUS_KEPT_SECONDS 10
+
+static struct {
+	ncfg_buf_t text;
+	uint64_t   digest;
+	time_t     used;
+	int        there;
+} kept_status;
+
+static void drop_kept_status(void)
 {
-	size_t at;
-	size_t total = 0;
-
-	for (at = 0; at < length; at++) {
-		unsigned char c = (unsigned char)text[at];
-
-		total += c <= ' ' || c == '%' || c == ',' || c == 0x7fu ? 3u : 1u;
+	if (kept_status.there) {
+		ncfg_buf_free(&kept_status.text);
+		memset(&kept_status, 0, sizeof(kept_status));
 	}
-	return total;
 }
 
-/*
- * One page of `status`, whatever it holds: the header and as much from `from` as
- * fits `cap`, and `escaped_cap` escaped where that is not 0. 0 where not even the
- * header would.
- */
-static size_t page_of(const ncfg_buf_t *whole, unsigned long from, char *reply, size_t cap,
-    size_t escaped_cap)
+/* The status to cut a page from at `from`, in `kept_status`: 1, or 0 with why. */
+static int keep_status(const ncfg_observed_t *observed, size_t from, char *err, size_t err_size)
 {
-	const ncfg_buf_t *status = whole;
-	uint64_t          digest;
-	size_t            header;
-	size_t            count;
-	int               wrote;
+	struct timespec now;
 
-	if (from > status->length) {
-		from = status->length;
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	if (kept_status.there && from > 0u &&
+	    now.tv_sec - kept_status.used <= STATUS_KEPT_SECONDS) {
+		kept_status.used = now.tv_sec;
+		return 1;
 	}
-	/* The header at its longest, so the page is sized before it is written. */
-	digest = ncfg_status_page_digest(status->data, status->length);
-	wrote = snprintf(reply, cap, "ok %zu %lu %zu %016llx\n", status->length, from, status->length,
-	    (unsigned long long)digest);
-	if (wrote <= 0 || (size_t)wrote >= cap ||
-	    (escaped_cap && escaped_length(reply, (size_t)wrote) >= escaped_cap)) {
-		return 0u;
+	drop_kept_status();
+	ncfg_buf_init(&kept_status.text, NCFG_PROTO_MAX_LINE);
+	kept_status.there = 1;
+	if (!observed || !ncfg_daemon_status_encode(observed, &kept_status.text, err, err_size)) {
+		drop_kept_status();
+		return 0;
 	}
-	count = status->length - (size_t)from;
-	if (count > cap - (size_t)wrote) {
-		count = cap - (size_t)wrote;
-	}
-	if (escaped_cap) {
-		size_t room = escaped_cap - escaped_length(reply, (size_t)wrote);
-		size_t take = 0;
-
-		while (take < count) {
-			size_t one = escaped_length(status->data + from + take, 1u);
-
-			if (one > room) {
-				break;
-			}
-			room -= one;
-			take++;
-		}
-		count = take;
-	}
-	wrote = snprintf(reply, cap, "ok %zu %lu %zu %016llx\n", status->length, from, count,
-	    (unsigned long long)digest);
-	header = (size_t)wrote;
-	memcpy(reply + header, status->data + from, count);
-	return header + count;
+	kept_status.digest = ncfg_status_page_digest(kept_status.text.data, kept_status.text.length);
+	kept_status.used = now.tv_sec;
+	return 1;
 }
-
 
 /*
  * The status, one page of it, for a caller already identified: `local` the
@@ -300,12 +288,13 @@ size_t ncfg_main_node_status(const ncfg_main_policy_t *policy, const ncfg_observ
 {
 	ncfg_proto_request_t asked;
 	ncfg_authz_roots_t   roots = ncfg_authz_roots_default();
-	ncfg_buf_t           status;
+	ncfg_status_page_t   page;
 	char                 line[64];
 	char                 err[NCFG_ERROR_MAX];
 	const char          *rest = line;
 	unsigned long        from = 0;
-	size_t               wrote_all;
+	size_t               wrote;
+	int                  reached;
 	int                  allowed;
 
 	if (!policy || !reply || cap == 0u) {
@@ -338,14 +327,18 @@ size_t ncfg_main_node_status(const ncfg_main_policy_t *policy, const ncfg_observ
 	if (!allowed) {
 		return say(reply, cap, "denied", err);
 	}
-	ncfg_buf_init(&status, NCFG_PROTO_MAX_LINE);
-	if (!observed || !ncfg_daemon_status_encode(observed, &status, err, sizeof(err))) {
-		ncfg_buf_free(&status);
+	if (!observed || !keep_status(observed, (size_t)from, err, sizeof(err))) {
 		return say(reply, cap, "error", err[0] ? err : "there is no observation to answer with");
 	}
-	wrote_all = page_of(&status, from, reply, cap, escaped_cap);
-	ncfg_buf_free(&status);
-	return wrote_all;
+	wrote = ncfg_main_page_of(kept_status.text.data, kept_status.text.length, kept_status.digest,
+	    (size_t)from, reply, cap, escaped_cap);
+	/* The last page, or one past it: nobody asks for more of this one. */
+	reached = wrote > 0u && ncfg_status_page_read(reply, wrote, &page) &&
+	    page.from + page.count >= page.total;
+	if (reached) {
+		drop_kept_status();
+	}
+	return wrote;
 }
 
 size_t ncfg_main_node_events(const ncfg_main_policy_t *policy,
@@ -384,7 +377,8 @@ size_t ncfg_main_node_events(const ncfg_main_policy_t *policy,
 		ncfg_buf_free(&lines);
 		return say(reply, cap, "error", "the events would not fit an answer");
 	}
-	wrote = page_of(&lines, from, reply, cap, escaped_cap);
+	wrote = ncfg_main_page_of(lines.data, lines.length,
+	    ncfg_status_page_digest(lines.data, lines.length), (size_t)from, reply, cap, escaped_cap);
 	ncfg_buf_free(&lines);
 	return wrote;
 }

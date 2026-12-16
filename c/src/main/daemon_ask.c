@@ -323,7 +323,7 @@ static size_t escaped_length(const char *text, size_t length)
  * One page of `whole` from `from` into `reply`: the header and as many bytes
  * as fit `cap`, and fit `escaped_cap` once escaped where that is not 0.
  */
-static size_t page_of(const char *whole, size_t total, uint64_t digest, size_t from,
+size_t ncfg_main_page_of(const char *whole, size_t total, uint64_t digest, size_t from,
     char *reply, size_t cap, size_t escaped_cap)
 {
 	size_t count;
@@ -372,7 +372,7 @@ static size_t refused(const char *why, char *reply, size_t cap, size_t escaped_c
 
 	ncfg_buf_init(&line, NCFG_PROTO_MAX_LINE);
 	if (ncfg_daemon_error_encode(why, &line, err, sizeof(err)) && !ncfg_buf_failed(&line)) {
-		n = page_of(line.data, line.length, ncfg_status_page_digest(line.data, line.length),
+		n = ncfg_main_page_of(line.data, line.length, ncfg_status_page_digest(line.data, line.length),
 		    0u, reply, cap, escaped_cap);
 	}
 	ncfg_buf_free(&line);
@@ -663,7 +663,7 @@ size_t ncfg_main_ask(ncfg_main_ask_t *ask, const uint8_t *key, const ncfg_peer_t
 		/* A later page of one already run is cut from its kept answer, which
 		 * is filed under the same digest: the digest of the whole line. */
 		if (digit == 17u && from > 0u && (slot = kept(ask, key, peer, named, now_ms))) {
-			n = page_of(slot->answer, slot->length, slot->digest, from, reply, cap,
+			n = ncfg_main_page_of(slot->answer, slot->length, slot->digest, from, reply, cap,
 			    escaped_cap);
 			if (n && from + (n - (size_t)(strchr(reply, '\n') - reply + 1)) >= slot->length) {
 				slot_clear(slot);
@@ -682,7 +682,7 @@ size_t ncfg_main_ask(ncfg_main_ask_t *ask, const uint8_t *key, const ncfg_peer_t
 
 	slot = kept(ask, key, peer, asked, now_ms);
 	if (slot && from > 0u) {
-		n = page_of(slot->answer, slot->length, slot->digest, from, reply, cap, escaped_cap);
+		n = ncfg_main_page_of(slot->answer, slot->length, slot->digest, from, reply, cap, escaped_cap);
 		if (n && from + (n - (size_t)(strchr(reply, '\n') - reply + 1)) >= slot->length) {
 			slot_clear(slot); /* read to its end */
 		}
@@ -812,7 +812,7 @@ answered:
 	} else {
 		slot->uid = (unsigned long)peer->uid;
 	}
-	n = page_of(slot->answer, slot->length, slot->digest, from, reply, cap, escaped_cap);
+	n = ncfg_main_page_of(slot->answer, slot->length, slot->digest, from, reply, cap, escaped_cap);
 	if (n && from + (n - (size_t)(strchr(reply, '\n') - reply + 1)) >= slot->length) {
 		slot_clear(slot);
 	}

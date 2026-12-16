@@ -450,6 +450,37 @@ int main(void)
 		ncfg_buf_free(&joined);
 	}
 
+	/* The machine moves between two pages: the read goes on with what it
+	 * began, or it would begin again for ever; the next read has the change. */
+	{
+		ncfg_observed_t    moved = observed;
+		ncfg_status_page_t first;
+		ncfg_status_page_t second;
+		char               later[4096];
+		char               offset[32];
+
+		moved.hostname = (char *)"moved-in-the-middle";
+		n = ncfg_main_node_status(&policy, &observed, NULL, "0", 1u, reply, 60u, 0u);
+		check(n > 0 && ncfg_status_page_read(reply, n, &first) && first.count < first.total,
+		    "a status too long for one page is begun");
+		(void)snprintf(offset, sizeof(offset), "%zu", first.count);
+		n = ncfg_main_node_status(&policy, &moved, NULL, offset, strlen(offset), later,
+		    sizeof(later), 0u);
+		check(n > 0 && ncfg_status_page_read(later, n, &second) &&
+		        second.digest == first.digest && second.total == first.total &&
+		        second.from + second.count == second.total &&
+		        memcmp(second.bytes, whole.data + first.count, second.count) == 0,
+		    "and its next page is of the same one, though the machine has changed");
+		n = ncfg_main_node_status(&policy, &moved, NULL, offset, strlen(offset), later,
+		    sizeof(later), 0u);
+		check(n > 0 && ncfg_status_page_read(later, n, &second) && second.digest != first.digest,
+		    "read to its end it is let go, and what follows is the machine as it is");
+		n = ncfg_main_node_status(&policy, &observed, NULL, "0", 1u, reply, 60u, 0u);
+		n = ncfg_main_node_status(&policy, &moved, NULL, "0", 1u, later, 60u, 0u);
+		check(n > 0 && ncfg_status_page_read(later, n, &second) && second.digest != first.digest,
+		    "and a first page never answers with what another read began");
+	}
+
 	n = ask(&policy, &observed, 0, "get status 99999999", reply, sizeof(reply));
 	check(n > 0 && ncfg_status_page_read(reply, n, &past) && past.count == 0u &&
 	        past.from == past.total,

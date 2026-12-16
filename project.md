@@ -7072,6 +7072,32 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1051 A status is rendered once a read, not once a page {#status-kept}
+
+Status:  settled 2026-12-16
+Decides: status-kept
+
+A page of `status` over fuzznet is under 900 bytes, one reply line or one
+datagram, and each was cut from a status rendered and digested afresh. Measured on
+the ml350, the daemon's own CPU for one `ncfg status --json`: 60 ms at 20 links
+(40 pages), 1.7 s at 400 (660 pages), and a router a phone looks at pays the same
+on a slower processor. **Now the first page renders and the rest are cut from it**:
+10 ms and 120 ms.
+
+**It also let a read not end.** Where the machine moved between two pages their
+digests differed and the reader began again, so a long status of a busy machine
+might never be read. The pages of one read are of one status now.
+
+The kept one goes with its last page, or ten seconds after it was last asked for;
+a first page always renders, so a read is never of anything older than itself; and
+every page's caller is judged as before. *Not taken:* fuzznet's binary call on the
+local leg (its sec 1411), whose pages are longer: it would save connects, and
+nothing for a caller on another host, at the cost of a second way to ask in the
+client library.
+
+Tests: node_answer_test (the machine changed between two pages, the end of a read,
+and a first page never answered from another's).
+
 ## 10.1050 A firewall of a few hundred rules was applied and called a failure {#one-ack}
 
 Status:  settled 2026-12-16
