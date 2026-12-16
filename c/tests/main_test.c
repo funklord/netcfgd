@@ -792,6 +792,16 @@ static void the_control_policy_is_copied_and_outlives_its_document(void)
 		check(ncfg_main_remote_is_open(&shut),
 		    "one that opens only admin is open, which is the arm a two-tier check "
 		    "would miss");
+		check(ncfg_main_port_is_wanted(&shut), "and its port is served");
+		shut.root = 0;
+		check(!ncfg_main_port_is_wanted(&shut) && !ncfg_main_port_is_wanted(NULL),
+		    "as it is not where nothing opens it");
+		shut.visitors.has = 1;
+		shut.visitors.value = NCFG_VISITORS_NONE;
+		check(!ncfg_main_port_is_wanted(&shut), "nor for visitors written as none");
+		shut.visitors.value = NCFG_VISITORS_VIEW;
+		check(ncfg_main_port_is_wanted(&shut) && !ncfg_main_remote_is_open(&shut),
+		    "but for visitors alone it is, with no remote socket, or none could come");
 	}
 }
 

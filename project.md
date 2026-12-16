@@ -7065,6 +7065,51 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1049 Letting a visitor in, and going there, with netcfgd alone {#ncfg-visitor}
+
+Status:  settled 2026-12-16
+Decides: ncfg-visitor
+
+10.1047 took visitors, and a machine with no fuzznet program but netcfgd had no
+way to let one in: the login, the grants, the password and the code were
+fuzznetd's to ask for. Nor could somebody with netcfgd alone go anywhere.
+
+- **`ncfg visitor`** lists who may come, what each may do and who is in;
+  `let NAME [view|laptop|admin]` makes the login, the grant and a password, and
+  prints what to give them; `forbid`, `code [new]` and `address` are the rest.
+  It grants netcfgd's own procedures (`ncfg_node_welcomed`) and no other
+  program's; `admin` is fuzznet's `visit/admin`, everything on the machine, and is
+  said to be.
+- **`ncfg visit CODE [NAME]`** goes there, and **lasts as long as it runs**: a visit
+  lives in the user's host, which stops with its last client (0315). *Rejected:*
+  leaving a host up behind it, which 0314 refused, and a login nobody remembers
+  is open. `ncfg visit` lists the machines that let this user in before, one of
+  which goes in the code's place, and `visit name` gives one a name `--at` takes.
+- **netcfgd's own ceiling is said, not written.** Where `remote { visitors }` is less
+  than was given, `let` prints the block to write. Writing `remote` from a command
+  is 10.1019's, held.
+
+**`visitors` alone never opened the port.** It was served only where a tier was open
+to the estate, so a machine written for visitors and nobody else could not be
+reached by one, and nothing said so; every machine tested had its estate open.
+`ncfg_main_port_is_wanted` asks both, and the daemon keeps the machine's address
+current by the same answer. The remote socket stays the estate's agent's.
+
+**A host in no estate still reaches this machine's.** Visiting makes a person a
+host (0314), and `--at` and `ncfg hosts` went by root's node only for somebody who
+was none (10.1023): one visit, or any other fuzznet program of theirs, and the
+estate they had reached was gone. Their own host is asked first, and where it is
+in no estate and knows no such machine, root's node is.
+
+fuzznet is pinned at 3020f3fa for this (its secs 1844 to 1857): codes that can be
+withdrawn and that work from outside, the machines visited before, a visit by
+one's own key that goes on by itself, and a lost or revoked device turned away.
+
+Measured: `node_visit.sh`, netcfgd at both ends and no other program, the machine
+open to visitors alone (8 of its 16 checks fail with the port asked as before);
+`node_at_root.sh` for the host in no estate, failing without it;
+`visited_find_test`; `main_test`. **Not built: the window's side of either end.**
+
 ## 10.1047 Visitors from outside the estate, off unless written {#visitors}
 
 Status:  settled 2026-12-15

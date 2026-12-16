@@ -734,6 +734,12 @@ int ncfg_main_remote_is_open(const ncfg_remote_policy_t *remote)
 	return remote->view || remote->laptop || remote->root;
 }
 
+int ncfg_main_port_is_wanted(const ncfg_remote_policy_t *remote)
+{
+	return ncfg_main_remote_is_open(remote) ||
+	    (remote && remote->visitors.has && remote->visitors.value > NCFG_VISITORS_NONE);
+}
+
 /* ------------------------------------------------------------------------ *
  * Starting
  * ------------------------------------------------------------------------ */
@@ -1821,7 +1827,7 @@ static int node_tick(void *context)
 		if (told) {
 			(void)ncfg_node_publish_event(told);
 		}
-		if (driven->policy && ncfg_main_remote_is_open(&driven->policy->remote)) {
+		if (driven->policy && ncfg_main_port_is_wanted(&driven->policy->remote)) {
 			ncfg_main_address_look(&driven->address_watch, (uint64_t)now.tv_sec);
 		}
 		if (driven->desk && driven->desk->state) {
@@ -2017,7 +2023,7 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 		args[arg_count++] = product_arg;
 		numbered = 1;
 	}
-	if (numbered && !ported && arg_count < 32u && ncfg_main_remote_is_open(&policy->remote)) {
+	if (numbered && !ported && arg_count < 32u && ncfg_main_port_is_wanted(&policy->remote)) {
 		(void)snprintf(port_arg, sizeof(port_arg), "--udp-port=%u", NCFG_FUZZNET_PORT);
 		args[arg_count++] = port_arg;
 	}

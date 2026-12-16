@@ -768,6 +768,11 @@ int ncfg_main_policy_follow(ncfg_main_policy_t *policy, const ncfg_document_t *d
  * one thing about this daemon an operator should never find by accident. */
 int ncfg_main_remote_is_open(const ncfg_remote_policy_t *remote);
 
+/* Whether anybody is to reach this machine over the network by fuzznet, which is
+ * what its port is served for: its estate, by a tier above, or a visitor alone,
+ * whom the remote socket is not for (10.1049). */
+int ncfg_main_port_is_wanted(const ncfg_remote_policy_t *remote);
+
 /* The usage text, so that a test can walk it against the arms that dispatch
  * it -- `run.c` and `cli_test.c` do the same thing for `ncfg`, and for the
  * same reason: `reload` drifted for a milestone because nothing compared the

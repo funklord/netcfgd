@@ -193,4 +193,16 @@ void ncfg_cli_print_explanation_answer(const ncfg_proto_explanation_t *answer);
 int ncfg_cli_config_read(const ncfg_cli_options_t *options, const char *name, char *err,
     size_t err_size);
 
+/* ------------------------------------------------------------------------ *
+ * Being found from outside (pair.c)
+ * ------------------------------------------------------------------------ */
+
+/* Whether netcfgd's port is served on this machine. */
+int ncfg_cli_port_is_served(void);
+/* That the node says where this machine is, which a code is drawn from: what it
+ * has is left, and where it has nothing the address the route out goes by. */
+int ncfg_cli_have_address(const char *socket_path, char *err, size_t err_size);
+/* A firewall somebody else loaded that would drop what comes in, said. */
+void ncfg_cli_note_firewall(const char *run_dir);
+
 #endif /* NCFG_CLI_SUBCOMMAND_INTERNAL_H */

@@ -133,5 +133,17 @@ client control user nobody view --at "$host" > "$R/grant.out" 2>&1
 [ $? -ne 0 ] && grep -q 'admin' "$R/grant.out" && ! grep -q 'user "nobody"' "$R/aconf/netcfgd.conf"
 check $? "a grant at A is refused by A's closed admin tier ($(head -c 50 "$R/grant.out"))"
 
+# The same user now a host of their own in no estate, as whoever only visits
+# elsewhere is (10.1049): what they reached through root they still do.
+XDG_RUNTIME_DIR=$R/xdg XDG_DATA_HOME=$R/data timeout -k 2 60 "$C" host > "$R/own.log" 2>&1 &
+pids="$pids $!"
+n=0
+until [ -S "$R/xdg/fuzznet/fuzznetd.sock" ] || [ $n -gt 40 ]; do sleep 0.5; n=$((n + 1)); done
+client hosts > "$R/hosts.own" 2>&1
+[ -S "$R/xdg/fuzznet/fuzznetd.sock" ] && grep -qx "$host" "$R/hosts.own"
+check $? "a user who is a host in no estate still lists this machine's ($(head -c 40 "$R/hosts.own"))"
+client status --at "$(echo "$host" | cut -c1-12)" --json 2> "$R/own.out" | grep -q '"links"'
+check $? "  and reaches A through it ($(head -c 60 "$R/own.out"))"
+
 [ $failed -ne 0 ] && { tail -5 "$R/a.log"; tail -5 "$R/b.log"; }
 exit $failed

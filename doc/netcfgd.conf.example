@@ -359,9 +359,9 @@
 #	}
 #}
 #
-# fuzznet decides who visits at all (its `visit/` settings, off as it comes)
-# and what each may do there; netcfgd gives a visitor the lower of that and
-# this. A visitor never reads a stored credential's value, and changes only
+# `ncfg visitor let NAME` lets somebody in and prints what to give them, and
+# they go there with `ncfg visit CODE NAME`. What each may do is said there;
+# netcfgd gives a visitor the lower of that and this. A visitor never reads a stored credential's value, and changes only
 # with a confirm window, as an operator does.
 
 

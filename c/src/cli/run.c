@@ -40,6 +40,7 @@
 #include "ncfg/dhcp_server.h"
 #include "ncfg/draft.h"
 #include "ncfg/explain.h"
+#include "ncfg/visit.h"
 #include "ncfg_fuzznet.h"
 #include "ncfg/hooks.h"
 #include "ncfg/lower.h"
@@ -1597,6 +1598,17 @@ static int command_nodes(const ncfg_cli_options_t *options, const char **positio
 		if (!ncfg_fuzznet_members(socket, keys, sizeof(keys) / sizeof(keys[0]), &count, err,
 		        sizeof(err))) {
 			return fail(err[0] ? err : "this user's host did not answer");
+		}
+		/* A host of their own in no estate, as one who only visits is: the
+		 * estate they can reach is still this machine's (10.1049). */
+		if (count == 0u) {
+			char run_dir[NCFG_CLI_TEXT_MAX];
+
+			(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
+			if (!ncfg_fuzznet_root_members(run_dir, keys, sizeof(keys) / sizeof(keys[0]), &count,
+			        err, sizeof(err))) {
+				count = 0;
+			}
 		}
 	} else {
 		char run_dir[NCFG_CLI_TEXT_MAX];
@@ -3469,6 +3481,28 @@ static int resolve_at(const char *run_dir, const char *text, char *out, size_t o
 		return 1;
 	}
 	why[0] = '\0';
+	/* **A machine this user visited by the name they gave it** (10.1049), before
+	 * any host is asked what it calls itself: the word is their own, and the
+	 * key behind it is known here. One let in by a key goes in again unasked, so
+	 * it need not be in now; one by a password must be, and fuzznet says so. */
+	if (!ncfg_fuzznet_at_is_root() && ncfg_fuzznet_at_socket(socket, sizeof(socket))) {
+		ncfg_visited_t *rows = calloc(NCFG_VISIT_MAX, sizeof(*rows));
+		size_t          known = 0;
+		size_t          row = 0;
+		int             named = 0;
+
+		if (rows && ncfg_visited_list(socket, rows, NCFG_VISIT_MAX, &known, why, sizeof(why))) {
+			named = ncfg_visited_find(rows, known, text, &row);
+		}
+		if (named == 1) {
+			(void)snprintf(out, out_size, "%s", rows[row].host);
+		}
+		free(rows);
+		if (named == 1) {
+			return 1;
+		}
+	}
+	why[0] = '\0';
 	/* Through root's node the estate is root's `hosts` procedure: a user who
 	 * is no host may not ask fuzznet's `list peer` (0314). */
 	if (!ncfg_fuzznet_at_socket(socket, sizeof(socket)) ||
@@ -3519,6 +3553,42 @@ static int resolve_at(const char *run_dir, const char *text, char *out, size_t o
 	return 1;
 }
 
+/*
+ * Whether this user's own host is the way to TEXT: it is in an estate, or TEXT is
+ * a machine it visits or visited. **One in no estate knows nobody else**, and a
+ * person becomes such a host by `ncfg visit` (10.1049) or by any other fuzznet
+ * program of theirs; the estate they reached through this machine's node until
+ * then is still reached that way (10.1023).
+ */
+static int own_host_knows(const char *text)
+{
+	static char     keys[4096][NCFG_FUZZNET_KEY_TEXT];
+	char            socket[1100];
+	char            why[NCFG_ERROR_MAX];
+	ncfg_visited_t *rows;
+	size_t          count = 0;
+	size_t          at = 0;
+	int             known = 0;
+
+	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket)) ||
+	    !ncfg_fuzznet_members(socket, keys, sizeof(keys) / sizeof(keys[0]), &count, why,
+	        sizeof(why)) || count > 0u) {
+		return 1;
+	}
+	if (ncfg_fuzznet_visits(socket, keys, sizeof(keys) / sizeof(keys[0]), &count, why,
+	        sizeof(why))) {
+		for (at = 0; at < count && !known; at++) {
+			known = strlen(text) >= 4u && strncmp(keys[at], text, strlen(text)) == 0;
+		}
+	}
+	rows = known ? NULL : calloc(NCFG_VISIT_MAX, sizeof(*rows));
+	if (rows && ncfg_visited_list(socket, rows, NCFG_VISIT_MAX, &count, why, sizeof(why))) {
+		known = ncfg_visited_find(rows, count, text, &at) != 0;
+	}
+	free(rows);
+	return known;
+}
+
 static int dispatch(const char *command, const ncfg_cli_options_t *options,
     const char **positional, size_t count)
 {
@@ -3550,6 +3620,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 			if (!ncfg_fuzznet_at_through_root(run_dir, 1)) {
 				return fail(why); /* no node here to go through: join */
 			}
+		} else if (!own_host_knows(options->at)) {
+			/* Where none answers here, its own host says that nobody is called so. */
+			(void)ncfg_fuzznet_at_through_root(run_dir, 1);
 		}
 		if (!resolve_at(run_dir, options->at, host, sizeof(host), why, sizeof(why))) {
 			return fail(why);
@@ -3658,6 +3731,12 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "pair") == 0) {
 		return subcommand(ncfg_cli_pair, options, positional, count);
+	}
+	if (strcmp(command, "visitor") == 0) {
+		return subcommand(ncfg_cli_visitor, options, positional, count);
+	}
+	if (strcmp(command, "visit") == 0) {
+		return subcommand(ncfg_cli_visit, options, positional, count);
 	}
 	/* `reset` is `netcfgd-cli`'s own `lib.rs` rather than one of the four
 	 * modules above, so it is `reset.c` here -- and it goes through the same

@@ -1144,4 +1144,10 @@ netcfgd
 # and readable holds are +25,904. The +341,304 before them is the alarms, the firewall
 # view and legacy iptables, link hardware, the laptop uplink, the bond's primary and the
 # shipped profiles (10.1024-10.1040), unmeasured as they went: this gate was not run.
-total 3882264
+#
+# 2026-12-16, 4,027,272: `ncfg visitor` and `ncfg visit` are +32,480 of it, 10.1049, most of
+# it fuzznet's typed client for logins and visits, which nothing here linked before. The
+# rest since 3,882,264, +112,528, is fuzznet eb50d230 and 3020f3fa -- visits and the machines
+# visited before -- with visitors, the SIM PIN and the version's log switch, unmeasured as
+# they went.
+total 4027272

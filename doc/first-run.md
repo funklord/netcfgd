@@ -84,6 +84,19 @@ machine has heard from yours after it, which is a moment; if it has not within a
 minute, it puts back what it had, and `ncfg` says so. `--at estate` changes every
 machine at once, each undoing its own.
 
+**Somebody from outside your estate**, who looks after this machine for you, is
+let in by a name and a password rather than joined:
+
+```sh
+sudo ncfg visitor let al laptop   # prints a name, a password and a code to give them
+sudo ncfg visitor                 # who may come, and who is in now
+sudo ncfg visitor forbid al       # and no longer
+```
+
+netcfgd takes nobody until the configuration says how far they may go, and `let`
+prints what to write. They go there with `ncfg visit CODE al`, and while that
+runs `ncfg plan --at KEY` and the rest reach this machine.
+
 **A laptop on wifi** is the one case the package does not take over by itself,
 because the passphrase is nothing it can read. It writes down the rest, leaves
 everything running, and two commands finish it:

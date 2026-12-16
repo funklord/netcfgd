@@ -1096,6 +1096,14 @@ int ncfg_cli_reset(const ncfg_cli_options_t *options, const char **positional, s
 int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size);
 
+/* `ncfg visitor`: who from outside the estate may log in here, and what finds
+ * this machine; and `ncfg visit`: logging in to somebody else's, for as long as
+ * it runs (10.1049). */
+int ncfg_cli_visitor(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size);
+int ncfg_cli_visit(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size);
+
 /* `size` squared modules, row-major, drawn to `out` two rows to a line of half
  * blocks with the standard's quiet zone, black on white. */
 void ncfg_cli_pair_draw(FILE *out, const uint8_t *modules, size_t size);

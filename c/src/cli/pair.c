@@ -73,7 +73,7 @@ void ncfg_cli_pair_draw(FILE *out, const uint8_t *modules, size_t size)
 /* Whether something holds netcfgd's port: binding it is the question that needs
  * no privilege and no second opinion on what the config said at the start. A
  * dual-stack socket, so it meets a holder of either family. */
-static int port_is_served(void)
+int ncfg_cli_port_is_served(void)
 {
 	struct sockaddr_in6 here;
 	int                 fd = socket(AF_INET6, SOCK_DGRAM, 0);
@@ -97,7 +97,7 @@ static int port_is_served(void)
  * look for rather than that anything is wrong. Its own firewall is the
  * plan's to warn of. From the daemon's record, as this is asked of the daemon.
  */
-static void note_firewall(const char *run_dir)
+void ncfg_cli_note_firewall(const char *run_dir)
 {
 	char             path[NCFG_CLI_TEXT_MAX + 32];
 	char            *text = NULL;
@@ -190,6 +190,49 @@ static int ask_node(const char *socket_path, const char *line, char *reply, size
 	return 1;
 }
 
+/* Say at the node that this machine is found at ADDRESS, as a code has to. */
+static int publish_address(const char *socket_path, const char *address, char *err,
+    size_t err_size)
+{
+	char line[NCFG_FUZZNET_REQUEST_MAX];
+	char reply[2048];
+
+	/* Beside it, so that the daemon may move it when this machine does. */
+	(void)snprintf(line, sizeof(line), "set setting host netcfgd/address %s", address);
+	(void)ask_node(socket_path, line, reply, sizeof(reply), NULL, 0);
+	(void)snprintf(line, sizeof(line), "set setting host net/address %s %u", address,
+	    NCFG_FUZZNET_PORT);
+	if (!ask_node(socket_path, line, reply, sizeof(reply), err, err_size)) {
+		return 0;
+	}
+	if (strncmp(reply, "ok", 2) != 0) {
+		ncfg_error_set(err, err_size, "netcfgd's node refused its address: %s", reply);
+		return 0;
+	}
+	return 1;
+}
+
+int ncfg_cli_have_address(const char *socket_path, char *err, size_t err_size)
+{
+	char address[64];
+	char reply[2048];
+
+	if (!ask_node(socket_path, "get setting host net/address", reply, sizeof(reply), err,
+	        err_size)) {
+		return 0;
+	}
+	/* One there is the daemon's to keep, or somebody's own words. */
+	if (strncmp(reply, "ok ", 3) == 0 && strncmp(reply, "ok absent", 9) != 0) {
+		return 1;
+	}
+	if (!ncfg_node_outward_address(address, sizeof(address))) {
+		ncfg_error_set(err, err_size,
+		    "this machine has no route out, so a code could say nowhere to reach it");
+		return 0;
+	}
+	return publish_address(socket_path, address, err, err_size);
+}
+
 /* How many members this node has, or -1 where it does not say. */
 static long members_of(const char *socket_path)
 {
@@ -250,7 +293,7 @@ static int pair_open(const ncfg_cli_options_t *options, const char *run_dir, cha
 			return 0;
 		}
 		puts("Open. Devices of this machine's estate may read and change its network.");
-		note_firewall(run_dir);
+		ncfg_cli_note_firewall(run_dir);
 		return 1;
 	}
 	puts("Open, once netcfgd restarts: it reads this at its start.");
@@ -386,7 +429,7 @@ static int pair_join(const char *socket_path, const char *given, char *err, size
 		                              "characters more");
 		return 0;
 	}
-	if (!port_is_served()) {
+	if (!ncfg_cli_port_is_served()) {
 		ncfg_error_set(err, err_size,
 		    "this machine is not open to its estate, so a join has no port to ask from: "
 		    "`ncfg pair open`, or `remote { view = true }` in the `global` block, and "
@@ -463,7 +506,7 @@ int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, si
 		                              "of it");
 		return 0;
 	}
-	if (!port_is_served()) {
+	if (!ncfg_cli_port_is_served()) {
 		ncfg_error_set(err, err_size,
 		    "this machine is not open to devices: `ncfg pair open` opens it, or write "
 		    "`remote { root = true }` in the `global` block yourself and "
@@ -475,16 +518,7 @@ int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, si
 		    "this machine has no route out, so a code could say nowhere to reach it");
 		return 0;
 	}
-	/* Beside it, so that the daemon may move it when this machine does. */
-	(void)snprintf(line, sizeof(line), "set setting host netcfgd/address %s", address);
-	(void)ask_node(socket_path, line, reply, sizeof(reply), NULL, 0);
-	(void)snprintf(line, sizeof(line), "set setting host net/address %s %u", address,
-	    NCFG_FUZZNET_PORT);
-	if (!ask_node(socket_path, line, reply, sizeof(reply), err, err_size)) {
-		return 0;
-	}
-	if (strncmp(reply, "ok", 2) != 0) {
-		ncfg_error_set(err, err_size, "netcfgd's node refused its address: %s", reply);
+	if (!publish_address(socket_path, address, err, err_size)) {
 		return 0;
 	}
 	before = members_of(socket_path);
@@ -512,7 +546,7 @@ int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, si
 	    confirm ? "you will be asked here before anybody who scans it joins"
 	            : "whoever scans it may join, so show it to nobody else",
 	    address, NCFG_FUZZNET_PORT, reply + 3);
-	note_firewall(run_dir);
+	ncfg_cli_note_firewall(run_dir);
 	(void)fflush(stdout);
 	for (unsigned waited = 0; waited < PAIR_LIFE; waited++) {
 		long now = members_of(socket_path);
