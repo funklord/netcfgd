@@ -7168,6 +7168,12 @@ reached by one, and nothing said so; every machine tested had its estate open.
 `ncfg_main_port_is_wanted` asks both, and the daemon keeps the machine's address
 current by the same answer. The remote socket stays the estate's agent's.
 
+The same question was asked in one place more: the plan warns where netcfgd's own
+firewall drops the port its estate comes in by, and said nothing of visitors, so a
+router open to them alone was shut without a word. It warns of either now, and
+`ncfg visitor let` prints the rule to add, as a code that leads nowhere looks the
+same as a machine that is off.
+
 **A host in no estate still reaches this machine's.** Visiting makes a person a
 host (0314), and `--at` and `ncfg hosts` went by root's node only for somebody who
 was none (10.1023): one visit, or any other fuzznet program of theirs, and the
@@ -7181,7 +7187,7 @@ one's own key that goes on by itself, and a lost or revoked device turned away.
 Measured: `node_visit.sh`, netcfgd at both ends and no other program, the machine
 open to visitors alone (8 of its 16 checks fail with the port asked as before);
 `node_at_root.sh` for the host in no estate, failing without it;
-`visited_find_test`; `visit_test`, what an owner is told each may do; `main_test`.
+`visited_find_test`; `visit_test`, what an owner is told each may do; `main_test`; `plan_input_test`.
 
 **The window goes there too, and the phone.** "Another host..." takes either code
 and nobody is asked which they have: `FZI1:` joins, and `FZL1:` asks for the name

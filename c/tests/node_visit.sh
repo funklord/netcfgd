@@ -25,6 +25,9 @@ fi
 mkdir -p "$R/a" "$R/run" "$R/conf" "$R/home" "$R/xdg"
 chmod 700 "$R/a" "$R/home" "$R/xdg"
 printf 'global {\n\tremote {\n\t\tvisitors = "view"\n\t}\n}\n' > "$R/conf/netcfgd.conf"
+mkdir "$R/shut"
+printf 'global { remote { visitors = "laptop" } }\nfirewall { input { policy = "drop" } }\n' \
+	> "$R/shut/netcfgd.conf"
 
 unshare -Urn sh -c '
 	bin=$1
@@ -49,6 +52,8 @@ unshare -Urn sh -c '
 	owner visitor let al laptop > "$R/let" 2>&1
 	echo $? > "$R/let.status"
 	owner visitor > "$R/listed" 2>&1
+	# Beside it a configuration whose own firewall shuts the port: said, with the rule.
+	"$bin/ncfg" visitor let al laptop --run-dir "$R/run" --config-dir "$R/shut" > "$R/let.shut" 2>&1
 	code=$(sed -n "s/^code  *//p" "$R/let")
 	sed -n "s/^password  *//p" "$R/let" > "$R/password"
 
@@ -101,6 +106,9 @@ check $? "\`ncfg visitor\` says that nobody may come yet"
 check $? "\`ncfg visitor let\` prints a code and a password to give"
 grep -q 'visitors = "laptop"' "$R/let"
 check $? "and says what to write where netcfgd allows less than was given"
+grep -q 'accept "visitors" { protocol = "udp"; port = .48090. }' "$R/let.shut" &&
+	! grep -q 'firewall here drops' "$R/let"
+check $? "and the rule to add, only where its own firewall drops them"
 grep -q '^al  *laptop  *-$' "$R/listed"
 check $? "and then lists them, with what they may do"
 [ "$(cat "$R/wrong.status")" != 0 ] && grep -q 'not let in' "$R/wrong"

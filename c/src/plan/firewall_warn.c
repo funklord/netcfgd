@@ -309,14 +309,21 @@ void ncfg_plan_input_warnings(ncfg_builder_t *builder)
 			    "\"icmpv6\"; interface = \"%s\" }` to `input`", name, name, name);
 		}
 	}
-	if ((desired->globals.remote.view || desired->globals.remote.laptop ||
-	    desired->globals.remote.root) &&
-	    !ncfg_plan_input_accepts(desired, NULL, NCFG_FIREWALL_PROTO_UDP, NCFG_FUZZNET_PORT)) {
-		ncfg_plan_warnf(builder->plan, NULL,
-		    "`remote` opens this machine to its estate, and the firewall's input chain drops "
-		    "by default with no rule accepting UDP %u, so nobody reaches it. Add `accept "
-		    "\"estate\" { protocol = \"udp\"; port = [%u] }` to `input`", NCFG_FUZZNET_PORT,
-		    NCFG_FUZZNET_PORT);
+	{
+		const ncfg_remote_policy_t *remote = &desired->globals.remote;
+		const int                   estate = remote->view || remote->laptop || remote->root;
+
+		/* A visitor comes to the same port, and may be the only one who does
+		 * (10.1049). */
+		if ((estate || (remote->visitors.has && remote->visitors.value > NCFG_VISITORS_NONE)) &&
+		    !ncfg_plan_input_accepts(desired, NULL, NCFG_FIREWALL_PROTO_UDP, NCFG_FUZZNET_PORT)) {
+			ncfg_plan_warnf(builder->plan, NULL,
+			    "`remote` opens this machine to %s, and the firewall's input chain drops "
+			    "by default with no rule accepting UDP %u, so nobody reaches it. Add `accept "
+			    "\"%s\" { protocol = \"udp\"; port = [%u] }` to `input`",
+			    estate ? "its estate" : "visitors", NCFG_FUZZNET_PORT,
+			    estate ? "estate" : "visitors", NCFG_FUZZNET_PORT);
+		}
 	}
 	for (at = 0; at < desired->device_count; at++) {
 		const ncfg_device_t *device = &desired->devices[at];

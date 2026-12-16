@@ -215,19 +215,31 @@ static void a_bridge_another_table_drops_is_said(void)
  * lets the port in (10.966). */
 static void a_remote_the_firewall_shuts_out_is_said(void)
 {
-#define REMOTE_FIREWALL(rules) \
+#define REMOTE_FIREWALL(remote, rules) \
 	"{\"schema_version\":{\"major\":1,\"minor\":1},\"generated_by\":\"t\"," \
-	"\"globals\":{\"remote\":{\"view\":true}},\"devices\":[],\"interfaces\":[]," \
+	"\"globals\":{\"remote\":{" remote "}},\"devices\":[],\"interfaces\":[]," \
 	"\"networks\":[],\"firewall\":{\"input\":{\"policy\":\"drop\",\"rules\":[" rules "]}}}"
 	/* The loopback's rule is in every firewall and lets nobody in. */
-	static const char *const shut = REMOTE_FIREWALL("{\"name\":\"loopback\","
-	    "\"action\":\"accept\",\"interface\":\"lo\"}");
-	static const char *const let = REMOTE_FIREWALL("{\"name\":\"estate\","
-	    "\"action\":\"accept\",\"protocol\":\"udp\",\"ports\":[48090]}");
-	int which;
+#define SHUT "{\"name\":\"loopback\",\"action\":\"accept\",\"interface\":\"lo\"}"
+#define LET "{\"name\":\"estate\",\"action\":\"accept\",\"protocol\":\"udp\",\"ports\":[48090]}"
+	static const struct {
+		const char *text;
+		const char *warned; /* NULL for nothing said of the port */
+		const char *what;
+	} cases[] = {
+		{ REMOTE_FIREWALL("\"view\":true", SHUT), "to its estate",
+		    "a machine open to its estate and shut by its own firewall is said" },
+		{ REMOTE_FIREWALL("\"view\":true", LET), NULL, "  and not once a rule lets the port in" },
+		/* Visitors come to the same port, alone or not (10.1049). */
+		{ REMOTE_FIREWALL("\"visitors\":\"view\"", SHUT), "to visitors",
+		    "one open to visitors alone and shut is said too" },
+		{ REMOTE_FIREWALL("\"visitors\":\"view\"", LET), NULL, "  until a rule lets them in" },
+		{ REMOTE_FIREWALL("\"visitors\":\"none\"", SHUT), NULL, "  and nothing where it takes none" },
+	};
+	size_t which;
 
-	for (which = 0; which < 2; which++) {
-		const char      *text = which ? let : shut;
+	for (which = 0; which < sizeof(cases) / sizeof(cases[0]); which++) {
+		const char      *text = cases[which].text;
 		char             err[NCFG_ERROR_MAX] = "";
 		ncfg_document_t *document = ncfg_document_read(text, strlen(text), err, sizeof(err));
 		ncfg_observed_t *observed = planfix_observed("\"links\":[]");
@@ -237,9 +249,9 @@ static void a_remote_the_firewall_shuts_out_is_said(void)
 		if (!plan) {
 			printf("  %s\n", err);
 		}
-		check(plan && planfix_warned(plan, "accepting UDP 48090") == !which,
-		    which ? "  and not once a rule lets the port in"
-		          : "a machine open to its estate and shut by its own firewall is said");
+		check(plan && planfix_warned(plan, "accepting UDP 48090") == (cases[which].warned != NULL) &&
+		        (!cases[which].warned || planfix_warned(plan, cases[which].warned)),
+		    cases[which].what);
 		planfix_release(plan, document, observed);
 	}
 }
