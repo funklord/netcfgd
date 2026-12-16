@@ -100,6 +100,8 @@ unshare -Urn sh -c '
 # 48090 is BBDA in the hex /proc writes.
 grep -q ':BBDA ' "$R/udp"
 check $? "a machine open to visitors alone serves its port"
+grep -q 'UDP 48090 is served, for visitors from outside it' "$R/log"
+check $? "  and says so in its log"
 grep -q 'nobody from outside' "$R/none"
 check $? "\`ncfg visitor\` says that nobody may come yet"
 [ "$(cat "$R/let.status")" = 0 ] && grep -q '^code *FZL1:' "$R/let" && [ -s "$R/password" ]

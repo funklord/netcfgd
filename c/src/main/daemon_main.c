@@ -2026,6 +2026,14 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 	if (numbered && !ported && arg_count < 32u && ncfg_main_port_is_wanted(&policy->remote)) {
 		(void)snprintf(port_arg, sizeof(port_arg), "--udp-port=%u", NCFG_FUZZNET_PORT);
 		args[arg_count++] = port_arg;
+		/* Said with who it is for: a machine reached over the network is the
+		 * thing an operator should never find out some other way. */
+		ncfg_log_emitf("node", NCFG_LOG_NOTE, "UDP %u is served, for %s%s%s", NCFG_FUZZNET_PORT,
+		    ncfg_main_remote_is_open(&policy->remote) ? "this machine's estate" : "",
+		    ncfg_main_remote_is_open(&policy->remote) && policy->remote.visitors.has &&
+		            policy->remote.visitors.value > NCFG_VISITORS_NONE ? " and " : "",
+		    policy->remote.visitors.has && policy->remote.visitors.value > NCFG_VISITORS_NONE
+		        ? "visitors from outside it" : "");
 	}
 	err[0] = '\0';
 	served = ncfg_node_serve(node, args, arg_count, options->argv, &loop, err, sizeof(err));
