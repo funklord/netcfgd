@@ -105,6 +105,14 @@ ask "$R/a.sock" 'get node' | grep -q 'store ram'
 check $? "\`get node\` says so ($(ask "$R/a.sock" 'get node' | cut -c1-70))"
 
 L="--run-dir $R/run"
+# Nobody's host but A's, and where a client looks for it: whoever ran this with a
+# host of their own had `ncfg hosts` answered by that one (2026-12-16).
+mkdir -p "$R/home" "$R/xdg"
+chmod 700 "$R/home" "$R/xdg"
+HOME=$R/home XDG_RUNTIME_DIR=$R/xdg
+export HOME XDG_RUNTIME_DIR
+unset XDG_DATA_HOME
+[ -e "$R/run/fuzznet.sock" ] || ln -s "$R/a.sock" "$R/run/fuzznet.sock"
 timeout 10 "$C" status $L --json > "$R/status" 2>&1
 grep -q '"links"' "$R/status"
 check $? "\`status\` over the local socket ($(head -c 40 "$R/status"))"

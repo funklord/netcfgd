@@ -191,8 +191,8 @@ length=$(echo "$said" | sed -n 's/^ok \([0-9]*\)$/\1/p')
 [ -n "$length" ] && [ "$(wc -c < "$R/out/status.json" 2>/dev/null)" = "$length" ] &&
 	python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$R/out/status.json"
 check $? "get status PATH writes the observation there and answers its length ($said)"
-said=$(ask "$R/fz.sock" "get status /tmp/netcfgd-node-serve-$$.json")
-echo "$said" | grep -q "^error .*not the caller's" && [ ! -e "/tmp/netcfgd-node-serve-$$.json" ]
+said=$(ask "$R/fz.sock" "get status /netcfgd-node-serve-$$.json")
+echo "$said" | grep -q "^error .*not the caller's" && [ ! -e "/netcfgd-node-serve-$$.json" ]
 check $? "  and not into a directory that is not the caller's"
 
 # The same status as a fuzznet procedure (its sec 853, 10.688): `rrpc status
