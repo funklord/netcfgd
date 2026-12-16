@@ -2023,7 +2023,21 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 		args[arg_count++] = product_arg;
 		numbered = 1;
 	}
-	if (numbered && !ported && arg_count < 32u && ncfg_main_port_is_wanted(&policy->remote)) {
+	/*
+	 * **A port somebody else holds costs the network and not this machine**
+	 * (project.md 10.1054). fuzznet's loop ends where it cannot bind it, and with
+	 * the loop goes the one socket a daemon with a node has: `ncfg` and the
+	 * window then had nothing to ask, for as long as any program of any user's
+	 * held UDP 48090 as netcfgd started. So it is looked at first, and serving
+	 * goes on without it. Asked for by hand, it is whoever asked's to see fail.
+	 */
+	if (numbered && !ported && ncfg_main_port_is_wanted(&policy->remote) &&
+	    ncfg_cli_port_is_served()) {
+		ncfg_log_emitf("node", NCFG_LOG_ERROR, "UDP %u is held by another program, so this "
+		    "machine is not reached over the network, though `remote` opens it: `ss -ulpn "
+		    "sport = :%u` names the program, and restarting netcfgd once it is gone opens it",
+		    NCFG_FUZZNET_PORT, NCFG_FUZZNET_PORT);
+	} else if (numbered && !ported && arg_count < 32u && ncfg_main_port_is_wanted(&policy->remote)) {
 		(void)snprintf(port_arg, sizeof(port_arg), "--udp-port=%u", NCFG_FUZZNET_PORT);
 		args[arg_count++] = port_arg;
 		/* Said with who it is for: a machine reached over the network is the

@@ -135,6 +135,36 @@ check $? "  and as JSON too"
 ! grep -q '^ok' "$R/open/after"
 check $? "and revoked, it reaches nothing ($(cat "$R/open/after"))"
 
+# **The port taken by somebody else**: the network is lost and said to be, and the
+# machine's own clients are not (project.md 10.1054).
+mkdir -p "$R/taken/a" "$R/taken/run" "$R/taken/conf"
+chmod 700 "$R/taken/a"
+printf 'global {\n\tremote {\n\t\tview = true\n\t}\n}\n' > "$R/taken/conf/netcfgd.conf"
+unshare -Urn sh -c '
+	d=$2
+	ip link set lo up
+	timeout 30 python3 -I -c "
+import socket, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind((\"127.0.0.1\", 48090)); print(1, flush=True); time.sleep(29)
+" > "$d/holding" &
+	holder=$!
+	n=0
+	until [ -s "$d/holding" ] || [ $n -gt 20 ]; do sleep 0.2; n=$((n + 1)); done
+	timeout -k 2 25 "$1" --run-dir "$d/run" --config-dir "$d/conf" --no-apply-on-start \
+		--fuzznet-dir "$d/a" --fuzznet-arg --no-log-file > "$d/log" 2>&1 &
+	pid=$!
+	n=0
+	until [ -S "$d/run/fuzznet.sock" ] || [ $n -gt 16 ]; do sleep 0.5; n=$((n + 1)); done
+	timeout 8 "${1%netcfgd}ncfg" reload --run-dir "$d/run" > "$d/reload" 2>&1
+	echo $? > "$d/reload.status"
+	kill -TERM $pid $holder 2>/dev/null
+	wait 2>/dev/null
+' sh "$N" "$R/taken"
+[ "$(cat "$R/taken/reload.status")" = 0 ]
+check $? "with the port held by another program, \`ncfg\` is still answered ($(head -c 40 "$R/taken/reload"))"
+grep -q 'UDP 48090 is held by another program' "$R/taken/log"
+check $? "  and the log says what was lost, and how to get it back"
+
 # The one step: `ncfg pair open` against a running daemon, then its start opens.
 mkdir -p "$R/opening/a" "$R/opening/run" "$R/opening/conf"
 chmod 700 "$R/opening/a"

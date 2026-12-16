@@ -427,40 +427,40 @@ $(SHARED_OBJS): %.o: ../client/%.c .build-flags
 # the library the tests already build, so the only thing this catches is the
 # link itself, which is exactly the thing nothing else looks at.
 test: $(TESTS) $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
-	@fail=0; \
+	@fail=; \
 	for one in $(TESTS); do \
 		echo "== $$one"; \
-		./$$one || fail=1; \
+		./$$one || fail="$$fail $$one"; \
 	done; \
 	echo "== tests/node_serve.sh"; \
-	sh tests/node_serve.sh || fail=1; \
+	sh tests/node_serve.sh || fail="$$fail tests/node_serve.sh"; \
 	echo "== tests/node_store_trouble.sh"; \
-	sh tests/node_store_trouble.sh || fail=1; \
+	sh tests/node_store_trouble.sh || fail="$$fail tests/node_store_trouble.sh"; \
 	echo "== tests/node_ram_host.sh"; \
-	sh tests/node_ram_host.sh || fail=1; \
+	sh tests/node_ram_host.sh || fail="$$fail tests/node_ram_host.sh"; \
 	echo "== tests/node_fleet.sh"; \
-	timeout 400 sh tests/node_fleet.sh || fail=1; \
+	timeout 400 sh tests/node_fleet.sh || fail="$$fail tests/node_fleet.sh"; \
 	echo "== tests/host_user.sh"; \
-	timeout 120 sh tests/host_user.sh || fail=1; \
+	timeout 120 sh tests/host_user.sh || fail="$$fail tests/host_user.sh"; \
 	echo "== tests/hostup.sh"; \
-	timeout 140 sh tests/hostup.sh || fail=1; \
+	timeout 140 sh tests/hostup.sh || fail="$$fail tests/hostup.sh"; \
 	echo "== tests/node_at_root.sh"; \
-	timeout 220 sh tests/node_at_root.sh || fail=1; \
+	timeout 220 sh tests/node_at_root.sh || fail="$$fail tests/node_at_root.sh"; \
 	echo "== tests/ncfg_waits.sh"; \
-	timeout 90 sh tests/ncfg_waits.sh || fail=1; \
+	timeout 90 sh tests/ncfg_waits.sh || fail="$$fail tests/ncfg_waits.sh"; \
 	echo "== tests/node_remote.sh"; \
-	timeout 60 sh tests/node_remote.sh || fail=1; \
+	timeout 120 sh tests/node_remote.sh || fail="$$fail tests/node_remote.sh"; \
 	echo "== tests/node_visit.sh"; \
-	timeout 170 sh tests/node_visit.sh || fail=1; \
+	timeout 170 sh tests/node_visit.sh || fail="$$fail tests/node_visit.sh"; \
 	echo "== tests/node_second_user.sh"; \
-	timeout 80 sh tests/node_second_user.sh || fail=1; \
+	timeout 80 sh tests/node_second_user.sh || fail="$$fail tests/node_second_user.sh"; \
 	echo "== tests/login.sh"; \
-	timeout 180 sh tests/login.sh || fail=1; \
+	timeout 180 sh tests/login.sh || fail="$$fail tests/login.sh"; \
 	echo "== tests/login_relay.sh"; \
-	timeout 600 sh tests/login_relay.sh || fail=1; \
+	timeout 600 sh tests/login_relay.sh || fail="$$fail tests/login_relay.sh"; \
 	echo "== tests/node_join.sh"; \
-	timeout 200 sh tests/node_join.sh || fail=1; \
-	[ $$fail -eq 0 ] || { echo "c: some checks failed"; exit 1; }
+	timeout 200 sh tests/node_join.sh || fail="$$fail tests/node_join.sh"; \
+	[ -z "$$fail" ] || { echo "c: failed:$$fail"; exit 1; }
 	@echo "c: every check passed"
 
 # netcfgd in fuzznet's loop (doc/journal.md 10.676 to 10.684), against the program

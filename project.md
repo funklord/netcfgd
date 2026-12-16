@@ -7072,6 +7072,26 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1054 A port somebody else holds cost the machine its own clients {#port-held}
+
+Status:  settled 2026-12-16
+Decides: port-held
+
+With UDP 48090 held by any program of any user's as netcfgd started, fuzznet could
+not bind it and its loop ended, and netcfgd fell back to a loop of its own with
+**no socket at all**: a daemon with a node binds none (10.738), as the node's is the
+one clients use. It went on configuring the machine, and `ncfg`, the window and the
+shim had nothing to ask until a restart. Every machine open to its estate was one
+such program away from it; found by `global_load` beside this machine's own
+netcfgd, once `visitors` opened the port too.
+
+The port is looked at before fuzznet is given it, and where it is held the node
+serves without one: the network side is lost, at error, with the command that
+names the program, and the local side is not. *Not done:* taking the port by
+itself once it is free, as fuzznet is told its port at its start; a restart does.
+
+Tests: node_remote.sh, the port held by another program.
+
 ## 10.1053 A phone's keyboard, met by a first visit {#phone-keyboard}
 
 Status:  settled 2026-12-16

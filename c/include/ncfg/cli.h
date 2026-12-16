@@ -1104,6 +1104,10 @@ int ncfg_cli_visitor(const ncfg_cli_options_t *options, const char **positional,
 int ncfg_cli_visit(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size);
 
+/* Whether something on this machine holds netcfgd's port, which where a daemon
+ * is open to anybody is that daemon -- and to one starting is somebody else. */
+int ncfg_cli_port_is_served(void);
+
 /* `size` squared modules, row-major, drawn to `out` two rows to a line of half
  * blocks with the standard's quiet zone, black on white. */
 void ncfg_cli_pair_draw(FILE *out, const uint8_t *modules, size_t size);

@@ -203,8 +203,6 @@ int ncfg_cli_say_rows(const char *what, const char *const *keys, size_t key_coun
  * Being found from outside (pair.c)
  * ------------------------------------------------------------------------ */
 
-/* Whether netcfgd's port is served on this machine. */
-int ncfg_cli_port_is_served(void);
 /* That the node says where this machine is, which a code is drawn from: what it
  * has is left, and where it has nothing the address the route out goes by. */
 int ncfg_cli_have_address(const char *socket_path, char *err, size_t err_size);
