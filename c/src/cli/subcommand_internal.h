@@ -193,6 +193,12 @@ void ncfg_cli_print_explanation_answer(const ncfg_proto_explanation_t *answer);
 int ncfg_cli_config_read(const ncfg_cli_options_t *options, const char *name, char *err,
     size_t err_size);
 
+/* A list as JSON: an array of ROWS objects, each with KEYS, whose values `cell`
+ * gives. For a verb whose text is one line a row. */
+int ncfg_cli_say_rows(const char *what, const char *const *keys, size_t key_count, size_t rows,
+    const char *(*cell)(const void *list, size_t row, size_t key), const void *list, char *err,
+    size_t err_size);
+
 /* ------------------------------------------------------------------------ *
  * Being found from outside (pair.c)
  * ------------------------------------------------------------------------ */

@@ -508,3 +508,29 @@ int ncfg_cli_config(const ncfg_cli_options_t *options, const char **positional, 
 	    (int)NCFG_CLI_TEXT_MAX, positional[0]);
 	return 0;
 }
+
+int ncfg_cli_say_rows(const char *what, const char *const *keys, size_t key_count, size_t rows,
+    const char *(*cell)(const void *list, size_t row, size_t key), const void *list, char *err,
+    size_t err_size)
+{
+	ncfg_buf_t         out;
+	ncfg_json_writer_t writer;
+	size_t             row;
+	size_t             key;
+	int                said;
+
+	ncfg_buf_init(&out, 0);
+	ncfg_json_write_init(&writer, &out);
+	ncfg_json_write_array_begin(&writer);
+	for (row = 0; row < rows; row++) {
+		ncfg_json_write_object_begin(&writer);
+		for (key = 0; key < key_count; key++) {
+			ncfg_json_write_member_string(&writer, keys[key], cell(list, row, key));
+		}
+		ncfg_json_write_object_end(&writer);
+	}
+	ncfg_json_write_array_end(&writer);
+	said = ncfg_cli_say_json(&writer, what, err, err_size);
+	ncfg_buf_free(&out);
+	return said;
+}

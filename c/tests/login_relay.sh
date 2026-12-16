@@ -86,6 +86,20 @@ until { L list 2>/dev/null | grep -q '^login:alice ' && L certificate list 2>/de
 L authority list > "$R/list" 2>&1
 grep -q '^[0-9a-f]*  answers$' "$R/list" && ! grep -q 'this host' "$R/list" && grep -q '^the only one' "$R/list"
 check $? "the login is here, and who checks it is the owner's host alone"
+# The same three lists, as `--json` has them.
+{ L list --json; L certificate list --json; L authority list --json; } > "$R/json" 2> /dev/null
+python3 -I -c 'import json, sys
+text, at, got = open(sys.argv[1]).read(), 0, []
+while text[at:].strip():
+    while text[at].isspace(): at += 1
+    one, at = json.JSONDecoder().raw_decode(text, at)
+    got.append(one)
+logins, certificates, who = got
+assert logins == [{"principal": "login:alice", "attributes": "vlan=10"}]
+assert certificates == [{"sha256": sys.argv[2], "principal": "login:alice", "device": ""}]
+assert [a["how"] for a in who["authorities"]] == ["answers"] and who["unlisted"] == 0 and who["at_hand"] is True' \
+	"$R/json" "$print"
+check $? "  and all three lists as JSON"
 
 mkdir -p "$R/fr/handshake"
 printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(printf 'a phone, der' | base64)" \

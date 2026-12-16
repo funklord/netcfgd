@@ -88,6 +88,7 @@ s.sendall((\"add join \" + sys.argv[2] + \"\n\").encode()); print(s.recv(4096).d
 			[ $n -lt 16 ]; do sleep 0.5; n=$((n + 1)); done
 		ask "$2/xdg/fuzznet/fuzznetd.sock" "rrpc status at $host" | cut -c1-2 > "$2/before"
 		"${1%netcfgd}ncfg" pair list --run-dir "$2/run" > "$2/listed" 2>&1
+		"${1%netcfgd}ncfg" pair list --json --run-dir "$2/run" > "$2/listed.json" 2>&1
 		"${1%netcfgd}ncfg" pair revoke "$(tail -1 "$2/listed")" --run-dir "$2/run" > "$2/revoked" 2>&1
 		echo $? > "$2/revoke.status"
 		"${1%netcfgd}ncfg" pair list --run-dir "$2/run" > "$2/listed.after" 2>&1
@@ -127,6 +128,10 @@ check $? "and a device told only that code joins, which ends the wait ($(cat "$R
 check $? "and that device reaches the host's status"
 [ "$(cat "$R/open/revoke.status")" = 0 ] && [ -s "$R/open/listed" ] && [ ! -s "$R/open/listed.after" ]
 check $? "\`ncfg pair list\` names it, and \`ncfg pair revoke\` takes it off the list"
+python3 -I -c 'import json, sys
+assert [r["host"] for r in json.load(open(sys.argv[1]))] == open(sys.argv[2]).read().split()' \
+	"$R/open/listed.json" "$R/open/listed"
+check $? "  and as JSON too"
 ! grep -q '^ok' "$R/open/after"
 check $? "and revoked, it reaches nothing ($(cat "$R/open/after"))"
 

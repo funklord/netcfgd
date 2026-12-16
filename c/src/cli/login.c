@@ -145,7 +145,21 @@ static int login_remove(const char *socket_path, const char **rest, size_t count
 	return 1;
 }
 
-static int login_list(const char *socket_path, size_t count, char *err, size_t err_size)
+static const char *login_cell(const void *list, size_t row, size_t key)
+{
+	const ncfg_login_t *one = (const ncfg_login_t *)list + row;
+
+	return key == 0u ? one->principal : one->attributes;
+}
+
+static const char *certificate_cell(const void *list, size_t row, size_t key)
+{
+	const ncfg_login_certificate_t *one = (const ncfg_login_certificate_t *)list + row;
+
+	return key == 0u ? one->print : key == 1u ? one->principal : one->label;
+}
+
+static int login_list(const char *socket_path, size_t count, int json, char *err, size_t err_size)
 {
 	ncfg_login_t *logins;
 	size_t        found;
@@ -157,6 +171,14 @@ static int login_list(const char *socket_path, size_t count, char *err, size_t e
 	}
 	if (!ncfg_login_list(socket_path, &logins, &found, err, err_size)) {
 		return 0;
+	}
+	if (json) {
+		static const char *const names[] = { "principal", "attributes" };
+		const int said = ncfg_cli_say_rows("who may log in", names, 2u, found, login_cell, logins,
+		    err, err_size);
+
+		free(logins);
+		return said;
 	}
 	if (!found) {
 		ncfg_out_writef("nobody may log in to this estate's networks yet; "
@@ -256,8 +278,8 @@ static int print_of(const char *path, char out[NCFG_LOGIN_PRINT_TEXT], char *err
 	return 1;
 }
 
-static int login_certificate(const char *socket_path, const char **rest, size_t count, char *err,
-    size_t err_size)
+static int login_certificate(const char *socket_path, const char **rest, size_t count, int json,
+    char *err, size_t err_size)
 {
 	char principal[NCFG_LOGIN_PRINCIPAL_MAX + 1u];
 	char print[NCFG_LOGIN_PRINT_TEXT];
@@ -269,6 +291,14 @@ static int login_certificate(const char *socket_path, const char **rest, size_t 
 
 		if (!ncfg_login_certificate_list(socket_path, &found, &many, err, err_size)) {
 			return 0;
+		}
+		if (json) {
+			static const char *const names[] = { "sha256", "principal", "device" };
+			const int said = ncfg_cli_say_rows("the certificates", names, 3u, many, certificate_cell,
+			    found, err, err_size);
+
+			free(found);
+			return said;
 		}
 		if (!many) {
 			ncfg_out_writef("no certificate logs anybody in yet; "
@@ -517,8 +547,38 @@ static void login_radius(const char *socket_path, const char *directory, const c
 	exit(LOGIN_RADIUS_ADMIT);
 }
 
-static int login_authority(const char *socket_path, const char **rest, size_t count, char *err,
-    size_t err_size)
+/* As fuzznet's own words for how each stands, and how many it did not list: a
+ * program is told of the rest, as a person is. */
+static int authorities_json(const ncfg_login_authority_t *found, size_t many, size_t counted,
+    char *err, size_t err_size)
+{
+	ncfg_buf_t         out;
+	ncfg_json_writer_t writer;
+	size_t             at;
+	int                said;
+
+	ncfg_buf_init(&out, 0);
+	ncfg_json_write_init(&writer, &out);
+	ncfg_json_write_object_begin(&writer);
+	ncfg_json_write_key(&writer, "authorities");
+	ncfg_json_write_array_begin(&writer);
+	for (at = 0; at < many; at++) {
+		ncfg_json_write_object_begin(&writer);
+		ncfg_json_write_member_string(&writer, "host", found[at].host);
+		ncfg_json_write_member_string(&writer, "how", found[at].how);
+		ncfg_json_write_object_end(&writer);
+	}
+	ncfg_json_write_array_end(&writer);
+	ncfg_json_write_member_int(&writer, "unlisted", counted > many ? (int64_t)(counted - many) : 0);
+	ncfg_json_write_member_bool(&writer, "at_hand", ncfg_login_authority_at_hand(found, many));
+	ncfg_json_write_object_end(&writer);
+	said = ncfg_cli_say_json(&writer, "who may say whether a password is right", err, err_size);
+	ncfg_buf_free(&out);
+	return said;
+}
+
+static int login_authority(const char *socket_path, const char **rest, size_t count, int json,
+    char *err, size_t err_size)
 {
 	if (count == 1u && strcmp(rest[0], "list") == 0) {
 		ncfg_login_authority_t *found;
@@ -528,6 +588,12 @@ static int login_authority(const char *socket_path, const char **rest, size_t co
 
 		if (!ncfg_login_authorities(socket_path, &found, &many, &counted, err, err_size)) {
 			return 0;
+		}
+		if (json) {
+			const int said = authorities_json(found, many, counted, err, err_size);
+
+			free(found);
+			return said;
 		}
 		for (at = 0; at < many; at++) {
 			ncfg_out_writef("%s  %s\n", found[at].host,
@@ -590,16 +656,16 @@ int ncfg_cli_login(const ncfg_cli_options_t *options, const char **positional, s
 		return login_remove(socket_path, positional + 1, count - 1u, err, err_size);
 	}
 	if (strcmp(positional[0], "list") == 0) {
-		return login_list(socket_path, count - 1u, err, err_size);
+		return login_list(socket_path, count - 1u, options->json, err, err_size);
 	}
 	if (strcmp(positional[0], "check") == 0) {
 		return login_check(socket_path, positional + 1, count - 1u, err, err_size);
 	}
 	if (strcmp(positional[0], "certificate") == 0) {
-		return login_certificate(socket_path, positional + 1, count - 1u, err, err_size);
+		return login_certificate(socket_path, positional + 1, count - 1u, options->json, err, err_size);
 	}
 	if (strcmp(positional[0], "authority") == 0) {
-		return login_authority(socket_path, positional + 1, count - 1u, err, err_size);
+		return login_authority(socket_path, positional + 1, count - 1u, options->json, err, err_size);
 	}
 	if (strcmp(positional[0], "radius") == 0 && count == 1u) {
 		login_radius(socket_path, NULL, NULL);

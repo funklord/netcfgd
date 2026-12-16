@@ -1858,6 +1858,8 @@ static int command_alarms(const ncfg_cli_options_t *options, const char **positi
 	char   err[NCFG_ERROR_MAX];
 	size_t from = 0;
 	int    page;
+	ncfg_buf_t         out;
+	ncfg_json_writer_t writer;
 
 	(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
 	if (count > 0u && strcmp(positional[0], "seen") == 0) {
@@ -1879,6 +1881,9 @@ static int command_alarms(const ncfg_cli_options_t *options, const char **positi
 	if (count > 0u) {
 		return fail("`ncfg alarms` lists them; `ncfg alarms seen HOST SUBJECT` marks one seen");
 	}
+	ncfg_buf_init(&out, 0);
+	ncfg_json_write_init(&writer, &out);
+	ncfg_json_write_array_begin(&writer);
 	/* A page at a time, as fuzznet gives them, and no more pages than a list
 	 * of 64 each could need: a node answering `more` for ever is a fault, not
 	 * a reason to ask for ever. */
@@ -1893,9 +1898,11 @@ static int command_alarms(const ncfg_cli_options_t *options, const char **positi
 		err[0] = '\0';
 		if (!ncfg_fuzznet_root_call(run_dir, "alarms", args, answer, sizeof(answer), err,
 		        sizeof(err))) {
+			ncfg_buf_free(&out);
 			return fail(err);
 		}
 		if (strncmp(answer, "ok ", 3) != 0) {
+			ncfg_buf_free(&out);
 			return fail(answer);
 		}
 		rest = answer + 3;
@@ -1929,14 +1936,34 @@ static int command_alarms(const ncfg_cli_options_t *options, const char **positi
 			}
 			n = ncfg_fuzznet_unescape(field[5], strlen(field[5]), text, sizeof(text) - 1u);
 			text[n > 0 ? n : 0] = '\0';
+			if (options->json) {
+				ncfg_json_write_object_begin(&writer);
+				ncfg_json_write_member_string(&writer, "host", field[0]);
+				ncfg_json_write_member_string(&writer, "subject", field[1]);
+				ncfg_json_write_member_string(&writer, "level", field[2]);
+				ncfg_json_write_member_int(&writer, "since_ms",
+				    (int64_t)strtoll(field[3], NULL, 10));
+				ncfg_json_write_member_bool(&writer, "seen", strcmp(field[4], "0") != 0);
+				ncfg_json_write_member_string(&writer, "text", text);
+				ncfg_json_write_object_end(&writer);
+				continue;
+			}
 			ncfg_out_writef("%s %s %s %s: %s\n", field[0], field[2], field[1],
 			    strcmp(field[4], "0") != 0 ? "seen" : "unseen", text);
 		}
 		if (!more || shown == 0u) {
-			return NCFG_CLI_EXIT_OK;
+			int said = 1;
+
+			if (options->json) {
+				ncfg_json_write_array_end(&writer);
+				said = ncfg_cli_say_json(&writer, "the estate's alarms", err, sizeof(err));
+			}
+			ncfg_buf_free(&out);
+			return said ? NCFG_CLI_EXIT_OK : fail(err);
 		}
 		from += shown;
 	}
+	ncfg_buf_free(&out);
 	return fail("the alarm list did not end after 256 pages");
 }
 

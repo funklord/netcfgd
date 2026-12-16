@@ -7072,6 +7072,21 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1052 Every list answers `--json` {#every-list-json}
+
+Status:  settled 2026-12-16
+Decides: every-list-json
+
+The design's section 1.1 says every CLI command has `--json`, and five lists took
+it and printed text: `ncfg alarms`, `pair list`, `login list`, `login certificate
+list` and `login authority list`, each newer than the sweep that gave the others
+theirs. A script got something that is no JSON and an exit of 0. They answer an
+array of objects now, `authority list` an object, as it also says how many it did
+not list and whether any can be asked. `ncfg_cli_say_rows` is the one to use for
+the next list. Found walking the stated goals one at a time.
+
+Tests: hostup.sh, node_remote.sh, login_relay.sh, each reading its list as JSON.
+
 ## 10.1051 A status is rendered once a read, not once a page {#status-kept}
 
 Status:  settled 2026-12-16

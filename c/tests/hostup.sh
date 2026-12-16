@@ -160,6 +160,10 @@ timeout 10 "$C" alarms --run-dir "$R/run" > "$R/alarms.cli" 2>&1
 grep -q '^[0-9a-f]\{16\} error netcfgd.config unseen: the configuration does not compile' \
 	"$R/alarms.cli"
 check $? "\`ncfg alarms\` lists it ($(grep netcfgd "$R/alarms.cli" | cut -c1-50))"
+timeout 10 "$C" alarms --json --run-dir "$R/run" 2>/dev/null | python3 -I -c 'import json, sys
+rows = [r for r in json.load(sys.stdin) if r["subject"] == "netcfgd.config"]
+sys.exit(0 if rows and rows[0]["level"] == "error" and rows[0]["seen"] is False and rows[0]["since_ms"] > 0 and rows[0]["text"] else 1)'
+check $? "  and as JSON, for a program"
 raiser=$(sed -n 's/^\([0-9a-f]\{16\}\) error netcfgd.config .*/\1/p' "$R/alarms.cli")
 timeout 10 "$C" alarms seen "$raiser" netcfgd.config --run-dir "$R/run" > /dev/null 2>&1 &&
 	timeout 10 "$C" alarms --run-dir "$R/run" 2>&1 | grep -q ' netcfgd.config seen: '

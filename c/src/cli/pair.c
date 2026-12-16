@@ -300,8 +300,16 @@ static int pair_open(const ncfg_cli_options_t *options, const char *run_dir, cha
 	return 1;
 }
 
+static const char *pair_cell(const void *list, size_t row, size_t key)
+{
+	const char (*keys)[NCFG_FUZZNET_KEY_TEXT] = list;
+
+	(void)key;
+	return keys[row];
+}
+
 /* The devices and other hosts this node serves, one key a line. */
-static int pair_list(const char *socket_path, char *err, size_t err_size)
+static int pair_list(const char *socket_path, int json, char *err, size_t err_size)
 {
 	static char keys[4096][NCFG_FUZZNET_KEY_TEXT];
 	size_t      total = 0;
@@ -309,6 +317,12 @@ static int pair_list(const char *socket_path, char *err, size_t err_size)
 	if (!ncfg_fuzznet_members(socket_path, keys, sizeof(keys) / sizeof(keys[0]), &total, err,
 	        err_size)) {
 		return 0;
+	}
+	if (json) {
+		static const char *const names[] = { "host" };
+
+		return ncfg_cli_say_rows("the devices this host serves", names, 1u, total, pair_cell, keys,
+		    err, err_size);
 	}
 	for (size_t at = 0; at < total; at++) {
 		puts(keys[at]);
@@ -487,7 +501,7 @@ int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, si
 		return 0;
 	}
 	if (count == 1u && strcmp(positional[0], "list") == 0) {
-		return pair_list(socket_path, err, err_size);
+		return pair_list(socket_path, options->json, err, err_size);
 	}
 	if (count == 1u && strcmp(positional[0], "open") == 0) {
 		return pair_open(options, run_dir, err, err_size);
