@@ -6,6 +6,8 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGuiApplication>
+#include <QInputMethod>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -40,15 +42,22 @@ ncfg_another_host_dialog::ncfg_another_host_dialog(QWidget *parent) : QDialog(pa
 	form->addRow(tr("password"), word);
 	layout->addLayout(form);
 
+	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+	go = buttons->button(QDialogButtonBox::Ok);
+	/* Committed first: a phone's keyboard may hold the last of what was typed as
+	 * a composition, which `text()` leaves out. */
+	connect(buttons, &QDialogButtonBox::accepted, this, [this]() {
+		QGuiApplication::inputMethod()->commit();
+		accept();
+	});
+	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+	/* Right under the fields, with the sentence and the room to spare below, so
+	 * that a thumb finds them above a phone's keyboard. */
+	layout->addWidget(buttons);
 	note = new QLabel(this);
 	note->setWordWrap(true);
 	layout->addWidget(note);
-
-	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-	go = buttons->button(QDialogButtonBox::Ok);
-	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-	layout->addWidget(buttons);
+	layout->addStretch(1);
 
 	connect(known, &QComboBox::currentIndexChanged, this, [this]() {
 		name->setText(known->currentData(principal_role).toString());

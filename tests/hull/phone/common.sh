@@ -1,0 +1,97 @@
+# What back.sh and visit.sh share, sourced from the repository's root with HULL and
+# APK as $1 and $2 and `rig` naming the script: a hull phone with the app on it, a
+# netcfgd in a network namespace of its own (host.sh) that it reaches through
+# relay.py, and the app in front. Leaves `on_phone`, `code` (an invite), `work`.
+#
+# HOW IT STOPS: `hull run` and the host are under `timeout 3600` and killed in the
+# trap, the relay ends with the host; every wait is a count of looks.
+set -u
+HULL=$1 APK=$2
+here=tests/hull/phone
+[ -f "$here/hull.conf" ] || { echo "$rig: run this from the repository's root"; exit 1; }
+[ -f "$APK" ] || { echo "$rig: no APK at $APK (make -C gui android ANDROID_ABI=x86_64)"; exit 1; }
+[ -x c/netcfgd ] || { echo "$rig: no c/netcfgd (make -C c)"; exit 1; }
+adb=$(command -v adb || echo "$HOME/Android/Sdk/platform-tools/adb")
+[ -x "$adb" ] || { echo "$rig: no adb"; exit 1; }
+if "$HULL" ps 2>/dev/null | grep -qE '^phone .* running'; then
+	echo "$rig: a phone from this rig is running already"
+	exit 1
+fi
+app=se.vibes.netcfgd
+activity=$app/org.qtproject.qt.android.bindings.QtActivity
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-phone.XXXXXX") || exit 1
+phone= host= relay= keep=
+cleanup() {
+	[ -n "$relay" ] && kill "$relay" 2>/dev/null
+	[ -n "$host" ] && pkill -P "$host" 2>/dev/null
+	[ -n "$host" ] && kill "$host" 2>/dev/null
+	[ -n "$phone" ] && kill "$phone" 2>/dev/null
+	wait 2>/dev/null
+	[ -n "$keep" ] || rm -rf "${work:?}"
+}
+trap cleanup EXIT INT TERM
+
+# ---- the phone ----
+timeout -k 30 3600 "$HULL" run -f "$here/hull.conf" > "$work/hull.log" 2>&1 &
+phone=$!
+address=
+looks=0
+while [ -z "$address" ] && [ "$looks" -lt 120 ]; do
+	sleep 5
+	looks=$((looks + 1))
+	address=$("$HULL" ps 2>/dev/null | awk '$1 == "phone" && /running/ { print $2 }')
+done
+[ -n "$address" ] || { echo "$rig: the phone did not start"; cat "$work/hull.log"; exit 1; }
+serial=$address:5555
+looks=0
+until [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
+	[ "$looks" -lt 60 ] || { echo "$rig: the phone at $serial did not boot"; exit 1; }
+	"$adb" connect "$serial" > /dev/null 2>&1
+	sleep 5
+	looks=$((looks + 1))
+done
+# Root for sendevent, which reaches the keyboard as a key does.
+"$adb" -s "$serial" root > /dev/null 2>&1
+sleep 3
+"$adb" connect "$serial" > /dev/null 2>&1
+"$adb" -s "$serial" install -r -d "$APK" > "$work/install.log" 2>&1 ||
+	{ echo "$rig: the APK did not install"; cat "$work/install.log"; exit 1; }
+on_phone() { "$adb" -s "$serial" shell "$@"; }
+
+# ---- the host ----
+port=$((34000 + $$ % 400))
+unshare -rn sh "$here/host.sh" "$work" "$port" &
+host=$!
+looks=0
+until [ -s "$work/invite.out" ] || [ "$looks" -gt 60 ]; do
+	sleep 0.5
+	looks=$((looks + 1))
+done
+code=$(sed -n 's/^ok //p' "$work/invite.out")
+[ -n "$code" ] || { echo "$rig: the host made no invite"; cat "$work/invite.out" "$work/daemon.log"; exit 1; }
+python3 -I "$here/relay.py" "$host" "$port" 3600 > "$work/relay.log" 2>&1 &
+relay=$!
+
+# ---- the app ----
+app_up() {
+	on_phone am start -n "$activity" > /dev/null 2>&1
+	looks=0
+	until on_phone dumpsys window | grep -m1 mCurrentFocus | grep -q "$app"; do
+		[ "$looks" -lt 30 ] || { echo "$rig: the app did not come up"; exit 1; }
+		sleep 2
+		looks=$((looks + 1))
+	done
+	# Its first screen a moment after its window, on a loaded machine longer.
+	sleep 8
+}
+
+# TEXT into the field in front, thirty characters at a time: `input text` drops
+# the end of a long string.
+type_in() {
+	at=0
+	while [ "$at" -lt "${#1}" ]; do
+		on_phone input text "$(printf '%s' "$1" | cut -c$((at + 1))-$((at + 30)))"
+		at=$((at + 30))
+	done
+}

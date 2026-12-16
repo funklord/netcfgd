@@ -98,7 +98,7 @@ private:
  */
 class ncfg_mobile_fit : public QObject {
 public:
-	using QObject::QObject;
+	explicit ncfg_mobile_fit(QObject *parent = nullptr);
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;

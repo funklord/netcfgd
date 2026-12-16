@@ -7072,6 +7072,33 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1053 A phone's keyboard, met by a first visit {#phone-keyboard}
+
+Status:  settled 2026-12-16
+Decides: phone-keyboard
+
+`make hull-phone-visit`: a hull phone in no estate, the code and the password typed
+on its own keyboard, logged in at a netcfgd that let it in, and its window on
+that machine's links; started again, it offers the machine from before. The same
+was green on desktop widgets and real nodes, and the phone showed three things
+they cannot:
+
+- **The keyboard covered what a dialog ends with**, its buttons. Android lays it
+  over the app and moves nothing. What fills the screen is kept clear of it as
+  of Android's bars (10.991): `ClearOfBars` measures it, again as it comes and
+  goes. For every dialog and not this one.
+- **It corrects what is typed.** Two of the window's fields had asked it not to,
+  and every other name, address and line of configuration could be capitalised
+  or put right into another word. `ncfg_mobile_fit` asks for all of them, a
+  password's own hints left alone.
+- **The window was wider than the phone again**, 429 of 411, since the row that
+  grants a user came on 2026-12-13 (10.1021): side by side where the row under it
+  flows. `phone_fit` said so and had not been run.
+
+A code mistyped is said to be one, not in fuzznet's grammar's words.
+
+`back.sh` and `visit.sh` share `common.sh`. Tests: `phone_fit`, `phone_pair`.
+
 ## 10.1052 Every list answers `--json` {#every-list-json}
 
 Status:  settled 2026-12-16
@@ -7231,7 +7258,7 @@ Measured: `tests/live/gui_visit.sh`, the window against a real netcfgd, which 10
 had built and not run (refused, let in, closed, back by the password, put out);
 `gui/tests/phone_pair`, the phone's first screen on real nodes; `join_host`.
 **Not built:** letting somebody in from the window, which waits on who may write
-`remote { visitors }` (the open register). Not run on a phone or an emulator.
+`remote { visitors }` (the open register). On a phone it is 10.1053.
 
 ## 10.1047 Visitors from outside the estate, off unless written {#visitors}
 

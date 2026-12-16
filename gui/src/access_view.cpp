@@ -10,7 +10,6 @@
 #include <QComboBox>
 #include <QFile>
 #include <QFormLayout>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QFrame>
 #include <QLabel>
@@ -209,8 +208,10 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	grant_add = new QPushButton(QStringLiteral("Add &User"), frame);
 	grant_add->setObjectName(QStringLiteral("access_user_add"));
 	grant_remove = new QPushButton(QStringLiteral("&Remove User"), frame);
-	auto *grant_buttons = new QHBoxLayout();
-	grant_buttons->addWidget(grant_user, 1);
+	/* Flowing, as the row below does: side by side they made the whole window
+	 * wider than a phone, whose tabs are as wide as their widest page. */
+	auto *grant_buttons = new qtkit_flow_layout(nullptr, 0);
+	grant_buttons->addWidget(grant_user);
 	grant_buttons->addWidget(grant_add);
 	grant_buttons->addWidget(grant_remove);
 	form->addRow(QString(), grant_buttons);

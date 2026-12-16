@@ -2832,7 +2832,7 @@ int ncfg_visit_begin(const char *socket, const char *code, const char *principal
 	char line[NCFG_FUZZNET_REQUEST_MAX + 1u];
 	char who[3u * NCFG_LOGIN_PRINCIPAL_MAX + 1u];
 	char word[3u * 128u + 1u];
-	char reply[1024];
+	char reply[1024] = "";
 	int  length;
 	int  begun = 0;
 
@@ -2864,6 +2864,10 @@ int ncfg_visit_begin(const char *socket, const char *code, const char *principal
 		} else {
 			say(err, err_size, "this user's host did not say which machine that is: %.80s", reply);
 		}
+	}
+	/* fuzznet's words for this are its own grammar's. */
+	if (!begun && strncmp(reply, "malformed", 9u) == 0) {
+		say(err, err_size, "that is no such code: it goes in whole, as the other machine gave it");
 	}
 	ncfg_fuzznet_wipe(line, sizeof(line));
 	return begun;

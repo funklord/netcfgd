@@ -171,11 +171,24 @@ int main(int argc, char **argv)
 		QDialog        dialog;
 		auto          *form = new QFormLayout(&dialog);
 
+		auto          *plain = new QLineEdit(&dialog);
+		auto          *secret = new QLineEdit(&dialog);
+
+		secret->setEchoMode(QLineEdit::Password);
+		const Qt::InputMethodHints hidden = secret->inputMethodHints();
+
 		form->addRow(QStringLiteral("a label of some length"), new QLabel(&dialog));
+		form->addRow(QStringLiteral("a name"), plain);
+		form->addRow(QStringLiteral("a password"), secret);
 		application.installEventFilter(&fit);
 		dialog.show();
 		check(form->rowWrapPolicy() == QFormLayout::WrapAllRows, "a form's labels go over their fields");
 		check(dialog.windowState() & Qt::WindowMaximized, "and a dialog fills the screen");
+		check((plain->inputMethodHints() & Qt::ImhNoAutoUppercase) &&
+		          (plain->inputMethodHints() & Qt::ImhNoPredictiveText),
+		      "and what is typed in a field is kept as typed, not corrected");
+		check(hidden != Qt::ImhNone && secret->inputMethodHints() == hidden,
+		      "  a password's own hints left to it");
 		dialog.hide();
 		QMessageBox box(QMessageBox::Information, QStringLiteral("t"), QStringLiteral("x"));
 

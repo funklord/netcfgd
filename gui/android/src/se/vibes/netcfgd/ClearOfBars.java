@@ -22,7 +22,8 @@ import android.view.WindowInsets;
  * Measured as an overlap with the view Qt draws in rather than assumed,
  * because an older Android insets the window itself, and then nothing lies
  * over it. Kept up to date by a listener on Android's thread and read from
- * Qt's, which must not wait for Android's (BackKey.java says why).
+ * Qt's, which must not wait for Android's (BackKey.java says why). The
+ * keyboard is one of them while it is up.
  */
 public final class ClearOfBars {
 
@@ -34,6 +35,18 @@ public final class ClearOfBars {
 
 	public static int[] over() {
 		return over.clone();
+	}
+
+	/* Measured again, as when the keyboard has come or gone, which moves no
+	 * layout of Android's. Nothing before `keep`. */
+	private static volatile Runnable look;
+
+	public static void again() {
+		final Runnable now = look;
+
+		if (now != null) {
+			now.run();
+		}
 	}
 
 	public static void keep(Context context) {
@@ -52,6 +65,7 @@ public final class ClearOfBars {
 			decor.addOnLayoutChangeListener((view, left, top, right, bottom,
 			        was_left, was_top, was_right, was_bottom) -> measure(activity, decor, content));
 			measure(activity, decor, content);
+			look = () -> activity.runOnUiThread(() -> measure(activity, decor, content));
 		});
 	}
 
@@ -62,7 +76,8 @@ public final class ClearOfBars {
 			return;
 		}
 		final Insets bars = insets.getInsets(
-		        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+		        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+		                | WindowInsets.Type.ime());
 		final int[] at = new int[2];
 
 		content.getLocationOnScreen(at);

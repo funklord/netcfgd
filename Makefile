@@ -2737,6 +2737,13 @@ hull-phone-back:
 	@$(MAKE) --no-print-directory -C c
 	@timeout -k 60 3000 sh tests/hull/phone/back.sh $(HULL) $(PHONE_APK)
 
+# A phone in no estate logging in to somebody else's netcfgd from its first
+# screen (10.1049), typed on its own keyboard; the same APK. PHONE_SHOT=DIR keeps
+# what it showed.
+hull-phone-visit:
+	@$(MAKE) --no-print-directory -C c
+	@timeout -k 60 3000 sh tests/hull/phone/visit.sh $(HULL) $(PHONE_APK)
+
 hull-login:
 	@$(MAKE) --no-print-directory -C c
 	@$(call hull_says,netcfgd/login)

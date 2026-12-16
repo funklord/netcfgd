@@ -25,6 +25,7 @@ cat > "$work/conf/netcfgd.conf" <<'CONF'
 global {
 	remote {
 		root = true
+		visitors = "view"
 	}
 }
 interface dummy0 { config = "192.0.2.10/24" }
@@ -45,4 +46,9 @@ echo "$socket" > "$work/socket"
 python3 -I "$repo/tests/hull/phone/ask.py" "$socket" "set setting host net/address 10.0.2.2 $port" \
 	> "$work/address.out" 2>&1
 python3 -I "$repo/tests/hull/phone/ask.py" "$socket" "add invite delegable" > "$work/invite.out" 2>&1
+# And somebody let in from outside its estate, for visit.sh (10.1049): asked of
+# the node where a daemon has it, which here is given a socket of its own.
+ln -s "$socket" "$work/run/fuzznet.sock" 2>/dev/null
+timeout 30 "$repo/c/ncfg" visitor let al --run-dir "$work/run" --config-dir "$work/conf" \
+	> "$work/let.out" 2>&1
 wait "$daemon"

@@ -1,5 +1,8 @@
 #include "layout.h"
 
+#include <QPlainTextEdit>
+#include <QInputMethod>
+#include <QApplication>
 #include <QAction>
 #include <QCheckBox>
 #include <QClipboard>
@@ -214,7 +217,47 @@ static void fit(QObject *object)
 	} else if (auto *combo = qobject_cast<QComboBox *>(object)) {
 		combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 		combo->setMinimumContentsLength(10);
+	} else if (auto *field = qobject_cast<QLineEdit *>(object)) {
+		/* What is typed here is a name, an address or a piece of configuration,
+		 * and a phone's keyboard capitalises the first letter and puts a word it
+		 * knows in place of one it does not. One that says otherwise, as a
+		 * password does, is left. */
+		if (field->inputMethodHints() == Qt::ImhNone) {
+			field->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
+		}
+	} else if (auto *text = qobject_cast<QPlainTextEdit *>(object)) {
+		if (!text->isReadOnly()) {
+			text->setInputMethodHints(text->inputMethodHints() | Qt::ImhNoPredictiveText |
+			                          Qt::ImhNoAutoUppercase);
+		}
 	}
+}
+
+/*
+ * The keyboard came or went: what fills the screen is laid out above it. It rises
+ * over the bottom, where a dialog has its buttons and a long form the field being
+ * typed in (first seen on a hull phone, 2026-12-16). Android says how high it is
+ * only once it is up, so it is measured again as it rises and after.
+ */
+static void clear_of_keyboard()
+{
+#ifdef Q_OS_ANDROID
+	QJniObject::callStaticMethod<void>("se/vibes/netcfgd/ClearOfBars", "again", "()V");
+#endif
+	for (QWidget *window : QApplication::topLevelWidgets()) {
+		if (window->isVisible() && fills_the_screen(window)) {
+			keep_clear(window);
+		}
+	}
+}
+
+ncfg_mobile_fit::ncfg_mobile_fit(QObject *parent) : QObject(parent)
+{
+	connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, this, [this]() {
+		for (const int wait : {0, 300, 800}) {
+			QTimer::singleShot(wait, this, &clear_of_keyboard);
+		}
+	});
 }
 
 bool ncfg_mobile_fit::eventFilter(QObject *watched, QEvent *event)
