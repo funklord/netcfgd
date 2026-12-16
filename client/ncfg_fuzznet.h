@@ -563,4 +563,53 @@ int ncfg_login_authority_at_hand(const ncfg_login_authority_t *authorities, size
 /* Make `host`, a key, one of them: an estate's root may, on its own node. */
 int ncfg_login_authority_add(const char *socket, const char *host, char *err, size_t err_size);
 
+/*
+ * This user logged in at a machine that is none of theirs (fuzznet secs 1835,
+ * 1845, 1857; project.md 10.1049), asked of their own host: a visit lives there
+ * and ends with it. The owner's end is `ncfg visitor`.
+ */
+#define NCFG_VISIT_MAX 256u
+
+typedef enum {
+	NCFG_VISIT_OVER, /* not there, or left */
+	NCFG_VISIT_ASKING,
+	NCFG_VISIT_IN,
+	NCFG_VISIT_REFUSED,
+	NCFG_VISIT_BUSY,
+	NCFG_VISIT_SILENT,
+} ncfg_visit_state_t;
+
+/* A machine that let this user in before. */
+typedef struct {
+	char host[NCFG_FUZZNET_KEY_TEXT];
+	char principal[NCFG_LOGIN_PRINCIPAL_MAX + 1u];
+	char where[80];
+	char name[65]; /* what this user calls it, or "" */
+} ncfg_visited_t;
+
+/* Whether ROW came in by this user's own key, which goes in again unasked. */
+int ncfg_visited_by_key(const ncfg_visited_t *row);
+
+/* Begin a visit by CODE, or by the key of a machine known from before, as
+ * PRINCIPAL with PASSWORD, or both NULL by this user's own key. Begun is not in:
+ * `ncfg_visit_state` says how it goes, within seconds. */
+int ncfg_visit_begin(const char *socket, const char *code, const char *principal,
+    const char *password, char host[NCFG_FUZZNET_KEY_TEXT], char *err, size_t err_size);
+int ncfg_visit_state(const char *socket, const char *host, ncfg_visit_state_t *state, char *err,
+    size_t err_size);
+/* Why one that is not in is not, for a person; "" for one that is or may be. */
+const char *ncfg_visit_why(ncfg_visit_state_t state);
+int ncfg_visit_leave(const char *socket, const char *host, char *err, size_t err_size);
+int ncfg_visited_list(const char *socket, ncfg_visited_t *rows, size_t cap, size_t *count,
+    char *err, size_t err_size);
+int ncfg_visited_name(const char *socket, const char *host, const char *name, char *err,
+    size_t err_size);
+int ncfg_visited_forget(const char *socket, const char *host, char *err, size_t err_size);
+
+/*
+ * Which of ROWS `text` means: the name this user gave one, or the start of a key
+ * of four digits or more. 1 with `*at` set, 0 for none, -1 where two are meant.
+ */
+int ncfg_visited_find(const ncfg_visited_t *rows, size_t count, const char *text, size_t *at);
+
 #endif /* NCFG_FUZZNET_H */

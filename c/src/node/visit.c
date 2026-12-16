@@ -11,11 +11,11 @@
 #include "ncfg/base.h"
 #include "ncfg/log.h"
 #include "ncfg/node.h"
+#include "ncfg_fuzznet.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 
 #include "local/rpc.h"
 #include "local/rpc_err.h"
@@ -238,142 +238,4 @@ int ncfg_visit_address(const char *socket, const char *where, char *err, size_t 
 
 	return c && finish(c, fzn_rpc_visit_outside_set(c, where),
 	                "saying where people outside find this machine", err, err_size);
-}
-
-/* ---- the visitor's end ---- */
-
-int ncfg_visited_by_key(const ncfg_visited_t *row)
-{
-	return strncmp(row->principal, "fuzznet:", 8) == 0;
-}
-
-int ncfg_visit_begin(const char *socket, const char *code, const char *principal,
-    const char *password, char host[NCFG_VISIT_KEY_TEXT], char *err, size_t err_size)
-{
-	fzn_rpc_t *c = client_of(socket, err, err_size);
-
-	return c && finish(c, fzn_rpc_visit(c, code, principal, password, host), "going there", err,
-	                err_size);
-}
-
-int ncfg_visit_state(const char *socket, const char *host, ncfg_visit_state_t *state, char *err,
-    size_t err_size)
-{
-	fzn_rpc_visit_t *rows = calloc(NCFG_VISIT_MAX, sizeof(*rows));
-	fzn_rpc_t       *c = client_of(socket, err, err_size);
-	const fzn_rpc_visit_t *newest = NULL;
-	size_t           count = 0;
-	size_t           at;
-	int              asking = 0;
-	int              rc;
-
-	*state = NCFG_VISIT_OVER;
-	if (!rows || !c) {
-		if (c) {
-			ncfg_error_set(err, err_size, "out of memory");
-		}
-		free(rows);
-		free(c);
-		return 0;
-	}
-	rc = fzn_rpc_visits(c, rows, NCFG_VISIT_MAX, &count);
-	/* Two at one machine, one coming in and an older one: the one asking is
-	 * not over, and after it the newest speaks for both. */
-	for (at = 0; rc == FZN_RPC_OK && at < count; at++) {
-		if (strcmp(rows[at].host, host) == 0) {
-			asking |= rows[at].state == FZN_RPC_VISIT_ASKING;
-			if (!newest || rows[at].in_s <= newest->in_s) {
-				newest = &rows[at];
-			}
-		}
-	}
-	if (asking) {
-		*state = NCFG_VISIT_ASKING;
-	} else if (newest) {
-		*state = newest->state == FZN_RPC_VISIT_IN ? NCFG_VISIT_IN
-		    : newest->state == FZN_RPC_VISIT_REFUSED ? NCFG_VISIT_REFUSED
-		    : newest->state == FZN_RPC_VISIT_BUSY    ? NCFG_VISIT_BUSY
-		                                             : NCFG_VISIT_SILENT;
-	}
-	free(rows);
-	return finish(c, rc, "asking how the visit goes", err, err_size);
-}
-
-int ncfg_visit_leave(const char *socket, const char *host, char *err, size_t err_size)
-{
-	fzn_rpc_t *c = client_of(socket, err, err_size);
-
-	return c && finish(c, fzn_rpc_visit_leave(c, host), "leaving", err, err_size);
-}
-
-int ncfg_visited_list(const char *socket, ncfg_visited_t *rows, size_t cap, size_t *count,
-    char *err, size_t err_size)
-{
-	fzn_rpc_visited_t *known = calloc(NCFG_VISIT_MAX, sizeof(*known));
-	fzn_rpc_t         *c = client_of(socket, err, err_size);
-	size_t             found = 0;
-	int                rc;
-
-	*count = 0;
-	if (!known || !c) {
-		if (c) {
-			ncfg_error_set(err, err_size, "out of memory");
-		}
-		free(known);
-		free(c);
-		return 0;
-	}
-	rc = fzn_rpc_visited(c, known, NCFG_VISIT_MAX, &found);
-	for (; rc == FZN_RPC_OK && *count < found && *count < cap; (*count)++) {
-		ncfg_visited_t *row = &rows[*count];
-
-		memset(row, 0, sizeof(*row));
-		(void)snprintf(row->host, sizeof(row->host), "%s", known[*count].host);
-		(void)snprintf(row->principal, sizeof(row->principal), "%s", known[*count].principal);
-		(void)snprintf(row->where, sizeof(row->where), "%s", known[*count].where);
-		(void)snprintf(row->name, sizeof(row->name), "%s", known[*count].name);
-	}
-	free(known);
-	return finish(c, rc, "listing where you were let in", err, err_size);
-}
-
-int ncfg_visited_name(const char *socket, const char *host, const char *name, char *err,
-    size_t err_size)
-{
-	fzn_rpc_t *c = client_of(socket, err, err_size);
-
-	return c && finish(c, fzn_rpc_visited_name(c, host, name), "naming it", err, err_size);
-}
-
-int ncfg_visited_forget(const char *socket, const char *host, char *err, size_t err_size)
-{
-	fzn_rpc_t *c = client_of(socket, err, err_size);
-
-	return c && finish(c, fzn_rpc_visited_forget(c, host), "forgetting it", err, err_size);
-}
-
-int ncfg_visited_find(const ncfg_visited_t *rows, size_t count, const char *text, size_t *at)
-{
-	const size_t length = strlen(text);
-	const int    hex = length >= 4u && strspn(text, "0123456789abcdef") == length;
-	size_t       row;
-	int          by_key;
-
-	/* The name first: it is this user's own word, and one that happens to read
-	 * as the start of a key was still meant as the name. */
-	for (by_key = 0; by_key <= hex; by_key++) {
-		int found = 0;
-
-		for (row = 0; row < count; row++) {
-			if (by_key ? strncmp(rows[row].host, text, length) == 0
-			           : rows[row].name[0] && strcasecmp(rows[row].name, text) == 0) {
-				*at = row;
-				found++;
-			}
-		}
-		if (found) {
-			return found == 1 ? 1 : -1;
-		}
-	}
-	return 0;
 }

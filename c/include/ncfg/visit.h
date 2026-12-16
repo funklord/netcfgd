@@ -1,13 +1,12 @@
 /*
- * visit.h -- somebody from outside the estate let in here, and this user let in
- * somewhere else (project.md 10.1047, 10.1049).
+ * visit.h -- somebody from outside the estate let in here (project.md 10.1047,
+ * 10.1049): the owner's end, asked of the daemon's node, which is root's.
  *
  * WHAT IT IS
  *   fuzznet's typed client for its visits (its secs 1835 to 1857), in words that
- *   name no fuzznet type: only `src/node/` is given fuzznet's headers. Both ends
- *   are here. The owner's asks the daemon's node, which is root's, and grants
- *   netcfgd's own procedures. The visitor's asks this user's own host, where a
- *   visit lives and with which it ends.
+ *   name no fuzznet type, granting netcfgd's own procedures: only `src/node/` is
+ *   given fuzznet's headers. The visitor's end is `ncfg_fuzznet.h`'s, since a
+ *   window and a phone go visiting too and have only the client library.
  *
  * Every call is 1, or 0 with a sentence in `err`.
  */
@@ -20,13 +19,8 @@
 #include <stdint.h>
 
 #define NCFG_VISIT_CODE_TEXT      220u
-#define NCFG_VISIT_KEY_TEXT       65u
 #define NCFG_VISIT_PRINCIPAL_TEXT 114u
 #define NCFG_VISIT_WHERE_TEXT     261u
-#define NCFG_VISIT_NAME_TEXT      65u
-#define NCFG_VISIT_MAX            256u
-
-/* ---- the owner's end ---- */
 
 /* What a code says: the code, where it says this machine is, and whether only
  * this machine's own network reaches that. */
@@ -72,46 +66,5 @@ int ncfg_visit_door(const char *socket, int fresh, ncfg_visit_door_t *door, char
     size_t err_size);
 /* Where people outside find this machine, "HOST PORT"; NULL for where it is. */
 int ncfg_visit_address(const char *socket, const char *where, char *err, size_t err_size);
-
-/* ---- the visitor's end ---- */
-
-typedef enum {
-	NCFG_VISIT_OVER, /* not there, or left */
-	NCFG_VISIT_ASKING,
-	NCFG_VISIT_IN,
-	NCFG_VISIT_REFUSED,
-	NCFG_VISIT_BUSY,
-	NCFG_VISIT_SILENT,
-} ncfg_visit_state_t;
-
-/* A machine that let this user in before. */
-typedef struct {
-	char host[NCFG_VISIT_KEY_TEXT];
-	char principal[NCFG_VISIT_PRINCIPAL_TEXT];
-	char where[80];
-	char name[NCFG_VISIT_NAME_TEXT]; /* what this user calls it, or "" */
-} ncfg_visited_t;
-
-/* Whether ROW came in by this user's own key, which goes in again unasked. */
-int ncfg_visited_by_key(const ncfg_visited_t *row);
-
-/* Begin a visit by CODE, or by the key of a machine known from before, as
- * PRINCIPAL with PASSWORD, or both NULL by this user's own key. */
-int ncfg_visit_begin(const char *socket, const char *code, const char *principal,
-    const char *password, char host[NCFG_VISIT_KEY_TEXT], char *err, size_t err_size);
-int ncfg_visit_state(const char *socket, const char *host, ncfg_visit_state_t *state, char *err,
-    size_t err_size);
-int ncfg_visit_leave(const char *socket, const char *host, char *err, size_t err_size);
-int ncfg_visited_list(const char *socket, ncfg_visited_t *rows, size_t cap, size_t *count,
-    char *err, size_t err_size);
-int ncfg_visited_name(const char *socket, const char *host, const char *name, char *err,
-    size_t err_size);
-int ncfg_visited_forget(const char *socket, const char *host, char *err, size_t err_size);
-
-/*
- * Which of ROWS `text` means: the name this user gave one, or the start of a key
- * of four digits or more. 1 with `*at` set, 0 for none, -1 where two are meant.
- */
-int ncfg_visited_find(const ncfg_visited_t *rows, size_t count, const char *text, size_t *at);
 
 #endif /* NCFG_VISIT_H */

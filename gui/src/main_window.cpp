@@ -3,6 +3,7 @@
  */
 #include "main_window.h"
 #include "another_host_dialog.h"
+#include "visit_login.h"
 
 /* C, as `ncfg_connection.h` includes `ncfg_client.h`: the client library's
  * headers carry no guards of their own. */
@@ -383,7 +384,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	tools->addWidget(nodes);
 	/* **This machine is the default, a host elsewhere the unusual case, and so
 	 * only this much of the window** (10.735). A phone has its first screen. */
-	if (ncfg_device_has_local()) {
+	{
 		join_button = new QPushButton(QStringLiteral("Another host..."), tools);
 		join_button->setObjectName(QStringLiteral("join_host"));
 		join_button->setToolTip(QStringLiteral(
@@ -391,6 +392,27 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 		    "owner gave you."));
 		connect(join_button, &QPushButton::clicked, this, &ncfg_main_window::join_host);
 		tools->addWidget(join_button);
+	}
+	/* A phone that went visiting from its first screen: the visit is this
+	 * window's from here, its end said and its leaving done. Not a desktop's,
+	 * where `--at` may be a visit that `ncfg visit` holds in a terminal. */
+	if (!ncfg_device_has_local() && !connection->node().isEmpty()) {
+		static char keys[NCFG_VISIT_MAX][NCFG_FUZZNET_KEY_TEXT];
+		char        socket[1100];
+		char        ignored[NCFG_ERROR_MAX];
+		size_t      count = 0;
+
+		if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+		    ncfg_fuzznet_visits(socket, keys, NCFG_VISIT_MAX, &count, ignored, sizeof(ignored))) {
+			for (size_t at = 0; at < count; at++) {
+				if (connection->node() == QLatin1String(keys[at])) {
+					auto *visit = new ncfg_visit_login(this);
+
+					look_after(visit);
+					visit->watch(connection->node());
+				}
+			}
+		}
 	}
 	auto *refresh_button = new QPushButton(QStringLiteral("Refresh"), tools);
 	connect(refresh_button, &QPushButton::clicked, this, &ncfg_main_window::refresh);
@@ -593,9 +615,11 @@ QStringList ncfg_main_window::estate_members()
 	size_t      count = 0;
 	QStringList found;
 	static bool started = false;
-	static bool looked = false;
 	static char root_run[512];
+#ifndef Q_OS_ANDROID
+	static bool looked = false;
 	bool        own = false;
+#endif
 
 	/* Held for as long as this window runs, by a person who has joined something
 	 * (0314): their daemon is what knows, and it stops with the last client. */
@@ -604,7 +628,9 @@ QStringList ncfg_main_window::estate_members()
 	}
 	if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
 	    ncfg_fuzznet_members(socket, keys, 256u, &count, ignored, sizeof(ignored))) {
+#ifndef Q_OS_ANDROID
 		own = count > 0;
+#endif
 		for (size_t at = 0; at < count; at++) {
 			ncfg_fuzznet_at_by_own(keys[at]);
 			found << QString::fromUtf8(keys[at]);
@@ -707,13 +733,6 @@ ncfg_main_window::~ncfg_main_window()
 {
 	for (QProcess *running : findChildren<QProcess *>(Qt::FindDirectChildrenOnly)) {
 		running->disconnect(this);
-		/* Asked to go rather than killed, as a visit leaves by saying so: cut
-		 * off, that machine goes on having this person in for a quarter hour. */
-		if (running->objectName() == QLatin1String("visit") &&
-		    running->state() != QProcess::NotRunning) {
-			running->terminate();
-			(void)running->waitForFinished(2000);
-		}
 	}
 }
 
@@ -732,26 +751,21 @@ void ncfg_main_window::follow_node()
 void ncfg_main_window::join_host()
 {
 	ncfg_another_host_dialog dialog(this);
-	auto                    *before = new QProcess(&dialog);
 
-	/* Asked while the dialog is up, since it starts this person's host, and
-	 * nobody who only has a code to type waits for it. */
-	connect(before, &QProcess::finished, &dialog, [before, &dialog](int code_out, QProcess::ExitStatus) {
-		if (code_out == 0) {
-			dialog.set_known(before->readAllStandardOutput());
-		}
+	ncfg_visit_login::known(&dialog, [&dialog](const QList<ncfg_visited_t> &machines) {
+		dialog.set_known(machines);
 	});
-	before->start(QStringLiteral("ncfg"), {QStringLiteral("visit"), QStringLiteral("--json")});
-	const bool given = dialog.exec() == QDialog::Accepted && !dialog.where().isEmpty();
-	before->disconnect();
-	if (!given) {
+	if (dialog.exec() != QDialog::Accepted || dialog.where().isEmpty()) {
 		return;
 	}
-	join_button->setEnabled(false);
 	if (dialog.visits()) {
 		visit_host(dialog.where(), dialog.login_name(), dialog.password());
-	} else {
+	} else if (ncfg_device_has_local()) {
 		join_estate(dialog.where());
+	} else {
+		/* Its first screen is where a phone joins, and it joins once. */
+		status->setText(tr("that code joins a phone to somebody's machines, and this one has been "
+		                   "set up: start over to join others"));
 	}
 }
 
@@ -763,6 +777,7 @@ void ncfg_main_window::join_estate(const QString &code)
 	 * asks, and waits out the host's answer, which is minutes at the most. */
 	auto *join = new QProcess(this);
 
+	join_button->setEnabled(false);
 	status->setText(QStringLiteral("asking that host"));
 	connect(join, &QProcess::finished, this, [this, join](int code_out, QProcess::ExitStatus) {
 		const QString key = QString::fromUtf8(join->readAllStandardOutput()).trimmed();
@@ -828,58 +843,36 @@ void ncfg_main_window::call_host(const QString &key, const QString &host)
 	}
 }
 
-/*
- * Logged in at a machine that is none of this person's (10.1049). **`ncfg visit`
- * is the visit**: it holds the host the login lives in for as long as it runs, and
- * it is this window's child, so closing the window logs out. The password goes by
- * its input, never by its arguments, which every user of the machine can read.
- */
+/* Logged in at a machine that is none of this person's (10.1049), until it ends
+ * or the window closes: `ncfg_visit_login` is the visit, and this window's. */
 void ncfg_main_window::visit_host(const QString &where_to, const QString &name,
     const QString &password)
 {
-	auto       *visit = new QProcess(this);
-	QStringList arguments = { QStringLiteral("visit"), where_to };
+	auto *visit = new ncfg_visit_login(this);
 
-	if (!name.isEmpty()) {
-		arguments << name;
-	}
-	visit->setObjectName(QStringLiteral("visit"));
+	join_button->setEnabled(false);
 	status->setText(tr("logging in to that machine"));
-	connect(visit, &QProcess::readyReadStandardOutput, this, [this, visit]() {
-		while (visit->canReadLine()) {
-			const QString line = QString::fromUtf8(visit->readLine()).trimmed();
-
-			if (line.startsWith(QLatin1String("in at "))) {
-				const QString key = line.mid(6);
-
-				visit->setProperty("host", key);
-				join_button->setEnabled(true);
-				go_by_own_host(key);
-			}
-		}
+	connect(visit, &ncfg_visit_login::in, this, [this](const QString &key) {
+		join_button->setEnabled(true);
+		go_by_own_host(key);
 	});
-	connect(visit, &QProcess::finished, this, [this, visit](int, QProcess::ExitStatus) {
-		const QString key = visit->property("host").toString();
-		const QString why = QString::fromUtf8(visit->readAllStandardError()).trimmed();
-
+	connect(visit, &ncfg_visit_login::failed, this, [this, visit](const QString &why) {
 		visit->deleteLater();
 		join_button->setEnabled(true);
+		status->setText(tr("not logged in: %1").arg(why));
+	});
+	look_after(visit);
+	visit->begin(where_to, name, password);
+}
+
+void ncfg_main_window::look_after(ncfg_visit_login *visit)
+{
+	connect(visit, &ncfg_visit_login::over, this, [this, visit](const QString &key,
+	                                                           const QString &why) {
+		visit->deleteLater();
 		visit_over(key);
-		status->setText(key.isEmpty() ? tr("not logged in: %1").arg(why)
-		                              : tr("no longer logged in there: %1").arg(why));
+		status->setText(tr("no longer logged in there: %1").arg(why));
 	});
-	connect(visit, &QProcess::errorOccurred, this, [this, visit](QProcess::ProcessError failed) {
-		if (failed == QProcess::FailedToStart) {
-			visit->deleteLater();
-			join_button->setEnabled(true);
-			status->setText(tr("could not run ncfg to log in to that machine"));
-		}
-	});
-	visit->start(QStringLiteral("ncfg"), arguments);
-	if (!name.isEmpty()) {
-		visit->write(password.toUtf8() + '\n');
-	}
-	visit->closeWriteChannel();
 }
 
 /* Back to this machine if the one that ended was in front, and it is out of the
@@ -888,7 +881,9 @@ void ncfg_main_window::visit_over(const QString &key)
 {
 	const int at = key.isEmpty() ? -1 : nodes->findData(key);
 
-	if (at <= 0 || estate_members().contains(key)) {
+	/* A phone has no machine of its own to go back to, so it stays with the
+	 * sentence beside it, and "Another host..." is how it goes there again. */
+	if (at <= 0 || !ncfg_device_has_local() || estate_members().contains(key)) {
 		return;
 	}
 	const bool           front = nodes->currentIndex() == at;

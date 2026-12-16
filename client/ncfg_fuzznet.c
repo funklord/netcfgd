@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -2794,5 +2795,339 @@ int ncfg_login_authority_add(const char *socket, const char *host, char *err, si
 	}
 	say(err, err_size, "fuzznet refused: %s%s", strncmp(reply, "error ", 6u) == 0 ? reply + 6 : reply,
 	    strstr(reply, "root") ? " (run it on a host that holds the estate's root)" : "");
+	return 0;
+}
+
+/* ------------------------------------------------------------------------ *
+ * Visiting (project.md 10.1049)
+ * ------------------------------------------------------------------------ */
+
+int ncfg_visited_by_key(const ncfg_visited_t *row)
+{
+	return strncmp(row->principal, "fuzznet:", 8u) == 0;
+}
+
+/* One line to this user's host, its `ok` or why not. `line` may hold a password
+ * and is wiped by whoever made it. */
+static int visit_ask(const char *socket, const char *line, char *reply, size_t reply_size,
+    char *err, size_t err_size)
+{
+	char why[256] = "";
+	int  silent = 0;
+
+	if (!ncfg_fuzznet_ask(socket, line, reply, reply_size, 5000, &silent, why, sizeof(why))) {
+		say(err, err_size, "this user's host did not answer: %s", why);
+		return 0;
+	}
+	if (strncmp(reply, "ok", 2u) != 0 || (reply[2] != ' ' && reply[2] != '\0')) {
+		say(err, err_size, "%s", strncmp(reply, "error ", 6u) == 0 ? reply + 6 : reply);
+		return 0;
+	}
+	return 1;
+}
+
+int ncfg_visit_begin(const char *socket, const char *code, const char *principal,
+    const char *password, char host[NCFG_FUZZNET_KEY_TEXT], char *err, size_t err_size)
+{
+	char line[NCFG_FUZZNET_REQUEST_MAX + 1u];
+	char who[3u * NCFG_LOGIN_PRINCIPAL_MAX + 1u];
+	char word[3u * 128u + 1u];
+	char reply[1024];
+	int  length;
+	int  begun = 0;
+
+	host[0] = '\0';
+	if (!code || !code[0] || strpbrk(code, " \t\r\n")) {
+		say(err, err_size, "a machine is its code, one word, or its key");
+		return 0;
+	}
+	if (!principal) {
+		length = snprintf(line, sizeof(line), "add visit %s key", code);
+	} else if (!password || !password[0]) {
+		say(err, err_size, "a name is logged in with its password");
+		return 0;
+	} else if (!ncfg_fuzznet_escape(principal, who, sizeof(who)) ||
+	           !ncfg_fuzznet_escape(password, word, sizeof(word))) {
+		ncfg_fuzznet_wipe(word, sizeof(word));
+		say(err, err_size, "that name or password is longer than a login takes");
+		return 0;
+	} else {
+		length = snprintf(line, sizeof(line), "add visit %s %s %s", code, who, word);
+		ncfg_fuzznet_wipe(word, sizeof(word));
+	}
+	if (length <= 0 || (size_t)length >= sizeof(line)) {
+		say(err, err_size, "that code is too long to be one");
+	} else if (visit_ask(socket, line, reply, sizeof(reply), err, err_size)) {
+		begun = strlen(reply) >= 67u && strspn(reply + 3, "0123456789abcdef") == 64u;
+		if (begun) {
+			(void)snprintf(host, NCFG_FUZZNET_KEY_TEXT, "%.64s", reply + 3);
+		} else {
+			say(err, err_size, "this user's host did not say which machine that is: %.80s", reply);
+		}
+	}
+	ncfg_fuzznet_wipe(line, sizeof(line));
+	return begun;
+}
+
+/* The next field of a row, to its comma or its end. */
+static const char *visit_field(const char **at, const char *end, size_t *length)
+{
+	const char *field = *at;
+	const char *comma = field < end ? memchr(field, ',', (size_t)(end - field)) : NULL;
+
+	*length = (size_t)((comma ? comma : end) - field);
+	*at = comma ? comma + 1 : end;
+	return field;
+}
+
+/*
+ * Every row of `list WHAT`, page by page (`ok FROM SHOWN MORE` and the rows), to
+ * `row`, which answers 0 for one that cannot be read. Bounded: a page that does
+ * not move on ends it.
+ */
+static int visit_pages(const char *socket, const char *what,
+    int (*row)(void *context, const char *at, const char *end), void *context, char *err,
+    size_t err_size)
+{
+	char     reply[4096];
+	unsigned from = 0;
+	unsigned pages;
+
+	for (pages = 0; pages < 256u; pages++) {
+		char          line[48];
+		const char   *at;
+		const char   *end;
+		unsigned long here;
+		unsigned long shown;
+		unsigned long more;
+		int           used = 0;
+
+		(void)snprintf(line, sizeof(line), "list %s %u", what, from);
+		if (!visit_ask(socket, line, reply, sizeof(reply), err, err_size)) {
+			return 0;
+		}
+		if (sscanf(reply, "ok %lu %lu %lu%n", &here, &shown, &more, &used) != 3 || here != from) {
+			say(err, err_size, "this user's host's list is not one: %.80s", reply);
+			return 0;
+		}
+		end = reply + strcspn(reply, "\r\n");
+		for (at = reply + used; at < end;) {
+			const char *stop;
+
+			if (*at == ' ') {
+				at++;
+				continue;
+			}
+			stop = memchr(at, ' ', (size_t)(end - at));
+			stop = stop ? stop : end;
+			if (!row(context, at, stop)) {
+				say(err, err_size, "a row of this user's host's list cannot be read: %.*s",
+				    (int)(stop - at > 80 ? 80 : stop - at), at);
+				return 0;
+			}
+			at = stop;
+		}
+		if (more == 0u || shown == 0u) {
+			return 1;
+		}
+		from += (unsigned)shown;
+	}
+	return 1;
+}
+
+typedef struct {
+	const char        *host;
+	ncfg_visit_state_t newest;
+	unsigned long      in_s;
+	int                found;
+	int                asking;
+} visit_look_t;
+
+/* `HOST,PRINCIPAL,WHERE:PORT,STATE,AUDIENCE,IN,QUIET` */
+static int visit_state_row(void *context, const char *at, const char *end)
+{
+	visit_look_t *look = context;
+	size_t        length;
+	const char   *field = visit_field(&at, end, &length);
+	int           state = NCFG_VISIT_SILENT;
+	unsigned long in_s;
+
+	if (length != 64u) {
+		return 0;
+	}
+	if (strncmp(field, look->host, 64u) != 0) {
+		return 1;
+	}
+	(void)visit_field(&at, end, &length);
+	(void)visit_field(&at, end, &length);
+	field = visit_field(&at, end, &length);
+	if (length == 2u && strncmp(field, "in", 2u) == 0) {
+		state = NCFG_VISIT_IN;
+	} else if (length == 6u && strncmp(field, "asking", 6u) == 0) {
+		state = NCFG_VISIT_ASKING;
+	} else if (length == 7u && strncmp(field, "refused", 7u) == 0) {
+		state = NCFG_VISIT_REFUSED;
+	} else if (length > 4u && strncmp(field, "busy", 4u) == 0) {
+		state = NCFG_VISIT_BUSY;
+	}
+	(void)visit_field(&at, end, &length);
+	field = visit_field(&at, end, &length);
+	in_s = length ? strtoul(field, NULL, 10) : 0u;
+	/* Two at one machine, one coming in and an older one: the one asking is
+	 * not over, and after it the newest speaks for both. */
+	look->asking |= state == NCFG_VISIT_ASKING;
+	if (!look->found || in_s <= look->in_s) {
+		look->newest = (ncfg_visit_state_t)state;
+		look->in_s = in_s;
+	}
+	look->found = 1;
+	return 1;
+}
+
+int ncfg_visit_state(const char *socket, const char *host, ncfg_visit_state_t *state, char *err,
+    size_t err_size)
+{
+	visit_look_t look;
+
+	memset(&look, 0, sizeof(look));
+	look.host = host;
+	*state = NCFG_VISIT_OVER;
+	if (!host || strlen(host) != 64u) {
+		say(err, err_size, "a machine is its key, 64 hex digits");
+		return 0;
+	}
+	if (!visit_pages(socket, "visit", visit_state_row, &look, err, err_size)) {
+		return 0;
+	}
+	*state = look.asking ? NCFG_VISIT_ASKING : look.found ? look.newest : NCFG_VISIT_OVER;
+	return 1;
+}
+
+const char *ncfg_visit_why(ncfg_visit_state_t state)
+{
+	switch (state) {
+	case NCFG_VISIT_REFUSED:
+		return "not let in: that machine takes no such name and password, or no visit by your "
+		       "own key";
+	case NCFG_VISIT_BUSY:
+		return "too many are at that machine's door: try again shortly";
+	case NCFG_VISIT_SILENT:
+		return "that machine did not answer: it is off, out of reach, lets nobody visit, or its "
+		       "code was changed";
+	case NCFG_VISIT_OVER:
+		return "the visit ended: nothing was asked for a while, or that machine ended it";
+	case NCFG_VISIT_ASKING:
+	case NCFG_VISIT_IN:
+	default:
+		return "";
+	}
+}
+
+int ncfg_visit_leave(const char *socket, const char *host, char *err, size_t err_size)
+{
+	char line[96];
+	char reply[256];
+
+	(void)snprintf(line, sizeof(line), "remove visit %.64s", host);
+	return visit_ask(socket, line, reply, sizeof(reply), err, err_size);
+}
+
+typedef struct {
+	ncfg_visited_t *rows;
+	size_t          cap;
+	size_t         *count;
+} visited_into_t;
+
+/* `HOST,PRINCIPAL,WHERE:PORT,AT,NAME` */
+static int visited_row(void *context, const char *at, const char *end)
+{
+	visited_into_t *into = context;
+	ncfg_visited_t *row;
+	const char     *field;
+	size_t          length;
+
+	if (*into->count >= into->cap) {
+		return 1;
+	}
+	row = &into->rows[*into->count];
+	memset(row, 0, sizeof(*row));
+	field = visit_field(&at, end, &length);
+	if (length != 64u || strspn(field, "0123456789abcdef") < 64u) {
+		return 0;
+	}
+	memcpy(row->host, field, 64u);
+	field = visit_field(&at, end, &length);
+	if (!login_word(field, length, row->principal, sizeof(row->principal))) {
+		return 0;
+	}
+	field = visit_field(&at, end, &length);
+	if (!login_word(field, length, row->where, sizeof(row->where))) {
+		return 0;
+	}
+	(void)visit_field(&at, end, &length);
+	field = visit_field(&at, end, &length);
+	if (!login_word(field, length, row->name, sizeof(row->name))) {
+		return 0;
+	}
+	(*into->count)++;
+	return 1;
+}
+
+int ncfg_visited_list(const char *socket, ncfg_visited_t *rows, size_t cap, size_t *count,
+    char *err, size_t err_size)
+{
+	visited_into_t into = { rows, cap, count };
+
+	*count = 0;
+	return visit_pages(socket, "visited", visited_row, &into, err, err_size);
+}
+
+int ncfg_visited_name(const char *socket, const char *host, const char *name, char *err,
+    size_t err_size)
+{
+	char line[NCFG_FUZZNET_REQUEST_MAX];
+	char word[3u * 64u + 1u] = "";
+	char reply[256];
+
+	if (name && (strlen(name) > 64u || !ncfg_fuzznet_escape(name, word, sizeof(word)))) {
+		say(err, err_size, "a machine's name is at most 64 characters");
+		return 0;
+	}
+	(void)snprintf(line, sizeof(line), "set visited %.64s%s%s", host, word[0] ? " " : "", word);
+	return visit_ask(socket, line, reply, sizeof(reply), err, err_size);
+}
+
+int ncfg_visited_forget(const char *socket, const char *host, char *err, size_t err_size)
+{
+	char line[96];
+	char reply[256];
+
+	(void)snprintf(line, sizeof(line), "remove visited %.64s", host);
+	return visit_ask(socket, line, reply, sizeof(reply), err, err_size);
+}
+
+int ncfg_visited_find(const ncfg_visited_t *rows, size_t count, const char *text, size_t *at)
+{
+	const size_t length = strlen(text);
+	const int    hex = length >= 4u && strspn(text, "0123456789abcdef") == length;
+	size_t       row;
+	int          by_key;
+
+	/* The name first: it is this user's own word, and one that happens to read
+	 * as the start of a key was still meant as the name. */
+	for (by_key = 0; by_key <= hex; by_key++) {
+		int found = 0;
+
+		for (row = 0; row < count; row++) {
+			if (by_key ? strncmp(rows[row].host, text, length) == 0
+			           : rows[row].name[0] && strcasecmp(rows[row].name, text) == 0) {
+				*at = row;
+				found++;
+			}
+		}
+		if (found) {
+			return found == 1 ? 1 : -1;
+		}
+	}
 	return 0;
 }

@@ -20,6 +20,7 @@
 #include <QDeadlineTimer>
 #include <QLabel>
 #include <QLineEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QSysInfo>
 #include <QTimer>
@@ -70,19 +71,49 @@ int main(int argc, char **argv)
 	if (!nodes || !button) {
 		return 1;
 	}
-	QTimer::singleShot(200, &app, [&]() {
-		for (QWidget *widget : QApplication::topLevelWidgets()) {
-			if (auto *dialog = qobject_cast<ncfg_another_host_dialog *>(widget)) {
-				dialog->findChild<QLineEdit *>(QStringLiteral("code"))->setText(code);
-				dialog->findChild<QLineEdit *>(QStringLiteral("login_name"))->setText(QStringLiteral("al"));
-				dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(password);
-				dialog->accept();
+	const bool again = qEnvironmentVariableIsSet("NCFG_VISIT_AGAIN");
+	/* By the code and the name, or as a machine from before by the password. */
+	auto answer = [&](const QString &word) {
+		QTimer::singleShot(500, &app, [&, word]() {
+			for (QWidget *widget : QApplication::topLevelWidgets()) {
+				if (auto *dialog = qobject_cast<ncfg_another_host_dialog *>(widget)) {
+					if (again) {
+						auto *known = dialog->findChild<QComboBox *>(QStringLiteral("visited"));
+
+						check(wait_for([&]() { return known->count() == 2; }),
+						      "the machine from before is offered");
+						known->setCurrentIndex(1);
+					} else {
+						dialog->findChild<QLineEdit *>(QStringLiteral("code"))->setText(code);
+						dialog->findChild<QLineEdit *>(QStringLiteral("login_name"))
+						    ->setText(QStringLiteral("al"));
+					}
+					dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(word);
+					dialog->accept();
+				}
+			}
+		});
+		button->click();
+	};
+	auto says = [&](const QString &words) {
+		for (QLabel *label : window.findChildren<QLabel *>()) {
+			if (label->text().contains(words)) {
+				return true;
 			}
 		}
-	});
-	button->click();
+		return false;
+	};
+
+	if (!again) {
+		answer(QStringLiteral("no-such-password-here"));
+		check(wait_for([&]() { return says(QStringLiteral("not let in")); }) && nodes->count() == 1 &&
+		          button->isEnabled(),
+		      "another password is refused in words, and the box is as it was");
+	}
+	answer(password);
 	check(wait_for([&]() { return nodes->currentData().toString().size() == 64; }),
-	      "a code, a name and a password put that machine in the box, chosen");
+	      again ? "  and its password alone goes there again"
+	            : "a code, a name and a password put that machine in the box, chosen");
 	for (QLabel *label : window.findChildren<QLabel *>()) {
 		said += label->text() + QLatin1Char('\n');
 	}
@@ -99,6 +130,16 @@ int main(int argc, char **argv)
 		window.resize(1100, 700);
 		QApplication::processEvents();
 		window.grab().save(qEnvironmentVariable("NCFG_VISIT_SHOT"));
+	}
+	if (again) {
+		const QString run = qEnvironmentVariable("NCFG_VISIT_RUN");
+
+		check(QProcess::execute(QStringLiteral("ncfg"), {QStringLiteral("visitor"),
+		          QStringLiteral("forbid"), QStringLiteral("al"), QStringLiteral("--run-dir"), run}) == 0,
+		      "the owner puts them out");
+		check(wait_for([&]() { return nodes->count() == 1; }) && connection.node().isEmpty() &&
+		          says(QStringLiteral("no longer logged in")),
+		      "  and the window is back on this machine, and says so");
 	}
 	fprintf(stderr, failures ? "live_visit: %d check(s) failed\n" : "live_visit: all checks passed\n",
 	        failures);

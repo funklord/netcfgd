@@ -18,6 +18,7 @@
  *   one, and a screen not tested is no pass.
  */
 
+#include "../src/another_host_dialog.h"
 #include "../src/pair_code.h"
 #include "../src/phone/code_reader.h"
 #include "../src/phone/pair_view.h"
@@ -36,12 +37,15 @@ extern "C" {
 #include <QFile>
 #include <QImage>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
 
 #include <cstdio>
+#include <functional>
 #include <unistd.h>
 #include <vector>
 
@@ -237,7 +241,7 @@ int main(int argc, char **argv)
 	(void)QFile::setPermissions(base + QStringLiteral("/host"),
 	                            QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 	host.setProgram(QStringLiteral("timeout"));
-	host.setArguments({QStringLiteral("-k"), QStringLiteral("5"), QStringLiteral("60"), program,
+	host.setArguments({QStringLiteral("-k"), QStringLiteral("5"), QStringLiteral("120"), program,
 	                   QStringLiteral("--fuzznet-dir=%1/host").arg(base),
 	                   QStringLiteral("--socket=%1").arg(host_socket),
 	                   QStringLiteral("--no-log-file"), QStringLiteral("--udp-port=%1").arg(port),
@@ -328,6 +332,86 @@ int main(int argc, char **argv)
 	check(ncfg_phone_host_start(program, base + QStringLiteral("/phone"), &application, &why),
 	      "and the next start has a node", why);
 	check(ncfg_pair_view::joined_host(phone).isEmpty(), "which has joined nothing, so it pairs");
+
+	/* ---- somebody else's machine (10.1049) ---- */
+	{
+		/* `ncfg visitor` asks the node a daemon serves in a run directory, which
+		 * this host's socket stands in for. */
+		QDir().mkpath(base + QStringLiteral("/run"));
+		QFile::link(host_socket, base + QStringLiteral("/run/fuzznet.sock"));
+		QProcess let;
+
+		let.start(ncfg, {QStringLiteral("visitor"), QStringLiteral("let"), QStringLiteral("al"),
+		                 QStringLiteral("--run-dir"), base + QStringLiteral("/run"),
+		                 QStringLiteral("--config-dir"), base + QStringLiteral("/run")});
+		let.waitForFinished(20000);
+		const QString said = QString::fromUtf8(let.readAllStandardOutput());
+		const QString visit_code = said.section(QStringLiteral("code      "), 1).section(QLatin1Char('\n'), 0, 0);
+		const QString password = said.section(QStringLiteral("password  "), 1).section(QLatin1Char('\n'), 0, 0);
+
+		check(visit_code.startsWith(QStringLiteral("FZL1:")) && !password.isEmpty(),
+		      "the owner lets somebody in", said + QString::fromUtf8(let.readAllStandardError()));
+		ncfg_pair_view visitor(phone);
+		QLabel        *line = visitor.findChild<QLabel *>(QStringLiteral("status"));
+		QPushButton   *again = visitor.findChild<QPushButton *>(QStringLiteral("again"));
+		QString        there;
+		auto           fill = [&](const QString &word) {
+			QTimer::singleShot(500, &application, [word]() {
+				for (QWidget *top : QApplication::topLevelWidgets()) {
+					if (auto *dialog = qobject_cast<ncfg_another_host_dialog *>(top)) {
+						QLineEdit *name = dialog->findChild<QLineEdit *>(QStringLiteral("login_name"));
+
+						if (name->text().isEmpty()) {
+							name->setText(QStringLiteral("al"));
+						}
+						dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(word);
+						dialog->accept();
+					}
+				}
+			});
+		};
+		auto wait_until = [&](std::function<bool()> done) {
+			for (int look = 0; look < 1000 && !done(); look++) {
+				QApplication::processEvents(QEventLoop::AllEvents, 20);
+				QThread::msleep(20);
+			}
+			return done();
+		};
+
+		QObject::connect(&visitor, &ncfg_pair_view::paired, &visitor,
+		                 [&](const QString &key) { there = key; });
+		visitor.show();
+		check(again && again->isHidden(), "a phone that was nowhere is offered no machine from before");
+		fill(QStringLiteral("not-the-password-given"));
+		visitor.take_code(visit_code.toUtf8());
+		check(wait_until([&]() { return line->text().contains(QStringLiteral("not let in")); }) &&
+		          there.isEmpty(),
+		      "another password is refused in words, and the screen stays", line->text());
+		fill(password);
+		visitor.take_code(visit_code.toUtf8());
+		check(wait_until([&]() { return !there.isEmpty(); }) && there.size() == 64,
+		      "the code, a name and the password log in, and `paired` names the machine",
+		      line->text());
+		check(ncfg_pair_view::joined_host(phone).isEmpty(), "  which the phone has not joined");
+		QApplication::processEvents();
+		check(ask(phone, QStringLiteral("list visit")).contains(there + QStringLiteral(",login:al")) &&
+		          ask(phone, QStringLiteral("list visit")).contains(QStringLiteral(",in,")),
+		      "  and the visit outlives the first screen", ask(phone, QStringLiteral("list visit")));
+
+		ncfg_pair_view later(phone);
+
+		later.show();
+		again = later.findChild<QPushButton *>(QStringLiteral("again"));
+		check(wait_until([&]() { return !again->isHidden(); }),
+		      "the next time, the machine from before is offered");
+		there.clear();
+		QObject::connect(&later, &ncfg_pair_view::paired, &later,
+		                 [&](const QString &key) { there = key; });
+		fill(password);
+		again->click();
+		check(wait_until([&]() { return !there.isEmpty(); }), "  and goes by the password alone",
+		      later.findChild<QLabel *>(QStringLiteral("status"))->text());
+	}
 
 	host.terminate();
 	host.waitForFinished(8000);

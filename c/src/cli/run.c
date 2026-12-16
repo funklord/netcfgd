@@ -40,7 +40,6 @@
 #include "ncfg/dhcp_server.h"
 #include "ncfg/draft.h"
 #include "ncfg/explain.h"
-#include "ncfg/visit.h"
 #include "ncfg_fuzznet.h"
 #include "ncfg/hooks.h"
 #include "ncfg/lower.h"

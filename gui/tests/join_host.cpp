@@ -9,14 +9,13 @@
  *   leaves the box as it was. `note` hears only the pane in front, so the first
  *   version's sentences reached nobody, and this is what found that.
  *
- *   And the other code (10.1049): one that logs in runs `ncfg visit`, which is the
- *   visit. The password reaches it by its input and not its arguments, the
- *   machine is in the box for as long as it runs, and is gone when it ends.
+ *   And that the dialog asks for what the other code needs (10.1049): logging in
+ *   by one is asked of real nodes in `visit_login` and `tests/live/gui_visit.sh`.
  *
  *   `ncfg` is a script here, first on the PATH, so nothing joins anything.
  *
  * HOW IT STOPS: every wait is a count of event-loop turns, and the script exits
- * at once, or as a visit within ten seconds. The directory is QTemporaryDir's.
+ * at once. The directory is QTemporaryDir's.
  */
 
 #include "../src/another_host_dialog.h"
@@ -66,13 +65,6 @@ static void answer_with(const QString &code, const QString &name = QString(),
 	});
 }
 
-static QString text_of(const QString &path)
-{
-	QFile file(path);
-
-	return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
-}
-
 /* What the dialog asks for, which follows the code and the machine chosen. */
 static void check_dialog(const QString &key)
 {
@@ -92,11 +84,19 @@ static void check_dialog(const QString &key)
 	          dialog.where() == QStringLiteral("FZL1:ABCD"),
 	      "  one that logs in takes a name and a password, pasted in lines or not",
 	      dialog.where());
-	dialog.set_known(QStringLiteral("[{\"host\":\"%1\",\"where\":\"192.0.2.7:48090\","
-	                                "\"principal\":\"login:al\",\"name\":\"Cabin\",\"password\":true},"
-	                                "{\"host\":\"%2\",\"where\":\"192.0.2.8:48090\","
-	                                "\"principal\":\"fuzznet:ab\",\"name\":\"\",\"password\":false}]")
-	                     .arg(key, QString(64, QLatin1Char('c'))).toUtf8());
+	{
+		ncfg_visited_t one = {};
+		ncfg_visited_t two = {};
+
+		qstrncpy(one.host, qPrintable(key), sizeof(one.host));
+		qstrncpy(one.where, "192.0.2.7:48090", sizeof(one.where));
+		qstrncpy(one.principal, "login:al", sizeof(one.principal));
+		qstrncpy(one.name, "Cabin", sizeof(one.name));
+		qstrncpy(two.host, qPrintable(QString(64, QLatin1Char('c'))), sizeof(two.host));
+		qstrncpy(two.where, "192.0.2.8:48090", sizeof(two.where));
+		qstrncpy(two.principal, "fuzznet:ab", sizeof(two.principal));
+		dialog.set_known({one, two, one});
+	}
 	known->setCurrentIndex(1);
 	check(!known->isHidden() && known->currentText() == QStringLiteral("Cabin") && code->isHidden() &&
 	          name->text() == QStringLiteral("al") && !word->isHidden() && dialog.where() == key,
@@ -104,8 +104,7 @@ static void check_dialog(const QString &key)
 	known->setCurrentIndex(2);
 	check(name->isHidden() && word->isHidden() && dialog.visits() && dialog.login_name().isEmpty(),
 	      "  and one entered by one's own key for nothing");
-	dialog.set_known(QByteArray("ncfg: no such thing"));
-	check(known->count() == 3, "  and what is no list adds nothing");
+	check(known->count() == 3, "  and one listed twice is there once");
 }
 
 template <typename done_t> static bool wait_for(done_t done)
@@ -135,8 +134,6 @@ int main(int argc, char **argv)
 	const QString key = QStringLiteral(
 	    "abababababababababababababababababababababababababababababababab");
 
-	const QString away(64, QLatin1Char('d'));
-
 	setenv("HOME", qPrintable(empty.path()), 1);
 	setenv("XDG_RUNTIME_DIR", qPrintable(empty.path()), 1);
 	setenv("NCFG_RUN_DIR", qPrintable(empty.path()), 1);
@@ -149,19 +146,11 @@ int main(int argc, char **argv)
 			return 1;
 		}
 		script.write(QStringLiteral("#!/bin/sh\n"
-		                            "here=${0%/*}\n"
-		                            "if [ \"$1\" = visit ]; then\n"
-		                            "[ \"$2\" = --json ] && { echo '[]'; exit 0; }\n"
-		                            "echo \"$*\" > $here/args; read -r p; echo \"$p\" > $here/word\n"
-		                            "[ \"$p\" = right ] || { echo 'ncfg: not let in' >&2; exit 1; }\n"
-		                            "echo in at %2\n"
-		                            "n=0; while [ ! -e $here/end ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n + 1)); done\n"
-		                            "echo 'ncfg: the visit ended' >&2; exit 1; fi\n"
 		                            "[ \"$1\" = status ] && { echo '{\"hostname\":\"nas\"}'; exit 0; }\n"
 		                            "[ \"$1\" = join ] || exit 3\n"
 		                            "[ \"$2\" = GOOD ] && { echo %1; exit 0; }\n"
 		                            "echo 'ncfg: that code is spent' >&2\nexit 1\n")
-		                 .arg(key, away).toUtf8());
+		                 .arg(key).toUtf8());
 		script.close();
 		script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 	}
@@ -201,29 +190,6 @@ int main(int argc, char **argv)
 	      "  by the name that host gives itself", nodes->currentText());
 	check(wait_for([&]() { return button->isEnabled(); }) && !button->isHidden(),
 	      "  and the button stays, as a machine may yet be logged in to");
-
-	answer_with(QStringLiteral("FZL1:CODE"), QStringLiteral("al"), QStringLiteral("wrong"));
-	button->click();
-	check(wait_for([&]() { return window_says(window, QStringLiteral("not let in")); }) &&
-	          nodes->findData(away) < 0 && button->isEnabled(),
-	      "a login refused is said in ncfg's words, and the box is as it was");
-
-	answer_with(QStringLiteral("FZL1:CODE"), QStringLiteral("al"), QStringLiteral("right"));
-	button->click();
-	check(wait_for([&]() { return nodes->currentData().toString() == away; }),
-	      "a machine logged in at is in the box, chosen");
-	check(text_of(empty.path() + QStringLiteral("/args")) == QStringLiteral("visit FZL1:CODE al\n") &&
-	          text_of(empty.path() + QStringLiteral("/word")) == QStringLiteral("right\n"),
-	      "  the password given by its input, and not among its arguments",
-	      text_of(empty.path() + QStringLiteral("/args")));
-	{
-		QFile end(empty.path() + QStringLiteral("/end"));
-
-		check(end.open(QIODevice::WriteOnly), "the visit is ended at the other side");
-	}
-	check(wait_for([&]() { return nodes->findData(away) < 0; }) &&
-	          nodes->currentIndex() == 0 && window_says(window, QStringLiteral("no longer logged in")),
-	      "  and the window is back on this machine, and says so");
 
 	if (failures == 0) {
 		fprintf(stderr, "join_host: all checks passed\n");

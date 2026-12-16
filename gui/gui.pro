@@ -205,6 +205,7 @@ SOURCES += \
 	src/ncfg_connection.cpp \
 	src/plan_view.cpp \
 	src/tray.cpp \
+	src/visit_login.cpp \
 	src/wifi_view.cpp
 
 HEADERS += \
@@ -260,6 +261,7 @@ HEADERS += \
 	src/main_window.h \
 	src/monitor_stream.h \
 	src/ncfg_connection.h \
+	src/visit_login.h \
 	src/plan_view.h \
 	src/tray.h \
 	src/wifi_view.h

@@ -6,9 +6,6 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -65,18 +62,15 @@ ncfg_another_host_dialog::ncfg_another_host_dialog(QWidget *parent) : QDialog(pa
 	sort_out();
 }
 
-void ncfg_another_host_dialog::set_known(const QByteArray &json)
+void ncfg_another_host_dialog::set_known(const QList<ncfg_visited_t> &machines)
 {
-	const QJsonArray rows = QJsonDocument::fromJson(json).array();
+	for (const ncfg_visited_t &machine : machines) {
+		const QString key = QString::fromLatin1(machine.host);
+		const QString called = QString::fromUtf8(machine.name);
+		const bool    by_password = !ncfg_visited_by_key(&machine);
+		QString       who = QString::fromUtf8(machine.principal);
 
-	for (const QJsonValue &value : rows) {
-		const QJsonObject row = value.toObject();
-		const QString     key = row.value(QStringLiteral("host")).toString();
-		const QString     called = row.value(QStringLiteral("name")).toString();
-		const bool        by_password = row.value(QStringLiteral("password")).toBool();
-		QString           who = row.value(QStringLiteral("principal")).toString();
-
-		if (key.size() != 64 || known->findData(key) >= 0) {
+		if (known->findData(key) >= 0) {
 			continue;
 		}
 		if (who.startsWith(QLatin1String("login:"))) {
@@ -84,14 +78,19 @@ void ncfg_another_host_dialog::set_known(const QByteArray &json)
 		}
 		const int at = known->count();
 
-		known->addItem(called.isEmpty()
-		                   ? QStringLiteral("%1 (%2)").arg(row.value(QStringLiteral("where")).toString(),
-		                                                   key.left(8))
-		                   : called, key);
+		known->addItem(called.isEmpty() ? QStringLiteral("%1 (%2)").arg(QString::fromUtf8(machine.where),
+		                                                                key.left(8))
+		                                : called, key);
 		known->setItemData(at, by_password ? who : QString(), principal_role);
 		known->setItemData(at, by_password, password_role);
 	}
 	sort_out();
+}
+
+void ncfg_another_host_dialog::set_code(const QString &text)
+{
+	code->setText(text);
+	name->setFocus();
 }
 
 QString ncfg_another_host_dialog::where() const

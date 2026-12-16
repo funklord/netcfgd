@@ -3,7 +3,7 @@
 # person's (project.md 10.1049): `gui/tests/visit/live_visit`, with the real `ncfg`
 # for what the window runs. Run by `make live`, in a network namespace.
 #
-# HOW IT STOPS: the daemon is under `timeout -k 2 90`, the probe under 70; the one
+# HOW IT STOPS: the daemon is under `timeout -k 2 170`, each probe under 70; the one
 # wait is a count of looks. The directory is mktemp's, checked, and removed.
 set -eu
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -24,7 +24,7 @@ printf 'global {\n\tremote {\n\t\tvisitors = "view"\n\t}\n}\n' > "$T/conf/netcfg
 ip link set lo up
 ip addr add 192.0.2.7/24 dev lo
 ip route add default dev lo
-timeout -k 2 90 "$build/netcfgd" --run-dir "$T/run" --config-dir "$T/conf" --no-apply-on-start \
+timeout -k 2 170 "$build/netcfgd" --run-dir "$T/run" --config-dir "$T/conf" --no-apply-on-start \
 	--fuzznet-dir "$T/store" --fuzznet-arg --no-log-file > "$T/log" 2>&1 &
 daemon=$!
 n=0
@@ -35,10 +35,16 @@ NCFG_VISIT_CODE=$(sed -n 's/^code  *//p' "$T/let")
 NCFG_VISIT_PASSWORD=$(sed -n 's/^password  *//p' "$T/let")
 export NCFG_VISIT_CODE NCFG_VISIT_PASSWORD
 # The window's own machine is one where no netcfgd runs: `none` holds no socket.
-HOME=$T/home XDG_RUNTIME_DIR=$T/xdg NCFG_RUN_DIR=$T/none PATH=$build:$PATH QT_QPA_PLATFORM=offscreen \
-	timeout -k 2 70 "$probe" 2> "$T/said" || { grep -v propagateSizeHints "$T/said"; tail -15 "$T/log"; exit 1; }
-grep -v propagateSizeHints "$T/said"
+window() {
+	env "$@" HOME="$T/home" XDG_RUNTIME_DIR="$T/xdg" NCFG_RUN_DIR="$T/none" NCFG_VISIT_RUN="$T/run" \
+		PATH="$build:$PATH" QT_QPA_PLATFORM=offscreen timeout -k 2 70 "$probe" > "$T/said" 2>&1 ||
+		{ grep -v propagateSizeHints "$T/said"; tail -15 "$T/log"; exit 1; }
+	grep -v propagateSizeHints "$T/said"
+}
+window
 # Closed, the window has said goodbye: the other machine is not left to wait.
 "$build/ncfg" visitor --run-dir "$T/run" --config-dir "$T/conf" > "$T/after"
 grep -q '^al  *view  *-$' "$T/after" || { echo "gui_visit.sh: still logged in:" >&2; cat "$T/after" >&2; exit 1; }
 echo "closing the window logs out                                          ok"
+# A second window, another day: by the password alone, and put out by the owner.
+window NCFG_VISIT_AGAIN=1

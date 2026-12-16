@@ -384,12 +384,8 @@ static int stay(const char *socket, const char *host, char *err, size_t err_size
 		}
 	}
 	if (state != NCFG_VISIT_IN) {
-		ncfg_error_set(err, err_size, "%s",
-		    state == NCFG_VISIT_REFUSED ? "not let in: that machine takes no such name and password, "
-		                                  "or no visit by your own key"
-		    : state == NCFG_VISIT_BUSY  ? "too many are at that machine's door: try again shortly"
-		                                : "that machine did not answer: it is off, out of reach, "
-		                                  "lets nobody visit, or its code was changed");
+		ncfg_error_set(err, err_size, "%s", ncfg_visit_why(state == NCFG_VISIT_ASKING
+		                                                       ? NCFG_VISIT_SILENT : state));
 		return 0;
 	}
 	memset(&action, 0, sizeof(action));
@@ -411,8 +407,8 @@ static int stay(const char *socket, const char *host, char *err, size_t err_size
 			return 0;
 		}
 		if (state != NCFG_VISIT_IN && state != NCFG_VISIT_ASKING) {
-			ncfg_error_set(err, err_size, "the visit ended: nothing was asked for a while, or that "
-			                              "machine ended it. Go again with `ncfg visit %.8s`", host);
+			ncfg_error_set(err, err_size, "%s. Go again with `ncfg visit %.8s`",
+			    ncfg_visit_why(NCFG_VISIT_OVER), host);
 			return 0;
 		}
 	}
@@ -424,7 +420,7 @@ int ncfg_cli_visit(const ncfg_cli_options_t *options, const char **positional, s
 {
 	char           socket[1100];
 	char           principal[NCFG_LOGIN_PRINCIPAL_MAX + 1u] = "";
-	char           host[NCFG_VISIT_KEY_TEXT] = "";
+	char           host[NCFG_FUZZNET_KEY_TEXT] = "";
 	char          *password = NULL;
 	ncfg_visited_t there;
 	const char    *where;

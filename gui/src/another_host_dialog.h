@@ -7,16 +7,20 @@
  * makes the two nothing to each other (10.1049). One that let this person in
  * before is chosen from a list, and then only the password is asked for.
  *
- * The dialog asks and decides nothing: the window runs `ncfg`.
+ * The dialog asks and decides nothing: `ncfg_visit_login` and `ncfg join` do.
  */
 #ifndef NCFG_ANOTHER_HOST_DIALOG_H
 #define NCFG_ANOTHER_HOST_DIALOG_H
 
-#include <QByteArray>
+#include <QComboBox>
 #include <QDialog>
+#include <QList>
 #include <QString>
 
-class QComboBox;
+extern "C" {
+#include "ncfg_fuzznet.h"
+}
+
 class QFormLayout;
 class QLabel;
 class QLineEdit;
@@ -28,9 +32,13 @@ class ncfg_another_host_dialog : public QDialog {
 public:
 	explicit ncfg_another_host_dialog(QWidget *parent = nullptr);
 
-	/* What `ncfg visit --json` said: the machines that let this person in
-	 * before. May arrive while the dialog is open. */
-	void set_known(const QByteArray &json);
+	/* The machines that let this person in before. May arrive while the dialog
+	 * is open. */
+	void set_known(const QList<ncfg_visited_t> &machines);
+	/* A code already given, as by a phone's camera. */
+	void set_code(const QString &text);
+	/* The first of the machines from before, where there is one. */
+	void choose_known() { known->setCurrentIndex(known->count() > 1 ? 1 : 0); }
 
 	/* The code, or the key of a machine from before. */
 	QString where() const;

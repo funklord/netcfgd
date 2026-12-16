@@ -1,9 +1,9 @@
 /*
  * visited_find_test.c -- which machine a person means, of those that let them in
  * before (project.md 10.1049): the name they gave it, or the start of its key.
- * The rest of `ncfg/visit.h` is fuzznet's client, run live by node_visit.sh.
+ * The rest of visiting is asked of a node, live, by node_visit.sh.
  */
-#include "ncfg/visit.h"
+#include "ncfg_fuzznet.h"
 
 #include <stdio.h>
 #include <string.h>

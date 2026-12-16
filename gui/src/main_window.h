@@ -141,6 +141,7 @@ private:
 	void               join_estate(const QString &code);
 	void               visit_host(const QString &where_to, const QString &name, const QString &password);
 	void               go_by_own_host(const QString &key);
+	void               look_after(class ncfg_visit_login *visit);
 	void               visit_over(const QString &key);
 	void               call_host(const QString &key, const QString &host);
 	/* Every node at once, where there are any (10.710); null otherwise. */

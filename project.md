@@ -7181,26 +7181,36 @@ one's own key that goes on by itself, and a lost or revoked device turned away.
 Measured: `node_visit.sh`, netcfgd at both ends and no other program, the machine
 open to visitors alone (8 of its 16 checks fail with the port asked as before);
 `node_at_root.sh` for the host in no estate, failing without it;
-`visited_find_test`; `main_test`.
+`visited_find_test`; `visit_test`, what an owner is told each may do; `main_test`.
 
-**The window goes there too.** "Another host..." takes either code and nobody is
-asked which they have: `FZI1:` joins, and `FZL1:` asks for the name and password its
-owner gave, or the password alone for a machine chosen from those that let this
-person in before. `ncfg visit` is the visit there as well, a child of the window's,
-so closing the window logs out; it is asked to go rather than killed, or the other
-machine would have them in for a quarter hour more. The password goes by its
-input. The button stays once somebody is in an estate, which it did not.
+**The window goes there too, and the phone.** "Another host..." takes either code
+and nobody is asked which they have: `FZI1:` joins, and `FZL1:` asks for the name
+and password its owner gave, or the password alone for a machine chosen from those
+that let this person in before. A phone takes the same code at its first screen,
+scanned or typed, where until now only joining led anywhere: whoever looks after
+somebody else's machine is in no estate with it. Next time that screen offers the
+machine from before.
+- **One object is the visit** (`gui/src/visit_login.h`), on a desktop and a phone
+  alike: it holds the person's own host up, logs in off the window's thread, says
+  when it ends, and leaves as it goes; cut off instead, the other machine would
+  have them in for a quarter hour more. *Built first and dropped the same evening:*
+  `ncfg visit` as the window's child, which a phone does not have.
+- The button stays once somebody is in an estate, which it did not.
 - **One list, two ways there.** Where the estate is reached by root's node, a machine
   visited goes by the person's own host (`ncfg_fuzznet_at_by_own`).
 - **A visit that ends puts the window back on this machine**, whether or not its own
   netcfgd answers: going by the box it went back to the machine that had just
-  ended, and from there to whichever stood next to it.
+  ended, and from there to whichever stood next to it. A phone has no machine of
+  its own and stays, with the sentence.
 
-Measured: `gui/tests/join_host`, `ncfg` a script; and `tests/live/gui_visit.sh`, the
-window against a real netcfgd that let it in, which 10.1047 had built and not
-run. **Not built:** letting somebody in from the window, which waits on who may write
-`remote { visitors }` (the open register, below); and either end on a phone, which
-has no `ncfg` to run.
+The visitor's end is the client library's (`ncfg_visit_*`, `ncfg_visited_*`), which
+`ncfg`, the window and the phone share; the owner's is `src/node/visit.c`.
+
+Measured: `tests/live/gui_visit.sh`, the window against a real netcfgd, which 10.1047
+had built and not run (refused, let in, closed, back by the password, put out);
+`gui/tests/phone_pair`, the phone's first screen on real nodes; `join_host`.
+**Not built:** letting somebody in from the window, which waits on who may write
+`remote { visitors }` (the open register). Not run on a phone or an emulator.
 
 ## 10.1047 Visitors from outside the estate, off unless written {#visitors}
 

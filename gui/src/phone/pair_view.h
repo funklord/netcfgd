@@ -11,7 +11,10 @@
  * sec 896).
  *
  * Nothing else of the app is reachable until this is done: a phone that is no
- * member of an estate has nothing to look at.
+ * member of an estate has nothing to look at. Or it is somebody's who looks after
+ * a machine that is not theirs: the code its owner gave them, a name and a
+ * password, log in there until the app closes, and the next time the machine is
+ * offered here by name (10.1049).
  */
 #ifndef NCFG_GUI_PAIR_VIEW_H
 #define NCFG_GUI_PAIR_VIEW_H
@@ -34,7 +37,8 @@ public:
 	explicit ncfg_pair_view(const QString &socket, QWidget *parent = nullptr);
 
 	/* A code, however it came: refused here with a sentence, or asked of the
-	 * node. Public so a probe can hand one in without a camera. */
+	 * node. Public so a probe can hand one in without a camera. One that logs in
+	 * to somebody else's machine (10.1049) asks for the name and password. */
 	void take_code(const QByteArray &code);
 
 	/* The host this node has joined, or empty. */
@@ -53,12 +57,14 @@ private:
 	void asked(bool ok, const QString &answer);
 	void look_for_node();
 	void busy(bool on);
+	void log_in(const QString &code);
 
 	QString           socket_path;
 	QLabel           *status_line;
 	QLineEdit        *typed;
 	QPushButton      *scan;
 	QPushButton      *use;
+	QPushButton      *again;
 	ncfg_code_reader *reader;
 	QTimer           *waiting;
 	int               looks = 0;

@@ -1,5 +1,7 @@
 #include "pair_view.h"
 
+#include "../another_host_dialog.h"
+#include "../visit_login.h"
 #include "code_reader.h"
 extern "C" {
 #include "ncfg_fuzznet.h"
@@ -36,6 +38,9 @@ static const int looks_settling = 10;
 
 /* What a pairing code starts with: fuzznet's invite (its sec 896). */
 static const char code_prefix[] = "FZI1:";
+
+/* And one that logs in at somebody else's machine (its sec 1835). */
+static const char visit_prefix[] = "FZL1:";
 
 QString ncfg_pair_view::joined_host(const QString &socket)
 {
@@ -88,7 +93,17 @@ ncfg_pair_view::ncfg_pair_view(const QString &socket, QWidget *parent)
 	 * and a person has to see what they type. */
 	layout->addWidget(typed);
 	layout->addWidget(use);
+	/* There once somebody let this phone in and the visit has ended, which it
+	 * does with the app: the code is not asked for twice. */
+	again = new QPushButton(tr("Log in to a machine from before"), this);
+	again->setObjectName(QStringLiteral("again"));
+	again->hide();
+	connect(again, &QPushButton::clicked, this, [this]() { log_in(QString()); });
+	layout->addWidget(again);
 	layout->addStretch(1);
+	ncfg_visit_login::known(this, [this](const QList<ncfg_visited_t> &machines) {
+		again->setVisible(!machines.isEmpty());
+	});
 	reader = new ncfg_code_reader(this);
 	waiting = new QTimer(this);
 	waiting->setInterval(500);
@@ -126,12 +141,53 @@ void ncfg_pair_view::busy(bool on)
 	scan->setEnabled(!on);
 	use->setEnabled(!on);
 	typed->setEnabled(!on);
+	again->setEnabled(!on);
+}
+
+/* Somebody else's machine, by `code` or one from before: asked for in the
+ * window's own dialog, and `paired` once in, the window opening on it the same. */
+void ncfg_pair_view::log_in(const QString &code)
+{
+	ncfg_another_host_dialog dialog(this);
+
+	if (!code.isEmpty()) {
+		dialog.set_code(code);
+	}
+	ncfg_visit_login::known(&dialog, [&dialog, code](const QList<ncfg_visited_t> &machines) {
+		dialog.set_known(machines);
+		if (code.isEmpty()) {
+			dialog.choose_known();
+		}
+	});
+	if (dialog.exec() != QDialog::Accepted || !dialog.visits()) {
+		return;
+	}
+	auto *visit = new ncfg_visit_login(this);
+
+	busy(true);
+	status_line->setText(tr("Logging in to that machine."));
+	connect(visit, &ncfg_visit_login::in, this, [this, visit](const QString &key) {
+		/* The window's from here, as this view goes with the first screen. */
+		visit->release();
+		visit->deleteLater();
+		emit paired(key);
+	});
+	connect(visit, &ncfg_visit_login::failed, this, [this, visit](const QString &why) {
+		visit->deleteLater();
+		busy(false);
+		status_line->setText(tr("Not logged in: %1.").arg(why));
+	});
+	visit->begin(dialog.where(), dialog.login_name(), dialog.password());
 }
 
 void ncfg_pair_view::take_code(const QByteArray &code)
 {
 	const QByteArray text = code.trimmed();
 
+	if (text.startsWith(visit_prefix)) {
+		log_in(QString::fromUtf8(text));
+		return;
+	}
 	if (!text.startsWith(code_prefix)) {
 		status_line->setText(QStringLiteral("That is not a pairing code. It comes from "
 		                                    "ncfg pair on the host."));
