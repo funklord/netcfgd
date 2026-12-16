@@ -326,6 +326,34 @@ static int marker_is_nftables(const ncfg_wire_message_t *message, char *err, siz
 	return 1;
 }
 
+/*
+ * **One acknowledgement a transaction, the last message's.** Each message asked
+ * for its own, and the kernel answers them all at once before anything is read:
+ * about 280 fill a default receive buffer (`net.core.rmem_default`, 212,992), so
+ * a table of a few hundred rules, or a list of 250,000 networks, went in whole
+ * and was reported as failed, ENOBUFS, over and over (project.md 10.1050). Whether
+ * it went in is one question, as a transaction is; a message the kernel refuses
+ * is answered with its error whether or not it asked.
+ */
+static void ack_the_last(ncfg_buf_t *transaction, uint32_t last_acked)
+{
+	size_t at = 0;
+
+	while (at + sizeof(struct nlmsghdr) <= transaction->length) {
+		struct nlmsghdr header;
+
+		memcpy(&header, transaction->data + at, sizeof(header));
+		if (header.nlmsg_len < sizeof(header)) {
+			return; /* the audit that follows says so */
+		}
+		if (header.nlmsg_seq != last_acked && (header.nlmsg_flags & NLM_F_ACK)) {
+			header.nlmsg_flags = (uint16_t)(header.nlmsg_flags & ~NLM_F_ACK);
+			memcpy(transaction->data + at, &header, sizeof(header));
+		}
+		at += NLMSG_ALIGN(header.nlmsg_len);
+	}
+}
+
 static int audit_message(const ncfg_wire_message_t *message, char *err, size_t err_size)
 {
 	ncfg_wire_attrs_t area;
@@ -4154,6 +4182,7 @@ int ncfg_nft_build_slot_write(ncfg_buf_t *out, uint32_t first_seq, const char *s
 		ok = batch_marker(&transaction, NFNL_MSG_BATCH_END, seq++, err, err_size);
 	}
 	if (ok) {
+		ack_the_last(&transaction, last_acked);
 		ok = ncfg_nft_writes_only_our_table(transaction.data, transaction.length, err,
 		    err_size);
 	}
@@ -4474,6 +4503,7 @@ int ncfg_nft_build_replace_carrying(ncfg_buf_t *out, uint32_t first_seq, int tab
 	 * appends nothing: there is nothing safe to send.
 	 */
 	if (ok) {
+		ack_the_last(&transaction, last_acked);
 		ok = ncfg_nft_writes_only_our_table(transaction.data, transaction.length, err,
 		    err_size);
 	}

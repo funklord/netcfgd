@@ -2477,6 +2477,21 @@ int main(void)
 		 */
 		check(batch.last_acked == 11u && batch.next_seq == 13u,
 		    "and the sequence to wait for is the rule, not the end marker");
+		/* And only that one asks: a hundred answers read by nobody fill the
+		 * socket, and the last is then lost with them (10.1050). */
+		{
+			size_t at;
+			size_t asking = 0;
+			int    last = 0;
+
+			for (at = 0; message_at(&transaction, at, &message); at++) {
+				if (message.header.flags & NLM_F_ACK) {
+					asking++;
+					last = message.header.seq == batch.last_acked;
+				}
+			}
+			check(asking == 1u && last, "one message asks for an acknowledgement, the last");
+		}
 		ncfg_buf_free(&transaction);
 	}
 

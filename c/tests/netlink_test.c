@@ -172,6 +172,8 @@ typedef struct {
 	 * the check on the call which actually delivers the bytes is reachable
 	 * on its own rather than always shadowed by the peek's. */
 	int            quiet_on_peek;
+	/* ENOBUFS, once, ahead of this one: what came after it did not fit. */
+	int            overflow;
 } datagram_t;
 
 typedef struct {
@@ -190,7 +192,7 @@ typedef struct {
 static ssize_t fake_recv(void *context, void *bytes, size_t length, int peek, uint32_t *from)
 {
 	fake_t           *fake = context;
-	const datagram_t *one;
+	datagram_t       *one;
 	size_t            copy;
 
 	/* Not the kernel until the queue says so, which is what the real source
@@ -201,6 +203,11 @@ static ssize_t fake_recv(void *context, void *bytes, size_t length, int peek, ui
 		return -1;
 	}
 	one = &fake->datagrams[fake->at];
+	if (one->overflow) {
+		one->overflow = 0;
+		errno = ENOBUFS;
+		return -1;
+	}
 	*from = one->from;
 	copy = one->length < length ? one->length : length;
 	if (copy) {
@@ -1795,6 +1802,35 @@ int main(void)
 		check(!ncfg_netlink_collect_batch(fake_recv, &fake, 9, 4096u, &reply, err,
 		    sizeof(err)) && strstr(err, "EEXIST") != NULL,
 		    "and one failure in a transaction is the whole transaction's");
+		ncfg_netlink_reply_free(&reply);
+
+		/* More answers than the buffer held: the first are still there. */
+		memset(&fake, 0, sizeof(fake));
+		queue(&fake, &reply_bytes);
+		fake.datagrams[0].overflow = 1;
+		err[0] = '\0';
+		check(!ncfg_netlink_collect_batch(fake_recv, &fake, 9, 4096u, &reply, err,
+		    sizeof(err)) && strstr(err, "EEXIST") != NULL,
+		    "an overflow does not hide why a transaction was refused");
+		ncfg_netlink_reply_free(&reply);
+		ncfg_buf_free(&reply_bytes);
+
+		ncfg_buf_init(&reply_bytes, 0);
+		append_error(&reply_bytes, 5, 0, RTM_NEWLINK);
+		memset(&fake, 0, sizeof(fake));
+		queue(&fake, &reply_bytes);
+		fake.datagrams[0].overflow = 1;
+		check(ncfg_netlink_collect_batch(fake_recv, &fake, 5, 4096u, &reply, err,
+		    sizeof(err)), "nor make a refusal of one that was taken");
+		ncfg_netlink_reply_free(&reply);
+		memset(&fake, 0, sizeof(fake));
+		queue(&fake, &reply_bytes);
+		fake.datagrams[0].overflow = 1;
+		fake.code = EAGAIN;
+		err[0] = '\0';
+		check(!ncfg_netlink_collect_batch(fake_recv, &fake, 6, 4096u, &reply, err,
+		    sizeof(err)) && strstr(err, "was lost") != NULL,
+		    "and an acknowledgement lost with the rest is said to be");
 		ncfg_netlink_reply_free(&reply);
 		ncfg_buf_free(&reply_bytes);
 	}

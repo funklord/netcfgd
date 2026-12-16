@@ -1421,6 +1421,21 @@ check "  and its set holds every one" \
 "$ncfg" plan > "$work/plan" 2>&1 || true
 check "  and the next plan has nothing to do with it" "$(cat "$work/plan")" "nothing to do"
 
+# **A few hundred rules**, each a message of the transaction: an answer to
+# each filled the receive buffer, and a table that had gone in whole was reported
+# as failed (project.md 10.1050).
+{
+	echo 'firewall {'
+	printf '\tinput {\n\t\tpolicy = "accept"\n'
+	awk 'BEGIN { for (n = 1; n <= 600; n++)
+		printf "\t\taccept \"r%d\" { protocol = \"tcp\"; port = %d }\n", n, 1000 + n }'
+	printf '\t}\n}\n'
+} > "$work/etc/netcfgd.conf"
+"$ncfg" apply > "$work/apply" 2>&1 && code=0 || code=$?
+check "six hundred rules are applied, and said to be" \
+	"$code $(grep -c '^ok   nftables.replace' "$work/apply" || true)" "0 1"
+check "  every one of them there" "$(nft list table inet netcfgd | grep -c dport || true)" "600"
+
 # Taking the firewall out of the document takes it out of the kernel.
 : > "$work/etc/netcfgd.conf"
 "$ncfg" apply > "$work/apply" 2>&1 || true

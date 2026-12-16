@@ -2482,7 +2482,7 @@ hull_image = stamp=$(HULL_SPEC_DIR)/$(1).sha256; mkdir -p $(HULL_SPEC_DIR); \
 hull: hull-hwsim hull-sandbox hull-resolved hull-openrc hull-natcap hull-wire hull-delegation \
       hull-delegation-lossy hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds \
       hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac \
-      hull-upnp hull-openwrt hull-openwrt-select hull-radius hull-login
+      hull-upnp hull-openwrt hull-openwrt-select hull-radius hull-login hull-biglist
 
 # DHCPv6 prefix delegation across a wire, on the harness `hull-wire` proved.
 #
@@ -3445,6 +3445,14 @@ hull-natcap:
 	@$(call hull_image,natcap)
 	@$(MAKE) --no-print-directory -C c
 	timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f tests/hull/natcap/hull.conf
+
+# A host list of 250,000 networks on a root daemon (10.1050): in whole, said to
+# be, and what it costs. On natcap's image, for its nft.
+hull-biglist:
+	@$(call hull_says,netcfgd/natcap)
+	@$(call hull_image,natcap)
+	@$(MAKE) --no-print-directory -C c
+	timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f tests/hull/biglist/hull.conf
 
 # The kernel tier: netcfgd against kernels built without what it asks for.
 #

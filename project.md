@@ -7072,6 +7072,46 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1050 A firewall of a few hundred rules was applied and called a failure {#one-ack}
+
+Status:  settled 2026-12-16
+Decides: transaction-acknowledgement, host-list-refill
+
+Measuring 10.1017's open step, a list of 200,000 networks on a real root daemon,
+found it: the table went in whole, and the apply said *asking the size of the
+kernel's reply failed: ENOBUFS*, *1 unmet*, exit 1. **Nothing to do with lists.**
+Every message of a transaction asked for an acknowledgement of its own, the
+kernel answers them all before anything is read, and about 280 fill a receive
+buffer of the default 212,992 bytes. **A plain firewall of 600 rules did the same**
+(0.88-006), under any apply: a confirm window was told the change had failed,
+and the daemon that a part of the configuration was not in effect, over a ruleset
+that was.
+
+- **One message asks, the last** (`ack_the_last`, nft.c), as a transaction is taken
+  or refused whole. A refused message is answered whether or not it asked.
+- **An overflow is read past in a batch** (`batch_recv`, socket.c): what came first is
+  still queued, and where a transaction is refused that is the cause, which
+  ENOBUFS hid. Where the acknowledgement itself was lost the sentence says so
+  rather than that the kernel refused. A dump is still not read past one, since
+  what is missing there is data.
+
+**What a big list costs**, 250,000 networks, two CPUs of ml350, `make hull-biglist`:
+in for the first time 4.9 s, 2.7 of them the kernel's; a plan with nothing to do
+0.5 s; a rule changed that has nothing to do with the list 3.1 s, as the whole
+table is sent; one line of the list changed 3.9 s. The daemon peaks at 33 MB and
+idles at 2.
+
+**10.1017's "a list-only change applied as a set refill" is dropped**: the time is
+the elements', and a refill sends every one. What would save it is a set left
+alone while the rules around it change, by deleting the chains and not the table.
+Not built: it needs the planner to say which of a table's objects stand, where
+replacing the table needs to know nothing, and it would save about 3 s for
+somebody who changes a rule beside such a list.
+
+Tests: nft_test (one message asks, and it is the last), netlink_test (an overflow
+before a refusal, before an acknowledgement, and in place of one),
+`tests/live/firewall.sh` (600 rules; fails on the build before), `hull-biglist`.
+
 ## 10.1049 Letting a visitor in, and going there, with netcfgd alone {#ncfg-visitor}
 
 Status:  settled 2026-12-16
@@ -8822,8 +8862,8 @@ bytes on ml350: a 200,000-network set does not go in one transaction as it
 stands, and nft's own advice is to raise the sysctl. netcfgd raises its own
 socket's buffer instead, with `SO_SNDBUFFORCE` as root and `SO_SNDBUF`
 otherwise (`make_room` in socket.c). Inside `unshare -rn` only `SO_SNDBUF`
-applies, so the live test stops at five thousand networks; a list at the
-holder's sizes on a real root daemon is not yet measured.
+applies, so the live test stops at five thousand networks; the holder's sizes
+are measured on a real root daemon in 10.1050.
 
 **Privileged.** `host_list { file }` is `NCFG_PRIV_PATH`: the daemon reads it
 as root and says in the plan whether it is there. So the window shows a list
@@ -8840,12 +8880,10 @@ resend them (a rule cannot look in another table's set).
 `on_drift` reconciles by default, so the next pass refills it (943a6b93, live).
 Under `on_drift = "report"` it is reported and waits, as any drift does.
 
-**Not yet**, each its own step: a list-only change applied as a set refill
-rather than a table replacement (an apply resends every list); hashed
-entries, which the DNS
-block lists need rather than the firewall -- dnsmasq matches names, not their
-digests, so that needs netcfgd to answer the hash itself; a list measured at
-200,000 networks on a real root daemon.
+**Not yet**: hashed entries, which the DNS block lists need rather than the
+firewall -- dnsmasq matches names, not their digests, so that needs netcfgd to
+answer the hash itself (10.1020). A list of 250,000 networks on a real root
+daemon, and why a list-only change is not a set refill, are 10.1050.
 
 Tests: nft_test (what a line may be, merging, the digest independent of how
 the file spells it, a pin that does not match left out and said), lower_test

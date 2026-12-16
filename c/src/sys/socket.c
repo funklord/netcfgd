@@ -710,11 +710,41 @@ int ncfg_netlink_collect(ncfg_netlink_recv_t source, void *context, uint32_t seq
 	return 0;
 }
 
+/*
+ * A batch's answers, read past an overflow of the receive buffer.
+ *
+ * ENOBUFS is the socket saying that some of what the kernel sent did not fit,
+ * and it is said before what did, which is the beginning: a refused transaction
+ * of a few hundred messages answers with an error for each, and the first is the
+ * cause. Read as the answer itself, it hid that cause, and called a transaction
+ * the kernel had taken a failure (project.md 10.1050). A dump is not read past one:
+ * there the missing part is data.
+ */
+typedef struct {
+	ncfg_netlink_recv_t source;
+	void               *context;
+	int                 lost;
+} batch_source_t;
+
+static ssize_t batch_recv(void *context, void *bytes, size_t length, int peek, uint32_t *from)
+{
+	batch_source_t *batch = context;
+	ssize_t         read = batch->source(batch->context, bytes, length, peek, from);
+	int             again;
+
+	for (again = 0; read < 0 && errno == ENOBUFS && again < 8; again++) {
+		batch->lost = 1;
+		read = batch->source(batch->context, bytes, length, peek, from);
+	}
+	return read;
+}
+
 int ncfg_netlink_collect_batch(ncfg_netlink_recv_t source, void *context, uint32_t last_acked,
     size_t initial, ncfg_netlink_reply_t *out, char *err, size_t err_size)
 {
-	uint8_t *buffer;
-	size_t   size = initial ? initial : 1u;
+	batch_source_t batch = { source, context, 0 };
+	uint8_t       *buffer;
+	size_t         size = initial ? initial : 1u;
 
 	if (!source || !out) {
 		ncfg_error_set(err, err_size, "a netlink reply needs a source and somewhere to go");
@@ -730,8 +760,12 @@ int ncfg_netlink_collect_batch(ncfg_netlink_recv_t source, void *context, uint32
 		size_t   length = 0;
 		absorb_t step;
 
-		if (!take_datagram(source, context, &buffer, &size, &length, &out->dropped, err,
+		if (!take_datagram(batch_recv, &batch, &buffer, &size, &length, &out->dropped, err,
 		    err_size)) {
+			if (batch.lost) {
+				ncfg_error_set(err, err_size, "the kernel answered more than the socket holds, "
+				    "and whether it took the change was lost with the rest");
+			}
 			break;
 		}
 		if (length == 0) {
