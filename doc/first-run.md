@@ -95,7 +95,8 @@ sudo ncfg visitor forbid al       # and no longer
 
 netcfgd takes nobody until the configuration says how far they may go, and `let`
 prints what to write. They go there with `ncfg visit CODE al`, and while that
-runs `ncfg plan --at KEY` and the rest reach this machine.
+runs `ncfg plan --at KEY` and the rest reach this machine; in the window it is
+**Another host...**, with the same code, name and password.
 
 **A laptop on wifi** is the one case the package does not take over by itself,
 because the passphrase is nothing it can read. It writes down the rest, leaves

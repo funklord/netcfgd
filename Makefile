@@ -3805,6 +3805,16 @@ live:
 			"PATH=\$$PATH:/usr/sbin:/sbin NCFG_COUNTS_NAMESPACE=1 QT_QPA_PLATFORM=offscreen \
 			gui/tests/build/firewall_counts/firewall_counts"; \
 	fi
+	@# The window logging in to somebody else's machine (10.1049): the probe is
+	@# built outside the namespace, as above, and the script makes that machine.
+	@case "$(firstword $(MAKEFLAGS))" in -*) ;; *[nt]*) exit 0 ;; esac; \
+	if command -v qmake6 >/dev/null 2>&1; then \
+		mkdir -p gui/tests/visit/build && \
+		( cd gui/tests/visit/build && qmake6 ../live_visit.pro >/dev/null && \
+		  $(MAKE) --no-print-directory >/dev/null ) || \
+			{ echo "live: live_visit does not build against this tree" >&2; exit 1; }; \
+	fi
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "PATH=\$$PATH:/usr/sbin:/sbin sh tests/live/gui_visit.sh"
 	@# The profile verbs against a running daemon. The gui's tray lists and
 	@# switches profiles over the socket rather than off its own disk, so what
 	@# the tray can do is exactly what these two verbs do -- and neither had

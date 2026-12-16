@@ -90,7 +90,7 @@ static void say_door(const ncfg_visit_door_t *door)
 	}
 }
 
-static int visitor_list(const char *socket, char *err, size_t err_size)
+static int visitor_list(const char *socket, int json, char *err, size_t err_size)
 {
 	ncfg_visitor_t *rows = calloc(NCFG_VISIT_MAX, sizeof(*rows));
 	size_t          count = 0;
@@ -104,6 +104,31 @@ static int visitor_list(const char *socket, char *err, size_t err_size)
 	if (!ncfg_visitor_list(socket, rows, NCFG_VISIT_MAX, &count, &open, err, err_size)) {
 		free(rows);
 		return 0;
+	}
+	if (json) {
+		ncfg_buf_t         out;
+		ncfg_json_writer_t writer;
+		int                said;
+
+		ncfg_buf_init(&out, 0);
+		ncfg_json_write_init(&writer, &out);
+		ncfg_json_write_object_begin(&writer);
+		ncfg_json_write_member_bool(&writer, "open", open);
+		ncfg_json_write_key(&writer, "visitors");
+		ncfg_json_write_array_begin(&writer);
+		for (at = 0; at < count; at++) {
+			ncfg_json_write_object_begin(&writer);
+			ncfg_json_write_member_string(&writer, "principal", rows[at].principal);
+			ncfg_json_write_member_string(&writer, "tier", tier_words[rows[at].tier]);
+			ncfg_json_write_member_bool(&writer, "in", rows[at].in);
+			ncfg_json_write_object_end(&writer);
+		}
+		ncfg_json_write_array_end(&writer);
+		ncfg_json_write_object_end(&writer);
+		said = ncfg_cli_say_json(&writer, "who may visit", err, err_size);
+		ncfg_buf_free(&out);
+		free(rows);
+		return said;
 	}
 	if (!count) {
 		ncfg_out_writef("nobody from outside this machine's estate may log in here; "
@@ -193,7 +218,7 @@ int ncfg_cli_visitor(const ncfg_cli_options_t *options, const char **positional,
 		return 0;
 	}
 	if (count == 0u || (count == 1u && strcmp(positional[0], "list") == 0)) {
-		return visitor_list(socket, err, err_size);
+		return visitor_list(socket, options->json, err, err_size);
 	}
 	if (strcmp(positional[0], "let") == 0) {
 		return visitor_let(options, run_dir, socket, positional + 1, count - 1u, err, err_size);
@@ -283,7 +308,32 @@ static int known(const char *socket, const char *text, ncfg_visited_t *out, char
 	return found == 1;
 }
 
-static int visit_list(const char *socket, char *err, size_t err_size)
+static int visit_list_json(const ncfg_visited_t *rows, size_t count, char *err, size_t err_size)
+{
+	ncfg_buf_t         out;
+	ncfg_json_writer_t writer;
+	size_t             at;
+	int                said;
+
+	ncfg_buf_init(&out, 0);
+	ncfg_json_write_init(&writer, &out);
+	ncfg_json_write_array_begin(&writer);
+	for (at = 0; at < count; at++) {
+		ncfg_json_write_object_begin(&writer);
+		ncfg_json_write_member_string(&writer, "host", rows[at].host);
+		ncfg_json_write_member_string(&writer, "where", rows[at].where);
+		ncfg_json_write_member_string(&writer, "principal", rows[at].principal);
+		ncfg_json_write_member_string(&writer, "name", rows[at].name);
+		ncfg_json_write_member_bool(&writer, "password", !ncfg_visited_by_key(&rows[at]));
+		ncfg_json_write_object_end(&writer);
+	}
+	ncfg_json_write_array_end(&writer);
+	said = ncfg_cli_say_json(&writer, "where you were let in", err, err_size);
+	ncfg_buf_free(&out);
+	return said;
+}
+
+static int visit_list(const char *socket, int json, char *err, size_t err_size)
 {
 	ncfg_visited_t *rows = calloc(NCFG_VISIT_MAX, sizeof(*rows));
 	size_t          count = 0;
@@ -296,6 +346,12 @@ static int visit_list(const char *socket, char *err, size_t err_size)
 	if (!ncfg_visited_list(socket, rows, NCFG_VISIT_MAX, &count, err, err_size)) {
 		free(rows);
 		return 0;
+	}
+	if (json) {
+		const int said = visit_list_json(rows, count, err, err_size);
+
+		free(rows);
+		return said;
 	}
 	if (!count) {
 		ncfg_out_writef("no machine has let you in yet; `ncfg visit CODE NAME` goes to one\n");
@@ -374,7 +430,6 @@ int ncfg_cli_visit(const ncfg_cli_options_t *options, const char **positional, s
 	const char    *where;
 	int            begun;
 
-	(void)options;
 	if (count > 0u && (strcmp(positional[0], "name") == 0 || strcmp(positional[0], "forget") == 0)
 	        ? count < 2u || count > (positional[0][0] == 'n' ? 3u : 2u)
 	        : count > 2u) {
@@ -388,6 +443,9 @@ int ncfg_cli_visit(const ncfg_cli_options_t *options, const char **positional, s
 	        err_size)) {
 		if (!count && !ncfg_fuzznet_user_joined()) {
 			err[0] = '\0';
+			if (options->json) {
+				return visit_list_json(NULL, 0, err, err_size);
+			}
 			ncfg_out_writef("no machine has let you in yet; `ncfg visit CODE NAME` goes to one\n");
 			return 1;
 		}
@@ -398,7 +456,7 @@ int ncfg_cli_visit(const ncfg_cli_options_t *options, const char **positional, s
 		return 0;
 	}
 	if (!count) {
-		return visit_list(socket, err, err_size);
+		return visit_list(socket, options->json, err, err_size);
 	}
 	if (strcmp(positional[0], "name") == 0) {
 		if (!known(socket, positional[1], &there, err, err_size) ||

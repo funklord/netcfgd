@@ -151,6 +151,7 @@ android {
 
 SOURCES += \
 	src/access_view.cpp \
+	src/another_host_dialog.cpp \
 	src/dns_view.cpp \
 	src/network_dialog.cpp \
 	src/address_editors.cpp \
@@ -208,6 +209,7 @@ SOURCES += \
 
 HEADERS += \
 	src/access_view.h \
+	src/another_host_dialog.h \
 	src/dns_view.h \
 	src/network_dialog.h \
 	src/address_editors.h \

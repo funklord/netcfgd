@@ -74,6 +74,8 @@ unshare -Urn sh -c '
 	guest reload --at cabin > "$R/reload" 2>&1
 	echo $? > "$R/reload.status"
 	guest visit > "$R/before" 2>&1
+	guest visit --json > "$R/visited.json" 2>&1
+	owner visitor --json > "$R/visitors.json" 2>&1
 
 	# And put out by the owner.
 	owner visitor forbid al > "$R/forbidden" 2>&1
@@ -115,6 +117,15 @@ check $? "and \`--at\` the name they gave it does too"
 check $? "but a change is refused, netcfgd allowing visitors a look"
 grep -q 'Cabin' "$R/before"
 check $? "\`ncfg visit\` lists the machine by that name"
+python3 -I - "$R" <<'PY'
+import json, sys
+there, = json.load(open(sys.argv[1] + "/visited.json"))
+here = json.load(open(sys.argv[1] + "/visitors.json"))
+key = open(sys.argv[1] + "/visit").read().split("in at ")[1].split()[0]
+assert there["host"] == key and there["name"] == "Cabin" and there["password"] is True
+assert here == {"open": True, "visitors": [{"principal": "login:al", "tier": "laptop", "in": True}]}
+PY
+check $? "both lists are there as JSON, for a program"
 [ "$(cat "$R/after.status")" != 0 ]
 check $? "forbidden, they are out at once"
 grep -q 'nobody from outside' "$R/none.after"

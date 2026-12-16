@@ -6142,6 +6142,13 @@ Longer-range direction is in [0036](doc/decision/0036-the-shim-is-not-the-roadma
 **Added at the end of the pass that diagnosed CI**, and each is genuinely the
 holder's rather than a worker's:
 
+- **May `ncfg visitor let` write `remote { visitors }`?** (2026-12-16, 10.1049.) It
+  prints the block instead, as a writer for `remote` is 10.1019's, held. What it
+  blocks is a button in the window to let somebody in: whoever needs one will
+  not write a configuration file. My guess is yes, in a drop-in of its own that
+  `forbid` of the last visitor removes: it is run as root and says in as many
+  words who may do what, which is all `ncfg pair open` asks before it writes
+  `conf.d/remote.conf`.
 - **The Actions billing state.** Private repositories meter Actions minutes and
   this account's are blocked, so six private trees run nothing while the two
   public ones still execute. Nothing in any tree can fix it, and until it is
@@ -7108,7 +7115,26 @@ one's own key that goes on by itself, and a lost or revoked device turned away.
 Measured: `node_visit.sh`, netcfgd at both ends and no other program, the machine
 open to visitors alone (8 of its 16 checks fail with the port asked as before);
 `node_at_root.sh` for the host in no estate, failing without it;
-`visited_find_test`; `main_test`. **Not built: the window's side of either end.**
+`visited_find_test`; `main_test`.
+
+**The window goes there too.** "Another host..." takes either code and nobody is
+asked which they have: `FZI1:` joins, and `FZL1:` asks for the name and password its
+owner gave, or the password alone for a machine chosen from those that let this
+person in before. `ncfg visit` is the visit there as well, a child of the window's,
+so closing the window logs out; it is asked to go rather than killed, or the other
+machine would have them in for a quarter hour more. The password goes by its
+input. The button stays once somebody is in an estate, which it did not.
+- **One list, two ways there.** Where the estate is reached by root's node, a machine
+  visited goes by the person's own host (`ncfg_fuzznet_at_by_own`).
+- **A visit that ends puts the window back on this machine**, whether or not its own
+  netcfgd answers: going by the box it went back to the machine that had just
+  ended, and from there to whichever stood next to it.
+
+Measured: `gui/tests/join_host`, `ncfg` a script; and `tests/live/gui_visit.sh`, the
+window against a real netcfgd that let it in, which 10.1047 had built and not
+run. **Not built:** letting somebody in from the window, which waits on who may write
+`remote { visitors }` (the open register, below); and either end on a phone, which
+has no `ncfg` to run.
 
 ## 10.1047 Visitors from outside the estate, off unless written {#visitors}
 

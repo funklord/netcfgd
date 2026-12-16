@@ -237,6 +237,15 @@ int ncfg_fuzznet_at_through_root(const char *run_dir, int answering);
 int ncfg_fuzznet_grant_at(const char *socket, const char *host, const char *args, char *out,
     size_t cap, char *err, size_t err_size);
 int ncfg_fuzznet_at_is_root(void);
+/*
+ * A host this user's own host is the way to, whatever else goes through root's
+ * node: a machine being visited, or a member of an estate of their own (10.1049).
+ * A window has both kinds in one list, where a command has one host and chooses
+ * once. Kept for this process; a host past the room for them goes as the rest do.
+ */
+void ncfg_fuzznet_at_by_own(const char *host);
+/* `ncfg_fuzznet_at_socket`, for HOST. */
+int ncfg_fuzznet_at_socket_for(const char *host, char *out, size_t out_size);
 int ncfg_fuzznet_at_socket(char *out, size_t out_size);
 
 /* The file beside that socket whose shared lock is a client's hold on the daemon

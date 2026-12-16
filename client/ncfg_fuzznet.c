@@ -772,6 +772,36 @@ int ncfg_fuzznet_at_socket(char *out, size_t out_size)
 	return ncfg_fuzznet_user_socket(out, out_size);
 }
 
+#define BY_OWN_MAX 512u
+static char   by_own[BY_OWN_MAX][NCFG_FUZZNET_KEY_TEXT];
+static size_t by_own_count;
+
+static int is_by_own(const char *host)
+{
+	size_t at;
+
+	for (at = 0; host && at < by_own_count; at++) {
+		if (strcmp(by_own[at], host) == 0) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+void ncfg_fuzznet_at_by_own(const char *host)
+{
+	if (host && strlen(host) == NCFG_FUZZNET_KEY_TEXT - 1u && by_own_count < BY_OWN_MAX &&
+	    !is_by_own(host)) {
+		(void)snprintf(by_own[by_own_count++], sizeof(by_own[0]), "%s", host);
+	}
+}
+
+int ncfg_fuzznet_at_socket_for(const char *host, char *out, size_t out_size)
+{
+	return is_by_own(host) ? ncfg_fuzznet_user_socket(out, out_size)
+	                       : ncfg_fuzznet_at_socket(out, out_size);
+}
+
 int ncfg_fuzznet_user_socket(char *out, size_t out_size)
 {
 	const char *run = getenv("XDG_RUNTIME_DIR");

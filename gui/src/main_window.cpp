@@ -2,6 +2,7 @@
  * main_window.cpp -- the three tabs, and the two things beside them.
  */
 #include "main_window.h"
+#include "another_host_dialog.h"
 
 /* C, as `ncfg_connection.h` includes `ncfg_client.h`: the client library's
  * headers carry no guards of their own. */
@@ -57,11 +58,12 @@ extern "C" {
 #include <QDialog>
 #include <QDir>
 #include <QEvent>
-#include <QInputDialog>
 #include <QLineEdit>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QSignalBlocker>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
 #include <QStatusBar>
@@ -349,16 +351,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 		 * that host says of itself and two hosts can share one, so the start of
 		 * the key stays beside it, and the line above the tabs keeps the whole
 		 * key: that one says whose network the window changes (`where`). */
-		connect(fleet, &ncfg_fleet_view::named, this, [this](const QString &key,
-		                                                     const QString &host) {
-			const int index = nodes->findData(key);
-
-			if (index >= 0) {
-				nodes->setItemText(index,
-				                   QStringLiteral("%1 (%2)").arg(host, key.left(16)));
-				name_window();
-			}
-		});
+		connect(fleet, &ncfg_fleet_view::named, this, &ncfg_main_window::call_host);
 		/* **Until each has said its name.** A host is asked once a round, and
 		 * one that was away for the first stayed 64 digits in the box until
 		 * somebody opened the tab. Bounded: one that is gone for good is. */
@@ -390,11 +383,12 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	tools->addWidget(nodes);
 	/* **This machine is the default, a host elsewhere the unusual case, and so
 	 * only this much of the window** (10.735). A phone has its first screen. */
-	if (ncfg_device_has_local() && nodes->count() == 1) {
+	if (ncfg_device_has_local()) {
 		join_button = new QPushButton(QStringLiteral("Another host..."), tools);
 		join_button->setObjectName(QStringLiteral("join_host"));
 		join_button->setToolTip(QStringLiteral(
-		    "Manage a machine elsewhere, by the code `ncfg pair` shows on it."));
+		    "Manage a machine elsewhere, by the code `ncfg pair` shows on it or the one its "
+		    "owner gave you."));
 		connect(join_button, &QPushButton::clicked, this, &ncfg_main_window::join_host);
 		tools->addWidget(join_button);
 	}
@@ -599,44 +593,59 @@ QStringList ncfg_main_window::estate_members()
 	size_t      count = 0;
 	QStringList found;
 	static bool started = false;
+	static bool looked = false;
 	static char root_run[512];
+	bool        own = false;
 
 	/* Held for as long as this window runs, by a person who has joined something
 	 * (0314): their daemon is what knows, and it stops with the last client. */
 	if (!started && !root_run[0]) {
 		started = ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, ignored, sizeof(ignored)) != 0;
-#ifndef Q_OS_ANDROID
-		/* One who has not is a client of this machine (0314): the estate as
-		 * root's node lists it, and another host reached through that node,
-		 * judged by their grant there (10.1023). Decided once, beside the
-		 * default socket, `$NCFG_RUN_DIR`'s where that is set. */
-		if (!started && !ncfg_fuzznet_user_joined()) {
-			const char *local = ncfg_client_default_socket();
-
-			if (!local || !ncfg_fuzznet_run_dir_of(local, root_run, sizeof(root_run)) ||
-			    !ncfg_fuzznet_at_through_root(root_run, 0)) {
-				root_run[0] = '\0';
-			}
-		}
-#endif
 	}
-	if (root_run[0] ? ncfg_fuzznet_root_members(root_run, keys, 256u, &count, ignored,
-	                      sizeof(ignored))
-	                : ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
-	                      ncfg_fuzznet_members(socket, keys, 256u, &count, ignored,
-	                          sizeof(ignored))) {
+	if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+	    ncfg_fuzznet_members(socket, keys, 256u, &count, ignored, sizeof(ignored))) {
+		own = count > 0;
 		for (size_t at = 0; at < count; at++) {
+			ncfg_fuzznet_at_by_own(keys[at]);
 			found << QString::fromUtf8(keys[at]);
+		}
+	}
+#ifndef Q_OS_ANDROID
+	/* One with no host of their own is a client of this machine (0314): the
+	 * estate as root's node lists it, and another host reached through that
+	 * node, judged by their grant there (10.1023). **So is one whose host is in
+	 * no estate**, as whoever only visits elsewhere has (10.1049); for them only
+	 * where a node of root's answers. Decided once, beside the default socket,
+	 * `$NCFG_RUN_DIR`'s where that is set. */
+	if (!root_run[0] && !own && !looked && (started || !ncfg_fuzznet_user_joined())) {
+		const char *local = ncfg_client_default_socket();
+
+		looked = true;
+		if (!local || !ncfg_fuzznet_run_dir_of(local, root_run, sizeof(root_run)) ||
+		    !ncfg_fuzznet_at_through_root(root_run, started ? 1 : 0)) {
+			root_run[0] = '\0';
+		}
+	}
+#endif
+	if (root_run[0] && ncfg_fuzznet_root_members(root_run, keys, 256u, &count, ignored,
+	                       sizeof(ignored))) {
+		for (size_t at = 0; at < count; at++) {
+			const QString key = QString::fromUtf8(keys[at]);
+
+			if (!found.contains(key)) {
+				found << key;
+			}
 		}
 	}
 	/* **And the machines this person is visiting** (10.1047): outside the
 	 * estate, reached by the visit their own host holds, which `ncfg --at`
-	 * already finds. A visit is a user host's, so none through root's node. */
-	if (!root_run[0] && ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+	 * already finds. */
+	if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
 	    ncfg_fuzznet_visits(socket, keys, 256u, &count, ignored, sizeof(ignored))) {
 		for (size_t at = 0; at < count; at++) {
 			const QString key = QString::fromUtf8(keys[at]);
 
+			ncfg_fuzznet_at_by_own(keys[at]);
 			if (!found.contains(key)) {
 				found << key;
 			}
@@ -659,7 +668,7 @@ void ncfg_main_window::poll_node()
 		return;
 	}
 	const size_t from = cursor_known ? node_cursor : (size_t)-1 / 2u;
-	if (!ncfg_fuzznet_at_socket(socket, sizeof(socket)) ||
+	if (!ncfg_fuzznet_at_socket_for(key.constData(), socket, sizeof(socket)) ||
 	    !ncfg_fuzznet_events_at(socket, key.constData(), from, &next, &first, subjects, 64u,
 	                            &count, err, sizeof(err))) {
 		/* No cursor to read: refresh on the old clock rather than never. */
@@ -698,6 +707,13 @@ ncfg_main_window::~ncfg_main_window()
 {
 	for (QProcess *running : findChildren<QProcess *>(Qt::FindDirectChildrenOnly)) {
 		running->disconnect(this);
+		/* Asked to go rather than killed, as a visit leaves by saying so: cut
+		 * off, that machine goes on having this person in for a quarter hour. */
+		if (running->objectName() == QLatin1String("visit") &&
+		    running->state() != QProcess::NotRunning) {
+			running->terminate();
+			(void)running->waitForFinished(2000);
+		}
 	}
 }
 
@@ -715,21 +731,38 @@ void ncfg_main_window::follow_node()
 
 void ncfg_main_window::join_host()
 {
-	bool          given = false;
-	const QString code = QInputDialog::getText(this, QStringLiteral("Another host"),
-	    QStringLiteral("The code `ncfg pair` shows on that machine:"), QLineEdit::Normal,
-	    QString(), &given).trimmed();
+	ncfg_another_host_dialog dialog(this);
+	auto                    *before = new QProcess(&dialog);
 
-	if (!given || code.isEmpty()) {
+	/* Asked while the dialog is up, since it starts this person's host, and
+	 * nobody who only has a code to type waits for it. */
+	connect(before, &QProcess::finished, &dialog, [before, &dialog](int code_out, QProcess::ExitStatus) {
+		if (code_out == 0) {
+			dialog.set_known(before->readAllStandardOutput());
+		}
+	});
+	before->start(QStringLiteral("ncfg"), {QStringLiteral("visit"), QStringLiteral("--json")});
+	const bool given = dialog.exec() == QDialog::Accepted && !dialog.where().isEmpty();
+	before->disconnect();
+	if (!given) {
 		return;
 	}
-	/* Straight to the status line: `note` hears only the pane in front, and this
-	 * is none. */
+	join_button->setEnabled(false);
+	if (dialog.visits()) {
+		visit_host(dialog.where(), dialog.login_name(), dialog.password());
+	} else {
+		join_estate(dialog.where());
+	}
+}
+
+/* Straight to the status line, here and below: `note` hears only the pane in
+ * front, and these are none. */
+void ncfg_main_window::join_estate(const QString &code)
+{
 	/* `ncfg join`, not the window's own copy of it: it starts this user's host,
 	 * asks, and waits out the host's answer, which is minutes at the most. */
 	auto *join = new QProcess(this);
 
-	join_button->setEnabled(false);
 	status->setText(QStringLiteral("asking that host"));
 	connect(join, &QProcess::finished, this, [this, join](int code_out, QProcess::ExitStatus) {
 		const QString key = QString::fromUtf8(join->readAllStandardOutput()).trimmed();
@@ -741,9 +774,7 @@ void ncfg_main_window::join_host()
 			status->setText(QStringLiteral("that host did not let this user in: %1").arg(why));
 			return;
 		}
-		nodes->addItem(key, key);
-		nodes->setCurrentIndex(nodes->findData(key));
-		join_button->hide();
+		go_by_own_host(key);
 	});
 	connect(join, &QProcess::errorOccurred, this, [this, join](QProcess::ProcessError failed) {
 		if (failed == QProcess::FailedToStart) {
@@ -753,6 +784,131 @@ void ncfg_main_window::join_host()
 		}
 	});
 	join->start(QStringLiteral("ncfg"), {QStringLiteral("join"), code});
+}
+
+/* A machine this person's own host is the way to, in the box and chosen. */
+void ncfg_main_window::go_by_own_host(const QString &key)
+{
+	ncfg_fuzznet_at_by_own(key.toLatin1().constData());
+	if (nodes->findData(key) < 0) {
+		nodes->addItem(key, key);
+	}
+	nodes->setCurrentIndex(nodes->findData(key));
+	/* What it is called, which the fleet tab asks of every host, and there is no
+	 * such tab for somebody in no estate. */
+	if (!fleet) {
+		auto *asked = new QProcess(this);
+
+		connect(asked, &QProcess::finished, this, [this, asked, key](int, QProcess::ExitStatus) {
+			const QString host = QJsonDocument::fromJson(asked->readAllStandardOutput()).object()
+			                         .value(QStringLiteral("hostname")).toString();
+
+			asked->deleteLater();
+			if (!host.isEmpty()) {
+				call_host(key, host);
+			}
+		});
+		connect(asked, &QProcess::errorOccurred, asked, [asked](QProcess::ProcessError failed) {
+			if (failed == QProcess::FailedToStart) {
+				asked->deleteLater();
+			}
+		});
+		asked->start(QStringLiteral("ncfg"), {QStringLiteral("status"), QStringLiteral("--at"), key,
+		                                      QStringLiteral("--json")});
+	}
+}
+
+void ncfg_main_window::call_host(const QString &key, const QString &host)
+{
+	const int index = nodes->findData(key);
+
+	if (index >= 0) {
+		nodes->setItemText(index, QStringLiteral("%1 (%2)").arg(host, key.left(16)));
+		name_window();
+	}
+}
+
+/*
+ * Logged in at a machine that is none of this person's (10.1049). **`ncfg visit`
+ * is the visit**: it holds the host the login lives in for as long as it runs, and
+ * it is this window's child, so closing the window logs out. The password goes by
+ * its input, never by its arguments, which every user of the machine can read.
+ */
+void ncfg_main_window::visit_host(const QString &where_to, const QString &name,
+    const QString &password)
+{
+	auto       *visit = new QProcess(this);
+	QStringList arguments = { QStringLiteral("visit"), where_to };
+
+	if (!name.isEmpty()) {
+		arguments << name;
+	}
+	visit->setObjectName(QStringLiteral("visit"));
+	status->setText(tr("logging in to that machine"));
+	connect(visit, &QProcess::readyReadStandardOutput, this, [this, visit]() {
+		while (visit->canReadLine()) {
+			const QString line = QString::fromUtf8(visit->readLine()).trimmed();
+
+			if (line.startsWith(QLatin1String("in at "))) {
+				const QString key = line.mid(6);
+
+				visit->setProperty("host", key);
+				join_button->setEnabled(true);
+				go_by_own_host(key);
+			}
+		}
+	});
+	connect(visit, &QProcess::finished, this, [this, visit](int, QProcess::ExitStatus) {
+		const QString key = visit->property("host").toString();
+		const QString why = QString::fromUtf8(visit->readAllStandardError()).trimmed();
+
+		visit->deleteLater();
+		join_button->setEnabled(true);
+		visit_over(key);
+		status->setText(key.isEmpty() ? tr("not logged in: %1").arg(why)
+		                              : tr("no longer logged in there: %1").arg(why));
+	});
+	connect(visit, &QProcess::errorOccurred, this, [this, visit](QProcess::ProcessError failed) {
+		if (failed == QProcess::FailedToStart) {
+			visit->deleteLater();
+			join_button->setEnabled(true);
+			status->setText(tr("could not run ncfg to log in to that machine"));
+		}
+	});
+	visit->start(QStringLiteral("ncfg"), arguments);
+	if (!name.isEmpty()) {
+		visit->write(password.toUtf8() + '\n');
+	}
+	visit->closeWriteChannel();
+}
+
+/* Back to this machine if the one that ended was in front, and it is out of the
+ * box, where choosing it would only fail. One of the estate's stays. */
+void ncfg_main_window::visit_over(const QString &key)
+{
+	const int at = key.isEmpty() ? -1 : nodes->findData(key);
+
+	if (at <= 0 || estate_members().contains(key)) {
+		return;
+	}
+	const bool           front = nodes->currentIndex() == at;
+	const QSignalBlocker quiet(nodes);
+
+	/* **Not by choosing this machine in the box**: where its own daemon does not
+	 * answer that goes back to the host before, which is the one that ended,
+	 * and the box then falls to whichever is next to it. This machine is where
+	 * the window is now, answering or not. */
+	if (front) {
+		nodes->setCurrentIndex(0);
+	}
+	nodes->removeItem(at);
+	members_seen.removeAll(key);
+	if (front) {
+		(void)connection->open(home_socket, nullptr);
+		follow_node();
+		said_until.invalidate();
+		refresh();
+	}
 }
 
 void ncfg_main_window::node_chosen(int index)

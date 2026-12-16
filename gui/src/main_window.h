@@ -101,6 +101,7 @@ private slots:
 	void note(const QString &summary);
 	/* Another node chosen in the toolbar's node box, or this machine (10.699). */
 	void node_chosen(int index);
+	/* The machine elsewhere somebody asks for, joined or logged in to. */
 	void join_host();
 
 public slots:
@@ -137,6 +138,11 @@ private:
 	QWidget           *shown_pane = nullptr;
 	bool               eventFilter(QObject *watched, QEvent *event) override;
 	class QPushButton *join_button = nullptr;
+	void               join_estate(const QString &code);
+	void               visit_host(const QString &where_to, const QString &name, const QString &password);
+	void               go_by_own_host(const QString &key);
+	void               visit_over(const QString &key);
+	void               call_host(const QString &key, const QString &host);
 	/* Every node at once, where there are any (10.710); null otherwise. */
 	class ncfg_fleet_view *fleet = nullptr;
 	static QStringList estate_members();

@@ -433,7 +433,7 @@ static ncfg_json_doc_t *request_once(ncfg_client_t *client, const char *request,
 		size_t answer_length = 0;
 		int    settles = 0;
 
-		if (!ncfg_fuzznet_at_socket(socket, sizeof(socket))) {
+		if (!ncfg_fuzznet_at_socket_for(client->at, socket, sizeof(socket))) {
 			set_error(err, err_size, "this user's host socket path does not fit");
 			client->broken = 1;
 			return NULL;
