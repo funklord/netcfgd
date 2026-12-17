@@ -43,6 +43,9 @@ typedef struct {
 	/* The drop-in `text` is for, where that is not `firewall`: a constant. */
 	const char         *name;
 	size_t              rules; /* converted, as written in `text` */
+	/* The program whose rules they are and that keeps them in force, so that
+	 * `text` takes nothing out: a constant, or NULL. */
+	const char         *beside;
 	ncfg_import_left_t *left;
 	size_t              left_count;
 	/* Sentences for whoever decides: what stays another program's, what
@@ -65,7 +68,8 @@ int ncfg_firewall_import_iptables(const char *save4, const char *save6,
  * and `listing` `nft -a list ruleset`, from which a rule left out is quoted.
  * `iptables_is_there` where iptables keeps rules in nftables, whose tables are
  * then not this one's. A table is converted, and replaced, whole; one that also
- * translates or marks is not, and that is said.
+ * translates or marks is not, and that is said. firewalld's is converted to stand
+ * beside its own, which nobody may take out while it runs (10.1064).
  */
 int ncfg_firewall_import_nftables(const char *json, const char *listing, int iptables_is_there,
     ncfg_firewall_import_t *out, char *err, size_t err_size);

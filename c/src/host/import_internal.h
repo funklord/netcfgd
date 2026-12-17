@@ -84,6 +84,9 @@ typedef struct {
 	int                     both;
 	/* What `replaces` says in place of iptables' chains: whole tables. */
 	char                    tables[160];
+	/* The program whose rules these are, where nothing may take them out while
+	 * it runs: the block then says no `replaces` and stands beside them. */
+	const char             *beside;
 } import_t;
 
 chain_t *ncfg_import_chain_add(save_t *save, const char *table, const char *name, int policy);
@@ -97,6 +100,9 @@ void ncfg_import_port_hint(rule_t *rule, const char *word);
 /* Something whoever decides should know. */
 void ncfg_import_note(import_t *import, const char *format, ...)
     __attribute__((format(printf, 2, 3)));
+
+/* A rule that is not converted, as it was written, and why. */
+void ncfg_import_leave(import_t *import, const char *line, const char *reason);
 
 /* Text for inside the language's quotes. */
 void ncfg_import_plain(const char *text, char *out, size_t out_size);

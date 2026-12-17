@@ -7206,31 +7206,45 @@ the five was a fault in a program.
 - **`network_arrives.sh`** failed the three checks 10.853 names, at load 65: netcfgd
   had handed the network back before the look. Five runs after it passed.
 
-## 10.1064 firewalld's table and OpenWrt's are named, and not converted yet {#firewall-written-tables}
+## 10.1064 firewalld's firewall is taken over beside it; OpenWrt's is named {#firewall-written-tables}
 
-Status:  open
+Status:  settled 2026-12-17
 Decides: firewall-written-tables
 
-**A table its program owns is never offered.** firewalld 2 makes `inet firewalld` with
+**A table its program owns is never taken out.** firewalld 2 makes `inet firewalld` with
 nft's `owner` and `persist`, and the kernel then refuses everybody else (`Operation not
 permitted`). Measured with such a table holding only filter rules: the switch said it
 was under way, both firewalls filtered, and the plan failed at each pass. The import says
 now that a running program owns it; a table named by hand in `replaces` fails with that
 sentence too.
 
-**firewalld's and fw4's are named as theirs**, with where their rules are read. They were
-told to move a chain to a table of its own, which neither program can do.
+**firewalld's is converted to stand beside its own.** The first design had netcfgd wait
+for firewalld to stop and keep the text in between, with no firewall for that moment. But
+a packet has to pass both and the stricter wins, so the same rules twice change nothing:
+netcfgd's go in under the confirm window, with no `replaces`, and whoever did it then stops
+firewalld (`systemctl disable --now firewalld`, which the import says). Until that is
+done a port opened here stays shut there, and asked again the import offers nothing twice
+and says so.
 
-**Open: converting them.** firewalld 2.3.1's own code was run in a namespace with two
-zones, a source zone, a port range and a rich rule: 618 lines, one table with nat, mangle and
-filter. Its nat and mangle chains were jumps into empty ones, so a table could be taken whole
-where those do nothing; what else it needs is a filtering `prerouting` chain, and its
-IPv6 reverse-path rule, which exempts two ICMPv6 types. And netcfgd can only take it
-once firewalld has stopped, which removes the rules, so the text has to be kept between
-the two. 10.1066 has since given its translations somewhere to go. **fw4's is not
-wanted**: a router's configuration comes with its image, in the factory layer, and
-netcfgd does not read uci's ([0019](doc/decision/0019-no-importers-for-config-stores-that-rewrite-themselves.md)),
+- **Written as a person would.** firewalld makes six chains for each zone in each
+  direction, most of them empty: 780 lines for two zones and a source. What an empty
+  chain is gone to for is dropped, and one always gone to is written where it is gone
+  from, so a zone is one chain, `IN_public`.
+- **A masquerade or a port forward is named as left out**, rule by rule, with what says
+  it here: it stops with firewalld. So is its reverse path check for IPv6, as a note.
+
+Tested by packets (`tests/live/firewalld_import.sh`): the table firewalld 2.3.1's own code
+made, held by an owner, seven ways of asking for six ports and a ping, in both families,
+refused and silence told apart. The answers are the same by firewalld alone, by both, and
+by netcfgd alone.
+
+**fw4's is not wanted**: a router's configuration comes with its image, in the factory
+layer, and netcfgd does not read uci's ([0019](doc/decision/0019-no-importers-for-config-stores-that-rewrite-themselves.md)),
 which its table is only the other side of.
+
+*Not done:* firewalld's translation as a `translation` block (10.1066 has that for
+iptables'); running beside a firewalld of a real distribution; `CleanupOnExit=no`, whose
+table stays when firewalld goes.
 
 Tests: `firewall_import_test`, `tests/live/firewall_import.sh` with a table `nft -i` owns.
 

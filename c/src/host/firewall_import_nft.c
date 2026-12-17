@@ -521,6 +521,7 @@ static void match(reading_t *reading, uint32_t left, const char *op, uint32_t ri
 		} else if (strcmp(field, "status") == 0 && count == 1u && !not &&
 		           strcmp(values[0], "dnat") == 0) {
 			ncfg_buf_addf(&rule->keys, "translated = true\n");
+			ncfg_import_hint(rule, "translated");
 			rule->matches = 1;
 		} else {
 			ncfg_import_why(rule, "netcfgd has no word for `ct %s`", field);
@@ -758,9 +759,6 @@ static const struct {
 	const char *name;
 	const char *advice;
 } written_tables[] = {
-	{ "firewalld", "is firewalld's, written from its zones, and is not converted. `firewall-cmd "
-	    "--list-all-zones` says what they let in: write that as a `firewall` block and stop "
-	    "firewalld, since a packet has to pass both while it runs" },
 	{ "fw4", "is OpenWrt's own, written from /etc/config/firewall with its translation, and is not "
 	    "converted. Write what that file lets in as a `firewall` block and stop the `firewall` "
 	    "service, since a packet has to pass both while it runs" }
@@ -867,8 +865,211 @@ static size_t shapes(const ncfg_json_doc_t *doc, uint32_t objects, table_t *tabl
 	return found;
 }
 
+/* ------------------------------------------------------------------------ *
+ * firewalld's table
+ * ------------------------------------------------------------------------ */
+
+/* Whether `name` is a chain of it that filters in input, forward or output: its
+ * table has its translation and its marks as well, each chain named for its kind. */
+static int filters_there(const ncfg_json_doc_t *doc, uint32_t chain, const char *name)
+{
+	char text[64];
+
+	return strncmp(name, "filter_", 7u) == 0 && (!has_member(doc, chain, "hook") ||
+	    hook_word(member(doc, chain, "hook", text, sizeof(text))) != NULL);
+}
+
+/*
+ * A rule of one of the others. Each chain of a zone is there whether or not it
+ * has anything in it, so what only goes from one to the next says nothing; what
+ * does something is a masquerade or a port forward, and stops with firewalld.
+ */
+static void elsewhere(import_t *import, const ruleset_t *from, uint32_t rule, const char *chain)
+{
+	const ncfg_json_doc_t *doc = from->doc;
+	const uint32_t         expr = ncfg_json_member(doc, rule, "expr");
+	const uint32_t         last = ncfg_json_at(doc, expr, ncfg_json_count(doc, expr) - 1u);
+	char                  *line;
+
+	if (ncfg_json_count(doc, expr) == 0u || has_member(doc, last, "jump") ||
+	    has_member(doc, last, "goto") || has_member(doc, last, "return")) {
+		return;
+	}
+	if (strncmp(chain, "filter_", 7u) == 0) {
+		ncfg_import_note(import, "firewalld also drops IPv6 packets whose source could not be "
+		    "answered the way they came, before anything else; here that is a `drop` with "
+		    "`spoofed = true`, and is left to you");
+		return;
+	}
+	line = written_as(from, ncfg_json_int(doc, ncfg_json_member(doc, rule, "handle"), 0));
+	if (!line) {
+		import->oom = 1;
+		return;
+	}
+	ncfg_import_leave(import, line, strncmp(chain, "nat_", 4u) == 0
+	    ? "it translates: `nat = true` or a `port_forward` in the `interface` it is for says that"
+	    : "it changes packets, and a `firewall` block only lets them through or not");
+	free(line);
+}
+
+static chain_t *chain_named(save_t *save, const char *name)
+{
+	size_t at;
+
+	for (at = 0; at < save->count; at++) {
+		if (strcmp(save->chains[at].name, name) == 0) {
+			return &save->chains[at];
+		}
+	}
+	return NULL;
+}
+
+static int says_nothing(const chain_t *chain)
+{
+	size_t at;
+
+	for (at = 0; at < chain->count; at++) {
+		if (!chain->rules[at].gone && (chain->rules[at].why ||
+		        chain->rules[at].target != TARGET_RETURN)) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static int comes_back(const chain_t *chain)
+{
+	size_t at;
+
+	for (at = 0; at < chain->count; at++) {
+		if (!chain->rules[at].gone && chain->rules[at].target == TARGET_RETURN) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* Not written, and no way to the chain it went to either. */
+static void drop_rule(rule_t *rule)
+{
+	rule->gone = 1;
+	rule->target = TARGET_NONE;
+}
+
+/* `to`'s rules where `chain` goes to it whatever the packet is. `to` may be gone to
+ * from elsewhere as well, so they are copied. 0 on out of memory. */
+static int unfold(chain_t *chain, size_t at, const chain_t *to)
+{
+	const size_t tail = chain->count - at - 1u;
+	size_t       each;
+
+	for (each = 0; each < to->count; each++) {
+		const rule_t *rule = &to->rules[each];
+		rule_t       *copy;
+
+		if (rule->gone) {
+			continue;
+		}
+		copy = ncfg_import_rule_add(chain);
+		if (!copy) {
+			return 0;
+		}
+		*copy = *rule;
+		ncfg_buf_init(&copy->keys, 0);
+		ncfg_buf_addf(&copy->keys, "%s", ncfg_buf_text(&rule->keys));
+		copy->line = strdup(rule->line);
+		copy->why = rule->why ? strdup(rule->why) : NULL;
+		if (!copy->line || (rule->why && !copy->why) || ncfg_buf_failed(&copy->keys)) {
+			return 0;
+		}
+	}
+	/* The rules after the jump go behind those just put at the end. */
+	for (each = 0; each < tail; each++) {
+		const rule_t moved = chain->rules[at + 1u];
+
+		memmove(&chain->rules[at + 1u], &chain->rules[at + 2u],
+		    (chain->count - at - 2u) * sizeof(moved));
+		chain->rules[chain->count - 1u] = moved;
+	}
+	drop_rule(&chain->rules[at]);
+	return 1;
+}
+
+/*
+ * Its chains as a person would write them. firewalld makes seven for each zone in
+ * each direction and goes from one to the next, most of them empty: 600 lines for
+ * a laptop. What an empty chain is gone to for is nothing, and a chain always gone
+ * to is as well written where it is gone from. 0 on out of memory.
+ */
+static int tidy(save_t *save)
+{
+	int    changed = 1;
+	size_t at;
+	size_t each;
+
+	while (changed) {
+		changed = 0;
+		for (at = 0; at < save->count; at++) {
+			chain_t *chain = &save->chains[at];
+
+			for (each = 0; each < chain->count; each++) {
+				rule_t        *rule = &chain->rules[each];
+				const chain_t *to = rule->target == TARGET_JUMP && !rule->gone && !rule->why
+				    ? chain_named(save, rule->jump) : NULL;
+
+				if (!to || to == chain) {
+					continue;
+				}
+				if (says_nothing(to)) {
+					drop_rule(rule);
+					changed = 1;
+				} else if (rule->keys.length == 0u && strcmp(rule->verb, "jump") == 0 &&
+				           !comes_back(to)) {
+					if (!unfold(chain, each, to)) {
+						return 0;
+					}
+					changed = 1;
+				}
+			}
+		}
+	}
+	/* A rule for whatever is left leaves nothing to those after it. */
+	for (at = 0; at < save->count; at++) {
+		chain_t *chain = &save->chains[at];
+		int      over = 0;
+
+		for (each = 0; each < chain->count; each++) {
+			rule_t *rule = &chain->rules[each];
+
+			if (over) {
+				drop_rule(rule);
+			} else if (!rule->gone && !rule->why && rule->target == TARGET_VERDICT &&
+			           !rule->matches && !strstr(ncfg_buf_text(&rule->keys), "from = ")) {
+				over = 1;
+			}
+		}
+	}
+	/* `filter_IN_public` is `IN_public`, its zone's name in full: 32 letters is
+	 * what a chain here may have. */
+	for (at = 0; at < save->count; at++) {
+		chain_t *chain = &save->chains[at];
+
+		if (strncmp(chain->name, "filter_", 7u) == 0) {
+			memmove(chain->name, chain->name + 7, strlen(chain->name + 7) + 1u);
+		}
+		for (each = 0; each < chain->count; each++) {
+			char *jump = chain->rules[each].jump;
+
+			if (strncmp(jump, "filter_", 7u) == 0) {
+				memmove(jump, jump + 7, strlen(jump + 7) + 1u);
+			}
+		}
+	}
+	return 1;
+}
+
 /* One table's chains and rules, its base chains under iptables' names. */
-static int read_table(const ruleset_t *from, save_t *save)
+static int read_table(import_t *import, const ruleset_t *from, save_t *save)
 {
 	const ncfg_json_doc_t *doc = from->doc;
 	const uint32_t         count = ncfg_json_count(doc, from->objects);
@@ -890,6 +1091,9 @@ static int read_table(const ruleset_t *from, save_t *save)
 			}
 			if (!pass) {
 				(void)member(doc, node, "name", name, sizeof(name));
+				if (import->beside && !filters_there(doc, node, name)) {
+					continue;
+				}
 				if (has_member(doc, node, "hook")) {
 					word = hook_word(member(doc, node, "hook", text, sizeof(text)));
 				}
@@ -904,6 +1108,10 @@ static int read_table(const ruleset_t *from, save_t *save)
 
 				/* Its chain by name, and by the hook where it is a base one. */
 				(void)member(doc, node, "chain", name, sizeof(name));
+				if (import->beside && strncmp(name, "filter_", 7u) != 0) {
+					elsewhere(import, from, node, name);
+					continue;
+				}
 				for (each = 0; each < count && !word; each++) {
 					const uint32_t owner = ncfg_json_member(doc, ncfg_json_at(doc, from->objects, each),
 					    "chain");
@@ -920,13 +1128,17 @@ static int read_table(const ruleset_t *from, save_t *save)
 						chain = &save->chains[each];
 					}
 				}
+				if (!chain && import->beside) {
+					elsewhere(import, from, node, name);
+					continue;
+				}
 				if (!chain || !read_rule(from, chain, node)) {
 					return 0;
 				}
 			}
 		}
 	}
-	return 1;
+	return !import->beside || tidy(save);
 }
 
 int ncfg_firewall_import_nftables(const char *json, const char *listing, int iptables_is_there,
@@ -971,6 +1183,14 @@ int ncfg_firewall_import_nftables(const char *json, const char *listing, int ipt
 		} else if (written_by_a_program(table)) {
 			ncfg_import_note(&import, "the nftables table `%s %s` %s", table->family, table->name,
 			    written_by_a_program(table));
+		} else if (!chosen[0] && strcmp(table->family, "inet") == 0 &&
+		           strcmp(table->name, "firewalld") == 0) {
+			chosen[0] = table;
+			import.beside = "firewalld";
+			ncfg_import_note(&import, "firewalld keeps its own rules in force while it runs, beside these: "
+			    "nothing is opened by the switch, and nothing is ever without a firewall. Once this is "
+			    "kept, stop it for good, or a port opened here stays shut there: `systemctl disable "
+			    "--now firewalld`");
 		} else if (table->owned) {
 			ncfg_import_note(&import, "the nftables table `%s %s` is not converted: a running program "
 			    "owns it, and nobody else may take it out until that stops", table->family, table->name);
@@ -999,7 +1219,7 @@ int ncfg_firewall_import_nftables(const char *json, const char *listing, int ipt
 		(void)snprintf(import.tables + strlen(import.tables),
 		    sizeof(import.tables) - strlen(import.tables), "%s\"nftables:%s/%s\"", at ? ", " : "",
 		    from.family, from.table);
-		ok = read_table(&from, strcmp(from.family, "ip6") == 0 ? &import.six : &import.four);
+		ok = read_table(&import, &from, strcmp(from.family, "ip6") == 0 ? &import.six : &import.four);
 		if (!ok) {
 			ncfg_error_set(err, err_size, "out of memory converting the firewall");
 		}

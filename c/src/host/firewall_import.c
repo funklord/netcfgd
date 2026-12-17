@@ -946,7 +946,7 @@ void ncfg_import_note(import_t *import, const char *format, ...)
 	out->note_count++;
 }
 
-static void leave(import_t *import, const char *line, const char *reason)
+void ncfg_import_leave(import_t *import, const char *line, const char *reason)
 {
 	ncfg_firewall_import_t *out = import->out;
 	ncfg_import_left_t     *grown = realloc(out->left, (out->left_count + 1u) * sizeof(*grown));
@@ -1201,7 +1201,7 @@ static void write_rule(import_t *import, const rule_t *rule, int family, int rea
 		const char *reason = rule->why ? rule->why : "netcfgd has no such rule";
 
 		ncfg_buf_addf(out, "\t\t# NOT CONVERTED, %s:\n\t\t#   %s\n", reason, rule->line);
-		leave(import, rule->line, reason);
+		ncfg_import_leave(import, rule->line, reason);
 		return;
 	}
 	name_rule(rule, taken, name, sizeof(name));
@@ -1587,13 +1587,21 @@ int ncfg_import_finish(import_t *import, ncfg_firewall_import_t *out, int ok, ch
 		note_translation(import);
 	}
 	if (ok && import->replaces.length) {
-		ncfg_buf_addf(&text, "# The firewall this machine ran in %s, imported by netcfgd. It is "
-		    "netcfgd's\n# from here: change it here, and delete this file to go back to the old "
-		    "one.\nfirewall {\n\t# Out of force while this stands, and put back when it goes.\n"
-		    "\treplaces = [%s]\n%s}\n", import->tables[0] ? "nftables" : "iptables",
-		    import->tables[0] ? import->tables : ncfg_buf_text(&import->replaces),
-		    ncfg_buf_text(&chains));
+		if (import->beside) {
+			ncfg_buf_addf(&text, "# The firewall %s runs on this machine, imported by netcfgd. %s's "
+			    "own stands\n# beside it until it is stopped, and a packet has to pass both till "
+			    "then.\nfirewall {\n%s}\n", import->beside, import->beside,
+			    ncfg_buf_text(&chains));
+		} else {
+			ncfg_buf_addf(&text, "# The firewall this machine ran in %s, imported by netcfgd. It is "
+			    "netcfgd's\n# from here: change it here, and delete this file to go back to the old "
+			    "one.\nfirewall {\n\t# Out of force while this stands, and put back when it goes.\n"
+			    "\treplaces = [%s]\n%s}\n", import->tables[0] ? "nftables" : "iptables",
+			    import->tables[0] ? import->tables : ncfg_buf_text(&import->replaces),
+			    ncfg_buf_text(&chains));
+		}
 		out->text = strdup(ncfg_buf_text(&text));
+		out->beside = import->beside;
 		if (!out->text) {
 			import->oom = 1;
 		}
@@ -1697,6 +1705,33 @@ static int has_taken_over(const ncfg_firewall_t *firewall)
 	return 0;
 }
 
+/* Whether what `text` would bring from a program that still runs is here already:
+ * it goes on being found as long as that does. By its chains, whose rules may have
+ * been changed here since. */
+static int stands_already(const char *text, const ncfg_firewall_t *firewall)
+{
+	static const char head[] = "\n\tchain \"";
+	const char       *at;
+	size_t            found = 0;
+
+	for (at = text; firewall && (at = strstr(at, head)) != NULL;) {
+		size_t length;
+		size_t each;
+
+		at += sizeof(head) - 1u;
+		length = strcspn(at, "\"");
+		for (each = 0; each < firewall->chain_count &&
+		    (strlen(firewall->chains[each].name) != length ||
+		        strncmp(firewall->chains[each].name, at, length) != 0); each++) {
+		}
+		if (each == firewall->chain_count) {
+			return 0;
+		}
+		found++;
+	}
+	return found > 0u;
+}
+
 static int routes_ipv6(void)
 {
 	FILE *file = fopen("/proc/sys/net/ipv6/conf/all/forwarding", "re");
@@ -1797,13 +1832,22 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 	}
 	memset(&say, 0, sizeof(say));
 	say.out = out;
+	if (out->beside && out->text && stands_already(out->text, desired ? desired->firewall : NULL)) {
+		const char *who = out->beside;
+
+		ncfg_firewall_import_free(out);
+		memset(out, 0, sizeof(*out));
+		ncfg_import_note(&say, "netcfgd has %s's rules already, and %s still runs: a packet has to pass "
+		    "both, so a port opened here stays shut there. Stop it for good with `systemctl disable "
+		    "--now %s`", who, who, who);
+	}
 	for (at = 0; legacy && nft &&
 	    at < observed->iptables_nft_count + observed->ip6tables_nft_count; at++) {
 		const char *line = line_of(observed->iptables_nft, observed->iptables_nft_count,
 		    observed->ip6tables_nft, at);
 
 		if (line[0] == '-') {
-			leave(&say, line, "iptables holds rules twice here, in x_tables and in nftables, and "
+			ncfg_import_leave(&say, line, "iptables holds rules twice here, in x_tables and in nftables, and "
 			    "only the first were converted");
 		}
 	}

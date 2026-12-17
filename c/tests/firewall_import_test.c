@@ -449,12 +449,10 @@ static void which_nftables_table_is_taken(void)
 	    "\"handle\":1,\"flags\":\"persist\"}}," BASE("inet", "fw", "filter", "input")), "", 0, &import,
 	    err, sizeof(err)) && import.text, "  but one whose owner has gone is");
 	ncfg_firewall_import_free(&import);
-	check(ncfg_firewall_import_nftables(NFT(TABLE("inet", "firewalld") "," BASE("inet", "firewalld",
-	    "filter", "input") "," BASE("inet", "firewalld", "nat", "postrouting") "," TABLE("inet", "fw4")
-	    "," BASE("inet", "fw4", "filter", "input")), "", 0, &import, err, sizeof(err)) &&
-	    !import.text && noted(&import, "firewall-cmd") && noted(&import, "/etc/config/firewall") &&
-	    !noted(&import, "a table of its own"),
-	    "firewalld's and OpenWrt's are named, with where their rules are read");
+	check(ncfg_firewall_import_nftables(NFT(TABLE("inet", "fw4") "," BASE("inet", "fw4", "filter",
+	    "input") "," BASE("inet", "fw4", "nat", "postrouting")), "", 0, &import, err, sizeof(err)) &&
+	    !import.text && noted(&import, "/etc/config/firewall") &&
+	    !noted(&import, "a table of its own"), "OpenWrt's is named, with where its rules are read");
 	ncfg_firewall_import_free(&import);
 	if (ncfg_firewall_import_nftables(NFT(TABLE("ip", "filter") "," BASE("ip", "filter", "filter",
 	    "input") "," TABLE("ip6", "filter") "," BASE("ip6", "filter", "filter", "input") ","
@@ -470,6 +468,75 @@ static void which_nftables_table_is_taken(void)
 	}
 	check(!ncfg_firewall_import_nftables("not json", "", 0, &import, err, sizeof(err)),
 	    "what is no ruleset is refused");
+}
+
+/* firewalld's table in little, with its shapes: base chains named by kind and
+ * hook, a zone's chain gone to always, its parts mostly empty. The whole of a real
+ * one, and packets through it, is tests/live/firewalld_import.sh's. */
+#define FWD_BASE(name, type, hook) "{\"chain\":{\"family\":\"inet\",\"table\":\"firewalld\",\"name\":\"" \
+	name "\",\"type\":\"" type "\",\"hook\":\"" hook "\",\"prio\":10,\"policy\":\"accept\"}},"
+#define FWD_CHAIN(name) "{\"chain\":{\"family\":\"inet\",\"table\":\"firewalld\",\"name\":\"" name "\"}},"
+#define FWD_RULE(chain, expr) "{\"rule\":{\"family\":\"inet\",\"table\":\"firewalld\",\"chain\":\"" chain \
+	"\",\"handle\":7,\"expr\":[" expr "]}},"
+#define ON(name) "{\"match\":{\"op\":\"==\",\"left\":{\"meta\":{\"key\":\"iifname\"}},\"right\":\"" name "\"}},"
+#define PORT(number) "{\"match\":{\"op\":\"==\",\"left\":{\"payload\":{\"protocol\":\"tcp\",\"field\":" \
+	"\"dport\"}},\"right\":" number "}},"
+#define GO(name) "{\"jump\":{\"target\":\"" name "\"}}"
+#define REFUSE "{\"reject\":{\"type\":\"icmpx\",\"expr\":\"admin-prohibited\"}}"
+
+static void firewalld_s_table(void)
+{
+	static const char ruleset[] = NFT(
+	    "{\"table\":{\"family\":\"inet\",\"name\":\"firewalld\",\"flags\":[\"owner\",\"persist\"]}},"
+	    FWD_BASE("nat_POSTROUTING", "nat", "postrouting") FWD_BASE("nat_OUTPUT", "nat", "output")
+	    FWD_BASE("filter_PREROUTING", "filter", "prerouting") FWD_BASE("filter_INPUT", "filter", "input")
+	    FWD_BASE("filter_OUTPUT", "filter", "output") FWD_CHAIN("filter_INPUT_POLICIES")
+	    FWD_CHAIN("filter_OUTPUT_POLICIES") FWD_CHAIN("filter_IN_public") FWD_CHAIN("filter_IN_public_deny")
+	    FWD_CHAIN("filter_IN_public_allow") FWD_CHAIN("nat_POST_public") FWD_CHAIN("nat_POST_public_allow")
+	    FWD_RULE("nat_POSTROUTING", GO("nat_POST_public")) FWD_RULE("nat_OUTPUT", GO("nat_POST_public"))
+	    FWD_RULE("nat_POST_public", GO("nat_POST_public_allow"))
+	    FWD_RULE("nat_POST_public_allow", "{\"masquerade\":null}")
+	    FWD_RULE("filter_PREROUTING", "{\"drop\":null}")
+	    FWD_RULE("filter_INPUT", GO("filter_INPUT_POLICIES")) FWD_RULE("filter_INPUT", REFUSE)
+	    FWD_RULE("filter_INPUT", "{\"drop\":null}")
+	    FWD_RULE("filter_OUTPUT", GO("filter_OUTPUT_POLICIES"))
+	    FWD_RULE("filter_OUTPUT_POLICIES", "{\"return\":null}")
+	    FWD_RULE("filter_INPUT_POLICIES", ON("d0") GO("filter_IN_public"))
+	    FWD_RULE("filter_INPUT_POLICIES", ON("d0") REFUSE)
+	    FWD_RULE("filter_INPUT_POLICIES", GO("filter_IN_public"))
+	    FWD_RULE("filter_IN_public", GO("filter_IN_public_deny"))
+	    FWD_RULE("filter_IN_public", GO("filter_IN_public_allow"))
+	    FWD_RULE("filter_IN_public_allow", PORT("22") "{\"accept\":null}")
+	    FWD_RULE("filter_IN_public_allow", PORT("80") "{\"accept\":null}")
+	    TABLE("ip", "none"));
+	char                    err[NCFG_ERROR_MAX] = "";
+	ncfg_firewall_import_t  import;
+	ncfg_document_t        *document;
+	const ncfg_firewall_t  *firewall;
+
+	if (!ncfg_firewall_import_nftables(ruleset, "", 0, &import, err, sizeof(err))) {
+		check(0, "firewalld's table is read");
+		return;
+	}
+	document = compiled(import.text);
+	firewall = document ? document->firewall : NULL;
+	check(firewall && firewall->replace_count == 0u && noted(&import, "disable --now firewalld"),
+	    "firewalld's is offered, to stand beside its own until that is stopped");
+	check(firewall && firewall->input.rule_count == 5u &&
+	    firewall->input.rules[0].action == NCFG_FIREWALL_JUMP &&
+	    firewall->input.rules[1].action == NCFG_FIREWALL_REJECT &&
+	    firewall->input.rules[2].action == NCFG_FIREWALL_ACCEPT &&
+	    firewall->input.rules[3].action == NCFG_FIREWALL_ACCEPT &&
+	    firewall->input.rules[4].action == NCFG_FIREWALL_REJECT,
+	    "  a chain always gone to is written where it is gone from, in its place");
+	check(firewall && firewall->chain_count == 1u && strcmp(firewall->chains[0].name, "IN_public") == 0 &&
+	    firewall->chains[0].rule_count == 2u, "  one gone to by a zone's interface is a chain, whole");
+	check(firewall && firewall->output.rule_count == 0u, "  and one that says nothing is not there");
+	check(import.left_count == 1u && strstr(import.left[0].why, "nat = true"),
+	    "  what it translates is named as left out");
+	check(noted(&import, "spoofed = true"), "  and so is its check of where IPv6 comes from");
+	ncfg_document_free(document);
+	ncfg_firewall_import_free(&import);
 }
 
 /* A save as the observation holds it: lines, without counters. */
@@ -562,6 +629,7 @@ int main(void)
 	what_the_hard_shapes_become();
 	one_family_alone();
 	which_nftables_table_is_taken();
+	firewalld_s_table();
 	what_iptables_translates();
 	the_old_rules_go_and_come_back();
 	if (failures) {

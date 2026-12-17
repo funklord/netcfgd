@@ -1,0 +1,780 @@
+# What firewalld 2.3.1 loaded for a machine with pub0 in its zone public (ssh, http,
+# 8000-8010, and 5432 from 10.1.2.0/24), int0 in trusted and 192.0.2.0/24 in drop:
+# its own code run in a namespace, and `nft list ruleset`. firewalld_import.sh loads it.
+table inet firewalld {
+	flags owner,persist
+
+	chain mangle_PREROUTING {
+		type filter hook prerouting priority mangle + 10; policy accept;
+		jump mangle_PREROUTING_POLICIES
+	}
+
+	chain mangle_PREROUTING_POLICIES {
+		ip saddr 192.0.2.0/24 jump mangle_PRE_policy_allow-host-ipv6
+		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 jump mangle_PRE_drop
+		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 return
+		ip saddr 192.0.2.0/24 jump mangle_PRE_drop
+		ip saddr 192.0.2.0/24 return
+		iifname "pub0" jump mangle_PRE_policy_allow-host-ipv6
+		iifname "pub0" ip daddr 192.0.2.0/24 jump mangle_PRE_public
+		iifname "pub0" ip daddr 192.0.2.0/24 return
+		iifname "pub0" jump mangle_PRE_public
+		iifname "pub0" return
+		iifname "int0" jump mangle_PRE_policy_allow-host-ipv6
+		iifname "int0" ip daddr 192.0.2.0/24 jump mangle_PRE_trusted
+		iifname "int0" ip daddr 192.0.2.0/24 return
+		iifname "int0" jump mangle_PRE_trusted
+		iifname "int0" return
+		jump mangle_PRE_policy_allow-host-ipv6
+		ip daddr 192.0.2.0/24 jump mangle_PRE_public
+		ip daddr 192.0.2.0/24 return
+		jump mangle_PRE_public
+		return
+	}
+
+	chain nat_PREROUTING {
+		type nat hook prerouting priority dstnat + 10; policy accept;
+		jump nat_PREROUTING_POLICIES
+	}
+
+	chain nat_PREROUTING_POLICIES {
+		ip saddr 192.0.2.0/24 jump nat_PRE_policy_allow-host-ipv6
+		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 jump nat_PRE_drop
+		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 return
+		ip saddr 192.0.2.0/24 jump nat_PRE_drop
+		ip saddr 192.0.2.0/24 return
+		iifname "pub0" jump nat_PRE_policy_allow-host-ipv6
+		iifname "pub0" ip daddr 192.0.2.0/24 jump nat_PRE_public
+		iifname "pub0" ip daddr 192.0.2.0/24 return
+		iifname "pub0" jump nat_PRE_public
+		iifname "pub0" return
+		iifname "int0" jump nat_PRE_policy_allow-host-ipv6
+		iifname "int0" ip daddr 192.0.2.0/24 jump nat_PRE_trusted
+		iifname "int0" ip daddr 192.0.2.0/24 return
+		iifname "int0" jump nat_PRE_trusted
+		iifname "int0" return
+		jump nat_PRE_policy_allow-host-ipv6
+		ip daddr 192.0.2.0/24 jump nat_PRE_public
+		ip daddr 192.0.2.0/24 return
+		jump nat_PRE_public
+		return
+	}
+
+	chain nat_POSTROUTING {
+		type nat hook postrouting priority srcnat + 10; policy accept;
+		jump nat_POSTROUTING_POLICIES
+	}
+
+	chain nat_POSTROUTING_POLICIES {
+		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 jump nat_POST_drop
+		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 return
+		iifname "pub0" ip daddr 192.0.2.0/24 jump nat_POST_drop
+		iifname "pub0" ip daddr 192.0.2.0/24 return
+		iifname "int0" ip daddr 192.0.2.0/24 jump nat_POST_drop
+		iifname "int0" ip daddr 192.0.2.0/24 return
+		ip daddr 192.0.2.0/24 jump nat_POST_drop
+		ip daddr 192.0.2.0/24 return
+		oifname "pub0" ip saddr 192.0.2.0/24 jump nat_POST_public
+		oifname "pub0" ip saddr 192.0.2.0/24 return
+		iifname "pub0" oifname "pub0" jump nat_POST_public
+		iifname "pub0" oifname "pub0" return
+		iifname "int0" oifname "pub0" jump nat_POST_public
+		iifname "int0" oifname "pub0" return
+		oifname "pub0" jump nat_POST_public
+		oifname "pub0" return
+		oifname "int0" ip saddr 192.0.2.0/24 jump nat_POST_trusted
+		oifname "int0" ip saddr 192.0.2.0/24 return
+		iifname "pub0" oifname "int0" jump nat_POST_trusted
+		iifname "pub0" oifname "int0" return
+		iifname "int0" oifname "int0" jump nat_POST_trusted
+		iifname "int0" oifname "int0" return
+		oifname "int0" jump nat_POST_trusted
+		oifname "int0" return
+		ip saddr 192.0.2.0/24 jump nat_POST_public
+		ip saddr 192.0.2.0/24 return
+		iifname "pub0" jump nat_POST_public
+		iifname "pub0" return
+		iifname "int0" jump nat_POST_public
+		iifname "int0" return
+		jump nat_POST_public
+		return
+	}
+
+	chain nat_OUTPUT {
+		type nat hook output priority dstnat + 10; policy accept;
+		jump nat_OUTPUT_POLICIES
+	}
+
+	chain nat_OUTPUT_POLICIES {
+		ip daddr 192.0.2.0/24 jump nat_OUT_drop
+		ip daddr 192.0.2.0/24 return
+		oifname "pub0" jump nat_OUT_public
+		oifname "pub0" return
+		oifname "int0" jump nat_OUT_trusted
+		oifname "int0" return
+		jump nat_OUT_public
+		return
+	}
+
+	chain filter_PREROUTING {
+		type filter hook prerouting priority filter + 10; policy accept;
+		icmpv6 type { nd-router-advert, nd-neighbor-solicit } accept
+		meta nfproto ipv6 fib saddr . mark . iif oif missing drop
+	}
+
+	chain filter_INPUT {
+		type filter hook input priority filter + 10; policy accept;
+		ct state { established, related } accept
+		ct status dnat accept
+		iifname "lo" accept
+		ct state invalid drop
+		jump filter_INPUT_POLICIES
+		reject with icmpx admin-prohibited
+	}
+
+	chain filter_FORWARD {
+		type filter hook forward priority filter + 10; policy accept;
+		ct state { established, related } accept
+		ct status dnat accept
+		iifname "lo" accept
+		ct state invalid drop
+		ip6 daddr { ::/96, ::ffff:0.0.0.0/96, 2002::/24, 2002:a00::/24, 2002:7f00::/24, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32, 2002:e000::/19 } reject with icmpv6 addr-unreachable
+		jump filter_FORWARD_POLICIES
+		reject with icmpx admin-prohibited
+	}
+
+	chain filter_OUTPUT {
+		type filter hook output priority filter + 10; policy accept;
+		ct state { established, related } accept
+		ct status dnat accept
+		oifname "lo" accept
+		ip6 daddr { ::/96, ::ffff:0.0.0.0/96, 2002::/24, 2002:a00::/24, 2002:7f00::/24, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32, 2002:e000::/19 } reject with icmpv6 addr-unreachable
+		jump filter_OUTPUT_POLICIES
+	}
+
+	chain filter_INPUT_POLICIES {
+		ip saddr 192.0.2.0/24 jump filter_IN_policy_allow-host-ipv6
+		ip saddr 192.0.2.0/24 jump filter_IN_drop
+		ip saddr 192.0.2.0/24 drop
+		iifname "pub0" jump filter_IN_policy_allow-host-ipv6
+		iifname "pub0" jump filter_IN_public
+		iifname "pub0" reject with icmpx admin-prohibited
+		iifname "int0" jump filter_IN_policy_allow-host-ipv6
+		iifname "int0" jump filter_IN_trusted
+		iifname "int0" accept
+		jump filter_IN_policy_allow-host-ipv6
+		jump filter_IN_public
+		reject with icmpx admin-prohibited
+	}
+
+	chain filter_FORWARD_POLICIES {
+		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 jump filter_FWD_drop
+		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 drop
+		oifname "pub0" ip saddr 192.0.2.0/24 jump filter_FWD_drop
+		oifname "pub0" ip saddr 192.0.2.0/24 drop
+		oifname "int0" ip saddr 192.0.2.0/24 jump filter_FWD_drop
+		oifname "int0" ip saddr 192.0.2.0/24 drop
+		ip saddr 192.0.2.0/24 jump filter_FWD_drop
+		ip saddr 192.0.2.0/24 drop
+		iifname "pub0" ip daddr 192.0.2.0/24 jump filter_FWD_public
+		iifname "pub0" ip daddr 192.0.2.0/24 reject with icmpx admin-prohibited
+		iifname "pub0" oifname "pub0" jump filter_FWD_public
+		iifname "pub0" oifname "pub0" reject with icmpx admin-prohibited
+		iifname "pub0" oifname "int0" jump filter_FWD_public
+		iifname "pub0" oifname "int0" reject with icmpx admin-prohibited
+		iifname "pub0" jump filter_FWD_public
+		iifname "pub0" reject with icmpx admin-prohibited
+		iifname "int0" ip daddr 192.0.2.0/24 jump filter_FWD_trusted
+		iifname "int0" ip daddr 192.0.2.0/24 accept
+		iifname "int0" oifname "pub0" jump filter_FWD_trusted
+		iifname "int0" oifname "pub0" accept
+		iifname "int0" oifname "int0" jump filter_FWD_trusted
+		iifname "int0" oifname "int0" accept
+		iifname "int0" jump filter_FWD_trusted
+		iifname "int0" accept
+		ip daddr 192.0.2.0/24 jump filter_FWD_public
+		ip daddr 192.0.2.0/24 reject with icmpx admin-prohibited
+		oifname "pub0" jump filter_FWD_public
+		oifname "pub0" reject with icmpx admin-prohibited
+		oifname "int0" jump filter_FWD_public
+		oifname "int0" reject with icmpx admin-prohibited
+		jump filter_FWD_public
+		reject with icmpx admin-prohibited
+	}
+
+	chain filter_OUTPUT_POLICIES {
+		ip daddr 192.0.2.0/24 jump filter_OUT_drop
+		ip daddr 192.0.2.0/24 return
+		oifname "pub0" jump filter_OUT_public
+		oifname "pub0" return
+		oifname "int0" jump filter_OUT_trusted
+		oifname "int0" return
+		jump filter_OUT_public
+		return
+	}
+
+	chain filter_IN_public {
+		jump filter_IN_public_pre
+		jump filter_IN_public_log
+		jump filter_IN_public_deny
+		jump filter_IN_public_allow
+		jump filter_IN_public_post
+		meta l4proto { icmp, ipv6-icmp } accept
+	}
+
+	chain filter_IN_public_pre {
+	}
+
+	chain filter_IN_public_log {
+	}
+
+	chain filter_IN_public_deny {
+	}
+
+	chain filter_IN_public_allow {
+		tcp dport 22 accept
+		ip6 daddr fe80::/64 udp dport 546 accept
+		tcp dport 80 accept
+		tcp dport 8000-8010 accept
+		ip saddr 10.1.2.0/24 tcp dport 5432 accept
+	}
+
+	chain filter_IN_public_post {
+	}
+
+	chain filter_OUT_public {
+		jump filter_OUT_public_pre
+		jump filter_OUT_public_log
+		jump filter_OUT_public_deny
+		jump filter_OUT_public_allow
+		jump filter_OUT_public_post
+	}
+
+	chain filter_OUT_public_pre {
+	}
+
+	chain filter_OUT_public_log {
+	}
+
+	chain filter_OUT_public_deny {
+	}
+
+	chain filter_OUT_public_allow {
+	}
+
+	chain filter_OUT_public_post {
+	}
+
+	chain nat_OUT_public {
+		jump nat_OUT_public_pre
+		jump nat_OUT_public_log
+		jump nat_OUT_public_deny
+		jump nat_OUT_public_allow
+		jump nat_OUT_public_post
+	}
+
+	chain nat_OUT_public_pre {
+	}
+
+	chain nat_OUT_public_log {
+	}
+
+	chain nat_OUT_public_deny {
+	}
+
+	chain nat_OUT_public_allow {
+	}
+
+	chain nat_OUT_public_post {
+	}
+
+	chain nat_POST_public {
+		jump nat_POST_public_pre
+		jump nat_POST_public_log
+		jump nat_POST_public_deny
+		jump nat_POST_public_allow
+		jump nat_POST_public_post
+	}
+
+	chain nat_POST_public_pre {
+	}
+
+	chain nat_POST_public_log {
+	}
+
+	chain nat_POST_public_deny {
+	}
+
+	chain nat_POST_public_allow {
+	}
+
+	chain nat_POST_public_post {
+	}
+
+	chain filter_FWD_public {
+		jump filter_FWD_public_pre
+		jump filter_FWD_public_log
+		jump filter_FWD_public_deny
+		jump filter_FWD_public_allow
+		jump filter_FWD_public_post
+	}
+
+	chain filter_FWD_public_pre {
+	}
+
+	chain filter_FWD_public_log {
+	}
+
+	chain filter_FWD_public_deny {
+	}
+
+	chain filter_FWD_public_allow {
+		oifname "pub0" accept
+	}
+
+	chain filter_FWD_public_post {
+	}
+
+	chain nat_PRE_public {
+		jump nat_PRE_public_pre
+		jump nat_PRE_public_log
+		jump nat_PRE_public_deny
+		jump nat_PRE_public_allow
+		jump nat_PRE_public_post
+	}
+
+	chain nat_PRE_public_pre {
+	}
+
+	chain nat_PRE_public_log {
+	}
+
+	chain nat_PRE_public_deny {
+	}
+
+	chain nat_PRE_public_allow {
+	}
+
+	chain nat_PRE_public_post {
+	}
+
+	chain mangle_PRE_public {
+		jump mangle_PRE_public_pre
+		jump mangle_PRE_public_log
+		jump mangle_PRE_public_deny
+		jump mangle_PRE_public_allow
+		jump mangle_PRE_public_post
+	}
+
+	chain mangle_PRE_public_pre {
+	}
+
+	chain mangle_PRE_public_log {
+	}
+
+	chain mangle_PRE_public_deny {
+	}
+
+	chain mangle_PRE_public_allow {
+	}
+
+	chain mangle_PRE_public_post {
+	}
+
+	chain filter_IN_policy_allow-host-ipv6 {
+		jump filter_IN_policy_allow-host-ipv6_pre
+		jump filter_IN_policy_allow-host-ipv6_log
+		jump filter_IN_policy_allow-host-ipv6_deny
+		jump filter_IN_policy_allow-host-ipv6_allow
+		jump filter_IN_policy_allow-host-ipv6_post
+	}
+
+	chain filter_IN_policy_allow-host-ipv6_pre {
+	}
+
+	chain filter_IN_policy_allow-host-ipv6_log {
+	}
+
+	chain filter_IN_policy_allow-host-ipv6_deny {
+	}
+
+	chain filter_IN_policy_allow-host-ipv6_allow {
+		icmpv6 type nd-neighbor-advert accept
+		icmpv6 type nd-neighbor-solicit accept
+		icmpv6 type nd-redirect accept
+		icmpv6 type nd-router-advert accept
+	}
+
+	chain filter_IN_policy_allow-host-ipv6_post {
+	}
+
+	chain nat_PRE_policy_allow-host-ipv6 {
+		jump nat_PRE_policy_allow-host-ipv6_pre
+		jump nat_PRE_policy_allow-host-ipv6_log
+		jump nat_PRE_policy_allow-host-ipv6_deny
+		jump nat_PRE_policy_allow-host-ipv6_allow
+		jump nat_PRE_policy_allow-host-ipv6_post
+	}
+
+	chain nat_PRE_policy_allow-host-ipv6_pre {
+	}
+
+	chain nat_PRE_policy_allow-host-ipv6_log {
+	}
+
+	chain nat_PRE_policy_allow-host-ipv6_deny {
+	}
+
+	chain nat_PRE_policy_allow-host-ipv6_allow {
+	}
+
+	chain nat_PRE_policy_allow-host-ipv6_post {
+	}
+
+	chain mangle_PRE_policy_allow-host-ipv6 {
+		jump mangle_PRE_policy_allow-host-ipv6_pre
+		jump mangle_PRE_policy_allow-host-ipv6_log
+		jump mangle_PRE_policy_allow-host-ipv6_deny
+		jump mangle_PRE_policy_allow-host-ipv6_allow
+		jump mangle_PRE_policy_allow-host-ipv6_post
+	}
+
+	chain mangle_PRE_policy_allow-host-ipv6_pre {
+	}
+
+	chain mangle_PRE_policy_allow-host-ipv6_log {
+	}
+
+	chain mangle_PRE_policy_allow-host-ipv6_deny {
+	}
+
+	chain mangle_PRE_policy_allow-host-ipv6_allow {
+	}
+
+	chain mangle_PRE_policy_allow-host-ipv6_post {
+	}
+
+	chain filter_IN_drop {
+		jump filter_IN_drop_pre
+		jump filter_IN_drop_log
+		jump filter_IN_drop_deny
+		jump filter_IN_drop_allow
+		jump filter_IN_drop_post
+	}
+
+	chain filter_IN_drop_pre {
+	}
+
+	chain filter_IN_drop_log {
+	}
+
+	chain filter_IN_drop_deny {
+	}
+
+	chain filter_IN_drop_allow {
+	}
+
+	chain filter_IN_drop_post {
+	}
+
+	chain filter_OUT_drop {
+		jump filter_OUT_drop_pre
+		jump filter_OUT_drop_log
+		jump filter_OUT_drop_deny
+		jump filter_OUT_drop_allow
+		jump filter_OUT_drop_post
+	}
+
+	chain filter_OUT_drop_pre {
+	}
+
+	chain filter_OUT_drop_log {
+	}
+
+	chain filter_OUT_drop_deny {
+	}
+
+	chain filter_OUT_drop_allow {
+	}
+
+	chain filter_OUT_drop_post {
+	}
+
+	chain nat_OUT_drop {
+		jump nat_OUT_drop_pre
+		jump nat_OUT_drop_log
+		jump nat_OUT_drop_deny
+		jump nat_OUT_drop_allow
+		jump nat_OUT_drop_post
+	}
+
+	chain nat_OUT_drop_pre {
+	}
+
+	chain nat_OUT_drop_log {
+	}
+
+	chain nat_OUT_drop_deny {
+	}
+
+	chain nat_OUT_drop_allow {
+	}
+
+	chain nat_OUT_drop_post {
+	}
+
+	chain nat_POST_drop {
+		jump nat_POST_drop_pre
+		jump nat_POST_drop_log
+		jump nat_POST_drop_deny
+		jump nat_POST_drop_allow
+		jump nat_POST_drop_post
+	}
+
+	chain nat_POST_drop_pre {
+	}
+
+	chain nat_POST_drop_log {
+	}
+
+	chain nat_POST_drop_deny {
+	}
+
+	chain nat_POST_drop_allow {
+	}
+
+	chain nat_POST_drop_post {
+	}
+
+	chain filter_FWD_drop {
+		jump filter_FWD_drop_pre
+		jump filter_FWD_drop_log
+		jump filter_FWD_drop_deny
+		jump filter_FWD_drop_allow
+		jump filter_FWD_drop_post
+	}
+
+	chain filter_FWD_drop_pre {
+	}
+
+	chain filter_FWD_drop_log {
+	}
+
+	chain filter_FWD_drop_deny {
+	}
+
+	chain filter_FWD_drop_allow {
+		ip daddr 192.0.2.0/24 accept
+	}
+
+	chain filter_FWD_drop_post {
+	}
+
+	chain nat_PRE_drop {
+		jump nat_PRE_drop_pre
+		jump nat_PRE_drop_log
+		jump nat_PRE_drop_deny
+		jump nat_PRE_drop_allow
+		jump nat_PRE_drop_post
+	}
+
+	chain nat_PRE_drop_pre {
+	}
+
+	chain nat_PRE_drop_log {
+	}
+
+	chain nat_PRE_drop_deny {
+	}
+
+	chain nat_PRE_drop_allow {
+	}
+
+	chain nat_PRE_drop_post {
+	}
+
+	chain mangle_PRE_drop {
+		jump mangle_PRE_drop_pre
+		jump mangle_PRE_drop_log
+		jump mangle_PRE_drop_deny
+		jump mangle_PRE_drop_allow
+		jump mangle_PRE_drop_post
+	}
+
+	chain mangle_PRE_drop_pre {
+	}
+
+	chain mangle_PRE_drop_log {
+	}
+
+	chain mangle_PRE_drop_deny {
+	}
+
+	chain mangle_PRE_drop_allow {
+	}
+
+	chain mangle_PRE_drop_post {
+	}
+
+	chain filter_IN_trusted {
+		jump filter_IN_trusted_pre
+		jump filter_IN_trusted_log
+		jump filter_IN_trusted_deny
+		jump filter_IN_trusted_allow
+		jump filter_IN_trusted_post
+	}
+
+	chain filter_IN_trusted_pre {
+	}
+
+	chain filter_IN_trusted_log {
+	}
+
+	chain filter_IN_trusted_deny {
+	}
+
+	chain filter_IN_trusted_allow {
+	}
+
+	chain filter_IN_trusted_post {
+	}
+
+	chain filter_OUT_trusted {
+		jump filter_OUT_trusted_pre
+		jump filter_OUT_trusted_log
+		jump filter_OUT_trusted_deny
+		jump filter_OUT_trusted_allow
+		jump filter_OUT_trusted_post
+	}
+
+	chain filter_OUT_trusted_pre {
+	}
+
+	chain filter_OUT_trusted_log {
+	}
+
+	chain filter_OUT_trusted_deny {
+	}
+
+	chain filter_OUT_trusted_allow {
+	}
+
+	chain filter_OUT_trusted_post {
+	}
+
+	chain nat_OUT_trusted {
+		jump nat_OUT_trusted_pre
+		jump nat_OUT_trusted_log
+		jump nat_OUT_trusted_deny
+		jump nat_OUT_trusted_allow
+		jump nat_OUT_trusted_post
+	}
+
+	chain nat_OUT_trusted_pre {
+	}
+
+	chain nat_OUT_trusted_log {
+	}
+
+	chain nat_OUT_trusted_deny {
+	}
+
+	chain nat_OUT_trusted_allow {
+	}
+
+	chain nat_OUT_trusted_post {
+	}
+
+	chain nat_POST_trusted {
+		jump nat_POST_trusted_pre
+		jump nat_POST_trusted_log
+		jump nat_POST_trusted_deny
+		jump nat_POST_trusted_allow
+		jump nat_POST_trusted_post
+	}
+
+	chain nat_POST_trusted_pre {
+	}
+
+	chain nat_POST_trusted_log {
+	}
+
+	chain nat_POST_trusted_deny {
+	}
+
+	chain nat_POST_trusted_allow {
+	}
+
+	chain nat_POST_trusted_post {
+	}
+
+	chain filter_FWD_trusted {
+		jump filter_FWD_trusted_pre
+		jump filter_FWD_trusted_log
+		jump filter_FWD_trusted_deny
+		jump filter_FWD_trusted_allow
+		jump filter_FWD_trusted_post
+	}
+
+	chain filter_FWD_trusted_pre {
+	}
+
+	chain filter_FWD_trusted_log {
+	}
+
+	chain filter_FWD_trusted_deny {
+	}
+
+	chain filter_FWD_trusted_allow {
+		oifname "int0" accept
+	}
+
+	chain filter_FWD_trusted_post {
+	}
+
+	chain nat_PRE_trusted {
+		jump nat_PRE_trusted_pre
+		jump nat_PRE_trusted_log
+		jump nat_PRE_trusted_deny
+		jump nat_PRE_trusted_allow
+		jump nat_PRE_trusted_post
+	}
+
+	chain nat_PRE_trusted_pre {
+	}
+
+	chain nat_PRE_trusted_log {
+	}
+
+	chain nat_PRE_trusted_deny {
+	}
+
+	chain nat_PRE_trusted_allow {
+	}
+
+	chain nat_PRE_trusted_post {
+	}
+
+	chain mangle_PRE_trusted {
+		jump mangle_PRE_trusted_pre
+		jump mangle_PRE_trusted_log
+		jump mangle_PRE_trusted_deny
+		jump mangle_PRE_trusted_allow
+		jump mangle_PRE_trusted_post
+	}
+
+	chain mangle_PRE_trusted_pre {
+	}
+
+	chain mangle_PRE_trusted_log {
+	}
+
+	chain mangle_PRE_trusted_deny {
+	}
+
+	chain mangle_PRE_trusted_allow {
+	}
+
+	chain mangle_PRE_trusted_post {
+	}
+}
