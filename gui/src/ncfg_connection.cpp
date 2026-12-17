@@ -2118,6 +2118,7 @@ static ncfg_firewall_chain_row firewall_chain(const ncfg_firewall_chain_entry_t 
 		rule.source_ports = firewall_list(entry.source_ports);
 		rule.not_source_ports = firewall_list(entry.not_source_ports);
 		rule.reject_with = from_c(entry.reject_with);
+		rule.to_type = from_c(entry.to_type);
 		rule.tcp_flags = firewall_list(entry.tcp_flags);
 		rule.not_tcp_flags = firewall_list(entry.not_tcp_flags);
 		rule.limit = rate_of_bytes(from_c(entry.limit));

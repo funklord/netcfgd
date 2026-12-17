@@ -1767,6 +1767,9 @@ static void render_firewall_rule(const ncfg_firewall_rule_t *rule, ncfg_buf_t *b
 		if (rule->spoofed) {
 			ncfg_buf_add_text(body, "\t\t\tspoofed = true\n");
 		}
+		if (rule->to_type) {
+			ncfg_buf_addf(body, "\t\t\tto_type = \"%s\"\n", rule->to_type);
+		}
 		if (rule->set_class) {
 			ncfg_buf_add_text(body, "\t\t\tset_class = ");
 			ncfg_render_quote(body, rule->set_class);

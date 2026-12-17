@@ -1619,6 +1619,7 @@ static void the_undo_copy_restores_what_it_read(void)
 	own[3].name = (char *)"exempt";
 	own[3].action = NCFG_FIREWALL_RETURN;
 	own[3].protocol = NCFG_FIREWALL_PROTO_TCP;
+	own[3].to_type = (char *)"multicast";
 	memset(&guard, 0, sizeof(guard));
 	guard.name = (char *)"guard";
 	guard.rules = &own[2];

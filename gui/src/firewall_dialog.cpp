@@ -151,6 +151,9 @@ void write_rule(QStringList &body, const ncfg_firewall_rule_row &rule)
 	if (rule.spoofed) {
 		body << QStringLiteral("\t\t\tspoofed = true");
 	}
+	if (!rule.to_type.isEmpty()) {
+		body << QStringLiteral("\t\t\tto_type = %1").arg(quoted(rule.to_type));
+	}
 	if (rule.notrack) {
 		body << QStringLiteral("\t\t\tnotrack = true");
 	}
@@ -686,6 +689,13 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	                                       "interface it came in by"), this);
 	spoofed->setObjectName(QStringLiteral("firewall_spoofed"));
 	form->addRow(QString(), spoofed);
+	to_type = new QComboBox(this);
+	to_type->setObjectName(QStringLiteral("firewall_to_type"));
+	to_type->addItem(tr("any kind of address"), QString());
+	to_type->addItem(tr("this machine's own"), QStringLiteral("local"));
+	to_type->addItem(tr("a broadcast"), QStringLiteral("broadcast"));
+	to_type->addItem(tr("a multicast group"), QStringLiteral("multicast"));
+	form->addRow(tr("sent to"), to_type);
 	/* 0330: rated to ten a minute in the kernel; beside `over` too, the
 	 * meter counted once (0338). */
 	log = new QCheckBox(QStringLiteral("write matches to the kernel log"), this);
@@ -856,6 +866,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		save_mark->setChecked(rule.save_mark);
 		notrack->setChecked(rule.notrack);
 		spoofed->setChecked(rule.spoofed);
+		to_type->setCurrentIndex(qMax(0, to_type->findData(rule.to_type)));
 		group->setText(rule.group);
 		not_users->setText(rule.not_users.join(QStringLiteral(", ")));
 		not_groups->setText(rule.not_groups.join(QStringLiteral(", ")));
@@ -1040,6 +1051,7 @@ bool ncfg_firewall_rule_dialog::read_rule(ncfg_firewall_rule_row *rule)
 	rule->save_mark = save_mark->isChecked();
 	rule->notrack = notrack->isChecked();
 	rule->spoofed = spoofed->isChecked();
+	rule->to_type = to_type->currentData().toString();
 	/* A DSCP by number, which is what the document keeps; -1 is none. */
 	rule->dscp = dscp->currentData().toInt();
 	rule->set_dscp = set_dscp->currentData().toInt();

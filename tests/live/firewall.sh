@@ -1310,19 +1310,24 @@ wait "$listener" 2>/dev/null || true
 # as written and read back here; port_forward.sh sends it a forged packet.
 cat > "$work/etc/netcfgd.conf" <<'CONF'
 firewall {
-	input { policy = "accept" }
-	forward { policy = "accept" }
-	output { policy = "accept" }
 	prerouting {
 		policy = "accept"
 		drop "spoofed" { spoofed = true }
 	}
+	input {
+		policy = "accept"
+		continue "to-us" { to_type = "local"; set_mark = "0x1" }
+		drop "shouted" { to_type = "broadcast"; protocol = "udp" }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
 }
 CONF
 "$ncfg" apply > "$work/apply" 2>&1 || true
 check "the reverse-path check is applied" "$(grep -c '^ok   nftables.replace' "$work/apply" || true)" "1"
 nft list ruleset > "$work/listed" 2>&1 || true
 has "as nft writes it" 'fib saddr . iif oif missing counter drop comment "name=spoofed'
+has "and what kind of address a packet is for" 'meta l4proto udp fib daddr type broadcast counter drop comment "name=shouted'
 "$ncfg" plan > "$work/plan" 2>&1 || true
 check "and the next plan has nothing to do with it" "$(cat "$work/plan")" "nothing to do"
 handle=$(nft -a list chain inet netcfgd mangle-prerouting 2>/dev/null | sed -n 's/.*fib saddr . iif oif missing.*# handle \([0-9]*\).*/\1/p')

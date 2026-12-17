@@ -688,6 +688,8 @@ typedef struct ncfg_nft_kernel_rule {
 	char     jump[NCFG_NFT_NAME_MAX];
 	/* `fib saddr . iif oif missing` (10.1013). */
 	int      spoofed;
+	/* `fib daddr type WORD` (10.1062), "" for none. */
+	char     to_type[12];
 	int      protocol; /* ncfg_firewall_protocol_t */
 	uint8_t  protocol_number; /* where `protocol` is NCFG_FIREWALL_PROTO_NUMBER, 10.1004 */
 	int      has_port;

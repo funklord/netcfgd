@@ -433,6 +433,7 @@ struct ncfg_firewall_rule_row {
 	QStringList not_source_ports;
 	/* A reject's answer (10.998), empty for port-unreachable. */
 	QString     reject_with;
+	QString     to_type; /* local, broadcast or multicast, 10.1062 */
 	/* TCP flags that must be set, and clear (10.999). */
 	QStringList tcp_flags;
 	QStringList not_tcp_flags;

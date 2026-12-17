@@ -7070,6 +7070,27 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1062 A rule may match what kind of address a packet is for {#firewall-to-type}
+
+Status:  settled 2026-12-17
+Decides: firewall-to-type
+
+`to_type = "local"`, `"broadcast"` or `"multicast"`: the routing table's word for the
+destination, nft's `fib daddr type`, iptables' `addrtype --dst-type`. Met importing
+ufw, the firewall most desktops have: it returns to its rules for each of the three and
+drops the rest, so without the match a switch that left those out would have dropped
+every new connection before the person's own rules were reached.
+
+**ufw's own rules then convert with nothing left out** (its package's `before.rules`,
+`after.rules` and IPv6 ones, with a limited ssh, 170 rules in two families). Two of its
+matches are left off and said to be, since the kernel makes them itself: the hop limit
+of neighbour discovery, and the type 0 routing header. Measured between two network
+namespaces, by ufw's rules and then by the import: ping, a shut port, eight ssh
+connections of which the sixth is refused over IPv4 and dropped over IPv6, and a
+connection out, the same over both families.
+
+Tests: firewall.sh, `firewall_import_test`, `nft_test`.
+
 ## 10.1061 The port follows the configuration, with no restart asked for {#port-follows}
 
 Status:  settled 2026-12-17

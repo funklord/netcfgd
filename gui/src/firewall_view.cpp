@@ -113,6 +113,9 @@ QString matches(const ncfg_firewall_rule_row &rule)
 	if (rule.spoofed) {
 		parts << QStringLiteral("spoofed");
 	}
+	if (!rule.to_type.isEmpty()) {
+		parts << QStringLiteral("to %1").arg(rule.to_type);
+	}
 	if (rule.save_mark) {
 		parts << QStringLiteral("save mark");
 	}

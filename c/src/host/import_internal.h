@@ -23,6 +23,8 @@
 enum { TARGET_NONE, TARGET_VERDICT, TARGET_JUMP, TARGET_LOG, TARGET_SET, TARGET_NAT, TARGET_RETURN,
 	TARGET_CLAMP };
 enum { RECENT_NONE, RECENT_SET, RECENT_TEST };
+/* A match the kernel makes by itself, so that a rule without it says as much. */
+enum { KERNEL_NONE, KERNEL_HOPS, KERNEL_ROUTING };
 
 typedef struct {
 	char       *line;
@@ -48,6 +50,7 @@ typedef struct {
 	char        translate[80];
 	int         redirect;
 	int         recent;
+	int         kernel;
 	char        recent_name[64];
 	long        seconds;
 	long        hits;

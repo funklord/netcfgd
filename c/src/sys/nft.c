@@ -1697,6 +1697,9 @@ int ncfg_nft_firewall_rule_text(const char *chain, const ncfg_firewall_rule_t *r
 	if (rule->spoofed) {
 		ncfg_buf_add_text(out, "spoofed\n");
 	}
+	if (rule->to_type) {
+		ncfg_buf_addf(out, "to_type %s\n", rule->to_type);
+	}
 	/* Only where set, so no digest written before 10.885 changes. */
 	if (rule->over) {
 		ncfg_buf_addf(out, "over %s\n", rule->over);
@@ -2594,6 +2597,19 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		put_expression(&expressions, "fib", &data);
 		ncfg_buf_free(&data);
 		put_cmp(&expressions, NFT_CMP_EQ, &missing, sizeof(missing));
+	}
+	if (rule->to_type) {
+		/* `fib daddr type local` (10.1062), as nft writes it: the route's type
+		 * in host order. */
+		const uint32_t type = (uint32_t)ncfg_firewall_to_type_code(rule->to_type);
+
+		ncfg_buf_init(&data, 0);
+		put_be32(&data, NFTA_FIB_DREG, NFT_REG_1);
+		put_be32(&data, NFTA_FIB_RESULT, NFT_FIB_RESULT_ADDRTYPE);
+		put_be32(&data, NFTA_FIB_FLAGS, NFTA_FIB_F_DADDR);
+		put_expression(&expressions, "fib", &data);
+		ncfg_buf_free(&data);
+		put_cmp(&expressions, NFT_CMP_EQ, &type, sizeof(type));
 	}
 	if (rule->mac_count) {
 		uint8_t        mac[6];
@@ -5443,6 +5459,21 @@ static int read_cmp_into(reading_t *reading, const ncfg_wire_attrs_t *data,
 	}
 	/* The reverse path missing (10.1013): nothing found, in whichever width
 	 * the register was compared at. */
+	if (reading->what == LOADED_FIB && reading->key == NFT_FIB_RESULT_ADDRTYPE) {
+		uint32_t    type = 0;
+		const char *word;
+
+		if (length == sizeof(type)) {
+			memcpy(&type, value, sizeof(type));
+		}
+		word = ncfg_firewall_to_type_word((int)type);
+		if (op != NFT_CMP_EQ || !word) {
+			ncfg_error_set(err, err_size, "a test of an address's kind netcfgd does not write");
+			return 0;
+		}
+		(void)snprintf(out->to_type, sizeof(out->to_type), "%s", word);
+		return 1;
+	}
 	if (reading->what == LOADED_FIB) {
 		static const uint8_t zero[4] = { 0, 0, 0, 0 };
 
@@ -6411,14 +6442,16 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 
 			if (!be32_member(&data, NFTA_FIB_RESULT, &result) ||
 			    !be32_member(&data, NFTA_FIB_FLAGS, &flags) ||
-			    !be32_member(&data, NFTA_FIB_DREG, &dreg) || result != NFT_FIB_RESULT_OIF ||
-			    flags != (NFTA_FIB_F_SADDR | NFTA_FIB_F_IIF | NFTA_FIB_F_PRESENT) ||
-			    dreg != NFT_REG_1) {
+			    !be32_member(&data, NFTA_FIB_DREG, &dreg) || dreg != NFT_REG_1 ||
+			    !((result == NFT_FIB_RESULT_OIF &&
+			            flags == (NFTA_FIB_F_SADDR | NFTA_FIB_F_IIF | NFTA_FIB_F_PRESENT)) ||
+			        (result == NFT_FIB_RESULT_ADDRTYPE && flags == NFTA_FIB_F_DADDR))) {
 				ncfg_error_set(err, err_size, "rule `%s` asks the routing table a question "
 				    "netcfgd does not write", out->name);
 				return 0;
 			}
 			reading.what = LOADED_FIB;
+			reading.key = result;
 			reading.mask_length = 0;
 		} else if (strcmp(name, "payload") == 0 &&
 		    ncfg_wire_attrs_find(&data, NFTA_PAYLOAD_SREG, &stored, NULL, 0) == NCFG_WIRE_OK) {
@@ -7537,6 +7570,7 @@ int ncfg_nft_kernel_rule_matches(const ncfg_nft_kernel_rule_t *expected,
 	    !same_text(expected->mac, observed->mac) ||
 	    (expected->translated != 0) != (observed->translated != 0) ||
 	    (expected->spoofed != 0) != (observed->spoofed != 0) ||
+	    !same_text(expected->to_type[0] ? expected->to_type : NULL, observed->to_type) ||
 	    !same_text(expected->over, observed->over) ||
 	    !same_text(expected->port_range, observed->port_range) ||
 	    (expected->reset != 0) != (observed->reset != 0) ||

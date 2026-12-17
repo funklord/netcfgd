@@ -1529,6 +1529,8 @@ static const ncfg_field_t observed_firewall_rule_fields[] = {
 	    .offset = offsetof(ncfg_observed_firewall_rule_t, jump) },
 	{ .name = "spoofed", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
 	    .offset = offsetof(ncfg_observed_firewall_rule_t, spoofed) },
+	{ .name = "to_type", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_firewall_rule_t, to_type) },
 	{ .name = "set_ct_mark", .kind = NCFG_F_STR,
 	    .offset = offsetof(ncfg_observed_firewall_rule_t, set_ct_mark) },
 	{ .name = "restore_mark", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,

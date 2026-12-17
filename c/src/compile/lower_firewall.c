@@ -93,6 +93,7 @@ static void rule_free(ncfg_firewall_rule_t *rule)
 	free(rule->set_mark);
 	free(rule->set_class);
 	free(rule->jump);
+	free(rule->to_type);
 	free(rule->set_ct_mark);
 	free(rule->mark);
 	free(rule->ct_mark);
@@ -1483,6 +1484,20 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 				    "check passes, which is what leaving it out does");
 			}
 			rule.spoofed = flag;
+		} else if (strcmp(key, "to_type") == 0) {
+			/* 10.1062. */
+			char *text = ncfg_as_string(ctx, assignment->value);
+
+			if (text && ncfg_firewall_to_type_code(text) < 0) {
+				ncfg_diag(ctx, assignment->span, "`%s` is no kind of address a packet is for: one "
+				    "of local, broadcast or multicast", text);
+				free(text);
+				text = NULL;
+			}
+			if (text) {
+				free(rule.to_type);
+				rule.to_type = text;
+			}
 		} else if (strcmp(key, "chain") == 0) {
 			/* Where a `jump` or `goto` goes (10.1011), checked against the
 			 * firewall's chains once every one is read. */
@@ -1583,7 +1598,7 @@ static int lower_rule(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block, int 
 			    "interface, out_interface, state, translated, mac, hours, days, over, log, "
 			    "reset, reject_with, icmp_type, source_port, tcp_flags, limit, limit_over, "
 			    "connections_over, user, group, mark, ct_mark, dscp, set_mark, set_ct_mark, "
-			    "restore_mark, save_mark, set_dscp, notrack, "
+			    "restore_mark, save_mark, set_dscp, notrack, spoofed, to_type, "
 			    "and not_ before "
 			    "from, to, port, tcp_flags, user, group, "
 			    "source_port, interface, out_interface, mac, icmp_type or protocol",

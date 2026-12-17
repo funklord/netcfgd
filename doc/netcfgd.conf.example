@@ -622,6 +622,10 @@
 #     door: `prerouting { drop "spoofed" { interface = "wan0"; spoofed = true } }`.
 #     In `prerouting`, `input` and `forward`, which a packet comes in by
 #     (10.1013).
+#   - `to_type = "broadcast"` matches what kind of address a packet is for, as
+#     the routing table has it: `local`, one of this machine's own,
+#     `broadcast` or `multicast` -- nft's `fib daddr type`, iptables'
+#     `addrtype --dst-type` (10.1062).
 #   - `reset = true` on a `reject` of tcp answers with a TCP reset, as a
 #     closed port does, rather than ICMP port-unreachable (0332). For ident
 #     on 113, say, so a mail exchange does not wait for it.

@@ -3223,6 +3223,10 @@ typedef struct {
 	 * route back out of the interface it came in by -- the reverse-path
 	 * check, nft's `fib saddr . iif oif missing`. */
 	int           spoofed;
+	/* `to_type` (10.1062): what kind of address the packet is for, as the
+	 * routing table has it -- `local`, `broadcast` or `multicast` -- nft's
+	 * `fib daddr type`. NULL for any. */
+	char         *to_type;
 	/* What it matches of the same (0346): marks as `set_mark` keeps them,
 	 * DSCP as a number. Each omitted where unset. */
 	char         *mark;
@@ -3262,6 +3266,11 @@ int ncfg_firewall_mark_parts(const char *text, uint32_t *value, uint32_t *mask);
  * the code for a word, or -1. Port-unreachable, the default, is a word too. */
 const char *ncfg_firewall_reject_word(int code);
 int         ncfg_firewall_reject_code(const char *word);
+
+/* The kernel's route type for a `to_type` word, `RTN_LOCAL` and the like, or -1;
+ * and the word for one, or NULL (10.1062). */
+int         ncfg_firewall_to_type_code(const char *word);
+const char *ncfg_firewall_to_type_word(int code);
 
 /* A TCP flag's bit for its word, `fin` 0x01 to `cwr` 0x80, or 0; and the word
  * for bit `index`, 0 to 7, or NULL (10.999). */

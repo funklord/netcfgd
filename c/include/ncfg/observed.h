@@ -1786,6 +1786,7 @@ typedef struct {
 	char         *jump;
 	/* The reverse-path check (10.1013). */
 	int           spoofed;
+	char         *to_type; /* 10.1062, NULL for any */
 } ncfg_observed_firewall_rule_t;
 
 /*

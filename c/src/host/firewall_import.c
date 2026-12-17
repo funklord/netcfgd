@@ -656,6 +656,24 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 			; /* its bookkeeping, and netcfgd's meter has its own */
 		} else if (strcmp(word, "--src-range") == 0 || strcmp(word, "--dst-range") == 0) {
 			address(rule, word[2] == 's' ? "from" : "to", inverted, value, family);
+		} else if (strcmp(word, "--dst-type") == 0 && !inverted) {
+			char   kind[32];
+			size_t c;
+
+			ncfg_import_plain(value, kind, sizeof(kind));
+			for (c = 0; kind[c]; c++) {
+				kind[c] = (char)tolower((unsigned char)kind[c]);
+			}
+			if (ncfg_firewall_to_type_code(kind) < 0) {
+				ncfg_import_why(rule, "netcfgd knows an address as local, broadcast or multicast, and "
+				    "not as `%s`", value);
+			} else {
+				key(rule, "to_type", kind);
+				ncfg_import_hint(rule, "%s", kind);
+			}
+		} else if ((strcmp(word, "--hl-eq") == 0 && rule->icmp && family == 6 && !inverted) ||
+		           (strcmp(word, "--rt-type") == 0 && strcmp(value, "0") == 0)) {
+			rule->kernel = word[2] == 'h' ? KERNEL_HOPS : KERNEL_ROUTING;
 		} else if (strcmp(word, "--mac-source") == 0) {
 			char   text[32];
 			size_t c;
@@ -825,6 +843,15 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 	if (connections > 0) {
 		ncfg_buf_addf(&rule->keys, "connections_over = %ld\n", connections);
 		rule->matches = 1;
+	}
+	/* A rule against IPv6's type 0 routing header: Linux has not acted on one
+	 * since 2007, so it dropped what nobody would have followed. */
+	if (rule->kernel == KERNEL_ROUTING && !rule->why) {
+		if (rule->verb && strcmp(rule->verb, "accept") != 0) {
+			rule->gone = 1;
+		} else {
+			ncfg_import_why(rule, "netcfgd has no word for a routing header");
+		}
 	}
 	if (rule->target == TARGET_NONE && rule->recent == RECENT_NONE && !rule->why) {
 		/* It counts packets and decides nothing -- which is known only of a
@@ -1002,6 +1029,16 @@ static void settle(import_t *import, save_t *save, chain_t *chain)
 {
 	size_t at;
 
+	for (at = 0; at < chain->count; at++) {
+		if (chain->rules[at].kernel == KERNEL_HOPS && !chain->rules[at].why) {
+			ncfg_import_note(import, "the hop limit some ICMPv6 rules asked for is left off: the "
+			    "kernel refuses neighbour discovery from further than one hop by itself");
+		} else if (chain->rules[at].kernel == KERNEL_ROUTING && !chain->rules[at].why) {
+			ncfg_import_note(import, "the rules against IPv6 routing headers of type 0 are left out: "
+			    "Linux has ignored such headers since 2007");
+		}
+	}
+
 	fold_recent(chain);
 	for (at = 0; at < chain->count; at++) {
 		rule_t *rule = &chain->rules[at];
@@ -1029,7 +1066,6 @@ static void settle(import_t *import, save_t *save, chain_t *chain)
 			ncfg_import_why(rule, "it does not belong in a filter chain");
 		}
 	}
-	(void)import;
 }
 
 /* Which base chains reach each chain, so that a chain's `-o` is written as

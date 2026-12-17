@@ -3198,6 +3198,8 @@ static const ncfg_field_t firewall_rule_fields[] = {
 	/* 10.1013, absent when false. */
 	{ .name = "spoofed", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
 	    .offset = offsetof(ncfg_firewall_rule_t, spoofed) },
+	{ .name = "to_type", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_firewall_rule_t, to_type) },
 	{ .name = "class_id", .kind = NCFG_F_INT, .flags = NCFG_FF_OMIT_ZERO, R_U32,
 	    .offset = offsetof(ncfg_firewall_rule_t, class_id) },
 	{ .name = "set_ct_mark", .kind = NCFG_F_STR,
@@ -3524,6 +3526,37 @@ int ncfg_firewall_reject_code(const char *word)
 		}
 	}
 	return -1;
+}
+
+/* rtnetlink's route types, by number: `RTN_LOCAL`, `RTN_BROADCAST` and
+ * `RTN_MULTICAST` (10.1062). */
+static const struct {
+	const char *word;
+	int         code;
+} to_types[] = { { "local", 2 }, { "broadcast", 3 }, { "multicast", 5 } };
+
+int ncfg_firewall_to_type_code(const char *word)
+{
+	size_t at;
+
+	for (at = 0; word && at < sizeof(to_types) / sizeof(to_types[0]); at++) {
+		if (strcmp(to_types[at].word, word) == 0) {
+			return to_types[at].code;
+		}
+	}
+	return -1;
+}
+
+const char *ncfg_firewall_to_type_word(int code)
+{
+	size_t at;
+
+	for (at = 0; at < sizeof(to_types) / sizeof(to_types[0]); at++) {
+		if (to_types[at].code == code) {
+			return to_types[at].word;
+		}
+	}
+	return NULL;
 }
 
 /* The TCP header's flags, low bit first, as nft names them (10.999). */

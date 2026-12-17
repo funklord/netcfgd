@@ -92,6 +92,7 @@ static const char hard4[] =
     "-A LOGDROP -j LOG\n"
     "-A LOGDROP -j DROP\n"
     "-A mine -s 192.168.1.9/32 -j RETURN\n"
+    "-A mine -m addrtype --dst-type BROADCAST -j RETURN\n"
     "-A mine -j DROP\n"
     "COMMIT\n";
 static const char hard6[] =
@@ -102,6 +103,8 @@ static const char hard6[] =
     ":LOGDROP - [0:0]\n"
     "-A INPUT -m conntrack --ctstate INVALID -j DROP\n"
     "-A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n"
+    "-A INPUT -m rt --rt-type 0 -j DROP\n"
+    "-A INPUT -p ipv6-icmp -m icmp6 --icmpv6-type 135 -m hl --hl-eq 255 -j ACCEPT\n"
     "-A INPUT -p ipv6-icmp -j ACCEPT\n"
     "-A INPUT -s fe80::/10 -d fe80::/10 -p udp -m udp --sport 547 --dport 546 -j ACCEPT\n"
     "-A INPUT -p tcp -m tcp --dport 443 -j ACCEPT\n"
@@ -279,8 +282,12 @@ static void what_the_hard_shapes_become(void)
 	check(chain && chain->rule_count == 2u && chain->rules[0].log,
 	    "a chain of the operator's own comes along, LOG and all");
 	chain = own_chain(firewall, "mine");
-	check(chain && chain->rule_count == 2u && chain->rules[0].action == NCFG_FIREWALL_RETURN &&
-	    chain->rules[1].action == NCFG_FIREWALL_DROP, "  and an exemption by RETURN");
+	check(chain && chain->rule_count == 3u && chain->rules[0].action == NCFG_FIREWALL_RETURN &&
+	    chain->rules[2].action == NCFG_FIREWALL_DROP, "  and an exemption by RETURN");
+	check(chain && chain->rule_count == 3u && chain->rules[1].to_type &&
+	    strcmp(chain->rules[1].to_type, "broadcast") == 0, "  and one by the kind of address");
+	check(noted(&import, "routing headers of type 0") && noted(&import, "hop limit"),
+	    "what the kernel checks by itself is left off, and said to be");
 	check(left(&import, "--match-set bad src"), "an ipset nobody here can match is named as left out");
 	check(import.left_count == 1u, "  and nothing else is");
 	ncfg_document_free(document);

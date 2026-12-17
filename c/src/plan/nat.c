@@ -324,6 +324,7 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 			rule->reset = one->reset;
 			rule->over = one->over ? strdup(one->over) : NULL;
 			rule->reject_with = one->reject_with ? strdup(one->reject_with) : NULL;
+			rule->to_type = one->to_type ? strdup(one->to_type) : NULL;
 			rule->connections_over = one->connections_over;
 			/* Marks and DSCP (0346): what it matches on every row, what it
 			 * sets on the verdict's. */
@@ -365,7 +366,7 @@ static ncfg_firewall_t *installed(const ncfg_observed_firewall_t *observed)
 				ncfg_firewall_free(firewall);
 				return NULL;
 			}
-			if (one->reject_with && !rule->reject_with) {
+			if ((one->reject_with && !rule->reject_with) || (one->to_type && !rule->to_type)) {
 				ncfg_firewall_free(firewall);
 				return NULL;
 			}

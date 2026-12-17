@@ -406,6 +406,7 @@ int ncfg_observe_firewall_rule(const ncfg_nft_kernel_rule_t *one,
 	    (one->over[0] && !(out->over = observe_dup(one->over))) ||
 	    (one->port_range[0] && !(out->port_range = observe_dup(one->port_range))) ||
 	    (one->source_port[0] && !(out->source_port = observe_dup(one->source_port))) ||
+	    (one->to_type[0] && !(out->to_type = observe_dup(one->to_type))) ||
 	    (one->reject_with[0] && !(out->reject_with = observe_dup(one->reject_with)))) {
 		return 0;
 	}

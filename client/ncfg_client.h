@@ -1364,6 +1364,8 @@ typedef struct {
 	char *not_source_ports;
 	/* What a reject answers with where not the default (10.998), or "". */
 	char *reject_with;
+	/* What kind of address it is for (10.1062), "" for any. */
+	char *to_type;
 	/* TCP flags set and clear (10.999), ", "-joined words. */
 	char *tcp_flags;
 	char *not_tcp_flags;

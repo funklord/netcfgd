@@ -40,7 +40,7 @@ typedef struct {
 
 /* Which value of each many-valued match this reading takes, and how many there
  * turned out to be. */
-enum { PICK_IN, PICK_OUT, PICK_PROTOCOL, PICK_MAP, PICKS };
+enum { PICK_IN, PICK_OUT, PICK_PROTOCOL, PICK_KIND, PICK_MAP, PICKS };
 typedef struct {
 	size_t take[PICKS];
 	size_t of[PICKS];
@@ -434,6 +434,24 @@ static void match(reading_t *reading, uint32_t left, const char *op, uint32_t ri
 		char           a[16];
 		char           b[16];
 
+		if (strcmp(member(doc, node, "result", a, sizeof(a)), "type") == 0 && !not &&
+		    strcmp(ncfg_json_count(doc, flags) == 1u ? text_of(doc, ncfg_json_at(doc, flags, 0u), b,
+		        sizeof(b)) : text_of(doc, flags, b, sizeof(b)), "daddr") == 0) {
+			char (*kinds)[64] = values_of(reading, right, &count);
+			const char *kind = kinds ? picked(reading, PICK_KIND, kinds, count) : "";
+
+			if (ncfg_firewall_to_type_code(kind) < 0) {
+				ncfg_import_why(rule, "netcfgd knows an address as local, broadcast or multicast, and "
+				    "not as `%s`", kind);
+			} else {
+				ncfg_buf_addf(&rule->keys, "to_type = \"%s\"\n", kind);
+				rule->matches = 1;
+				ncfg_import_hint(rule, "%s", kind);
+			}
+			free(kinds);
+			return;
+		}
+
 		if (strcmp(op, "==") == 0 && ncfg_json_type(doc, right) == NCFG_JSON_BOOL &&
 		    !ncfg_json_bool(doc, right, 1) && ncfg_json_count(doc, flags) == 2u &&
 		    strcmp(text_of(doc, ncfg_json_at(doc, flags, 0u), a, sizeof(a)), "saddr") == 0 &&
@@ -442,8 +460,8 @@ static void match(reading_t *reading, uint32_t left, const char *op, uint32_t ri
 			rule->matches = 1;
 			ncfg_import_hint(rule, "spoofed");
 		} else {
-			ncfg_import_why(rule, "netcfgd asks the routing table one thing, whether a source is "
-			    "spoofed");
+			ncfg_import_why(rule, "netcfgd asks the routing table whether a source is spoofed and "
+			    "what kind of address a packet is for, and nothing else");
 		}
 		return;
 	}

@@ -388,6 +388,9 @@ static void print_firewall(const ncfg_observed_t *observed)
 			if (rule->spoofed) {
 				ncfg_out_writef(" spoofed");
 			}
+			if (rule->to_type) {
+				ncfg_out_writef(" to %s", rule->to_type);
+			}
 			if (rule->class_id) {
 				ncfg_out_writef(" class %x:%x", (unsigned)((uint64_t)rule->class_id >> 16),
 				    (unsigned)(rule->class_id & 0xffff));

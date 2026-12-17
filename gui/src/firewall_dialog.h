@@ -125,6 +125,7 @@ private:
 	QLineEdit *source_ports;
 	QLineEdit *not_source_ports;
 	QComboBox *reject_with;
+	QComboBox *to_type;
 	/* 10.999 */
 	ncfg_word_checks *tcp_flags;
 	ncfg_word_checks *not_tcp_flags;

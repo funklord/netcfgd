@@ -306,6 +306,7 @@ not_port
 not_protocol
 not_source_port
 not_tcp_flags
+to_type
 not_to
 not_user
 notrack
