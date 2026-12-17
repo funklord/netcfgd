@@ -232,7 +232,7 @@ check "  and nobody sees a difference" "$(diff "$work/by-firewalld" "$work/by-bo
 until_true '"$ncfg" firewall import | grep -q "^translation"' 100
 "$ncfg" firewall import > "$work/shown2" 2>&1 || true
 check "asked again, it shows what firewalld translates, and the whole of it" \
-	"$(grep -cE '^	(nat = true|port_forward "(tcp-8443|tcp-2222|udp-6000-6003|tcp-9000)" \{)$' "$work/shown2") $(grep -cE 'NOT CONVERTED|replaces' "$work/shown2" || true)" "5 0"
+	"$(grep -cE '^	(nat = "ipv4"|port_forward "(tcp-8443|tcp-2222|udp-6000-6003|tcp-9000)" \{)$' "$work/shown2") $(grep -cE 'NOT CONVERTED|replaces' "$work/shown2" || true)" "5 0"
 "$ncfg" firewall import take > "$work/said" 2>&1 || cat "$work/said"
 until_true '[ -f "$work/etc/conf.d/translation.conf" ] && nft list table inet netcfgd | grep -q masquerade' 100
 "$ncfg" confirm > /dev/null 2>&1 || true

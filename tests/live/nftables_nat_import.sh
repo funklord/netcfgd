@@ -185,7 +185,7 @@ expected="203.0.113.1 203.0.113.2 203.0.113.2 203.0.113.2 none 203.0.113.2"
 check "a table that filters and translates does as it was written to" "$(seen)" "$expected"
 check "its translation is shown first, the whole of it" "$(shows 'translation "wan0"')" "1"
 check "  with a forward for each port, by its comment where it has one" \
-	"$(grep -cE '^	(nat = true|port_forward "(the-web-server-8080|the-web-server-81|tcp-2222|tcp-6000-6003)" \{)$' "$work/shown")" "5"
+	"$(grep -cE '^	(nat = "ipv4"|port_forward "(the-web-server-8080|the-web-server-81|tcp-2222|tcp-6000-6003)" \{)$' "$work/shown")" "5"
 check "  takes nothing out, and says what follows" \
 	"$(grep -c replaces "$work/shown" || true) $(grep -c 'filters as well, which follows' "$work/shown")" "0 1"
 take '[ -f "$work/etc/conf.d/translation.conf" ] && nft list table inet netcfgd | grep -q masquerade'

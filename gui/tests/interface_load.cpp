@@ -427,6 +427,8 @@ int main(int argc, char **argv)
 		                   "device eth0 { kind = \"physical\" }\n"
 		                   "interface wan0 { config = [\"dhcp6 pd\"] }\n"),
 		    QStringLiteral("interface eth0 {\n"
+		                   /* 10.1071: `nat = true` would come of a Save that dropped it. */
+		                   "\tnat = \"ipv4\"\n"
 		                   "\tconfig = [\"192.0.2.10/24 preferred_lft 600 valid_lft 900\", "
 		                   "\"10.0.0.1/32 peer 10.0.0.2\", \"dhcp6 pd pd_length 56\", "
 		                   "\"slaac privacy prefer_temporary\", \"@pd:wan0/1=::1/64\"]\n"

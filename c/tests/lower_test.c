@@ -5730,6 +5730,16 @@ static void nat_address_cases(void)
 	        document->interfaces[0].nat.value,
 	    "  and it is NAT without `nat = true` written");
 	ncfg_document_free(document);
+	document = compiles("interface wan0 {\n\tconfig = \"dhcp\"\n\tnat = \"ipv4\"\n}\n",
+	    "NAT of IPv4 alone compiles, and renders back");
+	check(document && document->interface_count == 1u && document->interfaces[0].nat.value &&
+	        document->interfaces[0].nat_family &&
+	        strcmp(document->interfaces[0].nat_family, "ipv4") == 0,
+	    "  as NAT, with its family beside it");
+	ncfg_document_free(document);
+	refuses("interface wan0 {\n\tnat = \"ipv6\"\n}\n", "true, false or", "any other word is refused");
+	refuses("interface wan0 {\n\tnat = \"ipv4\"\n\tnat_address = \"2001:db8::5\"\n}\n",
+	    "translates IPv4 alone", "  and so is an IPv6 address to translate to beside it");
 	refuses("interface wan0 {\n\tnat = false\n\tnat_address = \"203.0.113.9\"\n}\n",
 	    "remove one", "an address to translate to beside `nat = false` is refused");
 	refuses("interface wan0 {\n\tnat_address = \"203.0.113.0/24\"\n}\n",

@@ -875,10 +875,11 @@ static int valid_uplink(const char *entry, char *err, size_t err_size)
 	char    name[NCFG_NFT_IFNAME_MAX];
 	uint8_t address[16];
 	size_t  address_length;
+	int     ipv4_only;
 
 	if (entry && strchr(entry, ' ')) {
-		if (!ncfg_nft_uplink_split(entry, name, address, &address_length) ||
-		    address_length == 0) {
+		if (!ncfg_nft_uplink_split(entry, name, address, &address_length, &ipv4_only) ||
+		    (address_length == 0 && !ipv4_only)) {
 			ncfg_error_set(err, err_size,
 			    "`%s` is not an interface and the address it translates to", entry);
 			return 0;
@@ -962,15 +963,16 @@ static void put_expression(ncfg_buf_t *list, const char *name, const ncfg_buf_t 
  * comparison passes, masquerade.
  */
 int ncfg_nft_uplink_split(const char *entry, char name[NCFG_NFT_IFNAME_MAX],
-    uint8_t address[16], size_t *address_length)
+    uint8_t address[16], size_t *address_length, int *ipv4_only)
 {
 	const char *space;
 	size_t      name_length;
 
-	if (!entry || !name || !address || !address_length) {
+	if (!entry || !name || !address || !address_length || !ipv4_only) {
 		return 0;
 	}
 	*address_length = 0;
+	*ipv4_only = 0;
 	space = strchr(entry, ' ');
 	name_length = space ? (size_t)(space - entry) : strlen(entry);
 	if (name_length == 0 || name_length >= NCFG_NFT_IFNAME_MAX) {
@@ -979,6 +981,10 @@ int ncfg_nft_uplink_split(const char *entry, char name[NCFG_NFT_IFNAME_MAX],
 	memcpy(name, entry, name_length);
 	name[name_length] = '\0';
 	if (!space) {
+		return 1;
+	}
+	if (strcmp(space + 1, "ipv4") == 0) {
+		*ipv4_only = 1;
 		return 1;
 	}
 	if (inet_pton(AF_INET, space + 1, address) == 1) {
@@ -992,7 +998,8 @@ int ncfg_nft_uplink_split(const char *entry, char name[NCFG_NFT_IFNAME_MAX],
 	return 0;
 }
 
-/* `oifname "X" masquerade`, or `oifname "X" snat ip to A` where the entry
+/* `oifname "X" masquerade`, with `meta nfproto ipv4` before it where the entry is
+ * for IPv4 alone (10.1071), or `oifname "X" snat ip to A` where it
  * names an address (10.1007), as nft writes it: the address loaded into
  * register 1 and `nat snat` with that register as its lowest address. */
 static void masquerade_rule(ncfg_buf_t *rule, const char *entry)
@@ -1005,8 +1012,9 @@ static void masquerade_rule(ncfg_buf_t *rule, const char *entry)
 	char       uplink[NCFG_NFT_IFNAME_MAX];
 	uint8_t    address[16];
 	size_t     address_length = 0;
+	int        ipv4_only = 0;
 
-	if (!ncfg_nft_uplink_split(entry, uplink, address, &address_length)) {
+	if (!ncfg_nft_uplink_split(entry, uplink, address, &address_length, &ipv4_only)) {
 		/* `valid_uplink` refused it first; an empty rule the kernel refuses
 		 * rather than a guess. */
 		uplink[0] = '\0';
@@ -1041,6 +1049,27 @@ static void masquerade_rule(ncfg_buf_t *rule, const char *entry)
 	ncfg_buf_init(&empty, 0);
 
 	ncfg_buf_init(&expressions, 0);
+	if (ipv4_only) {
+		const uint8_t ipv4 = NFPROTO_IPV4;
+		ncfg_buf_t    family;
+		ncfg_buf_t    is;
+		ncfg_buf_t    one;
+
+		ncfg_buf_init(&family, 0);
+		put_be32(&family, NFTA_META_KEY, NFT_META_NFPROTO);
+		put_be32(&family, NFTA_META_DREG, NFT_REG_1);
+		ncfg_buf_init(&one, 0);
+		ncfg_wire_attr_put(&one, NFTA_DATA_VALUE, &ipv4, sizeof(ipv4));
+		ncfg_buf_init(&is, 0);
+		put_be32(&is, NFTA_CMP_SREG, NFT_REG_1);
+		put_be32(&is, NFTA_CMP_OP, NFT_CMP_EQ);
+		ncfg_wire_attr_put_nested(&is, NFTA_CMP_DATA, &one);
+		put_expression(&expressions, "meta", &family);
+		put_expression(&expressions, "cmp", &is);
+		ncfg_buf_free(&one);
+		ncfg_buf_free(&is);
+		ncfg_buf_free(&family);
+	}
 	put_expression(&expressions, "meta", &meta);
 	put_expression(&expressions, "cmp", &cmp);
 	if (address_length != 0) {
@@ -4770,6 +4799,9 @@ typedef struct {
 	uint8_t  address[16];
 	size_t   address_length;
 	int      translates;
+	/* `meta nfproto` is in the register, and then: it was compared with IPv4. */
+	int      family_loaded;
+	int      ipv4_only;
 	int      unknown;
 } masquerade_t;
 
@@ -4779,9 +4811,17 @@ static int read_meta(const ncfg_wire_attrs_t *data, masquerade_t *seen)
 	uint32_t key = 0;
 
 	if (ncfg_wire_attrs_find(data, NFTA_META_KEY, &attr, NULL, 0) != NCFG_WIRE_OK ||
-	    !attr_be32(&attr, &key, NULL, 0) || key != NFT_META_OIFNAME) {
+	    !attr_be32(&attr, &key, NULL, 0)) {
 		return 1;
 	}
+	if (key == NFT_META_NFPROTO) {
+		seen->family_loaded = 1;
+		return 1;
+	}
+	if (key != NFT_META_OIFNAME) {
+		return 1;
+	}
+	seen->family_loaded = 0;
 	seen->reads_oifname = 1;
 	if (ncfg_wire_attrs_find(data, NFTA_META_DREG, &attr, NULL, 0) == NCFG_WIRE_OK) {
 		return attr_be32(&attr, &seen->loaded_into, NULL, 0);
@@ -4795,6 +4835,21 @@ static int read_cmp(const ncfg_wire_attrs_t *data, masquerade_t *seen)
 	ncfg_wire_attr_t attr;
 	uint32_t op = 0;
 
+	if (seen->family_loaded) {
+		seen->family_loaded = 0;
+		if (ncfg_wire_attrs_find(data, NFTA_CMP_OP, &attr, NULL, 0) == NCFG_WIRE_OK &&
+		    attr_be32(&attr, &op, NULL, 0) && op == NFT_CMP_EQ &&
+		    ncfg_wire_attrs_find(data, NFTA_CMP_DATA, &attr, NULL, 0) == NCFG_WIRE_OK) {
+			ncfg_wire_attrs_start(&value, attr.value, attr.length);
+			if (ncfg_wire_attrs_find(&value, NFTA_DATA_VALUE, &attr, NULL, 0) == NCFG_WIRE_OK &&
+			    attr.length == 1u && ((const uint8_t *)attr.value)[0] == NFPROTO_IPV4) {
+				seen->ipv4_only = 1;
+				return 1;
+			}
+		}
+		seen->unknown = 1; /* another family's, which netcfgd does not write */
+		return 1;
+	}
 	/*
 	 * **The operator is checked, and the Rust does not check it.** A rule
 	 * comparing the interface name for *inequality* masquerades everything
@@ -5018,6 +5073,14 @@ int ncfg_nft_rule_uplink(const void *payload, size_t length, char *out, size_t o
 			return 0;
 		}
 		snprintf(out, out_size, "%s %s", seen.name, text);
+		return 1;
+	}
+	if (seen.ipv4_only) {
+		if (strlen(seen.name) + sizeof(" ipv4") > out_size) {
+			ncfg_error_set(err, err_size, "an uplink does not fit %zu bytes", out_size);
+			return 0;
+		}
+		snprintf(out, out_size, "%s ipv4", seen.name);
 		return 1;
 	}
 	memcpy(out, seen.name, strlen(seen.name) + 1u);

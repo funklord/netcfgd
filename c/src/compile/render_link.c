@@ -558,7 +558,14 @@ static void render_interface_keys(const ncfg_interface_t *interface, ncfg_buf_t 
 	if (interface->clamp_mss) {
 		ncfg_buf_add_text(body, "\tclamp_mss = true\n");
 	}
-	if (interface->nat.has) {
+	if (interface->nat_family && (strcmp(interface->nat_family, "ipv4") != 0 ||
+	        !interface->nat.has || !interface->nat.value ||
+	        (interface->nat_address && strchr(interface->nat_address, ':')))) {
+		ncfg_render_refuse(missing, "interface", interface->name,
+		    "a `nat_family` that is not IPv4's, beside a `nat` that is on");
+	} else if (interface->nat_family) {
+		ncfg_buf_add_text(body, "\tnat = \"ipv4\"\n");
+	} else if (interface->nat.has) {
 		ncfg_buf_addf(body, "\tnat = %s\n", interface->nat.value ? "true" : "false");
 	}
 	if (interface->nat_address) {

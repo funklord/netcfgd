@@ -286,9 +286,40 @@ void ncfg_plan_privacy(ncfg_builder_t *builder)
  * says nothing about -- and it could never turn it off again without guessing
  * which of those it had been responsible for.
  */
+
+/* What the kernel does not keep apart (10.1072): IPv6 is passed on between all the
+ * interfaces or none, so one the document does not let forward is let, unless a
+ * firewall says what may pass. */
+static void warn_one_switch(ncfg_builder_t *builder)
+{
+	const ncfg_document_t *desired = builder->desired;
+	const char            *first = NULL;
+	const char            *other = NULL;
+	size_t                 i;
+
+	for (i = 0; i < desired->interface_count; i++) {
+		const ncfg_interface_t *interface = &desired->interfaces[i];
+
+		if (interface->forwarding.has && interface->forwarding.value) {
+			first = first ? first : interface->name;
+		} else if (interface->enabled && strcmp(interface->name, "lo") != 0) {
+			other = other ? other : interface->name;
+		}
+	}
+	if (first && other && !(desired->firewall &&
+	        desired->firewall->forward.policy == NCFG_FIREWALL_POLICY_DROP)) {
+		ncfg_plan_warnf(builder->plan, other, "`forwarding` on %s lets IPv6 pass through %s as "
+		    "well: before Linux 6.17 the kernel has one switch for all interfaces, unlike IPv4's. "
+		    "Where that matters, a `firewall` whose `forward` has `policy = \"drop\"` says what may "
+		    "pass", first, other);
+	}
+}
+
 void ncfg_plan_forwarding(ncfg_builder_t *builder)
 {
 	size_t i;
+
+	warn_one_switch(builder);
 
 	for (i = 0; i < builder->desired->interface_count; i++) {
 		const ncfg_interface_t     *interface = &builder->desired->interfaces[i];

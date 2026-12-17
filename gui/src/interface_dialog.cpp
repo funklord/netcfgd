@@ -368,6 +368,14 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	nat = new QCheckBox(QStringLiteral("NAT -- share this uplink with other interfaces"), this);
 	nat->setObjectName(QStringLiteral("iface_nat"));
 	form->addRow(QString(), nat);
+	nat_ipv4_only = new QCheckBox(tr("only IPv4 -- computers behind this one have IPv6 addresses "
+	    "of their own"), this);
+	nat_ipv4_only->setObjectName(QStringLiteral("iface_nat_ipv4_only"));
+	nat_ipv4_only->setToolTip(tr("Where the provider gives a prefix for the network behind this "
+	    "machine, IPv6 needs no translation, and translated it would hide those addresses."));
+	nat_ipv4_only->setEnabled(false);
+	connect(nat, &QCheckBox::toggled, nat_ipv4_only, &QWidget::setEnabled);
+	form->addRow(QString(), nat_ipv4_only);
 	/* 10.1007: the address the NAT translates to, where the uplink has more
 	 * than one or a fixed one; empty for whatever the interface holds. */
 	nat_address = new QLineEdit(this);
@@ -765,6 +773,7 @@ void ncfg_interface_dialog::load_existing()
 	enabled->setChecked(existing.enabled);
 	forwarding->setChecked(existing.forwarding);
 	nat->setChecked(existing.nat);
+	nat_ipv4_only->setChecked(existing.nat_ipv4_only);
 	nat_address->setText(existing.nat_address);
 	clamp_mss->setChecked(existing.clamp_mss);
 	dhcp_server->setChecked(existing.dhcp_server);
@@ -1102,7 +1111,8 @@ QString ncfg_interface_dialog::block_text() const
 		body << QStringLiteral("\tforwarding = true");
 	}
 	if (nat->isChecked()) {
-		body << QStringLiteral("\tnat = true");
+		body << (nat_ipv4_only->isChecked() ? QStringLiteral("\tnat = \"ipv4\"")
+		                                    : QStringLiteral("\tnat = true"));
 	}
 	if (!nat_address->text().trimmed().isEmpty()) {
 		body << QStringLiteral("\tnat_address = \"%1\"").arg(nat_address->text().trimmed());

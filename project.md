@@ -7082,6 +7082,49 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1072 A router passes IPv6 on {#ipv6-forwarding}
+
+Status:  settled 2026-12-17
+Decides: ipv6-forwarding
+
+**`forwarding = true` routed no IPv6.** It set each interface's own flag, as IPv4's does,
+but until Linux 6.17 the kernel looks at `conf/all/forwarding` alone when it passes an
+IPv6 packet on: a connection through a router of ours with both its sides forwarding got no
+answer, the plan said nothing to do, and delegated prefixes and advertisements were all in
+place. Every test of those looked at what netcfgd had set up and none sent a packet
+through; OpenWrt, where one might have been noticed, switches it on by itself.
+
+- The switch goes on with the first interface that forwards and off with the last. Writing
+  it writes every interface's flag, and a host that becomes a router stops listening to its
+  own, so each is put back as it was, `default` too. One that somebody else switched on
+  leaves a flag on every interface, `lo` among them, and is never switched off.
+- Linux 6.17 has `force_forwarding` for an interface, and where that is there it is used
+  and the switch left alone.
+- **The observation asks for both**, so a machine set up by an earlier version is planned
+  right at the next apply.
+- **It is wider than what was asked for**: IPv6 then passes between all interfaces, also one
+  without `forwarding`. The plan warns of that where no firewall's `forward` drops.
+
+Found while asking when `nat` should leave IPv6 alone. Tests: `tests/live/ipv6_router.sh`,
+connections through a router; `service_test`.
+
+## 10.1071 `nat = "ipv4"`, for a router whose hosts have IPv6 addresses of their own {#nat-ipv4}
+
+Status:  settled 2026-12-17
+Decides: nat-ipv4
+
+`nat = true` translates both families, so where a provider delegates a prefix it hid the
+addresses the hosts were given. Nothing could say otherwise, and an import refused every
+masquerade of IPv4 on a machine that routes IPv6, which is the commonest home router there
+is (10.1066, 10.1064). `nat = "ipv4"` is that: `nat` in the document with `nat_family`
+beside it, `meta nfproto ipv4` in the rule, a check box under the window's. `true` keeps its
+meaning, as a network with private IPv6 addresses inside needs it and a configuration must
+not change under anybody. The imports write it where IPv4 alone was translated and IPv6 is
+routed.
+
+Tests: `tests/live/ipv6_router.sh` (whom the far end saw, both ways), `lower_test`, the
+import tests, `gui/tests/interface_load`.
+
 ## 10.1070 A router's own nftables.conf comes over whole, translation and all {#nftables-nat-import}
 
 Status:  settled 2026-12-17
@@ -7207,8 +7250,8 @@ window offers it straight after *Keep it*. The answer carries the drop-in's `nam
   the switch is a host nobody reaches. A rule is read by a list of the words it may
   have, so a match nobody here knows keeps its chain. Docker's own masquerade
   (`! -o docker0`) does, and a jump to a program's chain is left where it is.
-- **A masquerade of IPv4 alone stays where the machine routes IPv6**: `nat = true` is both
-  families', and would begin translating the other.
+- **A masquerade of IPv4 alone is `nat = "ipv4"`** where the machine routes IPv6 (10.1071);
+  until that was there it kept its chain.
 - `-s` beside a masquerade is dropped where it is a private network, which nothing
   outside could have answered untranslated; a public one keeps the chain.
 
@@ -7272,8 +7315,7 @@ and says so.
   say the same are one. firewalld goes to a zone's chain by the interface, once more for
   each a packet may have come from and once for what is in no zone; the plainest way to a
   rule at an interface is what it is there. Each rule stands or falls alone, as nothing is
-  taken away: one by a mark, one for IPv6, or a masquerade where this machine routes IPv6
-  (`nat` is both families') is named. Until this is done the import says not to stop
+  taken away: one by a mark or one for IPv6 is named. Until this is done the import says not to stop
   firewalld yet.
 - **Its reverse path check for IPv6 is said in a note**, `spoofed = true` being that here.
 

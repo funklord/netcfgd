@@ -1230,6 +1230,16 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 					return;
 				}
 				count++;
+			} else if (interface->nat_family) {
+				/* `NAME ipv4`, likewise. */
+				wanted[count] = ncfg_plan_internf(builder->plan, "%s %s", interface->name,
+				    interface->nat_family);
+				if (!wanted[count]) {
+					free(wanted);
+					builder->plan->failed = 1;
+					return;
+				}
+				count++;
 			} else {
 				wanted[count++] = interface->name;
 			}

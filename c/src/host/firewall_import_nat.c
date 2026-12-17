@@ -31,6 +31,7 @@
 typedef struct {
 	char       name[32];
 	int        nat;
+	int        ipv4_only; /* of `nat`, where IPv6 is routed as it is */
 	int        clamp;
 	char       address[64];
 	ncfg_buf_t forwards;
@@ -249,13 +250,14 @@ static int masquerade(nat_t *nat, const words_t *words, int six, int other_famil
 		    "it masquerades from" : "it both masquerades and names an address");
 		return 0;
 	}
-	/* `nat = true` is both families'. */
-	if (six ? !other_family_has_it : nat->six_routed && !other_family_has_it) {
-		(void)snprintf(nat->why, sizeof(nat->why), "`nat = true` translates IPv4 and IPv6 alike, this "
-		    "only %s, and this machine routes %s", six ? "IPv6" : "IPv4", six ? "both" : "IPv6 too");
+	/* `nat = true` is both families', and `nat = "ipv4"` one's (10.1071). */
+	if (six && !other_family_has_it) {
+		(void)snprintf(nat->why, sizeof(nat->why), "netcfgd translates IPv4 alone or both, and this is "
+		    "IPv6 alone");
 		return 0;
 	}
 	where->nat = 1;
+	where->ipv4_only = !other_family_has_it && nat->six_routed;
 	return 1;
 }
 
@@ -465,7 +467,7 @@ static int read_all(nat_t *nat, const import_t *import, const int *going, int *t
 static void write_place(const place_t *where, ncfg_buf_t *text)
 {
 	if (where->nat) {
-		ncfg_buf_addf(text, "\tnat = true\n");
+		ncfg_buf_addf(text, where->ipv4_only ? "\tnat = \"ipv4\"\n" : "\tnat = true\n");
 	}
 	if (where->address[0]) {
 		ncfg_buf_addf(text, "\tnat_address = \"%s\"\n", where->address);

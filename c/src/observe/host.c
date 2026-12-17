@@ -213,6 +213,17 @@ ncfg_optbool_t ncfg_observe_forwarding(const char *proc_root, const char *name)
 	    !family_forwards(proc_root, "ipv6", name, &six)) {
 		return no_bool();
 	}
+	/* **An interface's own IPv6 flag passes nothing on** (10.1072): the machine's
+	 * does, or since Linux 6.17 one by another name. */
+	if (six) {
+		char forced[HOST_VALUE_MAX];
+		int  whole = 0;
+
+		if (family_forwards(proc_root, "ipv6", "all", &whole) && !whole) {
+			six = read_joined(forced, sizeof(forced), "%s/sys/net/ipv6/conf/%s/force_forwarding",
+			    proc_root, name) && strcmp(forced, "0") != 0;
+		}
+	}
 	return some_bool(four && six);
 }
 

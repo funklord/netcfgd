@@ -450,6 +450,15 @@
 #	port_forward "web" { protocol = "tcp"; port = 443; to = "192.168.1.10" }
 #}
 
+# IPV4 ALONE (10.1071). `nat = true` translates both families. Where the provider
+# gives a prefix for the network behind this machine, its hosts have IPv6 addresses
+# of their own, and `nat = "ipv4"` lets those go out as they are.
+
+#interface wan0 {
+#	config = ["dhcp", "dhcp6"]
+#	nat    = "ipv4"
+#}
+
 # SOURCE NAT TO AN ADDRESS (10.1007). `nat = true` masquerades: traffic leaving
 # the uplink takes whatever address the interface holds. `nat_address` names
 # the one it takes instead -- a fixed address, or one of several the uplink

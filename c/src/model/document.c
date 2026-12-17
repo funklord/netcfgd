@@ -2219,6 +2219,8 @@ static const ncfg_field_t interface_fields[] = {
 	{ .name = "nat", .kind = NCFG_F_OPT_BOOL, .offset = offsetof(ncfg_interface_t, nat) },
 	{ .name = "nat_address", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_interface_t, nat_address) },
+	{ .name = "nat_family", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_interface_t, nat_family) },
 	/* Absent when false (0334). */
 	{ .name = "clamp_mss", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
 	    .offset = offsetof(ncfg_interface_t, clamp_mss) },

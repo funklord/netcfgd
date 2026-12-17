@@ -1923,6 +1923,7 @@ bool ncfg_connection::interface_config(const QString &interface, ncfg_interface_
 	out->ipv6_token = from_c(found.ipv6_token);
 	out->zone = from_c(found.zone);
 	out->nat_address = from_c(found.nat_address);
+	out->nat_ipv4_only = from_c(found.nat_family) == QLatin1String("ipv4");
 	out->guard = from_c(found.guard);
 	out->advertise = found.advertise != 0;
 	out->advertise_backend = from_c(found.advertise_backend);

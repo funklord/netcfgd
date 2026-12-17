@@ -385,8 +385,8 @@ static void what_iptables_translates(void)
 {
 	translations("a masquerade is `nat`", NAT_TABLE(MASQUERADE), NULL, 0, "\tnat = true\n", NULL,
 	    NULL);
-	translations("  but IPv4's alone where IPv6 is routed stays, `nat` being both's",
-	    NAT_TABLE(MASQUERADE), NULL, 1, NULL, "nat = true", "routes IPv6 too");
+	translations("  and IPv4's alone where IPv6 is routed as it is", NAT_TABLE(MASQUERADE), NULL, 1,
+	    "\tnat = \"ipv4\"\n", NULL, NULL);
 	translations("  and goes where both masquerade", NAT_TABLE(MASQUERADE), NAT_TABLE(MASQUERADE), 1,
 	    "\tnat = true\n", NULL, NULL);
 	translations("IPv6's alone stays", NULL, NAT_TABLE(MASQUERADE), 1, NULL, "nat = true",
@@ -613,9 +613,10 @@ static void firewalld_s_translations(void)
 	if (then) {
 		ncfg_firewall_import_free(&import);
 	}
-	check(ncfg_firewall_import_table_translations(ruleset, "", "inet/firewalld", 0, desired, &observed, 1, &import, err,
-	    sizeof(err)) && import.text && !strstr(import.text, "nat = true") && import.left_count == 4u,
-	    "  a masquerade of IPv4 alone is named where IPv6 is routed, `nat` being both's");
+	check(ncfg_firewall_import_table_translations(ruleset, "", "inet/firewalld", 0, desired,
+	    &observed, 1, &import, err, sizeof(err)) && import.text &&
+	    strstr(import.text, "nat = \"ipv4\"") && import.left_count == 3u,
+	    "  a masquerade of IPv4 alone is that where IPv6 is routed");
 	ncfg_firewall_import_free(&import);
 	ncfg_document_free(then);
 	ncfg_document_free(desired);

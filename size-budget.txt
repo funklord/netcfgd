@@ -1150,4 +1150,10 @@ netcfgd
 # rest since 3,882,264, +112,528, is fuzznet eb50d230 and 3020f3fa -- visits and the machines
 # visited before -- with visitors, the SIM PIN and the version's log switch, unmeasured as
 # they went.
-total 4027272
+#
+# 2026-12-17, 4,148,408, measured as it went this time: to 4,127,000 by the iptables and
+# nftables firewall import, the last standing configuration and the firewall first at boot
+# (10.1055-10.1066); firewalld's rules +4,168 and its translation +4,544 (10.1064); a router's
+# own nftables.conf +4,424 (10.1070); `nat = "ipv4"` and IPv6 passed on +8,272 (10.1071,
+# 10.1072).
+total 4148408

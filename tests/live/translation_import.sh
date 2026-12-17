@@ -174,7 +174,7 @@ until_true '"$ncfg" firewall import | grep -q "^translation"' 100
 shown=$("$ncfg" firewall import 2>&1) || true
 printf '%s\n' "$shown" > "$work/shown"
 check "asked again, it shows what iptables translates" \
-	"$(grep -cE '^	(nat = true|clamp_mss = true|port_forward "(the-web-server-8080|tcp-2222|tcp-6000-6003)" \{)$' "$work/shown")" "5"
+	"$(grep -cE '^	(nat = "ipv4"|clamp_mss = true|port_forward "(the-web-server-8080|tcp-2222|tcp-6000-6003)" \{)$' "$work/shown")" "5"
 check "  and nothing it could not say" "$(grep -c 'stays with iptables' "$work/shown" || true)" "0"
 
 before=$(iptables-nft-save -t nat | grep '^-A')
@@ -209,7 +209,7 @@ iptables-nft -t nat -I POSTROUTING -d 10.0.0.0/8 -o wan0 -j ACCEPT
 until_true '"$ncfg" firewall import | grep -q "nothing like .ACCEPT"' 100
 shown=$("$ncfg" firewall import 2>&1) || true
 check "a chain with an exception stays whole, and the rule is named" \
-	"$(printf '%s\n' "$shown" | grep -c 'POSTROUTING chain stays with iptables.*-d 10.0.0.0/8') $(printf '%s\n' "$shown" | grep -c 'nat = true' || true)" "1 0"
+	"$(printf '%s\n' "$shown" | grep -c 'POSTROUTING chain stays with iptables.*-d 10.0.0.0/8') $(printf '%s\n' "$shown" | grep -c 'nat = ' || true)" "1 0"
 check "  the other chain goes" "$(printf '%s\n' "$shown" | grep -c 'port_forward "')" "3"
 iptables-nft -t nat -D POSTROUTING -d 10.0.0.0/8 -o wan0 -j ACCEPT
 

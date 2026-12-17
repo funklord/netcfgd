@@ -1818,6 +1818,9 @@ typedef struct ncfg_interface {
 	 * holds -- a fixed address, or one of several. Canonical, as the kernel
 	 * prints it; NULL for a masquerade. Implies `nat`. */
 	char                  *nat_address;
+	/* `nat = "ipv4"` (10.1071): `nat` with IPv6 left as it is, for a machine whose
+	 * hosts have addresses of their own there. "ipv4", or NULL for both. */
+	char                  *nat_family;
 	/* `clamp_mss = true` (0334): a forwarded TCP connection's SYN, either way
 	 * across this interface, has its MSS lowered to what the route's MTU
 	 * carries -- what keeps a site whose path drops ICMP from hanging behind

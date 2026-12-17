@@ -2012,6 +2012,8 @@ typedef struct {
 	char *zone;
 	/* The address NAT translates to, "" for a masquerade (10.1007). */
 	char *nat_address;
+	/* "ipv4" where IPv6 is left untranslated (10.1071), or NULL. */
+	char *nat_family;
 	/* Router advertisements (0009): `advertise` set where the block is
 	 * there; `advertise_prefixes` space-joined as the language writes them,
 	 * `@pd:wan0/1`; the backend `auto`, `radvd`, `uradvd` or `odhcpd`; the lifetime

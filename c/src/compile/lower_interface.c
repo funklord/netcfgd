@@ -1317,7 +1317,28 @@ static void lower_interface_key(ncfg_lower_ctx_t *ctx, ncfg_interface_t *interfa
 		return;
 	}
 	if (strcmp(key, "nat") == 0) {
+		/* A word where it is for one family: a router given IPv6 addresses for its
+		 * hosts translates IPv4 alone (10.1071). */
+		if (assignment->value && assignment->value->kind == NCFG_AST_STRING) {
+			char *text = ncfg_as_string(ctx, assignment->value);
+
+			if (text && strcmp(text, "ipv4") != 0) {
+				ncfg_diag(ctx, assignment->span, "`nat` is true, false or \"ipv4\", which leaves "
+				    "IPv6 untranslated; not \"%s\"", text);
+				free(text);
+				return;
+			}
+			if (text) {
+				free(interface->nat_family);
+				interface->nat_family = text;
+				interface->nat.has = 1;
+				interface->nat.value = 1;
+			}
+			return;
+		}
 		if (ncfg_as_bool(ctx, assignment->value, &flag)) {
+			free(interface->nat_family);
+			interface->nat_family = NULL;
 			interface->nat.has = 1;
 			interface->nat.value = flag;
 		}
@@ -1529,6 +1550,11 @@ int ncfg_lower_interface(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *block
 	 * (10.1007): beside an unwritten `nat` it implies one, and beside
 	 * `nat = false` it contradicts it. */
 	if (interface.nat_address) {
+		if (interface.nat_family && strchr(interface.nat_address, ':')) {
+			ctx->source = block->source;
+			ncfg_diag(ctx, block->block->span, "interface `%s` translates IPv4 alone and names an "
+			    "IPv6 `nat_address`", interface.name);
+		}
 		if (interface.nat.has && !interface.nat.value) {
 			ctx->source = block->source;
 			ncfg_diag(ctx, block->block->span,

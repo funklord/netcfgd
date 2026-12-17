@@ -448,6 +448,49 @@ static char *value_at(const char *tail)
 	return testdir_read(path, NULL);
 }
 
+static void six_is(const char *iface, const char *leaf, const char *value)
+{
+	char path[1024];
+
+	(void)snprintf(path, sizeof(path), "%s/sys/net/ipv6/conf/%s", proc_root, iface);
+	make_tree(path);
+	(void)snprintf(path, sizeof(path), "%s/sys/net/ipv6/conf/%s/%s", proc_root, iface, leaf);
+	(void)testdir_write(path, value, strlen(value));
+}
+
+/* IPv6 is passed on by a switch beside the interface's flag (10.1072). What the
+ * kernel does of the first is tests/live/ipv6_router.sh's; the second is of a
+ * kernel newer than any here. */
+static void ipv6_is_passed_on_by_more_than_the_interface(void)
+{
+	char  message[NCFG_ERROR_MAX] = "";
+	char *held;
+
+	six_is("eth0", "forwarding", "1");
+	six_is("all", "forwarding", "0");
+	check(ncfg_observe_forwarding(proc_root, "eth0").has &&
+	    !ncfg_observe_forwarding(proc_root, "eth0").value,
+	    "an interface's IPv6 flag with the machine's off is not forwarding");
+	(void)ncfg_service_set_forwarding(proc_root, "eth0", 1, message, sizeof(message));
+	held = value_at("sys/net/ipv6/conf/all/forwarding");
+	check(held && strcmp(held, "1") == 0 && ncfg_observe_forwarding(proc_root, "eth0").value,
+	    "  set, the machine's goes on with it");
+	free(held);
+	(void)ncfg_service_set_forwarding(proc_root, "eth0", 0, message, sizeof(message));
+	held = value_at("sys/net/ipv6/conf/all/forwarding");
+	check(held && strcmp(held, "0") == 0, "  and off with the last that forwards");
+	free(held);
+	six_is("eth0", "force_forwarding", "0");
+	(void)ncfg_service_set_forwarding(proc_root, "eth0", 1, message, sizeof(message));
+	held = value_at("sys/net/ipv6/conf/eth0/force_forwarding");
+	check(held && strcmp(held, "1") == 0 && ncfg_observe_forwarding(proc_root, "eth0").value,
+	    "a kernel with a flag an interface is let through by gets that");
+	free(held);
+	held = value_at("sys/net/ipv6/conf/all/forwarding");
+	check(held && strcmp(held, "0") == 0, "  and its machine's switch is left alone");
+	free(held);
+}
+
 static void the_sysctls_are_written_where_the_observation_looks(void)
 {
 	char  message[NCFG_ERROR_MAX];
@@ -1805,6 +1848,7 @@ int main(void)
 	the_machines_paths_are_one_place();
 
 	the_sysctls_are_written_where_the_observation_looks();
+	ipv6_is_passed_on_by_more_than_the_interface();
 	nothing_falls_back_to_the_machine();
 	a_missing_ipv6_stack_is_a_warning_and_a_missing_ipv4_is_not();
 
