@@ -102,6 +102,13 @@ check "the NAS lets in what it did" "$(ports 10.0.0.11)" "$nas_today"
 check "the backup box lets in what it did" "$(ports 10.0.0.15)" "$backup_today"
 
 # ---- Cut off by the change, by one and by all.
+# A link an operator of the estate came in by keeps its address since 10.1042, once
+# the daemon has written down who did, within 30 s: so a cut went through or not by
+# how fast this ran. Switched off, as what is looked at here is the undo.
+for box in nas backup; do
+	check "the operator's link to $box is not kept for them" \
+		"$(said "$(put $box 50-in-use 'global {\n\tin_use {\n\t\testate = false\n\t}\n}\n')" '^rc 0')" 1
+done
 old=$(file nas interface-eth0)
 bad='interface eth0 {\n\tconfig = \"10.77.0.1/16\"\n}\n'
 out=$(put nas interface-eth0 "$bad")
@@ -176,27 +183,35 @@ configure() { # ROW-Y ADDRESS
 	click '^netcfgd: nas' 100 "$1" --repeat 2 --delay 80
 	check "  the dialog says which machine's" "$(waits 20 titled "$dialog")" yes
 	sleep 2
-	# The dialog as it lays out since the window's choosers (2026-12-13): the
-	# row under the address list at 146, wider, Save at the right.
-	click "$dialog" 245 26
-	click "$dialog" 896 146
-	click "$dialog" 252 146
-	click "$dialog" 229 212
-	click "$dialog" 458 146
+	# The dialog as it lays out since the compact window (10.1067): the row
+	# under the address list at 133, Save at the right.
+	click "$dialog" 245 17
+	click "$dialog" 875 133
+	click "$dialog" 238 133
+	point "type --delay 60 'a fixed'"
+	point "key Return"
+	sleep 1
+	click "$dialog" 443 133
 	point "type '$2'"
-	click "$dialog" 810 146
+	click "$dialog" 790 133
 	shot "dialog-$1"
-	click "$dialog" 1005 576
+	click "$dialog" 976 584
 }
-configure 232 172.16.4.4/24
+configure 190 172.16.4.4/24
 check "an address given to the NAS in the window" "$(waits 20 has nas eth1 172.16.4.4/24)" yes
 sleep 65
 check "  stands when the minute is over" "$(address nas eth1)" "172.16.4.4/24 "
 shot after
-configure 202 10.77.0.1/16
+configure 172 10.77.0.1/16
 check "one that cuts the NAS off" "$(waits 20 has nas eth0 10.77.0.1/16)" yes
 check "  is waited for in a window that stays alive" "$(waits 20 titled 'Waiting for the other host')" yes
 shot waiting
 check "  and is taken back" "$(waits 90 has nas eth0 10.0.0.11/16)" yes
 shot undone
+# What the NAS itself says of it, where something here was not as it should be.
+if [ "$failed" != 0 ]; then
+	on nas 'ip -4 addr show eth0; cat /etc/netcfgd/conf.d/interface-eth0.conf; ncfg plan; ncfg status
+		pgrep -a dhcpcd; tail -80 /var/log/netcfgd.log' > "$v/nas-failed.log" 2>&1
+	echo "home: from one: the NAS's own account is in $v/nas-failed.log"
+fi
 exit "$failed"
