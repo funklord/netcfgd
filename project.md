@@ -7082,6 +7082,41 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1070 A router's own nftables.conf comes over whole, translation and all {#nftables-nat-import}
+
+Status:  settled 2026-12-17
+Decides: nftables-nat-import
+
+The holder, 2026-12-17: "why don't we have address translation and port forwards?" Both
+are in the language (`nat`, `port_forward`) and iptables' came over (10.1066); firewalld's
+did not, and neither did those people write for nft themselves, in one of two ways:
+
+- **One table that filters and translates**, the commonest for a router. `replaces` takes
+  a table out whole, so it was refused with advice to split it. Its translation is
+  netcfgd's first now, beside the table (a connection is translated once, by the first
+  rule to match it, so saying it twice is harmless), and then its firewall comes over and
+  takes the table out. A rule that cannot be said here keeps the whole table, and is
+  named, since taking it would lose that.
+- **A `table ip nat` apart**, which follows the firewall and is taken out by its own
+  `replaces`.
+
+A forward for each port of a set, named by its comment; a chain gone to by the interface;
+`snat to` as `nat_address`. Each step has its confirm window, and a file deleted puts its
+table back.
+
+Three faults under it, mended here:
+
+- **`nat_conflicts` had the table without its family**, where two of its three readers
+  looked for `ip nat`: such a table in `replaces` was never seen to be in force, and an
+  iptables that only translates was not read at all.
+- **iptables-nft prints a table it disowns**, with chains and no rules, so a hand-written
+  `ip nat` was iptables' and quiet. Its comment says so, and the section is left out.
+- **The plan's warning said a second table translates traffic twice.** It does not: the
+  first rule of either to match decides, which is what it says now.
+
+Tests: `tests/live/nftables_nat_import.sh`, a router between two namespaces asked with
+packets at every step of both ways; `firewall_import_test`, `current_test`.
+
 ## 10.1069 A name typed in the window is the name that is saved {#typed-is-typed}
 
 Status:  settled 2026-12-17
@@ -7181,8 +7216,8 @@ Two warnings were wrong after a switch that was right: an empty `nat` table, whi
 iptables leaves behind, was said to translate too; and a forward that a rule let in by
 port, interface or network was said to be dropped, since only its address was looked for.
 
-*Not done:* an `nft`-native table that translates, firewalld's among them (10.1064), which
-can now be written as blocks and waits for a reader; IPv6 port forwards.
+An `nft`-native table that translates is 10.1070's, and firewalld's 10.1064's. *Not done:*
+IPv6 port forwards.
 
 Tests: `tests/live/translation_import.sh`, a router between two namespaces asked with
 packets before, after, after undoing itself, after a boot script, and after the file is

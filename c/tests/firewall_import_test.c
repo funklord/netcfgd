@@ -429,9 +429,14 @@ static void which_nftables_table_is_taken(void)
 	ncfg_document_t       *document;
 
 	check(ncfg_firewall_import_nftables(NFT(TABLE("inet", "fw") "," BASE("inet", "fw", "filter",
+	    "input") "," BASE("inet", "fw", "route", "output")), "", 0, &import, err, sizeof(err)) &&
+	    !import.text && noted(&import, "`output` does something other than filter"),
+	    "a table that also marks is not taken, since it would go whole");
+	ncfg_firewall_import_free(&import);
+	check(ncfg_firewall_import_nftables(NFT(TABLE("inet", "fw") "," BASE("inet", "fw", "filter",
 	    "input") "," BASE("inet", "fw", "nat", "postrouting")), "", 0, &import, err, sizeof(err)) &&
-	    !import.text && noted(&import, "`postrouting` does something other than filter"),
-	    "a table that also translates is not taken, since it would go whole");
+	    import.text && strcmp(import.translates, "inet/fw") == 0,
+	    "one that also translates is, and said to, as that has to be taken over first");
 	ncfg_firewall_import_free(&import);
 	check(ncfg_firewall_import_nftables(NFT(TABLE("inet", "docker-bridges") "," BASE("inet",
 	    "docker-bridges", "filter", "forward")), "", 0, &import, err, sizeof(err)) && !import.text &&
@@ -550,6 +555,7 @@ static void firewalld_s_table(void)
 static void firewalld_s_translations(void)
 {
 	static const char ruleset[] = NFT(
+	    FWD_BASE("nat_POSTROUTING", "nat", "postrouting") FWD_BASE("nat_PREROUTING", "nat", "prerouting")
 	    RULE_AT("1", "nat_POSTROUTING", GO("nat_POST_Z"))
 	    RULE_AT("2", "nat_POST_Z", ON("lan0") OUT("wan0") GO("nat_POST_ext"))
 	    RULE_AT("3", "nat_POST_Z", OUT("wan0") GO("nat_POST_ext"))
@@ -582,7 +588,7 @@ static void firewalld_s_translations(void)
 	int                    places = 0;
 
 	memset(&observed, 0, sizeof(observed));
-	if (!desired || !ncfg_firewall_import_firewalld_translations(ruleset, "", desired, &observed, 0,
+	if (!desired || !ncfg_firewall_import_table_translations(ruleset, "", "inet/firewalld", 0, desired, &observed, 0,
 	        &import, err, sizeof(err))) {
 		check(0, "what firewalld translates is read");
 		ncfg_document_free(desired);
@@ -601,13 +607,13 @@ static void firewalld_s_translations(void)
 	check(import.left_count == 3u && marks == 1 && places == 1,
 	    "  one for IPv6, one by a mark and one at no interface of ours are each named");
 	ncfg_firewall_import_free(&import);
-	check(then && ncfg_firewall_import_firewalld_translations(ruleset, "", then, &observed, 0, &import,
+	check(then && ncfg_firewall_import_table_translations(ruleset, "", "inet/firewalld", 0, then, &observed, 0, &import,
 	    err, sizeof(err)) && !import.text && import.left_count == 3u,
 	    "  and what netcfgd has is not offered again");
 	if (then) {
 		ncfg_firewall_import_free(&import);
 	}
-	check(ncfg_firewall_import_firewalld_translations(ruleset, "", desired, &observed, 1, &import, err,
+	check(ncfg_firewall_import_table_translations(ruleset, "", "inet/firewalld", 0, desired, &observed, 1, &import, err,
 	    sizeof(err)) && import.text && !strstr(import.text, "nat = true") && import.left_count == 4u,
 	    "  a masquerade of IPv4 alone is named where IPv6 is routed, `nat` being both's");
 	ncfg_firewall_import_free(&import);

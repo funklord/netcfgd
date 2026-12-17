@@ -751,6 +751,7 @@ typedef struct {
 	char other[64]; /* a chain that does something else */
 	int  twice;     /* two chains at one hook */
 	int  owned;     /* by a program still running, and the kernel lets no other change it */
+	int  nat;       /* a base chain that translates */
 } table_t;
 
 /* Programs that write one table, translation and all, from settings of their
@@ -848,7 +849,9 @@ static size_t shapes(const ncfg_json_doc_t *doc, uint32_t objects, table_t *tabl
 		} else if (has_member(doc, node, "hook")) {
 			const char *word = hook_word(member(doc, node, "hook", a, sizeof(a)));
 
-			if (!word || strcmp(member(doc, node, "type", b, sizeof(b)), "filter") != 0) {
+			if (strcmp(member(doc, node, "type", b, sizeof(b)), "nat") == 0) {
+				table->nat = 1;
+			} else if (!word || strcmp(b, "filter") != 0) {
 				(void)member(doc, node, "name", table->other, sizeof(table->other));
 			} else {
 				int *times = &seen[(size_t)(table - tables) % 64u][word[0] == 'I' ? 0
@@ -1099,6 +1102,9 @@ static int read_table(import_t *import, const ruleset_t *from, save_t *save)
 					continue;
 				}
 				if (has_member(doc, node, "hook")) {
+					if (strcmp(member(doc, node, "type", text, sizeof(text)), "nat") == 0) {
+						continue; /* 10.1070 reads those */
+					}
 					word = hook_word(member(doc, node, "hook", text, sizeof(text)));
 				}
 				if (!ncfg_import_chain_add(save, word ? "filter" : name[0] ? "filter" : "", word ? word
@@ -1124,8 +1130,12 @@ static int read_table(import_t *import, const ruleset_t *from, save_t *save)
 					    strcmp(member(doc, owner, "name", text, sizeof(text)), name) == 0 &&
 					    strcmp(member(doc, owner, "table", text, sizeof(text)), from->table) == 0 &&
 					    strcmp(member(doc, owner, "family", text, sizeof(text)), from->family) == 0) {
-						word = hook_word(member(doc, owner, "hook", text, sizeof(text)));
+						word = strcmp(member(doc, owner, "type", text, sizeof(text)), "nat") == 0
+						    ? "" : hook_word(member(doc, owner, "hook", text, sizeof(text)));
 					}
+				}
+				if (word && !word[0]) {
+					continue;
 				}
 				for (each = 0; each < save->count; each++) {
 					if (strcmp(save->chains[each].name, word ? word : name) == 0) {
@@ -1183,12 +1193,15 @@ static void one_value(const ncfg_json_doc_t *doc, uint32_t node, ncfg_import_ite
 /* What one rule adds to the way that led to it: its matches, and what it does.
  * The chain it goes on to in `jump`. */
 static void item_rule(const ncfg_json_doc_t *doc, uint32_t rule, ncfg_import_item_t *item, char *jump,
-    size_t jump_size)
+    size_t jump_size, size_t pick, size_t *picks)
 {
 	const uint32_t expr = ncfg_json_member(doc, rule, "expr");
 	uint32_t       at;
 
 	jump[0] = '\0';
+	if (has_member(doc, rule, "comment")) {
+		(void)member(doc, rule, "comment", item->comment, sizeof(item->comment));
+	}
 	for (at = 0; at < ncfg_json_count(doc, expr); at++) {
 		const uint32_t node = ncfg_json_at(doc, expr, at);
 		const uint32_t match = ncfg_json_member(doc, node, "match");
@@ -1198,11 +1211,20 @@ static void item_rule(const ncfg_json_doc_t *doc, uint32_t rule, ncfg_import_ite
 
 		if (match != NCFG_JSON_NONE) {
 			const uint32_t left = ncfg_json_member(doc, match, "left");
-			const uint32_t right = ncfg_json_member(doc, match, "right");
+			const uint32_t whole = ncfg_json_member(doc, match, "right");
+			const uint32_t set = ncfg_json_member(doc, whole, "set");
+			const uint32_t right = set != NCFG_JSON_NONE && *picks <= 1u && ncfg_json_count(doc, set)
+			    ? ncfg_json_at(doc, set, (uint32_t)pick) : whole;
 			const int      is = strcmp(member(doc, match, "op", a, sizeof(a)), "==") == 0;
 
+			/* `tcp dport { 80, 443 }` is a forward for each. */
+			if (right != whole) {
+				*picks = ncfg_json_count(doc, set);
+			}
 			if ((inner = ncfg_json_member(doc, left, "meta")) != NCFG_JSON_NONE) {
 				(void)member(doc, inner, "key", a, sizeof(a));
+				(void)snprintf(a, sizeof(a), "%s", strcmp(a, "iif") == 0 ? "iifname" : strcmp(a, "oif") == 0
+				    ? "oifname" : member(doc, inner, "key", b, sizeof(b)));
 				if (strcmp(a, "oifname") == 0 && !is &&
 				    strcmp(text_of(doc, right, b, sizeof(b)), "lo") == 0) {
 					continue; /* netcfgd translates at one interface, and it is not that */
@@ -1230,8 +1252,18 @@ static void item_rule(const ncfg_json_doc_t *doc, uint32_t rule, ncfg_import_ite
 			} else {
 				cannot(item, "one of its matches");
 			}
-		} else if (has_member(doc, node, "masquerade")) {
+		} else if ((inner = ncfg_json_member(doc, node, "masquerade")) != NCFG_JSON_NONE) {
 			(void)snprintf(item->target, sizeof(item->target), "MASQUERADE");
+			if (has_member(doc, inner, "port") || has_member(doc, inner, "flags")) {
+				cannot(item, "the ports it masquerades from");
+			}
+		} else if ((inner = ncfg_json_member(doc, node, "snat")) != NCFG_JSON_NONE) {
+			(void)snprintf(item->target, sizeof(item->target), "SNAT");
+			item->six = item->six || strcmp(member(doc, inner, "family", a, sizeof(a)), "ip6") == 0;
+			(void)member(doc, inner, "addr", item->to, sizeof(item->to));
+			if (has_member(doc, inner, "port") || has_member(doc, inner, "flags")) {
+				cannot(item, "the ports it translates to");
+			}
 		} else if ((inner = ncfg_json_member(doc, node, "dnat")) != NCFG_JSON_NONE) {
 			(void)snprintf(item->target, sizeof(item->target), "DNAT");
 			item->six = item->six || strcmp(member(doc, inner, "family", a, sizeof(a)), "ip6") == 0;
@@ -1265,7 +1297,7 @@ static size_t asked(const ncfg_import_item_t *item)
  */
 static int item_add(translations_t *all, const ncfg_import_item_t *item)
 {
-	const int   leaves = strcmp(item->target, "MASQUERADE") == 0;
+	const int   leaves = strcmp(item->target, "MASQUERADE") == 0 || strcmp(item->target, "SNAT") == 0;
 	const char *where = leaves ? item->out : item->in;
 	size_t      at;
 
@@ -1273,7 +1305,7 @@ static int item_add(translations_t *all, const ncfg_import_item_t *item)
 		ncfg_import_item_t *had = &all->items[at];
 		const char         *was = leaves ? had->out : had->in;
 
-		if (had->handle != item->handle || (where[0] && was[0] && strcmp(was, where) != 0)) {
+		if (had->handle != item->handle || strcmp(had->port, item->port) != 0 || (where[0] && was[0] && strcmp(was, where) != 0)) {
 			continue;
 		}
 		if (where[0] && (!was[0] || asked(item) < asked(had))) {
@@ -1305,9 +1337,11 @@ static int item_walk(translations_t *all, const char *chain, const ncfg_import_i
 
 	for (at = 0; depth < 8 && at < count; at++) {
 		const uint32_t     rule = ncfg_json_member(doc, ncfg_json_at(doc, all->from->objects, at), "rule");
-		ncfg_import_item_t item = *came;
+		ncfg_import_item_t item;
 		char               jump[64];
 		char               text[64];
+		size_t             pick;
+		size_t             picks = 1u;
 
 		if (rule == NCFG_JSON_NONE ||
 		    strcmp(member(doc, rule, "table", text, sizeof(text)), all->from->table) != 0 ||
@@ -1315,41 +1349,86 @@ static int item_walk(translations_t *all, const char *chain, const ncfg_import_i
 		    strcmp(member(doc, rule, "chain", text, sizeof(text)), chain) != 0) {
 			continue;
 		}
-		item_rule(doc, rule, &item, jump, sizeof(jump));
-		if (depth == 1 && item.source[0] && jump[0] && !all->zone[0]) {
-			(void)snprintf(all->zone, sizeof(all->zone), "%s", item.source);
-		}
-		if (jump[0]) {
-			if (!item_walk(all, jump, &item, depth + 1)) {
-				return 0;
+		for (pick = 0; pick < picks && pick < ELEMENTS_MAX; pick++) {
+			size_t sets = 0;
+
+			item = *came;
+			item_rule(doc, rule, &item, jump, sizeof(jump), pick, &sets);
+			picks = sets ? sets : 1u;
+			if (depth == 1 && item.source[0] && jump[0] && !all->zone[0]) {
+				(void)snprintf(all->zone, sizeof(all->zone), "%s", item.source);
 			}
-		} else if (item.target[0]) {
-			item.handle = (long long)ncfg_json_int(doc, ncfg_json_member(doc, rule, "handle"), 0);
-			if (!item_add(all, &item)) {
-				return 0;
+			if (jump[0]) {
+				if (!item_walk(all, jump, &item, depth + 1)) {
+					return 0;
+				}
+			} else if (item.target[0]) {
+				item.handle = (long long)ncfg_json_int(doc, ncfg_json_member(doc, rule, "handle"), 0);
+				if (!item_add(all, &item)) {
+					return 0;
+				}
 			}
 		}
 	}
 	return 1;
 }
 
-int ncfg_firewall_import_firewalld_translations(const char *json, const char *listing,
-    const ncfg_document_t *desired, const ncfg_observed_t *observed, int six_routed,
-    ncfg_firewall_import_t *out, char *err, size_t err_size)
+/* The translating base chains of the table, each walked by what it is hooked to.
+ * One at `output` translates this machine's own, which nothing here does. */
+static int walk_bases(translations_t *all)
 {
-	ncfg_json_doc_t   *doc;
-	ncfg_import_item_t none;
-	translations_t     all;
-	import_t           import;
-	ruleset_t          from;
-	size_t             at;
-	int                ok;
+	const ncfg_json_doc_t *doc = all->from->doc;
+	const uint32_t         count = ncfg_json_count(doc, all->from->objects);
+	ncfg_import_item_t     came;
+	uint32_t               at;
+
+	for (at = 0; at < count; at++) {
+		const uint32_t chain = ncfg_json_member(doc, ncfg_json_at(doc, all->from->objects, at), "chain");
+		char           text[64];
+		char           name[64];
+
+		if (chain == NCFG_JSON_NONE ||
+		    strcmp(member(doc, chain, "table", text, sizeof(text)), all->from->table) != 0 ||
+		    strcmp(member(doc, chain, "family", text, sizeof(text)), all->from->family) != 0 ||
+		    strcmp(member(doc, chain, "type", text, sizeof(text)), "nat") != 0) {
+			continue;
+		}
+		memset(&came, 0, sizeof(came));
+		came.six = strcmp(all->from->family, "ip6") == 0;
+		(void)member(doc, chain, "hook", text, sizeof(text));
+		if (strcmp(text, "prerouting") != 0 && strcmp(text, "postrouting") != 0) {
+			cannot(&came, text);
+		}
+		if (!item_walk(all, member(doc, chain, "name", name, sizeof(name)), &came, 0)) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+int ncfg_firewall_import_table_translations(const char *json, const char *listing,
+    const char *table, int take_out, const ncfg_document_t *desired, const ncfg_observed_t *observed,
+    int six_routed, ncfg_firewall_import_t *out, char *err, size_t err_size)
+{
+	const int         firewalld = strcmp(table, "inet/firewalld") == 0;
+	const char       *slash = strchr(table, '/');
+	ncfg_json_doc_t  *doc;
+	translations_t    all;
+	import_t          import;
+	ruleset_t         from;
+	char              who[112];
+	char              entry[96];
+	size_t            at;
+	int               ok;
 
 	memset(out, 0, sizeof(*out));
 	memset(&import, 0, sizeof(import));
 	memset(&all, 0, sizeof(all));
-	memset(&none, 0, sizeof(none));
 	import.out = out;
+	if (!slash) {
+		ncfg_error_set(err, err_size, "`%s` is no table", table);
+		return 0;
+	}
 	doc = ncfg_json_parse(json, strlen(json), err, err_size);
 	if (!doc) {
 		return 0;
@@ -1358,21 +1437,24 @@ int ncfg_firewall_import_firewalld_translations(const char *json, const char *li
 	from.doc = doc;
 	from.objects = ncfg_json_member(doc, ncfg_json_root(doc), "nftables");
 	from.listing = listing;
-	(void)snprintf(from.family, sizeof(from.family), "inet");
-	(void)snprintf(from.table, sizeof(from.table), "firewalld");
+	(void)snprintf(from.family, sizeof(from.family), "%.*s", (int)(slash - table), table);
+	(void)snprintf(from.table, sizeof(from.table), "%s", slash + 1);
+	(void)snprintf(who, sizeof(who), "the nftables table %s %s", from.family, from.table);
+	(void)snprintf(entry, sizeof(entry), "nftables:%s", table);
 	all.from = &from;
 	all.items = calloc(ITEMS_MAX, sizeof(*all.items));
-	ok = all.items && item_walk(&all, "nat_PREROUTING", &none, 0) &&
-	    item_walk(&all, "nat_POSTROUTING", &none, 0) &&
-	    ncfg_import_beside(&import, "firewalld", all.items, all.count, desired, observed, six_routed) &&
-	    !import.oom;
-	if (ok && out->text && strstr(out->text, "port_forward") && all.zone[0]) {
+	ok = all.items && walk_bases(&all) &&
+	    ncfg_import_beside(&import, firewalld ? "firewalld" : who, firewalld ? "it is stopped"
+	        : "its firewall is taken over too", take_out ? entry : NULL, all.items, all.count, desired,
+	        observed, six_routed) && !import.oom;
+	if (ok && firewalld && out->text && strstr(out->text, "port_forward") && all.zone[0]) {
 		ncfg_import_note(&import, "firewalld has a zone for what comes from %s, which its forwards at an "
 		    "interface pass by; here they do not, so see that the firewall still says about it what "
 		    "it should", all.zone);
 	}
 	if (!ok) {
-		ncfg_error_set(err, err_size, "out of memory converting what firewalld translates");
+		ncfg_error_set(err, err_size, "out of memory converting what %s translates",
+		    firewalld ? "firewalld" : who);
 		ncfg_firewall_import_free(out);
 	}
 	for (at = 0; at < all.count; at++) {
@@ -1381,6 +1463,43 @@ int ncfg_firewall_import_firewalld_translations(const char *json, const char *li
 	free(all.items);
 	ncfg_json_free(doc);
 	return ok;
+}
+
+/* A table that translates and does nothing else, as `FAMILY/NAME`: nobody's but
+ * the operator's, and not iptables'. "" for none. */
+static void only_translates(const table_t *tables, size_t count, int iptables_is_there, char *out,
+    size_t out_size)
+{
+	size_t at;
+
+	for (at = 0; at < count; at++) {
+		const table_t *table = &tables[at];
+		const int      one = strcmp(table->family, "ip") == 0 || strcmp(table->family, "ip6") == 0;
+
+		if (table->nat && table->decides && !table->filters && !table->other[0] && !table->owned &&
+		    strcmp(table->name, "netcfgd") != 0 && !ncfg_firewall_keeper(table->name) &&
+		    !written_by_a_program(table) && (one || strcmp(table->family, "inet") == 0) &&
+		    !(one && iptables_is_there && strcmp(table->name, "nat") == 0)) {
+			(void)snprintf(out, out_size, "%s/%s", table->family, table->name);
+			return;
+		}
+	}
+}
+
+int ncfg_firewall_import_nat_table(const char *json, int iptables_is_there, char *out, size_t out_size,
+    char *err, size_t err_size)
+{
+	ncfg_json_doc_t *doc = ncfg_json_parse(json, strlen(json), err, err_size);
+	table_t          tables[64];
+
+	out[0] = '\0';
+	if (!doc) {
+		return 0;
+	}
+	only_translates(tables, shapes(doc, ncfg_json_member(doc, ncfg_json_root(doc), "nftables"), tables,
+	    sizeof(tables) / sizeof(tables[0])), iptables_is_there, out, out_size);
+	ncfg_json_free(doc);
+	return 1;
 }
 
 int ncfg_firewall_import_nftables(const char *json, const char *listing, int iptables_is_there,
@@ -1461,6 +1580,9 @@ int ncfg_firewall_import_nftables(const char *json, const char *listing, int ipt
 		(void)snprintf(import.tables + strlen(import.tables),
 		    sizeof(import.tables) - strlen(import.tables), "%s\"nftables:%s/%s\"", at ? ", " : "",
 		    from.family, from.table);
+		if (chosen[at]->nat && !import.beside && !out->translates[0]) {
+			(void)snprintf(out->translates, sizeof(out->translates), "%s/%s", from.family, from.table);
+		}
 		ok = read_table(&import, &from, strcmp(from.family, "ip6") == 0 ? &import.six : &import.four);
 		if (!ok) {
 			ncfg_error_set(err, err_size, "out of memory converting the firewall");

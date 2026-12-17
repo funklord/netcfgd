@@ -1732,6 +1732,20 @@ static int stands_already(const char *text, const ncfg_firewall_t *firewall)
 	return found > 0u;
 }
 
+/* Whether iptables-nft keeps the table `*NAME`, in either family. */
+static int iptables_keeps(const ncfg_observed_t *observed, const char *name)
+{
+	size_t at;
+
+	for (at = 0; at < observed->iptables_nft_count + observed->ip6tables_nft_count; at++) {
+		if (strcmp(line_of(observed->iptables_nft, observed->iptables_nft_count,
+		        observed->ip6tables_nft, at), name) == 0) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static int routes_ipv6(void)
 {
 	FILE *file = fopen("/proc/sys/net/ipv6/conf/all/forwarding", "re");
@@ -1764,6 +1778,109 @@ int ncfg_firewall_import_translations(const char *save4, const char *save6,
 	if (!ok) {
 		ncfg_firewall_import_free(out);
 	}
+	return ok;
+}
+
+/*
+ * A table that filters and translates is taken out whole, by its firewall, so what
+ * it translates is netcfgd's first, beside it (10.1070). `out` is that firewall: it
+ * stays where `desired` has the translation, and is the translation until then. A
+ * rule of that with no equal keeps the table, as taking it would lose the rule.
+ */
+static int translated_first(const char *json, const char *listing, const ncfg_document_t *desired,
+    const ncfg_observed_t *observed, ncfg_firewall_import_t *out, char *err, size_t err_size)
+{
+	ncfg_firewall_import_t nat;
+	import_t               say;
+	size_t                 at;
+
+	if (!ncfg_firewall_import_table_translations(json, listing, out->translates, 0, desired, observed,
+	        routes_ipv6(), &nat, err, err_size)) {
+		ncfg_firewall_import_free(out);
+		return 0;
+	}
+	if (!nat.text && nat.left_count == 0u) {
+		ncfg_firewall_import_free(&nat);
+		return 1;
+	}
+	memset(&say, 0, sizeof(say));
+	say.out = &nat;
+	if (nat.left_count) {
+		for (at = 0; at < nat.left_count; at++) {
+			ncfg_import_note(&say, "the nftables table `%s` is not converted: it also translates, and is "
+			    "taken out whole, which would lose `%.160s` -- %s", out->translates, nat.left[at].line,
+			    nat.left[at].why);
+			free(nat.left[at].line);
+			free(nat.left[at].why);
+		}
+		nat.left_count = 0;
+		free(nat.text);
+		nat.text = NULL;
+		nat.name = NULL;
+	} else {
+		ncfg_import_note(&say, "the table `%s` filters as well, which follows: ask again once this is "
+		    "confirmed", out->translates);
+	}
+	ncfg_firewall_import_free(out);
+	*out = nat;
+	if (say.oom) {
+		ncfg_firewall_import_free(out);
+		ncfg_error_set(err, err_size, "out of memory converting the firewall");
+		return 0;
+	}
+	return 1;
+}
+
+/* `table ip nat` and its like: what it translates in its place, whole or not at
+ * all. Asked of nft here where the firewall did not need it. */
+static int own_nat_table(const char *json, const ncfg_document_t *desired,
+    const ncfg_observed_t *observed, ncfg_firewall_import_t *out, char *err, size_t err_size)
+{
+	ncfg_firewall_import_t nat;
+	import_t               say;
+	char                  *fetched = NULL;
+	char                  *listing = NULL;
+	char                   table[96];
+	char                   ignored[NCFG_ERROR_MAX];
+	size_t                 at;
+	int                    ok;
+
+	/* `replaces` is the firewall's, so it comes after that. A machine with no nft(8)
+	 * has no such table that anybody wrote. */
+	if (!desired || !desired->firewall || observed->nat_conflict_count == 0u) {
+		return 1;
+	}
+	if (!json && !ncfg_rules_ruleset(1, &fetched, ignored, sizeof(ignored))) {
+		return 1;
+	}
+	ok = ncfg_firewall_import_nat_table(json ? json : fetched, iptables_keeps(observed, "*nat"), table,
+	    sizeof(table), err, err_size);
+	if (ok && table[0] && ncfg_rules_ruleset(0, &listing, ignored, sizeof(ignored))) {
+		ok = ncfg_firewall_import_table_translations(json ? json : fetched, listing, table, 1, desired,
+		    observed, routes_ipv6(), &nat, err, err_size);
+		if (ok) {
+			memset(&say, 0, sizeof(say));
+			say.out = out;
+			for (at = 0; at < nat.left_count; at++) {
+				ncfg_import_note(&say, "the nftables table `%s` stays and translates as before: `%.160s` -- "
+				    "%s", table, nat.left[at].line, nat.left[at].why);
+			}
+			if (nat.left_count == 0u && nat.text) {
+				out->text = nat.text;
+				out->name = nat.name;
+				out->rules = nat.rules;
+				nat.text = NULL;
+			}
+			ncfg_firewall_import_free(&nat);
+			if (say.oom) {
+				ncfg_firewall_import_free(out);
+				ncfg_error_set(err, err_size, "out of memory converting the firewall");
+				ok = 0;
+			}
+		}
+	}
+	free(fetched);
+	free(listing);
 	return ok;
 }
 
@@ -1811,7 +1928,7 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 	if (written_in_nft) {
 		ok = ncfg_rules_ruleset(1, &json, err, err_size) &&
 		    ncfg_rules_ruleset(0, &listing, err, err_size) &&
-		    ncfg_firewall_import_nftables(json, listing, observed->iptables_nft_count > 0u, out, err,
+		    ncfg_firewall_import_nftables(json, listing, iptables_keeps(observed, "*filter"), out, err,
 		        err_size);
 		/* netcfgd has that firewall already, and the program it came from runs on:
 		 * what is left is what that translates, and then to stop it. */
@@ -1819,11 +1936,11 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 		    stands_already(out->text, desired ? desired->firewall : NULL)) {
 			stays = out->beside;
 			ncfg_firewall_import_free(out);
-			ok = ncfg_firewall_import_firewalld_translations(json, listing, desired, observed,
-			    routes_ipv6(), out, err, err_size);
+			ok = ncfg_firewall_import_table_translations(json, listing, "inet/firewalld", 0, desired,
+			    observed, routes_ipv6(), out, err, err_size);
+		} else if (ok && out->translates[0]) {
+			ok = translated_first(json, listing, desired, observed, out, err, err_size);
 		}
-		free(json);
-		free(listing);
 	} else {
 		ok = ncfg_firewall_import_iptables(four, six, out, err, err_size);
 		/* The firewall is done, so what is left is what iptables translates. */
@@ -1834,6 +1951,12 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 			    err, err_size);
 		}
 	}
+	/* And where that is nothing, a table of nft's own that only translates. */
+	if (ok && !legacy && !out->text && out->left_count == 0u && !stays) {
+		ok = own_nat_table(json, desired, observed, out, err, err_size);
+	}
+	free(json);
+	free(listing);
 	free(four);
 	free(six);
 	if (!ok) {

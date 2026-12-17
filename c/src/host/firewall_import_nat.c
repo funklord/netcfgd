@@ -480,7 +480,8 @@ static void write_place(const place_t *where, ncfg_buf_t *text)
  * offered for as long as the program it came from runs. */
 static int has_already(const ncfg_document_t *desired, const ncfg_import_item_t *item)
 {
-	const int  masquerades_there = strcmp(item->target, "MASQUERADE") == 0;
+	const int  masquerades_there = strcmp(item->target, "MASQUERADE") == 0 ||
+	    strcmp(item->target, "SNAT") == 0;
 	const long port = strtol(item->port, NULL, 10);
 	size_t     at;
 	size_t     each;
@@ -492,7 +493,9 @@ static int has_already(const ncfg_document_t *desired, const ncfg_import_item_t 
 			continue;
 		}
 		if (masquerades_there) {
-			return (one->nat.has && one->nat.value) || one->nat_address != NULL;
+			return strcmp(item->target, "SNAT") == 0
+			    ? one->nat_address && strcmp(one->nat_address, item->to) == 0
+			    : one->nat.has && one->nat.value;
 		}
 		for (each = 0; each < one->port_forward_count; each++) {
 			const ncfg_port_forward_t *forwarded = &one->port_forwards[each];
@@ -506,8 +509,9 @@ static int has_already(const ncfg_document_t *desired, const ncfg_import_item_t 
 	return 0;
 }
 
-int ncfg_import_beside(import_t *import, const char *who, const ncfg_import_item_t *items,
-    size_t count, const ncfg_document_t *desired, const ncfg_observed_t *observed, int six_routed)
+int ncfg_import_beside(import_t *import, const char *who, const char *until, const char *replaces,
+    const ncfg_import_item_t *items, size_t count, const ncfg_document_t *desired,
+    const ncfg_observed_t *observed, int six_routed)
 {
 	ncfg_firewall_import_t *out = import->out;
 	nat_t     *nat = calloc(1, sizeof(*nat));
@@ -536,6 +540,7 @@ int ncfg_import_beside(import_t *import, const char *who, const ncfg_import_item
 		(void)snprintf(words.port, sizeof(words.port), "%s", item->port);
 		(void)snprintf(words.to, sizeof(words.to), "%.95s", item->to);
 		(void)snprintf(words.target, sizeof(words.target), "%s", item->target);
+		(void)snprintf(words.comment, sizeof(words.comment), "%s", item->comment);
 		nat->why[0] = '\0';
 		for (each = 0; each < count; each++) {
 			other = other || (items[each].six != item->six && strcmp(items[each].target, item->target) == 0 &&
@@ -544,7 +549,7 @@ int ncfg_import_beside(import_t *import, const char *who, const ncfg_import_item
 		if (item->said[0]) {
 			(void)snprintf(nat->why, sizeof(nat->why), "a translation here cannot say `%.90s`",
 			    item->said);
-		} else if (strcmp(item->target, "MASQUERADE") == 0) {
+		} else if (strcmp(item->target, "MASQUERADE") == 0 || strcmp(item->target, "SNAT") == 0) {
 			ok = masquerade(nat, &words, item->six, other);
 		} else {
 			ok = forward(nat, &words, item->six);
@@ -557,16 +562,28 @@ int ncfg_import_beside(import_t *import, const char *who, const ncfg_import_item
 	}
 	ncfg_buf_init(&text, 0);
 	for (at = 0; missing && at < nat->count; at++) {
-		if (!nat->places[at].nat && !nat->places[at].forwards.length) {
+		if (!nat->places[at].nat && !nat->places[at].address[0] &&
+		    !nat->places[at].forwards.length) {
 			continue;
 		}
 		if (text.length == 0u) {
-			ncfg_buf_addf(&text, "# What %s translates on this machine, imported by netcfgd. %s's own "
-			    "stands beside\n# it until it is stopped, and the two say the same.\n", who, who);
+			ncfg_buf_addf(&text, "# What %s translates on this machine, imported by netcfgd", who);
+			if (replaces) {
+				ncfg_buf_addf(&text, ". It is\n# netcfgd's from here: change it here, and delete this "
+				    "file to go back to the old way.\n");
+			} else {
+				ncfg_buf_addf(&text, ", and\n# still in force beside this until %s. The two say the "
+				    "same.\n", until);
+			}
 		} else {
 			ncfg_buf_addf(&text, "\n");
 		}
 		ncfg_buf_addf(&text, "translation \"%s\" {\n", nat->places[at].name);
+		if (replaces) {
+			ncfg_buf_addf(&text, "\t# Out of force while this stands, and put back when it goes.\n"
+			    "\treplaces = [\"%s\"]\n", replaces);
+			replaces = NULL;
+		}
 		write_place(&nat->places[at], &text);
 	}
 	if (text.length) {
@@ -574,7 +591,6 @@ int ncfg_import_beside(import_t *import, const char *who, const ncfg_import_item
 		out->text = ncfg_buf_failed(&text) ? NULL : strdup(ncfg_buf_text(&text));
 		out->name = "translation";
 		out->rules = missing;
-		out->beside = who;
 		import->oom = import->oom || !out->text;
 	}
 	places_free(nat);

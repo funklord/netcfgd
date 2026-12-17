@@ -1152,7 +1152,7 @@ static void a_ruleset_that_moved_is_read_again(void)
 		    names_are(observed->nat, observed->nat_count, "wan1"),
 		    "  and reports the second reading, not the torn first one");
 		check(observed->nat_conflict_count == 1u &&
-		    names_are(observed->nat_conflicts, observed->nat_conflict_count, "fw4"),
+		    names_are(observed->nat_conflicts, observed->nat_conflict_count, "inet fw4"),
 		    "  including the conflicting table the first reading could not see");
 	}
 	ncfg_observed_free(observed);
@@ -1192,7 +1192,7 @@ static void the_nat_the_kernel_holds(void)
 		    names_are(observed->nat, observed->nat_count, "wan0 wan1"),
 		    "the uplinks netcfgd masquerades are read back, sorted and deduplicated");
 		check(observed->nat_conflict_count == 1u &&
-		    names_are(observed->nat_conflicts, observed->nat_conflict_count, "fw4"),
+		    names_are(observed->nat_conflicts, observed->nat_conflict_count, "inet fw4"),
 		    "one conflicting table is named once however many chains it has");
 	}
 	ncfg_observed_free(observed);

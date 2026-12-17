@@ -89,6 +89,22 @@ int ncfg_plan_neighbour_is_quiet(const ncfg_observed_t *observed, const ncfg_fir
 	return 0;
 }
 
+int ncfg_plan_table_is_replaced(const ncfg_firewall_t *firewall, const char *seen)
+{
+	const size_t family = strcspn(seen, " ");
+	size_t       at;
+
+	for (at = 0; seen[family] && firewall && at < firewall->replace_count; at++) {
+		const char *entry = firewall->replaces[at];
+
+		if (strncmp(entry, "nftables:", 9u) == 0 && strncmp(entry + 9, seen, family) == 0 &&
+		    entry[9u + family] == '/' && strcmp(entry + 10u + family, seen + family + 1u) == 0) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 /* The table `nat` is iptables' where its saves say so, and then it translates a
  * source by a rule of POSTROUTING or not at all. One nobody's save has is a
  * table of nft's own by that name. */

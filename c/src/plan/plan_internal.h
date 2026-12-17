@@ -389,6 +389,8 @@ void ncfg_plan_replaces_out(ncfg_builder_t *builder);
 int ncfg_plan_neighbour_is_quiet(const ncfg_observed_t *observed, const ncfg_firewall_t *firewall,
     const char *seen);
 /* The same of iptables' own translations, seen as the table `nat`. */
+/* Whether `replaces` names the nftables table seen as `FAMILY NAME`. */
+int ncfg_plan_table_is_replaced(const ncfg_firewall_t *firewall, const char *seen);
 int ncfg_plan_iptables_nat_is_quiet(const ncfg_observed_t *observed,
     const ncfg_firewall_t *firewall);
 /* And whether one that arrived on `iface` for `host`'s `port` passes: by a rule

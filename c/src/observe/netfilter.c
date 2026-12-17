@@ -280,6 +280,15 @@ static int read_uplinks(const ncfg_observe_kernel_t *kernel, const ncfg_netlink_
 	return 1;
 }
 
+/* A table's family as `nft list` writes it, with a space. "" for one nothing here
+ * has a name for. */
+static const char *family_word(int family)
+{
+	return family == NFPROTO_IPV4 ? "ip " : family == NFPROTO_IPV6 ? "ip6 "
+	    : family == NFPROTO_INET ? "inet " : family == NFPROTO_BRIDGE ? "bridge "
+	    : family == NFPROTO_ARP ? "arp " : "";
+}
+
 static int read_conflicts(const ncfg_observe_kernel_t *kernel, const ncfg_netlink_reply_t *chains,
     ncfg_observed_t *observed, char *err, size_t err_size)
 {
@@ -294,6 +303,7 @@ static int read_conflicts(const ncfg_observe_kernel_t *kernel, const ncfg_netlin
 	for (at = 0; at < reply_of->count; at++) {
 		ncfg_nft_chain_t chain;
 		char             why[NCFG_ERROR_MAX];
+		char             named[NCFG_NFT_NAME_MAX + 16u];
 
 		why[0] = '\0';
 		if (!ncfg_nft_chain_read(reply_of->items[at].bytes, reply_of->items[at].length, &chain,
@@ -322,7 +332,10 @@ static int read_conflicts(const ncfg_observe_kernel_t *kernel, const ncfg_netlin
 			    "are not in this observation", ceiling_of(kernel));
 			break;
 		}
-		if (!observe_list_add(&found, &count, chain.table)) {
+		/* With its family, by which iptables' `ip nat` is known and `replaces`
+		 * names a table (10.1070). */
+		(void)snprintf(named, sizeof(named), "%s%s", family_word(chain.family), chain.table);
+		if (!observe_list_add(&found, &count, named)) {
 			ncfg_error_set(err, err_size,
 			    "out of memory recording a conflicting nftables table");
 			observe_names_free(found, count);
@@ -628,11 +641,7 @@ static int read_firewall(const ncfg_observe_kernel_t *kernel, const ncfg_netlink
 			/* With the family, as `nft list` names a table: iptables-nft makes
 			 * `ip filter` and `ip6 filter`, and without it the two read as
 			 * one chain listed twice (project.md 10.884's rig). */
-			const char *family = chain.family == NFPROTO_IPV4 ? "ip "
-			    : chain.family == NFPROTO_IPV6 ? "ip6 "
-			    : chain.family == NFPROTO_INET ? "inet "
-			    : chain.family == NFPROTO_BRIDGE ? "bridge "
-			    : chain.family == NFPROTO_ARP ? "arp " : "";
+			const char *family = family_word(chain.family);
 
 			if (hook) {
 				(void)snprintf(named, sizeof(named), "%s%s/%s (%s)", family, chain.table,

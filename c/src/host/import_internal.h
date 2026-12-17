@@ -129,17 +129,19 @@ typedef struct {
 	char      port[32];
 	char      to[136];
 	char      target[16];
+	char      comment[64];
 	char      said[96];
 	int       six;
 	long long handle;
 	char     *line;
 } ncfg_import_item_t;
 
-/* Those as `translation` blocks with no `replaces`, to stand beside `who`'s own
- * (10.1064). One that has no equal is left out by itself and said to be, since
- * nothing is taken away from `who`. No text where `desired` has all of them
- * already. 0 on out of memory. */
-int ncfg_import_beside(import_t *import, const char *who, const ncfg_import_item_t *items,
-    size_t count, const ncfg_document_t *desired, const ncfg_observed_t *observed, int six_routed);
+/* Those as `translation` blocks, of what `who` names. `until` says what ends it
+ * standing beside them (10.1064), and then nothing is taken out; `replaces` is the
+ * entry that does take it out. One that has no equal is left out by itself and said
+ * to be. No text where `desired` has all of them already. 0 on out of memory. */
+int ncfg_import_beside(import_t *import, const char *who, const char *until, const char *replaces,
+    const ncfg_import_item_t *items, size_t count, const ncfg_document_t *desired,
+    const ncfg_observed_t *observed, int six_routed);
 
 #endif /* NCFG_IMPORT_INTERNAL_H */

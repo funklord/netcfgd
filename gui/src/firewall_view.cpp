@@ -472,9 +472,10 @@ void ncfg_firewall_view::show_elsewhere()
 	bool offered = !settings.present && (!found.legacy4.isEmpty() || !found.legacy6.isEmpty() ||
 	    !found.neighbours.isEmpty());
 	/* Or netcfgd has the firewall and iptables still translates (10.1066), or
-	 * firewalld does beside it (10.1064), asked only of a firewall that was
-	 * taken over and not finished. */
+	 * firewalld does beside it (10.1064), or a table of nft's own (10.1070);
+	 * asked only of a firewall that was taken over. */
 	if (settings.present && (!found.neighbours.filter(QStringLiteral("inet firewalld/")).isEmpty() ||
+	        !settings.replaces.filter(QStringLiteral("nftables:")).isEmpty() ||
 	        (!settings.replaces.filter(QStringLiteral("iptables:filter/")).isEmpty() &&
 	            settings.replaces.filter(QStringLiteral("iptables:nat/")).isEmpty()))) {
 		ncfg_firewall_import_rows rest;

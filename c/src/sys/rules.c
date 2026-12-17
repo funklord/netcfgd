@@ -91,10 +91,35 @@ static int tables_loaded(ncfg_rules_holder_t holder, const char *proc, char *out
 	return out[0] != '\0';
 }
 
+/*
+ * Whether `line` opens a table that iptables-nft disowns: one by its name that
+ * somebody wrote for nft. Its save says so first -- "# Table `nat' contains
+ * incompatible base-chains, use 'nft' tool to list them." -- and then prints it with
+ * chains and no rule, which read as a firewall of iptables' that does nothing.
+ */
+static int is_disowned(const char *text, const char *line)
+{
+	char        said[96];
+	const char *at;
+
+	if (line[0] != '*') {
+		return 0;
+	}
+	(void)snprintf(said, sizeof(said), "# Table `%.40s' ", line + 1);
+	at = strstr(text, said);
+	return at && strstr(at, "incompatible") != NULL;
+}
+
 static int clean_lines(char *text, char ***lines, size_t *count)
 {
+	char  *copy = strdup(text);
 	char  *line = text;
 	size_t room = 0;
+	int    passing = 0;
+
+	if (!copy) {
+		return 0;
+	}
 
 	while (line && *line) {
 		char  *end = strchr(line, '\n');
@@ -112,24 +137,29 @@ static int clean_lines(char *text, char ***lines, size_t *count)
 				open[-1] = '\0';
 			}
 		}
-		if (line[0] != '#' && line[0] != '\0') {
+		passing = passing || is_disowned(copy, line);
+		if (line[0] != '#' && line[0] != '\0' && !passing) {
 			if (*count == room) {
 				char **grown;
 
 				room = room ? room * 2u : 64u;
 				grown = realloc(*lines, room * sizeof(*grown));
 				if (!grown) {
+					free(copy);
 					return 0;
 				}
 				*lines = grown;
 			}
 			if (!((*lines)[*count] = strdup(line))) {
+				free(copy);
 				return 0;
 			}
 			(*count)++;
 		}
+		passing = passing && strcmp(line, "COMMIT") != 0;
 		line = end ? end + 1 : NULL;
 	}
+	free(copy);
 	return 1;
 }
 

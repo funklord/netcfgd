@@ -103,9 +103,12 @@ static void warn_conflicts(ncfg_builder_t *builder, size_t wanted_count)
 		const char *table = observed->nat_conflicts[i] ? observed->nat_conflicts[i] : "";
 
 		/* iptables leaves its chain behind, empty; and what `replaces` names
-		 * goes in this very plan (10.1066). */
-		if (strcmp(table, "nat") == 0 && ncfg_plan_iptables_nat_is_quiet(observed,
-		        builder->desired->firewall)) {
+		 * goes in this very plan (10.1066, 10.1070). */
+		if ((strcmp(table, "ip nat") == 0 || strcmp(table, "ip6 nat") == 0) &&
+		    ncfg_plan_iptables_nat_is_quiet(observed, builder->desired->firewall)) {
+			continue;
+		}
+		if (ncfg_plan_table_is_replaced(builder->desired->firewall, table)) {
 			continue;
 		}
 		ncfg_buf_addf(&buf, "%s%s", buf.length ? "`, `" : "", table);
@@ -115,10 +118,10 @@ static void warn_conflicts(ncfg_builder_t *builder, size_t wanted_count)
 		return;
 	}
 	ncfg_plan_warnf(builder->plan, NULL,
-	    "nftables table(s) `%s` also translate source addresses. Traffic matching both is "
-	    "translated twice, which breaks return paths in ways that look like packet loss. "
-	    "netcfgd will not delete another table -- it cannot tell what filtering is in there "
-	    "-- so remove the duplicate rule yourself, or drop `nat` here.",
+	    "nftables table(s) `%s` also translate source addresses. A connection is translated "
+	    "once, by the first rule of either to match it, so one changed here may go on being the "
+	    "other's. netcfgd will not delete another table by itself: `ncfg firewall import` takes "
+	    "over what it can say, or remove the duplicate rule, or drop `nat` here.",
 	    ncfg_buf_text(&buf));
 	ncfg_buf_free(&buf);
 }

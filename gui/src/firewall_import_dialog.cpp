@@ -163,14 +163,21 @@ void ncfg_firewall_import_dialog::keep()
 	settled(first
 	    ? tr("Kept. The rules are changed in the firewall tab from here.")
 	    : tr("Kept. netcfgd translates addresses and forwards ports here from now on."));
-	/* What iptables translates comes after the firewall (10.1066), so it is
-	 * offered here rather than behind a button to be found again. */
-	if (first && load()) {
+	const QString done = said->text();
+	/* A firewall and what it translates are two steps, the translation the second
+	 * (10.1066), or the first where one table does both (10.1070). Whichever is
+	 * left is offered here rather than behind a button to be found again. */
+	if (load()) {
 		switch_button->show();
 		anyway->setEnabled(true);
-		said->setText(tr("Kept. This machine also translates addresses or forwards "
-		    "ports, which is shown above as it would be in netcfgd. Switch that as well, or "
-		    "close this and it goes on as it is."));
+		said->setText(name == QLatin1String(ncfg_firewall_drop_in)
+		    ? tr("Kept. The firewall these came with is shown above as it would be in netcfgd. "
+		         "Switch that as well, or close this and it goes on as it is.")
+		    : tr("Kept. This machine also translates addresses or forwards ports, which is shown "
+		         "above as it would be in netcfgd. Switch that as well, or close this and it goes "
+		         "on as it is."));
+	} else {
+		said->setText(done);
 	}
 }
 

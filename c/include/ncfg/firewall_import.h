@@ -46,6 +46,9 @@ typedef struct {
 	/* The program whose rules they are and that keeps them in force, so that
 	 * `text` takes nothing out: a constant, or NULL. */
 	const char         *beside;
+	/* The nftables table `text` takes out, as `FAMILY/NAME`, where it translates as
+	 * well: that has to be netcfgd's first (10.1070). "" where it does not. */
+	char                translates[96];
 	ncfg_import_left_t *left;
 	size_t              left_count;
 	/* Sentences for whoever decides: what stays another program's, what
@@ -84,13 +87,19 @@ int ncfg_firewall_import_translations(const char *save4, const char *save6,
     ncfg_firewall_import_t *out, char *err, size_t err_size);
 
 /*
- * What firewalld translates, from the same two texts as its firewall, as
- * `translation` blocks to stand beside its own (10.1064). No text, and nothing
- * left, where it translates nothing or `desired` has it all.
+ * What the nftables table `FAMILY/NAME` translates, from the same two texts as its
+ * firewall, as `translation` blocks: to stand beside its own (10.1064), or with
+ * `take_out` in its place. Each rule with no equal is in `left`. No text where it
+ * translates nothing or `desired` has it all.
  */
-int ncfg_firewall_import_firewalld_translations(const char *json, const char *listing,
-    const ncfg_document_t *desired, const ncfg_observed_t *observed, int six_routed,
-    ncfg_firewall_import_t *out, char *err, size_t err_size);
+int ncfg_firewall_import_table_translations(const char *json, const char *listing,
+    const char *table, int take_out, const ncfg_document_t *desired, const ncfg_observed_t *observed,
+    int six_routed, ncfg_firewall_import_t *out, char *err, size_t err_size);
+
+/* The table of nft's own that translates and does nothing else, as `FAMILY/NAME`,
+ * or "" for none. 0 where `json` is no ruleset. */
+int ncfg_firewall_import_nat_table(const char *json, int iptables_is_there, char *out, size_t out_size,
+    char *err, size_t err_size);
 
 /*
  * The same of this machine: from the observation's saves, whichever iptables
