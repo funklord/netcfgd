@@ -2883,6 +2883,17 @@ hull-takeover-openrc:
 	sed 's/^/takeover-openrc: /' tests/hull/takeover/verdict/nas; \
 	grep -q '^VERDICT ok' tests/hull/takeover/verdict/nas
 
+# rules.v4 in legacy iptables imported into netcfgd, probed from outside before
+# and after, then started cold with iptables-persistent still enabled (10.1057).
+hull-firewall-import:
+	@$(MAKE) --no-print-directory -C c
+	@$(call hull_says,netcfgd/devuan-openrc)
+	@if ! $(HULL) images 2>/dev/null | grep -q 'netcfgd/devuan-openrc'; then \
+		timeout -k 30 $(HULL_TIMEOUT) $(HULL) build -f tests/hull/takeover/openrc.conf netcfgd/devuan-openrc; \
+	fi
+	@$(call hull_verdict,tests/hull/takeover/verdict)
+	@sh tests/hull/takeover/import-run.sh $(HULL)
+
 # The holder's machines, simplified (10.966): a router, the desktop, the NAS
 # and the backup box as they run today, taken over by the package alone, back
 # again, through a configuration that loses the network, and started cold. It
@@ -3562,7 +3573,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

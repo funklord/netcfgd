@@ -52,7 +52,7 @@ matrix() { # $1 phase
 	} >> "$out"
 }
 
-for phase in A B; do
+for phase in ${*:-A B}; do
 	# B waits on phase U too, whose last step allows the daemon 150 s.
 	if ! waitfor $v/nas-$phase-ready 480; then
 		echo "router: nas never said phase $phase was ready" > $v/router-$phase
