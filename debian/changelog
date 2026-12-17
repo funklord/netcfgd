@@ -1,3 +1,13 @@
+netcfgd (0.90-001) unstable; urgency=medium
+
+  * Closing the window leaves it in the tray, however it was started; Quit in
+    the tray or the File menu ends it. Started again, the same window comes
+    up.
+  * A Geneve tunnel with a `local` address is refused, with the reason: the
+    kernel takes none, so it was never settled. Take the line out.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 22:47:45 +0100
+
 netcfgd (0.90) unstable; urgency=medium
 
   * A router passes IPv6 on: `forwarding = true` set everything up and the
