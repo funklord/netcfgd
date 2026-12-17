@@ -44,14 +44,18 @@
 #include "ncfg/firewall_import.h"
 #include "ncfg/log.h"
 #include "ncfg/secrets.h"
+#include "ncfg/visit.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 /* The longest a name that becomes a path component may be. A drop-in name, a
@@ -264,6 +268,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_PROFILE_LIST:
 	case NCFG_PROTO_REQ_CONFIG_LIST:
 	case NCFG_PROTO_REQ_FIREWALL_IMPORT:
+	case NCFG_PROTO_REQ_VISITOR_LET:
 	case NCFG_PROTO_REQ_HOOK_LIST:
 	case NCFG_PROTO_REQ_EXPLAIN:
 	case NCFG_PROTO_REQ_PROBE_LIST:
@@ -1487,6 +1492,111 @@ static int answer_config_list(ncfg_main_desk_t *desk, ncfg_buf_t *out, char *err
 	return wrote;
 }
 
+/* Longer than it takes to make a login, open the door and have netcfgd start over
+ * to serve the port (10.1061), and then it is taken to have died. */
+#define VISITOR_LET_SECONDS 90
+
+/* A name somebody is let in by: what a person types in a login, and nothing that
+ * could be another kind of principal or an option. */
+static int visitor_name_usable(const char *name)
+{
+	const char *at;
+
+	for (at = name; *at; at++) {
+		if (!isalnum((unsigned char)*at) && !(strchr("._@-", *at) && at != name)) {
+			return 0;
+		}
+	}
+	return at != name && at - name <= 64;
+}
+
+/*
+ * Somebody from outside let in, to view, for an admin who need not be root
+ * (10.1077). Begun with a name; asked without one, what came of it.
+ *
+ * **In a process of its own**: the node answers from this very loop, so a question
+ * to it from here would wait for itself, and opening the door may have this
+ * program start over for the port. `ncfg visitor hand-over` does what `let` does,
+ * and leaves what came of it in a file that is taken once, by whoever asked.
+ */
+static int answer_visitor_let(ncfg_main_desk_t *desk, const ncfg_peer_t *peer,
+    ncfg_proto_str_t which, ncfg_buf_t *out, char *err, size_t err_size)
+{
+	char                name[NAME_MAX_BYTES];
+	char                path[4096];
+	char                making[4096];
+	char                principal[NAME_MAX_BYTES + 8];
+	ncfg_visitor_told_t told;
+	struct stat         seen;
+	int                 under_way;
+	int                 fd;
+	int                 wrote;
+	char *argv[] = { (char *)(uintptr_t)"ncfg", (char *)(uintptr_t)"visitor",
+		(char *)(uintptr_t)"hand-over", principal, path, (char *)(uintptr_t)"--run-dir",
+		desk->state->paths.run, (char *)(uintptr_t)"--config-dir", desk->state->paths.config,
+		(char *)(uintptr_t)"--factory-dir", desk->state->paths.factory, NULL };
+
+	if (!peer) {
+		ncfg_error_set(err, err_size, "nobody is let in for a caller who is not known");
+		return 0;
+	}
+	if (!ncfg_visitor_told_path(desk->state->paths.run, (unsigned long)peer->uid, 0, path,
+	        sizeof(path)) ||
+	    !ncfg_visitor_told_path(desk->state->paths.run, (unsigned long)peer->uid, 1, making,
+	        sizeof(making))) {
+		ncfg_error_set(err, err_size, "the run directory's path is too long");
+		return 0;
+	}
+	under_way = stat(making, &seen) == 0 && time(NULL) - seen.st_mtime < VISITOR_LET_SECONDS;
+	if (!which.bytes) {
+		if (ncfg_visitor_told_take(path, &told)) {
+			wrote = ncfg_daemon_visitor_encode(told.why[0] ? "refused" : "let", told.name,
+			    told.password, told.code, told.note, told.why, out, err, err_size);
+			explicit_bzero(&told, sizeof(told));
+			return wrote;
+		}
+		if (under_way) {
+			return ncfg_daemon_visitor_encode("working", NULL, NULL, NULL, NULL, NULL, out, err,
+			    err_size);
+		}
+		ncfg_error_set(err, err_size, "nobody is being let in, or it ended with nothing said: "
+		    "`ncfg visitor`, as root, lists who may come");
+		return 0;
+	}
+	if (!name_of(which, "visitor's name", name, sizeof(name), err, err_size)) {
+		return 0;
+	}
+	if (!visitor_name_usable(name)) {
+		ncfg_error_set(err, err_size, "a visitor's name is up to 64 letters, digits and . _ @ -, "
+		    "with a letter or a digit first");
+		return 0;
+	}
+	if (under_way) {
+		ncfg_error_set(err, err_size, "somebody is being let in for you already: a moment");
+		return 0;
+	}
+	(void)unlink(path);
+	(void)unlink(making);
+	fd = open(making, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) {
+		ncfg_error_set(err, err_size, "could not write %s: %s", making, strerror(errno));
+		return 0;
+	}
+	(void)close(fd);
+	(void)snprintf(principal, sizeof(principal), "login:%s", name);
+	if (!desk->state->paths.factory) {
+		argv[9] = NULL;
+	}
+	ncfg_log_emitf("visit", NCFG_LOG_NOTE, "user %lu lets `%s` log in from outside, to view",
+	    (unsigned long)peer->uid, name);
+	if (!start_detached("/proc/self/exe", argv)) {
+		(void)unlink(making);
+		ncfg_error_set(err, err_size, "could not start what lets a visitor in: %s", strerror(errno));
+		return 0;
+	}
+	return ncfg_daemon_visitor_encode("asked", name, NULL, NULL, NULL, NULL, out, err, err_size);
+}
+
 /* The firewall iptables holds, in netcfgd's words (10.1057). Converted at the
  * moment it is asked for, and written nowhere: the client shows it, and what is
  * to be taken over comes back by `config_put`. */
@@ -1743,9 +1853,9 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 	 * Neither decides what is allowed, and that is a property rather than an
 	 * oversight: the request has already been through `ncfg_authz_permitted`,
 	 * which is the one place in this library that decides who may do what.
-	 * The arrival says only whether a change may have cut its asker off.
+	 * The arrival says only whether a change may have cut its asker off, and the
+	 * peer whose a password made here is.
 	 */
-	(void)peer;
 
 	if (!desk || !desk->state || !request || !out) {
 		ncfg_error_set(err, err_size, "this daemon has nothing to answer a request with");
@@ -1797,6 +1907,8 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_config_list(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_FIREWALL_IMPORT:
 		return answer_firewall_import(desk, out, err, err_size);
+	case NCFG_PROTO_REQ_VISITOR_LET:
+		return answer_visitor_let(desk, peer, request->u.name, out, err, err_size);
 	case NCFG_PROTO_REQ_HOOK_LIST:
 		return answer_hook_list(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_EXPLAIN:

@@ -672,6 +672,11 @@ int ncfg_daemon_profiles_encode(const ncfg_profile_entry_t *entries, size_t coun
 int ncfg_daemon_configs_encode(const ncfg_config_entry_t *entries, size_t count,
     ncfg_buf_t *out, char *err, size_t err_size);
 
+/* How letting a visitor in stands, as the `visitor` response: STATE is asked,
+ * working, let or refused, and an empty or NULL member is left out. */
+int ncfg_daemon_visitor_encode(const char *state, const char *name, const char *password,
+    const char *code, const char *note, const char *why, ncfg_buf_t *out, char *err, size_t err_size);
+
 /* The firewall in netcfgd's words, as the `firewall_import` response: the
  * rules left out first among `remarks`, each with its `line`, then the notes,
  * which have none. */

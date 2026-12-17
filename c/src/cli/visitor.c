@@ -11,6 +11,7 @@
  *   ncfg visitor forbid NAME         and no longer
  *   ncfg visitor code [new]          what a visitor finds this machine by
  *   ncfg visitor address [WHERE]     where people outside find it, "HOST PORT"
+ *   ncfg visitor hand-over ...       the daemon's own, for its `visitor_let`
  *
  *   ncfg visit                       where this user was let in before
  *   ncfg visit CODE|MACHINE [NAME]   log in there, for as long as this runs
@@ -32,6 +33,7 @@
 
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,57 +48,79 @@ static const char *short_name(const char *principal)
 	return strncmp(principal, "login:", 6) == 0 ? principal + 6 : principal;
 }
 
+/* What opening the way for a visitor came to. */
+typedef struct {
+	int  read;   /* the configuration compiled, without which none of this is known */
+	int  here;   /* how far netcfgd let a visitor go before */
+	int  raised; /* 1 far enough now, 2 the block is the operator's own, 0 not, with `why` */
+	int  served; /* the port they come in by */
+	int  passes; /* netcfgd's own firewall lets them */
+	char why[NCFG_ERROR_MAX];
+} doorway_t;
+
 /* What netcfgd itself allows, where that is less than was just given, raised to
  * it. And its own firewall, where that shuts the port they come to: a code that
  * leads nowhere looks the same as a machine that is off. Nothing where the
  * configuration does not compile, which its own verbs say. */
 static void open_the_door(const ncfg_cli_options_t *options, const char *run_dir,
-    ncfg_visitors_t given)
+    ncfg_visitors_t given, doorway_t *way)
 {
 	char             socket[NCFG_CLI_TEXT_MAX];
-	char             why[NCFG_ERROR_MAX] = "";
-	ncfg_document_t *document = ncfg_cli_compile_to_read(options, why, sizeof(why));
-	int              here = (int)NCFG_VISITORS_NONE;
-	int              raised = 1;
+	ncfg_document_t *document;
 	int              waited;
 	char             value[16];
 	char             fresh[256];
 
+	memset(way, 0, sizeof(*way));
+	way->here = (int)NCFG_VISITORS_NONE;
+	way->raised = 1;
+	document = ncfg_cli_compile_to_read(options, way->why, sizeof(way->why));
 	if (!document) {
 		return;
 	}
+	way->read = 1;
 	if (document->globals.remote.visitors.has) {
-		here = (int)document->globals.remote.visitors.value;
+		way->here = (int)document->globals.remote.visitors.value;
 	}
-	if (here < (int)given) {
+	if (way->here < (int)given) {
 		(void)snprintf(value, sizeof(value), "\"%s\"", tier_words[given]);
 		(void)snprintf(fresh, sizeof(fresh), "# `ncfg visitor let`: how far somebody from outside "
 		    "this machine's estate may go.\n# Remove this file to keep everybody out.\nglobal {\n"
 		    "\tremote {\n\t\tvisitors = \"%s\"\n\t}\n}\n", tier_words[given]);
-		raised = ncfg_cli_socket_path(run_dir, socket, sizeof(socket))
-		    ? ncfg_cli_remote_set(socket, "visitors", value, "visitors", fresh, why, sizeof(why)) : 0;
+		way->raised = ncfg_cli_socket_path(run_dir, socket, sizeof(socket))
+		    ? ncfg_cli_remote_set(socket, "visitors", value, "visitors", fresh, way->why,
+		          sizeof(way->why)) : 0;
 	}
-	if (raised != 1) {
+	/* netcfgd starts over to open its port (10.1061), a few seconds off. */
+	for (waited = 0; way->raised == 1 && waited < 60 && !ncfg_cli_port_is_served(); waited++) {
+		(void)poll(NULL, 0, 250);
+	}
+	way->served = ncfg_cli_port_is_served();
+	way->passes = ncfg_plan_lets_the_estate_in(document);
+	ncfg_document_free(document);
+}
+
+static void say_doorway(const doorway_t *way, ncfg_visitors_t given)
+{
+	if (!way->read) {
+		return;
+	}
+	if (way->raised != 1) {
 		ncfg_out_writef("\nnetcfgd here lets a visitor go as far as `%s`%s, and that was not raised: "
 		                "%s. To let them\nuse what you gave, set this in the `remote` block, as root:\n\n"
 		                "global {\n\tremote {\n\t\tvisitors = \"%s\"\n\t}\n}\n",
-		    tier_words[here], here == 0 ? ", so nobody can use it yet" : "",
-		    raised == 2 ? "that block is in netcfgd.conf, which is yours to edit" : why,
+		    tier_words[way->here], way->here == 0 ? ", so nobody can use it yet" : "",
+		    way->raised == 2 ? "that block is in netcfgd.conf, which is yours to edit" : way->why,
 		    tier_words[given]);
 	}
-	/* netcfgd starts over to open its port (10.1061), a few seconds off. */
-	for (waited = 0; raised == 1 && waited < 60 && !ncfg_cli_port_is_served(); waited++) {
-		(void)poll(NULL, 0, 250);
-	}
-	if (raised == 1 && !ncfg_cli_port_is_served()) {
+	if (way->raised == 1 && !way->served) {
 		ncfg_out_writef("\nUDP %u, which they come in by, is not served yet: netcfgd's log says "
 		                "why\n", NCFG_FUZZNET_PORT);
 	}
-	if (!ncfg_plan_lets_the_estate_in(document)) {
+	if (!way->passes) {
 		ncfg_out_writef("\nnetcfgd's firewall here drops what they come in by. Add to its `input`:\n\n"
 		                "accept \"visitors\" { protocol = \"udp\"; port = [%u] }\n", NCFG_FUZZNET_PORT);
 	}
-	ncfg_document_free(document);
 }
 
 static void say_door(const ncfg_visit_door_t *door)
@@ -173,6 +197,7 @@ static int visitor_let(const ncfg_cli_options_t *options, const char *run_dir, c
 	char               principal[NCFG_LOGIN_PRINCIPAL_MAX + 1u];
 	ncfg_visitor_let_t told;
 	ncfg_visit_door_t  door;
+	doorway_t          way;
 	size_t             tier = NCFG_VISITORS_VIEW;
 	int                let;
 	int                drawn;
@@ -221,9 +246,98 @@ static int visitor_let(const ncfg_cli_options_t *options, const char *run_dir, c
 		                                               : "set by somebody who only manages logins",
 		    short_name(principal));
 	}
-	open_the_door(options, run_dir, (ncfg_visitors_t)tier);
+	open_the_door(options, run_dir, (ncfg_visitors_t)tier, &way);
+	say_doorway(&way, (ncfg_visitors_t)tier);
 	ncfg_cli_note_firewall(run_dir);
 	return 1;
+}
+
+/* One more sentence of what is still to be done. */
+static void add_note(ncfg_visitor_told_t *told, const char *format, ...)
+{
+	size_t  length = strlen(told->note);
+	va_list arguments;
+
+	va_start(arguments, format);
+	(void)vsnprintf(told->note + length, sizeof(told->note) - length, format, arguments);
+	va_end(arguments);
+}
+
+/*
+ * `ncfg visitor hand-over PRINCIPAL PATH`: what `let` does, to view, for the daemon,
+ * which was asked by an admin who need not be root (10.1077). What came of it goes to
+ * PATH. **Somebody who may do more than view is not touched**: `let` sets what they
+ * have, so it would take root's grant from them.
+ */
+static int hand_over(const ncfg_cli_options_t *options, const char *run_dir, const char *socket,
+    const char *principal, const char *path, char *err, size_t err_size)
+{
+	ncfg_visitor_told_t told;
+	ncfg_visitor_let_t  let;
+	ncfg_visit_door_t   door;
+	doorway_t           way;
+	ncfg_visitor_t     *rows = calloc(NCFG_VISIT_MAX, sizeof(*rows));
+	size_t              count = 0;
+	size_t              at;
+	int                 open = 0;
+	int                 ok;
+
+	memset(&told, 0, sizeof(told));
+	memset(&let, 0, sizeof(let));
+	(void)snprintf(told.name, sizeof(told.name), "%s", short_name(principal));
+	if (!rows) {
+		ncfg_error_set(err, err_size, "out of memory");
+	}
+	ok = rows && ncfg_visitor_list(socket, rows, NCFG_VISIT_MAX, &count, &open, err, err_size);
+	for (at = 0; ok && at < count; at++) {
+		if (strcmp(rows[at].principal, principal) == 0 && rows[at].tier > NCFG_VISITORS_VIEW) {
+			ncfg_error_set(err, err_size, "%s may log in already and do more than view, which "
+			    "only root changes: `ncfg visitor let`", short_name(principal));
+			ok = 0;
+		}
+	}
+	free(rows);
+	ok = ok && ncfg_visitor_let(socket, principal, NCFG_VISITORS_VIEW, &let, err, err_size);
+	/* Made, it is theirs whatever came after. */
+	(void)snprintf(told.password, sizeof(told.password), "%s", let.password);
+	ok = ok && ncfg_cli_have_address(socket, err, err_size) &&
+	    ncfg_visit_door(socket, 0, &door, err, err_size);
+	if (ok) {
+		(void)snprintf(told.code, sizeof(told.code), "%s", door.code);
+		if (!let.password[0]) {
+			add_note(&told, "They have a login here already, and its password is the one they use. ");
+		}
+		if (let.standing != NCFG_VISIT_PASSWORD_GOOD) {
+			add_note(&told, "That password lets nobody in from outside, being %s. ",
+			    let.standing == NCFG_VISIT_PASSWORD_SHORT ? "under 15 characters"
+			                                              : "set by somebody who only manages logins");
+		}
+		if (door.inside) {
+			add_note(&told, "The code says %s, which only this machine's own network reaches: for "
+			                "somebody outside, the router has to pass a UDP port on to port %u here, "
+			                "and root says which with `ncfg visitor address`. ", door.where,
+			    NCFG_FUZZNET_PORT);
+		}
+		open_the_door(options, run_dir, NCFG_VISITORS_VIEW, &way);
+		if (way.read && way.raised != 1) {
+			add_note(&told, "netcfgd lets no visitor in yet: %s. ",
+			    way.raised == 2 ? "its `remote` block is in netcfgd.conf, and wants "
+			                      "`visitors = \"view\"`" : way.why);
+		} else if (way.read && !way.served) {
+			add_note(&told, "UDP %u, which they come in by, is not served yet. ", NCFG_FUZZNET_PORT);
+		}
+		if (way.read && !way.passes) {
+			add_note(&told, "netcfgd's firewall drops what they come in by: its `input` wants "
+			                "`accept \"visitors\" { protocol = \"udp\"; port = [%u] }`. ",
+			    NCFG_FUZZNET_PORT);
+		}
+	} else {
+		(void)snprintf(told.why, sizeof(told.why), "%s", err);
+	}
+	ok = ncfg_visitor_told_write(path, &told) && ok;
+	explicit_bzero(&told, sizeof(told));
+	explicit_bzero(&let, sizeof(let));
+	return ok;
 }
 
 int ncfg_cli_visitor(const ncfg_cli_options_t *options, const char **positional, size_t count,
@@ -242,6 +356,9 @@ int ncfg_cli_visitor(const ncfg_cli_options_t *options, const char **positional,
 	}
 	if (strcmp(positional[0], "let") == 0) {
 		return visitor_let(options, run_dir, socket, positional + 1, count - 1u, err, err_size);
+	}
+	if (count == 3u && strcmp(positional[0], "hand-over") == 0) {
+		return hand_over(options, run_dir, socket, positional[1], positional[2], err, err_size);
 	}
 	if (count == 2u && strcmp(positional[0], "forbid") == 0) {
 		char principal[NCFG_LOGIN_PRINCIPAL_MAX + 1u];

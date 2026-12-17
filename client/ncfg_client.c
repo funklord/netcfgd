@@ -7456,6 +7456,71 @@ int ncfg_client_firewall_import(ncfg_client_t *client, ncfg_import_t *out, char 
 	return ok;
 }
 
+void ncfg_visitor_answer_free(ncfg_visitor_answer_t *answer)
+{
+	if (answer->password) {
+		explicit_bzero(answer->password, strlen(answer->password));
+	}
+	free(answer->name);
+	free(answer->password);
+	free(answer->code);
+	free(answer->note);
+	free(answer->why);
+	memset(answer, 0, sizeof(*answer));
+}
+
+int ncfg_client_visitor_let(ncfg_client_t *client, const char *name, ncfg_visitor_answer_t *out,
+    char *err, size_t err_size)
+{
+	struct {
+		const char *key;
+		char      **at;
+	} members[] = { { "name", &out->name }, { "password", &out->password }, { "code", &out->code },
+		{ "note", &out->note }, { "why", &out->why } };
+	char             request[256] = "{\"request\":\"visitor_let\"";
+	size_t           length = strlen(request);
+	ncfg_json_doc_t *doc;
+	char            *state;
+	uint32_t         root;
+	int              ok = 1;
+
+	memset(out, 0, sizeof(*out));
+	if (name) {
+		(void)snprintf(request + length, sizeof(request) - length, ",\"name\":");
+		length = strlen(request);
+		if (!ncfg_client_quote(name, request + length, sizeof(request) - length - 2u)) {
+			set_error(err, err_size, "that name is too long to ask for");
+			return 0;
+		}
+		length = strlen(request);
+	}
+	(void)snprintf(request + length, sizeof(request) - length, "}");
+	doc = ncfg_client_request(client, request, err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+	root = ncfg_json_root(doc);
+	state = member_text(doc, root, "state");
+	for (size_t at = 0; at < sizeof(members) / sizeof(members[0]); at++) {
+		*members[at].at = ncfg_json_type(doc, ncfg_json_member(doc, root, members[at].key)) ==
+		        NCFG_JSON_STRING ? member_text(doc, root, members[at].key) : strdup("");
+		ok = ok && *members[at].at != NULL;
+	}
+	ok = ok && state != NULL;
+	out->done = ok && (strcmp(state, "let") == 0 || strcmp(state, "refused") == 0);
+	free(state);
+	ncfg_json_free(doc);
+	if (!ok) {
+		ncfg_visitor_answer_free(out);
+		set_error(err, err_size, "out of memory");
+	}
+	return ok;
+}
+
 void ncfg_configs_free(ncfg_configs_t *configs)
 {
 	if (!configs) {

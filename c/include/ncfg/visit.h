@@ -67,4 +67,25 @@ int ncfg_visit_door(const char *socket, int fresh, ncfg_visit_door_t *door, char
 /* Where people outside find this machine, "HOST PORT"; NULL for where it is. */
 int ncfg_visit_address(const char *socket, const char *where, char *err, size_t err_size);
 
+/*
+ * What came of letting somebody in for an admin who is not root (10.1077). The
+ * daemon starts `ncfg visitor hand-over`, as the node cannot be asked from inside
+ * its own loop, and reads this back from a file of root's under the run directory.
+ */
+typedef struct {
+	char name[NCFG_VISIT_PRINCIPAL_TEXT];
+	char password[24];
+	char code[NCFG_VISIT_CODE_TEXT];
+	char note[1024]; /* what is still to be done, in sentences */
+	char why[512];   /* it did not go through */
+} ncfg_visitor_told_t;
+
+/* PATH of USER's answer, and of the one being made, under RUN_DIR. */
+int ncfg_visitor_told_path(const char *run_dir, unsigned long user, int making, char *out,
+    size_t out_size);
+/* Written to `PATH.making`, which has to be there, and then put at PATH. */
+int ncfg_visitor_told_write(const char *path, const ncfg_visitor_told_t *told);
+/* Read and removed: 1 with TOLD, 0 where there is none. */
+int ncfg_visitor_told_take(const char *path, ncfg_visitor_told_t *told);
+
 #endif /* NCFG_VISIT_H */

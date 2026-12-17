@@ -94,6 +94,7 @@ static const ncfg_order_class_t order_table[NCFG_PROTO_REQ_COUNT] = {
 	/* Not idempotent: a second one finds the set and is refused, so a
 	 * retried order would report a failure for a write that happened. */
 	[NCFG_PROTO_REQ_UPLINK_MAKE] = NCFG_ORDER_AT_MOST_ONCE,
+	[NCFG_PROTO_REQ_VISITOR_LET] = NCFG_ORDER_AT_MOST_ONCE,
 
 	/* The two that make the machine match what is already written down.
 	 * `apply` is the declarative case at its purest -- it is convergence, so

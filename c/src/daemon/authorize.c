@@ -195,7 +195,11 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	[NCFG_PROTO_REQ_SECRET_GET] = NCFG_TIER_ROOT,
 	/* A laptop's own way out, as taking a radio on is: it writes only the
 	 * set the daemon composes, and refuses a machine that routes. */
-	[NCFG_PROTO_REQ_UPLINK_MAKE] = NCFG_TIER_LAPTOP
+	[NCFG_PROTO_REQ_UPLINK_MAKE] = NCFG_TIER_LAPTOP,
+	/* An admin of the machine lets somebody in to view, and no more than that
+	 * (the holder, 2026-12-17); whoever else may connect, and how far, is
+	 * `remote`'s, which is uid 0's. `check_remote` refuses it by kind. */
+	[NCFG_PROTO_REQ_VISITOR_LET] = NCFG_TIER_ROOT
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)
@@ -459,6 +463,13 @@ static int check_remote(const ncfg_remote_policy_t *remote, const ncfg_proto_req
 		    "not permitted from off this machine: a stored credential's value is shown "
 		    "only to a caller on the machine that holds it, whatever the `remote` block "
 		    "opens");
+		return 0;
+	}
+	/* Nor does somebody who is in from elsewhere let others in. */
+	if (request->kind == NCFG_PROTO_REQ_VISITOR_LET) {
+		ncfg_error_set(err, err_size,
+		    "not permitted from off this machine: who may log in to it is decided on it, "
+		    "whatever the `remote` block opens");
 		return 0;
 	}
 	if (remote_allows(remote, tier)) {

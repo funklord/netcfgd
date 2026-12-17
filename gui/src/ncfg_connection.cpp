@@ -2800,6 +2800,41 @@ bool ncfg_connection::make_uplink(QString *error)
 	return true;
 }
 
+bool ncfg_connection::is_broken() const
+{
+	return !client || ncfg_client_broken(client);
+}
+
+bool ncfg_connection::let_visitor_in(const QString &name, ncfg_let_in *out, QString *error)
+{
+	char                  message[NCFG_ERROR_MAX] = "";
+	const QByteArray      called = name.toUtf8();
+	ncfg_visitor_answer_t answer;
+
+	*out = ncfg_let_in();
+	if (!client) {
+		if (error) {
+			*error = QStringLiteral("not connected");
+		}
+		return false;
+	}
+	if (!ncfg_client_visitor_let(client, name.isEmpty() ? nullptr : called.constData(), &answer,
+	        message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	out->done = answer.done != 0;
+	out->name = QString::fromUtf8(answer.name);
+	out->password = QString::fromUtf8(answer.password);
+	out->code = QString::fromUtf8(answer.code);
+	out->note = QString::fromUtf8(answer.note);
+	out->why = QString::fromUtf8(answer.why);
+	ncfg_visitor_answer_free(&answer);
+	return true;
+}
+
 bool ncfg_connection::set_slot_member(const QString &slot, const QString &address, bool add,
     const QString &lifetime, QString *error)
 {

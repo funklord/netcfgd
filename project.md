@@ -6142,11 +6142,6 @@ Longer-range direction is in [0036](doc/decision/0036-the-shim-is-not-the-roadma
 **Added at the end of the pass that diagnosed CI**, and each is genuinely the
 holder's rather than a worker's:
 
-- **Who besides root may let somebody in from the window?** (2026-12-17, 10.1061.)
-  `ncfg visitor let` as root writes `remote { visitors }` through the daemon now; the
-  window's button needs the daemon to take that from somebody who is not uid 0, which
-  it refuses for everything that says who may connect (10.1012, 10.1019). My guess is
-  an admin of the machine, for `visitors` alone and no higher than `view`.
 - **When do netcfgd and diskcfgd move to the newer fuzznet, together?** (2026-12-17.) Its
   d8f0a017, which diskcfgd has pinned and not installed, ends the 10 to 15 s in every 74
   that the ml350's node answers nobody. It also founds the estate's set of trusted hosts
@@ -7090,12 +7085,36 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1077 An admin lets a visitor in from the window, to view {#let-in-from-window}
+
+Status:  settled 2026-12-17
+Decides: let-in-from-window
+
+The question 10.1061 left, answered by the holder: an admin of the machine may, for `view`
+and no more. The access tab has "Let Somebody In...": a name is typed, and what to give them
+is shown, once: the name, a password, the code for their "Another host...".
+
+- **The daemon does it, by a request of its own** (`visitor_let`, `admin` tier): what may
+  connect and how far is `remote`'s, which stays uid 0's to write (10.1019), and this writes
+  one thing of it, `visitors = "view"` where it is less. Refused from off the machine whatever
+  `remote` opens: somebody let in does not let others in.
+- **In a process of its own**, `ncfg visitor hand-over`: the node answers from the daemon's
+  loop, so a question to it from there would wait for itself, and opening the door has the
+  daemon start over for the port (10.1061). What came of it is a file of root's in `/run`,
+  read once by whoever asked and removed. The password is in no log.
+- **One who may do more than view is refused**, as `let` sets what they have and would take
+  root's grant from them.
+
+Taking somebody's login away stays root's, `ncfg visitor forbid`.
+Tests: `tests/live/gui_visit.sh`, on a machine shut until then: let in, what is written and
+granted, the two refusals, and the visitor's own window getting in with what was given.
+
 ## 10.1076 A window finds netcfgd again after it was away {#window-finds-again}
 
 Status:  settled 2026-12-17
 Decides: window-finds-again
 
-Every upgrade starts netcfgd over, and a window or tray that looked
+Found by 10.1077's test. Every upgrade starts netcfgd over, and a window or tray that looked
 in those seconds failed to reopen **and forgot where it had been**: "not connected" until it
 was started again. One that did not look had its events end, and showed the machine as of the
 last one until somebody pressed Refresh. With the window kept in the tray (10.1075) both last
@@ -7473,9 +7492,7 @@ written. It and `pair open` add their key to the `remote` block there is; each u
 want a file of its own, and two `remote` blocks do not compile, so what
 `visitor let` printed was refused on every machine open to its estate.
 
-**Still the holder's: a button for it in the window.** `remote` says who may connect,
-and the daemon takes a change to it from uid 0 alone, which a window is not (10.1012,
-10.1019). Who besides root may let somebody in is the question left.
+A button for it in the window is 10.1077.
 
 Tests: node_remote.sh (opened, added to, shut, and a held port freed, by one process),
 node_visit.sh.
@@ -7858,8 +7875,7 @@ The visitor's end is the client library's (`ncfg_visit_*`, `ncfg_visited_*`), wh
 Measured: `tests/live/gui_visit.sh`, the window against a real netcfgd, which 10.1047
 had built and not run (refused, let in, closed, back by the password, put out);
 `gui/tests/phone_pair`, the phone's first screen on real nodes; `join_host`.
-**Not built:** letting somebody in from the window, which waits on who may write
-`remote { visitors }` (the open register). On a phone it is 10.1053.
+Letting somebody in from the window is 10.1077. On a phone it is 10.1053.
 
 ## 10.1047 Visitors from outside the estate, off unless written {#visitors}
 

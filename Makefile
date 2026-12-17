@@ -3878,6 +3878,10 @@ live:
 		( cd gui/tests/visit/build && qmake6 ../live_visit.pro >/dev/null && \
 		  $(MAKE) --no-print-directory >/dev/null ) || \
 			{ echo "live: live_visit does not build against this tree" >&2; exit 1; }; \
+		mkdir -p gui/tests/visit/build/let-in && \
+		( cd gui/tests/visit/build/let-in && qmake6 ../../let_in.pro >/dev/null && \
+		  $(MAKE) --no-print-directory >/dev/null ) || \
+			{ echo "live: let_in does not build against this tree" >&2; exit 1; }; \
 	fi
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "PATH=\$$PATH:/usr/sbin:/sbin sh tests/live/gui_visit.sh"
 	@# The window closed stays in the tray (10.1075): the program itself, so it is built

@@ -3,6 +3,7 @@
  */
 #include "access_view.h"
 
+#include "let_in_dialog.h"
 #include "in_window.h"
 #include "ncfg_connection.h"
 
@@ -238,6 +239,14 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	buttons->addWidget(unlock_button);
 	buttons->addWidget(leave_button);
 	buttons->addWidget(apply_button);
+	let_in = new QPushButton(QStringLiteral("Let Somebody &In..."), this);
+	let_in->setObjectName(QStringLiteral("access_let_in"));
+	buttons->addWidget(let_in);
+	connect(let_in, &QPushButton::clicked, this, [this]() {
+		ncfg_let_in_dialog dialog(this->connection, this);
+		ncfg_exec(&dialog);
+		emit changed();
+	});
 	layout->addLayout(buttons);
 	layout->addStretch();
 
@@ -478,6 +487,13 @@ void ncfg_access_view::refresh()
 	              ? summary
 	              : QStringLiteral("this connection holds nothing, which is what a "
 	                       "default install gives an ordinary user"));
+	/* Decided on the machine itself, and by an admin of it. */
+	const bool here = connection->node().isEmpty();
+	let_in->setEnabled(here && held.root);
+	let_in->setToolTip(!here ? QStringLiteral("Who may log in to a machine is decided on it.")
+	    : held.root ? QStringLiteral("Somebody outside your own machines sees this one's network, by "
+	                                 "a name, a password and a code you give them.")
+	                : QStringLiteral("This needs the `admin` tier."));
 	emit reported(note->text());
 }
 

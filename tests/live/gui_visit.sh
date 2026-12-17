@@ -48,3 +48,53 @@ grep -q '^al  *view  *-$' "$T/after" || { echo "gui_visit.sh: still logged in:" 
 echo "closing the window logs out                                          ok"
 # A second window, another day: by the password alone, and put out by the owner.
 window NCFG_VISIT_AGAIN=1
+
+# ---- an admin lets them in from the window (10.1077) ----
+# A machine shut to everybody, which has to be opened on the way: it starts over for
+# the port, and what came of it is asked of the one that comes back.
+let_in=${NCFG_LET_IN_PROBE:-$repo/gui/tests/visit/build/let-in/let_in}
+[ -x "$let_in" ] || { echo "gui_visit.sh: skipping the owner's end: let_in is not built"; exit 0; }
+kill -TERM "$daemon"
+wait "$daemon" 2>/dev/null || true
+daemon=
+mkdir -p "$T/run2" "$T/conf2" "$T/store2" "$T/home2" "$T/xdg2"
+chmod 700 "$T/store2" "$T/home2" "$T/xdg2"
+: > "$T/conf2/netcfgd.conf"
+timeout -k 2 170 "$build/netcfgd" --run-dir "$T/run2" --config-dir "$T/conf2" --no-apply-on-start \
+	--fuzznet-dir "$T/store2" --fuzznet-arg --no-log-file > "$T/log" 2>&1 &
+daemon=$!
+n=0
+until [ -S "$T/run2/fuzznet.sock" ] || [ $n -gt 40 ]; do sleep 0.5; n=$((n + 1)); done
+sleep 1
+owner() { "$build/ncfg" "$@" --run-dir "$T/run2" --config-dir "$T/conf2"; }
+from_window() {
+	NCFG_RUN_DIR="$T/run2" HOME="$T/home2" XDG_RUNTIME_DIR="$T/xdg2" QT_QPA_PLATFORM=offscreen \
+		timeout -k 2 70 "$let_in" "$@" 2>"$T/why"
+}
+say() { if [ "$1" -eq 0 ]; then printf '%-68s ok\n' "$2"; else printf '%-68s FAILED\n' "$2"; cat "$T/given" "$T/why"; tail -25 "$T/log"; exit 1; fi; }
+rc=0; from_window al > "$T/given" || rc=$?
+say $rc "an admin lets somebody in from the window"
+rc=0; grep -q 'visitors = "view"' "$T"/conf2/conf.d/*.conf || rc=1
+say $rc "  which opens the machine to them, to view"
+rc=0; owner visitor > "$T/rows"; grep -q '^al  *view ' "$T/rows" || rc=1
+say $rc "  and grants them no more"
+rc=0; ! ls "$T"/run2/visitor-let.* > /dev/null 2>&1 || rc=1
+say $rc "  and leaves the password in no file"
+rc=0; ! grep -qF "$(sed -n 's/^password: //p' "$T/given")" "$T/log" || rc=1
+say $rc "  nor in the log"
+NCFG_VISIT_CODE=$(sed -n 's/^code: //p' "$T/given")
+NCFG_VISIT_PASSWORD=$(sed -n 's/^password: //p' "$T/given")
+owner visitor let boss laptop > /dev/null
+rc=0; from_window boss refused > "$T/given" || rc=$?
+grep -q 'only root changes' "$T/given" || rc=1
+owner visitor > "$T/rows"; grep -q '^boss  *laptop ' "$T/rows" || rc=1
+say $rc "one who may do more is root's, and keeps what they have"
+rc=0; from_window 'al;reboot' refused > "$T/given" || rc=$?
+grep -q 'letters, digits' "$T/given" || rc=1
+say $rc "what is no name is refused"
+mkdir -p "$T/home3" "$T/xdg3"
+chmod 700 "$T/home3" "$T/xdg3"
+env HOME="$T/home3" XDG_RUNTIME_DIR="$T/xdg3" NCFG_RUN_DIR="$T/none" NCFG_VISIT_RUN="$T/run2" \
+	PATH="$build:$PATH" QT_QPA_PLATFORM=offscreen timeout -k 2 70 "$probe" > "$T/said" 2>&1 ||
+	{ grep -v propagateSizeHints "$T/said"; tail -15 "$T/log"; exit 1; }
+echo "and what was given gets them in                                      ok"

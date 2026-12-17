@@ -1340,6 +1340,16 @@ struct ncfg_consent_rows {
 	bool isEmpty() const { return disrupt.isEmpty() && strand.isEmpty(); }
 };
 
+/* What came of letting somebody in (10.1077). */
+struct ncfg_let_in {
+	bool    done = false;
+	QString name;
+	QString password; /* empty where they had a login already */
+	QString code;
+	QString note;
+	QString why; /* refused */
+};
+
 class ncfg_connection : public QObject {
 	Q_OBJECT
 
@@ -1510,6 +1520,12 @@ public:
 	 * it from its own document, and refuses a machine that routes for
 	 * others, in a sentence that says so. `laptop` tier: nothing crosses. */
 	bool make_uplink(QString *error);
+
+	/* Somebody from outside let in, to view (10.1077): begun with a name, and
+	 * what came of it asked for with none. Said once. */
+	bool let_visitor_in(const QString &name, ncfg_let_in *out, QString *error);
+	/* The daemon has gone from under this connection. */
+	bool is_broken() const;
 
 	/* Bring an IPsec tunnel up or take it down (10.864): the daemon asks
 	 * strongSwan for what the tunnel's `xfrm` block names, and this returns

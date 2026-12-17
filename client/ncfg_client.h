@@ -2490,6 +2490,25 @@ int ncfg_client_firewall_import(ncfg_client_t *client, ncfg_import_t *out, char 
                                 size_t err_size);
 
 /*
+ * Somebody from outside let in to this machine, to view and no more (10.1077). With
+ * NAME it begins; without, what came of it, which is said once. The daemon may start
+ * over in between to open its port, so an ask that fails is asked again for a while.
+ */
+typedef struct {
+	int   done;     /* let in or refused; not yet, where 0 */
+	char *name;
+	char *password; /* "" where they had a login already */
+	char *code;
+	char *note;     /* what is still to be done, "" for nothing */
+	char *why;      /* refused, or "" */
+} ncfg_visitor_answer_t;
+
+void ncfg_visitor_answer_free(ncfg_visitor_answer_t *answer);
+/* Needs `root`, from this machine. */
+int ncfg_client_visitor_let(ncfg_client_t *client, const char *name, ncfg_visitor_answer_t *out,
+    char *err, size_t err_size);
+
+/*
  * Every configuration file netcfgd reads, in the order it reads them. Needs
  * `view`.
  *

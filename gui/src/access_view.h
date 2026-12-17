@@ -116,6 +116,8 @@ private:
 	QComboBox       *grant_user;
 	QPushButton     *grant_add;
 	QPushButton     *grant_remove;
+	/* Somebody from outside, to view (10.1077): an admin's, with no helper. */
+	QPushButton     *let_in;
 	/* The users granted when the policy was read, so Apply can take away a
 	 * grant whose row was removed. */
 	QStringList      loaded_grants;

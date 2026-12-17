@@ -256,6 +256,26 @@ int ncfg_daemon_profiles_encode(const ncfg_profile_entry_t *entries, size_t coun
 	return finish(&writer, out, "profiles", err, err_size);
 }
 
+int ncfg_daemon_visitor_encode(const char *state, const char *name, const char *password,
+    const char *code, const char *note, const char *why, ncfg_buf_t *out, char *err, size_t err_size)
+{
+	const char *const members[][2] = { { "state", state }, { "name", name },
+		{ "password", password }, { "code", code }, { "note", note }, { "why", why } };
+	ncfg_json_writer_t writer;
+	size_t             at;
+
+	ncfg_json_write_init(&writer, out);
+	ncfg_json_write_object_begin(&writer);
+	ncfg_json_write_member_string(&writer, "response", "visitor");
+	for (at = 0u; at < sizeof(members) / sizeof(members[0]); at++) {
+		if (members[at][1] && members[at][1][0]) {
+			ncfg_json_write_member_string(&writer, members[at][0], members[at][1]);
+		}
+	}
+	ncfg_json_write_object_end(&writer);
+	return finish(&writer, out, "visitor", err, err_size);
+}
+
 int ncfg_daemon_firewall_import_encode(const ncfg_firewall_import_t *import, ncfg_buf_t *out,
     char *err, size_t err_size)
 {

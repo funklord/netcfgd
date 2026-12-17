@@ -62,6 +62,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"slot_set",
 	"uplink_make",
 	"firewall_import",
+	"visitor_let",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -153,6 +154,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	LIST(members_slot_set),
 	EMPTY,                  /* uplink_make */
 	EMPTY,                  /* firewall_import */
+	LIST(members_name),     /* visitor_let */
 };
 
 #undef LIST
@@ -444,6 +446,9 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		 * of cannot be got back (0042), so replacing one is said rather
 		 * than assumed. */
 		member_flag_if(writer, "replace", request->u.secret_put.replace);
+		break;
+	case NCFG_PROTO_REQ_VISITOR_LET:
+		member_str_if(writer, "name", request->u.name);
 		break;
 	case NCFG_PROTO_REQ_PROFILE_SET:
 		/* Absent stops using one, which is the default state and is not a
@@ -786,6 +791,7 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 		}
 		break;
 	case NCFG_PROTO_REQ_PROFILE_SET:
+	case NCFG_PROTO_REQ_VISITOR_LET:
 		if (!ncfg_proto_get_str(dec, object, "name", 0, what, &out->u.name)) {
 			return 0;
 		}

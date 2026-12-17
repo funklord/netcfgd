@@ -349,6 +349,10 @@ typedef enum {
 	/* What iptables is filtering by, as a `firewall` block to review and
 	 * `config_put` (10.1057). No members. */
 	NCFG_PROTO_REQ_FIREWALL_IMPORT,
+	/* Somebody from outside let in, to view and no more (10.1077). With a `name`
+	 * it begins, and without one it says what came of it, once, to the same
+	 * user. `u.name`. */
+	NCFG_PROTO_REQ_VISITOR_LET,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -567,6 +571,7 @@ typedef enum {
 	/* `secret_get`'s answer: the name asked for and its value. */
 	NCFG_PROTO_RESP_SECRET,
 	NCFG_PROTO_RESP_FIREWALL_IMPORT,
+	NCFG_PROTO_RESP_VISITOR,
 	NCFG_PROTO_RESP_COUNT
 } ncfg_proto_response_kind_t;
 
@@ -824,6 +829,15 @@ typedef struct {
 			const ncfg_proto_remark_t *remarks;
 			size_t                     remark_count;
 		} firewall_import;
+		/* `state` is asked, working, let or refused; the rest as there is any. */
+		struct {
+			ncfg_proto_str_t state;
+			ncfg_proto_str_t name;
+			ncfg_proto_str_t password;
+			ncfg_proto_str_t code;
+			ncfg_proto_str_t note;
+			ncfg_proto_str_t why;
+		} visitor;
 		struct {
 			const ncfg_proto_hook_t *items;
 			size_t                   count;
