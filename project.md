@@ -6147,6 +6147,13 @@ holder's rather than a worker's:
   window's button needs the daemon to take that from somebody who is not uid 0, which
   it refuses for everything that says who may connect (10.1012, 10.1019). My guess is
   an admin of the machine, for `visitors` alone and no higher than `view`.
+- **When do netcfgd and diskcfgd move to the newer fuzznet, together?** (2026-12-17.) Its
+  d8f0a017, which diskcfgd has pinned and not installed, ends the 10 to 15 s in every 74
+  that the ml350's node answers nobody. It also founds the estate's set of trusted hosts
+  (its sec 1868), so every host is to be updated at once, and on three machines the two
+  programs share one store: two versions on it are tested by nobody. 0.90 stays at
+  3020f3fa. My guess: both at d8f0a017 in one round, tried on copies first in
+  `make hull-home` with diskcfgd beside it.
 - **Is netcfgd to have a supplicant of its own after all?** (2026-12-17, relayed by
   hal9001 as the holder's words: "the more we can replace wpa_supplicant the better",
   "something we do slowly over time".) It would supersede

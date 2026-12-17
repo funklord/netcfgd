@@ -1,3 +1,17 @@
+netcfgd (0.90) unstable; urgency=medium
+
+  * A router passes IPv6 on: `forwarding = true` set everything up and the
+    kernel passed no packet. Machines set up before are put right at the
+    next apply. IPv6 then passes between all interfaces where the kernel
+    is older than 6.17, and the plan says so.
+  * `nat = "ipv4"` leaves IPv6 untranslated, for networks whose computers
+    have IPv6 addresses of their own.
+  * `ncfg firewall import`, and the window, also take over what firewalld
+    and a router's own nftables.conf translate and forward.
+  * No error where diskcfgd serves the port the two share.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 17:57:44 +0100
+
 netcfgd (0.89-001) unstable; urgency=medium
 
   * The window saves the name that was typed: one offered that began so was
