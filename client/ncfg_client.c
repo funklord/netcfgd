@@ -7299,7 +7299,7 @@ int ncfg_client_wifi_add(ncfg_client_t *client, const ncfg_network_t *network, c
  * be right.
  */
 static int put_named_text(ncfg_client_t *client, const char *verb, const char *name,
-    const char *text, int replace, char *err, size_t err_size)
+    const char *text, int replace, unsigned confirm, char *err, size_t err_size)
 {
 	if (!name || !text) {
 		set_error(err, err_size, "a drop-in needs a name and some text");
@@ -7337,6 +7337,13 @@ static int put_named_text(ncfg_client_t *client, const char *verb, const char *n
 			at += (size_t)span;
 		}
 	}
+	if (built && confirm) {
+		int span = snprintf(request + at, need - at, ",\"confirm\":%u", confirm);
+		built = span >= 0 && (size_t)span < need - at;
+		if (built) {
+			at += (size_t)span;
+		}
+	}
 	if (!built || at + 2 > need) {
 		free(request);
 		set_error(err, err_size, "that drop-in does not fit in one request");
@@ -7358,7 +7365,87 @@ static int put_named_text(ncfg_client_t *client, const char *verb, const char *n
 int ncfg_client_config_put(ncfg_client_t *client, const char *name, const char *text, int replace,
     char *err, size_t err_size)
 {
-	return put_named_text(client, "config_put", name, text, replace, err, err_size);
+	return put_named_text(client, "config_put", name, text, replace, 0, err, err_size);
+}
+
+int ncfg_client_config_put_confirmed(ncfg_client_t *client, const char *name, const char *text,
+    int replace, unsigned seconds, char *err, size_t err_size)
+{
+	return put_named_text(client, "config_put", name, text, replace, seconds, err, err_size);
+}
+
+static void free_texts(char **texts, size_t count)
+{
+	for (size_t i = 0; texts && i < count; i++) {
+		free(texts[i]);
+	}
+	free(texts);
+}
+
+void ncfg_import_free(ncfg_import_t *import)
+{
+	if (!import) {
+		return;
+	}
+	free(import->text);
+	free_texts(import->left, import->left_count);
+	free_texts(import->left_why, import->left_count);
+	free_texts(import->notes, import->note_count);
+	memset(import, 0, sizeof(*import));
+}
+
+int ncfg_client_firewall_import(ncfg_client_t *client, ncfg_import_t *out, char *err,
+                                size_t err_size)
+{
+	if (!out) {
+		set_error(err, err_size, "no result to fill in");
+		return 0;
+	}
+	memset(out, 0, sizeof(*out));
+
+	ncfg_json_doc_t *doc =
+	    ncfg_client_request(client, "{\"request\":\"firewall_import\"}", err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+
+	uint32_t root = ncfg_json_root(doc);
+	uint32_t remarks = ncfg_json_member(doc, root, "remarks");
+	uint32_t count = ncfg_json_count(doc, remarks);
+	int      ok = 1;
+
+	if (ncfg_json_type(doc, ncfg_json_member(doc, root, "text")) == NCFG_JSON_STRING) {
+		out->text = member_text(doc, root, "text");
+		ok = out->text != NULL;
+	}
+	out->left = calloc(count + 1u, sizeof(*out->left));
+	out->left_why = calloc(count + 1u, sizeof(*out->left_why));
+	out->notes = calloc(count + 1u, sizeof(*out->notes));
+	ok = ok && out->left && out->left_why && out->notes;
+	for (uint32_t i = 0; ok && i < count; i++) {
+		uint32_t entry = ncfg_json_at(doc, remarks, i);
+		char    *why = member_text(doc, entry, "why");
+
+		ok = why != NULL;
+		if (ncfg_json_type(doc, ncfg_json_member(doc, entry, "line")) == NCFG_JSON_STRING) {
+			out->left_why[out->left_count] = why;
+			out->left[out->left_count] = member_text(doc, entry, "line");
+			ok = ok && out->left[out->left_count] != NULL;
+			out->left_count++;
+		} else {
+			out->notes[out->note_count++] = why;
+		}
+	}
+	ncfg_json_free(doc);
+	if (!ok) {
+		ncfg_import_free(out);
+		set_error(err, err_size, "out of memory");
+	}
+	return ok;
 }
 
 void ncfg_configs_free(ncfg_configs_t *configs)
@@ -7715,7 +7802,7 @@ int ncfg_client_profile_set(ncfg_client_t *client, const char *name, char *err, 
 int ncfg_client_probe_put(ncfg_client_t *client, const char *name, const char *text, int replace,
     char *err, size_t err_size)
 {
-	return put_named_text(client, "probe_put", name, text, replace, err, err_size);
+	return put_named_text(client, "probe_put", name, text, replace, 0, err, err_size);
 }
 
 int ncfg_client_secret_put(ncfg_client_t *client, const char *name, const char *value,

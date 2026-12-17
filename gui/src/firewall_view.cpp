@@ -5,6 +5,7 @@
 
 #include "counted.h"
 #include "firewall_dialog.h"
+#include "firewall_import_dialog.h"
 #include "layout.h"
 #include "table_view.h"
 #include "word_checks.h"
@@ -216,8 +217,17 @@ ncfg_firewall_view::ncfg_firewall_view(ncfg_connection *connection, QWidget *par
 	layout->addWidget(table, 3);
 	/* What else filters this machine (10.1034): read here, changed by
 	 * whatever wrote it. A packet meets all of it as well as netcfgd's. */
-	layout->addWidget(new QLabel(QStringLiteral(
-	    "Also filtering this machine -- not netcfgd's, and left as they are:"), this));
+	auto *elsewhere_row = new QHBoxLayout();
+	elsewhere_row->addWidget(new QLabel(QStringLiteral(
+	    "Also filtering this machine -- not netcfgd's, and left as they are:"), this), 1);
+	import_button = new QPushButton(tr("take iptables over..."), this);
+	import_button->setObjectName(QStringLiteral("firewall_import"));
+	import_button->setToolTip(tr("Show the iptables rules as netcfgd's firewall, and switch to it "
+	    "if you want to"));
+	import_button->setVisible(false);
+	connect(import_button, &QPushButton::clicked, this, &ncfg_firewall_view::import_elsewhere);
+	elsewhere_row->addWidget(import_button);
+	layout->addLayout(elsewhere_row);
 	elsewhere = new QPlainTextEdit(this);
 	elsewhere->setObjectName(QStringLiteral("firewall_elsewhere"));
 	elsewhere->setReadOnly(true);
@@ -455,6 +465,12 @@ void ncfg_firewall_view::show_elsewhere()
 		elsewhere->setPlainText(QStringLiteral("could not be read: %1").arg(error));
 		return;
 	}
+	bool iptables = !found.legacy4.isEmpty() || !found.legacy6.isEmpty();
+	for (const QString &chain : found.neighbours) {
+		iptables = iptables || chain.startsWith(QLatin1String("ip filter/")) ||
+		    chain.startsWith(QLatin1String("ip6 filter/"));
+	}
+	import_button->setVisible(iptables && !settings.present);
 	if (!found.neighbours.isEmpty()) {
 		text << QStringLiteral("nftables, other programs' chains at the same hooks:");
 		for (const QString &chain : found.neighbours) {
@@ -506,6 +522,19 @@ void ncfg_firewall_view::show_elsewhere()
 		                       "packet meets here");
 	}
 	elsewhere->setPlainText(text.join(QLatin1Char('\n')));
+}
+
+void ncfg_firewall_view::import_elsewhere()
+{
+	auto *dialog = new ncfg_firewall_import_dialog(connection, this);
+
+	dialog->setAttribute(Qt::WA_DeleteOnClose);
+	connect(dialog, &ncfg_firewall_import_dialog::changed, this, [this]() {
+		refresh();
+		emit changed();
+	});
+	(void)dialog->load();
+	dialog->open();
 }
 
 bool ncfg_firewall_view::write(const ncfg_firewall_settings &next, const QString &said)

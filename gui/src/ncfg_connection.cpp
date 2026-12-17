@@ -1065,6 +1065,45 @@ bool ncfg_connection::config_put(const QString &name, const QString &text, bool 
 	return true;
 }
 
+bool ncfg_connection::config_put_confirmed(const QString &name, const QString &text, bool replace,
+    unsigned seconds, QString *error)
+{
+	char message[NCFG_ERROR_MAX] = "not connected";
+
+	if (client && ncfg_client_config_put_confirmed(client, name.toUtf8().constData(),
+	        text.toUtf8().constData(), replace ? 1 : 0, seconds, message, sizeof(message))) {
+		return true;
+	}
+	if (error) {
+		*error = QString::fromUtf8(message);
+	}
+	return false;
+}
+
+bool ncfg_connection::firewall_import(ncfg_firewall_import_rows *out, QString *error)
+{
+	char          message[NCFG_ERROR_MAX] = "not connected";
+	ncfg_import_t found = {};
+
+	*out = ncfg_firewall_import_rows();
+	if (!client || !ncfg_client_firewall_import(client, &found, message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	out->text = QString::fromUtf8(found.text ? found.text : "");
+	for (size_t i = 0; i < found.left_count; i++) {
+		out->left << QStringLiteral("%1\n    %2").arg(QString::fromUtf8(found.left[i]),
+		    QString::fromUtf8(found.left_why[i]));
+	}
+	for (size_t i = 0; i < found.note_count; i++) {
+		out->notes << QString::fromUtf8(found.notes[i]);
+	}
+	ncfg_import_free(&found);
+	return true;
+}
+
 bool ncfg_connection::probe_put(const QString &name, const QString &text, bool replace,
     QString *error)
 {

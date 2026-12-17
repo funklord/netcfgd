@@ -573,6 +573,15 @@ struct ncfg_dns_record_row {
 /* One lease a netcfgd DHCP server holds (0303). `expires` a Unix time, 0
  * for never; `mac` empty for a DHCPv6 lease. */
 /* One written rule's counters, its kernel rules summed (10.901). */
+/* iptables' firewall as a `firewall` block: empty `text` where there is
+ * nothing to take over; what has no equal, "RULE -- WHY" each; and what to know
+ * before deciding. */
+struct ncfg_firewall_import_rows {
+	QString     text;
+	QStringList left;
+	QStringList notes;
+};
+
 struct ncfg_firewall_count_row {
 	qulonglong packets = 0;
 	qulonglong bytes = 0;
@@ -1569,6 +1578,11 @@ public:
 	 * remote code execution with a nicer font.
 	 */
 	bool config_put(const QString &name, const QString &text, bool replace, QString *error);
+	/* The same, undone with the file unless confirm() follows in `seconds`. */
+	bool config_put_confirmed(const QString &name, const QString &text, bool replace,
+	    unsigned seconds, QString *error);
+	/* The firewall the machine runs in iptables, as netcfgd's (10.1057). */
+	bool firewall_import(ncfg_firewall_import_rows *out, QString *error);
 	/* Take a drop-in away, by the name it was stored under. Needs `root`.
 	 *
 	 * **No view offers this yet**, and that is deliberate: the window writes

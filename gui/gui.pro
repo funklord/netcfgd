@@ -167,6 +167,7 @@ SOURCES += \
 	src/access_point_dialog.cpp \
 	src/rule_dialog.cpp \
 	src/firewall_dialog.cpp \
+	src/firewall_import_dialog.cpp \
 	src/firewall_view.cpp \
 	src/host_list_dialog.cpp \
 	src/host_lists_view.cpp \
@@ -226,6 +227,7 @@ HEADERS += \
 	src/access_point_dialog.h \
 	src/rule_dialog.h \
 	src/firewall_dialog.h \
+	src/firewall_import_dialog.h \
 	src/firewall_view.h \
 	src/host_list_dialog.h \
 	src/host_lists_view.h \

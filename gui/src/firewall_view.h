@@ -71,6 +71,7 @@ private:
 	void ask_member(bool add);
 	bool write(const ncfg_firewall_settings &next, const QString &said);
 	void show_elsewhere();
+	void import_elsewhere();
 	void slot_dialog(const QString &chain, const ncfg_firewall_slot_row &existing);
 
 	ncfg_connection        *connection;
@@ -98,6 +99,9 @@ private:
 	QStringList             presets_words;
 	/* What filters this machine besides netcfgd (10.1034), read-only. */
 	class QPlainTextEdit   *elsewhere;
+	/* Where iptables is what filters and netcfgd has no firewall: taking it
+	 * over (10.1057). */
+	QPushButton            *import_button;
 };
 
 #endif /* NCFG_FIREWALL_VIEW_H */

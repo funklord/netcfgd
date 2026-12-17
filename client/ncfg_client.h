@@ -2457,6 +2457,32 @@ typedef struct {
 
 void ncfg_configs_free(ncfg_configs_t *configs);
 
+/* The same, put back by itself -- the machine and the file -- unless
+ * ncfg_client_confirm() follows within `seconds`. Refused, and nothing written,
+ * where netcfgd has nothing to go back to (10.1057). */
+int ncfg_client_config_put_confirmed(ncfg_client_t *client, const char *name, const char *text,
+    int replace, unsigned seconds, char *err, size_t err_size);
+
+/* The firewall this machine runs in iptables, as a `firewall` block. */
+typedef struct {
+	/* The drop-in to store as `firewall`, or NULL where there is nothing to
+	 * take over. */
+	char  *text;
+	/* The rules with no equal, each with why, which a switch would lose. */
+	char **left;
+	char **left_why;
+	size_t left_count;
+	/* What whoever decides should know: what stays another program's, what
+	 * becomes of IPv6. */
+	char **notes;
+	size_t note_count;
+} ncfg_import_t;
+
+void ncfg_import_free(ncfg_import_t *import);
+/* Ask for it. Needs `root`; nothing is changed. */
+int ncfg_client_firewall_import(ncfg_client_t *client, ncfg_import_t *out, char *err,
+                                size_t err_size);
+
 /*
  * Every configuration file netcfgd reads, in the order it reads them. Needs
  * `view`.

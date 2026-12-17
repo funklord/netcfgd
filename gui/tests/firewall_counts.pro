@@ -18,9 +18,9 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 # Relink when the client changes, as firewall_load.pro says why.
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += firewall_counts.cpp ../src/firewall_view.cpp ../src/firewall_dialog.cpp ../src/word_checks.cpp ../src/choice_edit.cpp \
+SOURCES += firewall_counts.cpp ../src/firewall_view.cpp ../src/firewall_import_dialog.cpp ../src/firewall_dialog.cpp ../src/word_checks.cpp ../src/choice_edit.cpp \
            ../src/table_view.cpp ../src/ncfg_connection.cpp ../src/layout.cpp
-HEADERS += ../src/firewall_view.h ../src/firewall_dialog.h ../src/table_view.h \
+HEADERS += ../src/firewall_view.h ../src/firewall_import_dialog.h ../src/firewall_dialog.h ../src/table_view.h \
            ../src/ncfg_connection.h
 
 # The C daemon, which is the one that ships (0266), as firewall_load.pro has it.

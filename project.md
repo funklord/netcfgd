@@ -7122,7 +7122,13 @@ document's `confirm` or none.
 *Not done:* a table of nft's own (`nftables:inet/filter` can be replaced and put back,
 but is not converted); `return`; more than one interface's `from` in a translation.
 
-Tests: `firewall_import_test`, `program_test`, `tests/live/firewall_import.sh`.
+**The window's firewall tab offers it** where iptables filters and netcfgd does not:
+the rules as they would be, what would be lost, *Switch*, then two minutes to press
+*Keep it*. A rule changed in the tab afterwards writes `replaces` back, or both
+firewalls would be in force again.
+
+Tests: `firewall_import_test`, `program_test`, `tests/live/firewall_import.sh`,
+`gui/tests/firewall_import`.
 
 ## 10.1056 A start whose configuration does not compile gets the last that stood {#standing}
 
