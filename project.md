@@ -6142,14 +6142,11 @@ Longer-range direction is in [0036](doc/decision/0036-the-shim-is-not-the-roadma
 **Added at the end of the pass that diagnosed CI**, and each is genuinely the
 holder's rather than a worker's:
 
-- **When do netcfgd and diskcfgd move to the newer fuzznet, together?** (2026-12-17.) Its
-  d8f0a017, which diskcfgd has pinned and not installed, ends the 10 to 15 s in every 74
-  that the ml350's node answers nobody. It also founds the estate's set of trusted hosts
-  (its sec 1868), so every host is to be updated at once, and on three machines the two
-  programs share one store. diskcfgd has since tried the two versions on one store, on one
-  host: each follows the other and takes over when it ends, so there is no hurry from that
-  side. 0.90 stays at 3020f3fa. My guess: both at d8f0a017 in one round, tried on copies first in
-  `make hull-home` with diskcfgd beside it.
+- **netcfgd and diskcfgd move to the newer fuzznet together** (the holder agreed,
+  2026-12-17: one round, tried in a rig first). netcfgd is at diskcfgd's pin d4a5237d on
+  master: `c-test` whole, and `make hull-home` from 0.90-001 (3020f3fa) upgraded machine by
+  machine with no ping lost. It is released when diskcfgd says when its build at the same
+  commit goes on all five machines, and the two are installed together.
 - **Is netcfgd to have a supplicant of its own after all?** (2026-12-17, relayed by
   hal9001 as the holder's words: "the more we can replace wpa_supplicant the better",
   "something we do slowly over time".) It would supersede
