@@ -84,6 +84,15 @@ int ncfg_firewall_import_translations(const char *save4, const char *save6,
     ncfg_firewall_import_t *out, char *err, size_t err_size);
 
 /*
+ * What firewalld translates, from the same two texts as its firewall, as
+ * `translation` blocks to stand beside its own (10.1064). No text, and nothing
+ * left, where it translates nothing or `desired` has it all.
+ */
+int ncfg_firewall_import_firewalld_translations(const char *json, const char *listing,
+    const ncfg_document_t *desired, const ncfg_observed_t *observed, int six_routed,
+    ncfg_firewall_import_t *out, char *err, size_t err_size);
+
+/*
  * The same of this machine: from the observation's saves, whichever iptables
  * holds rules. Both holding some is said, since no one firewall is the two of
  * them, and so is a table of nft's own.

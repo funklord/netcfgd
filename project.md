@@ -7230,20 +7230,29 @@ and says so.
   direction, most of them empty: 780 lines for two zones and a source. What an empty
   chain is gone to for is dropped, and one always gone to is written where it is gone
   from, so a zone is one chain, `IN_public`.
-- **A masquerade or a port forward is named as left out**, rule by rule, with what says
-  it here: it stops with firewalld. So is its reverse path check for IPv6, as a note.
+- **What it translates follows, a step of its own** (the holder, 2026-12-17: "why don't we
+  have address translation and port forwards?"). Asked again once the firewall is kept, the
+  import has its masquerades and forwards as `translation` blocks, with no `replaces`
+  either: the kernel lets one translation stand for a connection, the first, so two that
+  say the same are one. firewalld goes to a zone's chain by the interface, once more for
+  each a packet may have come from and once for what is in no zone; the plainest way to a
+  rule at an interface is what it is there. Each rule stands or falls alone, as nothing is
+  taken away: one by a mark, one for IPv6, or a masquerade where this machine routes IPv6
+  (`nat` is both families') is named. Until this is done the import says not to stop
+  firewalld yet.
+- **Its reverse path check for IPv6 is said in a note**, `spoofed = true` being that here.
 
 Tested by packets (`tests/live/firewalld_import.sh`): the table firewalld 2.3.1's own code
-made, held by an owner, seven ways of asking for six ports and a ping, in both families,
-refused and silence told apart. The answers are the same by firewalld alone, by both, and
-by netcfgd alone.
+made, held by an owner, ten ways of asking for six ports and a ping or the forwards, in
+both families, refused and silence told apart, and by whom the far end was asked. The
+answers are the same by firewalld alone, by both, and by netcfgd alone.
 
 **fw4's is not wanted**: a router's configuration comes with its image, in the factory
 layer, and netcfgd does not read uci's ([0019](doc/decision/0019-no-importers-for-config-stores-that-rewrite-themselves.md)),
 which its table is only the other side of.
 
-*Not done:* firewalld's translation as a `translation` block (10.1066 has that for
-iptables'); running beside a firewalld of a real distribution; `CleanupOnExit=no`, whose
+*Not done:* a zone for a source, whose packets firewalld's forwards at an interface pass
+by: that is a note; running beside a firewalld of a real distribution; `CleanupOnExit=no`, whose
 table stays when firewalld goes.
 
 Tests: `firewall_import_test`, `tests/live/firewall_import.sh` with a table `nft -i` owns.

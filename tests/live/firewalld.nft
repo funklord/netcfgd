@@ -1,5 +1,7 @@
 # What firewalld 2.3.1 loaded for a machine with pub0 in its zone public (ssh, http,
-# 8000-8010, and 5432 from 10.1.2.0/24), int0 in trusted and 192.0.2.0/24 in drop:
+# 8000-8010, and 5432 from 10.1.2.0/24), int0 in trusted, 192.0.2.0/24 in drop, and ext0
+# in external, which masquerades and forwards tcp 8443 to 10.1.3.2:443, tcp 2222 to its own
+# 22, udp 6000-6003 to 10.1.3.2, and tcp 9000 to 10.1.3.2:80 from 203.0.113.0/24 alone:
 # its own code run in a namespace, and `nft list ruleset`. firewalld_import.sh loads it.
 table inet firewalld {
 	flags owner,persist
@@ -15,6 +17,11 @@ table inet firewalld {
 		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 return
 		ip saddr 192.0.2.0/24 jump mangle_PRE_drop
 		ip saddr 192.0.2.0/24 return
+		iifname "ext0" jump mangle_PRE_policy_allow-host-ipv6
+		iifname "ext0" ip daddr 192.0.2.0/24 jump mangle_PRE_external
+		iifname "ext0" ip daddr 192.0.2.0/24 return
+		iifname "ext0" jump mangle_PRE_external
+		iifname "ext0" return
 		iifname "pub0" jump mangle_PRE_policy_allow-host-ipv6
 		iifname "pub0" ip daddr 192.0.2.0/24 jump mangle_PRE_public
 		iifname "pub0" ip daddr 192.0.2.0/24 return
@@ -43,6 +50,11 @@ table inet firewalld {
 		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 return
 		ip saddr 192.0.2.0/24 jump nat_PRE_drop
 		ip saddr 192.0.2.0/24 return
+		iifname "ext0" jump nat_PRE_policy_allow-host-ipv6
+		iifname "ext0" ip daddr 192.0.2.0/24 jump nat_PRE_external
+		iifname "ext0" ip daddr 192.0.2.0/24 return
+		iifname "ext0" jump nat_PRE_external
+		iifname "ext0" return
 		iifname "pub0" jump nat_PRE_policy_allow-host-ipv6
 		iifname "pub0" ip daddr 192.0.2.0/24 jump nat_PRE_public
 		iifname "pub0" ip daddr 192.0.2.0/24 return
@@ -68,14 +80,28 @@ table inet firewalld {
 	chain nat_POSTROUTING_POLICIES {
 		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 jump nat_POST_drop
 		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 return
+		iifname "ext0" ip daddr 192.0.2.0/24 jump nat_POST_drop
+		iifname "ext0" ip daddr 192.0.2.0/24 return
 		iifname "pub0" ip daddr 192.0.2.0/24 jump nat_POST_drop
 		iifname "pub0" ip daddr 192.0.2.0/24 return
 		iifname "int0" ip daddr 192.0.2.0/24 jump nat_POST_drop
 		iifname "int0" ip daddr 192.0.2.0/24 return
 		ip daddr 192.0.2.0/24 jump nat_POST_drop
 		ip daddr 192.0.2.0/24 return
+		oifname "ext0" ip saddr 192.0.2.0/24 jump nat_POST_external
+		oifname "ext0" ip saddr 192.0.2.0/24 return
+		iifname "ext0" oifname "ext0" jump nat_POST_external
+		iifname "ext0" oifname "ext0" return
+		iifname "pub0" oifname "ext0" jump nat_POST_external
+		iifname "pub0" oifname "ext0" return
+		iifname "int0" oifname "ext0" jump nat_POST_external
+		iifname "int0" oifname "ext0" return
+		oifname "ext0" jump nat_POST_external
+		oifname "ext0" return
 		oifname "pub0" ip saddr 192.0.2.0/24 jump nat_POST_public
 		oifname "pub0" ip saddr 192.0.2.0/24 return
+		iifname "ext0" oifname "pub0" jump nat_POST_public
+		iifname "ext0" oifname "pub0" return
 		iifname "pub0" oifname "pub0" jump nat_POST_public
 		iifname "pub0" oifname "pub0" return
 		iifname "int0" oifname "pub0" jump nat_POST_public
@@ -84,6 +110,8 @@ table inet firewalld {
 		oifname "pub0" return
 		oifname "int0" ip saddr 192.0.2.0/24 jump nat_POST_trusted
 		oifname "int0" ip saddr 192.0.2.0/24 return
+		iifname "ext0" oifname "int0" jump nat_POST_trusted
+		iifname "ext0" oifname "int0" return
 		iifname "pub0" oifname "int0" jump nat_POST_trusted
 		iifname "pub0" oifname "int0" return
 		iifname "int0" oifname "int0" jump nat_POST_trusted
@@ -92,6 +120,8 @@ table inet firewalld {
 		oifname "int0" return
 		ip saddr 192.0.2.0/24 jump nat_POST_public
 		ip saddr 192.0.2.0/24 return
+		iifname "ext0" jump nat_POST_public
+		iifname "ext0" return
 		iifname "pub0" jump nat_POST_public
 		iifname "pub0" return
 		iifname "int0" jump nat_POST_public
@@ -108,6 +138,8 @@ table inet firewalld {
 	chain nat_OUTPUT_POLICIES {
 		ip daddr 192.0.2.0/24 jump nat_OUT_drop
 		ip daddr 192.0.2.0/24 return
+		oifname "ext0" jump nat_OUT_external
+		oifname "ext0" return
 		oifname "pub0" jump nat_OUT_public
 		oifname "pub0" return
 		oifname "int0" jump nat_OUT_trusted
@@ -156,6 +188,9 @@ table inet firewalld {
 		ip saddr 192.0.2.0/24 jump filter_IN_policy_allow-host-ipv6
 		ip saddr 192.0.2.0/24 jump filter_IN_drop
 		ip saddr 192.0.2.0/24 drop
+		iifname "ext0" jump filter_IN_policy_allow-host-ipv6
+		iifname "ext0" jump filter_IN_external
+		iifname "ext0" reject with icmpx admin-prohibited
 		iifname "pub0" jump filter_IN_policy_allow-host-ipv6
 		iifname "pub0" jump filter_IN_public
 		iifname "pub0" reject with icmpx admin-prohibited
@@ -170,14 +205,28 @@ table inet firewalld {
 	chain filter_FORWARD_POLICIES {
 		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 jump filter_FWD_drop
 		ip saddr 192.0.2.0/24 ip daddr 192.0.2.0/24 drop
+		oifname "ext0" ip saddr 192.0.2.0/24 jump filter_FWD_drop
+		oifname "ext0" ip saddr 192.0.2.0/24 drop
 		oifname "pub0" ip saddr 192.0.2.0/24 jump filter_FWD_drop
 		oifname "pub0" ip saddr 192.0.2.0/24 drop
 		oifname "int0" ip saddr 192.0.2.0/24 jump filter_FWD_drop
 		oifname "int0" ip saddr 192.0.2.0/24 drop
 		ip saddr 192.0.2.0/24 jump filter_FWD_drop
 		ip saddr 192.0.2.0/24 drop
+		iifname "ext0" ip daddr 192.0.2.0/24 jump filter_FWD_external
+		iifname "ext0" ip daddr 192.0.2.0/24 reject with icmpx admin-prohibited
+		iifname "ext0" oifname "ext0" jump filter_FWD_external
+		iifname "ext0" oifname "ext0" reject with icmpx admin-prohibited
+		iifname "ext0" oifname "pub0" jump filter_FWD_external
+		iifname "ext0" oifname "pub0" reject with icmpx admin-prohibited
+		iifname "ext0" oifname "int0" jump filter_FWD_external
+		iifname "ext0" oifname "int0" reject with icmpx admin-prohibited
+		iifname "ext0" jump filter_FWD_external
+		iifname "ext0" reject with icmpx admin-prohibited
 		iifname "pub0" ip daddr 192.0.2.0/24 jump filter_FWD_public
 		iifname "pub0" ip daddr 192.0.2.0/24 reject with icmpx admin-prohibited
+		iifname "pub0" oifname "ext0" jump filter_FWD_public
+		iifname "pub0" oifname "ext0" reject with icmpx admin-prohibited
 		iifname "pub0" oifname "pub0" jump filter_FWD_public
 		iifname "pub0" oifname "pub0" reject with icmpx admin-prohibited
 		iifname "pub0" oifname "int0" jump filter_FWD_public
@@ -186,6 +235,8 @@ table inet firewalld {
 		iifname "pub0" reject with icmpx admin-prohibited
 		iifname "int0" ip daddr 192.0.2.0/24 jump filter_FWD_trusted
 		iifname "int0" ip daddr 192.0.2.0/24 accept
+		iifname "int0" oifname "ext0" jump filter_FWD_trusted
+		iifname "int0" oifname "ext0" accept
 		iifname "int0" oifname "pub0" jump filter_FWD_trusted
 		iifname "int0" oifname "pub0" accept
 		iifname "int0" oifname "int0" jump filter_FWD_trusted
@@ -194,6 +245,8 @@ table inet firewalld {
 		iifname "int0" accept
 		ip daddr 192.0.2.0/24 jump filter_FWD_public
 		ip daddr 192.0.2.0/24 reject with icmpx admin-prohibited
+		oifname "ext0" jump filter_FWD_public
+		oifname "ext0" reject with icmpx admin-prohibited
 		oifname "pub0" jump filter_FWD_public
 		oifname "pub0" reject with icmpx admin-prohibited
 		oifname "int0" jump filter_FWD_public
@@ -205,6 +258,8 @@ table inet firewalld {
 	chain filter_OUTPUT_POLICIES {
 		ip daddr 192.0.2.0/24 jump filter_OUT_drop
 		ip daddr 192.0.2.0/24 return
+		oifname "ext0" jump filter_OUT_external
+		oifname "ext0" return
 		oifname "pub0" jump filter_OUT_public
 		oifname "pub0" return
 		oifname "int0" jump filter_OUT_trusted
@@ -776,5 +831,174 @@ table inet firewalld {
 	}
 
 	chain mangle_PRE_trusted_post {
+	}
+
+	chain filter_IN_external {
+		jump filter_IN_external_pre
+		jump filter_IN_external_log
+		jump filter_IN_external_deny
+		jump filter_IN_external_allow
+		jump filter_IN_external_post
+		meta l4proto { icmp, ipv6-icmp } accept
+	}
+
+	chain filter_IN_external_pre {
+	}
+
+	chain filter_IN_external_log {
+	}
+
+	chain filter_IN_external_deny {
+	}
+
+	chain filter_IN_external_allow {
+		tcp dport 22 accept
+	}
+
+	chain filter_IN_external_post {
+	}
+
+	chain filter_OUT_external {
+		jump filter_OUT_external_pre
+		jump filter_OUT_external_log
+		jump filter_OUT_external_deny
+		jump filter_OUT_external_allow
+		jump filter_OUT_external_post
+	}
+
+	chain filter_OUT_external_pre {
+	}
+
+	chain filter_OUT_external_log {
+	}
+
+	chain filter_OUT_external_deny {
+	}
+
+	chain filter_OUT_external_allow {
+	}
+
+	chain filter_OUT_external_post {
+	}
+
+	chain nat_OUT_external {
+		jump nat_OUT_external_pre
+		jump nat_OUT_external_log
+		jump nat_OUT_external_deny
+		jump nat_OUT_external_allow
+		jump nat_OUT_external_post
+	}
+
+	chain nat_OUT_external_pre {
+	}
+
+	chain nat_OUT_external_log {
+	}
+
+	chain nat_OUT_external_deny {
+	}
+
+	chain nat_OUT_external_allow {
+	}
+
+	chain nat_OUT_external_post {
+	}
+
+	chain nat_POST_external {
+		jump nat_POST_external_pre
+		jump nat_POST_external_log
+		jump nat_POST_external_deny
+		jump nat_POST_external_allow
+		jump nat_POST_external_post
+	}
+
+	chain nat_POST_external_pre {
+	}
+
+	chain nat_POST_external_log {
+	}
+
+	chain nat_POST_external_deny {
+	}
+
+	chain nat_POST_external_allow {
+		meta nfproto ipv4 oifname != "lo" masquerade
+	}
+
+	chain nat_POST_external_post {
+	}
+
+	chain filter_FWD_external {
+		jump filter_FWD_external_pre
+		jump filter_FWD_external_log
+		jump filter_FWD_external_deny
+		jump filter_FWD_external_allow
+		jump filter_FWD_external_post
+	}
+
+	chain filter_FWD_external_pre {
+	}
+
+	chain filter_FWD_external_log {
+	}
+
+	chain filter_FWD_external_deny {
+	}
+
+	chain filter_FWD_external_allow {
+		oifname "ext0" accept
+	}
+
+	chain filter_FWD_external_post {
+	}
+
+	chain nat_PRE_external {
+		jump nat_PRE_external_pre
+		jump nat_PRE_external_log
+		jump nat_PRE_external_deny
+		jump nat_PRE_external_allow
+		jump nat_PRE_external_post
+	}
+
+	chain nat_PRE_external_pre {
+	}
+
+	chain nat_PRE_external_log {
+	}
+
+	chain nat_PRE_external_deny {
+	}
+
+	chain nat_PRE_external_allow {
+		meta nfproto ipv4 tcp dport 8443 dnat ip to 10.1.3.2:443
+		meta nfproto ipv4 tcp dport 2222 redirect to :22
+		meta nfproto ipv4 udp dport 6000-6003 dnat ip to 10.1.3.2
+		ip saddr 203.0.113.0/24 tcp dport 9000 dnat ip to 10.1.3.2:80
+	}
+
+	chain nat_PRE_external_post {
+	}
+
+	chain mangle_PRE_external {
+		jump mangle_PRE_external_pre
+		jump mangle_PRE_external_log
+		jump mangle_PRE_external_deny
+		jump mangle_PRE_external_allow
+		jump mangle_PRE_external_post
+	}
+
+	chain mangle_PRE_external_pre {
+	}
+
+	chain mangle_PRE_external_log {
+	}
+
+	chain mangle_PRE_external_deny {
+	}
+
+	chain mangle_PRE_external_allow {
+	}
+
+	chain mangle_PRE_external_post {
 	}
 }

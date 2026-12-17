@@ -168,8 +168,8 @@ void ncfg_firewall_import_dialog::keep()
 	if (first && load()) {
 		switch_button->show();
 		anyway->setEnabled(true);
-		said->setText(tr("Kept. This machine also translates addresses or forwards ports in "
-		    "iptables, which is shown above as it would be in netcfgd. Switch that as well, or "
+		said->setText(tr("Kept. This machine also translates addresses or forwards "
+		    "ports, which is shown above as it would be in netcfgd. Switch that as well, or "
 		    "close this and it goes on as it is."));
 	}
 }

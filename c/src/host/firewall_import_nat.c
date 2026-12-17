@@ -461,6 +461,128 @@ static int read_all(nat_t *nat, const import_t *import, const int *going, int *t
 	return -1;
 }
 
+/* One interface's block, after `replaces` where it has that. */
+static void write_place(const place_t *where, ncfg_buf_t *text)
+{
+	if (where->nat) {
+		ncfg_buf_addf(text, "\tnat = true\n");
+	}
+	if (where->address[0]) {
+		ncfg_buf_addf(text, "\tnat_address = \"%s\"\n", where->address);
+	}
+	if (where->clamp) {
+		ncfg_buf_addf(text, "\tclamp_mss = true\n");
+	}
+	ncfg_buf_addf(text, "%s}\n", where->forwards.length ? ncfg_buf_text(&where->forwards) : "");
+}
+
+/* Whether the configuration translates as `item` does already, so that it is not
+ * offered for as long as the program it came from runs. */
+static int has_already(const ncfg_document_t *desired, const ncfg_import_item_t *item)
+{
+	const int  masquerades_there = strcmp(item->target, "MASQUERADE") == 0;
+	const long port = strtol(item->port, NULL, 10);
+	size_t     at;
+	size_t     each;
+
+	for (at = 0; at < desired->interface_count; at++) {
+		const ncfg_interface_t *one = &desired->interfaces[at];
+
+		if (strcmp(one->name, masquerades_there ? item->out : item->in) != 0) {
+			continue;
+		}
+		if (masquerades_there) {
+			return (one->nat.has && one->nat.value) || one->nat_address != NULL;
+		}
+		for (each = 0; each < one->port_forward_count; each++) {
+			const ncfg_port_forward_t *forwarded = &one->port_forwards[each];
+
+			if (forwarded->port == port && (forwarded->protocol == NCFG_PORT_FORWARD_UDP) ==
+			        (strcmp(item->protocol, "udp") == 0)) {
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
+int ncfg_import_beside(import_t *import, const char *who, const ncfg_import_item_t *items,
+    size_t count, const ncfg_document_t *desired, const ncfg_observed_t *observed, int six_routed)
+{
+	ncfg_firewall_import_t *out = import->out;
+	nat_t     *nat = calloc(1, sizeof(*nat));
+	ncfg_buf_t text;
+	size_t     missing = 0;
+	size_t     at;
+
+	if (!nat) {
+		return 0;
+	}
+	nat->desired = desired;
+	nat->observed = observed;
+	nat->six_routed = six_routed;
+	for (at = 0; at < count; at++) {
+		const ncfg_import_item_t *item = &items[at];
+		words_t                   words;
+		size_t                    each;
+		int                       other = 0;
+		int                       ok = 0;
+
+		memset(&words, 0, sizeof(words));
+		(void)snprintf(words.in, sizeof(words.in), "%s", item->in);
+		(void)snprintf(words.out, sizeof(words.out), "%s", item->out);
+		(void)snprintf(words.source, sizeof(words.source), "%s", item->source);
+		(void)snprintf(words.protocol, sizeof(words.protocol), "%s", item->protocol);
+		(void)snprintf(words.port, sizeof(words.port), "%s", item->port);
+		(void)snprintf(words.to, sizeof(words.to), "%.95s", item->to);
+		(void)snprintf(words.target, sizeof(words.target), "%s", item->target);
+		nat->why[0] = '\0';
+		for (each = 0; each < count; each++) {
+			other = other || (items[each].six != item->six && strcmp(items[each].target, item->target) == 0 &&
+			    strcmp(items[each].out, item->out) == 0);
+		}
+		if (item->said[0]) {
+			(void)snprintf(nat->why, sizeof(nat->why), "a translation here cannot say `%.90s`",
+			    item->said);
+		} else if (strcmp(item->target, "MASQUERADE") == 0) {
+			ok = masquerade(nat, &words, item->six, other);
+		} else {
+			ok = forward(nat, &words, item->six);
+		}
+		if (ok) {
+			missing += has_already(desired, item) ? 0u : 1u;
+		} else {
+			ncfg_import_leave(import, item->line, nat->why);
+		}
+	}
+	ncfg_buf_init(&text, 0);
+	for (at = 0; missing && at < nat->count; at++) {
+		if (!nat->places[at].nat && !nat->places[at].forwards.length) {
+			continue;
+		}
+		if (text.length == 0u) {
+			ncfg_buf_addf(&text, "# What %s translates on this machine, imported by netcfgd. %s's own "
+			    "stands beside\n# it until it is stopped, and the two say the same.\n", who, who);
+		} else {
+			ncfg_buf_addf(&text, "\n");
+		}
+		ncfg_buf_addf(&text, "translation \"%s\" {\n", nat->places[at].name);
+		write_place(&nat->places[at], &text);
+	}
+	if (text.length) {
+		free(out->text);
+		out->text = ncfg_buf_failed(&text) ? NULL : strdup(ncfg_buf_text(&text));
+		out->name = "translation";
+		out->rules = missing;
+		out->beside = who;
+		import->oom = import->oom || !out->text;
+	}
+	places_free(nat);
+	free(nat);
+	ncfg_buf_free(&text);
+	return 1;
+}
+
 int ncfg_import_translations(import_t *import, const ncfg_document_t *desired,
     const ncfg_observed_t *observed, int six_routed)
 {
@@ -510,16 +632,7 @@ int ncfg_import_translations(import_t *import, const ncfg_document_t *desired,
 			    "\treplaces = [%s]\n", ncfg_buf_text(&replaces));
 			replaces.length = 0;
 		}
-		if (where->nat) {
-			ncfg_buf_addf(&text, "\tnat = true\n");
-		}
-		if (where->address[0]) {
-			ncfg_buf_addf(&text, "\tnat_address = \"%s\"\n", where->address);
-		}
-		if (where->clamp) {
-			ncfg_buf_addf(&text, "\tclamp_mss = true\n");
-		}
-		ncfg_buf_addf(&text, "%s}\n", where->forwards.length ? ncfg_buf_text(&where->forwards) : "");
+		write_place(where, &text);
 	}
 	if (text.length) {
 		free(out->text);

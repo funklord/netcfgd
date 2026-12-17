@@ -1778,6 +1778,9 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 	int      nft;
 	int      written_in_nft = 0;
 	int      ok;
+	char    *json = NULL;
+	char    *listing = NULL;
+	const char *stays = NULL;
 
 	memset(out, 0, sizeof(*out));
 	if (!observed) {
@@ -1806,13 +1809,19 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 		written_in_nft = 1;
 	}
 	if (written_in_nft) {
-		char *json = NULL;
-		char *listing = NULL;
-
 		ok = ncfg_rules_ruleset(1, &json, err, err_size) &&
 		    ncfg_rules_ruleset(0, &listing, err, err_size) &&
 		    ncfg_firewall_import_nftables(json, listing, observed->iptables_nft_count > 0u, out, err,
 		        err_size);
+		/* netcfgd has that firewall already, and the program it came from runs on:
+		 * what is left is what that translates, and then to stop it. */
+		if (ok && out->beside && out->text &&
+		    stands_already(out->text, desired ? desired->firewall : NULL)) {
+			stays = out->beside;
+			ncfg_firewall_import_free(out);
+			ok = ncfg_firewall_import_firewalld_translations(json, listing, desired, observed,
+			    routes_ipv6(), out, err, err_size);
+		}
 		free(json);
 		free(listing);
 	} else {
@@ -1832,14 +1841,13 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 	}
 	memset(&say, 0, sizeof(say));
 	say.out = out;
-	if (out->beside && out->text && stands_already(out->text, desired ? desired->firewall : NULL)) {
-		const char *who = out->beside;
-
-		ncfg_firewall_import_free(out);
-		memset(out, 0, sizeof(*out));
+	if (stays && out->text) {
+		ncfg_import_note(&say, "netcfgd has %s's firewall already, and this is what it translates. Once "
+		    "this is kept too, stop it for good: `systemctl disable --now %s`", stays, stays);
+	} else if (stays) {
 		ncfg_import_note(&say, "netcfgd has %s's rules already, and %s still runs: a packet has to pass "
 		    "both, so a port opened here stays shut there. Stop it for good with `systemctl disable "
-		    "--now %s`", who, who, who);
+		    "--now %s`%s", stays, stays, stays, out->left_count ? ", which ends what is named above" : "");
 	}
 	for (at = 0; legacy && nft &&
 	    at < observed->iptables_nft_count + observed->ip6tables_nft_count; at++) {

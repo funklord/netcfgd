@@ -532,11 +532,87 @@ static void firewalld_s_table(void)
 	check(firewall && firewall->chain_count == 1u && strcmp(firewall->chains[0].name, "IN_public") == 0 &&
 	    firewall->chains[0].rule_count == 2u, "  one gone to by a zone's interface is a chain, whole");
 	check(firewall && firewall->output.rule_count == 0u, "  and one that says nothing is not there");
-	check(import.left_count == 1u && strstr(import.left[0].why, "nat = true"),
-	    "  what it translates is named as left out");
+	check(import.left_count == 0u && noted(&import, "which can follow and stops with it"),
+	    "  what it translates is said to follow");
 	check(noted(&import, "spoofed = true"), "  and so is its check of where IPv6 comes from");
 	ncfg_document_free(document);
 	ncfg_firewall_import_free(&import);
+}
+
+/* What firewalld translates, with the ways it goes to a zone's chain: by the
+ * interface, again for each a packet came from, and for what is in no zone. */
+#define OUT(name) "{\"match\":{\"op\":\"==\",\"left\":{\"meta\":{\"key\":\"oifname\"}},\"right\":\"" name "\"}},"
+#define HIDES "{\"match\":{\"op\":\"!=\",\"left\":{\"meta\":{\"key\":\"oifname\"}},\"right\":\"lo\"}}," \
+	"{\"masquerade\":null}"
+#define RULE_AT(handle, chain, expr) "{\"rule\":{\"family\":\"inet\",\"table\":\"firewalld\",\"chain\":\"" \
+	chain "\",\"handle\":" handle ",\"expr\":[" expr "]}},"
+
+static void firewalld_s_translations(void)
+{
+	static const char ruleset[] = NFT(
+	    RULE_AT("1", "nat_POSTROUTING", GO("nat_POST_Z"))
+	    RULE_AT("2", "nat_POST_Z", ON("lan0") OUT("wan0") GO("nat_POST_ext"))
+	    RULE_AT("3", "nat_POST_Z", OUT("wan0") GO("nat_POST_ext"))
+	    RULE_AT("4", "nat_POST_Z", OUT("wan0") "{\"return\":null}")
+	    RULE_AT("5", "nat_POST_Z", GO("nat_POST_ext"))
+	    RULE_AT("6", "nat_POST_ext", HIDES)
+	    RULE_AT("7", "nat_PREROUTING", GO("nat_PRE_Z"))
+	    RULE_AT("8", "nat_PRE_Z", ON("wan0") GO("nat_PRE_ext"))
+	    RULE_AT("9", "nat_PRE_Z", GO("nat_PRE_ext"))
+	    RULE_AT("10", "nat_PRE_ext", PORT("8443") "{\"dnat\":{\"family\":\"ip\",\"addr\":\"192.168.1.9\","
+	        "\"port\":443}}")
+	    RULE_AT("11", "nat_PRE_ext", PORT("2222") "{\"redirect\":{\"port\":22}}")
+	    RULE_AT("12", "nat_PRE_ext", PORT("70") "{\"dnat\":{\"family\":\"ip6\",\"addr\":\"fd00::9\"}}")
+	    RULE_AT("13", "nat_PRE_ext", "{\"match\":{\"op\":\"==\",\"left\":{\"meta\":{\"key\":\"mark\"}},"
+	        "\"right\":1}}," PORT("71") "{\"redirect\":{\"port\":22}}")
+	    RULE_AT("14", "nat_PRE_Z", ON("other0") GO("nat_PRE_other"))
+	    RULE_AT("15", "nat_PRE_other", PORT("72") "{\"redirect\":{\"port\":22}}")
+	    TABLE("ip", "none"));
+	static const char have[] = "device \"wan0\" { kind = \"physical\" }\n"
+	    "interface \"wan0\" { config = [\"203.0.113.1/24\"] }\n";
+	char                   err[NCFG_ERROR_MAX] = "";
+	char                   both[4096];
+	ncfg_observed_t        observed;
+	ncfg_firewall_import_t import;
+	ncfg_document_t       *desired = compiled(have);
+	ncfg_document_t       *then = NULL;
+	const ncfg_interface_t *wan;
+	size_t                 at;
+	int                    marks = 0;
+	int                    places = 0;
+
+	memset(&observed, 0, sizeof(observed));
+	if (!desired || !ncfg_firewall_import_firewalld_translations(ruleset, "", desired, &observed, 0,
+	        &import, err, sizeof(err))) {
+		check(0, "what firewalld translates is read");
+		ncfg_document_free(desired);
+		return;
+	}
+	(void)snprintf(both, sizeof(both), "%s%s", have, import.text ? import.text : "");
+	then = compiled(both);
+	wan = then ? &then->interfaces[0] : NULL;
+	check(wan && wan->nat.has && wan->nat.value && wan->port_forward_count == 2u && import.name &&
+	    strcmp(import.name, "translation") == 0 && !strstr(import.text, "replaces"),
+	    "firewalld's masquerade and forwards are its interface's, once each, and take nothing out");
+	for (at = 0; at < import.left_count; at++) {
+		marks += strstr(import.left[at].why, "`mark`") != NULL;
+		places += strstr(import.left[at].why, "no `interface other0`") != NULL;
+	}
+	check(import.left_count == 3u && marks == 1 && places == 1,
+	    "  one for IPv6, one by a mark and one at no interface of ours are each named");
+	ncfg_firewall_import_free(&import);
+	check(then && ncfg_firewall_import_firewalld_translations(ruleset, "", then, &observed, 0, &import,
+	    err, sizeof(err)) && !import.text && import.left_count == 3u,
+	    "  and what netcfgd has is not offered again");
+	if (then) {
+		ncfg_firewall_import_free(&import);
+	}
+	check(ncfg_firewall_import_firewalld_translations(ruleset, "", desired, &observed, 1, &import, err,
+	    sizeof(err)) && import.text && !strstr(import.text, "nat = true") && import.left_count == 4u,
+	    "  a masquerade of IPv4 alone is named where IPv6 is routed, `nat` being both's");
+	ncfg_firewall_import_free(&import);
+	ncfg_document_free(then);
+	ncfg_document_free(desired);
 }
 
 /* A save as the observation holds it: lines, without counters. */
@@ -630,6 +706,7 @@ int main(void)
 	one_family_alone();
 	which_nftables_table_is_taken();
 	firewalld_s_table();
+	firewalld_s_translations();
 	what_iptables_translates();
 	the_old_rules_go_and_come_back();
 	if (failures) {
