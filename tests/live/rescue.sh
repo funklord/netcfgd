@@ -50,8 +50,15 @@ busybox --list | grep -qx udhcpd || skip "this busybox has no udhcpd"
 if [ -z "${NCFG_RESCUE_NS:-}" ]; then
 	NCFG_RESCUE_NS=1
 	export NCFG_RESCUE_NS
-	exec unshare --map-root-user --net -- sh "$0" "$@"
+	exec unshare --map-root-user --mount --net -- sh "$0" "$@"
 fi
+# **No dhcpcd in here.** netcfgd takes it before udhcpc, and these phases are
+# udhcpc's: dhcpcd probes an address for five seconds where a rung lasts four,
+# keeps its pid files in a directory that is root's outside, and leaves its
+# lease in place for the next phase to find. So where the machine has one it is
+# hidden, in this namespace alone.
+dhcpcd=$(command -v dhcpcd || true)
+[ -z "$dhcpcd" ] || mount --bind /dev/null "$dhcpcd" || skip "cannot hide dhcpcd from this namespace"
 ip link add rscp$$ type dummy 2>/dev/null || skip "cannot create a link in a namespace"
 ip link del rscp$$
 

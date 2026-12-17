@@ -180,9 +180,12 @@ check "re-applying changes nothing" "$(uplinks)" "wan0"
 # **The table deleted under the daemon, as OpenWrt's `fw4 flush` deletes it** --
 # which `/etc/init.d/firewall stop` and `restart` run, taking every table on the
 # router. Drift passes dropped `nftables.replace` as naming no interface, so the
-# NAT stayed gone until the next edit (0318); the tick has to put it back. nft(8)
+# NAT stayed gone until the next edit (0318); netcfgd has to put it back. nft(8)
 # is not assumed here, so the deletion is the one netlink batch it would send.
-python3 -I - <<'PY'
+#
+# Asked of the kernel's answer and not of the table, which netcfgd now has back
+# before a look could find it gone (10.1059).
+deleted=$(python3 -I - <<'PY'
 import socket, struct
 def msg(kind, flags, seq, family, res_id, payload=b""):
     body = struct.pack("=BBH", family, 0, socket.htons(res_id)) + payload
@@ -194,9 +197,10 @@ sock = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 12)
 sock.settimeout(2)
 sock.bind((0, 0))
 sock.send(msg(0x10, 1, 1, 0, 10) + msg((10 << 8) | 2, 5, 2, 1, 0, attr) + msg(0x11, 1, 3, 0, 10))
-sock.recv(65536)
+print(struct.unpack_from("=HHIIi", sock.recv(65536), 4)[4])
 PY
-check "the table is gone once deleted" "$(uplinks)" ""
+)
+check "the kernel deleted the table" "$deleted" "0"
 waited=0
 while [ -z "$(uplinks)" ] && [ "$waited" -lt 30 ]; do
 	waited=$((waited + 1))

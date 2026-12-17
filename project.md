@@ -7070,6 +7070,24 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1065 The live suite run whole, and what had stopped testing {#live-suite-2026-12-17}
+
+96 scripts at load 50 to 77: 91 passed or said why they skip, 5 failed, and none of
+the five was a fault in a program.
+
+- **`gui_wifi.sh`: nine of its sixteen probes did not link**, since the dialogs got
+  `choice_edit.cpp` and `word_checks.cpp`, so no window was tested against a running
+  daemon. Linked again, four looked for a text field where there is a chooser now.
+  `tool/probe_sources_gate.py` asks every window test's project for the sources it
+  needs, without building one.
+- **`wifi.sh`** had failed since 10.1037: its stand-in driver lists no management
+  cipher, so WPA3 is refused. It checks that first now, and then goes through a relay
+  that vouches for the cipher, to read WPA3's settings back.
+- **`rescue.sh`** is udhcpc's, and took the machine's dhcpcd where there is one.
+- **`nat.sh`** looked for a table gone that 10.1059 puts back at once.
+- **`network_arrives.sh`** failed the three checks 10.853 names, at load 65: netcfgd
+  had handed the network back before the look. Five runs after it passed.
+
 ## 10.1064 firewalld's table and OpenWrt's are named, and not converted yet {#firewall-written-tables}
 
 Status:  open

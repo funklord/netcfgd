@@ -56,10 +56,12 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-live.XXXXXX")
 cleanup() {
 	[ -n "${daemon:-}" ] && kill "$daemon" 2>/dev/null
 	[ -n "${radio:-}" ] && kill "$radio" 2>/dev/null
+	[ -n "${relay:-}" ] && kill "$relay" 2>/dev/null
 	# **Waited for, not just signalled**: `kill` returns before the child has
 	# stopped writing, and the `rm` below then races it (doc/journal.md 10.476).
 	wait "$daemon" 2>/dev/null || true
 	wait "$radio" 2>/dev/null || true
+	wait "$relay" 2>/dev/null || true
 	# Retry: a signalled daemon writes on its way out, so a single `rm -rf`
 	# races the process the lines above have just asked to stop. A trap that
 	# exits non-zero fails the whole run after every check has passed, which is
@@ -77,7 +79,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-mkdir -p "$work/etc/secrets" "$work/run" "$work/ctrl"
+mkdir -p "$work/etc/secrets" "$work/run" "$work/ctrl" "$work/relay"
 cat > "$work/etc/netcfgd.conf" <<'CONF'
 device lo {
 	wifi {
@@ -136,7 +138,7 @@ chmod 600 "$work/etc/secrets/Office"
 
 export NCFG_CONFIG_DIR="$work/etc"
 export NCFG_RUN_DIR="$work/run"
-export NCFG_WPA_CTRL_DIR="$work/ctrl"
+export NCFG_WPA_CTRL_DIR="$work/relay"
 # **Isolated from the host's NetworkManager state.** netcfgd refuses to start a
 # supplicant on an interface another manager claims, and it learns that from the
 # files NM leaves under `/run/NetworkManager/devices/<ifindex>`. On a developer
@@ -182,6 +184,46 @@ while [ ! -e "$work/ctrl/lo" ]; do
 	sleep 0.1
 done
 
+# **A relay, for the one thing the `wired` driver cannot say.** It lists no
+# management cipher, and netcfgd asks no protected frames of a radio that has
+# none (10.1037): WPA3 is refused and WPA2 goes without. Both are what is to
+# happen, and leave nothing to read back. So every request goes through here to
+# the real supplicant unchanged, but the question which ciphers there are, which
+# is answered as by a radio that has them once `$work/cmac` exists.
+python3 -I - "$work/ctrl/lo" "$work/relay/lo" "$work" <<'PY' &
+import os, select, socket, sys
+real, shown, work = sys.argv[1:]
+front = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+front.bind(shown)
+onward = {}
+while True:
+    for ready in select.select([front, *onward.values()], [], [])[0]:
+        if ready is front:
+            said, who = front.recvfrom(65536)
+            if said == b"GET_CAPABILITY group_mgmt" and os.path.exists(work + "/cmac"):
+                front.sendto(b"AES-128-CMAC", who)
+                continue
+            if who not in onward:
+                onward[who] = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+                onward[who].bind("%s/onward.%d" % (work, len(onward)))
+                onward[who].connect(real)
+            onward[who].send(said)
+        else:
+            for who, each in onward.items():
+                if each is ready:
+                    try:
+                        front.sendto(each.recv(65536), who)
+                    except OSError:
+                        pass
+PY
+relay=$!
+waited=0
+while [ ! -e "$work/relay/lo" ]; do
+	waited=$((waited + 1))
+	[ "$waited" -gt 50 ] && { echo "wifi.sh: the relay never started" >&2; exit 1; }
+	sleep 0.1
+done
+
 "$build/netcfgd" $daemon_flags --no-apply-on-start > "$work/daemon.log" 2>&1 &
 daemon=$!
 waited=0
@@ -217,6 +259,9 @@ contains "a scan serialises" "$("$ncfg" wifi scan --json)" '"access_points"'
 # non-zero and **the reason is asserted rather than ignored** -- a connect that
 # fails for any other cause still fails here, which `|| true` alone would have
 # swallowed.
+attempt=$("$ncfg" wifi connect HomeFiber 2>&1 || true)
+contains "WPA3 is refused of a radio that cannot protect management frames" "$attempt" "no BIP-CMAC"
+: > "$work/cmac"
 attempt=$("$ncfg" wifi connect HomeFiber 2>&1 || true)
 contains "connect loads the network, even where nothing joins" \
 	"$attempt" "did not join within"
