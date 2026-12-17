@@ -271,6 +271,19 @@ int main(int argc, char **argv)
 		    "while the peer with no endpoint writes none");
 	}
 
+	/* What another encapsulation left in the rows Geneve does not show. */
+	{
+		ncfg_device_config tunnel;
+		tunnel.kind = QStringLiteral("tunnel");
+		tunnel.tunnel_mode = QStringLiteral("geneve");
+		tunnel.local = QStringLiteral("192.0.2.1");
+		tunnel.remote = QStringLiteral("198.51.100.1");
+		tunnel.parent = QStringLiteral("eth0");
+		const QString block = ncfg_device_block(QStringLiteral("gnv0"), tunnel);
+		check(block.contains(QStringLiteral("remote")) && !block.contains(QStringLiteral("local")) &&
+		        !block.contains(QStringLiteral("parent")),
+		    "a Geneve tunnel is written with neither a local address nor a parent");
+	}
 	/* A tunnel's two pinned values, which had no field until now. */
 	{
 		ncfg_device_config tunnel;

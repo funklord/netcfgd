@@ -7114,6 +7114,23 @@ X ended it, icon and all.
 `tests/live/gui_stays.sh` runs the program against a daemon, with a tray and without;
 0.90's program fails six of it.
 
+## 10.1074 Every kind of link, asked by a ping across it {#links-by-packet}
+
+Status:  settled 2026-12-17
+Decides: links-by-packet
+
+10.1072's question put to the links: each kind had its attributes read back from the kernel
+and, but for a VLAN and a bridge in passing, none had carried a packet.
+`tests/live/links_traffic.sh` has two machines with one cable and netcfgd at both ends, and
+pings, small and at the link's whole size, across a VLAN, a VXLAN, a macvlan, a bridge, a
+bond (and by its other cable), WireGuard with both families in it, and all seven tunnels.
+All carry.
+
+**A Geneve tunnel with a `local` never settled.** The kernel takes none, so it was planned
+again at every look. It is refused with the reason, as its `parent` is; the window does not
+ask for either. A configuration with one, which 0.90 loaded, does not load until the line
+is taken out. `settled.sh` looks for exactly this and had a Geneve without one.
+
 ## 10.1073 A delegated prefix, asked with a packet from the LAN {#delegation-by-packet}
 
 Status:  settled 2026-12-17

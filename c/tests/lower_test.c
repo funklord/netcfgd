@@ -3245,6 +3245,8 @@ static void kind_cases(void)
 	 * dropped -- and it was, silently. */
 	refuses("device gv0 { tunnel { mode = \"geneve\"; parent = \"eth0\" } }\n",
 	    "no underlay interface", "a geneve tunnel has no parent");
+	refuses("device gv0 { tunnel { mode = \"geneve\"; local = \"192.0.2.1\" } }\n",
+	    "has no `local` address", "  nor a local address, which the kernel does not take");
 	/* A v6 remote on an `ipip` produces a link the kernel refuses to build,
 	 * with an error naming neither. */
 	refuses("device t0 { tunnel { mode = \"ipip\"; remote = \"2001:db8::1\" } }\n",

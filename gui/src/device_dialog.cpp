@@ -452,13 +452,16 @@ QStringList ncfg_device_kind_body(const ncfg_device_config &settings)
 		body << QStringLiteral("\t\tmode = \"%1\"")
 		        .arg(settings.tunnel_mode.isEmpty() ? QStringLiteral("gre")
 		                                            : settings.tunnel_mode);
-		if (!settings.local.isEmpty()) {
+		/* Geneve has neither of these: its rows are not shown, and what another
+		 * encapsulation left in them is not written. */
+		const bool geneve = settings.tunnel_mode == QLatin1String("geneve");
+		if (!geneve && !settings.local.isEmpty()) {
 			body << QStringLiteral("\t\tlocal = \"%1\"").arg(settings.local);
 		}
 		if (!settings.remote.isEmpty()) {
 			body << QStringLiteral("\t\tremote = \"%1\"").arg(settings.remote);
 		}
-		if (!settings.parent.isEmpty()) {
+		if (!geneve && !settings.parent.isEmpty()) {
 			body << QStringLiteral("\t\tparent = \"%1\"").arg(settings.parent);
 		}
 		if (settings.ttl > 0) {
@@ -903,6 +906,9 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	tunnel_mode->setObjectName(QStringLiteral("device_tunnel_mode"));
 	fill(tunnel_mode, tunnel_modes, sizeof(tunnel_modes) / sizeof(tunnel_modes[0]));
 	form->addRow(QStringLiteral("encapsulation"), tunnel_mode);
+	/* After the form is whole, since its rows are what this shows. */
+	connect(tunnel_mode, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+	    &ncfg_device_dialog::kind_changed, Qt::QueuedConnection);
 
 	vxlan_id = new QSpinBox(this);
 	vxlan_id->setObjectName(QStringLiteral("device_vxlan_id"));
@@ -1492,6 +1498,11 @@ void ncfg_device_dialog::kind_changed()
 		const QString wanted = QString::fromLatin1(row.kinds);
 		form->setRowVisible(row.field,
 		    wanted.split(QLatin1Char(' ')).contains(chosen));
+	}
+	if (chosen == QLatin1String("tunnel") &&
+	    tunnel_mode->currentData().toString() == QLatin1String("geneve")) {
+		form->setRowVisible(local, false);
+		form->setRowVisible(parent_link, false);
 	}
 }
 

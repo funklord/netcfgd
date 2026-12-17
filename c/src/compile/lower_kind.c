@@ -608,6 +608,14 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 		    "remove `parent`; geneve sends its outer packets through the routing table");
 		goto drop;
 	}
+	/* Nor a local address, which was accepted, could not be set, and was planned
+	 * again at every look, for ever (10.1074). */
+	if (kind == NCFG_TUNNEL_KIND_GENEVE && config.local) {
+		ncfg_diag(ctx, block->span,
+		    "a `geneve` tunnel has no `local` address: the kernel takes none, and sends from the "
+		    "address of the interface its `remote` is reached by. Remove `local`");
+		goto drop;
+	}
 	/* The endpoints have to agree with each other and with the encapsulation.
 	 * A v6 remote on an `ipip` produces a link the kernel refuses to build,
 	 * with an error naming neither. */

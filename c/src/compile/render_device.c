@@ -292,6 +292,11 @@ static void render_tunnel(const ncfg_tunnel_config_t *tunnel, const char *name,
 	 * and a refusal that cannot fire costs nothing while writing something
 	 * uncompilable costs the save.
 	 */
+	if (tunnel->mode == NCFG_TUNNEL_KIND_GENEVE && (tunnel->local || tunnel->parent)) {
+		ncfg_render_refuse(missing, "device", name,
+		    "a geneve tunnel with a %s, which it cannot have", tunnel->local ? "local address" : "parent");
+		return;
+	}
 	for (end = 0; end < 2u; end++) {
 		const char *address = end ? tunnel->remote : tunnel->local;
 
