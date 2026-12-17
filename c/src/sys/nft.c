@@ -2791,7 +2791,8 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 
 		ncfg_buf_init(&code, 0);
 		put_be32(&code, NFTA_VERDICT_CODE,
-		    rule->action == NCFG_FIREWALL_DROP ? (uint32_t)NF_DROP : (uint32_t)NF_ACCEPT);
+		    rule->action == NCFG_FIREWALL_DROP ? (uint32_t)NF_DROP
+		    : rule->action == NCFG_FIREWALL_RETURN ? (uint32_t)NFT_RETURN : (uint32_t)NF_ACCEPT);
 		ncfg_buf_init(&verdict, 0);
 		ncfg_wire_attr_put_nested(&verdict, NFTA_DATA_VERDICT, &code);
 		put_be32(&data, NFTA_IMMEDIATE_DREG, NFT_REG_VERDICT);
@@ -6640,12 +6641,13 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 				continue;
 			}
 			if (!be32_member(&verdict_area, NFTA_VERDICT_CODE, &code) ||
-			    (code != NF_ACCEPT && code != NF_DROP)) {
+			    (code != NF_ACCEPT && code != NF_DROP && code != (uint32_t)NFT_RETURN)) {
 				ncfg_error_set(err, err_size, "rule `%s` has a verdict netcfgd does not write",
 				    out->name);
 				return 0;
 			}
-			out->action = code == NF_DROP ? NCFG_FIREWALL_DROP : NCFG_FIREWALL_ACCEPT;
+			out->action = code == NF_DROP ? NCFG_FIREWALL_DROP
+			    : code == NF_ACCEPT ? NCFG_FIREWALL_ACCEPT : NCFG_FIREWALL_RETURN;
 			verdict = 1;
 		} else if (strcmp(name, "reject") == 0) {
 			uint32_t type = NFT_REJECT_ICMPX_UNREACH;
@@ -7238,6 +7240,8 @@ const char *ncfg_nft_action_word(int action)
 		return "jump";
 	case NCFG_FIREWALL_GOTO:
 		return "goto";
+	case NCFG_FIREWALL_RETURN:
+		return "return";
 	default:
 		return NULL;
 	}

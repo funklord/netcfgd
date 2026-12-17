@@ -7072,6 +7072,20 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1058 A rule may send a packet back out of a chain, by `return` {#firewall-return}
+
+Status:  settled 2026-12-17
+Decides: firewall-return
+
+The one verdict of nftables and iptables the language lacked, met converting a real
+shape (10.1057): `-A guard -s 192.168.1.9 -j RETURN`, an exemption from the rules
+after it, which without `return` needs every later rule to name the exception.
+`return "NAME" { ... }` goes back to the rule that jumped; in a base chain that is its
+policy, as in both. Not a slot's action: a slot is ahead of every rule, where going
+back is no different from a rule that matches nothing.
+
+Tests: firewall.sh, dialled from an exempt address and from another.
+
 ## 10.1057 The firewall a machine has in iptables becomes netcfgd's {#firewall-import}
 
 Status:  settled 2026-12-17
@@ -7120,7 +7134,7 @@ is nothing to go back to. The window that a drop-in's own pass opened was the
 document's `confirm` or none.
 
 *Not done:* a table of nft's own (`nftables:inet/filter` can be replaced and put back,
-but is not converted); `return`; more than one interface's `from` in a translation.
+but is not converted).
 
 **The window's firewall tab offers it** where iptables filters and netcfgd does not:
 the rules as they would be, what would be lost, *Switch*, then two minutes to press

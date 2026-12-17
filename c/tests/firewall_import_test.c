@@ -278,8 +278,11 @@ static void what_the_hard_shapes_become(void)
 	chain = own_chain(firewall, "LOGDROP");
 	check(chain && chain->rule_count == 2u && chain->rules[0].log,
 	    "a chain of the operator's own comes along, LOG and all");
+	chain = own_chain(firewall, "mine");
+	check(chain && chain->rule_count == 2u && chain->rules[0].action == NCFG_FIREWALL_RETURN &&
+	    chain->rules[1].action == NCFG_FIREWALL_DROP, "  and an exemption by RETURN");
 	check(left(&import, "--match-set bad src"), "an ipset nobody here can match is named as left out");
-	check(import.left_count == 2u, "  and nothing else is");
+	check(import.left_count == 1u, "  and nothing else is");
 	ncfg_document_free(document);
 	ncfg_firewall_import_free(&import);
 }

@@ -139,6 +139,9 @@ static int action_of(const char *word)
 	if (word && strcmp(word, "goto") == 0) {
 		return NCFG_FIREWALL_GOTO;
 	}
+	if (word && strcmp(word, "return") == 0) {
+		return NCFG_FIREWALL_RETURN;
+	}
 	return NCFG_FIREWALL_ACCEPT;
 }
 

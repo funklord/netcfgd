@@ -29,7 +29,8 @@ const char *const chain_names[] = { "input", "forward", "output", "prerouting",
 	"postrouting" };
 
 /* 0294's vocabulary, the whole of it. */
-const char *const action_words[] = { "accept", "drop", "reject", "continue", "jump", "goto" };
+const char *const action_words[] = { "accept", "drop", "reject", "continue", "jump", "goto",
+	"return" };
 const char *const protocol_words[] = { "any", "tcp", "udp", "sctp", "dccp", "udplite",
 	"icmp", "icmpv6", "igmp", "gre", "esp", "ah", "ipip", "sit", "ospf", "pim", "vrrp", "l2tp" };
 
@@ -386,7 +387,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	action->setToolTip(QStringLiteral(
 	    "reject answers the sender that the packet was refused; drop says nothing; continue "
 	    "sets what the rule sets and lets the packet go on; jump sends it through a chain "
-	    "of the firewall's own and back, goto through one and not back."));
+	    "of the firewall's own and back, goto through one and not back; return goes back "
+	    "from one, past its remaining rules."));
 	form->addRow(QStringLiteral("action"), action);
 	/* One of the firewall's own chains, chosen: the compiler refuses a jump to
 	 * a chain it does not have, so typing one only invited a misspelling. */

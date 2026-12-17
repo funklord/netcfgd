@@ -152,6 +152,12 @@ static int rule_action(const char *head, int *out)
 		*out = NCFG_FIREWALL_GOTO;
 		return 1;
 	}
+	/* And back out of it, where the rules after are not for this packet
+	 * (10.1058): what makes an exemption from a chain sayable. */
+	if (strcmp(head, "return") == 0) {
+		*out = NCFG_FIREWALL_RETURN;
+		return 1;
+	}
 	return 0;
 }
 
@@ -1755,7 +1761,8 @@ static int lower_slot(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 				/* A set other rules name, and no verdict of its own (10.933). */
 				slot.action = NCFG_FIREWALL_NONE;
 				have_action = 1;
-			} else if (!rule_action(text, &slot.action)) {
+			} else if (!rule_action(text, &slot.action) ||
+			           slot.action > NCFG_FIREWALL_REJECT) {
 				ncfg_diag(ctx, assignment->span,
 				    "`%s` is not a slot's action: one of accept, drop, reject, none", text);
 				ok = 0;
@@ -2006,7 +2013,7 @@ static int lower_chain(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			if (!rule_action(item->as.block.head, &action)) {
 				ncfg_diag(ctx, item->as.block.span,
 				    "`%s` is not a firewall action: a rule is `accept`, `drop`, "
-				    "`reject`, `continue`, `jump` or `goto`, each with a name, and a "
+				    "`reject`, `continue`, `jump`, `goto` or `return`, each with a name, and a "
 				    "`slot` opens a set for live updates", item->as.block.head);
 				continue;
 			}

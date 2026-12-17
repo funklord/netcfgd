@@ -1073,7 +1073,8 @@ static void settle(import_t *import, save_t *save, chain_t *chain)
 			} else if (at + 1u == chain->count) {
 				rule->gone = 1; /* where the end of the chain goes anyway */
 			} else {
-				why(rule, "netcfgd has no `return`: say what it returns from in the rules after it");
+				rule->target = TARGET_VERDICT;
+				rule->verb = "return";
 			}
 		} else if (rule->target == TARGET_JUMP && !keeper_of(rule->jump)) {
 			const chain_t *to = chain_in(save, chain->table, rule->jump);

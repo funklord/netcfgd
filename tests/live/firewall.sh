@@ -1263,6 +1263,28 @@ check "and the next plan has nothing to do with them" "$(cat "$work/plan")" "not
 check "goto: what guard passes is decided by the chain's policy, not the rule after" \
 	"$(dial_from 127.0.0.1)" "through"
 check "  and what guard drops is dropped" "$(dial_from 127.0.0.2)" "dropped"
+# `return` (10.1058): back to the rule that jumped, past the drop after it.
+cat > "$work/etc/netcfgd.conf" <<'CONF'
+firewall {
+	input {
+		policy = "accept"
+		jump "to-guard" { protocol = "tcp"; port = 7777; chain = "guard" }
+	}
+	forward { policy = "accept" }
+	output { policy = "accept" }
+	chain "guard" {
+		return "exempt" { from = ["127.0.0.1"] }
+		drop "everybody else" { protocol = "tcp" }
+	}
+}
+CONF
+"$ncfg" apply > "$work/apply" 2>&1 || true
+nft list ruleset > "$work/listed" 2>&1 || true
+has "a return as nft writes it" 'ip saddr 127.0.0.1 counter return comment "name=exempt'
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "and the next plan has nothing to do with it" "$(cat "$work/plan")" "nothing to do"
+check "return: who is exempt gets through" "$(dial_from 127.0.0.1)" "through"
+check "  and who is not is dropped" "$(dial_from 127.0.0.2)" "dropped"
 own_chains jump
 "$ncfg" apply > "$work/apply" 2>&1 || true
 check "jump: what guard passes comes back, and the rule after drops it" \

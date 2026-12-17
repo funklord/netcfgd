@@ -1342,6 +1342,8 @@ static const char *firewall_action_word(int action)
 		return "jump";
 	case NCFG_FIREWALL_GOTO:
 		return "goto";
+	case NCFG_FIREWALL_RETURN:
+		return "return";
 	default:
 		/* `value.h`'s convention: no plausible word for a value that is not
 		 * one. A rule this build cannot name is refused by the caller rather

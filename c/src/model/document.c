@@ -2982,7 +2982,7 @@ static const ncfg_type_t globals_type = TYPE("globals block", globals_fields);
 
 /* `continue` is NCFG_FIREWALL_NONE on a rule (0346): it sets and goes on. */
 static const char *const firewall_action_words[] = { "accept", "drop", "reject", "continue",
-	"jump", "goto" };
+	"jump", "goto", "return" };
 static const ncfg_enum_t firewall_action_set = WORD_SET("firewall action", firewall_action_words);
 /* A slot's, which may also be `none` (10.933), in the enum's order. */
 static const char *const firewall_slot_action_words[] = { "accept", "drop", "reject", "none" };

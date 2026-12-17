@@ -770,8 +770,10 @@
 # CHAINS OF THE FIREWALL'S OWN (10.1011): `chain "NAME"` holds rules that
 # several places share, and `jump "RULE" { ...; chain = "NAME" }` sends what
 # the rule matches through them -- back here at their end -- where `goto`
-# does not come back. They have no policy and no slots; their rules must be
-# ones every chain that reaches them allows, and the jumps may not loop.
+# does not come back. `return "RULE" { ... }` goes back before the end, which
+# exempts what it matches from the rules after it. They have no policy and no
+# slots; their rules must be ones every chain that reaches them allows, and the
+# jumps may not loop.
 
 #firewall {
 #	input {
@@ -786,6 +788,7 @@
 #		policy = "accept"
 #	}
 #	chain "guard" {
+#		return "mine" { from = ["192.168.1.9"] }
 #		drop "flood" { state = ["new"]; over = "8/15m" }
 #		accept "rest" { }
 #	}

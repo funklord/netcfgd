@@ -2948,7 +2948,10 @@ typedef enum {
 	/* Into a chain of the firewall's own (10.1011), named by the rule's
 	 * `jump`: back here at its end, or, for `goto`, to what called this one. */
 	NCFG_FIREWALL_JUMP,
-	NCFG_FIREWALL_GOTO
+	NCFG_FIREWALL_GOTO,
+	/* Back to the rule that jumped, and from a base chain to its policy
+	 * (10.1058). */
+	NCFG_FIREWALL_RETURN
 } ncfg_firewall_action_t;
 
 /* A chain's policy, which is what happens to a packet no rule matched. Only

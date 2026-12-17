@@ -1485,7 +1485,7 @@ static void the_undo_copy_restores_what_it_read(void)
 	char                    *groups[] = { (char *)"65534" };
 	ncfg_firewall_rule_t     mangle[4];
 	ncfg_firewall_chain_t    pre;
-	ncfg_firewall_rule_t     own[3];
+	ncfg_firewall_rule_t     own[4];
 	ncfg_firewall_chain_t    guard;
 	ncfg_firewall_chain_t    post;
 	char                    *ack_rst[] = { (char *)"rst", (char *)"ack" };
@@ -1616,10 +1616,13 @@ static void the_undo_copy_restores_what_it_read(void)
 	firewall.forward.policy = NCFG_FIREWALL_POLICY_ACCEPT;
 	firewall.forward.rules = own;
 	firewall.forward.rule_count = 2u;
+	own[3].name = (char *)"exempt";
+	own[3].action = NCFG_FIREWALL_RETURN;
+	own[3].protocol = NCFG_FIREWALL_PROTO_TCP;
 	memset(&guard, 0, sizeof(guard));
 	guard.name = (char *)"guard";
 	guard.rules = &own[2];
-	guard.rule_count = 1u;
+	guard.rule_count = 2u;
 	firewall.chains = &guard;
 	firewall.chain_count = 1u;
 	if (!observed || !(observed->input = strdup("drop")) ||
