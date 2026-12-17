@@ -172,6 +172,32 @@ check $? "  and the log says what was lost, and how to get it back"
 grep -q ':BBDA ' "$R/taken/udp.freed"
 check $? "  and with that program gone, the port is served with nobody's help"
 
+# Another daemon of ours on the same store had the port first, as diskcfgd has where
+# netcfgd is upgraded: one node for both, so the estate reaches this one through it.
+mkdir -p "$R/shared/a" "$R/shared/run1" "$R/shared/run2" "$R/shared/conf"
+chmod 700 "$R/shared/a"
+cp "$R/taken/conf/netcfgd.conf" "$R/shared/conf/"
+unshare -Urn sh -c '
+	d=$2
+	ip link set lo up
+	for at in 1 2; do
+		timeout -k 2 25 "$1" --run-dir "$d/run$at" --config-dir "$d/conf" --no-apply-on-start \
+			--fuzznet-dir "$d/a" --fuzznet-arg --no-log-file > "$d/log$at" 2>&1 &
+		pids="${pids:-} $!"
+		n=0
+		until [ -S "$d/run$at/fuzznet.sock" ] || [ $n -gt 16 ]; do sleep 0.5; n=$((n + 1)); done
+		sleep 1
+	done
+	timeout 8 "${1%netcfgd}ncfg" status --run-dir "$d/run2" > "$d/status" 2>&1
+	echo $? > "$d/status.status"
+	kill -TERM $pids 2>/dev/null
+	wait 2>/dev/null
+' sh "$N" "$R/shared"
+[ "$(cat "$R/shared/status.status")" = 0 ] && grep -q 'passes on what is asked of netcfgd' "$R/shared/log2"
+check $? "with the port held by whoever serves this machine's node, that is said"
+! grep -q 'not reached over the network' "$R/shared/log2"
+check $? "  and not that the machine is cut off"
+
 # The one step: `ncfg pair open` against a running daemon, which opens its port by
 # starting itself over (10.1061): the same process, no restart asked of anybody. A
 # key of the `remote` block that was there before stays, and the file gone, so is

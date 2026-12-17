@@ -7497,7 +7497,12 @@ serves without one: the network side is lost, at error, with the command that
 names the program, and the local side is not. *Not done:* taking the port by
 itself once it is free, as fuzznet is told its port at its start; a restart does.
 
-Tests: node_remote.sh, the port held by another program.
+**Held by whoever serves this machine's node, nothing is lost** (2026-12-17). netcfgd and
+diskcfgd share one node, and upgrading netcfgd on the ml350 left diskcfgd with it and the
+port. The error said the machine was not reached; other hosts read and planned it through
+diskcfgd at the first try. It is a note now, which says so.
+
+Tests: node_remote.sh, the port held by another program, and by one on the same store.
 
 ## 10.1053 A phone's keyboard, met by a first visit {#phone-keyboard}
 

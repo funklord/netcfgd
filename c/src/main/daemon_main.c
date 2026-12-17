@@ -2083,7 +2083,16 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 	 */
 	driven.port_followed = numbered && !ported;
 	if (numbered && !ported && ncfg_main_port_is_wanted(&policy->remote) &&
-	    ncfg_cli_port_is_served()) {
+	    ncfg_cli_port_is_served() && ncfg_node_found(node) == NCFG_NODE_BESIDE_FACE) {
+		/* Two of our daemons share one node, and whichever is there when the other
+		 * starts keeps it, port and all: an upgrade of netcfgd leaves diskcfgd with
+		 * both. The estate then reaches netcfgd through it, so nothing is lost. */
+		ncfg_log_emitf("node", NCFG_LOG_NOTE, "UDP %u is held already, and this machine's fuzznet "
+		    "node is served by another program, which passes on what is asked of netcfgd; netcfgd "
+		    "serves both once that stops (`ss -ulpn sport = :%u` names it)", NCFG_FUZZNET_PORT,
+		    NCFG_FUZZNET_PORT);
+	} else if (numbered && !ported && ncfg_main_port_is_wanted(&policy->remote) &&
+	           ncfg_cli_port_is_served()) {
 		ncfg_log_emitf("node", NCFG_LOG_ERROR, "UDP %u is held by another program, so this "
 		    "machine is not reached over the network, though `remote` opens it: `ss -ulpn "
 		    "sport = :%u` names the program, and netcfgd serves it once that is gone",
