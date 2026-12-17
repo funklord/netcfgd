@@ -1,5 +1,6 @@
 #include "dns_view.h"
 
+#include "in_window.h"
 #include "layout.h"
 #include "ncfg_connection.h"
 
@@ -62,7 +63,7 @@ ncfg_dns_view::ncfg_dns_view(ncfg_connection *connection, QWidget *parent)
 	layout->addWidget(detail);
 
 	auto *controls = new qtkit_flow_layout(nullptr, 0);
-	mode = new QComboBox(this);
+	mode = new qtkit_combo_box(this);
 	mode->setObjectName(QStringLiteral("dns_mode"));
 	for (int i = 0; i < mode_count; i++) {
 		mode->addItem(QString::fromLatin1(modes[i].says), QString::fromLatin1(modes[i].key));

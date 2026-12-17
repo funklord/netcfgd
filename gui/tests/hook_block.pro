@@ -19,3 +19,5 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += hook_block.cpp ../src/hook_dialog.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/hook_dialog.h ../src/ncfg_connection.h
+SOURCES += ../src/in_window.cpp
+include(../../qtkit/qtkit.pri)

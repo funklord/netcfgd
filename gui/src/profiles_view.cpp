@@ -3,6 +3,7 @@
  */
 #include "profiles_view.h"
 
+#include "in_window.h"
 #include "ncfg_connection.h"
 
 #include "table_view.h"
@@ -138,7 +139,7 @@ void ncfg_profiles_view::use_selected()
 	const QString what = name.isEmpty()
 	    ? QStringLiteral("Stop using a profile, and run this machine's own configuration?")
 	    : QStringLiteral("Switch to the \"%1\" profile?").arg(name);
-	const QMessageBox::StandardButton answer = QMessageBox::question(this,
+	const QMessageBox::StandardButton answer = ncfg_box(QMessageBox::Question, this,
 	    QStringLiteral("netcfgd"),
 	    what + QStringLiteral("\n\nThe network is reconfigured as soon as this is "
 	                          "written. Over a remote connection, this can take the "
@@ -151,7 +152,7 @@ void ncfg_profiles_view::use_selected()
 	QString error;
 	if (!connection->profile_set(name, &error)) {
 		/* The daemon's words, which name the tier when the refusal is one. */
-		QMessageBox::warning(this, QStringLiteral("netcfgd"), error);
+		ncfg_box(QMessageBox::Warning, this, QStringLiteral("netcfgd"), error);
 		emit reported(error);
 		return;
 	}
@@ -172,7 +173,7 @@ void ncfg_profiles_view::delete_selected()
 	if (!deletable(name, table->selected_cell(1), table->selected_cell(2))) {
 		return;
 	}
-	const QMessageBox::StandardButton answer = QMessageBox::question(this,
+	const QMessageBox::StandardButton answer = ncfg_box(QMessageBox::Question, this,
 	    QStringLiteral("netcfgd"),
 	    QStringLiteral("Delete the profile \"%1\"?\n\nWhat it saved is gone; the "
 	                   "network is not changed, since it is not in use.")
@@ -183,7 +184,7 @@ void ncfg_profiles_view::delete_selected()
 	}
 	QString error;
 	if (!connection->profile_delete(name, &error)) {
-		QMessageBox::warning(this, QStringLiteral("netcfgd"), error);
+		ncfg_box(QMessageBox::Warning, this, QStringLiteral("netcfgd"), error);
 		emit reported(error);
 		return;
 	}
@@ -194,7 +195,7 @@ void ncfg_profiles_view::delete_selected()
 void ncfg_profiles_view::save_current()
 {
 	bool named = false;
-	const QString name = QInputDialog::getText(this, QStringLiteral("netcfgd"),
+	const QString name = ncfg_ask_text(this, QStringLiteral("netcfgd"),
 	    QStringLiteral("Save what this machine is running as a profile called:"),
 	    QLineEdit::Normal, QString(), &named)
 	                         .trimmed();
@@ -220,12 +221,12 @@ void ncfg_profiles_view::save_current()
 	 * directory, a configuration the renderer will not write out, a profile
 	 * written by hand -- are answers rather than obstacles. */
 	if (!error.contains(QStringLiteral("already exists"))) {
-		QMessageBox::warning(this, QStringLiteral("netcfgd"), error);
+		ncfg_box(QMessageBox::Warning, this, QStringLiteral("netcfgd"), error);
 		emit reported(error);
 		return;
 	}
 
-	const QMessageBox::StandardButton answer = QMessageBox::question(this,
+	const QMessageBox::StandardButton answer = ncfg_box(QMessageBox::Question, this,
 	    QStringLiteral("netcfgd"),
 	    QStringLiteral("\"%1\" already exists. Overwrite it with what this machine is "
 	                   "running?\n\nWhat is in that profile now is replaced.")
@@ -235,7 +236,7 @@ void ncfg_profiles_view::save_current()
 		return;
 	}
 	if (!connection->profile_save(name, true, &error)) {
-		QMessageBox::warning(this, QStringLiteral("netcfgd"), error);
+		ncfg_box(QMessageBox::Warning, this, QStringLiteral("netcfgd"), error);
 		emit reported(error);
 		return;
 	}

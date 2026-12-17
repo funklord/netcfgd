@@ -3,6 +3,7 @@
  */
 #include "links_view.h"
 
+#include "in_window.h"
 #include "layout.h"
 #include "counted.h"
 #include "hand_written.h"
@@ -91,7 +92,7 @@ ncfg_links_view::ncfg_links_view(ncfg_connection *connection, QWidget *parent)
 	 * the dropdown never offers a category with nothing behind it -- and a
 	 * category this build has never heard of still appears, because it came
 	 * from the rows. */
-	filter = new QComboBox(this);
+	filter = new qtkit_combo_box(this);
 	filter->setObjectName(QStringLiteral("link_filter"));
 	filter->addItem(ALL);
 	table->add_control(ncfg_labelled(QStringLiteral("show"), filter, this));
@@ -365,7 +366,7 @@ void ncfg_links_view::explain_selected()
 	}
 
 	ncfg_explain_dialog dialog(connection, name, this);
-	dialog.exec();
+	ncfg_exec(&dialog);
 }
 
 
@@ -403,7 +404,7 @@ void ncfg_links_view::configure_selected()
 			break;
 		}
 	}
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());
@@ -419,7 +420,7 @@ void ncfg_links_view::make_uplink()
 {
 	QString error;
 	if (!connection->make_uplink(&error)) {
-		QMessageBox::warning(this, QStringLiteral("cable, then wifi"), error);
+		ncfg_box(QMessageBox::Warning, this, QStringLiteral("cable, then wifi"), error);
 		emit reported(error);
 		return;
 	}
@@ -432,7 +433,7 @@ void ncfg_links_view::make_uplink()
 void ncfg_links_view::configure_linkset(const QString &name)
 {
 	ncfg_linkset_dialog dialog(connection, name, this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());
@@ -462,7 +463,7 @@ void ncfg_links_view::configure_network(const QString &id)
 		if (connection->written_by_hand(QStringLiteral("wifi-%1").arg(network.id))) {
 			ncfg_show_read_only(&dialog, QStringLiteral("`network \"%1\"`").arg(network.id));
 		}
-		if (dialog.exec() != QDialog::Accepted) {
+		if (ncfg_exec(&dialog) != QDialog::Accepted) {
 			return;
 		}
 		emit reported(dialog.outcome());

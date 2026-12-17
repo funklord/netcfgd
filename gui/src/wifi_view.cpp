@@ -5,6 +5,7 @@
 
 #include "hand_written.h"
 #include "access_point_dialog.h"
+#include "in_window.h"
 #include "network_dialog.h"
 
 #include "add_network_dialog.h"
@@ -84,7 +85,7 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	auto *layout = new QVBoxLayout(this);
 
 	auto *controls = new qtkit_flow_layout(nullptr, 0);
-	interfaces = new QComboBox(this);
+	interfaces = new qtkit_combo_box(this);
 	controls->addWidget(ncfg_labelled(QStringLiteral("interface"), interfaces, this));
 
 	scan_button = new QPushButton(QStringLiteral("scan"), this);
@@ -319,7 +320,7 @@ void ncfg_wifi_view::edit_access_point()
 		ncfg_show_read_only(&dialog,
 		    QStringLiteral("`access_point \"%1\"`").arg(offered.at(row).id));
 	}
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());
@@ -330,7 +331,7 @@ void ncfg_wifi_view::edit_access_point()
 void ncfg_wifi_view::new_access_point()
 {
 	ncfg_access_point_dialog dialog(connection, ncfg_access_point_config(), this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());
@@ -418,7 +419,7 @@ void ncfg_wifi_view::edit_network(const ncfg_saved_network_row &existing)
 	    connection->written_by_hand(QStringLiteral("wifi-%1").arg(existing.id))) {
 		ncfg_show_read_only(&dialog, QStringLiteral("`network \"%1\"`").arg(existing.id));
 	}
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());
@@ -469,7 +470,7 @@ void ncfg_wifi_view::forget_selected()
 	QMessageBox box(QMessageBox::Question, QStringLiteral("netcfgd"), question,
 	            QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 
@@ -520,7 +521,7 @@ void ncfg_wifi_view::add_hidden()
 	if (owe) {
 		dialog.set_owe();
 	}
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	refresh();
@@ -1047,7 +1048,7 @@ void ncfg_wifi_view::add()
 	if (point.owe) {
 		dialog.set_owe();
 	}
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	/* Re-scan rather than patching the row: the daemon has re-read its

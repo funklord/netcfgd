@@ -52,3 +52,4 @@ include(../../../qtkit/qtkit.pri)
 # The chooser the dialogs offer names in (choice_edit.h).
 SOURCES += ../../src/choice_edit.cpp
 HEADERS += ../../src/choice_edit.h
+SOURCES += ../../src/in_window.cpp

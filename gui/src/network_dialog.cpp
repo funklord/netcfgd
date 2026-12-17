@@ -4,6 +4,7 @@
 
 #include "address_editors.h"
 #include "hook_dialog.h"
+#include "in_window.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -116,7 +117,7 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	}
 	form->addRow(QStringLiteral("ssid (hex)"), ssid_hex);
 
-	security = new QComboBox(this);
+	security = new qtkit_combo_box(this);
 	security->setObjectName(QStringLiteral("network_security"));
 	fill(security, securities, sizeof(securities) / sizeof(securities[0]));
 	if (editing) {
@@ -127,7 +128,7 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	}
 	form->addRow(QStringLiteral("security"), security);
 
-	proto = new QComboBox(this);
+	proto = new qtkit_combo_box(this);
 	proto->setObjectName(QStringLiteral("network_proto"));
 	fill(proto, protos, sizeof(protos) / sizeof(protos[0]));
 	/* **Restored, like the security above it.** Without this the combo opened
@@ -145,7 +146,7 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	}
 	form->addRow(QStringLiteral("generation"), proto);
 
-	eap_method = new QComboBox(this);
+	eap_method = new qtkit_combo_box(this);
 	eap_method->setObjectName(QStringLiteral("network_eap"));
 	fill(eap_method, methods, sizeof(methods) / sizeof(methods[0]));
 	form->addRow(QStringLiteral("eap method"), eap_method);
@@ -292,7 +293,7 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	routes = new ncfg_route_editor(QStringLiteral("network"), this);
 	form->addRow(QStringLiteral("routes"), routes);
 
-	dns_mode = new QComboBox(this);
+	dns_mode = new qtkit_combo_box(this);
 	dns_mode->setObjectName(QStringLiteral("network_dns_mode"));
 	fill(dns_mode, dns_modes, sizeof(dns_modes) / sizeof(dns_modes[0]));
 	form->addRow(QStringLiteral("dns"), dns_mode);

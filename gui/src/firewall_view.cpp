@@ -6,6 +6,7 @@
 #include "counted.h"
 #include "firewall_dialog.h"
 #include "firewall_import_dialog.h"
+#include "in_window.h"
 #include "layout.h"
 #include "table_view.h"
 #include "word_checks.h"
@@ -33,7 +34,7 @@ namespace {
 
 QComboBox *policy_box(QWidget *parent, const QString &object)
 {
-	auto *box = new QComboBox(parent);
+	auto *box = new qtkit_combo_box(parent);
 	box->setObjectName(object);
 	/* What a chain netcfgd does not write reads as (10.1034): "accept" there
 	 * was taken for the machine's policy, on one whose INPUT dropped. */
@@ -541,7 +542,7 @@ void ncfg_firewall_view::import_elsewhere()
 		emit changed();
 	});
 	(void)dialog->load();
-	dialog->open();
+	ncfg_open(dialog);
 }
 
 bool ncfg_firewall_view::write(const ncfg_firewall_settings &next, const QString &said)
@@ -632,21 +633,21 @@ void ncfg_firewall_view::slot_dialog(const QString &chain, const ncfg_firewall_s
 	dialog.setWindowTitle(existing.name.isEmpty() ? QStringLiteral("New slot")
 	                                              : QStringLiteral("Slot %1").arg(existing.name));
 	auto *form = new QFormLayout(&dialog);
-	auto *where = new QComboBox(&dialog);
+	auto *where = new qtkit_combo_box(&dialog);
 	for (const char *one : { "input", "forward", "output" }) {
 		where->addItem(QString::fromLatin1(one), QString::fromLatin1(one));
 	}
 	where->setCurrentIndex(where->findData(chain.isEmpty() ? QStringLiteral("forward") : chain));
 	auto *name = new QLineEdit(existing.name, &dialog);
 	name->setPlaceholderText(QStringLiteral("quarantine"));
-	auto *action = new QComboBox(&dialog);
+	auto *action = new qtkit_combo_box(&dialog);
 	for (const char *one : { "drop", "reject", "accept", "none" }) {
 		action->addItem(QString::fromLatin1(one), QString::fromLatin1(one));
 	}
 	if (!existing.action.isEmpty()) {
 		action->setCurrentIndex(action->findData(existing.action));
 	}
-	auto *match = new QComboBox(&dialog);
+	auto *match = new qtkit_combo_box(&dialog);
 	match->addItem(QStringLiteral("source (from)"), QStringLiteral("from"));
 	match->addItem(QStringLiteral("destination (to)"), QStringLiteral("to"));
 	match->setCurrentIndex(match->findData(existing.match == QLatin1String("to")
@@ -658,7 +659,7 @@ void ncfg_firewall_view::slot_dialog(const QString &chain, const ncfg_firewall_s
 	timeout->setObjectName(QStringLiteral("slot_lifetime"));
 	timeout->setRange(0, 999999);
 	timeout->setSpecialValueText(QStringLiteral("until removed"));
-	auto *timeout_unit = new QComboBox(&dialog);
+	auto *timeout_unit = new qtkit_combo_box(&dialog);
 	timeout_unit->setObjectName(QStringLiteral("slot_lifetime_unit"));
 	for (const char *unit : { "seconds", "minutes", "hours", "days" }) {
 		timeout_unit->addItem(QString::fromLatin1(unit));
@@ -683,7 +684,7 @@ void ncfg_firewall_view::slot_dialog(const QString &chain, const ncfg_firewall_s
 	form->addRow(buttons);
 	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	ncfg_firewall_slot_row slot;
@@ -777,7 +778,7 @@ void ncfg_firewall_view::ask_member(bool add)
 		return;
 	}
 	bool          given = false;
-	const QString text = QInputDialog::getText(this,
+	const QString text = ncfg_ask_text(this,
 	    add ? QStringLiteral("Add to slot %1").arg(slot)
 	        : QStringLiteral("Remove from slot %1").arg(slot),
 	    add ? QStringLiteral("Address, and a lifetime after it if it should lapse "
@@ -865,7 +866,7 @@ void ncfg_firewall_view::edit_selected()
 	}
 	ncfg_firewall_rule_dialog dialog(connection, settings, places.at(row).first,
 	    places.at(row).second, this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());
@@ -878,7 +879,7 @@ void ncfg_firewall_view::new_rule()
 	ncfg_firewall_settings base = settings;
 	base.present = true;
 	ncfg_firewall_rule_dialog dialog(connection, base, QStringLiteral("input"), -1, this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());

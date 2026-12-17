@@ -3,6 +3,7 @@
  */
 #include "access_view.h"
 
+#include "in_window.h"
 #include "ncfg_connection.h"
 
 #include <qtkit/flow_layout.h>
@@ -168,9 +169,9 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	frame->setMidLineWidth(2);
 	auto *form = new QFormLayout(frame);
 
-	view_choice = new QComboBox(frame);
-	laptop_choice = new QComboBox(frame);
-	root_choice = new QComboBox(frame);
+	view_choice = new qtkit_combo_box(frame);
+	laptop_choice = new qtkit_combo_box(frame);
+	root_choice = new qtkit_combo_box(frame);
 	/* Named so a test can ask for one by name. The alternative is
 	 * `findChildren<QComboBox *>().first()`, which returns whichever was
 	 * constructed first and is how a probe elsewhere in this project ended up
@@ -198,7 +199,7 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	grants->setSelectionBehavior(QAbstractItemView::SelectRows);
 	grants->setSelectionMode(QAbstractItemView::SingleSelection);
 	form->addRow(QStringLiteral("Each user"), grants);
-	grant_user = new QComboBox(frame);
+	grant_user = new qtkit_combo_box(frame);
 	grant_user->setObjectName(QStringLiteral("access_user_name"));
 	grant_user->setEditable(true);
 	for (const QString &name : local_accounts()) {
@@ -418,7 +419,7 @@ void ncfg_access_view::add_grant_row(const QString &user, const QString &tier, b
 	auto *whole = new QTableWidgetItem();
 	whole->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
 	whole->setCheckState(estate ? Qt::Checked : Qt::Unchecked);
-	auto *choice = new QComboBox(grants);
+	auto *choice = new qtkit_combo_box(grants);
 	for (const char *word : { "none", "view", "laptop", "admin" }) {
 		choice->addItem(QString::fromLatin1(word));
 	}

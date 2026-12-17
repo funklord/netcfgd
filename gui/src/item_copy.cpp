@@ -2,6 +2,7 @@
  * item_copy.cpp -- the filter described in item_copy.h.
  */
 #include "item_copy.h"
+#include "in_window.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -76,7 +77,8 @@ bool ncfg_item_copy::eventFilter(QObject *watched, QEvent *event)
 		QAction      *copy = menu.addAction(QStringLiteral("&Copy"));
 		copy->setShortcut(QKeySequence::Copy);
 		copy->setEnabled(!text.isEmpty());
-		if (menu.exec(static_cast<QContextMenuEvent *>(event)->globalPos()) == copy) {
+		if (qtkit_exec_menu(&menu, view, static_cast<QContextMenuEvent *>(event)->globalPos()) ==
+		    copy) {
 			QApplication::clipboard()->setText(text);
 		}
 		return true;

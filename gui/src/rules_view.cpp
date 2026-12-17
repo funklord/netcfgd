@@ -8,6 +8,7 @@
 #include "rules_view.h"
 
 #include "counted.h"
+#include "in_window.h"
 #include "ncfg_connection.h"
 #include "rule_dialog.h"
 #include "table_view.h"
@@ -50,7 +51,7 @@ void ncfg_rules_view::edit_selected()
 		return;
 	}
 	ncfg_rule_dialog dialog(connection, rules.at(row), this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());
@@ -61,7 +62,7 @@ void ncfg_rules_view::edit_selected()
 void ncfg_rules_view::new_rule()
 {
 	ncfg_rule_dialog dialog(connection, ncfg_rule_row(), this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());

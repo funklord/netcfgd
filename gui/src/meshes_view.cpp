@@ -4,6 +4,7 @@
 #include "meshes_view.h"
 
 #include "counted.h"
+#include "in_window.h"
 #include "mesh_dialog.h"
 #include "table_view.h"
 
@@ -40,7 +41,7 @@ ncfg_meshes_view::ncfg_meshes_view(ncfg_connection *connection, QWidget *parent)
 void ncfg_meshes_view::open(const ncfg_mesh_row &mesh)
 {
 	ncfg_mesh_dialog dialog(connection, mesh, this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());

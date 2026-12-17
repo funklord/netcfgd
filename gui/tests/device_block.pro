@@ -29,3 +29,4 @@ HEADERS += ../src/device_dialog.h ../src/ncfg_connection.h
 SOURCES += ../src/choice_edit.cpp
 
 include(../../qtkit/qtkit.pri)
+SOURCES += ../src/in_window.cpp

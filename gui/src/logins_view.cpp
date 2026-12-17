@@ -3,6 +3,7 @@
  */
 #include "logins_view.h"
 
+#include "in_window.h"
 #include "table_view.h"
 
 #include <QDialogButtonBox>
@@ -253,7 +254,7 @@ void ncfg_login_devices_dialog::remove_selected()
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setTextFormat(Qt::PlainText);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 	if (!connection->login_device_remove(one.print, &error)) {
@@ -352,7 +353,7 @@ void ncfg_logins_view::edit(const ncfg_login_row &login)
 		taken << one.principal;
 	}
 	ncfg_login_dialog dialog(connection, login, taken, this);
-	dialog.exec();
+	ncfg_exec(&dialog);
 	/* Asked whatever was pressed: a save whose password was then refused has
 	 * still kept the login. */
 	if (!dialog.outcome().isEmpty()) {
@@ -381,7 +382,7 @@ void ncfg_logins_view::devices_selected()
 		return;
 	}
 	ncfg_login_devices_dialog dialog(connection, shown.at(row), this);
-	dialog.exec();
+	ncfg_exec(&dialog);
 	if (!dialog.outcome().isEmpty()) {
 		refresh();
 		emit reported(dialog.outcome());
@@ -402,7 +403,7 @@ void ncfg_logins_view::remove_selected()
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setTextFormat(Qt::PlainText);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 	QString error;

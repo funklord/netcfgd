@@ -190,6 +190,7 @@ SOURCES += \
 	src/word_checks.cpp \
 	src/choice_edit.cpp \
 	src/compact.cpp \
+	src/in_window.cpp \
 	src/pair_code.cpp \
 	src/leases_view.cpp \
 	src/table_view.cpp \
@@ -251,6 +252,7 @@ HEADERS += \
 	src/word_checks.h \
 	src/choice_edit.h \
 	src/compact.h \
+	src/in_window.h \
 	src/pair_code.h \
 	src/leases_view.h \
 	src/table_view.h \

@@ -16,3 +16,5 @@ INCLUDEPATH += $$PWD/../src
 
 SOURCES += phone_back.cpp ../src/phone/one_back.cpp
 HEADERS += ../src/phone/one_back.h
+SOURCES += ../src/in_window.cpp
+include(../../qtkit/qtkit.pri)

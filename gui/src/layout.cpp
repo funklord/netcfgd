@@ -274,7 +274,7 @@ bool ncfg_mobile_fit::eventFilter(QObject *watched, QEvent *event)
 		 * are not polished until they are shown, and their width is the
 		 * window's all the same. A message box is a sentence and two buttons,
 		 * and already fits. */
-		if (widget && widget->isWindow() && !qobject_cast<QMessageBox *>(widget)) {
+		if (widget && (widget->isWindow() || dialog) && !qobject_cast<QMessageBox *>(widget)) {
 			for (QWidget *inside : widget->findChildren<QWidget *>()) {
 				fit(inside);
 			}
@@ -282,7 +282,7 @@ bool ncfg_mobile_fit::eventFilter(QObject *watched, QEvent *event)
 				form->setRowWrapPolicy(QFormLayout::WrapAllRows);
 			}
 		}
-		if (dialog && !qobject_cast<QMessageBox *>(dialog)) {
+		if (dialog && dialog->isWindow() && !qobject_cast<QMessageBox *>(dialog)) {
 			dialog->setWindowState(dialog->windowState() | Qt::WindowMaximized);
 		}
 		/* Clear of the bars now, and again once Android has laid its own

@@ -4,6 +4,7 @@
 
 #include "address_editors.h"
 
+#include "in_window.h"
 #include "layout.h"
 
 #include <qtkit/flow_layout.h>
@@ -79,7 +80,7 @@ ncfg_addressing_editor::ncfg_addressing_editor(const QString &prefix, QWidget *p
 
 	/* A row that becomes rows on a phone (10.992). */
 	auto *row = new qtkit_flow_layout(nullptr, 0);
-	kind = new QComboBox(this);
+	kind = new qtkit_combo_box(this);
 	kind->setObjectName(prefix + QStringLiteral("_source_kind"));
 	for (const choice &one : sources) {
 		kind->addItem(QString::fromLatin1(one.shown), QString::fromLatin1(one.key));

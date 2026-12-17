@@ -34,3 +34,5 @@ HEADERS += ../src/block_list_dialog.h ../src/ncfg_connection.h
 # build, so these probes tested the GUI against a daemon nothing installs --
 # and one that has never heard of `dhcp_server` (doc/journal.md 10.606).
 DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
+SOURCES += ../src/in_window.cpp
+include(../../qtkit/qtkit.pri)

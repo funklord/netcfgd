@@ -28,9 +28,10 @@ def needed_by(name):
 	found = set()
 	for path in (SOURCE / f"{name}.cpp", SOURCE / f"{name}.h"):
 		if path.exists():
-			for other in re.findall(r'^\s*#include "([a-z0-9_]+)\.h"', path.read_text(), re.M):
-				if (SOURCE / f"{other}.cpp").exists():
-					found.add(other)
+			for other in re.findall(r'^\s*#include "((?:\.\./)?[a-z0-9_]+)\.h"', path.read_text(), re.M):
+				other = (path.parent / f"{other}.cpp").resolve()
+				if other.exists():
+					found.add(str(other.relative_to(SOURCE).with_suffix("")))
 	return found
 
 
@@ -46,7 +47,7 @@ def main():
 		# One that takes all of gui/src has every file of it.
 		if re.search(r"\$\$files\(\S*src/\*\.cpp\)", text):
 			continue
-		listed = set(re.findall(r"src/([a-z0-9_]+)\.cpp", text))
+		listed = set(re.findall(r"src/((?:phone/)?[a-z0-9_]+)\.cpp", text))
 		for name in sorted(listed):
 			if '#include "qtkit/' in (SOURCE / f"{name}.cpp").read_text() and "qtkit.pri" not in text:
 				print(f"{project.relative_to(ROOT)}: builds {name}.cpp, which needs qtkit.pri")

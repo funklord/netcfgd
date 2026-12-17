@@ -32,3 +32,5 @@ HEADERS += ../../src/ncfg_connection.h ../../src/add_network_dialog.h
 # The chooser the dialogs offer names in (choice_edit.h).
 SOURCES += ../../src/choice_edit.cpp
 HEADERS += ../../src/choice_edit.h
+SOURCES += ../../src/in_window.cpp
+include(../../../qtkit/qtkit.pri)

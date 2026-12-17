@@ -2,6 +2,7 @@
  * global_view.cpp -- the host-wide policy described in global_view.h.
  */
 #include "global_view.h"
+#include "in_window.h"
 #include "word_checks.h"
 #include "choice_edit.h"
 
@@ -63,7 +64,7 @@ const char *const in_use_drop_in = "50-in-use";
 QComboBox *in_use_choice(QWidget *parent, const QString &name, const QString &what,
                          const QString &tip)
 {
-	auto *box = new QComboBox(parent);
+	auto *box = new qtkit_combo_box(parent);
 
 	box->setObjectName(name);
 	box->addItem(QStringLiteral("%1: default (kept)").arg(what), -1);
@@ -153,7 +154,7 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	layout->addLayout(upnp_row);
 
 	auto *offload_row = new qtkit_flow_layout(nullptr, 0);
-	offload = new QComboBox(this);
+	offload = new qtkit_combo_box(this);
 	offload->setObjectName(QStringLiteral("global_offload"));
 	offload->addItem(QStringLiteral("flow offload off"), QString());
 	offload->addItem(QStringLiteral("software flow offload"), QStringLiteral("software"));
@@ -186,7 +187,7 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	/* **What counts as connected** (0243): for the tray, `ncfg wait-online`
 	 * and the estate. */
 	auto *connectivity_row = new qtkit_flow_layout(nullptr, 0);
-	connectivity_requires = new QComboBox(this);
+	connectivity_requires = new qtkit_combo_box(this);
 	connectivity_requires->setObjectName(QStringLiteral("global_connectivity_requires"));
 	connectivity_requires->addItem(QStringLiteral("connected: default (a default route)"),
 	    QString());
@@ -274,7 +275,7 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	confirm_button->setObjectName(QStringLiteral("global_set_confirm"));
 	host_row->addWidget(confirm_button);
 	host_row->addItem(new QSpacerItem(24, 0, QSizePolicy::Fixed, QSizePolicy::Minimum));
-	drift = new QComboBox(this);
+	drift = new qtkit_combo_box(this);
 	drift->setObjectName(QStringLiteral("global_on_drift"));
 	drift->addItem(QStringLiteral("on drift: default (reconcile)"), QString());
 	drift->addItem(QStringLiteral("on drift: reconcile -- put it back"), QStringLiteral("reconcile"));
@@ -502,7 +503,7 @@ void ncfg_global_view::toggle_networking()
 	        : QStringLiteral("Turn this machine's networking back on?\n\nThe interfaces "
 	                         "the configuration describes are brought back up.");
 	const QMessageBox::StandardButton answer =
-	    QMessageBox::question(this, QStringLiteral("netcfgd"), what,
+	    ncfg_box(QMessageBox::Question, this, QStringLiteral("netcfgd"), what,
 	        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 	if (answer != QMessageBox::Yes) {
 		return;
@@ -518,7 +519,7 @@ void ncfg_global_view::toggle_networking()
 
 	QString error;
 	if (!connection->config_put(QString::fromLatin1(drop_in_name), text, true, &error)) {
-		QMessageBox::warning(this, QStringLiteral("netcfgd"), error);
+		ncfg_box(QMessageBox::Warning, this, QStringLiteral("netcfgd"), error);
 		emit reported(error);
 		return;
 	}
@@ -586,7 +587,7 @@ void ncfg_global_view::toggle_upnp()
 			                             "LAN interface"));
 			return;
 		}
-		const QMessageBox::StandardButton answer = QMessageBox::question(this,
+		const QMessageBox::StandardButton answer = ncfg_box(QMessageBox::Question, this,
 		    QStringLiteral("netcfgd"), QString::fromLatin1(upnp_warning),
 		    QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 		if (answer != QMessageBox::Yes) {

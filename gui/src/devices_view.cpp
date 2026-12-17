@@ -5,6 +5,7 @@
 
 #include "hand_written.h"
 #include "device_dialog.h"
+#include "in_window.h"
 #include "ncfg_connection.h"
 #include "table_view.h"
 
@@ -191,7 +192,7 @@ void ncfg_devices_view::refresh()
 void ncfg_devices_view::new_device()
 {
 	ncfg_device_dialog dialog(connection, QString(), this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());
@@ -222,8 +223,9 @@ void ncfg_devices_view::add_vpn_file(const QString &path)
 	if (ncfg_wgquick_name_of(path.toUtf8().constData(), held, sizeof(held))) {
 		name = QString::fromUtf8(held);
 	} else {
-		name = QInputDialog::getText(this, QStringLiteral("add a VPN"),
-		    QStringLiteral("a name for it, at most fifteen letters, digits, - and _"))
+		name = ncfg_ask_text(this, QStringLiteral("add a VPN"),
+		    QStringLiteral("a name for it, at most fifteen letters, digits, - and _"),
+		    QLineEdit::Normal, QString(), nullptr)
 		           .trimmed();
 		if (name.isEmpty()) {
 			return;
@@ -256,7 +258,7 @@ void ncfg_devices_view::configure_selected()
 			break;
 		}
 	}
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());

@@ -6147,6 +6147,18 @@ holder's rather than a worker's:
   window's button needs the daemon to take that from somebody who is not uid 0, which
   it refuses for everything that says who may connect (10.1012, 10.1019). My guess is
   an admin of the machine, for `visitors` alone and no higher than `view`.
+- **Is netcfgd to have a supplicant of its own after all?** (2026-12-17, relayed by
+  hal9001 as the holder's words: "the more we can replace wpa_supplicant the better",
+  "something we do slowly over time".) It would supersede
+  [0016](doc/decision/0016-which-half-of-a-supplicant-could-ever-be-ours.md), which says
+  never to key management and EAP, so it waits for the holder to say so here. What
+  hal9001 measured: a WPA2-PSK station in hostap is about 6,000 lines besides the
+  crypto, 38 KB on RISC-V, and its `test/host/test_wpa_crypto.c` has the vectors. The same code joined a
+  real WPA2 network from an ESP32-C6 that day; renewing the group key is not seen yet. Its
+  order: open networks and drivers that do the handshake themselves; WPA2-PSK; SAE;
+  EAP last or never, wpa_supplicant staying for the rest. It asks for a core with no
+  OS in it, which it could run too. My guess: yes, in that order, starting with open
+  networks by `NL80211_CMD_CONNECT`, in hwsim and with nothing taken from anybody.
 - **The Actions billing state.** Private repositories meter Actions minutes and
   this account's are blocked, so six private trees run nothing while the two
   public ones still execute. Nothing in any tree can fix it, and until it is
@@ -7069,6 +7081,39 @@ their only witness saying `skipped: logging is compiled out` -- C tests by
 exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
+
+## 10.1068 The window on a phone makes no second window, or a screen reader ends it {#phone-in-window}
+
+Status:  settled 2026-12-17
+Decides: phone-in-window
+
+Qt 6.12 on Android aborts a Widgets program that makes a second window while an
+accessibility service runs (QTBUG-144207; hydra measured it first, qtkit passed it
+on). Seen here on a hull phone with TalkBack: "new group..." opened, and the app was
+gone. Every dialog, box, menu and drop-down list is such a window, so for somebody
+who has the screen read to them the app could show links and nothing else.
+
+`gui/src/in_window.h` is what the window calls now. On Android a dialog is a page
+over the main window (`ncfg_exec`, `ncfg_open`, `ncfg_box`, `ncfg_ask_text`), its
+`exec()` and its answer as before; menus and lists are qtkit's sheet. On a desktop
+all are Qt's own. `tool/in_window_gate.py` refuses a plain `dialog.exec()` or `new
+QComboBox`, which work everywhere but there.
+
+- **What a page covers is hidden, not only covered.** Qt asks a window's children in
+  the order they were made which of them is at a point, so what lies behind answers a
+  reader's touch. qtkit's sheet did only cover it, and a touch on a row of a list
+  reached the tabs behind; since its efe2bb3 the sheet is all a reader is shown.
+- **`qtkit_guard_surfaces()`, of the same day, makes a second window safe**, so the
+  first screens and a box with no window under it are guarded by it. The pages stay:
+  they are what was tried here, and need none of Qt's private parts.
+- **A dialog closed is not made a window again.** Destroying a native window that was
+  never shown takes one off Qt's count of surfaces, and at none it answers no reader:
+  the app was up and silent from the first dialog closed.
+- **`adb shell input tap` proves nothing about a reader**: it goes past it to the app.
+  `make hull-phone-reader` writes to the touchscreen itself (`finger.py`), and asks
+  that the screen changed, as "the app is alive" passed on the pairing screen too.
+
+*Not done:* a phone of one's own; tooltips; swiping from one to the next.
 
 ## 10.1067 A window no taller than the desktop's own {#compact-window}
 

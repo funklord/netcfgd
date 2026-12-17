@@ -9,6 +9,7 @@
 
 #include "counted.h"
 #include "hand_written.h"
+#include "in_window.h"
 #include "interface_dialog.h"
 #include "ncfg_connection.h"
 #include "table_view.h"
@@ -62,7 +63,7 @@ void ncfg_hooks_view::edit_selected()
 	if (connection->written_by_hand(QStringLiteral("interface-%1").arg(rows.at(row).interface))) {
 		ncfg_show_read_only(&dialog, QStringLiteral("`interface %1`").arg(rows.at(row).interface));
 	}
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());
@@ -100,7 +101,7 @@ void ncfg_hooks_view::add_hook()
 		return;
 	}
 	bool chosen = false;
-	const QString interface = QInputDialog::getItem(this, QStringLiteral("netcfgd"),
+	const QString interface = ncfg_ask_item(this, QStringLiteral("netcfgd"),
 	    QStringLiteral("Run a hook when this interface changes:"), names, 0, false, &chosen);
 	if (!chosen || interface.isEmpty()) {
 		return;
@@ -114,7 +115,7 @@ void ncfg_hooks_view::add_hook()
 	} else if (auto *start = dialog.findChild<QPushButton *>(QStringLiteral("iface_hook_add"))) {
 		QTimer::singleShot(0, start, &QPushButton::click);
 	}
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());

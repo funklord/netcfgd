@@ -8,6 +8,7 @@
  */
 #include "zone_dialog.h"
 #include "fixed_name.h"
+#include "in_window.h"
 #include "word_checks.h"
 
 #include <QDialogButtonBox>
@@ -100,7 +101,7 @@ ncfg_zone_dialog::ncfg_zone_dialog(ncfg_connection *connection, const ncfg_zone_
 	client_limit->setRange(0, 999999);
 	client_limit->setSpecialValueText(QStringLiteral("no limit"));
 	client_limit->setToolTip(QStringLiteral("each client, each way"));
-	client_limit_unit = new QComboBox(this);
+	client_limit_unit = new qtkit_combo_box(this);
 	client_limit_unit->setObjectName(QStringLiteral("zone_client_limit_unit"));
 	for (const char *unit : { "bit", "kbit", "mbit", "gbit" }) {
 		client_limit_unit->addItem(QString::fromLatin1(unit) + QStringLiteral("/s"),
@@ -206,7 +207,7 @@ void ncfg_zone_dialog::remove()
 	        .arg(before),
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 	QString error;

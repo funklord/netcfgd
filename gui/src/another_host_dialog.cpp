@@ -2,6 +2,7 @@
  * another_host_dialog.cpp -- the question described in another_host_dialog.h.
  */
 #include "another_host_dialog.h"
+#include "in_window.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -25,7 +26,7 @@ ncfg_another_host_dialog::ncfg_another_host_dialog(QWidget *parent) : QDialog(pa
 	auto *layout = new QVBoxLayout(this);
 
 	form = new QFormLayout();
-	known = new QComboBox(this);
+	known = new qtkit_combo_box(this);
 	known->setObjectName(QStringLiteral("visited"));
 	known->addItem(tr("A new one, by its code"), QString());
 	form->addRow(tr("machine"), known);

@@ -4,6 +4,7 @@
 #include "fleet_view.h"
 
 #include "access_view.h"
+#include "in_window.h"
 #include "pair_code.h"
 #include "table_view.h"
 
@@ -128,10 +129,11 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	pair_button->hide();
 	auto *forget_button = new QPushButton(QStringLiteral("Forget this host..."), this);
 	connect(forget_button, &QPushButton::clicked, this, [this]() {
-		if (QMessageBox::question(this, QStringLiteral("Forget this host"),
+		if (ncfg_box(QMessageBox::Question, this, QStringLiteral("Forget this host"),
 		                          QStringLiteral("This phone leaves the host and starts over, "
 		                                         "at the pairing screen, with a new key. For a "
-		                                         "host that moved, or a phone it revoked."))
+		                                         "host that moved, or a phone it revoked."),
+		             QMessageBox::Yes | QMessageBox::No)
 		    != QMessageBox::Yes) {
 			return;
 		}
@@ -139,7 +141,7 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 
 		if (!ncfg_phone_host_forget(
 		        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), qApp, &why)) {
-			QMessageBox::warning(this, QStringLiteral("Forget this host"), why);
+			ncfg_box(QMessageBox::Warning, this, QStringLiteral("Forget this host"), why);
 			return;
 		}
 		/* The app ends here: a window on a host this phone has left shows nothing
@@ -548,7 +550,7 @@ void ncfg_fleet_view::ask_pair()
 	const QString elevate = ncfg_access_view::elevator();
 
 	if (elevate.isEmpty()) {
-		QMessageBox::information(this, QStringLiteral("Pair a phone"),
+		ncfg_box(QMessageBox::Information, this, QStringLiteral("Pair a phone"),
 		                         QStringLiteral("Nothing here can ask for root. In a terminal: "
 		                                        "sudo ncfg pair"));
 		return;
@@ -618,7 +620,7 @@ void ncfg_fleet_view::ask_pair()
 	}
 	arguments << QStringLiteral("ncfg") << QStringLiteral("pair");
 	process.start(elevate, arguments);
-	dialog.exec();
+	ncfg_exec(&dialog);
 	process.disconnect(&dialog);
 	/* Told nothing further: see above. A process we still own is let go of. */
 	process.closeReadChannel(QProcess::StandardOutput);
@@ -685,8 +687,9 @@ bool ncfg_fleet_view::seal(const QString &group, const QString &key, const QStri
 
 void ncfg_fleet_view::ask_reload()
 {
-	if (QMessageBox::question(this, QStringLiteral("Reload all"),
-	        QStringLiteral("Have every node of the estate re-read its configuration?")) ==
+	if (ncfg_box(QMessageBox::Question, this, QStringLiteral("Reload all"),
+	        QStringLiteral("Have every node of the estate re-read its configuration?"),
+	        QMessageBox::Yes | QMessageBox::No) ==
 	    QMessageBox::Yes) {
 		(void)reload_all();
 	}
@@ -702,7 +705,7 @@ void ncfg_fleet_view::ask_member()
 		draw();
 		return;
 	}
-	const QString group = QInputDialog::getText(this, QStringLiteral("Add to group"),
+	const QString group = ncfg_ask_text(this, QStringLiteral("Add to group"),
 	    QStringLiteral("Group:"), QLineEdit::Normal, QString(), &given);
 	if (given && !group.isEmpty()) {
 		(void)add_member(key, group);
@@ -727,7 +730,7 @@ void ncfg_fleet_view::ask_seal()
 	form->addRow(buttons);
 	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-	if (dialog.exec() == QDialog::Accepted) {
+	if (ncfg_exec(&dialog) == QDialog::Accepted) {
 		(void)seal(group->text(), key->text(), value->text());
 	}
 	value->clear();

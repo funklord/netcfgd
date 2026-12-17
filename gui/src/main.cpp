@@ -8,6 +8,7 @@
  * they meant would be a bad hour for somebody.
  */
 #include "compact.h"
+#include "in_window.h"
 #include "item_copy.h"
 #include "main_window.h"
 #include "ncfg_connection.h"
@@ -34,6 +35,7 @@
 
 #include "layout.h"
 
+#include <qtkit/qtkit_surface_guard.h>
 #include <qtkit/theme.h>
 
 #include <QFileInfo>
@@ -157,6 +159,9 @@ int main(int argc, char **argv)
 		Qtty::prepare_environment();
 #endif
 	QApplication application(argc, argv);
+	/* For what is still a window on a phone, the first screens and a box with
+	 * no window to be a page of (in_window.h). Nothing off Android. */
+	qtkit_guard_surfaces(application);
 #ifdef NETCFGD_QTTY
 	/* Before any widget is constructed: setup() settles the font and style,
 	 * and the shared UI derives its metrics from them. After a widget exists
@@ -238,6 +243,9 @@ int main(int argc, char **argv)
 	if (ncfg_layout_resolve(parser.value(layout_option)) == ncfg_layout::mobile) {
 		application.installEventFilter(new ncfg_mobile_fit(&application));
 	}
+	if (qtkit_in_window()) {
+		application.installEventFilter(new ncfg_in_window_menus(&application));
+	}
 
 #ifdef Q_OS_ANDROID
 	application.installEventFilter(new ncfg_one_back(&application));
@@ -285,7 +293,7 @@ int main(int argc, char **argv)
 		                               QStringLiteral("/libncfghost.so"),
 		                           home, &application, &why) ||
 		    !ncfg_fuzznet_user_socket(node_socket, sizeof(node_socket))) {
-			QMessageBox::critical(nullptr, QStringLiteral("netcfgd"), why);
+			ncfg_box(QMessageBox::Critical, nullptr, QStringLiteral("netcfgd"), why);
 			return 1;
 		}
 		phone_host = ncfg_phone_host(QString::fromLocal8Bit(node_socket));
@@ -340,7 +348,7 @@ int main(int argc, char **argv)
 		QMessageBox box(QMessageBox::Critical, QStringLiteral("netcfgd"), error,
 		            QMessageBox::Retry | QMessageBox::Cancel);
 		box.setDefaultButton(QMessageBox::Retry);
-		if (box.exec() != QMessageBox::Retry) {
+		if (ncfg_exec(&box) != QMessageBox::Retry) {
 			return 1;
 		}
 	}

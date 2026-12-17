@@ -24,3 +24,4 @@ HEADERS += ../../src/ncfg_connection.h ../../src/config_view.h \
 
 # The flow layout the views put their rows in (10.990).
 include(../../../qtkit/qtkit.pri)
+SOURCES += ../../src/in_window.cpp

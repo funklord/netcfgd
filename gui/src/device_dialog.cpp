@@ -9,6 +9,7 @@
  * without a daemon.
  */
 #include "device_dialog.h"
+#include "in_window.h"
 #include "word_checks.h"
 #include "choice_edit.h"
 #include "fixed_name.h"
@@ -784,7 +785,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	/* **The kind, which is what makes a link exist.** A bridge, a bond, a
 	 * VLAN, a veth pair: each is a link netcfgd creates rather than finds, and
 	 * this is where a machine's virtual topology is asked for. */
-	kind = new QComboBox(this);
+	kind = new qtkit_combo_box(this);
 	kind->setObjectName(QStringLiteral("device_kind"));
 	fill(kind, kinds, sizeof(kinds) / sizeof(kinds[0]));
 	form->addRow(QStringLiteral("kind"), kind);
@@ -853,7 +854,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 		}
 	}
 
-	bond_mode = new QComboBox(this);
+	bond_mode = new qtkit_combo_box(this);
 	bond_mode->setObjectName(QStringLiteral("device_bond_mode"));
 	fill(bond_mode, bond_modes, sizeof(bond_modes) / sizeof(bond_modes[0]));
 	form->addRow(QStringLiteral("bonding mode"), bond_mode);
@@ -864,7 +865,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	form->addRow(QStringLiteral("link check, ms"), miimon);
 	/* A chooser over the links, as the members are: the compiler refuses one
 	 * that is not a member, in the words the apply shows. */
-	bond_primary = new QComboBox(this);
+	bond_primary = new qtkit_combo_box(this);
 	bond_primary->setObjectName(QStringLiteral("device_bond_primary"));
 	bond_primary->addItem(QStringLiteral("none"), QString());
 	for (const QString &choice : link_choices) {
@@ -878,7 +879,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	vlan_id->setObjectName(QStringLiteral("device_vlan_id"));
 	vlan_id->setRange(0, 4094);
 	form->addRow(QStringLiteral("vlan id"), vlan_id);
-	vlan_protocol = new QComboBox(this);
+	vlan_protocol = new qtkit_combo_box(this);
 	vlan_protocol->setObjectName(QStringLiteral("device_vlan_protocol"));
 	fill(vlan_protocol, vlan_protocols, sizeof(vlan_protocols) / sizeof(vlan_protocols[0]));
 	form->addRow(QStringLiteral("vlan protocol"), vlan_protocol);
@@ -888,7 +889,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	peer->setPlaceholderText(QStringLiteral("the other end's name"));
 	form->addRow(QStringLiteral("peer"), peer);
 
-	macvlan_mode = new QComboBox(this);
+	macvlan_mode = new qtkit_combo_box(this);
 	macvlan_mode->setObjectName(QStringLiteral("device_macvlan_mode"));
 	fill(macvlan_mode, macvlan_modes, sizeof(macvlan_modes) / sizeof(macvlan_modes[0]));
 	form->addRow(QStringLiteral("macvlan mode"), macvlan_mode);
@@ -898,7 +899,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	vrf_table->setRange(0, 4294967);
 	form->addRow(QStringLiteral("routing table"), vrf_table);
 
-	tunnel_mode = new QComboBox(this);
+	tunnel_mode = new qtkit_combo_box(this);
 	tunnel_mode->setObjectName(QStringLiteral("device_tunnel_mode"));
 	fill(tunnel_mode, tunnel_modes, sizeof(tunnel_modes) / sizeof(tunnel_modes[0]));
 	form->addRow(QStringLiteral("encapsulation"), tunnel_mode);
@@ -1071,7 +1072,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	/* **Queueing, which is where bufferbloat is fixed** -- and the only way an
 	 * `ifb` device comes into being. Shown for every kind, because any link
 	 * can be shaped: a cable, a radio, a bridge, a tunnel. */
-	qdisc_kind = new QComboBox(this);
+	qdisc_kind = new qtkit_combo_box(this);
 	qdisc_kind->setObjectName(QStringLiteral("device_qdisc_kind"));
 	fill(qdisc_kind, qdiscs, sizeof(qdiscs) / sizeof(qdiscs[0]));
 	form->addRow(QStringLiteral("queueing"), qdisc_kind);
@@ -1172,7 +1173,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	    "plans nothing for it and reports it as somebody else's."));
 	form->addRow(QString(), managed);
 
-	on_unmanage = new QComboBox(this);
+	on_unmanage = new qtkit_combo_box(this);
 	on_unmanage->setObjectName(QStringLiteral("device_on_unmanage"));
 	fill(on_unmanage, unmanages, sizeof(unmanages) / sizeof(unmanages[0]));
 	form->addRow(QStringLiteral("on handing it over"), on_unmanage);
@@ -1233,7 +1234,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	auto *ethtool_box = new QGroupBox(QStringLiteral("link settings and offloads"), this);
 	ethtool_box->setObjectName(QStringLiteral("device_ethtool"));
 	auto *ethtool = new QFormLayout(ethtool_box);
-	autoneg = new QComboBox(this);
+	autoneg = new qtkit_combo_box(this);
 	autoneg->setObjectName(QStringLiteral("device_autoneg"));
 	fill(autoneg, toggles, sizeof(toggles) / sizeof(toggles[0]));
 	ethtool->addRow(QStringLiteral("autonegotiation"), autoneg);
@@ -1242,11 +1243,11 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	speed->setRange(0, 400000);
 	speed->setSpecialValueText(QStringLiteral("unset"));
 	ethtool->addRow(QStringLiteral("speed, Mbit/s"), speed);
-	duplex = new QComboBox(this);
+	duplex = new qtkit_combo_box(this);
 	duplex->setObjectName(QStringLiteral("device_duplex"));
 	fill(duplex, duplexes, sizeof(duplexes) / sizeof(duplexes[0]));
 	ethtool->addRow(QStringLiteral("duplex"), duplex);
-	wol = new QComboBox(this);
+	wol = new qtkit_combo_box(this);
 	wol->setObjectName(QStringLiteral("device_wol"));
 	fill(wol, wols, sizeof(wols) / sizeof(wols[0]));
 	ethtool->addRow(QStringLiteral("wake on lan"), wol);
@@ -1272,7 +1273,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 		{ &tx_checksum, "device_tx_checksum", "transmit checksums" },
 	};
 	for (const auto &one : offloads) {
-		*one.box = new QComboBox(this);
+		*one.box = new qtkit_combo_box(this);
 		(*one.box)->setObjectName(QString::fromLatin1(one.name));
 		fill(*one.box, toggles, sizeof(toggles) / sizeof(toggles[0]));
 		ethtool->addRow(QString::fromLatin1(one.shown), *one.box);
@@ -1289,7 +1290,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	 * is the half a screenshot is for. */
 	wifi_box->setVisible(false);
 	auto *radio = new QFormLayout(wifi_box);
-	wifi_backend = new QComboBox(this);
+	wifi_backend = new qtkit_combo_box(this);
 	wifi_backend->setObjectName(QStringLiteral("device_wifi_backend"));
 	fill(wifi_backend, backends, sizeof(backends) / sizeof(backends[0]));
 	radio->addRow(QStringLiteral("driven by"), wifi_backend);
@@ -1297,11 +1298,11 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	wifi_autoconnect->setObjectName(QStringLiteral("device_wifi_autoconnect"));
 	wifi_autoconnect->setChecked(true);
 	radio->addRow(QString(), wifi_autoconnect);
-	powersave = new QComboBox(this);
+	powersave = new qtkit_combo_box(this);
 	powersave->setObjectName(QStringLiteral("device_powersave"));
 	fill(powersave, powersaves, sizeof(powersaves) / sizeof(powersaves[0]));
 	radio->addRow(QStringLiteral("power saving"), powersave);
-	mac_policy = new QComboBox(this);
+	mac_policy = new qtkit_combo_box(this);
 	mac_policy->setObjectName(QStringLiteral("device_mac_policy"));
 	fill(mac_policy, mac_policies, sizeof(mac_policies) / sizeof(mac_policies[0]));
 	radio->addRow(QStringLiteral("address once joined"), mac_policy);
@@ -1814,7 +1815,7 @@ void ncfg_device_dialog::remove()
 	        .arg(device),
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 	QString error;
@@ -2066,7 +2067,7 @@ void ncfg_device_dialog::submit()
 				note->setText(error);
 				return;
 			}
-			const QMessageBox::StandardButton answer = QMessageBox::question(this,
+			const QMessageBox::StandardButton answer = ncfg_box(QMessageBox::Question, this,
 			    QStringLiteral("Replace \"%1\"?").arg(stored),
 			    QStringLiteral("%1\n\nReplace what is stored under \"%2\"? What is there "
 			                   "now cannot be got back.").arg(error, stored),

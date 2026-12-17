@@ -8,6 +8,7 @@
 #include "secrets_view.h"
 
 #include "counted.h"
+#include "in_window.h"
 #include "ncfg_connection.h"
 #include "table_view.h"
 
@@ -147,7 +148,7 @@ void ncfg_secrets_view::forget_selected()
 	QMessageBox box(QMessageBox::Warning, QStringLiteral("netcfgd"), question,
 	            QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 
@@ -173,7 +174,7 @@ void ncfg_secrets_view::store_selected()
 	}
 	const ncfg_secret_row secret = shown.at(row);
 	bool given = false;
-	const QString value = QInputDialog::getText(this, QStringLiteral("netcfgd"),
+	const QString value = ncfg_ask_text(this, QStringLiteral("netcfgd"),
 	    QStringLiteral("The value for \"%1\", which %2 refers to:")
 	        .arg(secret.name, secret.used_by.isEmpty() ? QStringLiteral("the configuration")
 	                                                  : secret.used_by),
@@ -203,7 +204,7 @@ void ncfg_secrets_view::show_selected()
 
 	if (!connection->secret_get(secret.name, &value, &error)) {
 		emit reported(error);
-		QMessageBox::warning(this, QStringLiteral("Credential"), error);
+		ncfg_box(QMessageBox::Warning, this, QStringLiteral("Credential"), error);
 		return;
 	}
 	/* Rich text said outright, with both strings escaped: a passphrase may
@@ -217,7 +218,7 @@ void ncfg_secrets_view::show_selected()
 	box.setTextInteractionFlags(Qt::TextSelectableByMouse);
 	value.fill(QChar(0));
 	emit reported(QStringLiteral("showed the credential \"%1\"").arg(secret.name));
-	box.exec();
+	ncfg_exec(&box);
 }
 
 void ncfg_secrets_view::refresh()

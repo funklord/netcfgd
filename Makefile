@@ -1304,6 +1304,8 @@ packaging:
 	@python3 tool/form_coverage_gate.py
 	@# And that each test of a window lists every source that window links.
 	@python3 tool/probe_sources_gate.py
+	@# And that no window is made past gui/src/in_window.h (10.1068).
+	@python3 tool/in_window_gate.py
 	@# And every word table against the enum it indexes. The renderer keeps the
 	@# language's spellings rather than the document's, deliberately; a value
 	@# added to one of those enums without its word makes the renderer write
@@ -2745,6 +2747,11 @@ hull-phone-back:
 hull-phone-visit:
 	@$(MAKE) --no-print-directory -C c
 	@timeout -k 60 3000 sh tests/hull/phone/visit.sh $(HULL) $(PHONE_APK)
+
+# The window on a phone with TalkBack on: a dialog and a list opened by its own
+# gestures, which ended the app until 10.1068; the same APK.
+hull-phone-reader:
+	@timeout -k 60 3000 sh tests/hull/phone/reader.sh $(HULL) $(PHONE_APK)
 
 hull-login:
 	@$(MAKE) --no-print-directory -C c

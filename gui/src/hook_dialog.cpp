@@ -2,6 +2,7 @@
  * hook_dialog.cpp -- the editor described in hook_dialog.h.
  */
 #include "hook_dialog.h"
+#include "in_window.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -115,7 +116,7 @@ ncfg_hook_dialog::ncfg_hook_dialog(const ncfg_hook_script &existing, QWidget *pa
 	auto *layout = new QVBoxLayout(this);
 	auto *form = new QFormLayout();
 
-	phase = new QComboBox(this);
+	phase = new qtkit_combo_box(this);
 	phase->setObjectName(QStringLiteral("hook_phase"));
 	for (const auto &one : phases) {
 		phase->addItem(QString::fromLatin1(one.shown), QString::fromLatin1(one.key));
@@ -311,7 +312,7 @@ void ncfg_hooks_editor::put(const ncfg_hook_script &hook)
 void ncfg_hooks_editor::add()
 {
 	ncfg_hook_dialog dialog(ncfg_hook_script(), this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	ncfg_hook_script written;
@@ -331,7 +332,7 @@ void ncfg_hooks_editor::change()
 		return;
 	}
 	ncfg_hook_dialog dialog(scripts.at(row), this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	ncfg_hook_script changed = scripts.at(row);

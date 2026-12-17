@@ -4,6 +4,7 @@
 #include "add_network_dialog.h"
 #include "choice_edit.h"
 
+#include "in_window.h"
 #include "ncfg_connection.h"
 
 #include <QCheckBox>
@@ -83,7 +84,7 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 		 * read. */
 		proto = nullptr;
 
-		eap_method = new QComboBox(this);
+		eap_method = new qtkit_combo_box(this);
 		/* Named so a test can find them without matching on wording. Two
 		 * of the placeholders below differ only by an "optional" prefix,
 		 * and a probe that matched on text found the wrong field. */
@@ -174,7 +175,7 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 		 * passphrase would be the network's name, for all to read. */
 		passphrase->setFocus();
 
-		proto = new QComboBox(this);
+		proto = new qtkit_combo_box(this);
 		/* Empty first, and it is the default: netcfgd negotiates WPA2 and
 		 * WPA3 both unless told otherwise, and a client that pinned one on
 		 * the operator's behalf would be answering a question nobody asked. */
@@ -350,7 +351,7 @@ QString ncfg_add_network_dialog::store_certificate(const QString &role)
 	 * nobody has another copy of cannot be got back, so replacing one is a
 	 * question and never a default. The daemon's own refusal is what asks
 	 * it, because only the daemon knows the name is taken. */
-	const QMessageBox::StandardButton answer = QMessageBox::question(this,
+	const QMessageBox::StandardButton answer = ncfg_box(QMessageBox::Question, this,
 	    QStringLiteral("Replace \"%1\"?").arg(name),
 	    QStringLiteral("%1\n\nReplace what is stored under \"%2\"?").arg(error, name),
 	    QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
@@ -426,7 +427,7 @@ bool ncfg_ask_hidden_network(QWidget *parent, QString *ssid_hex, QString *shown,
 	/* Asked because nothing else can say it: a scan reads the credential off
 	 * the beacon, and a hidden network's beacon carries no name to match it
 	 * to. */
-	auto *kind = new QComboBox(&dialog);
+	auto *kind = new qtkit_combo_box(&dialog);
 	kind->setObjectName(QStringLiteral("hidden_kind"));
 	kind->addItem(QStringLiteral("passphrase"), QStringLiteral("psk"));
 	kind->addItem(QStringLiteral("login (802.1X)"), QStringLiteral("eap"));
@@ -461,7 +462,7 @@ bool ncfg_ask_hidden_network(QWidget *parent, QString *ssid_hex, QString *shown,
 	QObject::connect(name, &QLineEdit::textChanged, &dialog, check);
 	check();
 
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return false;
 	}
 	const QString chosen = kind->currentData().toString();

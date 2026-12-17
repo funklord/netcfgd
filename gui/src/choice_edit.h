@@ -15,7 +15,9 @@
 #include <QComboBox>
 #include <QStringList>
 
-class ncfg_choice_edit : public QComboBox {
+#include "qtkit/qtkit_sheet.h"
+
+class ncfg_choice_edit : public qtkit_combo_box {
 public:
 	ncfg_choice_edit(const QStringList &choices, QWidget *parent = nullptr);
 

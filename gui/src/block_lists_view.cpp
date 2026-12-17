@@ -5,6 +5,7 @@
 
 #include "counted.h"
 #include "block_list_dialog.h"
+#include "in_window.h"
 #include "table_view.h"
 
 #include <QPushButton>
@@ -39,7 +40,7 @@ ncfg_block_lists_view::ncfg_block_lists_view(ncfg_connection *connection, QWidge
 void ncfg_block_lists_view::open(const ncfg_block_list_row &list)
 {
 	ncfg_block_list_dialog dialog(connection, list, this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());

@@ -4,6 +4,7 @@
 #include "zones_view.h"
 
 #include "counted.h"
+#include "in_window.h"
 #include "table_view.h"
 #include "zone_dialog.h"
 
@@ -40,7 +41,7 @@ ncfg_zones_view::ncfg_zones_view(ncfg_connection *connection, QWidget *parent)
 void ncfg_zones_view::open(const ncfg_zone_row &zone)
 {
 	ncfg_zone_dialog dialog(connection, zone, this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());

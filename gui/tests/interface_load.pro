@@ -47,3 +47,4 @@ include(../../qtkit/qtkit.pri)
 
 # ncfg_labelled, ncfg_wide_enough and ncfg_wrapping_label (10.990).
 SOURCES += ../src/layout.cpp
+SOURCES += ../src/in_window.cpp

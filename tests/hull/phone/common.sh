@@ -95,3 +95,39 @@ type_in() {
 		at=$((at + 30))
 	done
 }
+
+# ---- paired, by typing the code ----
+paired() {
+	[ "$(python3 -I "$here/ask.py" "$(cat "$work/socket")" "get invite")" = "ok 0" ]
+}
+# A finger's tap on the field and on "Use this code", whose places are the
+# pairing screen's at hull.conf's size. A tap that came too soon is tried
+# again, the field emptied first.
+pair_by_code() {
+	app_up
+	attempt=0
+	until paired; do
+		[ "$attempt" -lt 3 ] || {
+			on_phone screencap -p /sdcard/back-pair.png
+			"$adb" -s "$serial" pull /sdcard/back-pair.png "$work/pair.png" > /dev/null 2>&1
+			keep=1
+			echo "$rig: the phone did not pair; what it showed: $work/pair.png"
+			exit 1
+		}
+		attempt=$((attempt + 1))
+		on_phone input swipe 540 560 540 560 90
+		sleep 1
+		on_phone input keyevent 123
+		on_phone input keyevent $(printf '67 %.0s' $(seq 1 160))
+		type_in "$code"
+		on_phone input keyevent 111
+		sleep 1
+		on_phone input swipe 540 640 540 640 90
+		looks=0
+		until paired || [ "$looks" -ge 15 ]; do
+			sleep 2
+			looks=$((looks + 1))
+		done
+	done
+	echo "ok   the phone paired with the host"
+}

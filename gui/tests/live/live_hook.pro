@@ -38,3 +38,4 @@ SOURCES += ../../src/layout.cpp
 # The chooser the dialogs offer names in (choice_edit.h).
 SOURCES += ../../src/choice_edit.cpp ../../src/word_checks.cpp
 HEADERS += ../../src/choice_edit.h ../../src/word_checks.h
+SOURCES += ../../src/in_window.cpp

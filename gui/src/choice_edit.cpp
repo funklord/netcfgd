@@ -7,7 +7,7 @@
 #include <QLocale>
 
 ncfg_choice_edit::ncfg_choice_edit(const QStringList &choices, QWidget *parent)
-    : QComboBox(parent)
+    : qtkit_combo_box(parent)
 {
 	setEditable(true);
 	/* What is typed is the value; it is not added to the list. */

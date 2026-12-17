@@ -4,6 +4,7 @@
 #include "rule_dialog.h"
 #include "choice_edit.h"
 #include "fixed_name.h"
+#include "in_window.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -160,7 +161,7 @@ ncfg_rule_dialog::ncfg_rule_dialog(ncfg_connection *connection, const ncfg_rule_
 	    "the kernel, which is why it is asked for rather than invented."));
 	form->addRow(QStringLiteral("priority (lower first)"), priority);
 
-	family = new QComboBox(this);
+	family = new qtkit_combo_box(this);
 	family->setObjectName(QStringLiteral("rule_family"));
 	fill(family, families, sizeof(families) / sizeof(families[0]));
 	form->addRow(QStringLiteral("family"), family);
@@ -213,7 +214,7 @@ ncfg_rule_dialog::ncfg_rule_dialog(ncfg_connection *connection, const ncfg_rule_
 	invert->setObjectName(QStringLiteral("rule_invert"));
 	form->addRow(QString(), invert);
 
-	action = new QComboBox(this);
+	action = new qtkit_combo_box(this);
 	action->setObjectName(QStringLiteral("rule_action"));
 	fill(action, verbs, sizeof(verbs) / sizeof(verbs[0]));
 	form->addRow(QStringLiteral("then"), action);
@@ -354,7 +355,7 @@ void ncfg_rule_dialog::remove()
 	QMessageBox box(QMessageBox::Question, QStringLiteral("netcfgd"), question,
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 

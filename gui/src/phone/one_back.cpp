@@ -2,6 +2,7 @@
  * one_back.cpp -- the filter described in one_back.h.
  */
 #include "one_back.h"
+#include "../in_window.h"
 
 #include <QApplication>
 #include <QKeyEvent>
@@ -61,6 +62,9 @@ bool ncfg_one_back::eventFilter(QObject *watched, QEvent *event)
 		if (open) {
 			closed = true;
 			open->close();
+			event->accept();
+		} else if (ncfg_close_in_window()) {
+			closed = true;
 			event->accept();
 		} else if (taken) {
 			/* Nothing was open, so this Back was for the program; with the

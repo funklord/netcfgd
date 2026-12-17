@@ -3,6 +3,7 @@
  */
 #include "bluetooth_dialog.h"
 #include "fixed_name.h"
+#include "in_window.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -121,7 +122,7 @@ ncfg_bluetooth_dialog::ncfg_bluetooth_dialog(ncfg_connection *connection,
 	    "and written back in the form netcfgd's configuration language uses."));
 	form->addRow(QStringLiteral("address"), address);
 
-	profile = new QComboBox(this);
+	profile = new qtkit_combo_box(this);
 	profile->setObjectName(QStringLiteral("bt_profile"));
 	for (const auto &one : profiles) {
 		profile->addItem(QString::fromLatin1(one.shown), QString::fromLatin1(one.key));
@@ -257,7 +258,7 @@ void ncfg_bluetooth_dialog::remove()
 	QMessageBox box(QMessageBox::Question, QStringLiteral("netcfgd"), question,
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 

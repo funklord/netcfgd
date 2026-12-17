@@ -1,6 +1,7 @@
 #include "pair_view.h"
 
 #include "../another_host_dialog.h"
+#include "../in_window.h"
 #include "../visit_login.h"
 #include "code_reader.h"
 extern "C" {
@@ -159,7 +160,7 @@ void ncfg_pair_view::log_in(const QString &code)
 			dialog.choose_known();
 		}
 	});
-	if (dialog.exec() != QDialog::Accepted || !dialog.visits()) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted || !dialog.visits()) {
 		return;
 	}
 	auto *visit = new ncfg_visit_login(this);

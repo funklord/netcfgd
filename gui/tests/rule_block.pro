@@ -22,3 +22,5 @@ HEADERS += ../src/rule_dialog.h ../src/ncfg_connection.h
 
 # The chooser the dialogs offer names in (choice_edit.h).
 SOURCES += ../src/choice_edit.cpp
+SOURCES += ../src/in_window.cpp
+include(../../qtkit/qtkit.pri)

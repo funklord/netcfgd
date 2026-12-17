@@ -30,3 +30,4 @@ HEADERS += ../src/phone/phone_host.h ../src/phone/code_reader.h ../src/phone/pai
 
 # The flow layout the views put their rows in (10.990).
 include(../../qtkit/qtkit.pri)
+SOURCES += ../src/in_window.cpp

@@ -37,3 +37,5 @@ DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
 
 # The chooser the dialogs offer names in (choice_edit.h).
 SOURCES += ../src/choice_edit.cpp
+SOURCES += ../src/in_window.cpp
+include(../../qtkit/qtkit.pri)

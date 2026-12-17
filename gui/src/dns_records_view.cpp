@@ -4,6 +4,7 @@
 #include "dns_records_view.h"
 
 #include "dns_record_dialog.h"
+#include "in_window.h"
 #include "table_view.h"
 
 #include <QPushButton>
@@ -38,7 +39,7 @@ ncfg_dns_records_view::ncfg_dns_records_view(ncfg_connection *connection, QWidge
 void ncfg_dns_records_view::open(const ncfg_dns_record_row &record)
 {
 	ncfg_dns_record_dialog dialog(connection, record, this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());

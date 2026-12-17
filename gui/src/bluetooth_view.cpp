@@ -9,6 +9,7 @@
 
 #include "counted.h"
 #include "bluetooth_dialog.h"
+#include "in_window.h"
 #include "ncfg_connection.h"
 #include "table_view.h"
 
@@ -50,7 +51,7 @@ void ncfg_bluetooth_view::edit_selected()
 		return;
 	}
 	ncfg_bluetooth_dialog dialog(connection, devices.at(row), this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());
@@ -61,7 +62,7 @@ void ncfg_bluetooth_view::edit_selected()
 void ncfg_bluetooth_view::new_device()
 {
 	ncfg_bluetooth_dialog dialog(connection, ncfg_bluetooth_row(), this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	emit reported(dialog.outcome());

@@ -9,6 +9,7 @@
  */
 #include "linkset_dialog.h"
 #include "fixed_name.h"
+#include "in_window.h"
 
 #include <qtkit/flow_layout.h>
 
@@ -102,7 +103,7 @@ ncfg_linkset_dialog::ncfg_linkset_dialog(ncfg_connection *connection, const QStr
 
 	/* A row that becomes rows on a phone (10.992). */
 	auto *order = new qtkit_flow_layout(nullptr, 0);
-	candidates = new QComboBox(this);
+	candidates = new qtkit_combo_box(this);
 	candidates->setObjectName(QStringLiteral("linkset_candidates"));
 	add_button = new QPushButton(QStringLiteral("add"), this);
 	add_button->setObjectName(QStringLiteral("linkset_add"));
@@ -351,7 +352,7 @@ void ncfg_linkset_dialog::remove()
 	QMessageBox box(QMessageBox::Question, QStringLiteral("netcfgd"), question,
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 

@@ -3,6 +3,7 @@
  */
 #include "main_window.h"
 #include "another_host_dialog.h"
+#include "in_window.h"
 #include "visit_login.h"
 
 /* C, as `ncfg_connection.h` includes `ncfg_client.h`: the client library's
@@ -278,7 +279,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 */
 	QMenu *help = menuBar()->addMenu(QStringLiteral("&Help"));
 	help->addAction(QStringLiteral("&About netcfgd"), this, [this]() {
-		QMessageBox::about(this, QStringLiteral("About netcfgd"),
+		ncfg_about(this, QStringLiteral("About netcfgd"),
 		    QStringLiteral("<p><b>netcfgd</b> %1</p>"
 		                   "<p>A client for netcfgd: what the machine is doing, what "
 		                   "would change and why, and nothing changed without the plan "
@@ -293,7 +294,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 * estate's other members as this user's host lists them -- by whole
 	 * key, as `where()` names them, since that is what tells them apart. A
 	 * user with no node sees this machine alone. */
-	nodes = new QComboBox(tools);
+	nodes = new qtkit_combo_box(tools);
 	nodes->setObjectName(QStringLiteral("hosts"));
 	/* It has no label beside it, so a screen reader is told what it is. */
 	nodes->setAccessibleName(QStringLiteral("Machine"));
@@ -755,7 +756,7 @@ void ncfg_main_window::join_host()
 	ncfg_visit_login::known(&dialog, [&dialog](const QList<ncfg_visited_t> &machines) {
 		dialog.set_known(machines);
 	});
-	if (dialog.exec() != QDialog::Accepted || dialog.where().isEmpty()) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted || dialog.where().isEmpty()) {
 		return;
 	}
 	if (dialog.visits()) {
@@ -1096,7 +1097,7 @@ void ncfg_main_window::open_apply()
 	 * after exec(), which would leave the window stale for as long as the
 	 * dialog stayed open. */
 	connect(&dialog, &ncfg_apply_dialog::changed, this, &ncfg_main_window::reload);
-	dialog.exec();
+	ncfg_exec(&dialog);
 }
 
 void ncfg_main_window::note(const QString &summary)

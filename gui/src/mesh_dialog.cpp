@@ -4,6 +4,7 @@
 #include "mesh_dialog.h"
 #include "choice_edit.h"
 #include "fixed_name.h"
+#include "in_window.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -81,7 +82,7 @@ ncfg_mesh_dialog::ncfg_mesh_dialog(ncfg_connection *connection, const ncfg_mesh_
 	    "given rather than searching for each other."));
 	form->addRow(QStringLiteral("channel"), channel);
 
-	band = new QComboBox(this);
+	band = new qtkit_combo_box(this);
 	band->setObjectName(QStringLiteral("mesh_band"));
 	band->addItem(QStringLiteral("from the channel"), QString());
 	band->addItem(QStringLiteral("2.4 GHz"), QStringLiteral("2.4"));
@@ -89,7 +90,7 @@ ncfg_mesh_dialog::ncfg_mesh_dialog(ncfg_connection *connection, const ncfg_mesh_
 	band->setCurrentIndex(qMax(0, band->findData(existing.band)));
 	form->addRow(QStringLiteral("band"), band);
 
-	security = new QComboBox(this);
+	security = new qtkit_combo_box(this);
 	security->setObjectName(QStringLiteral("mesh_security"));
 	security->addItem(QStringLiteral("SAE -- a shared password"), QStringLiteral("psk"));
 	security->addItem(QStringLiteral("open -- any node may join"), QStringLiteral("open"));
@@ -235,7 +236,7 @@ void ncfg_mesh_dialog::remove()
 	        .arg(before.id),
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 	QString error;

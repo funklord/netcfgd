@@ -26,3 +26,4 @@ SOURCES += ../../src/choice_edit.cpp ../../src/word_checks.cpp
 HEADERS += ../../src/choice_edit.h ../../src/word_checks.h
 
 include(../../../qtkit/qtkit.pri)
+SOURCES += ../../src/in_window.cpp

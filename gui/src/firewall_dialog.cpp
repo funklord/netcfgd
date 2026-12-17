@@ -4,6 +4,7 @@
  */
 #include "firewall_dialog.h"
 #include "choice_edit.h"
+#include "in_window.h"
 #include "word_checks.h"
 
 #include <QCheckBox>
@@ -365,7 +366,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	auto *layout = new QVBoxLayout(this);
 	auto *form = new QFormLayout();
 
-	chain = new QComboBox(this);
+	chain = new qtkit_combo_box(this);
 	chain->setObjectName(QStringLiteral("firewall_chain"));
 	chain->addItem(QStringLiteral("input -- traffic to this machine"),
 	    QStringLiteral("input"));
@@ -391,7 +392,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	name->setPlaceholderText(QStringLiteral("ssh -- what a refusal names it by"));
 	form->addRow(QStringLiteral("name"), name);
 
-	action = new QComboBox(this);
+	action = new qtkit_combo_box(this);
 	action->setObjectName(QStringLiteral("firewall_action"));
 	for (const char *word : action_words) {
 		action->addItem(QString::fromLatin1(word), QString::fromLatin1(word));
@@ -404,7 +405,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	form->addRow(QStringLiteral("action"), action);
 	/* One of the firewall's own chains, chosen: the compiler refuses a jump to
 	 * a chain it does not have, so typing one only invited a misspelling. */
-	jump = new QComboBox(this);
+	jump = new qtkit_combo_box(this);
 	jump->setObjectName(QStringLiteral("firewall_jump"));
 	jump->addItem(QString());
 	for (const auto &own : settings.own_chains) {
@@ -415,7 +416,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "rule in it, under chain."));
 	form->addRow(QStringLiteral("to chain"), jump);
 
-	protocol = new QComboBox(this);
+	protocol = new qtkit_combo_box(this);
 	/* Editable, so any IP protocol may be typed by number (10.1004). */
 	protocol->setEditable(true);
 	protocol->setObjectName(QStringLiteral("firewall_protocol"));
@@ -664,7 +665,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 			{ 30, "af33" }, { 32, "cs4" }, { 34, "af41" }, { 36, "af42" }, { 38, "af43" },
 			{ 40, "cs5" }, { 44, "va, voice admit" }, { 46, "ef, expedited" },
 			{ 48, "cs6" }, { 56, "cs7" } };
-		*box = new QComboBox(this);
+		*box = new qtkit_combo_box(this);
 		(*box)->addItem(QStringLiteral("none"), -1);
 		for (int value = 0; value <= 63; value++) {
 			QString label = QString::number(value);
@@ -698,7 +699,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	                                       "interface it came in by"), this);
 	spoofed->setObjectName(QStringLiteral("firewall_spoofed"));
 	form->addRow(QString(), spoofed);
-	to_type = new QComboBox(this);
+	to_type = new qtkit_combo_box(this);
 	to_type->setObjectName(QStringLiteral("firewall_to_type"));
 	to_type->addItem(tr("any kind of address"), QString());
 	to_type->addItem(tr("this machine's own"), QStringLiteral("local"));
@@ -722,7 +723,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "port-unreachable. Only for reject with protocol tcp."));
 	form->addRow(QString(), reset);
 	/* 10.998: what a reject answers with, nftables' icmpx codes. */
-	reject_with = new QComboBox(this);
+	reject_with = new qtkit_combo_box(this);
 	reject_with->setObjectName(QStringLiteral("firewall_reject_with"));
 	reject_with->addItem(QStringLiteral("port unreachable"), QString());
 	reject_with->addItem(QStringLiteral("host unreachable"), QStringLiteral("host-unreachable"));
@@ -1187,7 +1188,7 @@ void ncfg_firewall_rule_dialog::remove()
 	QMessageBox box(QMessageBox::Question, QStringLiteral("netcfgd"), question,
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 	source->rules.removeAt(index);

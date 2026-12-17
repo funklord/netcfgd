@@ -3,6 +3,7 @@
  */
 #include "config_view.h"
 
+#include "in_window.h"
 #include "ncfg_connection.h"
 #include "table_view.h"
 
@@ -148,7 +149,7 @@ void ncfg_config_view::remove_selected()
 	QMessageBox box(QMessageBox::Warning, QStringLiteral("netcfgd"), question,
 	            QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 

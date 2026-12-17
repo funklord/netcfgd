@@ -43,3 +43,4 @@ SOURCES += ../src/layout.cpp
 
 # The chooser the dialogs offer names in (choice_edit.h).
 SOURCES += ../src/choice_edit.cpp
+SOURCES += ../src/in_window.cpp

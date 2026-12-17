@@ -4,6 +4,7 @@
 #include "access_point_dialog.h"
 #include "choice_edit.h"
 #include "fixed_name.h"
+#include "in_window.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -272,12 +273,12 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	id->setPlaceholderText(QStringLiteral("the network name to broadcast"));
 	form->addRow(QStringLiteral("name"), id);
 
-	device = new QComboBox(this);
+	device = new qtkit_combo_box(this);
 	device->setObjectName(QStringLiteral("ap_device"));
 	device->setEditable(true);
 	form->addRow(QStringLiteral("radio"), device);
 
-	security = new QComboBox(this);
+	security = new qtkit_combo_box(this);
 	security->setObjectName(QStringLiteral("ap_security"));
 	fill(security, securities, sizeof(securities) / sizeof(securities[0]));
 	form->addRow(QStringLiteral("security"), security);
@@ -330,12 +331,12 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	    "says whose each one is."));
 	form->addRow(QStringLiteral("devices' certificates"), client_ca);
 
-	proto = new QComboBox(this);
+	proto = new qtkit_combo_box(this);
 	proto->setObjectName(QStringLiteral("ap_proto"));
 	fill(proto, protos, sizeof(protos) / sizeof(protos[0]));
 	form->addRow(QStringLiteral("generation"), proto);
 
-	band = new QComboBox(this);
+	band = new qtkit_combo_box(this);
 	band->setObjectName(QStringLiteral("ap_band"));
 	fill(band, bands, sizeof(bands) / sizeof(bands[0]));
 	form->addRow(QStringLiteral("band"), band);
@@ -367,7 +368,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	    "it. Keeping guests off the rest of the network is the firewall's part."));
 	form->addRow(QString(), isolate_stations);
 
-	acl_policy = new QComboBox(this);
+	acl_policy = new qtkit_combo_box(this);
 	acl_policy->setObjectName(QStringLiteral("ap_acl_policy"));
 	fill(acl_policy, acls, sizeof(acls) / sizeof(acls[0]));
 	form->addRow(QStringLiteral("who may associate"), acl_policy);
@@ -378,7 +379,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	            "separated by spaces"));
 	form->addRow(QStringLiteral("stations"), stations);
 
-	width = new QComboBox(this);
+	width = new qtkit_combo_box(this);
 	width->setObjectName(QStringLiteral("ap_width"));
 	fill(width, widths, sizeof(widths) / sizeof(widths[0]));
 	form->addRow(QStringLiteral("width"), width);
@@ -880,7 +881,7 @@ void ncfg_access_point_dialog::remove()
 	QMessageBox box(QMessageBox::Question, QStringLiteral("netcfgd"), question,
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 

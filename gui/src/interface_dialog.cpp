@@ -1,5 +1,6 @@
 #include "interface_dialog.h"
 #include "choice_edit.h"
+#include "in_window.h"
 #include "word_checks.h"
 
 #include "address_editors.h"
@@ -201,7 +202,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	route_editor = new ncfg_route_editor(QStringLiteral("iface"), this);
 	form->addRow(QStringLiteral("routes"), route_editor);
 
-	dns_mode = new QComboBox(this);
+	dns_mode = new qtkit_combo_box(this);
 	dns_mode->setObjectName(QStringLiteral("iface_dns_mode"));
 	fill(dns_mode, dns_modes, sizeof(dns_modes) / sizeof(dns_modes[0]));
 	form->addRow(QStringLiteral("dns"), dns_mode);
@@ -223,7 +224,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	            "interface's servers"));
 	form->addRow(QStringLiteral("routing domains"), dns_domains);
 
-	on_drift = new QComboBox(this);
+	on_drift = new qtkit_combo_box(this);
 	on_drift->setObjectName(QStringLiteral("iface_on_drift"));
 	fill(on_drift, drifts, sizeof(drifts) / sizeof(drifts[0]));
 	form->addRow(QStringLiteral("when it drifts"), on_drift);
@@ -246,7 +247,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	 * hardware -- and two screens writing one `device` block into two drop-ins
 	 * is a duplicate block the loader refuses. Decision 0250. */
 
-	detection = new QComboBox(this);
+	detection = new qtkit_combo_box(this);
 	detection->setObjectName(QStringLiteral("iface_detection"));
 	/*
 	 * **Before `reload_detections`, which writes to it on its failure path.**
@@ -287,7 +288,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	 * not told about. */
 	connect(new_probe, &QPushButton::clicked, this, [this]() {
 		ncfg_probe_dialog dialog(this->connection, ncfg_probe_row(), this);
-		if (dialog.exec() == QDialog::Accepted) {
+		if (ncfg_exec(&dialog) == QDialog::Accepted) {
 			reload_detections(dialog.written_name());
 			note->setText(dialog.outcome());
 		}
@@ -534,7 +535,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	advertise_prefixes->setPlaceholderText(QStringLiteral("@pd:wan0/1 -- a delegated prefix, "
 	                                     "and which subnet of it"));
 	form->addRow(QStringLiteral("prefixes"), advertise_prefixes);
-	advertise_backend = new QComboBox(this);
+	advertise_backend = new qtkit_combo_box(this);
 	advertise_backend->setObjectName(QStringLiteral("iface_advertise_backend"));
 	advertise_backend->addItem(QStringLiteral("whichever is installed"), QStringLiteral("auto"));
 	advertise_backend->addItem(QStringLiteral("radvd"), QStringLiteral("radvd"));
@@ -568,7 +569,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	dot1x = new QCheckBox(QStringLiteral("authenticate this port with 802.1X"), this);
 	dot1x->setObjectName(QStringLiteral("iface_dot1x"));
 	form->addRow(QString(), dot1x);
-	dot1x_method = new QComboBox(this);
+	dot1x_method = new qtkit_combo_box(this);
 	dot1x_method->setObjectName(QStringLiteral("iface_dot1x_method"));
 	dot1x_method->addItem(QStringLiteral("PEAP"), QStringLiteral("peap"));
 	dot1x_method->addItem(QStringLiteral("TTLS"), QStringLiteral("ttls"));
@@ -629,7 +630,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	 * which the compiler checks. */
 	/* One of the zones the configuration declares, which the compiler
 	 * refuses otherwise: chosen, not typed (the holder, 2026-12-13). */
-	zone = new QComboBox(this);
+	zone = new qtkit_combo_box(this);
 	zone->setObjectName(QStringLiteral("iface_zone"));
 	zone->addItem(QString());
 	{
@@ -976,7 +977,7 @@ void ncfg_interface_dialog::edit_detection()
 		}
 	}
 	ncfg_probe_dialog dialog(connection, opening, this);
-	if (dialog.exec() != QDialog::Accepted) {
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
 		return;
 	}
 	/* An edit of a shipped example is saved as a copy in /etc, so the list has

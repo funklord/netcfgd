@@ -37,3 +37,4 @@ DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
 
 # The flow layout word_checks puts its boxes in.
 include(../../qtkit/qtkit.pri)
+SOURCES += ../src/in_window.cpp

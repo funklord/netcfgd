@@ -39,3 +39,4 @@ DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
 SOURCES += ../src/choice_edit.cpp
 
 include(../../qtkit/qtkit.pri)
+SOURCES += ../src/in_window.cpp

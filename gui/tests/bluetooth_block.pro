@@ -19,3 +19,5 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += bluetooth_block.cpp ../src/bluetooth_dialog.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/bluetooth_dialog.h ../src/ncfg_connection.h
+SOURCES += ../src/in_window.cpp
+include(../../qtkit/qtkit.pri)

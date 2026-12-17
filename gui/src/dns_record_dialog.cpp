@@ -3,6 +3,7 @@
  */
 #include "dns_record_dialog.h"
 #include "fixed_name.h"
+#include "in_window.h"
 
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -195,7 +196,7 @@ void ncfg_dns_record_dialog::remove()
 	                   "apply.").arg(before),
 	    QMessageBox::Cancel | QMessageBox::Yes, this);
 	box.setDefaultButton(QMessageBox::Cancel);
-	if (box.exec() != QMessageBox::Yes) {
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
 		return;
 	}
 	QString error;
