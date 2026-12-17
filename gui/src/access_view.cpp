@@ -202,6 +202,8 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	grant_user = new qtkit_combo_box(frame);
 	grant_user->setObjectName(QStringLiteral("access_user_name"));
 	grant_user->setEditable(true);
+	/* Typed is typed: Qt would finish it with a name that begins so. */
+	grant_user->setCompleter(nullptr);
 	for (const QString &name : local_accounts()) {
 		grant_user->addItem(name);
 	}

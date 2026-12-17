@@ -7082,6 +7082,18 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1069 A name typed in the window is the name that is saved {#typed-is-typed}
+
+Status:  settled 2026-12-17
+Decides: typed-is-typed
+
+Every box that takes a typed name and offers some had Qt's in-line completion: `eth`
+typed for a pattern became `eth0`, `wlan0` became a `Wlan0` that was offered, and the
+user a grant is for and a rule's protocol went the same way, with only a selected tail
+to show it. None completes now; the list is there to choose from. Found by qtkit in our
+`choice_edit`; `gui/tests/choice_typed` types it key by key, as `setText()` never went
+wrong.
+
 ## 10.1068 The window on a phone makes no second window, or a screen reader ends it {#phone-in-window}
 
 Status:  settled 2026-12-17

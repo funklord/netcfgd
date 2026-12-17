@@ -12,6 +12,9 @@ ncfg_choice_edit::ncfg_choice_edit(const QStringList &choices, QWidget *parent)
 	setEditable(true);
 	/* What is typed is the value; it is not added to the list. */
 	setInsertPolicy(QComboBox::NoInsert);
+	/* Nor finished for whoever types it: Qt's completion made "eth0" of a
+	 * typed "eth", in the field and in what was saved. */
+	setCompleter(nullptr);
 	addItem(QString());
 	addItems(choices);
 	setCurrentIndex(0);

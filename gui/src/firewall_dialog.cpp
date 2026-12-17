@@ -419,6 +419,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	protocol = new qtkit_combo_box(this);
 	/* Editable, so any IP protocol may be typed by number (10.1004). */
 	protocol->setEditable(true);
+	/* Typed is typed: Qt would finish it with a name that begins so. */
+	protocol->setCompleter(nullptr);
 	protocol->setObjectName(QStringLiteral("firewall_protocol"));
 	for (const char *word : protocol_words) {
 		protocol->addItem(QString::fromLatin1(word), QString::fromLatin1(word));

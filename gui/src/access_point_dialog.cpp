@@ -276,6 +276,8 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	device = new qtkit_combo_box(this);
 	device->setObjectName(QStringLiteral("ap_device"));
 	device->setEditable(true);
+	/* Typed is typed: Qt would finish it with a name that begins so. */
+	device->setCompleter(nullptr);
 	form->addRow(QStringLiteral("radio"), device);
 
 	security = new qtkit_combo_box(this);
