@@ -157,43 +157,62 @@ s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind((\"127.0.0.1\", 480
 	until [ -S "$d/run/fuzznet.sock" ] || [ $n -gt 16 ]; do sleep 0.5; n=$((n + 1)); done
 	timeout 8 "${1%netcfgd}ncfg" reload --run-dir "$d/run" > "$d/reload" 2>&1
 	echo $? > "$d/reload.status"
-	kill -TERM $pid $holder 2>/dev/null
+	kill -TERM $holder 2>/dev/null
+	wait $holder 2>/dev/null
+	n=0
+	until grep -q ":BBDA " /proc/net/udp6 /proc/net/udp || [ $n -gt 24 ]; do sleep 0.5; n=$((n + 1)); done
+	cat /proc/net/udp /proc/net/udp6 > "$d/udp.freed" 2>/dev/null
+	kill -TERM $pid 2>/dev/null
 	wait 2>/dev/null
 ' sh "$N" "$R/taken"
 [ "$(cat "$R/taken/reload.status")" = 0 ]
 check $? "with the port held by another program, \`ncfg\` is still answered ($(head -c 40 "$R/taken/reload"))"
 grep -q 'UDP 48090 is held by another program' "$R/taken/log"
 check $? "  and the log says what was lost, and how to get it back"
+grep -q ':BBDA ' "$R/taken/udp.freed"
+check $? "  and with that program gone, the port is served with nobody's help"
 
-# The one step: `ncfg pair open` against a running daemon, then its start opens.
-mkdir -p "$R/opening/a" "$R/opening/run" "$R/opening/conf"
+# The one step: `ncfg pair open` against a running daemon, which opens its port by
+# starting itself over (10.1061): the same process, no restart asked of anybody. A
+# key of the `remote` block that was there before stays, and the file gone, so is
+# the port.
+mkdir -p "$R/opening/a" "$R/opening/run" "$R/opening/conf/conf.d"
 chmod 700 "$R/opening/a"
 printf 'global {\n}\n' > "$R/opening/conf/netcfgd.conf"
+printf 'global {\n\tremote {\n\t\tvisitors = "none"\n\t}\n}\n' > "$R/opening/conf/conf.d/visitors.conf"
 unshare -Urn sh -c '
 	d=$2
-	timeout -k 2 20 "$1" --run-dir "$d/run" --config-dir "$d/conf" --no-apply-on-start \
+	timeout -k 2 60 "$1" --run-dir "$d/run" --config-dir "$d/conf" --no-apply-on-start \
 		--fuzznet-dir "$d/a" --fuzznet-arg --no-log-file > "$d/log2" 2>&1 &
 	pid=$!
 	n=0
 	until [ -S "$d/run/fuzznet.sock" ] || [ $n -gt 12 ]; do sleep 0.5; n=$((n + 1)); done
+	pgrep -P $pid > "$d/pid.before"
 	"${1%netcfgd}ncfg" pair open --run-dir "$d/run" --config-dir "$d/conf" > "$d/opened" 2>&1
 	echo $? > "$d/opened.status"
-	kill -TERM $pid 2>/dev/null
-	wait $pid 2>/dev/null
-	timeout -k 2 8 "$1" --run-dir "$d/run" --config-dir "$d/conf" --no-apply-on-start \
-		--fuzznet-dir "$d/a" --fuzznet-arg --no-log-file > "$d/log3" 2>&1 &
-	pid=$!
-	n=0
-	until [ -S "$d/run/fuzznet.sock" ] || [ $n -gt 12 ]; do sleep 0.5; n=$((n + 1)); done
-	sleep 1
 	cat /proc/net/udp /proc/net/udp6 > "$d/udp.opened" 2>/dev/null
+	pgrep -P $pid > "$d/pid.after"
+	timeout 10 "${1%netcfgd}ncfg" status --run-dir "$d/run" > "$d/status" 2>&1
+	echo $? > "$d/status.status"
+	cp "$d/conf/conf.d/visitors.conf" "$d/edited"
+	rm "$d/conf/conf.d/visitors.conf"
+	n=0
+	while grep -q ":BBDA " /proc/net/udp6 /proc/net/udp && [ $n -lt 30 ]; do sleep 0.5; n=$((n + 1)); done
+	cat /proc/net/udp /proc/net/udp6 > "$d/udp.shut" 2>/dev/null
 	kill -TERM $pid 2>/dev/null
 	wait $pid 2>/dev/null
 ' sh "$N" "$R/opening"
-[ "$(cat "$R/opening/opened.status")" = 0 ] && [ -f "$R/opening/conf/conf.d/remote.conf" ]
-check $? "\`ncfg pair open\` leaves a file saying so ($(cut -c1-40 "$R/opening/opened"))"
+[ "$(cat "$R/opening/opened.status")" = 0 ] && grep -q 'root = true' "$R/opening/edited" &&
+	grep -q 'visitors = "none"' "$R/opening/edited"
+check $? "\`ncfg pair open\` adds to the \`remote\` block there is ($(cut -c1-40 "$R/opening/opened"))"
 grep -q ':BBDA ' "$R/opening/udp.opened"
-check $? "and the daemon's next start serves netcfgd's port"
+check $? "and netcfgd's port is served when it returns"
+[ -s "$R/opening/pid.before" ] && cmp -s "$R/opening/pid.before" "$R/opening/pid.after"
+check $? "  by the same process, started over"
+[ "$(cat "$R/opening/status.status")" = 0 ]
+check $? "  which answers ($(head -c 40 "$R/opening/status" | tr '\n' ' '))"
+! grep -q ':BBDA ' "$R/opening/udp.shut"
+check $? "and the block taken away, the port is shut again"
 
 [ "$failed" -eq 0 ] && echo "node_remote: all checks passed"
 exit "$failed"

@@ -195,6 +195,15 @@ int ncfg_cli_config_read(const ncfg_cli_options_t *options, const char *name, ch
 
 /* A list as JSON: an array of ROWS objects, each with KEYS, whose values `cell`
  * gives. For a verb whose text is one line a row. */
+/*
+ * `KEY = VALUE` in the `remote` block, through the daemon behind `socket`: in the
+ * drop-in that has one, or in `fresh_text` as the drop-in `fresh_name` where none
+ * does. 1 done; 0 refused, with the sentence; 2 where the block stands in
+ * `netcfgd.conf`, which no request may write (10.1061).
+ */
+int ncfg_cli_remote_set(const char *socket, const char *key, const char *value,
+    const char *fresh_name, const char *fresh_text, char *err, size_t err_size);
+
 int ncfg_cli_say_rows(const char *what, const char *const *keys, size_t key_count, size_t rows,
     const char *(*cell)(const void *list, size_t row, size_t key), const void *list, char *err,
     size_t err_size);

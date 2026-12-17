@@ -30,6 +30,7 @@
 #include "subcommand_internal.h"
 #include "ncfg_fuzznet.h"
 
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,16 +46,21 @@ static const char *short_name(const char *principal)
 	return strncmp(principal, "login:", 6) == 0 ? principal + 6 : principal;
 }
 
-/* What netcfgd itself allows, where that is less than was just given: fuzznet's
- * grant is one half, and a visitor gets the lower of the two. And its own
- * firewall, where that shuts the port they come to: a code that leads nowhere
- * looks the same as a machine that is off. Nothing where the configuration does
- * not compile, which its own verbs say. */
-static void note_ceiling(const ncfg_cli_options_t *options, ncfg_visitors_t given)
+/* What netcfgd itself allows, where that is less than was just given, raised to
+ * it. And its own firewall, where that shuts the port they come to: a code that
+ * leads nowhere looks the same as a machine that is off. Nothing where the
+ * configuration does not compile, which its own verbs say. */
+static void open_the_door(const ncfg_cli_options_t *options, const char *run_dir,
+    ncfg_visitors_t given)
 {
-	char             why[NCFG_ERROR_MAX];
+	char             socket[NCFG_CLI_TEXT_MAX];
+	char             why[NCFG_ERROR_MAX] = "";
 	ncfg_document_t *document = ncfg_cli_compile_to_read(options, why, sizeof(why));
 	int              here = (int)NCFG_VISITORS_NONE;
+	int              raised = 1;
+	int              waited;
+	char             value[16];
+	char             fresh[256];
 
 	if (!document) {
 		return;
@@ -63,12 +69,28 @@ static void note_ceiling(const ncfg_cli_options_t *options, ncfg_visitors_t give
 		here = (int)document->globals.remote.visitors.value;
 	}
 	if (here < (int)given) {
-		ncfg_out_writef("\nnetcfgd here lets a visitor go as far as `%s`%s. To let them use what you "
-		                "gave, write this in\na file of its own, /etc/netcfgd/conf.d/visitors.conf, as "
-		                "root:\n\nglobal {\n\tremote {\n\t\tvisitors = \"%s\"\n\t}\n}\n\n%s",
-		    tier_words[here], here == 0 ? ", so nobody can use it yet" : "", tier_words[given],
-		    ncfg_cli_port_is_served() ? ""
-		                              : "and restart netcfgd, which opens its port at its start\n");
+		(void)snprintf(value, sizeof(value), "\"%s\"", tier_words[given]);
+		(void)snprintf(fresh, sizeof(fresh), "# `ncfg visitor let`: how far somebody from outside "
+		    "this machine's estate may go.\n# Remove this file to keep everybody out.\nglobal {\n"
+		    "\tremote {\n\t\tvisitors = \"%s\"\n\t}\n}\n", tier_words[given]);
+		raised = ncfg_cli_socket_path(run_dir, socket, sizeof(socket))
+		    ? ncfg_cli_remote_set(socket, "visitors", value, "visitors", fresh, why, sizeof(why)) : 0;
+	}
+	if (raised != 1) {
+		ncfg_out_writef("\nnetcfgd here lets a visitor go as far as `%s`%s, and that was not raised: "
+		                "%s. To let them\nuse what you gave, set this in the `remote` block, as root:\n\n"
+		                "global {\n\tremote {\n\t\tvisitors = \"%s\"\n\t}\n}\n",
+		    tier_words[here], here == 0 ? ", so nobody can use it yet" : "",
+		    raised == 2 ? "that block is in netcfgd.conf, which is yours to edit" : why,
+		    tier_words[given]);
+	}
+	/* netcfgd starts over to open its port (10.1061), a few seconds off. */
+	for (waited = 0; raised == 1 && waited < 60 && !ncfg_cli_port_is_served(); waited++) {
+		(void)poll(NULL, 0, 250);
+	}
+	if (raised == 1 && !ncfg_cli_port_is_served()) {
+		ncfg_out_writef("\nUDP %u, which they come in by, is not served yet: netcfgd's log says "
+		                "why\n", NCFG_FUZZNET_PORT);
 	}
 	if (!ncfg_plan_lets_the_estate_in(document)) {
 		ncfg_out_writef("\nnetcfgd's firewall here drops what they come in by. Add to its `input`:\n\n"
@@ -199,7 +221,7 @@ static int visitor_let(const ncfg_cli_options_t *options, const char *run_dir, c
 		                                               : "set by somebody who only manages logins",
 		    short_name(principal));
 	}
-	note_ceiling(options, (ncfg_visitors_t)tier);
+	open_the_door(options, run_dir, (ncfg_visitors_t)tier);
 	ncfg_cli_note_firewall(run_dir);
 	return 1;
 }

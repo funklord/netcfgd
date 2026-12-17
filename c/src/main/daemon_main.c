@@ -1118,7 +1118,49 @@ typedef struct {
 	const ncfg_main_desk_t   *desk;
 	/* A stop a round taken for a request heard, for the next tick to hand on. */
 	int                       stopping;
+	/* netcfgd's port, where it is the configuration that opens it and not an
+	 * option somebody gave: whether this run serves it, and when it was last
+	 * held against what the configuration says now. */
+	int                       port_followed;
+	int                       port_served;
+	uint64_t                  port_looked;
 } node_driven_t;
+
+/* Told to stop only to start again, as the same process (10.1061). */
+static int starting_over;
+
+#define PORT_LOOK_SECONDS 2
+
+/*
+ * **The port follows the configuration**, which fuzznet takes at its start: the
+ * daemon goes through an ordinary stop and executes itself, and the network holds
+ * through that as through any restart (0134). `ncfg pair open` and letting a
+ * visitor in each ended in "restart netcfgd", a step the window could not take
+ * for anybody; and a port another program held as the daemon started stayed
+ * shut when that program had gone (10.1054).
+ *
+ * Not with a confirm window open: the change may yet be undone, and a daemon
+ * that starts inside a window undoes it.
+ */
+static int port_wants_a_start(node_driven_t *driven, uint64_t now)
+{
+	ncfg_confirm_window_t window;
+	const int             wanted = ncfg_main_port_is_wanted(&driven->policy->remote);
+
+	if (!driven->port_followed || wanted == driven->port_served ||
+	    now < driven->port_looked + PORT_LOOK_SECONDS) {
+		return 0;
+	}
+	driven->port_looked = now;
+	if (ncfg_confirm_read_window(driven->run_dir, &window) ||
+	    (wanted && ncfg_cli_port_is_served())) {
+		return 0;
+	}
+	ncfg_log_emitf("node", NCFG_LOG_NOTE, "UDP %u is to be %s now, so this daemon starts over; the "
+	    "network stays as it is", NCFG_FUZZNET_PORT, wanted ? "served" : "shut");
+	starting_over = 1;
+	return 1;
+}
 
 #define NODE_FRESHEN_FDS 256u
 
@@ -1895,6 +1937,14 @@ static int node_tick(void *context)
 			}
 		}
 	}
+	{
+		struct timespec looked;
+
+		if (driven->policy && clock_gettime(CLOCK_MONOTONIC, &looked) == 0 &&
+		    port_wants_a_start(driven, (uint64_t)looked.tv_sec)) {
+			return 1;
+		}
+	}
 	return (ncfg_main_outside_tick(driven->run, &driven->outside, &report) && report.stopping) ||
 	    driven->stopping;
 }
@@ -2031,15 +2081,17 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 	 * held UDP 48090 as netcfgd started. So it is looked at first, and serving
 	 * goes on without it. Asked for by hand, it is whoever asked's to see fail.
 	 */
+	driven.port_followed = numbered && !ported;
 	if (numbered && !ported && ncfg_main_port_is_wanted(&policy->remote) &&
 	    ncfg_cli_port_is_served()) {
 		ncfg_log_emitf("node", NCFG_LOG_ERROR, "UDP %u is held by another program, so this "
 		    "machine is not reached over the network, though `remote` opens it: `ss -ulpn "
-		    "sport = :%u` names the program, and restarting netcfgd once it is gone opens it",
+		    "sport = :%u` names the program, and netcfgd serves it once that is gone",
 		    NCFG_FUZZNET_PORT, NCFG_FUZZNET_PORT);
 	} else if (numbered && !ported && arg_count < 32u && ncfg_main_port_is_wanted(&policy->remote)) {
 		(void)snprintf(port_arg, sizeof(port_arg), "--udp-port=%u", NCFG_FUZZNET_PORT);
 		args[arg_count++] = port_arg;
+		driven.port_served = 1;
 		/* Said with who it is for: a machine reached over the network is the
 		 * thing an operator should never find out some other way. */
 		ncfg_log_emitf("node", NCFG_LOG_NOTE, "UDP %u is served, for %s%s%s", NCFG_FUZZNET_PORT,
@@ -2637,5 +2689,14 @@ int ncfg_main_netcfgd(int argc, char **argv)
 		    "loop runs by default. Nothing needs the flag, and `--no-apply-on-start` "
 		    "is what asks a daemon to watch without changing anything");
 	}
-	return start(&options);
+	{
+		code = start(&options);
+
+		if (starting_over) {
+			(void)execv("/proc/self/exe", argv);
+			ncfg_log_emitf("node", NCFG_LOG_ERROR, "could not start over: %s", strerror(errno));
+			return 1;
+		}
+		return code;
+	}
 }

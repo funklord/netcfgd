@@ -150,6 +150,34 @@ if [ $failed -ne 0 ]; then
 		echo "-- $f"; head -12 "$R/$f"
 	done
 	echo "-- log"; tail -20 "$R/log"
-	exit 1
+	# **netcfgd writes its own half** (10.1061): a machine that lets nobody in and is open
+# to its estate, whose `remote` block gains the key and keeps the one it had.
+mkdir -p "$R/b" "$R/run2" "$R/conf2/conf.d"
+chmod 700 "$R/b"
+printf 'global {\n}\n' > "$R/conf2/netcfgd.conf"
+printf '# mine\nglobal {\n\tremote {\n\t\tview = true\n\t}\n}\n' > "$R/conf2/conf.d/remote.conf"
+unshare -Urn sh -c '
+	bin=$1
+	R=$2
+	ip link set lo up
+	ip addr add 192.0.2.7/24 dev lo
+	ip route add default dev lo
+	timeout -k 2 60 "$bin/netcfgd" --run-dir "$R/run2" --config-dir "$R/conf2" \
+		--no-apply-on-start --fuzznet-dir "$R/b" --fuzznet-arg --no-log-file > "$R/log2" 2>&1 &
+	pid=$!
+	n=0
+	until [ -S "$R/run2/fuzznet.sock" ] || [ $n -gt 24 ]; do sleep 0.5; n=$((n + 1)); done
+	sleep 1
+	"$bin/ncfg" visitor let cy --run-dir "$R/run2" --config-dir "$R/conf2" > "$R/let2" 2>&1
+	kill -TERM $pid 2>/dev/null
+	wait $pid 2>/dev/null
+' sh "$here" "$R"
+[ "$(cat "$R/conf2/conf.d/remote.conf")" = "$(printf '# mine\nglobal {\n\tremote {\n\t\tvisitors = "view"\n\t\tview = true\n\t}\n}\n')" ] &&
+	[ "$(ls "$R/conf2/conf.d")" = remote.conf ]
+check $? "\`ncfg visitor let\` adds how far a visitor may go to the \`remote\` block there is"
+! grep -q 'netcfgd here lets a visitor go' "$R/let2"
+check $? "  and leaves nothing to write by hand"
+
+exit 1
 fi
 echo "node_visit: all checks passed"

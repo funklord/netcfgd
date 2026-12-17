@@ -23,6 +23,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -254,11 +255,8 @@ static long members_of(const char *socket_path)
 /*
  * `ncfg pair open`: the one step somebody who does not know what `remote` is can
  * take (10.726). What it does is plain in the file it leaves, `conf.d/remote.conf`,
- * and undone by removing that. Only a machine's own daemon is restarted: the tiers
- * and the port are read at the start, and a run directory of somebody's test is not
- * this machine's service. By systemd where it runs, and otherwise by the init
- * script, which procd, OpenRC and sysvinit all answer `restart` to -- a router,
- * the appliance pairing is for, has no systemd (10.847).
+ * and undone by removing that. The daemon starts over to open its port, by itself
+ * (10.1061), and this waits to see it open.
  */
 static int pair_open(const ncfg_cli_options_t *options, const char *run_dir, char *err,
     size_t err_size)
@@ -267,36 +265,32 @@ static int pair_open(const ncfg_cli_options_t *options, const char *run_dir, cha
 	                           "# and change its network. Remove this file to close it again.\n"
 	                           "# `root` includes reading: the tiers nest (0327).\n"
 	                           "global {\n\tremote {\n\t\troot = true\n\t}\n}\n";
-	ncfg_cli_wrote_t  wrote = { 0, 0, NULL, NULL };
-	int               ok = ncfg_cli_put_text("remote", text, 1, "`remote`", options, &wrote, err,
-	                       err_size);
+	char socket[NCFG_CLI_TEXT_MAX];
+	int  waited;
+	int  ok;
 
-	ncfg_cli_wrote_free(&wrote);
-	if (!ok) {
+	(void)options;
+	if (!ncfg_cli_socket_path(run_dir, socket, sizeof(socket))) {
+		ncfg_error_set(err, err_size, "the run directory makes a socket path too long");
 		return 0;
 	}
-	if (strcmp(run_dir, NCFG_RUN_DIR_DEFAULT) == 0 && geteuid() == 0) {
-		const char *restart = NULL;
-
-		if (access("/run/systemd/system", F_OK) == 0) {
-			restart = "systemctl restart netcfgd";
-		} else if (access("/etc/init.d/netcfgd", X_OK) == 0) {
-			restart = "/etc/init.d/netcfgd restart";
-		}
-		if (!restart) {
-			puts("Open, once netcfgd restarts: it reads this at its start.");
-			return 1;
-		}
-		if (system(restart) != 0) {
-			ncfg_error_set(err, err_size, "opened, but `%s` failed: restart it, then "
-			                              "`ncfg pair`", restart);
-			return 0;
-		}
-		puts("Open. Devices of this machine's estate may read and change its network.");
-		ncfg_cli_note_firewall(run_dir);
+	ok = ncfg_cli_remote_set(socket, "root", "true", "remote", text, err, err_size);
+	if (ok == 2) {
+		ncfg_error_set(err, err_size, "the `remote` block is in netcfgd.conf, which is yours to "
+		    "edit: add `root = true` to it");
+	}
+	if (ok != 1) {
+		return 0;
+	}
+	for (waited = 0; waited < 60 && !ncfg_cli_port_is_served(); waited++) {
+		(void)poll(NULL, 0, 250);
+	}
+	if (!ncfg_cli_port_is_served()) {
+		puts("Open, once netcfgd serves its port: its log says what it waits for.");
 		return 1;
 	}
-	puts("Open, once netcfgd restarts: it reads this at its start.");
+	puts("Open. Devices of this machine's estate may read and change its network.");
+	ncfg_cli_note_firewall(run_dir);
 	return 1;
 }
 
@@ -446,8 +440,7 @@ static int pair_join(const char *socket_path, const char *given, char *err, size
 	if (!ncfg_cli_port_is_served()) {
 		ncfg_error_set(err, err_size,
 		    "this machine is not open to its estate, so a join has no port to ask from: "
-		    "`ncfg pair open`, or `remote { view = true }` in the `global` block, and "
-		    "restart netcfgd");
+		    "`ncfg pair open`, or `remote { view = true }` in the `global` block");
 		return 0;
 	}
 	if (!ask_node(socket_path, "list root", before, sizeof(before), err, err_size)) {

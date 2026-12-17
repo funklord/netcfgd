@@ -6142,13 +6142,11 @@ Longer-range direction is in [0036](doc/decision/0036-the-shim-is-not-the-roadma
 **Added at the end of the pass that diagnosed CI**, and each is genuinely the
 holder's rather than a worker's:
 
-- **May `ncfg visitor let` write `remote { visitors }`?** (2026-12-16, 10.1049.) It
-  prints the block instead, as a writer for `remote` is 10.1019's, held. What it
-  blocks is a button in the window to let somebody in: whoever needs one will
-  not write a configuration file. My guess is yes, in a drop-in of its own that
-  `forbid` of the last visitor removes: it is run as root and says in as many
-  words who may do what, which is all `ncfg pair open` asks before it writes
-  `conf.d/remote.conf`.
+- **Who besides root may let somebody in from the window?** (2026-12-17, 10.1061.)
+  `ncfg visitor let` as root writes `remote { visitors }` through the daemon now; the
+  window's button needs the daemon to take that from somebody who is not uid 0, which
+  it refuses for everything that says who may connect (10.1012, 10.1019). My guess is
+  an admin of the machine, for `visitors` alone and no higher than `view`.
 - **The Actions billing state.** Private repositories meter Actions minutes and
   this account's are blocked, so six private trees run nothing while the two
   public ones still execute. Nothing in any tree can fix it, and until it is
@@ -7072,6 +7070,33 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1061 The port follows the configuration, with no restart asked for {#port-follows}
+
+Status:  settled 2026-12-17
+Decides: port-follows
+
+fuzznet takes its port at its start, so `ncfg pair open` restarted the service by
+hand, `ncfg visitor let` told somebody to, and a port another program held as netcfgd
+started stayed shut after that program had gone (10.1054's *Not done*). The daemon now
+holds the port against `remote` every two seconds, and where they differ goes through
+an ordinary stop and executes itself: the same process, the network untouched, as
+through any restart (0134). Both ways, so a `remote` block taken away shuts the port.
+Not inside a confirm window, where a daemon that starts undoes the change.
+
+**`ncfg visitor let` raises `remote { visitors }` itself, through the daemon** -- the
+question 10.1049 parked, answered by the holder's "the clients aren't supposed to be
+editing any files" (10.1060): the file is netcfgd's to write, not that it may not be
+written. It and `pair open` add their key to the `remote` block there is; each used to
+want a file of its own, and two `remote` blocks do not compile, so what
+`visitor let` printed was refused on every machine open to its estate.
+
+**Still the holder's: a button for it in the window.** `remote` says who may connect,
+and the daemon takes a change to it from uid 0 alone, which a window is not (10.1012,
+10.1019). Who besides root may let somebody in is the question left.
+
+Tests: node_remote.sh (opened, added to, shut, and a held port freed, by one process),
+node_visit.sh.
+
 ## 10.1060 On a machine netcfgd runs, only netcfgd writes its configuration {#daemon-writes}
 
 Status:  settled 2026-12-17
@@ -7192,7 +7217,10 @@ the rules as they would be, what would be lost, *Switch*, then two minutes to pr
 firewalls would be in force again.
 
 Tests: `firewall_import_test`, `program_test`, `tests/live/firewall_import.sh`,
-`gui/tests/firewall_import`.
+`gui/tests/firewall_import`; `make hull-firewall-import`, the NAS's own rules.v4 in
+legacy iptables on a Devuan with OpenRC: thirteen probes from outside answer the same
+before, after, and after a cold boot with iptables-persistent still enabled, the guard
+on ssh and IPv6 among them.
 
 ## 10.1056 A start whose configuration does not compile gets the last that stood {#standing}
 
