@@ -1185,6 +1185,20 @@ int ncfg_cli_daemon_listening(const char *socket_path);
 /* The `uplink` set written directly, where no daemon listens (run.c). */
 int ncfg_cli_uplink_here(const ncfg_cli_options_t *options, char *err, size_t err_size);
 
+/*
+ * Whether this program may write the configuration itself, asked where no daemon
+ * answers: 1, or 0 with the sentence that says to start netcfgd (10.1060).
+ *
+ * **On a machine netcfgd runs, netcfgd writes** (0127; the holder, 2026-12-17:
+ * "the clients aren't supposed to be editing any files"). Two cases are left,
+ * where there is no daemon whose file it would be: a machine netcfgd has never
+ * run on, being set up -- a wireless network has to be there before the switch
+ * -- and a tree somebody names, `--config-dir` or `NCFG_CONFIG_DIR`, as an image
+ * being built is.
+ */
+int ncfg_cli_may_write_here(const ncfg_cli_options_t *options, const char *socket_path, char *err,
+    size_t err_size);
+
 int ncfg_cli_ask_ok(const char *socket_path, const ncfg_proto_request_t *request, char *err,
     size_t err_size);
 

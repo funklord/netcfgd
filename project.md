@@ -7072,6 +7072,27 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1060 On a machine netcfgd runs, only netcfgd writes its configuration {#daemon-writes}
+
+Status:  settled 2026-12-17
+Decides: daemon-writes
+
+0127 made netcfgd the only writer and left a way round: with no daemon listening,
+`ncfg` wrote `/etc/netcfgd` itself. The holder, 2026-12-17: "The clients aren't
+supposed to be editing any files except their connections to the daemon." So `config`,
+`secret`, `wifi add`, `forget` and `activate`, `profile`, `tunnel` and `uplink` refuse
+where netcfgd has run and is not running, saying to start it; and `control set` goes
+through the daemon where there is one.
+
+Left as they were, each for a reason: a machine netcfgd has **never** run on, where the
+wireless network has to be written down before the switch that takes the old manager
+away; a tree somebody names, `--config-dir` or `NCFG_CONFIG_DIR`, which is an image
+being built and no daemon's; `draft write`, which is that first case; `reset`, the way
+out when netcfgd will not start; and `control set` where the policy stands inside
+`netcfgd.conf`, which is edited in place since no request can.
+
+Tests: `standing.sh`.
+
 ## 10.1059 A firewall deleted under netcfgd is back at once {#nftables-watched}
 
 Status:  settled 2026-12-17

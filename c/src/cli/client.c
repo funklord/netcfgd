@@ -27,6 +27,7 @@
 
 #include "ncfg/base.h"
 #include "ncfg/config.h"
+#include "ncfg/daemon.h"
 #include "ncfg/hooks.h"
 #include "ncfg/lower.h"
 #include "ncfg/state.h"
@@ -34,6 +35,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 
 const char *ncfg_cli_describe_answer(const ncfg_proto_response_t *response, char *out,
@@ -115,6 +117,25 @@ int ncfg_cli_daemon_listening(const char *socket_path)
 		       ncfg_fuzznet_daemon_socket(run_dir, fuzznet, sizeof(fuzznet)) &&
 		       stat(fuzznet, &about) == 0;
 	}
+}
+
+int ncfg_cli_may_write_here(const ncfg_cli_options_t *options, const char *socket_path, char *err,
+    size_t err_size)
+{
+	const char *named = getenv("NCFG_CONFIG_DIR");
+	char        run_dir[NCFG_CLI_PATH_MAX];
+
+	if ((options && options->config_dir) || (named && named[0])) {
+		return 1;
+	}
+	(void)ncfg_state_resolve_dir(options ? options->run_dir : NULL, run_dir, sizeof(run_dir));
+	if (!ncfg_standing_exists(run_dir)) {
+		return 1;
+	}
+	ncfg_error_set(err, err_size,
+	    "nothing was changed: netcfgd writes this machine's configuration, and it is not running "
+	    "-- nothing is listening on %s. Start it and ask again", socket_path ? socket_path : "");
+	return 0;
 }
 
 int ncfg_cli_ask_ok(const char *socket_path, const ncfg_proto_request_t *request, char *err,

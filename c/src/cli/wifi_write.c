@@ -466,6 +466,9 @@ static int activate(const char *interface, const ncfg_cli_options_t *options, ch
 		return ncfg_cli_ask_ok(socket_path, &request, err, err_size);
 	}
 
+	if (!ncfg_cli_may_write_here(options, socket_path, err, err_size)) {
+		return 0;
+	}
 	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
 	(void)ncfg_config_resolve_factory_dir(options->factory_dir, factory_dir,
 	    sizeof(factory_dir));
@@ -980,6 +983,9 @@ int ncfg_cli_wifi_add(const ncfg_cli_options_t *options, const char **positional
 		goto done;
 	}
 	listening = ncfg_cli_daemon_listening(socket_path);
+	if (!listening && !ncfg_cli_may_write_here(options, socket_path, err, err_size)) {
+		goto done;
+	}
 	profile_file = ncfg_wifi_profile_path(config_dir, id, err, err_size);
 	if (!profile_file) {
 		goto done;
@@ -1159,6 +1165,9 @@ int ncfg_cli_wifi_forget(const ncfg_cli_options_t *options, const char **positio
 		return 1;
 	}
 
+	if (!ncfg_cli_may_write_here(options, socket_path, err, err_size)) {
+		return 0;
+	}
 	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
 	(void)ncfg_config_resolve_factory_dir(options->factory_dir, factory_dir,
 	    sizeof(factory_dir));

@@ -437,6 +437,9 @@ static int save(const char **rest, size_t count, const ncfg_cli_options_t *optio
 		return 1;
 	}
 
+	if (!ncfg_cli_may_write_here(options, socket_path, err, err_size)) {
+		return 0;
+	}
 	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
 	(void)ncfg_config_resolve_factory_dir(options->factory_dir, factory_dir,
 	    sizeof(factory_dir));
@@ -562,6 +565,8 @@ static int set(const char **rest, size_t count, const ncfg_cli_options_t *option
 			return 0;
 		}
 		daemon = 1;
+	} else if (!ncfg_cli_may_write_here(options, socket_path, err, err_size)) {
+		return 0;
 	} else {
 		(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
 		(void)ncfg_config_resolve_factory_dir(options->factory_dir, factory_dir,
@@ -686,7 +691,8 @@ static int delete_profile(const char **rest, size_t count, const ncfg_cli_option
 			return 0;
 		}
 	} else {
-		if (!active(options, &chosen, err, err_size)) {
+		if (!ncfg_cli_may_write_here(options, socket_path, err, err_size) ||
+		    !active(options, &chosen, err, err_size)) {
 			return 0;
 		}
 		(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));

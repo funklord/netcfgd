@@ -55,6 +55,9 @@ static int secret(const ncfg_cli_options_t *options, const char *name, const cha
 		}
 		return ncfg_cli_ask_ok(socket_path, &request, err, err_size);
 	}
+	if (!ncfg_cli_may_write_here(options, socket_path, err, err_size)) {
+		return 0;
+	}
 	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
 	ok = value ? ncfg_secret_store_put(config_dir, name, value, options->replace, NULL, said,
 	        sizeof(said)) : ncfg_secret_store_remove(config_dir, name, said, sizeof(said));

@@ -466,6 +466,10 @@ static int set(const char **rest, size_t count, const ncfg_cli_options_t *option
 		return report(path, name, replacing, 1, options, err, err_size);
 	}
 
+	if (!ncfg_cli_may_write_here(options, socket_path, err, err_size)) {
+		forget(value);
+		return 0;
+	}
 	stored = ncfg_secret_store_put(config_dir, name, value, options->replace, NULL, said,
 	    sizeof(said));
 	forget(value);

@@ -170,6 +170,9 @@ int ncfg_cli_put_text(const char *name, const char *text, int replace, const cha
 		return 1;
 	}
 
+	if (!ncfg_cli_may_write_here(options, socket_path, err, err_size)) {
+		return 0;
+	}
 	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
 	(void)ncfg_config_resolve_factory_dir(options->factory_dir, factory_dir,
 	    sizeof(factory_dir));
@@ -241,6 +244,9 @@ int ncfg_cli_remove_named(const char *name, const char *subject,
 		return 1;
 	}
 
+	if (!ncfg_cli_may_write_here(options, socket_path, err, err_size)) {
+		return 0;
+	}
 	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
 	(void)ncfg_config_resolve_factory_dir(options->factory_dir, factory_dir,
 	    sizeof(factory_dir));

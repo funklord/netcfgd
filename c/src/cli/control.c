@@ -927,6 +927,7 @@ static int write_policy(const ncfg_control_t *control, const ncfg_cli_options_t 
 	ncfg_buf_t            text;
 	char                 *previous;
 	size_t                previous_length = 0;
+	char                  socket_path[NCFG_CLI_PATH_MAX] = "";
 	char                 *written = NULL;
 	int                   denied = 0;
 
@@ -981,6 +982,32 @@ static int write_policy(const ncfg_control_t *control, const ncfg_cli_options_t 
 		ncfg_buf_free(&text);
 		free(previous);
 		ncfg_error_set(err, err_size, "out of memory rendering the control policy");
+		return 0;
+	}
+	/* netcfgd writes where it runs (10.1060); it takes a `control` block from
+	 * uid 0 alone, which is who may run this (0118). */
+	if (ncfg_cli_daemon_socket(options, socket_path, sizeof(socket_path)) &&
+	    ncfg_cli_daemon_listening(socket_path) && !options->config_dir) {
+		ncfg_proto_request_t request;
+		int                  ok;
+
+		memset(&request, 0, sizeof(request));
+		request.kind = NCFG_PROTO_REQ_CONFIG_PUT;
+		request.u.put.name = ncfg_proto_str(NCFG_CLI_CONTROL_DROP_IN);
+		request.u.put.text = ncfg_proto_str(ncfg_buf_text(&text));
+		request.u.put.replace = 1u;
+		ok = ncfg_cli_ask_ok(socket_path, &request, err, err_size);
+		ncfg_buf_free(&text);
+		if (ok && !verify(options, control, err, err_size)) {
+			put_back(path_out, previous, previous_length);
+			ok = 0;
+		}
+		free(previous);
+		return ok;
+	}
+	if (!ncfg_cli_may_write_here(options, socket_path, err, err_size)) {
+		ncfg_buf_free(&text);
+		free(previous);
 		return 0;
 	}
 	if (!ncfg_config_install_drop_in(config_dir, factory_dir, NCFG_CLI_CONTROL_DROP_IN,

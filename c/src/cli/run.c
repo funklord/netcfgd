@@ -2422,7 +2422,8 @@ static int command_uplink(const ncfg_cli_options_t *options, size_t count)
 		request.kind = NCFG_PROTO_REQ_UPLINK_MAKE;
 		ok = ncfg_cli_ask_ok(socket_path, &request, err, sizeof(err));
 	} else {
-		ok = ncfg_cli_uplink_here(options, err, sizeof(err));
+		ok = ncfg_cli_may_write_here(options, socket_path, err, sizeof(err)) &&
+		    ncfg_cli_uplink_here(options, err, sizeof(err));
 	}
 	if (!ok) {
 		return fail(err);

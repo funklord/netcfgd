@@ -130,6 +130,19 @@ sed -i 's/10\.9\.9\.1/10.9.9.2/' "$work/etc/netcfgd.conf"
 until_true 'address | grep -qx 10.9.9.2'
 check "mended, the configuration itself is followed without a restart" "$(address)" "10.9.9.2"
 
+# With netcfgd down, a client does not write for it on a machine it has run
+# (10.1060) -- asked of the machine's own directory, which a tree that is named
+# is not. Were this to fail, the namespace's root may not write there either.
+stop_daemon
+said=$(echo 'host_list "x" { mac = ["02:00:00:00:00:01"] }' |
+	env -u NCFG_CONFIG_DIR "$build/ncfg" config put refused - 2>&1) && said="written: $said"
+check "with the daemon down, ncfg does not write the machine's configuration" \
+	"$(printf '%s\n' "$said" | grep -c 'netcfgd writes this machine.s configuration, and it is not running')" "1"
+check "  and a tree somebody names it still does" \
+	"$(echo 'host_list "x" { mac = ["02:00:00:00:00:01"] }' |
+		"$build/ncfg" config put --config-dir "$work/etc" named - > /dev/null 2>&1; ls "$work/etc/conf.d")" "named.conf"
+rm -f "$work/etc/conf.d/named.conf"
+
 reboot
 rm -rf "$work/state"
 echo 'interface "d0" { confg = ["x"] }' > "$work/etc/conf.d/bad.conf"
