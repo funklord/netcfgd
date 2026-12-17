@@ -1008,7 +1008,7 @@ static void a_plan_says_what_and_why(const char *document_text, size_t document_
 	 * a field that is not there -- and any action shows that, which is why the
 	 * subject follows the plan rather than the checks being deleted.
 	 */
-	line(printed, "  1  link.create k-bond  kind: bond (was <absent>)",
+	line(printed, "  2  link.create k-bond  kind: bond (was <absent>)",
 	    "an action says what it does, to what, and which field differs");
 	{
 		/*

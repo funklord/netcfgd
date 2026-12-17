@@ -7072,6 +7072,23 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1055 The firewall is in place before anything is reachable {#firewall-first}
+
+Status:  settled 2026-12-17
+Decides: firewall-first
+
+The nftables table was planned near the end: links, addresses, routes and the
+forwarding switches came first. So every boot had the machine addressed with no
+firewall for as long as the rest took -- starting a DHCP client included -- and an
+atomic apply that stopped on the way left it so. The table is now the first thing
+planned after the deletions a remake needs. Nothing in it needs a link, as rules
+match interfaces by name; a flowtable does, and has always named only links already
+there. It stays an optional action (0288): a kernel that cannot take it still gets
+its network, at error. The cost is a big host list loaded before the links rather
+than after: 4.9 s for 250,000 networks, nothing for a firewall without one.
+
+Tests: `plan_setting_test`.
+
 ## 10.1054 A port somebody else holds cost the machine its own clients {#port-held}
 
 Status:  settled 2026-12-16

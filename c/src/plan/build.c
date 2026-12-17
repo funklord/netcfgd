@@ -935,6 +935,19 @@ ncfg_plan_t *ncfg_plan_build(const ncfg_document_t *desired, const ncfg_observed
 		builder.observed = &filtered;
 		filtered_in_use = 1;
 	}
+	/*
+	 * **The one nftables table before any link, address, route or forwarding
+	 * switch**, so a machine is never reachable without the firewall its
+	 * configuration states (project.md 10.1055). It ran near the end until
+	 * 2026-12-17, so every boot had the addresses up first, and an atomic apply that
+	 * stopped at a failed action left them up with no firewall at all.
+	 *
+	 * Nothing it writes needs a link: rules match interfaces by name. Only a
+	 * flowtable does, and that names observed links alone -- which is why this
+	 * is after the recreation pass, whose filtered observation leaves out the
+	 * links deleted just above.
+	 */
+	ncfg_plan_nat(&builder);
 	for (i = 0; i < desired->device_count; i++) {
 		ncfg_plan_link_creation(&builder, &desired->devices[i]);
 	}
@@ -1074,13 +1087,7 @@ ncfg_plan_t *ncfg_plan_build(const ncfg_document_t *desired, const ncfg_observed
 	ncfg_plan_privacy(&builder);
 	ncfg_plan_hostname(&builder);
 	ncfg_plan_regdom(&builder);
-	/* The one nftables table, after the forwarding sysctls it depends on for
-	 * its effect and before the teardown, which is where the Rust puts it. The
-	 * dependency is on the machine rather than in the plan -- translating
-	 * without forwarding does nothing, and the pass warns where the document
-	 * asks for one and not the other. */
-	ncfg_plan_nat(&builder);
-	/* After every interface and the table: miniupnpd listens on addresses
+	/* After every interface, and the table long before: miniupnpd listens on addresses
 	 * the interfaces' actions put there and maps into NAT that table does. */
 	ncfg_plan_upnp(&builder);
 	ncfg_plan_input_warnings(&builder);

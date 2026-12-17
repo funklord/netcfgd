@@ -441,6 +441,16 @@ static void the_firewall_is_planned_with_the_table(void)
 	    "  and the plan carries each rule by its identity");
 	planfix_release(plan, document, observed);
 
+	/* 10.1055: an address with no firewall yet is a machine reachable as its
+	 * configuration says it must not be, so the table is the first thing. */
+	plan = planfix_plan("{\"name\":\"d0\",\"kind\":{\"kind\":\"dummy\"}}",
+	    "{\"name\":\"d0\",\"addressing\":[{\"source\":\"static\",\"address\":\"10.9.9.1/24\"}],"
+	    "\"forwarding\":true}", "", FIREWALL_DOCUMENT, "\"links\":[]", &document, &observed);
+	check(plan && plan->action_count > 1u && planfix_action(plan, "addr.add") &&
+	    strcmp(ncfg_op_name(&plan->actions[0].op), "nftables.replace") == 0,
+	    "the firewall is planned before any link, address or forwarding");
+	planfix_release(plan, document, observed);
+
 	/* 10.546: a firewall change with no confirm window says so, and one with a
 	 * window, from the document's `confirm`, does not. */
 	plan = planfix_plan("", "", "", FIREWALL_DOCUMENT, "\"links\":[]", &document, &observed);
