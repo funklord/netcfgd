@@ -23,6 +23,8 @@ class QListWidget;
 
 class ncfg_connection;
 
+class QTimer;
+
 class ncfg_events_view : public QWidget {
 	Q_OBJECT
 
@@ -59,6 +61,8 @@ signals:
 private slots:
 	void arrived(const ncfg_event_row &event);
 	void ended(const QString &reason);
+	/* Subscribed again, once netcfgd is back. */
+	void resume();
 
 private:
 	void append(const QString &line, const QString &raw);
@@ -70,6 +74,7 @@ private:
 	QString told_node;
 	QListWidget         *lines;
 	int                  counted = 0;
+	QTimer              *again;
 };
 
 #endif /* NCFG_EVENTS_VIEW_H */

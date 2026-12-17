@@ -10,6 +10,7 @@
 #include <QListWidget>
 #include <QScrollBar>
 #include <QTime>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace {
@@ -29,6 +30,10 @@ constexpr int line_limit = 2000;
  * the interface and the summary line up in a fixed-pitch font instead of
  * sawing left and right as kinds change. */
 constexpr int kind_width = 17;
+/* Between looks for a netcfgd that went away: soon at first, as it is most often an
+ * upgrade, and then seldom. */
+constexpr int resume_first_ms = 1000;
+constexpr int resume_most_ms = 30000;
 
 } /* namespace */
 
@@ -50,6 +55,9 @@ ncfg_events_view::ncfg_events_view(ncfg_connection *connection, QWidget *parent)
 	stream = new ncfg_monitor_stream(this);
 	connect(stream, &ncfg_monitor_stream::arrived, this, &ncfg_events_view::arrived);
 	connect(stream, &ncfg_monitor_stream::ended, this, &ncfg_events_view::ended);
+	again = new QTimer(this);
+	again->setSingleShot(true);
+	connect(again, &QTimer::timeout, this, &ncfg_events_view::resume);
 }
 
 void ncfg_events_view::refresh()
@@ -134,6 +142,25 @@ void ncfg_events_view::ended(const QString &reason)
 	 * operator must never mistake for a calm network. */
 	append(QStringLiteral("monitor stopped -- %1").arg(reason), QString());
 	emit reported(QStringLiteral("monitor stopped -- %1").arg(reason));
+	/* **And taken up again by itself** (10.1076): netcfgd starts over at every
+	 * upgrade, and a window in the tray is there for days with nobody to press
+	 * Refresh. Until then what it showed was the machine as of the last event. */
+	emit moved();
+	again->start(resume_first_ms);
+}
+
+void ncfg_events_view::resume()
+{
+	if (!connection->node().isEmpty() || stream->is_running()) {
+		return;
+	}
+	if (!stream->start(connection->where(), nullptr)) {
+		again->start(qMin(again->interval() * 2, resume_most_ms));
+		return;
+	}
+	append(QStringLiteral("subscribed to %1 again").arg(connection->where()), QString());
+	emit reported(QStringLiteral("monitoring %1").arg(connection->where()));
+	emit moved();
 }
 
 void ncfg_events_view::append(const QString &line, const QString &raw)

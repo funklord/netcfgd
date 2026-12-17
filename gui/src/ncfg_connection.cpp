@@ -245,13 +245,13 @@ bool ncfg_connection::reopen_if_broken(QString *error)
 	 * null client and says nothing about why reopening did not work. The
 	 * caller in the window ignores all of this and is unaffected; the test is
 	 * the reader that needed it. */
-	if (client == nullptr) {
+	if (client == nullptr && lost.isNull()) {
 		if (error) {
 			*error = QStringLiteral("there is no connection to reopen");
 		}
 		return false;
 	}
-	if (!ncfg_client_broken(client)) {
+	if (client != nullptr && !ncfg_client_broken(client)) {
 		if (error) {
 			*error = QStringLiteral("the connection is not broken, so it is left alone");
 		}
@@ -275,12 +275,21 @@ bool ncfg_connection::reopen_if_broken(QString *error)
 	 * Both halves of this were found separately, one on each branch, and each
 	 * fixed only its own: the copy without passing the error on, and the error
 	 * passed on without the copy. */
-	if (!node_key.isEmpty()) {
-		const QString key = node_key; /* copied, for `open`'s reason below */
-		return open_at(key, error);
+	/*
+	 * **And kept where the reopen fails** (10.1076). The daemon may be looked for
+	 * while it starts over, as at every upgrade, and a failed `open` leaves neither
+	 * client nor path: from then on there was nothing to reopen, and the window and
+	 * the tray said `not connected` until they were started again.
+	 */
+	const bool    at_node = client ? !node_key.isEmpty() : lost_node;
+	const QString where = client ? (at_node ? node_key : path) : lost;
+
+	if (at_node ? open_at(where, error) : open(where, error)) {
+		return true;
 	}
-	const QString where = path;
-	return open(where, error);
+	lost = where;
+	lost_node = at_node;
+	return false;
 }
 
 bool ncfg_connection::open_at(const QString &key, QString *error)
@@ -309,7 +318,9 @@ bool ncfg_connection::open_at(const QString &key, QString *error)
 
 QString ncfg_connection::node() const
 {
-	return node_key;
+	/* Also while it does not answer: no key means this machine, and the window
+	 * would take a host that went away for it. */
+	return client || !lost_node || lost.isNull() ? node_key : lost;
 }
 
 bool ncfg_connection::open(const QString &socket_path, QString *error)
@@ -357,13 +368,16 @@ void ncfg_connection::close()
 	}
 	path.clear();
 	node_key.clear();
+	lost = QString();
 }
 
 QString ncfg_connection::where() const
 {
 	/* The whole key, never an abbreviation another node could share: this is
 	 * the line that says whose network the window changes. */
-	return node_key.isEmpty() ? path : QStringLiteral("host %1").arg(node_key);
+	const QString key = node();
+
+	return !key.isEmpty() ? QStringLiteral("host %1").arg(key) : client || lost.isNull() ? path : lost;
 }
 
 /*

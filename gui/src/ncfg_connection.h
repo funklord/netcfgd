@@ -1799,6 +1799,9 @@ private:
 	ncfg_client_t *client = nullptr;
 	QString        path;
 	QString        node_key;
+	/* Where it was, after a reopen that failed: what the next one tries. */
+	QString        lost;
+	bool           lost_node = false;
 };
 
 #endif /* NCFG_CONNECTION_H */

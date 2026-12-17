@@ -17,8 +17,8 @@ INCLUDEPATH += $$CLIENT_DIR $$PWD/../src
 LIBS += $$CLIENT_DIR/libncfg_client.a
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += reconnect.cpp ../src/ncfg_connection.cpp
-HEADERS += ../src/ncfg_connection.h
+SOURCES += reconnect.cpp ../src/ncfg_connection.cpp ../src/events_view.cpp ../src/monitor_stream.cpp
+HEADERS += ../src/ncfg_connection.h ../src/events_view.h ../src/monitor_stream.h
 
 # The daemon this drives, by absolute path: it has to be restarted for the
 # property under test to exist at all.

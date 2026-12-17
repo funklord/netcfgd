@@ -13,6 +13,7 @@
  *   connection that was open across the whole thing.
  */
 
+#include "../src/events_view.h"
 #include "../src/ncfg_connection.h"
 
 #include <QApplication>
@@ -37,6 +38,17 @@ static void check(bool condition, const char *what, const QString &detail = QStr
 		}
 		failures++;
 	}
+}
+
+template <typename done_t> static bool wait_for(done_t done)
+{
+	QElapsedTimer waited;
+
+	waited.start();
+	while (!done() && waited.elapsed() < 20000) {
+		QApplication::processEvents(QEventLoop::AllEvents, 20);
+	}
+	return done();
 }
 
 /* Start a daemon over `work`, and hand back its socket once it is listening. */
@@ -116,16 +128,31 @@ int main(int argc, char **argv)
 	check(connection.links(&links, &error), "and answers a question", error);
 	check(connection.is_open(), "and says it is open");
 
+	/* What the window hears changes by, from the same daemon. */
+	ncfg_events_view events(&connection);
+	int              moves = 0;
+	QObject::connect(&events, &ncfg_events_view::moved, [&moves]() { moves++; });
+	events.refresh();
+
 	/* The upgrade, in one line. */
 	stop(&first);
 	QFile::remove(socket);
 	QFile::remove(work.path() + QStringLiteral("/run/fuzznet.sock"));
 
-	check(!connection.links(&links, &error), "with the daemon gone, the question fails");
+	check(wait_for([&moves]() { return moves == 1; }),
+	    "with the daemon gone, the views are told to look again");
+	check(!connection.links(&links, &error), "and the question fails");
 	/* **The half that was wrong.** A pointer test says this connection is fine
 	 * -- a client was made and nothing set it back to zero -- and nothing ever
 	 * reopens it again. */
 	check(!connection.is_open(), "and the connection knows it is not open any more");
+
+	/* A window looks while the daemon is away, and it is away for seconds at an
+	 * upgrade: looked for twice, it has to be found the third time. */
+	check(!connection.reopen_if_broken() && !connection.reopen_if_broken(),
+	    "looked for while it is away, it is not there");
+	check(connection.where() == socket, "and the window still says which it is looking for",
+	    connection.where());
 
 	QProcess second;
 	const QString again = start(&second, work.path());
@@ -144,7 +171,17 @@ int main(int argc, char **argv)
 	 * reconnected on every refresh would open a socket per tick. */
 	check(!connection.reopen_if_broken(), "while a connection that is fine is left alone");
 
+	moves = 0;
+	check(wait_for([&moves]() { return moves > 0; }),
+	    "and they are told once it is back, with nobody pressing anything");
+
+	/* Gone and back between two questions: the second is answered all the same. */
 	stop(&second);
+	QFile::remove(work.path() + QStringLiteral("/run/fuzznet.sock"));
+	QProcess third;
+	check(!start(&third, work.path()).isEmpty() && connection.links(&links, &error),
+	    "one that was away while nothing was asked is not missed", error);
+	stop(&third);
 
 	if (failures == 0) {
 		fprintf(stderr, "reconnect: all checks passed\n");

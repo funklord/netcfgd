@@ -7090,6 +7090,20 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1076 A window finds netcfgd again after it was away {#window-finds-again}
+
+Status:  settled 2026-12-17
+Decides: window-finds-again
+
+Every upgrade starts netcfgd over, and a window or tray that looked
+in those seconds failed to reopen **and forgot where it had been**: "not connected" until it
+was started again. One that did not look had its events end, and showed the machine as of the
+last one until somebody pressed Refresh. With the window kept in the tray (10.1075) both last
+for days. The place is kept for the next try now, and the events are taken up again by
+themselves, after a second and then ever less often, to half a minute.
+
+Test: `gui/tests/reconnect`, against a daemon stopped and started.
+
 ## 10.1075 The window closed stays in the tray {#close-to-tray}
 
 Status:  settled 2026-12-17
