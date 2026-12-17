@@ -1618,6 +1618,38 @@ int ncfg_confirm_write_last_good(const char *run_dir, ncfg_document_t *document,
     size_t err_size);
 
 /*
+ * The same, and kept past a reboot as well (project.md 10.1056).
+ *
+ * Every place a configuration was applied and stood calls this one. The bare
+ * writer above is for the empty placeholder a first start records, which must
+ * never become what a start falls back to. A copy that could not be kept is
+ * said on the log and is not a failure: the answer is the last-good's.
+ */
+int ncfg_confirm_stood(const char *run_dir, ncfg_document_t *document, char *err, size_t err_size);
+
+/*
+ * The last configuration that stood, for a start whose own does not compile.
+ *
+ * **On disk rather than under the run directory**, which a reboot empties --
+ * and a reboot is when a configuration broken by hand, or refused by a newer
+ * netcfgd, left a machine with no network and no firewall. `NCFG_STATE_DIR`
+ * in the environment moves it (OpenWrt's /var is RAM); a run directory that
+ * is not the machine's own keeps it beside itself, so a test's daemon never
+ * writes the machine's.
+ *
+ * The document rather than the files it came from, with the hooks it names
+ * copied beside it: what is put back is what was applied, and it does not
+ * have to compile again.
+ */
+#define NCFG_STATE_DIR_DEFAULT "/var/lib/netcfgd"
+const char      *ncfg_standing_dir(const char *run_dir, char *out, size_t out_size);
+int              ncfg_standing_write(const char *run_dir, ncfg_document_t *document, char *err,
+    size_t err_size);
+int              ncfg_standing_exists(const char *run_dir);
+/* The caller owns it; its hooks are back under the run directory. */
+ncfg_document_t *ncfg_standing_read(const char *run_dir, char *err, size_t err_size);
+
+/*
  * What an open window covers: the inverses of the actions that actually ran,
  * in the order they ran, and the hash of the document they came from.
  *

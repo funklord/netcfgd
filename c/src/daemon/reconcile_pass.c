@@ -1036,7 +1036,7 @@ static void change_stands(ncfg_reconcile_t *loop)
 {
 	char message[NCFG_ERROR_MAX] = "";
 
-	if (!ncfg_confirm_write_last_good(loop->state->paths.run, loop->state->desired, message,
+	if (!ncfg_confirm_stood(loop->state->paths.run, loop->state->desired, message,
 	        sizeof(message))) {
 		ncfg_log_emitf("confirm", NCFG_LOG_WARNING, "this configuration could not be recorded "
 		    "as the one to fall back to: %s", message);
@@ -1799,12 +1799,23 @@ int ncfg_reconcile_converge(ncfg_reconcile_t *loop, ncfg_reconcile_report_t *rep
 	 */
 	if (ncfg_journal_succeeded(&journal)) {
 		message[0] = '\0';
-		if (!ncfg_confirm_write_last_good(loop->state->paths.run, loop->state->desired,
-		    message, sizeof(message))) {
+		if (!ncfg_confirm_stood(loop->state->paths.run, loop->state->desired, message,
+		    sizeof(message))) {
 			ncfg_log_emitf("confirm", NCFG_LOG_WARNING,
 			    "this configuration could not be recorded as the one to fall back "
 			    "to: %s",
 			    message);
+		}
+	} else if (!ncfg_standing_exists(loop->state->paths.run)) {
+		/* A machine on which one action always fails never has an apply that
+		 * went in whole, and would have nothing for a start whose
+		 * configuration does not compile. Most of it is better than none. */
+		message[0] = '\0';
+		if (!ncfg_standing_write(loop->state->paths.run, loop->state->desired, message,
+		        sizeof(message))) {
+			ncfg_log_emitf("config", NCFG_LOG_WARNING,
+			    "this configuration could not be kept for a start whose own does not "
+			    "compile: %s", message);
 		}
 	}
 	report->reconciled = 1;

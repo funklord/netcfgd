@@ -30,7 +30,9 @@ start_service() {
 	# overlay: OpenWrt's /var is a link into /tmp, which is RAM, so the
 	# default /var/lib/netcfgd/slot would leave a quarantine open from boot
 	# (project.md 10.915). Written only when a slot's members change.
-	procd_set_param env NCFG_SLOT_DIR=/etc/netcfgd/slot
+	# And the last configuration that stood, for a boot whose own does not
+	# compile (10.1056); written only when it changes.
+	procd_set_param env NCFG_SLOT_DIR=/etc/netcfgd/slot NCFG_STATE_DIR=/etc/netcfgd/state
 	# Reload rather than restart when the config changes: netcfgd recompiles
 	# and reconciles, which is the whole point of it, and a reload does that
 	# with no gap at all.

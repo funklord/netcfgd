@@ -77,6 +77,9 @@ if [ -z "${NCFG_HOOKS_NS:-}" ]; then
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-hooks.XXXXXX")
+# Not the home of whoever runs this: their own node would be served beside.
+export HOME="$work/home"
+mkdir -p "$HOME"
 trap 'rm -rf "$work"' EXIT INT TERM
 mkdir -p "$work/etc"
 

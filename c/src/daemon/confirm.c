@@ -25,6 +25,7 @@
 #include "daemon_internal.h"
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
+#include "ncfg/hooks.h"
 #include "ncfg/json_write.h"
 #include "ncfg/log.h"
 #include "ncfg/state.h"
@@ -433,6 +434,176 @@ int ncfg_confirm_write_last_good(const char *run_dir, ncfg_document_t *document,
 }
 
 /* ------------------------------------------------------------------------ *
+ * The same configuration, kept past a reboot
+ * ------------------------------------------------------------------------ */
+
+const char *ncfg_standing_dir(const char *run_dir, char *out, size_t out_size)
+{
+	const char *named = getenv("NCFG_STATE_DIR");
+	int         written;
+
+	if (named && named[0]) {
+		written = snprintf(out, out_size, "%s", named);
+	} else if (!run_dir || strcmp(run_dir, NCFG_RUN_DIR_DEFAULT) == 0) {
+		written = snprintf(out, out_size, "%s", NCFG_STATE_DIR_DEFAULT);
+	} else {
+		written = snprintf(out, out_size, "%s/state", run_dir);
+	}
+	return written >= 0 && (size_t)written < out_size ? out : NULL;
+}
+
+static int standing_path(const char *run_dir, const char *leaf, char *out, size_t out_size)
+{
+	char directory[NCFG_CONFIRM_PATH_MAX];
+	int  written;
+
+	if (!ncfg_standing_dir(run_dir, directory, sizeof(directory))) {
+		return 0;
+	}
+	written = snprintf(out, out_size, "%s/%s", directory, leaf);
+	return written >= 0 && (size_t)written < out_size;
+}
+
+/* Written only where the bytes differ: on a router this is flash, and an
+ * apply that changed nothing in the configuration is the common one. */
+static int keep_file(const char *path, const char *bytes, size_t length, unsigned int mode,
+    char *err, size_t err_size)
+{
+	size_t had_length = 0u;
+	char  *had = read_whole(path, &had_length, DOCUMENT_FILE_MAX);
+	int    same = had && had_length == length && memcmp(had, bytes, length) == 0;
+
+	free(had);
+	return same ? 1 : ncfg_write_atomically(path, bytes, length, mode, err, err_size);
+}
+
+static const char *leaf_of(const char *path)
+{
+	const char *slash = path ? strrchr(path, '/') : NULL;
+
+	return slash ? slash + 1 : path;
+}
+
+/*
+ * The hooks the document names, copied between the run directory, where they
+ * are run from, and the standing one, where they outlive a reboot. The
+ * document holds each one's hash, so a copy that is not the script is refused
+ * by the runner exactly as a tampered one is (0063).
+ */
+static int copy_hooks(const char *run_dir, const ncfg_document_t *document, int keeping,
+    char *err, size_t err_size)
+{
+	ncfg_hook_script_t *scripts = NULL;
+	size_t              count = 0u;
+	size_t              at;
+	int                 ok;
+
+	ok = ncfg_hooks_list(document, &scripts, &count, err, err_size);
+	for (at = 0; ok && at < count; at++) {
+		const char *leaf = leaf_of(scripts[at].path);
+		char        under[256 + 8];
+		char        kept[NCFG_CONFIRM_PATH_MAX];
+
+		if (!leaf || !leaf[0] || (size_t)snprintf(under, sizeof(under), "hooks/%s", leaf) >=
+		        sizeof(under) || !standing_path(run_dir, under, kept, sizeof(kept))) {
+			ncfg_error_set(err, err_size, "a hook's kept copy has no name that fits");
+			ok = 0;
+		} else if (keeping) {
+			if (!scripts[at].readable) {
+				ncfg_error_set(err, err_size, "the hook %s cannot be read", scripts[at].path);
+				ok = 0;
+			} else {
+				ok = keep_file(kept, scripts[at].text, strlen(scripts[at].text), 0700u, err,
+				    err_size);
+			}
+		} else if (!scripts[at].readable) {
+			size_t length = 0u;
+			char  *body = read_whole(kept, &length, NCFG_HOOK_SCRIPT_MAX);
+
+			if (!body) {
+				/* Said, and the rest goes on: the network is worth more than
+				 * one hook, and the runner refuses a script it cannot open. */
+				ncfg_log_emitf("config", NCFG_LOG_WARNING,
+				    "the hook %s has no kept copy, so it does not run", scripts[at].path);
+			} else {
+				ok = ncfg_write_atomically(scripts[at].path, body, length, 0700u, err,
+				    err_size);
+				free(body);
+			}
+		}
+	}
+	ncfg_hook_scripts_free(scripts, count);
+	return ok;
+}
+
+int ncfg_standing_write(const char *run_dir, ncfg_document_t *document, char *err, size_t err_size)
+{
+	char       path[NCFG_CONFIRM_PATH_MAX];
+	ncfg_buf_t body;
+	int        ok;
+
+	if (!document || !standing_path(run_dir, "standing.json", path, sizeof(path))) {
+		ncfg_error_set(err, err_size, "there is nothing, or nowhere, to keep it");
+		return 0;
+	}
+	/* The hooks first: a document whose hooks are not there yet is the order
+	 * a power cut would expose. */
+	if (!copy_hooks(run_dir, document, 1, err, err_size)) {
+		return 0;
+	}
+	ncfg_buf_init(&body, 0u);
+	ok = ncfg_document_write_canonical(document, &body, err, err_size) &&
+	    keep_file(path, ncfg_buf_text(&body), body.length, 0600u, err, err_size);
+	ncfg_buf_free(&body);
+	return ok;
+}
+
+int ncfg_standing_exists(const char *run_dir)
+{
+	char path[NCFG_CONFIRM_PATH_MAX];
+
+	return standing_path(run_dir, "standing.json", path, sizeof(path)) && access(path, R_OK) == 0;
+}
+
+ncfg_document_t *ncfg_standing_read(const char *run_dir, char *err, size_t err_size)
+{
+	char             path[NCFG_CONFIRM_PATH_MAX];
+	char             why[NCFG_ERROR_MAX] = "";
+	char            *text;
+	size_t           length = 0u;
+	ncfg_document_t *document;
+
+	if (!standing_path(run_dir, "standing.json", path, sizeof(path))) {
+		ncfg_error_set(err, err_size, "the directory it is kept in does not fit a path");
+		return NULL;
+	}
+	text = read_whole(path, &length, DOCUMENT_FILE_MAX);
+	if (!text) {
+		ncfg_error_set(err, err_size, "no earlier configuration is kept at %s", path);
+		return NULL;
+	}
+	document = ncfg_document_read(text, length, err, err_size);
+	free(text);
+	if (document && !copy_hooks(run_dir, document, 0, why, sizeof(why))) {
+		ncfg_log_emitf("config", NCFG_LOG_WARNING,
+		    "the kept configuration's hooks could not all be put back, and those do not run: %s",
+		    why);
+	}
+	return document;
+}
+
+int ncfg_confirm_stood(const char *run_dir, ncfg_document_t *document, char *err, size_t err_size)
+{
+	char why[NCFG_ERROR_MAX] = "";
+
+	if (!ncfg_standing_write(run_dir, document, why, sizeof(why))) {
+		ncfg_log_emitf("config", NCFG_LOG_WARNING,
+		    "this configuration could not be kept for a start whose own does not compile: %s", why);
+	}
+	return ncfg_confirm_write_last_good(run_dir, document, err, err_size);
+}
+
+/* ------------------------------------------------------------------------ *
  * What an open window covers
  * ------------------------------------------------------------------------ */
 
@@ -618,7 +789,7 @@ int ncfg_confirm_keep(ncfg_daemon_state_t *state, ncfg_confirm_armed_t *armed,
 	 * edit that was deferred and never applied.
 	 */
 	if (applied) {
-		(void)ncfg_confirm_write_last_good(state->paths.run, applied, NULL, 0u);
+		(void)ncfg_confirm_stood(state->paths.run, applied, NULL, 0u);
 	}
 	if (event) {
 		memset(event, 0, sizeof(*event));

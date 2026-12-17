@@ -7072,6 +7072,30 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1056 A start whose configuration does not compile gets the last that stood {#standing}
+
+Status:  settled 2026-12-17
+Decides: standing
+
+A running daemon keeps its document through a bad edit; a start had none, so a
+reboot after one -- or after an upgrade that refuses a key -- brought up no
+interface, no route and no firewall, and where the machine is only reachable over
+its network nobody could mend it. Asked of by the holder's question of 2026-12-17,
+whether netcfgd starts early enough to be the firewall.
+
+Every configuration that was applied and stood is now also kept in
+`/var/lib/netcfgd/standing.json` (`NCFG_STATE_DIR`; `/etc/netcfgd/state` on OpenWrt,
+whose /var is RAM), mode 0600, written only when it changes, with the hooks it names
+beside it. A start whose own does not compile takes that one, says so at error, and
+raises the `netcfgd.config` alarm as a running daemon does; mending the files is
+picked up without a restart. **The document rather than a copy of the files**: what
+is put back is what was applied, and it need not compile again, which after an
+upgrade it would not. Where one action always fails no apply goes in whole, so the
+first of those is kept when nothing else is. An empty configuration is still one,
+and is never replaced.
+
+Tests: `tests/live/standing.sh`.
+
 ## 10.1055 The firewall is in place before anything is reachable {#firewall-first}
 
 Status:  settled 2026-12-17

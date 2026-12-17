@@ -93,8 +93,7 @@ static void settle_without_a_window(ncfg_reconcile_t *loop, const ncfg_journal_t
 	 * the start, and 10.985's, written where nothing had stood.
 	 */
 	if (loop->state->desired && ncfg_journal_succeeded(journal)) {
-		(void)ncfg_confirm_write_last_good(loop->state->paths.run, loop->state->desired,
-		    NULL, 0u);
+		(void)ncfg_confirm_stood(loop->state->paths.run, loop->state->desired, NULL, 0u);
 	}
 }
 

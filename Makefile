@@ -3615,7 +3615,12 @@ hull-clean:
 LIVE_TIMEOUT ?= 600
 
 live: export PATH := $(PATH):/sbin:/usr/sbin
+# **A home of its own.** A daemon started by a person serves beside the node
+# that person is already running, and on a machine with one hooks.sh waited
+# for it and failed -- and offered its procedures on the person's own face.
+live: export HOME := $(CURDIR)/build/live-home
 live:
+	@rm -rf build/live-home && mkdir -p build/live-home
 	@$(MAKE) --no-print-directory -C c all tests/shed_test
 	@# Shedding privilege, from a process that has some to shed. `c-test` runs
 	@# this as a person, where the effective set is already empty and the test
@@ -3724,6 +3729,9 @@ live:
 	@# handler and no ExecStop on purpose (0134): stopping it must not take the
 	@# network down, and that was a claim nothing checked. 0188.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/restart.sh"
+	@# A boot whose configuration does not compile gets the last that stood,
+	@# firewall and hooks with it. 10.1056.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/standing.sh"
 	@# The one hook phase that is not a plan action, and therefore the one
 	@# hooks.sh cannot reach: it needs a running daemon rather than an apply.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/drift.sh"

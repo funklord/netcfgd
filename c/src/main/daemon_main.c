@@ -2169,9 +2169,32 @@ static int start(const options_t *options)
 	}
 	err[0] = '\0';
 	if (!ncfg_daemon_state_reload(&state, err, sizeof(err))) {
-		ncfg_log_emitf("config", NCFG_LOG_ERROR,
-		    "the configuration does not compile, so this daemon is running with none:\n%s",
-		    state.diagnostics ? state.diagnostics : err);
+		char why[NCFG_ERROR_MAX] = "";
+
+		/*
+		 * **The last one that stood, where this start's does not compile**
+		 * (project.md 10.1056). With none, a reboot after a bad edit -- or
+		 * after an upgrade that refuses a key -- brought up no interface and
+		 * no firewall, on a machine whose administrator may have had only the
+		 * network to reach it by. A daemon already running keeps its document
+		 * through the same mistake; this makes a start do likewise.
+		 */
+		state.desired = ncfg_standing_read(state.paths.run, why, sizeof(why));
+		if (state.desired) {
+			ncfg_log_emitf("config", NCFG_LOG_ERROR,
+			    "the configuration does not compile, so the last one that was applied is in "
+			    "force until it does:\n%s", state.diagnostics ? state.diagnostics : err);
+			/* What a reload does with a document it adopts. */
+			(void)ncfg_state_write_desired(state.paths.run, state.desired, why, sizeof(why));
+			if (!ncfg_apply_report_dirs(state.paths.run, state.desired, why, sizeof(why))) {
+				ncfg_log_emitf("config", NCFG_LOG_WARNING, "%s", why);
+			}
+		} else {
+			ncfg_log_emitf("config", NCFG_LOG_ERROR,
+			    "the configuration does not compile and there is no earlier one to use (%s), "
+			    "so this daemon is running with none:\n%s", why,
+			    state.diagnostics ? state.diagnostics : err);
+		}
 	}
 
 	if (!ncfg_main_policy_copy(state.desired, &policy, err, sizeof(err))) {
