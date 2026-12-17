@@ -170,10 +170,14 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 	    ? options->confirm.value : WINDOW_S;
 	ok = ncfg_cli_ask_ok(socket, &request, err, err_size);
 	if (ok && !options->json) {
-		ncfg_out_writef("netcfgd is switching to it. See that you still reach this machine and what "
-		                "it serves, then\n\n  ncfg confirm\n\nwithin %lld seconds. Without that, or on "
-		                "`ncfg revert`, the old rules are back as they were.\n",
-		    (long long)request.u.put.confirm.value);
+		/* Of another host, `ncfg confirm` alone would keep this one's window and
+		 * let that one undo itself. */
+		ncfg_out_writef("netcfgd is switching to it. See that you still reach %s machine and what "
+		                "it serves, then\n\n  ncfg confirm%s%s\n\nwithin %lld seconds. Without that, "
+		                "or on `ncfg revert%s%s`, the old rules are back as they were.\n",
+		    options->at ? "that" : "this", options->at ? " --at " : "", options->at ? options->at : "",
+		    (long long)request.u.put.confirm.value, options->at ? " --at " : "",
+		    options->at ? options->at : "");
 	} else if (ok) {
 		ncfg_out_writef("{\"confirm_within\":%lld}\n", (long long)request.u.put.confirm.value);
 	}

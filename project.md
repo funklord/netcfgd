@@ -7070,6 +7070,21 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1063 Another host's firewall, taken over from here {#firewall-import-at}
+
+Status:  settled 2026-12-17
+Decides: firewall-import-at
+
+`ncfg firewall import --at HOST`, and `take`, work as they do here: the review is that
+host's, the switch is its netcfgd's, and it undoes itself there unless `ncfg confirm
+--at HOST` follows. What was wrong was what it said: plain `ncfg confirm`, which would
+have kept this machine's window and let that one undo itself, and a line blaming a
+`confirm` setting that host does not have. Many hosts at once were refused
+already (10.708), and are tested to be: each one's left-out rules are read before they go.
+
+Tests: `c/tests/node_fleet.sh`, over a real pair of nodes, with the old rules back when
+nobody confirms.
+
 ## 10.1062 A rule may match what kind of address a packet is for {#firewall-to-type}
 
 Status:  settled 2026-12-17
@@ -11816,6 +11831,14 @@ compiler with a target profile that refuses what the node cannot serve, or
 another way. **And this C implementation has no CBOR encoding**: the document
 is JSON (the CBOR the message names belonged to the retired Rust), which
 hal9001 is told.
+
+**What the core would cost there, measured 2026-12-17:** `c/src/{base,json,model,compile}`
+and the client's JSON reader, 36 files, compile for a 32-bit RISC-V (`rv32imac`, clang
+`-Os`) unchanged: 344 KB of code and constants, of it the compiler 235 and the model 91,
+and 57 KB of tables counted as data. Those are sums of objects, nothing linked out, and
+against glibc's headers, so an upper figure and not a build. An ESP32-C6 has 4 MB of
+flash and 512 KB of RAM: the code fits; a node reading the finished document rather than
+compiling one needs about a third of it.
 
 **Whose it is.** No concept arrives from outside -- the subset is netcfgd's
 own model -- so constraint 6 and 0271 do not forbid it; but whether netcfgd

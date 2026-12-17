@@ -375,11 +375,40 @@ XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" confirm --at "$host" > "$R/confirm3.out" 
 [ $? -ne 0 ] && grep -qi 'revert' "$R/a3.log"
 logged $? "  and a window nobody confirms reverts by itself ($(grep -i revert "$R/a3.log" | tail -1 | cut -c1-50))"
 
+# A's own firewall taken over from B (10.1057): the review read across the
+# estate, the switch under a window only B confirms, and undone where B does not.
+# It is loaded in this namespace, which A and B share, so what moves is told by
+# A's conf.d and the rules.
+PATH=$PATH:/usr/sbin:/sbin
+if ! command -v iptables-nft-restore > /dev/null 2>&1; then
+	echo "node_fleet: no iptables-nft here, so a firewall taken over from afar is not tried"
+else
+	old() { iptables-nft-save 2>/dev/null | sed -n 's/^:INPUT \([A-Z]*\).*/\1/p' | head -1; }
+	printf '*filter\n:INPUT DROP [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n-A INPUT -i lo -j ACCEPT\n-A INPUT -p tcp --dport 22 -j ACCEPT\nCOMMIT\n' |
+		iptables-nft-restore
+	XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" firewall import --at "$host" > "$R/import.out" 2>&1
+	grep -q 'port = 22' "$R/import.out" && [ "$(old)" = DROP ] && [ ! -e "$R/conf/conf.d/firewall.conf" ]
+	check $? "firewall import --at A shows A's iptables in netcfgd's words, and changes nothing"
+	XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" firewall import take --at "$host" --confirm-within 8 \
+		--config-dir "$R/bconf" > "$R/take.out" 2>&1
+	deadline=$(( $(date +%s) + 8 ))
+	until [ "$(old)" = ACCEPT ] || [ "$(date +%s)" -ge $deadline ]; do sleep 0.2; done
+	[ "$(old)" = ACCEPT ] && [ -f "$R/conf/conf.d/firewall.conf" ] && [ -z "$(ls -A "$R/bconf")" ] &&
+		grep -q "ncfg confirm --at $host" "$R/take.out"
+	check $? "  take --at A switches A to it, and writes nothing here ($(head -c 50 "$R/take.out"))"
+	XDG_RUNTIME_DIR=$R/xdg timeout 30 "$C" firewall import take --at estate 2>&1 | grep -q 'ask each node with'
+	check $? "  and the whole estate at once is refused"
+	deadline=$(( $(date +%s) + 40 ))
+	until [ "$(old)" = DROP ] || [ "$(date +%s)" -ge $deadline ]; do sleep 0.5; done
+	[ "$(old)" = DROP ] && [ ! -e "$R/conf/conf.d/firewall.conf" ]
+	check $? "  not confirmed from here, A has its own rules back"
+fi
+
 ! grep -q 'runtime error\|Sanitizer' "$R/a.log" "$R/a2.log" "$R/a3.log"
 check $? "netcfgd's log carries no sanitizer report"
 
 if [ $failed -ne 0 ]; then
-	for f in a.log b.log root.out a3.log big.out apply.out confirm.out tui.out monitor.out estate1.out estate2.out; do sed "s/^/  $f: /" "$R/$f" | tail -15; done
+	for f in a.log b.log root.out a3.log import.out take.out big.out apply.out confirm.out tui.out monitor.out estate1.out estate2.out; do sed "s/^/  $f: /" "$R/$f" | tail -15; done
 	echo "node_fleet: some checks FAILED"
 	exit 1
 fi
