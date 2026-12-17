@@ -7070,6 +7070,26 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1067 A window no taller than the desktop's own {#compact-window}
+
+Status:  settled 2026-12-17
+Decides: compact-window
+
+The holder, 2026-12-17: "all the widgets are much taller than they'd normally be,
+wasting space and decreasing readability", with TDE's programs as the model
+(harmonization.md, *As compact as the desktop's own programs*). Measured in the README's
+picture: a table row was 30 pixels for a line of text, and is 21; nine rows took 270
+and twelve now take 252; Qt's nine pixels of margin were met again in each tab inside a
+tab, and are four.
+
+`gui/src/compact.cpp`, after qtview's, is called once before the first widget, and an
+event filter gives it to every table as it is first shown, a dialog's included. **Where
+there is a touchscreen, and on Android, nothing changes**: a row there is what a finger
+has to hit. Asked of the device and not of `--layout mobile`, which a person may choose
+for a narrow window. It goes when qtkit has the piece.
+
+Tests: `gui/tests/compact_window`, which asserts the height a mouse gets, and a finger's.
+
 ## 10.1066 What a machine translates in iptables becomes netcfgd's too {#translation-import}
 
 Status:  settled 2026-12-17

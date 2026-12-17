@@ -3,6 +3,7 @@
  */
 #include "links_view.h"
 
+#include "layout.h"
 #include "counted.h"
 #include "hand_written.h"
 #include "explain_dialog.h"
@@ -93,8 +94,7 @@ ncfg_links_view::ncfg_links_view(ncfg_connection *connection, QWidget *parent)
 	filter = new QComboBox(this);
 	filter->setObjectName(QStringLiteral("link_filter"));
 	filter->addItem(ALL);
-	table->add_control(new QLabel(QStringLiteral("show"), this));
-	table->add_control(filter);
+	table->add_control(ncfg_labelled(QStringLiteral("show"), filter, this));
 
 	configure_button = new QPushButton(QStringLiteral("configure"), this);
 	configure_button->setObjectName(QStringLiteral("configure_interface"));

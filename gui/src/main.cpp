@@ -7,6 +7,7 @@
  * the same rules `ncfg` uses -- two clients that disagreed about which daemon
  * they meant would be a bad hour for somebody.
  */
+#include "compact.h"
 #include "item_copy.h"
 #include "main_window.h"
 #include "ncfg_connection.h"
@@ -178,6 +179,8 @@ int main(int argc, char **argv)
 #ifdef NETCFGD_QTTY
 	follows_desktop = !tui;
 #endif
+	if (follows_desktop)
+		ncfg_compact(application);
 	if (follows_desktop)
 		qtkit_follow_desktop(application, "NETCFGD_GUI_THEME");
 
