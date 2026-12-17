@@ -3878,6 +3878,14 @@ live:
 			{ echo "live: live_visit does not build against this tree" >&2; exit 1; }; \
 	fi
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "PATH=\$$PATH:/usr/sbin:/sbin sh tests/live/gui_visit.sh"
+	@# The window closed stays in the tray (10.1075): the program itself, so it is built
+	@# first, outside the namespace as above.
+	@case "$(firstword $(MAKEFLAGS))" in -*) ;; *[nt]*) exit 0 ;; esac; \
+	if command -v qmake6 >/dev/null 2>&1; then \
+		$(MAKE) --no-print-directory -C gui >/dev/null || \
+			{ echo "live: the window does not build" >&2; exit 1; }; \
+	fi
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh tests/live/gui_stays.sh
 	@# The profile verbs against a running daemon. The gui's tray lists and
 	@# switches profiles over the socket rather than off its own disk, so what
 	@# the tray can do is exactly what these two verbs do -- and neither had

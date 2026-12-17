@@ -191,6 +191,7 @@ SOURCES += \
 	src/choice_edit.cpp \
 	src/compact.cpp \
 	src/in_window.cpp \
+	src/one_window.cpp \
 	src/pair_code.cpp \
 	src/leases_view.cpp \
 	src/table_view.cpp \
@@ -253,6 +254,7 @@ HEADERS += \
 	src/choice_edit.h \
 	src/compact.h \
 	src/in_window.h \
+	src/one_window.h \
 	src/pair_code.h \
 	src/leases_view.h \
 	src/table_view.h \

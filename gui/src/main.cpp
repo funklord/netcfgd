@@ -12,6 +12,7 @@
 #include "item_copy.h"
 #include "main_window.h"
 #include "ncfg_connection.h"
+#include "one_window.h"
 #include "tray.h"
 
 #include <QApplication>
@@ -216,7 +217,7 @@ int main(int argc, char **argv)
 	QCommandLineOption tray_option(
 	    QStringList() << QStringLiteral("tray"),
 	    QStringLiteral("Start in the notification area with no window. Closing the window "
-	               "then hides it rather than quitting."));
+	               "hides it there either way; Quit ends it."));
 	parser.addOption(tray_option);
 	QCommandLineOption login_option(
 	    QStringList() << QStringLiteral("login"),
@@ -245,6 +246,30 @@ int main(int argc, char **argv)
 	}
 	if (qtkit_in_window()) {
 		application.installEventFilter(new ncfg_in_window_menus(&application));
+	}
+
+	/*
+	 * **One to a desktop, where it is this machine's window** (10.1075): closed, it
+	 * stays in the tray, and started again it comes back from there. One for another
+	 * host or another socket is a window of its own, and ends when it is closed.
+	 */
+	ncfg_one_window one;
+	bool            stays = !parser.isSet(at_option) && !parser.isSet(socket_option) &&
+	    qEnvironmentVariable("NETCFGD_GUI_SCREENSHOT").isEmpty();
+#ifdef NETCFGD_QTTY
+	stays = stays && !tui;
+#endif
+#ifdef Q_OS_ANDROID
+	stays = false;
+#endif
+	if (stays) {
+		const bool quiet = parser.isSet(tray_option) || parser.isSet(login_option);
+
+		if (one.claim(!quiet) == ncfg_one_window::outcome::another) {
+			fprintf(stderr, "netcfgd-gui: one is running already%s\n",
+			        quiet ? "" : ", and shows its window");
+			return 0;
+		}
 	}
 
 #ifdef Q_OS_ANDROID
@@ -309,19 +334,22 @@ int main(int argc, char **argv)
 		return parser.isSet(at_option) ? connection.open_at(parser.value(at_option), why)
 		                               : connection.open(parser.value(socket_option), why);
 	};
-	const bool login = parser.isSet(login_option);
+	bool login = parser.isSet(login_option);
 	if (login) {
 		bool reached = false;
 		bool shelf = false;
 		for (int look = 0; look < 30; look++) {
 			reached = reached || open_it(&error);
 			shelf = QSystemTrayIcon::isSystemTrayAvailable();
-			if (reached && shelf) {
+			/* Started from the menu meanwhile: somebody is there after all, and
+			 * gets what they would have without this one in the way. */
+			login = !one.was_asked();
+			if (!login || (reached && shelf)) {
 				break;
 			}
 			QThread::sleep(2);
 		}
-		if (!reached || !shelf) {
+		if (login && (!reached || !shelf)) {
 			fprintf(stderr, "netcfgd-gui: %s, so there is no tray this session\n",
 			        !reached ? qPrintable(QStringLiteral("netcfgd could not be reached (%1)")
 			                                  .arg(error))
@@ -376,7 +404,7 @@ int main(int argc, char **argv)
 	 * ordinary rather than an error: the window then behaves exactly as it did
 	 * before this existed. */
 	ncfg_tray *tray = ncfg_tray::create(&here, &window);
-	const bool wanted_tray = parser.isSet(tray_option) || login;
+	const bool wanted_tray = (parser.isSet(tray_option) || login) && !one.was_asked();
 	if (tray) {
 		window.attach_tray(tray);
 	} else if (login) {
@@ -403,10 +431,11 @@ int main(int argc, char **argv)
 		      stderr);
 	}
 
-	/* Quitting is the tray's business once there is one: a window that closed
-	 * the last visible thing while an icon remained would leave a process
-	 * nobody can reach. */
-	QApplication::setQuitOnLastWindowClosed(!(tray && wanted_tray));
+	/* The X leaves the program in the tray where there is one, however it was
+	 * started, as the other programs here do (the user, 2026-12-17): its Quit, or
+	 * File's, ends it. With no tray nobody could reach it, so there it ends. */
+	QApplication::setQuitOnLastWindowClosed(!(tray && (wanted_tray || stays)));
+	QObject::connect(&one, &ncfg_one_window::asked_for, &window, &ncfg_main_window::present);
 
 	if (!tray || !wanted_tray) {
 		window.show();

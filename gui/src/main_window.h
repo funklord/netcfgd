@@ -82,6 +82,8 @@ public slots:
 	 * reach both -- the icon saying one thing while a tab says another is the
 	 * drift this project keeps finding in smaller places. */
 	void attach_tray(ncfg_tray *tray);
+	/* In front, from wherever it is: hidden in the tray, minimised or behind. */
+	void present();
 
 protected:
 	/* Hides to the tray instead of closing, but only when there is a tray and

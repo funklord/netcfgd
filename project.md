@@ -6151,8 +6151,9 @@ holder's rather than a worker's:
   d8f0a017, which diskcfgd has pinned and not installed, ends the 10 to 15 s in every 74
   that the ml350's node answers nobody. It also founds the estate's set of trusted hosts
   (its sec 1868), so every host is to be updated at once, and on three machines the two
-  programs share one store: two versions on it are tested by nobody. 0.90 stays at
-  3020f3fa. My guess: both at d8f0a017 in one round, tried on copies first in
+  programs share one store. diskcfgd has since tried the two versions on one store, on one
+  host: each follows the other and takes over when it ends, so there is no hurry from that
+  side. 0.90 stays at 3020f3fa. My guess: both at d8f0a017 in one round, tried on copies first in
   `make hull-home` with diskcfgd beside it.
 - **Is netcfgd to have a supplicant of its own after all?** (2026-12-17, relayed by
   hal9001 as the holder's words: "the more we can replace wpa_supplicant the better",
@@ -7088,6 +7089,30 @@ their only witness saying `skipped: logging is compiled out` -- C tests by
 exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
+
+## 10.1075 The window closed stays in the tray {#close-to-tray}
+
+Status:  settled 2026-12-17
+Decides: close-to-tray
+
+The holder: "Make netcfgd-gui not close when X is clicked keep the tray running like the
+other software." It did so only when started with `--tray` or by a login; from the menu the
+X ended it, icon and all.
+
+- **The X hides it wherever there is a tray**; the tray's Quit and a new File > Quit
+  (Ctrl+Q) end it. With no tray, nobody could reach it again, so there the X still ends it.
+- **One to a desktop**, since a window that stays would be a second icon at the next start
+  from the menu: `gui/src/one_window.cpp`, as diskcfgd-gui does it. The later launch brings
+  the first one's window up and ends; `--tray` and `--login` end without showing anything.
+  An abstract socket named by user and display, which leaves nothing behind after a crash,
+  where diskcfgd has a file; each side checks whose the other is.
+- **A window for another machine (`--at`) or another socket is apart**: it neither finds
+  nor is found, and its X ends it. So is the terminal's, and the phone's.
+- One waiting at a login for a tray that is not there yet gives way to somebody who starts
+  it from the menu: they get the window.
+
+`tests/live/gui_stays.sh` runs the program against a daemon, with a tray and without;
+0.90's program fails six of it.
 
 ## 10.1073 A delegated prefix, asked with a packet from the LAN {#delegation-by-packet}
 

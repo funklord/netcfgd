@@ -271,6 +271,13 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	setCentralWidget(central);
 	qApp->installEventFilter(this);
 
+#ifndef Q_OS_ANDROID
+	/* The X leaves it in the tray (10.1075), so ending it is said somewhere. */
+	QMenu *file = menuBar()->addMenu(QStringLiteral("&File"));
+	QAction *quit = file->addAction(QStringLiteral("&Quit"), qApp, &QApplication::quit);
+	quit->setShortcut(QKeySequence::Quit);
+#endif
+
 	/*
 	 * **Help, holding About**, where hydra, beerssh and fuzzypickles keep it:
 	 * the window says what it is and who wrote it, as `--version` does. The
@@ -491,23 +498,26 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	tab_changed();
 }
 
+void ncfg_main_window::present()
+{
+	/* Out of minimised without dropping maximised, which showNormal() does. */
+	show();
+	setWindowState((windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
+	raise();
+	activateWindow();
+}
+
 void ncfg_main_window::attach_tray(ncfg_tray *adopted)
 {
 	tray = adopted;
-	connect(tray, &ncfg_tray::window_requested, this, [this]() {
-		showNormal();
-		raise();
-		activateWindow();
-	});
+	connect(tray, &ncfg_tray::window_requested, this, &ncfg_main_window::present);
 	/* A network the configuration does not name yet: the wifi tab is where
 	 * one is added, so that is the pane shown rather than whichever was last
 	 * in front. */
 	connect(tray, &ncfg_tray::wifi_requested, this, [this]() {
 		tabs->setCurrentWidget(machine);
 		machine->setCurrentWidget(wifi);
-		showNormal();
-		raise();
-		activateWindow();
+		present();
 	});
 	connect(tray, &ncfg_tray::quit_requested, this, []() { QApplication::quit(); });
 	/* The tray changed the machine, so the tabs are stale. Same path an event
@@ -517,7 +527,8 @@ void ncfg_main_window::attach_tray(ncfg_tray *adopted)
 
 void ncfg_main_window::closeEvent(QCloseEvent *event)
 {
-	if (tray && !QApplication::quitOnLastWindowClosed()) {
+	/* Not at a logout, which a window that stays would hold up. */
+	if (tray && !QApplication::quitOnLastWindowClosed() && !qApp->isSavingSession()) {
 		hide();
 		event->ignore();
 		return;
