@@ -7082,6 +7082,17 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1073 A delegated prefix, asked with a packet from the LAN {#delegation-by-packet}
+
+Status:  settled 2026-12-17
+Decides: delegation-by-packet
+
+10.1072's fault stood behind passing tests because each looked at what netcfgd had set up:
+the prefix, the address, the advertisement. `make hull-delegation` has a host on the LAN
+now, a namespace told nothing, that takes what radvd advertises to it and has to reach an
+address beyond the ISP. It does; with 0.89-001's netcfgd everything before that passes and
+that does not. **What is built to carry traffic is tested by traffic.**
+
 ## 10.1072 A router passes IPv6 on {#ipv6-forwarding}
 
 Status:  settled 2026-12-17

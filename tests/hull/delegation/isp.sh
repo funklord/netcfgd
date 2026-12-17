@@ -83,8 +83,17 @@ say "VERDICT ok: the ISP is up"
 # is 600 because the CPE may spend 60 s waiting for this one and 300 s for a
 # prefix under loss: an ISP that stood down first would fail the CPE it was
 # there to serve, and hull's 900 s still bounds both.
+# What is beyond the ISP, for a host behind the CPE to reach; and the way back to
+# what was delegated, which a real one's routers learn from the lease. Here the CPE
+# says which and where, as kea does not touch the routes.
+ip -6 addr add 2001:db8:ffff::1/128 dev lo nodad
+sysctl -q -w net.ipv6.conf.all.forwarding=1 2>/dev/null || true
 waited=0
 until grep -q '^VERDICT' /verdict/cpe 2>/dev/null; do
+	if [ -s /verdict/route ]; then
+		read -r prefix via < /verdict/route
+		ip -6 route replace "$prefix" via "$via" dev eth1 2>> "$out" && rm -f /verdict/route
+	fi
 	waited=$((waited + 1))
 	[ "$waited" -gt 600 ] && break
 	sleep 1

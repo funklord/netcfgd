@@ -60,19 +60,32 @@ ip link set eth1 up
 # `modprobe`, lan0 never existed, and what the run reported was netcfgd unable
 # to open /proc/sys/net/ipv4/conf/lan0/forwarding -- the symptom two steps from
 # the cause. A fixture that cannot make its own preconditions says so.
-if ! ip link add lan0 type dummy 2>>"$out"; then
-	say "VERDICT bad: this guest cannot make a dummy device for the LAN side"
+if ! ip link add lan0 type veth peer name host0 2>>"$out" || ! ip netns add host 2>>"$out"; then
+	say "VERDICT bad: this guest cannot make a LAN side with a host on it"
 	exit 0
 fi
+# The host on the LAN: a namespace that is told nothing, and takes what is
+# advertised to it as any computer does.
+ip link set host0 netns host
+ip netns exec host ip link set lo up
+ip netns exec host sysctl -q -w net.ipv6.conf.host0.accept_dad=0 2>/dev/null || true
+ip netns exec host ip link set host0 up
 ip link set lan0 up
+rm -f /verdict/route
 cat > "$work/etc/netcfgd.conf" <<CONF
 interface eth1 {
-	config = "dhcp6 pd_length 56"
+	config     = "dhcp6 pd_length 56"
+	routes     = ["2001:db8:aaaa::/64", "default via 2001:db8:aaaa::1"]
+	forwarding = true
 }
 
 interface lan0 {
 	config     = "@pd:eth1=::1/64"
 	forwarding = true
+	advertise {
+		backend  = "radvd"
+		prefixes = ["@pd:eth1"]
+	}
 }
 CONF
 
@@ -179,15 +192,44 @@ while [ "$waited" -lt 200 ]; do
 	sleep 0.1
 done
 say "lan0 carries: ${got:-<nothing>}"
-kill "$pid" 2>/dev/null
 if [ -z "$got" ]; then
 	say "VERDICT bad: the prefix arrived and no address was derived from it"
 	sed 's/^/  daemon: /' "$work/daemon.log" >> "$out"
+	kill "$pid" 2>/dev/null
 	exit 0
 fi
-case "$got" in
+# **And a packet through all of it** (10.1073). Each piece had its test and none had
+# sent one, which is how a router that passed no IPv6 on passed them all.
+echo "$delegated $(ip -o -6 addr show dev eth1 scope link | awk '{ sub("/.*", "", $4); print $4; exit }')" \
+	> /verdict/route
+waited=0
+host=
+while [ "$waited" -lt 300 ]; do
+	host=$(ip netns exec host ip -o -6 addr show dev host0 scope global 2>/dev/null | awk '{ print $4; exit }')
+	[ -n "$host" ] && break
+	waited=$((waited + 1))
+	sleep 0.1
+done
+say "the host on the LAN took: ${host:-<nothing>}"
+reached=no
+tries=0
+while [ -n "$host" ] && [ "$tries" -lt 20 ]; do
+	ip netns exec host ping -6 -c 1 -W 2 2001:db8:ffff::1 > /dev/null 2>&1 && { reached=yes; break; }
+	tries=$((tries + 1))
+	sleep 1
+done
+say "and reaches past the ISP: $reached"
+if [ "$reached" = no ]; then
+	{ ip netns exec host ip -6 route; ip -6 route; "$build/ncfg" plan; cat /proc/sys/net/ipv6/conf/all/forwarding; } 2>&1 | sed 's/^/  state: /' >> "$out"
+	sed 's/^/  daemon: /' "$work/daemon.log" >> "$out"
+fi
+kill "$pid" 2>/dev/null
+case "$got $reached" in
+"$network":*" yes")
+	say "VERDICT ok: lan0 carries $got, whose network is the delegated $delegated, and a host there reaches past the ISP"
+	;;
 "$network":*)
-	say "VERDICT ok: lan0 carries $got, whose network is the delegated $delegated"
+	say "VERDICT bad: the prefix is configured, and a host behind it reaches nothing"
 	;;
 *)
 	say "VERDICT bad: $got does not come from $delegated"
