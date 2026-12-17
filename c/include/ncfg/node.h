@@ -98,6 +98,9 @@ ncfg_node_t *ncfg_node_open(const char *dir, int make_dir, char *err, size_t err
 
 const uint8_t     *ncfg_node_key(const ncfg_node_t *node);
 ncfg_node_found_t  ncfg_node_found(const ncfg_node_t *node);
+/* Whether another process is the store's face now, which it may have become since
+ * the open: 1 or 0, and 0 where the claim cannot be looked at. */
+int                ncfg_node_served_elsewhere(const ncfg_node_t *node);
 const char        *ncfg_node_dir(const ncfg_node_t *node);
 /* Whether this open made the identity, which is the event an operator most
  * needs to be able to find afterwards. */

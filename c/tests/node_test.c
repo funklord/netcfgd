@@ -139,8 +139,11 @@ static void one_identity_made_once(void)
 	 * the face, or it follows a face that never answers. The first version
 	 * kept the claim and this would have failed.
 	 */
+	check(!ncfg_node_served_elsewhere(node), "asked who serves the store: nobody else");
 	face = take_claim(store);
 	check(face >= 0, "the claim is given back: a fuzznetd started now can be the face");
+	check(ncfg_node_served_elsewhere(node) && ncfg_node_found(node) == NCFG_NODE_ALONE,
+	    "  and one that became the face after the open is seen");
 
 	(void)snprintf(run, sizeof(run), "%s/run", base);
 	testdir_mkdirp(run);

@@ -7653,7 +7653,9 @@ itself once it is free, as fuzznet is told its port at its start; a restart does
 **Held by whoever serves this machine's node, nothing is lost** (2026-12-17). netcfgd and
 diskcfgd share one node, and upgrading netcfgd on the ml350 left diskcfgd with it and the
 port. The error said the machine was not reached; other hosts read and planned it through
-diskcfgd at the first try. It is a note now, which says so.
+diskcfgd at the first try. It is a note now, which says so. On dl180g6-01 the error was still
+said, with 0.90-001: diskcfgd had taken the node over in between netcfgd opening the store
+and looking at the port. Who serves it is asked at the port now, and not remembered.
 
 Tests: node_remote.sh, the port held by another program, and by one on the same store.
 

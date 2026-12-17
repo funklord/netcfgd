@@ -324,6 +324,24 @@ ncfg_node_found_t ncfg_node_found(const ncfg_node_t *node)
 	return node->found;
 }
 
+int ncfg_node_served_elsewhere(const ncfg_node_t *node)
+{
+	fzn_claim_file_t claim_file;
+	fzn_claim_ops_t  claim_ops;
+	fzn_claim_t      claim;
+	char             claim_path[NCFG_NODE_DIR_MAX + 8];
+	int              held;
+
+	claim_file.fd = -1;
+	(void)snprintf(claim_path, sizeof(claim_path), "%s/claim", node->dir);
+	/* Taken, where it is free, until the close just below, as the open does. */
+	held = fzn_claim_file_open(&claim_file, claim_path, &claim_ops) == FZN_CLAIM_OK &&
+	    fzn_claim_init(&claim, &claim_ops) == FZN_CLAIM_OK &&
+	    fzn_claim_take(&claim) == FZN_CLAIM_ERR_HELD;
+	(void)fzn_claim_file_close(&claim_file);
+	return held;
+}
+
 const char *ncfg_node_dir(const ncfg_node_t *node)
 {
 	return node->dir;

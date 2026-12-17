@@ -2083,10 +2083,12 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 	 */
 	driven.port_followed = numbered && !ported;
 	if (numbered && !ported && ncfg_main_port_is_wanted(&policy->remote) &&
-	    ncfg_cli_port_is_served() && ncfg_node_found(node) == NCFG_NODE_BESIDE_FACE) {
+	    ncfg_cli_port_is_served() && ncfg_node_served_elsewhere(node)) {
 		/* Two of our daemons share one node, and whichever is there when the other
 		 * starts keeps it, port and all: an upgrade of netcfgd leaves diskcfgd with
-		 * both. The estate then reaches netcfgd through it, so nothing is lost. */
+		 * both. The estate then reaches netcfgd through it, so nothing is lost. Asked
+		 * now and not of the open, since it may have taken over in between: it did
+		 * on dl180g6-01, and the error below was said of a machine that answered. */
 		ncfg_log_emitf("node", NCFG_LOG_NOTE, "UDP %u is held already, and this machine's fuzznet "
 		    "node is served by another program, which passes on what is asked of netcfgd; netcfgd "
 		    "serves both once that stops (`ss -ulpn sport = :%u` names it)", NCFG_FUZZNET_PORT,
