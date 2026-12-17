@@ -749,7 +749,35 @@ typedef struct {
 	int  decides;   /* a rule, or a policy that drops */
 	char other[64]; /* a chain that does something else */
 	int  twice;     /* two chains at one hook */
+	int  owned;     /* by a program still running, and the kernel lets no other change it */
 } table_t;
+
+/* Programs that write one table, translation and all, from settings of their
+ * own: no rule of it is anybody's to move, so the advice is where to look. */
+static const struct {
+	const char *name;
+	const char *advice;
+} written_tables[] = {
+	{ "firewalld", "is firewalld's, written from its zones, and is not converted. `firewall-cmd "
+	    "--list-all-zones` says what they let in: write that as a `firewall` block and stop "
+	    "firewalld, since a packet has to pass both while it runs" },
+	{ "fw4", "is OpenWrt's own, written from /etc/config/firewall with its translation, and is not "
+	    "converted. Write what that file lets in as a `firewall` block and stop the `firewall` "
+	    "service, since a packet has to pass both while it runs" }
+};
+
+static const char *written_by_a_program(const table_t *table)
+{
+	size_t at;
+
+	for (at = 0; strcmp(table->family, "inet") == 0 &&
+	    at < sizeof(written_tables) / sizeof(written_tables[0]); at++) {
+		if (strcmp(written_tables[at].name, table->name) == 0) {
+			return written_tables[at].advice;
+		}
+	}
+	return NULL;
+}
 
 static table_t *table_in(table_t *tables, size_t count, const char *family, const char *name)
 {
@@ -790,6 +818,18 @@ static size_t shapes(const ncfg_json_doc_t *doc, uint32_t objects, table_t *tabl
 			memset(&tables[found], 0, sizeof(tables[found]));
 			(void)member(doc, node, "family", tables[found].family, sizeof(tables[found].family));
 			(void)member(doc, node, "name", tables[found].name, sizeof(tables[found].name));
+			{
+				const uint32_t flags = ncfg_json_member(doc, node, "flags");
+				uint32_t       each;
+
+				/* nft writes one flag as a word and several as a list. */
+				tables[found].owned = strcmp(text_of(doc, flags, a, sizeof(a)), "owner") == 0;
+				for (each = 0; each < ncfg_json_count(doc, flags); each++) {
+					if (strcmp(text_of(doc, ncfg_json_at(doc, flags, each), a, sizeof(a)), "owner") == 0) {
+						tables[found].owned = 1;
+					}
+				}
+			}
 			found++;
 			continue;
 		}
@@ -928,6 +968,12 @@ int ncfg_firewall_import_nftables(const char *json, const char *listing, int ipt
 		if (keeper) {
 			ncfg_import_note(&import, "the nftables table `%s %s` is %s's and stays", table->family,
 			    table->name, keeper);
+		} else if (written_by_a_program(table)) {
+			ncfg_import_note(&import, "the nftables table `%s %s` %s", table->family, table->name,
+			    written_by_a_program(table));
+		} else if (table->owned) {
+			ncfg_import_note(&import, "the nftables table `%s %s` is not converted: a running program "
+			    "owns it, and nobody else may take it out until that stops", table->family, table->name);
 		} else if (table->other[0]) {
 			ncfg_import_note(&import, "the nftables table `%s %s` is not converted: its `%s` does "
 			    "something other than filter, and netcfgd takes a table out whole. With that moved to a "

@@ -211,6 +211,33 @@ check "  and nothing left to do" "$("$ncfg" plan 2>&1 | head -1)" "nothing to do
 until_true 'nft list table inet filter' 200
 check "not confirmed, the table is back as it was" "$(nft list table inet filter)" "$before"
 
+# A table its program owns, as firewalld's is: the kernel lets nobody else take it
+# out while that runs, so offering to would end with both in force.
+nft delete table inet filter
+mkfifo "$work/owner"
+nft -i < "$work/owner" > /dev/null 2>&1 &
+owner=$!
+exec 7> "$work/owner"
+echo 'table inet held { flags owner; chain in { type filter hook input priority 0; policy drop; iif lo accept; }; }' >&7
+until_true 'nft list table inet held' 50
+if nft list table inet held 2>/dev/null | grep -q 'flags owner'; then
+	shown=$("$ncfg" firewall import 2>&1) || true
+	until_true '"$ncfg" firewall import | grep -q "inet held"' 80
+	shown=$("$ncfg" firewall import 2>&1) || true
+	check "a table a running program owns is not offered, and said to be its" \
+		"$(printf '%s\n' "$shown" | grep -c 'a running program owns it') $(printf '%s\n' "$shown" | grep -c 'inet/held' || true)" "1 0"
+	printf 'firewall {\n\treplaces = ["nftables:inet/held"]\n\tinput { policy = "accept" }\n\tforward { policy = "accept" }\n\toutput { policy = "accept" }\n}\n' \
+		> "$work/etc/conf.d/held.conf"
+	until_true 'grep -q "inet held. belongs to a running program" "$work"/log*' 100
+	check "  and named by hand, the failure says whose it is" \
+		"$(cat "$work"/log* | grep -c 'inet held. belongs to a running program' | sed 's/^[1-9].*/said/')" "said"
+else
+	echo "skip a table owned by a program: this kernel or nft has no such thing"
+fi
+exec 7>&-
+wait "$owner" 2>/dev/null || true
+rm -f "$work/etc/conf.d/held.conf"
+
 if [ "$failures" -ne 0 ]; then
 	sed 's/^/log: /' "$work/log"
 	[ ! -f "$work/log2" ] || sed 's/^/log2: /' "$work/log2"

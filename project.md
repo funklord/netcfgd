@@ -7070,6 +7070,33 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1064 firewalld's table and OpenWrt's are named, and not converted yet {#firewall-written-tables}
+
+Status:  open
+Decides: firewall-written-tables
+
+**A table its program owns is never offered.** firewalld 2 makes `inet firewalld` with
+nft's `owner` and `persist`, and the kernel then refuses everybody else (`Operation not
+permitted`). Measured with such a table holding only filter rules: the switch said it
+was under way, both firewalls filtered, and the plan failed at each pass. The import says
+now that a running program owns it; a table named by hand in `replaces` fails with that
+sentence too.
+
+**firewalld's and fw4's are named as theirs**, with where their rules are read. They were
+told to move a chain to a table of its own, which neither program can do.
+
+**Open: converting them.** firewalld 2.3.1's own code was run in a namespace with two
+zones, a source zone, a port range and a rich rule: 618 lines, one table with nat, mangle and
+filter. Its nat and mangle chains were jumps into empty ones, so a table could be taken whole
+where those do nothing; what else it needs is a filtering `prerouting` chain, and its
+IPv6 reverse-path rule, which exempts two ICMPv6 types. And netcfgd can only take it
+once firewalld has stopped, which removes the rules, so the text has to be kept between
+the two. fw4 always translates, so it waits on an import that writes `nat` and
+`port_forward` into the interface's block, which 10.1057 left with iptables because an
+override replaces a block whole. fw4's part belongs with the OpenWrt work.
+
+Tests: `firewall_import_test`, `tests/live/firewall_import.sh` with a table `nft -i` owns.
+
 ## 10.1063 Another host's firewall, taken over from here {#firewall-import-at}
 
 Status:  settled 2026-12-17

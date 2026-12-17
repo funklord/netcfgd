@@ -272,6 +272,10 @@ int ncfg_service_firewall_replaces(const char *run_dir, const char *proc_root,
 		}
 		ok = ncfg_rules_table_read(family, table, &listing, err, err_size) &&
 		    (!listing || ncfg_rules_table_delete(family, table, err, err_size));
+		if (!ok && listing && strstr(listing, "flags owner")) {
+			ncfg_error_set(err, err_size, "the table `%s %s` belongs to a running program, and nobody "
+			    "else may take it out: stop that program, and it goes", family, table);
+		}
 		free(listing);
 	}
 	/* Touched even where the records did not change, since the observer reads

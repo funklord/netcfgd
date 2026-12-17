@@ -346,6 +346,22 @@ static void which_nftables_table_is_taken(void)
 	check(ncfg_firewall_import_nftables(NFT(TABLE("ip", "filter") "," BASE("ip", "filter", "filter",
 	    "input")), "", 1, &import, err, sizeof(err)) && !import.text, "nor iptables' own");
 	ncfg_firewall_import_free(&import);
+	check(ncfg_firewall_import_nftables(NFT("{\"table\":{\"family\":\"inet\",\"name\":\"fw\","
+	    "\"handle\":1,\"flags\":[\"owner\",\"persist\"]}}," BASE("inet", "fw", "filter", "input")),
+	    "", 0, &import, err, sizeof(err)) && !import.text && noted(&import, "a running program owns it"),
+	    "nor one the kernel lets nobody else take out");
+	ncfg_firewall_import_free(&import);
+	check(ncfg_firewall_import_nftables(NFT("{\"table\":{\"family\":\"inet\",\"name\":\"fw\","
+	    "\"handle\":1,\"flags\":\"persist\"}}," BASE("inet", "fw", "filter", "input")), "", 0, &import,
+	    err, sizeof(err)) && import.text, "  but one whose owner has gone is");
+	ncfg_firewall_import_free(&import);
+	check(ncfg_firewall_import_nftables(NFT(TABLE("inet", "firewalld") "," BASE("inet", "firewalld",
+	    "filter", "input") "," BASE("inet", "firewalld", "nat", "postrouting") "," TABLE("inet", "fw4")
+	    "," BASE("inet", "fw4", "filter", "input")), "", 0, &import, err, sizeof(err)) &&
+	    !import.text && noted(&import, "firewall-cmd") && noted(&import, "/etc/config/firewall") &&
+	    !noted(&import, "a table of its own"),
+	    "firewalld's and OpenWrt's are named, with where their rules are read");
+	ncfg_firewall_import_free(&import);
 	if (ncfg_firewall_import_nftables(NFT(TABLE("ip", "filter") "," BASE("ip", "filter", "filter",
 	    "input") "," TABLE("ip6", "filter") "," BASE("ip6", "filter", "filter", "input") ","
 	    TABLE("inet", "more") "," BASE("inet", "more", "filter", "input")), "", 0, &import, err,
