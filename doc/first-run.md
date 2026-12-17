@@ -33,8 +33,13 @@ Look at the first before installing, if you would rather: `ncfg draft` prints
 that configuration and changes nothing, and needs only the program.
 
 **Your firewall stays your firewall.** Rules from iptables-persistent, Docker
-or firewalld go on as they were; netcfgd adds none of its own until
-`netcfgd.conf` has a `firewall` block.
+or firewalld go on as they were; netcfgd adds none of its own until its
+configuration has a `firewall` block.
+
+**To have it in netcfgd instead**, `ncfg firewall import` prints what iptables holds
+as that block and says what would not come along, and changes nothing. `ncfg firewall
+import take` switches to it, and back by itself unless `ncfg confirm` follows within
+two minutes. The old rules are kept: `ncfg config rm firewall` brings them back.
 
 **Change it like this**, so that a mistake made over ssh comes back by itself:
 

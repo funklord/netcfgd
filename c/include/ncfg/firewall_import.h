@@ -1,0 +1,75 @@
+/*
+ * firewall_import.h -- the firewall this machine runs, in netcfgd's words.
+ *
+ * The holder, 2026-12-17: "What about importing existing firewall config and
+ * editing it in netcfgd? right now it is two incompatible worlds"
+ * (project.md 10.1057). Both filter every packet and the stricter wins, so a
+ * rule written here did nothing while the old one stood, and nothing but
+ * retyping took the old one over.
+ *
+ * THIS IS NOT AN IMPORTER AS 0019 REFUSED THEM
+ *   It reads no file another program keeps. Its input is what the kernel is
+ *   filtering by, as `ncfg draft`'s is (0342), so a rule a boot script added
+ *   is there and one nobody loaded is not.
+ *
+ * WHAT IT CANNOT SAY, IT SAYS
+ *   Every rule is converted, or listed in `left` with the reason, and written
+ *   into the text as a comment where it stood; whoever reviews it decides.
+ *   The nat, mangle and raw tables are left to iptables, where they go on
+ *   working beside netcfgd's firewall, and that is said as well.
+ *
+ * WHAT OTHER PROGRAMS KEEP IS LEFT THEIRS
+ *   Docker, libvirt, fail2ban and their like rewrite their chains as they
+ *   run. Those are never converted, and never named in `replaces`.
+ */
+#ifndef NCFG_FIREWALL_IMPORT_H
+#define NCFG_FIREWALL_IMPORT_H
+
+#include "ncfg/buf.h"
+#include "ncfg/document.h"
+#include "ncfg/observed.h"
+
+#include <stddef.h>
+
+typedef struct {
+	char *line; /* as `iptables-save` or nft prints it */
+	char *why;
+} ncfg_import_left_t;
+
+typedef struct {
+	/* A drop-in, `firewall { ... }`; NULL where nothing there is filters that
+	 * could be taken over. */
+	char               *text;
+	size_t              rules; /* converted, as written in `text` */
+	ncfg_import_left_t *left;
+	size_t              left_count;
+	/* Sentences for whoever decides: what stays another program's, what
+	 * IPv6 does. */
+	char              **notes;
+	size_t              note_count;
+} ncfg_firewall_import_t;
+
+/*
+ * Convert what `iptables-save` and `ip6tables-save` print, either NULL where
+ * that family has nothing loaded.
+ * 1 with `out` filled, or 0 with a sentence: out of memory, or a text that is
+ * not iptables'.
+ */
+int ncfg_firewall_import_iptables(const char *save4, const char *save6,
+    ncfg_firewall_import_t *out, char *err, size_t err_size);
+
+/*
+ * The same of this machine: from the observation's saves, whichever iptables
+ * holds rules. Both holding some is said, since no one firewall is the two of
+ * them, and so is a table of nft's own.
+ */
+int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_document_t *desired,
+    ncfg_firewall_import_t *out, char *err, size_t err_size);
+
+void ncfg_firewall_import_free(ncfg_firewall_import_t *import);
+
+/* Whether a chain or table of this name is one a program other than the
+ * operator keeps, and which: "Docker", or NULL. */
+const char *ncfg_firewall_keeper(const char *chain);
+
+#endif /* NCFG_FIREWALL_IMPORT_H */

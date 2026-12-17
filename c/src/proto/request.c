@@ -61,6 +61,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"secret_get",
 	"slot_set",
 	"uplink_make",
+	"firewall_import",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -77,6 +78,7 @@ static const char *const members_wifi_add[] = {
 static const char *const members_wifi_connect[] = { "interface", "network" };
 static const char *const members_id[] = { "id" };
 static const char *const members_put[] = { "name", "text", "replace" };
+static const char *const members_config_put[] = { "name", "text", "replace", "confirm" };
 static const char *const members_secret_put[] = { "name", "value", "replace" };
 static const char *const members_name[] = { "name" };
 static const char *const members_profile_save[] = { "name", "replace" };
@@ -128,7 +130,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	/* The id and nothing else, which is what keeps it at the `laptop` tier --
 	 * the shape of the message is the bound. */
 	LIST(members_id),       /* wifi_forget */
-	LIST(members_put),      /* config_put */
+	LIST(members_config_put),
 	EMPTY,                  /* probe_list */
 	EMPTY,                  /* hook_list */
 	EMPTY,                  /* profile_list */
@@ -150,6 +152,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	LIST(members_name),     /* secret_get */
 	LIST(members_slot_set),
 	EMPTY,                  /* uplink_make */
+	EMPTY,                  /* firewall_import */
 };
 
 #undef LIST
@@ -316,6 +319,7 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 	case NCFG_PROTO_REQ_RELOAD:
 	case NCFG_PROTO_REQ_SHOW:
 	case NCFG_PROTO_REQ_CONFIG_LIST:
+	case NCFG_PROTO_REQ_FIREWALL_IMPORT:
 	case NCFG_PROTO_REQ_MONITOR:
 	case NCFG_PROTO_REQ_PROBE_LIST:
 	case NCFG_PROTO_REQ_HOOK_LIST:
@@ -423,6 +427,9 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		member_str(writer, "name", request->u.put.name);
 		member_str(writer, "text", request->u.put.text);
 		member_flag_if(writer, "replace", request->u.put.replace);
+		if (request->kind == NCFG_PROTO_REQ_CONFIG_PUT) {
+			member_int_if(writer, "confirm", request->u.put.confirm);
+		}
 		break;
 	case NCFG_PROTO_REQ_SECRET_PUT:
 		if (!request->u.secret_put.name.bytes) {
@@ -683,6 +690,7 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 	case NCFG_PROTO_REQ_RELOAD:
 	case NCFG_PROTO_REQ_SHOW:
 	case NCFG_PROTO_REQ_CONFIG_LIST:
+	case NCFG_PROTO_REQ_FIREWALL_IMPORT:
 	case NCFG_PROTO_REQ_MONITOR:
 	case NCFG_PROTO_REQ_PROBE_LIST:
 	case NCFG_PROTO_REQ_HOOK_LIST:
@@ -763,7 +771,9 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 	case NCFG_PROTO_REQ_PROBE_PUT:
 		if (!ncfg_proto_get_str(dec, object, "name", 1, what, &out->u.put.name) ||
 		    !ncfg_proto_get_str(dec, object, "text", 1, what, &out->u.put.text) ||
-		    !ncfg_proto_get_bool(dec, object, "replace", 0, 0, what, &out->u.put.replace)) {
+		    !ncfg_proto_get_bool(dec, object, "replace", 0, 0, what, &out->u.put.replace) ||
+		    (out->kind == NCFG_PROTO_REQ_CONFIG_PUT &&
+		        !ncfg_proto_get_int(dec, object, "confirm", 0, what, &out->u.put.confirm))) {
 			return 0;
 		}
 		break;

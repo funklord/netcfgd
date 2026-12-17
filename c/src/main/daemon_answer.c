@@ -41,6 +41,7 @@
 #include "ncfg_fuzznet.h"
 
 #include "ncfg/config.h"
+#include "ncfg/firewall_import.h"
 #include "ncfg/log.h"
 #include "ncfg/secrets.h"
 
@@ -262,6 +263,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_SECRET_LIST:
 	case NCFG_PROTO_REQ_PROFILE_LIST:
 	case NCFG_PROTO_REQ_CONFIG_LIST:
+	case NCFG_PROTO_REQ_FIREWALL_IMPORT:
 	case NCFG_PROTO_REQ_HOOK_LIST:
 	case NCFG_PROTO_REQ_EXPLAIN:
 	case NCFG_PROTO_REQ_PROBE_LIST:
@@ -498,6 +500,26 @@ static int answer_config_put(ncfg_main_desk_t *desk, const ncfg_proto_put_t *put
 	if (!name_of(put->name, "drop-in name", name, sizeof(name), err, err_size)) {
 		return 0;
 	}
+	/*
+	 * **A window asked for is a window, or the change does not go in**
+	 * (10.1057). The pass that follows applies what is written here, and one
+	 * that could not arm would only say so on the log -- after the firewall
+	 * that let the asker in was gone.
+	 */
+	if (put->confirm.present && put->confirm.value > 0) {
+		ncfg_document_t *back = ncfg_confirm_may_arm(desk->state, err, err_size);
+		const int        empty = back && ncfg_reconcile_document_is_empty(back);
+
+		ncfg_document_free(back);
+		if (!back) {
+			return 0;
+		}
+		if (empty) {
+			ncfg_error_set(err, err_size, "nothing was changed: netcfgd has applied no "
+			    "configuration here yet, so there is none to go back to if this is not confirmed");
+			return 0;
+		}
+	}
 	text = text_of(put->text, "configuration text", (size_t)NCFG_CONFIG_FILE_MAX, err,
 	    err_size);
 	if (!text) {
@@ -521,6 +543,9 @@ static int answer_config_put(ncfg_main_desk_t *desk, const ncfg_proto_put_t *put
 	}
 	say_folded(folded);
 	free(folded);
+	if (put->confirm.present && put->confirm.value > 0) {
+		desk->state->guard_window = put->confirm.value;
+	}
 	return ncfg_daemon_ok_encode(out, err, err_size);
 }
 
@@ -1462,6 +1487,24 @@ static int answer_config_list(ncfg_main_desk_t *desk, ncfg_buf_t *out, char *err
 	return wrote;
 }
 
+/* The firewall iptables holds, in netcfgd's words (10.1057). Converted at the
+ * moment it is asked for, and written nowhere: the client shows it, and what is
+ * to be taken over comes back by `config_put`. */
+static int answer_firewall_import(ncfg_main_desk_t *desk, ncfg_buf_t *out, char *err,
+    size_t err_size)
+{
+	ncfg_firewall_import_t import;
+	int                    wrote;
+
+	if (!ncfg_firewall_import_machine(desk->state->observed, desk->state->desired, &import, err,
+	        err_size)) {
+		return 0;
+	}
+	wrote = ncfg_daemon_firewall_import_encode(&import, out, err, err_size);
+	ncfg_firewall_import_free(&import);
+	return wrote;
+}
+
 /*
  * Every hook the document declares, with the script that would run.
  *
@@ -1752,6 +1795,8 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_profile_list(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_CONFIG_LIST:
 		return answer_config_list(desk, out, err, err_size);
+	case NCFG_PROTO_REQ_FIREWALL_IMPORT:
+		return answer_firewall_import(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_HOOK_LIST:
 		return answer_hook_list(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_EXPLAIN:

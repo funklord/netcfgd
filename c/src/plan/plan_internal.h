@@ -375,6 +375,21 @@ void ncfg_plan_wol(ncfg_builder_t *builder);
  */
 void ncfg_plan_ipv6_token(ncfg_builder_t *builder);
 void ncfg_plan_nat(ncfg_builder_t *builder);
+
+/*
+ * The firewalls netcfgd's took the place of (10.1057). Back before the table
+ * is replaced and out after it, so that at no moment is neither in force; the
+ * table's action waits on the one and the other waits on the table's.
+ */
+void ncfg_plan_replaces_back(ncfg_builder_t *builder);
+void ncfg_plan_replaces_out(ncfg_builder_t *builder);
+/* Whether `seen`, a chain as the observation names one (`ip filter/INPUT
+ * (input)`), decides nothing beside the document's firewall: one it replaces,
+ * or an empty one iptables left. */
+int ncfg_plan_neighbour_is_quiet(const ncfg_observed_t *observed, const ncfg_firewall_t *firewall,
+    const char *seen);
+/* The action of `kind` planned already, its id in `id`: 1, or 0. */
+int ncfg_plan_planned(const ncfg_builder_t *builder, int kind, uint32_t *id);
 /* UPnP and NAT-PMP (0310): the holder's warning every time it is on, the
  * firewall's, and miniupnpd started after every action on its uplink and
  * LAN interfaces, which it needs addressed to listen on. */

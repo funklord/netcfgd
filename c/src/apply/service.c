@@ -122,6 +122,9 @@ int ncfg_service_execute(const ncfg_service_t *service, const ncfg_op_t *op, cha
 	case NCFG_OP_HOSTNAME_SET:
 		return ncfg_service_set_hostname(service->proc_root, op->u.named.name, err,
 		    err_size);
+	case NCFG_OP_FIREWALL_REPLACES:
+		return ncfg_service_firewall_replaces(service->run_dir, service->proc_root,
+		    op->u.replaces.entries, op->u.replaces.count, err, err_size);
 	case NCFG_OP_SYSCTL_SET_FORWARDING:
 		return ncfg_service_set_forwarding(service->proc_root, op->u.forwarding.iface,
 		    op->u.forwarding.enabled, err, err_size);

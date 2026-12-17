@@ -67,6 +67,7 @@
 #include "ncfg/config.h"
 #include "ncfg/document.h"
 #include "ncfg/explain.h"
+#include "ncfg/firewall_import.h"
 #include "ncfg/hooks.h"
 #include "ncfg/lex.h"
 #include "ncfg/log.h"
@@ -671,6 +672,12 @@ int ncfg_daemon_profiles_encode(const ncfg_profile_entry_t *entries, size_t coun
 int ncfg_daemon_configs_encode(const ncfg_config_entry_t *entries, size_t count,
     ncfg_buf_t *out, char *err, size_t err_size);
 
+/* The firewall in netcfgd's words, as the `firewall_import` response: the
+ * rules left out first among `remarks`, each with its `line`, then the notes,
+ * which have none. */
+int ncfg_daemon_firewall_import_encode(const ncfg_firewall_import_t *import, ncfg_buf_t *out,
+    char *err, size_t err_size);
+
 /*
  * Every hook the document declares, as the `hooks` response.
  *
@@ -1017,6 +1024,9 @@ typedef struct {
 	 * `<run>/undo`, which a restart inside the window has too. */
 	int                     guard_pending;
 	int                     guard_remote;
+	/* Seconds the change asked for to be confirmed within, 0 for the
+	 * document's own answer (10.1057). */
+	int64_t                 guard_window;
 	int                     guard_reach;
 	int64_t                 guard_heard;
 	/* Until when (CLOCK_MONOTONIC, seconds) a host that said it will report
@@ -1632,17 +1642,13 @@ int ncfg_confirm_stood(const char *run_dir, ncfg_document_t *document, char *err
  *
  * **On disk rather than under the run directory**, which a reboot empties --
  * and a reboot is when a configuration broken by hand, or refused by a newer
- * netcfgd, left a machine with no network and no firewall. `NCFG_STATE_DIR`
- * in the environment moves it (OpenWrt's /var is RAM); a run directory that
- * is not the machine's own keeps it beside itself, so a test's daemon never
- * writes the machine's.
+ * netcfgd, left a machine with no network and no firewall. `state.h`'s
+ * `ncfg_state_kept_dir` says where.
  *
  * The document rather than the files it came from, with the hooks it names
  * copied beside it: what is put back is what was applied, and it does not
  * have to compile again.
  */
-#define NCFG_STATE_DIR_DEFAULT "/var/lib/netcfgd"
-const char      *ncfg_standing_dir(const char *run_dir, char *out, size_t out_size);
 int              ncfg_standing_write(const char *run_dir, ncfg_document_t *document, char *err,
     size_t err_size);
 int              ncfg_standing_exists(const char *run_dir);

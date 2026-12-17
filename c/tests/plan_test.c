@@ -4,7 +4,7 @@
  *
  * WHAT THE WITNESS COMPARISON PROVES, AND HOW
  *   `doc/schema/plan.json` is one plan carrying **every op there is** -- one
- *   sample each, fifty-six of them -- with an inverse on every action, one
+ *   sample each, fifty-seven of them -- with an inverse on every action, one
  *   warning, one refusal and one stranded credential. It is built here by hand
  *   exactly as `crates/netcfgd-plan/tests/frozen.rs` builds it, written, and
  *   compared **byte for byte against the witness with its whitespace
@@ -287,6 +287,7 @@ static size_t witness_ops(ncfg_op_t *ops, size_t max, const ncfg_route_t *route,
     const ncfg_wg_peer_t *peer, const ncfg_dns_policy_t *policy,
     const ncfg_offload_t *features, const char *const *profiles, const char *const *uplinks)
 {
+	static const char *const replaced[] = { "iptables:filter/INPUT" };
 	size_t at = 0;
 
 	memset(ops, 0, max * sizeof(*ops));
@@ -419,6 +420,8 @@ static size_t witness_ops(ncfg_op_t *ops, size_t max, const ncfg_route_t *route,
 	OP(NCFG_OP_HOSTNAME_SET)->u.named.name = "host.example";
 	OP(NCFG_OP_NFTABLES_REPLACE)->u.nftables.uplinks = uplinks;
 	ops[at - 1u].u.nftables.uplink_count = 1u;
+	OP(NCFG_OP_FIREWALL_REPLACES)->u.replaces.entries = replaced;
+	ops[at - 1u].u.replaces.count = 1u;
 	OP(NCFG_OP_HOOK_RUN)->u.hook.iface = "eth0";
 	ops[at - 1u].u.hook.phase = NCFG_HOOK_PHASE_POST_UP;
 	ops[at - 1u].u.hook.path = "/run/netcfgd/hooks/eth0-post_up";
@@ -733,7 +736,7 @@ static void the_frozen_witness(void)
 
 	plan = build_witness(ops, &count);
 	check(plan != NULL && !ncfg_plan_failed(plan), "the witness plan is built");
-	check(count == 56u, "and carries every op there is: fifty-six");
+	check(count == 57u, "and carries every op there is: fifty-seven");
 	if (!plan) {
 		free(raw);
 		return;
@@ -818,20 +821,21 @@ static void the_frozen_witness(void)
  * The tag used to be serde's `snake_case` of the variant while the name was a
  * function, so one operation had two spellings and only a client outside the
  * workspace could see both at once (0082). Here they are one function, so what
- * this checks instead is the list: a sorted roll-call of fifty-six names,
+ * this checks instead is the list: a sorted roll-call of fifty-seven names,
  * which fails when one is renamed, added or lost. `link.set_wds` was the
  * forty-ninth (10.587 item 4); `neighbour.add` and `neighbour.del` are the
  * fiftieth and fifty-first (10.595), and `station.steer` the fifty-second
  * (10.595 item 2), `link.set_link_modes` the fifty-third (10.877) and
  * `link.set_rings` the fifty-fourth (10.881), `link.set_isolated` the
- * fifty-fifth (10.912), and `link.set_wol` the fifty-sixth (10.917).
+ * fifty-fifth (10.912), `link.set_wol` the fifty-sixth (10.917), and
+ * `firewall.replaces` the fifty-seventh (10.1057).
  */
 static void the_op_vocabulary(void)
 {
 	static const char *const expected[] = { "access_control.add", "access_control.del",
 		"addr.add", "addr.del", "backend.reload", "backend.start", "backend.stop",
 		"bridge.vlan.add", "bridge.vlan.del", "commit.arm", "commit.confirm",
-		"commit.revert", "dns.apply", "hook.run", "hostname.set", "ingress.redirect",
+		"commit.revert", "dns.apply", "firewall.replaces", "hook.run", "hostname.set", "ingress.redirect",
 		"ingress.redirect.clear", "link.create", "link.delete", "link.down",
 		"link.set_bond", "link.set_bridge", "link.set_ipv6_token", "link.set_isolated",
 		"link.set_mac",
@@ -849,11 +853,11 @@ static void the_op_vocabulary(void)
 	size_t       i;
 	size_t       j;
 
-	check(count == 56u, "the vocabulary is fifty-six ops");
+	check(count == 57u, "the vocabulary is fifty-seven ops");
 	for (i = 0; i < count; i++) {
 		int found = 0;
 
-		for (j = 0; j < 56u; j++) {
+		for (j = 0; j < 57u; j++) {
 			ncfg_op_t op;
 
 			memset(&op, 0, sizeof(op));
@@ -868,7 +872,7 @@ static void the_op_vocabulary(void)
 			complete = 0;
 		}
 	}
-	for (j = 0; j < 56u; j++) {
+	for (j = 0; j < 57u; j++) {
 		ncfg_op_t op;
 		int       found = 0;
 

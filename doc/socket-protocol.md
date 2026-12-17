@@ -161,9 +161,9 @@ spelling in `hello`'s `tiers`; netcfgd writes and sends only the new ones.
 |---|---|
 | `view` | `hello`, `status`, `plan`, `show`, `explain`, `monitor`, `wifi_status`, `ap_stations`, `config_list`, `radios`, `probe_list`, `profile_list`, `modem_list`, `secret_list` |
 | `laptop` | `wifi_scan`, `wifi_connect`, `wifi_disconnect`, `wifi_add`, `wifi_forget`, `radio_set`, `tunnel_set`, `uplink_make` |
-| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set` |
+| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set`, `firewall_import` |
 
-**All thirty-three, and it stayed at twenty-three for a long time.** The nine
+**All thirty-three of then, and it stayed at twenty-three for a long time.** The nine
 that were missing -- the five listings, `radio_set`, and the three that write a
 profile or a probe -- were classified in `authorize.rs` and absent from this
 table, while the prose bullets below described them correctly. Section 2's
@@ -496,6 +496,7 @@ tag itself.
 | `modems` | `modem_list` | `modems` |
 | `profiles` | `profile_list` | `profiles` and which is `chosen` |
 | `configs` | `config_list` | `configs` |
+| `firewall_import` | `firewall_import` | `text`, what iptables filters by as a `firewall` block, absent where that is nothing; and `remarks`, each a `why`, with the `line` where it is a rule left out |
 | `probes` | `probe_list` | `probes` |
 | `hooks` | `hook_list` | `hooks` |
 | `ok` | `reload`, `confirm`, `revert`, and every request that writes | nothing: the tag is the whole answer |
@@ -550,6 +551,7 @@ are using and one that will cut them off.
 | `commit.confirm` |  |  |
 | `commit.revert` |  |  |
 | `dns.apply` |  | yes |
+| `firewall.replaces` |  | yes |
 | `hook.run` |  |  |
 | `hostname.set` |  | yes |
 | `ingress.redirect` |  |  |

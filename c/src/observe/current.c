@@ -332,6 +332,7 @@ int ncfg_observe_current_from(const ncfg_observe_kernel_t *kernel,
 	 * corrects is what `build` took out of the record.
 	 */
 	if (!ncfg_observe_netfilter_from(netfilter, observed, err, err_size) ||
+	    !ncfg_observe_replaced(observed, run_dir, err, err_size) ||
 	    !ncfg_observe_legacy_firewall(observed, roots, err, err_size) ||
 	    !ncfg_observe_hardware(observed, roots, err, err_size) ||
 	    !ncfg_observe_in_use(observed, roots, run_dir, err, err_size) ||

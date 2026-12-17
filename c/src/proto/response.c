@@ -34,6 +34,7 @@ static const char *const response_names[NCFG_PROTO_RESP_COUNT] = {
 	"ok",
 	"error",
 	"secret",
+	"firewall_import",
 };
 
 static const char *const event_names[NCFG_PROTO_EVENT_COUNT] = {
@@ -499,6 +500,35 @@ static int decode_configs(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_res
 	return 1;
 }
 
+static int decode_firewall_import(ncfg_proto_dec_t *dec, uint32_t object,
+    ncfg_proto_response_t *out)
+{
+	const char *what = "a `firewall_import` response";
+	uint32_t array;
+	size_t count;
+	size_t at;
+	void *block;
+	ncfg_proto_remark_t *items;
+
+	if (!ncfg_proto_get_str(dec, object, "text", 0, what, &out->u.firewall_import.text) ||
+	    !list_of(dec, object, "remarks", 1, what, sizeof(*items), &array, &count, &block)) {
+		return 0;
+	}
+	items = block;
+	for (at = 0; at < count; at++) {
+		uint32_t entry;
+
+		if (!element(dec, array, at, "`remarks`", &entry) ||
+		    !ncfg_proto_get_str(dec, entry, "line", 0, "a remark", &items[at].line) ||
+		    !ncfg_proto_get_str(dec, entry, "why", 1, "a remark", &items[at].why)) {
+			return 0;
+		}
+	}
+	out->u.firewall_import.remarks = items;
+	out->u.firewall_import.remark_count = count;
+	return 1;
+}
+
 static int decode_hooks(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_response_t *out)
 {
 	const char *what = "a `hooks` response";
@@ -660,6 +690,8 @@ int ncfg_proto_decode_response(ncfg_proto_dec_t *dec, uint32_t object, ncfg_prot
 		return decode_profiles(dec, object, out);
 	case NCFG_PROTO_RESP_CONFIGS:
 		return decode_configs(dec, object, out);
+	case NCFG_PROTO_RESP_FIREWALL_IMPORT:
+		return decode_firewall_import(dec, object, out);
 	case NCFG_PROTO_RESP_HOOKS:
 		return decode_hooks(dec, object, out);
 	case NCFG_PROTO_RESP_PROBES:

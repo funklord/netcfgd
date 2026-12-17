@@ -3490,6 +3490,8 @@ void ncfg_firewall_config_free(ncfg_firewall_config_t *firewall)
 	firewall->has_postrouting = 0;
 	free(firewall->presets);
 	firewall->presets = NULL;
+	free(firewall->replaces);
+	firewall->replaces = NULL;
 	for (size_t i = 0; i < firewall->chain_count; i++) {
 		free(firewall->chains[i].name);
 		firewall_chain_free(&firewall->chains[i].chain);
@@ -3765,7 +3767,8 @@ int ncfg_client_firewall(ncfg_client_t *client, ncfg_firewall_config_t *out, cha
 	}
 	out->present = 1;
 	out->presets = join_strings(doc, ncfg_json_member(doc, firewall, "presets"));
-	if (!out->presets ||
+	out->replaces = join_strings(doc, ncfg_json_member(doc, firewall, "replaces"));
+	if (!out->presets || !out->replaces ||
 	    !read_firewall_chain(doc, ncfg_json_member(doc, firewall, "input"), &out->input) ||
 	    !read_firewall_chain(doc, ncfg_json_member(doc, firewall, "forward"), &out->forward) ||
 	    !read_firewall_chain(doc, ncfg_json_member(doc, firewall, "output"), &out->output) ||

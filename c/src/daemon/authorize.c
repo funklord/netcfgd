@@ -146,6 +146,9 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	 * operator of the estate. A narrower tier, "this slot and nothing else",
 	 * waits for a writer that is not an operator. */
 	[NCFG_PROTO_REQ_SLOT_SET] = NCFG_TIER_ROOT,
+	/* It changes nothing, but it runs iptables' programs to answer, and only
+	 * whoever may write the firewall has a use for the answer (10.1057). */
+	[NCFG_PROTO_REQ_FIREWALL_IMPORT] = NCFG_TIER_ROOT,
 	/*
 	 * **Reading a hook body is `root`, where reading a probe is not.** Both
 	 * are programs netcfgd runs as root, and the difference is who wrote them

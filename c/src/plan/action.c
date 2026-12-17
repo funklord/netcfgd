@@ -123,6 +123,8 @@ const char *ncfg_op_name(const ncfg_op_t *op)
 		return "hostname.set";
 	case NCFG_OP_NFTABLES_REPLACE:
 		return "nftables.replace";
+	case NCFG_OP_FIREWALL_REPLACES:
+		return "firewall.replaces";
 	case NCFG_OP_HOOK_RUN:
 		return "hook.run";
 	case NCFG_OP_COMMIT_ARM:
@@ -260,6 +262,7 @@ int ncfg_op_is_disruptive(const ncfg_op_t *op)
 	 * match it anyway, and claiming otherwise would suggest a protection that
 	 * does not exist. The commit-confirm inverse is what covers this one. */
 	case NCFG_OP_NFTABLES_REPLACE:
+	case NCFG_OP_FIREWALL_REPLACES:
 	/* Adding a rule changes which table a packet consults, which can move
 	 * traffic -- but a guard protects an interface, and a rule names at most
 	 * one incidentally. Removing one is the disruptive direction, above. */
@@ -311,7 +314,8 @@ int ncfg_op_is_host_wide_config(const ncfg_op_t *op)
 	 * than an interface's. Not the commit ops, which name no interface either
 	 * and must never be swept into a drift pass. */
 	return op->kind == NCFG_OP_DNS_APPLY || op->kind == NCFG_OP_HOSTNAME_SET ||
-	    op->kind == NCFG_OP_NFTABLES_REPLACE || op->kind == NCFG_OP_RULE_ADD ||
+	    op->kind == NCFG_OP_NFTABLES_REPLACE || op->kind == NCFG_OP_FIREWALL_REPLACES ||
+	    op->kind == NCFG_OP_RULE_ADD ||
 	    op->kind == NCFG_OP_RULE_DEL;
 }
 
@@ -413,6 +417,8 @@ static const char *subject_class(int kind)
 	 * on `nat` would otherwise freeze a firewall it does not name. */
 	case NCFG_OP_NFTABLES_REPLACE:
 		return "nftables";
+	case NCFG_OP_FIREWALL_REPLACES:
+		return "other_firewalls";
 	case NCFG_OP_HOSTNAME_SET:
 		return "hostname";
 	case NCFG_OP_HOOK_RUN:
@@ -632,6 +638,7 @@ const char *ncfg_op_interface(const ncfg_op_t *op)
 	case NCFG_OP_RULE_ADD:
 	case NCFG_OP_RULE_DEL:
 	case NCFG_OP_NFTABLES_REPLACE:
+	case NCFG_OP_FIREWALL_REPLACES:
 	case NCFG_OP_HOSTNAME_SET:
 	case NCFG_OP_DNS_APPLY:
 	case NCFG_OP_COMMIT_ARM:

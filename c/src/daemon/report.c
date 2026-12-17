@@ -256,6 +256,36 @@ int ncfg_daemon_profiles_encode(const ncfg_profile_entry_t *entries, size_t coun
 	return finish(&writer, out, "profiles", err, err_size);
 }
 
+int ncfg_daemon_firewall_import_encode(const ncfg_firewall_import_t *import, ncfg_buf_t *out,
+    char *err, size_t err_size)
+{
+	ncfg_json_writer_t writer;
+	size_t             at;
+
+	ncfg_json_write_init(&writer, out);
+	ncfg_json_write_object_begin(&writer);
+	ncfg_json_write_member_string(&writer, "response", "firewall_import");
+	if (import->text) {
+		ncfg_json_write_member_string(&writer, "text", import->text);
+	}
+	ncfg_json_write_key(&writer, "remarks");
+	ncfg_json_write_array_begin(&writer);
+	for (at = 0u; at < import->left_count; at++) {
+		ncfg_json_write_object_begin(&writer);
+		ncfg_json_write_member_string(&writer, "line", import->left[at].line);
+		ncfg_json_write_member_string(&writer, "why", import->left[at].why);
+		ncfg_json_write_object_end(&writer);
+	}
+	for (at = 0u; at < import->note_count; at++) {
+		ncfg_json_write_object_begin(&writer);
+		ncfg_json_write_member_string(&writer, "why", import->notes[at]);
+		ncfg_json_write_object_end(&writer);
+	}
+	ncfg_json_write_array_end(&writer);
+	ncfg_json_write_object_end(&writer);
+	return finish(&writer, out, "firewall_import", err, err_size);
+}
+
 int ncfg_daemon_configs_encode(const ncfg_config_entry_t *entries, size_t count,
     ncfg_buf_t *out, char *err, size_t err_size)
 {

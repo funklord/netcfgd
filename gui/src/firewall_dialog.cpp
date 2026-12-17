@@ -287,6 +287,9 @@ QString ncfg_firewall_block(const ncfg_firewall_settings &settings)
 	if (!settings.presets.isEmpty()) {
 		body << QStringLiteral("\tpresets = %1").arg(quoted_list(settings.presets));
 	}
+	if (!settings.replaces.isEmpty()) {
+		body << QStringLiteral("\treplaces = %1").arg(quoted_list(settings.replaces));
+	}
 	for (int c = 0; c < 5; c++) {
 		if (!written[c]) {
 			continue;

@@ -177,6 +177,9 @@ void ncfg_guard_changed(ncfg_daemon_state_t *state, ncfg_guard_look_t *before, i
 	}
 	look_free(&after);
 	look_free(before);
+	if (!any) {
+		state->guard_window = 0;
+	}
 	if (any) {
 		state->guard_undone = 0;
 		state->guard_pending = 1;
@@ -238,6 +241,7 @@ void ncfg_guard_stands(ncfg_daemon_state_t *state)
 	drain(state, 0);
 	state->guard_pending = 0;
 	state->guard_remote = 0;
+	state->guard_window = 0;
 	state->guard_reach = 0;
 	state->guard_heard = 0;
 }
@@ -253,6 +257,7 @@ void ncfg_guard_armed(ncfg_daemon_state_t *state, int reach)
 {
 	state->guard_pending = 0;
 	state->guard_remote = 0;
+	state->guard_window = 0;
 	state->guard_reach = reach;
 	state->guard_heard = 0;
 }

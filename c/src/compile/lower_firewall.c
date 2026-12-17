@@ -36,6 +36,7 @@
  */
 #include "lower_internal.h"
 
+#include "ncfg/replaced.h"
 #include "ncfg/schedule.h"
 #include "ncfg/base.h"
 
@@ -2172,6 +2173,34 @@ static int chain_append(ncfg_lower_ctx_t *ctx, ncfg_firewall_chain_t *into,
 	return 1;
 }
 
+/* `replaces = ["iptables:filter/INPUT"]` (10.1057): what this firewall keeps
+ * out of force, named one by one. */
+static void firewall_replaces(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *assignment,
+    ncfg_firewall_t *firewall)
+{
+	ncfg_words_t words;
+	size_t       i;
+
+	memset(&words, 0, sizeof(words));
+	if (ncfg_as_words(ctx, assignment->value, &words)) {
+		ncfg_strings_free(firewall->replaces, firewall->replace_count);
+		firewall->replaces = NULL;
+		firewall->replace_count = 0;
+		for (i = 0; i < words.count; i++) {
+			if (!ncfg_replaces_valid(words.at[i].text)) {
+				ncfg_diag(ctx, assignment->span,
+				    "`%s` is nothing `replaces` can name: an iptables chain is "
+				    "`\"iptables:filter/INPUT\"` and a table of nft's `\"nftables:inet/filter\"`",
+				    words.at[i].text);
+				continue;
+			}
+			(void)ncfg_push_string(ctx, &firewall->replaces, &firewall->replace_count,
+			    words.at[i].text);
+		}
+	}
+	ncfg_words_free(&words);
+}
+
 /* One preset block lowered into the five chains of rules (0346). 0 where it is
  * not one the language allows, which has been said. */
 static int lower_preset(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged,
@@ -2702,11 +2731,16 @@ void ncfg_lower_firewall(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merge
 			firewall_presets(ctx, &item->as.assignment, firewall);
 			continue;
 		}
+		if (item->kind == NCFG_AST_ITEM_ASSIGNMENT &&
+		    strcmp(item->as.assignment.key, "replaces") == 0) {
+			firewall_replaces(ctx, &item->as.assignment, firewall);
+			continue;
+		}
 		if (item->kind == NCFG_AST_ITEM_ASSIGNMENT) {
 			ncfg_diag(ctx, item->as.assignment.span,
 			    "`%s` is not valid directly inside `firewall`: the chains are "
 			    "`input`, `forward` and `output`, and the keys go in them, beside "
-			    "`presets`", item->as.assignment.key);
+			    "`presets` and `replaces`", item->as.assignment.key);
 			continue;
 		}
 		if (item->kind != NCFG_AST_ITEM_BLOCK) {

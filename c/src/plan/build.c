@@ -947,7 +947,9 @@ ncfg_plan_t *ncfg_plan_build(const ncfg_document_t *desired, const ncfg_observed
 	 * is after the recreation pass, whose filtered observation leaves out the
 	 * links deleted just above.
 	 */
+	ncfg_plan_replaces_back(&builder);
 	ncfg_plan_nat(&builder);
+	ncfg_plan_replaces_out(&builder);
 	for (i = 0; i < desired->device_count; i++) {
 		ncfg_plan_link_creation(&builder, &desired->devices[i]);
 	}

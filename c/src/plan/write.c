@@ -376,6 +376,9 @@ static void write_op(ncfg_json_writer_t *writer, const ncfg_op_t *op)
 		member_text(writer, "iface", op->u.accept_ra.iface);
 		ncfg_json_write_member_int(writer, "value", op->u.accept_ra.value);
 		break;
+	case NCFG_OP_FIREWALL_REPLACES:
+		member_strings(writer, "entries", op->u.replaces.entries, op->u.replaces.count);
+		break;
 	case NCFG_OP_NFTABLES_REPLACE:
 		member_strings(writer, "uplinks", op->u.nftables.uplinks, op->u.nftables.uplink_count);
 		if (op->u.nftables.firewall) {

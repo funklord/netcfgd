@@ -58,6 +58,7 @@ static const ncfg_order_class_t order_table[NCFG_PROTO_REQ_COUNT] = {
 	[NCFG_PROTO_REQ_EXPLAIN] = NCFG_ORDER_IDEMPOTENT,
 	[NCFG_PROTO_REQ_MONITOR] = NCFG_ORDER_IDEMPOTENT,
 	[NCFG_PROTO_REQ_CONFIG_LIST] = NCFG_ORDER_IDEMPOTENT,
+	[NCFG_PROTO_REQ_FIREWALL_IMPORT] = NCFG_ORDER_IDEMPOTENT,
 	[NCFG_PROTO_REQ_SECRET_LIST] = NCFG_ORDER_IDEMPOTENT,
 	/* A read, though one never queued in practice: the tier gate refuses it
 	 * to anything that did not arrive on this machine (0327). */

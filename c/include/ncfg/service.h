@@ -466,6 +466,18 @@ int ncfg_service_set_accept_ra(const char *proc_root, const char *iface, int64_t
  */
 int ncfg_service_set_hostname(const char *proc_root, const char *name, char *err, size_t err_size);
 
+/*
+ * Keep exactly `entries` of the other firewalls out of force (10.1057): put
+ * back what was taken out and is not among them, then take out what is.
+ *
+ * What is taken out is written to the state directory first, so a machine that
+ * loses power between the two has it. `iptables-save` and `-restore` of
+ * whichever iptables holds rules are run for it, and `nft` for a table of its
+ * own; each restore is one transaction, so a chain is never half gone.
+ */
+int ncfg_service_firewall_replaces(const char *run_dir, const char *proc_root,
+    const char *const *entries, size_t count, char *err, size_t err_size);
+
 /* ------------------------------------------------------------------------ *
  * hostapd's access control lists
  * ------------------------------------------------------------------------ */

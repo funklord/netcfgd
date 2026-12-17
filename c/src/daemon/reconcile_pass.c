@@ -929,6 +929,11 @@ static void decide_arming(ncfg_reconcile_t *loop, int config_is_new, arming_t *o
 
 	memset(out, 0, sizeof(*out));
 	window = ncfg_plan_confirm_window(loop->state->desired, NULL);
+	/* What whoever made the change asked for, over the document's own. */
+	if (loop->state->guard_window > 0) {
+		window.has = 1;
+		window.value = loop->state->guard_window;
+	}
 	/* From another host, a change waits to hear from it again whatever the
 	 * document says of windows: it may be the one that cut it off (0343). */
 	if (loop->state->guard_remote && !(window.has && window.value > 0)) {
@@ -1139,6 +1144,38 @@ static void schedule_follows_clock(const ncfg_reconcile_t *loop, const ncfg_plan
 }
 
 /*
+ * The firewall this one replaced, kept out (10.1057).
+ *
+ * A boot script that loads the old rules runs after netcfgd does, and a drift
+ * pass would only have reported them: both firewalls in force, and every port
+ * opened since the import shut until somebody applied. The document names
+ * these chains as not to be in force, so nobody's change is being undone.
+ */
+static void replaced_stay_out(const ncfg_plan_t *plan, ncfg_plan_t *restricted)
+{
+	size_t at;
+
+	for (at = 0; at < restricted->action_count; at++) {
+		if (restricted->actions[at].op.kind == (int)NCFG_OP_FIREWALL_REPLACES) {
+			return;
+		}
+	}
+	for (at = 0; at < plan->action_count; at++) {
+		const ncfg_action_t *action = &plan->actions[at];
+
+		if (action->op.kind != (int)NCFG_OP_FIREWALL_REPLACES || action->depends_count != 0u ||
+		    action->op.u.replaces.count == 0u) {
+			continue;
+		}
+		ncfg_log_emitf("firewall", NCFG_LOG_NOTE,
+		    "something has loaded rules this firewall replaces; they are taken out again");
+		(void)ncfg_plan_add(restricted, &action->op, &action->reason, NULL, 0u,
+		    action->has_inverse ? &action->inverse : NULL);
+		return;
+	}
+}
+
+/*
  * Put back what drifted, on the interfaces whose policy says to.
  *
  * **Not `nothing reconciles` alone.** A host whose only reconcilable state is
@@ -1172,6 +1209,7 @@ static void reconcile_drift(ncfg_reconcile_t *loop, const ncfg_plan_t *plan, int
 		return;
 	}
 	schedule_follows_clock(loop, plan, restricted);
+	replaced_stay_out(plan, restricted);
 	if (restricted->action_count == 0u) {
 		/*
 		 * **Stands only where the machine already matches it.** Under

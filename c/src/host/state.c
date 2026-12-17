@@ -62,6 +62,21 @@ const char *ncfg_state_resolve_dir(const char *explicit_dir, char *out, size_t o
 	return out;
 }
 
+const char *ncfg_state_kept_dir(const char *run_dir, char *out, size_t out_size)
+{
+	const char *named = getenv("NCFG_STATE_DIR");
+	int         written;
+
+	if (named && named[0]) {
+		written = snprintf(out, out_size, "%s", named);
+	} else if (!run_dir || strcmp(run_dir, NCFG_RUN_DIR_DEFAULT) == 0) {
+		written = snprintf(out, out_size, "%s", NCFG_KEPT_DIR_DEFAULT);
+	} else {
+		written = snprintf(out, out_size, "%s/state", run_dir);
+	}
+	return written >= 0 && (size_t)written < out_size ? out : NULL;
+}
+
 int ncfg_write_atomically(const char *path, const void *bytes, size_t length, unsigned int mode,
     char *err, size_t err_size)
 {

@@ -437,27 +437,12 @@ int ncfg_confirm_write_last_good(const char *run_dir, ncfg_document_t *document,
  * The same configuration, kept past a reboot
  * ------------------------------------------------------------------------ */
 
-const char *ncfg_standing_dir(const char *run_dir, char *out, size_t out_size)
-{
-	const char *named = getenv("NCFG_STATE_DIR");
-	int         written;
-
-	if (named && named[0]) {
-		written = snprintf(out, out_size, "%s", named);
-	} else if (!run_dir || strcmp(run_dir, NCFG_RUN_DIR_DEFAULT) == 0) {
-		written = snprintf(out, out_size, "%s", NCFG_STATE_DIR_DEFAULT);
-	} else {
-		written = snprintf(out, out_size, "%s/state", run_dir);
-	}
-	return written >= 0 && (size_t)written < out_size ? out : NULL;
-}
-
 static int standing_path(const char *run_dir, const char *leaf, char *out, size_t out_size)
 {
 	char directory[NCFG_CONFIRM_PATH_MAX];
 	int  written;
 
-	if (!ncfg_standing_dir(run_dir, directory, sizeof(directory))) {
+	if (!ncfg_state_kept_dir(run_dir, directory, sizeof(directory))) {
 		return 0;
 	}
 	written = snprintf(out, out_size, "%s/%s", directory, leaf);

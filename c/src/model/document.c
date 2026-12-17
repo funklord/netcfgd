@@ -3308,7 +3308,11 @@ static const ncfg_field_t firewall_fields[] = {
 	{ .name = "lists", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .type = &host_list_type, .element_size = sizeof(ncfg_host_list_t),
 	    .offset = offsetof(ncfg_firewall_t, lists),
-	    .count_offset = offsetof(ncfg_firewall_t, list_count) }
+	    .count_offset = offsetof(ncfg_firewall_t, list_count) },
+	/* 10.1057, omitted where none. */
+	{ .name = "replaces", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_firewall_t, replaces),
+	    .count_offset = offsetof(ncfg_firewall_t, replace_count) },
 };
 static const ncfg_type_t firewall_type = TYPE("firewall", firewall_fields);
 

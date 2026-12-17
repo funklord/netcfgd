@@ -969,6 +969,7 @@ static int execute(void *state, const ncfg_op_t *op, char *err, size_t err_size)
 	case NCFG_OP_SYSCTL_SET_PRIVACY:
 	case NCFG_OP_SYSCTL_SET_ACCEPT_RA:
 	case NCFG_OP_HOSTNAME_SET:
+	case NCFG_OP_FIREWALL_REPLACES:
 		return ncfg_service_execute(kernel->service, op, err, err_size);
 	/*
 	 * The eighteen that are netlink but not this file's. `kernel_internal.h`

@@ -231,6 +231,7 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	case NCFG_PROTO_REQ_MONITOR:
 	case NCFG_PROTO_REQ_PROBE_LIST:
 	case NCFG_PROTO_REQ_HOOK_LIST:
+	case NCFG_PROTO_REQ_FIREWALL_IMPORT:
 	case NCFG_PROTO_REQ_PROFILE_LIST:
 	case NCFG_PROTO_REQ_MODEM_LIST:
 	case NCFG_PROTO_REQ_SECRET_LIST:
@@ -294,6 +295,10 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 		out->u.put.name = ncfg_proto_str("office");
 		out->u.put.text = ncfg_proto_str("#!/bin/sh\nexit 0\n");
 		out->u.put.replace = 1;
+		if (kind == NCFG_PROTO_REQ_CONFIG_PUT) {
+			out->u.put.confirm.present = 1;
+			out->u.put.confirm.value = 60;
+		}
 		return 1;
 	case NCFG_PROTO_REQ_SECRET_PUT:
 		out->u.secret_put.name = ncfg_proto_str("vpn");

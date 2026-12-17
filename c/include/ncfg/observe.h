@@ -890,6 +890,12 @@ int ncfg_observe_netfilter_from(const ncfg_observe_kernel_t *kernel, ncfg_observ
  */
 int ncfg_observe_legacy_firewall(ncfg_observed_t *observed, const ncfg_observe_roots_t *roots,
     char *err, size_t err_size);
+
+/* What `firewall { replaces }` has taken out and kept, from the state
+ * directory of `run_dir` (10.1057). Before the one above, which reads afresh
+ * where this has changed. */
+int ncfg_observe_replaced(ncfg_observed_t *observed, const char *run_dir, char *err,
+    size_t err_size);
 /* For a test: the save programs to run in place of the installed ones, and
  * the last answers forgotten. */
 void ncfg_observe_legacy_programs(const char *ipv4, const char *ipv6);

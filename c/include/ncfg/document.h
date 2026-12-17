@@ -3378,6 +3378,12 @@ typedef struct {
 	 * transaction fills from the files. Omitted when empty. */
 	ncfg_host_list_t      *lists;
 	size_t                 list_count;
+	/* The chains and tables this firewall took the place of (10.1057), as
+	 * `iptables:filter/INPUT` and `nftables:inet/filter`: kept out of force
+	 * while it stands, since the stricter of two firewalls wins. In the order
+	 * written; omitted when empty. No part of the table itself. */
+	char                 **replaces;
+	size_t                 replace_count;
 } ncfg_firewall_t;
 
 /*

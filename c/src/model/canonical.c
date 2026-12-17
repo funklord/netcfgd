@@ -26,6 +26,7 @@
 #include "ncfg/document.h"
 
 #include "ncfg/base.h"
+#include "ncfg/replaced.h"
 #include "ncfg/value.h"
 
 #include <stdlib.h>
@@ -824,6 +825,13 @@ static int check_slots(const ncfg_firewall_t *firewall, char *err, size_t err_si
 		ncfg_error_set(err, err_size, "%zu firewall slots, and %u is the most", total,
 		    NCFG_FIREWALL_SLOT_MAX);
 		return 0;
+	}
+	for (s = 0; s < firewall->replace_count; s++) {
+		if (!ncfg_replaces_valid(firewall->replaces[s])) {
+			ncfg_error_set(err, err_size, "`%s` is nothing a firewall can replace",
+			    firewall->replaces[s] ? firewall->replaces[s] : "");
+			return 0;
+		}
 	}
 	/* The presets (0341): each name once and one a preset can have, and a
 	 * rule wearing a `/` belongs to one of them -- otherwise the document

@@ -465,6 +465,10 @@ static void intern_op(ncfg_plan_t *plan, const ncfg_op_t *in, ncfg_op_t *out)
 	case NCFG_OP_SYSCTL_SET_ACCEPT_RA:
 		out->u.accept_ra.iface = ncfg_plan_intern(plan, in->u.accept_ra.iface);
 		return;
+	case NCFG_OP_FIREWALL_REPLACES:
+		out->u.replaces.entries =
+		    intern_strings(plan, in->u.replaces.entries, in->u.replaces.count);
+		return;
 	case NCFG_OP_NFTABLES_REPLACE:
 		out->u.nftables.uplinks =
 		    intern_strings(plan, in->u.nftables.uplinks, in->u.nftables.uplink_count);

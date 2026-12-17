@@ -295,6 +295,9 @@ int ncfg_apply_optional(const ncfg_op_t *op)
 	case NCFG_OP_INGRESS_REDIRECT:
 	case NCFG_OP_INGRESS_REDIRECT_CLEAR:
 	case NCFG_OP_NFTABLES_REPLACE:
+	/* And the other firewall still in force beside netcfgd's is the stricter
+	 * of the two winning, which is what the machine had. */
+	case NCFG_OP_FIREWALL_REPLACES:
 		return 1;
 	/*
 	 * **Offload tuning changes how fast, not whether.** A driver that
@@ -400,6 +403,7 @@ int ncfg_apply_supported(const ncfg_op_t *op, char *err, size_t err_size)
 	case NCFG_OP_SYSCTL_SET_PRIVACY:
 	case NCFG_OP_SYSCTL_SET_ACCEPT_RA:
 	case NCFG_OP_HOSTNAME_SET:
+	case NCFG_OP_FIREWALL_REPLACES:
 		return 1;
 	/*
 	 * The rest of the kernel-side ops: the five kind blocks, the offloads,

@@ -1177,6 +1177,8 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 	int                    offload_wanted = 0;
 	int                    offload_same;
 	int                    failed = 0;
+	uint32_t               waits_on = 0;
+	size_t                 waits = 0;
 	size_t                 i;
 
 	if (desired->interface_count != 0u) {
@@ -1359,13 +1361,19 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 
 		ncfg_buf_init(&buf, 0);
 		for (i = 0; i < builder->observed->filter_neighbour_count; i++) {
-			ncfg_buf_addf(&buf, "%s%s", i ? "`, `" : "", builder->observed->filter_neighbours[i]);
+			if (!ncfg_plan_neighbour_is_quiet(builder->observed, desired->firewall,
+			        builder->observed->filter_neighbours[i])) {
+				ncfg_buf_addf(&buf, "%s%s", buf.length ? "`, `" : "",
+				    builder->observed->filter_neighbours[i]);
+			}
 		}
-		ncfg_plan_warnf(builder->plan, NULL,
-		    "other nftables tables filter at the firewall's hooks too: `%s`. Both see "
-		    "every packet and the strictest verdict wins, so a `drop` in netcfgd's firewall "
-		    "can drop traffic those tables accept -- a container runtime's forwarding, for "
-		    "one. netcfgd does not touch them", ncfg_buf_text(&buf));
+		if (buf.length) {
+			ncfg_plan_warnf(builder->plan, NULL,
+			    "other nftables tables filter at the firewall's hooks too: `%s`. Both see "
+			    "every packet and the strictest verdict wins, so a `drop` in netcfgd's firewall "
+			    "can drop traffic those tables accept -- a container runtime's forwarding, for "
+			    "one. netcfgd does not touch them", ncfg_buf_text(&buf));
+		}
 		ncfg_buf_free(&buf);
 	}
 	if (uplinks_same && firewall_same && forwards_same && offload_same && clamp_same) {
@@ -1391,6 +1399,7 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 		    "with nothing to put it back. Apply with `--confirm-within 60`, or set "
 		    "`global { confirm = 60 }` so every change carries one");
 	}
+	waits = ncfg_plan_planned(builder, NCFG_OP_FIREWALL_REPLACES, &waits_on) ? 1u : 0u;
 	memset(&op, 0, sizeof(op));
 	op.kind = NCFG_OP_NFTABLES_REPLACE;
 	op.u.nftables.uplinks = (const char *const *)wanted;
@@ -1485,7 +1494,7 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 		        (const char *const *)seen->chains, seen->chain_count) : "<none>");
 		free(names);
 	}
-	(void)ncfg_builder_push(builder, &op, &reason, NULL, 0, &inverse);
+	(void)ncfg_builder_push(builder, &op, &reason, &waits_on, waits, &inverse);
 	/* `ncfg_plan_add` copies the list and the firewall into the plan, so these
 	 * are the caller's to give back -- the same bargain every string an op
 	 * names is under. */

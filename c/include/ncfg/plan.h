@@ -132,6 +132,7 @@ typedef enum {
 	NCFG_OP_SYSCTL_SET_ACCEPT_RA,
 	NCFG_OP_HOSTNAME_SET,
 	NCFG_OP_NFTABLES_REPLACE,
+	NCFG_OP_FIREWALL_REPLACES,
 	NCFG_OP_HOOK_RUN,
 	NCFG_OP_COMMIT_ARM,
 	NCFG_OP_COMMIT_CONFIRM,
@@ -377,6 +378,16 @@ typedef struct {
 			const char *const         *clamp;
 			size_t                     clamp_count;
 		} nftables;
+		/*
+		 * The other firewalls' chains that are to be out of force, and no
+		 * others (10.1057): what is listed is taken out and kept, and
+		 * what was kept and is not listed is put back. So one op is its
+		 * own inverse, with the list as it was. Interned.
+		 */
+		struct {
+			const char *const *entries;
+			size_t             count;
+		} replaces;
 		struct {
 			const char *iface;
 			int         phase; /* ncfg_hook_phase_t */

@@ -1620,12 +1620,22 @@ typedef struct {
 	size_t  input_dropper_count;
 	/* What legacy iptables holds (x_tables, 10.1034), one line of
 	 * `iptables-legacy-save` each, counters and dated comments taken out: for
-	 * a person to see, since nftables cannot show it and no plan reads it.
+	 * a person to see, since nftables cannot show it, and for `replaces`.
 	 * Omitted where the kernel holds no legacy table. */
 	char  **iptables_legacy;
 	size_t  iptables_legacy_count;
 	char  **ip6tables_legacy;
 	size_t  ip6tables_legacy_count;
+	/* The same of iptables where it keeps its rules in nftables, as
+	 * `iptables-nft-save` prints them (10.1057). */
+	char  **iptables_nft;
+	size_t  iptables_nft_count;
+	char  **ip6tables_nft;
+	size_t  ip6tables_nft_count;
+	/* What `firewall { replaces }` has taken out of force and kept, as its
+	 * entries: there to be put back. Omitted when empty. */
+	char  **firewall_replaced;
+	size_t  firewall_replaced_count;
 	/* `/proc/sys/net/bridge/bridge-nf-call-iptables` and `-ip6tables`: on,
 	 * a bridge's forwarded IPv4 or IPv6 frames pass every table's forward
 	 * chain. Unknown where br_netfilter is not loaded, which is off. */

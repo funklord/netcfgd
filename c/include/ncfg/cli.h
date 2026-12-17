@@ -1096,6 +1096,10 @@ int ncfg_cli_reset(const ncfg_cli_options_t *options, const char **positional, s
 int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size);
 
+/* `ncfg firewall import [take [anyway]]` (10.1057). */
+int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size);
+
 /* `ncfg visitor`: who from outside the estate may log in here, and what finds
  * this machine; and `ncfg visit`: logging in to somebody else's, for as long as
  * it runs (10.1049). */

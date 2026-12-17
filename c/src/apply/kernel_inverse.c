@@ -86,6 +86,8 @@ int ncfg_kernel_inverse_kind(int op_kind)
 	 */
 	case NCFG_OP_NFTABLES_REPLACE:
 		return NCFG_OP_NFTABLES_REPLACE;
+	case NCFG_OP_FIREWALL_REPLACES:
+		return NCFG_OP_FIREWALL_REPLACES;
 	default:
 		/* Every other op of this module's -- the five link-kind ops, the
 		 * token, the offloads, `qdisc.reset` and `wg.set_device` -- is a

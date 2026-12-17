@@ -1443,6 +1443,9 @@ typedef struct {
 	 * Their rules are in the chains, named `PRESET/RULE`, and belong to the
 	 * preset rather than to the block a Save writes. */
 	char                       *presets;
+	/* What it took the place of (10.1057), ", "-joined. A Save that left it
+	 * out would bring the old firewall back beside this one. */
+	char                       *replaces;
 	/* The firewall's own chains (10.1011), by name: rules and no policy. */
 	ncfg_firewall_own_chain_t  *chains;
 	size_t                      chain_count;

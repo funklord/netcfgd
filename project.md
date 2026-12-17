@@ -7072,6 +7072,58 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1057 The firewall a machine has in iptables becomes netcfgd's {#firewall-import}
+
+Status:  settled 2026-12-17
+Decides: firewall-import
+
+The holder, 2026-12-17: "What about importing existing firewall config and editing
+it in netcfgd? right now it is two incompatible worlds." Both filter every packet and
+the stricter wins, so opening a port here did nothing while iptables shut it, and
+nothing but retyping took the old one over.
+
+**`ncfg firewall import` shows it, `ncfg firewall import take` switches.** The daemon
+converts what iptables holds -- x_tables or nftables, both families -- into a
+`firewall` block (`host/firewall_import.c`); the client shows it and sends it back
+by `config_put` as the drop-in `firewall`, the one the window's tab saves. Not an
+importer as 0019 refused them: it reads no program's file, only what is loaded, as
+`ncfg draft` does (0342).
+
+- **Nothing is lost without a word.** Each rule is converted or listed with why, and
+  `take` refuses while one is, unless `anyway`.
+- **The families are one.** A rule both have is written once; one that only one has
+  says so by `from = ["::/0"]`. A family nothing filters stays unfiltered, by a rule
+  of its own that says it.
+- **What another program keeps is its own**: Docker, libvirt, Podman, Tailscale,
+  fail2ban and the like by their chains' names. Where Docker decides forwarding, all
+  of FORWARD stays with iptables; what libvirt accepts in INPUT is copied.
+- **nat, mangle and raw stay with iptables**, where they work beside netcfgd's. A
+  translation is an interface's here, and `override` replaces a block whole: the
+  first cut took the interface's address away. What would say the same is named.
+
+**`firewall { replaces = ["iptables:filter/INPUT", ...] }`** keeps those chains out of
+force while the firewall stands, named and never inferred, which is 0284's word for
+its exceptions turned round: what is not listed is not touched, so a Docker
+installed next year is safe. A rule in a listed chain that only jumps to one that is
+not listed stays. Taken out, they are kept in `/var/lib/netcfgd/replaced-firewall`,
+and go back when the entry goes: an unconfirmed change, a revert, or the file deleted
+a year later. One op, `firewall.replaces`, its own inverse, after the table and, going
+back, before it, so that neither is ever the moment with no firewall.
+
+**netcfgd does not stop what loads the old rules at boot**, since the next package may
+have another. They are loaded after netcfgd and taken out again by the next pass,
+whatever the drift policy, as the document names them: up to half a minute in which
+both are in force, which is the stricter of the two.
+
+`config_put` takes `confirm`, seconds: refused before anything is written where there
+is nothing to go back to. The window that a drop-in's own pass opened was the
+document's `confirm` or none.
+
+*Not done:* a table of nft's own (`nftables:inet/filter` can be replaced and put back,
+but is not converted); `return`; more than one interface's `from` in a translation.
+
+Tests: `firewall_import_test`, `program_test`, `tests/live/firewall_import.sh`.
+
 ## 10.1056 A start whose configuration does not compile gets the last that stood {#standing}
 
 Status:  settled 2026-12-17

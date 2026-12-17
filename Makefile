@@ -3732,6 +3732,8 @@ live:
 	@# A boot whose configuration does not compile gets the last that stood,
 	@# firewall and hooks with it. 10.1056.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/standing.sh"
+	@# The firewall iptables holds, taken over and given back. 10.1057.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/firewall_import.sh"
 	@# The one hook phase that is not a plan action, and therefore the one
 	@# hooks.sh cannot reach: it needs a running daemon rather than an apply.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/drift.sh"

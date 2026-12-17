@@ -123,6 +123,16 @@
 const char *ncfg_state_resolve_dir(const char *explicit_dir, char *out, size_t out_size);
 
 /*
+ * Where what has to outlive a reboot is kept, for the daemon of `run_dir`:
+ * `NCFG_STATE_DIR` in the environment, which an OpenWrt names since its /var
+ * is RAM, then the default -- and for a run directory that is not the
+ * machine's own, a directory inside it, so that a test's daemon never writes
+ * the machine's. NULL where it does not fit `out`.
+ */
+#define NCFG_KEPT_DIR_DEFAULT "/var/lib/netcfgd"
+const char *ncfg_state_kept_dir(const char *run_dir, char *out, size_t out_size);
+
+/*
  * Write a file via a temporary and a rename.
  *
  * Design section 17 requires that a power cut during a write cannot leave an

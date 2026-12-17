@@ -180,7 +180,7 @@ int main(int argc, char **argv)
 	observe(&observed, &roots);
 	check(observed.iptables_legacy_count == 1u &&
 	          strstr(observed.iptables_legacy[0], "legacy tables filter nat are loaded") &&
-	          strstr(observed.iptables_legacy[0], "could not be run"),
+	          strstr(observed.iptables_legacy[0], "could not be read"),
 	    "a save program that fails is said, not shown as no firewall");
 	forget(&observed);
 

@@ -1368,6 +1368,31 @@
     },
     {
       "id": 52,
+      "subject": "other_firewalls:host",
+      "op": {
+        "op": "firewall.replaces",
+        "entries": [
+          "iptables:filter/INPUT"
+        ]
+      },
+      "reason": {
+        "interface": "eth0",
+        "field": "addressing[0]",
+        "desired": "192.168.1.10/24",
+        "observed": "<absent>"
+      },
+      "depends_on": [
+        0
+      ],
+      "inverse": {
+        "op": "firewall.replaces",
+        "entries": [
+          "iptables:filter/INPUT"
+        ]
+      }
+    },
+    {
+      "id": 53,
       "subject": "hook:eth0/post_up",
       "op": {
         "op": "hook.run",
@@ -1394,29 +1419,10 @@
       }
     },
     {
-      "id": 53,
-      "op": {
-        "op": "commit.arm",
-        "window_seconds": 90
-      },
-      "reason": {
-        "interface": "eth0",
-        "field": "addressing[0]",
-        "desired": "192.168.1.10/24",
-        "observed": "<absent>"
-      },
-      "depends_on": [
-        0
-      ],
-      "inverse": {
-        "op": "commit.arm",
-        "window_seconds": 90
-      }
-    },
-    {
       "id": 54,
       "op": {
-        "op": "commit.confirm"
+        "op": "commit.arm",
+        "window_seconds": 90
       },
       "reason": {
         "interface": "eth0",
@@ -1428,11 +1434,30 @@
         0
       ],
       "inverse": {
-        "op": "commit.confirm"
+        "op": "commit.arm",
+        "window_seconds": 90
       }
     },
     {
       "id": 55,
+      "op": {
+        "op": "commit.confirm"
+      },
+      "reason": {
+        "interface": "eth0",
+        "field": "addressing[0]",
+        "desired": "192.168.1.10/24",
+        "observed": "<absent>"
+      },
+      "depends_on": [
+        0
+      ],
+      "inverse": {
+        "op": "commit.confirm"
+      }
+    },
+    {
+      "id": 56,
       "op": {
         "op": "commit.revert",
         "to_document_hash": "0000000000000000000000000000000000000000000000000000000000000000"

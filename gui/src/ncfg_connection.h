@@ -493,6 +493,8 @@ struct ncfg_firewall_settings {
 	/* The presets used (0341). Their rules are in the chains, named
 	 * `PRESET/RULE`, and are written by the preset, not by a Save here. */
 	QStringList             presets;
+	/* What it took the place of (10.1057), written back as it was. */
+	QStringList             replaces;
 	/* The firewall's own chains (10.1011), by name: rules, no policy. */
 	struct own_chain {
 		QString                 name;

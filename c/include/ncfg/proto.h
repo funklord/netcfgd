@@ -346,6 +346,9 @@ typedef enum {
 	 * daemon from its own document (10.1038). No members: the shape is the
 	 * bound, which is what keeps it at the `laptop` tier. */
 	NCFG_PROTO_REQ_UPLINK_MAKE,
+	/* What iptables is filtering by, as a `firewall` block to review and
+	 * `config_put` (10.1057). No members. */
+	NCFG_PROTO_REQ_FIREWALL_IMPORT,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -441,6 +444,10 @@ typedef struct {
 	ncfg_proto_str_t name;
 	ncfg_proto_str_t text;
 	unsigned char    replace;
+	/* `config_put` only: seconds within which the change has to be confirmed,
+	 * or it and the file go back (10.1057). Refused before anything is
+	 * written where there is nothing to go back to. */
+	ncfg_proto_int_t confirm;
 } ncfg_proto_put_t;
 
 typedef struct {
@@ -559,6 +566,7 @@ typedef enum {
 	NCFG_PROTO_RESP_ERROR,
 	/* `secret_get`'s answer: the name asked for and its value. */
 	NCFG_PROTO_RESP_SECRET,
+	NCFG_PROTO_RESP_FIREWALL_IMPORT,
 	NCFG_PROTO_RESP_COUNT
 } ncfg_proto_response_kind_t;
 
@@ -737,6 +745,13 @@ typedef struct {
 	ncfg_proto_str_t text;
 } ncfg_proto_config_file_t;
 
+/* What an import has to say beside its text: a rule it could not convert and
+ * why, or, with no line, something whoever decides should know. */
+typedef struct {
+	ncfg_proto_str_t line;
+	ncfg_proto_str_t why;
+} ncfg_proto_remark_t;
+
 typedef struct {
 	ncfg_proto_str_t name;
 	ncfg_proto_str_t directory;
@@ -801,6 +816,12 @@ typedef struct {
 			const ncfg_proto_config_file_t *items;
 			size_t                          count;
 		} configs;
+		/* `text` absent where nothing is there to take over. */
+		struct {
+			ncfg_proto_str_t           text;
+			const ncfg_proto_remark_t *remarks;
+			size_t                     remark_count;
+		} firewall_import;
 		struct {
 			const ncfg_proto_hook_t *items;
 			size_t                   count;

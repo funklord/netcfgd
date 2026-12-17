@@ -2019,6 +2019,17 @@ static void render_firewall(const ncfg_document_t *document, ncfg_buf_t *text,
 		}
 	}
 	ncfg_buf_init(&body, 0);
+	if (document->firewall->replace_count) {
+		ncfg_render_list_t list;
+		size_t             at;
+
+		ncfg_render_list_init(&list);
+		for (at = 0; at < document->firewall->replace_count; at++) {
+			ncfg_render_quote(ncfg_render_list_next(&list), document->firewall->replaces[at]);
+		}
+		ncfg_render_list_emit(&body, "\t", "replaces", &list, 0);
+		ncfg_render_list_free(&list);
+	}
 	if (document->firewall->preset_count) {
 		ncfg_render_list_t list;
 		size_t             at;

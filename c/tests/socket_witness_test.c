@@ -88,7 +88,7 @@ static void detail(const char *what, const char *why)
 /* What the file holds, and what this must therefore produce. Asserted rather
  * than assumed: a builder that wrote 61 lines over a 68-line file would be a
  * silent truncation of the frozen surface. */
-#define WITNESS_COUNT 73u
+#define WITNESS_COUNT 75u
 
 static char  *lines[WITNESS_LINES];
 /* What this build produced, in the order it produced it. The file is written
@@ -249,7 +249,7 @@ static void the_requests(void)
 		ncfg_buf_free(&out);
 		ncfg_proto_message_free(&message);
 	}
-	check(made_count == 46u, "the first 46 lines are requests, each re-encoded here");
+	check(made_count == 47u, "the first 47 lines are requests, each re-encoded here");
 	for (; at < line_count; at++) {
 		if (strncmp(lines[at], "{\"request\":", 11u) == 0) {
 			check(0, "and no request line sits below them, which the order needs");
@@ -798,6 +798,9 @@ static void the_file_listings(void)
 	ncfg_probe_entry_t  probes[2];
 	ncfg_hook_script_t  scripts[3];
 	ncfg_buf_t          out;
+	ncfg_firewall_import_t import;
+	ncfg_import_left_t  left[1];
+	char               *notes[1];
 	char                err[NCFG_ERROR_MAX] = "";
 
 	/* The first has no `name`, which is a file a client cannot address, and
@@ -814,6 +817,21 @@ static void the_file_listings(void)
 	ncfg_buf_init(&out, 0);
 	one("configs", ncfg_daemon_configs_encode(configs, 2u, &out, err, sizeof(err)), &out,
 	    err);
+	ncfg_buf_free(&out);
+
+	/* A rule left out carries its line, and something to know has none. */
+	memset(&import, 0, sizeof(import));
+	import.text = (char *)(uintptr_t)"firewall { }\n";
+	import.left = left;
+	import.left_count = 1u;
+	import.notes = notes;
+	import.note_count = 1u;
+	left[0].line = (char *)(uintptr_t)"-A INPUT -m length --length 0:100 -j DROP";
+	left[0].why = (char *)(uintptr_t)"netcfgd has no word for `--length 0:100`";
+	notes[0] = (char *)(uintptr_t)"IPv6 is not filtered on this machine today";
+	ncfg_buf_init(&out, 0);
+	one("firewall_import", ncfg_daemon_firewall_import_encode(&import, &out, err, sizeof(err)),
+	    &out, err);
 	ncfg_buf_free(&out);
 
 	memset(probes, 0, sizeof(probes));
@@ -998,7 +1016,7 @@ int main(int argc, char **argv)
 	stop_fakes();
 	testdir_remove(testdir_path);
 
-	check(made_count == WITNESS_COUNT, "this build produces all 73 lines of the witness");
+	check(made_count == WITNESS_COUNT, "this build produces all 75 lines of the witness");
 	if (made_count != WITNESS_COUNT) {
 		printf("  %zu produced, %zu in the file\n", made_count, line_count);
 	}

@@ -1,0 +1,409 @@
+/*
+ * firewall_import_test.c -- iptables' rules as a `firewall` block, and the text
+ * that takes the old ones out and puts them back (project.md 10.1057).
+ *
+ * WHAT A CHECK HERE IS WORTH
+ *   Every text the converter writes is compiled by the real compiler, since a
+ *   block nobody can load is the failure a text comparison would miss. And
+ *   every rule given is accounted for: converted, folded into one that says
+ *   what it said, or named as left out. The first draft lost a rule with an
+ *   `ipset` in it without a word, which is a drop that silently stopped
+ *   dropping.
+ */
+#include "ncfg/firewall_import.h"
+#include "ncfg/replaced.h"
+
+#include "ncfg/base.h"
+#include "ncfg/config.h"
+#include "ncfg/lower.h"
+#include "ncfg/parse.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+
+static void check(int ok, const char *what)
+{
+	printf("%-72s %s\n", what, ok ? "ok" : "FAILED");
+	failures += ok ? 0 : 1;
+}
+
+static ncfg_document_t *compiled(const char *text)
+{
+	char               message[NCFG_ERROR_MAX] = "";
+	ncfg_ast_file_t   *file = NULL;
+	ncfg_source_t      source;
+	ncfg_lower_diags_t diags = { 0 };
+	ncfg_document_t   *document;
+	size_t             at;
+
+	if (!text || !ncfg_parse(text, strlen(text), &file, NULL, message, sizeof(message))) {
+		printf("  did not parse: %s\n%s\n", message, text ? text : "(no text)");
+		return NULL;
+	}
+	source.name = "firewall.conf";
+	source.file = file;
+	document = ncfg_compile(&source, 1, ncfg_hook_sink_refusing(), &diags, message,
+	    sizeof(message));
+	for (at = 0; !document && at < diags.count; at++) {
+		char rendered[NCFG_ERROR_MAX];
+
+		ncfg_lower_diag_render(&diags.at[at], rendered, sizeof(rendered));
+		printf("    %s\n", rendered);
+	}
+	if (!document) {
+		printf("%s\n", text);
+	}
+	ncfg_lower_diags_free(&diags);
+	ncfg_ast_file_free(file);
+	return document;
+}
+
+static const char hard4[] =
+    "*filter\n"
+    ":INPUT DROP [0:0]\n"
+    ":FORWARD DROP [0:0]\n"
+    ":OUTPUT ACCEPT [0:0]\n"
+    ":DOCKER - [0:0]\n"
+    ":DOCKER-USER - [0:0]\n"
+    ":LIBVIRT_INP - [0:0]\n"
+    ":LOGDROP - [0:0]\n"
+    ":mine - [0:0]\n"
+    "-A INPUT -j LIBVIRT_INP\n"
+    "-A INPUT -m conntrack --ctstate INVALID -j DROP\n"
+    "-A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n"
+    "-A INPUT -i eth+ -p tcp -m tcp --dport 6000:6010 -m comment --comment \"x \\\"quoted\\\" name\" -j ACCEPT\n"
+    "-A INPUT -p tcp -m tcp --tcp-flags FIN,SYN,RST,ACK SYN -m connlimit --connlimit-above 20 --connlimit-mask 32 --connlimit-saddr -j REJECT --reject-with tcp-reset\n"
+    "-A INPUT -m mac --mac-source 02:00:00:AA:00:01 -j ACCEPT\n"
+    "-A INPUT -p icmp -m limit --limit 1/sec --limit-burst 5 -j ACCEPT\n"
+    "-A INPUT -s 192.168.0.0/16 ! -d 192.168.1.1/32 -p udp -m multiport --dports 137,138 -j mine\n"
+    "-A INPUT -p 47 -j ACCEPT\n"
+    "-A INPUT -m limit --limit 3/min -j LOG --log-prefix \"dropped: \" --log-level 7\n"
+    "-A INPUT -m set --match-set bad src -j DROP\n"
+    "-A INPUT -j LOGDROP\n"
+    "-A FORWARD -j DOCKER-USER\n"
+    "-A FORWARD -i docker0 -o eth0 -j ACCEPT\n"
+    "-A OUTPUT -o eth1 -m owner --uid-owner 1000 -j mine\n"
+    "-A OUTPUT -d 10.0.0.0/8 -o eth2 -j REJECT --reject-with icmp-host-prohibited\n"
+    "-A LIBVIRT_INP -i virbr0 -p udp -m udp --dport 67 -j ACCEPT\n"
+    "-A LIBVIRT_INP -i virbr0 -p tcp -m tcp --dport 53 -j ACCEPT\n"
+    "-A LOGDROP -j LOG\n"
+    "-A LOGDROP -j DROP\n"
+    "-A mine -s 192.168.1.9/32 -j RETURN\n"
+    "-A mine -j DROP\n"
+    "COMMIT\n";
+static const char hard6[] =
+    "*filter\n"
+    ":INPUT DROP [0:0]\n"
+    ":FORWARD ACCEPT [0:0]\n"
+    ":OUTPUT ACCEPT [0:0]\n"
+    ":LOGDROP - [0:0]\n"
+    "-A INPUT -m conntrack --ctstate INVALID -j DROP\n"
+    "-A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n"
+    "-A INPUT -p ipv6-icmp -j ACCEPT\n"
+    "-A INPUT -s fe80::/10 -d fe80::/10 -p udp -m udp --sport 547 --dport 546 -j ACCEPT\n"
+    "-A INPUT -p tcp -m tcp --dport 443 -j ACCEPT\n"
+    "-A INPUT -j LOGDROP\n"
+    "-A LOGDROP -j LOG\n"
+    "-A LOGDROP -j DROP\n"
+    "COMMIT\n";
+
+static char *read_file(const char *path)
+{
+	FILE  *file = fopen(path, "re");
+	char  *text = NULL;
+	size_t room = 0;
+
+	if (file && getdelim(&text, &room, '\0', file) < 0) {
+		free(text);
+		text = NULL;
+	}
+	if (file) {
+		(void)fclose(file);
+	}
+	return text;
+}
+
+static const ncfg_firewall_rule_t *rule_of(const ncfg_firewall_chain_t *chain, const char *name)
+{
+	size_t at;
+
+	for (at = 0; at < chain->rule_count; at++) {
+		if (strcmp(chain->rules[at].name, name) == 0) {
+			return &chain->rules[at];
+		}
+	}
+	return NULL;
+}
+
+static const ncfg_firewall_chain_t *own_chain(const ncfg_firewall_t *firewall, const char *name)
+{
+	size_t at;
+
+	for (at = 0; at < firewall->chain_count; at++) {
+		if (strcmp(firewall->chains[at].name, name) == 0) {
+			return &firewall->chains[at];
+		}
+	}
+	return NULL;
+}
+
+static int left(const ncfg_firewall_import_t *import, const char *part)
+{
+	size_t at;
+
+	for (at = 0; at < import->left_count; at++) {
+		if (strstr(import->left[at].line, part)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int noted(const ncfg_firewall_import_t *import, const char *part)
+{
+	size_t at;
+
+	for (at = 0; at < import->note_count; at++) {
+		if (strstr(import->notes[at], part)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int replaces(const ncfg_firewall_t *firewall, const char *entry)
+{
+	size_t at;
+
+	for (at = 0; at < firewall->replace_count; at++) {
+		if (strcmp(firewall->replaces[at], entry) == 0) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* The holder's machines, as their files were: each converts whole. */
+static void the_estate_s_firewalls_convert_whole(void)
+{
+	static const char *const machines[] = { "../tests/hull/home/nas", "../tests/hull/home/ml350",
+		"../tests/hull/home/backup", "../tests/hull/takeover" };
+	size_t                   at;
+
+	for (at = 0; at < sizeof(machines) / sizeof(machines[0]); at++) {
+		char                   path[128];
+		char                   what[160];
+		char                   err[NCFG_ERROR_MAX] = "";
+		char                  *four;
+		char                  *six;
+		ncfg_firewall_import_t import;
+		ncfg_document_t       *document = NULL;
+		int                    ok;
+
+		(void)snprintf(path, sizeof(path), "%s/rules.v4", machines[at]);
+		four = read_file(path);
+		(void)snprintf(path, sizeof(path), "%s/rules.v6", machines[at]);
+		six = read_file(path);
+		ok = four && ncfg_firewall_import_iptables(four, six, &import, err, sizeof(err));
+		(void)snprintf(what, sizeof(what), "%s: converts, with nothing left out", machines[at]);
+		check(ok && import.left_count == 0u && import.text, what);
+		if (ok) {
+			document = compiled(import.text);
+			check(document && document->firewall &&
+			    document->firewall->input.policy == NCFG_FIREWALL_POLICY_DROP &&
+			    replaces(document->firewall, "iptables:filter/INPUT"),
+			    "  and compiles, dropping what nothing accepts, as it did");
+			ncfg_document_free(document);
+			ncfg_firewall_import_free(&import);
+		}
+		free(four);
+		free(six);
+	}
+}
+
+static void what_the_hard_shapes_become(void)
+{
+	char                         err[NCFG_ERROR_MAX] = "";
+	ncfg_firewall_import_t       import;
+	ncfg_document_t             *document;
+	const ncfg_firewall_t       *firewall;
+	const ncfg_firewall_rule_t  *rule;
+	const ncfg_firewall_chain_t *chain;
+
+	if (!ncfg_firewall_import_iptables(hard4, hard6, &import, err, sizeof(err))) {
+		check(0, err);
+		return;
+	}
+	document = compiled(import.text);
+	firewall = document ? document->firewall : NULL;
+	check(firewall != NULL, "both families' rules in one block that compiles");
+	if (!firewall) {
+		ncfg_firewall_import_free(&import);
+		return;
+	}
+	rule = rule_of(&firewall->input, "established");
+	check(rule && rule->from_count == 0u, "a rule both families have is written once, for both");
+	rule = rule_of(&firewall->input, "https");
+	check(rule && rule->from_count == 1u && strcmp(rule->from[0], "::/0") == 0,
+	    "one only IPv6 has says it is IPv6's");
+	rule = rule_of(&firewall->input, "x -quoted- name");
+	check(rule && rule->interface && strcmp(rule->interface, "eth*") == 0 &&
+	    rule->port_range_count == 1u && strcmp(rule->from[0], "0.0.0.0/0") == 0,
+	    "  and IPv4's likewise; `eth+` is `eth*`, a range a range, a comment the name");
+	rule = rule_of(&firewall->input, "no tcp");
+	check(rule && rule->reset && rule->connections_over == 20 && rule->tcp_flag_count == 1u &&
+	    rule->not_tcp_flag_count == 3u, "flags, a connection limit and a TCP reset");
+	rule = rule_of(&firewall->input, "icmp");
+	check(rule && rule->limit && strcmp(rule->limit, "5/5s") == 0,
+	    "1/sec with a burst of 5 is the same rate with the same burst");
+	rule = rule_of(&firewall->input, "libvirt virbr0");
+	check(rule && rule->action == NCFG_FIREWALL_ACCEPT && noted(&import, "LIBVIRT_INP"),
+	    "what libvirt lets in is let in here too, and that is said");
+	check(!replaces(firewall, "iptables:filter/LIBVIRT_INP") &&
+	    !replaces(firewall, "iptables:filter/FORWARD") &&
+	    !replaces(firewall, "iptables:filter/DOCKER-USER"),
+	    "no chain another program keeps is replaced, nor the one it shares");
+	check(firewall->forward.policy == NCFG_FIREWALL_POLICY_ACCEPT &&
+	    firewall->forward.rule_count == 0u && noted(&import, "Docker"),
+	    "forwarding that Docker decides stays with it, and that is said");
+	rule = rule_of(&firewall->output, "eth1");
+	check(rule && rule->user && strcmp(rule->user, "1000") == 0 && rule->jump &&
+	    strcmp(rule->jump, "mine") == 0, "`-o` in OUTPUT is the interface, with its owner");
+	rule = rule_of(&firewall->output, "no eth2");
+	check(rule && rule->reject_with && strcmp(rule->reject_with, "admin-prohibited") == 0,
+	    "an ICMP code netcfgd has no name of its own for is the nearest");
+	chain = own_chain(firewall, "LOGDROP");
+	check(chain && chain->rule_count == 2u && chain->rules[0].log,
+	    "a chain of the operator's own comes along, LOG and all");
+	check(left(&import, "--match-set bad src"), "an ipset nobody here can match is named as left out");
+	check(import.left_count == 2u, "  and nothing else is");
+	ncfg_document_free(document);
+	ncfg_firewall_import_free(&import);
+}
+
+static void one_family_alone(void)
+{
+	static const char v6[] = "*filter\n:INPUT DROP [0:0]\n:FORWARD ACCEPT [0:0]\n"
+	    ":OUTPUT ACCEPT [0:0]\n-A INPUT -i lo -j ACCEPT\nCOMMIT\n";
+	static const char empty[] = "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n"
+	    ":OUTPUT ACCEPT [0:0]\nCOMMIT\n";
+	char                   err[NCFG_ERROR_MAX] = "";
+	ncfg_firewall_import_t import;
+	ncfg_document_t       *document;
+
+	if (ncfg_firewall_import_iptables(NULL, v6, &import, err, sizeof(err))) {
+		document = compiled(import.text);
+		check(document && document->firewall->input.rule_count == 2u &&
+		    strcmp(document->firewall->input.rules[0].from[0], "0.0.0.0/0") == 0 &&
+		    document->firewall->input.rules[0].action == NCFG_FIREWALL_ACCEPT,
+		    "with only IPv6 filtered, IPv4 is let through first, as it was");
+		ncfg_document_free(document);
+		ncfg_firewall_import_free(&import);
+	}
+	check(ncfg_firewall_import_iptables(empty, NULL, &import, err, sizeof(err)) && !import.text,
+	    "a firewall that stops nothing is nothing to take over");
+	ncfg_firewall_import_free(&import);
+	check(!ncfg_firewall_import_iptables("*filter\n-A NOWHERE -j DROP\n", NULL, &import, err,
+	    sizeof(err)) && strstr(err, "NOWHERE"), "a text that is not a save is refused");
+}
+
+/* A save as the observation holds it: lines, without counters. */
+static size_t lines_of(char *text, const char **out, size_t room)
+{
+	char  *rest = NULL;
+	char  *line;
+	size_t count = 0;
+
+	for (line = strtok_r(text, "\n", &rest); line && count < room;
+	    line = strtok_r(NULL, "\n", &rest)) {
+		char *counters = line[0] == ':' ? strstr(line, " [") : NULL;
+
+		if (counters) {
+			*counters = '\0';
+		}
+		out[count++] = line;
+	}
+	return count;
+}
+
+static void the_old_rules_go_and_come_back(void)
+{
+	static const char *const entries[] = { "iptables:filter/INPUT", "iptables:filter/LOGDROP",
+		"iptables:filter/mine" };
+	static const char *const now[] = { "*filter", ":INPUT ACCEPT", ":LIBVIRT_INP -",
+		"-A INPUT -j LIBVIRT_INP" };
+	static const char *const loaded[] = { "*filter", ":INPUT DROP", "-A INPUT -i lo -j ACCEPT" };
+	char        *text = strdup(hard4);
+	const char  *lines[128];
+	const size_t count = text ? lines_of(text, lines, 128u) : 0u;
+	char       **held = NULL;
+	size_t       held_count = 0;
+	ncfg_buf_t   script;
+	ncfg_buf_t   records;
+	ncfg_buf_t   back;
+	ncfg_buf_t   rest;
+
+	ncfg_buf_init(&script, 0);
+	ncfg_buf_init(&records, 0);
+	ncfg_buf_init(&back, 0);
+	ncfg_buf_init(&rest, 0);
+	check(ncfg_replaced_take_out(NCFG_RULES_LEGACY4, lines, count, entries, 3u, &script, &records) &&
+	    strstr(ncfg_buf_text(&script), ":INPUT ACCEPT [0:0]\n-F INPUT\n-A INPUT -j LIBVIRT_INP\n"),
+	    "a base chain is emptied but for the jump to another program's");
+	check(strstr(ncfg_buf_text(&script), "-X LOGDROP") && !strstr(ncfg_buf_text(&script), "-X mine"),
+	    "a chain of one's own goes, unless a rule that stays still goes to it");
+	check(!strstr(ncfg_buf_text(&script), "FORWARD") && !strstr(ncfg_buf_text(&script), "DOCKER"),
+	    "  and nothing that was not named is touched");
+	check(ncfg_replaced_entries(ncfg_buf_text(&records), &held, &held_count) && held_count == 2u,
+	    "what went is on record");
+	while (held_count) {
+		free(held[--held_count]);
+	}
+	free(held);
+	check(ncfg_replaced_put_back(ncfg_buf_text(&records), NCFG_RULES_LEGACY4, now, 4u, NULL, 0u,
+	    &back) && strstr(ncfg_buf_text(&back), ":INPUT DROP [0:0]") &&
+	    strstr(ncfg_buf_text(&back), "-F INPUT\n-A INPUT -j LIBVIRT_INP\n-A INPUT -m conntrack"),
+	    "back, the policy and the rules are as they were, in order");
+	check(strstr(ncfg_buf_text(&back), "-A LOGDROP -j DROP") != NULL, "  with the chain that went");
+	ncfg_buf_free(&back);
+	ncfg_buf_init(&back, 0);
+	check(ncfg_replaced_put_back(ncfg_buf_text(&records), NCFG_RULES_LEGACY4, loaded, 3u, NULL, 0u,
+	    &back) && back.length == 0u, "rules a boot script has loaded again are left as they are");
+	ncfg_buf_free(&back);
+	ncfg_buf_init(&back, 0);
+	check(ncfg_replaced_put_back(ncfg_buf_text(&records), NCFG_RULES_LEGACY4, now, 4u, entries, 3u,
+	    &back) && back.length == 0u, "what is still replaced does not come back");
+	check(ncfg_replaced_keep(ncfg_buf_text(&records), entries, 1u, &rest) &&
+	    strstr(ncfg_buf_text(&rest), "filter INPUT") && !strstr(ncfg_buf_text(&rest), "@ iptables-"
+	    "legacy4 filter LOGDROP"), "  and a record goes when its entry does");
+	ncfg_buf_free(&script);
+	ncfg_buf_init(&script, 0);
+	check(ncfg_replaced_take_out(NCFG_RULES_LEGACY4, now, 4u, entries, 3u, &script, NULL) &&
+	    script.length == 0u, "taken out, there is nothing more to take out");
+	check(ncfg_replaces_valid("iptables:filter/INPUT") && ncfg_replaces_valid("nftables:inet/fw4") &&
+	    !ncfg_replaces_valid("filter/INPUT") && !ncfg_replaces_valid("iptables:filter") &&
+	    !ncfg_replaces_valid("iptables:filter/IN PUT") && !ncfg_replaces_valid("iptables:filter/-X"),
+	    "an entry is a holder, a table and a chain, and nothing iptables reads as more");
+	ncfg_buf_free(&script);
+	ncfg_buf_free(&records);
+	ncfg_buf_free(&back);
+	ncfg_buf_free(&rest);
+	free(text);
+}
+
+int main(void)
+{
+	the_estate_s_firewalls_convert_whole();
+	what_the_hard_shapes_become();
+	one_family_alone();
+	the_old_rules_go_and_come_back();
+	if (failures) {
+		printf("firewall_import_test: %d check(s) FAILED\n", failures);
+		return 1;
+	}
+	printf("firewall_import_test: all passed\n");
+	return 0;
+}
