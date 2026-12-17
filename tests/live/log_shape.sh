@@ -51,6 +51,17 @@ skip() {
 
 [ -x "$build/netcfgd" ] || skip "netcfgd is not built"
 
+# **In a network of its own.** An empty configuration is an instruction, and on
+# a machine netcfgd runs it is to take down what netcfgd put up: this daemon
+# went for the holder's own 10.1.0.5, and only not being root kept it there.
+# A person cannot read init's namespace to compare it, so not being root is
+# answer enough.
+if [ "$(id -u)" != 0 ] ||
+	[ "$(readlink /proc/self/ns/net)" = "$(readlink /proc/1/ns/net 2>/dev/null)" ]; then
+	unshare -rn true 2>/dev/null || skip "no network namespace to run in"
+	exec unshare -rn sh "$0" "$@"
+fi
+
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-log.XXXXXX")
 daemon=
 cleanup() {
@@ -90,7 +101,7 @@ contains() {
 	esac
 }
 
-printf 'global { control { view = "any" } }\n' > "$work/etc/netcfgd.conf"
+printf 'global { control { view = "any"; laptop = "root"; root = "root" } }\n' > "$work/etc/netcfgd.conf"
 
 # One daemon, started, given a moment to say what it says at startup, stopped.
 say() {
