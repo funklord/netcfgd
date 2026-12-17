@@ -37,6 +37,10 @@ sendevent /dev/input/event1 1 158 1; sendevent /dev/input/event1 0 0 0
 sendevent /dev/input/event1 1 158 0; sendevent /dev/input/event1 0 0 0
 PHONE
 "$adb" -s "$serial" push "$work/cold.sh" /data/local/tmp/cold.sh > /dev/null 2>&1
+# The traces Android writes of an app that does not answer are root's.
+"$adb" -s "$serial" root > /dev/null 2>&1
+sleep 3
+"$adb" connect "$serial" > /dev/null 2>&1
 frozen=0 left=0 stayed=0 try=0
 while [ "$try" -lt "$TRIES" ]; do
 	try=$((try + 1))
@@ -50,12 +54,24 @@ while [ "$try" -lt "$TRIES" ]; do
 	sleep 1.5
 	on_phone input keyevent 59
 	sleep 6.5
-	case "$(on_phone dumpsys window | grep -m1 mCurrentFocus)" in
-	*"Not Responding"*) frozen=$((frozen + 1)); said=frozen ;;
+	focus=$(on_phone dumpsys window | grep -m1 mCurrentFocus)
+	case "$focus" in
+	*"Not Responding: $app"*)
+		frozen=$((frozen + 1)); said=frozen
+		# Where its two threads stood: waiting for each other, or only slow.
+		on_phone 'f=$(ls -t /data/anr/anr_* | head -n 1); grep -E "^(Load:|CPU usage)" $f | head -n 2
+			for who in "\"main\"" "\"qtMainLoopThread\""; do grep -m1 -A 45 "^$who" $f |
+			grep -E "^\"|^  (at|native:)" | head -n 18; done' > "$work/frozen.$try" 2>&1 ;;
+	# On a starved phone it is Android's own Messages, and says nothing of ours.
+	*"Not Responding"*)
+		other=$(printf '%s' "$focus" | sed 's/.*Not Responding: \([A-Za-z0-9_.]*\).*/\1/')
+		on_phone am force-stop "$other"
+		said="not seen, for $other" ;;
 	*"$app"*) stayed=$((stayed + 1)); said=stayed ;;
 	*) left=$((left + 1)); said=left ;;
 	esac
 	echo "     try $try, Back $delay s after the start: $said"
+	[ ! -s "$work/frozen.$try" ] || cut -c1-170 "$work/frozen.$try" | sed 's/^/          /'
 done
 on_phone am force-stop "$app"
 # The window as the phone shows it, paired, where PHONE_SHOT names a file.
@@ -73,7 +89,10 @@ if [ -n "${PHONE_HOLD:-}" ]; then
 	sleep "$(( PHONE_HOLD < 3600 ? PHONE_HOLD : 3600 ))"
 fi
 echo
-if [ "$frozen" -eq 0 ]; then
+if [ "$((left + stayed))" -lt "$((TRIES / 2))" ] && [ "$frozen" -eq 0 ]; then
+	echo "FAIL only $((left + stayed)) of $TRIES starts could be seen"
+	exit 1
+elif [ "$frozen" -eq 0 ]; then
 	echo "ok   no start froze on Back ($TRIES tries: $left left, $stayed stayed)"
 else
 	echo "FAIL $frozen of $TRIES starts froze on Back"

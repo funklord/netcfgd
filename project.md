@@ -7263,6 +7263,13 @@ QComboBox`, which work everywhere but there.
   `make hull-phone-reader` writes to the touchscreen itself (`finger.py`), and asks
   that the screen changed, as "the app is alive" passed on the pairing screen too.
 
+- **With qtkit 849f629 (2026-12-17) both phone rigs pass**, on a build of 0.90's window with
+  10.1075 in it. On a machine at load 60 to 80 they had failed without the app being at
+  fault: typed codes lost letters, and Android's own Messages stopped answering, whose box
+  `back.sh` took for a freeze of ours. It looks whose box it is now, and prints where our
+  two threads stand if it is ours. Two starts of 24 counted as frozen before it could tell;
+  none of 52 did in quieter runs.
+
 *Not done:* a phone of one's own; tooltips; swiping from one to the next.
 
 ## 10.1067 A window no taller than the desktop's own {#compact-window}

@@ -13,7 +13,7 @@ here=tests/hull/phone
 [ -x c/netcfgd ] || { echo "$rig: no c/netcfgd (make -C c)"; exit 1; }
 adb=$(command -v adb || echo "$HOME/Android/Sdk/platform-tools/adb")
 [ -x "$adb" ] || { echo "$rig: no adb"; exit 1; }
-if "$HULL" ps 2>/dev/null | grep -qE '^phone .* running'; then
+if "$HULL" ps 2>/dev/null | grep -qE '^netcfgd-phone .* running'; then
 	echo "$rig: a phone from this rig is running already"
 	exit 1
 fi
@@ -33,14 +33,17 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # ---- the phone ----
-timeout -k 30 3600 "$HULL" run -f "$here/hull.conf" > "$work/hull.log" 2>&1 &
+# hull names a machine after its directory, and another tree's was `phone` too.
+mkdir "$work/netcfgd-phone"
+cp "$here/hull.conf" "$work/netcfgd-phone/hull.conf"
+timeout -k 30 3600 "$HULL" run -f "$work/netcfgd-phone/hull.conf" > "$work/hull.log" 2>&1 &
 phone=$!
 address=
 looks=0
 while [ -z "$address" ] && [ "$looks" -lt 120 ]; do
 	sleep 5
 	looks=$((looks + 1))
-	address=$("$HULL" ps 2>/dev/null | awk '$1 == "phone" && /running/ { print $2 }')
+	address=$("$HULL" ps 2>/dev/null | awk '$1 == "netcfgd-phone" && /running/ { print $2 }')
 done
 [ -n "$address" ] || { echo "$rig: the phone did not start"; cat "$work/hull.log"; exit 1; }
 serial=$address:5555
@@ -86,13 +89,14 @@ app_up() {
 	sleep 8
 }
 
-# TEXT into the field in front, thirty characters at a time: `input text` drops
-# the end of a long string.
+# TEXT into the field in front, ten characters at a time: `input text` drops
+# the end of a long string, and on a loaded machine that of one of thirty.
 type_in() {
 	at=0
 	while [ "$at" -lt "${#1}" ]; do
-		on_phone input text "$(printf '%s' "$1" | cut -c$((at + 1))-$((at + 30)))"
-		at=$((at + 30))
+		on_phone input text "$(printf '%s' "$1" | cut -c$((at + 1))-$((at + 10)))"
+		at=$((at + 10))
+		sleep 0.3
 	done
 }
 
@@ -115,10 +119,13 @@ pair_by_code() {
 			exit 1
 		}
 		attempt=$((attempt + 1))
+		# Another app's "isn't responding" lies over the screen, on a starved phone.
+		over=$(on_phone dumpsys window | sed -n 's/.*mCurrentFocus.*Not Responding: \([A-Za-z0-9_.]*\).*/\1/p' | head -n 1)
+		[ -z "$over" ] || [ "$over" = "$app" ] || on_phone am force-stop "$over"
 		on_phone input swipe 540 560 540 560 90
 		sleep 1
 		on_phone input keyevent 123
-		on_phone input keyevent $(printf '67 %.0s' $(seq 1 160))
+		on_phone input keyevent $(printf '67 %.0s' $(seq 1 200))
 		type_in "$code"
 		on_phone input keyevent 111
 		sleep 1

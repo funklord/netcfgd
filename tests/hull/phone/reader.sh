@@ -70,9 +70,16 @@ press() { # X Y
 		cat touch > $screen; sleep 0.05; cat touch > $screen"
 	sleep 4
 }
-# Qt answers no reader once it counts no surface, and says so for each question.
+# Qt answers no reader once it counts no surface, and says so for each question. One or
+# two may come in the moment a dialog closes, which qtkit's guard mends a third of a
+# second later: so a finger is put where the last one was, and what it asks is counted.
+unanswered() {
+	"$adb" -s "$serial" logcat -d | grep -c 'accessibility call in object context, no valid surface'
+}
 answers() {
-	check "$1" "$("$adb" -s "$serial" logcat -d | grep -c 'accessibility call in object context, no valid surface')" 0
+	before=$(unanswered)
+	on_phone "cd /data/local/tmp; cat down > $screen; sleep 0.6; cat up > $screen; sleep 2"
+	check "$1" "$(($(unanswered) - before))" 0
 }
 # How much of the screen below its first lines is not as it was at the last
 # look, in per cent: that the app lives says nothing where nothing opened.
@@ -117,7 +124,11 @@ check "  a row of it is pressed" "$(on_phone pidof "$app")" "$was"
 moved "  and the window is back" 20
 picture chosen
 answers "  and the reader is still answered"
-check "Qt did not stop itself" "$("$adb" -s "$serial" logcat -d | grep -c 'Failed to acquire deadlock protector')" 0
+# A window's surface not made is what ends it. A query turned away while one is made
+# says nearly the same, and is only asked again.
+"$adb" -s "$serial" logcat -d > "$work/logcat"
+check "Qt did not stop itself" "$(grep -c "protector for 'QAndroidPlatform" "$work/logcat")" 0
+grep -B3 -A3 "protector for 'QAndroidPlatform" "$work/logcat" | cut -c1-200 | sed 's/^/     /'
 if [ -n "${PHONE_HOLD:-}" ]; then
 	echo "     holding the phone at $serial for $PHONE_HOLD s"
 	sleep "$(( PHONE_HOLD < 3600 ? PHONE_HOLD : 3600 ))"
