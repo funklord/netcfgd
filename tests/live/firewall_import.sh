@@ -128,8 +128,7 @@ check "  and changed nothing" "$(old_policy) $(ours) $(ls "$work/etc/conf.d")" "
 
 iptables-nft -D INPUT -p tcp -m length --length 0:100 -j ACCEPT
 before=$(saved)
-# The observation keeps a save for at most 30 s.
-until_true '! "$ncfg" firewall import | grep -q length' 450
+until_true '! "$ncfg" firewall import | grep -q length' 50
 "$ncfg" firewall import take --confirm-within 6 > "$work/said" 2>&1 || cat "$work/said"
 until_true '[ "$(old_policy)" = ACCEPT ]' 100
 check "a switch takes iptables' filter out, but fail2ban's" "$(old_policy) $(old_rules)" "ACCEPT 5"
@@ -148,8 +147,15 @@ check "confirmed, it stands" "$(old_policy) $(ls "$work/etc/conf.d")" "ACCEPT fi
 
 # What netfilter-persistent does at a boot, after netcfgd.
 iptables-nft-restore < "$work/rules"
-until_true '[ "$(old_policy)" = ACCEPT ]' 600
+until_true '[ "$(old_policy)" = ACCEPT ]' 20
 check "a boot script that loads them again does not bring them back" "$(old_policy)" "ACCEPT"
+# What Debian's nftables service does at a boot, after netcfgd: the tick would
+# put it back in five seconds, and the kernel's word for it at once.
+nft flush ruleset
+until_true '[ "$(ours)" -gt 8 ]' 15
+check "a ruleset flushed under netcfgd is back at once" "$([ "$(ours)" -gt 8 ] && echo yes)" "yes"
+iptables-nft-restore < "$work/rules"
+until_true '[ "$(old_policy)" = ACCEPT ]' 20
 
 stop_daemon
 "$build/netcfgd" --config-dir "$work/etc" --run-dir "$work/run" --factory-dir "$work/factory" \

@@ -292,6 +292,11 @@ int ncfg_nft_build_gen_request(ncfg_buf_t *out, uint32_t seq, char *err, size_t 
  */
 const char *ncfg_nft_message_text(uint16_t kind);
 
+/* Whether a datagram of nftables' group says that a table, a chain or a rule
+ * came or went -- and not only a set's elements, which change as a firewall
+ * works (10.1059). One that does not parse does. */
+int ncfg_nft_event_is_rules(const void *bytes, size_t length);
+
 /*
  * The generation out of that answer.
  *

@@ -2421,6 +2421,23 @@ static void host_lists_are_read(void)
 	(void)rmdir(dir);
 }
 
+/* What wakes the daemon (10.1059): rules moving, and not a set's elements. */
+static void which_events_are_rules(void)
+{
+	struct nlmsghdr two[2];
+
+	memset(two, 0, sizeof(two));
+	two[0].nlmsg_len = two[1].nlmsg_len = (uint32_t)sizeof(two[0]);
+	two[0].nlmsg_type = (uint16_t)((NFNL_SUBSYS_NFTABLES << 8) | NFT_MSG_NEWSETELEM);
+	two[1].nlmsg_type = (uint16_t)((NFNL_SUBSYS_NFTABLES << 8) | NFT_MSG_NEWGEN);
+	check(!ncfg_nft_event_is_rules(two, sizeof(two)), "an element added to a set is no rule moving");
+	two[1].nlmsg_type = (uint16_t)((NFNL_SUBSYS_NFTABLES << 8) | NFT_MSG_DELTABLE);
+	check(ncfg_nft_event_is_rules(two, sizeof(two)), "a table deleted is, behind another message too");
+	two[0].nlmsg_len = 4000u;
+	check(ncfg_nft_event_is_rules(two, sizeof(two)), "and a datagram that does not parse is looked into");
+	check(!ncfg_nft_event_is_rules(two, 0u), "nothing is nothing");
+}
+
 int main(void)
 {
 	char err[NCFG_ERROR_MAX];
@@ -3226,6 +3243,7 @@ int main(void)
 	forwards_are_written_and_read_back();
 	reflections_and_return_paths_are_read_back();
 
+	which_events_are_rules();
 	if (failures) {
 		printf("nft: %d check(s) failed\n", failures);
 		return 1;

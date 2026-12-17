@@ -713,6 +713,39 @@ int ncfg_nft_build_table_rule_dump(ncfg_buf_t *out, uint32_t seq, char *err, siz
 	return built;
 }
 
+int ncfg_nft_event_is_rules(const void *bytes, size_t length)
+{
+	const uint8_t *at = bytes;
+
+	while (length >= sizeof(struct nlmsghdr)) {
+		struct nlmsghdr header;
+		size_t          step;
+
+		memcpy(&header, at, sizeof(header));
+		if (header.nlmsg_len < sizeof(header) || header.nlmsg_len > length) {
+			return 1;
+		}
+		switch (header.nlmsg_type) {
+		case NFT_MESSAGE(NFT_MSG_NEWTABLE):
+		case NFT_MESSAGE(NFT_MSG_DELTABLE):
+		case NFT_MESSAGE(NFT_MSG_NEWCHAIN):
+		case NFT_MESSAGE(NFT_MSG_DELCHAIN):
+		case NFT_MESSAGE(NFT_MSG_NEWRULE):
+		case NFT_MESSAGE(NFT_MSG_DELRULE):
+			return 1;
+		default:
+			break;
+		}
+		step = NLMSG_ALIGN((size_t)header.nlmsg_len);
+		if (step >= length) {
+			break;
+		}
+		at += step;
+		length -= step;
+	}
+	return 0;
+}
+
 /*
  * The kernel's own name for one of these messages, or NULL.
  *

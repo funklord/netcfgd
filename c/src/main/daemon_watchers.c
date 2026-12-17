@@ -19,6 +19,11 @@
  *   A machine with no wireless driver loaded has no nl80211, and the
  *   subscription is tried again when a radio attaches.
  *
+ *   **nftables' group**, for a firewall somebody else deleted or loaded. The
+ *   tick finds that too, five seconds later: at a boot where Debian's
+ *   `nftables` service starts with `flush ruleset` after netcfgd, five seconds
+ *   of every boot with the network up and no firewall.
+ *
  *   **The configuration directory**, by inotify where the kernel allows it and
  *   by mtime otherwise. `watch.h` says why the fall-back is not defensive
  *   programming: `inotify_init1` fails with `EMFILE` on a busy machine and
@@ -47,15 +52,17 @@
  *   flag can.
  *
  * WHAT A MISSING ONE COSTS, SAID RATHER THAN REFUSED
- *   None of the six is required and each says in the log what is lost by its
+ *   None of them is required and each says in the log what is lost by its
  *   absence, which is `ncfg_reconcile_world_t`'s bargain: a daemon that would
- *   not start because one of six watches was unavailable is a daemon
- *   refusing to watch the five that are.
+ *   not start because one of its watches was unavailable is a daemon
+ *   refusing to watch the others.
  */
 #include "loop_internal.h"
 
 #include "ncfg/genl_socket.h"
 #include "ncfg/log.h"
+#include "ncfg/nft.h"
+#include "ncfg/observe.h"
 #include "ncfg/regdom.h"
 
 #include <dirent.h>
@@ -70,6 +77,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <linux/netfilter/nfnetlink.h>
 #include <linux/nl80211.h>
 
 /* ------------------------------------------------------------------------ *
@@ -298,6 +306,40 @@ static int drain_regulatory(void *context, ncfg_main_harvest_t *harvest, char *e
 			}
 		}
 		if (ncfg_main_woke_for(NCFG_MAIN_SOURCE_REGULATORY, &woke)) {
+			ncfg_reconcile_collapse(&harvest->wake, woke);
+		}
+	}
+	return 1;
+}
+
+/*
+ * nftables' group: a wake where a table, a chain or a rule came or went.
+ *
+ * **Not for an element**, which is what changes while a firewall works: a ban
+ * list that gains an address a second would otherwise have the whole machine
+ * read again each time, for a set nothing here compares.
+ */
+static int drain_nftables(void *context, ncfg_main_harvest_t *harvest, char *err, size_t err_size)
+{
+	ncfg_netlink_t *nftables = context;
+	unsigned        round;
+
+	for (round = 0u; round < (unsigned)NCFG_MAIN_EVENT_BURST; round++) {
+		uint8_t     bytes[8192];
+		size_t      length = 0;
+		int         gap = 0;
+		ncfg_woke_t woke;
+
+		if (!readable(ncfg_netlink_descriptor(nftables))) {
+			break;
+		}
+		if (!ncfg_netlink_next_event(nftables, bytes, sizeof(bytes), &length, &gap, err,
+		    err_size)) {
+			return 0;
+		}
+		if ((gap || ncfg_nft_event_is_rules(bytes, length)) &&
+		    ncfg_main_woke_for(NCFG_MAIN_SOURCE_NFTABLES, &woke)) {
+			ncfg_observe_rules_moved();
 			ncfg_reconcile_collapse(&harvest->wake, woke);
 		}
 	}
@@ -611,6 +653,30 @@ static void open_regulatory(ncfg_main_watchers_t *watchers)
 	    drain_regulatory, watchers, NULL);
 }
 
+/* A kernel without nf_tables has no such group, and nothing to miss. */
+static void open_nftables(ncfg_main_watchers_t *watchers)
+{
+	char message[NCFG_ERROR_MAX] = "";
+
+	if (!ncfg_netlink_open_protocol(&watchers->nftables, NETLINK_NETFILTER, 0u, message,
+	        sizeof(message))) {
+		ncfg_netlink_init(&watchers->nftables);
+		return;
+	}
+	if (!ncfg_netlink_join(&watchers->nftables, (uint32_t)NFNLGRP_NFTABLES, message,
+	        sizeof(message))) {
+		ncfg_log_emitf("firewall", NCFG_LOG_NOTE,
+		    "cannot listen for changes to nftables (%s), so a firewall somebody else deletes is "
+		    "put back on the loop's five-second tick rather than at once", message);
+		ncfg_netlink_close(&watchers->nftables);
+		ncfg_netlink_init(&watchers->nftables);
+		return;
+	}
+	watchers->has_nftables = 1;
+	add(watchers, NCFG_MAIN_SOURCE_NFTABLES, ncfg_netlink_descriptor(&watchers->nftables),
+	    drain_nftables, &watchers->nftables, NULL);
+}
+
 int ncfg_main_watchers_open(ncfg_main_watchers_t *watchers, const ncfg_main_watch_t *what,
     char *err, size_t err_size)
 {
@@ -669,6 +735,7 @@ int ncfg_main_watchers_open(ncfg_main_watchers_t *watchers, const ncfg_main_watc
 		}
 		watchers->kernel = 1;
 		open_regulatory(watchers);
+		open_nftables(watchers);
 	}
 
 	if (what->config_dir) {
@@ -825,6 +892,9 @@ void ncfg_main_watchers_close(ncfg_main_watchers_t *watchers)
 	}
 	if (watchers->has_netlink) {
 		ncfg_netlink_close(&watchers->netlink);
+	}
+	if (watchers->has_nftables) {
+		ncfg_netlink_close(&watchers->nftables);
 	}
 	if (watchers->has_regulatory) {
 		ncfg_netlink_close(&watchers->regulatory);

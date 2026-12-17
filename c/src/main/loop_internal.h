@@ -143,11 +143,11 @@
 /* How many radios are watched at once. A machine has one, or two. */
 #define NCFG_MAIN_RADIOS_MAX 8
 
-/* Eight fixed sources -- netlink, nl80211's regulatory group, the
+/* Nine fixed sources -- netlink, nftables' group, nl80211's regulatory group, the
  * configuration, `/dev/rfkill`, the supplicant directory, the window timer,
  * the pipe a waiting request is announced on and the pipe a signal writes to
  * -- and a descriptor per radio. */
-#define NCFG_MAIN_SOURCES_MAX (8u + (size_t)NCFG_MAIN_RADIOS_MAX)
+#define NCFG_MAIN_SOURCES_MAX (9u + (size_t)NCFG_MAIN_RADIOS_MAX)
 
 /*
  * How many requests may be waiting for the loop at once.
@@ -188,6 +188,12 @@ typedef enum {
 	 * kernel's -- the domain moved, so look again.
 	 */
 	NCFG_MAIN_SOURCE_REGULATORY,
+	/*
+	 * nftables' own group: a table, a chain or a rule came or went (10.1059).
+	 * Its wake is the kernel's. What it is for is the firewall somebody else
+	 * just deleted or loaded, which the tick finds up to five seconds later.
+	 */
+	NCFG_MAIN_SOURCE_NFTABLES,
 	/* The supplicant's control directory: a radio appearing or leaving. */
 	NCFG_MAIN_SOURCE_RADIO_DIR,
 	/* One attached radio's control socket. */
@@ -858,6 +864,8 @@ typedef struct {
 	 * nl80211 until one is. */
 	ncfg_netlink_t      regulatory;
 	int                 has_regulatory;
+	ncfg_netlink_t      nftables;
+	int                 has_nftables;
 	int                 kernel;
 	uint16_t            nl80211;
 	ncfg_watch_t        watch;

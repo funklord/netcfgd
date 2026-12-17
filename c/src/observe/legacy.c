@@ -58,6 +58,14 @@ static void forget(void)
 	}
 }
 
+void ncfg_observe_rules_moved(void)
+{
+	/* What was read stays until it is read again: a failure to is told from
+	 * an empty firewall by it. */
+	kept[NCFG_RULES_NFT4].at = 0;
+	kept[NCFG_RULES_NFT6].at = 0;
+}
+
 void ncfg_observe_legacy_programs(const char *ipv4, const char *ipv6)
 {
 	ncfg_rules_programs(NCFG_RULES_LEGACY4, ipv4, NULL);

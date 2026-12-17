@@ -891,6 +891,10 @@ int ncfg_observe_netfilter_from(const ncfg_observe_kernel_t *kernel, ncfg_observ
 int ncfg_observe_legacy_firewall(ncfg_observed_t *observed, const ncfg_observe_roots_t *roots,
     char *err, size_t err_size);
 
+/* nftables' rules have moved, so what iptables keeps there is read afresh by
+ * the next observation rather than within half a minute (10.1059). */
+void ncfg_observe_rules_moved(void);
+
 /* What `firewall { replaces }` has taken out and kept, from the state
  * directory of `run_dir` (10.1057). Before the one above, which reads afresh
  * where this has changed. */

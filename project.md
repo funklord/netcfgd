@@ -7072,6 +7072,27 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1059 A firewall deleted under netcfgd is back at once {#nftables-watched}
+
+Status:  settled 2026-12-17
+Decides: nftables-watched
+
+Debian's `nftables` service begins with `flush ruleset`, and starts after netcfgd, as
+its script wants `$network`; the ml350 has it enabled. netcfgd put its table back on
+the next five-second tick (0318), which is five seconds of every such boot with the
+network up and no firewall. 0318 turned listening to nftables down until five seconds
+was ever measured to matter; a firewall that is meant to be there before anything is
+reachable (10.1055) is where it does.
+
+The daemon joins `NFNLGRP_NFTABLES` and looks again when a table, a chain or a rule
+comes or goes -- not a set's element, which a ban list changes all day. The same wake
+has what iptables keeps in nftables read afresh, so the rules a boot script loads
+again are out (10.1057) at once rather than within half a minute. x_tables says
+nothing to anybody, and keeps the half minute.
+
+Tests: firewall_import.sh, a ruleset flushed and old rules loaded, each back within
+two seconds; `nft_test`.
+
 ## 10.1058 A rule may send a packet back out of a chain, by `return` {#firewall-return}
 
 Status:  settled 2026-12-17
@@ -7126,7 +7147,8 @@ back, before it, so that neither is ever the moment with no firewall.
 
 **netcfgd does not stop what loads the old rules at boot**, since the next package may
 have another. They are loaded after netcfgd and taken out again by the next pass,
-whatever the drift policy, as the document names them: up to half a minute in which
+whatever the drift policy, as the document names them: at once for an iptables that
+keeps its rules in nftables, within half a minute for x_tables (10.1059). Until then
 both are in force, which is the stricter of the two.
 
 `config_put` takes `confirm`, seconds: refused before anything is written where there
