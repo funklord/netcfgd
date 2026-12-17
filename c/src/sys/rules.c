@@ -18,6 +18,7 @@
 
 #define DEADLINE_MS 5000
 #define SAVE_MAX    (1024u * 1024u)
+#define RULESET_MAX (8u * 1024u * 1024u)
 
 static const char *const names[NCFG_RULES_HOLDERS][2] = {
 	{ "iptables-legacy-save", "iptables-legacy-restore" },
@@ -192,6 +193,15 @@ int ncfg_rules_table_read(const char *family, const char *table, char **listing,
 	}
 	ncfg_error_set(err, err_size, "%s", why);
 	return 0;
+}
+
+int ncfg_rules_ruleset(int json, char **out, char *err, size_t err_size)
+{
+	char        path[64];
+	const char *argv[5] = { NULL, json ? "-j" : "-a", "list", "ruleset", NULL };
+
+	argv[0] = program(NCFG_RULES_NFTABLES, 0, path, sizeof(path));
+	return ncfg_program_run(argv, NULL, RULESET_MAX, DEADLINE_MS, out, err, err_size);
 }
 
 int ncfg_rules_table_delete(const char *family, const char *table, char *err, size_t err_size)

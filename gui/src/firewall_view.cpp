@@ -220,9 +220,9 @@ ncfg_firewall_view::ncfg_firewall_view(ncfg_connection *connection, QWidget *par
 	auto *elsewhere_row = new QHBoxLayout();
 	elsewhere_row->addWidget(new QLabel(QStringLiteral(
 	    "Also filtering this machine -- not netcfgd's, and left as they are:"), this), 1);
-	import_button = new QPushButton(tr("take iptables over..."), this);
+	import_button = new QPushButton(tr("take it over..."), this);
 	import_button->setObjectName(QStringLiteral("firewall_import"));
-	import_button->setToolTip(tr("Show the iptables rules as netcfgd's firewall, and switch to it "
+	import_button->setToolTip(tr("Show these rules as netcfgd's firewall, and switch to it "
 	    "if you want to"));
 	import_button->setVisible(false);
 	connect(import_button, &QPushButton::clicked, this, &ncfg_firewall_view::import_elsewhere);
@@ -465,12 +465,8 @@ void ncfg_firewall_view::show_elsewhere()
 		elsewhere->setPlainText(QStringLiteral("could not be read: %1").arg(error));
 		return;
 	}
-	bool iptables = !found.legacy4.isEmpty() || !found.legacy6.isEmpty();
-	for (const QString &chain : found.neighbours) {
-		iptables = iptables || chain.startsWith(QLatin1String("ip filter/")) ||
-		    chain.startsWith(QLatin1String("ip6 filter/"));
-	}
-	import_button->setVisible(iptables && !settings.present);
+	import_button->setVisible(!settings.present && (!found.legacy4.isEmpty() ||
+	    !found.legacy6.isEmpty() || !found.neighbours.isEmpty()));
 	if (!found.neighbours.isEmpty()) {
 		text << QStringLiteral("nftables, other programs' chains at the same hooks:");
 		for (const QString &chain : found.neighbours) {

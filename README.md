@@ -326,10 +326,10 @@ nftables comment, `ncfg status` lists what is installed, and a rule somebody
 added inside netcfgd's table by hand is named there and replaced. Another
 table filtering at the same hooks is named in the plan and left alone.
 
-A firewall the machine already has in iptables can become this one: `ncfg firewall
+A firewall the machine already has in iptables or nftables can become this one: `ncfg firewall
 import` shows it converted, with any rule that has no equal here, and `ncfg firewall
 import take` switches to it, undone unless you confirm. `replaces = [...]` in the
-block names the iptables chains it took the place of; delete the file and they are
+block names the chains or tables it took the place of; delete the file and they are
 back. Docker's, libvirt's and fail2ban's chains stay theirs.
 
 ### Port forwards

@@ -313,6 +313,48 @@ static void one_family_alone(void)
 	    sizeof(err)) && strstr(err, "NOWHERE"), "a text that is not a save is refused");
 }
 
+/* Which of nft's tables is taken, and what is said of the others. A whole
+ * ruleset of a real nft is tests/live/firewall_import.sh's. */
+#define NFT(text) "{\"nftables\":[{\"metainfo\":{\"json_schema_version\":1}}," text "]}"
+#define TABLE(family, name) "{\"table\":{\"family\":\"" family "\",\"name\":\"" name "\",\"handle\":1}}"
+#define BASE(family, table, type, hook) "{\"chain\":{\"family\":\"" family "\",\"table\":\"" table \
+	"\",\"name\":\"" hook "\",\"handle\":1,\"type\":\"" type "\",\"hook\":\"" hook \
+	"\",\"prio\":0,\"policy\":\"drop\"}}"
+
+static void which_nftables_table_is_taken(void)
+{
+	char                   err[NCFG_ERROR_MAX] = "";
+	ncfg_firewall_import_t import;
+	ncfg_document_t       *document;
+
+	check(ncfg_firewall_import_nftables(NFT(TABLE("inet", "fw") "," BASE("inet", "fw", "filter",
+	    "input") "," BASE("inet", "fw", "nat", "postrouting")), "", 0, &import, err, sizeof(err)) &&
+	    !import.text && noted(&import, "`postrouting` does something other than filter"),
+	    "a table that also translates is not taken, since it would go whole");
+	ncfg_firewall_import_free(&import);
+	check(ncfg_firewall_import_nftables(NFT(TABLE("inet", "docker-bridges") "," BASE("inet",
+	    "docker-bridges", "filter", "forward")), "", 0, &import, err, sizeof(err)) && !import.text &&
+	    noted(&import, "Docker"), "nor one that is a program's");
+	ncfg_firewall_import_free(&import);
+	check(ncfg_firewall_import_nftables(NFT(TABLE("ip", "filter") "," BASE("ip", "filter", "filter",
+	    "input")), "", 1, &import, err, sizeof(err)) && !import.text, "nor iptables' own");
+	ncfg_firewall_import_free(&import);
+	if (ncfg_firewall_import_nftables(NFT(TABLE("ip", "filter") "," BASE("ip", "filter", "filter",
+	    "input") "," TABLE("ip6", "filter") "," BASE("ip6", "filter", "filter", "input") ","
+	    TABLE("inet", "more") "," BASE("inet", "more", "filter", "input")), "", 0, &import, err,
+	    sizeof(err))) {
+		document = compiled(import.text);
+		check(document && document->firewall->input.policy == NCFG_FIREWALL_POLICY_DROP &&
+		    replaces(document->firewall, "nftables:ip/filter") &&
+		    replaces(document->firewall, "nftables:ip6/filter"), "a table a family is one firewall");
+		check(noted(&import, "`inet more` filters here as well"), "  and a third is said to stay");
+		ncfg_document_free(document);
+		ncfg_firewall_import_free(&import);
+	}
+	check(!ncfg_firewall_import_nftables("not json", "", 0, &import, err, sizeof(err)),
+	    "what is no ruleset is refused");
+}
+
 /* A save as the observation holds it: lines, without counters. */
 static size_t lines_of(char *text, const char **out, size_t room)
 {
@@ -402,6 +444,7 @@ int main(void)
 	the_estate_s_firewalls_convert_whole();
 	what_the_hard_shapes_become();
 	one_family_alone();
+	which_nftables_table_is_taken();
 	the_old_rules_go_and_come_back();
 	if (failures) {
 		printf("firewall_import_test: %d check(s) FAILED\n", failures);

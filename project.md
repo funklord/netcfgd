@@ -7107,7 +7107,7 @@ back is no different from a rule that matches nothing.
 
 Tests: firewall.sh, dialled from an exempt address and from another.
 
-## 10.1057 The firewall a machine has in iptables becomes netcfgd's {#firewall-import}
+## 10.1057 The firewall a machine has in iptables or nftables becomes netcfgd's {#firewall-import}
 
 Status:  settled 2026-12-17
 Decides: firewall-import
@@ -7155,8 +7155,15 @@ both are in force, which is the stricter of the two.
 is nothing to go back to. The window that a drop-in's own pass opened was the
 document's `confirm` or none.
 
-*Not done:* a table of nft's own (`nftables:inet/filter` can be replaced and put back,
-but is not converted).
+**One written for nftables converts too** (`host/firewall_import_nft.c`), from `nft -j`,
+a rule left out quoted from `nft -a`. A table goes whole, so one that also translates
+or marks is not taken, and says which chain is in the way; nor one of two chains at a
+hook, where a packet passes both. What is many-valued there and takes one value here --
+two interfaces, two protocols, a verdict map -- is a rule for each. A set is written
+out, unless it fills as the firewall runs: that is a `slot`'s work, and a copy of who
+is banned today would not be it.
+
+*Not done:* mixed tables; a set past 200 members, which wants a `host_list` file.
 
 **The window's firewall tab offers it** where iptables filters and netcfgd does not:
 the rules as they would be, what would be lost, *Switch*, then two minutes to press

@@ -14,9 +14,10 @@
  *   drop-in; a mistake here is a refusal with a line number and never a
  *   firewall nobody wrote.
  */
-#include "ncfg/firewall_import.h"
+#include "import_internal.h"
 
 #include "ncfg/base.h"
+#include "ncfg/rules.h"
 
 #include <ctype.h>
 #include <fnmatch.h>
@@ -27,7 +28,6 @@
 #include <strings.h>
 
 #define WORDS_MAX 128
-#define NAME_MAX_  48
 /* Past this many comparisons the families are written one after the other
  * rather than laid over each other. */
 #define OVERLAY_MAX 4000000u
@@ -82,68 +82,6 @@ const char *ncfg_firewall_keeper(const char *chain)
 	return keeper ? keeper->who : NULL;
 }
 
-/* ------------------------------------------------------------------------ *
- * What is read
- * ------------------------------------------------------------------------ */
-
-enum { TARGET_NONE, TARGET_VERDICT, TARGET_JUMP, TARGET_LOG, TARGET_SET, TARGET_NAT, TARGET_RETURN,
-	TARGET_CLAMP };
-enum { RECENT_NONE, RECENT_SET, RECENT_TEST };
-
-typedef struct {
-	char       *line;
-	char       *why;     /* not converted, and why */
-	int         target;
-	const char *verb;    /* a string constant */
-	char        jump[64];
-	char        name[NAME_MAX_ + 1];
-	char        hint[NAME_MAX_ + 1];
-	ncfg_buf_t  keys;    /* `key = value` lines */
-	int         addressed; /* names an address, and so a family */
-	int         icmp;      /* or an ICMP, likewise */
-	int         matches;   /* anything at all */
-	int         gone;      /* folded into another */
-	int         family;    /* 4, 6, or 0 for both */
-	/* For nat and the clamp. */
-	char        in[32];
-	char        out[32];
-	char        source[64];
-	char        destination[64];
-	char        protocol[16];
-	char        port[32];
-	char        translate[80];
-	int         redirect;
-	int         recent;
-	char        recent_name[64];
-	long        seconds;
-	long        hits;
-} rule_t;
-
-typedef struct {
-	char    table[16];
-	char    name[64];
-	int     policy; /* 0 accept, 1 drop, -1 a chain of the operator's own */
-	rule_t *rules;
-	size_t  count;
-	size_t  room;
-	int     reach;  /* the base filter chains that get here, as bits */
-} chain_t;
-
-typedef struct {
-	int      family;
-	chain_t *chains;
-	size_t   count;
-	size_t   room;
-} save_t;
-
-typedef struct {
-	save_t                  four;
-	save_t                  six;
-	ncfg_firewall_import_t *out;
-	ncfg_buf_t              replaces; /* `"iptables:TABLE/CHAIN"`, one a line */
-	int                     oom;
-} import_t;
-
 static void rule_clear(rule_t *rule)
 {
 	free(rule->line);
@@ -180,7 +118,7 @@ static chain_t *chain_in(save_t *save, const char *table, const char *name)
 	return NULL;
 }
 
-static chain_t *chain_add(save_t *save, const char *table, const char *name, int policy)
+chain_t *ncfg_import_chain_add(save_t *save, const char *table, const char *name, int policy)
 {
 	chain_t *chain = chain_in(save, table, name);
 
@@ -206,7 +144,7 @@ static chain_t *chain_add(save_t *save, const char *table, const char *name, int
 	return chain;
 }
 
-static rule_t *rule_add(chain_t *chain)
+rule_t *ncfg_import_rule_add(chain_t *chain)
 {
 	if (chain->count == chain->room) {
 		const size_t room = chain->room ? chain->room * 2u : 16u;
@@ -267,12 +205,10 @@ static int split(char *text, char **words)
 	return count;
 }
 
-static void why(rule_t *rule, const char *format, ...)
-    __attribute__((format(printf, 2, 3)));
 
 /* The first reason stands: it is the match that could not be said, and what
  * follows from it is not news. */
-static void why(rule_t *rule, const char *format, ...)
+void ncfg_import_why(rule_t *rule, const char *format, ...)
 {
 	char    text[256];
 	va_list args;
@@ -288,7 +224,7 @@ static void why(rule_t *rule, const char *format, ...)
 
 /* Text for inside the language's quotes: what could end them, or is not
  * plain, becomes a dash. */
-static void plain(const char *text, char *out, size_t out_size)
+void ncfg_import_plain(const char *text, char *out, size_t out_size)
 {
 	size_t at = 0;
 
@@ -308,13 +244,12 @@ static void key(rule_t *rule, const char *name, const char *value)
 {
 	char text[512];
 
-	plain(value, text, sizeof(text));
+	ncfg_import_plain(value, text, sizeof(text));
 	ncfg_buf_addf(&rule->keys, "%s = \"%s\"\n", name, text);
 	rule->matches = 1;
 }
 
-static void hint(rule_t *rule, const char *format, ...) __attribute__((format(printf, 2, 3)));
-static void hint(rule_t *rule, const char *format, ...)
+void ncfg_import_hint(rule_t *rule, const char *format, ...)
 {
 	va_list args;
 
@@ -364,6 +299,18 @@ static int port_word(const char *text, char *out, size_t out_size)
 	return 1;
 }
 
+void ncfg_import_port_hint(rule_t *rule, const char *word)
+{
+	size_t at;
+
+	for (at = 0; at < sizeof(services) / sizeof(services[0]); at++) {
+		if (services[at].port == strtol(word, NULL, 10) && !strchr(word, '-')) {
+			ncfg_import_hint(rule, "%s", services[at].word);
+		}
+	}
+	ncfg_import_hint(rule, "%s %s", rule->protocol[0] ? rule->protocol : "port", word);
+}
+
 static void ports(rule_t *rule, const char *name, char *list, int names_it)
 {
 	ncfg_buf_t value;
@@ -379,20 +326,13 @@ static void ports(rule_t *rule, const char *name, char *list, int names_it)
 			*comma = '\0';
 		}
 		if (!port_word(one, word, sizeof(word))) {
-			why(rule, "`%s` is not a port netcfgd reads", one);
+			ncfg_import_why(rule, "`%s` is not a port netcfgd reads", one);
 			break;
 		}
 		ncfg_buf_addf(&value, !strchr(word, '-') ? "%s%s" : "%s\"%s\"",
 		    value.length ? ", " : "", word);
-		if (names_it && !rule->hint[0]) {
-			size_t at;
-
-			for (at = 0; at < sizeof(services) / sizeof(services[0]); at++) {
-				if (services[at].port == strtol(word, NULL, 10) && !strchr(word, '-')) {
-					hint(rule, "%s", services[at].word);
-				}
-			}
-			hint(rule, "%s %s", rule->protocol[0] ? rule->protocol : "port", word);
+		if (names_it) {
+			ncfg_import_port_hint(rule, word);
 		}
 		if (names_it && !many) {
 			(void)snprintf(rule->port, sizeof(rule->port), "%s", word);
@@ -415,7 +355,7 @@ static void per(long count, long seconds, char *out, size_t out_size)
 
 /* `N/unit` with a burst, as "COUNT/DURATION", the count also the burst, which
  * is how `limit` and `over` are written. */
-static int rate(const char *text, long burst, char *out, size_t out_size)
+int ncfg_import_rate(const char *text, long burst, char *out, size_t out_size)
 {
 	char *slash;
 	long  count = strtol(text, &slash, 10);
@@ -470,7 +410,7 @@ static void device(rule_t *rule, const char *name, int not, const char *value)
 {
 	char text[32];
 
-	plain(value, text, sizeof(text));
+	ncfg_import_plain(value, text, sizeof(text));
 	if (text[0] && text[strlen(text) - 1u] == '+') {
 		if (strlen(text) == 1u) {
 			return; /* any interface */
@@ -484,7 +424,7 @@ static void device(rule_t *rule, const char *name, int not, const char *value)
 	}
 	rule->matches = 1;
 	if (!not) {
-		hint(rule, "%s", strcmp(text, "lo") == 0 ? "loopback" : text);
+		ncfg_import_hint(rule, "%s", strcmp(text, "lo") == 0 ? "loopback" : text);
 	}
 }
 
@@ -506,7 +446,7 @@ static void states(rule_t *rule, int not, char *list)
 		for (at = 0; at < 4u && strcmp(one, all[at]) != 0; at++) {
 		}
 		if (at == 4u) {
-			why(rule, "netcfgd has no word for the connection state `%s`", one);
+			ncfg_import_why(rule, "netcfgd has no word for the connection state `%s`", one);
 			return;
 		}
 		has[at] = 1;
@@ -528,9 +468,9 @@ static void states(rule_t *rule, int not, char *list)
 	ncfg_buf_free(&value);
 	rule->matches = 1;
 	if (has[1] && !not) {
-		hint(rule, "established");
+		ncfg_import_hint(rule, "established");
 	} else if (has[3] && !not) {
-		hint(rule, "invalid");
+		ncfg_import_hint(rule, "invalid");
 	}
 }
 
@@ -606,7 +546,7 @@ static void reject_with(rule_t *rule, const char *with)
 	} else if (strstr(with, "net-unreach") || strstr(with, "no-route")) {
 		ncfg_buf_addf(&rule->keys, "reject_with = \"no-route\"\n");
 	} else {
-		why(rule, "netcfgd cannot reject with `%s`", with);
+		ncfg_import_why(rule, "netcfgd cannot reject with `%s`", with);
 	}
 }
 
@@ -635,7 +575,7 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 		}
 		if (strcmp(word, "--tcp-flags") == 0 && at + 2 < count) {
 			if (inverted) {
-				why(rule, "netcfgd cannot say `! --tcp-flags`");
+				ncfg_import_why(rule, "netcfgd cannot say `! --tcp-flags`");
 			} else {
 				tcp_flags(rule, words[at + 1], words[at + 2]);
 			}
@@ -645,7 +585,7 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 		if (is_bare_option(word)) {
 			value = NULL;
 		} else if (!value) {
-			why(rule, "it ends at `%s`", word);
+			ncfg_import_why(rule, "it ends at `%s`", word);
 			break;
 		} else {
 			at++;
@@ -665,7 +605,7 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 				ncfg_buf_addf(&rule->keys, inverted ? "not_protocol = [%s]\n" : "protocol = %s\n",
 				    rule->protocol);
 			} else if (ncfg_firewall_protocol_from_word(rule->protocol) < 0) {
-				why(rule, "netcfgd has no protocol called `%s`", rule->protocol);
+				ncfg_import_why(rule, "netcfgd has no protocol called `%s`", rule->protocol);
 			} else {
 				ncfg_buf_addf(&rule->keys,
 				    inverted ? "not_protocol = [\"%s\"]\n" : "protocol = \"%s\"\n",
@@ -687,18 +627,18 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 		} else if (strcmp(word, "--state") == 0 || strcmp(word, "--ctstate") == 0) {
 			states(rule, inverted, value);
 		} else if (strcmp(word, "--comment") == 0) {
-			plain(value, rule->name, sizeof(rule->name));
+			ncfg_import_plain(value, rule->name, sizeof(rule->name));
 		} else if (strcmp(word, "--icmp-type") == 0 || strcmp(word, "--icmpv6-type") == 0) {
 			if (strchr(value, '/')) {
-				why(rule, "netcfgd matches an ICMP type and not its code, `%s`", value);
+				ncfg_import_why(rule, "netcfgd matches an ICMP type and not its code, `%s`", value);
 			} else if (strcmp(value, "any") != 0 && strcmp(value, "255") != 0) {
 				ncfg_buf_addf(&rule->keys, isdigit((unsigned char)value[0]) ? "%sicmp_type = [%s]\n"
 				    : "%sicmp_type = [\"%s\"]\n", inverted ? "not_" : "", value);
 				if (strcmp(value, family == 4 ? "8" : "128") == 0) {
-					hint(rule, "ping");
+					ncfg_import_hint(rule, "ping");
 				}
 			}
-			hint(rule, "%s", rule->protocol);
+			ncfg_import_hint(rule, "%s", rule->protocol);
 		} else if (strcmp(word, "--limit") == 0) {
 			(void)snprintf(limit, sizeof(limit), "%s", value);
 		} else if (strcmp(word, "--limit-burst") == 0 ||
@@ -714,11 +654,13 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 		           strcmp(word, "--hashlimit-htable-max") == 0 ||
 		           strcmp(word, "--hashlimit-htable-size") == 0) {
 			; /* its bookkeeping, and netcfgd's meter has its own */
+		} else if (strcmp(word, "--src-range") == 0 || strcmp(word, "--dst-range") == 0) {
+			address(rule, word[2] == 's' ? "from" : "to", inverted, value, family);
 		} else if (strcmp(word, "--mac-source") == 0) {
 			char   text[32];
 			size_t c;
 
-			plain(value, text, sizeof(text));
+			ncfg_import_plain(value, text, sizeof(text));
 			for (c = 0; text[c]; c++) {
 				text[c] = (char)tolower((unsigned char)text[c]);
 			}
@@ -728,7 +670,7 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 			const char *name = word[2] == 'u' ? "user" : "group";
 
 			if (strchr(value, '-') && isdigit((unsigned char)value[0])) {
-				why(rule, "netcfgd matches one %s and not a range of them", name);
+				ncfg_import_why(rule, "netcfgd matches one %s and not a range of them", name);
 			} else if (inverted) {
 				ncfg_buf_addf(&rule->keys, "not_%s = [\"%s\"]\n", name, value);
 			} else {
@@ -741,7 +683,7 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 			if (ncfg_firewall_mark_normal(value, normal, sizeof(normal))) {
 				key(rule, strcmp(module, "connmark") == 0 ? "ct_mark" : "mark", normal);
 			} else {
-				why(rule, "netcfgd does not read the mark `%s`", value);
+				ncfg_import_why(rule, "netcfgd does not read the mark `%s`", value);
 			}
 		} else if (strcmp(word, "--dscp") == 0 && !inverted) {
 			ncfg_buf_addf(&rule->keys, "dscp = %ld\n", strtol(value, NULL, 0));
@@ -750,7 +692,7 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 			connections = strtol(value, NULL, 10);
 		} else if (strcmp(word, "--connlimit-mask") == 0) {
 			if (strtol(value, NULL, 10) != (family == 4 ? 32 : 128)) {
-				why(rule, "netcfgd counts connections per address and not per network");
+				ncfg_import_why(rule, "netcfgd counts connections per address and not per network");
 			}
 		} else if (strcmp(word, "--connlimit-saddr") == 0 || strcmp(word, "--rsource") == 0) {
 			;
@@ -759,7 +701,7 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 		} else if (strcmp(word, "--update") == 0 || strcmp(word, "--rcheck") == 0) {
 			rule->recent = RECENT_TEST;
 			if (inverted) {
-				why(rule, "netcfgd cannot say `! %s`", word);
+				ncfg_import_why(rule, "netcfgd cannot say `! %s`", word);
 			}
 		} else if (strcmp(word, "--seconds") == 0) {
 			rule->seconds = strtol(value, NULL, 10);
@@ -770,12 +712,12 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 		} else if (strcmp(word, "--mask") == 0 && strcmp(module, "recent") == 0) {
 			if (strcmp(value, "255.255.255.255") != 0 &&
 			    strcmp(value, "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff") != 0) {
-				why(rule, "netcfgd counts per address and not per network");
+				ncfg_import_why(rule, "netcfgd counts per address and not per network");
 			}
 		} else if (strcmp(word, "--invert") == 0 && strcmp(module, "rpfilter") == 0) {
 			ncfg_buf_addf(&rule->keys, "spoofed = true\n");
 			rule->matches = 1;
-			hint(rule, "spoofed");
+			ncfg_import_hint(rule, "spoofed");
 		} else if (strcmp(word, "-j") == 0 || strcmp(word, "-g") == 0) {
 			if (strcmp(value, "ACCEPT") == 0) {
 				rule->target = TARGET_VERDICT;
@@ -819,7 +761,7 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 		} else if (strcmp(word, "--log-prefix") == 0) {
 			char text[NAME_MAX_ + 1];
 
-			plain(value, text, sizeof(text));
+			ncfg_import_plain(value, text, sizeof(text));
 			if (!rule->name[0]) {
 				while (text[0] && strchr(" :[]", text[strlen(text) - 1u])) {
 					text[strlen(text) - 1u] = '\0';
@@ -846,7 +788,7 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 				ncfg_buf_addf(&rule->keys, "%s = \"%s\"\n",
 				    module[0] == 'M' ? "set_mark" : "set_ct_mark", normal);
 			} else {
-				why(rule, "netcfgd cannot set the mark `%s`", value);
+				ncfg_import_why(rule, "netcfgd cannot set the mark `%s`", value);
 			}
 		} else if (strcmp(word, "--save-mark") == 0 || strcmp(word, "--restore-mark") == 0) {
 			ncfg_buf_addf(&rule->keys, "%s = true\n", word[2] == 's' ? "save_mark" : "restore_mark");
@@ -858,26 +800,26 @@ static void read_rule(rule_t *rule, const char *table, const char *chain, int fa
 		} else if (strcmp(word, "--notrack") == 0) {
 			ncfg_buf_addf(&rule->keys, "notrack = true\n");
 		} else {
-			why(rule, "netcfgd has no word for `%s%s%s%s`", inverted ? "! " : "", word,
+			ncfg_import_why(rule, "netcfgd has no word for `%s%s%s%s`", inverted ? "! " : "", word,
 			    value ? " " : "", value ? value : "");
 		}
 	}
 	if (limit[0]) {
 		char text[64];
 
-		if (rate(limit, burst, text, sizeof(text))) {
+		if (ncfg_import_rate(limit, burst, text, sizeof(text))) {
 			key(rule, "limit", text);
 		} else {
-			why(rule, "netcfgd does not read the rate `%s`", limit);
+			ncfg_import_why(rule, "netcfgd does not read the rate `%s`", limit);
 		}
 	}
 	if (above[0]) {
 		char text[64];
 
-		if (rate(above, burst, text, sizeof(text))) {
+		if (ncfg_import_rate(above, burst, text, sizeof(text))) {
 			key(rule, "over", text);
 		} else {
-			why(rule, "netcfgd does not read the rate `%s`", above);
+			ncfg_import_why(rule, "netcfgd does not read the rate `%s`", above);
 		}
 	}
 	if (connections > 0) {
@@ -919,7 +861,7 @@ static int read_save(const char *text, int family, save_t *save, char *err, size
 			char policy[16] = "";
 
 			if (sscanf(line + 1, "%63s %15s", name, policy) < 2 ||
-			    !chain_add(save, table, name, policy[0] == '-' ? -1
+			    !ncfg_import_chain_add(save, table, name, policy[0] == '-' ? -1
 			        : strcmp(policy, "DROP") == 0)) {
 				ncfg_error_set(err, err_size, "the chain line `%.80s` was not read", line);
 				free(copy);
@@ -932,7 +874,7 @@ static int read_save(const char *text, int family, save_t *save, char *err, size
 
 			count = split(line, words);
 			chain = kept && count >= 2 ? chain_in(save, table, words[1]) : NULL;
-			if (!chain || !(rule = rule_add(chain))) {
+			if (!chain || !(rule = ncfg_import_rule_add(chain))) {
 				ncfg_error_set(err, err_size, "the rule `%.80s` was not read%s", kept ? kept : "",
 				    count < 0 ? ": it has too many words" : "");
 				free(kept);
@@ -953,8 +895,7 @@ static int read_save(const char *text, int family, save_t *save, char *err, size
  * What is said about it
  * ------------------------------------------------------------------------ */
 
-static void note(import_t *import, const char *format, ...) __attribute__((format(printf, 2, 3)));
-static void note(import_t *import, const char *format, ...)
+void ncfg_import_note(import_t *import, const char *format, ...)
 {
 	ncfg_firewall_import_t *out = import->out;
 	char                    text[512];
@@ -1044,13 +985,13 @@ static void fold_recent(chain_t *chain)
 			}
 		}
 		if (test->recent != RECENT_NONE) {
-			why(test, "netcfgd has no list of recent addresses, only a count per address over "
+			ncfg_import_why(test, "netcfgd has no list of recent addresses, only a count per address over "
 			    "a time");
 		}
 	}
 	for (at = 0; at < chain->count; at++) {
 		if (chain->rules[at].recent != RECENT_NONE) {
-			why(&chain->rules[at], "it records addresses for a rule that could not be converted");
+			ncfg_import_why(&chain->rules[at], "it records addresses for a rule that could not be converted");
 		}
 	}
 }
@@ -1080,12 +1021,12 @@ static void settle(import_t *import, save_t *save, chain_t *chain)
 			const chain_t *to = chain_in(save, chain->table, rule->jump);
 
 			if (!to) {
-				why(rule, "netcfgd has nothing like the target `%s`", rule->jump);
+				ncfg_import_why(rule, "netcfgd has nothing like the target `%s`", rule->jump);
 			} else if (to->count == 0u) {
 				rule->gone = 1;
 			}
 		} else if (rule->target == TARGET_NAT || rule->target == TARGET_CLAMP) {
-			why(rule, "it does not belong in a filter chain");
+			ncfg_import_why(rule, "it does not belong in a filter chain");
 		}
 	}
 	(void)import;
@@ -1162,7 +1103,7 @@ static void name_rule(const rule_t *rule, taken_t *taken, char *out, size_t out_
 		(void)snprintf(base, sizeof(base), "%.40s", rule->hint[0] ? rule->hint : rule->jump);
 	} else {
 		(void)snprintf(base, sizeof(base), "%s%.36s", !rule->matches && rule->target != TARGET_LOG
-		    ? "" : rule->verb[0] == 'd' || rule->verb[0] == 'r' ? "no " : rule->target == TARGET_LOG
+		    ? "" : strcmp(rule->verb, "drop") == 0 || strcmp(rule->verb, "reject") == 0 ? "no " : rule->target == TARGET_LOG
 		        ? "log " : "", rule->hint[0] ? rule->hint
 		        : rule->source[0] ? rule->source : rule->destination[0] ? rule->destination
 		        : rule->protocol[0] ? rule->protocol
@@ -1272,7 +1213,7 @@ static void write_kept_accepts(import_t *import, save_t *save, const rule_t *jum
 			    rule->hint[0] ? rule->hint : "traffic");
 		}
 		write_rule(import, &copy, family, reached, taken, out);
-		note(import, "%s keeps the chain %s and it stays; what it accepts today is copied, so "
+		ncfg_import_note(import, "%s keeps the chain %s and it stays; what it accepts today is copied, so "
 		    "that netcfgd's own chain does not drop it", keeper->who, jump->jump);
 	}
 }
@@ -1398,7 +1339,7 @@ static int write_base(import_t *import, const char *name, const char *word, ncfg
 		if (keeper) {
 			/* A container's traffic is accepted in that program's chain and
 			 * would be dropped in ours, so forwarding stays where it is. */
-			note(import, "forwarding stays with iptables, because %s decides it there: the "
+			ncfg_import_note(import, "forwarding stays with iptables, because %s decides it there: the "
 			    "FORWARD rules are left as they are and can still be changed with iptables",
 			    keeper->who);
 			ncfg_buf_addf(out, "\tforward { policy = \"accept\" }\n");
@@ -1421,10 +1362,10 @@ static int write_base(import_t *import, const char *name, const char *word, ncfg
 		policy = drop6;
 	}
 	ncfg_buf_addf(out, "\t%s {\n\t\tpolicy = \"%s\"\n", word, verb[policy]);
-	if (rules4 && !rules6 && (drop4 || drop6 || !only_accepts(four))) {
+	if (rules4 && !rules6 && !import->both && (drop4 || drop6 || !only_accepts(four))) {
 		ncfg_buf_addf(out, "\t\t%s \"all of IPv6\" {\n\t\t\tfrom = [\"::/0\"]\n\t\t}\n", verb[drop6]);
 		if (!drop6 && strcmp(name, "INPUT") == 0) {
-			note(import, "IPv6 is not filtered on this machine today and this keeps it so, by the "
+			ncfg_import_note(import, "IPv6 is not filtered on this machine today and this keeps it so, by the "
 			    "rule `all of IPv6`: without it the other rules cover IPv6 too, which also needs "
 			    "an `accept` of `icmpv6`");
 		}
@@ -1533,7 +1474,7 @@ static void note_translation(import_t *import)
 			for (each = 0; each < chain->count && !equal[0] && !keeper; each++) {
 				equal_of(&chain->rules[each], equal, sizeof(equal));
 			}
-			note(import, "the %s table's %s chain stays with iptables and works as before%s%s%s%s",
+			ncfg_import_note(import, "the %s table's %s chain stays with iptables and works as before%s%s%s%s",
 			    chain->table, chain->name, keeper ? "; it is shared with " : "",
 			    keeper ? keeper->who : "", equal[0] ? ". Here it would be " : "", equal);
 		}
@@ -1564,8 +1505,10 @@ void ncfg_firewall_import_free(ncfg_firewall_import_t *import)
 	memset(import, 0, sizeof(*import));
 }
 
-int ncfg_firewall_import_iptables(const char *save4, const char *save6,
-    ncfg_firewall_import_t *out, char *err, size_t err_size)
+/* What was read into `import`, settled, written and checked; `import`'s rules
+ * are gone after it. */
+int ncfg_import_finish(import_t *import, ncfg_firewall_import_t *out, int ok, char *err,
+    size_t err_size)
 {
 	static const struct {
 		const char *name;
@@ -1573,70 +1516,78 @@ int ncfg_firewall_import_iptables(const char *save4, const char *save6,
 		int         bit;
 	} base[] = { { "INPUT", "input", REACH_INPUT }, { "FORWARD", "forward", REACH_FORWARD },
 		{ "OUTPUT", "output", REACH_OUTPUT } };
-	import_t   import;
 	ncfg_buf_t chains;
 	ncfg_buf_t text;
 	size_t     at;
 	int        pass;
-	int        ok;
 
-	memset(out, 0, sizeof(*out));
-	memset(&import, 0, sizeof(import));
-	import.out = out;
-	ncfg_buf_init(&import.replaces, 0);
+	ncfg_buf_init(&import->replaces, 0);
 	ncfg_buf_init(&chains, 0);
 	ncfg_buf_init(&text, 0);
-	ok = read_save(save4, 4, &import.four, err, err_size) &&
-	    read_save(save6, 6, &import.six, err, err_size);
 	for (pass = 0; ok && pass < 2; pass++) {
-		save_t *save = pass ? &import.six : &import.four;
+		save_t *save = pass ? &import->six : &import->four;
 
 		for (at = 0; at < save->count; at++) {
 			if (strcmp(save->chains[at].table, "filter") == 0) {
-				settle(&import, save, &save->chains[at]);
+				settle(import, save, &save->chains[at]);
 			}
 		}
 		for (at = 0; at < 3u; at++) {
 			chain_t *chain = chain_in(save, "filter", base[at].name);
 
 			if (chain && !(at == 1u && (shared_with(chain) ||
-			        shared_with(chain_in(pass ? &import.four : &import.six, "filter",
+			        shared_with(chain_in(pass ? &import->four : &import->six, "filter",
 			            "FORWARD"))))) {
 				reach(save, chain, base[at].bit, 0);
 			}
 		}
 	}
 	for (at = 0; ok && at < 3u; at++) {
-		ok = write_base(&import, base[at].name, base[at].word, &chains);
+		ok = write_base(import, base[at].name, base[at].word, &chains);
 	}
-	ok = ok && write_own(&import, &chains);
+	ok = ok && write_own(import, &chains);
 	if (ok) {
-		note_translation(&import);
+		note_translation(import);
 	}
-	if (ok && import.replaces.length) {
-		ncfg_buf_addf(&text, "# The firewall this machine ran in iptables, imported by netcfgd. It is "
+	if (ok && import->replaces.length) {
+		ncfg_buf_addf(&text, "# The firewall this machine ran in %s, imported by netcfgd. It is "
 		    "netcfgd's\n# from here: change it here, and delete this file to go back to the old "
-		    "one.\nfirewall {\n\t# Taken out of iptables while this stands, and put back when it "
-		    "goes.\n\treplaces = [%s]\n%s}\n", ncfg_buf_text(&import.replaces),
+		    "one.\nfirewall {\n\t# Out of force while this stands, and put back when it goes.\n"
+		    "\treplaces = [%s]\n%s}\n", import->tables[0] ? "nftables" : "iptables",
+		    import->tables[0] ? import->tables : ncfg_buf_text(&import->replaces),
 		    ncfg_buf_text(&chains));
 		out->text = strdup(ncfg_buf_text(&text));
 		if (!out->text) {
-			import.oom = 1;
+			import->oom = 1;
 		}
 	}
-	if (ok && (import.oom || ncfg_buf_failed(&text) || ncfg_buf_failed(&chains))) {
+	if (ok && (import->oom || ncfg_buf_failed(&text) || ncfg_buf_failed(&chains))) {
 		ncfg_error_set(err, err_size, "out of memory converting the firewall");
 		ok = 0;
 	}
-	ncfg_buf_free(&import.replaces);
+	ncfg_buf_free(&import->replaces);
 	ncfg_buf_free(&chains);
 	ncfg_buf_free(&text);
-	save_free(&import.four);
-	save_free(&import.six);
+	save_free(&import->four);
+	save_free(&import->six);
 	if (!ok) {
 		ncfg_firewall_import_free(out);
 	}
 	return ok;
+}
+
+int ncfg_firewall_import_iptables(const char *save4, const char *save6,
+    ncfg_firewall_import_t *out, char *err, size_t err_size)
+{
+	import_t import;
+	int      ok;
+
+	memset(out, 0, sizeof(*out));
+	memset(&import, 0, sizeof(import));
+	import.out = out;
+	ok = read_save(save4, 4, &import.four, err, err_size) &&
+	    read_save(save6, 6, &import.six, err, err_size);
+	return ncfg_import_finish(&import, out, ok, err, err_size);
 }
 
 /* ------------------------------------------------------------------------ *
@@ -1705,6 +1656,7 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 	size_t   at;
 	int      legacy;
 	int      nft;
+	int      written_in_nft = 0;
 	int      ok;
 
 	memset(out, 0, sizeof(*out));
@@ -1730,7 +1682,22 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 	              : one_text(observed->iptables_nft, observed->iptables_nft_count);
 	six = legacy ? one_text(observed->ip6tables_legacy, observed->ip6tables_legacy_count)
 	             : one_text(observed->ip6tables_nft, observed->ip6tables_nft_count);
-	ok = ncfg_firewall_import_iptables(four, six, out, err, err_size);
+	for (at = 0; !legacy && !nft && at < observed->filter_neighbour_count; at++) {
+		written_in_nft = 1;
+	}
+	if (written_in_nft) {
+		char *json = NULL;
+		char *listing = NULL;
+
+		ok = ncfg_rules_ruleset(1, &json, err, err_size) &&
+		    ncfg_rules_ruleset(0, &listing, err, err_size) &&
+		    ncfg_firewall_import_nftables(json, listing, observed->iptables_nft_count > 0u, out, err,
+		        err_size);
+		free(json);
+		free(listing);
+	} else {
+		ok = ncfg_firewall_import_iptables(four, six, out, err, err_size);
+	}
 	free(four);
 	free(six);
 	if (!ok) {
@@ -1748,7 +1715,7 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 			    "only the first were converted");
 		}
 	}
-	for (at = 0; at < observed->filter_neighbour_count; at++) {
+	for (at = 0; !written_in_nft && at < observed->filter_neighbour_count; at++) {
 		const char     *seen = observed->filter_neighbours[at];
 		const char     *blank = strchr(seen, ' ');
 		char            table[64];
@@ -1765,14 +1732,14 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 		length = (int)(blank - seen) + 1 + (int)strlen(table);
 		keeper = keeper_of(table);
 		if (keeper) {
-			note(&say, "the nftables table `%.*s` is %s's and stays", length, seen, keeper->who);
+			ncfg_import_note(&say, "the nftables table `%.*s` is %s's and stays", length, seen, keeper->who);
 		} else {
-			note(&say, "the nftables table `%.*s` filters here as well and is not converted: it "
+			ncfg_import_note(&say, "the nftables table `%.*s` filters here as well and is not converted: it "
 			    "stays in force beside netcfgd's, and the stricter of the two wins", length, seen);
 		}
 	}
 	if (desired && desired->firewall && out->text) {
-		note(&say, "netcfgd has a firewall of its own already, and a machine has one: take what "
+		ncfg_import_note(&say, "netcfgd has a firewall of its own already, and a machine has one: take what "
 		    "that one says into this, or this into it");
 	}
 	if (say.oom) {

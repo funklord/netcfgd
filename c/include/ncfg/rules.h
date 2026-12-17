@@ -39,6 +39,9 @@ int ncfg_rules_table_read(const char *family, const char *table, char **listing,
 int ncfg_rules_table_delete(const char *family, const char *table, char *err, size_t err_size);
 int ncfg_rules_table_load(const char *listing, char *err, size_t err_size);
 
+/* The whole ruleset as nft prints it: as JSON, or as text with handles. */
+int ncfg_rules_ruleset(int json, char **out, char *err, size_t err_size);
+
 /* A test's programs in place of the machine's; NULL puts the machine's back. */
 void ncfg_rules_programs(ncfg_rules_holder_t holder, const char *save, const char *restore);
 

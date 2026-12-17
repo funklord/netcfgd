@@ -67,7 +67,7 @@ static const char usage_text[] =
     "  ncfg pair open           let this host be reached by its estate's devices\n"
     "  ncfg pair list           the devices this host serves, by key\n"
     "  ncfg pair revoke KEY     take a device back, lost or stolen\n"
-    "  ncfg firewall import     this machine's iptables rules as netcfgd's\n"
+    "  ncfg firewall import     this machine's firewall, as netcfgd's\n"
     "  ncfg firewall import take  switch to them, undone unless confirmed\n"
     "  ncfg visitor             who from outside your estate may log in here\n"
     "  ncfg visitor let NAME [view|laptop|admin]  let somebody: prints the name,\n"

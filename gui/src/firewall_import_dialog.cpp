@@ -37,11 +37,11 @@ ncfg_firewall_import_dialog::ncfg_firewall_import_dialog(ncfg_connection *connec
     QWidget *parent)
     : QDialog(parent), connection(connection)
 {
-	setWindowTitle(tr("Take over the iptables firewall"));
+	setWindowTitle(tr("Take over this machine's firewall"));
 	resize(640, 620);
 	auto *layout = new QVBoxLayout(this);
-	auto *what = new QLabel(tr("This machine's iptables rules as they would be in netcfgd. Once "
-	    "switched, they are changed in this window, and the iptables ones no longer apply."), this);
+	auto *what = new QLabel(tr("This machine's firewall rules as they would be in netcfgd. Once "
+	    "switched, they are changed in this window, and the old ones no longer apply."), this);
 	what->setWordWrap(true);
 	layout->addWidget(what);
 	shown = listing("import_text", this);
@@ -114,7 +114,7 @@ bool ncfg_firewall_import_dialog::load()
 	if (!read) {
 		said->setText(error);
 	} else if (text.isEmpty()) {
-		said->setText(tr("iptables filters nothing on this machine, so there is nothing to take over."));
+		said->setText(tr("Nothing else filters on this machine that could be taken over."));
 	}
 	return !text.isEmpty();
 }

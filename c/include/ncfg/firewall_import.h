@@ -59,6 +59,16 @@ int ncfg_firewall_import_iptables(const char *save4, const char *save6,
     ncfg_firewall_import_t *out, char *err, size_t err_size);
 
 /*
+ * The same of a firewall written for nftables: `json` is `nft -j list ruleset`
+ * and `listing` `nft -a list ruleset`, from which a rule left out is quoted.
+ * `iptables_is_there` where iptables keeps rules in nftables, whose tables are
+ * then not this one's. A table is converted, and replaced, whole; one that also
+ * translates or marks is not, and that is said.
+ */
+int ncfg_firewall_import_nftables(const char *json, const char *listing, int iptables_is_there,
+    ncfg_firewall_import_t *out, char *err, size_t err_size);
+
+/*
  * The same of this machine: from the observation's saves, whichever iptables
  * holds rules. Both holding some is said, since no one firewall is the two of
  * them, and so is a table of nft's own.

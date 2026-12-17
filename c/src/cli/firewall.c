@@ -1,6 +1,6 @@
 /*
  * firewall.c -- `ncfg firewall import`: the firewall this machine runs in
- * iptables, as netcfgd's (project.md 10.1057).
+ * iptables or nftables, as netcfgd's (project.md 10.1057).
  *
  *   ncfg firewall import                what it would be, and what it would not
  *   ncfg firewall import take [anyway]  switch to it, undone unless confirmed
@@ -29,7 +29,7 @@
 #define DROP_IN      "firewall"
 #define WINDOW_S     120
 #define USAGE \
-	"`ncfg firewall import` shows what this machine's iptables would be here, and " \
+	"`ncfg firewall import` shows what this machine's firewall would be here, and " \
 	"`ncfg firewall import take` switches to it"
 
 static int say_json(const ncfg_proto_response_t *answer, char *err, size_t err_size)
@@ -134,7 +134,7 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 				ncfg_out_writef("%.*s", (int)message.u.response.u.firewall_import.text.length,
 				    message.u.response.u.firewall_import.text.bytes);
 			} else {
-				ncfg_out_line("iptables filters nothing here, so there is nothing to take over");
+				ncfg_out_line("nothing here filters that could be taken over");
 			}
 			(void)say_remarks(&message.u.response);
 			if (message.u.response.u.firewall_import.text.bytes) {
@@ -147,8 +147,7 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 		return ok;
 	}
 	if (!message.u.response.u.firewall_import.text.bytes) {
-		ncfg_error_set(err, err_size, "iptables filters nothing here, so there is nothing to take "
-		    "over");
+		ncfg_error_set(err, err_size, "nothing here filters that could be taken over");
 		ncfg_proto_message_free(&message);
 		return 0;
 	}
@@ -173,7 +172,7 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 	if (ok && !options->json) {
 		ncfg_out_writef("netcfgd is switching to it. See that you still reach this machine and what "
 		                "it serves, then\n\n  ncfg confirm\n\nwithin %lld seconds. Without that, or on "
-		                "`ncfg revert`, iptables' rules are back as they were.\n",
+		                "`ncfg revert`, the old rules are back as they were.\n",
 		    (long long)request.u.put.confirm.value);
 	} else if (ok) {
 		ncfg_out_writef("{\"confirm_within\":%lld}\n", (long long)request.u.put.confirm.value);

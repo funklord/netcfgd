@@ -168,6 +168,49 @@ check "the file taken away later, the old firewall is back" "$(saved | sort)" \
 	"$(printf '%s\n' "$before" | sort)"
 check "  and netcfgd's is gone" "$(ours)" "0"
 
+# A firewall written for nftables, as Debian's /etc/nftables.conf is: the table
+# goes whole, sets and all, and comes back whole.
+nft flush ruleset
+cat > "$work/nftables.conf" <<'NFT'
+table inet filter {
+	set lan { type ipv4_addr; flags interval; elements = { 10.0.0.0/8, 192.168.1.5 } }
+	set banned { type ipv4_addr; flags dynamic,timeout; timeout 1h; }
+	chain input {
+		type filter hook input priority filter; policy drop;
+		ct state vmap { established : accept, related : accept, invalid : drop }
+		iifname { "lo", "d0" } accept
+		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query } accept
+		ip saddr @lan tcp dport { 22, 8000-8100 } accept comment "lan services"
+		meta l4proto { tcp, udp } th dport 53 accept
+		jump guard
+		ip saddr @banned drop
+	}
+	chain guard {
+		ip saddr 1.2.3.4 return
+		log prefix "guard: " drop
+	}
+}
+table ip nat {
+	chain postrouting { type nat hook postrouting priority srcnat; oifname "d0" masquerade; }
+}
+NFT
+nft -f "$work/nftables.conf"
+before=$(nft list table inet filter)
+shown=$("$ncfg" firewall import 2>&1) || true
+check "an nftables table is converted, by its own name" \
+	"$(printf '%s\n' "$shown" | grep -c 'replaces = \["nftables:inet/filter"\]')" "1"
+check "  a set that bans as it runs is left out, in its author's words" \
+	"$(printf '%s\n' "$shown" | grep -c '^  ip saddr @banned drop')" "1"
+"$ncfg" firewall import take anyway --confirm-within 6 > "$work/said" 2>&1 || cat "$work/said"
+until_true '! nft list table inet filter' 100
+check "switched, the table is out" "$(nft list tables | sort | tr '\n' ' ')" \
+	"table inet netcfgd table ip nat "
+check "  two interfaces are two rules, a map a rule a verdict" \
+	"$(nft list chain inet netcfgd input | grep -cE 'iifname "(lo|d0)" counter.* accept|ct state (established|related|invalid) ')" "5"
+check "  and nothing left to do" "$("$ncfg" plan 2>&1 | head -1)" "nothing to do"
+until_true 'nft list table inet filter' 200
+check "not confirmed, the table is back as it was" "$(nft list table inet filter)" "$before"
+
 if [ "$failures" -ne 0 ]; then
 	sed 's/^/log: /' "$work/log"
 	[ ! -f "$work/log2" ] || sed 's/^/log2: /' "$work/log2"
