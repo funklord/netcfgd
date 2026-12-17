@@ -42,3 +42,7 @@ include(../../../qtkit/qtkit.pri)
 
 # ncfg_labelled, ncfg_wide_enough and ncfg_wrapping_label (10.990).
 SOURCES += ../../src/layout.cpp
+
+# The chooser the dialogs offer names in (choice_edit.h).
+SOURCES += ../../src/choice_edit.cpp
+HEADERS += ../../src/choice_edit.h

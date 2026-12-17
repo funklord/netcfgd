@@ -23,6 +23,7 @@
  *   function rather than a button.
  */
 
+#include "choice_edit.h"
 #include "../../src/add_network_dialog.h"
 #include "../../src/ncfg_connection.h"
 
@@ -160,7 +161,8 @@ int main(int argc, char **argv)
 		ncfg_add_network_dialog dialog(&connection, hex_of("eduroam"),
 		    QStringLiteral("eduroam"), true, true);
 		QLineEdit *identity = dialog.findChild<QLineEdit *>(QStringLiteral("eap_identity"));
-		QLineEdit *phase2 = dialog.findChild<QLineEdit *>(QStringLiteral("eap_phase2"));
+		auto *phase2 = dynamic_cast<ncfg_choice_edit *>(
+		    dialog.findChild<QComboBox *>(QStringLiteral("eap_phase2")));
 		QLineEdit *password = dialog.findChild<QLineEdit *>(QStringLiteral("eap_password"));
 		QComboBox *method = dialog.findChild<QComboBox *>(QStringLiteral("eap_method"));
 		QPushButton *add = button(&dialog, "Add");

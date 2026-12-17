@@ -20,3 +20,9 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += live_device_dialog.cpp ../../src/ncfg_connection.cpp ../../src/device_dialog.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/device_dialog.h
+
+# The chooser the dialogs offer names in (choice_edit.h).
+SOURCES += ../../src/choice_edit.cpp ../../src/word_checks.cpp
+HEADERS += ../../src/choice_edit.h ../../src/word_checks.h
+
+include(../../../qtkit/qtkit.pri)

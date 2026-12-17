@@ -19,6 +19,8 @@
  *   drop-in no longer carries one.
  */
 
+#include "choice_edit.h"
+#include "word_checks.h"
 #include "../../src/device_dialog.h"
 #include "../../src/ncfg_connection.h"
 
@@ -179,7 +181,8 @@ int main(int argc, char **argv)
 		ncfg_device_dialog dialog(&connection, QString());
 		auto *made = dialog.findChild<QLineEdit *>(QStringLiteral("device_name"));
 		auto *kind = dialog.findChild<QComboBox *>(QStringLiteral("device_kind"));
-		auto *members = dialog.findChild<QLineEdit *>(QStringLiteral("device_members"));
+		auto *members = dynamic_cast<ncfg_word_checks *>(
+		    dialog.findChild<QWidget *>(QStringLiteral("device_members")));
 		auto *stp = dialog.findChild<QCheckBox *>(QStringLiteral("device_stp"));
 		auto *save = dialog.findChild<QPushButton *>(QStringLiteral("device_save"));
 		if (!made || !kind || !members || !stp || !save) {
@@ -201,7 +204,7 @@ int main(int argc, char **argv)
 
 		made->setText(QStringLiteral("gui-br0"));
 		kind->setCurrentIndex(kind->findData(QStringLiteral("bridge")));
-		members->setText(QStringLiteral("gui-set-a gui-set-b"));
+		members->set_chosen({ QStringLiteral("gui-set-a"), QStringLiteral("gui-set-b") });
 		stp->setChecked(true);
 		save->click();
 		check("saving says where it went", dialog.outcome().contains(QStringLiteral("gui-br0")),
@@ -230,13 +233,14 @@ int main(int argc, char **argv)
 	{
 		ncfg_device_dialog dialog(&connection, QStringLiteral("gui-br0"));
 		auto *kind = dialog.findChild<QComboBox *>(QStringLiteral("device_kind"));
-		auto *members = dialog.findChild<QLineEdit *>(QStringLiteral("device_members"));
+		auto *members = dynamic_cast<ncfg_word_checks *>(
+		    dialog.findChild<QWidget *>(QStringLiteral("device_members")));
 		check("re-opening a bridge says it is a bridge",
 		    kind && kind->currentData().toString() == QStringLiteral("bridge"),
 		    kind ? kind->currentData().toString() : QString());
 		check("and loads its members",
-		    members && members->text() == QStringLiteral("gui-set-a gui-set-b"),
-		    members ? members->text() : QString());
+		    members && members->chosen().join(QLatin1Char(' ')) == QStringLiteral("gui-set-a gui-set-b"),
+		    members ? members->chosen().join(QLatin1Char(' ')) : QString());
 	}
 
 	/* A VLAN, because it is the kind whose fields are two and whose absence is
@@ -245,7 +249,8 @@ int main(int argc, char **argv)
 		ncfg_device_dialog dialog(&connection, QString());
 		auto *made = dialog.findChild<QLineEdit *>(QStringLiteral("device_name"));
 		auto *kind = dialog.findChild<QComboBox *>(QStringLiteral("device_kind"));
-		auto *parent = dialog.findChild<QLineEdit *>(QStringLiteral("device_parent"));
+		auto *parent = dynamic_cast<ncfg_choice_edit *>(
+		    dialog.findChild<QComboBox *>(QStringLiteral("device_parent")));
 		auto *id = dialog.findChild<QSpinBox *>(QStringLiteral("device_vlan_id"));
 		auto *note = dialog.findChild<QLabel *>(QStringLiteral("device_note"));
 		auto *save = dialog.findChild<QPushButton *>(QStringLiteral("device_save"));
@@ -373,7 +378,8 @@ int main(int argc, char **argv)
 		ncfg_device_dialog dialog(&connection, QString());
 		auto *made = dialog.findChild<QLineEdit *>(QStringLiteral("device_name"));
 		auto *kind = dialog.findChild<QComboBox *>(QStringLiteral("device_kind"));
-		auto *parent = dialog.findChild<QLineEdit *>(QStringLiteral("device_parent"));
+		auto *parent = dynamic_cast<ncfg_choice_edit *>(
+		    dialog.findChild<QComboBox *>(QStringLiteral("device_parent")));
 		auto *user = dialog.findChild<QLineEdit *>(QStringLiteral("device_username"));
 		auto *secret = dialog.findChild<QLineEdit *>(QStringLiteral("device_password"));
 		auto *note = dialog.findChild<QLabel *>(QStringLiteral("device_note"));

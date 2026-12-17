@@ -12,6 +12,7 @@
  *   to the daemon.
  */
 
+#include "choice_edit.h"
 #include "../../src/access_point_dialog.h"
 #include "../../src/ncfg_connection.h"
 
@@ -246,7 +247,8 @@ int main(int argc, char **argv)
 		    existing.unmodelled);
 		ncfg_access_point_dialog dialog(&connection, existing);
 		auto *fast = dialog.findChild<QCheckBox *>(QStringLiteral("ap_fast_roaming"));
-		auto *key = dialog.findChild<QLineEdit *>(QStringLiteral("ap_roaming_key"));
+		auto *key = dynamic_cast<ncfg_choice_edit *>(
+		    dialog.findChild<QComboBox *>(QStringLiteral("ap_roaming_key")));
 		auto *channel = dialog.findChild<QSpinBox *>(QStringLiteral("ap_channel"));
 		auto *save = dialog.findChild<QPushButton *>(QStringLiteral("ap_save"));
 		check("the dialog opens on its fast roaming and its key",

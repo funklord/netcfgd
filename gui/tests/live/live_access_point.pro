@@ -21,3 +21,7 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 SOURCES += live_access_point.cpp ../../src/ncfg_connection.cpp \
 	../../src/access_point_dialog.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/access_point_dialog.h
+
+# The chooser the dialogs offer names in (choice_edit.h).
+SOURCES += ../../src/choice_edit.cpp
+HEADERS += ../../src/choice_edit.h

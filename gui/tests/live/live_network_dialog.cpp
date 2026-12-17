@@ -20,6 +20,7 @@
  *   the next apply, with nothing on screen to say so.
  */
 
+#include "choice_edit.h"
 #include "../../src/network_dialog.h"
 #include "../../src/ncfg_connection.h"
 
@@ -395,7 +396,8 @@ int main(int argc, char **argv)
 		    existing.unmodelled);
 		ncfg_network_dialog dialog(&connection, existing);
 		auto *identity = dialog.findChild<QLineEdit *>(QStringLiteral("network_identity"));
-		auto *ca = dialog.findChild<QLineEdit *>(QStringLiteral("network_ca_cert"));
+		auto *ca = dynamic_cast<ncfg_choice_edit *>(
+		    dialog.findChild<QComboBox *>(QStringLiteral("network_ca_cert")));
 		auto *server = dialog.findChild<QLineEdit *>(QStringLiteral("network_domain_suffix_match"));
 		auto *metric = dialog.findChild<QSpinBox *>(QStringLiteral("network_metric"));
 		auto *save = dialog.findChild<QPushButton *>(QStringLiteral("network_save"));

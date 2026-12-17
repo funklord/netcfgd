@@ -22,3 +22,7 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += live_rule.cpp ../../src/ncfg_connection.cpp ../../src/rule_dialog.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/rule_dialog.h
+
+# The chooser the dialogs offer names in (choice_edit.h).
+SOURCES += ../../src/choice_edit.cpp
+HEADERS += ../../src/choice_edit.h

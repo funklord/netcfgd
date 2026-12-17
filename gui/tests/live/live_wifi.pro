@@ -48,3 +48,7 @@ HEADERS += ../../src/hook_dialog.h
 
 # The flow layout the views put their rows in (10.990).
 include(../../../qtkit/qtkit.pri)
+
+# The chooser the dialogs offer names in (choice_edit.h).
+SOURCES += ../../src/choice_edit.cpp
+HEADERS += ../../src/choice_edit.h

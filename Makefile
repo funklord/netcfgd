@@ -1302,6 +1302,8 @@ packaging:
 	@# unmodelled, and Save deletes it. A DHCP server, an access point's width
 	@# and steering and a network's pinned BSSID all were (10.606).
 	@python3 tool/form_coverage_gate.py
+	@# And that each test of a window lists every source that window links.
+	@python3 tool/probe_sources_gate.py
 	@# And every word table against the enum it indexes. The renderer keeps the
 	@# language's spellings rather than the document's, deliberately; a value
 	@# added to one of those enums without its word makes the renderer write
