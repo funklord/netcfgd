@@ -1,3 +1,26 @@
+netcfgd (0.89) unstable; urgency=medium
+
+  * The firewall is in place before any link, address or route at boot, and
+    is put back at once where something flushes it.
+  * A start whose configuration does not compile uses the last one that
+    stood, and says so.
+  * `ncfg firewall import`, and a button in the window, take over a firewall
+    written for iptables or nftables, its NAT and port forwards included;
+    the old rules come back unless the switch is confirmed. Rules with no
+    equal are named. Firewalls gain `return`, `to_type`, `replaces` and
+    `translation`.
+  * A firewall of some hundreds of rules is no longer reported as failed.
+  * `ncfg` writes no configuration where netcfgd runs the machine; the
+    daemon does. The port opens and closes as the configuration says,
+    without a restart.
+  * netcfgd answers this machine's clients also when another program holds
+    its port.
+  * Visitors: let in by `ncfg visitor`, visiting by `ncfg visit` or from the
+    window, on a phone too (fuzznet 3020f3fa).
+  * The window is as compact as the desktop's own programs.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 12:05:31 +0100
+
 netcfgd (0.88-006) unstable; urgency=medium
 
   * fuzznet eb50d230: visitors from outside the estate, off unless

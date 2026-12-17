@@ -20,7 +20,14 @@ if "$HULL" ps 2>/dev/null | grep -qE '^(nas|backup|ml350) .* running'; then
 fi
 
 trap 'touch "${v:?}/stop"' EXIT INT TERM
-sh tests/hull/package.sh "$v/netcfgd.deb" || exit 1
+# NCFG_HOME_FROM names a released package to take the machines over with, so
+# that the upgrade is the one the real machines get: with it and
+# NCFG_DEB_AS_BUILT=1, from what they run to what `make deb` left in dist/.
+if [ -n "${NCFG_HOME_FROM:-}" ]; then
+	cp "$NCFG_HOME_FROM" "$v/netcfgd.deb" || exit 1
+else
+	sh tests/hull/package.sh "$v/netcfgd.deb" || exit 1
+fi
 # And a later build of it, to upgrade to.
 sh tests/hull/package.sh "$v/netcfgd-next.deb" "$(cut -d- -f1 VERSION)-999" || exit 1
 
