@@ -43,6 +43,7 @@ private:
 
 	ncfg_connection *connection;
 	QString          text;
+	QString          name;
 	QPlainTextEdit  *shown;
 	QLabel          *left_title;
 	QPlainTextEdit  *left;

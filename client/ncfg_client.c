@@ -7390,6 +7390,7 @@ void ncfg_import_free(ncfg_import_t *import)
 		return;
 	}
 	free(import->text);
+	free(import->name);
 	free_texts(import->left, import->left_count);
 	free_texts(import->left_why, import->left_count);
 	free_texts(import->notes, import->note_count);
@@ -7424,6 +7425,9 @@ int ncfg_client_firewall_import(ncfg_client_t *client, ncfg_import_t *out, char 
 		out->text = member_text(doc, root, "text");
 		ok = out->text != NULL;
 	}
+	out->name = ncfg_json_type(doc, ncfg_json_member(doc, root, "name")) == NCFG_JSON_STRING
+	    ? member_text(doc, root, "name") : strdup("firewall");
+	ok = ok && out->name;
 	out->left = calloc(count + 1u, sizeof(*out->left));
 	out->left_why = calloc(count + 1u, sizeof(*out->left_why));
 	out->notes = calloc(count + 1u, sizeof(*out->notes));

@@ -47,6 +47,11 @@ static int say_json(const ncfg_proto_response_t *answer, char *err, size_t err_s
 		ncfg_json_write_string_bytes(&writer, answer->u.firewall_import.text.bytes,
 		    answer->u.firewall_import.text.length);
 	}
+	if (answer->u.firewall_import.name.bytes) {
+		ncfg_json_write_key(&writer, "name");
+		ncfg_json_write_string_bytes(&writer, answer->u.firewall_import.name.bytes,
+		    answer->u.firewall_import.name.length);
+	}
 	ncfg_json_write_key(&writer, "remarks");
 	ncfg_json_write_array_begin(&writer);
 	for (at = 0; at < answer->u.firewall_import.remark_count; at++) {
@@ -136,7 +141,7 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 				ncfg_out_writef("%.*s", (int)message.u.response.u.firewall_import.text.length,
 				    message.u.response.u.firewall_import.text.bytes);
 			} else {
-				ncfg_out_line("nothing here filters that could be taken over");
+				ncfg_out_line("nothing here filters or translates that could be taken over");
 			}
 			(void)say_remarks(&message.u.response);
 			if (message.u.response.u.firewall_import.text.bytes) {
@@ -149,7 +154,7 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 		return ok;
 	}
 	if (!message.u.response.u.firewall_import.text.bytes) {
-		ncfg_error_set(err, err_size, "nothing here filters that could be taken over");
+		ncfg_error_set(err, err_size, "nothing here filters or translates that could be taken over");
 		ncfg_proto_message_free(&message);
 		return 0;
 	}
@@ -165,7 +170,8 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 	}
 	memset(&request, 0, sizeof(request));
 	request.kind = NCFG_PROTO_REQ_CONFIG_PUT;
-	request.u.put.name = ncfg_proto_str(DROP_IN);
+	request.u.put.name = message.u.response.u.firewall_import.name.bytes
+	    ? message.u.response.u.firewall_import.name : ncfg_proto_str(DROP_IN);
 	request.u.put.text = message.u.response.u.firewall_import.text;
 	request.u.put.confirm.present = 1;
 	request.u.put.confirm.value = options->confirm.has && options->confirm.value > 0

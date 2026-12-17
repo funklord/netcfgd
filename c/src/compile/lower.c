@@ -1800,7 +1800,7 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 			ncfg_diag(&ctx, block->block->span,
 			    "unknown top-level block `%s`: the top-level blocks are interface, network, "
 			    "device, rule, linkset, access_point, mesh, host_list, dns_record, "
-			    "block_list, firewall, switch and global",
+			    "block_list, firewall, preset, zone, translation, switch and global",
 			    head);
 		}
 	}

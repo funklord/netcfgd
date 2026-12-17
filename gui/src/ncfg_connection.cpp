@@ -1093,6 +1093,7 @@ bool ncfg_connection::firewall_import(ncfg_firewall_import_rows *out, QString *e
 		return false;
 	}
 	out->text = QString::fromUtf8(found.text ? found.text : "");
+	out->name = QString::fromUtf8(found.name ? found.name : "firewall");
 	for (size_t i = 0; i < found.left_count; i++) {
 		out->left << QStringLiteral("%1\n    %2").arg(QString::fromUtf8(found.left[i]),
 		    QString::fromUtf8(found.left_why[i]));

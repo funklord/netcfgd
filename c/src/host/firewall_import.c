@@ -1510,9 +1510,10 @@ static void note_translation(import_t *import)
 			for (each = 0; each < chain->count && !equal[0] && !keeper; each++) {
 				equal_of(&chain->rules[each], equal, sizeof(equal));
 			}
-			ncfg_import_note(import, "the %s table's %s chain stays with iptables and works as before%s%s%s%s",
-			    chain->table, chain->name, keeper ? "; it is shared with " : "",
-			    keeper ? keeper->who : "", equal[0] ? ". Here it would be " : "", equal);
+			ncfg_import_note(import, "the %s table's %s chain stays with iptables and works as before"
+			    "%s%s%s%s%s", chain->table, chain->name, keeper ? "; it is shared with " : "",
+			    keeper ? keeper->who : "", equal[0] ? ". Here it would be " : "", equal,
+			    equal[0] ? ", which can follow: ask again once this is confirmed" : "");
 		}
 	}
 }
@@ -1683,6 +1684,54 @@ static int is_iptables(const char *seen, const char *table)
 	return 0;
 }
 
+/* Whether netcfgd's firewall took the place of iptables' already. */
+static int has_taken_over(const ncfg_firewall_t *firewall)
+{
+	size_t at;
+
+	for (at = 0; firewall && at < firewall->replace_count; at++) {
+		if (strncmp(firewall->replaces[at], "iptables:filter/", 16u) == 0) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int routes_ipv6(void)
+{
+	FILE *file = fopen("/proc/sys/net/ipv6/conf/all/forwarding", "re");
+	int   one = file ? fgetc(file) : '0';
+
+	if (file) {
+		(void)fclose(file);
+	}
+	return one == '1';
+}
+
+int ncfg_firewall_import_translations(const char *save4, const char *save6,
+    const ncfg_document_t *desired, const ncfg_observed_t *observed, int six_routed,
+    ncfg_firewall_import_t *out, char *err, size_t err_size)
+{
+	import_t import;
+	int      ok;
+
+	memset(out, 0, sizeof(*out));
+	memset(&import, 0, sizeof(import));
+	import.out = out;
+	ok = read_save(save4, 4, &import.four, err, err_size) &&
+	    read_save(save6, 6, &import.six, err, err_size);
+	if (ok && (!ncfg_import_translations(&import, desired, observed, six_routed) || import.oom)) {
+		ncfg_error_set(err, err_size, "out of memory converting what iptables translates");
+		ok = 0;
+	}
+	save_free(&import.four);
+	save_free(&import.six);
+	if (!ok) {
+		ncfg_firewall_import_free(out);
+	}
+	return ok;
+}
+
 int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_document_t *desired,
     ncfg_firewall_import_t *out, char *err, size_t err_size)
 {
@@ -1733,6 +1782,13 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 		free(listing);
 	} else {
 		ok = ncfg_firewall_import_iptables(four, six, out, err, err_size);
+		/* The firewall is done, so what is left is what iptables translates. */
+		if (ok && (has_taken_over(desired ? desired->firewall : NULL) ||
+		        (desired && desired->firewall && !out->text && out->left_count == 0u))) {
+			ncfg_firewall_import_free(out);
+			ok = ncfg_firewall_import_translations(four, six, desired, observed, routes_ipv6(), out,
+			    err, err_size);
+		}
 	}
 	free(four);
 	free(six);
@@ -1774,7 +1830,7 @@ int ncfg_firewall_import_machine(const ncfg_observed_t *observed, const ncfg_doc
 			    "stays in force beside netcfgd's, and the stricter of the two wins", length, seen);
 		}
 	}
-	if (desired && desired->firewall && out->text) {
+	if (desired && desired->firewall && out->text && !out->name) {
 		ncfg_import_note(&say, "netcfgd has a firewall of its own already, and a machine has one: take what "
 		    "that one says into this, or this into it");
 	}

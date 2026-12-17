@@ -88,7 +88,7 @@ static void detail(const char *what, const char *why)
 /* What the file holds, and what this must therefore produce. Asserted rather
  * than assumed: a builder that wrote 61 lines over a 68-line file would be a
  * silent truncation of the frozen surface. */
-#define WITNESS_COUNT 75u
+#define WITNESS_COUNT 76u
 
 static char  *lines[WITNESS_LINES];
 /* What this build produced, in the order it produced it. The file is written
@@ -833,6 +833,15 @@ static void the_file_listings(void)
 	one("firewall_import", ncfg_daemon_firewall_import_encode(&import, &out, err, sizeof(err)),
 	    &out, err);
 	ncfg_buf_free(&out);
+	/* And the translations after it, which are a drop-in of their own. */
+	import.text = (char *)(uintptr_t)"translation \"wan0\" { nat = true }\n";
+	import.name = "translation";
+	import.left_count = 0;
+	import.note_count = 0;
+	ncfg_buf_init(&out, 0);
+	one("firewall_import", ncfg_daemon_firewall_import_encode(&import, &out, err, sizeof(err)),
+	    &out, err);
+	ncfg_buf_free(&out);
 
 	memset(probes, 0, sizeof(probes));
 	probes[0].name = (char *)(uintptr_t)"default";
@@ -1016,7 +1025,7 @@ int main(int argc, char **argv)
 	stop_fakes();
 	testdir_remove(testdir_path);
 
-	check(made_count == WITNESS_COUNT, "this build produces all 75 lines of the witness");
+	check(made_count == WITNESS_COUNT, "this build produces all 76 lines of the witness");
 	if (made_count != WITNESS_COUNT) {
 		printf("  %zu produced, %zu in the file\n", made_count, line_count);
 	}

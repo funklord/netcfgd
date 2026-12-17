@@ -2202,13 +2202,19 @@ static void firewall_replaces(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t
 {
 	ncfg_words_t words;
 	size_t       i;
+	size_t       had;
 
+	/* Added to, not set: a `translation` brings entries of its own (10.1066),
+	 * and one both name is one. */
 	memset(&words, 0, sizeof(words));
 	if (ncfg_as_words(ctx, assignment->value, &words)) {
-		ncfg_strings_free(firewall->replaces, firewall->replace_count);
-		firewall->replaces = NULL;
-		firewall->replace_count = 0;
 		for (i = 0; i < words.count; i++) {
+			for (had = 0; had < firewall->replace_count &&
+			    strcmp(firewall->replaces[had], words.at[i].text) != 0; had++) {
+			}
+			if (had < firewall->replace_count) {
+				continue;
+			}
 			if (!ncfg_replaces_valid(words.at[i].text)) {
 				ncfg_diag(ctx, assignment->span,
 				    "`%s` is nothing `replaces` can name: an iptables chain is "

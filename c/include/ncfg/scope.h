@@ -108,6 +108,9 @@ typedef enum {
 	 * reason above. */
 	NCFG_BLOCK_PRESET,
 	NCFG_BLOCK_ZONE,
+	/* What an interface does to addresses, said apart from its block (10.1066).
+	 * Last, for the reason above. */
+	NCFG_BLOCK_TRANSLATION,
 	NCFG_BLOCK_COUNT
 } ncfg_block_t;
 

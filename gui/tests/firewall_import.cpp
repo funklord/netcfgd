@@ -97,7 +97,9 @@ int main(int argc, char **argv)
 	conf.close();
 	(void)run(QStringLiteral("iptables-nft-restore"), {},
 	    "*filter\n:INPUT DROP [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n"
-	    "-A INPUT -i lo -j ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\nCOMMIT\n");
+	    "-A INPUT -i lo -j ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\nCOMMIT\n"
+	    "*nat\n:PREROUTING ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n"
+	    "-A PREROUTING -i d0 -p tcp -m tcp --dport 8080 -j DNAT --to-destination 10.9.9.7:80\nCOMMIT\n");
 	check(drops(), "iptables filters here");
 
 	QProcess            daemon;
@@ -146,10 +148,18 @@ int main(int argc, char **argv)
 		check(again.findChild<QLabel *>(QStringLiteral("import_said"))->text()
 		          .contains(QLatin1String("Kept")), "  and kept");
 
+		check(until([&]() { return again.findChild<QPlainTextEdit *>(QStringLiteral("import_text"))
+		          ->toPlainText().contains(QLatin1String("translation \"d0\"")); }, 100),
+		    "what iptables translates is offered next");
+		again.findChild<QPushButton *>(QStringLiteral("import_switch"))->click();
+		check(until([]() { return !run(QStringLiteral("iptables-nft-save"), {})
+		          .contains(QLatin1String("DNAT")); }, 15000), "  and switched, iptables does not");
+		again.findChild<QPushButton *>(QStringLiteral("import_keep"))->click();
+
 		view.refresh();
 		check(button->isHidden(), "there is nothing more to take over");
 		ncfg_firewall_settings settings;
-		check(connection.firewall(&settings, &error) && settings.replaces.size() == 1,
+		check(connection.firewall(&settings, &error) && settings.replaces.size() == 2,
 		    "the window knows what the firewall replaced");
 		settings.input.rules.removeLast();
 		check(ncfg_firewall_write(&connection, settings, &error), "a rule is taken away in the tab");
@@ -158,8 +168,11 @@ int main(int argc, char **argv)
 			return connection.firewall(&now, &error) && now.input.rules.size() == settings.input.rules.size();
 		}, 10000);
 		QThread::sleep(2);
-		check(connection.firewall(&settings, &error) && settings.replaces.size() == 1 && !drops(),
+		check(connection.firewall(&settings, &error) && settings.replaces.size() == 2 && !drops(),
 		    "  and iptables' rules stay out");
+		QFile written(etc + QStringLiteral("/conf.d/firewall.conf"));
+		check(written.open(QIODevice::ReadOnly) && !written.readAll().contains("iptables:nat/"),
+		    "  what the translation replaced is said in its own file alone");
 	}
 	connection.close();
 	daemon.terminate();

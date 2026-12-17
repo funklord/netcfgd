@@ -23,8 +23,8 @@ Saying so here rather than letting the gate's name imply otherwise: a check
 that is trusted for more than it does is worse than no check, because the next
 person stops reading the file by hand.
 
-SIX BLOCKS ARE EXPECTED NOT TO COMPILE ALONE, and they are named rather than
-skipped by pattern, so that a fourth joining them is a failure:
+TEN BLOCKS ARE EXPECTED NOT TO COMPILE ALONE, and they are named rather than
+skipped by pattern, so that another joining them is a failure:
 
   - `override interface` needs the block it overrides.
   - one `interface eth0` carries a per-interface `dns` scope with routing
@@ -91,6 +91,8 @@ EXPECTED_INCOMPLETE = {
 	# Expanded against a cable and a radio, and refused where there are none
 	# (10.1040); lower_test compiles it, and the shipped profiles, over a laptop.
 	'global {\n\tcable_and_wifi = "switch"',
+	# Joins the interface in the block above it (10.1066).
+	'translation "wan0" {',
 }
 
 

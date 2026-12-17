@@ -40,6 +40,8 @@ typedef struct {
 	/* A drop-in, `firewall { ... }`; NULL where nothing there is filters that
 	 * could be taken over. */
 	char               *text;
+	/* The drop-in `text` is for, where that is not `firewall`: a constant. */
+	const char         *name;
 	size_t              rules; /* converted, as written in `text` */
 	ncfg_import_left_t *left;
 	size_t              left_count;
@@ -66,6 +68,15 @@ int ncfg_firewall_import_iptables(const char *save4, const char *save6,
  * translates or marks is not, and that is said.
  */
 int ncfg_firewall_import_nftables(const char *json, const char *listing, int iptables_is_there,
+    ncfg_firewall_import_t *out, char *err, size_t err_size);
+
+/*
+ * What iptables translates, from the same saves, as `translation` blocks for the
+ * interfaces `desired` has (10.1066). `six_routed` where this machine passes IPv6
+ * on, since `nat = true` is both families'.
+ */
+int ncfg_firewall_import_translations(const char *save4, const char *save6,
+    const ncfg_document_t *desired, const ncfg_observed_t *observed, int six_routed,
     ncfg_firewall_import_t *out, char *err, size_t err_size);
 
 /*

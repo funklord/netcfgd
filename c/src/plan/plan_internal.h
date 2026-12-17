@@ -388,6 +388,13 @@ void ncfg_plan_replaces_out(ncfg_builder_t *builder);
  * or an empty one iptables left. */
 int ncfg_plan_neighbour_is_quiet(const ncfg_observed_t *observed, const ncfg_firewall_t *firewall,
     const char *seen);
+/* The same of iptables' own translations, seen as the table `nat`. */
+int ncfg_plan_iptables_nat_is_quiet(const ncfg_observed_t *observed,
+    const ncfg_firewall_t *firewall);
+/* And whether one that arrived on `iface` for `host`'s `port` passes: by a rule
+ * for translated traffic, or any that covers it. */
+int ncfg_plan_forward_accepts(const ncfg_document_t *desired, const char *iface, int protocol,
+    int64_t port, const char *host);
 /* The action of `kind` planned already, its id in `id`: 1, or 0. */
 int ncfg_plan_planned(const ncfg_builder_t *builder, int kind, uint32_t *id);
 /* UPnP and NAT-PMP (0310): the holder's warning every time it is on, the

@@ -100,8 +100,19 @@ static void warn_conflicts(ncfg_builder_t *builder, size_t wanted_count)
 	}
 	ncfg_buf_init(&buf, 0);
 	for (i = 0; i < observed->nat_conflict_count; i++) {
-		ncfg_buf_addf(&buf, "%s%s", i ? "`, `" : "",
-		    observed->nat_conflicts[i] ? observed->nat_conflicts[i] : "");
+		const char *table = observed->nat_conflicts[i] ? observed->nat_conflicts[i] : "";
+
+		/* iptables leaves its chain behind, empty; and what `replaces` names
+		 * goes in this very plan (10.1066). */
+		if (strcmp(table, "nat") == 0 && ncfg_plan_iptables_nat_is_quiet(observed,
+		        builder->desired->firewall)) {
+			continue;
+		}
+		ncfg_buf_addf(&buf, "%s%s", buf.length ? "`, `" : "", table);
+	}
+	if (!buf.length) {
+		ncfg_buf_free(&buf);
+		return;
 	}
 	ncfg_plan_warnf(builder->plan, NULL,
 	    "nftables table(s) `%s` also translate source addresses. Traffic matching both is "
@@ -1128,7 +1139,10 @@ static void warn_forwards(ncfg_builder_t *builder)
 			const ncfg_port_forward_t   *forward = &interface->port_forwards[at];
 			const ncfg_firewall_chain_t *chain = &desired->firewall->forward;
 			int                          accepted =
-			    ncfg_plan_forward_accepts_translated(desired) ||
+			    ncfg_plan_forward_accepts(desired, interface->name,
+			        forward->protocol == NCFG_PORT_FORWARD_UDP ? NCFG_FIREWALL_PROTO_UDP
+			                                                   : NCFG_FIREWALL_PROTO_TCP,
+			        forward->to_port.has ? forward->to_port.value : forward->port, forward->to) ||
 			    (forward->to && strcmp(forward->to, NCFG_PORT_FORWARD_SELF) == 0);
 			size_t                       r;
 			size_t                       t;

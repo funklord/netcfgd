@@ -106,4 +106,10 @@ int ncfg_import_rate(const char *text, long burst, char *out, size_t out_size);
 int ncfg_import_finish(import_t *import, ncfg_firewall_import_t *out, int ok, char *err,
     size_t err_size);
 
+/* What iptables translates, as `translation` blocks for interfaces `desired`
+ * has (10.1066), from the saves in `import`. Nothing written where no chain can
+ * go whole, which is said. `six_routed` where this machine passes IPv6 on. */
+int ncfg_import_translations(import_t *import, const ncfg_document_t *desired,
+    const ncfg_observed_t *observed, int six_routed);
+
 #endif /* NCFG_IMPORT_INTERNAL_H */

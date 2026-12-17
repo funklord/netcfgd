@@ -511,6 +511,7 @@ static int decode_firewall_import(ncfg_proto_dec_t *dec, uint32_t object,
 	ncfg_proto_remark_t *items;
 
 	if (!ncfg_proto_get_str(dec, object, "text", 0, what, &out->u.firewall_import.text) ||
+	    !ncfg_proto_get_str(dec, object, "name", 0, what, &out->u.firewall_import.name) ||
 	    !list_of(dec, object, "remarks", 1, what, sizeof(*items), &array, &count, &block)) {
 		return 0;
 	}

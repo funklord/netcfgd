@@ -2467,9 +2467,11 @@ int ncfg_client_config_put_confirmed(ncfg_client_t *client, const char *name, co
 
 /* The firewall this machine runs in iptables, as a `firewall` block. */
 typedef struct {
-	/* The drop-in to store as `firewall`, or NULL where there is nothing to
+	/* What to store, or NULL where there is nothing to
 	 * take over. */
 	char  *text;
+	/* The drop-in to store it as. */
+	char  *name;
 	/* The rules with no equal, each with why, which a switch would lose. */
 	char **left;
 	char **left_why;

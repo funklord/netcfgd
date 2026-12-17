@@ -291,8 +291,17 @@ QString ncfg_firewall_block(const ncfg_firewall_settings &settings)
 	if (!settings.presets.isEmpty()) {
 		body << QStringLiteral("\tpresets = %1").arg(quoted_list(settings.presets));
 	}
-	if (!settings.replaces.isEmpty()) {
-		body << QStringLiteral("\treplaces = %1").arg(quoted_list(settings.replaces));
+	/* Not what a `translation` replaces (10.1066), which is written there: said
+	 * here as well, it would stay out of force after that one is deleted. */
+	QStringList replaces;
+	for (const QString &entry : settings.replaces) {
+		if (!entry.startsWith(QLatin1String("iptables:nat/")) &&
+		    !entry.startsWith(QLatin1String("iptables:mangle/"))) {
+			replaces << entry;
+		}
+	}
+	if (!replaces.isEmpty()) {
+		body << QStringLiteral("\treplaces = %1").arg(quoted_list(replaces));
 	}
 	for (int c = 0; c < 5; c++) {
 		if (!written[c]) {

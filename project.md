@@ -7070,6 +7070,47 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1066 What a machine translates in iptables becomes netcfgd's too {#translation-import}
+
+Status:  settled 2026-12-17
+Decides: translation-import
+
+10.1057 left NAT and port forwards with iptables, so half of the holder's "two
+incompatible worlds" stood: a rule was netcfgd's, the forward it let through was not.
+
+**A block said apart: `translation "wan0" { nat  nat_address  clamp_mss  port_forward
+replaces }`.** A translation is an interface's, an interface's block is one file's, and
+`override` replaces it whole, which is what took an address away at the first try; and
+the daemon does not write `netcfgd.conf`, where most blocks are. It is folded into the
+interface when the files are merged (`merge.c`), so the document, the planner and the
+window know nothing new. Both saying one thing alike is fine, since the window saves an
+interface whole; saying otherwise is an error naming both places. `replaces` goes on to
+the firewall, which keeps it; with no firewall it is refused.
+
+**The same command, a second step**: once netcfgd has the firewall, `ncfg firewall import`
+shows what iptables translates and `take` switches it, under a window of its own. The
+window offers it straight after *Keep it*. The answer carries the drop-in's `name`.
+
+- **A chain goes whole or stays**, named with the rule in the way: a translation lost by
+  the switch is a host nobody reaches. A rule is read by a list of the words it may
+  have, so a match nobody here knows keeps its chain. Docker's own masquerade
+  (`! -o docker0`) does, and a jump to a program's chain is left where it is.
+- **A masquerade of IPv4 alone stays where the machine routes IPv6**: `nat = true` is both
+  families', and would begin translating the other.
+- `-s` beside a masquerade is dropped where it is a private network, which nothing
+  outside could have answered untranslated; a public one keeps the chain.
+
+Two warnings were wrong after a switch that was right: an empty `nat` table, which
+iptables leaves behind, was said to translate too; and a forward that a rule let in by
+port, interface or network was said to be dropped, since only its address was looked for.
+
+*Not done:* an `nft`-native table that translates, firewalld's among them (10.1064), which
+can now be written as blocks and waits for a reader; IPv6 port forwards.
+
+Tests: `tests/live/translation_import.sh`, a router between two namespaces asked with
+packets before, after, after undoing itself, after a boot script, and after the file is
+deleted; `firewall_import_test`, `lower_test`, `gui/tests/firewall_import`.
+
 ## 10.1065 The live suite run whole, and what had stopped testing {#live-suite-2026-12-17}
 
 96 scripts at load 50 to 77: 91 passed or said why they skip, 5 failed, and none of
@@ -7109,9 +7150,10 @@ filter. Its nat and mangle chains were jumps into empty ones, so a table could b
 where those do nothing; what else it needs is a filtering `prerouting` chain, and its
 IPv6 reverse-path rule, which exempts two ICMPv6 types. And netcfgd can only take it
 once firewalld has stopped, which removes the rules, so the text has to be kept between
-the two. fw4 always translates, so it waits on an import that writes `nat` and
-`port_forward` into the interface's block, which 10.1057 left with iptables because an
-override replaces a block whole. fw4's part belongs with the OpenWrt work.
+the two. 10.1066 has since given its translations somewhere to go. **fw4's is not
+wanted**: a router's configuration comes with its image, in the factory layer, and
+netcfgd does not read uci's ([0019](doc/decision/0019-no-importers-for-config-stores-that-rewrite-themselves.md)),
+which its table is only the other side of.
 
 Tests: `firewall_import_test`, `tests/live/firewall_import.sh` with a table `nft -i` owns.
 

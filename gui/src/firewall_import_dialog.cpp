@@ -100,6 +100,7 @@ bool ncfg_firewall_import_dialog::load()
 	const bool                read = connection->firewall_import(&found, &error);
 
 	text = found.text;
+	name = found.name;
 	shown->setPlainText(text);
 	left->setPlainText(found.left.join(QLatin1Char('\n')));
 	const bool some = !found.left.isEmpty();
@@ -114,7 +115,7 @@ bool ncfg_firewall_import_dialog::load()
 	if (!read) {
 		said->setText(error);
 	} else if (text.isEmpty()) {
-		said->setText(tr("Nothing else filters on this machine that could be taken over."));
+		said->setText(tr("Nothing is left on this machine that could be taken over."));
 	}
 	return !text.isEmpty();
 }
@@ -123,7 +124,7 @@ void ncfg_firewall_import_dialog::switch_over()
 {
 	QString error;
 
-	if (!connection->config_put_confirmed(QString::fromLatin1(ncfg_firewall_drop_in), text, false,
+	if (!connection->config_put_confirmed(name, text, false,
 	        window_seconds, &error)) {
 		said->setText(error);
 		return;
@@ -158,7 +159,19 @@ void ncfg_firewall_import_dialog::keep()
 		said->setText(error);
 		return;
 	}
-	settled(tr("Kept. The rules are changed in the firewall tab from here."));
+	const bool first = name == QLatin1String(ncfg_firewall_drop_in);
+	settled(first
+	    ? tr("Kept. The rules are changed in the firewall tab from here.")
+	    : tr("Kept. netcfgd translates addresses and forwards ports here from now on."));
+	/* What iptables translates comes after the firewall (10.1066), so it is
+	 * offered here rather than behind a button to be found again. */
+	if (first && load()) {
+		switch_button->show();
+		anyway->setEnabled(true);
+		said->setText(tr("Kept. This machine also translates addresses or forwards ports in "
+		    "iptables, which is shown above as it would be in netcfgd. Switch that as well, or "
+		    "close this and it goes on as it is."));
+	}
 }
 
 void ncfg_firewall_import_dialog::put_back()

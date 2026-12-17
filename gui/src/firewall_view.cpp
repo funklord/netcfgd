@@ -468,8 +468,16 @@ void ncfg_firewall_view::show_elsewhere()
 		elsewhere->setPlainText(QStringLiteral("could not be read: %1").arg(error));
 		return;
 	}
-	import_button->setVisible(!settings.present && (!found.legacy4.isEmpty() ||
-	    !found.legacy6.isEmpty() || !found.neighbours.isEmpty()));
+	bool offered = !settings.present && (!found.legacy4.isEmpty() || !found.legacy6.isEmpty() ||
+	    !found.neighbours.isEmpty());
+	/* Or netcfgd has the firewall and iptables still translates (10.1066),
+	 * asked only of a firewall that was taken over and not finished. */
+	if (settings.present && !settings.replaces.filter(QStringLiteral("iptables:filter/")).isEmpty() &&
+	    settings.replaces.filter(QStringLiteral("iptables:nat/")).isEmpty()) {
+		ncfg_firewall_import_rows rest;
+		offered = connection->firewall_import(&rest, nullptr) && !rest.text.isEmpty();
+	}
+	import_button->setVisible(offered);
 	if (!found.neighbours.isEmpty()) {
 		text << QStringLiteral("nftables, other programs' chains at the same hooks:");
 		for (const QString &chain : found.neighbours) {

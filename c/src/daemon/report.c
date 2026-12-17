@@ -268,6 +268,9 @@ int ncfg_daemon_firewall_import_encode(const ncfg_firewall_import_t *import, ncf
 	if (import->text) {
 		ncfg_json_write_member_string(&writer, "text", import->text);
 	}
+	if (import->text && import->name) {
+		ncfg_json_write_member_string(&writer, "name", import->name);
+	}
 	ncfg_json_write_key(&writer, "remarks");
 	ncfg_json_write_array_begin(&writer);
 	for (at = 0u; at < import->left_count; at++) {

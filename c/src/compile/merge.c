@@ -524,6 +524,172 @@ static void merge_assignment(ncfg_lower_ctx_t *ctx, ncfg_merged_t *merged,
 	slot->source = source;
 }
 
+static int same_value(const ncfg_ast_value_t *one, const ncfg_ast_value_t *other)
+{
+	size_t at;
+
+	if (!one || !other || one->kind != other->kind || one->string_length != other->string_length ||
+	    one->number != other->number || one->boolean != other->boolean ||
+	    one->entries.count != other->entries.count ||
+	    (one->string_length && memcmp(one->string, other->string, one->string_length) != 0)) {
+		return 0;
+	}
+	for (at = 0; at < one->entries.count; at++) {
+		if (!same_value(one->entries.at[at], other->entries.at[at])) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* Whether two blocks of assignments say the same, in whatever order. */
+static int same_block(const ncfg_ast_block_t *one, const ncfg_ast_block_t *other)
+{
+	size_t at;
+	size_t each;
+
+	if (one->items.count != other->items.count) {
+		return 0;
+	}
+	for (at = 0; at < one->items.count; at++) {
+		const ncfg_ast_item_t *item = one->items.at[at];
+
+		for (each = 0; each < other->items.count; each++) {
+			const ncfg_ast_item_t *seen = other->items.at[each];
+
+			if (item->kind == NCFG_AST_ITEM_ASSIGNMENT && seen->kind == item->kind &&
+			    strcmp(item->as.assignment.key, seen->as.assignment.key) == 0 &&
+			    same_value(item->as.assignment.value, seen->as.assignment.value)) {
+				break;
+			}
+		}
+		if (each == other->items.count) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static ncfg_merged_block_t *block_of(ncfg_merged_t *merged, const char *head, const char *label)
+{
+	size_t at;
+
+	for (at = 0; at < merged->block_count; at++) {
+		const ncfg_ast_block_t *block = merged->blocks[at].block;
+
+		if (strcmp(block->head, head) == 0 &&
+		    (!label || (block->label && strcmp(block->label, label) == 0))) {
+			return &merged->blocks[at];
+		}
+	}
+	return NULL;
+}
+
+/*
+ * One item of a `translation` block into the interface it names.
+ *
+ * Said twice and alike is said once: the window saves an interface whole, with
+ * the translation this block gave it, and that is no disagreement.
+ */
+static void fold_item(ncfg_lower_ctx_t *ctx, ncfg_merged_block_t *target,
+    const ncfg_merged_item_t *from)
+{
+	const ncfg_ast_item_t *item = from->item;
+	size_t                 seen;
+
+	for (seen = 0; seen < target->item_count; seen++) {
+		const ncfg_ast_item_t *earlier = target->items[seen].item;
+
+		if (earlier->kind != item->kind) {
+			continue;
+		}
+		if (item->kind == NCFG_AST_ITEM_BLOCK &&
+		    ncfg_ast_block_same_key(&earlier->as.block, &item->as.block)) {
+			if (!same_block(&earlier->as.block, &item->as.block)) {
+				say_already(ctx, &item->as.block, target->items[seen].source,
+				    earlier->as.block.span.line, "interface");
+			}
+			return;
+		}
+		if (item->kind == NCFG_AST_ITEM_ASSIGNMENT &&
+		    strcmp(earlier->as.assignment.key, item->as.assignment.key) == 0) {
+			if (!same_value(earlier->as.assignment.value, item->as.assignment.value)) {
+				ncfg_diag(ctx, item->as.assignment.span, "`%s` is set otherwise by `interface %s`, "
+				    "at %s:%zu: say it in one of the two", item->as.assignment.key,
+				    target->block->label ? target->block->label : "",
+				    target->items[seen].source ? target->items[seen].source : "<unknown>",
+				    earlier->as.assignment.span.line);
+			}
+			return;
+		}
+	}
+	(void)keep_item(ctx, target, item, from->source);
+}
+
+/*
+ * `translation "wan0" { nat = true  port_forward "web" { ... } }` (10.1066):
+ * what an interface does to addresses, said apart from its block.
+ *
+ * A block is one file's, and `override` replaces it whole, so a drop-in could
+ * not give an interface NAT without repeating everything else the interface is:
+ * the first import of a machine's NAT took its address away. This names the
+ * interface and adds these four and nothing else, and what it replaces goes to
+ * the firewall, which is where that is kept. Folded here, after every file is
+ * read and every `override` done, so nothing past this point knows of it.
+ */
+static void fold_translations(ncfg_lower_ctx_t *ctx, ncfg_merged_t *merged)
+{
+	size_t at = 0;
+
+	while (at < merged->block_count) {
+		ncfg_merged_block_t  from = merged->blocks[at];
+		ncfg_merged_block_t *interface;
+		ncfg_merged_block_t *firewall;
+		size_t               i;
+
+		if (strcmp(from.block->head, "translation") != 0) {
+			at++;
+			continue;
+		}
+		memmove(&merged->blocks[at], &merged->blocks[at + 1u],
+		    (merged->block_count - at - 1u) * sizeof(merged->blocks[0]));
+		merged->block_count--;
+		ctx->source = from.source;
+		interface = from.block->label ? block_of(merged, "interface", from.block->label) : NULL;
+		firewall = block_of(merged, "firewall", NULL);
+		if (!interface) {
+			ncfg_diag(ctx, from.block->span, "`translation` needs the name of an interface this "
+			    "configuration has, and `%s` is none",
+			    from.block->label ? from.block->label : "");
+		}
+		for (i = 0; interface && i < from.item_count; i++) {
+			const ncfg_ast_item_t *item = from.items[i].item;
+			const char            *key = item->kind == NCFG_AST_ITEM_ASSIGNMENT
+			    ? item->as.assignment.key : item->kind == NCFG_AST_ITEM_BLOCK ? item->as.block.head : "";
+
+			ctx->source = from.items[i].source;
+			if (item->kind == NCFG_AST_ITEM_ASSIGNMENT && strcmp(key, "replaces") == 0) {
+				if (!firewall) {
+					ncfg_diag(ctx, item->as.assignment.span, "`replaces` is kept by the `firewall` "
+					    "block, and there is none");
+				} else {
+					(void)keep_item(ctx, firewall, item, from.items[i].source);
+				}
+			} else if ((item->kind == NCFG_AST_ITEM_ASSIGNMENT && (strcmp(key, "nat") == 0 ||
+			               strcmp(key, "nat_address") == 0 || strcmp(key, "clamp_mss") == 0)) ||
+			           (item->kind == NCFG_AST_ITEM_BLOCK && strcmp(key, "port_forward") == 0)) {
+				fold_item(ctx, interface, &from.items[i]);
+			} else {
+				ncfg_diag(ctx, item->kind == NCFG_AST_ITEM_ASSIGNMENT ? item->as.assignment.span
+				    : item->kind == NCFG_AST_ITEM_BLOCK ? item->as.block.span : from.block->span,
+				    "`%s` is not a translation's: nat, nat_address, clamp_mss, port_forward and "
+				    "replaces", key);
+			}
+		}
+		free(from.items);
+	}
+}
+
 int ncfg_merge(const ncfg_source_t *sources, size_t count, ncfg_merged_t **out,
     ncfg_lower_diags_t *diags, char *err, size_t err_size)
 {
@@ -583,6 +749,8 @@ int ncfg_merge(const ncfg_source_t *sources, size_t count, ncfg_merged_t **out,
 			}
 		}
 	}
+
+	fold_translations(&ctx, merged);
 
 	if (ctx.failed) {
 		ncfg_merged_free(merged);

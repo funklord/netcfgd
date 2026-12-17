@@ -431,6 +431,25 @@
 #	port_forward "proxy" { protocol = "tcp"; port = 80; to = "@self"; to_port = 3128 }
 #}
 
+# SAID APART FROM THE INTERFACE (10.1066). `translation "wan0"` gives an
+# interface `nat`, `nat_address`, `clamp_mss` and port forwards from a file of
+# its own, beside the interface's block rather than in place of it. It is what
+# `ncfg firewall import take` writes of a machine that translated in iptables,
+# whose chains it then `replaces`: they are out of force while it stands, and
+# back when it is deleted. Both saying the same is fine; saying otherwise is an
+# error naming both places.
+
+#interface wan0 { config = "dhcp"; forwarding = true }
+#firewall {
+#	replaces = ["iptables:filter/INPUT", "iptables:filter/FORWARD"]
+#	input { policy = "accept" }
+#}
+#translation "wan0" {
+#	replaces = ["iptables:nat/PREROUTING", "iptables:nat/POSTROUTING"]
+#	nat = true
+#	port_forward "web" { protocol = "tcp"; port = 443; to = "192.168.1.10" }
+#}
+
 # SOURCE NAT TO AN ADDRESS (10.1007). `nat = true` masquerades: traffic leaving
 # the uplink takes whatever address the interface holds. `nat_address` names
 # the one it takes instead -- a fixed address, or one of several the uplink

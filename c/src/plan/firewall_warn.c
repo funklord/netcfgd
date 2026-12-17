@@ -67,17 +67,42 @@ int ncfg_plan_forward_accepts_translated(const ncfg_document_t *desired)
 	return 0;
 }
 
-int ncfg_plan_input_accepts(const ncfg_document_t *desired, const char *iface, int protocol,
-    int64_t port)
+/* Whether a rule lets a packet for `host` through as far as its `to` goes: it
+ * has none, names it, or names a network it is in. */
+static int reaches(const ncfg_firewall_rule_t *rule, const char *host)
 {
-	const ncfg_firewall_chain_t *chain;
-	size_t                       r;
-	size_t                       p;
+	ncfg_address_t address;
+	size_t         at;
 
-	if (!ncfg_plan_input_drops(desired)) {
+	if (!host || rule->to_count == 0u) {
 		return 1;
 	}
-	chain = &desired->firewall->input;
+	if (!ncfg_address_parse(host, &address, NULL, 0)) {
+		return 0;
+	}
+	for (at = 0; at < rule->to_count; at++) {
+		ncfg_address_t net;
+		unsigned       bit;
+
+		if (!ncfg_address_parse(rule->to[at], &net, NULL, 0) || net.is_ipv6 != address.is_ipv6) {
+			continue;
+		}
+		for (bit = 0; bit < (net.has_prefix ? net.prefix : net.is_ipv6 ? 128u : 32u) &&
+		    ((net.bytes[bit / 8u] ^ address.bytes[bit / 8u]) & (0x80u >> (bit % 8u))) == 0; bit++) {
+		}
+		if (bit == (net.has_prefix ? net.prefix : net.is_ipv6 ? 128u : 32u)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int chain_accepts(const ncfg_firewall_chain_t *chain, const char *iface, int protocol,
+    int64_t port, const char *host)
+{
+	size_t r;
+	size_t p;
+
 	for (r = 0; r < chain->rule_count; r++) {
 		const ncfg_firewall_rule_t *rule = &chain->rules[r];
 		int                         named = rule->port_count == 0u &&
@@ -89,7 +114,7 @@ int ncfg_plan_input_accepts(const ncfg_document_t *desired, const char *iface, i
 		    /* Asked of no interface in particular, the loopback's own rule is no
 		     * answer: every firewall has one, accepting everything there. */
 		    (rule->interface && !iface && strcmp(rule->interface, "lo") == 0) ||
-		    !names_state(rule, "new")) {
+		    !names_state(rule, "new") || !reaches(rule, host)) {
 			continue;
 		}
 		for (p = 0; port >= 0 && p < rule->port_count; p++) {
@@ -109,6 +134,20 @@ int ncfg_plan_input_accepts(const ncfg_document_t *desired, const char *iface, i
 		}
 	}
 	return 0;
+}
+
+int ncfg_plan_input_accepts(const ncfg_document_t *desired, const char *iface, int protocol,
+    int64_t port)
+{
+	return !ncfg_plan_input_drops(desired) ||
+	    chain_accepts(&desired->firewall->input, iface, protocol, port, NULL);
+}
+
+int ncfg_plan_forward_accepts(const ncfg_document_t *desired, const char *iface, int protocol,
+    int64_t port, const char *host)
+{
+	return ncfg_plan_forward_accepts_translated(desired) ||
+	    chain_accepts(&desired->firewall->forward, iface, protocol, port, host);
 }
 
 int ncfg_plan_lets_the_estate_in(const ncfg_document_t *desired)

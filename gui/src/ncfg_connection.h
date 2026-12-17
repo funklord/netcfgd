@@ -579,6 +579,7 @@ struct ncfg_dns_record_row {
  * before deciding. */
 struct ncfg_firewall_import_rows {
 	QString     text;
+	QString     name; /* the drop-in to store it as: `firewall`, or `translation` (10.1066) */
 	QStringList left;
 	QStringList notes;
 };

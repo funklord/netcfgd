@@ -328,6 +328,100 @@ static void one_family_alone(void)
 	"\",\"name\":\"" hook "\",\"handle\":1,\"type\":\"" type "\",\"hook\":\"" hook \
 	"\",\"prio\":0,\"policy\":\"drop\"}}"
 
+/* What iptables translates, for an interface this machine has (10.1066). */
+static void translations(const char *what, const char *rules, const char *six, int routed,
+    const char *has, const char *has_not, const char *note)
+{
+	static const char      base[] = "interface wan0 {\n\tconfig = \"192.0.2.2/24\"\n}\n"
+	    "interface lan0 {\n\tconfig = \"192.168.1.1/24\"\n}\n"
+	    "firewall {\n\tinput { policy = \"accept\" }\n}\n";
+	char                   err[NCFG_ERROR_MAX] = "";
+	ncfg_firewall_import_t import;
+	ncfg_document_t       *desired = compiled(base);
+	ncfg_document_t       *after = NULL;
+	ncfg_observed_address_t held;
+	ncfg_observed_t        observed;
+	int                    ok;
+
+	memset(&observed, 0, sizeof(observed));
+	memset(&held, 0, sizeof(held));
+	held.interface = (char *)"wan0";
+	held.address = (char *)"192.0.2.2/24";
+	observed.addresses = &held;
+	observed.address_count = 1u;
+	ok = desired && ncfg_firewall_import_translations(rules, six, desired, &observed, routed,
+	    &import, err, sizeof(err));
+	if (ok) {
+		ok = (!has || (import.text && strstr(import.text, has))) &&
+		    (!has_not || !import.text || !strstr(import.text, has_not)) &&
+		    (note ? noted(&import, note) : import.note_count == 0u);
+		if (ok && import.text) {
+			char *whole = malloc(strlen(base) + strlen(import.text) + 1u);
+
+			if (whole) {
+				(void)snprintf(whole, strlen(base) + strlen(import.text) + 1u, "%s%s", base,
+				    import.text);
+				after = compiled(whole);
+			}
+			ok = after != NULL;
+			free(whole);
+		}
+		if (!ok) {
+			printf("%s\n%s\n", import.text ? import.text : "(nothing)",
+			    import.note_count ? import.notes[0] : "(no note)");
+		}
+		ncfg_firewall_import_free(&import);
+	}
+	ncfg_document_free(after);
+	ncfg_document_free(desired);
+	check(ok, what);
+}
+
+#define NAT_TABLE(rules) "*nat\n:PREROUTING ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n" \
+	":DOCKER - [0:0]\n" rules "COMMIT\n"
+#define MASQUERADE "-A POSTROUTING -o wan0 -j MASQUERADE\n"
+
+static void what_iptables_translates(void)
+{
+	translations("a masquerade is `nat`", NAT_TABLE(MASQUERADE), NULL, 0, "\tnat = true\n", NULL,
+	    NULL);
+	translations("  but IPv4's alone where IPv6 is routed stays, `nat` being both's",
+	    NAT_TABLE(MASQUERADE), NULL, 1, NULL, "nat = true", "routes IPv6 too");
+	translations("  and goes where both masquerade", NAT_TABLE(MASQUERADE), NAT_TABLE(MASQUERADE), 1,
+	    "\tnat = true\n", NULL, NULL);
+	translations("IPv6's alone stays", NULL, NAT_TABLE(MASQUERADE), 1, NULL, "nat = true",
+	    "POSTROUTING chain stays");
+	translations("an address is `nat_address`", NAT_TABLE("-A POSTROUTING -s 10.0.0.0/8 -o wan0 "
+	    "-j SNAT --to-source 192.0.2.2\n"), NULL, 1, "nat_address = \"192.0.2.2\"", "nat = true", NULL);
+	translations("a range of them stays", NAT_TABLE("-A POSTROUTING -o wan0 -j SNAT --to-source "
+	    "192.0.2.2-192.0.2.5\n"), NULL, 0, NULL, "translation", "translates to one address");
+	translations("what is translated for one public network alone stays", NAT_TABLE("-A POSTROUTING "
+	    "-s 198.51.100.0/24 -o wan0 -j MASQUERADE\n"), NULL, 0, NULL, "translation", "from 198.51.100.0/24");
+	translations("Docker's own masquerade keeps the chain", NAT_TABLE(MASQUERADE
+	    "-A POSTROUTING -s 172.17.0.0/16 ! -o docker0 -j MASQUERADE\n"), NULL, 0, NULL, "nat = true",
+	    "cannot say `!`");
+	translations("a jump to Docker's chain is left there and the forward goes",
+	    NAT_TABLE("-A PREROUTING -m addrtype --dst-type LOCAL -j DOCKER\n"
+	    "-A PREROUTING -i wan0 -p tcp -m tcp --dport 443 -j DNAT --to-destination 192.168.1.10:8443\n"),
+	    NULL, 0, "to_port = 8443", NULL, NULL);
+	translations("a forward by the address it was sent to is the interface's that has it",
+	    NAT_TABLE("-A PREROUTING -d 192.0.2.2/32 -p udp -m udp --dport 53 -j DNAT --to-destination "
+	    "192.168.1.10\n"), NULL, 0, "translation \"wan0\"", NULL, NULL);
+	translations("  and by one nothing has stays", NAT_TABLE("-A PREROUTING -d 192.0.2.99/32 -p udp "
+	    "-m udp --dport 53 -j DNAT --to-destination 192.168.1.10\n"), NULL, 0, NULL, "translation",
+	    "no address of the interface");
+	translations("a redirect is a forward to this host", NAT_TABLE("-A PREROUTING -i lan0 -p tcp "
+	    "-m tcp --dport 80 -j REDIRECT --to-ports 3128\n"), NULL, 0, "to = \"@self\"", NULL, NULL);
+	translations("a chain of the operator's own keeps the one that jumps to it",
+	    NAT_TABLE("-A PREROUTING -j mine\n"), NULL, 0, NULL, "translation", "nothing like `mine`");
+	translations("an interface netcfgd does not have keeps its chain",
+	    NAT_TABLE("-A POSTROUTING -o ppp9 -j MASQUERADE\n"), NULL, 0, NULL, "translation",
+	    "no `interface ppp9`");
+	translations("one chain that stays takes nothing with it", NAT_TABLE("-A PREROUTING -m mark "
+	    "--mark 0x1 -j ACCEPT\n" MASQUERADE), NULL, 0,
+	    "replaces = [\"iptables:nat/POSTROUTING\"]", "PREROUTING", "PREROUTING chain stays");
+}
+
 static void which_nftables_table_is_taken(void)
 {
 	char                   err[NCFG_ERROR_MAX] = "";
@@ -468,6 +562,7 @@ int main(void)
 	what_the_hard_shapes_become();
 	one_family_alone();
 	which_nftables_table_is_taken();
+	what_iptables_translates();
 	the_old_rules_go_and_come_back();
 	if (failures) {
 		printf("firewall_import_test: %d check(s) FAILED\n", failures);

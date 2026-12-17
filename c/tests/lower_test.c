@@ -3899,7 +3899,10 @@ static void interface_cases(void)
  *     are in, declared in the block above it, and a class no tree has is
  *     refused on purpose (10.1008).
  *
- * All nine are correct as documentation and meaningless in isolation. A gate
+ *   - `translation` joins an interface, and one that is not there is refused
+ *     (10.1066); `translation_cases` compiles it beside one.
+ *
+ * All ten are correct as documentation and meaningless in isolation. A gate
  * that silently tolerated "anything that does not compile" would tolerate the
  * next real error too. `tool/example_gate.py` keeps the same list.
  */
@@ -3918,6 +3921,8 @@ static const char *const expected_incomplete[] = {
 	/* The htb classes' device, declared in the block above it (10.1008). */
 	"firewall {\n\tpostrouting {\n\t\tpolicy = \"accept\"\n\t\tcontinue \"sip\"",
 	"global {\n\tcable_and_wifi = \"switch\"",
+	/* Its interface and its firewall are the blocks above it (10.1066). */
+	"translation \"wan0\" {",
 };
 
 /* Every top-level block head this build accepts. The example calls itself
@@ -3925,7 +3930,7 @@ static const char *const expected_incomplete[] = {
  * entirely is invisible to a gate that only compiles what is there --
  * `bluetooth` was in the language from 0149 and in that file never. */
 static const char *const block_heads[] = { "global", "interface", "device", "network",
-	"access_point", "rule", "linkset", "bluetooth", "host_list" };
+	"access_point", "rule", "linkset", "bluetooth", "host_list", "translation" };
 
 static char *read_example(size_t *length_out)
 {
@@ -5897,6 +5902,40 @@ static void user_chain_cases(void)
 	    "what leaving it out does", "spoofed = false is refused as saying nothing");
 }
 
+/* What an interface translates, said apart from its block (10.1066). */
+static void translation_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("translation \"wan0\" {\n\tnat = true\n\tclamp_mss = true\n"
+	    "\tport_forward \"web\" { protocol = \"tcp\"; port = 443; to = \"192.168.1.10\" }\n}\n"
+	    "interface wan0 {\n\tconfig = \"192.0.2.2/24\"\n\tnat = true\n}\n",
+	    "a translation joins its interface, written before it and saying one thing again");
+	check(document && document->interface_count == 1u && document->interfaces[0].nat.value &&
+	        document->interfaces[0].clamp_mss && document->interfaces[0].port_forward_count == 1u &&
+	        document->interfaces[0].addressing_count == 1u, "  which keeps what its block says");
+	ncfg_document_free(document);
+	document = compiles("interface wan0 {\n\tconfig = \"192.0.2.2/24\"\n}\n"
+	    "firewall {\n\treplaces = [\"iptables:filter/INPUT\"]\n\tinput { policy = \"accept\" }\n}\n"
+	    "translation \"wan0\" {\n\tnat = true\n"
+	    "\treplaces = [\"iptables:nat/POSTROUTING\", \"iptables:filter/INPUT\"]\n}\n",
+	    "what it replaces goes to the firewall");
+	check(document && document->firewall && document->firewall->replace_count == 2u,
+	    "  each once");
+	ncfg_document_free(document);
+	refuses("interface wan0 {\n\tnat = false\n}\ntranslation \"wan0\" { nat = true }\n",
+	    "set otherwise by `interface wan0`", "a disagreement is refused");
+	refuses("interface wan0 {\n\tport_forward \"a\" { protocol = \"tcp\"; port = 1; to = \"10.0.0.1\" }\n}\n"
+	    "translation \"wan0\" { port_forward \"a\" { protocol = \"tcp\"; port = 1; to = \"10.0.0.2\" } }\n",
+	    "already set", "  and one port sent to two hosts");
+	refuses("translation \"wan9\" { nat = true }\n", "name of an interface",
+	    "a translation for no interface is refused");
+	refuses("interface wan0 { }\ntranslation \"wan0\" { config = \"192.0.2.1/24\" }\n",
+	    "not a translation's", "and one that would set an address");
+	refuses("interface wan0 { }\ntranslation \"wan0\" { replaces = [\"iptables:nat/POSTROUTING\"] }\n",
+	    "kept by the `firewall`", "and one that replaces with no firewall");
+}
+
 static void switch_cases(void)
 {
 	ncfg_document_t        *document;
@@ -5941,6 +5980,7 @@ int main(void)
 	route_cases();
 	precedence_cases();
 	global_cases();
+	translation_cases();
 	switch_cases();
 	firewall_tunnel_protocol_cases();
 	clamp_mss_cases();

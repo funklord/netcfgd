@@ -819,6 +819,8 @@ typedef struct {
 		/* `text` absent where nothing is there to take over. */
 		struct {
 			ncfg_proto_str_t           text;
+			/* The drop-in to store it as, where that is not `firewall`. */
+			ncfg_proto_str_t           name;
 			const ncfg_proto_remark_t *remarks;
 			size_t                     remark_count;
 		} firewall_import;

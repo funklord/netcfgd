@@ -89,6 +89,43 @@ int ncfg_plan_neighbour_is_quiet(const ncfg_observed_t *observed, const ncfg_fir
 	return 0;
 }
 
+/* The table `nat` is iptables' where its saves say so, and then it translates a
+ * source by a rule of POSTROUTING or not at all. One nobody's save has is a
+ * table of nft's own by that name. */
+int ncfg_plan_iptables_nat_is_quiet(const ncfg_observed_t *observed,
+    const ncfg_firewall_t *firewall)
+{
+	const struct {
+		char *const *lines;
+		size_t       count;
+	} held[2] = { { observed->iptables_nft, observed->iptables_nft_count },
+		{ observed->ip6tables_nft, observed->ip6tables_nft_count } };
+	size_t family;
+	size_t at;
+	int    iptables = 0;
+
+	for (at = 0; firewall && at < firewall->replace_count; at++) {
+		if (strcmp(firewall->replaces[at], "iptables:nat/POSTROUTING") == 0) {
+			return 1;
+		}
+	}
+	for (family = 0; family < 2u; family++) {
+		int inside = 0;
+
+		for (at = 0; at < held[family].count; at++) {
+			const char *line = held[family].lines[at];
+
+			if (line[0] == '*') {
+				inside = strcmp(line, "*nat") == 0;
+				iptables = iptables || inside;
+			} else if (inside && strncmp(line, "-A POSTROUTING ", 15u) == 0) {
+				return 0;
+			}
+		}
+	}
+	return iptables;
+}
+
 /* A table of nft's own, `nftables:inet/filter`, seen as a chain of it or as
  * the table. */
 static int table_is_there(const ncfg_observed_t *observed, const char *entry)
