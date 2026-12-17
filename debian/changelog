@@ -1,3 +1,14 @@
+netcfgd (0.89-001) unstable; urgency=medium
+
+  * The window saves the name that was typed: one offered that began so was
+    put in its place, also for a rule's protocol and the user of a grant.
+  * `ncfg firewall import` takes over firewalld's rules, beside its own until
+    it is stopped.
+  * On a phone, dialogs and lists no longer end the app where a screen reader
+    runs.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 15:54:00 +0100
+
 netcfgd (0.89) unstable; urgency=medium
 
   * The firewall is in place before any link, address or route at boot, and
