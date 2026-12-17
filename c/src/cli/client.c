@@ -82,6 +82,12 @@ const char *ncfg_cli_describe_answer(const ncfg_proto_response_t *response, char
 	}
 }
 
+const char *ncfg_cli_at_words(const ncfg_cli_options_t *options, char *out, size_t out_size)
+{
+	(void)snprintf(out, out_size, "%s%s", options->at ? " --at " : "", options->at ? options->at : "");
+	return out;
+}
+
 const char *ncfg_cli_daemon_socket(const ncfg_cli_options_t *options, char *out, size_t out_size)
 {
 	char run_dir[NCFG_CLI_PATH_MAX];

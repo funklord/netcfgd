@@ -1160,6 +1160,12 @@ const char *ncfg_cli_describe_answer(const ncfg_proto_response_t *response, char
  */
 const char *ncfg_cli_daemon_socket(const ncfg_cli_options_t *options, char *out, size_t out_size);
 
+/* ` --at HOST` where the command went to another machine, and nothing where it did
+ * not: for a line that tells the person what to run next, which then has to be
+ * run of that host too. `ncfg confirm` alone keeps this machine's window and lets
+ * that one undo itself. Returns `out`. */
+const char *ncfg_cli_at_words(const ncfg_cli_options_t *options, char *out, size_t out_size);
+
 /*
  * Whether there is something at that path to talk to.
  *

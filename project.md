@@ -7106,7 +7106,9 @@ Decides: firewall-import-at
 host's, the switch is its netcfgd's, and it undoes itself there unless `ncfg confirm
 --at HOST` follows. What was wrong was what it said: plain `ncfg confirm`, which would
 have kept this machine's window and let that one undo itself, and a line blaming a
-`confirm` setting that host does not have. Many hosts at once were refused
+`confirm` setting that host does not have. `ncfg apply --at HOST --confirm-within`
+and `ncfg profile set --at` said the same of this machine, and name the host now
+(`ncfg_cli_at_words`). Many hosts at once were refused
 already (10.708), and are tested to be: each one's left-out rules are read before they go.
 
 Tests: `c/tests/node_fleet.sh`, over a real pair of nodes, with the old rules back when

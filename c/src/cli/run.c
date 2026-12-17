@@ -2925,9 +2925,12 @@ static int say_journal(const ncfg_proto_payload_t *payload, const ncfg_cli_optio
 			ncfg_out_line("the daemon then arms the window on the pass that applies "
 			    "them.");
 		} else {
-			ncfg_out_writef("confirm window open for %llds -- run `ncfg confirm` to "
-			    "keep this, or `ncfg revert` to undo it now\n",
-			    (long long)options->confirm.value);
+			char at[NCFG_CLI_TEXT_MAX];
+
+			(void)ncfg_cli_at_words(options, at, sizeof(at));
+			ncfg_out_writef("confirm window open for %llds -- run `ncfg confirm%s` to "
+			    "keep this, or `ncfg revert%s` to undo it now\n",
+			    (long long)options->confirm.value, at, at);
 		}
 	}
 	/* The local path's summary, in its words, so that what an operator reads

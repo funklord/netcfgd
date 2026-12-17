@@ -1113,6 +1113,11 @@ static void the_socket_lives_under_the_run_directory(void)
 
 	memset(&options, 0, sizeof(options));
 	options.run_dir = "/run/example";
+	options.at = "gateway";
+	check(strcmp(ncfg_cli_at_words(&options, where, sizeof(where)), " --at gateway") == 0,
+	    "what to run next of another host names it");
+	options.at = NULL;
+	check(strcmp(ncfg_cli_at_words(&options, where, sizeof(where)), "") == 0, "  and nothing of this one");
 	check(ncfg_cli_daemon_socket(&options, where, sizeof(where)) != NULL &&
 	    strcmp(where, "/run/example/netcfgd.sock") == 0,
 	    "the socket is `netcfgd.sock` under the run directory");

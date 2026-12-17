@@ -101,6 +101,7 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 	ncfg_proto_request_t request;
 	ncfg_proto_message_t message;
 	char                 socket[NCFG_CLI_TEXT_MAX];
+	char                 at[NCFG_CLI_TEXT_MAX];
 	const int            take = count >= 2u && strcmp(positional[1], "take") == 0;
 	const int            anyway = take && count == 3u && strcmp(positional[2], "anyway") == 0;
 	size_t               left;
@@ -111,6 +112,7 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 		ncfg_error_set(err, err_size, USAGE);
 		return 0;
 	}
+	(void)ncfg_cli_at_words(options, at, sizeof(at));
 	if (!ncfg_cli_daemon_socket(options, socket, sizeof(socket))) {
 		ncfg_error_set(err, err_size, "the run directory makes a socket path too long to "
 		    "connect to");
@@ -138,8 +140,8 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 			}
 			(void)say_remarks(&message.u.response);
 			if (message.u.response.u.firewall_import.text.bytes) {
-				ncfg_out_line("\n`ncfg firewall import take` switches to it, and back again unless "
-				    "`ncfg confirm` follows.");
+				ncfg_out_writef("\n`ncfg firewall import take%s` switches to it, and back again unless "
+				    "`ncfg confirm%s` follows.\n", at, at);
 			}
 			ok = 1;
 		}
@@ -170,14 +172,10 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
 	    ? options->confirm.value : WINDOW_S;
 	ok = ncfg_cli_ask_ok(socket, &request, err, err_size);
 	if (ok && !options->json) {
-		/* Of another host, `ncfg confirm` alone would keep this one's window and
-		 * let that one undo itself. */
 		ncfg_out_writef("netcfgd is switching to it. See that you still reach %s machine and what "
-		                "it serves, then\n\n  ncfg confirm%s%s\n\nwithin %lld seconds. Without that, "
-		                "or on `ncfg revert%s%s`, the old rules are back as they were.\n",
-		    options->at ? "that" : "this", options->at ? " --at " : "", options->at ? options->at : "",
-		    (long long)request.u.put.confirm.value, options->at ? " --at " : "",
-		    options->at ? options->at : "");
+		                "it serves, then\n\n  ncfg confirm%s\n\nwithin %lld seconds. Without that, "
+		                "or on `ncfg revert%s`, the old rules are back as they were.\n",
+		    options->at ? "that" : "this", at, (long long)request.u.put.confirm.value, at);
 	} else if (ok) {
 		ncfg_out_writef("{\"confirm_within\":%lld}\n", (long long)request.u.put.confirm.value);
 	}

@@ -489,6 +489,7 @@ static int is_known(const listing_t *found, const char *name)
 static int set(const char **rest, size_t count, const ncfg_cli_options_t *options, char *err,
     size_t err_size)
 {
+	char        at[NCFG_CLI_TEXT_MAX];
 	char        socket_path[NCFG_CLI_PATH_MAX];
 	char        config_dir[NCFG_CLI_PATH_MAX];
 	char        factory_dir[NCFG_CLI_PATH_MAX];
@@ -609,8 +610,9 @@ static int set(const char **rest, size_t count, const ncfg_cli_options_t *option
 	/* Said because a profile switch is the change most likely to need it: it is
 	 * large, deliberate, and cannot be undone from the far end of a link it
 	 * just took down. */
-	ncfg_out_line("`ncfg plan` shows what that changes; `ncfg apply --confirm-within 60` "
-	    "keeps a way back");
+	(void)ncfg_cli_at_words(options, at, sizeof(at));
+	ncfg_out_writef("`ncfg plan%s` shows what that changes; `ncfg apply%s --confirm-within 60` "
+	    "keeps a way back\n", at, at);
 	return 1;
 }
 

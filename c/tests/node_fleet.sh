@@ -387,7 +387,7 @@ else
 	printf '*filter\n:INPUT DROP [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n-A INPUT -i lo -j ACCEPT\n-A INPUT -p tcp --dport 22 -j ACCEPT\nCOMMIT\n' |
 		iptables-nft-restore
 	XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" firewall import --at "$host" > "$R/import.out" 2>&1
-	grep -q 'port = 22' "$R/import.out" && [ "$(old)" = DROP ] && [ ! -e "$R/conf/conf.d/firewall.conf" ]
+	grep -q 'port = 22' "$R/import.out" && grep -q "import take --at $host" "$R/import.out" && [ "$(old)" = DROP ] && [ ! -e "$R/conf/conf.d/firewall.conf" ]
 	check $? "firewall import --at A shows A's iptables in netcfgd's words, and changes nothing"
 	XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" firewall import take --at "$host" --confirm-within 8 \
 		--config-dir "$R/bconf" > "$R/take.out" 2>&1
