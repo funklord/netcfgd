@@ -15,9 +15,61 @@
 #include "ncfg/log.h"
 #include "ncfg/wds.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <linux/nl80211.h>
+
+/* What station radio INDEX has heard, into LINK; nothing where it was not answered. */
+#define HEARD_MAX 64u
+
+static void ask_heard(const ncfg_observe_kernel_t *genl, const ncfg_genl_family_t *family,
+    uint32_t index, ncfg_observed_link_t *link)
+{
+	ncfg_netlink_reply_t reply;
+	ncfg_buf_t           message;
+	char                 why[NCFG_ERROR_MAX];
+	size_t               at;
+	size_t               was;
+
+	memset(&reply, 0, sizeof(reply));
+	ncfg_buf_init(&message, 0);
+	if (!ncfg_wds_heard_request(&message, family, index, 0, why, sizeof(why)) ||
+	    !observe_genl_ask(genl, &message, &reply, why, sizeof(why))) {
+		ncfg_buf_free(&message);
+		ncfg_log_emitf("observe", NCFG_LOG_DEBUG, "what %s has heard could not be read: %s",
+		    link->name, why);
+		return;
+	}
+	ncfg_buf_free(&message);
+	link->heard = calloc(HEARD_MAX, sizeof(*link->heard));
+	for (at = 0; link->heard && at < reply.count && link->heard_count < HEARD_MAX; at++) {
+		uint8_t ssid[32];
+		size_t  length;
+		char    hex[65];
+		size_t  byte;
+
+		if (!ncfg_wds_heard_parse(reply.items[at].bytes, reply.items[at].length, ssid, &length,
+		        why, sizeof(why)) || length == 0u) {
+			continue;
+		}
+		for (byte = 0; byte < length; byte++) {
+			(void)snprintf(hex + 2u * byte, sizeof(hex) - 2u * byte, "%02x", ssid[byte]);
+		}
+		for (was = 0; was < link->heard_count && strcmp(link->heard[was], hex) != 0; was++) {
+		}
+		if (was == link->heard_count) {
+			link->heard[link->heard_count] = strdup(hex);
+			link->heard_count += link->heard[link->heard_count] != NULL;
+		}
+	}
+	ncfg_netlink_reply_free(&reply);
+	if (link->heard && link->heard_count == 0u) {
+		free(link->heard);
+		link->heard = NULL;
+	}
+}
 
 int ncfg_observe_wds_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *observed,
     char *err, size_t err_size)
@@ -53,8 +105,8 @@ int ncfg_observe_wds_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *ob
 	ok = ncfg_wds_interfaces_request(&message, &family, 0, why, sizeof(why)) &&
 	    observe_genl_ask(genl, &message, &reply, why, sizeof(why));
 	ncfg_buf_free(&message);
-	ncfg_genl_family_free(&family);
 	if (!ok) {
+		ncfg_genl_family_free(&family);
 		ncfg_log_emitf("observe", NCFG_LOG_NOTE,
 		    "the radios' four-address mode could not be read: %s", why);
 		return 1;
@@ -73,6 +125,9 @@ int ncfg_observe_wds_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *ob
 				continue;
 			}
 			found->wds = radio.has_four_address && radio.four_address;
+			if (radio.has_iftype && radio.iftype == NL80211_IFTYPE_STATION && !found->heard) {
+				ask_heard(genl, &family, radio.index, found);
+			}
 			if (radio.ssid_length) {
 				found->joined.has = 1;
 				memcpy(found->joined.bytes, radio.ssid, radio.ssid_length);
@@ -81,5 +136,6 @@ int ncfg_observe_wds_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *ob
 		}
 	}
 	ncfg_netlink_reply_free(&reply);
+	ncfg_genl_family_free(&family);
 	return 1;
 }

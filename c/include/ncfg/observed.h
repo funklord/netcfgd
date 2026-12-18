@@ -614,6 +614,10 @@ typedef struct {
 	/* The network a station radio is joined to, as nl80211 says (0348); `has` 0
 	 * where it is joined to none, or was not asked. */
 	ncfg_ssid_t joined;
+	/* The networks a station radio has heard lately, each SSID in lowercase hex;
+	 * one that does not say its name is not among them. */
+	char  **heard;
+	size_t  heard_count;
 	/* A mesh point's peers with an established link (`mesh plink ESTAB`),
 	 * as MACs in the kernel's spelling (doc/journal.md 10.686). Asked of nl80211,
 	 * and only of mesh points; empty elsewhere and where it was not answered. */

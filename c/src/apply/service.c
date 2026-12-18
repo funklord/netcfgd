@@ -191,6 +191,7 @@ int ncfg_service_execute(const ncfg_service_t *service, const ncfg_op_t *op, cha
 	case NCFG_OP_LINK_SET_RINGS:
 	case NCFG_OP_LINK_SET_WDS:
 	case NCFG_OP_WIFI_JOIN:
+	case NCFG_OP_WIFI_SCAN:
 	case NCFG_OP_LINK_SET_ISOLATED:
 	case NCFG_OP_LINK_SET_WOL:
 	case NCFG_OP_LINK_SET_IPV6_TOKEN:

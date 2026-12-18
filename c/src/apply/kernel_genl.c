@@ -900,9 +900,20 @@ int ncfg_kernel_join_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, c
 	}
 	seq = ncfg_netlink_take_seq(&socket);
 	ncfg_buf_init(&message, 0);
-	ok = ncfg_wds_join_request(&message, &family, (uint32_t)index, ssid, length, seq, err,
-	    err_size);
-	if (ok) {
+	ok = op->kind == NCFG_OP_WIFI_SCAN
+	    ? ncfg_wds_scan_request(&message, &family, (uint32_t)index, seq, err, err_size)
+	    : ncfg_wds_join_request(&message, &family, (uint32_t)index, ssid, length, seq, err,
+	          err_size);
+	if (ok && op->kind == NCFG_OP_WIFI_SCAN) {
+		(void)snprintf(doing, sizeof(doing), "have %s look for networks", op->u.wifi_join.name);
+		ncfg_log_emitf("wifi", NCFG_LOG_DEBUG, "%s, as its own station", doing);
+		ok = ncfg_kernel_send(&socket, &message, seq, op->kind, doing, err, err_size);
+		/* One under way already is the look that was asked for. */
+		if (!ok && strstr(err, "busy")) {
+			ok = 1;
+			err[0] = '\0';
+		}
+	} else if (ok) {
 		if (length) {
 			(void)snprintf(doing, sizeof(doing), "join %s to the open network %s",
 			    op->u.wifi_join.name, op->u.wifi_join.network ? op->u.wifi_join.network : "?");

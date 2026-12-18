@@ -4,7 +4,7 @@
  *
  * WHAT THE WITNESS COMPARISON PROVES, AND HOW
  *   `doc/schema/plan.json` is one plan carrying **every op there is** -- one
- *   sample each, fifty-eight of them -- with an inverse on every action, one
+ *   sample each, fifty-nine of them -- with an inverse on every action, one
  *   warning, one refusal and one stranded credential. It is built here by hand
  *   exactly as `crates/netcfgd-plan/tests/frozen.rs` builds it, written, and
  *   compared **byte for byte against the witness with its whitespace
@@ -397,6 +397,7 @@ static size_t witness_ops(ncfg_op_t *ops, size_t max, const ncfg_route_t *route,
 	OP(NCFG_OP_WIFI_JOIN)->u.wifi_join.name = "wlan0";
 	ops[at - 1u].u.wifi_join.network = "Hall";
 	ops[at - 1u].u.wifi_join.ssid = "48616c6c";
+	OP(NCFG_OP_WIFI_SCAN)->u.wifi_join.name = "wlan0";
 	OP(NCFG_OP_LINK_SET_ISOLATED)->u.set_isolated.name = "eth0";
 	ops[at - 1u].u.set_isolated.on = 1;
 	/* What wakes the machine, over ethtool (10.917): the magic packet. */
@@ -740,7 +741,7 @@ static void the_frozen_witness(void)
 
 	plan = build_witness(ops, &count);
 	check(plan != NULL && !ncfg_plan_failed(plan), "the witness plan is built");
-	check(count == 58u, "and carries every op there is: fifty-eight");
+	check(count == 59u, "and carries every op there is: fifty-nine");
 	if (!plan) {
 		free(raw);
 		return;
@@ -825,7 +826,7 @@ static void the_frozen_witness(void)
  * The tag used to be serde's `snake_case` of the variant while the name was a
  * function, so one operation had two spellings and only a client outside the
  * workspace could see both at once (0082). Here they are one function, so what
- * this checks instead is the list: a sorted roll-call of fifty-eight names,
+ * this checks instead is the list: a sorted roll-call of fifty-nine names,
  * which fails when one is renamed, added or lost. `link.set_wds` was the
  * forty-ninth (10.587 item 4); `neighbour.add` and `neighbour.del` are the
  * fiftieth and fifty-first (10.595), and `station.steer` the fifty-second
@@ -833,7 +834,7 @@ static void the_frozen_witness(void)
  * `link.set_rings` the fifty-fourth (10.881), `link.set_isolated` the
  * fifty-fifth (10.912), `link.set_wol` the fifty-sixth (10.917), and
  * `firewall.replaces` the fifty-seventh (10.1057), and `wifi.join` the fifty-eighth
- * (0348).
+ * and `wifi.scan` the fifty-ninth (0348).
  */
 static void the_op_vocabulary(void)
 {
@@ -852,17 +853,17 @@ static void the_op_vocabulary(void)
 		"route.add", "route.del", "rule.add",
 		"rule.del", "station.steer", "sysctl.set_accept_ra", "sysctl.set_forwarding",
 		"sysctl.set_privacy", "wg.set_device", "wg.set_peers", "wifi.associate",
-		"wifi.disassociate", "wifi.join", "wifi.set_profiles", "wifi.set_regdom" };
+		"wifi.disassociate", "wifi.join", "wifi.scan", "wifi.set_profiles", "wifi.set_regdom" };
 	const size_t count = sizeof(expected) / sizeof(expected[0]);
 	int          complete = 1;
 	size_t       i;
 	size_t       j;
 
-	check(count == 58u, "the vocabulary is fifty-eight ops");
+	check(count == 59u, "the vocabulary is fifty-nine ops");
 	for (i = 0; i < count; i++) {
 		int found = 0;
 
-		for (j = 0; j < 58u; j++) {
+		for (j = 0; j < 59u; j++) {
 			ncfg_op_t op;
 
 			memset(&op, 0, sizeof(op));
@@ -877,7 +878,7 @@ static void the_op_vocabulary(void)
 			complete = 0;
 		}
 	}
-	for (j = 0; j < 58u; j++) {
+	for (j = 0; j < 59u; j++) {
 		ncfg_op_t op;
 		int       found = 0;
 

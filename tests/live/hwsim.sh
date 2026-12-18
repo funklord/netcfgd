@@ -1269,8 +1269,15 @@ network "netcfgd-test" {
 	config = "null"
 }
 
+network "netcfgd-absent" {
+	wifi   { open = true }
+	metric = 1
+	config = "null"
+}
+
 network "netcfgd-open" {
 	wifi   { open = true }
+	metric = 10
 	config = "null"
 }
 
@@ -1299,7 +1306,8 @@ joined_open() {
 	done
 }
 joined_open 'SSID: netcfgd-open' 200
-contains "the radio is joined to the open network, by netcfgd" "$link_now" "SSID: netcfgd-open"
+contains "the radio is joined to the open network it hears, by netcfgd" "$link_now" \
+	"SSID: netcfgd-open"
 check "  with no supplicant on it" \
 	"$(ls "$work/ctrl" 2>/dev/null | grep -cx "$sta_dev" || true)" 0
 sleep 1

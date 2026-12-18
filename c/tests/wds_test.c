@@ -134,6 +134,14 @@ static void the_requests(void)
 	ncfg_buf_free(&message);
 	ncfg_buf_free(&body);
 	ncfg_buf_init(&message, 0);
+	ncfg_buf_init(&body, 0);
+	check(ncfg_wds_scan_request(&message, &family, 7u, 5, err, sizeof(err)) &&
+	        ncfg_wire_request_parts(&message, "nl80211", &kind, &flags, &body, err, sizeof(err)) &&
+	        (unsigned char)body.data[0] == NL80211_CMD_TRIGGER_SCAN,
+	    "a look for networks is a TRIGGER_SCAN");
+	ncfg_buf_free(&message);
+	ncfg_buf_free(&body);
+	ncfg_buf_init(&message, 0);
 	check(!ncfg_wds_join_request(&message, &family, 7u, (const uint8_t *)"x", 33u, 4, err,
 	          sizeof(err)),
 	    "an SSID longer than 32 bytes is refused");
@@ -178,10 +186,58 @@ static void the_reply(void)
 	ncfg_buf_free(&payload);
 }
 
+/* A GET_SCAN reply: one BSS with these information elements. */
+static void heard(ncfg_buf_t *out, const uint8_t *elements, size_t length)
+{
+	ncfg_genl_header_t header = { NL80211_CMD_NEW_SCAN_RESULTS, 1 };
+	ncfg_buf_t         bss;
+
+	ncfg_buf_init(out, 0);
+	ncfg_buf_init(&bss, 0);
+	ncfg_genl_header_encode(&header, out);
+	ncfg_wire_attr_put(&bss, NL80211_BSS_INFORMATION_ELEMENTS, elements, length);
+	ncfg_wire_attr_put_nested(out, NL80211_ATTR_BSS, &bss);
+	ncfg_buf_free(&bss);
+}
+
+static void what_is_heard(void)
+{
+	static const uint8_t named[] = { 1, 2, 0x82, 0x84, 0, 4, 'H', 'a', 'l', 'l', 3, 1, 1 };
+	static const uint8_t hidden[] = { 0, 0, 3, 1, 1 };
+	static const uint8_t past_end[] = { 0, 9, 'H', 'a' };
+	static const uint8_t too_long[] = { 0, 33, 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x',
+		'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x',
+		'x', 'x', 'x', 'x', 'x' };
+	ncfg_buf_t payload;
+	uint8_t    ssid[32];
+	size_t     length;
+	char       err[NCFG_ERROR_MAX];
+
+	heard(&payload, named, sizeof(named));
+	check(ncfg_wds_heard_parse(payload.data, payload.length, ssid, &length, err, sizeof(err)) &&
+	        length == 4u && memcmp(ssid, "Hall", 4u) == 0,
+	    "a network heard is read by its SSID element, among others");
+	ncfg_buf_free(&payload);
+	heard(&payload, hidden, sizeof(hidden));
+	check(ncfg_wds_heard_parse(payload.data, payload.length, ssid, &length, err, sizeof(err)) &&
+	        length == 0u,
+	    "  and one that keeps its name to itself reads as none");
+	ncfg_buf_free(&payload);
+	heard(&payload, past_end, sizeof(past_end));
+	check(!ncfg_wds_heard_parse(payload.data, payload.length, ssid, &length, err, sizeof(err)),
+	    "an element longer than what carries it is refused");
+	ncfg_buf_free(&payload);
+	heard(&payload, too_long, sizeof(too_long));
+	check(!ncfg_wds_heard_parse(payload.data, payload.length, ssid, &length, err, sizeof(err)),
+	    "  and an SSID longer than 32 bytes");
+	ncfg_buf_free(&payload);
+}
+
 int main(void)
 {
 	the_requests();
 	the_reply();
+	what_is_heard();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

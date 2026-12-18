@@ -342,6 +342,9 @@ static void intern_op(ncfg_plan_t *plan, const ncfg_op_t *in, ncfg_op_t *out)
 	case NCFG_OP_LINK_SET_WDS:
 		out->u.set_wds.name = ncfg_plan_intern(plan, in->u.set_wds.name);
 		return;
+	case NCFG_OP_WIFI_SCAN:
+		out->u.wifi_join.name = ncfg_plan_intern(plan, in->u.wifi_join.name);
+		return;
 	case NCFG_OP_WIFI_JOIN:
 		out->u.wifi_join.name = ncfg_plan_intern(plan, in->u.wifi_join.name);
 		out->u.wifi_join.network = ncfg_plan_intern(plan, in->u.wifi_join.network);
@@ -658,7 +661,8 @@ uint32_t ncfg_plan_add(ncfg_plan_t *plan, const ncfg_op_t *op, const ncfg_reason
 	 * revertible, and the one action that is not is the one that deleted a
 	 * link. The window itself is not a change, and has nothing to undo.
 	 */
-	if (!inverse && op->kind != NCFG_OP_COMMIT_ARM) {
+	/* Nor is a look at what the radio hears, which changes nothing to undo. */
+	if (!inverse && op->kind != NCFG_OP_COMMIT_ARM && op->kind != NCFG_OP_WIFI_SCAN) {
 		ncfg_plan_warnf(plan, ncfg_op_interface(op),
 		    "%s cannot be undone; commit-confirm will not revert it", ncfg_op_name(op));
 	}

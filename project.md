@@ -7102,8 +7102,13 @@ interface dump, so the plan says nothing is to do once it is there.
   radio by name, being wpa_supplicant's still.
 
 Gone and back, the network is joined again by itself: the daemon's own passes plan the join
-as they plan anything that is not as written. *Not yet:* choosing among several open networks
-by what a scan hears, rather than by metric alone.
+as they plan anything that is not as written. **It joins what it hears** (2026-12-18): the radio's list of
+networks heard lately is read with the interface dump (`heard` in the observation), and the
+open network of the lowest metric among those is joined, or a hidden one, which no look can
+hear. Hearing none, the plan asks for a look (`wifi.scan`, nothing to undo) and joins at the
+pass after; a network it is in that goes unheard for a moment is not left. Before, an absent
+network with the lowest metric was tried for ever and the one in range never joined: the hwsim
+test now names such a one first.
 Tests: `plan_radio_test`, `wds_test` (the bytes: no key in a join), `lower_test`, and
 `tests/live/hwsim.sh` against an open access point on simulated radios (`make hull-hwsim`).
 

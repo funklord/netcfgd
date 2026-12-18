@@ -539,23 +539,27 @@ static void what_netcfgd_does_not_run_is_said_before_it_is_tried(void)
 	"\"passphrase\":{\"provider\":\"file\",\"name\":\"home\"}},\"metric\":1}"
 #define JOINED(ssid) \
 	"{\"name\":\"wlan0\",\"index\":2,\"mtu\":1500,\"up\":true,\"carrier\":true," \
-	"\"ownership\":\"unknown\",\"wireless\":true,\"joined\":\"" ssid "\"}"
+	"\"ownership\":\"unknown\",\"wireless\":true,\"joined\":\"" ssid "\"," \
+	"\"heard\":[\"43616665\",\"48616c6c\"]}"
+/* Up and in no network, hearing what is given. */
+#define HEARING(heard) \
+	"{\"name\":\"wlan0\",\"index\":2,\"mtu\":1500,\"up\":true,\"carrier\":false," \
+	"\"ownership\":\"unknown\",\"wireless\":true,\"heard\":[" heard "]}"
 
 static void a_radio_netcfgd_joins_itself_joins_the_open_network_first(void)
 {
 	ncfg_document_t     *document;
 	ncfg_observed_t     *observed;
 	ncfg_plan_t         *plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
-	    "\"links\":[" DOWN_RADIO_LINK "]", &document, &observed);
+	    "\"links\":[" HEARING("\"43616665\",\"48616c6c\"") "]", &document, &observed);
 	const ncfg_action_t *join = plan ? planfix_action(plan, "wifi.join") : NULL;
-	const ncfg_action_t *up = plan ? planfix_action(plan, "link.up") : NULL;
+	const ncfg_action_t *up;
 
 	check(plan && !planfix_action(plan, "backend.start"),
 	    "a radio netcfgd joins itself gets no supplicant");
 	check(join && join->op.u.wifi_join.network && strcmp(join->op.u.wifi_join.network, "Hall") == 0 &&
 	        strcmp(join->op.u.wifi_join.ssid, "48616c6c") == 0,
 	    "  and joins the open network of the lowest metric");
-	check(join && up && planfix_depends_on(join, up->id), "  once the radio is up");
 	check(join && join->has_inverse && !join->inverse.u.wifi_join.network,
 	    "  and leaving it is what undoes that");
 	check(plan && planfix_warned(plan, "`Home` is left out"),
@@ -563,8 +567,36 @@ static void a_radio_netcfgd_joins_itself_joins_the_open_network_first(void)
 	planfix_release(plan, document, observed);
 
 	plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
+	    "\"links\":[" HEARING("\"43616665\"") "]", &document, &observed);
+	join = plan ? planfix_action(plan, "wifi.join") : NULL;
+	check(join && strcmp(join->op.u.wifi_join.network, "Cafe") == 0,
+	    "with the first one not heard, the next is joined");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
+	    "\"links\":[" DOWN_RADIO_LINK "]", &document, &observed);
+	join = plan ? planfix_action(plan, "wifi.scan") : NULL;
+	up = plan ? planfix_action(plan, "link.up") : NULL;
+	check(join && !planfix_action(plan, "wifi.join"),
+	    "with none of them heard, it looks rather than joins");
+	check(join && up && planfix_depends_on(join, up->id), "  once the radio is up");
+	check(plan && !planfix_warned(plan, "cannot be undone"),
+	    "  and a look is not said to be past undoing");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE,
+	    "{\"id\":\"Attic\",\"ssid\":\"4174746963\",\"hidden\":true,"
+	    "\"security\":{\"type\":\"open\"}}", "",
+	    "\"links\":[" HEARING("") "]", &document, &observed);
+	join = plan ? planfix_action(plan, "wifi.join") : NULL;
+	check(join && strcmp(join->op.u.wifi_join.network, "Attic") == 0,
+	    "a hidden network, which no look hears, is joined all the same");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
 	    "\"links\":[" JOINED("48616c6c") "]", &document, &observed);
-	check(plan && !planfix_action(plan, "wifi.join"), "joined to it, nothing is to do");
+	check(plan && !planfix_action(plan, "wifi.join") && !planfix_action(plan, "wifi.scan"),
+	    "joined to it, nothing is to do");
 	planfix_release(plan, document, observed);
 
 	plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",

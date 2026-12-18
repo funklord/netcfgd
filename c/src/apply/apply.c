@@ -430,6 +430,7 @@ int ncfg_apply_supported(const ncfg_op_t *op, char *err, size_t err_size)
 	case NCFG_OP_LINK_SET_RINGS:
 	case NCFG_OP_LINK_SET_WDS:
 	case NCFG_OP_WIFI_JOIN:
+	case NCFG_OP_WIFI_SCAN:
 	case NCFG_OP_LINK_SET_ISOLATED:
 	case NCFG_OP_LINK_SET_WOL:
 	case NCFG_OP_BRIDGE_VLAN_ADD:

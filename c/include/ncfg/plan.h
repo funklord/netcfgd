@@ -118,6 +118,9 @@ typedef enum {
 	NCFG_OP_LINK_SET_WDS,
 	/* netcfgd's own station (0348): join an open network, or leave. */
 	NCFG_OP_WIFI_JOIN,
+	/* And a fresh look at what it hears, where nothing it may join was heard;
+	 * `u.wifi_join.name` alone. */
+	NCFG_OP_WIFI_SCAN,
 	/* A bridge port's isolation (`IFLA_BRPORT_ISOLATED`, 10.912). */
 	NCFG_OP_LINK_SET_ISOLATED,
 	/* Wake-on-LAN, over ethtool (project.md 10.917). */

@@ -110,6 +110,95 @@ int ncfg_wds_interface_parse(const void *payload, size_t length, ncfg_wds_interf
 	return 1;
 }
 
+static int index_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint8_t cmd, uint16_t flags, uint32_t seq, char *err, size_t err_size)
+{
+	ncfg_genl_header_t header;
+	ncfg_buf_t         attrs;
+	int                ok;
+
+	if (!family || index == 0u) {
+		ncfg_error_set(err, err_size, "a scan needs nl80211 and an interface");
+		return 0;
+	}
+	header.cmd = cmd;
+	header.version = 0;
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_IFINDEX, index);
+	ok = ncfg_genl_build_request(out, family->id, &header, flags, seq, &attrs, err, err_size);
+	ncfg_buf_free(&attrs);
+	return ok;
+}
+
+int ncfg_wds_heard_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint32_t seq, char *err, size_t err_size)
+{
+	return index_request(out, family, index, NL80211_CMD_GET_SCAN, NLM_F_DUMP, seq, err,
+	    err_size);
+}
+
+int ncfg_wds_scan_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint32_t seq, char *err, size_t err_size)
+{
+	return index_request(out, family, index, NL80211_CMD_TRIGGER_SCAN, NLM_F_ACK, seq, err,
+	    err_size);
+}
+
+int ncfg_wds_heard_parse(const void *payload, size_t length, uint8_t ssid[32],
+    size_t *ssid_length, char *err, size_t err_size)
+{
+	ncfg_wire_attrs_t attrs;
+	ncfg_wire_attrs_t bss;
+	ncfg_wire_attr_t  attr;
+	ncfg_wire_attr_t  elements;
+	ncfg_wire_step_t  step;
+	size_t            at = 0;
+
+	*ssid_length = 0;
+	if (!ncfg_genl_payload_attrs(payload, length, &attrs, err, err_size)) {
+		return 0;
+	}
+	step = ncfg_wire_attrs_find(&attrs, NL80211_ATTR_BSS, &attr, err, err_size);
+	if (step != NCFG_WIRE_OK) {
+		if (step == NCFG_WIRE_END) {
+			ncfg_error_set(err, err_size, "nl80211 described a network heard without it");
+		}
+		return 0;
+	}
+	ncfg_wire_attrs_start(&bss, attr.value, attr.length);
+	step = ncfg_wire_attrs_find(&bss, NL80211_BSS_INFORMATION_ELEMENTS, &elements, err,
+	    err_size);
+	if (step != NCFG_WIRE_OK) {
+		if (step == NCFG_WIRE_END) {
+			ncfg_error_set(err, err_size, "a network heard carried no elements");
+		}
+		return 0;
+	}
+	/* Elements are an id, a length and that many bytes; the SSID's id is 0. A
+	 * length that runs past the end is the air's, and refused. */
+	while (at + 2u <= elements.length) {
+		const size_t size = elements.value[at + 1u];
+
+		if (at + 2u + size > elements.length) {
+			ncfg_error_set(err, err_size, "a network heard has an element running past its end");
+			return 0;
+		}
+		if (elements.value[at] == 0u) {
+			if (size > 32u) {
+				ncfg_error_set(err, err_size, "a network heard names an SSID of %u bytes",
+				    (unsigned)size);
+				return 0;
+			}
+			memcpy(ssid, elements.value + at + 2u, size);
+			*ssid_length = size;
+			return 1;
+		}
+		at += 2u + size;
+	}
+	ncfg_error_set(err, err_size, "a network heard has no SSID element");
+	return 0;
+}
+
 int ncfg_wds_join_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     const uint8_t *ssid, size_t ssid_length, uint32_t seq, char *err, size_t err_size)
 {

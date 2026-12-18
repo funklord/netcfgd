@@ -97,6 +97,8 @@ const char *ncfg_op_name(const ncfg_op_t *op)
 		return "link.set_wds";
 	case NCFG_OP_WIFI_JOIN:
 		return "wifi.join";
+	case NCFG_OP_WIFI_SCAN:
+		return "wifi.scan";
 	case NCFG_OP_LINK_SET_ISOLATED:
 		return "link.set_isolated";
 	case NCFG_OP_LINK_SET_WOL:
@@ -295,6 +297,8 @@ int ncfg_op_is_disruptive(const ncfg_op_t *op)
 	/* Measured: a station stays associated while its four-address mode is
 	 * changed (10.587), so nothing in flight is cut by it. */
 	case NCFG_OP_LINK_SET_WDS:
+	/* A scan is heard on the channels a radio not yet joined goes through. */
+	case NCFG_OP_WIFI_SCAN:
 	/* Isolating a port changes which of the bridge's ports reach each other,
 	 * not whether this machine keeps its own connection (10.912). */
 	case NCFG_OP_LINK_SET_ISOLATED:
@@ -390,6 +394,7 @@ static const char *subject_class(int kind)
 	case NCFG_OP_WIFI_ASSOCIATE:
 	case NCFG_OP_WIFI_DISASSOCIATE:
 	case NCFG_OP_WIFI_JOIN:
+	case NCFG_OP_WIFI_SCAN:
 		return "wifi";
 	case NCFG_OP_WIFI_SET_REGDOM:
 		return "regdom";
@@ -571,6 +576,7 @@ const char *ncfg_op_interface(const ncfg_op_t *op)
 	case NCFG_OP_LINK_SET_WDS:
 		return op->u.set_wds.name;
 	case NCFG_OP_WIFI_JOIN:
+	case NCFG_OP_WIFI_SCAN:
 		return op->u.wifi_join.name;
 	case NCFG_OP_LINK_SET_ISOLATED:
 		return op->u.set_isolated.name;

@@ -164,6 +164,27 @@ static int own_station(const ncfg_document_t *desired, const ncfg_observed_t *ob
 	return link && link->wireless;
 }
 
+/* Whether LINK has heard SSID lately. */
+static int heard_by(const ncfg_observed_link_t *link, const ncfg_ssid_t *ssid)
+{
+	char   hex[2u * NCFG_SSID_MAX_LEN + 1u];
+	size_t at;
+
+	if (!link) {
+		return 0;
+	}
+	for (at = 0; at < ssid->length; at++) {
+		(void)snprintf(hex + 2u * at, sizeof(hex) - 2u * at, "%02x", ssid->bytes[at]);
+	}
+	hex[2u * ssid->length] = '\0';
+	for (at = 0; at < link->heard_count; at++) {
+		if (strcmp(link->heard[at], hex) == 0) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static void ssid_hex(const ncfg_ssid_t *ssid, char *out, size_t out_size)
 {
 	size_t at;
@@ -189,10 +210,12 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 	char                        left_out[256] = "";
 	size_t                      at;
 	uint32_t                    id;
+	int                         stays = 0;
 
 	if (interface->dot1x || !own_station(desired, builder->observed, interface->name)) {
 		return;
 	}
+	link = ncfg_observed_link(builder->observed, interface->name);
 	for (at = 0; at < desired->network_count; at++) {
 		const ncfg_wifi_network_t *network = &desired->networks[at];
 
@@ -206,6 +229,14 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 			}
 			continue;
 		}
+		if (link && link->joined.has && link->joined.length == network->ssid.length &&
+		    memcmp(link->joined.bytes, network->ssid.bytes, network->ssid.length) == 0) {
+			stays = 1;
+		}
+		/* Heard, or one that keeps its name to itself, which no look can hear. */
+		if (!network->hidden && !heard_by(link, &network->ssid)) {
+			continue;
+		}
 		if (!chosen || (network->metric.has &&
 		                   (!chosen->metric.has || network->metric.value < chosen->metric.value))) {
 			chosen = network;
@@ -217,12 +248,27 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 		    "0348): %s %s left out. `backend = \"wpa_supplicant\"` joins those", interface->name,
 		    left_out, strchr(left_out, ',') ? "are" : "is");
 	}
-	link = ncfg_observed_link(builder->observed, interface->name);
 	if (chosen && link && link->joined.has && link->joined.length == chosen->ssid.length &&
 	    memcmp(link->joined.bytes, chosen->ssid.bytes, chosen->ssid.length) == 0) {
 		return;
 	}
-	if (!chosen && !(link && link->joined.has)) {
+	/* Nothing it may join is heard: a look, and the join at the pass after. The
+	 * network it is in stays, as it may only have gone unheard for a moment. */
+	if (!chosen && (stays || !(link && link->joined.has))) {
+		if (!stays) {
+			memset(&op, 0, sizeof(op));
+			op.kind = NCFG_OP_WIFI_SCAN;
+			op.u.wifi_join.name = interface->name;
+			reason = ncfg_plan_reason_absent(interface->name, "wifi.heard", "an open network");
+			gate.count = 0;
+			ncfg_plan_ids_extend(builder->plan, &gate, base);
+			id = ncfg_builder_link_up(builder, interface->name);
+			if (id != NCFG_PLAN_NO_ACTION) {
+				ncfg_plan_ids_push(builder->plan, &gate, id);
+			}
+			(void)ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count, NULL);
+			ncfg_plan_ids_free(&gate);
+		}
 		return;
 	}
 	ncfg_plan_ids_extend(builder->plan, &gate, base);

@@ -1003,6 +1003,7 @@ static int execute(void *state, const ncfg_op_t *op, char *err, size_t err_size)
 	case NCFG_OP_LINK_SET_WDS:
 		return ncfg_kernel_wds_op(&world, op, err, err_size);
 	case NCFG_OP_WIFI_JOIN:
+	case NCFG_OP_WIFI_SCAN:
 		return ncfg_kernel_join_op(&world, op, err, err_size);
 
 	case NCFG_OP_RULE_ADD:

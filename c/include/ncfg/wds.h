@@ -70,6 +70,16 @@ int ncfg_wds_interface_parse(const void *payload, size_t length, ncfg_wds_interf
 int ncfg_wds_join_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     const uint8_t *ssid, size_t ssid_length, uint32_t seq, char *err, size_t err_size);
 
+/* What a station radio has heard (`NL80211_CMD_GET_SCAN` dump, the kernel's list of
+ * networks seen lately), and a fresh look asked for (`TRIGGER_SCAN`). */
+int ncfg_wds_heard_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint32_t seq, char *err, size_t err_size);
+int ncfg_wds_scan_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint32_t seq, char *err, size_t err_size);
+/* One network heard: its SSID, `*length` 0 for one that does not say its name. */
+int ncfg_wds_heard_parse(const void *payload, size_t length, uint8_t ssid[32],
+    size_t *ssid_length, char *err, size_t err_size);
+
 int ncfg_wds_set_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     int on, uint32_t seq, char *err, size_t err_size);
 
