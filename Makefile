@@ -2119,7 +2119,11 @@ footprint:
 # **2026-12-11**: eight runs read 3420 to 3720, with RssAnon 420..424 in every
 # one, against 396..400: 24 KB of its own in five weeks, and the rest is text.
 # The peak and a band wider than the spread: 3720 + 320, the spread being 300.
-RSS_LIMIT_KB ?= 4040
+# **Held to netcfgd's own memory, RssAnon, since 2026-12-18.** The peak held before
+# counts the pages of the program and libc it maps, which the page cache decides: on a
+# loaded ml350 it read 3984 to 3996 of 4040 and failed now and then, with RssAnon 456 in
+# every run. The peak is still printed. 456 + 144, and the node's 2056 + 244.
+RSS_LIMIT_KB ?= 600
 RSS_NAME ?= rss
 RSS_DAEMON_OPTIONS ?= --fuzznet-dir ""
 RSS_SOCKET ?= netcfgd.sock
@@ -2160,11 +2164,11 @@ rss:
 	pss=$$(awk '/^Pss:/ {print $$2}' /proc/$$pid/smaps_rollup 2>/dev/null); \
 	kill $$pid 2>/dev/null; wait $$pid 2>/dev/null; \
 	rm -rf "$$work"; \
-	if [ -z "$$peak" ]; then echo "$(RSS_NAME): could not measure"; exit 1; fi; \
-	printf '$(RSS_NAME): netcfgd peak %s KB of %s limit\n' "$$peak" "$(RSS_LIMIT_KB)"; \
-	printf '$(RSS_NAME):   of which %s KB is netcfgd'"'"'s own; %s KB is this process'"'"' share\n' \
-		"$${anon:-?}" "$${pss:-?}"; \
-	if [ "$$peak" -gt "$(RSS_LIMIT_KB)" ]; then echo "$(RSS_NAME): over limit"; exit 1; fi
+	if [ -z "$$peak" ] || [ -z "$$anon" ]; then echo "$(RSS_NAME): could not measure"; exit 1; fi; \
+	printf '$(RSS_NAME): netcfgd'"'"'s own %s KB of %s limit\n' "$$anon" "$(RSS_LIMIT_KB)"; \
+	printf '$(RSS_NAME):   at a peak of %s KB with what it maps; %s KB is this process'"'"' share\n' \
+		"$$peak" "$${pss:-?}"; \
+	if [ "$$anon" -gt "$(RSS_LIMIT_KB)" ]; then echo "$(RSS_NAME): over limit"; exit 1; fi
 
 # **What a machine actually runs: the daemon with its node.** `rss` holds the daemon
 # alone. Read eight times on 2026-11-06, two seconds after fuzznet's socket appeared, at
@@ -2186,7 +2190,7 @@ rss:
 # stolen marks, the inhibitor check). Before it the same day: 6328-6492, RssAnon 1968; at it,
 # eight runs read 6520-6668, RssAnon 2020 to 2040 -- about 170 KB at the peak, 60 of it
 # anonymous, signalled to fuzznet. 6668 + 300, the spread 148.
-RSS_NODE_LIMIT_KB ?= 6968
+RSS_NODE_LIMIT_KB ?= 2300
 rss-node:
 	@$(MAKE) --no-print-directory rss RSS_NAME=rss-node RSS_DAEMON_OPTIONS= \
 		RSS_SOCKET=fuzznet.sock RSS_LIMIT_KB=$(RSS_NODE_LIMIT_KB)
