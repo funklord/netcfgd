@@ -1156,4 +1156,7 @@ netcfgd
 # (10.1055-10.1066); firewalld's rules +4,168 and its translation +4,544 (10.1064); a router's
 # own nftables.conf +4,424 (10.1070); `nat = "ipv4"` and IPv6 passed on +8,272 (10.1071,
 # 10.1072).
-total 4148408
+# fuzznet 3020f3fa to d4a5237d, with diskcfgd, +118,000 or so (its trusted set and the
+# estate's new calls); letting a visitor in from the window and netcfgd's own station for
+# open networks, +7,700 between them (10.1077, 10.1078).
+total 4278624
