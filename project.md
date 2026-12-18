@@ -7082,6 +7082,31 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1078 netcfgd joins an open network itself {#own-station-open}
+
+Status:  settled 2026-12-18
+Decides: own-station-open
+
+The first step of [0348](doc/decision/0348-a-supplicant-of-our-own-slowly-and-securely.md),
+which the holder answered "yes, but we build it slowly and securely". A radio whose `wifi`
+block says `backend = "netcfgd"` gets no wpa_supplicant: netcfgd joins the open network of
+the lowest metric in the configuration with nl80211's connect, which carries the SSID and no
+key, and leaves it with a disconnect. The joined network is read back from the kernel's
+interface dump, so the plan says nothing is to do once it is there.
+
+- **One op, `wifi.join`**, with the network and its SSID, or with neither to leave. Joined
+  elsewhere, the radio leaves first, as the kernel joins a station that is in no network.
+- **On the device and not on a network**: two managers of one radio would fight over it.
+- An open network is one that says `open = true`, as everywhere.
+- A network with a passphrase is left out and said to be. `ncfg wifi` refuses such a
+  radio by name, being wpa_supplicant's still.
+
+Gone and back, the network is joined again by itself: the daemon's own passes plan the join
+as they plan anything that is not as written. *Not yet:* choosing among several open networks
+by what a scan hears, rather than by metric alone.
+Tests: `plan_radio_test`, `wds_test` (the bytes: no key in a join), `lower_test`, and
+`tests/live/hwsim.sh` against an open access point on simulated radios (`make hull-hwsim`).
+
 ## 10.1077 An admin lets a visitor in from the window, to view {#let-in-from-window}
 
 Status:  settled 2026-12-17

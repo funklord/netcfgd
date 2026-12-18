@@ -102,6 +102,42 @@ static void the_requests(void)
 	check(!ncfg_wds_set_request(&message, &family, 0u, 1, 2, err, sizeof(err)),
 	    "a set with no interface index is refused");
 	ncfg_buf_free(&message);
+
+	/* netcfgd's own station (0348): a join is a CONNECT with the SSID and open
+	 * system authentication, and nothing that is a key. */
+	ncfg_buf_init(&message, 0);
+	ncfg_buf_init(&body, 0);
+	check(ncfg_wds_join_request(&message, &family, 7u, (const uint8_t *)"Hall", 4u, 3, err,
+	          sizeof(err)) &&
+	        ncfg_wire_request_parts(&message, "nl80211", &kind, &flags, &body, err, sizeof(err)) &&
+	        (unsigned char)body.data[0] == NL80211_CMD_CONNECT &&
+	        ncfg_genl_payload_attrs(body.data, body.length, &attrs, err, sizeof(err)) &&
+	        ncfg_wire_attrs_find(&attrs, NL80211_ATTR_SSID, &attr, err, sizeof(err)) ==
+	            NCFG_WIRE_OK && attr.length == 4u && memcmp(attr.value, "Hall", 4u) == 0,
+	    "joining an open network is a CONNECT naming its SSID");
+	check(ncfg_wire_attrs_find(&attrs, NL80211_ATTR_AUTH_TYPE, &attr, err, sizeof(err)) ==
+	            NCFG_WIRE_OK && ncfg_wire_attr_u32(&attr, &value, err, sizeof(err)) &&
+	        value == NL80211_AUTHTYPE_OPEN_SYSTEM &&
+	        ncfg_wire_attrs_find(&attrs, NL80211_ATTR_CIPHER_SUITES_PAIRWISE, &attr, err,
+	            sizeof(err)) == NCFG_WIRE_END &&
+	        ncfg_wire_attrs_find(&attrs, NL80211_ATTR_PMK, &attr, err, sizeof(err)) ==
+	            NCFG_WIRE_END,
+	    "  by open system authentication, and with no key");
+	ncfg_buf_free(&message);
+	ncfg_buf_free(&body);
+	ncfg_buf_init(&message, 0);
+	ncfg_buf_init(&body, 0);
+	check(ncfg_wds_join_request(&message, &family, 7u, NULL, 0u, 4, err, sizeof(err)) &&
+	        ncfg_wire_request_parts(&message, "nl80211", &kind, &flags, &body, err, sizeof(err)) &&
+	        (unsigned char)body.data[0] == NL80211_CMD_DISCONNECT,
+	    "and leaving one is a DISCONNECT");
+	ncfg_buf_free(&message);
+	ncfg_buf_free(&body);
+	ncfg_buf_init(&message, 0);
+	check(!ncfg_wds_join_request(&message, &family, 7u, (const uint8_t *)"x", 33u, 4, err,
+	          sizeof(err)),
+	    "an SSID longer than 32 bytes is refused");
+	ncfg_buf_free(&message);
 }
 
 static void the_reply(void)
@@ -120,6 +156,17 @@ static void the_reply(void)
 	check(ncfg_wds_interface_parse(payload.data, payload.length, &radio, err, sizeof(err)) &&
 	        !radio.has_four_address,
 	    "one whose reply carries no 4ADDR says nothing, which is not the same as off");
+	ncfg_buf_free(&payload);
+	reply(&payload, 4u, "wlan1", 0);
+	ncfg_wire_attr_put(&payload, NL80211_ATTR_SSID, "Hall", 4u);
+	check(ncfg_wds_interface_parse(payload.data, payload.length, &radio, err, sizeof(err)) &&
+	        radio.ssid_length == 4u && memcmp(radio.ssid, "Hall", 4u) == 0,
+	    "a station joined to a network says which");
+	ncfg_buf_free(&payload);
+	reply(&payload, 4u, "wlan1", 0);
+	ncfg_wire_attr_put(&payload, NL80211_ATTR_SSID, "", 0u);
+	check(!ncfg_wds_interface_parse(payload.data, payload.length, &radio, err, sizeof(err)),
+	    "  and an empty SSID is refused, as no network is called that");
 	ncfg_buf_free(&payload);
 	reply(&payload, 0u, "wlan1", 0);
 	check(!ncfg_wds_interface_parse(payload.data, payload.length, &radio, err, sizeof(err)),

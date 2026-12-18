@@ -862,6 +862,63 @@ int ncfg_kernel_wds_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, ch
 	return ok;
 }
 
+int ncfg_kernel_join_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, char *err,
+    size_t err_size)
+{
+	ncfg_netlink_t     socket;
+	ncfg_genl_family_t family;
+	ncfg_buf_t         message;
+	char               doing[NCFG_ERROR_MAX];
+	uint8_t            ssid[32];
+	size_t             length = 0;
+	unsigned int       index;
+	uint32_t           seq;
+	int                ok;
+	const char        *hex = op->u.wifi_join.ssid;
+
+	(void)world;
+	index = op->u.wifi_join.name ? if_nametoindex(op->u.wifi_join.name) : 0u;
+	if (index == 0u) {
+		ncfg_error_set(err, err_size, "%s is not an interface this machine has",
+		    op->u.wifi_join.name ? op->u.wifi_join.name : "?");
+		return 0;
+	}
+	for (; hex && hex[0] && hex[1] && length < sizeof(ssid); hex += 2) {
+		unsigned int byte;
+
+		if (sscanf(hex, "%2x", &byte) != 1) {
+			break;
+		}
+		ssid[length++] = (uint8_t)byte;
+	}
+	if (op->u.wifi_join.ssid && (length == 0u || *hex)) {
+		ncfg_error_set(err, err_size, "`%s` is not an SSID in hex", op->u.wifi_join.ssid);
+		return 0;
+	}
+	if (!ncfg_genl_family_open(NL80211_GENL_NAME, &socket, &family, err, err_size)) {
+		return 0;
+	}
+	seq = ncfg_netlink_take_seq(&socket);
+	ncfg_buf_init(&message, 0);
+	ok = ncfg_wds_join_request(&message, &family, (uint32_t)index, ssid, length, seq, err,
+	    err_size);
+	if (ok) {
+		if (length) {
+			(void)snprintf(doing, sizeof(doing), "join %s to the open network %s",
+			    op->u.wifi_join.name, op->u.wifi_join.network ? op->u.wifi_join.network : "?");
+		} else {
+			(void)snprintf(doing, sizeof(doing), "have %s leave the network it is joined to",
+			    op->u.wifi_join.name);
+		}
+		ncfg_log_emitf("wifi", NCFG_LOG_INFO, "%s, as its own station", doing);
+		ok = ncfg_kernel_send(&socket, &message, seq, op->kind, doing, err, err_size);
+	}
+	ncfg_buf_free(&message);
+	ncfg_genl_family_free(&family);
+	ncfg_netlink_close(&socket);
+	return ok;
+}
+
 /*
  * A mesh point made, or taken away, over nl80211 (10.687): `create` the
  * `link.create` of a `mesh_point` device, made on its parent's phy; otherwise

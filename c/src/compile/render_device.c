@@ -34,7 +34,7 @@ static const char *const macvlan_mode_words[] = { "private", "vepa", "bridge", "
  * explains itself about into one it silently approves. */
 /*
  * **In `ncfg_wifi_backend_t`'s order, because it is indexed by it.** AUTO, IWD,
- * WPA_SUPPLICANT. A table out of step with the enum it is indexed by renders
+ * WPA_SUPPLICANT, NETCFGD. A table out of step with the enum it is indexed by renders
  * `wpa_supplicant` as `iwd` and vice versa, which is a configuration this
  * build refuses at use reported as one it serves -- so read the order from
  * `document.h` rather than from anywhere else.
@@ -47,7 +47,7 @@ static const char *const macvlan_mode_words[] = { "private", "vepa", "bridge", "
  * about. The invariant that matters is the local one above and needs no
  * comparison to state.
  */
-static const char *const wifi_backend_words[] = { "auto", "iwd", "wpa_supplicant" };
+static const char *const wifi_backend_words[] = { "auto", "iwd", "wpa_supplicant", "netcfgd" };
 static const char *const powersave_words[] = { "default", "on", "off" };
 static const char *const mac_policy_words[] = { "permanent", "per_network", "per_connection" };
 

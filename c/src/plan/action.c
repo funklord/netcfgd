@@ -95,6 +95,8 @@ const char *ncfg_op_name(const ncfg_op_t *op)
 		return "link.set_rings";
 	case NCFG_OP_LINK_SET_WDS:
 		return "link.set_wds";
+	case NCFG_OP_WIFI_JOIN:
+		return "wifi.join";
 	case NCFG_OP_LINK_SET_ISOLATED:
 		return "link.set_isolated";
 	case NCFG_OP_LINK_SET_WOL:
@@ -160,6 +162,8 @@ int ncfg_op_is_disruptive(const ncfg_op_t *op)
 	case NCFG_OP_BACKEND_RELOAD:
 	case NCFG_OP_WIFI_DISASSOCIATE:
 	case NCFG_OP_WIFI_ASSOCIATE:
+	/* A radio joined somewhere else carries nothing of what it carried. */
+	case NCFG_OP_WIFI_JOIN:
 	case NCFG_OP_WG_SET_DEVICE:
 	case NCFG_OP_WG_SET_PEERS:
 	/* Spanning tree converging is a bridge not forwarding for as long as the
@@ -385,6 +389,7 @@ static const char *subject_class(int kind)
 	case NCFG_OP_WIFI_SET_PROFILES:
 	case NCFG_OP_WIFI_ASSOCIATE:
 	case NCFG_OP_WIFI_DISASSOCIATE:
+	case NCFG_OP_WIFI_JOIN:
 		return "wifi";
 	case NCFG_OP_WIFI_SET_REGDOM:
 		return "regdom";
@@ -565,6 +570,8 @@ const char *ncfg_op_interface(const ncfg_op_t *op)
 		return op->u.set_rings.name;
 	case NCFG_OP_LINK_SET_WDS:
 		return op->u.set_wds.name;
+	case NCFG_OP_WIFI_JOIN:
+		return op->u.wifi_join.name;
 	case NCFG_OP_LINK_SET_ISOLATED:
 		return op->u.set_isolated.name;
 	case NCFG_OP_LINK_SET_WOL:

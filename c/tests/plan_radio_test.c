@@ -525,8 +525,71 @@ static void what_netcfgd_does_not_run_is_said_before_it_is_tried(void)
 	planfix_release(plan, document, observed);
 }
 
+/* ------------------------------------------------------------------------ *
+ * netcfgd's own station (0348)
+ * ------------------------------------------------------------------------ */
+
+#define OWN_RADIO \
+	"{\"name\":\"wlan0\",\"kind\":{\"kind\":\"physical\"},\"wifi\":{\"backend\":\"netcfgd\"}}"
+/* "Cafe" and "Hall", open, and "Home" with a passphrase. */
+#define OWN_NETWORKS \
+	"{\"id\":\"Cafe\",\"ssid\":\"43616665\",\"security\":{\"type\":\"open\"},\"metric\":20}," \
+	"{\"id\":\"Hall\",\"ssid\":\"48616c6c\",\"security\":{\"type\":\"open\"},\"metric\":10}," \
+	"{\"id\":\"Home\",\"ssid\":\"486f6d65\",\"security\":{\"type\":\"psk\"," \
+	"\"passphrase\":{\"provider\":\"file\",\"name\":\"home\"}},\"metric\":1}"
+#define JOINED(ssid) \
+	"{\"name\":\"wlan0\",\"index\":2,\"mtu\":1500,\"up\":true,\"carrier\":true," \
+	"\"ownership\":\"unknown\",\"wireless\":true,\"joined\":\"" ssid "\"}"
+
+static void a_radio_netcfgd_joins_itself_joins_the_open_network_first(void)
+{
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
+	    "\"links\":[" DOWN_RADIO_LINK "]", &document, &observed);
+	const ncfg_action_t *join = plan ? planfix_action(plan, "wifi.join") : NULL;
+	const ncfg_action_t *up = plan ? planfix_action(plan, "link.up") : NULL;
+
+	check(plan && !planfix_action(plan, "backend.start"),
+	    "a radio netcfgd joins itself gets no supplicant");
+	check(join && join->op.u.wifi_join.network && strcmp(join->op.u.wifi_join.network, "Hall") == 0 &&
+	        strcmp(join->op.u.wifi_join.ssid, "48616c6c") == 0,
+	    "  and joins the open network of the lowest metric");
+	check(join && up && planfix_depends_on(join, up->id), "  once the radio is up");
+	check(join && join->has_inverse && !join->inverse.u.wifi_join.network,
+	    "  and leaving it is what undoes that");
+	check(plan && planfix_warned(plan, "`Home` is left out"),
+	    "  and a network with a passphrase is said to be left out");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
+	    "\"links\":[" JOINED("48616c6c") "]", &document, &observed);
+	check(plan && !planfix_action(plan, "wifi.join"), "joined to it, nothing is to do");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
+	    "\"links\":[" JOINED("43616665") "]", &document, &observed);
+	check(plan && planfix_count(plan, "wifi.join") == 2u,
+	    "joined to another, it is left and the right one joined");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, "", "", "\"links\":[" JOINED("43616665") "]",
+	    &document, &observed);
+	join = plan ? planfix_action(plan, "wifi.join") : NULL;
+	check(join && !join->op.u.wifi_join.network && planfix_count(plan, "wifi.join") == 1u,
+	    "with no open network named, the one joined is left");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(RADIO_DEVICE, INTERFACE, OWN_NETWORKS, "",
+	    "\"links\":[" DOWN_RADIO_LINK "]", &document, &observed);
+	check(plan && !planfix_action(plan, "wifi.join") && planfix_action(plan, "backend.start"),
+	    "a radio left to wpa_supplicant is joined by it, as before");
+	planfix_release(plan, document, observed);
+}
+
 int main(void)
 {
+	a_radio_netcfgd_joins_itself_joins_the_open_network_first();
 	what_netcfgd_does_not_run_is_said_before_it_is_tried();
 	an_access_point_on_a_radio_switched_off_waits_for_it();
 	a_radio_the_machine_has_gets_a_supplicant();

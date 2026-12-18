@@ -43,6 +43,10 @@ typedef struct {
 	 * (`mesh_peer.h`); `has_iftype` 0 where the reply did not say. */
 	int      has_iftype;
 	uint32_t iftype;
+	/* The network a station is joined to (`NL80211_ATTR_SSID`), which the kernel
+	 * says only while it is; `ssid_length` 0 where it is not. */
+	uint8_t  ssid[32];
+	size_t   ssid_length;
 } ncfg_wds_interface_t;
 
 /* A dump of every wireless interface, to a family resolved. */
@@ -61,6 +65,11 @@ int ncfg_wds_interface_parse(const void *payload, size_t length, ncfg_wds_interf
  * the only mode four-address applies to here: an access point takes
  * four-address stations through hostapd's `wds_sta` instead.
  */
+/* Join the open network SSID (`NL80211_CMD_CONNECT`, no keys), or with no SSID
+ * leave the one joined (`NL80211_CMD_DISCONNECT`), as netcfgd's own station (0348). */
+int ncfg_wds_join_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t *ssid, size_t ssid_length, uint32_t seq, char *err, size_t err_size);
+
 int ncfg_wds_set_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     int on, uint32_t seq, char *err, size_t err_size);
 

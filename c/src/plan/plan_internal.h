@@ -562,6 +562,9 @@ int ncfg_plan_supplicant_wanted(const ncfg_document_t *desired, const ncfg_obser
  * places: the `device` block says `managed` and that there is radio policy
  * here, and only the kernel can say the interface is a radio at all.
  */
+/* netcfgd's own station's `wifi.join`, where the radio's backend is netcfgd (0348). */
+void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *interface,
+    const ncfg_plan_ids_t *base, ncfg_plan_ids_t *out);
 void ncfg_plan_radio_supplicant(ncfg_builder_t *builder, const ncfg_interface_t *interface,
     const ncfg_plan_ids_t *base, ncfg_plan_ids_t *out);
 int  ncfg_plan_radio_supplicant_wanted(const ncfg_document_t *desired,

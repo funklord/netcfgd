@@ -61,6 +61,7 @@
  */
 #include "plan_internal.h"
 
+#include <stdio.h>
 #include <string.h>
 
 int ncfg_plan_radio_supplicant_wanted(const ncfg_document_t *desired,
@@ -90,6 +91,10 @@ int ncfg_plan_radio_supplicant_wanted(const ncfg_document_t *desired,
 		return link && link->wireless;
 	}
 	if (!device || !device->managed || !device->wifi) {
+		return 0;
+	}
+	/* netcfgd joins it itself (0348), and a supplicant beside it would too. */
+	if (device->wifi->backend == NCFG_WIFI_BACKEND_NETCFGD) {
 		return 0;
 	}
 	/*
@@ -134,6 +139,128 @@ void ncfg_plan_radio_supplicant(ncfg_builder_t *builder, const ncfg_interface_t 
 	 */
 	ncfg_plan_backend(builder, interface->name, NCFG_BACKEND_SUPPLICANT,
 	    ncfg_document_mesh(builder->desired, interface->name) ? "mesh" : "wifi", base, out);
+}
+
+/*
+ * netcfgd's own station (0348, its first step): a radio whose `wifi` block says
+ * `backend = "netcfgd"` joins, over nl80211, the open network of the lowest metric
+ * that the configuration lets join by itself, and nothing else.
+ */
+static int own_station(const ncfg_document_t *desired, const ncfg_observed_t *observed,
+    const char *name)
+{
+	const ncfg_device_t        *device = ncfg_plan_device(desired, name);
+	const ncfg_observed_link_t *link;
+
+	if (!device || !device->managed || !device->wifi ||
+	    device->wifi->backend != NCFG_WIFI_BACKEND_NETCFGD ||
+	    ncfg_document_mesh(desired, name) || ncfg_plan_access_point_wanted(desired, name)) {
+		return 0;
+	}
+	if (device->kind.kind == NCFG_KIND_RADIO) {
+		return 1;
+	}
+	link = ncfg_observed_link(observed, name);
+	return link && link->wireless;
+}
+
+static void ssid_hex(const ncfg_ssid_t *ssid, char *out, size_t out_size)
+{
+	size_t at;
+
+	out[0] = '\0';
+	for (at = 0; at < ssid->length && 2u * at + 2u < out_size; at++) {
+		(void)snprintf(out + 2u * at, out_size - 2u * at, "%02x", ssid->bytes[at]);
+	}
+}
+
+void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *interface,
+    const ncfg_plan_ids_t *base, ncfg_plan_ids_t *out)
+{
+	const ncfg_document_t      *desired = builder->desired;
+	const ncfg_wifi_network_t  *chosen = NULL;
+	const ncfg_observed_link_t *link;
+	ncfg_op_t                   op;
+	ncfg_op_t                   inverse;
+	ncfg_reason_t               reason;
+	ncfg_plan_ids_t             gate = { NULL, 0, 0 };
+	char                        hex[2u * NCFG_SSID_MAX_LEN + 1u];
+	char                        was[2u * NCFG_SSID_MAX_LEN + 1u];
+	char                        left_out[256] = "";
+	size_t                      at;
+	uint32_t                    id;
+
+	if (interface->dot1x || !own_station(desired, builder->observed, interface->name)) {
+		return;
+	}
+	for (at = 0; at < desired->network_count; at++) {
+		const ncfg_wifi_network_t *network = &desired->networks[at];
+
+		if (!network->ssid.has || !network->autoconnect) {
+			continue;
+		}
+		if (network->security.kind != NCFG_SECURITY_OPEN) {
+			if (strlen(left_out) + strlen(network->id) + 4u < sizeof(left_out)) {
+				(void)snprintf(left_out + strlen(left_out), sizeof(left_out) - strlen(left_out),
+				    "%s`%s`", left_out[0] ? ", " : "", network->id);
+			}
+			continue;
+		}
+		if (!chosen || (network->metric.has &&
+		                   (!chosen->metric.has || network->metric.value < chosen->metric.value))) {
+			chosen = network;
+		}
+	}
+	if (left_out[0]) {
+		ncfg_plan_warnf(builder->plan, interface->name,
+		    "%s is joined by netcfgd itself, which joins open networks only for now (decision "
+		    "0348): %s %s left out. `backend = \"wpa_supplicant\"` joins those", interface->name,
+		    left_out, strchr(left_out, ',') ? "are" : "is");
+	}
+	link = ncfg_observed_link(builder->observed, interface->name);
+	if (chosen && link && link->joined.has && link->joined.length == chosen->ssid.length &&
+	    memcmp(link->joined.bytes, chosen->ssid.bytes, chosen->ssid.length) == 0) {
+		return;
+	}
+	if (!chosen && !(link && link->joined.has)) {
+		return;
+	}
+	ncfg_plan_ids_extend(builder->plan, &gate, base);
+	/* Nothing joins on a radio that is down. */
+	id = ncfg_builder_link_up(builder, interface->name);
+	if (id != NCFG_PLAN_NO_ACTION) {
+		ncfg_plan_ids_push(builder->plan, &gate, id);
+	}
+	memset(&op, 0, sizeof(op));
+	op.kind = NCFG_OP_WIFI_JOIN;
+	op.u.wifi_join.name = interface->name;
+	/* Joined elsewhere: left first, as the kernel joins a station that is in none. */
+	if (link && link->joined.has) {
+		ssid_hex(&link->joined, was, sizeof(was));
+		inverse = op;
+		inverse.u.wifi_join.network = was;
+		inverse.u.wifi_join.ssid = was;
+		reason = chosen ? ncfg_plan_reason_differs(interface->name, "wifi.network", chosen->id, was)
+		                : ncfg_plan_reason_unwanted(interface->name, "wifi.network", was);
+		id = ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count, &inverse);
+		if (id != NCFG_PLAN_NO_ACTION) {
+			ncfg_plan_ids_push(builder->plan, &gate, id);
+		}
+	}
+	if (chosen) {
+		ssid_hex(&chosen->ssid, hex, sizeof(hex));
+		op.u.wifi_join.network = chosen->id;
+		op.u.wifi_join.ssid = hex;
+		inverse = op;
+		inverse.u.wifi_join.network = NULL;
+		inverse.u.wifi_join.ssid = NULL;
+		reason = ncfg_plan_reason_absent(interface->name, "wifi.network", chosen->id);
+		id = ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count, &inverse);
+		if (id != NCFG_PLAN_NO_ACTION) {
+			ncfg_plan_ids_push(builder->plan, out, id);
+		}
+	}
+	ncfg_plan_ids_free(&gate);
 }
 
 /*

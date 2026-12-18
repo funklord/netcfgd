@@ -1395,6 +1395,7 @@ void ncfg_plan_interface_contents(ncfg_builder_t *builder, const ncfg_interface_
 	 * declines where an earlier one took it.
 	 */
 	ncfg_plan_radio_supplicant(builder, interface, &base, &joining);
+	ncfg_plan_radio_station(builder, interface, &base, &joining);
 	ncfg_plan_ids_extend(builder->plan, &source_base, &base);
 	ncfg_plan_ids_extend(builder->plan, &source_base, &authentication);
 	ncfg_plan_ids_extend(builder->plan, &source_base, &serving);

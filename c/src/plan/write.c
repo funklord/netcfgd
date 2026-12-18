@@ -178,6 +178,13 @@ static void write_op(ncfg_json_writer_t *writer, const ncfg_op_t *op)
 	 * carries a mask bitset saying "change exactly these", and the order
 	 * the planner sorted them into is part of the value.
 	 */
+	case NCFG_OP_WIFI_JOIN:
+		member_text(writer, "name", op->u.wifi_join.name);
+		if (op->u.wifi_join.network) {
+			member_text(writer, "network", op->u.wifi_join.network);
+			member_text(writer, "ssid", op->u.wifi_join.ssid);
+		}
+		break;
 	case NCFG_OP_LINK_SET_WDS:
 		member_text(writer, "name", op->u.set_wds.name);
 		ncfg_json_write_member_bool(writer, "on", op->u.set_wds.on);

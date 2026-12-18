@@ -153,6 +153,8 @@ const choice wols[] = {
 const choice backends[] = {
 	{ "auto", "auto" },
 	{ "wpa_supplicant", "wpa_supplicant" },
+	/* 0348's first step: open networks, with no supplicant. */
+	{ "netcfgd -- open networks only, for now", "netcfgd" },
 };
 
 const choice powersaves[] = {

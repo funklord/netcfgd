@@ -1319,7 +1319,9 @@ int ncfg_link_settings_offload(const ncfg_link_settings_t *settings, int field);
 typedef enum {
 	NCFG_WIFI_BACKEND_AUTO,
 	NCFG_WIFI_BACKEND_IWD,
-	NCFG_WIFI_BACKEND_WPA_SUPPLICANT
+	NCFG_WIFI_BACKEND_WPA_SUPPLICANT,
+	/* netcfgd's own station (0348): open networks, joined over nl80211. */
+	NCFG_WIFI_BACKEND_NETCFGD
 } ncfg_wifi_backend_t;
 
 typedef enum {

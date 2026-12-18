@@ -37,6 +37,7 @@ int ncfg_observe_wds_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *ob
 	}
 	for (link = 0; link < observed->link_count; link++) {
 		observed->links[link].wds = 0;
+		memset(&observed->links[link].joined, 0, sizeof(observed->links[link].joined));
 		radios |= observed->links[link].wireless;
 	}
 	if (!genl || !genl->exchange || !radios) {
@@ -62,13 +63,20 @@ int ncfg_observe_wds_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *ob
 		ncfg_wds_interface_t radio;
 
 		if (!ncfg_wds_interface_parse(reply.items[at].bytes, reply.items[at].length, &radio,
-		    why, sizeof(why)) || !radio.has_four_address) {
+		    why, sizeof(why))) {
 			continue;
 		}
 		for (link = 0; link < observed->link_count; link++) {
-			if (observed->links[link].name &&
-			    strcmp(observed->links[link].name, radio.name) == 0) {
-				observed->links[link].wds = radio.four_address;
+			ncfg_observed_link_t *found = &observed->links[link];
+
+			if (!found->name || strcmp(found->name, radio.name) != 0) {
+				continue;
+			}
+			found->wds = radio.has_four_address && radio.four_address;
+			if (radio.ssid_length) {
+				found->joined.has = 1;
+				memcpy(found->joined.bytes, radio.ssid, radio.ssid_length);
+				found->joined.length = radio.ssid_length;
 			}
 		}
 	}

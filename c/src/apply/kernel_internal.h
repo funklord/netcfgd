@@ -600,6 +600,9 @@ int ncfg_kernel_ingress_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op
 int ncfg_kernel_wg_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, char *err,
     size_t err_size);
 /* `link.set_wds`: four-address mode on a station radio, over nl80211. */
+/* `wifi.join`: an open network joined, or left, over nl80211 (0348). */
+int ncfg_kernel_join_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, char *err,
+    size_t err_size);
 int ncfg_kernel_wds_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, char *err,
     size_t err_size);
 int ncfg_kernel_rings_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, char *err,

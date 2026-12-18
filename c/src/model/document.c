@@ -160,7 +160,7 @@ static const ncfg_enum_t qdisc_kind_set = WORD_SET("queueing discipline", qdisc_
 static const char *const toggle_words[] = { "unmanaged", "on", "off" };
 static const ncfg_enum_t toggle_set = WORD_SET("toggle", toggle_words);
 
-static const char *const wifi_backend_words[] = { "auto", "iwd", "wpa_supplicant" };
+static const char *const wifi_backend_words[] = { "auto", "iwd", "wpa_supplicant", "netcfgd" };
 static const ncfg_enum_t wifi_backend_set = WORD_SET("wifi backend", wifi_backend_words);
 
 static const char *const powersave_words[] = { "default", "on", "off" };

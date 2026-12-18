@@ -1240,6 +1240,83 @@ CONF
 	fi
 fi
 
+# ------------------------------------------------- netcfgd's own station (0348)
+#
+# An open network joined by netcfgd itself, over nl80211, with no supplicant: its
+# first step. The second radio's access point is made an open one.
+inns "$cli" -p "$work/ap2/ctrl" -i "$ap2_dev" terminate > /dev/null 2>&1 || true
+sleep 1
+cat > "$work/ap2/open.conf" <<CONF
+ctrl_interface=$work/ap2/ctrl
+update_config=0
+
+network={
+	ssid="netcfgd-open"
+	mode=2
+	frequency=2412
+	key_mgmt=NONE
+}
+CONF
+inns "$supplicant" -B -Dnl80211 -i "$ap2_dev" -c "$work/ap2/open.conf" \
+	> "$work/ap2/open.log" 2>&1 || die "could not start the open access point"
+cat > "$work/etc/netcfgd.conf" <<CONF
+device $sta_dev {
+	wifi { backend = "netcfgd" }
+}
+
+network "netcfgd-test" {
+	wifi   { psk = "@secret:test"; proto = "wpa2+wpa3" }
+	config = "null"
+}
+
+network "netcfgd-open" {
+	wifi   { open = true }
+	config = "null"
+}
+
+interface $sta_dev {
+	config = "null"
+}
+CONF
+# The daemon takes a changed configuration up by itself, so the join may be made
+# before anybody asks; `apply` is there for when it was not.
+sleep 2
+own_plan=$(innc "$ncfg" plan 2>&1 || true)
+contains "netcfgd's own station says the network with a passphrase is left out" "$own_plan" \
+	"\`netcfgd-test\` is left out"
+innc "$ncfg" apply > "$work/apply-own.log" 2>&1 || {
+	echo "FAIL the apply for netcfgd's own station did not succeed"
+	sed 's/^/       /' "$work/apply-own.log"
+	failures=$((failures + 1))
+}
+joined_open() {
+	waited=0
+	link_now=
+	until printf '%s' "$link_now" | grep -q "$1" || [ "$waited" -gt "$2" ]; do
+		link_now=$(inns "$iw" dev "$sta_dev" link 2>&1 || true)
+		waited=$((waited + 1))
+		sleep 0.1
+	done
+}
+joined_open 'SSID: netcfgd-open' 200
+contains "the radio is joined to the open network, by netcfgd" "$link_now" "SSID: netcfgd-open"
+check "  with no supplicant on it" \
+	"$(ls "$work/ctrl" 2>/dev/null | grep -cx "$sta_dev" || true)" 0
+sleep 1
+check "  and nothing is left to do" "$(innc "$ncfg" plan 2>/dev/null | head -n 1 || true)" \
+	"nothing to do"
+said=0
+grep -q "join $sta_dev to the open network netcfgd-open" "$work/daemon.log" || said=1
+check "  which netcfgd says it did" "$said" 0
+# The network goes, and comes back: joined again with nobody asking.
+inns "$cli" -p "$work/ap2/ctrl" -i "$ap2_dev" terminate > /dev/null 2>&1 || true
+joined_open 'Not connected' 300
+contains "with the access point gone, the radio is in no network" "$link_now" "Not connected"
+inns "$supplicant" -B -Dnl80211 -i "$ap2_dev" -c "$work/ap2/open.conf" \
+	> "$work/ap2/open2.log" 2>&1 || die "could not start the open access point again"
+joined_open 'SSID: netcfgd-open' 900
+contains "  and back, it is joined again by itself" "$link_now" "SSID: netcfgd-open"
+
 echo
 if [ "$failures" -eq 0 ]; then
 	echo "hwsim.sh: all checks passed"

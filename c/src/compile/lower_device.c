@@ -980,6 +980,8 @@ static void lower_wifi_device(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *blo
 				policy->backend = NCFG_WIFI_BACKEND_AUTO;
 			} else if (strcmp(name, "wpa_supplicant") == 0) {
 				policy->backend = NCFG_WIFI_BACKEND_WPA_SUPPLICANT;
+			} else if (strcmp(name, "netcfgd") == 0) {
+				policy->backend = NCFG_WIFI_BACKEND_NETCFGD;
 			} else if (strcmp(name, "iwd") == 0) {
 				/* Accepted by the compiler and refused at use, so the
 				 * diagnostic can explain the reason rather than reading as a
@@ -988,7 +990,7 @@ static void lower_wifi_device(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *blo
 				policy->backend = NCFG_WIFI_BACKEND_IWD;
 			} else {
 				ncfg_diag(ctx, assignment->span,
-				    "`%s` is not a wifi backend: one of auto, wpa_supplicant, iwd", name);
+				    "`%s` is not a wifi backend: one of auto, wpa_supplicant, netcfgd, iwd", name);
 			}
 			free(name);
 		} else if (strcmp(key, "autoconnect") == 0) {

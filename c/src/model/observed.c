@@ -457,6 +457,12 @@ static void ssid_write(ncfg_json_writer_t *writer, const void *field)
 /* A running access point announces one or it is not an access point, so there
  * is nothing to omit and the required check is the table's. */
 static const ncfg_custom_t ssid_custom = { ssid_read, ssid_write, NULL, NULL, NULL };
+/* A station's joined network (0348), which is none as often as not. */
+static int joined_omit(const void *field)
+{
+	return !((const ncfg_ssid_t *)field)->has;
+}
+static const ncfg_custom_t joined_custom = { ssid_read, ssid_write, joined_omit, NULL, NULL };
 
 /* ------------------------------------------------------------------------ *
  * The DNS policy, copied from document.c because it is private there
@@ -730,6 +736,8 @@ static const ncfg_field_t observed_link_fields[] = {
 	    .offset = offsetof(ncfg_observed_link_t, wireless) },
 	{ .name = "wds", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
 	    .offset = offsetof(ncfg_observed_link_t, wds) },
+	{ .name = "joined", .kind = NCFG_F_CUSTOM, .custom = &joined_custom,
+	    .offset = offsetof(ncfg_observed_link_t, joined) },
 	{ .name = "mesh_peers", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_observed_link_t, mesh_peers),
 	    .count_offset = offsetof(ncfg_observed_link_t, mesh_peer_count) },

@@ -1,6 +1,6 @@
 # 0016: which half of a supplicant could ever be ours
 
-Status: accepted
+Status: accepted; its "never" for key management and EAP superseded by [0348](0348-a-supplicant-of-our-own-slowly-and-securely.md)
 Date: 2026-07-29
 Milestone: not scheduled; the boundary applies from M3
 Extended by: [0133](0133-reuse-was-never-the-question-the-form-of-reuse-was.md), which answers the question this record does not: not whether to write a supplicant, but whether to link one.

@@ -611,6 +611,9 @@ typedef struct {
 	/* A station radio in four-address (WDS) mode, which is what lets it be a
 	 * bridge member (10.587 item 4). Asked of nl80211, and only of radios. */
 	int     wds;
+	/* The network a station radio is joined to, as nl80211 says (0348); `has` 0
+	 * where it is joined to none, or was not asked. */
+	ncfg_ssid_t joined;
 	/* A mesh point's peers with an established link (`mesh plink ESTAB`),
 	 * as MACs in the kernel's spelling (doc/journal.md 10.686). Asked of nl80211,
 	 * and only of mesh points; empty elsewhere and where it was not answered. */

@@ -2961,6 +2961,14 @@ static void device_cases(void)
 		    "  including the backend this build refuses at use");
 		ncfg_document_free(document);
 	}
+	document = compiles("device wlan0 { wifi { backend = \"netcfgd\" } }\n",
+	    "a radio netcfgd joins networks with itself compiles (0348)");
+	if (document) {
+		device = device_named(document, "wlan0");
+		check(device && device->wifi && device->wifi->backend == NCFG_WIFI_BACKEND_NETCFGD,
+		    "  as netcfgd's own station");
+		ncfg_document_free(document);
+	}
 	document = compiles("device wlan0 { wifi { } }\n", "mac_policy defaults to permanent");
 	if (document) {
 		device = device_named(document, "wlan0");

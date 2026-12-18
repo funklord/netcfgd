@@ -116,6 +116,8 @@ typedef enum {
 	NCFG_OP_LINK_SET_RINGS,
 	/* A station radio's four-address (WDS) mode, over nl80211 (10.587). */
 	NCFG_OP_LINK_SET_WDS,
+	/* netcfgd's own station (0348): join an open network, or leave. */
+	NCFG_OP_WIFI_JOIN,
 	/* A bridge port's isolation (`IFLA_BRPORT_ISOLATED`, 10.912). */
 	NCFG_OP_LINK_SET_ISOLATED,
 	/* Wake-on-LAN, over ethtool (project.md 10.917). */
@@ -217,6 +219,13 @@ typedef struct {
 			const char *name;
 			int         on;
 		} set_wds;
+		/* The network's id, and its SSID in lowercase hex; both NULL to leave
+		 * the one joined. */
+		struct {
+			const char *name;
+			const char *network;
+			const char *ssid;
+		} wifi_join;
 		/* The same shape: a port and whether it is isolated. */
 		struct {
 			const char *name;
