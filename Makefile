@@ -57,6 +57,8 @@
 #   make style         -- the shared source gate, plus project.md held to the
 #                         tree it describes
 #   make size          -- the installed-size ratchet
+#   make phone-c       -- the phone app's C against Android's libc, where an
+#                         NDK is installed
 #   make footprint     -- an unused optional feature must leave no trace
 #   make rss           -- the resident-memory budget
 #   make install       -- the two binaries and the config directory, and
@@ -110,8 +112,12 @@ build:
 # somewhere else measures somewhere else -- see `check-ci`.
 PORTABLE_GATES = style ascii shell clang default-goal packaging claims \
                  client-test example gui linkage c-test ledger module-order \
-                 registry bridge-test nm-c-test bss
+                 registry bridge-test nm-c-test bss phone-c
 BUDGET_GATES   = size footprint rss rss-node
+
+.PHONY: phone-c
+phone-c:
+	@$(MAKE) --no-print-directory -C gui phone-c
 
 check: $(PORTABLE_GATES) $(BUDGET_GATES)
 
@@ -2757,6 +2763,12 @@ hull-phone-visit:
 hull-phone-reader:
 	@timeout -k 60 3000 sh tests/hull/phone/reader.sh $(HULL) $(PHONE_APK)
 
+# The app that updates itself, offered wrong things and the right one (#phone-updates).
+# It builds its own app, with keys of its own.
+hull-phone-update:
+	@$(MAKE) --no-print-directory -C c
+	@timeout -k 60 5400 sh tests/hull/phone/update.sh $(HULL)
+
 hull-login:
 	@$(MAKE) --no-print-directory -C c
 	@$(call hull_says,netcfgd/login)
@@ -3605,7 +3617,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

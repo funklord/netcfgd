@@ -7082,6 +7082,39 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1082 The phone app updates itself from the holder's server {#phone-updates}
+
+Status:  settled 2026-12-20
+Decides: phone-updates
+
+The holder's rule for every app (the `android-build` skill). `make -C gui android-update` builds
+an app that looks at `http://vibes.se/netcfgd/update/` a minute after it starts and every six
+hours, fetches a newer one where the network is not metered, and puts up a notice whose tap
+opens Android's installer. The code is snurra's under this app's name.
+
+- **An offer is believed only where the publishing key signed it**: the app carries its public
+  half. The package fetched is then read, and deleted unless it is this app, of the version said,
+  newer, and signed as the one installed is.
+- **No other build has any of it.** `gui/update/` lies outside `gui/android/`, and
+  `gui/tool/update_source.py` puts it into a copy; `make android` is as it was, and so is what Play
+  would get.
+- **With a release key the app is a release build**, which cannot be debugged, as Android lets a
+  debuggable one be put back to an older version. Without one `make android` signs with this
+  machine's debug key, as before.
+- **Both keys are still to be made, by the holder, once**: `make -C gui android-release-key` and
+  `make -C gui android-publish-key`, whose passphrase is written nowhere. `gui/update/publish.pub`
+  is then committed. An app installed until now has the debug key and is uninstalled once.
+
+`make hull-phone-update` builds it with keys of its own and offers it, on an emulator: one nobody
+signed, one signed by another key, one altered after it was signed, one for another app, one
+whose file is elsewhere, a package altered on the way, another app's, another key's, another
+version than said, and the version it has -- each refused, and none told of -- then the right
+one, fetched and told of.
+
+Found by building it: the app had not built since 10.1077, for an `explicit_bzero` Android's libc
+does not have. Nothing builds the phone's C between releases, so `make phone-c` compiles it
+where there is an NDK.
+
 ## 10.1081 netcfgd's own station holds a WPA2 network, against hostapd {#own-station-wpa2-hold}
 
 Status:  settled 2026-12-20

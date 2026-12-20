@@ -67,6 +67,8 @@ android {
 	# Its own manifest, or the app is Qt's org.qtproject.example and collides
 	# with every other project that left the default.
 	ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android
+	# An updating build's is a copy with the updater in it (Makefile).
+	!isEmpty(NETCFGD_PACKAGE_SOURCE): ANDROID_PACKAGE_SOURCE_DIR = $$NETCFGD_PACKAGE_SOURCE
 	# Back is taken from Qt and queued (src/phone/one_back.h), through
 	# QWindowSystemInterface, which Qt keeps in a private header.
 	QT += gui-private

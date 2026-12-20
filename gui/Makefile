@@ -262,14 +262,34 @@ clean:
 VERSION := $(shell cat ../VERSION)
 APP_ID = se.vibes.netcfgd
 ANDROID_PROGRAM = netcfgd-gui
-ANDROID_BUILD_DIR ?= build-android-$(ANDROID_ABI)
+ANDROID_BUILD_DIR ?= build-android-$(ANDROID_ABI)$(if $(ANDROID_UPDATE_URL),-update)
 ANDROID_ARTIFACT = $(ANDROID_BUILD_DIR)/$(ANDROID_PROGRAM)-$(VERSION)-$(ANDROID_ABI).apk
 # fuzznet's floor, and so the app's: it builds at 28.
 ANDROID_API = 28
 
 include ../tool/android.mk
 
-.PHONY: android android-build android-node
+# The app's own key, outside every tree, its password in the file beside it.
+# With it the package is a release one, which cannot be debugged; without it
+# the account's debug key signs, and the package installs over no release.
+ANDROID_KEYS ?= $(HOME)/.android-keys
+ANDROID_KEYSTORE ?= $(wildcard $(ANDROID_KEYS)/netcfgd-release.jks)
+ANDROID_KEYSTORE_PASS_FILE ?= $(basename $(ANDROID_KEYSTORE)).pass
+ANDROID_KEY_ALIAS ?= netcfgd
+ANDROID_TOOLS = $(lastword $(sort $(wildcard $(ANDROID_SDK_ROOT)/build-tools/*)))
+
+# Updates from the holder's server (project.md #phone-updates): `make
+# android-update` sets the address, and with it the build directory.
+# latest.txt is signed by a key of its own, which only the holder can use;
+# its public half, committed, goes into the app.
+ANDROID_UPDATE_OUT ?= build-android-update
+ANDROID_UPDATE_ADDRESS ?= http://vibes.se/netcfgd/update/
+ANDROID_PUBLISH_KEY ?= $(ANDROID_KEYS)/netcfgd-publish.pem
+ANDROID_PUBLISH_PUBLIC ?= update/publish.pub
+ANDROID_PACKAGE_SOURCE = $(ANDROID_BUILD_DIR)/package-source
+
+.PHONY: android android-build android-node android-update android-update-source \
+	android-update-sign android-release-key android-publish-key
 
 # The phone's node (10.720), from the pin, in a directory `android-fresh` does
 # not empty: it takes minutes and depends on nothing of this tree. The service
@@ -312,6 +332,20 @@ $(ANDROID_NODE_LIB): $(ANDROID_NODE_SRCS) $(ANDROID_NODE_HDRS) \
 		-o $(ANDROID_NODE_DIR)/ncfgnode
 	$(ANDROID_NDK_BIN)/llvm-strip -o $@ $(ANDROID_NODE_DIR)/ncfgnode
 
+# The phone's C, read by the NDK's compiler and against its libc: an
+# `explicit_bzero` Android does not have stopped the app building from 0.91 on,
+# and nothing said so until somebody built one. Seconds; a whole APK is not.
+PHONE_C = $(addprefix ../client/,ncfg_json.c ncfg_client.c ncfg_fuzznet.c ncfg_wgquick.c) \
+	$(ANDROID_NODE_SRCS)
+.PHONY: phone-c
+phone-c:
+	@cc=$$(ls $(ANDROID_SDK_ROOT)/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android$(ANDROID_API)-clang 2>/dev/null | tail -1); \
+	if [ -z "$$cc" ]; then \
+		echo "phone-c: no NDK under $(ANDROID_SDK_ROOT), so the phone's C is UNCHECKED here"; exit 0; \
+	fi; \
+	$$cc -std=c11 -D_DEFAULT_SOURCE -Wall -Werror -fsyntax-only $(FUZZNET_BOUNDS) -I../c/include -I../client -I../fuzznet -I../fuzznet/wire/generated $(PHONE_C) && \
+	echo "phone-c: $(words $(PHONE_C)) file(s) compile against Android's libc"
+
 # The sed is the one way to say this from qmake: the node has to exist as a
 # file to be run, so the libraries are extracted at install, which AGP calls
 # legacy packaging and refuses from the manifest. fuzzypickles' Makefile has the
@@ -320,14 +354,41 @@ $(ANDROID_BUILD_DIR)/Makefile: android-check android-node gui.pro | vendored
 	mkdir -p $(ANDROID_BUILD_DIR)
 	cd $(ANDROID_BUILD_DIR) && $(QT_ANDROID_ROOT)/bin/qmake ../gui.pro \
 	        NETCFGD_VERSION=$(VERSION) NETCFGD_VERSION_CODE=$(ANDROID_VERSION_CODE) \
-	        NETCFGD_HOST_LIB=$(ANDROID_NODE_LIB) && \
+	        NETCFGD_HOST_LIB=$(ANDROID_NODE_LIB) \
+	        $(if $(ANDROID_UPDATE_URL),NETCFGD_PACKAGE_SOURCE=$(abspath $(ANDROID_PACKAGE_SOURCE))) && \
 	sed -i '1a\   "android-legacy-packaging": true,' android-*-deployment-settings.json
 
-android android-build: android-fresh $(ANDROID_BUILD_DIR)/Makefile
-	$(MAKE) -C $(ANDROID_BUILD_DIR) apk
-	@src=$$(find $(ANDROID_BUILD_DIR)/android-build/build/outputs/apk -name '*.apk' -print -quit); \
+# The updater's parts, into a copy of android/.
+android-update-source: android-fresh
+	@test -r "$(ANDROID_PUBLISH_PUBLIC)" || { \
+		echo "android: an updating build carries $(ANDROID_PUBLISH_PUBLIC), and there is none." >&2; \
+		echo "android:   The holder makes the key, once: make -C gui android-publish-key" >&2; exit 1; }
+	@test -n "$(ANDROID_KEYSTORE)" || { \
+		echo "android: an updating build is signed with netcfgd's own key, and there is no" >&2; \
+		echo "android:   $(ANDROID_KEYS)/netcfgd-release.jks. Once: make -C gui android-release-key" >&2; exit 1; }
+	@mkdir -p $(ANDROID_BUILD_DIR)
+	python3 tool/update_source.py android update $(ANDROID_PACKAGE_SOURCE) "$(ANDROID_UPDATE_URL)" $(ANDROID_PUBLISH_PUBLIC)
+
+# Signed by apksigner and not by androiddeployqt, whose --storepass would put
+# the password on a command line.
+android android-build: android-fresh $(if $(ANDROID_UPDATE_URL),android-update-source) $(ANDROID_BUILD_DIR)/Makefile
+	$(MAKE) -C $(ANDROID_BUILD_DIR) $(if $(ANDROID_KEYSTORE),apk_install_target,apk)
+	$(if $(ANDROID_KEYSTORE),$(ANDROID_DEPLOY_QT) \
+	        --input $(ANDROID_BUILD_DIR)/android-$(ANDROID_PROGRAM)-deployment-settings.json \
+	        --output $(ANDROID_BUILD_DIR)/android-build --android-platform $(ANDROID_PLATFORM) \
+	        --apk $(ANDROID_BUILD_DIR)/android-build/$(ANDROID_PROGRAM).apk && \
+	        cd $(ANDROID_BUILD_DIR)/android-build && ./gradlew assembleRelease)
+	@src=$$(find $(ANDROID_BUILD_DIR)/android-build/build/outputs/apk/$(if $(ANDROID_KEYSTORE),release,debug) -name '*.apk' -print -quit); \
 	if [ -z "$$src" ]; then echo "android: no .apk was produced" >&2; exit 1; fi; \
-	cp "$$src" $(ANDROID_ARTIFACT); \
+	if [ -z "$(ANDROID_KEYSTORE)" ]; then \
+		echo "android: no $(ANDROID_KEYS)/netcfgd-release.jks: signed with the debug key" >&2; \
+		cp "$$src" $(ANDROID_ARTIFACT) || exit 1; \
+	else \
+		$(ANDROID_TOOLS)/zipalign -f -P 16 4 "$$src" $(ANDROID_BUILD_DIR)/aligned.apk && \
+		$(ANDROID_TOOLS)/apksigner sign --ks $(ANDROID_KEYSTORE) --ks-key-alias $(ANDROID_KEY_ALIAS) \
+			--ks-pass file:$(ANDROID_KEYSTORE_PASS_FILE) --v4-signing-enabled false \
+			--out $(ANDROID_ARTIFACT) $(ANDROID_BUILD_DIR)/aligned.apk || exit 1; \
+	fi; \
 	echo "android: $(ANDROID_ARTIFACT)  ($$(du -h $(ANDROID_ARTIFACT) | cut -f1))"
 	@abis=$$(unzip -Z1 $(ANDROID_ARTIFACT) 'lib/*' | cut -d/ -f2 | sort -u | tr '\n' ' ' | sed 's/ *$$//'); \
 	if [ "$$abis" != "$(ANDROID_ABI)" ]; then \
@@ -335,3 +396,31 @@ android android-build: android-fresh $(ANDROID_BUILD_DIR)/Makefile
 	fi; \
 	echo "android: carries $$abis, which is what the name says"
 	$(call android_verify_signature,$(ANDROID_ARTIFACT))
+
+# The app that updates itself, and what the server offers it, in
+# ANDROID_UPDATE_OUT. Signing asks for the publishing key's passphrase, so the
+# last step is the holder's, alone as android-update-sign.
+android-update:
+	$(MAKE) --no-print-directory android ANDROID_UPDATE_URL=$(ANDROID_UPDATE_ADDRESS)
+	$(MAKE) --no-print-directory android-update-sign
+
+android-update-sign:
+	python3 tool/update_out.py build-android-$(ANDROID_ABI)-update/$(ANDROID_PROGRAM)-$(VERSION)-$(ANDROID_ABI).apk \
+	        $(ANDROID_TOOLS)/aapt2 $(ANDROID_UPDATE_OUT) $(ANDROID_PUBLISH_KEY) $(ANDROID_PUBLISH_PUBLIC)
+
+# Each once, and neither replaces a key that is there. The release key signs
+# the app for as long as it lives; its password is made up, and kept beside it.
+android-release-key:
+	@test ! -e "$(ANDROID_KEYS)/netcfgd-release.jks" || { echo "android: netcfgd's release key is there already, and is not replaced" >&2; exit 1; }
+	@umask 077; key="$(ANDROID_KEYS)/netcfgd-release"; mkdir -p "$(ANDROID_KEYS)" && openssl rand -hex 16 > "$$key.pass" && \
+	keytool -genkeypair -storetype PKCS12 -keystore "$$key.jks" -alias $(ANDROID_KEY_ALIAS) -keyalg RSA -keysize 4096 \
+	        -validity 10000 -dname "CN=netcfgd, O=vibes.se" -storepass:file "$$key.pass" && echo "android: $$key.jks; losing it ends updates"
+
+# The holder's: asks for a passphrase, which is written nowhere.
+android-publish-key:
+	@test ! -e "$(ANDROID_PUBLISH_KEY)" || { echo "android: $(ANDROID_PUBLISH_KEY) is there already, and is not replaced" >&2; exit 1; }
+	@umask 077; mkdir -p $(dir $(ANDROID_PUBLISH_KEY)) && \
+	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc -out $(ANDROID_PUBLISH_KEY)
+	@echo "Once more, to take its public half out:"
+	@openssl pkey -in $(ANDROID_PUBLISH_KEY) -pubout -out $(ANDROID_PUBLISH_PUBLIC)
+	@chmod 644 $(ANDROID_PUBLISH_PUBLIC); echo "android: gui/$(ANDROID_PUBLISH_PUBLIC) goes into the tree: commit it"
