@@ -7082,6 +7082,38 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1080 WPA2's key exchange, the station's side of it, joined to no radio yet {#own-station-wpa2-core}
+
+Status:  settled 2026-12-20
+Decides: own-station-wpa2-core
+
+The part of [0348](doc/decision/0348-a-supplicant-of-our-own-slowly-and-securely.md)'s second
+step that the choice of a crypto library does not touch: `ncfg/wpa.h` and
+`c/src/backend/station/`. Frames from the access point go in; an answer, and the keys the
+kernel is to have, come out. It opens no socket, and **the cryptography is a table of four
+functions the caller fills in**, so whichever library the holder chooses is one small file.
+Nothing calls it yet, so the program is no larger and a network with a passphrase is still
+left out.
+
+What it refuses, each with its check in `wpa_test`:
+
+- **KRACK**: message 3 sent again is answered again and installs neither key, the group key
+  not under another number either; a group message sent again the same; an old one played back
+  is ignored. A key cleared from memory is never installed from there.
+- **A frame nobody signed** changes nothing in force. Message 1 is the one with no signature:
+  what it begins is held apart until a message 3 proves it, and one nonce of ours serves the
+  whole exchange, so a stranger's message between two of the access point's costs nothing.
+- **A downgrade**: message 3 has to repeat the beacon's security byte for byte.
+- TKIP, SAE alone, 802.1X, and a network requiring protected management frames are left out by
+  name. Rejected: taking a TKIP group key, which a mixed network sends; it is broken, and
+  wpa_supplicant joins those.
+
+`c/fuzz/eapol_key` asserts the same with the cryptography stubbed out, so that what lies
+behind a MIC is reached: 15.8 million inputs, no crash and no key twice. `wpa_test` finds
+OpenSSL by `dlopen` and says so where there is none; hostapd has not been asked yet, as that
+needs a radio and so the rest of the step: a process per radio that holds the association,
+and the library (dirigent 15).
+
 ## 10.1079 A host is found by the name the estate has for it {#at-by-estate-name}
 
 Status:  settled 2026-12-20

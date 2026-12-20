@@ -1,0 +1,345 @@
+/*
+ * handshake.c -- the 4-way and the group key handshake, the station's side (`wpa.h`,
+ * where the attacks this is written against are).
+ *
+ * THE ORDER A FRAME IS JUDGED IN
+ *   What kind it is, then its replay counter, then -- for every kind but message 1,
+ *   which has none -- its MIC, and only then what it carries. The counter moves
+ *   after the MIC has been checked and never before, or a stranger's frame with a
+ *   high number would shut the access point out.
+ */
+#include "station_internal.h"
+
+#include "ncfg/base.h"
+
+#include <string.h>
+
+/* Key data is at most this once unwrapped: an RSN element, a group key and what
+ * an access point adds. More is refused and not cut. */
+#define KEY_DATA_MAX 1024u
+
+static int same_secret(const uint8_t *a, const uint8_t *b, size_t length)
+{
+	volatile uint8_t differs = 0;
+	size_t           at;
+
+	for (at = 0; at < length; at++) {
+		differs = (uint8_t)(differs | (a[at] ^ b[at]));
+	}
+	return differs == 0;
+}
+
+/* The standard's PRF over HMAC-SHA1: the pairwise key's 48 bytes for CCMP. */
+static int derive(const ncfg_wpa_t *wpa, const uint8_t *anonce, ncfg_wpa_keys_t *out)
+{
+	static const char label[] = "Pairwise key expansion"; /* its NUL is the zero between */
+	uint8_t           said[sizeof(label) + 12u + 2u * NCFG_WPA_NONCE_LEN + 1u];
+	uint8_t           made[60];
+	uint8_t          *at = said + sizeof(label);
+	const int         own_first = memcmp(wpa->own, wpa->theirs, 6) < 0;
+	const int         snonce_first = memcmp(wpa->snonce, anonce, NCFG_WPA_NONCE_LEN) < 0;
+	uint8_t           round;
+	int               ok = 1;
+
+	memcpy(said, label, sizeof(label));
+	memcpy(at, own_first ? wpa->own : wpa->theirs, 6);
+	memcpy(at + 6, own_first ? wpa->theirs : wpa->own, 6);
+	at += 12;
+	memcpy(at, snonce_first ? wpa->snonce : anonce, NCFG_WPA_NONCE_LEN);
+	memcpy(at + NCFG_WPA_NONCE_LEN, snonce_first ? anonce : wpa->snonce, NCFG_WPA_NONCE_LEN);
+	at += 2u * NCFG_WPA_NONCE_LEN;
+	for (round = 0; round < 3u && ok; round++) {
+		*at = round;
+		ok = wpa->crypto->hmac_sha1(wpa->crypto->context, wpa->pmk, sizeof(wpa->pmk), said,
+		    sizeof(said), made + 20u * round);
+	}
+	if (ok) {
+		memcpy(out->kck, made, 16);
+		memcpy(out->kek, made + 16, 16);
+		memcpy(out->tk, made + 32, 16);
+		memcpy(out->anonce, anonce, NCFG_WPA_NONCE_LEN);
+	}
+	explicit_bzero(made, sizeof(made));
+	return ok;
+}
+
+/* The MIC of a frame whose MIC field reads zero. */
+static int mic_of(const ncfg_wpa_t *wpa, const uint8_t kck[16], const uint8_t *frame, size_t length,
+    uint8_t out[16])
+{
+	uint8_t whole[20];
+	int     ok = wpa->crypto->hmac_sha1(wpa->crypto->context, kck, 16, frame, length, whole);
+
+	memcpy(out, whole, 16);
+	return ok;
+}
+
+/* Whether KEYS signed the frame. */
+static int signed_by(const ncfg_wpa_t *wpa, const ncfg_wpa_keys_t *keys, const uint8_t *bytes,
+    const ncfg_wpa_frame_t *frame)
+{
+	uint8_t copy[NCFG_WPA_AT_DATA + KEY_DATA_MAX + 8u];
+	uint8_t mic[16];
+
+	if (frame->length > sizeof(copy)) {
+		return 0;
+	}
+	memcpy(copy, bytes, frame->length);
+	memset(copy + NCFG_WPA_AT_MIC, 0, 16);
+	return mic_of(wpa, keys->kck, copy, frame->length, mic) && same_secret(mic, frame->mic, 16);
+}
+
+static void answer(const ncfg_wpa_t *wpa, const ncfg_wpa_keys_t *keys, uint16_t info,
+    const ncfg_wpa_frame_t *frame, const uint8_t *nonce, const uint8_t *data, size_t data_length,
+    ncfg_wpa_outcome_t *out)
+{
+	uint8_t mic[16];
+
+	out->reply_length = ncfg_wpa_frame_write(out->reply, (uint16_t)(info | NCFG_WPA_INFO_MIC | 2u),
+	    frame->replay, nonce, data, data_length);
+	if (!mic_of(wpa, keys->kck, out->reply, out->reply_length, mic)) {
+		out->verdict = NCFG_WPA_FAILED;
+		out->reply_length = 0;
+		out->said = "the answer could not be signed: the crypto library refused";
+		return;
+	}
+	memcpy(out->reply + NCFG_WPA_AT_MIC, mic, 16);
+	out->verdict = NCFG_WPA_ANSWER;
+}
+
+/* Message 1: nobody signed it, so it begins something and ends nothing. */
+static void first(ncfg_wpa_t *wpa, const ncfg_wpa_frame_t *frame, ncfg_wpa_outcome_t *out)
+{
+	/* One nonce of ours to an exchange, however many first messages come: a
+	 * stranger's between the access point's two would otherwise leave this side
+	 * with another key than the message 2 the access point took was made with. */
+	if (!wpa->snonce_known) {
+		if (!wpa->crypto->random(wpa->crypto->context, wpa->snonce, sizeof(wpa->snonce))) {
+			out->verdict = NCFG_WPA_FAILED;
+			out->said = "no random number for the key exchange could be had";
+			return;
+		}
+		wpa->snonce_known = 1;
+	}
+	if (!derive(wpa, frame->nonce, &wpa->begun)) {
+		out->verdict = NCFG_WPA_FAILED;
+		out->said = "the pairwise key could not be derived: the crypto library refused";
+		return;
+	}
+	wpa->has_begun = 1;
+	answer(wpa, &wpa->begun,
+	    (uint16_t)(NCFG_WPA_INFO_PAIRWISE | (wpa->has_keys ? NCFG_WPA_INFO_SECURE : 0u)), frame,
+	    wpa->snonce, wpa->asked, wpa->asked_length, out);
+	if (out->verdict == NCFG_WPA_ANSWER) {
+		out->said = "message 1 of the key exchange answered";
+	}
+}
+
+/* The group key of unwrapped key data, handed out unless it is there already:
+ * under another number too, since it is the key and not the number that must not
+ * start over. 0 where it is none this station can use. */
+static int take_group(ncfg_wpa_t *wpa, const ncfg_wpa_key_data_t *data, const ncfg_wpa_frame_t *frame,
+    ncfg_wpa_outcome_t *out)
+{
+	size_t at;
+
+	if (!data->gtk || data->gtk_length != NCFG_WPA_TK_LEN || data->gtk_index == 0u) {
+		return 0;
+	}
+	for (at = 1; at < 4u; at++) {
+		if (wpa->has_group[at] && same_secret(wpa->group[at], data->gtk, NCFG_WPA_TK_LEN)) {
+			return 1;
+		}
+	}
+	memcpy(wpa->group[data->gtk_index], data->gtk, NCFG_WPA_TK_LEN);
+	wpa->has_group[data->gtk_index] = 1;
+	out->group = 1;
+	out->gtk_index = data->gtk_index;
+	memcpy(out->gtk, data->gtk, NCFG_WPA_TK_LEN);
+	memcpy(out->gtk_rsc, frame->rsc, sizeof(out->gtk_rsc));
+	return 1;
+}
+
+/* Message 3, signed by KEYS, its key data unwrapped. */
+static void third(ncfg_wpa_t *wpa, const ncfg_wpa_frame_t *frame, const ncfg_wpa_key_data_t *data,
+    int begun, ncfg_wpa_outcome_t *out)
+{
+	ncfg_wpa_keys_t *keys = begun ? &wpa->begun : &wpa->in_force;
+
+	if (!same_secret(keys->anonce, frame->nonce, NCFG_WPA_NONCE_LEN)) {
+		out->said = "message 3 is of another exchange than message 1";
+		return;
+	}
+	if (!data->rsn || data->rsn_length != wpa->seen_length ||
+	    memcmp(data->rsn, wpa->seen, wpa->seen_length) != 0) {
+		out->verdict = NCFG_WPA_FAILED;
+		out->said = "the access point says other security in message 3 than in its beacon, so "
+		            "somebody altered one of them";
+		return;
+	}
+	if (!take_group(wpa, data, frame, out)) {
+		out->verdict = NCFG_WPA_FAILED;
+		out->said = "message 3 carries no group key this station can use";
+		return;
+	}
+	answer(wpa, keys, NCFG_WPA_INFO_PAIRWISE | NCFG_WPA_INFO_SECURE, frame, NULL, NULL, 0, out);
+	if (out->verdict != NCFG_WPA_ANSWER) {
+		out->group = 0;
+		return;
+	}
+	if (!begun) {
+		out->said = "message 3 came again: answered again, and no key is installed twice";
+		return;
+	}
+	/* The next exchange has a nonce of its own, so its key is another. */
+	wpa->in_force = wpa->begun;
+	wpa->has_keys = 1;
+	explicit_bzero(&wpa->begun, sizeof(wpa->begun));
+	wpa->has_begun = 0;
+	explicit_bzero(wpa->snonce, sizeof(wpa->snonce));
+	wpa->snonce_known = 0;
+	out->pairwise = 1;
+	memcpy(out->tk, wpa->in_force.tk, NCFG_WPA_TK_LEN);
+	out->said = "the access point has proved it knows the passphrase; the keys are agreed";
+}
+
+void ncfg_wpa_receive(ncfg_wpa_t *wpa, const uint8_t *bytes, size_t length, ncfg_wpa_outcome_t *out)
+{
+	const uint16_t      kinds = NCFG_WPA_INFO_PAIRWISE | NCFG_WPA_INFO_ACK | NCFG_WPA_INFO_MIC |
+	    NCFG_WPA_INFO_ERROR | NCFG_WPA_INFO_REQUEST | NCFG_WPA_INFO_SMK;
+	const uint16_t      proved = NCFG_WPA_INFO_SECURE | NCFG_WPA_INFO_ENCRYPTED;
+	ncfg_wpa_frame_t    frame;
+	ncfg_wpa_key_data_t data;
+	uint8_t             plain[KEY_DATA_MAX];
+	uint16_t            kind;
+	int                 begun = 0;
+
+	memset(out, 0, sizeof(*out));
+	out->verdict = NCFG_WPA_IGNORED;
+	out->said = "not a key frame";
+	if (!wpa->crypto || !ncfg_wpa_frame_read(bytes, length, &frame)) {
+		return;
+	}
+	if ((frame.info & NCFG_WPA_INFO_VERSION) != 2u) {
+		out->said = "a key frame of another kind than WPA2's with a passphrase";
+		return;
+	}
+	if (wpa->replay_known && memcmp(frame.replay, wpa->replay, 8) <= 0) {
+		out->said = "a key frame that was sent before";
+		return;
+	}
+	kind = frame.info & kinds;
+	if (kind == (NCFG_WPA_INFO_PAIRWISE | NCFG_WPA_INFO_ACK)) {
+		first(wpa, &frame, out);
+		return;
+	}
+	if ((kind & (uint16_t)~NCFG_WPA_INFO_PAIRWISE) != (NCFG_WPA_INFO_ACK | NCFG_WPA_INFO_MIC)) {
+		out->said = "a key frame this station has no part in";
+		return;
+	}
+	if (wpa->has_begun && (kind & NCFG_WPA_INFO_PAIRWISE) &&
+	    signed_by(wpa, &wpa->begun, bytes, &frame)) {
+		begun = 1;
+	} else if (!wpa->has_keys || !signed_by(wpa, &wpa->in_force, bytes, &frame)) {
+		/* With a wrong passphrase the access point throws message 2 away and
+		 * message 3 never comes, so this is not how one shows itself. */
+		out->said = "a key frame that is not signed with this network's key";
+		return;
+	}
+	memcpy(wpa->replay, frame.replay, 8);
+	wpa->replay_known = 1;
+	if ((frame.info & proved) != proved ||
+	    ((kind & NCFG_WPA_INFO_PAIRWISE) && !(frame.info & NCFG_WPA_INFO_INSTALL))) {
+		out->said = "a signed key frame that carries no key";
+		return;
+	}
+	if (frame.data_length < 24u || frame.data_length % 8u != 0u ||
+	    frame.data_length - 8u > sizeof(plain) ||
+	    !wpa->crypto->key_unwrap(wpa->crypto->context, begun ? wpa->begun.kek : wpa->in_force.kek,
+	        frame.data, frame.data_length, plain) ||
+	    !ncfg_wpa_key_data_read(plain, frame.data_length - 8u, &data)) {
+		out->said = "a signed key frame whose keys cannot be read";
+		explicit_bzero(plain, sizeof(plain));
+		return;
+	}
+	if (kind & NCFG_WPA_INFO_PAIRWISE) {
+		third(wpa, &frame, &data, begun, out);
+	} else if (!take_group(wpa, &data, &frame, out)) {
+		out->said = "a new group key this station cannot use";
+	} else {
+		answer(wpa, &wpa->in_force, NCFG_WPA_INFO_SECURE, &frame, NULL, NULL, 0, out);
+		if (out->verdict != NCFG_WPA_ANSWER) {
+			out->group = 0;
+		} else {
+			out->said = out->group ? "the access point changed the group key"
+			                       : "the group key came again, and is not installed twice";
+		}
+	}
+	explicit_bzero(plain, sizeof(plain));
+}
+
+int ncfg_wpa_pmk(const ncfg_wpa_crypto_t *crypto, const char *passphrase, const uint8_t *ssid,
+    size_t ssid_length, uint8_t out[NCFG_WPA_PMK_LEN], char *err, size_t err_size)
+{
+	const size_t length = passphrase ? strlen(passphrase) : 0u;
+	size_t       at;
+
+	if (length == 64u && strspn(passphrase, "0123456789abcdefABCDEF") == 64u) {
+		for (at = 0; at < 64u; at++) {
+			const char    c = passphrase[at];
+			const uint8_t digit = (uint8_t)(c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10);
+
+			out[at / 2u] = (uint8_t)(at % 2u ? out[at / 2u] | digit : digit << 4);
+		}
+		return 1;
+	}
+	if (length < 8u || length > 63u) {
+		ncfg_error_set(err, err_size, "a WPA2 passphrase is 8 to 63 characters, or 64 hex digits, "
+		    "and this one is %zu", length);
+		return 0;
+	}
+	for (at = 0; at < length; at++) {
+		if (passphrase[at] < 32 || passphrase[at] > 126) {
+			ncfg_error_set(err, err_size, "character %zu of the passphrase is not one WPA2 has",
+			    at + 1u);
+			return 0;
+		}
+	}
+	if (ssid_length == 0u || ssid_length > 32u ||
+	    !crypto->pbkdf2_sha1(crypto->context, passphrase, length, ssid, ssid_length, out)) {
+		ncfg_error_set(err, err_size, "the key of this network could not be made from its passphrase");
+		return 0;
+	}
+	return 1;
+}
+
+int ncfg_wpa_begin(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto,
+    const uint8_t pmk[NCFG_WPA_PMK_LEN], const uint8_t own[6], const uint8_t theirs[6],
+    const uint8_t *asked, size_t asked_length, const uint8_t *seen, size_t seen_length)
+{
+	ncfg_wpa_forget(wpa);
+	if (!crypto || asked_length > sizeof(wpa->asked) || seen_length > sizeof(wpa->seen) ||
+	    asked_length == 0u || seen_length == 0u) {
+		return 0;
+	}
+	wpa->crypto = crypto;
+	memcpy(wpa->pmk, pmk, NCFG_WPA_PMK_LEN);
+	memcpy(wpa->own, own, 6);
+	memcpy(wpa->theirs, theirs, 6);
+	memcpy(wpa->asked, asked, asked_length);
+	wpa->asked_length = asked_length;
+	memcpy(wpa->seen, seen, seen_length);
+	wpa->seen_length = seen_length;
+	return 1;
+}
+
+void ncfg_wpa_outcome_forget(ncfg_wpa_outcome_t *out)
+{
+	explicit_bzero(out, sizeof(*out));
+	out->said = "";
+}
+
+void ncfg_wpa_forget(ncfg_wpa_t *wpa)
+{
+	explicit_bzero(wpa, sizeof(*wpa));
+}
