@@ -84,6 +84,15 @@ ncfg config get interface-eth1 --at backup > eth1.conf
 ncfg config put interface-eth1 --replace --at backup < eth1.conf
 ```
 
+Some settings are the estate's rather than one machine's -- a network and its
+passphrase's name, a zone, the resolvers -- and are meant to be the same on all of
+them. `ncfg config compare` says where they are not, and who has which:
+
+```
+ncfg config compare               # every machine of the estate
+ncfg config compare nas backup    # these two
+```
+
 **A change that cuts the other machine off undoes itself.** It is kept once that
 machine has heard from yours after it, which is a moment; if it has not within a
 minute, it puts back what it had, and `ncfg` says so. `--at estate` changes every

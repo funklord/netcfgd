@@ -111,6 +111,7 @@ private:
 	void ask_member();
 	void ask_seal();
 	void ask_together();
+	void ask_compare();
 	void ask_pair();
 	void ask_holds();
 	/* One `ncfg` run a round whose output fills a column, kept as last known

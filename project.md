@@ -7073,6 +7073,49 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1085 Where the estate's settings differ between its hosts {#estate-compare}
+
+Status:  settled 2026-12-20
+Decides: estate-compare
+
+scope.c has said for a long time which keys are the estate's: a network and its
+`@secret:` reference, an access point, a zone, the resolvers. They reach the hosts
+as a drop-in put on each, and nothing said whether every host still had them alike:
+one that was off when a drop-in was put, or edited by hand since, went on with its
+own. 0285 named the network's loop as the host's, observe before repair, and this
+is its observing half.
+
+    ncfg config compare               every host of the estate
+    ncfg config compare nas backup    these
+
+Each host's files are asked of its own daemon (`config list`, as `--at` asks them),
+and read here as that daemon reads them: merged, compiled, rendered and walked
+(`ncfg_config_estate_keys`). So a network written in other words, in another file,
+or beside a host's own interface reads the same, and a key an `override` took away
+with its block is gone, as it is on that host. What differs is said key by key, each
+value once with the hosts that have it; exit 1 then, or where a host could not be
+read, 0 where all say the same.
+
+- **Every estate key is compared by its value**, a certificate's path too, though
+  the walk would not let one travel as a record: the text is here already, and a
+  configuration that compiles holds no passphrase, only its reference.
+- **A key a block holds several of** is one value, its values sorted and joined, so
+  the same items in another order are the same.
+
+*Rejected:* walking each file and keeping the last value of a key -- right for a
+scalar a drop-in sets again, wrong for `override`, which replaces a block whole; and
+a digest each host publishes, which says that two differ and not where.
+
+**In the window** it is the fleet tab's *Compare settings...*, which runs it over the
+whole estate and shows what it says.
+
+**Left:** repair, which is `ncfg config put --at` today, by hand.
+
+**Tests:** `c/tests/estate_keys_test` (13 checks; with the scope filter broken two of
+them fail), `node_together.sh`'s three hosts: the same network in other words
+compares the same, a metric changed on one is said with who has which, and with no
+host named among the whole estate, by name; and `gui/tests/fleet_tab`.
+
 ## 10.1084 qtkit 387f66e: names as they are written, its Back and its one copy {#qtkit-387f66e}
 
 Status:  settled 2026-12-20

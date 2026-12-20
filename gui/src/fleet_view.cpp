@@ -11,6 +11,7 @@
 
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFontDatabase>
 #include <QFormLayout>
 #include <QInputDialog>
 #include <QJsonArray>
@@ -19,8 +20,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QShowEvent>
 #include <QTableWidget>
 #include <QTimer>
@@ -120,6 +123,15 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	    "has it: moving them to new addresses, say."));
 	connect(together_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_together);
 	table->add_control(together_button);
+	/* Whether they still say the same where the estate's settings are concerned
+	 * (10.1085). */
+	auto *compare_button = new QPushButton(tr("Compare settings..."), this);
+	compare_button->setObjectName(QStringLiteral("fleet_compare"));
+	compare_button->setToolTip(tr(
+	    "Whether every machine still has the same networks, zones and resolvers, and "
+	    "where not, which machine has which."));
+	connect(compare_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_compare);
+	table->add_control(compare_button);
 	auto *pair_button = new QPushButton(QStringLiteral("Pair a phone..."), this);
 	pair_button->setToolTip(QStringLiteral(
 	    "Show a code the netcfgd app on a phone scans to join this machine's estate."));
@@ -136,6 +148,7 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	off_button->hide();
 	seal_button->hide();
 	together_button->hide();
+	compare_button->hide();
 	pair_button->hide();
 	auto *forget_button = new QPushButton(QStringLiteral("Forget this host..."), this);
 	connect(forget_button, &QPushButton::clicked, this, [this]() {
@@ -772,6 +785,62 @@ void ncfg_fleet_view::ask_together()
 		refresh();
 		emit acted(stands, action_said);
 	});
+	ncfg_open(dialog);
+}
+
+/* `ncfg config compare` over the whole estate, its answer shown as it says it: it asks
+ * each machine, so it is let run for two minutes, and the window goes on meanwhile. */
+void ncfg_fleet_view::ask_compare()
+{
+	auto *dialog = new QDialog(this);
+	auto *layout = new QVBoxLayout(dialog);
+	auto *said = new QLabel(tr("Asking every machine for its configuration..."), dialog);
+	auto *text = new QPlainTextEdit(dialog);
+	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+	auto *process = new QProcess(dialog);
+	auto *limit = new QTimer(dialog);
+
+	dialog->setObjectName(QStringLiteral("fleet_compare_dialog"));
+	dialog->setWindowTitle(tr("Compare settings"));
+	dialog->setAttribute(Qt::WA_DeleteOnClose);
+	said->setObjectName(QStringLiteral("compare_said"));
+	said->setWordWrap(true);
+	text->setObjectName(QStringLiteral("compare_text"));
+	text->setReadOnly(true);
+	text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	text->hide();
+	layout->addWidget(said);
+	layout->addWidget(text, 1);
+	layout->addWidget(buttons);
+	connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+	limit->setSingleShot(true);
+	connect(limit, &QTimer::timeout, process, &QProcess::kill);
+	connect(process, &QProcess::finished, dialog, [said, text, process, limit](int code, QProcess::ExitStatus how) {
+		const QString out = QString::fromUtf8(process->readAllStandardOutput());
+		QString       why = QString::fromUtf8(process->readAllStandardError()).trimmed();
+
+		limit->stop();
+		why.remove(QRegularExpression(QStringLiteral("^ncfg: ")));
+		if (how != QProcess::NormalExit) {
+			said->setText(tr("Not every machine answered within two minutes."));
+		} else if (code == 0) {
+			said->setText(out.trimmed().isEmpty() ? tr("Every machine has the same.") : out.trimmed());
+			return;
+		} else {
+			said->setText(why.isEmpty() ? tr("They could not be compared.") : why);
+		}
+		if (!out.trimmed().isEmpty()) {
+			text->setPlainText(out);
+			text->show();
+		}
+	});
+	connect(process, &QProcess::errorOccurred, dialog, [said](QProcess::ProcessError what) {
+		if (what == QProcess::FailedToStart) {
+			said->setText(tr("The ncfg program could not be run, so nothing was compared."));
+		}
+	});
+	process->start(QStringLiteral("ncfg"), { QStringLiteral("config"), QStringLiteral("compare") });
+	limit->start(120000);
 	ncfg_open(dialog);
 }
 

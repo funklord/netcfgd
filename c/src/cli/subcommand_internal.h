@@ -29,6 +29,7 @@
 #include "ncfg/document.h"
 #include "ncfg/json_write.h"
 #include "ncfg/proto.h"
+#include "ncfg_fuzznet.h"
 
 #include <stddef.h>
 
@@ -224,6 +225,16 @@ int ncfg_cli_together(const ncfg_cli_options_t *options, const char **positional
 /* Whose key AT means -- a key, its start, or a host's name -- with whatever is needed to
  * reach it started. */
 int ncfg_cli_reach(const ncfg_cli_options_t *options, const char *at, char *out, size_t out_size,
+    char *err, size_t err_size);
+
+/* The keys of every host of the estate, through this user's host or root's node. */
+int ncfg_cli_estate_hosts(const ncfg_cli_options_t *options, char (*keys)[NCFG_FUZZNET_KEY_TEXT],
+    size_t cap, size_t *count, char *err, size_t err_size);
+/* What the estate calls the host of KEY, asking nobody over the network; after the above. */
+int ncfg_cli_estate_host_name(const char *key, char *out, size_t out_size);
+
+/* `ncfg config compare [HOST...]`: the estate's settings, host by host (10.1085). */
+int ncfg_cli_config_compare(const ncfg_cli_options_t *options, const char **names, size_t count,
     char *err, size_t err_size);
 
 #endif /* NCFG_CLI_SUBCOMMAND_INTERNAL_H */

@@ -136,6 +136,29 @@ knows() { ncfg status --at "$1" | grep -q '^node '; }
 wait_for 120 knows h2 && wait_for 60 knows h3
 check $? "  and the operator reaches both by name"
 
+# ---- the estate's settings compared (`ncfg config compare`, project.md 10.1085)
+office() { # $1 the metric
+	printf 'network "Office" {\n\tmetric = %s\n\twifi { psk = "@secret:office" }\n}\n' "$1"
+}
+for i in 1 2 3; do office 50 > "$R/h$i/etc/conf.d/office.conf"; done
+# The same network on h3, written in other words and beside its own interface.
+printf 'network "Office" { wifi { psk = "@secret:office" }; metric = 50 }\n' > "$R/h3/etc/conf.d/office.conf"
+ncfg config compare h1 h2 h3 > "$R/same.out" 2>&1
+[ $? -eq 0 ] && grep -q '^the 3 hosts say the same' "$R/same.out"
+check $? "three hosts with the same network, one in other words, compare the same"
+sed 's/^/    /' "$R/same.out"
+office 60 > "$R/h2/etc/conf.d/office.conf"
+ncfg config compare h1 h2 h3 > "$R/differ.out" 2>&1
+[ $? -ne 0 ] && grep -q '^network "Office" metric$' "$R/differ.out" &&
+	grep -q '^    h1, h3: 50$' "$R/differ.out" && grep -q '^    h2: 60$' "$R/differ.out"
+check $? "  one host's metric changed is said, with who has which"
+sed 's/^/    /' "$R/differ.out"
+ncfg config compare > "$R/every.out" 2>&1
+grep -q '^network "Office" metric$' "$R/every.out" && grep -q '^    h1, h3: 50$' "$R/every.out"
+check $? "  and with no host named, among every host of the estate, by name"
+sed 's/^/    /' "$R/every.out"
+for i in 1 2 3; do rm -f "$R/h$i/etc/conf.d/office.conf"; done
+
 # ---- $1 a directory, $2 the network every host is to be in
 renumber() {
 	for i in here:1 h2:2 h3:3; do
@@ -205,7 +228,7 @@ wait_for 60 all_at 1
 check $? "  and, with nobody to say that it stands, each puts it back"
 
 if [ $failed -ne 0 ]; then
-	for f in h1/log h2/log h3/log user.log move.out broken.out stopped.out cut.out gone.out; do sed "s|^|  $f: |" "$R/$f" 2>/dev/null | tail -25; done
+	for f in h1/log h2/log h3/log user.log same.out differ.out every.out move.out broken.out stopped.out cut.out gone.out; do sed "s|^|  $f: |" "$R/$f" 2>/dev/null | tail -25; done
 	echo "node_together: some checks FAILED"
 	exit 1
 fi

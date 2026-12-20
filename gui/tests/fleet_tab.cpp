@@ -23,6 +23,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -117,6 +118,9 @@ int main(int argc, char **argv)
 	             "\"holder\":\"1111111111111111\",\"tag\":\"old_x\",\"from\":0,\"for\":60,"
 	             "\"every\":0,\"until\":1}]}\\n'; exit 0;;\n"
 	             "config)\n"
+	             "  [ \"$2\" = compare ] && { echo 'network \"Office\" metric'; echo '    a, c: 50'; "
+	             "echo '    b: 60'; echo 'ncfg: 1 of the estate'\\''s 2 settings differ between the 3 hosts read' >&2; "
+	             "exit 1; }\n"
 	             "  [ \"$2\" = get ] || exit 2\n"
 	             "  case \"$5\" in aa*) printf 'interface eth0 {\\n\\tconfig = \"10.0.0.1/24\"\\n}\\n'; exit 0;; esac\n"
 	             "  [ -z \"$4\" ] && { printf 'interface eth0 { }\\n'; exit 0; }\n"
@@ -200,6 +204,32 @@ int main(int argc, char **argv)
 		open->click();
 	}
 	check(seen == QStringList { refuses }, "Open asks for the selected node, by its whole key");
+
+	/* Whether the estate's settings are the same everywhere (10.1085): what `ncfg config
+	 * compare` says, the differences as it writes them and its last word above them. */
+	if (auto *compare = view.findChild<QPushButton *>(QStringLiteral("fleet_compare"))) {
+		compare->click();
+		QDialog       *shown = nullptr;
+		QPlainTextEdit *text = nullptr;
+		QElapsedTimer  waited;
+
+		waited.start();
+		while (!(text && text->isVisible()) && waited.elapsed() < 10000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+			shown = view.findChild<QDialog *>(QStringLiteral("fleet_compare_dialog"));
+			text = shown ? shown->findChild<QPlainTextEdit *>(QStringLiteral("compare_text")) : nullptr;
+		}
+		auto *said = shown ? shown->findChild<QLabel *>(QStringLiteral("compare_said")) : nullptr;
+		check(text && text->isVisible() && text->toPlainText().contains(QStringLiteral("    b: 60")) && said &&
+		          said->text() == QStringLiteral("1 of the estate's 2 settings differ between the 3 hosts read"),
+		      "Compare settings shows where the machines differ, and how many",
+		      said ? said->text() : QStringLiteral("no dialog"));
+		if (shown) {
+			shown->close();
+		}
+	} else {
+		check(false, "the fleet tab has Compare settings");
+	}
 
 	/* What an operator does to many: `ncfg`'s verbs, the value off the argv. */
 	{

@@ -3661,6 +3661,37 @@ int ncfg_cli_reach(const ncfg_cli_options_t *options, const char *at, char *out,
 	return resolve_at(run_dir, at, out, out_size, err, err_size);
 }
 
+int ncfg_cli_estate_hosts(const ncfg_cli_options_t *options, char (*keys)[NCFG_FUZZNET_KEY_TEXT],
+    size_t cap, size_t *count, char *err, size_t err_size)
+{
+	char run_dir[NCFG_CLI_TEXT_MAX];
+	char socket[1100];
+
+	(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
+	err[0] = '\0';
+	if (!ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, err, err_size) &&
+	    (ncfg_fuzznet_user_joined() || !ncfg_fuzznet_at_through_root(run_dir, 1))) {
+		return 0;
+	}
+	err[0] = '\0';
+	if (!ncfg_fuzznet_at_socket(socket, sizeof(socket))) {
+		ncfg_error_set(err, err_size, "this user's host did not answer");
+		return 0;
+	}
+	/* Through root's node the estate is root's `hosts` procedure (0314). */
+	return ncfg_fuzznet_at_is_root()
+	    ? ncfg_fuzznet_root_members(run_dir, keys, cap, count, err, err_size)
+	    : ncfg_fuzznet_members(socket, keys, cap, count, err, err_size);
+}
+
+int ncfg_cli_estate_host_name(const char *key, char *out, size_t out_size)
+{
+	char socket[1100];
+
+	return ncfg_fuzznet_at_socket(socket, sizeof(socket)) &&
+	    ncfg_fuzznet_host_name(socket, key, out, out_size);
+}
+
 static int dispatch(const char *command, const ncfg_cli_options_t *options,
     const char **positional, size_t count)
 {

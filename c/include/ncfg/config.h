@@ -327,6 +327,32 @@ ncfg_document_t *ncfg_config_try(const char *config_dir, const char *factory_dir
  */
 int ncfg_config_round_trips(const ncfg_document_t *document, char *err, size_t err_size);
 
+/*
+ * One file of a host's configuration, as another host is shown it: the main
+ * file first, then the drop-ins in the order the daemon reads them.
+ */
+typedef struct {
+	const char *name;
+	const char *text;
+	size_t      length;
+} ncfg_config_text_t;
+
+/* `key` as `network "home" wifi.psk`, `value` on one line as it renders: a
+ * credential is its `@secret:` reference, which is all a configuration that
+ * compiles can hold. Nonzero to go on. */
+typedef int (*ncfg_estate_key_fn)(void *ctx, const char *key, const char *value);
+
+/*
+ * The keys of `files` that are the estate's (scope.c), as the daemon holding
+ * them reads them: merged, compiled, rendered back to text and walked, so the
+ * same configuration spread over other files or spaced otherwise says the
+ * same keys. In the order the document renders, which is sorted where the
+ * document keeps a set. Writes nothing. 0 with a sentence where the files do
+ * not compile or render (project.md 10.1085).
+ */
+int ncfg_config_estate_keys(const ncfg_config_text_t *files, size_t count,
+    ncfg_estate_key_fn said, void *ctx, char *err, size_t err_size);
+
 int ncfg_config_writable_files(const char *config_dir, char ***out, size_t *count_out, char *err,
     size_t err_size);
 
