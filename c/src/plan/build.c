@@ -754,7 +754,8 @@ static void prepare(ncfg_builder_t *builder)
 			}
 			memcpy(kind, link->in_use[one], length);
 			kind[length] = '\0';
-			if (ncfg_in_use_counts(desired, kind)) {
+			if (ncfg_in_use_counts(desired, kind) && !(builder->options && builder->options->cut_sessions &&
+			        (strcmp(kind, "ssh") == 0 || strcmp(kind, "estate") == 0))) {
 				counted++;
 				if (!first) {
 					first = link->in_use[one];

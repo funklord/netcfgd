@@ -36,6 +36,7 @@
  *   `status` and `document` are the two that have, and `daemon.h` has them.
  */
 #include "loop_internal.h"
+#include "main_internal.h"
 
 #include "ncfg/wifi_profile.h"
 #include "ncfg_fuzznet.h"
@@ -269,6 +270,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_CONFIG_LIST:
 	case NCFG_PROTO_REQ_FIREWALL_IMPORT:
 	case NCFG_PROTO_REQ_VISITOR_LET:
+	case NCFG_PROTO_REQ_TOGETHER:
 	case NCFG_PROTO_REQ_HOOK_LIST:
 	case NCFG_PROTO_REQ_EXPLAIN:
 	case NCFG_PROTO_REQ_PROBE_LIST:
@@ -1761,6 +1763,83 @@ static int answer_plan(ncfg_main_desk_t *desk, ncfg_buf_t *out, char *err, size_
  * ------------------------------------------------------------------------ */
 
 /*
+ * One host's part of a change many hosts make at one instant (0349). Whatever the step,
+ * the answer is where the change is now, so whoever asks needs one shape.
+ */
+static int answer_together(ncfg_main_desk_t *desk, const ncfg_proto_together_t *ask, ncfg_buf_t *out,
+    char *err, size_t err_size)
+{
+	ncfg_daemon_state_t *state = desk->state;
+	char                 id[NCFG_TOGETHER_ID_MAX];
+	char                 step[16];
+	int                  ok;
+
+	if (ask->id.length >= sizeof(id) || ask->step.length >= sizeof(step) || !desk->loop) {
+		ncfg_error_set(err, err_size, desk->loop ? "that is neither a change's name nor a step of one"
+		    : "this daemon was given no way to change the machine");
+		return 0;
+	}
+	(void)snprintf(id, sizeof(id), "%.*s", (int)ask->id.length, ask->id.bytes);
+	(void)snprintf(step, sizeof(step), "%.*s", (int)ask->step.length, ask->step.bytes);
+	if (strcmp(step, "hold") == 0) {
+		char  name[NAME_MAX_BYTES];
+		char *text = NULL;
+
+		if (!name_of(ask->name, "drop-in name", name, sizeof(name), err, err_size) ||
+		    (ask->text.bytes && !(text = text_of(ask->text, "configuration text",
+		         (size_t)NCFG_CONFIG_FILE_MAX, err, err_size)))) {
+			return 0;
+		}
+		ok = ncfg_together_hold(state, id, name, text, err, err_size);
+		free(text);
+	} else if (strcmp(step, "check") == 0) {
+		char at[64];
+
+		ok = ncfg_together_check(state, id, ncfg_main_address_published(at, sizeof(at)) ? at : NULL, err,
+		    err_size);
+	} else if (strcmp(step, "arm") == 0) {
+		ok = ask->wait.present && ask->within.present && ask->within.value > 0 &&
+		    ask->within.value <= NCFG_TOGETHER_WAIT_MAX;
+		if (!ok) {
+			ncfg_error_set(err, err_size, "`arm` wants `wait` in milliseconds and `within` in seconds");
+		}
+		ok = ok && ncfg_together_arm(state, id, ask->wait.value, (uint32_t)ask->within.value, err,
+		    err_size);
+		if (ok && desk->loop->world.instant) {
+			desk->loop->world.instant(desk->loop->world.context, (uint32_t)ask->wait.value);
+		}
+	} else if (strcmp(step, "drop") == 0) {
+		ok = ncfg_together_drop(state, id, err, err_size);
+	} else {
+		ok = ncfg_together_look(state, id, err, err_size);
+		if (ok && strcmp(step, "state") != 0) {
+			const int stand = strcmp(step, "stand") == 0;
+
+			/* Only this change's own window, which another's `revert` is not to end. */
+			if (!stand && strcmp(step, "undo") != 0) {
+				ncfg_error_set(err, err_size, "`%s` is no step of a change for many hosts", step);
+				return 0;
+			}
+			if (state->together.stage == NCFG_TOGETHER_IN_FORCE) {
+				ok = stand ? ncfg_daemon_confirm_request(desk->loop, err, err_size)
+				           : ncfg_daemon_revert_request(desk->loop, "another host could not do its part",
+				                 err, err_size);
+				ok = ok && ncfg_together_look(state, id, err, err_size);
+				if (ok && stand && state->together.moves_to[0]) {
+					ncfg_main_address_moved(state->together.moves_to);
+				}
+			} else if (stand && state->together.stage != NCFG_TOGETHER_STANDS) {
+				ncfg_error_set(err, err_size, "this change is %s here, so it cannot be told to stand%s%s",
+				    ncfg_together_word(state->together.stage), state->together.why[0] ? ": " : "",
+				    state->together.why);
+				ok = 0;
+			}
+		}
+	}
+	return ok && ncfg_daemon_together_encode(&state->together, out, err, err_size);
+}
+
+/*
  * A request that changed the configuration, answered only once the daemon has
  * read it back.
  *
@@ -1909,6 +1988,8 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_firewall_import(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_VISITOR_LET:
 		return answer_visitor_let(desk, peer, request->u.name, out, err, err_size);
+	case NCFG_PROTO_REQ_TOGETHER:
+		return answer_together(desk, &request->u.together, out, err, err_size);
 	case NCFG_PROTO_REQ_HOOK_LIST:
 		return answer_hook_list(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_EXPLAIN:

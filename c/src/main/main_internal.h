@@ -372,7 +372,13 @@ typedef struct {
 /* Whether HERE is to be published, from the node's answers about `net/address`
  * and `netcfgd/address`. */
 int  ncfg_main_address_due(const char *published, const char *ours, const char *here);
-void ncfg_main_address_look(ncfg_main_address_watch_t *watch, uint64_t now);
+void ncfg_main_address_look(ncfg_main_address_watch_t *watch, const ncfg_together_t *together,
+    uint64_t now);
+/* The address published, into `out`: 0 where there is none, or no node, or it was set
+ * by hand. */
+int  ncfg_main_address_published(char *out, size_t out_size);
+/* Tell the estate where this machine is now, the change that moved it standing (0349). */
+void ncfg_main_address_moved(const char *address);
 
 /*
  * A request an operator of this node's estate sent over fuzznet's remote hop

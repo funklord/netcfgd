@@ -3638,6 +3638,29 @@ static int own_host_knows(const char *text)
 	return known;
 }
 
+/* Reaching another host is what this user's host is for, so asking to
+ * starts it. Nothing else does: this machine's own verbs need none. A
+ * user who is no host goes through root's node instead, as `ncfg hosts`
+ * does, judged by their grant there (10.1023). */
+int ncfg_cli_reach(const ncfg_cli_options_t *options, const char *at, char *out, size_t out_size,
+    char *err, size_t err_size)
+{
+	char run_dir[NCFG_CLI_TEXT_MAX];
+
+	(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
+	err[0] = '\0';
+	if (!ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, err, err_size)) {
+		/* With no node here to go through either, what is left is to join. */
+		if (ncfg_fuzznet_user_joined() || !ncfg_fuzznet_at_through_root(run_dir, 1)) {
+			return 0;
+		}
+	} else if (!own_host_knows(at)) {
+		/* Where none answers here, its own host says that nobody is called so. */
+		(void)ncfg_fuzznet_at_through_root(run_dir, 1);
+	}
+	return resolve_at(run_dir, at, out, out_size, err, err_size);
+}
+
 static int dispatch(const char *command, const ncfg_cli_options_t *options,
     const char **positional, size_t count)
 {
@@ -3652,28 +3675,10 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	if (options->at && (refused = at_refused(command, options, positional, count)) != 0) {
 		return refused;
 	}
-	/* Reaching another host is what this user's host is for, so asking to
-	 * starts it. Nothing else does: this machine's own verbs need none. A
-	 * user who is no host goes through root's node instead, as `ncfg hosts`
-	 * does, judged by their grant there (10.1023). */
 	if (options->at) {
 		char why[NCFG_ERROR_MAX];
-		char run_dir[NCFG_CLI_TEXT_MAX];
 
-		(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
-		why[0] = '\0';
-		if (!ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, why, sizeof(why))) {
-			if (ncfg_fuzznet_user_joined()) {
-				return fail(why);
-			}
-			if (!ncfg_fuzznet_at_through_root(run_dir, 1)) {
-				return fail(why); /* no node here to go through: join */
-			}
-		} else if (!own_host_knows(options->at)) {
-			/* Where none answers here, its own host says that nobody is called so. */
-			(void)ncfg_fuzznet_at_through_root(run_dir, 1);
-		}
-		if (!resolve_at(run_dir, options->at, host, sizeof(host), why, sizeof(why))) {
+		if (!ncfg_cli_reach(options, options->at, host, sizeof(host), why, sizeof(why))) {
 			return fail(why);
 		}
 		resolved = *options;
@@ -3719,6 +3724,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "hosts") == 0) {
 		return command_nodes(options, positional, count);
+	}
+	if (strcmp(command, "together") == 0) {
+		return ncfg_cli_together(options, positional, count);
 	}
 	if (strcmp(command, "hold") == 0 || strcmp(command, "release") == 0 ||
 	    strcmp(command, "holds") == 0 || strcmp(command, "turn-on") == 0 ||

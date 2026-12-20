@@ -353,6 +353,9 @@ typedef enum {
 	 * it begins, and without one it says what came of it, once, to the same
 	 * user. `u.name`. */
 	NCFG_PROTO_REQ_VISITOR_LET,
+	/* One host's part of a change many hosts make at one instant (0349):
+	 * `u.together`. */
+	NCFG_PROTO_REQ_TOGETHER,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -460,6 +463,20 @@ typedef struct {
 	unsigned char    replace;
 } ncfg_proto_secret_put_t;
 
+/*
+ * `together`: `step` is `hold`, with a drop-in's `name` and its `text`, or no text for one
+ * to be taken away; `check`; `arm`, with `wait` in milliseconds and `within` in seconds;
+ * `state`; `drop`; `stand`; or `undo`. `id` is the change's, the asker's to choose.
+ */
+typedef struct {
+	ncfg_proto_str_t id;
+	ncfg_proto_str_t step;
+	ncfg_proto_str_t name;
+	ncfg_proto_str_t text;
+	ncfg_proto_int_t wait;
+	ncfg_proto_int_t within;
+} ncfg_proto_together_t;
+
 typedef struct {
 	ncfg_proto_str_t name;
 	unsigned char    replace;
@@ -511,6 +528,7 @@ typedef struct {
 		ncfg_proto_str_t          id;
 		/* config_put, probe_put */
 		ncfg_proto_put_t          put;
+		ncfg_proto_together_t     together;
 		ncfg_proto_secret_put_t   secret_put;
 		/* config_delete, secret_delete, and profile_set where a profile is
 		 * named -- `profile_set` with none is the default state and is not a
@@ -572,6 +590,7 @@ typedef enum {
 	NCFG_PROTO_RESP_SECRET,
 	NCFG_PROTO_RESP_FIREWALL_IMPORT,
 	NCFG_PROTO_RESP_VISITOR,
+	NCFG_PROTO_RESP_TOGETHER,
 	NCFG_PROTO_RESP_COUNT
 } ncfg_proto_response_kind_t;
 
@@ -838,6 +857,15 @@ typedef struct {
 			ncfg_proto_str_t note;
 			ncfg_proto_str_t why;
 		} visitor;
+		/* Every step's answer: where the change is now (`ncfg_together_word`), how many
+		 * actions it is here, and why it is not as hoped, where it is not. */
+		struct {
+			ncfg_proto_str_t state;
+			ncfg_proto_int_t actions;
+			ncfg_proto_str_t why;
+			/* The address this host will be found at, where the change moves it. */
+			ncfg_proto_str_t moves_to;
+		} together;
 		struct {
 			const ncfg_proto_hook_t *items;
 			size_t                   count;

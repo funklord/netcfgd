@@ -36,6 +36,7 @@ static const char *const response_names[NCFG_PROTO_RESP_COUNT] = {
 	"secret",
 	"firewall_import",
 	"visitor",
+	"together",
 };
 
 static const char *const event_names[NCFG_PROTO_EVENT_COUNT] = {
@@ -704,6 +705,15 @@ int ncfg_proto_decode_response(ncfg_proto_dec_t *dec, uint32_t object, ncfg_prot
 		    ncfg_proto_get_str(dec, object, "note", 0, what, &out->u.visitor.note) &&
 		    ncfg_proto_get_str(dec, object, "why", 0, what, &out->u.visitor.why);
 	}
+	case NCFG_PROTO_RESP_TOGETHER:
+		return ncfg_proto_get_str(dec, object, "state", 1, "a `together` response",
+		           &out->u.together.state) &&
+		    ncfg_proto_get_int(dec, object, "actions", 0, "a `together` response",
+		        &out->u.together.actions) &&
+		    ncfg_proto_get_str(dec, object, "why", 0, "a `together` response",
+		        &out->u.together.why) &&
+		    ncfg_proto_get_str(dec, object, "moves_to", 0, "a `together` response",
+		        &out->u.together.moves_to);
 	case NCFG_PROTO_RESP_HOOKS:
 		return decode_hooks(dec, object, out);
 	case NCFG_PROTO_RESP_PROBES:

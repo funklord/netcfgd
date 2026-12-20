@@ -1220,7 +1220,14 @@ static void reconcile_drift(ncfg_reconcile_t *loop, const ncfg_plan_t *plan, int
 		 * after an edit armed against the edit itself, the expiry "reverted"
 		 * onto it and put the refused change straight back (10.985).
 		 */
-		if (config_is_new && plan->action_count == 0u) {
+		if (loop->state->together.stage == NCFG_TOGETHER_GOING && plan->action_count == 0u) {
+			/* Nothing to do here is still a part of it: undone with the others, where
+			 * one of them fails, so its file waits under a window too (0349). */
+			ncfg_journal_init(&journal);
+			decide_arming(loop, 1, &arming);
+			arm_window(loop, restricted, &journal, &arming, report);
+			ncfg_journal_free(&journal);
+		} else if (config_is_new && plan->action_count == 0u) {
 			change_stands(loop);
 		}
 		ncfg_plan_free(restricted);
@@ -1280,6 +1287,15 @@ static void reconcile_drift(ncfg_reconcile_t *loop, const ncfg_plan_t *plan, int
 	 * of a broken pass was a count in an event nobody is subscribed to and a
 	 * file under `/run` that has to be gone looking for.
 	 */
+	if (!ncfg_journal_succeeded(&journal)) {
+		const ncfg_record_t *failure = ncfg_journal_failure(&journal);
+		char                 unmet[256];
+
+		(void)snprintf(unmet, sizeof(unmet), "%zu of its actions could not be carried out%s%s",
+		    ncfg_journal_unmet(&journal) + ncfg_journal_skipped(&journal) + (failure ? 1u : 0u),
+		    failure && failure->error ? ": " : "", failure && failure->error ? failure->error : "");
+		ncfg_together_unmet(loop->state, unmet);
+	}
 	if (ncfg_journal_failure(&journal)) {
 		const ncfg_record_t *failure = ncfg_journal_failure(&journal);
 		char                 said[NCFG_ERROR_MAX * 2];
@@ -1604,6 +1620,8 @@ static void look(ncfg_reconcile_t *loop, int config_is_new, const ncfg_proto_req
 	}
 	options.cycle = wanted;
 	options.cycle_count = pending;
+	options.cut_sessions = loop->state->together.stage == NCFG_TOGETHER_GOING ||
+	    loop->state->together.stage == NCFG_TOGETHER_IN_FORCE;
 	message[0] = '\0';
 	plan = ncfg_plan_build(loop->state->desired, loop->state->observed, &options, message,
 	    sizeof(message));
@@ -1931,6 +1949,7 @@ int ncfg_reconcile_pass(ncfg_reconcile_t *loop, const ncfg_reconcile_wake_t *wak
 	char                    message[NCFG_ERROR_MAX];
 	int                     config_is_new = 0;
 	int                     probes_changed = 0;
+	int                     together;
 
 	if (!loop || !loop->state) {
 		ncfg_error_set(err, err_size, "there is no loop to run a pass of");
@@ -1955,7 +1974,8 @@ int ncfg_reconcile_pass(ncfg_reconcile_t *loop, const ncfg_reconcile_wake_t *wak
 	 * drift. */
 	roam_hooks(loop, roams, roam_count);
 
-	if (wake->config_changed) {
+	together = ncfg_together_due(loop->state);
+	if (wake->config_changed || together) {
 		report->reloaded = 1;
 		config_is_new = reload(loop);
 		report->config_is_new = config_is_new;
@@ -1976,9 +1996,10 @@ int ncfg_reconcile_pass(ncfg_reconcile_t *loop, const ncfg_reconcile_wake_t *wak
 		(void)ncfg_wg_endpoints_refresh(loop->wg_endpoints, loop->state->desired);
 	}
 
-	if (ncfg_reconcile_looks(wake, probes_changed)) {
+	if (together || ncfg_reconcile_looks(wake, probes_changed)) {
 		look(loop, config_is_new, requests, request_count, report);
 	}
+	ncfg_together_went(loop->state, report->armed);
 
 	if (loop->holding && ncfg_reconcile_releases_hold(requests, request_count)) {
 		loop->holding = 0;

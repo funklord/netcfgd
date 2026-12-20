@@ -19,10 +19,6 @@
 #include "ncfg/lower.h"
 #include "ncfg_json.h"
 
-/* `<config_dir>/conf.d/<name>.conf`, allocated. NULL with a sentence. */
-char *ncfg_config_drop_in_path(const char *config_dir, const char *name, char *err,
-    size_t err_size);
-
 /*
  * Compile `sources` for reading, and turn a refusal into one sentence.
  *
@@ -51,16 +47,6 @@ char *ncfg_config_profile_block(const char *name, char *err, size_t err_size);
 /* `<name>.conf` with the `.conf` taken off, as a borrowed pointer into `out`.
  * Used to recognise the profile drop-in among the loaded sources. */
 const char *ncfg_config_file_stem(const char *path, char *out, size_t out_size);
-
-/*
- * Whether a client-supplied string can become a filename here.
- *
- * `what` is the noun for the message -- "a name here", "a profile name" --
- * because the rule is shared and the sentence is not. The rule itself is
- * `ncfg_secret_name_usable`'s; see the implementation for why it is asked
- * rather than restated.
- */
-int ncfg_config_name_usable(const char *name, const char *what, char *err, size_t err_size);
 
 /*
  * Where a folded profile is tried, in order, and nothing else is one.

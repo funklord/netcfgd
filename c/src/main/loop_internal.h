@@ -924,6 +924,8 @@ void ncfg_main_watchers_stop(ncfg_main_watchers_t *watchers);
  * the spawn and a timer that never started left a window open for ever.
  */
 void ncfg_main_watchers_expiry(void *context, uint32_t seconds);
+/* `ncfg_reconcile_world_t::instant`, on the same timer. */
+void ncfg_main_watchers_instant(void *context, uint32_t milliseconds);
 
 /*
  * `ncfg_main_run_t::refresh`: attach to radios that have appeared, and let go
@@ -1486,6 +1488,8 @@ void ncfg_main_world_announce(void *context, const ncfg_proto_event_t *event);
  * window on time and being able to change the machine.
  */
 void ncfg_main_world_expiry(void *context, uint32_t seconds);
+/* The same of `instant`. */
+void ncfg_main_world_instant(void *context, uint32_t milliseconds);
 
 /*
  * `ncfg_reconcile_world_t::release_contended`.

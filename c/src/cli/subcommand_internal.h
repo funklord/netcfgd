@@ -218,4 +218,12 @@ int ncfg_cli_have_address(const char *socket_path, char *err, size_t err_size);
 /* A firewall somebody else loaded that would drop what comes in, said. */
 void ncfg_cli_note_firewall(const char *run_dir);
 
+/* `ncfg together DIR`: one change on many hosts at one instant (0349). The exit status. */
+int ncfg_cli_together(const ncfg_cli_options_t *options, const char **positional, size_t count);
+
+/* Whose key AT means -- a key, its start, or a host's name -- with whatever is needed to
+ * reach it started. */
+int ncfg_cli_reach(const ncfg_cli_options_t *options, const char *at, char *out, size_t out_size,
+    char *err, size_t err_size);
+
 #endif /* NCFG_CLI_SUBCOMMAND_INTERNAL_H */

@@ -942,16 +942,16 @@ void ncfg_main_watchers_stop(ncfg_main_watchers_t *watchers)
 	(void)!write(watchers->stop_write, &one, 1u);
 }
 
-void ncfg_main_watchers_expiry(void *context, uint32_t seconds)
+static void wake_after(ncfg_main_watchers_t *watchers, uint64_t milliseconds)
 {
-	ncfg_main_watchers_t *watchers = context;
-	struct itimerspec     when;
+	struct itimerspec when;
 
 	if (!watchers || watchers->timer < 0) {
 		return;
 	}
 	memset(&when, 0, sizeof(when));
-	when.it_value.tv_sec = (time_t)seconds;
+	when.it_value.tv_sec = (time_t)(milliseconds / 1000u);
+	when.it_value.tv_nsec = (long)(milliseconds % 1000u) * 1000000L;
 	/*
 	 * A window of no seconds still has to fire, and `{0,0}` disarms a timerfd
 	 * rather than firing it at once -- so the one nanosecond is not a rounding
@@ -960,14 +960,24 @@ void ncfg_main_watchers_expiry(void *context, uint32_t seconds)
 	 * of "no window"), which makes this the arithmetic case rather than the
 	 * operator's.
 	 */
-	if (seconds == 0u) {
+	if (milliseconds == 0u) {
 		when.it_value.tv_nsec = 1;
 	}
 	if (timerfd_settime(watchers->timer, 0, &when, NULL) != 0) {
 		ncfg_log_emitf("confirm", NCFG_LOG_WARNING,
-		    "the window's timer could not be armed (%s), so it will close on the loop's "
+		    "the timer could not be armed (%s), so what waits for it comes with the loop's "
 		    "tick instead", strerror(errno));
 	}
+}
+
+void ncfg_main_watchers_expiry(void *context, uint32_t seconds)
+{
+	wake_after(context, (uint64_t)seconds * 1000u);
+}
+
+void ncfg_main_watchers_instant(void *context, uint32_t milliseconds)
+{
+	wake_after(context, milliseconds);
 }
 
 /* ------------------------------------------------------------------------ *

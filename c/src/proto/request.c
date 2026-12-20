@@ -63,6 +63,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"uplink_make",
 	"firewall_import",
 	"visitor_let",
+	"together",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -80,6 +81,7 @@ static const char *const members_wifi_connect[] = { "interface", "network" };
 static const char *const members_id[] = { "id" };
 static const char *const members_put[] = { "name", "text", "replace" };
 static const char *const members_config_put[] = { "name", "text", "replace", "confirm" };
+static const char *const members_together[] = { "id", "step", "name", "text", "wait", "within" };
 static const char *const members_secret_put[] = { "name", "value", "replace" };
 static const char *const members_name[] = { "name" };
 static const char *const members_profile_save[] = { "name", "replace" };
@@ -155,6 +157,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	EMPTY,                  /* uplink_make */
 	EMPTY,                  /* firewall_import */
 	LIST(members_name),     /* visitor_let */
+	LIST(members_together),
 };
 
 #undef LIST
@@ -449,6 +452,17 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		break;
 	case NCFG_PROTO_REQ_VISITOR_LET:
 		member_str_if(writer, "name", request->u.name);
+		break;
+	case NCFG_PROTO_REQ_TOGETHER:
+		if (!request->u.together.id.bytes || !request->u.together.step.bytes) {
+			return missing(err, err_size, kind, request->u.together.id.bytes ? "step" : "id");
+		}
+		member_str(writer, "id", request->u.together.id);
+		member_str(writer, "step", request->u.together.step);
+		member_str_if(writer, "name", request->u.together.name);
+		member_str_if(writer, "text", request->u.together.text);
+		member_int_if(writer, "wait", request->u.together.wait);
+		member_int_if(writer, "within", request->u.together.within);
 		break;
 	case NCFG_PROTO_REQ_PROFILE_SET:
 		/* Absent stops using one, which is the default state and is not a
@@ -779,6 +793,16 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 		    !ncfg_proto_get_bool(dec, object, "replace", 0, 0, what, &out->u.put.replace) ||
 		    (out->kind == NCFG_PROTO_REQ_CONFIG_PUT &&
 		        !ncfg_proto_get_int(dec, object, "confirm", 0, what, &out->u.put.confirm))) {
+			return 0;
+		}
+		break;
+	case NCFG_PROTO_REQ_TOGETHER:
+		if (!ncfg_proto_get_str(dec, object, "id", 1, what, &out->u.together.id) ||
+		    !ncfg_proto_get_str(dec, object, "step", 1, what, &out->u.together.step) ||
+		    !ncfg_proto_get_str(dec, object, "name", 0, what, &out->u.together.name) ||
+		    !ncfg_proto_get_str(dec, object, "text", 0, what, &out->u.together.text) ||
+		    !ncfg_proto_get_int(dec, object, "wait", 0, what, &out->u.together.wait) ||
+		    !ncfg_proto_get_int(dec, object, "within", 0, what, &out->u.together.within)) {
 			return 0;
 		}
 		break;

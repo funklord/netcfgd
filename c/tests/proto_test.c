@@ -313,6 +313,16 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	case NCFG_PROTO_REQ_VISITOR_LET:
 		out->u.name = ncfg_proto_str("office");
 		return 1;
+	case NCFG_PROTO_REQ_TOGETHER:
+		out->u.together.id = ncfg_proto_str("4f1c");
+		out->u.together.step = ncfg_proto_str("arm");
+		out->u.together.name = ncfg_proto_str("lan");
+		out->u.together.text = ncfg_proto_str("");
+		out->u.together.wait.present = 1;
+		out->u.together.wait.value = 9000;
+		out->u.together.within.present = 1;
+		out->u.together.within.value = 60;
+		return 1;
 	case NCFG_PROTO_REQ_PROFILE_SAVE:
 		out->u.profile_save.name = ncfg_proto_str("office");
 		out->u.profile_save.replace = 1;

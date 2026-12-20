@@ -199,7 +199,9 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	/* An admin of the machine lets somebody in to view, and no more than that
 	 * (the holder, 2026-12-17); whoever else may connect, and how far, is
 	 * `remote`'s, which is uid 0's. `check_remote` refuses it by kind. */
-	[NCFG_PROTO_REQ_VISITOR_LET] = NCFG_TIER_ROOT
+	[NCFG_PROTO_REQ_VISITOR_LET] = NCFG_TIER_ROOT,
+	/* `config_put` and a revert, at an instant. */
+	[NCFG_PROTO_REQ_TOGETHER] = NCFG_TIER_ROOT
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)
@@ -531,6 +533,7 @@ int ncfg_authz_check_content(ncfg_arrival_t arrival, const ncfg_peer_t *peer,
 	ncfg_ast_file_t          *file = NULL;
 	ncfg_privilege_findings_t findings = { 0 };
 	const char               *why;
+	ncfg_proto_str_t          text;
 	int                       allowed;
 
 	if (!request) {
@@ -557,17 +560,18 @@ int ncfg_authz_check_content(ncfg_arrival_t arrival, const ncfg_peer_t *peer,
 		    name);
 		return 0;
 	}
-	if (request->kind != NCFG_PROTO_REQ_CONFIG_PUT) {
+	/* The two that carry configuration, the second for an instant to come. */
+	if (request->kind != NCFG_PROTO_REQ_CONFIG_PUT && request->kind != NCFG_PROTO_REQ_TOGETHER) {
 		return 1;
 	}
+	text = request->kind == NCFG_PROTO_REQ_TOGETHER ? request->u.together.text : request->u.put.text;
 	/*
 	 * Unparseable text is not this gate's to refuse: the writer compiles it
 	 * and reports diagnostics that point at the line. Refusing here would
 	 * answer a syntax error with a sentence about privilege, and send the
 	 * reader looking for a permission problem they do not have.
 	 */
-	if (!ncfg_parse(request->u.put.text.bytes ? request->u.put.text.bytes : "",
-	        request->u.put.text.length, &file, NULL, NULL, 0)) {
+	if (!ncfg_parse(text.bytes ? text.bytes : "", text.length, &file, NULL, NULL, 0)) {
 		return 1;
 	}
 	if (!ncfg_privilege_findings(file, &findings, err, err_size)) {

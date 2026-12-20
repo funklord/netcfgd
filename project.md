@@ -7073,6 +7073,33 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1083 Many hosts make one change at the same moment {#together}
+
+Status:  settled 2026-12-20
+Decides: together
+
+`ncfg together DIR`, [0349](doc/decision/0349-a-change-many-hosts-make-at-one-instant.md), which
+has the design and what was rejected. It is the part of 0285 the README has promised since
+October: every host is handed its files and says whether it could, all are told how long to wait,
+and each puts the change back unless every one of them has it.
+
+- The daemon's half is `c/src/daemon/together.c`, one request of the control vocabulary with seven
+  steps (`together`, at the `root` tier, the text judged as `config_put`'s is); the pass applies
+  it as it applies any change, under a window that is opened here even where nothing is to do.
+- `ncfg_config_try` compiles the configuration as it would be, with nothing written.
+- The command's half is `c/src/cli/together.c`. Through `--json`, a row for each host.
+
+Found on the way: the guard that keeps an operator's own link (10.1042) refused the very change
+the operator had asked for, and left half of it out; and a host with no default route has never
+told the estate where it is, as its address is read off the way out of it.
+
+**Left:** the window (the config tab's Save, for several machines); make before break proposed
+where it would do, as 0285 prefers it; and fuzznet reading `net/via/` at once, asked of it, after
+which a move stands within a second of going in.
+
+Tests: `together_test`; `node_together.sh`, three hosts in namespaces renumbered with the operator
+among them, one whose file is wrong, one stopped, one cut off, and the operator killed.
+
 ## 10.1082 The phone app updates itself from the holder's server {#phone-updates}
 
 Status:  settled 2026-12-20

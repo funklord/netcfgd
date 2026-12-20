@@ -208,6 +208,8 @@ typedef struct {
 	 * no way back. HOST says `--at` again, so a recalled line cannot land on
 	 * another machine. */
 	const char     *no_rollback;
+	/* `ncfg together --in SECONDS`: how long from now the instant is. */
+	ncfg_optint_t   in;
 	const char     *reason;
 	ncfg_cli_wifi_t wifi;
 	ncfg_cli_control_t control;

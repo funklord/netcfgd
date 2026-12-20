@@ -514,6 +514,7 @@ void ncfg_main_world_seams(ncfg_main_world_t *world, ncfg_reconcile_world_t *out
 	out->executor_close = ncfg_main_world_executor_close;
 	out->announce = ncfg_main_world_announce;
 	out->expiry = ncfg_main_world_expiry;
+	out->instant = ncfg_main_world_instant;
 	out->release_contended = ncfg_main_world_release_contended;
 	out->slept = ncfg_main_world_slept;
 }
@@ -676,6 +677,15 @@ void ncfg_main_world_expiry(void *context, uint32_t seconds)
 	 * of the watchers, carried past a seam that has nowhere else to put it.
 	 */
 	ncfg_main_watchers_expiry(world->watchers, seconds);
+}
+
+void ncfg_main_world_instant(void *context, uint32_t milliseconds)
+{
+	ncfg_main_world_t *world = context;
+
+	if (world) {
+		ncfg_main_watchers_instant(world->watchers, milliseconds);
+	}
 }
 
 void ncfg_main_world_announce(void *context, const ncfg_proto_event_t *event)

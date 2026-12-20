@@ -268,6 +268,35 @@ ncfg_document_t *ncfg_config_compile_with_provenance(const ncfg_config_sources_t
     const ncfg_hook_sink_t *hooks, ncfg_provenance_t *provenance, ncfg_lower_diags_t *diags,
     char *err, size_t err_size);
 
+/* `<config_dir>/conf.d/<name>.conf`, allocated. NULL with a sentence. */
+char *ncfg_config_drop_in_path(const char *config_dir, const char *name, char *err,
+    size_t err_size);
+
+/*
+ * Whether a client-supplied string can become a filename here.
+ *
+ * `what` is the noun for the message -- "a name here", "a profile name" --
+ * because the rule is shared and the sentence is not. The rule itself is
+ * `ncfg_secret_name_usable`'s; see the implementation for why it is asked
+ * rather than restated.
+ */
+int ncfg_config_name_usable(const char *name, const char *what, char *err, size_t err_size);
+
+/* A drop-in as it is to be: its name as `ncfg config put` takes it, and its text, or
+ * NULL for one taken away. */
+typedef struct {
+	const char *name;
+	const char *text;
+} ncfg_config_change_t;
+
+/*
+ * The configuration as it would be with these changes, nothing being written; the
+ * caller's to free. NULL with a sentence where it would not compile, where one to be
+ * taken away is not there, or where a profile is chosen, which would win over them.
+ */
+ncfg_document_t *ncfg_config_try(const char *config_dir, const char *factory_dir,
+    const ncfg_config_change_t *changes, size_t count, char *err, size_t err_size);
+
 /*
  * Every config file in one directory, in the order the loader would read them.
  *

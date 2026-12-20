@@ -77,6 +77,7 @@
 #include "ncfg/process.h"
 #include "ncfg/proto.h"
 #include "ncfg/regdom.h"
+#include "ncfg/together.h"
 
 /* ------------------------------------------------------------- the peer */
 
@@ -677,6 +678,10 @@ int ncfg_daemon_configs_encode(const ncfg_config_entry_t *entries, size_t count,
 int ncfg_daemon_visitor_encode(const char *state, const char *name, const char *password,
     const char *code, const char *note, const char *why, ncfg_buf_t *out, char *err, size_t err_size);
 
+/* Where a change for an instant is here, as the `together` response. */
+int ncfg_daemon_together_encode(const ncfg_together_t *together, ncfg_buf_t *out, char *err,
+    size_t err_size);
+
 /* The firewall in netcfgd's words, as the `firewall_import` response: the
  * rules left out first among `remarks`, each with its `line`, then the notes,
  * which have none. */
@@ -987,7 +992,7 @@ typedef int (*ncfg_daemon_observe_fn)(void *context, const ncfg_document_t *desi
  * the same rule: what an open window covers legitimately outlives a reload,
  * which is the whole reason a revert knows what it is putting back.
  */
-typedef struct {
+typedef struct ncfg_daemon_state {
 	ncfg_daemon_paths_t     paths;
 	/* The compiled desired state, or NULL when the config does not compile.
 	 * **Kept across a failed reload, deliberately**: dropping it would mean
@@ -1039,6 +1044,8 @@ typedef struct {
 	int64_t                 guard_announced;
 	/* The last change was put back, and none has been asked for since. */
 	int                     guard_undone;
+	/* A change held for an instant that many hosts share (0349). */
+	ncfg_together_t         together;
 } ncfg_daemon_state_t;
 
 /* How long a change from another host waits to hear from it again, where the
@@ -3179,6 +3186,10 @@ typedef struct {
 	/* Wake the loop when a window closes. NULL leaves the tick to close it,
 	 * which costs seconds rather than the window. */
 	void (*expiry)(void *context, uint32_t seconds);
+	/* Wake the loop after so many milliseconds, by the same one timer: no window is
+	 * open while a change waits for its instant (0349). NULL leaves it to the tick,
+	 * which is too late for it to be met. */
+	void (*instant)(void *context, uint32_t milliseconds);
 	/* Seconds since the epoch. NULL is `ncfg_confirm_now`, and a test hands
 	 * over a counter it moves itself -- `ncfg_confirm_expired_at`'s rule,
 	 * applied to the caller that reads the clock. */

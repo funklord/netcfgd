@@ -256,6 +256,26 @@ int ncfg_daemon_profiles_encode(const ncfg_profile_entry_t *entries, size_t coun
 	return finish(&writer, out, "profiles", err, err_size);
 }
 
+int ncfg_daemon_together_encode(const ncfg_together_t *together, ncfg_buf_t *out, char *err,
+    size_t err_size)
+{
+	ncfg_json_writer_t writer;
+
+	ncfg_json_write_init(&writer, out);
+	ncfg_json_write_object_begin(&writer);
+	ncfg_json_write_member_string(&writer, "response", "together");
+	ncfg_json_write_member_string(&writer, "state", ncfg_together_word(together->stage));
+	ncfg_json_write_member_int(&writer, "actions", (int64_t)together->actions);
+	if (together->why[0]) {
+		ncfg_json_write_member_string(&writer, "why", together->why);
+	}
+	if (together->moves_to[0]) {
+		ncfg_json_write_member_string(&writer, "moves_to", together->moves_to);
+	}
+	ncfg_json_write_object_end(&writer);
+	return finish(&writer, out, "together", err, err_size);
+}
+
 int ncfg_daemon_visitor_encode(const char *state, const char *name, const char *password,
     const char *code, const char *note, const char *why, ncfg_buf_t *out, char *err, size_t err_size)
 {

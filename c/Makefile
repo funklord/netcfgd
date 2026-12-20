@@ -458,6 +458,8 @@ test: $(TESTS) $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
 	timeout 180 sh tests/login.sh || fail="$$fail tests/login.sh"; \
 	echo "== tests/login_relay.sh"; \
 	timeout 600 sh tests/login_relay.sh || fail="$$fail tests/login_relay.sh"; \
+	echo "== tests/node_together.sh"; \
+	timeout 700 sh tests/node_together.sh || fail="$$fail tests/node_together.sh"; \
 	echo "== tests/node_join.sh"; \
 	timeout 200 sh tests/node_join.sh || fail="$$fail tests/node_join.sh"; \
 	[ -z "$$fail" ] || { echo "c: failed:$$fail"; exit 1; }

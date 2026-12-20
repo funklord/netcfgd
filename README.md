@@ -45,9 +45,10 @@ estate -- every node doing what an operator authenticated to that estate asks
 points -- is part of the language rather than a script around it. It is also
 meant to fit the device class it was designed for, an OpenWrt-sized router,
 with `ncfg plan` surviving into the smallest build. **Not there yet**, said
-once: the network-wide half -- keeping one configuration consistent across
-many machines and applying a change on all of them at once -- is being built
-on fuzznet, which every netcfgd is a node of and serves; RESTCONF, for sites
+once: of the network-wide half, applying a change on many machines at the same
+moment is there (`ncfg together`), and keeping one configuration consistent
+across them is being built on fuzznet, which every netcfgd is a node of and
+serves; RESTCONF, for sites
 that want a standard northbound interface, comes last; the interfaces are not
 frozen; and nothing here has been released or proven on
 real hardware for long. [project.md](project.md) section 10 tracks exactly
@@ -71,9 +72,10 @@ default; **systemd-networkd**, often fed by **netplan**; **ifupdown** and
   part, and a value netcfgd must not set is locked rather than fought over.
   The configuration is designed to be kept consistent across the network
   through fuzznet, and a change that has to land everywhere at once -- a
-  renumbering, where half a network moved is a network split in two -- to be
-  applied on every node at the same moment rather than host by host, with each
-  rule's standing showing which machine could not apply it.
+  renumbering, where half a network moved is a network split in two -- is applied
+  on every node at the same moment rather than host by host: `ncfg together`
+  asks each first whether it could, and each puts the change back unless all of
+  them have it.
 - **It configures the router as fully as the laptop.** NetworkManager's
   scope is the client: its access point is a hotspot that shares one
   connection. netcfgd configures the box at the other end with the same

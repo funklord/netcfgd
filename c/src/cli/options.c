@@ -84,6 +84,11 @@ static const char usage_text[] =
     "  ncfg login list          who may log in\n"
     "  ncfg secret seal GROUP KEY  a value for GROUP's members, read from standard\n"
     "                           input: `@secret:estate:KEY` in a configuration\n"
+    "  ncfg together DIR        one change on many hosts at the same moment:\n"
+    "                           DIR/HOST/NAME.conf for each, an empty NAME.absent\n"
+    "                           to take one away. Each host says first whether it\n"
+    "                           could; all do it, --in SECONDS from now; and each\n"
+    "                           puts it back unless every one of them has it\n"
     "  ncfg show [options]      print the compiled desired-state document\n"
     "  ncfg block fetch [LIST...] download block lists from their `url`\n"
     "  ncfg list pack TEXT BINARY  a host list's file in the binary form, which\n"
@@ -420,6 +425,17 @@ int ncfg_cli_parse(int count, char *const *arguments, ncfg_cli_options_t *option
 			}
 			options->confirm.has = 1;
 			options->confirm.value = seconds;
+		} else if (strcmp(argument, "--in") == 0) {
+			if (!(value = take_value("--in", count, arguments, &index, err, err_size))) {
+				return 0;
+			}
+			if (!whole_number(value, &options->in.value) || options->in.value < 1 ||
+			    options->in.value > 3600) {
+				ncfg_error_set(err, err_size,
+				    "--in wants a number of seconds from 1 to 3600, not `%s`", value);
+				return 0;
+			}
+			options->in.has = 1;
 		} else if (strcmp(argument, "--no-rollback") == 0) {
 			if (!(options->no_rollback = take_value("--no-rollback", count, arguments,
 			    &index, err, err_size))) {

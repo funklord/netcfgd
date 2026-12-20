@@ -157,14 +157,63 @@ int ncfg_main_address_due(const char *published, const char *ours, const char *h
 	return wrote[0] && holds_address(published, wrote);
 }
 
-void ncfg_main_address_look(ncfg_main_address_watch_t *watch, uint64_t now)
+int ncfg_main_address_published(char *out, size_t out_size)
+{
+	char        said[512];
+	const char *value;
+	size_t      got = ncfg_node_local("get setting host net/address", said, sizeof(said) - 1u);
+	size_t      length;
+
+	said[got] = '\0';
+	value = strncmp(said, "ok ", 3) == 0 ? strchr(said + 3, ' ') : NULL;
+	length = value ? strcspn(value + 1, "% \n") : 0u;
+	if (length == 0u || length >= out_size) {
+		return 0;
+	}
+	memcpy(out, value + 1, length);
+	out[length] = '\0';
+	/* Set by hand -- a router's outside address -- it is nobody's to move but theirs. */
+	got = ncfg_node_local("get setting host netcfgd/address", said, sizeof(said) - 1u);
+	said[got] = '\0';
+	return holds_address(said, out);
+}
+
+static int publish(const char *here)
+{
+	char   line[160];
+	char   said[512];
+	size_t got;
+
+	(void)snprintf(line, sizeof(line), "set setting host netcfgd/address %s", here);
+	(void)ncfg_node_local(line, said, sizeof(said));
+	(void)snprintf(line, sizeof(line), "set setting host net/address %s %u", here, NCFG_FUZZNET_PORT);
+	got = ncfg_node_local(line, said, sizeof(said) - 1u);
+	said[got] = '\0';
+	return strncmp(said, "ok", 2) == 0;
+}
+
+void ncfg_main_address_moved(const char *address)
+{
+	if (publish(address)) {
+		ncfg_log_emitf("node", NCFG_LOG_NOTE, "the estate finds this machine at %s", address);
+	}
+}
+
+void ncfg_main_address_look(ncfg_main_address_watch_t *watch, const ncfg_together_t *together,
+    uint64_t now)
 {
 	char   here[64] = "";
 	char   published[512];
 	char   ours[512];
-	char   line[160];
 	int    settled;
 	size_t got;
+
+	/* **Not said before the change stands** (0349): undone, the hosts are where they were
+	 * and the estate would look for each where it was for a minute. */
+	if (together && (together->stage == NCFG_TOGETHER_GOING || together->stage == NCFG_TOGETHER_IN_FORCE)) {
+		watch->seen[0] = '\0';
+		return;
+	}
 
 	if (watch->looked && now - watch->looked < STORE_LOOK_SECONDS) {
 		return;
@@ -185,13 +234,7 @@ void ncfg_main_address_look(ncfg_main_address_watch_t *watch, uint64_t now)
 	if (!ncfg_main_address_due(published, ours, here)) {
 		return;
 	}
-	(void)snprintf(line, sizeof(line), "set setting host netcfgd/address %s", here);
-	(void)ncfg_node_local(line, ours, sizeof(ours));
-	(void)snprintf(line, sizeof(line), "set setting host net/address %s %u", here,
-	    NCFG_FUZZNET_PORT);
-	got = ncfg_node_local(line, published, sizeof(published) - 1u);
-	published[got] = '\0';
-	if (strncmp(published, "ok", 2) == 0) {
+	if (publish(here)) {
 		ncfg_log_emitf("node", NCFG_LOG_NOTE, "the estate finds this machine at %s", here);
 	}
 }

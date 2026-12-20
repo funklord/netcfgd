@@ -1870,7 +1870,8 @@ static int node_tick(void *context)
 			(void)ncfg_node_publish_event(told);
 		}
 		if (driven->policy && ncfg_main_port_is_wanted(&driven->policy->remote)) {
-			ncfg_main_address_look(&driven->address_watch, (uint64_t)now.tv_sec);
+			ncfg_main_address_look(&driven->address_watch, driven->desk && driven->desk->state
+			    ? &driven->desk->state->together : NULL, (uint64_t)now.tv_sec);
 		}
 		if (driven->desk && driven->desk->state) {
 			ncfg_main_logins_look(&driven->logins, driven->run_dir, driven->desk->state->desired,

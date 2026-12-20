@@ -728,6 +728,14 @@ typedef struct {
 	 */
 	const char *const *restart_wedged;
 	size_t             restart_wedged_count;
+	/*
+	 * Somebody's session does not keep a link as it is: an ssh session's, or an
+	 * operator's of the estate. For a change many hosts make at one instant (0349),
+	 * which its asker made knowing that their own way in moves, and which is put back
+	 * where they do not find it again. A mounted share still holds its link: nobody
+	 * asked what is mounted, and an undo comes too late for it.
+	 */
+	int                cut_sessions;
 } ncfg_plan_options_t;
 
 /* An empty plan, or NULL. */
