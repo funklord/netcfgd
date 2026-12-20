@@ -6142,23 +6142,14 @@ Longer-range direction is in [0036](doc/decision/0036-the-shim-is-not-the-roadma
 **Added at the end of the pass that diagnosed CI**, and each is genuinely the
 holder's rather than a worker's:
 
-- **netcfgd and diskcfgd move to the newer fuzznet together** (the holder agreed,
-  2026-12-17: one round, tried in a rig first). netcfgd is at diskcfgd's pin d4a5237d on
-  master: `c-test` whole, and `make hull-home` from 0.90-001 (3020f3fa) upgraded machine by
-  machine with no ping lost. It is released when diskcfgd says when its build at the same
-  commit goes on all five machines, and the two are installed together.
-- **Is netcfgd to have a supplicant of its own after all?** (2026-12-17, relayed by
-  hal9001 as the holder's words: "the more we can replace wpa_supplicant the better",
-  "something we do slowly over time".) It would supersede
-  [0016](doc/decision/0016-which-half-of-a-supplicant-could-ever-be-ours.md), which says
-  never to key management and EAP, so it waits for the holder to say so here. What
-  hal9001 measured: a WPA2-PSK station in hostap is about 6,000 lines besides the
-  crypto, 38 KB on RISC-V, and its `test/host/test_wpa_crypto.c` has the vectors. The same code joined a
-  real WPA2 network from an ESP32-C6 that day; renewing the group key is not seen yet. Its
-  order: open networks and drivers that do the handshake themselves; WPA2-PSK; SAE;
-  EAP last or never, wpa_supplicant staying for the rest. It asks for a core with no
-  OS in it, which it could run too. My guess: yes, in that order, starting with open
-  networks by `NL80211_CMD_CONNECT`, in hwsim and with nothing taken from anybody.
+- ~~netcfgd and diskcfgd move to the newer fuzznet together~~ -- the holder agreed 2026-12-17: one
+  round, tried in a rig first. Done for d4a5237d in 0.91. The next is db0a157f, both trees at it
+  since 2026-12-20: `c-test` whole, and `make hull-home` from 0.91 upgraded the three machines one
+  by one, 277 checks, no ping lost.
+- ~~Is netcfgd to have a supplicant of its own after all?~~ -- yes, slowly and securely: 0348. What
+  waits for the holder is **which crypto library it may use for WPA2** (dirigent 15): the machine's
+  own libcrypto, loaded where there is one, or a small one carried along, BearSSL's, which OpenWrt
+  and an ESP32 could use as well. My guess: the small one.
 - **The Actions billing state.** Private repositories meter Actions minutes and
   this account's are blocked, so six private trees run nothing while the two
   public ones still execute. Nothing in any tree can fix it, and until it is
