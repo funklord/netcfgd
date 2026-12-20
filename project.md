@@ -7092,6 +7092,8 @@ Decides: qtkit-387f66e
   first copy had stopped answering with its queue full; qtkit's gives up after two seconds and says
   so. A launch during a login start is heard once the loop runs, rather than looked for.
 - On TDE the window has TDE's own font and size; on a phone, the phone's text size.
+- On the emulator (`make hull-phone-back`, `hull-phone-reader`): 24 starts with Back at random
+  moments and none froze; under TalkBack a dialog and a list opened by its gestures, the app answering.
 
 ## 10.1083 Many hosts make one change at the same moment {#together}
 

@@ -1,3 +1,21 @@
+netcfgd (0.92) unstable; urgency=medium
+
+  * fuzznet db0a157f, as diskcfgd 0.79 has. The first question a laptop asks
+    of another machine after a while no longer times out.
+  * `ncfg --at NAME` finds the machine at once, by the name the estate has for
+    it: one that was off cost six seconds on the way to one that was up.
+  * `ncfg together DIR` makes one change on many machines at the same moment,
+    a renumbering say: each is asked first whether it could, and each puts it
+    back unless all of them have it.
+  * A network or a machine called `<b>...` is shown by those characters and
+    styles nothing in the window.
+  * The window has TDE's own font and size there; a machine that is off is
+    shown by its name; and the fleet tab changes several machines together.
+  * The phone app follows the phone's text size, and can update itself from
+    the holder's server once its keys are made.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 20 Dec 2026 21:57:51 +0100
+
 netcfgd (0.91) unstable; urgency=medium
 
   * fuzznet d4a5237d, as diskcfgd 0.77 has: the estate's machines are to be
