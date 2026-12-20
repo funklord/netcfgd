@@ -3,7 +3,7 @@
  */
 #include "word_checks.h"
 
-#include <qtkit/flow_layout.h>
+#include <qtkit/qtkit_flow_layout.h>
 
 #include <QCheckBox>
 

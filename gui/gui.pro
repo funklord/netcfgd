@@ -69,9 +69,6 @@ android {
 	ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android
 	# An updating build's is a copy with the updater in it (Makefile).
 	!isEmpty(NETCFGD_PACKAGE_SOURCE): ANDROID_PACKAGE_SOURCE_DIR = $$NETCFGD_PACKAGE_SOURCE
-	# Back is taken from Qt and queued (src/phone/one_back.h), through
-	# QWindowSystemInterface, which Qt keeps in a private header.
-	QT += gui-private
 	# fuzznet's floor: it builds at 28, which is the node riding in the app.
 	ANDROID_MIN_SDK_VERSION = 28
 	# The first screen (10.720), only here: a desktop has no use for a camera.
@@ -80,10 +77,8 @@ android {
 	QUIRC = $$PWD/../quirc/lib
 	INCLUDEPATH += $$QUIRC $$PWD/src/phone
 	SOURCES += src/phone/phone_host.cpp src/phone/code_reader.cpp src/phone/pair_view.cpp \
-		src/phone/one_back.cpp \
 		$$QUIRC/quirc.c $$QUIRC/decode.c $$QUIRC/identify.c $$QUIRC/version_db.c
-	HEADERS += src/phone/phone_host.h src/phone/code_reader.h src/phone/pair_view.h \
-		src/phone/one_back.h
+	HEADERS += src/phone/phone_host.h src/phone/code_reader.h src/phone/pair_view.h
 	# The node, as gui/Makefile builds it. A `lib*.so` because that is what
 	# Android extracts and marks executable; it is a program.
 	ANDROID_EXTRA_LIBS += $$NETCFGD_HOST_LIB
@@ -194,7 +189,6 @@ SOURCES += \
 	src/compact.cpp \
 	src/in_window.cpp \
 	src/let_in_dialog.cpp \
-	src/one_window.cpp \
 	src/pair_code.cpp \
 	src/leases_view.cpp \
 	src/table_view.cpp \
@@ -258,7 +252,6 @@ HEADERS += \
 	src/compact.h \
 	src/in_window.h \
 	src/let_in_dialog.h \
-	src/one_window.h \
 	src/pair_code.h \
 	src/leases_view.h \
 	src/table_view.h \

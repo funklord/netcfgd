@@ -10,7 +10,7 @@
 #include "layout.h"
 #include "ncfg_connection.h"
 
-#include <qtkit/flow_layout.h>
+#include <qtkit/qtkit_flow_layout.h>
 
 #include <QComboBox>
 #include <QHeaderView>

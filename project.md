@@ -7073,6 +7073,26 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1084 qtkit 387f66e: names as they are written, its Back and its one copy {#qtkit-387f66e}
+
+Status:  settled 2026-12-20
+Decides: qtkit-387f66e
+
+- **A name is shown as it is written.** A network's name is whatever somebody in radio range chose,
+  and Qt took one that looks like markup for markup: `<b>x</b>` was a bold x, and one may bring a
+  picture. `qtkit_show_words_as_written` makes every label and tooltip plain unless it asked to be
+  rich, and `ncfg_exec` does the same for a question, which Qt's own boxes are left out of.
+  The two rich ones say so. `gui/tests/plain_words`.
+- **Back is qtkit's** (`qtkit_back_key`), which carries what bbq-predictor, beerssh and this tree
+  found, the Java with it; `one_back` and `BackKey.java` go. A dialog here is a page of the window
+  (`in_window.h`), which qtkit cannot know of, so it is handed `ncfg_close_in_window` to go back
+  by: without it `window_pages` stood still at the first Back, which is what a phone would have
+  done.
+- **One copy to a desktop is qtkit's** (`qtkit_single_instance`). Ours waited for good where the
+  first copy had stopped answering with its queue full; qtkit's gives up after two seconds and says
+  so. A launch during a login start is heard once the loop runs, rather than looked for.
+- On TDE the window has TDE's own font and size; on a phone, the phone's text size.
+
 ## 10.1083 Many hosts make one change at the same moment {#together}
 
 Status:  settled 2026-12-20
@@ -7093,9 +7113,8 @@ Found on the way: the guard that keeps an operator's own link (10.1042) refused 
 the operator had asked for, and left half of it out; and a host with no default route has never
 told the estate where it is, as its address is read off the way out of it.
 
-**Left:** the window (the config tab's Save, for several machines); make before break proposed
-where it would do, as 0285 prefers it; and fuzznet reading `net/via/` at once, asked of it, after
-which a move stands within a second of going in.
+**Left:** the window; make before break proposed where it would do, as 0285 prefers it; and fuzznet reading
+`net/via/` at once, asked of it, after which a move stands within a second of going in.
 
 Tests: `together_test`; `node_together.sh`, three hosts in namespaces renumbered with the operator
 among them, one whose file is wrong, one stopped, one cut off, and the operator killed.

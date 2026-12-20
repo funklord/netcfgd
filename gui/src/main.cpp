@@ -12,7 +12,6 @@
 #include "item_copy.h"
 #include "main_window.h"
 #include "ncfg_connection.h"
-#include "one_window.h"
 #include "tray.h"
 
 #include <QApplication>
@@ -36,12 +35,15 @@
 
 #include "layout.h"
 
+#include <qtkit/qtkit_plain.h>
+#include <qtkit/qtkit_single_instance.h>
 #include <qtkit/qtkit_surface_guard.h>
-#include <qtkit/theme.h>
+#include <qtkit/qtkit_theme.h>
 
 #include <QFileInfo>
 #ifdef Q_OS_ANDROID
-#  include "phone/one_back.h"
+#  include <qtkit/qtkit_back_key.h>
+#  include <qtkit/qtkit_text_size.h>
 #  include "phone/pair_view.h"
 #  include "phone/phone_host.h"
 #  include <QJniObject>
@@ -163,6 +165,9 @@ int main(int argc, char **argv)
 	/* For what is still a window on a phone, the first screens and a box with
 	 * no window to be a page of (in_window.h). Nothing off Android. */
 	qtkit_guard_surfaces(application);
+	/* A network's name is whatever somebody in radio range chose, and one called
+	 * `<b>...` styled the label that quoted it. */
+	qtkit_show_words_as_written(application);
 #ifdef NETCFGD_QTTY
 	/* Before any widget is constructed: setup() settles the font and style,
 	 * and the shared UI derives its metrics from them. After a widget exists
@@ -189,6 +194,10 @@ int main(int argc, char **argv)
 		ncfg_compact(application);
 	if (follows_desktop)
 		qtkit_follow_desktop(application, "NETCFGD_GUI_THEME");
+#ifdef Q_OS_ANDROID
+	/* The phone's own "Font size", which Qt does not follow. */
+	qtkit_follow_text_size(application);
+#endif
 
 	QCommandLineParser parser;
 	parser.setApplicationDescription(
@@ -253,8 +262,10 @@ int main(int argc, char **argv)
 	 * stays in the tray, and started again it comes back from there. One for another
 	 * host or another socket is a window of its own, and ends when it is closed.
 	 */
-	ncfg_one_window one;
-	bool            stays = !parser.isSet(at_option) && !parser.isSet(socket_option) &&
+	qtkit_single_instance one(QStringLiteral("netcfgd-gui"));
+	ncfg_main_window     *shown = nullptr;
+	bool                  asked = false;
+	bool                  stays = !parser.isSet(at_option) && !parser.isSet(socket_option) &&
 	    qEnvironmentVariable("NETCFGD_GUI_SCREENSHOT").isEmpty();
 #ifdef NETCFGD_QTTY
 	stays = stays && !tui;
@@ -265,16 +276,24 @@ int main(int argc, char **argv)
 	if (stays) {
 		const bool quiet = parser.isSet(tray_option) || parser.isSet(login_option);
 
-		if (one.claim(!quiet) == ncfg_one_window::outcome::another) {
+		if (one.claim({}, !quiet) == qtkit_single_instance::outcome::another) {
 			fprintf(stderr, "netcfgd-gui: one is running already%s\n",
-			        quiet ? "" : ", and shows its window");
+			        quiet ? "" : one.handed_over() ? ", and shows its window"
+			                                       : ", and does not answer");
 			return 0;
 		}
+		one.on_asked([&shown, &asked](const QStringList &) {
+			asked = true;
+			if (shown) {
+				shown->present();
+			}
+		});
 	}
 
 #ifdef Q_OS_ANDROID
-	application.installEventFilter(new ncfg_one_back(&application));
-	ncfg_one_back::take_from_android();
+	/* Closes the menu or the dialog that is open, a page of the window being ours to
+	 * close (in_window.h), and leaves the program where none is. */
+	const qtkit_back_key back(application, ncfg_close_in_window);
 	/* Android 15 on draws its bars over the app (10.991): ClearOfBars.java
 	 * measures how far, and the mobile fit keeps each window clear of it. */
 	QJniObject::callStaticMethod<void>("se/vibes/netcfgd/ClearOfBars", "keep",
@@ -343,7 +362,8 @@ int main(int argc, char **argv)
 			shelf = QSystemTrayIcon::isSystemTrayAvailable();
 			/* Started from the menu meanwhile: somebody is there after all, and
 			 * gets what they would have without this one in the way. */
-			login = !one.was_asked();
+			QCoreApplication::processEvents();
+			login = !asked;
 			if (!login || (reached && shelf)) {
 				break;
 			}
@@ -404,7 +424,7 @@ int main(int argc, char **argv)
 	 * ordinary rather than an error: the window then behaves exactly as it did
 	 * before this existed. */
 	ncfg_tray *tray = ncfg_tray::create(&here, &window);
-	const bool wanted_tray = (parser.isSet(tray_option) || login) && !one.was_asked();
+	const bool wanted_tray = (parser.isSet(tray_option) || login) && !asked;
 	if (tray) {
 		window.attach_tray(tray);
 	} else if (login) {
@@ -435,7 +455,7 @@ int main(int argc, char **argv)
 	 * started, as the other programs here do (the user, 2026-12-17): its Quit, or
 	 * File's, ends it. With no tray nobody could reach it, so there it ends. */
 	QApplication::setQuitOnLastWindowClosed(!(tray && (wanted_tray || stays)));
-	QObject::connect(&one, &ncfg_one_window::asked_for, &window, &ncfg_main_window::present);
+	shown = &window;
 
 	if (!tray || !wanted_tray) {
 		window.show();

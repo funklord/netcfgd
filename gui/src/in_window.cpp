@@ -142,6 +142,11 @@ int ncfg_exec(QDialog *dialog)
 {
 	QWidget *window = window_for(dialog);
 
+	/* A question quotes names, and they are shown as they are written. What is to be
+	 * styled says so: Qt guesses, and guesses by what the name holds. */
+	if (auto *box = qobject_cast<QMessageBox *>(dialog); box && box->textFormat() == Qt::AutoText) {
+		box->setTextFormat(Qt::PlainText);
+	}
 	if (!window) {
 		return dialog->exec();
 	}
@@ -181,7 +186,10 @@ QMessageBox::StandardButton ncfg_box(QMessageBox::Icon icon, QWidget *parent, co
 void ncfg_about(QWidget *parent, const QString &title, const QString &text)
 {
 	if (qtkit_in_window()) {
-		(void)ncfg_box(QMessageBox::NoIcon, parent, title, text);
+		QMessageBox box(QMessageBox::NoIcon, title, text, QMessageBox::Ok, parent);
+
+		box.setTextFormat(Qt::RichText);
+		(void)ncfg_exec(&box);
 	} else {
 		QMessageBox::about(parent, title, text);
 	}

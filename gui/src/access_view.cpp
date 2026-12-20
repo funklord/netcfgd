@@ -7,7 +7,7 @@
 #include "in_window.h"
 #include "ncfg_connection.h"
 
-#include <qtkit/flow_layout.h>
+#include <qtkit/qtkit_flow_layout.h>
 
 #include <QComboBox>
 #include <QFile>
@@ -143,6 +143,7 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	               "Click \"Administrator Mode\" to start a "
 	               "privileged helper and edit them."),
 	    this);
+	notice->setTextFormat(Qt::RichText);
 	notice->setFrameShape(QFrame::Box);
 	notice->setFrameShadow(QFrame::Raised);
 	notice->setWordWrap(true);

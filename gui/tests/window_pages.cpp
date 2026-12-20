@@ -21,7 +21,7 @@
 
 #include "in_window.h"
 #include "item_copy.h"
-#include "one_back.h"
+#include <qtkit/qtkit_back_key.h>
 
 static int failures = 0;
 
@@ -68,7 +68,7 @@ int main(int argc, char **argv)
 	qtkit_set_in_window(true);
 	application.installEventFilter(new ncfg_item_copy(&application));
 	application.installEventFilter(new ncfg_in_window_menus(&application));
-	application.installEventFilter(new ncfg_one_back(&application));
+	const qtkit_back_key closes(application, ncfg_close_in_window);
 
 	QMainWindow window;
 	auto       *inside = new QWidget(&window);

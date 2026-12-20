@@ -22,7 +22,7 @@ import android.view.WindowInsets;
  * Measured as an overlap with the view Qt draws in rather than assumed,
  * because an older Android insets the window itself, and then nothing lies
  * over it. Kept up to date by a listener on Android's thread and read from
- * Qt's, which must not wait for Android's (BackKey.java says why). The
+ * Qt's, which must not wait for Android's (qtkit_back.java says why). The
  * keyboard is one of them while it is up.
  */
 public final class ClearOfBars {

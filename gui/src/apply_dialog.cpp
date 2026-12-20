@@ -7,7 +7,7 @@
 
 #include "plan_view.h"
 
-#include <qtkit/flow_layout.h>
+#include <qtkit/qtkit_flow_layout.h>
 
 #include <QBrush>
 #include <QCheckBox>
