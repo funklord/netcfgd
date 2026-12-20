@@ -89,6 +89,24 @@ machine has heard from yours after it, which is a moment; if it has not within a
 minute, it puts back what it had, and `ncfg` says so. `--at estate` changes every
 machine at once, each undoing its own.
 
+**A change several machines need at the same moment** -- moving them all to new
+addresses, say, where half of them moved is a network in two -- goes in with
+`ncfg together`. A directory holds a directory for each machine, named as `--at`
+takes it, or `here` for this one, with the files it is to have:
+
+```
+renumber/here/interface-eth0.conf
+renumber/nas/interface-eth0.conf
+renumber/backup/interface-eth0.conf
+ncfg together renumber            # asks each first, then all at once, 10 s on
+```
+
+Each is asked first whether it could, and nothing happens unless all of them
+can. Then they make it within milliseconds of each other, and it is kept only
+once every one of them is heard to have it: otherwise each puts back what it had,
+by itself if nobody reaches it, within three minutes. A file named `NAME.absent`
+takes `NAME` away.
+
 **Somebody from outside your estate**, who looks after this machine for you, is
 let in by a name and a password rather than joined:
 

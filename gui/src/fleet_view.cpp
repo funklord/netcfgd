@@ -7,6 +7,7 @@
 #include "in_window.h"
 #include "pair_code.h"
 #include "table_view.h"
+#include "together_dialog.h"
 
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -111,6 +112,14 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	    "stays up for the holds and goes off when they end. Needs the admin grant."));
 	connect(off_button, &QPushButton::clicked, this, [this]() { (void)switch_selected(false); });
 	table->add_control(off_button);
+	/* One change on several of them at the same moment (0349). */
+	auto *together_button = new QPushButton(QStringLiteral("Change together..."), this);
+	together_button->setObjectName(QStringLiteral("fleet_together"));
+	together_button->setToolTip(QStringLiteral(
+	    "One change on several machines at the same moment, kept only where every one of them "
+	    "has it: moving them to new addresses, say."));
+	connect(together_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_together);
+	table->add_control(together_button);
 	auto *pair_button = new QPushButton(QStringLiteral("Pair a phone..."), this);
 	pair_button->setToolTip(QStringLiteral(
 	    "Show a code the netcfgd app on a phone scans to join this machine's estate."));
@@ -126,6 +135,7 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	on_button->hide();
 	off_button->hide();
 	seal_button->hide();
+	together_button->hide();
 	pair_button->hide();
 	auto *forget_button = new QPushButton(QStringLiteral("Forget this host..."), this);
 	connect(forget_button, &QPushButton::clicked, this, [this]() {
@@ -743,6 +753,26 @@ void ncfg_fleet_view::ask_seal()
 		(void)seal(group->text(), key->text(), value->text());
 	}
 	value->clear();
+}
+
+void ncfg_fleet_view::ask_together()
+{
+	QList<QPair<QString, QString>> machines { { QString(), QString() } };
+
+	for (const QString &key : keys) {
+		machines << QPair<QString, QString>(key, rows.value(key).host);
+	}
+	auto *dialog = new ncfg_together_dialog(machines, this);
+
+	dialog->setAttribute(Qt::WA_DeleteOnClose);
+	/* What moved is asked again at once, rather than at the next minute. */
+	connect(dialog, &ncfg_together_dialog::ended, this, [this](bool stands) {
+		action_said = stands ? QStringLiteral("The change stands on every machine.")
+		                     : QStringLiteral("The change does not stand; each machine has what it had.");
+		refresh();
+		emit acted(stands, action_said);
+	});
+	ncfg_open(dialog);
 }
 
 void ncfg_fleet_view::open_selected()

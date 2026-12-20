@@ -18,14 +18,18 @@
 #include "../src/fleet_view.h"
 #include "../src/main_window.h"
 #include "../src/ncfg_connection.h"
+#include "../src/together_dialog.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -112,6 +116,15 @@ int main(int argc, char **argv)
 	             "\"every\":0,\"until\":4102444800},{\"machine\":\"bbbbbbbbbbbbbbbb\","
 	             "\"holder\":\"1111111111111111\",\"tag\":\"old_x\",\"from\":0,\"for\":60,"
 	             "\"every\":0,\"until\":1}]}\\n'; exit 0;;\n"
+	             "config)\n"
+	             "  [ \"$2\" = get ] || exit 2\n"
+	             "  case \"$5\" in aa*) printf 'interface eth0 {\\n\\tconfig = \"10.0.0.1/24\"\\n}\\n'; exit 0;; esac\n"
+	             "  [ -z \"$4\" ] && { printf 'interface eth0 { }\\n'; exit 0; }\n"
+	             "  echo \"ncfg: there is no $3 there\" >&2; exit 1;;\n"
+	             "together)\n"
+	             "  ( cd \"$2\" && find . -type f | sort | while read -r f; do echo \"$f\"; cat \"$f\"; done ) > \"$FLEET_LOG.together\"\n"
+	             "  echo \"$*\" >> \"$FLEET_LOG.together\"\n"
+	             "  echo '  here  could do it: 1 action'; echo 'all 2 make the change in 5 s'; echo 'it stands on every host'; exit 0;;\n"
 	             "esac\n"
 	             "echo + >> \"$FLEET_LOG\"\n"
 	             "case \"$3\" in\n"
@@ -358,6 +371,53 @@ int main(int argc, char **argv)
 		host.join();
 		::close(listener);
 		::unlink(address.sun_path);
+	}
+
+	/* One change on two machines at the same moment (0349): this one and a node, each
+	 * page read from it, the node's changed, and `ncfg together` handed both. */
+	{
+		const QString                  up(64, QLatin1Char('a'));
+		QList<QPair<QString, QString>> machines { { QString(), QString() }, { up, QStringLiteral("router-1") },
+			                                     { QString(64, QLatin1Char('d')), QStringLiteral("off") } };
+		ncfg_together_dialog           dialog(machines);
+		bool                           ended = false, stood = false;
+
+		QObject::connect(&dialog, &ncfg_together_dialog::ended, &dialog, [&](bool stands) {
+			ended = true;
+			stood = stands;
+		});
+		dialog.show();
+		auto *go = dialog.findChild<QPushButton *>(QStringLiteral("together_go"));
+		dialog.findChild<QLineEdit *>(QStringLiteral("together_name"))->setText(QStringLiteral("lan"));
+		check(go && !go->isEnabled(), "nothing is changed together before a machine is chosen and read");
+		dialog.findChild<QCheckBox *>(QStringLiteral("together_here"))->setChecked(true);
+		dialog.findChild<QCheckBox *>(QStringLiteral("together_") + up)->setChecked(true);
+		dialog.findChild<QPushButton *>(QStringLiteral("together_read"))->click();
+		QElapsedTimer waited;
+		waited.start();
+		while (!(go && go->isEnabled()) && waited.elapsed() < 10000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+		}
+		auto *there = dialog.findChild<QPlainTextEdit *>(QStringLiteral("together_text_") + up);
+		check(go && go->isEnabled() && there && there->toPlainText().contains(QStringLiteral("10.0.0.1/24")),
+		      "each chosen machine's file is read onto a page of its own");
+		if (there) {
+			there->setPlainText(QStringLiteral("interface eth0 {\n\tconfig = \"10.0.1.1/24\"\n}\n"));
+		}
+		if (go) {
+			go->click();
+		}
+		waited.restart();
+		while (!ended && waited.elapsed() < 10000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+		}
+		QFile handed(log + QStringLiteral(".together"));
+		const QByteArray got = handed.open(QIODevice::ReadOnly) ? handed.readAll() : QByteArray();
+		check(ended && stood && got.contains(("./" + up + "/lan.conf\ninterface eth0 {\n\tconfig = \"10.0.1.1/24\"").toUtf8()) &&
+		          got.contains("./here/lan.conf\ninterface eth0 { }") && !got.contains("dddd") && got.contains("--in 10"),
+		      "  and `ncfg together` is handed each as changed, for the chosen ones alone",
+		      QString::fromUtf8(got));
+		check(dialog.said() == QStringLiteral("it stands on every host"), "  and says what came of it", dialog.said());
 	}
 
 	/* The tab is the fleet's: none for somebody with one machine. */

@@ -7113,7 +7113,11 @@ Found on the way: the guard that keeps an operator's own link (10.1042) refused 
 the operator had asked for, and left half of it out; and a host with no default route has never
 told the estate where it is, as its address is read off the way out of it.
 
-**Left:** the window; make before break proposed where it would do, as 0285 prefers it; and fuzznet reading
+**In the window** it is the fleet tab's *Change together...*: one drop-in by its name, a page for
+each machine ticked with what it has under that name now, and `ncfg together` handed them, saying
+as it goes. `gui/tests/fleet_tab`.
+
+**Left:** make before break proposed where it would do, as 0285 prefers it; and fuzznet reading
 `net/via/` at once, asked of it, after which a move stands within a second of going in.
 
 Tests: `together_test`; `node_together.sh`, three hosts in namespaces renumbered with the operator
