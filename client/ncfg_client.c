@@ -7459,7 +7459,7 @@ int ncfg_client_firewall_import(ncfg_client_t *client, ncfg_import_t *out, char 
 void ncfg_visitor_answer_free(ncfg_visitor_answer_t *answer)
 {
 	if (answer->password) {
-		explicit_bzero(answer->password, strlen(answer->password));
+		wipe(answer->password, strlen(answer->password));
 	}
 	free(answer->name);
 	free(answer->password);
