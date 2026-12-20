@@ -40,6 +40,7 @@
 #include "ncfg/nft.h"
 #include "ncfg/rfkill.h"
 #include "ncfg/watch.h"
+#include "ncfg/station_wire.h"
 #include "ncfg/wds.h"
 #include "ncfg/wiphy.h"
 
@@ -212,6 +213,25 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 		ncfg_mesh_peer_t     peer;
 
 		(void)ncfg_wds_interface_parse(data, length, &wireless, err, sizeof(err));
+		/* What a radio has heard is a stranger's frame in the kernel's wrapping,
+		 * and netcfgd's own station reads it: 0348 wants each such reader here. */
+		{
+			ncfg_station_point_t point;
+			ncfg_station_event_t news;
+			uint8_t              ssid[32];
+			size_t               ssid_length = 0;
+
+			if (ncfg_wds_heard_parse(data, length, ssid, &ssid_length, err, sizeof(err)) &&
+			    ssid_length > sizeof(ssid)) {
+				abort();
+			}
+			if (ncfg_station_point_parse(data, length, &point, err, sizeof(err)) &&
+			    (point.ssid_length > sizeof(point.ssid) ||
+			        point.security_length > sizeof(point.security))) {
+				abort();
+			}
+			(void)ncfg_station_event_parse(data, length, 7, &news, err, sizeof(err));
+		}
 		if (ncfg_mesh_peer_parse(data, length, &peer, err, sizeof(err)) &&
 		    memchr(peer.mac, '\0', sizeof(peer.mac)) == NULL) {
 			abort(); /* an address handed back without its end */

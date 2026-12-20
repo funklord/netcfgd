@@ -1,0 +1,453 @@
+/*
+ * hold.c -- one association with a WPA2 network, from the look to its end (`station.h`).
+ *
+ * THREE DESCRIPTORS
+ *   nl80211's answers, on the socket the association belongs to; its news, on
+ *   another, so that a request's answer is never taken for news or the other way
+ *   round; and a packet socket for the key exchange's frames, which the kernel
+ *   carries through a port that is shut to everything else.
+ *
+ * WHAT IS BOUNDED
+ *   Every wait: a look 8 s, an association 10 s, the keys 10 s. Once up it waits for
+ *   as long as the network lasts, which is what it is for.
+ */
+#include "station_internal.h"
+
+#include "ncfg/base.h"
+#include "ncfg/buf.h"
+#include "ncfg/genl_socket.h"
+#include "ncfg/log.h"
+#include "ncfg/netlink.h"
+#include "ncfg/station.h"
+#include "ncfg/station_wire.h"
+#include "ncfg/wds.h"
+#include "ncfg/wire.h"
+
+#include <errno.h>
+#include <net/if.h>
+#include <poll.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <arpa/inet.h>
+#include <linux/if_ether.h>
+#include <linux/if_packet.h>
+
+#define LOOK_MS 8000
+#define JOIN_MS 10000
+#define KEYS_MS 10000
+
+typedef struct {
+	const ncfg_station_t *station;
+	ncfg_netlink_t        ask;
+	ncfg_netlink_t        news;
+	ncfg_genl_family_t    family;
+	int                   port;
+	uint32_t              index;
+	uint8_t               own[6];
+	char                 *err;
+	size_t                err_size;
+} holding_t;
+
+static long now_ms(void)
+{
+	struct timespec now;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (long)now.tv_sec * 1000L + now.tv_nsec / 1000000L;
+}
+
+/* Send MESSAGE, free it, and have what came back in REPLY, which may be NULL. */
+static int tell(holding_t *h, ncfg_buf_t *message, int built, ncfg_netlink_reply_t *reply)
+{
+	ncfg_netlink_reply_t own;
+	ncfg_buf_t           body;
+	uint16_t             kind = 0;
+	uint16_t             flags = 0;
+	int                  ok;
+
+	memset(&own, 0, sizeof(own));
+	ncfg_buf_init(&body, 0);
+	ok = built && ncfg_wire_request_parts(message, "nl80211", &kind, &flags, &body, h->err, h->err_size) &&
+	    ncfg_netlink_request(&h->ask, kind, flags, &body, NULL, reply ? reply : &own, h->err,
+	        h->err_size);
+	/* A key may have been in either. */
+	if (body.data) {
+		explicit_bzero(body.data, body.length);
+	}
+	if (message->data) {
+		explicit_bzero(message->data, message->length);
+	}
+	ncfg_buf_free(&body);
+	ncfg_buf_free(message);
+	ncfg_netlink_reply_free(&own);
+	return ok;
+}
+
+static int open_all(holding_t *h)
+{
+	struct sockaddr_ll where;
+	struct ifreq       request;
+	uint32_t           group = 0;
+
+	h->index = if_nametoindex(h->station->interface);
+	if (h->index == 0u) {
+		ncfg_error_set(h->err, h->err_size, "%s is not an interface this machine has",
+		    h->station->interface);
+		return 0;
+	}
+	if (!ncfg_genl_family_open("nl80211", &h->ask, &h->family, h->err, h->err_size) ||
+	    !ncfg_genl_family_group(&h->family, "mlme", &group, h->err, h->err_size) ||
+	    !ncfg_netlink_open_protocol(&h->news, NETLINK_GENERIC, 0, h->err, h->err_size) ||
+	    !ncfg_netlink_join(&h->news, group, h->err, h->err_size) ||
+	    !ncfg_netlink_set_timeout(&h->news, 1, h->err, h->err_size)) {
+		return 0;
+	}
+	h->port = socket(AF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, htons(ETH_P_PAE));
+	memset(&where, 0, sizeof(where));
+	where.sll_family = AF_PACKET;
+	where.sll_protocol = htons(ETH_P_PAE);
+	where.sll_ifindex = (int)h->index;
+	memset(&request, 0, sizeof(request));
+	(void)snprintf(request.ifr_name, sizeof(request.ifr_name), "%s", h->station->interface);
+	if (h->port < 0 || bind(h->port, (struct sockaddr *)&where, sizeof(where)) != 0 ||
+	    ioctl(h->port, SIOCGIFHWADDR, &request) != 0) {
+		ncfg_error_set(h->err, h->err_size, "no socket for the key exchange on %s: %s",
+		    h->station->interface, strerror(errno));
+		return 0;
+	}
+	memcpy(h->own, request.ifr_hwaddr.sa_data, sizeof(h->own));
+	return 1;
+}
+
+static void close_all(holding_t *h)
+{
+	if (h->port >= 0) {
+		(void)close(h->port);
+	}
+	ncfg_netlink_close(&h->news);
+	ncfg_genl_family_free(&h->family);
+	ncfg_netlink_close(&h->ask); /* and the association with it */
+}
+
+/* The strongest access point of this network that can be joined, among those heard.
+ * 1 found, 0 none, -1 heard and none fit, why in ERR; -2 for a failure. */
+static int choose(holding_t *h, ncfg_station_point_t *best)
+{
+	ncfg_netlink_reply_t reply;
+	ncfg_buf_t           message;
+	size_t               at;
+	int                  found = 0;
+
+	memset(&reply, 0, sizeof(reply));
+	ncfg_buf_init(&message, 0);
+	if (!tell(h, &message, ncfg_wds_heard_request(&message, &h->family, h->index,
+	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), &reply)) {
+		ncfg_netlink_reply_free(&reply);
+		return -2;
+	}
+	for (at = 0; at < reply.count; at++) {
+		ncfg_station_point_t point;
+		char                 why[256];
+
+		if (!ncfg_station_point_parse(reply.items[at].bytes, reply.items[at].length, &point, why,
+		        sizeof(why)) || point.ssid_length != h->station->ssid_length ||
+		    memcmp(point.ssid, h->station->ssid, point.ssid_length) != 0) {
+			continue;
+		}
+		if (!ncfg_wpa_offered(point.security, point.security_length, why, sizeof(why))) {
+			if (found == 0) {
+				found = -1;
+				ncfg_error_set(h->err, h->err_size, "the network %s", why);
+			}
+			continue;
+		}
+		if (found != 1 || point.signal > best->signal) {
+			*best = point;
+			found = 1;
+		}
+	}
+	ncfg_netlink_reply_free(&reply);
+	return found;
+}
+
+static int stopped(int stop, int wait_ms)
+{
+	struct pollfd one = { stop, POLLIN, 0 };
+
+	return poll(&one, 1, wait_ms) > 0;
+}
+
+/* `choose`, after a look where nothing was heard; -3 where it was stopped. */
+static int look(holding_t *h, int stop, ncfg_station_point_t *best)
+{
+	const long until = now_ms() + LOOK_MS;
+	int        found = choose(h, best);
+
+	while (found == 0 && now_ms() < until) {
+		ncfg_buf_t message;
+
+		/* Busy with one under way is as good; the next turn reads it. */
+		ncfg_buf_init(&message, 0);
+		(void)tell(h, &message, ncfg_station_look_request(&message, &h->family, h->index,
+		    h->station->ssid, h->station->ssid_length, ncfg_netlink_take_seq(&h->ask), h->err,
+		    h->err_size), NULL);
+		if (stopped(stop, 1000)) {
+			return -3;
+		}
+		found = choose(h, best);
+	}
+	return found;
+}
+
+/* The next news of this interface, NCFG_STATION_OTHER where there was none. A gap is
+ * taken for the worst it can have hidden. */
+static int next_news(holding_t *h, ncfg_station_event_t *event)
+{
+	static uint8_t        bytes[16384];
+	ncfg_wire_messages_t  walk;
+	ncfg_wire_message_t   message;
+	size_t                length = 0;
+	int                   gap = 0;
+
+	memset(event, 0, sizeof(*event));
+	if (!ncfg_netlink_next_event(&h->news, bytes, sizeof(bytes), &length, &gap, h->err, h->err_size)) {
+		return 0;
+	}
+	if (gap) {
+		event->news = NCFG_STATION_LEFT;
+		return 1;
+	}
+	ncfg_wire_messages_start(&walk, bytes, length);
+	while (event->news == NCFG_STATION_OTHER &&
+	    ncfg_wire_messages_next(&walk, &message, h->err, h->err_size) == NCFG_WIRE_OK) {
+		if (message.header.kind == h->family.id &&
+		    !ncfg_station_event_parse(message.payload, message.payload_length, h->index, event, h->err,
+		        h->err_size)) {
+			memset(event, 0, sizeof(*event));
+		}
+	}
+	return 1;
+}
+
+/* The answer sent and the keys given, in that order: the access point waits for the
+ * one before it uses the others. */
+static int carry_out(holding_t *h, const ncfg_station_point_t *point, const ncfg_wpa_outcome_t *out,
+    int first)
+{
+	struct sockaddr_ll to;
+	ncfg_buf_t         message;
+
+	memset(&to, 0, sizeof(to));
+	to.sll_family = AF_PACKET;
+	to.sll_protocol = htons(ETH_P_PAE);
+	to.sll_ifindex = (int)h->index;
+	to.sll_halen = 6;
+	memcpy(to.sll_addr, point->bssid, 6);
+	if (sendto(h->port, out->reply, out->reply_length, 0, (struct sockaddr *)&to, sizeof(to)) !=
+	    (ssize_t)out->reply_length) {
+		ncfg_error_set(h->err, h->err_size, "an answer of the key exchange could not be sent: %s",
+		    strerror(errno));
+		return 0;
+	}
+	ncfg_buf_init(&message, 0);
+	if (out->pairwise &&
+	    !tell(h, &message, ncfg_station_key_request(&message, &h->family, h->index, point->bssid, out->tk,
+	        0, NULL, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		return 0;
+	}
+	ncfg_buf_init(&message, 0);
+	if (out->group &&
+	    !tell(h, &message, ncfg_station_key_request(&message, &h->family, h->index, NULL, out->gtk,
+	        out->gtk_index, out->gtk_rsc, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		return 0;
+	}
+	ncfg_buf_init(&message, 0);
+	return !(out->pairwise && first) ||
+	    tell(h, &message, ncfg_station_open_request(&message, &h->family, h->index, point->bssid,
+	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL);
+}
+
+/* Joined: the key exchange, and every one after it, until something ends it. */
+static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station_point_t *point,
+    int stop, void (*up)(void *, const uint8_t *), void *context)
+{
+	const long until = now_ms() + KEYS_MS;
+	int        is_up = 0;
+
+	for (;;) {
+		struct pollfd      fds[3] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 },
+			{ h->port, POLLIN, 0 } };
+		struct sockaddr_ll from;
+		socklen_t          from_length = sizeof(from);
+		ncfg_wpa_outcome_t out;
+		uint8_t            frame[2048];
+		ssize_t            got;
+		const long         left = until - now_ms();
+
+		if (!is_up && left <= 0) {
+			ncfg_error_set(h->err, h->err_size, "the access point did not agree on keys within %d "
+			    "seconds, which is what it does with another passphrase than its own", KEYS_MS / 1000);
+			return NCFG_STATION_NO_KEYS;
+		}
+		if (poll(fds, 3, is_up ? -1 : (int)left) < 0 && errno != EINTR) {
+			ncfg_error_set(h->err, h->err_size, "waiting for the access point: %s", strerror(errno));
+			return NCFG_STATION_BROKEN;
+		}
+		if (fds[0].revents) {
+			ncfg_error_set(h->err, h->err_size, "it was told to leave");
+			return NCFG_STATION_STOPPED;
+		}
+		if (fds[1].revents) {
+			ncfg_station_event_t event;
+
+			if (!next_news(h, &event)) {
+				return NCFG_STATION_BROKEN;
+			}
+			if (event.news != NCFG_STATION_OTHER) {
+				/* 15 is the 4-way handshake given up by the access point. */
+				ncfg_error_set(h->err, h->err_size, "the access point ended it, for reason %u%s",
+				    (unsigned)event.code,
+				    is_up ? "" : " and before the keys were agreed: most often another passphrase");
+				return is_up ? NCFG_STATION_LOST : NCFG_STATION_NO_KEYS;
+			}
+		}
+		if (!fds[2].revents) {
+			continue;
+		}
+		got = recvfrom(h->port, frame, sizeof(frame), 0, (struct sockaddr *)&from, &from_length);
+		if (got <= 0) {
+			if (got < 0 && (errno == EAGAIN || errno == EINTR)) {
+				continue;
+			}
+			ncfg_error_set(h->err, h->err_size, "%s is gone, or down", h->station->interface);
+			return NCFG_STATION_LOST;
+		}
+		if (from.sll_halen != 6 || memcmp(from.sll_addr, point->bssid, 6) != 0) {
+			continue;
+		}
+		ncfg_wpa_receive(wpa, frame, (size_t)got, &out);
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: %s", h->station->interface, out.said);
+		if (out.verdict == NCFG_WPA_FAILED) {
+			ncfg_error_set(h->err, h->err_size, "%s", out.said);
+			return NCFG_STATION_NO_KEYS;
+		}
+		if (out.verdict == NCFG_WPA_ANSWER) {
+			const int agreed = out.pairwise;
+			const int ok = carry_out(h, point, &out, !is_up);
+
+			ncfg_wpa_outcome_forget(&out);
+			if (!ok) {
+				return NCFG_STATION_BROKEN;
+			}
+			if (agreed && !is_up) {
+				is_up = 1;
+				if (up) {
+					up(context, point->bssid);
+				}
+			}
+		}
+	}
+}
+
+/* Associated with POINT, or how it was not. */
+static int associate(holding_t *h, const ncfg_station_point_t *point, int stop, ncfg_station_end_t *end)
+{
+	uint8_t    element[NCFG_WPA_ELEMENT_MAX];
+	const size_t length = ncfg_wpa_element(element);
+	const long until = now_ms() + JOIN_MS;
+	ncfg_buf_t message;
+
+	*end = NCFG_STATION_BROKEN;
+	ncfg_buf_init(&message, 0);
+	if (!tell(h, &message, ncfg_station_connect_request(&message, &h->family, h->index, point, element,
+	        length, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		return 0;
+	}
+	for (;;) {
+		struct pollfd        fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
+		ncfg_station_event_t event;
+		const long           left = until - now_ms();
+
+		*end = NCFG_STATION_TURNED_AWAY;
+		if (left <= 0) {
+			ncfg_error_set(h->err, h->err_size, "the access point did not answer within %d seconds",
+			    JOIN_MS / 1000);
+			return 0;
+		}
+		if (poll(fds, 2, (int)left) <= 0) {
+			continue;
+		}
+		if (fds[0].revents) {
+			ncfg_error_set(h->err, h->err_size, "it was told to leave");
+			*end = NCFG_STATION_STOPPED;
+			return 0;
+		}
+		if (!next_news(h, &event)) {
+			*end = NCFG_STATION_BROKEN;
+			return 0;
+		}
+		if (event.news == NCFG_STATION_JOINED && memcmp(event.bssid, point->bssid, 6) == 0) {
+			return 1;
+		}
+		/* LEFT is the end of what the radio was in before, which the kernel says
+		 * as it begins this; a join that fails says REFUSED. */
+		if (event.news == NCFG_STATION_REFUSED) {
+			ncfg_error_set(h->err, h->err_size, event.code ? "the access point refused it, with status %u"
+			    : "the access point never answered", (unsigned)event.code);
+			return 0;
+		}
+	}
+}
+
+ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_wpa_crypto_t *crypto,
+    int stop, void (*up)(void *context, const uint8_t bssid[6]), void *context, char *err,
+    size_t err_size)
+{
+	holding_t            h;
+	ncfg_wpa_t           wpa;
+	ncfg_station_point_t point;
+	uint8_t              element[NCFG_WPA_ELEMENT_MAX];
+	ncfg_station_end_t   end = NCFG_STATION_BROKEN;
+
+	memset(&h, 0, sizeof(h));
+	memset(&point, 0, sizeof(point));
+	h.station = station;
+	h.port = -1;
+	h.err = err;
+	h.err_size = err_size;
+	ncfg_netlink_init(&h.ask);
+	ncfg_netlink_init(&h.news);
+	if (open_all(&h)) {
+		switch (look(&h, stop, &point)) {
+		case 1:
+			if (!ncfg_wpa_begin(&wpa, crypto, station->pmk, h.own, point.bssid, element,
+			        ncfg_wpa_element(element), point.security, point.security_length)) {
+				ncfg_error_set(err, err_size, "the key exchange could not be begun");
+			} else if (associate(&h, &point, stop, &end)) {
+				end = keep(&h, &wpa, &point, stop, up, context);
+			}
+			ncfg_wpa_forget(&wpa);
+			break;
+		case 0:
+			ncfg_error_set(err, err_size, "no access point of that name is heard");
+			end = NCFG_STATION_NOT_HEARD;
+			break;
+		case -1:
+			end = NCFG_STATION_UNFIT;
+			break;
+		case -3:
+			ncfg_error_set(err, err_size, "it was told to leave");
+			end = NCFG_STATION_STOPPED;
+			break;
+		default:
+			break;
+		}
+	}
+	close_all(&h);
+	return end;
+}

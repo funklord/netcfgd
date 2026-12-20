@@ -7082,6 +7082,38 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1081 netcfgd's own station holds a WPA2 network, against hostapd {#own-station-wpa2-hold}
+
+Status:  settled 2026-12-20
+Decides: own-station-wpa2-hold
+
+The radio's half of [0348](doc/decision/0348-a-supplicant-of-our-own-slowly-and-securely.md)'s
+second step, round 10.1080's: `ncfg/station.h` looks for the network, joins the loudest access
+point it can join, agrees on the keys, gives them to the kernel and stays, answering every change
+of key until the association ends; then it says how. `ncfg/station_wire.h` has the messages.
+
+- **It lasts as long as the network does**, unlike an open network's join, which is one message:
+  an access point changes the group key and puts out whoever does not answer. So it is to run as
+  a process of its own per radio, as wpa_supplicant does, and not inside an apply.
+- **The association belongs to its socket** (`NL80211_ATTR_SOCKET_OWNER`), so however the process
+  ends, the kernel takes the radio out of the network. No half-joined radio is left to find.
+- **The port is shut until the keys are in** (`CONTROL_PORT`), and the key exchange goes over a
+  packet socket. The answer is sent before the key is installed, as the access point waits for it.
+- **Another passphrase is named as the likely cause** where the keys are not agreed: the access
+  point says nothing of it, it only stops answering.
+
+`make hull-station` asks hostapd, 19 checks on simulated radios: keys agreed on the first try,
+packets across, the group key changed five times and the pairwise one twice on one association,
+what is sent to everybody heard by the key then in force, told to leave, the access point gone,
+another passphrase, a name kept to itself, and a network that wants more than this does.
+
+**Left, in order**: the crypto library, the holder's (dirigent 15); the process -- started,
+adopted and stopped as a backend, its retries, `wifi.join` for a network with a passphrase; a
+roam between access points; protected management frames, with the SHA-256 key kind.
+
+Also found: the reader of what a radio has heard went in with the open network's join and no
+fuzz target, against 0348's own condition. `kernel_bytes` reads it now.
+
 ## 10.1080 WPA2's key exchange, the station's side of it, joined to no radio yet {#own-station-wpa2-core}
 
 Status:  settled 2026-12-20
@@ -7110,9 +7142,7 @@ What it refuses, each with its check in `wpa_test`:
 
 `c/fuzz/eapol_key` asserts the same with the cryptography stubbed out, so that what lies
 behind a MIC is reached: 15.8 million inputs, no crash and no key twice. `wpa_test` finds
-OpenSSL by `dlopen` and says so where there is none; hostapd has not been asked yet, as that
-needs a radio and so the rest of the step: a process per radio that holds the association,
-and the library (dirigent 15).
+OpenSSL by `dlopen` and says so where there is none; hostapd is asked by 10.1081's rig.
 
 ## 10.1079 A host is found by the name the estate has for it {#at-by-estate-name}
 

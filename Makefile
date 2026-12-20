@@ -3123,6 +3123,25 @@ hull-wds:
 	sed 's/^/wds: /' tests/hull/wds/verdict/wds; \
 	grep -q '^VERDICT ok' tests/hull/wds/verdict/wds
 
+# netcfgd's own station against hostapd (0348, step 2): keys agreed and changed,
+# traffic across them, and what it must not join. The regdom rig's image.
+hull-station:
+	@$(MAKE) --no-print-directory -C c
+	@$(call hull_says,netcfgd/regdom)
+	@$(call hull_image,regdom)
+	@rm -f tests/hull/station/verdict/station
+	@$(call hull_verdict,tests/hull/station/verdict)
+	@$(CC) -std=c11 -Os -Wall -Wextra -D_DEFAULT_SOURCE -ffunction-sections -Ic/include -Ic/tests \
+		tests/hull/station/try_station.c c/libncfg.a c/ncfg_json.o -Wl,--gc-sections \
+		-o tests/hull/station/verdict/try_station
+	@timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f tests/hull/station/hull.conf || true
+	@if [ ! -f tests/hull/station/verdict/station ]; then \
+		echo "station: the payload left no verdict, so it never ran"; \
+		exit 1; \
+	fi; \
+	sed 's/^/station: /' tests/hull/station/verdict/station; \
+	grep -q '^VERDICT ok' tests/hull/station/verdict/station
+
 # WPA3 fast roaming (10.587): two access points, each run by its own netcfgd
 # in its own namespace and bridge, the bridges joined by a veth, and a station
 # that joins one by SAE and roams to the other by FT. The regdom rig's image.
@@ -3586,7 +3605,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

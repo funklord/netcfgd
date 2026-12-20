@@ -1,0 +1,159 @@
+#!/bin/sh
+# netcfgd's own station against hostapd (0348, step 2; project.md
+# #own-station-wpa2-hold). hostapd is wlan0 in namespace `ap`, the station wlan1.
+#
+# What only a real access point can say: that it agrees on the keys, that traffic
+# crosses encrypted with them, that its changes of the group and the pairwise key are
+# followed, and what a wrong passphrase, a refusal and its own end look like. The
+# attacks are `c/tests/wpa_test.c`'s, which can send what hostapd never would.
+#
+# Always exits 0 and reports through /verdict/station.
+#
+# HOW IT STOPS: every wait is a count, every packet and every station has its own end
+# in seconds, the steps are a fixed list, and the vm takes the rest with it.
+set -u
+PATH=/usr/sbin:/sbin:/usr/bin:/bin
+export PATH
+out=/verdict/station
+: > "$out"
+failed=0
+say() { echo "$*" >> "$out"; echo "station: $*"; }
+ok() { # $1 what, $2 0 for yes
+	if [ "$2" -eq 0 ]; then say "ok   $1"; else say "FAIL $1"; failed=1; fi
+}
+mount -t tmpfs -o size=64m tmpfs /tmp 2>/dev/null
+work=/tmp/station
+mkdir -p "$work"
+try=/verdict/try_station
+[ -x "$try" ] || { say "VERDICT bad: try_station was not built"; exit 0; }
+"$try" 2>/dev/null
+modprobe mac80211_hwsim radios=2
+n=0
+while [ ! -e /sys/class/net/wlan1 ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+[ -e /sys/class/net/wlan1 ] || { say "VERDICT bad: hwsim gave fewer than two radios"; exit 0; }
+ip netns add ap
+iw phy "$(cat /sys/class/net/wlan0/phy80211/name)" set netns name ap
+inap() { ip netns exec ap "$@"; }
+inap ip link set lo up
+ip link set wlan1 up
+ip addr add 10.50.0.2/24 dev wlan1
+
+# $1 a name, the rest further lines of hostapd.conf
+serve() {
+	{
+		cat <<-CONF
+		interface=wlan0
+		driver=nl80211
+		ctrl_interface=$work/ctrl
+		hw_mode=g
+		channel=1
+		ssid=ours
+		wpa=2
+		wpa_key_mgmt=WPA-PSK
+		rsn_pairwise=CCMP
+		wpa_passphrase=correct horse
+		CONF
+		shift
+		printf '%s\n' "$@"
+	} > "$work/ap.conf"
+	# Not by `inap`: in the background that is a shell, and killing it leaves hostapd.
+	ip netns exec ap hostapd -t "$work/ap.conf" > "$work/hostapd.log" 2>&1 &
+	served=$!
+	n=0
+	until grep -q AP-ENABLED "$work/hostapd.log" || [ "$n" -ge 100 ]; do sleep 0.1; n=$((n + 1)); done
+	inap ip addr replace 10.50.0.1/24 dev wlan0
+	ip netns exec ap python3 /payload/echo.py serve 10.50.0.1 2>> "$work/setup.log" &
+	echoing=$!
+}
+silence() { kill "$served" "$echoing" 2>/dev/null; wait "$served" "$echoing" 2>/dev/null; }
+# $1 a passphrase, $2 seconds: the station in the background, its words in $work/said
+join() {
+	NCFG_LOG=debug "$try" wlan1 ours "$1" "$2" > "$work/said" 2> "$work/station.log" &
+	joined=$!
+	n=0
+	until grep -q . "$work/said" || [ "$n" -ge 200 ]; do sleep 0.1; n=$((n + 1)); done
+}
+crosses() { timeout 8 python3 /payload/echo.py ask 10.50.0.1 2>> "$work/setup.log"; }
+
+# ---- the keys agreed, and changed by the access point every few seconds
+serve rekey wpa_group_rekey=4 wpa_ptk_rekey=7
+crosses; ok "nothing crosses before it is joined" "$((! $?))"
+join "correct horse" 40
+grep -q '^up ' "$work/said"; ok "hostapd and the station agree on keys" $?
+crosses; ok "  and a packet crosses" $?
+iw dev wlan1 link | grep -q 'SSID: ours'; ok "  the kernel says the radio is joined" $?
+inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+grep -q '\[AUTHORIZED\]' "$work/sta"; ok "  and hostapd that the station is let in" $?
+sleep 18
+crosses; ok "a packet crosses after the keys were changed under it" $?
+n=$(grep -c 'changed the group key' "$work/station.log")
+[ "$n" -ge 2 ]; ok "  the group's at least twice ($n)" $?
+n=$(grep -c 'the keys are agreed' "$work/station.log")
+[ "$n" -ge 2 ]; ok "  and the pairwise one at least once ($((n - 1)))" $?
+kill -0 "$joined" 2>/dev/null; ok "  on one association all the while" $?
+# From the access point to everybody, which the group key carries.
+python3 -c '
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+s.bind(("10.50.0.255", 5555)); s.settimeout(6)
+print(s.recvfrom(64)[0].decode())' > "$work/heard" 2>&1 &
+listener=$!
+sleep 1
+inap python3 -c '
+import socket, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+for n in range(4):
+	s.sendto(b"everybody", ("10.50.0.255", 5555)); time.sleep(0.3)' 2>> "$work/setup.log"
+wait "$listener"
+grep -q everybody "$work/heard"; ok "what is sent to everybody is heard, by the group key in force" $?
+
+# ---- told to leave
+kill "$joined"; wait "$joined"; status=$?
+grep -q '^end stopped' "$work/said" && [ "$status" -eq 0 ]; ok "told to leave, it leaves" $?
+sleep 1
+iw dev wlan1 link | grep -q 'Not connected'; ok "  and the kernel has the radio in no network" $?
+
+# ---- the access point goes while it is joined
+join "correct horse" 60
+grep -q '^up ' "$work/said"; ok "joined again" $?
+silence
+n=0
+while kill -0 "$joined" 2>/dev/null && [ "$n" -lt 400 ]; do sleep 0.1; n=$((n + 1)); done
+grep -q '^end lost' "$work/said"; ok "the access point gone, the station says it lost it" $?
+kill "$joined" 2>/dev/null
+wait "$joined" 2>/dev/null
+iw dev wlan1 scan flush > /dev/null 2>&1 # what was heard before is heard no more
+
+# ---- what it must not join
+join "correct horse" 30
+wait "$joined"
+grep -q '^end not-heard' "$work/said"; ok "with no access point there, it says nobody is heard" $?
+serve plain
+join "wrong horse" 40
+wait "$joined"
+grep -q '^end no-keys' "$work/said" && grep -q 'passphrase' "$work/said"
+ok "another passphrase agrees on no keys, and is said to be the likely cause" $?
+crosses; ok "  and nothing crosses" "$((! $?))"
+silence
+serve hidden ignore_broadcast_ssid=1
+join "correct horse" 20
+grep -q '^up ' "$work/said"; ok "a network that keeps its name to itself is found by asking" $?
+kill "$joined" 2>/dev/null; wait "$joined" 2>/dev/null
+silence
+iw dev wlan1 scan flush > /dev/null 2>&1
+serve guarded ieee80211w=2 wpa_key_mgmt=WPA-PSK-SHA256
+join "correct horse" 20
+wait "$joined"
+grep -q '^end unfit' "$work/said"; ok "one that asks for more than this does is left alone, and said why" $?
+say "     $(cat "$work/said")"
+silence
+
+if [ "$failed" -eq 0 ]; then say "VERDICT ok"; else
+	say "VERDICT bad"
+	for log in said station.log hostapd.log sta heard setup.log; do
+		say "--- $log"; tail -n 25 "$work/$log" >> "$out" 2>/dev/null
+	done
+fi
+exit 0

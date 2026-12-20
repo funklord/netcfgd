@@ -42,6 +42,7 @@ ALLOWED = {
 	"socket": {
 		"apply/dhcpcd_control.c": "dhcpcd's control socket",
 		"backend/openvpn/management.c": "OpenVPN's management socket",
+		"backend/station/hold.c": "the key exchange's frames on a radio whose port is shut (0348)",
 		"backend/supplicant/client.c": "wpa_supplicant's control socket",
 		"cli/ask.c": "the client's socket to the daemon",
 		"cli/pair.c": "pairing's UDP exchange with a host",

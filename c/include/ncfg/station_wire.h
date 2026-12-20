@@ -1,0 +1,79 @@
+/*
+ * station_wire.h -- the nl80211 messages netcfgd's own station joins a network
+ * with a passphrase by (0348, step 2).
+ *
+ * `wds.h` has an open network's join, which is one message the kernel sees to the
+ * end. This is the other kind: the kernel associates and carries the key
+ * exchange's frames, this side does the exchange (`wpa.h`), and the keys go back as
+ * messages of their own, after which the port is opened.
+ *
+ * Bytes in and bytes out, as everywhere in `sys/`: nothing here opens a socket.
+ */
+#ifndef NCFG_STATION_WIRE_H
+#define NCFG_STATION_WIRE_H
+
+#include "ncfg/buf.h"
+#include "ncfg/genl.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* One access point, as a dump of what a radio has heard describes it. */
+typedef struct {
+	uint8_t  bssid[6];
+	uint32_t frequency;           /* MHz */
+	int32_t  signal;              /* hundredths of a dBm; 0 where the driver has no such measure */
+	uint8_t  ssid[32];
+	size_t   ssid_length;
+	uint8_t  security[257];       /* its RSN element whole, id and length included */
+	size_t   security_length;     /* 0 where it has none */
+} ncfg_station_point_t;
+
+/* One message of a `GET_SCAN` dump (`ncfg_wds_heard_request`). 0 for one that names no
+ * BSSID or frequency, or whose elements run past their end. */
+int ncfg_station_point_parse(const void *payload, size_t length, ncfg_station_point_t *out, char *err,
+    size_t err_size);
+
+/* Look for networks, asking for SSID by name besides, as one that keeps its name to
+ * itself answers nothing else. */
+int ncfg_station_look_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t *ssid, size_t ssid_length, uint32_t seq, char *err, size_t err_size);
+
+/*
+ * Associate with POINT, asking with ELEMENT. **The association is this socket's**:
+ * the kernel ends it when the socket closes, so a station that died leaves no
+ * half-joined radio. Its port stays shut to everything but the key exchange until
+ * `ncfg_station_open_request`.
+ */
+int ncfg_station_connect_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t seq,
+    char *err, size_t err_size);
+
+/* Give the kernel a CCMP key: the pairwise one with BSSID, or with BSSID NULL the
+ * group's, whose packet numbers have got to RSC, six bytes. */
+int ncfg_station_key_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t *bssid, const uint8_t key[16], uint8_t key_index, const uint8_t *rsc, uint32_t seq,
+    char *err, size_t err_size);
+
+/* Let ordinary traffic through. */
+int ncfg_station_open_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t bssid[6], uint32_t seq, char *err, size_t err_size);
+
+typedef enum {
+	NCFG_STATION_OTHER,      /* another interface's, or nothing this side has to know */
+	NCFG_STATION_JOINED,     /* associated, with `bssid` */
+	NCFG_STATION_REFUSED,    /* the access point said no, with `code`, or never answered: 0 */
+	NCFG_STATION_LEFT        /* not associated any more; `code` the reason, 0 where none came */
+} ncfg_station_news_t;
+
+typedef struct {
+	ncfg_station_news_t news;
+	uint8_t             bssid[6];
+	uint16_t            code;
+} ncfg_station_event_t;
+
+/* One message of the `mlme` group, about interface INDEX. */
+int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
+    ncfg_station_event_t *out, char *err, size_t err_size);
+
+#endif /* NCFG_STATION_WIRE_H */

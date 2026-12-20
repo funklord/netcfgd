@@ -1,0 +1,235 @@
+/*
+ * station_wire_test.c -- the messages netcfgd's own station joins a WPA2 network by,
+ * as bytes; and that `station.h` fails in words where there is no radio. What a kernel
+ * and an access point make of them is `tests/hull/station`.
+ */
+#include "ncfg/station_wire.h"
+
+#include "ncfg/base.h"
+#include "ncfg/station.h"
+#include "ncfg/wire.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include <linux/netlink.h>
+#include <linux/nl80211.h>
+
+static int failures;
+
+static int check(int condition, const char *what)
+{
+	printf("%-72s %s\n", what, condition ? "ok" : "FAILED");
+	if (!condition) {
+		failures++;
+	}
+	return condition;
+}
+
+static char               err[NCFG_ERROR_MAX];
+static ncfg_genl_family_t family;
+
+/* MESSAGE taken apart: whether it is CMD, its attributes in ATTRS. Frees nothing of BODY. */
+static int is(ncfg_buf_t *message, int built, uint8_t cmd, ncfg_buf_t *body, ncfg_wire_attrs_t *attrs)
+{
+	uint16_t kind = 0;
+	uint16_t flags = 0;
+
+	ncfg_buf_init(body, 0);
+	return built && ncfg_wire_request_parts(message, "nl80211", &kind, &flags, body, err, sizeof(err)) &&
+	    (flags & NLM_F_ACK) && (uint8_t)body->data[0] == cmd &&
+	    ncfg_genl_payload_attrs(body->data, body->length, attrs, err, sizeof(err));
+}
+
+static int has(const ncfg_wire_attrs_t *attrs, uint16_t kind, const void *value, size_t length)
+{
+	ncfg_wire_attr_t attr;
+
+	return ncfg_wire_attrs_find(attrs, kind, &attr, err, sizeof(err)) == NCFG_WIRE_OK &&
+	    attr.length == length && (length == 0u || memcmp(attr.value, value, length) == 0);
+}
+
+static int has_number(const ncfg_wire_attrs_t *attrs, uint16_t kind, uint32_t value)
+{
+	return has(attrs, kind, &value, sizeof(value));
+}
+
+static int lacks(const ncfg_wire_attrs_t *attrs, uint16_t kind)
+{
+	ncfg_wire_attr_t attr;
+
+	return ncfg_wire_attrs_find(attrs, kind, &attr, err, sizeof(err)) == NCFG_WIRE_END;
+}
+
+static void requests(void)
+{
+	static const uint8_t key[16] = "a key of sixteen";
+	static const uint8_t rsc[6] = { 9, 0, 0, 0, 0, 0 };
+	ncfg_station_point_t point;
+	uint8_t              element[NCFG_WPA_ELEMENT_MAX];
+	const size_t         length = ncfg_wpa_element(element);
+	ncfg_buf_t           message;
+	ncfg_buf_t           body;
+	ncfg_wire_attrs_t    attrs;
+
+	memset(&point, 0, sizeof(point));
+	memset(point.bssid, 2, sizeof(point.bssid));
+	point.frequency = 2412;
+	memcpy(point.ssid, "Hall", 4);
+	point.ssid_length = 4;
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_connect_request(&message, &family, 7, &point, element, length, 3, err,
+	          sizeof(err)), NL80211_CMD_CONNECT, &body, &attrs) &&
+	        has_number(&attrs, NL80211_ATTR_IFINDEX, 7) && has(&attrs, NL80211_ATTR_SSID, "Hall", 4) &&
+	        has(&attrs, NL80211_ATTR_MAC, point.bssid, 6) &&
+	        has_number(&attrs, NL80211_ATTR_WIPHY_FREQ, 2412) && has(&attrs, NL80211_ATTR_IE, element, length),
+	    "joining is a CONNECT to that access point, asking with this element");
+	check(has_number(&attrs, NL80211_ATTR_CIPHER_SUITES_PAIRWISE, 0x000fac04) &&
+	        has_number(&attrs, NL80211_ATTR_CIPHER_SUITE_GROUP, 0x000fac04) &&
+	        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac02) && lacks(&attrs, NL80211_ATTR_PMK),
+	    "  by CCMP and a passphrase's key, which is not in it");
+	check(has(&attrs, NL80211_ATTR_CONTROL_PORT, "", 0) && has(&attrs, NL80211_ATTR_SOCKET_OWNER, "", 0),
+	    "  its port shut until it is opened, and gone with its socket");
+	ncfg_buf_free(&message);
+	ncfg_buf_free(&body);
+
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_key_request(&message, &family, 7, point.bssid, key, 0, NULL, 4, err,
+	          sizeof(err)), NL80211_CMD_NEW_KEY, &body, &attrs) &&
+	        has(&attrs, NL80211_ATTR_KEY_DATA, key, 16) && has(&attrs, NL80211_ATTR_MAC, point.bssid, 6) &&
+	        has(&attrs, NL80211_ATTR_KEY_IDX, "\0", 1) && lacks(&attrs, NL80211_ATTR_KEY_SEQ),
+	    "a pairwise key is the access point's, and begins at nothing");
+	ncfg_buf_free(&message);
+	ncfg_buf_free(&body);
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_key_request(&message, &family, 7, NULL, key, 2, rsc, 5, err,
+	          sizeof(err)), NL80211_CMD_NEW_KEY, &body, &attrs) &&
+	        lacks(&attrs, NL80211_ATTR_MAC) && has(&attrs, NL80211_ATTR_KEY_IDX, "\2", 1) &&
+	        has(&attrs, NL80211_ATTR_KEY_SEQ, rsc, 6),
+	    "a group key is nobody's, and goes on from where its numbers have got to");
+	ncfg_buf_free(&message);
+	ncfg_buf_free(&body);
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_open_request(&message, &family, 7, point.bssid, 6, err, sizeof(err)),
+	          NL80211_CMD_SET_STATION, &body, &attrs) &&
+	        has(&attrs, NL80211_ATTR_STA_FLAGS2, "\2\0\0\0\2\0\0\0", 8),
+	    "opening the port says the access point is authorized, and nothing else");
+	ncfg_buf_free(&message);
+	ncfg_buf_free(&body);
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_look_request(&message, &family, 7, point.ssid, 4, 7, err, sizeof(err)),
+	          NL80211_CMD_TRIGGER_SCAN, &body, &attrs) && !lacks(&attrs, NL80211_ATTR_SCAN_SSIDS),
+	    "a look asks for the network by name");
+	ncfg_buf_free(&message);
+	ncfg_buf_free(&body);
+}
+
+/* A scan's reply, one access point with ELEMENTS, its BSSID left out for NAMED 0. */
+static void heard(ncfg_buf_t *out, int named, const uint8_t *elements, size_t length)
+{
+	ncfg_genl_header_t header = { NL80211_CMD_NEW_SCAN_RESULTS, 1 };
+	ncfg_buf_t         bss;
+
+	ncfg_buf_init(out, 0);
+	ncfg_buf_init(&bss, 0);
+	ncfg_genl_header_encode(&header, out);
+	if (named) {
+		ncfg_wire_attr_put(&bss, NL80211_BSS_BSSID, "\2\2\2\2\2\2", 6);
+	}
+	ncfg_wire_attr_put_u32(&bss, NL80211_BSS_FREQUENCY, 5180);
+	ncfg_wire_attr_put_u32(&bss, NL80211_BSS_SIGNAL_MBM, (uint32_t)-4200);
+	ncfg_wire_attr_put(&bss, NL80211_BSS_INFORMATION_ELEMENTS, elements, length);
+	ncfg_wire_attr_put_nested(out, NL80211_ATTR_BSS, &bss);
+	ncfg_buf_free(&bss);
+}
+
+static void replies(void)
+{
+	static const uint8_t elements[] = { 0, 4, 'H', 'a', 'l', 'l', 1, 1, 0x82, 0x30, 3, 1, 0, 7, 0x30, 1, 9 };
+	ncfg_station_point_t point;
+	ncfg_buf_t           payload;
+
+	heard(&payload, 1, elements, sizeof(elements));
+	check(ncfg_station_point_parse(payload.data, payload.length, &point, err, sizeof(err)) &&
+	        point.frequency == 5180u && point.signal == -4200 && point.ssid_length == 4u &&
+	        memcmp(point.ssid, "Hall", 4) == 0 && point.bssid[5] == 2,
+	    "an access point heard says its name, its channel and how loud it is");
+	check(point.security_length == 5u && memcmp(point.security, elements + 9, 5) == 0,
+	    "  and its security, whole and the first of two");
+	ncfg_buf_free(&payload);
+	heard(&payload, 1, elements, sizeof(elements) - 1u);
+	check(!ncfg_station_point_parse(payload.data, payload.length, &point, err, sizeof(err)),
+	    "one whose element runs past the end is refused");
+	ncfg_buf_free(&payload);
+	heard(&payload, 0, elements, sizeof(elements));
+	check(!ncfg_station_point_parse(payload.data, payload.length, &point, err, sizeof(err)),
+	    "and so is one that does not say who it is");
+	ncfg_buf_free(&payload);
+}
+
+/* News CMD about interface INDEX, with STATUS or REASON where not -1. */
+static ncfg_station_news_t news(uint8_t cmd, uint32_t index, int status, int reason, int timed_out,
+    ncfg_station_event_t *event)
+{
+	ncfg_genl_header_t header = { 0, 1 };
+	ncfg_buf_t         out;
+	uint16_t           code;
+
+	header.cmd = cmd;
+	ncfg_buf_init(&out, 0);
+	ncfg_genl_header_encode(&header, &out);
+	ncfg_wire_attr_put_u32(&out, NL80211_ATTR_IFINDEX, index);
+	ncfg_wire_attr_put(&out, NL80211_ATTR_MAC, "\2\2\2\2\2\2", 6);
+	if (status >= 0) {
+		code = (uint16_t)status;
+		ncfg_wire_attr_put(&out, NL80211_ATTR_STATUS_CODE, &code, sizeof(code));
+	}
+	if (reason >= 0) {
+		code = (uint16_t)reason;
+		ncfg_wire_attr_put(&out, NL80211_ATTR_REASON_CODE, &code, sizeof(code));
+	}
+	if (timed_out) {
+		ncfg_wire_attr_put(&out, NL80211_ATTR_TIMED_OUT, "", 0);
+	}
+	(void)ncfg_station_event_parse(out.data, out.length, 7, event, err, sizeof(err));
+	ncfg_buf_free(&out);
+	return event->news;
+}
+
+int main(void)
+{
+	static const ncfg_wpa_crypto_t none;
+	ncfg_station_t                 station;
+	ncfg_station_event_t           event;
+
+	family.id = 38;
+	requests();
+	replies();
+	check(news(NL80211_CMD_CONNECT, 7, 0, -1, 0, &event) == NCFG_STATION_JOINED && event.bssid[0] == 2,
+	    "a CONNECT with status 0 is joined, and to whom");
+	check(news(NL80211_CMD_CONNECT, 7, 17, -1, 0, &event) == NCFG_STATION_REFUSED && event.code == 17,
+	    "with another it is refused, and why");
+	check(news(NL80211_CMD_CONNECT, 7, 0, -1, 1, &event) == NCFG_STATION_REFUSED,
+	    "and one that timed out is not joined, whatever its status");
+	check(news(NL80211_CMD_CONNECT, 7, -1, -1, 0, &event) == NCFG_STATION_REFUSED,
+	    "nor one that gives no status");
+	check(news(NL80211_CMD_DISCONNECT, 7, -1, 15, 0, &event) == NCFG_STATION_LEFT && event.code == 15,
+	    "a DISCONNECT is left, and for what reason");
+	check(news(NL80211_CMD_DISCONNECT, 8, -1, 15, 0, &event) == NCFG_STATION_OTHER &&
+	        news(NL80211_CMD_NEW_STATION, 7, -1, -1, 0, &event) == NCFG_STATION_OTHER,
+	    "another radio's, and news of something else, are none of this one's");
+
+	memset(&station, 0, sizeof(station));
+	station.interface = "no-such-radio";
+	err[0] = '\0';
+	check(ncfg_station_hold(&station, &none, -1, NULL, NULL, err, sizeof(err)) == NCFG_STATION_BROKEN &&
+	        strstr(err, "no-such-radio") != NULL,
+	    "a station on a radio that is not there says so");
+
+	if (failures) {
+		printf("station_wire_test: %d check(s) FAILED\n", failures);
+		return 1;
+	}
+	printf("station_wire_test: all checks passed\n");
+	return 0;
+}
