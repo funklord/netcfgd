@@ -34,11 +34,11 @@
 #include <QThread>
 
 #include <cstdlib>
+#endif
 
 extern "C" {
 #include "ncfg_fuzznet.h"
 }
-#endif
 
 /* What `ncfg status --at` takes up on a node at once, and how often the tab
  * asks while it is in front. */
@@ -227,6 +227,15 @@ void ncfg_fleet_view::refresh()
 
 		if (row.state.isEmpty()) {
 			row.state = QStringLiteral("asking...");
+		}
+		/* What the estate calls it, which is known here: a machine that is off
+		 * is shown by its name too, and not by a key nobody recognises. */
+		char socket[1100];
+		char name[64];
+		if (row.host.isEmpty() && ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+		    ncfg_fuzznet_host_name(socket, key.toLatin1().constData(), name, sizeof(name))) {
+			row.host = QString::fromLatin1(name);
+			emit named(key, row.host);
 		}
 	}
 	draw();

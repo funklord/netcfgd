@@ -21,6 +21,7 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -33,6 +34,12 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <thread>
+
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -312,6 +319,45 @@ int main(int argc, char **argv)
 		leaving->refresh();
 		delete leaving;
 		check(!heard, "a view closed in the middle of a round goes quietly");
+	}
+
+	/* A machine that does not say its name, being off or closed, is shown by the one
+	 * the estate has for it, which this user's host knows: a stand-in answers that. */
+	{
+		const QString folder = bin.path() + QStringLiteral("/fuzznet");
+		sockaddr_un   address = {};
+		const int     listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+
+		address.sun_family = AF_UNIX;
+		snprintf(address.sun_path, sizeof(address.sun_path), "%s/fuzznetd.sock", qPrintable(folder));
+		check(QDir().mkpath(folder) && listener >= 0 &&
+		          ::bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0 &&
+		          ::listen(listener, 4) == 0, "a stand-in for this user's host listens");
+		std::thread host([listener]() {
+			for (int fd; (fd = ::accept(listener, nullptr, nullptr)) >= 0; ::close(fd)) {
+				char          line[256];
+				const ssize_t got = ::read(fd, line, sizeof(line));
+				const bool    asked = got > 21 && strncmp(line, "get setting host=bbbb", 21) == 0;
+				const char   *says = asked ? "ok host nas-07\n" : "ok absent\n";
+
+				(void)!::write(fd, says, strlen(says));
+			}
+		});
+		const QString   off(64, QLatin1Char('b'));
+		ncfg_fleet_view dark([&off]() { return QStringList { off }; });
+		QString         named;
+
+		QObject::connect(&dark, &ncfg_fleet_view::named, &dark,
+		                 [&named](const QString &, const QString &name) { named = name; });
+		check(round_of(&dark), "a round of a node that tells nothing ends");
+		auto *shown = dark.findChild<QTableWidget *>();
+		check(named == QStringLiteral("nas-07") && cell(shown, 0, 0) == named &&
+		          cell(shown, 0, 1).startsWith(QStringLiteral("refused")),
+		      "  and it is shown by the estate's name for it", cell(shown, 0, 0));
+		::shutdown(listener, SHUT_RDWR);
+		host.join();
+		::close(listener);
+		::unlink(address.sun_path);
 	}
 
 	/* The tab is the fleet's: none for somebody with one machine. */

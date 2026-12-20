@@ -401,6 +401,15 @@ int ncfg_fuzznet_do_many(const char *socket, const char *target, const char *req
 int ncfg_fuzznet_members(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT], size_t cap,
     size_t *count, char *err, size_t err_size);
 
+/*
+ * What the estate says the host of `key` is called: its own `host/name`
+ * setting, as the fuzznetd at `socket` holds it, which answers for a host that
+ * is off as well and asks nobody over the network. 1 with the name in `out`;
+ * 0 where it has none, or one that is no name -- letters, digits, `.`, `_` and
+ * `-` -- or where that daemon does not let this user read settings.
+ */
+int ncfg_fuzznet_host_name(const char *socket, const char *key, char *out, size_t out_size);
+
 /* The same of a root netcfgd's estate, for a client of that machine, through its
  * `hosts` procedure in `run_dir` (0314). */
 /*

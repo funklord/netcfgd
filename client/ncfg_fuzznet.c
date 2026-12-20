@@ -1465,6 +1465,35 @@ int ncfg_fuzznet_members(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT]
 	return members_of(socket, 0, keys, cap, count, err, err_size);
 }
 
+int ncfg_fuzznet_host_name(const char *socket, const char *key, char *out, size_t out_size)
+{
+	char        line[128];
+	char        reply[512];
+	char        why[256];
+	const char *at;
+	size_t      length;
+	int         silent = 0;
+
+	if (!socket || !key || !out || strlen(key) != NCFG_FUZZNET_KEY_TEXT - 1u) {
+		return 0;
+	}
+	(void)snprintf(line, sizeof(line), "get setting host=%s host/name", key);
+	/* `ok SCOPE VALUE`, SCOPE the level that set it, or `ok absent`. */
+	if (!ncfg_fuzznet_ask(socket, line, reply, sizeof(reply), 2000, &silent, why, sizeof(why)) ||
+	    strncmp(reply, "ok ", 3u) != 0 || !(at = strchr(reply + 3, ' '))) {
+		return 0;
+	}
+	at++;
+	length = strcspn(at, "\r\n");
+	if (length == 0u || length >= out_size || length > 63u ||
+	    strspn(at, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != length) {
+		return 0;
+	}
+	memcpy(out, at, length);
+	out[length] = '\0';
+	return 1;
+}
+
 int ncfg_fuzznet_visits(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT], size_t cap,
     size_t *count, char *err, size_t err_size)
 {

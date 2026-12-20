@@ -7082,6 +7082,24 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1079 A host is found by the name the estate has for it {#at-by-estate-name}
+
+Status:  settled 2026-12-20
+Decides: at-by-estate-name
+
+diskcfgd's finding: `ncfg status --at dl180g6-01` took 0.1 s or 6.3 to 6.6, the host having
+answered within 2 ms each time. A name was looked for by asking every key of the estate over
+the network, in turn, what it calls itself; the laptop's user host sorts first and was off.
+**Now the name is looked for in each host's `host/name` setting**, which netcfgd has written
+since 0.88-001 and this user's fuzznetd holds already: 36 calls with the laptop off, none over
+0.26 s. Every host is asked as before only where no setting has the name: one whose setting
+somebody else chose, one too old to have written it, a machine only visited, and where the
+way goes through root's node, which lets no follower read settings. Two hosts of one name are
+refused by either. The fleet tab and the machine box show a machine that is off by that name
+too, where they showed its key.
+
+Tests: `fuzznet_line_test`, `gui/tests/fleet_tab`.
+
 ## 10.1078 netcfgd joins an open network itself {#own-station-open}
 
 Status:  settled 2026-12-18

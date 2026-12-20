@@ -373,6 +373,50 @@ int main(void)
 		    "  and a peer that is not a key is refused");
 		(void)waitpid(child, &status, 0);
 	}
+	/* What the estate calls a host, read here and asked of nobody. */
+	{
+		static const char        key[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+		static const char *const replies[] = { "ok host nas-01.home\n", "ok absent\n",
+			"denied a follower serves its own user alone\n", "ok host two words\n" };
+		char                     name[64] = "";
+
+		listener = socket(AF_UNIX, SOCK_STREAM, 0);
+		(void)unlink(path);
+		if (listener < 0 || bind(listener, (struct sockaddr *)&address, sizeof(address)) != 0 ||
+		    listen(listener, 4) != 0) {
+			perror("listen");
+			return 1;
+		}
+		child = fork();
+		if (child == 0) {
+			size_t turn;
+
+			alarm(10);
+			for (turn = 0; turn < sizeof(replies) / sizeof(replies[0]); turn++) {
+				char line[128];
+				int  fd = accept(listener, NULL, NULL);
+
+				if (fd < 0) {
+					_exit(1);
+				}
+				read_line_of(fd, line, sizeof(line));
+				(void)send(fd, strncmp(line, "get setting host=aaaa", 21) == 0 ? replies[turn]
+				    : "error not what was expected\n", strlen(replies[turn]), MSG_NOSIGNAL);
+				close(fd);
+			}
+			_exit(0);
+		}
+		close(listener);
+		check(ncfg_fuzznet_host_name(path, key, name, sizeof(name)) &&
+		        strcmp(name, "nas-01.home") == 0,
+		    "a host's name is the one the estate says");
+		check(!ncfg_fuzznet_host_name(path, key, name, sizeof(name)), "  one with none has none");
+		check(!ncfg_fuzznet_host_name(path, key, name, sizeof(name)),
+		    "  nor where settings may not be read");
+		check(!ncfg_fuzznet_host_name(path, key, name, sizeof(name)),
+		    "  and what is no name is not one");
+		(void)waitpid(child, &status, 0);
+	}
 	/* A daemon busy with a peer says to ask again, usually one just started (0314):
 	 * asked again, past the wait, and the caller sees only the answer. */
 	{

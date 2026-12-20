@@ -3458,8 +3458,25 @@ static int at_refused(const char *command, const ncfg_cli_options_t *options,
 	return 0;
 }
 
-/* Whether the host of KEY answers, and calls itself TEXT, with its domain or
- * without. */
+/* Whether NAME is what TEXT asks for, NAME's domain given or left out. */
+static int name_is(const char *name, const char *text)
+{
+	const size_t first = strcspn(name, ".");
+
+	return strcasecmp(name, text) == 0 ||
+	    (strlen(text) == first && strncasecmp(name, text, first) == 0);
+}
+
+/* Whether the estate says the host of KEY is called TEXT. Asks nobody over the
+ * network, so a host that is off costs nothing. */
+static int host_is_named(const char *socket, const char *key, const char *text)
+{
+	char name[64];
+
+	return ncfg_fuzznet_host_name(socket, key, name, sizeof(name)) && name_is(name, text);
+}
+
+/* Whether the host of KEY answers, and calls itself TEXT. */
 static int host_is_called(const char *socket, const char *key, const char *text)
 {
 	char             why[NCFG_ERROR_MAX];
@@ -3477,12 +3494,7 @@ static int host_is_called(const char *socket, const char *key, const char *text)
 		observed = ncfg_observed_from_status(doc, ncfg_json_root(doc), why, sizeof(why));
 		ncfg_json_free(doc);
 	}
-	if (observed && observed->hostname) {
-		const size_t name = strcspn(observed->hostname, ".");
-
-		is = strcasecmp(observed->hostname, text) == 0 ||
-		    (strlen(text) == name && strncasecmp(observed->hostname, text, name) == 0);
-	}
+	is = observed && observed->hostname && name_is(observed->hostname, text);
 	ncfg_observed_free(observed);
 	return is;
 }
@@ -3491,9 +3503,11 @@ static int host_is_called(const char *socket, const char *key, const char *text)
  * Whose key `--at TEXT` means: a key whole, the start of one, or the name a
  * host calls itself -- `--at nas`, where the key is 64 digits nobody types.
  *
- * A name is asked of every host, since none of them told this one theirs, and
- * since two of one name are refused rather than chosen between: what follows
- * may change a machine. A key or its start asks nobody.
+ * A name is looked for in what the estate says each host is called, which is
+ * here already, and only where no host is called so there is every one asked
+ * over the network: one that is off kept `--at` waiting 6 seconds for a machine
+ * that was up (2026-12-20). Two of one name are refused rather than chosen
+ * between, as what follows may change a machine. A key or its start asks nobody.
  */
 static int resolve_at(const char *run_dir, const char *text, char *out, size_t out_size,
     char *err, size_t err_size)
@@ -3505,7 +3519,8 @@ static int resolve_at(const char *run_dir, const char *text, char *out, size_t o
 	const size_t length = strlen(text);
 	const int    hex = length >= 4u && strspn(text, "0123456789abcdef") == length;
 	size_t       count = 0;
-	int          by_name;
+	int          by;
+	enum { BY_KEY, BY_ESTATE, BY_ASKING, BY_END };
 
 	if (ncfg_fuzznet_target_is_many(text) || (hex && length >= 64u)) {
 		(void)snprintf(out, out_size, "%s", text);
@@ -3558,12 +3573,15 @@ static int resolve_at(const char *run_dir, const char *text, char *out, size_t o
 			count += visited;
 		}
 	}
-	for (by_name = !hex; !found && by_name < 2; by_name++) {
+	for (by = hex ? BY_KEY : BY_ESTATE; !found && by < BY_END; by++) {
 		size_t at;
 
 		for (at = 0; at < count; at++) {
-			if (by_name ? !host_is_called(socket, keys[at], text)
-			            : strncmp(keys[at], text, length) != 0) {
+			const int is = by == BY_KEY ? strncmp(keys[at], text, length) == 0
+			    : by == BY_ESTATE       ? host_is_named(socket, keys[at], text)
+			                            : host_is_called(socket, keys[at], text);
+
+			if (!is) {
 				continue;
 			}
 			if (found) {
