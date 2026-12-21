@@ -7074,6 +7074,29 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1087 A first configuration from the window {#first-config-window}
+
+Status:  settled 2026-12-21
+Decides: first-config-window
+
+A fresh install reads no configuration. The window said so on the configuration tab, and
+said nothing about what to do next: the way on was `sudo ncfg draft write` in a terminal,
+which is no way for the person the window is for. Walking the aims against the milestones
+found it. M8 is the desktop, and of the CLI's commands `draft` was the one a newcomer needs
+first and the window lacked.
+
+Where no configuration is read, the tab now offers *First configuration...*, but only on a
+connection to this machine, since `ncfg draft` reads the machine it runs on.
+`ncfg_draft_dialog` shows what `ncfg draft` would write, each interface as it is now.
+*Keep it* runs `ncfg draft write` as root, through pkexec, kdesu or `sudo -A` as the access
+tab does. A machine `ncfg draft` refuses -- one on a wifi network whose passphrase cannot be
+read off it -- is told why in ncfg's words, with nothing to keep. Hidden on a phone, which
+has no `ncfg`.
+
+**Tests:** `gui/tests/first_config` (6 checks, stand-in `ncfg` and pkexec): the draft is
+shown and nothing is kept before it is asked for; keeping runs `draft write` and says what
+it wrote; it is not offered twice; a refusal; and no `ncfg` to run.
+
 ## 10.1086 The estate's file, carried by fuzznet and taken where it compiles {#estate-file}
 
 Status:  settled 2026-12-21

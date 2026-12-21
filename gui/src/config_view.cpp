@@ -3,6 +3,7 @@
  */
 #include "config_view.h"
 
+#include "draft_dialog.h"
 #include "in_window.h"
 #include "ncfg_connection.h"
 #include "table_view.h"
@@ -36,6 +37,15 @@ ncfg_config_view::ncfg_config_view(ncfg_connection *connection, QWidget *parent)
 		               "connection does not have"));
 	}
 	table->add_control(remove_button);
+	/* **A first configuration, where there is none** (10.1087): shown on a fresh
+	 * install of this machine's own, which is where `ncfg draft` reads from. */
+	draft_button = new QPushButton(tr("First configuration..."), this);
+	draft_button->setObjectName(QStringLiteral("config_draft"));
+	draft_button->setToolTip(tr("Write down how this machine is connected now, as its first "
+	                            "configuration. Nothing on the machine changes."));
+	draft_button->hide();
+	table->add_control(draft_button);
+	connect(draft_button, &QPushButton::clicked, this, &ncfg_config_view::ask_draft);
 
 	contents = new QPlainTextEdit(this);
 	contents->setObjectName(QStringLiteral("config_contents"));
@@ -88,6 +98,9 @@ void ncfg_config_view::refresh()
 	table->show_rows(rows);
 	show_selected();
 
+#ifndef Q_OS_ANDROID
+	draft_button->setVisible(rows.isEmpty() && connection->node().isEmpty());
+#endif
 	if (rows.isEmpty()) {
 		table->set_note(QStringLiteral(
 		    "netcfgd is reading no configuration at all: no netcfgd.conf and nothing in "
@@ -103,6 +116,20 @@ void ncfg_config_view::refresh()
 	        .arg(removable)
 	        .arg(rows.size()));
 	emit reported(QStringLiteral("%1 config file(s)").arg(rows.size()));
+}
+
+void ncfg_config_view::ask_draft()
+{
+	auto *dialog = new ncfg_draft_dialog(this);
+
+	dialog->setAttribute(Qt::WA_DeleteOnClose);
+	connect(dialog, &ncfg_draft_dialog::kept, this, [this](bool written) {
+		if (written) {
+			emit changed();
+			refresh();
+		}
+	});
+	ncfg_open(dialog);
 }
 
 void ncfg_config_view::show_selected()

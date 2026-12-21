@@ -52,11 +52,14 @@ private slots:
 	void remove_selected();
 	/* Show the selected file's text in the pane below the table. */
 	void show_selected();
+	/* A first configuration from how this machine runs (10.1087). */
+	void ask_draft();
 
 private:
 	ncfg_connection       *connection;
 	ncfg_table_view       *table;
 	QPushButton           *remove_button;
+	QPushButton           *draft_button;
 	QPlainTextEdit        *contents;
 	QList<ncfg_config_row> shown;
 };

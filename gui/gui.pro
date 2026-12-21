@@ -186,6 +186,7 @@ SOURCES += \
 	src/item_copy.cpp \
 	src/word_checks.cpp \
 	src/together_dialog.cpp \
+	src/draft_dialog.cpp \
 	src/choice_edit.cpp \
 	src/compact.cpp \
 	src/in_window.cpp \
@@ -250,6 +251,7 @@ HEADERS += \
 	src/item_copy.h \
 	src/word_checks.h \
 	src/together_dialog.h \
+	src/draft_dialog.h \
 	src/choice_edit.h \
 	src/compact.h \
 	src/in_window.h \
