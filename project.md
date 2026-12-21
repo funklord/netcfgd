@@ -7261,8 +7261,14 @@ opens Android's installer. The code is snurra's under this app's name.
 - **Both keys are in `~/.android-keys` since 2026-12-21**, and the publishing key has no
   passphrase: the holder wants no step of theirs in a release, which "defeats the purpose of the
   auto-update feature". It guards against the server and the network, which do not have it.
-  `gui/update/publish.pub` is its public half. An app installed until then has the debug key and is
-  uninstalled once, which erases its data.
+  `gui/update/publish.pub` is its public half.
+- **An app with the debug key is updated and never uninstalled** (holder, 2026-12-21): each update
+  carries the debug key's signed word that the release key follows it
+  (`~/.claude/tool/android-carry-key`, Android 9 and up), and one without is deleted by the app, as
+  Android gives it the oldest certificate to compare.
+- **Where the server gives no offer it is asked again after 15 minutes**, not six hours: Android 16
+  cuts the network of an app that has left the screen, so one opened for less than a minute failed
+  its first look (beerssh, on API 36).
 - **A release goes out with `~/.claude/tool/android-publish`**, after `make -C gui android-update`,
   and only once an updating build has started on an emulator: nobody looks between that and the
   phone.

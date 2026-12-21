@@ -80,7 +80,7 @@ public final class netcfgd_update extends ContentProvider {
 	private static final int NOTICE = 7105;
 	private static final String APK = "netcfgd.apk";
 	private static final String APK_TYPE = "application/vnd.android.package-archive";
-	private static final long FIRST_MS = 60L * 1000, EVERY_MS = 6L * 60 * 60 * 1000, NAP_MS = 60L * 1000;
+	private static final long FIRST_MS = 60L * 1000, EVERY_MS = 6L * 60 * 60 * 1000, AGAIN_MS = 15L * 60 * 1000, NAP_MS = 60L * 1000;
 	private static final long MOST_BYTES = 512L * 1024 * 1024;
 	private static final int MOST_OFFER = 4096;
 
@@ -115,7 +115,10 @@ public final class netcfgd_update extends ContentProvider {
 	}
 
 	/* Six hours by the clock that counts sleep: Thread.sleep stands still
-	 * while the phone sleeps, and six came round in eleven (beerssh). */
+	 * while the phone sleeps, and six came round in eleven (beerssh). Fifteen
+	 * minutes where the server gave no offer: Android 16 cuts the network of an
+	 * app that has left the screen, so one opened for less than a minute failed
+	 * its first look. A download that fails is tens of megabytes, and waits. */
 	private void run(Context context, String url, String key) {
 		long due = SystemClock.elapsedRealtime() + FIRST_MS;
 		for (;;) {
@@ -126,16 +129,24 @@ public final class netcfgd_update extends ContentProvider {
 			}
 			due = SystemClock.elapsedRealtime() + EVERY_MS;
 			try {
-				check(context, url, key);
+				if (!check(context, url, key)) due = SystemClock.elapsedRealtime() + AGAIN_MS;
 			} catch (IOException | GeneralSecurityException | PackageManager.NameNotFoundException | RuntimeException why) {
 				Log.i(TAG, "no update from " + url + ": " + why + "; looked for again in six hours");
 			}
 		}
 	}
 
+	/* False where the server gave no offer, to be asked again sooner. */
 	@SuppressWarnings("deprecation")   /* signingInfo is empty for a file on Android 9 to 12 */
-	private void check(Context context, String url, String key) throws IOException, GeneralSecurityException, PackageManager.NameNotFoundException {
-		final offer offered = offer.read(fetch(new URL(url + "latest.txt")), key, context.getPackageName());
+	private boolean check(Context context, String url, String key) throws IOException, GeneralSecurityException, PackageManager.NameNotFoundException {
+		final byte[] said;
+		try {
+			said = fetch(new URL(url + "latest.txt"));
+		} catch (IOException why) {
+			Log.i(TAG, "no answer from " + url + ": " + why + "; asked again in 15 minutes");
+			return false;
+		}
+		final offer offered = offer.read(said, key, context.getPackageName());
 		final PackageInfo own = context.getPackageManager().getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNATURES);
 		final File apk = new File(folder(context), APK), part = new File(folder(context), APK + ".part");
 		part.delete();
@@ -144,14 +155,14 @@ public final class netcfgd_update extends ContentProvider {
 			apk.delete();
 			ready = null;
 			context.getSystemService(NotificationManager.class).cancel(NOTICE);
-			return;
+			return true;
 		}
 		if (apk.length() != offered.size || !digest(apk).equals(offered.sha256)) {
 			apk.delete();
 			final ConnectivityManager network = context.getSystemService(ConnectivityManager.class);
 			if (network != null && network.isActiveNetworkMetered()) {
 				Log.i(TAG, "version " + offered.version + " waits for a network that is not metered");
-				return;
+				return true;
 			}
 			if (!folder(context).isDirectory() && !folder(context).mkdirs()) throw new IOException("cannot make " + folder(context));
 			try {
@@ -166,13 +177,14 @@ public final class netcfgd_update extends ContentProvider {
 		if (wrong != null) {
 			apk.delete();
 			Log.w(TAG, offered.apk + " is not offered, and deleted: " + wrong);
-			return;
+			return true;
 		}
 		Log.i(TAG, "version " + offered.version + " is here and checked");
 		ready = offered.version;
 		final Activity now = shown;
 		if (now != null) now.runOnUiThread(() -> tell(now));
 		else tell(context);
+		return true;
 	}
 
 	/* Why an APK is not this app's update, or null. */

@@ -286,6 +286,9 @@ ANDROID_UPDATE_OUT ?= build-android-update
 ANDROID_UPDATE_ADDRESS ?= http://vibes.se/netcfgd/update/
 ANDROID_PUBLISH_KEY ?= $(ANDROID_KEYS)/netcfgd-publish.pem
 ANDROID_PUBLISH_PUBLIC ?= update/publish.pub
+# Has the APK say that the release key follows the debug one, so that it goes over a
+# copy signed with that and keeps its data. Every update needs it, or the app deletes it.
+ANDROID_CARRY_KEY ?= $(HOME)/.claude/tool/android-carry-key
 ANDROID_PACKAGE_SOURCE = $(ANDROID_BUILD_DIR)/package-source
 
 .PHONY: android android-build android-node android-update android-update-source \
@@ -403,6 +406,7 @@ android android-build: android-fresh $(if $(ANDROID_UPDATE_URL),android-update-s
 # phone, then: ~/.claude/tool/android-publish netcfgd build-android-update update/publish.pub
 android-update:
 	$(MAKE) --no-print-directory android ANDROID_UPDATE_URL=$(ANDROID_UPDATE_ADDRESS)
+	$(ANDROID_CARRY_KEY) netcfgd build-android-$(ANDROID_ABI)-update/$(ANDROID_PROGRAM)-$(VERSION)-$(ANDROID_ABI).apk
 	$(MAKE) --no-print-directory android-update-sign
 
 android-update-sign:
