@@ -1,3 +1,15 @@
+netcfgd (0.95) unstable; urgency=medium
+
+  * A radio whose `wifi` block says `backend = "netcfgd"` holds a network
+    with a WPA2 passphrase, by netcfgd's own station, with no
+    wpa_supplicant. `ncfg status` says what it is doing, and a passphrase
+    that is not the network's is said to be the likely cause.
+  * The cryptography for it is Mbed TLS's, carried along.
+  * fuzznet 08e0ed52: a change made on many hosts at one moment is made at
+    that moment by each, to a few milliseconds.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 23:05:25 +0100
+
 netcfgd (0.94-004) unstable; urgency=medium
 
   * The phone app: the fleet tab says what is wrong on each machine, where it
