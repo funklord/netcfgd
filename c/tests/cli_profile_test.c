@@ -1245,7 +1245,8 @@ static void an_unknown_subcommand_is_named(void)
 	positional[0] = "wobble";
 	check(!run_config(positional, 1u, err, sizeof(err)),
 	    "and so is an unknown config subcommand");
-	check(strstr(err, "`put` or `rm`") != NULL, "naming the two there are");
+	check(strstr(err, "`put`") != NULL && strstr(err, "`compare`") != NULL,
+	    "naming those there are");
 }
 
 int main(void)
