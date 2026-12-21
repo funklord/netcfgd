@@ -1,3 +1,11 @@
+netcfgd (0.94-003) unstable; urgency=medium
+
+  * `ncfg alarms`, `ncfg hosts` and `ncfg holds` failed every other time
+    while a machine of the estate was switched off: they wait for the answer.
+  * The tray tells of every alarm, where it read the first few alone.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 21:00:36 +0100
+
 netcfgd (0.94-002) unstable; urgency=medium
 
   * fuzznet 0d3aca2e: two hosts with two ways to each other, as a LAN and a
