@@ -17,8 +17,8 @@
  * WHAT HOLDS WHERE SOMETHING GOES WRONG
  *   **This host undoes the change by itself** unless it is told that it stands, as
  *   with any window (0343): whoever asks says so only when every host has it in force.
- *   A host that is late, having slept or been busy, does not apply: after the others
- *   it would be the one that differs. What is held is gone with the daemon, and by
+ *   A host too late, having slept or been busy, does not apply: after the others have
+ *   put it back it would be the one that differs. What is held is gone with the daemon, and by
  *   itself after ten minutes.
  */
 #ifndef NCFG_TOGETHER_H
@@ -28,8 +28,11 @@
 #include <stdint.h>
 
 #define NCFG_TOGETHER_ID_MAX 33u
-/* How late an instant may be met and still be met, in milliseconds. */
-#define NCFG_TOGETHER_LATE 2000
+/* How late an instant may be met and still be met, in milliseconds: half the time to be
+ * told in, and this at most. The node's loop carries netcfgd's tick, and a round of
+ * fuzznet's asking hosts that are gone holds it 3 s for each; at 2000 a host 5.8 s
+ * late refused what the others had made and could still have confirmed. */
+#define NCFG_TOGETHER_LATE 10000
 /* The longest wait there is, and how long files are held with no word, in seconds. */
 #define NCFG_TOGETHER_WAIT_MAX 3600
 #define NCFG_TOGETHER_HELD 600

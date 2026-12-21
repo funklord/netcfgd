@@ -124,8 +124,22 @@ ncfg together renumber            # asks each first, then all at once, 10 s on
 Each is asked first whether it could, and nothing happens unless all of them
 can. Then they make it within milliseconds of each other, and it is kept only
 once every one of them is heard to have it: otherwise each puts back what it had,
-by itself if nobody reaches it, within three minutes. A file named `NAME.absent`
+by itself if nobody reaches it, within a minute and a half. A file named `NAME.absent`
 takes `NAME` away.
+
+**A machine that is only to watch** the others, or one you trust with less, is held
+to that from any of them that may change the rest:
+
+```sh
+sudo ncfg hosts let monitor view  # it reads the others, and changes nothing there
+sudo ncfg hosts let               # who is held to what
+sudo ncfg hosts let monitor default   # and no longer
+```
+
+It is the machine that is held, whoever uses it, and every fuzznet program there, not
+netcfgd alone. The words are `none`, `view`, `laptop` and `admin`, and each machine's own
+`remote` block still says the most that any other may do on it. This machine cannot be
+held from itself, as it could not take that back.
 
 **Somebody from outside your estate**, who looks after this machine for you, is
 let in by a name and a password rather than joined:

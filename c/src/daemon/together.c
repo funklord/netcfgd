@@ -472,7 +472,7 @@ int ncfg_together_due(ncfg_daemon_state_t *state)
 	if (now->stage != NCFG_TOGETHER_ARMED || (late = ncfg_together_now() - now->due) < 0) {
 		return 0;
 	}
-	if (late > NCFG_TOGETHER_LATE) {
+	if (late > NCFG_TOGETHER_LATE || late > (int64_t)now->within * 500) {
 		(void)snprintf(err, sizeof(err), "this host came to it %lld ms late, having slept or been busy, "
 		    "so it was not applied: the others have moved on", (long long)late);
 	} else if (held_read(state, &held, err, sizeof(err))) {

@@ -35,8 +35,12 @@ its clock was not known to be right. **The asker measures instead**: how long ea
 answer, and from it a wait for each that ends at the same moment. It is wrong by no more than
 that answer took, 2 to 15 ms in the test, and an answer slower than 250 ms is measured again. No
 host's clock has to be right, none is refused for it, and what 0285 wanted of an instant given
-beforehand holds: once told, a host needs no further message. A host that comes to it more than
-two seconds late, having slept, does not apply it, for 0285's reason.
+beforehand holds: once told, a host needs no further message. A host that comes to it too late,
+having slept, does not apply it, for 0285's reason: it would be the one that differs. **Too late is
+half the time to be told in, and 10 seconds at most** (2026-12-21; two seconds until then), as the
+others hold the change that long and the asker can still hear from it. A round of fuzznet's that
+asks hosts no longer there holds netcfgd's own tick for up to 3 s each, and a host in
+`node_together.sh` came 5.8 s late and refused what it could have made.
 
 Three hosts in namespaces on a loaded machine changed address 90 ms apart, which is their own
 work after the same moment, not the moment.
@@ -47,8 +51,9 @@ work after the same moment, not the moment.
 moving at once, nobody can tell anybody where it went. **So each tells whoever asks where it will
 be, before it goes**: the address is in the files it holds. One that gets its address by DHCP
 cannot say, and is found if it is found. The asker's own node is pointed at each new address
-(fuzznet's `net/via/`) from the moment on, which it reads at its next round, so **the window is
-three minutes** and not one until fuzznet reads it at once.
+(fuzznet's `net/via/`) from the moment on. fuzznet reads it at once since 922cc9ee, so **the window
+is 90 seconds**, where it was three minutes while that waited for the next round: three hosts moved
+together stood 3 to 20 seconds after the instant in twelve runs.
 
 **The estate is told once the change stands, and not before.** Published beforehand, as it was at
 first, an undone change left every host looking for the others where they no longer were, for over

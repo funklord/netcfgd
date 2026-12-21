@@ -42,12 +42,16 @@
 #define HOSTS_MAX 64u
 /* Seconds from being asked to the instant, and from the instant to being undone. */
 #define IN_SECONDS 10
-/* Found again after it moved: by this user's node at its next round, a minute off at the
- * most, which a call that waits on a host can hold back. */
-#define WITHIN_SECONDS 180
+/* Until it is undone: a host may come to the instant NCFG_TOGETHER_LATE late, and is then
+ * to be found where it moved to. Three hosts moved at once stood 3 to 20 s after it in twelve
+ * runs (fuzznet 922cc9ee, which reads `net/via` at once and asks the new network); it was
+ * 180 while a moved host was found at the next round, a minute off. */
+#define WITHIN_SECONDS 90
 /* An answer later than this leaves too much unknown about when the host heard. */
 #define CLOSE_ENOUGH_MS 250
 #define ABSENT ".absent"
+/* How often a host that does not answer is told that the change is off. */
+#define CALL_OFF_TURNS 4u
 
 typedef struct {
 	char    name[256];
@@ -288,22 +292,45 @@ static void say(const change_t *change, const host_t *host, const char *what)
 	}
 }
 
-/* Before the instant: nothing was applied, and nothing will be. */
+/* Before the instant: nothing was applied, and nothing will be. **Asked again of a host
+ * that does not answer**: one that missed it held the change for ten minutes more, and
+ * refused every other one, with nobody told. */
 static void call_off(change_t *change)
 {
-	size_t at;
+	size_t   left = 0;
+	size_t   at;
+	unsigned turn;
 
+	for (turn = 0; turn < CALL_OFF_TURNS; turn++) {
+		left = 0;
+		for (at = 0; at < change->count; at++) {
+			host_t *host = &change->hosts[at];
+			char    why[NCFG_ERROR_MAX];
+
+			if (!host->holds) {
+				continue;
+			}
+			(void)snprintf(why, sizeof(why), "%s", host->why);
+			if (ask(change, host, "drop", NULL, NULL, NULL, 0) ||
+			    strstr(host->why, "no change of that name")) {
+				host->holds = 0;
+			} else {
+				left++;
+			}
+			(void)snprintf(host->why, sizeof(host->why), "%s", why);
+		}
+		if (left == 0u) {
+			return;
+		}
+		pause_ms(500);
+	}
 	for (at = 0; at < change->count; at++) {
 		if (change->hosts[at].holds) {
-			char why[NCFG_ERROR_MAX];
-
-			(void)snprintf(why, sizeof(why), "%s", change->hosts[at].why);
-			if (!ask(change, &change->hosts[at], "drop", NULL, NULL, NULL, 0) && change->hosts[at].waits) {
-				/* It goes ahead by itself, and by itself puts it back. */
-				(void)fprintf(stderr, "ncfg: %s could not be told that it is off: it will make the "
-				    "change and undo it again\n", change->hosts[at].name);
-			}
-			(void)snprintf(change->hosts[at].why, sizeof(change->hosts[at].why), "%s", why);
+			/* One that was told when goes ahead by itself, and by itself puts it back. */
+			(void)fprintf(stderr, change->hosts[at].waits
+			    ? "ncfg: %s could not be told that it is off: it will make the change and undo it again\n"
+			    : "ncfg: %s could not be told that it is off: it takes no other change like this one for "
+			      "ten minutes\n", change->hosts[at].name);
 		}
 	}
 }

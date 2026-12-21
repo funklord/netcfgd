@@ -175,6 +175,23 @@ int main(void)
 	        holds("etc/conf.d/lan.conf", LAN) && strstr(state.together.why, "late"),
 	    "a host that comes to it late does not make it", state.together.why);
 
+	/* Held up for longer than two seconds, and still inside what the others hold. */
+	check(ncfg_together_hold(&state, "late", "lan", MOVED, err, sizeof(err)) &&
+	        ncfg_together_check(&state, "late", NULL, err, sizeof(err)) &&
+	        ncfg_together_arm(&state, "late", 0, 10, err, sizeof(err)),
+	    "one to be told in ten seconds", err);
+	state.together.due -= 6000;
+	check(!ncfg_together_due(&state) && holds("etc/conf.d/lan.conf", LAN),
+	    "  is not made six seconds late, past half of them", state.together.why);
+	check(ncfg_together_hold(&state, "held-up", "lan", MOVED, err, sizeof(err)) &&
+	        ncfg_together_check(&state, "held-up", NULL, err, sizeof(err)) &&
+	        ncfg_together_arm(&state, "held-up", 0, 60, err, sizeof(err)),
+	    "one to be told in a minute", err);
+	state.together.due -= 6000;
+	check(ncfg_together_due(&state) && holds("etc/conf.d/lan.conf", MOVED),
+	    "  is made six seconds late, as the others still hold it", state.together.why);
+	ncfg_together_went(&state, 0);
+
 	/* ---- forgotten */
 	check(ncfg_together_hold(&state, "five", "lan", MOVED, err, sizeof(err)), "a change held", err);
 	state.together.forgotten = 0;

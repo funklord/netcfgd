@@ -206,10 +206,17 @@ renumber move 1
 for i in 1 2 3; do
 	start $i "$R/h$i/moved" timeout 60 ip -ts -4 monitor address
 done
+asked=$(date +%s)
+(
+	wait_for 200 grep -q '^it stands' "$R/move.out" && echo $(( $(date +%s) - asked - 6 )) > "$R/stood"
+) &
+timer=$!
 LIMIT=260 ncfg together "$R/move" --in 6 > "$R/move.out" 2>&1
 code=$?
+wait $timer
 [ $code -eq 0 ] && grep -q '^it stands on every host' "$R/move.out" && all_at 1
 check $? "three hosts are renumbered together, and found again at their new addresses"
+echo "    it stood $(cat "$R/stood" 2>/dev/null || echo not) s after the instant"
 sed 's/^/    /' "$R/move.out"
 spread=$(for i in 1 2 3; do sed -n 's/^\[[^T]*T\([0-9:.]*\)\].*/\1/p' "$R/h$i/moved" | head -1; done | python3 -I -c '
 import sys
