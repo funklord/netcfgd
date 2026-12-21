@@ -35,6 +35,8 @@ typedef struct {
 	char   key[NCFG_FUZZNET_KEY_TEXT + 64];
 	char   why[NCFG_ERROR_MAX];
 	int    read;
+	/* A member of the estate with no netcfgd: a phone, a host of another program's. */
+	int    other;
 	/* The first twelve digits of the SHA-256 of the estate's file it took (0350), empty for
 	 * none. */
 	char   estate[13];
@@ -151,6 +153,8 @@ static void read_host(const char *socket, host_t *host)
 	ncfg_cli_ask_through(host->key[0] ? host->key : NULL);
 	if (!ncfg_cli_ask(socket, &request, &answer, host->why, sizeof(host->why))) {
 		ncfg_cli_ask_through(NULL);
+		/* fuzznet's word for a node that offers no `ask`: no netcfgd runs there. */
+		host->other = strstr(host->why, "no procedure ask") != NULL;
 		return;
 	}
 	ncfg_cli_ask_through(NULL);
@@ -305,6 +309,7 @@ int ncfg_cli_config_compare(const ncfg_cli_options_t *options, const char **name
 	size_t      keys_count = 0u;
 	size_t      read = 0u;
 	size_t      differing = 0u;
+	size_t      others = 0u;
 	size_t      at;
 	int         ok = 0;
 
@@ -372,6 +377,8 @@ int ncfg_cli_config_compare(const ncfg_cli_options_t *options, const char **name
 		read_host(socket, &hosts[at]);
 		if (hosts[at].read) {
 			read++;
+		} else if (hosts[at].other) {
+			others++;
 		} else {
 			ncfg_log_emitf("compare", NCFG_LOG_VERBOSE, "%s (%.16s) was not compared: %s",
 			    hosts[at].name, hosts[at].key, hosts[at].why);
@@ -423,18 +430,21 @@ int ncfg_cli_config_compare(const ncfg_cli_options_t *options, const char **name
 		}
 	}
 	for (at = 0; at < hosts_count; at++) {
-		if (!hosts[at].read) {
+		if (!hosts[at].read && !hosts[at].other) {
 			ncfg_out_writef("%s was not compared: %s\n", hosts[at].name, hosts[at].why);
 		}
+	}
+	if (others > 0u) {
+		ncfg_out_writef("%zu member(s) of the estate run no netcfgd, and are left out\n", others);
 	}
 	if (read < 2u) {
 		ncfg_error_set(err, err_size, "fewer than two hosts could be read, so nothing was compared");
 	} else if (differing > 0u) {
 		ncfg_error_set(err, err_size, "%zu of the estate's %zu settings differ between the %zu "
 		    "hosts read", differing, keys_count, read);
-	} else if (read < hosts_count) {
+	} else if (read + others < hosts_count) {
 		ncfg_error_set(err, err_size, "the %zu hosts read say the same in the estate's %zu "
-		    "settings; %zu could not be read", read, keys_count, hosts_count - read);
+		    "settings; %zu could not be read", read, keys_count, hosts_count - read - others);
 	} else {
 		ncfg_out_writef("the %zu hosts say the same in the estate's %zu settings\n", read,
 		    keys_count);

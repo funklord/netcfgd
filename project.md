@@ -7144,6 +7144,11 @@ read, 0 where all say the same.
   configuration that compiles holds no passphrase, only its reference.
 - **A key a block holds several of** is one value, its values sorted and joined, so
   the same items in another order are the same.
+- **A member that runs no netcfgd is left out**, counted once: a phone, a host of
+  another program's. fuzznet answers `no procedure ask there` for one. Found on the
+  holder's estate at 0.93's first run (12-21): two of its eight members are such, and
+  each counted as a host that could not be read, so `compare` could never say the
+  rest were alike. A host that is off is still named and still makes it exit 1.
 
 *Rejected:* walking each file and keeping the last value of a key -- right for a
 scalar a drop-in sets again, wrong for `override`, which replaces a block whole; and
