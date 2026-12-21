@@ -1,3 +1,14 @@
+netcfgd (0.93) unstable; urgency=medium
+
+  * `ncfg config compare [HOST...]` says where the settings every machine is
+    meant to share -- networks, zones, resolvers -- differ between them, and
+    which machine has which. The fleet tab has it as "Compare settings...".
+  * `ncfg config publish FILE` hands those settings to every machine at once;
+    each takes them where they fit with its own, and says why not where they
+    do not. The fleet tab has it as "Publish shared settings...".
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 01:45:57 +0100
+
 netcfgd (0.92) unstable; urgency=medium
 
   * fuzznet db0a157f, as diskcfgd 0.79 has. The first question a laptop asks
