@@ -53,7 +53,7 @@ be, before it goes**: the address is in the files it holds. One that gets its ad
 cannot say, and is found if it is found. The asker's own node is pointed at each new address
 (fuzznet's `net/via/`) from the moment on. fuzznet reads it at once since 922cc9ee, so **the window
 is 90 seconds**, where it was three minutes while that waited for the next round: three hosts moved
-together stood 3 to 20 seconds after the instant in twelve runs.
+together stood 3 to 20 seconds after the instant in twenty runs.
 
 **The estate is told once the change stands, and not before.** Published beforehand, as it was at
 first, an undone change left every host looking for the others where they no longer were, for over
@@ -82,8 +82,9 @@ undo comes too late for it.
 
 ## What it does not do
 
-- **Make before break**, which 0285 prefers wherever it can be had, is still two ordinary changes
-  a person makes. Nothing proposes it yet.
+- **Make before break**, which 0285 prefers wherever it can be had, is two ordinary changes a
+  person makes. Where every host moves to a new address the command says so before the instant, and
+  goes on: whoever asked for one moment may have a reason, and a file is not rewritten for them.
 - **The last message can be lost.** Every host has the change, all are told that it stands, and
   one is not heard to have been told: told again until its window closes, and then said. No
   protocol closes that; what it needs is a host cut off in the second after it answered.

@@ -122,7 +122,9 @@ ncfg together renumber            # asks each first, then all at once, 10 s on
 ```
 
 Each is asked first whether it could, and nothing happens unless all of them
-can. Then they make it within milliseconds of each other, and it is kept only
+can. A move to new addresses can often be made with nothing cut at all, and `ncfg` says
+so: put the old address and the new one in `config` on every machine, then take the old
+away. Otherwise they make it within milliseconds of each other, and it is kept only
 once every one of them is heard to have it: otherwise each puts back what it had,
 by itself if nobody reaches it, within a minute and a half. A file named `NAME.absent`
 takes `NAME` away.

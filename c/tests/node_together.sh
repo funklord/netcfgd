@@ -216,6 +216,8 @@ code=$?
 wait $timer
 [ $code -eq 0 ] && grep -q '^it stands on every host' "$R/move.out" && all_at 1
 check $? "three hosts are renumbered together, and found again at their new addresses"
+grep -q 'every one of them moves' "$R/move.out"
+check $? "  and told beforehand how to move with nothing cut"
 echo "    it stood $(cat "$R/stood" 2>/dev/null || echo not) s after the instant"
 sed 's/^/    /' "$R/move.out"
 spread=$(for i in 1 2 3; do sed -n 's/^\[[^T]*T\([0-9:.]*\)\].*/\1/p' "$R/h$i/moved" | head -1; done | python3 -I -c '

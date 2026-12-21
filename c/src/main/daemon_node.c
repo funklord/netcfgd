@@ -157,26 +157,31 @@ int ncfg_main_address_due(const char *published, const char *ours, const char *h
 	return wrote[0] && holds_address(published, wrote);
 }
 
+/* **By the reading that is good at any time**: this is asked in a procedure, which may run
+ * while the node's round waits on another host. Asked as a request then, it had no answer,
+ * and a host did not say where it would move to. */
 int ncfg_main_address_published(char *out, size_t out_size)
 {
-	char        said[512];
-	const char *value;
-	size_t      got = ncfg_node_local("get setting host net/address", said, sizeof(said) - 1u);
-	size_t      length;
+	char   said[256];
+	char   ours[256];
+	size_t length;
 
-	said[got] = '\0';
-	value = strncmp(said, "ok ", 3) == 0 ? strchr(said + 3, ' ') : NULL;
-	length = value ? strcspn(value + 1, "% \n") : 0u;
+	if (!ncfg_node_setting("net/address", said, sizeof(said))) {
+		return 0;
+	}
+	length = strcspn(said, " ");
 	if (length == 0u || length >= out_size) {
 		return 0;
 	}
-	memcpy(out, value + 1, length);
+	memcpy(out, said, length);
 	out[length] = '\0';
 	/* Set by hand -- a router's outside address -- it is nobody's to move but theirs. */
-	got = ncfg_node_local("get setting host netcfgd/address", said, sizeof(said) - 1u);
-	said[got] = '\0';
-	return holds_address(said, out);
+	return ncfg_node_setting("netcfgd/address", ours, sizeof(ours)) &&
+	    strcspn(ours, " ") == length && strncmp(ours, out, length) == 0;
 }
+
+/* Where the machine moved to, not said yet. */
+static char moved_to[64];
 
 static int publish(const char *here)
 {
@@ -196,6 +201,10 @@ void ncfg_main_address_moved(const char *address)
 {
 	if (publish(address)) {
 		ncfg_log_emitf("node", NCFG_LOG_NOTE, "the estate finds this machine at %s", address);
+		moved_to[0] = '\0';
+	} else {
+		/* In the middle of a round nothing is written; the next tick does it. */
+		(void)snprintf(moved_to, sizeof(moved_to), "%s", address);
 	}
 }
 
@@ -215,6 +224,12 @@ void ncfg_main_address_look(ncfg_main_address_watch_t *watch, const ncfg_togethe
 		return;
 	}
 
+	if (moved_to[0]) {
+		char again[sizeof(moved_to)];
+
+		memcpy(again, moved_to, sizeof(again));
+		ncfg_main_address_moved(again);
+	}
 	if (watch->looked && now - watch->looked < STORE_LOOK_SECONDS) {
 		return;
 	}

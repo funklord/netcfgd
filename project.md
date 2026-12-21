@@ -7268,13 +7268,17 @@ each machine ticked with what it has under that name now, and `ncfg together` ha
 as it goes. `gui/tests/fleet_tab`.
 
 **It is undone after 90 s** (180 until 2026-12-21): with fuzznet 922cc9ee three hosts that moved
-together stood 3 to 20 s after the instant, in twelve runs. The same runs, and the ones before
+together stood 3 to 20 s after the instant, in twenty runs. The same runs, and the ones before
 them, found two faults of ours. A host held up by its node's round came to the instant 5.8 s late
 and refused it past 2 s; it may be 10 s late now. And a host that missed the one word that a change
 was called off went on holding it, and refused every other for ten minutes, with nobody told: it is
-told four times, and the person where that fails.
+told four times, and the person where that fails. A third was found by the proposal below: a host
+asked to judge the change while its node's round waited on another host read its own address by a
+request, which fuzznet answers nothing then, and did not say where it would move to. It is read by
+`ncfg_node_setting` now, which is good at any time.
 
-**Left:** make before break proposed where it would do, as 0285 prefers it.
+**Make before break is proposed** where every host moves to a new address, as 0285 prefers it: said
+once all are ready, with time to call it off. A key or a policy both ends share is not recognised.
 
 Tests: `together_test`; `node_together.sh`, three hosts in namespaces renumbered with the operator
 among them, one whose file is wrong, one stopped, one cut off, and the operator killed.

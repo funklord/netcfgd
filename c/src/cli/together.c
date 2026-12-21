@@ -43,7 +43,7 @@
 /* Seconds from being asked to the instant, and from the instant to being undone. */
 #define IN_SECONDS 10
 /* Until it is undone: a host may come to the instant NCFG_TOGETHER_LATE late, and is then
- * to be found where it moved to. Three hosts moved at once stood 3 to 20 s after it in twelve
+ * to be found where it moved to. Three hosts moved at once stood 3 to 20 s after it in twenty
  * runs (fuzznet 922cc9ee, which reads `net/via` at once and asks the new network); it was
  * 180 while a moved host was found at the next round, a minute off. */
 #define WITHIN_SECONDS 90
@@ -639,6 +639,14 @@ static int prepare(change_t *change, int64_t *instant, int64_t within)
 	if (!change->options->json) {
 		ncfg_out_writef("all %zu make the change in %lld s, within %lld ms of each other\n", change->count,
 		    (long long)(*instant - now_ms() + 500) / 1000, (long long)apart + 1);
+		/* 0285's preferred route, said while there is time to take it. */
+		for (at = 0; at < change->count && change->hosts[at].moves_to[0]; at++) {
+		}
+		if (at == change->count) {
+			ncfg_out_writef("every one of them moves to a new address: with the old and the new both in its "
+			                "`config` first,\nand the old taken away once all have both, nothing would be cut "
+			                "(Ctrl-C calls this off)\n");
+		}
 		(void)fflush(stdout);
 	}
 	return 1;

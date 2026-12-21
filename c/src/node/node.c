@@ -857,6 +857,18 @@ static int estate_read(const char *key, char *value, size_t cap, size_t *length)
 	    length);
 }
 
+int ncfg_node_setting(const char *key, char *value, size_t cap)
+{
+	size_t length = 0;
+
+	if (cap == 0u || fzn_daemon_setting_here((const uint8_t *)key, strlen(key), (uint8_t *)value,
+	        cap - 1u, &length) != 1 || length >= cap || memchr(value, '\0', length)) {
+		return 0;
+	}
+	value[length] = '\0';
+	return 1;
+}
+
 ncfg_node_serve_t ncfg_node_serve(ncfg_node_t *node, const char *const *extra,
     size_t extra_count, char *const *restart_argv, const ncfg_node_loop_t *loop, char *err,
     size_t err_size)

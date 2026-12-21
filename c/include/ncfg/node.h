@@ -252,6 +252,12 @@ int ncfg_node_outward_address(char *out, size_t size);
  * is not serving. Only from the loop's `tick`. */
 size_t ncfg_node_local(const char *line, char *reply, size_t cap);
 
+/* The value in force here for a setting, NUL-ended: 1, or 0 for none, one that does not
+ * fit, or no node serving. **From anywhere in the loop**, where `ncfg_node_local` is
+ * answered nothing while a round of the node's waits on another host, as in a procedure
+ * that host's own call started. */
+int ncfg_node_setting(const char *key, char *value, size_t cap);
+
 /* The user a call forwarded by another host says it was made for (fuzznet's
  * `fzn_daemon_call_claimed_user`, its sec 1824), while that call is being
  * answered: a claim by an estate member, to log, never proof. NULL for none. */
