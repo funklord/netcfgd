@@ -58,6 +58,9 @@ typedef struct {
 	void *context;
 } ncfg_wpa_crypto_t;
 
+/* Mbed TLS's, which this build links (10.1090): the table a station is handed. */
+const ncfg_wpa_crypto_t *ncfg_wpa_crypto(void);
+
 /* An EAPOL-Key frame, its fields pointing into the bytes it was read from. */
 typedef struct {
 	uint16_t       info;

@@ -51,6 +51,10 @@ and remains for every kind netcfgd does not yet do.
 
 ## Consequences
 
+**The library is Mbed TLS** (the holder, 2026-12-21: "vendor a small one"; project.md 10.1090),
+vendored at its long-term release, of it only the four operations step 2 needs. BearSSL, the
+smaller one, has no key wrap and no PBKDF2, which this record forbids writing here.
+
 The 802.11r cost 0016 names is paid where netcfgd's station runs: it selects and
 holds one BSS, and a mobility domain's fast transition is wpa_supplicant's until a
 step of its own takes it on. That is the reason a radio can say which to use.

@@ -190,7 +190,8 @@ export NCFG_TEST_NOLOG = 1
 endif
 
 ifdef SANITIZE
-CFLAGS  += -fsanitize=address,undefined -fno-omit-frame-pointer
+SANITIZE_FLAGS = -fsanitize=address,undefined -fno-omit-frame-pointer
+CFLAGS  += $(SANITIZE_FLAGS)
 LDFLAGS += -fsanitize=address,undefined
 endif
 
@@ -218,8 +219,8 @@ EXAMPLES = examples/live_association examples/live_firewall examples/live_suppli
 
 examples: $(EXAMPLES)
 
-examples/%: examples/%.c $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+examples/%: examples/%.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
 # **Made afresh, never updated in place.** `ar rcs` adds and replaces members
 # and never removes one, so an object whose source was deleted stays in the
@@ -373,18 +374,56 @@ $(FUZZNET_LIB): FORCE
 		$(AR) rcs $@ $$objects; \
 	fi
 
+# MBED TLS, THE STATION'S CRYPTOGRAPHY (0348, project.md 10.1090)
+#
+# The submodule at this tree's root, at the release it pins, and of it only what
+# `src/backend/station/mbedtls_config.h` turns on: HMAC-SHA1, PBKDF2 and AES key
+# unwrapping, about 20 KB. Compiled with the library's own standard and none of
+# this tree's warnings, which are this tree's, into an archive of its own, so a
+# program takes what it calls. Only `crypto.c` sees its headers. Fetched when
+# absent, and the build fails where it cannot be, as fuzznet's does.
+MBEDTLS        = ../mbedtls
+MBEDTLS_BUILD  = mbedtls-build
+MBEDTLS_LIB    = mbedtls.a
+MBEDTLS_CONFIG = $(abspath src/backend/station/mbedtls_config.h)
+MBEDTLS_PARTS  = aes cipher cipher_wrap constant_time md nist_kw pkcs5 platform_util sha1
+MBEDTLS_OBJS   = $(patsubst %,$(MBEDTLS_BUILD)/%.o,$(MBEDTLS_PARTS))
+MBEDTLS_DEFS   = -DMBEDTLS_CONFIG_FILE='"$(MBEDTLS_CONFIG)"'
+MBEDTLS_FLAGS  = -std=c99 $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-sections \
+		 $(filter-out -O% -std=%,$(ENV_CFLAGS)) $(SANITIZE_FLAGS)
+src/backend/station/crypto.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
+src/backend/station/crypto.o: | $(MBEDTLS)/library/nist_kw.c
+
+$(MBEDTLS)/library/%.c:
+	@if ! git -C .. rev-parse --git-common-dir >/dev/null 2>&1; then \
+		echo "c: mbedtls is absent and this is not a git checkout, so nothing says which" >&2; \
+		echo "c:   release to fetch" >&2; \
+		exit 1; \
+	fi
+	@echo "c: fetching mbedtls at the release this tree pins"
+	@git -C .. submodule update --init --depth 1 -- mbedtls || { \
+		echo "c: could not fetch the mbedtls submodule." >&2; exit 1; }
+
+$(MBEDTLS_BUILD)/%.o: $(MBEDTLS)/library/%.c $(MBEDTLS_CONFIG) .build-flags
+	@mkdir -p $(MBEDTLS_BUILD)
+	$(CC) $(MBEDTLS_FLAGS) -I$(MBEDTLS)/include -I$(MBEDTLS)/library $(MBEDTLS_DEFS) -c $< -o $@
+
+$(MBEDTLS_LIB): $(MBEDTLS_OBJS)
+	rm -f $@
+	$(AR) rcs $@ $(MBEDTLS_OBJS)
+
 # The library last on the line, because it is an archive: the objects that need
 # it are listed before it or the linker has already walked past what it wanted.
-$(PROGRAM): $(PROGRAM_OBJS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $(PROGRAM_OBJS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+$(PROGRAM): $(PROGRAM_OBJS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(PROGRAM_OBJS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
 # The program linked statically, for a system whose libc is not this one --
 # OpenWrt's is musl (`make hull-openwrt`, doc/journal.md 10.672). Not in `all`: it
 # is a test artifact until a package wants it. glibc warns that the account
 # and address lookups need its NSS modules at run time; without them they
 # answer nothing, which every caller here already takes as "none".
-netcfgd-static: $(PROGRAM_OBJS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $(PROGRAM_OBJS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) -static $(LDFLAGS) \
+netcfgd-static: $(PROGRAM_OBJS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(PROGRAM_OBJS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) -static $(LDFLAGS) \
 		$(FUZZNET_SYSLIBS) -o $@ 2>&1 | grep -v 'statically linked applications requires' || true
 	@test -x $@
 
@@ -478,8 +517,8 @@ node-serve-test: $(PROGRAM) $(PROGRAM_LINK)
 node-fleet-test: $(PROGRAM) $(PROGRAM_LINK) $(FUZZNET_LIB)
 	timeout 400 sh tests/node_fleet.sh
 
-tests/%_test: tests/%_test.c $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+tests/%_test: tests/%_test.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
 # The two tests that link more than the library, because what they check is not
 # in the library: the entry points and the descriptor loop are under
@@ -491,29 +530,29 @@ tests/%_test: tests/%_test.c $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
 # for the reason 0263 gives -- a library never exits and never owns a `poll`
 # that decides when a process stops. `world_test` and `answer_test` are the
 # other two halves of the same sentence.
-tests/node_answer_test: tests/node_answer_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
-tests/alarms_test: tests/alarms_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
-tests/holds_test: tests/holds_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
-tests/ask_test: tests/ask_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
-tests/main_test: tests/main_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+tests/node_answer_test: tests/node_answer_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+tests/alarms_test: tests/alarms_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+tests/holds_test: tests/holds_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+tests/ask_test: tests/ask_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+tests/main_test: tests/main_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
-tests/loop_test: tests/loop_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+tests/loop_test: tests/loop_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
 # The same two, for the same reason: the four seams a reconcile pass reaches
 # the machine through and the request dispatcher are `src/main/`'s work --
 # owning the apply lock, the netlink socket and the connections an event is
 # written to is what that directory is for.
-tests/world_test: tests/world_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+tests/world_test: tests/world_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
-tests/answer_test: tests/answer_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+tests/answer_test: tests/answer_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
 # A parse and a check of every source, writing nothing.
 #
@@ -636,8 +675,8 @@ fuzz-replay: $(FUZZ_REPLAYS)
 # One call, so `$(filter %.c,$^)` rather than `$^`: the archive and the stamp
 # are prerequisites that must not reach the compiler, which is the hazard
 # `build-and-commit.md` names about a compile-and-link rule.
-fuzz/%_replay: fuzz/%.c fuzz/fuzz_replay.c fuzz/fuzz_text.c $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) .build-flags
-	$(CC) $(CFLAGS) $(CPPFLAGS) -Ifuzz $(filter %.c,$^) $(SHARED_OBJS) $(LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+fuzz/%_replay: fuzz/%.c fuzz/fuzz_replay.c fuzz/fuzz_text.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) -Ifuzz $(filter %.c,$^) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
 # The exploring half. Not reached by `all` or `test`: it needs clang, and a
 # fuzzer in a gate is a gate whose verdict depends on where its seed took it.
@@ -694,7 +733,7 @@ fuzz/%_fuzz: fuzz/%.c fuzz/fuzz_libfuzzer.c fuzz/fuzz_text.c $(FUZZ_LIB) $(FUZZN
 clean:
 	rm -f $(OBJS) $(PROGRAM_OBJS) $(LIB) $(PROGRAM) $(PROGRAM_LINK) $(TESTS) $(EXAMPLES) \
 	    $(DEPS) $(FUZZ_REPLAYS) $(addsuffix .d,$(FUZZ_REPLAYS)) $(FUZZ_PROGRAMS) \
-	    .build-flags $(FUZZNET_LIB) netcfgd-static
+	    .build-flags $(FUZZNET_LIB) $(MBEDTLS_LIB) $(MBEDTLS_OBJS) netcfgd-static
 	@# Two directories cleared wholesale, and only because this build made
 	@# it: every object under it is one of ours, and the guard is the one
 	@# `build-and-commit.md` asks for -- non-empty, relative, and not a path

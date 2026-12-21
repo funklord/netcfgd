@@ -16,3 +16,7 @@
 [submodule "quirc"]
 	path = quirc
 	url = https://github.com/dlbeer/quirc.git
+[submodule "mbedtls"]
+	path = mbedtls
+	url = https://github.com/Mbed-TLS/mbedtls.git
+	shallow = true

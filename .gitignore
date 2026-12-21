@@ -51,6 +51,9 @@ c/ncfg_wgquick.o
 # `make -C c clean` removes it after checking its name.
 c/fuzznet-build/
 c/fuzznet.a
+# Mbed TLS's objects and archive, built from the submodule (c/Makefile).
+c/mbedtls-build/
+c/mbedtls.a
 c/netcfgd-static
 # The C fuzz targets' two builds. **The targets and the corpus are tracked and
 # these are not**, which is the same split the Rust block at the top of this

@@ -6148,9 +6148,8 @@ holder's rather than a worker's:
   since 2026-12-20: `c-test` whole, and `make hull-home` from 0.91 upgraded the three machines one
   by one, 277 checks, no ping lost. Then 922cc9ee, netcfgd alone from 2026-12-21, which talks to it.
 - ~~Is netcfgd to have a supplicant of its own after all?~~ -- yes, slowly and securely: 0348. What
-  waits for the holder is **which crypto library it may use for WPA2** (dirigent 15): the machine's
-  own libcrypto, loaded where there is one, or a small one carried along, BearSSL's, which OpenWrt
-  and an ESP32 could use as well. My guess: the small one.
+  waited for the holder was which crypto library it may use for WPA2: "vendor a small one"
+  (2026-12-21). Mbed TLS, 10.1090.
 - **The Actions billing state.** Private repositories meter Actions minutes and
   this account's are blocked, so six private trees run nothing while the two
   public ones still execute. Nothing in any tree can fix it, and until it is
@@ -7074,6 +7073,36 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1090 The station's cryptography is Mbed TLS's {#station-crypto}
+
+Status:  settled 2026-12-21
+Decides: station-crypto
+
+The holder, asked which library netcfgd's own station may link (dirigent 15): "vendor a small
+one". **Mbed TLS 3.6.8**, the long-term release, a submodule at the tree's root as monocypher is,
+of which nine files are compiled, by `c/src/backend/station/mbedtls_config.h`: HMAC-SHA1, PBKDF2
+over it, and AES key unwrapping. About 20 KB, in an archive of its own (`c/mbedtls.a`), and only
+`crypto.c` includes it; `ncfg_wpa_crypto()` is the table `wpa.h` asks for. Random bytes are the
+kernel's (`getrandom`).
+
+*Rejected:* **BearSSL**, the smaller one the question named. It has neither RFC 3394's key wrap nor
+PBKDF2, so both would be written here, and 0348's first condition is that no primitive is: it names
+key wrap. **The machine's own libcrypto**, loaded where there is one: OpenWrt and an ESP32 have
+none, and which version a machine has would be another thing to know. **libtomcrypt**: no RFC 3394.
+Mbed TLS is the cryptography of TF-M and of most embedded TLS, with a security process and audits of
+its own; it is dual Apache-2.0 and GPL-2.0-or-later, and stays under its own terms.
+
+Its configuration turns off what is not used, PSA included, and compiles with the library's own
+standard and flags, not this tree's warnings. The build fetches the submodule where it is absent and
+fails where it cannot, as fuzznet's does. Nothing in the daemon calls it yet, so the program has not
+grown: that is the station's next step, the process.
+
+Tests: `wpa_test` (RFC 3394's and RFC 2202's examples and IEEE 802.11i's passphrase; a wrapped key
+changed by one bit refused; nonces from the kernel; Mbed TLS against OpenSSL on 200 HMACs, 20
+unwrapped keys and four passphrases, then the whole exchange against an access point written over
+OpenSSL); sabotage, the rounds made 4095 and the unwrap made to always succeed, fails three checks.
+`make hull-station` against hostapd, on this cryptography and no longer OpenSSL's.
+
 ## 10.1089 The phone says what is wrong in the estate, and keeps a machine up {#phone-fleet}
 
 Status:  settled 2026-12-21
@@ -7376,7 +7405,7 @@ packets across, the group key changed five times and the pairwise one twice on o
 what is sent to everybody heard by the key then in force, told to leave, the access point gone,
 another passphrase, a name kept to itself, and a network that wants more than this does.
 
-**Left, in order**: the crypto library, the holder's (dirigent 15); the process -- started,
+**Left, in order**: ~~the crypto library~~ (10.1090); the process -- started,
 adopted and stopped as a backend, its retries, `wifi.join` for a network with a passphrase; a
 roam between access points; protected management frames, with the SHA-256 key kind.
 

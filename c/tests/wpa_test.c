@@ -2,11 +2,12 @@
  * wpa_test.c -- WPA2's key exchange against an access point made here, and what a
  * stranger in radio range can send between its frames (`wpa.h`).
  *
- * THE CRYPTOGRAPHY is OpenSSL's, found by `dlopen` in whatever libcrypto this machine
- * has: netcfgd writes none (0348) and which library it links is not settled, so the
- * build asks for none (`libcrypto.h`). Without one this test says it tested nothing but the parser.
- * The access point's half is written out here rather than taken from the code under
- * test, so the two have to agree about the standard. `tests/hull/station` asks hostapd.
+ * THE CRYPTOGRAPHY, the station's, is the program's own: Mbed TLS's (10.1090), checked
+ * first against the standards' own examples. The access point's half is written out
+ * here rather than taken from the code under test, over OpenSSL found by `dlopen`
+ * (`libcrypto.h`), so that two libraries and two halves have to agree about the
+ * standard; without one this says the exchange was not tried. `tests/hull/station`
+ * asks hostapd.
  */
 #include "libcrypto.h"
 
@@ -38,7 +39,7 @@ static int use_random(void *context, uint8_t *out, size_t length)
 }
 
 static unsigned         drawn;
-static ncfg_wpa_crypto_t crypto = { use_hmac, use_unwrap, use_pbkdf2, use_random, &drawn };
+static ncfg_wpa_crypto_t crypto;
 
 /* ---- the access point ---- */
 
@@ -242,9 +243,36 @@ int main(void)
 	int                all;
 
 	parsing();
-	if (!crypto_open()) {
-		printf("wpa_test: no libcrypto here, so the key exchange itself was NOT tested\n");
-		return failures ? 1 : 0;
+	/* The program's own, but for a nonce that is counted. */
+	crypto = *ncfg_wpa_crypto();
+	crypto.random = use_random;
+	crypto.context = &drawn;
+	{
+		/* RFC 3394 4.1, and RFC 2202 3's second, as the standards give them. */
+		static const uint8_t kek[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+		uint8_t wrapped[24] = { 0x1F, 0xA6, 0x8B, 0x0A, 0x81, 0x12, 0xB4, 0x47, 0xAE, 0xF3, 0x4B, 0xD8,
+			0xFB, 0x5A, 0x7B, 0x82, 0x9D, 0x3E, 0x86, 0x23, 0x71, 0xD2, 0xCF, 0xE5 };
+		static const uint8_t mac[20] = { 0xef, 0xfc, 0xdf, 0x6a, 0xe5, 0xeb, 0x2f, 0xa2, 0xd2, 0x74,
+			0x16, 0xd5, 0xf1, 0x84, 0xdf, 0x9c, 0x25, 0x9a, 0x7c, 0x79 };
+		uint8_t plain[16];
+		uint8_t made[20];
+		uint8_t random_bytes[32] = { 0 };
+		uint8_t none[32] = { 0 };
+
+		check(crypto.key_unwrap(NULL, kek, wrapped, 24, plain) && plain[0] == 0x00 && plain[1] == 0x11 &&
+		        plain[15] == 0xff,
+		    "the station's key unwrapping gives RFC 3394's own example back");
+		wrapped[3] ^= 1u;
+		check(!crypto.key_unwrap(NULL, kek, wrapped, 24, plain),
+		    "  and refuses a wrapped key changed by one bit");
+		check(!crypto.key_unwrap(NULL, kek, wrapped, 20, plain) && !crypto.key_unwrap(NULL, kek, wrapped, 16, plain),
+		    "  and one that is no whole number of blocks, or too short");
+		check(crypto.hmac_sha1(NULL, (const uint8_t *)"Jefe", 4,
+		          (const uint8_t *)"what do ya want for nothing?", 28, made) && memcmp(made, mac, 20) == 0,
+		    "its HMAC-SHA1 is RFC 2202's");
+		check(ncfg_wpa_crypto()->random(NULL, random_bytes, sizeof(random_bytes)) &&
+		        memcmp(random_bytes, none, sizeof(none)) != 0,
+		    "and its nonces come from the kernel");
 	}
 
 	/* IEEE 802.11i-2004 H.4.1. */
@@ -257,6 +285,54 @@ int main(void)
 	check(!ncfg_wpa_pmk(&crypto, "seven77", (const uint8_t *)"x", 1, pmk, why, sizeof(why)) &&
 	        !strstr(why, "seven77"),
 	    "a passphrase too short is refused, and not repeated");
+
+	if (!crypto_open()) {
+		printf("wpa_test: no libcrypto here for the access point's half, so the key exchange itself "
+		       "was NOT tested\n");
+		return failures ? 1 : 0;
+	}
+	/* The two libraries, over inputs neither standard gives. */
+	{
+		uint8_t  key[40];
+		uint8_t  bytes[200];
+		uint8_t  ours[32];
+		uint8_t  theirs[32];
+		unsigned round;
+		int      same = 1;
+
+		for (round = 0; round < 200u && same; round++) {
+			const size_t key_length = 1u + round % 40u;
+			const size_t count = (round * 7u) % 200u;
+			size_t       place;
+
+			for (place = 0; place < sizeof(key); place++) {
+				key[place] = (uint8_t)(round * 31u + place * 7u);
+			}
+			for (place = 0; place < sizeof(bytes); place++) {
+				bytes[place] = (uint8_t)(round + place * 13u);
+			}
+			same = crypto.hmac_sha1(NULL, key, key_length, bytes, count, ours) &&
+			    use_hmac(NULL, key, key_length, bytes, count, theirs) && memcmp(ours, theirs, 20) == 0;
+			if (same && round % 50u == 0u) {
+				same = crypto.pbkdf2_sha1(NULL, (const char *)bytes, 8u + round % 56u, key, key_length % 32u + 1u,
+				           ours) &&
+				    use_pbkdf2(NULL, (const char *)bytes, 8u + round % 56u, key, key_length % 32u + 1u, theirs) &&
+				    memcmp(ours, theirs, 32) == 0;
+			}
+			/* A group key as the access point's library wraps it, unwrapped by both. */
+			if (same && round % 10u == 0u) {
+				aes_key_t schedule;
+				uint8_t   wrapped[40];
+				uint8_t   back[32];
+
+				same = ssl_encrypt_key(key, 128, &schedule) == 0 &&
+				    ssl_wrap(&schedule, NULL, wrapped, bytes, 32u) == 40 &&
+				    crypto.key_unwrap(NULL, key, wrapped, 40u, ours) && use_unwrap(NULL, key, wrapped, 40u, back) &&
+				    memcmp(ours, back, 32) == 0 && memcmp(ours, bytes, 32) == 0;
+			}
+		}
+		check(same, "Mbed TLS and OpenSSL agree on 200 HMACs, 20 unwrapped keys and four passphrases");
+	}
 
 	begin(&wpa, &point);
 	check(agree(&wpa, &point, 0xaa, &out) && out.group && out.gtk_index == 1 && out.gtk[0] == 0xaa &&
