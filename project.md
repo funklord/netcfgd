@@ -7103,7 +7103,8 @@ reason (10.1049): where netcfgd is the only fuzznet program, nothing else can. W
 In the window it is the fleet tab's *What it may do...*, of the machine selected, as root.
 
 fuzznet 922cc9ee also finds hosts that all moved at once, which the pins between it and db0a157f
-did not, and gives up the port when a face hands over.
+did not, and gives up the port when a face hands over. Its hosts with two live ways to each other went
+from one to the other at nearly every hello (fuzznet's sec 1916), so 0d3aca2e the same day.
 
 Tests: `ask_test`; `node_fleet.sh`, a member let look by fuzznet's own verb and then by the command,
 which reads A, cannot reload it, and can once the rule is gone; `gui/tests/fleet_tab`.
@@ -7268,14 +7269,16 @@ each machine ticked with what it has under that name now, and `ncfg together` ha
 as it goes. `gui/tests/fleet_tab`.
 
 **It is undone after 90 s** (180 until 2026-12-21): with fuzznet 922cc9ee three hosts that moved
-together stood 3 to 20 s after the instant, in twenty runs. The same runs, and the ones before
-them, found two faults of ours. A host held up by its node's round came to the instant 5.8 s late
-and refused it past 2 s; it may be 10 s late now. And a host that missed the one word that a change
-was called off went on holding it, and refused every other for ten minutes, with nobody told: it is
-told four times, and the person where that fails. A third was found by the proposal below: a host
-asked to judge the change while its node's round waited on another host read its own address by a
-request, which fuzznet answers nothing then, and did not say where it would move to. It is read by
-`ncfg_node_setting` now, which is good at any time.
+together stood 3 to 20 s after the instant, in twenty runs. At 0d3aca2e the same day they stood
+within a second, in four; the 90 s are for a host its node's round holds up, and for a network
+slower than three namespaces. The same runs, and the ones before them, found two faults of ours. A
+host held up by its node's round came to the instant 5.8 s late and refused it past 2 s; it may be
+10 s late now. And a host that missed the one word that a change was called off went on holding it,
+and refused every other for ten minutes, with nobody told: it is told four times, and the person
+where that fails. A third was found by the proposal below: a host asked to judge the change while
+its node's round waited on another host read its own address by a request, which fuzznet answers
+nothing then, and did not say where it would move to. It is read by `ncfg_node_setting` now, which
+is good at any time.
 
 **Make before break is proposed** where every host moves to a new address, as 0285 prefers it: said
 once all are ready, with time to call it off. A key or a policy both ends share is not recognised.

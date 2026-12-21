@@ -53,7 +53,8 @@ be, before it goes**: the address is in the files it holds. One that gets its ad
 cannot say, and is found if it is found. The asker's own node is pointed at each new address
 (fuzznet's `net/via/`) from the moment on. fuzznet reads it at once since 922cc9ee, so **the window
 is 90 seconds**, where it was three minutes while that waited for the next round: three hosts moved
-together stood 3 to 20 seconds after the instant in twenty runs.
+together stood 3 to 20 seconds after the instant in twenty runs, and
+within one at 0d3aca2e.
 
 **The estate is told once the change stands, and not before.** Published beforehand, as it was at
 first, an undone change left every host looking for the others where they no longer were, for over
