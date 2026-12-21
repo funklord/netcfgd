@@ -1,3 +1,11 @@
+netcfgd (0.94-001) unstable; urgency=medium
+
+  * `ncfg alarms`, and the fleet tab's column of them, failed once half a
+    dozen things were wrong at once, and list them all again. So do `ncfg
+    hosts` and `ncfg holds` in an estate of many machines.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 20:02:21 +0100
+
 netcfgd (0.94) unstable; urgency=medium
 
   * `ncfg hosts let HOST view` holds one machine of the estate to looking at
