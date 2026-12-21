@@ -52,12 +52,10 @@ static void remove_run(void)
 int main(int argc, char **argv)
 {
 	static const char digest[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-	ncfg_station_t    station;
-	ncfg_station_t    back;
+	ncfg_station_set_t station;
+	ncfg_station_set_t back;
 	char              program[600];
 	char              path[600];
-	char              interface[32];
-	char              read_digest[NCFG_STATION_DIGEST_HEX];
 	char              state[256] = "";
 	char              err[NCFG_ERROR_MAX] = "";
 	struct stat       about;
@@ -72,25 +70,34 @@ int main(int argc, char **argv)
 	}
 	(void)argv;
 	memset(&station, 0, sizeof(station));
-	memcpy(station.ssid, "Office Wi-Fi", 12);
-	station.ssid_length = 12;
-	memset(station.pmk, 0xa5, sizeof(station.pmk));
-	check(ncfg_station_write_config(run, "nosuch0", &station, digest, err, sizeof(err)),
-	    "a station's configuration is written");
+	memcpy(station.interface, "nosuch0", 8);
+	memcpy(station.networks[0].ssid, "Office Wi-Fi", 12);
+	station.networks[0].ssid_length = 12;
+	memset(station.networks[0].pmk, 0xa5, sizeof(station.networks[0].pmk));
+	memcpy(station.networks[1].ssid, "Home", 4);
+	station.networks[1].ssid_length = 4;
+	memset(station.networks[1].pmk, 0x5a, sizeof(station.networks[1].pmk));
+	memcpy(station.digests[0], digest, sizeof(digest));
+	memcpy(station.digests[1], digest, sizeof(digest));
+	station.digests[1][0] = 'f';
+	station.count = 2;
+	check(ncfg_station_write_config(run, &station, err, sizeof(err)), "a station's configuration is written");
 	(void)snprintf(path, sizeof(path), "%s/station/nosuch0.conf", run);
 	check(stat(path, &about) == 0 && (about.st_mode & 077) == 0, "  for root's eyes alone");
-	check(ncfg_station_read_config(path, &back, interface, sizeof(interface), read_digest, err, sizeof(err)) &&
-	        back.ssid_length == 12 && memcmp(back.ssid, station.ssid, 12) == 0 &&
-	        memcmp(back.pmk, station.pmk, sizeof(back.pmk)) == 0 && strcmp(interface, "nosuch0") == 0 &&
-	        strcmp(read_digest, digest) == 0,
-	    "  and read back as it was");
+	check(ncfg_station_read_config(path, &back, err, sizeof(err)) && back.count == 2 &&
+	        back.networks[0].ssid_length == 12 && memcmp(back.networks[0].ssid, "Office Wi-Fi", 12) == 0 &&
+	        memcmp(back.networks[0].pmk, station.networks[0].pmk, sizeof(back.networks[0].pmk)) == 0 &&
+	        back.networks[1].ssid_length == 4 && memcmp(back.networks[1].pmk, station.networks[1].pmk, 32) == 0 &&
+	        strcmp(back.interface, "nosuch0") == 0 && strcmp(back.digests[0], digest) == 0 &&
+	        back.digests[1][0] == 'f',
+	    "  and read back as it was, both networks in their order");
 	(void)snprintf(path, sizeof(path), "%s/station/bad0.conf", run);
 	out = fopen(path, "w");
 	if (out) {
-		(void)fprintf(out, "interface bad0\nssid 4142\npmk 1234\nsecret %s\n", digest);
+		(void)fprintf(out, "interface bad0\nnetwork 4142 1234 %s\n", digest);
 		(void)fclose(out);
 	}
-	check(!ncfg_station_read_config(path, &back, interface, sizeof(interface), read_digest, err, sizeof(err)) &&
+	check(!ncfg_station_read_config(path, &back, err, sizeof(err)) &&
 	        strstr(err, "no station's configuration"),
 	    "one with a key too short is no configuration");
 

@@ -487,38 +487,62 @@ static int start_upnp(const ncfg_service_t *service, const char *run_dir, const 
 static int start_station(const ncfg_service_t *service, const char *run_dir, const char *iface,
     char *err, size_t err_size)
 {
-	const ncfg_wifi_network_t *held = ncfg_station_network(service->document);
-	ncfg_station_t             station;
-	ncfg_secret_t             *passphrase;
-	char                       digest[NCFG_STATION_DIGEST_HEX];
+	const ncfg_wifi_network_t *held[NCFG_STATION_NETWORKS_MAX];
+	const size_t               count = ncfg_station_networks(service->document, held, NCFG_STATION_NETWORKS_MAX);
+	ncfg_station_set_t         set;
+	size_t                     at;
 	int                        ok;
 
-	if (!held || !held->ssid.has) {
+	if (count == 0u) {
 		ncfg_error_set(err, err_size, "backend.start asks for netcfgd's station on %s, and the document "
 		    "has no network with a WPA2 passphrase for it to hold", iface);
 		return 0;
 	}
 	if (!service->secrets) {
 		ncfg_error_set(err, err_size, "netcfgd's station on %s needs the passphrase of `%s`, and this "
-		    "apply was given no way to read one", iface, held->id);
+		    "apply was given no way to read one", iface, held[0]->id);
 		return 0;
 	}
-	passphrase = ncfg_secret_resolve(service->secrets, &held->security.psk.passphrase, NULL, err, err_size);
-	if (!passphrase) {
+	memset(&set, 0, sizeof(set));
+	(void)snprintf(set.interface, sizeof(set.interface), "%s", iface);
+	for (at = 0; at < count; at++) {
+		ncfg_station_t *one = &set.networks[set.count];
+		ncfg_secret_t  *passphrase;
+		char            why[NCFG_ERROR_MAX];
+
+		passphrase = ncfg_secret_resolve(service->secrets, &held[at]->security.psk.passphrase, NULL, why,
+		    sizeof(why));
+		if (!passphrase) {
+			/* Left out and said: one network's missing secret need not keep the rest from it. */
+			ncfg_log_emitf("station", NCFG_LOG_WARNING, "`%s` is left out of %s's station: %s", held[at]->id,
+			    iface, why);
+			continue;
+		}
+		one->ssid_length = held[at]->ssid.length;
+		memcpy(one->ssid, held[at]->ssid.bytes, held[at]->ssid.length);
+		ncfg_sha256_hex(ncfg_secret_expose(passphrase), strlen(ncfg_secret_expose(passphrase)), set.digests[set.count]);
+		ok = ncfg_wpa_pmk(ncfg_wpa_crypto(), ncfg_secret_expose(passphrase), one->ssid, one->ssid_length, one->pmk,
+		    why, sizeof(why));
+		ncfg_secret_free(passphrase);
+		if (!ok) {
+			ncfg_log_emitf("station", NCFG_LOG_WARNING, "`%s` is left out of %s's station: %s", held[at]->id,
+			    iface, why);
+			explicit_bzero(one, sizeof(*one));
+			continue;
+		}
+		set.count++;
+	}
+	if (set.count == 0u) {
+		ncfg_error_set(err, err_size, "none of the %zu network(s) for netcfgd's station on %s has a passphrase "
+		    "it could read; `ncfg secret set` stores one", count, iface);
 		return 0;
 	}
-	memset(&station, 0, sizeof(station));
-	station.ssid_length = held->ssid.length;
-	memcpy(station.ssid, held->ssid.bytes, held->ssid.length);
-	ncfg_sha256_hex(ncfg_secret_expose(passphrase), strlen(ncfg_secret_expose(passphrase)), digest);
-	ok = ncfg_wpa_pmk(ncfg_wpa_crypto(), ncfg_secret_expose(passphrase), station.ssid, station.ssid_length,
-	         station.pmk, err, err_size) &&
-	    ncfg_station_write_config(run_dir, iface, &station, digest, err, err_size) &&
+	ok = ncfg_station_write_config(run_dir, &set, err, err_size) &&
 	    ncfg_station_start(run_dir, iface, service->station_program, err, err_size);
-	explicit_bzero(&station, sizeof(station));
-	ncfg_secret_free(passphrase);
+	explicit_bzero(&set, sizeof(set));
 	if (ok) {
-		ncfg_log_emitf("station", NCFG_LOG_NOTE, "%s holds `%s`, by netcfgd's own station", iface, held->id);
+		ncfg_log_emitf("station", NCFG_LOG_NOTE, "%s holds the first heard of %zu network(s), `%s` first, by "
+		    "netcfgd's own station", iface, count, held[0]->id);
 	}
 	return ok;
 }

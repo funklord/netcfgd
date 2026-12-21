@@ -29,6 +29,7 @@
  * check that cannot see a condition is not a check on it. */
 #include "../src/plan/plan_internal.h"
 #include "planfix.h"
+#include "ncfg/station.h"
 
 #include <stdio.h>
 
@@ -690,6 +691,22 @@ static void a_network_with_a_passphrase_is_held_by_the_station(void)
 	    "\"links\":[" JOINED("486f6d65") "]," STATION_RUNNING(""), &document, &observed);
 	check(plan && planfix_action(plan, "backend.stop") && !planfix_action(plan, "wifi.join"),
 	    "an open network heard before it stops the station, and is joined at the pass after");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE,
+	    "{\"id\":\"Barn\",\"ssid\":\"4261726e\",\"security\":{\"type\":\"psk\","
+	    "\"passphrase\":{\"provider\":\"file\",\"name\":\"barn\"}}}," HOME_NETWORK("20")
+	    "{\"id\":\"Work\",\"ssid\":\"576f726b\",\"security\":{\"type\":\"psk\","
+	    "\"passphrase\":{\"provider\":\"file\",\"name\":\"work\"}},\"metric\":5}," LAB_NETWORK, "",
+	    "\"links\":[" HEARING("") "]", &document, &observed);
+	{
+		const ncfg_wifi_network_t *order[NCFG_STATION_NETWORKS_MAX];
+		const size_t               count = document ? ncfg_station_networks(document, order, NCFG_STATION_NETWORKS_MAX) : 0;
+
+		check(count == 3u && strcmp(order[0]->id, "Work") == 0 && strcmp(order[1]->id, "Home") == 0 &&
+		          strcmp(order[2]->id, "Barn") == 0,
+		    "several WPA2 networks are tried by metric, one with none last, and WPA3 alone left out");
+	}
 	planfix_release(plan, document, observed);
 
 	plan = planfix_plan(RADIO_DEVICE, INTERFACE, HOME_FIRST, "", "\"links\":[" DOWN_RADIO_LINK "]", &document,

@@ -7098,14 +7098,19 @@ it writes, and its configuration's path in its argv for the marker.
   status` puts it in words -- "joined, by the access point ...", or "the keys were not agreed, most
   often another passphrase" -- and the plan warns of a try that ended, which is the window's
   banner on the wifi tab.
-- **Which network is one rule**, `ncfg_station_network`, asked by the plan, the teardown, the
-  observation and the start: the WPA2 network of the lowest metric that joins of itself. WPA3
-  alone is SAE, 0348's third step, and is left out by name. An open network heard with a lower
-  metric goes before it: the station is stopped, and the open one joined at the pass after.
+- **Which networks is one rule**, `ncfg_station_networks`, asked by the plan, the teardown, the
+  observation and the start: the WPA2 networks that join of themselves, lowest metric first, those
+  with none after as written, eight at most. **The station tries them in turn and holds the first
+  heard**, passing one not on the air for the next at once, and waits only when none is (the
+  holder's dirigent 32, the same day). One whose passphrase the store has not is left out and
+  said. WPA3 alone is SAE, 0348's third step, and is left out by name. An open network heard with
+  a lower metric than the first goes before them: the station is stopped, and the open one joined
+  at the pass after.
   **A station holding its network does not look for an open one to go before it**: one is joined
   in its place once it is heard, which is at the station's start and whenever it looks again,
   after its network was lost. Looking all the while would be a scan in every plan.
-  *Not yet:* choosing among several networks with passphrases by what is heard; a roam.
+  *Not yet:* moving to a network of a lower metric that comes in range while one is held; a roam
+  between access points of one network while it holds, rather than after losing it.
 
 Tests: `station_process_test` (its configuration round trip, a damaged one refused, the program
 started, heard from with no radio, started again into no second, stopped with nothing left);

@@ -395,28 +395,50 @@ static void tunnel_currency(ncfg_observed_backend_t *backend, const char *run_di
 static void station_currency(ncfg_observed_backend_t *backend, const char *run_dir,
     const ncfg_document_t *desired, const ncfg_secret_resolver_t *secrets)
 {
-	const ncfg_wifi_network_t *held = ncfg_station_network(desired);
-	ncfg_station_t             station;
-	ncfg_secret_t             *stored;
+	const ncfg_wifi_network_t *held[NCFG_STATION_NETWORKS_MAX];
+	const size_t               count = ncfg_station_networks(desired, held, NCFG_STATION_NETWORKS_MAX);
+	ncfg_station_set_t         set;
 	char                       path[NCFG_STATION_PATH_MAX];
-	char                       interface[32];
-	char                       digest[NCFG_STATION_DIGEST_HEX];
-	char                       now[NCFG_STATION_DIGEST_HEX];
+	size_t                     at;
+	size_t                     given = 0;
+	int                        same = 1;
+	int                        fresh = 1;
+	int                        known = 1;
 
-	if (!held || !ncfg_station_path(run_dir, backend->interface, ".conf", path, sizeof(path), NULL, 0) ||
-	    !ncfg_station_read_config(path, &station, interface, sizeof(interface), digest, NULL, 0)) {
+	if (count == 0u || !ncfg_station_path(run_dir, backend->interface, ".conf", path, sizeof(path), NULL, 0) ||
+	    !ncfg_station_read_config(path, &set, NULL, 0)) {
 		return;
 	}
-	backend->networks_match.has = 1;
-	backend->networks_match.value = station.ssid_length == held->ssid.length &&
-	    memcmp(station.ssid, held->ssid.bytes, held->ssid.length) == 0;
-	explicit_bzero(&station, sizeof(station));
-	stored = secrets ? ncfg_secret_resolve(secrets, &held->security.psk.passphrase, NULL, NULL, 0) : NULL;
-	if (stored) {
+	/* The same networks in the same order, those whose passphrase could not be read
+	 * having been left out at the start, and each passphrase the one it was given. */
+	for (at = 0; at < count; at++) {
+		ncfg_secret_t *stored = secrets ? ncfg_secret_resolve(secrets, &held[at]->security.psk.passphrase, NULL,
+		    NULL, 0) : NULL;
+		char           now[NCFG_STATION_DIGEST_HEX];
+
+		if (!stored) {
+			known = 0;
+			continue;
+		}
 		ncfg_sha256_hex(ncfg_secret_expose(stored), strlen(ncfg_secret_expose(stored)), now);
-		backend->secret_matches.has = 1;
-		backend->secret_matches.value = strcmp(now, digest) == 0;
 		ncfg_secret_free(stored);
+		if (given >= set.count || set.networks[given].ssid_length != held[at]->ssid.length ||
+		    memcmp(set.networks[given].ssid, held[at]->ssid.bytes, held[at]->ssid.length) != 0) {
+			same = 0;
+			break;
+		}
+		fresh = fresh && strcmp(now, set.digests[given]) == 0;
+		given++;
+	}
+	if (given != set.count) {
+		same = 0;
+	}
+	explicit_bzero(&set, sizeof(set));
+	backend->networks_match.has = 1;
+	backend->networks_match.value = same;
+	if (same && known) {
+		backend->secret_matches.has = 1;
+		backend->secret_matches.value = fresh;
 	}
 }
 

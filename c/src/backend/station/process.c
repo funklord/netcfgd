@@ -89,102 +89,153 @@ static int bytes_of(const char *hex, size_t hex_length, uint8_t *out, size_t len
 	return 1;
 }
 
-int ncfg_station_write_config(const char *run, const char *iface, const ncfg_station_t *station,
-    const char *digest, char *err, size_t err_size)
+int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, char *err, size_t err_size)
 {
-	char dir[NCFG_STATION_PATH_MAX];
-	char path[NCFG_STATION_PATH_MAX];
-	char ssid[2u * 32u + 1u];
-	char pmk[2u * NCFG_WPA_PMK_LEN + 1u];
-	char text[STATION_CONFIG_MAX];
-	int  length;
-	int  ok;
+	char   dir[NCFG_STATION_PATH_MAX];
+	char   path[NCFG_STATION_PATH_MAX];
+	char   ssid[2u * 32u + 1u];
+	char   pmk[2u * NCFG_WPA_PMK_LEN + 1u];
+	char   text[STATION_CONFIG_MAX];
+	size_t used;
+	size_t at;
+	int    length;
+	int    ok;
 
-	if (!iface || !station || station->ssid_length == 0u || station->ssid_length > 32u || !digest ||
-	    strlen(digest) != NCFG_STATION_DIGEST_HEX - 1u) {
+	if (!set || !set->interface[0] || set->count == 0u || set->count > NCFG_STATION_NETWORKS_MAX) {
 		ncfg_error_set(err, err_size, "a station's configuration was written without a network");
 		return 0;
 	}
 	if (!ncfg_backend_join(dir, sizeof(dir), run, "station", err, err_size) ||
 	    !ncfg_backend_make_dir(dir, 0700, err, err_size) ||
-	    !ncfg_station_path(run, iface, ".conf", path, sizeof(path), err, err_size)) {
+	    !ncfg_station_path(run, set->interface, ".conf", path, sizeof(path), err, err_size)) {
 		return 0;
 	}
-	hex_of(station->ssid, station->ssid_length, ssid);
-	hex_of(station->pmk, NCFG_WPA_PMK_LEN, pmk);
-	length = snprintf(text, sizeof(text), "interface %s\nssid %s\npmk %s\nsecret %s\n", iface, ssid, pmk,
-	    digest);
-	ok = length > 0 && (size_t)length < sizeof(text) &&
-	    ncfg_backend_write_file(path, text, (size_t)length, 0600, err, err_size);
+	length = snprintf(text, sizeof(text), "interface %s\n", set->interface);
+	used = length > 0 ? (size_t)length : sizeof(text);
+	for (at = 0; at < set->count && used < sizeof(text); at++) {
+		const ncfg_station_t *one = &set->networks[at];
+
+		if (one->ssid_length == 0u || one->ssid_length > 32u ||
+		    strlen(set->digests[at]) != NCFG_STATION_DIGEST_HEX - 1u) {
+			ncfg_error_set(err, err_size, "a station's network %zu has no name or no digest", at);
+			explicit_bzero(text, sizeof(text));
+			return 0;
+		}
+		hex_of(one->ssid, one->ssid_length, ssid);
+		hex_of(one->pmk, NCFG_WPA_PMK_LEN, pmk);
+		length = snprintf(text + used, sizeof(text) - used, "network %s %s %s\n", ssid, pmk, set->digests[at]);
+		used = length > 0 && (size_t)length < sizeof(text) - used ? used + (size_t)length : sizeof(text);
+	}
+	if (used >= sizeof(text)) {
+		ncfg_error_set(err, err_size, "a station's configuration does not fit");
+	}
+	ok = used < sizeof(text) && ncfg_backend_write_file(path, text, used, 0600, err, err_size);
 	explicit_bzero(text, sizeof(text));
 	explicit_bzero(pmk, sizeof(pmk));
 	return ok;
 }
 
-int ncfg_station_read_config(const char *path, ncfg_station_t *station, char *interface_out,
-    size_t interface_size, char *digest, char *err, size_t err_size)
+int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *err, size_t err_size)
 {
 	size_t length = 0;
 	char  *text = ncfg_backend_read_file(path, &length, STATION_CONFIG_MAX);
 	char  *line;
 	char  *rest = NULL;
-	int    seen = 0;
+	int    named = 0;
+	int    whole = 1;
 
 	if (!text) {
 		ncfg_error_set(err, err_size, "cannot read %s: %s", path, strerror(errno));
 		return 0;
 	}
-	memset(station, 0, sizeof(*station));
+	memset(set, 0, sizeof(*set));
 	for (line = strtok_r(text, "\n", &rest); line; line = strtok_r(NULL, "\n", &rest)) {
-		char *value = strchr(line, ' ');
+		char *ssid = strchr(line, ' ');
+		char *pmk;
+		char *digest;
 
-		if (!value) {
+		if (!ssid) {
 			continue;
 		}
-		*value++ = '\0';
-		if (strcmp(line, "interface") == 0 && strlen(value) < interface_size && strlen(value) < IFNAMSIZ &&
-		    value[0]) {
-			memcpy(interface_out, value, strlen(value) + 1u);
-			seen |= 1;
-		} else if (strcmp(line, "ssid") == 0 && strlen(value) % 2u == 0u && strlen(value) <= 64u &&
-		           strlen(value) > 0u && bytes_of(value, strlen(value), station->ssid, strlen(value) / 2u)) {
-			station->ssid_length = strlen(value) / 2u;
-			seen |= 2;
-		} else if (strcmp(line, "pmk") == 0 && bytes_of(value, strlen(value), station->pmk, NCFG_WPA_PMK_LEN)) {
-			seen |= 4;
-		} else if (strcmp(line, "secret") == 0 && strlen(value) == NCFG_STATION_DIGEST_HEX - 1u) {
-			memcpy(digest, value, NCFG_STATION_DIGEST_HEX);
-			seen |= 8;
+		*ssid++ = '\0';
+		if (strcmp(line, "interface") == 0) {
+			named = strlen(ssid) > 0u && strlen(ssid) < sizeof(set->interface) && strlen(ssid) < IFNAMSIZ;
+			if (named) {
+				memcpy(set->interface, ssid, strlen(ssid) + 1u);
+			}
+			continue;
+		}
+		if (strcmp(line, "network") != 0) {
+			continue;
+		}
+		pmk = strchr(ssid, ' ');
+		digest = pmk ? strchr(pmk + 1, ' ') : NULL;
+		if (!digest || set->count == NCFG_STATION_NETWORKS_MAX) {
+			whole = 0;
+			continue;
+		}
+		*pmk++ = '\0';
+		*digest++ = '\0';
+		{
+			ncfg_station_t *one = &set->networks[set->count];
+			const size_t    ssid_hex = strlen(ssid);
+
+			if (ssid_hex == 0u || ssid_hex > 64u || ssid_hex % 2u != 0u ||
+			    !bytes_of(ssid, ssid_hex, one->ssid, ssid_hex / 2u) ||
+			    !bytes_of(pmk, strlen(pmk), one->pmk, NCFG_WPA_PMK_LEN) ||
+			    strlen(digest) != NCFG_STATION_DIGEST_HEX - 1u) {
+				whole = 0;
+				continue;
+			}
+			one->ssid_length = ssid_hex / 2u;
+			memcpy(set->digests[set->count], digest, NCFG_STATION_DIGEST_HEX);
+			set->count++;
 		}
 	}
 	explicit_bzero(text, length);
 	free(text);
-	if (seen != 15) {
-		explicit_bzero(station, sizeof(*station));
+	if (!named || set->count == 0u || !whole) {
+		explicit_bzero(set, sizeof(*set));
 		ncfg_error_set(err, err_size, "%s is no station's configuration", path);
 		return 0;
 	}
 	return 1;
 }
 
-const ncfg_wifi_network_t *ncfg_station_network(const ncfg_document_t *desired)
+size_t ncfg_station_networks(const ncfg_document_t *desired, const ncfg_wifi_network_t **out, size_t max)
 {
-	const ncfg_wifi_network_t *chosen = NULL;
-	size_t                     at;
+	size_t count = 0;
+	size_t at;
 
-	for (at = 0; desired && at < desired->network_count; at++) {
+	for (at = 0; desired && at < desired->network_count && count < max; at++) {
 		const ncfg_wifi_network_t *network = &desired->networks[at];
+		size_t                     place;
 
 		/* WPA3 alone is SAE, which this station does not do yet (0348's third step). */
 		if (!network->ssid.has || !network->autoconnect || network->security.kind != NCFG_SECURITY_PSK ||
 		    network->security.psk.proto == NCFG_PSK_PROTO_WPA3 || !network->security.psk.passphrase.name) {
 			continue;
 		}
-		if (!chosen || (network->metric.has && (!chosen->metric.has || network->metric.value < chosen->metric.value))) {
-			chosen = network;
+		/* In by metric: a metric before none, and ties and those with none as written. */
+		for (place = count; place > 0u; place--) {
+			const ncfg_wifi_network_t *before = out[place - 1u];
+
+			if (!network->metric.has || (before->metric.has && before->metric.value <= network->metric.value)) {
+				break;
+			}
+			out[place] = before;
 		}
+		out[place] = network;
+		count++;
 	}
-	return chosen;
+	return count;
+}
+
+const ncfg_wifi_network_t *ncfg_station_network(const ncfg_document_t *desired)
+{
+	const ncfg_wifi_network_t *first[1];
+
+	return ncfg_station_networks(desired, first, 1u) ? first[0] : NULL;
 }
 
 pid_t ncfg_station_running_pid(const char *run, const char *iface)
@@ -327,15 +378,25 @@ static void say_state(const char *line)
 	(void)unlink(part);
 }
 
+/* What the up callback is told of: the network being held, and when it came up. */
+typedef struct {
+	const ncfg_station_t *network;
+	time_t                since;
+} holding_now_t;
+
 static void up(void *context, const uint8_t bssid[6])
 {
-	char line[64];
+	holding_now_t *now = context;
+	char           line[64 + 2u * 32u];
+	char           ssid[2u * 32u + 1u];
 
-	*(time_t *)context = time(NULL);
-	(void)snprintf(line, sizeof(line), "up %02x:%02x:%02x:%02x:%02x:%02x", bssid[0], bssid[1], bssid[2],
-	    bssid[3], bssid[4], bssid[5]);
+	now->since = time(NULL);
+	hex_of(now->network->ssid, now->network->ssid_length, ssid);
+	(void)snprintf(line, sizeof(line), "up %02x:%02x:%02x:%02x:%02x:%02x %s", bssid[0], bssid[1], bssid[2],
+	    bssid[3], bssid[4], bssid[5], ssid);
 	say_state(line);
-	ncfg_log_emitf("station", NCFG_LOG_NOTE, "joined, by the access point %s", line + 3);
+	ncfg_log_emitf("station", NCFG_LOG_NOTE, "joined %.*s, by the access point %.17s",
+	    (int)now->network->ssid_length, (const char *)now->network->ssid, line + 3);
 }
 
 /* Waits SECONDS, or until it is asked to stop: 1 where it was asked. */
@@ -346,7 +407,11 @@ static int wait_or_stop(int seconds)
 	return poll(&one, 1, seconds * 1000) > 0;
 }
 
-static int hold_until_stopped(const ncfg_station_t *station)
+/*
+ * The networks in turn, the first heard held: one not heard is passed for the next at
+ * once, and only once none of them is heard, or one was held and ended, is there a wait.
+ */
+static int hold_until_stopped(const ncfg_station_set_t *set)
 {
 	static const char *const words[] = { "stopped", "not-heard", "unfit", "turned-away", "no-keys", "lost",
 		"broken" };
@@ -355,21 +420,29 @@ static int hold_until_stopped(const ncfg_station_t *station)
 	for (;;) {
 		char               err[NCFG_ERROR_MAX] = "";
 		char               line[NCFG_ERROR_MAX + 32u];
-		time_t             since = 0;
-		ncfg_station_end_t end;
+		holding_now_t      now = { NULL, 0 };
+		ncfg_station_end_t end = NCFG_STATION_NOT_HEARD;
+		size_t             at;
 		int                wait;
 
 		say_state("joining");
-		end = ncfg_station_hold(station, ncfg_wpa_crypto(), stop_pipe[0], up, &since, err, sizeof(err));
+		for (at = 0; at < set->count && end == NCFG_STATION_NOT_HEARD; at++) {
+			now.network = &set->networks[at];
+			err[0] = '\0';
+			end = ncfg_station_hold(now.network, ncfg_wpa_crypto(), stop_pipe[0], up, &now, err, sizeof(err));
+		}
 		if (end == NCFG_STATION_STOPPED) {
 			return 0;
+		}
+		if (end == NCFG_STATION_NOT_HEARD && set->count > 1u) {
+			(void)snprintf(err, sizeof(err), "none of its %zu networks is heard", set->count);
 		}
 		(void)snprintf(line, sizeof(line), "ended %s: %s", words[end], err);
 		say_state(line);
 		/* **A network that was up a while is tried again at once; one that keeps failing
-		 * is tried less often**, up to half a minute, and a refused key at once only
-		 * once: another passphrase does not become right by asking again. */
-		if (since && time(NULL) - since > 60) {
+		 * is tried less often**, up to half a minute, and refused keys later: another
+		 * passphrase does not become right by asking again. */
+		if (now.since && time(NULL) - now.since > 60) {
 			pause = 2;
 		}
 		wait = end == NCFG_STATION_NO_KEYS ? 30 : end == NCFG_STATION_UNFIT ? 60 : pause;
@@ -385,9 +458,8 @@ static int hold_until_stopped(const ncfg_station_t *station)
 
 int ncfg_station_main(int argc, char **argv)
 {
-	ncfg_station_t   station;
-	char             interface[IFNAMSIZ];
-	char             digest[NCFG_STATION_DIGEST_HEX];
+	ncfg_station_set_t set;
+	size_t           at;
 	char             err[NCFG_ERROR_MAX] = "";
 	char             line[32];
 	struct sigaction stops;
@@ -401,11 +473,13 @@ int ncfg_station_main(int argc, char **argv)
 		return 2;
 	}
 	ncfg_log_accept_from_env();
-	if (!ncfg_station_read_config(argv[1], &station, interface, sizeof(interface), digest, err, sizeof(err))) {
+	if (!ncfg_station_read_config(argv[1], &set, err, sizeof(err))) {
 		ncfg_log_emitf("station", NCFG_LOG_ERROR, "not started: %s", err);
 		return 1;
 	}
-	station.interface = interface;
+	for (at = 0; at < set.count; at++) {
+		set.networks[at].interface = set.interface;
+	}
 	state_file = argv[3];
 	/* Detached, as every backend the daemon starts: the parent waits for nothing more. */
 	child = fork();
@@ -442,12 +516,12 @@ int ncfg_station_main(int argc, char **argv)
 		_exit(1);
 	}
 	(void)close(fd);
-	ncfg_log_emitf("station", NCFG_LOG_INFO, "holding %.*s on %s", (int)station.ssid_length,
-	    (const char *)station.ssid, interface);
-	(void)hold_until_stopped(&station);
-	explicit_bzero(&station, sizeof(station));
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "holding the first heard of %zu network(s), %.*s first, on %s",
+	    set.count, (int)set.networks[0].ssid_length, (const char *)set.networks[0].ssid, set.interface);
+	(void)hold_until_stopped(&set);
+	explicit_bzero(&set, sizeof(set));
 	say_state("stopped");
 	(void)unlink(argv[2]);
-	ncfg_log_emitf("station", NCFG_LOG_INFO, "stopped on %s, as asked", interface);
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "stopped on %s, as asked", argv[1]);
 	_exit(0);
 }

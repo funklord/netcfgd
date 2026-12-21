@@ -54,24 +54,34 @@ ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_w
  * root's alone under the run directory, which holds the key and never the passphrase,
  * and it keeps its pid file and a state file beside it.
  *
- *   station/IFACE.conf    interface, ssid and pmk in hex, and the passphrase's digest
+ *   station/IFACE.conf    the interface, and a line a network, in the order they are tried:
+ *                         ssid and pmk in hex and the passphrase's digest
  *   station/IFACE.pid     its own, written by it
- *   station/IFACE.state   `joining`, `up BSSID`, or `ended WORD: SENTENCE`, replaced whole
+ *   station/IFACE.state   `joining`, `up BSSID SSID`, or `ended WORD: SENTENCE`, replaced whole
  */
 #define NCFG_STATION_PROGRAM_NAME "netcfgd-station"
 #define NCFG_STATION_PATH_MAX 512u
 #define NCFG_STATION_DIGEST_HEX 65u
+/* The most networks one station tries, in turn. */
+#define NCFG_STATION_NETWORKS_MAX 8u
+
+/* What a station is started with: its radio, and the networks it may hold, the first that
+ * is heard of them held. */
+typedef struct {
+	char           interface[16];
+	size_t         count;
+	ncfg_station_t networks[NCFG_STATION_NETWORKS_MAX];
+	char           digests[NCFG_STATION_NETWORKS_MAX][NCFG_STATION_DIGEST_HEX];
+} ncfg_station_set_t;
 
 int ncfg_station_path(const char *run, const char *iface, const char *suffix, char *out, size_t out_size,
     char *err, size_t err_size);
 
-/* The configuration a station is started with: what it joins, the key and the digest by
+/* The configuration a station is started with: what it may join, each key and the digest by
  * which a changed passphrase is noticed. Written 0600 under a directory 0700, whole. */
-int ncfg_station_write_config(const char *run, const char *iface, const ncfg_station_t *station,
-    const char *digest, char *err, size_t err_size);
-/* Read back, INTERFACE_OUT holding IFNAMSIZ and DIGEST NCFG_STATION_DIGEST_HEX. */
-int ncfg_station_read_config(const char *path, ncfg_station_t *station, char *interface_out,
-    size_t interface_size, char *digest, char *err, size_t err_size);
+int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, char *err, size_t err_size);
+/* Read back; the set's `interface` names the radio. */
+int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *err, size_t err_size);
 
 /* Start, by PROGRAM run as NCFG_STATION_PROGRAM_NAME, and wait for its pid file. */
 int ncfg_station_start(const char *run, const char *iface, const char *program, char *err,
@@ -84,11 +94,13 @@ pid_t ncfg_station_running_pid(const char *run, const char *iface);
 int ncfg_station_state(const char *run, const char *iface, char *out, size_t out_size);
 
 /*
- * The network a radio's station holds: of the networks with a passphrase that may be
- * joined of themselves, by WPA2, the one of the lowest metric, the first written where
- * none has one; NULL for none. The document alone decides it, so the plan, the
- * observation and the start all name the same one.
+ * The networks a radio's station may hold, in the order it tries them: those with a
+ * passphrase that join of themselves, by WPA2, the lowest metric first and those with none
+ * after, as written. Their count, at most MAX into OUT. The document alone decides it, so
+ * the plan, the observation and the start all name the same ones. `ncfg_station_network`
+ * is the first of them, or NULL.
  */
+size_t ncfg_station_networks(const ncfg_document_t *desired, const ncfg_wifi_network_t **out, size_t max);
 const ncfg_wifi_network_t *ncfg_station_network(const ncfg_document_t *desired);
 
 /* The program: `netcfgd-station CONFIG PID STATE`. Its exit status. */

@@ -1340,6 +1340,12 @@ device $sta_dev {
 	wifi { backend = "netcfgd" }
 }
 
+network "netcfgd-gone" {
+	wifi   { psk = "@secret:test" }
+	metric = 0
+	config = "null"
+}
+
 network "netcfgd-test" {
 	wifi   { psk = "@secret:test"; proto = "wpa2+wpa3" }
 	metric = 1
@@ -1379,8 +1385,8 @@ check "  with no supplicant on it" \
 station_pid=$(cat "$work/run/station/$sta_dev.pid" 2>/dev/null || true)
 contains "  a process of its own" "$(cat /proc/"${station_pid:-0}"/cmdline 2>/dev/null | tr '\0' ' ')" \
 	"netcfgd-station"
-contains "  and ncfg status says so" "$(innc "$ncfg" status 2>&1 || true)" \
-	"netcfgd's own station on $sta_dev: joined, by the access point"
+contains "  the first heard of its networks, the one before it not being on the air, as ncfg status says" \
+	"$(innc "$ncfg" status 2>&1 || true)" "netcfgd's own station on $sta_dev: joined \`netcfgd-test\`, by the access point"
 check "  whose file holds no passphrase" "$(grep -c "$passphrase" "$work/run/station/$sta_dev.conf" || true)" 0
 sleep 1
 check "  and nothing is left to do" "$(innc "$ncfg" plan 2>/dev/null | head -n 1 || true)" "nothing to do"
@@ -1397,7 +1403,7 @@ innc "$ncfg" apply > "$work/apply-station3.log" 2>&1 || true
 until_said up 600
 contains "  and the right one back, it is up again" "$(station_said)" "up "
 # Taken out of the configuration, the station goes, and the radio with it.
-sed -i '/network "netcfgd-test"/,/^}/d' "$work/etc/netcfgd.conf"
+sed -i '/network "netcfgd-test"/,/^}/d; /network "netcfgd-gone"/,/^}/d' "$work/etc/netcfgd.conf"
 sleep 2
 innc "$ncfg" apply > "$work/apply-station4.log" 2>&1 || true
 waited=0
