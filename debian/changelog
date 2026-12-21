@@ -1,3 +1,10 @@
+netcfgd (0.94-004) unstable; urgency=medium
+
+  * The phone app: the fleet tab says what is wrong on each machine, where it
+    said nothing, and keeps a machine up, lets it go, and turns it on or off.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 21:38:44 +0100
+
 netcfgd (0.94-003) unstable; urgency=medium
 
   * `ncfg alarms`, `ncfg hosts` and `ncfg holds` failed every other time
