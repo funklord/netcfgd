@@ -182,6 +182,11 @@ check $? "a second version, defining a network h3 has of its own, is taken by h1
 wait_for 30 grep -q "the estate's file .* is not taken" "$R/h3/log" && kept 3 'metric = 70'
 check $? "  and refused by h3, which keeps the last it took and says why"
 grep "the estate's file .* is not taken" "$R/h3/log" | head -1 | cut -c1-200 | sed 's/^/    /'
+ncfg config compare h1 h2 h3 > "$R/versions.out" 2>&1
+[ $? -ne 0 ] && grep -q "^the estate's file$" "$R/versions.out" && grep -q '^    h1, h2: [0-9a-f]\{12\}$' "$R/versions.out" &&
+	grep -q '^    h3: [0-9a-f]\{12\}$' "$R/versions.out"
+check $? "  and \`ncfg config compare\` says which version each took"
+sed 's/^/    /' "$R/versions.out"
 rm -f "$R/h3/etc/conf.d/guest.conf"
 wait_for 40 kept 3 'metric = 80'
 check $? "  and takes it by itself once its own is gone"
@@ -259,7 +264,7 @@ wait_for 60 all_at 1
 check $? "  and, with nobody to say that it stands, each puts it back"
 
 if [ $failed -ne 0 ]; then
-	for f in h1/log h2/log h3/log user.log same.out differ.out every.out publish1.out publish2.out move.out broken.out stopped.out cut.out gone.out; do sed "s|^|  $f: |" "$R/$f" 2>/dev/null | tail -25; done
+	for f in h1/log h2/log h3/log user.log same.out differ.out every.out publish1.out publish2.out versions.out move.out broken.out stopped.out cut.out gone.out; do sed "s|^|  $f: |" "$R/$f" 2>/dev/null | tail -25; done
 	echo "node_together: some checks FAILED"
 	exit 1
 fi

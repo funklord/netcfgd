@@ -17,6 +17,7 @@
 #include "ncfg/base.h"
 #include "ncfg/config.h"
 #include "ncfg/log.h"
+#include "ncfg/sha256.h"
 #include "ncfg_fuzznet.h"
 
 #include <errno.h>
@@ -34,6 +35,9 @@ typedef struct {
 	char   key[NCFG_FUZZNET_KEY_TEXT + 64];
 	char   why[NCFG_ERROR_MAX];
 	int    read;
+	/* The first twelve digits of the SHA-256 of the estate's file it took (0350), empty for
+	 * none. */
+	char   estate[13];
 	/* "KEY\tVALUE" each, sorted. */
 	char **lines;
 	size_t count;
@@ -171,6 +175,13 @@ static void read_host(const char *socket, host_t *host)
 		files[at].name = "a file of its configuration";
 		files[at].text = file->text.bytes;
 		files[at].length = file->text.length;
+		if (file->name.length == strlen(NCFG_ESTATE_DROP_IN) &&
+		    strncmp(file->name.bytes, NCFG_ESTATE_DROP_IN, file->name.length) == 0) {
+			char sum[65];
+
+			ncfg_sha256_hex(file->text.bytes ? file->text.bytes : "", file->text.length, sum);
+			(void)snprintf(host->estate, sizeof(host->estate), "%.12s", sum);
+		}
 	}
 	host->read = ncfg_config_estate_keys(files, answer.u.response.u.configs.count, keep, host,
 	    host->why, sizeof(host->why));
@@ -373,6 +384,43 @@ int ncfg_cli_config_compare(const ncfg_cli_options_t *options, const char **name
 	}
 	for (at = 0; read >= 2u && at < keys_count; at++) {
 		differing += (size_t)say_key(keys[at], hosts, hosts_count);
+	}
+	/* Which version of the estate's file each took (0350), where they did not all take the
+	 * same: the one that refused a version shows the last it took. */
+	{
+		size_t first = 0;
+
+		while (first < hosts_count && !hosts[first].read) {
+			first++;
+		}
+		for (at = first + 1u; at < hosts_count; at++) {
+			if (hosts[at].read && strcmp(hosts[at].estate, hosts[first].estate) != 0) {
+				break;
+			}
+		}
+	}
+	if (read >= 2u && at < hosts_count) {
+		size_t one;
+
+		ncfg_out_writef("the estate's file\n");
+		for (at = 0; at < hosts_count; at++) {
+			size_t other;
+			int    said_before = 0;
+
+			for (other = 0; other < at && !said_before; other++) {
+				said_before = hosts[other].read && strcmp(hosts[other].estate, hosts[at].estate) == 0;
+			}
+			if (!hosts[at].read || said_before) {
+				continue;
+			}
+			ncfg_out_writef("    %s", hosts[at].name);
+			for (one = at + 1u; one < hosts_count; one++) {
+				if (hosts[one].read && strcmp(hosts[one].estate, hosts[at].estate) == 0) {
+					ncfg_out_writef(", %s", hosts[one].name);
+				}
+			}
+			ncfg_out_writef(": %s\n", hosts[at].estate[0] ? hosts[at].estate : "(none taken)");
+		}
 	}
 	for (at = 0; at < hosts_count; at++) {
 		if (!hosts[at].read) {

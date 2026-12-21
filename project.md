@@ -5666,8 +5666,9 @@ the sentence that disposes of an alternative in half a line.
      as a plain supplicant does, the lease that ran out asleep is renewed, the
      rfkill watcher still hears, and the confirm window pauses (10.665). Its
      rig check found one fault first (10.791). **What is still unmeasured**:
-     s2idle, which hull does not wake yet; hibernation, which hull can do and the
-     rig does not ask; a real radio rather than mac80211_hwsim, whose access
+     s2idle, which hull does not wake yet; a hibernation held for a while
+     (`SUSPEND_STATE=disk` passes, but hull restores at once, journal 10.809); a
+     real radio rather than mac80211_hwsim, whose access
      point stops beaconing across a resume (10.809); and the one resume watched
      on the holder's laptop (10.338) stays the only one on hardware.
 
@@ -7102,7 +7103,9 @@ and `ncfg config publish` run as root through pkexec, kdesu or `sudo -A`, as the
 tab asks for root. Where nothing can ask, it shows the command to run instead.
 `gui/tests/fleet_tab`, with a stand-in pkexec.
 
-**Left:** showing which version each host took.
+**Which version each host took** is in `ncfg config compare`, where they differ: the first
+twelve digits of each host's `00-estate.conf`, so a host that refused one shows the older
+one beside the keys that differ because of it.
 
 **Tests:** `estate_keys_test`, 24 checks with the five of the file: only the estate's
 passes, an interface is refused by its line, a version is taken, the same again writes
@@ -7110,8 +7113,8 @@ nothing, a version defining a host's own network is refused and the last one sta
 and it is taken once the host's own is gone. `node_together.sh`'s three hosts, each with
 a `/var/lib` of its own: a file published from h1 is taken by all three and they compare
 the same; a second version, defining a network h3 has, is taken by h1 and h2, refused by
-h3 with its reason in the log, and taken by h3 once its own file is gone; a file saying
-a host's own is not published.
+h3 with its reason in the log, `compare` naming the version each host took, and taken by
+h3 once its own file is gone; a file saying a host's own is not published.
 
 ## 10.1085 Where the estate's settings differ between its hosts {#estate-compare}
 

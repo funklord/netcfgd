@@ -63,5 +63,4 @@ beside it.
   a version shows the older values there, and the alarm says why.
 - Who may publish is fuzznet's `named-publishers`. netcfgd adds no permission of its
   own, as the holder had it for all replication.
-- Not built: a per-host view of which version each host took (each host's log and alarm
-  say it today).
+- Which version each host took is in `ncfg config compare` where they differ (10.1086).
