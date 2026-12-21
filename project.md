@@ -7330,6 +7330,11 @@ its node's round waited on another host read its own address by a request, which
 nothing then, and did not say where it would move to. It is read by `ncfg_node_setting` now, which
 is good at any time.
 
+**And the instant is met on time** (fuzznet 08e0ed52, its sec 1923): arming a change asks the node
+for a tick at that moment, `fzn_daemon_due`, and no round of its begins a wait that would run past
+it. Four runs, the latest host 0 to 9 ms after the instant, where one had been 5.8 s. The 10 s
+allowance stays for a round held up anyway, which fuzznet passes over after ten seconds.
+
 **Make before break is proposed** where every host moves to a new address, as 0285 prefers it: said
 once all are ready, with time to call it off. A key or a policy both ends share is not recognised.
 

@@ -84,6 +84,11 @@ int ncfg_together_hold(struct ncfg_daemon_state *state, const char *id, const ch
     const char *text, char *err, size_t err_size);
 int ncfg_together_check(struct ncfg_daemon_state *state, const char *id, const char *known_at,
     char *err, size_t err_size);
+/* Asked for a pass at the instant, in milliseconds, where something serving the loop can
+ * give one: fuzznet's `fzn_daemon_due`, which the node installs. NULL is no such thing,
+ * and the change is met at the next pass, NCFG_TOGETHER_LATE late at most. */
+extern void (*ncfg_together_wake)(unsigned milliseconds);
+
 int ncfg_together_arm(struct ncfg_daemon_state *state, const char *id, int64_t wait_ms,
     uint32_t within, char *err, size_t err_size);
 /* Let go of what is held; refused once it is in force, which `revert` ends. */

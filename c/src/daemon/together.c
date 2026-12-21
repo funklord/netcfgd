@@ -379,6 +379,8 @@ int ncfg_together_check(ncfg_daemon_state_t *state, const char *id, const char *
 	return plan != NULL;
 }
 
+void (*ncfg_together_wake)(unsigned milliseconds);
+
 int ncfg_together_arm(ncfg_daemon_state_t *state, const char *id, int64_t wait_ms, uint32_t within,
     char *err, size_t err_size)
 {
@@ -399,6 +401,11 @@ int ncfg_together_arm(ncfg_daemon_state_t *state, const char *id, int64_t wait_m
 	state->together.due = ncfg_together_now() + wait_ms;
 	state->together.within = within;
 	state->together.stage = NCFG_TOGETHER_ARMED;
+	/* On time, and not after a round of the node's that waits on other hosts: one held
+	 * 5.8 s once (10.1083). */
+	if (ncfg_together_wake) {
+		ncfg_together_wake((unsigned)wait_ms);
+	}
 	ncfg_log_emitf("together", NCFG_LOG_NOTE, "the change `%s` goes in here in %lld ms, with every host "
 	    "that has it, and is undone after %u s unless it is told to stand", id, (long long)wait_ms,
 	    (unsigned)within);

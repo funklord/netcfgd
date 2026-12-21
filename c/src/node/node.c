@@ -9,6 +9,7 @@
  * `ncfg/node.h`, which names no fuzznet type, so the include paths and the
  * feature flags fuzznet's headers need are this directory's alone.
  */
+#include "ncfg/together.h"
 #include "ncfg/node.h"
 
 #include "ncfg/base.h"
@@ -914,6 +915,7 @@ ncfg_node_serve_t ncfg_node_serve(ncfg_node_t *node, const char *const *extra,
 		loop->begin(loop->context);
 	}
 	ncfg_secret_estate_install(estate_read);
+	ncfg_together_wake = fzn_daemon_due;
 	/* Whether anybody visits at all is the host's `visit/` settings, off as
 	 * fuzznet comes, and how far netcfgd lets one go is `remote { visitors }`,
 	 * none unwritten (10.1047): naming the procedures lets neither happen. */

@@ -226,6 +226,8 @@ t = [sum(float(x) * k for x, k in zip(l.split(":"), (3600, 60, 1))) for l in sys
 print(int((max(t) - min(t)) * 1000) if len(t) == 3 else 99999)')
 [ "$spread" -lt 1500 ]
 check $? "  within a moment of each other ($spread ms)"
+late=$(for i in 1 2 3; do sed -n 's/.*goes in now, \([0-9]*\) ms after its instant.*/\1/p' "$R/h$i/log" | tail -1; done | sort -n | tail -1)
+echo "    the latest host came to the instant ${late:-?} ms after it"
 grep -q '10.9.1.3' "$R/h3/etc/conf.d/lan.conf" && [ ! -e "$R/h3/run/undo" ] && [ ! -e "$R/h3/run/together" ]
 check $? "  the files are in place, and nothing waits"
 
