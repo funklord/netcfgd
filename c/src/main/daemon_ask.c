@@ -314,7 +314,7 @@ static ncfg_main_ask_slot_t *slot_for(ncfg_main_ask_t *ask, const uint8_t *key,
 }
 
 /* The length of `text` as fuzznet's local grammar escapes it (its sec 668). */
-static size_t escaped_length(const char *text, size_t length)
+size_t ncfg_main_escaped_length(const char *text, size_t length)
 {
 	size_t at;
 	size_t total = 0;
@@ -343,7 +343,7 @@ size_t ncfg_main_page_of(const char *whole, size_t total, uint64_t digest, size_
 	wrote = snprintf(reply, cap, "ok %zu %zu %zu %016llx\n", total, from, total,
 	    (unsigned long long)digest);
 	if (wrote <= 0 || (size_t)wrote >= cap ||
-	    (escaped_cap && escaped_length(reply, (size_t)wrote) >= escaped_cap)) {
+	    (escaped_cap && ncfg_main_escaped_length(reply, (size_t)wrote) >= escaped_cap)) {
 		return 0u;
 	}
 	count = total - from;
@@ -351,11 +351,11 @@ size_t ncfg_main_page_of(const char *whole, size_t total, uint64_t digest, size_
 		count = cap - (size_t)wrote;
 	}
 	if (escaped_cap) {
-		size_t room = escaped_cap - escaped_length(reply, (size_t)wrote);
+		size_t room = escaped_cap - ncfg_main_escaped_length(reply, (size_t)wrote);
 		size_t take = 0;
 
 		while (take < count) {
-			size_t one = escaped_length(whole + from + take, 1u);
+			size_t one = ncfg_main_escaped_length(whole + from + take, 1u);
 
 			if (one > room) {
 				break;

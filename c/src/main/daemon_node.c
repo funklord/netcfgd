@@ -732,6 +732,81 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
 	return n;
 }
 
+size_t ncfg_main_list_fit(char *reply, size_t length, size_t cap, size_t escaped_cap, int counted)
+{
+	unsigned long from;
+	unsigned long shown;
+	unsigned long rows = 0;
+	char          head[96];
+	size_t        begin;
+	size_t        end;
+	size_t        used;
+	int           more = 0;
+	int           wrote;
+	int           at = 0;
+
+	if (escaped_cap == 0u || length == 0u || length >= cap ||
+	    ncfg_main_escaped_length(reply, length) < escaped_cap) {
+		return length;
+	}
+	reply[length] = '\0';
+	if ((counted ? sscanf(reply, "ok %lu %lu %d%n", &from, &shown, &more, &at) != 3
+	             : sscanf(reply, "ok %lu %lu%n", &from, &shown, &at) != 2) || reply[at] != ' ') {
+		return length;
+	}
+	begin = (size_t)at;
+	while (length > begin && (reply[length - 1u] == '\n' || reply[length - 1u] == '\r')) {
+		reply[--length] = '\0';
+	}
+	/* The head with as many rows as there were, which is the longest it gets. */
+	wrote = snprintf(head, sizeof(head), counted ? "ok %lu %lu 1" : "ok %lu %lu", from, shown);
+	used = ncfg_main_escaped_length(head, (size_t)wrote);
+	end = begin;
+	while (reply[end] == ' ') {
+		const size_t row = 1u + strcspn(reply + end + 1u, " ");
+		const size_t cost = ncfg_main_escaped_length(reply + end, row);
+
+		if (used + cost >= escaped_cap) {
+			if (rows > 0u) {
+				break;
+			}
+			/* Byte by byte, and never in the middle of a `%XX`. */
+			{
+				size_t take = 0;
+
+				while (take < row) {
+					const size_t one = reply[end + take] == '%' ? 3u : 1u;
+					const size_t each = ncfg_main_escaped_length(reply + end + take, one);
+
+					if (take + one > row || used + each >= escaped_cap) {
+						break;
+					}
+					used += each;
+					take += one;
+				}
+				memmove(reply + end + take, reply + end + row, length - end - row + 1u);
+				length -= row - take;
+				end += take;
+				rows = 1u;
+			}
+			break;
+		}
+		used += cost;
+		end += row;
+		rows++;
+	}
+	if (counted) {
+		wrote = snprintf(head, sizeof(head), "ok %lu %lu %d", from, rows,
+		    more || reply[end] == ' ' ? 1 : 0);
+	}
+	/* No longer than the head it replaces, whose SHOWN was the larger. */
+	memmove(reply + wrote, reply + begin, end - begin);
+	memcpy(reply, head, (size_t)wrote);
+	length = (size_t)wrote + end - begin;
+	reply[length] = '\0';
+	return length;
+}
+
 size_t ncfg_main_node_alarms(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
     const char *args, size_t length, char *reply, size_t cap,
     size_t (*ask)(const char *line, char *said, size_t said_cap))

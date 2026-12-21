@@ -168,6 +168,24 @@ raiser=$(sed -n 's/^\([0-9a-f]\{16\}\) error netcfgd.config .*/\1/p' "$R/alarms.
 timeout 10 "$C" alarms seen "$raiser" netcfgd.config --run-dir "$R/run" > /dev/null 2>&1 &&
 	timeout 10 "$C" alarms --run-dir "$R/run" 2>&1 | grep -q ' netcfgd.config seen: '
 check $? "  and \`ncfg alarms seen\` marks it seen, still standing"
+# A dozen of them, whose spaces are escaped twice on the way: more than one answer holds.
+python3 -I -c '
+import socket, sys
+for i in range(12):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(6); s.connect(sys.argv[1])
+    s.sendall(b"add alarm test.many%d warning this is number %d of a good many things wrong at once\n" % (i, i)); s.recv(4096)
+' "$R/run/fuzznet.sock"
+timeout 20 "$C" alarms --run-dir "$R/run" > "$R/alarms.many" 2>&1
+check $? "a dozen alarms are listed too ($(head -1 "$R/alarms.many" | cut -c1-60))"
+[ "$(grep -c 'test.many[0-9]* .*number [0-9]* of a good many things wrong at once$' "$R/alarms.many")" = 12 ] &&
+	[ "$(sort -u "$R/alarms.many" | wc -l)" = "$(wc -l < "$R/alarms.many")" ]
+check $? "  every one, whole and once"
+python3 -I -c '
+import socket, sys
+for i in range(12):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(6); s.connect(sys.argv[1])
+    s.sendall(b"remove alarm test.many%d\n" % i); s.recv(4096)
+' "$R/run/fuzznet.sock"
 rm -f "$R/conf/conf.d/broken.conf"
 n=0
 while alarms | grep -q 'netcfgd.config' && [ $n -le 50 ]; do sleep 0.5; n=$((n + 1)); done

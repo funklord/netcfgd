@@ -1776,12 +1776,12 @@ static size_t node_call(void *context, const char *name, const uint8_t *key,
 		    args, length, answer, cap, escaped_cap);
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTUP) == 0) {
-		return ncfg_main_node_hostup(driven->policy, key ? NULL : peer, args, length, answer, cap,
-		    ncfg_node_local);
+		return ncfg_main_list_fit(answer, ncfg_main_node_hostup(driven->policy, key ? NULL : peer,
+		    args, length, answer, cap, ncfg_node_local), cap, escaped_cap, 1);
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_ALARMS) == 0) {
-		return ncfg_main_node_alarms(driven->policy, key ? NULL : peer, args, length, answer, cap,
-		    ncfg_node_local);
+		return ncfg_main_list_fit(answer, ncfg_main_node_alarms(driven->policy, key ? NULL : peer,
+		    args, length, answer, cap, ncfg_node_local), cap, escaped_cap, 1);
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_GRANT) == 0) {
 		return ncfg_main_node_grant(driven->policy, key,
@@ -1789,8 +1789,8 @@ static size_t node_call(void *context, const char *name, const uint8_t *key,
 		    driven->desk ? driven->desk->factory_dir : NULL, args, length, answer, cap);
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTS) == 0) {
-		return ncfg_main_node_hosts(driven->policy, key ? NULL : peer, args, length, answer, cap,
-		    ncfg_node_local);
+		return ncfg_main_list_fit(answer, ncfg_main_node_hosts(driven->policy, key ? NULL : peer,
+		    args, length, answer, cap, ncfg_node_local), cap, escaped_cap, 0);
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_STATUS) != 0) {
 		return 0u;

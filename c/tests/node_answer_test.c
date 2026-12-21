@@ -144,6 +144,61 @@ static size_t estate_ask(const char *line, char *said, size_t said_cap)
 	return hostup_ask(line, said, said_cap);
 }
 
+/* fuzznet's page of a list, cut to what is carried once escaped again. */
+static void a_list_is_cut_to_what_is_carried(void)
+{
+	char         page[4096];
+	char         was[4096];
+	size_t       length;
+	size_t       n;
+	unsigned     row;
+	unsigned long from;
+	unsigned long shown;
+	int          more;
+
+	(void)snprintf(page, sizeof(page), "ok 7 2 0 aa,x,note,1,0,all%%20well bb,x,note,1,0,so%%20so\n");
+	(void)snprintf(was, sizeof(was), "%s", page);
+	n = ncfg_main_list_fit(page, strlen(page), sizeof(page), 1020u, 1);
+	check(n == strlen(was) && strcmp(page, was) == 0, "a list that fits is handed on as it is");
+
+	length = (size_t)snprintf(page, sizeof(page), "ok 7 10 0");
+	for (row = 0; row < 10u; row++) {
+		length += (size_t)snprintf(page + length, sizeof(page) - length,
+		    " %016x,netcfgd.drift,warning,1766340000000,0,a%%20b%%20c%%20d%%20e%%20f%%20g%%20%u", row, row);
+	}
+	n = ncfg_main_list_fit(page, length, sizeof(page), 1020u, 1);
+	check(sscanf(page, "ok %lu %lu %d", &from, &shown, &more) == 3 && from == 7u && shown > 3u &&
+	          shown < 10u && more == 1 && n == strlen(page) && ncfg_main_escaped_length(page, n) < 1020u,
+	    "one that does not is cut, and says there is more");
+	for (row = 0, n = 0; page[n]; n++) {
+		row += page[n] == ' ';
+	}
+	check(row == 3u + (unsigned)shown && page[n - 1u] == (char)('0' + shown - 1u),
+	    "  at the end of a row, as many as it says");
+
+	length = (size_t)snprintf(page, sizeof(page), "ok 0 1 0 aa,x,note,1,0,");
+	while (length < 900u) {
+		length += (size_t)snprintf(page + length, sizeof(page) - length, "%%C3%%A5");
+	}
+	n = ncfg_main_list_fit(page, length, sizeof(page), 1020u, 1);
+	check(strncmp(page, "ok 0 1 0 aa,x,note,1,0,%C3%A5", 29) == 0 && (n - 23u) % 3u == 0u && n < length &&
+	          ncfg_main_escaped_length(page, n) < 1020u,
+	    "a row too long by itself loses the end of its text, and no half of a byte");
+
+	length = (size_t)snprintf(page, sizeof(page), "ok 40 15");
+	for (row = 0; row < 15u; row++) {
+		length += (size_t)snprintf(page + length, sizeof(page) - length, " %064x,contact", 0x5fu + row);
+	}
+	n = ncfg_main_list_fit(page, length, sizeof(page), 1020u, 0);
+	check(strncmp(page, "ok 40 15 0000", 13) == 0 && n < length && n == strlen(page) &&
+	          strcmp(page + n - 8u, ",contact") == 0 && ncfg_main_escaped_length(page, n) < 1020u,
+	    "the hosts, whose head counts nothing, are cut at a row and the head let be");
+
+	(void)snprintf(page, sizeof(page), "denied %.1200s", was);
+	n = strlen(page);
+	check(ncfg_main_list_fit(page, n, sizeof(page), 20u, 1) == n, "what is no list is left alone");
+}
+
 /*
  * fuzznet's holds for a local user (10.1022), judged by that user's grant
  * (0347): reading is `view`, holding this machine `laptop`, holding another
@@ -380,6 +435,7 @@ int main(void)
 	    "the control socket's status, to compare against");
 	whole_status = &whole;
 	an_address_is_told_and_moved();
+	a_list_is_cut_to_what_is_carried();
 	a_hold_is_judged_by_the_users_grant();
 	a_grant_from_the_estate_needs_its_admin();
 

@@ -9400,6 +9400,12 @@ still standing, then cleared once mended); `node_answer_test` (view reads, may
 not mark seen, laptop may; another host refused; a host not 16 digits
 malformed); `gui/tests/fleet_tab.cpp` (the column: how many, the worst first).
 
+**A page is cut to what is carried** (2026-12-21). fuzznet's list fits its own reply, and is escaped
+again as a procedure's answer, where each space of a text costs five bytes for three: with six or
+so alarms up the answer passed the bound, and `ncfg alarms` and the column failed on every machine,
+just when something was wrong. `ncfg_main_list_fit` keeps the whole rows that fit, for `alarms`,
+`hostup` and `hosts`, and the asker's next page takes the rest.
+
 ## 10.1025 A grant set from another host {#grant-from-the-estate}
 
 Status:  settled 2026-12-14

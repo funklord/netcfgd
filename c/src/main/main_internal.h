@@ -434,6 +434,14 @@ size_t ncfg_main_node_grant(const ncfg_main_policy_t *policy, const uint8_t *key
  * not ask fuzznet's `list alarm`, it being the node's own user's: `list
  * [FROM]` at `view`, `seen HOST SUBJECT` at `laptop`.
  */
+/* How long `text` is once fuzznet has escaped it. */
+size_t ncfg_main_escaped_length(const char *text, size_t length);
+/* **One of fuzznet's lists, handed on in a procedure's answer**: cut to the whole rows that
+ * fit `escaped_cap` once escaped again, and the asker takes the rest by its next page.
+ * `counted` for `ok FROM SHOWN MORE ROW...`, whose head is made to say so; not for `list
+ * peer`'s `ok TOTAL FROM ROW...`, whose rows the asker counts. A row too long by itself loses the end
+ * of its last field. Anything else is left as it is. The answer's length. */
+size_t ncfg_main_list_fit(char *reply, size_t length, size_t cap, size_t escaped_cap, int counted);
 size_t ncfg_main_node_alarms(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
     const char *args, size_t length, char *reply, size_t cap,
     size_t (*ask)(const char *line, char *said, size_t said_cap));
