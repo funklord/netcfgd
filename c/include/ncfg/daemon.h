@@ -515,6 +515,12 @@ int ncfg_authz_permitted(const ncfg_authz_roots_t *roots, const ncfg_control_t *
 int ncfg_authz_visitor_policy(const ncfg_remote_policy_t *remote, int granted,
     ncfg_remote_policy_t *out);
 
+/* The same for a host of this estate's that its rules let less than manage: the
+ * lower of the highest tier `remote` opens to the estate and `granted`, the rule's.
+ * `visitors` says nothing of one. */
+int ncfg_authz_member_policy(const ncfg_remote_policy_t *remote, int granted,
+    ncfg_remote_policy_t *out);
+
 /*
  * Every tier this peer satisfies, written into `out` in tier order.
  *

@@ -419,20 +419,10 @@ static int local_holds(const ncfg_authz_roots_t *roots, const ncfg_control_t *co
 	return 0;
 }
 
-/*
- * Decide for a remote caller: may this tier be reached from off the machine?
- *
- * **Peer credentials are not consulted, and that is deliberate.** Every remote
- * caller arrives as the agent, so its uid says who is running the agent rather
- * than who is calling -- checking it would be checking the wrong thing while
- * appearing to check the right one. The agent decides who the caller is; this
- * decides what remote can ever reach, whoever they are.
- */
-int ncfg_authz_visitor_policy(const ncfg_remote_policy_t *remote, int granted,
-    ncfg_remote_policy_t *out)
+/* `remote` opened to the lower of `cap` and `granted`, and to nothing where either is
+ * no tier. */
+static int lowered(int cap, int granted, ncfg_remote_policy_t *out)
 {
-	int cap = remote && remote->visitors.has ? (int)remote->visitors.value : NCFG_VISITORS_NONE;
-
 	memset(out, 0, sizeof(*out));
 	if (granted < cap) {
 		cap = granted;
@@ -447,6 +437,31 @@ int ncfg_authz_visitor_policy(const ncfg_remote_policy_t *remote, int granted,
 	return cap;
 }
 
+int ncfg_authz_visitor_policy(const ncfg_remote_policy_t *remote, int granted,
+    ncfg_remote_policy_t *out)
+{
+	return lowered(remote && remote->visitors.has ? (int)remote->visitors.value
+	                                              : NCFG_VISITORS_NONE, granted, out);
+}
+
+int ncfg_authz_member_policy(const ncfg_remote_policy_t *remote, int granted,
+    ncfg_remote_policy_t *out)
+{
+	return lowered(remote_allows(remote, NCFG_TIER_ROOT)     ? NCFG_VISITORS_ADMIN
+	               : remote_allows(remote, NCFG_TIER_LAPTOP) ? NCFG_VISITORS_LAPTOP
+	               : remote_allows(remote, NCFG_TIER_VIEW)   ? NCFG_VISITORS_VIEW
+	                                                         : NCFG_VISITORS_NONE, granted, out);
+}
+
+/*
+ * Decide for a remote caller: may this tier be reached from off the machine?
+ *
+ * **Peer credentials are not consulted, and that is deliberate.** Every remote
+ * caller arrives as the agent, so its uid says who is running the agent rather
+ * than who is calling -- checking it would be checking the wrong thing while
+ * appearing to check the right one. The agent decides who the caller is; this
+ * decides what remote can ever reach, whoever they are.
+ */
 static int check_remote(const ncfg_remote_policy_t *remote, const ncfg_proto_request_t *request,
     char *err, size_t err_size)
 {

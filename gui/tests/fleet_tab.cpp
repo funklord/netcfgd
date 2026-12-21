@@ -101,6 +101,7 @@ int main(int argc, char **argv)
 	script.write("#!/bin/sh\n"
 	             "case \"$1\" in\n"
 	             "reload|hosts|secret|hold|release|turn-on|turn-off)\n"
+	             "  [ \"$2\" = let ] && { echo \"$*\" > \"$FLEET_LOG.let\"; echo 'a may look at the others'; exit 0; }\n"
 	             "  echo \"$*\" >> \"$FLEET_LOG.acts\"\n"
 	             "  [ \"$1\" = secret ] && cat >> \"$FLEET_LOG.input\"\n"
 	             "  [ \"$FLEET_MODE\" = refuse ] && { echo 'ncfg: group has no members' >&2; "
@@ -261,6 +262,49 @@ int main(int argc, char **argv)
 		      QString::fromUtf8(got));
 		if (shown) {
 			shown->close();
+		}
+
+		/* What a machine may do on the others (10.1088): asked of the one selected. */
+		auto *cells = view.findChild<QTableWidget *>();
+		auto *let = view.findChild<QPushButton *>(QStringLiteral("fleet_let"));
+
+		check(cells && let, "the fleet tab has What it may do");
+		if (cells && let) {
+			const QString key = QString(64, QLatin1Char('a'));
+
+			for (int row = 0; row < cells->rowCount(); row++) {
+				if (cells->item(row, cells->columnCount() - 1)->text().startsWith(QStringLiteral("aaaa"))) {
+					cells->selectRow(row);
+				}
+			}
+			QTimer::singleShot(200, &view, [&view]() {
+				auto *ask = view.findChild<QDialog *>(QStringLiteral("fleet_let_ask"));
+				auto *choice = ask ? ask->findChild<QComboBox *>(QStringLiteral("let_choice")) : nullptr;
+
+				if (choice) {
+					choice->setCurrentIndex(choice->findData(QStringLiteral("view")));
+					ask->accept();
+				} else if (ask) {
+					ask->reject();
+				}
+			});
+			let->click();
+			said = nullptr;
+			waited.restart();
+			while (!(said && said->text().contains(QStringLiteral("may look"))) && waited.elapsed() < 10000) {
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+				shown = view.findChild<QDialog *>(QStringLiteral("fleet_let_dialog"));
+				said = shown ? shown->findChild<QLabel *>(QStringLiteral("run_said")) : nullptr;
+			}
+			QFile told(log + QStringLiteral(".let"));
+			const QByteArray argv = told.open(QIODevice::ReadOnly) ? told.readAll() : QByteArray();
+			check(said && said->text().contains(QStringLiteral("may look")) &&
+			          argv.trimmed() == "hosts let " + key.toUtf8() + " view",
+			      "  and hands the choice to `ncfg hosts let` as root, and says what came of it",
+			      QString::fromUtf8(argv));
+			if (shown) {
+				shown->close();
+			}
 		}
 		pkexec.remove();
 	}

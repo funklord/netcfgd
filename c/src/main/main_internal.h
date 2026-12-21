@@ -702,7 +702,7 @@ typedef struct {
 
 /* A visitor's call is answered by this policy, and logged as `principal`, until
  * it is called again with NULL (10.1047). The calling thread's alone. */
-void ncfg_main_ask_visiting(const ncfg_remote_policy_t *policy, const char *principal);
+void ncfg_main_ask_visiting(const ncfg_remote_policy_t *policy, const char *principal, int member);
 /* A visitor's call of a welcomed procedure, judged by `remote { visitors }` and
  * their grant from fuzznet (10.1047); 0 where nobody is visiting. */
 size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_main_policy_t *policy,

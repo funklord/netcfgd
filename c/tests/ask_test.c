@@ -137,11 +137,13 @@ static const char *once(ncfg_main_ask_t *ask, const uint8_t *key, const ncfg_pee
  * what the host's owner granted them. */
 static const char *visitor_name = "login:alice";
 static int         visitor_granted = NCFG_VISITORS_ADMIN;
+static int         visitor_member;
 
 static int as_visitor(ncfg_node_visit_t *visit)
 {
 	visit->principal = visitor_name;
 	visit->granted = visitor_granted;
+	visit->member = visitor_member;
 	return 1;
 }
 
@@ -566,6 +568,42 @@ int main(void)
 		    "  and with one, applies");
 		check(guest.operator_count == 0u,
 		    "  and is noted as no operator of the estate (10.1042)");
+
+		/* A host of the estate's that its rules let less than manage: judged by
+		 * what `remote` opens to the estate, and never by `visitors`. */
+		{
+			ncfg_remote_policy_t estate;
+
+			memset(&estate, 0, sizeof(estate));
+			estate.root = 1;
+			visitor_member = 1;
+			visitor_granted = NCFG_VISITORS_VIEW;
+			said = visiting(&guest, &estate, "{\"request\":\"plan\"}", 0u);
+			check(runs == 3u && strncmp(said, "{\"response\":\"x\"", 15) == 0,
+			    "a member the estate's rules let look reads, with `visitors` unwritten");
+			said = visiting(&guest, &estate, "{\"request\":\"apply\",\"confirm\":90}", 0u);
+			check(runs == 3u && strstr(said, "error") != NULL &&
+			          strstr(said, "estate's rules") != NULL && strstr(said, "visitor") == NULL,
+			    "  changes nothing though `remote` opens admin, and is told why");
+			visitor_granted = NCFG_VISITORS_LAPTOP;
+			check(ncfg_authz_member_policy(&estate, visitor_granted, &judged) ==
+			          NCFG_VISITORS_LAPTOP && judged.laptop && !judged.root,
+			    "  let use, is held to laptop");
+			estate.root = 0;
+			estate.view = 1;
+			check(ncfg_authz_member_policy(&estate, visitor_granted, &judged) ==
+			          NCFG_VISITORS_VIEW && judged.view && !judged.laptop,
+			    "  and to view where `remote` opens no more to anybody");
+			estate.view = 0;
+			estate.visitors.has = 1;
+			estate.visitors.value = NCFG_VISITORS_ADMIN;
+			said = visiting(&guest, &estate, "{\"request\":\"plan\"}", 0u);
+			check(runs == 3u && strncmp(said, "denied ", 7) == 0 &&
+			          strstr(said, "`remote` opens nothing") != NULL,
+			    "  and gets nothing from `visitors` where `remote` opens nothing");
+			visitor_member = 0;
+			visitor_granted = NCFG_VISITORS_ADMIN;
+		}
 
 		(void)ncfg_node_visiting(&visit);
 		memcpy(alice, visit.key, sizeof(alice));

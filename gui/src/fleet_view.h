@@ -84,6 +84,8 @@ public:
 	/* FILE as the estate's file, `ncfg config publish` as root (0350): what it says shown
 	 * in a dialog, or the command to run where nothing here can ask for root. */
 	void publish_file(const QString &file);
+	/* What the machine of KEY may do on the others, `ncfg hosts let KEY TIER` as root. */
+	void let(const QString &key, const QString &tier);
 
 public slots:
 	/* One round, unless one is still going: a slow node must not stack up
@@ -116,6 +118,7 @@ private:
 	void ask_together();
 	void ask_compare();
 	void ask_publish();
+	void ask_let();
 	void ask_pair();
 	void ask_holds();
 	/* One `ncfg` run a round whose output fills a column, kept as last known

@@ -6146,7 +6146,7 @@ holder's rather than a worker's:
 - ~~netcfgd and diskcfgd move to the newer fuzznet together~~ -- the holder agreed 2026-12-17: one
   round, tried in a rig first. Done for d4a5237d in 0.91. The next is db0a157f, both trees at it
   since 2026-12-20: `c-test` whole, and `make hull-home` from 0.91 upgraded the three machines one
-  by one, 277 checks, no ping lost.
+  by one, 277 checks, no ping lost. Then 922cc9ee, netcfgd alone from 2026-12-21, which talks to it.
 - ~~Is netcfgd to have a supplicant of its own after all?~~ -- yes, slowly and securely: 0348. What
   waits for the holder is **which crypto library it may use for WPA2** (dirigent 15): the machine's
   own libcrypto, loaded where there is one, or a small one carried along, BearSSL's, which OpenWrt
@@ -7073,6 +7073,40 @@ their only witness saying `skipped: logging is compiled out` -- C tests by
 exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
+
+## 10.1088 A host of the estate held to less than manage {#member-rules}
+
+Status:  settled 2026-12-21
+Decides: member-rules
+
+`remote` opens a tier to the whole estate, so a machine that only watches the others could
+change every one of them, and whoever broke into it was an administrator everywhere. fuzznet's
+rules (its secs 1871, 1888 and 1899) say what a machine or a person may do, once for the estate,
+and since 922cc9ee a program is told of one that is let less than manage (`member`, sec 1912).
+
+**A member is judged by the lower of `remote` and the rule's level**, `look` as view and `use` as
+laptop, and never by `remote { visitors }`, which is for those outside: until then such a host was
+taken for a visitor, and refused everything wherever `visitors` was unwritten. It comes in the
+procedures that take visitors (10.1047) and in no other, so `do`, `hosts` and `eventlog` refuse it.
+
+**`ncfg hosts let HOST none|view|laptop|admin|default`** writes the rule, for `ncfg visitor`'s
+reason (10.1049): where netcfgd is the only fuzznet program, nothing else can. What it settles:
+
+- **It is said of the machine**, `machine:HEX`, not of the host's key, as whoever is on a machine
+  can use any host there. A host tells the estate its machine within minutes of joining.
+- **It covers all that fuzznet offers.** A rule for netcfgd's procedures alone was rejected: it would
+  be one rule for each of them, and one forgotten would be open.
+- **Not of the machine it is asked from**, which could not take it back.
+- `admin` is written and not merely the absence of a rule, since an estate may start from `deny`;
+  `default` says nothing.
+
+In the window it is the fleet tab's *What it may do...*, of the machine selected, as root.
+
+fuzznet 922cc9ee also finds hosts that all moved at once, which the pins between it and db0a157f
+did not, and gives up the port when a face hands over.
+
+Tests: `ask_test`; `node_fleet.sh`, a member let look by fuzznet's own verb and then by the command,
+which reads A, cannot reload it, and can once the rule is gone; `gui/tests/fleet_tab`.
 
 ## 10.1087 A first configuration from the window {#first-config-window}
 

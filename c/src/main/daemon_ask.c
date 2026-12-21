@@ -54,11 +54,19 @@
  * NULL for every other caller. Set around one call by `ncfg_main_ask_visiting`. */
 static _Thread_local const ncfg_remote_policy_t *visiting_policy;
 static _Thread_local const char                 *visiting_principal;
+/* Of this estate, let less than manage by its rules, and no visitor. */
+static _Thread_local int                         visiting_member;
 
-void ncfg_main_ask_visiting(const ncfg_remote_policy_t *policy, const char *principal)
+void ncfg_main_ask_visiting(const ncfg_remote_policy_t *policy, const char *principal, int member)
 {
 	visiting_policy = policy;
+	visiting_member = policy && member;
 	visiting_principal = policy ? principal : NULL;
+}
+
+static const char *visiting_as(void)
+{
+	return visiting_member ? "of the estate, held to its rules" : "visiting";
 }
 
 /* The same caller, asking the same thing: a remote key, or a local uid. */
@@ -443,20 +451,22 @@ static int answer(ncfg_main_ask_t *ask, const ncfg_proto_request_t *request,
 			const char *needs = ncfg_tier_name((int)ncfg_tier_of(request->kind));
 
 			if (request->kind != NCFG_PROTO_REQ_SECRET_GET) {
-				ncfg_error_set(err, err_size,
-				    "not permitted to a visitor: this needs the `%s` tier, past what this "
-				    "machine's `remote { visitors }` and its owner's `visit/` grant for you "
-				    "allow", needs ? needs : "admin");
+				ncfg_error_set(err, err_size, visiting_member
+				    ? "not permitted: this needs the `%s` tier, past what the estate's rules "
+				      "let you here, or what this machine's `remote` opens to the estate"
+				    : "not permitted to a visitor: this needs the `%s` tier, past what this "
+				      "machine's `remote { visitors }` and its owner's `visit/` grant for you "
+				      "allow", needs ? needs : "admin");
 			}
-			ncfg_log_emitf("visit", NCFG_LOG_NOTE, "%s, visiting, asked for what their "
+			ncfg_log_emitf("visit", NCFG_LOG_NOTE, "%s, %s, asked for what their "
 			    "tier does not reach; refused: %s", visiting_principal ? visiting_principal :
-			    "a visitor", err);
+			    "a visitor", visiting_as(), err);
 		}
 		return 0;
 	}
 	if (visiting_policy && ncfg_tier_of(request->kind) != NCFG_TIER_VIEW) {
-		ncfg_log_emitf("visit", NCFG_LOG_NOTE, "%s, visiting, changes this machine",
-		    visiting_principal ? visiting_principal : "a visitor");
+		ncfg_log_emitf("visit", NCFG_LOG_NOTE, "%s, %s, changes this machine",
+		    visiting_principal ? visiting_principal : "a visitor", visiting_as());
 	}
 	if (request->kind == NCFG_PROTO_REQ_MONITOR) {
 		ncfg_error_set(err, err_size,

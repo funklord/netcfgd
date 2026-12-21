@@ -473,7 +473,8 @@ static int hostup_word(const char *word, size_t max)
  * -- which keeps their staged requests and kept answers apart from anybody
  * else's -- and are judged by the lower of `remote { visitors }` and what the
  * host's owner granted them, never by the `remote` block that opens this
- * machine to its estate.
+ * machine to its estate. **A host of the estate's that its rules let less than
+ * manage** comes the same way and is judged by that block, lowered to the rule.
  */
 size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_main_policy_t *policy,
     const ncfg_observed_t *observed, const char *name, const char *args, size_t length,
@@ -489,10 +490,20 @@ size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_main_policy_t *poli
 	if (!ncfg_node_visiting(&visit)) {
 		return 0u;
 	}
-	tier = ncfg_authz_visitor_policy(&policy->remote, visit.granted, &judged);
+	tier = visit.member ? ncfg_authz_member_policy(&policy->remote, visit.granted, &judged)
+	                    : ncfg_authz_visitor_policy(&policy->remote, visit.granted, &judged);
 	if (tier == NCFG_VISITORS_NONE) {
 		int wrote;
 
+		if (visit.member) {
+			ncfg_log_emitf("visit", NCFG_LOG_NOTE, "%.128s, of the estate, held to its "
+			    "rules, called %s; refused: %s", visit.principal, name,
+			    visit.granted == NCFG_VISITORS_NONE
+			        ? "the rules let them nothing here"
+			        : "this machine opens nothing to its estate (`remote`)");
+			return say(answer, cap, "denied", "this machine's `remote` opens nothing to the "
+			    "estate, or the estate's rules let you nothing here");
+		}
 		ncfg_log_emitf("visit", NCFG_LOG_NOTE, "%.128s, visiting, called %s; refused: %s",
 		    visit.principal, name,
 		    visit.granted == NCFG_VISITORS_NONE
@@ -504,7 +515,7 @@ size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_main_policy_t *poli
 	}
 	(void)clock_gettime(CLOCK_MONOTONIC, &now);
 	now_ms = (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
-	ncfg_main_ask_visiting(&judged, visit.principal);
+	ncfg_main_ask_visiting(&judged, visit.principal, visit.member);
 	if (strcmp(name, NCFG_NODE_PROCEDURE_STATUS) == 0) {
 		/* The status as an operator's is judged, by the `remote` policy, here
 		 * the visitor's: the rest of the policy is the machine's own. */
@@ -524,7 +535,7 @@ size_t ncfg_main_node_visit(ncfg_main_ask_t *ask, const ncfg_main_policy_t *poli
 	} else {
 		said = 0u; /* not welcomed: fuzznet refuses it before here */
 	}
-	ncfg_main_ask_visiting(NULL, NULL);
+	ncfg_main_ask_visiting(NULL, NULL, 0);
 	return said;
 }
 

@@ -270,10 +270,16 @@ extern const char *(*ncfg_node_visitor_source)(void);
  * host's owner granted them in fuzznet's `visit/` settings -- `visit/admin`
  * the top, a permit with `w` laptop, with `r` view -- as an `ncfg_visitors_t`.
  * 1 while one is being answered, 0 otherwise.
+ *
+ * **Or a host of this estate's that its rules let less than manage** (`member`,
+ * fuzznet's secs 1899 and 1912), which calls the same way: `granted` is the
+ * rule's level, look as view and use as laptop. It is no visitor, and is judged
+ * by what `remote` opens to the estate.
  */
 typedef struct {
 	const char *principal;
 	int         granted;
+	int         member;
 	/* A key of their own, BLAKE2b of who they are: what keeps their staged
 	 * requests and kept answers apart from everybody else's. */
 	uint8_t     key[32];

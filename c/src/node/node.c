@@ -779,6 +779,14 @@ static int visiting_from_fuzznet(ncfg_node_visit_t *visit)
 		return 0;
 	}
 	visit->principal = visiting->principal;
+	if (visiting->member) {
+		visit->member = 1;
+		visit->granted = visiting->level >= 3   ? NCFG_VISITORS_ADMIN
+		                 : visiting->level == 2 ? NCFG_VISITORS_LAPTOP
+		                 : visiting->level == 1 ? NCFG_VISITORS_VIEW
+		                                        : NCFG_VISITORS_NONE;
+		return 1;
+	}
 	visit->granted = visiting->admin        ? NCFG_VISITORS_ADMIN
 	                 : visiting->may_change ? NCFG_VISITORS_LAPTOP
 	                 : visiting->may_read   ? NCFG_VISITORS_VIEW

@@ -9,6 +9,7 @@
 #include "table_view.h"
 #include "together_dialog.h"
 
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -116,6 +117,13 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	    "stays up for the holds and goes off when they end. Needs the admin grant."));
 	connect(off_button, &QPushButton::clicked, this, [this]() { (void)switch_selected(false); });
 	table->add_control(off_button);
+	/* What the selected machine may do on the others (10.1088). */
+	auto *let_button = new QPushButton(tr("What it may do..."), this);
+	let_button->setObjectName(QStringLiteral("fleet_let"));
+	let_button->setToolTip(tr(
+	    "Hold the selected machine to less than the others: one that is only to watch them, say."));
+	connect(let_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_let);
+	table->add_control(let_button);
 	/* One change on several of them at the same moment (0349). */
 	auto *together_button = new QPushButton(QStringLiteral("Change together..."), this);
 	together_button->setObjectName(QStringLiteral("fleet_together"));
@@ -150,6 +158,7 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	 * answers that it could not run a program is no use to the person. */
 	reload_button->hide();
 	member_button->hide();
+	let_button->hide();
 	hold_button->hide();
 	release_button->hide();
 	on_button->hide();
@@ -874,28 +883,89 @@ void ncfg_fleet_view::ask_publish()
 	}
 }
 
-void ncfg_fleet_view::publish_file(const QString &file)
+/* `ncfg ARGUMENTS` as root, shown as `show_run` shows it; where nothing here can ask for
+ * root, the command to type. */
+static void show_run_as_root(QWidget *parent, const QString &name, const QString &title, const QString &asking,
+                             const QStringList &arguments, int limit_ms)
 {
 	const QString elevate = ncfg_access_view::elevator();
-	QStringList   arguments;
+	QStringList   all;
 
 	if (elevate.isEmpty()) {
-		QMessageBox box(QMessageBox::Information, tr("Publish shared settings"),
-		                tr("Nothing here can ask for root (no pkexec, no kdesu, no SUDO_ASKPASS). "
-		                   "Run this in a terminal instead:\n\nsudo ncfg config publish %1")
-		                    .arg(file),
-		                QMessageBox::Close, this);
+		QMessageBox box(QMessageBox::Information, title,
+		                QObject::tr("Nothing here can ask for root (no pkexec, no kdesu, no SUDO_ASKPASS). "
+		                            "Run this in a terminal instead:\n\nsudo ncfg %1")
+		                    .arg(arguments.join(QLatin1Char(' '))),
+		                QMessageBox::Close, parent);
 		box.setTextFormat(Qt::PlainText);
 		(void)ncfg_exec(&box);
 		return;
 	}
 	if (elevate == QStringLiteral("sudo")) {
-		arguments << QStringLiteral("-A");
+		all << QStringLiteral("-A");
 	}
-	arguments << QStringLiteral("ncfg") << QStringLiteral("config") << QStringLiteral("publish") << file;
-	show_run(this, QStringLiteral("fleet_publish_dialog"), tr("Publish shared settings"),
-	         tr("Asking %1 for root, then handing the file to every machine...").arg(elevate), elevate,
-	         arguments, 60000);
+	all << QStringLiteral("ncfg") << arguments;
+	show_run(parent, name, title, asking.arg(elevate), elevate, all, limit_ms);
+}
+
+void ncfg_fleet_view::publish_file(const QString &file)
+{
+	show_run_as_root(this, QStringLiteral("fleet_publish_dialog"), tr("Publish shared settings"),
+	                 tr("Asking %1 for root, then handing the file to every machine..."),
+	                 { QStringLiteral("config"), QStringLiteral("publish"), file }, 60000);
+}
+
+/* What the selected machine may do on the others (10.1088), in the words `remote` has. */
+void ncfg_fleet_view::ask_let()
+{
+	const QString key = table->selected_cell(KEY_COLUMN);
+
+	if (key.isEmpty()) {
+		action_said = QStringLiteral("Select a node first.");
+		draw();
+		return;
+	}
+	QDialog dialog(this);
+	auto   *layout = new QVBoxLayout(&dialog);
+	auto   *said = new QLabel(tr("What may %1 do on the estate's other machines? It holds for whoever uses "
+	                             "that machine, and each machine's own settings still say the most any other may.")
+	                              .arg(rows.value(key).host.isEmpty() ? key.left(16) : rows.value(key).host),
+	                          &dialog);
+	auto   *choice = new QComboBox(&dialog);
+	auto   *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+
+	dialog.setObjectName(QStringLiteral("fleet_let_ask"));
+	dialog.setWindowTitle(tr("What it may do"));
+	said->setWordWrap(true);
+	said->setTextFormat(Qt::PlainText);
+	choice->setObjectName(QStringLiteral("let_choice"));
+	choice->addItem(tr("What each machine allows (nothing said here)"), QStringLiteral("default"));
+	choice->addItem(tr("Nothing"), QStringLiteral("none"));
+	choice->addItem(tr("Look, and change nothing"), QStringLiteral("view"));
+	choice->addItem(tr("What a laptop's user would: join networks, turn links on and off"), QStringLiteral("laptop"));
+	choice->addItem(tr("Everything"), QStringLiteral("admin"));
+	/* What holds now is root's to read, so none is shown as if it were it. */
+	choice->setPlaceholderText(tr("Choose..."));
+	choice->setCurrentIndex(-1);
+	buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
+	connect(choice, &QComboBox::currentIndexChanged, &dialog, [buttons](int at) {
+		buttons->button(QDialogButtonBox::Ok)->setEnabled(at >= 0);
+	});
+	layout->addWidget(said);
+	layout->addWidget(choice);
+	layout->addWidget(buttons);
+	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+	if (ncfg_exec(&dialog) == QDialog::Accepted) {
+		let(key, choice->currentData().toString());
+	}
+}
+
+void ncfg_fleet_view::let(const QString &key, const QString &tier)
+{
+	show_run_as_root(this, QStringLiteral("fleet_let_dialog"), tr("What it may do"),
+	                 tr("Asking %1 for root, then telling the estate..."),
+	                 { QStringLiteral("hosts"), QStringLiteral("let"), key, tier }, 60000);
 }
 
 void ncfg_fleet_view::open_selected()

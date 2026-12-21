@@ -1584,8 +1584,13 @@ static int command_nodes(const ncfg_cli_options_t *options, const char **positio
 	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket))) {
 		return fail("this user's host socket path does not fit");
 	}
+	if (count_of > 0u && strcmp(positional[0], "let") == 0) {
+		err[0] = '\0';
+		return ncfg_cli_hosts_let(options, positional + 1, count_of - 1u, err, sizeof(err))
+		    ? NCFG_CLI_EXIT_OK : fail(err);
+	}
 	if (count_of > 0u && strcmp(positional[0], "member") != 0) {
-		return fail("`ncfg hosts` lists them, and has one subcommand: member");
+		return fail("`ncfg hosts` lists them, and has two subcommands: member and let");
 	}
 	/* A person who has joined sees what their host does; one who has not is a
 	 * client of this machine, and sees what its root does (0314). */

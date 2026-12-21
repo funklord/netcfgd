@@ -23,11 +23,12 @@
 #     seen by `monitor --at A` from A's events cursor; and an
 #     apply with a window, confirmed from B, then finds no second window,
 #     and a window nobody confirms reverts by itself;
+#   - and let only look by the estate's rules, B reads A and changes nothing;
 #   - and a name none of them has is refused, as is the start of no key.
 #
 # HOW IT STOPS: every wait is bounded (socket waits by a count of 0.5 s
 # looks, the status by a 90 s deadline), each client call is under
-# `timeout`, both daemons are under `timeout -k 5 150`
+# `timeout`, both daemons are under `timeout -k 5 240`
 # and killed by pid at the end on every path (`trap`). The directory is
 # mktemp's, checked by shape, and removed at the end.
 # **In a network namespace of its own**, `lo` up for the two hosts on it. A's
@@ -94,12 +95,12 @@ timeout 20 "$F" --fuzznet-dir="$R/a" --new-root --fuzznet-service=1 --fuzznet-pr
 	> "$R/root.out" 2>&1
 check $? "A's store is made the root of an estate"
 
-timeout -k 5 150 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
+FZN_MACHINE_ID=fleet-a timeout -k 5 240 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
 	--fuzznet-dir "$R/a" --fuzznet-arg "--socket=$R/a.sock" --fuzznet-arg --no-log-file \
 	--fuzznet-arg "--udp-port=$PA" --fuzznet-arg --fuzznet-service=1 \
 	--fuzznet-arg --fuzznet-product=1 > "$R/a.log" 2>&1 &
 pids="$pids $!"
-XDG_RUNTIME_DIR=$R/xdg timeout -k 5 150 "$OPERATOR" --fuzznet-dir="$R/b" --no-log-file \
+FZN_MACHINE_ID=fleet-b XDG_RUNTIME_DIR=$R/xdg timeout -k 5 300 "$OPERATOR" --fuzznet-dir="$R/b" --no-log-file \
 	"--udp-port=$PB" --fuzznet-service=1 --fuzznet-product=1 > "$R/b.log" 2>&1 &
 pids="$pids $!"
 B=$R/xdg/fuzznet/fuzznetd.sock
@@ -237,7 +238,7 @@ kill -TERM "$apid" 2>/dev/null
 wait "$apid" 2>/dev/null
 printf 'global {\n\tcontrol {\n\t\tobserve = "any"\n\t}\n\tremote {\n\t\tobserve = false\n\t}\n}\n' \
 	> "$R/conf/netcfgd.conf"
-timeout -k 5 120 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
+FZN_MACHINE_ID=fleet-a timeout -k 5 200 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
 	--fuzznet-dir "$R/a" --fuzznet-arg "--socket=$R/a.sock" --fuzznet-arg --no-log-file \
 	--fuzznet-arg "--udp-port=$PA" --fuzznet-arg --fuzznet-service=1 \
 	--fuzznet-arg --fuzznet-product=1 > "$R/a2.log" 2>&1 &
@@ -278,7 +279,7 @@ kill -TERM "$apid" 2>/dev/null
 wait "$apid" 2>/dev/null
 printf 'global {\n\tcontrol {\n\t\tobserve = "any"\n\t}\n\tremote {\n\t\tobserve = true\n\t\tadmin = true\n\t}\n}\n' \
 	> "$R/conf/netcfgd.conf"
-timeout -k 5 120 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
+FZN_MACHINE_ID=fleet-a timeout -k 5 200 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
 	--fuzznet-dir "$R/a" --fuzznet-arg "--socket=$R/a.sock" --fuzznet-arg --no-log-file \
 	--fuzznet-arg "--udp-port=$PA" --fuzznet-arg --fuzznet-service=1 \
 	--fuzznet-arg --fuzznet-product=1 > "$R/a3.log" 2>&1 &
@@ -404,11 +405,64 @@ else
 	check $? "  not confirmed from here, A has its own rules back"
 fi
 
+# The estate's rules (fuzznet's sec 1899): every machine let look and no more, and
+# B, a member, reads what A's `remote` opens to its estate and changes nothing,
+# though that opens admin and A takes no visitor.
+rule=$(ask "$R/a.sock" 'add rule look everything all machine:all' | sed -n 's/^ok \([^ ]*\).*/\1/p')
+said_by() { # $1 a word to wait for, 2.. the command: its answer, asked again for 20 s
+	word=$1
+	shift
+	deadline=$(( $(date +%s) + 20 ))
+	while :; do
+		XDG_RUNTIME_DIR=$R/xdg timeout 30 "$C" "$@" > "$R/ruled.out" 2>&1
+		code=$?
+		grep -q "$word" "$R/ruled.out" && return 0
+		[ "$(date +%s)" -lt $deadline ] || return 1
+		sleep 0.5
+	done
+}
+said_by "the estate's rules" reload --at "$host" && [ $code -ne 0 ] && [ -n "$rule" ]
+check $? "a member the estate's rules let look cannot reload A ($(tail -1 "$R/ruled.out" | cut -c1-40))"
+said_by '"links"' status --at "$host" --json && [ $code -eq 0 ]
+check $? "  and reads its status, though A takes no visitor"
+XDG_RUNTIME_DIR=$R/xdg timeout 30 "$C" plan --at "$host" > "$R/ruled.out" 2>&1
+check $? "  and its plan ($(tail -1 "$R/ruled.out" | cut -c1-40))"
+ask "$R/a.sock" "remove rule $rule" > /dev/null
+said_by reloaded reload --at "$host" && [ $code -eq 0 ]
+check $? "  the rule gone, it reloads A again ($(tail -1 "$R/ruled.out" | cut -c1-40))"
+# The same from A by netcfgd's own command, of B's machine, which B tells the estate a
+# minute after it started. A's root node is what `ncfg` finds with no host of its own.
+mkdir "$R/aroot" "$R/xdg2" "$R/home2"
+chmod 700 "$R/xdg2" "$R/home2"
+ln -s "$R/a.sock" "$R/aroot/fuzznet.sock"
+bkey=$(ask "$B" 'get identity' | cut -d' ' -f2)
+from_a() {
+	env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_DATA_HOME HOME="$R/home2" \
+		XDG_RUNTIME_DIR="$R/xdg2" timeout 30 "$C" "$@" --run-dir "$R/aroot"
+}
+deadline=$(( $(date +%s) + 90 ))
+until from_a hosts let "$bkey" view > "$R/let.out" 2>&1 || [ "$(date +%s)" -ge $deadline ]; do sleep 1; done
+grep -q 'may look at' "$R/let.out"
+check $? "ncfg hosts let B view, at A ($(tail -1 "$R/let.out" | cut -c1-60))"
+from_a hosts let --json > "$R/lets.out" 2>&1
+python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); sys.exit(0 if [r["tier"] for r in d] == ["view"] else 1)' "$R/lets.out"
+check $? "  is listed ($(cut -c1-60 "$R/lets.out"))"
+said_by "the estate's rules" reload --at "$host" && [ $code -ne 0 ] && said_by '"links"' status --at "$host" --json
+check $? "  and B looks at A and changes nothing"
+from_a hosts let "$host" none > "$R/let.out" 2>&1
+[ $? -ne 0 ] && grep -q 'is this machine' "$R/let.out"
+check $? "  A does not take from its own machine what it could not give back"
+from_a hosts let "$bkey" admin > "$R/let.out" 2>&1 && from_a hosts let > "$R/lets.out" 2>&1 &&
+	[ "$(wc -l < "$R/lets.out")" = 1 ] && grep -q 'admin$' "$R/lets.out" && said_by reloaded reload --at "$host"
+check $? "  admin takes the place of what was said, and B reloads A ($(cut -c1-40 "$R/lets.out"))"
+from_a hosts let "$bkey" default > "$R/let.out" 2>&1 && from_a hosts let 2>&1 | grep -q 'no host is held'
+check $? "  and default says nothing of it any more"
+
 ! grep -q 'runtime error\|Sanitizer' "$R/a.log" "$R/a2.log" "$R/a3.log"
 check $? "netcfgd's log carries no sanitizer report"
 
 if [ $failed -ne 0 ]; then
-	for f in a.log b.log root.out a3.log import.out take.out big.out apply.out confirm.out tui.out monitor.out estate1.out estate2.out; do sed "s/^/  $f: /" "$R/$f" | tail -15; done
+	for f in a.log b.log root.out a3.log ruled.out let.out lets.out import.out take.out big.out apply.out confirm.out tui.out monitor.out estate1.out estate2.out; do sed "s/^/  $f: /" "$R/$f" | tail -15; done
 	echo "node_fleet: some checks FAILED"
 	exit 1
 fi
