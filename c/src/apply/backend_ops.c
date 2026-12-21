@@ -83,6 +83,7 @@
 
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
+#include "ncfg/log.h"
 #include "ncfg/dhcp.h"
 #include "ncfg/hostapd.h"
 #include "ncfg/login.h"
@@ -91,6 +92,8 @@
 #include "ncfg/observed.h"
 #include "ncfg/dhcp_server.h"
 #include "ncfg/ra.h"
+#include "ncfg/sha256.h"
+#include "ncfg/station.h"
 #include "ncfg/state.h"
 #include "ncfg/supplicant.h"
 #include "ncfg/upnp.h"
@@ -202,6 +205,7 @@ int ncfg_service_backend_supported(const ncfg_op_t *op, char *err, size_t err_si
 	 * has no word for at all -- 0266's situation rather than a gap. */
 	case NCFG_BACKEND_LINK_LOCAL:
 	case NCFG_BACKEND_UPNP:
+	case NCFG_BACKEND_STATION:
 		return 1;
 	/* Answered above, before the verb was looked at, because the sentence is
 	 * the kind's rather than the verb's. Named here rather than removed so
@@ -473,6 +477,50 @@ static int start_upnp(const ncfg_service_t *service, const char *run_dir, const 
 		return 0;
 	}
 	return 1;
+}
+
+/*
+ * netcfgd's own station (10.1091): the network `ncfg_station_network` names, its key made
+ * here from the stored passphrase and handed over in a file of root's, with the
+ * passphrase's digest beside it. The passphrase itself goes nowhere.
+ */
+static int start_station(const ncfg_service_t *service, const char *run_dir, const char *iface,
+    char *err, size_t err_size)
+{
+	const ncfg_wifi_network_t *held = ncfg_station_network(service->document);
+	ncfg_station_t             station;
+	ncfg_secret_t             *passphrase;
+	char                       digest[NCFG_STATION_DIGEST_HEX];
+	int                        ok;
+
+	if (!held || !held->ssid.has) {
+		ncfg_error_set(err, err_size, "backend.start asks for netcfgd's station on %s, and the document "
+		    "has no network with a WPA2 passphrase for it to hold", iface);
+		return 0;
+	}
+	if (!service->secrets) {
+		ncfg_error_set(err, err_size, "netcfgd's station on %s needs the passphrase of `%s`, and this "
+		    "apply was given no way to read one", iface, held->id);
+		return 0;
+	}
+	passphrase = ncfg_secret_resolve(service->secrets, &held->security.psk.passphrase, NULL, err, err_size);
+	if (!passphrase) {
+		return 0;
+	}
+	memset(&station, 0, sizeof(station));
+	station.ssid_length = held->ssid.length;
+	memcpy(station.ssid, held->ssid.bytes, held->ssid.length);
+	ncfg_sha256_hex(ncfg_secret_expose(passphrase), strlen(ncfg_secret_expose(passphrase)), digest);
+	ok = ncfg_wpa_pmk(ncfg_wpa_crypto(), ncfg_secret_expose(passphrase), station.ssid, station.ssid_length,
+	         station.pmk, err, err_size) &&
+	    ncfg_station_write_config(run_dir, iface, &station, digest, err, err_size) &&
+	    ncfg_station_start(run_dir, iface, service->station_program, err, err_size);
+	explicit_bzero(&station, sizeof(station));
+	ncfg_secret_free(passphrase);
+	if (ok) {
+		ncfg_log_emitf("station", NCFG_LOG_NOTE, "%s holds `%s`, by netcfgd's own station", iface, held->id);
+	}
+	return ok;
 }
 
 /* The daemon, then its table -- whose mappings it would otherwise leave
@@ -908,6 +956,8 @@ int ncfg_service_backend_start(const ncfg_service_t *service, int kind, const ch
 		return start_session(service, run_dir, iface, err, err_size);
 	case NCFG_BACKEND_LINK_LOCAL:
 		return ncfg_autoip_start(run_dir, iface, service->autoip_program, err, err_size);
+	case NCFG_BACKEND_STATION:
+		return start_station(service, run_dir, iface, err, err_size);
 	case NCFG_BACKEND_WIREGUARD:
 	case NCFG_BACKEND_DNS:
 		break;
@@ -1138,6 +1188,9 @@ int ncfg_service_backend_stop(const ncfg_service_t *service, int kind, const cha
 		/* By the pid netcfgd recorded, never by `--kill <iface>`, which would
 		 * stop whichever client is on the interface. `autoip.h` argues it. */
 		return ncfg_autoip_stop(run_dir, iface, err, err_size);
+	case NCFG_BACKEND_STATION:
+		/* The association is its socket's, so the radio leaves the network with it. */
+		return ncfg_station_stop(run_dir, iface, err, err_size);
 	case NCFG_BACKEND_OPENVPN:
 		/*
 		 * Through its own management socket, never by signalling a process

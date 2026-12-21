@@ -16,6 +16,7 @@
 #include "main_internal.h"
 
 #include "ncfg/portal.h"
+#include "ncfg/station.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -46,6 +47,9 @@ ncfg_main_program_t ncfg_main_program_for(const char *argv0)
 	}
 	if (strcmp(name, NCFG_MAIN_RESCUE_NAME) == 0) {
 		return NCFG_MAIN_PROGRAM_RESCUE;
+	}
+	if (strcmp(name, NCFG_STATION_PROGRAM_NAME) == 0) {
+		return NCFG_MAIN_PROGRAM_STATION;
 	}
 	return NCFG_MAIN_PROGRAM_NONE;
 }

@@ -301,9 +301,9 @@ int ncfg_wifi_check_backend(const ncfg_document_t *document, const char *interfa
 
 	if (device && device->wifi && device->wifi->backend == NCFG_WIFI_BACKEND_NETCFGD) {
 		ncfg_error_set(err, err_size,
-		    "`%s` is joined by netcfgd itself (`backend = \"netcfgd\"`), to the open network "
-		    "its configuration names first: what is joined is changed there, and scanning and "
-		    "choosing by hand are wpa_supplicant's still", interface);
+		    "`%s` is joined by netcfgd itself (`backend = \"netcfgd\"`), to the network its "
+		    "configuration names first, open or with a WPA2 passphrase: what is joined is changed "
+		    "there, and scanning and choosing by hand are wpa_supplicant's still", interface);
 		return 0;
 	}
 	if (!device || !device->wifi || device->wifi->backend != NCFG_WIFI_BACKEND_IWD) {

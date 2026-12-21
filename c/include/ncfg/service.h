@@ -352,6 +352,8 @@ typedef struct {
 	 * path netcfgd cannot move. `autoip.h` has why each of those is so.
 	 */
 	const char *autoip_program;
+	/* netcfgd's own station (10.1091): NULL is this program itself, as `/proc/self/exe`. */
+	const char *station_program;
 	/* What each interface's client is started with, resolved. */
 	const ncfg_service_client_metric_t *client_metrics;
 	size_t                              client_metric_count;

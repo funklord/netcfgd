@@ -711,6 +711,14 @@
       "served": "uplink wan0 lan lan0"
     },
     {
+      "kind": "station",
+      "interface": "wlan3",
+      "running": true,
+      "secret_matches": true,
+      "networks_match": true,
+      "said": "up 02:00:00:00:01:00"
+    },
+    {
       "kind": "open_vpn",
       "interface": "vpn0",
       "running": true,

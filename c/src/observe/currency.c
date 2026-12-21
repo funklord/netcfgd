@@ -55,6 +55,8 @@
 #include "ncfg/login.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/secrets.h"
+#include "ncfg/sha256.h"
+#include "ncfg/station.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -385,6 +387,39 @@ static void tunnel_currency(ncfg_observed_backend_t *backend, const char *run_di
 	free(recorded);
 }
 
+/*
+ * netcfgd's own station (10.1091): whether it holds the network the document names, and
+ * with the passphrase the store has now, by the digest its configuration carries. Both as
+ * answers and never as values; a configuration that cannot be read says nothing.
+ */
+static void station_currency(ncfg_observed_backend_t *backend, const char *run_dir,
+    const ncfg_document_t *desired, const ncfg_secret_resolver_t *secrets)
+{
+	const ncfg_wifi_network_t *held = ncfg_station_network(desired);
+	ncfg_station_t             station;
+	ncfg_secret_t             *stored;
+	char                       path[NCFG_STATION_PATH_MAX];
+	char                       interface[32];
+	char                       digest[NCFG_STATION_DIGEST_HEX];
+	char                       now[NCFG_STATION_DIGEST_HEX];
+
+	if (!held || !ncfg_station_path(run_dir, backend->interface, ".conf", path, sizeof(path), NULL, 0) ||
+	    !ncfg_station_read_config(path, &station, interface, sizeof(interface), digest, NULL, 0)) {
+		return;
+	}
+	backend->networks_match.has = 1;
+	backend->networks_match.value = station.ssid_length == held->ssid.length &&
+	    memcmp(station.ssid, held->ssid.bytes, held->ssid.length) == 0;
+	explicit_bzero(&station, sizeof(station));
+	stored = secrets ? ncfg_secret_resolve(secrets, &held->security.psk.passphrase, NULL, NULL, 0) : NULL;
+	if (stored) {
+		ncfg_sha256_hex(ncfg_secret_expose(stored), strlen(ncfg_secret_expose(stored)), now);
+		backend->secret_matches.has = 1;
+		backend->secret_matches.value = strcmp(now, digest) == 0;
+		ncfg_secret_free(stored);
+	}
+}
+
 int ncfg_observe_currency(ncfg_observed_t *observed, const char *run_dir,
     const ncfg_secret_resolver_t *secrets, const ncfg_document_t *desired, char *err,
     size_t err_size)
@@ -429,6 +464,8 @@ int ncfg_observe_currency(ncfg_observed_t *observed, const char *run_dir,
 			access_point_currency(backend, run_dir, desired, secrets);
 		} else if (backend->kind == NCFG_BACKEND_OPENVPN) {
 			tunnel_currency(backend, run_dir, desired);
+		} else if (backend->kind == NCFG_BACKEND_STATION) {
+			station_currency(backend, run_dir, desired, secrets);
 		}
 	}
 	return 1;

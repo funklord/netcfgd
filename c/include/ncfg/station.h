@@ -15,10 +15,12 @@
 #ifndef NCFG_STATION_H
 #define NCFG_STATION_H
 
+#include "ncfg/document.h"
 #include "ncfg/wpa.h"
 
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 typedef struct {
 	const char *interface;
@@ -44,5 +46,52 @@ typedef enum {
 ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_wpa_crypto_t *crypto,
     int stop, void (*up)(void *context, const uint8_t bssid[6]), void *context, char *err,
     size_t err_size);
+
+/*
+ * THE STATION AS A BACKEND (10.1091): a process of its own per radio, `netcfgd-station`,
+ * the program itself under another name, which holds one network for as long as it is
+ * there and joins again when it is lost. The daemon starts it with a configuration of
+ * root's alone under the run directory, which holds the key and never the passphrase,
+ * and it keeps its pid file and a state file beside it.
+ *
+ *   station/IFACE.conf    interface, ssid and pmk in hex, and the passphrase's digest
+ *   station/IFACE.pid     its own, written by it
+ *   station/IFACE.state   `joining`, `up BSSID`, or `ended WORD: SENTENCE`, replaced whole
+ */
+#define NCFG_STATION_PROGRAM_NAME "netcfgd-station"
+#define NCFG_STATION_PATH_MAX 512u
+#define NCFG_STATION_DIGEST_HEX 65u
+
+int ncfg_station_path(const char *run, const char *iface, const char *suffix, char *out, size_t out_size,
+    char *err, size_t err_size);
+
+/* The configuration a station is started with: what it joins, the key and the digest by
+ * which a changed passphrase is noticed. Written 0600 under a directory 0700, whole. */
+int ncfg_station_write_config(const char *run, const char *iface, const ncfg_station_t *station,
+    const char *digest, char *err, size_t err_size);
+/* Read back, INTERFACE_OUT holding IFNAMSIZ and DIGEST NCFG_STATION_DIGEST_HEX. */
+int ncfg_station_read_config(const char *path, ncfg_station_t *station, char *interface_out,
+    size_t interface_size, char *digest, char *err, size_t err_size);
+
+/* Start, by PROGRAM run as NCFG_STATION_PROGRAM_NAME, and wait for its pid file. */
+int ncfg_station_start(const char *run, const char *iface, const char *program, char *err,
+    size_t err_size);
+/* Stop the one netcfgd started, by its pid file and its marker; none running is done. */
+int ncfg_station_stop(const char *run, const char *iface, char *err, size_t err_size);
+pid_t ncfg_station_running_pid(const char *run, const char *iface);
+
+/* What it last said of itself, its state file's one line; 0 where there is none. */
+int ncfg_station_state(const char *run, const char *iface, char *out, size_t out_size);
+
+/*
+ * The network a radio's station holds: of the networks with a passphrase that may be
+ * joined of themselves, by WPA2, the one of the lowest metric, the first written where
+ * none has one; NULL for none. The document alone decides it, so the plan, the
+ * observation and the start all name the same one.
+ */
+const ncfg_wifi_network_t *ncfg_station_network(const ncfg_document_t *desired);
+
+/* The program: `netcfgd-station CONFIG PID STATE`. Its exit status. */
+int ncfg_station_main(int argc, char **argv);
 
 #endif /* NCFG_STATION_H */

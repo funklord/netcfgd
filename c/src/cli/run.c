@@ -1527,6 +1527,7 @@ static int command_status_at(const ncfg_cli_options_t *options)
 		ncfg_out_writef("node %s\n", options->at);
 		ncfg_cli_print_status(observed);
 		ncfg_cli_print_upnp(observed);
+		ncfg_cli_print_own_stations(observed);
 	}
 	ncfg_observed_free(observed);
 	return code;
@@ -2084,6 +2085,7 @@ static int command_status(const ncfg_cli_options_t *options)
 		ncfg_cli_print_status(observed);
 		ncfg_cli_print_node(run_dir);
 		ncfg_cli_print_upnp(observed);
+		ncfg_cli_print_own_stations(observed);
 		/* After the listing, like the two notes under `plan`: it is a fact
 		 * about the machine rather than a member of the answer. */
 		warn_about_disabled_networks(document, observed);

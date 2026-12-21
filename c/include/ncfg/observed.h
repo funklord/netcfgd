@@ -1038,7 +1038,10 @@ typedef enum {
 	NCFG_BACKEND_DHCP_SERVER,
 	/* miniupnpd, for UPnP IGD and NAT-PMP (0310), keyed by its uplink.
 	 * Appended for the same reason. */
-	NCFG_BACKEND_UPNP
+	NCFG_BACKEND_UPNP,
+	/* netcfgd's own station holding a network with a passphrase on one radio (10.1091),
+	 * a process of its own. Appended for the same reason. */
+	NCFG_BACKEND_STATION
 } ncfg_backend_kind_t;
 
 const char *ncfg_backend_kind_name(int kind);
@@ -1334,6 +1337,9 @@ typedef struct {
 	/* What a running DHCP server's file says it serves (0297): the line
 	 * `ncfg_dhcp_server_summary` writes, compared against the document's. */
 	char  *served;
+	/* What netcfgd's own station says it is doing (10.1091): `joining`, `up BSSID`, or `ended
+	 * WORD: SENTENCE`, its state file's line. NULL for every other kind. */
+	char  *said;
 	/* Why a running DHCP server's forwarder was left out (10.827): dnsmasq's
 	 * line about port 53, which another server held. NULL where it runs as
 	 * the document says. */

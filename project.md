@@ -7073,6 +7073,49 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1091 netcfgd's own station holds a WPA2 network, as a backend {#station-backend}
+
+Status:  settled 2026-12-21
+Decides: station-backend
+
+10.1081's second item: a radio whose `wifi` block says `backend = "netcfgd"` now holds a network
+with a passphrase. **The station is a backend process, `netcfgd-station`**, the program itself
+under another name, as the portal helper is, one per radio: a key exchange lasts as long as the
+network, and the daemon's loop is not where to keep one. The kind is `station` (appended to the
+backend kinds), started, found, adopted after a restart and stopped as the others are: a pid file
+it writes, and its configuration's path in its argv for the marker.
+
+- **What it is given is the key and not the passphrase**: `station/IFACE.conf`, root's alone,
+  holds the SSID, PBKDF2 of the passphrase made by the daemon, and the passphrase's SHA-256. By
+  that digest the observation tells that the store has another passphrase (`secret_matches`),
+  and by the SSID that the document names another network (`networks_match`); either is a stop
+  and a start.
+- **It looks, joins and joins again by itself**: two seconds after a loss, doubling to half a
+  minute, at once after a minute of being up; 30 s after keys that were not agreed, as another
+  passphrase does not come right by asking; 60 s for an access point it cannot join. What it is
+  doing is one line in `station/IFACE.state`: `joining`, `up BSSID`, `ended WORD: SENTENCE`.
+- **And says it where a person looks**: the observation carries that line (`said`), `ncfg
+  status` puts it in words -- "joined, by the access point ...", or "the keys were not agreed, most
+  often another passphrase" -- and the plan warns of a try that ended, which is the window's
+  banner on the wifi tab.
+- **Which network is one rule**, `ncfg_station_network`, asked by the plan, the teardown, the
+  observation and the start: the WPA2 network of the lowest metric that joins of itself. WPA3
+  alone is SAE, 0348's third step, and is left out by name. An open network heard with a lower
+  metric goes before it: the station is stopped, and the open one joined at the pass after.
+  **A station holding its network does not look for an open one to go before it**: one is joined
+  in its place once it is heard, which is at the station's start and whenever it looks again,
+  after its network was lost. Looking all the while would be a scan in every plan.
+  *Not yet:* choosing among several networks with passphrases by what is heard; a roam.
+
+Tests: `station_process_test` (its configuration round trip, a damaged one refused, the program
+started, heard from with no radio, started again into no second, stopped with nothing left);
+`plan_radio_test` (started and nothing joined, after the link and with no look; leaving an open
+network first; running and joined is nothing to do; another network or an older passphrase a
+restart; an open network before it stops it; wpa_supplicant's radio unchanged); `hwsim.sh` against
+a WPA2/WPA3 access point: held, in the right network, no supplicant, no passphrase in its file,
+nothing to do after; another passphrase in the store, started again and the keys refused; the
+right one back, up; the network taken out, the station gone and the open network joined.
+
 ## 10.1090 The station's cryptography is Mbed TLS's {#station-crypto}
 
 Status:  settled 2026-12-21
@@ -7410,8 +7453,8 @@ packets across, the group key changed five times and the pairwise one twice on o
 what is sent to everybody heard by the key then in force, told to leave, the access point gone,
 another passphrase, a name kept to itself, and a network that wants more than this does.
 
-**Left, in order**: ~~the crypto library~~ (10.1090); the process -- started,
-adopted and stopped as a backend, its retries, `wifi.join` for a network with a passphrase; a
+**Left, in order**: ~~the crypto library~~ (10.1090); ~~the process -- started,
+adopted and stopped as a backend, its retries, a network with a passphrase~~ (10.1091); a
 roam between access points; protected management frames, with the SHA-256 key kind.
 
 Also found: the reader of what a radio has heard went in with the open network's join and no

@@ -1028,8 +1028,10 @@
 #	on_unmanage = "clear"
 #}
 
-# THE RADIO. `backend` picks the supplicant; `wpa_supplicant` is the one that
-# is implemented and covers both wifi and wired 802.1X.
+# THE RADIO. `backend` picks the supplicant: `wpa_supplicant`, the default,
+# covers every kind of network and wired 802.1X; `netcfgd` is netcfgd's own,
+# which joins open networks and holds one with a WPA2 passphrase, the lowest
+# metric's, and leaves the rest out, saying which (decision 0348).
 
 #device wlan0 {
 #	wifi {

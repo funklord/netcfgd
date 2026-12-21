@@ -68,6 +68,7 @@
 #include "ncfg/base.h"
 #include "ncfg/dhcp.h"
 #include "ncfg/hostapd.h"
+#include "ncfg/station.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/process.h"
 #include "ncfg/service.h"
@@ -78,6 +79,8 @@
 #include "ncfg/supplicant.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 /*
@@ -141,6 +144,9 @@ static int backend_pid_file(const ncfg_observed_backend_t *backend, const char *
 	case NCFG_BACKEND_UPNP:
 		named = ncfg_upnp_pid_path(run_dir, path, sizeof(path), NULL, 0);
 		break;
+	case NCFG_BACKEND_STATION:
+		named = ncfg_station_path(run_dir, backend->interface, ".pid", path, sizeof(path), NULL, 0);
+		break;
 	case NCFG_BACKEND_OPENVPN:
 		named = ncfg_openvpn_pid_path(run_dir, backend->interface, path, sizeof(path),
 		    NULL, 0);
@@ -165,6 +171,10 @@ static pid_t pid_of_backend(const ncfg_observed_backend_t *backend, const char *
 
 	*answerable = 1;
 	switch ((ncfg_backend_kind_t)backend->kind) {
+	case NCFG_BACKEND_STATION:
+		/* Its own pid file, and by its configuration in its argv where that went with
+		 * the run directory: answerable either way, as link-local's. */
+		return ncfg_station_running_pid(run_dir, backend->interface);
 	case NCFG_BACKEND_LINK_LOCAL:
 		/*
 		 * **Always answerable, unlike the four below**, and for the opposite
@@ -363,6 +373,13 @@ int ncfg_observe_backend_liveness(ncfg_observed_t *observed, const char *run_dir
 			/* Still up as far as this pass can tell, which is the condition
 			 * the metric record is an observation under. */
 			note_started_metric(backend, run_dir);
+			if (backend->kind == (int)NCFG_BACKEND_STATION) {
+				char said[256];
+
+				free(backend->said);
+				backend->said = ncfg_station_state(run_dir, backend->interface, said, sizeof(said))
+				                    ? strdup(said) : NULL;
+			}
 			continue;
 		}
 		backend->running = 0;

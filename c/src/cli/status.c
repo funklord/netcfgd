@@ -940,6 +940,40 @@ void ncfg_cli_print_node(const char *run_dir)
 	ncfg_out_writef("  its store: %s\n", store);
 }
 
+/* Words a person reads for the station's own, as `station.h` writes them. */
+static const char *station_words(const char *said, char *out, size_t out_size)
+{
+	if (strncmp(said, "up ", 3) == 0) {
+		(void)snprintf(out, out_size, "joined, by the access point %s", said + 3);
+	} else if (strcmp(said, "joining") == 0) {
+		(void)snprintf(out, out_size, "looking and joining");
+	} else if (strncmp(said, "ended no-keys: ", 15) == 0) {
+		(void)snprintf(out, out_size, "the keys were not agreed, most often another passphrase: %s", said + 15);
+	} else if (strncmp(said, "ended ", 6) == 0) {
+		(void)snprintf(out, out_size, "not joined: %s", said + 6);
+	} else {
+		(void)snprintf(out, out_size, "%s", said);
+	}
+	return out;
+}
+
+void ncfg_cli_print_own_stations(const ncfg_observed_t *observed)
+{
+	size_t at;
+
+	for (at = 0; observed && at < observed->backend_count; at++) {
+		const ncfg_observed_backend_t *backend = &observed->backends[at];
+		char                           words[400];
+
+		if (backend->kind != NCFG_BACKEND_STATION || !backend->running || !backend->interface) {
+			continue;
+		}
+		ncfg_out_line("");
+		ncfg_out_writef("netcfgd's own station on %s: %s\n", backend->interface,
+		    backend->said ? station_words(backend->said, words, sizeof(words)) : "running, and has said nothing yet");
+	}
+}
+
 void ncfg_cli_print_upnp(const ncfg_observed_t *observed)
 {
 	size_t at;

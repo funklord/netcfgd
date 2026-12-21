@@ -118,7 +118,7 @@ static const ncfg_enum_t origin_set = WORD_SET("addressing origin", origin_words
 
 static const char *const backend_kind_words[] = { "dhcp4", "dhcp6", "supplicant",
 	"access_point", "wire_guard", "pppoe", "open_vpn", "dns", "router_advert",
-	"link_local", "dhcp_server", "upnp" };
+	"link_local", "dhcp_server", "upnp", "station" };
 static const ncfg_enum_t backend_kind_set = WORD_SET("backend kind", backend_kind_words);
 
 static const char *const link_category_words[] = { "loopback", "ethernet", "wifi", "modem",
@@ -1312,6 +1312,8 @@ static const ncfg_field_t observed_backend_fields[] = {
 	    .count_offset = offsetof(ncfg_observed_backend_t, advertised_count) },
 	{ .name = "served", .kind = NCFG_F_STR,
 	    .offset = offsetof(ncfg_observed_backend_t, served) },
+	{ .name = "said", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_backend_t, said) },
 	{ .name = "forwarder_off", .kind = NCFG_F_STR,
 	    .offset = offsetof(ncfg_observed_backend_t, forwarder_off) },
 	{ .name = "dhcpv6_off", .kind = NCFG_F_STR,

@@ -531,12 +531,19 @@ static void what_netcfgd_does_not_run_is_said_before_it_is_tried(void)
 
 #define OWN_RADIO \
 	"{\"name\":\"wlan0\",\"kind\":{\"kind\":\"physical\"},\"wifi\":{\"backend\":\"netcfgd\"}}"
-/* "Cafe" and "Hall", open, and "Home" with a passphrase. */
-#define OWN_NETWORKS \
+/* "Cafe" and "Hall", open, "Home" with a passphrase after both, and "Lab", WPA3 alone. */
+#define OPEN_NETWORKS \
 	"{\"id\":\"Cafe\",\"ssid\":\"43616665\",\"security\":{\"type\":\"open\"},\"metric\":20}," \
-	"{\"id\":\"Hall\",\"ssid\":\"48616c6c\",\"security\":{\"type\":\"open\"},\"metric\":10}," \
+	"{\"id\":\"Hall\",\"ssid\":\"48616c6c\",\"security\":{\"type\":\"open\"},\"metric\":10},"
+#define LAB_NETWORK \
+	"{\"id\":\"Lab\",\"ssid\":\"4c6162\",\"security\":{\"type\":\"psk\",\"proto\":\"wpa3\"," \
+	"\"passphrase\":{\"provider\":\"file\",\"name\":\"lab\"}},\"metric\":40}"
+#define HOME_NETWORK(metric) \
 	"{\"id\":\"Home\",\"ssid\":\"486f6d65\",\"security\":{\"type\":\"psk\"," \
-	"\"passphrase\":{\"provider\":\"file\",\"name\":\"home\"}},\"metric\":1}"
+	"\"passphrase\":{\"provider\":\"file\",\"name\":\"home\"}},\"metric\":" metric "},"
+#define OWN_NETWORKS OPEN_NETWORKS HOME_NETWORK("30") LAB_NETWORK
+/* Home first: what netcfgd's own station holds. */
+#define HOME_FIRST OPEN_NETWORKS HOME_NETWORK("1") LAB_NETWORK
 #define JOINED(ssid) \
 	"{\"name\":\"wlan0\",\"index\":2,\"mtu\":1500,\"up\":true,\"carrier\":true," \
 	"\"ownership\":\"unknown\",\"wireless\":true,\"joined\":\"" ssid "\"," \
@@ -562,8 +569,8 @@ static void a_radio_netcfgd_joins_itself_joins_the_open_network_first(void)
 	    "  and joins the open network of the lowest metric");
 	check(join && join->has_inverse && !join->inverse.u.wifi_join.network,
 	    "  and leaving it is what undoes that");
-	check(plan && planfix_warned(plan, "`Home` is left out"),
-	    "  and a network with a passphrase is said to be left out");
+	check(plan && planfix_warned(plan, "`Lab` is left out") && !planfix_warned(plan, "`Home`"),
+	    "  and a network only WPA3 joins is said to be left out, and the WPA2 one not");
 	planfix_release(plan, document, observed);
 
 	plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
@@ -573,7 +580,7 @@ static void a_radio_netcfgd_joins_itself_joins_the_open_network_first(void)
 	    "with the first one not heard, the next is joined");
 	planfix_release(plan, document, observed);
 
-	plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
+	plan = planfix_plan(OWN_RADIO, INTERFACE, OPEN_NETWORKS LAB_NETWORK, "",
 	    "\"links\":[" DOWN_RADIO_LINK "]", &document, &observed);
 	join = plan ? planfix_action(plan, "wifi.scan") : NULL;
 	up = plan ? planfix_action(plan, "link.up") : NULL;
@@ -619,8 +626,83 @@ static void a_radio_netcfgd_joins_itself_joins_the_open_network_first(void)
 	planfix_release(plan, document, observed);
 }
 
+#define STATION_RUNNING(extra) \
+	"\"backends\":[{\"kind\":\"station\",\"interface\":\"wlan0\",\"running\":true" extra "}]"
+
+/* 10.1091: a network with a passphrase is held by netcfgd's own station, a process. */
+static void a_network_with_a_passphrase_is_held_by_the_station(void)
+{
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_FIRST, "",
+	    "\"links\":[" HEARING("\"43616665\",\"48616c6c\"") "]", &document, &observed);
+	const ncfg_action_t *start = plan ? planfix_action(plan, "backend.start") : NULL;
+	const ncfg_action_t *leave;
+
+	check(start && start->op.u.backend.kind == NCFG_BACKEND_STATION && !planfix_action(plan, "wifi.join") &&
+	        !planfix_action(plan, "wifi.scan"),
+	    "a network with a WPA2 passphrase before the open ones starts netcfgd's station, and joins nothing");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_FIRST, "", "\"links\":[" DOWN_RADIO_LINK "]", &document,
+	    &observed);
+	start = plan ? planfix_action(plan, "backend.start") : NULL;
+	check(start && planfix_action(plan, "link.up") && planfix_depends_on(start, planfix_action(plan, "link.up")->id) &&
+	        !planfix_action(plan, "wifi.scan"),
+	    "  once the radio is up, and with no look of its own: the station looks");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_FIRST, "", "\"links\":[" JOINED("43616665") "]", &document,
+	    &observed);
+	start = plan ? planfix_action(plan, "backend.start") : NULL;
+	leave = plan ? planfix_action(plan, "wifi.join") : NULL;
+	check(start && leave && !leave->op.u.wifi_join.network && planfix_depends_on(start, leave->id),
+	    "in an open network, the radio leaves it before the station starts");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_FIRST, "",
+	    "\"links\":[" JOINED("486f6d65") "]," STATION_RUNNING(""), &document, &observed);
+	check(quiet(plan), "a station running and joined has nothing to do");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_FIRST, "",
+	    "\"links\":[" HEARING("") "]," STATION_RUNNING(",\"networks_match\":false"), &document, &observed);
+	check(plan && planfix_action(plan, "backend.stop") && planfix_action(plan, "backend.start") &&
+	        planfix_depends_on(planfix_action(plan, "backend.start"), planfix_action(plan, "backend.stop")->id),
+	    "one holding another network is started again");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_FIRST, "",
+	    "\"links\":[" JOINED("486f6d65") "]," STATION_RUNNING(",\"secret_matches\":false"), &document, &observed);
+	check(plan && planfix_count(plan, "backend.stop") == 1u && planfix_count(plan, "backend.start") == 1u,
+	    "and one with an older passphrase too");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_FIRST, "",
+	    "\"links\":[" HEARING("") "]," STATION_RUNNING(",\"said\":\"ended no-keys: no keys were agreed\""),
+	    &document, &observed);
+	check(plan && planfix_warned(plan, "most often because the passphrase is another") &&
+	        !planfix_action(plan, "backend.stop"),
+	    "keys it could not agree are said, as another passphrase most often, and it is let try again");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
+	    "\"links\":[" JOINED("486f6d65") "]," STATION_RUNNING(""), &document, &observed);
+	check(plan && planfix_action(plan, "backend.stop") && !planfix_action(plan, "wifi.join"),
+	    "an open network heard before it stops the station, and is joined at the pass after");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(RADIO_DEVICE, INTERFACE, HOME_FIRST, "", "\"links\":[" DOWN_RADIO_LINK "]", &document,
+	    &observed);
+	start = plan ? planfix_action(plan, "backend.start") : NULL;
+	check(start && start->op.u.backend.kind == NCFG_BACKEND_SUPPLICANT,
+	    "a radio left to wpa_supplicant still gets wpa_supplicant for it");
+	planfix_release(plan, document, observed);
+}
+
 int main(void)
 {
+	a_network_with_a_passphrase_is_held_by_the_station();
 	a_radio_netcfgd_joins_itself_joins_the_open_network_first();
 	what_netcfgd_does_not_run_is_said_before_it_is_tried();
 	an_access_point_on_a_radio_switched_off_waits_for_it();

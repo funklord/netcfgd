@@ -100,7 +100,10 @@ typedef enum {
 	NCFG_MAIN_PROGRAM_CLIENT,
 	NCFG_MAIN_PROGRAM_DAEMON,
 	NCFG_MAIN_PROGRAM_PROBE,
-	NCFG_MAIN_PROGRAM_RESCUE
+	NCFG_MAIN_PROGRAM_RESCUE,
+	/* netcfgd's own station on one radio (10.1091): started by the daemon as itself under
+	 * `NCFG_STATION_PROGRAM_NAME`, and installed under no name of its own. */
+	NCFG_MAIN_PROGRAM_STATION
 } ncfg_main_program_t;
 
 /*

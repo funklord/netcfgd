@@ -48,6 +48,7 @@
  *   process never reaches that branch, wedged or not.
  */
 #include "ncfg/service.h"
+#include "ncfg/station.h"
 
 #include "service_internal.h"
 
@@ -160,6 +161,10 @@ int ncfg_service_backend_handle(const char *run, int kind, const char *iface, ch
 		 * gone, which is the same recovery one layer in.
 		 */
 		return 0;
+	case NCFG_BACKEND_STATION:
+		/* Its configuration is the marker, in its argv (10.1091). */
+		return ncfg_station_path(run, iface, ".pid", pid_path, pid_size, scratch, sizeof(scratch)) &&
+		    ncfg_station_path(run, iface, ".conf", marker, marker_size, scratch, sizeof(scratch));
 	case NCFG_BACKEND_UPNP:
 		/* One per machine, so the paths name no interface: `-f <path>` is
 		 * the marker, as dnsmasq's `-C` is (0310). */

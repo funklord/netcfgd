@@ -207,6 +207,9 @@ static int backend_wanted(const ncfg_builder_t *builder, const ncfg_observed_bac
 		 * reason, beside the pass that starts one. */
 		*field = "access_point";
 		return ncfg_plan_access_point_wanted(builder->desired, backend->interface);
+	case NCFG_BACKEND_STATION:
+		*field = "wifi.network";
+		return ncfg_plan_station_wanted(builder->desired, builder->observed, backend->interface);
 	case NCFG_BACKEND_PPPOE:
 	case NCFG_BACKEND_OPENVPN:
 		/*

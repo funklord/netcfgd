@@ -595,6 +595,8 @@ void ncfg_plan_radio_warn(ncfg_builder_t *builder);
 void ncfg_plan_access_point(ncfg_builder_t *builder, const ncfg_interface_t *interface,
     const ncfg_plan_ids_t *base, ncfg_plan_ids_t *out);
 int  ncfg_plan_access_point_wanted(const ncfg_document_t *desired, const char *name);
+/* Whether a radio is held by netcfgd's own station (10.1091); `radio.c`. */
+int  ncfg_plan_station_wanted(const ncfg_document_t *desired, const ncfg_observed_t *observed, const char *name);
 void ncfg_plan_access_point_warn(ncfg_builder_t *builder);
 int  ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
     const ncfg_access_point_t *point, const ncfg_observed_backend_t *running);

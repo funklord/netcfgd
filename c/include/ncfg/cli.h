@@ -391,6 +391,8 @@ void ncfg_cli_print_node(const char *run_dir);
  * wrote, and an operator should be able to see each one and who asked for it.
  */
 void ncfg_cli_print_upnp(const ncfg_observed_t *observed);
+/* What netcfgd's own station on each radio says it is doing (10.1091), a line each. */
+void ncfg_cli_print_own_stations(const ncfg_observed_t *observed);
 
 /*
  * Put the daemon's answer to who set the regulatory domain on an observation

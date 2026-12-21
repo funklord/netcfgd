@@ -1264,11 +1264,6 @@ device $sta_dev {
 	wifi { backend = "netcfgd" }
 }
 
-network "netcfgd-test" {
-	wifi   { psk = "@secret:test"; proto = "wpa2+wpa3" }
-	config = "null"
-}
-
 network "netcfgd-absent" {
 	wifi   { open = true }
 	metric = 1
@@ -1288,9 +1283,6 @@ CONF
 # The daemon takes a changed configuration up by itself, so the join may be made
 # before anybody asks; `apply` is there for when it was not.
 sleep 2
-own_plan=$(innc "$ncfg" plan 2>&1 || true)
-contains "netcfgd's own station says the network with a passphrase is left out" "$own_plan" \
-	"\`netcfgd-test\` is left out"
 innc "$ncfg" apply > "$work/apply-own.log" 2>&1 || {
 	echo "FAIL the apply for netcfgd's own station did not succeed"
 	sed 's/^/       /' "$work/apply-own.log"
@@ -1324,6 +1316,95 @@ inns "$supplicant" -B -Dnl80211 -i "$ap2_dev" -c "$work/ap2/open.conf" \
 	> "$work/ap2/open2.log" 2>&1 || die "could not start the open access point again"
 joined_open 'SSID: netcfgd-open' 900
 contains "  and back, it is joined again by itself" "$link_now" "SSID: netcfgd-open"
+
+# A network with a passphrase, held by netcfgd's own station, a process of its own
+# (10.1091): the first access point's, WPA2 and WPA3 with management frames optional.
+# Started again with CCMP named for both ciphers: left to its defaults this access point
+# offers TKIP to everybody, which netcfgd's station refuses (10.1080), and the roam above
+# took it off the air in any case.
+inns "$cli" -p "$work/ap/ctrl" -i "$ap_dev" terminate > /dev/null 2>&1 || true
+sleep 1
+sed 's/^\tproto=RSN$/\tproto=RSN\n\tpairwise=CCMP\n\tgroup=CCMP/' "$work/ap/ap.conf" > "$work/ap/ccmp.conf"
+inns "$supplicant" -B -Dnl80211 -i "$ap_dev" -c "$work/ap/ccmp.conf" \
+	> "$work/ap/again.log" 2>&1 || die "could not start the first access point again"
+waited=0
+until inns "$cli" -p "$work/ap/ctrl" -i "$ap_dev" status 2>/dev/null | grep -q '^wpa_state=COMPLETED' ||
+	[ "$waited" -gt 150 ]; do
+	waited=$((waited + 1))
+	sleep 0.1
+done
+check "the first access point is up again, with CCMP alone" \
+	"$(grep -c 'group=CCMP' "$work/ap/ccmp.conf")" 1
+cat > "$work/etc/netcfgd.conf" <<CONF
+device $sta_dev {
+	wifi { backend = "netcfgd" }
+}
+
+network "netcfgd-test" {
+	wifi   { psk = "@secret:test"; proto = "wpa2+wpa3" }
+	metric = 1
+	config = "null"
+}
+
+network "netcfgd-open" {
+	wifi   { open = true }
+	metric = 10
+	config = "null"
+}
+
+interface $sta_dev {
+	config = "null"
+}
+CONF
+sleep 2
+innc "$ncfg" apply > "$work/apply-station.log" 2>&1 || {
+	echo "FAIL the apply for netcfgd's station did not succeed"
+	sed 's/^/       /' "$work/apply-station.log"
+	failures=$((failures + 1))
+}
+station_said() { cat "$work/run/station/$sta_dev.state" 2>/dev/null || true; }
+until_said() { # $1 the start of the state, $2 tenths of a second
+	waited=0
+	until station_said | grep -q "^$1" || [ "$waited" -gt "$2" ]; do
+		waited=$((waited + 1))
+		sleep 0.1
+	done
+}
+until_said up 300
+contains "a network with a WPA2 passphrase is held by netcfgd's own station" "$(station_said)" "up "
+link_now=$(inns "$iw" dev "$sta_dev" link 2>&1 || true)
+contains "  in the network it names" "$link_now" "SSID: netcfgd-test"
+check "  with no supplicant on it" \
+	"$(ls "$work/ctrl" 2>/dev/null | grep -cx "$sta_dev" || true)" 0
+station_pid=$(cat "$work/run/station/$sta_dev.pid" 2>/dev/null || true)
+contains "  a process of its own" "$(cat /proc/"${station_pid:-0}"/cmdline 2>/dev/null | tr '\0' ' ')" \
+	"netcfgd-station"
+contains "  and ncfg status says so" "$(innc "$ncfg" status 2>&1 || true)" \
+	"netcfgd's own station on $sta_dev: joined, by the access point"
+check "  whose file holds no passphrase" "$(grep -c "$passphrase" "$work/run/station/$sta_dev.conf" || true)" 0
+sleep 1
+check "  and nothing is left to do" "$(innc "$ncfg" plan 2>/dev/null | head -n 1 || true)" "nothing to do"
+# Another passphrase in the store: the station is started again with it, and says so.
+printf 'not-the-passphrase' > "$work/etc/secrets/test"
+innc "$ncfg" apply > "$work/apply-station2.log" 2>&1 || true
+until_said "ended no-keys" 400
+contains "another passphrase is started again with, and the keys are not agreed" "$(station_said)" \
+	"ended no-keys"
+contains "  and ncfg status names the likely cause" "$(innc "$ncfg" status 2>&1 || true)" \
+	"most often another passphrase"
+printf '%s' "$passphrase" > "$work/etc/secrets/test"
+innc "$ncfg" apply > "$work/apply-station3.log" 2>&1 || true
+until_said up 600
+contains "  and the right one back, it is up again" "$(station_said)" "up "
+# Taken out of the configuration, the station goes, and the radio with it.
+sed -i '/network "netcfgd-test"/,/^}/d' "$work/etc/netcfgd.conf"
+sleep 2
+innc "$ncfg" apply > "$work/apply-station4.log" 2>&1 || true
+waited=0
+while [ -e "/proc/${station_pid:-0}" ] && [ "$waited" -lt 100 ]; do waited=$((waited + 1)); sleep 0.1; done
+check "with the network taken out, the station has gone" "$([ -e "/proc/${station_pid:-0}" ] && echo 1 || echo 0)" 0
+joined_open 'SSID: netcfgd-open' 300
+contains "  and the open network is joined in its place" "$link_now" "SSID: netcfgd-open"
 
 echo
 if [ "$failures" -eq 0 ]; then

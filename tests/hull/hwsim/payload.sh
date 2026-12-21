@@ -93,7 +93,10 @@ grep -E ' (/work|/tmp) ' /proc/mounts | sed 's/^/     /'
 if command -v cc >/dev/null 2>&1 && command -v make >/dev/null 2>&1; then
 	echo "=== building in the guest, with $(cc --version | head -1)"
 	mkdir -p /work
-	tar -C /repo -cf - --exclude=./target --exclude=./.git --exclude=./dist . |
+	# The window's builds left out, the phone's among them: gigabytes the guest's
+	# 3 GB of /work does not hold, and nothing here builds the window.
+	tar -C /repo -cf - --exclude=./target --exclude=./.git --exclude=./dist \
+		--exclude='./gui/build-*' --exclude=./build . |
 		tar -C /work -xf -
 	cd /work
 	# **Objects AND binaries.** A share keeps the host's mtimes, so make finds

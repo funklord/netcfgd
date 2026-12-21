@@ -61,6 +61,8 @@
  */
 #include "plan_internal.h"
 
+#include "ncfg/station.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -195,6 +197,136 @@ static void ssid_hex(const ncfg_ssid_t *ssid, char *out, size_t out_size)
 	}
 }
 
+/* Whether A goes before B: a metric before none, and the lower one. */
+static int metric_before(const ncfg_wifi_network_t *a, const ncfg_wifi_network_t *b)
+{
+	return a->metric.has && (!b->metric.has || a->metric.value < b->metric.value);
+}
+
+/* The open network a radio would join: heard, or hidden, the lowest metric. */
+static const ncfg_wifi_network_t *open_choice(const ncfg_document_t *desired, const ncfg_observed_link_t *link)
+{
+	const ncfg_wifi_network_t *chosen = NULL;
+	size_t                     at;
+
+	for (at = 0; at < desired->network_count; at++) {
+		const ncfg_wifi_network_t *network = &desired->networks[at];
+
+		if (!network->ssid.has || !network->autoconnect || network->security.kind != NCFG_SECURITY_OPEN ||
+		    (!network->hidden && !heard_by(link, &network->ssid))) {
+			continue;
+		}
+		if (!chosen || metric_before(network, chosen)) {
+			chosen = network;
+		}
+	}
+	return chosen;
+}
+
+/*
+ * Whether the radio is held by netcfgd's own station, a process (10.1091): a network
+ * with a passphrase to hold, and no open one heard that goes before it. The pass below
+ * and the teardown both ask this.
+ */
+int ncfg_plan_station_wanted(const ncfg_document_t *desired, const ncfg_observed_t *observed, const char *name)
+{
+	const ncfg_wifi_network_t *held = ncfg_station_network(desired);
+	const ncfg_wifi_network_t *open;
+
+	if (!held || !own_station(desired, observed, name)) {
+		return 0;
+	}
+	open = open_choice(desired, ncfg_observed_link(observed, name));
+	return !open || !metric_before(open, held);
+}
+
+static const ncfg_observed_backend_t *station_of(const ncfg_observed_t *observed, const char *name)
+{
+	size_t at;
+
+	for (at = 0; observed && at < observed->backend_count; at++) {
+		const ncfg_observed_backend_t *backend = &observed->backends[at];
+
+		if (backend->kind == NCFG_BACKEND_STATION && backend->running && backend->interface &&
+		    strcmp(backend->interface, name) == 0) {
+			return backend;
+		}
+	}
+	return NULL;
+}
+
+/*
+ * The station's half: started, after the radio has left an open network it was put in,
+ * or started again where it holds another network or an old passphrase. What it does
+ * once it runs is its own: it looks, joins and joins again.
+ */
+static void plan_station(ncfg_builder_t *builder, const ncfg_interface_t *interface,
+    const ncfg_observed_link_t *link, const ncfg_plan_ids_t *base, ncfg_plan_ids_t *out)
+{
+	const ncfg_wifi_network_t     *held = ncfg_station_network(builder->desired);
+	const ncfg_observed_backend_t *running = station_of(builder->observed, interface->name);
+	ncfg_plan_ids_t                gate = { NULL, 0, 0 };
+	ncfg_reason_t                  reason;
+	ncfg_op_t                      op;
+	ncfg_op_t                      inverse;
+	char                           was[2u * NCFG_SSID_MAX_LEN + 1u];
+	uint32_t                       id;
+
+	if (running && running->said && strncmp(running->said, "ended ", 6) == 0) {
+		/* What it said of its last try, for whoever reads the plan or the window's
+		 * banner: keys not agreed is most often another passphrase, which it cannot
+		 * mend by trying again. */
+		ncfg_plan_warnf(builder->plan, interface->name, strncmp(running->said, "ended no-keys", 13) == 0
+		        ? "%s could not agree keys with `%s`, most often because the passphrase is another: %s"
+		        : "%s is not in `%s` yet, and netcfgd's station tries again by itself: %s",
+		    interface->name, held->id, strchr(running->said, ':') ? strchr(running->said, ':') + 2 : running->said);
+	}
+	if (running) {
+		const int other = running->networks_match.has && !running->networks_match.value;
+		const int stale = running->secret_matches.has && !running->secret_matches.value;
+
+		if (other || stale) {
+			ncfg_op_t stop;
+			ncfg_op_t start;
+
+			memset(&stop, 0, sizeof(stop));
+			stop.kind = NCFG_OP_BACKEND_STOP;
+			stop.u.backend.kind = NCFG_BACKEND_STATION;
+			stop.u.backend.iface = interface->name;
+			start = stop;
+			start.kind = NCFG_OP_BACKEND_START;
+			reason = ncfg_plan_reason_differs(interface->name, other ? "wifi.network" : "wifi.passphrase",
+			    held->id, other ? "another network" : "an older passphrase");
+			id = ncfg_builder_push(builder, &stop, &reason, NULL, 0, &start);
+			if (id != NCFG_PLAN_NO_ACTION) {
+				id = ncfg_builder_push(builder, &start, &reason, &id, 1u, &stop);
+				if (id != NCFG_PLAN_NO_ACTION) {
+					ncfg_plan_ids_push(builder->plan, out, id);
+				}
+			}
+		}
+		return;
+	}
+	ncfg_plan_ids_extend(builder->plan, &gate, base);
+	/* Put in an open network by netcfgd's own join: left first, as one radio is in one. */
+	if (link && link->joined.has) {
+		ssid_hex(&link->joined, was, sizeof(was));
+		memset(&op, 0, sizeof(op));
+		op.kind = NCFG_OP_WIFI_JOIN;
+		op.u.wifi_join.name = interface->name;
+		inverse = op;
+		inverse.u.wifi_join.network = was;
+		inverse.u.wifi_join.ssid = was;
+		reason = ncfg_plan_reason_differs(interface->name, "wifi.network", held->id, was);
+		id = ncfg_builder_push(builder, &op, &reason, gate.ids, gate.count, &inverse);
+		if (id != NCFG_PLAN_NO_ACTION) {
+			ncfg_plan_ids_push(builder->plan, &gate, id);
+		}
+	}
+	ncfg_plan_backend(builder, interface->name, NCFG_BACKEND_STATION, "wifi.network", &gate, out);
+	ncfg_plan_ids_free(&gate);
+}
+
 void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *interface,
     const ncfg_plan_ids_t *base, ncfg_plan_ids_t *out)
 {
@@ -216,6 +348,14 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 		return;
 	}
 	link = ncfg_observed_link(builder->observed, interface->name);
+	if (ncfg_plan_station_wanted(desired, builder->observed, interface->name)) {
+		plan_station(builder, interface, link, base, out);
+		return;
+	}
+	/* The station is going, by the teardown: nothing else joins under it meanwhile. */
+	if (station_of(builder->observed, interface->name)) {
+		return;
+	}
 	for (at = 0; at < desired->network_count; at++) {
 		const ncfg_wifi_network_t *network = &desired->networks[at];
 
@@ -223,6 +363,9 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 			continue;
 		}
 		if (network->security.kind != NCFG_SECURITY_OPEN) {
+			if (network == ncfg_station_network(desired)) {
+				continue; /* held by the station, where no open network goes before it */
+			}
 			if (strlen(left_out) + strlen(network->id) + 4u < sizeof(left_out)) {
 				(void)snprintf(left_out + strlen(left_out), sizeof(left_out) - strlen(left_out),
 				    "%s`%s`", left_out[0] ? ", " : "", network->id);
@@ -244,8 +387,9 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 	}
 	if (left_out[0]) {
 		ncfg_plan_warnf(builder->plan, interface->name,
-		    "%s is joined by netcfgd itself, which joins open networks only for now (decision "
-		    "0348): %s %s left out. `backend = \"wpa_supplicant\"` joins those", interface->name,
+		    "%s is joined by netcfgd itself, which joins open networks and one with a WPA2 "
+		    "passphrase for now (decision 0348): %s %s left out. `backend = \"wpa_supplicant\"` "
+		    "joins those", interface->name,
 		    left_out, strchr(left_out, ',') ? "are" : "is");
 	}
 	if (chosen && link && link->joined.has && link->joined.length == chosen->ssid.length &&
