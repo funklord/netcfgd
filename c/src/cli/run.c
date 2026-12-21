@@ -3866,6 +3866,8 @@ int ncfg_cli_main_on(int argc, char **argv, const ncfg_cli_machine_t *machine)
 	int                code;
 
 	the_machine = machine;
+	/* A person waits for a command: longer than a round of the node's goes on. */
+	ncfg_fuzznet_root_patience(15000);
 	if (argc < 2) {
 		ncfg_cli_print_usage();
 		return NCFG_CLI_EXIT_USAGE;

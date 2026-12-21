@@ -65,7 +65,7 @@ static void serve(int listener)
 	int at;
 
 	alarm(10);
-	for (at = 0; at < 5; at++) {
+	for (at = 0; at < 9; at++) {
 		char    line[256];
 		size_t  have = 0;
 		ssize_t n;
@@ -104,6 +104,11 @@ static void serve(int listener)
 			memset(long_line, 'a', 5000u);
 			long_line[5000] = '\n';
 			(void)send(fd, long_line, sizeof(long_line), MSG_NOSIGNAL);
+		} else if (at == 7) {
+			(void)send(fd, "ok ok%200%200%200\n", 18u, MSG_NOSIGNAL);
+		} else if (at > 4) {
+			/* Root's node while its round waits on another host. */
+			(void)send(fd, "ok busy%20fuzznet%20waits%0A\n", 29u, MSG_NOSIGNAL);
 		}
 		/* And the fourth hangs up having read the line (10.946). */
 		close(fd);
@@ -202,6 +207,23 @@ int main(void)
 	check(!ncfg_fuzznet_ask(path, "y", reply, sizeof(reply), 1000, &silent, why, sizeof(why)) &&
 	        strstr(why, "answered with a line longer than") != NULL,
 	    "and a line too long to keep is said to be too long");
+	/* One of root's procedures while its node's round waits on a host switched off. */
+	{
+		char link_path[160];
+
+		(void)snprintf(link_path, sizeof(link_path), "%s/fuzznet.sock", dir);
+		check(symlink(path, link_path) == 0, "a run directory's socket");
+		ncfg_fuzznet_root_patience(5000);
+		check(ncfg_fuzznet_root_call(dir, "alarms", "list 0", reply, sizeof(reply), why, sizeof(why)) &&
+		        strcmp(reply, "ok 0 0 0") == 0,
+		    "root's node is asked again while it is busy, by a command that waits");
+		ncfg_fuzznet_root_patience(0);
+		clock_gettime(CLOCK_MONOTONIC, &start);
+		check(ncfg_fuzznet_root_call(dir, "alarms", "list 0", reply, sizeof(reply), why, sizeof(why)) &&
+		        strncmp(reply, "busy ", 5) == 0 && ms_since(&start) < 1000,
+		    "  and once by a window, which is told so");
+		(void)unlink(link_path);
+	}
 	check(!ncfg_fuzznet_ask(gone, "y", reply, sizeof(reply), 200, &silent, why, sizeof(why)) &&
 	        silent && strstr(why, "not at") != NULL,
 	    "and none there is silence, said as such");

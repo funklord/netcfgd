@@ -421,6 +421,14 @@ int ncfg_fuzznet_host_name(const char *socket, const char *key, char *out, size_
  */
 int ncfg_fuzznet_root_hostup(const char *run_dir, const char *args, char *out, size_t cap,
     char *err, size_t err_size);
+/*
+ * How long a call of root's `hosts`, `hostup` or `alarms` is asked again while it answers
+ * `busy`, in milliseconds: 0, once, until this is called. **Root's node answers so whenever
+ * its round is waiting on another host**, which with one host of the estate switched off
+ * was every other time. For a command, which a person waits for, and not for a window's
+ * own thread, which looks again by itself.
+ */
+void ncfg_fuzznet_root_patience(int milliseconds);
 /* The same for any of root's procedures: `rrpc PROCEDURE ARGS` on the node in
  * `run_dir`, its answer unescaped into `out`. */
 int ncfg_fuzznet_root_call(const char *run_dir, const char *procedure, const char *args,

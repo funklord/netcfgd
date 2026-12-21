@@ -1364,6 +1364,37 @@ static int key_at(const char *text, const char *end)
 	return 1;
 }
 
+static int root_patience_ms;
+
+void ncfg_fuzznet_root_patience(int milliseconds)
+{
+	root_patience_ms = milliseconds;
+}
+
+/* `ncfg_fuzznet_ask` of one of root's procedures, asked again while it is busy. Nothing
+ * has been done where it says so, whatever was asked. */
+static int root_ask(const char *path, const char *line, char *reply, size_t reply_size, int wait_ms,
+    int *silent, char *err, size_t err_size)
+{
+	const struct timespec look = {0, 200000000L};
+	struct timespec       now;
+	long long             until;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	until = (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000 + root_patience_ms;
+	for (;;) {
+		if (!ncfg_fuzznet_ask(path, line, reply, reply_size, wait_ms, silent, err, err_size)) {
+			return 0;
+		}
+		(void)clock_gettime(CLOCK_MONOTONIC, &now);
+		if (strncmp(reply, "ok busy%20", 10) != 0 ||
+		    (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000 >= until) {
+			return 1;
+		}
+		(void)nanosleep(&look, NULL);
+	}
+}
+
 /* `through_root`: asked of a root netcfgd's `hosts`, which hands on the same list
  * as a procedure's answer, escaped. */
 static int members_of(const char *socket, int through_root,
@@ -1389,8 +1420,8 @@ static int members_of(const char *socket, int through_root,
 		int           silent = 0;
 
 		(void)snprintf(line, sizeof(line), through_root ? "rrpc hosts %zu" : "list peer %zu", from);
-		if (!ncfg_fuzznet_ask(socket, line, reply, sizeof(reply), 2000, &silent, err,
-		        err_size)) {
+		if (!(through_root ? root_ask : ncfg_fuzznet_ask)(socket, line, reply, sizeof(reply), 2000,
+		        &silent, err, err_size)) {
 			return 0;
 		}
 		if (through_root && strncmp(reply, "ok ", 3) == 0) {
@@ -1605,7 +1636,7 @@ int ncfg_fuzznet_root_call(const char *run_dir, const char *procedure, const cha
 		say(err, err_size, "the request is too long");
 		return 0;
 	}
-	if (!ncfg_fuzznet_ask(path, line, reply, sizeof(reply), 4000, &silent, err, err_size)) {
+	if (!root_ask(path, line, reply, sizeof(reply), 4000, &silent, err, err_size)) {
 		return 0;
 	}
 	if (strncmp(reply, "ok ", 3) != 0) {

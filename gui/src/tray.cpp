@@ -209,16 +209,35 @@ void ncfg_tray::refresh()
 		char             err[256];
 
 		alarms_last = QDateTime::currentDateTime();
-		if (connection->node().isEmpty() &&
-		    ncfg_fuzznet_run_dir_of(where.constData(), run, sizeof(run)) &&
-		    ncfg_fuzznet_root_call(run, "alarms", "list 0", answer, sizeof(answer), err,
-		                           sizeof(err))) {
+		/* Every page: a machine with much wrong has the worst of it on any of them. */
+		for (int from = 0, page = 0; page < 64 && connection->node().isEmpty()
+		                             && ncfg_fuzznet_run_dir_of(where.constData(), run, sizeof(run));
+		     page++) {
+			const QByteArray args = "list " + QByteArray::number(from);
+
+			if (!ncfg_fuzznet_root_call(run, "alarms", args.constData(), answer, sizeof(answer), err,
+			                            sizeof(err))) {
+				break;
+			}
+			const QList<QByteArray> head = QByteArray(answer).simplified().split(' ');
+
+			/* `busy`, its round waiting on another host: no look at all, and soon again. */
+			if (head.size() < 4 || head[0] != "ok") {
+				if (head[0] == "busy") {
+					alarms_last = alarms_last.addSecs(-27);
+				}
+				break;
+			}
 			for (const QString &notice :
 			     alarm_notices(QByteArray(answer), &alarms_known, !alarms_looked)) {
 				icon->showMessage(QStringLiteral("netcfgd"), notice, QSystemTrayIcon::Warning,
 				                  8000);
 			}
-			alarms_looked = true;
+			from += head[2].toInt();
+			if (head[3] != "1" || head[2].toInt() <= 0) {
+				alarms_looked = true;
+				break;
+			}
 		}
 	}
 #endif

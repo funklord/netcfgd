@@ -9409,6 +9409,12 @@ so alarms up the answer passed the bound, and `ncfg alarms` and the column faile
 just when something was wrong. `ncfg_main_list_fit` keeps the whole rows that fit, for `alarms`,
 `hostup` and `hosts`, and the asker's next page takes the rest.
 
+**And busy is waited out** (the same day). In a round that waits on another host the node answers
+no request made in it, and the procedure says `busy`: with one laptop switched off that was half of
+sixty calls. A command asks again for 15 s (`ncfg_fuzznet_root_patience`). A window does not wait:
+the tray looks again in 3 s, and at every page, where it read the first alone and took `busy` for a
+look; the list of hosts stands as last known.
+
 ## 10.1025 A grant set from another host {#grant-from-the-estate}
 
 Status:  settled 2026-12-14

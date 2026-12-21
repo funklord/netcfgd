@@ -665,11 +665,18 @@ QStringList ncfg_main_window::estate_members()
 		}
 	}
 #endif
-	if (root_run[0] && ncfg_fuzznet_root_members(root_run, keys, 256u, &count, ignored,
-	                       sizeof(ignored))) {
-		for (size_t at = 0; at < count; at++) {
-			const QString key = QString::fromUtf8(keys[at]);
+	if (root_run[0]) {
+		/* As last known where root's node is busy, as it is whenever its round waits
+		 * on a host that is off: no reason for the others to leave the list. */
+		static QStringList listed;
 
+		if (ncfg_fuzznet_root_members(root_run, keys, 256u, &count, ignored, sizeof(ignored))) {
+			listed.clear();
+			for (size_t at = 0; at < count; at++) {
+				listed << QString::fromUtf8(keys[at]);
+			}
+		}
+		for (const QString &key : std::as_const(listed)) {
 			if (!found.contains(key)) {
 				found << key;
 			}
