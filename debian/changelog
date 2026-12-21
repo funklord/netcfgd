@@ -1,3 +1,19 @@
+netcfgd (0.94) unstable; urgency=medium
+
+  * `ncfg hosts let HOST view` holds one machine of the estate to looking at
+    the others, whatever they open to their estate; `none`, `laptop`, `admin`
+    and `default` are the other words, and `ncfg hosts let` lists what is
+    said. The fleet tab has it as "What it may do...".
+  * fuzznet 922cc9ee: hosts that all move to new addresses at once find each
+    other again by themselves.
+  * `ncfg together`: a host its node held up for a few seconds makes the
+    change with the others, where it refused and the change was undone.
+  * The configuration tab offers a first configuration on a machine that has
+    none, made from how it is connected now.
+  * `ncfg config compare` leaves out machines that run no netcfgd.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 18:49:48 +0100
+
 netcfgd (0.93) unstable; urgency=medium
 
   * `ncfg config compare [HOST...]` says where the settings every machine is
