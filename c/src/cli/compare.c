@@ -19,6 +19,8 @@
 #include "ncfg/log.h"
 #include "ncfg_fuzznet.h"
 
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -360,7 +362,7 @@ int ncfg_cli_config_compare(const ncfg_cli_options_t *options, const char **name
 		if (hosts[at].read) {
 			read++;
 		} else {
-			ncfg_log_emitf("compare", NCFG_LOG_NOTE, "%s (%.16s) was not compared: %s",
+			ncfg_log_emitf("compare", NCFG_LOG_VERBOSE, "%s (%.16s) was not compared: %s",
 			    hosts[at].name, hosts[at].key, hosts[at].why);
 		}
 	}
@@ -405,4 +407,95 @@ done:
 	}
 	free(hosts);
 	return ok;
+}
+
+/*
+ * `ncfg config publish FILE` (0350): FILE becomes the estate's file, which fuzznet
+ * carries to every host as its named file and each host takes where it compiles with
+ * its own (`ncfg_config_estate_take`). Refused here first where it says anything a
+ * host keeps for itself, or does not compile alone, so a mistake is told to the one
+ * who made it rather than to every host's log. Published through this machine's own
+ * node, which fuzznet asks whether it may (`named-publishers`); so as root.
+ */
+static int nothing_said(void *ctx, const char *key, const char *value)
+{
+	(void)ctx;
+	(void)key;
+	(void)value;
+	return 1;
+}
+
+int ncfg_cli_config_publish(const ncfg_cli_options_t *options, const char **rest, size_t count,
+    char *err, size_t err_size)
+{
+	ncfg_config_text_t one;
+	char               run_dir[NCFG_CLI_TEXT_MAX];
+	char               socket[NCFG_CLI_PATH_MAX];
+	char               whole[NCFG_CLI_PATH_MAX];
+	char               line[NCFG_FUZZNET_REQUEST_MAX];
+	char               reply[1024];
+	char               why[NCFG_ERROR_MAX];
+	char              *text;
+	FILE              *file;
+	size_t             length;
+	int                silent = 0;
+
+	if (count != 1u || options->at) {
+		ncfg_error_set(err, err_size, "`ncfg config publish FILE`, on a host of the estate: "
+		    "FILE is what every host is to share, and goes to all of them");
+		return 0;
+	}
+	if (!realpath(rest[0], whole) || !(file = fopen(whole, "r"))) {
+		ncfg_error_set(err, err_size, "%s: %s", rest[0], strerror(errno));
+		return 0;
+	}
+	text = malloc(256u * 1024u + 1u);
+	length = text ? fread(text, 1u, 256u * 1024u + 1u, file) : 0u;
+	(void)fclose(file);
+	if (!text || length > 256u * 1024u) {
+		ncfg_error_set(err, err_size, "%s is past 256 KiB, which a host does not read", rest[0]);
+		free(text);
+		return 0;
+	}
+	why[0] = '\0';
+	if (!ncfg_config_estate_only(text, length, why, sizeof(why))) {
+		ncfg_error_set(err, err_size, "%s: %s", rest[0], why);
+		free(text);
+		return 0;
+	}
+	one.name = whole;
+	one.text = text;
+	one.length = length;
+	if (!ncfg_config_estate_keys(&one, 1u, nothing_said, NULL, why, sizeof(why))) {
+		ncfg_error_set(err, err_size, "%s: %s", rest[0], why);
+		free(text);
+		return 0;
+	}
+	free(text);
+	(void)ncfg_state_resolve_dir(options->run_dir, run_dir, sizeof(run_dir));
+	if (!ncfg_fuzznet_daemon_socket(run_dir, socket, sizeof(socket))) {
+		ncfg_error_set(err, err_size, "this machine's netcfgd serves no node to publish through");
+		return 0;
+	}
+	if ((size_t)snprintf(line, sizeof(line), "add named %s %s", NCFG_ESTATE_NAMED, whole) >=
+	        sizeof(line) || strchr(whole, ' ')) {
+		ncfg_error_set(err, err_size, "%s: give it at a path with no space, of under %u bytes",
+		    rest[0], NCFG_FUZZNET_REQUEST_MAX - 32u);
+		return 0;
+	}
+	if (!ncfg_fuzznet_ask(socket, line, reply, sizeof(reply), 15000, &silent, why, sizeof(why))) {
+		ncfg_error_set(err, err_size, "this machine's node %s: %s",
+		    silent ? "did not answer" : "could not be asked", why);
+		return 0;
+	}
+	if (strncmp(reply, "ok ", 3) != 0) {
+		ncfg_error_set(err, err_size, "fuzznet did not publish it: %s",
+		    strncmp(reply, "denied", 6) == 0 ? reply + 6 + strspn(reply + 6, " ") : reply);
+		return 0;
+	}
+	ncfg_log_emitf("estate", NCFG_LOG_VERBOSE, "the estate's file published from %s: %.80s", whole,
+	    reply + 3);
+	ncfg_out_writef("published %.12s; each host takes it within a minute or two, or says why "
+	    "not, and keeps what it had (`ncfg config compare`)\n", reply + 3);
+	return 1;
 }

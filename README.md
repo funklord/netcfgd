@@ -46,9 +46,10 @@ points -- is part of the language rather than a script around it. It is also
 meant to fit the device class it was designed for, an OpenWrt-sized router,
 with `ncfg plan` surviving into the smallest build. **Not there yet**, said
 once: of the network-wide half, applying a change on many machines at the same
-moment is there (`ncfg together`), and keeping one configuration consistent
-across them is being built on fuzznet, which every netcfgd is a node of and
-serves; RESTCONF, for sites
+moment is there (`ncfg together`), and so is what they share, carried by fuzznet,
+which every netcfgd is a node of and serves (`ncfg config publish`, `ncfg config
+compare`); a host takes it where it compiles with its own, and nothing yet repairs
+one that refuses; RESTCONF, for sites
 that want a standard northbound interface, comes last; the interfaces are not
 frozen; and nothing here has been released or proven on
 real hardware for long. [project.md](project.md) section 10 tracks exactly

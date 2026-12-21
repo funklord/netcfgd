@@ -75,7 +75,8 @@ for i in 1 2 3; do
 	mkdir -p "$R/h$i/etc/conf.d" "$R/h$i/run" "$R/h$i/store"
 	# A machine of its own to fuzznet too, which names one by /etc/machine-id.
 	printf '%032d\n' "$i" > "$R/h$i/machine-id"
-	timeout -k 5 900 unshare -nmu sh -c 'for f in /etc/machine-id /var/lib/dbus/machine-id; do [ ! -e $f ] || mount --bind "$0" $f; done; exec sleep 900' "$R/h$i/machine-id" &
+	# And a /var/lib of its own, where the estate's named files land (0350).
+	timeout -k 5 900 unshare -nmu sh -c 'mount -t tmpfs tmpfs /var/lib && mkdir -p /var/lib/netcfgd/named || exit 1; for f in /etc/machine-id /var/lib/dbus/machine-id; do [ ! -e $f ] || mount --bind "$0" $f; done; exec sleep 900' "$R/h$i/machine-id" &
 	pids="$pids $!"
 	echo $! > "$R/h$i/timeout"
 	n=0
@@ -159,6 +160,36 @@ check $? "  and with no host named, among every host of the estate, by name"
 sed 's/^/    /' "$R/every.out"
 for i in 1 2 3; do rm -f "$R/h$i/etc/conf.d/office.conf"; done
 
+# ---- the estate's file (`ncfg config publish`, 0350)
+estate() { # $1 the Office network's metric, then more text
+	printf 'network "Office" {\n\tmetric = %s\n\twifi { psk = "@secret:office" }\n}\n%b' "$1" "${2:-}"
+}
+kept() { # $1 a host's number, $2 what its estate drop-in says
+	grep -q "$2" "$R/h$1/etc/conf.d/00-estate.conf" 2>/dev/null
+}
+estate 70 > "$R/estate1.conf"
+ncfg config publish "$R/estate1.conf" > "$R/publish1.out" 2>&1 &&
+	wait_for 150 sh -c "grep -q 'metric = 70' '$R/h1/etc/conf.d/00-estate.conf' && grep -q 'metric = 70' '$R/h2/etc/conf.d/00-estate.conf' && grep -q 'metric = 70' '$R/h3/etc/conf.d/00-estate.conf'"
+check $? "a file published from h1 is taken by every host, as its first drop-in"
+sed 's/^/    /' "$R/publish1.out"
+ncfg config compare h1 h2 h3 > "$R/after.out" 2>&1
+check $? "  and the three compare the same"
+printf 'network "Guest" {\n\tmetric = 10\n\twifi { open = true }\n}\n' > "$R/h3/etc/conf.d/guest.conf"
+estate 80 'network "Guest" {\n\tmetric = 900\n\twifi { open = true }\n}\n' > "$R/estate2.conf"
+ncfg config publish "$R/estate2.conf" > "$R/publish2.out" 2>&1 &&
+	wait_for 150 sh -c "grep -q 'metric = 80' '$R/h1/etc/conf.d/00-estate.conf' && grep -q 'metric = 80' '$R/h2/etc/conf.d/00-estate.conf'"
+check $? "a second version, defining a network h3 has of its own, is taken by h1 and h2"
+wait_for 30 grep -q "the estate's file .* is not taken" "$R/h3/log" && kept 3 'metric = 70'
+check $? "  and refused by h3, which keeps the last it took and says why"
+grep "the estate's file .* is not taken" "$R/h3/log" | head -1 | cut -c1-200 | sed 's/^/    /'
+rm -f "$R/h3/etc/conf.d/guest.conf"
+wait_for 40 kept 3 'metric = 80'
+check $? "  and takes it by itself once its own is gone"
+printf 'interface eth0 {\n\tconfig = "dhcp"\n}\n' > "$R/estate3.conf"
+ncfg config publish "$R/estate3.conf" > "$R/publish3.out" 2>&1
+[ $? -ne 0 ] && grep -q "each host's own" "$R/publish3.out"
+check $? "a file saying what is each host's own is not published"
+
 # ---- $1 a directory, $2 the network every host is to be in
 renumber() {
 	for i in here:1 h2:2 h3:3; do
@@ -228,7 +259,7 @@ wait_for 60 all_at 1
 check $? "  and, with nobody to say that it stands, each puts it back"
 
 if [ $failed -ne 0 ]; then
-	for f in h1/log h2/log h3/log user.log same.out differ.out every.out move.out broken.out stopped.out cut.out gone.out; do sed "s|^|  $f: |" "$R/$f" 2>/dev/null | tail -25; done
+	for f in h1/log h2/log h3/log user.log same.out differ.out every.out publish1.out publish2.out move.out broken.out stopped.out cut.out gone.out; do sed "s|^|  $f: |" "$R/$f" 2>/dev/null | tail -25; done
 	echo "node_together: some checks FAILED"
 	exit 1
 fi

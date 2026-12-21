@@ -93,6 +93,17 @@ ncfg config compare               # every machine of the estate
 ncfg config compare nas backup    # these two
 ```
 
+To make them the same, put what they share in one file -- networks, zones,
+resolvers, nothing of any one machine's own -- and publish it to all of them:
+
+```
+sudo ncfg config publish site.conf
+```
+
+Each machine takes it within a minute or two, as its first drop-in. One whose own
+files say otherwise keeps what it had and says why, until you change one or the
+other.
+
 **A change that cuts the other machine off undoes itself.** It is kept once that
 machine has heard from yours after it, which is a moment; if it has not within a
 minute, it puts back what it had, and `ncfg` says so. `--at estate` changes every

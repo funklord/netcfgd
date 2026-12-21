@@ -182,3 +182,104 @@ done:
 	free(sources);
 	return ok;
 }
+
+typedef struct {
+	char *err;
+	size_t err_size;
+	int    refused;
+} only_t;
+
+static int only_estate(void *ctx, const ncfg_walk_item_t *item)
+{
+	only_t *only = ctx;
+	char    label[200];
+
+	if ((item->what == NCFG_WALK_EMIT ? item->scope : ncfg_scope_of(item->block, item->path)) ==
+	        NCFG_SCOPE_ESTATE &&
+	    item->withheld != NCFG_WITHHELD_UNKNOWN_BLOCK && item->withheld != NCFG_WITHHELD_PROGRAM) {
+		return 1;
+	}
+	label[0] = '\0';
+	if (item->label) {
+		char inner[180];
+
+		one_line(item->label, item->label_len, inner, sizeof(inner), 1);
+		(void)snprintf(label, sizeof(label), " \"%s\"", inner);
+	}
+	ncfg_error_set(only->err, only->err_size,
+	    "line %zu: `%s%s%s%s` is %s, and the estate's file says only what every host shares -- "
+	    "networks, access points, zones, the resolvers",
+	    item->span.line, item->block_name ? item->block_name : "?", label,
+	    item->path && item->path[0] ? " " : "", item->path ? item->path : "",
+	    item->withheld == NCFG_WITHHELD_UNKNOWN_BLOCK ? "a block this netcfgd does not know"
+	    : item->withheld == NCFG_WITHHELD_PROGRAM     ? "a program or a path, which never travels"
+	                                                  : "each host's own");
+	only->refused = 1;
+	return 0;
+}
+
+int ncfg_config_estate_only(const char *text, size_t length, char *err, size_t err_size)
+{
+	only_t only = { err, err_size, 0 };
+	char   why[NCFG_ERROR_MAX];
+
+	why[0] = '\0';
+	if (!ncfg_walk(text ? text : "", text ? length : 0u, only_estate, &only, why, sizeof(why))) {
+		ncfg_error_set(err, err_size, "it does not read: %s", why);
+		return 0;
+	}
+	return !only.refused;
+}
+
+int ncfg_config_estate_take(const char *config_dir, const char *factory_dir, const char *text,
+    size_t length, int *changed, char *err, size_t err_size)
+{
+	char   *path = NULL;
+	char   *had = NULL;
+	char    why[NCFG_ERROR_MAX];
+	FILE   *file;
+	size_t  read = 0u;
+	int     ok;
+
+	if (changed) {
+		*changed = 0;
+	}
+	if (!ncfg_config_estate_only(text, length, err, err_size)) {
+		return 0;
+	}
+	if (memchr(text, '\0', length)) {
+		ncfg_error_set(err, err_size, "it holds a NUL byte, which no configuration does");
+		return 0;
+	}
+	/* The same bytes again write nothing, and so start no reload. */
+	path = ncfg_config_drop_in_path(config_dir, NCFG_ESTATE_DROP_IN, why, sizeof(why));
+	if (path && (file = fopen(path, "r")) != NULL) {
+		had = malloc(length + 2u);
+		read = had ? fread(had, 1u, length + 1u, file) : 0u;
+		(void)fclose(file);
+		if (had && read == length && memcmp(had, text, length) == 0) {
+			free(had);
+			free(path);
+			return 1;
+		}
+	}
+	free(had);
+	free(path);
+	{
+		char *copy = malloc(length + 1u);
+
+		if (!copy) {
+			ncfg_error_set(err, err_size, "out of memory");
+			return 0;
+		}
+		memcpy(copy, text, length);
+		copy[length] = '\0';
+		ok = ncfg_config_install_drop_in(config_dir, factory_dir, NCFG_ESTATE_DROP_IN, copy, 1,
+		    NULL, NULL, err, err_size);
+		free(copy);
+	}
+	if (ok && changed) {
+		*changed = 1;
+	}
+	return ok;
+}

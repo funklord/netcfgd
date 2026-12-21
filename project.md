@@ -7073,6 +7073,41 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1086 The estate's file, carried by fuzznet and taken where it compiles {#estate-file}
+
+Status:  settled 2026-12-21
+Decides: estate-file
+
+What every host shares now has a way to every host:
+[0350](doc/decision/0350-the-estate-s-file-is-one-named-file-each-host-takes-where-it-compiles.md).
+
+    sudo ncfg config publish site.conf     networks, zones, resolvers: to every host
+
+fuzznet carries it as the named file `netcfgd.estate`, which every netcfgd subscribes
+to. Each host takes a version that says only the estate's keys and that compiles with
+the host's own files, and writes it as `conf.d/00-estate.conf`, first of the drop-ins.
+A version it cannot take is refused, the last one taken stands, and the alarm
+`netcfgd.estate` says why until the host can take it. The host tries again every ten
+seconds, so it takes the version by itself once its own conflicting file is gone.
+`publish` refuses a file that sets a host's own key, or that does not compile alone,
+before anything leaves this machine.
+
+- `ncfg_config_estate_only` decides "only the estate's" by scope.c, as `compare` does: a
+  key is the estate's if scope.c says so, and so is a block's every key. A block this
+  build does not know, and a program or a path, never are.
+- A file past 256 KiB is not read.
+
+**Left:** the window's side of publishing, and showing which version each host took.
+
+**Tests:** `estate_keys_test`, 24 checks with the five of the file: only the estate's
+passes, an interface is refused by its line, a version is taken, the same again writes
+nothing, a version defining a host's own network is refused and the last one stands,
+and it is taken once the host's own is gone. `node_together.sh`'s three hosts, each with
+a `/var/lib` of its own: a file published from h1 is taken by all three and they compare
+the same; a second version, defining a network h3 has, is taken by h1 and h2, refused by
+h3 with its reason in the log, and taken by h3 once its own file is gone; a file saying
+a host's own is not published.
+
 ## 10.1085 Where the estate's settings differ between its hosts {#estate-compare}
 
 Status:  settled 2026-12-20

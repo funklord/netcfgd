@@ -23,6 +23,8 @@
  *                             last two minutes (10.1030)
  *   netcfgd.rival    warning  a network daemon netcfgd replaced came back and
  *                             was stood down again, within the hour (10.1033)
+ *   netcfgd.estate   warning  the estate's file has a version this host cannot
+ *                             take, and it keeps the last it took (0350)
  *
  * Only a change is said: raised, its sentence moved, or cleared. A drift is
  * not cleared before the first pass has looked, or a restart would write a
@@ -43,6 +45,7 @@ static const char *const subject[NCFG_MAIN_ALARM_COUNT] = {
 	[NCFG_MAIN_ALARM_PROBE] = "netcfgd.probe",
 	[NCFG_MAIN_ALARM_RESOLV] = "netcfgd.resolv",
 	[NCFG_MAIN_ALARM_RIVAL] = "netcfgd.rival",
+	[NCFG_MAIN_ALARM_ESTATE] = "netcfgd.estate",
 };
 
 /* A sentence for one line of fuzznet's: its first line, in ASCII -- a byte

@@ -51,6 +51,7 @@
 #include "ncfg/dns.h"
 #include "ncfg/leftovers.h"
 #include "ncfg/log.h"
+#include "ncfg/sha256.h"
 #include "ncfg/observe.h"
 #include "ncfg/hostapd.h"
 #include "ncfg/rfkill.h"
@@ -1100,6 +1101,10 @@ typedef struct {
 	uint64_t                  named_last;
 	int                       named_adopted;
 	int                       named_dir_said;
+	/* The estate's file (0350): the SHA-256 of the version last taken, and why the
+	 * one landed now is not, empty where it is. */
+	char                      estate_taken[65];
+	char                      estate_refused[NCFG_MAIN_ALARM_SENTENCE];
 	/* `ask` (0312): the socket's dispatcher on this daemon's desk, and the
 	 * answers kept for callers paging through them. */
 	ncfg_main_ask_t           ask;
@@ -1469,6 +1474,18 @@ static void node_named(node_driven_t *driven, uint64_t now)
 			}
 		}
 	}
+	/* **And the estate's file, on every host** (0350): what all of them share. */
+	if (want_count < 32u) {
+		size_t seen;
+		int    had = 0;
+
+		for (seen = 0; seen < want_count && !had; seen++) {
+			had = strcmp(want[seen], NCFG_ESTATE_NAMED) == 0;
+		}
+		if (!had) {
+			(void)snprintf(want[want_count++], sizeof(want[0]), "%s", NCFG_ESTATE_NAMED);
+		}
+	}
 	/* fuzznet lands a file by rename into its directory, which has to be. */
 	if (want_count && mkdir(NCFG_NAMED_DIR, 0755) != 0 && errno != EEXIST &&
 	    !driven->named_dir_said) {
@@ -1499,6 +1516,69 @@ static void node_named(node_driven_t *driven, uint64_t now)
 	}
 	memcpy(driven->named, want, want_count * sizeof(want[0]));
 	driven->named_count = want_count;
+}
+
+/*
+ * **The estate's file, taken as it lands** (0350): a version fuzznet landed that
+ * this host has not taken is taken where it says only the estate's and the whole
+ * still compiles with it -- the drop-in NCFG_ESTATE_DROP_IN, which the watcher then
+ * reloads -- and otherwise refused, the last version taken standing, and said once
+ * in the log and for as long as it stands as the estate's alarm. A refused one is
+ * tried again each look, as this host's own files may change under it. Bounded:
+ * a file past 256 KiB is not read.
+ */
+#define ESTATE_FILE_MAX (256u * 1024u)
+
+static void node_estate(node_driven_t *driven)
+{
+	char        path[sizeof(NCFG_NAMED_DIR) + sizeof(NCFG_ESTATE_NAMED)];
+	char        sum[65];
+	char        why[NCFG_ERROR_MAX];
+	char       *text;
+	FILE       *file;
+	size_t      length;
+	int         changed = 0;
+
+	if (!driven->desk || !driven->desk->config_dir) {
+		return;
+	}
+	(void)snprintf(path, sizeof(path), "%s%s", NCFG_NAMED_DIR, NCFG_ESTATE_NAMED);
+	file = fopen(path, "r");
+	if (!file) {
+		return; /* none published, or none landed here yet */
+	}
+	text = malloc(ESTATE_FILE_MAX + 1u);
+	length = text ? fread(text, 1u, ESTATE_FILE_MAX + 1u, file) : 0u;
+	(void)fclose(file);
+	if (!text || length > ESTATE_FILE_MAX) {
+		if (strcmp(driven->estate_refused, "past 256 KiB") != 0) {
+			ncfg_log_emitf("estate", NCFG_LOG_WARNING, "the estate's file at %s is past %u "
+			    "bytes, or could not be read whole, and is not taken", path, ESTATE_FILE_MAX);
+			(void)snprintf(driven->estate_refused, sizeof(driven->estate_refused),
+			    "past 256 KiB");
+		}
+		free(text);
+		return;
+	}
+	ncfg_sha256_hex(text, length, sum);
+	if (strcmp(sum, driven->estate_taken) == 0) {
+		free(text);
+		return;
+	}
+	why[0] = '\0';
+	if (ncfg_config_estate_take(driven->desk->config_dir, driven->desk->factory_dir, text, length,
+	        &changed, why, sizeof(why))) {
+		ncfg_log_emitf("estate", NCFG_LOG_NOTE, "the estate's file %.12s is taken%s", sum,
+		    changed ? ", and the configuration is read again with it" : ": it is what this host "
+		    "has already");
+		(void)snprintf(driven->estate_taken, sizeof(driven->estate_taken), "%s", sum);
+		driven->estate_refused[0] = '\0';
+	} else if (strncmp(driven->estate_refused, why, sizeof(driven->estate_refused) - 1u) != 0) {
+		ncfg_log_emitf("estate", NCFG_LOG_WARNING, "the estate's file %.12s is not taken, and "
+		    "the last version taken stands: %s", sum, why);
+		(void)snprintf(driven->estate_refused, sizeof(driven->estate_refused), "%.*s", (int)sizeof(driven->estate_refused) - 1, why);
+	}
+	free(text);
 }
 
 static void node_permit_at(const char *subject, int want, const char *grant)
@@ -1858,6 +1938,9 @@ static int node_tick(void *context)
 
 		(void)clock_gettime(CLOCK_MONOTONIC, &looked);
 		node_named(driven, (uint64_t)looked.tv_sec);
+		if (driven->named_last == (uint64_t)looked.tv_sec) {
+			node_estate(driven);
+		}
 	}
 	{
 		struct timespec now;
@@ -1908,6 +1991,11 @@ static int node_tick(void *context)
 			}
 			ncfg_main_rival_want(&driven->rival, (uint64_t)now.tv_sec,
 			    want[NCFG_MAIN_ALARM_RIVAL], sizeof(want[NCFG_MAIN_ALARM_RIVAL]));
+			if (driven->estate_refused[0]) {
+				(void)snprintf(want[NCFG_MAIN_ALARM_ESTATE], NCFG_MAIN_ALARM_TEXT,
+				    "warning the estate's file is not taken here, and the last taken stands: "
+				    "%.120s", driven->estate_refused);
+			}
 			ncfg_main_alarms_say(&driven->alarms, want, known, ncfg_node_local);
 		}
 	}

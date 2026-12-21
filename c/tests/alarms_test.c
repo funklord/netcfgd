@@ -211,9 +211,10 @@ int main(void)
 
 	rival_runs();
 	look(&alarms, &state, &loop, 0);
-	check(said_count == 5 && heard("remove alarm netcfgd.config") &&
+	check(said_count == 6 && heard("remove alarm netcfgd.config") &&
 	          heard("remove alarm netcfgd.confirm") && heard("remove alarm netcfgd.probe") &&
-	          heard("remove alarm netcfgd.resolv") && heard("remove alarm netcfgd.rival"),
+	          heard("remove alarm netcfgd.resolv") && heard("remove alarm netcfgd.rival") &&
+	          heard("remove alarm netcfgd.estate"),
 	    "the first look clears what an earlier run may have left");
 	check(!heard("remove alarm netcfgd.drift"), "  but not a drift before the first pass");
 	look(&alarms, &state, &loop, 0);

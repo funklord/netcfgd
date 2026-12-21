@@ -10,9 +10,12 @@
  */
 #include "ncfg/config.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static int failures;
 static int checks;
@@ -158,6 +161,99 @@ static void what_does_not_compile_is_refused(void)
 	check(!read_files(broken, 1u, &said), "a file that does not parse is refused");
 }
 
+/* ---- the estate's file (0350): only what every host shares, taken where it compiles */
+
+static void only_the_estate_s_keys_pass(void)
+{
+	char        err[512];
+	const char *network = "network \"Office\" {\n\tmetric = 50\n\twifi { psk = \"@secret:office\" }\n}\n";
+	const char *own = "network \"Office\" { metric = 50 }\ninterface eth0 {\n\tconfig = \"dhcp\"\n}\n";
+	const char *unknown = "frobnicate { x = 1 }\n";
+
+	check(ncfg_config_estate_only(network, strlen(network), err, sizeof(err)),
+	    "a file of networks alone is the estate's");
+	err[0] = '\0';
+	check(!ncfg_config_estate_only(own, strlen(own), err, sizeof(err)) &&
+	          strstr(err, "line 3") && strstr(err, "interface") && strstr(err, "each host's own"),
+	    "one with an interface is refused, by its line and key");
+	printf("    %s\n", err);
+	err[0] = '\0';
+	check(!ncfg_config_estate_only(unknown, strlen(unknown), err, sizeof(err)) && err[0],
+	    "and one with a block this build does not know");
+}
+
+static int write_text(const char *path, const char *text)
+{
+	FILE *file = fopen(path, "w");
+	int   ok = file && fputs(text, file) >= 0;
+
+	return file && fclose(file) == 0 && ok;
+}
+
+static int file_says(const char *path, const char *text)
+{
+	char   got[4096];
+	FILE  *file = fopen(path, "r");
+	size_t n = file ? fread(got, 1u, sizeof(got) - 1u, file) : 0u;
+
+	if (file) {
+		(void)fclose(file);
+	}
+	got[n] = '\0';
+	return file && strcmp(got, text) == 0;
+}
+
+static void a_version_is_taken_where_it_compiles(void)
+{
+	char        dir[] = "/tmp/estate_keys_test.XXXXXX";
+	char        conf[600], conf_d[600], kept[600], own[600], factory[600], err[512];
+	const char *first = "network \"Office\" {\n\tmetric = 70\n\twifi { psk = \"@secret:office\" }\n}\n";
+	const char *second = "network \"Office\" {\n\tmetric = 70\n\twifi { psk = \"@secret:office\" }\n}\n"
+	                     "network \"Guest\" {\n\tmetric = 900\n\twifi { open = true }\n}\n";
+	const char *third = "interface eth0 {\n\tconfig = \"dhcp\"\n}\n";
+	int         changed = -1;
+
+	if (!mkdtemp(dir)) {
+		check(0, "a configuration directory is made to take a version into");
+		return;
+	}
+	(void)snprintf(conf, sizeof(conf), "%s/netcfgd.conf", dir);
+	/* No factory layer: a directory that is not there. */
+	(void)snprintf(factory, sizeof(factory), "%s/factory", dir);
+	(void)snprintf(conf_d, sizeof(conf_d), "%s/conf.d", dir);
+	(void)snprintf(kept, sizeof(kept), "%s/conf.d/" NCFG_ESTATE_DROP_IN ".conf", dir);
+	(void)snprintf(own, sizeof(own), "%s/conf.d/guest.conf", dir);
+	check(write_text(conf, "global {\n\ton_drift = \"report\"\n}\n") && mkdir(conf_d, 0755) == 0,
+	    "a host with a configuration of its own");
+	err[0] = '\0';
+	check(ncfg_config_estate_take(dir, factory, first, strlen(first), &changed, err, sizeof(err)) &&
+	          changed == 1 && file_says(kept, first),
+	    "the estate's file is taken, as the first drop-in");
+	if (err[0]) {
+		printf("    %s\n", err);
+	}
+	check(ncfg_config_estate_take(dir, factory, first, strlen(first), &changed, err, sizeof(err)) &&
+	          changed == 0,
+	    "  and the same again writes nothing");
+	check(!ncfg_config_estate_take(dir, factory, third, strlen(third), &changed, err, sizeof(err)) &&
+	          file_says(kept, first),
+	    "a version saying a host's own is refused, the last one kept");
+	check(write_text(own, "network \"Guest\" {\n\tmetric = 10\n\twifi { open = true }\n}\n"),
+	    "the host defines a network of its own");
+	err[0] = '\0';
+	check(!ncfg_config_estate_take(dir, factory, second, strlen(second), &changed, err, sizeof(err)) &&
+	          file_says(kept, first) && strstr(err, "Guest"),
+	    "a version defining it too does not compile here, and is refused, the last one kept");
+	printf("    %s\n", err);
+	(void)unlink(own);
+	check(ncfg_config_estate_take(dir, factory, second, strlen(second), &changed, err, sizeof(err)) &&
+	          changed == 1 && file_says(kept, second),
+	    "  and is taken once the host's own is gone");
+	(void)unlink(kept);
+	(void)unlink(conf);
+	check(rmdir(conf_d) == 0 && rmdir(dir) == 0, "nothing is left behind");
+}
+
 int main(void)
 {
 	a_host_s_own_keys_are_left_out();
@@ -165,6 +261,8 @@ int main(void)
 	an_override_takes_its_block_s_keys_away();
 	a_difference_is_seen();
 	what_does_not_compile_is_refused();
+	only_the_estate_s_keys_pass();
+	a_version_is_taken_where_it_compiles();
 
 	printf("estate_keys_test: %d check(s)\n", checks);
 	if (failures == 0) {

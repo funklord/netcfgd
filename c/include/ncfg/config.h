@@ -353,6 +353,26 @@ typedef int (*ncfg_estate_key_fn)(void *ctx, const char *key, const char *value)
 int ncfg_config_estate_keys(const ncfg_config_text_t *files, size_t count,
     ncfg_estate_key_fn said, void *ctx, char *err, size_t err_size);
 
+/*
+ * The estate's file (0350): what every host shares, published by a member and carried
+ * by fuzznet as the named file NCFG_ESTATE_NAMED, kept on each host as the drop-in
+ * NCFG_ESTATE_DROP_IN -- first of the drop-ins, so a host's own may `override` it.
+ */
+#define NCFG_ESTATE_NAMED   "netcfgd.estate"
+#define NCFG_ESTATE_DROP_IN "00-estate"
+
+/* Whether TEXT says only what is the estate's: 0 with a sentence naming the first key
+ * that is a host's own, a program, or of a block this build does not know. */
+int ncfg_config_estate_only(const char *text, size_t length, char *err, size_t err_size);
+
+/*
+ * TEXT taken as this host's estate drop-in: only the estate's, and the whole still
+ * compiling with it, or nothing is changed and 0 says why. The same bytes again change
+ * nothing; `changed` says whether the file was written.
+ */
+int ncfg_config_estate_take(const char *config_dir, const char *factory_dir, const char *text,
+    size_t length, int *changed, char *err, size_t err_size);
+
 int ncfg_config_writable_files(const char *config_dir, char ***out, size_t *count_out, char *err,
     size_t err_size);
 
