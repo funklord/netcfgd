@@ -1,3 +1,11 @@
+netcfgd (0.94-002) unstable; urgency=medium
+
+  * fuzznet 0d3aca2e: two hosts with two ways to each other, as a LAN and a
+    storage network, stay on one, where 0.94 went from one to the other
+    without end. A host that is gone is given up on sooner.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 20:25:03 +0100
+
 netcfgd (0.94-001) unstable; urgency=medium
 
   * `ncfg alarms`, and the fleet tab's column of them, failed once half a
