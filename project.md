@@ -7097,7 +7097,12 @@ before anything leaves this machine.
   build does not know, and a program or a path, never are.
 - A file past 256 KiB is not read.
 
-**Left:** the window's side of publishing, and showing which version each host took.
+**In the window** it is the fleet tab's *Publish shared settings...*: a file chosen,
+and `ncfg config publish` run as root through pkexec, kdesu or `sudo -A`, as the access
+tab asks for root. Where nothing can ask, it shows the command to run instead.
+`gui/tests/fleet_tab`, with a stand-in pkexec.
+
+**Left:** showing which version each host took.
 
 **Tests:** `estate_keys_test`, 24 checks with the five of the file: only the estate's
 passes, an interface is refused by its line, a version is taken, the same again writes

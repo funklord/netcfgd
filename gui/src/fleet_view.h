@@ -81,6 +81,9 @@ public:
 	/* Turn the selected node's machine on or off through `ncfg turn-on` and
 	 * `ncfg turn-off`: on keeps it on, off hands it back to its holds. */
 	bool switch_selected(bool on);
+	/* FILE as the estate's file, `ncfg config publish` as root (0350): what it says shown
+	 * in a dialog, or the command to run where nothing here can ask for root. */
+	void publish_file(const QString &file);
 
 public slots:
 	/* One round, unless one is still going: a slow node must not stack up
@@ -112,6 +115,7 @@ private:
 	void ask_seal();
 	void ask_together();
 	void ask_compare();
+	void ask_publish();
 	void ask_pair();
 	void ask_holds();
 	/* One `ncfg` run a round whose output fills a column, kept as last known

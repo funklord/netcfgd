@@ -121,6 +121,8 @@ int main(int argc, char **argv)
 	             "  [ \"$2\" = compare ] && { echo 'network \"Office\" metric'; echo '    a, c: 50'; "
 	             "echo '    b: 60'; echo 'ncfg: 1 of the estate'\\''s 2 settings differ between the 3 hosts read' >&2; "
 	             "exit 1; }\n"
+	             "  [ \"$2\" = publish ] && { echo \"$*\" > \"$FLEET_LOG.publish\"; "
+	             "echo 'published 7ad9cb975c31; each host takes it within a minute or two'; exit 0; }\n"
 	             "  [ \"$2\" = get ] || exit 2\n"
 	             "  case \"$5\" in aa*) printf 'interface eth0 {\\n\\tconfig = \"10.0.0.1/24\"\\n}\\n'; exit 0;; esac\n"
 	             "  [ -z \"$4\" ] && { printf 'interface eth0 { }\\n'; exit 0; }\n"
@@ -217,9 +219,9 @@ int main(int argc, char **argv)
 		while (!(text && text->isVisible()) && waited.elapsed() < 10000) {
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 			shown = view.findChild<QDialog *>(QStringLiteral("fleet_compare_dialog"));
-			text = shown ? shown->findChild<QPlainTextEdit *>(QStringLiteral("compare_text")) : nullptr;
+			text = shown ? shown->findChild<QPlainTextEdit *>(QStringLiteral("run_text")) : nullptr;
 		}
-		auto *said = shown ? shown->findChild<QLabel *>(QStringLiteral("compare_said")) : nullptr;
+		auto *said = shown ? shown->findChild<QLabel *>(QStringLiteral("run_said")) : nullptr;
 		check(text && text->isVisible() && text->toPlainText().contains(QStringLiteral("    b: 60")) && said &&
 		          said->text() == QStringLiteral("1 of the estate's 2 settings differ between the 3 hosts read"),
 		      "Compare settings shows where the machines differ, and how many",
@@ -229,6 +231,38 @@ int main(int argc, char **argv)
 		}
 	} else {
 		check(false, "the fleet tab has Compare settings");
+	}
+
+	/* The estate's file published (0350): `ncfg config publish FILE` through what asks for
+	 * root, here a stand-in pkexec that runs what it is given. */
+	{
+		QFile pkexec(bin.path() + QStringLiteral("/pkexec"));
+
+		check(pkexec.open(QIODevice::WriteOnly) && pkexec.write("#!/bin/sh\nexec \"$@\"\n") > 0,
+		      "a stand-in pkexec is written");
+		pkexec.close();
+		pkexec.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+		view.publish_file(QStringLiteral("/tmp/site.conf"));
+		QDialog      *shown = nullptr;
+		QLabel       *said = nullptr;
+		QElapsedTimer waited;
+
+		waited.start();
+		while (!(said && said->text().startsWith(QStringLiteral("published"))) && waited.elapsed() < 10000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+			shown = view.findChild<QDialog *>(QStringLiteral("fleet_publish_dialog"));
+			said = shown ? shown->findChild<QLabel *>(QStringLiteral("run_said")) : nullptr;
+		}
+		QFile handed(log + QStringLiteral(".publish"));
+		const QByteArray got = handed.open(QIODevice::ReadOnly) ? handed.readAll() : QByteArray();
+		check(said && said->text().startsWith(QStringLiteral("published 7ad9cb975c31")) &&
+		          got.trimmed() == "config publish /tmp/site.conf",
+		      "Publish shared settings hands the file to `ncfg config publish` as root, and says what came of it",
+		      QString::fromUtf8(got));
+		if (shown) {
+			shown->close();
+		}
+		pkexec.remove();
 	}
 
 	/* What an operator does to many: `ncfg`'s verbs, the value off the argv. */

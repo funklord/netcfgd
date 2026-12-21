@@ -11,6 +11,7 @@
 
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QInputDialog>
@@ -132,6 +133,13 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	    "where not, which machine has which."));
 	connect(compare_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_compare);
 	table->add_control(compare_button);
+	auto *publish_button = new QPushButton(tr("Publish shared settings..."), this);
+	publish_button->setObjectName(QStringLiteral("fleet_publish"));
+	publish_button->setToolTip(tr(
+	    "Hand one file of what every machine is to share -- networks, zones, resolvers -- to all "
+	    "of them. Each takes it where it fits with its own, and says why not where it does not."));
+	connect(publish_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_publish);
+	table->add_control(publish_button);
 	auto *pair_button = new QPushButton(QStringLiteral("Pair a phone..."), this);
 	pair_button->setToolTip(QStringLiteral(
 	    "Show a code the netcfgd app on a phone scans to join this machine's estate."));
@@ -149,6 +157,7 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	seal_button->hide();
 	together_button->hide();
 	compare_button->hide();
+	publish_button->hide();
 	pair_button->hide();
 	auto *forget_button = new QPushButton(QStringLiteral("Forget this host..."), this);
 	connect(forget_button, &QPushButton::clicked, this, [this]() {
@@ -788,60 +797,105 @@ void ncfg_fleet_view::ask_together()
 	ncfg_open(dialog);
 }
 
-/* `ncfg config compare` over the whole estate, its answer shown as it says it: it asks
- * each machine, so it is let run for two minutes, and the window goes on meanwhile. */
-void ncfg_fleet_view::ask_compare()
+/* PROGRAM run, what it says shown as it says it: the last word above, the lines it
+ * wrote below where it wrote any. Let run for LIMIT ms, the window going on meanwhile. */
+static void show_run(QWidget *parent, const QString &name, const QString &title, const QString &asking,
+                     const QString &program, const QStringList &arguments, int limit_ms)
 {
-	auto *dialog = new QDialog(this);
+	auto *dialog = new QDialog(parent);
 	auto *layout = new QVBoxLayout(dialog);
-	auto *said = new QLabel(tr("Asking every machine for its configuration..."), dialog);
+	auto *said = new QLabel(asking, dialog);
 	auto *text = new QPlainTextEdit(dialog);
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
 	auto *process = new QProcess(dialog);
 	auto *limit = new QTimer(dialog);
 
-	dialog->setObjectName(QStringLiteral("fleet_compare_dialog"));
-	dialog->setWindowTitle(tr("Compare settings"));
+	dialog->setObjectName(name);
+	dialog->setWindowTitle(title);
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
-	said->setObjectName(QStringLiteral("compare_said"));
+	said->setObjectName(QStringLiteral("run_said"));
 	said->setWordWrap(true);
-	text->setObjectName(QStringLiteral("compare_text"));
+	text->setObjectName(QStringLiteral("run_text"));
 	text->setReadOnly(true);
 	text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
 	text->hide();
 	layout->addWidget(said);
 	layout->addWidget(text, 1);
 	layout->addWidget(buttons);
-	connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+	QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
 	limit->setSingleShot(true);
-	connect(limit, &QTimer::timeout, process, &QProcess::kill);
-	connect(process, &QProcess::finished, dialog, [said, text, process, limit](int code, QProcess::ExitStatus how) {
+	QObject::connect(limit, &QTimer::timeout, process, &QProcess::kill);
+	QObject::connect(process, &QProcess::finished, dialog,
+	                 [said, text, process, limit, limit_ms](int code, QProcess::ExitStatus how) {
 		const QString out = QString::fromUtf8(process->readAllStandardOutput());
 		QString       why = QString::fromUtf8(process->readAllStandardError()).trimmed();
 
 		limit->stop();
 		why.remove(QRegularExpression(QStringLiteral("^ncfg: ")));
 		if (how != QProcess::NormalExit) {
-			said->setText(tr("Not every machine answered within two minutes."));
+			said->setText(QObject::tr("No answer within %n second(s).", nullptr, limit_ms / 1000));
 		} else if (code == 0) {
-			said->setText(out.trimmed().isEmpty() ? tr("Every machine has the same.") : out.trimmed());
+			said->setText(out.trimmed().isEmpty() ? QObject::tr("Done.") : out.trimmed());
 			return;
 		} else {
-			said->setText(why.isEmpty() ? tr("They could not be compared.") : why);
+			said->setText(why.isEmpty() ? QObject::tr("It did not succeed.") : why);
 		}
 		if (!out.trimmed().isEmpty()) {
 			text->setPlainText(out);
 			text->show();
 		}
 	});
-	connect(process, &QProcess::errorOccurred, dialog, [said](QProcess::ProcessError what) {
+	QObject::connect(process, &QProcess::errorOccurred, dialog, [said, program](QProcess::ProcessError what) {
 		if (what == QProcess::FailedToStart) {
-			said->setText(tr("The ncfg program could not be run, so nothing was compared."));
+			said->setText(QObject::tr("%1 could not be run, so nothing was done.").arg(program));
 		}
 	});
-	process->start(QStringLiteral("ncfg"), { QStringLiteral("config"), QStringLiteral("compare") });
-	limit->start(120000);
+	process->start(program, arguments);
+	limit->start(limit_ms);
 	ncfg_open(dialog);
+}
+
+/* `ncfg config compare` over the whole estate (10.1085). */
+void ncfg_fleet_view::ask_compare()
+{
+	show_run(this, QStringLiteral("fleet_compare_dialog"), tr("Compare settings"),
+	         tr("Asking every machine for its configuration..."), QStringLiteral("ncfg"),
+	         { QStringLiteral("config"), QStringLiteral("compare") }, 120000);
+}
+
+/* The file to publish, chosen; then published. */
+void ncfg_fleet_view::ask_publish()
+{
+	const QString file = QFileDialog::getOpenFileName(this, tr("What every machine is to share"), QString(),
+	                                                  tr("Configuration (*.conf);;Every file (*)"));
+
+	if (!file.isEmpty()) {
+		publish_file(file);
+	}
+}
+
+void ncfg_fleet_view::publish_file(const QString &file)
+{
+	const QString elevate = ncfg_access_view::elevator();
+	QStringList   arguments;
+
+	if (elevate.isEmpty()) {
+		QMessageBox box(QMessageBox::Information, tr("Publish shared settings"),
+		                tr("Nothing here can ask for root (no pkexec, no kdesu, no SUDO_ASKPASS). "
+		                   "Run this in a terminal instead:\n\nsudo ncfg config publish %1")
+		                    .arg(file),
+		                QMessageBox::Close, this);
+		box.setTextFormat(Qt::PlainText);
+		(void)ncfg_exec(&box);
+		return;
+	}
+	if (elevate == QStringLiteral("sudo")) {
+		arguments << QStringLiteral("-A");
+	}
+	arguments << QStringLiteral("ncfg") << QStringLiteral("config") << QStringLiteral("publish") << file;
+	show_run(this, QStringLiteral("fleet_publish_dialog"), tr("Publish shared settings"),
+	         tr("Asking %1 for root, then handing the file to every machine...").arg(elevate), elevate,
+	         arguments, 60000);
 }
 
 void ncfg_fleet_view::open_selected()
