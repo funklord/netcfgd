@@ -67,6 +67,15 @@ public:
 	 * as each machine's, by the first 16 digits of its key: how many, and the
 	 * worst said whole, "2: error netcfgd.config: the configuration ...". */
 	static QHash<QString, QString> read_alarms(const QByteArray &out);
+	/* fuzznet's own rows of its alarms and its holds, as `ncfg alarms` and `ncfg holds
+	 * --json` say them, for a phone, which has no `ncfg` and asks its own host. */
+	static QByteArray alarm_lines(const QList<QByteArray> &listed);
+	static QByteArray hold_json(const QList<QByteArray> &listed);
+	/* The line a phone's own host is asked for what `ncfg ARGUMENTS` does here: hold,
+	 * release, turn-on and turn-off; empty for anything else. */
+	static QByteArray host_line(const QStringList &arguments);
+	/* Every row of `list WHAT` at this user's own host; waits, so off the window's thread. */
+	static bool list_here(const char *what, QList<QByteArray> *listed);
 
 	/* How long one node is waited for. A probe shortens it. */
 	void set_wait(int milliseconds);

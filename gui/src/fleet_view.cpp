@@ -51,7 +51,7 @@ extern "C" {
 static const int MOST_AT_ONCE = 4;
 static const int ROUND_EVERY = 60000;
 /* `reload --at estate` waits on every host's round. */
-static const int ACTION_WAIT = 120000;
+[[maybe_unused]] static const int ACTION_WAIT = 120000;
 /* The last column, where `open_selected` reads the whole key back. */
 static const int KEY_COLUMN = 8;
 
@@ -115,7 +115,17 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	off_button->setToolTip(QStringLiteral(
 	    "Switch the selected machine off now if nothing holds it; if something does, it "
 	    "stays up for the holds and goes off when they end. Needs the admin grant."));
-	connect(off_button, &QPushButton::clicked, this, [this]() { (void)switch_selected(false); });
+	connect(off_button, &QPushButton::clicked, this, [this]() {
+#ifdef Q_OS_ANDROID
+		/* A finger lands beside what it meant. */
+		if (ncfg_box(QMessageBox::Question, this, tr("Turn off"),
+		             tr("Switch the selected machine off, if nothing holds it?"),
+		             QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+			return;
+		}
+#endif
+		(void)switch_selected(false);
+	});
 	table->add_control(off_button);
 	/* What the selected machine may do on the others (10.1088). */
 	auto *let_button = new QPushButton(tr("What it may do..."), this);
@@ -155,14 +165,11 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	table->add_control(pair_button);
 #ifdef Q_OS_ANDROID
 	/* Each of these runs `ncfg`, which a phone has none of. A button that
-	 * answers that it could not run a program is no use to the person. */
+	 * answers that it could not run a program is no use to the person. Holding a
+	 * machine up and turning it on are asked of the phone's own host (`act`). */
 	reload_button->hide();
 	member_button->hide();
 	let_button->hide();
-	hold_button->hide();
-	release_button->hide();
-	on_button->hide();
-	off_button->hide();
 	seal_button->hide();
 	together_button->hide();
 	compare_button->hide();
@@ -425,6 +432,21 @@ void ncfg_fleet_view::draw()
 	    "%1. Each node is asked through this user's host and judged by its own `remote` "
 	    "block, once a minute while this tab is in front. A double click moves the window "
 	    "there.").arg(summary);
+#ifdef Q_OS_ANDROID
+	/* Their columns are past the edge of a phone, so what is wrong and what is held is
+	 * said here, in place of how the table is filled. */
+	note = summary;
+	for (const QString &key : std::as_const(keys)) {
+		const QString host = rows.value(key).host.isEmpty() ? key.left(16) : rows.value(key).host;
+
+		if (alarmed.contains(key.left(16))) {
+			note += tr("\n%1, wrong: %2").arg(host, alarmed.value(key.left(16)));
+		}
+		if (held.contains(key.left(16))) {
+			note += tr("\n%1, kept up: %2").arg(host, held.value(key.left(16)));
+		}
+	}
+#endif
 	if (!action_said.isEmpty()) {
 		note += QLatin1Char('\n') + action_said;
 	}
@@ -536,11 +558,126 @@ void ncfg_fleet_view::ask_column(const QString &verb, QHash<QString, QString> *i
 	process->start(QStringLiteral("ncfg"), verb.split(QLatin1Char(' ')));
 	limit->start();
 #else
-	(void)verb;
-	(void)into;
-	(void)asked;
-	(void)read;
+	/* A phone has no `ncfg`, and is a host of the estate itself: its own node holds both
+	 * lists. Off the window's thread, as the statuses are. */
+	if (*asked) {
+		return;
+	}
+	*asked = true;
+	const bool                alarms = verb == QStringLiteral("alarms");
+	QPointer<ncfg_fleet_view> self(this);
+	QThread                  *worker = QThread::create([self, alarms, into, asked, read]() {
+		QList<QByteArray> listed;
+		const bool        ok = list_here(alarms ? "alarm" : "hostup", &listed);
+		const QByteArray  out = alarms ? alarm_lines(listed) : hold_json(listed);
+
+		QMetaObject::invokeMethod(qApp, [self, into, asked, read, ok, out]() {
+			if (!self) {
+				return;
+			}
+			*asked = false;
+			if (ok) {
+				*into = read(out);
+				self->draw();
+			}
+		});
+	});
+	connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+	worker->start();
 #endif
+}
+
+QByteArray ncfg_fleet_view::alarm_lines(const QList<QByteArray> &listed)
+{
+	QByteArray lines;
+
+	/* HOST,SUBJECT,LEVEL,SINCE,SEEN,TEXT, the text escaped. */
+	for (const QByteArray &one : listed) {
+		const QList<QByteArray> field = one.split(',');
+		char                    text[512];
+
+		if (field.size() != 6) {
+			continue;
+		}
+		const long length = ncfg_fuzznet_unescape(field[5].constData(), (size_t)field[5].size(), text,
+		                                          sizeof(text));
+		lines += field[0] + ' ' + field[2] + ' ' + field[1] + (field[4] == "0" ? " unseen: " : " seen: ")
+		         + QByteArray(text, length > 0 ? length : 0).replace('\n', ' ') + '\n';
+	}
+	return lines;
+}
+
+QByteArray ncfg_fleet_view::hold_json(const QList<QByteArray> &listed)
+{
+	QJsonArray holds;
+
+	/* MACHINE,HOLDER,TAG,FROM,FOR,EVERY,UNTIL */
+	for (const QByteArray &one : listed) {
+		const QList<QByteArray> field = one.split(',');
+
+		if (field.size() < 7) {
+			continue;
+		}
+		holds.append(QJsonObject { { QStringLiteral("machine"), QString::fromLatin1(field[0]) },
+		                           { QStringLiteral("tag"), QString::fromLatin1(field[2]) },
+		                           { QStringLiteral("from"), field[3].toLongLong() },
+		                           { QStringLiteral("until"), field[6].toLongLong() } });
+	}
+	return QJsonDocument(QJsonObject { { QStringLiteral("holds"), holds } }).toJson(QJsonDocument::Compact);
+}
+
+bool ncfg_fleet_view::list_here(const char *what, QList<QByteArray> *listed)
+{
+	char socket[1100];
+	int  from = 0;
+
+	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket))) {
+		return false;
+	}
+	/* `ok FROM SHOWN MORE ROW...`, and no more pages than any estate has. */
+	for (int page = 0; page < 256; page++) {
+		const QByteArray line = QByteArray("list ") + what + ' ' + QByteArray::number(from);
+		char             reply[4096];
+		char             err[256];
+		int              silent = 0;
+
+		if (!ncfg_fuzznet_ask(socket, line.constData(), reply, sizeof(reply), 5000, &silent, err,
+		                      sizeof(err))) {
+			return false;
+		}
+		const QList<QByteArray> word = QByteArray(reply).simplified().split(' ');
+
+		if (word.size() < 4 || word[0] != "ok") {
+			return false;
+		}
+		*listed += word.mid(4);
+		from += word[2].toInt();
+		if (word[3] != "1" || word[2].toInt() <= 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+QByteArray ncfg_fleet_view::host_line(const QStringList &arguments)
+{
+	const QString verb = arguments.value(0);
+	const QString key = arguments.value(1).left(16);
+
+	if (key.size() != 16) {
+		return QByteArray();
+	}
+	if (verb == QStringLiteral("hold")) {
+		return QStringLiteral("add hostup %1 phone_window %2")
+		    .arg(key).arg(arguments.value(2).toInt() * 60).toLatin1();
+	}
+	if (verb == QStringLiteral("release")) {
+		return QStringLiteral("remove hostup %1 phone_window").arg(key).toLatin1();
+	}
+	if (verb == QStringLiteral("turn-on") || verb == QStringLiteral("turn-off")) {
+		return QStringLiteral("set hostup %1 %2").arg(key, verb.mid(5)).toLatin1();
+	}
+	return QByteArray();
 }
 
 bool ncfg_fleet_view::act(const QStringList &arguments, const QByteArray &input)
@@ -549,6 +686,38 @@ bool ncfg_fleet_view::act(const QStringList &arguments, const QByteArray &input)
 		return false;
 	}
 	acting = true;
+#ifdef Q_OS_ANDROID
+	/* What `ncfg` asks of root's node, asked of the phone's own. */
+	(void)input;
+	const QByteArray          line = host_line(arguments);
+	QPointer<ncfg_fleet_view> self(this);
+	QThread                  *worker = QThread::create([self, line]() {
+		char    socket[1100];
+		char    reply[1024] = "";
+		char    err[256] = "";
+		int     silent = 0;
+		const bool ok = !line.isEmpty() && ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+		    ncfg_fuzznet_ask(socket, line.constData(), reply, sizeof(reply), 10000, &silent, err,
+		                     sizeof(err));
+		const bool    worked = ok && strncmp(reply, "ok", 2) == 0;
+		const QString said = worked ? tr("Done. The machine hears of it within a minute.")
+		                            : QString::fromUtf8(ok ? reply : err).trimmed();
+
+		QMetaObject::invokeMethod(qApp, [self, worked, said]() {
+			if (!self) {
+				return;
+			}
+			self->acting = false;
+			self->action_said = said.isEmpty() ? tr("no answer") : said;
+			self->ask_holds();
+			self->draw();
+			emit self->acted(worked, self->action_said);
+		});
+	});
+	connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+	worker->start();
+	return true;
+#else
 	auto *process = new QProcess(this);
 	auto *limit = new QTimer(process);
 
@@ -588,6 +757,7 @@ bool ncfg_fleet_view::act(const QStringList &arguments, const QByteArray &input)
 	process->closeWriteChannel();
 	limit->start();
 	return true;
+#endif
 }
 
 /*

@@ -7074,6 +7074,27 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1089 The phone says what is wrong in the estate, and keeps a machine up {#phone-fleet}
+
+Status:  settled 2026-12-21
+Decides: phone-fleet
+
+The app's fleet tab had the columns for alarms and holds, and they were empty always: `ncfg` fills
+them, and a phone has none. So it read as nothing wrong, with a disk failing. It hid *Keep it up*,
+*Let it go*, *Turn on* and *Turn off* for the same reason, the acts a person away from home wants.
+
+A phone is a host of the estate itself, so its own node has both lists and takes the holds: `list
+alarm`, `list hostup`, `add` and `remove hostup`, `set hostup KEY on|off`, the lines root's netcfgd
+asks for a desktop's user. The columns lie past the edge of the screen, so the text under the table
+says what is wrong and what is held, machine by machine. *Turn off* asks first there.
+
+*Still hidden:* `reload` everywhere, groups, sealing, `together`, `compare`, `publish` and `hosts
+let`, an administrator's work, which wants a file or root. *Not done:* a notice while the app is
+shut, which needs a service of its own.
+
+Tests: `gui/tests/fleet_tab` (the rows and the lines); on an emulated phone, an alarm raised on the
+host shown, and a hold made by a finger standing on the host.
+
 ## 10.1088 A host of the estate held to less than manage {#member-rules}
 
 Status:  settled 2026-12-21

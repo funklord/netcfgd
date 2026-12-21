@@ -234,6 +234,33 @@ int main(int argc, char **argv)
 		check(false, "the fleet tab has Compare settings");
 	}
 
+	/* A phone asks its own host, whose rows are fuzznet's, and shows the same columns. */
+	{
+		const QList<QByteArray> alarms {
+			"aaaaaaaaaaaaaaaa,fzn.silent.b,warning,1766340000000,0,host%20b%20is%20silent",
+			"aaaaaaaaaaaaaaaa,diskcfgd.x,critical,1766340000000,1,3%20uncorrectable%20sectors" };
+		const QList<QByteArray> holds { "bbbbbbbbbbbbbbbb,1111111111111111,funk_backup,0,3600,0,4102444800",
+			"cccccccccccccccc,1111111111111111,old_x,0,60,0,1" };
+		const QHash<QString, QString> wrong = ncfg_fleet_view::read_alarms(ncfg_fleet_view::alarm_lines(alarms));
+		const QHash<QString, QString> held = ncfg_fleet_view::read_holds(ncfg_fleet_view::hold_json(holds), 1000);
+		const QString                 key(64, QLatin1Char('d'));
+
+		check(wrong.value(QStringLiteral("aaaaaaaaaaaaaaaa")) ==
+		          QStringLiteral("2: critical diskcfgd.x: 3 uncorrectable sectors"),
+		      "a phone's own list of the alarms shows the worst first",
+		      wrong.value(QStringLiteral("aaaaaaaaaaaaaaaa")));
+		check(held.value(QStringLiteral("bbbbbbbbbbbbbbbb")) == QStringLiteral("1: funk_backup") && held.size() == 1,
+		      "  and its list of the holds those that stand");
+		check(ncfg_fleet_view::host_line({ QStringLiteral("hold"), key, QStringLiteral("60"), QStringLiteral("window") }) ==
+		              "add hostup dddddddddddddddd phone_window 3600" &&
+		          ncfg_fleet_view::host_line({ QStringLiteral("release"), key, QStringLiteral("window") }) ==
+		              "remove hostup dddddddddddddddd phone_window" &&
+		          ncfg_fleet_view::host_line({ QStringLiteral("turn-on"), key }) == "set hostup dddddddddddddddd on" &&
+		          ncfg_fleet_view::host_line({ QStringLiteral("turn-off"), key }) == "set hostup dddddddddddddddd off" &&
+		          ncfg_fleet_view::host_line({ QStringLiteral("reload") }).isEmpty(),
+		      "  and it holds, lets go and switches a machine by its own host");
+	}
+
 	/* The estate's file published (0350): `ncfg config publish FILE` through what asks for
 	 * root, here a stand-in pkexec that runs what it is given. */
 	{
