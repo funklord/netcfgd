@@ -5,14 +5,15 @@
 
 Copies the APK to OUT_DIR, named by its version code, and writes latest.txt
 beside it, signed by the publishing key (project.md #phone-updates): ECDSA
-P-256 with SHA-256 over every byte before the last line. openssl asks for
-the key's passphrase on the terminal. Nothing is changed where the key
+P-256 with SHA-256 over every byte before the last line. The key has no
+passphrase, so that no release waits for one. Nothing is changed where it
 cannot sign, or its signature does not verify by the half the app carries.
 
 The package, its version code and version are read from the APK, not from
 what make believes of it. Refused: an APK of another app, one that can be
 debugged (Android lets such an app be put back to an older version), and a
-version code not above the one offered. Copy OUT_DIR up with latest.txt last.
+version code not above the one offered. ~/.claude/tool/android-publish puts
+OUT_DIR on the server, latest.txt last.
 """
 
 import base64
@@ -53,7 +54,7 @@ def main():
 		sys.exit("update_out: version code %d is not above %d, which %s offers; raise VERSION" % (code, offered(out), out))
 	if not os.path.isfile(private):
 		sys.exit("update_out: cannot sign: there is no %s.\n"
-		         "update_out:   The holder makes it, once: make -C gui android-publish-key" % private)
+		         "update_out:   It is made once: make -C gui android-publish-key" % private)
 	name = "netcfgd-%d-%s.apk" % (code, abi.group(1))
 	with open(apk, "rb") as f:
 		body = f.read()
@@ -64,8 +65,7 @@ def main():
 		with open(plain, "wb") as f:
 			f.write(text)
 		if subprocess.run(["openssl", "dgst", "-sha256", "-sign", private, "-out", signed, plain]).returncode:
-			sys.exit("update_out: cannot sign with %s: no passphrase, or a wrong one. Nothing is offered.\n"
-			         "update_out:   The holder runs, in a terminal: make -C gui android-update-sign" % private)
+			sys.exit("update_out: cannot sign with %s. Nothing is offered." % private)
 		if subprocess.run(["openssl", "dgst", "-sha256", "-verify", public, "-signature", signed, plain], stdout=subprocess.DEVNULL).returncode:
 			sys.exit("update_out: %s is not the other half of %s, which the app carries. Nothing is offered." % (public, private))
 		with open(signed, "rb") as f:
@@ -76,7 +76,7 @@ def main():
 	with open(part, "wb") as f:
 		f.write(text)
 	os.replace(part, os.path.join(out, "latest.txt"))
-	print("update_out: %s offers netcfgd %s; copy %s up first, and latest.txt last" % (out, version, name))
+	print("update_out: %s offers netcfgd %s in %s" % (out, version, name))
 
 
 if __name__ == "__main__":

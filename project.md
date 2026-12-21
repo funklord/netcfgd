@@ -7258,9 +7258,14 @@ opens Android's installer. The code is snurra's under this app's name.
 - **With a release key the app is a release build**, which cannot be debugged, as Android lets a
   debuggable one be put back to an older version. Without one `make android` signs with this
   machine's debug key, as before.
-- **Both keys are still to be made, by the holder, once**: `make -C gui android-release-key` and
-  `make -C gui android-publish-key`, whose passphrase is written nowhere. `gui/update/publish.pub`
-  is then committed. An app installed until now has the debug key and is uninstalled once.
+- **Both keys are in `~/.android-keys` since 2026-12-21**, and the publishing key has no
+  passphrase: the holder wants no step of theirs in a release, which "defeats the purpose of the
+  auto-update feature". It guards against the server and the network, which do not have it.
+  `gui/update/publish.pub` is its public half. An app installed until then has the debug key and is
+  uninstalled once, which erases its data.
+- **A release goes out with `~/.claude/tool/android-publish`**, after `make -C gui android-update`,
+  and only once an updating build has started on an emulator: nobody looks between that and the
+  phone.
 
 `make hull-phone-update` builds it with keys of its own and offers it, on an emulator: one nobody
 signed, one signed by another key, one altered after it was signed, one for another app, one

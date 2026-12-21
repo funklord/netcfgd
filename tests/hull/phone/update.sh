@@ -140,7 +140,7 @@ offer "$package" "$installed" "$good" publish
 says "nothing newer" "the version installed is not offered again"
 if told; then echo "FAIL nothing was told of until now"; failed=1; else echo "ok   nothing was told of until now"; fi
 
-# The one a person's `make android-update` makes, by the same program.
+# The one `make android-update` makes, by the same program.
 if python3 -I gui/tool/update_out.py "$good" "$tools/aapt2" "$work/out" "$made/publish.pem" \
 		"$made/publish.pub" > "$work/out.log" 2>&1 && cp "$work/out"/* "$served/"; then
 	says "version 9.99 is here and checked" "what android-update-sign writes is fetched"
