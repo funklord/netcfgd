@@ -282,7 +282,10 @@ public final class netcfgd_update extends ContentProvider {
 		notices.createNotificationChannel(new NotificationChannel(CHANNEL, tr("Updates"), NotificationManager.IMPORTANCE_DEFAULT));
 		final Intent install = new Intent(Intent.ACTION_VIEW)
 			.setDataAndType(Uri.parse("content://se.vibes.netcfgd.update/" + APK), APK_TYPE)
-			.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+			/* A task of its own and a fresh one: the last update's "App installed" left open
+			 * came back in its place and installed nothing (bbq-predictor, API 36). */
+			.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK
+			          | Intent.FLAG_ACTIVITY_CLEAR_TASK);
 		/* Kept after a tap: an installer closed by mistake would leave
 		 * nothing to tap for six hours. */
 		notices.notify(NOTICE, new Notification.Builder(context, CHANNEL)

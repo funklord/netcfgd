@@ -7411,6 +7411,8 @@ opens Android's installer. The code is snurra's under this app's name.
   carries the debug key's signed word that the release key follows it
   (`~/.claude/tool/android-carry-key`, Android 9 and up), and one without is deleted by the app, as
   Android gives it the oldest certificate to compare.
+- **The installer is opened in a fresh task**: with `NEW_TASK` alone, the last update's "App
+  installed" screen, left open, came back in its place and installed nothing (bbq-predictor).
 - **Where the server gives no offer it is asked again after 15 minutes**, not six hours: Android 16
   cuts the network of an app that has left the screen, so one opened for less than a minute failed
   its first look (beerssh, on API 36).
