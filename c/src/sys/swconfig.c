@@ -453,3 +453,15 @@ int ncfg_swconfig_ports_equal(const ncfg_swconfig_ports_t *a, const ncfg_swconfi
 	}
 	return 1;
 }
+
+int ncfg_swconfig_applied_path(const char *run_dir, const char *name, char *out, size_t out_size)
+{
+	int written;
+
+	if (!run_dir || !name || !name[0] || strchr(name, '/') || strcmp(name, ".") == 0 ||
+	    strcmp(name, "..") == 0 || !out || out_size == 0u) {
+		return 0;
+	}
+	written = snprintf(out, out_size, "%s/swconfig/%s", run_dir, name);
+	return written > 0 && (size_t)written < out_size;
+}

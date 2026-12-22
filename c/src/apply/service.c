@@ -206,6 +206,7 @@ int ncfg_service_execute(const ncfg_service_t *service, const ncfg_op_t *op, cha
 	case NCFG_OP_COMMIT_ARM:
 	case NCFG_OP_COMMIT_CONFIRM:
 	case NCFG_OP_COMMIT_REVERT:
+	case NCFG_OP_SWCONFIG_SET:
 		break;
 	}
 	ncfg_error_set(err, err_size,

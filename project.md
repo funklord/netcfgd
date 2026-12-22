@@ -7075,7 +7075,7 @@ of its own worth a switch (one Qt call); fuzznet has its own.
 
 ## 10.1094 A router's switch in netcfgd's file: `swconfig` {#swconfig-block}
 
-Status:  open
+Status:  settled 2026-12-22
 Decides: swconfig-block
 
 What 10.1093 left open: a swconfig switch's VLANs described in netcfgd's own file, so that a
@@ -7103,18 +7103,33 @@ router's network is one file. Built in steps, each committed apart; dirigent 36.
   `swconfig` reads them. The list is a plain request: the kernel refuses it as a dump. Step 2,
   this: the block compiled, rendered, sorted, and in the plan as a warning that names its VLANs
   and says what loads the switch meanwhile (10.1093), with `ncfg_plan_warn_unbuilt`'s sentence.
-- **Next:** step 3, an observation of each switch (VLANs on, each VLAN's ports; a VID the driver
-  has no slot for answers EINVAL, which is "none"). **Not every VLAN: measured, 2026-12-22.** The
-  LinkIt's driver reports 4096, and reading each took 7.9 s on hull's board (4094 of them
-  refused), where the daemon observes at every reconcile. So the VIDs the document names and
-  those of the table netcfgd last applied are read, which is enough to see a difference; and the
-  table is applied whole, by `reset` and then each VLAN and `apply`, as OpenWrt's `swconfig load`
-  does, so a VLAN loaded at start from /etc/config/network and named by neither is cleared the
-  first time netcfgd takes the switch (no table applied yet is a difference). Then an op,
-  `swconfig.set`, of the whole table
-  with the observed one as its inverse, as `hostname.set` has; then the plan's warning is turned
-  round. Step 4, the LinkIt: the block applied, read back by `swconfig`, and a machine on port 1
-  reached on its VLAN and not on the other.
+- **Done, step 3** (2026-12-22): netcfgd sets the switch. The observation reads each switch a
+  `swconfig` block names -- there or not, `enable_vlan`, the ports of each VID the document names
+  (a VID the driver has no slot for answers EINVAL, which is "none") -- and the table netcfgd last
+  set, from RUN_DIR/swconfig/NAME. **Not every VLAN: measured.** The LinkIt's driver reports
+  4096, and reading each took 7.9 s on hull's board (4094 of them refused), where the daemon
+  observes at every reconcile. `swconfig.set` is the whole table: `reset`, `enable_vlan` where
+  the driver has it, each VLAN's ports, `apply` -- as OpenWrt's `swconfig load` does -- and the
+  table written to the run directory. It is planned where VLANs are off, a named VLAN carries
+  other ports, or the table last set is not this one, which is every first time since the
+  machine started (/run is RAM), so a VLAN the start loaded from /etc/config/network and the
+  block does not name is cleared. It cuts traffic and is host-wide (socket-protocol.md 6.3).
+- **Its inverse is what was observed**, VLANs on or off and the named VIDs' ports, for a confirm
+  window's revert -- a router whose VLANs change is what those windows are for. A VLAN only the
+  start loaded is not put back by a revert; the next start loads it. A set that fails after its
+  `reset` leaves the switch reset, every port in one VLAN, until that revert or the next round;
+  setting each VLAN before a reset would leave stale ones, which is the worse failure for a
+  router. Taking the block away leaves the switch as it is, as `hostname.set` does, and the next
+  start loads OpenWrt's file.
+- Rejected: **reading every VLAN** (the 7.9 s); **OpenWrt's `swconfig dev NAME load network` as
+  the inverse** -- the honest one, but apply runs no program, and a revert's job is the state
+  before the change, which the observation has.
+- Tests: `swconfig_test`, `lower_test`, `plan_gaps_test` (no such switch, a warning; VLANs off
+  or nothing set since the start, the whole table with the observed one as its inverse; as set,
+  nothing), `plan_test` (the sixtieth op in the witness), `make hull-linkit`
+  (`tests/hull/linkit/switch.sh`: netcfgd's block set on the switch, read back by `swconfig`,
+  OpenWrt's vlan 2 cleared, the table recorded, and a plan after it with nothing to do).
+- **Next:** a machine on port 1 reached on its VLAN and not on the other, through hull's switch.
 
 ## 10.1093 A swconfig router's VLANs are loaded at netcfgd's start {#switch-at-start}
 

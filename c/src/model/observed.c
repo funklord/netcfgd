@@ -895,6 +895,20 @@ static const ncfg_field_t observed_port_fields[] = {
 };
 static const ncfg_type_t observed_port_type = TYPE("card port", observed_port_fields);
 
+static const ncfg_field_t observed_swconfig_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_observed_swconfig_t, name) },
+	{ .name = "present", .kind = NCFG_F_BOOL, .offset = offsetof(ncfg_observed_swconfig_t, present) },
+	{ .name = "vlans_on", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_swconfig_t, vlans_on) },
+	{ .name = "vlans", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_swconfig_t, vlans),
+	    .count_offset = offsetof(ncfg_observed_swconfig_t, vlan_count) },
+	{ .name = "applied", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_swconfig_t, applied) }
+};
+static const ncfg_type_t observed_swconfig_type = TYPE("swconfig switch",
+    observed_swconfig_fields);
+
 /* ------------------------------------------------------------------------ *
  * Addresses, routes, rules, bridge VLANs
  * ------------------------------------------------------------------------ */
@@ -1827,7 +1841,12 @@ static const ncfg_field_t observed_fields[] = {
 	    .count_offset = offsetof(ncfg_observed_t, port_forward_unread_count) },
 	{ .name = "seen_stations", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_observed_t, seen_stations),
-	    .count_offset = offsetof(ncfg_observed_t, seen_station_count) }
+	    .count_offset = offsetof(ncfg_observed_t, seen_station_count) },
+	/* Left out when empty (10.1094). */
+	{ .name = "swconfig", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_swconfig_type, .element_size = sizeof(ncfg_observed_swconfig_t),
+	    .offset = offsetof(ncfg_observed_t, swconfigs),
+	    .count_offset = offsetof(ncfg_observed_t, swconfig_count) }
 };
 static const ncfg_type_t observed_type = TYPE("observation", observed_fields);
 /* The same members under a status answer's envelope, whose `response` the

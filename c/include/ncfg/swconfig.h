@@ -166,4 +166,13 @@ void ncfg_swconfig_ports_format(const ncfg_swconfig_ports_t *ports, char *out, s
 /* The same ports, tagged alike, in any order. */
 int ncfg_swconfig_ports_equal(const ncfg_swconfig_ports_t *a, const ncfg_swconfig_ports_t *b);
 
+/*
+ * Where the table netcfgd last set on switch NAME is kept: RUN_DIR/swconfig/NAME,
+ * one line a VLAN, in the document's spelling. In the run directory, so a
+ * reboot -- after which the switch holds what the start loaded -- empties it
+ * and the next plan sets the table again. 1 with the path; 0 where it does not
+ * fit or the name could climb out of the directory.
+ */
+int ncfg_swconfig_applied_path(const char *run_dir, const char *name, char *out, size_t out_size);
+
 #endif

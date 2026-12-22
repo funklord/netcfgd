@@ -587,6 +587,7 @@ are using and one that will cut them off.
 | `rule.add` |  | yes |
 | `rule.del` | yes | yes |
 | `station.steer` |  |  |
+| `swconfig.set` | yes | yes |
 | `sysctl.set_accept_ra` |  |  |
 | `sysctl.set_forwarding` | yes |  |
 | `sysctl.set_privacy` |  |  |
@@ -701,6 +702,7 @@ wrong way round three times before one table answered both.
 | `open_vpn` | yes | yes |  |
 | `pppoe` | yes | yes |  |
 | `router_advert` | yes | yes | yes |
+| `station` | yes | yes |  |
 | `supplicant` | yes | yes |  |
 | `upnp` | yes | yes |  |
 | `wire_guard` |  |  |  |
@@ -711,6 +713,10 @@ restart, and a DHCP client's is the client's own business. `dns` and
 `wire_guard` are started by nothing — the first is a file netcfgd writes and
 the second is configured through netlink rather than run as a daemon — and
 they are in the vocabulary because an observation can report either.
+
+**`station` is the thirteenth** (project.md 10.1091): netcfgd's own station, holding a
+WPA2 network on a radio whose `wifi` block says `backend = "netcfgd"`, in place of a
+supplicant. It has no `reload`: a changed network is a stop and a start.
 
 **`upnp` is the twelfth** (decision 0310): miniupnpd answering UPnP IGD and
 NAT-PMP, one per machine and so keyed by the uplink it maps ports on. Its

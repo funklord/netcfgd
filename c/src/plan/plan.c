@@ -536,6 +536,13 @@ static void intern_op(ncfg_plan_t *plan, const ncfg_op_t *in, ncfg_op_t *out)
 		out->u.commit_revert.to_document_hash =
 		    ncfg_plan_intern(plan, in->u.commit_revert.to_document_hash);
 		return;
+	case NCFG_OP_SWCONFIG_SET:
+		out->u.swconfig.name = ncfg_plan_intern(plan, in->u.swconfig.name);
+		out->u.swconfig.vlans_on = in->u.swconfig.vlans_on;
+		out->u.swconfig.vlans = intern_strings(plan, in->u.swconfig.vlans,
+		    in->u.swconfig.count);
+		out->u.swconfig.count = in->u.swconfig.vlans ? in->u.swconfig.count : 0u;
+		return;
 	}
 }
 

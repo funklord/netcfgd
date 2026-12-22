@@ -552,6 +552,14 @@ typedef struct {
 } ncfg_kernel_world_t;
 
 /*
+ * `swconfig.set` (10.1094): the switch reset, its VLANs on or off, each VLAN's
+ * ports, then `apply`, over swconfig's own generic netlink family; and the
+ * table written to the run directory, for the observation's next round.
+ */
+int ncfg_kernel_swconfig_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, char *err,
+    size_t err_size);
+
+/*
  * Configure a WireGuard device that has just been created, or do nothing.
  *
  * **Everything that makes a WireGuard device a tunnel goes over generic

@@ -602,3 +602,129 @@ void ncfg_plan_hostname(ncfg_builder_t *builder)
 	reason = ncfg_plan_reason_differs(NULL, "globals.hostname", policy->name, current);
 	(void)ncfg_builder_push(builder, &op, &reason, NULL, 0, &inverse);
 }
+
+/* The table as one text, a VLAN a line: what the plan's reason shows. */
+static void table_text(ncfg_buf_t *out, char *const *vlans, size_t count)
+{
+	size_t at;
+
+	for (at = 0; at < count; at++) {
+		ncfg_buf_addf(out, "%s%s", at ? "; " : "", vlans[at]);
+	}
+}
+
+/* The same VLANs, each once, in any order. */
+static int same_vlans(char *const *a, size_t a_count, char *const *b, size_t b_count)
+{
+	size_t i;
+	size_t j;
+
+	if (a_count != b_count) {
+		return 0;
+	}
+	for (i = 0; i < a_count; i++) {
+		for (j = 0; j < b_count && strcmp(a[i], b[j]) != 0; j++) {
+		}
+		if (j == b_count) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/*
+ * Each `swconfig` block's switch given its table (10.1094), where VLANs are
+ * off, a VLAN the document names carries other ports, or the table netcfgd
+ * last set is not this one -- which is every first time since the machine
+ * started, so that a VLAN loaded at start and named by neither is cleared.
+ * The inverse is what was observed: VLANs as they were, and the named VLANs'
+ * ports; a VLAN only the start loaded is not put back by a revert, and the
+ * next start loads it again.
+ */
+void ncfg_plan_swconfig(ncfg_builder_t *builder)
+{
+	const ncfg_document_t *desired = builder->desired;
+	const ncfg_observed_t *observed = builder->observed;
+	size_t                 at;
+
+	for (at = 0; at < desired->swconfig_count; at++) {
+		const ncfg_swconfig_t          *sw = &desired->swconfigs[at];
+		const ncfg_observed_swconfig_t *seen = NULL;
+		ncfg_buf_t                      want;
+		ncfg_buf_t                      have;
+		ncfg_op_t                       op;
+		ncfg_op_t                       inverse;
+		ncfg_reason_t                   reason;
+		size_t                          other;
+
+		for (other = 0; other < observed->swconfig_count && !seen; other++) {
+			if (observed->swconfigs[other].name &&
+			    strcmp(observed->swconfigs[other].name, sw->name) == 0) {
+				seen = &observed->swconfigs[other];
+			}
+		}
+		if (!seen || !seen->present) {
+			ncfg_plan_warnf(builder->plan, NULL, "swconfig `%s`: the kernel has no switch by "
+			    "this name, or it could not be read, so its VLANs are not set -- `swconfig list` "
+			    "names the switches there are", sw->name);
+			continue;
+		}
+		ncfg_buf_init(&want, 0);
+		ncfg_buf_init(&have, 0);
+		table_text(&want, sw->vlans, sw->vlan_count);
+		if (seen->vlans_on && same_vlans(sw->vlans, sw->vlan_count, seen->vlans, seen->vlan_count) &&
+		    seen->applied) {
+			ncfg_buf_t applied;
+			char      *line;
+			char      *rest;
+			char     **lines = NULL;
+			size_t     count = 0;
+			int        same;
+
+			/* The record's lines, against the document's. */
+			ncfg_buf_init(&applied, 0);
+			ncfg_buf_add_text(&applied, seen->applied);
+			for (line = strtok_r(applied.data, "\n", &rest); line; line = strtok_r(NULL, "\n", &rest)) {
+				char **grown = realloc(lines, (count + 1u) * sizeof(*lines));
+
+				if (!grown) {
+					break;
+				}
+				lines = grown;
+				lines[count++] = line;
+			}
+			same = same_vlans(sw->vlans, sw->vlan_count, lines, count);
+			free(lines);
+			ncfg_buf_free(&applied);
+			if (same) {
+				ncfg_buf_free(&want);
+				ncfg_buf_free(&have);
+				continue;
+			}
+		}
+		ncfg_buf_addf(&have, "VLANs %s", seen->vlans_on ? "on" : "off");
+		if (seen->vlan_count) {
+			ncfg_buf_add_text(&have, ": ");
+			table_text(&have, seen->vlans, seen->vlan_count);
+		}
+		if (!seen->applied) {
+			ncfg_buf_add_text(&have, ", set by nothing of netcfgd's since the start");
+		}
+		memset(&op, 0, sizeof(op));
+		op.kind = NCFG_OP_SWCONFIG_SET;
+		op.u.swconfig.name = sw->name;
+		op.u.swconfig.vlans_on = 1;
+		op.u.swconfig.vlans = (const char *const *)sw->vlans;
+		op.u.swconfig.count = sw->vlan_count;
+		memset(&inverse, 0, sizeof(inverse));
+		inverse.kind = NCFG_OP_SWCONFIG_SET;
+		inverse.u.swconfig.name = sw->name;
+		inverse.u.swconfig.vlans_on = seen->vlans_on;
+		inverse.u.swconfig.vlans = (const char *const *)seen->vlans;
+		inverse.u.swconfig.count = seen->vlan_count;
+		reason = ncfg_plan_reason_differs(NULL, "swconfig", ncfg_buf_text(&want), ncfg_buf_text(&have));
+		(void)ncfg_builder_push(builder, &op, &reason, NULL, 0, &inverse);
+		ncfg_buf_free(&want);
+		ncfg_buf_free(&have);
+	}
+}

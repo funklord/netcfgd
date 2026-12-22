@@ -137,6 +137,8 @@ const char *ncfg_op_name(const ncfg_op_t *op)
 		return "commit.confirm";
 	case NCFG_OP_COMMIT_REVERT:
 		return "commit.revert";
+	case NCFG_OP_SWCONFIG_SET:
+		return "swconfig.set";
 	}
 	return "";
 }
@@ -311,6 +313,10 @@ int ncfg_op_is_disruptive(const ncfg_op_t *op)
 	case NCFG_OP_NEIGHBOUR_DEL:
 	case NCFG_OP_COMMIT_REVERT:
 		return 0;
+	/* A switch's VLANs moved is a port's traffic in another segment, or in
+	 * none, from the moment it is applied. */
+	case NCFG_OP_SWCONFIG_SET:
+		return 1;
 	}
 	return 0;
 }
@@ -322,6 +328,7 @@ int ncfg_op_is_host_wide_config(const ncfg_op_t *op)
 	 * than an interface's. Not the commit ops, which name no interface either
 	 * and must never be swept into a drift pass. */
 	return op->kind == NCFG_OP_DNS_APPLY || op->kind == NCFG_OP_HOSTNAME_SET ||
+	    op->kind == NCFG_OP_SWCONFIG_SET ||
 	    op->kind == NCFG_OP_NFTABLES_REPLACE || op->kind == NCFG_OP_FIREWALL_REPLACES ||
 	    op->kind == NCFG_OP_RULE_ADD ||
 	    op->kind == NCFG_OP_RULE_DEL;
@@ -443,6 +450,8 @@ static const char *subject_class(int kind)
 	case NCFG_OP_COMMIT_CONFIRM:
 	case NCFG_OP_COMMIT_REVERT:
 		return NULL;
+	case NCFG_OP_SWCONFIG_SET:
+		return "swconfig";
 	}
 	return NULL;
 }
@@ -454,7 +463,7 @@ int ncfg_op_subject_class_known(const char *name, size_t length)
 	if (!name || length == 0u) {
 		return 0;
 	}
-	for (kind = 0; kind <= NCFG_OP_COMMIT_REVERT; kind++) {
+	for (kind = 0; kind <= NCFG_OP_SWCONFIG_SET; kind++) {
 		const char *class_name = subject_class(kind);
 
 		if (!class_name) {
@@ -657,6 +666,8 @@ const char *ncfg_op_interface(const ncfg_op_t *op)
 	case NCFG_OP_COMMIT_ARM:
 	case NCFG_OP_COMMIT_CONFIRM:
 	case NCFG_OP_COMMIT_REVERT:
+	/* A switch is no interface: its name is swconfig's, not the kernel's. */
+	case NCFG_OP_SWCONFIG_SET:
 		return NULL;
 	}
 	return NULL;

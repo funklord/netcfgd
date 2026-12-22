@@ -501,6 +501,9 @@ int ncfg_owned_absorb(ncfg_owned_state_t *owned, const ncfg_op_t *op)
 	case NCFG_OP_RULE_ADD:
 	case NCFG_OP_RULE_DEL:
 	case NCFG_OP_HOSTNAME_SET:
+	/* Taking a `swconfig` block away leaves the switch as it is, as taking
+	 * the hostname away does (10.1094): nothing of it is netcfgd's to remove. */
+	case NCFG_OP_SWCONFIG_SET:
 	case NCFG_OP_NFTABLES_REPLACE:
 	case NCFG_OP_FIREWALL_REPLACES:
 	case NCFG_OP_COMMIT_ARM:

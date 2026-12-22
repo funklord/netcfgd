@@ -74,7 +74,7 @@ int main(void)
 	 * and 2 excluded of 47, which is the loop stopping one short of
 	 * `NCFG_OP_COMMIT_REVERT` -- found by the excluded count rather than by
 	 * the completeness check, which is the argument for asserting both. */
-	for (kind = 0; kind <= NCFG_OP_COMMIT_REVERT; kind++) {
+	for (kind = 0; kind <= NCFG_OP_SWCONFIG_SET; kind++) {
 		subject_of_kind(kind, subject, sizeof(subject));
 		if (subject[0] != '\0') {
 			classified++;

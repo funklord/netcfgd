@@ -1521,6 +1521,37 @@
         "op": "commit.revert",
         "to_document_hash": "0000000000000000000000000000000000000000000000000000000000000000"
       }
+    },
+    {
+      "id": 59,
+      "subject": "swconfig:host",
+      "op": {
+        "op": "swconfig.set",
+        "name": "switch0",
+        "vlans_on": true,
+        "vlans": [
+          "1: 0 2 3 4 6t",
+          "2: 1 6t"
+        ]
+      },
+      "reason": {
+        "interface": "eth0",
+        "field": "addressing[0]",
+        "desired": "192.168.1.10/24",
+        "observed": "<absent>"
+      },
+      "depends_on": [
+        0
+      ],
+      "inverse": {
+        "op": "swconfig.set",
+        "name": "switch0",
+        "vlans_on": true,
+        "vlans": [
+          "1: 0 2 3 4 6t",
+          "2: 1 6t"
+        ]
+      }
     }
   ],
   "warnings": [

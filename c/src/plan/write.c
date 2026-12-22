@@ -472,6 +472,11 @@ static void write_op(ncfg_json_writer_t *writer, const ncfg_op_t *op)
 	case NCFG_OP_COMMIT_REVERT:
 		member_text(writer, "to_document_hash", op->u.commit_revert.to_document_hash);
 		break;
+	case NCFG_OP_SWCONFIG_SET:
+		member_text(writer, "name", op->u.swconfig.name);
+		ncfg_json_write_member_bool(writer, "vlans_on", op->u.swconfig.vlans_on);
+		member_strings(writer, "vlans", op->u.swconfig.vlans, op->u.swconfig.count);
+		break;
 	}
 	ncfg_json_write_object_end(writer);
 }

@@ -141,7 +141,10 @@ typedef enum {
 	NCFG_OP_HOOK_RUN,
 	NCFG_OP_COMMIT_ARM,
 	NCFG_OP_COMMIT_CONFIRM,
-	NCFG_OP_COMMIT_REVERT
+	NCFG_OP_COMMIT_REVERT,
+	/* A router's switch's whole VLAN table (10.1094). Last, so that every
+	 * kind before it keeps its number. */
+	NCFG_OP_SWCONFIG_SET
 } ncfg_op_kind_t;
 
 /* One driver offload and the state it is being moved to. */
@@ -166,6 +169,14 @@ typedef struct {
 		struct {
 			const char *name;
 		} named;
+		/* `swconfig.set`: switch NAME's VLANs on or off, and its table, each
+		 * entry "VID: PORTS" -- the whole of it, set after a reset (10.1094). */
+		struct {
+			const char        *name;
+			int                vlans_on;
+			const char *const *vlans;
+			size_t             count;
+		} swconfig;
 		struct {
 			const char                  *name;
 			/* Borrowed from the document. */

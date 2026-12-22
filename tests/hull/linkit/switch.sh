@@ -67,6 +67,32 @@ say "netcfgd started, $(pidof netcfgd | wc -w) process(es): enable_vlan" \
 [ "$lan" = "0 2 3 4 6t" ] || miss switch.sh "$LINENO"
 [ "$wan" = "1 6t" ] || miss switch.sh "$LINENO"
 
+# netcfgd's own block for the switch, unlike OpenWrt's file (10.1094): the LAN
+# without port 2, and a third VLAN for ports 1 and 2. It is the whole table, so
+# vlan 2, which only OpenWrt's file names, is cleared.
+printf 'swconfig "%s" {\n\tvlans = ["1: 0 3 4 6t", "3: 1 2 6t"]\n}\n' "$dev" > /etc/netcfgd/netcfgd.conf
+/usr/bin/ncfg reload > /tmp/reload.out 2>&1
+n=0
+until [ "$(swconfig dev "$dev" vlan 3 get ports 2>/dev/null | sed 's/ *$//')" = "1 2 6t" ] || [ $n -gt 30 ]; do
+	sleep 1
+	n=$((n + 1))
+done
+lan=$(swconfig dev "$dev" vlan 1 get ports 2>/dev/null | sed 's/ *$//')
+wan=$(swconfig dev "$dev" vlan 2 get ports 2>/dev/null | sed 's/ *$//')
+third=$(swconfig dev "$dev" vlan 3 get ports 2>/dev/null | sed 's/ *$//')
+say "netcfgd's block after $n s: enable_vlan $(swconfig dev "$dev" get enable_vlan), vlan 1 '$lan'," \
+	"vlan 2 '$wan', vlan 3 '$third'; reload said: $(head -c 200 /tmp/reload.out | tr '\n' ' ')"
+[ "$(swconfig dev "$dev" get enable_vlan)" = 1 ] || miss switch.sh "$LINENO"
+[ "$lan" = "0 3 4 6t" ] || miss switch.sh "$LINENO"
+[ -z "$wan" ] || miss switch.sh "$LINENO"
+[ "$third" = "1 2 6t" ] || miss switch.sh "$LINENO"
+recorded=$(cat /run/netcfgd/swconfig/"$dev" 2>/dev/null | tr '\n' ';')
+say "the table recorded: $recorded"
+[ "$recorded" = "1: 0 3 4 6t;3: 1 2 6t;" ] || miss switch.sh "$LINENO"
+plan=$(/usr/bin/ncfg plan 2>&1 | grep -c 'swconfig.set')
+say "a plan after it: $plan swconfig.set"
+[ "$plan" = 0 ] || miss switch.sh "$LINENO"
+
 /etc/init.d/netcfgd stop
 apk del netcfgd > /dev/null 2>&1
 cp /tmp/network.before /etc/config/network

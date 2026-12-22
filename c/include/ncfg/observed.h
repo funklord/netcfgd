@@ -834,6 +834,23 @@ typedef struct {
 	char   *rdma;      /* the RDMA device it became, where it is InfiniBand */
 } ncfg_observed_port_t;
 
+/*
+ * A router's switch, where its driver is swconfig's and the document has a
+ * `swconfig` block for it (10.1094): not every switch and not every VLAN, as
+ * reading all 4096 VLANs a driver reports took 7.9 s on the LinkIt, but the
+ * VIDs the document names. `vlans` holds those that carry ports, each as
+ * "VID: PORTS" in the document's spelling; `applied` is the table netcfgd last
+ * set, from the run directory, which a reboot empties.
+ */
+typedef struct {
+	char   *name;
+	int     present;  /* the kernel has a switch by this name */
+	int     vlans_on; /* `enable_vlan`, where the driver has one; 1 where it has none */
+	char  **vlans;
+	size_t  vlan_count;
+	char   *applied;  /* NULL where netcfgd has set none since the machine started */
+} ncfg_observed_swconfig_t;
+
 /* ------------------------------------------------------------------------ *
  * Addresses, routes, rules and bridge VLANs
  * ------------------------------------------------------------------------ */
@@ -1672,6 +1689,9 @@ typedef struct {
 	 */
 	char                        **seen_stations;
 	size_t                        seen_station_count;
+	/* The switches the document names (10.1094). Omitted when empty. */
+	ncfg_observed_swconfig_t     *swconfigs;
+	size_t                        swconfig_count;
 } ncfg_observed_t;
 
 /* One port forward rule as the decoder read it (0298, 0299). `protocol` is

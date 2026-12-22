@@ -555,24 +555,66 @@ static void a_bluetooth_block_is_not_something_to_wait_for(void)
 }
 
 /*
- * A `swconfig` block compiles before the pass that sets a switch exists
- * (10.1094), so the plan says so, names the VLANs asked for, and says where
- * they come from meanwhile (10.1093). The day the pass arrives this case is
- * turned round, not deleted, as the bluetooth one above was.
+ * A `swconfig` block's switch given its table (10.1094) -- turned round from
+ * the warning step 2 gave, as the bluetooth case above was: none where the
+ * kernel has no such switch, the whole table where VLANs are off or nothing of
+ * netcfgd's set it since the start, and nothing where it stands as set.
  */
-static void a_swconfig_block_says_what_loads_the_switch_meanwhile(void)
+static size_t swconfig_sets(const ncfg_plan_t *plan, const ncfg_action_t **found)
 {
-	ncfg_document_t *document;
-	ncfg_observed_t *observed;
-	ncfg_plan_t     *plan = planfix_plan("", "", "",
-	    ",\"swconfig\":[{\"name\":\"switch0\",\"vlans\":[\"1: 0 2 3 4 6t\",\"2: 1 6t\"]}]",
-	    "\"links\":[]", &document, &observed);
+	size_t count = 0;
+	size_t at;
 
-	check(plan && planfix_warned(plan, "swconfig `switch0` asks for VLANs \"1: 0 2 3 4 6t\", "
-	    "\"2: 1 6t\""), "a `swconfig` block's VLANs are named in the plan");
-	check(plan && planfix_warned(plan, "/etc/config/network, which netcfgd's start loads"),
-	    "  with where they come from until netcfgd sets them");
-	check(plan && plan->action_count == 0u, "  and nothing is planned for it");
+	for (at = 0; plan && at < plan->action_count; at++) {
+		if (plan->actions[at].op.kind == NCFG_OP_SWCONFIG_SET) {
+			*found = &plan->actions[at];
+			count++;
+		}
+	}
+	return count;
+}
+
+static void a_swconfig_block_sets_its_switch(void)
+{
+	static const char declared[] =
+	    ",\"swconfig\":[{\"name\":\"switch0\",\"vlans\":[\"1: 0 2 3 4 6t\",\"2: 1 6t\"]}]";
+	const ncfg_action_t *set = NULL;
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan;
+
+	plan = planfix_plan("", "", "", declared, "\"links\":[]", &document, &observed);
+	check(plan && swconfig_sets(plan, &set) == 0u &&
+	        planfix_warned(plan, "swconfig `switch0`: the kernel has no switch by this name"),
+	    "a `swconfig` block for a switch the kernel has not is a warning, and nothing set");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan("", "", "", declared,
+	    "\"links\":[],\"swconfig\":[{\"name\":\"switch0\",\"present\":true,\"vlans_on\":false}]",
+	    &document, &observed);
+	check(plan && swconfig_sets(plan, &set) == 1u && set->op.u.swconfig.vlans_on &&
+	        strcmp(set->op.u.swconfig.name, "switch0") == 0 && set->op.u.swconfig.count == 2u &&
+	        strcmp(set->op.u.swconfig.vlans[1], "2: 1 6t") == 0,
+	    "with VLANs off, the switch is given the whole table, VLANs on");
+	check(set && set->has_inverse && set->inverse.kind == NCFG_OP_SWCONFIG_SET &&
+	        !set->inverse.u.swconfig.vlans_on && set->inverse.u.swconfig.count == 0u,
+	    "  and its inverse is the switch as it was, VLANs off");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan("", "", "", declared,
+	    "\"links\":[],\"swconfig\":[{\"name\":\"switch0\",\"present\":true,\"vlans_on\":true,"
+	    "\"vlans\":[\"2: 1 6t\",\"1: 0 2 3 4 6t\"]}]",
+	    &document, &observed);
+	check(plan && swconfig_sets(plan, &set) == 1u,
+	    "the same VLANs that nothing of netcfgd's set are set again, clearing any other");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan("", "", "", declared,
+	    "\"links\":[],\"swconfig\":[{\"name\":\"switch0\",\"present\":true,\"vlans_on\":true,"
+	    "\"vlans\":[\"2: 1 6t\",\"1: 0 2 3 4 6t\"],\"applied\":\"1: 0 2 3 4 6t\\n2: 1 6t\"}]",
+	    &document, &observed);
+	check(plan && swconfig_sets(plan, &set) == 0u,
+	    "and where they stand as netcfgd set them, nothing is planned");
 	planfix_release(plan, document, observed);
 }
 
@@ -1251,7 +1293,7 @@ int main(void)
 	the_clearing_sentence_says_what_will_happen();
 
 	a_bluetooth_block_is_not_something_to_wait_for();
-	a_swconfig_block_says_what_loads_the_switch_meanwhile();
+	a_swconfig_block_sets_its_switch();
 	link_local_addressing_is_not_something_to_wait_for();
 	an_ipv4ll_client_follows_the_document();
 	every_startable_backend_can_also_be_stopped();

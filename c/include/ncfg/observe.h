@@ -1017,6 +1017,14 @@ int ncfg_observe_regdom_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t 
  * seam left out. 0 with a sentence is an allocation that failed, and nothing
  * else.
  */
+/*
+ * The switches DESIRED's `swconfig` blocks name (10.1094): each one's VLANs on
+ * or off, the ports of the VIDs the document names, and the table netcfgd last
+ * set, from RUN_DIR. A switch or a VLAN that cannot be read is a note, not a
+ * failure; 0 only where memory ran out.
+ */
+int ncfg_observe_swconfig_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *observed,
+    const ncfg_document_t *desired, const char *run_dir, char *err, size_t err_size);
 int ncfg_observe_ports_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *observed,
     char *err, size_t err_size);
 
