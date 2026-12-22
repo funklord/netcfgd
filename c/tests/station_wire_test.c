@@ -71,6 +71,7 @@ static void requests(void)
 	ncfg_buf_t           message;
 	ncfg_buf_t           body;
 	ncfg_wire_attrs_t    attrs;
+	struct nl80211_sta_flag_update authorized;
 
 	memset(&point, 0, sizeof(point));
 	memset(point.bssid, 2, sizeof(point.bssid));
@@ -109,10 +110,15 @@ static void requests(void)
 	    "a group key is nobody's, and goes on from where its numbers have got to");
 	ncfg_buf_free(&message);
 	ncfg_buf_free(&body);
+	/* Two native u32s, so built here as the kernel reads them: the bytes
+	 * written out were a little-endian machine's, and failed on MIPS. */
+	memset(&authorized, 0, sizeof(authorized));
+	authorized.mask = 1u << NL80211_STA_FLAG_AUTHORIZED;
+	authorized.set = 1u << NL80211_STA_FLAG_AUTHORIZED;
 	ncfg_buf_init(&message, 0);
 	check(is(&message, ncfg_station_open_request(&message, &family, 7, point.bssid, 6, err, sizeof(err)),
 	          NL80211_CMD_SET_STATION, &body, &attrs) &&
-	        has(&attrs, NL80211_ATTR_STA_FLAGS2, "\2\0\0\0\2\0\0\0", 8),
+	        has(&attrs, NL80211_ATTR_STA_FLAGS2, &authorized, sizeof(authorized)),
 	    "opening the port says the access point is authorized, and nothing else");
 	ncfg_buf_free(&message);
 	ncfg_buf_free(&body);

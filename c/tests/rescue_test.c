@@ -467,15 +467,28 @@ static void test_arp(void)
 
 static void test_gateways(void)
 {
-	static const char table[] =
-	    "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
-	    "eno1\t00000000\t0102A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
-	    "eno1\t0002A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n"
-	    "eno2\t00000000\t0100000A\t0001\t0\t0\t200\t00000000\t0\t0\t0\n"
-	    "eno2\t00000000\t0100000A\t0003\t0\t0\t200\t00000000\t0\t0\t0\n";
 	uint32_t       found[4];
 	struct in_addr address;
+	struct in_addr gateway[3];
+	char           table[512];
 	char           text[32];
+
+	/* The table as the kernel writes it: each address the hex of its
+	 * __be32 read as a native number, `%08X`, so a big-endian machine's
+	 * says C0A80201 where a little-endian one's says 0102A8C0. Written out
+	 * as one machine's, this failed on the other (MIPS, 2026-12-22). */
+	inet_pton(AF_INET, "192.168.2.1", &gateway[0]);
+	inet_pton(AF_INET, "192.168.2.0", &gateway[1]);
+	inet_pton(AF_INET, "10.0.0.1", &gateway[2]);
+	inet_pton(AF_INET, "255.255.255.0", &address);
+	snprintf(table, sizeof(table),
+	    "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+	    "eno1\t00000000\t%08X\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
+	    "eno1\t%08X\t00000000\t0001\t0\t0\t100\t%08X\t0\t0\t0\n"
+	    "eno2\t00000000\t%08X\t0001\t0\t0\t200\t00000000\t0\t0\t0\n"
+	    "eno2\t00000000\t%08X\t0003\t0\t0\t200\t00000000\t0\t0\t0\n",
+	    (unsigned)gateway[0].s_addr, (unsigned)gateway[1].s_addr, (unsigned)address.s_addr,
+	    (unsigned)gateway[2].s_addr, (unsigned)gateway[2].s_addr);
 
 	check(ncfg_rescue_default_gateways(table, found, 4) == 2u,
 	    "two default routes with a gateway, the down one passed over");

@@ -767,6 +767,8 @@ static void a_verdict_rule_counts_and_a_log_rule_does_not(void)
 	char                          err[NCFG_ERROR_MAX];
 	int                           counted_verdicts = 0, counted_logs = 0, verdicts = 0;
 	int                           planted = 0;
+	const struct nlattr           bytes_header = { 12, NFTA_COUNTER_BYTES };
+	const struct nlattr           packets_header = { 12, NFTA_COUNTER_PACKETS };
 
 	memset(&rule, 0, sizeof(rule));
 	rule.name = (char *)"ssh";
@@ -803,11 +805,14 @@ static void a_verdict_rule_counts_and_a_log_rule_does_not(void)
 		verdicts++;
 		counted_verdicts += one.counted && one.packets == 0u && one.bytes == 0u;
 		/* What the kernel would hand back after 42 packets: the packets
-		 * member, `{12, 0, NFTA_COUNTER_PACKETS, 0}` and eight bytes, set. */
+		 * member -- a 12-byte attribute of NFTA_COUNTER_PACKETS after one of
+		 * NFTA_COUNTER_BYTES, each header two native u16s, as this machine
+		 * holds them -- and its big-endian eight bytes, set. The headers
+		 * were written out as a little-endian machine's, and on MIPS
+		 * nothing matched (2026-12-22). */
 		for (at = 0; !planted && at + 12u <= message.payload_length; at++) {
-			if (bytes[at] == 12u && bytes[at + 1u] == 0u &&
-			    bytes[at + 2u] == NFTA_COUNTER_PACKETS && bytes[at + 3u] == 0u &&
-			    at >= 12u && memcmp(&bytes[at - 12u], "\x0c\x00\x01\x00", 4u) == 0) {
+			if (at >= 12u && memcmp(&bytes[at], &packets_header, 4u) == 0 &&
+			    memcmp(&bytes[at - 12u], &bytes_header, 4u) == 0) {
 				bytes[at + 11u] = 42u;
 				planted = 1;
 			}
@@ -863,6 +868,7 @@ static void a_logged_guard_counts_its_meter_once(void)
 	char                          order[16] = "";
 	int                           sets = 0, metered_logs = 0, marked = 0, unread = 0;
 	int                           tampered = 0, refused = 0;
+	const uint32_t                high_bit = 0x80000000u, next_bit = 0x40000000u;
 
 	memset(&rule, 0, sizeof(rule));
 	rule.name = (char *)"ssh";
@@ -908,13 +914,18 @@ static void a_logged_guard_counts_its_meter_once(void)
 			check(!one.over[0] && one.counted, "  the verdict's rule has no meter of its own, "
 			    "and counts");
 		}
-		/* The log's XOR of the bit, `00 00 00 80` host order on this
-		 * machine, turned into the bit below it: a mark netcfgd does not
-		 * set. */
+		/* The log's XOR of the bit, 0x80000000 in this machine's order,
+		 * turned into the bit below it: a mark netcfgd does not set. Its
+		 * attribute's type is the native u16 before it. */
 		for (at = 0; one.log && !tampered && at + 4u <= message.payload_length; at++) {
-			if (memcmp(&bytes[at], "\x00\x00\x00\x80", 4u) == 0 && at >= 8u &&
-			    bytes[at - 2u] == NFTA_DATA_VALUE) {
-				bytes[at + 3u] = 0x40u;
+			uint16_t type = 0;
+
+			if (at >= 8u) {
+				memcpy(&type, &bytes[at - 2u], sizeof(type));
+			}
+			if (memcmp(&bytes[at], &high_bit, 4u) == 0 && at >= 8u &&
+			    (type & NLA_TYPE_MASK) == NFTA_DATA_VALUE) {
+				memcpy(&bytes[at], &next_bit, 4u);
 				tampered = 1;
 				refused = !ncfg_nft_firewall_rule_read(message.payload,
 				    message.payload_length, &one, err, sizeof(err)) &&

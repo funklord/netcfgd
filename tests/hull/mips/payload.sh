@@ -68,7 +68,8 @@ awk '
 	/EOPNOTSUPP|netlink request failed|the answer is not a page/ { limit[section]++ }
 	END {
 		split("tests/cli_apply_test tests/node_serve.sh tests/node_store_trouble.sh " \
-		    "tests/node_ram_host.sh tests/node_fleet.sh tests/host_user.sh", names, " ")
+		    "tests/node_ram_host.sh tests/node_fleet.sh tests/host_user.sh " \
+		    "tests/node_at_root.sh tests/node_visit.sh", names, " ")
 		for (at in names) excused[names[at]] = 1
 		for (s in failed) {
 			kept = (s in excused && limit[s] > 0) ? "excused" : "NOT EXCUSED"

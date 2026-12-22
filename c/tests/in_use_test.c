@@ -9,6 +9,8 @@
 #include "ncfg/observe.h"
 #include "ncfg/observed.h"
 
+#include <arpa/inet.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -91,18 +93,58 @@ static const char nas[] =
     "{\"interface\":\"eth0\",\"destination\":\"default\",\"via\":\"10.0.0.1\","
     "\"ownership\":\"ours\"}]";
 
+/*
+ * An address as /proc/net/tcp and tcp6 print it: each 32-bit word of it as
+ * this machine holds it, `%08X`. Written out as text, the table was a
+ * little-endian machine's and failed on MIPS (2026-12-22); made here, it is
+ * whichever machine runs the test.
+ */
+static const char *kernel_hex(const char *text, char *out, size_t size)
+{
+	unsigned char bytes[16];
+	const int     six = strchr(text, ':') != NULL;
+	size_t        word;
+
+	memset(bytes, 0, sizeof(bytes));
+	out[0] = '\0';
+	if (inet_pton(six ? AF_INET6 : AF_INET, text, bytes) != 1) {
+		return out;
+	}
+	for (word = 0; word < (six ? 4u : 1u) && word * 8u + 9u <= size; word++) {
+		uint32_t value;
+
+		memcpy(&value, bytes + word * 4u, 4u);
+		snprintf(out + word * 8u, size - word * 8u, "%08X", (unsigned)value);
+	}
+	return out;
+}
+
 /* -01's socket table: its NFS connection from the ml350 (10.1.0.5:897 to
  * 10.1.0.1:2049), the listener, and an ssh session on eth0. */
-static const char nas_tcp[] =
-    "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
-    "   0: 00000000:0801 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1 1\n"
-    "   1: 0100010A:0801 0500010A:0381 01 00000000:00000000 00:00000000 00000000     0        0 0 2\n"
-    "   2: 0B00000A:0016 0300000A:C350 01 00000000:00000000 00:00000000 00000000     0        0 3 1\n";
+static char nas_tcp[512];
 
 /* An NFS client over IPv6 on eth0: fd00::11 port 2049 from fd00::5. */
-static const char nas_tcp6[] =
-    "  sl  local_address                         remote_address                        st\n"
-    "   0: 000000FD000000000000000011000000:0801 000000FD000000000000000005000000:03FF 01 0 0\n";
+static char nas_tcp6[256];
+
+static void tables(void)
+{
+	char a[40];
+	char b[40];
+	char c[40];
+	char d[40];
+
+	snprintf(nas_tcp, sizeof(nas_tcp),
+	    "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+	    "   0: 00000000:0801 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1 1\n"
+	    "   1: %s:0801 %s:0381 01 00000000:00000000 00:00000000 00000000     0        0 0 2\n"
+	    "   2: %s:0016 %s:C350 01 00000000:00000000 00:00000000 00000000     0        0 3 1\n",
+	    kernel_hex("10.1.0.1", a, sizeof(a)), kernel_hex("10.1.0.5", b, sizeof(b)),
+	    kernel_hex("10.0.0.11", c, sizeof(c)), kernel_hex("10.0.0.3", d, sizeof(d)));
+	snprintf(nas_tcp6, sizeof(nas_tcp6),
+	    "  sl  local_address                         remote_address                        st\n"
+	    "   0: %s:0801 %s:03FF 01 0 0\n",
+	    kernel_hex("fd00::11", a, sizeof(a)), kernel_hex("fd00::5", b, sizeof(b)));
+}
 
 static void a_server_guards_the_link_its_clients_come_over(void)
 {
@@ -195,8 +237,13 @@ static void many_clients_are_counted_not_listed(void)
 	const ncfg_observed_link_t *bridge;
 
 	for (n = 1; n <= 11; n++) {
-		used += (size_t)snprintf(tcp + used, sizeof(tcp) - used,
-		    "   %d: 0100010A:0801 %02X00010A:0381 01 0 0\n", n, n + 20);
+		char local[40];
+		char remote[40];
+		char text[20];
+
+		snprintf(text, sizeof(text), "10.1.0.%d", n + 20);
+		used += (size_t)snprintf(tcp + used, sizeof(tcp) - used, "   %d: %s:0801 %s:0381 01 0 0\n",
+		    n, kernel_hex("10.1.0.1", local, sizeof(local)), kernel_hex(text, remote, sizeof(remote)));
 	}
 	check(observed && ncfg_observe_in_use_from(observed, tcp, NULL, NULL, message,
 	                      sizeof(message)),
@@ -285,6 +332,7 @@ static void the_mounts_count_only_in_process_ones_namespace(void)
 
 int main(void)
 {
+	tables();
 	a_server_guards_the_link_its_clients_come_over();
 	a_client_guards_the_link_its_share_is_mounted_over();
 	an_operator_of_the_estate_uses_the_link_they_reach_it_by();
