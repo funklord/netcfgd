@@ -7137,6 +7137,9 @@ runs malta's router test on it, one emulator deep** where malta (10.742) is two,
   target; 10.1093 loads what OpenWrt's file says at start), and a machine on port 1 reached
   through it. hull's board passes frames by the
   switch's registers, so both can be tested here.
+- **And malta's rig had not built since Mbed TLS came in** (10.1090): it, armsr, mips and the
+  ipsec test copy the tree into their guest by a list, which did not name `mbedtls`; they take
+  its `library` and `include` now, 8 of its 45 MB.
 - Found on the way: netcfgd's unstripped size under fmake is mold's, not ld's (`build:`, same
   day); the board's console takes Enter only once procd has handed it over, which "Please press
   Enter" says and the module loader's last line does not.
