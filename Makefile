@@ -3441,6 +3441,14 @@ hull-malta:
 	sed 's/^/malta: /' tests/hull/malta/verdict/malta; \
 	tail -1 tests/hull/malta/verdict/malta | grep -q '^VERDICT ok'
 
+# malta's router test on a router's own board, hull's LinkIt Smart 7688: OpenWrt's
+# image for it, a MediaTek MT7628 with its frame engine and switch, little-endian
+# MIPS, one emulator deep (10.1092). Built here, in a copy of the tracked tree
+# under LINKIT_DIR, so it may run beside a build in c/. Not in `hull`.
+LINKIT_DIR ?= build/linkit
+hull-linkit: $(APK)
+	@LINKIT_DIR=$(LINKIT_DIR) APK=$(APK) sh tests/hull/linkit/run.sh $(HULL)
+
 # OpenWrt's own arm64 kernel and rootfs, armsr-armv8, in qemu-system-aarch64 in
 # 128 MB, with malta's test: the program and package for `aarch64_generic`, the
 # arch most routers sold now have (10.814). Not in `hull`, two emulators deep.
@@ -3619,7 +3627,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

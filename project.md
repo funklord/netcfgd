@@ -7073,6 +7073,40 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1092 A router's own board: malta's test on hull's LinkIt Smart 7688 {#linkit-board}
+
+Status:  settled 2026-12-22
+Decides: linkit-board
+
+Task 6, *run as a router on OpenWrt hardware*, waited for a router; hull has modelled one since
+2026-12-21 (its project.md, under the boards): a MediaTek MT7628 with the kernel's frame engine
+and switch drivers, little-endian MIPS, whose OpenWrt programs are MIPS16. **`make hull-linkit`
+runs malta's router test on it, one emulator deep** where malta (10.742) is two, with OpenWrt
+25.12.7's own image for the board: what a person flashing a LinkIt would run.
+
+- **The program is built here with OpenWrt's toolchain for the board** (mipsel_24kc, gcc 14.3,
+  musl), in a copy of the tracked tree and its submodules under `LINKIT_DIR` (build/linkit),
+  so a build in `c/` can run beside it. The toolchain, the image and kmod-dummy and kmod-veth
+  are pinned by sha256; the kmods directory publishes no sums, so theirs are this day's.
+- **The board has no disk and takes no initrd**, so the test's files go over the switch's port
+  0, hull's NAT, from a web server on the host's loopback (10.0.2.2 inside), as one tar, and
+  `guest.sh` is started from the console; its verdict is read off the console between
+  GUEST-BEGIN and GUEST-END, as malta's is. The kernel comes in U-Boot's LZMA image, unpacked by
+  `tests/hull/linkit/uimage.py`.
+- **What it found, both in malta's test rather than in netcfgd.** OpenWrt's small-flash targets
+  strip /proc (`PROC_STRIPPED`), so `/proc/net/vlan/config` is not there to be the kernel's
+  witness of a vlan; sysfs is, where it is missing (`DEVTYPE=vlan`, `lower_lan0`), without the
+  id. And `ncfg pair open` was waited on for a new pid, which 10.1061 ended on 2026-12-17: the
+  daemon takes the port by executing itself, the same process. Malta's run had not been made since.
+- The radio test's `mac80211_hwsim` is OpenWrt's kmod for the board, put where the image's own
+  modules are, so the test's `insmod` finds it by name; malta's kernel has it already.
+- **Not yet:** the switch itself as netcfgd's to configure (VLANs on its ports, swconfig on this
+  target), and a machine on port 1 reached through it. hull's board passes frames by the
+  switch's registers, so both can be tested here.
+- Found on the way: netcfgd's unstripped size under fmake is mold's, not ld's (`build:`, same
+  day); the board's console takes Enter only once procd has handed it over, which "Please press
+  Enter" says and the module loader's last line does not.
+
 ## 10.1091 netcfgd's own station holds a WPA2 network, as a backend {#station-backend}
 
 Status:  settled 2026-12-21

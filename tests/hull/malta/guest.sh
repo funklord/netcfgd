@@ -58,16 +58,28 @@ miss() { failed=1; say "missed: $1 line $2"; }
 cp /payload/wider.conf /etc/netcfgd/netcfgd.conf
 ip link del dummy0 2>/dev/null
 /etc/init.d/netcfgd start
+# The kernel's vlan table is /proc/net/vlan/config, which a router's kernel may
+# not have: OpenWrt's small-flash targets strip /proc (PROC_STRIPPED), the
+# LinkIt's among them (10.1092). There sysfs says what kind the link is and what
+# it sits on, though not its id.
+vlan_table() {
+	if [ -e /proc/net/vlan/config ]; then
+		grep '^vlan10 ' /proc/net/vlan/config | tr -s ' '
+	elif grep -q '^DEVTYPE=vlan$' /sys/class/net/vlan10/uevent 2>/dev/null &&
+		[ -e /sys/class/net/vlan10/lower_lan0 ]; then
+		echo "no /proc/net/vlan; sysfs: vlan10 is a vlan on lan0"
+	fi
+}
 n=0
-until grep -q '^vlan10 ' /proc/net/vlan/config 2>/dev/null &&
+until [ -n "$(vlan_table 2>/dev/null)" ] &&
 	ip addr show dev vlan10 2>/dev/null | grep -q 'inet 192.168.10.1/' || [ $n -gt 60 ]; do
 	sleep 1
 	n=$((n + 1))
 done
 say "applied after $n s"
-line=$(grep '^vlan10 ' /proc/net/vlan/config 2>/dev/null | tr -s ' ')
+line=$(vlan_table 2>/dev/null)
 say "the kernel's vlan table: ${line:-nothing}"
-echo "$line" | grep -q '| 10 | lan0' || miss guest.sh "$LINENO"
+echo "$line" | grep -qE '\| 10 \| lan0|vlan10 is a vlan on lan0' || miss guest.sh "$LINENO"
 master=$(cat /sys/class/net/lan1/master/uevent 2>/dev/null | sed -n 's/^INTERFACE=//p')
 say "lan1 is a port of: ${master:-nothing}"
 [ "$master" = br0 ] || miss guest.sh "$LINENO"
@@ -271,8 +283,10 @@ say "after the restore: $(ls /etc/rc.d | grep -c netcfgd) start links, $(pidof n
 pid_before=$(pidof netcfgd)
 opened=$(/usr/bin/ncfg pair open 2>&1 | tail -1 | cut -c1-100)
 looks=0
-until { [ -n "$(pidof netcfgd)" ] && [ "$(pidof netcfgd)" != "$pid_before" ] &&
-	grep -q ':BBDA ' /proc/net/udp /proc/net/udp6 2>/dev/null; } || [ "$looks" -gt 30 ]; do
+# The daemon takes the port by executing itself, the same process (10.1061), so
+# its pid stays; until then a new one was the sign, and that wait ran out here.
+until { [ -n "$(pidof netcfgd)" ] && grep -q ':BBDA ' /proc/net/udp /proc/net/udp6 2>/dev/null; } ||
+	[ "$looks" -gt 30 ]; do
 	sleep 1
 	looks=$((looks + 1))
 done
@@ -282,7 +296,7 @@ case "$opened" in
 Open.*change*) ;;
 *) miss guest.sh "$LINENO" ;;
 esac
-[ "$(pidof netcfgd)" != "$pid_before" ] && [ "$served" -ge 1 ] || miss guest.sh "$LINENO"
+[ -n "$(pidof netcfgd)" ] && [ "$served" -ge 1 ] || miss guest.sh "$LINENO"
 rm -f /etc/netcfgd/conf.d/remote.conf
 /etc/init.d/netcfgd stop
 # And the package installed again over what the upgrade kept, which apk has no
