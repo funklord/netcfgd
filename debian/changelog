@@ -1,3 +1,14 @@
+netcfgd (0.96) unstable; urgency=medium
+
+  * netcfgd's own station leaves a network for one it prefers as soon as
+    that one is heard, and passes a network that refuses it for the next
+    in the list. `ncfg wifi status` and the windows say what it is doing.
+  * The Trinity desktop's module links again.
+  * The window copies out of every list the same way, and long lines
+    wrap.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 22 Dec 2026 13:02:05 +0100
+
 netcfgd (0.95) unstable; urgency=medium
 
   * A radio whose `wifi` block says `backend = "netcfgd"` holds a network
