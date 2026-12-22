@@ -175,7 +175,10 @@ say "booting"
 # 128 MB, the floor of what OpenWrt 25.12 still builds for, and what a cheap
 # router has; the root here is an initramfs in that RAM besides, which a router
 # keeps in flash, so this is harder than the router it stands for. `virt`'s
-# console is its PL011.
+# console is its PL011. `cma=0`: the generic arm64 kernel sets 32 MB aside for
+# contiguous allocations, a quarter of this RAM that nothing here asks for and the
+# kernel's own allocations cannot use; with it the guest ran out of memory at
+# 240 s with 42 MB "free", 24 of them that (2026-12-22).
 timeout -k 10 1800 qemu-system-aarch64 -M virt -cpu cortex-a53 -smp 2 -m 128 -display none \
 	-monitor none -no-reboot -serial file:/verdict/console -kernel /armsr/Image \
 	-netdev tap,id=wan,ifname=tap0,script=no,downscript=no \
@@ -184,7 +187,7 @@ timeout -k 10 1800 qemu-system-aarch64 -M virt -cpu cortex-a53 -smp 2 -m 128 -di
 	-device virtio-net-pci,netdev=dsl,mac=52:54:00:12:34:57,romfile= \
 	-netdev tap,id=home,ifname=tap2,script=no,downscript=no \
 	-device virtio-net-pci,netdev=home,mac=52:54:00:12:34:58,romfile= \
-	-initrd /armsr/overlay.cpio -append 'console=ttyAMA0,115200' &
+	-initrd /armsr/overlay.cpio -append 'console=ttyAMA0,115200 cma=0' &
 qemu=$!
 n=0
 until ip -o -6 addr show dev tap0 scope link 2>/dev/null | grep -v tentative | grep -q fe80 ||

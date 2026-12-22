@@ -12,7 +12,12 @@
 # HOW IT STOPS: each wait counts its seconds; the steps are a fixed list.
 member() { nft list set inet netcfgd slot-quarantine-4 2>/dev/null | grep -c '198\.51\.100\.66'; }
 
-pid=$(pidof netcfgd)
+# The daemon procd started: `pidof` also names a child of it between its fork and
+# the exec of a helper, which still carries netcfgd's name (armsr, 2026-12-22).
+pid=
+for candidate in $(pidof netcfgd); do
+	[ "$(cut -d' ' -f4 /proc/$candidate/stat 2>/dev/null)" = 1 ] && pid=$candidate
+done
 dir=$(tr '\0' '\n' < /proc/${pid:-0}/environ 2>/dev/null | sed -n 's/^NCFG_SLOT_DIR=//p')
 say "slot: procd gave netcfgd NCFG_SLOT_DIR=${dir:-nothing}"
 [ "$dir" = /etc/netcfgd/slot ] || miss slot.sh "$LINENO"
