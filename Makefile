@@ -674,12 +674,14 @@ tde-container:
 		cp -r /src/adapter/netcfgd-tde /tmp/w/adapter/netcfgd-tde; \
 		rm -rf /tmp/w/adapter/netcfgd-tde/build; \
 		rm -f /tmp/w/client/ncfg_client.o /tmp/w/client/ncfg_json.o \
+			/tmp/w/client/ncfg_fuzznet.o /tmp/w/client/ncfg_wgquick.o \
 			/tmp/w/client/libncfg_client.a; \
 		cd /tmp/w; export HOME=/tmp; \
 		make -s -C client >/dev/null; \
 		cmake -S adapter/netcfgd-tde -B build -DCMAKE_INSTALL_PREFIX=/opt/trinity \
 			>/tmp/cmake.log 2>&1 || { cat /tmp/cmake.log; exit 1; }; \
-		make -s -C build 2>&1 | tee /tmp/build.log | grep -E "error|warning" || true; \
+		make -s -C build > /tmp/build.log 2>&1 || { cat /tmp/build.log; exit 1; }; \
+		grep -E "error|warning" /tmp/build.log || true; \
 		test -x build/netcfgd-tde-tray; test -e build/kcm_netcfgd.so || \
 			test -e build/kcm_netcfgd.la'
 	@echo "tde-container: the tray and the control module compile against TDE R14.1"

@@ -55,6 +55,13 @@ CFLAGS  += -std=c11 $(WARNINGS) -D_DEFAULT_SOURCE
 CFLAGS  += -ffunction-sections -fdata-sections
 LDFLAGS += -Wl,--gc-sections
 
+# **Position-independent, because the TDE control module is a shared object** and
+# links this library into itself. Debian's gcc makes PIE code by default, whose
+# calls within a file the linker refuses in a shared object ("recompile with
+# -fPIC"), and the TDE build failed so from the client's first such call; the
+# recipe's filter hid the sentence that said it. An executable takes PIC as well.
+CFLAGS  += -fPIC
+
 ifdef DEBUG
 CFLAGS := $(filter-out -Os,$(CFLAGS)) -Og -g
 endif
