@@ -82,4 +82,12 @@ typedef struct {
 int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
     ncfg_station_event_t *out, char *err, size_t err_size);
 
+/*
+ * The link's signal to the access point BSSID, in dBm, out of one message of a
+ * station dump (`GET_STATION` of the interface, mesh_peer.h's request): 1 with
+ * `dbm`, 0 where the message is another station's or carries no signal.
+ */
+int ncfg_station_link_signal(const void *payload, size_t length, const uint8_t bssid[6], int *dbm,
+    char *err, size_t err_size);
+
 #endif /* NCFG_STATION_WIRE_H */

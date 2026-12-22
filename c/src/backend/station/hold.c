@@ -17,6 +17,7 @@
 #include "ncfg/buf.h"
 #include "ncfg/genl_socket.h"
 #include "ncfg/log.h"
+#include "ncfg/mesh_peer.h"
 #include "ncfg/netlink.h"
 #include "ncfg/station.h"
 #include "ncfg/station_wire.h"
@@ -44,6 +45,17 @@
  * and how long the look is given before what it heard is read. */
 #define WATCH_MS 120000L
 #define HEARD_MS 5000L
+/*
+ * **A roam within the network held** (project.md 10.1091): the link's signal read every
+ * SIGNAL_MS; below ROAM_BELOW_DBM the network is looked for, at most every ROAM_LOOK_MS, and
+ * another of its access points heard ROAM_MARGIN_DB above this one is left for. The margin
+ * keeps two access points of one strength from being traded back and forth; the threshold
+ * keeps a strong link from ever going off its channel to look.
+ */
+#define SIGNAL_MS      5000L
+#define ROAM_LOOK_MS   30000L
+#define ROAM_BELOW_DBM (-70)
+#define ROAM_MARGIN_DB 8
 
 typedef struct {
 	const ncfg_station_t *station;
@@ -224,6 +236,60 @@ static void look_before(holding_t *h)
 	}
 }
 
+/* The signal of the link to BSSID in dBm, 1 with it; 0 where it could not be read. */
+static int link_signal(holding_t *h, const uint8_t bssid[6], int *dbm)
+{
+	ncfg_netlink_reply_t reply;
+	ncfg_buf_t           message;
+	size_t               at;
+	int                  found = 0;
+
+	memset(&reply, 0, sizeof(reply));
+	ncfg_buf_init(&message, 0);
+	if (!tell(h, &message, ncfg_mesh_peers_request(&message, &h->family, h->index,
+	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), &reply)) {
+		ncfg_netlink_reply_free(&reply);
+		return 0;
+	}
+	for (at = 0; at < reply.count && !found; at++) {
+		char why[256];
+
+		found = ncfg_station_link_signal(reply.items[at].bytes, reply.items[at].length, bssid, dbm,
+		    why, sizeof(why)) == 1;
+	}
+	ncfg_netlink_reply_free(&reply);
+	return found;
+}
+
+/*
+ * Whether another access point of the network held is worth leaving for: read after a look,
+ * one heard ROAM_MARGIN_DB above the link's DBM. 1 with the reason in the error buffer.
+ */
+static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm)
+{
+	ncfg_station_point_t other;
+	char                 bssid[18];
+	int                  heard;
+
+	if (choose(h, &other) != 1 || memcmp(other.bssid, point->bssid, 6) == 0) {
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm, and no other access point of "
+		    "the network is heard above it", h->station->interface, dbm);
+		return 0;
+	}
+	heard = other.signal / 100;
+	if (heard < dbm + ROAM_MARGIN_DB) {
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm, and the best other access "
+		    "point is heard at %d, less than %d dB above", h->station->interface, dbm, heard,
+		    ROAM_MARGIN_DB);
+		return 0;
+	}
+	snprintf(bssid, sizeof(bssid), "%02x:%02x:%02x:%02x:%02x:%02x", other.bssid[0], other.bssid[1],
+	    other.bssid[2], other.bssid[3], other.bssid[4], other.bssid[5]);
+	ncfg_error_set(h->err, h->err_size, "%s of the same network is heard at %d dBm, where this one "
+	    "is at %d", bssid, heard, dbm);
+	return 1;
+}
+
 static int stopped(int stop, int wait_ms)
 {
 	struct pollfd one = { stop, POLLIN, 0 };
@@ -328,6 +394,10 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 	const long until = now_ms() + KEYS_MS;
 	long       watch_at = 0;
 	long       heard_at = 0;
+	long       signal_at = 0;
+	long       roam_look_at = 0;
+	long       roam_heard_at = 0;
+	int        dbm = 0;
 	int        is_up = 0;
 
 	for (;;) {
@@ -366,6 +436,38 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 			}
 			wait = (heard_at ? heard_at : watch_at) - now;
 			wait = wait < 0 ? 0 : wait;
+		}
+		if (is_up) {
+			const long now = now_ms();
+			long       next;
+
+			if (roam_heard_at && now >= roam_heard_at) {
+				roam_heard_at = 0;
+				if (roam_worth(h, point, dbm)) {
+					return NCFG_STATION_BETTER;
+				}
+			}
+			if (now >= signal_at) {
+				signal_at = now + SIGNAL_MS;
+				if (link_signal(h, point->bssid, &dbm) && dbm < ROAM_BELOW_DBM && !roam_heard_at &&
+				    now >= roam_look_at) {
+					ncfg_buf_t message;
+
+					ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the link is at %d dBm, below %d: "
+					    "looking for another access point of the network", h->station->interface, dbm,
+					    ROAM_BELOW_DBM);
+					ncfg_buf_init(&message, 0);
+					(void)tell(h, &message, ncfg_station_look_request(&message, &h->family, h->index,
+					    h->station->ssid, h->station->ssid_length, ncfg_netlink_take_seq(&h->ask),
+					    h->err, h->err_size), NULL);
+					roam_heard_at = now + HEARD_MS;
+					roam_look_at = now + ROAM_LOOK_MS;
+				}
+			}
+			next = roam_heard_at && roam_heard_at < signal_at ? roam_heard_at : signal_at;
+			if (wait < 0 || next - now < wait) {
+				wait = next - now < 0 ? 0 : next - now;
+			}
 		}
 		if (!is_up) {
 			wait = left < 0 ? 0 : left;

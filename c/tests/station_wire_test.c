@@ -229,6 +229,45 @@ static ncfg_station_news_t news(uint8_t cmd, uint32_t index, int status, int rea
 	return event->news;
 }
 
+/* A message of a station dump: the access point's address and, where `signal` is
+ * not 1, its signal in the info nest. */
+static void station_message(ncfg_buf_t *out, const uint8_t mac[6], int signal)
+{
+	ncfg_genl_header_t header = { NL80211_CMD_NEW_STATION, 0 };
+	ncfg_buf_t         info;
+
+	ncfg_buf_init(out, 0);
+	ncfg_genl_header_encode(&header, out);
+	ncfg_wire_attr_put(out, NL80211_ATTR_MAC, mac, 6);
+	ncfg_buf_init(&info, 0);
+	if (signal != 1) {
+		ncfg_wire_attr_put_u8(&info, NL80211_STA_INFO_SIGNAL, (uint8_t)(int8_t)signal);
+	}
+	ncfg_wire_attr_put_u32(&info, NL80211_STA_INFO_INACTIVE_TIME, 10u);
+	ncfg_wire_attr_put_nested(out, NL80211_ATTR_STA_INFO, &info);
+	ncfg_buf_free(&info);
+}
+
+/* The link's signal, which the station roams by (10.1091). */
+static void the_link_signal(void)
+{
+	static const uint8_t ap[6] = { 2, 0, 0, 0, 1, 0 };
+	static const uint8_t other[6] = { 2, 0, 0, 0, 2, 0 };
+	ncfg_buf_t           message;
+	int                  dbm = 0;
+
+	station_message(&message, ap, -72);
+	check(ncfg_station_link_signal(message.data, message.length, ap, &dbm, err, sizeof(err)) == 1 &&
+	        dbm == -72, "the link's signal is read as a signed dBm: -72");
+	check(ncfg_station_link_signal(message.data, message.length, other, &dbm, err, sizeof(err)) == 0,
+	    "  and another access point's message is not this link's");
+	ncfg_buf_free(&message);
+	station_message(&message, ap, 1);
+	check(ncfg_station_link_signal(message.data, message.length, ap, &dbm, err, sizeof(err)) == 0,
+	    "  and one without a signal says none");
+	ncfg_buf_free(&message);
+}
+
 int main(void)
 {
 	static const ncfg_wpa_crypto_t none;
@@ -238,6 +277,7 @@ int main(void)
 	family.id = 38;
 	requests();
 	replies();
+	the_link_signal();
 	check(news(NL80211_CMD_CONNECT, 7, 0, -1, 0, &event) == NCFG_STATION_JOINED && event.bssid[0] == 2,
 	    "a CONNECT with status 0 is joined, and to whom");
 	check(news(NL80211_CMD_CONNECT, 7, 17, -1, 0, &event) == NCFG_STATION_REFUSED && event.code == 17,

@@ -7244,10 +7244,19 @@ it writes, and its configuration's path in its argv for the marker.
   for every two minutes, to fail again. Until this a first network that refused it kept the
   station from every one after it. What `ended` says, where none is held, is what a heard one
   said, a refused passphrase before "not heard".
-  *Not yet:* a roam between access points of one network while it holds, rather than after
-  losing it.
+  **And it roams between access points of one network while it holds** (2026-12-22, on hull's
+  air, 0.90-058): the link's signal read every 5 s, by a station dump; below -70 dBm the
+  network is looked for, at most every 30 s, and another of its access points heard 8 dB above
+  this one is left for, the loop then joining the strongest, which `choose` already picks. The
+  threshold keeps a strong link from going off its channel to look; the margin keeps two of
+  one strength from being traded back and forth. Rejected: a look on a timer whatever the
+  signal, wpa_supplicant's `bgscan` -- it costs the strong link its moments off channel for
+  nothing, and the weak one is where a roam pays.
 
-Tests: `station_process_test` (its configuration round trip, a damaged one refused, the program
+Tests: `make hull-air-roam` (two access points of one network, a station on -40 and -80, the
+signals swapped: it leaves the one now at -80 for the other within 10 s and says why, and with
+the threshold out of reach it stays, two misses); `station_wire_test` (the link's signal);
+`station_process_test` (its configuration round trip, a damaged one refused, the program
 started, heard from with no radio, started again into no second, stopped with nothing left);
 `plan_radio_test` (started and nothing joined, after the link and with no look; leaving an open
 network first; running and joined is nothing to do; another network or an older passphrase a
