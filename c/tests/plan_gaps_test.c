@@ -554,6 +554,28 @@ static void a_bluetooth_block_is_not_something_to_wait_for(void)
 	planfix_release(plan, document, observed);
 }
 
+/*
+ * A `swconfig` block compiles before the pass that sets a switch exists
+ * (10.1094), so the plan says so, names the VLANs asked for, and says where
+ * they come from meanwhile (10.1093). The day the pass arrives this case is
+ * turned round, not deleted, as the bluetooth one above was.
+ */
+static void a_swconfig_block_says_what_loads_the_switch_meanwhile(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan("", "", "",
+	    ",\"swconfig\":[{\"name\":\"switch0\",\"vlans\":[\"1: 0 2 3 4 6t\",\"2: 1 6t\"]}]",
+	    "\"links\":[]", &document, &observed);
+
+	check(plan && planfix_warned(plan, "swconfig `switch0` asks for VLANs \"1: 0 2 3 4 6t\", "
+	    "\"2: 1 6t\""), "a `swconfig` block's VLANs are named in the plan");
+	check(plan && planfix_warned(plan, "/etc/config/network, which netcfgd's start loads"),
+	    "  with where they come from until netcfgd sets them");
+	check(plan && plan->action_count == 0u, "  and nothing is planned for it");
+	planfix_release(plan, document, observed);
+}
+
 static void a_probe_block_is_the_daemons_and_its_answer_is_acted_on(void)
 {
 	ncfg_document_t *document;
@@ -1229,6 +1251,7 @@ int main(void)
 	the_clearing_sentence_says_what_will_happen();
 
 	a_bluetooth_block_is_not_something_to_wait_for();
+	a_swconfig_block_says_what_loads_the_switch_meanwhile();
 	link_local_addressing_is_not_something_to_wait_for();
 	an_ipv4ll_client_follows_the_document();
 	every_startable_backend_can_also_be_stopped();

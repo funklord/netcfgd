@@ -82,6 +82,9 @@ static const struct {
 	 * (0341). */
 	{ "preset", NCFG_SCOPE_HOST_PRIVATE },
 	{ "translation", NCFG_SCOPE_HOST_PRIVATE },
+	/* A router's switch is its hardware, and its keys have no kind numbers to
+	 * travel by (10.1094). */
+	{ "swconfig", NCFG_SCOPE_HOST_PRIVATE },
 	/* A zone is the estate's purpose -- "guest" means one thing on every
 	 * host -- and which of a host's links are in it is the host's (10.927). */
 	{ "zone", NCFG_SCOPE_ESTATE }

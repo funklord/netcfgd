@@ -127,6 +127,9 @@ void ncfg_render_dns_record(const ncfg_dns_record_t *record, const ncfg_override
 void ncfg_render_block_list(const ncfg_block_list_t *list, const ncfg_overrides_t *overrides,
     ncfg_buf_t *text, ncfg_unrenderable_t *missing);
 
+/* One `swconfig` block, a router's switch (10.1094). */
+void ncfg_render_swconfig(const ncfg_swconfig_t *sw, const ncfg_overrides_t *overrides,
+    ncfg_buf_t *text, ncfg_unrenderable_t *missing);
 /* One `host_list` block (10.591). */
 void ncfg_render_zone(const ncfg_zone_t *zone, const ncfg_overrides_t *overrides,
     ncfg_buf_t *text, ncfg_unrenderable_t *missing);

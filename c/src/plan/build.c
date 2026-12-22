@@ -654,6 +654,23 @@ static void warn_unported(ncfg_builder_t *builder)
 		    "`bluetoothctl` is what connects a device; netcfgd reports what it "
 		    "sees and leaves the radio alone");
 	}
+	/* A switch's VLANs (10.1094), read and set by the next pass; until it
+	 * arrives, what OpenWrt's own file says is what loads at start (10.1093),
+	 * and the sentence says where to write them meanwhile. */
+	for (size_t at = 0; at < desired->swconfig_count; at++) {
+		const ncfg_swconfig_t *sw = &desired->swconfigs[at];
+		ncfg_buf_t             block;
+
+		ncfg_buf_init(&block, 0);
+		ncfg_buf_addf(&block, "swconfig `%s` asks for VLANs", sw->name);
+		for (size_t vlan = 0; vlan < sw->vlan_count; vlan++) {
+			ncfg_buf_addf(&block, "%s \"%s\"", vlan ? "," : "", sw->vlans[vlan]);
+		}
+		ncfg_buf_add_text(&block, "; until netcfgd sets a switch itself, its VLANs are the "
+		    "`switch_vlan` sections of /etc/config/network, which netcfgd's start loads");
+		ncfg_plan_warn_unbuilt(builder, NULL, ncfg_buf_text(&block));
+		ncfg_buf_free(&block);
+	}
 }
 
 /* ------------------------------------------------------------------------ *

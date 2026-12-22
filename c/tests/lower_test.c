@@ -5994,6 +5994,59 @@ static void switch_cases(void)
 	    "a switch that is not a boolean is refused");
 }
 
+/*
+ * A router's switch (10.1094): its VLANs, kept as their canonical text in VID
+ * order, so that two spellings of one table are one document; and each way an
+ * entry can be wrong refused with a sentence that names it.
+ */
+static void swconfig_cases(void)
+{
+	ncfg_document_t *document;
+
+	document = compiles("swconfig \"switch0\" {\n\tvlans = [\"2:1 6t\", \" 1 : 0  2 3 4 6t \"]\n}\n",
+	    "a switch with two VLANs compiles");
+	check(document && document->swconfig_count == 1u &&
+	        strcmp(document->swconfigs[0].name, "switch0") == 0 &&
+	        document->swconfigs[0].vlan_count == 2u &&
+	        strcmp(document->swconfigs[0].vlans[0], "1: 0 2 3 4 6t") == 0 &&
+	        strcmp(document->swconfigs[0].vlans[1], "2: 1 6t") == 0,
+	    "  each VLAN its canonical text, in VID order");
+	ncfg_document_free(document);
+	document = compiles("swconfig \"switch0\" {\n\tvlans = \"10: 0 6t\\n2: 1 6t\"\n}\n",
+	    "one string, a VLAN a line, is the same list");
+	check(document && document->swconfig_count == 1u && document->swconfigs[0].vlan_count == 2u &&
+	        strcmp(document->swconfigs[0].vlans[0], "2: 1 6t") == 0 &&
+	        strcmp(document->swconfigs[0].vlans[1], "10: 0 6t") == 0,
+	    "  and 2 comes before 10");
+	ncfg_document_free(document);
+	document = compiles("switch wg0 { up = false }\ndevice wg0 { kind = \"dummy\" }\n"
+	    "interface wg0 { config = \"192.0.2.1/24\" }\n",
+	    "`switch` is still the block that holds a link down");
+	check(document && document->swconfig_count == 0u, "  and makes no swconfig switch");
+	ncfg_document_free(document);
+
+	refuses("swconfig \"switch0\" {\n\tvlans = [\"1 0 6t\"]\n}\n", "its VID, a colon",
+	    "a VLAN with no colon is refused");
+	refuses("swconfig \"switch0\" {\n\tvlans = [\"4095: 0 6t\"]\n}\n", "outside 1 to 4094",
+	    "VLAN 4095 is refused");
+	refuses("swconfig \"switch0\" {\n\tvlans = [\"1: 0 0 6t\"]\n}\n", "named twice",
+	    "a port named twice is refused");
+	refuses("swconfig \"switch0\" {\n\tvlans = [\"1: 0 6x\"]\n}\n", "not a list of switch ports",
+	    "a port that is no number is refused");
+	refuses("swconfig \"switch0\" {\n\tvlans = [\"1:\"]\n}\n", "names no port",
+	    "a VLAN with no port is refused");
+	refuses("swconfig \"switch0\" {\n\tvlans = [\"1: 0 6t\", \"1: 2 6t\"]\n}\n", "given twice",
+	    "a VLAN given twice is refused");
+	refuses("swconfig \"switch0\" {\n}\n", "names no VLAN", "a switch with no VLANs is refused");
+	refuses("swconfig \"switch0\" {\n\tports = 7\n}\n", "unknown swconfig key",
+	    "a key it does not hold is refused");
+	refuses("swconfig \"sw itch\" {\n\tvlans = [\"1: 0 6t\"]\n}\n", "not a switch's name",
+	    "a name no switch has is refused");
+	refuses("swconfig \"switch0\" {\n\tvlans = [\"1: 0 6t\"]\n}\n"
+	    "swconfig \"switch0\" {\n\tvlans = [\"2: 1 6t\"]\n}\n", "override swconfig switch0",
+	    "one switch declared twice is refused, as any block is");
+}
+
 int main(void)
 {
 	addressing_cases();
@@ -6052,6 +6105,7 @@ int main(void)
 	the_shipped_profiles_compile();
 	example_cases();
 	provenance_cases();
+	swconfig_cases();
 
 	if (failures) {
 		printf("\n%d check(s) failed\n", failures);

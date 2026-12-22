@@ -16,7 +16,8 @@
 
 static const char *const BLOCK_NAMES[NCFG_BLOCK_COUNT] = { "global", "device", "interface",
 	"network", "access_point", "bluetooth", "rule", "linkset", "firewall", "mesh",
-	"host_list", "dns_record", "block_list", "switch", "preset", "zone", "translation" };
+	"host_list", "dns_record", "block_list", "switch", "preset", "zone", "translation",
+	"swconfig" };
 
 const char *ncfg_block_name(int block)
 {
@@ -112,7 +113,10 @@ static const ncfg_scope_t BLOCK_DEFAULT[NCFG_BLOCK_COUNT] = {
 	 * and which of a host's interfaces are in it is that host's, below. */
 	[NCFG_BLOCK_ZONE] = NCFG_SCOPE_ESTATE,
 	/* This machine's own, as the firewall it stands beside is. */
-	[NCFG_BLOCK_TRANSLATION] = NCFG_SCOPE_HOST_PRIVATE
+	[NCFG_BLOCK_TRANSLATION] = NCFG_SCOPE_HOST_PRIVATE,
+	/* A switch is this machine's hardware, and its keys have no kind numbers
+	 * to travel by: host-private, the narrow direction (10.1094). */
+	[NCFG_BLOCK_SWCONFIG] = NCFG_SCOPE_HOST_PRIVATE
 };
 
 ncfg_scope_t ncfg_block_default_scope(ncfg_block_t block)

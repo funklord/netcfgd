@@ -2245,6 +2245,20 @@
 
 #switch wg0 { up = false }
 
+# A ROUTER'S SWITCH, where its driver is swconfig's -- most OpenWrt routers with
+# a built-in switch and no DSA driver: the MT7628, ar8216, b53 (10.1094). Not
+# `switch`, which is the block above. The label is what `swconfig list` names
+# the switch; each VLAN is its VID and its ports as OpenWrt writes them, `t`
+# after a tagged one -- here the LAN on ports 0 2 3 4 and the WAN on port 1,
+# the CPU's port 6 tagged in both. Compiled and kept, and not yet set by
+# netcfgd: until it is, the plan says so, and the switch's VLANs are the
+# `switch_vlan` sections of /etc/config/network, which netcfgd loads at start
+# as the `network` service would have (10.1093).
+
+#swconfig "switch0" {
+#	vlans = ["1: 0 2 3 4 6t", "2: 1 6t"]
+#}
+
 # A PERSISTENT TUN OR TAP DEVICE, for something else to attach to: a VPN
 # daemon, a hypervisor, a test rig. `tun` carries IP packets and `tap` carries
 # ethernet frames, and the block's name is which one you get.

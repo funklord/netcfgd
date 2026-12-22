@@ -1498,6 +1498,33 @@ void ncfg_render_zone(const ncfg_zone_t *zone, const ncfg_overrides_t *overrides
 	ncfg_buf_add_text(text, "}\n");
 }
 
+/* A `swconfig` block (10.1094): the switch's name and its VLANs, each the
+ * canonical "VID: PORTS" the compiler made. A name it would refuse is not
+ * written, so that what is written compiles again. */
+void ncfg_render_swconfig(const ncfg_swconfig_t *sw, const ncfg_overrides_t *overrides,
+    ncfg_buf_t *text, ncfg_unrenderable_t *missing)
+{
+	size_t length = sw->name ? strlen(sw->name) : 0u;
+	size_t i;
+
+	if (length == 0u || length >= 16u || strspn(sw->name, "abcdefghijklmnopqrstuvwxyz"
+	    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") != length) {
+		ncfg_render_refuse(missing, "swconfig", sw->name,
+		    "a name a switch cannot have: what `swconfig list` names it, as \"switch0\"");
+		return;
+	}
+	ncfg_render_opening(text, "swconfig", sw->name, overrides);
+	ncfg_render_quote(text, sw->name);
+	ncfg_buf_add_text(text, " {\n\tvlans = [");
+	for (i = 0; i < sw->vlan_count; i++) {
+		if (i) {
+			ncfg_buf_add_text(text, ", ");
+		}
+		ncfg_render_quote(text, sw->vlans[i]);
+	}
+	ncfg_buf_add_text(text, "]\n}\n");
+}
+
 /* A list of strings as `key = ["a", "b"]`, for a record's addresses. */
 static void render_word_list(ncfg_buf_t *text, const char *key, char *const *words,
     size_t count)

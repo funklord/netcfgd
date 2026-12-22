@@ -230,6 +230,23 @@ static int compare_zone(const void *left, const void *right)
 	return compare_text(((const ncfg_zone_t *)left)->name, ((const ncfg_zone_t *)right)->name);
 }
 
+static int compare_swconfig(const void *left, const void *right)
+{
+	return compare_text(((const ncfg_swconfig_t *)left)->name,
+	    ((const ncfg_swconfig_t *)right)->name);
+}
+
+/* A switch's VLANs by their VID, as a number: "2: ..." before "10: ...". */
+static int compare_switch_vlan(const void *left, const void *right)
+{
+	const char   *a = *(char *const *)left;
+	const char   *b = *(char *const *)right;
+	unsigned long x = a ? strtoul(a, NULL, 10) : 0u;
+	unsigned long y = b ? strtoul(b, NULL, 10) : 0u;
+
+	return x < y ? -1 : x > y ? 1 : 0;
+}
+
 /*
  * Sort a set of strings and drop the repeats, freeing them.
  *
@@ -533,6 +550,14 @@ void ncfg_document_canonicalize(ncfg_document_t *document)
 		sort_set(document->zones[i].reach, &document->zones[i].reach_count);
 		sort_set(document->zones[i].hosts, &document->zones[i].host_count);
 		sort_set(document->zones[i].clients, &document->zones[i].client_count);
+	}
+	/* Switches are a set by name, and each one's VLANs are in VID order, one
+	 * line a VID, which the compiler already insists on (10.1094). */
+	stable_sort(document->swconfigs, document->swconfig_count, sizeof(*document->swconfigs),
+	    compare_swconfig);
+	for (i = 0; i < document->swconfig_count; i++) {
+		stable_sort(document->swconfigs[i].vlans, document->swconfigs[i].vlan_count,
+		    sizeof(*document->swconfigs[i].vlans), compare_switch_vlan);
 	}
 	/* DNS records are a set by name (0303); a record's addresses keep the
 	 * order written, which is the order they are answered in. */

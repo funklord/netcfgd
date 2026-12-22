@@ -414,6 +414,9 @@ void ncfg_lower_presets(ncfg_lower_ctx_t *ctx, const struct ncfg_merged *merged)
 /* A rate such as `100mbit`, in bits per second (lower_device.c). */
 int ncfg_lower_rate_bits(ncfg_lower_ctx_t *ctx, const char *text, ncfg_span_t span, int64_t *out);
 int ncfg_lower_zone(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged, ncfg_zone_t *out);
+/* A `swconfig` block: a router's switch and its VLANs (10.1094). */
+int ncfg_lower_swconfig(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged,
+    ncfg_swconfig_t *out);
 void ncfg_lower_zones(ncfg_lower_ctx_t *ctx);
 /* A `dns` scope, wherever one is written: in `global`, on an interface, or on
  * a network. One reader, because three spellings of one scope is how they come

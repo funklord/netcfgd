@@ -7073,6 +7073,49 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1094 A router's switch in netcfgd's file: `swconfig` {#swconfig-block}
+
+Status:  open
+Decides: swconfig-block
+
+What 10.1093 left open: a swconfig switch's VLANs described in netcfgd's own file, so that a
+router's network is one file. Built in steps, each committed apart; dirigent 36.
+
+    swconfig "switch0" {
+        vlans = ["1: 0 2 3 4 6t", "2: 1 6t"]
+    }
+
+- **Settled, the language.** The label is the switch's name as the kernel and /etc/config/network
+  give it -- swconfig's `DEV_NAME` is `switch0`, not the CPU port's `eth0`, read on hull's LinkIt.
+  Each entry of `vlans` is a VID and the ports carrying it in OpenWrt's spelling, `t` after a
+  tagged one; kept in the document as canonical text in VID order, so that two spellings of one
+  table are one document, and rendered back as written. The table is the whole table, as
+  OpenWrt's own `swconfig load` resets the switch before loading its sections.
+- Rejected: **`switch`** as the block's name -- it holds a link down (0329) and has since
+  2026-11. **A block per VLAN**, `vlan 1 { ports = ... }` -- a number is no label in this
+  language, and `vlan "1"` reads worse than the list. **A device kind**, `device eth0 { switch
+  {...} }` -- the switch is not a link, and its ports are not netdevs, which is the whole
+  difference from a DSA switch, whose ports already take `vlans` as a bridge's members do.
+- Host-private: a switch is this machine's hardware, and its keys have no kind numbers to travel
+  by yet, so no estate sees it -- the narrow direction scope.h argues for.
+- **Done:** step 1, ceb4f0fa, the requests and replies (`c/src/sys/swconfig.c`), read on the
+  LinkIt's switch: its attributes found by name, `enable_vlan` and a VLAN's ports read as
+  `swconfig` reads them. The list is a plain request: the kernel refuses it as a dump. Step 2,
+  this: the block compiled, rendered, sorted, and in the plan as a warning that names its VLANs
+  and says what loads the switch meanwhile (10.1093), with `ncfg_plan_warn_unbuilt`'s sentence.
+- **Next:** step 3, an observation of each switch (VLANs on, each VLAN's ports; a VID the driver
+  has no slot for answers EINVAL, which is "none"). **Not every VLAN: measured, 2026-12-22.** The
+  LinkIt's driver reports 4096, and reading each took 7.9 s on hull's board (4094 of them
+  refused), where the daemon observes at every reconcile. So the VIDs the document names and
+  those of the table netcfgd last applied are read, which is enough to see a difference; and the
+  table is applied whole, by `reset` and then each VLAN and `apply`, as OpenWrt's `swconfig load`
+  does, so a VLAN loaded at start from /etc/config/network and named by neither is cleared the
+  first time netcfgd takes the switch (no table applied yet is a difference). Then an op,
+  `swconfig.set`, of the whole table
+  with the observed one as its inverse, as `hostname.set` has; then the plan's warning is turned
+  round. Step 4, the LinkIt: the block applied, read back by `swconfig`, and a machine on port 1
+  reached on its VLAN and not on the other.
+
 ## 10.1093 A swconfig router's VLANs are loaded at netcfgd's start {#switch-at-start}
 
 Status:  settled 2026-12-22
@@ -7095,8 +7138,8 @@ it must to keep netifd away, and with it the one thing that kept the WAN apart a
   does nothing.
 - Rejected: **keeping `network` enabled with netifd told to do nothing** -- netifd is what
   netcfgd's selection stands down (10.746, 10.874), and a running netifd reads as holding the
-  interfaces. **Describing the switch in netcfgd's file** (a `switch` block over swconfig's
-  netlink) is the larger answer and stays open: it is what a router whose VLANs netcfgd should
+  interfaces. **Describing the switch in netcfgd's file** (a `swconfig` block over swconfig's
+  netlink, 10.1094) is the larger answer and stays open: it is what a router whose VLANs netcfgd should
   change wants, and what a DSA switch already has, as a VLAN-filtering bridge's ports.
 - Not done: a change to the switch sections is loaded by netcfgd's start only, not by `ncfg
   reload`, which reads netcfgd's file and not /etc/config/network.

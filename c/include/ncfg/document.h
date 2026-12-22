@@ -2072,6 +2072,21 @@ typedef struct {
 } ncfg_zone_t;
 
 /*
+ * A router's switch, where its driver is swconfig's -- a `swconfig` block
+ * (project.md 10.1094): its
+ * name as the kernel and OpenWrt's file give it, `switch0`, and the VLANs it
+ * is to carry, each its canonical text "VID: PORTS" -- "1: 0 2 3 4 6t", ports
+ * as OpenWrt writes them, `t` after a tagged one -- sorted by VID and each VID
+ * once. Declared, the switch's VLANs are on and are these, the whole table,
+ * as OpenWrt's own `swconfig load` resets the switch before its sections.
+ */
+typedef struct {
+	char   *name;
+	char  **vlans;
+	size_t  vlan_count;
+} ncfg_swconfig_t;
+
+/*
  * A local DNS record (decision 0303): a name the router's forwarders answer
  * themselves. The router's, not one LAN's, so a top-level block, answered by
  * every `dhcp_server` with `dns_forward`.
@@ -3461,6 +3476,9 @@ typedef struct {
 	/* After everything else, and omitted when empty (10.927). */
 	ncfg_zone_t             *zones; /* sorted by name */
 	size_t                   zone_count;
+	/* After the zones, and omitted when empty (10.1094). */
+	ncfg_swconfig_t         *swconfigs; /* sorted by name */
+	size_t                   swconfig_count;
 } ncfg_document_t;
 
 /* Whether uses of `kind` (`nfs`, `ssh`, `estate`) count here, the default

@@ -2578,6 +2578,14 @@ static const ncfg_field_t zone_fields[] = {
 };
 static const ncfg_type_t zone_type = TYPE("zone", zone_fields);
 
+static const ncfg_field_t swconfig_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_swconfig_t, name) },
+	{ .name = "vlans", .kind = NCFG_F_STR_LIST, .offset = offsetof(ncfg_swconfig_t, vlans),
+	    .count_offset = offsetof(ncfg_swconfig_t, vlan_count) }
+};
+static const ncfg_type_t swconfig_type = TYPE("swconfig switch", swconfig_fields);
+
 /* ------------------------------------------------------------------------ *
  * Rules, bluetooth devices, linksets
  * ------------------------------------------------------------------------ */
@@ -3385,7 +3393,12 @@ static const ncfg_field_t document_fields[] = {
 	/* Left out when empty (10.927). */
 	{ .name = "zones", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY, .type = &zone_type,
 	    .element_size = sizeof(ncfg_zone_t), .offset = offsetof(ncfg_document_t, zones),
-	    .count_offset = offsetof(ncfg_document_t, zone_count) }
+	    .count_offset = offsetof(ncfg_document_t, zone_count) },
+	/* Left out when empty (10.1094). */
+	{ .name = "swconfig", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &swconfig_type, .element_size = sizeof(ncfg_swconfig_t),
+	    .offset = offsetof(ncfg_document_t, swconfigs),
+	    .count_offset = offsetof(ncfg_document_t, swconfig_count) }
 };
 static const ncfg_type_t document_type = TYPE("document", document_fields);
 
