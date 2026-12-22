@@ -122,6 +122,33 @@ static void requests(void)
 	    "a look asks for the network by name");
 	ncfg_buf_free(&message);
 	ncfg_buf_free(&body);
+	{
+		static const uint8_t one[] = "home";
+		static const uint8_t two[] = "work";
+		const uint8_t *const names[5] = { one, two, one, two, one };
+		const size_t         lengths[5] = { 4, 4, 4, 4, 4 };
+		ncfg_wire_attr_t     ssids;
+		ncfg_wire_attrs_t    inner;
+
+		ncfg_buf_init(&message, 0);
+		check(is(&message, ncfg_station_look_for_request(&message, &family, 7, names, lengths, 2, 8, err,
+		          sizeof(err)), NL80211_CMD_TRIGGER_SCAN, &body, &attrs) &&
+		        ncfg_wire_attrs_find(&attrs, NL80211_ATTR_SCAN_SSIDS, &ssids, err, sizeof(err)) == NCFG_WIRE_OK &&
+		        (ncfg_wire_attrs_start(&inner, ssids.value, ssids.length), has(&inner, 1, "home", 4)) &&
+		        has(&inner, 2, "work", 4) && has(&inner, 3, "", 0) && lacks(&inner, 4),
+		    "a look for several asks for each by name, and for whoever else is there");
+		ncfg_buf_free(&message);
+		ncfg_buf_free(&body);
+		ncfg_buf_init(&message, 0);
+		check(is(&message, ncfg_station_look_for_request(&message, &family, 7, names, lengths, 5, 9, err,
+		          sizeof(err)), NL80211_CMD_TRIGGER_SCAN, &body, &attrs) &&
+		        ncfg_wire_attrs_find(&attrs, NL80211_ATTR_SCAN_SSIDS, &ssids, err, sizeof(err)) == NCFG_WIRE_OK &&
+		        (ncfg_wire_attrs_start(&inner, ssids.value, ssids.length), has(&inner, 3, "home", 4)) &&
+		        has(&inner, 4, "", 0) && lacks(&inner, 5),
+		    "  three at most, which the least radio takes with the one for everybody");
+		ncfg_buf_free(&message);
+		ncfg_buf_free(&body);
+	}
 }
 
 /* A scan's reply, one access point with ELEMENTS, its BSSID left out for NAMED 0. */

@@ -99,15 +99,27 @@ static int finish(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint8_t cmd
 int ncfg_station_look_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     const uint8_t *ssid, size_t ssid_length, uint32_t seq, char *err, size_t err_size)
 {
-	ncfg_buf_t attrs;
-	ncfg_buf_t ssids;
+	return ncfg_station_look_for_request(out, family, index, &ssid, &ssid_length, 1u, seq, err, err_size);
+}
 
+int ncfg_station_look_for_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t *const *ssids, const size_t *lengths, size_t count, uint32_t seq, char *err, size_t err_size)
+{
+	ncfg_buf_t attrs;
+	ncfg_buf_t names;
+	size_t     at;
+
+	if (count > NCFG_STATION_LOOK_NAMES_MAX) {
+		count = NCFG_STATION_LOOK_NAMES_MAX;
+	}
 	ncfg_buf_init(&attrs, 0);
-	ncfg_buf_init(&ssids, 0);
-	ncfg_wire_attr_put(&ssids, 1, ssid, ssid_length);
-	ncfg_wire_attr_put(&ssids, 2, "", 0); /* and whoever else is there */
-	ncfg_wire_attr_put_nested(&attrs, NL80211_ATTR_SCAN_SSIDS, &ssids);
-	ncfg_buf_free(&ssids);
+	ncfg_buf_init(&names, 0);
+	for (at = 0; at < count; at++) {
+		ncfg_wire_attr_put(&names, (uint16_t)(at + 1u), ssids[at], lengths[at]);
+	}
+	ncfg_wire_attr_put(&names, (uint16_t)(count + 1u), "", 0); /* and whoever else is there */
+	ncfg_wire_attr_put_nested(&attrs, NL80211_ATTR_SCAN_SSIDS, &names);
+	ncfg_buf_free(&names);
 	return finish(out, family, NL80211_CMD_TRIGGER_SCAN, index, &attrs, seq, err, err_size);
 }
 

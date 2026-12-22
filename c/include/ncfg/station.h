@@ -36,7 +36,8 @@ typedef enum {
 	NCFG_STATION_TURNED_AWAY, /* the access point refused it, or never answered */
 	NCFG_STATION_NO_KEYS,     /* joined, and the keys were not agreed: most often another passphrase */
 	NCFG_STATION_LOST,        /* it was up, and is not any more */
-	NCFG_STATION_BROKEN       /* the kernel refused something */
+	NCFG_STATION_BROKEN,      /* the kernel refused something */
+	NCFG_STATION_BETTER       /* up, and one of the networks before it was heard */
 } ncfg_station_end_t;
 
 /*
@@ -46,6 +47,16 @@ typedef enum {
 ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_wpa_crypto_t *crypto,
     int stop, void (*up)(void *context, const uint8_t bssid[6]), void *context, char *err,
     size_t err_size);
+
+/*
+ * The same, and while it holds the network it looks every two minutes for those in
+ * BEFORE, which it would rather hold: one heard ends it, NCFG_STATION_BETTER, and the
+ * caller joins that one. The look is off the network's channel for a moment, which is
+ * why only a station not on its first network is given any.
+ */
+ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, const ncfg_station_t *before,
+    size_t before_count, const ncfg_wpa_crypto_t *crypto, int stop, void (*up)(void *context,
+    const uint8_t bssid[6]), void *context, char *err, size_t err_size);
 
 /*
  * THE STATION AS A BACKEND (10.1091): a process of its own per radio, `netcfgd-station`,
@@ -94,6 +105,15 @@ pid_t ncfg_station_running_pid(const char *run, const char *iface);
 int ncfg_station_state(const char *run, const char *iface, char *out, size_t out_size);
 
 /*
+ * Read from what it said: where it is up, the access point and the network it holds, and 1;
+ * 0 for anything else. BSSID takes at least 18 bytes.
+ */
+int ncfg_station_said_up(const char *said, char *bssid, size_t bssid_size, ncfg_ssid_t *ssid);
+
+/* What it said, in the words a person reads, into OUT, which is returned. */
+const char *ncfg_station_words(const char *said, char *out, size_t out_size);
+
+/*
  * The networks a radio's station may hold, in the order it tries them: those with a
  * passphrase that join of themselves, by WPA2, the lowest metric first and those with none
  * after, as written. Their count, at most MAX into OUT. The document alone decides it, so
@@ -104,15 +124,6 @@ size_t ncfg_station_networks(const ncfg_document_t *desired, const ncfg_wifi_net
 const ncfg_wifi_network_t *ncfg_station_network(const ncfg_document_t *desired);
 
 /* The program: `netcfgd-station CONFIG PID STATE`. Its exit status. */
-/*
- * Read from what it said: where it is up, the access point and the network it holds, and 1;
- * 0 for anything else. BSSID takes at least 18 bytes.
- */
-int ncfg_station_said_up(const char *said, char *bssid, size_t bssid_size, ncfg_ssid_t *ssid);
-
-/* What it said, in the words a person reads, into OUT, which is returned. */
-const char *ncfg_station_words(const char *said, char *out, size_t out_size);
-
 int ncfg_station_main(int argc, char **argv);
 
 #endif /* NCFG_STATION_H */

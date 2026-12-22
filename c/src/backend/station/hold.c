@@ -40,9 +40,15 @@
 #define LOOK_MS 8000
 #define JOIN_MS 10000
 #define KEYS_MS 10000
+/* How often a station holding a network that is not its first looks for those before it,
+ * and how long the look is given before what it heard is read. */
+#define WATCH_MS 120000L
+#define HEARD_MS 5000L
 
 typedef struct {
 	const ncfg_station_t *station;
+	const ncfg_station_t *before;
+	size_t                before_count;
 	ncfg_netlink_t        ask;
 	ncfg_netlink_t        news;
 	ncfg_genl_family_t    family;
@@ -134,13 +140,16 @@ static void close_all(holding_t *h)
 	ncfg_netlink_close(&h->ask); /* and the association with it */
 }
 
-/* The strongest access point of this network that can be joined, among those heard.
- * 1 found, 0 none, -1 heard and none fit, why in ERR; -2 for a failure. */
-static int choose(holding_t *h, ncfg_station_point_t *best)
+/* The strongest access point of the first of AMONG heard that can be joined, its place in
+ * WHICH where that is not NULL. 1 found, 0 none, -1 heard and none fit, why in ERR; -2 for
+ * a failure. */
+static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count, ncfg_station_point_t *best,
+    size_t *which)
 {
 	ncfg_netlink_reply_t reply;
 	ncfg_buf_t           message;
 	size_t               at;
+	size_t               first = count;
 	int                  found = 0;
 
 	memset(&reply, 0, sizeof(reply));
@@ -153,10 +162,19 @@ static int choose(holding_t *h, ncfg_station_point_t *best)
 	for (at = 0; at < reply.count; at++) {
 		ncfg_station_point_t point;
 		char                 why[256];
+		size_t               one;
 
 		if (!ncfg_station_point_parse(reply.items[at].bytes, reply.items[at].length, &point, why,
-		        sizeof(why)) || point.ssid_length != h->station->ssid_length ||
-		    memcmp(point.ssid, h->station->ssid, point.ssid_length) != 0) {
+		        sizeof(why))) {
+			continue;
+		}
+		for (one = 0; one < count; one++) {
+			if (point.ssid_length == among[one].ssid_length &&
+			    memcmp(point.ssid, among[one].ssid, point.ssid_length) == 0) {
+				break;
+			}
+		}
+		if (one == count || one > first) {
 			continue;
 		}
 		if (!ncfg_wpa_offered(point.security, point.security_length, why, sizeof(why))) {
@@ -166,13 +184,44 @@ static int choose(holding_t *h, ncfg_station_point_t *best)
 			}
 			continue;
 		}
-		if (found != 1 || point.signal > best->signal) {
+		if (found != 1 || one < first || point.signal > best->signal) {
 			*best = point;
+			first = one;
 			found = 1;
 		}
 	}
 	ncfg_netlink_reply_free(&reply);
+	if (which) {
+		*which = first;
+	}
 	return found;
+}
+
+static int choose(holding_t *h, ncfg_station_point_t *best)
+{
+	return choose_among(h, h->station, 1u, best, NULL);
+}
+
+/* Looks for the networks before the one held, the names of the first of them asked for. */
+static void look_before(holding_t *h)
+{
+	const uint8_t *ssids[NCFG_STATION_LOOK_NAMES_MAX];
+	size_t         lengths[NCFG_STATION_LOOK_NAMES_MAX];
+	size_t         at;
+	ncfg_buf_t     message;
+	char           why[NCFG_ERROR_MAX];
+
+	for (at = 0; at < h->before_count && at < NCFG_STATION_LOOK_NAMES_MAX; at++) {
+		ssids[at] = h->before[at].ssid;
+		lengths[at] = h->before[at].ssid_length;
+	}
+	ncfg_buf_init(&message, 0);
+	/* Busy is as good: whatever the radio is looking at is read the same. */
+	if (!tell(h, &message, ncfg_station_look_for_request(&message, &h->family, h->index, ssids, lengths, at,
+	        ncfg_netlink_take_seq(&h->ask), why, sizeof(why)), NULL)) {
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: a look for the networks before it was not begun: %s",
+		    h->station->interface, h->err);
+	}
 }
 
 static int stopped(int stop, int wait_ms)
@@ -277,6 +326,8 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
     int stop, void (*up)(void *, const uint8_t *), void *context)
 {
 	const long until = now_ms() + KEYS_MS;
+	long       watch_at = 0;
+	long       heard_at = 0;
 	int        is_up = 0;
 
 	for (;;) {
@@ -288,13 +339,44 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 		uint8_t            frame[2048];
 		ssize_t            got;
 		const long         left = until - now_ms();
+		long               wait = -1;
+
+		/*
+		 * **Holding one that is not its first, it looks for those before it**, every two
+		 * minutes, and leaves for one that is heard. The look is off the network's channel
+		 * for a moment, so a station on its first network never looks.
+		 */
+		if (is_up && h->before_count > 0u) {
+			const long now = now_ms();
+
+			if (heard_at && now >= heard_at) {
+				ncfg_station_point_t better;
+				size_t               which = 0;
+
+				heard_at = 0;
+				watch_at = now + WATCH_MS;
+				if (choose_among(h, h->before, h->before_count, &better, &which) == 1) {
+					ncfg_error_set(h->err, h->err_size, "%.*s is heard, which comes before it",
+					    (int)h->before[which].ssid_length, (const char *)h->before[which].ssid);
+					return NCFG_STATION_BETTER;
+				}
+			} else if (!heard_at && now >= watch_at) {
+				look_before(h);
+				heard_at = now + HEARD_MS;
+			}
+			wait = (heard_at ? heard_at : watch_at) - now;
+			wait = wait < 0 ? 0 : wait;
+		}
+		if (!is_up) {
+			wait = left < 0 ? 0 : left;
+		}
 
 		if (!is_up && left <= 0) {
 			ncfg_error_set(h->err, h->err_size, "the access point did not agree on keys within %d "
 			    "seconds, which is what it does with another passphrase than its own", KEYS_MS / 1000);
 			return NCFG_STATION_NO_KEYS;
 		}
-		if (poll(fds, 3, is_up ? -1 : (int)left) < 0 && errno != EINTR) {
+		if (poll(fds, 3, (int)wait) < 0 && errno != EINTR) {
 			ncfg_error_set(h->err, h->err_size, "waiting for the access point: %s", strerror(errno));
 			return NCFG_STATION_BROKEN;
 		}
@@ -346,6 +428,7 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 			}
 			if (agreed && !is_up) {
 				is_up = 1;
+				watch_at = now_ms() + WATCH_MS;
 				if (up) {
 					up(context, point->bssid);
 				}
@@ -408,6 +491,13 @@ ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_w
     int stop, void (*up)(void *context, const uint8_t bssid[6]), void *context, char *err,
     size_t err_size)
 {
+	return ncfg_station_hold_watching(station, NULL, 0u, crypto, stop, up, context, err, err_size);
+}
+
+ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, const ncfg_station_t *before,
+    size_t before_count, const ncfg_wpa_crypto_t *crypto, int stop, void (*up)(void *context,
+    const uint8_t bssid[6]), void *context, char *err, size_t err_size)
+{
 	holding_t            h;
 	ncfg_wpa_t           wpa;
 	ncfg_station_point_t point;
@@ -417,6 +507,8 @@ ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_w
 	memset(&h, 0, sizeof(h));
 	memset(&point, 0, sizeof(point));
 	h.station = station;
+	h.before = before;
+	h.before_count = before ? before_count : 0u;
 	h.port = -1;
 	h.err = err;
 	h.err_size = err_size;

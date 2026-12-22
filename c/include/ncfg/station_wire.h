@@ -39,6 +39,12 @@ int ncfg_station_point_parse(const void *payload, size_t length, ncfg_station_po
 int ncfg_station_look_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     const uint8_t *ssid, size_t ssid_length, uint32_t seq, char *err, size_t err_size);
 
+/* The same for COUNT networks at once, of SSIDS and LENGTHS, and whoever else is there. A
+ * radio takes only so many names in one look, four on the least, so COUNT is three at most. */
+#define NCFG_STATION_LOOK_NAMES_MAX 3u
+int ncfg_station_look_for_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t *const *ssids, const size_t *lengths, size_t count, uint32_t seq, char *err, size_t err_size);
+
 /*
  * Associate with POINT, asking with ELEMENT. **The association is this socket's**:
  * the kernel ends it when the socket closes, so a station that died leaves no

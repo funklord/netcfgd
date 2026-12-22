@@ -1392,6 +1392,54 @@ contains "  and ncfg wifi status, which the window asks, answers for it with no 
 check "  whose file holds no passphrase" "$(grep -c "$passphrase" "$work/run/station/$sta_dev.conf" || true)" 0
 sleep 1
 check "  and nothing is left to do" "$(innc "$ncfg" plan 2>/dev/null | head -n 1 || true)" "nothing to do"
+# The network before it comes on the air, where the open one was: the station, looking for
+# it every two minutes while it holds the one after, leaves for it.
+inns "$cli" -p "$work/ap2/ctrl" -i "$ap2_dev" terminate > /dev/null 2>&1 || true
+cat > "$work/ap2/gone.conf" <<CONF
+ctrl_interface=$work/ap2/ctrl
+update_config=0
+
+network={
+	ssid="netcfgd-gone"
+	mode=2
+	frequency=2412
+	key_mgmt=WPA-PSK
+	proto=RSN
+	pairwise=CCMP
+	group=CCMP
+	psk="$passphrase"
+}
+CONF
+sleep 1
+inns "$supplicant" -B -Dnl80211 -i "$ap2_dev" -c "$work/ap2/gone.conf" \
+	> "$work/ap2/gone.log" 2>&1 || die "could not start the access point of the network before it"
+gone_hex=$(printf 'netcfgd-gone' | od -An -tx1 | tr -d ' \n')
+until_said "up [0-9a-f:]* $gone_hex" 1500
+contains "the network before it comes on the air, and the station leaves for it by itself" \
+	"$(station_said)" " $gone_hex"
+contains "  as ncfg status says" "$(innc "$ncfg" status 2>&1 || true)" "joined \`netcfgd-gone\`"
+inns "$cli" -p "$work/ap2/ctrl" -i "$ap2_dev" terminate > /dev/null 2>&1 || true
+until_said "up [0-9a-f:]* $(printf 'netcfgd-test' | od -An -tx1 | tr -d ' \n')" 600
+contains "  and with it gone again, the one after it is held again" "$(station_said)" "up "
+# Back with another passphrase than the store's: heard, left for, refused -- and passed
+# for the next, which is held again and not left for it again in this round.
+sed "s/^\tpsk=.*/\tpsk=\"not-the-passphrase\"/" "$work/ap2/gone.conf" > "$work/ap2/wrong.conf"
+inns "$supplicant" -B -Dnl80211 -i "$ap2_dev" -c "$work/ap2/wrong.conf" \
+	> "$work/ap2/wrong.log" 2>&1 || die "could not start the access point with another passphrase"
+waited=0
+until grep -q "netcfgd-gone heard and not joined" "$work/run/station/$sta_dev.log" 2>/dev/null ||
+	[ "$waited" -gt 1700 ]; do
+	waited=$((waited + 1))
+	sleep 0.1
+done
+contains "  one before it that refuses the passphrase is passed for the next" \
+	"$(cat "$work/run/station/$sta_dev.log" 2>/dev/null || true)" "netcfgd-gone heard and not joined"
+until_said "up [0-9a-f:]* $(printf 'netcfgd-test' | od -An -tx1 | tr -d ' \n')" 600
+contains "  which is held again" "$(station_said)" "up "
+inns "$cli" -p "$work/ap2/ctrl" -i "$ap2_dev" terminate > /dev/null 2>&1 || true
+sleep 1
+inns "$supplicant" -B -Dnl80211 -i "$ap2_dev" -c "$work/ap2/open.conf" \
+	> "$work/ap2/open3.log" 2>&1 || die "could not start the open access point again"
 # Another passphrase in the store: the station is started again with it, and says so.
 printf 'not-the-passphrase' > "$work/etc/secrets/test"
 innc "$ncfg" apply > "$work/apply-station2.log" 2>&1 || true
@@ -1399,6 +1447,8 @@ until_said "ended no-keys" 400
 contains "another passphrase is started again with, and the keys are not agreed" "$(station_said)" \
 	"ended no-keys"
 contains "  and ncfg status names the likely cause" "$(innc "$ncfg" status 2>&1 || true)" \
+	"most often another passphrase"
+contains "  and so does ncfg wifi status" "$(innc "$ncfg" wifi status "$sta_dev" 2>&1 || true)" \
 	"most often another passphrase"
 printf '%s' "$passphrase" > "$work/etc/secrets/test"
 innc "$ncfg" apply > "$work/apply-station3.log" 2>&1 || true
@@ -1421,5 +1471,3 @@ else
 	echo "hwsim.sh: $failures failed"
 	exit 1
 fi
-contains "  and so does ncfg wifi status" "$(innc "$ncfg" wifi status "$sta_dev" 2>&1 || true)" \
-	"most often another passphrase"

@@ -7120,8 +7120,18 @@ it writes, and its configuration's path in its argv for the marker.
   **A station holding its network does not look for an open one to go before it**: one is joined
   in its place once it is heard, which is at the station's start and whenever it looks again,
   after its network was lost. Looking all the while would be a scan in every plan.
-  *Not yet:* moving to a network of a lower metric that comes in range while one is held; a roam
-  between access points of one network while it holds, rather than after losing it.
+  **Holding one that is not its first, it looks for those before it every two minutes, and
+  leaves for one that is heard** (dirigent 34, 2026-12-22): a look names three of them with the
+  wildcard, which the least radio takes, and what it heard is read five seconds later. The look
+  is off the network's channel for a moment, so a station on its first network never looks, and
+  the cost falls only where there is something to gain. **One heard and not joined -- another
+  passphrase, an access point that turns it away -- is passed for the next at once**, and not
+  watched for while the next is held, for the rest of the round: watched for, it would be left
+  for every two minutes, to fail again. Until this a first network that refused it kept the
+  station from every one after it. What `ended` says, where none is held, is what a heard one
+  said, a refused passphrase before "not heard".
+  *Not yet:* a roam between access points of one network while it holds, rather than after
+  losing it.
 
 Tests: `station_process_test` (its configuration round trip, a damaged one refused, the program
 started, heard from with no radio, started again into no second, stopped with nothing left);

@@ -469,33 +469,69 @@ static int wait_or_stop(int seconds)
 }
 
 /*
- * The networks in turn, the first heard held: one not heard is passed for the next at
- * once, and only once none of them is heard, or one was held and ended, is there a wait.
+ * The networks in turn, the first that joins held: one not heard, or heard and not
+ * joined, is passed for the next at once, and only once none of them is held, or one was
+ * held and ended, is there a wait.
+ *
+ * **One that was heard and not joined is not watched for while a later one is held**,
+ * for the rest of the round: watched for, it would be left for every two minutes, to fail
+ * again. It is tried again at the next round, after the one held is lost.
  */
 static int hold_until_stopped(const ncfg_station_set_t *set)
 {
 	static const char *const words[] = { "stopped", "not-heard", "unfit", "turned-away", "no-keys", "lost",
-		"broken" };
+		"broken", "better" };
 	int                      pause = 2;
 
 	for (;;) {
 		char               err[NCFG_ERROR_MAX] = "";
+		char               first_err[NCFG_ERROR_MAX] = "";
 		char               line[NCFG_ERROR_MAX + 32u];
+		ncfg_station_t     before[NCFG_STATION_NETWORKS_MAX];
+		size_t             before_count = 0;
 		holding_now_t      now = { NULL, 0 };
 		ncfg_station_end_t end = NCFG_STATION_NOT_HEARD;
+		ncfg_station_end_t first_end = NCFG_STATION_NOT_HEARD;
 		size_t             at;
 		int                wait;
 
 		say_state("joining");
-		for (at = 0; at < set->count && end == NCFG_STATION_NOT_HEARD; at++) {
+		for (at = 0; at < set->count; at++) {
 			now.network = &set->networks[at];
 			err[0] = '\0';
-			end = ncfg_station_hold(now.network, ncfg_wpa_crypto(), stop_pipe[0], up, &now, err, sizeof(err));
+			end = ncfg_station_hold_watching(now.network, before, before_count, ncfg_wpa_crypto(),
+			    stop_pipe[0], up, &now, err, sizeof(err));
+			if (end == NCFG_STATION_NOT_HEARD) {
+				before[before_count++] = set->networks[at];
+				continue;
+			}
+			if (end != NCFG_STATION_UNFIT && end != NCFG_STATION_TURNED_AWAY && end != NCFG_STATION_NO_KEYS) {
+				break;
+			}
+			ncfg_log_emitf("station", NCFG_LOG_WARNING, "%.*s heard and not joined: %s%s",
+			    (int)now.network->ssid_length, (const char *)now.network->ssid, err,
+			    at + 1u < set->count ? "; trying the next" : "");
+			if (first_end == NCFG_STATION_NOT_HEARD) {
+				first_end = end;
+				(void)snprintf(first_err, sizeof(first_err), "%s", err);
+			}
 		}
+		explicit_bzero(before, sizeof(before));
 		if (end == NCFG_STATION_STOPPED) {
 			return 0;
 		}
-		if (end == NCFG_STATION_NOT_HEARD && set->count > 1u) {
+		if (end == NCFG_STATION_BETTER) {
+			/* Not a failure, and no wait: the list again from its first. */
+			ncfg_log_emitf("station", NCFG_LOG_NOTE, "leaving %.*s: %s", (int)now.network->ssid_length,
+			    (const char *)now.network->ssid, err);
+			pause = 2;
+			continue;
+		}
+		/* None held: what one heard said is the more use, a passphrase refused first. */
+		if (at == set->count && first_end != NCFG_STATION_NOT_HEARD) {
+			end = first_end;
+			(void)snprintf(err, sizeof(err), "%s", first_err);
+		} else if (end == NCFG_STATION_NOT_HEARD && set->count > 1u) {
 			(void)snprintf(err, sizeof(err), "none of its %zu networks is heard", set->count);
 		}
 		(void)snprintf(line, sizeof(line), "ended %s: %s", words[end], err);
