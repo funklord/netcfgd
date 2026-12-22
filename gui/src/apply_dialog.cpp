@@ -4,6 +4,7 @@
 #include "apply_dialog.h"
 
 #include "layout.h"
+#include <qtkit/qtkit_wrapping_label.h>
 
 #include "plan_view.h"
 
@@ -56,7 +57,9 @@ ncfg_apply_dialog::ncfg_apply_dialog(ncfg_connection *connection, QWidget *paren
 	 * can configure a router across the room must never leave the operator
 	 * unsure what they are about to reconfigure (gui/project.md sec 4), and
 	 * the apply dialog is the last moment that can be said. */
-	auto *where = new ncfg_wrapping_label(this);
+	/* The host's key wraps inside itself on a phone, and is copied whole (10.990). */
+	auto *where = new qtkit_wrapping_label(this);
+	where->offer_copy();
 
 	where->setText(QStringLiteral("About to change netcfgd at %1").arg(connection->where()));
 	layout->addWidget(where);

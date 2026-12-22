@@ -36,7 +36,7 @@ HEADERS += ../../src/address_editors.h
 # The flow layout the views put their rows in (10.990).
 include(../../../qtkit/qtkit.pri)
 
-# ncfg_labelled, ncfg_wide_enough and ncfg_wrapping_label (10.990).
+# ncfg_labelled and ncfg_wide_enough (10.990).
 SOURCES += ../../src/layout.cpp
 
 # The chooser the dialogs offer names in (choice_edit.h).

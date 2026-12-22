@@ -3,9 +3,7 @@
 #include <QPlainTextEdit>
 #include <QInputMethod>
 #include <QApplication>
-#include <QAction>
 #include <QCheckBox>
-#include <QClipboard>
 #include <QComboBox>
 #include <QDialog>
 #include <QEvent>
@@ -16,11 +14,8 @@
 #include <QLineEdit>
 #include <QMainWindow>
 #include <QMessageBox>
-#include <QPainter>
 #include <QPointer>
 #include <QRadioButton>
-#include <QTextLayout>
-#include <QTextOption>
 #include <QTimer>
 #include <QtMath>
 #ifdef Q_OS_ANDROID
@@ -59,70 +54,6 @@ QWidget *ncfg_labelled(const QString &label, QWidget *field, QWidget *parent)
 	row->addWidget(words);
 	row->addWidget(field);
 	return piece;
-}
-
-ncfg_wrapping_label::ncfg_wrapping_label(QWidget *parent) : QLabel(parent)
-{
-	auto *copy = new QAction(QStringLiteral("Copy"), this);
-
-	connect(copy, &QAction::triggered, this,
-	        [this]() { QGuiApplication::clipboard()->setText(text()); });
-	addAction(copy);
-	setContextMenuPolicy(Qt::ActionsContextMenu);
-	QSizePolicy policy = sizePolicy();
-	policy.setHeightForWidth(true);
-	setSizePolicy(policy);
-}
-
-static QTextOption wrap_anywhere()
-{
-	QTextOption wrap(Qt::AlignLeft | Qt::AlignTop);
-
-	wrap.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-	return wrap;
-}
-
-bool ncfg_wrapping_label::hasHeightForWidth() const
-{
-	return true;
-}
-
-int ncfg_wrapping_label::heightForWidth(int width) const
-{
-	return laid_out(width);
-}
-
-QSize ncfg_wrapping_label::minimumSizeHint() const
-{
-	return QSize(fontMetrics().averageCharWidth() * 8, fontMetrics().height());
-}
-
-QSize ncfg_wrapping_label::sizeHint() const
-{
-	return QSize(fontMetrics().horizontalAdvance(text()), fontMetrics().height());
-}
-
-void ncfg_wrapping_label::paintEvent(QPaintEvent *)
-{
-	QPainter painter(this);
-
-	painter.setPen(palette().color(QPalette::WindowText));
-	painter.drawText(QRectF(contentsRect()), text(), wrap_anywhere());
-}
-
-int ncfg_wrapping_label::laid_out(int width) const
-{
-	QTextLayout layout(text(), font());
-	qreal       height = 0;
-
-	layout.setTextOption(wrap_anywhere());
-	layout.beginLayout();
-	for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
-		line.setLineWidth(qMax(width, 1));
-		height += line.height();
-	}
-	layout.endLayout();
-	return qMax(qCeil(height), fontMetrics().height());
 }
 
 void ncfg_wide_enough(QLineEdit *field)

@@ -42,6 +42,7 @@ extern "C" {
 #include "wifi_view.h"
 
 #include "layout.h"
+#include <qtkit/qtkit_wrapping_label.h>
 
 #include <QSocketNotifier>
 #include <QApplication>
@@ -94,7 +95,10 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 * configure a router across the room must never leave the operator
 	 * unsure whose network they are about to change. Above the tabs, so it
 	 * is true of every one of them. */
-	where = new ncfg_wrapping_label(central);
+	/* The host's key wraps inside itself on a phone, and is copied whole (10.990). */
+	auto *host_line = new qtkit_wrapping_label(central);
+	host_line->offer_copy();
+	where = host_line;
 	layout->addWidget(where);
 
 	tabs = new QTabWidget(central);

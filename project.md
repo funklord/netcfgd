@@ -7746,6 +7746,13 @@ to show it. None completes now; the list is there to choose from. Found by qtkit
 `choice_edit`; `gui/tests/choice_typed` types it key by key, as `setText()` never went
 wrong.
 
+**The wrapping line and the word boxes are qtkit's** since dirigent 12 (2026-12-22):
+`qtkit_wrapping_label`, its Copy asked for, in the window's line and the apply dialog's,
+and `qtkit_word_checks` under the names our tests tick by. `choice_edit` stays ours:
+qtkit's derives `QComboBox`, so on a phone it would open Qt's list where ours, a
+`qtkit_combo_box`, opens the sheet every other box of ours does (qtkit's inbox told, the
+same day).
+
 ## 10.1068 The window on a phone makes no second window, or a screen reader ends it {#phone-in-window}
 
 Status:  settled 2026-12-17

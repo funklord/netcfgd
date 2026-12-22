@@ -56,33 +56,6 @@ QWidget *ncfg_labelled(const QString &label, QWidget *field, QWidget *parent);
 void ncfg_wide_enough(QLineEdit *field);
 
 /*
- * **A line naming a host, which wraps even inside the key** (10.990). It holds
- * the whole key, as it must, and a label wraps only between words: so on a
- * phone the key was the window's minimum width and the window ran off the
- * screen. Spaces, zero-width or soft, would let it wrap and spoil the key for
- * whoever copied it. So this draws its text breaking between words where it
- * can and anywhere where it cannot, and copies it whole, by its Copy action,
- * in place of selecting it with the mouse. The window's line and the apply
- * dialog's (10.992).
- */
-class ncfg_wrapping_label : public QLabel {
-public:
-	explicit ncfg_wrapping_label(QWidget *parent);
-
-	bool  hasHeightForWidth() const override;
-	int   heightForWidth(int width) const override;
-	QSize minimumSizeHint() const override;
-	QSize sizeHint() const override;
-
-protected:
-	void paintEvent(QPaintEvent *event) override;
-
-private:
-	/* The text's height at this width, as `paintEvent` draws it. */
-	int laid_out(int width) const;
-};
-
-/*
  * Every dialog fits the mobile layout (10.728). The dialogs are the desktop's, but
  * a form's labels took half of a phone's width and left the fields behind a scroll
  * bar, in a window narrower than the screen. So what changes is how each is shown,
