@@ -14,7 +14,6 @@ QMAKE_CXXFLAGS_RELEASE += -Os
 
 INCLUDEPATH += $$PWD/../src
 
-SOURCES += copy_out.cpp ../src/item_copy.cpp
-HEADERS += ../src/item_copy.h
+SOURCES += copy_out.cpp
 SOURCES += ../src/in_window.cpp
 include(../../qtkit/qtkit.pri)

@@ -7752,6 +7752,9 @@ and `qtkit_word_checks` under the names our tests tick by. `choice_edit` stays o
 qtkit's derives `QComboBox`, so on a phone it would open Qt's list where ours, a
 `qtkit_combo_box`, opens the sheet every other box of ours does (qtkit's inbox told, the
 same day).
+So is the copy out of every list, at qtkit 6f4959e: `qtkit_copy_from_lists()` in place of
+`item_copy`, which it took from here. It offers no Copy where there is nothing to copy, and
+opens its menu without waiting, so `window_pages` waits for its look before it reads it.
 
 ## 10.1068 The window on a phone makes no second window, or a screen reader ends it {#phone-in-window}
 

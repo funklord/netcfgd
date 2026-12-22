@@ -8,7 +8,7 @@
  * clipboard, a row to a line and cells by tabs, and a key that is not copy is
  * left to the view. Without the filter the two-row case fails.
  */
-#include "../src/item_copy.h"
+#include <qtkit/qtkit_list.h>
 
 #include <QApplication>
 #include <QClipboard>
@@ -41,7 +41,7 @@ int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
 	QApplication app(argc, argv);
-	app.installEventFilter(new ncfg_item_copy(&app));
+	qtkit_copy_from_lists(app);
 
 	QTableWidget table(3, 3);
 	table.setSelectionBehavior(QAbstractItemView::SelectRows);

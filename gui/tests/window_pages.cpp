@@ -14,13 +14,14 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <cstdio>
 
 #include "in_window.h"
-#include "item_copy.h"
+#include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_back_key.h>
 
 static int failures = 0;
@@ -66,7 +67,7 @@ int main(int argc, char **argv)
 		_Exit(1);
 	});
 	qtkit_set_in_window(true);
-	application.installEventFilter(new ncfg_item_copy(&application));
+	qtkit_copy_from_lists(application);
 	application.installEventFilter(new ncfg_in_window_menus(&application));
 	const qtkit_back_key closes(application, ncfg_close_in_window);
 
@@ -173,7 +174,9 @@ int main(int argc, char **argv)
 	/* ---- the menus Qt opens by itself. */
 	for (QWidget *pressed : {static_cast<QWidget *>(field), table->viewport()}) {
 		bool listed = false;
+		bool looked = false;
 		soon([&]() {
+			looked = true;
 			listed = qtkit_open_sheet() && windows() == before;
 			if (qtkit_open_sheet()) {
 				qtkit_open_sheet()->close();
@@ -183,6 +186,12 @@ int main(int argc, char **argv)
 		});
 		QContextMenuEvent held(QContextMenuEvent::Mouse, QPoint(5, 5), pressed->mapToGlobal(QPoint(5, 5)));
 		QApplication::sendEvent(pressed, &held);
+		/* A menu opened without waiting returns at once: wait for the look. */
+		QElapsedTimer waited;
+		waited.start();
+		while (!looked && waited.elapsed() < 2000) {
+			QApplication::processEvents(QEventLoop::AllEvents, 50);
+		}
 		check(listed, pressed == field ? "a field's menu is a sheet" : "a table's menu is a sheet");
 	}
 

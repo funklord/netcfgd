@@ -5,6 +5,6 @@ CONFIG -= app_bundle
 TEMPLATE = app
 TARGET = window_pages
 INCLUDEPATH += $$PWD/../src
-SOURCES = window_pages.cpp ../src/in_window.cpp ../src/item_copy.cpp
-HEADERS = ../src/in_window.h ../src/item_copy.h
+SOURCES = window_pages.cpp ../src/in_window.cpp
+HEADERS = ../src/in_window.h
 include(../../qtkit/qtkit.pri)

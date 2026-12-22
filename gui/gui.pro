@@ -183,7 +183,6 @@ SOURCES += \
 	src/stations_view.cpp \
 	src/fleet_view.cpp \
 	src/layout.cpp \
-	src/item_copy.cpp \
 	src/word_checks.cpp \
 	src/together_dialog.cpp \
 	src/draft_dialog.cpp \
@@ -248,7 +247,6 @@ HEADERS += \
 	src/stations_view.h \
 	src/fleet_view.h \
 	src/layout.h \
-	src/item_copy.h \
 	src/word_checks.h \
 	src/together_dialog.h \
 	src/draft_dialog.h \

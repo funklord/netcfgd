@@ -9,7 +9,6 @@
  */
 #include "compact.h"
 #include "in_window.h"
-#include "item_copy.h"
 #include "main_window.h"
 #include "ncfg_connection.h"
 #include "tray.h"
@@ -35,6 +34,7 @@
 
 #include "layout.h"
 
+#include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_plain.h>
 #include <qtkit/qtkit_single_instance.h>
 #include <qtkit/qtkit_surface_guard.h>
@@ -248,8 +248,9 @@ int main(int argc, char **argv)
 	parser.addOption(gui_option);
 #endif
 	parser.process(application);
-	/* Every table and list copies what is selected (item_copy.h). */
-	application.installEventFilter(new ncfg_item_copy(&application));
+	/* Every table and list copies what is chosen by Ctrl+C or a Copy menu, where
+	 * Qt copies the current cell alone (the holder, 2026-12-13). qtkit's, which took ours. */
+	qtkit_copy_from_lists(application);
 	if (ncfg_layout_resolve(parser.value(layout_option)) == ncfg_layout::mobile) {
 		application.installEventFilter(new ncfg_mobile_fit(&application));
 	}
