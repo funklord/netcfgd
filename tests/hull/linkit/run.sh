@@ -107,6 +107,7 @@ rm -rf "${dir:?}/kmod"
 cp "$malta/guest.sh" "$malta/radio.sh" "$malta/lan.sh" "$malta/bridge.sh" "$malta/restart.sh" \
 	"$malta/slot.sh" "$malta/wider.conf" "$top/payload/"
 cp tests/hull/openwrt/payload.sh "$top/payload/payload.sh"
+cp "$here/switch.sh" "$top/payload/switch.sh"
 cp packaging/procd/netcfgd "$top/repo/packaging/procd/netcfgd"
 : > "$top/payload/kernel-has-netfilter"
 : > "$top/payload/ramdisk-root"

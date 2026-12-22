@@ -7073,6 +7073,39 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1093 A swconfig router's VLANs are loaded at netcfgd's start {#switch-at-start}
+
+Status:  settled 2026-12-22
+Decides: switch-at-start
+
+**On a router whose switch is swconfig's, its ports were in one VLAN after a reboot under
+netcfgd: the WAN port's with the LAN's.** Found reading the driver while planning 10.1092's next
+step. Most OpenWrt routers with a built-in switch keep the WAN port apart only by the switch's
+VLANs (`switch_vlan` sections in /etc/config/network, `0 6t` and `1 2 3 4 6t` or so).
+`/etc/init.d/network` loads them, `init_switch` in its `start_service` and `reload_service`, and
+until something does the driver's own state stands: `esw_rt3050` with VLANs off puts every port
+in vlan 0, so they are isolated from nothing. `netcfgd_select.sh netcfgd` disables `network`, as
+it must to keep netifd away, and with it the one thing that kept the WAN apart at boot.
+
+- **netcfgd's procd script does at start what `network` would have**: OpenWrt's own
+  `setup_switch` from /lib/network/switch.sh, which runs `swconfig dev NAME load network` for
+  each `switch` section. The owner's choices are read from where they already are, and nothing
+  of netcfgd's describes the switch: a second description would be one more thing to disagree.
+  Where netifd has loaded them already it loads the same again; with no switch or no swconfig it
+  does nothing.
+- Rejected: **keeping `network` enabled with netifd told to do nothing** -- netifd is what
+  netcfgd's selection stands down (10.746, 10.874), and a running netifd reads as holding the
+  interfaces. **Describing the switch in netcfgd's file** (a `switch` block over swconfig's
+  netlink) is the larger answer and stays open: it is what a router whose VLANs netcfgd should
+  change wants, and what a DSA switch already has, as a VLAN-filtering bridge's ports.
+- Not done: a change to the switch sections is loaded by netcfgd's start only, not by `ncfg
+  reload`, which reads netcfgd's file and not /etc/config/network.
+- Test: `make hull-linkit`, `tests/hull/linkit/switch.sh`: a router's two VLANs written, the switch
+  reset to the driver's state (VLANs off, vlan 2 empty), netcfgd's script started alone, and the
+  switch read back by `swconfig`: VLANs on, vlan 1 `0 2 3 4 6t`, vlan 2 `1 6t`.
+  With the script's `init_switch` left out, the same run reads VLANs off and both empty, three
+  misses; then malta's guest, the switch put back, passes as before.
+
 ## 10.1092 A router's own board: malta's test on hull's LinkIt Smart 7688 {#linkit-board}
 
 Status:  settled 2026-12-22
@@ -7101,7 +7134,8 @@ runs malta's router test on it, one emulator deep** where malta (10.742) is two,
 - The radio test's `mac80211_hwsim` is OpenWrt's kmod for the board, put where the image's own
   modules are, so the test's `insmod` finds it by name; malta's kernel has it already.
 - **Not yet:** the switch itself as netcfgd's to configure (VLANs on its ports, swconfig on this
-  target), and a machine on port 1 reached through it. hull's board passes frames by the
+  target; 10.1093 loads what OpenWrt's file says at start), and a machine on port 1 reached
+  through it. hull's board passes frames by the
   switch's registers, so both can be tested here.
 - Found on the way: netcfgd's unstripped size under fmake is mold's, not ld's (`build:`, same
   day); the board's console takes Enter only once procd has handed it over, which "Please press

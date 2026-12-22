@@ -11,9 +11,27 @@ USE_PROCD=1
 START=21
 STOP=89
 
+# **The switch's VLANs, as the `network` service loads them** (project.md
+# 10.1093). On a router whose switch is swconfig's, its ports are kept apart
+# by VLANs that `/etc/init.d/network` loads at start from /etc/config/network's
+# `switch` sections; until something does, the driver puts every port in one
+# VLAN, the WAN port with the LAN's. With netcfgd selected that service is
+# disabled, so this does at start what it would have: OpenWrt's own
+# `setup_switch`, from the same file, the owner's choices kept as they are.
+# Harmless where netifd has loaded it already, and nothing where there is no
+# switch or no swconfig.
+init_switch() {
+	setup_switch() { return 0; }
+
+	[ -e /lib/network/switch.sh ] || return 0
+	include /lib/network
+	setup_switch
+}
+
 start_service() {
 	local home store
 
+	init_switch
 	mkdir -p /run/netcfgd
 	# The fuzznet store, named rather than left to the default. procd starts a
 	# service with HOME=/, so the default would be //.local/share/fuzznet --

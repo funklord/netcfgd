@@ -3,8 +3,9 @@
 Serves DIR/srv on the host's loopback, boots DIR/router.conf on a hull core of
 its own (DIR/run, so another rig's machines and names are not in its way),
 fetches the payload onto the board over its switch's port 0 and starts
-malta's guest.sh there from the console. What the guest says between
-GUEST-BEGIN and GUEST-END is the verdict, written to DIR/verdict and printed.
+switch.sh and then malta's guest.sh there from the console. What they say
+between SWITCH-BEGIN and SWITCH-END, and GUEST-BEGIN and GUEST-END, is the
+verdict, written to DIR/verdict and printed.
 
 HOW IT STOPS: every wait has a limit, below; the board is stopped and the web
 server ended in `finally`, whatever happened; `hull run` is under a timeout of
@@ -95,7 +96,7 @@ try:
 	        "ip addr add 10.0.2.15/24 dev br-lan; "
 	        "wget -q -O /tmp/payload.tar http://10.0.2.2:%d/payload.tar && tar -xf /tmp/payload.tar -C / && "
 	        "rm /tmp/payload.tar && echo PAYLOAD-\"\"IN; ip addr del 10.0.2.15/24 dev br-lan; "
-	        "sh /payload/guest.sh > /dev/console 2>&1\r\n") % port
+	        "sh /payload/switch.sh > /dev/console 2>&1; sh /payload/guest.sh > /dev/console 2>&1\r\n") % port
 	mark = len(heard())
 	console.stdin.write(line.encode())
 	console.stdin.flush()
@@ -107,7 +108,11 @@ try:
 		say("VERDICT bad: the guest never finished")
 		sys.exit(1)
 	text = heard()[mark:]
-	verdict = text[text.index("GUEST-BEGIN") + len("GUEST-BEGIN"):text.index("GUEST-END")].strip("\n").split("\n")
+	for begin, end in (("SWITCH-BEGIN", "SWITCH-END"), ("GUEST-BEGIN", "GUEST-END")):
+		if begin not in text or end not in text:
+			verdict.append("VERDICT bad: nothing between %s and %s" % (begin, end))
+			continue
+		verdict += text[text.index(begin) + len(begin):text.index(end)].strip("\n").split("\n")
 finally:
 	if console:
 		console.terminate()
@@ -126,7 +131,8 @@ for l in verdict:
 	say(l)
 oks = sum(1 for l in verdict if l.startswith("VERDICT ok"))
 bad = any(l.startswith("VERDICT bad") for l in verdict)
-if bad or oks != 2:
+# One of switch.sh's, then the two of malta's guest.
+if bad or oks != 3:
 	say("VERDICT bad")
 	sys.exit(1)
 say("VERDICT ok")
