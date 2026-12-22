@@ -7129,7 +7129,11 @@ router's network is one file. Built in steps, each committed apart; dirigent 36.
   nothing), `plan_test` (the sixtieth op in the witness), `make hull-linkit`
   (`tests/hull/linkit/switch.sh`: netcfgd's block set on the switch, read back by `swconfig`,
   OpenWrt's vlan 2 cleared, the table recorded, and a plan after it with nothing to do).
-- **Next:** a machine on port 1 reached on its VLAN and not on the other, through hull's switch.
+- **And by traffic** (the same day): an Alpine vm on the switch's port 1, a hull segment, holds
+  an address in the LAN and one in VLAN 3, untagged. With the switch as a boot leaves it the
+  router reaches its LAN address on `br-lan` -- the WAN port in the LAN, which is 10.1093's
+  hazard shown rather than read off registers -- and after netcfgd's table, port 1 in VLAN 3,
+  it answers over netcfgd's `lan3`, a VLAN 3 device on `eth0`, and not on the LAN.
 
 ## 10.1093 A swconfig router's VLANs are loaded at netcfgd's start {#switch-at-start}
 

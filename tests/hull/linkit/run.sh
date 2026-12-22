@@ -115,6 +115,12 @@ cp packaging/procd/netcfgd "$top/repo/packaging/procd/netcfgd"
 (cd "$top" && tar -cf - payload repo verdict lib) > "$dir/srv/payload.tar"
 echo "linkit: payload $(wc -c < "$dir/srv/payload.tar") bytes, program $(wc -c < "$dir/netcfgd.stripped")"
 
-printf '(machine (source "image:%s") (backend pc) (network nat) (hostname "router") (tuning (pc (machine linkit-smart-7688))))\n' \
-	"$(cd "$dir" && pwd)/wrt.fw" > "$dir/router.conf"
+# And a machine on the switch's port 1, the board's first segment, for
+# switch.sh to reach or not by the switch's VLANs (10.1094).
+rm -rf "${dir:?}/lanbox"
+mkdir -p "$dir/lanbox/payload" "$dir/lanbox/verdict"
+cp "$here/lanbox.sh" "$dir/lanbox/payload/lanbox.sh"
+abs=$(cd "$dir" && pwd)
+printf '(machines\n  (router (source "image:%s") (backend pc) (network nat) (segments "lan7688") (hostname "router") (tuning (pc (machine linkit-smart-7688))))\n  (lanbox (source "alpine:3.20") (backend vm) (memory "128M") (cpus 1) (segments "lan7688") (volumes (volume (host "%s") (guest "/payload") (mode ro)) (volume (host "%s") (guest "/verdict") (mode rw))) (command "sh" "/payload/lanbox.sh")))\n' \
+	"$abs/wrt.fw" "$abs/lanbox/payload" "$abs/lanbox/verdict" > "$dir/router.conf"
 python3 -I "$here/drive.py" "$HULL" "$dir"

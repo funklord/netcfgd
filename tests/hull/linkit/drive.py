@@ -33,10 +33,20 @@ def say(text):
 
 
 def heard():
+	"""The router's console. With two machines hull begins each line with its
+	machine's name, `router | `: the router's are kept without it, the other
+	machine's left out."""
 	try:
-		return open(console_log, "rb").read().replace(b"\r", b"").decode(errors="replace")
+		text = open(console_log, "rb").read().replace(b"\r", b"").decode(errors="replace")
 	except FileNotFoundError:
 		return ""
+	kept = []
+	for line in text.split("\n"):
+		if line.startswith("router | "):
+			kept.append(line[len("router | "):])
+		elif not re.match(r"^[a-z0-9-]+ \| ", line):
+			kept.append(line)
+	return "\n".join(kept)
 
 
 def wait_for(pattern, seconds, since=0):
@@ -116,8 +126,9 @@ try:
 finally:
 	if console:
 		console.terminate()
-	subprocess.run([hull, "stop", "router"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-	               timeout=60)
+	for machine in ("router", "lanbox"):
+		subprocess.run([hull, "stop", machine], env=env, stdout=subprocess.DEVNULL,
+		               stderr=subprocess.DEVNULL, timeout=60)
 	try:
 		board.wait(timeout=60)
 	except subprocess.TimeoutExpired:
