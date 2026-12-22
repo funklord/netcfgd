@@ -153,6 +153,14 @@ CFLAGS  += $(LARGE_TYPES)
 CFLAGS  += -ffunction-sections -fdata-sections
 LDFLAGS += -Wl,--gc-sections
 
+# **The assembler's own labels left out of the symbol table**, as GNU ld does
+# unasked. mold, which fmake links with outside a package build, keeps them:
+# about 16,000 `.L` symbols, 520 KB of an unstripped netcfgd, so that `make
+# size` failed by 389,374 bytes for a build whose code was 3 KB larger
+# (2026-12-22, 0.95 measured both ways). Nothing reads them; ld's output is
+# the same with the flag as without.
+LDFLAGS += -Wl,--discard-locals
+
 # HEADER DEPENDENCIES, AND WHAT THEIR ABSENCE COST
 #
 # **This build had none until 2026-09-29.** No `-MMD`, no `.d` files, nothing
