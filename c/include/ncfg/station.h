@@ -104,6 +104,15 @@ size_t ncfg_station_networks(const ncfg_document_t *desired, const ncfg_wifi_net
 const ncfg_wifi_network_t *ncfg_station_network(const ncfg_document_t *desired);
 
 /* The program: `netcfgd-station CONFIG PID STATE`. Its exit status. */
+/*
+ * Read from what it said: where it is up, the access point and the network it holds, and 1;
+ * 0 for anything else. BSSID takes at least 18 bytes.
+ */
+int ncfg_station_said_up(const char *said, char *bssid, size_t bssid_size, ncfg_ssid_t *ssid);
+
+/* What it said, in the words a person reads, into OUT, which is returned. */
+const char *ncfg_station_words(const char *said, char *out, size_t out_size);
+
 int ncfg_station_main(int argc, char **argv);
 
 #endif /* NCFG_STATION_H */

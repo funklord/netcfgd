@@ -152,6 +152,7 @@ int ncfg_cli_json_wifi_status(const ncfg_proto_wifi_status_t *state, ncfg_buf_t 
 	member_maybe(&writer, "bssid", state->bssid);
 	member_maybe(&writer, "network", state->network);
 	member_maybe(&writer, "blocked", state->blocked);
+	member_maybe(&writer, "own_station", state->own_station);
 	/* Empty on a healthy radio, which is why the protocol skips it rather
 	 * than sending an empty list -- and why this does too. */
 	if (state->not_trying_count > 0) {

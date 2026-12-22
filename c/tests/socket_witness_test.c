@@ -88,7 +88,7 @@ static void detail(const char *what, const char *why)
 /* What the file holds, and what this must therefore produce. Asserted rather
  * than assumed: a builder that wrote 61 lines over a 68-line file would be a
  * silent truncation of the frozen surface. */
-#define WITNESS_COUNT 80u
+#define WITNESS_COUNT 81u
 
 static char  *lines[WITNESS_LINES];
 /* What this build produced, in the order it produced it. The file is written
@@ -1003,6 +1003,29 @@ static int bless(const char *path)
 	return fclose(file) == 0;
 }
 
+/*
+ * 81: a radio held by netcfgd's own station, which has no supplicant to ask: the
+ * station's sentence where its keys were refused. Last, so that no line cited by number
+ * moves.
+ */
+static void the_own_station(void)
+{
+	ncfg_observed_t *observed = observation("{\"links\":[],\"backends\":[{\"kind\":\"station\","
+	    "\"interface\":\"wlan3\",\"running\":true,"
+	    "\"said\":\"ended no-keys: the access point ended it, for reason 15\"}]}");
+	ncfg_buf_t       out;
+	char             err[NCFG_ERROR_MAX] = "";
+
+	if (!observed) {
+		return;
+	}
+	ncfg_buf_init(&out, 0);
+	one("a radio netcfgd's own station holds",
+	    ncfg_wifi_status(&where, NULL, observed, "wlan3", &out, err, sizeof(err)), &out, err);
+	ncfg_buf_free(&out);
+	ncfg_observed_free(observed);
+}
+
 int main(int argc, char **argv)
 {
 	const char *path = witness_path(argc, argv);
@@ -1034,11 +1057,12 @@ int main(int argc, char **argv)
 	the_profiles();
 	the_file_listings();
 	the_bare_events();
+	the_own_station();
 
 	stop_fakes();
 	testdir_remove(testdir_path);
 
-	check(made_count == WITNESS_COUNT, "this build produces all 80 lines of the witness");
+	check(made_count == WITNESS_COUNT, "this build produces all 81 lines of the witness");
 	if (made_count != WITNESS_COUNT) {
 		printf("  %zu produced, %zu in the file\n", made_count, line_count);
 	}

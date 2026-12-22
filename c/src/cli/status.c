@@ -22,6 +22,7 @@
 
 #include "ncfg/log.h"
 #include "ncfg/nft.h"
+#include "ncfg/station.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -940,39 +941,6 @@ void ncfg_cli_print_node(const char *run_dir)
 	ncfg_out_writef("  its store: %s\n", store);
 }
 
-/* Words a person reads for the station's own, as `station.h` writes them. */
-static const char *station_words(const char *said, char *out, size_t out_size)
-{
-	if (strncmp(said, "up ", 3) == 0) {
-		const char *hex = strchr(said + 3, ' ');
-		char        name[33] = "";
-		size_t      at = 0;
-
-		/* The network's name where it is text, as it is almost always. */
-		while (hex && hex[1 + 2u * at] && hex[2 + 2u * at] && at < 32u) {
-			unsigned value = 0;
-
-			if (sscanf(hex + 1 + 2u * at, "%2x", &value) != 1 || value < 0x20u || value > 0x7eu) {
-				name[0] = '\0';
-				break;
-			}
-			name[at++] = (char)value;
-			name[at] = '\0';
-		}
-		(void)snprintf(out, out_size, "joined%s%s%s, by the access point %.17s", name[0] ? " `" : "", name,
-		    name[0] ? "`" : "", said + 3);
-	} else if (strcmp(said, "joining") == 0) {
-		(void)snprintf(out, out_size, "looking and joining");
-	} else if (strncmp(said, "ended no-keys: ", 15) == 0) {
-		(void)snprintf(out, out_size, "the keys were not agreed, most often another passphrase: %s", said + 15);
-	} else if (strncmp(said, "ended ", 6) == 0) {
-		(void)snprintf(out, out_size, "not joined: %s", said + 6);
-	} else {
-		(void)snprintf(out, out_size, "%s", said);
-	}
-	return out;
-}
-
 void ncfg_cli_print_own_stations(const ncfg_observed_t *observed)
 {
 	size_t at;
@@ -986,7 +954,7 @@ void ncfg_cli_print_own_stations(const ncfg_observed_t *observed)
 		}
 		ncfg_out_line("");
 		ncfg_out_writef("netcfgd's own station on %s: %s\n", backend->interface,
-		    backend->said ? station_words(backend->said, words, sizeof(words)) : "running, and has said nothing yet");
+		    backend->said ? ncfg_station_words(backend->said, words, sizeof(words)) : "running, and has said nothing yet");
 	}
 }
 

@@ -347,6 +347,7 @@ TQString ncfg_tde_connection::state_line( reach &out )
 	const TQString network = TQString::fromLocal8Bit(status.network ? status.network : "");
 	m_network = network;
 	const TQString blocked = TQString::fromUtf8(status.blocked ? status.blocked : "");
+	const TQString own = TQString::fromUtf8(status.own_station ? status.own_station : "");
 	/* The networks the supplicant gave up on -- credentials or settings,
 	 * never distance (0192). The ones merely turned off are a choice. */
 	TQStringList given_up;
@@ -388,6 +389,12 @@ TQString ncfg_tde_connection::state_line( reach &out )
 	 * daemon says which, and what clears it. */
 	if (!blocked.isEmpty())
 		line += TQString::fromLatin1(" -- ") + blocked;
+	/* netcfgd's own station, where it holds the radio: its sentence is the
+	 * reason a bare DISCONNECTED does not give. */
+	if (!own.isEmpty())
+		line += state == TQString::fromLatin1("COMPLETED")
+		            ? i18n(" -- by netcfgd's own station")
+		            : i18n(" -- netcfgd's own station: %1").arg(own);
 	if (!given_up.isEmpty())
 		line += i18n(" -- gave up on %1 after repeated failures, usually a wrong passphrase")
 		            .arg(given_up.join(TQString::fromLatin1(", ")));

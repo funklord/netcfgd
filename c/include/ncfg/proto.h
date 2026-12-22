@@ -689,6 +689,9 @@ typedef struct {
 	 * there no network" looks identical whether the kill switch is on or the
 	 * network simply is not there (0199). */
 	ncfg_proto_str_t             blocked;
+	/* Where netcfgd's own station holds the radio, its own sentence: what no state name
+	 * says, a passphrase refused or none of its networks heard. Absent otherwise. */
+	ncfg_proto_str_t             own_station;
 	const ncfg_proto_disabled_t *not_trying;
 	size_t                       not_trying_count;
 } ncfg_proto_wifi_status_t;

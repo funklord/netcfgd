@@ -1293,6 +1293,9 @@ struct ncfg_wifi_status_row {
 	/* Empty unless rfkill has the radio off, and then the daemon's sentence
 	 * saying where and what clears it. */
 	QString blocked;
+	/* Empty unless netcfgd's own station holds the radio, and then its
+	 * sentence: a passphrase refused, none of its networks heard. */
+	QString own_station;
 	/* The networks the supplicant has given up on after repeated failures
 	 * (`[TEMP-DISABLED]`), by name. Not the ones merely turned off: those
 	 * are a choice somebody made, and this line is for what went wrong. */

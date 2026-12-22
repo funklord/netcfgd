@@ -211,6 +211,24 @@ int main(int argc, char **argv)
 	status.given_up = QStringList() << QStringLiteral("Office");
 	check(status.summary().contains(QStringLiteral("gave up on Office")),
 	    "and one that has names the network");
+	/* netcfgd's own station, which has no supplicant to give up: its own
+	 * sentence is the reason, and joined it is only who holds the radio. */
+	{
+		ncfg_wifi_status_row own;
+		own.interface = QStringLiteral("wlan0");
+		own.state = QStringLiteral("DISCONNECTED");
+		check(!own.summary().contains(QStringLiteral("own station")),
+		    "a radio the supplicant holds says nothing of netcfgd's own station");
+		own.own_station = QStringLiteral("the keys were not agreed, most often another passphrase");
+		check(own.summary().contains(QStringLiteral("netcfgd's own station: the keys were not agreed")),
+		    "one netcfgd's station holds and could not join says why");
+		own.state = QStringLiteral("COMPLETED");
+		own.display = QStringLiteral("HomeFiber");
+		own.network = QStringLiteral("home");
+		own.own_station = QStringLiteral("joined `HomeFiber`, by the access point 02:00:00:00:01:00");
+		check(own.summary() == QStringLiteral("wlan0: connected to HomeFiber (home) -- by netcfgd's own station"),
+		    "and one it holds says only who holds it");
+	}
 
 	/* A captive portal (10.1029): said when it appears, and when signing in
 	 * clears it -- news the rung does not carry, being routed throughout. */

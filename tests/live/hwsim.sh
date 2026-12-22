@@ -1387,6 +1387,8 @@ contains "  a process of its own" "$(cat /proc/"${station_pid:-0}"/cmdline 2>/de
 	"netcfgd-station"
 contains "  the first heard of its networks, the one before it not being on the air, as ncfg status says" \
 	"$(innc "$ncfg" status 2>&1 || true)" "netcfgd's own station on $sta_dev: joined \`netcfgd-test\`, by the access point"
+contains "  and ncfg wifi status, which the window asks, answers for it with no supplicant" \
+	"$(innc "$ncfg" wifi status "$sta_dev" 2>&1 || true)" "netcfgd's own station: joined \`netcfgd-test\`"
 check "  whose file holds no passphrase" "$(grep -c "$passphrase" "$work/run/station/$sta_dev.conf" || true)" 0
 sleep 1
 check "  and nothing is left to do" "$(innc "$ncfg" plan 2>/dev/null | head -n 1 || true)" "nothing to do"
@@ -1419,3 +1421,5 @@ else
 	echo "hwsim.sh: $failures failed"
 	exit 1
 fi
+contains "  and so does ncfg wifi status" "$(innc "$ncfg" wifi status "$sta_dev" 2>&1 || true)" \
+	"most often another passphrase"

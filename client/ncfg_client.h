@@ -764,6 +764,12 @@ typedef struct {
 	 */
 	char *blocked;
 	/*
+	 * "" unless netcfgd's own station holds the radio, and then its sentence for
+	 * what it is doing -- a passphrase refused, none of its networks heard --
+	 * which no state name says.
+	 */
+	char *own_station;
+	/*
 	 * The networks the supplicant has and is not trying -- what `state`
 	 * cannot say, since an interface with nothing reads `SCANNING` whether it
 	 * is looking hopefully or has given up on everything (0192). `flags` is

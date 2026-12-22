@@ -78,3 +78,4 @@
 {"event":"drift","interface":"eth0","summary":"an address we installed is gone","action":"reconciled"}
 {"event":"confirm_armed","seconds":90}
 {"event":"confirm_resolved","confirmed":true}
+{"response":"wifi_status","interface":"wlan3","state":"DISCONNECTED","own_station":"the keys were not agreed, most often another passphrase: the access point ended it, for reason 15"}

@@ -37,6 +37,7 @@
 #include "ncfg/process.h"
 #include "ncfg/radio.h"
 #include "ncfg/secrets.h"
+#include "ncfg/station.h"
 #include "ncfg/supplicant.h"
 #include "ncfg/wifi_profile.h"
 
@@ -981,6 +982,79 @@ static void write_not_trying(ncfg_json_writer_t *writer, ncfg_supplicant_client_
 	ncfg_supplicant_entries_free(entries, count);
 }
 
+/*
+ * **Where netcfgd's own station holds the radio there is no supplicant to ask**, and the
+ * question was answered "is wpa_supplicant running?", true and beside the point. So the
+ * station's own state is the answer: the network and access point where it is up, the
+ * supplicant's word for it, so that every client reads it as it reads any other, and its
+ * own sentence in `own_station` for what no state name can say -- a passphrase refused,
+ * none of its networks heard.
+ */
+static const ncfg_observed_backend_t *own_station_on(const ncfg_observed_t *observed, const char *interface)
+{
+	size_t at;
+
+	for (at = 0; observed && interface && at < observed->backend_count; at++) {
+		const ncfg_observed_backend_t *backend = &observed->backends[at];
+
+		if (backend->kind == NCFG_BACKEND_STATION && backend->running && backend->interface &&
+		    strcmp(backend->interface, interface) == 0) {
+			return backend;
+		}
+	}
+	return NULL;
+}
+
+static int own_station_status(const ncfg_wifi_where_t *where, const ncfg_observed_backend_t *station,
+    const ncfg_document_t *document, const ncfg_observed_t *observed, const char *interface, ncfg_buf_t *out,
+    char *err, size_t err_size)
+{
+	ncfg_json_writer_t            writer;
+	const ncfg_observed_rfkill_t *switched_off = ncfg_wifi_blocked_switch(observed, interface);
+	ncfg_ssid_t                   ssid;
+	char                          bssid[18];
+	char                          words[400];
+	char                          fresh[256];
+	/* **Its state file as it is now, and the pass's copy only where there is none**: the
+	 * pass's is as old as the pass, and a station that has just joined read "joining"
+	 * there while `ncfg status`, which observes anew, said joined. */
+	const char *said = where && where->run_dir &&
+	        ncfg_station_state(where->run_dir, interface, fresh, sizeof(fresh)) ? fresh
+	    : station->said                                                       ? station->said
+	                                                                          : "";
+	const int   up = ncfg_station_said_up(said, bssid, sizeof(bssid), &ssid);
+	const char *state = up ? "COMPLETED" : strcmp(said, "joining") == 0 ? "SCANNING" : "DISCONNECTED";
+
+	ncfg_log_emitf("wifi", NCFG_LOG_DEBUG, "status of %s answered by netcfgd's own station, which said \"%s\"",
+	    interface, said);
+	ncfg_json_write_init(&writer, out);
+	ncfg_json_write_object_begin(&writer);
+	ncfg_json_write_member_string(&writer, "response", "wifi_status");
+	ncfg_json_write_member_string(&writer, "interface", interface);
+	ncfg_json_write_member_string(&writer, "state", state);
+	if (up) {
+		const ncfg_wifi_network_t *network = document ? ncfg_wifi_network_for(document->networks,
+		    document->network_count, &ssid, bssid, NCFG_SECURITY_PSK) : NULL;
+
+		write_ssid_pair(&writer, &ssid);
+		ncfg_json_write_member_string(&writer, "bssid", bssid);
+		if (network && network->id) {
+			ncfg_json_write_member_string(&writer, "network", network->id);
+		}
+	}
+	if (switched_off) {
+		char remedy[NCFG_ERROR_MAX];
+
+		if (ncfg_rfkill_remedy(switched_off, remedy, sizeof(remedy))) {
+			ncfg_json_write_member_string(&writer, "blocked", remedy);
+		}
+	}
+	ncfg_json_write_member_string(&writer, "own_station",
+	    said[0] ? ncfg_station_words(said, words, sizeof(words)) : "running, and has said nothing yet");
+	ncfg_json_write_object_end(&writer);
+	return finish(&writer, out, "wifi_status", err, err_size);
+}
+
 int ncfg_wifi_status(const ncfg_wifi_where_t *where, const ncfg_document_t *document,
     const ncfg_observed_t *observed, const char *interface, ncfg_buf_t *out, char *err,
     size_t err_size)
@@ -1000,6 +1074,10 @@ int ncfg_wifi_status(const ncfg_wifi_where_t *where, const ncfg_document_t *docu
 	if (!out) {
 		ncfg_error_set(err, err_size, "nowhere to put the status");
 		return 0;
+	}
+	if (own_station_on(observed, interface)) {
+		return own_station_status(where, own_station_on(observed, interface), document, observed, interface,
+		    out, err, err_size);
 	}
 	if (!where_is_usable(where, err, err_size)) {
 		return 0;

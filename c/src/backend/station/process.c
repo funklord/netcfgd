@@ -344,6 +344,67 @@ int ncfg_station_state(const char *run, const char *iface, char *out, size_t out
 	return out[0] != '\0';
 }
 
+/* Where it is up: `up BSSID SSIDHEX`, the line the program writes when it holds a network. */
+int ncfg_station_said_up(const char *said, char *bssid, size_t bssid_size, ncfg_ssid_t *ssid)
+{
+	const char *hex;
+	size_t      length = 0;
+
+	if (!said || !bssid || bssid_size < 18u || !ssid || strncmp(said, "up ", 3) != 0 || strlen(said) < 20u ||
+	    said[20] != ' ') {
+		return 0;
+	}
+	memcpy(bssid, said + 3, 17u);
+	bssid[17] = '\0';
+	memset(ssid, 0, sizeof(*ssid));
+	for (hex = said + 21; hex[0] && hex[1] && length < sizeof(ssid->bytes); hex += 2) {
+		unsigned value;
+
+		if (sscanf(hex, "%2x", &value) != 1) {
+			return 0;
+		}
+		ssid->bytes[length++] = (unsigned char)value;
+	}
+	if (hex[0] || length == 0) {
+		return 0;
+	}
+	ssid->length = length;
+	ssid->has = 1;
+	return 1;
+}
+
+const char *ncfg_station_words(const char *said, char *out, size_t out_size)
+{
+	if (strncmp(said, "up ", 3) == 0) {
+		const char *hex = strchr(said + 3, ' ');
+		char        name[33] = "";
+		size_t      at = 0;
+
+		/* The network's name where it is text, as it is almost always. */
+		while (hex && hex[1 + 2u * at] && hex[2 + 2u * at] && at < 32u) {
+			unsigned value = 0;
+
+			if (sscanf(hex + 1 + 2u * at, "%2x", &value) != 1 || value < 0x20u || value > 0x7eu) {
+				name[0] = '\0';
+				break;
+			}
+			name[at++] = (char)value;
+			name[at] = '\0';
+		}
+		(void)snprintf(out, out_size, "joined%s%s%s, by the access point %.17s", name[0] ? " `" : "", name,
+		    name[0] ? "`" : "", said + 3);
+	} else if (strcmp(said, "joining") == 0) {
+		(void)snprintf(out, out_size, "looking and joining");
+	} else if (strncmp(said, "ended no-keys: ", 15) == 0) {
+		(void)snprintf(out, out_size, "the keys were not agreed, most often another passphrase: %s", said + 15);
+	} else if (strncmp(said, "ended ", 6) == 0) {
+		(void)snprintf(out, out_size, "not joined: %s", said + 6);
+	} else {
+		(void)snprintf(out, out_size, "%s", said);
+	}
+	return out;
+}
+
 /* ---- the program ---------------------------------------------------------- */
 
 static int stop_pipe[2] = { -1, -1 };

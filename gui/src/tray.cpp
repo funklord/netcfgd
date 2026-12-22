@@ -277,6 +277,7 @@ void ncfg_tray::refresh()
 	 * ticked, which is the honest picture of "could not ask". */
 	QString current;
 	QString blocked;
+	QString own_station;
 	QStringList given_up;
 	if (!radio.isEmpty()) {
 		ncfg_wifi_status_row status;
@@ -284,6 +285,10 @@ void ncfg_tray::refresh()
 			current = status.network;
 			blocked = status.blocked;
 			given_up = status.given_up;
+			/* Only where it has not joined: then its sentence is the reason. */
+			if (status.state != QLatin1String("COMPLETED")) {
+				own_station = status.own_station;
+			}
 		}
 	}
 	rebuild_join(current);
@@ -338,6 +343,11 @@ void ncfg_tray::refresh()
 		line += QStringLiteral(" -- gave up on %1 after repeated failures, usually a wrong "
 		                       "passphrase")
 		            .arg(given_up.join(QStringLiteral(", ")));
+	}
+	/* And where netcfgd's own station holds the radio, which no supplicant
+	 * gives up on: its own sentence, the wifi tab's. */
+	if (!own_station.isEmpty()) {
+		line += QStringLiteral(" -- netcfgd's own station: %1").arg(own_station);
 	}
 	const QStringList on = rebuild_vpns(links);
 	if (!on.isEmpty()) {

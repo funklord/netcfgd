@@ -2007,6 +2007,7 @@ void ncfg_wifi_status_free(ncfg_wifi_status_t *status)
 	free(status->bssid);
 	free(status->network);
 	free(status->blocked);
+	free(status->own_station);
 	for (size_t i = 0; i < status->not_trying_count; i++) {
 		free(status->not_trying[i].ssid);
 		free(status->not_trying[i].name);
@@ -7101,8 +7102,9 @@ static int convert_wifi_status(const ncfg_json_doc_t *doc, ncfg_wifi_status_t *o
 	out->bssid = member_text(doc, root, "bssid");
 	out->network = member_text(doc, root, "network");
 	out->blocked = member_text(doc, root, "blocked");
+	out->own_station = member_text(doc, root, "own_station");
 	if (!out->interface || !out->state || !out->ssid || !out->name || !out->bssid
-	    || !out->network || !out->blocked) {
+	    || !out->network || !out->blocked || !out->own_station) {
 		set_error(err, err_size, "out of memory");
 		ncfg_wifi_status_free(out);
 		return 0;

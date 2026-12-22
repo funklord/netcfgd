@@ -716,7 +716,7 @@
       "running": true,
       "secret_matches": true,
       "networks_match": true,
-      "said": "up 02:00:00:00:01:00"
+      "said": "up 02:00:00:00:01:00 486f6d65"
     },
     {
       "kind": "open_vpn",

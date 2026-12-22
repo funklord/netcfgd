@@ -213,6 +213,14 @@ QString ncfg_wifi_status_row::summary() const
 	if (!blocked.isEmpty()) {
 		line += QStringLiteral(" -- %1").arg(blocked);
 	}
+	/* Who holds the radio, where it is netcfgd itself: joined, that is all
+	 * there is to say; otherwise its own sentence is the reason, which a bare
+	 * `DISCONNECTED` is not. */
+	if (!own_station.isEmpty()) {
+		line += state == QLatin1String("COMPLETED")
+		            ? QStringLiteral(" -- by netcfgd's own station")
+		            : QStringLiteral(" -- netcfgd's own station: %1").arg(own_station);
+	}
 	/* What `SCANNING` cannot say: the supplicant stopped trying, which is
 	 * credentials or settings and not distance -- a network out of range is
 	 * absent from a scan, never disabled (0192). */
@@ -3000,6 +3008,7 @@ bool ncfg_connection::wifi_status(const QString &interface, ncfg_wifi_status_row
 	out->bssid = from_c(status.bssid);
 	out->network = from_c(status.network);
 	out->blocked = from_c(status.blocked);
+	out->own_station = from_c(status.own_station);
 	for (size_t i = 0; i < status.not_trying_count; i++) {
 		const ncfg_not_trying_t &one = status.not_trying[i];
 		if (!strstr(one.flags, "TEMP-DISABLED")) {

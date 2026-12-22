@@ -263,7 +263,8 @@ static int decode_wifi_status(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 	     * put there, which after 0015 should not happen -- so a client
 	     * showing it is showing a discrepancy, not a gap. */
 	    !ncfg_proto_get_str(dec, object, "network", 0, what, &status->network) ||
-	    !ncfg_proto_get_str(dec, object, "blocked", 0, what, &status->blocked)) {
+	    !ncfg_proto_get_str(dec, object, "blocked", 0, what, &status->blocked) ||
+	    !ncfg_proto_get_str(dec, object, "own_station", 0, what, &status->own_station)) {
 		return 0;
 	}
 	/* Empty on a healthy radio, which is why it is skipped when empty rather

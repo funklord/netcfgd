@@ -7097,7 +7097,18 @@ it writes, and its configuration's path in its argv for the marker.
 - **And says it where a person looks**: the observation carries that line (`said`), `ncfg
   status` puts it in words -- "joined, by the access point ...", or "the keys were not agreed, most
   often another passphrase" -- and the plan warns of a try that ended, which is the window's
-  banner on the wifi tab.
+  banner on the wifi tab. The line is `up BSSID SSIDHEX` when up, so the network is named.
+- **`wifi_status` answers from it**: where a running station holds the radio there is no
+  supplicant, and the window's status line, the tray's and `ncfg wifi status` read "cannot reach
+  the supplicant" for a radio on its network (dirigent 33, 2026-12-22). The daemon answers from
+  the observation instead: `COMPLETED` with the SSID, access point and `network` block where it
+  is up, `SCANNING` joining, `DISCONNECTED` otherwise -- the supplicant's words, so that every
+  client reads it as any other radio -- and a new optional member, `own_station`, with the
+  station's sentence. The window adds "by netcfgd's own station" to a joined radio, and the
+  sentence itself to one that is not; so do the TDE adapter and the CLI. A station not running
+  answers nothing, and the supplicant is asked as before. **What it said is read from its state
+  file when asked**, not from the pass's copy: hwsim caught `ncfg wifi status` saying "looking and
+  joining" of a station `ncfg status`, which observes anew, called joined.
 - **Which networks is one rule**, `ncfg_station_networks`, asked by the plan, the teardown, the
   observation and the start: the WPA2 networks that join of themselves, lowest metric first, those
   with none after as written, eight at most. **The station tries them in turn and holds the first

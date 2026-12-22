@@ -1045,6 +1045,96 @@ static void joining_a_network_the_configuration_describes(void)
 	ncfg_document_free(empty);
 }
 
+/*
+ * **Where netcfgd's own station holds the radio there is no supplicant**, and the
+ * status was "cannot reach the supplicant" for a radio on a network. Asked of
+ * `wlan9`, where nothing listens, so that an answer can only be the station's.
+ */
+static void the_status_where_its_own_station_holds_the_radio(void)
+{
+	ncfg_document_t     *document = compiled("own.conf",
+	    "network \"home\" {\n\tssid = \"" HOMEFIBER_HEX "\"\n\twifi { psk = \"@secret:home\" }\n}\n");
+	ncfg_observed_t     *up = observation("{\"links\":[],\"backends\":[{\"kind\":\"station\","
+	    "\"interface\":\"wlan9\",\"running\":true,\"said\":\"up 02:00:00:00:01:00 " HOMEFIBER_HEX "\"}]}");
+	ncfg_observed_t     *refused = observation("{\"links\":[],\"backends\":[{\"kind\":\"station\","
+	    "\"interface\":\"wlan9\",\"running\":true,\"said\":\"ended no-keys: the four-way handshake\"}]}");
+	ncfg_observed_t     *stopped = observation("{\"links\":[],\"backends\":[{\"kind\":\"station\","
+	    "\"interface\":\"wlan9\",\"running\":false,\"said\":\"stopped\"}]}");
+	ncfg_buf_t           out;
+	ncfg_proto_message_t message;
+	char                 err[NCFG_ERROR_MAX];
+
+	printf("\n-- what a radio is doing where netcfgd's own station holds it\n");
+	ncfg_buf_init(&out, 0);
+	check(ncfg_wifi_status(&where, document, up, "wlan9", &out, err, sizeof(err)),
+	    "the status comes back with no supplicant on the radio");
+	if (decoded(&out, &message)) {
+		const ncfg_proto_wifi_status_t *state = &message.u.response.u.wifi_status;
+
+		check(says(state->state, "COMPLETED") && says(state->name, "HomeFiber") &&
+		    says(state->ssid, HOMEFIBER_HEX) && says(state->bssid, "02:00:00:00:01:00"),
+		    "  joined, in the supplicant's word, with the network and the access point");
+		check(says(state->network, "home"), "  resolved back to its `network` block");
+		check(ncfg_proto_str_present(state->own_station) &&
+		    memmem(state->own_station.bytes, state->own_station.length, "joined `HomeFiber`", 18u) != NULL,
+		    "  and saying it is netcfgd's own station that holds it");
+		ncfg_proto_message_free(&message);
+	}
+	ncfg_buf_free(&out);
+
+	ncfg_buf_init(&out, 0);
+	check(ncfg_wifi_status(&where, document, refused, "wlan9", &out, err, sizeof(err)),
+	    "a station whose keys were refused answers too");
+	if (decoded(&out, &message)) {
+		const ncfg_proto_wifi_status_t *state = &message.u.response.u.wifi_status;
+
+		check(says(state->state, "DISCONNECTED") && !ncfg_proto_str_present(state->ssid),
+		    "  not joined, and on no network");
+		check(ncfg_proto_str_present(state->own_station) &&
+		    memmem(state->own_station.bytes, state->own_station.length, "another passphrase", 18u) != NULL,
+		    "  with the likely cause, which no state name says");
+		ncfg_proto_message_free(&message);
+	}
+	ncfg_buf_free(&out);
+
+	/* The pass's copy is as old as the pass: the state file, where there is one, is now. */
+	{
+		char  path[sizeof(run_dir) + 32u];
+		FILE *file;
+
+		(void)snprintf(path, sizeof(path), "%s/station", run_dir);
+		(void)mkdir(path, 0700);
+		(void)snprintf(path, sizeof(path), "%s/station/wlan9.state", run_dir);
+		file = fopen(path, "w");
+		if (file) {
+			(void)fputs("up 02:00:00:00:01:00 " HOMEFIBER_HEX "\n", file);
+			(void)fclose(file);
+		}
+		ncfg_buf_init(&out, 0);
+		check(ncfg_wifi_status(&where, document, refused, "wlan9", &out, err, sizeof(err)),
+		    "a station that has joined since the pass answers");
+		if (decoded(&out, &message)) {
+			check(says(message.u.response.u.wifi_status.state, "COMPLETED"),
+			    "  joined, as its state file says now, and not as the pass last read it");
+			ncfg_proto_message_free(&message);
+		}
+		ncfg_buf_free(&out);
+		(void)unlink(path);
+		(void)snprintf(path, sizeof(path), "%s/station", run_dir);
+		(void)rmdir(path);
+	}
+
+	ncfg_buf_init(&out, 0);
+	check(!ncfg_wifi_status(&where, document, stopped, "wlan9", &out, err, sizeof(err)) &&
+	    strstr(kept(err), "cannot reach the supplicant") != NULL,
+	    "a station that is not running answers nothing for the radio, and the supplicant is asked");
+	ncfg_buf_free(&out);
+	ncfg_document_free(document);
+	ncfg_observed_free(up);
+	ncfg_observed_free(refused);
+	ncfg_observed_free(stopped);
+}
+
 static void the_status_and_what_it_has_given_up_on(void)
 {
 	ncfg_document_t     *document = compiled("status.conf",
@@ -1728,6 +1818,7 @@ int main(int argc, char **argv)
 	the_scan_and_why_it_may_be_stale();
 	joining_a_network_the_configuration_describes();
 	the_status_and_what_it_has_given_up_on();
+	the_status_where_its_own_station_holds_the_radio();
 	leaving_without_forgetting();
 	who_is_associated_with_an_access_point();
 	adding_a_network_is_bounded_by_its_shape();

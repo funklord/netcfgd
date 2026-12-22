@@ -115,6 +115,9 @@ void ncfg_cli_print_wifi_status(const ncfg_proto_wifi_status_t *state)
 	if (ncfg_proto_str_present(state->blocked)) {
 		ncfg_out_writef("    %s\n", ncfg_cli_text(state->blocked, value, sizeof(value)));
 	}
+	if (ncfg_proto_str_present(state->own_station)) {
+		ncfg_out_writef("    netcfgd's own station: %s\n", ncfg_cli_text(state->own_station, value, sizeof(value)));
+	}
 	/*
 	 * Keyed on the ssid, which is the field that says "associated at all", and
 	 * rendered by the shared namer. Taking the name and falling back to the
