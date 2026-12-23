@@ -56,7 +56,20 @@ typedef struct {
 	    const uint8_t *ssid, size_t ssid_length, uint8_t out[NCFG_WPA_PMK_LEN]);
 	int (*random)(void *context, uint8_t *out, size_t length);
 	void *context;
+	/* WPA3-Personal's (AKM 00-0F-AC:8, 10.1099), after the context so that a table
+	 * of WPA2's alone leaves them NULL: HMAC-SHA256, 32 bytes, and AES-128-CMAC,
+	 * 16. An exchange begun for AKM 8 with either NULL is refused. */
+	int (*hmac_sha256)(void *context, const uint8_t *key, size_t key_length, const uint8_t *data,
+	    size_t length, uint8_t out[32]);
+	int (*aes_cmac)(void *context, const uint8_t key[16], const uint8_t *data, size_t length,
+	    uint8_t out[16]);
 } ncfg_wpa_crypto_t;
+
+/* The two ways in this side knows (9.4.2.24.3): a passphrase, and SAE. */
+#define NCFG_WPA_AKM_PSK 2u
+#define NCFG_WPA_AKM_SAE 8u
+/* A management group key, BIP-CMAC-128's: 16 bytes, numbered 4 or 5. */
+#define NCFG_WPA_IGTK_LEN 16u
 
 /* Mbed TLS's, which this build links (10.1090): the table a station is handed. */
 const ncfg_wpa_crypto_t *ncfg_wpa_crypto(void);
@@ -103,6 +116,15 @@ int ncfg_wpa_offered(const uint8_t *element, size_t length, char *why, size_t wh
  * length; `out` holds NCFG_WPA_ELEMENT_MAX. */
 size_t ncfg_wpa_element(uint8_t *out);
 
+/* The same for SAE (10.1099): AKM 8, protected management frames capable and
+ * required, and BIP-CMAC-128 for them. */
+size_t ncfg_wpa_element_sae(uint8_t *out);
+
+/* Whether a beacon's RSN element offers SAE this side can join: CCMP both ways,
+ * AKM 8 among those offered, and protected management frames at least capable.
+ * 1, or 0 with WHY. */
+int ncfg_wpa_offered_sae(const uint8_t *element, size_t length, char *why, size_t why_size);
+
 typedef struct {
 	uint8_t kck[16];
 	uint8_t kek[16];
@@ -130,6 +152,9 @@ typedef struct {
 	int                      has_keys;
 	uint8_t                  group[4][NCFG_WPA_TK_LEN];
 	int                      has_group[4];
+	unsigned                 akm;      /* NCFG_WPA_AKM_PSK or NCFG_WPA_AKM_SAE */
+	uint8_t                  management[2][NCFG_WPA_IGTK_LEN]; /* by number, 4 and 5 */
+	int                      has_management[2];
 } ncfg_wpa_t;
 
 /* What a frame came to. */
@@ -149,6 +174,10 @@ typedef struct {
 	uint8_t            gtk[NCFG_WPA_TK_LEN];
 	uint8_t            gtk_index;                 /* 1 to 3 */
 	uint8_t            gtk_rsc[6];                /* where its packet numbers have got to */
+	int                management;                /* a management group key, in `igtk` (AKM 8) */
+	uint8_t            igtk[NCFG_WPA_IGTK_LEN];
+	uint8_t            igtk_index;                /* 4 or 5 */
+	uint8_t            igtk_pn[6];                /* its packet number, as the access point gave it */
 	const char        *said;                      /* for the log: never a key, never NULL */
 } ncfg_wpa_outcome_t;
 
@@ -166,6 +195,16 @@ int ncfg_wpa_pmk(const ncfg_wpa_crypto_t *crypto, const char *passphrase, const 
  * association, since its replay counter is the association's.
  */
 int ncfg_wpa_begin(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto,
+    const uint8_t pmk[NCFG_WPA_PMK_LEN], const uint8_t own[6], const uint8_t theirs[6],
+    const uint8_t *asked, size_t asked_length, const uint8_t *seen, size_t seen_length);
+
+/*
+ * The same for AKM, NCFG_WPA_AKM_PSK as ncfg_wpa_begin or NCFG_WPA_AKM_SAE, whose
+ * PMK is SAE's (10.1099): its pairwise key by KDF-SHA256, its MIC by AES-128-CMAC,
+ * its frames of descriptor version 0, and a management group key required in
+ * message 3, protected management frames being required with it.
+ */
+int ncfg_wpa_begin_akm(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, unsigned akm,
     const uint8_t pmk[NCFG_WPA_PMK_LEN], const uint8_t own[6], const uint8_t theirs[6],
     const uint8_t *asked, size_t asked_length, const uint8_t *seen, size_t seen_length);
 

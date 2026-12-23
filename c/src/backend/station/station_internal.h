@@ -19,6 +19,9 @@ typedef struct {
 	const uint8_t *gtk;
 	size_t         gtk_length;
 	uint8_t        gtk_index;
+	const uint8_t *igtk;       /* the management group key's 16 bytes (AKM 8) */
+	const uint8_t *igtk_pn;    /* its packet number, 6 bytes */
+	uint8_t        igtk_index; /* 4 or 5 */
 } ncfg_wpa_key_data_t;
 
 /* 1, or 0 where an element runs past the end or the group key is there twice. */

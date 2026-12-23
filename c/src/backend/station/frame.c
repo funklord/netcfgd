@@ -147,6 +147,53 @@ int ncfg_wpa_offered(const uint8_t *element, size_t length, char *why, size_t wh
 	return 1;
 }
 
+int ncfg_wpa_offered_sae(const uint8_t *element, size_t length, char *why, size_t why_size)
+{
+	const uint8_t *at = element + 2;
+	const uint8_t *end = element + length;
+	int            pairwise;
+	int            by_sae;
+	const char    *said = NULL;
+
+	if (!element || length < 2u || element[0] != 0x30 || element[1] != length - 2u ||
+	    end - at < 6 || little16(at) != 1u) {
+		ncfg_error_set(why, why_size, "says nothing of WPA3 that can be read");
+		return 0;
+	}
+	at += 2;
+	if (!suite_is(at, 4)) {
+		said = "encrypts what it sends to everybody with something other than CCMP";
+	}
+	at += 4;
+	if (!suites(&at, end, 4, &pairwise) || !suites(&at, end, 8, &by_sae)) {
+		said = "says nothing of WPA3 that can be read";
+	} else if (!said && !pairwise) {
+		said = "offers no CCMP";
+	} else if (!said && !by_sae) {
+		said = "offers no SAE";
+	} else if (!said && (end - at < 2 || !(little16(at) & 0x0080u))) {
+		/* MFPC, bit 7: SAE without protected management frames is not WPA3. */
+		said = "offers SAE without protected management frames";
+	}
+	if (said) {
+		ncfg_error_set(why, why_size, "%s", said);
+		return 0;
+	}
+	return 1;
+}
+
+size_t ncfg_wpa_element_sae(uint8_t *out)
+{
+	/* Version 1, group CCMP, pairwise CCMP, AKM SAE, capabilities MFPR | MFPC,
+	 * no PMKID, and BIP-CMAC-128 for the management frames it protects. */
+	static const uint8_t element[] = { 0x30, 0x1a, 0x01, 0x00, 0x00, 0x0f, 0xac, 0x04,
+		0x01, 0x00, 0x00, 0x0f, 0xac, 0x04, 0x01, 0x00, 0x00, 0x0f, 0xac, 0x08, 0xc0, 0x00,
+		0x00, 0x00, 0x00, 0x0f, 0xac, 0x06 };
+
+	memcpy(out, element, sizeof(element));
+	return sizeof(element);
+}
+
 size_t ncfg_wpa_element(uint8_t *out)
 {
 	static const uint8_t element[] = { 0x30, 0x14, 0x01, 0x00, 0x00, 0x0f, 0xac, 0x04,
@@ -182,6 +229,16 @@ int ncfg_wpa_key_data_read(const uint8_t *data, size_t length, ncfg_wpa_key_data
 			out->gtk_index = element[6] & 0x03u;
 			out->gtk = element + 8;
 			out->gtk_length = size - 6u;
+		} else if (element[0] == 0xdd && size >= 4u && suite_is(element + 2, 9)) {
+			/* The IGTK KDE (12.7.2): key id two bytes, its packet number six, the
+			 * key sixteen -- exactly, as BIP-CMAC-128's is. */
+			if (out->igtk || size != 4u + 2u + 6u + NCFG_WPA_IGTK_LEN ||
+			    (little16(element + 6) != 4u && little16(element + 6) != 5u)) {
+				return 0;
+			}
+			out->igtk_index = (uint8_t)little16(element + 6);
+			out->igtk_pn = element + 8;
+			out->igtk = element + 14;
 		}
 		at += size + 2u;
 	}

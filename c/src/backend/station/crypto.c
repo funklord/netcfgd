@@ -10,6 +10,8 @@
 
 #include "ncfg/log.h"
 
+#include "mbedtls/cipher.h"
+#include "mbedtls/cmac.h"
 #include "mbedtls/md.h"
 #include "mbedtls/nist_kw.h"
 #include "mbedtls/pkcs5.h"
@@ -25,6 +27,25 @@ static int hmac_sha1(void *context, const uint8_t *key, size_t key_length, const
 
 	(void)context;
 	return sha1 && mbedtls_md_hmac(sha1, key, key_length, data, length, out) == 0;
+}
+
+/* AKM 8's two (10.1099). */
+static int hmac_sha256(void *context, const uint8_t *key, size_t key_length, const uint8_t *data,
+    size_t length, uint8_t out[32])
+{
+	const mbedtls_md_info_t *sha256 = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+
+	(void)context;
+	return sha256 && mbedtls_md_hmac(sha256, key, key_length, data, length, out) == 0;
+}
+
+static int aes_cmac(void *context, const uint8_t key[16], const uint8_t *data, size_t length,
+    uint8_t out[16])
+{
+	const mbedtls_cipher_info_t *aes = mbedtls_cipher_info_from_type(MBEDTLS_CIPHER_AES_128_ECB);
+
+	(void)context;
+	return aes && mbedtls_cipher_cmac(aes, key, 128u, data, length, out) == 0;
 }
 
 static int key_unwrap(void *context, const uint8_t key[16], const uint8_t *wrapped, size_t length,
@@ -79,7 +100,7 @@ static int random_bytes(void *context, uint8_t *out, size_t length)
 }
 
 static const ncfg_wpa_crypto_t mbedtls_crypto = { hmac_sha1, key_unwrap, pbkdf2_sha1,
-	random_bytes, NULL };
+	random_bytes, NULL, hmac_sha256, aes_cmac };
 
 const ncfg_wpa_crypto_t *ncfg_wpa_crypto(void)
 {

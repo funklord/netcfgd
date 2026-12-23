@@ -395,7 +395,7 @@ MBEDTLS_BUILD  = mbedtls-build
 MBEDTLS_LIB    = mbedtls.a
 MBEDTLS_CONFIG = $(abspath src/backend/station/mbedtls_config.h)
 MBEDTLS_PARTS  = aes cipher cipher_wrap constant_time md nist_kw pkcs5 platform_util sha1 \
-		 bignum bignum_core ecp ecp_curves hkdf sha256
+		 bignum bignum_core ecp ecp_curves hkdf sha256 cmac
 MBEDTLS_OBJS   = $(patsubst %,$(MBEDTLS_BUILD)/%.o,$(MBEDTLS_PARTS))
 MBEDTLS_DEFS   = -DMBEDTLS_CONFIG_FILE='"$(MBEDTLS_CONFIG)"'
 MBEDTLS_FLAGS  = -std=c99 $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-sections \

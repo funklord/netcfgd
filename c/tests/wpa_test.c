@@ -7,7 +7,8 @@
  * here rather than taken from the code under test, over OpenSSL found by `dlopen`
  * (`libcrypto.h`), so that two libraries and two halves have to agree about the
  * standard; without one this says the exchange was not tried. `tests/hull/station`
- * asks hostapd.
+ * asks hostapd. AKM 8's (WPA3, 10.1099) too: KDF-SHA256 over OpenSSL's HMAC-SHA256
+ * and a CMAC written here over its AES, against the station's Mbed TLS.
  */
 #include "libcrypto.h"
 
@@ -55,8 +56,36 @@ typedef struct {
 	uint8_t counter;
 } point_t;
 
+/* The access point's way in: WPA2's passphrase, or SAE's PMK (AKM 8, 10.1099). */
+static int point_sae;
+
+static void point_derive_sae(point_t *point, const uint8_t *snonce)
+{
+	uint8_t said[2 + 22 + 76 + 2] = { 0, 0, 'P', 'a', 'i', 'r', 'w', 'i', 's', 'e', ' ', 'k', 'e', 'y',
+		' ', 'e', 'x', 'p', 'a', 'n', 's', 'i', 'o', 'n' };
+	uint8_t made[64];
+	int     first = memcmp(point->anonce, snonce, 32) < 0;
+	int     round;
+
+	memcpy(said + 24, station_mac, 6);
+	memcpy(said + 30, point_mac, 6);
+	memcpy(said + 36, first ? point->anonce : snonce, 32);
+	memcpy(said + 68, first ? snonce : point->anonce, 32);
+	said[100] = 0x80;
+	said[101] = 0x01; /* 384 bits */
+	for (round = 0; round < 2; round++) {
+		said[0] = (uint8_t)(round + 1);
+		(void)use_hmac_sha256(point->pmk, 32, said, sizeof(said), made + 32 * round);
+	}
+	memcpy(point->ptk, made, 48);
+}
+
 static void point_derive(point_t *point, const uint8_t *snonce)
 {
+	if (point_sae) {
+		point_derive_sae(point, snonce);
+		return;
+	}
 	uint8_t said[23 + 76 + 1] = "Pairwise key expansion";
 	uint8_t made[60];
 	int     first = memcmp(point->anonce, snonce, 32) < 0;
@@ -83,6 +112,9 @@ static size_t point_frame(point_t *point, const uint8_t *ptk, unsigned info, con
 	size_t  wrapped = 0;
 
 	memset(out, 0, 99);
+	if (point_sae) {
+		info &= ~7u; /* descriptor version 0: as AKM 8 has it */
+	}
 	out[0] = 2;
 	out[1] = 3;
 	out[4] = 2;
@@ -111,7 +143,10 @@ static size_t point_frame(point_t *point, const uint8_t *ptk, unsigned info, con
 	out[98] = (uint8_t)wrapped;
 	out[2] = (uint8_t)((95u + wrapped) >> 8);
 	out[3] = (uint8_t)(95u + wrapped);
-	if (ptk) {
+	if (ptk && point_sae) {
+		(void)use_cmac(ptk, out, 99u + wrapped, mic);
+		memcpy(out + 81, mic, 16);
+	} else if (ptk) {
 		(void)use_hmac(NULL, ptk, 16, out, 99u + wrapped, mic);
 		memcpy(out + 81, mic, 16);
 	}
@@ -129,6 +164,11 @@ static int answered(const point_t *point, const uint8_t *ptk, const ncfg_wpa_out
 	}
 	memcpy(copy, out->reply, out->reply_length);
 	memset(copy + 81, 0, 16);
+	if (point_sae) {
+		/* And of descriptor version 0, as the station is to answer under AKM 8. */
+		(void)use_cmac(ptk, copy, out->reply_length, mic);
+		return (out->reply[6] & 7u) == 0u && memcmp(mic, out->reply + 81, 16) == 0;
+	}
 	(void)use_hmac(NULL, ptk, 16, copy, out->reply_length, mic);
 	return memcmp(mic, out->reply + 81, 16) == 0;
 }
@@ -181,6 +221,129 @@ static int agree(ncfg_wpa_t *wpa, point_t *point, uint8_t group, ncfg_wpa_outcom
 	    frame);
 	ncfg_wpa_receive(wpa, frame, length, out);
 	return answered(point, point->ptk, out) && out->pairwise && memcmp(out->tk, point->ptk + 32, 16) == 0;
+}
+
+/* SAE's beacon: AKM 8, protected management frames capable and required, BIP. */
+static const uint8_t beacon_sae[] = { 0x30, 0x1a, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0,
+	0x0f, 0xac, 8, 0xcc, 0, 0, 0, 0, 0x0f, 0xac, 6 };
+
+/* WPA3-Personal's handshake (AKM 8, 10.1099): RFC 4231 and RFC 4493 for the two new
+ * primitives, both sides', then the exchange against the access point made here. */
+static void sae_handshake(void)
+{
+	static const uint8_t cmac_key[16] = { 0x2b, 0x7e, 0x15, 0x16, 0x28, 0xae, 0xd2, 0xa6, 0xab, 0xf7,
+		0x15, 0x88, 0x09, 0xcf, 0x4f, 0x3c };
+	static const uint8_t cmac_message[40] = { 0x6b, 0xc1, 0xbe, 0xe2, 0x2e, 0x40, 0x9f, 0x96, 0xe9,
+		0x3d, 0x7e, 0x11, 0x73, 0x93, 0x17, 0x2a, 0xae, 0x2d, 0x8a, 0x57, 0x1e, 0x03, 0xac, 0x9c, 0x9e,
+		0xb7, 0x6f, 0xac, 0x45, 0xaf, 0x8e, 0x51, 0x30, 0xc8, 0x1c, 0x46, 0xa3, 0x5c, 0xe4, 0x11 };
+	static const uint8_t cmac_empty[16] = { 0xbb, 0x1d, 0x69, 0x29, 0xe9, 0x59, 0x37, 0x28, 0x7f, 0xa3,
+		0x7d, 0x12, 0x9b, 0x75, 0x67, 0x46 };
+	static const uint8_t cmac_16[16] = { 0x07, 0x0a, 0x16, 0xb4, 0x6b, 0x4d, 0x41, 0x44, 0xf7, 0x9b,
+		0xdd, 0x9d, 0xd0, 0x4a, 0x28, 0x7c };
+	static const uint8_t cmac_40[16] = { 0xdf, 0xa6, 0x67, 0x47, 0xde, 0x9a, 0xe6, 0x30, 0x30, 0xca,
+		0x32, 0x61, 0x14, 0x97, 0xc8, 0x27 };
+	static const uint8_t hmac_key[20] = { 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
+		0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b };
+	static const uint8_t hmac_hi[32] = { 0xb0, 0x34, 0x4c, 0x61, 0xd8, 0xdb, 0x38, 0x53, 0x5c, 0xa8,
+		0xaf, 0xce, 0xaf, 0x0b, 0xf1, 0x2b, 0x88, 0x1d, 0xc2, 0x00, 0xc9, 0x83, 0x3d, 0xa7, 0x26, 0xe9,
+		0x37, 0x6c, 0x2e, 0x32, 0xcf, 0xf7 };
+	uint8_t            made[32];
+	uint8_t            asked[NCFG_WPA_ELEMENT_MAX];
+	uint8_t            frame[700];
+	uint8_t            data[300];
+	uint8_t            element[sizeof(beacon_sae)];
+	ncfg_wpa_crypto_t  wpa2_only = crypto;
+	ncfg_wpa_t         wpa;
+	ncfg_wpa_outcome_t out;
+	point_t            point;
+	char               why[NCFG_ERROR_MAX] = "";
+	size_t             length;
+	int                round;
+
+	check(crypto.hmac_sha256(NULL, hmac_key, 20, (const uint8_t *)"Hi There", 8, made) &&
+	        memcmp(made, hmac_hi, 32) == 0,
+	    "the station's HMAC-SHA256 is RFC 4231's");
+	check(use_hmac_sha256(hmac_key, 20, (const uint8_t *)"Hi There", 8, made) && memcmp(made, hmac_hi, 32) == 0,
+	    "  and so is the access point's");
+	for (round = 0; round < 3; round++) {
+		const size_t   sizes[3] = { 0, 16, 40 };
+		const uint8_t *want[3] = { cmac_empty, cmac_16, cmac_40 };
+		uint8_t        theirs[16];
+		char           what[80];
+
+		(void)snprintf(what, sizeof(what), "AES-128-CMAC of %zu bytes is RFC 4493's, both sides'",
+		    sizes[round]);
+		check(crypto.aes_cmac(NULL, cmac_key, cmac_message, sizes[round], made) &&
+		        memcmp(made, want[round], 16) == 0 && use_cmac(cmac_key, cmac_message, sizes[round], theirs) &&
+		        memcmp(theirs, want[round], 16) == 0,
+		    what);
+	}
+
+	check(ncfg_wpa_offered_sae(beacon_sae, sizeof(beacon_sae), why, sizeof(why)) &&
+	        ncfg_wpa_offered_sae(asked, ncfg_wpa_element_sae(asked), why, sizeof(why)),
+	    "a network offering SAE with protected management frames is one to join by SAE");
+	memcpy(element, beacon_sae, sizeof(element));
+	element[20] = 0;
+	check(!ncfg_wpa_offered_sae(element, sizeof(element), why, sizeof(why)) && strstr(why, "management"),
+	    "  and one offering SAE without them is not WPA3");
+	check(!ncfg_wpa_offered_sae(beacon, sizeof(beacon), why, sizeof(why)) && strstr(why, "no SAE"),
+	    "  nor one offering a passphrase alone");
+
+	wpa2_only.hmac_sha256 = NULL;
+	length = ncfg_wpa_element_sae(asked);
+	check(!ncfg_wpa_begin_akm(&wpa, &wpa2_only, NCFG_WPA_AKM_SAE, point.pmk, station_mac, point_mac, asked,
+	          length, beacon_sae, sizeof(beacon_sae)),
+	    "an exchange for AKM 8 with no HMAC-SHA256 to do it with is refused");
+
+	point_sae = 1;
+	memset(&point, 0, sizeof(point));
+	memset(point.pmk, 0x5a, sizeof(point.pmk)); /* SAE's PMK, as the exchange before gave it */
+	memset(point.anonce, 0x11, 32);
+	check(ncfg_wpa_begin_akm(&wpa, &crypto, NCFG_WPA_AKM_SAE, point.pmk, station_mac, point_mac, asked,
+	          length, beacon_sae, sizeof(beacon_sae)),
+	    "AKM 8: the exchange begins with SAE's PMK");
+	length = point_frame(&point, NULL, FIRST, NULL, 0, frame);
+	ncfg_wpa_receive(&wpa, frame, length, &out);
+	point_derive(&point, out.reply + 17);
+	check(answered(&point, point.ptk, &out) && !out.pairwise,
+	    "  message 1 is answered under KDF-SHA256 and AES-CMAC, descriptor version 0");
+	{
+		size_t        used = key_data(beacon_sae, sizeof(beacon_sae), 1, 0x77, data);
+		const uint8_t igtk[] = { 0xdd, 28, 0, 0x0f, 0xac, 9, 4, 0, 1, 2, 3, 4, 5, 6 };
+
+		memcpy(data + used, igtk, sizeof(igtk));
+		memset(data + used + sizeof(igtk), 0x99, 16);
+		used += sizeof(igtk) + 16u;
+		length = point_frame(&point, point.ptk, THIRD, data, used, frame);
+	}
+	ncfg_wpa_receive(&wpa, frame, length, &out);
+	check(answered(&point, point.ptk, &out) && out.pairwise && memcmp(out.tk, point.ptk + 32, 16) == 0 &&
+	        out.group && out.gtk[0] == 0x77,
+	    "  message 3 gives the pairwise and the group key");
+	check(out.management && out.igtk_index == 4u && out.igtk[0] == 0x99 && out.igtk_pn[0] == 1 &&
+	        out.igtk_pn[5] == 6,
+	    "  and the management group key, its number and its packet number");
+
+	memset(point.anonce, 0x12, 32);
+	(void)ncfg_wpa_begin_akm(&wpa, &crypto, NCFG_WPA_AKM_SAE, point.pmk, station_mac, point_mac, asked,
+	    ncfg_wpa_element_sae(asked), beacon_sae, sizeof(beacon_sae));
+	length = point_frame(&point, NULL, FIRST, NULL, 0, frame);
+	ncfg_wpa_receive(&wpa, frame, length, &out);
+	point_derive(&point, out.reply + 17);
+	length = point_frame(&point, point.ptk, THIRD, data, key_data(beacon_sae, sizeof(beacon_sae), 1, 0x77, data),
+	    frame);
+	ncfg_wpa_receive(&wpa, frame, length, &out);
+	check(out.verdict == NCFG_WPA_FAILED && !out.pairwise && strstr(out.said, "management"),
+	    "  a message 3 without the management group key ends it, installing nothing");
+
+	memset(point.anonce, 0x13, 32);
+	point_sae = 0;
+	(void)ncfg_wpa_begin_akm(&wpa, &crypto, NCFG_WPA_AKM_SAE, point.pmk, station_mac, point_mac, asked,
+	    ncfg_wpa_element_sae(asked), beacon_sae, sizeof(beacon_sae));
+	length = point_frame(&point, NULL, FIRST, NULL, 0, frame);
+	ncfg_wpa_receive(&wpa, frame, length, &out);
+	check(out.verdict == NCFG_WPA_IGNORED && strstr(out.said, "SAE"),
+	    "  and a WPA2 frame (descriptor version 2) in an SAE exchange is not one of its own");
 }
 
 static void parsing(void)
@@ -454,6 +617,7 @@ int main(void)
 	ncfg_wpa_receive(&wpa, frame, length, &out);
 	check(out.verdict == NCFG_WPA_IGNORED, "  nor takes a group key before there is a pairwise one");
 
+	sae_handshake();
 	if (failures) {
 		printf("wpa_test: %d check(s) FAILED\n", failures);
 		return 1;

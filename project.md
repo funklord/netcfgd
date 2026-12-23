@@ -7109,8 +7109,18 @@ The steps, each committed apart (dirigent 40-44):
 3. **The SME over nl80211**: SAE is not `CONNECT`'s -- `AUTHENTICATE` with `NL80211_AUTHTYPE_SAE`
    and the commit and confirm as SAE data, then `ASSOCIATE` with AKM 00-0F-AC:8 and protected
    management frames required.
-4. **AKM 8's keys**: the PTK by KDF-SHA256, the MIC by AES-128-CMAC, and the IGTK from message 3,
-   installed for BIP.
+4. **AKM 8's keys** (`ncfg_wpa_begin_akm`): the PTK by KDF-SHA256, the MIC by AES-128-CMAC, frames
+   of descriptor version 0, SAE's own RSN element (AKM 8, MFPC and MFPR, BIP-CMAC-128), and the IGTK
+   KDE read from message 3 and from a group rekey -- required in message 3, since protected
+   management frames are; a frame of WPA2's descriptor in an SAE exchange is not one of its own.
+   The crypto table gains HMAC-SHA256 and AES-CMAC after its context, so a table of WPA2's alone
+   leaves them NULL and an SAE exchange on it is refused. Done: `wpa_test.c` gives RFC 4231's
+   HMAC-SHA256 and RFC 4493's three CMACs on both sides, then the exchange against its access point,
+   now with an AKM 8 mode over OpenSSL (HMAC-SHA256, and a CMAC written in the test over OpenSSL's
+   AES block, so the access point's MIC is not the station's library checking itself) -- pairwise,
+   group and management keys out of message 3, a message 3 without the IGTK ending it.
+   `fuzz/eapol_key.c` takes every input both ways in; 2.4 million in 150 s, no crash. Installing the
+   IGTK for BIP is the SME's, step 3.
 5. **hull, against hostapd**: `sae_pwe` 0, 1 and 2; a transition-mode network (PSK and SAE) where
    the station must take SAE and not be talked down; commits reflected, out of range and off the
    curve; anti-clogging.

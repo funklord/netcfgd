@@ -25,6 +25,8 @@
 #define MBEDTLS_ECP_NIST_OPTIM
 #define MBEDTLS_SHA256_C
 #define MBEDTLS_HKDF_C
+/* AKM 8's MIC (10.1099). */
+#define MBEDTLS_CMAC_C
 
 /* The tables in the program's read-only data, and one of them, not four: about 6 KB
  * where it would be 16, at a little speed, which a key exchange does not need. */

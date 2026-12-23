@@ -11,7 +11,7 @@
  *   same for everything and unwrapping copies: what lies behind the cryptography is
  *   reached as though the access point itself were the attacker.
  *
- * THE INPUT
+ * THE INPUT, TAKEN TWICE: AS WPA2 AND AS SAE (AKM 8, 10.1099)
  *   A length byte and a beacon's element of that length, then frames, each behind
  *   two bytes of length.
  *
@@ -68,9 +68,46 @@ static int zeros(void *context, uint8_t *out, size_t length)
 	return 1;
 }
 
+/* AKM 8's two, as same_hash is WPA2's: the same for everything. */
+static int same_hash256(void *context, const uint8_t *key, size_t key_length, const uint8_t *data,
+    size_t length, uint8_t out[32])
+{
+	(void)context;
+	(void)key;
+	(void)key_length;
+	if (length > 0u && (data[0] ^ data[length - 1u]) == 0xff) {
+		out[0] = 0;
+	}
+	memset(out, 0, 32);
+	return 1;
+}
+
+static int same_cmac(void *context, const uint8_t key[16], const uint8_t *data, size_t length, uint8_t out[16])
+{
+	(void)context;
+	(void)key;
+	if (length > 0u && (data[0] ^ data[length - 1u]) == 0xff) {
+		out[0] = 0;
+	}
+	memset(out, 0, 16);
+	return 1;
+}
+
+static void one_way(unsigned akm, const unsigned char *data, size_t length);
+
+/* Every input both ways in: WPA2's passphrase, and SAE's AKM 8 (10.1099), whose
+ * frames are of descriptor version 0 and whose message 3 carries an IGTK. */
 int ncfg_fuzz_one(const unsigned char *data, size_t length)
 {
-	static const ncfg_wpa_crypto_t crypto = { same_hash, copied, no_passphrase, zeros, NULL };
+	one_way(NCFG_WPA_AKM_PSK, data, length);
+	one_way(NCFG_WPA_AKM_SAE, data, length);
+	return 0;
+}
+
+static void one_way(unsigned akm, const unsigned char *data, size_t length)
+{
+	static const ncfg_wpa_crypto_t crypto = { same_hash, copied, no_passphrase, zeros, NULL, same_hash256,
+		same_cmac };
 	static const uint8_t           pmk[NCFG_WPA_PMK_LEN];
 	static const uint8_t           own[6] = { 2, 0, 0, 0, 0, 1 };
 	static const uint8_t           theirs[6] = { 2, 0, 0, 0, 0, 2 };
@@ -85,11 +122,11 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 	const size_t                   asked_length = ncfg_wpa_element(asked);
 
 	if (length == 0u || (element = data[0]) > length - 1u) {
-		return 0;
+		return;
 	}
 	(void)ncfg_wpa_offered(data + 1, element, why, sizeof(why));
-	if (!ncfg_wpa_begin(&wpa, &crypto, pmk, own, theirs, asked, asked_length, data + 1, element)) {
-		return 0;
+	if (!ncfg_wpa_begin_akm(&wpa, &crypto, akm, pmk, own, theirs, asked, asked_length, data + 1, element)) {
+		return;
 	}
 	data += 1u + element;
 	length -= 1u + element;
@@ -114,6 +151,10 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 		    !ncfg_wpa_frame_read(out.reply, out.reply_length, &read)) {
 			abort(); /* an answer that is no key frame */
 		}
+		if (out.management && (akm != NCFG_WPA_AKM_SAE || out.verdict != NCFG_WPA_ANSWER ||
+		                       (out.igtk_index != 4u && out.igtk_index != 5u))) {
+			abort(); /* a management key out of an exchange that has none, or misnumbered */
+		}
 		if (out.group) {
 			if (out.gtk_index < 1u || out.gtk_index > 3u ||
 			    (has_last && memcmp(last, out.gtk, sizeof(last)) == 0)) {
@@ -123,5 +164,4 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 			has_last = 1;
 		}
 	}
-	return 0;
 }
