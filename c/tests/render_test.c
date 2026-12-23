@@ -1166,6 +1166,12 @@ static void the_hostname_policy_round_trips(void)
 	        strstr(stated, "estate") == NULL,
 	    "  and only the choices made are written, so the rest goes on following the default");
 	free(stated);
+	round_trips("global {\n\tnode {\n\t\tidle_off = 3600\n\t\tswitch_off = \"/usr/sbin/poweroff\"\n\t}\n}\n",
+	    "how the estate switches the machine off survives a round trip (10.1096)");
+	stated = rendering_of("global { node { idle_off = 600 } }\n");
+	check(stated && strstr(stated, "idle_off = 600") != NULL && strstr(stated, "switch_off") == NULL,
+	    "  and only what was written is written");
+	free(stated);
 	stated = rendering_of("global { in_use { } }\n");
 	check(stated && strstr(stated, "in_use") == NULL, "  and an empty block writes nothing");
 	free(stated);

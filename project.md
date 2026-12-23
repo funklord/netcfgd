@@ -7073,6 +7073,42 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1096 The estate switches a machine off: `global { node { idle_off; switch_off } }` {#node-switch-off}
+
+Status:  settled 2026-12-23
+Decides: node-switch-off
+
+Asked by the holder through diskcfgd (2026-12-23): dl180g6-03, the backup machine, is to be woken
+and switched off through the estate. It runs netcfgd and diskcfgd, and netcfgd serves its node, so
+diskcfgd's `[node] idle_off` and `switch_off` never reached fuzznet; waking worked (10.1022's
+`host/wake` from `ethtool { wol }`), switching off did not.
+
+    global { node { idle_off = 3600; switch_off = "/usr/sbin/poweroff" } }
+
+- **The words are diskcfgd's**, so one machine reads the same in either program's file. `node`
+  because both are the node's (fuzznet sec 1815): `idle_off` is its `host/idle-off`, seconds from
+  60 (fuzznet's floor and diskcfgd's); `switch_off` its `--switch-off=`, a line of shell fuzznet runs
+  as root once nothing holds the machine past that time.
+- **`idle_off` is written and taken back as `host/wake` is**: one netcfgd did not write is left
+  alone and said once (`node_own`, now shared by both), one it wrote is cleared when the file stops
+  saying. A number, so ordinary (`tool/privilege-ordinary.txt`): anybody who may hold the machine
+  keeps it up anyway.
+- **`switch_off` is privileged, a new reason `NCFG_PRIV_COMMAND`**: shell run as root, so
+  `ncfg_authz_check_content` refuses it to any writer but uid 0, as a hook (0327). Rejected: taking
+  it only from `--fuzznet-arg --switch-off=` in the service's arguments -- safe, but a machine's
+  setup would then be split between its file and its unit, which the holder's request was to end.
+  One given by `--fuzznet-arg` still wins, being the service's own.
+- **Read at the start only**: fuzznet takes `--switch-off=` once. A changed command is said, once,
+  to wait for a restart; an `idle_off` with no command is warned of, once, since fuzznet would never
+  act on it.
+
+Measured: lower_test (the two keys, 30 s refused, an empty command, an unknown key), render_test
+(the round trip, only what was written), authorize_test (refused to a caller who is not root, its
+reason named; `idle_off` ordinary), and `c/tests/hostup.sh` on a real daemon: `host/idle-off` 3600 in
+fuzznet, the node started with the command (fuzznet never says it was given none -- the control, the
+same run with no `switch_off`, fails there), the idle time taken back when it leaves the file, and a
+changed command said to wait. diskcfgd's backup then uses SWITCH_OFF=hostup on -03.
+
 ## 10.1095 A cellular bearer carries traffic, on hull's MBIM modem {#modem-bearer-hull}
 
 Status:  settled 2026-12-23

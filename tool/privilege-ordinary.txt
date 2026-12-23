@@ -335,3 +335,8 @@ nfs
 primary
 ssh
 pin
+
+# Reviewed 2026-12-23: `node { idle_off }` (10.1096), seconds with nothing
+# holding the machine before the estate switches it off -- anybody who may hold
+# the machine keeps it up. Its `switch_off` is a command, privileged.c's.
+idle_off

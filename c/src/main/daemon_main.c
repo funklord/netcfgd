@@ -1092,8 +1092,14 @@ typedef struct {
 	 * system daemon. */
 	ncfg_main_rival_t         rival;
 	const char               *rival_program;
-	/* The `host/wake` this daemon last wrote, empty for none (10.1022). */
+	/* The `host/wake` this daemon last wrote, empty for none (10.1022), and
+	 * `host/idle-off` (10.1096); "-" where another wrote it. */
 	char                      wake[48];
+	char                      idle_off[24];
+	/* `node { switch_off }` as the node was started with (10.1096). */
+	const char               *switch_off;
+	int                       switch_off_told;
+	int                       idle_off_told;
 	/* The named files this daemon subscribed this host to (10.1027), and
 	 * when it last looked. */
 	char                      named[32][NCFG_NAMED_NAME_MAX + 1u];
@@ -1262,6 +1268,41 @@ static void node_permit(const char *subject, int want, const char *grant)
 }
 
 /*
+ * One of this host's own fuzznet settings that netcfgd keeps from the
+ * document: `want` written, or taken back where empty, and `mine` what this
+ * daemon last wrote. **Another's is theirs** -- a smart plug's `object NAME`,
+ * a hand's, diskcfgd's -- so a value netcfgd did not write is left as it is,
+ * said once, and `mine` becomes "-" until the two agree again.
+ */
+static void node_own(const char *key, const char *want, char *mine, size_t mine_cap)
+{
+	char        line[96];
+	char        said[256];
+	char        held[256];
+	const char *value;
+	size_t      n;
+
+	if (strcmp(want, mine) == 0) {
+		return;
+	}
+	(void)snprintf(line, sizeof(line), "get setting host %s", key);
+	n = ncfg_node_local(line, said, sizeof(said) - 1u);
+	said[n] = '\0';
+	/* `ok WHERE VALUE`, unescaped, as node_setting reads it. */
+	value = setting_value(said, held, sizeof(held));
+	if (value && strcmp(value, mine) != 0 && strcmp(value, want) != 0) {
+		if (strcmp(mine, "-") != 0) {
+			ncfg_log_emitf("node", NCFG_LOG_INFO,
+			    "fuzznet's `%s` is %s, not netcfgd's, and is left as it is", key, value);
+		}
+		(void)snprintf(mine, mine_cap, "-");
+		return;
+	}
+	node_setting(key, want[0] ? 1 : 0, want);
+	(void)snprintf(mine, mine_cap, "%s", want);
+}
+
+/*
  * fuzznet's `host/wake` (its sec 1815) from what the configuration already
  * says (10.1022): the first device whose `ethtool { wol }` wakes on the magic
  * packet -- the kernel's WAKE_MAGIC, uapi, `g` -- and the address the machine
@@ -1293,32 +1334,44 @@ static void node_wake(node_driven_t *driven)
 			(void)snprintf(want, sizeof(want), "lan %s", link->mac);
 		}
 	}
-	if (strcmp(want, driven->wake) == 0) {
-		return;
-	}
-	/* Another's -- a smart plug's `object NAME`, a hand's -- is theirs. */
-	{
-		char   said[256];
-		size_t n = ncfg_node_local("get setting host host/wake", said, sizeof(said) - 1u);
+	node_own("host/wake", want, driven->wake, sizeof(driven->wake));
+}
 
-		char        held[256];
-		const char *value;
+/*
+ * fuzznet's `host/idle-off` (its sec 1815) from `global { node { idle_off } }`
+ * (10.1096): how long nothing holds this machine before the estate switches
+ * it off, by the `switch_off` the node was started with. Kept as `host/wake`
+ * is: one netcfgd did not write is left alone, one it wrote taken back when
+ * the document no longer says.
+ */
+static void node_idle_off(node_driven_t *driven)
+{
+	const ncfg_document_t *desired =
+	    driven->desk && driven->desk->state ? driven->desk->state->desired : NULL;
+	const ncfg_node_policy_t *node = desired ? desired->globals.node : NULL;
+	const char               *command = node ? node->switch_off : NULL;
+	char                      want[24] = "";
+	int                       changed;
 
-		said[n] = '\0';
-		/* `ok WHERE VALUE`, unescaped, as node_setting reads it. */
-		value = setting_value(said, held, sizeof(held));
-		if (value && strcmp(value, driven->wake) != 0 && strcmp(value, want) != 0) {
-			if (strcmp(driven->wake, "-") != 0) {
-				ncfg_log_emitf("node", NCFG_LOG_INFO,
-				    "fuzznet's `host/wake` is %s, not netcfgd's, and is left as it is",
-				    value);
-			}
-			(void)snprintf(driven->wake, sizeof(driven->wake), "-");
-			return;
-		}
+	if (node && node->idle_off.has) {
+		(void)snprintf(want, sizeof(want), "%lld", (long long)node->idle_off.value);
 	}
-	node_setting("host/wake", want[0] ? 1 : 0, want);
-	(void)snprintf(driven->wake, sizeof(driven->wake), "%s", want);
+	/* Each said once while it stands, not at every tick. */
+	if (want[0] && !driven->switch_off && !driven->idle_off_told) {
+		ncfg_log_emitf("node", NCFG_LOG_WARNING,
+		    "`node { idle_off = %s }` is set, and the node was started with no `switch_off`: "
+		    "the estate cannot switch this machine off until netcfgd restarts with one", want);
+	}
+	driven->idle_off_told = want[0] && !driven->switch_off;
+	changed = (command == NULL) != (driven->switch_off == NULL) ||
+	          (command && strcmp(command, driven->switch_off) != 0);
+	if (changed && !driven->switch_off_told) {
+		ncfg_log_emitf("node", NCFG_LOG_NOTE,
+		    "`node { switch_off }` changed, and the node keeps the command it was started with "
+		    "until netcfgd restarts");
+	}
+	driven->switch_off_told = changed;
+	node_own("host/idle-off", want, driven->idle_off, sizeof(driven->idle_off));
 }
 
 /* The estate's name a list's file is, where it lies in NCFG_NAMED_DIR: 1 with
@@ -1933,6 +1986,7 @@ static int node_tick(void *context)
 		node_permits(driven->policy);
 	}
 	node_wake(driven);
+	node_idle_off(driven);
 	{
 		struct timespec looked;
 
@@ -2117,7 +2171,33 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 		if (strncmp(options->fuzznet_args[at], "--udp-port", 10u) == 0) {
 			ported = 1;
 		}
+		if (strncmp(options->fuzznet_args[at], "--switch-off=", 13u) == 0) {
+			driven.switch_off = options->fuzznet_args[at] + 13;
+		}
 		args[arg_count++] = options->fuzznet_args[at];
+	}
+	/*
+	 * **How this machine switches itself off** (10.1096): `global { node {
+	 * switch_off } }`, handed to the node at its start as `--switch-off=`,
+	 * which fuzznet runs as root once nothing holds the machine past its
+	 * `idle_off`. Root wrote it -- `ncfg_authz_check_content` refuses it to
+	 * any other writer, as a hook. One given by `--fuzznet-arg` wins, being
+	 * the service's own. Read once: fuzznet takes it only at its start.
+	 */
+	if (!driven.switch_off && desk && desk->state && desk->state->desired &&
+	    desk->state->desired->globals.node && desk->state->desired->globals.node->switch_off &&
+	    arg_count < 32u) {
+		const char *command = desk->state->desired->globals.node->switch_off;
+		size_t      size = strlen(command) + 14u;
+		char       *given = malloc(size);
+
+		if (given) {
+			(void)snprintf(given, size, "--switch-off=%s", command);
+			args[arg_count++] = given;
+			driven.switch_off = given + 13;
+			ncfg_log_emitf("node", NCFG_LOG_NOTE, "the estate may switch this machine off: "
+			    "fuzznet runs `%s` once nothing holds it past `idle_off`", command);
+		}
 	}
 	/* `NCFG_LOG` turns the daemon down, and fuzznet is the daemon too: its lines went
 	 * to the same place at any level. Only a name fuzznet's option takes, as it

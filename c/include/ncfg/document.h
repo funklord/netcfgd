@@ -2799,6 +2799,23 @@ typedef struct {
 	ncfg_optbool_t estate;
 } ncfg_in_use_policy_t;
 
+/*
+ * How this machine is switched off by the estate (project.md 10.1096), handed
+ * to the fuzznet node netcfgd serves, as diskcfgd's `[node]` does for its own:
+ *
+ *     global { node { idle_off = 3600; switch_off = "/usr/sbin/poweroff" } }
+ *
+ * `idle_off` is fuzznet's `host/idle-off`, seconds from 60 with nothing
+ * holding the machine before it is switched off; unset is no choice, and
+ * whatever fuzznet holds stands. `switch_off` is the shell command fuzznet
+ * runs then, as root, given to the node at its start (`--switch-off=`):
+ * privileged, written by uid 0 alone, like a hook. NULL where unwritten.
+ */
+typedef struct {
+	ncfg_optint_t idle_off;
+	char         *switch_off;
+} ncfg_node_policy_t;
+
 /* What the document says should count as connected. */
 typedef enum {
 	NCFG_REQUIRES_ROUTE, /* a default route; what a machine with no probe can know */
@@ -2935,6 +2952,8 @@ typedef struct {
 	ncfg_upnp_t               *upnp;
 	/* What counts as using a link (10.1042), or NULL for every default. */
 	ncfg_in_use_policy_t      *in_use;
+	/* How the estate switches this machine off (10.1096), or NULL. */
+	ncfg_node_policy_t        *node;
 } ncfg_globals_t;
 
 /* ------------------------------------------------------------------------ *

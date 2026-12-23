@@ -992,7 +992,9 @@ static void the_content_gate_refuses_each_privileged_production(void)
 		    "another program's configuration file", "as root" },
 		{ "include \"/etc/netcfgd/site.conf\"\n", "an include", "another file" },
 		{ "interface tun0 {\n\ttun {\n\t\towner = \"nobody\"\n\t}\n}\n",
-		    "a tun device given away", "user or group" }
+		    "a tun device given away", "user or group" },
+		{ "global {\n\tnode {\n\t\tswitch_off = \"/usr/sbin/poweroff\"\n\t}\n}\n",
+		    "the command that switches the machine off", "runs as root" }
 	};
 	ncfg_peer_t member = peer_of(1000, 1000, NULL, 0);
 	size_t      at;
@@ -1038,7 +1040,10 @@ static void an_ordinary_configuration_is_not_privileged(void)
 		("block_list \"ads\" {\n\tfile = \"/var/lib/netcfgd/block/ads.txt\"\n\t"
 		 "url = \"https://example.org/hosts.txt\"\n}\n"),
 		("block_list \"two\" {\n\tfile = [\"/var/lib/netcfgd/block/a.txt\", "
-		 "\"/var/lib/netcfgd/block/sub/b.txt\"]\n}\n")
+		 "\"/var/lib/netcfgd/block/sub/b.txt\"]\n}\n"),
+		/* How long the machine stays up unheld (10.1096): a number, where the
+		 * command beside it is not. */
+		"global {\n\tnode {\n\t\tidle_off = 3600\n\t}\n}\n"
 	};
 	ncfg_peer_t member = peer_of(1000, 1000, NULL, 0);
 	size_t      at;

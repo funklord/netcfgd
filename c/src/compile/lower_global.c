@@ -832,6 +832,82 @@ static void lower_in_use(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
 }
 
 /*
+ * `node { idle_off = 3600; switch_off = "..." }` inside `global` (10.1096):
+ * how the estate switches this machine off, through the fuzznet node netcfgd
+ * serves. `idle_off` is seconds from 60, fuzznet's `host/idle-off`;
+ * `switch_off` a shell command, run as root by fuzznet once nothing holds the
+ * machine. Neither written, the block is no block.
+ */
+static void lower_node(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
+{
+	ncfg_globals_t     *globals = &ctx->document->globals;
+	ncfg_node_policy_t *node;
+	size_t              i;
+
+	if (globals->node) {
+		ncfg_diag(ctx, inner->span, "`node` is written twice in `global`; write it once");
+		return;
+	}
+	node = calloc(1u, sizeof(*node));
+	if (!node) {
+		ncfg_lower_oom(ctx);
+		return;
+	}
+	for (i = 0; i < inner->items.count; i++) {
+		const ncfg_ast_item_t       *item = inner->items.at[i];
+		const ncfg_ast_assignment_t *assignment;
+		int64_t                      seconds;
+
+		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
+			ncfg_diag(ctx, inner->span, "`node` holds `idle_off` and `switch_off`, and no blocks");
+			continue;
+		}
+		assignment = &item->as.assignment;
+		if (strcmp(assignment->key, "idle_off") == 0) {
+			if (!ncfg_as_u32(ctx, assignment->value, &seconds)) {
+				continue;
+			}
+			/* fuzznet's own floor for an idle time, and diskcfgd's: a machine
+			 * switched off a minute after its last hold is the shortest that
+			 * leaves a person time to hold it. */
+			if (seconds < 60 || seconds > 1000000000LL) {
+				ncfg_diag(ctx, assignment->value->span,
+				    "`idle_off` is seconds with nothing holding this machine before the estate "
+				    "switches it off, from 60; %lld is not", (long long)seconds);
+				continue;
+			}
+			node->idle_off.has = 1;
+			node->idle_off.value = seconds;
+		} else if (strcmp(assignment->key, "switch_off") == 0) {
+			char *command = ncfg_as_string(ctx, assignment->value);
+
+			if (!command) {
+				continue;
+			}
+			if (!command[0] || strchr(command, '\n')) {
+				ncfg_diag(ctx, assignment->value->span,
+				    "`switch_off` is one line of shell that switches this machine off, run as "
+				    "root, such as \"/usr/sbin/poweroff\"");
+				free(command);
+				continue;
+			}
+			free(node->switch_off);
+			node->switch_off = command;
+		} else {
+			ncfg_diag(ctx, assignment->span,
+			    "`%s` is not a node key: `idle_off` (seconds with nothing holding this "
+			    "machine before the estate switches it off) and `switch_off` (the command "
+			    "that does)", assignment->key);
+		}
+	}
+	if (!node->idle_off.has && !node->switch_off) {
+		free(node);
+		return;
+	}
+	globals->node = node;
+}
+
+/*
  * `user NAME { tier = "laptop"; estate = false }` inside `control` (0347): one
  * local user's grant, which replaces the principals for that user alone.
  * `tier` is required, since a grant that says nothing about what is granted
@@ -956,6 +1032,8 @@ void ncfg_lower_global_block(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *b
 				lower_upnp(ctx, &item->as.block);
 			} else if (strcmp(head, "in_use") == 0) {
 				lower_in_use(ctx, &item->as.block);
+			} else if (strcmp(head, "node") == 0) {
+				lower_node(ctx, &item->as.block);
 			} else {
 				ncfg_diag(ctx, item->as.block.span, "`%s` is not valid inside `global`", head);
 			}
