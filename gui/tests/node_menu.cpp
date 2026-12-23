@@ -18,12 +18,14 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QListWidget>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -94,7 +96,10 @@ int main(int argc, char **argv)
 
 			if (child == 0) {
 				alarm(10);
-				for (const char *answer : answers) {
+				/* A probe that connects and lets go is answered too, into a
+				 * closed socket: not the end of this fake. */
+				signal(SIGPIPE, SIG_IGN);
+				for (size_t given = 0; given < sizeof(answers) / sizeof(answers[0]);) {
 					char line[256];
 					int fd = accept(listener, nullptr, nullptr);
 
@@ -108,14 +113,33 @@ int main(int argc, char **argv)
 					while (got < sizeof(line) && read(fd, line + got, 1) == 1 &&
 					       line[got++] != '\n') {
 					}
-					(void)!write(fd, answer, strlen(answer));
+					/* The estate's own looks come here too, off the window's
+					 * thread and at any moment (10.1104): only the cursor's
+					 * reads are given the answers. */
+					if (got >= 12 && memcmp(line, "rrpc events ", 12) == 0) {
+						(void)!write(fd, answers[given], strlen(answers[given]));
+						given++;
+					} else {
+						(void)!write(fd, "error not this fake's\n", 22);
+					}
 					close(fd);
 				}
 				_exit(0);
 			}
 			close(listener);
-			window.poll_node();
-			window.poll_node();
+			/* Read off the window's thread (10.1109): each read is waited for, the
+			 * event loop running meanwhile, as the window's does. */
+			const auto read_cursor = [&window]() {
+				QElapsedTimer waited;
+
+				window.poll_node();
+				waited.start();
+				while (window.node_cursor_reading() && waited.elapsed() < 10000) {
+					QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+				}
+			};
+			read_cursor();
+			read_cursor();
 			waitpid(child, nullptr, 0);
 			QListWidget *lines = nullptr;
 			for (QListWidget *list : window.findChildren<QListWidget *>()) {
@@ -134,9 +158,83 @@ int main(int argc, char **argv)
 			              .hasMatch() &&
 			          last.mid(10) == QStringLiteral("drift (on node %1)").arg(key),
 			      "the node's events cursor lists its event, by the node's whole key, with "
-			      "the time it was heard");
+			      "the time it was heard",
+			      lines ? QStringLiteral("the last line: %1").arg(last)
+			            : QStringLiteral("no list holds the event"));
 		} else {
 			check(false, "a fake fuzznetd for the cursor listens");
+		}
+		(void)unlink(sock.constData());
+
+		/* **A node slow to answer does not stop the window** (10.1109): the
+		 * fake takes two seconds over the cursor, as a node in a round that
+		 * waits on a machine that is off does, and the window's own loop goes
+		 * on meanwhile. Read on its thread, the ask returned only with the
+		 * answer and no timer fired until then. */
+		int slow = socket(AF_UNIX, SOCK_STREAM, 0);
+
+		if (slow >= 0 && bind(slow, (struct sockaddr *)&address, sizeof(address)) == 0 &&
+		    listen(slow, 2) == 0) {
+			pid_t child = fork();
+
+			if (child == 0) {
+				alarm(10);
+				signal(SIGPIPE, SIG_IGN);
+				for (;;) {
+					char   line[256];
+					size_t got = 0;
+					int    fd = accept(slow, nullptr, nullptr);
+
+					if (fd < 0) {
+						_exit(1);
+					}
+					while (got < sizeof(line) && read(fd, line + got, 1) == 1 &&
+					       line[got++] != '\n') {
+					}
+					if (got >= 12 && memcmp(line, "rrpc events ", 12) == 0) {
+						sleep(2);
+						(void)!write(fd, "ok 6%205\n", 9);
+						close(fd);
+						_exit(0);
+					}
+					(void)!write(fd, "error not this fake's\n", 22);
+					close(fd);
+				}
+			}
+			close(slow);
+
+			QElapsedTimer asked;
+			QElapsedTimer since_tick;
+			qint64        longest = 0;
+			int           ticks = 0;
+			QTimer        tick;
+
+			tick.setInterval(20);
+			QObject::connect(&tick, &QTimer::timeout, [&]() {
+				longest = qMax(longest, since_tick.restart());
+				ticks++;
+			});
+			asked.start();
+			window.poll_node();
+			const qint64 returned = asked.elapsed();
+			since_tick.start();
+			tick.start();
+			while (window.node_cursor_reading() && asked.elapsed() < 10000) {
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+			}
+			tick.stop();
+			const qint64 answered = asked.elapsed();
+			waitpid(child, nullptr, 0);
+			check(returned < 1000 && answered >= 1500,
+			      "a slow node's cursor is asked without waiting for its answer",
+			      QStringLiteral("returned after %1 ms, answered after %2 ms")
+			          .arg(returned)
+			          .arg(answered));
+			check(ticks >= 10 && longest < 1000,
+			      "  and the window's own timers go on firing while it is out",
+			      QStringLiteral("%1 ticks, the longest gap %2 ms").arg(ticks).arg(longest));
+		} else {
+			check(false, "a slow fake fuzznetd for the cursor listens");
 		}
 		(void)unlink(sock.constData());
 		(void)rmdir(dir.constData());

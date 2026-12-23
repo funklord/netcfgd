@@ -7073,6 +7073,35 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1109 A tab switch asks less, and the node's cursor is read off the window's thread {#gui-tab-switch}
+
+Status:  settled 2026-12-23
+Decides: gui-tab-switch
+
+After 10.1104, measured again with a stack sampler on the window's thread and its CPU time per
+switch, which holds under load where wall time does not (the ml350 at 150 to 300):
+
+- **`ncfg_tab_group`** (`layout.cpp`) for the four tab levels: Qt's QStackedLayout asks
+  height-for-width of every page, hidden ones too, and the word-wrapped labels shape their text
+  for each ask -- about 30% of a switch. The group answers for the page in front, with the tab
+  bar and frame measured off its last layout, Qt's own answer before the first. CPU per switch,
+  median, 61-66 ms to 26-34; every tab's screenshot pixel-identical, desktop and phone. Rejected:
+  wrapping each page, which breaks `current_pane()`'s identity with the views.
+- **The node's events cursor is read in the thread pool**: on another node it waited up to 8 s,
+  every 5 s, on the window's thread. The socket is still chosen on the window's thread (it reads
+  the client's shared record); a `follow_count` drops an answer that comes after the window
+  moved to another node. The person's own host is held from the estate look's task too (up to
+  5 s when it has to be started).
+- **A pane read since the last event, change or Refresh, less than 2 s ago, is not read again on
+  a switch** -- back and forth between two tabs is instant. The worker proposed 10 s; 2 s keeps
+  "the tab I am looking at is current" (10.1104's comment) to within two seconds for what
+  changes without an event, leases and stations perhaps, and still covers flicking.
+- Left: the stations view read 5.9 s once, synchronously, when the daemon answered slowly; the
+  28 views' reads stay synchronous, as making them asynchronous changes every view.
+- node_menu gains a fake fuzznetd that answers the cursor after 2 s: `poll_node` returns within
+  1 s and the window's 20 ms timer keeps firing. Its events-cursor check failed once at a load
+  near 200 and passed three runs after, at 110.
+
 ## 10.1108 The window sets what the station and the modem now do {#gui-station-modem}
 
 Status:  settled 2026-12-23

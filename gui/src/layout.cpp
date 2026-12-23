@@ -16,6 +16,7 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QRadioButton>
+#include <QStackedWidget>
 #include <QTimer>
 #include <QtMath>
 #ifdef Q_OS_ANDROID
@@ -41,6 +42,40 @@ ncfg_layout ncfg_layout_resolve(const QString &preference)
 		return ncfg_layout::mobile;
 	}
 	return ncfg_layout_for_device();
+}
+
+ncfg_tab_group::ncfg_tab_group(QWidget *parent) : QTabWidget(parent)
+{
+	/* Qt's own stack, the one child of that class a tab widget has. */
+	stack = findChild<QStackedWidget *>(QString(), Qt::FindDirectChildrenOnly);
+	/* A page with another height is in front: the layout round asks again. */
+	connect(this, &QTabWidget::currentChanged, this, [this]() { updateGeometry(); });
+}
+
+bool ncfg_tab_group::hasHeightForWidth() const
+{
+	const QWidget *page = currentWidget();
+
+	return page && page->hasHeightForWidth();
+}
+
+int ncfg_tab_group::heightForWidth(int wide) const
+{
+	const QWidget *page = currentWidget();
+
+	if (!page || !page->hasHeightForWidth()) {
+		return -1;
+	}
+	/* Before the first layout the stack has no size to measure the frame by. */
+	if (!stack || stack->width() <= 0 || stack->height() <= 0 || stack->width() > width() ||
+	    stack->height() > height()) {
+		return QTabWidget::heightForWidth(wide);
+	}
+	const int around_wide = width() - stack->width();
+	const int around_high = height() - stack->height();
+	const int inside = page->heightForWidth(wide - around_wide);
+
+	return inside < 0 ? -1 : qMax(inside, page->minimumSizeHint().height()) + around_high;
 }
 
 QWidget *ncfg_labelled(const QString &label, QWidget *field, QWidget *parent)

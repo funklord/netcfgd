@@ -115,6 +115,8 @@ public slots:
 	 * probe can drive it without waiting on the timer.
 	 */
 	void poll_node();
+	/* Whether a read of the node's cursor is still out, for a probe to wait on. */
+	bool node_cursor_reading() const { return node_polling; }
 	void tab_changed();
 
 	/* An event says the machine moved. Restarts the settle timer rather than
@@ -169,6 +171,12 @@ private:
 	size_t             node_cursor = 0;
 	bool               cursor_known = false;
 	int                blind_ticks = 0;
+	/* The cursor is read off the window's thread (10.1109): whether a read is
+	 * out, and which following of a node it belongs to. */
+	bool               node_polling = false;
+	unsigned           follow_count = 0;
+	void               node_cursor_answered(const QByteArray &key, unsigned following,
+	                                        const struct ncfg_node_cursor_answer &answer);
 	QTabWidget        *tabs;
 	/* The three groups. Thirteen tabs in one row is a list to read rather
 	 * than a place to look, and the grouping is the question an operator
@@ -208,6 +216,21 @@ private:
 	 * status bar describing the pane the operator just left, which is the
 	 * kind of small lie that costs somebody an hour. */
 	QHash<QWidget *, QString> summaries;
+
+	/* Asks the pane in front, the tray and the estate, as `refresh` does,
+	 * without saying the machine moved. */
+	void read_front();
+	/* How often something said the machine may have moved, and when each pane
+	 * was last read and at which count: a tab switch reads a pane again only
+	 * where it is older than either (10.1109). */
+	struct pane_read {
+		unsigned moved;
+		qint64   at;
+	};
+	static constexpr qint64     PANE_FRESH_MS = 2000;
+	unsigned                    machine_moved = 0;
+	QElapsedTimer               panes_clock;
+	QHash<QWidget *, pane_read> panes_read;
 };
 
 #endif /* NCFG_MAIN_WINDOW_H */

@@ -77,10 +77,18 @@ extern "C" {
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QLoggingCategory>
+
+#include <memory>
 
 #ifndef Q_OS_ANDROID
 #include <unistd.h>
 #endif
+
+namespace {
+/* What the window decided as it ran: a read skipped, an answer dropped. */
+Q_LOGGING_CATEGORY(window_log, "netcfgd.gui.window", QtInfoMsg)
+}
 
 /* How long a sentence stands in the status line before a count takes it. */
 static const int STATUS_HELD = 15000;
@@ -103,7 +111,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	where = host_line;
 	layout->addWidget(where);
 
-	tabs = new QTabWidget(central);
+	tabs = new ncfg_tab_group(central);
 
 	/* **Three groups, and the split is the question an operator arrives
 	 * with.** Thirteen tabs in one row was the cost of a tab per fundamental
@@ -119,9 +127,9 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 * Nested tabs rather than a sidebar, because the second level is where
 	 * the tabs already were: an operator who knew where `dns` was still finds
 	 * it in two clicks, and nothing had to be renamed. */
-	machine = new QTabWidget(tabs);
-	configuration = new QTabWidget(tabs);
-	changes = new QTabWidget(tabs);
+	machine = new ncfg_tab_group(tabs);
+	configuration = new ncfg_tab_group(tabs);
+	changes = new ncfg_tab_group(tabs);
 
 	links = new ncfg_links_view(connection, machine);
 	devices = new ncfg_devices_view(connection, machine);
@@ -617,6 +625,9 @@ struct ncfg_estate_answers {
 	QList<QByteArray> through_root;
 	bool              root_answered = false;
 	QList<QByteArray> visits;
+	/* Whether the person's own host was to be held first, and was. */
+	bool              holding = false;
+	bool              started = false;
 };
 
 namespace {
@@ -642,14 +653,22 @@ QList<QByteArray> as_keys(char (*keys)[NCFG_FUZZNET_KEY_TEXT], size_t count)
 	return out;
 }
 
-/* The asks alone, and nothing shared: safe off the window's thread. */
-ncfg_estate_answers ask_estate(const QByteArray &root_run)
+/* The asks alone, and nothing shared: safe off the window's thread. HOLDING
+ * holds the person's own host first, which may start it and wait up to 5 s for
+ * it to answer (0314). */
+ncfg_estate_answers ask_estate(const QByteArray &root_run, bool holding)
 {
 	static thread_local char keys[256][NCFG_FUZZNET_KEY_TEXT];
 	char                     socket[1100];
 	char                     ignored[NCFG_ERROR_MAX];
 	size_t                   count = 0;
-	ncfg_estate_answers           answers;
+	ncfg_estate_answers      answers;
+
+	answers.holding = holding;
+	if (holding) {
+		answers.started =
+		    ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, ignored, sizeof(ignored)) != 0;
+	}
 
 	if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
 	    ncfg_fuzznet_members(socket, keys, 256u, &count, ignored, sizeof(ignored))) {
@@ -673,13 +692,18 @@ ncfg_estate_answers ask_estate(const QByteArray &root_run)
 }
 
 /* Held for as long as this window runs, by a person who has joined something
- * (0314): their daemon is what knows, and it stops with the last client. */
-void hold_own_host()
+ * (0314): their daemon is what knows, and it stops with the last client. Asked
+ * by the look; what it came to is kept here, on the window's thread. */
+bool own_host_wanted()
 {
-	char ignored[NCFG_ERROR_MAX];
+	return !estate_started && estate_root_run.isEmpty();
+}
 
-	if (!estate_started && estate_root_run.isEmpty()) {
-		estate_started = ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, ignored, sizeof(ignored)) != 0;
+void own_host_held(const ncfg_estate_answers &answers)
+{
+	if (answers.holding && answers.started && !estate_started) {
+		estate_started = true;
+		qCInfo(window_log, "this person's own host is held for as long as the window runs");
 	}
 }
 
@@ -766,11 +790,12 @@ void ncfg_main_window::look_for_members()
 		return;
 	}
 	members_asking = true;
-	hold_own_host();
+	/* The hold too (10.1109): a host that is started is waited for, up to 5 s. */
+	const bool                 holding = own_host_wanted();
 	const QByteArray           root_run = estate_root_run;
 	QPointer<ncfg_main_window> window(this);
-	QThreadPool::globalInstance()->start([window, root_run]() {
-		const ncfg_estate_answers answers = ask_estate(root_run);
+	QThreadPool::globalInstance()->start([window, root_run, holding]() {
+		const ncfg_estate_answers answers = ask_estate(root_run, holding);
 
 		QMetaObject::invokeMethod(qApp, [window, answers]() {
 			if (window) {
@@ -783,6 +808,7 @@ void ncfg_main_window::look_for_members()
 void ncfg_main_window::members_answered(const ncfg_estate_answers &answers)
 {
 	members_asking = false;
+	own_host_held(answers);
 	/* Decided just now: root's node is asked too, by the next look. */
 	if (decide_root(answers)) {
 		members_again = true;
@@ -809,32 +835,91 @@ QStringList ncfg_main_window::estate_members()
 {
 	ncfg_estate_answers answers;
 
-	hold_own_host();
-	answers = ask_estate(estate_root_run);
+	answers = ask_estate(estate_root_run, own_host_wanted());
+	own_host_held(answers);
 	if (decide_root(answers)) {
-		answers = ask_estate(estate_root_run);
+		answers = ask_estate(estate_root_run, false);
 	}
 	return apply_estate(answers);
 }
 
-void ncfg_main_window::poll_node()
-{
-	static char subjects[64][NCFG_FUZZNET_SUBJECT_TEXT];
-	char        socket[1100];
-	char        err[NCFG_ERROR_MAX];
+/* What a node's events cursor said, read off the window's thread (10.1109). */
+struct ncfg_node_cursor_answer {
+	bool        answered = false;
 	size_t      next = 0;
 	size_t      first = 0;
-	size_t      count = 0;
+	QStringList subjects;
+	QString     error;
+};
+
+void ncfg_main_window::poll_node()
+{
+	char             socket[1100];
 	const QByteArray key = connection->node().toUtf8();
 
 	if (key.isEmpty()) {
 		return;
 	}
-	const size_t from = cursor_known ? node_cursor : (size_t)-1 / 2u;
-	if (!ncfg_fuzznet_at_socket_for(key.constData(), socket, sizeof(socket)) ||
-	    !ncfg_fuzznet_events_at(socket, key.constData(), from, &next, &first, subjects, 64u,
-	                            &count, err, sizeof(err))) {
+	/* **One read at a time**: across the estate a read waits up to 8 s, longer
+	 * than the tick, and the next tick asks again. */
+	if (node_polling) {
+		qCDebug(window_log, "the node's events cursor is still being read; this tick is skipped");
+		return;
+	}
+	/* Which socket reaches the node is the client's shared record: decided here. */
+	if (!ncfg_fuzznet_at_socket_for(key.constData(), socket, sizeof(socket))) {
+		node_cursor_answered(key, follow_count, ncfg_node_cursor_answer());
+		return;
+	}
+	const QByteArray socket_path(socket);
+	const size_t     from = cursor_known ? node_cursor : (size_t)-1 / 2u;
+	const unsigned   following = follow_count;
+	QPointer<ncfg_main_window> window(this);
+
+	node_polling = true;
+	/* **Off the window's thread** (10.1109): a read across the estate waits on
+	 * the node for up to 8 s, and every 5 s the window waited with it. */
+	QThreadPool::globalInstance()->start([window, key, socket_path, from, following]() {
+		std::unique_ptr<char[][NCFG_FUZZNET_SUBJECT_TEXT]> subjects(
+		    new char[64][NCFG_FUZZNET_SUBJECT_TEXT]);
+		char                    err[NCFG_ERROR_MAX];
+		size_t                  count = 0;
+		ncfg_node_cursor_answer answer;
+
+		answer.answered = ncfg_fuzznet_events_at(socket_path.constData(), key.constData(), from,
+		                                         &answer.next, &answer.first, subjects.get(), 64u,
+		                                         &count, err, sizeof(err)) != 0;
+		if (answer.answered) {
+			for (size_t at = 0; at < count; at++) {
+				answer.subjects << QString::fromUtf8(subjects[at]);
+			}
+		} else {
+			answer.error = QString::fromUtf8(err);
+		}
+		QMetaObject::invokeMethod(qApp, [window, key, following, answer]() {
+			if (window) {
+				window->node_cursor_answered(key, following, answer);
+			}
+		}, Qt::QueuedConnection);
+	});
+}
+
+void ncfg_main_window::node_cursor_answered(const QByteArray &key, unsigned following,
+                                            const ncfg_node_cursor_answer &answer)
+{
+	node_polling = false;
+	/* Another node, or this one followed again, since it was asked: its cursor
+	 * is not this one's. */
+	if (following != follow_count || key != connection->node().toUtf8()) {
+		qCDebug(window_log,
+		        "the events cursor of node %s came after the window moved on; dropped",
+		        key.left(16).constData());
+		return;
+	}
+	if (!answer.answered) {
 		/* No cursor to read: refresh on the old clock rather than never. */
+		qCDebug(window_log, "the events cursor of node %s could not be read: %s",
+		        key.left(16).constData(), qUtf8Printable(answer.error));
 		if (++blind_ticks >= 3) {
 			blind_ticks = 0;
 			refresh();
@@ -845,16 +930,15 @@ void ncfg_main_window::poll_node()
 	if (!cursor_known) {
 		/* Where the node is now; what came before was shown when opened. */
 		cursor_known = true;
-		node_cursor = next;
+		node_cursor = answer.next;
 		return;
 	}
-	const bool moved = count > 0 || first > node_cursor || next < node_cursor;
-	for (size_t at = 0; at < count; at++) {
-		const char *word = strncmp(subjects[at], "net-", 4) == 0 ? subjects[at] + 4
-		                                                         : subjects[at];
-		events->from_node(QString::fromUtf8(word));
+	const bool moved = !answer.subjects.isEmpty() || answer.first > node_cursor ||
+	                   answer.next < node_cursor;
+	for (const QString &subject : answer.subjects) {
+		events->from_node(subject.startsWith(QLatin1String("net-")) ? subject.mid(4) : subject);
 	}
-	node_cursor = next;
+	node_cursor = answer.next;
 	if (moved) {
 		refresh();
 	}
@@ -878,6 +962,8 @@ void ncfg_main_window::follow_node()
 	/* A cursor is one node's: a new node is read from where it is now. */
 	cursor_known = false;
 	blind_ticks = 0;
+	/* A read still out is the old node's, or the old visit's: its answer is dropped. */
+	follow_count++;
 	if (connection->node().isEmpty()) {
 		poll->stop();
 	} else if (!poll->isActive()) {
@@ -1123,6 +1209,13 @@ bool ncfg_main_window::eventFilter(QObject *watched, QEvent *event)
 
 void ncfg_main_window::refresh()
 {
+	/* Whatever asked, the machine may have moved: every pane is to be read again. */
+	machine_moved++;
+	read_front();
+}
+
+void ncfg_main_window::read_front()
+{
 	/*
 	 * **Before anything is asked.** netcfgd is restarted by every package
 	 * upgrade, which closes this socket; without this the window reports an
@@ -1197,10 +1290,15 @@ void ncfg_main_window::refresh()
 	} else if (current == events) {
 		events->refresh();
 	}
+	if (!panes_clock.isValid()) {
+		panes_clock.start();
+	}
+	panes_read.insert(current, { machine_moved, panes_clock.elapsed() });
 }
 
 void ncfg_main_window::reload()
 {
+	machine_moved++;
 	links->refresh();
 	devices->refresh();
 	plan->refresh();
@@ -1308,8 +1406,22 @@ void ncfg_main_window::tab_changed()
 	/* And ask again for the tab now in front of the operator. Without this a
 	 * pane that went stale while another was showing stays stale until the
 	 * next event, and "the tab I am looking at is current" is the property
-	 * worth having. */
-	refresh();
+	 * worth having.
+	 *
+	 * **Unless nothing can have moved since it was read** (10.1109): read
+	 * since the last event, change or Refresh, and less than PANE_FRESH_MS
+	 * ago. Every read is a round trip, through fuzznet to another machine
+	 * where the window is on one, and switching back to a tab just seen
+	 * waited for it all again. The clock bounds what moves without saying. */
+	const auto read = panes_read.constFind(shown_pane);
+	if (read != panes_read.constEnd() && read->moved == machine_moved &&
+	    panes_clock.elapsed() - read->at < PANE_FRESH_MS) {
+		qCDebug(window_log,
+		        "the pane in front was read %lld ms ago and nothing has moved since; not read again",
+		        (long long)(panes_clock.elapsed() - read->at));
+		return;
+	}
+	read_front();
 }
 
 void ncfg_main_window::moved()
