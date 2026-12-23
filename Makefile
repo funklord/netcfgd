@@ -2706,12 +2706,13 @@ hull-regdom-heard:
 		exit 1; \
 	fi
 
-# A cellular bearer by netcfgd-modem-mbim and netcfgd (10.1095), on hull's
-# MBIM modem: one vm, `(modem mbim)`, once on an APN given a bearer and once
-# on one refused. Needs hull 0.90-061 and mbimcli on the host.
+# A cellular bearer by netcfgd and its modem helpers (10.1095, 10.1098), on
+# hull's modems: `(modem mbim)` with netcfgd-modem-mbim and `(modem at)` with
+# netcfgd-modem-at, each once on an APN given a bearer and once on one
+# refused. Needs hull 0.90-064 and mbimcli on the host.
 hull-modem:
 	@$(MAKE) --no-print-directory -C c
-	@timeout -k 30 400 sh tests/hull/modem/run.sh $(HULL)
+	@timeout -k 30 900 sh tests/hull/modem/run.sh $(HULL)
 
 # A roam within one network by netcfgd's own station (10.1091), on an air of
 # hull's: two access points of one SSID and a station, three vms, the signals

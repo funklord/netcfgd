@@ -58,6 +58,9 @@ parser.add_argument(
 )
 parser.add_argument("--dns", default="10.255.0.10,10.255.0.42")
 parser.add_argument("--never-attach", action="store_true")
+# An LTE module that does not dial for itself: attached from the start, its
+# context inactive until `AT+CGACT=1,1` (10.1098).
+parser.add_argument("--lte-no-autoconnect", action="store_true")
 parser.add_argument("--iccid", default="8944000000000000000")
 # A modem that hears and says nothing: the helper must say so rather than
 # carry on as though it had been answered.
@@ -173,8 +176,20 @@ while True:
 	elif line == "AT+CGREG?":
 		answer("\r\n+CGREG: 0,1\r\n\r\nOK\r\n")
 	elif line == "AT+CGATT?":
-		up = state["apn"] and not args.never_attach
+		up = (state["apn"] or args.lte_no_autoconnect) and not args.never_attach
 		answer("\r\n+CGATT: %d\r\n\r\nOK\r\n" % (1 if up else 0))
+	elif line == "AT+CGACT?":
+		if args.lte_no_autoconnect:
+			active = state.get("activated", False)
+		else:
+			active = bool(state["apn"]) and not args.never_attach
+		answer("\r\n+CGACT: 1,%d\r\n\r\nOK\r\n" % (1 if active else 0))
+	elif line == "AT+CGACT=1,1":
+		if args.never_attach:
+			answer("\r\n+CME ERROR: 133\r\n")
+		else:
+			state["activated"] = True
+			answer("\r\nOK\r\n")
 	elif line in ("AT+CCID", "AT+QCCID"):
 		answer("\r\n+CCID: %s\r\n\r\nOK\r\n" % args.iccid)
 	elif line == "AT+CEER":

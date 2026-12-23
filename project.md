@@ -7073,6 +7073,37 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1098 The AT helper activates the context an LTE module leaves down, shown on hull's AT modem {#modem-at-hull}
+
+Status:  settled 2026-12-23
+Decides: modem-at-hull
+
+hull 0.90-064's `(modem at)`: an AT tty (cdc_acm) and a USB ECM link (cdc_ether, usb0) whose
+carrier is up exactly while context 1 is active, leased by the module's DHCP (10.64.64.2/24), APN
+`refused` turned down with `+CME ERROR: 133`. `make hull-modem` runs it beside 10.1095's MBIM
+modem: netcfgd with `config = "dhcp"` on usb0 and `sim = ["socket"]` in the modem block, and
+`netcfgd-modem-at monitor`. 13 checks over the two modems.
+
+- **Found, and fixed: `attached` was the packet service, not a bearer.** The helper read
+  `AT+CGATT?`. An LTE module is attached from registration, `+CGATT: 1` before anything is asked,
+  so the helper said "attached" at once, never activated the context, and the ECM link stayed
+  without carrier -- and said "attached" on the refused APN too. It reads `AT+CGACT?` now, context
+  1's own state, and activates it after its 20 s wait as before; `+CGATT?` only where the firmware
+  refuses `+CGACT?`. The fake (`tests/live/fake_at_modem.py`) had modelled only a module that dials
+  for itself; `--lte-no-autoconnect` is the other kind, and `modem_at.sh` fails on it with the old
+  helper (the control).
+- **The resolver is left alone, as first-run.md settles** (*No `dns { }`*): netcfgd writes no
+  resolver file from the module's lease and its plan names usb0 and why. The check puts a
+  placeholder resolver in first, since hull's lease names the host's own 10.0.0.1, the same as the
+  guest's inherited file, and a check comparing with the lease passed with netcfgd writing nothing.
+- **Open, recorded in the helper's header and now on the backlog**: the PDP context's resolvers
+  (`+CGCONTRDP`, printed as "granted resolvers") are the working ones on the module measured and
+  reach netcfgd by no path; making them a report needs netcfgd to say which of a lease's and a
+  context's nameservers win.
+- **Test machinery**: dhcpcd runs the installed hook without netcfgd's environment, so the lease is
+  written to /run/netcfgd whatever `NCFG_RUN_DIR` says -- the guest mounts a tmpfs on /run, as the
+  hook's header asks of a test. The MBIM half is untouched.
+
 ## 10.1097 hostup belongs to fuzznet; netcfgd's copy retires when fuzznet's lands {#hostup-to-fuzznet}
 
 Status:  settled 2026-12-23

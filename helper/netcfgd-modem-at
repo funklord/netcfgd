@@ -353,7 +353,20 @@ registered() {
 	return 1
 }
 
+# **A bearer up is context 1 active, not the packet service attached.** An
+# LTE module is attached from registration -- `+CGATT: 1` before anything is
+# asked -- with no context of ours active, so the ECM link has no carrier and
+# nothing to lease. Reading `+CGATT` alone, this said "attached" there, never
+# activated the context, and said it on an APN the network refuses too:
+# hull's `(modem at)`, 2026-12-23 (project.md 10.1098). `+CGACT?` is the
+# context's own state; firmware that refuses it is read by `+CGATT` as
+# before.
 attached() {
+	answer=$(at "AT+CGACT?" || true)
+	case $answer in
+	*"+CGACT: 1,1"*) return 0 ;;
+	*"+CGACT:"*) return 1 ;;
+	esac
 	case $(at "AT+CGATT?" || true) in
 	*"+CGATT: 1"*) return 0 ;;
 	esac

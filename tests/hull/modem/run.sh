@@ -4,7 +4,10 @@
 # a bearer on APN `internet` and gives 10.64.64.2/24 with its gateway and DNS
 # at 10.64.64.1, and turns down APN `refused` by cause 33. netcfgd and its
 # helper netcfgd-modem-mbim run in the machine, the helper writing the
-# interface report and netcfgd configuring wwan0 from it.
+# interface report and netcfgd configuring wwan0 from it. And hull 0.90-064's
+# `(modem at)`, an AT tty and a USB ECM link, with netcfgd-modem-at: usb0
+# leased by DHCP from the module once the helper has activated the context
+# (project.md 10.1098), the card's ICCID reported, a refused APN left dark.
 #
 #     sh tests/hull/modem/run.sh HULL      from the repository's root,
 #                                          after `make -C c`
@@ -32,18 +35,24 @@ chmod 700 "$dir/run"
 XDG_RUNTIME_DIR=$dir/run
 export XDG_RUNTIME_DIR
 cp c/netcfgd "$dir/payload/netcfgd"
-cp helper/netcfgd-modem-mbim "$here/guest.sh" "$dir/payload/"
+cp helper/netcfgd-modem-mbim helper/netcfgd-modem-at "$here/guest.sh" "$here/guest-at.sh" "$dir/payload/"
 failures=0
 cases=0
 
-for apn in internet refused; do
-	printf '(machine (source "dir:/") (backend vm) (mutable overlay) (network none) (hostname "cell") (modem mbim) (volumes (volume (host "%s") (guest "/payload") (mode ro))) (command "/bin/sh" "/payload/guest.sh" "%s"))\n' \
-		"$dir/payload" "$apn" > "$dir/$apn.conf"
-	(cd / && timeout -k 3 150 "$HULL" run -f "$dir/$apn.conf") > "$dir/$apn.out" 2>&1
-	grep -q '^GUEST DONE' "$dir/$apn.out" || {
+# Each modem on each APN: hull's MBIM one with netcfgd-modem-mbim, and its AT
+# tty + USB ECM one (hull 0.90-064) with netcfgd-modem-at.
+for run in mbim:internet mbim:refused at:internet at:refused; do
+	modem=${run%%:*}
+	apn=${run#*:}
+	guest=guest.sh
+	[ "$modem" = at ] && guest=guest-at.sh
+	printf '(machine (source "dir:/") (backend vm) (mutable overlay) (network none) (hostname "cell") (modem %s) (volumes (volume (host "%s") (guest "/payload") (mode ro))) (command "/bin/sh" "/payload/%s" "%s"))\n' \
+		"$modem" "$dir/payload" "$guest" "$apn" > "$dir/$modem-$apn.conf"
+	(cd / && timeout -k 3 170 "$HULL" run -f "$dir/$modem-$apn.conf") > "$dir/$modem-$apn.out" 2>&1
+	grep -q '^GUEST DONE' "$dir/$modem-$apn.out" || {
 		failures=$((failures + 1))
-		echo "modem: FAIL: the machine on APN $apn did not finish"
-		sed 's/^/    /' "$dir/$apn.out" | tail -40
+		echo "modem: FAIL: the $modem machine on APN $apn did not finish"
+		sed 's/^/    /' "$dir/$modem-$apn.out" | tail -40
 		continue
 	}
 	while read -r _ name verdict; do
@@ -55,11 +64,11 @@ for apn in internet refused; do
 			printf 'modem: %-40s FAILED\n' "$name"
 		fi
 	done <<EOT
-$(grep '^CHECK ' "$dir/$apn.out")
+$(grep '^CHECK ' "$dir/$modem-$apn.out")
 EOT
-	[ "$failures" -eq 0 ] || grep -vE '^CHECK ' "$dir/$apn.out" | sed 's/^/    /' | tail -40
+	[ "$failures" -eq 0 ] || grep -vE '^CHECK ' "$dir/$modem-$apn.out" | sed 's/^/    /' | tail -40
 done
-[ "$cases" -ge 5 ] || { echo "modem: only $cases checks were read"; failures=$((failures + 1)); }
+[ "$cases" -ge 11 ] || { echo "modem: only $cases checks were read"; failures=$((failures + 1)); }
 rm -rf "${dir:?}"
 printf 'modem: %u checks, %u failed\n' "$cases" "$failures"
 [ "$failures" -eq 0 ]

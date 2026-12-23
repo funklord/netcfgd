@@ -192,6 +192,16 @@ out=$(sh "$helper" iccid -p "$port" 2>&1 || true)
 contains "the iccid is readable" "$out" "8944111122223333444"
 stop_modem
 
+# 4b. An LTE module that does not dial for itself (10.1098): attached from
+#     registration with no context active. `+CGATT: 1` is not a bearer: the
+#     helper activates context 1 itself, after its wait, and only then says
+#     attached. Before, it said attached at once and the ECM link stayed dark.
+start_modem --lte-no-autoconnect
+out=$(sh "$helper" attach -p "$port" -a im.cxn 2>&1 || true)
+contains "an LTE module attached with no context has it activated" "$out" "activating context 1"
+contains "  and is then attached" "$out" "netcfgd-modem-at: attached"
+stop_modem
+
 # 5. A modem that registers but never attaches fails rather than hanging, and
 #    says so. A helper that waited for ever here is one that never reports a
 #    dead bearer.
