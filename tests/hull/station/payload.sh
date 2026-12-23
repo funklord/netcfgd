@@ -150,6 +150,68 @@ grep -q '^end unfit' "$work/said"; ok "one that asks for more than this does is 
 say "     $(cat "$work/said")"
 silence
 
+# ---- WPA3-Personal (10.1099): SAE by hash to element, the station its own SME,
+# protected management frames required. $1 a passphrase, $2 seconds, $3 wpa3 or both.
+join3() {
+	NCFG_LOG=debug "$try" wlan1 ours "$1" "$2" "$3" > "$work/said" 2> "$work/station.log" &
+	joined=$!
+	n=0
+	until grep -q . "$work/said" || [ "$n" -ge 200 ]; do sleep 0.1; n=$((n + 1)); done
+}
+# Each case's own words kept in the verdict, and the scan cache emptied between
+# them: hwsim's access point keeps its address across configurations, so an
+# entry heard under the last would be read as this one's.
+# The flush is a scan, refused while another runs -- as one a station that ended by
+# itself may have left -- so it is asked until it is done, ten seconds at most.
+flush() {
+	n=0
+	until iw dev wlan1 scan flush > /dev/null 2>&1 || [ "$n" -ge 20 ]; do sleep 0.5; n=$((n + 1)); done
+}
+leave() {
+	say "     $(head -c 300 "$work/said")"
+	kill "$joined" 2>/dev/null; wait "$joined" 2>/dev/null; silence; flush
+}
+flush
+serve sae wpa_key_mgmt=SAE ieee80211w=2 sae_pwe=1 wpa_group_rekey=5
+join3 "correct horse" 40 wpa3
+grep -q '^up ' "$work/said"; ok "WPA3: hostapd and the station agree by SAE, hash to element" $?
+crosses; ok "  and a packet crosses" $?
+inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+grep -q 'AKMSuiteSelector=00-0f-ac-8' "$work/sta" && grep -q '\[MFP\]' "$work/sta" && grep -q '^sae_group=19' "$work/sta"
+ok "  hostapd has it by AKM 8 in group 19, its management frames protected" $?
+sleep 12
+crosses; ok "  and a packet crosses after the group key, and its management one, changed" $?
+n=$(grep -c 'changed the group key' "$work/station.log")
+[ "$n" -ge 1 ]; ok "  changed $n time(s)" $?
+leave
+serve sae-both wpa_key_mgmt=SAE ieee80211w=2 sae_pwe=2
+join3 "correct horse" 30 wpa3
+grep -q '^up ' "$work/said"; ok "an access point offering both ways of the element is joined by hash to element" $?
+leave
+serve sae-hunting wpa_key_mgmt=SAE ieee80211w=2 sae_pwe=0
+join3 "correct horse" 20 wpa3
+wait "$joined"
+grep -q '^end unfit' "$work/said" && grep -q 'hunting and pecking' "$work/said"
+ok "one offering hunting and pecking alone is left, and said why (step 3b)" $?
+leave
+serve transition "wpa_key_mgmt=WPA-PSK SAE" ieee80211w=1 sae_pwe=2
+join3 "correct horse" 30 both
+grep -q '^up ' "$work/said"; ok "a network of WPA2 and WPA3 is joined" $?
+inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+grep -q 'AKMSuiteSelector=00-0f-ac-8' "$work/sta"; ok "  by SAE and not by the passphrase it also takes" $?
+leave
+serve sae wpa_key_mgmt=SAE ieee80211w=2 sae_pwe=1
+join3 "wrong horse" 30 wpa3
+wait "$joined"
+grep -q '^end turned-away' "$work/said"; ok "another password does not finish SAE, and nothing crosses" $?
+leave
+serve plain
+join3 "correct horse" 20 wpa3
+wait "$joined"
+grep -q '^end unfit' "$work/said" && grep -q 'no SAE' "$work/said"
+ok "a station of WPA3 alone does not join a network of WPA2's (no downgrade)" $?
+leave
+
 if [ "$failed" -eq 0 ]; then say "VERDICT ok"; else
 	say "VERDICT bad"
 	for log in said station.log hostapd.log sta heard setup.log; do

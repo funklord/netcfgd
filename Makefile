@@ -3160,7 +3160,7 @@ hull-station:
 	@$(call hull_image,regdom)
 	@rm -f tests/hull/station/verdict/station
 	@$(call hull_verdict,tests/hull/station/verdict)
-	@$(CC) -std=c11 -Os -Wall -Wextra -D_DEFAULT_SOURCE -ffunction-sections -Ic/include -Ic/tests \
+	@$(CC) -std=c11 -Os -Wall -Wextra -D_DEFAULT_SOURCE -ffunction-sections -Ic/include -Iclient -Ic/tests \
 		tests/hull/station/try_station.c c/libncfg.a c/mbedtls.a c/ncfg_json.o -Wl,--gc-sections \
 		-o tests/hull/station/verdict/try_station
 	@timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f tests/hull/station/hull.conf || true

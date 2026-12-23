@@ -7137,9 +7137,16 @@ The steps, each committed apart (dirigent 40-44):
    group and management keys out of message 3, a message 3 without the IGTK ending it.
    `fuzz/eapol_key.c` takes every input both ways in; 2.4 million in 150 s, no crash. Installing the
    IGTK for BIP is the SME's, step 3.
-5. **hull, against hostapd**: `sae_pwe` 0, 1 and 2; a transition-mode network (PSK and SAE) where
-   the station must take SAE and not be talked down; commits reflected, out of range and off the
-   curve; anti-clogging.
+5. **hull, against hostapd** (`make hull-station`, its WPA3 section): `sae_pwe=1` joined by SAE --
+   hostapd's `AKMSuiteSelector=00-0f-ac-8`, `sae_group=19`, `[MFP]` -- traffic across it and across
+   two group rekeys with their IGTKs; `sae_pwe=2` joined by H2E; `sae_pwe=0` left, and said why
+   (3b); a transition network (PSK and SAE) joined by SAE and not the passphrase it also takes;
+   another password turned away when hostapd refuses the confirm; and a WPA2-only network not
+   joined by a station of WPA3 alone. Reflection, out-of-range and off-curve commits are the unit
+   tests' and the fuzzer's, since hostapd never sends them. Not measured: timing on the air.
+   **The rig's own trap**: hwsim's access point keeps its address across configurations, so a
+   scan entry heard under one is read as the next's; the flush is a scan, refused while another
+   runs, and is now asked until it is done.
 
 - **Group 19 only.** REVmd's production groups start at 19 and hostapd offers 19 unless told; 20
   and 21 are a curve each more of Mbed TLS. **H2E and hunting and pecking both**: hostapd's default
