@@ -408,6 +408,10 @@ fi
 # The estate's rules (fuzznet's sec 1899): every machine let look and no more, and
 # B, a member, reads what A's `remote` opens to its estate and changes nothing,
 # though that opens admin and A takes no visitor.
+# **Rules start from everything allowed** (fuzznet sec 1935): a rule that gives `look`
+# holds nobody to it unless the start is each machine's own, `none`, as here -- which
+# is also what lets B reload A again once the rule is gone, by A's `remote`.
+ask "$R/a.sock" 'set rule default none' > /dev/null
 rule=$(ask "$R/a.sock" 'add rule look everything all machine:all' | sed -n 's/^ok \([^ ]*\).*/\1/p')
 said_by() { # $1 a word to wait for, 2.. the command: its answer, asked again for 20 s
 	word=$1

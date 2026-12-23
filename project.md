@@ -7073,6 +7073,29 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1100 fuzznet 92fd6534: rules start from allow, and `ncfg hosts let` holds a host by a ban {#pin-rules-allow}
+
+Status:  settled 2026-12-23
+Decides: pin-rules-allow
+
+The pin moved from 08e0ed52 to 92fd6534, 37 commits, for the holder's ruling that fuzznet owns
+hostup and the way a machine goes off (10.1097; fuzznet secs 1943, 1944). With it came fuzznet's
+sec 1935: **an estate's rules start from everything allowed**, to its own hosts and person.
+
+- **`ncfg hosts let HOST view` (10.1088) is now a ban and its exception.** A rule giving `look`
+  gives nothing more where everything is allowed, and held nobody to it: node_fleet's "B looks at
+  A and changes nothing" failed on the new pin. So `none` writes `nothing everything all
+  MACHINE`, `view` and `laptop` the same with `still look` or `still use` beside it (fuzznet's
+  exception to a ban, listed as `still-look`), and `admin` a giving `manage`; the list shows a ban
+  with its exception as the exception's tier. Both read alike under a start of `deny`.
+- Two tests asked what the old start had: node_fleet's "every machine let look and no more" sets
+  `set rule default none` first, fuzznet's own word for each machine deciding; node_serve's
+  record count names its two records, fuzznet's founding host writing `decided/visit/default`
+  beside them now.
+- Still to move onto this pin (dirigent 39): hostup by `fzn_hostup_user`, `host/wake` by
+  `fzn_daemon_setting_derived`, `global { node }` retired for fuzznet's `idle-off`, and the
+  machine list onto `fzn_estate_tree`.
+
 ## 10.1099 WPA3-Personal in netcfgd's own station: SAE, in five steps {#station-sae}
 
 Status:  settled 2026-12-23

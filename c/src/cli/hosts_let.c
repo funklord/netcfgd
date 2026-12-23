@@ -12,6 +12,12 @@
  * (`ncfg_node_visit_t`) and lowers `remote` to it. **The rule is a machine's and not a
  * host's**, as whoever is on that machine can use any host there; and it is about all
  * that fuzznet offers, not netcfgd alone.
+ *
+ * **Held to less is a ban and its exception** (fuzznet sec 1935, a9f9aa3b): an estate's
+ * rules start from everything allowed, so a rule that gives `look` gives nothing more and
+ * holds nobody to it. So `none` is `nothing everything all MACHINE`, and `view` and
+ * `laptop` the same with `still look` or `still use` beside it, which give over the ban
+ * that much; under a start of `deny` they read the same. `admin` gives `manage`.
  */
 #include "subcommand_internal.h"
 
@@ -29,7 +35,7 @@
 
 typedef struct {
 	char id[9];
-	char level[8];
+	char level[16]; /* `still-look` the longest */
 	char what[80];
 	char where[160];
 	char who[256];
@@ -38,11 +44,12 @@ typedef struct {
 /* netcfgd's tiers and what fuzznet calls the same. */
 static const struct {
 	const char *tier, *level, *says;
+	int         banned; /* written as `nothing`, with `still LEVEL` beside it but for none */
 } levels[] = {
-	{ "none", "nothing", "may do nothing on the estate's other machines" },
-	{ "view", "look", "may look at the estate's other machines, and change nothing there" },
-	{ "laptop", "use", "may do what a laptop's user would on the estate's other machines" },
-	{ "admin", "manage", "may do everything on the estate's other machines" },
+	{ "none", "nothing", "may do nothing on the estate's other machines", 1 },
+	{ "view", "look", "may look at the estate's other machines, and change nothing there", 1 },
+	{ "laptop", "use", "may do what a laptop's user would on the estate's other machines", 1 },
+	{ "admin", "manage", "may do everything on the estate's other machines", 0 },
 };
 #define LEVELS (sizeof(levels) / sizeof(levels[0]))
 
@@ -50,6 +57,10 @@ static const char *tier_of(const char *level)
 {
 	size_t at;
 
+	/* `still-look` is the exception to a ban, and the tier is what it lets. */
+	if (strncmp(level, "still-", 6u) == 0) {
+		level += 6;
+	}
 	for (at = 0; at < LEVELS; at++) {
 		if (strcmp(levels[at].level, level) == 0) {
 			return levels[at].tier;
@@ -222,7 +233,20 @@ static int list(const ncfg_cli_options_t *options, const rule_t *rules, size_t c
 	for (at = 0; at < count; at++) {
 		const rule_t *rule = &rules[at];
 		char          who[1024];
+		size_t        other;
 
+		/* A ban with its exception beside it is one thing said: the exception's tier. */
+		if (strcmp(rule->level, "nothing") == 0) {
+			for (other = 0; other < count; other++) {
+				if (strncmp(rules[other].level, "still-", 6u) == 0 && strcmp(rules[other].who, rule->who) == 0 &&
+				    strcmp(rules[other].what, rule->what) == 0 && strcmp(rules[other].where, rule->where) == 0) {
+					break;
+				}
+			}
+			if (other < count) {
+				continue;
+			}
+		}
 		if (strcmp(rule->who, "machine:all") == 0) {
 			(void)snprintf(who, sizeof(who), "every host");
 		} else if (strncmp(rule->who, "machine:", 8u) == 0) {
@@ -308,9 +332,16 @@ int ncfg_cli_hosts_let(const ncfg_cli_options_t *options, const char **rest, siz
 	}
 	/* The new one before the old are taken, so that it is never without one. */
 	if (!forget) {
-		(void)snprintf(line, sizeof(line), "add rule %s everything all %s", levels[level].level, who);
+		(void)snprintf(line, sizeof(line), "add rule %s everything all %s",
+		    levels[level].banned ? "nothing" : levels[level].level, who);
 		if (!asked(line, reply, sizeof(reply), err, err_size)) {
 			return 0;
+		}
+		if (levels[level].banned && level > 0u) {
+			(void)snprintf(line, sizeof(line), "add rule still %s everything all %s", levels[level].level, who);
+			if (!asked(line, reply, sizeof(reply), err, err_size)) {
+				return 0;
+			}
 		}
 	}
 	for (at = 0; at < said; at++) {

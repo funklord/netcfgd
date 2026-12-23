@@ -89,7 +89,11 @@ done
 check $? "fuzznet's socket is served, and the store's face names it"
 [ "$(ask "$R/fz.sock" 'add record seen/test/1 hello')" = ok ]
 check $? "a fuzznet client's add record is answered ok"
-ask "$R/fz.sock" 'list record' | grep -q '^ok 0 2 0'
+# Both of ours by name: fuzznet keeps records of its own beside them, since
+# a9f9aa3b the rules' start its founding host writes (`decided/visit/default`).
+ask "$R/fz.sock" 'list record' > "$R/records"
+grep -q '^ok ' "$R/records" && grep -q ',seen/wlan9/aa-bb-cc-00-00-07,' "$R/records" &&
+	grep -q ',seen/test/1,' "$R/records"
 check $? "and list record shows both records"
 
 t0=$(date +%s%N)
