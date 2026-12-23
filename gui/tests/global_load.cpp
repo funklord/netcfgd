@@ -151,6 +151,24 @@ int main(int argc, char **argv)
 			}
 		}
 		check(row, QStringLiteral("view"), "  and shown in the table");
+		/* No `connectivity` key: the default is said, where the row read
+		 * ", not counting the built-in list". */
+		row.clear();
+		for (int at = 0; shown && at < shown->rowCount(); at++) {
+			if (shown->item(at, 0) &&
+			    shown->item(at, 0)->text() == QStringLiteral("connected when")) {
+				row = shown->item(at, 1) ? shown->item(at, 1)->text() : QString();
+			}
+		}
+		check(row, QStringLiteral("a default route, not counting the built-in list"),
+		    "connected when, with nothing chosen, says the default");
+		row.clear();
+		for (int at = 0; shown && at < shown->rowCount(); at++) {
+			if (shown->item(at, 0) && shown->item(at, 0)->text() == QStringLiteral("hostname")) {
+				row = shown->item(at, 1) ? shown->item(at, 1)->text() : QString();
+			}
+		}
+		check(row, QStringLiteral("left alone"), "a hostname nobody set is left alone, in words");
 	}
 	auto *country = view.findChild<QComboBox *>(QStringLiteral("global_country"));
 	check(country && country->findText(QStringLiteral("SE")) > 0 ? QStringLiteral("offered")
@@ -364,6 +382,32 @@ int main(int argc, char **argv)
 		           : globals.upnp_uplink + QStringLiteral(" for ") + globals.upnp_lan;
 	};
 	check(upnp_of(), QStringLiteral("<off>"), "UPnP starts off");
+	/* At a phone's width every LAN box is still on screen: inside the row's
+	 * flow they were cut to its first line, and eth0 could not be ticked. */
+	{
+		QStringList hidden;
+		int         boxes = 0;
+
+		upnp_view.resize(412, 1400);
+		upnp_view.show();
+		QApplication::processEvents();
+		for (QCheckBox *box : upnp_view.findChildren<QCheckBox *>()) {
+			if (!box->objectName().startsWith(QStringLiteral("global_upnp_lan_"))) {
+				continue;
+			}
+			boxes++;
+			if (box->visibleRegion().isEmpty()) {
+				hidden << box->text();
+			}
+		}
+		upnp_view.hide();
+		check(boxes > 1 && hidden.isEmpty() ? QStringLiteral("all shown")
+		                                     : QStringLiteral("%1 of %2 cut: %3")
+		                                           .arg(hidden.size())
+		                                           .arg(boxes)
+		                                           .arg(hidden.join(QLatin1Char(' '))),
+		    QStringLiteral("all shown"), "every UPnP LAN box is on screen at a phone's width");
+	}
 
 	uplink->setEditText(QStringLiteral("wan0"));
 	check(lans ? QStringLiteral("offered") : QStringLiteral("<no box>"), QStringLiteral("offered"),

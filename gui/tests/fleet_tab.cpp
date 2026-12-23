@@ -187,6 +187,14 @@ int main(int argc, char **argv)
 	          cell(cells, 0, 5) != QStringLiteral("never"),
 	      "a node that stops answering keeps its name and when it last did",
 	      cell(cells, 0, 1));
+	/* What it said is the cell's tooltip, not the cell: the same long sentence on
+	 * every row took half the table's width and put the columns after it off a
+	 * phone. */
+	check(cell(cells, 0, 1) == QStringLiteral("no answer") && cells->item(0, 1) &&
+	          cells->item(0, 1)->toolTip() == QStringLiteral("cannot reach it"),
+	      "  and says why in the cell's tooltip, the cell kept short",
+	      cell(cells, 0, 1) + QStringLiteral(" / ") +
+	          (cells->item(0, 1) ? cells->item(0, 1)->toolTip() : QString()));
 	/* The holds (10.1022), read once a round by `ncfg holds`: one standing,
 	 * one long past its window, which holds nothing. */
 	check(cell(cells, 0, 6) == QStringLiteral("1: funk_backup") && cell(cells, 1, 6).isEmpty(),

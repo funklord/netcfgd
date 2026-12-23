@@ -377,8 +377,10 @@ void ncfg_fleet_view::answered(const QString &key, int code, const QByteArray &o
 		ncfg_fleet_row  fresh = row;
 		const QString   said = QString::fromUtf8(err).section(QLatin1Char('\n'), 0, 0).trimmed();
 
+		row.why.clear();
 		if (code == 0 && read_status(out, &fresh)) {
 			row = fresh;
+			row.why.clear();
 			row.state = QStringLiteral("answering");
 			row.answered = QDateTime::currentDateTime();
 			if (!row.host.isEmpty()) {
@@ -391,8 +393,9 @@ void ncfg_fleet_view::answered(const QString &key, int code, const QByteArray &o
 		} else if (code == 0) {
 			row.state = QStringLiteral("no answer: not a status");
 		} else {
-			row.state = said.isEmpty() ? QStringLiteral("no answer")
-			                           : QStringLiteral("no answer: %1").arg(said);
+			row.state = QStringLiteral("no answer");
+			/* `ncfg: ` says only which program said it. */
+			row.why = said.startsWith(QStringLiteral("ncfg: ")) ? said.mid(6) : said;
 		}
 	}
 	draw();
@@ -422,6 +425,13 @@ void ncfg_fleet_view::draw()
 			held.value(key.left(16)), alarmed.value(key.left(16)), key };
 	}
 	table->show_rows(lines);
+	for (int at = 0; at < keys.size(); at++) {
+		const QString why = rows.value(keys.at(at)).why;
+
+		if (!why.isEmpty()) {
+			table->set_cell_tip(at, 1, why);
+		}
+	}
 	if (auto *cells = table->findChild<QTableWidget *>(); cells && selected >= 0) {
 		cells->selectRow(selected);
 	}

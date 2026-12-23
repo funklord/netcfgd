@@ -13,6 +13,7 @@
 #include <qtkit/qtkit_flow_layout.h>
 
 #include <QComboBox>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -22,6 +23,7 @@
 #include <QSpacerItem>
 #include <QRadioButton>
 #include <QSpinBox>
+#include <QStyle>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -81,6 +83,23 @@ const char *const upnp_warning =
     "on this router, without asking. A compromised one can expose itself, or "
     "anything behind it, to the internet. Each device may map ports only to itself.";
 
+/* What `requires` says, in the words the chooser below the table uses. No key is
+ * the default, a default route: the table said ", not counting ..." for it,
+ * an empty word before the comma. */
+QString connected_by(const QString &requires_)
+{
+	if (requires_.isEmpty() || requires_ == QLatin1String("route")) {
+		return ncfg_global_view::tr("a default route");
+	}
+	if (requires_ == QLatin1String("probe")) {
+		return ncfg_global_view::tr("a probe that answered");
+	}
+	if (requires_ == QLatin1String("address")) {
+		return ncfg_global_view::tr("an address");
+	}
+	return requires_;
+}
+
 } /* namespace */
 
 ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
@@ -107,8 +126,12 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	controls->addItem(new QSpacerItem(24, 0, QSizePolicy::Fixed, QSizePolicy::Minimum));
 	country = ncfg_country_choice(this);
 	country->setObjectName(QStringLiteral("global_country"));
-	country->setPlaceholderText(QStringLiteral("SE -- blank to follow the machine"));
+	country->setPlaceholderText(tr("SE -- blank to follow the machine"));
 	ncfg_wide_enough(country->lineEdit());
+	/* The box as wide as its line wants: the line's minimum alone left the box
+	 * at two letters' width, which cut the words to "SE -- blar". */
+	country->setMinimumWidth(country->lineEdit()->minimumWidth() +
+	                         country->style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 8);
 	country->setToolTip(QStringLiteral(
 	    "Pins the country whose radio rules apply. Left blank, netcfgd follows the country "
 	    "the access points around it advertise, which is what a laptop that travels "
@@ -120,12 +143,19 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	layout->addLayout(controls);
 
 	auto *upnp_row = new qtkit_flow_layout(nullptr, 0);
+	/* Said, since the row is a field, a row of boxes and a button with nothing
+	 * to tell a person what the boxes are for. */
+	auto *upnp_words = new QLabel(tr("UPnP and NAT-PMP, mapped on"), this);
+	upnp_row->addWidget(upnp_words);
 	/* The machine's links offered (choice_edit.h). */
 	upnp_uplink =
 	    new ncfg_choice_edit(connection ? connection->link_names() : QStringList(), this);
 	upnp_uplink->setObjectName(QStringLiteral("global_upnp_uplink"));
-	upnp_uplink->setPlaceholderText(QStringLiteral("uplink, wan0"));
+	upnp_uplink->setPlaceholderText(tr("uplink, wan0"));
 	ncfg_wide_enough(upnp_uplink->lineEdit());
+	upnp_uplink->setMinimumWidth(upnp_uplink->lineEdit()->minimumWidth() +
+	                             upnp_uplink->style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 8);
+	upnp_words->setBuddy(upnp_uplink);
 	upnp_uplink->setToolTip(QStringLiteral(
 	    "The interface ports are mapped on: the one facing the internet, with NAT on."));
 	upnp_row->addWidget(upnp_uplink);
@@ -147,11 +177,20 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	upnp_lan = new ncfg_word_checks(lan_choices, QStringLiteral("global_upnp_lan"), this);
 	upnp_lan->setToolTip(QStringLiteral(
 	    "The interfaces whose devices may ask for a mapping."));
-	upnp_row->addWidget(upnp_lan);
-	upnp_button = new QPushButton(QStringLiteral("turn UPnP on"), this);
+	upnp_button = new QPushButton(tr("turn UPnP on"), this);
 	upnp_button->setObjectName(QStringLiteral("global_toggle_upnp"));
 	upnp_row->addWidget(upnp_button);
 	layout->addLayout(upnp_row);
+	/* **A line of its own, not a piece of the row**: a flow lays a piece out at
+	 * its one-line height, so the boxes inside it that wrapped were cut, and a
+	 * phone showed bond0 to erspan0 and no eth0 at all. The box layout asks the
+	 * boxes how tall they are at the width they get. */
+	auto *upnp_lan_row = new QHBoxLayout;
+	auto *upnp_lan_words = new QLabel(tr("for devices on"), this);
+	upnp_lan_words->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+	upnp_lan_row->addWidget(upnp_lan_words, 0, Qt::AlignTop);
+	upnp_lan_row->addWidget(upnp_lan, 1);
+	layout->addLayout(upnp_lan_row);
 
 	auto *offload_row = new qtkit_flow_layout(nullptr, 0);
 	offload = new qtkit_combo_box(this);
@@ -382,8 +421,11 @@ void ncfg_global_view::refresh()
 	/* The document carries the list only where one was written; blank
 	 * follows the build's. */
 	connectivity_ignore->setPlaceholderText(globals.connectivity_ignore.isEmpty()
-	        ? QStringLiteral("docker* veth* -- blank follows the built-in list")
+	        ? tr("docker* veth* -- blank follows the built-in list")
 	        : globals.connectivity_ignore.join(QLatin1Char(' ')));
+	/* Measured again now that it has words: in the constructor it had none,
+	 * and the field was cut to "docker* veth* -- ...". */
+	ncfg_wide_enough(connectivity_ignore);
 	/* Each shows the choice the document makes, wherever it was written; no
 	 * choice is the default entry. */
 	in_use_nfs->setCurrentIndex(qMax(0, in_use_nfs->findData(globals.in_use_nfs)));
@@ -404,8 +446,13 @@ void ncfg_global_view::refresh()
 		{ QStringLiteral("networking"), globals.networking },
 		{ QStringLiteral("profile"),
 		    globals.profile.isEmpty() ? QStringLiteral("none chosen") : globals.profile },
+		/* In the radio buttons' words: the document's `none` and `from_dhcp`
+		 * came to the table as they are spelt in the file. */
 		{ QStringLiteral("hostname"),
-		    globals.hostname.isEmpty() ? QStringLiteral("not managed") : globals.hostname },
+		    globals.hostname.isEmpty() || globals.hostname == QLatin1String("none")
+		        ? tr("left alone")
+		        : globals.hostname == QLatin1String("from_dhcp") ? tr("from DHCP")
+		                                                         : globals.hostname },
 		{ QStringLiteral("country"),
 		    globals.regdom.isEmpty() ? QStringLiteral("follows the machine")
 		                             : QStringLiteral("%1, pinned").arg(globals.regdom) },
@@ -420,8 +467,8 @@ void ncfg_global_view::refresh()
 		    globals.locked.isEmpty() ? QStringLiteral("nothing")
 		                             : globals.locked.join(QStringLiteral(", ")) },
 		{ QStringLiteral("connected when"),
-		    QStringLiteral("%1, not counting %2")
-		        .arg(globals.connectivity_requires,
+		    tr("%1, not counting %2")
+		        .arg(connected_by(globals.connectivity_requires),
 		            globals.connectivity_ignore.isEmpty()
 		                ? QStringLiteral("the built-in list")
 		                : globals.connectivity_ignore.join(QStringLiteral(", "))) },

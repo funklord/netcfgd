@@ -474,11 +474,20 @@ void ncfg_access_view::refresh()
 {
 	load_policy();
 	ncfg_tiers_t held = connection->tiers();
-	const QString summary =
-	    QStringLiteral("this connection holds:%1%2%3")
-	        .arg(held.view ? QStringLiteral(" view") : QString())
-	        .arg(held.laptop ? QStringLiteral(" laptop") : QString())
-	        .arg(held.root ? QStringLiteral(" root") : QString());
+	/* The tiers by the names the rows above give them: the third is `admin`
+	 * there and on the global tab, and this line alone called it `root`, the
+	 * word the notice uses for the machine's own superuser. */
+	QStringList tiers;
+	if (held.view) {
+		tiers << QStringLiteral("view");
+	}
+	if (held.laptop) {
+		tiers << QStringLiteral("laptop");
+	}
+	if (held.root) {
+		tiers << QStringLiteral("admin");
+	}
+	const QString summary = tr("this connection holds: %1").arg(tiers.join(QStringLiteral(", ")));
 
 	/* What this connection was granted, which is the question somebody on this
 	 * tab is asking. The policy itself lives in a file this client cannot read

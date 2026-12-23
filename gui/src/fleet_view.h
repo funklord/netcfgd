@@ -41,6 +41,10 @@ class QTimer;
 struct ncfg_fleet_row {
 	QString   host;
 	QString   state;
+	/* What a node that gave no answer said of it, for the state's tooltip:
+	 * in the cell it took half a desktop's width, the same sentence on every
+	 * row, and put the columns after it past the edge of a phone. */
+	QString   why;
 	QString   connectivity;
 	QString   primary;
 	QString   links;
