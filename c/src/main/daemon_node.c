@@ -582,7 +582,29 @@ size_t ncfg_main_visitor_refused(char *reply, size_t cap)
 	    "neither its socket's verbs nor its procedures for one");
 }
 
+static size_t hostup_answer(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
+    const char *args, size_t length, char *reply, size_t cap,
+    size_t (*ask)(const char *line, char *said, size_t said_cap));
+
+/*
+ * The answer ends at its last word, as diskcfgd's `hostup` answers: fuzznet's
+ * reply and our own refusals both end in a line end, and a reader comparing
+ * "ok" read "ok\n" as a refusal of a hold that was made (diskcfgd's note,
+ * 2026-12-23). One request, the same bytes from either node.
+ */
 size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
+    const char *args, size_t length, char *reply, size_t cap,
+    size_t (*ask)(const char *line, char *said, size_t said_cap))
+{
+	size_t n = hostup_answer(policy, local, args, length, reply, cap, ask);
+
+	while (n > 0u && (reply[n - 1u] == '\n' || reply[n - 1u] == '\r')) {
+		reply[--n] = '\0';
+	}
+	return n;
+}
+
+static size_t hostup_answer(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
     const char *args, size_t length, char *reply, size_t cap,
     size_t (*ask)(const char *line, char *said, size_t said_cap))
 {

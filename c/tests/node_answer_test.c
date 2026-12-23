@@ -299,6 +299,15 @@ static void a_hold_is_judged_by_the_users_grant(void)
 	    sizeof(reply), estate_ask);
 	check(strcmp(hostup_asked, "get hostup 3f73a764505e39ff") == 0,
 	    "  while sixteen digits go to fuzznet as they are");
+	check(strcmp(reply, "ok") == 0,
+	    "  and fuzznet's answer comes back without its line end, as diskcfgd's does");
+	{
+		size_t n = ncfg_main_node_hostup(&policy, &peer, "get beef12", 10u, reply,
+		    sizeof(reply), estate_ask);
+
+		check(n == strlen(reply) && n > 0u && reply[n - 1u] != '\n',
+		    "  and so does a refusal of netcfgd's own");
+	}
 	(void)ncfg_main_node_hostup(&policy, &peer, "on nas", 6u, reply, sizeof(reply), hostup_ask);
 	check(strcmp(hostup_asked, "set hostup nas on") == 0,
 	    "granted laptop and the estate, a user turns another machine on");
