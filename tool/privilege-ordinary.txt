@@ -335,3 +335,7 @@ nfs
 primary
 ssh
 pin
+
+# Reviewed 2026-12-23: a modem's `resolvers` (10.1103), whose nameservers the interface takes, the
+# lease's or the cellular context's -- both the network's, so it configures the network alone.
+resolvers

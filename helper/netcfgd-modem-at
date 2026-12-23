@@ -97,9 +97,10 @@
 # taken up rather than an extension of it: a netcfgd too old to understand
 # these skips them.
 #
-# It stays no addressing. The file carries these two keys and nothing else, so
+# It stays no addressing. The file carries these keys -- and the context's
+# nameservers where the device asks for them, below -- and nothing else, so
 # on a `config = "dhcp"` interface -- which is what ECM wants -- it contributes
-# nothing netcfgd would plan on.
+# no addressing netcfgd would plan on.
 #
 # ## KNOWING WHETHER IT WORKS IS A PROBE, NOT THIS
 #
@@ -141,12 +142,12 @@
 #
 # In netcfgd's model an interface takes its lease's nameservers only where it
 # carries a `dns { }` block, so leaving that block off a cellular interface is
-# what `UseDNS=no` says elsewhere -- and is the right default here. This helper
-# **prints** the granted pair rather than reporting them: a report would merge
-# with the lease's own nameservers on the same interface rather than replace
-# them, which would leave the dead pair in the scope alongside the live one.
-# Making that a real report needs netcfgd to be able to say which source wins,
-# and that is a question rather than an omission.
+# what `UseDNS=no` says elsewhere -- and is the right default here. **Where the
+# device says `modem { resolvers = "context" }`** (the holder, 2026-12-23;
+# project.md 10.1103) this reports the granted pair in its fragment with
+# `dns_replaces=1`, the contract's word that they replace the lease's rather
+# than merging beside them -- which would have left the dead pair in the scope
+# with the live one. The interface still takes them only with `dns { }`.
 #
 # It is configuration, so it lives in netcfgd's document as
 # `device <name> { modem { apn = "..." } }` (decision 0150). netcfgd publishes
@@ -457,23 +458,47 @@ report_card() {
 	[ -n "$interface" ] || return 0
 
 	iccid=$(read_iccid)
-	[ -n "$iccid" ] || return 0
 	source=$(published sim)
-	[ -n "$source" ] || return 0
+	# **And the context's nameservers, where the device says to take them**
+	# (`modem { resolvers = "context" }`, project.md 10.1103): reported to
+	# replace the lease's, whose on an ECM module are on its own subnet and
+	# answer nothing. `0.0.0.0` is a firmware's way of saying none.
+	resolvers=
+	if [ "$(published resolvers)" = context ]; then
+		for one in $granted_first $granted_second; do
+			case $one in
+			''|0.0.0.0|::) ;;
+			*) resolvers="$resolvers $one" ;;
+			esac
+		done
+		[ -n "$resolvers" ] ||
+			echo "netcfgd-modem-at: resolvers = \"context\", and the context named none: the lease's stand" >&2
+	fi
+	[ -n "$iccid" ] && [ -n "$source" ] || [ -n "$resolvers" ] || return 0
 
 	directory="$run_dir/reported.d/$interface"
 	mkdir -p "$directory" 2>/dev/null || return 0
 	temporary="$directory/.modem-at.tmp"
 	{
 		echo "# $interface, written by netcfgd-modem-at"
-		echo "iccid=$iccid"
-		echo "sim=$source"
+		if [ -n "$iccid" ] && [ -n "$source" ]; then
+			echo "iccid=$iccid"
+			echo "sim=$source"
+		fi
+		if [ -n "$resolvers" ]; then
+			echo "dns_replaces=1"
+			for one in $resolvers; do
+				echo "dns=$one"
+			done
+		fi
 	} > "$temporary" 2>/dev/null || return 0
 	mv -f "$temporary" "$directory/modem-at" 2>/dev/null || {
 		rm -f "$temporary" 2>/dev/null
 		return 0
 	}
-	echo "netcfgd-modem-at: $source holds card $iccid" >&2
+	[ -n "$iccid" ] && [ -n "$source" ] && echo "netcfgd-modem-at: $source holds card $iccid" >&2
+	[ -n "$resolvers" ] && echo "netcfgd-modem-at: reported the context's nameservers:$resolvers" >&2
+	return 0
 }
 
 # **The SIM, unlocked or said to be what it is** (project.md 10.1045). Read
@@ -634,9 +659,12 @@ do_attach() {
 			# subnet that answer nothing at all -- measured on an EG916Q-GL,
 			# `192.168.10.3` and `.4` -- so a cellular interface that takes its
 			# lease's nameservers can come up addressed, routed and unable to
-			# resolve. Printed rather than reported: see the header.
+			# resolve. Reported where the device asks for them (10.1103), printed
+			# always: see the header.
 			first=$(printf '%s' "$rdp" | field 6)
 			second=$(printf '%s' "$rdp" | field 7)
+			granted_first=$first
+			granted_second=$second
 			if [ -n "$first$second" ]; then
 				echo "netcfgd-modem-at:   granted resolvers: ${first:-none} ${second:-none}" >&2
 			fi

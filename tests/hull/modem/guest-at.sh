@@ -13,6 +13,13 @@
 # HOW IT STOPS: every wait is a counted loop; netcfgd and the helper go with
 # the machine, the helper killed by TERM before.
 apn=$1
+# `context`: the device takes the cellular context's nameservers (10.1103), APN
+# internet, and the interface takes a report's nameservers (`dns { }`).
+mode=lease
+if [ "$apn" = context ]; then
+	mode=context
+	apn=internet
+fi
 etc=/tmp/etc
 # The default run directory, on a tmpfs of this machine's own: dhcpcd runs the
 # installed hook without our environment, so the hook writes the lease to
@@ -30,11 +37,13 @@ device usb0 {
 	modem {
 		sim = ["socket"]
 		apn = "$apn"
+		resolvers = "$mode"
 	}
 }
 
 interface usb0 {
 	config = "dhcp"
+	$( [ "$mode" = context ] && echo 'dns { }' )
 }
 CONF
 export NCFG_CONFIG_DIR=$etc
@@ -86,9 +95,18 @@ PY
 	# writes no resolver file, and its plan says why, naming the interface.
 	sleep 3
 	ln -sf /payload/netcfgd /tmp/ncfg
-	grep -q '^nameserver 192\.0\.2\.99$' /etc/resolv.conf &&
-		NCFG_CONFIG_DIR=$etc /tmp/ncfg plan 2>&1 | grep -q 'a lease on usb0 offered nameservers'
-	check $? at-resolver-left-alone-and-said
+	if [ "$mode" = context ]; then
+		# The context's resolver, and not the lease's dead ones (192.0.2.3, .4).
+		for i in $(seq 1 60); do grep -q '^nameserver 10\.64\.64\.1$' /etc/resolv.conf && break; sleep 0.5; done
+		grep -q '^nameserver 10\.64\.64\.1$' /etc/resolv.conf && ! grep -q '192\.0\.2\.[34]' /etc/resolv.conf
+		check $? at-context-resolver-replaces-the-leases
+		getent hosts example.com > /dev/null 2>&1 || python3 -c 'import socket; socket.getaddrinfo("example.com", 53)' > /dev/null 2>&1
+		check $? at-names-resolve-over-the-bearer
+	else
+		grep -q '^nameserver 192\.0\.2\.99$' /etc/resolv.conf &&
+			NCFG_CONFIG_DIR=$etc /tmp/ncfg plan 2>&1 | grep -q 'a lease on usb0 offered nameservers'
+		check $? at-resolver-left-alone-and-said
+	fi
 	grep -q '^iccid=89010100000000000001$' "$run/reported.d/usb0/modem-at" 2>/dev/null
 	check $? at-card-reported
 fi

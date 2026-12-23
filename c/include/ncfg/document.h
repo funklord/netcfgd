@@ -1398,6 +1398,13 @@ typedef struct {
 	 * locked -- `/run` holds no secret material (`secrets.h`).
 	 */
 	ncfg_secret_ref_t *pin;
+	/*
+	 * Whose nameservers the interface takes (10.1103): NULL or "lease" for the
+	 * module's DHCP's, as before; "context" for those the network put in the
+	 * cellular context, which the helper reports to replace the lease's -- on ECM
+	 * the lease's are often on the module's own subnet and answer nothing.
+	 */
+	char *resolvers;
 } ncfg_modem_policy_t;
 
 /* What netcfgd does with a device it is about to stop managing. A policy

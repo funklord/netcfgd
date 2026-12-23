@@ -7073,6 +7073,31 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1103 A modem's context resolvers replace its lease's {#modem-context-resolvers}
+
+Status:  settled 2026-12-23
+Decides: modem-context-resolvers
+
+The holder, 2026-12-23: "ECM: yes. as you said." An ECM module's DHCP server hands out nameservers
+on its own subnet that often answer nothing, while the working ones come with the cellular
+context (`AT+CGCONTRDP`). 10.1098's helper printed them and reported nothing, because a report
+merges with the lease's rather than replacing it, which would leave the dead pair in the scope.
+
+- **The device chooses: `modem { resolvers = "context" }`**, or `"lease"`, the default and what
+  it was before. Published in the SIM selection as `resolvers=`, which the helper reads as it
+  reads `apn=`. Per device rather than global, because whether a module's DHCP lies is the
+  module's firmware.
+- **The contract says it, not a list of programs: `dns_replaces=1`** in a report body means its
+  `dns=` lines replace every other body's for that interface; everything else still merges
+  (`doc/interface-report.md`). The helper writes it in its fragment beside the card, and only
+  where the context named a nameserver: none, or `0.0.0.0`, leaves the lease's standing, said on
+  stderr.
+- **The interface still takes a report's nameservers only with `dns { }`**, as every other
+  report's (10.1098's default stands for `"lease"`).
+- `make hull-modem` gains `at:context`: resolv.conf names the context's 10.64.64.1 and neither of
+  the lease's dead 192.0.2.3 and .4 (hull 0.90-066), and a name resolves over the bearer. 18
+  checks. state_test pins the merge both ways.
+
 ## 10.1102 OWE in netcfgd's own station: open networks, encrypted {#station-owe}
 
 Status:  settled 2026-12-23

@@ -1166,6 +1166,23 @@ static void lower_modem(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			free(modem->apn);
 			modem->apn = check_hook_word(ctx, text, assignment->value->span, "an APN");
 			free(text);
+		} else if (strcmp(assignment->key, "resolvers") == 0) {
+			/* Whose nameservers the interface takes (10.1103): the lease's, or the
+			 * cellular context's, which the helper reports to replace them. */
+			char *text = ncfg_as_string(ctx, assignment->value);
+
+			if (!text) {
+				continue;
+			}
+			if (strcmp(text, "lease") != 0 && strcmp(text, "context") != 0) {
+				ncfg_diag(ctx, assignment->value->span,
+				    "`resolvers` is \"lease\", the module's DHCP's nameservers, or \"context\", "
+				    "those the network put in the cellular context");
+				free(text);
+				continue;
+			}
+			free(modem->resolvers);
+			modem->resolvers = text;
 		} else if (strcmp(assignment->key, "pin") == 0) {
 			ncfg_secret_ref_t reference;
 

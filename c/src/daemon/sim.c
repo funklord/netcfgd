@@ -252,9 +252,11 @@ static char *selection_path(const char *run_dir, const char *device)
  * `/run`: a hook reading a half-written selection would drive the mux to a
  * truncated source name.
  */
-static int publish(const char *run_dir, const char *device, const char *sim, const char *apn,
-    const ncfg_secret_ref_t *pin, char *err, size_t err_size)
+static int publish(const char *run_dir, const char *device, const char *sim,
+    const ncfg_modem_policy_t *policy, char *err, size_t err_size)
 {
+	const char              *apn = policy->apn;
+	const ncfg_secret_ref_t *pin = policy->pin;
 	ncfg_buf_t body;
 	char      *path = selection_path(run_dir, device);
 	int        written;
@@ -276,6 +278,11 @@ static int publish(const char *run_dir, const char *device, const char *sim, con
 	 * `ncfg secret get NAME` only when the SIM is locked. */
 	if (pin && pin->name) {
 		ncfg_buf_addf(&body, "pin=%s\n", pin->name);
+	}
+	/* Whose nameservers (10.1103): the helper reports the context's to replace the
+	 * lease's where this says so. */
+	if (policy->resolvers) {
+		ncfg_buf_addf(&body, "resolvers=%s\n", policy->resolvers);
 	}
 	if (ncfg_buf_failed(&body)) {
 		ncfg_buf_free(&body);
@@ -359,7 +366,7 @@ int ncfg_sims_sync(ncfg_sims_t *sims, const ncfg_document_t *document, const cha
 		if (!publish(run_dir, device->name,
 		        state->chosen < device->modem->sim_count ?
 		            device->modem->sim[state->chosen] : NULL,
-		        device->modem->apn, device->modem->pin, ok ? why : NULL, ok ? sizeof(why) : 0u)) {
+		        device->modem, ok ? why : NULL, ok ? sizeof(why) : 0u)) {
 			/* The first failure is the one reported: a run directory that
 			 * cannot be written fails the same way for every device, and five
 			 * copies of one sentence is four fewer facts than it looks. */
@@ -432,8 +439,7 @@ int ncfg_sims_advance(ncfg_sims_t *sims, const ncfg_document_t *document, const 
 	 * stays: `ncfg_sims_sync` republishes from the index on the next reload, so
 	 * a `/run` that was full for a moment catches up rather than leaving this
 	 * module and the file permanently disagreeing. */
-	if (!publish(run_dir, device, policy->sim[state->chosen], policy->apn, policy->pin, err,
-	        err_size)) {
+	if (!publish(run_dir, device, policy->sim[state->chosen], policy, err, err_size)) {
 		return 0;
 	}
 	if (moved_to) {

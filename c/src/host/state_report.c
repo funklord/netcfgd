@@ -497,6 +497,39 @@ int ncfg_state_report_path(const char *run_dir, const char *interface, char *out
 	return 1;
 }
 
+/* Whether BODY says its nameservers replace the others' (`dns_replaces=1`, 10.1103). */
+static int replaces_dns(const char *body)
+{
+	const char *at = body;
+
+	while (at && *at) {
+		const char *end = strchr(at, '\n');
+		const size_t length = end ? (size_t)(end - at) : strlen(at);
+
+		if (length >= 14u && strncmp(at, "dns_replaces=1", 14u) == 0) {
+			return 1;
+		}
+		at = end ? end + 1 : NULL;
+	}
+	return 0;
+}
+
+/* BODY's lines but its `dns=`, into JOINED: another body's nameservers replace its. */
+static void add_without_dns(ncfg_buf_t *joined, const char *body)
+{
+	const char *at = body;
+
+	while (at && *at) {
+		const char *end = strchr(at, '\n');
+		const size_t length = end ? (size_t)(end - at) + 1u : strlen(at);
+
+		if (strncmp(at, "dns=", 4u) != 0) {
+			ncfg_buf_add(joined, at, length);
+		}
+		at = end ? end + 1 : NULL;
+	}
+}
+
 int ncfg_state_read_reports(const char *run_dir, ncfg_observed_report_t **out, size_t *count_out,
     char *err, size_t err_size)
 {
@@ -529,12 +562,29 @@ int ncfg_state_read_reports(const char *run_dir, ncfg_observed_report_t **out, s
 		ncfg_buf_t joined;
 		size_t j;
 
+		int replacing = 0;
+
+		/*
+		 * **A writer may say its nameservers replace the rest** (10.1103): a modem
+		 * helper on ECM, whose module's DHCP hands out resolvers that answer nothing
+		 * while the working ones come with the cellular context. Then only the
+		 * nameservers of the bodies that say so count; every other line merges as
+		 * before. Said by a key rather than by which writer it is, so the contract,
+		 * not a list of programs, holds it.
+		 */
+		for (j = 0; j < at[i].body_count; j++) {
+			replacing |= replaces_dns(at[i].bodies[j]);
+		}
 		ncfg_buf_init(&joined, REPORT_MAX * 8u);
 		for (j = 0; j < at[i].body_count; j++) {
 			if (j) {
 				ncfg_buf_add_char(&joined, '\n');
 			}
-			ncfg_buf_add_text(&joined, at[i].bodies[j]);
+			if (replacing && !replaces_dns(at[i].bodies[j])) {
+				add_without_dns(&joined, at[i].bodies[j]);
+			} else {
+				ncfg_buf_add_text(&joined, at[i].bodies[j]);
+			}
 		}
 		ok = !ncfg_buf_failed(&joined) &&
 		    ncfg_state_parse_report(at[i].interface, ncfg_buf_text(&joined),

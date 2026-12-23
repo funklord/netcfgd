@@ -41,7 +41,9 @@ cases=0
 
 # Each modem on each APN: hull's MBIM one with netcfgd-modem-mbim, and its AT
 # tty + USB ECM one (hull 0.90-064) with netcfgd-modem-at.
-for run in mbim:internet mbim:refused at:internet at:refused; do
+# at:context is the AT modem with `resolvers = "context"` (10.1103): the lease names
+# dead resolvers, the context the working one.
+for run in mbim:internet mbim:refused at:internet at:refused at:context; do
 	modem=${run%%:*}
 	apn=${run#*:}
 	guest=guest.sh
@@ -68,7 +70,7 @@ $(grep '^CHECK ' "$dir/$modem-$apn.out")
 EOT
 	[ "$failures" -eq 0 ] || grep -vE '^CHECK ' "$dir/$modem-$apn.out" | sed 's/^/    /' | tail -40
 done
-[ "$cases" -ge 11 ] || { echo "modem: only $cases checks were read"; failures=$((failures + 1)); }
+[ "$cases" -ge 14 ] || { echo "modem: only $cases checks were read"; failures=$((failures + 1)); }
 rm -rf "${dir:?}"
 printf 'modem: %u checks, %u failed\n' "$cases" "$failures"
 [ "$failures" -eq 0 ]

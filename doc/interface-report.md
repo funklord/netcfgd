@@ -117,6 +117,7 @@ dns=10.0.0.53
 | `peer` | yes | A tunnel's far end, which must be reached outside the tunnel. Where the report also takes the default route, netcfgd pins a host route to it on the uplink that reached it before (project.md 10.859). |
 | `iccid` | no | The identifier of the SIM a cellular module is reading. Not addressing -- see below. |
 | `sim` | no | Which SIM source the writer had been asked for when it read that card. |
+| `dns_replaces` | no | `1`: this body's `dns` lines replace every other body's for the interface, rather than merging with them (project.md 10.1103). For a writer that knows the other source's nameservers are dead -- an ECM modem's lease. Everything else still merges. |
 
 **`iccid` and `sim` are the one pair here that is not addressing**, and they
 are what the "unknown keys are ignored" promise below was for: a modem helper

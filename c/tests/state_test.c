@@ -955,6 +955,51 @@ static void two_clients_on_one_interface_keep_both_their_answers(const char *run
 }
 
 /*
+ * **A writer's nameservers may replace the others'** (10.1103): an ECM modem's
+ * DHCP lease names resolvers on the module's subnet that answer nothing, and the
+ * working ones come with the cellular context, which the helper reports.
+ */
+static void a_report_that_replaces_nameservers_drops_the_others(const char *run_dir)
+{
+	char message[NCFG_ERROR_MAX] = "";
+	ncfg_observed_report_t *reports = NULL;
+	size_t count = 0;
+	char *fragments = strdup(join(run_dir, "reported.d/usb0"));
+
+	check(mkdir(join(run_dir, "reported"), 0755) == 0 &&
+	    mkdir(join(run_dir, "reported.d"), 0755) == 0 && mkdir(fragments, 0755) == 0,
+	    "a lease's single file and a modem helper's fragment");
+	(void)testdir_write(join(run_dir, "reported/usb0"),
+	    "address=192.168.225.20/24\ngateway=192.168.225.1\ndns=192.0.2.3\ndns=192.0.2.4\n", 76u);
+	(void)testdir_write(join(fragments, "modem-at"),
+	    "iccid=8946000000000000001\ndns_replaces=1\ndns=10.64.64.1\n", 56u);
+	check(ncfg_state_read_reports(run_dir, &reports, &count, message, sizeof(message)) &&
+	    count == 1u && reports[0].nameserver_count == 1u &&
+	    strcmp(reports[0].nameservers[0], "10.64.64.1") == 0,
+	    "with `dns_replaces=1` the context's nameserver is the only one");
+	check(count == 1u && reports[0].address_count == 1u && reports[0].gateway_count == 1u &&
+	    reports[0].iccid && strcmp(reports[0].iccid, "8946000000000000001") == 0,
+	    "  and the lease's address and gateway, and the card, still merge");
+	ncfg_state_reports_free(reports, count);
+
+	/* Without the key the old contract holds: every writer's merge. */
+	(void)testdir_write(join(fragments, "modem-at"), "dns=10.64.64.1\n", 15u);
+	reports = NULL;
+	count = 0;
+	check(ncfg_state_read_reports(run_dir, &reports, &count, message, sizeof(message)) &&
+	    count == 1u && reports[0].nameserver_count == 3u,
+	    "  without it every writer's nameservers merge, as before");
+	ncfg_state_reports_free(reports, count);
+
+	(void)unlink(join(fragments, "modem-at"));
+	(void)unlink(join(run_dir, "reported/usb0"));
+	(void)rmdir(fragments);
+	(void)rmdir(join(run_dir, "reported.d"));
+	(void)rmdir(join(run_dir, "reported"));
+	free(fragments);
+}
+
+/*
  * **A report directory may be another account's** (`report_writer`, 10.863),
  * so what that account puts there must not stop the reader or send it
  * elsewhere (10.875). A FIFO opened plainly blocked until a writer came -- for
@@ -1242,6 +1287,7 @@ int main(void)
 	the_observation_is_written_whole(run_dir);
 	the_report_format_is_the_contract();
 	two_clients_on_one_interface_keep_both_their_answers(run_dir);
+	a_report_that_replaces_nameservers_drops_the_others(run_dir);
 	a_fifo_or_a_link_in_a_report_directory_is_skipped(run_dir);
 	the_delegations_a_client_reported(run_dir);
 	testdir_remove(run_dir);
