@@ -7073,6 +7073,47 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1099 WPA3-Personal in netcfgd's own station: SAE, in five steps {#station-sae}
+
+Status:  open 2026-12-23
+Decides: station-sae
+
+Decision 0348's third step. Its gate, "after 2 has run for a while" and before a machine of the
+holder's runs it, the holder moved on 2026-12-23: "WPA2/3 can soon be tested on hull" -- hull is
+where it is proven, as WPA2 was (10.1091). wpa_supplicant stays the default; a radio chooses
+`backend = "netcfgd"` as before, and a WPA3 network joins there only once step 5 passes.
+
+The steps, each committed apart (dirigent 40-44):
+
+1. **The arithmetic, group 19** (`c/include/ncfg/sae.h`, `c/src/backend/station/sae_crypto.c`):
+   the password element by hash to element and by hunting and pecking, the commit, the shared
+   secret, KCK, PMK and PMKID, the confirm. Done: `c/tests/sae_test.c` gives IEEE 802.11-2020
+   Annex J.10's answers -- the commit, KCK, PMK and PMKID for hunting and pecking, the password
+   element for H2E (whose vector carries a password identifier, passed as the password's tail,
+   which is what HKDF-Extract makes of it) -- and refuses a peer scalar of 0, 1 and the order and
+   an element off the curve.
+2. **Frames and the state machine**: commit and confirm bodies (status 126 for H2E's), anti-clogging
+   tokens, the rejected-groups element, a reflected commit refused; every parser fuzzed (0348).
+3. **The SME over nl80211**: SAE is not `CONNECT`'s -- `AUTHENTICATE` with `NL80211_AUTHTYPE_SAE`
+   and the commit and confirm as SAE data, then `ASSOCIATE` with AKM 00-0F-AC:8 and protected
+   management frames required.
+4. **AKM 8's keys**: the PTK by KDF-SHA256, the MIC by AES-128-CMAC, and the IGTK from message 3,
+   installed for BIP.
+5. **hull, against hostapd**: `sae_pwe` 0, 1 and 2; a transition-mode network (PSK and SAE) where
+   the station must take SAE and not be talked down; commits reflected, out of range and off the
+   curve; anti-clogging.
+
+- **Group 19 only.** REVmd's production groups start at 19 and hostapd offers 19 unless told; 20
+  and 21 are a curve each more of Mbed TLS. **H2E and hunting and pecking both**: hostapd's default
+  is `sae_pwe=0`, hunting and pecking alone, so a station with H2E only joins few networks.
+- **Timing, said rather than hidden**: hunting and pecking always runs forty rounds, blinds each
+  residue test, and selects by `mbedtls_mpi_safe_cond_assign`; points are multiplied by
+  `mbedtls_ecp_mul` with randomisation. Mbed TLS promises neither `mbedtls_ecp_muladd` (one point
+  addition) nor its field arithmetic constant -- hostapd's OpenSSL builds have the same two. Step 5
+  measures what an attacker on the air could.
+- Mbed TLS grows by its bignum, ECP with P-256 alone, SHA-256 and HKDF; `make size` is measured at
+  step 3, when the program first reaches them (unreferenced, `--gc-sections` drops them).
+
 ## 10.1098 The AT helper activates the context an LTE module leaves down, shown on hull's AT modem {#modem-at-hull}
 
 Status:  settled 2026-12-23

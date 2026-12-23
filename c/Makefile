@@ -386,21 +386,22 @@ $(FUZZNET_LIB): FORCE
 #
 # The submodule at this tree's root, at the release it pins, and of it only what
 # `src/backend/station/mbedtls_config.h` turns on: HMAC-SHA1, PBKDF2 and AES key
-# unwrapping, about 20 KB. Compiled with the library's own standard and none of
+# unwrapping for WPA2, and P-256, SHA-256 and HKDF for SAE (10.1099). Compiled with the library's own standard and none of
 # this tree's warnings, which are this tree's, into an archive of its own, so a
-# program takes what it calls. Only `crypto.c` sees its headers. Fetched when
+# program takes what it calls. Only `crypto.c` and `sae_crypto.c` see its headers. Fetched when
 # absent, and the build fails where it cannot be, as fuzznet's does.
 MBEDTLS        = ../mbedtls
 MBEDTLS_BUILD  = mbedtls-build
 MBEDTLS_LIB    = mbedtls.a
 MBEDTLS_CONFIG = $(abspath src/backend/station/mbedtls_config.h)
-MBEDTLS_PARTS  = aes cipher cipher_wrap constant_time md nist_kw pkcs5 platform_util sha1
+MBEDTLS_PARTS  = aes cipher cipher_wrap constant_time md nist_kw pkcs5 platform_util sha1 \
+		 bignum bignum_core ecp ecp_curves hkdf sha256
 MBEDTLS_OBJS   = $(patsubst %,$(MBEDTLS_BUILD)/%.o,$(MBEDTLS_PARTS))
 MBEDTLS_DEFS   = -DMBEDTLS_CONFIG_FILE='"$(MBEDTLS_CONFIG)"'
 MBEDTLS_FLAGS  = -std=c99 $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-sections \
 		 $(filter-out -O% -std=%,$(ENV_CFLAGS)) $(SANITIZE_FLAGS)
-src/backend/station/crypto.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
-src/backend/station/crypto.o: | $(MBEDTLS)/library/nist_kw.c
+src/backend/station/crypto.o src/backend/station/sae_crypto.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
+src/backend/station/crypto.o src/backend/station/sae_crypto.o: | $(MBEDTLS)/library/nist_kw.c
 
 $(MBEDTLS)/library/%.c:
 	@if ! git -C .. rev-parse --git-common-dir >/dev/null 2>&1; then \
