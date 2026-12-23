@@ -149,6 +149,11 @@ private:
 	/* Every node at once, where there are any (10.710); null otherwise. */
 	class ncfg_fleet_view *fleet = nullptr;
 	static QStringList estate_members();
+	/* A look at the estate off the window's thread (10.1104), its answer, and
+	 * whether another was asked for while it ran. */
+	void               members_answered(const struct ncfg_estate_answers &answers);
+	bool               members_asking = false;
+	bool               members_again = false;
 	QTimer            *poll;
 	/* The estate's members at the last look, sorted, to notice one joining. */
 	QStringList        members_seen;

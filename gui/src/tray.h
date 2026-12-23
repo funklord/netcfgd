@@ -206,6 +206,9 @@ private:
 	QSet<QString>    alarms_known;
 	bool             alarms_looked = false;
 	QDateTime        alarms_last;
+	/* The estate's alarms, asked off the window's thread (10.1104), and what came. */
+	bool             alarms_asking = false;
+	void             alarms_answered(const QList<QByteArray> &pages, bool busy, bool whole);
 	QSystemTrayIcon *icon;
 	QMenu           *menu;
 	QAction         *state_action;

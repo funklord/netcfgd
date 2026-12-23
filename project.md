@@ -7156,6 +7156,36 @@ netcfgd, daemon, CLI, station and fuzznet, is 4.7 MB. So EAP is built, and in ev
 - Left, as 0348 orders: wpa_supplicant stays the default until netcfgd's has run beside it on
   the holder's machines.
 
+## 10.1104 The window asks the estate off its own thread {#gui-estate-off-thread}
+
+Status:  settled 2026-12-23
+Decides: gui-estate-off-thread
+
+The holder, 2026-12-23: "Why is switching tabs so slow in netcfgd-gui now?" Every tab switch is a
+`refresh()`, which asked fuzznet three things on the window's thread -- the estate's members from
+the person's own host, the members through root's node, the machines they visit -- and once in
+30 s the tray asked root's node for the estate's alarms, with a 4 s wait. `ncfg_fuzznet_ask`
+looks again every 50 ms for up to 4 s while a node says it is waiting on a peer, which is what a
+node in a round that asks a machine that is off says (-03 asleep, funklapthai off). So a switch
+could freeze the window for seconds, at whatever moment a round was waiting.
+
+- **The asking runs in Qt's thread pool, what it comes to on the window's thread.** The asks touch
+  nothing shared; what they come to does -- the client's record of which hosts are reached by
+  the person's own (`ncfg_fuzznet_at_by_own`), the list as last known through root's node, the
+  alarms already shown -- and is applied where it is read. One look at a time; one more after it
+  where somebody asked meanwhile. `estate_members()` stays synchronous for its one-off callers
+  (building the window, the fleet tab's list, ending a visit).
+- **Measured, not guessed, and the measurement is not in the tree:** the window built with a
+  timing file (scratch, `qmake -after`), offscreen, against the real daemon, switching through
+  all 28 tabs with a paint each, and a 2 ms wall-clock sampler on the main thread. A fresh window
+  switches in a median of 55 ms; daemon calls are 1 to 15 ms of it; about half is Qt laying out
+  word-wrapped labels, because `QStackedLayout` asks height-for-width of every page, hidden ones
+  too. qtkit's wrapping label (12-22) lays its text out again for each size query, but caching
+  it gained 5 to 7%, so that is left to qtkit. The estate asks answered in under 340 ms while
+  measured: the stall is the waits above, intermittent by nature.
+- **Rejected: shortening the waits.** They exist because a node just started, or in a round, says
+  busy (0314, dba29157), and a shorter wait turns a slow answer into a missing machine.
+
 ## 10.1103 A modem's context resolvers replace its lease's {#modem-context-resolvers}
 
 Status:  settled 2026-12-23

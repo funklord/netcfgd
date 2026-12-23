@@ -20,6 +20,9 @@ extern "C" {
 #include <QPainter>
 #include <QPixmap>
 #include <QSystemTrayIcon>
+#include <QCoreApplication>
+#include <QPointer>
+#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 
@@ -202,43 +205,52 @@ void ncfg_tray::refresh()
 	/* **What has gone wrong on the estate's machines** (10.1028), through
 	 * root's node beside this machine's socket, at most every 30 s: an alarm
 	 * nobody is shown is one nobody acts on. */
-	if (!alarms_last.isValid() || alarms_last.secsTo(QDateTime::currentDateTime()) >= 30) {
+	/* **Off the window's thread** (10.1104): root's node in a round that waits on
+	 * a machine that is off answers late, and the tab switch that came here
+	 * waited with it. */
+	if (!alarms_asking && connection->node().isEmpty() &&
+	    (!alarms_last.isValid() || alarms_last.secsTo(QDateTime::currentDateTime()) >= 30)) {
 		const QByteArray where = connection->where().toUtf8();
-		char             run[512];
-		char             answer[4096];
-		char             err[256];
+		QPointer<ncfg_tray> tray(this);
 
 		alarms_last = QDateTime::currentDateTime();
-		/* Every page: a machine with much wrong has the worst of it on any of them. */
-		for (int from = 0, page = 0; page < 64 && connection->node().isEmpty()
-		                             && ncfg_fuzznet_run_dir_of(where.constData(), run, sizeof(run));
-		     page++) {
-			const QByteArray args = "list " + QByteArray::number(from);
+		alarms_asking = true;
+		QThreadPool::globalInstance()->start([tray, where]() {
+			QList<QByteArray> pages;
+			bool              busy = false;
+			bool              whole = false;
+			char              run[512];
+			char              answer[4096];
+			char              err[256];
 
-			if (!ncfg_fuzznet_root_call(run, "alarms", args.constData(), answer, sizeof(answer), err,
-			                            sizeof(err))) {
-				break;
-			}
-			const QList<QByteArray> head = QByteArray(answer).simplified().split(' ');
+			/* Every page: a machine with much wrong has the worst of it on any of them. */
+			for (int from = 0, page = 0;
+			     page < 64 && ncfg_fuzznet_run_dir_of(where.constData(), run, sizeof(run)); page++) {
+				const QByteArray args = "list " + QByteArray::number(from);
 
-			/* `busy`, its round waiting on another host: no look at all, and soon again. */
-			if (head.size() < 4 || head[0] != "ok") {
-				if (head[0] == "busy") {
-					alarms_last = alarms_last.addSecs(-27);
+				if (!ncfg_fuzznet_root_call(run, "alarms", args.constData(), answer, sizeof(answer), err,
+				                            sizeof(err))) {
+					break;
 				}
-				break;
+				const QList<QByteArray> head = QByteArray(answer).simplified().split(' ');
+
+				if (head.size() < 4 || head[0] != "ok") {
+					busy = head[0] == "busy";
+					break;
+				}
+				pages << QByteArray(answer);
+				from += head[2].toInt();
+				if (head[3] != "1" || head[2].toInt() <= 0) {
+					whole = true;
+					break;
+				}
 			}
-			for (const QString &notice :
-			     alarm_notices(QByteArray(answer), &alarms_known, !alarms_looked)) {
-				icon->showMessage(QStringLiteral("netcfgd"), notice, QSystemTrayIcon::Warning,
-				                  8000);
-			}
-			from += head[2].toInt();
-			if (head[3] != "1" || head[2].toInt() <= 0) {
-				alarms_looked = true;
-				break;
-			}
-		}
+			QMetaObject::invokeMethod(qApp, [tray, pages, busy, whole]() {
+				if (tray) {
+					tray->alarms_answered(pages, busy, whole);
+				}
+			}, Qt::QueuedConnection);
+		});
 	}
 #endif
 
@@ -802,6 +814,25 @@ void ncfg_tray::disconnect_radio()
 	refresh();
 	emit changed();
 }
+
+#ifndef Q_OS_ANDROID
+void ncfg_tray::alarms_answered(const QList<QByteArray> &pages, bool busy, bool whole)
+{
+	alarms_asking = false;
+	/* `busy`, its round waiting on another host: no look at all, and soon again. */
+	if (busy) {
+		alarms_last = alarms_last.addSecs(-27);
+	}
+	for (const QByteArray &page : pages) {
+		for (const QString &notice : alarm_notices(page, &alarms_known, !alarms_looked)) {
+			icon->showMessage(QStringLiteral("netcfgd"), notice, QSystemTrayIcon::Warning, 8000);
+		}
+	}
+	if (whole) {
+		alarms_looked = true;
+	}
+}
+#endif
 
 void ncfg_tray::rebuild_profiles()
 {

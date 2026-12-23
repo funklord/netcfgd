@@ -71,6 +71,8 @@ extern "C" {
 #include <QPushButton>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QPointer>
+#include <QThreadPool>
 #include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
@@ -601,6 +603,154 @@ void ncfg_main_window::hold_estate_events()
 #endif
 }
 
+/*
+ * **What the estate is, in two halves** (10.1104): the asking, which may wait --
+ * a node in a round that waits on a machine that is off says so for up to 3 s,
+ * and each ask looks again for 4 s -- and what it comes to, which touches the
+ * client's own record of whose host is whose and so stays on the window's
+ * thread. A look made on every tab switch on that thread froze the window for
+ * seconds at a time while a machine of the estate was asleep (2026-12-23).
+ */
+struct ncfg_estate_answers {
+	QList<QByteArray> own;
+	bool              own_answered = false;
+	QList<QByteArray> through_root;
+	bool              root_answered = false;
+	QList<QByteArray> visits;
+};
+
+namespace {
+
+/* Settled once, on the window's thread: the person's own host held, and whether
+ * root's node beside the default socket is asked too. */
+bool       estate_started = false;
+QByteArray estate_root_run;
+#ifndef Q_OS_ANDROID
+bool       estate_looked = false;
+#endif
+/* As last listed through root's node: one busy round is no reason for the others
+ * to leave the list. */
+QStringList estate_listed;
+
+QList<QByteArray> as_keys(char (*keys)[NCFG_FUZZNET_KEY_TEXT], size_t count)
+{
+	QList<QByteArray> out;
+
+	for (size_t at = 0; at < count; at++) {
+		out << QByteArray(keys[at]);
+	}
+	return out;
+}
+
+/* The asks alone, and nothing shared: safe off the window's thread. */
+ncfg_estate_answers ask_estate(const QByteArray &root_run)
+{
+	static thread_local char keys[256][NCFG_FUZZNET_KEY_TEXT];
+	char                     socket[1100];
+	char                     ignored[NCFG_ERROR_MAX];
+	size_t                   count = 0;
+	ncfg_estate_answers           answers;
+
+	if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+	    ncfg_fuzznet_members(socket, keys, 256u, &count, ignored, sizeof(ignored))) {
+		answers.own_answered = true;
+		answers.own = as_keys(keys, count);
+	}
+	if (!root_run.isEmpty() &&
+	    ncfg_fuzznet_root_members(root_run.constData(), keys, 256u, &count, ignored,
+	                              sizeof(ignored))) {
+		answers.root_answered = true;
+		answers.through_root = as_keys(keys, count);
+	}
+	/* **And the machines this person is visiting** (10.1047): outside the
+	 * estate, reached by the visit their own host holds, which `ncfg --at`
+	 * already finds. */
+	if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+	    ncfg_fuzznet_visits(socket, keys, 256u, &count, ignored, sizeof(ignored))) {
+		answers.visits = as_keys(keys, count);
+	}
+	return answers;
+}
+
+/* Held for as long as this window runs, by a person who has joined something
+ * (0314): their daemon is what knows, and it stops with the last client. */
+void hold_own_host()
+{
+	char ignored[NCFG_ERROR_MAX];
+
+	if (!estate_started && estate_root_run.isEmpty()) {
+		estate_started = ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, ignored, sizeof(ignored)) != 0;
+	}
+}
+
+/*
+ * Whether root's node is asked too, decided once and on the window's thread. One
+ * with no host of their own is a client of this machine (0314): the estate as
+ * root's node lists it, and another host reached through that node, judged by
+ * their grant there (10.1023). **So is one whose host is in no estate**, as
+ * whoever only visits elsewhere has (10.1049); for them only where a node of
+ * root's answers. Decided once, beside the default socket, `$NCFG_RUN_DIR`'s
+ * where that is set. Says whether it was decided just now.
+ */
+bool decide_root(const ncfg_estate_answers &answers)
+{
+#ifndef Q_OS_ANDROID
+	const bool own = !answers.own.isEmpty();
+
+	if (estate_root_run.isEmpty() && !own && !estate_looked &&
+	    (estate_started || !ncfg_fuzznet_user_joined())) {
+		const char *local = ncfg_client_default_socket();
+		char        run[512];
+
+		estate_looked = true;
+		if (local && ncfg_fuzznet_run_dir_of(local, run, sizeof(run)) &&
+		    ncfg_fuzznet_at_through_root(run, estate_started ? 1 : 0)) {
+			estate_root_run = QByteArray(run);
+			return true;
+		}
+	}
+#else
+	(void)answers;
+#endif
+	return false;
+}
+
+/* What the answers come to, on the window's thread: the client told which hosts
+ * are reached by the person's own, and the list. */
+QStringList apply_estate(const ncfg_estate_answers &answers)
+{
+	QStringList found;
+
+	for (const QByteArray &key : answers.own) {
+		ncfg_fuzznet_at_by_own(key.constData());
+		found << QString::fromUtf8(key);
+	}
+	if (!estate_root_run.isEmpty()) {
+		if (answers.root_answered) {
+			estate_listed.clear();
+			for (const QByteArray &key : answers.through_root) {
+				estate_listed << QString::fromUtf8(key);
+			}
+		}
+		for (const QString &key : std::as_const(estate_listed)) {
+			if (!found.contains(key)) {
+				found << key;
+			}
+		}
+	}
+	for (const QByteArray &key : answers.visits) {
+		const QString text = QString::fromUtf8(key);
+
+		ncfg_fuzznet_at_by_own(key.constData());
+		if (!found.contains(text)) {
+			found << text;
+		}
+	}
+	return found;
+}
+
+}
+
 /* A machine joined or left: the box learns it and the fleet asks a round.
  * Membership is a local question; the round, which asks every machine, runs
  * only when the answer moved, and the fleet keeps one asked during a round. */
@@ -609,7 +759,39 @@ void ncfg_main_window::look_for_members()
 	if (!fleet) {
 		return;
 	}
-	QStringList now = estate_members();
+	/* **Off the window's thread** (10.1104): one look at a time, and one more
+	 * after it where somebody asked meanwhile. */
+	if (members_asking) {
+		members_again = true;
+		return;
+	}
+	members_asking = true;
+	hold_own_host();
+	const QByteArray           root_run = estate_root_run;
+	QPointer<ncfg_main_window> window(this);
+	QThreadPool::globalInstance()->start([window, root_run]() {
+		const ncfg_estate_answers answers = ask_estate(root_run);
+
+		QMetaObject::invokeMethod(qApp, [window, answers]() {
+			if (window) {
+				window->members_answered(answers);
+			}
+		}, Qt::QueuedConnection);
+	});
+}
+
+void ncfg_main_window::members_answered(const ncfg_estate_answers &answers)
+{
+	members_asking = false;
+	/* Decided just now: root's node is asked too, by the next look. */
+	if (decide_root(answers)) {
+		members_again = true;
+	}
+	if (members_again) {
+		members_again = false;
+		QTimer::singleShot(0, this, &ncfg_main_window::look_for_members);
+	}
+	QStringList now = apply_estate(answers);
 	now.sort();
 	if (now == members_seen) {
 		return;
@@ -625,82 +807,14 @@ void ncfg_main_window::look_for_members()
 
 QStringList ncfg_main_window::estate_members()
 {
-	static char keys[256][NCFG_FUZZNET_KEY_TEXT];
-	char        socket[1100];
-	char        ignored[NCFG_ERROR_MAX];
-	size_t      count = 0;
-	QStringList found;
-	static bool started = false;
-	static char root_run[512];
-#ifndef Q_OS_ANDROID
-	static bool looked = false;
-	bool        own = false;
-#endif
+	ncfg_estate_answers answers;
 
-	/* Held for as long as this window runs, by a person who has joined something
-	 * (0314): their daemon is what knows, and it stops with the last client. */
-	if (!started && !root_run[0]) {
-		started = ncfg_fuzznet_user_host(NCFG_FUZZNET_HOST_USE, ignored, sizeof(ignored)) != 0;
+	hold_own_host();
+	answers = ask_estate(estate_root_run);
+	if (decide_root(answers)) {
+		answers = ask_estate(estate_root_run);
 	}
-	if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
-	    ncfg_fuzznet_members(socket, keys, 256u, &count, ignored, sizeof(ignored))) {
-#ifndef Q_OS_ANDROID
-		own = count > 0;
-#endif
-		for (size_t at = 0; at < count; at++) {
-			ncfg_fuzznet_at_by_own(keys[at]);
-			found << QString::fromUtf8(keys[at]);
-		}
-	}
-#ifndef Q_OS_ANDROID
-	/* One with no host of their own is a client of this machine (0314): the
-	 * estate as root's node lists it, and another host reached through that
-	 * node, judged by their grant there (10.1023). **So is one whose host is in
-	 * no estate**, as whoever only visits elsewhere has (10.1049); for them only
-	 * where a node of root's answers. Decided once, beside the default socket,
-	 * `$NCFG_RUN_DIR`'s where that is set. */
-	if (!root_run[0] && !own && !looked && (started || !ncfg_fuzznet_user_joined())) {
-		const char *local = ncfg_client_default_socket();
-
-		looked = true;
-		if (!local || !ncfg_fuzznet_run_dir_of(local, root_run, sizeof(root_run)) ||
-		    !ncfg_fuzznet_at_through_root(root_run, started ? 1 : 0)) {
-			root_run[0] = '\0';
-		}
-	}
-#endif
-	if (root_run[0]) {
-		/* As last known where root's node is busy, as it is whenever its round waits
-		 * on a host that is off: no reason for the others to leave the list. */
-		static QStringList listed;
-
-		if (ncfg_fuzznet_root_members(root_run, keys, 256u, &count, ignored, sizeof(ignored))) {
-			listed.clear();
-			for (size_t at = 0; at < count; at++) {
-				listed << QString::fromUtf8(keys[at]);
-			}
-		}
-		for (const QString &key : std::as_const(listed)) {
-			if (!found.contains(key)) {
-				found << key;
-			}
-		}
-	}
-	/* **And the machines this person is visiting** (10.1047): outside the
-	 * estate, reached by the visit their own host holds, which `ncfg --at`
-	 * already finds. */
-	if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
-	    ncfg_fuzznet_visits(socket, keys, 256u, &count, ignored, sizeof(ignored))) {
-		for (size_t at = 0; at < count; at++) {
-			const QString key = QString::fromUtf8(keys[at]);
-
-			ncfg_fuzznet_at_by_own(keys[at]);
-			if (!found.contains(key)) {
-				found << key;
-			}
-		}
-	}
-	return found;
+	return apply_estate(answers);
 }
 
 void ncfg_main_window::poll_node()
