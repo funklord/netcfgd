@@ -105,6 +105,18 @@ int main(int argc, char **argv)
 	        back.networks[1].ways == (NCFG_STATION_WAY_SAE | NCFG_STATION_WAY_PSK) &&
 	        back.networks[1].pt[0] == 0xc3 && memcmp(back.networks[1].pmk, station.networks[1].pmk, 32) == 0,
 	    "a WPA3 network's SAE key goes in it too, with or without a passphrase's beside it");
+	/* And for hunting and pecking (10.1099's 3b): where the passphrase is, never what. */
+	station.networks[0].secret_provider = NCFG_SECRET_PROVIDER_FILE;
+	(void)snprintf(station.networks[0].secret_name, sizeof(station.networks[0].secret_name), "office wifi");
+	(void)snprintf(station.secrets_dir, sizeof(station.secrets_dir), "/etc/netcfgd/secrets");
+	check(ncfg_station_write_config(run, &station, err, sizeof(err)) &&
+	        ncfg_station_read_config(path, &back, err, sizeof(err)) && back.count == 2 &&
+	        strcmp(back.networks[0].secret_name, "office wifi") == 0 &&
+	        back.networks[0].secret_provider == NCFG_SECRET_PROVIDER_FILE && !back.networks[1].secret_name[0] &&
+	        strcmp(back.secrets_dir, "/etc/netcfgd/secrets") == 0,
+	    "  and where its passphrase is kept, for hunting and pecking, by name and never by value");
+	station.networks[0].secret_name[0] = '\0';
+	station.secrets_dir[0] = '\0';
 	station.networks[0].ways = 0u;
 	station.networks[1].ways = 0u;
 	(void)snprintf(path, sizeof(path), "%s/station/bad0.conf", run);

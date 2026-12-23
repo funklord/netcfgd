@@ -1166,4 +1166,10 @@ netcfgd
 # 140,000), `ncfg hosts let` and the pages cut to fit (about 8,000). Then netcfgd's own
 # station as a process, linked for the first time, +28,568, and the part of Mbed TLS it
 # uses, +15,632 (10.1090, 10.1091), and fuzznet 08e0ed52.
-total 4474496
+#
+# 2026-12-23, 4,480,000. 4,613,352 measured, over the ceiling by 4,622: netcfgd's own station
+# joins WPA3 networks by SAE (10.1099) -- the part of Mbed TLS it needs besides WPA2's (bignum,
+# ECP with P-256 alone, SHA-256, HKDF, CMAC; about 39,000 of objects before section collection),
+# SAE's arithmetic and exchange (sae_crypto.c, sae.c, about 15,000), and the station's own SME;
+# since 0.96 also the node's idle time and a hold's owner by uid (10.1096, 10.1097).
+total 4480000

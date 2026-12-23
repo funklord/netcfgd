@@ -189,10 +189,19 @@ join3 "correct horse" 30 wpa3
 grep -q '^up ' "$work/said"; ok "an access point offering both ways of the element is joined by hash to element" $?
 leave
 serve sae-hunting wpa_key_mgmt=SAE ieee80211w=2 sae_pwe=0
-join3 "correct horse" 20 wpa3
-wait "$joined"
-grep -q '^end unfit' "$work/said" && grep -q 'hunting and pecking' "$work/said"
-ok "one offering hunting and pecking alone is left, and said why (step 3b)" $?
+join3 "correct horse" 30 wpa3
+grep -q '^up ' "$work/said" && grep -q 'SAE commit sent .*hunting and pecking' "$work/station.log"
+ok "one offering hunting and pecking alone is joined by it (10.1099's 3b)" $?
+crosses; ok "  and a packet crosses" $?
+inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+grep -q 'AKMSuiteSelector=00-0f-ac-8' "$work/sta" && grep -q '^sae_group=19' "$work/sta"
+ok "  hostapd has it by AKM 8 in group 19" $?
+leave
+serve transition-hunting "wpa_key_mgmt=WPA-PSK SAE" ieee80211w=1 sae_pwe=0
+join3 "correct horse" 30 both
+inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+grep -q '^up ' "$work/said" && grep -q 'AKMSuiteSelector=00-0f-ac-8' "$work/sta"
+ok "a network of WPA2 and WPA3 by hunting and pecking is joined by SAE too" $?
 leave
 serve transition "wpa_key_mgmt=WPA-PSK SAE" ieee80211w=1 sae_pwe=2
 join3 "correct horse" 30 both

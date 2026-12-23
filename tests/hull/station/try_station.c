@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int ends[2];
@@ -65,6 +66,28 @@ int main(int argc, char **argv)
 	    !ncfg_sae_pt(station.ssid, station.ssid_length, argv[3], strlen(argv[3]), station.pt)) {
 		(void)fprintf(stderr, "try_station: no SAE key from that passphrase\n");
 		return 2;
+	}
+	/* The passphrase as the daemon keeps it, a file of 0600 in a directory of 0700, and
+	 * the station told where -- so hunting and pecking reads it as netcfgd's would. */
+	if (station.ways & NCFG_STATION_WAY_SAE) {
+		static char                   dir[] = "/tmp/try-station-XXXXXX";
+		static ncfg_secret_resolver_t resolver;
+		char                          file[64];
+		FILE                         *out;
+
+		if (!mkdtemp(dir)) {
+			return 2;
+		}
+		(void)snprintf(file, sizeof(file), "%s/wifi", dir);
+		(void)umask(077);
+		out = fopen(file, "w");
+		if (!out || fputs(argv[3], out) < 0 || fclose(out) != 0) {
+			return 2;
+		}
+		resolver.secrets_dir = dir;
+		station.secret_provider = NCFG_SECRET_PROVIDER_FILE;
+		(void)snprintf(station.secret_name, sizeof(station.secret_name), "wifi");
+		station.secrets = &resolver;
 	}
 	ncfg_log_accept_from_env();
 	(void)signal(SIGALRM, over);

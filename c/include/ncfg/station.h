@@ -17,11 +17,15 @@
 
 #include "ncfg/document.h"
 #include "ncfg/sae.h"
+#include "ncfg/secrets.h"
 #include "ncfg/wpa.h"
 
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
+
+/* A passphrase's secret's name, as the station is told it (10.1099). */
+#define NCFG_STATION_SECRET_NAME_MAX 128u
 
 /* The ways a network is joined (10.1099): its passphrase (WPA2), SAE (WPA3), or
  * either, SAE first where the access point offers it. 0 is the passphrase's. */
@@ -35,6 +39,16 @@ typedef struct {
 	uint8_t     pmk[NCFG_WPA_PMK_LEN];
 	unsigned    ways;                     /* NCFG_STATION_WAY_*, 0 the passphrase's alone */
 	uint8_t     pt[NCFG_SAE_ELEMENT_LEN]; /* SAE's PT, by hash to element, where WAY_SAE */
+	/*
+	 * SAE by hunting and pecking (10.1099's 3b) needs the passphrase itself at the
+	 * join, its element depending on the access point's address: so the station is
+	 * told where it is kept -- a reference, never the passphrase -- and reads it then,
+	 * through SECRETS, wiping it after. Empty where it may not (an `estate` secret
+	 * needs a node, which the station does not serve).
+	 */
+	int                           secret_provider; /* ncfg_secret_provider_t */
+	char                          secret_name[NCFG_STATION_SECRET_NAME_MAX];
+	const ncfg_secret_resolver_t *secrets;
 } ncfg_station_t;
 
 typedef enum {
@@ -91,6 +105,7 @@ typedef struct {
 	size_t         count;
 	ncfg_station_t networks[NCFG_STATION_NETWORKS_MAX];
 	char           digests[NCFG_STATION_NETWORKS_MAX][NCFG_STATION_DIGEST_HEX];
+	char           secrets_dir[NCFG_STATION_PATH_MAX]; /* empty for the default */
 } ncfg_station_set_t;
 
 int ncfg_station_path(const char *run, const char *iface, const char *suffix, char *out, size_t out_size,

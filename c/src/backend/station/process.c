@@ -36,8 +36,8 @@
 /* How long a start waits for the pid file, and a stop for the process to go. */
 #define STATION_PATIENCE_MS 3000
 #define STATION_STEP_MS 25
-/* A config is an interface and a line a network, an SAE one about 330 bytes. */
-#define STATION_CONFIG_MAX 4096u
+/* A config is an interface and a line a network, an SAE one at most about 600 bytes. */
+#define STATION_CONFIG_MAX 8192u
 
 static void nap(int milliseconds)
 {
@@ -96,6 +96,8 @@ int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, ch
 	char   ssid[2u * 32u + 1u];
 	char   pmk[2u * NCFG_WPA_PMK_LEN + 1u];
 	char   pt[1u + 2u * NCFG_SAE_ELEMENT_LEN + 1u];
+	char   reference[16u + 2u * NCFG_STATION_SECRET_NAME_MAX + 1u];
+	char   dir_hex[2u * NCFG_STATION_PATH_MAX + 1u];
 	char   text[STATION_CONFIG_MAX];
 	size_t used;
 	size_t at;
@@ -113,6 +115,12 @@ int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, ch
 	}
 	length = snprintf(text, sizeof(text), "interface %s\n", set->interface);
 	used = length > 0 ? (size_t)length : sizeof(text);
+	/* Where the passphrases are kept, for SAE by hunting and pecking (10.1099). */
+	if (set->secrets_dir[0] && strlen(set->secrets_dir) < NCFG_STATION_PATH_MAX && used < sizeof(text)) {
+		hex_of((const uint8_t *)set->secrets_dir, strlen(set->secrets_dir), dir_hex);
+		length = snprintf(text + used, sizeof(text) - used, "secrets %s\n", dir_hex);
+		used = length > 0 && (size_t)length < sizeof(text) - used ? used + (size_t)length : sizeof(text);
+	}
 	for (at = 0; at < set->count && used < sizeof(text); at++) {
 		const ncfg_station_t *one = &set->networks[at];
 
@@ -131,12 +139,21 @@ int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, ch
 			hex_of(one->pmk, NCFG_WPA_PMK_LEN, pmk);
 		}
 		pt[0] = '\0';
+		reference[0] = '\0';
 		if (one->ways & NCFG_STATION_WAY_SAE) {
 			pt[0] = ' ';
 			hex_of(one->pt, NCFG_SAE_ELEMENT_LEN, pt + 1);
+			/* And after it the passphrase's reference, provider and name -- never
+			 * the passphrase -- for hunting and pecking (10.1099's 3b). */
+			if (one->secret_name[0] && strlen(one->secret_name) < NCFG_STATION_SECRET_NAME_MAX) {
+				const int wrote = snprintf(reference, 16u, " %d ", one->secret_provider);
+
+				hex_of((const uint8_t *)one->secret_name, strlen(one->secret_name),
+				    reference + (wrote > 0 ? (size_t)wrote : 0u));
+			}
 		}
-		length = snprintf(text + used, sizeof(text) - used, "network %s %s %s%s\n", ssid, pmk, set->digests[at],
-		    pt);
+		length = snprintf(text + used, sizeof(text) - used, "network %s %s %s%s%s\n", ssid, pmk,
+		    set->digests[at], pt, reference);
 		used = length > 0 && (size_t)length < sizeof(text) - used ? used + (size_t)length : sizeof(text);
 	}
 	if (used >= sizeof(text)) {
@@ -172,6 +189,17 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 			continue;
 		}
 		*ssid++ = '\0';
+		if (strcmp(line, "secrets") == 0) {
+			const size_t hex = strlen(ssid);
+
+			if (hex == 0u || hex % 2u != 0u || hex / 2u >= sizeof(set->secrets_dir) ||
+			    !bytes_of(ssid, hex, (uint8_t *)set->secrets_dir, hex / 2u)) {
+				whole = 0;
+				continue;
+			}
+			set->secrets_dir[hex / 2u] = '\0';
+			continue;
+		}
 		if (strcmp(line, "interface") == 0) {
 			named = strlen(ssid) > 0u && strlen(ssid) < sizeof(set->interface) && strlen(ssid) < IFNAMSIZ;
 			if (named) {
@@ -195,9 +223,19 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 			const size_t    ssid_hex = strlen(ssid);
 			char           *pt = strchr(digest, ' ');
 			const int       sae_only = strcmp(pmk, "-") == 0;
+			char           *provider = NULL;
+			char           *name = NULL;
 
 			if (pt) {
 				*pt++ = '\0';
+				provider = strchr(pt, ' ');
+			}
+			if (provider) {
+				*provider++ = '\0';
+				name = strchr(provider, ' ');
+				if (name) {
+					*name++ = '\0';
+				}
 			}
 			memset(one, 0, sizeof(*one));
 			/* `-` for the PMK of a network of SAE's alone, then SAE's PT. */
@@ -211,6 +249,18 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 				continue;
 			}
 			one->ways = (sae_only ? 0u : NCFG_STATION_WAY_PSK) | (pt ? NCFG_STATION_WAY_SAE : 0u);
+			if (provider && (!name || strlen(name) == 0u || strlen(name) % 2u != 0u ||
+			                    strlen(name) / 2u >= sizeof(one->secret_name) ||
+			                    !bytes_of(name, strlen(name), (uint8_t *)one->secret_name, strlen(name) / 2u) ||
+			                    strspn(provider, "0123456789") != strlen(provider) || !provider[0])) {
+				explicit_bzero(one, sizeof(*one));
+				whole = 0;
+				continue;
+			}
+			if (provider) {
+				one->secret_provider = atoi(provider);
+				one->secret_name[strlen(name) / 2u] = '\0';
+			}
 			one->ssid_length = ssid_hex / 2u;
 			memcpy(set->digests[set->count], digest, NCFG_STATION_DIGEST_HEX);
 			set->count++;
@@ -579,6 +629,7 @@ static int hold_until_stopped(const ncfg_station_set_t *set)
 
 int ncfg_station_main(int argc, char **argv)
 {
+	static ncfg_secret_resolver_t resolver;
 	ncfg_station_set_t set;
 	size_t           at;
 	char             err[NCFG_ERROR_MAX] = "";
@@ -598,8 +649,13 @@ int ncfg_station_main(int argc, char **argv)
 		ncfg_log_emitf("station", NCFG_LOG_ERROR, "not started: %s", err);
 		return 1;
 	}
+	/* Where the passphrases are, for hunting and pecking (10.1099): the same resolver
+	 * the daemon reads them with, its directory as the daemon has it. */
+	resolver.secrets_dir = set.secrets_dir[0] ? set.secrets_dir : NULL;
+	resolver.materialise_dir = NULL;
 	for (at = 0; at < set.count; at++) {
 		set.networks[at].interface = set.interface;
+		set.networks[at].secrets = &resolver;
 	}
 	state_file = argv[3];
 	/* Detached, as every backend the daemon starts: the parent waits for nothing more. */

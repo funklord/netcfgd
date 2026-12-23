@@ -508,6 +508,9 @@ static int start_station(const ncfg_service_t *service, const char *run_dir, con
 	}
 	memset(&set, 0, sizeof(set));
 	(void)snprintf(set.interface, sizeof(set.interface), "%s", iface);
+	if (service->secrets->secrets_dir) {
+		(void)snprintf(set.secrets_dir, sizeof(set.secrets_dir), "%s", service->secrets->secrets_dir);
+	}
 	for (at = 0; at < count; at++) {
 		ncfg_station_t *one = &set.networks[set.count];
 		ncfg_secret_t  *passphrase;
@@ -535,7 +538,16 @@ static int start_station(const ncfg_service_t *service, const char *run_dir, con
 			}
 			if (proto != NCFG_PSK_PROTO_WPA2 &&
 			    ncfg_sae_pt(one->ssid, one->ssid_length, phrase, strlen(phrase), one->pt)) {
+				const ncfg_secret_ref_t *where = &held[at]->security.psk.passphrase;
+
 				one->ways |= NCFG_STATION_WAY_SAE;
+				/* For hunting and pecking (10.1099's 3b): where it is kept, never what.
+				 * An estate's secret needs a node to read it, which the station is not. */
+				if (where->provider != NCFG_SECRET_PROVIDER_ESTATE && where->name &&
+				    strlen(where->name) < sizeof(one->secret_name)) {
+					one->secret_provider = where->provider;
+					(void)snprintf(one->secret_name, sizeof(one->secret_name), "%s", where->name);
+				}
 			} else if (proto != NCFG_PSK_PROTO_WPA2) {
 				(void)snprintf(why, sizeof(why), "no SAE key could be made from its passphrase");
 			}

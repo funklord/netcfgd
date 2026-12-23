@@ -170,14 +170,15 @@ static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point
 	*by_sae = 0;
 	if ((ways & NCFG_STATION_WAY_SAE) &&
 	    ncfg_wpa_offered_sae(point->security, point->security_length, sae_why, sizeof(sae_why))) {
-		if (point->h2e) {
+		/* By hash to element, from PT; or by hunting and pecking, from the passphrase
+		 * read at the join where the station was told where it is (10.1099's 3b). */
+		if (point->h2e || (network->secret_name[0] && network->secrets)) {
 			*by_sae = 1;
 			return 1;
 		}
-		/* Step 3b of 10.1099: the password itself would be needed here, at the
-		 * join, and the station's file holds only what is made from it. */
-		(void)snprintf(sae_why, sizeof(sae_why), "offers SAE by hunting and pecking alone, which "
-		    "netcfgd's own station does not do yet (only hash to element)");
+		(void)snprintf(sae_why, sizeof(sae_why), "offers SAE by hunting and pecking alone, and this "
+		    "station was not told where the passphrase is kept (an estate's secret, which needs a "
+		    "node): hash to element only");
 	}
 	if ((ways & NCFG_STATION_WAY_PSK) && ncfg_wpa_offered(point->security, point->security_length, why, why_size)) {
 		return 1;
@@ -665,17 +666,44 @@ static int associate_sae(holding_t *h, const ncfg_station_point_t *point, const 
 	int                done = 0;
 
 	*end = NCFG_STATION_BROKEN;
-	if (!ncfg_sae_begin(&sae, ncfg_sae_crypto(), NULL, 0u, h->station->pt, h->own, point->bssid, 1, &out)) {
-		ncfg_error_set(h->err, h->err_size, "SAE could not begin: %s", out.why);
-		return 0;
+	if (point->h2e) {
+		if (!ncfg_sae_begin(&sae, ncfg_sae_crypto(), NULL, 0u, h->station->pt, h->own, point->bssid, 1, &out)) {
+			ncfg_error_set(h->err, h->err_size, "SAE could not begin: %s", out.why);
+			return 0;
+		}
+	} else {
+		/* Hunting and pecking (10.1099's 3b): the passphrase read now, from where the
+		 * daemon keeps it, and wiped as soon as the element is found. */
+		ncfg_secret_ref_t reference;
+		ncfg_secret_t    *passphrase;
+		char              why[NCFG_ERROR_MAX] = "";
+		int               begun;
+
+		reference.provider = h->station->secret_provider;
+		reference.name = (char *)(uintptr_t)h->station->secret_name;
+		passphrase = h->station->secrets
+		                 ? ncfg_secret_resolve(h->station->secrets, &reference, NULL, why, sizeof(why))
+		                 : NULL;
+		if (!passphrase) {
+			ncfg_error_set(h->err, h->err_size, "SAE by hunting and pecking needs the passphrase, and it "
+			    "could not be read: %s", why[0] ? why : "the station was told no place for it");
+			return 0;
+		}
+		begun = ncfg_sae_begin(&sae, ncfg_sae_crypto(), ncfg_secret_expose(passphrase),
+		    strlen(ncfg_secret_expose(passphrase)), NULL, h->own, point->bssid, 0, &out);
+		ncfg_secret_free(passphrase);
+		if (!begun) {
+			ncfg_error_set(h->err, h->err_size, "SAE could not begin: %s", out.why);
+			return 0;
+		}
 	}
 	if (!send_sae(h, point, &out)) {
 		ncfg_sae_clear(&sae);
 		return 0;
 	}
-	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: SAE commit sent to %02x:%02x:%02x:%02x:%02x:%02x",
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: SAE commit sent to %02x:%02x:%02x:%02x:%02x:%02x, %s",
 	    h->station->interface, point->bssid[0], point->bssid[1], point->bssid[2], point->bssid[3],
-	    point->bssid[4], point->bssid[5]);
+	    point->bssid[4], point->bssid[5], point->h2e ? "hash to element" : "hunting and pecking");
 	while (!done) {
 		struct pollfd        fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
 		ncfg_station_event_t event;
@@ -790,14 +818,19 @@ ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, con
 				/* SAE's RSN element, and the RSNXE saying hash to element, both in the
 				 * association and repeated in message 2. */
 				uint8_t      pmk[NCFG_SAE_PMK_LEN];
-				const size_t length = ncfg_wpa_element_sae(element);
+				size_t       length = ncfg_wpa_element_sae(element);
 
-				element[length] = 244u;
-				element[length + 1u] = 1u;
-				element[length + 2u] = 0x20u;
-				if (associate_sae(&h, &point, element, length + 3u, stop, pmk, &end)) {
+				/* The RSNXE only where H2E is used: one saying it beside a commit by
+				 * hunting and pecking is a downgrade the access point refuses. */
+				if (point.h2e) {
+					element[length] = 244u;
+					element[length + 1u] = 1u;
+					element[length + 2u] = 0x20u;
+					length += 3u;
+				}
+				if (associate_sae(&h, &point, element, length, stop, pmk, &end)) {
 					if (!ncfg_wpa_begin_akm(&wpa, crypto, NCFG_WPA_AKM_SAE, pmk, h.own, point.bssid, element,
-					        length + 3u, point.security, point.security_length)) {
+					        length, point.security, point.security_length)) {
 						ncfg_error_set(err, err_size, "the key exchange could not be begun for SAE");
 						end = NCFG_STATION_BROKEN;
 					} else {

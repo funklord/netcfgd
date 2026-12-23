@@ -7075,7 +7075,7 @@ of its own worth a switch (one Qt call); fuzznet has its own.
 
 ## 10.1099 WPA3-Personal in netcfgd's own station: SAE, in five steps {#station-sae}
 
-Status:  open 2026-12-23
+Status:  settled 2026-12-23
 Decides: station-sae
 
 Decision 0348's third step. Its gate, "after 2 has run for a while" and before a machine of the
@@ -7119,12 +7119,17 @@ The steps, each committed apart (dirigent 40-44):
    **Found on the way: `keep()` ended on any news.** The SME's events come for `CONNECT` too --
    its authentication, its association -- and read now, they ended every WPA2 join "for reason 0"
    on the first hull run; it ends on LEFT and REFUSED alone.
-3b. **Open: hunting and pecking.** Its password element depends on the access point's address, so
-   it is made at the join, from the password itself, which the station's file does not hold. The
-   ways: the station resolving the passphrase's secret at the join (the `estate` provider needs a
-   node the station does not serve), or the daemon answering for the element over a socket. Until
-   one is built a network offering hunting and pecking alone (hostapd's `sae_pwe=0`, its default)
-   is left with that said; H2E-capable ones (`sae_pwe` 1 or 2) are joined.
+3b. **Hunting and pecking**: its password element depends on the access point's address, so it
+   is made at the join from the passphrase itself. **The station reads it then, through the same
+   resolver the daemon has, and wipes it** once the element is found: its file is told only where
+   the passphrase is kept -- the provider and the name, after PT, and the secrets directory -- never
+   what. Rejected: the daemon answering for the element over a socket (a protocol for one value),
+   and handing the passphrase on a pipe at the start (through the launcher's double fork, and held
+   for the station's whole life). An `estate` secret needs a node to read, which the station is
+   not, so a network whose passphrase is one is joined by hash to element alone, and one offering
+   hunting and pecking alone is left with that said. The RSNXE goes only with H2E: saying it
+   beside a commit by hunting and pecking is a downgrade an access point refuses. Done: hostapd's
+   `sae_pwe=0`, its default, joined by it, and a transition network by it too, on hull.
 4. **AKM 8's keys** (`ncfg_wpa_begin_akm`): the PTK by KDF-SHA256, the MIC by AES-128-CMAC, frames
    of descriptor version 0, SAE's own RSN element (AKM 8, MFPC and MFPR, BIP-CMAC-128), and the IGTK
    KDE read from message 3 and from a group rekey -- required in message 3, since protected
@@ -7140,7 +7145,8 @@ The steps, each committed apart (dirigent 40-44):
 5. **hull, against hostapd** (`make hull-station`, its WPA3 section): `sae_pwe=1` joined by SAE --
    hostapd's `AKMSuiteSelector=00-0f-ac-8`, `sae_group=19`, `[MFP]` -- traffic across it and across
    two group rekeys with their IGTKs; `sae_pwe=2` joined by H2E; `sae_pwe=0` left, and said why
-   (3b); a transition network (PSK and SAE) joined by SAE and not the passphrase it also takes;
+   a transition network (PSK and SAE) joined by SAE and not the passphrase it also takes, by either
+   way of finding the element;
    another password turned away when hostapd refuses the confirm; and a WPA2-only network not
    joined by a station of WPA3 alone. Reflection, out-of-range and off-curve commits are the unit
    tests' and the fuzzer's, since hostapd never sends them. Not measured: timing on the air.
