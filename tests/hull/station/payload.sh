@@ -1,6 +1,8 @@
 #!/bin/sh
 # netcfgd's own station against hostapd (0348, step 2; project.md
 # #own-station-wpa2-hold). hostapd is wlan0 in namespace `ap`, the station wlan1.
+# WPA3 (10.1099) and OWE (10.1102) after WPA2, and 802.1X (10.1105) last, in
+# enterprise.sh.
 #
 # What only a real access point can say: that it agrees on the keys, that traffic
 # crosses encrypted with them, that its changes of the group and the pairwise key are
@@ -74,6 +76,33 @@ join() {
 	until grep -q . "$work/said" || [ "$n" -ge 200 ]; do sleep 0.1; n=$((n + 1)); done
 }
 crosses() { timeout 8 python3 /payload/echo.py ask 10.50.0.1 2>> "$work/setup.log"; }
+# Each case's own words kept in the verdict, and the scan cache emptied between
+# them: hwsim's access point keeps its address across configurations, so an
+# entry heard under the last would be read as this one's.
+# The flush is a scan, refused while another runs -- as one a station that ended by
+# itself may have left -- so it is asked until it is done, ten seconds at most.
+flush() {
+	n=0
+	until iw dev wlan1 scan flush > /dev/null 2>&1 || [ "$n" -ge 20 ]; do sleep 0.5; n=$((n + 1)); done
+}
+leave() {
+	say "     $(head -c 300 "$work/said")"
+	kill "$joined" 2>/dev/null; wait "$joined" 2>/dev/null; silence; flush
+}
+finish() {
+	if [ "$failed" -eq 0 ]; then say "VERDICT ok"; else
+		say "VERDICT bad"
+		for log in said station.log hostapd.log sta heard setup.log wpas.log; do
+			say "--- $log"; tail -n 25 "$work/$log" >> "$out" 2>/dev/null
+		done
+	fi
+	exit 0
+}
+# `make hull-station STATION_ONLY=eap` runs the 802.1X cases alone (10.1105).
+if [ "$(cat /verdict/only 2>/dev/null)" = eap ]; then
+	. /payload/enterprise.sh
+	finish
+fi
 
 # ---- the keys agreed, and changed by the access point every few seconds
 serve rekey wpa_group_rekey=4 wpa_ptk_rekey=7
@@ -158,19 +187,6 @@ join3() {
 	n=0
 	until grep -q . "$work/said" || [ "$n" -ge 200 ]; do sleep 0.1; n=$((n + 1)); done
 }
-# Each case's own words kept in the verdict, and the scan cache emptied between
-# them: hwsim's access point keeps its address across configurations, so an
-# entry heard under the last would be read as this one's.
-# The flush is a scan, refused while another runs -- as one a station that ended by
-# itself may have left -- so it is asked until it is done, ten seconds at most.
-flush() {
-	n=0
-	until iw dev wlan1 scan flush > /dev/null 2>&1 || [ "$n" -ge 20 ]; do sleep 0.5; n=$((n + 1)); done
-}
-leave() {
-	say "     $(head -c 300 "$work/said")"
-	kill "$joined" 2>/dev/null; wait "$joined" 2>/dev/null; silence; flush
-}
 flush
 serve sae wpa_key_mgmt=SAE ieee80211w=2 sae_pwe=1 wpa_group_rekey=5
 join3 "correct horse" 40 wpa3
@@ -240,10 +256,6 @@ grep -q '^end unfit' "$work/said" && grep -q 'no OWE' "$work/said"
 ok "  a network of OWE's is not taken for a WPA2 one" $?
 leave
 
-if [ "$failed" -eq 0 ]; then say "VERDICT ok"; else
-	say "VERDICT bad"
-	for log in said station.log hostapd.log sta heard setup.log; do
-		say "--- $log"; tail -n 25 "$work/$log" >> "$out" 2>/dev/null
-	done
-fi
-exit 0
+# ---- 802.1X (10.1105): WPA2-Enterprise, against hostapd's own EAP server
+. /payload/enterprise.sh
+finish

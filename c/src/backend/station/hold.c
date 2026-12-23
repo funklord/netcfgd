@@ -41,6 +41,25 @@
 #define LOOK_MS 8000
 #define JOIN_MS 10000
 #define KEYS_MS 10000
+/*
+ * 802.1X's (10.1105): the whole of EAP within EAP_MS, the TLS handshake's round trips
+ * included. An EAPOL-Start is sent where the authenticator has said nothing EAP_START_MS
+ * after the association, and again as often, EAP_STARTS in all -- 802.1X-2010's startPeriod
+ * and maxStart, shortened. The authenticator's requests it repeats itself, and a repeat
+ * is answered with the same response (`eap.h`).
+ */
+#define EAP_MS       30000
+#define EAP_START_MS 1000
+#define EAP_STARTS   3
+
+/* How a network is joined at an access point, as `fits` chooses. */
+enum {
+	BY_PASSPHRASE,
+	BY_SAE,
+	BY_OWE,
+	BY_EAP,       /* AKM 1 */
+	BY_EAP_SHA256 /* AKM 5, protected management frames required */
+};
 /* How often a station holding a network that is not its first looks for those before it,
  * and how long the look is given before what it heard is read. */
 #define WATCH_MS 120000L
@@ -158,22 +177,33 @@ static void close_all(holding_t *h)
 /*
  * Whether POINT is one NETWORK can be joined at, and how (10.1099): by SAE where the
  * network may be and the access point offers it with protected management frames and
- * hash to element, which comes first; else by the passphrase, as WPA2. 1 with
- * *BY_SAE, or 0 with WHY.
+ * hash to element, which comes first; else by the passphrase, as WPA2. 1 with *HOW,
+ * a BY_*, or 0 with WHY.
  */
-static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point, int *by_sae, char *why,
+static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point, int *how, char *why,
     size_t why_size)
 {
 	const unsigned ways = network->ways ? network->ways : NCFG_STATION_WAY_PSK;
 	char           sae_why[256] = "";
 
-	*by_sae = 0;
-	/* OWE's (10.1102): an open network the access point encrypts by AKM 18; *BY_SAE 2. */
+	*how = BY_PASSPHRASE;
+	/* OWE's (10.1102): an open network the access point encrypts by AKM 18. */
 	if (ways == NCFG_STATION_WAY_OWE) {
 		if (!ncfg_wpa_offered_owe(point->security, point->security_length, why, why_size)) {
 			return 0;
 		}
-		*by_sae = 2;
+		*how = BY_OWE;
+		return 1;
+	}
+	/* 802.1X's (10.1105): AKM 5 where the access point offers it with protected management
+	 * frames, else AKM 1. */
+	if (ways == NCFG_STATION_WAY_EAP) {
+		unsigned akm = 0;
+
+		if (!ncfg_wpa_offered_eap(point->security, point->security_length, &akm, why, why_size)) {
+			return 0;
+		}
+		*how = akm == NCFG_WPA_AKM_8021X_SHA256 ? BY_EAP_SHA256 : BY_EAP;
 		return 1;
 	}
 	if ((ways & NCFG_STATION_WAY_SAE) &&
@@ -181,7 +211,7 @@ static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point
 		/* By hash to element, from PT; or by hunting and pecking, from the passphrase
 		 * read at the join where the station was told where it is (10.1099's 3b). */
 		if (point->h2e || (network->secret_name[0] && network->secrets)) {
-			*by_sae = 1;
+			*how = BY_SAE;
 			return 1;
 		}
 		(void)snprintf(sae_why, sizeof(sae_why), "offers SAE by hunting and pecking alone, and this "
@@ -217,7 +247,7 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 		ncfg_station_point_t point;
 		char                 why[256];
 		size_t               one;
-		int                  by_sae = 0;
+		int                  how = BY_PASSPHRASE;
 
 		if (!ncfg_station_point_parse(reply.items[at].bytes, reply.items[at].length, &point, why,
 		        sizeof(why))) {
@@ -232,7 +262,7 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 		if (one == count || one > first) {
 			continue;
 		}
-		if (!fits(&among[one], &point, &by_sae, why, sizeof(why))) {
+		if (!fits(&among[one], &point, &how, why, sizeof(why))) {
 			if (found == 0) {
 				found = -1;
 				ncfg_error_set(h->err, h->err_size, "the network %s", why);
@@ -523,8 +553,13 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 		}
 
 		if (!is_up && left <= 0) {
-			ncfg_error_set(h->err, h->err_size, "the access point did not agree on keys within %d "
-			    "seconds, which is what it does with another passphrase than its own", KEYS_MS / 1000);
+			if (h->station->ways == NCFG_STATION_WAY_EAP) {
+				ncfg_error_set(h->err, h->err_size, "802.1X let it in, and the access point did not agree on "
+				    "keys within %d seconds of it", KEYS_MS / 1000);
+			} else {
+				ncfg_error_set(h->err, h->err_size, "the access point did not agree on keys within %d "
+				    "seconds, which is what it does with another passphrase than its own", KEYS_MS / 1000);
+			}
 			return NCFG_STATION_NO_KEYS;
 		}
 		if (poll(fds, 3, (int)wait) < 0 && errno != EINTR) {
@@ -804,6 +839,61 @@ static int associate_sae(holding_t *h, const ncfg_station_point_t *point, const 
 }
 
 /*
+ * Open system authentication by the station's own SME, the way in of OWE's and 802.1X's:
+ * AUTHENTICATE, and the access point's answer, sequence 2, within JOIN_MS. 1, or 0 with
+ * END and a sentence.
+ */
+static int authenticate_open(holding_t *h, const ncfg_station_point_t *point, int stop, ncfg_station_end_t *end)
+{
+	const long           until = now_ms() + JOIN_MS;
+	ncfg_station_event_t event;
+	ncfg_buf_t           message;
+
+	*end = NCFG_STATION_BROKEN;
+	ncfg_buf_init(&message, 0);
+	if (!tell(h, &message, ncfg_station_authenticate_open_request(&message, &h->family, h->index, point,
+	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		return 0;
+	}
+	for (;;) {
+		struct pollfd fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
+		const long    left = until - now_ms();
+
+		*end = NCFG_STATION_TURNED_AWAY;
+		if (left <= 0 || poll(fds, 2, (int)left) < 0) {
+			ncfg_error_set(h->err, h->err_size, "the access point did not authenticate within %d seconds",
+			    JOIN_MS / 1000);
+			return 0;
+		}
+		if (fds[0].revents) {
+			ncfg_error_set(h->err, h->err_size, "it was told to leave");
+			*end = NCFG_STATION_STOPPED;
+			return 0;
+		}
+		if (!fds[1].revents) {
+			continue;
+		}
+		if (!next_news(h, &event)) {
+			*end = NCFG_STATION_BROKEN;
+			return 0;
+		}
+		if (event.news == NCFG_STATION_REFUSED) {
+			ncfg_error_set(h->err, h->err_size, "the access point never answered the authentication");
+			return 0;
+		}
+		if (event.news == NCFG_STATION_AUTHENTICATION && event.auth_algorithm == 0u && event.auth_seq == 2u &&
+		    memcmp(event.bssid, point->bssid, 6) == 0) {
+			if (event.code != 0u) {
+				ncfg_error_set(h->err, h->err_size, "the access point refused the authentication, status %u",
+				    (unsigned)event.code);
+				return 0;
+			}
+			return 1;
+		}
+	}
+}
+
+/*
  * OWE's way in (10.1102): open system authentication, then the association with
  * ELEMENT -- OWE's RSN element and our Diffie-Hellman element -- and the access
  * point's element read from the response, whose shared secret is the PMK. 1 with it.
@@ -817,7 +907,6 @@ static int associate_owe(holding_t *h, const ncfg_station_point_t *point, int st
 	uint8_t              pmkid[NCFG_SAE_PMKID_LEN];
 	ncfg_station_event_t event;
 	ncfg_buf_t           message;
-	const long           until = now_ms() + JOIN_MS;
 	size_t               length = ncfg_wpa_element_owe(element);
 	size_t               at;
 	int                  ok = 0;
@@ -834,53 +923,9 @@ static int associate_owe(holding_t *h, const ncfg_station_point_t *point, int st
 	element[length + 3u] = (uint8_t)(NCFG_SAE_GROUP & 0xffu);
 	element[length + 4u] = (uint8_t)(NCFG_SAE_GROUP >> 8);
 	memcpy(element + length + 5u, public_x, NCFG_OWE_PUBLIC_LEN);
-	ncfg_buf_init(&message, 0);
-	if (!tell(h, &message, ncfg_station_authenticate_open_request(&message, &h->family, h->index, point,
-	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+	if (!authenticate_open(h, point, stop, end)) {
 		explicit_bzero(private_key, sizeof(private_key));
 		return 0;
-	}
-	/* The access point's authentication: open system, sequence 2. */
-	for (;;) {
-		struct pollfd fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
-		const long    left = until - now_ms();
-
-		*end = NCFG_STATION_TURNED_AWAY;
-		if (left <= 0 || poll(fds, 2, (int)left) < 0) {
-			ncfg_error_set(h->err, h->err_size, "the access point did not authenticate within %d seconds",
-			    JOIN_MS / 1000);
-			explicit_bzero(private_key, sizeof(private_key));
-			return 0;
-		}
-		if (fds[0].revents) {
-			ncfg_error_set(h->err, h->err_size, "it was told to leave");
-			*end = NCFG_STATION_STOPPED;
-			explicit_bzero(private_key, sizeof(private_key));
-			return 0;
-		}
-		if (!fds[1].revents) {
-			continue;
-		}
-		if (!next_news(h, &event)) {
-			*end = NCFG_STATION_BROKEN;
-			explicit_bzero(private_key, sizeof(private_key));
-			return 0;
-		}
-		if (event.news == NCFG_STATION_REFUSED) {
-			ncfg_error_set(h->err, h->err_size, "the access point never answered the authentication");
-			explicit_bzero(private_key, sizeof(private_key));
-			return 0;
-		}
-		if (event.news == NCFG_STATION_AUTHENTICATION && event.auth_algorithm == 0u && event.auth_seq == 2u &&
-		    memcmp(event.bssid, point->bssid, 6) == 0) {
-			if (event.code != 0u) {
-				ncfg_error_set(h->err, h->err_size, "the access point refused the authentication, status %u",
-				    (unsigned)event.code);
-				explicit_bzero(private_key, sizeof(private_key));
-				return 0;
-			}
-			break;
-		}
 	}
 	ncfg_buf_init(&message, 0);
 	*end = NCFG_STATION_BROKEN;
@@ -910,6 +955,218 @@ static int associate_owe(holding_t *h, const ncfg_station_point_t *point, int st
 	}
 	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: OWE's key agreed in the association", h->station->interface);
 	return 1;
+}
+
+/* An EAPOL frame of TYPE around BODY to POINT, by the key exchange's socket. */
+static int send_eapol(holding_t *h, const ncfg_station_point_t *point, uint8_t type, const uint8_t *body,
+    size_t length)
+{
+	struct sockaddr_ll to;
+	uint8_t            frame[4u + NCFG_EAP_PACKET_MAX];
+	const size_t       size = ncfg_eap_eapol(type, body, length, frame, sizeof(frame));
+
+	memset(&to, 0, sizeof(to));
+	to.sll_family = AF_PACKET;
+	to.sll_protocol = htons(ETH_P_PAE);
+	to.sll_ifindex = (int)h->index;
+	to.sll_halen = 6;
+	memcpy(to.sll_addr, point->bssid, 6);
+	if (size == 0u || sendto(h->port, frame, size, 0, (struct sockaddr *)&to, sizeof(to)) != (ssize_t)size) {
+		ncfg_error_set(h->err, h->err_size, "an 802.1X frame could not be sent: %s",
+		    size ? strerror(errno) : "it is longer than EAPOL carries");
+		explicit_bzero(frame, sizeof(frame));
+		return 0;
+	}
+	explicit_bzero(frame, sizeof(frame));
+	return 1;
+}
+
+/*
+ * 802.1X's EAP (10.1105), once associated with POINT: the authenticator's requests answered
+ * through the TLS tunnel the station's settings make, an EAPOL-Start sent where it says
+ * nothing, all within EAP_MS. 1 with the PMK, the MSK's first 32 bytes; 0 with END and the
+ * peer's and the tunnel's why.
+ */
+static int authenticate_eap(holding_t *h, const ncfg_station_point_t *point, int stop,
+    uint8_t pmk[NCFG_WPA_PMK_LEN], ncfg_station_end_t *end)
+{
+	const ncfg_station_eap_t *eap = &h->station->eap;
+	const long                until = now_ms() + EAP_MS;
+	long                      start_at = now_ms() + EAP_START_MS;
+	int                       starts = 0;
+	int                       heard = 0;
+	ncfg_eap_tls_t           *tls;
+	ncfg_eap_tunnel_t         tunnel;
+	ncfg_eap_peer_t           peer;
+	char                      why[NCFG_ERROR_MAX] = "";
+	int                       done = 0;
+
+	*end = NCFG_STATION_BROKEN;
+	tls = ncfg_station_eap_open(h->station, why, sizeof(why));
+	if (!tls) {
+		ncfg_error_set(h->err, h->err_size, "802.1X could not begin: %s", why);
+		return 0;
+	}
+	ncfg_eap_tls_tunnel(tls, &tunnel);
+	/* The outer identity, which anybody on the air reads: the anonymous one where given. */
+	if (!ncfg_eap_peer_init(&peer, eap->method, eap->anonymous_identity[0] ? eap->anonymous_identity
+	                                                                        : eap->identity, &tunnel)) {
+		ncfg_error_set(h->err, h->err_size, "802.1X could not begin: no EAP peer for method %u",
+		    (unsigned)eap->method);
+		ncfg_eap_tls_free(tls);
+		return 0;
+	}
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: associated; 802.1X by %s as `%s`", h->station->interface,
+	    eap->method == NCFG_EAP_TYPE_TLS ? "EAP-TLS" : eap->method == NCFG_EAP_TYPE_TTLS ? "TTLS" : "PEAP",
+	    eap->anonymous_identity[0] ? eap->anonymous_identity : eap->identity);
+	while (!done) {
+		struct pollfd      fds[3] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 },
+			{ h->port, POLLIN, 0 } };
+		struct sockaddr_ll from;
+		socklen_t          from_length = sizeof(from);
+		ncfg_eap_outcome_t out;
+		uint8_t            frame[2048];
+		ssize_t            got;
+		size_t             body;
+		const long         now = now_ms();
+		long               wait = until - now;
+
+		*end = NCFG_STATION_TURNED_AWAY;
+		if (wait <= 0) {
+			ncfg_error_set(h->err, h->err_size, "802.1X did not finish within %d seconds%s", EAP_MS / 1000,
+			    heard ? "" : ": the authenticator never asked who it is");
+			break;
+		}
+		if (!heard && starts < EAP_STARTS) {
+			if (now >= start_at) {
+				ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: the authenticator has said nothing; "
+				    "EAPOL-Start %d of %d", h->station->interface, starts + 1, EAP_STARTS);
+				if (!send_eapol(h, point, NCFG_EAPOL_START, NULL, 0)) {
+					*end = NCFG_STATION_BROKEN;
+					break;
+				}
+				starts++;
+				start_at = now + EAP_START_MS;
+			}
+			if (start_at - now < wait) {
+				wait = start_at - now < 0 ? 0 : start_at - now;
+			}
+		}
+		if (poll(fds, 3, (int)wait) < 0 && errno != EINTR) {
+			ncfg_error_set(h->err, h->err_size, "waiting for the authenticator: %s", strerror(errno));
+			*end = NCFG_STATION_BROKEN;
+			break;
+		}
+		if (fds[0].revents) {
+			ncfg_error_set(h->err, h->err_size, "it was told to leave");
+			*end = NCFG_STATION_STOPPED;
+			break;
+		}
+		if (fds[1].revents) {
+			ncfg_station_event_t event;
+
+			if (!next_news(h, &event)) {
+				*end = NCFG_STATION_BROKEN;
+				break;
+			}
+			if (event.news == NCFG_STATION_LEFT || event.news == NCFG_STATION_REFUSED) {
+				ncfg_error_set(h->err, h->err_size, "802.1X: the access point ended the association, for "
+				    "reason %u, before EAP had finished", (unsigned)event.code);
+				*end = NCFG_STATION_NO_KEYS;
+				break;
+			}
+		}
+		if (!fds[2].revents) {
+			continue;
+		}
+		got = recvfrom(h->port, frame, sizeof(frame), 0, (struct sockaddr *)&from, &from_length);
+		if (got <= 0) {
+			if (got < 0 && (errno == EAGAIN || errno == EINTR)) {
+				continue;
+			}
+			ncfg_error_set(h->err, h->err_size, "%s is gone, or down", h->station->interface);
+			*end = NCFG_STATION_LOST;
+			break;
+		}
+		if (from.sll_halen != 6 || memcmp(from.sll_addr, point->bssid, 6) != 0 || got < 4) {
+			continue;
+		}
+		/* 802.1X's header: a version, the type, and the body's length, which Ethernet's
+		 * padding may follow but which must be there. */
+		body = (size_t)frame[2] << 8 | frame[3];
+		if (body > (size_t)got - 4u) {
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: an EAPOL frame saying %zu bytes, of %zd, passed over",
+			    h->station->interface, body, got - 4);
+			continue;
+		}
+		if (frame[1] == 3u) {
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: a key frame before 802.1X has succeeded, passed over",
+			    h->station->interface);
+			continue;
+		}
+		if (frame[1] != NCFG_EAPOL_EAP_PACKET) {
+			continue;
+		}
+		heard = 1;
+		ncfg_eap_peer_receive(&peer, frame + 4, body, &out);
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: EAP: %s", h->station->interface, out.why);
+		if (out.response_length && !send_eapol(h, point, NCFG_EAPOL_EAP_PACKET, out.response,
+		                               out.response_length)) {
+			*end = NCFG_STATION_BROKEN;
+			explicit_bzero(&out, sizeof(out));
+			break;
+		}
+		explicit_bzero(out.response, sizeof(out.response));
+		if (out.state == NCFG_EAP_FAILED) {
+			const char *tunnel_why = ncfg_eap_tls_why(tls);
+
+			ncfg_error_set(h->err, h->err_size, "802.1X refused: %s%s%s", out.why,
+			    tunnel_why && tunnel_why[0] ? "; the tunnel: " : "", tunnel_why ? tunnel_why : "");
+			*end = NCFG_STATION_NO_KEYS;
+			break;
+		}
+		if (out.state == NCFG_EAP_SUCCEEDED) {
+			uint8_t msk[NCFG_EAP_MSK_LEN];
+
+			if (!ncfg_eap_peer_msk(&peer, msk)) {
+				ncfg_error_set(h->err, h->err_size, "802.1X succeeded and its method gave no key");
+				*end = NCFG_STATION_BROKEN;
+				break;
+			}
+			memcpy(pmk, msk, NCFG_WPA_PMK_LEN);
+			explicit_bzero(msk, sizeof(msk));
+			done = 1;
+		}
+	}
+	ncfg_eap_peer_free(&peer);
+	ncfg_eap_tls_free(tls);
+	if (done) {
+		ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: 802.1X succeeded; the 4-way handshake next",
+		    h->station->interface);
+	}
+	return done;
+}
+
+/*
+ * 802.1X's way in (10.1105): open system authentication, the association with ELEMENT for
+ * AKM -- 1, or 5 with protected management frames required -- and EAP. 1 with the PMK.
+ */
+static int associate_eap(holding_t *h, const ncfg_station_point_t *point, unsigned akm, const uint8_t *element,
+    size_t length, int stop, uint8_t pmk[NCFG_WPA_PMK_LEN], ncfg_station_end_t *end)
+{
+	ncfg_buf_t message;
+
+	if (!authenticate_open(h, point, stop, end)) {
+		return 0;
+	}
+	ncfg_buf_init(&message, 0);
+	*end = NCFG_STATION_BROKEN;
+	if (!tell(h, &message, ncfg_station_associate_akm_request(&message, &h->family, h->index, point, element,
+	        length, akm, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL) ||
+	    !wait_joined(h, point, stop, end)) {
+		return 0;
+	}
+	return authenticate_eap(h, point, stop, pmk, end);
 }
 
 ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_wpa_crypto_t *crypto,
@@ -942,11 +1199,28 @@ ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, con
 	if (open_all(&h)) {
 		switch (look(&h, stop, &point)) {
 		case 1: {
-			int  by_sae = 0;
+			int  how = BY_PASSPHRASE;
 			char why[256];
 
-			(void)fits(station, &point, &by_sae, why, sizeof(why));
-			if (by_sae == 2) {
+			(void)fits(station, &point, &how, why, sizeof(why));
+			if (how == BY_EAP || how == BY_EAP_SHA256) {
+				const unsigned akm = how == BY_EAP_SHA256 ? NCFG_WPA_AKM_8021X_SHA256 : NCFG_WPA_AKM_8021X;
+				uint8_t        pmk[NCFG_WPA_PMK_LEN];
+				const size_t   length = ncfg_wpa_element_eap(element, akm);
+
+				ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: joining by 802.1X, AKM %u%s", station->interface,
+				    akm, akm == NCFG_WPA_AKM_8021X_SHA256 ? ", protected management frames required" : "");
+				if (associate_eap(&h, &point, akm, element, length, stop, pmk, &end)) {
+					if (!ncfg_wpa_begin_akm(&wpa, crypto, akm, pmk, h.own, point.bssid, element, length,
+					        point.security, point.security_length)) {
+						ncfg_error_set(err, err_size, "the key exchange could not be begun for 802.1X");
+						end = NCFG_STATION_BROKEN;
+					} else {
+						end = keep(&h, &wpa, &point, stop, up, context);
+					}
+				}
+				explicit_bzero(pmk, sizeof(pmk));
+			} else if (how == BY_OWE) {
 				uint8_t      pmk[NCFG_SAE_PMK_LEN];
 				const size_t length = ncfg_wpa_element_owe(element);
 
@@ -960,7 +1234,7 @@ ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, con
 					}
 				}
 				explicit_bzero(pmk, sizeof(pmk));
-			} else if (by_sae) {
+			} else if (how == BY_SAE) {
 				/* SAE's RSN element, and the RSNXE saying hash to element, both in the
 				 * association and repeated in message 2. */
 				uint8_t      pmk[NCFG_SAE_PMK_LEN];

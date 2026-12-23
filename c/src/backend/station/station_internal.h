@@ -2,6 +2,8 @@
 #ifndef NCFG_STATION_INTERNAL_H
 #define NCFG_STATION_INTERNAL_H
 
+#include "ncfg/eap_tls.h"
+#include "ncfg/station.h"
 #include "ncfg/wpa.h"
 
 #define NCFG_WPA_AT_MIC 81
@@ -26,5 +28,19 @@ typedef struct {
 
 /* 1, or 0 where an element runs past the end or the group key is there twice. */
 int ncfg_wpa_key_data_read(const uint8_t *data, size_t length, ncfg_wpa_key_data_t *out);
+
+/*
+ * An 802.1X network's settings in the station's file (10.1105, `enterprise.c`): its
+ * `eap` lines, written into TEXT of CAP, their length or 0 where they do not fit; one
+ * line's words after `eap ` taken, 1 or 0 for one that is none of them; and whether
+ * what was read is enough to join by.
+ */
+size_t ncfg_station_eap_lines(const ncfg_station_eap_t *eap, char *text, size_t cap);
+int ncfg_station_eap_line(ncfg_station_eap_t *eap, char *words);
+int ncfg_station_eap_complete(const ncfg_station_eap_t *eap);
+
+/* At the join: the CA, the certificate and key or the password read, from their files and
+ * through STATION's secrets, and the TLS tunnel made of them, each wiped after. NULL with WHY. */
+ncfg_eap_tls_t *ncfg_station_eap_open(const ncfg_station_t *station, char *why, size_t why_size);
 
 #endif /* NCFG_STATION_INTERNAL_H */

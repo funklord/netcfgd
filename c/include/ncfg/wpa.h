@@ -70,6 +70,10 @@ typedef struct {
 #define NCFG_WPA_AKM_SAE 8u
 /* OWE's (10.1102): an open network's, keyed by Diffie-Hellman in the association. */
 #define NCFG_WPA_AKM_OWE 18u
+/* 802.1X's (10.1105), the PMK the first 32 bytes of EAP's MSK: AKM 1 keyed as a
+ * passphrase's network is, and AKM 5 as SAE's, protected management frames required. */
+#define NCFG_WPA_AKM_8021X        1u
+#define NCFG_WPA_AKM_8021X_SHA256 5u
 /* A management group key, BIP-CMAC-128's: 16 bytes, numbered 4 or 5. */
 #define NCFG_WPA_IGTK_LEN 16u
 
@@ -126,6 +130,15 @@ size_t ncfg_wpa_element_sae(uint8_t *out);
 size_t ncfg_wpa_element_owe(uint8_t *out);
 int ncfg_wpa_offered_owe(const uint8_t *element, size_t length, char *why, size_t why_size);
 
+/*
+ * 802.1X's (10.1105): whether a beacon's RSN element offers it, CCMP both ways, and by
+ * which AKM -- 5 where it is offered with protected management frames at least capable,
+ * else 1 where they are not required. 1 with *AKM, or 0 with WHY. And the element this
+ * side asks with for AKM: 1's as a passphrase's network's, 5's as SAE's.
+ */
+int ncfg_wpa_offered_eap(const uint8_t *element, size_t length, unsigned *akm, char *why, size_t why_size);
+size_t ncfg_wpa_element_eap(uint8_t *out, unsigned akm);
+
 /* Whether a beacon's RSN element offers SAE this side can join: CCMP both ways,
  * AKM 8 among those offered, and protected management frames at least capable.
  * 1, or 0 with WHY. */
@@ -158,7 +171,7 @@ typedef struct {
 	int                      has_keys;
 	uint8_t                  group[4][NCFG_WPA_TK_LEN];
 	int                      has_group[4];
-	unsigned                 akm;      /* NCFG_WPA_AKM_PSK or NCFG_WPA_AKM_SAE */
+	unsigned                 akm;      /* NCFG_WPA_AKM_*: PSK, SAE, OWE, 8021X or 8021X_SHA256 */
 	uint8_t                  management[2][NCFG_WPA_IGTK_LEN]; /* by number, 4 and 5 */
 	int                      has_management[2];
 } ncfg_wpa_t;
@@ -208,7 +221,9 @@ int ncfg_wpa_begin(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto,
  * The same for AKM, NCFG_WPA_AKM_PSK as ncfg_wpa_begin or NCFG_WPA_AKM_SAE, whose
  * PMK is SAE's (10.1099): its pairwise key by KDF-SHA256, its MIC by AES-128-CMAC,
  * its frames of descriptor version 0, and a management group key required in
- * message 3, protected management frames being required with it.
+ * message 3, protected management frames being required with it. OWE's (10.1102) is
+ * SAE's with HMAC-SHA256 for the MIC. 802.1X's (10.1105): AKM 1 as the passphrase's,
+ * and AKM 5 as SAE's but for its frames, of descriptor version 3.
  */
 int ncfg_wpa_begin_akm(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, unsigned akm,
     const uint8_t pmk[NCFG_WPA_PMK_LEN], const uint8_t own[6], const uint8_t theirs[6],

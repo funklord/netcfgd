@@ -7073,6 +7073,76 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1105 EAP in netcfgd's own station {#station-eap}
+
+Status:  settled 2026-12-23
+Decides: station-eap
+
+0348's fourth step. The holder, 2026-12-23, on dirigent 49's question whether Mbed TLS's TLS
+stack (over 100 KB) was worth it: "How is 100kB bigger than wpa_supplicant?" It is not: the
+question had been weighed against netcfgd's own size ceiling, where the measure is the machine.
+wpa_supplicant is 3.4 MB and links OpenSSL (libcrypto 6.5 MB, libssl 1.1 MB); the whole of
+netcfgd, daemon, CLI, station and fuzznet, is 4.7 MB. So EAP is built, and in every build.
+
+- **Three layers, as SAE's.** `eap.c` is EAP's peer and the framing every TLS-carrying method
+  shares (RFC 3748, 4137, 5216 3.1), and sees no TLS library, so a fuzz target stands in for
+  TLS (`eap_packet`). `eap_tls.c` is the tunnel on Mbed TLS: TLS 1.2 as a client, the server
+  checked against the CA and the name, the master secret as TLS exports it, the MSK by TLS's
+  PRF with the method's label. What runs inside is the method's: nothing for EAP-TLS, PAP's
+  attributes for TTLS, EAP-MSCHAPv2 for PEAP.
+- **No server unchecked.** No tunnel is made without a CA -- wpa_supplicant joins without one,
+  and the password goes to whoever answers. A server name is matched at a label against the
+  leaf's DNS names, or its common name where it has none (0206); Mbed TLS's own exact match is
+  switched off for it, explicitly.
+- **A Success before the method finished is a Failure** (RFC 4137 4.6): the "alternate
+  indication" a rogue authenticator sends to skip the method.
+- **TLS 1.2 only.** TLS 1.3's EAP keys are another derivation (RFC 9190, 9427) and it needs
+  PSA; servers offer 1.2 for EAP everywhere.
+- **MD4 is vendored, not written.** MSCHAPv2 hashes the password with MD4, which Mbed TLS 3.0
+  dropped; 0348 forbids writing a primitive here, so it is Mbed TLS 2.28's own file.
+- Tests: eap_test (27, a stand-in tunnel); eap_tls_test (17) against OpenSSL's `s_server`, the
+  master secret checked against the server's key log and the MSK against `openssl kdf
+  TLS1-PRF` over the randoms read off the wire -- a SHA-384 suite caught the test assuming
+  SHA-256, where TLS's PRF is the suite's hash; refusals assert their reason, after a server
+  that never started had made three of them pass. eap_packet fuzzed 720,000 runs.
+- **PEAP is version 0 with MSCHAPv2 inside** (`peap.c`, `mschapv2.c`): each record of the
+  tunnel one inner packet, compressed as PEAPv0's are, the Result TLV ending it. The password
+  is kept as its NT hash; the server's `S=` proof is checked in constant time before the
+  inner Success is answered; any inner method but MSCHAPv2 ends the exchange, without a Nak.
+  No crypto binding: hostapd's default offers it and takes an answer without, the MSK then
+  TLS's; a server demanding it (`peap_crypto_binding=2`) refuses us, which is said.
+- **MD4 is Mbed TLS 2.28.9's own `md4.c` and `md4.h`**, in `src/backend/station/vendor/`, the
+  one change an include line; compiled with the library's flags into its archive. mschapv2_test
+  (44) puts RFC 1320's suite to it and RFC 2759 9.2's every value to MSCHAPv2; the
+  `peap_inner` fuzz target ran 652,000 times.
+- **The join** (`enterprise.c`, `hold.c`): AKM 5 (802.1X-SHA256) where the access point offers
+  it with MFP capable, else AKM 1 where PMF is not required; open-system authentication, the
+  association, then EAP over the 4-way's own packet socket -- an EAPOL-Start after 1 s of
+  silence, three at most, the exchange bounded at 30 s -- and the PMK the MSK's first 32
+  bytes. AKM 1's 4-way is PSK's; AKM 5's is KDF-SHA256 with AES-CMAC, descriptor version 3,
+  the IGTK required. A refusal ends `no-keys`, said as "not let in by 802.1X" with the peer's
+  and the tunnel's reasons.
+- **The station's file holds references only**: `network SSIDHEX - DIGEST eap` and `eap` lines
+  after it (method, identity, anonymous, `password PROVIDER NAMEHEX`, domain, and `ca`,
+  `cert`, `key` as `path HEX` or `stored PROVIDER NAMEHEX`). Password, CA, certificate and
+  key are read at the join through the resolver and wiped once the tunnel has its copy. The
+  digest covers the lines and the password the store holds now, so a changed one restarts
+  the station as a changed passphrase does. `STATION_CONFIG_MAX` is 64 KB.
+- **Left to wpa_supplicant, and said**: EAP-PWD, an inner method other than the one each
+  method implies, a network with no CA ("joins it unchecked"), and a secret in the `estate`
+  provider, which the station cannot read.
+- **Found on the way: an OWE station never counted as current.** `currency.c` looked for the
+  passphrase an OWE network has none of, so the station never matched the document; both it
+  and `backend_ops.c` take one `ncfg_station_digest` now, and observe_currency_test fails 4
+  of its checks against the old code.
+- `make hull-station` against hostapd 2.10's own EAP server (certificates made on the host by
+  `tests/hull/station/certs.sh`, the image having no openssl): wpa_supplicant's TTLS/PAP as the
+  control; TTLS/PAP, PEAP/MSCHAPv2 and EAP-TLS joined with traffic across; a wrong password,
+  another CA's server and a name not matched each refused for its own reason; AKM 5 with MFP
+  across group and IGTK rekeys; AKM 1 and 5 offered, 5 taken. 56 ok with WPA2, WPA3 and OWE.
+- Left, as 0348 orders: wpa_supplicant stays the default until netcfgd's has run beside it on
+  the holder's machines.
+
 ## 10.1103 A modem's context resolvers replace its lease's {#modem-context-resolvers}
 
 Status:  settled 2026-12-23

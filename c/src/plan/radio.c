@@ -61,6 +61,7 @@
  */
 #include "plan_internal.h"
 
+#include "ncfg/base.h"
 #include "ncfg/station.h"
 
 #include <stdio.h>
@@ -276,7 +277,9 @@ static void plan_station(ncfg_builder_t *builder, const ncfg_interface_t *interf
 		/* What it said of its last try, for whoever reads the plan or the window's
 		 * banner: keys not agreed is most often another passphrase, which it cannot
 		 * mend by trying again. */
-		ncfg_plan_warnf(builder->plan, interface->name, strncmp(running->said, "ended no-keys", 13) == 0
+		ncfg_plan_warnf(builder->plan, interface->name, strncmp(running->said, "ended no-keys: 802.1X", 21) == 0
+		        ? "%s was not let into `%s` by 802.1X, and netcfgd's station tries again by itself: %s"
+		        : strncmp(running->said, "ended no-keys", 13) == 0
 		        ? "%s could not agree keys with `%s`, most often because the passphrase is another: %s"
 		        : "%s is not in `%s` yet, and netcfgd's station tries again by itself: %s",
 		    interface->name, held->id, strchr(running->said, ':') ? strchr(running->said, ':') + 2 : running->said);
@@ -327,6 +330,55 @@ static void plan_station(ncfg_builder_t *builder, const ncfg_interface_t *interf
 	ncfg_plan_ids_free(&gate);
 }
 
+/*
+ * The networks with security a radio netcfgd joins itself does not hold, said whether its
+ * station runs or not: every one the station holds (10.1091), WPA3's among them since
+ * 10.1099, and not its first alone, which named a second WPA2 network left out. An 802.1X
+ * one also says why (10.1105), in a warning of its own: most often what wpa_supplicant
+ * does and the station does not.
+ */
+static void say_left_out(ncfg_builder_t *builder, const ncfg_interface_t *interface)
+{
+	const ncfg_document_t     *desired = builder->desired;
+	const ncfg_wifi_network_t *held[NCFG_STATION_NETWORKS_MAX];
+	const size_t               count = ncfg_station_networks(desired, held, NCFG_STATION_NETWORKS_MAX);
+	char                       left_out[256] = "";
+	size_t                     left_count = 0;
+	size_t                     at;
+
+	for (at = 0; at < desired->network_count; at++) {
+		const ncfg_wifi_network_t *network = &desired->networks[at];
+		char                       why[NCFG_ERROR_MAX] = "";
+		size_t                     one;
+
+		if (!network->ssid.has || !network->autoconnect || network->security.kind == NCFG_SECURITY_OPEN) {
+			continue;
+		}
+		for (one = 0; one < count && held[one] != network; one++) {
+		}
+		if (one < count) {
+			continue;
+		}
+		if (network->security.kind == NCFG_SECURITY_EAP &&
+		    !ncfg_station_eap_fits(&network->security.eap, why, sizeof(why))) {
+			ncfg_plan_warnf(builder->plan, interface->name, "%s: the 802.1X network `%s` %s", interface->name,
+			    network->id, why);
+		}
+		if (strlen(left_out) + strlen(network->id) + 4u < sizeof(left_out)) {
+			(void)snprintf(left_out + strlen(left_out), sizeof(left_out) - strlen(left_out), "%s`%s`",
+			    left_out[0] ? ", " : "", network->id);
+		}
+		left_count++;
+	}
+	if (left_out[0]) {
+		ncfg_plan_warnf(builder->plan, interface->name,
+		    "%s is joined by netcfgd itself, which joins open networks, OWE's, those with a WPA2 "
+		    "or WPA3 passphrase, and 802.1X's by PEAP, TTLS or EAP-TLS against a CA for now (decision "
+		    "0348): %s %s left out. `backend = \"wpa_supplicant\"` joins those", interface->name,
+		    left_out, left_count > 1u ? "are" : "is");
+	}
+}
+
 void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *interface,
     const ncfg_plan_ids_t *base, ncfg_plan_ids_t *out)
 {
@@ -339,7 +391,6 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 	ncfg_plan_ids_t             gate = { NULL, 0, 0 };
 	char                        hex[2u * NCFG_SSID_MAX_LEN + 1u];
 	char                        was[2u * NCFG_SSID_MAX_LEN + 1u];
-	char                        left_out[256] = "";
 	size_t                      at;
 	uint32_t                    id;
 	int                         stays = 0;
@@ -347,6 +398,7 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 	if (interface->dot1x || !own_station(desired, builder->observed, interface->name)) {
 		return;
 	}
+	say_left_out(builder, interface);
 	link = ncfg_observed_link(builder->observed, interface->name);
 	if (ncfg_plan_station_wanted(desired, builder->observed, interface->name)) {
 		plan_station(builder, interface, link, base, out);
@@ -363,23 +415,7 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 			continue;
 		}
 		if (network->security.kind != NCFG_SECURITY_OPEN) {
-			/* Held by the station, where no open network goes before it -- every
-			 * one it holds (10.1091), WPA3's among them since 10.1099, and not its
-			 * first alone, which named a second WPA2 network left out. */
-			const ncfg_wifi_network_t *held[NCFG_STATION_NETWORKS_MAX];
-			const size_t               count = ncfg_station_networks(desired, held, NCFG_STATION_NETWORKS_MAX);
-			size_t                     one;
-
-			for (one = 0; one < count && held[one] != network; one++) {
-			}
-			if (one < count) {
-				continue;
-			}
-			if (strlen(left_out) + strlen(network->id) + 4u < sizeof(left_out)) {
-				(void)snprintf(left_out + strlen(left_out), sizeof(left_out) - strlen(left_out),
-				    "%s`%s`", left_out[0] ? ", " : "", network->id);
-			}
-			continue;
+			continue; /* the station's, or said to be left out */
 		}
 		if (link && link->joined.has && link->joined.length == network->ssid.length &&
 		    memcmp(link->joined.bytes, network->ssid.bytes, network->ssid.length) == 0) {
@@ -393,13 +429,6 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 		                   (!chosen->metric.has || network->metric.value < chosen->metric.value))) {
 			chosen = network;
 		}
-	}
-	if (left_out[0]) {
-		ncfg_plan_warnf(builder->plan, interface->name,
-		    "%s is joined by netcfgd itself, which joins open networks, OWE's, and those with a WPA2 "
-		    "or WPA3 passphrase for now (decision 0348): %s %s left out. `backend = \"wpa_supplicant\"` "
-		    "joins those", interface->name,
-		    left_out, strchr(left_out, ',') ? "are" : "is");
 	}
 	if (chosen && link && link->joined.has && link->joined.length == chosen->ssid.length &&
 	    memcmp(link->joined.bytes, chosen->ssid.bytes, chosen->ssid.length) == 0) {

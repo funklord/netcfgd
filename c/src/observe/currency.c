@@ -412,16 +412,15 @@ static void station_currency(ncfg_observed_backend_t *backend, const char *run_d
 	/* The same networks in the same order, those whose passphrase could not be read
 	 * having been left out at the start, and each passphrase the one it was given. */
 	for (at = 0; at < count; at++) {
-		ncfg_secret_t *stored = secrets ? ncfg_secret_resolve(secrets, &held[at]->security.psk.passphrase, NULL,
-		    NULL, 0) : NULL;
-		char           now[NCFG_STATION_DIGEST_HEX];
+		char now[NCFG_STATION_DIGEST_HEX];
 
-		if (!stored) {
+		/* The digest as the start made it: the passphrase's, OWE's of nothing -- which
+		 * until 10.1105 was asked for a passphrase it has not, so that its station was
+		 * never the one the document named -- and 802.1X's of its settings and password. */
+		if (!ncfg_station_digest(held[at], secrets, now, NULL, 0)) {
 			known = 0;
 			continue;
 		}
-		ncfg_sha256_hex(ncfg_secret_expose(stored), strlen(ncfg_secret_expose(stored)), now);
-		ncfg_secret_free(stored);
 		if (given >= set.count || set.networks[given].ssid_length != held[at]->ssid.length ||
 		    memcmp(set.networks[given].ssid, held[at]->ssid.bytes, held[at]->ssid.length) != 0) {
 			same = 0;

@@ -1177,4 +1177,10 @@ netcfgd
 # (10.1100: its hostup procedure for a machine's users, its way off, the rules' start, the
 # trusted set's fallback and the secret, most of the growth), netcfgd's own copies of hostup
 # gone with it (10.1101, about 340 lines fewer), and OWE in the station (10.1102).
-total 4505000
+#
+# 2026-12-23, 4,860,000. 4,851,992 measured, 216,080 over the last: EAP in the station (10.1105)
+# -- Mbed TLS's TLS 1.2 client, X.509, RSA and P-384, DES, MSCHAPv2, the vendored MD4, the EAP
+# peer and the 802.1X join. The holder: "How is 100kB bigger than wpa_supplicant?" -- the
+# machine's measure: wpa_supplicant is 3.4 MB and links 7.6 MB of OpenSSL, which a machine
+# running netcfgd's station no longer needs.
+total 4860000

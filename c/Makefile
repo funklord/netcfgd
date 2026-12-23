@@ -388,20 +388,27 @@ $(FUZZNET_LIB): FORCE
 # `src/backend/station/mbedtls_config.h` turns on: HMAC-SHA1, PBKDF2 and AES key
 # unwrapping for WPA2, and P-256, SHA-256 and HKDF for SAE (10.1099). Compiled with the library's own standard and none of
 # this tree's warnings, which are this tree's, into an archive of its own, so a
-# program takes what it calls. Only `crypto.c` and `sae_crypto.c` see its headers. Fetched when
+# program takes what it calls. Only `crypto.c`, `sae_crypto.c`, `eap_tls.c` and `mschapv2.c` see its headers. Fetched when
 # absent, and the build fails where it cannot be, as fuzznet's does.
 MBEDTLS        = ../mbedtls
 MBEDTLS_BUILD  = mbedtls-build
 MBEDTLS_LIB    = mbedtls.a
 MBEDTLS_CONFIG = $(abspath src/backend/station/mbedtls_config.h)
 MBEDTLS_PARTS  = aes cipher cipher_wrap constant_time md nist_kw pkcs5 platform_util sha1 \
-		 bignum bignum_core ecp ecp_curves hkdf sha256 cmac
-MBEDTLS_OBJS   = $(patsubst %,$(MBEDTLS_BUILD)/%.o,$(MBEDTLS_PARTS))
+		 bignum bignum_core ecp ecp_curves hkdf sha256 cmac \
+		 ssl_tls ssl_msg ssl_client ssl_tls12_client ssl_ciphersuites ssl_debug_helpers_generated \
+		 x509 x509_crt pk pk_wrap pk_ecc pkparse rsa rsa_alt_helpers asn1parse asn1write oid \
+		 pem base64 ecdh ecdsa gcm sha512 platform des
+# MD4, for MSCHAPv2's password hash (`mschapv2.c`): Mbed TLS 3 dropped it, so the
+# file is its 2.28 release's own, vendored beside the station and compiled as the
+# library's parts are, into the same archive.
+MBEDTLS_VENDOR = src/backend/station/vendor
+MBEDTLS_OBJS   = $(patsubst %,$(MBEDTLS_BUILD)/%.o,$(MBEDTLS_PARTS)) $(MBEDTLS_BUILD)/md4.o
 MBEDTLS_DEFS   = -DMBEDTLS_CONFIG_FILE='"$(MBEDTLS_CONFIG)"'
 MBEDTLS_FLAGS  = -std=c99 $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-sections \
 		 $(filter-out -O% -std=%,$(ENV_CFLAGS)) $(SANITIZE_FLAGS)
-src/backend/station/crypto.o src/backend/station/sae_crypto.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
-src/backend/station/crypto.o src/backend/station/sae_crypto.o: | $(MBEDTLS)/library/nist_kw.c
+src/backend/station/crypto.o src/backend/station/sae_crypto.o src/backend/station/eap_tls.o src/backend/station/mschapv2.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
+src/backend/station/crypto.o src/backend/station/sae_crypto.o src/backend/station/eap_tls.o src/backend/station/mschapv2.o: | $(MBEDTLS)/library/nist_kw.c
 
 $(MBEDTLS)/library/%.c:
 	@if ! git -C .. rev-parse --git-common-dir >/dev/null 2>&1; then \
@@ -414,6 +421,11 @@ $(MBEDTLS)/library/%.c:
 		echo "c: could not fetch the mbedtls submodule." >&2; exit 1; }
 
 $(MBEDTLS_BUILD)/%.o: $(MBEDTLS)/library/%.c $(MBEDTLS_CONFIG) .build-flags
+	@mkdir -p $(MBEDTLS_BUILD)
+	$(CC) $(MBEDTLS_FLAGS) -I$(MBEDTLS)/include -I$(MBEDTLS)/library $(MBEDTLS_DEFS) -c $< -o $@
+
+$(MBEDTLS_BUILD)/md4.o: $(MBEDTLS_VENDOR)/md4.c $(MBEDTLS_VENDOR)/md4.h $(MBEDTLS_CONFIG) .build-flags | \
+	$(MBEDTLS)/library/nist_kw.c
 	@mkdir -p $(MBEDTLS_BUILD)
 	$(CC) $(MBEDTLS_FLAGS) -I$(MBEDTLS)/include -I$(MBEDTLS)/library $(MBEDTLS_DEFS) -c $< -o $@
 
@@ -528,6 +540,9 @@ node-fleet-test: $(PROGRAM) $(PROGRAM_LINK) $(FUZZNET_LIB)
 
 tests/%_test: tests/%_test.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
 	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+
+# RFC 1320's suite is put to the vendored MD4 itself, so this test sees its header.
+tests/mschapv2_test: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS) -Isrc/backend/station
 
 # The two tests that link more than the library, because what they check is not
 # in the library: the entry points and the descriptor loop are under
@@ -648,7 +663,8 @@ syntax-tests:
 #   same build with a different destination.
 FUZZ_TARGETS   = config_parse document_json netlink_wire backend_ipc socket_message \
 		 observed_json kernel_bytes values block_list seen_listing status_page \
-		 ask_args events_list interface_report mdns_query eapol_key sae_frame
+		 ask_args events_list interface_report mdns_query eapol_key sae_frame \
+		 eap_packet peap_inner
 FUZZ_REPLAYS   = $(addprefix fuzz/,$(addsuffix _replay,$(FUZZ_TARGETS)))
 FUZZ_PROGRAMS  = $(addprefix fuzz/,$(addsuffix _fuzz,$(FUZZ_TARGETS)))
 FUZZ_BUILD_DIR ?= fuzz/build
@@ -725,9 +741,11 @@ $(FUZZ_BUILD_DIR)/src/node/node.o $(FUZZ_BUILD_DIR)/src/node/user_host.o $(FUZZ_
 # programs link its archive, built as the plain build has it. **Neither was here
 # from 10.1090 until 2026-12-23**: `make fuzz` failed on `crypto.c` for every
 # target and nothing said so, the replays linking the plain archive.
-$(FUZZ_BUILD_DIR)/src/backend/station/crypto.o $(FUZZ_BUILD_DIR)/src/backend/station/sae_crypto.o: \
+$(FUZZ_BUILD_DIR)/src/backend/station/crypto.o $(FUZZ_BUILD_DIR)/src/backend/station/sae_crypto.o \
+	$(FUZZ_BUILD_DIR)/src/backend/station/eap_tls.o $(FUZZ_BUILD_DIR)/src/backend/station/mschapv2.o: \
 	FUZZ_CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
-$(FUZZ_BUILD_DIR)/src/backend/station/crypto.o $(FUZZ_BUILD_DIR)/src/backend/station/sae_crypto.o: | \
+$(FUZZ_BUILD_DIR)/src/backend/station/crypto.o $(FUZZ_BUILD_DIR)/src/backend/station/sae_crypto.o \
+	$(FUZZ_BUILD_DIR)/src/backend/station/eap_tls.o $(FUZZ_BUILD_DIR)/src/backend/station/mschapv2.o: | \
 	$(MBEDTLS)/library/nist_kw.c
 
 $(FUZZ_LIB): $(FUZZ_OBJS)

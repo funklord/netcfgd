@@ -22,6 +22,7 @@
 #include "ncfg/observe.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/secrets.h"
+#include "ncfg/station.h"
 
 #include "testdir.h"
 
@@ -482,6 +483,97 @@ static void nothing_that_identifies_a_passphrase_is_written_down(void)
 	ncfg_document_free(document);
 }
 
+/*
+ * netcfgd's own station (10.1091) holding an OWE network and an 802.1X one (10.1105): the
+ * file the start writes, by the start's own functions, and the digest of each compared. An
+ * OWE network has no passphrase to read, and until 10.1105 that left its station never the
+ * one the document named.
+ */
+#define STATION_NETWORKS(password_name) \
+	"\"networks\":[{\"id\":\"Cafe\",\"ssid\":\"43616665\",\"security\":{\"type\":\"owe\"}}," \
+	"{\"id\":\"Corp\",\"ssid\":\"436f7270\",\"security\":{\"type\":\"eap\",\"method\":\"ttls\"," \
+	"\"identity\":\"alice\",\"password\":{\"provider\":\"file\",\"name\":\"" password_name "\"}," \
+	"\"ca_cert\":{\"path\":\"/etc/ssl/corp-ca.pem\"}}}]"
+
+/* document_of's, with these networks in place of none. */
+static ncfg_document_t *document_with_networks(const char *networks)
+{
+	char text[2048];
+	char message[NCFG_ERROR_MAX] = "";
+
+	(void)snprintf(text, sizeof(text),
+	    "{\"schema_version\":{\"major\":1,\"minor\":1},\"generated_by\":\"currency_test\","
+	    "\"globals\":{},\"devices\":[],\"interfaces\":[],%s}", networks);
+	return ncfg_document_read(text, strlen(text), message, sizeof(message));
+}
+
+static int write_station(const ncfg_document_t *document)
+{
+	const ncfg_wifi_network_t *held[NCFG_STATION_NETWORKS_MAX];
+	const size_t               count = ncfg_station_networks(document, held, NCFG_STATION_NETWORKS_MAX);
+	ncfg_station_set_t         set;
+	char                       why[NCFG_ERROR_MAX] = "";
+	size_t                     at;
+	int                        ok = count == 2u;
+
+	memset(&set, 0, sizeof(set));
+	(void)snprintf(set.interface, sizeof(set.interface), "wlan1");
+	for (at = 0; ok && at < count; at++) {
+		ncfg_station_t *one = &set.networks[at];
+
+		one->ssid_length = held[at]->ssid.length;
+		memcpy(one->ssid, held[at]->ssid.bytes, held[at]->ssid.length);
+		one->ways = held[at]->security.kind == NCFG_SECURITY_OWE ? NCFG_STATION_WAY_OWE : NCFG_STATION_WAY_EAP;
+		ok = (one->ways == NCFG_STATION_WAY_OWE ||
+		         ncfg_station_eap_settings(&held[at]->security.eap, &one->eap, why, sizeof(why))) &&
+		    ncfg_station_digest(held[at], &resolver, set.digests[at], why, sizeof(why));
+		set.count++;
+	}
+	if (!ok) {
+		printf("  the station's file could not be made: %s\n", why);
+	}
+	return ok && ncfg_station_write_config(run_dir, &set, why, sizeof(why));
+}
+
+static void a_station_holding_owe_and_8021x_is_current(void)
+{
+	ncfg_observed_t *observed = observed_with("station", "wlan1", 1);
+	ncfg_document_t *document = document_with_networks(STATION_NETWORKS("corp-pw"));
+	ncfg_document_t *renamed = document_with_networks(STATION_NETWORKS("corp-pw-2"));
+	char             message[NCFG_ERROR_MAX] = "";
+
+	if (!observed || !document || !renamed) {
+		check(0, "the fixtures for the station read");
+		ncfg_observed_free(observed);
+		ncfg_document_free(document);
+		ncfg_document_free(renamed);
+		return;
+	}
+	(void)store("corp-pw", "wonderland");
+	(void)store("corp-pw-2", "wonderland");
+	check(write_station(document), "a station's file for an OWE and an 802.1X network is written");
+	check(ncfg_observe_currency(observed, run_dir, &resolver, document, message, sizeof(message)) &&
+	        observed->backends[0].networks_match.has && observed->backends[0].networks_match.value,
+	    "  and the station holds the networks the document names, OWE's among them");
+	check(secret_answer(observed).has && secret_answer(observed).value, "  with the password the store has");
+	ncfg_observed_free(observed);
+
+	(void)store("corp-pw", "looking-glass");
+	observed = observed_with("station", "wlan1", 1);
+	check(observed && ncfg_observe_currency(observed, run_dir, &resolver, document, message, sizeof(message)) &&
+	        secret_answer(observed).has && !secret_answer(observed).value,
+	    "a changed 802.1X password is noticed");
+	ncfg_observed_free(observed);
+
+	observed = observed_with("station", "wlan1", 1);
+	check(observed && ncfg_observe_currency(observed, run_dir, &resolver, renamed, message, sizeof(message)) &&
+	        secret_answer(observed).has && !secret_answer(observed).value,
+	    "  and so is its password kept somewhere else, the same password though it is");
+	ncfg_observed_free(observed);
+	ncfg_document_free(document);
+	ncfg_document_free(renamed);
+}
+
 int main(void)
 {
 	const char *made = testdir_make("currency");
@@ -501,6 +593,7 @@ int main(void)
 	a_tunnel_started_from_this_file_is_current();
 	a_file_the_document_names_and_nobody_can_read();
 	nothing_that_identifies_a_passphrase_is_written_down();
+	a_station_holding_owe_and_8021x_is_current();
 
 	testdir_remove(made);
 	printf("observe_currency_test: %d check(s)\n", checks);

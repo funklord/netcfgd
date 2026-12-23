@@ -734,8 +734,81 @@ static void a_network_with_a_passphrase_is_held_by_the_station(void)
 	planfix_release(plan, document, observed);
 }
 
+/* 802.1X networks the station can hold (10.1105), and those it leaves to wpa_supplicant. */
+#define CORP_EAP(extra) \
+	"{\"id\":\"Corp\",\"ssid\":\"436f7270\",\"security\":{\"type\":\"eap\",\"method\":\"ttls\"," \
+	"\"identity\":\"alice\",\"password\":{\"provider\":\"file\",\"name\":\"corp\"}," \
+	"\"ca_cert\":{\"path\":\"/etc/ssl/corp-ca.pem\"}" extra "},\"metric\":5}"
+
+static void an_8021x_network_is_held_by_the_station_where_it_can_be(void)
+{
+	ncfg_document_t           *document;
+	ncfg_observed_t           *observed;
+	const ncfg_wifi_network_t *order[NCFG_STATION_NETWORKS_MAX];
+	ncfg_eap_config_t          eap;
+	ncfg_secret_ref_t          password = { NCFG_SECRET_PROVIDER_ESTATE, (char *)"corp" };
+	char                       why[NCFG_ERROR_MAX] = "";
+	size_t                     count;
+	ncfg_plan_t               *plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_NETWORK("20") CORP_EAP(""), "",
+	    "\"links\":[" HEARING("") "]", &document, &observed);
+
+	count = document ? ncfg_station_networks(document, order, NCFG_STATION_NETWORKS_MAX) : 0;
+	check(count == 2u && strcmp(order[0]->id, "Corp") == 0 && strcmp(order[1]->id, "Home") == 0 &&
+	        plan && planfix_action(plan, "backend.start") && !planfix_warned(plan, "left out"),
+	    "a TTLS network with a CA is the station's, by its metric, and nothing is said left out");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_NETWORK("20") CORP_EAP(",\"phase2\":\"auth=MSCHAPV2\""), "",
+	    "\"links\":[" HEARING("") "]", &document, &observed);
+	count = document ? ncfg_station_networks(document, order, NCFG_STATION_NETWORKS_MAX) : 0;
+	check(count == 1u && plan && planfix_warned(plan, "802.1X network `Corp` asks for phase2 `auth=MSCHAPV2` inside TTLS") &&
+	        planfix_warned(plan, "wpa_supplicant does it"),
+	    "  one asking another phase2 than its method implies is left out, saying wpa_supplicant does it");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_NETWORK("20") CORP_EAP(",\"phase2\":\"PAP\""), "",
+	    "\"links\":[" HEARING("") "]", &document, &observed);
+	count = document ? ncfg_station_networks(document, order, NCFG_STATION_NETWORKS_MAX) : 0;
+	check(count == 2u, "  and one naming the phase2 it implies is not");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_NETWORK("20") LAB_NETWORK, "",
+	    "\"links\":[" HEARING("") "]", &document, &observed);
+	check(plan && planfix_warned(plan, "802.1X network `Lab` names no CA certificate"),
+	    "  one with no CA to check its server by is left out, and said so");
+	planfix_release(plan, document, observed);
+
+	memset(&eap, 0, sizeof(eap));
+	eap.method = NCFG_EAP_METHOD_PWD;
+	eap.identity = (char *)"alice";
+	check(!ncfg_station_eap_fits(&eap, why, sizeof(why)) && strstr(why, "EAP-PWD") &&
+	        strstr(why, "wpa_supplicant does it"),
+	    "  EAP-PWD is left to wpa_supplicant, and said");
+	eap.method = NCFG_EAP_METHOD_PEAP;
+	eap.password = &password;
+	eap.ca_cert.has = 1;
+	eap.ca_cert.kind = NCFG_CERT_SOURCE_PATH;
+	eap.ca_cert.path = (char *)"/etc/ssl/ca.pem";
+	check(!ncfg_station_eap_fits(&eap, why, sizeof(why)) && strstr(why, "estate"),
+	    "  as is a password kept as an estate's secret, which the station cannot read");
+	password.provider = NCFG_SECRET_PROVIDER_FILE;
+	check(ncfg_station_eap_fits(&eap, why, sizeof(why)), "  and a PEAP one with a CA and a password is the station's");
+	eap.method = NCFG_EAP_METHOD_TLS;
+	check(!ncfg_station_eap_fits(&eap, why, sizeof(why)) && strstr(why, "client certificate"),
+	    "  EAP-TLS without its certificate is not");
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, CORP_EAP(""), "",
+	    "\"links\":[" HEARING("") "]," STATION_RUNNING(",\"said\":\"ended no-keys: 802.1X refused: the "
+	    "authenticator refused\""), &document, &observed);
+	check(plan && planfix_warned(plan, "was not let into `Corp` by 802.1X") &&
+	        !planfix_warned(plan, "passphrase is another"),
+	    "  and 802.1X refusing it is said as that, not as another passphrase");
+	planfix_release(plan, document, observed);
+}
+
 int main(void)
 {
+	an_8021x_network_is_held_by_the_station_where_it_can_be();
 	a_network_with_a_passphrase_is_held_by_the_station();
 	a_radio_netcfgd_joins_itself_joins_the_open_network_first();
 	what_netcfgd_does_not_run_is_said_before_it_is_tried();

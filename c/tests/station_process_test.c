@@ -123,6 +123,100 @@ int main(int argc, char **argv)
 	        ncfg_station_read_config(path, &back, err, sizeof(err)) && back.count == 2 &&
 	        back.networks[1].ways == NCFG_STATION_WAY_OWE,
 	    "  and an open network encrypted by OWE, which needs no key");
+	/* 802.1X's (10.1105): its settings on `eap` lines after it, each secret by where it is
+	 * kept -- the password a reference, the CA a path, EAP-TLS's certificate and key stored. */
+	{
+		ncfg_station_eap_t *ttls = &station.networks[0].eap;
+		ncfg_station_eap_t *tls = &station.networks[1].eap;
+		char                text[4096] = "";
+		FILE               *in;
+
+		station.networks[0].ways = NCFG_STATION_WAY_EAP;
+		ttls->method = NCFG_EAP_TYPE_TTLS;
+		(void)snprintf(ttls->identity, sizeof(ttls->identity), "alice smith");
+		(void)snprintf(ttls->anonymous_identity, sizeof(ttls->anonymous_identity), "anonymous@example.test");
+		ttls->password_provider = NCFG_SECRET_PROVIDER_FILE;
+		(void)snprintf(ttls->password_name, sizeof(ttls->password_name), "office-password");
+		(void)snprintf(ttls->domain_suffix_match, sizeof(ttls->domain_suffix_match), "radius.example.test");
+		ttls->ca.has = 1;
+		(void)snprintf(ttls->ca.where, sizeof(ttls->ca.where), "/etc/ssl/office ca.pem");
+		station.networks[1].ways = NCFG_STATION_WAY_EAP;
+		tls->method = NCFG_EAP_TYPE_TLS;
+		(void)snprintf(tls->identity, sizeof(tls->identity), "carol");
+		tls->ca.has = 1;
+		(void)snprintf(tls->ca.where, sizeof(tls->ca.where), "/etc/ssl/ca.pem");
+		tls->client_cert.has = 1;
+		tls->client_cert.stored = 1;
+		tls->client_cert.provider = NCFG_SECRET_PROVIDER_FILE;
+		(void)snprintf(tls->client_cert.where, sizeof(tls->client_cert.where), "carol-cert");
+		tls->private_key.has = 1;
+		tls->private_key.stored = 1;
+		tls->private_key.provider = NCFG_SECRET_PROVIDER_PASS;
+		(void)snprintf(tls->private_key.where, sizeof(tls->private_key.where), "wifi/carol-key");
+		(void)snprintf(path, sizeof(path), "%s/station/nosuch0.conf", run);
+		check(ncfg_station_write_config(run, &station, err, sizeof(err)) &&
+		        ncfg_station_read_config(path, &back, err, sizeof(err)) && back.count == 2 &&
+		        back.networks[0].ways == NCFG_STATION_WAY_EAP && back.networks[1].ways == NCFG_STATION_WAY_EAP,
+		    "an 802.1X network goes in it too, two of them");
+		check(back.networks[0].eap.method == NCFG_EAP_TYPE_TTLS &&
+		        strcmp(back.networks[0].eap.identity, "alice smith") == 0 &&
+		        strcmp(back.networks[0].eap.anonymous_identity, "anonymous@example.test") == 0 &&
+		        back.networks[0].eap.password_provider == NCFG_SECRET_PROVIDER_FILE &&
+		        strcmp(back.networks[0].eap.password_name, "office-password") == 0 &&
+		        strcmp(back.networks[0].eap.domain_suffix_match, "radius.example.test") == 0 &&
+		        back.networks[0].eap.ca.has && !back.networks[0].eap.ca.stored &&
+		        strcmp(back.networks[0].eap.ca.where, "/etc/ssl/office ca.pem") == 0 &&
+		        !back.networks[0].eap.client_cert.has && !back.networks[0].eap.private_key.has,
+		    "  TTLS's read back as it was: identities, the password's place, the name, the CA's path");
+		check(back.networks[1].eap.method == NCFG_EAP_TYPE_TLS && back.networks[1].eap.client_cert.stored &&
+		        strcmp(back.networks[1].eap.client_cert.where, "carol-cert") == 0 &&
+		        back.networks[1].eap.private_key.provider == NCFG_SECRET_PROVIDER_PASS &&
+		        strcmp(back.networks[1].eap.private_key.where, "wifi/carol-key") == 0 &&
+		        !back.networks[1].eap.password_name[0] && !back.networks[1].eap.anonymous_identity[0],
+		    "  and EAP-TLS's, its certificate and key stored secrets, by name");
+		in = fopen(path, "r");
+		if (in) {
+			(void)!fread(text, 1, sizeof(text) - 1u, in);
+			(void)fclose(in);
+		}
+		check(strstr(text, " eap\neap method ttls\n") && !strstr(text, "office-password") &&
+		        !strstr(text, "radius.example.test"),
+		    "  every value in hex, the file saying of the password where and never what");
+		(void)snprintf(path, sizeof(path), "%s/station/bad0.conf", run);
+		out = fopen(path, "w");
+		if (out) {
+			(void)fprintf(out, "interface bad0\nnetwork 4142 - %s eap\neap method ttls\neap identity 61\n"
+			    "eap password 0 70\n", digest);
+			(void)fclose(out);
+		}
+		check(!ncfg_station_read_config(path, &back, err, sizeof(err)),
+		    "  one with no CA to check the server by is no configuration");
+		out = fopen(path, "w");
+		if (out) {
+			(void)fprintf(out, "interface bad0\nnetwork 4142 - %s\neap method ttls\n", digest);
+			(void)fclose(out);
+		}
+		check(!ncfg_station_read_config(path, &back, err, sizeof(err)),
+		    "  nor an `eap` line after a network of a passphrase");
+		out = fopen(path, "w");
+		if (out) {
+			(void)fprintf(out, "interface bad0\nnetwork 4142 - %s eap\neap method pwd\neap identity 61\n"
+			    "eap password 0 70\neap ca path 2f61\n", digest);
+			(void)fclose(out);
+		}
+		check(!ncfg_station_read_config(path, &back, err, sizeof(err)), "  nor one of a method it does not do");
+		out = fopen(path, "w");
+		if (out) {
+			(void)fprintf(out, "interface bad0\nnetwork 4142 - %s eap\neap method ttls\neap identity 61\n"
+			    "eap password 0 70\neap ca path 2f61\n", digest);
+			(void)fclose(out);
+		}
+		check(ncfg_station_read_config(path, &back, err, sizeof(err)) && back.networks[0].eap.ca.has &&
+		        strcmp(back.networks[0].eap.ca.where, "/a") == 0,
+		    "  and the least that is enough is read");
+		memset(&station.networks[0].eap, 0, sizeof(station.networks[0].eap));
+		memset(&station.networks[1].eap, 0, sizeof(station.networks[1].eap));
+	}
 	station.networks[0].ways = 0u;
 	station.networks[1].ways = 0u;
 	(void)snprintf(path, sizeof(path), "%s/station/bad0.conf", run);

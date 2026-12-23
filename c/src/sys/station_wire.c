@@ -216,8 +216,13 @@ int ncfg_station_associate_akm_request(ncfg_buf_t *out, const ncfg_genl_family_t
 	ncfg_wire_attr_put(&attrs, NL80211_ATTR_SSID, point->ssid, point->ssid_length);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WIPHY_FREQ, point->frequency);
 	ncfg_wire_attr_put(&attrs, NL80211_ATTR_IE, element, element_length);
-	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_USE_MFP, NL80211_MFP_REQUIRED);
-	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WPA_VERSIONS, NL80211_WPA_VERSION_3);
+	/* 802.1X's AKM 1 (10.1105) is WPA2's, management frames as they come; its AKM 5 is
+	 * WPA2's with them protected; SAE's and OWE's are WPA3's, protected. */
+	if (akm != 1u) {
+		ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_USE_MFP, NL80211_MFP_REQUIRED);
+	}
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WPA_VERSIONS,
+	    akm == 1u || akm == 5u ? NL80211_WPA_VERSION_2 : NL80211_WPA_VERSION_3);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_CIPHER_SUITES_PAIRWISE, SUITE_CCMP);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_CIPHER_SUITE_GROUP, SUITE_CCMP);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac00u | (akm & 0xffu));

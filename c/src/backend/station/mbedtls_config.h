@@ -28,6 +28,49 @@
 /* AKM 8's MIC (10.1099). */
 #define MBEDTLS_CMAC_C
 
+/* PEAP's inner MSCHAPv2 (`mschapv2.c`): DES, under the three keys of its challenge
+ * response, and MD4 for its password hash -- MD4 not the library's in this release,
+ * but its 2.28 release's file in `vendor/`, which this turns on. */
+#define MBEDTLS_DES_C
+#define MBEDTLS_MD4_C
+
+/* EAP's TLS tunnel (10.1105): TLS 1.2 as a client, the suites RADIUS servers
+ * offer -- ECDHE with RSA or ECDSA certificates, AES-GCM and AES-CBC, and the
+ * RSA key exchange older ones still have -- X.509 to check the server, and the
+ * PRF for the keys. TLS 1.3 waits: its EAP keys are another derivation
+ * (RFC 9190), and PSA, which it needs. */
+#define MBEDTLS_SSL_TLS_C
+#define MBEDTLS_SSL_CLI_C
+#define MBEDTLS_SSL_PROTO_TLS1_2
+#define MBEDTLS_SSL_EXTENDED_MASTER_SECRET
+#define MBEDTLS_SSL_ENCRYPT_THEN_MAC
+#define MBEDTLS_KEY_EXCHANGE_ECDHE_RSA_ENABLED
+#define MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED
+#define MBEDTLS_KEY_EXCHANGE_RSA_ENABLED
+#define MBEDTLS_ECDH_C
+#define MBEDTLS_ECDSA_C
+#define MBEDTLS_ECP_DP_SECP384R1_ENABLED
+#define MBEDTLS_RSA_C
+#define MBEDTLS_PKCS1_V15
+#define MBEDTLS_PKCS1_V21
+#define MBEDTLS_PK_C
+#define MBEDTLS_PK_PARSE_C
+#define MBEDTLS_X509_USE_C
+#define MBEDTLS_X509_CRT_PARSE_C
+#define MBEDTLS_ASN1_PARSE_C
+#define MBEDTLS_ASN1_WRITE_C
+#define MBEDTLS_OID_C
+#define MBEDTLS_PEM_PARSE_C
+#define MBEDTLS_BASE64_C
+#define MBEDTLS_GCM_C
+#define MBEDTLS_CIPHER_MODE_CBC
+#define MBEDTLS_SHA384_C
+#define MBEDTLS_SHA512_C
+#define MBEDTLS_HAVE_TIME
+#define MBEDTLS_HAVE_TIME_DATE
+/* A server's records arrive whole, up to TLS's 16 KB; ours are small. */
+#define MBEDTLS_SSL_OUT_CONTENT_LEN 4096
+
 /* The tables in the program's read-only data, and one of them, not four: about 6 KB
  * where it would be 16, at a little speed, which a key exchange does not need. */
 #define MBEDTLS_AES_ROM_TABLES

@@ -14,6 +14,7 @@
  *   passphrase was changed and the station has to start over with another key.
  */
 #include "../backend_internal.h"
+#include "station_internal.h"
 
 #include "ncfg/base.h"
 #include "ncfg/log.h"
@@ -36,8 +37,9 @@
 /* How long a start waits for the pid file, and a stop for the process to go. */
 #define STATION_PATIENCE_MS 3000
 #define STATION_STEP_MS 25
-/* A config is an interface and a line a network, an SAE one at most about 600 bytes. */
-#define STATION_CONFIG_MAX 8192u
+/* A config is an interface and a line a network, an SAE one at most about 600 bytes, and
+ * an 802.1X one's `eap` lines (10.1105) after it, at most about 6 KiB with every path long. */
+#define STATION_CONFIG_MAX 65536u
 
 static void nap(int milliseconds)
 {
@@ -133,7 +135,8 @@ int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, ch
 		hex_of(one->ssid, one->ssid_length, ssid);
 		/* `network SSID PMK DIGEST [PT]`: the PMK `-` where the network is SAE's
 		 * alone, and SAE's PT after the digest where it is joined by SAE (10.1099). */
-		if (one->ways == NCFG_STATION_WAY_SAE || one->ways == NCFG_STATION_WAY_OWE) {
+		if (one->ways == NCFG_STATION_WAY_SAE || one->ways == NCFG_STATION_WAY_OWE ||
+		    one->ways == NCFG_STATION_WAY_EAP) {
 			(void)snprintf(pmk, sizeof(pmk), "-");
 		} else {
 			hex_of(one->pmk, NCFG_WPA_PMK_LEN, pmk);
@@ -142,6 +145,8 @@ int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, ch
 		reference[0] = '\0';
 		if (one->ways == NCFG_STATION_WAY_OWE) {
 			(void)snprintf(pt, sizeof(pt), " owe"); /* OWE's network: no key at all (10.1102) */
+		} else if (one->ways == NCFG_STATION_WAY_EAP) {
+			(void)snprintf(pt, sizeof(pt), " eap"); /* 802.1X's: its `eap` lines follow (10.1105) */
 		} else if (one->ways & NCFG_STATION_WAY_SAE) {
 			pt[0] = ' ';
 			hex_of(one->pt, NCFG_SAE_ELEMENT_LEN, pt + 1);
@@ -157,6 +162,13 @@ int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, ch
 		length = snprintf(text + used, sizeof(text) - used, "network %s %s %s%s%s\n", ssid, pmk,
 		    set->digests[at], pt, reference);
 		used = length > 0 && (size_t)length < sizeof(text) - used ? used + (size_t)length : sizeof(text);
+		/* An 802.1X network's settings, each on an `eap` line of its own after it: where
+		 * every secret is kept, never what (10.1105). */
+		if (one->ways == NCFG_STATION_WAY_EAP && used < sizeof(text)) {
+			const size_t lines = ncfg_station_eap_lines(&one->eap, text + used, sizeof(text) - used);
+
+			used = lines ? used + lines : sizeof(text);
+		}
 	}
 	if (used >= sizeof(text)) {
 		ncfg_error_set(err, err_size, "a station's configuration does not fit");
@@ -176,6 +188,7 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 	char  *rest = NULL;
 	int    named = 0;
 	int    whole = 1;
+	int    eap_open = 0; /* the last network's an 802.1X one, whose `eap` lines may follow */
 
 	if (!text) {
 		ncfg_error_set(err, err_size, "cannot read %s: %s", path, strerror(errno));
@@ -202,6 +215,12 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 			set->secrets_dir[hex / 2u] = '\0';
 			continue;
 		}
+		if (strcmp(line, "eap") == 0) {
+			if (!eap_open || !ncfg_station_eap_line(&set->networks[set->count - 1u].eap, ssid)) {
+				whole = 0;
+			}
+			continue;
+		}
 		if (strcmp(line, "interface") == 0) {
 			named = strlen(ssid) > 0u && strlen(ssid) < sizeof(set->interface) && strlen(ssid) < IFNAMSIZ;
 			if (named) {
@@ -212,6 +231,10 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 		if (strcmp(line, "network") != 0) {
 			continue;
 		}
+		if (eap_open && !ncfg_station_eap_complete(&set->networks[set->count - 1u].eap)) {
+			whole = 0;
+		}
+		eap_open = 0;
 		pmk = strchr(ssid, ' ');
 		digest = pmk ? strchr(pmk + 1, ' ') : NULL;
 		if (!digest || set->count == NCFG_STATION_NETWORKS_MAX) {
@@ -225,6 +248,7 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 			const size_t    ssid_hex = strlen(ssid);
 			char           *pt = strchr(digest, ' ');
 			const int       sae_only = strcmp(pmk, "-") == 0;
+			int             by_eap;
 			char           *provider = NULL;
 			char           *name = NULL;
 
@@ -240,20 +264,22 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 				}
 			}
 			memset(one, 0, sizeof(*one));
+			by_eap = pt && strcmp(pt, "eap") == 0;
 			/* `-` for the PMK of a network of SAE's alone, then SAE's PT. */
 			if (ssid_hex == 0u || ssid_hex > 64u || ssid_hex % 2u != 0u ||
 			    !bytes_of(ssid, ssid_hex, one->ssid, ssid_hex / 2u) ||
 			    (!sae_only && !bytes_of(pmk, strlen(pmk), one->pmk, NCFG_WPA_PMK_LEN)) ||
 			    (sae_only && !pt) ||
-			    (pt && strcmp(pt, "owe") != 0 && !bytes_of(pt, strlen(pt), one->pt, NCFG_SAE_ELEMENT_LEN)) ||
-			    strlen(digest) != NCFG_STATION_DIGEST_HEX - 1u) {
+			    (pt && strcmp(pt, "owe") != 0 && !by_eap &&
+			        !bytes_of(pt, strlen(pt), one->pt, NCFG_SAE_ELEMENT_LEN)) ||
+			    (by_eap && (!sae_only || provider)) || strlen(digest) != NCFG_STATION_DIGEST_HEX - 1u) {
 				explicit_bzero(one, sizeof(*one));
 				whole = 0;
 				continue;
 			}
-			one->ways = pt && strcmp(pt, "owe") == 0
-			                ? NCFG_STATION_WAY_OWE
-			                : (sae_only ? 0u : NCFG_STATION_WAY_PSK) | (pt ? NCFG_STATION_WAY_SAE : 0u);
+			one->ways = pt && strcmp(pt, "owe") == 0 ? NCFG_STATION_WAY_OWE
+			          : by_eap                       ? NCFG_STATION_WAY_EAP
+			                                         : (sae_only ? 0u : NCFG_STATION_WAY_PSK) | (pt ? NCFG_STATION_WAY_SAE : 0u);
 			if (provider && (!name || strlen(name) == 0u || strlen(name) % 2u != 0u ||
 			                    strlen(name) / 2u >= sizeof(one->secret_name) ||
 			                    !bytes_of(name, strlen(name), (uint8_t *)one->secret_name, strlen(name) / 2u) ||
@@ -269,7 +295,11 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 			one->ssid_length = ssid_hex / 2u;
 			memcpy(set->digests[set->count], digest, NCFG_STATION_DIGEST_HEX);
 			set->count++;
+			eap_open = by_eap;
 		}
+	}
+	if (eap_open && !ncfg_station_eap_complete(&set->networks[set->count - 1u].eap)) {
+		whole = 0;
 	}
 	explicit_bzero(text, length);
 	free(text);
@@ -290,10 +320,13 @@ size_t ncfg_station_networks(const ncfg_document_t *desired, const ncfg_wifi_net
 		const ncfg_wifi_network_t *network = &desired->networks[at];
 		size_t                     place;
 
-		/* A passphrase's network, WPA2, WPA3 (SAE, 10.1099) or either; or an open one
-		 * encrypted by OWE (10.1102), which needs none. */
+		/* A passphrase's network, WPA2, WPA3 (SAE, 10.1099) or either; an open one
+		 * encrypted by OWE (10.1102), which needs none; or an 802.1X one the station can
+		 * hold (10.1105). */
 		if (!network->ssid.has || !network->autoconnect ||
 		    (network->security.kind != NCFG_SECURITY_OWE &&
+		        !(network->security.kind == NCFG_SECURITY_EAP &&
+		            ncfg_station_eap_fits(&network->security.eap, NULL, 0)) &&
 		        (network->security.kind != NCFG_SECURITY_PSK || !network->security.psk.passphrase.name))) {
 			continue;
 		}
@@ -476,6 +509,8 @@ const char *ncfg_station_words(const char *said, char *out, size_t out_size)
 		    name[0] ? "`" : "", said + 3);
 	} else if (strcmp(said, "joining") == 0) {
 		(void)snprintf(out, out_size, "looking and joining");
+	} else if (strncmp(said, "ended no-keys: 802.1X", 21) == 0) {
+		(void)snprintf(out, out_size, "802.1X did not let it in: %s", said + 15);
 	} else if (strncmp(said, "ended no-keys: ", 15) == 0) {
 		(void)snprintf(out, out_size, "the keys were not agreed, most often another passphrase: %s", said + 15);
 	} else if (strncmp(said, "ended ", 6) == 0) {

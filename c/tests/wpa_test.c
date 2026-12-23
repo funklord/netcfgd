@@ -56,7 +56,9 @@ typedef struct {
 	uint8_t counter;
 } point_t;
 
-/* The access point's way in: WPA2's passphrase, or SAE's PMK (AKM 8, 10.1099). */
+/* The access point's way in: WPA2's passphrase, or SAE's PMK (AKM 8, 10.1099); 2 OWE's
+ * (AKM 18, 10.1102), 3 802.1X-SHA256's (AKM 5, 10.1105) -- KDF-SHA256 and AES-CMAC as SAE's,
+ * of descriptor version 3. */
 static int point_sae;
 
 static void point_derive_sae(point_t *point, const uint8_t *snonce)
@@ -114,6 +116,7 @@ static size_t point_frame(point_t *point, const uint8_t *ptk, unsigned info, con
 	memset(out, 0, 99);
 	if (point_sae) {
 		info &= ~7u; /* descriptor version 0: as AKM 8 has it */
+		info |= point_sae == 3 ? 3u : 0u; /* and 3, AES-128-CMAC, AKM 5's */
 	}
 	out[0] = 2;
 	out[1] = 3;
@@ -176,9 +179,9 @@ static int answered(const point_t *point, const uint8_t *ptk, const ncfg_wpa_out
 		return (out->reply[6] & 7u) == 0u && memcmp(long_mic, out->reply + 81, 16) == 0;
 	}
 	if (point_sae) {
-		/* And of descriptor version 0, as the station is to answer under AKM 8. */
+		/* And of descriptor version 0, as the station is to answer under AKM 8; 3 under AKM 5. */
 		(void)use_cmac(ptk, copy, out->reply_length, mic);
-		return (out->reply[6] & 7u) == 0u && memcmp(mic, out->reply + 81, 16) == 0;
+		return (out->reply[6] & 7u) == (point_sae == 3 ? 3u : 0u) && memcmp(mic, out->reply + 81, 16) == 0;
 	}
 	(void)use_hmac(NULL, ptk, 16, copy, out->reply_length, mic);
 	return memcmp(mic, out->reply + 81, 16) == 0;
@@ -385,6 +388,108 @@ static void sae_handshake(void)
 	ncfg_wpa_receive(&wpa, frame, length, &out);
 	check(out.verdict == NCFG_WPA_IGNORED && strstr(out.said, "SAE"),
 	    "  and a WPA2 frame (descriptor version 2) in an SAE exchange is not one of its own");
+}
+
+/* 802.1X's beacons (10.1105): AKM 1 alone, management frames as they come; and AKM 1 and 5
+ * with them capable, which is AKM 5's. */
+static const uint8_t beacon_eap[] = { 0x30, 0x14, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0,
+	0x0f, 0xac, 1, 0x00, 0 };
+static const uint8_t beacon_eap_both[] = { 0x30, 0x1e, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 2, 0,
+	0, 0x0f, 0xac, 1, 0, 0x0f, 0xac, 5, 0x80, 0, 0, 0, 0, 0x0f, 0xac, 6 };
+
+/* WPA2-Enterprise's handshake (10.1105): the PMK EAP's MSK gave, AKM 1 as a passphrase's
+ * network and AKM 5 as SAE's, but of descriptor version 3. */
+static void eap_handshake(void)
+{
+	uint8_t            asked[NCFG_WPA_ELEMENT_MAX];
+	uint8_t            frame[700];
+	uint8_t            data[300];
+	uint8_t            element[sizeof(beacon_eap_both)];
+	ncfg_wpa_t         wpa;
+	ncfg_wpa_outcome_t out;
+	point_t            point;
+	char               why[NCFG_ERROR_MAX] = "";
+	unsigned           akm = 0;
+	size_t             length;
+
+	check(ncfg_wpa_offered_eap(beacon_eap, sizeof(beacon_eap), &akm, why, sizeof(why)) &&
+	        akm == NCFG_WPA_AKM_8021X,
+	    "802.1X: a network offering AKM 1 is joined by it");
+	check(ncfg_wpa_offered_eap(beacon_eap_both, sizeof(beacon_eap_both), &akm, why, sizeof(why)) &&
+	        akm == NCFG_WPA_AKM_8021X_SHA256,
+	    "  one offering AKM 1 and 5 with protected management frames by AKM 5");
+	memcpy(element, beacon_eap_both, sizeof(element));
+	element[24] = 0;
+	check(ncfg_wpa_offered_eap(element, sizeof(element), &akm, why, sizeof(why)) && akm == NCFG_WPA_AKM_8021X,
+	    "  and without them by AKM 1");
+	memcpy(element, beacon_eap, sizeof(beacon_eap));
+	element[20] = 0xc0;
+	check(!ncfg_wpa_offered_eap(element, sizeof(beacon_eap), &akm, why, sizeof(why)) && strstr(why, "AKM 1"),
+	    "  one requiring them with AKM 1 alone is not, and said why");
+	check(!ncfg_wpa_offered_eap(beacon, sizeof(beacon), &akm, why, sizeof(why)) && strstr(why, "no 802.1X"),
+	    "  nor one of a passphrase");
+	check(!ncfg_wpa_offered(beacon_eap, sizeof(beacon_eap), why, sizeof(why)),
+	    "  and a network of 802.1X is not taken for one of a passphrase");
+	check(ncfg_wpa_element_eap(asked, NCFG_WPA_AKM_8021X) == 22u && asked[19] == 1u && asked[20] == 0u &&
+	        ncfg_wpa_element_eap(asked, NCFG_WPA_AKM_8021X_SHA256) == 28u && asked[19] == 5u &&
+	        asked[20] == 0xc0u,
+	    "  its elements name AKM 1, and AKM 5 with protected management frames required");
+
+	/* AKM 1: the passphrase's exchange, the PMK EAP's. */
+	point_sae = 0;
+	memset(&point, 0, sizeof(point));
+	memset(point.pmk, 0x3e, sizeof(point.pmk));
+	memset(point.anonce, 0x21, 32);
+	length = ncfg_wpa_element_eap(asked, NCFG_WPA_AKM_8021X);
+	check(ncfg_wpa_begin_akm(&wpa, &crypto, NCFG_WPA_AKM_8021X, point.pmk, station_mac, point_mac, asked, length,
+	          beacon_eap, sizeof(beacon_eap)),
+	    "AKM 1: the exchange begins with the MSK's PMK");
+	length = point_frame(&point, NULL, FIRST, NULL, 0, frame);
+	ncfg_wpa_receive(&wpa, frame, length, &out);
+	point_derive(&point, out.reply + 17);
+	check(answered(&point, point.ptk, &out) && (out.reply[6] & 7u) == 2u && !out.pairwise,
+	    "  message 1 is answered under the PRF and HMAC-SHA1, descriptor version 2");
+	length = point_frame(&point, point.ptk, THIRD, data, key_data(beacon_eap, sizeof(beacon_eap), 1, 0x66, data),
+	    frame);
+	ncfg_wpa_receive(&wpa, frame, length, &out);
+	check(answered(&point, point.ptk, &out) && out.pairwise && memcmp(out.tk, point.ptk + 32, 16) == 0 &&
+	        out.group && out.gtk[0] == 0x66 && !out.management,
+	    "  message 3 gives the pairwise and the group key, and asks no management one");
+
+	/* AKM 5: KDF-SHA256 and AES-CMAC, descriptor version 3, the IGTK required. */
+	point_sae = 3;
+	memset(point.anonce, 0x22, 32);
+	length = ncfg_wpa_element_eap(asked, NCFG_WPA_AKM_8021X_SHA256);
+	check(ncfg_wpa_begin_akm(&wpa, &crypto, NCFG_WPA_AKM_8021X_SHA256, point.pmk, station_mac, point_mac, asked,
+	          length, beacon_eap_both, sizeof(beacon_eap_both)),
+	    "AKM 5: the exchange begins with the MSK's PMK");
+	length = point_frame(&point, NULL, FIRST, NULL, 0, frame);
+	ncfg_wpa_receive(&wpa, frame, length, &out);
+	point_derive(&point, out.reply + 17);
+	check(answered(&point, point.ptk, &out) && !out.pairwise,
+	    "  message 1 is answered under KDF-SHA256 and AES-CMAC, descriptor version 3");
+	{
+		size_t        used = key_data(beacon_eap_both, sizeof(beacon_eap_both), 2, 0x55, data);
+		const uint8_t igtk[] = { 0xdd, 28, 0, 0x0f, 0xac, 9, 4, 0, 1, 2, 3, 4, 5, 6 };
+
+		memcpy(data + used, igtk, sizeof(igtk));
+		memset(data + used + sizeof(igtk), 0x44, 16);
+		used += sizeof(igtk) + 16u;
+		length = point_frame(&point, point.ptk, THIRD, data, used, frame);
+	}
+	ncfg_wpa_receive(&wpa, frame, length, &out);
+	check(answered(&point, point.ptk, &out) && out.pairwise && out.group && out.gtk_index == 2u &&
+	        out.management && out.igtk[0] == 0x44,
+	    "  message 3 gives the pairwise, group and management keys");
+	memset(point.anonce, 0x23, 32);
+	(void)ncfg_wpa_begin_akm(&wpa, &crypto, NCFG_WPA_AKM_8021X_SHA256, point.pmk, station_mac, point_mac, asked,
+	    ncfg_wpa_element_eap(asked, NCFG_WPA_AKM_8021X_SHA256), beacon_eap_both, sizeof(beacon_eap_both));
+	point_sae = 1; /* SAE's descriptor, version 0 */
+	length = point_frame(&point, NULL, FIRST, NULL, 0, frame);
+	ncfg_wpa_receive(&wpa, frame, length, &out);
+	check(out.verdict == NCFG_WPA_IGNORED && strstr(out.said, "802.1X-SHA256"),
+	    "  and a frame of another descriptor in an AKM 5 exchange is not one of its own");
+	point_sae = 0;
 }
 
 static void parsing(void)
@@ -659,6 +764,7 @@ int main(void)
 	check(out.verdict == NCFG_WPA_IGNORED, "  nor takes a group key before there is a pairwise one");
 
 	sae_handshake();
+	eap_handshake();
 	if (failures) {
 		printf("wpa_test: %d check(s) FAILED\n", failures);
 		return 1;

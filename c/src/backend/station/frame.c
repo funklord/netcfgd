@@ -200,6 +200,72 @@ static int offered_akm(const uint8_t *element, size_t length, uint8_t akm, const
 	return 1;
 }
 
+int ncfg_wpa_offered_eap(const uint8_t *element, size_t length, unsigned *akm, char *why, size_t why_size)
+{
+	const uint8_t *at = element + 2;
+	const uint8_t *end = element + length;
+	const uint8_t *akms;
+	unsigned       capabilities = 0;
+	int            pairwise = 0;
+	int            has_sha256 = 0;
+	int            has_plain = 0;
+	const char    *said = NULL;
+
+	*akm = 0u;
+	if (!element || length < 2u || element[0] != 0x30 || element[1] != length - 2u ||
+	    end - at < 6 || little16(at) != 1u) {
+		ncfg_error_set(why, why_size, "says nothing of WPA2 that can be read");
+		return 0;
+	}
+	at += 2;
+	if (!suite_is(at, 4)) {
+		said = "encrypts what it sends to everybody with something other than CCMP";
+	}
+	at += 4;
+	akms = NULL;
+	if (!suites(&at, end, 4, &pairwise)) {
+		said = "says nothing of WPA2 that can be read";
+	} else {
+		akms = at;
+		if (!suites(&at, end, NCFG_WPA_AKM_8021X_SHA256, &has_sha256)) {
+			said = "says nothing of WPA2 that can be read";
+		} else {
+			at = akms;
+			(void)suites(&at, end, NCFG_WPA_AKM_8021X, &has_plain);
+			capabilities = end - at >= 2 ? little16(at) : 0u;
+		}
+	}
+	if (!said && !pairwise) {
+		said = "offers no CCMP";
+	} else if (!said && has_sha256 && (capabilities & 0x0080u)) {
+		/* MFPC, bit 7: AKM 5 with protected management frames, preferred. */
+		*akm = NCFG_WPA_AKM_8021X_SHA256;
+		return 1;
+	} else if (!said && has_plain && !(capabilities & 0x0040u)) {
+		*akm = NCFG_WPA_AKM_8021X;
+		return 1;
+	} else if (!said && has_plain) {
+		said = "requires protected management frames with 802.1X's AKM 1, which netcfgd's own station "
+		       "does only by AKM 5, which it does not offer";
+	} else if (!said && has_sha256) {
+		said = "offers 802.1X-SHA256 without protected management frames";
+	} else if (!said) {
+		said = "offers no 802.1X";
+	}
+	ncfg_error_set(why, why_size, "%s", said);
+	return 0;
+}
+
+size_t ncfg_wpa_element_eap(uint8_t *out, unsigned akm)
+{
+	/* AKM 5 as SAE's, protected management frames required; AKM 1 as a passphrase's,
+	 * none asked for. */
+	const size_t length = akm == NCFG_WPA_AKM_8021X_SHA256 ? ncfg_wpa_element_sae(out) : ncfg_wpa_element(out);
+
+	out[19] = (uint8_t)akm;
+	return length;
+}
+
 size_t ncfg_wpa_element_sae(uint8_t *out)
 {
 	/* Version 1, group CCMP, pairwise CCMP, AKM SAE, capabilities MFPR | MFPC,

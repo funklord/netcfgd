@@ -18,6 +18,20 @@
  * an access point adds. More is refused and not cut. */
 #define KEY_DATA_MAX 1024u
 
+/* WPA2's ways, keyed by the PRF over HMAC-SHA1 and signed by HMAC-SHA1: the passphrase's,
+ * and 802.1X's AKM 1 (10.1105), whose PMK is EAP's. */
+static int by_sha1(unsigned akm)
+{
+	return akm == NCFG_WPA_AKM_PSK || akm == NCFG_WPA_AKM_8021X;
+}
+
+/* The key descriptor version an AKM's frames carry: 2, HMAC-SHA1 and AES, for WPA2's;
+ * 3, AES-128-CMAC, for 802.1X-SHA256's; 0, "as the AKM has it", for SAE's and OWE's. */
+static uint16_t descriptor_of(unsigned akm)
+{
+	return by_sha1(akm) ? 2u : akm == NCFG_WPA_AKM_8021X_SHA256 ? 3u : 0u;
+}
+
 static int same_secret(const uint8_t *a, const uint8_t *b, size_t length)
 {
 	volatile uint8_t differs = 0;
@@ -82,8 +96,8 @@ static int derive(const ncfg_wpa_t *wpa, const uint8_t *anonce, ncfg_wpa_keys_t 
 	uint8_t           round;
 	int               ok = 1;
 
-	if (wpa->akm == NCFG_WPA_AKM_SAE || wpa->akm == NCFG_WPA_AKM_OWE) {
-		return derive_sae(wpa, anonce, out); /* KDF-SHA256 for both (OWE on group 19) */
+	if (!by_sha1(wpa->akm)) {
+		return derive_sae(wpa, anonce, out); /* KDF-SHA256 for SAE, OWE on group 19, and AKM 5 */
 	}
 	memcpy(said, label, sizeof(label));
 	memcpy(at, own_first ? wpa->own : wpa->theirs, 6);
@@ -114,9 +128,9 @@ static int mic_of(const ncfg_wpa_t *wpa, const uint8_t kck[16], const uint8_t *f
 	uint8_t whole[20];
 	int     ok;
 
-	/* AKM 8's is AES-128-CMAC, all sixteen bytes; OWE's on group 19 HMAC-SHA256, its
-	 * first sixteen (10.1102); WPA2's HMAC-SHA1, its first sixteen. */
-	if (wpa->akm == NCFG_WPA_AKM_SAE) {
+	/* AKM 8's and AKM 5's are AES-128-CMAC, all sixteen bytes; OWE's on group 19
+	 * HMAC-SHA256, its first sixteen (10.1102); WPA2's HMAC-SHA1, its first sixteen. */
+	if (wpa->akm == NCFG_WPA_AKM_SAE || wpa->akm == NCFG_WPA_AKM_8021X_SHA256) {
 		return wpa->crypto->aes_cmac(wpa->crypto->context, kck, frame, length, out);
 	}
 	if (wpa->akm == NCFG_WPA_AKM_OWE) {
@@ -154,7 +168,7 @@ static void answer(const ncfg_wpa_t *wpa, const ncfg_wpa_keys_t *keys, uint16_t 
 	uint8_t mic[16];
 
 	out->reply_length = ncfg_wpa_frame_write(out->reply,
-	    (uint16_t)(info | NCFG_WPA_INFO_MIC | (wpa->akm == NCFG_WPA_AKM_PSK ? 2u : 0u)),
+	    (uint16_t)(info | NCFG_WPA_INFO_MIC | descriptor_of(wpa->akm)),
 	    frame->replay, nonce, data, data_length);
 	if (!mic_of(wpa, keys->kck, out->reply, out->reply_length, mic)) {
 		out->verdict = NCFG_WPA_FAILED;
@@ -266,7 +280,7 @@ static void third(ncfg_wpa_t *wpa, const ncfg_wpa_frame_t *frame, const ncfg_wpa
 		out->said = "message 3 carries no group key this station can use";
 		return;
 	}
-	if (wpa->akm != NCFG_WPA_AKM_PSK && !take_management(wpa, data, out)) {
+	if (!by_sha1(wpa->akm) && !take_management(wpa, data, out)) {
 		out->verdict = NCFG_WPA_FAILED;
 		out->group = 0;
 		out->said = "message 3 carries no management group key, which protected management frames "
@@ -292,7 +306,7 @@ static void third(ncfg_wpa_t *wpa, const ncfg_wpa_frame_t *frame, const ncfg_wpa
 	wpa->snonce_known = 0;
 	out->pairwise = 1;
 	memcpy(out->tk, wpa->in_force.tk, NCFG_WPA_TK_LEN);
-	out->said = "the access point has proved it knows the passphrase; the keys are agreed";
+	out->said = "the access point has proved it holds the same PMK; the keys are agreed";
 }
 
 void ncfg_wpa_receive(ncfg_wpa_t *wpa, const uint8_t *bytes, size_t length, ncfg_wpa_outcome_t *out)
@@ -312,12 +326,14 @@ void ncfg_wpa_receive(ncfg_wpa_t *wpa, const uint8_t *bytes, size_t length, ncfg
 	if (!wpa->crypto || !ncfg_wpa_frame_read(bytes, length, &frame)) {
 		return;
 	}
-	/* Descriptor version 2 is WPA2's HMAC-SHA1 and AES; 0 says "as the AKM has it",
-	 * which SAE's is. Either other way round is another kind of frame. */
-	if ((frame.info & NCFG_WPA_INFO_VERSION) != (wpa->akm == NCFG_WPA_AKM_PSK ? 2u : 0u)) {
+	/* Descriptor version 2 is WPA2's HMAC-SHA1 and AES, 3 AKM 5's AES-128-CMAC; 0 says
+	 * "as the AKM has it", which SAE's is. Any other is another kind of frame. */
+	if ((frame.info & NCFG_WPA_INFO_VERSION) != descriptor_of(wpa->akm)) {
 		out->said = wpa->akm == NCFG_WPA_AKM_SAE ? "a key frame of another kind than SAE's"
 		          : wpa->akm == NCFG_WPA_AKM_OWE ? "a key frame of another kind than OWE's"
-		                                         : "a key frame of another kind than WPA2's with a passphrase";
+		          : wpa->akm == NCFG_WPA_AKM_8021X ? "a key frame of another kind than 802.1X's"
+		          : wpa->akm == NCFG_WPA_AKM_8021X_SHA256 ? "a key frame of another kind than 802.1X-SHA256's"
+		                                                  : "a key frame of another kind than WPA2's with a passphrase";
 		return;
 	}
 	if (wpa->replay_known && memcmp(frame.replay, wpa->replay, 8) <= 0) {
@@ -365,7 +381,7 @@ void ncfg_wpa_receive(ncfg_wpa_t *wpa, const uint8_t *bytes, size_t length, ncfg
 	} else {
 		/* A new management group key may come with a new group key; one that
 		 * does not come keeps the one in force. */
-		if (wpa->akm != NCFG_WPA_AKM_PSK && data.igtk) {
+		if (!by_sha1(wpa->akm) && data.igtk) {
 			(void)take_management(wpa, &data, out);
 		}
 		answer(wpa, &wpa->in_force, NCFG_WPA_INFO_SECURE, &frame, NULL, NULL, 0, out);
@@ -430,8 +446,9 @@ int ncfg_wpa_begin_akm(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, unsigne
 	ncfg_wpa_forget(wpa);
 	if (!crypto || asked_length > sizeof(wpa->asked) || seen_length > sizeof(wpa->seen) ||
 	    asked_length == 0u || seen_length == 0u ||
-	    (akm != NCFG_WPA_AKM_PSK && akm != NCFG_WPA_AKM_SAE && akm != NCFG_WPA_AKM_OWE) ||
-	    (akm == NCFG_WPA_AKM_SAE && (!crypto->hmac_sha256 || !crypto->aes_cmac)) ||
+	    (akm != NCFG_WPA_AKM_PSK && akm != NCFG_WPA_AKM_SAE && akm != NCFG_WPA_AKM_OWE &&
+	        akm != NCFG_WPA_AKM_8021X && akm != NCFG_WPA_AKM_8021X_SHA256) ||
+	    ((akm == NCFG_WPA_AKM_SAE || akm == NCFG_WPA_AKM_8021X_SHA256) && (!crypto->hmac_sha256 || !crypto->aes_cmac)) ||
 	    (akm == NCFG_WPA_AKM_OWE && !crypto->hmac_sha256)) {
 		return 0;
 	}

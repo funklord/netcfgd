@@ -1,7 +1,12 @@
 /*
  * try_station.c -- netcfgd's own station on a radio, with no netcfgd round it.
  *
- *     try_station INTERFACE SSID PASSPHRASE SECONDS
+ *     try_station INTERFACE SSID PASSPHRASE SECONDS [wpa2|wpa3|both|owe|eap]
+ *
+ * `eap` (10.1105) joins by 802.1X, PASSPHRASE the password where the method has one, the
+ * rest from the environment as the daemon's file would say it: TRY_EAP_METHOD (ttls, peap
+ * or tls), TRY_EAP_IDENTITY, TRY_EAP_ANONYMOUS, TRY_EAP_CA, TRY_EAP_DOMAIN, and for EAP-TLS
+ * TRY_EAP_CERT and TRY_EAP_KEY, each certificate and key by its path.
  *
  * Holds one association (`ncfg/station.h`) and prints `up` when traffic passes and
  * `end KIND: WHY` when it is over. Ends by itself after SECONDS, by an alarm's end of a
@@ -38,14 +43,14 @@ static void up(void *context, const uint8_t bssid[6])
 int main(int argc, char **argv)
 {
 	static const char *const      names[] = { "stopped", "not-heard", "unfit", "turned-away", "no-keys",
-		"lost", "broken" };
+		"lost", "broken", "better" };
 	const ncfg_wpa_crypto_t       *crypto = ncfg_wpa_crypto();
 	ncfg_station_t                 station;
 	ncfg_station_end_t             end;
 	char                           err[NCFG_ERROR_MAX] = "";
 
 	if ((argc != 5 && argc != 6) || strlen(argv[2]) > sizeof(station.ssid) || pipe(ends) != 0) {
-		(void)fprintf(stderr, "try_station: INTERFACE SSID PASSPHRASE SECONDS [wpa2|wpa3|both|owe]\n");
+		(void)fprintf(stderr, "try_station: INTERFACE SSID PASSPHRASE SECONDS [wpa2|wpa3|both|owe|eap]\n");
 		return 2;
 	}
 	memset(&station, 0, sizeof(station));
@@ -54,7 +59,8 @@ int main(int argc, char **argv)
 	memcpy(station.ssid, argv[2], station.ssid_length);
 	/* The ways in (10.1099): a passphrase's PMK, SAE's PT by hash to element, or both,
 	 * as the daemon makes them for the station's file. */
-	station.ways = argc == 6 && strcmp(argv[5], "owe") == 0    ? NCFG_STATION_WAY_OWE
+	station.ways = argc == 6 && strcmp(argv[5], "eap") == 0    ? NCFG_STATION_WAY_EAP
+	             : argc == 6 && strcmp(argv[5], "owe") == 0    ? NCFG_STATION_WAY_OWE
 	             : argc == 6 && strcmp(argv[5], "wpa3") == 0 ? NCFG_STATION_WAY_SAE
 	             : argc == 6 && strcmp(argv[5], "both") == 0 ? (NCFG_STATION_WAY_SAE | NCFG_STATION_WAY_PSK)
 	                                                         : NCFG_STATION_WAY_PSK;
@@ -68,9 +74,33 @@ int main(int argc, char **argv)
 		(void)fprintf(stderr, "try_station: no SAE key from that passphrase\n");
 		return 2;
 	}
+	if (station.ways == NCFG_STATION_WAY_EAP) {
+		const char *method = getenv("TRY_EAP_METHOD") ? getenv("TRY_EAP_METHOD") : "";
+		const char *sources[3] = { getenv("TRY_EAP_CA"), getenv("TRY_EAP_CERT"), getenv("TRY_EAP_KEY") };
+		ncfg_station_source_t *into[3] = { &station.eap.ca, &station.eap.client_cert, &station.eap.private_key };
+		int                    at;
+
+		station.eap.method = strcmp(method, "tls") == 0 ? NCFG_EAP_TYPE_TLS
+		                   : strcmp(method, "peap") == 0 ? NCFG_EAP_TYPE_PEAP
+		                                                 : NCFG_EAP_TYPE_TTLS;
+		(void)snprintf(station.eap.identity, sizeof(station.eap.identity), "%s",
+		    getenv("TRY_EAP_IDENTITY") ? getenv("TRY_EAP_IDENTITY") : "");
+		(void)snprintf(station.eap.anonymous_identity, sizeof(station.eap.anonymous_identity), "%s",
+		    getenv("TRY_EAP_ANONYMOUS") ? getenv("TRY_EAP_ANONYMOUS") : "");
+		(void)snprintf(station.eap.domain_suffix_match, sizeof(station.eap.domain_suffix_match), "%s",
+		    getenv("TRY_EAP_DOMAIN") ? getenv("TRY_EAP_DOMAIN") : "");
+		for (at = 0; at < 3; at++) {
+			if (sources[at] && sources[at][0]) {
+				into[at]->has = 1;
+				(void)snprintf(into[at]->where, sizeof(into[at]->where), "%s", sources[at]);
+			}
+		}
+	}
 	/* The passphrase as the daemon keeps it, a file of 0600 in a directory of 0700, and
-	 * the station told where -- so hunting and pecking reads it as netcfgd's would. */
-	if (station.ways & NCFG_STATION_WAY_SAE) {
+	 * the station told where -- so hunting and pecking reads it as netcfgd's would, and
+	 * 802.1X its password. */
+	if ((station.ways & NCFG_STATION_WAY_SAE) ||
+	    (station.ways == NCFG_STATION_WAY_EAP && station.eap.method != NCFG_EAP_TYPE_TLS)) {
 		static char                   dir[] = "/tmp/try-station-XXXXXX";
 		static ncfg_secret_resolver_t resolver;
 		char                          file[64];
@@ -88,6 +118,8 @@ int main(int argc, char **argv)
 		resolver.secrets_dir = dir;
 		station.secret_provider = NCFG_SECRET_PROVIDER_FILE;
 		(void)snprintf(station.secret_name, sizeof(station.secret_name), "wifi");
+		station.eap.password_provider = NCFG_SECRET_PROVIDER_FILE;
+		(void)snprintf(station.eap.password_name, sizeof(station.eap.password_name), "wifi");
 		station.secrets = &resolver;
 	}
 	ncfg_log_accept_from_env();

@@ -498,7 +498,7 @@ static int start_station(const ncfg_service_t *service, const char *run_dir, con
 
 	if (count == 0u) {
 		ncfg_error_set(err, err_size, "backend.start asks for netcfgd's station on %s, and the document "
-		    "has no network with a WPA2 or WPA3 passphrase for it to hold", iface);
+		    "has no network with a WPA2 or WPA3 passphrase, OWE or 802.1X for it to hold", iface);
 		return 0;
 	}
 	if (!service->secrets) {
@@ -516,6 +516,24 @@ static int start_station(const ncfg_service_t *service, const char *run_dir, con
 		ncfg_secret_t  *passphrase;
 		char            why[NCFG_ERROR_MAX];
 
+		/* An 802.1X network (10.1105): its settings, each secret by where it is kept, and the
+		 * digest of them and of the password; the password itself is read by the station at
+		 * the join. */
+		if (held[at]->security.kind == NCFG_SECURITY_EAP) {
+			one->ssid_length = held[at]->ssid.length;
+			memcpy(one->ssid, held[at]->ssid.bytes, held[at]->ssid.length);
+			if (!ncfg_station_eap_settings(&held[at]->security.eap, &one->eap, why, sizeof(why)) ||
+			    !ncfg_station_digest(held[at], service->secrets, set.digests[set.count], why, sizeof(why))) {
+				ncfg_log_emitf("station", NCFG_LOG_WARNING, "`%s` is left out of %s's station: %s", held[at]->id,
+				    iface, why);
+				explicit_bzero(one, sizeof(*one));
+				continue;
+			}
+			one->ways = NCFG_STATION_WAY_EAP;
+			ncfg_log_emitf("station", NCFG_LOG_INFO, "`%s` goes to %s's station by 802.1X", held[at]->id, iface);
+			set.count++;
+			continue;
+		}
 		/* OWE's network (10.1102): nothing to read, its key made in the association. */
 		if (held[at]->security.kind == NCFG_SECURITY_OWE) {
 			one->ssid_length = held[at]->ssid.length;

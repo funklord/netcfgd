@@ -78,7 +78,8 @@ int ncfg_station_associate_request(ncfg_buf_t *out, const ncfg_genl_family_t *fa
 
 /* OWE's (10.1102): open system authentication by the station's own SME, then the
  * association with AKM 18 and ELEMENT, OWE's RSN element and its Diffie-Hellman one;
- * the response's elements come back in the ASSOCIATE event's `body`. */
+ * the response's elements come back in the ASSOCIATE event's `body`. 802.1X's (10.1105)
+ * the same with AKM 1, its management frames unprotected, or AKM 5, protected. */
 int ncfg_station_authenticate_open_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     const ncfg_station_point_t *point, uint32_t seq, char *err, size_t err_size);
 int ncfg_station_associate_akm_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,

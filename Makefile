@@ -3153,13 +3153,18 @@ hull-wds:
 	grep -q '^VERDICT ok' tests/hull/wds/verdict/wds
 
 # netcfgd's own station against hostapd (0348, step 2): keys agreed and changed,
-# traffic across them, and what it must not join. The regdom rig's image.
+# traffic across them, and what it must not join. The regdom rig's image. WPA3,
+# OWE and 802.1X too (10.1099, 10.1102, 10.1105); the last's throwaway
+# certificates made here by openssl, which the image lacks, and
+# `STATION_ONLY=eap` runs its cases alone.
 hull-station:
 	@$(MAKE) --no-print-directory -C c
 	@$(call hull_says,netcfgd/regdom)
 	@$(call hull_image,regdom)
-	@rm -f tests/hull/station/verdict/station
+	@rm -f tests/hull/station/verdict/station tests/hull/station/verdict/only
 	@$(call hull_verdict,tests/hull/station/verdict)
+	@sh tests/hull/station/certs.sh tests/hull/station/verdict/eap
+	@if [ -n "$(STATION_ONLY)" ]; then echo "$(STATION_ONLY)" > tests/hull/station/verdict/only; fi
 	@$(CC) -std=c11 -Os -Wall -Wextra -D_DEFAULT_SOURCE -ffunction-sections -Ic/include -Iclient -Ic/tests \
 		tests/hull/station/try_station.c c/libncfg.a c/mbedtls.a c/ncfg_json.o -Wl,--gc-sections \
 		-o tests/hull/station/verdict/try_station
