@@ -21,6 +21,7 @@
 #include "claim/claim_file.h"
 #include "cli/cli.h"
 #include "node/daemon.h"
+#include "node/hostup_user.h"
 #include "local/vocabulary.h"
 #include "node/identity.h"
 #include "node/types.h"
@@ -847,6 +848,47 @@ const char *const ncfg_node_welcomed[] = { NCFG_NODE_PROCEDURE_STATUS, NCFG_NODE
 size_t ncfg_node_local(const char *line, char *reply, size_t cap)
 {
 	return fzn_daemon_local(line, reply, cap);
+}
+
+/* The kinds are fuzznet's, by number. */
+_Static_assert((int)NCFG_NODE_HOSTUP_READ == (int)FZN_HOSTUP_USER_READ, "hostup's read kind");
+_Static_assert((int)NCFG_NODE_HOSTUP_HOLD == (int)FZN_HOSTUP_USER_HOLD, "hostup's hold kind");
+_Static_assert((int)NCFG_NODE_HOSTUP_OFF == (int)FZN_HOSTUP_USER_OFF, "hostup's off kind");
+
+typedef struct {
+	ncfg_node_hostup_may_t may;
+	void                  *context;
+	size_t (*ask)(const char *line, char *said, size_t said_cap);
+} hostup_bridge_t;
+
+static const char *hostup_may(void *context, fzn_hostup_user_kind_t kind, int other_machine)
+{
+	const hostup_bridge_t *bridge = context;
+
+	return bridge->may(bridge->context, (ncfg_node_hostup_kind_t)kind, other_machine);
+}
+
+static size_t hostup_ask(void *context, const char *line, char *said, size_t cap)
+{
+	const hostup_bridge_t *bridge = context;
+
+	return bridge->ask(line, said, cap);
+}
+
+size_t ncfg_node_hostup_user(const char *line, size_t length, uid_t uid, ncfg_node_hostup_may_t may,
+    void *may_context, size_t (*ask)(const char *line, char *said, size_t said_cap), char *reply, size_t cap)
+{
+	hostup_bridge_t bridge;
+
+	bridge.may = may;
+	bridge.context = may_context;
+	bridge.ask = ask;
+	return fzn_hostup_user(line, length, uid, hostup_may, &bridge, hostup_ask, &bridge, reply, cap);
+}
+
+int ncfg_node_setting_derived(const char *key, const char *value, const char **why)
+{
+	return fzn_daemon_setting_derived(key, value, why);
 }
 
 /* The `estate` secret provider's reader, while this process serves (10.709).

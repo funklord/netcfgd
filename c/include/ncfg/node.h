@@ -46,6 +46,7 @@
 #include "ncfg/daemon.h"
 
 #include <stddef.h>
+#include <sys/types.h>
 #include <stdint.h>
 
 /* An Ed25519 public key. */
@@ -251,6 +252,28 @@ int ncfg_node_outward_address(char *out, size_t size);
  * `fzn_daemon_local`): the reply's length with its newline, or 0 where the node
  * is not serving. Only from the loop's `tick`. */
 size_t ncfg_node_local(const char *line, char *reply, size_t cap);
+
+/*
+ * HOSTUP FOR THIS MACHINE'S USERS, fuzznet's (its sec 1944; project.md 10.1097, 10.1101):
+ * `hold|release|on|off|get|list ...` from the user UID, answered by fuzznet's one procedure
+ * over ASK, this node's verbs -- netcfgd carries no copy of the words, the tag, the key's
+ * start made whole or the list's names. **Who may is netcfgd's**: MAY with the kind and
+ * whether the machine is another, NULL for yes or its refusal's sentence. The answer's
+ * length, without a line end.
+ */
+typedef enum {
+	NCFG_NODE_HOSTUP_READ = 0, /* get, list */
+	NCFG_NODE_HOSTUP_HOLD = 1, /* hold, release, on */
+	NCFG_NODE_HOSTUP_OFF = 2   /* off */
+} ncfg_node_hostup_kind_t;
+typedef const char *(*ncfg_node_hostup_may_t)(void *context, ncfg_node_hostup_kind_t kind, int other_machine);
+size_t ncfg_node_hostup_user(const char *line, size_t length, uid_t uid, ncfg_node_hostup_may_t may,
+    void *may_context, size_t (*ask)(const char *line, char *said, size_t said_cap), char *reply, size_t cap);
+
+/* A host setting netcfgd derives (fuzznet's `fzn_daemon_setting_derived`, its sec 1944):
+ * KEY set to VALUE where unset or still what netcfgd last wrote, left where somebody set it
+ * since. 1 written, 0 left (WHY says why), -1 not asked. */
+int ncfg_node_setting_derived(const char *key, const char *value, const char **why);
 
 /* The value in force here for a setting, NUL-ended: 1, or 0 for none, one that does not
  * fit, or no node serving. **From anywhere in the loop**, where `ncfg_node_local` is

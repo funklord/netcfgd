@@ -292,11 +292,11 @@ static void a_hold_is_judged_by_the_users_grant(void)
 	    "with the estate in the grant, another machine too");
 	(void)ncfg_main_node_hostup(&policy, &peer, "release nas", 11u, reply, sizeof(reply),
 	    hostup_ask);
-	(void)snprintf(expected, sizeof(expected), "remove hostup nas %s_ncfg", holder);
+	(void)snprintf(expected, sizeof(expected), "remove hostup nas %s_local", holder);
 	check(strcmp(hostup_asked, expected) == 0, "  and lets its own hold go");
 	(void)ncfg_main_node_hostup(&policy, &peer, "hold 3f73a7 60", 14u, reply, sizeof(reply),
 	    estate_ask);
-	(void)snprintf(expected, sizeof(expected), "add hostup %s %s_ncfg 60", HOST_A, holder);
+	(void)snprintf(expected, sizeof(expected), "add hostup %s %s_local 60", HOST_A, holder);
 	check(strcmp(hostup_asked, expected) == 0,
 	    "the start of a key is made whole among the estate's hosts");
 	hostup_asked[0] = '\0';

@@ -1166,8 +1166,6 @@ static void the_hostname_policy_round_trips(void)
 	        strstr(stated, "estate") == NULL,
 	    "  and only the choices made are written, so the rest goes on following the default");
 	free(stated);
-	round_trips("global {\n\tnode {\n\t\tidle_off = 3600\n\t}\n}\n",
-	    "the machine's idle time survives a round trip (10.1096)");
 	stated = rendering_of("global { in_use { } }\n");
 	check(stated && strstr(stated, "in_use") == NULL, "  and an empty block writes nothing");
 	free(stated);

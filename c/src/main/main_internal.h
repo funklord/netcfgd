@@ -576,17 +576,6 @@ typedef struct {
 void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_document_t *desired,
     const ncfg_observed_t *observed, uint64_t now,
     size_t (*ask)(const char *line, char *said, size_t said_cap));
-/* The whole key of the one host of this estate whose key starts with
- * `prefix`, as `list sibling` names them: 1 with it in `key`; 0 with why in
- * `err` where none does or two do. */
-int ncfg_main_host_by_prefix(const char *prefix, char *key, size_t key_cap, char *err,
-    size_t err_cap, size_t (*ask)(const char *line, char *said, size_t said_cap));
-/* fuzznet's `list hostup` answer, each row followed by `,TARGET,HOLDER`: the
- * two hosts' names as `host/name` says them, `-` where none can be said. A
- * reader of fuzznet's seven fields still reads its seven. The new length; the
- * answer as it was where it is not a list or would not fit. */
-size_t ncfg_main_hostup_named(char *reply, size_t cap, size_t length,
-    size_t (*ask)(const char *line, char *said, size_t said_cap));
 /* This machine's name in the estate, its hostname as fuzznet's `host/name`,
  * where nobody else has set one; what netcfgd wrote is kept as `netcfgd/name`.
  * At most every minute. */

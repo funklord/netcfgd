@@ -47,9 +47,6 @@ ip link set dum0 address 02:00:00:00:00:42
 printf 'global {\n\tcontrol {\n\t\tuser nobody { tier = "laptop"; estate = true }\n\t\tuser daemon { tier = "admin"; estate = true }\n\t}\n}\n' \
 	> "$R/conf/netcfgd.conf"
 printf 'device dum0 {\n\tethtool { wol = "g" }\n}\n' > "$R/conf/conf.d/wake.conf"
-# And how long it stands unheld before the estate switches it off (10.1096);
-# the way off is fuzznet's own (10.1097), and an hour is past this test's end.
-printf 'global {\n\tnode {\n\t\tidle_off = 3600\n\t}\n}\n' > "$R/conf/conf.d/node.conf"
 timeout -k 2 110 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
 	--fuzznet-dir "$R/a" --fuzznet-arg --no-log-file > "$R/daemon.log" 2>&1 &
 daemon=$!
@@ -112,19 +109,6 @@ grep -q 'local/permit-at/ask`: local:daemon=x$' "$R/daemon.log" &&
 logged $? "  and only an admin's may change anything there"
 grep -q 'local/permit/hostup`: .*local:nobody=x' "$R/daemon.log"
 logged $? "  and the grant's user may call hostup here"
-grep -q 'host/wake`: lan 02:00:00:00:00:42' "$R/daemon.log"
-logged $? "a link set to wake on the magic packet tells the estate how to wake this one"
-grep -q 'host/idle-off`: 3600' "$R/daemon.log"
-logged $? "\`node { idle_off }\` is the host's idle time in the estate"
-# Taken out of the file, the idle time netcfgd wrote is taken back.
-: > "$R/conf/conf.d/node.conf"
-n=0
-until grep -q 'host/idle-off`: cleared' "$R/daemon.log" || [ $n -gt 30 ]; do sleep 0.5; n=$((n + 1)); done
-grep -q 'host/idle-off`: cleared' "$R/daemon.log"
-logged $? "  taken out of the file, the idle time is taken back"
-
-# The estate's named files (10.1027): a list's file in the named directory
-# subscribes this host to that name, and a list no longer naming it lets it go.
 setting() {
 	timeout 8 python3 -I -c '
 import socket, sys
@@ -136,6 +120,14 @@ while not out.endswith(b"\n"):
     out += b
 print(out.decode(errors="replace").strip())' "$R/run/fuzznet.sock" "$1" 2>&1
 }
+# Asked of fuzznet, which writes it now (its sec 1944), percent-escaped as it answers.
+n=0
+until setting host/wake | grep -q 'lan%2002:00:00:00:00:42' || [ $n -gt 20 ]; do sleep 0.5; n=$((n + 1)); done
+setting host/wake | grep -q 'lan%2002:00:00:00:00:42'
+check $? "a link set to wake on the magic packet tells the estate how to wake this one"
+
+# The estate's named files (10.1027): a list's file in the named directory
+# subscribes this host to that name, and a list no longer naming it lets it go.
 printf 'host_list "ads" {\n\tfile = ["/var/lib/netcfgd/named/ads"]\n}\n' > "$R/conf/conf.d/named.conf"
 n=0
 until setting named/ads | grep -q '/var/lib/netcfgd/named/ads' || [ $n -gt 40 ]; do sleep 0.5; n=$((n + 1)); done

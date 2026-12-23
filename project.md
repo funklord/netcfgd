@@ -7073,6 +7073,33 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1101 hostup is fuzznet's procedure; netcfgd only judges who may {#hostup-fuzznets}
+
+Status:  settled 2026-12-23
+Decides: hostup-fuzznets
+
+What 10.1097 asked of fuzznet, built in its secs 1943 and 1944 (72a7210c, 4e311b48) and taken
+with 10.1100's pin:
+
+- **The users' procedure is `fzn_hostup_user`**, through `ncfg_node_hostup_user` in
+  `src/node/node.c`, the one file that includes fuzznet's headers. netcfgd's `hostup` procedure
+  says only who asks -- a user of this machine; a visitor or another host is refused before --
+  and who may, as a callback by netcfgd's grants: reading is `view`, holding, letting go and on
+  `laptop`, off `admin`, another machine the grant's `estate` besides. The words, the bounds, the
+  `NAME-UID_WHY` tag, a key's start made whole and the list's names are fuzznet's; the default WHY
+  is fuzznet's `local` where netcfgd's was `ncfg`. Retired: the word checks, the tag making,
+  `ncfg_main_host_by_prefix`, `ncfg_main_hostup_named`, about 340 lines with their tests.
+- **`host/wake` is written by `fzn_daemon_setting_derived`**: where unset or still netcfgd's, left
+  where somebody set it since, as fuzznet now keeps a digest of what was derived. The one thing
+  the call does not do, taking back an address netcfgd wrote when nothing wakes any more, stays
+  netcfgd's. `node_own` retired.
+- **The idle time and the way off are fuzznet's**: `idle-off` in its start.conf, its way off
+  (10.1097). `global { node }` (10.1096), never released, is refused with that said, and its
+  model, field table, render, ordinary key and tests went. The node is started with no
+  `--switch-off=`.
+- Still open of the holder's ruling: the machine list onto fuzznet's `fzn_estate_tree`, and what
+  fuzznet's must offer for netcfgd's machines.
+
 ## 10.1100 fuzznet 92fd6534: rules start from allow, and `ncfg hosts let` holds a host by a ban {#pin-rules-allow}
 
 Status:  settled 2026-12-23
@@ -7092,9 +7119,9 @@ sec 1935: **an estate's rules start from everything allowed**, to its own hosts 
   `set rule default none` first, fuzznet's own word for each machine deciding; node_serve's
   record count names its two records, fuzznet's founding host writing `decided/visit/default`
   beside them now.
-- Still to move onto this pin (dirigent 39): hostup by `fzn_hostup_user`, `host/wake` by
-  `fzn_daemon_setting_derived`, `global { node }` retired for fuzznet's `idle-off`, and the
-  machine list onto `fzn_estate_tree`.
+- Moved onto it (10.1101): hostup by `fzn_hostup_user`, `host/wake` by
+  `fzn_daemon_setting_derived`, `global { node }` retired for fuzznet's `idle-off`; the machine
+  list onto `fzn_estate_tree` still to come.
 
 ## 10.1099 WPA3-Personal in netcfgd's own station: SAE, in five steps {#station-sae}
 
@@ -7255,16 +7282,18 @@ verbs, and the copies had drifted apart -- measured that day, netcfgd against di
 - **The way off is fuzznet's already** (its 72a7210c, the same day, not yet pushed when written):
   netcfgd's `switch_off` went at once, unreleased; dl180g6-03 is switched off by the estate once
   netcfgd pins a fuzznet with it.
-- **What retires in netcfgd when the procedure lands**: `ncfg_main_node_hostup` and its word
-  checks, `ncfg_main_hostup_named`, and `hostup_text.c` if fuzznet's client says the same.
-  `global { node { idle_off } }` stays, the exposed setting the holder's words leave to each
-  program, unless fuzznet takes the idle time into its start.conf too. `ncfg hold`, `holds`, `turn-on`, `turn-off`
+- **What retired when it landed** is 10.1101's: the procedure's copy, the naming, `node_own`, and
+  `global { node }`, fuzznet taking the idle time into its start.conf too. `ncfg hold`, `holds`, `turn-on`, `turn-off`
   stay as commands, calling fuzznet's. dirigent task: netcfgd onto fuzznet's hostup.
 
 ## 10.1096 The estate switches a machine off: `global { node { idle_off } }` {#node-switch-off}
 
-Status:  settled 2026-12-23
+Status:  superseded 2026-12-23
 Decides: node-switch-off
+
+**Superseded the same day by 10.1101**: the idle time is fuzznet's too, `idle-off SECONDS` in its
+deployed start.conf (its sec 1944), and `global { node }` is refused, saying so. What follows is
+how it stood until then.
 
 Asked by the holder through diskcfgd (2026-12-23): dl180g6-03, the backup machine, is to be woken
 and switched off through the estate. It runs netcfgd and diskcfgd, and netcfgd serves its node, so

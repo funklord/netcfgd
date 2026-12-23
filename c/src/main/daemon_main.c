@@ -1092,10 +1092,8 @@ typedef struct {
 	 * system daemon. */
 	ncfg_main_rival_t         rival;
 	const char               *rival_program;
-	/* The `host/wake` this daemon last wrote, empty for none (10.1022), and
-	 * `host/idle-off` (10.1096); "-" where another wrote it. */
+	/* The `host/wake` this daemon last derived, empty for none (10.1022). */
 	char                      wake[48];
-	char                      idle_off[24];
 	/* The named files this daemon subscribed this host to (10.1027), and
 	 * when it last looked. */
 	char                      named[32][NCFG_NAMED_NAME_MAX + 1u];
@@ -1264,47 +1262,13 @@ static void node_permit(const char *subject, int want, const char *grant)
 }
 
 /*
- * One of this host's own fuzznet settings that netcfgd keeps from the
- * document: `want` written, or taken back where empty, and `mine` what this
- * daemon last wrote. **Another's is theirs** -- a smart plug's `object NAME`,
- * a hand's, diskcfgd's -- so a value netcfgd did not write is left as it is,
- * said once, and `mine` becomes "-" until the two agree again.
- */
-static void node_own(const char *key, const char *want, char *mine, size_t mine_cap)
-{
-	char        line[96];
-	char        said[256];
-	char        held[256];
-	const char *value;
-	size_t      n;
-
-	if (strcmp(want, mine) == 0) {
-		return;
-	}
-	(void)snprintf(line, sizeof(line), "get setting host %s", key);
-	n = ncfg_node_local(line, said, sizeof(said) - 1u);
-	said[n] = '\0';
-	/* `ok WHERE VALUE`, unescaped, as node_setting reads it. */
-	value = setting_value(said, held, sizeof(held));
-	if (value && strcmp(value, mine) != 0 && strcmp(value, want) != 0) {
-		if (strcmp(mine, "-") != 0) {
-			ncfg_log_emitf("node", NCFG_LOG_INFO,
-			    "fuzznet's `%s` is %s, not netcfgd's, and is left as it is", key, value);
-		}
-		(void)snprintf(mine, mine_cap, "-");
-		return;
-	}
-	node_setting(key, want[0] ? 1 : 0, want);
-	(void)snprintf(mine, mine_cap, "%s", want);
-}
-
-/*
  * fuzznet's `host/wake` (its sec 1815) from what the configuration already
  * says (10.1022): the first device whose `ethtool { wol }` wakes on the magic
  * packet -- the kernel's WAKE_MAGIC, uapi, `g` -- and the address the machine
  * shows for it. So a machine set to wake on LAN can be woken by the estate
- * with nothing more written. Written when it changes; one netcfgd did not
- * write is left alone, and one it wrote is taken back when nothing wakes.
+ * with nothing more written. A setting netcfgd derives (fuzznet's sec 1944):
+ * one somebody else set is left alone, one netcfgd wrote is taken back when
+ * nothing wakes. The idle time and the way off are fuzznet's own (10.1101).
  */
 static void node_wake(node_driven_t *driven)
 {
@@ -1330,27 +1294,36 @@ static void node_wake(node_driven_t *driven)
 			(void)snprintf(want, sizeof(want), "lan %s", link->mac);
 		}
 	}
-	node_own("host/wake", want, driven->wake, sizeof(driven->wake));
-}
-
-/*
- * fuzznet's `host/idle-off` (its sec 1815) from `global { node { idle_off } }`
- * (10.1096): how long nothing holds this machine before the estate switches
- * it off -- the way off is fuzznet's own (10.1097). Kept as `host/wake` is:
- * one netcfgd did not write is left alone, one it wrote taken back when the
- * document no longer says.
- */
-static void node_idle_off(node_driven_t *driven)
-{
-	const ncfg_document_t *desired =
-	    driven->desk && driven->desk->state ? driven->desk->state->desired : NULL;
-	const ncfg_node_policy_t *node = desired ? desired->globals.node : NULL;
-	char                      want[24] = "";
-
-	if (node && node->idle_off.has) {
-		(void)snprintf(want, sizeof(want), "%lld", (long long)node->idle_off.value);
+	if (strcmp(want, driven->wake) == 0) {
+		return;
 	}
-	node_own("host/idle-off", want, driven->idle_off, sizeof(driven->idle_off));
+	/* **Written by fuzznet's own call** (its sec 1944): where unset, or still what netcfgd
+	 * wrote, and left where somebody set it since -- a smart plug's `object NAME`, a hand's
+	 * -- which it says itself. Not asked while the node is not serving, so asked again. */
+	if (want[0]) {
+		const char *why = NULL;
+
+		if (ncfg_node_setting_derived("host/wake", want, &why) < 0) {
+			return;
+		}
+		(void)snprintf(driven->wake, sizeof(driven->wake), "%s", want);
+		return;
+	}
+	/* Nothing wakes on the magic packet any more: one netcfgd wrote is taken back, which
+	 * the derived call does not do; another's is theirs. */
+	{
+		char        said[256];
+		char        held[256];
+		const char *value;
+		size_t      n = ncfg_node_local("get setting host host/wake", said, sizeof(said) - 1u);
+
+		said[n] = '\0';
+		value = setting_value(said, held, sizeof(held));
+		if (value && strcmp(value, driven->wake) == 0) {
+			node_setting("host/wake", 0, "");
+		}
+		driven->wake[0] = '\0';
+	}
 }
 
 /* The estate's name a list's file is, where it lies in NCFG_NAMED_DIR: 1 with
@@ -1965,7 +1938,6 @@ static int node_tick(void *context)
 		node_permits(driven->policy);
 	}
 	node_wake(driven);
-	node_idle_off(driven);
 	{
 		struct timespec looked;
 

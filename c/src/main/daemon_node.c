@@ -441,26 +441,6 @@ size_t ncfg_main_node_events(const ncfg_main_policy_t *policy,
 	return wrote;
 }
 
-/* A tag word as fuzznet's hostup takes one (its sec 1815): a-z, 0-9, `_` and
- * `-`, at most `max` of them. */
-static int tag_word(const char *word, size_t max)
-{
-	size_t at;
-
-	if (!word || !word[0]) {
-		return 0;
-	}
-	for (at = 0; word[at]; at++) {
-		const char c = word[at];
-
-		if (at >= max || !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' ||
-		        c == '-')) {
-			return 0;
-		}
-	}
-	return 1;
-}
-
 /* A word of fuzznet's hostup line: letters, digits, `.`, `_` and `-`, at most
  * `max` of them, so it can neither end the line nor start another word. */
 static int hostup_word(const char *word, size_t max)
@@ -604,25 +584,51 @@ size_t ncfg_main_node_hostup(const ncfg_main_policy_t *policy, const ncfg_peer_t
 	return n;
 }
 
+/* Who may, by netcfgd's tiers and grants, for fuzznet's hostup (10.1101). */
+typedef struct {
+	const ncfg_main_policy_t *policy;
+	const ncfg_peer_t        *local;
+	char                      refusal[NCFG_ERROR_MAX];
+} hostup_judge_t;
+
+/*
+ * Reading is `view`; holding and turning on are `laptop`, which takes a radio or a tunnel
+ * up too; turning off is `admin`, as diskcfgd has it, since a machine nothing holds may
+ * still be somebody's at its keyboard. Another machine wants the grant's `estate` besides.
+ */
+static const char *hostup_may(void *context, ncfg_node_hostup_kind_t kind, int other_machine)
+{
+	hostup_judge_t      *judge = context;
+	ncfg_authz_roots_t   roots = ncfg_authz_roots_default();
+	ncfg_proto_request_t asked;
+
+	memset(&asked, 0, sizeof(asked));
+	asked.kind = kind == NCFG_NODE_HOSTUP_OFF ? NCFG_PROTO_REQ_RELOAD
+	           : kind == NCFG_NODE_HOSTUP_HOLD ? NCFG_PROTO_REQ_RADIO_SET
+	                                           : NCFG_PROTO_REQ_STATUS;
+	judge->refusal[0] = '\0';
+	if (!ncfg_authz_permitted(&roots, &judge->policy->control, &judge->policy->remote, NCFG_ARRIVED_LOCAL,
+	        judge->local, &asked, judge->refusal, sizeof(judge->refusal))) {
+		return judge->refusal;
+	}
+	if (kind != NCFG_NODE_HOSTUP_READ && other_machine &&
+	    !ncfg_authz_estate(&roots, &judge->policy->control, judge->local)) {
+		return "holding, or turning on or off, another machine reaches the estate, and this user's grant "
+		       "does not: an administrator gives it with `ncfg control user NAME TIER estate`";
+	}
+	return NULL;
+}
+
+/*
+ * **The procedure is fuzznet's** (its sec 1944; the holder, 2026-12-23): the words, the
+ * bounds, the tag by name and uid, a key's start made whole, the list's names. netcfgd says
+ * only who is asking and who may: a user of this machine, judged by netcfgd's grants.
+ */
 static size_t hostup_answer(const ncfg_main_policy_t *policy, const ncfg_peer_t *local,
     const char *args, size_t length, char *reply, size_t cap,
     size_t (*ask)(const char *line, char *said, size_t said_cap))
 {
-	ncfg_proto_request_t asked;
-	ncfg_authz_roots_t   roots = ncfg_authz_roots_default();
-	char                 line[200];
-	char                 words[4][72];
-	char                 request[256];
-	char                 err[NCFG_ERROR_MAX];
-	char                 who[48];
-	struct passwd        entry;
-	struct passwd       *found = NULL;
-	char                 buffer[1024];
-	int                  count;
-	int                  writes;
-	int                  switched;
-	int                  self;
-	size_t               n;
+	hostup_judge_t judge;
 
 	if (!policy || !reply || cap == 0u || !ask) {
 		return 0u;
@@ -631,131 +637,11 @@ static size_t hostup_answer(const ncfg_main_policy_t *policy, const ncfg_peer_t 
 		return say(reply, cap, "denied",
 		    "`hostup` is for a user of this machine; another host holds through its own node");
 	}
-	if (!line_of(args ? args : "", args ? length : 0u, line, sizeof(line))) {
-		return say(reply, cap, "malformed", "a hostup request is one short line");
-	}
-	memset(words, 0, sizeof(words));
-	count = sscanf(line, "%71s %71s %71s %71s", words[0], words[1], words[2], words[3]);
-	if (count < 1) {
-		return say(reply, cap, "malformed", "hostup takes hold, release, on, off, get or list");
-	}
-	switched = strcmp(words[0], "on") == 0 || strcmp(words[0], "off") == 0;
-	writes = switched || strcmp(words[0], "hold") == 0 || strcmp(words[0], "release") == 0;
-	if (!writes && strcmp(words[0], "get") != 0 && strcmp(words[0], "list") != 0) {
-		return say(reply, cap, "malformed", "hostup takes hold, release, on, off, get or list");
-	}
-	if (switched && count != 2) {
-		return say(reply, cap, "malformed", "`on TARGET` and `off TARGET` take nothing more");
-	}
-	if (strcmp(words[0], "list") != 0 && (count < 2 || !hostup_word(words[1], 64u))) {
-		return say(reply, cap, "malformed",
-		    "a machine is `self`, a host's name or the start of its key");
-	}
-	self = strcmp(words[1], "self") == 0;
-	/* Reading is `view`; holding and turning on are `laptop`, which takes a
-	 * radio or a tunnel up too; turning off is `admin`, as raidcfgd has it,
-	 * since a machine nothing holds may still be somebody's at its keyboard.
-	 * Another machine wants the grant's `estate` besides. */
-	memset(&asked, 0, sizeof(asked));
-	asked.kind = strcmp(words[0], "off") == 0 ? NCFG_PROTO_REQ_RELOAD
-	           : writes                       ? NCFG_PROTO_REQ_RADIO_SET
-	                                          : NCFG_PROTO_REQ_STATUS;
-	err[0] = '\0';
-	if (!ncfg_authz_permitted(&roots, &policy->control, &policy->remote, NCFG_ARRIVED_LOCAL,
-	        local, &asked, err, sizeof(err))) {
-		return say(reply, cap, "denied", err);
-	}
-	if (writes && !self && !ncfg_authz_estate(&roots, &policy->control, local)) {
-		return say(reply, cap, "denied",
-		    "holding, or turning on or off, another machine reaches the estate, and this user's grant does not: "
-		    "an administrator gives it with `ncfg control user NAME TIER estate`");
-	}
-	/* **The start of a key, as `--at` takes one** (4 digits up): fuzznet's
-	 * hostup reads a key's first 16 and refuses fewer, so a shorter start is
-	 * made whole here, among the estate's hosts, and one two hosts share is
-	 * refused rather than chosen between -- a hold may wake a machine. */
-	if (!self && strcmp(words[0], "list") != 0) {
-		const size_t typed = strlen(words[1]);
-
-		if (typed >= 4u && typed < 16u && strspn(words[1], "0123456789abcdef") == typed) {
-			char whole[72];
-			char why[NCFG_ERROR_MAX];
-
-			if (!ncfg_main_host_by_prefix(words[1], whole, sizeof(whole), why, sizeof(why),
-			        ask)) {
-				ncfg_log_emitf("node", NCFG_LOG_INFO, "hostup for `%s` refused: %s", words[1],
-				    why);
-				return say(reply, cap, "error", why);
-			}
-			ncfg_log_emitf("node", NCFG_LOG_DEBUG, "hostup's `%s` is the host %.16s", words[1],
-			    whole);
-			(void)snprintf(words[1], sizeof(words[1]), "%s", whole);
-		}
-	}
-	/* Whose hold it is, by name, so a list says who wants the machine: the
-	 * tag is `WHO_WHY`, and `WHO` the user's name in the tag's alphabet --
-	 * lower case, anything else a `-` -- **and the uid after it**, as
-	 * diskcfgd writes it. The name alone made `a.b` and `a_b`, `Root` and
-	 * `root`, one owner, so either could let another's hold go and the
-	 * machine switch off under their work: diskcfgd's independent review
-	 * found it on 2026-12-14, and this copy kept it (10.1097). */
-	if (getpwuid_r(local->uid, &entry, buffer, sizeof(buffer), &found) == 0 && found &&
-	    found->pw_name && found->pw_name[0]) {
-		size_t at;
-
-		for (at = 0; found->pw_name[at] && at + 1u < 33u; at++) {
-			const char c = found->pw_name[at];
-
-			who[at] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a')
-			        : ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) ? c : '-';
-		}
-		(void)snprintf(who + at, sizeof(who) - at, "-%lu", (unsigned long)local->uid);
-	} else {
-		(void)snprintf(who, sizeof(who), "uid-%lu", (unsigned long)local->uid);
-	}
-	if (switched) {
-		/* fuzznet's switch (its sec 1827): on wakes TARGET once and keeps it on,
-		 * no hold; off hands it back to its holds, off now if nothing holds it. */
-		(void)snprintf(request, sizeof(request), "set hostup %s %s", words[1], words[0]);
-	} else if (strcmp(words[0], "hold") == 0) {
-		char         *end = NULL;
-		unsigned long seconds = strtoul(words[2], &end, 10);
-
-		if (count < 3 || !end || *end || seconds == 0ul || seconds > 604800ul) {
-			return say(reply, cap, "malformed", "a hold lasts 1 to 604800 seconds");
-		}
-		if (count == 4 && !tag_word(words[3], 40u)) {
-			return say(reply, cap, "malformed", "why is one word: a-z, 0-9, `_` and `-`");
-		}
-		(void)snprintf(request, sizeof(request), "add hostup %s %s_%s %lu", words[1], who,
-		    count == 4 ? words[3] : "ncfg", seconds);
-	} else if (strcmp(words[0], "release") == 0) {
-		if (count > 3 || (count == 3 && !tag_word(words[2], 40u))) {
-			return say(reply, cap, "malformed", "why is one word: a-z, 0-9, `_` and `-`");
-		}
-		(void)snprintf(request, sizeof(request), "remove hostup %s %s_%s", words[1], who,
-		    count == 3 ? words[2] : "ncfg");
-	} else if (strcmp(words[0], "get") == 0) {
-		(void)snprintf(request, sizeof(request), "get hostup %s", words[1]);
-	} else {
-		unsigned long from = 0;
-
-		if (count > 1 && sscanf(words[1], "%lu", &from) != 1) {
-			return say(reply, cap, "malformed", "`list` takes FROM, or nothing");
-		}
-		(void)snprintf(request, sizeof(request), "list hostup %lu", from);
-	}
-	n = ask(request, reply, cap);
-	if (n == 0u) {
-		return say(reply, cap, "busy", "fuzznet is waiting on a peer; ask again");
-	}
-	/* A list says whose machine and by whom by name too, where the estate
-	 * knows one: a key's sixteen digits are what fuzznet keeps, not what a
-	 * person reads. */
-	if (strncmp(request, "list hostup", 11) == 0) {
-		n = ncfg_main_hostup_named(reply, cap, n, ask);
-	}
-	return n;
+	memset(&judge, 0, sizeof(judge));
+	judge.policy = policy;
+	judge.local = local;
+	return ncfg_node_hostup_user(args ? args : "", args ? length : 0u, local->uid, hostup_may, &judge, ask,
+	    reply, cap);
 }
 
 size_t ncfg_main_list_fit(char *reply, size_t length, size_t cap, size_t escaped_cap, int counted)

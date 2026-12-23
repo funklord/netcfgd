@@ -2799,21 +2799,6 @@ typedef struct {
 	ncfg_optbool_t estate;
 } ncfg_in_use_policy_t;
 
-/*
- * How long this machine stands unheld before the estate switches it off
- * (project.md 10.1096, 10.1097), exposed from the fuzznet node netcfgd
- * serves:
- *
- *     global { node { idle_off = 3600 } }
- *
- * `idle_off` is fuzznet's `host/idle-off`, seconds from 60; unset is no
- * choice, and whatever fuzznet holds stands. **How the machine goes off is
- * fuzznet's own** (the holder, 2026-12-23), not netcfgd's to carry.
- */
-typedef struct {
-	ncfg_optint_t idle_off;
-} ncfg_node_policy_t;
-
 /* What the document says should count as connected. */
 typedef enum {
 	NCFG_REQUIRES_ROUTE, /* a default route; what a machine with no probe can know */
@@ -2950,8 +2935,6 @@ typedef struct {
 	ncfg_upnp_t               *upnp;
 	/* What counts as using a link (10.1042), or NULL for every default. */
 	ncfg_in_use_policy_t      *in_use;
-	/* How the estate switches this machine off (10.1096), or NULL. */
-	ncfg_node_policy_t        *node;
 } ncfg_globals_t;
 
 /* ------------------------------------------------------------------------ *

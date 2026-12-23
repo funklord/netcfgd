@@ -2911,11 +2911,6 @@ static const ncfg_field_t in_use_fields[] = {
 };
 static const ncfg_type_t in_use_type = TYPE("in use", in_use_fields);
 
-static const ncfg_field_t node_fields[] = {
-	{ .name = "idle_off", .kind = NCFG_F_OPT_INT, .low = 60, .high = 1000000000LL,
-	    .offset = offsetof(ncfg_node_policy_t, idle_off) }
-};
-static const ncfg_type_t node_type = TYPE("node", node_fields);
 
 int ncfg_in_use_counts(const ncfg_document_t *document, const char *kind)
 {
@@ -2988,9 +2983,7 @@ static const ncfg_field_t globals_fields[] = {
 	{ .name = "upnp", .kind = NCFG_F_OPT_STRUCT, .type = &upnp_type,
 	    .element_size = sizeof(ncfg_upnp_t), .offset = offsetof(ncfg_globals_t, upnp) },
 	{ .name = "in_use", .kind = NCFG_F_OPT_STRUCT, .type = &in_use_type,
-	    .element_size = sizeof(ncfg_in_use_policy_t), .offset = offsetof(ncfg_globals_t, in_use) },
-	{ .name = "node", .kind = NCFG_F_OPT_STRUCT, .type = &node_type,
-	    .element_size = sizeof(ncfg_node_policy_t), .offset = offsetof(ncfg_globals_t, node) }
+	    .element_size = sizeof(ncfg_in_use_policy_t), .offset = offsetof(ncfg_globals_t, in_use) }
 };
 static const ncfg_type_t globals_type = TYPE("globals block", globals_fields);
 

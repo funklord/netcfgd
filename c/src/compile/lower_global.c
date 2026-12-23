@@ -832,68 +832,6 @@ static void lower_in_use(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
 }
 
 /*
- * `node { idle_off = 3600 }` inside `global` (10.1096): how long nothing holds
- * this machine before the estate switches it off, fuzznet's `host/idle-off`,
- * seconds from 60. How it goes off is fuzznet's own (10.1097). Unwritten, the
- * block is no block.
- */
-static void lower_node(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
-{
-	ncfg_globals_t     *globals = &ctx->document->globals;
-	ncfg_node_policy_t *node;
-	size_t              i;
-
-	if (globals->node) {
-		ncfg_diag(ctx, inner->span, "`node` is written twice in `global`; write it once");
-		return;
-	}
-	node = calloc(1u, sizeof(*node));
-	if (!node) {
-		ncfg_lower_oom(ctx);
-		return;
-	}
-	for (i = 0; i < inner->items.count; i++) {
-		const ncfg_ast_item_t       *item = inner->items.at[i];
-		const ncfg_ast_assignment_t *assignment;
-		int64_t                      seconds;
-
-		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
-			ncfg_diag(ctx, inner->span, "`node` holds `idle_off`, and no blocks");
-			continue;
-		}
-		assignment = &item->as.assignment;
-		if (strcmp(assignment->key, "idle_off") == 0) {
-			if (!ncfg_as_u32(ctx, assignment->value, &seconds)) {
-				continue;
-			}
-			/* fuzznet's own floor for an idle time, and diskcfgd's: a machine
-			 * switched off a minute after its last hold is the shortest that
-			 * leaves a person time to hold it. */
-			if (seconds < 60 || seconds > 1000000000LL) {
-				ncfg_diag(ctx, assignment->value->span,
-				    "`idle_off` is seconds with nothing holding this machine before the estate "
-				    "switches it off, from 60; %lld is not", (long long)seconds);
-				continue;
-			}
-			node->idle_off.has = 1;
-			node->idle_off.value = seconds;
-		} else {
-			/* `switch_off` was one until the holder gave the way off to fuzznet
-			 * (10.1097), so where it went is said to anybody who writes it. */
-			ncfg_diag(ctx, assignment->span,
-			    "`%s` is not a node key: `idle_off` is, the seconds with nothing holding this "
-			    "machine before the estate switches it off; how it goes off is fuzznet's own, "
-			    "or `switch-off COMMAND` in fuzznet's start.conf", assignment->key);
-		}
-	}
-	if (!node->idle_off.has) {
-		free(node);
-		return;
-	}
-	globals->node = node;
-}
-
-/*
  * `user NAME { tier = "laptop"; estate = false }` inside `control` (0347): one
  * local user's grant, which replaces the principals for that user alone.
  * `tier` is required, since a grant that says nothing about what is granted
@@ -1019,7 +957,11 @@ void ncfg_lower_global_block(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *b
 			} else if (strcmp(head, "in_use") == 0) {
 				lower_in_use(ctx, &item->as.block);
 			} else if (strcmp(head, "node") == 0) {
-				lower_node(ctx, &item->as.block);
+				/* Retired before a release had it (10.1096, 10.1101): the idle time and
+				 * the way off are fuzznet's own, and said where to find them. */
+				ncfg_diag(ctx, item->as.block.span, "`node` is not netcfgd's any more: how long a machine "
+				    "stands unheld before the estate switches it off is fuzznet's `idle-off SECONDS` "
+				    "in its start.conf, and the way off its own");
 			} else {
 				ncfg_diag(ctx, item->as.block.span, "`%s` is not valid inside `global`", head);
 			}

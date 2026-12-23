@@ -284,32 +284,6 @@ static ncfg_observed_t *named(const char *hostname)
 	return observed;
 }
 
-static void a_list_of_holds_names_its_machines(void)
-{
-	char   reply[1024];
-	size_t n;
-
-	n = (size_t)snprintf(reply, sizeof(reply), "ok 0 3 0 "
-	    "0101010101010101,0303030303030303,netcfgd_nfs,10,900,0,910 "
-	    "0303030303030303,9999999999999999,funk_backup,10,60,0,70 "
-	    "0505050505050505,0505050505050505,netcfgd_nfs-server,10,900,0,910\n");
-	(void)snprintf(host_name, sizeof(host_name), "ml350g6-01");
-	n = ncfg_main_hostup_named(reply, sizeof(reply), n, fake);
-	host_name[0] = '\0';
-	check(strcmp(reply, "ok 0 3 0 "
-	                    "0101010101010101,0303030303030303,netcfgd_nfs,10,900,0,910,dl180g6-01,- "
-	                    "0303030303030303,9999999999999999,funk_backup,10,60,0,70,-,- "
-	                    "0505050505050505,0505050505050505,netcfgd_nfs-server,10,900,0,910,"
-	                    "ml350g6-01,ml350g6-01\n") == 0 &&
-	        n == strlen(reply),
-	    "each hold is followed by its machines' names; one unsafe in a row, or none, is `-`");
-	check(strstr(reply, ",ml350g6-01,ml350g6-01") != NULL, "  and this host is named too");
-	n = (size_t)snprintf(reply, sizeof(reply), "denied no\n");
-	check(ncfg_main_hostup_named(reply, sizeof(reply), n, fake) == n &&
-	        strcmp(reply, "denied no\n") == 0,
-	    "an answer that is not a list is left as it came");
-}
-
 /* 10.1042: `in_use { nfs = false }` holds nothing up, and lets go of what it
  * held. */
 static void nfs_not_counted_holds_nothing(void)
@@ -393,7 +367,6 @@ int main(void)
 	a_refused_hold_is_tried_again();
 	the_addresses_are_published_when_they_change();
 	the_host_is_named_where_nobody_named_it();
-	a_list_of_holds_names_its_machines();
 	nfs_not_counted_holds_nothing();
 	an_operator_is_said_where_the_estate_reaches_them();
 	printf("holds_test: %d of %d checks failed\n", failures, checks);

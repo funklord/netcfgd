@@ -335,8 +335,3 @@ nfs
 primary
 ssh
 pin
-
-# Reviewed 2026-12-23: `node { idle_off }` (10.1096), seconds with nothing
-# holding the machine before the estate switches it off -- anybody who may hold
-# the machine keeps it up. The way off is fuzznet's own (10.1097).
-idle_off

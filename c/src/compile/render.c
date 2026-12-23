@@ -645,15 +645,6 @@ static void render_in_use(const ncfg_in_use_policy_t *policy, ncfg_buf_t *body)
 	ncfg_buf_add_text(body, "\t}\n");
 }
 
-/* `node { ... }` (10.1096): only what was written. */
-static void render_node(const ncfg_node_policy_t *node, ncfg_buf_t *body)
-{
-	if (!node || !node->idle_off.has) {
-		return;
-	}
-	ncfg_buf_addf(body, "\tnode {\n\t\tidle_off = %lld\n\t}\n", (long long)node->idle_off.value);
-}
-
 static void render_remote(const ncfg_remote_policy_t *remote, ncfg_buf_t *body)
 {
 	static const char *const keys[] = { "view", "laptop", "admin" };
@@ -820,7 +811,6 @@ static void render_globals(const ncfg_document_t *document, ncfg_buf_t *text)
 	render_remote(&globals->remote, &body);
 	render_upnp(globals->upnp, &body);
 	render_in_use(globals->in_use, &body);
-	render_node(globals->node, &body);
 	render_connectivity(&globals->connectivity, &body);
 
 	if (ncfg_buf_text(&body)[0] != '\0') {
