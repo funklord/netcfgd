@@ -1309,18 +1309,17 @@ static void node_wake(node_driven_t *driven)
 		(void)snprintf(driven->wake, sizeof(driven->wake), "%s", want);
 		return;
 	}
-	/* Nothing wakes on the magic packet any more: one netcfgd wrote is taken back, which
-	 * the derived call does not do; another's is theirs. */
+	/* Nothing wakes on the magic packet any more: taken back by the same call, empty, which
+	 * removes it where it is still what netcfgd wrote and leaves one somebody set since
+	 * (fuzznet 671f24d7, project.md 10.1106). */
 	{
-		char        said[256];
-		char        held[256];
-		const char *value;
-		size_t      n = ncfg_node_local("get setting host host/wake", said, sizeof(said) - 1u);
+		const char *why = NULL;
 
-		said[n] = '\0';
-		value = setting_value(said, held, sizeof(held));
-		if (value && strcmp(value, driven->wake) == 0) {
-			node_setting("host/wake", 0, "");
+		if (ncfg_node_setting_derived("host/wake", "", &why) < 0) {
+			return;
+		}
+		if (why) {
+			ncfg_log_emitf("node", NCFG_LOG_INFO, "host/wake not taken back: %s", why);
 		}
 		driven->wake[0] = '\0';
 	}

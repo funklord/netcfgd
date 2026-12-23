@@ -7073,6 +7073,19 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1106 fuzznet cc3508cd: a derived value is taken back by fuzznet's own call {#pin-derived-taken-back}
+
+Status:  settled 2026-12-23
+Decides: pin-derived-taken-back
+
+fuzznet 671f24d7, asked for in 10.1101: `fzn_daemon_setting_derived(KEY, "", &why)` removes a
+value where it is still the deriver's and leaves one somebody set since, saying so. netcfgd's
+own removal of `host/wake` -- read the setting, compare it with what it last wrote, unset it --
+is gone for that call. cc3508cd also lands a named file's path from one program of a machine at
+a time, which netcfgd's named lists take as they are. And each host now writes
+`host/idle-off-deployed`, which the estate's rows read: -03's idle time is said without a
+setting of netcfgd's.
+
 ## 10.1105 EAP in netcfgd's own station {#station-eap}
 
 Status:  settled 2026-12-23

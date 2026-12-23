@@ -272,7 +272,8 @@ size_t ncfg_node_hostup_user(const char *line, size_t length, uid_t uid, ncfg_no
 
 /* A host setting netcfgd derives (fuzznet's `fzn_daemon_setting_derived`, its sec 1944):
  * KEY set to VALUE where unset or still what netcfgd last wrote, left where somebody set it
- * since. 1 written, 0 left (WHY says why), -1 not asked. */
+ * since; VALUE empty takes it back on the same terms (fuzznet 671f24d7). 1 written, 0 left
+ * (WHY says why), -1 not asked. */
 int ncfg_node_setting_derived(const char *key, const char *value, const char **why);
 
 /* The value in force here for a setting, NUL-ended: 1, or 0 for none, one that does not
