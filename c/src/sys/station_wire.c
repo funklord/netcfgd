@@ -48,6 +48,18 @@ static int read_elements(const ncfg_wire_attr_t *elements, ncfg_station_point_t 
 			/* The RSNXE (9.4.2.241): its first byte's low four bits its length less
 			 * one, then capabilities; bit 5, SAE hash to element (10.1099). */
 			out->h2e = (element[2] & 0x20u) != 0u;
+		} else if (element[0] == 221u && size >= 11u && element[2] == 0x50u && element[3] == 0x6fu &&
+		           element[4] == 0x9au && element[5] == 0x1cu) {
+			/* OWE Transition Mode: WFA's OUI, type 28, the twin's BSSID, its SSID's
+			 * length and the SSID; a band and channel may follow, unread. */
+			const size_t named = element[12];
+
+			if (named <= sizeof(out->owe_twin_ssid) && size >= 11u + named) {
+				memcpy(out->owe_twin_bssid, element + 6, 6u);
+				memcpy(out->owe_twin_ssid, element + 13, named);
+				out->owe_twin_ssid_length = named;
+				out->owe_twin = 1;
+			}
 		}
 		at += size + 2u;
 	}

@@ -28,6 +28,12 @@ typedef struct {
 	uint8_t  security[257];       /* its RSN element whole, id and length included */
 	size_t   security_length;     /* 0 where it has none */
 	int      h2e;                 /* its RSNXE says SAE hash to element (bit 5) */
+	/* WFA's OWE Transition Mode element (OWE spec 2.2): this open network's encrypted
+	 * twin, by its BSSID and the SSID it hides (project.md 10.1107). */
+	int      owe_twin;
+	uint8_t  owe_twin_bssid[6];
+	uint8_t  owe_twin_ssid[32];
+	size_t   owe_twin_ssid_length;
 } ncfg_station_point_t;
 
 /* One message of a `GET_SCAN` dump (`ncfg_wds_heard_request`). 0 for one that names no

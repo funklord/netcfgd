@@ -88,6 +88,10 @@ typedef struct {
 	uint8_t               own[6];
 	char                 *err;
 	size_t                err_size;
+	/* An OWE twin heard with its name still hidden (10.1107): probed for by name, as the
+	 * kernel will authenticate only to an entry carrying the SSID asked for. */
+	uint8_t               twin_ssid[32];
+	size_t                twin_ssid_length;
 } holding_t;
 
 static long now_ms(void)
@@ -236,12 +240,44 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 	size_t               first = count;
 	int                  found = 0;
 
+	/* OWE's twins (10.1107): an open access point of an OWE network's name pointing at the
+	 * hidden one that encrypts it. */
+	struct {
+		uint8_t bssid[6];
+		uint8_t ssid[32];
+		size_t  ssid_length;
+		size_t  network;
+	} twins[8];
+	size_t twin_count = 0;
+	int    twin_hidden = 0;
+
 	memset(&reply, 0, sizeof(reply));
 	ncfg_buf_init(&message, 0);
 	if (!tell(h, &message, ncfg_wds_heard_request(&message, &h->family, h->index,
 	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), &reply)) {
 		ncfg_netlink_reply_free(&reply);
 		return -2;
+	}
+	for (at = 0; at < reply.count && twin_count < sizeof(twins) / sizeof(twins[0]); at++) {
+		ncfg_station_point_t point;
+		char                 why[256];
+		size_t               one;
+
+		if (!ncfg_station_point_parse(reply.items[at].bytes, reply.items[at].length, &point, why,
+		        sizeof(why)) || !point.owe_twin) {
+			continue;
+		}
+		for (one = 0; one < count; one++) {
+			if (among[one].ways == NCFG_STATION_WAY_OWE && point.ssid_length == among[one].ssid_length &&
+			    memcmp(point.ssid, among[one].ssid, point.ssid_length) == 0) {
+				memcpy(twins[twin_count].bssid, point.owe_twin_bssid, 6u);
+				memcpy(twins[twin_count].ssid, point.owe_twin_ssid, point.owe_twin_ssid_length);
+				twins[twin_count].ssid_length = point.owe_twin_ssid_length;
+				twins[twin_count].network = one;
+				twin_count++;
+				break;
+			}
+		}
 	}
 	for (at = 0; at < reply.count; at++) {
 		ncfg_station_point_t point;
@@ -253,10 +289,45 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 		        sizeof(why))) {
 			continue;
 		}
+		if (twin_count) {
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: heard %02x:%02x:%02x:%02x:%02x:%02x, its name %zu "
+			    "bytes, %s", h->station->interface, point.bssid[0], point.bssid[1], point.bssid[2],
+			    point.bssid[3], point.bssid[4], point.bssid[5], point.ssid_length,
+			    point.owe_twin ? "naming a twin" : "naming none");
+		}
 		for (one = 0; one < count; one++) {
 			if (point.ssid_length == among[one].ssid_length &&
 			    memcmp(point.ssid, among[one].ssid, point.ssid_length) == 0) {
 				break;
+			}
+		}
+		if (one == count) {
+			size_t twin;
+
+			/* The hidden twin an open access point named: joined by the SSID it was named by. */
+			for (twin = 0; twin < twin_count; twin++) {
+				if (memcmp(point.bssid, twins[twin].bssid, 6u) == 0) {
+					size_t shown = 0;
+
+					/* Still hidden in what the kernel holds: asked for by name first. */
+					while (shown < point.ssid_length && point.ssid[shown] == 0u) {
+						shown++;
+					}
+					if (point.ssid_length == 0u || shown == point.ssid_length) {
+						memcpy(h->twin_ssid, twins[twin].ssid, twins[twin].ssid_length);
+						h->twin_ssid_length = twins[twin].ssid_length;
+						twin_hidden = 1;
+						break;
+					}
+					memcpy(point.ssid, twins[twin].ssid, twins[twin].ssid_length);
+					point.ssid_length = twins[twin].ssid_length;
+					one = twins[twin].network;
+					ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: %02x:%02x:%02x:%02x:%02x:%02x is "
+					    "the OWE twin of an open access point of the network", h->station->interface,
+					    point.bssid[0], point.bssid[1], point.bssid[2], point.bssid[3], point.bssid[4],
+					    point.bssid[5]);
+					break;
+				}
 			}
 		}
 		if (one == count || one > first) {
@@ -278,6 +349,19 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 	ncfg_netlink_reply_free(&reply);
 	if (which) {
 		*which = first;
+	}
+	/* A twin named and not heard at all is asked for by name too: its beacon, nameless, may
+	 * not have been heard yet, and a probe answer is what gives the kernel its name. */
+	if (found != 1 && !twin_hidden && twin_count) {
+		memcpy(h->twin_ssid, twins[0].ssid, twins[0].ssid_length);
+		h->twin_ssid_length = twins[0].ssid_length;
+		twin_hidden = 1;
+	}
+	/* A twin not yet asked for by name is not "none fit": `look` asks, and chooses again. */
+	if (found != 1 && twin_hidden) {
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: an OWE twin is heard with its name hidden; "
+		    "it is asked for by name", h->station->interface);
+		return 0;
 	}
 	return found;
 }
@@ -373,17 +457,35 @@ static int stopped(int stop, int wait_ms)
 /* `choose`, after a look where nothing was heard; -3 where it was stopped. */
 static int look(holding_t *h, int stop, ncfg_station_point_t *best)
 {
-	const long until = now_ms() + LOOK_MS;
-	int        found = choose(h, best);
+	long until = now_ms() + LOOK_MS;
+	int  found = choose(h, best);
+	int  longer = 0;
 
 	while (found == 0 && now_ms() < until) {
+		/* A twin to ask for by name waits for the radio: a look already under way refuses
+		 * ours (EBUSY) until it ends, which on a loaded machine is most of LOOK_MS. */
+		if (h->twin_ssid_length && !longer) {
+			until += 2 * LOOK_MS;
+			longer = 1;
+		}
 		ncfg_buf_t message;
 
 		/* Busy with one under way is as good; the next turn reads it. */
 		ncfg_buf_init(&message, 0);
-		(void)tell(h, &message, ncfg_station_look_request(&message, &h->family, h->index,
-		    h->station->ssid, h->station->ssid_length, ncfg_netlink_take_seq(&h->ask), h->err,
-		    h->err_size), NULL);
+		if (h->twin_ssid_length) {
+			const uint8_t *ssids[2] = { h->station->ssid, h->twin_ssid };
+			const size_t   lengths[2] = { h->station->ssid_length, h->twin_ssid_length };
+
+			const int asked = tell(h, &message, ncfg_station_look_for_request(&message, &h->family,
+			    h->index, ssids, lengths, 2u, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL);
+
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: asked for the network and its OWE twin by name%s%s",
+			    h->station->interface, asked ? "" : ", refused: ", asked ? "" : h->err);
+		} else {
+			(void)tell(h, &message, ncfg_station_look_request(&message, &h->family, h->index,
+			    h->station->ssid, h->station->ssid_length, ncfg_netlink_take_seq(&h->ask), h->err,
+			    h->err_size), NULL);
+		}
 		if (stopped(stop, 1000)) {
 			return -3;
 		}

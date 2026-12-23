@@ -75,6 +75,12 @@ join() {
 	n=0
 	until grep -q . "$work/said" || [ "$n" -ge 200 ]; do sleep 0.1; n=$((n + 1)); done
 }
+join3() {
+	NCFG_LOG=debug "$try" wlan1 ours "$1" "$2" "$3" > "$work/said" 2> "$work/station.log" &
+	joined=$!
+	n=0
+	until grep -q . "$work/said" || [ "$n" -ge 200 ]; do sleep 0.1; n=$((n + 1)); done
+}
 crosses() { timeout 8 python3 /payload/echo.py ask 10.50.0.1 2>> "$work/setup.log"; }
 # Each case's own words kept in the verdict, and the scan cache emptied between
 # them: hwsim's access point keeps its address across configurations, so an
@@ -98,9 +104,48 @@ finish() {
 	fi
 	exit 0
 }
+# OWE's transition mode (10.1107): the open "ours" names its hidden twin "ours-owe" on
+# wlan0_1, which names it back; the station, told "ours" is OWE's, joins the twin encrypted.
+owe_transition() {
+	flush
+	serve owe-transition wpa=0 owe_transition_ifname=wlan0_1 bss=wlan0_1 ctrl_interface="$work/ctrl" ssid=ours-owe \
+		ignore_broadcast_ssid=1 wpa=2 wpa_key_mgmt=OWE rsn_pairwise=CCMP ieee80211w=2 owe_groups=19 \
+		owe_transition_ifname=wlan0
+	join3 "-" 30 owe
+	grep -q '^up ' "$work/said"; ok "OWE transition: an open network's hidden twin is joined, encrypted" $?
+	inap hostapd_cli -p "$work/ctrl" -i wlan0_1 all_sta > "$work/sta" 2>&1
+	grep -q 'AKMSuiteSelector=00-0f-ac-18' "$work/sta"
+	ok "  hostapd has it on the twin, by AKM 18" $?
+	grep -q 'OWE twin' "$work/station.log"; ok "  and the station says it took the twin" $?
+	if ! grep -q '^up ' "$work/said"; then
+		say "--- hostapd on the twin"; grep -i 'wlan0_1\|bss\|owe' "$work/hostapd.log" | tail -n 15 >> "$out"
+		say "--- heard"; iw dev wlan1 scan dump 2>&1 | grep -E '^BSS|SSID|Vendor|RSN|50:6f:9a' | head -n 20 >> "$out"
+	fi
+	leave
+	if [ "$(cat /verdict/only 2>/dev/null)" = owe-transition ]; then
+		# Run alone, a control: wpa_supplicant, which does transition mode itself, on the same.
+		serve owe-transition wpa=0 owe_transition_ifname=wlan0_1 bss=wlan0_1 ctrl_interface="$work/ctrl" ssid=ours-owe \
+			ignore_broadcast_ssid=1 wpa=2 wpa_key_mgmt=OWE rsn_pairwise=CCMP ieee80211w=2 owe_groups=19 \
+			owe_transition_ifname=wlan0
+		printf 'ctrl_interface=%s/wpas\nnetwork={\n\tssid="ours"\n\tkey_mgmt=OWE\n\tieee80211w=2\n}\n' \
+			"$work" > "$work/wpas.conf"
+		wpa_supplicant -i wlan1 -D nl80211 -c "$work/wpas.conf" > "$work/wpas.log" 2>&1 &
+		wpas=$!
+		n=0
+		until grep -q CTRL-EVENT-CONNECTED "$work/wpas.log" || [ "$n" -ge 300 ]; do sleep 0.1; n=$((n + 1)); done
+		grep -q CTRL-EVENT-CONNECTED "$work/wpas.log"; ok "  the control: wpa_supplicant joins it" $?
+		grep -E 'CONNECTED|Trying to associate|OWE' "$work/wpas.log" | head -n 6 >> "$out"
+		kill "$wpas" 2>/dev/null; wait "$wpas" 2>/dev/null
+		silence; flush
+	fi
+}
 # `make hull-station STATION_ONLY=eap` runs the 802.1X cases alone (10.1105).
 if [ "$(cat /verdict/only 2>/dev/null)" = eap ]; then
 	. /payload/enterprise.sh
+	finish
+fi
+if [ "$(cat /verdict/only 2>/dev/null)" = owe-transition ]; then
+	owe_transition
 	finish
 fi
 
@@ -181,12 +226,6 @@ silence
 
 # ---- WPA3-Personal (10.1099): SAE by hash to element, the station its own SME,
 # protected management frames required. $1 a passphrase, $2 seconds, $3 wpa3 or both.
-join3() {
-	NCFG_LOG=debug "$try" wlan1 ours "$1" "$2" "$3" > "$work/said" 2> "$work/station.log" &
-	joined=$!
-	n=0
-	until grep -q . "$work/said" || [ "$n" -ge 200 ]; do sleep 0.1; n=$((n + 1)); done
-}
 flush
 serve sae wpa_key_mgmt=SAE ieee80211w=2 sae_pwe=1 wpa_group_rekey=5
 join3 "correct horse" 40 wpa3
@@ -255,6 +294,7 @@ wait "$joined"
 grep -q '^end unfit' "$work/said" && grep -q 'no OWE' "$work/said"
 ok "  a network of OWE's is not taken for a WPA2 one" $?
 leave
+owe_transition
 
 # ---- 802.1X (10.1105): WPA2-Enterprise, against hostapd's own EAP server
 . /payload/enterprise.sh

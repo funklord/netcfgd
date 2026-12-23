@@ -7073,6 +7073,35 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1107 OWE's transition mode: the open network's hidden twin {#station-owe-transition}
+
+Status:  settled 2026-12-24
+Decides: station-owe-transition
+
+10.1102 left it: a hotspot serving phones that know OWE and phones that do not runs an open
+access point and a hidden OWE one, each naming the other in WFA's OWE Transition Mode element
+(vendor 50-6F-9A, type 28: the twin's BSSID and SSID). The station, told the open name is OWE's,
+heard only the open one -- the twin hides its name, and networks are matched by name.
+
+- The scan's point reads the element (`station_wire.c`), bounded: a twin whose SSID runs past its
+  element is no twin. `choose_among` gathers the twins open access points of an OWE network name,
+  and takes an access point at a named BSSID as that network's, under the SSID it was named by,
+  which the association sends.
+- **The twin is asked for by name before it is joined.** The kernel authenticates only to a
+  scanned entry carrying the SSID asked for, and a hidden one carries none, so authenticating
+  failed with ENOENT. A twin heard nameless, or named and not heard at all, makes `look` probe for
+  it by name; the probe's answer gives the entry its name. **And the look waits for the radio**:
+  on hull under load every probe was refused EBUSY by a scan already under way for the whole of
+  LOOK_MS, while `iw`, asking once the radio was free, got its answer -- so a look with a twin to
+  ask for runs three LOOK_MS.
+- **Only for a network the document says is OWE's.** An open network whose access point offers a
+  twin is still joined open, as wpa_supplicant does. Upgrading it unasked would be safe -- OWE is
+  never weaker than open -- but it changes what a person configured, which is the holder's.
+- Tests: station_wire_test (the element, and one too short); `make hull-station`'s transition case
+  against hostapd's two BSSes (`owe_transition_ifname` both ways, the twin hidden, each BSS its own
+  `ctrl_interface`, which hostapd does not inherit), with `STATION_ONLY=owe-transition` running it
+  alone and wpa_supplicant joining the same as the control.
+
 ## 10.1109 A tab switch asks less, and the node's cursor is read off the window's thread {#gui-tab-switch}
 
 Status:  settled 2026-12-23

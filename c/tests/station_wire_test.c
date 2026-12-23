@@ -198,6 +198,26 @@ static void replies(void)
 	check(!ncfg_station_point_parse(payload.data, payload.length, &point, err, sizeof(err)),
 	    "and so is one that does not say who it is");
 	ncfg_buf_free(&payload);
+	{
+		/* An open "Cafe" naming its OWE twin, 02:00:00:00:00:09 "Cafe-owe" (10.1107). */
+		static const uint8_t transition[] = { 0, 4, 'C', 'a', 'f', 'e', 221, 19, 0x50, 0x6f, 0x9a, 0x1c,
+			2, 0, 0, 0, 0, 9, 8, 'C', 'a', 'f', 'e', '-', 'o', 'w', 'e' };
+		/* The same, its SSID said to be longer than the element holds. */
+		static const uint8_t short_one[] = { 0, 4, 'C', 'a', 'f', 'e', 221, 19, 0x50, 0x6f, 0x9a, 0x1c,
+			2, 0, 0, 0, 0, 9, 9, 'C', 'a', 'f', 'e', '-', 'o', 'w', 'e' };
+
+		heard(&payload, 1, transition, sizeof(transition));
+		check(ncfg_station_point_parse(payload.data, payload.length, &point, err, sizeof(err)) &&
+		        point.owe_twin && point.owe_twin_bssid[5] == 9u && point.owe_twin_ssid_length == 8u &&
+		        memcmp(point.owe_twin_ssid, "Cafe-owe", 8) == 0,
+		    "an open access point names its OWE twin, by BSSID and hidden SSID");
+		ncfg_buf_free(&payload);
+		heard(&payload, 1, short_one, sizeof(short_one));
+		check(ncfg_station_point_parse(payload.data, payload.length, &point, err, sizeof(err)) &&
+		        !point.owe_twin,
+		    "  and a twin whose SSID runs past its element is no twin");
+		ncfg_buf_free(&payload);
+	}
 }
 
 /* News CMD about interface INDEX, with STATUS or REASON where not -1. */
