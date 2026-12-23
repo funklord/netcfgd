@@ -24,8 +24,10 @@ if ! modprobe binfmt_misc 2>/dev/null; then
 fi
 mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>> "$out"
 # Debian's own line for this machine: big-endian ELF32, machine 8. F, so qemu is
-# opened now and works from any root.
-printf '%s' ':qemu-mips:M::\x7fELF\x01\x02\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x08:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff:/usr/bin/qemu-mips-static:F' \
+# opened now and works from any root; P, so a program keeps the argv[0] it was
+# started with: without it qemu passed the file's path, and netcfgd started
+# as `netcfgd-station` ran as the daemon -- station_process's 7 failures.
+printf '%s' ':qemu-mips:M::\x7fELF\x01\x02\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x08:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff:/usr/bin/qemu-mips-static:FP' \
 	> /proc/sys/fs/binfmt_misc/register 2>> "$out"
 export QEMU_LD_PREFIX=/usr/mips-linux-gnu
 
