@@ -1,7 +1,8 @@
 /*
  * sae_test.c -- SAE's arithmetic on group 19 (project.md 10.1099): IEEE 802.11-2020
- * Annex J.10's known answers, the two sides of an exchange agreeing, and a peer's
- * commit that is not one refused. What an access point makes of it is hull's.
+ * Annex J.10's known answers, the two sides of an exchange agreeing, a peer's commit
+ * that is not one refused; and the station's exchange (`sae.c`) against an access
+ * point the test plays, with what ends one. What an access point makes of it is hull's.
  */
 #include "ncfg/sae.h"
 
@@ -169,11 +170,197 @@ static void a_commit_that_is_none_is_refused(void)
 	    "a peer element off the curve is refused (the invalid-curve attack)");
 }
 
+/* An access point, played by the test from the arithmetic itself: its element,
+ * its commit, and the confirm it would send. */
+typedef struct {
+	uint8_t pwe[64], rand[32], scalar[32], element[64], kck[32], pmk[32], pmkid[16];
+} ap_t;
+
+static const uint8_t sta_mac[6] = { 0x02, 0, 0, 0, 0, 0x01 };
+static const uint8_t ap_mac[6] = { 0x02, 0, 0, 0, 0, 0x02 };
+
+static size_t ap_commit(const ap_t *ap, uint8_t body[98])
+{
+	body[0] = 19;
+	body[1] = 0;
+	memcpy(body + 2, ap->scalar, 32);
+	memcpy(body + 34, ap->element, 64);
+	return 98u;
+}
+
+static int ap_begin(ap_t *ap, int h2e, const char *pw)
+{
+	uint8_t pt[64];
+
+	if (h2e) {
+		return ncfg_sae_pt((const uint8_t *)"house", 5, pw, strlen(pw), pt) &&
+		       ncfg_sae_pwe_from_pt(pt, ap_mac, sta_mac, ap->pwe) &&
+		       ncfg_sae_commit(ap->pwe, ap->rand, ap->scalar, ap->element);
+	}
+	return ncfg_sae_pwe_hunt(pw, strlen(pw), ap_mac, sta_mac, ap->pwe) &&
+	       ncfg_sae_commit(ap->pwe, ap->rand, ap->scalar, ap->element);
+}
+
+static int sta_begin(ncfg_sae_t *sae, int h2e, ncfg_sae_outcome_t *out)
+{
+	uint8_t pt[64];
+
+	if (h2e && !ncfg_sae_pt((const uint8_t *)"house", 5, "correct horse", 13, pt)) {
+		return 0;
+	}
+	return ncfg_sae_begin(sae, ncfg_sae_crypto(), "correct horse", 13, h2e ? pt : NULL, sta_mac, ap_mac,
+	    h2e, out);
+}
+
+/* The whole exchange, the station's commit to the access point's confirm. */
+static void the_exchange_runs_whole(int h2e)
+{
+	ncfg_sae_t         sae;
+	ncfg_sae_outcome_t out;
+	ap_t               ap;
+	uint8_t            body[98];
+	uint8_t            confirm[34];
+	uint8_t            check_sta[32];
+	const uint16_t     status = h2e ? 126u : 0u;
+	char               what[96];
+
+	(void)snprintf(what, sizeof(what), "%s: the station commits, status %u",
+	    h2e ? "hash to element" : "hunting and pecking", (unsigned)status);
+	if (!check(sta_begin(&sae, h2e, &out) && ap_begin(&ap, h2e, "correct horse") &&
+	            out.verdict == NCFG_SAE_SEND && out.seq == 1u && out.status == status &&
+	            out.reply_length == 98u && out.reply[0] == 19 && out.reply[1] == 0,
+	        what)) {
+		return;
+	}
+	check(ncfg_sae_keys(ap.pwe, ap.rand, ap.scalar, out.reply + 2, out.reply + 34, ap.kck, ap.pmk,
+	          ap.pmkid),
+	    "  and the access point takes it");
+	ncfg_sae_receive(&sae, 1, status, body, ap_commit(&ap, body), &out);
+	check(out.verdict == NCFG_SAE_SEND && out.seq == 2u && out.reply_length == 34u &&
+	        out.reply[0] == 1 && out.reply[1] == 0,
+	    "  its commit answered with confirm 1");
+	check(ncfg_sae_confirm(ap.kck, 1, sae.scalar, sae.element, ap.scalar, ap.element, check_sta) &&
+	        memcmp(check_sta, out.reply + 2, 32) == 0,
+	    "  which the access point's own arithmetic checks");
+	confirm[0] = 1;
+	confirm[1] = 0;
+	(void)ncfg_sae_confirm(ap.kck, 1, ap.scalar, ap.element, sae.scalar, sae.element, confirm + 2);
+	ncfg_sae_receive(&sae, 2, 0, confirm, sizeof(confirm), &out);
+	check(out.verdict == NCFG_SAE_DONE && sae.state == NCFG_SAE_ACCEPTED &&
+	        memcmp(sae.pmk, ap.pmk, 32) == 0 && memcmp(sae.pmkid, ap.pmkid, 16) == 0,
+	    "  and its confirm ends it with one PMK and PMKID");
+	ncfg_sae_clear(&sae);
+}
+
+static void what_ends_an_exchange(void)
+{
+	ncfg_sae_t         sae;
+	ncfg_sae_outcome_t out;
+	ncfg_sae_outcome_t first;
+	ap_t               ap;
+	uint8_t            body[98];
+	uint8_t            token[2 + 3 + 32];
+	uint8_t            confirm[34];
+	unsigned           times;
+
+	/* Offered H2E and answered without it: refused, not followed. */
+	(void)sta_begin(&sae, 1, &out);
+	(void)ap_begin(&ap, 1, "correct horse");
+	ncfg_sae_receive(&sae, 1, 0, body, ap_commit(&ap, body), &out);
+	check(out.verdict == NCFG_SAE_FAIL && strstr(out.why, "refused rather than followed") != NULL,
+	    "a commit made by hash to element answered with status 0 is refused (a downgrade)");
+
+	/* Our own commit sent back. */
+	(void)sta_begin(&sae, 0, &first);
+	ncfg_sae_receive(&sae, 1, 0, first.reply, first.reply_length, &out);
+	check(out.verdict == NCFG_SAE_FAIL && strstr(out.why, "reflection") != NULL,
+	    "the station's own commit sent back is refused (reflection)");
+
+	/* Another group, and the group refused. */
+	(void)sta_begin(&sae, 0, &out);
+	(void)ap_begin(&ap, 0, "correct horse");
+	(void)ap_commit(&ap, body);
+	body[0] = 20;
+	ncfg_sae_receive(&sae, 1, 0, body, sizeof(body), &out);
+	check(out.verdict == NCFG_SAE_FAIL && strstr(out.why, "group 20") != NULL,
+	    "a commit in group 20 is refused");
+	(void)sta_begin(&sae, 0, &out);
+	ncfg_sae_receive(&sae, 1, 77, (const uint8_t *)"\x13\x00", 2, &out);
+	check(out.verdict == NCFG_SAE_FAIL, "  and an access point taking no group 19 ends it");
+
+	/* A commit short of its element. */
+	(void)sta_begin(&sae, 0, &out);
+	ncfg_sae_receive(&sae, 1, 0, body, 97, &out);
+	check(out.verdict == NCFG_SAE_FAIL && strstr(out.why, "too short") != NULL,
+	    "a commit a byte short is refused before it is read");
+
+	/* A token: sent back between the group and the scalar, and under H2E in its
+	 * container; asked for more than five times, the end. */
+	(void)sta_begin(&sae, 0, &out);
+	token[0] = 19;
+	token[1] = 0;
+	memset(token + 2, 0x5a, 32);
+	ncfg_sae_receive(&sae, 1, 76, token, 34, &out);
+	check(out.verdict == NCFG_SAE_SEND && out.seq == 1u && out.reply_length == 130u &&
+	        memcmp(out.reply + 2, token + 2, 32) == 0,
+	    "a token asked for is sent back between the group and the scalar");
+	for (times = 0; times < 5u && out.verdict == NCFG_SAE_SEND; times++) {
+		ncfg_sae_receive(&sae, 1, 76, token, 34, &out);
+	}
+	check(out.verdict == NCFG_SAE_FAIL, "  and asked for again and again, the exchange ends");
+	(void)sta_begin(&sae, 1, &out);
+	token[2] = 255;
+	token[3] = 33;
+	token[4] = 93;
+	memset(token + 5, 0x5a, 32);
+	ncfg_sae_receive(&sae, 1, 76, token, sizeof(token), &out);
+	check(out.verdict == NCFG_SAE_SEND && out.reply_length == 98u + 35u && out.reply[98] == 255 &&
+	        out.reply[100] == 93 && memcmp(out.reply + 101, token + 5, 32) == 0,
+	    "  under hash to element, in its container after the element");
+
+	/* A confirm that does not check, and a commit of ours not heard. */
+	(void)sta_begin(&sae, 0, &out);
+	(void)ap_begin(&ap, 0, "correct horse");
+	ncfg_sae_receive(&sae, 1, 0, body, ap_commit(&ap, body), &out);
+	ncfg_sae_receive(&sae, 1, 0, body, ap_commit(&ap, body), &out);
+	check(out.verdict == NCFG_SAE_SEND && out.seq == 2u && out.reply[0] == 2,
+	    "the access point's commit again is answered with confirm 2");
+	memset(confirm, 0, sizeof(confirm));
+	confirm[0] = 1;
+	ncfg_sae_receive(&sae, 2, 0, confirm, sizeof(confirm), &out);
+	check(out.verdict == NCFG_SAE_FAIL && sae.state == NCFG_SAE_FAILED,
+	    "a confirm that does not check ends it");
+	{
+		size_t at;
+		int    clear = 1;
+
+		for (at = 0; at < sizeof(sae.pmk); at++) {
+			clear &= sae.pmk[at] == 0;
+		}
+		check(clear, "  with no PMK left standing");
+	}
+
+	/* The wrong password, met at the confirm. */
+	(void)sta_begin(&sae, 0, &out);
+	(void)ap_begin(&ap, 0, "correct horsf");
+	(void)ncfg_sae_keys(ap.pwe, ap.rand, ap.scalar, out.reply + 2, out.reply + 34, ap.kck, ap.pmk, ap.pmkid);
+	ncfg_sae_receive(&sae, 1, 0, body, ap_commit(&ap, body), &out);
+	confirm[0] = 1;
+	confirm[1] = 0;
+	(void)ncfg_sae_confirm(ap.kck, 1, ap.scalar, ap.element, sae.scalar, sae.element, confirm + 2);
+	ncfg_sae_receive(&sae, 2, 0, confirm, sizeof(confirm), &out);
+	check(out.verdict == NCFG_SAE_FAIL && strstr(out.why, "password") != NULL,
+	    "another password is met at the confirm, and said");
+}
+
 int main(void)
 {
 	the_standards_answers();
 	two_sides_agree_only_on_one_password();
 	a_commit_that_is_none_is_refused();
+	the_exchange_runs_whole(0);
+	the_exchange_runs_whole(1);
+	what_ends_an_exchange();
 	if (failures) {
 		printf("sae_test: %d check(s) FAILED\n", failures);
 		return 1;

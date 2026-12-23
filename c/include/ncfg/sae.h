@@ -84,4 +84,107 @@ int ncfg_sae_confirm(const uint8_t kck[NCFG_SAE_KCK_LEN], uint16_t send_confirm,
     const uint8_t scalar2[NCFG_SAE_SCALAR_LEN], const uint8_t element2[NCFG_SAE_ELEMENT_LEN],
     uint8_t out[NCFG_SAE_CONFIRM_LEN]);
 
+/* ------------------------------------------------------------------------ *
+ * The exchange, as a station sees it (`sae.c`): frames and the state they move
+ * ------------------------------------------------------------------------ */
+
+/* The arithmetic above as the exchange takes it, so a fuzz target can stand in
+ * for it as `ncfg_wpa_crypto_t` is stood in for. Each answers 1, or 0. */
+typedef struct {
+	int (*pwe_from_pt)(const uint8_t pt[NCFG_SAE_ELEMENT_LEN], const uint8_t a[6], const uint8_t b[6],
+	    uint8_t pwe[NCFG_SAE_ELEMENT_LEN]);
+	int (*pwe_hunt)(const char *password, size_t password_length, const uint8_t a[6],
+	    const uint8_t b[6], uint8_t pwe[NCFG_SAE_ELEMENT_LEN]);
+	int (*commit)(const uint8_t pwe[NCFG_SAE_ELEMENT_LEN], uint8_t rand[NCFG_SAE_SCALAR_LEN],
+	    uint8_t scalar[NCFG_SAE_SCALAR_LEN], uint8_t element[NCFG_SAE_ELEMENT_LEN]);
+	int (*keys)(const uint8_t pwe[NCFG_SAE_ELEMENT_LEN], const uint8_t rand[NCFG_SAE_SCALAR_LEN],
+	    const uint8_t own_scalar[NCFG_SAE_SCALAR_LEN], const uint8_t peer_scalar[NCFG_SAE_SCALAR_LEN],
+	    const uint8_t peer_element[NCFG_SAE_ELEMENT_LEN], uint8_t kck[NCFG_SAE_KCK_LEN],
+	    uint8_t pmk[NCFG_SAE_PMK_LEN], uint8_t pmkid[NCFG_SAE_PMKID_LEN]);
+	int (*confirm)(const uint8_t kck[NCFG_SAE_KCK_LEN], uint16_t send_confirm,
+	    const uint8_t scalar1[NCFG_SAE_SCALAR_LEN], const uint8_t element1[NCFG_SAE_ELEMENT_LEN],
+	    const uint8_t scalar2[NCFG_SAE_SCALAR_LEN], const uint8_t element2[NCFG_SAE_ELEMENT_LEN],
+	    uint8_t out[NCFG_SAE_CONFIRM_LEN]);
+} ncfg_sae_crypto_t;
+
+/* Mbed TLS's, the functions above. */
+const ncfg_sae_crypto_t *ncfg_sae_crypto(void);
+
+/* Authentication frames' status codes the exchange reads or sends (9.4.1.9). */
+#define NCFG_SAE_STATUS_SUCCESS          0u
+#define NCFG_SAE_STATUS_TOKEN_REQUIRED   76u
+#define NCFG_SAE_STATUS_GROUP_UNSUPPORTED 77u
+#define NCFG_SAE_STATUS_HASH_TO_ELEMENT  126u
+
+/* An anti-clogging token as long as an access point may make one. */
+#define NCFG_SAE_TOKEN_MAX 64u
+/* The largest body this side sends: a commit with a token in its container. */
+#define NCFG_SAE_BODY_MAX (2u + NCFG_SAE_SCALAR_LEN + NCFG_SAE_ELEMENT_LEN + 3u + NCFG_SAE_TOKEN_MAX)
+/* Tokens taken, and commits answered again, before the exchange is given up:
+ * dot11RSNASAESync's default. */
+#define NCFG_SAE_SYNC_MAX 5u
+
+typedef enum {
+	NCFG_SAE_NOTHING = 0,
+	NCFG_SAE_COMMITTED,  /* our commit sent */
+	NCFG_SAE_CONFIRMED,  /* theirs taken, our confirm sent */
+	NCFG_SAE_ACCEPTED,   /* theirs checked: PMK and PMKID stand */
+	NCFG_SAE_FAILED
+} ncfg_sae_state_t;
+
+typedef struct {
+	const ncfg_sae_crypto_t *crypto;
+	ncfg_sae_state_t         state;
+	int                      h2e;
+	uint8_t                  own[6];
+	uint8_t                  peer[6];
+	uint8_t                  pwe[NCFG_SAE_ELEMENT_LEN];
+	uint8_t                  rand[NCFG_SAE_SCALAR_LEN];
+	uint8_t                  scalar[NCFG_SAE_SCALAR_LEN];
+	uint8_t                  element[NCFG_SAE_ELEMENT_LEN];
+	uint8_t                  peer_scalar[NCFG_SAE_SCALAR_LEN];
+	uint8_t                  peer_element[NCFG_SAE_ELEMENT_LEN];
+	uint8_t                  kck[NCFG_SAE_KCK_LEN];
+	uint8_t                  pmk[NCFG_SAE_PMK_LEN];
+	uint8_t                  pmkid[NCFG_SAE_PMKID_LEN];
+	uint8_t                  token[NCFG_SAE_TOKEN_MAX];
+	size_t                   token_length;
+	uint16_t                 send_confirm;
+	unsigned                 sync;
+} ncfg_sae_t;
+
+typedef enum {
+	NCFG_SAE_IGNORE = 0, /* nothing to send; the frame was not this exchange's */
+	NCFG_SAE_SEND,       /* REPLY goes to the access point */
+	NCFG_SAE_DONE,       /* accepted: SAE.pmk and SAE.pmkid stand */
+	NCFG_SAE_FAIL        /* the exchange is over, WHY says why */
+} ncfg_sae_verdict_t;
+
+typedef struct {
+	ncfg_sae_verdict_t verdict;
+	uint16_t           seq;     /* of REPLY: 1 a commit, 2 a confirm */
+	uint16_t           status;  /* of REPLY */
+	uint8_t            reply[NCFG_SAE_BODY_MAX];
+	size_t             reply_length;
+	char               why[200];
+} ncfg_sae_outcome_t;
+
+/*
+ * The exchange begun with the access point PEER: the password element from PT
+ * where H2E (status 126), else by hunting and pecking from the password, and our
+ * first commit in OUT. PT is NULL without H2E. SAE is zeroed first and holds no
+ * pointer into the arguments.
+ */
+int ncfg_sae_begin(ncfg_sae_t *sae, const ncfg_sae_crypto_t *crypto, const char *password,
+    size_t password_length, const uint8_t *pt, const uint8_t own[6], const uint8_t peer[6], int h2e,
+    ncfg_sae_outcome_t *out);
+
+/* An authentication frame of the access point's, its SEQ, STATUS and the BODY
+ * after them, taken. */
+void ncfg_sae_receive(ncfg_sae_t *sae, uint16_t seq, uint16_t status, const uint8_t *body,
+    size_t length, ncfg_sae_outcome_t *out);
+
+/* Every secret SAE holds, zeroed. */
+void ncfg_sae_clear(ncfg_sae_t *sae);
+
 #endif

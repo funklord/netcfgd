@@ -740,3 +740,11 @@ int ncfg_sae_confirm(const uint8_t kck[NCFG_SAE_KCK_LEN], uint16_t send_confirm,
 	sizes[4] = NCFG_SAE_ELEMENT_LEN;
 	return hmac_pieces(kck, NCFG_SAE_KCK_LEN, piece, sizes, 5u, out);
 }
+
+static const ncfg_sae_crypto_t mbedtls_sae = { ncfg_sae_pwe_from_pt, ncfg_sae_pwe_hunt, ncfg_sae_commit,
+	ncfg_sae_keys, ncfg_sae_confirm };
+
+const ncfg_sae_crypto_t *ncfg_sae_crypto(void)
+{
+	return &mbedtls_sae;
+}

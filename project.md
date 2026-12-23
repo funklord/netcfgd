@@ -7092,8 +7092,20 @@ The steps, each committed apart (dirigent 40-44):
    element for H2E (whose vector carries a password identifier, passed as the password's tail,
    which is what HKDF-Extract makes of it) -- and refuses a peer scalar of 0, 1 and the order and
    an element off the curve.
-2. **Frames and the state machine**: commit and confirm bodies (status 126 for H2E's), anti-clogging
-   tokens, the rejected-groups element, a reflected commit refused; every parser fuzzed (0348).
+2. **Frames and the state machine** (`c/src/backend/station/sae.c`, through `ncfg_sae_crypto_t` so a
+   fuzz target can stand in for the arithmetic, as for WPA2): the commit (group, a token between
+   the group and the scalar, or under H2E in its container after the element) and the confirm;
+   status 76 answered with the token, 77 the end, a commit of ours heard again answered with the
+   next confirm. Refused: an answer by the other way of finding the element (126 asked, 0 given, or
+   the reverse -- a downgrade to hunting and pecking), a commit of ours sent back, another group, a
+   commit naming rejected groups or a password identifier (neither of which a one-group station
+   without identifiers can answer), and a confirm that does not check, which leaves no PMK
+   standing; tokens and repeats counted to dot11RSNASAESync's five. Done: `sae_test.c` runs it
+   against an access point the test plays from the arithmetic, both ways of finding the element;
+   `c/fuzz/sae_frame.c` with six seeds, 6.47 million inputs in three minutes, no crash.
+   **And `make fuzz` builds again**: it had failed on `crypto.c` for every target since Mbed TLS
+   came (10.1090), the fuzz build given neither its headers nor its archive, while the replays,
+   linking the plain build, went on passing.
 3. **The SME over nl80211**: SAE is not `CONNECT`'s -- `AUTHENTICATE` with `NL80211_AUTHTYPE_SAE`
    and the commit and confirm as SAE data, then `ASSOCIATE` with AKM 00-0F-AC:8 and protected
    management frames required.
