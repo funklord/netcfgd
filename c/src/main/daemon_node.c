@@ -694,7 +694,11 @@ static size_t hostup_answer(const ncfg_main_policy_t *policy, const ncfg_peer_t 
 	}
 	/* Whose hold it is, by name, so a list says who wants the machine: the
 	 * tag is `WHO_WHY`, and `WHO` the user's name in the tag's alphabet --
-	 * lower case, anything else a `-`. */
+	 * lower case, anything else a `-` -- **and the uid after it**, as
+	 * diskcfgd writes it. The name alone made `a.b` and `a_b`, `Root` and
+	 * `root`, one owner, so either could let another's hold go and the
+	 * machine switch off under their work: diskcfgd's independent review
+	 * found it on 2026-12-14, and this copy kept it (10.1097). */
 	if (getpwuid_r(local->uid, &entry, buffer, sizeof(buffer), &found) == 0 && found &&
 	    found->pw_name && found->pw_name[0]) {
 		size_t at;
@@ -705,9 +709,9 @@ static size_t hostup_answer(const ncfg_main_policy_t *policy, const ncfg_peer_t 
 			who[at] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a')
 			        : ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) ? c : '-';
 		}
-		who[at] = '\0';
+		(void)snprintf(who + at, sizeof(who) - at, "-%lu", (unsigned long)local->uid);
 	} else {
-		(void)snprintf(who, sizeof(who), "uid%lu", (unsigned long)local->uid);
+		(void)snprintf(who, sizeof(who), "uid-%lu", (unsigned long)local->uid);
 	}
 	if (switched) {
 		/* fuzznet's switch (its sec 1827): on wakes TARGET once and keeps it on,

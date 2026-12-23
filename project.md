@@ -7073,6 +7073,44 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1097 hostup belongs to fuzznet; netcfgd's copy retires when fuzznet's lands {#hostup-to-fuzznet}
+
+Status:  settled 2026-12-23
+Decides: hostup-to-fuzznet
+
+The holder, 2026-12-23: "fuzznet should own the hostup feature, so we don't get code duplication.
+Both netcfgd and diskcfgd need this." Each daemon that serves a machine's node carries its own
+`hostup` procedure for the machine's users over fuzznet's raw `add/remove/get/set/list hostup`
+verbs, and the copies had drifted apart -- measured that day, netcfgd against diskcfgd's
+`daemon/node.cpp`:
+
+| | netcfgd (`daemon_node.c`, `hostup_text.c`) | diskcfgd (`call_hostup`) |
+|---|---|---|
+| holder tag | name only, until this change | name and uid (its review, 2026-12-14) |
+| default why | `ncfg` | `diskcfgd` |
+| a machine by name or key start | made whole among the estate's hosts | passed to fuzznet as written |
+| `off` | the `root` tier (the grant's) | uid 0 |
+| `list` | rows named by the estate | as fuzznet gives them |
+| answer's line end | dropped since 80c0a13e | dropped |
+| idle time and switch-off | `global { node }` since b2652586 (10.1096) | `[node] idle_off, switch_off` |
+
+- **Fixed here meanwhile: a hold's owner is its name AND uid** (`name-UID_why`), diskcfgd's
+  form. The name alone made `a.b` and `a_b`, `Root` and `root` one owner, so one could let the
+  other's hold go and the machine switch off under their work. A hold written before keeps its old
+  tag until it ends (at most a week) or its user releases it by the old name.
+- **What fuzznet is asked to own** (its inbox, 2026-12-23): the users' procedure -- parsing, the
+  words, the bounds, the holder tag, names and key starts made whole, `list` named, the answer's
+  form -- with **who may judged by the program serving the node**, through one callback, since
+  the grants are netcfgd's tiers and diskcfgd's gate; the machine's own idle time and switch-off
+  command, from fuzznet's own deployed configuration, so neither program carries them; a setting
+  of the host's own kept "unless another wrote it", for `host/wake`, which netcfgd derives from
+  `ethtool { wol }` and keeps; and the holds' text for a command line.
+- **What retires in netcfgd when it lands**: `ncfg_main_node_hostup` and its word checks,
+  `ncfg_main_hostup_named`, `node_own` and `node_idle_off`, the `--switch-off=` at the node's
+  start, `global { node }` (10.1096, kept until then so dl180g6-03 can be switched off now), and
+  `hostup_text.c` if fuzznet's client says the same. `ncfg hold`, `holds`, `turn-on`, `turn-off`
+  stay as commands, calling fuzznet's. dirigent task: netcfgd onto fuzznet's hostup.
+
 ## 10.1096 The estate switches a machine off: `global { node { idle_off; switch_off } }` {#node-switch-off}
 
 Status:  settled 2026-12-23

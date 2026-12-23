@@ -213,12 +213,25 @@ static void a_hold_is_judged_by_the_users_grant(void)
 	char               reply[512];
 	char               expected[192];
 	char               name[64];
+	char               holder[64];
 
 	if (getuid() == 0 || !me || !me->pw_name) {
 		printf("%-70s skipped (needs an ordinary user)\n", "a hold is judged by the grant");
 		return;
 	}
 	(void)snprintf(name, sizeof(name), "%s", me->pw_name);
+	/* Whose a hold is: the name in the tag's alphabet, then the uid (10.1097). */
+	{
+		size_t at;
+
+		for (at = 0; me->pw_name[at] && at < 32u; at++) {
+			const char c = me->pw_name[at];
+
+			holder[at] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a')
+			           : ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) ? c : '-';
+		}
+		(void)snprintf(holder + at, sizeof(holder) - at, "-%lu", (unsigned long)getuid());
+	}
 	memset(&policy, 0, sizeof(policy));
 	memset(&peer, 0, sizeof(peer));
 	peer.uid = getuid();
@@ -263,8 +276,9 @@ static void a_hold_is_judged_by_the_users_grant(void)
 	    "granted laptop, a user marks one seen");
 	(void)ncfg_main_node_hostup(&policy, &peer, "hold self 60 backup", 19u, reply,
 	    sizeof(reply), hostup_ask);
-	(void)snprintf(expected, sizeof(expected), "add hostup self %s_backup 60", name);
-	check(strcmp(hostup_asked, expected) == 0, "granted laptop, a user holds this machine");
+	(void)snprintf(expected, sizeof(expected), "add hostup self %s_backup 60", holder);
+	check(strcmp(hostup_asked, expected) == 0,
+	    "granted laptop, a user holds this machine, named with their uid so no other name is them");
 	hostup_asked[0] = '\0';
 	(void)ncfg_main_node_hostup(&policy, &peer, "hold nas 60", 11u, reply, sizeof(reply),
 	    hostup_ask);
@@ -278,11 +292,11 @@ static void a_hold_is_judged_by_the_users_grant(void)
 	    "with the estate in the grant, another machine too");
 	(void)ncfg_main_node_hostup(&policy, &peer, "release nas", 11u, reply, sizeof(reply),
 	    hostup_ask);
-	(void)snprintf(expected, sizeof(expected), "remove hostup nas %s_ncfg", name);
+	(void)snprintf(expected, sizeof(expected), "remove hostup nas %s_ncfg", holder);
 	check(strcmp(hostup_asked, expected) == 0, "  and lets its own hold go");
 	(void)ncfg_main_node_hostup(&policy, &peer, "hold 3f73a7 60", 14u, reply, sizeof(reply),
 	    estate_ask);
-	(void)snprintf(expected, sizeof(expected), "add hostup %s %s_ncfg 60", HOST_A, name);
+	(void)snprintf(expected, sizeof(expected), "add hostup %s %s_ncfg 60", HOST_A, holder);
 	check(strcmp(hostup_asked, expected) == 0,
 	    "the start of a key is made whole among the estate's hosts");
 	hostup_asked[0] = '\0';
