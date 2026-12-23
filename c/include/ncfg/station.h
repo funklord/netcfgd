@@ -31,6 +31,8 @@
  * either, SAE first where the access point offers it. 0 is the passphrase's. */
 #define NCFG_STATION_WAY_PSK 1u
 #define NCFG_STATION_WAY_SAE 2u
+/* An open network's, encrypted by OWE (10.1102): no passphrase at all. */
+#define NCFG_STATION_WAY_OWE 4u
 
 typedef struct {
 	const char *interface;

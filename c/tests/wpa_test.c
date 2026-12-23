@@ -143,7 +143,12 @@ static size_t point_frame(point_t *point, const uint8_t *ptk, unsigned info, con
 	out[98] = (uint8_t)wrapped;
 	out[2] = (uint8_t)((95u + wrapped) >> 8);
 	out[3] = (uint8_t)(95u + wrapped);
-	if (ptk && point_sae) {
+	if (ptk && point_sae == 2) {
+		uint8_t long_mic[32]; /* OWE's (10.1102): HMAC-SHA256, its first sixteen */
+
+		(void)use_hmac_sha256(ptk, 16, out, 99u + wrapped, long_mic);
+		memcpy(out + 81, long_mic, 16);
+	} else if (ptk && point_sae) {
 		(void)use_cmac(ptk, out, 99u + wrapped, mic);
 		memcpy(out + 81, mic, 16);
 	} else if (ptk) {
@@ -164,6 +169,12 @@ static int answered(const point_t *point, const uint8_t *ptk, const ncfg_wpa_out
 	}
 	memcpy(copy, out->reply, out->reply_length);
 	memset(copy + 81, 0, 16);
+	if (point_sae == 2) {
+		uint8_t long_mic[32];
+
+		(void)use_hmac_sha256(ptk, 16, copy, out->reply_length, long_mic);
+		return (out->reply[6] & 7u) == 0u && memcmp(long_mic, out->reply + 81, 16) == 0;
+	}
 	if (point_sae) {
 		/* And of descriptor version 0, as the station is to answer under AKM 8. */
 		(void)use_cmac(ptk, copy, out->reply_length, mic);
@@ -336,6 +347,36 @@ static void sae_handshake(void)
 	check(out.verdict == NCFG_WPA_FAILED && !out.pairwise && strstr(out.said, "management"),
 	    "  a message 3 without the management group key ends it, installing nothing");
 
+	/* OWE (AKM 18, 10.1102): the same exchange, its MIC HMAC-SHA256's first sixteen. */
+	point_sae = 2;
+	memset(point.anonce, 0x14, 32);
+	{
+		uint8_t       beacon_owe[sizeof(beacon_sae)];
+		size_t        used;
+		const uint8_t igtk[] = { 0xdd, 28, 0, 0x0f, 0xac, 9, 5, 0, 1, 2, 3, 4, 5, 6 };
+
+		memcpy(beacon_owe, beacon_sae, sizeof(beacon_owe));
+		beacon_owe[19] = 18;
+		check(ncfg_wpa_offered_owe(beacon_owe, sizeof(beacon_owe), why, sizeof(why)) &&
+		        !ncfg_wpa_offered_owe(beacon_sae, sizeof(beacon_sae), why, sizeof(why)) && strstr(why, "no OWE"),
+		    "a network offering OWE is one to join by it, and one of SAE's is not");
+		check(ncfg_wpa_begin_akm(&wpa, &crypto, NCFG_WPA_AKM_OWE, point.pmk, station_mac, point_mac, asked,
+		          ncfg_wpa_element_owe(asked), beacon_owe, sizeof(beacon_owe)),
+		    "AKM 18: the exchange begins with OWE's PMK");
+		length = point_frame(&point, NULL, FIRST, NULL, 0, frame);
+		ncfg_wpa_receive(&wpa, frame, length, &out);
+		point_derive(&point, out.reply + 17);
+		check(answered(&point, point.ptk, &out), "  message 1 is answered under KDF-SHA256 and HMAC-SHA256");
+		used = key_data(beacon_owe, sizeof(beacon_owe), 1, 0x77, data);
+		memcpy(data + used, igtk, sizeof(igtk));
+		memset(data + used + sizeof(igtk), 0x98, 16);
+		used += sizeof(igtk) + 16u;
+		length = point_frame(&point, point.ptk, THIRD, data, used, frame);
+		ncfg_wpa_receive(&wpa, frame, length, &out);
+		check(answered(&point, point.ptk, &out) && out.pairwise && out.group && out.management &&
+		        out.igtk_index == 5u,
+		    "  and message 3 gives the pairwise, group and management keys");
+	}
 	memset(point.anonce, 0x13, 32);
 	point_sae = 0;
 	(void)ncfg_wpa_begin_akm(&wpa, &crypto, NCFG_WPA_AKM_SAE, point.pmk, station_mac, point_mac, asked,

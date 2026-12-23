@@ -7073,6 +7073,35 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1102 OWE in netcfgd's own station: open networks, encrypted {#station-owe}
+
+Status:  settled 2026-12-23
+Decides: station-owe
+
+Decision 0348's third step names "WPA3-Personal (SAE) and OWE"; 10.1099 did the first. OWE (RFC
+8110, IEEE 802.11-2020 12.12, AKM 00-0F-AC:18) is an open network whose traffic is encrypted all
+the same, by a Diffie-Hellman exchange in the association, which an eavesdropper cannot recover
+afterwards. No passphrase, so `security { type = "owe" }` networks go to the station too.
+
+- **The arithmetic** beside SAE's, on group 19 (`ncfg_owe_keypair`, `ncfg_owe_pmk`): only the x
+  coordinate goes in OWE's element, the other side's point is taken from its x (either y gives
+  the shared x) and refused where it is no point; prk = HKDF-Extract(C | A | group, z), PMK =
+  HKDF-Expand(prk, "OWE Key Generation", 32), PMKID the first 16 bytes of SHA-256(C | A) -- the
+  client's key first whichever side computes. Checked against hostapd 2.10's `wpa.c`, not copied.
+- **The SME**: open system authentication over `AUTHENTICATE`, then `ASSOCIATE` with OWE's RSN
+  element and its Diffie-Hellman element (extension 32), AKM 18, protected management frames
+  required; the access point's key read from the association response, whose elements the
+  `ASSOCIATE` event now hands up.
+- **The 4-way handshake under AKM 18**: KDF-SHA256 as AKM 8, its MIC HMAC-SHA256's first sixteen
+  bytes (group 19), descriptor version 0, the IGTK required.
+- **The station's file** marks such a network `owe` where PT would be, with no key at all; the
+  planner's "left out" no longer names OWE networks, and its test's stand-in is an 802.1X one.
+- **Measured**: `sae_test.c` (the two sides agree; a key that is no point refused), `wpa_test.c`
+  (AKM 18 against its access point, the MIC by OpenSSL's HMAC-SHA256), `station_wire_test.c` and
+  `station_process_test.c`; on hull, hostapd's `wpa_key_mgmt=OWE` joined (AKM `00-0f-ac-18`,
+  `[MFP]`), traffic across it and a group rekey, and a WPA2 network not taken for an OWE one.
+  Not yet: OWE's transition mode (an open BSS pointing at a hidden OWE one), and groups 20, 21.
+
 ## 10.1101 hostup is fuzznet's procedure; netcfgd only judges who may {#hostup-fuzznets}
 
 Status:  settled 2026-12-23

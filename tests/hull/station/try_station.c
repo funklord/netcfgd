@@ -45,7 +45,7 @@ int main(int argc, char **argv)
 	char                           err[NCFG_ERROR_MAX] = "";
 
 	if ((argc != 5 && argc != 6) || strlen(argv[2]) > sizeof(station.ssid) || pipe(ends) != 0) {
-		(void)fprintf(stderr, "try_station: INTERFACE SSID PASSPHRASE SECONDS [wpa2|wpa3|both]\n");
+		(void)fprintf(stderr, "try_station: INTERFACE SSID PASSPHRASE SECONDS [wpa2|wpa3|both|owe]\n");
 		return 2;
 	}
 	memset(&station, 0, sizeof(station));
@@ -54,7 +54,8 @@ int main(int argc, char **argv)
 	memcpy(station.ssid, argv[2], station.ssid_length);
 	/* The ways in (10.1099): a passphrase's PMK, SAE's PT by hash to element, or both,
 	 * as the daemon makes them for the station's file. */
-	station.ways = argc == 6 && strcmp(argv[5], "wpa3") == 0 ? NCFG_STATION_WAY_SAE
+	station.ways = argc == 6 && strcmp(argv[5], "owe") == 0    ? NCFG_STATION_WAY_OWE
+	             : argc == 6 && strcmp(argv[5], "wpa3") == 0 ? NCFG_STATION_WAY_SAE
 	             : argc == 6 && strcmp(argv[5], "both") == 0 ? (NCFG_STATION_WAY_SAE | NCFG_STATION_WAY_PSK)
 	                                                         : NCFG_STATION_WAY_PSK;
 	if ((station.ways & NCFG_STATION_WAY_PSK) &&

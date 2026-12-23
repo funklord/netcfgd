@@ -82,8 +82,8 @@ static int derive(const ncfg_wpa_t *wpa, const uint8_t *anonce, ncfg_wpa_keys_t 
 	uint8_t           round;
 	int               ok = 1;
 
-	if (wpa->akm == NCFG_WPA_AKM_SAE) {
-		return derive_sae(wpa, anonce, out);
+	if (wpa->akm == NCFG_WPA_AKM_SAE || wpa->akm == NCFG_WPA_AKM_OWE) {
+		return derive_sae(wpa, anonce, out); /* KDF-SHA256 for both (OWE on group 19) */
 	}
 	memcpy(said, label, sizeof(label));
 	memcpy(at, own_first ? wpa->own : wpa->theirs, 6);
@@ -114,9 +114,18 @@ static int mic_of(const ncfg_wpa_t *wpa, const uint8_t kck[16], const uint8_t *f
 	uint8_t whole[20];
 	int     ok;
 
-	/* AKM 8's is AES-128-CMAC, all sixteen bytes; WPA2's HMAC-SHA1, its first sixteen. */
+	/* AKM 8's is AES-128-CMAC, all sixteen bytes; OWE's on group 19 HMAC-SHA256, its
+	 * first sixteen (10.1102); WPA2's HMAC-SHA1, its first sixteen. */
 	if (wpa->akm == NCFG_WPA_AKM_SAE) {
 		return wpa->crypto->aes_cmac(wpa->crypto->context, kck, frame, length, out);
+	}
+	if (wpa->akm == NCFG_WPA_AKM_OWE) {
+		uint8_t long_mic[32];
+
+		ok = wpa->crypto->hmac_sha256(wpa->crypto->context, kck, 16, frame, length, long_mic);
+		memcpy(out, long_mic, 16);
+		explicit_bzero(long_mic, sizeof(long_mic));
+		return ok;
 	}
 	ok = wpa->crypto->hmac_sha1(wpa->crypto->context, kck, 16, frame, length, whole);
 	memcpy(out, whole, 16);
@@ -145,7 +154,7 @@ static void answer(const ncfg_wpa_t *wpa, const ncfg_wpa_keys_t *keys, uint16_t 
 	uint8_t mic[16];
 
 	out->reply_length = ncfg_wpa_frame_write(out->reply,
-	    (uint16_t)(info | NCFG_WPA_INFO_MIC | (wpa->akm == NCFG_WPA_AKM_SAE ? 0u : 2u)),
+	    (uint16_t)(info | NCFG_WPA_INFO_MIC | (wpa->akm == NCFG_WPA_AKM_PSK ? 2u : 0u)),
 	    frame->replay, nonce, data, data_length);
 	if (!mic_of(wpa, keys->kck, out->reply, out->reply_length, mic)) {
 		out->verdict = NCFG_WPA_FAILED;
@@ -257,7 +266,7 @@ static void third(ncfg_wpa_t *wpa, const ncfg_wpa_frame_t *frame, const ncfg_wpa
 		out->said = "message 3 carries no group key this station can use";
 		return;
 	}
-	if (wpa->akm == NCFG_WPA_AKM_SAE && !take_management(wpa, data, out)) {
+	if (wpa->akm != NCFG_WPA_AKM_PSK && !take_management(wpa, data, out)) {
 		out->verdict = NCFG_WPA_FAILED;
 		out->group = 0;
 		out->said = "message 3 carries no management group key, which protected management frames "
@@ -305,8 +314,9 @@ void ncfg_wpa_receive(ncfg_wpa_t *wpa, const uint8_t *bytes, size_t length, ncfg
 	}
 	/* Descriptor version 2 is WPA2's HMAC-SHA1 and AES; 0 says "as the AKM has it",
 	 * which SAE's is. Either other way round is another kind of frame. */
-	if ((frame.info & NCFG_WPA_INFO_VERSION) != (wpa->akm == NCFG_WPA_AKM_SAE ? 0u : 2u)) {
+	if ((frame.info & NCFG_WPA_INFO_VERSION) != (wpa->akm == NCFG_WPA_AKM_PSK ? 2u : 0u)) {
 		out->said = wpa->akm == NCFG_WPA_AKM_SAE ? "a key frame of another kind than SAE's"
+		          : wpa->akm == NCFG_WPA_AKM_OWE ? "a key frame of another kind than OWE's"
 		                                         : "a key frame of another kind than WPA2's with a passphrase";
 		return;
 	}
@@ -355,7 +365,7 @@ void ncfg_wpa_receive(ncfg_wpa_t *wpa, const uint8_t *bytes, size_t length, ncfg
 	} else {
 		/* A new management group key may come with a new group key; one that
 		 * does not come keeps the one in force. */
-		if (wpa->akm == NCFG_WPA_AKM_SAE && data.igtk) {
+		if (wpa->akm != NCFG_WPA_AKM_PSK && data.igtk) {
 			(void)take_management(wpa, &data, out);
 		}
 		answer(wpa, &wpa->in_force, NCFG_WPA_INFO_SECURE, &frame, NULL, NULL, 0, out);
@@ -420,8 +430,9 @@ int ncfg_wpa_begin_akm(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, unsigne
 	ncfg_wpa_forget(wpa);
 	if (!crypto || asked_length > sizeof(wpa->asked) || seen_length > sizeof(wpa->seen) ||
 	    asked_length == 0u || seen_length == 0u ||
-	    (akm != NCFG_WPA_AKM_PSK && akm != NCFG_WPA_AKM_SAE) ||
-	    (akm == NCFG_WPA_AKM_SAE && (!crypto->hmac_sha256 || !crypto->aes_cmac))) {
+	    (akm != NCFG_WPA_AKM_PSK && akm != NCFG_WPA_AKM_SAE && akm != NCFG_WPA_AKM_OWE) ||
+	    (akm == NCFG_WPA_AKM_SAE && (!crypto->hmac_sha256 || !crypto->aes_cmac)) ||
+	    (akm == NCFG_WPA_AKM_OWE && !crypto->hmac_sha256)) {
 		return 0;
 	}
 	wpa->crypto = crypto;

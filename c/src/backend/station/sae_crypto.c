@@ -24,6 +24,7 @@
 #include <mbedtls/hkdf.h>
 #include <mbedtls/md.h>
 #include <mbedtls/platform_util.h>
+#include <mbedtls/sha256.h>
 
 #include <errno.h>
 #include <string.h>
@@ -739,6 +740,97 @@ int ncfg_sae_confirm(const uint8_t kck[NCFG_SAE_KCK_LEN], uint16_t send_confirm,
 	piece[4] = element2;
 	sizes[4] = NCFG_SAE_ELEMENT_LEN;
 	return hmac_pieces(kck, NCFG_SAE_KCK_LEN, piece, sizes, 5u, out);
+}
+
+/* ---- OWE (10.1102) ---- */
+
+int ncfg_owe_keypair(uint8_t private_key[NCFG_SAE_SCALAR_LEN], uint8_t public_x[NCFG_OWE_PUBLIC_LEN])
+{
+	curve_t           curve;
+	mbedtls_mpi       d;
+	mbedtls_ecp_point q;
+	uint8_t           xy[NCFG_SAE_ELEMENT_LEN];
+	int               ok;
+
+	if (!private_key || !public_x || !curve_open(&curve)) {
+		return 0;
+	}
+	mbedtls_mpi_init(&d);
+	mbedtls_ecp_point_init(&q);
+	ok = mbedtls_ecp_gen_privkey(&curve.group, &d, rng, NULL) == 0 &&
+	     mbedtls_ecp_mul(&curve.group, &q, &d, &curve.group.G, rng, NULL) == 0 && point_write(&curve, &q, xy) &&
+	     mbedtls_mpi_write_binary(&d, private_key, NCFG_SAE_SCALAR_LEN) == 0;
+	if (ok) {
+		memcpy(public_x, xy, NCFG_OWE_PUBLIC_LEN);
+	}
+	mbedtls_platform_zeroize(xy, sizeof(xy));
+	mbedtls_mpi_free(&d);
+	mbedtls_ecp_point_free(&q);
+	curve_close(&curve);
+	return ok;
+}
+
+int ncfg_owe_pmk(const uint8_t private_key[NCFG_SAE_SCALAR_LEN], const uint8_t client_x[NCFG_OWE_PUBLIC_LEN],
+    const uint8_t ap_x[NCFG_OWE_PUBLIC_LEN], int ours_is_client, uint8_t pmk[NCFG_SAE_PMK_LEN],
+    uint8_t pmkid[NCFG_SAE_PMKID_LEN])
+{
+	const uint8_t    *peer_x = ours_is_client ? ap_x : client_x;
+	static const char info[] = "OWE Key Generation";
+	curve_t           curve;
+	mbedtls_mpi       d, x, y;
+	mbedtls_ecp_point peer;
+	mbedtls_ecp_point shared;
+	uint8_t           xy[NCFG_SAE_ELEMENT_LEN];
+	uint8_t           z[NCFG_SAE_ELEMENT_LEN];
+	uint8_t           salt[2u * NCFG_OWE_PUBLIC_LEN + 2u];
+	uint8_t           prk[LEN];
+	uint8_t           digest[LEN];
+	int               ok;
+
+	if (!private_key || !client_x || !ap_x || !pmk || !pmkid || !curve_open(&curve)) {
+		return 0;
+	}
+	mbedtls_mpi_init(&d);
+	mbedtls_mpi_init(&x);
+	mbedtls_mpi_init(&y);
+	mbedtls_ecp_point_init(&peer);
+	mbedtls_ecp_point_init(&shared);
+	/* Their point from its x: either y gives the same x of the shared point, and an x
+	 * whose y^2 is no square is no point, refused by point_read. */
+	ok = mbedtls_mpi_read_binary(&x, peer_x, NCFG_OWE_PUBLIC_LEN) == 0 &&
+	     mbedtls_mpi_cmp_mpi(&x, &curve.group.P) < 0 && y_squared(&curve, &y, &x) && square_root(&curve, &y, &y) &&
+	     mbedtls_mpi_write_binary(&x, xy, LEN) == 0 && mbedtls_mpi_write_binary(&y, xy + LEN, LEN) == 0;
+	if (ok && !point_read(&curve, &peer, xy)) {
+		ncfg_log_emitf("station", NCFG_LOG_WARNING, "OWE: the other side's public key is not a point of "
+		    "the curve; refused");
+		ok = 0;
+	}
+	ok = ok && mbedtls_mpi_read_binary(&d, private_key, NCFG_SAE_SCALAR_LEN) == 0 &&
+	     mbedtls_ecp_mul(&curve.group, &shared, &d, &peer, rng, NULL) == 0 && point_write(&curve, &shared, z);
+	if (ok) {
+		/* prk = HKDF-Extract(C | A | group, z); PMK = HKDF-Expand(prk, info, 32) */
+		memcpy(salt, client_x, NCFG_OWE_PUBLIC_LEN);
+		memcpy(salt + NCFG_OWE_PUBLIC_LEN, ap_x, NCFG_OWE_PUBLIC_LEN);
+		salt[2u * NCFG_OWE_PUBLIC_LEN] = (uint8_t)(NCFG_SAE_GROUP & 0xffu);
+		salt[2u * NCFG_OWE_PUBLIC_LEN + 1u] = (uint8_t)(NCFG_SAE_GROUP >> 8);
+		ok = mbedtls_hkdf_extract(sha256(), salt, sizeof(salt), z, LEN, prk) == 0 &&
+		     mbedtls_hkdf_expand(sha256(), prk, LEN, (const unsigned char *)info, sizeof(info) - 1u, pmk,
+		         NCFG_SAE_PMK_LEN) == 0 &&
+		     mbedtls_sha256(salt, 2u * NCFG_OWE_PUBLIC_LEN, digest, 0) == 0;
+		if (ok) {
+			memcpy(pmkid, digest, NCFG_SAE_PMKID_LEN);
+		}
+	}
+	mbedtls_platform_zeroize(z, sizeof(z));
+	mbedtls_platform_zeroize(prk, sizeof(prk));
+	mbedtls_platform_zeroize(xy, sizeof(xy));
+	mbedtls_mpi_free(&d);
+	mbedtls_mpi_free(&x);
+	mbedtls_mpi_free(&y);
+	mbedtls_ecp_point_free(&peer);
+	mbedtls_ecp_point_free(&shared);
+	curve_close(&curve);
+	return ok;
 }
 
 static const ncfg_sae_crypto_t mbedtls_sae = { ncfg_sae_pwe_from_pt, ncfg_sae_pwe_hunt, ncfg_sae_commit,

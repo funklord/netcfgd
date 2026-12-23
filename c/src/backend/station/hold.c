@@ -168,6 +168,14 @@ static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point
 	char           sae_why[256] = "";
 
 	*by_sae = 0;
+	/* OWE's (10.1102): an open network the access point encrypts by AKM 18; *BY_SAE 2. */
+	if (ways == NCFG_STATION_WAY_OWE) {
+		if (!ncfg_wpa_offered_owe(point->security, point->security_length, why, why_size)) {
+			return 0;
+		}
+		*by_sae = 2;
+		return 1;
+	}
 	if ((ways & NCFG_STATION_WAY_SAE) &&
 	    ncfg_wpa_offered_sae(point->security, point->security_length, sae_why, sizeof(sae_why))) {
 		/* By hash to element, from PT; or by hunting and pecking, from the passphrase
@@ -586,7 +594,18 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 /* Associated with POINT, or how it was not. */
 /* Associated with POINT within JOIN_MS, as the kernel says it; 0 with END and a
  * sentence otherwise. */
+static int wait_joined_with(holding_t *h, const ncfg_station_point_t *point, int stop, ncfg_station_end_t *end,
+    ncfg_station_event_t *joined);
+
 static int wait_joined(holding_t *h, const ncfg_station_point_t *point, int stop, ncfg_station_end_t *end)
+{
+	return wait_joined_with(h, point, stop, end, NULL);
+}
+
+/* As wait_joined, the event that said it in JOINED where not NULL: the association
+ * response's elements, which OWE's key is in (10.1102). */
+static int wait_joined_with(holding_t *h, const ncfg_station_point_t *point, int stop, ncfg_station_end_t *end,
+    ncfg_station_event_t *joined)
 {
 	const long until = now_ms() + JOIN_MS;
 
@@ -613,7 +632,11 @@ static int wait_joined(holding_t *h, const ncfg_station_point_t *point, int stop
 			*end = NCFG_STATION_BROKEN;
 			return 0;
 		}
-		if (event.news == NCFG_STATION_JOINED && memcmp(event.bssid, point->bssid, 6) == 0) {
+		if (event.news == NCFG_STATION_JOINED && memcmp(event.bssid, point->bssid, 6) == 0 &&
+		    (!joined || event.body_length > 0u)) {
+			if (joined) {
+				*joined = event;
+			}
 			return 1;
 		}
 		/* LEFT is the end of what the radio was in before, which the kernel says
@@ -780,6 +803,115 @@ static int associate_sae(holding_t *h, const ncfg_station_point_t *point, const 
 	return 1;
 }
 
+/*
+ * OWE's way in (10.1102): open system authentication, then the association with
+ * ELEMENT -- OWE's RSN element and our Diffie-Hellman element -- and the access
+ * point's element read from the response, whose shared secret is the PMK. 1 with it.
+ */
+static int associate_owe(holding_t *h, const ncfg_station_point_t *point, int stop,
+    uint8_t pmk[NCFG_SAE_PMK_LEN], ncfg_station_end_t *end)
+{
+	uint8_t              element[NCFG_WPA_ELEMENT_MAX + 40u];
+	uint8_t              private_key[NCFG_SAE_SCALAR_LEN];
+	uint8_t              public_x[NCFG_OWE_PUBLIC_LEN];
+	uint8_t              pmkid[NCFG_SAE_PMKID_LEN];
+	ncfg_station_event_t event;
+	ncfg_buf_t           message;
+	const long           until = now_ms() + JOIN_MS;
+	size_t               length = ncfg_wpa_element_owe(element);
+	size_t               at;
+	int                  ok = 0;
+
+	*end = NCFG_STATION_BROKEN;
+	if (!ncfg_owe_keypair(private_key, public_x)) {
+		ncfg_error_set(h->err, h->err_size, "no key pair for OWE could be made");
+		return 0;
+	}
+	/* OWE's Diffie-Hellman element (9.4.2.243): extension 32, group 19, our x. */
+	element[length] = 255u;
+	element[length + 1u] = (uint8_t)(1u + 2u + NCFG_OWE_PUBLIC_LEN);
+	element[length + 2u] = 32u;
+	element[length + 3u] = (uint8_t)(NCFG_SAE_GROUP & 0xffu);
+	element[length + 4u] = (uint8_t)(NCFG_SAE_GROUP >> 8);
+	memcpy(element + length + 5u, public_x, NCFG_OWE_PUBLIC_LEN);
+	ncfg_buf_init(&message, 0);
+	if (!tell(h, &message, ncfg_station_authenticate_open_request(&message, &h->family, h->index, point,
+	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		explicit_bzero(private_key, sizeof(private_key));
+		return 0;
+	}
+	/* The access point's authentication: open system, sequence 2. */
+	for (;;) {
+		struct pollfd fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
+		const long    left = until - now_ms();
+
+		*end = NCFG_STATION_TURNED_AWAY;
+		if (left <= 0 || poll(fds, 2, (int)left) < 0) {
+			ncfg_error_set(h->err, h->err_size, "the access point did not authenticate within %d seconds",
+			    JOIN_MS / 1000);
+			explicit_bzero(private_key, sizeof(private_key));
+			return 0;
+		}
+		if (fds[0].revents) {
+			ncfg_error_set(h->err, h->err_size, "it was told to leave");
+			*end = NCFG_STATION_STOPPED;
+			explicit_bzero(private_key, sizeof(private_key));
+			return 0;
+		}
+		if (!fds[1].revents) {
+			continue;
+		}
+		if (!next_news(h, &event)) {
+			*end = NCFG_STATION_BROKEN;
+			explicit_bzero(private_key, sizeof(private_key));
+			return 0;
+		}
+		if (event.news == NCFG_STATION_REFUSED) {
+			ncfg_error_set(h->err, h->err_size, "the access point never answered the authentication");
+			explicit_bzero(private_key, sizeof(private_key));
+			return 0;
+		}
+		if (event.news == NCFG_STATION_AUTHENTICATION && event.auth_algorithm == 0u && event.auth_seq == 2u &&
+		    memcmp(event.bssid, point->bssid, 6) == 0) {
+			if (event.code != 0u) {
+				ncfg_error_set(h->err, h->err_size, "the access point refused the authentication, status %u",
+				    (unsigned)event.code);
+				explicit_bzero(private_key, sizeof(private_key));
+				return 0;
+			}
+			break;
+		}
+	}
+	ncfg_buf_init(&message, 0);
+	*end = NCFG_STATION_BROKEN;
+	if (!tell(h, &message, ncfg_station_associate_akm_request(&message, &h->family, h->index, point, element,
+	        length + 5u + NCFG_OWE_PUBLIC_LEN, 18u, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL) ||
+	    !wait_joined_with(h, point, stop, end, &event)) {
+		explicit_bzero(private_key, sizeof(private_key));
+		return 0;
+	}
+	/* Its Diffie-Hellman element among the response's: group 19 and an x of 32. */
+	for (at = 0; at + 2u <= event.body_length && at + 2u + event.body[at + 1u] <= event.body_length;
+	     at += 2u + event.body[at + 1u]) {
+		const uint8_t *one = event.body + at;
+
+		if (one[0] == 255u && one[1] == 1u + 2u + NCFG_OWE_PUBLIC_LEN && one[2] == 32u &&
+		    (uint16_t)(one[3] | one[4] << 8) == NCFG_SAE_GROUP) {
+			ok = ncfg_owe_pmk(private_key, public_x, one + 5, 1, pmk, pmkid);
+			break;
+		}
+	}
+	explicit_bzero(private_key, sizeof(private_key));
+	if (!ok) {
+		ncfg_error_set(h->err, h->err_size, "the access point's association answer carries no OWE key of group "
+		    "19 this station can take");
+		*end = NCFG_STATION_TURNED_AWAY;
+		return 0;
+	}
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: OWE's key agreed in the association", h->station->interface);
+	return 1;
+}
+
 ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_wpa_crypto_t *crypto,
     int stop, void (*up)(void *context, const uint8_t bssid[6]), void *context, char *err,
     size_t err_size)
@@ -814,7 +946,21 @@ ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, con
 			char why[256];
 
 			(void)fits(station, &point, &by_sae, why, sizeof(why));
-			if (by_sae) {
+			if (by_sae == 2) {
+				uint8_t      pmk[NCFG_SAE_PMK_LEN];
+				const size_t length = ncfg_wpa_element_owe(element);
+
+				if (associate_owe(&h, &point, stop, pmk, &end)) {
+					if (!ncfg_wpa_begin_akm(&wpa, crypto, NCFG_WPA_AKM_OWE, pmk, h.own, point.bssid, element,
+					        length, point.security, point.security_length)) {
+						ncfg_error_set(err, err_size, "the key exchange could not be begun for OWE");
+						end = NCFG_STATION_BROKEN;
+					} else {
+						end = keep(&h, &wpa, &point, stop, up, context);
+					}
+				}
+				explicit_bzero(pmk, sizeof(pmk));
+			} else if (by_sae) {
 				/* SAE's RSN element, and the RSNXE saying hash to element, both in the
 				 * association and repeated in message 2. */
 				uint8_t      pmk[NCFG_SAE_PMK_LEN];

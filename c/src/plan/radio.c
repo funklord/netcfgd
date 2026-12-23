@@ -396,8 +396,8 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 	}
 	if (left_out[0]) {
 		ncfg_plan_warnf(builder->plan, interface->name,
-		    "%s is joined by netcfgd itself, which joins open networks and those with a WPA2 or "
-		    "WPA3 passphrase for now (decision 0348): %s %s left out. `backend = \"wpa_supplicant\"` "
+		    "%s is joined by netcfgd itself, which joins open networks, OWE's, and those with a WPA2 "
+		    "or WPA3 passphrase for now (decision 0348): %s %s left out. `backend = \"wpa_supplicant\"` "
 		    "joins those", interface->name,
 		    left_out, strchr(left_out, ',') ? "are" : "is");
 	}

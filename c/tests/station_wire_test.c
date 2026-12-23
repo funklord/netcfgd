@@ -304,6 +304,23 @@ static void sae_messages(void)
 	    "  and one numbered 1 is refused");
 	ncfg_buf_free(&message);
 
+	/* OWE's (10.1102): open system authentication, and an association by AKM 18. */
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_authenticate_open_request(&message, &family, 7, &point, 13, err, sizeof(err)),
+	          NL80211_CMD_AUTHENTICATE, &body, &attrs) &&
+	        has_number(&attrs, NL80211_ATTR_AUTH_TYPE, NL80211_AUTHTYPE_OPEN_SYSTEM) && lacks(&attrs, NL80211_ATTR_SAE_DATA),
+	    "OWE authenticates by open system, with no SAE data");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_associate_akm_request(&message, &family, 7, &point, element, length, 18u, 14, err,
+	          sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
+	        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac12u) &&
+	        has_number(&attrs, NL80211_ATTR_USE_MFP, NL80211_MFP_REQUIRED),
+	    "  and associates by AKM 18, protected management frames required");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
+
 	/* The access point's commit: a management header, SAE (3), sequence 1, status 126. */
 	memset(frame, 0, sizeof(frame));
 	frame[0] = 0xb0;
@@ -323,8 +340,12 @@ static void sae_messages(void)
 	memset(frame, 0, sizeof(frame));
 	frame[0] = 0x10;
 	memcpy(frame + 16, "\2\0\0\0\0\2", 6);
-	check(frame_news(NL80211_CMD_ASSOCIATE, frame, 30, &event) == NCFG_STATION_JOINED && event.bssid[5] == 2,
-	    "an association response of status 0 is joined");
+	frame[30] = 255;
+	frame[31] = 35;
+	frame[32] = 32;
+	check(frame_news(NL80211_CMD_ASSOCIATE, frame, 30 + 37, &event) == NCFG_STATION_JOINED && event.bssid[5] == 2 &&
+	        event.body_length == 37u && event.body[2] == 32,
+	    "an association response of status 0 is joined, its elements handed up (OWE's key among them)");
 	frame[26] = 53;
 	check(frame_news(NL80211_CMD_ASSOCIATE, frame, 30, &event) == NCFG_STATION_REFUSED && event.code == 53u,
 	    "  and of another, refused with it");

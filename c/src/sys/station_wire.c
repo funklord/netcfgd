@@ -188,6 +188,27 @@ int ncfg_station_associate_request(ncfg_buf_t *out, const ncfg_genl_family_t *fa
     const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t seq,
     char *err, size_t err_size)
 {
+	return ncfg_station_associate_akm_request(out, family, index, point, element, element_length, 8u, seq, err,
+	    err_size);
+}
+
+int ncfg_station_authenticate_open_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, uint32_t seq, char *err, size_t err_size)
+{
+	ncfg_buf_t attrs;
+
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_MAC, point->bssid, sizeof(point->bssid));
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_SSID, point->ssid, point->ssid_length);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WIPHY_FREQ, point->frequency);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_AUTH_TYPE, NL80211_AUTHTYPE_OPEN_SYSTEM);
+	return finish(out, family, NL80211_CMD_AUTHENTICATE, index, &attrs, seq, err, err_size);
+}
+
+int ncfg_station_associate_akm_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t akm, uint32_t seq,
+    char *err, size_t err_size)
+{
 	ncfg_buf_t attrs;
 
 	ncfg_buf_init(&attrs, 0);
@@ -199,7 +220,7 @@ int ncfg_station_associate_request(ncfg_buf_t *out, const ncfg_genl_family_t *fa
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WPA_VERSIONS, NL80211_WPA_VERSION_3);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_CIPHER_SUITES_PAIRWISE, SUITE_CCMP);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_CIPHER_SUITE_GROUP, SUITE_CCMP);
-	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_AKM_SUITES, SUITE_SAE);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac00u | (akm & 0xffu));
 	ncfg_wire_attr_put(&attrs, NL80211_ATTR_CONTROL_PORT, "", 0);
 	ncfg_wire_attr_put(&attrs, NL80211_ATTR_SOCKET_OWNER, "", 0);
 	return finish(out, family, NL80211_CMD_ASSOCIATE, index, &attrs, seq, err, err_size);
@@ -300,6 +321,12 @@ int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
 		if (header.cmd == NL80211_CMD_ASSOCIATE) {
 			out->code = (uint16_t)(frame[AUTH_HEADER + 2u] | frame[AUTH_HEADER + 3u] << 8);
 			out->news = out->code == 0u ? NCFG_STATION_JOINED : NCFG_STATION_REFUSED;
+			/* The response's elements after its capabilities, status and AID: OWE's
+			 * Diffie-Hellman element is among them (10.1102). */
+			if (attr.length - AUTH_HEADER - AUTH_FIXED <= sizeof(out->body)) {
+				out->body_length = attr.length - AUTH_HEADER - AUTH_FIXED;
+				memcpy(out->body, frame + AUTH_HEADER + AUTH_FIXED, out->body_length);
+			}
 			return 1;
 		}
 		if ((frame[0] & 0xfcu) != 0xb0u || attr.length - AUTH_HEADER - AUTH_FIXED > sizeof(out->body)) {

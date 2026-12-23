@@ -353,8 +353,24 @@ static void what_ends_an_exchange(void)
 	    "another password is met at the confirm, and said");
 }
 
+/* OWE (10.1102): the two sides reach one PMK and PMKID, and a key that is no point
+ * is refused. */
+static void owe_agrees(void)
+{
+	uint8_t sta_priv[32], sta_x[32], ap_priv[32], ap_x[32];
+	uint8_t pmk_a[32], pmk_b[32], id_a[16], id_b[16], bad[32];
+
+	check(ncfg_owe_keypair(sta_priv, sta_x) && ncfg_owe_keypair(ap_priv, ap_x) &&
+	        ncfg_owe_pmk(sta_priv, sta_x, ap_x, 1, pmk_a, id_a) && ncfg_owe_pmk(ap_priv, sta_x, ap_x, 0, pmk_b, id_b) &&
+	        memcmp(pmk_a, pmk_b, 32) == 0 && memcmp(id_a, id_b, 16) == 0,
+	    "OWE: the station and the access point reach one PMK and PMKID");
+	memset(bad, 0xff, sizeof(bad)); /* past p: no coordinate at all */
+	check(!ncfg_owe_pmk(sta_priv, sta_x, bad, 1, pmk_a, id_a), "  and a public key that is no point is refused");
+}
+
 int main(void)
 {
+	owe_agrees();
 	the_standards_answers();
 	two_sides_agree_only_on_one_password();
 	a_commit_that_is_none_is_refused();

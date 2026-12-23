@@ -1172,4 +1172,9 @@ netcfgd
 # ECP with P-256 alone, SHA-256, HKDF, CMAC; about 39,000 of objects before section collection),
 # SAE's arithmetic and exchange (sae_crypto.c, sae.c, about 15,000), and the station's own SME;
 # since 0.96 also the node's idle time and a hold's owner by uid (10.1096, 10.1097).
-total 4480000
+#
+# 2026-12-23 again, 4,505,000. 4,635,912 measured, 21,512 over: fuzznet 08e0ed52 to 92fd6534
+# (10.1100: its hostup procedure for a machine's users, its way off, the rules' start, the
+# trusted set's fallback and the secret, most of the growth), netcfgd's own copies of hostup
+# gone with it (10.1101, about 340 lines fewer), and OWE in the station (10.1102).
+total 4505000

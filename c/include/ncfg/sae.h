@@ -85,6 +85,27 @@ int ncfg_sae_confirm(const uint8_t kck[NCFG_SAE_KCK_LEN], uint16_t send_confirm,
     uint8_t out[NCFG_SAE_CONFIRM_LEN]);
 
 /* ------------------------------------------------------------------------ *
+ * OWE, Opportunistic Wireless Encryption (RFC 8110; IEEE 802.11-2020 12.12), on
+ * group 19: an open network's traffic encrypted by a Diffie-Hellman exchange in the
+ * association (project.md 10.1102). Its arithmetic is here, beside SAE's, as it is
+ * the same curve and library.
+ * ------------------------------------------------------------------------ */
+
+#define NCFG_OWE_PUBLIC_LEN 32u /* the x coordinate alone, as OWE's element carries it */
+
+/* A fresh key pair: PRIVATE kept for ncfg_owe_pmk, PUBLIC sent. 1, or 0. */
+int ncfg_owe_keypair(uint8_t private_key[NCFG_SAE_SCALAR_LEN], uint8_t public_x[NCFG_OWE_PUBLIC_LEN]);
+
+/* The other side's public key taken (checked to be a point of the curve) -- the
+ * access point's where OURS_IS_CLIENT, as a station's always is -- and from the shared
+ * secret's x the PMK and PMKID (RFC 8110 4.4): prk = HKDF-Extract(C | A |
+ * group, z), PMK = HKDF-Expand(prk, "OWE Key Generation", 32), PMKID the first 16
+ * bytes of SHA-256(C | A). 0 where theirs is no point, or the secret the identity. */
+int ncfg_owe_pmk(const uint8_t private_key[NCFG_SAE_SCALAR_LEN], const uint8_t client_x[NCFG_OWE_PUBLIC_LEN],
+    const uint8_t ap_x[NCFG_OWE_PUBLIC_LEN], int ours_is_client, uint8_t pmk[NCFG_SAE_PMK_LEN],
+    uint8_t pmkid[NCFG_SAE_PMKID_LEN]);
+
+/* ------------------------------------------------------------------------ *
  * The exchange, as a station sees it (`sae.c`): frames and the state they move
  * ------------------------------------------------------------------------ */
 

@@ -133,14 +133,16 @@ int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, ch
 		hex_of(one->ssid, one->ssid_length, ssid);
 		/* `network SSID PMK DIGEST [PT]`: the PMK `-` where the network is SAE's
 		 * alone, and SAE's PT after the digest where it is joined by SAE (10.1099). */
-		if (one->ways == NCFG_STATION_WAY_SAE) {
+		if (one->ways == NCFG_STATION_WAY_SAE || one->ways == NCFG_STATION_WAY_OWE) {
 			(void)snprintf(pmk, sizeof(pmk), "-");
 		} else {
 			hex_of(one->pmk, NCFG_WPA_PMK_LEN, pmk);
 		}
 		pt[0] = '\0';
 		reference[0] = '\0';
-		if (one->ways & NCFG_STATION_WAY_SAE) {
+		if (one->ways == NCFG_STATION_WAY_OWE) {
+			(void)snprintf(pt, sizeof(pt), " owe"); /* OWE's network: no key at all (10.1102) */
+		} else if (one->ways & NCFG_STATION_WAY_SAE) {
 			pt[0] = ' ';
 			hex_of(one->pt, NCFG_SAE_ELEMENT_LEN, pt + 1);
 			/* And after it the passphrase's reference, provider and name -- never
@@ -242,13 +244,16 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 			if (ssid_hex == 0u || ssid_hex > 64u || ssid_hex % 2u != 0u ||
 			    !bytes_of(ssid, ssid_hex, one->ssid, ssid_hex / 2u) ||
 			    (!sae_only && !bytes_of(pmk, strlen(pmk), one->pmk, NCFG_WPA_PMK_LEN)) ||
-			    (sae_only && !pt) || (pt && !bytes_of(pt, strlen(pt), one->pt, NCFG_SAE_ELEMENT_LEN)) ||
+			    (sae_only && !pt) ||
+			    (pt && strcmp(pt, "owe") != 0 && !bytes_of(pt, strlen(pt), one->pt, NCFG_SAE_ELEMENT_LEN)) ||
 			    strlen(digest) != NCFG_STATION_DIGEST_HEX - 1u) {
 				explicit_bzero(one, sizeof(*one));
 				whole = 0;
 				continue;
 			}
-			one->ways = (sae_only ? 0u : NCFG_STATION_WAY_PSK) | (pt ? NCFG_STATION_WAY_SAE : 0u);
+			one->ways = pt && strcmp(pt, "owe") == 0
+			                ? NCFG_STATION_WAY_OWE
+			                : (sae_only ? 0u : NCFG_STATION_WAY_PSK) | (pt ? NCFG_STATION_WAY_SAE : 0u);
 			if (provider && (!name || strlen(name) == 0u || strlen(name) % 2u != 0u ||
 			                    strlen(name) / 2u >= sizeof(one->secret_name) ||
 			                    !bytes_of(name, strlen(name), (uint8_t *)one->secret_name, strlen(name) / 2u) ||
@@ -285,9 +290,11 @@ size_t ncfg_station_networks(const ncfg_document_t *desired, const ncfg_wifi_net
 		const ncfg_wifi_network_t *network = &desired->networks[at];
 		size_t                     place;
 
-		/* A passphrase's network, WPA2, WPA3 (SAE, 10.1099) or either. */
-		if (!network->ssid.has || !network->autoconnect || network->security.kind != NCFG_SECURITY_PSK ||
-		    !network->security.psk.passphrase.name) {
+		/* A passphrase's network, WPA2, WPA3 (SAE, 10.1099) or either; or an open one
+		 * encrypted by OWE (10.1102), which needs none. */
+		if (!network->ssid.has || !network->autoconnect ||
+		    (network->security.kind != NCFG_SECURITY_OWE &&
+		        (network->security.kind != NCFG_SECURITY_PSK || !network->security.psk.passphrase.name))) {
 			continue;
 		}
 		/* In by metric: a metric before none, and ties and those with none as written. */

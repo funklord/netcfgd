@@ -76,6 +76,15 @@ int ncfg_station_associate_request(ncfg_buf_t *out, const ncfg_genl_family_t *fa
     const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t seq,
     char *err, size_t err_size);
 
+/* OWE's (10.1102): open system authentication by the station's own SME, then the
+ * association with AKM 18 and ELEMENT, OWE's RSN element and its Diffie-Hellman one;
+ * the response's elements come back in the ASSOCIATE event's `body`. */
+int ncfg_station_authenticate_open_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, uint32_t seq, char *err, size_t err_size);
+int ncfg_station_associate_akm_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t akm, uint32_t seq,
+    char *err, size_t err_size);
+
 /* Give the kernel the management group key (BIP-CMAC-128), numbered 4 or 5, its
  * packet number PN six bytes. */
 int ncfg_station_management_key_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,

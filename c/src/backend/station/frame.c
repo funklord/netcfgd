@@ -147,7 +147,23 @@ int ncfg_wpa_offered(const uint8_t *element, size_t length, char *why, size_t wh
 	return 1;
 }
 
+static int offered_akm(const uint8_t *element, size_t length, uint8_t akm, const char *name, char *why,
+    size_t why_size);
+
 int ncfg_wpa_offered_sae(const uint8_t *element, size_t length, char *why, size_t why_size)
+{
+	return offered_akm(element, length, 8, "SAE", why, why_size);
+}
+
+int ncfg_wpa_offered_owe(const uint8_t *element, size_t length, char *why, size_t why_size)
+{
+	return offered_akm(element, length, 18, "OWE", why, why_size);
+}
+
+/* CCMP both ways, AKM, and protected management frames at least capable: what WPA3's
+ * two ways in, SAE and OWE (10.1099, 10.1102), each ask of a beacon. */
+static int offered_akm(const uint8_t *element, size_t length, uint8_t akm, const char *name, char *why,
+    size_t why_size)
 {
 	const uint8_t *at = element + 2;
 	const uint8_t *end = element + length;
@@ -165,15 +181,17 @@ int ncfg_wpa_offered_sae(const uint8_t *element, size_t length, char *why, size_
 		said = "encrypts what it sends to everybody with something other than CCMP";
 	}
 	at += 4;
-	if (!suites(&at, end, 4, &pairwise) || !suites(&at, end, 8, &by_sae)) {
+	if (!suites(&at, end, 4, &pairwise) || !suites(&at, end, akm, &by_sae)) {
 		said = "says nothing of WPA3 that can be read";
 	} else if (!said && !pairwise) {
 		said = "offers no CCMP";
 	} else if (!said && !by_sae) {
-		said = "offers no SAE";
+		ncfg_error_set(why, why_size, "offers no %s", name);
+		return 0;
 	} else if (!said && (end - at < 2 || !(little16(at) & 0x0080u))) {
-		/* MFPC, bit 7: SAE without protected management frames is not WPA3. */
-		said = "offers SAE without protected management frames";
+		/* MFPC, bit 7: SAE or OWE without protected management frames is not WPA3. */
+		ncfg_error_set(why, why_size, "offers %s without protected management frames", name);
+		return 0;
 	}
 	if (said) {
 		ncfg_error_set(why, why_size, "%s", said);
@@ -192,6 +210,15 @@ size_t ncfg_wpa_element_sae(uint8_t *out)
 
 	memcpy(out, element, sizeof(element));
 	return sizeof(element);
+}
+
+size_t ncfg_wpa_element_owe(uint8_t *out)
+{
+	/* As SAE's, AKM 18. */
+	const size_t length = ncfg_wpa_element_sae(out);
+
+	out[19] = 18;
+	return length;
 }
 
 size_t ncfg_wpa_element(uint8_t *out)

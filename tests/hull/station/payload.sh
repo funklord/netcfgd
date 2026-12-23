@@ -221,6 +221,25 @@ grep -q '^end unfit' "$work/said" && grep -q 'no SAE' "$work/said"
 ok "a station of WPA3 alone does not join a network of WPA2's (no downgrade)" $?
 leave
 
+# ---- OWE (10.1102): an open network encrypted by Diffie-Hellman in the association,
+# AKM 18, protected management frames required. The passphrase argument is unused.
+serve owe wpa_key_mgmt=OWE ieee80211w=2 owe_groups=19 wpa_group_rekey=5
+join3 "-" 30 owe
+grep -q '^up ' "$work/said"; ok "OWE: an open network encrypted is joined by it" $?
+crosses; ok "  and a packet crosses" $?
+inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+grep -q 'AKMSuiteSelector=00-0f-ac-18' "$work/sta" && grep -q '\[MFP\]' "$work/sta"
+ok "  hostapd has it by AKM 18, its management frames protected" $?
+sleep 12
+crosses; ok "  and a packet crosses after the group key changed" $?
+leave
+serve plain
+join3 "-" 20 owe
+wait "$joined"
+grep -q '^end unfit' "$work/said" && grep -q 'no OWE' "$work/said"
+ok "  a network of OWE's is not taken for a WPA2 one" $?
+leave
+
 if [ "$failed" -eq 0 ]; then say "VERDICT ok"; else
 	say "VERDICT bad"
 	for log in said station.log hostapd.log sta heard setup.log; do

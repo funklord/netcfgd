@@ -117,6 +117,12 @@ int main(int argc, char **argv)
 	    "  and where its passphrase is kept, for hunting and pecking, by name and never by value");
 	station.networks[0].secret_name[0] = '\0';
 	station.secrets_dir[0] = '\0';
+	/* OWE's (10.1102): no key at all, marked `owe`. */
+	station.networks[1].ways = NCFG_STATION_WAY_OWE;
+	check(ncfg_station_write_config(run, &station, err, sizeof(err)) &&
+	        ncfg_station_read_config(path, &back, err, sizeof(err)) && back.count == 2 &&
+	        back.networks[1].ways == NCFG_STATION_WAY_OWE,
+	    "  and an open network encrypted by OWE, which needs no key");
 	station.networks[0].ways = 0u;
 	station.networks[1].ways = 0u;
 	(void)snprintf(path, sizeof(path), "%s/station/bad0.conf", run);

@@ -68,6 +68,8 @@ typedef struct {
 /* The two ways in this side knows (9.4.2.24.3): a passphrase, and SAE. */
 #define NCFG_WPA_AKM_PSK 2u
 #define NCFG_WPA_AKM_SAE 8u
+/* OWE's (10.1102): an open network's, keyed by Diffie-Hellman in the association. */
+#define NCFG_WPA_AKM_OWE 18u
 /* A management group key, BIP-CMAC-128's: 16 bytes, numbered 4 or 5. */
 #define NCFG_WPA_IGTK_LEN 16u
 
@@ -119,6 +121,10 @@ size_t ncfg_wpa_element(uint8_t *out);
 /* The same for SAE (10.1099): AKM 8, protected management frames capable and
  * required, and BIP-CMAC-128 for them. */
 size_t ncfg_wpa_element_sae(uint8_t *out);
+
+/* OWE's RSN element and offer check (10.1102), as SAE's are, AKM 18. */
+size_t ncfg_wpa_element_owe(uint8_t *out);
+int ncfg_wpa_offered_owe(const uint8_t *element, size_t length, char *why, size_t why_size);
 
 /* Whether a beacon's RSN element offers SAE this side can join: CCMP both ways,
  * AKM 8 among those offered, and protected management frames at least capable.

@@ -516,6 +516,15 @@ static int start_station(const ncfg_service_t *service, const char *run_dir, con
 		ncfg_secret_t  *passphrase;
 		char            why[NCFG_ERROR_MAX];
 
+		/* OWE's network (10.1102): nothing to read, its key made in the association. */
+		if (held[at]->security.kind == NCFG_SECURITY_OWE) {
+			one->ssid_length = held[at]->ssid.length;
+			memcpy(one->ssid, held[at]->ssid.bytes, held[at]->ssid.length);
+			one->ways = NCFG_STATION_WAY_OWE;
+			ncfg_sha256_hex("", 0u, set.digests[set.count]);
+			set.count++;
+			continue;
+		}
 		passphrase = ncfg_secret_resolve(service->secrets, &held[at]->security.psk.passphrase, NULL, why,
 		    sizeof(why));
 		if (!passphrase) {
