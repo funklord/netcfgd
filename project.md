@@ -7107,8 +7107,24 @@ The steps, each committed apart (dirigent 40-44):
    came (10.1090), the fuzz build given neither its headers nor its archive, while the replays,
    linking the plain build, went on passing.
 3. **The SME over nl80211**: SAE is not `CONNECT`'s -- `AUTHENTICATE` with `NL80211_AUTHTYPE_SAE`
-   and the commit and confirm as SAE data, then `ASSOCIATE` with AKM 00-0F-AC:8 and protected
-   management frames required.
+   and the commit and confirm as SAE data (from the transaction sequence number on), the access
+   point's frames back as `AUTHENTICATE` events carrying them whole, then `ASSOCIATE` with SAE's RSN
+   element and the RSNXE (H2E), AKM 8 and protected management frames required; the IGTK installed
+   as BIP-CMAC-128's. Done: `associate_sae` in `hold.c`, the messages and events in
+   `station_wire.c` with `station_wire_test.c` reading them as bytes. A network carries the ways it
+   is joined by (`ways`: passphrase, SAE, or both, SAE first where offered), and the station's file
+   a PT after the digest and `-` for the PMK of a network of SAE's alone; the daemon makes PT from
+   the SSID and the passphrase as it makes a PMK, so **the passphrase is still in no file of the
+   station's**. `ncfg_station_networks` admits WPA3 and WPA2-WPA3 networks.
+   **Found on the way: `keep()` ended on any news.** The SME's events come for `CONNECT` too --
+   its authentication, its association -- and read now, they ended every WPA2 join "for reason 0"
+   on the first hull run; it ends on LEFT and REFUSED alone.
+3b. **Open: hunting and pecking.** Its password element depends on the access point's address, so
+   it is made at the join, from the password itself, which the station's file does not hold. The
+   ways: the station resolving the passphrase's secret at the join (the `estate` provider needs a
+   node the station does not serve), or the daemon answering for the element over a socket. Until
+   one is built a network offering hunting and pecking alone (hostapd's `sae_pwe=0`, its default)
+   is left with that said; H2E-capable ones (`sae_pwe` 1 or 2) are joined.
 4. **AKM 8's keys** (`ncfg_wpa_begin_akm`): the PTK by KDF-SHA256, the MIC by AES-128-CMAC, frames
    of descriptor version 0, SAE's own RSN element (AKM 8, MFPC and MFPR, BIP-CMAC-128), and the IGTK
    KDE read from message 3 and from a group rekey -- required in message 3, since protected

@@ -363,8 +363,17 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 			continue;
 		}
 		if (network->security.kind != NCFG_SECURITY_OPEN) {
-			if (network == ncfg_station_network(desired)) {
-				continue; /* held by the station, where no open network goes before it */
+			/* Held by the station, where no open network goes before it -- every
+			 * one it holds (10.1091), WPA3's among them since 10.1099, and not its
+			 * first alone, which named a second WPA2 network left out. */
+			const ncfg_wifi_network_t *held[NCFG_STATION_NETWORKS_MAX];
+			const size_t               count = ncfg_station_networks(desired, held, NCFG_STATION_NETWORKS_MAX);
+			size_t                     one;
+
+			for (one = 0; one < count && held[one] != network; one++) {
+			}
+			if (one < count) {
+				continue;
 			}
 			if (strlen(left_out) + strlen(network->id) + 4u < sizeof(left_out)) {
 				(void)snprintf(left_out + strlen(left_out), sizeof(left_out) - strlen(left_out),
@@ -387,8 +396,8 @@ void ncfg_plan_radio_station(ncfg_builder_t *builder, const ncfg_interface_t *in
 	}
 	if (left_out[0]) {
 		ncfg_plan_warnf(builder->plan, interface->name,
-		    "%s is joined by netcfgd itself, which joins open networks and one with a WPA2 "
-		    "passphrase for now (decision 0348): %s %s left out. `backend = \"wpa_supplicant\"` "
+		    "%s is joined by netcfgd itself, which joins open networks and those with a WPA2 or "
+		    "WPA3 passphrase for now (decision 0348): %s %s left out. `backend = \"wpa_supplicant\"` "
 		    "joins those", interface->name,
 		    left_out, strchr(left_out, ',') ? "are" : "is");
 	}

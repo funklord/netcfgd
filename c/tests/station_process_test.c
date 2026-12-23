@@ -91,6 +91,22 @@ int main(int argc, char **argv)
 	        strcmp(back.interface, "nosuch0") == 0 && strcmp(back.digests[0], digest) == 0 &&
 	        back.digests[1][0] == 'f',
 	    "  and read back as it was, both networks in their order");
+	/* WPA3 (10.1099): a network of SAE's alone has no PMK, `-`, and its PT after the
+	 * digest; one of both ways has the two. */
+	station.networks[0].ways = NCFG_STATION_WAY_SAE;
+	memset(station.networks[0].pt, 0x3c, sizeof(station.networks[0].pt));
+	station.networks[1].ways = NCFG_STATION_WAY_SAE | NCFG_STATION_WAY_PSK;
+	memset(station.networks[1].pt, 0xc3, sizeof(station.networks[1].pt));
+	(void)snprintf(path, sizeof(path), "%s/station/nosuch0.conf", run);
+	check(ncfg_station_write_config(run, &station, err, sizeof(err)) &&
+	        ncfg_station_read_config(path, &back, err, sizeof(err)) && back.count == 2 &&
+	        back.networks[0].ways == NCFG_STATION_WAY_SAE && back.networks[0].pt[63] == 0x3c &&
+	        back.networks[0].pmk[0] == 0 &&
+	        back.networks[1].ways == (NCFG_STATION_WAY_SAE | NCFG_STATION_WAY_PSK) &&
+	        back.networks[1].pt[0] == 0xc3 && memcmp(back.networks[1].pmk, station.networks[1].pmk, 32) == 0,
+	    "a WPA3 network's SAE key goes in it too, with or without a passphrase's beside it");
+	station.networks[0].ways = 0u;
+	station.networks[1].ways = 0u;
 	(void)snprintf(path, sizeof(path), "%s/station/bad0.conf", run);
 	out = fopen(path, "w");
 	if (out) {

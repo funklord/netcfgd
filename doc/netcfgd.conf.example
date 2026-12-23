@@ -1043,8 +1043,10 @@
 
 # THE RADIO. `backend` picks the supplicant: `wpa_supplicant`, the default,
 # covers every kind of network and wired 802.1X; `netcfgd` is netcfgd's own,
-# which joins open networks and holds one with a WPA2 passphrase, the lowest
-# metric's, and leaves the rest out, saying which (decision 0348).
+# which joins open networks and holds those with a WPA2 or WPA3 passphrase,
+# the first heard by metric, and leaves the rest out, saying which (decision
+# 0348). WPA3 is SAE by hash to element; an access point offering hunting and
+# pecking alone (hostapd's `sae_pwe=0`) is not joined yet (project.md 10.1099).
 
 #device wlan0 {
 #	wifi {

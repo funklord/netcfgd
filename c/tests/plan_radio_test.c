@@ -536,9 +536,12 @@ static void what_netcfgd_does_not_run_is_said_before_it_is_tried(void)
 #define OPEN_NETWORKS \
 	"{\"id\":\"Cafe\",\"ssid\":\"43616665\",\"security\":{\"type\":\"open\"},\"metric\":20}," \
 	"{\"id\":\"Hall\",\"ssid\":\"48616c6c\",\"security\":{\"type\":\"open\"},\"metric\":10},"
+/* A network the station does not join: OWE. Until 10.1099 this was a WPA3 one. */
 #define LAB_NETWORK \
-	"{\"id\":\"Lab\",\"ssid\":\"4c6162\",\"security\":{\"type\":\"psk\",\"proto\":\"wpa3\"," \
-	"\"passphrase\":{\"provider\":\"file\",\"name\":\"lab\"}},\"metric\":40}"
+	"{\"id\":\"Lab\",\"ssid\":\"4c6162\",\"security\":{\"type\":\"owe\"},\"metric\":40}"
+#define WPA3_NETWORK \
+	"{\"id\":\"Loft\",\"ssid\":\"4c6f6674\",\"security\":{\"type\":\"psk\",\"proto\":\"wpa3\"," \
+	"\"passphrase\":{\"provider\":\"file\",\"name\":\"loft\"}},\"metric\":30}"
 #define HOME_NETWORK(metric) \
 	"{\"id\":\"Home\",\"ssid\":\"486f6d65\",\"security\":{\"type\":\"psk\"," \
 	"\"passphrase\":{\"provider\":\"file\",\"name\":\"home\"}},\"metric\":" metric "},"
@@ -571,7 +574,7 @@ static void a_radio_netcfgd_joins_itself_joins_the_open_network_first(void)
 	check(join && join->has_inverse && !join->inverse.u.wifi_join.network,
 	    "  and leaving it is what undoes that");
 	check(plan && planfix_warned(plan, "`Lab` is left out") && !planfix_warned(plan, "`Home`"),
-	    "  and a network only WPA3 joins is said to be left out, and the WPA2 one not");
+	    "  and a network of OWE's is said to be left out, and the WPA2 one not");
 	planfix_release(plan, document, observed);
 
 	plan = planfix_plan(OWN_RADIO, INTERFACE, OWN_NETWORKS, "",
@@ -705,7 +708,19 @@ static void a_network_with_a_passphrase_is_held_by_the_station(void)
 
 		check(count == 3u && strcmp(order[0]->id, "Work") == 0 && strcmp(order[1]->id, "Home") == 0 &&
 		          strcmp(order[2]->id, "Barn") == 0,
-		    "several WPA2 networks are tried by metric, one with none last, and WPA3 alone left out");
+		    "several WPA2 networks are tried by metric, one with none last, and one of OWE's left out");
+	}
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(OWN_RADIO, INTERFACE, HOME_NETWORK("20") WPA3_NETWORK, "",
+	    "\"links\":[" HEARING("") "]", &document, &observed);
+	{
+		const ncfg_wifi_network_t *order[NCFG_STATION_NETWORKS_MAX];
+		const size_t               count = document ? ncfg_station_networks(document, order, NCFG_STATION_NETWORKS_MAX) : 0;
+
+		check(count == 2u && strcmp(order[0]->id, "Home") == 0 && strcmp(order[1]->id, "Loft") == 0 &&
+		        plan && !planfix_warned(plan, "left out"),
+		    "a WPA3 network is the station's too (10.1099), by its metric, and nothing is said left out");
 	}
 	planfix_release(plan, document, observed);
 

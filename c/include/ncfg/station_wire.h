@@ -27,6 +27,7 @@ typedef struct {
 	size_t   ssid_length;
 	uint8_t  security[257];       /* its RSN element whole, id and length included */
 	size_t   security_length;     /* 0 where it has none */
+	int      h2e;                 /* its RSNXE says SAE hash to element (bit 5) */
 } ncfg_station_point_t;
 
 /* One message of a `GET_SCAN` dump (`ncfg_wds_heard_request`). 0 for one that names no
@@ -61,6 +62,25 @@ int ncfg_station_key_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, 
     const uint8_t *bssid, const uint8_t key[16], uint8_t key_index, const uint8_t *rsc, uint32_t seq,
     char *err, size_t err_size);
 
+/*
+ * SAE's way in (10.1099), where CONNECT has none: the station's own SME. An
+ * authentication frame of SAE's to POINT -- its transaction sequence number SEQ,
+ * its STATUS and the BODY after them, as nl80211's SAE data carries them -- and
+ * then the association, with protected management frames required and ELEMENT,
+ * the RSN element (and an RSNXE after it where H2E is used).
+ */
+int ncfg_station_authenticate_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, uint16_t auth_seq, uint16_t status, const uint8_t *body,
+    size_t body_length, uint32_t seq, char *err, size_t err_size);
+int ncfg_station_associate_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t seq,
+    char *err, size_t err_size);
+
+/* Give the kernel the management group key (BIP-CMAC-128), numbered 4 or 5, its
+ * packet number PN six bytes. */
+int ncfg_station_management_key_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t key[16], uint8_t key_index, const uint8_t pn[6], uint32_t seq, char *err, size_t err_size);
+
 /* Let ordinary traffic through. */
 int ncfg_station_open_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     const uint8_t bssid[6], uint32_t seq, char *err, size_t err_size);
@@ -69,13 +89,22 @@ typedef enum {
 	NCFG_STATION_OTHER,      /* another interface's, or nothing this side has to know */
 	NCFG_STATION_JOINED,     /* associated, with `bssid` */
 	NCFG_STATION_REFUSED,    /* the access point said no, with `code`, or never answered: 0 */
-	NCFG_STATION_LEFT        /* not associated any more; `code` the reason, 0 where none came */
+	NCFG_STATION_LEFT,       /* not associated any more; `code` the reason, 0 where none came */
+	NCFG_STATION_AUTHENTICATION /* an authentication frame from `bssid`: `auth_algorithm`,
+	                               `auth_seq`, `code` its status, `body` what follows */
 } ncfg_station_news_t;
+
+/* An authentication frame's body as SAE's are: a commit with a token at most. */
+#define NCFG_STATION_AUTH_BODY_MAX 512u
 
 typedef struct {
 	ncfg_station_news_t news;
 	uint8_t             bssid[6];
 	uint16_t            code;
+	uint16_t            auth_algorithm;
+	uint16_t            auth_seq;
+	uint8_t             body[NCFG_STATION_AUTH_BODY_MAX];
+	size_t              body_length;
 } ncfg_station_event_t;
 
 /* One message of the `mlme` group, about interface INDEX. */

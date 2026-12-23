@@ -155,6 +155,39 @@ static void close_all(holding_t *h)
 /* The strongest access point of the first of AMONG heard that can be joined, its place in
  * WHICH where that is not NULL. 1 found, 0 none, -1 heard and none fit, why in ERR; -2 for
  * a failure. */
+/*
+ * Whether POINT is one NETWORK can be joined at, and how (10.1099): by SAE where the
+ * network may be and the access point offers it with protected management frames and
+ * hash to element, which comes first; else by the passphrase, as WPA2. 1 with
+ * *BY_SAE, or 0 with WHY.
+ */
+static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point, int *by_sae, char *why,
+    size_t why_size)
+{
+	const unsigned ways = network->ways ? network->ways : NCFG_STATION_WAY_PSK;
+	char           sae_why[256] = "";
+
+	*by_sae = 0;
+	if ((ways & NCFG_STATION_WAY_SAE) &&
+	    ncfg_wpa_offered_sae(point->security, point->security_length, sae_why, sizeof(sae_why))) {
+		if (point->h2e) {
+			*by_sae = 1;
+			return 1;
+		}
+		/* Step 3b of 10.1099: the password itself would be needed here, at the
+		 * join, and the station's file holds only what is made from it. */
+		(void)snprintf(sae_why, sizeof(sae_why), "offers SAE by hunting and pecking alone, which "
+		    "netcfgd's own station does not do yet (only hash to element)");
+	}
+	if ((ways & NCFG_STATION_WAY_PSK) && ncfg_wpa_offered(point->security, point->security_length, why, why_size)) {
+		return 1;
+	}
+	if (!(ways & NCFG_STATION_WAY_PSK) || sae_why[0]) {
+		ncfg_error_set(why, why_size, "%s", sae_why[0] ? sae_why : "offers no SAE");
+	}
+	return 0;
+}
+
 static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count, ncfg_station_point_t *best,
     size_t *which)
 {
@@ -175,6 +208,7 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 		ncfg_station_point_t point;
 		char                 why[256];
 		size_t               one;
+		int                  by_sae = 0;
 
 		if (!ncfg_station_point_parse(reply.items[at].bytes, reply.items[at].length, &point, why,
 		        sizeof(why))) {
@@ -189,7 +223,7 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 		if (one == count || one > first) {
 			continue;
 		}
-		if (!ncfg_wpa_offered(point.security, point.security_length, why, sizeof(why))) {
+		if (!fits(&among[one], &point, &by_sae, why, sizeof(why))) {
 			if (found == 0) {
 				found = -1;
 				ncfg_error_set(h->err, h->err_size, "the network %s", why);
@@ -382,6 +416,12 @@ static int carry_out(holding_t *h, const ncfg_station_point_t *point, const ncfg
 		return 0;
 	}
 	ncfg_buf_init(&message, 0);
+	if (out->management &&
+	    !tell(h, &message, ncfg_station_management_key_request(&message, &h->family, h->index, out->igtk,
+	        out->igtk_index, out->igtk_pn, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		return 0;
+	}
+	ncfg_buf_init(&message, 0);
 	return !(out->pairwise && first) ||
 	    tell(h, &message, ncfg_station_open_request(&message, &h->family, h->index, point->bssid,
 	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL);
@@ -492,7 +532,10 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 			if (!next_news(h, &event)) {
 				return NCFG_STATION_BROKEN;
 			}
-			if (event.news != NCFG_STATION_OTHER) {
+			/* **Only an end ends it.** The SME's events (10.1099) come for CONNECT too --
+			 * the authentication and the association, then CONNECT's own -- and taken
+			 * for an end they left every WPA2 join "ended, for reason 0". */
+			if (event.news == NCFG_STATION_LEFT || event.news == NCFG_STATION_REFUSED) {
 				/* 15 is the 4-way handshake given up by the access point. */
 				ncfg_error_set(h->err, h->err_size, "the access point ended it, for reason %u%s",
 				    (unsigned)event.code,
@@ -540,19 +583,12 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 }
 
 /* Associated with POINT, or how it was not. */
-static int associate(holding_t *h, const ncfg_station_point_t *point, int stop, ncfg_station_end_t *end)
+/* Associated with POINT within JOIN_MS, as the kernel says it; 0 with END and a
+ * sentence otherwise. */
+static int wait_joined(holding_t *h, const ncfg_station_point_t *point, int stop, ncfg_station_end_t *end)
 {
-	uint8_t    element[NCFG_WPA_ELEMENT_MAX];
-	const size_t length = ncfg_wpa_element(element);
 	const long until = now_ms() + JOIN_MS;
-	ncfg_buf_t message;
 
-	*end = NCFG_STATION_BROKEN;
-	ncfg_buf_init(&message, 0);
-	if (!tell(h, &message, ncfg_station_connect_request(&message, &h->family, h->index, point, element,
-	        length, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
-		return 0;
-	}
 	for (;;) {
 		struct pollfd        fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
 		ncfg_station_event_t event;
@@ -589,6 +625,133 @@ static int associate(holding_t *h, const ncfg_station_point_t *point, int stop, 
 	}
 }
 
+static int associate(holding_t *h, const ncfg_station_point_t *point, int stop, ncfg_station_end_t *end)
+{
+	uint8_t      element[NCFG_WPA_ELEMENT_MAX];
+	const size_t length = ncfg_wpa_element(element);
+	ncfg_buf_t   message;
+
+	*end = NCFG_STATION_BROKEN;
+	ncfg_buf_init(&message, 0);
+	if (!tell(h, &message, ncfg_station_connect_request(&message, &h->family, h->index, point, element,
+	        length, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		return 0;
+	}
+	return wait_joined(h, point, stop, end);
+}
+
+/* An SAE frame of ours to POINT, as OUT has it. */
+static int send_sae(holding_t *h, const ncfg_station_point_t *point, const ncfg_sae_outcome_t *out)
+{
+	ncfg_buf_t message;
+
+	ncfg_buf_init(&message, 0);
+	return tell(h, &message, ncfg_station_authenticate_request(&message, &h->family, h->index, point, out->seq,
+	    out->status, out->reply, out->reply_length, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL);
+}
+
+/*
+ * WPA3's way in (10.1099), the station its own SME: SAE with POINT by hash to element,
+ * over AUTHENTICATE, then the association with ELEMENT -- SAE's RSN element and the
+ * RSNXE -- and protected management frames required. 1 with SAE's PMK in PMK.
+ */
+static int associate_sae(holding_t *h, const ncfg_station_point_t *point, const uint8_t *element,
+    size_t length, int stop, uint8_t pmk[NCFG_SAE_PMK_LEN], ncfg_station_end_t *end)
+{
+	const long         until = now_ms() + JOIN_MS;
+	ncfg_sae_t         sae;
+	ncfg_sae_outcome_t out;
+	ncfg_buf_t         message;
+	int                done = 0;
+
+	*end = NCFG_STATION_BROKEN;
+	if (!ncfg_sae_begin(&sae, ncfg_sae_crypto(), NULL, 0u, h->station->pt, h->own, point->bssid, 1, &out)) {
+		ncfg_error_set(h->err, h->err_size, "SAE could not begin: %s", out.why);
+		return 0;
+	}
+	if (!send_sae(h, point, &out)) {
+		ncfg_sae_clear(&sae);
+		return 0;
+	}
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: SAE commit sent to %02x:%02x:%02x:%02x:%02x:%02x",
+	    h->station->interface, point->bssid[0], point->bssid[1], point->bssid[2], point->bssid[3],
+	    point->bssid[4], point->bssid[5]);
+	while (!done) {
+		struct pollfd        fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
+		ncfg_station_event_t event;
+		const long           left = until - now_ms();
+
+		*end = NCFG_STATION_TURNED_AWAY;
+		if (left <= 0) {
+			ncfg_error_set(h->err, h->err_size, "the access point did not finish SAE within %d seconds",
+			    JOIN_MS / 1000);
+			ncfg_sae_clear(&sae);
+			return 0;
+		}
+		if (poll(fds, 2, (int)left) <= 0) {
+			continue;
+		}
+		if (fds[0].revents) {
+			ncfg_error_set(h->err, h->err_size, "it was told to leave");
+			*end = NCFG_STATION_STOPPED;
+			ncfg_sae_clear(&sae);
+			return 0;
+		}
+		if (!next_news(h, &event)) {
+			*end = NCFG_STATION_BROKEN;
+			ncfg_sae_clear(&sae);
+			return 0;
+		}
+		if (event.news == NCFG_STATION_REFUSED) {
+			ncfg_error_set(h->err, h->err_size, "the access point never answered SAE");
+			ncfg_sae_clear(&sae);
+			return 0;
+		}
+		if (event.news != NCFG_STATION_AUTHENTICATION || event.auth_algorithm != 3u ||
+		    memcmp(event.bssid, point->bssid, 6) != 0) {
+			continue;
+		}
+		ncfg_sae_receive(&sae, event.auth_seq, event.code, event.body, event.body_length, &out);
+		switch (out.verdict) {
+		case NCFG_SAE_SEND:
+			if (!send_sae(h, point, &out)) {
+				ncfg_sae_clear(&sae);
+				*end = NCFG_STATION_BROKEN;
+				return 0;
+			}
+			break;
+		case NCFG_SAE_DONE:
+			memcpy(pmk, sae.pmk, NCFG_SAE_PMK_LEN);
+			done = 1;
+			break;
+		case NCFG_SAE_FAIL:
+			ncfg_error_set(h->err, h->err_size, "SAE: %s", out.why);
+			ncfg_sae_clear(&sae);
+			return 0;
+		case NCFG_SAE_IGNORE:
+		default:
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: an SAE frame passed over: %s",
+			    h->station->interface, out.why);
+			break;
+		}
+	}
+	ncfg_sae_clear(&sae);
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: SAE done; associating, protected management frames required",
+	    h->station->interface);
+	ncfg_buf_init(&message, 0);
+	*end = NCFG_STATION_BROKEN;
+	if (!tell(h, &message, ncfg_station_associate_request(&message, &h->family, h->index, point, element,
+	        length, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		explicit_bzero(pmk, NCFG_SAE_PMK_LEN);
+		return 0;
+	}
+	if (!wait_joined(h, point, stop, end)) {
+		explicit_bzero(pmk, NCFG_SAE_PMK_LEN);
+		return 0;
+	}
+	return 1;
+}
+
 ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_wpa_crypto_t *crypto,
     int stop, void (*up)(void *context, const uint8_t bssid[6]), void *context, char *err,
     size_t err_size)
@@ -618,15 +781,39 @@ ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, con
 	ncfg_netlink_init(&h.news);
 	if (open_all(&h)) {
 		switch (look(&h, stop, &point)) {
-		case 1:
-			if (!ncfg_wpa_begin(&wpa, crypto, station->pmk, h.own, point.bssid, element,
-			        ncfg_wpa_element(element), point.security, point.security_length)) {
+		case 1: {
+			int  by_sae = 0;
+			char why[256];
+
+			(void)fits(station, &point, &by_sae, why, sizeof(why));
+			if (by_sae) {
+				/* SAE's RSN element, and the RSNXE saying hash to element, both in the
+				 * association and repeated in message 2. */
+				uint8_t      pmk[NCFG_SAE_PMK_LEN];
+				const size_t length = ncfg_wpa_element_sae(element);
+
+				element[length] = 244u;
+				element[length + 1u] = 1u;
+				element[length + 2u] = 0x20u;
+				if (associate_sae(&h, &point, element, length + 3u, stop, pmk, &end)) {
+					if (!ncfg_wpa_begin_akm(&wpa, crypto, NCFG_WPA_AKM_SAE, pmk, h.own, point.bssid, element,
+					        length + 3u, point.security, point.security_length)) {
+						ncfg_error_set(err, err_size, "the key exchange could not be begun for SAE");
+						end = NCFG_STATION_BROKEN;
+					} else {
+						end = keep(&h, &wpa, &point, stop, up, context);
+					}
+				}
+				explicit_bzero(pmk, sizeof(pmk));
+			} else if (!ncfg_wpa_begin(&wpa, crypto, station->pmk, h.own, point.bssid, element,
+			               ncfg_wpa_element(element), point.security, point.security_length)) {
 				ncfg_error_set(err, err_size, "the key exchange could not be begun");
 			} else if (associate(&h, &point, stop, &end)) {
 				end = keep(&h, &wpa, &point, stop, up, context);
 			}
 			ncfg_wpa_forget(&wpa);
 			break;
+		}
 		case 0:
 			ncfg_error_set(err, err_size, "no access point of that name is heard");
 			end = NCFG_STATION_NOT_HEARD;

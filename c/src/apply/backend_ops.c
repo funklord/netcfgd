@@ -482,7 +482,10 @@ static int start_upnp(const ncfg_service_t *service, const char *run_dir, const 
 /*
  * netcfgd's own station (10.1091): the network `ncfg_station_network` names, its key made
  * here from the stored passphrase and handed over in a file of root's, with the
- * passphrase's digest beside it. The passphrase itself goes nowhere.
+ * passphrase's digest beside it. The passphrase itself goes nowhere. **A WPA3 network's
+ * key is SAE's PT** (10.1099), made here the same way -- from the SSID and the passphrase
+ * -- so SAE by hash to element needs no passphrase in the station either; a network of
+ * WPA2 and WPA3 gets both, and the station takes SAE where the access point offers it.
  */
 static int start_station(const ncfg_service_t *service, const char *run_dir, const char *iface,
     char *err, size_t err_size)
@@ -495,7 +498,7 @@ static int start_station(const ncfg_service_t *service, const char *run_dir, con
 
 	if (count == 0u) {
 		ncfg_error_set(err, err_size, "backend.start asks for netcfgd's station on %s, and the document "
-		    "has no network with a WPA2 passphrase for it to hold", iface);
+		    "has no network with a WPA2 or WPA3 passphrase for it to hold", iface);
 		return 0;
 	}
 	if (!service->secrets) {
@@ -521,8 +524,23 @@ static int start_station(const ncfg_service_t *service, const char *run_dir, con
 		one->ssid_length = held[at]->ssid.length;
 		memcpy(one->ssid, held[at]->ssid.bytes, held[at]->ssid.length);
 		ncfg_sha256_hex(ncfg_secret_expose(passphrase), strlen(ncfg_secret_expose(passphrase)), set.digests[set.count]);
-		ok = ncfg_wpa_pmk(ncfg_wpa_crypto(), ncfg_secret_expose(passphrase), one->ssid, one->ssid_length, one->pmk,
-		    why, sizeof(why));
+		{
+			const ncfg_psk_proto_t proto = held[at]->security.psk.proto;
+			const char            *phrase = ncfg_secret_expose(passphrase);
+
+			one->ways = 0u;
+			if (proto != NCFG_PSK_PROTO_WPA3 &&
+			    ncfg_wpa_pmk(ncfg_wpa_crypto(), phrase, one->ssid, one->ssid_length, one->pmk, why, sizeof(why))) {
+				one->ways |= NCFG_STATION_WAY_PSK;
+			}
+			if (proto != NCFG_PSK_PROTO_WPA2 &&
+			    ncfg_sae_pt(one->ssid, one->ssid_length, phrase, strlen(phrase), one->pt)) {
+				one->ways |= NCFG_STATION_WAY_SAE;
+			} else if (proto != NCFG_PSK_PROTO_WPA2) {
+				(void)snprintf(why, sizeof(why), "no SAE key could be made from its passphrase");
+			}
+			ok = one->ways != 0u;
+		}
 		ncfg_secret_free(passphrase);
 		if (!ok) {
 			ncfg_log_emitf("station", NCFG_LOG_WARNING, "`%s` is left out of %s's station: %s", held[at]->id,

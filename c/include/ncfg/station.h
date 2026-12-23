@@ -16,17 +16,25 @@
 #define NCFG_STATION_H
 
 #include "ncfg/document.h"
+#include "ncfg/sae.h"
 #include "ncfg/wpa.h"
 
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 
+/* The ways a network is joined (10.1099): its passphrase (WPA2), SAE (WPA3), or
+ * either, SAE first where the access point offers it. 0 is the passphrase's. */
+#define NCFG_STATION_WAY_PSK 1u
+#define NCFG_STATION_WAY_SAE 2u
+
 typedef struct {
 	const char *interface;
 	uint8_t     ssid[32];
 	size_t      ssid_length;
 	uint8_t     pmk[NCFG_WPA_PMK_LEN];
+	unsigned    ways;                     /* NCFG_STATION_WAY_*, 0 the passphrase's alone */
+	uint8_t     pt[NCFG_SAE_ELEMENT_LEN]; /* SAE's PT, by hash to element, where WAY_SAE */
 } ncfg_station_t;
 
 typedef enum {

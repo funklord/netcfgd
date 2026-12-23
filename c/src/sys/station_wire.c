@@ -17,6 +17,12 @@
 /* 00-0F-AC:4 and 00-0F-AC:2, as nl80211 writes a suite. */
 #define SUITE_CCMP 0x000fac04u
 #define SUITE_PSK 0x000fac02u
+#define SUITE_SAE 0x000fac08u
+#define SUITE_BIP_CMAC 0x000fac06u
+/* 802.11's authentication frame: a management header of 24 bytes, then the
+ * algorithm, the transaction sequence number and the status, two bytes each. */
+#define AUTH_HEADER 24u
+#define AUTH_FIXED  6u
 
 /* The SSID and the RSN element of a run of elements. */
 static int read_elements(const ncfg_wire_attr_t *elements, ncfg_station_point_t *out, char *err,
@@ -38,6 +44,10 @@ static int read_elements(const ncfg_wire_attr_t *elements, ncfg_station_point_t 
 		} else if (element[0] == 0x30u && out->security_length == 0u) {
 			memcpy(out->security, element, size + 2u);
 			out->security_length = size + 2u;
+		} else if (element[0] == 244u && size >= 1u) {
+			/* The RSNXE (9.4.2.241): its first byte's low four bits its length less
+			 * one, then capabilities; bit 5, SAE hash to element (10.1099). */
+			out->h2e = (element[2] & 0x20u) != 0u;
 		}
 		at += size + 2u;
 	}
@@ -145,6 +155,73 @@ int ncfg_station_connect_request(ncfg_buf_t *out, const ncfg_genl_family_t *fami
 	return finish(out, family, NL80211_CMD_CONNECT, index, &attrs, seq, err, err_size);
 }
 
+int ncfg_station_authenticate_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, uint16_t auth_seq, uint16_t status, const uint8_t *body,
+    size_t body_length, uint32_t seq, char *err, size_t err_size)
+{
+	uint8_t    data[4u + NCFG_STATION_AUTH_BODY_MAX];
+	ncfg_buf_t attrs;
+
+	if (body_length > NCFG_STATION_AUTH_BODY_MAX || (!body && body_length)) {
+		ncfg_error_set(err, err_size, "an authentication frame of %zu bytes is more than SAE's",
+		    body_length);
+		return 0;
+	}
+	/* SAE data begins at the transaction sequence number, little-endian. */
+	data[0] = (uint8_t)(auth_seq & 0xffu);
+	data[1] = (uint8_t)(auth_seq >> 8);
+	data[2] = (uint8_t)(status & 0xffu);
+	data[3] = (uint8_t)(status >> 8);
+	if (body_length) {
+		memcpy(data + 4, body, body_length);
+	}
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_MAC, point->bssid, sizeof(point->bssid));
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_SSID, point->ssid, point->ssid_length);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WIPHY_FREQ, point->frequency);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_AUTH_TYPE, NL80211_AUTHTYPE_SAE);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_SAE_DATA, data, 4u + body_length);
+	return finish(out, family, NL80211_CMD_AUTHENTICATE, index, &attrs, seq, err, err_size);
+}
+
+int ncfg_station_associate_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t seq,
+    char *err, size_t err_size)
+{
+	ncfg_buf_t attrs;
+
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_MAC, point->bssid, sizeof(point->bssid));
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_SSID, point->ssid, point->ssid_length);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WIPHY_FREQ, point->frequency);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_IE, element, element_length);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_USE_MFP, NL80211_MFP_REQUIRED);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WPA_VERSIONS, NL80211_WPA_VERSION_3);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_CIPHER_SUITES_PAIRWISE, SUITE_CCMP);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_CIPHER_SUITE_GROUP, SUITE_CCMP);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_AKM_SUITES, SUITE_SAE);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_CONTROL_PORT, "", 0);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_SOCKET_OWNER, "", 0);
+	return finish(out, family, NL80211_CMD_ASSOCIATE, index, &attrs, seq, err, err_size);
+}
+
+int ncfg_station_management_key_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t key[16], uint8_t key_index, const uint8_t pn[6], uint32_t seq, char *err, size_t err_size)
+{
+	ncfg_buf_t attrs;
+
+	if (key_index != 4u && key_index != 5u) {
+		ncfg_error_set(err, err_size, "a management group key is numbered 4 or 5, not %u", (unsigned)key_index);
+		return 0;
+	}
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_KEY_DATA, key, 16);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_KEY_CIPHER, SUITE_BIP_CMAC);
+	ncfg_wire_attr_put_u8(&attrs, NL80211_ATTR_KEY_IDX, key_index);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_KEY_SEQ, pn, 6);
+	return finish(out, family, NL80211_CMD_NEW_KEY, index, &attrs, seq, err, err_size);
+}
+
 int ncfg_station_key_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     const uint8_t *bssid, const uint8_t key[16], uint8_t key_index, const uint8_t *rsc, uint32_t seq,
     char *err, size_t err_size)
@@ -194,9 +271,46 @@ int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
 	    !ncfg_genl_payload_attrs(payload, length, &attrs, err, err_size)) {
 		return 0;
 	}
-	if ((header.cmd != NL80211_CMD_CONNECT && header.cmd != NL80211_CMD_DISCONNECT) ||
+	if ((header.cmd != NL80211_CMD_CONNECT && header.cmd != NL80211_CMD_DISCONNECT &&
+	        header.cmd != NL80211_CMD_AUTHENTICATE && header.cmd != NL80211_CMD_ASSOCIATE) ||
 	    ncfg_wire_attrs_find(&attrs, NL80211_ATTR_IFINDEX, &attr, err, err_size) != NCFG_WIRE_OK ||
 	    !ncfg_wire_attr_u32(&attr, &about, err, err_size) || about != index) {
+		return 1;
+	}
+	/*
+	 * The SME's two (10.1099): a frame the access point sent, whole, or the
+	 * kernel's word that none came. An authentication frame is handed up as it
+	 * is; an association response says yes or no by its status, after the
+	 * capabilities, and a yes is JOINED as CONNECT's is.
+	 */
+	if (header.cmd == NL80211_CMD_AUTHENTICATE || header.cmd == NL80211_CMD_ASSOCIATE) {
+		const uint8_t *frame;
+
+		if (ncfg_wire_attrs_find(&attrs, NL80211_ATTR_FRAME, &attr, err, err_size) != NCFG_WIRE_OK) {
+			if (ncfg_wire_attrs_find(&attrs, NL80211_ATTR_TIMED_OUT, &attr, err, err_size) == NCFG_WIRE_OK) {
+				out->news = NCFG_STATION_REFUSED; /* code 0: never answered */
+			}
+			return 1;
+		}
+		frame = attr.value;
+		if (attr.length < AUTH_HEADER + AUTH_FIXED) {
+			return 1;
+		}
+		memcpy(out->bssid, frame + 16, sizeof(out->bssid));
+		if (header.cmd == NL80211_CMD_ASSOCIATE) {
+			out->code = (uint16_t)(frame[AUTH_HEADER + 2u] | frame[AUTH_HEADER + 3u] << 8);
+			out->news = out->code == 0u ? NCFG_STATION_JOINED : NCFG_STATION_REFUSED;
+			return 1;
+		}
+		if ((frame[0] & 0xfcu) != 0xb0u || attr.length - AUTH_HEADER - AUTH_FIXED > sizeof(out->body)) {
+			return 1; /* no authentication frame, or more than SAE's */
+		}
+		out->auth_algorithm = (uint16_t)(frame[AUTH_HEADER] | frame[AUTH_HEADER + 1u] << 8);
+		out->auth_seq = (uint16_t)(frame[AUTH_HEADER + 2u] | frame[AUTH_HEADER + 3u] << 8);
+		out->code = (uint16_t)(frame[AUTH_HEADER + 4u] | frame[AUTH_HEADER + 5u] << 8);
+		out->body_length = attr.length - AUTH_HEADER - AUTH_FIXED;
+		memcpy(out->body, frame + AUTH_HEADER + AUTH_FIXED, out->body_length);
+		out->news = NCFG_STATION_AUTHENTICATION;
 		return 1;
 	}
 	if (header.cmd == NL80211_CMD_DISCONNECT) {

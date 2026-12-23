@@ -36,8 +36,8 @@
 /* How long a start waits for the pid file, and a stop for the process to go. */
 #define STATION_PATIENCE_MS 3000
 #define STATION_STEP_MS 25
-/* A config is four short lines. */
-#define STATION_CONFIG_MAX 1024u
+/* A config is an interface and a line a network, an SAE one about 330 bytes. */
+#define STATION_CONFIG_MAX 4096u
 
 static void nap(int milliseconds)
 {
@@ -95,6 +95,7 @@ int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, ch
 	char   path[NCFG_STATION_PATH_MAX];
 	char   ssid[2u * 32u + 1u];
 	char   pmk[2u * NCFG_WPA_PMK_LEN + 1u];
+	char   pt[1u + 2u * NCFG_SAE_ELEMENT_LEN + 1u];
 	char   text[STATION_CONFIG_MAX];
 	size_t used;
 	size_t at;
@@ -122,8 +123,20 @@ int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, ch
 			return 0;
 		}
 		hex_of(one->ssid, one->ssid_length, ssid);
-		hex_of(one->pmk, NCFG_WPA_PMK_LEN, pmk);
-		length = snprintf(text + used, sizeof(text) - used, "network %s %s %s\n", ssid, pmk, set->digests[at]);
+		/* `network SSID PMK DIGEST [PT]`: the PMK `-` where the network is SAE's
+		 * alone, and SAE's PT after the digest where it is joined by SAE (10.1099). */
+		if (one->ways == NCFG_STATION_WAY_SAE) {
+			(void)snprintf(pmk, sizeof(pmk), "-");
+		} else {
+			hex_of(one->pmk, NCFG_WPA_PMK_LEN, pmk);
+		}
+		pt[0] = '\0';
+		if (one->ways & NCFG_STATION_WAY_SAE) {
+			pt[0] = ' ';
+			hex_of(one->pt, NCFG_SAE_ELEMENT_LEN, pt + 1);
+		}
+		length = snprintf(text + used, sizeof(text) - used, "network %s %s %s%s\n", ssid, pmk, set->digests[at],
+		    pt);
 		used = length > 0 && (size_t)length < sizeof(text) - used ? used + (size_t)length : sizeof(text);
 	}
 	if (used >= sizeof(text)) {
@@ -132,6 +145,7 @@ int ncfg_station_write_config(const char *run, const ncfg_station_set_t *set, ch
 	ok = used < sizeof(text) && ncfg_backend_write_file(path, text, used, 0600, err, err_size);
 	explicit_bzero(text, sizeof(text));
 	explicit_bzero(pmk, sizeof(pmk));
+	explicit_bzero(pt, sizeof(pt));
 	return ok;
 }
 
@@ -179,14 +193,24 @@ int ncfg_station_read_config(const char *path, ncfg_station_set_t *set, char *er
 		{
 			ncfg_station_t *one = &set->networks[set->count];
 			const size_t    ssid_hex = strlen(ssid);
+			char           *pt = strchr(digest, ' ');
+			const int       sae_only = strcmp(pmk, "-") == 0;
 
+			if (pt) {
+				*pt++ = '\0';
+			}
+			memset(one, 0, sizeof(*one));
+			/* `-` for the PMK of a network of SAE's alone, then SAE's PT. */
 			if (ssid_hex == 0u || ssid_hex > 64u || ssid_hex % 2u != 0u ||
 			    !bytes_of(ssid, ssid_hex, one->ssid, ssid_hex / 2u) ||
-			    !bytes_of(pmk, strlen(pmk), one->pmk, NCFG_WPA_PMK_LEN) ||
+			    (!sae_only && !bytes_of(pmk, strlen(pmk), one->pmk, NCFG_WPA_PMK_LEN)) ||
+			    (sae_only && !pt) || (pt && !bytes_of(pt, strlen(pt), one->pt, NCFG_SAE_ELEMENT_LEN)) ||
 			    strlen(digest) != NCFG_STATION_DIGEST_HEX - 1u) {
+				explicit_bzero(one, sizeof(*one));
 				whole = 0;
 				continue;
 			}
+			one->ways = (sae_only ? 0u : NCFG_STATION_WAY_PSK) | (pt ? NCFG_STATION_WAY_SAE : 0u);
 			one->ssid_length = ssid_hex / 2u;
 			memcpy(set->digests[set->count], digest, NCFG_STATION_DIGEST_HEX);
 			set->count++;
@@ -211,9 +235,9 @@ size_t ncfg_station_networks(const ncfg_document_t *desired, const ncfg_wifi_net
 		const ncfg_wifi_network_t *network = &desired->networks[at];
 		size_t                     place;
 
-		/* WPA3 alone is SAE, which this station does not do yet (0348's third step). */
+		/* A passphrase's network, WPA2, WPA3 (SAE, 10.1099) or either. */
 		if (!network->ssid.has || !network->autoconnect || network->security.kind != NCFG_SECURITY_PSK ||
-		    network->security.psk.proto == NCFG_PSK_PROTO_WPA3 || !network->security.psk.passphrase.name) {
+		    !network->security.psk.passphrase.name) {
 			continue;
 		}
 		/* In by metric: a metric before none, and ties and those with none as written. */

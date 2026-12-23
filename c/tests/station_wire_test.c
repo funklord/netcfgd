@@ -229,6 +229,107 @@ static ncfg_station_news_t news(uint8_t cmd, uint32_t index, int status, int rea
 	return event->news;
 }
 
+/* An SME's event (10.1099): CMD about interface 7 carrying FRAME whole. */
+static ncfg_station_news_t frame_news(uint8_t cmd, const uint8_t *frame, size_t length,
+    ncfg_station_event_t *event)
+{
+	ncfg_genl_header_t header = { 0, 1 };
+	ncfg_buf_t         out;
+
+	header.cmd = cmd;
+	ncfg_buf_init(&out, 0);
+	ncfg_genl_header_encode(&header, &out);
+	ncfg_wire_attr_put_u32(&out, NL80211_ATTR_IFINDEX, 7);
+	if (frame) {
+		ncfg_wire_attr_put(&out, NL80211_ATTR_FRAME, frame, length);
+	} else {
+		ncfg_wire_attr_put(&out, NL80211_ATTR_TIMED_OUT, "", 0);
+	}
+	(void)ncfg_station_event_parse(out.data, out.length, 7, event, err, sizeof(err));
+	ncfg_buf_free(&out);
+	return event->news;
+}
+
+/* SAE's messages and the SME's events (10.1099). */
+static void sae_messages(void)
+{
+	static const uint8_t key[16] = "a key of sixteen";
+	static const uint8_t pn[6] = { 1, 2, 3, 4, 5, 6 };
+	static const uint8_t commit[4] = { 19, 0, 0xaa, 0xbb };
+	ncfg_station_point_t point;
+	uint8_t              element[NCFG_WPA_ELEMENT_MAX];
+	const size_t         length = ncfg_wpa_element_sae(element);
+	ncfg_buf_t           message;
+	ncfg_buf_t           body;
+	ncfg_wire_attrs_t    attrs;
+	ncfg_station_event_t event;
+	uint8_t              frame[24 + 6 + 98];
+	const uint8_t        sae_data[8] = { 1, 0, 126, 0, 19, 0, 0xaa, 0xbb };
+	uint32_t             cipher = 0x000fac06u;
+
+	memset(&point, 0, sizeof(point));
+	memcpy(point.bssid, "\2\0\0\0\0\2", 6);
+	memcpy(point.ssid, "house", 5);
+	point.ssid_length = 5;
+	point.frequency = 2412;
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_authenticate_request(&message, &family, 7, &point, 1, 126, commit,
+	          sizeof(commit), 9, err, sizeof(err)), NL80211_CMD_AUTHENTICATE, &body, &attrs) &&
+	        has_number(&attrs, NL80211_ATTR_AUTH_TYPE, NL80211_AUTHTYPE_SAE) &&
+	        has(&attrs, NL80211_ATTR_SAE_DATA, sae_data, sizeof(sae_data)) &&
+	        has(&attrs, NL80211_ATTR_MAC, point.bssid, 6) && has(&attrs, NL80211_ATTR_SSID, "house", 5) &&
+	        has_number(&attrs, NL80211_ATTR_WIPHY_FREQ, 2412),
+	    "SAE's commit goes in AUTHENTICATE, from its sequence number and status on");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_associate_request(&message, &family, 7, &point, element, length, 10, err,
+	          sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
+	        has_number(&attrs, NL80211_ATTR_USE_MFP, NL80211_MFP_REQUIRED) &&
+	        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac08u) && has(&attrs, NL80211_ATTR_IE, element, length) &&
+	        has(&attrs, NL80211_ATTR_CONTROL_PORT, "", 0),
+	    "  and the association requires protected management frames, AKM 8");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_management_key_request(&message, &family, 7, key, 4, pn, 11, err,
+	          sizeof(err)), NL80211_CMD_NEW_KEY, &body, &attrs) &&
+	        has(&attrs, NL80211_ATTR_KEY_CIPHER, &cipher, 4) && has(&attrs, NL80211_ATTR_KEY_SEQ, pn, 6) &&
+	        lacks(&attrs, NL80211_ATTR_MAC),
+	    "the management group key is BIP-CMAC-128's, with its packet number");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
+	ncfg_buf_init(&message, 0);
+	check(!ncfg_station_management_key_request(&message, &family, 7, key, 1, pn, 12, err, sizeof(err)),
+	    "  and one numbered 1 is refused");
+	ncfg_buf_free(&message);
+
+	/* The access point's commit: a management header, SAE (3), sequence 1, status 126. */
+	memset(frame, 0, sizeof(frame));
+	frame[0] = 0xb0;
+	memcpy(frame + 16, "\2\0\0\0\0\2", 6);
+	frame[24] = 3;
+	frame[26] = 1;
+	frame[28] = 126;
+	frame[30] = 19;
+	check(frame_news(NL80211_CMD_AUTHENTICATE, frame, sizeof(frame), &event) == NCFG_STATION_AUTHENTICATION &&
+	        event.auth_algorithm == 3u && event.auth_seq == 1u && event.code == 126u && event.body_length == 98u &&
+	        event.body[0] == 19 && event.bssid[5] == 2,
+	    "an authentication frame is handed up: algorithm, sequence, status, body and sender");
+	check(frame_news(NL80211_CMD_AUTHENTICATE, frame, 29, &event) == NCFG_STATION_OTHER,
+	    "  one shorter than its fixed fields is none");
+	check(frame_news(NL80211_CMD_AUTHENTICATE, NULL, 0, &event) == NCFG_STATION_REFUSED && event.code == 0u,
+	    "  and one that never came is a refusal by nobody");
+	memset(frame, 0, sizeof(frame));
+	frame[0] = 0x10;
+	memcpy(frame + 16, "\2\0\0\0\0\2", 6);
+	check(frame_news(NL80211_CMD_ASSOCIATE, frame, 30, &event) == NCFG_STATION_JOINED && event.bssid[5] == 2,
+	    "an association response of status 0 is joined");
+	frame[26] = 53;
+	check(frame_news(NL80211_CMD_ASSOCIATE, frame, 30, &event) == NCFG_STATION_REFUSED && event.code == 53u,
+	    "  and of another, refused with it");
+}
+
 /* A message of a station dump: the access point's address and, where `signal` is
  * not 1, its signal in the info nest. */
 static void station_message(ncfg_buf_t *out, const uint8_t mac[6], int signal)
@@ -278,6 +379,7 @@ int main(void)
 	requests();
 	replies();
 	the_link_signal();
+	sae_messages();
 	check(news(NL80211_CMD_CONNECT, 7, 0, -1, 0, &event) == NCFG_STATION_JOINED && event.bssid[0] == 2,
 	    "a CONNECT with status 0 is joined, and to whom");
 	check(news(NL80211_CMD_CONNECT, 7, 17, -1, 0, &event) == NCFG_STATION_REFUSED && event.code == 17,
