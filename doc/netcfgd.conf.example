@@ -610,18 +610,16 @@
 #	}
 #}
 
-# SWITCHED OFF BY THE ESTATE (project.md 10.1096). A machine whose estate wakes
-# it (a device with `ethtool { wol = "g" }`) can also be switched off by it:
-# `idle_off` is how many seconds, from 60, nothing holds it before it goes, and
-# `switch_off` the shell that does it, run as root by this machine's fuzznet
-# node once that time has passed -- read when netcfgd starts, so a change needs
-# a restart. `ncfg hold MACHINE MINUTES` keeps one up, `ncfg holds` says what
-# does. `switch_off` is written by root alone, like a hook.
+# SWITCHED OFF BY THE ESTATE (project.md 10.1096, 10.1097). A machine whose
+# estate wakes it (a device with `ethtool { wol = "g" }`) can also be switched
+# off by it: `idle_off` is how many seconds, from 60, nothing holds it before
+# it goes. How it goes off is the machine's fuzznet node's own -- its system's
+# poweroff, or `switch-off COMMAND` in fuzznet's start.conf. `ncfg hold MACHINE
+# MINUTES` keeps one up, `ncfg holds` says what does.
 
 #global {
 #	node {
-#		idle_off   = 3600
-#		switch_off = "/usr/sbin/poweroff"
+#		idle_off = 3600
 #	}
 #}
 

@@ -832,11 +832,10 @@ static void lower_in_use(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
 }
 
 /*
- * `node { idle_off = 3600; switch_off = "..." }` inside `global` (10.1096):
- * how the estate switches this machine off, through the fuzznet node netcfgd
- * serves. `idle_off` is seconds from 60, fuzznet's `host/idle-off`;
- * `switch_off` a shell command, run as root by fuzznet once nothing holds the
- * machine. Neither written, the block is no block.
+ * `node { idle_off = 3600 }` inside `global` (10.1096): how long nothing holds
+ * this machine before the estate switches it off, fuzznet's `host/idle-off`,
+ * seconds from 60. How it goes off is fuzznet's own (10.1097). Unwritten, the
+ * block is no block.
  */
 static void lower_node(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
 {
@@ -859,7 +858,7 @@ static void lower_node(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
 		int64_t                      seconds;
 
 		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
-			ncfg_diag(ctx, inner->span, "`node` holds `idle_off` and `switch_off`, and no blocks");
+			ncfg_diag(ctx, inner->span, "`node` holds `idle_off`, and no blocks");
 			continue;
 		}
 		assignment = &item->as.assignment;
@@ -878,29 +877,16 @@ static void lower_node(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner)
 			}
 			node->idle_off.has = 1;
 			node->idle_off.value = seconds;
-		} else if (strcmp(assignment->key, "switch_off") == 0) {
-			char *command = ncfg_as_string(ctx, assignment->value);
-
-			if (!command) {
-				continue;
-			}
-			if (!command[0] || strchr(command, '\n')) {
-				ncfg_diag(ctx, assignment->value->span,
-				    "`switch_off` is one line of shell that switches this machine off, run as "
-				    "root, such as \"/usr/sbin/poweroff\"");
-				free(command);
-				continue;
-			}
-			free(node->switch_off);
-			node->switch_off = command;
 		} else {
+			/* `switch_off` was one until the holder gave the way off to fuzznet
+			 * (10.1097), so where it went is said to anybody who writes it. */
 			ncfg_diag(ctx, assignment->span,
-			    "`%s` is not a node key: `idle_off` (seconds with nothing holding this "
-			    "machine before the estate switches it off) and `switch_off` (the command "
-			    "that does)", assignment->key);
+			    "`%s` is not a node key: `idle_off` is, the seconds with nothing holding this "
+			    "machine before the estate switches it off; how it goes off is fuzznet's own, "
+			    "or `switch-off COMMAND` in fuzznet's start.conf", assignment->key);
 		}
 	}
-	if (!node->idle_off.has && !node->switch_off) {
+	if (!node->idle_off.has) {
 		free(node);
 		return;
 	}

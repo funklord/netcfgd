@@ -371,8 +371,6 @@ typedef enum {
 	NCFG_PRIV_AUTHORIZATION,
 	/* Hands a device netcfgd creates to a named user or group. */
 	NCFG_PRIV_PRINCIPAL,
-	/* A shell command the machine's fuzznet node runs as root (10.1096). */
-	NCFG_PRIV_COMMAND,
 	NCFG_PRIV_COUNT
 } ncfg_privilege_reason_t;
 

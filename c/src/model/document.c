@@ -2913,8 +2913,7 @@ static const ncfg_type_t in_use_type = TYPE("in use", in_use_fields);
 
 static const ncfg_field_t node_fields[] = {
 	{ .name = "idle_off", .kind = NCFG_F_OPT_INT, .low = 60, .high = 1000000000LL,
-	    .offset = offsetof(ncfg_node_policy_t, idle_off) },
-	{ .name = "switch_off", .kind = NCFG_F_STR, .offset = offsetof(ncfg_node_policy_t, switch_off) }
+	    .offset = offsetof(ncfg_node_policy_t, idle_off) }
 };
 static const ncfg_type_t node_type = TYPE("node", node_fields);
 

@@ -648,19 +648,10 @@ static void render_in_use(const ncfg_in_use_policy_t *policy, ncfg_buf_t *body)
 /* `node { ... }` (10.1096): only what was written. */
 static void render_node(const ncfg_node_policy_t *node, ncfg_buf_t *body)
 {
-	if (!node || (!node->idle_off.has && !node->switch_off)) {
+	if (!node || !node->idle_off.has) {
 		return;
 	}
-	ncfg_buf_add_text(body, "\tnode {\n");
-	if (node->idle_off.has) {
-		ncfg_buf_addf(body, "\t\tidle_off = %lld\n", (long long)node->idle_off.value);
-	}
-	if (node->switch_off) {
-		ncfg_buf_add_text(body, "\t\tswitch_off = ");
-		ncfg_render_quote(body, node->switch_off);
-		ncfg_buf_add_char(body, '\n');
-	}
-	ncfg_buf_add_text(body, "\t}\n");
+	ncfg_buf_addf(body, "\tnode {\n\t\tidle_off = %lld\n\t}\n", (long long)node->idle_off.value);
 }
 
 static void render_remote(const ncfg_remote_policy_t *remote, ncfg_buf_t *body)
@@ -2312,15 +2303,6 @@ int ncfg_render(const ncfg_document_t *document, const ncfg_overrides_t *overrid
 	refuse_unusable_names(document, missing);
 	refuse_nameless_secrets(document, missing);
 	refuse_unwritable_strings(document, missing);
-	/* `node { switch_off }` (10.1096) is one line of shell, which the lowering
-	 * holds it to: an empty one is no command, and fuzznet would refuse to
-	 * start on `--switch-off=` with nothing after it. */
-	if (document->globals.node && document->globals.node->switch_off &&
-	    (!document->globals.node->switch_off[0] || strchr(document->globals.node->switch_off, '\n'))) {
-		ncfg_render_refuse(missing, "global", "node",
-		    "`switch_off` is empty or more than one line, and the language takes one line of "
-		    "shell");
-	}
 
 	/* `schema_version` and `generated_by` are deliberately not written: the
 	 * configuration language cannot express either, and the compiler

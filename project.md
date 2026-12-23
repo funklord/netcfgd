@@ -7093,6 +7093,7 @@ verbs, and the copies had drifted apart -- measured that day, netcfgd against di
 | `list` | rows named by the estate | as fuzznet gives them |
 | answer's line end | dropped since 80c0a13e | dropped |
 | idle time and switch-off | `global { node }` since b2652586 (10.1096) | `[node] idle_off, switch_off` |
+| (and since) | the way off fuzznet's own, 72a7210c; netcfgd keeps `idle_off` | retiring `switch_off` |
 
 - **Fixed here meanwhile: a hold's owner is its name AND uid** (`name-UID_why`), diskcfgd's
   form. The name alone made `a.b` and `a_b`, `Root` and `root` one owner, so one could let the
@@ -7105,47 +7106,41 @@ verbs, and the copies had drifted apart -- measured that day, netcfgd against di
   command, from fuzznet's own deployed configuration, so neither program carries them; a setting
   of the host's own kept "unless another wrote it", for `host/wake`, which netcfgd derives from
   `ethtool { wol }` and keeps; and the holds' text for a command line.
-- **What retires in netcfgd when it lands**: `ncfg_main_node_hostup` and its word checks,
-  `ncfg_main_hostup_named`, `node_own` and `node_idle_off`, the `--switch-off=` at the node's
-  start, `global { node }` (10.1096, kept until then so dl180g6-03 can be switched off now), and
-  `hostup_text.c` if fuzznet's client says the same. `ncfg hold`, `holds`, `turn-on`, `turn-off`
+- **The way off is fuzznet's already** (its 72a7210c, the same day, not yet pushed when written):
+  netcfgd's `switch_off` went at once, unreleased; dl180g6-03 is switched off by the estate once
+  netcfgd pins a fuzznet with it.
+- **What retires in netcfgd when the procedure lands**: `ncfg_main_node_hostup` and its word
+  checks, `ncfg_main_hostup_named`, and `hostup_text.c` if fuzznet's client says the same.
+  `global { node { idle_off } }` stays, the exposed setting the holder's words leave to each
+  program, unless fuzznet takes the idle time into its start.conf too. `ncfg hold`, `holds`, `turn-on`, `turn-off`
   stay as commands, calling fuzznet's. dirigent task: netcfgd onto fuzznet's hostup.
 
-## 10.1096 The estate switches a machine off: `global { node { idle_off; switch_off } }` {#node-switch-off}
+## 10.1096 The estate switches a machine off: `global { node { idle_off } }` {#node-switch-off}
 
 Status:  settled 2026-12-23
 Decides: node-switch-off
 
 Asked by the holder through diskcfgd (2026-12-23): dl180g6-03, the backup machine, is to be woken
 and switched off through the estate. It runs netcfgd and diskcfgd, and netcfgd serves its node, so
-diskcfgd's `[node] idle_off` and `switch_off` never reached fuzznet; waking worked (10.1022's
-`host/wake` from `ethtool { wol }`), switching off did not.
+diskcfgd's `[node]` settings never reached fuzznet; waking worked (10.1022's `host/wake` from
+`ethtool { wol }`), switching off did not.
 
-    global { node { idle_off = 3600; switch_off = "/usr/sbin/poweroff" } }
+    global { node { idle_off = 3600 } }
 
-- **The words are diskcfgd's**, so one machine reads the same in either program's file. `node`
-  because both are the node's (fuzznet sec 1815): `idle_off` is its `host/idle-off`, seconds from
-  60 (fuzznet's floor and diskcfgd's); `switch_off` its `--switch-off=`, a line of shell fuzznet runs
-  as root once nothing holds the machine past that time.
-- **`idle_off` is written and taken back as `host/wake` is**: one netcfgd did not write is left
-  alone and said once (`node_own`, now shared by both), one it wrote is cleared when the file stops
-  saying. A number, so ordinary (`tool/privilege-ordinary.txt`): anybody who may hold the machine
-  keeps it up anyway.
-- **`switch_off` is privileged, a new reason `NCFG_PRIV_COMMAND`**: shell run as root, so
-  `ncfg_authz_check_content` refuses it to any writer but uid 0, as a hook (0327). Rejected: taking
-  it only from `--fuzznet-arg --switch-off=` in the service's arguments -- safe, but a machine's
-  setup would then be split between its file and its unit, which the holder's request was to end.
-  One given by `--fuzznet-arg` still wins, being the service's own.
-- **Read at the start only**: fuzznet takes `--switch-off=` once. A changed command is said, once,
-  to wait for a restart; an `idle_off` with no command is warned of, once, since fuzznet would never
-  act on it.
+- **`idle_off` is fuzznet's `host/idle-off`, exposed**: seconds from 60 (fuzznet's floor and
+  diskcfgd's), the word diskcfgd's. Written and taken back as `host/wake` is, by `node_own`, which
+  both now share: one netcfgd did not write is left alone and said once, one it wrote is cleared
+  when the file stops saying. A number, so ordinary (`tool/privilege-ordinary.txt`).
+- **Superseded the same day: `switch_off`.** b2652586 also carried the command, passed to the node
+  as `--switch-off=` and privileged like a hook. The holder then ruled that "the idle switch off
+  should be handled by fuzznet, only exposed by the other software" and "fuzznet should own it, so
+  we don't have code duplication"; fuzznet's 72a7210c makes the way off its own (its start.conf's
+  `switch-off`, else the system's poweroff, one program of the machine acting). The key went
+  before it was released: written now, it is refused, saying where the way off is.
 
-Measured: lower_test (the two keys, 30 s refused, an empty command, an unknown key), render_test
-(the round trip, only what was written), authorize_test (refused to a caller who is not root, its
-reason named; `idle_off` ordinary), and `c/tests/hostup.sh` on a real daemon: `host/idle-off` 3600 in
-fuzznet, the node started with the command (fuzznet never says it was given none -- the control, the
-same run with no `switch_off`, fails there), the idle time taken back when it leaves the file, and a
-changed command said to wait. diskcfgd's backup then uses SWITCH_OFF=hostup on -03.
+Measured: lower_test (3600, 30 s refused, `switch_off` refused naming fuzznet, an unknown key),
+render_test (the round trip), authorize_test (`idle_off` ordinary), and `c/tests/hostup.sh` on a
+real daemon: `host/idle-off` 3600 in fuzznet, taken back when the file stops saying.
 
 ## 10.1095 A cellular bearer carries traffic, on hull's MBIM modem {#modem-bearer-hull}
 

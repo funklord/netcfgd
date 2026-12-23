@@ -1096,10 +1096,6 @@ typedef struct {
 	 * `host/idle-off` (10.1096); "-" where another wrote it. */
 	char                      wake[48];
 	char                      idle_off[24];
-	/* `node { switch_off }` as the node was started with (10.1096). */
-	const char               *switch_off;
-	int                       switch_off_told;
-	int                       idle_off_told;
 	/* The named files this daemon subscribed this host to (10.1027), and
 	 * when it last looked. */
 	char                      named[32][NCFG_NAMED_NAME_MAX + 1u];
@@ -1340,37 +1336,20 @@ static void node_wake(node_driven_t *driven)
 /*
  * fuzznet's `host/idle-off` (its sec 1815) from `global { node { idle_off } }`
  * (10.1096): how long nothing holds this machine before the estate switches
- * it off, by the `switch_off` the node was started with. Kept as `host/wake`
- * is: one netcfgd did not write is left alone, one it wrote taken back when
- * the document no longer says.
+ * it off -- the way off is fuzznet's own (10.1097). Kept as `host/wake` is:
+ * one netcfgd did not write is left alone, one it wrote taken back when the
+ * document no longer says.
  */
 static void node_idle_off(node_driven_t *driven)
 {
 	const ncfg_document_t *desired =
 	    driven->desk && driven->desk->state ? driven->desk->state->desired : NULL;
 	const ncfg_node_policy_t *node = desired ? desired->globals.node : NULL;
-	const char               *command = node ? node->switch_off : NULL;
 	char                      want[24] = "";
-	int                       changed;
 
 	if (node && node->idle_off.has) {
 		(void)snprintf(want, sizeof(want), "%lld", (long long)node->idle_off.value);
 	}
-	/* Each said once while it stands, not at every tick. */
-	if (want[0] && !driven->switch_off && !driven->idle_off_told) {
-		ncfg_log_emitf("node", NCFG_LOG_WARNING,
-		    "`node { idle_off = %s }` is set, and the node was started with no `switch_off`: "
-		    "the estate cannot switch this machine off until netcfgd restarts with one", want);
-	}
-	driven->idle_off_told = want[0] && !driven->switch_off;
-	changed = (command == NULL) != (driven->switch_off == NULL) ||
-	          (command && strcmp(command, driven->switch_off) != 0);
-	if (changed && !driven->switch_off_told) {
-		ncfg_log_emitf("node", NCFG_LOG_NOTE,
-		    "`node { switch_off }` changed, and the node keeps the command it was started with "
-		    "until netcfgd restarts");
-	}
-	driven->switch_off_told = changed;
 	node_own("host/idle-off", want, driven->idle_off, sizeof(driven->idle_off));
 }
 
@@ -2171,33 +2150,7 @@ static int serve_node(ncfg_node_t *node, const options_t *options, const ncfg_ma
 		if (strncmp(options->fuzznet_args[at], "--udp-port", 10u) == 0) {
 			ported = 1;
 		}
-		if (strncmp(options->fuzznet_args[at], "--switch-off=", 13u) == 0) {
-			driven.switch_off = options->fuzznet_args[at] + 13;
-		}
 		args[arg_count++] = options->fuzznet_args[at];
-	}
-	/*
-	 * **How this machine switches itself off** (10.1096): `global { node {
-	 * switch_off } }`, handed to the node at its start as `--switch-off=`,
-	 * which fuzznet runs as root once nothing holds the machine past its
-	 * `idle_off`. Root wrote it -- `ncfg_authz_check_content` refuses it to
-	 * any other writer, as a hook. One given by `--fuzznet-arg` wins, being
-	 * the service's own. Read once: fuzznet takes it only at its start.
-	 */
-	if (!driven.switch_off && desk && desk->state && desk->state->desired &&
-	    desk->state->desired->globals.node && desk->state->desired->globals.node->switch_off &&
-	    arg_count < 32u) {
-		const char *command = desk->state->desired->globals.node->switch_off;
-		size_t      size = strlen(command) + 14u;
-		char       *given = malloc(size);
-
-		if (given) {
-			(void)snprintf(given, size, "--switch-off=%s", command);
-			args[arg_count++] = given;
-			driven.switch_off = given + 13;
-			ncfg_log_emitf("node", NCFG_LOG_NOTE, "the estate may switch this machine off: "
-			    "fuzznet runs `%s` once nothing holds it past `idle_off`", command);
-		}
 	}
 	/* `NCFG_LOG` turns the daemon down, and fuzznet is the daemon too: its lines went
 	 * to the same place at any level. Only a name fuzznet's option takes, as it

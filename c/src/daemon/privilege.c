@@ -126,11 +126,7 @@ static const struct {
 	/* An account handed an XFRM interface's report directory, which decides
 	 * that interface's addresses and routes (10.863) -- `tun { owner }`'s
 	 * shape, a device's state given to a principal the caller chose. */
-	{ "xfrm", "report_writer", NCFG_PRIV_PRINCIPAL },
-	/* The command that switches this machine off (10.1096): shell, which the
-	 * fuzznet node netcfgd serves runs as root. Its idle time is ordinary --
-	 * a number, and a machine is held up by anybody who may hold it. */
-	{ "node", "switch_off", NCFG_PRIV_COMMAND }
+	{ "xfrm", "report_writer", NCFG_PRIV_PRINCIPAL }
 };
 
 const char *ncfg_privilege_why(ncfg_privilege_reason_t reason)
@@ -159,8 +155,6 @@ const char *ncfg_privilege_why(ncfg_privilege_reason_t reason)
 	case NCFG_PRIV_PRINCIPAL:
 		return "that hands a device netcfgd creates to a named user or group, which "
 		       "gives them the traffic on it";
-	case NCFG_PRIV_COMMAND:
-		return "that is shell the machine's fuzznet node runs as root, to switch it off";
 	case NCFG_PRIV_COUNT:
 	default:
 		return NULL;

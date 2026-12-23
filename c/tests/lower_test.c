@@ -773,14 +773,11 @@ static void global_cases(void)
 	refuses("global { in_use { smb = false } }\n", "is not an in_use key",
 	    "an in_use key it does not know is refused");
 	/* How the estate switches this machine off (10.1096). */
-	document = compiles("global { node { idle_off = 3600; switch_off = \"/usr/sbin/poweroff\" } }\n",
-	    "node compiles");
+	document = compiles("global { node { idle_off = 3600 } }\n", "node compiles");
 	if (document) {
 		check(document->globals.node && document->globals.node->idle_off.has &&
-		        document->globals.node->idle_off.value == 3600 &&
-		        document->globals.node->switch_off &&
-		        strcmp(document->globals.node->switch_off, "/usr/sbin/poweroff") == 0,
-		    "  with its idle time and its command");
+		        document->globals.node->idle_off.value == 3600,
+		    "  with its idle time");
 		ncfg_document_free(document);
 	}
 	document = compiles("global { node { } }\n", "an empty node compiles");
@@ -790,10 +787,10 @@ static void global_cases(void)
 	}
 	refuses("global { node { idle_off = 30 } }\n", "from 60",
 	    "an idle time under a minute is refused");
-	refuses("global { node { switch_off = \"\" } }\n", "one line of shell",
-	    "and an empty command");
+	refuses("global { node { switch_off = \"/usr/sbin/poweroff\" } }\n", "how it goes off is fuzznet's own",
+	    "and a command to switch it off, which is fuzznet's own (10.1097)");
 	refuses("global { node { wake = \"lan 02:00:00:00:00:01\" } }\n", "is not a node key",
-	    "and a node key it does not know, naming the two");
+	    "and a node key it does not know");
 
 	/* **The document default is `reconcile`, which is not C's zero value.**
 	 * Every symptom of the milestone was a configuration written, a correct

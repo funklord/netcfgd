@@ -47,10 +47,9 @@ ip link set dum0 address 02:00:00:00:00:42
 printf 'global {\n\tcontrol {\n\t\tuser nobody { tier = "laptop"; estate = true }\n\t\tuser daemon { tier = "admin"; estate = true }\n\t}\n}\n' \
 	> "$R/conf/netcfgd.conf"
 printf 'device dum0 {\n\tethtool { wol = "g" }\n}\n' > "$R/conf/conf.d/wake.conf"
-# And how the estate switches it off (10.1096): an idle time, and a command
-# that does nothing, since a test machine is not to go off.
-printf 'global {\n\tnode {\n\t\tidle_off = 3600\n\t\tswitch_off = "/bin/true"\n\t}\n}\n' \
-	> "$R/conf/conf.d/node.conf"
+# And how long it stands unheld before the estate switches it off (10.1096);
+# the way off is fuzznet's own (10.1097), and an hour is past this test's end.
+printf 'global {\n\tnode {\n\t\tidle_off = 3600\n\t}\n}\n' > "$R/conf/conf.d/node.conf"
 timeout -k 2 110 "$N" --run-dir "$R/run" --config-dir "$R/conf" --no-apply-on-start \
 	--fuzznet-dir "$R/a" --fuzznet-arg --no-log-file > "$R/daemon.log" 2>&1 &
 daemon=$!
@@ -117,18 +116,12 @@ grep -q 'host/wake`: lan 02:00:00:00:00:42' "$R/daemon.log"
 logged $? "a link set to wake on the magic packet tells the estate how to wake this one"
 grep -q 'host/idle-off`: 3600' "$R/daemon.log"
 logged $? "\`node { idle_off }\` is the host's idle time in the estate"
-grep -q 'fuzznet runs `/bin/true` once nothing holds it' "$R/daemon.log" &&
-	! grep -q 'no --switch-off= was given' "$R/daemon.log"
-logged $? "  and its \`switch_off\` the command the node was started with"
-# Taken out of the file, the idle time netcfgd wrote is taken back; a command
-# changed is said to wait for a restart, as fuzznet reads it only at its start.
-printf 'global {\n\tnode {\n\t\tswitch_off = "/bin/false"\n\t}\n}\n' > "$R/conf/conf.d/node.conf"
+# Taken out of the file, the idle time netcfgd wrote is taken back.
+: > "$R/conf/conf.d/node.conf"
 n=0
 until grep -q 'host/idle-off`: cleared' "$R/daemon.log" || [ $n -gt 30 ]; do sleep 0.5; n=$((n + 1)); done
 grep -q 'host/idle-off`: cleared' "$R/daemon.log"
 logged $? "  taken out of the file, the idle time is taken back"
-grep -q 'switch_off }. changed, and the node keeps' "$R/daemon.log"
-logged $? "  and a changed command is said to wait for a restart"
 
 # The estate's named files (10.1027): a list's file in the named directory
 # subscribes this host to that name, and a list no longer naming it lets it go.
