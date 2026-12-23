@@ -1040,6 +1040,9 @@ struct ncfg_device_config {
 	QString apn;
 	/* The SIM PIN's secret, by name; empty for none (10.1045). */
 	QString sim_pin;
+	/* "lease", "context", or empty where the document does not say, which
+	 * follows the default -- the lease's (10.1103). */
+	QString resolvers;
 	QString unmodelled;
 };
 
@@ -1757,6 +1760,11 @@ public:
 	 * to offer them; empty where the daemon will not list them to this
 	 * connection. */
 	QStringList stored_secret_references();
+	/* The radios whose device says `wifi { backend = "netcfgd" }`: joined by
+	 * netcfgd's own station, which leaves some 802.1X networks unjoined
+	 * (10.1105). Empty where none does, or the daemon would not say. One
+	 * `show` per radio, so for a dialog being opened, not for a refresh. */
+	QStringList own_station_radios();
 	/* The links the daemon observes, by name, for a key that names one to
 	 * offer them; empty where it would not say. */
 	QStringList link_names();

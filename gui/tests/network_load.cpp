@@ -18,6 +18,7 @@
 #include "../src/ncfg_connection.h"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -217,6 +218,53 @@ int main(int argc, char **argv)
 		check(compiled(work.path(), "networks", name), before,
 		    "  and compiles to the network it was, whole");
 	}
+	/* **An untouched save writes what the document said and no key more.**
+	 * The compiled comparison above cannot see a default written out as a
+	 * choice -- `autoconnect = true` compiles to what its absence does -- so
+	 * the text itself is read for the keys the PEAP network never set. */
+	{
+		ncfg_saved_network_row row;
+		for (const ncfg_saved_network_row &one : networks) {
+			if (one.id == QLatin1String("campus")) {
+				row = one;
+			}
+		}
+		ncfg_network_dialog dialog(&connection, row);
+		const QString text = dialog.written();
+		const char *const unset[] = { "domain_suffix_match", "client_cert", "private_key",
+			"autoconnect", "proto", "metric", "hidden", "metered", "roam", "bssid", "dns",
+			"ssid" };
+		QStringList written;
+		for (const char *key : unset) {
+			if (text.contains(QString::fromLatin1(key) + QStringLiteral(" ="))
+			    || text.contains(QString::fromLatin1(key) + QStringLiteral(" {"))) {
+				written << QString::fromLatin1(key);
+			}
+		}
+		check(written.join(QLatin1Char(' ')), QString(),
+		    "an untouched 802.1X network writes no key it did not have");
+
+		/* What netcfgd's own station would make of it, said before saving
+		 * (10.1105). It names a CA, PEAP's own inner method, and a password
+		 * in `pass`, so the station joins it and nothing is said. */
+		auto *said = dialog.findChild<QLabel *>(QStringLiteral("network_station_note"));
+		dialog.set_station_radios({ QStringLiteral("wlan0") });
+		check(said && said->isHidden() ? QStringLiteral("quiet") : QStringLiteral("said"),
+		    QStringLiteral("quiet"), "a network the station joins draws no note");
+		auto *ca = dialog.findChild<QComboBox *>(QStringLiteral("network_ca_cert"));
+		if (ca) {
+			ca->setEditText(QString());
+		}
+		check(said && !said->isHidden() && said->text().contains(QStringLiteral("wlan0")) &&
+		          said->text().contains(QStringLiteral("whoever answers"))
+		          ? QStringLiteral("said")
+		          : QStringLiteral("<%1>").arg(said ? said->text() : QStringLiteral("no label")),
+		    QStringLiteral("said"), "  one with no CA says the station refuses it, and why");
+		dialog.set_station_radios({});
+		check(said && said->isHidden() ? QStringLiteral("quiet") : QStringLiteral("said"),
+		    QStringLiteral("quiet"), "  and nothing where no radio is the station's");
+	}
+
 	daemon.kill();
 	daemon.waitForFinished(2000);
 

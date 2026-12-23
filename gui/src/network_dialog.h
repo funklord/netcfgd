@@ -59,6 +59,13 @@ public:
 
 	/* What was written, for the caller's status line. */
 	QString outcome() const { return summary; }
+	/* The block Save would write, as the form stands. For a test: an
+	 * untouched form must write what it opened with and no key more. */
+	QString written() const { return block_text(); }
+	/* The radios netcfgd's own station drives, asked of the daemon as the
+	 * dialog opens; set by a test that has none. Says the station's verdict
+	 * on this network again at once. */
+	void set_station_radios(const QStringList &radios);
 
 private slots:
 	void submit();
@@ -118,6 +125,11 @@ private:
 	QLineEdit    *dns_domains;
 	QFormLayout  *form_layout;
 	QLabel      *note;
+	/* What netcfgd's own station would do with this 802.1X network
+	 * (10.1105), apart from `note`, which says why Save is refused. */
+	QLabel      *station_note = nullptr;
+	QStringList  station_radios;
+	void         update_station_note();
 	QPushButton *save_button;
 };
 

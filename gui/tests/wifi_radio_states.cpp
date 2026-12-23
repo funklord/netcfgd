@@ -67,6 +67,29 @@ int main(int argc, char **argv)
 	check(theirs.state() != free_radio.state(),
 	      "the two unactivated states are not the same sentence");
 
+	/* **Why netcfgd's own station did not join, in its own words** (10.1105).
+	 * An 802.1X refusal ends the station `no-keys`, and the daemon says it as
+	 * "802.1X did not let it in" with the peer's and the tunnel's reasons --
+	 * which a bare DISCONNECTED does not, and which is all an operator has to
+	 * tell a wrong password from a server that is not the network's. */
+	ncfg_wifi_status_row refused;
+	refused.interface = QStringLiteral("wlan0");
+	refused.state = QStringLiteral("DISCONNECTED");
+	refused.own_station = QStringLiteral(
+	    "802.1X did not let it in: 802.1X: the server's certificate is not signed by the CA");
+	const QString line = refused.summary();
+	check(line.contains(QStringLiteral("802.1X did not let it in")) &&
+	          line.contains(QStringLiteral("not signed by the CA")),
+	      "an 802.1X refusal is said with its reason");
+	check(line.contains(QStringLiteral("netcfgd's own station")),
+	      "and as the station's, not the supplicant's");
+	ncfg_wifi_status_row joined = refused;
+	joined.state = QStringLiteral("COMPLETED");
+	joined.display = QStringLiteral("corp");
+	joined.own_station = QStringLiteral("joined `corp`, by the access point 02:00:00:00:01:00");
+	check(!joined.summary().contains(QStringLiteral("802.1X")),
+	      "a join that went through says only who joined it");
+
 	if (failures) {
 		fprintf(stderr, "wifi_radio_states: %d failed\n", failures);
 		return 1;

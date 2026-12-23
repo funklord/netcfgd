@@ -16,6 +16,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -151,10 +152,25 @@ const choice wols[] = {
 };
 
 const choice backends[] = {
-	{ "auto", "auto" },
+	/* `auto` is the language's own default -- the compiled document says
+	 * `auto` whether the file does or not -- so it is the one choice here that
+	 * follows netcfgd rather than pinning something, and is not written. */
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "auto -- netcfgd chooses, wpa_supplicant today"), "auto" },
 	{ "wpa_supplicant", "wpa_supplicant" },
-	/* 0348's first step: open networks, with no supplicant. */
-	{ "netcfgd -- open networks only, for now", "netcfgd" },
+	/* 0348: open, OWE, WPA2 and WPA3 networks (10.1102), and 802.1X since
+	 * 10.1105. What it leaves to wpa_supplicant is said under the choice. */
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "netcfgd's own station, no supplicant"), "netcfgd" },
+};
+
+/* Whose nameservers a modem's interface takes (10.1103). The first follows the
+ * default and writes nothing, so a later change of default reaches this device;
+ * the other two are choices, and survive one. */
+const choice modem_resolvers[] = {
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "Default (the lease's)"), "" },
+	/* Short: the combo's width is the form's, and the note under it says
+	 * what each is. */
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "the lease's"), "lease" },
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "the cellular context's"), "context" },
 };
 
 const choice powersaves[] = {
@@ -175,7 +191,10 @@ const choice mac_policies[] = {
 void fill(QComboBox *box, const choice *from, size_t count)
 {
 	for (size_t i = 0; i < count; i++) {
-		box->addItem(QString::fromLatin1(from[i].shown), QString::fromLatin1(from[i].key));
+		/* Through `translate`, so the lists marked for translation are
+		 * translated; the rest come back as they are. */
+		box->addItem(QCoreApplication::translate("ncfg_device_dialog", from[i].shown),
+		    QString::fromLatin1(from[i].key));
 	}
 }
 
@@ -701,9 +720,11 @@ QString ncfg_device_block(const QString &name, const ncfg_device_config &setting
 
 	if (settings.has_wifi) {
 		body << QStringLiteral("\twifi {");
-		body << QStringLiteral("\t\tbackend = \"%1\"")
-		        .arg(settings.wifi_backend.isEmpty() ? QStringLiteral("auto")
-		                                             : settings.wifi_backend);
+		/* Not `auto`, which is what an absent key compiles to: writing it
+		 * restated the default as though somebody had chosen it. */
+		if (!settings.wifi_backend.isEmpty() && settings.wifi_backend != QLatin1String("auto")) {
+			body << QStringLiteral("\t\tbackend = \"%1\"").arg(settings.wifi_backend);
+		}
 		body << QStringLiteral("\t\tautoconnect = %1")
 		        .arg(settings.wifi_autoconnect ? QStringLiteral("true")
 		                                       : QStringLiteral("false"));
@@ -746,6 +767,10 @@ QString ncfg_device_block(const QString &name, const ncfg_device_config &setting
 		/* The secret's name, never a PIN (10.1045). */
 		if (!settings.sim_pin.isEmpty()) {
 			body << QStringLiteral("\t\tpin = \"@secret:%1\"").arg(settings.sim_pin);
+		}
+		/* Only where chosen: empty follows the default, the lease's. */
+		if (!settings.resolvers.isEmpty()) {
+			body << QStringLiteral("\t\tresolvers = \"%1\"").arg(settings.resolvers);
 		}
 		body << QStringLiteral("\t}");
 	}
@@ -1302,6 +1327,31 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	wifi_backend->setObjectName(QStringLiteral("device_wifi_backend"));
 	fill(wifi_backend, backends, sizeof(backends) / sizeof(backends[0]));
 	radio->addRow(QStringLiteral("driven by"), wifi_backend);
+	/* What the choice means, where it is made: the station's limits are what
+	 * an operator finds out by a network not joining, and the planner says
+	 * so only after a save (10.1105). */
+	backend_note = new QLabel(this);
+	backend_note->setObjectName(QStringLiteral("device_wifi_backend_note"));
+	backend_note->setWordWrap(true);
+	radio->addRow(QString(), backend_note);
+	const auto backend_said = [this]() {
+		const QString chosen = wifi_backend->currentData().toString();
+		QString text;
+		if (chosen == QLatin1String("netcfgd")) {
+			text = tr("netcfgd joins open, OWE, WPA2 and WPA3 networks itself, and 802.1X "
+			          "ones by PEAP, TTLS or EAP-TLS, checking the server against a CA. "
+			          "It does not join EAP-PWD, another inner method, an 802.1X network "
+			          "with no CA, or one whose secret is the estate's: wpa_supplicant "
+			          "does those, so on this radio they are not joined.");
+		} else if (chosen == QLatin1String("auto") || chosen.isEmpty()) {
+			text = tr("Written as nothing, so this radio follows netcfgd's choice when "
+			          "that changes.");
+		}
+		backend_note->setText(text);
+		backend_note->setVisible(!text.isEmpty());
+	};
+	connect(wifi_backend, &QComboBox::currentIndexChanged, this, backend_said);
+	backend_said();
 	wifi_autoconnect = new QCheckBox(QStringLiteral("join known networks by itself"), this);
 	wifi_autoconnect->setObjectName(QStringLiteral("device_wifi_autoconnect"));
 	wifi_autoconnect->setChecked(true);
@@ -1359,6 +1409,18 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	    "helper enters it only while more than one try remains, and never again once refused "
 	    "until the secret is set anew."));
 	cellular->addRow(QStringLiteral("SIM PIN secret"), sim_pin);
+	/* 10.1103: an ECM module's DHCP often names nameservers on its own subnet
+	 * that answer nothing, while the working ones come with the context. */
+	resolvers = new qtkit_combo_box(this);
+	resolvers->setObjectName(QStringLiteral("device_modem_resolvers"));
+	fill(resolvers, modem_resolvers, sizeof(modem_resolvers) / sizeof(modem_resolvers[0]));
+	cellular->addRow(tr("nameservers"), resolvers);
+	auto *resolvers_note = new QLabel(tr("The lease's are what the module's DHCP hands out. "
+	    "The context's are those the mobile network gave with the connection, and replace "
+	    "the lease's -- for a module whose DHCP names nameservers that answer nothing."), this);
+	resolvers_note->setObjectName(QStringLiteral("device_modem_resolvers_note"));
+	resolvers_note->setWordWrap(true);
+	cellular->addRow(QString(), resolvers_note);
 	content->addWidget(modem_box);
 	content->addStretch(1);
 
@@ -1670,6 +1732,7 @@ void ncfg_device_dialog::load()
 		sim->setText(existing.sim);
 		apn->setText(existing.apn);
 		sim_pin->setText(existing.sim_pin);
+		select(resolvers, existing.resolvers);
 	}
 
 	if (!existing.unmodelled.isEmpty()) {
@@ -1816,6 +1879,7 @@ QString ncfg_device_dialog::block_text() const
 	settings.sim = sim->text().trimmed();
 	settings.apn = apn->text().trimmed();
 	settings.sim_pin = sim_pin->text().trimmed();
+	settings.resolvers = resolvers->currentData().toString();
 	return ncfg_device_block(name->text().trimmed(), settings);
 }
 

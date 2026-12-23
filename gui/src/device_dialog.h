@@ -183,6 +183,8 @@ private:
 	/* The radio half, shown only for a device that has one. */
 	QGroupBox *wifi_box;
 	QComboBox *wifi_backend;
+	/* What the chosen backend joins and leaves, said under it. */
+	QLabel    *backend_note;
 	QCheckBox *wifi_autoconnect;
 	QComboBox *powersave;
 	QComboBox *mac_policy;
@@ -195,6 +197,8 @@ private:
 	QLineEdit *sim;
 	QLineEdit *apn;
 	QLineEdit *sim_pin;
+	/* `resolvers`: Default, the lease's, or the context's (10.1103). */
+	QComboBox *resolvers;
 
 	QLabel      *note;
 	QPushButton *save_button;

@@ -32,7 +32,7 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 # link-time "undefined reference to vtable", which reads like a build problem
 # rather than a missing source until you know.
 SOURCES += live_wifi.cpp ../../src/ncfg_connection.cpp ../../src/wifi_view.cpp \
-	../../src/add_network_dialog.cpp ../../src/network_dialog.cpp \
+	../../src/add_network_dialog.cpp ../../src/station_fit.cpp ../../src/network_dialog.cpp \
 	../../src/access_point_dialog.cpp ../../src/layout.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/wifi_view.h \
 	../../src/add_network_dialog.h ../../src/network_dialog.h \

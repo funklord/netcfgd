@@ -23,7 +23,7 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 # here too.
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += network_load.cpp ../src/network_dialog.cpp ../src/address_editors.cpp ../src/hook_dialog.cpp ../src/ncfg_connection.cpp
+SOURCES += network_load.cpp ../src/network_dialog.cpp ../src/station_fit.cpp ../src/address_editors.cpp ../src/hook_dialog.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/network_dialog.h ../src/address_editors.h ../src/hook_dialog.h ../src/ncfg_connection.h
 
 # The daemon this drives, by absolute path: the test starts a real one, because

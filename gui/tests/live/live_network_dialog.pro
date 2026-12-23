@@ -26,7 +26,7 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += live_network_dialog.cpp ../../src/ncfg_connection.cpp \
-	../../src/network_dialog.cpp
+	../../src/network_dialog.cpp ../../src/station_fit.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/network_dialog.h
 
 # The addressing list and route table both dialogs share (10.615).

@@ -11,6 +11,7 @@
 #include "ncfg_connection.h"
 #include "table_view.h"
 
+#include <QCoreApplication>
 #include <QVBoxLayout>
 
 namespace {
@@ -50,6 +51,25 @@ QString cards_of(const ncfg_modem_row &modem)
 	return lines.join(QStringLiteral(", "));
 }
 
+/* Whose nameservers the modem's interface takes (10.1103), from the device's
+ * configuration: the `modems` answer is what is observed and does not carry
+ * it. One `show` per modem, on this tab only; a machine has one or two. */
+QString resolvers_of(ncfg_connection *connection, const QString &device)
+{
+	ncfg_device_config config;
+	QString            ignored;
+	if (!connection->device_config(device, &config, &ignored) || !config.has_modem) {
+		return QString();
+	}
+	if (config.resolvers == QLatin1String("context")) {
+		return QCoreApplication::translate("ncfg_modems_view", "the context's");
+	}
+	if (config.resolvers == QLatin1String("lease")) {
+		return QCoreApplication::translate("ncfg_modems_view", "the lease's");
+	}
+	return QCoreApplication::translate("ncfg_modems_view", "the lease's (default)");
+}
+
 } /* namespace */
 
 ncfg_modems_view::ncfg_modems_view(ncfg_connection *connection, QWidget *parent)
@@ -62,7 +82,7 @@ ncfg_modems_view::ncfg_modems_view(ncfg_connection *connection, QWidget *parent)
 	QStringList columns;
 	columns << QStringLiteral("device") << QStringLiteral("sim") << QStringLiteral("in use")
 	        << QStringLiteral("state") << QStringLiteral("apn")
-	        << QStringLiteral("cards");
+	        << tr("nameservers") << QStringLiteral("cards");
 	table = new ncfg_table_view(columns, QStringLiteral("modems_note"), this);
 
 	auto *layout = new QVBoxLayout(this);
@@ -92,6 +112,7 @@ void ncfg_modems_view::refresh()
 		cells << modem.selected;
 		cells << state_of(modem);
 		cells << modem.apn;
+		cells << resolvers_of(connection, modem.device);
 		cells << cards_of(modem);
 		rows << cells;
 	}
@@ -114,6 +135,10 @@ void ncfg_modems_view::refresh()
 	    "modem with no probe configured never falls back. `cards` fills in as sources "
 	    "are used -- the mux shows the module one SIM at a time, so the only way to "
 	    "learn what is in the other socket is to switch to it, and a source with no "
-	    "card listed is one netcfgd has not been on."));
+	    "card listed is one netcfgd has not been on.") + QLatin1Char(' ') +
+	    tr("`nameservers` is whose the interface takes: the lease's, from the module's "
+	       "DHCP, or the context's, those the mobile network gave with the connection, "
+	       "which replace a lease's that answer nothing. The device's settings choose "
+	       "it."));
 	emit reported(ncfg_counted(rows.size(), "modem", "modems"));
 }

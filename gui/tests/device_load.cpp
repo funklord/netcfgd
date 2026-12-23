@@ -231,6 +231,19 @@ int main(int argc, char **argv)
 	                   "\t\t\tendpoint = \"vpn.example.com:51820\"\n"
 	                   "\t\t\tallowed_ips = [\"10.9.0.0/24\", \"192.168.50.0/24\"]\n"
 	                   "\t\t\tkeepalive = 25\n\t\t}\n\t}\n}\n"));
+	/* A modem whose context's nameservers replace its lease's (10.1103),
+	 * which the reader did not read, so a save put the dead lease's back; one
+	 * that follows the default, which a save must leave following it; and a
+	 * radio on netcfgd's own station beside one on the default backend. */
+	owned << qMakePair(QStringLiteral("device-wwan0"),
+	    QStringLiteral("device wwan0 {\n\tmodem {\n\t\tapn = \"im.cxn\"\n"
+	                   "\t\tresolvers = \"context\"\n\t}\n}\n"));
+	owned << qMakePair(QStringLiteral("device-wwan1"),
+	    QStringLiteral("device wwan1 {\n\tmodem {\n\t\tapn = \"im.cxn\"\n\t}\n}\n"));
+	owned << qMakePair(QStringLiteral("device-wlan3"),
+	    QStringLiteral("device wlan3 {\n\twifi {\n\t\tbackend = \"netcfgd\"\n\t}\n}\n"));
+	owned << qMakePair(QStringLiteral("device-wlan4"),
+	    QStringLiteral("device wlan4 {\n\twifi {\n\t\tpowersave = \"off\"\n\t}\n}\n"));
 	/* `eth0` joins by the bridge's list, `eth1` by its own `master`; the radio
 	 * is in four-address mode; the dummy is shaped at a rate that is not a
 	 * whole kbit. */
@@ -397,6 +410,56 @@ int main(int argc, char **argv)
 	    "  and it saves as the radio it was");
 	check(save(&connection, QStringLiteral("mesh7"), work.path()), QStringLiteral("saved"),
 	    "a mesh point saves as it was");
+
+	/* The modem's nameservers: loaded as the three-way choice, saved as they
+	 * were, and an untouched save of one that follows the default writes
+	 * nothing new into its file. */
+	{
+		ncfg_device_dialog dialog(&connection, QStringLiteral("wwan0"));
+		auto *choice = dialog.findChild<QComboBox *>(QStringLiteral("device_modem_resolvers"));
+		check(choice ? choice->currentData().toString() : QStringLiteral("<missing>"),
+		    QStringLiteral("context"), "a modem's context resolvers load as chosen");
+		check(choice ? QString::number(choice->count()) : QStringLiteral("<missing>"),
+		    QStringLiteral("3"), "  out of Default, the lease's and the context's");
+	}
+	check(save(&connection, QStringLiteral("wwan0"), work.path()), QStringLiteral("saved"),
+	    "  and it saves as the modem it was");
+	check(read_file(work.path() + QStringLiteral("/etc/conf.d/device-wwan0.conf"))
+	              .contains(QStringLiteral("resolvers = \"context\""))
+	          ? QStringLiteral("kept")
+	          : QStringLiteral("dropped"),
+	    QStringLiteral("kept"), "  with `resolvers` in its file");
+	{
+		ncfg_device_dialog dialog(&connection, QStringLiteral("wwan1"));
+		auto *choice = dialog.findChild<QComboBox *>(QStringLiteral("device_modem_resolvers"));
+		check(choice ? QString::number(choice->currentIndex()) : QStringLiteral("<missing>"),
+		    QStringLiteral("0"), "a modem that does not say follows the default");
+	}
+	check(save(&connection, QStringLiteral("wwan1"), work.path()), QStringLiteral("saved"),
+	    "  and saves as it was");
+	check(read_file(work.path() + QStringLiteral("/etc/conf.d/device-wwan1.conf"))
+	              .contains(QStringLiteral("resolvers"))
+	          ? QStringLiteral("pinned")
+	          : QStringLiteral("following"),
+	    QStringLiteral("following"), "  writing no `resolvers`, so it still follows");
+	check(save(&connection, QStringLiteral("wlan3"), work.path()), QStringLiteral("saved"),
+	    "a radio on netcfgd's own station saves as it was");
+	{
+		ncfg_device_dialog dialog(&connection, QStringLiteral("wlan3"));
+		auto *said = dialog.findChild<QLabel *>(QStringLiteral("device_wifi_backend_note"));
+		check(said && said->text().contains(QStringLiteral("EAP-PWD")) &&
+		          said->text().contains(QStringLiteral("no CA"))
+		          ? QStringLiteral("said")
+		          : QStringLiteral("<not said>"),
+		    QStringLiteral("said"), "  and its dialog says what the station leaves out");
+	}
+	check(save(&connection, QStringLiteral("wlan4"), work.path()), QStringLiteral("saved"),
+	    "a radio on the default backend saves as it was");
+	check(read_file(work.path() + QStringLiteral("/etc/conf.d/device-wlan4.conf"))
+	              .contains(QStringLiteral("backend"))
+	          ? QStringLiteral("pinned")
+	          : QStringLiteral("following"),
+	    QStringLiteral("following"), "  writing no `backend`, so it follows netcfgd's choice");
 
 	/* A WireGuard device whose keys the keyring and `pass` hold. */
 	check(save(&connection, QStringLiteral("wg0"), work.path()), QStringLiteral("saved"),

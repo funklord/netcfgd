@@ -2329,6 +2329,11 @@ typedef struct {
 	char *apn;
 	/* The SIM PIN's secret, by name (`@secret:NAME`), "" for none (10.1045). */
 	char *sim_pin;
+	/* Whose nameservers the interface takes (10.1103): "lease", "context",
+	 * or "" where the document does not say, which is the lease's. "" is
+	 * kept apart from "lease" so a form can follow the default rather than
+	 * pin it. */
+	char *resolvers;
 	char *unmodelled;
 } ncfg_device_config_t;
 

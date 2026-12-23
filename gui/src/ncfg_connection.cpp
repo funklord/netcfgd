@@ -1256,6 +1256,25 @@ QStringList ncfg_connection::stored_secret_references()
 	return out;
 }
 
+QStringList ncfg_connection::own_station_radios()
+{
+	QList<ncfg_device_row> rows;
+	QString                ignored;
+	QStringList            out;
+
+	if (!devices(&rows, &ignored)) {
+		return out;
+	}
+	for (const ncfg_device_row &row : rows) {
+		ncfg_device_config config;
+		if (row.policy == QLatin1String("wifi") && device_config(row.name, &config, &ignored) &&
+		    config.wifi_backend == QLatin1String("netcfgd")) {
+			out << row.name;
+		}
+	}
+	return out;
+}
+
 bool ncfg_connection::secrets(QList<ncfg_secret_row> *out, QString *error)
 {
 	if (!out) {
@@ -1824,6 +1843,7 @@ bool ncfg_connection::device_config(const QString &device, ncfg_device_config *o
 	out->sim = from_c(found.sim);
 	out->apn = from_c(found.apn);
 	out->sim_pin = from_c(found.sim_pin);
+	out->resolvers = from_c(found.resolvers);
 	out->unmodelled = from_c(found.unmodelled);
 	ncfg_device_config_free(&found);
 	return true;

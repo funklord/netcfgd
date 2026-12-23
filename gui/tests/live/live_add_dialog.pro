@@ -26,7 +26,7 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += live_add_dialog.cpp ../../src/ncfg_connection.cpp \
-	../../src/add_network_dialog.cpp
+	../../src/add_network_dialog.cpp ../../src/station_fit.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/add_network_dialog.h
 
 # The chooser the dialogs offer names in (choice_edit.h).

@@ -24,7 +24,7 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 # here too.
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += add_network_hidden.cpp ../src/add_network_dialog.cpp ../src/ncfg_connection.cpp
+SOURCES += add_network_hidden.cpp ../src/add_network_dialog.cpp ../src/station_fit.cpp ../src/ncfg_connection.cpp
 HEADERS += ../src/add_network_dialog.h ../src/ncfg_connection.h
 
 # The chooser the dialogs offer names in (choice_edit.h).

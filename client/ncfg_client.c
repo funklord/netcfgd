@@ -5416,6 +5416,7 @@ void ncfg_device_config_free(ncfg_device_config_t *config)
 	free(config->sim);
 	free(config->apn);
 	free(config->sim_pin);
+	free(config->resolvers);
 	free(config->master);
 	free(config->bridge_vlans);
 	free(config->unmodelled);
@@ -5859,10 +5860,15 @@ int ncfg_client_device_config(ncfg_client_t *client, const char *device,
 		out->sim = joined_words(doc, ncfg_json_member(doc, modem, "sim"));
 		out->apn = member_text(doc, modem, "apn");
 		out->sim_pin = member_text(doc, ncfg_json_member(doc, modem, "pin"), "name");
+		/* Read since 10.1103 added it: before, the device dialog wrote a
+		 * modem block back without it, and a save put the dead lease's
+		 * nameservers back. */
+		out->resolvers = member_text(doc, modem, "resolvers");
 	} else {
 		out->sim = dup_string("");
 		out->apn = dup_string("");
 		out->sim_pin = dup_string("");
+		out->resolvers = dup_string("");
 	}
 
 	/*
@@ -5907,7 +5913,7 @@ int ncfg_client_device_config(ncfg_client_t *client, const char *device,
 
 	int whole = out->on_unmanage && out->kind && out->mac && out->duplex && out->wol
 	    && out->wifi_backend && out->powersave && out->mac_policy && out->regdom
-	    && out->portal_check && out->sim && out->apn && out->master && out->unmodelled;
+	    && out->portal_check && out->sim && out->apn && out->resolvers && out->master && out->unmodelled;
 	ncfg_json_free(doc);
 	if (!whole) {
 		set_error(err, err_size, "out of memory");

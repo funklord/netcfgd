@@ -7073,6 +7073,26 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1108 The window sets what the station and the modem now do {#gui-station-modem}
+
+Status:  settled 2026-12-23
+Decides: gui-station-modem
+
+- **Enterprise networks say, before saving, what netcfgd's station will do with them** where a
+  radio's `backend` is netcfgd's: `gui/src/station_fit.cpp` is the window's copy of
+  `ncfg_station_eap_fits` (10.1105), the checks in the same order, a note and never a refusal.
+  A copy, because no answer carries a per-network "left out" reason; one in `saved_networks`
+  would let the window drop it, and the copy must follow the rule until then.
+- **Found: a modem's `resolvers = "context"` was lost on Save** since b3ab9c76 -- the client never
+  read the key, so the device dialog wrote the device back without it. `ncfg_device_config_t`
+  carries it now, from the `modem` member `show` already sent; device_load fails three checks
+  without the read.
+- The modem's choice is three-way (Default, the lease's, the context's); Default writes no key.
+  `backend = "auto"` is no longer written: an absent backend is auto, so writing it pinned the
+  default as chosen. The model cannot tell the two apart, so the chooser has no Default of its own.
+- Not done, for want of fields: `wifi_add` takes no `domain_suffix_match` and the CA only as a
+  stored name (set the server name in the saved network's dialog).
+
 ## 10.1106 fuzznet cc3508cd: a derived value is taken back by fuzznet's own call {#pin-derived-taken-back}
 
 Status:  settled 2026-12-23

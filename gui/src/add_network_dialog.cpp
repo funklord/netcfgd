@@ -6,6 +6,7 @@
 
 #include "in_window.h"
 #include "ncfg_connection.h"
+#include "station_fit.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -153,8 +154,13 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 
 		eap_ca_cert = new ncfg_choice_edit(stored_names, this);
 		eap_ca_cert->setObjectName(QStringLiteral("eap_ca_cert"));
-		eap_ca_cert->setPlaceholderText(
-		    QStringLiteral("optional; the name of a stored certificate"));
+		/* Not "optional" any more: the station refuses a network with none
+		 * (10.1105), and wpa_supplicant joining one unchecked is a password
+		 * handed to whoever answers. */
+		eap_ca_cert->setPlaceholderText(tr("a stored certificate's name"));
+		eap_ca_cert->setToolTip(tr("The CA that signed the authentication server's "
+		    "certificate. Without one nothing checks that the server is the network's own, "
+		    "and the password goes to whoever answers."));
 		form->addRow(QStringLiteral("server certificate"),
 		         with_chooser(eap_ca_cert, may_store, &ca_cert_button));
 
@@ -201,6 +207,17 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 	note->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	layout->addWidget(note);
 
+	if (secured && enterprise) {
+		station_note = new QLabel(this);
+		station_note->setObjectName(QStringLiteral("station_note"));
+		station_note->setWordWrap(true);
+		station_note->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		station_note->setVisible(false);
+		layout->addWidget(station_note);
+		/* Asked once, as the dialog opens: one `show` per radio. */
+		station_radios = connection->own_station_radios();
+	}
+
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
 	add_button = buttons->addButton(QStringLiteral("Add"), QDialogButtonBox::AcceptRole);
 	layout->addWidget(buttons);
@@ -216,6 +233,11 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 		connect(eap_identity, &QLineEdit::textChanged, this,
 		    &ncfg_add_network_dialog::revalidate);
 		connect(eap_client_cert, &QComboBox::currentTextChanged, this,
+		    &ncfg_add_network_dialog::revalidate);
+		/* The two the station's verdict turns on besides the method. */
+		connect(eap_ca_cert, &QComboBox::currentTextChanged, this,
+		    &ncfg_add_network_dialog::revalidate);
+		connect(eap_phase2, &QComboBox::currentTextChanged, this,
 		    &ncfg_add_network_dialog::revalidate);
 		connect(eap_method, &QComboBox::currentIndexChanged, this,
 		    &ncfg_add_network_dialog::method_changed);
@@ -400,6 +422,40 @@ void ncfg_add_network_dialog::revalidate()
 		ready = !passphrase->text().isEmpty();
 	}
 	add_button->setEnabled(ready);
+
+	/* Said, not refused: the network is still somebody's to add, for a
+	 * radio wpa_supplicant drives or for when this one is handed back. */
+	if (station_note) {
+		/* As the daemon will write them: the stored names and the password as
+		 * `@secret:` references in its own store, never the estate's. */
+		const auto stored = [](const QString &name) {
+			return name.trimmed().isEmpty() ? QString()
+			                                : QStringLiteral("@secret:%1").arg(name.trimmed());
+		};
+		const bool tls = eap_method->currentData().toString() == QStringLiteral("tls");
+		ncfg_eap_shape shape;
+		shape.method = eap_method->currentData().toString();
+		shape.phase2 = eap_phase2->text();
+		shape.ca_cert = stored(eap_ca_cert->text());
+		/* A credential not typed yet is Add's to wait for, not the station's
+		 * to refuse: the daemon writes each to its own store, so each is
+		 * taken as given here. */
+		shape.client_cert = tls ? QStringLiteral("@secret:client") : QString();
+		shape.password = tls ? QString() : QStringLiteral("@secret:network");
+		shape.private_key = tls ? QStringLiteral("@secret:network") : QString();
+		bool no_ca = false;
+		/* Apart, so `no_ca` is set before it is read. */
+		const QString why = ncfg_station_leaves_out(shape, &no_ca);
+		const QString text = ncfg_station_note(station_radios, why, no_ca);
+		station_note->setText(text);
+		station_note->setVisible(!text.isEmpty());
+	}
+}
+
+void ncfg_add_network_dialog::set_station_radios(const QStringList &radios)
+{
+	station_radios = radios;
+	revalidate();
 }
 
 QString ncfg_ssid_hex_for(const QString &name)
@@ -494,11 +550,8 @@ QString ncfg_add_network_dialog::chosen_id() const
 	return id->text();
 }
 
-void ncfg_add_network_dialog::submit()
+ncfg_connection::eap_request ncfg_add_network_dialog::eap_fields() const
 {
-	QString error;
-	const QString chosen = proto ? proto->currentData().toString() : QString();
-
 	ncfg_connection::eap_request eap;
 	if (eap_method) {
 		eap.method = eap_method->currentData().toString();
@@ -508,6 +561,15 @@ void ncfg_add_network_dialog::submit()
 		eap.ca_cert = eap_ca_cert->text();
 		eap.client_cert = eap_client_cert->text();
 	}
+	return eap;
+}
+
+void ncfg_add_network_dialog::submit()
+{
+	QString error;
+	const QString chosen = proto ? proto->currentData().toString() : QString();
+
+	const ncfg_connection::eap_request eap = eap_fields();
 
 	const bool done = connection->wifi_add(ssid_hex, id->text(),
 	                       passphrase ? passphrase->text() : QString(),

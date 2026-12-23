@@ -11,6 +11,7 @@
 #include "add_network_dialog.h"
 #include "layout.h"
 #include "ncfg_connection.h"
+#include "station_fit.h"
 
 #include <qtkit/qtkit_flow_layout.h>
 
@@ -409,7 +410,37 @@ void ncfg_wifi_view::update_saved()
 			saved_table->setItem(row, column, item);
 		}
 	}
+	mark_left_out();
 	saved_table->resizeColumnsToContents();
+}
+
+/*
+ * **Where netcfgd's own station holds the radio, a saved 802.1X network it
+ * cannot join is not joined at all** -- there is no wpa_supplicant beside it.
+ * The planner says so in the banner above, by network id; this puts it on the
+ * network's own row, where somebody looks for why one of theirs never joins.
+ * Decided by the window's copy of the station's rule (station_fit.h), from
+ * what the row already carries, so a refresh asks nothing more.
+ */
+void ncfg_wifi_view::mark_left_out()
+{
+	for (int row = 0; row < saved.size() && row < saved_table->rowCount(); row++) {
+		QTableWidgetItem *item = saved_table->item(row, 1);
+		if (!item) {
+			continue;
+		}
+		const ncfg_saved_network_row &network = saved.at(row);
+		const QString why = station_holds && network.security == QLatin1String("eap")
+		                        ? ncfg_station_leaves_out(ncfg_eap_shape_of(network))
+		                        : QString();
+		item->setText(why.isEmpty() ? network.security
+		                            : tr("%1 -- not joined by netcfgd's station").arg(network.security));
+		item->setToolTip(why.isEmpty() ? QString()
+		                               : tr("This network %1. On this radio nothing else joins "
+		                                    "it; a radio with `backend = \"wpa_supplicant\"` "
+		                                    "would.")
+		                                     .arg(why));
+	}
 }
 
 void ncfg_wifi_view::edit_network(const ncfg_saved_network_row &existing)
@@ -680,6 +711,11 @@ void ncfg_wifi_view::refresh()
 	}
 
 	if (!chosen_radio.activated) {
+		/* Nobody's radio, so not the station's either. */
+		if (station_holds) {
+			station_holds = false;
+			mark_left_out();
+		}
 		table->setRowCount(0);
 		const QString line =
 		    QStringLiteral("%1: %2").arg(chosen_interface(), chosen_radio.state());
@@ -765,10 +801,18 @@ void ncfg_wifi_view::update_status()
 		return;
 	}
 
-	/* Composed once, on the row, because the tray draws the same line. */
+	/* Composed once, on the row, because the tray draws the same line. A
+	 * join 802.1X refused is in it, in the station's words. */
 	const QString line = state.summary();
 	status->setText(line);
 	emit reported(line);
+
+	const bool holds = !state.own_station.isEmpty();
+	if (holds != station_holds) {
+		station_holds = holds;
+		mark_left_out();
+		saved_table->resizeColumnsToContents();
+	}
 }
 
 void ncfg_wifi_view::scan()

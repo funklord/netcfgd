@@ -161,6 +161,11 @@ private:
 	QPushButton     *ap_new_button;
 	QList<ncfg_access_point_config> offered;
 	void    update_saved();
+	/* Mark the saved 802.1X networks netcfgd's own station leaves out, where
+	 * it holds the chosen radio: "not joined here", and why (10.1105). */
+	void    mark_left_out();
+	/* Whether the last status said netcfgd's own station holds the radio. */
+	bool    station_holds = false;
 	/* Redraw the access point list from the daemon's answer. */
 	void    update_access_points();
 	/* Open the editor on a saved network, or on nothing to write one by

@@ -157,6 +157,7 @@ SOURCES += \
 	src/interface_dialog.cpp \
 	src/probe_dialog.cpp \
 	src/add_network_dialog.cpp \
+	src/station_fit.cpp \
 	src/apply_dialog.cpp \
 	src/links_view.cpp \
 	src/devices_view.cpp \
@@ -221,6 +222,7 @@ HEADERS += \
 	src/interface_dialog.h \
 	src/probe_dialog.h \
 	src/add_network_dialog.h \
+	src/station_fit.h \
 	src/apply_dialog.h \
 	src/links_view.h \
 	src/devices_view.h \

@@ -36,6 +36,18 @@
  *   the field still takes a name somebody else stored -- and says so, rather
  *   than presenting a button that fails after the operator picked a file.
  *
+ * WHAT NETCFGD'S OWN STATION MAKES OF IT
+ *   A radio with `backend = "netcfgd"` joins 802.1X by PEAP, TTLS or EAP-TLS
+ *   against a CA, and nothing else (10.1105): there is no wpa_supplicant beside
+ *   it to join the rest. So where a radio here is the station's, the dialog says
+ *   before Add when this network would not be joined on it, and why -- for a
+ *   missing CA, why that is refused at all. Said, never refused: the network is
+ *   still somebody's to add. The rule is station_fit.h's copy of the daemon's.
+ *
+ *   There is no server-name field. `wifi_add` carries no `domain_suffix_match`
+ *   (ncfg_eap_t has none), so a CA alone pins the server here; a name is set
+ *   afterwards in the saved network's dialog.
+ *
  * WHAT IT DOES WITH THE PASSPHRASE
  *   Sends it, once, and forgets it. The daemon writes it through the secret
  *   provider and the config file keeps an `@secret:` reference, so nothing
@@ -51,8 +63,11 @@
 #ifndef NCFG_ADD_NETWORK_DIALOG_H
 #define NCFG_ADD_NETWORK_DIALOG_H
 
+#include "ncfg_connection.h"
+
 #include <QDialog>
 #include <QString>
+#include <QStringList>
 
 class QCheckBox;
 class QComboBox;
@@ -118,6 +133,14 @@ public:
 	 * one -- `secured` is false for both -- and then told which it is, so
 	 * the row says so and the request carries `owe` (0227). */
 	void set_owe();
+	/* The radios netcfgd's own station drives, which the dialog asks the
+	 * daemon for as it opens; set here by a caller that already knows, or a
+	 * test that has no daemon. The note about what the station leaves out is
+	 * said again at once. */
+	void set_station_radios(const QStringList &radios);
+	/* The 802.1X half of the request Add sends, as the form stands: empty
+	 * fields are "not given", and the connection sends them as nothing. */
+	ncfg_connection::eap_request eap_fields() const;
 
 private slots:
 	void submit();
@@ -140,6 +163,11 @@ private:
 	QComboBox       *proto;
 	QCheckBox       *hidden;
 	QLabel          *note;
+	/* What netcfgd's own station would do with this network, where a radio
+	 * here is driven by it (10.1105): kept apart from `note`, which carries
+	 * the daemon's refusals and the TLS hint. */
+	QLabel          *station_note = nullptr;
+	QStringList      station_radios;
 	QPushButton     *add_button;
 	bool             secured;
 	bool             enterprise;

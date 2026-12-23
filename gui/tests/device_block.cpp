@@ -498,6 +498,42 @@ int main(int argc, char **argv)
 		    "  and no PIN is written where none is set");
 	}
 
+	/* Whose nameservers a modem's interface takes (10.1103): a choice is
+	 * written, and following the default writes nothing, so a later default
+	 * reaches the device. */
+	{
+		ncfg_device_config modem;
+		modem.has_modem = true;
+		modem.apn = QStringLiteral("im.cxn");
+		check(!ncfg_device_block(QStringLiteral("wwan0"), modem).contains(QStringLiteral("resolvers")),
+		    "a modem following the default writes no resolvers");
+		modem.resolvers = QStringLiteral("context");
+		check(ncfg_device_block(QStringLiteral("wwan0"), modem)
+		          .contains(QStringLiteral("\t\tresolvers = \"context\"")),
+		    "  and the context's, chosen, is written");
+		modem.resolvers = QStringLiteral("lease");
+		check(ncfg_device_block(QStringLiteral("wwan0"), modem)
+		          .contains(QStringLiteral("\t\tresolvers = \"lease\"")),
+		    "  and so is the lease's, chosen, apart from the default it equals today");
+	}
+
+	/* `auto` is what an absent backend compiles to, so it is not written as
+	 * though chosen; a backend that is chosen is. */
+	{
+		ncfg_device_config radio;
+		radio.has_wifi = true;
+		radio.wifi_backend = QStringLiteral("auto");
+		check(!ncfg_device_block(QStringLiteral("wlan0"), radio).contains(QStringLiteral("backend")),
+		    "a radio on auto writes no backend");
+		radio.wifi_backend.clear();
+		check(!ncfg_device_block(QStringLiteral("wlan0"), radio).contains(QStringLiteral("backend")),
+		    "  nor one that never said");
+		radio.wifi_backend = QStringLiteral("netcfgd");
+		check(ncfg_device_block(QStringLiteral("wlan0"), radio)
+		          .contains(QStringLiteral("backend = \"netcfgd\"")),
+		    "  and netcfgd's own station, chosen, is written");
+	}
+
 	if (failures == 0) {
 		fprintf(stderr, "device_block: all checks passed\n");
 	} else {

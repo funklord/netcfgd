@@ -5,6 +5,7 @@
 #include "address_editors.h"
 #include "hook_dialog.h"
 #include "in_window.h"
+#include "station_fit.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -372,6 +373,17 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	}
 	layout->addWidget(note);
 
+	station_note = new QLabel(this);
+	station_note->setObjectName(QStringLiteral("network_station_note"));
+	station_note->setWordWrap(true);
+	station_note->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	station_note->setVisible(false);
+	layout->addWidget(station_note);
+	/* Asked once, as the dialog opens: one `show` per radio. */
+	if (connection) {
+		station_radios = connection->own_station_radios();
+	}
+
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
 	save_button = buttons->addButton(editing ? QStringLiteral("Save")
 	                              : QStringLiteral("Add"),
@@ -385,6 +397,13 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	    &ncfg_network_dialog::security_changed);
 	connect(id, &QLineEdit::textChanged, this, &ncfg_network_dialog::revalidate);
 	connect(credential, &QLineEdit::textChanged, this, &ncfg_network_dialog::revalidate);
+	/* What the station's verdict turns on. */
+	connect(eap_method, &QComboBox::currentIndexChanged, this,
+	    &ncfg_network_dialog::update_station_note);
+	for (QComboBox *box : { static_cast<QComboBox *>(phase2), static_cast<QComboBox *>(ca_cert),
+	         static_cast<QComboBox *>(client_cert), static_cast<QComboBox *>(private_key) }) {
+		connect(box, &QComboBox::currentTextChanged, this, &ncfg_network_dialog::update_station_note);
+	}
 
 	security_changed();
 	opened_with = block_text();
@@ -412,6 +431,11 @@ void ncfg_network_dialog::security_changed()
 		form->setRowVisible(private_key, is_eap);
 		form->setRowVisible(domain_suffix_match, is_eap);
 		form->setRowVisible(credential, is_eap || is_psk);
+		/* An 802.1X network's is the inner password, not a passphrase,
+		 * and calling it one sent somebody looking for a second field. */
+		if (auto *label = qobject_cast<QLabel *>(form->labelForField(credential))) {
+			label->setText(is_eap ? tr("password") : tr("passphrase"));
+		}
 	}
 	revalidate();
 }
@@ -434,6 +458,42 @@ void ncfg_network_dialog::revalidate()
 
 	note->setText(why);
 	save_button->setEnabled(why.isEmpty());
+	update_station_note();
+}
+
+void ncfg_network_dialog::set_station_radios(const QStringList &radios)
+{
+	station_radios = radios;
+	update_station_note();
+}
+
+/*
+ * Said beside the form and never a refusal: an 802.1X network netcfgd's station
+ * leaves out is still somebody's to write, for a radio wpa_supplicant drives.
+ * The reference is the one Save writes, so an estate's password is seen.
+ */
+void ncfg_network_dialog::update_station_note()
+{
+	if (!station_note) {
+		return;
+	}
+	QString text;
+	if (security->currentData().toString() == QLatin1String("eap")) {
+		const bool tls = eap_method->currentData().toString() == QLatin1String("tls");
+		ncfg_eap_shape shape;
+		shape.method = eap_method->currentData().toString();
+		shape.phase2 = phase2->text();
+		shape.ca_cert = ca_cert->text();
+		shape.client_cert = client_cert->text();
+		shape.private_key = private_key->text();
+		shape.password = tls ? QString() : credential_reference();
+		bool no_ca = false;
+		/* Apart, so `no_ca` is set before it is read. */
+		const QString why = ncfg_station_leaves_out(shape, &no_ca);
+		text = ncfg_station_note(station_radios, why, no_ca);
+	}
+	station_note->setText(text);
+	station_note->setVisible(!text.isEmpty());
 }
 
 QString ncfg_network_dialog::block_text() const
