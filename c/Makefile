@@ -721,6 +721,15 @@ $(FUZZ_BUILD_DIR)/client/%.o: ../client/%.c
 $(FUZZ_BUILD_DIR)/src/node/%.o: FUZZ_CFLAGS += $(NODE_CFLAGS)
 $(FUZZ_BUILD_DIR)/src/node/node.o $(FUZZ_BUILD_DIR)/src/node/user_host.o $(FUZZ_BUILD_DIR)/src/node/visit.o: | $(FUZZNET_LIB)
 
+# The two files that see Mbed TLS (10.1090, 10.1099) see it here too, and the
+# programs link its archive, built as the plain build has it. **Neither was here
+# from 10.1090 until 2026-12-23**: `make fuzz` failed on `crypto.c` for every
+# target and nothing said so, the replays linking the plain archive.
+$(FUZZ_BUILD_DIR)/src/backend/station/crypto.o $(FUZZ_BUILD_DIR)/src/backend/station/sae_crypto.o: \
+	FUZZ_CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
+$(FUZZ_BUILD_DIR)/src/backend/station/crypto.o $(FUZZ_BUILD_DIR)/src/backend/station/sae_crypto.o: | \
+	$(MBEDTLS)/library/nist_kw.c
+
 $(FUZZ_LIB): $(FUZZ_OBJS)
 	rm -f $@
 	$(AR) rcs $@ $(FUZZ_OBJS)
@@ -731,8 +740,8 @@ $(FUZZ_LIB): $(FUZZ_OBJS)
 # (10.701).
 fuzz/ask_args_replay fuzz/ask_args_fuzz: src/main/daemon_ask.c
 
-fuzz/%_fuzz: fuzz/%.c fuzz/fuzz_libfuzzer.c fuzz/fuzz_text.c $(FUZZ_LIB) $(FUZZNET_LIB)
-	$(FUZZ_CC) $(FUZZ_CFLAGS) -fsanitize=fuzzer $(filter %.c,$^) $(FUZZ_LIB) $(FUZZNET_LIB) \
+fuzz/%_fuzz: fuzz/%.c fuzz/fuzz_libfuzzer.c fuzz/fuzz_text.c $(FUZZ_LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB)
+	$(FUZZ_CC) $(FUZZ_CFLAGS) -fsanitize=fuzzer $(filter %.c,$^) $(FUZZ_LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) \
 	    $(FUZZNET_SYSLIBS) -o $@
 
 # What this build made, by the same wildcard that made it -- and nothing by
