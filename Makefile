@@ -2496,7 +2496,7 @@ hull_image = stamp=$(HULL_SPEC_DIR)/$(1).sha256; mkdir -p $(HULL_SPEC_DIR); \
 # supervisor dead, which `running-code.md` measures. These four specs all say
 # `(backend vm)`, and a spec that changes that wants its own bound.
 hull: hull-hwsim hull-sandbox hull-resolved hull-openrc hull-natcap hull-wire hull-delegation \
-      hull-delegation-lossy hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-mesh hull-wds \
+      hull-delegation-lossy hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-modem hull-mesh hull-wds \
       hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac \
       hull-upnp hull-openwrt hull-openwrt-select hull-radius hull-login hull-biglist
 
@@ -2705,6 +2705,13 @@ hull-regdom-heard:
 		echo "regdom: $$missing of 2 machine(s) did not pass"; \
 		exit 1; \
 	fi
+
+# A cellular bearer by netcfgd-modem-mbim and netcfgd (10.1095), on hull's
+# MBIM modem: one vm, `(modem mbim)`, once on an APN given a bearer and once
+# on one refused. Needs hull 0.90-061 and mbimcli on the host.
+hull-modem:
+	@$(MAKE) --no-print-directory -C c
+	@timeout -k 30 400 sh tests/hull/modem/run.sh $(HULL)
 
 # A roam within one network by netcfgd's own station (10.1091), on an air of
 # hull's: two access points of one SSID and a station, three vms, the signals
@@ -3634,7 +3641,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

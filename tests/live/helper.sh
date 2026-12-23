@@ -112,9 +112,18 @@ check "the helper connected with the apn it was given" \
 # connect would succeed and the query would come back empty.
 check "and through the proxy, so the session survives the second command" \
 	"$(grep -vc -- '--device-open-proxy' "$FAKE_MBIMCLI_LOG" || true)" "0"
-# Four calls since the SIM is read first (10.1045): its ready state and its
-# PIN state, then the connect and the query.
-check "  every one of them" "$(grep -c -- '--device-open-proxy' "$FAKE_MBIMCLI_LOG" || true)" "4"
+# Five calls since the SIM is read first (10.1045): its ready state and its
+# PIN state, then the attach (10.1095), the connect and the query.
+check "  every one of them" "$(grep -c -- '--device-open-proxy' "$FAKE_MBIMCLI_LOG" || true)" "5"
+check "  and the packet service attached before the bearer is asked for" \
+	"$(grep -n -- '--attach-packet-service\|--connect=' "$FAKE_MBIMCLI_LOG" | cut -d: -f1 | tr '\n' ' ')" "3 4 "
+if FAKE_MBIMCLI_ATTACH_FAILS=1 sh "$helper" connect -d /dev/cdc-wdm0 -i wwan0 -a internet \
+	> "$work/attach.txt" 2>&1; then
+	echo "FAIL the helper connected although the module would not attach"
+	failures=$((failures + 1))
+fi
+check "  and a module that will not attach is said, not dialled" \
+	"$(grep -c 'could not attach' "$work/attach.txt" || true)" "1"
 
 # The APN netcfgd published, taken from the file rather than a flag. 0150 put
 # it in the document and 0152 published it; this is the half that makes it

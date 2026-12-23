@@ -7073,6 +7073,32 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1095 A cellular bearer carries traffic, on hull's MBIM modem {#modem-bearer-hull}
+
+Status:  settled 2026-12-23
+Decides: modem-bearer-hull
+
+Dirigent 10, which waited on a modem: hull 0.90-061's `(modem mbim)` gives a vm a USB MBIM
+modem of hull's own that cdc_mbim binds -- a test SIM, registered at home, a bearer on APN
+`internet` with 10.64.64.2/24 and its gateway and nameserver at 10.64.64.1, data out through
+hull's NAT, and APN `refused` turned down by cause 33. `make hull-modem`
+(`tests/hull/modem/`) runs netcfgd and `netcfgd-modem-mbim monitor` in it, netcfgd told only
+the APN in the device's `modem` block and wwan0 `config = "reported"`, with
+`dns { mode = "write_resolv_conf" }`; checked by the kernel, not netcfgd's word: the
+address and the default route on wwan0, `/etc/resolv.conf` naming only 10.64.64.1, a DNS
+question answered over the bearer, both withdrawn once the helper is stopped by TERM; and on
+`refused`, no address, no report, the helper gone. 7 checks.
+
+- **Found, and fixed: the helper never attached.** `netcfgd-modem-mbim` went from the SIM to
+  `--connect`; hull's modem, as a module that attaches only when asked, refused the bearer
+  with cause 30 and nothing came up (the control: the same run before the fix, 2 of 6 failed).
+  It asks `--attach-packet-service` first now, as ModemManager does and as
+  `netcfgd-modem-umbim` already did (its `attach` step); a module attached by itself answers
+  the same. On the modules met so far (10.1044's) the attach had happened unasked.
+- **What it does not show**: indications (hull answers state only when asked, so `monitor`'s
+  poll is what sees a drop), a SIM PIN (hull's SIM has none), roaming, IPv6 bearers, and the
+  AT helper, whose tty + ECM modem is hull's next (asked 2026-12-23).
+
 ## 10.1094 A router's switch in netcfgd's file: `swconfig` {#swconfig-block}
 
 Status:  settled 2026-12-22

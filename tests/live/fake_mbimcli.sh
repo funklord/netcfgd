@@ -65,6 +65,16 @@ for argument in "$@"; do
 		echo "error: couldn't enter PIN: Failure" >&2
 		exit 1
 		;;
+	--attach-packet-service*)
+		# A module attaches when asked (10.1095); FAKE_MBIMCLI_ATTACH_FAILS for
+		# one that will not.
+		if [ -n "${FAKE_MBIMCLI_ATTACH_FAILS:-}" ]; then
+			echo "error: operation failed: Failure" >&2
+			exit 1
+		fi
+		echo "[/dev/cdc-wdm0] Successfully attached to packet service"
+		exit 0
+		;;
 	--connect=*)
 		# `mbimcli --connect` prints a summary that the helper discards. What
 		# matters is the exit status.
