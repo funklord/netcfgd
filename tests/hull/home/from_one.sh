@@ -177,6 +177,21 @@ sleep 3
 # In a window's own coordinates, as where it opens on the screen varies by its
 # frame and its status line. WINDOW X Y [XDOTOOL...]
 click() { point "search --onlyvisible --name '$1' mousemove --window %1 $2 $3 click ${*:4} 1 sleep 1"; }
+# A dialog's Save, found from its bottom right corner rather than at a fixed
+# point: Save then Cancel close to that corner, whatever the dialog's height.
+# At 976,584 since 10.1067, it was below a dialog qtkit_form_area made taller
+# (10.1121), and the address was typed and never saved. WINDOW
+save() {
+	local geometry width height
+	geometry=$(point "search --onlyvisible --name '$1' getwindowgeometry --shell %1")
+	width=$(echo "$geometry" | sed -n 's/^WIDTH=//p')
+	height=$(echo "$geometry" | sed -n 's/^HEIGHT=//p')
+	if [ -z "$width" ] || [ -z "$height" ]; then
+		echo "home: from one: no geometry for the window '$1', so Save was not clicked"
+		return 1
+	fi
+	click "$1" $((width - 129)) $((height - 21))
+}
 # A row of the links table opened, the old address out and a new one in.
 configure() { # ROW-Y ADDRESS
 	local dialog='^interface: eth. -- on nas'
@@ -195,7 +210,7 @@ configure() { # ROW-Y ADDRESS
 	point "type '$2'"
 	click "$dialog" 790 133
 	shot "dialog-$1"
-	click "$dialog" 976 584
+	save "$dialog"
 }
 configure 190 172.16.4.4/24
 check "an address given to the NAS in the window" "$(waits 20 has nas eth1 172.16.4.4/24)" yes
