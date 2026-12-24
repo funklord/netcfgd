@@ -7188,6 +7188,83 @@ over the air, is that step, on 0348's conditions.
   measures 4,870,704, over the 4,860,000 budget and inside its 3% tolerance: the two builds of one
   tree differ by about 38 KB, which the budget's note does not account for.
 
+## 10.1116 An SNMP engine, the base for configuring switches {#snmp-engine}
+
+Status:  settled 2026-12-24
+Decides: snmp-engine
+
+The holder, 2026-12-24: "Add snmp features for configuring switches". A switch
+cannot run netcfgd, so a host speaks for it; what it speaks is SNMP, the one
+interface managed switches share. This is the engine under that, and only the
+engine: the switch's model -- which MIBs, which tables, what a plan sets in what
+order -- is designed on top of it once the research into vendors' support is in.
+`c/include/ncfg/snmp.h`, `c/src/backend/snmp/`.
+
+- **Ours, not net-snmp's library.** The protocol is small where a manager uses it
+  -- BER's dozen types, five PDUs, two frames -- and libnetsnmp is a megabyte with
+  a MIB parser, an agent and DES and MD5 in it. 0348's rule carries over: no
+  primitive written here, the protocol around them ours. SHA-1, the SHA-2
+  family, their HMAC and AES-CFB-128 are Mbed TLS's, through
+  `snmp_crypto.c`, the one file of the engine that includes it; the vendored
+  configuration gains `MBEDTLS_SHA224_C` and `MBEDTLS_CIPHER_MODE_CFB`.
+- **v2c and v3/USM** (RFC 3416, 3412, 3414, 3826, 7860): engine discovery by an
+  empty-engine request and its usmStatsUnknownEngineIDs Report; password-to-key
+  and localization; HMAC-SHA-96 and RFC 7860's SHA-224/256/384/512; AES-128-CFB
+  with the IV of the agent's boots, its time and our 64-bit salt, a counter from
+  a random start. **MD5 and DES are refused by name**, with the reason: a
+  configuration asking for them asks for no security worth having. AES-192/256
+  are refused too, the drafts' key extension being one agents disagree on.
+- **What an answer must be.** From the address asked (a connected socket); of
+  our msgID and request-id, else waited past; of the engine discovered; at the
+  level asked for, its digest checked in constant time over the datagram as it
+  came before anything in it is read, then decrypted. A Report below that level
+  is an error the agent names and never data -- usmStatsWrongDigests is said as
+  "a wrong authentication password or protocol". An authenticated
+  notInTimeWindow resets our reckoning of the agent's clock and the request goes
+  once more; twice running is refused.
+- **Bounded.** Definite lengths of at most three octets and never past what
+  encloses them; 128 subidentifiers of 32 bits; values of 2048 bytes; 64
+  bindings; nothing allocated by a claimed length. A request waits 2 s and is
+  sent three times unless told otherwise, at most eleven. A walk is GetBulk,
+  halving its repetitions on tooBig and falling back to GetNext; one that goes
+  backwards or stands still is refused. **Blocking**: the switch model calls it
+  where a wait is allowed, never on the daemon's loop.
+- **Tested** by `c/tests/snmp_test.c` (48 checks): RFC 3414 A.3.2's SHA key and
+  its localization; a v2c GetRequest against the bytes RFC 3416 gives, and
+  net-snmp 5.9.4's own GetRequest and GetBulkRequest byte for byte, as its
+  `snmpget -d` dumped them; every type at its edges written and read; the
+  refusals; each security level wrapped and read back, one changed bit refused,
+  another key refused, the value absent from an authPriv datagram, and two
+  encryptions differing. `tests/live/snmp_interop.sh` (in `make live`, 19
+  checks) puts it to net-snmp's `snmpd` in a namespace of its own: v2c, v3 with
+  SHA/AES, SHA-256/AES and SHA-256 authNoPriv; a walk of the system group;
+  sysContact.0 set by us and read back by net-snmp's `snmpget`, sysLocation.0
+  set by its `snmpset` and read by us; notWritable, noAccess, a wrong digest, an
+  unknown user, an unsupported level, each by name; a wrong privacy password
+  answered by nothing, within the probe's two seconds. The fuzz target
+  `snmp_message` reads any datagram through the frame and USM, with seeds of
+  net-snmp's own answers and two of ours under the target's keys, which reach
+  the decryption: 2,076,346 runs in 300 s, no crash, after it found the one
+  fault it did -- a datagram whose first TLV was not a SEQUENCE read as a
+  message of version 0, a nested reader's unset verdict carried out as success;
+  `take` now sets the reader it hands back, failed until it succeeds.
+- **A slow agent is waited for, not given up on.** Against the simulated
+  switch of `tests/switch/` (its Q-BRIDGE tables are a Python handler behind
+  snmpd), one GetBulk of 24 rows took over the second a try waits, and the walk
+  failed: each try had its own msgID, and the first try's answer, arriving
+  while the second waited, was dropped as not ours. An answer to any try of a
+  request is ours now, and a walk whose GetBulk goes unanswered asks for half
+  as many rows before it gives up. The rig's VLAN table then walked at the
+  default timeout over v3 SHA-256/AES, a VLAN made by createAndGo and named
+  appeared in the kernel's bridge, and destroying VLAN 1 was refused as
+  inconsistentValue.
+- **Not yet exercised against an agent:** the notInTimeWindow resync, as
+  net-snmp's discovery Report carries its time and none was needed.
+- **Size:** about 26 KB of text before section collection
+  (ber 11.4, session 9.1, usm 4.0, crypto 1.3). Nothing in the program calls it
+  yet, so what the program gains is the two Mbed TLS options' entries: `make size`
+  4,832,112 before, 4,832,384 after, 272 bytes.
+
 ## 10.1107 OWE's transition mode: the open network's hidden twin {#station-owe-transition}
 
 Status:  settled 2026-12-24

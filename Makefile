@@ -3740,7 +3740,7 @@ live: export PATH := $(PATH):/sbin:/usr/sbin
 live: export HOME := $(CURDIR)/build/live-home
 live:
 	@rm -rf build/live-home && mkdir -p build/live-home
-	@$(MAKE) --no-print-directory -C c all tests/shed_test
+	@$(MAKE) --no-print-directory -C c all tests/shed_test tests/snmp_probe
 	@# Shedding privilege, from a process that has some to shed. `c-test` runs
 	@# this as a person, where the effective set is already empty and the test
 	@# says so rather than claiming a drop it did not make; `unshare -r` is the
@@ -3765,6 +3765,10 @@ live:
 	@# `show --json` because a plan observes the machine; a fresh namespace is
 	@# what holds the machine still enough to compare one.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/c_warnings.sh"
+	@# The SNMP engine against net-snmp's agent, an implementation written apart
+	@# from it (10.1116): v2c and v3 with SHA/AES and SHA-256/AES, a walk, a set
+	@# read back, and the refusals -- a read-only object, a wrong password.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/snmp_interop.sh"
 	@# Both daemons, one client, the same requests. The ledger says the two
 	@# request taxonomies are whole; this is what says the answers are. Nothing
 	@# in it applies, because a daemon watching a machine a third process is

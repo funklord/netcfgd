@@ -388,7 +388,7 @@ $(FUZZNET_LIB): FORCE
 # `src/backend/station/mbedtls_config.h` turns on: HMAC-SHA1, PBKDF2 and AES key
 # unwrapping for WPA2, and P-256, SHA-256 and HKDF for SAE (10.1099). Compiled with the library's own standard and none of
 # this tree's warnings, which are this tree's, into an archive of its own, so a
-# program takes what it calls. Only `crypto.c`, `sae_crypto.c`, `eap_tls.c` and `mschapv2.c` see its headers. Fetched when
+# program takes what it calls. Only `crypto.c`, `sae_crypto.c`, `eap_tls.c`, `mschapv2.c` and SNMP's `snmp_crypto.c` see its headers. Fetched when
 # absent, and the build fails where it cannot be, as fuzznet's does.
 MBEDTLS        = ../mbedtls
 MBEDTLS_BUILD  = mbedtls-build
@@ -407,8 +407,8 @@ MBEDTLS_OBJS   = $(patsubst %,$(MBEDTLS_BUILD)/%.o,$(MBEDTLS_PARTS)) $(MBEDTLS_B
 MBEDTLS_DEFS   = -DMBEDTLS_CONFIG_FILE='"$(MBEDTLS_CONFIG)"'
 MBEDTLS_FLAGS  = -std=c99 $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-sections \
 		 $(filter-out -O% -std=%,$(ENV_CFLAGS)) $(SANITIZE_FLAGS)
-src/backend/station/crypto.o src/backend/station/sae_crypto.o src/backend/station/eap_tls.o src/backend/station/mschapv2.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
-src/backend/station/crypto.o src/backend/station/sae_crypto.o src/backend/station/eap_tls.o src/backend/station/mschapv2.o: | $(MBEDTLS)/library/nist_kw.c
+src/backend/station/crypto.o src/backend/station/sae_crypto.o src/backend/station/eap_tls.o src/backend/station/mschapv2.o src/backend/snmp/snmp_crypto.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
+src/backend/station/crypto.o src/backend/station/sae_crypto.o src/backend/station/eap_tls.o src/backend/station/mschapv2.o src/backend/snmp/snmp_crypto.o: | $(MBEDTLS)/library/nist_kw.c
 
 $(MBEDTLS)/library/%.c:
 	@if ! git -C .. rev-parse --git-common-dir >/dev/null 2>&1; then \
@@ -541,6 +541,12 @@ node-fleet-test: $(PROGRAM) $(PROGRAM_LINK) $(FUZZNET_LIB)
 tests/%_test: tests/%_test.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
 	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
+# The SNMP engine as a command, for `tests/live/snmp_interop.sh` (10.1116), which
+# puts it to net-snmp's agent. Not a `_test`: run with no agent it would have
+# nothing to say, so `test` does not run it; the root's `live` builds it.
+tests/snmp_probe: tests/snmp_probe.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+
 # RFC 1320's suite is put to the vendored MD4 itself, so this test sees its header.
 tests/mschapv2_test: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS) -Isrc/backend/station
 
@@ -664,7 +670,7 @@ syntax-tests:
 FUZZ_TARGETS   = config_parse document_json netlink_wire backend_ipc socket_message \
 		 observed_json kernel_bytes values block_list seen_listing status_page \
 		 ask_args events_list interface_report mdns_query eapol_key sae_frame \
-		 eap_packet peap_inner ft_element
+		 eap_packet peap_inner ft_element snmp_message
 FUZZ_REPLAYS   = $(addprefix fuzz/,$(addsuffix _replay,$(FUZZ_TARGETS)))
 FUZZ_PROGRAMS  = $(addprefix fuzz/,$(addsuffix _fuzz,$(FUZZ_TARGETS)))
 FUZZ_BUILD_DIR ?= fuzz/build
@@ -742,10 +748,12 @@ $(FUZZ_BUILD_DIR)/src/node/node.o $(FUZZ_BUILD_DIR)/src/node/user_host.o $(FUZZ_
 # from 10.1090 until 2026-12-23**: `make fuzz` failed on `crypto.c` for every
 # target and nothing said so, the replays linking the plain archive.
 $(FUZZ_BUILD_DIR)/src/backend/station/crypto.o $(FUZZ_BUILD_DIR)/src/backend/station/sae_crypto.o \
-	$(FUZZ_BUILD_DIR)/src/backend/station/eap_tls.o $(FUZZ_BUILD_DIR)/src/backend/station/mschapv2.o: \
+	$(FUZZ_BUILD_DIR)/src/backend/station/eap_tls.o $(FUZZ_BUILD_DIR)/src/backend/station/mschapv2.o \
+	$(FUZZ_BUILD_DIR)/src/backend/snmp/snmp_crypto.o: \
 	FUZZ_CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
 $(FUZZ_BUILD_DIR)/src/backend/station/crypto.o $(FUZZ_BUILD_DIR)/src/backend/station/sae_crypto.o \
-	$(FUZZ_BUILD_DIR)/src/backend/station/eap_tls.o $(FUZZ_BUILD_DIR)/src/backend/station/mschapv2.o: | \
+	$(FUZZ_BUILD_DIR)/src/backend/station/eap_tls.o $(FUZZ_BUILD_DIR)/src/backend/station/mschapv2.o \
+	$(FUZZ_BUILD_DIR)/src/backend/snmp/snmp_crypto.o: | \
 	$(MBEDTLS)/library/nist_kw.c
 
 $(FUZZ_LIB): $(FUZZ_OBJS)
@@ -769,7 +777,7 @@ fuzz/%_fuzz: fuzz/%.c fuzz/fuzz_libfuzzer.c fuzz/fuzz_text.c $(FUZZ_LIB) $(MBEDT
 clean:
 	rm -f $(OBJS) $(PROGRAM_OBJS) $(LIB) $(PROGRAM) $(PROGRAM_LINK) $(TESTS) $(EXAMPLES) \
 	    $(DEPS) $(FUZZ_REPLAYS) $(addsuffix .d,$(FUZZ_REPLAYS)) $(FUZZ_PROGRAMS) \
-	    .build-flags $(FUZZNET_LIB) $(MBEDTLS_LIB) $(MBEDTLS_OBJS) netcfgd-static
+	    .build-flags $(FUZZNET_LIB) $(MBEDTLS_LIB) $(MBEDTLS_OBJS) netcfgd-static tests/snmp_probe
 	@# Two directories cleared wholesale, and only because this build made
 	@# it: every object under it is one of ours, and the guard is the one
 	@# `build-and-commit.md` asks for -- non-empty, relative, and not a path

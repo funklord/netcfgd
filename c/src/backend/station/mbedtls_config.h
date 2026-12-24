@@ -71,6 +71,12 @@
 /* A server's records arrive whole, up to TLS's 16 KB; ours are small. */
 #define MBEDTLS_SSL_OUT_CONTENT_LEN 4096
 
+/* SNMPv3's User-based Security Model (project.md 10.1116, `src/backend/snmp/`):
+ * RFC 7860's SHA-224 beside the SHA-2 already here, and RFC 3826's AES in
+ * CFB-128. */
+#define MBEDTLS_SHA224_C
+#define MBEDTLS_CIPHER_MODE_CFB
+
 /* The tables in the program's read-only data, and one of them, not four: about 6 KB
  * where it would be 16, at a little speed, which a key exchange does not need. */
 #define MBEDTLS_AES_ROM_TABLES
