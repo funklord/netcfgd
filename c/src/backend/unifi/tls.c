@@ -1,0 +1,648 @@
+/*
+ * tls.c -- HTTPS to a UniFi controller, over a TLS connection whose leaf
+ * certificate is pinned (project.md 10.1114).
+ *
+ * THE PIN IS CHECKED INSIDE THE HANDSHAKE
+ *   Mbed TLS is told to verify optionally and given no CA, so its own verdict
+ *   on a self-signed certificate is "untrusted" and is not what decides. The
+ *   verify callback is: at depth 0, the leaf, it hashes the certificate's DER
+ *   and compares it with the pin in constant time, and a difference is a
+ *   fatal error that ends the handshake -- so a controller that is not the
+ *   one recognised never receives the request the key is in. The handshake's
+ *   key exchange is still checked against that leaf's key by Mbed TLS, which
+ *   is what makes the pin mean the peer holds the certificate's private key.
+ *
+ * EVERY WAIT IS BOUNDED
+ *   The socket is non-blocking and each read and write polls against a
+ *   deadline: NCFG_UNIFI_CONNECT_MS to connect and NCFG_UNIFI_REQUEST_MS per
+ *   request, which bounds what an observation on the daemon's loop can cost
+ *   when a controller stops answering.
+ *
+ * ONE CONNECTION FOR A PASS
+ *   A pass asks several things in a row, so the connection is kept between
+ *   requests and opened again where the controller said it would close it.
+ *   A GET that finds a connection the controller closed while idle is sent
+ *   again once on a new one; nothing else is, since a POST may have been
+ *   carried out before the connection broke.
+ */
+#include "unifi_internal.h"
+
+#include "ncfg/base.h"
+#include "ncfg/log.h"
+#include "ncfg/sha256.h"
+
+#include <mbedtls/net_sockets.h>
+#include <mbedtls/ssl.h>
+#include <mbedtls/x509_crt.h>
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/random.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+/* What may be held of one answer, head and body. */
+#define ANSWER_MAX (NCFG_HTTP_HEAD_MAX + NCFG_HTTP_BODY_MAX + 4096u)
+
+typedef struct {
+	int                 fd;
+	mbedtls_ssl_config  conf;
+	mbedtls_ssl_context ssl;
+	int                 ready;    /* conf and ssl initialised */
+	int                 open;     /* the handshake is done and nothing closed it */
+	int                 used;     /* a request has been answered on it */
+	int64_t             deadline; /* monotonic ms */
+	char                host[256];
+	char                port[8];
+	char                url[300];
+	/* The pin, or empty to learn one; and what the leaf hashed to. */
+	char                pin[NCFG_SHA256_HEX_SIZE];
+	char                seen[NCFG_SHA256_HEX_SIZE];
+	int                 matched;
+	ncfg_buf_t          in;
+} connection_t;
+
+static int64_t now_ms(void)
+{
+	struct timespec now;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static int left_ms(const connection_t *c)
+{
+	const int64_t left = c->deadline - now_ms();
+
+	return left <= 0 ? 0 : left > 60000 ? 60000 : (int)left;
+}
+
+static int random_bytes(void *context, unsigned char *out, size_t length)
+{
+	size_t had = 0;
+
+	(void)context;
+	while (had < length) {
+		const ssize_t got = getrandom(out + had, length - had, 0);
+
+		if (got < 0) {
+			if (errno == EINTR) {
+				continue;
+			}
+			ncfg_log_emitf("unifi", NCFG_LOG_ERROR, "no random bytes from the kernel for TLS: %s",
+			    strerror(errno));
+			return -1;
+		}
+		had += (size_t)got;
+	}
+	return 0;
+}
+
+static int wait_for(const connection_t *c, short events)
+{
+	struct pollfd one;
+	int           got;
+
+	one.fd = c->fd;
+	one.events = events;
+	one.revents = 0;
+	do {
+		got = poll(&one, 1, left_ms(c));
+	} while (got < 0 && errno == EINTR);
+	return got;
+}
+
+static int tls_send(void *context, const unsigned char *bytes, size_t length)
+{
+	connection_t *c = context;
+	ssize_t       sent;
+
+	for (;;) {
+		sent = send(c->fd, bytes, length, MSG_NOSIGNAL);
+		if (sent >= 0) {
+			return (int)sent;
+		}
+		if (errno == EINTR) {
+			continue;
+		}
+		if (errno != EAGAIN && errno != EWOULDBLOCK) {
+			return MBEDTLS_ERR_NET_SEND_FAILED;
+		}
+		if (wait_for(c, POLLOUT) <= 0) {
+			return MBEDTLS_ERR_SSL_TIMEOUT;
+		}
+	}
+}
+
+static int tls_receive(void *context, unsigned char *bytes, size_t length)
+{
+	connection_t *c = context;
+	ssize_t       got;
+
+	for (;;) {
+		got = recv(c->fd, bytes, length, 0);
+		if (got >= 0) {
+			return (int)got;
+		}
+		if (errno == EINTR) {
+			continue;
+		}
+		if (errno == ECONNRESET) {
+			return MBEDTLS_ERR_NET_CONN_RESET;
+		}
+		if (errno != EAGAIN && errno != EWOULDBLOCK) {
+			return MBEDTLS_ERR_NET_RECV_FAILED;
+		}
+		if (wait_for(c, POLLIN) <= 0) {
+			return MBEDTLS_ERR_SSL_TIMEOUT;
+		}
+	}
+}
+
+/* Two hex texts of one length, compared without stopping at the first
+ * difference, so the time taken says nothing about how much matched. */
+static int same_text(const char *a, const char *b, size_t length)
+{
+	unsigned char difference = 0;
+	size_t        at;
+
+	for (at = 0; at < length; at++) {
+		difference |= (unsigned char)(a[at] ^ b[at]);
+	}
+	return difference == 0u;
+}
+
+static int verify(void *context, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
+{
+	connection_t *c = context;
+
+	/* What any certificate but the leaf says is not asked: the pin is the
+	 * leaf's, and a chain of the controller's own making proves nothing. */
+	*flags = 0;
+	if (depth != 0) {
+		return 0;
+	}
+	ncfg_sha256_hex(crt->raw.p, crt->raw.len, c->seen);
+	if (!c->pin[0]) {
+		return 0;
+	}
+	c->matched = same_text(c->seen, c->pin, NCFG_SHA256_HEX_SIZE - 1u);
+	if (!c->matched) {
+		/* Fatal: the handshake ends here, before anything is sent. */
+		return MBEDTLS_ERR_X509_FATAL_ERROR;
+	}
+	return 0;
+}
+
+/* "https://HOST[:PORT]" into its host and port; the compiler has checked it. */
+static int split_url(const char *url, connection_t *c, char *err, size_t err_size)
+{
+	const char *host;
+	const char *end;
+	size_t      length;
+
+	if (!url || strncmp(url, "https://", 8) != 0) {
+		ncfg_error_set(err, err_size, "`%s` is not an https:// address", url ? url : "");
+		return 0;
+	}
+	host = url + 8;
+	if (*host == '[') {
+		end = strchr(host, ']');
+		if (!end) {
+			ncfg_error_set(err, err_size, "`%s` has an IPv6 address with no `]`", url);
+			return 0;
+		}
+		length = (size_t)(end - host - 1);
+		if (length == 0u || length >= sizeof(c->host)) {
+			ncfg_error_set(err, err_size, "`%s` has no host", url);
+			return 0;
+		}
+		memcpy(c->host, host + 1, length);
+		c->host[length] = '\0';
+		end++;
+	} else {
+		end = strchr(host, ':');
+		length = end ? (size_t)(end - host) : strlen(host);
+		if (length == 0u || length >= sizeof(c->host)) {
+			ncfg_error_set(err, err_size, "`%s` has no host", url);
+			return 0;
+		}
+		memcpy(c->host, host, length);
+		c->host[length] = '\0';
+		end = host + length;
+	}
+	(void)snprintf(c->port, sizeof(c->port), "%s", *end == ':' ? end + 1 : "443");
+	(void)snprintf(c->url, sizeof(c->url), "%s", url);
+	return 1;
+}
+
+/* A connected non-blocking socket, within the deadline. */
+static int connect_socket(connection_t *c, char *err, size_t err_size)
+{
+	struct addrinfo  hints;
+	struct addrinfo *found = NULL;
+	struct addrinfo *one;
+	char             last[NCFG_ERROR_MAX];
+	int              got;
+
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_STREAM;
+	hints.ai_flags = AI_NUMERICSERV;
+	got = getaddrinfo(c->host, c->port, &hints, &found);
+	if (got != 0) {
+		ncfg_error_set(err, err_size, "the controller at %s could not be found: %s", c->url,
+		    gai_strerror(got));
+		return 0;
+	}
+	(void)snprintf(last, sizeof(last), "no address");
+	for (one = found; one; one = one->ai_next) {
+		int       fd = socket(one->ai_family, one->ai_socktype | SOCK_NONBLOCK | SOCK_CLOEXEC,
+		    one->ai_protocol);
+		int       problem = 0;
+		socklen_t size = sizeof(problem);
+
+		if (fd < 0) {
+			(void)snprintf(last, sizeof(last), "%s", strerror(errno));
+			continue;
+		}
+		if (connect(fd, one->ai_addr, one->ai_addrlen) == 0 || errno == EINPROGRESS) {
+			c->fd = fd;
+			if (wait_for(c, POLLOUT) > 0 &&
+			    getsockopt(fd, SOL_SOCKET, SO_ERROR, &problem, &size) == 0 && problem == 0) {
+				freeaddrinfo(found);
+				return 1;
+			}
+			(void)snprintf(last, sizeof(last), "%s",
+			    problem ? strerror(problem) : "no answer in time");
+		} else {
+			(void)snprintf(last, sizeof(last), "%s", strerror(errno));
+		}
+		c->fd = -1;
+		(void)close(fd);
+	}
+	freeaddrinfo(found);
+	ncfg_error_set(err, err_size, "the controller at %s could not be reached: %s", c->url, last);
+	return 0;
+}
+
+static void connection_end(connection_t *c)
+{
+	if (c->open) {
+		(void)mbedtls_ssl_close_notify(&c->ssl);
+	}
+	if (c->ready) {
+		mbedtls_ssl_free(&c->ssl);
+		mbedtls_ssl_config_free(&c->conf);
+		c->ready = 0;
+	}
+	if (c->fd >= 0) {
+		(void)close(c->fd);
+		c->fd = -1;
+	}
+	c->open = 0;
+	c->used = 0;
+	ncfg_buf_free(&c->in);
+	ncfg_buf_init(&c->in, ANSWER_MAX);
+}
+
+/* A host that is an address takes no SNI (RFC 6066 3). */
+static int is_address(const char *host)
+{
+	unsigned char bytes[16];
+
+	return inet_pton(AF_INET, host, bytes) == 1 || inet_pton(AF_INET6, host, bytes) == 1;
+}
+
+/* Connect and shake hands, holding to the pin; 0 with a sentence. */
+static int connection_start(connection_t *c, char *err, size_t err_size)
+{
+	int result;
+
+	c->deadline = now_ms() + NCFG_UNIFI_CONNECT_MS;
+	c->matched = 0;
+	c->seen[0] = '\0';
+	if (!connect_socket(c, err, err_size)) {
+		return 0;
+	}
+	mbedtls_ssl_config_init(&c->conf);
+	mbedtls_ssl_init(&c->ssl);
+	c->ready = 1;
+	if ((result = mbedtls_ssl_config_defaults(&c->conf, MBEDTLS_SSL_IS_CLIENT,
+	         MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT)) != 0) {
+		ncfg_error_set(err, err_size, "TLS could not be set up (%d)", result);
+		connection_end(c);
+		return 0;
+	}
+	mbedtls_ssl_conf_min_tls_version(&c->conf, MBEDTLS_SSL_VERSION_TLS1_2);
+	mbedtls_ssl_conf_authmode(&c->conf, MBEDTLS_SSL_VERIFY_OPTIONAL);
+	mbedtls_ssl_conf_verify(&c->conf, verify, c);
+	mbedtls_ssl_conf_rng(&c->conf, random_bytes, NULL);
+	if ((result = mbedtls_ssl_setup(&c->ssl, &c->conf)) != 0) {
+		ncfg_error_set(err, err_size, "TLS could not be set up (%d)", result);
+		connection_end(c);
+		return 0;
+	}
+	(void)mbedtls_ssl_set_hostname(&c->ssl, is_address(c->host) ? NULL : c->host);
+	mbedtls_ssl_set_bio(&c->ssl, c, tls_send, tls_receive, NULL);
+	do {
+		result = mbedtls_ssl_handshake(&c->ssl);
+	} while (result == MBEDTLS_ERR_SSL_WANT_READ || result == MBEDTLS_ERR_SSL_WANT_WRITE);
+	if (c->pin[0] && c->seen[0] && !c->matched) {
+		ncfg_log_emitf("unifi", NCFG_LOG_ERROR, "the controller at %s presented a certificate "
+		    "whose SHA-256 is %s, not the one its block pins; nothing was sent to it", c->url,
+		    c->seen);
+		ncfg_error_set(err, err_size, "the controller at %s is not the one recognised: its "
+		    "certificate is sha256:%s, and the block's `certificate` says another -- a new "
+		    "certificate, or another machine at that address", c->url, c->seen);
+		connection_end(c);
+		return 0;
+	}
+	if (result != 0) {
+		ncfg_error_set(err, err_size, "TLS with the controller at %s failed%s (%d)", c->url,
+		    result == MBEDTLS_ERR_SSL_TIMEOUT ? ": no answer in time" : "", result);
+		connection_end(c);
+		return 0;
+	}
+	if (!c->seen[0] || (c->pin[0] && !c->matched)) {
+		ncfg_error_set(err, err_size, "the controller at %s presented no certificate", c->url);
+		connection_end(c);
+		return 0;
+	}
+	c->open = 1;
+	ncfg_log_emitf("unifi", NCFG_LOG_VERBOSE, "connected to %s with %s", c->url,
+	    mbedtls_ssl_get_ciphersuite(&c->ssl));
+	return 1;
+}
+
+static void *https_open(void *context, const char *url, const char *certificate, char *err,
+    size_t err_size)
+{
+	connection_t *c;
+
+	(void)context;
+	if (!certificate || strncmp(certificate, "sha256:", 7) != 0 ||
+	    strlen(certificate + 7) != NCFG_SHA256_HEX_SIZE - 1u) {
+		ncfg_error_set(err, err_size, "the controller at %s has no certificate to be "
+		    "recognised by", url ? url : "");
+		return NULL;
+	}
+	c = calloc(1, sizeof(*c));
+	if (!c) {
+		ncfg_error_set(err, err_size, "out of memory connecting to a controller");
+		return NULL;
+	}
+	c->fd = -1;
+	ncfg_buf_init(&c->in, ANSWER_MAX);
+	(void)snprintf(c->pin, sizeof(c->pin), "%s", certificate + 7);
+	if (!split_url(url, c, err, err_size) || !connection_start(c, err, err_size)) {
+		connection_end(c);
+		ncfg_buf_free(&c->in);
+		free(c);
+		return NULL;
+	}
+	return c;
+}
+
+static void https_close(void *connection)
+{
+	connection_t *c = connection;
+
+	if (!c) {
+		return;
+	}
+	connection_end(c);
+	ncfg_buf_free(&c->in);
+	free(c);
+}
+
+/* Whether a path is one this program wrote: a slash, then nothing a request
+ * line could be broken by. */
+static int path_valid(const char *path)
+{
+	size_t at;
+
+	if (!path || path[0] != '/') {
+		return 0;
+	}
+	for (at = 0; path[at]; at++) {
+		const unsigned char one = (unsigned char)path[at];
+
+		if (one <= 0x20u || one >= 0x7fu) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* Read until one whole answer is in `c->in`; 1, 0 with a sentence, or -1
+ * where the connection was closed before a byte of it came. */
+static int read_answer(connection_t *c, int *status, ncfg_buf_t *body, int *closes, char *err,
+    size_t err_size)
+{
+	unsigned char    chunk[16384];
+	ncfg_http_head_t head;
+	int              eof = 0;
+
+	for (;;) {
+		size_t consumed = 0;
+		int    got = 0;
+		int    head_got;
+
+		head_got = ncfg_http_head_parse(c->in.data ? c->in.data : "", c->in.length, &head, err,
+		    err_size);
+		if (head_got < 0) {
+			return 0;
+		}
+		if (head_got > 0) {
+			const int bodiless = (head.status >= 100 && head.status < 200) ||
+			    head.status == 204 || head.status == 304;
+			const int to_end = !bodiless && !head.chunked && head.content_length < 0;
+
+			*closes = head.closes || to_end;
+			if (!to_end || eof) {
+				got = ncfg_http_response_parse(c->in.data, c->in.length, status, body,
+				    &consumed, err, err_size);
+				if (got < 0) {
+					return 0;
+				}
+				if (got > 0) {
+					return 1;
+				}
+			}
+		}
+		if (eof) {
+			if (c->in.length == 0u) {
+				return -1;
+			}
+			ncfg_error_set(err, err_size, "the controller closed the connection in the middle "
+			    "of its answer");
+			return 0;
+		}
+		got = mbedtls_ssl_read(&c->ssl, chunk, sizeof(chunk));
+		if (got == MBEDTLS_ERR_SSL_WANT_READ || got == MBEDTLS_ERR_SSL_WANT_WRITE) {
+			continue;
+		}
+		if (got == 0 || got == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY ||
+		    got == MBEDTLS_ERR_NET_CONN_RESET) {
+			eof = 1;
+			c->open = 0;
+			continue;
+		}
+		if (got < 0) {
+			ncfg_error_set(err, err_size, "reading the controller's answer failed%s (%d)",
+			    got == MBEDTLS_ERR_SSL_TIMEOUT ? ": no answer in time" : "", got);
+			return 0;
+		}
+		ncfg_buf_add(&c->in, chunk, (size_t)got);
+		if (ncfg_buf_failed(&c->in)) {
+			ncfg_error_set(err, err_size, "the controller's answer runs past %u bytes",
+			    ANSWER_MAX);
+			return 0;
+		}
+	}
+}
+
+/* Write the whole request; 1, 0 with a sentence, -1 where the connection
+ * had been closed under it. */
+static int write_request(connection_t *c, const ncfg_buf_t *request, char *err, size_t err_size)
+{
+	size_t written = 0;
+
+	while (written < request->length) {
+		const int got = mbedtls_ssl_write(&c->ssl, (const unsigned char *)request->data + written,
+		    request->length - written);
+
+		if (got == MBEDTLS_ERR_SSL_WANT_READ || got == MBEDTLS_ERR_SSL_WANT_WRITE) {
+			continue;
+		}
+		if (got == MBEDTLS_ERR_NET_CONN_RESET || got == MBEDTLS_ERR_NET_SEND_FAILED ||
+		    got == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
+			return written == 0u ? -1 : 0;
+		}
+		if (got < 0) {
+			ncfg_error_set(err, err_size, "sending to the controller failed%s (%d)",
+			    got == MBEDTLS_ERR_SSL_TIMEOUT ? ": no answer in time" : "", got);
+			return 0;
+		}
+		written += (size_t)got;
+	}
+	return 1;
+}
+
+static int https_request(void *connection, const char *method, const char *path,
+    const char *api_key, const char *body, size_t body_length, int *status, ncfg_buf_t *response,
+    char *err, size_t err_size)
+{
+	connection_t *c = connection;
+	ncfg_buf_t    request;
+	int           attempt;
+	int           idempotent = strcmp(method, "GET") == 0;
+
+	if (!c || !path_valid(path) || !api_key || strpbrk(api_key, "\r\n")) {
+		ncfg_error_set(err, err_size, "a request to a controller that cannot be written");
+		return 0;
+	}
+	ncfg_buf_init(&request, NCFG_HTTP_BODY_MAX + 4096u);
+	ncfg_buf_addf(&request, "%s %s HTTP/1.1\r\nHost: %s%s%s%s%s\r\nUser-Agent: netcfgd\r\n"
+	    "Accept: application/json\r\nX-API-KEY: ", method, path, strchr(c->host, ':') ? "[" : "",
+	    c->host, strchr(c->host, ':') ? "]" : "", strcmp(c->port, "443") ? ":" : "",
+	    strcmp(c->port, "443") ? c->port : "");
+	ncfg_buf_add_text(&request, api_key);
+	ncfg_buf_add_text(&request, "\r\n");
+	if (body) {
+		ncfg_buf_addf(&request, "Content-Type: application/json\r\nContent-Length: %zu\r\n",
+		    body_length);
+	}
+	ncfg_buf_add_text(&request, "\r\n");
+	if (body) {
+		ncfg_buf_add(&request, body, body_length);
+	}
+	if (ncfg_buf_failed(&request)) {
+		ncfg_error_set(err, err_size, "out of memory writing a request");
+		ncfg_buf_free(&request);
+		return 0;
+	}
+	for (attempt = 0; attempt < 2; attempt++) {
+		const int reused = c->used;
+		int       closes = 0;
+		int       got;
+
+		if (!c->open && !connection_start(c, err, err_size)) {
+			break;
+		}
+		c->deadline = now_ms() + NCFG_UNIFI_REQUEST_MS;
+		ncfg_buf_free(&c->in);
+		ncfg_buf_init(&c->in, ANSWER_MAX);
+		ncfg_buf_free(response);
+		ncfg_buf_init(response, NCFG_HTTP_BODY_MAX);
+		got = write_request(c, &request, err, err_size);
+		if (got > 0) {
+			got = read_answer(c, status, response, &closes, err, err_size);
+		}
+		if (got > 0) {
+			c->used = 1;
+			if (closes) {
+				connection_end(c);
+			}
+			explicit_bzero(request.data, request.length);
+			ncfg_buf_free(&request);
+			return 1;
+		}
+		connection_end(c);
+		/* Closed while idle, before the request was answered at all: once
+		 * more on a new connection, for a request that may be repeated. */
+		if (got < 0 && reused && idempotent && attempt == 0) {
+			ncfg_log_emitf("unifi", NCFG_LOG_VERBOSE, "the controller at %s had closed an idle "
+			    "connection; asking again on a new one", c->url);
+			continue;
+		}
+		if (got < 0) {
+			ncfg_error_set(err, err_size, "the controller at %s closed the connection without "
+			    "answering", c->url);
+		}
+		break;
+	}
+	explicit_bzero(request.data, request.length);
+	ncfg_buf_free(&request);
+	return 0;
+}
+
+static const ncfg_unifi_transport_t https = { https_open, https_request, https_close, NULL };
+static const ncfg_unifi_transport_t *installed = &https;
+
+void ncfg_unifi_transport_install(const ncfg_unifi_transport_t *transport)
+{
+	installed = transport ? transport : &https;
+}
+
+const ncfg_unifi_transport_t *ncfg_unifi_transport(void)
+{
+	return installed;
+}
+
+int ncfg_unifi_fingerprint(const char *url, char out[NCFG_UNIFI_PIN_SIZE], char *err,
+    size_t err_size)
+{
+	connection_t c;
+	int          ok;
+
+	memset(&c, 0, sizeof(c));
+	c.fd = -1;
+	ncfg_buf_init(&c.in, ANSWER_MAX);
+	out[0] = '\0';
+	ok = split_url(url, &c, err, err_size) && connection_start(&c, err, err_size);
+	if (ok) {
+		(void)snprintf(out, NCFG_UNIFI_PIN_SIZE, "sha256:%s", c.seen);
+	}
+	connection_end(&c);
+	ncfg_buf_free(&c.in);
+	return ok;
+}

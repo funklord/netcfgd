@@ -327,6 +327,8 @@ void ncfg_plan_hostname(ncfg_builder_t *builder);
 void ncfg_plan_swconfig(ncfg_builder_t *builder);
 /* Each `managed_switch` block's switch moved to what it says (10.1117). */
 void ncfg_plan_managed_switch(ncfg_builder_t *builder);
+/* Each `unifi` block's controller given its VLANs and WiFi networks (10.1114). */
+void ncfg_plan_unifi(ncfg_builder_t *builder);
 /* `global { regdom }`, set only with no radio associated. */
 void ncfg_plan_regdom(ncfg_builder_t *builder);
 

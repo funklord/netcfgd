@@ -74,6 +74,11 @@ reading). Building against it is churn against a moving target. **It is not
 built now**, and a later decision to build it starts from that reading rather
 than from this record.
 
+**Built on 2026-12-24, at the holder's asking** (project.md 10.1114): on the
+documented Integration API alone, which since Network 10.0 sets networks and
+WiFi and has lost nothing between 9.0 and 11.1. The private API's half --
+switch ports, BSSIDs, radio load -- is still open, 10.1115.
+
 ## The unreachable fields
 
 Twenty places in the model could not be set from the configuration language.

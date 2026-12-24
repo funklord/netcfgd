@@ -165,6 +165,10 @@ void ncfg_json_write_string_bytes(ncfg_json_writer_t *writer, const char *bytes,
 void ncfg_json_write_int(ncfg_json_writer_t *writer, int64_t value);
 void ncfg_json_write_uint(ncfg_json_writer_t *writer, uint64_t value);
 void ncfg_json_write_bool(ncfg_json_writer_t *writer, int value);
+/* A number as the reader kept it (`ncfg_json_number_text`), so a value read is
+ * written back exactly -- `2.4` stays `2.4`, and an integer past `int64_t`
+ * is not saturated. Refused, as a misuse, unless every byte is a number's. */
+void ncfg_json_write_number_text(ncfg_json_writer_t *writer, const char *text, size_t length);
 void ncfg_json_write_null(ncfg_json_writer_t *writer);
 
 /*

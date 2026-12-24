@@ -135,6 +135,14 @@ uint32_t ncfg_json_count(const ncfg_json_doc_t *doc, uint32_t index);
 const char *ncfg_json_string(const ncfg_json_doc_t *doc, uint32_t index, size_t *length_out);
 
 /*
+ * A number's text as it arrived, counted rather than terminated, or NULL for
+ * anything that is not a number. For the numbers `ncfg_json_int` refuses --
+ * a UniFi controller's `2.4` (GHz) is a fraction, and the text is what is
+ * compared against a band's name.
+ */
+const char *ncfg_json_number_text(const ncfg_json_doc_t *doc, uint32_t index, size_t *length_out);
+
+/*
  * The name a member was reached by, counted rather than terminated.
  *
  * **The one question this reader could not answer.** A node carries

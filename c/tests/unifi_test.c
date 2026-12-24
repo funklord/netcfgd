@@ -1,0 +1,1152 @@
+/*
+ * unifi_test.c -- netcfgd and a UniFi controller (project.md 10.1114),
+ * against bytes and against a controller made up here.
+ *
+ * WHAT IS CHECKED, AND AGAINST WHAT
+ *   * The HTTP response reader, against heads and bodies written here: a
+ *     length, chunks, neither, and each refusal.
+ *   * The `unifi` block, compiled, refused where it should be, and written
+ *     back by the renderer as something that compiles to the same document.
+ *   * The bodies sent, against the Integration API's own OpenAPI documents
+ *     (10.1.84 and 11.1.65): the members each create requires are there, the
+ *     members a controller answers and does not take back are not, and an
+ *     update keeps what the block does not manage.
+ *   * The planner, from observations written as JSON: what is made, changed,
+ *     left alone and taken away, and in which order.
+ *   * Observe, plan, apply and observe again, against `fake_controller`
+ *     below. **The fake is this file's model of a controller, not a
+ *     controller**: it keeps what it is given, as the API's documents say a
+ *     controller does, and refuses a body with a member the API's documents
+ *     say it does not take. What a real controller makes of the bodies is
+ *     tests/hull/unifi's question, not this file's.
+ */
+#include "ncfg/unifi.h"
+
+#include "ncfg/base.h"
+#include "ncfg/buf.h"
+#include "ncfg/config.h"
+#include "ncfg/document.h"
+#include "ncfg/lower.h"
+#include "ncfg/observe.h"
+#include "ncfg/observed.h"
+#include "ncfg/parse.h"
+#include "ncfg/plan.h"
+#include "ncfg/secrets.h"
+#include "ncfg_json.h"
+#include "planfix.h"
+
+#include "../src/apply/kernel_internal.h"
+
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define NCFG_COUNT_OF(array) (sizeof(array) / sizeof((array)[0]))
+
+static int failures;
+
+static int check(int condition, const char *what)
+{
+	printf("%-72s %s\n", what, condition ? "ok" : "FAILED");
+	if (!condition) {
+		failures++;
+	}
+	return condition;
+}
+
+static void detail(const char *what, const char *value)
+{
+	printf("  %s: %s\n", what, value ? value : "(none)");
+}
+
+/* ------------------------------------------------------------------------ *
+ * HTTP
+ * ------------------------------------------------------------------------ */
+
+static int parse_whole(const char *text, int *status, ncfg_buf_t *body, char *err, size_t size)
+{
+	size_t consumed = 0;
+
+	ncfg_buf_init(body, 0);
+	return ncfg_http_response_parse(text, strlen(text), status, body, &consumed, err, size);
+}
+
+static void http_reader(void)
+{
+	ncfg_buf_t body;
+	char       err[NCFG_ERROR_MAX];
+	int        status = 0;
+	int        got;
+	char       big[64];
+
+	got = parse_whole("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Type: x\r\n\r\nhelloEXTRA",
+	    &status, &body, err, sizeof(err));
+	check(got == 1 && status == 200 && body.length == 5u && memcmp(body.data, "hello", 5) == 0,
+	    "a body by its length, and no more of it");
+	ncfg_buf_free(&body);
+
+	got = parse_whole("HTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\n\r\n"
+	                  "4;ext=1\r\nWiki\r\n5\r\npedia\r\n0\r\nX-Trailer: y\r\n\r\n",
+	    &status, &body, err, sizeof(err));
+	check(got == 1 && status == 201 && body.length == 9u && memcmp(body.data, "Wikipedia", 9) == 0,
+	    "a chunked body, with an extension and a trailer");
+	ncfg_buf_free(&body);
+
+	got = parse_whole("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort", &status, &body, err,
+	    sizeof(err));
+	check(got == 0, "a body shorter than its length is not yet whole");
+	ncfg_buf_free(&body);
+
+	got = parse_whole("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n",
+	    &status, &body, err, sizeof(err));
+	check(got < 0 && strstr(err, "both"), "a length and chunks together are refused");
+	ncfg_buf_free(&body);
+
+	got = parse_whole("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\nabcd",
+	    &status, &body, err, sizeof(err));
+	check(got < 0 && strstr(err, "two"), "two lengths that differ are refused");
+	ncfg_buf_free(&body);
+
+	got = parse_whole("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n", &status, &body, err,
+	    sizeof(err));
+	check(got < 0 && strstr(err, "gzip"), "a transfer coding not chunked is refused, by name");
+	ncfg_buf_free(&body);
+
+	(void)snprintf(big, sizeof(big), "HTTP/1.1 200 OK\r\nContent-Length: %u\r\n\r\n",
+	    NCFG_HTTP_BODY_MAX + 1u);
+	got = parse_whole(big, &status, &body, err, sizeof(err));
+	check(got < 0, "a length past the ceiling is refused before anything is held");
+	ncfg_buf_free(&body);
+
+	got = parse_whole("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n123456789\r\n", &status,
+	    &body, err, sizeof(err));
+	check(got < 0, "a chunk size of nine digits is refused");
+	ncfg_buf_free(&body);
+
+	got = parse_whole("HTTP/1.1 204 No Content\r\n\r\n", &status, &body, err, sizeof(err));
+	check(got == 1 && status == 204 && body.length == 0u, "204 has no body");
+	ncfg_buf_free(&body);
+
+	got = parse_whole("HTTP/1.0 200 OK\r\n\r\nall of it", &status, &body, err, sizeof(err));
+	check(got == 1 && body.length == 9u, "neither length nor chunks: the body is the rest");
+	ncfg_buf_free(&body);
+
+	got = parse_whole("SSH-2.0-OpenSSH\r\n\r\n", &status, &body, err, sizeof(err));
+	check(got < 0, "something that is not HTTP is refused");
+	ncfg_buf_free(&body);
+
+	got = parse_whole("HTTP/1.1 200 OK\r\nX-Bad: a\x01b\r\n\r\n", &status, &body, err, sizeof(err));
+	check(got < 0, "a header with a control byte is refused");
+	ncfg_buf_free(&body);
+
+	{
+		ncfg_http_head_t head;
+
+		check(ncfg_http_head_parse("HTTP/1.1 200 OK\r\nConnection: keep-alive, close\r\n\r\n", 51,
+		          &head, err, sizeof(err)) == 1 && head.closes,
+		    "Connection: close among other tokens is read");
+		check(ncfg_http_head_parse("HTTP/1.1 200 OK\r\nConte", 22, &head, err, sizeof(err)) == 0,
+		    "a head cut short is not yet whole");
+	}
+}
+
+static void versions(void)
+{
+	int major = 0;
+	int minor = 0;
+	int patch = 0;
+
+	check(ncfg_unifi_version_parse("10.1.84", &major, &minor, &patch) && major == 10 &&
+	          minor == 1 && patch == 84,
+	    "a Network version is read");
+	check(ncfg_unifi_version_parse("11.0", &major, &minor, NULL) && major == 11 && minor == 0,
+	    "  and one of two parts");
+	check(!ncfg_unifi_version_parse("v10", &major, &minor, NULL) &&
+	          !ncfg_unifi_version_parse("10", &major, &minor, NULL),
+	    "  and what is not one is refused");
+}
+
+/* ------------------------------------------------------------------------ *
+ * The block
+ * ------------------------------------------------------------------------ */
+
+#define PIN "sha256:3b1f00112233445566778899aabbccddeeff00112233445566778899aabbccdd"
+
+static char said[8192];
+
+static ncfg_document_t *compile_text(const char *text)
+{
+	ncfg_source_t      source;
+	ncfg_ast_file_t   *tree = NULL;
+	ncfg_diags_t       parse_diags = { 0 };
+	ncfg_lower_diags_t diags = { 0 };
+	ncfg_document_t   *document;
+	char               err[NCFG_ERROR_MAX];
+	size_t             at;
+	size_t             used = 0;
+
+	said[0] = '\0';
+	if (!ncfg_parse(text, strlen(text), &tree, &parse_diags, err, sizeof(err))) {
+		(void)snprintf(said, sizeof(said), "%s", err);
+		ncfg_diags_free(&parse_diags);
+		return NULL;
+	}
+	ncfg_diags_free(&parse_diags);
+	source.name = "netcfgd.conf";
+	source.file = tree;
+	document = ncfg_compile(&source, 1u, NULL, &diags, err, sizeof(err));
+	for (at = 0; at < diags.count; at++) {
+		char line[NCFG_ERROR_MAX + 64];
+
+		ncfg_lower_diag_render(&diags.at[at], line, sizeof(line));
+		used += (size_t)snprintf(said + used, sizeof(said) - used, "%s\n", line);
+		if (used >= sizeof(said)) {
+			break;
+		}
+	}
+	if (!document && !diags.count) {
+		(void)snprintf(said, sizeof(said), "%s", err);
+	}
+	ncfg_lower_diags_free(&diags);
+	ncfg_ast_file_free(tree);
+	return document;
+}
+
+static const char *const BLOCK =
+    "unifi \"office\" {\n"
+    "\turl         = \"https://192.168.1.1:11443\"\n"
+    "\tapi_key     = \"@secret:unifi-key\"\n"
+    "\tcertificate = \"SHA256:3B:1F:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44"
+    ":55:66:77:88:99:aa:bb:cc:dd\"\n"
+    "\tvlan \"staff\" { id = 10 }\n"
+    "\tvlan \"guest\" { id = 20; enabled = false }\n"
+    "\taccess_point \"Office\" {\n"
+    "\t\tvlan = \"staff\"\n"
+    "\t\tbands = [\"5\", \"2.4\"]\n"
+    "\t\tfast_roaming = true\n"
+    "\t\twifi { psk = \"@secret:office-psk\"; proto = \"wpa2\" }\n"
+    "\t}\n"
+    "\taccess_point \"Guest\" {\n"
+    "\t\tvlan = \"guest\"\n"
+    "\t\twifi { open = true }\n"
+    "\t}\n"
+    "}\n";
+
+static void refused(const char *text, const char *fragment, const char *what)
+{
+	ncfg_document_t *document = compile_text(text);
+
+	check(!document && strstr(said, fragment) != NULL, what);
+	if (document || !strstr(said, fragment)) {
+		detail("said", said);
+	}
+	ncfg_document_free(document);
+}
+
+static void the_block(void)
+{
+	ncfg_document_t *document = compile_text(BLOCK);
+	char             err[NCFG_ERROR_MAX];
+
+	if (!check(document != NULL && document->unifi_count == 1u, "a unifi block compiles")) {
+		detail("said", said);
+		return;
+	}
+	{
+		const ncfg_unifi_t *u = &document->unifis[0];
+
+		check(strcmp(u->certificate, PIN) == 0, "  its pin is lowercase hex with no colons");
+		check(strcmp(u->site, "default") == 0, "  its site is \"default\" when it names none");
+		check(u->vlan_count == 2u && strcmp(u->vlans[0].name, "guest") == 0 &&
+		          u->vlans[0].enabled.has && !u->vlans[0].enabled.value && !u->vlans[1].enabled.has,
+		    "  its VLANs are sorted by name, `enabled` a choice or nothing");
+		check(u->access_point_count == 2u && strcmp(u->access_points[1].name, "Office") == 0 &&
+		          u->access_points[1].band_count == 2u &&
+		          strcmp(u->access_points[1].bands[0], "2.4") == 0 &&
+		          u->access_points[1].security.kind == NCFG_SECURITY_PSK &&
+		          u->access_points[1].security.psk.proto == NCFG_PSK_PROTO_WPA2 &&
+		          u->access_points[1].fast_roaming.has && !u->access_points[1].hidden.has,
+		    "  an access point's bands are a sorted set, its switches choices");
+	}
+	err[0] = '\0';
+	check(ncfg_config_round_trips(document, err, sizeof(err)),
+	    "  and the renderer writes it back as the same document");
+	if (err[0]) {
+		detail("round trip", err);
+	}
+	ncfg_document_free(document);
+
+	refused("unifi \"x\" { url = \"http://10.0.0.1\"; api_key = \"@secret:k\"; certificate = \"" PIN
+	        "\" }\n", "not https", "an http:// controller is refused");
+	refused("unifi \"x\" { url = \"https://10.0.0.1/proxy\"; api_key = \"@secret:k\"; certificate = \""
+	        PIN "\" }\n", "path", "  and one with a path");
+	refused("unifi \"x\" { url = \"https://10.0.0.1\"; api_key = \"@secret:k\" }\n",
+	    "certificate", "a controller with no certificate is refused");
+	refused("unifi \"x\" { url = \"https://10.0.0.1\"; api_key = \"@secret:k\"; certificate = "
+	        "\"sha256:abcd\" }\n", "64 hex", "  and one whose pin is short");
+	refused("unifi \"x\" { url = \"https://10.0.0.1\"; api_key = \"plain\"; certificate = \"" PIN
+	        "\" }\n", "secret", "a key written as a value is refused");
+	refused("unifi \"x\" { url = \"https://10.0.0.1\"; api_key = \"@secret:k\"; certificate = \"" PIN
+	        "\"\n vlan \"one\" { id = 1 } }\n", "default network", "VLAN 1 is refused");
+	refused("unifi \"x\" { url = \"https://10.0.0.1\"; api_key = \"@secret:k\"; certificate = \"" PIN
+	        "\"\n access_point \"A\" { } }\n", "says no security",
+	    "an access point with no `wifi` block is refused");
+	refused("unifi \"x\" { url = \"https://10.0.0.1\"; api_key = \"@secret:k\"; certificate = \"" PIN
+	        "\"\n access_point \"A\" { vlan = \"nope\"; wifi { open = true } } }\n", "no `vlan` block",
+	    "an access point on a VLAN the block has not is refused");
+	refused("unifi \"x\" { url = \"https://10.0.0.1\"; api_key = \"@secret:k\"; certificate = \"" PIN
+	        "\"\n access_point \"A\" { wifi { eap = \"peap\"; identity = \"me\" } } }\n",
+	    "RADIUS", "an EAP access point is refused, saying whose it is");
+	refused("unifi \"x\" { url = \"https://10.0.0.1\"; api_key = \"@secret:k\"; certificate = \"" PIN
+	        "\"\n vlan \"a\" { id = 10 }\n vlan \"b\" { id = 10 } }\n", "both",
+	    "one VLAN given to two blocks is refused");
+}
+
+/* ------------------------------------------------------------------------ *
+ * Bodies, against the API's documents
+ * ------------------------------------------------------------------------ */
+
+/* Every name in `names` is a member of the object `json`. */
+static int has_members(const char *json, const char *const *names, size_t count,
+    const char **missing)
+{
+	ncfg_json_doc_t *doc = ncfg_json_parse(json, strlen(json), NULL, 0);
+	size_t           at;
+	int              all = doc != NULL;
+
+	for (at = 0; doc && at < count; at++) {
+		if (ncfg_json_member(doc, ncfg_json_root(doc), names[at]) == NCFG_JSON_NONE) {
+			*missing = names[at];
+			all = 0;
+			break;
+		}
+	}
+	ncfg_json_free(doc);
+	return all;
+}
+
+static int lacks(const char *json, const char *name)
+{
+	ncfg_json_doc_t *doc = ncfg_json_parse(json, strlen(json), NULL, 0);
+	int              absent = doc && ncfg_json_member(doc, ncfg_json_root(doc), name) == NCFG_JSON_NONE;
+
+	ncfg_json_free(doc);
+	return absent;
+}
+
+static void bodies(void)
+{
+	/* Read out of the OpenAPI documents (integration.json, 10.1.84 and
+	 * 11.1.65): IntegrationStandardWifiBroadcastCreateUpdateDto's
+	 * `required`, and IntegrationUnmanagedNetworkCreateUpdateDto's. */
+	static const char *const network_required[] = { "enabled", "management", "name", "vlanId" };
+	static const char *const wifi_required_10_1[] = { "advertiseDeviceName", "arpProxyEnabled",
+		"broadcastingFrequenciesGHz", "bssTransitionEnabled", "clientIsolationEnabled", "enabled",
+		"hideName", "multicastToUnicastConversionEnabled", "name", "securityConfiguration", "type",
+		"uapsdEnabled" };
+	static const char *const wifi_required_10_4[] = { "channel2gLockedTo6",
+		"dtimPeriod2gLockedTo3" };
+	ncfg_document_t *document = compile_text(BLOCK);
+	ncfg_buf_t       out;
+	char             err[NCFG_ERROR_MAX];
+	const char      *missing = "";
+
+	if (!document) {
+		check(0, "the block for the bodies compiles");
+		return;
+	}
+	{
+		const ncfg_unifi_vlan_t *staff = &document->unifis[0].vlans[1];
+
+		ncfg_buf_init(&out, 0);
+		check(ncfg_unifi_vlan_body(staff, NULL, &out, err, sizeof(err)) &&
+		          has_members(ncfg_buf_text(&out), network_required, NCFG_COUNT_OF(network_required),
+		              &missing) &&
+		          strstr(ncfg_buf_text(&out), "\"management\":\"UNMANAGED\"") &&
+		          strstr(ncfg_buf_text(&out), "\"vlanId\":10") &&
+		          strstr(ncfg_buf_text(&out), "\"enabled\":true"),
+		    "a new network has every member the API's create requires, unmanaged and on");
+		detail("body", ncfg_buf_text(&out));
+		ncfg_buf_free(&out);
+
+		ncfg_buf_init(&out, 0);
+		check(ncfg_unifi_vlan_body(staff,
+		          "{\"id\":\"n1\",\"metadata\":{\"origin\":\"USER_DEFINED\"},\"default\":false,"
+		          "\"management\":\"GATEWAY\",\"name\":\"staff\",\"vlanId\":11,\"enabled\":false,"
+		          "\"dhcpGuarding\":{\"trustedDhcpServerIpAddresses\":[\"10.0.0.1\"]},"
+		          "\"zoneId\":\"z9\",\"ipv4Configuration\":{\"hostIpAddress\":\"10.0.10.1\"}}",
+		          &out, err, sizeof(err)) &&
+		          lacks(ncfg_buf_text(&out), "id") && lacks(ncfg_buf_text(&out), "metadata") &&
+		          lacks(ncfg_buf_text(&out), "default") &&
+		          strstr(ncfg_buf_text(&out), "\"management\":\"GATEWAY\"") &&
+		          strstr(ncfg_buf_text(&out), "\"vlanId\":10") &&
+		          strstr(ncfg_buf_text(&out), "\"enabled\":false") &&
+		          strstr(ncfg_buf_text(&out), "10.0.10.1") && strstr(ncfg_buf_text(&out), "z9"),
+		    "an update keeps what the block does not manage, and sends back nothing read-only");
+		detail("body", ncfg_buf_text(&out));
+		ncfg_buf_free(&out);
+	}
+	{
+		const ncfg_unifi_access_point_t *office = &document->unifis[0].access_points[1];
+		const ncfg_unifi_access_point_t *guest = &document->unifis[0].access_points[0];
+
+		ncfg_buf_init(&out, 0);
+		check(ncfg_unifi_access_point_body(office, "net-1", "correct horse", 10, 1, NULL, &out, err,
+		          sizeof(err)) &&
+		          has_members(ncfg_buf_text(&out), wifi_required_10_1,
+		              NCFG_COUNT_OF(wifi_required_10_1), &missing) &&
+		          lacks(ncfg_buf_text(&out), "channel2gLockedTo6"),
+		    "a new WiFi network on 10.1 has what 10.1 requires and nothing 10.1 lacks");
+		if (missing[0]) {
+			detail("missing", missing);
+		}
+		check(strstr(ncfg_buf_text(&out), "\"broadcastingFrequenciesGHz\":[2.4,5]") &&
+		          strstr(ncfg_buf_text(&out), "\"type\":\"WPA2_PERSONAL\"") &&
+		          strstr(ncfg_buf_text(&out), "\"fastRoamingEnabled\":true") &&
+		          strstr(ncfg_buf_text(&out), "\"networkId\":\"net-1\""),
+		    "  its bands are numbers, its security WPA2 with fast roaming, on its network");
+		detail("body", ncfg_buf_text(&out));
+		ncfg_buf_free(&out);
+
+		ncfg_buf_init(&out, 0);
+		missing = "";
+		check(ncfg_unifi_access_point_body(office, NULL, "correct horse", 11, 1, NULL, &out, err,
+		          sizeof(err)) &&
+		          has_members(ncfg_buf_text(&out), wifi_required_10_4,
+		              NCFG_COUNT_OF(wifi_required_10_4), &missing) &&
+		          strstr(ncfg_buf_text(&out), "\"type\":\"NATIVE\""),
+		    "  and on 11.1 what 10.4 began to require, on the native network without one");
+		ncfg_buf_free(&out);
+
+		ncfg_buf_init(&out, 0);
+		check(ncfg_unifi_access_point_body(guest, "net-2", NULL, 11, 1,
+		          "{\"id\":\"w1\",\"metadata\":{\"origin\":\"USER_DEFINED\"},\"type\":\"STANDARD\","
+		          "\"name\":\"Guest\",\"enabled\":true,\"hideName\":true,\"uapsdEnabled\":true,"
+		          "\"blackoutScheduleConfiguration\":{\"days\":[]},"
+		          "\"broadcastingFrequenciesGHz\":[5,6],"
+		          "\"securityConfiguration\":{\"type\":\"WPA2_PERSONAL\",\"passphrase\":\"old secret\"}}",
+		          &out, err, sizeof(err)) &&
+		          lacks(ncfg_buf_text(&out), "id") && lacks(ncfg_buf_text(&out), "metadata") &&
+		          strstr(ncfg_buf_text(&out), "blackoutScheduleConfiguration") &&
+		          strstr(ncfg_buf_text(&out), "\"hideName\":true") &&
+		          strstr(ncfg_buf_text(&out), "\"uapsdEnabled\":true") &&
+		          strstr(ncfg_buf_text(&out), "[5,6]") &&
+		          strstr(ncfg_buf_text(&out), "\"securityConfiguration\":{\"type\":\"OPEN\"}") &&
+		          !strstr(ncfg_buf_text(&out), "old secret"),
+		    "an update to open keeps the controller's own members and drops the passphrase");
+		detail("body", ncfg_buf_text(&out));
+		ncfg_buf_free(&out);
+
+		ncfg_buf_init(&out, 0);
+		check(ncfg_unifi_access_point_body(office, "net-1", NULL, 11, 1,
+		          "{\"type\":\"STANDARD\",\"name\":\"Office\",\"securityConfiguration\":"
+		          "{\"type\":\"WPA2_PERSONAL\",\"passphrase\":\"kept one\",\"pmfMode\":\"REQUIRED\"}}",
+		          &out, err, sizeof(err)) &&
+		          strstr(ncfg_buf_text(&out), "\"passphrase\":\"kept one\"") &&
+		          strstr(ncfg_buf_text(&out), "\"pmfMode\":\"REQUIRED\""),
+		    "a body with no passphrase keeps the controller's, and its PMF, as a revert does");
+		ncfg_buf_free(&out);
+	}
+	ncfg_document_free(document);
+}
+
+/* ------------------------------------------------------------------------ *
+ * Plans from observations
+ * ------------------------------------------------------------------------ */
+
+#define DOC_UNIFI                                                                                  \
+	",\"unifi\":[{\"name\":\"office\",\"url\":\"https://10.0.0.5\",\"api_key\":{\"provider\":"     \
+	"\"file\",\"name\":\"k\"},\"certificate\":\"" PIN "\",\"site\":\"default\",\"vlans\":["      \
+	"{\"name\":\"staff\",\"id\":10}],\"access_points\":[{\"name\":\"Office\",\"vlan\":\"staff\"," \
+	"\"hidden\":false,\"security\":{\"type\":\"psk\",\"passphrase\":{\"provider\":\"file\","      \
+	"\"name\":\"p\"},\"proto\":\"wpa2\"}}]}]"
+
+static ncfg_plan_t *plan_with(const char *observed_unifi, ncfg_document_t **document,
+    ncfg_observed_t **observed)
+{
+	char observation[4096];
+
+	(void)snprintf(observation, sizeof(observation), "\"links\":[],\"unifi\":[%s]", observed_unifi);
+	return planfix_plan("", "", "", DOC_UNIFI, observation, document, observed);
+}
+
+static void plans(void)
+{
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan;
+	const ncfg_action_t *vlan;
+	const ncfg_action_t *point;
+	char                 names[1024];
+
+	plan = plan_with("{\"name\":\"office\",\"reached\":true}", &document, &observed);
+	vlan = plan ? planfix_for_field(plan, "unifi.set", "unifi office vlan staff") : NULL;
+	point = plan ? planfix_for_field(plan, "unifi.set", "unifi office access_point Office") : NULL;
+	check(vlan && point && planfix_depends_on(point, vlan->id),
+	    "an empty controller is given the VLAN, then the WiFi network on it");
+	check(vlan && vlan->has_inverse && vlan->inverse.kind == NCFG_OP_UNIFI_DELETE,
+	    "  and a revert takes the VLAN away again");
+	if (plan) {
+		planfix_names(plan, names, sizeof(names));
+		detail("plan", names);
+	}
+	planfix_release(plan, document, observed);
+
+	plan = plan_with("{\"name\":\"office\",\"reached\":true,\"vlans\":[{\"name\":\"staff\","
+	                 "\"id\":\"n1\",\"vlan_id\":10,\"enabled\":true,\"management\":\"UNMANAGED\"}],"
+	                 "\"access_points\":[{\"name\":\"Office\",\"id\":\"w1\",\"enabled\":true,"
+	                 "\"hidden\":false,\"steering\":true,\"security\":\"WPA2_PERSONAL\","
+	                 "\"passphrase_matches\":1,\"vlan\":\"staff\",\"bands\":[\"2.4\",\"5\"]}],"
+	                 "\"owned\":[\"vlan staff\",\"access_point Office\"]}",
+	    &document, &observed);
+	check(plan && plan->action_count == 0u && plan->warning_count == 0u,
+	    "a controller as the block says plans nothing and warns of nothing");
+	planfix_release(plan, document, observed);
+
+	plan = plan_with("{\"name\":\"office\",\"reached\":true,\"vlans\":[{\"name\":\"staff\","
+	                 "\"id\":\"n1\",\"vlan_id\":12,\"enabled\":true}],"
+	                 "\"access_points\":[{\"name\":\"Office\",\"id\":\"w1\",\"enabled\":true,"
+	                 "\"hidden\":true,\"security\":\"WPA2_PERSONAL\",\"passphrase_matches\":0,"
+	                 "\"vlan\":\"staff\"}]}",
+	    &document, &observed);
+	vlan = plan ? planfix_for_field(plan, "unifi.set", "unifi office vlan staff") : NULL;
+	point = plan ? planfix_for_field(plan, "unifi.set", "unifi office access_point Office") : NULL;
+	check(vlan && vlan->has_inverse && vlan->inverse.u.unifi.fields &&
+	          strstr(vlan->inverse.u.unifi.fields, "\"id\":12"),
+	    "a VLAN of another number is changed, and a revert puts the old one back");
+	check(point && !point->has_inverse &&
+	          planfix_warned(plan, "a revert cannot put the old one back"),
+	    "a changed passphrase is set, said to be beyond a revert, and has no inverse");
+	check(plan && planfix_warned(plan, "was not made by netcfgd"),
+	    "  and both are said to be changed though netcfgd did not make them");
+	planfix_release(plan, document, observed);
+
+	plan = plan_with("{\"name\":\"office\",\"reached\":true,\"vlans\":[{\"name\":\"staff\","
+	                 "\"id\":\"n1\",\"vlan_id\":10,\"enabled\":true},{\"name\":\"old\",\"id\":\"n2\","
+	                 "\"vlan_id\":30,\"enabled\":true},{\"name\":\"theirs\",\"id\":\"n3\",\"vlan_id\":40,"
+	                 "\"enabled\":true}],\"access_points\":[{\"name\":\"Office\",\"id\":\"w1\","
+	                 "\"enabled\":true,\"security\":\"WPA2_PERSONAL\",\"passphrase_matches\":1,"
+	                 "\"vlan\":\"staff\"},{\"name\":\"Lab\",\"id\":\"w2\",\"enabled\":true,"
+	                 "\"security\":\"OPEN\",\"passphrase_matches\":-1,\"vlan\":\"old\"}],"
+	                 "\"owned\":[\"vlan staff\",\"vlan old\",\"access_point Lab\"]}",
+	    &document, &observed);
+	{
+		const ncfg_action_t *lab = plan ? planfix_for_field(plan, "unifi.delete",
+		                                       "unifi office access_point Lab") : NULL;
+		const ncfg_action_t *old = plan ? planfix_for_field(plan, "unifi.delete",
+		                                       "unifi office vlan old") : NULL;
+
+		check(lab && old && planfix_depends_on(old, lab->id) && planfix_count(plan,
+		          "unifi.delete") == 2u,
+		    "what netcfgd made and the block no longer names is taken away, WiFi first");
+		check(lab && lab->has_inverse && old && old->has_inverse,
+		    "  each with a revert, an open network being one netcfgd can make again");
+		check(plan && !planfix_for_field(plan, "unifi.delete", "unifi office vlan theirs"),
+		    "  and a network nobody's record holds is left alone");
+	}
+	planfix_release(plan, document, observed);
+
+	plan = plan_with("{\"name\":\"office\",\"reached\":true,\"vlans\":[{\"name\":\"printers\","
+	                 "\"id\":\"n9\",\"vlan_id\":10,\"enabled\":true}]}",
+	    &document, &observed);
+	check(plan && planfix_warned(plan, "VLAN 10 is the controller's network `printers`") &&
+	          !planfix_for_field(plan, "unifi.set", "unifi office vlan staff"),
+	    "a VLAN another network already has is said, and not asked for");
+	check(plan && planfix_warned(plan, "so it is not set either") &&
+	          !planfix_for_field(plan, "unifi.set", "unifi office access_point Office"),
+	    "  nor the WiFi network on it, which would fail without it");
+	planfix_release(plan, document, observed);
+
+	plan = plan_with("{\"name\":\"office\",\"reached\":false,\"problem\":\"unifi office: the "
+	                 "controller at https://10.0.0.5 could not be reached: no answer in time\"}",
+	    &document, &observed);
+	check(plan && plan->action_count == 0u && planfix_warned(plan, "no answer in time") &&
+	          planfix_warned(plan, "nothing is planned for it"),
+	    "a controller not reached plans nothing and says why");
+	planfix_release(plan, document, observed);
+}
+
+/* ------------------------------------------------------------------------ *
+ * A controller made up here
+ * ------------------------------------------------------------------------ */
+
+#define FAKE_KEY "the-api-key"
+
+typedef struct {
+	char *id;
+	char *json; /* the object as the controller holds it, id and metadata included */
+} fake_object_t;
+
+typedef struct {
+	fake_object_t networks[32];
+	size_t        network_count;
+	fake_object_t wifi[32];
+	size_t        wifi_count;
+	int           next;
+	int           refused_read_only; /* a body with id, metadata or default came */
+	int           requests;
+	char          version[16];
+} fake_controller_t;
+
+static fake_controller_t fake;
+static int               fake_connection = 1;
+
+static void *fake_open(void *context, const char *url, const char *certificate, char *err,
+    size_t err_size)
+{
+	(void)context;
+	(void)url;
+	if (!certificate || strcmp(certificate, PIN) != 0) {
+		ncfg_error_set(err, err_size, "the fake is not the controller pinned");
+		return NULL;
+	}
+	return &fake_connection;
+}
+
+static void fake_close(void *connection)
+{
+	(void)connection;
+}
+
+/* `{"data":[...],"count":N,"totalCount":N,...}` of a collection. */
+static void fake_page(const fake_object_t *objects, size_t count, ncfg_buf_t *out)
+{
+	size_t at;
+
+	ncfg_buf_add_text(out, "{\"offset\":0,\"limit\":200,\"data\":[");
+	for (at = 0; at < count; at++) {
+		ncfg_buf_addf(out, "%s%s", at ? "," : "", objects[at].json);
+	}
+	ncfg_buf_addf(out, "],\"count\":%zu,\"totalCount\":%zu}", count, count);
+}
+
+/* The body with the controller's own id and metadata added. */
+static char *fake_keep(const char *id, const char *body)
+{
+	ncfg_buf_t text;
+
+	ncfg_buf_init(&text, 0);
+	ncfg_buf_addf(&text, "{\"id\":\"%s\",\"metadata\":{\"origin\":\"USER_DEFINED\"}%s%s", id,
+	    strcmp(body, "{}") ? "," : "", body + 1);
+	return ncfg_buf_take(&text, NULL);
+}
+
+static int fake_collection(const char *rest, fake_object_t **objects, size_t **count,
+    const char **after)
+{
+	if (strncmp(rest, "networks", 8) == 0) {
+		*objects = fake.networks;
+		*count = &fake.network_count;
+		*after = rest + 8;
+		return 1;
+	}
+	if (strncmp(rest, "wifi/broadcasts", 15) == 0) {
+		*objects = fake.wifi;
+		*count = &fake.wifi_count;
+		*after = rest + 15;
+		return 1;
+	}
+	return 0;
+}
+
+static int fake_request(void *connection, const char *method, const char *path,
+    const char *api_key, const char *body, size_t body_length, int *status, ncfg_buf_t *response,
+    char *err, size_t err_size)
+{
+	const char     prefix[] = NCFG_UNIFI_API_BASE "/v1/";
+	const char    *rest;
+	fake_object_t *objects;
+	size_t        *count;
+	const char    *after;
+	size_t         at;
+
+	(void)connection;
+	(void)err;
+	(void)err_size;
+	(void)body_length;
+	fake.requests++;
+	ncfg_buf_free(response);
+	ncfg_buf_init(response, 0);
+	if (!api_key || strcmp(api_key, FAKE_KEY) != 0) {
+		*status = 401;
+		ncfg_buf_add_text(response, "{\"message\":\"Missing credentials\"}");
+		return 1;
+	}
+	if (strncmp(path, prefix, sizeof(prefix) - 1u) != 0) {
+		*status = 404;
+		return 1;
+	}
+	rest = path + sizeof(prefix) - 1u;
+	if (strcmp(rest, "info") == 0) {
+		*status = 200;
+		ncfg_buf_addf(response, "{\"applicationVersion\":\"%s\"}", fake.version);
+		return 1;
+	}
+	if (strncmp(rest, "sites?", 6) == 0) {
+		*status = 200;
+		ncfg_buf_add_text(response, "{\"offset\":0,\"limit\":200,\"count\":1,\"totalCount\":1,"
+		                            "\"data\":[{\"id\":\"site-1\",\"internalReference\":\"default\","
+		                            "\"name\":\"Default\"}]}");
+		return 1;
+	}
+	if (strncmp(rest, "sites/site-1/", 13) != 0 ||
+	    !fake_collection(rest + 13, &objects, &count, &after)) {
+		*status = 404;
+		return 1;
+	}
+	if (body && (strstr(body, "\"id\":") == body + 1 || strstr(body, "\"metadata\"") ||
+	                strstr(body, "\"default\""))) {
+		fake.refused_read_only = 1;
+		*status = 400;
+		ncfg_buf_add_text(response, "{\"message\":\"read-only member\"}");
+		return 1;
+	}
+	if (strcmp(method, "GET") == 0 && after[0] == '?') {
+		*status = 200;
+		fake_page(objects, *count, response);
+		return 1;
+	}
+	if (strcmp(method, "POST") == 0 && after[0] == '\0') {
+		char id[32];
+
+		(void)snprintf(id, sizeof(id), "obj-%d", ++fake.next);
+		objects[*count].id = strdup(id);
+		objects[*count].json = fake_keep(id, body);
+		(*count)++;
+		*status = 201;
+		ncfg_buf_add_text(response, objects[*count - 1u].json);
+		return 1;
+	}
+	if (after[0] != '/') {
+		*status = 404;
+		return 1;
+	}
+	for (at = 0; at < *count; at++) {
+		if (strcmp(objects[at].id, after + 1) != 0) {
+			continue;
+		}
+		if (strcmp(method, "GET") == 0) {
+			*status = 200;
+			ncfg_buf_add_text(response, objects[at].json);
+		} else if (strcmp(method, "PUT") == 0) {
+			free(objects[at].json);
+			objects[at].json = fake_keep(objects[at].id, body);
+			*status = 200;
+			ncfg_buf_add_text(response, objects[at].json);
+		} else if (strcmp(method, "DELETE") == 0) {
+			free(objects[at].id);
+			free(objects[at].json);
+			objects[at] = objects[*count - 1u];
+			(*count)--;
+			*status = 200;
+		} else {
+			*status = 405;
+		}
+		return 1;
+	}
+	*status = 404;
+	return 1;
+}
+
+static const ncfg_unifi_transport_t fake_transport = { fake_open, fake_request, fake_close, NULL };
+
+static void fake_reset(const char *version)
+{
+	size_t at;
+
+	for (at = 0; at < fake.network_count; at++) {
+		free(fake.networks[at].id);
+		free(fake.networks[at].json);
+	}
+	for (at = 0; at < fake.wifi_count; at++) {
+		free(fake.wifi[at].id);
+		free(fake.wifi[at].json);
+	}
+	memset(&fake, 0, sizeof(fake));
+	(void)snprintf(fake.version, sizeof(fake.version), "%s", version);
+}
+
+static int write_secret(const char *dir, const char *name, const char *value)
+{
+	char path[600];
+	int  fd;
+	int  ok;
+
+	(void)snprintf(path, sizeof(path), "%s/%s", dir, name);
+	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (fd < 0) {
+		return 0;
+	}
+	ok = write(fd, value, strlen(value)) == (ssize_t)strlen(value);
+	return close(fd) == 0 && ok;
+}
+
+/* Observe, through the fake. */
+static ncfg_observed_t *observe(const ncfg_document_t *document,
+    const ncfg_secret_resolver_t *secrets, const char *run_dir)
+{
+	char             err[NCFG_ERROR_MAX];
+	ncfg_observed_t *observed = ncfg_observed_new(err, sizeof(err));
+
+	ncfg_observe_unifi_forget(NULL);
+	if (observed && !ncfg_observe_unifi(observed, document, secrets, run_dir, err, sizeof(err))) {
+		detail("observe", err);
+		ncfg_observed_free(observed);
+		return NULL;
+	}
+	return observed;
+}
+
+/* Carry out each action of a plan through the executor, in order. */
+static int apply_plan(const ncfg_plan_t *plan, const ncfg_document_t *document,
+    const ncfg_secret_resolver_t *secrets, const char *run_dir)
+{
+	ncfg_kernel_world_t world;
+	size_t              at;
+	int                 ok = 1;
+
+	memset(&world, 0, sizeof(world));
+	world.document = document;
+	world.secrets = secrets;
+	world.run_dir = run_dir;
+	for (at = 0; at < plan->action_count; at++) {
+		char err[NCFG_ERROR_MAX];
+
+		err[0] = '\0';
+		if (!ncfg_kernel_unifi_op(&world, &plan->actions[at].op, err, sizeof(err))) {
+			detail(ncfg_op_name(&plan->actions[at].op), err);
+			ok = 0;
+		}
+	}
+	return ok;
+}
+
+static int observed_json_holds(const ncfg_observed_t *observed, const char *text)
+{
+	ncfg_buf_t out;
+	char       err[NCFG_ERROR_MAX];
+	int        found;
+
+	ncfg_buf_init(&out, 0);
+	if (!ncfg_observed_write(observed, &out, err, sizeof(err))) {
+		ncfg_buf_free(&out);
+		return -1;
+	}
+	found = strstr(ncfg_buf_text(&out), text) != NULL;
+	ncfg_buf_free(&out);
+	return found;
+}
+
+static void round_through_a_controller(void)
+{
+	char                   dir[] = "/tmp/ncfg-unifi-test.XXXXXX";
+	char                   secrets_dir[600];
+	char                   run_dir[600];
+	char                   err[NCFG_ERROR_MAX];
+	ncfg_secret_resolver_t secrets;
+	ncfg_document_t       *document;
+	ncfg_observed_t       *observed;
+	ncfg_plan_t           *plan;
+	char                   config[4096];
+
+	if (!mkdtemp(dir)) {
+		check(0, "a scratch directory for the controller round");
+		return;
+	}
+	(void)snprintf(secrets_dir, sizeof(secrets_dir), "%s/secrets", dir);
+	(void)snprintf(run_dir, sizeof(run_dir), "%s/run", dir);
+	(void)mkdir(secrets_dir, 0700);
+	(void)mkdir(run_dir, 0755);
+	check(write_secret(secrets_dir, "unifi-key", FAKE_KEY) &&
+	          write_secret(secrets_dir, "office-psk", "correct horse battery"),
+	    "the key and the passphrase are in a store");
+	memset(&secrets, 0, sizeof(secrets));
+	secrets.secrets_dir = secrets_dir;
+	/* The block spells its pin as a browser shows a fingerprint, and the
+	 * fake recognises only the canonical text, which the compiler makes. */
+	(void)snprintf(config, sizeof(config), "%s", BLOCK);
+	document = compile_text(config);
+	if (!check(document != NULL, "the block compiles for the controller round")) {
+		return;
+	}
+	ncfg_unifi_transport_install(&fake_transport);
+	fake_reset("10.1.84");
+
+	observed = observe(document, &secrets, run_dir);
+	plan = observed ? ncfg_plan_build(document, observed, NULL, err, sizeof(err)) : NULL;
+	check(plan && planfix_count(plan, "unifi.set") == 4u, "an empty controller: four objects to make");
+	check(plan && apply_plan(plan, document, &secrets, run_dir) && fake.network_count == 2u &&
+	          fake.wifi_count == 2u && !fake.refused_read_only,
+	    "  made, with no read-only member in any body");
+	ncfg_plan_free(plan);
+	ncfg_observed_free(observed);
+
+	observed = observe(document, &secrets, run_dir);
+	plan = observed ? ncfg_plan_build(document, observed, NULL, err, sizeof(err)) : NULL;
+	check(plan && plan->action_count == 0u, "observed again, the plan is empty");
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].owned_count == 4u,
+	    "  and the record holds the four netcfgd made");
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].access_point_count == 2u &&
+	          ((observed->unifis[0].access_points[0].passphrase_matches == 1 &&
+	              strcmp(observed->unifis[0].access_points[0].name, "Office") == 0) ||
+	              observed->unifis[0].access_points[1].passphrase_matches == 1),
+	    "  the passphrase the controller holds is the store's");
+	check(observed && observed_json_holds(observed, "correct horse") == 0 &&
+	          observed_json_holds(observed, FAKE_KEY) == 0,
+	    "  and neither it nor the key is anywhere in the observation");
+	if (plan) {
+		char names[512];
+
+		planfix_names(plan, names, sizeof(names));
+		detail("plan", names);
+	}
+	ncfg_plan_free(plan);
+	ncfg_observed_free(observed);
+
+	/* Somebody gives staff VLAN 11 in the controller's pages and makes a
+	 * network of their own: the first is put back, the second left. */
+	{
+		size_t at;
+
+		for (at = 0; at < fake.network_count; at++) {
+			char *number = strstr(fake.networks[at].json, "\"vlanId\":10");
+
+			if (number && strstr(fake.networks[at].json, "\"name\":\"staff\"")) {
+				number[10] = '1';
+			}
+		}
+		fake.networks[fake.network_count].id = strdup("theirs-1");
+		fake.networks[fake.network_count].json = strdup("{\"id\":\"theirs-1\",\"name\":\"cameras\","
+		                                                "\"vlanId\":55,\"enabled\":true,"
+		                                                "\"management\":\"UNMANAGED\"}");
+		fake.network_count++;
+	}
+	observed = observe(document, &secrets, run_dir);
+	plan = observed ? ncfg_plan_build(document, observed, NULL, err, sizeof(err)) : NULL;
+	check(plan && plan->action_count == 1u &&
+	          planfix_for_field(plan, "unifi.set", "unifi office vlan staff") &&
+	          !planfix_count(plan, "unifi.delete"),
+	    "a VLAN changed in the controller's pages is put back; their own network is left");
+	check(plan && apply_plan(plan, document, &secrets, run_dir), "  and put back");
+	ncfg_plan_free(plan);
+	ncfg_observed_free(observed);
+
+	/* The guest network leaves the block: taken away, and its VLAN with it. */
+	ncfg_document_free(document);
+	{
+		char *cut = strstr(config, "\taccess_point \"Guest\"");
+		char *vlan = strstr(config, "\tvlan \"guest\" { id = 20; enabled = false }\n");
+
+		if (cut) {
+			char *end = strstr(cut, "\t}\n");
+
+			if (end) {
+				memmove(cut, end + 3, strlen(end + 3) + 1u);
+			}
+		}
+		vlan = strstr(config, "\tvlan \"guest\" { id = 20; enabled = false }\n");
+		if (vlan) {
+			const size_t length = strlen("\tvlan \"guest\" { id = 20; enabled = false }\n");
+
+			memmove(vlan, vlan + length, strlen(vlan + length) + 1u);
+		}
+	}
+	document = compile_text(config);
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	plan = observed ? ncfg_plan_build(document, observed, NULL, err, sizeof(err)) : NULL;
+	check(plan && planfix_count(plan, "unifi.delete") == 2u && planfix_count(plan, "unifi.set") == 0u,
+	    "a WiFi network and a VLAN that left the block are taken away");
+	check(plan && apply_plan(plan, document, &secrets, run_dir) && fake.network_count == 2u &&
+	          fake.wifi_count == 1u,
+	    "  and only they: the controller keeps staff, Office and their own");
+	ncfg_plan_free(plan);
+	ncfg_observed_free(observed);
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].owned_count == 2u,
+	    "  and the record forgets them");
+	ncfg_observed_free(observed);
+
+	/* An older Network is refused by name. */
+	fake_reset("9.5.21");
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	check(observed && observed->unifi_count == 1u && !observed->unifis[0].reached &&
+	          observed->unifis[0].problem && strstr(observed->unifis[0].problem, "9.5.21"),
+	    "a controller below Network 10.1 is not used, and its version is said");
+	ncfg_observed_free(observed);
+
+	/* A key the controller does not take. */
+	fake_reset("11.1.65");
+	check(write_secret(secrets_dir, "unifi-key", "a wrong key"), "the key is changed in the store");
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	check(observed && observed->unifi_count == 1u && !observed->unifis[0].reached &&
+	          observed->unifis[0].problem && strstr(observed->unifis[0].problem, "401") &&
+	          !strstr(observed->unifis[0].problem, "a wrong key"),
+	    "a key refused is said with the controller's status, never with the key");
+	ncfg_observed_free(observed);
+
+	fake_reset("11.1.65");
+	ncfg_unifi_transport_install(NULL);
+	ncfg_document_free(document);
+	{
+		char path[700];
+
+		(void)snprintf(path, sizeof(path), "%s/unifi-key", secrets_dir);
+		(void)unlink(path);
+		(void)snprintf(path, sizeof(path), "%s/office-psk", secrets_dir);
+		(void)unlink(path);
+		(void)snprintf(path, sizeof(path), "%s/state/unifi/office", run_dir);
+		(void)unlink(path);
+		(void)snprintf(path, sizeof(path), "%s/state/unifi", run_dir);
+		(void)rmdir(path);
+		(void)snprintf(path, sizeof(path), "%s/state", run_dir);
+		(void)rmdir(path);
+		check(rmdir(secrets_dir) == 0 && rmdir(run_dir) == 0 && rmdir(dir) == 0,
+		    "the scratch directory is left empty and removed");
+	}
+}
+
+/*
+ * The same round against a real controller, where NCFG_UNIFI_RIG_URL names one
+ * -- tests/hull/unifi's, by `make hull-unifi-check` -- with its key in the file
+ * NCFG_UNIFI_RIG_KEY_FILE and its pin in NCFG_UNIFI_RIG_PIN. A VLAN and two
+ * WiFi networks of names this run draws are made, found as made, and taken
+ * away again; nothing else on the controller is touched. Skipped, and said,
+ * where no controller is named.
+ */
+static void round_through_a_real_controller(void)
+{
+	const char            *url = getenv("NCFG_UNIFI_RIG_URL");
+	const char            *key_file = getenv("NCFG_UNIFI_RIG_KEY_FILE");
+	const char            *pin = getenv("NCFG_UNIFI_RIG_PIN");
+	char                   dir[] = "/tmp/ncfg-unifi-rig.XXXXXX";
+	char                   secrets_dir[600];
+	char                   run_dir[600];
+	char                   config[4096];
+	char                   key[256];
+	char                   err[NCFG_ERROR_MAX];
+	ncfg_secret_resolver_t secrets;
+	ncfg_document_t       *document;
+	ncfg_observed_t       *observed;
+	ncfg_plan_t           *plan;
+	FILE                  *in;
+	const unsigned         tag = (unsigned)getpid() % 900u;
+
+	if (!url || !key_file || !pin) {
+		printf("the real controller round: skipped, no NCFG_UNIFI_RIG_URL\n");
+		return;
+	}
+	in = fopen(key_file, "re");
+	key[0] = '\0';
+	if (!in || !fgets(key, sizeof(key), in)) {
+		check(0, "the rig's key is read");
+		if (in) {
+			(void)fclose(in);
+		}
+		return;
+	}
+	(void)fclose(in);
+	key[strcspn(key, "\r\n")] = '\0';
+	if (!mkdtemp(dir)) {
+		check(0, "a scratch directory for the real controller");
+		return;
+	}
+	(void)snprintf(secrets_dir, sizeof(secrets_dir), "%s/secrets", dir);
+	(void)snprintf(run_dir, sizeof(run_dir), "%s/run", dir);
+	(void)mkdir(secrets_dir, 0700);
+	(void)mkdir(run_dir, 0755);
+	check(write_secret(secrets_dir, "rig-key", key) &&
+	          write_secret(secrets_dir, "rig-psk", "netcfgd checks this one"),
+	    "the rig's key and a passphrase are in a store");
+	explicit_bzero(key, sizeof(key));
+	memset(&secrets, 0, sizeof(secrets));
+	secrets.secrets_dir = secrets_dir;
+	(void)snprintf(config, sizeof(config),
+	    "unifi \"rig\" {\n\turl = \"%s\"\n\tapi_key = \"@secret:rig-key\"\n"
+	    "\tcertificate = \"sha256:%s\"\n"
+	    "\tvlan \"netcfgd-%u\" { id = %u }\n"
+	    "\taccess_point \"netcfgd-%u\" {\n\t\tvlan = \"netcfgd-%u\"\n"
+	    "\t\twifi { psk = \"@secret:rig-psk\"; proto = \"wpa2\" }\n\t}\n"
+	    "\taccess_point \"netcfgd-open-%u\" { wifi { open = true } }\n}\n",
+	    url, pin, tag, 3000u + tag, tag, tag, tag);
+	ncfg_unifi_transport_install(NULL);
+	document = compile_text(config);
+	if (!check(document != NULL, "the rig's block compiles")) {
+		detail("said", said);
+		return;
+	}
+	observed = observe(document, &secrets, run_dir);
+	plan = observed ? ncfg_plan_build(document, observed, NULL, err, sizeof(err)) : NULL;
+	if (observed && observed->unifi_count == 1u && observed->unifis[0].problem) {
+		detail("the controller", observed->unifis[0].problem);
+	}
+	check(plan && planfix_count(plan, "unifi.set") == 3u,
+	    "the real controller: a VLAN and two WiFi networks to make");
+	check(plan && apply_plan(plan, document, &secrets, run_dir), "  made on it");
+	ncfg_plan_free(plan);
+	ncfg_observed_free(observed);
+	observed = observe(document, &secrets, run_dir);
+	plan = observed ? ncfg_plan_build(document, observed, NULL, err, sizeof(err)) : NULL;
+	check(plan && plan->action_count == 0u, "  observed again, its plan is empty");
+	if (plan && plan->action_count) {
+		char names[512];
+
+		planfix_names(plan, names, sizeof(names));
+		detail("plan", names);
+	}
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].access_point_count == 2u &&
+	          (observed->unifis[0].access_points[0].passphrase_matches == 1 ||
+	              observed->unifis[0].access_points[1].passphrase_matches == 1),
+	    "  and its WPA network's passphrase is the store's");
+	ncfg_plan_free(plan);
+	ncfg_observed_free(observed);
+	ncfg_document_free(document);
+	(void)snprintf(config, sizeof(config),
+	    "unifi \"rig\" {\n\turl = \"%s\"\n\tapi_key = \"@secret:rig-key\"\n"
+	    "\tcertificate = \"sha256:%s\"\n}\n", url, pin);
+	document = compile_text(config);
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	plan = observed ? ncfg_plan_build(document, observed, NULL, err, sizeof(err)) : NULL;
+	check(plan && planfix_count(plan, "unifi.delete") == 3u, "  what it made, taken away again");
+	check(plan && apply_plan(plan, document, &secrets, run_dir), "  and gone");
+	ncfg_plan_free(plan);
+	ncfg_observed_free(observed);
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].reached &&
+	          observed->unifis[0].owned_count == 0u,
+	    "  and the record holds nothing");
+	ncfg_observed_free(observed);
+	ncfg_document_free(document);
+	{
+		char path[700];
+
+		(void)snprintf(path, sizeof(path), "%s/rig-key", secrets_dir);
+		(void)unlink(path);
+		(void)snprintf(path, sizeof(path), "%s/rig-psk", secrets_dir);
+		(void)unlink(path);
+		(void)snprintf(path, sizeof(path), "%s/state/unifi/rig", run_dir);
+		(void)unlink(path);
+		(void)snprintf(path, sizeof(path), "%s/state/unifi", run_dir);
+		(void)rmdir(path);
+		(void)snprintf(path, sizeof(path), "%s/state", run_dir);
+		(void)rmdir(path);
+		(void)rmdir(secrets_dir);
+		(void)rmdir(run_dir);
+		(void)rmdir(dir);
+	}
+}
+
+int main(void)
+{
+	http_reader();
+	versions();
+	the_block();
+	bodies();
+	plans();
+	round_through_a_controller();
+	round_through_a_real_controller();
+	printf("%s\n", failures ? "unifi_test: FAILED" : "unifi_test: all checks passed");
+	return failures ? 1 : 0;
+}

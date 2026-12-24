@@ -2148,6 +2148,82 @@ typedef struct {
 } ncfg_managed_switch_t;
 
 /*
+ * A UniFi Network controller this host configures (project.md 10.1114), over
+ * the Integration API Ubiquiti documents and versions: a `unifi` block. The
+ * host whose document holds the block applies it; netcfgd has no controller
+ * of its own (0339), and the UniFi controller is a device the block
+ * describes, as a `swconfig` block describes a switch.
+ *
+ * **Only what the block names is netcfgd's.** Objects are matched by name,
+ * every other object on the controller is left alone, and one is deleted
+ * only where netcfgd created it -- the ownership record says which -- so a
+ * network somebody made in the controller's own pages is never taken away by
+ * a document that never mentioned it.
+ */
+/* A UniFi "network": a VLAN the controller's switches and access points
+ * carry. Unmanaged, in the controller's word -- no gateway of the
+ * controller's routes it; this host's own interfaces may. */
+typedef struct {
+	char         *name;    /* the controller's name for it, and the sorting key */
+	int64_t       id;      /* the VLAN, 2..4009, the controller's own range */
+	ncfg_optbool_t enabled; /* absent: on where created, left as it is after */
+} ncfg_unifi_vlan_t;
+
+/*
+ * A WiFi network the controller's access points broadcast. The label is the
+ * SSID, which is also the controller's name for it, as an `access_point`
+ * block's label is its SSID. The keys are an access point's where the
+ * concept is one: `hidden`, `fast_roaming`, `isolate_stations`, `wifi {}`.
+ *
+ * **Each optional key is a choice or nothing** (working-practice, *A config
+ * file records choices*): absent, the controller's value is left as it is,
+ * and a new network takes the controller's usual default. So a document that
+ * says only the SSID and the key does not fight somebody who turned band
+ * steering on in the controller's pages.
+ */
+typedef struct {
+	char           *name;
+	/* A `vlan` of the same block by name, or NULL for the controller's
+	 * native network. Managed: absent is the native network. */
+	char           *vlan;
+	/* "2.4", "5", "6", sorted, each once; empty leaves the controller's
+	 * bands, and a new network gets 2.4 and 5. */
+	char          **bands;
+	size_t          band_count;
+	ncfg_optbool_t  enabled;
+	ncfg_optbool_t  hidden;
+	ncfg_optbool_t  fast_roaming;
+	/* 802.11v's BSS transition: an access point may ask a station to move. */
+	ncfg_optbool_t  steering;
+	ncfg_optbool_t  isolate_stations;
+	/* Open, OWE (an open network encrypted), or a passphrase: what the
+	 * Integration API calls personal security. Never EAP or RADIUS here. */
+	ncfg_security_t security;
+} ncfg_unifi_access_point_t;
+
+typedef struct {
+	char                      *name; /* the block's label, and the sorting key */
+	/* "https://HOST" or "https://HOST:PORT": a UniFi OS console or a UniFi
+	 * OS Server. The Integration API is under /proxy/network/integration. */
+	char                      *url;
+	ncfg_secret_ref_t          api_key;
+	/* "sha256:" and the lowercase hex of the SHA-256 of the controller's
+	 * leaf certificate, DER: what it is checked against, since a controller
+	 * presents a certificate it signed itself. Required: nothing is sent to
+	 * a controller that has not been recognised. */
+	char                      *certificate;
+	/* The site's name, "default" where the block says none. */
+	char                      *site;
+	ncfg_unifi_vlan_t         *vlans; /* sorted by name */
+	size_t                     vlan_count;
+	ncfg_unifi_access_point_t *access_points; /* sorted by name */
+	size_t                     access_point_count;
+} ncfg_unifi_t;
+
+/* The site a `unifi` block names where it names none. */
+#define NCFG_UNIFI_SITE_DEFAULT "default"
+
+/*
  * A local DNS record (decision 0303): a name the router's forwarders answer
  * themselves. The router's, not one LAN's, so a top-level block, answered by
  * every `dhcp_server` with `dns_forward`.
@@ -3543,6 +3619,9 @@ typedef struct {
 	/* After the swconfig switches, and omitted when empty (10.1117). */
 	ncfg_managed_switch_t   *managed_switches; /* sorted by name */
 	size_t                   managed_switch_count;
+	/* After the switches, and omitted when empty (10.1114). */
+	ncfg_unifi_t            *unifis; /* sorted by name */
+	size_t                   unifi_count;
 } ncfg_document_t;
 
 /* Whether uses of `kind` (`nfs`, `ssh`, `estate`) count here, the default
@@ -3624,6 +3703,7 @@ void ncfg_dhcp_server_free(ncfg_dhcp_server_t *server);
 void ncfg_dhcp_option_free(ncfg_dhcp_option_t *option);
 /* One DNS record's members, not the struct, which a list holds (0303). */
 void ncfg_dns_record_free(ncfg_dns_record_t *record);
+void ncfg_unifi_free(ncfg_unifi_t *unifi);
 /* One block list's members, not the struct (0305). */
 void ncfg_block_list_free(ncfg_block_list_t *list);
 

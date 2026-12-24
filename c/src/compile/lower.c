@@ -1545,6 +1545,25 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 					ncfg_managed_switch_free(&sw);
 				}
 			}
+		} else if (strcmp(head, "unifi") == 0) {
+			ncfg_unifi_t unifi;
+
+			/* One controller twice is refused by the merge, as any block
+			 * written twice without `override` is. */
+			if (!ncfg_lower_unifi(&ctx, block, &unifi)) {
+				continue;
+			}
+			ncfg_record(&ctx, block->source, block->block->span, "unifi.%s", unifi.name);
+			{
+				ncfg_unifi_t *slot = ncfg_push(&ctx, &ctx.document->unifis,
+				    &ctx.document->unifi_count, sizeof(*slot));
+
+				if (slot) {
+					*slot = unifi;
+				} else {
+					ncfg_unifi_free(&unifi);
+				}
+			}
 		} else if (strcmp(head, "firewall") == 0) {
 			firewall_span = block->block->span;
 			firewall_source = block->source;
@@ -1838,8 +1857,8 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 			ncfg_diag(&ctx, block->block->span,
 			    "unknown top-level block `%s`: the top-level blocks are interface, network, "
 			    "device, rule, linkset, access_point, mesh, host_list, dns_record, "
-			    "block_list, firewall, preset, zone, translation, switch, swconfig, managed_switch "
-			    "and global",
+			    "block_list, firewall, preset, zone, translation, switch, swconfig, managed_switch, "
+			    "unifi and global",
 			    head);
 		}
 	}

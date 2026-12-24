@@ -141,6 +141,10 @@ const char *ncfg_op_name(const ncfg_op_t *op)
 		return "swconfig.set";
 	case NCFG_OP_MANAGED_SWITCH_SET:
 		return "managed_switch.set";
+	case NCFG_OP_UNIFI_SET:
+		return "unifi.set";
+	case NCFG_OP_UNIFI_DELETE:
+		return "unifi.delete";
 	}
 	return "";
 }
@@ -321,6 +325,11 @@ int ncfg_op_is_disruptive(const ncfg_op_t *op)
 	/* A managed switch's ports moved are the same, a network away. */
 	case NCFG_OP_MANAGED_SWITCH_SET:
 		return 1;
+	/* A VLAN or a WiFi network changed on a controller is every access
+	 * point and switch port it manages, from the moment it provisions. */
+	case NCFG_OP_UNIFI_SET:
+	case NCFG_OP_UNIFI_DELETE:
+		return 1;
 	}
 	return 0;
 }
@@ -333,6 +342,7 @@ int ncfg_op_is_host_wide_config(const ncfg_op_t *op)
 	 * and must never be swept into a drift pass. */
 	return op->kind == NCFG_OP_DNS_APPLY || op->kind == NCFG_OP_HOSTNAME_SET ||
 	    op->kind == NCFG_OP_SWCONFIG_SET || op->kind == NCFG_OP_MANAGED_SWITCH_SET ||
+	    op->kind == NCFG_OP_UNIFI_SET || op->kind == NCFG_OP_UNIFI_DELETE ||
 	    op->kind == NCFG_OP_NFTABLES_REPLACE || op->kind == NCFG_OP_FIREWALL_REPLACES ||
 	    op->kind == NCFG_OP_RULE_ADD ||
 	    op->kind == NCFG_OP_RULE_DEL;
@@ -458,6 +468,9 @@ static const char *subject_class(int kind)
 		return "swconfig";
 	case NCFG_OP_MANAGED_SWITCH_SET:
 		return "managed_switch";
+	case NCFG_OP_UNIFI_SET:
+	case NCFG_OP_UNIFI_DELETE:
+		return "unifi";
 	}
 	return NULL;
 }
@@ -469,7 +482,7 @@ int ncfg_op_subject_class_known(const char *name, size_t length)
 	if (!name || length == 0u) {
 		return 0;
 	}
-	for (kind = 0; kind <= NCFG_OP_MANAGED_SWITCH_SET; kind++) {
+	for (kind = 0; kind <= NCFG_OP_UNIFI_DELETE; kind++) {
 		const char *class_name = subject_class(kind);
 
 		if (!class_name) {
@@ -681,6 +694,9 @@ const char *ncfg_op_interface(const ncfg_op_t *op)
 	case NCFG_OP_SWCONFIG_SET:
 	/* Nor is a switch a network away. */
 	case NCFG_OP_MANAGED_SWITCH_SET:
+	/* Nor is a controller's object anything of this machine's. */
+	case NCFG_OP_UNIFI_SET:
+	case NCFG_OP_UNIFI_DELETE:
 		return NULL;
 	}
 	return NULL;

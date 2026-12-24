@@ -305,6 +305,21 @@ static void references_of(references_t *refs, const ncfg_document_t *document)
 			notef(refs, sw->community_secret, "managed switch %s (SNMP community)", text(sw->name));
 		}
 	}
+	/* A UniFi controller's API key, and each WiFi network it is to
+	 * broadcast with a passphrase (10.1114). */
+	for (i = 0; i < document->unifi_count; i++) {
+		const ncfg_unifi_t *unifi = &document->unifis[i];
+		size_t              at;
+
+		notef(refs, &unifi->api_key, "unifi %s", text(unifi->name));
+		for (at = 0; at < unifi->access_point_count; at++) {
+			char what[200];
+
+			(void)snprintf(what, sizeof(what), "unifi %s access point %s", text(unifi->name),
+			    text(unifi->access_points[at].name));
+			note_security(refs, what, &unifi->access_points[at].security);
+		}
+	}
 
 	for (i = 0; i < refs->count; i++) {
 		ncfg_host_strings_sort_unique(refs->at[i].users, &refs->at[i].user_count);

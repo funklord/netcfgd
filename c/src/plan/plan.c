@@ -574,6 +574,13 @@ static void intern_op(ncfg_plan_t *plan, const ncfg_op_t *in, ncfg_op_t *out)
 		                                       in->u.managed_switch.port_count : 0u;
 		return;
 	}
+	case NCFG_OP_UNIFI_SET:
+	case NCFG_OP_UNIFI_DELETE:
+		out->u.unifi.controller = ncfg_plan_intern(plan, in->u.unifi.controller);
+		out->u.unifi.object = ncfg_plan_intern(plan, in->u.unifi.object);
+		out->u.unifi.name = ncfg_plan_intern(plan, in->u.unifi.name);
+		out->u.unifi.fields = ncfg_plan_intern(plan, in->u.unifi.fields);
+		return;
 	}
 }
 

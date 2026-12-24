@@ -17,7 +17,7 @@
 static const char *const BLOCK_NAMES[NCFG_BLOCK_COUNT] = { "global", "device", "interface",
 	"network", "access_point", "bluetooth", "rule", "linkset", "firewall", "mesh",
 	"host_list", "dns_record", "block_list", "switch", "preset", "zone", "translation",
-	"swconfig", "managed_switch" };
+	"swconfig", "managed_switch", "unifi" };
 
 const char *ncfg_block_name(int block)
 {
@@ -119,7 +119,11 @@ static const ncfg_scope_t BLOCK_DEFAULT[NCFG_BLOCK_COUNT] = {
 	[NCFG_BLOCK_SWCONFIG] = NCFG_SCOPE_HOST_PRIVATE,
 	/* The host that reaches the switch sets it; another host's block for the
 	 * same switch would be two setters of one table (10.1117). */
-	[NCFG_BLOCK_MANAGED_SWITCH] = NCFG_SCOPE_HOST_PRIVATE
+	[NCFG_BLOCK_MANAGED_SWITCH] = NCFG_SCOPE_HOST_PRIVATE,
+	/* One host speaks to a controller, the one whose document holds its key
+	 * reference and pin: host-private, so a block reaching every host does
+	 * not have each of them writing the same networks (10.1114). */
+	[NCFG_BLOCK_UNIFI] = NCFG_SCOPE_HOST_PRIVATE
 };
 
 ncfg_scope_t ncfg_block_default_scope(ncfg_block_t block)

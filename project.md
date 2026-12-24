@@ -7478,6 +7478,86 @@ another machine, and once 5.9 s for the stations view while the daemon answered 
   answer is drawn; an answer from before a reopen is dropped; four asks make one more read. With
   the read forced onto the window's thread it fails 5 checks.
 
+## 10.1115 Open: UniFi's switch ports and roaming inputs, in its private API only {#unifi-private-api}
+
+Status:  open
+Decides: unifi-private-api
+
+The holder's question (dirigent netcfgd/58). UniFi's switch-port VLANs and PoE
+(`rest/device/{id}` `port_overrides`: native, tagged and excluded networks, `poe_mode`)
+and the roaming inputs 0016 and 10.1114 name -- which BSSID is which ESSID on which radio,
+per-radio client count and channel utilisation, from `stat/device`'s `vap_table` and
+`radio_table_stats` -- are only in the controller's web pages' own API, which changes per
+version: Network 11.0 already broke its stats reports. API keys reach those paths on UniFi
+OS too (the PHP client 2.4.3 does so). Carry a version-gated module for them? Best guess:
+yes for the read-only roaming inputs, which a version change can only blind, not misapply;
+no for port writes until the documented API offers them. Nothing of it is built.
+
+## 10.1114 netcfgd configures a UniFi controller, over its documented API {#unifi-integration}
+
+Status:  settled 2026-12-24
+Decides: unifi-integration
+
+The holder, 2026-12-24: "research and implement talking to unifi network". 0339 had
+deferred it as churn against a moving target, for a reading of 2026-11 that found the useful
+data only in the web pages' private API. Re-read (the research of 2026-12-24, from
+Ubiquiti's own OpenAPI documents per version): since Network 10.0 the documented
+Integration API, `/proxy/network/integration/v1` with `X-API-KEY`, creates, changes and
+removes networks and WiFi broadcasts, and from 9.0.114 to 11.1.65 nothing was taken out of
+it. So that is what is built, and only that.
+
+- **A `unifi "NAME"` block**, host-private: `url` (https only, UniFi OS console or UniFi OS
+  Server, no path), `api_key` (a secret reference), `certificate` (the SHA-256 of the
+  controller's DER leaf, required, `ncfg unifi fingerprint URL` prints it), `site`
+  ("default"). Inside it `vlan "NAME" { id; enabled }` -- a UniFi "network", called a VLAN
+  because `network` is already a station's WiFi network here -- and `access_point "SSID"`
+  with an access point's keys where the concept is one (`hidden`, `fast_roaming`,
+  `isolate_stations`, `wifi { psk | open | owe }`) and `vlan`, `bands`, `steering`
+  (802.11v), `enabled`. Each switch is a choice or nothing: absent leaves the controller's.
+  EAP is refused: its RADIUS profiles are the controller's.
+- **Only what the block names is netcfgd's.** Matched by name; an object somebody else made
+  is changed where the block names it (said in the plan) and never removed; what netcfgd
+  created is kept in KEPT_DIR/unifi/NAME, where a reboot leaves it, and only that is removed
+  when the block stops naming it. The controller's `metadata.origin` cannot tell -- it is
+  USER_DEFINED whoever made the object.
+- **Two ops, `unifi.set` and `unifi.delete`** (the sixty-first and sixty-second), naming the
+  controller's block, the kind and the name; never the key or a passphrase. The executor
+  reads the object again and writes over it: a PUT replaces the whole object, so an update is
+  the controller's own object, minus `id`, `metadata` and `default` (exactly what details have
+  and bodies lack in 10.1.84 and 11.1.65), with the managed members written over. An inverse
+  carries netcfgd's own `fields` of what was observed. A changed passphrase has none, nor
+  does removing a WiFi network that had one: netcfgd never holds the controller's, and the
+  plan says so.
+- **Recognised before anything is sent.** TLS 1.2+ on the vendored Mbed TLS, verify
+  optional with no CA, and the verify callback hashes the leaf and compares it with the pin
+  in constant time, ending the handshake on a difference -- so the request with the key in it
+  never exists for a controller that is not the one pinned. Every wait polls a deadline (3 s
+  to connect, 10 s a request); one keep-alive connection per pass.
+- **Observed at most once a minute in the daemon**, forgotten after an apply touches the
+  controller. A passphrase is compared with the store's and only `passphrase_matches` kept,
+  so no secret is in an observation. A controller not reached plans nothing for its block.
+- **Found on a real UniFi OS Server 6.0.24, Network 10.6.109** (tests/hull/unifi): a standard
+  WPA network without `fastRoamingEnabled` is refused though the schema does not require it,
+  so it is always sent; a VLAN is one network's (`vlan-id-conflict`), so the plan holds back a
+  VLAN another network has, and the WiFi networks on it, saying why; while Network starts
+  `/v1/info` answers 200 with the console's HTML, which reads as "still starting".
+- `ncfg unifi devices NAME` lists the site's devices, firmware, radios and uplink: the
+  operator's view, and the roam policy's input when it has one (0016, 10.1115).
+
+Tests: `unifi_test` (69): the HTTP reader; the block compiled, refused and rendered back;
+the bodies against the members each version's documents require; plans from observations;
+and observe, plan, apply and observe again against a controller made up in the test, which
+is this tree's model of one and not one. The semantic check is `make hull-unifi-check`,
+against tests/hull/unifi's UniFi OS Server 6.0.24 (Network 10.6.109), 2026-12-24: a VLAN, a
+WPA2 network and an open one made, the next plan empty, the passphrase the controller holds
+the store's, all three taken away again and the record empty; `ncfg unifi fingerprint` gives
+the rig's own DER SHA-256, and a block pinning another certificate is refused in the
+handshake, nothing sent. Fuzz
+target `http_response`, 718,888 runs in 181 s with ASan and UBSan, nothing found. The
+rename sweep of `lower_test` now canonicalises its documents, as document_compare.c says a
+caller owes one from anywhere but the compiler: this was the first block with two siblings
+in a list sorted by name.
+
 ## 10.1111 qtkit 8668e03, and what the window took from it {#gui-qtkit-8668e03}
 
 Status:  settled 2026-12-24

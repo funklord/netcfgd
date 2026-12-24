@@ -380,6 +380,9 @@ int ncfg_apply_supported(const ncfg_op_t *op, char *err, size_t err_size)
 	case NCFG_OP_SWCONFIG_SET:
 	/* A managed switch, over SNMP (10.1117). */
 	case NCFG_OP_MANAGED_SWITCH_SET:
+	/* A controller's VLANs and WiFi networks, over its HTTPS (10.1114). */
+	case NCFG_OP_UNIFI_SET:
+	case NCFG_OP_UNIFI_DELETE:
 		return 1;
 	/*
 	 * The service-side ops: a daemon started or stopped, a control socket

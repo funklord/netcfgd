@@ -868,6 +868,45 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
  * name that is not `status` is refused rather than ignored: silently listing
  * for `ncfg modem swtich` would read as the typo having worked.
  */
+/*
+ * `ncfg unifi fingerprint URL` and `ncfg unifi devices NAME` (10.1114): read
+ * on this machine, from the controller itself, with the key the
+ * configuration's block names -- so `devices` compiles the configuration and
+ * reads the secret store, as `ncfg status` does.
+ */
+static int command_unifi(const ncfg_cli_options_t *options, const char **positional,
+    size_t count)
+{
+	char                   run_dir[NCFG_CLI_TEXT_MAX];
+	char                   config_dir[NCFG_CLI_TEXT_MAX];
+	char                   secrets_dir[NCFG_CLI_TEXT_MAX];
+	char                   err[NCFG_ERROR_MAX];
+	ncfg_secret_resolver_t secrets;
+	ncfg_document_t       *document;
+	int                    code;
+
+	if (count == 2 && strcmp(positional[0], "fingerprint") == 0) {
+		return ncfg_cli_unifi_fingerprint(positional[1]);
+	}
+	if (count != 2 || strcmp(positional[0], "devices") != 0) {
+		return failf("usage: ncfg unifi fingerprint https://HOST[:PORT], or ncfg unifi "
+		    "devices NAME, NAME a `unifi` block's");
+	}
+	document = compile_config(options, run_dir, sizeof(run_dir), NULL, 0, err, sizeof(err));
+	if (!document) {
+		return fail(err);
+	}
+	memset(&secrets, 0, sizeof(secrets));
+	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
+	if (config_dir[0] && (size_t)snprintf(secrets_dir, sizeof(secrets_dir), "%s/secrets",
+	        config_dir) < sizeof(secrets_dir)) {
+		secrets.secrets_dir = secrets_dir;
+	}
+	code = ncfg_cli_unifi_devices(document, &secrets, positional[1], options->json);
+	ncfg_document_free(document);
+	return code;
+}
+
 static int command_modem(const ncfg_cli_options_t *options, const char **positional,
     size_t count)
 {
@@ -3870,6 +3909,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "modem") == 0) {
 		return command_modem(options, positional, count);
+	}
+	if (strcmp(command, "unifi") == 0) {
+		return command_unifi(options, positional, count);
 	}
 	if (strcmp(command, "tunnel") == 0) {
 		return command_tunnel(options, positional, count);

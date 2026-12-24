@@ -409,6 +409,9 @@ MBEDTLS_FLAGS  = -std=c99 $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-s
 		 $(filter-out -O% -std=%,$(ENV_CFLAGS)) $(SANITIZE_FLAGS)
 src/backend/station/crypto.o src/backend/station/sae_crypto.o src/backend/station/eap_tls.o src/backend/station/mschapv2.o src/backend/snmp/snmp_crypto.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
 src/backend/station/crypto.o src/backend/station/sae_crypto.o src/backend/station/eap_tls.o src/backend/station/mschapv2.o src/backend/snmp/snmp_crypto.o: | $(MBEDTLS)/library/nist_kw.c
+# The UniFi controller's HTTPS (10.1114): the one file of it that sees TLS.
+src/backend/unifi/tls.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
+src/backend/unifi/tls.o: | $(MBEDTLS)/library/nist_kw.c
 
 $(MBEDTLS)/library/%.c:
 	@if ! git -C .. rev-parse --git-common-dir >/dev/null 2>&1; then \
@@ -675,7 +678,7 @@ syntax-tests:
 FUZZ_TARGETS   = config_parse document_json netlink_wire backend_ipc socket_message \
 		 observed_json kernel_bytes values block_list seen_listing status_page \
 		 ask_args events_list interface_report mdns_query eapol_key sae_frame \
-		 eap_packet peap_inner ft_element snmp_message lldp_id
+		 eap_packet peap_inner ft_element snmp_message lldp_id http_response
 FUZZ_REPLAYS   = $(addprefix fuzz/,$(addsuffix _replay,$(FUZZ_TARGETS)))
 FUZZ_PROGRAMS  = $(addprefix fuzz/,$(addsuffix _fuzz,$(FUZZ_TARGETS)))
 FUZZ_BUILD_DIR ?= fuzz/build
@@ -760,6 +763,8 @@ $(FUZZ_BUILD_DIR)/src/backend/station/crypto.o $(FUZZ_BUILD_DIR)/src/backend/sta
 	$(FUZZ_BUILD_DIR)/src/backend/station/eap_tls.o $(FUZZ_BUILD_DIR)/src/backend/station/mschapv2.o \
 	$(FUZZ_BUILD_DIR)/src/backend/snmp/snmp_crypto.o: | \
 	$(MBEDTLS)/library/nist_kw.c
+$(FUZZ_BUILD_DIR)/src/backend/unifi/tls.o: FUZZ_CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
+$(FUZZ_BUILD_DIR)/src/backend/unifi/tls.o: | $(MBEDTLS)/library/nist_kw.c
 
 $(FUZZ_LIB): $(FUZZ_OBJS)
 	rm -f $@

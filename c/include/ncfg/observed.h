@@ -886,6 +886,60 @@ typedef struct {
 	size_t                       port_count;
 } ncfg_observed_managed_switch_t;
 
+/*
+ * A UniFi controller a `unifi` block names, as its Integration API answered
+ * (10.1114). **Nothing secret is held here**: a WiFi network's passphrase is
+ * compared with the store's where it is read and only the answer is kept, so
+ * this can be printed and written to /run as every observation is.
+ */
+typedef struct {
+	char   *name;       /* the controller's, which is how a block's is found */
+	char   *id;
+	int64_t vlan_id;
+	int     enabled;
+	char   *management; /* UNMANAGED, GATEWAY or SWITCH */
+} ncfg_observed_unifi_vlan_t;
+
+typedef struct {
+	char   *name; /* the SSID */
+	char   *id;
+	int     enabled;
+	int     hidden;
+	int     steering;
+	int     isolate_stations;
+	int     fast_roaming;
+	/* The API's word -- OPEN, WPA2_PERSONAL, WPA3_PERSONAL,
+	 * WPA2_WPA3_PERSONAL, an ENTERPRISE one -- or OWE for an open network
+	 * the controller encrypts. */
+	char   *security;
+	/* Whether the controller's passphrase is the store's: 1, 0, or -1 where
+	 * it was not asked -- an open network, or a store that could not say. */
+	int64_t passphrase_matches;
+	/* The name of the network it is on, or NULL for the native one. */
+	char   *vlan;
+	char  **bands; /* "2.4", "5", "6", sorted */
+	size_t  band_count;
+} ncfg_observed_unifi_access_point_t;
+
+typedef struct {
+	char                               *name; /* the block's */
+	int                                 reached;
+	/* Why it was not, a sentence; NULL where it was. */
+	char                               *problem;
+	char                               *version;
+	/* Every network of the site: an access point's `vlan` is found among
+	 * them by name, and a VLAN id another network has is said. */
+	ncfg_observed_unifi_vlan_t         *vlans;
+	size_t                              vlan_count;
+	/* The WiFi networks the block names or netcfgd made. */
+	ncfg_observed_unifi_access_point_t *access_points;
+	size_t                              access_point_count;
+	/* What netcfgd made there, from the record it keeps: "vlan NAME" and
+	 * "access_point NAME", which only these may be taken away. */
+	char                              **owned;
+	size_t                              owned_count;
+} ncfg_observed_unifi_t;
+
 /* ------------------------------------------------------------------------ *
  * Addresses, routes, rules and bridge VLANs
  * ------------------------------------------------------------------------ */
@@ -1730,6 +1784,9 @@ typedef struct {
 	/* The managed switches the document names (10.1117). Omitted when empty. */
 	ncfg_observed_managed_switch_t *managed_switches;
 	size_t                          managed_switch_count;
+	/* The UniFi controllers the document names (10.1114). Omitted when empty. */
+	ncfg_observed_unifi_t        *unifis;
+	size_t                        unifi_count;
 } ncfg_observed_t;
 
 /* One port forward rule as the decoder read it (0298, 0299). `protocol` is
@@ -2082,6 +2139,10 @@ ncfg_observed_t *ncfg_observed_from_status(const ncfg_json_doc_t *doc, uint32_t 
 
 /* Free the tree. A NULL observation, and one never filled in, are nothing. */
 void ncfg_observed_free(ncfg_observed_t *observed);
+/* A UniFi controller's observation (10.1114): its own allocations, leaving
+ * it zeroed; and a copy of one into `to`, 0 where memory ran out. */
+void ncfg_observed_unifi_release(ncfg_observed_unifi_t *unifi);
+int ncfg_observed_unifi_copy(const ncfg_observed_unifi_t *from, ncfg_observed_unifi_t *to);
 
 /*
  * Put every list in a stable order, so two observations of one system compare

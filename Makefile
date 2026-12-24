@@ -95,7 +95,7 @@
 # without it still runs the rest of `check` and the skip says what is missing.
 CLANG_OK  = command -v clang >/dev/null 2>&1
 
-.PHONY: clang deb-clean default-goal live-alpine ledger example deb apk apk-source apk-container all check check-ci build gui c-test claims installed-diff icons icon-check install-icons uninstall-icons FORCE shell packaging ascii size footprint rss rss-node bss live schema-bless install install-gui install-modem install-systemd install-openrc install-procd fuzz clean veryclean distclean uninstall style style-source style-tool style-docs registry bridge-test nm-c-test hooks linkage linkage-one live-container tde tde-container install-tde deb-tde help screenshots
+.PHONY: clang deb-clean default-goal live-alpine ledger example deb apk apk-source apk-container all check check-ci build gui c-test claims installed-diff icons icon-check install-icons uninstall-icons FORCE shell packaging ascii size footprint rss rss-node bss live schema-bless install install-gui install-modem install-systemd install-openrc install-procd fuzz clean veryclean distclean uninstall style style-source style-tool style-docs registry bridge-test nm-c-test hull-unifi-check hooks linkage linkage-one live-container tde tde-container install-tde deb-tde help screenshots
 
 all: build
 
@@ -2756,6 +2756,26 @@ hull-air-ft:
 	@for way in $(AIR_FT_WAYS); do \
 		timeout -k 30 400 sh tests/hull/air-ft/run.sh $(HULL) $$way || exit 1; \
 	done
+
+# netcfgd against a real UniFi controller (10.1114): tests/hull/unifi's UniFi OS
+# Server, which `tests/hull/unifi/run.sh up` and `setup.sh` bring up and leave
+# their key and fingerprint for in tests/hull/unifi/out/. unifi_test's last
+# round makes a VLAN and two WiFi networks of names drawn per run there, finds
+# them as made, and takes them away again. Skips, saying so, where the rig is
+# not running; `run.sh down` is the operator's, after.
+UNIFI_RIG_OUT = tests/hull/unifi/out
+hull-unifi-check:
+	@$(MAKE) --no-print-directory -C c tests/unifi_test
+	@address=$$(hull ps 2>/dev/null | awk '$$1 == "unifi" && $$5 == "running" { print $$2; exit }'); \
+	pin=$$(sed -n 's/^sha256-der=//p' $(UNIFI_RIG_OUT)/fingerprint 2>/dev/null); \
+	if [ -z "$$address" ] || [ -z "$$pin" ] || [ ! -r $(UNIFI_RIG_OUT)/api-key ]; then \
+		echo "hull-unifi-check: skipping: no running unifi rig with a key and a fingerprint;"; \
+		echo "hull-unifi-check:   tests/hull/unifi/run.sh up, then setup.sh"; \
+		exit 0; \
+	fi; \
+	cd c && NCFG_UNIFI_RIG_URL=https://$$address:11443 \
+		NCFG_UNIFI_RIG_KEY_FILE=$(abspath $(UNIFI_RIG_OUT))/api-key NCFG_UNIFI_RIG_PIN=$$pin \
+		timeout -k 10 300 ./tests/unifi_test
 
 # Fast roaming between two access points netcfgd runs (10.587): one vm, three
 # hwsim radios, a station that roams between two `access_point` blocks and must

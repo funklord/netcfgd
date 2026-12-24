@@ -2667,6 +2667,60 @@ static const ncfg_field_t managed_switch_fields[] = {
 };
 static const ncfg_type_t managed_switch_type = TYPE("managed switch", managed_switch_fields);
 
+/* A UniFi controller's VLANs and WiFi networks (10.1114). */
+static const ncfg_field_t unifi_vlan_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_unifi_vlan_t, name) },
+	{ .name = "id", .kind = NCFG_F_INT, .flags = NCFG_FF_REQUIRED, .low = 2, .high = 4009,
+	    .offset = offsetof(ncfg_unifi_vlan_t, id) },
+	{ .name = "enabled", .kind = NCFG_F_OPT_BOOL, .offset = offsetof(ncfg_unifi_vlan_t, enabled) }
+};
+static const ncfg_type_t unifi_vlan_type = TYPE("unifi vlan", unifi_vlan_fields);
+
+static const ncfg_field_t unifi_access_point_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_unifi_access_point_t, name) },
+	{ .name = "vlan", .kind = NCFG_F_STR, .offset = offsetof(ncfg_unifi_access_point_t, vlan) },
+	{ .name = "bands", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_unifi_access_point_t, bands),
+	    .count_offset = offsetof(ncfg_unifi_access_point_t, band_count) },
+	{ .name = "enabled", .kind = NCFG_F_OPT_BOOL,
+	    .offset = offsetof(ncfg_unifi_access_point_t, enabled) },
+	{ .name = "hidden", .kind = NCFG_F_OPT_BOOL,
+	    .offset = offsetof(ncfg_unifi_access_point_t, hidden) },
+	{ .name = "fast_roaming", .kind = NCFG_F_OPT_BOOL,
+	    .offset = offsetof(ncfg_unifi_access_point_t, fast_roaming) },
+	{ .name = "steering", .kind = NCFG_F_OPT_BOOL,
+	    .offset = offsetof(ncfg_unifi_access_point_t, steering) },
+	{ .name = "isolate_stations", .kind = NCFG_F_OPT_BOOL,
+	    .offset = offsetof(ncfg_unifi_access_point_t, isolate_stations) },
+	{ .name = "security", .kind = NCFG_F_CUSTOM, .flags = NCFG_FF_REQUIRED,
+	    .custom = &security_custom, .offset = offsetof(ncfg_unifi_access_point_t, security) }
+};
+static const ncfg_type_t unifi_access_point_type = TYPE("unifi access point",
+    unifi_access_point_fields);
+
+static const ncfg_field_t unifi_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_unifi_t, name) },
+	{ .name = "url", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_unifi_t, url) },
+	{ .name = "api_key", .kind = NCFG_F_STRUCT, .flags = NCFG_FF_REQUIRED,
+	    .type = &secret_ref_type, .offset = offsetof(ncfg_unifi_t, api_key) },
+	{ .name = "certificate", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_unifi_t, certificate) },
+	{ .name = "site", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_unifi_t, site) },
+	{ .name = "vlans", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY, .type = &unifi_vlan_type,
+	    .element_size = sizeof(ncfg_unifi_vlan_t), .offset = offsetof(ncfg_unifi_t, vlans),
+	    .count_offset = offsetof(ncfg_unifi_t, vlan_count) },
+	{ .name = "access_points", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &unifi_access_point_type, .element_size = sizeof(ncfg_unifi_access_point_t),
+	    .offset = offsetof(ncfg_unifi_t, access_points),
+	    .count_offset = offsetof(ncfg_unifi_t, access_point_count) }
+};
+static const ncfg_type_t unifi_type = TYPE("unifi controller", unifi_fields);
+
 /* ------------------------------------------------------------------------ *
  * Rules, bluetooth devices, linksets
  * ------------------------------------------------------------------------ */
@@ -3485,7 +3539,11 @@ static const ncfg_field_t document_fields[] = {
 	{ .name = "managed_switches", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .type = &managed_switch_type, .element_size = sizeof(ncfg_managed_switch_t),
 	    .offset = offsetof(ncfg_document_t, managed_switches),
-	    .count_offset = offsetof(ncfg_document_t, managed_switch_count) }
+	    .count_offset = offsetof(ncfg_document_t, managed_switch_count) },
+	/* Left out when empty (10.1114). */
+	{ .name = "unifi", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY, .type = &unifi_type,
+	    .element_size = sizeof(ncfg_unifi_t), .offset = offsetof(ncfg_document_t, unifis),
+	    .count_offset = offsetof(ncfg_document_t, unifi_count) }
 };
 static const ncfg_type_t document_type = TYPE("document", document_fields);
 
@@ -3594,6 +3652,13 @@ void ncfg_dns_record_free(ncfg_dns_record_t *record)
 {
 	if (record) {
 		ncfg_type_free(&dns_record_type, record);
+	}
+}
+
+void ncfg_unifi_free(ncfg_unifi_t *unifi)
+{
+	if (unifi) {
+		ncfg_type_free(&unifi_type, unifi);
 	}
 }
 

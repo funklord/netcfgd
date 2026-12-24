@@ -1035,6 +1035,18 @@ int ncfg_observe_swconfig_from(const ncfg_observe_kernel_t *genl, ncfg_observed_
 int  ncfg_observe_managed_switches(ncfg_observed_t *observed, const ncfg_document_t *desired,
     const ncfg_secret_resolver_t *secrets, char *err, size_t err_size);
 void ncfg_observe_managed_switch_background(int on);
+/*
+ * The UniFi controllers DESIRED's `unifi` blocks name (10.1114), each over
+ * the Integration API with the key from SECRETS: the site's networks, the
+ * WiFi networks the block names or netcfgd made, and what netcfgd made
+ * there, from its record. A controller not reached is a sentence in its
+ * entry; 0 only where memory ran out. What a controller answered is kept a
+ * minute; `ncfg_observe_unifi_forget` drops it for one block, or every block
+ * where NAME is NULL, which an apply that changed a controller does.
+ */
+int ncfg_observe_unifi(ncfg_observed_t *observed, const ncfg_document_t *desired,
+    const ncfg_secret_resolver_t *secrets, const char *run_dir, char *err, size_t err_size);
+void ncfg_observe_unifi_forget(const char *name);
 int ncfg_observe_ports_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *observed,
     char *err, size_t err_size);
 

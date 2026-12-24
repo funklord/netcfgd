@@ -208,6 +208,8 @@ int ncfg_service_execute(const ncfg_service_t *service, const ncfg_op_t *op, cha
 	case NCFG_OP_COMMIT_REVERT:
 	case NCFG_OP_SWCONFIG_SET:
 	case NCFG_OP_MANAGED_SWITCH_SET:
+	case NCFG_OP_UNIFI_SET:
+	case NCFG_OP_UNIFI_DELETE:
 		break;
 	}
 	ncfg_error_set(err, err_size,

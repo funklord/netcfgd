@@ -4236,6 +4236,15 @@ static void numeric_extremes(const ncfg_document_t *document, size_t line, size_
 			other = ncfg_document_read(ncfg_buf_text(&variant), variant.length, message,
 			    sizeof(message));
 			ncfg_buf_free(&variant);
+			/* **Sorted again, as document_compare.c says a document from
+			 * anywhere but the compiler is owed.** A name taken to an extreme
+			 * moves its element in a list sorted by name -- the first block
+			 * with two of them, a `unifi` block's access points (10.1114), met
+			 * it -- and the recompile is sorted, so an unsorted original would
+			 * read as a renderer fault that is only an order. */
+			if (other) {
+				ncfg_document_canonicalize(other);
+			}
 			if (!other) {
 				/* Outside the field's own range, so not a document at all. */
 				continue;

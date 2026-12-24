@@ -592,6 +592,8 @@ are using and one that will cut them off.
 | `sysctl.set_accept_ra` |  |  |
 | `sysctl.set_forwarding` | yes |  |
 | `sysctl.set_privacy` |  |  |
+| `unifi.delete` | yes | yes |
+| `unifi.set` | yes | yes |
 | `wg.set_device` | yes |  |
 | `wg.set_peers` | yes |  |
 | `wifi.associate` | yes |  |

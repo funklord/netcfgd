@@ -420,6 +420,11 @@ int ncfg_lower_swconfig(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged
 /* A `managed_switch` block: a switch this host sets over SNMP (10.1117). */
 int ncfg_lower_managed_switch(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged,
     ncfg_managed_switch_t *out);
+/* A `unifi` block: a UniFi controller, its VLANs and WiFi networks (10.1114). */
+int ncfg_lower_unifi(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged, ncfg_unifi_t *out);
+/* Whether a controller's `url` is one the block takes, and why not where it is
+ * not -- the compiler's rule, which the renderer asks too. */
+int ncfg_unifi_url_valid(const char *url, const char **why);
 void ncfg_lower_zones(ncfg_lower_ctx_t *ctx);
 /* A `dns` scope, wherever one is written: in `global`, on an interface, or on
  * a network. One reader, because three spellings of one scope is how they come

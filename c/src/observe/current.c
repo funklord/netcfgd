@@ -342,6 +342,7 @@ int ncfg_observe_current_from(const ncfg_observe_kernel_t *kernel,
 	    !ncfg_observe_ports_from(genl, observed, err, err_size) ||
 	    !ncfg_observe_swconfig_from(genl, observed, desired, run_dir, err, err_size) ||
 	    !ncfg_observe_managed_switches(observed, desired, secrets, err, err_size) ||
+	    !ncfg_observe_unifi(observed, desired, secrets, run_dir, err, err_size) ||
 	    !ncfg_observe_wds_from(genl, observed, err, err_size) ||
 	    !ncfg_observe_mesh_from(genl, observed, err, err_size) ||
 	    !ncfg_observe_high_throughput_from(genl, observed, err, err_size) ||

@@ -568,6 +568,14 @@ int ncfg_kernel_managed_switch_op(const ncfg_kernel_world_t *world, const ncfg_o
     size_t err_size);
 
 /*
+ * `unifi.set` and `unifi.delete` (10.1114): one object on a UniFi controller,
+ * over the Integration API, with the key from `world->secrets`; and the
+ * record of what netcfgd made there kept up to date.
+ */
+int ncfg_kernel_unifi_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, char *err,
+    size_t err_size);
+
+/*
  * Configure a WireGuard device that has just been created, or do nothing.
  *
  * **Everything that makes a WireGuard device a tunnel goes over generic

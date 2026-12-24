@@ -506,6 +506,10 @@ int ncfg_owned_absorb(ncfg_owned_state_t *owned, const ncfg_op_t *op)
 	case NCFG_OP_SWCONFIG_SET:
 	/* Nor is a managed switch's, whose VLANs left unnamed stay (10.1117). */
 	case NCFG_OP_MANAGED_SWITCH_SET:
+	/* And a controller's objects: their own record says what is netcfgd's
+	 * there, kept where a reboot leaves it (10.1114). */
+	case NCFG_OP_UNIFI_SET:
+	case NCFG_OP_UNIFI_DELETE:
 	case NCFG_OP_NFTABLES_REPLACE:
 	case NCFG_OP_FIREWALL_REPLACES:
 	case NCFG_OP_COMMIT_ARM:

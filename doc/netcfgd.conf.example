@@ -2295,6 +2295,49 @@
 #	save = true
 #}
 
+# A UNIFI CONTROLLER this machine configures (10.1114): a UniFi OS console or
+# UniFi OS Server, Network 10.1 or later, over the Integration API Ubiquiti
+# documents. It makes the VLANs and WiFi networks the block names -- `vlan` is
+# what the controller calls a network, `access_point` what it calls a WiFi
+# broadcast, the label being the SSID -- and changes them where they differ.
+# Only what the block names is netcfgd's: anything else on the controller is
+# left alone, and a network the block names that netcfgd did not make is
+# changed but never taken away. What netcfgd made it keeps a note of, and takes
+# away when the block stops naming it.
+#
+# `api_key` is a key the console makes under Integrations, in the secret
+# store. `certificate` is the SHA-256 of the certificate the controller signed
+# for itself: `ncfg unifi fingerprint https://...` prints it, to be compared
+# with the one the console's own pages show. Nothing is sent to a controller
+# that presents another. A key or a switch the block leaves out is the
+# controller's: `hidden`, `fast_roaming`, `steering` (802.11v BSS transition)
+# and `isolate_stations` are set only where they are written, and `bands`
+# only where it is. `ncfg unifi devices NAME` lists the site's access points
+# and switches, with their firmware and radios.
+#
+# What a switch port carries, and a radio's BSSIDs and load, are not in the
+# documented API; whether to read them from the controller's own pages is
+# open (10.1115).
+
+#unifi "office" {
+#	url         = "https://192.168.1.1"
+#	api_key     = "@secret:unifi-office"
+#	certificate = "sha256:3b1f00112233445566778899aabbccddeeff00112233445566778899aabbccdd"
+#	vlan "staff" { id = 10 }
+#	vlan "guest" { id = 20 }
+#	access_point "Office" {
+#		vlan         = "staff"
+#		bands        = ["2.4", "5"]
+#		fast_roaming = true
+#		wifi { psk = "@secret:office" }
+#	}
+#	access_point "Guest" {
+#		vlan             = "guest"
+#		isolate_stations = true
+#		wifi { owe = true }
+#	}
+#}
+
 # A PERSISTENT TUN OR TAP DEVICE, for something else to attach to: a VPN
 # daemon, a hypervisor, a test rig. `tun` carries IP packets and `tap` carries
 # ethernet frames, and the block's name is which one you get.

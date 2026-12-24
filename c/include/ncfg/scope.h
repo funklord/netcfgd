@@ -115,6 +115,9 @@ typedef enum {
 	NCFG_BLOCK_SWCONFIG,
 	/* A switch this host sets over SNMP (10.1117). Last, for the reason above. */
 	NCFG_BLOCK_MANAGED_SWITCH,
+	/* A UniFi controller this host configures (10.1114). Last, for the
+	 * reason above. */
+	NCFG_BLOCK_UNIFI,
 	NCFG_BLOCK_COUNT
 } ncfg_block_t;
 

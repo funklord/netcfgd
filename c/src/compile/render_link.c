@@ -1525,6 +1525,163 @@ void ncfg_render_swconfig(const ncfg_swconfig_t *sw, const ncfg_overrides_t *ove
 	ncfg_buf_add_text(text, "]\n}\n");
 }
 
+/* One of a unifi block's optional switches: written only where it is a
+ * choice, since absent is "leave the controller's" (10.1114). */
+static void render_optbool(ncfg_buf_t *text, const char *indent, const char *key,
+    ncfg_optbool_t value)
+{
+	if (value.has) {
+		ncfg_buf_addf(text, "%s%s = %s\n", indent, key, value.value ? "true" : "false");
+	}
+}
+
+/*
+ * A `unifi` block (10.1114): the controller, then its VLANs and WiFi
+ * networks, each a block of its own as written. The key is a reference and
+ * never a value; an access point's security is one of the three the
+ * compiler takes there, and anything else is refused rather than written
+ * as something that would not compile again.
+ */
+void ncfg_render_unifi(const ncfg_unifi_t *unifi, const ncfg_overrides_t *overrides,
+    ncfg_buf_t *text, ncfg_unrenderable_t *missing)
+{
+	size_t at;
+
+	const char *why = NULL;
+
+	if (!unifi->name || !unifi->url || !unifi->certificate || !unifi->api_key.name) {
+		ncfg_render_refuse(missing, "unifi", unifi->name,
+		    "a controller with no url, key or certificate, which would not compile again");
+		return;
+	}
+	if (!ncfg_unifi_url_valid(unifi->url, &why)) {
+		ncfg_render_refuse(missing, "unifi", unifi->name, "a `url` the compiler refuses: %s", why);
+		return;
+	}
+	/* The compiler's canonical pin, and nothing else, compiles back to it. */
+	if (strncmp(unifi->certificate, "sha256:", 7) != 0 || strlen(unifi->certificate) != 71u ||
+	    strspn(unifi->certificate + 7, "0123456789abcdef") != 64u) {
+		ncfg_render_refuse(missing, "unifi", unifi->name,
+		    "a `certificate` that is not \"sha256:\" and 64 lowercase hex digits");
+		return;
+	}
+	if (!unifi->site || unifi->site[0] == '\0') {
+		ncfg_render_refuse(missing, "unifi", unifi->name, "an empty `site`");
+		return;
+	}
+	for (at = 0; at < unifi->vlan_count; at++) {
+		const char *name = unifi->vlans[at].name;
+
+		if (!name || name[0] == '\0' || strpbrk(name, "\t\n\r")) {
+			ncfg_render_refuse(missing, "unifi", unifi->name, "a vlan with no name, or a "
+			    "control character in it");
+			return;
+		}
+	}
+	for (at = 0; at < unifi->access_point_count; at++) {
+		const ncfg_unifi_access_point_t *point = &unifi->access_points[at];
+		size_t                           other;
+		int                              found = point->vlan == NULL;
+
+		if (!point->name || point->name[0] == '\0' || strlen(point->name) > 32u ||
+		    strpbrk(point->name, "\t\n\r")) {
+			ncfg_render_refuse(missing, "unifi", unifi->name, "an access_point whose name "
+			    "cannot be an SSID");
+			return;
+		}
+		for (other = 0; !found && other < unifi->vlan_count; other++) {
+			found = strcmp(point->vlan, unifi->vlans[other].name) == 0;
+		}
+		if (!found) {
+			ncfg_render_refuse(missing, "unifi", unifi->name, "access_point `%s` on vlan `%s`, "
+			    "which the block has no `vlan` for", point->name, point->vlan);
+			return;
+		}
+		for (other = 0; other < point->band_count; other++) {
+			if (!ncfg_is_band(point->bands[other])) {
+				ncfg_render_refuse(missing, "unifi", unifi->name, "access_point `%s` on a band "
+				    "that is not 2.4, 5 or 6", point->name);
+				return;
+			}
+		}
+	}
+	ncfg_render_opening(text, "unifi", unifi->name, overrides);
+	ncfg_render_quote(text, unifi->name);
+	ncfg_buf_add_text(text, " {\n\turl = ");
+	ncfg_render_quote(text, unifi->url);
+	ncfg_buf_add_text(text, "\n\tapi_key = ");
+	ncfg_render_quote_secret(text, &unifi->api_key);
+	ncfg_buf_add_text(text, "\n\tcertificate = ");
+	ncfg_render_quote(text, unifi->certificate);
+	ncfg_buf_add_char(text, '\n');
+	if (unifi->site && strcmp(unifi->site, NCFG_UNIFI_SITE_DEFAULT) != 0) {
+		ncfg_buf_add_text(text, "\tsite = ");
+		ncfg_render_quote(text, unifi->site);
+		ncfg_buf_add_char(text, '\n');
+	}
+	for (at = 0; at < unifi->vlan_count; at++) {
+		const ncfg_unifi_vlan_t *vlan = &unifi->vlans[at];
+
+		ncfg_buf_add_text(text, "\tvlan ");
+		ncfg_render_quote(text, vlan->name);
+		ncfg_buf_addf(text, " {\n\t\tid = %lld\n", (long long)vlan->id);
+		render_optbool(text, "\t\t", "enabled", vlan->enabled);
+		ncfg_buf_add_text(text, "\t}\n");
+	}
+	for (at = 0; at < unifi->access_point_count; at++) {
+		const ncfg_unifi_access_point_t *point = &unifi->access_points[at];
+		const ncfg_security_t           *security = &point->security;
+		size_t                           band;
+
+		if (security->kind != NCFG_SECURITY_OPEN && security->kind != NCFG_SECURITY_OWE &&
+		    security->kind != NCFG_SECURITY_PSK) {
+			ncfg_render_refuse(missing, "unifi", unifi->name,
+			    "access_point `%s` has a security a unifi access point cannot", point->name);
+			continue;
+		}
+		ncfg_buf_add_text(text, "\taccess_point ");
+		ncfg_render_quote(text, point->name);
+		ncfg_buf_add_text(text, " {\n");
+		if (point->vlan) {
+			ncfg_buf_add_text(text, "\t\tvlan = ");
+			ncfg_render_quote(text, point->vlan);
+			ncfg_buf_add_char(text, '\n');
+		}
+		if (point->band_count) {
+			ncfg_buf_add_text(text, "\t\tbands = [");
+			for (band = 0; band < point->band_count; band++) {
+				if (band) {
+					ncfg_buf_add_text(text, ", ");
+				}
+				ncfg_render_quote(text, point->bands[band]);
+			}
+			ncfg_buf_add_text(text, "]\n");
+		}
+		render_optbool(text, "\t\t", "enabled", point->enabled);
+		render_optbool(text, "\t\t", "hidden", point->hidden);
+		render_optbool(text, "\t\t", "fast_roaming", point->fast_roaming);
+		render_optbool(text, "\t\t", "steering", point->steering);
+		render_optbool(text, "\t\t", "isolate_stations", point->isolate_stations);
+		ncfg_buf_add_text(text, "\t\twifi {\n");
+		if (security->kind == NCFG_SECURITY_PSK) {
+			ncfg_buf_add_text(text, "\t\t\tpsk = ");
+			ncfg_render_quote_secret(text, &security->psk.passphrase);
+			ncfg_buf_add_char(text, '\n');
+			if (security->psk.proto != NCFG_PSK_PROTO_WPA2_WPA3) {
+				ncfg_buf_addf(text, "\t\t\tproto = \"%s\"\n",
+				    ncfg_render_word_or_gap(ncfg_render_word(psk_proto_words,
+				        NCFG_COUNT_OF(psk_proto_words), security->psk.proto)));
+			}
+		} else if (security->kind == NCFG_SECURITY_OWE) {
+			ncfg_buf_add_text(text, "\t\t\towe = true\n");
+		} else {
+			ncfg_buf_add_text(text, "\t\t\topen = true\n");
+		}
+		ncfg_buf_add_text(text, "\t\t}\n\t}\n");
+	}
+	ncfg_buf_add_text(text, "}\n");
+}
+
 /* A list of strings as `key = ["a", "b"]`, for a record's addresses. */
 static void render_word_list(ncfg_buf_t *text, const char *key, char *const *words,
     size_t count)

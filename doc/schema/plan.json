@@ -1552,6 +1552,115 @@
           "2: 1 6t"
         ]
       }
+    },
+    {
+      "id": 60,
+      "subject": "managed_switch:host/core",
+      "op": {
+        "op": "managed_switch.set",
+        "name": "core",
+        "address": "10.0.0.2",
+        "port": 161,
+        "version": "3",
+        "user": "netcfgd",
+        "auth": "sha256",
+        "privacy": "aes128",
+        "auth_secret": "file:core-auth",
+        "privacy_secret": "file:core-privacy",
+        "community_secret": null,
+        "vlans": [
+          "1: 0 2 3 4 6t",
+          "2: 1 6t"
+        ],
+        "vlan_names": [],
+        "ports": [],
+        "system_name": null,
+        "location": null,
+        "contact": null,
+        "save": true
+      },
+      "reason": {
+        "interface": "eth0",
+        "field": "addressing[0]",
+        "desired": "192.168.1.10/24",
+        "observed": "<absent>"
+      },
+      "depends_on": [
+        0
+      ],
+      "inverse": {
+        "op": "managed_switch.set",
+        "name": "core",
+        "address": "10.0.0.2",
+        "port": 161,
+        "version": "3",
+        "user": "netcfgd",
+        "auth": "sha256",
+        "privacy": "aes128",
+        "auth_secret": "file:core-auth",
+        "privacy_secret": "file:core-privacy",
+        "community_secret": null,
+        "vlans": [
+          "1: 0 2 3 4 6t",
+          "2: 1 6t"
+        ],
+        "vlan_names": [],
+        "ports": [],
+        "system_name": null,
+        "location": null,
+        "contact": null,
+        "save": true
+      }
+    },
+    {
+      "id": 61,
+      "subject": "unifi:host",
+      "op": {
+        "op": "unifi.set",
+        "controller": "office",
+        "object": "vlan",
+        "name": "staff"
+      },
+      "reason": {
+        "interface": "eth0",
+        "field": "addressing[0]",
+        "desired": "192.168.1.10/24",
+        "observed": "<absent>"
+      },
+      "depends_on": [
+        0
+      ],
+      "inverse": {
+        "op": "unifi.set",
+        "controller": "office",
+        "object": "vlan",
+        "name": "staff"
+      }
+    },
+    {
+      "id": 62,
+      "subject": "unifi:host",
+      "op": {
+        "op": "unifi.delete",
+        "controller": "office",
+        "object": "access_point",
+        "name": "Lab"
+      },
+      "reason": {
+        "interface": "eth0",
+        "field": "addressing[0]",
+        "desired": "192.168.1.10/24",
+        "observed": "<absent>"
+      },
+      "depends_on": [
+        0
+      ],
+      "inverse": {
+        "op": "unifi.delete",
+        "controller": "office",
+        "object": "access_point",
+        "name": "Lab"
+      }
     }
   ],
   "warnings": [

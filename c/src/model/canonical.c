@@ -248,6 +248,23 @@ static int compare_managed_switch_port(const void *left, const void *right)
 	    ((const ncfg_managed_switch_port_t *)right)->name);
 }
 
+static int compare_unifi(const void *left, const void *right)
+{
+	return compare_text(((const ncfg_unifi_t *)left)->name, ((const ncfg_unifi_t *)right)->name);
+}
+
+static int compare_unifi_vlan(const void *left, const void *right)
+{
+	return compare_text(((const ncfg_unifi_vlan_t *)left)->name,
+	    ((const ncfg_unifi_vlan_t *)right)->name);
+}
+
+static int compare_unifi_access_point(const void *left, const void *right)
+{
+	return compare_text(((const ncfg_unifi_access_point_t *)left)->name,
+	    ((const ncfg_unifi_access_point_t *)right)->name);
+}
+
 /* A switch's VLANs by their VID, as a number: "2: ..." before "10: ...". */
 static int compare_switch_vlan(const void *left, const void *right)
 {
@@ -582,6 +599,21 @@ void ncfg_document_canonicalize(ncfg_document_t *document)
 		stable_sort(sw->vlan_names, sw->vlan_name_count, sizeof(*sw->vlan_names), compare_switch_vlan);
 		stable_sort(sw->ports, sw->port_count, sizeof(*sw->ports), compare_managed_switch_port);
 		sort_set(sw->uplinks, &sw->uplink_count);
+	}
+	/* UniFi controllers are a set by name, and so are each one's VLANs and
+	 * WiFi networks; an access point's bands are a set (10.1114). */
+	stable_sort(document->unifis, document->unifi_count, sizeof(*document->unifis),
+	    compare_unifi);
+	for (i = 0; i < document->unifi_count; i++) {
+		ncfg_unifi_t *unifi = &document->unifis[i];
+		size_t        at;
+
+		stable_sort(unifi->vlans, unifi->vlan_count, sizeof(*unifi->vlans), compare_unifi_vlan);
+		stable_sort(unifi->access_points, unifi->access_point_count,
+		    sizeof(*unifi->access_points), compare_unifi_access_point);
+		for (at = 0; at < unifi->access_point_count; at++) {
+			sort_set(unifi->access_points[at].bands, &unifi->access_points[at].band_count);
+		}
 	}
 	/* DNS records are a set by name (0303); a record's addresses keep the
 	 * order written, which is the order they are answered in. */

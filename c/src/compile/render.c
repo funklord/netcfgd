@@ -1250,6 +1250,16 @@ static void refuse_nameless_secrets(const ncfg_document_t *document,
 	size_t i;
 	size_t j;
 
+	/* A UniFi controller's key, and each WiFi network's passphrase (10.1114). */
+	for (i = 0; i < document->unifi_count; i++) {
+		const ncfg_unifi_t *unifi = &document->unifis[i];
+
+		refuse_nameless_secret(missing, "unifi", unifi->name, "an `api_key`", &unifi->api_key);
+		for (j = 0; j < unifi->access_point_count; j++) {
+			refuse_nameless_security(missing, "unifi", unifi->name,
+			    &unifi->access_points[j].security);
+		}
+	}
 	for (i = 0; i < document->device_count; i++) {
 		const ncfg_device_t         *device = &document->devices[i];
 		const ncfg_interface_kind_t *kind = &device->kind;
@@ -2329,6 +2339,9 @@ int ncfg_render(const ncfg_document_t *document, const ncfg_overrides_t *overrid
 	}
 	for (i = 0; i < document->managed_switch_count; i++) {
 		ncfg_render_managed_switch(&document->managed_switches[i], overrides, text, missing);
+	}
+	for (i = 0; i < document->unifi_count; i++) {
+		ncfg_render_unifi(&document->unifis[i], overrides, text, missing);
 	}
 	for (i = 0; i < document->dns_record_count; i++) {
 		ncfg_render_dns_record(&document->dns_records[i], overrides, text, missing);

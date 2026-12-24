@@ -9,6 +9,7 @@
 #ifndef NCFG_CLI_INTERNAL_H
 #define NCFG_CLI_INTERNAL_H
 
+#include "ncfg/secrets.h"
 #include "ncfg/cli.h"
 
 #include <stddef.h>
@@ -63,5 +64,11 @@ const char *ncfg_cli_text(ncfg_proto_str_t text, char *out, size_t out_size);
  * printed rather than swallowed.
  */
 int ncfg_cli_stream(const char *socket_path, int json, char *err, size_t err_size);
+
+/* `ncfg unifi` (10.1114, `unifi.c`): a controller's certificate, and the
+ * devices of the site a block names. */
+int ncfg_cli_unifi_fingerprint(const char *url);
+int ncfg_cli_unifi_devices(const ncfg_document_t *document, const ncfg_secret_resolver_t *secrets,
+    const char *name, int json);
 
 #endif /* NCFG_CLI_INTERNAL_H */

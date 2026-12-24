@@ -133,6 +133,9 @@ void ncfg_render_managed_switch(const ncfg_managed_switch_t *sw, const ncfg_over
 /* One `swconfig` block, a router's switch (10.1094). */
 void ncfg_render_swconfig(const ncfg_swconfig_t *sw, const ncfg_overrides_t *overrides,
     ncfg_buf_t *text, ncfg_unrenderable_t *missing);
+/* One `unifi` block, a UniFi controller (10.1114). */
+void ncfg_render_unifi(const ncfg_unifi_t *unifi, const ncfg_overrides_t *overrides,
+    ncfg_buf_t *text, ncfg_unrenderable_t *missing);
 /* One `host_list` block (10.591). */
 void ncfg_render_zone(const ncfg_zone_t *zone, const ncfg_overrides_t *overrides,
     ncfg_buf_t *text, ncfg_unrenderable_t *missing);

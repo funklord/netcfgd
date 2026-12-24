@@ -1091,6 +1091,7 @@ ncfg_plan_t *ncfg_plan_build(const ncfg_document_t *desired, const ncfg_observed
 	ncfg_plan_hostname(&builder);
 	ncfg_plan_swconfig(&builder);
 	ncfg_plan_managed_switch(&builder);
+	ncfg_plan_unifi(&builder);
 	ncfg_plan_regdom(&builder);
 	/* After every interface, and the table long before: miniupnpd listens on addresses
 	 * the interfaces' actions put there and maps into NAT that table does. */

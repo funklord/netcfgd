@@ -659,6 +659,22 @@ const char *ncfg_json_string(const ncfg_json_doc_t *doc, uint32_t index, size_t 
 	return doc->text + node->value_offset;
 }
 
+const char *ncfg_json_number_text(const ncfg_json_doc_t *doc, uint32_t index, size_t *length_out)
+{
+	const ncfg_json_node_t *node = ncfg_json_node(doc, index);
+
+	if (!node || node->type != NCFG_JSON_NUMBER) {
+		if (length_out) {
+			*length_out = 0;
+		}
+		return NULL;
+	}
+	if (length_out) {
+		*length_out = node->value_length;
+	}
+	return doc->text + node->value_offset;
+}
+
 const char *ncfg_json_key(const ncfg_json_doc_t *doc, uint32_t index, size_t *length_out)
 {
 	const ncfg_json_node_t *node = ncfg_json_node(doc, index);

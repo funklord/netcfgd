@@ -4,7 +4,7 @@
  *
  * WHAT THE WITNESS COMPARISON PROVES, AND HOW
  *   `doc/schema/plan.json` is one plan carrying **every op there is** -- one
- *   sample each, sixty of them -- with an inverse on every action, one
+ *   sample each, sixty-three of them -- with an inverse on every action, one
  *   warning, one refusal and one stranded credential. It is built here by hand
  *   exactly as `crates/netcfgd-plan/tests/frozen.rs` builds it, written, and
  *   compared **byte for byte against the witness with its whitespace
@@ -440,6 +440,26 @@ static size_t witness_ops(ncfg_op_t *ops, size_t max, const ncfg_route_t *route,
 	ops[at - 1u].u.swconfig.vlans_on = 1;
 	ops[at - 1u].u.swconfig.vlans = switch_vlans;
 	ops[at - 1u].u.swconfig.count = 2u;
+	/* A managed switch over SNMP v3, its secrets by reference (10.1117). */
+	OP(NCFG_OP_MANAGED_SWITCH_SET)->u.managed_switch.name = "core";
+	ops[at - 1u].u.managed_switch.address = "10.0.0.2";
+	ops[at - 1u].u.managed_switch.port = 161;
+	ops[at - 1u].u.managed_switch.version = "3";
+	ops[at - 1u].u.managed_switch.user = "netcfgd";
+	ops[at - 1u].u.managed_switch.auth = "sha256";
+	ops[at - 1u].u.managed_switch.privacy = "aes128";
+	ops[at - 1u].u.managed_switch.auth_secret = "file:core-auth";
+	ops[at - 1u].u.managed_switch.privacy_secret = "file:core-privacy";
+	ops[at - 1u].u.managed_switch.vlans = switch_vlans;
+	ops[at - 1u].u.managed_switch.vlan_count = 2u;
+	ops[at - 1u].u.managed_switch.save = 1;
+	/* A UniFi controller's VLAN made, and a WiFi network taken away (10.1114). */
+	OP(NCFG_OP_UNIFI_SET)->u.unifi.controller = "office";
+	ops[at - 1u].u.unifi.object = "vlan";
+	ops[at - 1u].u.unifi.name = "staff";
+	OP(NCFG_OP_UNIFI_DELETE)->u.unifi.controller = "office";
+	ops[at - 1u].u.unifi.object = "access_point";
+	ops[at - 1u].u.unifi.name = "Lab";
 #undef OP
 	return at;
 }
@@ -746,7 +766,7 @@ static void the_frozen_witness(void)
 
 	plan = build_witness(ops, &count);
 	check(plan != NULL && !ncfg_plan_failed(plan), "the witness plan is built");
-	check(count == 60u, "and carries every op there is: sixty");
+	check(count == 63u, "and carries every op there is: sixty-three");
 	if (!plan) {
 		free(raw);
 		return;
@@ -831,7 +851,7 @@ static void the_frozen_witness(void)
  * The tag used to be serde's `snake_case` of the variant while the name was a
  * function, so one operation had two spellings and only a client outside the
  * workspace could see both at once (0082). Here they are one function, so what
- * this checks instead is the list: a sorted roll-call of sixty names,
+ * this checks instead is the list: a sorted roll-call of sixty-three names,
  * which fails when one is renamed, added or lost. `link.set_wds` was the
  * forty-ninth (10.587 item 4); `neighbour.add` and `neighbour.del` are the
  * fiftieth and fifty-first (10.595), and `station.steer` the fifty-second
@@ -839,7 +859,9 @@ static void the_frozen_witness(void)
  * `link.set_rings` the fifty-fourth (10.881), `link.set_isolated` the
  * fifty-fifth (10.912), `link.set_wol` the fifty-sixth (10.917), and
  * `firewall.replaces` the fifty-seventh (10.1057), and `wifi.join` the fifty-eighth
- * and `wifi.scan` the fifty-ninth (0348), and `swconfig.set` the sixtieth (10.1094).
+ * and `wifi.scan` the fifty-ninth (0348), and `swconfig.set` the sixtieth (10.1094), and
+ * `managed_switch.set` the sixty-first (10.1117), and `unifi.set` and `unifi.delete`
+ * the sixty-second and sixty-third (10.1114).
  */
 static void the_op_vocabulary(void)
 {
@@ -853,22 +875,23 @@ static void the_op_vocabulary(void)
 		"link.set_link_modes", "link.set_macvlan", "link.set_master", "link.set_mtu",
 		"link.set_offloads", "link.set_rings",
 		"link.set_tunnel", "link.set_vxlan", "link.set_wds", "link.set_wol",
-		"link.unset_master", "link.up",
+		"link.unset_master", "link.up", "managed_switch.set",
 		"neighbour.add", "neighbour.del", "nftables.replace", "qdisc.reset", "qdisc.set",
 		"route.add", "route.del", "rule.add",
 		"rule.del", "station.steer", "swconfig.set", "sysctl.set_accept_ra", "sysctl.set_forwarding",
-		"sysctl.set_privacy", "wg.set_device", "wg.set_peers", "wifi.associate",
+		"sysctl.set_privacy", "unifi.delete", "unifi.set", "wg.set_device", "wg.set_peers",
+		"wifi.associate",
 		"wifi.disassociate", "wifi.join", "wifi.scan", "wifi.set_profiles", "wifi.set_regdom" };
 	const size_t count = sizeof(expected) / sizeof(expected[0]);
 	int          complete = 1;
 	size_t       i;
 	size_t       j;
 
-	check(count == 60u, "the vocabulary is sixty ops");
+	check(count == 63u, "the vocabulary is sixty-three ops");
 	for (i = 0; i < count; i++) {
 		int found = 0;
 
-		for (j = 0; j < 60u; j++) {
+		for (j = 0; j < 63u; j++) {
 			ncfg_op_t op;
 
 			memset(&op, 0, sizeof(op));
@@ -883,7 +906,7 @@ static void the_op_vocabulary(void)
 			complete = 0;
 		}
 	}
-	for (j = 0; j < 60u; j++) {
+	for (j = 0; j < 63u; j++) {
 		ncfg_op_t op;
 		int       found = 0;
 

@@ -498,6 +498,15 @@ static void write_op(ncfg_json_writer_t *writer, const ncfg_op_t *op)
 		member_text(writer, "contact", op->u.managed_switch.contact);
 		ncfg_json_write_member_bool(writer, "save", op->u.managed_switch.save);
 		break;
+	case NCFG_OP_UNIFI_SET:
+	case NCFG_OP_UNIFI_DELETE:
+		member_text(writer, "controller", op->u.unifi.controller);
+		member_text(writer, "object", op->u.unifi.object);
+		member_text(writer, "name", op->u.unifi.name);
+		if (op->u.unifi.fields) {
+			member_text(writer, "fields", op->u.unifi.fields);
+		}
+		break;
 	}
 	ncfg_json_write_object_end(writer);
 }

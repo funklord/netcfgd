@@ -331,6 +331,32 @@ void ncfg_json_write_int(ncfg_json_writer_t *writer, int64_t value)
 	ncfg_buf_addf(writer->buf, "%lld", (long long)value);
 }
 
+void ncfg_json_write_number_text(ncfg_json_writer_t *writer, const char *text, size_t length)
+{
+	size_t at;
+
+	/* Only the characters a JSON number is made of: the reader already
+	 * refused anything else, so this is a misuse rather than a hostile
+	 * input, and it is caught rather than written as text that would turn
+	 * the document into something else. */
+	for (at = 0; text && at < length; at++) {
+		const char one = text[at];
+
+		if (!((one >= '0' && one <= '9') || one == '-' || one == '+' || one == '.' ||
+		        one == 'e' || one == 'E')) {
+			break;
+		}
+	}
+	if (!text || length == 0u || at != length) {
+		writer_fail(writer, "a number's text was not a number");
+		return;
+	}
+	if (!begin_value(writer)) {
+		return;
+	}
+	ncfg_buf_add(writer->buf, text, length);
+}
+
 void ncfg_json_write_uint(ncfg_json_writer_t *writer, uint64_t value)
 {
 	if (!begin_value(writer)) {

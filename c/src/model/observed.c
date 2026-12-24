@@ -957,6 +957,69 @@ static const ncfg_field_t observed_managed_switch_fields[] = {
 static const ncfg_type_t observed_managed_switch_type = TYPE("managed switch",
     observed_managed_switch_fields);
 
+static const ncfg_field_t observed_unifi_vlan_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_observed_unifi_vlan_t, name) },
+	{ .name = "id", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_unifi_vlan_t, id) },
+	{ .name = "vlan_id", .kind = NCFG_F_INT, .low = 0, .high = 4095,
+	    .offset = offsetof(ncfg_observed_unifi_vlan_t, vlan_id) },
+	{ .name = "enabled", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_unifi_vlan_t, enabled) },
+	{ .name = "management", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_unifi_vlan_t, management) }
+};
+static const ncfg_type_t observed_unifi_vlan_type = TYPE("unifi network",
+    observed_unifi_vlan_fields);
+
+static const ncfg_field_t observed_unifi_access_point_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, name) },
+	{ .name = "id", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, id) },
+	{ .name = "enabled", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, enabled) },
+	{ .name = "hidden", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, hidden) },
+	{ .name = "steering", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, steering) },
+	{ .name = "isolate_stations", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, isolate_stations) },
+	{ .name = "fast_roaming", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, fast_roaming) },
+	{ .name = "security", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, security) },
+	{ .name = "passphrase_matches", .kind = NCFG_F_INT, .low = -1, .high = 1, .fallback = -1,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, passphrase_matches) },
+	{ .name = "vlan", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, vlan) },
+	{ .name = "bands", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_unifi_access_point_t, bands),
+	    .count_offset = offsetof(ncfg_observed_unifi_access_point_t, band_count) }
+};
+static const ncfg_type_t observed_unifi_access_point_type = TYPE("unifi wifi network",
+    observed_unifi_access_point_fields);
+
+static const ncfg_field_t observed_unifi_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_observed_unifi_t, name) },
+	{ .name = "reached", .kind = NCFG_F_BOOL, .offset = offsetof(ncfg_observed_unifi_t, reached) },
+	{ .name = "problem", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_unifi_t, problem) },
+	{ .name = "version", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_unifi_t, version) },
+	{ .name = "vlans", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_unifi_vlan_type, .element_size = sizeof(ncfg_observed_unifi_vlan_t),
+	    .offset = offsetof(ncfg_observed_unifi_t, vlans),
+	    .count_offset = offsetof(ncfg_observed_unifi_t, vlan_count) },
+	{ .name = "access_points", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_unifi_access_point_type,
+	    .element_size = sizeof(ncfg_observed_unifi_access_point_t),
+	    .offset = offsetof(ncfg_observed_unifi_t, access_points),
+	    .count_offset = offsetof(ncfg_observed_unifi_t, access_point_count) },
+	{ .name = "owned", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_unifi_t, owned),
+	    .count_offset = offsetof(ncfg_observed_unifi_t, owned_count) }
+};
+static const ncfg_type_t observed_unifi_type = TYPE("unifi controller", observed_unifi_fields);
+
 /* ------------------------------------------------------------------------ *
  * Addresses, routes, rules, bridge VLANs
  * ------------------------------------------------------------------------ */
@@ -1307,6 +1370,46 @@ void ncfg_observed_access_control_free(ncfg_observed_access_control_t *access_co
 	}
 	ncfg_type_free(&access_control_type, access_control);
 	free(access_control);
+}
+
+void ncfg_observed_unifi_release(ncfg_observed_unifi_t *unifi)
+{
+	if (unifi) {
+		ncfg_type_free(&observed_unifi_type, unifi);
+		memset(unifi, 0, sizeof(*unifi));
+	}
+}
+
+/* Through the table, by writing it and reading it back: a copy written by
+ * hand would be a second list of the struct's members to keep in step. */
+int ncfg_observed_unifi_copy(const ncfg_observed_unifi_t *from, ncfg_observed_unifi_t *to)
+{
+	ncfg_buf_t         text;
+	ncfg_json_writer_t writer;
+	ncfg_json_doc_t   *doc;
+	int                ok;
+
+	memset(to, 0, sizeof(*to));
+	ncfg_buf_init(&text, 0);
+	ncfg_json_write_init(&writer, &text);
+	ncfg_type_write(&observed_unifi_type, &writer, from);
+	if (!ncfg_json_write_done(&writer)) {
+		ncfg_buf_free(&text);
+		return 0;
+	}
+	doc = ncfg_json_parse(text.data, text.length, NULL, 0);
+	ncfg_buf_free(&text);
+	if (!doc) {
+		return 0;
+	}
+	ok = ncfg_type_init(&observed_unifi_type, to) &&
+	    ncfg_type_read(&observed_unifi_type, doc, ncfg_json_root(doc), to, NULL, 0);
+	ncfg_json_free(doc);
+	if (!ok) {
+		ncfg_type_free(&observed_unifi_type, to);
+		memset(to, 0, sizeof(*to));
+	}
+	return ok;
 }
 
 void ncfg_observed_access_point_free(ncfg_observed_access_point_t *access_point)
@@ -1899,7 +2002,12 @@ static const ncfg_field_t observed_fields[] = {
 	{ .name = "managed_switches", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .type = &observed_managed_switch_type, .element_size = sizeof(ncfg_observed_managed_switch_t),
 	    .offset = offsetof(ncfg_observed_t, managed_switches),
-	    .count_offset = offsetof(ncfg_observed_t, managed_switch_count) }
+	    .count_offset = offsetof(ncfg_observed_t, managed_switch_count) },
+	/* Left out when empty (10.1114). */
+	{ .name = "unifi", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_unifi_type, .element_size = sizeof(ncfg_observed_unifi_t),
+	    .offset = offsetof(ncfg_observed_t, unifis),
+	    .count_offset = offsetof(ncfg_observed_t, unifi_count) }
 };
 static const ncfg_type_t observed_type = TYPE("observation", observed_fields);
 /* The same members under a status answer's envelope, whose `response` the

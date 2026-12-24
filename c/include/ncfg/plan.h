@@ -145,9 +145,14 @@ typedef enum {
 	/* A router's switch's whole VLAN table (10.1094). Last, so that every
 	 * kind before it keeps its number. */
 	NCFG_OP_SWCONFIG_SET,
-	/* A managed switch moved to what its block says (10.1117). Last, so that
-	 * every kind before it keeps its number. */
-	NCFG_OP_MANAGED_SWITCH_SET
+	/* A managed switch moved to what its block says (10.1117). After it the
+	 * UniFi ops, last. */
+	NCFG_OP_MANAGED_SWITCH_SET,
+	/* One object on a UniFi controller made as the document says, and one
+	 * taken away (10.1114). Last, so that every kind before them keeps its
+	 * number. */
+	NCFG_OP_UNIFI_SET,
+	NCFG_OP_UNIFI_DELETE
 } ncfg_op_kind_t;
 
 /* One driver offload and the state it is being moved to. */
@@ -209,6 +214,17 @@ typedef struct {
 			const char        *contact;
 			int                save;
 		} managed_switch;
+		/* `unifi.set` and `unifi.delete` (10.1114): on the controller of
+		 * the `unifi` block CONTROLLER, the `vlan` or `access_point` NAME.
+		 * A set with `fields` NULL makes it as the document's block says;
+		 * with `fields`, as they say -- netcfgd's own JSON of the members
+		 * it manages, never a secret, which is what an inverse puts back. */
+		struct {
+			const char *controller;
+			const char *object;
+			const char *name;
+			const char *fields;
+		} unifi;
 		struct {
 			const char                  *name;
 			/* Borrowed from the document. */
