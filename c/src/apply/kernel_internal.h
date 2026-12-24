@@ -560,6 +560,14 @@ int ncfg_kernel_swconfig_op(const ncfg_kernel_world_t *world, const ncfg_op_t *o
     size_t err_size);
 
 /*
+ * `managed_switch.set` (10.1117): the switch reached as the op says, its
+ * secrets resolved by their references, and moved in the order switches
+ * accept; what was read at the end kept for the observation after it.
+ */
+int ncfg_kernel_managed_switch_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, char *err,
+    size_t err_size);
+
+/*
  * Configure a WireGuard device that has just been created, or do nothing.
  *
  * **Everything that makes a WireGuard device a tunnel goes over generic

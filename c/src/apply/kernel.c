@@ -985,6 +985,8 @@ static int execute(void *state, const ncfg_op_t *op, char *err, size_t err_size)
 		return ncfg_kernel_link_kind_op(&world, op, err, err_size);
 	case NCFG_OP_SWCONFIG_SET:
 		return ncfg_kernel_swconfig_op(&world, op, err, err_size);
+	case NCFG_OP_MANAGED_SWITCH_SET:
+		return ncfg_kernel_managed_switch_op(&world, op, err, err_size);
 	case NCFG_OP_LINK_SET_IPV6_TOKEN:
 		return ncfg_kernel_token_op(&world, op, err, err_size);
 	case NCFG_OP_BRIDGE_VLAN_ADD:

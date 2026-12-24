@@ -139,6 +139,11 @@ typedef enum {
 	NCFG_SECRET_PROVIDER_ESTATE
 } ncfg_secret_provider_t;
 
+/* A provider's word, "file" or "pass", and back (-1 for none): the one table,
+ * document.c's, for an op that carries a reference as "provider:name". */
+const char *ncfg_secret_provider_word(int provider);
+int         ncfg_secret_provider_from_word(const char *word, size_t length);
+
 /*
  * A reference to secret material, **never the material itself**.
  *

@@ -909,6 +909,54 @@ static const ncfg_field_t observed_swconfig_fields[] = {
 static const ncfg_type_t observed_swconfig_type = TYPE("swconfig switch",
     observed_swconfig_fields);
 
+static const ncfg_field_t observed_switch_port_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_observed_switch_port_t, name) },
+	{ .name = "alias", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_switch_port_t, alias) },
+	{ .name = "enabled", .kind = NCFG_F_INT, .low = -1, .high = 1,
+	    .offset = offsetof(ncfg_observed_switch_port_t, enabled) },
+	{ .name = "poe", .kind = NCFG_F_INT, .low = -1, .high = 1,
+	    .offset = offsetof(ncfg_observed_switch_port_t, poe) },
+	{ .name = "pvid", .kind = NCFG_F_INT, .flags = NCFG_FF_OMIT_ZERO, .low = 0, .high = 4094,
+	    .offset = offsetof(ncfg_observed_switch_port_t, pvid) }
+};
+static const ncfg_type_t observed_switch_port_type = TYPE("managed switch port",
+    observed_switch_port_fields);
+
+static const ncfg_field_t observed_managed_switch_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, name) },
+	{ .name = "reachable", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, reachable) },
+	{ .name = "note", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_managed_switch_t, note) },
+	{ .name = "age", .kind = NCFG_F_INT, .flags = NCFG_FF_OMIT_ZERO, .low = 0,
+	    .high = 4294967295LL, .offset = offsetof(ncfg_observed_managed_switch_t, age) },
+	{ .name = "object_id", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, object_id) },
+	{ .name = "system_name", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, system_name) },
+	{ .name = "location", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, location) },
+	{ .name = "contact", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, contact) },
+	{ .name = "standard_vlans", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, standard_vlans) },
+	{ .name = "save_known", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, save_known) },
+	{ .name = "vlans", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, vlans),
+	    .count_offset = offsetof(ncfg_observed_managed_switch_t, vlan_count) },
+	{ .name = "vlan_names", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, vlan_names),
+	    .count_offset = offsetof(ncfg_observed_managed_switch_t, vlan_name_count) },
+	{ .name = "ports", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_switch_port_type, .element_size = sizeof(ncfg_observed_switch_port_t),
+	    .offset = offsetof(ncfg_observed_managed_switch_t, ports),
+	    .count_offset = offsetof(ncfg_observed_managed_switch_t, port_count) }
+};
+static const ncfg_type_t observed_managed_switch_type = TYPE("managed switch",
+    observed_managed_switch_fields);
+
 /* ------------------------------------------------------------------------ *
  * Addresses, routes, rules, bridge VLANs
  * ------------------------------------------------------------------------ */
@@ -1846,7 +1894,12 @@ static const ncfg_field_t observed_fields[] = {
 	{ .name = "swconfig", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .type = &observed_swconfig_type, .element_size = sizeof(ncfg_observed_swconfig_t),
 	    .offset = offsetof(ncfg_observed_t, swconfigs),
-	    .count_offset = offsetof(ncfg_observed_t, swconfig_count) }
+	    .count_offset = offsetof(ncfg_observed_t, swconfig_count) },
+	/* Left out when empty (10.1117). */
+	{ .name = "managed_switches", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_managed_switch_type, .element_size = sizeof(ncfg_observed_managed_switch_t),
+	    .offset = offsetof(ncfg_observed_t, managed_switches),
+	    .count_offset = offsetof(ncfg_observed_t, managed_switch_count) }
 };
 static const ncfg_type_t observed_type = TYPE("observation", observed_fields);
 /* The same members under a status answer's envelope, whose `response` the

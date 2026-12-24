@@ -144,7 +144,10 @@ typedef enum {
 	NCFG_OP_COMMIT_REVERT,
 	/* A router's switch's whole VLAN table (10.1094). Last, so that every
 	 * kind before it keeps its number. */
-	NCFG_OP_SWCONFIG_SET
+	NCFG_OP_SWCONFIG_SET,
+	/* A managed switch moved to what its block says (10.1117). Last, so that
+	 * every kind before it keeps its number. */
+	NCFG_OP_MANAGED_SWITCH_SET
 } ncfg_op_kind_t;
 
 /* One driver offload and the state it is being moved to. */
@@ -177,6 +180,35 @@ typedef struct {
 			const char *const *vlans;
 			size_t             count;
 		} swconfig;
+		/*
+		 * `managed_switch.set` (10.1117): switch NAME, reached as it says --
+		 * address, port, SNMP version, user and words, and its secrets by
+		 * reference, never by value, so that a revert reaches a switch whose
+		 * block is gone -- moved to its VLANs, names and ports as
+		 * ncfg/managed_switch.h's `ncfg_msw_want_t` spells them.
+		 */
+		struct {
+			const char        *name;
+			const char        *address;
+			int64_t            port;
+			const char        *version;
+			const char        *user;
+			const char        *auth;
+			const char        *privacy;
+			const char        *auth_secret;      /* "provider:name", or NULL */
+			const char        *privacy_secret;
+			const char        *community_secret;
+			const char *const *vlans;
+			size_t             vlan_count;
+			const char *const *vlan_names;
+			size_t             vlan_name_count;
+			const char *const *ports;
+			size_t             port_count;
+			const char        *system_name;
+			const char        *location;
+			const char        *contact;
+			int                save;
+		} managed_switch;
 		struct {
 			const char                  *name;
 			/* Borrowed from the document. */

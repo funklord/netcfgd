@@ -38,6 +38,8 @@
 
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
+#include "ncfg/document.h"
+#include "ncfg/secrets.h"
 #include "ncfg/snmp.h"
 
 /* The most ports and VLANs one switch's state holds: a 48-port switch with
@@ -165,6 +167,22 @@ int ncfg_msw_parse_vlan(const char *line, uint32_t *vid, int *absent, char (*nam
  */
 int ncfg_msw_converge(ncfg_snmp_session_t *session, const char *name, ncfg_msw_state_t *state,
     const ncfg_msw_want_t *want, char *err, size_t err_size);
+
+/*
+ * A `managed_switch` block's switch reached (connect.c): its secret
+ * references resolved through SECRETS, a session opened, the secrets dropped.
+ * NULL with ERR, which names references and never values.
+ */
+ncfg_snmp_session_t *ncfg_msw_connect(const ncfg_managed_switch_t *sw,
+    const ncfg_secret_resolver_t *secrets, char *err, size_t err_size);
+/* What an apply read last of SW's switch, kept for the observation that follows
+ * it (observe/managed_switch.c), so the plan after an apply sees the switch as
+ * the apply left it. */
+void ncfg_observe_managed_switch_remember(const ncfg_managed_switch_t *sw,
+    const ncfg_msw_state_t *state);
+/* What identifies the switch a block reaches -- address, port, version, user
+ * -- so that what was read of one is not taken for another's. */
+int ncfg_msw_key(const ncfg_managed_switch_t *sw, char *out, size_t out_size);
 
 /*
  * The save a switch of this sysObjectID is known to have -- "agentSaveConfig

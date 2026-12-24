@@ -531,7 +531,7 @@ row, and neither file can describe one the build cannot send.
 ### 6.3 The plan's actions
 
 A `plan` response and a `journal` response carry `actions` and `records`, and
-each one names an **op**. Fifty-nine names, in `<subject>.<verb>` form, and
+each one names an **op**. Sixty names, in `<subject>.<verb>` form, and
 an operator reading `ncfg plan` sees them verbatim — so they are listed here.
 
 **The two columns are what a name cannot say.** Most of these spell themselves
@@ -577,6 +577,7 @@ are using and one that will cut them off.
 | `link.set_wol` |  |  |
 | `link.unset_master` | yes |  |
 | `link.up` |  |  |
+| `managed_switch.set` | yes | yes |
 | `neighbour.add` |  |  |
 | `neighbour.del` |  |  |
 | `nftables.replace` |  | yes |

@@ -851,6 +851,41 @@ typedef struct {
 	char   *applied;  /* NULL where netcfgd has set none since the machine started */
 } ncfg_observed_swconfig_t;
 
+/* One port of a managed switch, by its ifName (10.1117). */
+typedef struct {
+	char   *name;
+	char   *alias;
+	int64_t enabled; /* ifAdminStatus up 1, down 0; -1 unread */
+	int64_t poe;     /* PoE admin enable 1 or 0; -1 where the port has none */
+	int64_t pvid;    /* 0 where it has none */
+} ncfg_observed_switch_port_t;
+
+/*
+ * A managed switch the document names (10.1117), as last read over SNMP.
+ * `vlans` is every VLAN the switch holds, "VID: PORTS" with ports by name and
+ * `t` after a tagged one; `ports` its bridge ports and any the block names.
+ * Unreachable, it is a `note` and nothing else. In the daemon it is what was
+ * read up to 30 s ago, as `age` says, since a switch is not read on the loop.
+ */
+typedef struct {
+	char                        *name;
+	int                          reachable;
+	char                        *note;
+	int64_t                      age;            /* seconds since it was read */
+	char                        *object_id;
+	char                        *system_name;
+	char                        *location;
+	char                        *contact;
+	int                          standard_vlans; /* it answered dot1qVlanStaticTable */
+	char                        *save_known;     /* the save its vendor has, or NULL */
+	char                       **vlans;
+	size_t                       vlan_count;
+	char                       **vlan_names;     /* "VID: NAME", named ones */
+	size_t                       vlan_name_count;
+	ncfg_observed_switch_port_t *ports;
+	size_t                       port_count;
+} ncfg_observed_managed_switch_t;
+
 /* ------------------------------------------------------------------------ *
  * Addresses, routes, rules and bridge VLANs
  * ------------------------------------------------------------------------ */
@@ -1692,6 +1727,9 @@ typedef struct {
 	/* The switches the document names (10.1094). Omitted when empty. */
 	ncfg_observed_swconfig_t     *swconfigs;
 	size_t                        swconfig_count;
+	/* The managed switches the document names (10.1117). Omitted when empty. */
+	ncfg_observed_managed_switch_t *managed_switches;
+	size_t                          managed_switch_count;
 } ncfg_observed_t;
 
 /* One port forward rule as the decoder read it (0298, 0299). `protocol` is

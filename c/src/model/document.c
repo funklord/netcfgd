@@ -90,6 +90,27 @@ static const char *const secret_provider_words[] = { "file", "keyring", "pass", 
 	                                             "estate" };
 static const ncfg_enum_t secret_provider_set = WORD_SET("secret provider", secret_provider_words);
 
+const char *ncfg_secret_provider_word(int provider)
+{
+	if (provider < 0 || (size_t)provider >= sizeof(secret_provider_words) / sizeof(*secret_provider_words)) {
+		return NULL;
+	}
+	return secret_provider_words[provider];
+}
+
+int ncfg_secret_provider_from_word(const char *word, size_t length)
+{
+	size_t at;
+
+	for (at = 0; word && at < sizeof(secret_provider_words) / sizeof(*secret_provider_words); at++) {
+		if (strlen(secret_provider_words[at]) == length &&
+		    strncmp(secret_provider_words[at], word, length) == 0) {
+			return (int)at;
+		}
+	}
+	return -1;
+}
+
 
 
 

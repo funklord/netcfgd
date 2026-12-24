@@ -2290,6 +2290,9 @@ static int start(const options_t *options)
 		    hostapd ? hostapd : "");
 		free(hostapd);
 	}
+	/* A managed switch is read again on a thread of its own, never on the
+	 * loop, which observes at every pass (10.1117). */
+	ncfg_observe_managed_switch_background(1);
 	state.observe = ncfg_observe_source_observe;
 	state.observe_context = &source;
 

@@ -477,6 +477,27 @@ static void write_op(ncfg_json_writer_t *writer, const ncfg_op_t *op)
 		ncfg_json_write_member_bool(writer, "vlans_on", op->u.swconfig.vlans_on);
 		member_strings(writer, "vlans", op->u.swconfig.vlans, op->u.swconfig.count);
 		break;
+	case NCFG_OP_MANAGED_SWITCH_SET:
+		/* The secrets by reference only, "provider:name" (10.1117). */
+		member_text(writer, "name", op->u.managed_switch.name);
+		member_text(writer, "address", op->u.managed_switch.address);
+		ncfg_json_write_member_int(writer, "port", op->u.managed_switch.port);
+		member_text(writer, "version", op->u.managed_switch.version);
+		member_text(writer, "user", op->u.managed_switch.user);
+		member_text(writer, "auth", op->u.managed_switch.auth);
+		member_text(writer, "privacy", op->u.managed_switch.privacy);
+		member_text(writer, "auth_secret", op->u.managed_switch.auth_secret);
+		member_text(writer, "privacy_secret", op->u.managed_switch.privacy_secret);
+		member_text(writer, "community_secret", op->u.managed_switch.community_secret);
+		member_strings(writer, "vlans", op->u.managed_switch.vlans, op->u.managed_switch.vlan_count);
+		member_strings(writer, "vlan_names", op->u.managed_switch.vlan_names,
+		    op->u.managed_switch.vlan_name_count);
+		member_strings(writer, "ports", op->u.managed_switch.ports, op->u.managed_switch.port_count);
+		member_text(writer, "system_name", op->u.managed_switch.system_name);
+		member_text(writer, "location", op->u.managed_switch.location);
+		member_text(writer, "contact", op->u.managed_switch.contact);
+		ncfg_json_write_member_bool(writer, "save", op->u.managed_switch.save);
+		break;
 	}
 	ncfg_json_write_object_end(writer);
 }

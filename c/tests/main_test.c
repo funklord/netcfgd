@@ -1287,7 +1287,7 @@ static void the_ledger_walks_every_kind(const char *dir)
 	    "every request kind the protocol has is in the ledger");
 	/* The four whose answer is a function of a kind are asked per kind
 	 * instead, which is why this is the op count less four. */
-	check(ops == (size_t)NCFG_OP_SWCONFIG_SET + 1u - 4u,
+	check(ops == (size_t)NCFG_OP_MANAGED_SWITCH_SET + 1u - 4u,
 	    "and every op but the four asked per kind");
 	check(creates == (size_t)NCFG_KIND_XFRM + 1u,
 	    "and `link.create` once for every interface kind there is");

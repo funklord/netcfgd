@@ -1025,6 +1025,16 @@ int ncfg_observe_regdom_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t 
  */
 int ncfg_observe_swconfig_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *observed,
     const ncfg_document_t *desired, const char *run_dir, char *err, size_t err_size);
+/*
+ * The managed switches DESIRED names (10.1117), as last read over SNMP: what
+ * was read in the last 30 s as it is; older, read again here, or -- with
+ * `ncfg_observe_managed_switch_background(1)`, which the daemon sets -- on a
+ * thread of its own while the observation takes what it has. A switch that
+ * does not answer is a note; 0 only where memory ran out.
+ */
+int  ncfg_observe_managed_switches(ncfg_observed_t *observed, const ncfg_document_t *desired,
+    const ncfg_secret_resolver_t *secrets, char *err, size_t err_size);
+void ncfg_observe_managed_switch_background(int on);
 int ncfg_observe_ports_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *observed,
     char *err, size_t err_size);
 

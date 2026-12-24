@@ -618,6 +618,132 @@ static void a_swconfig_block_sets_its_switch(void)
 	planfix_release(plan, document, observed);
 }
 
+/*
+ * A `managed_switch` block's switch (10.1117): one op a switch where what was
+ * read differs, nothing where it stands, its inverse what was read, the VLANs
+ * the block does not name left and said, and each way to cut this host off
+ * the switch refused by name.
+ */
+static size_t switch_sets(const ncfg_plan_t *plan, const ncfg_action_t **found)
+{
+	size_t count = 0;
+	size_t at;
+
+	for (at = 0; plan && at < plan->action_count; at++) {
+		if (plan->actions[at].op.kind == NCFG_OP_MANAGED_SWITCH_SET) {
+			*found = &plan->actions[at];
+			count++;
+		}
+	}
+	return count;
+}
+
+#define SWITCH_HEAD ",\"managed_switches\":[{\"name\":\"core\",\"address\":\"10.0.0.2\"," \
+	"\"snmp_user\":\"u\",\"auth_secret\":{\"provider\":\"file\",\"name\":\"core-auth\"}," \
+	"\"privacy_secret\":{\"provider\":\"file\",\"name\":\"core-privacy\"},\"uplinks\":[\"24\"],"
+#define SWITCH_SEEN_HEAD "\"links\":[],\"managed_switches\":[{\"name\":\"core\",\"reachable\":true," \
+	"\"standard_vlans\":true,\"object_id\":\"1.3.6.1.4.1.11.2.3.7.11.1\",\"system_name\":\"\"," \
+	"\"location\":\"\",\"contact\":\"\","
+#define SWITCH_PORTS "\"ports\":[{\"name\":\"3\",\"alias\":\"\",\"enabled\":1,\"poe\":1,\"pvid\":1}," \
+	"{\"name\":\"24\",\"alias\":\"\",\"enabled\":1,\"poe\":-1,\"pvid\":1}]"
+
+static ncfg_plan_t *switch_plan(const char *declared, const char *seen, ncfg_document_t **document,
+    ncfg_observed_t **observed)
+{
+	char wanted[2048];
+	char held[2048];
+
+	snprintf(wanted, sizeof(wanted), SWITCH_HEAD "%s}]", declared);
+	snprintf(held, sizeof(held), SWITCH_SEEN_HEAD "%s}]", seen);
+	return planfix_plan("", "", "", wanted, held, document, observed);
+}
+
+static void a_managed_switch_is_moved_to_its_block(void)
+{
+	const ncfg_action_t *set = NULL;
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan;
+	char                 wanted[1024];
+
+	snprintf(wanted, sizeof(wanted), SWITCH_HEAD "\"vlans\":[\"1: 24\"]}]");
+	plan = planfix_plan("", "", "", wanted, "\"links\":[],\"managed_switches\":[{\"name\":\"core\","
+	    "\"reachable\":false,\"note\":\"no answer in 1 s\"}]", &document, &observed);
+	check(plan && switch_sets(plan, &set) == 0u &&
+	        planfix_warned(plan, "managed_switch `core` at 10.0.0.2 could not be read: no answer"),
+	    "a switch that did not answer is a warning naming why, and nothing set");
+	planfix_release(plan, document, observed);
+
+	plan = switch_plan("\"vlans\":[\"1: 24\",\"10: 3 24t\"],\"vlan_names\":[\"10: staff\"]",
+	    "\"vlans\":[\"1: 3 24\"]," SWITCH_PORTS, &document, &observed);
+	check(plan && switch_sets(plan, &set) == 1u && set->op.u.managed_switch.vlan_count == 2u &&
+	        strcmp(set->op.u.managed_switch.vlans[1], "10: 3 24t") == 0 &&
+	        set->op.u.managed_switch.vlan_name_count == 1u,
+	    "a VLAN the switch has not is created, with its ports and name, in one op");
+	check(set && set->has_inverse && set->inverse.u.managed_switch.vlan_count == 2u &&
+	        strcmp(set->inverse.u.managed_switch.vlans[1], "10:") == 0 &&
+	        strcmp(set->inverse.u.managed_switch.vlans[0], "1: 3 24") == 0,
+	    "  and its inverse puts VLAN 1 back and VLAN 10 out of existence");
+	check(set && set->op.u.managed_switch.auth_secret &&
+	        strcmp(set->op.u.managed_switch.auth_secret, "file:core-auth") == 0,
+	    "  the op naming its secrets by reference, never by value");
+	planfix_release(plan, document, observed);
+
+	plan = switch_plan("\"vlans\":[\"1: 24\",\"10: 3 24t\"],\"vlan_names\":[\"10: staff\"]",
+	    "\"vlans\":[\"10: 24t 3\",\"1: 24\"],\"vlan_names\":[\"10: staff\"]," SWITCH_PORTS,
+	    &document, &observed);
+	check(plan && switch_sets(plan, &set) == 0u, "a switch that stands as its block says has nothing planned");
+	planfix_release(plan, document, observed);
+
+	plan = switch_plan("\"vlans\":[\"1: 24\",\"10: 3 24t\"],\"vlan_names\":[\"10: staff\"]",
+	    "\"vlans\":[\"1: 24\",\"10: 3 24t\"],\"vlan_names\":[\"10: office\"]," SWITCH_PORTS,
+	    &document, &observed);
+	check(plan && switch_sets(plan, &set) == 1u && set->inverse.u.managed_switch.vlan_name_count == 1u &&
+	        strcmp(set->inverse.u.managed_switch.vlan_names[0], "10: office") == 0,
+	    "a VLAN renamed is planned, its old name the inverse");
+	planfix_release(plan, document, observed);
+
+	plan = switch_plan("\"vlans\":[\"1: 24\",\"10: 3 24t\"]",
+	    "\"vlans\":[\"1: 24\",\"10: 3\",\"30: 3t\"]," SWITCH_PORTS, &document, &observed);
+	check(plan && switch_sets(plan, &set) == 1u && set->op.u.managed_switch.vlan_count == 2u,
+	    "a tagged port added is planned, and VLAN 30, which the block does not name, is in no op");
+	check(plan && planfix_warned(plan, "also holds VLAN 30, which its block does not name"),
+	    "  and the plan says the switch holds it");
+	planfix_release(plan, document, observed);
+
+	plan = switch_plan("\"vlans\":[\"1: 3\",\"10: 24t\"]", "\"vlans\":[\"1: 3 24\"]," SWITCH_PORTS,
+	    &document, &observed);
+	check(plan && switch_sets(plan, &set) == 0u &&
+	        planfix_warned(plan, "would take the management VLAN 1 off uplink `24`"),
+	    "taking the management VLAN off an uplink is refused, by name");
+	planfix_release(plan, document, observed);
+
+	plan = switch_plan("\"vlans\":[\"1: 3 24t\",\"10: 24\"]", "\"vlans\":[\"1: 3 24\"]," SWITCH_PORTS,
+	    &document, &observed);
+	check(plan && switch_sets(plan, &set) == 0u &&
+	        planfix_warned(plan, "would move uplink `24`'s PVID from 1 to 10"),
+	    "moving an uplink's PVID is refused, by name");
+	planfix_release(plan, document, observed);
+
+	plan = switch_plan("\"ports\":[{\"name\":\"24\",\"enabled\":false}]", SWITCH_PORTS, &document,
+	    &observed);
+	check(plan && switch_sets(plan, &set) == 0u && planfix_warned(plan, "would disable uplink `24`"),
+	    "disabling an uplink is refused, by name");
+	planfix_release(plan, document, observed);
+
+	snprintf(wanted, sizeof(wanted), SWITCH_HEAD "\"vlans\":[\"1: 24\"],"
+	    "\"ports\":[{\"name\":\"3\",\"alias\":\"printer\"}]}]");
+	plan = planfix_plan("", "", "", wanted, "\"links\":[],\"managed_switches\":[{\"name\":\"core\","
+	    "\"reachable\":true,\"standard_vlans\":false,\"object_id\":\"1.3.6.1.4.1.9.1.1\","
+	    "\"system_name\":\"\",\"location\":\"\",\"contact\":\"\"," SWITCH_PORTS "}]",
+	    &document, &observed);
+	check(plan && switch_sets(plan, &set) == 1u && set->op.u.managed_switch.vlan_count == 0u &&
+	        set->op.u.managed_switch.port_count == 1u &&
+	        planfix_warned(plan, "does not take VLAN configuration over SNMP's standard MIB"),
+	    "a switch with no standard VLAN table is told so, and its ports still set");
+	planfix_release(plan, document, observed);
+}
+
 static void a_probe_block_is_the_daemons_and_its_answer_is_acted_on(void)
 {
 	ncfg_document_t *document;
@@ -1294,6 +1420,7 @@ int main(void)
 
 	a_bluetooth_block_is_not_something_to_wait_for();
 	a_swconfig_block_sets_its_switch();
+	a_managed_switch_is_moved_to_its_block();
 	link_local_addressing_is_not_something_to_wait_for();
 	an_ipv4ll_client_follows_the_document();
 	every_startable_backend_can_also_be_stopped();

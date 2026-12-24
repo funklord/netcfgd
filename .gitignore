@@ -90,6 +90,7 @@ adapter/netcfgd-nm/c/.build-flags
 c/*.a
 c/tests/*_test
 c/tests/snmp_probe
+c/tests/switch_probe
 # The program the port links, and its other names. Literal names rather than
 # a shape, because `c/` is a source directory and everything else in it is
 # tracked -- a pattern here would be a promise about whatever lands next.

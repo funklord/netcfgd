@@ -543,6 +543,37 @@ static void intern_op(ncfg_plan_t *plan, const ncfg_op_t *in, ncfg_op_t *out)
 		    in->u.swconfig.count);
 		out->u.swconfig.count = in->u.swconfig.vlans ? in->u.swconfig.count : 0u;
 		return;
+	case NCFG_OP_MANAGED_SWITCH_SET: {
+		const char *const in_text[] = { in->u.managed_switch.name, in->u.managed_switch.address,
+			in->u.managed_switch.version, in->u.managed_switch.user, in->u.managed_switch.auth,
+			in->u.managed_switch.privacy, in->u.managed_switch.auth_secret,
+			in->u.managed_switch.privacy_secret, in->u.managed_switch.community_secret,
+			in->u.managed_switch.system_name, in->u.managed_switch.location,
+			in->u.managed_switch.contact };
+		const char **const out_text[] = { &out->u.managed_switch.name, &out->u.managed_switch.address,
+			&out->u.managed_switch.version, &out->u.managed_switch.user, &out->u.managed_switch.auth,
+			&out->u.managed_switch.privacy, &out->u.managed_switch.auth_secret,
+			&out->u.managed_switch.privacy_secret, &out->u.managed_switch.community_secret,
+			&out->u.managed_switch.system_name, &out->u.managed_switch.location,
+			&out->u.managed_switch.contact };
+
+		for (i = 0; i < sizeof(in_text) / sizeof(in_text[0]); i++) {
+			*out_text[i] = in_text[i] ? ncfg_plan_intern(plan, in_text[i]) : NULL;
+		}
+		out->u.managed_switch.vlans = intern_strings(plan, in->u.managed_switch.vlans,
+		    in->u.managed_switch.vlan_count);
+		out->u.managed_switch.vlan_count = out->u.managed_switch.vlans ?
+		                                       in->u.managed_switch.vlan_count : 0u;
+		out->u.managed_switch.vlan_names = intern_strings(plan, in->u.managed_switch.vlan_names,
+		    in->u.managed_switch.vlan_name_count);
+		out->u.managed_switch.vlan_name_count = out->u.managed_switch.vlan_names ?
+		                                            in->u.managed_switch.vlan_name_count : 0u;
+		out->u.managed_switch.ports = intern_strings(plan, in->u.managed_switch.ports,
+		    in->u.managed_switch.port_count);
+		out->u.managed_switch.port_count = out->u.managed_switch.ports ?
+		                                       in->u.managed_switch.port_count : 0u;
+		return;
+	}
 	}
 }
 

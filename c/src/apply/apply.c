@@ -378,6 +378,8 @@ int ncfg_apply_supported(const ncfg_op_t *op, char *err, size_t err_size)
 	case NCFG_OP_COMMIT_REVERT:
 	/* A switch's table, over swconfig's generic netlink (10.1094). */
 	case NCFG_OP_SWCONFIG_SET:
+	/* A managed switch, over SNMP (10.1117). */
+	case NCFG_OP_MANAGED_SWITCH_SET:
 		return 1;
 	/*
 	 * The service-side ops: a daemon started or stopped, a control socket

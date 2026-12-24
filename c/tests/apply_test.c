@@ -1448,7 +1448,7 @@ static void every_op_is_either_executed_or_refused_by_name(void)
 	}
 	check(every_op_answered, "every op is answered, and the answers are the expected ones");
 	check(every_refusal_names_its_op, "and every refusal names the op it is about");
-	check(walked == (size_t)NCFG_OP_SWCONFIG_SET + 1u,
+	check(walked == (size_t)NCFG_OP_MANAGED_SWITCH_SET + 1u,
 	    "  and the walk covered every op the enum has, not the ones it used to");
 }
 
