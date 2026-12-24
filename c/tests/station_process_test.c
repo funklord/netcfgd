@@ -31,6 +31,36 @@ static int check(int condition, const char *what)
 	return condition;
 }
 
+/*
+ * Whether `pid` is gone, as the station's stop means it: no such process, or
+ * a zombie its parent has not reaped yet. `kill(pid, 0)` alone still succeeds
+ * on a zombie, so this check failed now and then (1 in about 30 runs on the
+ * NAS, 2026-12-24) while the stop had done its job; sys/process.c counts a
+ * zombie as gone for the same reason.
+ */
+static int gone(pid_t pid)
+{
+	char   path[64];
+	char   text[512];
+	char  *at;
+	FILE  *in;
+	size_t got;
+
+	if (kill(pid, 0) != 0) {
+		return 1;
+	}
+	(void)snprintf(path, sizeof(path), "/proc/%ld/stat", (long)pid);
+	in = fopen(path, "r");
+	if (!in) {
+		return 1;
+	}
+	got = fread(text, 1, sizeof(text) - 1, in);
+	(void)fclose(in);
+	text[got] = '\0';
+	at = strrchr(text, ')');
+	return at && at[1] == ' ' && (at[2] == 'Z' || at[2] == 'X' || at[2] == 'x');
+}
+
 static char run[] = "/tmp/ncfg-station.XXXXXX";
 
 static void remove_run(void)
@@ -247,7 +277,7 @@ int main(int argc, char **argv)
 	    "  and stays one: starting it again starts no second");
 	check(kill(pid, 0) == 0, "  and goes on trying");
 	check(ncfg_station_stop(run, "nosuch0", err, sizeof(err)) && ncfg_station_running_pid(run, "nosuch0") == 0 &&
-	        kill(pid, 0) != 0,
+	        gone(pid),
 	    "stopped, it is gone");
 	check(ncfg_station_state(run, "nosuch0", state, sizeof(state)) && strcmp(state, "stopped") == 0,
 	    "  having said so");
