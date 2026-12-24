@@ -51,6 +51,9 @@
 #                         `hull-image` builds the images, which is the only
 #                         part needing the internet, and `hull-clean` untags
 #                         them
+#   make switch-rig-check -- a simulated managed switch configured over SNMP:
+#                         a VLAN bridge behind snmpd in a namespace; not in
+#                         check, and skips without net-snmp
 #   make fuzz          -- the C parsers, fuzzed. The committed corpus is
 #                         replayed by `make c-test` with no clang needed
 #   make linkage       -- what the shipped binaries are allowed to link
@@ -165,7 +168,7 @@ check-ci: $(PORTABLE_GATES)
 # are bash, run by bash, so each is parsed by the shell its first line names.
 SHELL_SCRIPTS = helper/* tests/live/*.sh c/tests/*.sh tool/*.sh tool/vm/*.sh \
                 tool/vm/payload/*.sh packaging/probe/* packaging/hook/* \
-                tests/hull/*.sh tests/hull/*/*.sh
+                tests/hull/*.sh tests/hull/*/*.sh tests/switch/*.sh
 
 shell:
 	@count=0; \
@@ -4613,6 +4616,33 @@ hooks:
 	mkdir -p "$$dir/hooks"; \
 	install -m 0755 tool/hooks/commit-msg "$$dir/hooks/commit-msg"; \
 	echo "hooks: commit-msg installed from tool/hooks/ into $$dir/hooks/"
+
+# A simulated managed switch, configured over SNMP (tests/switch/README.md).
+#
+# A VLAN-filtering bridge with eight ports in a network namespace of its own,
+# served by net-snmp's snmpd with tests/switch/qbridge_agent.py behind it,
+# and check.sh configuring it with snmpset and reading the kernel back. Not
+# in `check`: it needs snmpd, which a build machine has no reason to carry,
+# and a gate that skips there would be a green tick over nothing.
+#
+# `timeout` signals the whole process group, so rig.sh's trap stops snmpd and
+# its agents; `-k 10` is for a rig that ignores TERM. 120 s against a run
+# that takes about 25 here; SWITCH_RIG_TIMEOUT raises it.
+SWITCH_RIG_TIMEOUT ?= 120
+
+.PHONY: switch-rig-check
+switch-rig-check: export PATH := /usr/sbin:/sbin:$(PATH)
+switch-rig-check:
+	@if ! command -v snmpd >/dev/null 2>&1; then \
+		echo "switch-rig-check: skipping: no snmpd (Debian package snmpd)"; \
+		exit 0; \
+	fi; \
+	if ! command -v snmpset >/dev/null 2>&1; then \
+		echo "switch-rig-check: skipping: no snmpset (Debian package snmp)"; \
+		exit 0; \
+	fi; \
+	timeout -k 10 $(SWITCH_RIG_TIMEOUT) unshare -rn \
+		sh tests/switch/rig.sh -- sh tests/switch/check.sh
 
 # The TARGETS block in the header is the one statement of what the targets
 # are, and this reads it back rather than repeating it: a list written twice
