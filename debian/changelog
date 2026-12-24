@@ -1,3 +1,17 @@
+netcfgd (0.97) unstable; urgency=medium
+
+  * netcfgd's own station joins WPA2/WPA3-Enterprise networks: PEAP with
+    MSCHAPv2, TTLS with PAP, and EAP-TLS, never without a CA. It also
+    joins a hotspot's hidden encrypted twin (OWE transition mode), and
+    roams sooner when the signal fades.
+  * A modem can take the cellular network's nameservers in place of a
+    lease's dead ones: modem { resolvers = "context" }.
+  * The window no longer freezes on tab switches while a machine of the
+    estate is off, switches tabs in about half the time, and can set
+    enterprise networks and a modem's nameservers.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 24 Dec 2026 04:04:55 +0100
+
 netcfgd (0.96) unstable; urgency=medium
 
   * netcfgd's own station leaves a network for one it prefers as soon as
