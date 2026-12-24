@@ -24,11 +24,15 @@
 #ifndef NCFG_CONNECTION_H
 #define NCFG_CONNECTION_H
 
+#include <QByteArray>
 #include <QHash>
 #include <QList>
 #include <QStringList>
 #include <QObject>
 #include <QString>
+
+#include <functional>
+#include <memory>
 
 extern "C" {
 #include "ncfg_client.h"
@@ -1356,6 +1360,10 @@ struct ncfg_let_in {
 	QString why; /* refused */
 };
 
+/* The clients a connection's reads off the window's thread use, kept between
+ * reads; in ncfg_connection.cpp. */
+struct ncfg_readers;
+
 class ncfg_connection : public QObject {
 	Q_OBJECT
 
@@ -1822,7 +1830,46 @@ public:
 	bool confirm(QString *error);
 	bool revert(QString *error);
 
+	/*
+	 * **Reads off the window's thread** (10.1110). A pane's read is a round trip
+	 * to the daemon, through fuzznet to another machine where the window is on
+	 * one, and the stations view once stood 5.9 s on the window's thread while
+	 * the daemon answered slowly. So a read is made on a client of its own, in
+	 * the thread pool, and what it came to is handed back (`pane_read.h`).
+	 *
+	 * **What the client shares is decided here, on the window's thread**: which
+	 * socket reaches another node, and whether it is root's, is this process's
+	 * record of the estate, written by the estate's look (10.1104). `reader()`
+	 * takes it now; `read_with` runs in the pool and reads nothing shared.
+	 *
+	 * A client per read at once, not this connection's own: `ncfg_client_t` is
+	 * one request at a time, and the window's own requests -- every write -- go
+	 * on using it here. The readers' clients are kept between reads, at most a
+	 * few, so a read costs no connect and a fuzznet that did not answer is not
+	 * tried again by each (the client's `fuzznet_after`); a reopen or a move to
+	 * another node closes them, and one handed back after it is closed.
+	 */
+	struct reader_spec {
+		QString                       path;
+		QString                       node;
+		QByteArray                    route;
+		bool                          via_root = false;
+		quint64                       opened = 0;
+		std::shared_ptr<ncfg_readers> readers;
+	};
+	reader_spec reader() const;
+	/* Runs `read` against a connection like this one, on the calling thread,
+	 * which is the pool's. False where no client could be had: `read` is run all
+	 * the same, unconnected, and says `not connected` as this one would. */
+	static bool read_with(const reader_spec &spec, const std::function<void(ncfg_connection &)> &read);
+	/* Counts every open, reopen and close: a read asked before the count moved
+	 * was of another connection, and its answer is not this one's. */
+	quint64 opened_count() const;
+
 private:
+	std::shared_ptr<ncfg_readers> readers;
+	void readers_moved();
+
 	ncfg_client_t *client = nullptr;
 	QString        path;
 	QString        node_key;

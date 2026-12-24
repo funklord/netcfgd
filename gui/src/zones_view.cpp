@@ -12,7 +12,8 @@
 #include <QVBoxLayout>
 
 ncfg_zones_view::ncfg_zones_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "zones", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("name") << QStringLiteral("reaches")
@@ -62,10 +63,33 @@ void ncfg_zones_view::new_zone()
 	open(ncfg_zone_row());
 }
 
+namespace {
+
+/* What the zones view read, off the window's thread (10.1110). */
+struct zones_read {
+	bool ok = false;
+	QList<ncfg_zone_row> zones;
+	QString error;
+};
+
+} /* namespace */
+
 void ncfg_zones_view::refresh()
 {
-	QString error;
-	if (!connection->zones(&zones, &error)) {
+	read.start<zones_read>(QString(), [](ncfg_connection &reader) {
+		zones_read got;
+
+		got.ok = reader.zones(&got.zones, &got.error);
+		return got;
+	}, [this](const zones_read &got) {
+		show_read(got.ok, got.zones, got.error);
+	});
+}
+
+void ncfg_zones_view::show_read(bool ok, const QList<ncfg_zone_row> &read_zones, const QString &error)
+{
+	zones = read_zones;
+	if (!ok) {
 		zones.clear();
 		table->show_error(error);
 		emit reported(error);

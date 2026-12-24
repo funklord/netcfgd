@@ -18,6 +18,9 @@ extern "C" {
 
 #include <QCryptographicHash>
 #include <QFile>
+#include <QLoggingCategory>
+#include <QMutex>
+#include <QMutexLocker>
 
 #include <cstring>
 
@@ -232,7 +235,144 @@ QString ncfg_wifi_status_row::summary() const
 	return line;
 }
 
-ncfg_connection::ncfg_connection(QObject *parent) : QObject(parent) {}
+namespace {
+
+const QLoggingCategory &read_log()
+{
+	static const QLoggingCategory category("netcfgd.gui.read", QtInfoMsg);
+
+	return category;
+}
+
+/* Kept for the next read: more is a client per thread of the pool, and a pane
+ * reads one thing at a time. */
+constexpr int READERS_KEPT = 4;
+
+} /* namespace */
+
+struct ncfg_readers {
+	QMutex                 lock;
+	quint64                opened = 0;
+	QList<ncfg_client_t *> idle;
+
+	~ncfg_readers()
+	{
+		for (ncfg_client_t *one : std::as_const(idle)) {
+			ncfg_client_close(one);
+		}
+	}
+};
+
+ncfg_connection::ncfg_connection(QObject *parent)
+    : QObject(parent), readers(std::make_shared<ncfg_readers>())
+{
+}
+
+void ncfg_connection::readers_moved()
+{
+	QList<ncfg_client_t *> closing;
+
+	{
+		const QMutexLocker held(&readers->lock);
+
+		readers->opened++;
+		closing.swap(readers->idle);
+	}
+	for (ncfg_client_t *one : std::as_const(closing)) {
+		ncfg_client_close(one);
+	}
+}
+
+quint64 ncfg_connection::opened_count() const
+{
+	const QMutexLocker held(&readers->lock);
+
+	return readers->opened;
+}
+
+ncfg_connection::reader_spec ncfg_connection::reader() const
+{
+	reader_spec spec;
+
+	spec.readers = readers;
+	spec.opened = opened_count();
+	if (!client) {
+		return spec;
+	}
+	spec.path = path;
+	spec.node = node_key;
+	if (!node_key.isEmpty()) {
+		char       socket[1100];
+		int        via_root = 0;
+		const auto key = node_key.toUtf8();
+
+		/* The shared record, read here on the window's thread. */
+		if (ncfg_fuzznet_route_for(key.constData(), socket, sizeof(socket), &via_root)) {
+			spec.route = QByteArray(socket);
+			spec.via_root = via_root != 0;
+		}
+	}
+	return spec;
+}
+
+bool ncfg_connection::read_with(const reader_spec &spec,
+                                const std::function<void(ncfg_connection &)> &read)
+{
+	ncfg_client_t *used = nullptr;
+	char           message[NCFG_ERROR_MAX] = "";
+
+	if (spec.readers) {
+		const QMutexLocker held(&spec.readers->lock);
+
+		if (spec.readers->opened == spec.opened && !spec.readers->idle.isEmpty()) {
+			used = spec.readers->idle.takeLast();
+		}
+	}
+	if (!used && !spec.node.isEmpty() && !spec.route.isEmpty()) {
+		const QByteArray key = spec.node.toUtf8();
+
+		/* No settle wait: that draws a window, and a read writes nothing. */
+		used = ncfg_client_open_at(key.constData(), message, sizeof(message));
+		ncfg_client_set_route(used, spec.route.constData(), spec.via_root ? 1 : 0);
+	} else if (!used && spec.node.isEmpty() && !spec.path.isEmpty()) {
+		const QByteArray at = spec.path.toUtf8();
+
+		used = ncfg_client_open(at.constData(), message, sizeof(message));
+	} else if (!used && !spec.node.isEmpty()) {
+		(void)snprintf(message, sizeof(message), "no way to that host is known");
+	}
+	if (!used && (!spec.path.isEmpty() || !spec.node.isEmpty())) {
+		qCWarning(read_log, "a reader for %s could not be opened: %s",
+		          qUtf8Printable(spec.node.isEmpty() ? spec.path : spec.node.left(16)), message);
+	}
+
+	ncfg_connection reading;
+
+	reading.client = used;
+	reading.path = spec.path;
+	reading.node_key = spec.node;
+	read(reading);
+	used = reading.client;
+	reading.client = nullptr;
+	if (!used) {
+		return false;
+	}
+	/* Back for the next read, unless it broke or the connection moved since. */
+	bool kept = false;
+
+	if (spec.readers && !ncfg_client_broken(used)) {
+		const QMutexLocker held(&spec.readers->lock);
+
+		if (spec.readers->opened == spec.opened && spec.readers->idle.size() < READERS_KEPT) {
+			spec.readers->idle.append(used);
+			kept = true;
+		}
+	}
+	if (!kept) {
+		ncfg_client_close(used);
+	}
+	return true;
+}
 
 ncfg_connection::~ncfg_connection()
 {
@@ -370,6 +510,10 @@ bool ncfg_connection::open(const QString &socket_path, QString *error)
 
 void ncfg_connection::close()
 {
+	/* What the readers held was of the connection being closed. */
+	if (readers) {
+		readers_moved();
+	}
 	if (client) {
 		ncfg_client_close(client);
 		client = nullptr;

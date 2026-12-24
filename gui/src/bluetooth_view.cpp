@@ -17,7 +17,8 @@
 #include <QVBoxLayout>
 
 ncfg_bluetooth_view::ncfg_bluetooth_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "bluetooth", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("id") << QStringLiteral("address") << QStringLiteral("profile") << QStringLiteral("autoconnect");
@@ -70,13 +71,33 @@ void ncfg_bluetooth_view::new_device()
 	emit changed();
 }
 
-void ncfg_bluetooth_view::refresh()
-{
+namespace {
+
+/* What the bluetooth view read, off the window's thread (10.1110). */
+struct bluetooth_read {
+	bool ok = false;
 	QList<ncfg_bluetooth_row> found;
 	QString error;
+};
 
+} /* namespace */
+
+void ncfg_bluetooth_view::refresh()
+{
+	read.start<bluetooth_read>(QString(), [](ncfg_connection &reader) {
+		bluetooth_read got;
+
+		got.ok = reader.bluetooth(&got.found, &got.error);
+		return got;
+	}, [this](const bluetooth_read &got) {
+		show_read(got.ok, got.found, got.error);
+	});
+}
+
+void ncfg_bluetooth_view::show_read(bool ok, const QList<ncfg_bluetooth_row> &found, const QString &error)
+{
 	devices.clear();
-	if (!connection->bluetooth(&found, &error)) {
+	if (!ok) {
 		table->show_error(error);
 		emit reported(error);
 		return;

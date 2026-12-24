@@ -11,7 +11,8 @@
 #include <QVBoxLayout>
 
 ncfg_dns_records_view::ncfg_dns_records_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "dns records", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("name") << QStringLiteral("answers");
@@ -60,10 +61,33 @@ void ncfg_dns_records_view::new_record()
 	open(ncfg_dns_record_row());
 }
 
+namespace {
+
+/* What the dns records view read, off the window's thread (10.1110). */
+struct dns_records_read {
+	bool ok = false;
+	QList<ncfg_dns_record_row> records;
+	QString error;
+};
+
+} /* namespace */
+
 void ncfg_dns_records_view::refresh()
 {
-	QString error;
-	if (!connection->dns_records(&records, &error)) {
+	read.start<dns_records_read>(QString(), [](ncfg_connection &reader) {
+		dns_records_read got;
+
+		got.ok = reader.dns_records(&got.records, &got.error);
+		return got;
+	}, [this](const dns_records_read &got) {
+		show_read(got.ok, got.records, got.error);
+	});
+}
+
+void ncfg_dns_records_view::show_read(bool ok, const QList<ncfg_dns_record_row> &read_records, const QString &error)
+{
+	records = read_records;
+	if (!ok) {
 		records.clear();
 		table->show_error(error);
 		emit reported(error);

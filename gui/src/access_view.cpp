@@ -123,7 +123,8 @@ QString ncfg_access_view::elevator()
 }
 
 ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "access", [this](const QString &said) { emit reported(said); })
 {
 	auto *layout = new QVBoxLayout(this);
 
@@ -364,20 +365,8 @@ void ncfg_access_view::stop_helper()
  * raw value round-trips it unchanged through an Apply that was aimed at a
  * different tier.
  */
-void ncfg_access_view::load_policy()
+void ncfg_access_view::load_policy(const ncfg_globals &globals)
 {
-	/* Only while the editors are shut. Once `unlock()` has opened them the
-	 * operator may have chosen something, and a refresh -- which a tab switch
-	 * triggers -- would throw it away. */
-	if (view_choice->isEnabled()) {
-		return;
-	}
-
-	ncfg_globals globals;
-	QString error;
-	if (!connection->globals(&globals, &error)) {
-		return;
-	}
 
 	const QString me = QString::fromLocal8Bit(qgetenv("USER"));
 	const auto select = [&me](QComboBox *box, const QString &value) {
@@ -472,8 +461,36 @@ void ncfg_access_view::remove_grant()
 
 void ncfg_access_view::refresh()
 {
-	load_policy();
-	ncfg_tiers_t held = connection->tiers();
+	struct access_read {
+		bool         policy_ok = false;
+		ncfg_globals globals;
+		ncfg_tiers_t held = {};
+	};
+	/* The policy only while the editors are shut. Once `unlock()` has opened
+	 * them the operator may have chosen something, and a refresh -- which a
+	 * tab switch triggers -- would throw it away. Asked again when the answer
+	 * comes, since they may have been opened meanwhile. */
+	const bool policy = !view_choice->isEnabled();
+
+	read.start<access_read>(QString(), [policy](ncfg_connection &reader) {
+		access_read got;
+		QString     error;
+
+		if (policy) {
+			got.policy_ok = reader.globals(&got.globals, &error);
+		}
+		got.held = reader.tiers();
+		return got;
+	}, [this](const access_read &got) {
+		if (got.policy_ok && !view_choice->isEnabled()) {
+			load_policy(got.globals);
+		}
+		show_tiers(got.held);
+	});
+}
+
+void ncfg_access_view::show_tiers(const ncfg_tiers_t &held)
+{
 	/* The tiers by the names the rows above give them: the third is `admin`
 	 * there and on the global tab, and this line alone called it `root`, the
 	 * word the notice uses for the machine's own superuser. */

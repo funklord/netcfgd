@@ -138,6 +138,15 @@ int main(int argc, char **argv)
 
 	ncfg_secrets_view view(&connection);
 	view.refresh();
+	/* Read off the window's thread (10.1110): waited for, bounded. */
+	{
+		QElapsedTimer read_waited;
+
+		read_waited.start();
+		while (view.reading() && read_waited.elapsed() < 10000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		}
+	}
 	auto *table = view.findChild<QTableWidget *>();
 	auto *show = view.findChild<QPushButton *>(QStringLiteral("show_secret"));
 	if (!table || !show) {

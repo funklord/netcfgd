@@ -11,6 +11,8 @@
 #ifndef NCFG_LEASES_VIEW_H
 #define NCFG_LEASES_VIEW_H
 
+#include "pane_read.h"
+
 #include <QWidget>
 
 class ncfg_connection;
@@ -21,6 +23,8 @@ class ncfg_leases_view : public QWidget {
 
 public:
 	explicit ncfg_leases_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -29,8 +33,11 @@ signals:
 	void reported(const QString &summary);
 
 private:
+	void show_leases(bool ok, const QList<ncfg_lease_row> &found, const QString &error);
+
 	ncfg_connection *connection;
 	ncfg_table_view *table;
+	ncfg_pane_read   read;
 };
 
 #endif /* NCFG_LEASES_VIEW_H */

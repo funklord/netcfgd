@@ -295,6 +295,18 @@ int ncfg_fuzznet_status_at(const char *socket, const char *host, char **out, siz
 int ncfg_fuzznet_ask_at(const char *socket, const char *host, const char *request, char **out,
     size_t *length, char *err, size_t err_size);
 
+/*
+ * The same, with whether `socket` is root's node said by the caller rather than
+ * read from this process's record of it (10.1110). That record is written by
+ * whoever looks at the estate, so a caller on another thread takes the route on
+ * the thread that keeps it -- `ncfg_fuzznet_route_for` -- and asks with it.
+ */
+int ncfg_fuzznet_ask_routed(const char *socket, const char *host, int via_root,
+    const char *request, char **out, size_t *length, char *err, size_t err_size);
+/* Which socket reaches HOST and whether it is root's node, as `ncfg_fuzznet_ask_at`
+ * would decide them now: into `out`; 0 where the path does not fit. */
+int ncfg_fuzznet_route_for(const char *host, char *out, size_t out_size, int *via_root);
+
 /* Whether a sentence one of these gave is this machine's daemon refusing this
  * user, which is an answer and no reason to say that none runs. */
 int ncfg_fuzznet_says_may_not(const char *why);

@@ -452,6 +452,82 @@ static int listen_at(const char *path)
 }
 
 /*
+ * A client on another node with its route fixed (10.1110): asked of the socket
+ * it was given, by `askview` where that socket was said to be root's node and
+ * by `ask` where not -- decided by the caller, with nothing in this process's
+ * record of root's node (it is empty here, so a lookup would say `ask` both
+ * times and would not reach this socket at all).
+ *
+ * HOW IT STOPS: the fake serves one connection per case under `alarm(10)` and
+ * exits; the parent waits for it, and removes the socket and directory by name.
+ */
+static void node_route_fixed(void)
+{
+	static const char key[] = "abababababababababababababababababababababababababababababababab";
+	char  dir[] = "/tmp/ncfg-client-route.XXXXXX";
+	char  path[96];
+	char  heard[2][256];
+	int   via;
+
+	if (!mkdtemp(dir)) {
+		ok("a directory for the route test", 0, strerror(errno));
+		return;
+	}
+	snprintf(path, sizeof(path), "%s/fuzznet.sock", dir);
+	for (via = 1; via >= 0; via--) {
+		char           err[NCFG_ERROR_MAX];
+		int            pipe_fd[2];
+		int            listener = listen_at(path);
+		pid_t          child;
+		ncfg_client_t *client;
+		ncfg_json_doc_t *doc;
+
+		heard[via][0] = '\0';
+		if (listener < 0 || pipe(pipe_fd) != 0) {
+			ok("the fake fuzznet for the route listens", 0, strerror(errno));
+			break;
+		}
+		child = fork();
+		if (child == 0) {
+			char line[256];
+			int  fd;
+
+			close(pipe_fd[0]);
+			alarm(10);
+			fd = accept(listener, NULL, NULL);
+			if (fd < 0) {
+				_exit(1);
+			}
+			(void)read_request(fd, line, sizeof(line));
+			(void)!write(pipe_fd[1], line, strlen(line));
+			(void)!write(fd, "error not this fake's\n", 22u);
+			close(fd);
+			_exit(0);
+		}
+		close(listener);
+		close(pipe_fd[1]);
+		client = ncfg_client_open_at(key, err, sizeof(err));
+		ncfg_client_set_route(client, path, via);
+		doc = ncfg_client_request(client, "{\"request\":\"show\"}", err, sizeof(err));
+		ncfg_json_free(doc);
+		ncfg_client_close(client);
+		{
+			ssize_t got = read(pipe_fd[0], heard[via], sizeof(heard[via]) - 1u);
+
+			heard[via][got > 0 ? got : 0] = '\0';
+		}
+		close(pipe_fd[0]);
+		waitpid(child, NULL, 0);
+		unlink(path);
+	}
+	rmdir(dir);
+	ok("a node's fixed route through root's node asks by askview",
+	   strncmp(heard[1], "rrpc askview at abababab", 24) == 0, heard[1]);
+	ok("a node's fixed route through the person's own host asks by ask",
+	   strncmp(heard[0], "rrpc ask at abababab", 20) == 0, heard[0]);
+}
+
+/*
  * The status over fuzznet first (doc/journal.md 10.690): beside a control socket
  * at `<run>/netcfgd.sock`, a fuzznet at `<run>/fuzznet.sock` that answers
  * `rrpc status FROM` in pages, and the two statuses say which they are. The
@@ -3826,6 +3902,7 @@ int main(int argc, char **argv)
 	a_member_can_be_asked_its_own_name();
 	a_refusal_is_not_a_dead_socket();
 	status_over_fuzznet_first();
+	node_route_fixed();
 	a_request_is_not_sent_twice();
 	a_daemon_on_fuzznet_alone_opens();
 	a_client_of_another_node();

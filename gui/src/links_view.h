@@ -14,6 +14,7 @@
 #define NCFG_LINKS_VIEW_H
 
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 #include <QList>
 #include <QWidget>
@@ -29,6 +30,8 @@ class ncfg_links_view : public QWidget {
 
 public:
 	explicit ncfg_links_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -39,6 +42,8 @@ private:
 	void rebuild_filter();
 	/* Draw the rows the filter allows, and say how many it hid. */
 	void redraw();
+	/* What the last read came to, drawn: the uplink button, the filter, the rows. */
+	void show_links();
 	/* Open the network editor on a saved wifi network, by block id. */
 	void configure_network(const QString &id);
 	/* Open the group editor, on an existing group or on a new one. */
@@ -86,6 +91,7 @@ private:
 	QPushButton     *explain_button;
 	QPushButton     *group_button;
 	QPushButton     *uplink_button;
+	ncfg_pane_read   read;
 };
 
 #endif /* NCFG_LINKS_VIEW_H */

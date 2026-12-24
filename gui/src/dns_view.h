@@ -20,6 +20,8 @@
 #ifndef NCFG_DNS_VIEW_H
 #define NCFG_DNS_VIEW_H
 
+#include "pane_read.h"
+
 #include <QWidget>
 
 class QComboBox;
@@ -33,6 +35,8 @@ class ncfg_dns_view : public QWidget {
 
 public:
 	explicit ncfg_dns_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -48,6 +52,8 @@ private slots:
 	void apply_mode();
 
 private:
+	void show_dns(bool ok, const ncfg_dns_row &row, const QString &error);
+
 	ncfg_connection *connection;
 	QComboBox       *mode;
 	/* The global servers and search domains (10.895), written with the mode
@@ -60,6 +66,11 @@ private:
 	QPushButton     *apply_button;
 	/* What the last refresh found that this tab cannot write back. */
 	QString          unmodelled;
+	/* The status line said the read was waiting: what to say once it is
+	 * answered, the write's own sentence where a write set it off. */
+	bool             waited = false;
+	QString          said_after_read;
+	ncfg_pane_read   read;
 };
 
 #endif

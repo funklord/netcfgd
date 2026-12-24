@@ -47,7 +47,11 @@ const char *const drop_in_name = "50-dns";
 } // namespace
 
 ncfg_dns_view::ncfg_dns_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "dns", [this](const QString &said) {
+	      waited = true;
+	      emit reported(said);
+      })
 {
 	auto *layout = new QVBoxLayout(this);
 
@@ -111,12 +115,40 @@ ncfg_dns_view::ncfg_dns_view(ncfg_connection *connection, QWidget *parent)
 	connect(apply_button, &QPushButton::clicked, this, &ncfg_dns_view::apply_mode);
 }
 
+namespace {
+
+/* What the dns tab read, off the window's thread (10.1110). */
+struct dns_read {
+	bool         ok = false;
+	ncfg_dns_row row;
+	QString      error;
+};
+
+} /* namespace */
+
 void ncfg_dns_view::refresh()
 {
-	ncfg_dns_row row;
-	QString error;
+	read.start<dns_read>(QString(), [](ncfg_connection &reader) {
+		dns_read got;
 
-	if (!connection->dns(&row, &error)) {
+		got.ok = reader.dns(&got.row, &got.error);
+		return got;
+	}, [this](const dns_read &got) {
+		show_dns(got.ok, got.row, got.error);
+		/* This tab says nothing of a read on the status line, so where it
+		 * said it was waiting, it says what came of it -- the write's own
+		 * sentence where a write set the read off. */
+		if (waited) {
+			emit reported(said_after_read.isEmpty() ? current->text() : said_after_read);
+		}
+		waited = false;
+		said_after_read.clear();
+	});
+}
+
+void ncfg_dns_view::show_dns(bool ok, const ncfg_dns_row &row, const QString &error)
+{
+	if (!ok) {
 		current->setText(error);
 		detail->clear();
 		return;
@@ -228,10 +260,11 @@ void ncfg_dns_view::apply_mode()
 		return;
 	}
 
-	emit reported(QStringLiteral("wrote %1: dns mode is now \"%2\"%3. netcfgd puts it in effect itself; Apply... shows anything it holds back.")
+	said_after_read = QStringLiteral("wrote %1: dns mode is now \"%2\"%3. netcfgd puts it in effect itself; Apply... shows anything it holds back.")
 	          .arg(QString::fromLatin1(drop_in_name), chosen,
 	              server_list.isEmpty() ? QString()
-	                                    : QStringLiteral(", with %1 server(s)").arg(server_list.size())));
+	                                    : QStringLiteral(", with %1 server(s)").arg(server_list.size()));
+	emit reported(said_after_read);
 	emit changed();
 	refresh();
 }

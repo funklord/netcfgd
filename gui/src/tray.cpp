@@ -102,7 +102,7 @@ ncfg_tray *ncfg_tray::create(ncfg_connection *connection, QObject *parent)
 }
 
 ncfg_tray::ncfg_tray(ncfg_connection *connection, QObject *parent)
-    : QObject(parent), connection(connection)
+    : QObject(parent), connection(connection), read(connection, this, "tray")
 {
 	menu = new QMenu();
 
@@ -194,6 +194,23 @@ QStringList ncfg_tray::alarm_notices(const QByteArray &answer, QSet<QString> *kn
 	return said;
 }
 
+/* What a refresh of the tray read, off the window's thread (10.1110). */
+struct ncfg_tray_read {
+	bool                    profiles_ok = false;
+	QList<ncfg_profile_row> profiles;
+	QString                 chosen;
+	QString                 profiles_error;
+	bool                    links_ok = false;
+	QList<ncfg_link_row>    links;
+	QString                 error;
+	QString                 radio;
+	bool                    status_ok = false;
+	ncfg_wifi_status_row    status;
+	bool                    connectivity_ok = false;
+	ncfg_connectivity_row   state;
+	QList<ncfg_device_row>  devices;
+};
+
 void ncfg_tray::refresh()
 {
 	/* **Its own connection, so it reopens its own** (10.699): the window's
@@ -254,15 +271,50 @@ void ncfg_tray::refresh()
 	}
 #endif
 
+	/* Off the window's thread (10.1110): every refresh of the window comes
+	 * here, and five reads of a daemon that answers slowly stood it still. */
+	read.start<ncfg_tray_read>(QString(), [](ncfg_connection &reader) {
+		ncfg_tray_read got;
+
+		got.profiles_ok = reader.profiles(&got.profiles, &got.chosen, &got.profiles_error);
+		got.links_ok = reader.links(&got.links, &got.error);
+		if (!got.links_ok) {
+			return got;
+		}
+		for (const ncfg_link_row &link : std::as_const(got.links)) {
+			if (link.wireless) {
+				got.radio = link.name;
+				break;
+			}
+		}
+		if (!got.radio.isEmpty()) {
+			got.status_ok = reader.wifi_status(got.radio, &got.status, nullptr);
+		}
+		got.connectivity_ok = reader.connectivity(&got.state, &got.error);
+		if (got.connectivity_ok) {
+			QString ignored;
+
+			(void)reader.devices(&got.devices, &ignored);
+		}
+		return got;
+	}, [this](const ncfg_tray_read &got) { show_state(got); });
+}
+
+void ncfg_tray::show_state(const ncfg_tray_read &got)
+{
 	/* Before the link check, and unconditionally: a daemon that refuses
 	 * `links` refuses `profiles` too, and the submenu then carries the same
 	 * sentence rather than being silently empty. */
+	profiles_ok = got.profiles_ok;
+	profiles_seen = got.profiles;
+	profile_chosen = got.chosen;
+	profiles_error = got.profiles_error;
 	rebuild_profiles();
 
-	QList<ncfg_link_row> links;
-	QString error;
+	const QList<ncfg_link_row> &links = got.links;
+	const QString              &error = got.error;
 
-	if (!connection->links(&links, &error)) {
+	if (!got.links_ok) {
 		/* The daemon's own words, including a refusal naming the tier. A
 		 * tray that said "unavailable" would throw away the sentence that
 		 * says what to do about it. */
@@ -275,25 +327,15 @@ void ncfg_tray::refresh()
 		return;
 	}
 
-	radio.clear();
-	for (const ncfg_link_row &link : links) {
-		if (link.wireless) {
-			radio = link.name;
-			break;
-		}
-	}
+	radio = got.radio;
 
-	/* Which network the radio is on, so the submenu ticks it. Asked rather
-	 * than read off the scan: a scan says what was heard, not what was
-	 * joined, and the radio may have moved since. A refusal leaves nothing
-	 * ticked, which is the honest picture of "could not ask". */
 	QString current;
 	QString blocked;
 	QString own_station;
 	QStringList given_up;
 	if (!radio.isEmpty()) {
-		ncfg_wifi_status_row status;
-		if (connection->wifi_status(radio, &status, nullptr)) {
+		const ncfg_wifi_status_row &status = got.status;
+		if (got.status_ok) {
 			current = status.network;
 			blocked = status.blocked;
 			given_up = status.given_up;
@@ -318,8 +360,8 @@ void ncfg_tray::refresh()
 	 * reported itself locally connected and named a bridge to nowhere. And
 	 * the probe verdict netcfgd already computes was consulted by nothing, so
 	 * a captive portal read as connected here. */
-	ncfg_connectivity_row state;
-	if (!connection->connectivity(&state, &error)) {
+	const ncfg_connectivity_row &state = got.state;
+	if (!got.connectivity_ok) {
 		state_action->setText(error);
 		icon->setToolTip(error);
 		icon->setIcon(state_icon(ncfg_reach::offline));
@@ -361,7 +403,7 @@ void ncfg_tray::refresh()
 	if (!own_station.isEmpty()) {
 		line += QStringLiteral(" -- netcfgd's own station: %1").arg(own_station);
 	}
-	const QStringList on = rebuild_vpns(links);
+	const QStringList on = rebuild_vpns(links, got.devices);
 	if (!on.isEmpty()) {
 		line += QStringLiteral(" -- VPN %1 on").arg(on.join(QStringLiteral(", ")));
 	}
@@ -838,10 +880,11 @@ void ncfg_tray::rebuild_profiles()
 {
 	profile_menu->clear();
 
-	QList<ncfg_profile_row> found;
-	QString chosen;
-	QString error;
-	if (!connection->profiles(&found, &chosen, &error)) {
+	/* As the last refresh read them: drawn again, never asked again here. */
+	const QList<ncfg_profile_row> &found = profiles_seen;
+	const QString                 &chosen = profile_chosen;
+	const QString                 &error = profiles_error;
+	if (!profiles_ok) {
 		/* The daemon's own words, including a refusal naming the tier --
 		 * disabled rather than hidden, because a menu that silently loses an
 		 * entry looks like a machine with no profiles. */
@@ -904,14 +947,12 @@ bool ncfg_tray::vpn_is_on(const QString &name, const QString &kind,
 	return false;
 }
 
-QStringList ncfg_tray::rebuild_vpns(const QList<ncfg_link_row> &links)
+QStringList ncfg_tray::rebuild_vpns(const QList<ncfg_link_row> &links,
+                                    const QList<ncfg_device_row> &devices)
 {
-	QList<ncfg_device_row> devices;
 	QStringList on;
-	QString error;
 
 	vpn_menu->clear();
-	(void)connection->devices(&devices, &error);
 	for (const ncfg_device_row &device : devices) {
 		if (device.kind != QLatin1String("wireguard") && device.kind != QLatin1String("openvpn") &&
 		    device.kind != QLatin1String("xfrm")) {

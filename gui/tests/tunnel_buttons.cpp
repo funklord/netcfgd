@@ -155,6 +155,15 @@ int main(int argc, char **argv)
 	QObject::connect(&view, &ncfg_devices_view::reported,
 	    [&said](const QString &summary) { said = summary; });
 	view.refresh();
+	/* Read off the window's thread (10.1110): waited for, the loop turning. */
+	{
+		QElapsedTimer waited;
+
+		waited.start();
+		while (view.reading() && waited.elapsed() < 10000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		}
+	}
 	auto *table = view.findChild<QTableWidget *>();
 	auto *up = view.findChild<QPushButton *>(QStringLiteral("tunnel_up"));
 	auto *down = view.findChild<QPushButton *>(QStringLiteral("tunnel_down"));

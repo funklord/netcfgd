@@ -38,6 +38,19 @@
 
 static int failures;
 
+/* A pane reads off the window's thread (10.1110): wait, bounded, for its read
+ * and the one a write sets off to be drawn. */
+template <typename view_t>
+static void settle(const view_t &view)
+{
+	QElapsedTimer waited;
+
+	waited.start();
+	while (view.reading() && waited.elapsed() < 8000) {
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	}
+}
+
 static void check(const QString &got, const QString &want, const char *what)
 {
 	const bool ok = got == want;
@@ -141,6 +154,7 @@ int main(int argc, char **argv)
 	view.resize(480, 360);
 	view.show();
 	view.refresh();
+	settle(view);
 
 	check(shown(&view, "access_view"), QStringLiteral("any"),
 	      "view shows what the machine has");

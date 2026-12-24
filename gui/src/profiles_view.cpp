@@ -24,7 +24,8 @@ const char *const none_chosen = "(none chosen)";
 } /* namespace */
 
 ncfg_profiles_view::ncfg_profiles_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "profiles", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("profile") << QStringLiteral("source")
@@ -68,13 +69,33 @@ ncfg_profiles_view::ncfg_profiles_view(ncfg_connection *connection, QWidget *par
 	});
 }
 
-void ncfg_profiles_view::refresh()
-{
+namespace {
+
+/* What the profiles view read, off the window's thread (10.1110). */
+struct profiles_read {
+	bool ok = false;
 	QList<ncfg_profile_row> found;
 	QString chosen;
 	QString error;
+};
 
-	if (!connection->profiles(&found, &chosen, &error)) {
+} /* namespace */
+
+void ncfg_profiles_view::refresh()
+{
+	read.start<profiles_read>(QString(), [](ncfg_connection &reader) {
+		profiles_read got;
+
+		got.ok = reader.profiles(&got.found, &got.chosen, &got.error);
+		return got;
+	}, [this](const profiles_read &got) {
+		show_read(got.ok, got.found, got.chosen, got.error);
+	});
+}
+
+void ncfg_profiles_view::show_read(bool ok, const QList<ncfg_profile_row> &found, const QString &chosen, const QString &error)
+{
+	if (!ok) {
 		table->show_error(error);
 		emit reported(error);
 		return;

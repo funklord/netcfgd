@@ -48,7 +48,19 @@ struct ncfg_client {
 	void (*waiting)(void *context, unsigned seconds);
 	void  *waiting_context;
 	int    busy; /* in a request that is waiting, where `waiting` may ask again */
+	/* The way to `at`, fixed when it was opened for another thread (10.1110);
+	 * "" where each request looks it up in this process's shared record. */
+	char   route[1100];
+	int    route_via_root;
 };
+
+void ncfg_client_set_route(ncfg_client_t *client, const char *socket, int via_root)
+{
+	if (client && client->at[0]) {
+		(void)snprintf(client->route, sizeof(client->route), "%s", socket ? socket : "");
+		client->route_via_root = socket && *socket && via_root;
+	}
+}
 
 void ncfg_client_set_waiting(ncfg_client_t *client,
     void (*waiting)(void *context, unsigned seconds), void *context)
@@ -433,7 +445,12 @@ static ncfg_json_doc_t *request_once(ncfg_client_t *client, const char *request,
 		size_t answer_length = 0;
 		int    settles = 0;
 
-		if (!ncfg_fuzznet_at_socket_for(client->at, socket, sizeof(socket))) {
+		int via_root = 0;
+
+		if (client->route[0]) {
+			(void)snprintf(socket, sizeof(socket), "%s", client->route);
+			via_root = client->route_via_root;
+		} else if (!ncfg_fuzznet_route_for(client->at, socket, sizeof(socket), &via_root)) {
 			set_error(err, err_size, "this user's host socket path does not fit");
 			client->broken = 1;
 			return NULL;
@@ -449,8 +466,8 @@ static ncfg_json_doc_t *request_once(ncfg_client_t *client, const char *request,
 			}
 			settles = how == NCFG_SETTLES;
 		}
-		if (!ncfg_fuzznet_ask_at(socket, client->at, request, &answer, &answer_length, err,
-		        err_size)) {
+		if (!ncfg_fuzznet_ask_routed(socket, client->at, via_root, request, &answer,
+		        &answer_length, err, err_size)) {
 			client->broken = 1;
 			return NULL;
 		}

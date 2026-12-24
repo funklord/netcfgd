@@ -22,6 +22,8 @@
 #ifndef NCFG_PROFILES_VIEW_H
 #define NCFG_PROFILES_VIEW_H
 
+#include "pane_read.h"
+
 #include <QWidget>
 
 class QPushButton;
@@ -34,6 +36,8 @@ class ncfg_profiles_view : public QWidget {
 
 public:
 	explicit ncfg_profiles_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -65,6 +69,9 @@ private:
 	QPushButton     *use_button;
 	QPushButton     *save_button;
 	QPushButton     *delete_button;
+	/* What a refresh read, drawn (10.1110). */
+	void show_read(bool ok, const QList<ncfg_profile_row> &found, const QString &chosen, const QString &error);
+	ncfg_pane_read read;
 };
 
 #endif /* NCFG_PROFILES_VIEW_H */

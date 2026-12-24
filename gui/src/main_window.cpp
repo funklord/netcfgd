@@ -344,7 +344,12 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 * nodes would be one more thing to not understand. */
 	if (nodes->count() > (ncfg_device_has_local() ? 1 : 0)) {
 		fleet = new ncfg_fleet_view([this]() {
-			QStringList found = estate_members();
+			/* **What the last look found** (10.1110), not a look of its own:
+			 * that asked fuzznet on the window's thread, up to 4 s a time
+			 * while a round waited on a machine that is off. The looks run
+			 * off it (10.1104), and one that finds the estate changed asks the
+			 * fleet a round. */
+			QStringList found = members_seen;
 			const QString here = this->connection->node();
 
 			/* The host this window is on, estate or not: a paired machine

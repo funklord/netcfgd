@@ -22,6 +22,7 @@
 #define NCFG_BLUETOOTH_VIEW_H
 
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 #include <QList>
 #include <QWidget>
@@ -35,6 +36,8 @@ class ncfg_bluetooth_view : public QWidget {
 
 public:
 	explicit ncfg_bluetooth_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -60,6 +63,9 @@ private:
 	 * that says why an empty one is empty. What is this view's own is turning
 	 * a row into strings, which is below. */
 	ncfg_table_view *table;
+	/* What a refresh read, drawn (10.1110). */
+	void show_read(bool ok, const QList<ncfg_bluetooth_row> &found, const QString &error);
+	ncfg_pane_read read;
 };
 
 #endif /* NCFG_BLUETOOTH_VIEW_H */

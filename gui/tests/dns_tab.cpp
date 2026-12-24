@@ -91,6 +91,18 @@ static void stop(QProcess *daemon)
 	daemon->waitForFinished(2000);
 }
 
+/* A pane reads off the window's thread (10.1110): wait, bounded, for its read
+ * and the one a write sets off to be drawn. */
+static void settle(const ncfg_dns_view &view)
+{
+	QElapsedTimer waited;
+
+	waited.start();
+	while (view.reading() && waited.elapsed() < 8000) {
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	}
+}
+
 static QString dns_of(ncfg_connection *connection)
 {
 	ncfg_dns_row row;
@@ -128,6 +140,7 @@ int main(int argc, char **argv)
 
 	ncfg_dns_view view(&connection);
 	view.refresh();
+	settle(view);
 	auto *servers = view.findChild<QLineEdit *>(QStringLiteral("dns_servers"));
 	auto *search = view.findChild<QLineEdit *>(QStringLiteral("dns_search"));
 	const QString file = work.path() + QStringLiteral("/etc/conf.d/50-dns.conf");
@@ -135,12 +148,15 @@ int main(int argc, char **argv)
 	servers->setText(QStringLiteral("9.9.9.9, 2620:fe::fe"));
 	search->setText(QStringLiteral("home.example"));
 	QMetaObject::invokeMethod(&view, "apply_mode");
+	settle(view);
 	check(dns_of(&connection), QStringLiteral("none | 9.9.9.9,2620:fe::fe | home.example"),
 	    "servers and a search domain are written and compiled back");
 
 	/* Pressing set again with what refresh loaded changes nothing. */
 	view.refresh();
+	settle(view);
 	QMetaObject::invokeMethod(&view, "apply_mode");
+	settle(view);
 	check(dns_of(&connection), QStringLiteral("none | 9.9.9.9,2620:fe::fe | home.example"),
 	    "set again untouched writes the same");
 
@@ -152,6 +168,7 @@ int main(int argc, char **argv)
 	before_file.close();
 	servers->setText(QStringLiteral("9.9.9.9\" ]\n"));
 	QMetaObject::invokeMethod(&view, "apply_mode");
+	settle(view);
 	QFile after_file(file);
 	const QByteArray after = after_file.open(QIODevice::ReadOnly) ? after_file.readAll()
 	                                                              : QByteArray("<gone>");
@@ -162,6 +179,7 @@ int main(int argc, char **argv)
 	servers->clear();
 	search->clear();
 	QMetaObject::invokeMethod(&view, "apply_mode");
+	settle(view);
 	check(dns_of(&connection), QStringLiteral("none |  | "), "blank fields leave none");
 
 	daemon.kill();
@@ -188,11 +206,13 @@ int main(int argc, char **argv)
 	QObject::connect(&other_view, &ncfg_dns_view::reported,
 	    [&said](const QString &summary) { said = summary; });
 	other_view.refresh();
+	settle(other_view);
 	/* Routing domains are the tab's since 10.1011's window pass: loaded,
 	 * and saved untouched as they were. */
 	check(other_view.findChild<QLineEdit *>(QStringLiteral("dns_domains"))->text(),
 	    QStringLiteral("~corp.example home.example"), "a block's routing domains load");
 	QMetaObject::invokeMethod(&other_view, "apply_mode");
+	settle(other_view);
 	check(dns_of(&other_connection), QStringLiteral("resolved |  |  | ~corp.example home.example"),
 	    "  and are saved with the block, not deleted by it");
 	second.kill();
@@ -217,7 +237,9 @@ int main(int argc, char **argv)
 	QObject::connect(&third_view, &ncfg_dns_view::reported,
 	    [&said](const QString &summary) { said = summary; });
 	third_view.refresh();
+	settle(third_view);
 	QMetaObject::invokeMethod(&third_view, "apply_mode");
+	settle(third_view);
 	check(said.contains(QStringLiteral("does not edit")) ? QStringLiteral("refused") : said,
 	    QStringLiteral("refused"), "a block with options is refused, not saved without them");
 	third.kill();

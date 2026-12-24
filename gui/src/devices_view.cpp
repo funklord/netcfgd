@@ -22,7 +22,8 @@ extern "C" {
 #include <QVBoxLayout>
 
 ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "devices", [this](const QString &said) { emit reported(said); })
 {
 	/* What it is called, what kind of thing it is, whether the kernel has it,
 	 * whether netcfgd manages it, what extra policy it carries, and the two
@@ -127,27 +128,50 @@ void ncfg_devices_view::set_tunnel(bool activate)
 	                       : QStringLiteral("turned %1 off").arg(name));
 }
 
+namespace {
+
+/* What the devices view read, off the window's thread (10.1110). */
+struct devices_read {
+	bool                   ok = false;
+	QString                error;
+	QList<ncfg_device_row> rows;
+	/* The cards; empty where that read failed, which costs a column only. */
+	QList<ncfg_link_row>   links;
+};
+
+} /* namespace */
+
 void ncfg_devices_view::refresh()
 {
-	QString error;
-	if (!connection->devices(&rows, &error)) {
-		/* The daemon's own words: a refusal names the tier that would have
-		 * been needed (0013), and replacing that with "could not load" throws
-		 * away the one sentence that says what to do about it. */
-		table->show_error(error);
-		emit reported(error);
-		return;
-	}
+	read.start<devices_read>(QString(), [](ncfg_connection &reader) {
+		devices_read got;
 
-	/* The cards, by link name. A read that fails costs this column only. */
-	QHash<QString, ncfg_link_row> cards;
-	{
-		QList<ncfg_link_row> links;
-		if (connection->links(&links, nullptr)) {
-			for (const ncfg_link_row &link : links) {
-				cards.insert(link.name, link);
-			}
+		got.ok = reader.devices(&got.rows, &got.error);
+		if (got.ok && !reader.links(&got.links, nullptr)) {
+			got.links.clear();
 		}
+		return got;
+	}, [this](const devices_read &got) {
+		rows = got.rows;
+		if (!got.ok) {
+			/* The daemon's own words: a refusal names the tier that would
+			 * have been needed (0013), and replacing that with "could not
+			 * load" throws away the one sentence that says what to do about
+			 * it. */
+			table->show_error(got.error);
+			emit reported(got.error);
+			return;
+		}
+		show_devices(got.links);
+	});
+}
+
+void ncfg_devices_view::show_devices(const QList<ncfg_link_row> &links)
+{
+	/* The cards, by link name. */
+	QHash<QString, ncfg_link_row> cards;
+	for (const ncfg_link_row &link : links) {
+		cards.insert(link.name, link);
 	}
 	QList<QStringList> drawn;
 	QStringList        tips;

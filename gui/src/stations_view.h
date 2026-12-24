@@ -22,16 +22,21 @@
 #ifndef NCFG_STATIONS_VIEW_H
 #define NCFG_STATIONS_VIEW_H
 
+#include "pane_read.h"
+
 #include <QWidget>
 
 class ncfg_connection;
 class ncfg_table_view;
+struct ncfg_stations_read;
 
 class ncfg_stations_view : public QWidget {
 	Q_OBJECT
 
 public:
 	explicit ncfg_stations_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -40,8 +45,11 @@ signals:
 	void reported(const QString &summary);
 
 private:
+	void show_stations(const ncfg_stations_read &got);
+
 	ncfg_connection *connection;
 	ncfg_table_view *table;
+	ncfg_pane_read   read;
 };
 
 #endif /* NCFG_STATIONS_VIEW_H */

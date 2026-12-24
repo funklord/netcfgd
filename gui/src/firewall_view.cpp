@@ -161,7 +161,8 @@ QString matches(const ncfg_firewall_rule_row &rule)
 } // namespace
 
 ncfg_firewall_view::ncfg_firewall_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "firewall", [this](const QString &said) { emit reported(said); })
 {
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
@@ -300,25 +301,75 @@ ncfg_firewall_view::ncfg_firewall_view(ncfg_connection *connection, QWidget *par
 	});
 }
 
+/* What the firewall tab read, off the window's thread (10.1110). */
+struct ncfg_firewall_read {
+	bool                                    ok = false;
+	ncfg_firewall_settings                  found;
+	QString                                 error;
+	bool                                    files_ok = false;
+	QList<ncfg_config_row>                  files;
+	bool                                    counted = false;
+	QHash<QString, ncfg_firewall_count_row> counts;
+	bool                                    elsewhere_ok = false;
+	ncfg_firewall_elsewhere_rows            elsewhere;
+	QString                                 elsewhere_error;
+	bool                                    offered = false;
+};
+
 void ncfg_firewall_view::refresh()
 {
-	ncfg_firewall_settings found;
-	QString                error;
+	read.start<ncfg_firewall_read>(QString(), [](ncfg_connection &reader) {
+		ncfg_firewall_read got;
 
+		got.ok = reader.firewall(&got.found, &got.error);
+		if (!got.ok) {
+			return got;
+		}
+		const ncfg_firewall_settings &settings = got.found;
+
+		got.files_ok = reader.configs(&got.files, nullptr);
+		/* What each rule has matched (10.901). A read that fails costs this
+		 * column and nothing else, as UPnP's mappings cost their rows. */
+		got.counted = reader.firewall_counts(&got.counts, nullptr);
+		/* What else filters this machine, as text (10.1034). */
+		got.elsewhere_ok = reader.firewall_elsewhere(&got.elsewhere, &got.elsewhere_error);
+		if (got.elsewhere_ok) {
+			const ncfg_firewall_elsewhere_rows &found = got.elsewhere;
+
+			got.offered = !settings.present && (!found.legacy4.isEmpty() ||
+			    !found.legacy6.isEmpty() || !found.neighbours.isEmpty());
+			/* Or netcfgd has the firewall and iptables still translates
+			 * (10.1066), or firewalld does beside it (10.1064), or a table of
+			 * nft's own (10.1070); asked only of a firewall that was taken
+			 * over. */
+			if (settings.present &&
+			    (!found.neighbours.filter(QStringLiteral("inet firewalld/")).isEmpty() ||
+			        !settings.replaces.filter(QStringLiteral("nftables:")).isEmpty() ||
+			        (!settings.replaces.filter(QStringLiteral("iptables:filter/")).isEmpty() &&
+			            settings.replaces.filter(QStringLiteral("iptables:nat/")).isEmpty()))) {
+				ncfg_firewall_import_rows rest;
+				got.offered = reader.firewall_import(&rest, nullptr) && !rest.text.isEmpty();
+			}
+		}
+		return got;
+	}, [this](const ncfg_firewall_read &got) { show_firewall(got); });
+}
+
+void ncfg_firewall_view::show_firewall(const ncfg_firewall_read &got)
+{
 	places.clear();
-	if (!connection->firewall(&found, &error)) {
+	if (!got.ok) {
 		settings = ncfg_firewall_settings();
-		table->show_error(error);
-		emit reported(error);
+		table->show_error(got.error);
+		emit reported(got.error);
 		return;
 	}
-	settings = found;
+	settings = got.found;
 	{
-		QList<ncfg_config_row> files;
-		QStringList            words;
+		QStringList words;
 
-		if (connection->configs(&files, nullptr)) {
-			words = defined_presets(files);
+		if (got.files_ok) {
+			words = defined_presets(got.files);
 		}
 		for (const QString &used : settings.presets) {
 			if (!words.contains(used)) {
@@ -352,10 +403,8 @@ void ncfg_firewall_view::refresh()
 		{ "prerouting", &settings.prerouting, prerouting_policy },
 		{ "postrouting", &settings.postrouting, postrouting_policy },
 	};
-	/* What each rule has matched (10.901). A read that fails costs this
-	 * column and nothing else, as UPnP's mappings cost their rows. */
-	QHash<QString, ncfg_firewall_count_row> counts;
-	const bool counted = connection->firewall_counts(&counts, nullptr);
+	const QHash<QString, ncfg_firewall_count_row> &counts = got.counts;
+	const bool counted = got.counted;
 	QList<QStringList> rows;
 	for (const auto &one : chains) {
 		/* A chain netcfgd writes, by its policy; one it does not -- no
@@ -432,7 +481,7 @@ void ncfg_firewall_view::refresh()
 		}
 	}
 	table->show_rows(rows);
-	show_elsewhere();
+	show_elsewhere(got.elsewhere_ok, got.elsewhere, got.elsewhere_error, got.offered);
 	/* Room for what filters: the rules where netcfgd holds some, what else
 	 * does where it holds none. */
 	if (auto *box = qobject_cast<QVBoxLayout *>(layout())) {
@@ -459,27 +508,14 @@ void ncfg_firewall_view::refresh()
 
 /* What else filters this machine, as text (10.1034): nftables chains other
  * programs hold at netcfgd's hooks, then legacy iptables' rules. */
-void ncfg_firewall_view::show_elsewhere()
+void ncfg_firewall_view::show_elsewhere(bool ok, const ncfg_firewall_elsewhere_rows &found,
+                                        const QString &error, bool offered)
 {
-	ncfg_firewall_elsewhere_rows found;
-	QString                      error;
-	QStringList                  text;
+	QStringList text;
 
-	if (!connection->firewall_elsewhere(&found, &error)) {
+	if (!ok) {
 		elsewhere->setPlainText(QStringLiteral("could not be read: %1").arg(error));
 		return;
-	}
-	bool offered = !settings.present && (!found.legacy4.isEmpty() || !found.legacy6.isEmpty() ||
-	    !found.neighbours.isEmpty());
-	/* Or netcfgd has the firewall and iptables still translates (10.1066), or
-	 * firewalld does beside it (10.1064), or a table of nft's own (10.1070);
-	 * asked only of a firewall that was taken over. */
-	if (settings.present && (!found.neighbours.filter(QStringLiteral("inet firewalld/")).isEmpty() ||
-	        !settings.replaces.filter(QStringLiteral("nftables:")).isEmpty() ||
-	        (!settings.replaces.filter(QStringLiteral("iptables:filter/")).isEmpty() &&
-	            settings.replaces.filter(QStringLiteral("iptables:nat/")).isEmpty()))) {
-		ncfg_firewall_import_rows rest;
-		offered = connection->firewall_import(&rest, nullptr) && !rest.text.isEmpty();
 	}
 	import_button->setVisible(offered);
 	if (!found.neighbours.isEmpty()) {
@@ -557,6 +593,11 @@ bool ncfg_firewall_view::write(const ncfg_firewall_settings &next, const QString
 	}
 	emit reported(QStringLiteral("wrote %1: %2. netcfgd puts it in effect itself; Apply... shows anything it holds back.")
 	                  .arg(QString::fromLatin1(ncfg_firewall_drop_in), said));
+	/* **What was written is what the next change starts from**, before the
+	 * read that confirms it lands (10.1110): the read is off the window's
+	 * thread now, and a second change made meanwhile was built on the
+	 * settings before the first and wrote it away. */
+	settings = next;
 	refresh();
 	emit changed();
 	return true;

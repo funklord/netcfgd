@@ -12,7 +12,8 @@
 #include <QVBoxLayout>
 
 ncfg_block_lists_view::ncfg_block_lists_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "block lists", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("name") << QStringLiteral("blocks") << QStringLiteral("allows");
@@ -61,10 +62,33 @@ void ncfg_block_lists_view::new_list()
 	open(ncfg_block_list_row());
 }
 
+namespace {
+
+/* What the block lists view read, off the window's thread (10.1110). */
+struct block_lists_read {
+	bool ok = false;
+	QList<ncfg_block_list_row> lists;
+	QString error;
+};
+
+} /* namespace */
+
 void ncfg_block_lists_view::refresh()
 {
-	QString error;
-	if (!connection->block_lists(&lists, &error)) {
+	read.start<block_lists_read>(QString(), [](ncfg_connection &reader) {
+		block_lists_read got;
+
+		got.ok = reader.block_lists(&got.lists, &got.error);
+		return got;
+	}, [this](const block_lists_read &got) {
+		show_read(got.ok, got.lists, got.error);
+	});
+}
+
+void ncfg_block_lists_view::show_read(bool ok, const QList<ncfg_block_list_row> &read_lists, const QString &error)
+{
+	lists = read_lists;
+	if (!ok) {
 		lists.clear();
 		table->show_error(error);
 		emit reported(error);

@@ -601,6 +601,7 @@ typedef struct {
 	int         wait_ms;    /* for `ask` on this machine; else fuzznet's round */
 	int         ran_maybe;  /* the request may have reached the daemon */
 	int         by_ask;     /* through root, `ask` even for what may be a read */
+	int         via_root;   /* `path` is root's node, decided by whoever chose it */
 } asked_t;
 
 #define MAY_NOT "this user may not look at this machine's network"
@@ -652,9 +653,8 @@ static int fuzznet_page(void *context, size_t from, char *page, size_t cap, size
 		const char *request = asked->staged[0] ? asked->staged : asked->request;
 		/* Through root's node a read goes by `askview`, the procedure it
 		 * grants a reader at other hosts; a change by `ask`, an admin's. */
-		const char *procedure = asked->host && at_root[0] && !asked->staged[0] &&
-		        !asked->by_ask && strcmp(asked->path, at_root) == 0 &&
-		        !ncfg_fuzznet_request_writes(request)
+		const char *procedure = asked->host && asked->via_root && !asked->staged[0] &&
+		        !asked->by_ask && !ncfg_fuzznet_request_writes(request)
 		    ? "askview" : "ask";
 		int wrote = asked->host
 		    ? snprintf(line, sizeof(line), "rrpc %s at %s %zu %s", procedure, asked->host, from,
@@ -1119,6 +1119,24 @@ static int send_in_pieces(const char *socket, const char *host, const char *requ
 int ncfg_fuzznet_ask_at(const char *socket, const char *host, const char *request, char **out,
     size_t *length, char *err, size_t err_size)
 {
+	return ncfg_fuzznet_ask_routed(socket, host, socket && at_root[0] && strcmp(socket, at_root) == 0,
+	    request, out, length, err, err_size);
+}
+
+int ncfg_fuzznet_route_for(const char *host, char *out, size_t out_size, int *via_root)
+{
+	if (!ncfg_fuzznet_at_socket_for(host, out, out_size)) {
+		return 0;
+	}
+	if (via_root) {
+		*via_root = at_root[0] && strcmp(out, at_root) == 0;
+	}
+	return 1;
+}
+
+int ncfg_fuzznet_ask_routed(const char *socket, const char *host, int via_root,
+    const char *request, char **out, size_t *length, char *err, size_t err_size)
+{
 	asked_t asked;
 	size_t  at;
 
@@ -1142,6 +1160,7 @@ int ncfg_fuzznet_ask_at(const char *socket, const char *host, const char *reques
 	asked.path = socket;
 	asked.host = host;
 	asked.request = request;
+	asked.via_root = via_root;
 	if (strlen(request) > ASK_PIECE) {
 		if (!send_in_pieces(socket, host, request, err, err_size)) {
 			return 0;
@@ -1157,8 +1176,7 @@ int ncfg_fuzznet_ask_at(const char *socket, const char *host, const char *reques
 	 * given before anything runs, so asking again runs it once.
 	 */
 	{
-		const int by_view = at_root[0] && !asked.staged[0] && strcmp(socket, at_root) == 0 &&
-		    !ncfg_fuzznet_request_writes(request);
+		const int by_view = via_root && !asked.staged[0] && !ncfg_fuzznet_request_writes(request);
 		const int got = pages_of_work(&asked, out, length, err, err_size);
 
 		if (!by_view || (got ? !(strstr(*out, "\"error\"") &&
@@ -1175,6 +1193,7 @@ int ncfg_fuzznet_ask_at(const char *socket, const char *host, const char *reques
 		asked.path = socket;
 		asked.host = host;
 		asked.request = request;
+		asked.via_root = via_root;
 		asked.by_ask = 1;
 		if (err && err_size) {
 			err[0] = '\0';

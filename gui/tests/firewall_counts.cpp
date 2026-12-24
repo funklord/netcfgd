@@ -39,6 +39,19 @@
 
 static int failures;
 
+/* A pane reads off the window's thread (10.1110): wait, bounded, for its read
+ * and the one a write sets off to be drawn. */
+template <typename view_t>
+static void settle(const view_t &view)
+{
+	QElapsedTimer waited;
+
+	waited.start();
+	while (view.reading() && waited.elapsed() < 8000) {
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	}
+}
+
 static void check(const QString &got, const QString &want, const char *what)
 {
 	const bool ok = got == want;
@@ -54,6 +67,7 @@ static void check(const QString &got, const QString &want, const char *what)
 static QString matched(ncfg_firewall_view *view, const QString &name)
 {
 	view->refresh();
+	settle(*view);
 	auto *cells = view->findChild<QTableWidget *>();
 	if (!cells) {
 		return QStringLiteral("<no table>");
@@ -239,6 +253,7 @@ int main(int argc, char **argv)
 		const QMetaObject::Connection listening = QObject::connect(&view,
 		    &ncfg_firewall_view::reported, [&said](const QString &summary) { said = summary; });
 		view.refresh();
+		settle(view);
 		for (int at = 0; cells && at < cells->rowCount(); at++) {
 			if (cells->item(at, 1) && cells->item(at, 1)->text() == QLatin1String("web/http")) {
 				row = at;
@@ -249,6 +264,7 @@ int main(int argc, char **argv)
 		if (row >= 0 && up) {
 			cells->selectRow(row);
 			up->click();
+			settle(view);
 		}
 		check(said.contains(QStringLiteral("preset `web`"))
 		        ? QStringLiteral("refused") : QStringLiteral("not refused"),
@@ -268,6 +284,7 @@ int main(int argc, char **argv)
 		if (slot_row >= 0 && up) {
 			cells->selectRow(slot_row);
 			up->click();
+			settle(view);
 		}
 		check(said.contains(QStringLiteral("ncfg slot")) ? QStringLiteral("refused")
 		                                                 : QStringLiteral("not refused"),
@@ -310,6 +327,7 @@ int main(int argc, char **argv)
 		}
 		if (auto *set = view.findChild<QPushButton *>(QStringLiteral("firewall_set_presets"))) {
 			set->click();
+			settle(view);
 		}
 		{
 			ncfg_firewall_settings ticked;

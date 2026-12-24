@@ -67,12 +67,14 @@
 /* For `ncfg_rung_t` and `ncfg_connectivity_row`: the tray renders the daemon's
  * answer and does not compute one (0243). */
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 class QAction;
 class QMenu;
 class QSystemTrayIcon;
 
 class ncfg_connection;
+struct ncfg_tray_read;
 
 /*
  * What a tray icon can honestly claim, from what is observable here.
@@ -247,9 +249,19 @@ private:
 	 * would go quietly stale, which is the failure this tray exists to not
 	 * have. */
 	void rebuild_profiles();
+	/* What the last read said of the profiles, which `rebuild_profiles`
+	 * draws: asked with the rest of a refresh, off the window's thread. */
+	QList<ncfg_profile_row>      profiles_seen;
+	QString                      profile_chosen;
+	QString                      profiles_error;
+	bool                         profiles_ok = false;
+	/* What a refresh read, drawn (10.1110). */
+	void show_state(const ncfg_tray_read &got);
+	ncfg_pane_read               read;
 	/* One tick for each VPN this machine's configuration has, and no submenu
 	 * where it has none. Answers the names of those that are on. */
-	QStringList rebuild_vpns(const QList<ncfg_link_row> &links);
+	QStringList rebuild_vpns(const QList<ncfg_link_row> &links,
+	                         const QList<ncfg_device_row> &devices);
 	void set_vpn(const QString &name, bool on);
 };
 

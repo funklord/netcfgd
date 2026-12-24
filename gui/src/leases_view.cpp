@@ -11,7 +11,8 @@
 #include <QVBoxLayout>
 
 ncfg_leases_view::ncfg_leases_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "leases", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("interface") << QStringLiteral("address")
@@ -22,12 +23,32 @@ ncfg_leases_view::ncfg_leases_view(ncfg_connection *connection, QWidget *parent)
 	layout->addWidget(table);
 }
 
-void ncfg_leases_view::refresh()
-{
+namespace {
+
+struct leases_read {
 	QList<ncfg_lease_row> found;
 	QString               error;
+	bool                  ok = false;
+};
 
-	if (!connection->leases(&found, &error)) {
+} /* namespace */
+
+void ncfg_leases_view::refresh()
+{
+	/* Off the window's thread (10.1110): the read, then what it is shown as. */
+	read.start<leases_read>(QString(), [](ncfg_connection &reader) {
+		leases_read got;
+
+		got.ok = reader.leases(&got.found, &got.error);
+		return got;
+	}, [this](const leases_read &got) {
+		show_leases(got.ok, got.found, got.error);
+	});
+}
+
+void ncfg_leases_view::show_leases(bool ok, const QList<ncfg_lease_row> &found, const QString &error)
+{
+	if (!ok) {
 		table->show_error(error);
 		emit reported(error);
 		return;

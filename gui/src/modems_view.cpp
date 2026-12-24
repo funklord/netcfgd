@@ -73,7 +73,8 @@ QString resolvers_of(ncfg_connection *connection, const QString &device)
 } /* namespace */
 
 ncfg_modems_view::ncfg_modems_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "modems", [this](const QString &said) { emit reported(said); })
 {
 	/* In the order the questions get asked: which device, what was asked for,
 	 * what is in force, whether netcfgd is mid-switch, the APN, and which card
@@ -90,12 +91,38 @@ ncfg_modems_view::ncfg_modems_view(ncfg_connection *connection, QWidget *parent)
 	layout->addWidget(table);
 }
 
+namespace {
+
+/* What the modems view read, off the window's thread (10.1110). */
+struct modems_read {
+	bool ok = false;
+	QList<ncfg_modem_row> found;
+	/* Each modem's `nameservers` cell, by `resolvers_of`: a read too. */
+	QStringList resolvers;
+	QString error;
+};
+
+} /* namespace */
+
 void ncfg_modems_view::refresh()
 {
-	QList<ncfg_modem_row> found;
-	QString error;
+	read.start<modems_read>(QString(), [](ncfg_connection &reader) {
+		modems_read got;
 
-	if (!connection->modems(&found, &error)) {
+		got.ok = reader.modems(&got.found, &got.error);
+		for (const ncfg_modem_row &modem : std::as_const(got.found)) {
+			got.resolvers << resolvers_of(&reader, modem.device);
+		}
+		return got;
+	}, [this](const modems_read &got) {
+		show_read(got.ok, got.found, got.resolvers, got.error);
+	});
+}
+
+void ncfg_modems_view::show_read(bool ok, const QList<ncfg_modem_row> &found,
+                                 const QStringList &resolvers, const QString &error)
+{
+	if (!ok) {
 		table->show_error(error);
 		emit reported(error);
 		return;
@@ -112,7 +139,7 @@ void ncfg_modems_view::refresh()
 		cells << modem.selected;
 		cells << state_of(modem);
 		cells << modem.apn;
-		cells << resolvers_of(connection, modem.device);
+		cells << resolvers.value(int(rows.size()));
 		cells << cards_of(modem);
 		rows << cells;
 	}

@@ -20,7 +20,8 @@
 #include <QVBoxLayout>
 
 ncfg_hooks_view::ncfg_hooks_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "hooks", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("interface") << QStringLiteral("phase") << QStringLiteral("path");
@@ -123,13 +124,33 @@ void ncfg_hooks_view::add_hook()
 	emit changed();
 }
 
-void ncfg_hooks_view::refresh()
-{
+namespace {
+
+/* What the hooks view read, off the window's thread (10.1110). */
+struct hooks_read {
+	bool ok = false;
 	QList<ncfg_hook_row> found;
 	QString error;
+};
 
+} /* namespace */
+
+void ncfg_hooks_view::refresh()
+{
+	read.start<hooks_read>(QString(), [](ncfg_connection &reader) {
+		hooks_read got;
+
+		got.ok = reader.hooks(&got.found, &got.error);
+		return got;
+	}, [this](const hooks_read &got) {
+		show_read(got.ok, got.found, got.error);
+	});
+}
+
+void ncfg_hooks_view::show_read(bool ok, const QList<ncfg_hook_row> &found, const QString &error)
+{
 	rows.clear();
-	if (!connection->hooks(&found, &error)) {
+	if (!ok) {
 		table->show_error(error);
 		emit reported(error);
 		return;

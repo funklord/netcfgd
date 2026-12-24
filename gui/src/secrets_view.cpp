@@ -37,7 +37,8 @@ QString state_of(const ncfg_secret_row &secret)
 } /* namespace */
 
 ncfg_secrets_view::ncfg_secrets_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "secrets", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("name") << QStringLiteral("state") << QStringLiteral("used by");
@@ -51,7 +52,8 @@ ncfg_secrets_view::ncfg_secrets_view(ncfg_connection *connection, QWidget *paren
 	forget_button = new QPushButton(QStringLiteral("forget"), this);
 	forget_button->setObjectName(QStringLiteral("forget_secret"));
 	forget_button->setEnabled(false);
-	if (connection->tiers().root == 0) {
+	root_held = connection->tiers().root != 0;
+	if (!root_held) {
 		forget_button->setToolTip(
 		    QStringLiteral("removing a credential needs the `admin` tier, which this "
 		               "connection does not have"));
@@ -66,7 +68,7 @@ ncfg_secrets_view::ncfg_secrets_view(ncfg_connection *connection, QWidget *paren
 	store_button = new QPushButton(QStringLiteral("store..."), this);
 	store_button->setObjectName(QStringLiteral("store_secret"));
 	store_button->setEnabled(false);
-	if (connection->tiers().root == 0) {
+	if (!root_held) {
 		store_button->setToolTip(
 		    QStringLiteral("storing a credential needs the admin tier, which this "
 		               "connection does not have"));
@@ -79,7 +81,7 @@ ncfg_secrets_view::ncfg_secrets_view(ncfg_connection *connection, QWidget *paren
 	show_button = new QPushButton(QStringLiteral("show..."), this);
 	show_button->setObjectName(QStringLiteral("show_secret"));
 	show_button->setEnabled(false);
-	if (connection->tiers().root == 0) {
+	if (!root_held) {
 		show_button->setToolTip(
 		    QStringLiteral("showing a credential needs the admin tier, which this "
 		               "connection does not have"));
@@ -101,13 +103,13 @@ ncfg_secrets_view::ncfg_secrets_view(ncfg_connection *connection, QWidget *paren
 		 * live for it would be offering to fix the wrong half of the fault.
 		 */
 		const bool stored = row >= 0 && row < shown.size() && shown.at(row).stored;
-		forget_button->setEnabled(stored && connection->tiers().root != 0);
+		forget_button->setEnabled(stored && root_held);
 		/* And the other half: a MISSING row is what `store` mends. A stored
 		 * one is replaced by forgetting it first, so a value nobody else has
 		 * is never overwritten by a click (0042). */
 		store_button->setEnabled(row >= 0 && row < shown.size() && !stored &&
-		                         connection->tiers().root != 0);
-		show_button->setEnabled(stored && connection->tiers().root != 0 &&
+		                         root_held);
+		show_button->setEnabled(stored && root_held &&
 		                        connection->node().isEmpty());
 	});
 
@@ -164,6 +166,7 @@ void ncfg_secrets_view::forget_selected()
 	refresh();
 	const QString said = QStringLiteral("forgot the credential \"%1\"").arg(secret.name);
 	emit reported(said);
+	said_after_read = said;
 }
 
 void ncfg_secrets_view::store_selected()
@@ -189,7 +192,8 @@ void ncfg_secrets_view::store_selected()
 		return;
 	}
 	refresh();
-	emit reported(QStringLiteral("stored the credential \"%1\"").arg(secret.name));
+	said_after_read = QStringLiteral("stored the credential \"%1\"").arg(secret.name);
+	emit reported(said_after_read);
 }
 
 void ncfg_secrets_view::show_selected()
@@ -221,12 +225,43 @@ void ncfg_secrets_view::show_selected()
 	ncfg_exec(&box);
 }
 
+namespace {
+
+/* What the secrets view read, off the window's thread (10.1110). */
+struct secrets_read {
+	bool ok = false;
+	QList<ncfg_secret_row> found;
+	/* Whether the connection holds `root`, asked with the list: a `hello`
+	 * of its own, which the buttons used to ask on every click. */
+	bool root = false;
+	QString error;
+};
+
+} /* namespace */
+
 void ncfg_secrets_view::refresh()
 {
-	QList<ncfg_secret_row> found;
-	QString error;
+	read.start<secrets_read>(QString(), [](ncfg_connection &reader) {
+		secrets_read got;
 
-	if (!connection->secrets(&found, &error)) {
+		got.ok = reader.secrets(&got.found, &got.error);
+		got.root = reader.tiers().root != 0;
+		return got;
+	}, [this](const secrets_read &got) {
+		root_held = got.root;
+		show_read(got.ok, got.found, got.error);
+		/* The person's act is said after the count the read draws, as when
+		 * this read was made before the sentence (10.1110). */
+		if (!said_after_read.isEmpty()) {
+			emit reported(said_after_read);
+			said_after_read.clear();
+		}
+	});
+}
+
+void ncfg_secrets_view::show_read(bool ok, const QList<ncfg_secret_row> &found, const QString &error)
+{
+	if (!ok) {
 		table->show_error(error);
 		emit reported(error);
 		return;

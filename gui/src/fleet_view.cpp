@@ -42,6 +42,10 @@
 #include <cstdlib>
 #endif
 
+#include <QCoreApplication>
+#include <QPointer>
+#include <QThreadPool>
+
 extern "C" {
 #include "ncfg_fuzznet.h"
 }
@@ -270,22 +274,18 @@ void ncfg_fleet_view::refresh()
 	}
 	waiting = keys;
 	ask_holds();
+	QStringList nameless;
 	for (const QString &key : keys) {
 		ncfg_fleet_row &row = rows[key];
 
 		if (row.state.isEmpty()) {
 			row.state = QStringLiteral("asking...");
 		}
-		/* What the estate calls it, which is known here: a machine that is off
-		 * is shown by its name too, and not by a key nobody recognises. */
-		char socket[1100];
-		char name[64];
-		if (row.host.isEmpty() && ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
-		    ncfg_fuzznet_host_name(socket, key.toLatin1().constData(), name, sizeof(name))) {
-			row.host = QString::fromLatin1(name);
-			emit named(key, row.host);
+		if (row.host.isEmpty()) {
+			nameless << key;
 		}
 	}
+	ask_names(nameless);
 	draw();
 	if (keys.isEmpty()) {
 		emit finished_round();
@@ -305,6 +305,51 @@ ncfg_fleet_view::~ncfg_fleet_view()
 	for (QProcess *running : findChildren<QProcess *>(Qt::FindDirectChildrenOnly)) {
 		running->disconnect(this);
 	}
+}
+
+/*
+ * What the estate calls each, which is known here: a machine that is off is
+ * shown by its name too, and not by a key nobody recognises. Asked of the
+ * person's own host, off the window's thread (10.1110): each ask waits up to
+ * 2 s, and a round has one for every machine. One look at a time.
+ */
+void ncfg_fleet_view::ask_names(const QStringList &nameless)
+{
+	if (nameless.isEmpty() || naming) {
+		return;
+	}
+	naming = true;
+	QPointer<ncfg_fleet_view> self(this);
+	QThreadPool::globalInstance()->start([self, nameless]() {
+		QHash<QString, QString> names;
+		char                    socket[1100];
+
+		for (const QString &key : nameless) {
+			char name[64];
+
+			if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+			    ncfg_fuzznet_host_name(socket, key.toLatin1().constData(), name, sizeof(name))) {
+				names.insert(key, QString::fromLatin1(name));
+			}
+		}
+		QMetaObject::invokeMethod(qApp, [self, names]() {
+			if (!self) {
+				return;
+			}
+			self->naming = false;
+			bool any = false;
+			for (auto at = names.constBegin(); at != names.constEnd(); ++at) {
+				if (self->rows.contains(at.key()) && self->rows[at.key()].host.isEmpty()) {
+					self->rows[at.key()].host = at.value();
+					emit self->named(at.key(), at.value());
+					any = true;
+				}
+			}
+			if (any) {
+				self->draw();
+			}
+		}, Qt::QueuedConnection);
+	});
 }
 
 void ncfg_fleet_view::start_next()

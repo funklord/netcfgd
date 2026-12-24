@@ -18,6 +18,7 @@
 #define NCFG_DEVICES_VIEW_H
 
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 #include <QList>
 #include <QWidget>
@@ -31,6 +32,8 @@ class ncfg_devices_view : public QWidget {
 
 public:
 	explicit ncfg_devices_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 	/* What `add a VPN...` does once a file is chosen: named for the file, or by
 	 * whoever is asked where that cannot name an interface. */
@@ -71,6 +74,9 @@ private:
 	/* Enable what fits the selected row. */
 	void selection_changed();
 	void set_tunnel(bool activate);
+	void show_devices(const QList<ncfg_link_row> &links);
+
+	ncfg_pane_read read;
 };
 
 #endif /* NCFG_DEVICES_VIEW_H */

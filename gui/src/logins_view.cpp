@@ -266,7 +266,8 @@ void ncfg_login_devices_dialog::remove_selected()
 }
 
 ncfg_logins_view::ncfg_logins_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "logins", [this](const QString &said) { emit reported(said); })
 {
 	table = new ncfg_table_view(QStringList() << QStringLiteral("who") << QStringLiteral("VLAN")
 	                                          << QStringLiteral("certificates")
@@ -306,12 +307,52 @@ ncfg_logins_view::ncfg_logins_view(ncfg_connection *connection, QWidget *parent)
 	layout->addWidget(table);
 }
 
+namespace {
+
+/* What the logins tab read, off the window's thread (10.1110). */
+struct logins_read {
+	bool                         answered = false;
+	QString                      error;
+	QList<ncfg_login_row>        shown;
+	QList<ncfg_login_device_row> devices;
+	bool                         askable = true;
+};
+
+} /* namespace */
+
 void ncfg_logins_view::refresh()
 {
-	QString                      error;
-	QList<ncfg_login_device_row> devices;
-	const bool answered = connection->logins(&shown, &error) &&
-	    connection->login_devices(&devices, &error);
+	read.start<logins_read>(QString(), [](ncfg_connection &reader) {
+		logins_read got;
+
+		got.answered = reader.logins(&got.shown, &got.error) &&
+		               reader.login_devices(&got.devices, &got.error);
+		/* Whether a host that may check a password answers: an ask of the
+		 * estate, so it goes with the rest. */
+		if (got.answered) {
+			got.askable = reader.login_password_askable();
+		}
+		return got;
+	}, [this](const logins_read &got) {
+		shown = got.shown;
+		show_logins(got.answered, got.error, got.devices, got.askable);
+		if (!said_after_read.isEmpty()) {
+			emit reported(said_after_read);
+			said_after_read.clear();
+		}
+	});
+}
+
+void ncfg_logins_view::refresh_saying(const QString &said)
+{
+	said_after_read = said;
+	emit reported(said);
+	refresh();
+}
+
+void ncfg_logins_view::show_logins(bool answered, const QString &error,
+                                   const QList<ncfg_login_device_row> &devices, bool askable)
+{
 	add_button->setEnabled(answered);
 	if (!answered) {
 		table->show_error(error);
@@ -330,7 +371,7 @@ void ncfg_logins_view::refresh()
 		                       << login.others());
 	}
 	table->show_rows(rows);
-	table->set_note(!connection->login_password_askable()
+	table->set_note(!askable
 	        ? QStringLiteral("No host that may check a password answers this machine, so nobody "
 	                         "can log in by one at its access points now. Certificates still "
 	                         "work. `ncfg login authority list` says which hosts there are.")
@@ -357,8 +398,7 @@ void ncfg_logins_view::edit(const ncfg_login_row &login)
 	/* Asked whatever was pressed: a save whose password was then refused has
 	 * still kept the login. */
 	if (!dialog.outcome().isEmpty()) {
-		refresh();
-		emit reported(dialog.outcome());
+		refresh_saying(dialog.outcome());
 	}
 }
 
@@ -384,8 +424,7 @@ void ncfg_logins_view::devices_selected()
 	ncfg_login_devices_dialog dialog(connection, shown.at(row), this);
 	ncfg_exec(&dialog);
 	if (!dialog.outcome().isEmpty()) {
-		refresh();
-		emit reported(dialog.outcome());
+		refresh_saying(dialog.outcome());
 	}
 }
 
@@ -412,6 +451,5 @@ void ncfg_logins_view::remove_selected()
 		emit reported(error);
 		return;
 	}
-	refresh();
-	emit reported(QStringLiteral("%1 may no longer log in").arg(login.name()));
+	refresh_saying(QStringLiteral("%1 may no longer log in").arg(login.name()));
 }

@@ -12,7 +12,8 @@
 #include <QVBoxLayout>
 
 ncfg_host_lists_view::ncfg_host_lists_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "host lists", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("name") << QStringLiteral("stations");
@@ -61,10 +62,33 @@ void ncfg_host_lists_view::new_list()
 	open(ncfg_host_list_row());
 }
 
+namespace {
+
+/* What the host lists view read, off the window's thread (10.1110). */
+struct host_lists_read {
+	bool ok = false;
+	QList<ncfg_host_list_row> lists;
+	QString error;
+};
+
+} /* namespace */
+
 void ncfg_host_lists_view::refresh()
 {
-	QString error;
-	if (!connection->host_lists(&lists, &error)) {
+	read.start<host_lists_read>(QString(), [](ncfg_connection &reader) {
+		host_lists_read got;
+
+		got.ok = reader.host_lists(&got.lists, &got.error);
+		return got;
+	}, [this](const host_lists_read &got) {
+		show_read(got.ok, got.lists, got.error);
+	});
+}
+
+void ncfg_host_lists_view::show_read(bool ok, const QList<ncfg_host_list_row> &read_lists, const QString &error)
+{
+	lists = read_lists;
+	if (!ok) {
 		lists.clear();
 		table->show_error(error);
 		emit reported(error);

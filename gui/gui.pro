@@ -270,6 +270,7 @@ HEADERS += \
 	src/main_window.h \
 	src/monitor_stream.h \
 	src/ncfg_connection.h \
+	src/pane_read.h \
 	src/visit_login.h \
 	src/plan_view.h \
 	src/tray.h \

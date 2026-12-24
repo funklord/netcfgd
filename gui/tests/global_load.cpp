@@ -35,6 +35,19 @@
 
 static int failures;
 
+/* A pane reads off the window's thread (10.1110): wait, bounded, for its read
+ * and the one a write sets off to be drawn. */
+template <typename view_t>
+static void settle(const view_t &view)
+{
+	QElapsedTimer waited;
+
+	waited.start();
+	while (view.reading() && waited.elapsed() < 8000) {
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	}
+}
+
 static void check(const QString &got, const QString &want, const char *what)
 {
 	const bool ok = got == want;
@@ -133,6 +146,7 @@ int main(int argc, char **argv)
 
 	ncfg_global_view view(&connection);
 	view.refresh();
+	settle(view);
 
 	/* 10.1047: how far a visitor goes is read, and shown beside the remote
 	 * tiers it is not one of. */
@@ -176,15 +190,18 @@ int main(int argc, char **argv)
 	    QStringLiteral("offered"), "the country box offers the codes, SE among them");
 	country->setEditText(QStringLiteral("se"));
 	QMetaObject::invokeMethod(&view, "set_country");
+	settle(view);
 	check(country_of(&connection), QStringLiteral("SE"), "a country typed is pinned, in capitals");
 	check(country->currentText(), QStringLiteral("SE"), "  and the field shows the pin");
 
 	country->setEditText(QStringLiteral("1"));
 	QMetaObject::invokeMethod(&view, "set_country");
+	settle(view);
 	check(country_of(&connection), QStringLiteral("SE"), "one character is not a country");
 
 	country->setEditText(QString());
 	QMetaObject::invokeMethod(&view, "set_country");
+	settle(view);
 	check(country_of(&connection), QStringLiteral("<follows>"), "a blank unpins it");
 	check(QFile::exists(work.path() + QStringLiteral("/etc/conf.d/50-regdom.conf"))
 	        ? QStringLiteral("left") : QStringLiteral("removed"),
@@ -207,9 +224,11 @@ int main(int argc, char **argv)
 		check(offload_of(), QStringLiteral("<off>"), "flow offload starts off");
 		offload->setCurrentIndex(offload->findData(QStringLiteral("software")));
 		QMetaObject::invokeMethod(&view, "set_offload");
+		settle(view);
 		check(offload_of(), QStringLiteral("software"), "software flow offload is set");
 		offload->setCurrentIndex(0);
 		QMetaObject::invokeMethod(&view, "set_offload");
+		settle(view);
 		check(offload_of(), QStringLiteral("<off>"), "and off again");
 		check(QFile::exists(file) ? QStringLiteral("left") : QStringLiteral("removed"),
 		    QStringLiteral("removed"), "  by removing its file, not by writing off");
@@ -242,10 +261,13 @@ int main(int argc, char **argv)
 		}
 		host->setText(QStringLiteral("gateway.home"));
 		QMetaObject::invokeMethod(&view, "set_hostname");
+		settle(view);
 		name->setValue(90);
 		QMetaObject::invokeMethod(&view, "set_confirm");
+		settle(view);
 		drift->setCurrentIndex(drift->findData(QStringLiteral("report")));
 		QMetaObject::invokeMethod(&view, "set_drift");
+		settle(view);
 		check(globals_of(), QStringLiteral("gateway.home 90 report"),
 		    "a hostname, a window and a drift policy are each written");
 		check(host->text() + QLatin1Char(' ') + QString::number(name->value()) +
@@ -253,21 +275,26 @@ int main(int argc, char **argv)
 		    QStringLiteral("gateway.home 90 report"), "  and the fields show them");
 		host->setText(QStringLiteral("not a name!"));
 		QMetaObject::invokeMethod(&view, "set_hostname");
+		settle(view);
 		check(globals_of(), QStringLiteral("gateway.home 90 report"),
 		    "  a hostname the compiler refuses is not written");
 		if (auto *lease = view.findChild<QRadioButton *>(QStringLiteral("global_hostname_dhcp"))) {
 			lease->setChecked(true);
 		}
 		QMetaObject::invokeMethod(&view, "set_hostname");
+		settle(view);
 		check(globals_of(), QStringLiteral("from_dhcp 90 report"), "  and from DHCP is the lease's");
 		if (auto *alone = view.findChild<QRadioButton *>(QStringLiteral("global_hostname_none"))) {
 			alone->setChecked(true);
 		}
 		QMetaObject::invokeMethod(&view, "set_hostname");
+		settle(view);
 		name->setValue(0);
 		QMetaObject::invokeMethod(&view, "set_confirm");
+		settle(view);
 		drift->setCurrentIndex(0);
 		QMetaObject::invokeMethod(&view, "set_drift");
+		settle(view);
 		check(globals_of(), QStringLiteral("none 0 reconcile"), "and each back to the default");
 		check(QString::number(QFile::exists(etc + QStringLiteral("50-hostname.conf"))) +
 		        QString::number(QFile::exists(etc + QStringLiteral("50-confirm.conf"))) +
@@ -300,16 +327,20 @@ int main(int argc, char **argv)
 		    QStringLiteral("blank"), "the built-in ignore list is followed, not written out");
 		locks->setText(QStringLiteral("mtu:eth0, addr:eth0/192.0.2.5/24"));
 		QMetaObject::invokeMethod(&view, "set_locked");
+		settle(view);
 		requires_box->setCurrentIndex(requires_box->findData(QStringLiteral("probe")));
 		ignore->setText(QStringLiteral("docker* veth*"));
 		QMetaObject::invokeMethod(&view, "set_connectivity");
+		settle(view);
 		check(globals_of(), QStringLiteral("mtu:eth0,addr:eth0/192.0.2.5/24|probe|docker*,veth*"),
 		    "locks and connectivity are each written");
 		locks->clear();
 		QMetaObject::invokeMethod(&view, "set_locked");
+		settle(view);
 		requires_box->setCurrentIndex(0);
 		ignore->clear();
 		QMetaObject::invokeMethod(&view, "set_connectivity");
+		settle(view);
 		check(globals_of(), before, "and each back to the default");
 		check(QString::number(QFile::exists(etc + QStringLiteral("50-locked.conf"))) +
 		        QString::number(QFile::exists(etc + QStringLiteral("50-connectivity.conf"))),
@@ -334,6 +365,7 @@ int main(int argc, char **argv)
 		check(in_use_of(), QStringLiteral("-1 -1 -1"), "nothing chooses what keeps a link");
 		ssh->setCurrentIndex(ssh->findData(0));
 		QMetaObject::invokeMethod(&view, "set_in_use");
+		settle(view);
 		check(in_use_of(), QStringLiteral("-1 0 -1"), "ssh not kept is a choice, alone");
 		QFile written(file);
 		const QString text = written.open(QIODevice::ReadOnly)
@@ -342,9 +374,11 @@ int main(int argc, char **argv)
 		        ? QStringLiteral("only ssh") : text,
 		    QStringLiteral("only ssh"), "  and only it is written");
 		view.refresh();
+		settle(view);
 		check(ssh->currentData().toString(), QStringLiteral("0"), "  and the chooser shows it");
 		ssh->setCurrentIndex(0);
 		QMetaObject::invokeMethod(&view, "set_in_use");
+		settle(view);
 		check(in_use_of() + (QFile::exists(file) ? QStringLiteral(" left") : QString()),
 		    QStringLiteral("-1 -1 -1"), "and back to the default by removing its file");
 	}
@@ -368,6 +402,7 @@ int main(int argc, char **argv)
 	}
 	ncfg_global_view upnp_view(&upnp_connection);
 	upnp_view.refresh();
+	settle(upnp_view);
 	auto *uplink = upnp_view.findChild<QComboBox *>(QStringLiteral("global_upnp_uplink"));
 	auto *lans = upnp_view.findChild<QCheckBox *>(QStringLiteral("global_upnp_lan_lan0"));
 	const QString drop_in = router.path() + QStringLiteral("/etc/conf.d/50-upnp.conf");
@@ -416,6 +451,7 @@ int main(int argc, char **argv)
 		lans->setChecked(true);
 	}
 	QMetaObject::invokeMethod(&upnp_view, "write_upnp");
+	settle(upnp_view);
 	check(QFile::exists(drop_in) ? QStringLiteral("written") : QStringLiteral("refused"),
 	    QStringLiteral("refused"), "an uplink without NAT is refused by the compiler");
 	check(upnp_of(), QStringLiteral("<off>"), "  and UPnP stays off");
@@ -433,6 +469,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	upnp_view.refresh();
+	settle(upnp_view);
 	/* 10.787: an empty form is said before the question, not after it. A
 	 * question that did come up is answered No by the timer, so the old
 	 * order fails this check rather than hanging on a box nobody closes. */
@@ -452,6 +489,7 @@ int main(int argc, char **argv)
 			lans->setChecked(false);
 		}
 		QMetaObject::invokeMethod(&upnp_view, "toggle_upnp");
+		settle(upnp_view);
 		QApplication::processEvents();
 		poll.stop();
 		check(asked ? QStringLiteral("asked") : QStringLiteral("told"), QStringLiteral("told"),
@@ -462,6 +500,7 @@ int main(int argc, char **argv)
 		lans->setChecked(true);
 	}
 	QMetaObject::invokeMethod(&upnp_view, "write_upnp");
+	settle(upnp_view);
 	check(upnp_of(), QStringLiteral("wan0 for lan0"), "with NAT on the uplink, UPnP is on");
 	check(QFile::exists(nat_drop_in) ? QStringLiteral("written") : QStringLiteral("absent"),
 	    QStringLiteral("written"), "  from its own drop-in");
@@ -469,6 +508,7 @@ int main(int argc, char **argv)
 	    QStringLiteral("fixed"), "  and the fields show it, not to be edited while on");
 
 	QMetaObject::invokeMethod(&upnp_view, "write_upnp");
+	settle(upnp_view);
 	check(upnp_of(), QStringLiteral("<off>"), "turned off");
 	check(QFile::exists(nat_drop_in) ? QStringLiteral("left") : QStringLiteral("removed"),
 	    QStringLiteral("removed"), "  by removing the drop-in");

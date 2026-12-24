@@ -7102,6 +7102,44 @@ heard only the open one -- the twin hides its name, and networks are matched by 
   `ctrl_interface`, which hostapd does not inherit), with `STATION_ONLY=owe-transition` running it
   alone and wpa_supplicant joining the same as the control.
 
+## 10.1110 A pane reads the daemon off the window's thread {#gui-pane-read}
+
+Status:  settled 2026-12-24
+Decides: gui-pane-read
+
+10.1109 left the views' own reads on the window's thread: 1 to 15 ms here, a fuzznet round trip on
+another machine, and once 5.9 s for the stations view while the daemon answered slowly.
+
+- **One mechanism, `gui/src/pane_read.h`.** A view's refresh is a read -- a function of a
+  connection and copied values, run in Qt's pool -- and what it is shown as, on the window's
+  thread. One read out per pane; asked again meanwhile, one more after it. An answer is dropped
+  where the connection was opened again since (another node, a reopen) or the pane asked for
+  something else meanwhile (wifi's radio); an answer to the same ask is shown even with a newer
+  one waiting, or a daemon slower than the asking would show nothing. The view keeps what it
+  showed; past 1 s its status line says `waiting for netcfgd's answer, N s`.
+- **A client per read, kept between reads** (`ncfg_connection::reader`, `read_with`):
+  `ncfg_client_t` serves one request at a time and the window's writes go on using its own. Up to
+  four idle clients are kept, so a read costs no connect and a fuzznet that does not answer is not
+  waited on by every read; a reopen closes them.
+- **The shared record stays on the window's thread.** Which socket reaches another node, and
+  whether it is root's, is the record the estate's look writes (10.1104). `reader()` takes the
+  route there (`ncfg_fuzznet_route_for`) and fixes it on the reader's client
+  (`ncfg_client_set_route`); `ncfg_fuzznet_ask_routed` takes `via_root` from its caller, where
+  `fuzznet_page` read `at_root` itself. client_test checks both routes.
+- **Writes stay on the window's thread**: Apply, Save, every dialog, forget, join -- the person's
+  own act, and another host's settle wait already shows a window. A write's sentence is said again
+  once the refresh it set off has drawn (wifi, secrets, config, logins).
+- Converted: every view but events (whose stream and node cursor are off the thread already), the
+  tray's refresh (five reads on every window refresh), the fleet's host names and its member list,
+  now the last off-thread look rather than a look each round. Left: reads that open a dialog,
+  reads while the window is built, the tray's scan and join look.
+- Found on the way: firewall's write built the next change on the settings before it, once the
+  confirming read was no longer immediate; `write` keeps what it wrote.
+- pane_wait: a daemon double answers after 2 s; `refresh` returns at once, a 20 ms timer fired 99
+  times with a longest gap of 41 ms (load about 90), the old rows stay, `waiting` is said, the
+  answer is drawn; an answer from before a reopen is dropped; four asks make one more read. With
+  the read forced onto the window's thread it fails 5 checks.
+
 ## 10.1111 qtkit 8668e03, and what the window took from it {#gui-qtkit-8668e03}
 
 Status:  settled 2026-12-24

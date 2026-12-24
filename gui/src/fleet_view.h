@@ -134,6 +134,7 @@ private:
 	void ask_let();
 	void ask_pair();
 	void ask_holds();
+	void ask_names(const QStringList &nameless);
 	/* One `ncfg` run a round whose output fills a column, kept as last known
 	 * where it fails: `ncfg holds` and `ncfg alarms`. */
 	void ask_column(const QString &verb, QHash<QString, QString> *into, bool *asked,
@@ -156,6 +157,8 @@ private:
 	QString                       action_said;
 	bool                          acting = false;
 	int                           asking = 0;
+	/* The hosts' names are being asked, off the window's thread. */
+	bool                          naming = false;
 	/* A refresh was asked for while a round ran: one more when it ends. */
 	bool                          again = false;
 	int                           wait = 35000;

@@ -21,6 +21,8 @@
 #ifndef NCFG_MODEMS_VIEW_H
 #define NCFG_MODEMS_VIEW_H
 
+#include "pane_read.h"
+
 #include <QWidget>
 
 class ncfg_connection;
@@ -31,6 +33,8 @@ class ncfg_modems_view : public QWidget {
 
 public:
 	explicit ncfg_modems_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -44,6 +48,10 @@ private:
 	 * empty one is empty. What is this view's own is turning a modem into
 	 * strings -- the three states below are the whole subject. */
 	ncfg_table_view *table;
+	/* What a refresh read, drawn (10.1110). */
+	void show_read(bool ok, const QList<ncfg_modem_row> &found, const QStringList &resolvers,
+	               const QString &error);
+	ncfg_pane_read read;
 };
 
 #endif /* NCFG_MODEMS_VIEW_H */

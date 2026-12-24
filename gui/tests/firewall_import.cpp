@@ -36,6 +36,19 @@
 
 static int failures;
 
+/* A pane reads off the window's thread (10.1110): wait, bounded, for its read
+ * and the one a write sets off to be drawn. */
+template <typename view_t>
+static void settle(const view_t &view)
+{
+	QElapsedTimer waited;
+
+	waited.start();
+	while (view.reading() && waited.elapsed() < 8000) {
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	}
+}
+
 static void check(bool ok, const char *what)
 {
 	fprintf(stderr, "firewall_import: %-60s %s\n", what, ok ? "ok" : "FAILED");
@@ -125,6 +138,7 @@ int main(int argc, char **argv)
 	{
 		ncfg_firewall_view view(&connection);
 		view.refresh();
+		settle(view);
 		auto *button = view.findChild<QPushButton *>(QStringLiteral("firewall_import"));
 		check(button && !button->isHidden(), "the tab offers to take it over");
 
@@ -157,6 +171,7 @@ int main(int argc, char **argv)
 		again.findChild<QPushButton *>(QStringLiteral("import_keep"))->click();
 
 		view.refresh();
+		settle(view);
 		check(button->isHidden(), "there is nothing more to take over");
 		ncfg_firewall_settings settings;
 		check(connection.firewall(&settings, &error) && settings.replaces.size() == 2,

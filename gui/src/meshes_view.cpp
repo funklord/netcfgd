@@ -12,7 +12,8 @@
 #include <QVBoxLayout>
 
 ncfg_meshes_view::ncfg_meshes_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "meshes", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("mesh ID") << QStringLiteral("radio") << QStringLiteral("channel")
@@ -62,10 +63,33 @@ void ncfg_meshes_view::new_mesh()
 	open(ncfg_mesh_row());
 }
 
+namespace {
+
+/* What the meshes view read, off the window's thread (10.1110). */
+struct meshes_read {
+	bool ok = false;
+	QList<ncfg_mesh_row> meshes;
+	QString error;
+};
+
+} /* namespace */
+
 void ncfg_meshes_view::refresh()
 {
-	QString error;
-	if (!connection->meshes(&meshes, &error)) {
+	read.start<meshes_read>(QString(), [](ncfg_connection &reader) {
+		meshes_read got;
+
+		got.ok = reader.meshes(&got.meshes, &got.error);
+		return got;
+	}, [this](const meshes_read &got) {
+		show_read(got.ok, got.meshes, got.error);
+	});
+}
+
+void ncfg_meshes_view::show_read(bool ok, const QList<ncfg_mesh_row> &read_meshes, const QString &error)
+{
+	meshes = read_meshes;
+	if (!ok) {
 		meshes.clear();
 		table->show_error(error);
 		emit reported(error);

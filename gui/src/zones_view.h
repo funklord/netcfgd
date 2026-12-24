@@ -10,6 +10,7 @@
 #define NCFG_ZONES_VIEW_H
 
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 #include <QList>
 #include <QWidget>
@@ -22,6 +23,8 @@ class ncfg_zones_view : public QWidget {
 
 public:
 	explicit ncfg_zones_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -42,6 +45,9 @@ private:
 	QList<ncfg_zone_row> zones;
 	QPushButton         *edit_button;
 	ncfg_table_view     *table;
+	/* What a refresh read, drawn (10.1110). */
+	void show_read(bool ok, const QList<ncfg_zone_row> &read_zones, const QString &error);
+	ncfg_pane_read read;
 };
 
 #endif /* NCFG_ZONES_VIEW_H */

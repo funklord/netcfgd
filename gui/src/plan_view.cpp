@@ -118,6 +118,10 @@ void tidy(QTableWidget *table)
 ncfg_plan_view::ncfg_plan_view(ncfg_connection *connection, QWidget *parent)
     : QWidget(parent), connection(connection)
 {
+	if (connection) {
+		read = std::make_unique<ncfg_pane_read>(connection, this, "plan",
+		    [this](const QString &said) { emit reported(said); });
+	}
 	auto *layout = new QVBoxLayout(this);
 
 	headline = new QLabel(this);
@@ -150,14 +154,25 @@ void ncfg_plan_view::refresh()
 		return;
 	}
 
-	ncfg_plan_data fetched;
-	QString error;
+	/* Off the window's thread (10.1110): a plan is the daemon's whole
+	 * reconciliation worked out, the slowest read a pane makes. */
+	struct plan_read {
+		bool           ok = false;
+		ncfg_plan_data fetched;
+		QString        error;
+	};
+	read->start<plan_read>(QString(), [](ncfg_connection &reader) {
+		plan_read got;
 
-	if (!connection->plan(&fetched, &error)) {
-		show_message(error);
-		return;
-	}
-	show_plan(fetched);
+		got.ok = reader.plan(&got.fetched, &got.error);
+		return got;
+	}, [this](const plan_read &got) {
+		if (!got.ok) {
+			show_message(got.error);
+			return;
+		}
+		show_plan(got.fetched);
+	});
 }
 
 void ncfg_plan_view::show_message(const QString &message)

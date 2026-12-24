@@ -18,6 +18,7 @@
 #define NCFG_LOGINS_VIEW_H
 
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 #include <QDialog>
 #include <QWidget>
@@ -93,6 +94,8 @@ class ncfg_logins_view : public QWidget {
 
 public:
 	explicit ncfg_logins_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -108,6 +111,10 @@ private slots:
 
 private:
 	void edit(const ncfg_login_row &login);
+	/* Refresh, and say `said` once its answer is drawn. */
+	void refresh_saying(const QString &said);
+	void show_logins(bool answered, const QString &error,
+	                 const QList<ncfg_login_device_row> &devices, bool askable);
 
 	ncfg_connection       *connection;
 	ncfg_table_view       *table;
@@ -116,6 +123,10 @@ private:
 	QPushButton           *devices_button;
 	QPushButton           *remove_button;
 	QList<ncfg_login_row>  shown;
+	/* A sentence of the person's own act, said again once the read it set
+	 * off has drawn its count. */
+	QString                said_after_read;
+	ncfg_pane_read         read;
 };
 
 #endif /* NCFG_LOGINS_VIEW_H */

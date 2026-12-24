@@ -27,6 +27,7 @@
 #include <QWidget>
 
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 class QLabel;
 class QTableWidget;
@@ -49,6 +50,8 @@ public:
 
 	const ncfg_plan_data &plan() const { return current; }
 	bool has_plan() const { return loaded; }
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read && read->reading(); }
 
 public slots:
 	void refresh();
@@ -67,6 +70,8 @@ private:
 	QTableWidget    *actions;
 	ncfg_plan_data   current;
 	bool             loaded = false;
+	/* None for a render-only view. */
+	std::unique_ptr<ncfg_pane_read> read;
 };
 
 #endif /* NCFG_PLAN_VIEW_H */

@@ -44,7 +44,8 @@ QString idle_of(const ncfg_station_row &station)
 } /* namespace */
 
 ncfg_stations_view::ncfg_stations_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "stations", [this](const QString &said) { emit reported(said); })
 {
 	/* Which access point, then who -- the address that identifies the station
 	 * to hostapd, the person it logged in as where the access point asks a
@@ -64,14 +65,51 @@ ncfg_stations_view::ncfg_stations_view(ncfg_connection *connection, QWidget *par
 	layout->addWidget(table);
 }
 
+/* What the stations view read: the access points, and each running one's
+ * stations or why they could not be read. */
+struct ncfg_stations_read {
+	struct one {
+		ncfg_access_point_config access_point;
+		QList<ncfg_station_row>  stations;
+		QString                  policy;
+		QString                  why;
+		bool                     read = false;
+	};
+	bool       ok = false;
+	QString    error;
+	QList<one> access_points;
+};
+
 void ncfg_stations_view::refresh()
 {
-	QList<ncfg_access_point_config> access_points;
-	QString error;
+	/* Off the window's thread (10.1110): this view once stood 5.9 s on it. */
+	read.start<ncfg_stations_read>(QString(), [](ncfg_connection &reader) {
+		ncfg_stations_read              got;
+		QList<ncfg_access_point_config> access_points;
 
-	if (!connection->access_points(&access_points, &error)) {
-		table->show_error(error);
-		emit reported(error);
+		got.ok = reader.access_points(&access_points, &got.error);
+		for (const ncfg_access_point_config &access_point : std::as_const(access_points)) {
+			ncfg_stations_read::one each;
+
+			each.access_point = access_point;
+			/* Only one netcfgd has started: hostapd is what holds the
+			 * station list, and a configured access point with no hostapd
+			 * has none to give. */
+			if (access_point.running) {
+				each.read = reader.stations(access_point.device, &each.stations, &each.policy,
+				                            &each.why);
+			}
+			got.access_points << each;
+		}
+		return got;
+	}, [this](const ncfg_stations_read &got) { show_stations(got); });
+}
+
+void ncfg_stations_view::show_stations(const ncfg_stations_read &got)
+{
+	if (!got.ok) {
+		table->show_error(got.error);
+		emit reported(got.error);
 		return;
 	}
 
@@ -79,22 +117,20 @@ void ncfg_stations_view::refresh()
 	int running = 0;
 	int anomalies = 0;
 	QStringList unreadable;
-	for (const ncfg_access_point_config &access_point : access_points) {
-		/* Only one netcfgd has started: hostapd is what holds the station
-		 * list, and a configured access point with no hostapd has none to
-		 * give. */
+	for (const ncfg_stations_read::one &each : got.access_points) {
+		const ncfg_access_point_config &access_point = each.access_point;
+
 		if (!access_point.running) {
 			continue;
 		}
 		running++;
 
-		QList<ncfg_station_row> stations;
-		QString policy;
-		QString why;
-		if (!connection->stations(access_point.device, &stations, &policy, &why)) {
+		const QList<ncfg_station_row> &stations = each.stations;
+		const QString                 &policy = each.policy;
+		if (!each.read) {
 			/* One access point that does not answer is not a reason to
 			 * hide the others; say which, under the table. */
-			unreadable << QStringLiteral("%1 (%2)").arg(access_point.device, why);
+			unreadable << QStringLiteral("%1 (%2)").arg(access_point.device, each.why);
 			continue;
 		}
 		const QString label =

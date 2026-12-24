@@ -33,6 +33,7 @@
 #include <QWidget>
 
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 class QComboBox;
 class QLabel;
@@ -40,12 +41,20 @@ class QPushButton;
 class QTableWidget;
 
 class ncfg_connection;
+struct ncfg_wifi_read;
 
 class ncfg_wifi_view : public QWidget {
 	Q_OBJECT
 
 public:
 	explicit ncfg_wifi_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h): the tab's, the radio's status, a scan, or
+	 * the look for a network just added. */
+	bool reading() const
+	{
+		return read.reading() || status_read.reading() || scan_read.reading() ||
+		       join_read.reading();
+	}
 
 public slots:
 	/* Re-reads which interfaces are wireless and what the chosen one is
@@ -88,13 +97,23 @@ private slots:
 
 private:
 	QString chosen_interface() const;
+	/* What a refresh read, drawn (10.1110). */
+	void    show_wifi(const ncfg_wifi_read &got);
+	/* The chosen radio's status, read off the window's thread. */
 	void    update_status();
+	void    show_status(bool ok, const ncfg_wifi_status_row &state, const QString &error);
+	/* What a scan came to, drawn. */
+	void    show_scan(const QString &interface, bool done, const QList<ncfg_access_point_row> &points,
+	                  const QString &stale, const QString &error, bool plan_ok,
+	                  const ncfg_plan_data &plan);
+	/* What the look for a network just added found: join it, or look again. */
+	void    join_looked(const QString &error, const QList<ncfg_saved_network_row> &saved);
 	/* Warnings the planner raised about the chosen radio, which is where
 	 * netcfgd records that something else is managing it. Read from the plan
 	 * rather than asked for separately: the daemon already works this out for
 	 * every apply, and a second answer in a second place is the drift this
 	 * tree keeps finding. */
-	void    update_contention();
+	void    show_contention(bool ok, const ncfg_plan_data &plan);
 
 	ncfg_connection *connection;
 	QComboBox       *interfaces;
@@ -154,24 +173,38 @@ private:
 	QPushButton     *forget_button;
 	QPushButton     *manual_button;
 	QList<ncfg_saved_network_row> saved;
+	/* Whether the last read of it was answered. */
+	bool             saved_ok = true;
 	/* The access points this machine offers: the document's blocks with what
 	 * hostapd is actually running joined on. */
 	QTableWidget    *ap_table;
 	QPushButton     *ap_edit_button;
 	QPushButton     *ap_new_button;
 	QList<ncfg_access_point_config> offered;
-	void    update_saved();
+	/* Redraw the saved list from `saved` and the last scan; asks nothing. */
+	void    show_saved();
 	/* Mark the saved 802.1X networks netcfgd's own station leaves out, where
 	 * it holds the chosen radio: "not joined here", and why (10.1105). */
 	void    mark_left_out();
 	/* Whether the last status said netcfgd's own station holds the radio. */
 	bool    station_holds = false;
-	/* Redraw the access point list from the daemon's answer. */
-	void    update_access_points();
+	/* Redraw the access point list from `offered`; asks nothing. */
+	void    show_access_points(bool ok);
 	/* Open the editor on a saved network, or on nothing to write one by
 	 * hand. One dialog for both, because "view what this is set to" and
 	 * "set one up" are the same form with different starting values. */
 	void    edit_network(const ncfg_saved_network_row &existing);
+
+	/* A sentence of the person's own act, said again once the refresh it set
+	 * off has drawn its own line about the radio (forget_selected). */
+	QString          said_after_read;
+	/* Scan once the refresh after an activation has drawn, where the radio is
+	 * netcfgd's by then. */
+	bool             scan_after_read = false;
+	ncfg_pane_read   read;
+	ncfg_pane_read   status_read;
+	ncfg_pane_read   scan_read;
+	ncfg_pane_read   join_read;
 };
 
 #endif /* NCFG_WIFI_VIEW_H */

@@ -33,6 +33,8 @@
 #ifndef NCFG_ACCESS_VIEW_H
 #define NCFG_ACCESS_VIEW_H
 
+#include "pane_read.h"
+
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -53,6 +55,8 @@ class ncfg_access_view : public QWidget {
 public:
 	explicit ncfg_access_view(ncfg_connection *connection, QWidget *parent = nullptr);
 	~ncfg_access_view() override;
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 	/* Who the kernel says is running this, or an empty string where the
 	 * account has no password-database entry.
@@ -101,7 +105,9 @@ private:
 	/* The next `ncfg` of a remote Apply, until none is left. */
 	void send_next_grant();
 
-	void load_policy();
+	/* What a refresh read, drawn: the policy where it was read, the tiers. */
+	void load_policy(const ncfg_globals &globals);
+	void show_tiers(const ncfg_tiers_t &held);
 	/* One row of the grants table (0347). */
 	void add_grant_row(const QString &user, const QString &tier, bool estate);
 	void add_grant();
@@ -136,6 +142,7 @@ private:
 	bool             remote_editing = false;
 	QList<QStringList> grants_to_send;
 	QStringList      grants_refused;
+	ncfg_pane_read   read;
 };
 
 #endif /* NCFG_ACCESS_VIEW_H */

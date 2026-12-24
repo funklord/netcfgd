@@ -104,7 +104,8 @@ QString connected_by(const QString &requires_)
 } /* namespace */
 
 ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "global", [this](const QString &said) { emit reported(said); })
 {
 	auto *layout = new QVBoxLayout(this);
 
@@ -346,12 +347,46 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	connect(drift_button, &QPushButton::clicked, this, &ncfg_global_view::set_drift);
 }
 
+/* What the global tab read, off the window's thread (10.1110). */
+struct ncfg_global_read {
+	bool                    ok = false;
+	ncfg_globals            globals;
+	QString                 error;
+	bool                    files_ok = false;
+	QList<ncfg_config_row>  files;
+	QList<ncfg_mapping_row> mapped;
+};
+
 void ncfg_global_view::refresh()
 {
-	ncfg_globals globals;
-	QString error;
+	read.start<ncfg_global_read>(QString(), [](ncfg_connection &reader) {
+		ncfg_global_read got;
 
-	if (!connection->globals(&globals, &error)) {
+		got.ok = reader.globals(&got.globals, &got.error);
+		if (!got.ok) {
+			return got;
+		}
+		got.files_ok = reader.configs(&got.files, nullptr);
+		/*
+		 * **And every port UPnP has opened**, one row each (10.675): these
+		 * are openings in the firewall that no document wrote, so a person
+		 * who turned UPnP on can see what their devices asked for. Only
+		 * while it is on; a read that fails costs these rows and nothing
+		 * else.
+		 */
+		if (!got.globals.upnp_uplink.isEmpty()) {
+			(void)reader.upnp_mappings(&got.mapped, nullptr);
+		}
+		return got;
+	}, [this](const ncfg_global_read &got) { show_globals(got); });
+}
+
+void ncfg_global_view::show_globals(const ncfg_global_read &got)
+{
+	const ncfg_globals &globals = got.globals;
+	const QString      &error = got.error;
+
+	if (!got.ok) {
 		table->setRowCount(0);
 		networking_button->setEnabled(false);
 		note->setText(error);
@@ -367,7 +402,7 @@ void ncfg_global_view::refresh()
 	/* Pinned by this tab's file, which is the one a blank removes. A country
 	 * pinned somewhere else is shown and can be overridden here -- a later
 	 * file wins a scalar -- but not unpinned from here. */
-	QList<ncfg_config_row> files;
+	const QList<ncfg_config_row> &files = got.files;
 	pinned = false;
 	upnp_ours = false;
 	offload_ours = false;
@@ -377,7 +412,7 @@ void ncfg_global_view::refresh()
 	locked_ours = false;
 	connectivity_ours = false;
 	in_use_ours = false;
-	if (connection->configs(&files, nullptr)) {
+	if (got.files_ok) {
 		for (const ncfg_config_row &file : files) {
 			pinned = pinned || file.name == QLatin1String(country_drop_in);
 			upnp_ours = upnp_ours || file.name == QLatin1String(upnp_drop_in);
@@ -492,16 +527,8 @@ void ncfg_global_view::refresh()
 	};
 	constexpr int row_count = static_cast<int>(sizeof(rows) / sizeof(rows[0]));
 
-	/*
-	 * **And every port UPnP has opened**, one row each (10.675): these are
-	 * openings in the firewall that no document wrote, so a person who
-	 * turned UPnP on can see what their devices asked for. Only while it is
-	 * on; a read that fails costs these rows and nothing else.
-	 */
-	QList<ncfg_mapping_row> mapped;
-	if (upnp_on) {
-		(void)connection->upnp_mappings(&mapped, nullptr);
-	}
+	/* The ports UPnP has opened, read with the rest: see refresh(). */
+	const QList<ncfg_mapping_row> &mapped = got.mapped;
 
 	table->setRowCount(row_count + static_cast<int>(mapped.size()));
 	for (int row = 0; row < row_count; row++) {

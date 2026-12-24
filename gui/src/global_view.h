@@ -39,9 +39,12 @@
 #ifndef NCFG_GLOBAL_VIEW_H
 #define NCFG_GLOBAL_VIEW_H
 
+#include "pane_read.h"
+
 #include <QWidget>
 
 class qtkit_choice_edit;
+struct ncfg_global_read;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -91,7 +94,13 @@ private slots:
 	void set_connectivity();
 	void set_in_use();
 
+public:
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
+
 private:
+	/* What a refresh read, drawn. */
+	void show_globals(const ncfg_global_read &got);
 	/* Write `global { KEY = VALUE }` to `file`, or remove the file where
 	 * `value` is empty and it is this tab's; `said` names the choice. */
 	void write_choice(const char *file, bool ours, const char *key, const QString &value,
@@ -144,6 +153,7 @@ private:
 	/* What the last refresh read, so the button knows which way it points
 	 * without re-asking the daemon at the moment it is clicked. */
 	bool             networking_on = true;
+	ncfg_pane_read   read;
 };
 
 #endif /* NCFG_GLOBAL_VIEW_H */

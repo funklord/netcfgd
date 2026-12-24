@@ -26,7 +26,8 @@
 static const QString ALL = QStringLiteral("all");
 
 ncfg_links_view::ncfg_links_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "links", [this](const QString &said) { emit reported(said); })
 {
 	/* In the order an operator reads them: what it is called, what it is,
 	 * whether it is working, what it joined, and what it has. The MAC is last
@@ -143,41 +144,69 @@ ncfg_links_view::ncfg_links_view(ncfg_connection *connection, QWidget *parent)
 	});
 }
 
+namespace {
+
+/* What the links view read, off the window's thread (10.1110). */
+struct links_read {
+	bool                      ok = false;
+	QString                   error;
+	QList<ncfg_link_row>      found;
+	QList<ncfg_inventory_row> known;
+	QList<ncfg_linkset_row>   sets;
+};
+
+} /* namespace */
+
 void ncfg_links_view::refresh()
 {
-	QList<ncfg_link_row> found;
-	QString error;
+	read.start<links_read>(QString(), [](ncfg_connection &reader) {
+		links_read got;
+		QString    ignored;
 
-	if (!connection->links(&found, &error)) {
-		/* The daemon's own words. A refusal names the tier that would have
-		 * been needed (0013), and replacing that with "could not load" would
-		 * throw away the one sentence that says what to do about it. */
-		table->show_error(error);
-		emit reported(error);
-		return;
-	}
+		got.ok = reader.links(&got.found, &got.error);
+		if (!got.ok) {
+			return got;
+		}
+		/* **The union, not the kernel's table.** `links()` is what the
+		 * machine has; this adds what the document names and the machine
+		 * does not have -- a saved wifi network, an interface whose card is
+		 * out. A row can be in either set or both, and dropping either half
+		 * loses something real: the first would hide a configured network
+		 * that is out of range, the second would hide `docker0`.
+		 *
+		 * A daemon that reports no inventory is one older than this window,
+		 * and the list falls back to the kernel's links rather than going
+		 * blank. */
+		if (!reader.inventory(&got.known, &ignored)) {
+			got.known.clear();
+		}
+		/* The daemon's answer about each group, for the rows that are
+		 * groups. A daemon older than this window reports none, and so does
+		 * a configuration with no group in it -- neither is a failure, and
+		 * both draw the same empty column. */
+		if (!reader.linksets(&got.sets, &ignored)) {
+			got.sets.clear();
+		}
+		return got;
+	}, [this](const links_read &got) {
+		if (!got.ok) {
+			/* The daemon's own words. A refusal names the tier that would
+			 * have been needed (0013), and replacing that with "could not
+			 * load" would throw away the one sentence that says what to do
+			 * about it. */
+			table->show_error(got.error);
+			emit reported(got.error);
+			return;
+		}
+		links = got.found;
+		rows_known = got.known;
+		sets = got.sets;
+		show_links();
+	});
+}
 
-	links = found;
-	/* **The union, not the kernel's table.** `links()` is what the machine
-	 * has; this adds what the document names and the machine does not have --
-	 * a saved wifi network, an interface whose card is out. A row can be in
-	 * either set or both, and dropping either half loses something real: the
-	 * first would hide a configured network that is out of range, the second
-	 * would hide `docker0`.
-	 *
-	 * A daemon that reports no inventory is one older than this window, and
-	 * the list falls back to the kernel's links rather than going blank. */
-	QString ignored;
-	if (!connection->inventory(&rows_known, &ignored)) {
-		rows_known.clear();
-	}
-	/* The daemon's answer about each group, for the rows that are groups. A
-	 * daemon older than this window reports none, and so does a configuration
-	 * with no group in it -- neither is a failure, and both draw the same
-	 * empty column. */
-	if (!connection->linksets(&sets, &ignored)) {
-		sets.clear();
-	}
+void ncfg_links_view::show_links()
+{
 	bool radio = false;
 	bool grouped = false;
 	for (const ncfg_link_row &link : links) {

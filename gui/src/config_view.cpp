@@ -14,7 +14,8 @@
 #include <QVBoxLayout>
 
 ncfg_config_view::ncfg_config_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "config", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	/* `order` first, because it is the column that answers the question this
@@ -31,7 +32,8 @@ ncfg_config_view::ncfg_config_view(ncfg_connection *connection, QWidget *parent)
 	remove_button = new QPushButton(QStringLiteral("remove"), this);
 	remove_button->setObjectName(QStringLiteral("remove_drop_in"));
 	remove_button->setEnabled(false);
-	if (connection->tiers().root == 0) {
+	root_held = connection->tiers().root != 0;
+	if (!root_held) {
 		remove_button->setToolTip(
 		    QStringLiteral("removing a drop-in needs the `admin` tier, which this "
 		               "connection does not have"));
@@ -65,12 +67,43 @@ ncfg_config_view::ncfg_config_view(ncfg_connection *connection, QWidget *parent)
 	layout->addWidget(contents, 3);
 }
 
+namespace {
+
+/* What the config view read, off the window's thread (10.1110). */
+struct config_read {
+	bool ok = false;
+	QList<ncfg_config_row> found;
+	/* Whether the connection holds `root`, asked with the list: a `hello`
+	 * of its own, which the buttons used to ask on every click. */
+	bool root = false;
+	QString error;
+};
+
+} /* namespace */
+
 void ncfg_config_view::refresh()
 {
-	QList<ncfg_config_row> found;
-	QString error;
+	read.start<config_read>(QString(), [](ncfg_connection &reader) {
+		config_read got;
 
-	if (!connection->configs(&found, &error)) {
+		got.ok = reader.configs(&got.found, &got.error);
+		got.root = reader.tiers().root != 0;
+		return got;
+	}, [this](const config_read &got) {
+		root_held = got.root;
+		show_read(got.ok, got.found, got.error);
+		/* The person's act is said after the count the read draws, as when
+		 * this read was made before the sentence (10.1110). */
+		if (!said_after_read.isEmpty()) {
+			emit reported(said_after_read);
+			said_after_read.clear();
+		}
+	});
+}
+
+void ncfg_config_view::show_read(bool ok, const QList<ncfg_config_row> &found, const QString &error)
+{
+	if (!ok) {
 		table->show_error(error);
 		emit reported(error);
 		return;
@@ -138,7 +171,7 @@ void ncfg_config_view::show_selected()
 	const bool chosen = row >= 0 && row < shown.size();
 	contents->setPlainText(chosen ? shown.at(row).text : QString());
 	remove_button->setEnabled(chosen && shown.at(row).removable
-	    && connection->tiers().root != 0);
+	    && root_held);
 }
 
 void ncfg_config_view::remove_selected()
@@ -189,6 +222,7 @@ void ncfg_config_view::remove_selected()
 	/* The refresh first and the sentence after it, for the reason the wifi
 	 * view's forget learned: refresh writes its own summary. */
 	refresh();
-	emit reported(QStringLiteral("removed \"%1\"").arg(file.name));
+	said_after_read = QStringLiteral("removed \"%1\"").arg(file.name);
+	emit reported(said_after_read);
 	emit changed();
 }

@@ -61,6 +61,15 @@ void ncfg_client_set_waiting(ncfg_client_t *client,
     void (*waiting)(void *context, unsigned seconds), void *context);
 
 /*
+ * For a client on another node that is used off the thread that keeps this
+ * process's record of the estate (10.1110): the socket that reaches the node and
+ * whether it is root's, taken on that thread by `ncfg_fuzznet_route_for`, so that
+ * a request made here reads nothing another thread writes. Without it each
+ * request looks the way up as it goes. Nothing for a client on a socket.
+ */
+void ncfg_client_set_route(ncfg_client_t *client, const char *socket, int via_root);
+
+/*
  * Open a connection. `socket_path` may be NULL for the default.
  *
  * Returns NULL and fills `err` with a sentence naming what could not be

@@ -17,7 +17,8 @@
 #include <QVBoxLayout>
 
 ncfg_rules_view::ncfg_rules_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "rules", [this](const QString &said) { emit reported(said); })
 {
 	QStringList columns;
 	columns << QStringLiteral("priority") << QStringLiteral("id") << QStringLiteral("family") << QStringLiteral("selector") << QStringLiteral("action") << QStringLiteral("table");
@@ -70,12 +71,32 @@ void ncfg_rules_view::new_rule()
 	emit changed();
 }
 
-void ncfg_rules_view::refresh()
-{
+namespace {
+
+/* What the rules view read, off the window's thread (10.1110). */
+struct rules_read {
+	bool ok = false;
 	QList<ncfg_rule_row> found;
 	QString error;
+};
 
-	if (!connection->rules(&found, &error)) {
+} /* namespace */
+
+void ncfg_rules_view::refresh()
+{
+	read.start<rules_read>(QString(), [](ncfg_connection &reader) {
+		rules_read got;
+
+		got.ok = reader.rules(&got.found, &got.error);
+		return got;
+	}, [this](const rules_read &got) {
+		show_read(got.ok, got.found, got.error);
+	});
+}
+
+void ncfg_rules_view::show_read(bool ok, const QList<ncfg_rule_row> &found, const QString &error)
+{
+	if (!ok) {
 		rules.clear();
 		table->show_error(error);
 		emit reported(error);

@@ -19,10 +19,13 @@
 #define NCFG_FIREWALL_VIEW_H
 
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 #include <QList>
 #include <QPair>
 #include <QWidget>
+
+struct ncfg_firewall_read;
 
 class QComboBox;
 class QPushButton;
@@ -64,13 +67,20 @@ signals:
 	/* The configuration changed, so anything showing a plan is stale. */
 	void changed();
 
+public:
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
+
 private:
+	/* What a refresh read, drawn. */
+	void show_firewall(const ncfg_firewall_read &got);
 	void move(int by);
 	bool refuse_preset_rule(int row);
 	QString slot_at(int row) const;
 	void ask_member(bool add);
 	bool write(const ncfg_firewall_settings &next, const QString &said);
-	void show_elsewhere();
+	void show_elsewhere(bool ok, const ncfg_firewall_elsewhere_rows &found, const QString &error,
+	                    bool offered);
 	void import_elsewhere();
 	void slot_dialog(const QString &chain, const ncfg_firewall_slot_row &existing);
 
@@ -102,6 +112,7 @@ private:
 	/* Where iptables is what filters and netcfgd has no firewall: taking it
 	 * over (10.1057). */
 	QPushButton            *import_button;
+	ncfg_pane_read          read;
 };
 
 #endif /* NCFG_FIREWALL_VIEW_H */

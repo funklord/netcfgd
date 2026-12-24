@@ -41,6 +41,19 @@ extern "C" {
 
 static int failures;
 
+/* A pane reads off the window's thread (10.1110): wait, bounded, for its read
+ * and the one a write sets off to be drawn. */
+template <typename view_t>
+static void settle(const view_t &view)
+{
+	QElapsedTimer waited;
+
+	waited.start();
+	while (view.reading() && waited.elapsed() < 8000) {
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	}
+}
+
 static void check(bool passed, const char *what, const QString &got = QString())
 {
 	fprintf(stderr, "logins_tab: %-60s %s\n", what, passed ? "ok" : "FAILED");
@@ -146,6 +159,9 @@ static void with_modal(QWidget *view, const char *button,
 	});
 	watchdog.start(5000);
 	view->findChild<QPushButton *>(QString::fromLatin1(button))->click();
+	if (auto *logins = qobject_cast<ncfg_logins_view *>(view)) {
+		settle(*logins);
+	}
 	check(met, "  a dialog opened", QString::fromLatin1(button));
 }
 
@@ -220,6 +236,7 @@ int main(int argc, char **argv)
 		view.resize(720, 320);
 		view.show();
 		view.refresh();
+		settle(view);
 		auto *table = view.findChild<QTableWidget *>();
 		check(table->rowCount() == 1 && table->item(0, 0)->text() == QStringLiteral("bob") &&
 		        table->item(0, 1)->text() == QStringLiteral("20") &&
@@ -339,6 +356,7 @@ int main(int argc, char **argv)
 		daemon.kill();
 		daemon.waitForFinished(2000);
 		view.refresh();
+		settle(view);
 		check(table->rowCount() == 0 &&
 		        !view.findChild<QPushButton *>(QStringLiteral("login_add"))->isEnabled(),
 		    "with the daemon gone it says so and offers nothing", said);

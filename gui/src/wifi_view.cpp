@@ -20,6 +20,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -81,7 +82,11 @@ QString channel_of(int mhz)
 } /* namespace */
 
 ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
-    : QWidget(parent), connection(connection)
+    : QWidget(parent), connection(connection),
+      read(connection, this, "wifi", [this](const QString &said) { emit reported(said); }),
+      status_read(connection, this, "wifi status", [this](const QString &said) { emit reported(said); }),
+      scan_read(connection, this, "wifi scan"),
+      join_read(connection, this, "wifi join")
 {
 	auto *layout = new QVBoxLayout(this);
 
@@ -271,10 +276,9 @@ QString ncfg_wifi_view::chosen_interface() const
  * facts and a table that spelled them the same way would be the sort of
  * confident wrong answer this program avoids elsewhere.
  */
-void ncfg_wifi_view::update_access_points()
+void ncfg_wifi_view::show_access_points(bool ok)
 {
-	QString error;
-	if (!connection->access_points(&offered, &error)) {
+	if (!ok) {
 		/* Not fatal to the tab, for the reason the saved list is not: a
 		 * refusal here is usually a tier this caller lacks, and the scan half
 		 * still works. */
@@ -325,7 +329,7 @@ void ncfg_wifi_view::edit_access_point()
 		return;
 	}
 	emit reported(dialog.outcome());
-	update_access_points();
+	refresh();
 	emit changed();
 }
 
@@ -336,14 +340,13 @@ void ncfg_wifi_view::new_access_point()
 		return;
 	}
 	emit reported(dialog.outcome());
-	update_access_points();
+	refresh();
 	emit changed();
 }
 
-void ncfg_wifi_view::update_saved()
+void ncfg_wifi_view::show_saved()
 {
-	QString error;
-	if (!connection->saved_networks(&saved, &error)) {
+	if (!saved_ok) {
 		/* Not fatal to the tab: the scan half still works, and a
 		 * refusal here is usually a tier this caller lacks. */
 		saved_table->setRowCount(0);
@@ -456,7 +459,7 @@ void ncfg_wifi_view::edit_network(const ncfg_saved_network_row &existing)
 	emit reported(dialog.outcome());
 	/* The document changed, so the saved list and anything showing a plan are
 	 * both stale. */
-	update_saved();
+	refresh();
 	emit changed();
 }
 
@@ -535,6 +538,8 @@ void ncfg_wifi_view::forget_selected()
 	const QString said = QStringLiteral("forgot \"%1\"").arg(id);
 	status->setText(said);
 	emit reported(said);
+	/* The refresh draws later now (10.1110), and says it again after. */
+	said_after_read = said;
 }
 
 void ncfg_wifi_view::add_hidden()
@@ -592,16 +597,35 @@ void ncfg_wifi_view::join_added()
 	 * document names -- so look among the saved ones, and ask again shortly
 	 * while it is not there. Twenty looks half a second apart, the tray's
 	 * bound, after which the operator is told where it is. */
-	QList<ncfg_saved_network_row> saved;
-	QString error;
+	struct join_answer {
+		bool                          ok = false;
+		QList<ncfg_saved_network_row> saved;
+		QString                       error;
+	};
+	/* The look off the window's thread (10.1110); the join itself, the
+	 * person's own act, on it. */
+	join_read.start<join_answer>(added_ssid, [](ncfg_connection &reader) {
+		join_answer got;
+
+		got.ok = reader.saved_networks(&got.saved, &got.error);
+		return got;
+	}, [this](const join_answer &got) {
+		join_looked(got.ok ? QString() : got.error, got.saved);
+	});
+}
+
+void ncfg_wifi_view::join_looked(const QString &error, const QList<ncfg_saved_network_row> &saved)
+{
+	const QString interface = chosen_interface();
+	if (added_ssid.isEmpty() || interface.isEmpty()) {
+		added_ssid.clear();
+		return;
+	}
 	QString found;
-	if (connection->saved_networks(&saved, &error)) {
-		for (const ncfg_saved_network_row &network : saved) {
-			if (network.ssid == added_ssid &&
-			    (added_id.isEmpty() || network.id == added_id)) {
-				found = network.id;
-				break;
-			}
+	for (const ncfg_saved_network_row &network : saved) {
+		if (network.ssid == added_ssid && (added_id.isEmpty() || network.id == added_id)) {
+			found = network.id;
+			break;
 		}
 	}
 	if (found.isEmpty() && ++added_looks < 20) {
@@ -620,9 +644,10 @@ void ncfg_wifi_view::join_added()
 		emit reported(said);
 		return;
 	}
-	if (!connection->wifi_connect(interface, found, &error)) {
-		status->setText(error);
-		emit reported(error);
+	QString refused;
+	if (!connection->wifi_connect(interface, found, &refused)) {
+		status->setText(refused);
+		emit reported(refused);
 		return;
 	}
 	update_status();
@@ -633,17 +658,78 @@ void ncfg_wifi_view::add_manually()
 	edit_network(ncfg_saved_network_row());
 }
 
+/* What a refresh of the tab read, off the window's thread (10.1110). */
+struct ncfg_wifi_read {
+	bool                            saved_ok = false;
+	QList<ncfg_saved_network_row>   saved;
+	bool                            offered_ok = false;
+	QList<ncfg_access_point_config> offered;
+	bool                            links_ok = false;
+	QString                         error;
+	QStringList                     radios;
+	/* The radio this read is of: the one chosen when it was asked, where it
+	 * is still there, else the first, as the box comes to choose. */
+	QString                         chosen;
+	ncfg_radio_row                  chosen_radio;
+	bool                            status_ok = false;
+	ncfg_wifi_status_row            state;
+	QString                         status_error;
+	bool                            plan_ok = false;
+	ncfg_plan_data                  plan;
+};
+
 void ncfg_wifi_view::refresh()
 {
-	QList<ncfg_link_row> rows;
-	QString error;
+	const QString previous = chosen_interface();
 
-	update_saved();
-	update_access_points();
+	read.start<ncfg_wifi_read>(previous, [previous](ncfg_connection &reader) {
+		ncfg_wifi_read       got;
+		QString              ignored;
+		QList<ncfg_link_row> rows;
 
-	if (!connection->links(&rows, &error)) {
-		status->setText(error);
-		emit reported(error);
+		got.saved_ok = reader.saved_networks(&got.saved, &ignored);
+		got.offered_ok = reader.access_points(&got.offered, &ignored);
+		got.links_ok = reader.links(&rows, &got.error);
+		if (got.links_ok) {
+			for (const ncfg_link_row &link : std::as_const(rows)) {
+				if (link.wireless) {
+					got.radios << link.name;
+				}
+			}
+			got.chosen = got.radios.contains(previous) ? previous : got.radios.value(0);
+		}
+		/* Which radios netcfgd has been given, which is not the same question
+		 * as which radios exist. */
+		QList<ncfg_radio_row> known;
+		if (!got.chosen.isEmpty() && reader.radios(&known, &ignored)) {
+			for (const ncfg_radio_row &radio : std::as_const(known)) {
+				if (radio.name == got.chosen) {
+					got.chosen_radio = radio;
+				}
+			}
+		}
+		if (got.chosen_radio.activated) {
+			got.status_ok = reader.wifi_status(got.chosen, &got.state, &got.status_error);
+		}
+		const QString banner = got.links_ok ? got.chosen : previous;
+		if (!banner.isEmpty()) {
+			got.plan_ok = reader.plan(&got.plan, &ignored);
+		}
+		return got;
+	}, [this](const ncfg_wifi_read &got) { show_wifi(got); });
+}
+
+void ncfg_wifi_view::show_wifi(const ncfg_wifi_read &got)
+{
+	saved = got.saved;
+	saved_ok = got.saved_ok;
+	show_saved();
+	offered = got.offered;
+	show_access_points(got.offered_ok);
+
+	if (!got.links_ok) {
+		status->setText(got.error);
+		emit reported(got.error);
 		/* **Everything that decides what the buttons offer is below this, and
 		 * this return used to reach none of it.** Three of the four ways out
 		 * of `refresh` call `selection_changed` and this one did not, so a
@@ -654,36 +740,35 @@ void ncfg_wifi_view::refresh()
 		reachable = false;
 		table->setRowCount(0);
 		chosen_radio = ncfg_radio_row();
-		update_contention();
+		show_contention(got.plan_ok, got.plan);
 		selection_changed();
 		return;
 	}
 	reachable = true;
 
-	const QString previous = chosen_interface();
-	QStringList radios;
-	for (const ncfg_link_row &link : rows) {
-		if (link.wireless) {
-			radios << link.name;
-		}
-	}
-
 	/* Rebuilt only when it actually changed, so that re-selecting does not
-	 * fight an operator who has just picked the second radio. */
+	 * fight an operator who has just picked the second radio. Quietly: what
+	 * the radio is doing was read with the list. */
 	QStringList current;
 	for (int i = 0; i < interfaces->count(); i++) {
 		current << interfaces->itemText(i);
 	}
-	if (current != radios) {
+	if (current != got.radios) {
+		const QSignalBlocker quiet(interfaces);
+
 		interfaces->clear();
-		interfaces->addItems(radios);
-		const int at = radios.indexOf(previous);
-		if (at >= 0) {
-			interfaces->setCurrentIndex(at);
-		}
+		interfaces->addItems(got.radios);
+		interfaces->setCurrentIndex(qMax(0, got.radios.indexOf(got.chosen)));
+	} else if (chosen_interface() != got.chosen) {
+		/* Another radio chosen while this was read: its answer is the
+		 * other's. Read again, for the one in the box. */
+		qCInfo(pane_read_log(), "the wifi tab was read for %s and %s is chosen now; read again",
+		       qUtf8Printable(got.chosen), qUtf8Printable(chosen_interface()));
+		refresh();
+		return;
 	}
 
-	if (radios.isEmpty()) {
+	if (got.radios.isEmpty()) {
 		table->setRowCount(0);
 		/* The same sentence the TUI uses, deliberately: one condition, one
 		 * wording, whichever client the operator happens to be in. */
@@ -691,24 +776,15 @@ void ncfg_wifi_view::refresh()
 		status->setText(none);
 		emit reported(none);
 		chosen_radio = ncfg_radio_row();
-		update_contention();
+		show_contention(got.plan_ok, got.plan);
 		selection_changed();
 		return;
 	}
 
-	/* Which radios netcfgd has been given, which is not the same question as
-	 * which radios exist. A radio nobody has activated used to leave this
-	 * view saying "no wireless device in the configuration" and stopping,
-	 * which described the problem to somebody standing in front of the fix. */
-	QList<ncfg_radio_row> known;
-	chosen_radio = ncfg_radio_row();
-	if (connection->radios(&known, &error)) {
-		for (const ncfg_radio_row &radio : known) {
-			if (radio.name == chosen_interface()) {
-				chosen_radio = radio;
-			}
-		}
-	}
+	/* A radio nobody has activated used to leave this view saying "no
+	 * wireless device in the configuration" and stopping, which described the
+	 * problem to somebody standing in front of the fix. */
+	chosen_radio = got.chosen_radio;
 
 	if (!chosen_radio.activated) {
 		/* Nobody's radio, so not the station's either. */
@@ -721,14 +797,24 @@ void ncfg_wifi_view::refresh()
 		    QStringLiteral("%1: %2").arg(chosen_interface(), chosen_radio.state());
 		status->setText(line);
 		emit reported(line);
-		update_contention();
+		show_contention(got.plan_ok, got.plan);
 		selection_changed();
-		return;
+	} else {
+		show_status(got.status_ok, got.state, got.status_error);
+		show_contention(got.plan_ok, got.plan);
+		selection_changed();
 	}
-
-	update_status();
-	update_contention();
-	selection_changed();
+	if (!said_after_read.isEmpty()) {
+		status->setText(said_after_read);
+		emit reported(said_after_read);
+		said_after_read.clear();
+	}
+	if (scan_after_read) {
+		scan_after_read = false;
+		if (chosen_radio.activated) {
+			scan();
+		}
+	}
 }
 
 /* What the planner says about this radio, which is where netcfgd records that
@@ -743,17 +829,14 @@ void ncfg_wifi_view::refresh()
  * "I could not check" is not "there is no other manager", and the second is
  * what an empty banner says.
  */
-void ncfg_wifi_view::update_contention()
+void ncfg_wifi_view::show_contention(bool ok, const ncfg_plan_data &plan)
 {
 	const QString interface = chosen_interface();
 	if (interface.isEmpty()) {
 		contention->setVisible(false);
 		return;
 	}
-
-	ncfg_plan_data plan;
-	QString error;
-	if (!connection->plan(&plan, &error)) {
+	if (!ok) {
 		return;
 	}
 
@@ -791,11 +874,28 @@ void ncfg_wifi_view::update_status()
 	if (interface.isEmpty()) {
 		return;
 	}
+	struct status_answer {
+		bool                 ok = false;
+		ncfg_wifi_status_row state;
+		QString              error;
+	};
+	status_read.start<status_answer>(interface, [interface](ncfg_connection &reader) {
+		status_answer got;
 
-	ncfg_wifi_status_row state;
-	QString error;
+		got.ok = reader.wifi_status(interface, &got.state, &got.error);
+		return got;
+	}, [this, interface](const status_answer &got) {
+		/* Of a radio no longer chosen: the box has moved on. */
+		if (interface != chosen_interface()) {
+			return;
+		}
+		show_status(got.ok, got.state, got.error);
+	});
+}
 
-	if (!connection->wifi_status(interface, &state, &error)) {
+void ncfg_wifi_view::show_status(bool ok, const ncfg_wifi_status_row &state, const QString &error)
+{
+	if (!ok) {
 		status->setText(error);
 		emit reported(error);
 		return;
@@ -828,19 +928,44 @@ void ncfg_wifi_view::look_on()
 		return;
 	}
 
-	QList<ncfg_access_point_row> points;
-	QString stale;
-	QString error;
-
-	/* Blocks for as long as the radio takes. Saying so beforehand is the
-	 * cheapest honest thing a synchronous client can do; the alternative is a
-	 * window that looks wedged. */
+	/* As long as the radio takes, off the window's thread (10.1110): it used
+	 * to stand still for the whole of it with "scanning" painted by hand. */
+	struct scan_answer {
+		bool                         done = false;
+		QList<ncfg_access_point_row> points;
+		QString                      stale;
+		QString                      error;
+		bool                         plan_ok = false;
+		ncfg_plan_data               plan;
+	};
 	scan_button->setEnabled(false);
 	status->setText(QStringLiteral("scanning %1...").arg(interface));
-	status->repaint();
-	const bool done = connection->wifi_scan(interface, &points, &stale, &error);
-	scan_button->setEnabled(true);
+	scan_read.start<scan_answer>(interface, [interface](ncfg_connection &reader) {
+		scan_answer got;
 
+		got.done = reader.wifi_scan(interface, &got.points, &got.stale, &got.error);
+		/* The banner, for a scan that failed: see below. */
+		if (!got.done) {
+			QString ignored;
+
+			got.plan_ok = reader.plan(&got.plan, &ignored);
+		}
+		return got;
+	}, [this, interface](const scan_answer &got) {
+		scan_button->setEnabled(true);
+		/* Of a radio no longer chosen: its rows are not this one's. */
+		if (interface != chosen_interface()) {
+			selection_changed();
+			return;
+		}
+		show_scan(interface, got.done, got.points, got.stale, got.error, got.plan_ok, got.plan);
+	});
+}
+
+void ncfg_wifi_view::show_scan(const QString &interface, bool done,
+                               const QList<ncfg_access_point_row> &points, const QString &stale,
+                               const QString &error, bool plan_ok, const ncfg_plan_data &plan)
+{
 	if (!done) {
 		scanned.clear();
 		table->setRowCount(0);
@@ -852,7 +977,7 @@ void ncfg_wifi_view::look_on()
 		 * the radio in turns, so the banner is re-read here and its sentence
 		 * put after the refusal.
 		 */
-		update_contention();
+		show_contention(plan_ok, plan);
 		QString said = error;
 		if (contention->isVisible()) {
 			said += QStringLiteral("\n\n%1").arg(contention->text());
@@ -868,7 +993,7 @@ void ncfg_wifi_view::look_on()
 	 * it is stale the moment a new one lands. Recomputed here rather than
 	 * left until the next refresh, because the operator who just pressed
 	 * scan is the one reading it. */
-	update_saved();
+	show_saved();
 	table->setRowCount(points.size());
 	int joinable = 0;
 	for (int row = 0; row < points.size(); row++) {
@@ -1057,10 +1182,10 @@ void ncfg_wifi_view::activate()
 		return;
 	}
 
+	/* Once the read after it has drawn: whether the radio is netcfgd's is
+	 * what that read says. */
+	scan_after_read = true;
 	refresh();
-	if (chosen_radio.activated) {
-		scan();
-	}
 }
 
 void ncfg_wifi_view::add()

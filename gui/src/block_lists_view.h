@@ -10,6 +10,7 @@
 #define NCFG_BLOCK_LISTS_VIEW_H
 
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 #include <QList>
 #include <QWidget>
@@ -22,6 +23,8 @@ class ncfg_block_lists_view : public QWidget {
 
 public:
 	explicit ncfg_block_lists_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -42,6 +45,9 @@ private:
 	QList<ncfg_block_list_row> lists;
 	QPushButton               *edit_button;
 	ncfg_table_view           *table;
+	/* What a refresh read, drawn (10.1110). */
+	void show_read(bool ok, const QList<ncfg_block_list_row> &read_lists, const QString &error);
+	ncfg_pane_read read;
 };
 
 #endif /* NCFG_BLOCK_LISTS_VIEW_H */

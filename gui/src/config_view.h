@@ -25,6 +25,7 @@
 #define NCFG_CONFIG_VIEW_H
 
 #include "ncfg_connection.h"
+#include "pane_read.h"
 
 #include <QList>
 #include <QWidget>
@@ -38,6 +39,8 @@ class ncfg_config_view : public QWidget {
 
 public:
 	explicit ncfg_config_view(ncfg_connection *connection, QWidget *parent = nullptr);
+	/* A read is out (pane_read.h). */
+	bool reading() const { return read.reading(); }
 
 public slots:
 	void refresh();
@@ -62,6 +65,14 @@ private:
 	QPushButton           *draft_button;
 	QPlainTextEdit        *contents;
 	QList<ncfg_config_row> shown;
+	/* What a refresh read, drawn (10.1110). */
+	void show_read(bool ok, const QList<ncfg_config_row> &found, const QString &error);
+	ncfg_pane_read read;
+	/* Whether the connection holds `root`: asked once building, then with
+	 * each read. */
+	bool root_held = false;
+	/* Said again once the read after an act has drawn its count. */
+	QString said_after_read;
 };
 
 #endif /* NCFG_CONFIG_VIEW_H */
