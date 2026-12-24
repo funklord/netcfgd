@@ -25,7 +25,11 @@ miss() { failed=$((failed + 1)); echo "FAIL  $*"; }
 [ -n "${RIG_ADDRESS:-}" ] || { echo "switch_check: run under tests/switch/rig.sh"; exit 1; }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/switch-check.XXXXXX")
-trap 'rm -rf -- "$work"' EXIT INT TERM
+# A signal ends the run as well as cleaning up: `timeout` TERMs the whole
+# group, and a trap that only removed the directory let the steps after it
+# run on into a directory that was gone, failing with nothing to say why.
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 124' INT TERM
 mkdir -p "$work/etc/secrets" "$work/run"
 chmod 700 "$work/etc/secrets"
 printf '%s' "$RIG_V3_AUTH" > "$work/etc/secrets/core-auth"

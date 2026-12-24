@@ -4666,7 +4666,12 @@ switch-rig-check:
 # netcfgd's own `managed_switch` set on the same simulated switch (10.1117):
 # `ncfg plan` and `ncfg apply` over SNMP v3, the kernel's bridge read back,
 # a second plan empty, the old table put back, a lockout refused. It builds
-# c/ncfg first; skips as switch-rig-check does without net-snmp.
+# c/ncfg first; skips as switch-rig-check does without net-snmp. Its own
+# bound: each step walks the switch again, and the run took 191 s at a load
+# of 150 on the ml350 (2026-12-24), past the rig check's 120; twice that,
+# rounded. SWITCH_CHECK_TIMEOUT raises it.
+SWITCH_CHECK_TIMEOUT ?= 420
+
 .PHONY: switch-check
 switch-check: export PATH := /usr/sbin:/sbin:$(PATH)
 switch-check:
@@ -4675,7 +4680,7 @@ switch-check:
 		echo "switch-check: skipping: no snmpd (Debian package snmpd)"; \
 		exit 0; \
 	fi; \
-	timeout -k 10 $(SWITCH_RIG_TIMEOUT) unshare -rn \
+	timeout -k 10 $(SWITCH_CHECK_TIMEOUT) unshare -rn \
 		sh tests/switch/rig.sh -- sh tests/switch/switch_check.sh
 
 # The TARGETS block in the header is the one statement of what the targets
