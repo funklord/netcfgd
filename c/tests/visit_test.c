@@ -10,8 +10,16 @@
  *
  * HOW IT STOPS: the node is a child that answers one connection at a time under
  * `alarm(20)` and is killed at the end. The directory is mkdtemp's.
+ *
+ * A NODE OF BEFORE: fuzznet's client asks logins and visits in binary first
+ * (fuzznet a011e0e4) and by the verb where the node answers its first frame
+ * with a STATUS malformed, as one from before that category does. This one is
+ * such a node, so the lines below are what is read.
  */
 #include "ncfg/visit.h"
+
+/* fuzznet's STATUS, by its path: the tests see no fuzznet include of their own. */
+#include "../../fuzznet/wire/status.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -64,7 +72,30 @@ static void serve(int listener)
 		if (fd < 0) {
 			_exit(0);
 		}
-		while (have < sizeof(line) - 1u && (got = read(fd, line + have, 1u)) == 1 &&
+		/* A binary request, a two-byte length first: read whole, and refused as
+		 * a node from before its category refuses it, so the client asks by the
+		 * verb. A text line starts with a letter. */
+		if (read(fd, line, 1u) == 1 && (unsigned char)line[0] < 0x20u) {
+			uint8_t frame[256];
+			size_t  length;
+			size_t  said;
+
+			if (read(fd, line + 1, 1u) == 1) {
+				length = ((size_t)(unsigned char)line[0] << 8) | (unsigned char)line[1];
+				for (have = 0; have < length && read(fd, line, 1u) == 1; have++) {
+				}
+			}
+			said = fzn_status_write(frame + 2, sizeof(frame) - 2u, FZN_STATUS_MALFORMED,
+			    "a node from before binary logins");
+			frame[0] = (uint8_t)(said >> 8);
+			frame[1] = (uint8_t)said;
+			got = said ? write(fd, frame, said + 2u) : 0;
+			(void)got;
+			(void)close(fd);
+			continue;
+		}
+		have = 1;
+		while (line[0] != '\n' && have < sizeof(line) - 1u && (got = read(fd, line + have, 1u)) == 1 &&
 		    line[have] != '\n') {
 			have++;
 		}

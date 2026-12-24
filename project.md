@@ -7073,6 +7073,43 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1119 fuzznet 01191c7a: the machine list every program's, and an exception to a ban that gives only what it names {#pin-01191c7a}
+
+Status:  settled 2026-12-24
+Decides: pin-01191c7a
+
+fuzznet from cc3508cd (10.1106) to 01191c7a, 107 commits, taken for the machine list (its sec
+1992, 10.1120). What netcfgd meets of them:
+
+- **An exception to a ban gives what it names, and the default lifts the ban for nobody**
+  (fuzznet 54f89dfe, its sec 1954). `ncfg hosts let` writes a ban and a `still` rule (10.1100);
+  before, a machine banned and given `use` back took its person's default too, and under an
+  estate allowing everything it could manage. Now it may use and no more: what `hosts let`
+  always meant.
+- **The local leg in binary** for most of the node's procedures (`local/rpc`), the typed
+  client asking in binary first and by the verb where the node answers its first frame with a
+  STATUS malformed, as one from before does. netcfgd's own code changes nowhere, but
+  `visit_test`'s scripted node read only lines, and the visitor list (fuzznet a011e0e4, logins
+  and visits in binary) came to it as a frame it never answered: "the node did not answer". It
+  now answers a frame as a node from before does, with fuzznet's own `fzn_status_write`, so
+  the lines it scripts are still what is read.
+- **`make client-lib` builds with no Qt** (8a71ef5f): the archive the window now links for the
+  machine list (10.1120).
+- qtkit is at 8668e03 in fuzznet as here; softkeys is a submodule of fuzznet's own, for one of
+  its tests, and not built for netcfgd.
+
+Verified on the pin: the whole tree built warning-free with fmake; `make -C client test`
+passed; the whole c-test on the NAS. `make hull-home` from the released 0.97: 273 ok, no ping
+lost, and four checks of `from_one.sh`'s window failing -- an address given to the NAS in the
+window, it standing, one that cuts the NAS off, the window waiting -- the address typed into
+the dialog and never saved. **They fail the same without this pin**: the same run with
+fuzznet at cc3508cd on the same base and the window as the main checkout built it that
+morning, before 10.1120, failed exactly those four (2026-12-24). So it came in between 0.97,
+whose run passed, and today, and is open. Seen in the shots: the dialog has grown to the
+screen's height, and the script's Save at (976, 584) lands on the form; a click by the
+dialog's corner gives Save the focus, and still nothing is saved.
+922cc9ee is under it, as under cc3508cd: the rule is never to pin *at* it.
+
 ## 10.1113 802.11r over SAE, and fast transition with management frames protected {#station-ft-sae}
 
 Status:  settled 2026-12-24
