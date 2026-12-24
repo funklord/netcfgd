@@ -1,0 +1,30 @@
+# gui/fuzznet_tree.pri -- fuzznet's machine list, for the fleet tab
+# (project.md 10.1120, fuzznet sec 1992).
+#
+# **`fzn_estate_tree` and nothing else of fuzznet's GUI**, compiled here as
+# qtkit's sources are, since fuzznet builds no archive of its widgets: what it
+# calls of fuzznet is the typed client, `make client-lib`'s archive, which
+# gui/Makefile builds into build-fuzznet-client/ (a phone's, beside its node).
+# diskcfgd takes it the same way. Included by gui.pro and by every window test
+# that builds the whole window.
+FUZZNET_ROOT = $$PWD/../fuzznet
+INCLUDEPATH += $$FUZZNET_ROOT
+SOURCES += $$FUZZNET_ROOT/gui/estate_tree.cpp
+HEADERS += $$FUZZNET_ROOT/gui/estate_tree.h
+
+# **The same bounds as the archive**, which sizes structures the two share:
+# read from the one file c/, gui/Makefile and the phone's node take them from,
+# so a test built by hand with qmake gets them too.
+FUZZNET_BOUNDS_WORDS = $$cat($$PWD/../c/fuzznet-bounds.mk)
+for(word, FUZZNET_BOUNDS_WORDS) {
+	contains(word, ^-D.*): DEFINES += $$replace(word, ^-D, )
+}
+
+android {
+	isEmpty(NETCFGD_FUZZNET_CLIENT_LIB): error("gui: fuzznet_tree.pri: NETCFGD_FUZZNET_CLIENT_LIB names no archive; build through gui/Makefile")
+} else {
+	isEmpty(NETCFGD_FUZZNET_CLIENT_LIB): NETCFGD_FUZZNET_CLIENT_LIB = $$PWD/build-fuzznet-client/libfuzznet-client.a
+	# qmake will not build it, as with the client library: gui/Makefile does.
+	PRE_TARGETDEPS += $$NETCFGD_FUZZNET_CLIENT_LIB
+}
+LIBS += $$NETCFGD_FUZZNET_CLIENT_LIB -lm

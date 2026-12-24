@@ -26,6 +26,8 @@ CONFIG += c++17
 # qtty are, which `make` fetches (project.md 10.883). Without QtDBus, so the
 # portal is not asked: the desktop's own files and Qt's colour scheme are.
 include(../qtkit/qtkit.pri)
+# fuzznet's machine list, under the fleet tab (fuzznet_tree.pri, 10.1120).
+include(fuzznet_tree.pri)
 CONFIG -= app_bundle
 
 # -Os, because build-and-commit.md asks for it and says that in a Qt project

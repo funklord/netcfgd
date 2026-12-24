@@ -32,3 +32,5 @@ DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
 
 # The flow layout the views put their rows in (10.990).
 include(../../qtkit/qtkit.pri)
+# fuzznet's machine list, which the fleet tab is (10.1120).
+include(../fuzznet_tree.pri)

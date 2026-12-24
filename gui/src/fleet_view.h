@@ -23,6 +23,16 @@
  * verbs, so what they refuse and what they print is theirs. A sealed value goes
  * to the child's standard input and is never on a command line, where any user
  * of the machine could read it.
+ *
+ * **The list is fuzznet's machine list** (`fzn_estate_tree`, fuzznet sec 1992;
+ * project.md 10.1120), the one every fuzznet program shows: machines with their
+ * peers under them, sorted by state, with netcfgd's columns on it. **Fed, not
+ * fetched**: the tree is given rows built from what the rounds above learned,
+ * with no ask of its own, because its own asks would run on the window's
+ * thread -- the freeze 10.1104 took out. So its built-in hold and switch are
+ * not offered; netcfgd's are, as actions asked off the window's thread, each
+ * one `ncfg` verb (a phone's own host on a phone), said in the row's Asked
+ * column and stoppable.
  */
 #ifndef NCFG_FLEET_VIEW_H
 #define NCFG_FLEET_VIEW_H
@@ -35,7 +45,9 @@
 
 #include <functional>
 
-class ncfg_table_view;
+class fzn_estate_tree;
+class qtkit_flow_layout;
+class QLabel;
 class QTimer;
 
 struct ncfg_fleet_row {
@@ -84,14 +96,20 @@ public:
 	/* How long one node is waited for. A probe shortens it. */
 	void set_wait(int milliseconds);
 
+	/* The machine list itself, for a probe to choose a row and read it back. */
+	fzn_estate_tree *machine_tree() const { return tree; }
+	/* The whole key of the peer chosen in it; empty for none. */
+	QString chosen_key() const;
+
 	/* What the buttons do once they have asked. False while another runs. */
 	bool reload_all();
 	bool add_member(const QString &key, const QString &group);
 	bool seal(const QString &group, const QString &key, const QString &value);
-	/* Hold the selected node's machine up for `minutes` through `ncfg hold`,
-	 * or let this user's hold go where it is 0 (10.1022). */
+	/* Hold the chosen node's machine up for `minutes` through `ncfg hold`,
+	 * or let this user's hold go where it is 0 (10.1022). Asked off the
+	 * window's thread as the tree's own action, so said in its Asked column. */
 	bool hold_selected(int minutes);
-	/* Turn the selected node's machine on or off through `ncfg turn-on` and
+	/* Turn the chosen node's machine on or off through `ncfg turn-on` and
 	 * `ncfg turn-off`: on keeps it on, off hands it back to its holds. */
 	bool switch_selected(bool on);
 	/* FILE as the estate's file, `ncfg config publish` as root (0350): what it says shown
@@ -140,9 +158,27 @@ private:
 	void ask_column(const QString &verb, QHash<QString, QString> *into, bool *asked,
 	                QHash<QString, QString> (*read)(const QByteArray &));
 	bool act(const QStringList &arguments, const QByteArray &input);
+	/* One of the tree's asked actions, run to its end on the action's own
+	 * thread: `ncfg ARGUMENTS`, or on a phone the line its host is asked. */
+	void add_verb(const QString &text, std::function<QStringList(const QString &key)> arguments);
+	/* The key of the peer a row of the tree stands for: the peer where the row
+	 * is one, else a peer of that machine. */
+	QString key_of(const QString &machine, const QString &peer) const;
+	void set_note(const QString &text);
 
 	std::function<QStringList()>  members;
-	ncfg_table_view              *table;
+	fzn_estate_tree              *tree;
+	qtkit_flow_layout            *controls;
+	QLabel                       *note;
+	/* What the tree last said was chosen. */
+	QString                       chosen_machine;
+	QString                       chosen_peer;
+	/* netcfgd's own columns on the tree. */
+	int                           state_column = -1;
+	int                           connectivity_column = -1;
+	int                           primary_column = -1;
+	int                           links_column = -1;
+	int                           answered_column = -1;
 	QTimer                       *timer;
 	QStringList                   keys;
 	QStringList                   waiting;

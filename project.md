@@ -7073,6 +7073,47 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1120 The fleet tab is fuzznet's machine list {#gui-machine-list}
+
+Status:  settled 2026-12-24
+Decides: gui-machine-list
+
+The holder, 2026-12-23 (fuzznet sec 1946): fuzznet owns the machine list, `gui/estate_tree`,
+for every program to extend, and netcfgd and diskcfgd drop their own. With fuzznet 01191c7a
+(sec 1992, 10.1119) it has what netcfgd's fleet tab did, and the tab is now that list
+(dirigent 47).
+
+- **Fed, not fetched.** The tree is built with no ask and given rows from what the tab's
+  rounds already learn (`ncfg status --at`, `ncfg holds`, `ncfg alarms`, four children at a
+  time). Its own asks call the node on the window's thread, which is the freeze 10.1104 took
+  out of the window: a node whose round waits on a machine that is off answers nothing for
+  seconds. So nothing of the tree's runs there.
+- **A row is a node**, by its whole key, named by what its status says. netcfgd says no
+  machine for it, so the tree groups it by its key's first 16 digits, which is also how
+  `ncfg holds` and `ncfg alarms` name it; the holds and alarms are counted into fuzznet's own
+  columns.
+- **netcfgd's state is a state column** (`set_state`), Answers: answering is fine, refused a
+  warning (a closed tier, not a dead node), no answer unknown, so the list sorts them as
+  fuzznet sorts every program's. Connectivity, primary link, links up and when it last
+  answered are netcfgd's other columns. Why a node gave no answer is said under the list for
+  the one chosen, as it was in a tooltip.
+- **Hold, let go, turn on and turn off are the list's asked actions** (`add_asked_action`),
+  each one `ncfg` verb run on the action's own thread (a phone's: the line its own host is
+  asked), said in the row's Asked column, and stoppable from the menu. The key is the peer's,
+  or the machine's 16 digits, which `ncfg` takes as the start of a key: nothing of the window
+  is read from that thread.
+- **netcfgd's own verbs stay buttons under it**: Open, reload all, add to group, seal a value,
+  what it may do, change together, compare settings, publish shared settings, pair a phone.
+- **Not taken, and why:** the tree's built-in hold and switch, its settings (idle time, wake),
+  "who may not", a program's choice per machine, and joining all go through the tree's own
+  ask, so on the window's thread. netcfgd's hold and switch are its own (above); pairing is
+  `ncfg pair`. Taking the rest wants either the tree asking off the window's thread, which is
+  fuzznet's to offer, or a node that never waits on another host while it answers.
+- **Built:** `estate_tree.cpp` is compiled into the window (gui/fuzznet_tree.pri), as diskcfgd
+  does, and links fuzznet's `client-lib` archive, which gui/Makefile builds into
+  `gui/build-fuzznet-client` with the bounds c/ uses (read by qmake from
+  `c/fuzznet-bounds.mk`, so a test built by hand gets them), and for a phone beside its node.
+
 ## 10.1119 fuzznet 01191c7a: the machine list every program's, and an exception to a ban that gives only what it names {#pin-01191c7a}
 
 Status:  settled 2026-12-24

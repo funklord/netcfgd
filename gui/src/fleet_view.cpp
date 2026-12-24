@@ -1,15 +1,19 @@
 /*
- * fleet_view.cpp -- the table described in fleet_view.h.
+ * fleet_view.cpp -- the machine list described in fleet_view.h.
  */
 #include "fleet_view.h"
 
 #include "access_view.h"
 #include "in_window.h"
 #include "pair_code.h"
-#include "table_view.h"
 #include "together_dialog.h"
 
+#include <gui/estate_tree.h>
+#include <qtkit/qtkit_flow_layout.h>
+
 #include <QComboBox>
+#include <QElapsedTimer>
+#include <QTreeWidget>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -43,6 +47,7 @@
 #endif
 
 #include <QCoreApplication>
+#include <memory>
 #include <QPointer>
 #include <QThreadPool>
 
@@ -55,89 +60,77 @@ extern "C" {
 static const int MOST_AT_ONCE = 4;
 static const int ROUND_EVERY = 60000;
 /* `reload --at estate` waits on every host's round. */
-[[maybe_unused]] static const int ACTION_WAIT = 120000;
-/* The last column, where `open_selected` reads the whole key back. */
-static const int KEY_COLUMN = 8;
+static const int ACTION_WAIT = 120000;
+/* The suffix under which a machine's latest standing hold's end is kept beside
+ * its holds, for fuzznet's list to say "held by N until ..." (10.1120). */
+static const QString UNTIL_KEY = QStringLiteral("@until");
 
 ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *parent)
     : QWidget(parent), members(std::move(members))
 {
-	QStringList columns;
-	columns << QStringLiteral("host") << QStringLiteral("state")
-	        << QStringLiteral("connectivity") << QStringLiteral("primary")
-	        << QStringLiteral("links up") << QStringLiteral("answered")
-	        << QStringLiteral("held up by") << QStringLiteral("alarms") << QStringLiteral("key");
-	table = new ncfg_table_view(columns, QStringLiteral("fleet_note"), this);
-	auto *open_button = new QPushButton(QStringLiteral("Open"), this);
+	/* fuzznet's machine list, fed (fleet_view.h): no ask of its own. */
+	tree = new fzn_estate_tree(nullptr, nullptr, this);
+	tree->setObjectName(QStringLiteral("fleet_tree"));
+	state_column = tree->add_column(tr("Answers"));
+	connectivity_column = tree->add_column(tr("Connectivity"));
+	primary_column = tree->add_column(tr("Primary"));
+	links_column = tree->add_column(tr("Links up"));
+	answered_column = tree->add_column(tr("Answered"));
+	tree->on_chosen([this](const QString &machine, const QString &peer) {
+		chosen_machine = machine;
+		chosen_peer = peer;
+	});
+	if (auto *rows_shown = tree->findChild<QTreeWidget *>()) {
+		connect(rows_shown, &QTreeWidget::itemDoubleClicked, this,
+		        [this](QTreeWidgetItem *, int) { open_selected(); });
+	}
+	/* fuzznet's holds (10.1022) and its switch (its sec 1827), through this
+	 * machine's netcfgd and this user's grant: asked off the window's thread. */
+	add_verb(tr("Keep it up for an hour"), [](const QString &key) {
+		return QStringList { QStringLiteral("hold"), key, QStringLiteral("60"), QStringLiteral("window") };
+	});
+	add_verb(tr("Let it go"), [](const QString &key) {
+		return QStringList { QStringLiteral("release"), key, QStringLiteral("window") };
+	});
+	add_verb(tr("Turn on"), [](const QString &key) {
+		return QStringList { QStringLiteral("turn-on"), key };
+	});
+	add_verb(tr("Turn off"), [](const QString &key) {
+		return QStringList { QStringLiteral("turn-off"), key };
+	});
+
+	controls = new qtkit_flow_layout(nullptr, 0);
+	note = new QLabel(this);
+	note->setObjectName(QStringLiteral("fleet_note"));
+	note->setWordWrap(true);
+	auto *open_button = new QPushButton(tr("Open"), this);
 	open_button->setObjectName(QStringLiteral("fleet_open"));
-	open_button->setToolTip(QStringLiteral("Move this window to the selected node."));
+	open_button->setToolTip(tr("Move this window to the chosen node."));
 	connect(open_button, &QPushButton::clicked, this, &ncfg_fleet_view::open_selected);
-	table->add_control(open_button);
+	controls->addWidget(open_button);
 	auto *reload_button = new QPushButton(QStringLiteral("Reload all..."), this);
 	reload_button->setToolTip(QStringLiteral(
 	    "Have every node re-read its configuration. A node's own `remote` block decides."));
 	connect(reload_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_reload);
-	table->add_control(reload_button);
+	controls->addWidget(reload_button);
 	auto *member_button = new QPushButton(QStringLiteral("Add to group..."), this);
 	member_button->setToolTip(QStringLiteral(
-	    "Say the selected node is in a group, so that what is sealed to the group reaches it."));
+	    "Say the chosen node is in a group, so that what is sealed to the group reaches it."));
 	connect(member_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_member);
-	table->add_control(member_button);
+	controls->addWidget(member_button);
 	auto *seal_button = new QPushButton(QStringLiteral("Seal a value..."), this);
 	seal_button->setToolTip(QStringLiteral(
 	    "A value only a group's members can read, which a configuration names as "
 	    "@secret:estate:KEY."));
 	connect(seal_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_seal);
-	table->add_control(seal_button);
-	/* fuzznet's holds (10.1022): the selected machine kept up, woken if it is
-	 * off, through this machine's netcfgd and this user's grant. */
-	auto *hold_button = new QPushButton(QStringLiteral("Keep it up for an hour"), this);
-	hold_button->setObjectName(QStringLiteral("fleet_hold"));
-	hold_button->setToolTip(QStringLiteral(
-	    "Hold the selected machine up for an hour, waking it if it is off. Another "
-	    "machine than this one needs a grant that reaches the estate."));
-	connect(hold_button, &QPushButton::clicked, this, [this]() { (void)hold_selected(60); });
-	table->add_control(hold_button);
-	auto *release_button = new QPushButton(QStringLiteral("Let it go"), this);
-	release_button->setObjectName(QStringLiteral("fleet_release"));
-	release_button->setToolTip(QStringLiteral(
-	    "Let go of your hold on the selected machine; it may switch itself off once "
-	    "nothing holds it."));
-	connect(release_button, &QPushButton::clicked, this, [this]() { (void)hold_selected(0); });
-	table->add_control(release_button);
-	/* fuzznet's switch (its sec 1827): on wakes the machine and keeps it on,
-	 * as one a person switched on; off hands it back to its holds. */
-	auto *on_button = new QPushButton(QStringLiteral("Turn on"), this);
-	on_button->setObjectName(QStringLiteral("fleet_turn_on"));
-	on_button->setToolTip(QStringLiteral(
-	    "Wake the selected machine if it is off and keep it on, whatever its idle time, "
-	    "until it is turned off."));
-	connect(on_button, &QPushButton::clicked, this, [this]() { (void)switch_selected(true); });
-	table->add_control(on_button);
-	auto *off_button = new QPushButton(QStringLiteral("Turn off"), this);
-	off_button->setObjectName(QStringLiteral("fleet_turn_off"));
-	off_button->setToolTip(QStringLiteral(
-	    "Switch the selected machine off now if nothing holds it; if something does, it "
-	    "stays up for the holds and goes off when they end. Needs the admin grant."));
-	connect(off_button, &QPushButton::clicked, this, [this]() {
-#ifdef Q_OS_ANDROID
-		/* A finger lands beside what it meant. */
-		if (ncfg_box(QMessageBox::Question, this, tr("Turn off"),
-		             tr("Switch the selected machine off, if nothing holds it?"),
-		             QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-			return;
-		}
-#endif
-		(void)switch_selected(false);
-	});
-	table->add_control(off_button);
+	controls->addWidget(seal_button);
 	/* What the selected machine may do on the others (10.1088). */
 	auto *let_button = new QPushButton(tr("What it may do..."), this);
 	let_button->setObjectName(QStringLiteral("fleet_let"));
 	let_button->setToolTip(tr(
 	    "Hold the selected machine to less than the others: one that is only to watch them, say."));
 	connect(let_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_let);
-	table->add_control(let_button);
+	controls->addWidget(let_button);
 	/* One change on several of them at the same moment (0349). */
 	auto *together_button = new QPushButton(QStringLiteral("Change together..."), this);
 	together_button->setObjectName(QStringLiteral("fleet_together"));
@@ -145,7 +138,7 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	    "One change on several machines at the same moment, kept only where every one of them "
 	    "has it: moving them to new addresses, say."));
 	connect(together_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_together);
-	table->add_control(together_button);
+	controls->addWidget(together_button);
 	/* Whether they still say the same where the estate's settings are concerned
 	 * (10.1085). */
 	auto *compare_button = new QPushButton(tr("Compare settings..."), this);
@@ -154,19 +147,19 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 	    "Whether every machine still has the same networks, zones and resolvers, and "
 	    "where not, which machine has which."));
 	connect(compare_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_compare);
-	table->add_control(compare_button);
+	controls->addWidget(compare_button);
 	auto *publish_button = new QPushButton(tr("Publish shared settings..."), this);
 	publish_button->setObjectName(QStringLiteral("fleet_publish"));
 	publish_button->setToolTip(tr(
 	    "Hand one file of what every machine is to share -- networks, zones, resolvers -- to all "
 	    "of them. Each takes it where it fits with its own, and says why not where it does not."));
 	connect(publish_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_publish);
-	table->add_control(publish_button);
+	controls->addWidget(publish_button);
 	auto *pair_button = new QPushButton(QStringLiteral("Pair a phone..."), this);
 	pair_button->setToolTip(QStringLiteral(
 	    "Show a code the netcfgd app on a phone scans to join this machine's estate."));
 	connect(pair_button, &QPushButton::clicked, this, &ncfg_fleet_view::ask_pair);
-	table->add_control(pair_button);
+	controls->addWidget(pair_button);
 #ifdef Q_OS_ANDROID
 	/* Each of these runs `ncfg`, which a phone has none of. A button that
 	 * answers that it could not run a program is no use to the person. Holding a
@@ -200,15 +193,13 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 		 * true, and the next start is the pairing screen. */
 		QCoreApplication::quit();
 	});
-	table->add_control(forget_button);
+	controls->addWidget(forget_button);
 #endif
-	if (auto *cells = table->findChild<QTableWidget *>()) {
-		connect(cells, &QTableWidget::cellDoubleClicked, this,
-		        [this](int, int) { open_selected(); });
-	}
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
-	layout->addWidget(table);
+	layout->addWidget(tree, 1);
+	layout->addLayout(controls);
+	layout->addWidget(note);
 
 	timer = new QTimer(this);
 	timer->setInterval(ROUND_EVERY);
@@ -453,60 +444,106 @@ void ncfg_fleet_view::answered(const QString &key, int code, const QByteArray &o
 	}
 }
 
+/* A column of `ncfg holds` or `ncfg alarms`, "2: ..." -- its count, and for an
+ * alarm its worst level, the word after the count. */
+static int count_said(const QString &said)
+{
+	return said.section(QLatin1Char(':'), 0, 0).toInt();
+}
+
 void ncfg_fleet_view::draw()
 {
-	const int          selected = table->selected_row();
-	QList<QStringList> lines;
-	int                answering = 0;
+	QList<fzn_estate_row> peers;
+	int                   answering = 0;
+	const QDateTime       now = QDateTime::currentDateTime();
 
 	for (const QString &key : keys) {
 		const ncfg_fleet_row row = rows.value(key);
+		fzn_estate_row       peer;
+		const QString        alarms = alarmed.value(key.left(16));
 
 		answering += row.state == QStringLiteral("answering") ? 1 : 0;
-		lines << QStringList { row.host.isEmpty() ? key.left(16) : row.host, row.state,
-			row.connectivity, row.primary, row.links,
-			row.answered.isValid() ? row.answered.toString(QStringLiteral("HH:mm:ss"))
-			                       : QStringLiteral("never"),
-			held.value(key.left(16)), alarmed.value(key.left(16)), key };
+		/* No machine of its own said: fuzznet's tree groups such a peer by its
+		 * key's first 16 digits, which is how `ncfg holds` names it too. */
+		peer.peer = key;
+		peer.name = row.host;
+		peer.program = QStringLiteral("netcfgd");
+		peer.heard_s = row.answered.isValid() ? row.answered.secsTo(now) : -1;
+		peer.self = false;
+		peer.unlinked = false;
+		peer.holds = count_said(held.value(key.left(16)));
+		peer.held_until = held.value(key.left(16) + UNTIL_KEY).toLongLong();
+		peer.idle_off_s = 0;
+		peer.wakeable = false;
+		peer.alarms = count_said(alarms);
+		peer.worst = alarms.isEmpty() ? QString() : alarms.section(QLatin1Char(' '), 1, 1);
+		peers.append(peer);
 	}
-	table->show_rows(lines);
-	for (int at = 0; at < keys.size(); at++) {
-		const QString why = rows.value(keys.at(at)).why;
+	tree->set_rows(peers);
+	for (const QString &key : keys) {
+		const ncfg_fleet_row row = rows.value(key);
+		fzn_estate_state     state = FZN_ESTATE_UNKNOWN;
 
-		if (!why.isEmpty()) {
-			table->set_cell_tip(at, 1, why);
+		if (row.state == QStringLiteral("answering")) {
+			state = FZN_ESTATE_OK;
+		} else if (row.state.startsWith(QStringLiteral("refused"))) {
+			/* It is there and said no: a closed tier, not a dead node. */
+			state = FZN_ESTATE_WARNING;
 		}
-	}
-	if (auto *cells = table->findChild<QTableWidget *>(); cells && selected >= 0) {
-		cells->selectRow(selected);
+		tree->set_state(key, state_column, state, row.state);
+		tree->set_cell(key, connectivity_column, row.connectivity, 0);
+		tree->set_cell(key, primary_column, row.primary, 0);
+		tree->set_cell(key, links_column, row.links, 0);
+		tree->set_cell(key, answered_column,
+		               row.answered.isValid() ? row.answered.toString(QStringLiteral("HH:mm:ss"))
+		                                      : tr("never"),
+		               0);
 	}
 	const QString summary = keys.isEmpty()
 	    ? QStringLiteral("no other nodes in the estate")
 	    : QStringLiteral("%1 of %2 nodes answering").arg(answering).arg(keys.size());
-	QString note = QStringLiteral(
+	QString said = QStringLiteral(
 	    "%1. Each node is asked through this user's host and judged by its own `remote` "
 	    "block, once a minute while this tab is in front. A double click moves the window "
 	    "there.").arg(summary);
-#ifdef Q_OS_ANDROID
-	/* Their columns are past the edge of a phone, so what is wrong and what is held is
-	 * said here, in place of how the table is filled. */
-	note = summary;
-	for (const QString &key : std::as_const(keys)) {
-		const QString host = rows.value(key).host.isEmpty() ? key.left(16) : rows.value(key).host;
+	/* Why the chosen one gave no answer, which in a cell took half a desktop's
+	 * width on every row. */
+	const QString why = rows.value(chosen_key()).why;
 
-		if (alarmed.contains(key.left(16))) {
-			note += tr("\n%1, wrong: %2").arg(host, alarmed.value(key.left(16)));
-		}
-		if (held.contains(key.left(16))) {
-			note += tr("\n%1, kept up: %2").arg(host, held.value(key.left(16)));
-		}
+	if (!why.isEmpty()) {
+		said += QLatin1Char('\n') + why;
 	}
+#ifdef Q_OS_ANDROID
+	said = summary;
 #endif
 	if (!action_said.isEmpty()) {
-		note += QLatin1Char('\n') + action_said;
+		said += QLatin1Char('\n') + action_said;
 	}
-	table->set_note(note);
+	set_note(said);
 	emit reported(summary);
+}
+
+void ncfg_fleet_view::set_note(const QString &text)
+{
+	note->setText(text);
+}
+
+QString ncfg_fleet_view::key_of(const QString &machine, const QString &peer) const
+{
+	if (!peer.isEmpty()) {
+		return peer;
+	}
+	for (const QString &key : keys) {
+		if (key.left(16).compare(machine, Qt::CaseInsensitive) == 0) {
+			return key;
+		}
+	}
+	return QString();
+}
+
+QString ncfg_fleet_view::chosen_key() const
+{
+	return key_of(chosen_machine, chosen_peer);
 }
 
 QHash<QString, QString> ncfg_fleet_view::read_holds(const QByteArray &out, qint64 now)
@@ -567,7 +604,23 @@ QHash<QString, QString> ncfg_fleet_view::read_alarms(const QByteArray &out)
 
 static QHash<QString, QString> read_holds_now(const QByteArray &out)
 {
-	return ncfg_fleet_view::read_holds(out, QDateTime::currentSecsSinceEpoch());
+	const qint64            now = QDateTime::currentSecsSinceEpoch();
+	QHash<QString, QString> said = ncfg_fleet_view::read_holds(out, now);
+	const QJsonArray        holds = QJsonDocument::fromJson(out).object().value(
+	    QStringLiteral("holds")).toArray();
+
+	for (const QJsonValue &one : holds) {
+		const QJsonObject hold = one.toObject();
+		const QString     machine = hold.value(QStringLiteral("machine")).toString();
+		const qint64      from = hold.value(QStringLiteral("from")).toInteger();
+		const qint64      until = hold.value(QStringLiteral("until")).toInteger();
+
+		if (machine.size() == 16 && from <= now && until > now &&
+		    until > said.value(machine + UNTIL_KEY).toLongLong()) {
+			said[machine + UNTIL_KEY] = QString::number(until);
+		}
+	}
+	return said;
 }
 
 /* `ncfg holds` and `ncfg alarms` once a round, beside the statuses and not
@@ -915,33 +968,124 @@ bool ncfg_fleet_view::reload_all()
 
 bool ncfg_fleet_view::hold_selected(int minutes)
 {
-	const QString key = table->selected_cell(KEY_COLUMN);
-
-	if (key.isEmpty()) {
-		action_said = QStringLiteral("Select a node first.");
+	if (chosen_key().isEmpty()) {
+		action_said = tr("Choose a node first.");
 		draw();
 		return false;
 	}
-	if (minutes > 0) {
-		return act(QStringList { QStringLiteral("hold"), key, QString::number(minutes),
-		               QStringLiteral("window") },
-		    QByteArray());
-	}
-	return act(QStringList { QStringLiteral("release"), key, QStringLiteral("window") },
-	    QByteArray());
+	return tree->ask_action(minutes > 0 ? tr("Keep it up for an hour") : tr("Let it go"));
 }
 
 bool ncfg_fleet_view::switch_selected(bool on)
 {
-	const QString key = table->selected_cell(KEY_COLUMN);
-
-	if (key.isEmpty()) {
-		action_said = QStringLiteral("Select a node first.");
+	if (chosen_key().isEmpty()) {
+		action_said = tr("Choose a node first.");
 		draw();
 		return false;
 	}
-	return act(QStringList { on ? QStringLiteral("turn-on") : QStringLiteral("turn-off"), key },
-	    QByteArray());
+	return tree->ask_action(on ? tr("Turn on") : tr("Turn off"));
+}
+
+void ncfg_fleet_view::add_verb(const QString &text,
+                               std::function<QStringList(const QString &key)> arguments)
+{
+	QPointer<ncfg_fleet_view> self(this);
+
+	tree->add_asked_action(QString(), text,
+	    [self, arguments](const QString &machine, const QString &peer,
+	                      const std::atomic<bool> &stop) -> fzn_estate_answer {
+		fzn_estate_answer answer;
+		/* The peer where the row is one; a machine's row its 16 digits, which
+		 * `ncfg` takes as the start of a key, as fuzznet's tree groups a peer
+		 * naming no machine by them. Nothing of the window is read here. */
+		const QString key = peer.isEmpty() ? machine : peer;
+
+		if (key.isEmpty()) {
+			answer.words = tr("no machine is chosen");
+			return answer;
+		}
+		const QStringList asked = arguments(key);
+#ifdef Q_OS_ANDROID
+		/* What `ncfg` asks of root's node, asked of the phone's own. */
+		const QByteArray line = host_line(asked);
+		char             socket[1100];
+		char             reply[1024] = "";
+		char             err[256] = "";
+		int              silent = 0;
+		const bool       ok = !line.isEmpty() && ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
+		    ncfg_fuzznet_ask(socket, line.constData(), reply, sizeof(reply), 10000, &silent, err,
+		                     sizeof(err));
+
+		answer.done = ok && strncmp(reply, "ok", 2) == 0;
+		answer.words = answer.done ? tr("Done. The machine hears of it within a minute.")
+		                           : QString::fromUtf8(ok ? reply : err).trimmed();
+#else
+		QProcess      process;
+		QElapsedTimer spent;
+
+		process.start(QStringLiteral("ncfg"), asked);
+		if (!process.waitForStarted(5000)) {
+			answer.words = tr("`ncfg` could not be run");
+			return answer;
+		}
+		process.closeWriteChannel();
+		spent.start();
+		/* Stopped when the person stops waiting, or at the bound a whole
+		 * estate's round may take. */
+		while (!process.waitForFinished(200)) {
+			if (process.state() == QProcess::NotRunning) {
+				break;
+			}
+			if (stop.load() || spent.elapsed() > ACTION_WAIT) {
+				process.kill();
+				(void)process.waitForFinished(2000);
+				answer.words = stop.load() ? tr("stopped") : tr("no answer in %1 s").arg(ACTION_WAIT / 1000);
+				return answer;
+			}
+		}
+		const QString out = QString::fromUtf8(process.readAllStandardOutput()).trimmed();
+		const QString err = QString::fromUtf8(process.readAllStandardError()).trimmed();
+		const QString said = process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0
+		    ? out : (err.isEmpty() ? out : err);
+
+		answer.done = process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+		answer.words = said.isEmpty() ? tr("no answer") : said.section(QLatin1Char('\n'), -1);
+#endif
+		const bool    worked = answer.done;
+		const QString words = answer.words;
+
+		/* A hold or a switch may have changed the holds: read them again. And
+		 * said to be over once the list has taken the answer, so that the next
+		 * action asked is not refused as one still waiting: looked for in short
+		 * steps from the window's loop, 10 s at most. */
+		QMetaObject::invokeMethod(qApp, [self, worked, words]() {
+			if (!self) {
+				return;
+			}
+			self->action_said = words;
+			self->ask_holds();
+			self->draw();
+			auto                                steps = std::make_shared<int>(0);
+			auto                                told = std::make_shared<std::function<void()>>();
+			std::weak_ptr<std::function<void()>> weak = told;
+
+			/* Weak inside, held by the timer: no cycle left once it is said. */
+			*told = [self, worked, words, steps, weak]() {
+				if (!self) {
+					return;
+				}
+				if (self->tree->asking() && ++*steps < 200) {
+					if (auto again = weak.lock()) {
+						QTimer::singleShot(50, self, [again]() { (*again)(); });
+					}
+					return;
+				}
+				emit self->acted(worked, words);
+			};
+			(*told)();
+		});
+		return answer;
+	});
 }
 
 bool ncfg_fleet_view::add_member(const QString &key, const QString &group)
@@ -972,7 +1116,7 @@ void ncfg_fleet_view::ask_reload()
 
 void ncfg_fleet_view::ask_member()
 {
-	const QString key = table->selected_cell(KEY_COLUMN);
+	const QString key = chosen_key();
 	bool          given = false;
 
 	if (key.isEmpty()) {
@@ -1143,7 +1287,7 @@ void ncfg_fleet_view::publish_file(const QString &file)
 /* What the selected machine may do on the others (10.1088), in the words `remote` has. */
 void ncfg_fleet_view::ask_let()
 {
-	const QString key = table->selected_cell(KEY_COLUMN);
+	const QString key = chosen_key();
 
 	if (key.isEmpty()) {
 		action_said = QStringLiteral("Select a node first.");
@@ -1195,7 +1339,7 @@ void ncfg_fleet_view::let(const QString &key, const QString &tier)
 
 void ncfg_fleet_view::open_selected()
 {
-	const QString key = table->selected_cell(KEY_COLUMN);
+	const QString key = chosen_key();
 
 	if (!key.isEmpty()) {
 		emit opened(key);

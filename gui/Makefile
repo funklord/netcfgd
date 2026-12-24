@@ -43,6 +43,20 @@ all: $(TARGET)
 $(CLIENT_LIB):
 	$(MAKE) -C $(CLIENT_DIR) DEBUG=$(DEBUG) SANITIZE=$(SANITIZE)
 
+# fuzznet's typed client, which the fleet tab's machine list calls (fuzznet_tree.pri,
+# 10.1120): fuzznet's own `make client-lib`, in a directory of this tree's, with
+# the root's copies of its dependencies and the bounds c/ builds fuzznet with.
+# Asked every time, as the client library is; fuzznet's make writes nothing when
+# nothing moved.
+FUZZNET_CLIENT_DIR = $(abspath build-fuzznet-client)
+FUZZNET_CLIENT_LIB = $(FUZZNET_CLIENT_DIR)/libfuzznet-client.a
+.PHONY: fuzznet-client
+fuzznet-client: vendored
+	CFLAGS='-Os -ffunction-sections -fdata-sections $(FUZZNET_BOUNDS)' \
+	$(MAKE) -s -C ../fuzznet BUILD_DIR=$(FUZZNET_CLIENT_DIR) \
+	MONOCYPHER_DIR=$(abspath ../monocypher) FLOG_DIR=$(abspath ../flog) \
+	QUIRC_DIR=$(abspath ../quirc) QTTY_DIR=$(abspath ../qtty) client-lib
+
 # qtty, vendored as a submodule at the repository root, which is where every
 # sibling here puts one -- monocypher and flog in fuzzypickles, vterm in
 # beerssh, ossacli in raidcfgd.
@@ -202,7 +216,7 @@ $(BUILD_DIR)/flags.source: FORCE
 
 FORCE:
 
-$(TARGET): $(CLIENT_LIB) qtty qtkit $(BUILD_DIR)/Makefile $(wildcard src/*.cpp src/*.h)
+$(TARGET): $(CLIENT_LIB) fuzznet-client qtty qtkit $(BUILD_DIR)/Makefile $(wildcard src/*.cpp src/*.h)
 	$(MAKE) -C $(BUILD_DIR)
 
 run: $(TARGET)
@@ -222,7 +236,7 @@ run: $(TARGET)
 TEST_PROS = $(wildcard tests/*.pro)
 
 # `ncfg` too, whose node `phone_pair` pairs: a test builds what it needs.
-test: $(CLIENT_LIB) vendored
+test: $(CLIENT_LIB) fuzznet-client vendored
 	@$(MAKE) --no-print-directory -C ../c netcfgd ncfg
 	@failed=0; \
 	for pro in $(TEST_PROS); do \
@@ -321,7 +335,7 @@ ANDROID_NODE_SRCS = src/phone/host_main.c ../c/src/node/user_host.c
 ANDROID_NODE_HDRS = ../c/include/ncfg/node.h ../client/ncfg_fuzznet.h
 
 android-node: android-check vendored
-	$(ANDROID_NODE_FUZZNET) daemon-lib
+	$(ANDROID_NODE_FUZZNET) daemon-lib client-lib
 	@$(MAKE) --no-print-directory $(ANDROID_NODE_LIB)
 
 $(ANDROID_NODE_DIR)/daemon.flags: ../fuzznet/Makefile Makefile
@@ -358,6 +372,7 @@ $(ANDROID_BUILD_DIR)/Makefile: android-check android-node gui.pro | vendored
 	cd $(ANDROID_BUILD_DIR) && $(QT_ANDROID_ROOT)/bin/qmake ../gui.pro \
 	        NETCFGD_VERSION=$(VERSION) NETCFGD_VERSION_CODE=$(ANDROID_VERSION_CODE) \
 	        NETCFGD_HOST_LIB=$(ANDROID_NODE_LIB) \
+	        NETCFGD_FUZZNET_CLIENT_LIB=$(ANDROID_NODE_DIR)/libfuzznet-client.a \
 	        $(if $(ANDROID_UPDATE_URL),NETCFGD_PACKAGE_SOURCE=$(abspath $(ANDROID_PACKAGE_SOURCE))) && \
 	sed -i '1a\   "android-legacy-packaging": true,' android-*-deployment-settings.json
 

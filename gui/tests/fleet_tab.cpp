@@ -20,6 +20,8 @@
 #include "../src/ncfg_connection.h"
 #include "../src/together_dialog.h"
 
+#include <gui/estate_tree.h>
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -33,13 +35,14 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTabWidget>
-#include <QTableWidget>
+#include <QTreeWidget>
 #include <QTemporaryDir>
 #include <QTimer>
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <thread>
 
 #include <sys/socket.h>
@@ -78,11 +81,77 @@ static bool round_of(ncfg_fleet_view *view)
 	return done;
 }
 
-static QString cell(QTableWidget *cells, int row, int column)
+/* What fuzznet's machine list shows under column TITLE in the row of PEER, in
+ * its peers view: every node a row of its own. */
+static QString cell_of(fzn_estate_tree *tree, const QString &peer, const QString &title)
 {
-	QTableWidgetItem *item = cells->item(row, column);
+	auto *rows = tree ? tree->findChild<QTreeWidget *>() : nullptr;
+	int   column = -1;
 
-	return item ? item->text() : QString();
+	if (!rows) {
+		return QStringLiteral("<no tree>");
+	}
+	for (int at = 0; at < rows->columnCount(); at++) {
+		if (rows->headerItem()->text(at) == title) {
+			column = at;
+		}
+	}
+	if (column < 0) {
+		return QStringLiteral("<no column %1>").arg(title);
+	}
+	std::function<QString(QTreeWidgetItem *)> find = [&](QTreeWidgetItem *item) -> QString {
+		if (item->data(0, Qt::UserRole + 1).toString() == peer) {
+			return item->text(column);
+		}
+		for (int at = 0; at < item->childCount(); at++) {
+			const QString found = find(item->child(at));
+
+			if (!found.isNull()) {
+				return found;
+			}
+		}
+		return QString();
+	};
+	for (int at = 0; at < rows->topLevelItemCount(); at++) {
+		const QString found = find(rows->topLevelItem(at));
+
+		if (!found.isNull()) {
+			return found;
+		}
+	}
+	return QStringLiteral("<no row>");
+}
+
+/* What the list shows under TITLE in MACHINE's own row, in its machines view. */
+static QString machine_cell(fzn_estate_tree *tree, const QString &machine, const QString &title)
+{
+	auto *rows = tree ? tree->findChild<QTreeWidget *>() : nullptr;
+	int   column = -1;
+
+	if (!rows) {
+		return QStringLiteral("<no tree>");
+	}
+	for (int at = 0; at < rows->columnCount(); at++) {
+		if (rows->headerItem()->text(at) == title) {
+			column = at;
+		}
+	}
+	for (int at = 0; column >= 0 && at < rows->topLevelItemCount(); at++) {
+		QTreeWidgetItem *item = rows->topLevelItem(at);
+
+		if (item->data(0, Qt::UserRole).toString().compare(machine, Qt::CaseInsensitive) == 0) {
+			return item->text(column);
+		}
+	}
+	return QStringLiteral("<no machine row>");
+}
+
+/* How many peers the list shows. */
+static int peers_shown(fzn_estate_tree *tree)
+{
+	auto *rows = tree ? tree->findChild<QTreeWidget *>() : nullptr;
+
+	return rows ? rows->topLevelItemCount() : -1;
 }
 
 int main(int argc, char **argv)
@@ -156,65 +225,75 @@ int main(int argc, char **argv)
 	const QString dead = QString(64, QLatin1Char('c'));
 	QStringList   members { up, refuses, dead };
 
-	ncfg_fleet_view view([&members]() { return members; });
-	auto           *cells = view.findChild<QTableWidget *>();
+	ncfg_fleet_view  view([&members]() { return members; });
+	fzn_estate_tree *tree = view.machine_tree();
 
 	view.set_wait(1500);
-	check(cells != nullptr, "the view has a table");
+	check(tree != nullptr, "the view is fuzznet's machine list");
+	tree->show_peers(true);
 	QElapsedTimer spent;
 	spent.start();
 	check(round_of(&view), "a round ends, one node never answering");
 	check(spent.elapsed() < 10000, "  by the view's own wait, not the stand-in's 30 seconds");
-	check(cell(cells, 0, 0) == QStringLiteral("router-1") &&
-	          cell(cells, 0, 1) == QStringLiteral("answering") &&
-	          cell(cells, 0, 2) == QStringLiteral("online") &&
-	          cell(cells, 0, 3) == QStringLiteral("wan0") &&
-	          cell(cells, 0, 4) == QStringLiteral("1 of 2"),
+	check(cell_of(tree, up, QStringLiteral("Name")).startsWith(QStringLiteral("router-1")) &&
+	          cell_of(tree, up, QStringLiteral("Answers")).endsWith(QStringLiteral("answering")) &&
+	          cell_of(tree, up, QStringLiteral("Connectivity")).endsWith(QStringLiteral("online")) &&
+	          cell_of(tree, up, QStringLiteral("Primary")).endsWith(QStringLiteral("wan0")) &&
+	          cell_of(tree, up, QStringLiteral("Links up")).endsWith(QStringLiteral("1 of 2")),
 	      "a node answering shows its name, rung, primary link and links up",
-	      cell(cells, 0, 0) + QStringLiteral(" / ") + cell(cells, 0, 1));
-	check(cell(cells, 1, 1).startsWith(QStringLiteral("refused: denied")) &&
-	          cell(cells, 1, 1).contains(QStringLiteral("view")),
-	      "a node refusing is refused, in its own words", cell(cells, 1, 1));
-	check(cell(cells, 2, 1).startsWith(QStringLiteral("no answer")) &&
-	          cell(cells, 2, 5) == QStringLiteral("never"),
-	      "a node off the air is no answer, and never answered", cell(cells, 2, 1));
-	check(cell(cells, 2, 0) == dead.left(16), "  and a node with no name yet shows its key");
+	      tree->lines().join(QLatin1Char('\n')));
+	check(cell_of(tree, refuses, QStringLiteral("Answers")).contains(QStringLiteral("refused: denied")) &&
+	          cell_of(tree, refuses, QStringLiteral("Answers")).contains(QStringLiteral("view")),
+	      "a node refusing is refused, in its own words", cell_of(tree, refuses, QStringLiteral("Answers")));
+	check(cell_of(tree, dead, QStringLiteral("Answers")).contains(QStringLiteral("no answer")) &&
+	          cell_of(tree, dead, QStringLiteral("Answered")).endsWith(QStringLiteral("never")),
+	      "a node off the air is no answer, and never answered", cell_of(tree, dead, QStringLiteral("Answers")));
+	check(cell_of(tree, dead, QStringLiteral("Name")).contains(dead.left(8)),
+	      "  and a node with no name yet shows its key", cell_of(tree, dead, QStringLiteral("Name")));
+	/* netcfgd's state sorts with fuzznet's: refused, then off the air, then answering. */
+	check(cell_of(tree, up, QStringLiteral("Answers")).startsWith(QStringLiteral("OK")) &&
+	          !cell_of(tree, refuses, QStringLiteral("Answers")).startsWith(QStringLiteral("OK")),
+	      "  each said in fuzznet's word for its state", cell_of(tree, refuses, QStringLiteral("Answers")));
 
 	setenv("FLEET_MODE", "down", 1);
+	tree->choose(up);
 	check(round_of(&view), "a second round ends");
-	check(cell(cells, 0, 0) == QStringLiteral("router-1") &&
-	          cell(cells, 0, 1).startsWith(QStringLiteral("no answer")) &&
-	          cell(cells, 0, 5) != QStringLiteral("never"),
+	check(cell_of(tree, up, QStringLiteral("Name")).startsWith(QStringLiteral("router-1")) &&
+	          cell_of(tree, up, QStringLiteral("Answers")).contains(QStringLiteral("no answer")) &&
+	          !cell_of(tree, up, QStringLiteral("Answered")).endsWith(QStringLiteral("never")),
 	      "a node that stops answering keeps its name and when it last did",
-	      cell(cells, 0, 1));
-	/* What it said is the cell's tooltip, not the cell: the same long sentence on
-	 * every row took half the table's width and put the columns after it off a
-	 * phone. */
-	check(cell(cells, 0, 1) == QStringLiteral("no answer") && cells->item(0, 1) &&
-	          cells->item(0, 1)->toolTip() == QStringLiteral("cannot reach it"),
-	      "  and says why in the cell's tooltip, the cell kept short",
-	      cell(cells, 0, 1) + QStringLiteral(" / ") +
-	          (cells->item(0, 1) ? cells->item(0, 1)->toolTip() : QString()));
-	/* The holds (10.1022), read once a round by `ncfg holds`: one standing,
-	 * one long past its window, which holds nothing. */
-	check(cell(cells, 0, 6) == QStringLiteral("1: funk_backup") && cell(cells, 1, 6).isEmpty(),
-	      "the machine a hold stands on says whose, and one whose hold ended says none",
-	      cell(cells, 0, 6) + QStringLiteral(" / ") + cell(cells, 1, 6));
-	/* Its alarms (10.1026), by `ncfg alarms`: how many, the worst whole. */
-	check(cell(cells, 0, 7) ==
-	              QStringLiteral("2: error netcfgd.config: the configuration does not compile") &&
-	          cell(cells, 1, 7).isEmpty(),
-	      "a machine's alarms say how many, the worst first", cell(cells, 0, 7));
+	      cell_of(tree, up, QStringLiteral("Answers")));
+	/* What it said is under the list, for the one chosen: the same long sentence
+	 * on every row took half the width and put the columns after it off a phone. */
+	QLabel *under = view.findChild<QLabel *>(QStringLiteral("fleet_note"));
+	check(cell_of(tree, up, QStringLiteral("Answers")).endsWith(QStringLiteral("no answer")) && under &&
+	          under->text().contains(QStringLiteral("cannot reach it")),
+	      "  and says why under the list for the one chosen, the cell kept short",
+	      under ? under->text() : QString());
+	/* The holds (10.1022) and the alarms (10.1026), read once a round by `ncfg
+	 * holds` and `ncfg alarms`: counted in fuzznet's own columns. */
+	tree->show_peers(false);
+	check(machine_cell(tree, up.left(16), QStringLiteral("State")).contains(QStringLiteral("held by 1")) &&
+	          !machine_cell(tree, refuses.left(16), QStringLiteral("State")).contains(QStringLiteral("held")),
+	      "the machine a hold stands on says so, and one whose hold ended does not",
+	      machine_cell(tree, up.left(16), QStringLiteral("State")) + QStringLiteral(" / ") +
+	          machine_cell(tree, refuses.left(16), QStringLiteral("State")));
+	tree->show_peers(true);
+	check(cell_of(tree, up, QStringLiteral("Alarms")).contains(QStringLiteral("2")) &&
+	          !cell_of(tree, refuses, QStringLiteral("Alarms")).contains(QStringLiteral("2")),
+	      "a machine's alarms say how many", cell_of(tree, up, QStringLiteral("Alarms")) + QStringLiteral(" / ") +
+	          cell_of(tree, refuses, QStringLiteral("Alarms")));
 	setenv("FLEET_MODE", "up", 1);
 
 	QStringList seen;
 	QObject::connect(&view, &ncfg_fleet_view::opened, &view,
 	                 [&seen](const QString &key) { seen << key; });
-	cells->selectRow(1);
+	tree->choose(refuses);
 	if (auto *open = view.findChild<QPushButton *>(QStringLiteral("fleet_open"))) {
 		open->click();
 	}
-	check(seen == QStringList { refuses }, "Open asks for the selected node, by its whole key");
+	check(seen == QStringList { refuses }, "Open asks for the chosen node, by its whole key",
+	      seen.join(QLatin1Char(' ')));
 
 	/* Whether the estate's settings are the same everywhere (10.1085): what `ncfg config
 	 * compare` says, the differences as it writes them and its last word above them. */
@@ -300,18 +379,13 @@ int main(int argc, char **argv)
 		}
 
 		/* What a machine may do on the others (10.1088): asked of the one selected. */
-		auto *cells = view.findChild<QTableWidget *>();
 		auto *let = view.findChild<QPushButton *>(QStringLiteral("fleet_let"));
 
-		check(cells && let, "the fleet tab has What it may do");
-		if (cells && let) {
+		check(let != nullptr, "the fleet tab has What it may do");
+		if (let) {
 			const QString key = QString(64, QLatin1Char('a'));
 
-			for (int row = 0; row < cells->rowCount(); row++) {
-				if (cells->item(row, cells->columnCount() - 1)->text().startsWith(QStringLiteral("aaaa"))) {
-					cells->selectRow(row);
-				}
-			}
+			tree->choose(key);
 			QTimer::singleShot(200, &view, [&view]() {
 				auto *ask = view.findChild<QDialog *>(QStringLiteral("fleet_let_ask"));
 				auto *choice = ask ? ask->findChild<QComboBox *>(QStringLiteral("let_choice")) : nullptr;
@@ -384,9 +458,10 @@ int main(int argc, char **argv)
 		check(!worked && said.contains(QStringLiteral("no members")),
 		      "  and reads as a failure, in ncfg's own words", said);
 		setenv("FLEET_MODE", "up", 1);
-		/* The selected machine held for an hour and let go (10.1022). */
-		cells->selectRow(0);
-		const QString held = cell(cells, 0, 8);
+		/* The chosen machine held for an hour and let go (10.1022), asked off the
+		 * window's thread as the list's own actions. */
+		tree->choose(up);
+		const QString held = up;
 		check(view.hold_selected(60), "keep it up for an hour starts", held);
 		wait();
 		check(view.hold_selected(0), "let it go starts");
@@ -437,7 +512,8 @@ int main(int argc, char **argv)
 	      "ten nodes are all asked, at most four at once",
 	      QStringLiteral("%1 asked, %2 deepest").arg(lines).arg(deepest));
 	members.removeLast();
-	check(round_of(&view) && cells->rowCount() == 9, "a node gone from the estate leaves the table");
+	check(round_of(&view) && peers_shown(tree) == 9, "a node gone from the estate leaves the list",
+	      QString::number(peers_shown(tree)));
 
 	/* A refresh asked for during a round is kept, not dropped (10.1046): the
 	 * window's Refresh, pressed while a round ran, did nothing at all. Two
@@ -506,10 +582,12 @@ int main(int argc, char **argv)
 		QObject::connect(&dark, &ncfg_fleet_view::named, &dark,
 		                 [&named](const QString &, const QString &name) { named = name; });
 		check(round_of(&dark), "a round of a node that tells nothing ends");
-		auto *shown = dark.findChild<QTableWidget *>();
-		check(named == QStringLiteral("nas-07") && cell(shown, 0, 0) == named &&
-		          cell(shown, 0, 1).startsWith(QStringLiteral("refused")),
-		      "  and it is shown by the estate's name for it", cell(shown, 0, 0));
+		fzn_estate_tree *shown = dark.machine_tree();
+		shown->show_peers(true);
+		dark.refresh();
+		check(named == QStringLiteral("nas-07") && cell_of(shown, off, QStringLiteral("Name")).startsWith(named) &&
+		          cell_of(shown, off, QStringLiteral("Answers")).contains(QStringLiteral("refused")),
+		      "  and it is shown by the estate's name for it", cell_of(shown, off, QStringLiteral("Name")));
 		::shutdown(listener, SHUT_RDWR);
 		host.join();
 		::close(listener);
