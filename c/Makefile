@@ -547,6 +547,11 @@ tests/%_test: tests/%_test.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB)
 tests/snmp_probe: tests/snmp_probe.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
 	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
+# A managed switch read or set by managed_switch.c alone (10.1117), for
+# tests/switch/rig.sh; not a `_test`, for snmp_probe's reason.
+tests/switch_probe: tests/switch_probe.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+
 # RFC 1320's suite is put to the vendored MD4 itself, so this test sees its header.
 tests/mschapv2_test: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS) -Isrc/backend/station
 
