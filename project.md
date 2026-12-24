@@ -7102,6 +7102,32 @@ heard only the open one -- the twin hides its name, and networks are matched by 
   `ctrl_interface`, which hostapd does not inherit), with `STATION_ONLY=owe-transition` running it
   alone and wpa_supplicant joining the same as the control.
 
+## 10.1111 qtkit 8668e03, and what the window took from it {#gui-qtkit-8668e03}
+
+Status:  settled 2026-12-24
+Decides: gui-qtkit-8668e03
+
+qtkit 6f4959e9 to 8668e03, offered by its inbox notes of 2026-12-23 and 24:
+- **`qtkit_start(application)`**, after the theme and before the first window, in place of the
+  separate calls (`qtkit_guard_surfaces`, `qtkit_show_words_as_written`, `qtkit_follow_text_size`,
+  `qtkit_copy_from_lists`) and `ncfg_in_window_menus`, deleted. Nothing left out: no list has a
+  scroller of its own, labels were shown as written already. New to the window: display size,
+  going on behind, still lists, lists scrolled by a finger (every list scrolls by the pixel now, a
+  desktop's too) and the word being composed taken by a button.
+- **`qtkit_tabs`** took `ncfg_tab_group` (10.1109) at all four levels: CPU per switch, the third
+  walk's median, 28-38 ms against 32-42 with ours, 65-66 with plain QTabWidget as the control;
+  every tab pixel-identical but for the scroll bars' handles.
+- **`qtkit_wrapping_check` and `qtkit_wrapping_radio`** for every check box and radio button, in
+  place of the mobile fit's `wrap_button()`: they wrap wherever room is short, a narrow desktop
+  window's too, where ours broke lines over 260 px on the mobile layout alone.
+- **`qtkit_choice_edit`** took `ncfg_choice_edit`; `choice_edit.h` keeps the country. On a phone
+  the names are qtkit's sheet as before (choice_typed). qtkit's completes in a list while typing,
+  and that list is a window in in-window mode: sent to qtkit's inbox.
+- **`qtkit_form_area`** for the network, interface, access-point and device dialogs, each sized to
+  its form once loaded, in place of 10.784's resize and the fixed 560 by 600 and 680.
+- Not taken: the UPnP LAN boxes back into their row (87c28948): with this machine's links the piece
+  takes a line anyway and pushes "turn UPnP on" onto another.
+
 ## 10.1109 A tab switch asks less, and the node's cursor is read off the window's thread {#gui-tab-switch}
 
 Status:  settled 2026-12-23

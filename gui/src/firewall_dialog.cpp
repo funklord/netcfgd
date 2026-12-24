@@ -7,6 +7,8 @@
 #include "in_window.h"
 #include "word_checks.h"
 
+#include <qtkit/qtkit_wrapping_check.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QSpinBox>
@@ -445,7 +447,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	/* The machine's links to choose from, and a pattern may still be typed
 	 * (choice_edit.h). An error reading them leaves the list empty. */
 	const QStringList link_names = connection ? connection->link_names() : QStringList();
-	interface = new ncfg_choice_edit(link_names, this);
+	interface = new qtkit_choice_edit(link_names, this);
 	interface->setObjectName(QStringLiteral("firewall_interface"));
 	interface->setPlaceholderText(QStringLiteral("blank for any"));
 	interface->setToolTip(QStringLiteral(
@@ -453,7 +455,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	form->addRow(QStringLiteral("interface"), interface);
 
 	/* 0302: forward chain only, where `interface` is where a packet arrived. */
-	out_interface = new ncfg_choice_edit(link_names, this);
+	out_interface = new qtkit_choice_edit(link_names, this);
 	out_interface->setObjectName(QStringLiteral("firewall_out_interface"));
 	out_interface->setPlaceholderText(QStringLiteral("blank for any"));
 	out_interface->setToolTip(QStringLiteral(
@@ -464,10 +466,10 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	auto *states = new QWidget(this);
 	auto *states_row = new QHBoxLayout(states);
 	states_row->setContentsMargins(0, 0, 0, 0);
-	state_new = new QCheckBox(QStringLiteral("new"), states);
-	state_established = new QCheckBox(QStringLiteral("established"), states);
-	state_related = new QCheckBox(QStringLiteral("related"), states);
-	state_invalid = new QCheckBox(QStringLiteral("invalid"), states);
+	state_new = new qtkit_wrapping_check(QStringLiteral("new"), states);
+	state_established = new qtkit_wrapping_check(QStringLiteral("established"), states);
+	state_related = new qtkit_wrapping_check(QStringLiteral("related"), states);
+	state_invalid = new qtkit_wrapping_check(QStringLiteral("invalid"), states);
 	state_new->setObjectName(QStringLiteral("firewall_state_new"));
 	state_established->setObjectName(QStringLiteral("firewall_state_established"));
 	state_related->setObjectName(QStringLiteral("firewall_state_related"));
@@ -492,7 +494,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	 * kernel's clock reads, and follows a summer-time change. */
 	/* Two times rather than text: the box says whether the rule has hours at
 	 * all, and each end is a clock that cannot hold anything but a time. */
-	hours = new QCheckBox(QStringLiteral("only from"), this);
+	hours = new qtkit_wrapping_check(QStringLiteral("only from"), this);
 	hours->setObjectName(QStringLiteral("firewall_hours"));
 	hours_from = new QTimeEdit(QTime(22, 0), this);
 	hours_from->setObjectName(QStringLiteral("firewall_hours_from"));
@@ -528,7 +530,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	form->addRow(QStringLiteral("days"), days);
 	/* 10.670: a connection whose destination a port forward or UPnP mapping
 	 * rewrote, which is how a forward chain lets mapped traffic through. */
-	translated = new QCheckBox(QStringLiteral("only connections a port forward translated"), this);
+	translated = new qtkit_wrapping_check(QStringLiteral("only connections a port forward translated"), this);
 	translated->setObjectName(QStringLiteral("firewall_translated"));
 	translated->setToolTip(QStringLiteral(
 	    "Matches a connection whose destination was rewritten by a port forward or a UPnP "
@@ -556,8 +558,8 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	form->addRow(QStringLiteral("only over"), over);
 	/* 10.1009: a rate in bytes, `5mbit`, may be counted per destination --
 	 * what each client receives. */
-	over_by_destination = new QCheckBox(QStringLiteral("count per destination, as 5mbit: "
-	                                                   "what each address receives"), this);
+	over_by_destination = new qtkit_wrapping_check(QStringLiteral("count per destination, as 5mbit: "
+	                                                              "what each address receives"), this);
 	over_by_destination->setObjectName(QStringLiteral("firewall_over_by_destination"));
 	form->addRow(QString(), over_by_destination);
 	/* 10.1000: a rate for the whole rule, every source together. */
@@ -603,13 +605,13 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		names.sort();
 		return names;
 	};
-	user = new ncfg_choice_edit(names_in(QStringLiteral("/etc/passwd")), this);
+	user = new qtkit_choice_edit(names_in(QStringLiteral("/etc/passwd")), this);
 	user->setObjectName(QStringLiteral("firewall_user"));
 	user->setPlaceholderText(QStringLiteral("www-data or 33 -- blank for anyone"));
 	user->setToolTip(QStringLiteral(
 	    "Only in output: the user whose program sent the packet, by name or number."));
 	form->addRow(QStringLiteral("sent by user"), user);
-	group = new ncfg_choice_edit(names_in(QStringLiteral("/etc/group")), this);
+	group = new qtkit_choice_edit(names_in(QStringLiteral("/etc/group")), this);
 	group->setObjectName(QStringLiteral("firewall_group"));
 	group->setPlaceholderText(QStringLiteral("blank for any group"));
 	group->setToolTip(QStringLiteral("Only in output: the sending program's group."));
@@ -650,7 +652,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 				}
 			}
 		}
-		set_class = new ncfg_choice_edit(classes, this);
+		set_class = new qtkit_choice_edit(classes, this);
 		set_class->setObjectName(QStringLiteral("firewall_set_class"));
 		set_class->setPlaceholderText(QStringLiteral("wan0:voice -- blank for none"));
 		form->addRow(QStringLiteral("queue in class"), set_class);
@@ -683,22 +685,22 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	set_dscp->setObjectName(QStringLiteral("firewall_set_dscp"));
 	form->addRow(QStringLiteral("DSCP"), dscp);
 	form->addRow(QStringLiteral("set DSCP"), set_dscp);
-	restore_mark = new QCheckBox(QStringLiteral("copy the connection's mark onto the packet"),
+	restore_mark = new qtkit_wrapping_check(QStringLiteral("copy the connection's mark onto the packet"),
 	    this);
 	restore_mark->setObjectName(QStringLiteral("firewall_restore_mark"));
 	form->addRow(QString(), restore_mark);
-	save_mark = new QCheckBox(QStringLiteral("copy the packet's mark onto the connection"), this);
+	save_mark = new qtkit_wrapping_check(QStringLiteral("copy the packet's mark onto the connection"), this);
 	save_mark->setObjectName(QStringLiteral("firewall_save_mark"));
 	form->addRow(QString(), save_mark);
-	notrack = new QCheckBox(QStringLiteral("skip connection tracking"), this);
+	notrack = new qtkit_wrapping_check(QStringLiteral("skip connection tracking"), this);
 	notrack->setObjectName(QStringLiteral("firewall_notrack"));
 	notrack->setToolTip(QStringLiteral(
 	    "Only in prerouting and output; the rule runs before that chain's other rules, "
 	    "ahead of connection tracking."));
 	form->addRow(QString(), notrack);
 	/* 10.1013 */
-	spoofed = new QCheckBox(QStringLiteral("spoofed: a source not routed back out the "
-	                                       "interface it came in by"), this);
+	spoofed = new qtkit_wrapping_check(QStringLiteral("spoofed: a source not routed back out the "
+	                                                  "interface it came in by"), this);
 	spoofed->setObjectName(QStringLiteral("firewall_spoofed"));
 	form->addRow(QString(), spoofed);
 	to_type = new qtkit_combo_box(this);
@@ -710,7 +712,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	form->addRow(tr("sent to"), to_type);
 	/* 0330: rated to ten a minute in the kernel; beside `over` too, the
 	 * meter counted once (0338). */
-	log = new QCheckBox(QStringLiteral("write matches to the kernel log"), this);
+	log = new qtkit_wrapping_check(QStringLiteral("write matches to the kernel log"), this);
 	log->setObjectName(QStringLiteral("firewall_log"));
 	log->setToolTip(QStringLiteral(
 	    "Each matching packet is logged with \"netcfgd CHAIN/NAME: \" before it, at most ten "
@@ -718,7 +720,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	form->addRow(QString(), log);
 	/* 0332: a tcp reject answers with a reset; the compiler refuses it on
 	 * anything else and says why, so the box is not greyed by guesswork. */
-	reset = new QCheckBox(QStringLiteral("refuse a tcp connection with a reset"), this);
+	reset = new qtkit_wrapping_check(QStringLiteral("refuse a tcp connection with a reset"), this);
 	reset->setObjectName(QStringLiteral("firewall_reset"));
 	reset->setToolTip(QStringLiteral(
 	    "A reject of tcp answers with a reset, as a closed port does, rather than an ICMP "

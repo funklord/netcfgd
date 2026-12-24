@@ -4,6 +4,7 @@
 #include "apply_dialog.h"
 
 #include "layout.h"
+#include <qtkit/qtkit_wrapping_check.h>
 #include <qtkit/qtkit_wrapping_label.h>
 
 #include "plan_view.h"
@@ -81,7 +82,7 @@ ncfg_apply_dialog::ncfg_apply_dialog(ncfg_connection *connection, QWidget *paren
 
 	auto *window_box = new QGroupBox(QStringLiteral("Confirm window"), this);
 	auto *window_layout = new qtkit_flow_layout(window_box);
-	arm_window = new QCheckBox(
+	arm_window = new qtkit_wrapping_check(
 	    QStringLiteral("Arm a confirm window; the change is undone unless confirmed"),
 	    window_box);
 	/* Armed by default. The failure this guards against -- the apply cuts
@@ -232,7 +233,7 @@ void ncfg_apply_dialog::build_consent(const ncfg_plan_data &fetched)
 			/* The daemon's own remedy is the label's second half, so
 			 * that ticking this and running the command it names are
 			 * visibly the same act. */
-			auto *box = new QCheckBox(
+			auto *box = new qtkit_wrapping_check(
 			    QStringLiteral("%1 %2 -- %3")
 			        .arg(QString::fromLatin1(g.verb), note.interface,
 			             note.consent.isEmpty() ? note.message : note.consent),

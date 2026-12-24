@@ -7,15 +7,14 @@
 #include "in_window.h"
 #include "station_fit.h"
 
+#include <qtkit/qtkit_fit.h>
+#include <qtkit/qtkit_wrapping_check.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QTableWidget>
-#include <QGuiApplication>
-#include <QScreen>
-#include <QScrollArea>
-#include <QScrollBar>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
@@ -159,10 +158,10 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	form->addRow(QStringLiteral("anonymous identity"), anonymous_identity);
 	/* key=value, as the supplicant takes it: a bare method name pins nothing
 	 * (the example file says why), so the common ones are offered whole. */
-	phase2 = new ncfg_choice_edit({ QStringLiteral("auth=MSCHAPV2"), QStringLiteral("auth=PAP"),
-	                                  QStringLiteral("auth=CHAP"), QStringLiteral("auth=GTC"),
-	                                  QStringLiteral("autheap=MSCHAPV2"),
-	                                  QStringLiteral("autheap=GTC") },
+	phase2 = new qtkit_choice_edit({ QStringLiteral("auth=MSCHAPV2"), QStringLiteral("auth=PAP"),
+	                                   QStringLiteral("auth=CHAP"), QStringLiteral("auth=GTC"),
+	                                   QStringLiteral("autheap=MSCHAPV2"),
+	                                   QStringLiteral("autheap=GTC") },
 	    this);
 	phase2->setObjectName(QStringLiteral("network_phase2"));
 	phase2->setPlaceholderText(QStringLiteral("auth=MSCHAPV2"));
@@ -170,13 +169,13 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	/* A path, or one of the stored secrets offered (choice_edit.h). */
 	const QStringList stored = connection ? connection->stored_secret_references()
 	                                      : QStringList();
-	ca_cert = new ncfg_choice_edit(stored, this);
+	ca_cert = new qtkit_choice_edit(stored, this);
 	ca_cert->setPlaceholderText(QStringLiteral("path to the issuer's certificate"));
 	form->addRow(QStringLiteral("ca certificate"), ca_cert);
-	client_cert = new ncfg_choice_edit(stored, this);
+	client_cert = new qtkit_choice_edit(stored, this);
 	client_cert->setPlaceholderText(QStringLiteral("a path, or @secret:NAME"));
 	form->addRow(QStringLiteral("client certificate"), client_cert);
-	private_key = new ncfg_choice_edit(stored, this);
+	private_key = new qtkit_choice_edit(stored, this);
 	private_key->setObjectName(QStringLiteral("network_private_key"));
 	private_key->setPlaceholderText(QStringLiteral("the client's key: a path, or @secret:NAME"));
 	form->addRow(QStringLiteral("private key"), private_key);
@@ -248,17 +247,17 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	}
 	form->addRow(QStringLiteral("addressing"), addressing);
 
-	autoconnect = new QCheckBox(QStringLiteral("join this network without being asked"), this);
+	autoconnect = new qtkit_wrapping_check(QStringLiteral("join this network without being asked"), this);
 	autoconnect->setObjectName(QStringLiteral("network_autoconnect"));
 	autoconnect->setChecked(editing ? existing.autoconnect : true);
 	form->addRow(QString(), autoconnect);
 
-	hidden = new QCheckBox(QStringLiteral("the network does not broadcast its name"), this);
+	hidden = new qtkit_wrapping_check(QStringLiteral("the network does not broadcast its name"), this);
 	hidden->setObjectName(QStringLiteral("network_hidden"));
 	hidden->setChecked(existing.hidden);
 	form->addRow(QString(), hidden);
 
-	metered = new QCheckBox(QStringLiteral("metered -- avoid large transfers"), this);
+	metered = new qtkit_wrapping_check(QStringLiteral("metered -- avoid large transfers"), this);
 	metered->setObjectName(QStringLiteral("network_metered"));
 	metered->setChecked(existing.metered);
 	form->addRow(QString(), metered);
@@ -268,7 +267,7 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	bssid->setPlaceholderText(QStringLiteral("02:00:00:00:00:01 -- only these access points; "
 	                        "blank for any"));
 	form->addRow(QStringLiteral("pinned to"), bssid);
-	roam = new QCheckBox(QStringLiteral("move to a stronger access point of this network"), this);
+	roam = new qtkit_wrapping_check(QStringLiteral("move to a stronger access point of this network"), this);
 	roam->setObjectName(QStringLiteral("network_roam"));
 	form->addRow(QString(), roam);
 	roam_signal = new QSpinBox(this);
@@ -337,28 +336,7 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	 * laptop's screen. */
 	auto *holder = new QWidget(this);
 	holder->setLayout(form);
-	auto *scroll = new QScrollArea(this);
-	scroll->setWidgetResizable(true);
-	scroll->setFrameShape(QFrame::NoFrame);
-	scroll->setWidget(holder);
-	layout->addWidget(scroll, 1);
-	/* **As wide as the form, from the start** (10.784). A scroll area asks
-	 * for little width, so the dialog opened narrower than its form: the
-	 * address fields read "192...." and "opti...", a routes column "ta", and a
-	 * horizontal scroll bar under it all. Capped at the screen, since the
-	 * scroll area is there for a form taller than a laptop's. */
-	{
-		const int wanted = holder->sizeHint().width() +
-		    scroll->verticalScrollBar()->sizeHint().width() + 2 * layout->contentsMargins().left();
-		const QScreen *screen = QGuiApplication::primaryScreen();
-		const QSize room = screen ? screen->availableGeometry().size() - QSize(40, 40)
-		                          : QSize(wanted, sizeHint().height());
-		/* Tall enough for the form's first screenful -- the size hint is
-		 * the scroll area's, which is short -- and no taller than the
-		 * screen. `height()` is no help: in the constructor it is the
-		 * default before any layout. */
-		resize(qMin(wanted, room.width()), qMin(qMax(sizeHint().height(), 600), room.height()));
-	}
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setWordWrap(true);
@@ -407,6 +385,13 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 
 	security_changed();
 	opened_with = block_text();
+	/* **As wide as the form, from the start** (10.784): a scroll area asks for
+	 * little, so the dialog opened narrower than its form -- the address fields
+	 * read "192...." and "opti...", a routes column "ta", and a horizontal
+	 * scroll bar under it all. qtkit's form area asks for all of the form, up
+	 * to nine tenths of the screen, where this resized to it by hand; once
+	 * what the form shows has been chosen. */
+	resize(sizeHint());
 }
 
 void ncfg_network_dialog::security_changed()

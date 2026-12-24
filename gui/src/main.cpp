@@ -34,16 +34,13 @@
 
 #include "layout.h"
 
-#include <qtkit/qtkit_list.h>
-#include <qtkit/qtkit_plain.h>
 #include <qtkit/qtkit_single_instance.h>
-#include <qtkit/qtkit_surface_guard.h>
+#include <qtkit/qtkit_start.h>
 #include <qtkit/qtkit_theme.h>
 
 #include <QFileInfo>
 #ifdef Q_OS_ANDROID
 #  include <qtkit/qtkit_back_key.h>
-#  include <qtkit/qtkit_text_size.h>
 #  include "phone/pair_view.h"
 #  include "phone/phone_host.h"
 #  include <QJniObject>
@@ -162,12 +159,6 @@ int main(int argc, char **argv)
 		Qtty::prepare_environment();
 #endif
 	QApplication application(argc, argv);
-	/* For what is still a window on a phone, the first screens and a box with
-	 * no window to be a page of (in_window.h). Nothing off Android. */
-	qtkit_guard_surfaces(application);
-	/* A network's name is whatever somebody in radio range chose, and one called
-	 * `<b>...` styled the label that quoted it. */
-	qtkit_show_words_as_written(application);
 #ifdef NETCFGD_QTTY
 	/* Before any widget is constructed: setup() settles the font and style,
 	 * and the shared UI derives its metrics from them. After a widget exists
@@ -194,10 +185,19 @@ int main(int argc, char **argv)
 		ncfg_compact(application);
 	if (follows_desktop)
 		qtkit_follow_desktop(application, "NETCFGD_GUI_THEME");
-#ifdef Q_OS_ANDROID
-	/* The phone's own "Font size", which Qt does not follow. */
-	qtkit_follow_text_size(application);
-#endif
+	/*
+	 * **Every mend qtkit makes of a whole program**, after the theme and the
+	 * font and before the first window (qtkit_start.h), and the ones it makes
+	 * later with nothing to add here. Among them what this called one by one:
+	 * a second window made safe for TalkBack (in_window.h), a network's name
+	 * shown as written rather than as markup -- one called `<b>...` styled the
+	 * label that quoted it --, the phone's own font size, a table's Copy of
+	 * what is chosen rather than the current cell (the holder, 2026-12-13),
+	 * and on a phone the menus Qt opens by itself as sheets, which
+	 * ncfg_in_window_menus did. None is left out: no list here has a scroller
+	 * of its own, and labels were shown as written already.
+	 */
+	qtkit_start(application);
 
 	QCommandLineParser parser;
 	parser.setApplicationDescription(
@@ -248,14 +248,8 @@ int main(int argc, char **argv)
 	parser.addOption(gui_option);
 #endif
 	parser.process(application);
-	/* Every table and list copies what is chosen by Ctrl+C or a Copy menu, where
-	 * Qt copies the current cell alone (the holder, 2026-12-13). qtkit's, which took ours. */
-	qtkit_copy_from_lists(application);
 	if (ncfg_layout_resolve(parser.value(layout_option)) == ncfg_layout::mobile) {
 		application.installEventFilter(new ncfg_mobile_fit(&application));
-	}
-	if (qtkit_in_window()) {
-		application.installEventFilter(new ncfg_in_window_menus(&application));
 	}
 
 	/*

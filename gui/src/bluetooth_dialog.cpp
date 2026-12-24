@@ -5,6 +5,8 @@
 #include "fixed_name.h"
 #include "in_window.h"
 
+#include <qtkit/qtkit_wrapping_check.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -129,7 +131,7 @@ ncfg_bluetooth_dialog::ncfg_bluetooth_dialog(ncfg_connection *connection,
 	}
 	form->addRow(QStringLiteral("used for"), profile);
 
-	autoconnect = new QCheckBox(QStringLiteral("connect it without being asked"), this);
+	autoconnect = new qtkit_wrapping_check(QStringLiteral("connect it without being asked"), this);
 	autoconnect->setObjectName(QStringLiteral("bt_autoconnect"));
 	autoconnect->setChecked(true);
 	form->addRow(QString(), autoconnect);

@@ -6,12 +6,14 @@
 #include "fixed_name.h"
 #include "in_window.h"
 
+#include <qtkit/qtkit_fit.h>
+#include <qtkit/qtkit_wrapping_check.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QTableWidget>
-#include <QScrollArea>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
@@ -324,7 +326,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	/* One of the stored secrets offered (choice_edit.h). */
 	const QStringList stored = connection ? connection->stored_secret_references()
 	                                      : QStringList();
-	client_ca = new ncfg_choice_edit(stored, this);
+	client_ca = new qtkit_choice_edit(stored, this);
 	client_ca->setObjectName(QStringLiteral("ap_client_ca"));
 	client_ca->setPlaceholderText(
 	    QStringLiteral("empty: by password only, or @secret:NAME of the CA that signs them"));
@@ -354,7 +356,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	regdom->setPlaceholderText(QStringLiteral("SE -- the country it is in"));
 	form->addRow(QStringLiteral("regulatory domain"), regdom);
 
-	hidden = new QCheckBox(QStringLiteral("do not broadcast the name"), this);
+	hidden = new qtkit_wrapping_check(QStringLiteral("do not broadcast the name"), this);
 	hidden->setObjectName(QStringLiteral("ap_hidden"));
 	hidden->setToolTip(QStringLiteral(
 	    "Not a security measure. It keeps the network out of a list of nearby ones "
@@ -362,7 +364,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	    "wherever they are."));
 	form->addRow(QString(), hidden);
 
-	isolate_stations = new QCheckBox(QStringLiteral("keep its stations from reaching each other"),
+	isolate_stations = new qtkit_wrapping_check(QStringLiteral("keep its stations from reaching each other"),
 	    this);
 	isolate_stations->setObjectName(QStringLiteral("ap_isolate_stations"));
 	isolate_stations->setToolTip(QStringLiteral(
@@ -386,7 +388,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	fill(width, widths, sizeof(widths) / sizeof(widths[0]));
 	form->addRow(QStringLiteral("width"), width);
 
-	neighbour_reports = new QCheckBox(QStringLiteral("tell stations about the other access "
+	neighbour_reports = new qtkit_wrapping_check(QStringLiteral("tell stations about the other access "
 	                    "points (802.11k)"), this);
 	neighbour_reports->setObjectName(QStringLiteral("ap_neighbour_reports"));
 	form->addRow(QString(), neighbour_reports);
@@ -404,17 +406,17 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	    "access points. -75 is a station about to lose its link."));
 	form->addRow(QStringLiteral("steer below"), steering_signal);
 
-	steering_band = new QCheckBox(QStringLiteral("steer 2.4 GHz stations to 5 GHz"), this);
+	steering_band = new qtkit_wrapping_check(QStringLiteral("steer 2.4 GHz stations to 5 GHz"), this);
 	steering_band->setObjectName(QStringLiteral("ap_steering_band"));
 	form->addRow(QString(), steering_band);
 
-	wds = new QCheckBox(QStringLiteral("let stations bridge through it (4-address)"), this);
+	wds = new qtkit_wrapping_check(QStringLiteral("let stations bridge through it (4-address)"), this);
 	wds->setObjectName(QStringLiteral("ap_wds"));
 	form->addRow(QString(), wds);
 
 	/* 802.11r (10.593): every access point of one network shares the domain
 	 * and the key, which is why the key is a reference to a stored secret. */
-	fast_roaming = new QCheckBox(QStringLiteral("fast roaming between this network's access "
+	fast_roaming = new qtkit_wrapping_check(QStringLiteral("fast roaming between this network's access "
 	                           "points (802.11r)"), this);
 	fast_roaming->setObjectName(QStringLiteral("ap_fast_roaming"));
 	form->addRow(QString(), fast_roaming);
@@ -429,7 +431,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	mobility_domain->setToolTip(QStringLiteral("the same on every access point of this "
 	                            "network, in hexadecimal"));
 	form->addRow(QStringLiteral("mobility domain"), mobility_domain);
-	roaming_key = new ncfg_choice_edit(stored, this);
+	roaming_key = new qtkit_choice_edit(stored, this);
 	roaming_key->setObjectName(QStringLiteral("ap_roaming_key"));
 	roaming_key->setPlaceholderText(QStringLiteral("@secret:NAME, the same on every access "
 	                              "point"));
@@ -495,11 +497,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 
 	auto *holder = new QWidget(this);
 	holder->setLayout(form);
-	auto *scroll = new QScrollArea(this);
-	scroll->setWidgetResizable(true);
-	scroll->setFrameShape(QFrame::NoFrame);
-	scroll->setWidget(holder);
-	layout->addWidget(scroll, 1);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setObjectName(QStringLiteral("ap_note"));
@@ -524,7 +522,6 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	connect(neighbour_reports, &QCheckBox::toggled, this,
 	    &ncfg_access_point_dialog::reports_changed);
 	layout->addWidget(buttons);
-	resize(560, 600);
 
 	offer_radios();
 	if (editing) {
@@ -587,6 +584,10 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	}
 	security_changed();
 	reports_changed();
+	/* At the size of all of its form, up to nine tenths of the screen, once what
+	 * it shows has been chosen (qtkit_form_area), where it opened at 560 by 600
+	 * whatever the form held. */
+	resize(sizeHint());
 }
 
 void ncfg_access_point_dialog::reports_changed()

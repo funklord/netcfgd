@@ -6,6 +6,8 @@
 #include "fixed_name.h"
 #include "in_window.h"
 
+#include <qtkit/qtkit_wrapping_check.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -178,12 +180,12 @@ ncfg_rule_dialog::ncfg_rule_dialog(ncfg_connection *connection, const ncfg_rule_
 
 	/* The machine's links offered; a name not up yet is still typed. */
 	const QStringList link_names = connection ? connection->link_names() : QStringList();
-	iif = new ncfg_choice_edit(link_names, this);
+	iif = new qtkit_choice_edit(link_names, this);
 	iif->setObjectName(QStringLiteral("rule_iif"));
 	iif->setPlaceholderText(QStringLiteral("the interface it arrived on"));
 	form->addRow(QStringLiteral("incoming interface"), iif);
 
-	oif = new ncfg_choice_edit(link_names, this);
+	oif = new qtkit_choice_edit(link_names, this);
 	oif->setObjectName(QStringLiteral("rule_oif"));
 	oif->setPlaceholderText(QStringLiteral("the interface it is bound to"));
 	form->addRow(QStringLiteral("outgoing interface"), oif);
@@ -204,13 +206,13 @@ ncfg_rule_dialog::ncfg_rule_dialog(ncfg_connection *connection, const ncfg_rule_
 	fwmask->setSpecialValueText(QStringLiteral("all bits"));
 	form->addRow(QStringLiteral("mark mask"), fwmask);
 
-	l3mdev = new QCheckBox(QStringLiteral("packets belonging to a VRF master"), this);
+	l3mdev = new qtkit_wrapping_check(QStringLiteral("packets belonging to a VRF master"), this);
 	l3mdev->setObjectName(QStringLiteral("rule_l3mdev"));
 	form->addRow(QString(), l3mdev);
 	/* **Read and written, or a Save turns the rule inside out**: an inverted
 	 * rule that lost the key matches exactly what it was written to leave
 	 * alone. */
-	invert = new QCheckBox(QStringLiteral("match what the selectors do not"), this);
+	invert = new qtkit_wrapping_check(QStringLiteral("match what the selectors do not"), this);
 	invert->setObjectName(QStringLiteral("rule_invert"));
 	form->addRow(QString(), invert);
 

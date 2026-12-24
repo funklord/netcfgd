@@ -27,7 +27,7 @@
 #include <QDialog>
 #include <QString>
 
-class ncfg_choice_edit;
+class qtkit_choice_edit;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -64,8 +64,8 @@ private:
 	QComboBox *family;
 	QLineEdit *from;
 	QLineEdit *to;
-	ncfg_choice_edit *iif;
-	ncfg_choice_edit *oif;
+	qtkit_choice_edit *iif;
+	qtkit_choice_edit *oif;
 	QSpinBox  *fwmark;
 	QSpinBox  *fwmask;
 	QComboBox *action;

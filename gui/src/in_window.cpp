@@ -3,18 +3,11 @@
  */
 #include "in_window.h"
 
-#include <QApplication>
-#include <QContextMenuEvent>
 #include <QDialog>
-#include <QLabel>
+#include <QEvent>
 #include <QLineEdit>
-#include <QMenu>
-#include <QPlainTextEdit>
 #include <QPointer>
-#include <QTextEdit>
 #include <QVBoxLayout>
-
-#include <memory>
 
 namespace {
 
@@ -242,34 +235,4 @@ bool ncfg_close_in_window()
 		return true;
 	}
 	return false;
-}
-
-bool ncfg_in_window_menus::eventFilter(QObject *watched, QEvent *event)
-{
-	auto *widget = qobject_cast<QWidget *>(watched);
-
-	if (event->type() != QEvent::ContextMenu || !widget || !qtkit_in_window()) {
-		return QObject::eventFilter(watched, event);
-	}
-	std::unique_ptr<QMenu> menu;
-
-	if (widget->contextMenuPolicy() == Qt::ActionsContextMenu) {
-		menu = std::make_unique<QMenu>();
-		menu->addActions(widget->actions());
-	} else if (auto *line = qobject_cast<QLineEdit *>(widget)) {
-		menu.reset(line->createStandardContextMenu());
-	} else if (auto *plain = qobject_cast<QPlainTextEdit *>(widget->parentWidget())) {
-		menu.reset(plain->createStandardContextMenu());
-	} else if (auto *rich = qobject_cast<QTextEdit *>(widget->parentWidget())) {
-		menu.reset(rich->createStandardContextMenu());
-	} else if (auto *label = qobject_cast<QLabel *>(widget)) {
-		/* Selectable text has a menu of Qt's own that it gives nobody. */
-		return label->textInteractionFlags() != Qt::NoTextInteraction;
-	} else {
-		return false;
-	}
-	if (menu && !menu->isEmpty()) {
-		qtkit_exec_menu(menu.get(), widget, QCursor::pos());
-	}
-	return true;
 }

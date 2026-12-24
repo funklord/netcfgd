@@ -3,7 +3,6 @@
 #include <QPlainTextEdit>
 #include <QInputMethod>
 #include <QApplication>
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QEvent>
@@ -15,8 +14,6 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPointer>
-#include <QRadioButton>
-#include <QStackedWidget>
 #include <QTimer>
 #include <QtMath>
 #ifdef Q_OS_ANDROID
@@ -42,40 +39,6 @@ ncfg_layout ncfg_layout_resolve(const QString &preference)
 		return ncfg_layout::mobile;
 	}
 	return ncfg_layout_for_device();
-}
-
-ncfg_tab_group::ncfg_tab_group(QWidget *parent) : QTabWidget(parent)
-{
-	/* Qt's own stack, the one child of that class a tab widget has. */
-	stack = findChild<QStackedWidget *>(QString(), Qt::FindDirectChildrenOnly);
-	/* A page with another height is in front: the layout round asks again. */
-	connect(this, &QTabWidget::currentChanged, this, [this]() { updateGeometry(); });
-}
-
-bool ncfg_tab_group::hasHeightForWidth() const
-{
-	const QWidget *page = currentWidget();
-
-	return page && page->hasHeightForWidth();
-}
-
-int ncfg_tab_group::heightForWidth(int wide) const
-{
-	const QWidget *page = currentWidget();
-
-	if (!page || !page->hasHeightForWidth()) {
-		return -1;
-	}
-	/* Before the first layout the stack has no size to measure the frame by. */
-	if (!stack || stack->width() <= 0 || stack->height() <= 0 || stack->width() > width() ||
-	    stack->height() > height()) {
-		return QTabWidget::heightForWidth(wide);
-	}
-	const int around_wide = width() - stack->width();
-	const int around_high = height() - stack->height();
-	const int inside = page->heightForWidth(wide - around_wide);
-
-	return inside < 0 ? -1 : qMax(inside, page->minimumSizeHint().height()) + around_high;
 }
 
 QWidget *ncfg_labelled(const QString &label, QWidget *field, QWidget *parent)
@@ -142,44 +105,12 @@ static void keep_clear(QWidget *window)
 	}
 }
 
-/*
- * A check box's sentence on lines of its own, since a check box cannot wrap
- * one: "Arm a confirm window; the change is undone unless confirmed" was a
- * dialog's minimum width (10.992). Broken between words, once.
- */
-static void wrap_button(QAbstractButton *button)
-{
-	const QFontMetrics metrics = button->fontMetrics();
-	const int          most = 260;
-
-	if (button->text().contains(QLatin1Char('\n')) ||
-	    metrics.horizontalAdvance(button->text()) <= most) {
-		return;
-	}
-	QStringList lines;
-	QString     line;
-
-	for (const QString &word : button->text().split(QLatin1Char(' '))) {
-		const QString longer = line.isEmpty() ? word : line + QLatin1Char(' ') + word;
-
-		if (!line.isEmpty() && metrics.horizontalAdvance(longer) > most) {
-			lines << line;
-			line = word;
-		} else {
-			line = longer;
-		}
-	}
-	lines << line;
-	button->setText(lines.join(QLatin1Char('\n')));
-}
-
-/* A sentence wraps, and a choice is ten characters wide. */
+/* A sentence wraps, and a choice is ten characters wide. A check box and a radio
+ * button wrap by themselves, being qtkit's (qtkit_wrapping_check.h). */
 static void fit(QObject *object)
 {
 	if (auto *label = qobject_cast<QLabel *>(object)) {
 		label->setWordWrap(true);
-	} else if (qobject_cast<QCheckBox *>(object) || qobject_cast<QRadioButton *>(object)) {
-		wrap_button(static_cast<QAbstractButton *>(object));
 	} else if (auto *combo = qobject_cast<QComboBox *>(object)) {
 		combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 		combo->setMinimumContentsLength(10);

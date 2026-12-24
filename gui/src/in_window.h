@@ -44,17 +44,4 @@ QString ncfg_ask_item(QWidget *parent, const QString &title, const QString &labe
  * False where none is open. */
 bool ncfg_close_in_window();
 
-/*
- * The menus Qt opens by itself on a long press -- a field's Copy and Paste,
- * a label's Copy -- as sheets too. An application filter, for where
- * qtkit_in_window().
- */
-class ncfg_in_window_menus : public QObject {
-public:
-	using QObject::QObject;
-
-protected:
-	bool eventFilter(QObject *watched, QEvent *event) override;
-};
-
 #endif /* NCFG_IN_WINDOW_H */

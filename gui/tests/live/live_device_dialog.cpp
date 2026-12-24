@@ -249,7 +249,7 @@ int main(int argc, char **argv)
 		ncfg_device_dialog dialog(&connection, QString());
 		auto *made = dialog.findChild<QLineEdit *>(QStringLiteral("device_name"));
 		auto *kind = dialog.findChild<QComboBox *>(QStringLiteral("device_kind"));
-		auto *parent = dynamic_cast<ncfg_choice_edit *>(
+		auto *parent = dynamic_cast<qtkit_choice_edit *>(
 		    dialog.findChild<QComboBox *>(QStringLiteral("device_parent")));
 		auto *id = dialog.findChild<QSpinBox *>(QStringLiteral("device_vlan_id"));
 		auto *note = dialog.findChild<QLabel *>(QStringLiteral("device_note"));
@@ -378,7 +378,7 @@ int main(int argc, char **argv)
 		ncfg_device_dialog dialog(&connection, QString());
 		auto *made = dialog.findChild<QLineEdit *>(QStringLiteral("device_name"));
 		auto *kind = dialog.findChild<QComboBox *>(QStringLiteral("device_kind"));
-		auto *parent = dynamic_cast<ncfg_choice_edit *>(
+		auto *parent = dynamic_cast<qtkit_choice_edit *>(
 		    dialog.findChild<QComboBox *>(QStringLiteral("device_parent")));
 		auto *user = dialog.findChild<QLineEdit *>(QStringLiteral("device_username"));
 		auto *secret = dialog.findChild<QLineEdit *>(QStringLiteral("device_password"));

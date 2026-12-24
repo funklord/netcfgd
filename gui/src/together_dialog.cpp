@@ -5,6 +5,7 @@
 
 #include "layout.h"
 
+#include <qtkit/qtkit_wrapping_check.h>
 #include <qtkit/qtkit_wrapping_label.h>
 
 #include <QCheckBox>
@@ -53,8 +54,8 @@ ncfg_together_dialog::ncfg_together_dialog(const QList<QPair<QString, QString>> 
 
 		made.at = one.first;
 		made.name = one.second.isEmpty() ? one.first.left(16) : one.second;
-		made.chosen = new QCheckBox(one.first.isEmpty() ? tr("%1 (this machine)").arg(made.name) : made.name,
-		                            chosen);
+		made.chosen = new qtkit_wrapping_check(one.first.isEmpty() ? tr("%1 (this machine)").arg(made.name) : made.name,
+		                                       chosen);
 		made.chosen->setObjectName(QStringLiteral("together_%1").arg(one.first.isEmpty() ? QStringLiteral("here")
 		                                                                                 : one.first));
 		chosen_column->addWidget(made.chosen);

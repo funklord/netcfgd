@@ -42,6 +42,7 @@ extern "C" {
 #include "wifi_view.h"
 
 #include "layout.h"
+#include <qtkit/qtkit_fit.h>
 #include <qtkit/qtkit_wrapping_label.h>
 
 #include <QSocketNotifier>
@@ -111,7 +112,8 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	where = host_line;
 	layout->addWidget(where);
 
-	tabs = new ncfg_tab_group(central);
+	/* Each level asks the page in front alone for its height (10.1109). */
+	tabs = new qtkit_tabs(central);
 
 	/* **Three groups, and the split is the question an operator arrives
 	 * with.** Thirteen tabs in one row was the cost of a tab per fundamental
@@ -127,9 +129,9 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 * Nested tabs rather than a sidebar, because the second level is where
 	 * the tabs already were: an operator who knew where `dns` was still finds
 	 * it in two clicks, and nothing had to be renamed. */
-	machine = new ncfg_tab_group(tabs);
-	configuration = new ncfg_tab_group(tabs);
-	changes = new ncfg_tab_group(tabs);
+	machine = new qtkit_tabs(tabs);
+	configuration = new qtkit_tabs(tabs);
+	changes = new qtkit_tabs(tabs);
 
 	links = new ncfg_links_view(connection, machine);
 	devices = new ncfg_devices_view(connection, machine);

@@ -10,6 +10,9 @@
 
 #include "ncfg_connection.h"
 
+#include <qtkit/qtkit_fit.h>
+#include <qtkit/qtkit_wrapping_check.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
@@ -20,10 +23,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QGuiApplication>
-#include <QScreen>
-#include <QScrollArea>
-#include <QScrollBar>
 #include <QHeaderView>
 #include <QListWidget>
 #include <QSpinBox>
@@ -346,7 +345,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	probe_hold_down->setValue(-1);
 	probe_hold_down->setSpecialValueText(QStringLiteral("default (none)"));
 	form->addRow(QStringLiteral("held down, seconds"), probe_hold_down);
-	probe_require_lease = new QCheckBox(QStringLiteral("only count a pass once there is a lease"), this);
+	probe_require_lease = new qtkit_wrapping_check(QStringLiteral("only count a pass once there is a lease"), this);
 	probe_require_lease->setObjectName(QStringLiteral("iface_probe_require_lease"));
 	/* Three states: partly checked is "the default (required)", which is
 	 * what a probe that never mentioned it has. */
@@ -354,21 +353,21 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	probe_require_lease->setCheckState(Qt::PartiallyChecked);
 	form->addRow(QString(), probe_require_lease);
 
-	enabled = new QCheckBox(QStringLiteral("configure this interface"), this);
+	enabled = new qtkit_wrapping_check(QStringLiteral("configure this interface"), this);
 	enabled->setObjectName(QStringLiteral("iface_enabled"));
 	enabled->setChecked(true);
 	enabled->setToolTip(QStringLiteral(
 	    "Unchecked keeps the configuration and leaves the link down."));
 	form->addRow(QString(), enabled);
 
-	forwarding = new QCheckBox(QStringLiteral("forward packets through it"), this);
+	forwarding = new qtkit_wrapping_check(QStringLiteral("forward packets through it"), this);
 	forwarding->setObjectName(QStringLiteral("iface_forwarding"));
 	form->addRow(QString(), forwarding);
 
-	nat = new QCheckBox(QStringLiteral("NAT -- share this uplink with other interfaces"), this);
+	nat = new qtkit_wrapping_check(QStringLiteral("NAT -- share this uplink with other interfaces"), this);
 	nat->setObjectName(QStringLiteral("iface_nat"));
 	form->addRow(QString(), nat);
-	nat_ipv4_only = new QCheckBox(tr("only IPv4 -- computers behind this one have IPv6 addresses "
+	nat_ipv4_only = new qtkit_wrapping_check(tr("only IPv4 -- computers behind this one have IPv6 addresses "
 	    "of their own"), this);
 	nat_ipv4_only->setObjectName(QStringLiteral("iface_nat_ipv4_only"));
 	nat_ipv4_only->setToolTip(tr("Where the provider gives a prefix for the network behind this "
@@ -386,8 +385,8 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	    "the address the interface holds. Setting it turns NAT on."));
 	form->addRow(QStringLiteral("NAT address"), nat_address);
 	/* 0334: what a PPPoE uplink needs so sites whose path drops ICMP load. */
-	clamp_mss = new QCheckBox(QStringLiteral("clamp TCP MSS to the route -- for a PPPoE or "
-	                                         "tunnel uplink"), this);
+	clamp_mss = new qtkit_wrapping_check(QStringLiteral("clamp TCP MSS to the route -- for a PPPoE or "
+	                                                    "tunnel uplink"), this);
 	clamp_mss->setObjectName(QStringLiteral("iface_clamp_mss"));
 	clamp_mss->setToolTip(QStringLiteral(
 	    "Forwarded TCP connections across this interface are told to send segments no "
@@ -398,7 +397,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	/* **The router's other half, beside forwarding and NAT** (0297). It serves
 	 * the network of this interface's static IPv4 address, so it needs one,
 	 * which the compiler says when it is missing. */
-	dhcp_server = new QCheckBox(QStringLiteral("serve DHCP to the hosts behind it"), this);
+	dhcp_server = new qtkit_wrapping_check(QStringLiteral("serve DHCP to the hosts behind it"), this);
 	dhcp_server->setObjectName(QStringLiteral("iface_dhcp_server"));
 	form->addRow(QString(), dhcp_server);
 
@@ -426,7 +425,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	/* **The LAN's DNS forwarder** (0301): the same dnsmasq answers names on
 	 * this interface, forwarding to what the router itself resolves with,
 	 * and the hosts' lease names resolve too. */
-	dhcp_dns_forward = new QCheckBox(QStringLiteral("answer DNS for this network"), this);
+	dhcp_dns_forward = new qtkit_wrapping_check(QStringLiteral("answer DNS for this network"), this);
 	dhcp_dns_forward->setObjectName(QStringLiteral("iface_dhcp_dns_forward"));
 	dhcp_dns_forward->setToolTip(QStringLiteral(
 	    "The hosts are offered this router as their DNS server, and it forwards what "
@@ -435,7 +434,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	form->addRow(QString(), dhcp_dns_forward);
 	/* 0305: what a device with its own DNS server asks is answered here too,
 	 * so a block list reaches it. */
-	dhcp_dns_intercept = new QCheckBox(QStringLiteral("answer DNS sent to any server"), this);
+	dhcp_dns_intercept = new qtkit_wrapping_check(QStringLiteral("answer DNS sent to any server"), this);
 	dhcp_dns_intercept->setObjectName(QStringLiteral("iface_dhcp_dns_intercept"));
 	dhcp_dns_intercept->setToolTip(QStringLiteral(
 	    "A device that ignores the DNS server offered -- a TV, a streaming stick -- is "
@@ -535,7 +534,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	    "reachable from inside too (0299), no to turn that off; from blank for anyone, or the "
 	    "one IPv4 address or network allowed to use it, such as 203.0.113.0/24 (0336)."));
 
-	advertise = new QCheckBox(QStringLiteral("advertise a prefix to the hosts behind it"), this);
+	advertise = new qtkit_wrapping_check(QStringLiteral("advertise a prefix to the hosts behind it"), this);
 	advertise->setObjectName(QStringLiteral("iface_advertise"));
 	form->addRow(QString(), advertise);
 	advertise_prefixes = new QLineEdit(this);
@@ -549,11 +548,11 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	advertise_backend->addItem(QStringLiteral("radvd"), QStringLiteral("radvd"));
 	advertise_backend->addItem(QStringLiteral("uradvd"), QStringLiteral("uradvd"));
 	form->addRow(QStringLiteral("advertised by"), advertise_backend);
-	advertise_managed = new QCheckBox(QStringLiteral("addresses come from DHCPv6 (managed)"), this);
+	advertise_managed = new qtkit_wrapping_check(QStringLiteral("addresses come from DHCPv6 (managed)"), this);
 	form->addRow(QString(), advertise_managed);
-	advertise_other = new QCheckBox(QStringLiteral("other settings come from DHCPv6"), this);
+	advertise_other = new qtkit_wrapping_check(QStringLiteral("other settings come from DHCPv6"), this);
 	form->addRow(QString(), advertise_other);
-	advertise_dns = new QCheckBox(QStringLiteral("advertise this router as a DNS server"), this);
+	advertise_dns = new qtkit_wrapping_check(QStringLiteral("advertise this router as a DNS server"), this);
 	advertise_dns->setChecked(true);
 	form->addRow(QString(), advertise_dns);
 	advertise_lifetime = new QSpinBox(this);
@@ -574,7 +573,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 
 	/* Wired 802.1X (0008): a campus port that will not pass traffic until
 	 * the machine has authenticated. */
-	dot1x = new QCheckBox(QStringLiteral("authenticate this port with 802.1X"), this);
+	dot1x = new qtkit_wrapping_check(QStringLiteral("authenticate this port with 802.1X"), this);
 	dot1x->setObjectName(QStringLiteral("iface_dot1x"));
 	form->addRow(QString(), dot1x);
 	dot1x_method = new qtkit_combo_box(this);
@@ -598,9 +597,9 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	 * another; the certificates, key and password from the credentials
 	 * stored here, or a path typed (choice_edit.h). */
 	const QStringList stored = connection ? connection->stored_secret_references() : QStringList();
-	const auto choice = [this, form](ncfg_choice_edit **into, const QStringList &choices,
+	const auto choice = [this, form](qtkit_choice_edit **into, const QStringList &choices,
 	                        const char *name, const QString &label, const QString &hint) {
-		*into = new ncfg_choice_edit(choices, this);
+		*into = new qtkit_choice_edit(choices, this);
 		(*into)->setObjectName(QString::fromLatin1(name));
 		(*into)->setPlaceholderText(hint);
 		form->addRow(label, *into);
@@ -673,28 +672,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	 * reach. */
 	auto *holder = new QWidget(this);
 	holder->setLayout(form);
-	auto *scroll = new QScrollArea(this);
-	scroll->setWidgetResizable(true);
-	scroll->setFrameShape(QFrame::NoFrame);
-	scroll->setWidget(holder);
-	layout->addWidget(scroll, 1);
-	/* **As wide as the form, from the start** (10.784). A scroll area asks
-	 * for little width, so the dialog opened narrower than its form: the
-	 * address fields read "192...." and "opti...", a routes column "ta", and a
-	 * horizontal scroll bar under it all. Capped at the screen, since the
-	 * scroll area is there for a form taller than a laptop's. */
-	{
-		const int wanted = holder->sizeHint().width() +
-		    scroll->verticalScrollBar()->sizeHint().width() + 2 * layout->contentsMargins().left();
-		const QScreen *screen = QGuiApplication::primaryScreen();
-		const QSize room = screen ? screen->availableGeometry().size() - QSize(40, 40)
-		                          : QSize(wanted, sizeHint().height());
-		/* Tall enough for the form's first screenful -- the size hint is
-		 * the scroll area's, which is short -- and no taller than the
-		 * screen. `height()` is no help: in the constructor it is the
-		 * default before any layout. */
-		resize(qMin(wanted, room.width()), qMin(qMax(sizeHint().height(), 600), room.height()));
-	}
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	/* Constructed near the top rather than here; see the comment there. */
 	note->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -715,6 +693,13 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	load_existing();
 	load_hooks();
 	detection_changed();
+	/* **As wide as the form, from the start** (10.784): a scroll area asks for
+	 * little, so the dialog opened narrower than its form -- the address fields
+	 * read "192...." and "opti...", a routes column "ta", and a horizontal
+	 * scroll bar under it all. qtkit's form area asks for all of the form, up
+	 * to nine tenths of the screen, where this resized to it by hand; once
+	 * what the form shows has been chosen. */
+	resize(sizeHint());
 }
 
 /*

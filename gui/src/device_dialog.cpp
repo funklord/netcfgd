@@ -14,6 +14,9 @@
 #include "choice_edit.h"
 #include "fixed_name.h"
 
+#include <qtkit/qtkit_fit.h>
+#include <qtkit/qtkit_wrapping_check.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -25,7 +28,6 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QScrollArea>
 #include <QSpinBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -848,15 +850,15 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 
 	/* The machine's links offered for the one this sits on; the bridges and
 	 * bonds for the one it joins (choice_edit.h). */
-	parent_link = new ncfg_choice_edit(link_choices, this);
+	parent_link = new qtkit_choice_edit(link_choices, this);
 	parent_link->setObjectName(QStringLiteral("device_parent"));
 	parent_link->setPlaceholderText(QStringLiteral("eth0 -- the link it sits on"));
 	form->addRow(QStringLiteral("parent"), parent_link);
 
-	stp = new QCheckBox(QStringLiteral("spanning tree"), this);
+	stp = new qtkit_wrapping_check(QStringLiteral("spanning tree"), this);
 	stp->setObjectName(QStringLiteral("device_stp"));
 	form->addRow(QString(), stp);
-	vlan_filtering = new QCheckBox(QStringLiteral("vlan filtering"), this);
+	vlan_filtering = new qtkit_wrapping_check(QStringLiteral("vlan filtering"), this);
 	vlan_filtering->setObjectName(QStringLiteral("device_vlan_filtering"));
 	form->addRow(QString(), vlan_filtering);
 	/* The spanning-tree timing, each "unset" at -1 so a value nobody chose
@@ -1159,7 +1161,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	});
 	/* One of the classes in the table above, offered as the table changes;
 	 * what is typed stays, for a class not added yet. */
-	qdisc_default = new ncfg_choice_edit(QStringList(), this);
+	qdisc_default = new qtkit_choice_edit(QStringList(), this);
 	qdisc_default->setObjectName(QStringLiteral("device_qdisc_default"));
 	qdisc_default->setPlaceholderText(QStringLiteral("bulk -- htb's class for the rest"));
 	form->addRow(QStringLiteral("default class"), qdisc_default);
@@ -1198,7 +1200,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	    "and redirects onto. `cake` is the only scheduler that can do it."));
 	form->addRow(QStringLiteral("bandwidth in"), ingress_bandwidth);
 
-	managed = new QCheckBox(QStringLiteral("netcfgd configures this device"), this);
+	managed = new qtkit_wrapping_check(QStringLiteral("netcfgd configures this device"), this);
 	managed->setObjectName(QStringLiteral("device_managed"));
 	managed->setChecked(true);
 	managed->setToolTip(QStringLiteral(
@@ -1231,12 +1233,12 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	port_box = new QGroupBox(QStringLiteral("port of a bridge or bond"), this);
 	port_box->setObjectName(QStringLiteral("device_port_box"));
 	auto *port_form = new QFormLayout(port_box);
-	master = new ncfg_choice_edit(joinable, this);
+	master = new qtkit_choice_edit(joinable, this);
 	master->setObjectName(QStringLiteral("device_master"));
 	master->setPlaceholderText(QStringLiteral("br0 -- blank for none"));
 	port_form->addRow(QStringLiteral("joins"), master);
-	isolated = new QCheckBox(QStringLiteral("isolated: reaches the bridge's other ports, "
-	                                        "and not its other isolated ones"), this);
+	isolated = new qtkit_wrapping_check(QStringLiteral("isolated: reaches the bridge's other ports, "
+	                                                   "and not its other isolated ones"), this);
 	isolated->setObjectName(QStringLiteral("device_isolated"));
 	port_form->addRow(QString(), isolated);
 	vlans = new QTableWidget(0, 3, this);
@@ -1352,7 +1354,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	};
 	connect(wifi_backend, &QComboBox::currentIndexChanged, this, backend_said);
 	backend_said();
-	wifi_autoconnect = new QCheckBox(QStringLiteral("join known networks by itself"), this);
+	wifi_autoconnect = new qtkit_wrapping_check(QStringLiteral("join known networks by itself"), this);
 	wifi_autoconnect->setObjectName(QStringLiteral("device_wifi_autoconnect"));
 	wifi_autoconnect->setChecked(true);
 	radio->addRow(QString(), wifi_autoconnect);
@@ -1365,14 +1367,14 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	fill(mac_policy, mac_policies, sizeof(mac_policies) / sizeof(mac_policies[0]));
 	radio->addRow(QStringLiteral("address once joined"), mac_policy);
 	scan_randomization =
-	    new QCheckBox(QStringLiteral("randomise the address in probe requests"), this);
+	    new qtkit_wrapping_check(QStringLiteral("randomise the address in probe requests"), this);
 	scan_randomization->setObjectName(QStringLiteral("device_scan_randomization"));
 	scan_randomization->setToolTip(QStringLiteral(
 	    "Probe requests are broadcast to everyone in range whether or not anything "
 	    "is joined. Without this a laptop announces one address to every receiver "
 	    "it passes."));
 	radio->addRow(QString(), scan_randomization);
-	wds = new QCheckBox(QStringLiteral("four-address mode, to be a bridge port"), this);
+	wds = new qtkit_wrapping_check(QStringLiteral("four-address mode, to be a bridge port"), this);
 	wds->setObjectName(QStringLiteral("device_wds"));
 	wds->setToolTip(QStringLiteral(
 	    "A client radio can join a bridge only if it carries other machines' "
@@ -1424,11 +1426,7 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	content->addWidget(modem_box);
 	content->addStretch(1);
 
-	auto *scroll = new QScrollArea(this);
-	scroll->setWidgetResizable(true);
-	scroll->setFrameShape(QFrame::NoFrame);
-	scroll->setWidget(holder);
-	layout->addWidget(scroll, 1);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setObjectName(QStringLiteral("device_note"));
@@ -1461,10 +1459,13 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 		}
 	});
 	layout->addWidget(buttons);
-	resize(560, 680);
 
 	load();
 	kind_changed();
+	/* At the size of all of its form, up to nine tenths of the screen, once what
+	 * it shows has been chosen (qtkit_form_area), where it opened at 560 by 680
+	 * whatever the form held. */
+	resize(sizeHint());
 }
 
 /* One peer row, with the value in the cells: a table an operator types into,

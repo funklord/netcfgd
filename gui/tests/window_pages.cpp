@@ -21,7 +21,7 @@
 #include <cstdio>
 
 #include "in_window.h"
-#include <qtkit/qtkit_list.h>
+#include <qtkit/qtkit_start.h>
 #include <qtkit/qtkit_back_key.h>
 
 static int failures = 0;
@@ -67,8 +67,7 @@ int main(int argc, char **argv)
 		_Exit(1);
 	});
 	qtkit_set_in_window(true);
-	qtkit_copy_from_lists(application);
-	application.installEventFilter(new ncfg_in_window_menus(&application));
+	qtkit_start(application);
 	const qtkit_back_key closes(application, ncfg_close_in_window);
 
 	QMainWindow window;

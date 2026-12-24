@@ -7,6 +7,8 @@
 #include "firewall_dialog.h"
 #include "ncfg_connection.h"
 
+#include <qtkit/qtkit_wrapping_check.h>
+
 #include <QCheckBox>
 #include <QFontDatabase>
 #include <QHBoxLayout>
@@ -52,7 +54,7 @@ ncfg_firewall_import_dialog::ncfg_firewall_import_dialog(ncfg_connection *connec
 	layout->addWidget(left_title);
 	left = listing("import_left", this);
 	layout->addWidget(left, 1);
-	anyway = new QCheckBox(tr("Switch without them"), this);
+	anyway = new qtkit_wrapping_check(tr("Switch without them"), this);
 	anyway->setObjectName(QStringLiteral("import_anyway"));
 	layout->addWidget(anyway);
 

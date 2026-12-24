@@ -247,7 +247,7 @@ int main(int argc, char **argv)
 		    existing.unmodelled);
 		ncfg_access_point_dialog dialog(&connection, existing);
 		auto *fast = dialog.findChild<QCheckBox *>(QStringLiteral("ap_fast_roaming"));
-		auto *key = dynamic_cast<ncfg_choice_edit *>(
+		auto *key = dynamic_cast<qtkit_choice_edit *>(
 		    dialog.findChild<QComboBox *>(QStringLiteral("ap_roaming_key")));
 		auto *channel = dialog.findChild<QSpinBox *>(QStringLiteral("ap_channel"));
 		auto *save = dialog.findChild<QPushButton *>(QStringLiteral("ap_save"));

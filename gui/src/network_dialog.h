@@ -30,7 +30,7 @@
 
 #include <QDialog>
 
-class ncfg_choice_edit;
+class qtkit_choice_edit;
 class QCheckBox;
 class QComboBox;
 class QFormLayout;
@@ -93,14 +93,14 @@ private:
 	QComboBox   *eap_method;
 	QLineEdit   *identity;
 	QLineEdit   *anonymous_identity;
-	ncfg_choice_edit *phase2;
-	ncfg_choice_edit *ca_cert;
-	ncfg_choice_edit *client_cert;
+	qtkit_choice_edit *phase2;
+	qtkit_choice_edit *ca_cert;
+	qtkit_choice_edit *client_cert;
 	/* The two an enterprise network can carry that the dialog had no field
 	 * for, so Save dropped them (10.611): the name the server's certificate
 	 * must carry, and a TLS client's key. */
 	QLineEdit   *domain_suffix_match;
-	ncfg_choice_edit *private_key;
+	qtkit_choice_edit *private_key;
 	QLineEdit   *credential;
 	QSpinBox    *metric;
 	QCheckBox   *autoconnect;

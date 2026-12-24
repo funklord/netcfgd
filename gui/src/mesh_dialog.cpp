@@ -66,7 +66,7 @@ ncfg_mesh_dialog::ncfg_mesh_dialog(ncfg_connection *connection, const ncfg_mesh_
 	form->addRow(QStringLiteral("mesh ID"), id);
 
 	/* The machine's links offered; a radio named here is the mesh's. */
-	device = new ncfg_choice_edit(connection ? connection->link_names() : QStringList(), this);
+	device = new qtkit_choice_edit(connection ? connection->link_names() : QStringList(), this);
 	device->setText(existing.device);
 	device->setObjectName(QStringLiteral("mesh_device"));
 	device->setPlaceholderText(QStringLiteral("wlan1 -- given to the mesh, and nothing else"));

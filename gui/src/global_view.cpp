@@ -11,6 +11,7 @@
 #include "ncfg_connection.h"
 
 #include <qtkit/qtkit_flow_layout.h>
+#include <qtkit/qtkit_wrapping_check.h>
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -149,7 +150,7 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	upnp_row->addWidget(upnp_words);
 	/* The machine's links offered (choice_edit.h). */
 	upnp_uplink =
-	    new ncfg_choice_edit(connection ? connection->link_names() : QStringList(), this);
+	    new qtkit_choice_edit(connection ? connection->link_names() : QStringList(), this);
 	upnp_uplink->setObjectName(QStringLiteral("global_upnp_uplink"));
 	upnp_uplink->setPlaceholderText(tr("uplink, wan0"));
 	ncfg_wide_enough(upnp_uplink->lineEdit());
@@ -278,12 +279,12 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 
 	auto *host_row = new qtkit_flow_layout(nullptr, 0);
 	/* Three answers, and only the third takes text. */
-	hostname_none = new QRadioButton(QStringLiteral("hostname left alone"), this);
+	hostname_none = new qtkit_wrapping_radio(QStringLiteral("hostname left alone"), this);
 	hostname_none->setObjectName(QStringLiteral("global_hostname_none"));
-	hostname_dhcp = new QRadioButton(QStringLiteral("from DHCP"), this);
+	hostname_dhcp = new qtkit_wrapping_radio(QStringLiteral("from DHCP"), this);
 	hostname_dhcp->setObjectName(QStringLiteral("global_hostname_dhcp"));
 	hostname_dhcp->setToolTip(QStringLiteral("the name the network's DHCP server hands out"));
-	hostname_static = new QRadioButton(QStringLiteral("named"), this);
+	hostname_static = new qtkit_wrapping_radio(QStringLiteral("named"), this);
 	hostname_static->setObjectName(QStringLiteral("global_hostname_static"));
 	hostname_none->setChecked(true);
 	hostname = new QLineEdit(this);

@@ -19,7 +19,6 @@
 #include <QLabel>
 #include <QObject>
 #include <QString>
-#include <QTabWidget>
 
 enum class ncfg_layout {
 	desktop,
@@ -44,28 +43,7 @@ constexpr bool ncfg_device_has_local()
 }
 
 class QLineEdit;
-class QStackedWidget;
 class QWidget;
-
-/*
- * **A row of tabs whose height for a width is the page in front's.** Qt's
- * QTabWidget asks height-for-width of its stack, and the stack asks every page,
- * hidden ones too, each laying out its word-wrapped labels again: half of a tab
- * switch went there (10.1109). The page in front is what has to fit; one shown
- * later is asked when it is shown, as qtkit's page stack does for its pages.
- * The tab bar and frame round the page are measured off the last layout, and
- * Qt's own answer stands until there has been one.
- */
-class ncfg_tab_group : public QTabWidget {
-public:
-	explicit ncfg_tab_group(QWidget *parent = nullptr);
-
-	bool hasHeightForWidth() const override;
-	int  heightForWidth(int wide) const override;
-
-private:
-	QStackedWidget *stack = nullptr;
-};
 
 /* A label and its field as one piece, for a row that flows (10.990): left to
  * the flow, "output" ended one line and its box began the next. */

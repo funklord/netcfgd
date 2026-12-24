@@ -161,7 +161,7 @@ int main(int argc, char **argv)
 		ncfg_add_network_dialog dialog(&connection, hex_of("eduroam"),
 		    QStringLiteral("eduroam"), true, true);
 		QLineEdit *identity = dialog.findChild<QLineEdit *>(QStringLiteral("eap_identity"));
-		auto *phase2 = dynamic_cast<ncfg_choice_edit *>(
+		auto *phase2 = dynamic_cast<qtkit_choice_edit *>(
 		    dialog.findChild<QComboBox *>(QStringLiteral("eap_phase2")));
 		QLineEdit *password = dialog.findChild<QLineEdit *>(QStringLiteral("eap_password"));
 		QComboBox *method = dialog.findChild<QComboBox *>(QStringLiteral("eap_method"));

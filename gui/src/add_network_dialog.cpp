@@ -8,6 +8,8 @@
 #include "ncfg_connection.h"
 #include "station_fit.h"
 
+#include <qtkit/qtkit_wrapping_check.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -118,12 +120,12 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 
 		/* key=value, as the supplicant takes it (the example file says why a
 		 * bare method name pins nothing). */
-		eap_phase2 = new ncfg_choice_edit({ QStringLiteral("auth=MSCHAPV2"),
-		                                      QStringLiteral("auth=PAP"),
-		                                      QStringLiteral("auth=CHAP"),
-		                                      QStringLiteral("auth=GTC"),
-		                                      QStringLiteral("autheap=MSCHAPV2"),
-		                                      QStringLiteral("autheap=GTC") },
+		eap_phase2 = new qtkit_choice_edit({ QStringLiteral("auth=MSCHAPV2"),
+		                                       QStringLiteral("auth=PAP"),
+		                                       QStringLiteral("auth=CHAP"),
+		                                       QStringLiteral("auth=GTC"),
+		                                       QStringLiteral("autheap=MSCHAPV2"),
+		                                       QStringLiteral("autheap=GTC") },
 		    this);
 		eap_phase2->setObjectName(QStringLiteral("eap_phase2"));
 		eap_phase2->setPlaceholderText(QStringLiteral("optional; often auth=MSCHAPV2"));
@@ -152,7 +154,7 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 			stored_names.sort();
 		}
 
-		eap_ca_cert = new ncfg_choice_edit(stored_names, this);
+		eap_ca_cert = new qtkit_choice_edit(stored_names, this);
 		eap_ca_cert->setObjectName(QStringLiteral("eap_ca_cert"));
 		/* Not "optional" any more: the station refuses a network with none
 		 * (10.1105), and wpa_supplicant joining one unchecked is a password
@@ -164,7 +166,7 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 		form->addRow(QStringLiteral("server certificate"),
 		         with_chooser(eap_ca_cert, may_store, &ca_cert_button));
 
-		eap_client_cert = new ncfg_choice_edit(stored_names, this);
+		eap_client_cert = new qtkit_choice_edit(stored_names, this);
 		eap_client_cert->setObjectName(QStringLiteral("eap_client_cert"));
 		eap_client_cert->setPlaceholderText(
 		    QStringLiteral("the name of a stored certificate"));
@@ -197,7 +199,7 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 		form->addRow(QStringLiteral("security"), security_label);
 	}
 
-	hidden = new QCheckBox(QStringLiteral("the network does not broadcast its name"), this);
+	hidden = new qtkit_wrapping_check(QStringLiteral("the network does not broadcast its name"), this);
 	hidden->setObjectName(QStringLiteral("hidden"));
 	form->addRow(QString(), hidden);
 	layout->addLayout(form);

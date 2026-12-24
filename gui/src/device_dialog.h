@@ -32,7 +32,7 @@
 #include <QDialog>
 #include <QString>
 
-class ncfg_choice_edit;
+class qtkit_choice_edit;
 class QCheckBox;
 class QComboBox;
 class QFormLayout;
@@ -110,7 +110,7 @@ private:
 	QSpinBox  *ageing_time;
 	QSpinBox  *bridge_priority;
 	/* vlan, macvlan, vxlan, tunnel */
-	ncfg_choice_edit *parent_link;
+	qtkit_choice_edit *parent_link;
 	QSpinBox  *vlan_id;
 	QComboBox *vlan_protocol;
 	QLineEdit *peer;
@@ -149,7 +149,7 @@ private:
 	QComboBox *qdisc_kind;
 	/* An htb tree's classes and default (10.1008). */
 	QTableWidget *qdisc_classes;
-	ncfg_choice_edit *qdisc_default;
+	qtkit_choice_edit *qdisc_default;
 	QSpinBox  *bandwidth;
 	QSpinBox  *ingress_bandwidth;
 	QWidget      *peer_buttons;
@@ -157,7 +157,7 @@ private:
 	QPushButton  *peer_drop;
 	/* A port of a bridge or bond: what it joins, and the VLANs it carries. */
 	QGroupBox    *port_box;
-	ncfg_choice_edit *master;
+	qtkit_choice_edit *master;
 	QCheckBox    *isolated;
 	QTableWidget *vlans;
 	QPushButton  *vlan_add;
@@ -190,7 +190,7 @@ private:
 	QComboBox *mac_policy;
 	QCheckBox *scan_randomization;
 	QCheckBox *wds;
-	ncfg_choice_edit *regdom;
+	qtkit_choice_edit *regdom;
 	QLineEdit *portal_check;
 	/* The modem half, likewise. */
 	QGroupBox *modem_box;

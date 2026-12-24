@@ -29,7 +29,7 @@
 
 class QSpinBox;
 class QCheckBox;
-class ncfg_choice_edit;
+class qtkit_choice_edit;
 class ncfg_word_checks;
 class QComboBox;
 class QLabel;
@@ -95,8 +95,8 @@ private:
 	QLineEdit *ports;
 	QLineEdit *from;
 	QLineEdit *to;
-	ncfg_choice_edit *interface;
-	ncfg_choice_edit *out_interface;
+	qtkit_choice_edit *interface;
+	qtkit_choice_edit *out_interface;
 	QCheckBox *state_new;
 	QCheckBox *state_established;
 	QCheckBox *state_related;
@@ -134,8 +134,8 @@ private:
 	QLineEdit *limit_over;
 	QSpinBox  *connections_over; /* 10.1001 */
 	/* 10.1002 */
-	ncfg_choice_edit *user;
-	ncfg_choice_edit *group;
+	qtkit_choice_edit *user;
+	qtkit_choice_edit *group;
 	QLineEdit *not_users;
 	QLineEdit *not_groups;
 	/* 0346 */
@@ -145,7 +145,7 @@ private:
 	QLineEdit *set_mark;
 	QLineEdit *set_ct_mark;
 	QComboBox *set_dscp;
-	ncfg_choice_edit *set_class;
+	qtkit_choice_edit *set_class;
 	QCheckBox *restore_mark;
 	QCheckBox *save_mark;
 	QCheckBox *notrack;

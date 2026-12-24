@@ -41,7 +41,7 @@
 
 #include <QWidget>
 
-class ncfg_choice_edit;
+class qtkit_choice_edit;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -100,12 +100,12 @@ private:
 	ncfg_connection *connection;
 	QTableWidget    *table;
 	QPushButton     *networking_button;
-	ncfg_choice_edit *country;
+	qtkit_choice_edit *country;
 	QPushButton     *country_button;
 	/* Whether `50-regdom` was there at the last refresh, so a blank country
 	 * removes a pin rather than asking to remove a file that is not there. */
 	bool             pinned = false;
-	ncfg_choice_edit *upnp_uplink;
+	qtkit_choice_edit *upnp_uplink;
 	ncfg_word_checks *upnp_lan;
 	QPushButton     *upnp_button;
 	/* Whether UPnP was on at the last refresh, and whether this tab's
