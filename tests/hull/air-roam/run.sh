@@ -105,7 +105,9 @@ cases=$((cases + 1))
 printf '%s\n' "$after" | grep -q "bssid=$bssid2" && ! printf '%s\n' "$after" | grep -q "bssid=$bssid1" ||
 	fail "swapped, the station did not roam to the access point now near, and stay" "$out"
 cases=$((cases + 1))
-printf '%s\n' "$out" | grep -q "heard at -40 dBm, where this one is at -80" ||
+# The link's own figure is the kernel's average, still coming down from -40
+# a few frames after the swap.
+printf '%s\n' "$out" | grep -Eq "heard at -40 dBm, where this one is at -(7[5-9]|80) on average" ||
 	fail "the station did not say why it left" "$(printf '%s\n' "$out" | grep -iE 'station|roam|heard' | tail -20)"
 
 printf '%s\n' "$out" | grep -E '^t=' | awk 'NR % 10 == 0' | sed 's/^/air-roam: /'

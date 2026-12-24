@@ -372,8 +372,9 @@ static void sae_messages(void)
 }
 
 /* A message of a station dump: the access point's address and, where `signal` is
- * not 1, its signal in the info nest. */
-static void station_message(ncfg_buf_t *out, const uint8_t mac[6], int signal)
+ * not 1, its last frame's signal in the info nest, and where `average` is not 1
+ * the kernel's average after it. */
+static void station_message(ncfg_buf_t *out, const uint8_t mac[6], int signal, int average)
 {
 	ncfg_genl_header_t header = { NL80211_CMD_NEW_STATION, 0 };
 	ncfg_buf_t         info;
@@ -384,6 +385,9 @@ static void station_message(ncfg_buf_t *out, const uint8_t mac[6], int signal)
 	ncfg_buf_init(&info, 0);
 	if (signal != 1) {
 		ncfg_wire_attr_put_u8(&info, NL80211_STA_INFO_SIGNAL, (uint8_t)(int8_t)signal);
+	}
+	if (average != 1) {
+		ncfg_wire_attr_put_u8(&info, NL80211_STA_INFO_SIGNAL_AVG, (uint8_t)(int8_t)average);
 	}
 	ncfg_wire_attr_put_u32(&info, NL80211_STA_INFO_INACTIVE_TIME, 10u);
 	ncfg_wire_attr_put_nested(out, NL80211_ATTR_STA_INFO, &info);
@@ -397,15 +401,24 @@ static void the_link_signal(void)
 	static const uint8_t other[6] = { 2, 0, 0, 0, 2, 0 };
 	ncfg_buf_t           message;
 	int                  dbm = 0;
+	int                  average = 0;
 
-	station_message(&message, ap, -72);
-	check(ncfg_station_link_signal(message.data, message.length, ap, &dbm, err, sizeof(err)) == 1 &&
-	        dbm == -72, "the link's signal is read as a signed dBm: -72");
-	check(ncfg_station_link_signal(message.data, message.length, other, &dbm, err, sizeof(err)) == 0,
+	station_message(&message, ap, -72, 1);
+	check(ncfg_station_link_signal(message.data, message.length, ap, &dbm, &average, err, sizeof(err)) == 1 &&
+	        dbm == -72 && average == -72, "the link's signal is read as a signed dBm: -72, and its own average");
+	check(ncfg_station_link_signal(message.data, message.length, other, &dbm, &average, err, sizeof(err)) == 0,
 	    "  and another access point's message is not this link's");
 	ncfg_buf_free(&message);
-	station_message(&message, ap, 1);
-	check(ncfg_station_link_signal(message.data, message.length, ap, &dbm, err, sizeof(err)) == 0,
+	station_message(&message, ap, -79, -68);
+	check(ncfg_station_link_signal(message.data, message.length, ap, &dbm, &average, err, sizeof(err)) == 1 &&
+	        dbm == -79 && average == -68, "  the last frame's, faded to -79, and the kernel's average beside it");
+	ncfg_buf_free(&message);
+	station_message(&message, ap, 1, -68);
+	check(ncfg_station_link_signal(message.data, message.length, ap, &dbm, &average, err, sizeof(err)) == 0,
+	    "  and an average with no last frame is none");
+	ncfg_buf_free(&message);
+	station_message(&message, ap, 1, 1);
+	check(ncfg_station_link_signal(message.data, message.length, ap, &dbm, &average, err, sizeof(err)) == 0,
 	    "  and one without a signal says none");
 	ncfg_buf_free(&message);
 }

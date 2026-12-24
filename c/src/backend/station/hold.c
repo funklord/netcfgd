@@ -66,15 +66,22 @@ enum {
 #define HEARD_MS 5000L
 /*
  * **A roam within the network held** (project.md 10.1091): the link's signal read every
- * SIGNAL_MS; below ROAM_BELOW_DBM the network is looked for, at most every ROAM_LOOK_MS, and
- * another of its access points heard ROAM_MARGIN_DB above this one is left for. The margin
- * keeps two access points of one strength from being traded back and forth; the threshold
- * keeps a strong link from ever going off its channel to look.
+ * SIGNAL_MS, or every SIGNAL_NEAR_MS once its average is within the margin of the threshold,
+ * where a walk takes it across in seconds. With the last frame below ROAM_BELOW_DBM the
+ * network is looked for, at most every ROAM_LOOK_MS -- or sooner where the link's average
+ * has fallen ROAM_FALL_DB below where it stood at the last look, as it does while its holder
+ * walks away -- and another of its access points heard ROAM_MARGIN_DB above the link's
+ * average is left for. The margin keeps two access points of one strength from being traded
+ * back and forth, and is measured from the average so that one faded frame does not count
+ * as the difference; the threshold keeps a strong link from ever going off its channel to
+ * look.
  */
 #define SIGNAL_MS      5000L
+#define SIGNAL_NEAR_MS 1000L
 #define ROAM_LOOK_MS   30000L
 #define ROAM_BELOW_DBM (-70)
 #define ROAM_MARGIN_DB 8
+#define ROAM_FALL_DB   3
 
 typedef struct {
 	const ncfg_station_t *station;
@@ -393,8 +400,9 @@ static void look_before(holding_t *h)
 	}
 }
 
-/* The signal of the link to BSSID in dBm, 1 with it; 0 where it could not be read. */
-static int link_signal(holding_t *h, const uint8_t bssid[6], int *dbm)
+/* The signal of the link to BSSID in dBm, the last frame's and the kernel's average, 1 with
+ * them; 0 where it could not be read. */
+static int link_signal(holding_t *h, const uint8_t bssid[6], int *dbm, int *average)
 {
 	ncfg_netlink_reply_t reply;
 	ncfg_buf_t           message;
@@ -412,7 +420,7 @@ static int link_signal(holding_t *h, const uint8_t bssid[6], int *dbm)
 		char why[256];
 
 		found = ncfg_station_link_signal(reply.items[at].bytes, reply.items[at].length, bssid, dbm,
-		    why, sizeof(why)) == 1;
+		    average, why, sizeof(why)) == 1;
 	}
 	ncfg_netlink_reply_free(&reply);
 	return found;
@@ -420,7 +428,8 @@ static int link_signal(holding_t *h, const uint8_t bssid[6], int *dbm)
 
 /*
  * Whether another access point of the network held is worth leaving for: read after a look,
- * one heard ROAM_MARGIN_DB above the link's DBM. 1 with the reason in the error buffer.
+ * one heard ROAM_MARGIN_DB above DBM, the link's average. 1 with the reason in the error
+ * buffer.
  */
 static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm)
 {
@@ -429,21 +438,21 @@ static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm)
 	int                  heard;
 
 	if (choose(h, &other) != 1 || memcmp(other.bssid, point->bssid, 6) == 0) {
-		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm, and no other access point of "
-		    "the network is heard above it", h->station->interface, dbm);
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm on average, and no other access "
+		    "point of the network is heard above it", h->station->interface, dbm);
 		return 0;
 	}
 	heard = other.signal / 100;
 	if (heard < dbm + ROAM_MARGIN_DB) {
-		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm, and the best other access "
-		    "point is heard at %d, less than %d dB above", h->station->interface, dbm, heard,
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm on average, and the best other "
+		    "access point is heard at %d, less than %d dB above", h->station->interface, dbm, heard,
 		    ROAM_MARGIN_DB);
 		return 0;
 	}
 	snprintf(bssid, sizeof(bssid), "%02x:%02x:%02x:%02x:%02x:%02x", other.bssid[0], other.bssid[1],
 	    other.bssid[2], other.bssid[3], other.bssid[4], other.bssid[5]);
 	ncfg_error_set(h->err, h->err_size, "%s of the same network is heard at %d dBm, where this one "
-	    "is at %d", bssid, heard, dbm);
+	    "is at %d on average", bssid, heard, dbm);
 	return 1;
 }
 
@@ -579,6 +588,9 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 	long       roam_look_at = 0;
 	long       roam_heard_at = 0;
 	int        dbm = 0;
+	int        average = 0;
+	int        looked = 0;
+	int        looked_average = 0;
 	int        is_up = 0;
 
 	for (;;) {
@@ -624,19 +636,31 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 
 			if (roam_heard_at && now >= roam_heard_at) {
 				roam_heard_at = 0;
-				if (roam_worth(h, point, dbm)) {
+				if (roam_worth(h, point, average)) {
 					return NCFG_STATION_BETTER;
 				}
 			}
 			if (now >= signal_at) {
-				signal_at = now + SIGNAL_MS;
-				if (link_signal(h, point->bssid, &dbm) && dbm < ROAM_BELOW_DBM && !roam_heard_at &&
-				    now >= roam_look_at) {
+				const int read = link_signal(h, point->bssid, &dbm, &average);
+				const int fell = read && looked && average <= looked_average - ROAM_FALL_DB;
+
+				signal_at = now + (read && average < ROAM_BELOW_DBM + ROAM_MARGIN_DB ? SIGNAL_NEAR_MS
+				                                                                      : SIGNAL_MS);
+				if (read && dbm < ROAM_BELOW_DBM && !roam_heard_at && (now >= roam_look_at || fell)) {
 					ncfg_buf_t message;
 
-					ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the link is at %d dBm, below %d: "
-					    "looking for another access point of the network", h->station->interface, dbm,
-					    ROAM_BELOW_DBM);
+					if (now >= roam_look_at) {
+						ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the link is at %d dBm, %d on "
+						    "average, below %d: looking for another access point of the network",
+						    h->station->interface, dbm, average, ROAM_BELOW_DBM);
+					} else {
+						ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the link is at %d dBm on average, "
+						    "%d dB below the last look's %d: looking again for another access point of "
+						    "the network", h->station->interface, average, looked_average - average,
+						    looked_average);
+					}
+					looked = 1;
+					looked_average = average;
 					ncfg_buf_init(&message, 0);
 					(void)tell(h, &message, ncfg_station_look_request(&message, &h->family, h->index,
 					    h->station->ssid, h->station->ssid_length, ncfg_netlink_take_seq(&h->ask),

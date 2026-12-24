@@ -2496,7 +2496,7 @@ hull_image = stamp=$(HULL_SPEC_DIR)/$(1).sha256; mkdir -p $(HULL_SPEC_DIR); \
 # supervisor dead, which `running-code.md` measures. These four specs all say
 # `(backend vm)`, and a spec that changes that wants its own bound.
 hull: hull-hwsim hull-sandbox hull-resolved hull-openrc hull-natcap hull-wire hull-delegation \
-      hull-delegation-lossy hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-modem hull-mesh hull-wds \
+      hull-delegation-lossy hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-modem hull-mesh hull-wds \
       hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac \
       hull-upnp hull-openwrt hull-openwrt-select hull-radius hull-login hull-biglist
 
@@ -2720,6 +2720,24 @@ hull-modem:
 hull-air-roam:
 	@$(MAKE) --no-print-directory -C c
 	@timeout -k 30 600 sh tests/hull/air-roam/run.sh $(HULL)
+
+# The same roam under a walk (10.1091): two access points 80 m apart on an air
+# with places, 4 dB of shadowing and 3 dB of fading every 200 ms, and a
+# station walking from one to the other and back at 1.4 m/s, then standing at
+# the midpoint -- once for each of three seeds, three vms each, at once. It
+# roams within 35 s of where the links cross, once each way, never once more
+# standing, and no ping every 200 ms goes unanswered for 3 s. The control,
+# `hull-air-walk-control`, walks wpa_supplicant with NetworkManager's
+# background scan the same way. Needs hull 0.90-066, hostapd, iw and
+# wpa_supplicant on the host.
+AIR_WALK_SEEDS ?= 1 2 3
+hull-air-walk:
+	@$(MAKE) --no-print-directory -C c
+	@timeout -k 30 700 sh tests/hull/air-walk/walks.sh $(HULL) netcfgd $(AIR_WALK_SEEDS)
+
+hull-air-walk-control:
+	@$(MAKE) --no-print-directory -C c
+	@timeout -k 30 700 sh tests/hull/air-walk/walks.sh $(HULL) wpa_supplicant $(AIR_WALK_SEEDS)
 
 # Fast roaming between two access points netcfgd runs (10.587): one vm, three
 # hwsim radios, a station that roams between two `access_point` blocks and must
@@ -3647,7 +3665,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-air-walk-control hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

@@ -7786,6 +7786,24 @@ it writes, and its configuration's path in its argv for the marker.
   one strength from being traded back and forth. Rejected: a look on a timer whatever the
   signal, wpa_supplicant's `bgscan` -- it costs the strong link its moments off channel for
   nothing, and the weak one is where a roam pays.
+  **Under a walk, with shadowing and fading** (2026-12-24, hull 0.90-066's places): two access
+  points 80 m apart, 4 dB of shadowing on each link and 3 dB of fading every 200 ms, a station
+  walking from 5 m of one to 5 m of the other and back at 1.4 m/s, then standing at the midpoint
+  (`make hull-air-walk`, seeds 1-3; `hull-air-walk-control` walks wpa_supplicant with
+  NetworkManager's `bgscan="simple:30:-70:86400"` the same way). The rule as first written roamed
+  11-22 s after the links crossed on most walks, as wpa_supplicant did (12-29 s); no ping every
+  200 ms went unanswered over 1.2 s for either. On one seed it roamed 42 s late and missed the way
+  back: a look refused at -72 against -71 heard waited its 30 s while the link fell to -82. So the
+  link is read every second once its average is within 8 dB of the threshold; a look starts on the
+  last frame below -70 as before, and also once the average has fallen 3 dB below where it stood
+  at the last look; and the margin is measured from the kernel's average
+  (`NL80211_STA_INFO_SIGNAL_AVG`), not one faded frame. Seeds 1-5: 11-24 s, one roam each
+  crossing, none standing at the midpoint, where wpa_supplicant went across and back once; 12-13
+  looks a walk against 3-9. Still no look above -70. Rejected: the average for the trigger too (a
+  link sitting at -69 on average never looks while a -43 is heard); the fall required on two
+  reads running (more misses, no fewer looks); a shorter `ROAM_LOOK_MS` (looks on a weak link
+  standing still, every time). The rig refuses a run whose guest was starved (samples over 2 s
+  apart, its clock over 1 s off) rather than judge the roam: at load 150+ a batch of five was.
 
 Tests: `make hull-air-roam` (two access points of one network, a station on -40 and -80, the
 signals swapped: it leaves the one now at -80 for the other within 10 s and says why, and with

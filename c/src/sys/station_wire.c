@@ -382,7 +382,7 @@ int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
 }
 
 int ncfg_station_link_signal(const void *payload, size_t length, const uint8_t bssid[6], int *dbm,
-    char *err, size_t err_size)
+    int *average, char *err, size_t err_size)
 {
 	ncfg_wire_attrs_t attrs;
 	ncfg_wire_attrs_t info;
@@ -390,11 +390,12 @@ int ncfg_station_link_signal(const void *payload, size_t length, const uint8_t b
 	ncfg_wire_step_t  step;
 	uint8_t           value;
 
-	if (!dbm || !bssid) {
+	if (!dbm || !average || !bssid) {
 		ncfg_error_set(err, err_size, "a link's signal needs its access point and somewhere to go");
 		return 0;
 	}
 	*dbm = 0;
+	*average = 0;
 	if (!ncfg_genl_payload_attrs(payload, length, &attrs, err, err_size)) {
 		return 0;
 	}
@@ -413,5 +414,10 @@ int ncfg_station_link_signal(const void *payload, size_t length, const uint8_t b
 	}
 	/* A u8 holding a signed dBm, as nl80211 sends it. */
 	*dbm = (int)(int8_t)value;
+	*average = *dbm;
+	if (ncfg_wire_attrs_find(&info, NL80211_STA_INFO_SIGNAL_AVG, &attr, err, err_size) == NCFG_WIRE_OK &&
+	    ncfg_wire_attr_u8(&attr, &value, err, err_size)) {
+		*average = (int)(int8_t)value;
+	}
 	return 1;
 }

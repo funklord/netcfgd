@@ -130,9 +130,12 @@ int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
 /*
  * The link's signal to the access point BSSID, in dBm, out of one message of a
  * station dump (`GET_STATION` of the interface, mesh_peer.h's request): 1 with
- * `dbm`, 0 where the message is another station's or carries no signal.
+ * `dbm`, the last frame's, and `average`, the kernel's over the frames heard --
+ * the last frame's again where it gives none; 0 where the message is another
+ * station's or carries no signal. A walk is seen first in the one, where the
+ * link stands in the other (10.1091).
  */
 int ncfg_station_link_signal(const void *payload, size_t length, const uint8_t bssid[6], int *dbm,
-    char *err, size_t err_size);
+    int *average, char *err, size_t err_size);
 
 #endif /* NCFG_STATION_WIRE_H */
