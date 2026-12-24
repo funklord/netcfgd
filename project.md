@@ -7188,6 +7188,95 @@ over the air, is that step, on 0348's conditions.
   measures 4,870,704, over the 4,860,000 budget and inside its 3% tolerance: the two builds of one
   tree differ by about 38 KB, which the budget's note does not account for.
 
+## 10.1117 A managed switch, set over SNMP by the host that reaches it {#managed-switch}
+
+Status:  settled 2026-12-24
+Decides: managed-switch
+
+The holder, 2026-12-24: "Add snmp features for configuring switches". On the
+engine of 10.1116, a `managed_switch` block in a host's document names a switch
+that cannot run netcfgd, and that host reads it and sets it -- no controller of
+netcfgd's own (0339): the switch is this host's to set, host-private in scope,
+as a router's own chip is (10.1094).
+
+    managed_switch "core" {
+        address = "10.0.0.2"
+        snmp {
+            user           = "netcfgd"
+            auth_secret    = "@secret:core-auth"
+            privacy_secret = "@secret:core-privacy"
+        }
+        uplinks    = ["24"]
+        vlans      = ["1: 1 2 3 24", "10: 4 5 24t", "30:"]
+        vlan_names = ["10: staff"]
+        port "4" { alias = "printer"; poe = false }
+        save = true
+    }
+
+- **The VLANs are swconfig's text**, the same concept and so the same shape:
+  its VID, a colon, the ports, `t` after a tagged one, ports by the switch's
+  own ifName as its walk reports them. A port's untagged VLAN is its PVID, so a
+  port untagged in two is refused at compile time. "VID:" with no port is a
+  VLAN that must not exist. `t` always means tagged, so the meaning is the
+  text's and not the switch's; the cost is that a port whose own name ends in
+  `t` cannot be written in a list, which the apply says by name where a switch
+  has one. `ncfg switch show NAME` prints what a switch holds in this spelling.
+- **Only the VLANs the block names are managed**, and within one its list is
+  the whole truth. Others on the switch are left and said, once a plan. A VLAN
+  taken out of the block is left on the switch: netcfgd keeps no record of
+  which VLANs it made, and deleting what it did not make is what 0135's
+  ownership rule forbids; writing it "VID:" removes it.
+- **The standard MIBs, and only them for now**: Q-BRIDGE (RFC 4363) for VLANs
+  and PVIDs, BRIDGE-MIB for which interface a bridge port is, IF-MIB, PoE's
+  admin enable (RFC 3621), the system strings. The research of 2026-12-24 found
+  writable Q-BRIDGE the norm on HPE ProCurve, Netgear's FASTPATH and older
+  Radlan smart switches; a switch with no dot1qVlanStaticTable is told it does
+  not take VLANs over the standard MIB, with its sysObjectID, and its ports and
+  strings are still set. **Next, by vendor**: Cisco Catalyst's VTP edit buffer
+  and vmVlan, TP-Link's TPLINK-DOT1Q-VLAN-MIB -- neither built, as neither can
+  be tried here. UniFi, MikroTik SwOS and Juniper take no configuration over
+  SNMP at all.
+- **The order is the point** (`c/src/backend/managed_switch/managed_switch.c`):
+  a switch checks each SetRequest against what it holds then, so VLANs are
+  created (createAndWait, name, active; createAndGo where refused), named, new
+  members added tagged, PVIDs moved, old untagged memberships left, untagged
+  set, unwanted members removed, VLANs destroyed (never 1), then aliases, PoE,
+  admin state, the strings and the save -- one SetRequest a step, the switch
+  read again after each, as some switches change what a step did.
+- **One op a switch**, `managed_switch.set`, carrying the whole wanted state
+  with the switch's address, SNMP words and secrets by reference
+  ("file:core-auth"), never by value, so the inverse a confirm window runs
+  reaches a switch whose block is gone. The inverse is what was read; a VLAN
+  the apply makes is, in the inverse, one that must not exist.
+- **Never locked out.** The switch has no confirm window of its own, and a
+  revert needs the switch to answer, so a change that takes the management
+  VLAN (`management_vlan`, default 1) off an `uplinks` port, moves an uplink's
+  PVID or disables one is refused by name and nothing is planned for that
+  switch. `uplinks` is required where VLANs are managed.
+- **Not read on the loop.** The daemon observes at every reconcile pass and a
+  switch is a network away, so what was read is kept: taken as it is up to
+  30 s old, and older while a thread of its own reads the switch again; read
+  where asked when nothing has been, within the engine's 1 s and one retry,
+  which is what `ncfg` does. A switch that does not answer is kept as a note,
+  so one that is off costs a timeout every 30 s and not one a pass. An apply
+  keeps what it read last, so the plan after it sees the switch as left.
+- **Save is by vendor and untested on hardware**: FASTPATH's agentSaveConfig,
+  D-Link's agentSaveCfg, Cisco IOS's ccCopyTable running to startup, each from
+  vendor documents; any other sysObjectID with `save = true` is a plan warning
+  that what is set may not outlive the switch's restart.
+- **PoE's index is matched to the bridge port of the same number**, which is
+  what the switches the research read of do; a switch numbering them otherwise
+  would have its PoE set on the wrong port, and no switch here can say.
+
+Measured against `tests/switch/rig.sh` (841e6236), a VLAN bridge behind net-snmp's
+snmpd that refuses what real switches refuse: `make switch-check`, 11 ok --
+`ncfg switch show`, a plan, an apply moving p3 into a new VLAN 10 named staff
+with p8 tagged and p2's alias and PoE set, the kernel's bridge agreeing, a
+second plan empty, the old table put back, a lockout refused. With the PVID step
+skipped 4 fail, the rig refusing the step after it with inconsistentValue. Not
+measured: any real switch; the rig gives no multi-varbind atomicity, so the one
+SetRequest a step is the order's guarantee, not the switch's.
+
 ## 10.1116 An SNMP engine, the base for configuring switches {#snmp-engine}
 
 Status:  settled 2026-12-24

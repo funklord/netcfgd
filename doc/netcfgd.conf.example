@@ -2269,6 +2269,32 @@
 #	vlans = ["1: 0 2 3 4 6t", "2: 1 6t"]
 #}
 
+# A MANAGED SWITCH, set over SNMP by this host (10.1117): not `switch`, which
+# is above, nor `swconfig`, a router's own chip -- though its VLANs are written
+# the same way, with ports by the switch's own names (`ncfg switch show NAME`
+# prints them). Only the VLANs named are managed; "30:" is one that must not
+# exist. `uplinks` are the ports this host reaches the switch through: a change
+# that takes `management_vlan` (1 unless said) off one, moves its PVID or
+# disables it is refused. The SNMP credentials are secrets, never values;
+# v3 with SHA-256 and AES-128 unless `auth`, `privacy` or `version = "2c"`
+# (with `community_secret`) say otherwise. `save` writes the configuration to
+# the switch's flash where its vendor's way is known.
+
+#managed_switch "core" {
+#	address = "10.0.0.2"
+#	snmp {
+#		user           = "netcfgd"
+#		auth_secret    = "@secret:core-auth"
+#		privacy_secret = "@secret:core-privacy"
+#	}
+#	uplinks    = ["24"]
+#	vlans      = ["1: 1 2 3 24", "10: 4 5 24t", "30:"]
+#	vlan_names = ["10: staff"]
+#	location   = "rack 1"
+#	port "4" { alias = "printer"; poe = false }
+#	save = true
+#}
+
 # A PERSISTENT TUN OR TAP DEVICE, for something else to attach to: a VPN
 # daemon, a hypervisor, a test rig. `tun` carries IP packets and `tap` carries
 # ethernet frames, and the block's name is which one you get.
