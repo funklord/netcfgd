@@ -7073,6 +7073,38 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1121 A dialog is held to its screen, and Save stays on it {#dialog-on-screen}
+
+Status:  settled 2026-12-25
+Decides: dialog-on-screen
+
+The home rig's four window checks (tests/hull/home/from_one.sh, "an address given to the NAS
+in the window" and the three after it) failed from a3302a1c on: the 0.97 release 1614d940
+passed 277, a3302a1c, which took qtkit 8668e03, failed those four. **The cause was the window,
+not the test.** qtkit_form_area asks for all of a form up to nine tenths of the screen, and the
+interface, saved-network, access-point and device dialogs were resized to their sizeHint() --
+the area's nine tenths plus the note and the row of buttons under it. Measured on a 1280x900
+screen (Qt's offscreen platform given one): each 886 pixels tall, so under a window manager's
+title bar Save was below the bottom edge and could not be pressed; the rig's click at 976,584
+landed on the form, and one at the dialog's corner landed off the screen. The firewall rule
+dialog had no scrolling at all and asked for 1689 pixels, its last rows and Save as far out of
+reach on any laptop.
+
+- **The whole dialog, not only its form, is held to nine tenths of the screen**:
+  `ncfg_resize_to_screen` (gui/src/layout.cpp) resizes to sizeHint() bounded so, and the form
+  area scrolls for the rest. The five dialogs use it; the firewall rule's form is in a
+  qtkit_form_area now.
+- **gui/tests/dialog_on_screen** opens every dialog on a 1280x900 screen and checks each is no
+  taller than nine tenths of it, with its accepting button inside it. Before the fix five
+  failed (the four at 886, the rule at 1689); after it none.
+- **The rig clicks Save from the dialog's corner** (`save` in from_one.sh: the window's
+  geometry, then 129 left and 21 up), not a fixed point, so a dialog that grows or shrinks
+  keeps its Save where the click goes.
+- **qtkit was told** (its inbox, 2026-12-25): its header's "one resized to its sizeHint()
+  before it is shown gets the rest" is not true of a dialog with anything besides the form, and
+  whether the cap belongs to the window is qtkit's to decide. Until it says, netcfgd's helper
+  stands; it is one function to drop.
+
 ## 10.1120 The fleet tab is fuzznet's machine list {#gui-machine-list}
 
 Status:  settled 2026-12-24

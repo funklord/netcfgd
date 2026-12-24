@@ -1,4 +1,5 @@
 #include "network_dialog.h"
+#include "layout.h"
 #include "choice_edit.h"
 #include "fixed_name.h"
 
@@ -391,7 +392,7 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	 * scroll bar under it all. qtkit's form area asks for all of the form, up
 	 * to nine tenths of the screen, where this resized to it by hand; once
 	 * what the form shows has been chosen. */
-	resize(sizeHint());
+	ncfg_resize_to_screen(this);
 }
 
 void ncfg_network_dialog::security_changed()

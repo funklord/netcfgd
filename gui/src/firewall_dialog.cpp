@@ -5,8 +5,10 @@
 #include "firewall_dialog.h"
 #include "choice_edit.h"
 #include "in_window.h"
+#include "layout.h"
 #include "word_checks.h"
 
+#include <qtkit/qtkit_fit.h>
 #include <qtkit/qtkit_wrapping_check.h>
 
 #include <QCheckBox>
@@ -793,7 +795,12 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 		    new ncfg_word_checks(flags, QStringLiteral("firewall_not_tcp_flags"), this);
 		form->addRow(QStringLiteral("tcp flags clear"), not_tcp_flags);
 	}
-	layout->addLayout(form);
+	/* In qtkit's form area, as the interface dialog's is (10.1121): the
+	 * rule's rows took 1689 pixels at this width, so on a 900-pixel screen
+	 * the last of them and Save were below the bottom edge. */
+	auto *holder = new QWidget(this);
+	holder->setLayout(form);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setObjectName(QStringLiteral("firewall_note"));
@@ -814,7 +821,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	connect(save_button, &QPushButton::clicked, this, &ncfg_firewall_rule_dialog::submit);
 	layout->addWidget(buttons);
-	resize(560, 480);
+	ncfg_resize_to_screen(this);
 
 	chain->setCurrentIndex(chain->findData(chain_name));
 	const ncfg_firewall_chain_row *existing = ncfg_firewall_chain(&this->settings, chain_name);

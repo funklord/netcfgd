@@ -1,4 +1,5 @@
 #include "interface_dialog.h"
+#include "layout.h"
 #include "choice_edit.h"
 #include "in_window.h"
 #include "word_checks.h"
@@ -698,8 +699,10 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	 * read "192...." and "opti...", a routes column "ta", and a horizontal
 	 * scroll bar under it all. qtkit's form area asks for all of the form, up
 	 * to nine tenths of the screen, where this resized to it by hand; once
-	 * what the form shows has been chosen. */
-	resize(sizeHint());
+	 * what the form shows has been chosen. The whole dialog is held to nine
+	 * tenths as well (10.1121): the note and buttons under the area took it to
+	 * the screen's height, and Save below the bottom edge. */
+	ncfg_resize_to_screen(this);
 }
 
 /*

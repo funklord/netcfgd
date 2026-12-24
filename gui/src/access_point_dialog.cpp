@@ -2,6 +2,7 @@
  * access_point_dialog.cpp -- the editor described in access_point_dialog.h.
  */
 #include "access_point_dialog.h"
+#include "layout.h"
 #include "choice_edit.h"
 #include "fixed_name.h"
 #include "in_window.h"
@@ -587,7 +588,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	/* At the size of all of its form, up to nine tenths of the screen, once what
 	 * it shows has been chosen (qtkit_form_area), where it opened at 560 by 600
 	 * whatever the form held. */
-	resize(sizeHint());
+	ncfg_resize_to_screen(this);
 }
 
 void ncfg_access_point_dialog::reports_changed()
