@@ -212,13 +212,32 @@ interface un0 {
 }'
 
 cat > "$work/wanted" <<'WANTED'
-warning: `nat` is set but no interface has `forwarding = true`, so nothing will reach the translation. Set it on the interface the traffic arrives on -- the LAN side, not the uplink.
+warning: `nat` is set but no interface has `forwarding = true`, so nothing will reach the translation. Set it on both sides: the LAN, where the traffic arrives, and the uplink, where the replies do.
 WANTED
 expect "an interface asking for NAT" '
 device n0 { kind = "dummy" }
 interface n0 {
 	config = "10.9.53.1/24"
 	nat    = true
+}'
+
+# Forwarding on the LAN alone: the replies arrive on the uplink and are
+# dropped there (document.h, measured in namespaces).
+cat > "$work/wanted" <<'WANTED'
+warning: n0: `n0` translates traffic but does not have `forwarding = true`: the replies arrive on `n0`, and IPv4 forwards a packet by the setting of the interface it arrives on, so they would be dropped there. Set it on `n0` too
+warning: n0: `forwarding` on n1 lets IPv6 pass through n0 as well: before Linux 6.17 the kernel has one switch for all interfaces, unlike IPv4's. Where that matters, a `firewall` whose `forward` has `policy = "drop"` says what may pass
+warning: n1: sysctl.set_forwarding cannot be undone; commit-confirm will not revert it
+WANTED
+expect "NAT with forwarding on the LAN side only" '
+device n0 { kind = "dummy" }
+device n1 { kind = "dummy" }
+interface n0 {
+	config = "10.9.53.1/24"
+	nat    = true
+}
+interface n1 {
+	config     = "10.9.54.1/24"
+	forwarding = true
 }'
 
 cat > "$work/wanted" <<'WANTED'

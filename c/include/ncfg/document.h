@@ -1814,8 +1814,12 @@ typedef struct ncfg_interface {
 	 * translating addresses is addressing -- deciding which packets may pass
 	 * is security policy, which this project has no model of.
 	 *
-	 * Set on the interface packets *arrive* on, which is the LAN side of a
-	 * router and not the uplink.
+	 * IPv4 forwards a packet by the setting of the interface it *arrives*
+	 * on, so a router sets it on both sides: the LAN, where its hosts'
+	 * traffic arrives, and the uplink, where the replies do. With it on the
+	 * LAN alone, masqueraded traffic leaves and no reply comes back
+	 * (measured in namespaces, 2026-12-24). IPv6 has one switch for the whole
+	 * machine before Linux 6.17 (apply/sysctl.c).
 	 */
 	ncfg_optbool_t         forwarding;
 	/* The other half of `forwarding`, and neither works alone: forwarding

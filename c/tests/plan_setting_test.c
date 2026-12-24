@@ -596,9 +596,11 @@ static void a_second_table_translating_is_reported_and_not_deleted(void)
 /*
  * NAT with nothing forwarded translates packets the kernel already dropped.
  *
- * The two are set independently, on different interfaces, and this is the
- * mistake that produces a router which quietly does nothing -- so the warning
- * says which side the missing setting goes on.
+ * The two are set independently, and this is the mistake that produces a
+ * router which quietly does nothing -- so the warning says which sides the
+ * missing setting goes on. Both: IPv4 forwards by the setting of the
+ * interface a packet arrives on, and the replies arrive on the uplink
+ * (measured in namespaces, 2026-12-24: the LAN alone, and no reply came).
  */
 static void nat_with_nothing_forwarded_is_a_router_that_does_nothing(void)
 {
@@ -608,7 +610,7 @@ static void nat_with_nothing_forwarded_is_a_router_that_does_nothing(void)
 	    "{\"name\":\"wan0\",\"addressing\":[],\"nat\":true}",
 	    "\"links\":[" PLANFIX_LINK("wan0", "") "]", &document, &observed);
 
-	check(plan && planfix_warned(plan, "the LAN side, not the uplink"),
+	check(plan && planfix_warned(plan, "and the uplink, where the replies do"),
 	    "`nat` with no interface forwarding is named, and so is where to set it");
 	planfix_release(plan, document, observed);
 
@@ -617,8 +619,19 @@ static void nat_with_nothing_forwarded_is_a_router_that_does_nothing(void)
 	    "{\"name\":\"lan0\",\"addressing\":[],\"forwarding\":true}",
 	    "\"links\":[" PLANFIX_LINK("wan0", "") "," PLANFIX_LINK("lan0", "") "]",
 	    &document, &observed);
-	check(plan && !planfix_warned(plan, "the LAN side, not the uplink"),
-	    "and a router that does forward somewhere is not told it does not");
+	check(plan && !planfix_warned(plan, "no interface has `forwarding = true`"),
+	    "a router that does forward somewhere is not told it forwards nowhere");
+	check(plan && planfix_warned(plan, "`wan0` translates traffic but does not have"),
+	    "but forwarding on the LAN alone is told the replies are dropped on the uplink");
+	planfix_release(plan, document, observed);
+
+	plan = plan_of(DEVICE("wan0") "," DEVICE("lan0"),
+	    "{\"name\":\"wan0\",\"addressing\":[],\"nat\":true,\"forwarding\":true},"
+	    "{\"name\":\"lan0\",\"addressing\":[],\"forwarding\":true}",
+	    "\"links\":[" PLANFIX_LINK("wan0", "") "," PLANFIX_LINK("lan0", "") "]",
+	    &document, &observed);
+	check(plan && !planfix_warned(plan, "translates traffic but does not have"),
+	    "and a router forwarding on both sides is told neither");
 	planfix_release(plan, document, observed);
 }
 

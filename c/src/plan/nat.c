@@ -1261,8 +1261,28 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 	if (count != 0u && !forwarding) {
 		ncfg_plan_warn(builder->plan, NULL,
 		    "`nat` is set but no interface has `forwarding = true`, so nothing will "
-		    "reach the translation. Set it on the interface the traffic arrives on -- "
-		    "the LAN side, not the uplink.");
+		    "reach the translation. Set it on both sides: the LAN, where the traffic "
+		    "arrives, and the uplink, where the replies do.");
+	} else if (count != 0u) {
+		/*
+		 * The half people leave out when forwarding is thought of as the
+		 * LAN's: the replies arrive on the translating interface, and IPv4
+		 * forwards by the setting of the interface a packet arrives on, so
+		 * they are dropped there and the router looks dead from inside.
+		 */
+		for (i = 0; i < desired->interface_count; i++) {
+			const ncfg_interface_t *interface = &desired->interfaces[i];
+
+			if (!(interface->nat.has && interface->nat.value) ||
+			    (interface->forwarding.has && interface->forwarding.value)) {
+				continue;
+			}
+			ncfg_plan_warnf(builder->plan, interface->name,
+			    "`%s` translates traffic but does not have `forwarding = true`: the "
+			    "replies arrive on `%s`, and IPv4 forwards a packet by the setting of "
+			    "the interface it arrives on, so they would be dropped there. Set it on "
+			    "`%s` too", interface->name, interface->name, interface->name);
+		}
 	}
 
 	warn_forwards(builder);
