@@ -191,4 +191,46 @@ int ncfg_msw_key(const ncfg_managed_switch_t *sw, char *out, size_t out_size);
  */
 const char *ncfg_msw_save_known(const char *object_id);
 
+/*
+ * WHAT THE SWITCH HEARS ON ITS PORTS (lldp.c, project.md 10.1118)
+ *   LLDP-MIB's remote table (IEEE 802.1AB-2005, 1.0.8802.1.1.2), or
+ *   LLDP-V2-MIB's (802.1AB-2009, 1.3.111.2.802.1.1.13) where the first answers
+ *   nothing: one row for each neighbour a port heard, read only. A local port
+ *   is named by the switch's ifName, as the rest of this file names ports.
+ */
+#define NCFG_MSW_NEIGHBOURS_MAX 1024u
+#define NCFG_MSW_LLDP_ID_MAX    160u /* an ID of up to 255 octets, shown shortened */
+
+typedef struct {
+	/* The local port's ifName, or "lldp port N" where the switch's tables do
+	 * not say which interface its LLDP port N is. */
+	char     local_port[NCFG_MSW_NAME_MAX];
+	uint32_t local_number;   /* lldpRemLocalPortNum, or lldpV2RemLocalIfIndex */
+	uint32_t remote_index;   /* lldpRemIndex */
+	char     chassis[NCFG_MSW_LLDP_ID_MAX];  /* by its subtype: "mac 02:..." */
+	char     port_id[NCFG_MSW_LLDP_ID_MAX];
+	char     port_description[NCFG_MSW_TEXT_MAX];
+	char     system_name[NCFG_MSW_TEXT_MAX];
+	int      version;        /* 1 for LLDP-MIB, 2 for LLDP-V2-MIB */
+} ncfg_msw_neighbour_t;
+
+/*
+ * Every neighbour the switch's LLDP agent holds, sorted by local port and
+ * remote index, into *OUT (freed by the caller with free()). STATE, as
+ * ncfg_msw_read gave it, names the local ports; NULL leaves them numbered.
+ * A switch with neither MIB has none: 1 with *COUNT 0, and the reason in
+ * NOTE where one is given. 1, or 0 with ERR.
+ */
+int ncfg_msw_neighbours(ncfg_snmp_session_t *session, const char *name, const ncfg_msw_state_t *state,
+    ncfg_msw_neighbour_t **out, size_t *count, char *note, size_t note_size, char *err, size_t err_size);
+
+/*
+ * An LLDP chassis or port ID as text, by its subtype (LldpChassisIdSubtype
+ * when CHASSIS, else LldpPortIdSubtype): "mac 02:00:00:00:00:01", "ip
+ * 192.0.2.7", "name eth0", "local 17", ... and "hex ..." for what the subtype
+ * does not make text of. Bounded by OUT_SIZE.
+ */
+void ncfg_msw_lldp_id_text(int chassis, int64_t subtype, const uint8_t *bytes, size_t length, char *out,
+    size_t out_size);
+
 #endif

@@ -30,6 +30,9 @@
 #	RIG_V3_USER, RIG_V3_AUTH, RIG_V3_PRIV           SHA-256 / AES-128 authPriv
 #	RIG_V3_SHA_USER, RIG_V3_SHA_AUTH, RIG_V3_SHA_PRIV   SHA-1 / AES-128 authPriv
 #	RIG_BRIDGE, RIG_DIR (state.json, agent.log, snmpd.log), SNMPCONFPATH
+#	RIG_LLDP           the LLDP neighbours the switch serves, a JSON file the
+#	                   command writes (qbridge_agent.py says its shape); absent,
+#	                   the switch serves no LLDP MIB
 
 set -eu
 
@@ -133,6 +136,8 @@ rwuser $v3_user priv
 rwuser $v3_sha_user priv
 pass_persist .1.3.6.1.2.1.17 $agent --root .1.3.6.1.2.1.17
 pass_persist .1.3.6.1.2.1.105 $agent --root .1.3.6.1.2.1.105
+pass_persist .1.0.8802.1.1.2 $agent --root .1.0.8802.1.1.2 --lldp $dir/lldp.json
+pass_persist .1.3.111.2.802.1.1.13 $agent --root .1.3.111.2.802.1.1.13 --lldp $dir/lldp.json
 EOF
 # The clients read only this, so a ~/.snmp or /etc/snmp/snmp.conf with
 # defaults for real devices cannot change what the test sends; no MIBs are
@@ -178,6 +183,8 @@ RIG_V3_SHA_AUTH=$v3_sha_auth
 RIG_V3_SHA_PRIV=$v3_sha_priv
 RIG_BRIDGE=$bridge
 RIG_DIR=$dir
+RIG_LLDP=$dir/lldp.json
+export RIG_LLDP
 export RIG_ADDRESS RIG_COMMUNITY RIG_V3_USER RIG_V3_AUTH RIG_V3_PRIV \
        RIG_V3_SHA_USER RIG_V3_SHA_AUTH RIG_V3_SHA_PRIV RIG_BRIDGE RIG_DIR
 

@@ -62,7 +62,11 @@ as a VLAN of the bridge device itself.
   The error status is the same; the point at which it is reached is not.
 - No vendor save or commit OIDs (copy running to startup, `writeMem`):
   configuration is live at once and gone with the namespace.
-- No LLDP, no spanning tree, no MAC table (`dot1qTpFdbTable`), no traps.
+- LLDP is a fixture, not a protocol: the agent serves LLDP-MIB or LLDP-V2-MIB
+  rows from `$RIG_LLDP`, a JSON file the command writes (its shape is at the
+  top of `qbridge_agent.py`); no file, no LLDP MIB. No lldpd runs and no LLDP
+  frame is sent (project.md 10.1118).
+- No spanning tree, no MAC table (`dot1qTpFdbTable`), no traps.
 - One subtlety of snmpd: a SET on a row that does not exist yet reaches the
   handler only if snmpd's GET for it answers with something. The agent
   answers a GET of a missing `dot1qVlanStaticTable` instance with a type

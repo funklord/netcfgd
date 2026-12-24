@@ -105,6 +105,7 @@ static const char usage_text[] =
     "                           `remove NAME` takes it out, its keys too\n"
     "  ncfg switch show NAME     a `managed_switch` block's switch read over SNMP,\n"
     "                           its VLANs as a block writes them (10.1117)\n"
+    "  ncfg switch neighbours NAME  what its ports hear over LLDP (10.1118)\n"
     "  ncfg slot add|remove SLOT ADDRESS [LIFETIME]  a member written into a\n"
     "                           firewall slot live, without an apply (0340)\n"
     "  ncfg explain SUBJECT      why is it like this? SUBJECT is one of:\n"

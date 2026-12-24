@@ -39,6 +39,19 @@ VLAN_CURRENT = QBRIDGE + (4, 2, 1)
 VLAN_STATIC = QBRIDGE + (4, 3, 1)
 PORT_VLAN = QBRIDGE + (4, 5, 1)
 POE_PORT = (1, 3, 6, 1, 2, 1, 105, 1, 1, 1)
+# LLDP-MIB (IEEE 802.1AB-2005) and LLDP-V2-MIB (802.1AB-2009), from the MIB
+# texts IEEE 802.1 publishes: the local port table is {LocalSystemData 7}
+# and the remote table {RemoteSystemsData 1} in both.
+LLDP_V1 = (1, 0, 8802, 1, 1, 2, 1)
+LLDP_V2 = (1, 3, 111, 2, 802, 1, 1, 13, 1)
+LLDP_LOC_PORT = (3, 7, 1)
+LLDP_REMOTE = (4, 1, 1)
+# Where the LLDP rows come from (--lldp): a JSON file the test writes,
+# {"version": 1 or 2, "neighbours": [{"port": "p3", "chassis_subtype": 4,
+# "chassis": "02:00:5e:00:00:99", "port_subtype": 5, "port_id": "65:74:68:30",
+# "port_description": "...", "system_name": "..."}]}, IDs as colon hex. No
+# file: no LLDP MIB at all, as a switch without an LLDP agent.
+lldp_path = None
 
 STATIC_NAME = 1
 STATIC_EGRESS = 2
@@ -161,9 +174,11 @@ class Switch:
 		# is creation order: the rig makes p1..p8 in turn.
 		self.ports = {}
 		self.port_of_name = {}
+		self.port_mac = {}
 		for number, link in enumerate(links, start=1):
 			self.ports[number] = (link["ifindex"], link["ifname"])
 			self.port_of_name[link["ifname"]] = number
+			self.port_mac[number] = link.get("address", "00:00:00:00:00:00")
 		bridge_link = json.loads(run(["ip", "-j", "link", "show", "dev",
 		                              bridge]))[0]
 		self.bridge_address = bridge_link.get("address", "00:00:00:00:00:00")
@@ -295,8 +310,48 @@ class Switch:
 			# nothing is ever plugged in
 			add(POE_PORT + (6, 1, port), "integer",
 			    2 if self.poe_enabled(port) == TRUTH_TRUE else 1)
+		self.lldp_objects(add)
 		found.sort(key=lambda item: item[0])
 		return found
+
+	def lldp_objects(self, add):
+		"""LLDP-MIB's local ports and neighbours, or LLDP-V2-MIB's, from
+		the --lldp file. LLDP-MIB numbers a port by its bridge port, as the
+		MIB says it should; V2 names the interface by its ifIndex. A local
+		port's description is "Port N", not its ifName, so a reader that
+		names the port has to go by the number."""
+		if not lldp_path or not os.path.exists(lldp_path):
+			return
+		with open(lldp_path, encoding="utf-8") as handle:
+			fixture = json.load(handle)
+		version = fixture.get("version", 1)
+		mib = LLDP_V1 if version == 1 else LLDP_V2
+		for port in sorted(self.ports):
+			local = port if version == 1 else self.ports[port][0]
+			mac = bytes(int(part, 16) for part in self.port_mac[port].split(":"))
+			add(mib + LLDP_LOC_PORT + (2, local), "integer", 3)  # macAddress
+			add(mib + LLDP_LOC_PORT + (3, local), "octet", mac)
+			add(mib + LLDP_LOC_PORT + (4, local), "string", b"Port %d" % port)
+		first = 4 if version == 1 else 5
+		for number, row in enumerate(fixture.get("neighbours", []), start=1):
+			port = self.port_of_name.get(row["port"])
+			if port is None:
+				log.warning("an LLDP neighbour on %s, which is no port here", row["port"])
+				continue
+			if version == 1:
+				index = (0, port, number)
+			else:
+				index = (0, self.ports[port][0], 1, number)
+			values = (
+				("integer", row["chassis_subtype"]),
+				("octet", bytes(int(part, 16) for part in row["chassis"].split(":"))),
+				("integer", row["port_subtype"]),
+				("octet", bytes(int(part, 16) for part in row["port_id"].split(":"))),
+				("string", row.get("port_description", "").encode("utf-8")),
+				("string", row.get("system_name", "").encode("utf-8")),
+			)
+			for offset, (kind, value) in enumerate(values):
+				add(mib + LLDP_REMOTE + (first + offset,) + index, kind, value)
 
 	# -- kernel changes ---------------------------------------------------
 
@@ -658,7 +713,10 @@ def main():
 	parser.add_argument("--root", default=".1.3.6.1.2.1.17",
 	                    help="the subtree this copy was registered for")
 	parser.add_argument("--log", help="file to log every decision to")
+	parser.add_argument("--lldp", help="JSON file of LLDP neighbours to serve")
 	arguments = parser.parse_args()
+	global lldp_path
+	lldp_path = arguments.lldp
 	if arguments.log:
 		handler = logging.FileHandler(arguments.log)
 		handler.setFormatter(logging.Formatter(

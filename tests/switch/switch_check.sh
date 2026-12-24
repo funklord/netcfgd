@@ -2,8 +2,9 @@
 # netcfgd's own `managed_switch` against the simulated switch (project.md
 # 10.1117): `ncfg plan` and `ncfg apply` set it over SNMP v3, the kernel's
 # bridge behind the rig is read back, a second plan has nothing to do, a
-# document with the old table puts it back, and a change that would cut this
-# host off the switch is refused.
+# document with the old table puts it back, a change that would cut this
+# host off the switch is refused, and what its ports hear over LLDP is listed
+# (10.1118).
 #
 #     unshare -rn sh tests/switch/rig.sh -- sh tests/switch/switch_check.sh
 #
@@ -141,6 +142,52 @@ if grep -q 'would take the management VLAN 1 off uplink `p1`' "$work/plan" &&
 	pass "taking VLAN 1 off the uplink is refused, and nothing is planned"
 else
 	miss "the lockout: $(head -4 "$work/plan")"
+fi
+
+# 5. What the switch hears over LLDP (10.1118), from the rig's LLDP-MIB or
+# LLDP-V2-MIB rows (RIG_LLDP). The first two are the control: no LLDP agent,
+# then one that has heard nothing, and no neighbour is listed in either.
+document '"1: p1 p2 p3 p4 p5 p6 p7 p8"'
+lldp() {
+	printf '%s' "$1" > "$RIG_LLDP.part" && mv -f -- "$RIG_LLDP.part" "$RIG_LLDP"
+}
+peer='{"port": "PORT", "chassis_subtype": 4, "chassis": "02:00:5e:00:00:99", "port_subtype": 5,
+	"port_id": "65:74:68:30", "port_description": "uplink of peer", "system_name": "peer-host"}'
+heard='hears "peer-host" on name eth0 ("uplink of peer"), chassis mac 02:00:5e:00:00:99'
+rm -f -- "$RIG_LLDP"
+timeout 60 "$ncfg" switch neighbours core > "$work/heard" 2>&1
+if grep -q '0 LLDP neighbours; the switch serves neither LLDP-MIB nor LLDP-V2-MIB' "$work/heard"; then
+	pass "a switch with no LLDP agent has no neighbours, and says why"
+else
+	miss "no LLDP agent: $(head -2 "$work/heard")"
+fi
+lldp '{"version": 1, "neighbours": []}'
+timeout 60 "$ncfg" switch neighbours core > "$work/heard" 2>&1
+if grep -q '0 LLDP neighbours; LLDP-MIB is served and no port has heard a neighbour' "$work/heard" &&
+    ! grep -q 'hears' "$work/heard"; then
+	pass "  nor one whose LLDP-MIB has heard nothing"
+else
+	miss "  LLDP-MIB with no neighbour: $(head -2 "$work/heard")"
+fi
+lldp "{\"version\": 1, \"neighbours\": [$(echo "$peer" | sed 's/PORT/p3/')]}"
+timeout 60 "$ncfg" switch neighbours core > "$work/heard" 2>&1
+if grep -q "^  port \"p3\" $heard\$" "$work/heard" && grep -q '1 LLDP neighbour$' "$work/heard"; then
+	pass "a neighbour LLDP-MIB numbers by bridge port is on p3, by name, port and chassis"
+else
+	miss "the LLDP-MIB neighbour: $(head -3 "$work/heard" | tr '\n' ';')"
+fi
+timeout 60 "$ncfg" switch show core > "$work/show" 2>&1
+if grep -q "^	# port \"p3\" $heard\$" "$work/show"; then
+	pass "  and ncfg switch show lists it under the ports"
+else
+	miss "  switch show: $(grep -i 'hears\|LLDP' "$work/show" | head -2 | tr '\n' ';')"
+fi
+lldp "{\"version\": 2, \"neighbours\": [$(echo "$peer" | sed 's/PORT/p5/')]}"
+timeout 60 "$ncfg" switch neighbours core > "$work/heard" 2>&1
+if grep -q "^  port \"p5\" $heard\$" "$work/heard"; then
+	pass "a switch with only LLDP-V2-MIB: its neighbour on p5, by ifIndex"
+else
+	miss "the LLDP-V2-MIB neighbour: $(head -3 "$work/heard" | tr '\n' ';')"
 fi
 
 echo "switch_check: $ok ok, $failed FAIL"

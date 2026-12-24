@@ -7188,6 +7188,63 @@ over the air, is that step, on 0348's conditions.
   measures 4,870,704, over the 4,860,000 budget and inside its 3% tolerance: the two builds of one
   tree differ by about 38 KB, which the budget's note does not account for.
 
+## 10.1118 What a managed switch's ports hear over LLDP {#managed-switch-lldp}
+
+Status:  settled 2026-12-24
+Decides: managed-switch-lldp
+
+`ncfg switch neighbours NAME` lists, for a `managed_switch` block's switch
+(10.1117), what each port has heard from its neighbours over LLDP: their
+system name, the port they heard it on and its description, and their chassis.
+`ncfg switch show` prints the same lines as comments under the ports. Read
+only, from the switch's own LLDP agent over the engine of 10.1116
+(`backend/managed_switch/lldp.c`); nothing is set, and no key is added.
+
+- **The MIBs, read from IEEE's texts** (2026-12-24): LLDP-MIB-200505060000Z
+  (1.0.8802.1.1.2) and LLDP-V2-MIB-200906080000Z (1.3.111.2.802.1.1.13). Each
+  has a local port table, {LocalSystemData 7}, and a remote one,
+  {RemoteSystemsData 1}. LLDP-MIB indexes a remote row by (TimeMark,
+  LocalPortNum, RemIndex) and keeps its columns at 4..9; V2 indexes by
+  (TimeMark, LocalIfIndex, LocalDestMACAddress, RemIndex) and keeps them at
+  5..10. **LLDP-MIB first; V2 only where LLDP-MIB answers nothing at all**,
+  neither neighbours nor local ports. A switch with neither says so. One whose
+  LLDP-MIB has heard nothing says that instead.
+- **A local port is named as the rest of 10.1117 names them, by ifName.** For
+  V2, the row's ifIndex says which port it is. For LLDP-MIB, the port number
+  is mapped in this order:
+  1. the switch's own local-port row, where its ID (interfaceName or local) or
+     its description is an ifName;
+  2. the bridge port of that number, which the MIB says LldpPortNumber is;
+  3. the ifIndex of that number, which some agents use;
+  4. otherwise "lldp port N".
+- **An ID is shown by its subtype**: mac aa:bb:.., ip for a network address
+  of IPv4 or IPv6, and the word for each text subtype (name, alias, local,
+  component). An agentCircuitId, a subtype LLDP-MIB does not define, or a
+  value of the wrong length is shown as hex. The two subtype numberings
+  differ (a port's 4 is a network address, a chassis's 4 a MAC), and the
+  test holds that. What the agent sends is printed with every control
+  character replaced, within the buffer, which the `lldp_id` fuzz target
+  holds: 1.4 million runs, no crash.
+- **Tested against the simulated switch, not lldpd.** The rig's agent serves
+  LLDP-MIB or LLDP-V2-MIB rows from a fixture the check writes (`RIG_LLDP`).
+  Its local port descriptions are "Port N", so LLDP-MIB's mapping has to go
+  by bridge port. `make switch-check` takes 5 steps:
+  1. no LLDP agent;
+  2. an LLDP-MIB that heard nothing;
+  3. a neighbour on p3 by LLDP-MIB;
+  4. the same in `switch show`;
+  5. a neighbour on p5 by LLDP-V2-MIB.
+  Steps 1 and 2 are the control. With the bridge-port mapping broken, steps 3
+  and 4 fail. A real lldpd as the switch's AgentX subagent, hearing a real
+  peer, was the better rig and is not built. lldpd is not installed here,
+  and the holder installs packages. That rig is the next step when it is.
+- **Found on the way: `switch_check.sh`'s trap removed its directory on
+  TERM and did not exit.** So when `make switch-check` reached its 120 s
+  bound at the ml350's load, the steps after it ran on against nothing and
+  failed with empty messages. That looked like an outside sweep of /tmp. The
+  trap exits now, and the check has its own bound, `SWITCH_CHECK_TIMEOUT`:
+  420 s, twice the 191 s measured at a load of 150.
+
 ## 10.1117 A managed switch, set over SNMP by the host that reaches it {#managed-switch}
 
 Status:  settled 2026-12-24

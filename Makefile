@@ -4665,7 +4665,8 @@ switch-rig-check:
 
 # netcfgd's own `managed_switch` set on the same simulated switch (10.1117):
 # `ncfg plan` and `ncfg apply` over SNMP v3, the kernel's bridge read back,
-# a second plan empty, the old table put back, a lockout refused. It builds
+# a second plan empty, the old table put back, a lockout refused, and the
+# LLDP neighbours it serves listed (10.1118). It builds
 # c/ncfg first; skips as switch-rig-check does without net-snmp. Its own
 # bound: each step walks the switch again, and the run took 191 s at a load
 # of 150 on the ml350 (2026-12-24), past the rig check's 120; twice that,

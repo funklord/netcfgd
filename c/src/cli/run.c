@@ -424,7 +424,25 @@ static int wireless_interface(const ncfg_cli_options_t *options, const char *giv
  * read over SNMP now and printed in the block's own spelling, so an operator
  * starts a block from what the switch holds. Its secrets are the block's
  * references, under the configuration directory this invocation resolved.
+ *
+ * `ncfg switch neighbours NAME` (10.1118): what each of its ports hears over
+ * LLDP, read from the switch's own LLDP agent; `show` lists the same as
+ * comments under the ports.
  */
+static void print_neighbours(const ncfg_msw_neighbour_t *list, size_t count, const char *lead)
+{
+	size_t at;
+
+	for (at = 0; at < count; at++) {
+		const ncfg_msw_neighbour_t *neighbour = &list[at];
+
+		printf("%sport \"%s\" hears \"%s\" on %s%s%s%s, chassis %s\n", lead, neighbour->local_port,
+		    neighbour->system_name[0] ? neighbour->system_name : "(no system name)", neighbour->port_id,
+		    neighbour->port_description[0] ? " (\"" : "", neighbour->port_description,
+		    neighbour->port_description[0] ? "\")" : "", neighbour->chassis);
+	}
+}
+
 static int command_switch(const ncfg_cli_options_t *options, const char **positional, size_t count)
 {
 	char                   err[NCFG_ERROR_MAX] = "";
@@ -437,10 +455,15 @@ static int command_switch(const ncfg_cli_options_t *options, const char **positi
 	ncfg_msw_state_t       state;
 	size_t                 at;
 	int                    found = -1;
+	int                    listing;
+	ncfg_msw_neighbour_t  *neighbours = NULL;
+	size_t                 neighbour_count = 0;
+	char                   note[NCFG_ERROR_MAX + 64] = "";
 
-	if (count != 2u || strcmp(positional[0], "show") != 0) {
-		return fail("usage: ncfg switch show NAME, where NAME is a `managed_switch` block's");
+	if (count != 2u || (strcmp(positional[0], "show") != 0 && strcmp(positional[0], "neighbours") != 0)) {
+		return fail("usage: ncfg switch show|neighbours NAME, where NAME is a `managed_switch` block's");
 	}
+	listing = strcmp(positional[0], "neighbours") == 0;
 	document = compile_config(options, run_dir, sizeof(run_dir), NULL, 0, err, sizeof(err));
 	if (!document) {
 		return fail(err);
@@ -467,6 +490,28 @@ static int command_switch(const ncfg_cli_options_t *options, const char **positi
 		ncfg_snmp_close(session);
 		ncfg_document_free(document);
 		return fail(err);
+	}
+	if (!ncfg_msw_neighbours(session, positional[1], &state, &neighbours, &neighbour_count, note,
+	        sizeof(note), err, sizeof(err))) {
+		if (listing) {
+			ncfg_msw_state_free(&state);
+			ncfg_snmp_close(session);
+			ncfg_document_free(document);
+			return fail(err);
+		}
+		/* `show` is the block; a switch whose LLDP cannot be read still has one. */
+		(void)snprintf(note, sizeof(note), "its LLDP neighbours could not be read: %s", err);
+	}
+	if (listing) {
+		printf("switch %s at %s: %zu LLDP neighbour%s%s%s\n", positional[1],
+		    document->managed_switches[found].address, neighbour_count, neighbour_count == 1u ? "" : "s",
+		    note[0] ? "; " : "", note);
+		print_neighbours(neighbours, neighbour_count, "  ");
+		free(neighbours);
+		ncfg_msw_state_free(&state);
+		ncfg_snmp_close(session);
+		ncfg_document_free(document);
+		return NCFG_CLI_EXIT_OK;
 	}
 	printf("switch %s at %s: sysObjectID %s, sysName \"%s\"\n", positional[1],
 	    document->managed_switches[found].address, state.object_id[0] ? state.object_id : "none",
@@ -501,6 +546,11 @@ static int command_switch(const ncfg_cli_options_t *options, const char **positi
 		    port->poe == 1 ? "on" : port->poe == 0 ? "off" : "none",
 		    port->alias[0] ? ", alias " : "", port->alias);
 	}
+	print_neighbours(neighbours, neighbour_count, "\t# ");
+	if (note[0]) {
+		printf("\t# LLDP: %s\n", note);
+	}
+	free(neighbours);
 	ncfg_msw_state_free(&state);
 	ncfg_snmp_close(session);
 	ncfg_document_free(document);
