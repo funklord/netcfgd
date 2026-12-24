@@ -17,7 +17,7 @@
 static const char *const BLOCK_NAMES[NCFG_BLOCK_COUNT] = { "global", "device", "interface",
 	"network", "access_point", "bluetooth", "rule", "linkset", "firewall", "mesh",
 	"host_list", "dns_record", "block_list", "switch", "preset", "zone", "translation",
-	"swconfig" };
+	"swconfig", "managed_switch" };
 
 const char *ncfg_block_name(int block)
 {
@@ -116,7 +116,10 @@ static const ncfg_scope_t BLOCK_DEFAULT[NCFG_BLOCK_COUNT] = {
 	[NCFG_BLOCK_TRANSLATION] = NCFG_SCOPE_HOST_PRIVATE,
 	/* A switch is this machine's hardware, and its keys have no kind numbers
 	 * to travel by: host-private, the narrow direction (10.1094). */
-	[NCFG_BLOCK_SWCONFIG] = NCFG_SCOPE_HOST_PRIVATE
+	[NCFG_BLOCK_SWCONFIG] = NCFG_SCOPE_HOST_PRIVATE,
+	/* The host that reaches the switch sets it; another host's block for the
+	 * same switch would be two setters of one table (10.1117). */
+	[NCFG_BLOCK_MANAGED_SWITCH] = NCFG_SCOPE_HOST_PRIVATE
 };
 
 ncfg_scope_t ncfg_block_default_scope(ncfg_block_t block)

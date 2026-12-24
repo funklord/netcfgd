@@ -2587,6 +2587,65 @@ static const ncfg_field_t swconfig_fields[] = {
 };
 static const ncfg_type_t swconfig_type = TYPE("swconfig switch", swconfig_fields);
 
+static const ncfg_field_t managed_switch_port_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_managed_switch_port_t, name) },
+	{ .name = "alias", .kind = NCFG_F_STR, .offset = offsetof(ncfg_managed_switch_port_t, alias) },
+	{ .name = "enabled", .kind = NCFG_F_OPT_BOOL,
+	    .offset = offsetof(ncfg_managed_switch_port_t, enabled) },
+	{ .name = "poe", .kind = NCFG_F_OPT_BOOL, .offset = offsetof(ncfg_managed_switch_port_t, poe) }
+};
+static const ncfg_type_t managed_switch_port_type = TYPE("managed switch port",
+    managed_switch_port_fields);
+
+/* A managed switch (10.1117). Each optional member is left out when absent,
+ * so a document that names none reads and writes as before. */
+static const ncfg_field_t managed_switch_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_managed_switch_t, name) },
+	{ .name = "address", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_managed_switch_t, address) },
+	{ .name = "port", .kind = NCFG_F_OPT_INT, .low = 1, .high = 65535,
+	    .offset = offsetof(ncfg_managed_switch_t, port) },
+	{ .name = "snmp_version", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_managed_switch_t, snmp_version) },
+	{ .name = "snmp_user", .kind = NCFG_F_STR, .offset = offsetof(ncfg_managed_switch_t, snmp_user) },
+	{ .name = "snmp_auth", .kind = NCFG_F_STR, .offset = offsetof(ncfg_managed_switch_t, snmp_auth) },
+	{ .name = "snmp_privacy", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_managed_switch_t, snmp_privacy) },
+	{ .name = "auth_secret", .kind = NCFG_F_OPT_STRUCT, .type = &secret_ref_type,
+	    .element_size = sizeof(ncfg_secret_ref_t),
+	    .offset = offsetof(ncfg_managed_switch_t, auth_secret) },
+	{ .name = "privacy_secret", .kind = NCFG_F_OPT_STRUCT, .type = &secret_ref_type,
+	    .element_size = sizeof(ncfg_secret_ref_t),
+	    .offset = offsetof(ncfg_managed_switch_t, privacy_secret) },
+	{ .name = "community_secret", .kind = NCFG_F_OPT_STRUCT, .type = &secret_ref_type,
+	    .element_size = sizeof(ncfg_secret_ref_t),
+	    .offset = offsetof(ncfg_managed_switch_t, community_secret) },
+	{ .name = "system_name", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_managed_switch_t, system_name) },
+	{ .name = "location", .kind = NCFG_F_STR, .offset = offsetof(ncfg_managed_switch_t, location) },
+	{ .name = "contact", .kind = NCFG_F_STR, .offset = offsetof(ncfg_managed_switch_t, contact) },
+	{ .name = "vlans", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_managed_switch_t, vlans),
+	    .count_offset = offsetof(ncfg_managed_switch_t, vlan_count) },
+	{ .name = "vlan_names", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_managed_switch_t, vlan_names),
+	    .count_offset = offsetof(ncfg_managed_switch_t, vlan_name_count) },
+	{ .name = "management_vlan", .kind = NCFG_F_OPT_INT, .low = 1, .high = 4094,
+	    .offset = offsetof(ncfg_managed_switch_t, management_vlan) },
+	{ .name = "uplinks", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_managed_switch_t, uplinks),
+	    .count_offset = offsetof(ncfg_managed_switch_t, uplink_count) },
+	{ .name = "ports", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &managed_switch_port_type, .element_size = sizeof(ncfg_managed_switch_port_t),
+	    .offset = offsetof(ncfg_managed_switch_t, ports),
+	    .count_offset = offsetof(ncfg_managed_switch_t, port_count) },
+	{ .name = "save", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_managed_switch_t, save) }
+};
+static const ncfg_type_t managed_switch_type = TYPE("managed switch", managed_switch_fields);
+
 /* ------------------------------------------------------------------------ *
  * Rules, bluetooth devices, linksets
  * ------------------------------------------------------------------------ */
@@ -3400,7 +3459,12 @@ static const ncfg_field_t document_fields[] = {
 	{ .name = "swconfig", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .type = &swconfig_type, .element_size = sizeof(ncfg_swconfig_t),
 	    .offset = offsetof(ncfg_document_t, swconfigs),
-	    .count_offset = offsetof(ncfg_document_t, swconfig_count) }
+	    .count_offset = offsetof(ncfg_document_t, swconfig_count) },
+	/* Left out when empty (10.1117). */
+	{ .name = "managed_switches", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &managed_switch_type, .element_size = sizeof(ncfg_managed_switch_t),
+	    .offset = offsetof(ncfg_document_t, managed_switches),
+	    .count_offset = offsetof(ncfg_document_t, managed_switch_count) }
 };
 static const ncfg_type_t document_type = TYPE("document", document_fields);
 
@@ -3453,6 +3517,13 @@ void ncfg_interface_drop_addressing(struct ncfg_interface *interface)
 	interface->addressing_count = 0;
 	interface->dns = NULL;
 	ncfg_type_free(&interface_type, &dropped);
+}
+
+void ncfg_managed_switch_free(ncfg_managed_switch_t *sw)
+{
+	if (sw) {
+		ncfg_type_free(&managed_switch_type, sw);
+	}
 }
 
 void ncfg_document_free(ncfg_document_t *document)

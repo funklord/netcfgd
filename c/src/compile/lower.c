@@ -1527,6 +1527,24 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 					free(sw.name);
 				}
 			}
+		} else if (strcmp(head, "managed_switch") == 0) {
+			ncfg_managed_switch_t sw;
+
+			/* One switch twice is refused before here, by the merge. */
+			if (!ncfg_lower_managed_switch(&ctx, block, &sw)) {
+				continue;
+			}
+			ncfg_record(&ctx, block->source, block->block->span, "managed_switch.%s", sw.name);
+			{
+				ncfg_managed_switch_t *slot = ncfg_push(&ctx, &ctx.document->managed_switches,
+				    &ctx.document->managed_switch_count, sizeof(*slot));
+
+				if (slot) {
+					*slot = sw;
+				} else {
+					ncfg_managed_switch_free(&sw);
+				}
+			}
 		} else if (strcmp(head, "firewall") == 0) {
 			firewall_span = block->block->span;
 			firewall_source = block->source;
@@ -1820,7 +1838,8 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 			ncfg_diag(&ctx, block->block->span,
 			    "unknown top-level block `%s`: the top-level blocks are interface, network, "
 			    "device, rule, linkset, access_point, mesh, host_list, dns_record, "
-			    "block_list, firewall, preset, zone, translation, switch, swconfig and global",
+			    "block_list, firewall, preset, zone, translation, switch, swconfig, managed_switch "
+			    "and global",
 			    head);
 		}
 	}

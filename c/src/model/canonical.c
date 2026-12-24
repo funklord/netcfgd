@@ -236,6 +236,18 @@ static int compare_swconfig(const void *left, const void *right)
 	    ((const ncfg_swconfig_t *)right)->name);
 }
 
+static int compare_managed_switch(const void *left, const void *right)
+{
+	return compare_text(((const ncfg_managed_switch_t *)left)->name,
+	    ((const ncfg_managed_switch_t *)right)->name);
+}
+
+static int compare_managed_switch_port(const void *left, const void *right)
+{
+	return compare_text(((const ncfg_managed_switch_port_t *)left)->name,
+	    ((const ncfg_managed_switch_port_t *)right)->name);
+}
+
 /* A switch's VLANs by their VID, as a number: "2: ..." before "10: ...". */
 static int compare_switch_vlan(const void *left, const void *right)
 {
@@ -558,6 +570,18 @@ void ncfg_document_canonicalize(ncfg_document_t *document)
 	for (i = 0; i < document->swconfig_count; i++) {
 		stable_sort(document->swconfigs[i].vlans, document->swconfigs[i].vlan_count,
 		    sizeof(*document->swconfigs[i].vlans), compare_switch_vlan);
+	}
+	/* Managed switches likewise, by name; their VLANs and names by VID, their
+	 * ports by name, their uplinks a set (10.1117). */
+	stable_sort(document->managed_switches, document->managed_switch_count,
+	    sizeof(*document->managed_switches), compare_managed_switch);
+	for (i = 0; i < document->managed_switch_count; i++) {
+		ncfg_managed_switch_t *sw = &document->managed_switches[i];
+
+		stable_sort(sw->vlans, sw->vlan_count, sizeof(*sw->vlans), compare_switch_vlan);
+		stable_sort(sw->vlan_names, sw->vlan_name_count, sizeof(*sw->vlan_names), compare_switch_vlan);
+		stable_sort(sw->ports, sw->port_count, sizeof(*sw->ports), compare_managed_switch_port);
+		sort_set(sw->uplinks, &sw->uplink_count);
 	}
 	/* DNS records are a set by name (0303); a record's addresses keep the
 	 * order written, which is the order they are answered in. */

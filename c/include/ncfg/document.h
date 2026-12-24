@@ -2097,6 +2097,51 @@ typedef struct {
 	size_t  vlan_count;
 } ncfg_swconfig_t;
 
+/* One port's settings on a managed switch, by the switch's ifName; each
+ * absent one is left as the switch has it. */
+typedef struct {
+	char          *name;
+	char          *alias;   /* ifAlias; NULL: left alone */
+	ncfg_optbool_t enabled; /* ifAdminStatus */
+	ncfg_optbool_t poe;     /* pethPsePortAdminEnable */
+} ncfg_managed_switch_port_t;
+
+/*
+ * A managed Ethernet switch that cannot run netcfgd, set over SNMP by the
+ * host whose document holds the block -- a `managed_switch` block (project.md
+ * 10.1117). Its VLANs are swconfig's text (10.1094) with ports by the
+ * switch's ifName, "10: 1 2 24t", canonical and in VID order; **only the
+ * VLANs named are managed**, and within one its list is the whole truth.
+ * `uplinks` are the ports this host reaches the switch through, which no
+ * change may cut off from `management_vlan`. The credentials are secret
+ * references and never values.
+ */
+typedef struct {
+	char                       *name;
+	char                       *address;
+	ncfg_optint_t               port;          /* UDP; absent: 161 */
+	char                       *snmp_version;  /* "3" or "2c"; NULL: 3 */
+	char                       *snmp_user;
+	char                       *snmp_auth;     /* NULL: sha256 */
+	char                       *snmp_privacy;  /* NULL: aes128 */
+	ncfg_secret_ref_t          *auth_secret;
+	ncfg_secret_ref_t          *privacy_secret;
+	ncfg_secret_ref_t          *community_secret;
+	char                       *system_name;
+	char                       *location;
+	char                       *contact;
+	char                      **vlans;         /* "VID: PORTS", by VID */
+	size_t                      vlan_count;
+	char                      **vlan_names;    /* "VID: NAME", by VID */
+	size_t                      vlan_name_count;
+	ncfg_optint_t               management_vlan; /* absent: 1 */
+	char                      **uplinks;
+	size_t                      uplink_count;
+	ncfg_managed_switch_port_t *ports;         /* by name */
+	size_t                      port_count;
+	int                         save;
+} ncfg_managed_switch_t;
+
 /*
  * A local DNS record (decision 0303): a name the router's forwarders answer
  * themselves. The router's, not one LAN's, so a top-level block, answered by
@@ -3490,6 +3535,9 @@ typedef struct {
 	/* After the zones, and omitted when empty (10.1094). */
 	ncfg_swconfig_t         *swconfigs; /* sorted by name */
 	size_t                   swconfig_count;
+	/* After the swconfig switches, and omitted when empty (10.1117). */
+	ncfg_managed_switch_t   *managed_switches; /* sorted by name */
+	size_t                   managed_switch_count;
 } ncfg_document_t;
 
 /* Whether uses of `kind` (`nfs`, `ssh`, `estate`) count here, the default
@@ -3578,6 +3626,8 @@ ncfg_document_t *ncfg_document_read(const char *text, size_t length, char *err, 
 
 /* Free the tree. A NULL document, and one never filled in, are nothing. */
 void ncfg_document_free(ncfg_document_t *document);
+/* One `managed_switch` block's members, not the block itself (10.1117). */
+void ncfg_managed_switch_free(ncfg_managed_switch_t *sw);
 
 /*
  * Release what one kind owns -- every arm, as the document's own free does --

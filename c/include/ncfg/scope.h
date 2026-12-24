@@ -113,6 +113,8 @@ typedef enum {
 	NCFG_BLOCK_TRANSLATION,
 	/* A router's switch and its VLANs (10.1094). Last, for the reason above. */
 	NCFG_BLOCK_SWCONFIG,
+	/* A switch this host sets over SNMP (10.1117). Last, for the reason above. */
+	NCFG_BLOCK_MANAGED_SWITCH,
 	NCFG_BLOCK_COUNT
 } ncfg_block_t;
 

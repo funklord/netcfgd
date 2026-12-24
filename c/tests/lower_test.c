@@ -5998,6 +5998,73 @@ static void switch_cases(void)
 }
 
 /*
+ * A managed switch (10.1117): its VLANs as their canonical text in VID order,
+ * `t` after a tagged port, the credentials as references; and each way the
+ * block can be wrong refused with a sentence that names it.
+ */
+static const char managed_switch_head[] = "managed_switch \"core\" {\n\taddress = \"10.0.0.2\"\n"
+    "\tsnmp {\n\t\tuser = \"netcfgd\"\n\t\tauth_secret = \"@secret:core-auth\"\n"
+    "\t\tprivacy_secret = \"@secret:core-privacy\"\n\t}\n\tuplinks = \"24\"\n";
+
+static void managed_switch_case(const char *body, const char *says, const char *what)
+{
+	char text[2048];
+
+	snprintf(text, sizeof(text), "%s%s}\n", managed_switch_head, body);
+	refuses(text, says, what);
+}
+
+static void managed_switch_cases(void)
+{
+	ncfg_document_t *document;
+	char             text[2048];
+
+	snprintf(text, sizeof(text), "%s\tvlans = [\"10: 4  5 24t\", \" 1 : 1 2 3 24\"]\n"
+	    "\tvlan_names = [\"10:staff\"]\n\tport \"5\" { alias = \"printer\"; poe = false }\n"
+	    "\tport \"4\" { enabled = true }\n}\n", managed_switch_head);
+	document = compiles(text, "a managed switch with two VLANs and two ports compiles");
+	check(document && document->managed_switch_count == 1u &&
+	        document->managed_switches[0].vlan_count == 2u &&
+	        strcmp(document->managed_switches[0].vlans[0], "1: 1 2 3 24") == 0 &&
+	        strcmp(document->managed_switches[0].vlans[1], "10: 4 5 24t") == 0,
+	    "  each VLAN its canonical text, in VID order");
+	check(document && document->managed_switch_count == 1u &&
+	        document->managed_switches[0].vlan_name_count == 1u &&
+	        strcmp(document->managed_switches[0].vlan_names[0], "10: staff") == 0,
+	    "  a VLAN's name as \"VID: NAME\"");
+	check(document && document->managed_switch_count == 1u &&
+	        document->managed_switches[0].port_count == 2u &&
+	        strcmp(document->managed_switches[0].ports[0].name, "4") == 0 &&
+	        document->managed_switches[0].ports[1].poe.has &&
+	        !document->managed_switches[0].ports[1].poe.value &&
+	        document->managed_switches[0].auth_secret &&
+	        strcmp(document->managed_switches[0].auth_secret->name, "core-auth") == 0,
+	    "  its ports by name, and its secrets as references");
+	ncfg_document_free(document);
+
+	managed_switch_case("\tvlans = [\"10: 1 2\", \"20: 2 3\"]\n", "untagged in VLAN 10 and VLAN 20",
+	    "a port untagged in two VLANs is refused");
+	managed_switch_case("\tvlans = [\"1:\"]\n", "VLAN 1 cannot be one that must not exist",
+	    "VLAN 1 written as one that must not exist is refused");
+	managed_switch_case("\tvlans = [\"4095: 1\"]\n", "outside 1 to 4094", "VLAN 4095 is refused");
+	managed_switch_case("\tvlans = [\"10: 1 1\"]\n", "names port `1` twice", "a port named twice is refused");
+	managed_switch_case("\tvlans = [\"10: 1\", \"10: 2\"]\n", "given twice", "a VLAN given twice is refused");
+	managed_switch_case("\tvlans = [\"10: 1\"]\n\tvlan_names = [\"20: guests\"]\n", "does not hold",
+	    "a name for a VLAN the block does not hold is refused");
+	managed_switch_case("\tsnmp { auth = \"md5\" }\n", "MD5 is refused", "MD5 is refused by name");
+	managed_switch_case("\tsnmp { privacy = \"des\" }\n", "DES is", "DES is refused by name");
+	managed_switch_case("\tport \"4\" { speed = 100 }\n", "unknown switch port key",
+	    "a port key there is none of is refused");
+	refuses("managed_switch \"core\" {\n\taddress = \"10.0.0.2\"\n\tsnmp { version = \"2c\" }\n}\n",
+	    "no `community_secret`", "v2c without a community secret is refused");
+	refuses("managed_switch \"core\" {\n\taddress = \"10.0.0.2\"\n\tsnmp {\n\t\tuser = \"u\"\n"
+	    "\t\tauth_secret = \"@secret:a\"\n\t\tprivacy_secret = \"@secret:p\"\n\t}\n"
+	    "\tvlans = [\"10: 1\"]\n}\n", "names no `uplinks`", "managed VLANs without uplinks are refused");
+	refuses("managed_switch \"core\" {\n\tsnmp {\n\t\tuser = \"u\"\n\t\tauth_secret = \"@secret:a\"\n"
+	    "\t\tprivacy = \"none\"\n\t}\n}\n", "has no `address`", "a switch with no address is refused");
+}
+
+/*
  * A router's switch (10.1094): its VLANs, kept as their canonical text in VID
  * order, so that two spellings of one table are one document; and each way an
  * entry can be wrong refused with a sentence that names it.
@@ -6109,6 +6176,7 @@ int main(void)
 	example_cases();
 	provenance_cases();
 	swconfig_cases();
+	managed_switch_cases();
 
 	if (failures) {
 		printf("\n%d check(s) failed\n", failures);

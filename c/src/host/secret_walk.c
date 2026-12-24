@@ -291,6 +291,20 @@ static void references_of(references_t *refs, const ncfg_document_t *document)
 		(void)snprintf(what, sizeof(what), "mesh %s", text(document->meshes[i].id));
 		note_security(refs, what, &document->meshes[i].security);
 	}
+	/* And a managed switch's SNMP credentials (10.1117). */
+	for (i = 0; i < document->managed_switch_count; i++) {
+		const ncfg_managed_switch_t *sw = &document->managed_switches[i];
+
+		if (sw->auth_secret) {
+			notef(refs, sw->auth_secret, "managed switch %s (SNMP auth)", text(sw->name));
+		}
+		if (sw->privacy_secret) {
+			notef(refs, sw->privacy_secret, "managed switch %s (SNMP privacy)", text(sw->name));
+		}
+		if (sw->community_secret) {
+			notef(refs, sw->community_secret, "managed switch %s (SNMP community)", text(sw->name));
+		}
+	}
 
 	for (i = 0; i < refs->count; i++) {
 		ncfg_host_strings_sort_unique(refs->at[i].users, &refs->at[i].user_count);

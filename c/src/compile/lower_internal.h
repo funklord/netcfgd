@@ -417,6 +417,9 @@ int ncfg_lower_zone(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged, nc
 /* A `swconfig` block: a router's switch and its VLANs (10.1094). */
 int ncfg_lower_swconfig(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged,
     ncfg_swconfig_t *out);
+/* A `managed_switch` block: a switch this host sets over SNMP (10.1117). */
+int ncfg_lower_managed_switch(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *merged,
+    ncfg_managed_switch_t *out);
 void ncfg_lower_zones(ncfg_lower_ctx_t *ctx);
 /* A `dns` scope, wherever one is written: in `global`, on an interface, or on
  * a network. One reader, because three spellings of one scope is how they come

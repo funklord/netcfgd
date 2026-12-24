@@ -2327,6 +2327,9 @@ int ncfg_render(const ncfg_document_t *document, const ncfg_overrides_t *overrid
 	for (i = 0; i < document->swconfig_count; i++) {
 		ncfg_render_swconfig(&document->swconfigs[i], overrides, text, missing);
 	}
+	for (i = 0; i < document->managed_switch_count; i++) {
+		ncfg_render_managed_switch(&document->managed_switches[i], overrides, text, missing);
+	}
 	for (i = 0; i < document->dns_record_count; i++) {
 		ncfg_render_dns_record(&document->dns_records[i], overrides, text, missing);
 	}

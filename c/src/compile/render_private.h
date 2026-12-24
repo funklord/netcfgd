@@ -127,6 +127,9 @@ void ncfg_render_dns_record(const ncfg_dns_record_t *record, const ncfg_override
 void ncfg_render_block_list(const ncfg_block_list_t *list, const ncfg_overrides_t *overrides,
     ncfg_buf_t *text, ncfg_unrenderable_t *missing);
 
+/* One `managed_switch` block, a switch set over SNMP (10.1117). */
+void ncfg_render_managed_switch(const ncfg_managed_switch_t *sw, const ncfg_overrides_t *overrides,
+    ncfg_buf_t *text, ncfg_unrenderable_t *missing);
 /* One `swconfig` block, a router's switch (10.1094). */
 void ncfg_render_swconfig(const ncfg_swconfig_t *sw, const ncfg_overrides_t *overrides,
     ncfg_buf_t *text, ncfg_unrenderable_t *missing);
