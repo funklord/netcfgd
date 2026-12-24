@@ -2742,6 +2742,13 @@ hull-air-walk-control:
 	@$(MAKE) --no-print-directory -C c
 	@timeout -k 30 700 sh tests/hull/air-walk/walks.sh $(HULL) wpa_supplicant $(AIR_WALK_SEEDS)
 
+# 802.11r by netcfgd's own station (10.1112): a walk between two of netcfgd's own
+# access points of one network, on an air of hull's, that must be a fast
+# transition -- the kernel's reassociation, the station's word and hostapd's.
+hull-air-ft:
+	@$(MAKE) --no-print-directory -C c
+	@timeout -k 30 400 sh tests/hull/air-ft/run.sh $(HULL)
+
 # Fast roaming between two access points netcfgd runs (10.587): one vm, three
 # hwsim radios, a station that roams between two `access_point` blocks and must
 # do it as a fast transition. On the regdom rig's image, which has hostapd; the
@@ -3175,9 +3182,9 @@ hull-wds:
 
 # netcfgd's own station against hostapd (0348, step 2): keys agreed and changed,
 # traffic across them, and what it must not join. The regdom rig's image. WPA3,
-# OWE and 802.1X too (10.1099, 10.1102, 10.1105); the last's throwaway
-# certificates made here by openssl, which the image lacks, and
-# `STATION_ONLY=eap` runs its cases alone.
+# OWE, 802.1X and FT-PSK too (10.1099, 10.1102, 10.1105, 10.1112); 802.1X's
+# throwaway certificates made here by openssl, which the image lacks, and
+# `STATION_ONLY=eap` (or `ft`) runs those cases alone.
 hull-station:
 	@$(MAKE) --no-print-directory -C c
 	@$(call hull_says,netcfgd/regdom)
@@ -3668,7 +3675,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-air-walk-control hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-air-walk-control hull-air-ft hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

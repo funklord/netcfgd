@@ -15,6 +15,7 @@
 
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
+#include "ncfg/ft.h"
 #include "ncfg/genl_socket.h"
 #include "ncfg/log.h"
 #include "ncfg/mesh_peer.h"
@@ -58,7 +59,8 @@ enum {
 	BY_SAE,
 	BY_OWE,
 	BY_EAP,       /* AKM 1 */
-	BY_EAP_SHA256 /* AKM 5, protected management frames required */
+	BY_EAP_SHA256, /* AKM 5, protected management frames required */
+	BY_FT         /* AKM 4, a passphrase's by 802.11r's key hierarchy (10.1112) */
 };
 /* How often a station holding a network that is not its first looks for those before it,
  * and how long the look is given before what it heard is read. */
@@ -99,6 +101,10 @@ typedef struct {
 	 * kernel will authenticate only to an entry carrying the SSID asked for. */
 	uint8_t               twin_ssid[32];
 	size_t                twin_ssid_length;
+	/* Fast transition's first level of keys (10.1112), for as long as the mobility domain
+	 * is held: each move to another of its access points is made from it. */
+	int                   ft;
+	ncfg_ft_root_t        ft_root;
 } holding_t;
 
 static long now_ms(void)
@@ -174,6 +180,7 @@ static int open_all(holding_t *h)
 
 static void close_all(holding_t *h)
 {
+	ncfg_ft_root_forget(&h->ft_root);
 	if (h->port >= 0) {
 		(void)close(h->port);
 	}
@@ -228,6 +235,14 @@ static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point
 		(void)snprintf(sae_why, sizeof(sae_why), "offers SAE by hunting and pecking alone, and this "
 		    "station was not told where the passphrase is kept (an estate's secret, which needs a "
 		    "node): hash to element only");
+	}
+	/* Fast transition by the passphrase (10.1112) before WPA2's plain one, where the access
+	 * point offers it in a mobility domain: a later move within the domain is then a
+	 * transition rather than a join afresh. An FT-only network is joined only this way. */
+	if ((ways & NCFG_STATION_WAY_PSK) && point->has_mobility &&
+	    ncfg_wpa_offered_ft(point->security, point->security_length, why, why_size)) {
+		*how = BY_FT;
+		return 1;
 	}
 	if ((ways & NCFG_STATION_WAY_PSK) && ncfg_wpa_offered(point->security, point->security_length, why, why_size)) {
 		return 1;
@@ -431,7 +446,7 @@ static int link_signal(holding_t *h, const uint8_t bssid[6], int *dbm, int *aver
  * one heard ROAM_MARGIN_DB above DBM, the link's average. 1 with the reason in the error
  * buffer.
  */
-static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm)
+static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm, ncfg_station_point_t *found)
 {
 	ncfg_station_point_t other;
 	char                 bssid[18];
@@ -453,6 +468,7 @@ static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm)
 	    other.bssid[2], other.bssid[3], other.bssid[4], other.bssid[5]);
 	ncfg_error_set(h->err, h->err_size, "%s of the same network is heard at %d dBm, where this one "
 	    "is at %d on average", bssid, heard, dbm);
+	*found = other;
 	return 1;
 }
 
@@ -547,7 +563,9 @@ static int carry_out(holding_t *h, const ncfg_station_point_t *point, const ncfg
 	to.sll_ifindex = (int)h->index;
 	to.sll_halen = 6;
 	memcpy(to.sll_addr, point->bssid, 6);
-	if (sendto(h->port, out->reply, out->reply_length, 0, (struct sockaddr *)&to, sizeof(to)) !=
+	/* A fast transition's keys come with no key frame to answer (10.1112). */
+	if (out->reply_length &&
+	    sendto(h->port, out->reply, out->reply_length, 0, (struct sockaddr *)&to, sizeof(to)) !=
 	    (ssize_t)out->reply_length) {
 		ncfg_error_set(h->err, h->err_size, "an answer of the key exchange could not be sent: %s",
 		    strerror(errno));
@@ -577,8 +595,13 @@ static int carry_out(holding_t *h, const ncfg_station_point_t *point, const ncfg
 	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL);
 }
 
-/* Joined: the key exchange, and every one after it, until something ends it. */
-static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station_point_t *point,
+/* A fast transition from POINT to OTHER (10.1112), POINT OTHER after it; 0 with a sentence. */
+static int ft_move(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point_t *point, const ncfg_station_point_t *other,
+    int stop, ncfg_station_end_t *end);
+
+/* Joined: the key exchange, and every one after it, until something ends it. POINT is the
+ * access point held, which a fast transition changes. */
+static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point_t *point,
     int stop, void (*up)(void *, const uint8_t *), void *context)
 {
 	const long until = now_ms() + KEYS_MS;
@@ -635,9 +658,41 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station
 			long       next;
 
 			if (roam_heard_at && now >= roam_heard_at) {
+				ncfg_station_point_t other;
+
 				roam_heard_at = 0;
-				if (roam_worth(h, point, average)) {
-					return NCFG_STATION_BETTER;
+				if (roam_worth(h, point, average, &other)) {
+					ncfg_station_end_t moved_end = NCFG_STATION_BETTER;
+					char               why[NCFG_ERROR_MAX];
+
+					/* Within the mobility domain held, a transition: the keys agreed in the
+					 * reassociation, and nothing ends. Anything else, and a transition that
+					 * fails, is a join afresh, as before. */
+					if (!h->ft || !other.has_mobility ||
+					    memcmp(other.mobility + 2, h->ft_root.mobility + 2, 2) != 0 ||
+					    !ncfg_wpa_offered_ft(other.security, other.security_length, why, sizeof(why))) {
+						return NCFG_STATION_BETTER;
+					}
+					(void)snprintf(why, sizeof(why), "%s", h->err);
+					if (!ft_move(h, wpa, point, &other, stop, &moved_end)) {
+						if (moved_end == NCFG_STATION_STOPPED) {
+							return NCFG_STATION_STOPPED;
+						}
+						ncfg_log_emitf("station", NCFG_LOG_WARNING, "%s: the fast transition to "
+						    "%02x:%02x:%02x:%02x:%02x:%02x failed, so it is joined afresh: %s",
+						    h->station->interface, other.bssid[0], other.bssid[1], other.bssid[2],
+						    other.bssid[3], other.bssid[4], other.bssid[5], h->err);
+						ncfg_error_set(h->err, h->err_size, "%s, and the fast transition to it failed", why);
+						return NCFG_STATION_BETTER;
+					}
+					/* Held where it moved: its signal read afresh, and said up. */
+					looked = 0;
+					signal_at = now_ms() + SIGNAL_MS;
+					roam_look_at = now_ms() + ROAM_LOOK_MS;
+					if (up) {
+						up(context, point->bssid);
+					}
+					continue;
 				}
 			}
 			if (now >= signal_at) {
@@ -1295,6 +1350,203 @@ static int associate_eap(holding_t *h, const ncfg_station_point_t *point, unsign
 	return authenticate_eap(h, point, stop, pmk, end);
 }
 
+/*
+ * Fast transition's first association in a mobility domain (10.1112, 13.8.2's "initial
+ * mobility domain association"): open system authentication, then AKM 4 with the RSN
+ * element and the access point's mobility domain element. Its answer names the key
+ * holders, R0KH-ID and R1KH-ID, from which PMK-R0 and PMK-R1 are made, and the 4-way that
+ * follows is begun with PMK-R1 in WPA. 1, or 0 with END and a sentence.
+ */
+static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const ncfg_wpa_crypto_t *crypto,
+    ncfg_wpa_t *wpa, int stop, ncfg_station_end_t *end)
+{
+	uint8_t              element[NCFG_WPA_ELEMENT_MAX + NCFG_FT_MOBILITY_LEN];
+	size_t               length = ncfg_wpa_element_ft(element, NULL);
+	ncfg_station_event_t event;
+	ncfg_ft_elements_t   answer;
+	ncfg_ft_element_t    ft;
+	ncfg_buf_t           message;
+	uint8_t              pmk_r1[NCFG_WPA_PMK_LEN];
+	uint8_t              r1_name[NCFG_FT_NAME_LEN];
+	int                  ok;
+
+	memcpy(element + length, point->mobility, NCFG_FT_MOBILITY_LEN);
+	length += NCFG_FT_MOBILITY_LEN;
+	if (!authenticate_open(h, point, stop, end)) {
+		return 0;
+	}
+	ncfg_buf_init(&message, 0);
+	*end = NCFG_STATION_BROKEN;
+	if (!tell(h, &message, ncfg_station_associate_akm_request(&message, &h->family, h->index, point, element,
+	        length, NCFG_WPA_AKM_FT_PSK, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL) ||
+	    !wait_joined_with(h, point, stop, end, &event)) {
+		return 0;
+	}
+	*end = NCFG_STATION_TURNED_AWAY;
+	if (!ncfg_ft_elements_read(event.body, event.body_length, &answer) || !answer.mobility || !answer.ft ||
+	    !ncfg_ft_element_read(answer.ft, answer.ft_length, &ft) || !ft.r0kh || !ft.r1kh) {
+		ncfg_error_set(h->err, h->err_size, "the access point's association answer for fast transition "
+		    "names no key holders, or its elements cannot be read");
+		return 0;
+	}
+	if (memcmp(answer.mobility + 2, point->mobility + 2, 2) != 0) {
+		ncfg_error_set(h->err, h->err_size, "the access point answered for mobility domain %02x%02x, where "
+		    "its beacon says %02x%02x", answer.mobility[2], answer.mobility[3], point->mobility[2],
+		    point->mobility[3]);
+		return 0;
+	}
+	*end = NCFG_STATION_BROKEN;
+	ok = ncfg_ft_root(crypto, h->station->pmk, h->station->ssid, h->station->ssid_length, answer.mobility,
+	         ft.r0kh, ft.r0kh_length, h->own, &h->ft_root) &&
+	    ncfg_ft_r1(crypto, &h->ft_root, ft.r1kh, pmk_r1, r1_name) &&
+	    ncfg_wpa_begin_ft(wpa, crypto, pmk_r1, r1_name, h->own, point->bssid, point->security,
+	        point->security_length, answer.mobility, answer.ft, answer.ft_length);
+	explicit_bzero(pmk_r1, sizeof(pmk_r1));
+	if (!ok) {
+		ncfg_ft_root_forget(&h->ft_root);
+		ncfg_error_set(h->err, h->err_size, "the fast transition's keys could not be made for the key "
+		    "exchange");
+		return 0;
+	}
+	h->ft = 1;
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: associated by fast transition in mobility domain %02x%02x, "
+	    "R0KH-ID %.*s; the key exchange follows", h->station->interface, answer.mobility[2], answer.mobility[3],
+	    (int)ft.r0kh_length, (const char *)ft.r0kh);
+	return 1;
+}
+
+static int ft_move(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point_t *point, const ncfg_station_point_t *other,
+    int stop, ncfg_station_end_t *end)
+{
+	const ncfg_wpa_crypto_t *crypto = wpa->crypto;
+	const long               until = now_ms() + JOIN_MS;
+	uint8_t                  elements[NCFG_FT_ELEMENTS_MAX];
+	ncfg_ft_t                ft;
+	ncfg_ft_group_t          group;
+	ncfg_ft_elements_t       answer;
+	ncfg_wpa_outcome_t       out;
+	ncfg_station_event_t     event;
+	ncfg_buf_t               message;
+	size_t                   length;
+	int                      answered = 0;
+	int                      ok;
+
+	*end = NCFG_STATION_BROKEN;
+	length = ncfg_ft_begin(&ft, crypto, &h->ft_root, other->bssid, elements, sizeof(elements), h->err,
+	    h->err_size);
+	if (!length) {
+		return 0;
+	}
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: a fast transition from %02x:%02x:%02x:%02x:%02x:%02x to "
+	    "%02x:%02x:%02x:%02x:%02x:%02x begun", h->station->interface, point->bssid[0], point->bssid[1],
+	    point->bssid[2], point->bssid[3], point->bssid[4], point->bssid[5], other->bssid[0], other->bssid[1],
+	    other->bssid[2], other->bssid[3], other->bssid[4], other->bssid[5]);
+	ncfg_buf_init(&message, 0);
+	if (!tell(h, &message, ncfg_station_authenticate_ft_request(&message, &h->family, h->index, other, elements,
+	        length, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		ncfg_ft_forget(&ft);
+		return 0;
+	}
+	/* Its answer, algorithm 2 sequence 2, within JOIN_MS. The kernel ends the old
+	 * association as it authenticates with the new, and says LEFT: that is no end here. */
+	while (!answered) {
+		struct pollfd fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
+		const long    left = until - now_ms();
+
+		*end = NCFG_STATION_TURNED_AWAY;
+		if (left <= 0 || poll(fds, 2, (int)left) < 0) {
+			ncfg_error_set(h->err, h->err_size, "the access point did not answer the fast transition's "
+			    "authentication within %d seconds", JOIN_MS / 1000);
+			ncfg_ft_forget(&ft);
+			return 0;
+		}
+		if (fds[0].revents) {
+			ncfg_error_set(h->err, h->err_size, "it was told to leave");
+			*end = NCFG_STATION_STOPPED;
+			ncfg_ft_forget(&ft);
+			return 0;
+		}
+		if (!fds[1].revents) {
+			continue;
+		}
+		if (!next_news(h, &event)) {
+			*end = NCFG_STATION_BROKEN;
+			ncfg_ft_forget(&ft);
+			return 0;
+		}
+		if (event.news == NCFG_STATION_REFUSED) {
+			ncfg_error_set(h->err, h->err_size, "the access point never answered the fast transition's "
+			    "authentication");
+			ncfg_ft_forget(&ft);
+			return 0;
+		}
+		if (event.news != NCFG_STATION_AUTHENTICATION || event.auth_algorithm != 2u || event.auth_seq != 2u ||
+		    memcmp(event.bssid, other->bssid, 6) != 0) {
+			continue;
+		}
+		if (event.code != 0u) {
+			ncfg_error_set(h->err, h->err_size, "the access point refused the fast transition's "
+			    "authentication, status %u", (unsigned)event.code);
+			ncfg_ft_forget(&ft);
+			return 0;
+		}
+		if (!ncfg_ft_answered(&ft, event.body, event.body_length, h->err, h->err_size)) {
+			ncfg_ft_forget(&ft);
+			return 0;
+		}
+		answered = 1;
+	}
+	ncfg_buf_init(&message, 0);
+	*end = NCFG_STATION_BROKEN;
+	if (!tell(h, &message, ncfg_station_reassociate_ft_request(&message, &h->family, h->index, other,
+	        point->bssid, ft.request, ft.request_length, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size),
+	        NULL) ||
+	    !wait_joined_with(h, other, stop, end, &event)) {
+		ncfg_ft_forget(&ft);
+		return 0;
+	}
+	*end = NCFG_STATION_TURNED_AWAY;
+	if (!ncfg_ft_finished(&ft, event.body, event.body_length, &group, h->err, h->err_size) ||
+	    !ncfg_ft_elements_read(event.body, event.body_length, &answer) || !answer.mobility) {
+		ncfg_ft_forget(&ft);
+		explicit_bzero(&group, sizeof(group));
+		return 0;
+	}
+	/* The keys the reassociation agreed, to the kernel, and the port opened: no key frame. */
+	memset(&out, 0, sizeof(out));
+	out.verdict = NCFG_WPA_ANSWER;
+	out.pairwise = 1;
+	memcpy(out.tk, ft.keys.tk, NCFG_WPA_TK_LEN);
+	out.group = 1;
+	memcpy(out.gtk, group.gtk, NCFG_WPA_TK_LEN);
+	out.gtk_index = group.gtk_index;
+	memcpy(out.gtk_rsc, group.gtk_rsc, sizeof(out.gtk_rsc));
+	out.management = group.management;
+	memcpy(out.igtk, group.igtk, NCFG_WPA_IGTK_LEN);
+	out.igtk_index = group.igtk_index;
+	memcpy(out.igtk_pn, group.igtk_pn, sizeof(out.igtk_pn));
+	out.said = "";
+	*end = NCFG_STATION_BROKEN;
+	ok = carry_out(h, other, &out, 1) &&
+	    ncfg_wpa_ft_moved(wpa, crypto, ft.pmk_r1, ft.r1_name, h->own, other->bssid, other->security,
+	        other->security_length, answer.mobility, group.ft, group.ft_length, &ft.keys, group.gtk,
+	        group.gtk_index);
+	ncfg_wpa_outcome_forget(&out);
+	explicit_bzero(&group, sizeof(group));
+	ncfg_ft_forget(&ft);
+	if (!ok) {
+		if (!h->err[0]) {
+			ncfg_error_set(h->err, h->err_size, "the fast transition's keys could not be given to the kernel");
+		}
+		return 0;
+	}
+	ncfg_log_emitf("station", NCFG_LOG_NOTE, "%s: moved by fast transition to %02x:%02x:%02x:%02x:%02x:%02x, "
+	    "its keys agreed in the reassociation", h->station->interface, other->bssid[0], other->bssid[1],
+	    other->bssid[2], other->bssid[3], other->bssid[4], other->bssid[5]);
+	*point = *other;
+	return 1;
+}
+
 ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_wpa_crypto_t *crypto,
     int stop, void (*up)(void *context, const uint8_t bssid[6]), void *context, char *err,
     size_t err_size)
@@ -1329,7 +1581,13 @@ ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, con
 			char why[256];
 
 			(void)fits(station, &point, &how, why, sizeof(why));
-			if (how == BY_EAP || how == BY_EAP_SHA256) {
+			if (how == BY_FT) {
+				ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: joining by fast transition (FT-PSK, AKM 4)",
+				    station->interface);
+				if (associate_ft(&h, &point, crypto, &wpa, stop, &end)) {
+					end = keep(&h, &wpa, &point, stop, up, context);
+				}
+			} else if (how == BY_EAP || how == BY_EAP_SHA256) {
 				const unsigned akm = how == BY_EAP_SHA256 ? NCFG_WPA_AKM_8021X_SHA256 : NCFG_WPA_AKM_8021X;
 				uint8_t        pmk[NCFG_WPA_PMK_LEN];
 				const size_t   length = ncfg_wpa_element_eap(element, akm);

@@ -139,6 +139,39 @@ owe_transition() {
 		silence; flush
 	fi
 }
+# 802.11r (10.1112): a network of FT-PSK alone, which the station left out before, joined
+# by a first association in its mobility domain, its keys changed under it -- the pairwise
+# ones by FT's own 4-way again -- and one of WPA2's passphrase and FT-PSK, joined by FT.
+# The transition itself needs two access points and a walk: `make hull-air-ft`.
+ft_cases() {
+	flush
+	serve ft-only wpa_key_mgmt=FT-PSK mobility_domain=a1b2 nas_identifier=ap.netcfgd.test \
+		ft_psk_generate_local=1 ft_over_ds=0 wpa_group_rekey=5 wpa_ptk_rekey=9
+	join "correct horse" 40
+	grep -q '^up ' "$work/said"; ok "802.11r: a network of FT-PSK alone is joined" $?
+	grep -q 'associated by fast transition in mobility domain a1b2' "$work/station.log"
+	ok "  by a first association in its mobility domain" $?
+	crosses; ok "  and a packet crosses" $?
+	inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+	grep -q 'AKMSuiteSelector=00-0f-ac-4' "$work/sta" && grep -q '\[AUTHORIZED\]' "$work/sta"
+	ok "  hostapd has it by AKM 4, let in" $?
+	sleep 14
+	crosses; ok "  and a packet crosses after the keys were changed under it" $?
+	n=$(grep -c 'changed the group key' "$work/station.log")
+	[ "$n" -ge 1 ]; ok "  the group's $n time(s)" $?
+	n=$(grep -c 'the keys are agreed' "$work/station.log")
+	[ "$n" -ge 2 ]; ok "  and the pairwise one by FT's 4-way again ($((n - 1)))" $?
+	kill -0 "$joined" 2>/dev/null; ok "  on one association all the while" $?
+	leave
+	serve ft-mixed "wpa_key_mgmt=WPA-PSK FT-PSK" mobility_domain=a1b2 nas_identifier=ap.netcfgd.test \
+		ft_psk_generate_local=1 ft_over_ds=0
+	join "correct horse" 30
+	grep -q '^up ' "$work/said"; ok "a network of WPA2's passphrase and FT-PSK is joined" $?
+	inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+	grep -q 'AKMSuiteSelector=00-0f-ac-4' "$work/sta"; ok "  by FT-PSK, AKM 4, and not the passphrase's AKM 2" $?
+	crosses; ok "  and a packet crosses" $?
+	leave
+}
 # `make hull-station STATION_ONLY=eap` runs the 802.1X cases alone (10.1105).
 if [ "$(cat /verdict/only 2>/dev/null)" = eap ]; then
 	. /payload/enterprise.sh
@@ -146,6 +179,10 @@ if [ "$(cat /verdict/only 2>/dev/null)" = eap ]; then
 fi
 if [ "$(cat /verdict/only 2>/dev/null)" = owe-transition ]; then
 	owe_transition
+	finish
+fi
+if [ "$(cat /verdict/only 2>/dev/null)" = ft ]; then
+	ft_cases
 	finish
 fi
 
@@ -223,6 +260,8 @@ wait "$joined"
 grep -q '^end unfit' "$work/said"; ok "one that asks for more than this does is left alone, and said why" $?
 say "     $(cat "$work/said")"
 silence
+
+ft_cases
 
 # ---- WPA3-Personal (10.1099): SAE by hash to element, the station its own SME,
 # protected management frames required. $1 a passphrase, $2 seconds, $3 wpa3 or both.

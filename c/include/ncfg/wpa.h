@@ -63,6 +63,9 @@ typedef struct {
 	    size_t length, uint8_t out[32]);
 	int (*aes_cmac)(void *context, const uint8_t key[16], const uint8_t *data, size_t length,
 	    uint8_t out[16]);
+	/* Fast transition's (AKM 00-0F-AC:4, 10.1112), last for the same reason: SHA-256,
+	 * 32 bytes, for the names of its keys. An FT exchange with it NULL is refused. */
+	int (*sha256)(void *context, const uint8_t *data, size_t length, uint8_t out[32]);
 } ncfg_wpa_crypto_t;
 
 /* The two ways in this side knows (9.4.2.24.3): a passphrase, and SAE. */
@@ -74,6 +77,9 @@ typedef struct {
  * passphrase's network is, and AKM 5 as SAE's, protected management frames required. */
 #define NCFG_WPA_AKM_8021X        1u
 #define NCFG_WPA_AKM_8021X_SHA256 5u
+/* 802.11r's fast transition by a passphrase (10.1112, `ft.h`): AKM 4, keyed by the FT key
+ * hierarchy from the passphrase's PMK, its frames of descriptor version 3. */
+#define NCFG_WPA_AKM_FT_PSK 4u
 /* A management group key, BIP-CMAC-128's: 16 bytes, numbered 4 or 5. */
 #define NCFG_WPA_IGTK_LEN 16u
 
@@ -139,6 +145,15 @@ int ncfg_wpa_offered_owe(const uint8_t *element, size_t length, char *why, size_
 int ncfg_wpa_offered_eap(const uint8_t *element, size_t length, unsigned *akm, char *why, size_t why_size);
 size_t ncfg_wpa_element_eap(uint8_t *out, unsigned akm);
 
+/*
+ * Fast transition's (10.1112): whether a beacon's RSN element offers FT-PSK, AKM 4, with
+ * CCMP both ways and protected management frames not required; 1, or 0 with WHY. And
+ * the element this side asks with, AKM 4, with NAME as its one PMKID where it is not
+ * NULL -- PMKR0Name in the authentication, PMKR1Name in the reassociation and message 2.
+ */
+int ncfg_wpa_offered_ft(const uint8_t *element, size_t length, char *why, size_t why_size);
+size_t ncfg_wpa_element_ft(uint8_t *out, const uint8_t *name);
+
 /* Whether a beacon's RSN element offers SAE this side can join: CCMP both ways,
  * AKM 8 among those offered, and protected management frames at least capable.
  * 1, or 0 with WHY. */
@@ -174,6 +189,13 @@ typedef struct {
 	unsigned                 akm;      /* NCFG_WPA_AKM_*: PSK, SAE, OWE, 8021X or 8021X_SHA256 */
 	uint8_t                  management[2][NCFG_WPA_IGTK_LEN]; /* by number, 4 and 5 */
 	int                      has_management[2];
+	/* AKM 4's (10.1112): the PMK above is PMK-R1, and message 3 must name it by
+	 * PMKR1Name and repeat the mobility domain and FT elements the association answer
+	 * carried. */
+	uint8_t                  ft_r1_name[16];
+	uint8_t                  ft_mobility[5];
+	uint8_t                  ft_element[NCFG_WPA_ELEMENT_MAX];
+	size_t                   ft_element_length;
 } ncfg_wpa_t;
 
 /* What a frame came to. */
@@ -228,6 +250,27 @@ int ncfg_wpa_begin(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto,
 int ncfg_wpa_begin_akm(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, unsigned akm,
     const uint8_t pmk[NCFG_WPA_PMK_LEN], const uint8_t own[6], const uint8_t theirs[6],
     const uint8_t *asked, size_t asked_length, const uint8_t *seen, size_t seen_length);
+
+/*
+ * AKM 4's, the first association in a mobility domain (10.1112): as ncfg_wpa_begin_akm,
+ * PMK_R1 the key, R1_NAME its name, MOBILITY and FT the association answer's mobility
+ * domain and FT elements, each whole. ASKED is the RSN element of the association; message
+ * 2 carries it with R1_NAME as its PMKID, then MOBILITY and FT, as 12.7.6.3 has it.
+ */
+int ncfg_wpa_begin_ft(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, const uint8_t pmk_r1[NCFG_WPA_PMK_LEN],
+    const uint8_t r1_name[16], const uint8_t own[6], const uint8_t theirs[6], const uint8_t *seen,
+    size_t seen_length, const uint8_t mobility[5], const uint8_t *ft, size_t ft_length);
+
+/*
+ * After a fast transition to THEIRS (10.1112): its keys in force without a 4-way, KEYS
+ * the transition's PTK and GTK the group key it carried, numbered GTK_INDEX; the exchange
+ * begun afresh for that access point as ncfg_wpa_begin_ft, so that its later key frames
+ * are read with those keys. 1, or 0 where any of it cannot be.
+ */
+int ncfg_wpa_ft_moved(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, const uint8_t pmk_r1[NCFG_WPA_PMK_LEN],
+    const uint8_t r1_name[16], const uint8_t own[6], const uint8_t theirs[6], const uint8_t *seen,
+    size_t seen_length, const uint8_t mobility[5], const uint8_t *ft, size_t ft_length,
+    const ncfg_wpa_keys_t *keys, const uint8_t gtk[NCFG_WPA_TK_LEN], uint8_t gtk_index);
 
 /* One frame from the access point. OUT is written whole every time, and holds keys:
  * `ncfg_wpa_outcome_forget` when they have gone to the kernel. */

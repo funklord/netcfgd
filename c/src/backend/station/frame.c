@@ -287,6 +287,58 @@ size_t ncfg_wpa_element_owe(uint8_t *out)
 	return length;
 }
 
+int ncfg_wpa_offered_ft(const uint8_t *element, size_t length, char *why, size_t why_size)
+{
+	const uint8_t *at = element + 2;
+	const uint8_t *end = element + length;
+	int            pairwise;
+	int            by_ft;
+	const char    *said = NULL;
+
+	if (!element || length < 2u || element[0] != 0x30 || element[1] != length - 2u ||
+	    end - at < 6 || little16(at) != 1u) {
+		ncfg_error_set(why, why_size, "says nothing of fast transition that can be read");
+		return 0;
+	}
+	at += 2;
+	if (!suite_is(at, 4)) {
+		said = "encrypts what it sends to everybody with something other than CCMP";
+	}
+	at += 4;
+	if (!suites(&at, end, 4, &pairwise) || !suites(&at, end, NCFG_WPA_AKM_FT_PSK, &by_ft)) {
+		said = "says nothing of fast transition that can be read";
+	} else if (!said && !pairwise) {
+		said = "offers no CCMP";
+	} else if (!said && !by_ft) {
+		said = "offers no fast transition by a passphrase (FT-PSK)";
+	} else if (!said && end - at >= 2 && (little16(at) & 0x0040u)) {
+		said = "requires protected management frames with fast transition, which netcfgd's own "
+		       "station does not do yet";
+	}
+	if (said) {
+		ncfg_error_set(why, why_size, "%s", said);
+		return 0;
+	}
+	return 1;
+}
+
+size_t ncfg_wpa_element_ft(uint8_t *out, const uint8_t *name)
+{
+	/* WPA2's, AKM 4; with a name, its PMKID count and the one PMKID after the
+	 * capabilities, as 9.4.2.24.1 orders them. */
+	size_t length = ncfg_wpa_element(out);
+
+	out[19] = (uint8_t)NCFG_WPA_AKM_FT_PSK;
+	if (name) {
+		out[length] = 1u;
+		out[length + 1u] = 0u;
+		memcpy(out + length + 2u, name, 16);
+		length += 18u;
+		out[1] = (uint8_t)(length - 2u);
+	}
+	return length;
+}
+
 size_t ncfg_wpa_element(uint8_t *out)
 {
 	static const uint8_t element[] = { 0x30, 0x14, 0x01, 0x00, 0x00, 0x0f, 0xac, 0x04,
@@ -315,6 +367,15 @@ int ncfg_wpa_key_data_read(const uint8_t *data, size_t length, ncfg_wpa_key_data
 		if (element[0] == 0x30 && !out->rsn) {
 			out->rsn = element;
 			out->rsn_length = size + 2u;
+		} else if (element[0] == 54u && !out->mobility) {
+			/* The mobility domain (9.4.2.46): its id two bytes and a byte of capability. */
+			if (size != 3u) {
+				return 0;
+			}
+			out->mobility = element;
+		} else if (element[0] == 55u && !out->ft) {
+			out->ft = element;
+			out->ft_length = size + 2u;
 		} else if (element[0] == 0xdd && size >= 6u && suite_is(element + 2, 1)) {
 			if (out->gtk) {
 				return 0; /* two group keys: which one is a guess */

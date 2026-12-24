@@ -1,0 +1,132 @@
+#!/bin/sh
+# A walk between two of netcfgd's own access points of one network, offering
+# FT-PSK, by netcfgd's own station (project.md 10.1112), on an air of hull's:
+# two vms each an access point, channels 1 and 6, 60 m apart, and a third the
+# station, which joins the first from 5 m and walks to 5 m from the second in
+# 20 s. The default model and no shadowing or fading, so each link is -41 dBm
+# at 5 m and -72 at 55 m, and the walk is the same every run.
+#
+#     sh tests/hull/air-ft/run.sh HULL     from the repository's root, after
+#                                          `make -C c`
+#
+# WHAT IS ASSERTED, AND BY WHOM
+#   That the station joined the first access point by a first association in
+#   the mobility domain -- the kernel's AssocResp, the station's word, and no
+#   transition before the walk: the control -- and moved to the second by a
+#   fast transition: the kernel's ReassocResp from the second, which nothing
+#   but a transition asks for, the station's word that the reassociation's MIC
+#   held, hostapd on the second holding it by AKM 4 and let in, and no join
+#   afresh. The longest gap in the ping across the move is said, not judged.
+#
+# HOW IT STOPS: every machine is under `timeout`, each script ends by its own
+# clock, hostapd with its machine; the core is this run's own, under
+# AIR_FT_DIR, removed at the start of the next run.
+set -u
+HULL=$1
+here=tests/hull/air-ft
+[ -d "$here" ] || { echo "air-ft: run this from the repository's root"; exit 1; }
+[ -x c/netcfgd ] || { echo "air-ft: build the C first: make -C c"; exit 1; }
+for tool in /usr/sbin/hostapd /usr/sbin/hostapd_cli /usr/sbin/iw; do
+	[ -x "$tool" ] || { echo "air-ft: skipped: the host has no $tool, which the run needs"; exit 0; }
+done
+dir=${AIR_FT_DIR:-build/air-ft}
+case "$dir" in
+	/*|*..*) echo "air-ft: AIR_FT_DIR must be relative and inside the tree" >&2; exit 1 ;;
+esac
+rm -rf "${dir:?}"
+mkdir -p "$dir/run" "$dir/payload"
+dir=$(cd "$dir" && pwd)
+chmod 700 "$dir/run"
+XDG_RUNTIME_DIR=$dir/run
+export XDG_RUNTIME_DIR
+cp c/netcfgd "$dir/payload/netcfgd"
+ln -s netcfgd "$dir/payload/ncfg"
+cp "$here/ap.sh" "$here/station.sh" "$dir/payload/"
+air=ft-$$
+seconds=170
+
+machine() { # NAME COMMAND...
+	name=$1
+	shift
+	printf '(machine (source "dir:/") (backend vm) (mutable overlay) (network none) (hostname "%s") (wifi (air "%s") (radios 1)) (volumes (volume (host "%s") (guest "/payload") (mode ro))) (command "/bin/sh" %s))\n' \
+		"$name" "$air" "$dir/payload" "$*" > "$dir/$name.conf"
+}
+machine ap1 "\"/payload/ap.sh\" \"1\" \"$((seconds + 20))\""
+machine ap2 "\"/payload/ap.sh\" \"6\" \"$((seconds + 20))\""
+machine sta "\"/payload/station.sh\" \"$seconds\""
+
+# `hull air` until the machine is on the air, twenty seconds at most.
+air() {
+	tries=0
+	until "$HULL" air "$air" "$@" > "$dir/air.out" 2>&1; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 40 ] || { cat "$dir/air.out"; return 1; }
+		sleep 0.5
+	done
+}
+
+(cd / && timeout -k 2 280 "$HULL" run -f "$dir/ap1.conf" > "$dir/ap1.out" 2>&1) &
+ap1=$!
+(cd / && timeout -k 2 280 "$HULL" run -f "$dir/ap2.conf" > "$dir/ap2.out" 2>&1) &
+ap2=$!
+sleep 3
+(cd / && timeout -k 2 260 "$HULL" run -f "$dir/sta.conf" > "$dir/sta.out" 2>&1) &
+sta=$!
+told=""
+air place ap1 0 0 && air place ap2 60 0 && air place sta 5 0 && told=placed
+tries=0
+until grep -q '^s .* bssid=' "$dir/sta.out" 2> /dev/null || [ "$tries" -ge 450 ]; do
+	sleep 0.2
+	tries=$((tries + 1))
+done
+grep -q '^s .* bssid=' "$dir/sta.out" && told="$told joined"
+sleep 10
+grep -q '^s ' "$dir/sta.out" && tail -n 1 "$dir/sta.out" | grep -q 'bssid=' && told="$told held"
+"$HULL" air "$air" move sta 55 0 20 55 0 60 > "$dir/move.out" 2>&1 && told="$told walked"
+wait $sta
+wait $ap1
+wait $ap2
+
+bssid1=$(sed -n 's/^bssid=//p' "$dir/ap1.out" | head -1)
+bssid2=$(sed -n 's/^bssid=//p' "$dir/ap2.out" | head -1)
+station=$(sed -n 's/^address: //p' "$dir/sta.out" | head -1)
+failed=0
+say() { echo "air-ft: $*"; }
+ok() { # $1 what, $2 0 for yes
+	if [ "$2" -eq 0 ]; then say "ok   $1"; else say "FAIL $1"; failed=1; fi
+}
+if [ "$told" != "placed joined held walked" ] || [ -z "$bssid1" ] || [ -z "$bssid2" ]; then
+	say "FAIL the walk did not happen: $told (access points ${bssid1:-?} and ${bssid2:-?})"
+	sed 's/^/    /' "$dir/air.out" "$dir/move.out" | head -20
+	tail -n 30 "$dir/sta.out" | sed 's/^/    sta: /'
+	tail -n 10 "$dir/ap1.out" | sed 's/^/    ap1: /'
+	exit 1
+fi
+say "access points $bssid1 and $bssid2; $(sed -n 's/^rendered: //p' "$dir/ap1.out" | head -1)"
+first=$(grep -m1 '^s .* bssid=' "$dir/sta.out" | sed 's/.*bssid=\([0-9a-f:]*\).*/\1/')
+last=$(grep '^s .* bssid=' "$dir/sta.out" | tail -n 1 | sed 's/.*bssid=\([0-9a-f:]*\).*/\1/')
+[ "$first" = "$bssid1" ]; ok "the station joined the first access point ($first)" $?
+grep -q "^kernel: .*RX AssocResp from $bssid1" "$dir/sta.out"
+ok "  by an association, as the kernel says it: the control" $?
+grep -q 'associated by fast transition in mobility domain' "$dir/sta.out"
+ok "  and the station says it was the first in a mobility domain" $?
+[ "$last" = "$bssid2" ]; ok "it is on the second when the walk ends ($last)" $?
+grep -q "^kernel: .*RX ReassocResp from $bssid2" "$dir/sta.out"
+ok "  by a reassociation, as the kernel says it, which only a transition asks for" $?
+grep -q "moved by fast transition to $bssid2" "$dir/sta.out"
+ok "  and the station that the reassociation's keys held" $?
+! grep -q -E 'joined afresh|leaving roam' "$dir/sta.out"
+ok "  with no join afresh" $?
+grep "^sta " "$dir/ap2.out" | grep -i "$station" | grep 'AKMSuiteSelector=00-0f-ac-4' | grep -q AUTHORIZED
+ok "  and hostapd on the second holds it by AKM 4, let in" $?
+# The longest gap between two pings answered, from the first answered after the join.
+gap=$(sed -n 's/^p \([0-9.]*\) .*/\1/p' "$dir/sta.out" |
+	awk 'NR > 1 && $1 - prev > worst { worst = $1 - prev } { prev = $1 } END { printf "%.1f", worst }')
+say "     the longest gap in the ping: ${gap} s"
+if [ "$failed" -ne 0 ]; then
+	grep -E '^(kernel|daemon|station log): ' "$dir/sta.out" | tail -n 60 | sed 's/^/    /'
+	grep -E '^(sta|hostapd): ' "$dir/ap2.out" | tail -n 20 | sed 's/^/    ap2: /'
+	say "VERDICT bad"
+	exit 1
+fi
+say "VERDICT ok"

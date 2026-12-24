@@ -107,7 +107,7 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 static void one_way(unsigned akm, const unsigned char *data, size_t length)
 {
 	static const ncfg_wpa_crypto_t crypto = { same_hash, copied, no_passphrase, zeros, NULL, same_hash256,
-		same_cmac };
+		same_cmac, NULL };
 	static const uint8_t           pmk[NCFG_WPA_PMK_LEN];
 	static const uint8_t           own[6] = { 2, 0, 0, 0, 0, 1 };
 	static const uint8_t           theirs[6] = { 2, 0, 0, 0, 0, 2 };

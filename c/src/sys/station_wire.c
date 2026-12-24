@@ -44,6 +44,9 @@ static int read_elements(const ncfg_wire_attr_t *elements, ncfg_station_point_t 
 		} else if (element[0] == 0x30u && out->security_length == 0u) {
 			memcpy(out->security, element, size + 2u);
 			out->security_length = size + 2u;
+		} else if (element[0] == 54u && size == 3u && !out->has_mobility) {
+			memcpy(out->mobility, element, 5u);
+			out->has_mobility = 1;
 		} else if (element[0] == 244u && size >= 1u) {
 			/* The RSNXE (9.4.2.241): its first byte's low four bits its length less
 			 * one, then capabilities; bit 5, SAE hash to element (10.1099). */
@@ -217,9 +220,9 @@ int ncfg_station_authenticate_open_request(ncfg_buf_t *out, const ncfg_genl_fami
 	return finish(out, family, NL80211_CMD_AUTHENTICATE, index, &attrs, seq, err, err_size);
 }
 
-int ncfg_station_associate_akm_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
-    const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t akm, uint32_t seq,
-    char *err, size_t err_size)
+int ncfg_station_authenticate_ft_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t seq, char *err,
+    size_t err_size)
 {
 	ncfg_buf_t attrs;
 
@@ -227,14 +230,52 @@ int ncfg_station_associate_akm_request(ncfg_buf_t *out, const ncfg_genl_family_t
 	ncfg_wire_attr_put(&attrs, NL80211_ATTR_MAC, point->bssid, sizeof(point->bssid));
 	ncfg_wire_attr_put(&attrs, NL80211_ATTR_SSID, point->ssid, point->ssid_length);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WIPHY_FREQ, point->frequency);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_AUTH_TYPE, NL80211_AUTHTYPE_FT);
 	ncfg_wire_attr_put(&attrs, NL80211_ATTR_IE, element, element_length);
-	/* 802.1X's AKM 1 (10.1105) is WPA2's, management frames as they come; its AKM 5 is
-	 * WPA2's with them protected; SAE's and OWE's are WPA3's, protected. */
-	if (akm != 1u) {
+	return finish(out, family, NL80211_CMD_AUTHENTICATE, index, &attrs, seq, err, err_size);
+}
+
+/* The association, from PREVIOUS where it is not NULL, which makes it a reassociation. */
+static int associate_from(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *previous, const uint8_t *element, size_t element_length,
+    uint32_t akm, uint32_t seq, char *err, size_t err_size);
+
+int ncfg_station_reassociate_ft_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t previous[6], const uint8_t *element, size_t element_length,
+    uint32_t seq, char *err, size_t err_size)
+{
+	return associate_from(out, family, index, point, previous, element, element_length, 4u, seq, err, err_size);
+}
+
+int ncfg_station_associate_akm_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t akm, uint32_t seq,
+    char *err, size_t err_size)
+{
+	return associate_from(out, family, index, point, NULL, element, element_length, akm, seq, err, err_size);
+}
+
+static int associate_from(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *previous, const uint8_t *element, size_t element_length,
+    uint32_t akm, uint32_t seq, char *err, size_t err_size)
+{
+	ncfg_buf_t attrs;
+
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_MAC, point->bssid, sizeof(point->bssid));
+	if (previous) {
+		ncfg_wire_attr_put(&attrs, NL80211_ATTR_PREV_BSSID, previous, 6);
+	}
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_SSID, point->ssid, point->ssid_length);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WIPHY_FREQ, point->frequency);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_IE, element, element_length);
+	/* 802.1X's AKM 1 (10.1105) and FT-PSK's AKM 4 (10.1112) are WPA2's, management frames
+	 * as they come; 802.1X's AKM 5 is WPA2's with them protected; SAE's and OWE's are
+	 * WPA3's, protected. */
+	if (akm != 1u && akm != 4u) {
 		ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_USE_MFP, NL80211_MFP_REQUIRED);
 	}
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WPA_VERSIONS,
-	    akm == 1u || akm == 5u ? NL80211_WPA_VERSION_2 : NL80211_WPA_VERSION_3);
+	    akm == 1u || akm == 4u || akm == 5u ? NL80211_WPA_VERSION_2 : NL80211_WPA_VERSION_3);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_CIPHER_SUITES_PAIRWISE, SUITE_CCMP);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_CIPHER_SUITE_GROUP, SUITE_CCMP);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac00u | (akm & 0xffu));

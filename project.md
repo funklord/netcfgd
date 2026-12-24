@@ -7073,6 +7073,57 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1112 802.11r's fast transition by a passphrase, in netcfgd's own station {#station-ft-psk}
+
+Status:  settled 2026-12-24
+Decides: station-ft-psk
+
+0348's four steps were done, and its record left 802.11r "wpa_supplicant's until a step of its
+own takes it on": netcfgd's station roamed (10.1091) by leaving and joining afresh. FT-PSK, AKM 4,
+over the air, is that step, on 0348's conditions.
+
+- **`ft.c` is the key hierarchy and the elements** (802.11-2020 12.7.1.7, 13.8): PMK-R0 and
+  PMKR0Name from the passphrase's PMK, PMK-R1 and PMKR1Name per access point, the PTK by
+  "FT-PTK", and the authentication and reassociation elements, the second signed by AES-128-CMAC
+  over SPA, AA, the sequence number and the RSN, mobility domain and FT elements. Every primitive
+  is Mbed TLS's; `ncfg_wpa_crypto_t` gained SHA-256, last, for the names.
+- **The first association in a mobility domain** is open authentication, then AKM 4 with the
+  beacon's mobility domain element; its answer names R0KH-ID and R1KH-ID, and `handshake.c`'s
+  4-way runs with PMK-R1, descriptor version 3. Message 2 carries the RSN element naming PMKR1Name
+  and the answer's mobility domain and FT elements; message 3 must name PMKR1Name, be the beacon's
+  RSN element besides its PMKID, and repeat those two elements byte for byte.
+- **A roam within the domain is a transition**: `keep` no longer ends for another access point
+  of it, but authenticates by algorithm 2, reassociates from the one held, checks the answer's MIC,
+  nonces, key holders and PMKR1Name, unwraps its group key, gives the kernel the keys and opens the
+  port, and goes on holding. A transition that fails is logged with its reason and the station joins
+  afresh, as before. The kernel ends the old association as it authenticates with the new one (it
+  says "disconnect from AP ... for new auth"), so a failed one is a join afresh in any case.
+- **A key is handed out once** (KRACK's FT case): an exchange is spent when its keys are read, its
+  SNonce cleared, and a second reassociation answer is refused however well signed.
+- **Preferred over WPA2's passphrase, never over SAE.** An access point offering FT-PSK in a
+  mobility domain is joined by it rather than by AKM 2, and one offering FT-PSK alone, which the
+  station left out before, is joined. One offering SAE beside it -- netcfgd's own access point with
+  `fast_roaming` and the default `wpa2+wpa3` -- is held by SAE, the stronger, and its roam stays a
+  join afresh until FT over SAE (AKM 9) is a step of its own; measured on the air below, where the
+  first run against that access point roamed by SAE each time. Management frames protected
+  with FT-PSK are not done: an access point requiring them is left out, as with AKM 2.
+- Tests: `ft_test` plays the access point from the standard's formulas over OpenSSL (`dlopen`) --
+  the keys and names, the 4-way of a first association and three altered message 3s, a transition
+  with its MIC (seq 5 and 6) and group key, the same reassociation answer refused a second time,
+  and the group key changed afterwards under the transition's KCK; with FT-PTK's label altered, 11
+  checks fail. `fuzz/ft_element` drives the readers, a transition and a first association's 4-way.
+  `make hull-station STATION_ONLY=ft` joins hostapd's FT-PSK-only and mixed networks by AKM 4, and
+  follows both keys changed under it. **`make hull-air-ft`** walks netcfgd's station between two of
+  netcfgd's own access points (`proto = "wpa2"`) on hull's air: the kernel's AssocResp, then its
+  ReassocResp from the second, 55 ms after it left the first; the station's word that the keys held;
+  hostapd on the second holding it by AKM 4, let in. The control is the first association, and the
+  run against SAE-offering access points, which failed every transition assertion. libFuzzer ran
+  `ft_element` 343,267 times in two minutes from the four seeds, with no crash.
+- **It costs 13,504 bytes** of the installed binary: 4,818,608 before and 4,832,112 after, both
+  linked by `make size` with the same local objects. The same tree linked from fmake's objects
+  measures 4,870,704, over the 4,860,000 budget and inside its 3% tolerance: the two builds of one
+  tree differ by about 38 KB, which the budget's note does not account for.
+
 ## 10.1107 OWE's transition mode: the open network's hidden twin {#station-owe-transition}
 
 Status:  settled 2026-12-24

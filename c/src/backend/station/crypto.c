@@ -39,6 +39,15 @@ static int hmac_sha256(void *context, const uint8_t *key, size_t key_length, con
 	return sha256 && mbedtls_md_hmac(sha256, key, key_length, data, length, out) == 0;
 }
 
+/* Fast transition's names (10.1112). */
+static int sha256(void *context, const uint8_t *data, size_t length, uint8_t out[32])
+{
+	const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+
+	(void)context;
+	return info && mbedtls_md(info, data, length, out) == 0;
+}
+
 static int aes_cmac(void *context, const uint8_t key[16], const uint8_t *data, size_t length,
     uint8_t out[16])
 {
@@ -100,7 +109,7 @@ static int random_bytes(void *context, uint8_t *out, size_t length)
 }
 
 static const ncfg_wpa_crypto_t mbedtls_crypto = { hmac_sha1, key_unwrap, pbkdf2_sha1,
-	random_bytes, NULL, hmac_sha256, aes_cmac };
+	random_bytes, NULL, hmac_sha256, aes_cmac, sha256 };
 
 const ncfg_wpa_crypto_t *ncfg_wpa_crypto(void)
 {

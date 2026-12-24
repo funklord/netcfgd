@@ -218,6 +218,23 @@ static void replies(void)
 		    "  and a twin whose SSID runs past its element is no twin");
 		ncfg_buf_free(&payload);
 	}
+	{
+		/* A mobility domain, 01ff, fast transition over the air (10.1112); and one of four
+		 * bytes, which is none. */
+		static const uint8_t domain[] = { 0, 4, 'H', 'a', 'l', 'l', 54, 3, 0x01, 0xff, 0x00 };
+		static const uint8_t long_one[] = { 0, 4, 'H', 'a', 'l', 'l', 54, 4, 0x01, 0xff, 0x00, 0x00 };
+
+		heard(&payload, 1, domain, sizeof(domain));
+		check(ncfg_station_point_parse(payload.data, payload.length, &point, err, sizeof(err)) &&
+		        point.has_mobility && memcmp(point.mobility, domain + 6, 5) == 0,
+		    "an access point heard says its mobility domain, the element whole");
+		ncfg_buf_free(&payload);
+		heard(&payload, 1, long_one, sizeof(long_one));
+		check(ncfg_station_point_parse(payload.data, payload.length, &point, err, sizeof(err)) &&
+		        !point.has_mobility,
+		    "  and an element of another length than three is none");
+		ncfg_buf_free(&payload);
+	}
 }
 
 /* News CMD about interface INDEX, with STATUS or REASON where not -1. */
@@ -340,6 +357,41 @@ static void sae_messages(void)
 	    "  and associates by AKM 18, protected management frames required");
 	ncfg_buf_free(&body);
 	ncfg_buf_free(&message);
+
+	/* Fast transition's (10.1112): the first association by AKM 4, management frames as
+	 * they come; an authentication of algorithm 2 with the elements; a reassociation. */
+	{
+		static const uint8_t ies[] = { 54, 3, 0x01, 0xff, 0x00, 55, 2, 0, 0 };
+		static const uint8_t previous[6] = { 2, 0, 0, 0, 0, 1 };
+
+		ncfg_buf_init(&message, 0);
+		check(is(&message, ncfg_station_associate_akm_request(&message, &family, 7, &point, element, length, 4u, 15,
+		          err, sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
+		        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac04u) && lacks(&attrs, NL80211_ATTR_USE_MFP) &&
+		        has_number(&attrs, NL80211_ATTR_WPA_VERSIONS, NL80211_WPA_VERSION_2) &&
+		        lacks(&attrs, NL80211_ATTR_PREV_BSSID),
+		    "FT's first association is by AKM 4, WPA2's, management frames as they come");
+		ncfg_buf_free(&body);
+		ncfg_buf_free(&message);
+		ncfg_buf_init(&message, 0);
+		check(is(&message, ncfg_station_authenticate_ft_request(&message, &family, 7, &point, ies, sizeof(ies), 16,
+		          err, sizeof(err)), NL80211_CMD_AUTHENTICATE, &body, &attrs) &&
+		        has_number(&attrs, NL80211_ATTR_AUTH_TYPE, NL80211_AUTHTYPE_FT) &&
+		        has(&attrs, NL80211_ATTR_IE, ies, sizeof(ies)) && lacks(&attrs, NL80211_ATTR_SAE_DATA) &&
+		        has(&attrs, NL80211_ATTR_MAC, point.bssid, 6),
+		    "  the transition authenticates by algorithm 2 with its elements");
+		ncfg_buf_free(&body);
+		ncfg_buf_free(&message);
+		ncfg_buf_init(&message, 0);
+		check(is(&message, ncfg_station_reassociate_ft_request(&message, &family, 7, &point, previous, ies,
+		          sizeof(ies), 17, err, sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
+		        has(&attrs, NL80211_ATTR_PREV_BSSID, previous, 6) &&
+		        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac04u) && has(&attrs, NL80211_ATTR_IE, ies, sizeof(ies)) &&
+		        lacks(&attrs, NL80211_ATTR_USE_MFP),
+		    "  and reassociates from the access point it leaves, by AKM 4");
+		ncfg_buf_free(&body);
+		ncfg_buf_free(&message);
+	}
 
 	/* The access point's commit: a management header, SAE (3), sequence 1, status 126. */
 	memset(frame, 0, sizeof(frame));

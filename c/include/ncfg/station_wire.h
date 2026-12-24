@@ -34,6 +34,10 @@ typedef struct {
 	uint8_t  owe_twin_bssid[6];
 	uint8_t  owe_twin_ssid[32];
 	size_t   owe_twin_ssid_length;
+	/* 802.11r's mobility domain element (9.4.2.46), whole: id 54, length 3, its id two
+	 * bytes and a byte of capability; where it offers fast transition (10.1112). */
+	int      has_mobility;
+	uint8_t  mobility[5];
 } ncfg_station_point_t;
 
 /* One message of a `GET_SCAN` dump (`ncfg_wds_heard_request`). 0 for one that names no
@@ -92,6 +96,21 @@ int ncfg_station_associate_akm_request(ncfg_buf_t *out, const ncfg_genl_family_t
     const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t akm, uint32_t seq,
     char *err, size_t err_size);
 
+/*
+ * Fast transition's (10.1112). Its first association is ncfg_station_associate_akm_request
+ * with AKM 4 and ELEMENT its RSN and mobility domain elements, management frames as they
+ * come. The transition is an authentication of algorithm 2 to POINT with ELEMENT -- RSN,
+ * mobility domain and FT elements, `ft.h`'s -- and a reassociation from PREVIOUS, as the
+ * kernel makes it where it is told the access point left: the answer to each comes back in
+ * its event's `body`.
+ */
+int ncfg_station_authenticate_ft_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t seq, char *err,
+    size_t err_size);
+int ncfg_station_reassociate_ft_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t previous[6], const uint8_t *element, size_t element_length,
+    uint32_t seq, char *err, size_t err_size);
+
 /* Give the kernel the management group key (BIP-CMAC-128), numbered 4 or 5, its
  * packet number PN six bytes. */
 int ncfg_station_management_key_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
@@ -110,8 +129,11 @@ typedef enum {
 	                               `auth_seq`, `code` its status, `body` what follows */
 } ncfg_station_news_t;
 
-/* An authentication frame's body as SAE's are: a commit with a token at most. */
-#define NCFG_STATION_AUTH_BODY_MAX 512u
+/* An authentication frame's body as SAE's are, a commit with a token at most, or an
+ * association answer's elements: FT's reassociation answer carries its RSN, mobility
+ * domain and FT elements, the group key wrapped in the last, beside the rates and the
+ * radio's capabilities (10.1112). */
+#define NCFG_STATION_AUTH_BODY_MAX 1024u
 
 typedef struct {
 	ncfg_station_news_t news;
