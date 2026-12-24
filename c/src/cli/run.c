@@ -32,6 +32,7 @@
 #include "cli_internal.h"
 #include "subcommand_internal.h"
 
+#include "ncfg/managed_switch.h"
 #include "ncfg/apply.h"
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
@@ -418,6 +419,94 @@ static int wireless_interface(const ncfg_cli_options_t *options, const char *giv
  * (0329): the daemon holds its interface with a `switch` and applies it
  * before answering. So this says it asked, and `ncfg status` says what is.
  */
+/*
+ * `ncfg switch show NAME` (10.1117): the switch a `managed_switch` block names,
+ * read over SNMP now and printed in the block's own spelling, so an operator
+ * starts a block from what the switch holds. Its secrets are the block's
+ * references, under the configuration directory this invocation resolved.
+ */
+static int command_switch(const ncfg_cli_options_t *options, const char **positional, size_t count)
+{
+	char                   err[NCFG_ERROR_MAX] = "";
+	char                   run_dir[NCFG_CLI_TEXT_MAX];
+	char                   config_dir[NCFG_CLI_TEXT_MAX];
+	char                   secrets_dir[NCFG_CLI_TEXT_MAX];
+	ncfg_secret_resolver_t secrets;
+	ncfg_document_t       *document;
+	ncfg_snmp_session_t   *session;
+	ncfg_msw_state_t       state;
+	size_t                 at;
+	int                    found = -1;
+
+	if (count != 2u || strcmp(positional[0], "show") != 0) {
+		return fail("usage: ncfg switch show NAME, where NAME is a `managed_switch` block's");
+	}
+	document = compile_config(options, run_dir, sizeof(run_dir), NULL, 0, err, sizeof(err));
+	if (!document) {
+		return fail(err);
+	}
+	for (at = 0; at < document->managed_switch_count; at++) {
+		if (strcmp(document->managed_switches[at].name, positional[1]) == 0) {
+			found = (int)at;
+		}
+	}
+	if (found < 0) {
+		ncfg_document_free(document);
+		(void)snprintf(err, sizeof(err), "no `managed_switch` block is named `%s`", positional[1]);
+		return fail(err);
+	}
+	memset(&secrets, 0, sizeof(secrets));
+	(void)ncfg_config_resolve_dir(options ? options->config_dir : NULL, config_dir, sizeof(config_dir));
+	if (config_dir[0] && (size_t)snprintf(secrets_dir, sizeof(secrets_dir), "%s/secrets", config_dir) <
+	                         sizeof(secrets_dir)) {
+		secrets.secrets_dir = secrets_dir;
+	}
+	session = ncfg_msw_connect(&document->managed_switches[found], secrets.secrets_dir ? &secrets : NULL,
+	    err, sizeof(err));
+	if (!session || !ncfg_msw_read(session, positional[1], &state, err, sizeof(err))) {
+		ncfg_snmp_close(session);
+		ncfg_document_free(document);
+		return fail(err);
+	}
+	printf("switch %s at %s: sysObjectID %s, sysName \"%s\"\n", positional[1],
+	    document->managed_switches[found].address, state.object_id[0] ? state.object_id : "none",
+	    state.system_name);
+	if (!state.standard_vlans) {
+		printf("  no dot1qVlanStaticTable: it does not take VLANs over SNMP's standard MIB\n");
+	}
+	printf("\tvlans = [");
+	for (at = 0; at < state.vlan_count; at++) {
+		ncfg_buf_t line;
+
+		ncfg_buf_init(&line, 0);
+		ncfg_msw_vlan_text(&state, &state.vlans[at], &line);
+		printf("%s\"%s\"", at ? ", " : "", ncfg_buf_text(&line));
+		ncfg_buf_free(&line);
+	}
+	printf("]\n\tvlan_names = [");
+	for (at = 0, count = 0; at < state.vlan_count; at++) {
+		if (state.vlans[at].name[0]) {
+			printf("%s\"%u: %s\"", count++ ? ", " : "", state.vlans[at].vid, state.vlans[at].name);
+		}
+	}
+	printf("]\n");
+	for (at = 0; at < state.port_count; at++) {
+		const ncfg_msw_port_t *port = &state.ports[at];
+
+		if (!port->bridge_port) {
+			continue;
+		}
+		printf("\t# port \"%s\": PVID %u, %s, PoE %s%s%s\n", port->name, port->pvid,
+		    port->enabled == 1 ? "enabled" : port->enabled == 0 ? "disabled" : "state unread",
+		    port->poe == 1 ? "on" : port->poe == 0 ? "off" : "none",
+		    port->alias[0] ? ", alias " : "", port->alias);
+	}
+	ncfg_msw_state_free(&state);
+	ncfg_snmp_close(session);
+	ncfg_document_free(document);
+	return NCFG_CLI_EXIT_OK;
+}
+
 static int command_tunnel(const ncfg_cli_options_t *options, const char **positional,
     size_t count)
 {
@@ -3734,6 +3823,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "tunnel") == 0) {
 		return command_tunnel(options, positional, count);
+	}
+	if (strcmp(command, "switch") == 0) {
+		return command_switch(options, positional, count);
 	}
 	if (strcmp(command, "slot") == 0) {
 		return command_slot(options, positional, count);

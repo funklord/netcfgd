@@ -54,6 +54,8 @@
 #   make switch-rig-check -- a simulated managed switch configured over SNMP:
 #                         a VLAN bridge behind snmpd in a namespace; not in
 #                         check, and skips without net-snmp
+#   make switch-check  -- netcfgd's `managed_switch` set on that simulated
+#                         switch by `ncfg plan` and `ncfg apply`
 #   make fuzz          -- the C parsers, fuzzed. The committed corpus is
 #                         replayed by `make c-test` with no clang needed
 #   make linkage       -- what the shipped binaries are allowed to link
@@ -4660,6 +4662,21 @@ switch-rig-check:
 	fi; \
 	timeout -k 10 $(SWITCH_RIG_TIMEOUT) unshare -rn \
 		sh tests/switch/rig.sh -- sh tests/switch/check.sh
+
+# netcfgd's own `managed_switch` set on the same simulated switch (10.1117):
+# `ncfg plan` and `ncfg apply` over SNMP v3, the kernel's bridge read back,
+# a second plan empty, the old table put back, a lockout refused. It builds
+# c/ncfg first; skips as switch-rig-check does without net-snmp.
+.PHONY: switch-check
+switch-check: export PATH := /usr/sbin:/sbin:$(PATH)
+switch-check:
+	@$(MAKE) --no-print-directory -C c ncfg
+	@if ! command -v snmpd >/dev/null 2>&1; then \
+		echo "switch-check: skipping: no snmpd (Debian package snmpd)"; \
+		exit 0; \
+	fi; \
+	timeout -k 10 $(SWITCH_RIG_TIMEOUT) unshare -rn \
+		sh tests/switch/rig.sh -- sh tests/switch/switch_check.sh
 
 # The TARGETS block in the header is the one statement of what the targets
 # are, and this reads it back rather than repeating it: a list written twice
