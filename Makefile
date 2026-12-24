@@ -2742,12 +2742,18 @@ hull-air-walk-control:
 	@$(MAKE) --no-print-directory -C c
 	@timeout -k 30 700 sh tests/hull/air-walk/walks.sh $(HULL) wpa_supplicant $(AIR_WALK_SEEDS)
 
-# 802.11r by netcfgd's own station (10.1112): a walk between two of netcfgd's own
-# access points of one network, on an air of hull's, that must be a fast
-# transition -- the kernel's reassociation, the station's word and hostapd's.
+# 802.11r by netcfgd's own station (10.1112, 10.1113): a walk between two of
+# netcfgd's own access points of one network, on an air of hull's, that must be
+# a fast transition -- the kernel's reassociation, the station's word and
+# hostapd's. Twice: FT-PSK by `proto = "wpa2"` access points, then FT-SAE by
+# netcfgd's defaults with a `roaming_key`, whose keys cross a wired segment.
+# AIR_FT_WAYS runs one of them.
+AIR_FT_WAYS ?= psk sae
 hull-air-ft:
 	@$(MAKE) --no-print-directory -C c
-	@timeout -k 30 400 sh tests/hull/air-ft/run.sh $(HULL)
+	@for way in $(AIR_FT_WAYS); do \
+		timeout -k 30 400 sh tests/hull/air-ft/run.sh $(HULL) $$way || exit 1; \
+	done
 
 # Fast roaming between two access points netcfgd runs (10.587): one vm, three
 # hwsim radios, a station that roams between two `access_point` blocks and must

@@ -7073,6 +7073,69 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1113 802.11r over SAE, and fast transition with management frames protected {#station-ft-sae}
+
+Status:  settled 2026-12-24
+Decides: station-ft-sae
+
+10.1112 left two things: FT over SAE, AKM 9, and FT-PSK where an access point requires
+protected management frames. The first is what netcfgd's own fast-roaming access point offers
+by default -- `wpa2+wpa3` with a `roaming_key` renders `WPA-PSK FT-PSK SAE FT-SAE` -- so the
+station, held there by SAE, still roamed by leaving and joining afresh. Both are here, on 0348's
+conditions.
+
+- **One way of holding, carried by the exchange.** `ncfg_wpa_ft_way_t` says the AKM, 4 or 9,
+  whether management frames are protected, and the RSNXE the association carried; PMK-R0 is made
+  with it and every exchange of the mobility domain follows it. AKM 9's are protected always;
+  AKM 4's where the beacon's RSN capabilities say MFPR, and as they come where it only says MFPC,
+  as before. A roam within the domain is a transition only to an access point offering the same
+  AKM with the same protection; anything else is a join afresh, logged as before.
+- **FT-SAE's first association** is SAE -- by hash to element or by hunting and pecking, as
+  10.1099 has it, the authentication split from SAE's own association so both use it -- then
+  AKM 9 with SAE's RSN element (MFPR and MFPC, BIP-CMAC-128) and the mobility domain element.
+  XXKey is SAE's PMK; the hierarchy is SHA-256's, as for AKM 4 (802.11-2020 12.7.1.7.3). Its
+  key frames are of descriptor version 0, AKM-defined, as SAE's, signed by AES-128-CMAC.
+- **Hash to element's RSNXE goes where wpa_supplicant puts it** (2.10's `wpa_ft.c`, read for
+  this): in the association, in message 2 (hostapd holds message 2's RSNXE to the
+  association's), in the authentication, and in the reassociation, there counted as the fourth
+  element the MIC covers and said used in the MIC control (13.8.4). An access point answering
+  with its own RSNXE counted is read as 10.1112 already did.
+- **The management group key is required where frames are protected**: message 3 without the
+  IGTK KDE is refused, and so is a reassociation answer without the IGTK subelement, however
+  well signed. After a transition the IGTK goes to the kernel with the pairwise and group keys,
+  and is recorded in the exchange, so a later group rekey repeating it installs nothing twice.
+  The association and the reassociation ask the kernel for MFP where the way protects frames.
+- **Preference**: FT-SAE before SAE where the access point offers it in a mobility domain, and
+  an FT-SAE-only network, left out before, is joined; FT-PSK before WPA2's passphrase, as
+  10.1112, now also where management frames are required.
+- Tests: `ft_test` runs its whole first association and transition four ways against the
+  OpenSSL-side access point -- FT-PSK, FT-PSK protected, FT-SAE by hash to element with its
+  RSNXE, FT-SAE by hunting and pecking -- with a message 3 and a reassociation answer lacking the
+  IGTK each refused; 110 checks. With AKM 9's descriptor version made 3, and with RSNXE_USED
+  never set, 18 of them fail. `station_wire_test` (46) has AKM 9's association and reassociation
+  and protected FT-PSK's. `make hull-station STATION_ONLY=ft` against hostapd, 25 checks: FT-PSK
+  requiring MFP joined by AKM 4 with `[MFP]`, through a group and management rekey; FT-SAE alone
+  by hash to element, by AKM 9 with `[MFP]`, its pairwise key changed by FT-SAE's 4-way again on
+  one association; SAE beside FT-SAE by hunting and pecking, joined by AKM 9; and netcfgd's own
+  four ways, joined by FT-SAE. `fuzz/ft_element` runs every input under FT-PSK and again under
+  FT-SAE with the RSNXE, with two seeds of the second, one standing through a transition, first
+  association and rekey and one refused for lacking the IGTK in both: 380,965 runs in two
+  minutes, no crash.
+- **`make hull-air-ft` walks both ways now** (`AIR_FT_WAYS`, default `psk sae`). The second
+  is netcfgd's own defaults on both access points, `wpa2+wpa3` with a `roaming_key`, each radio
+  bridged to a wired segment between the two machines -- FT-SAE's keys travel, and the access
+  points are named apart by their radios (10.587) -- so the two are one file of machines, each
+  writing its account to a shared volume. The station joins the first by SAE and AKM 9 (the
+  kernel's AssocResp, and its word of FT-SAE: the control) and, walked away, moves to the second
+  by a reassociation 140 ms after leaving the first; hostapd there holds it by AKM 9, `[MFP]`,
+  let in; no join afresh; the longest gap in a 200 ms ping 1.2 s. The second access point signed
+  the transition with a PMK-R1 that only the first, the R0 key holder, could give it, so the keys
+  crossed the wire. FT-PSK's walk passes as before (0.4 s). The counterfactual is 10.1112's: the
+  same station before this held such access points by SAE and failed every transition check.
+- **It costs 4,200 bytes by `make size`**: 4,836,312 against 10.1112's 4,832,112, under the
+  4,860,000 line. Linked by fmake the same tree measures 4,873,144 against 4,870,704, 2,440 more
+  -- over the line as it already was, inside the 3% tolerance. The budget is not raised here.
+
 ## 10.1112 802.11r's fast transition by a passphrase, in netcfgd's own station {#station-ft-psk}
 
 Status:  settled 2026-12-24
@@ -7106,7 +7169,8 @@ over the air, is that step, on 0348's conditions.
   `fast_roaming` and the default `wpa2+wpa3` -- is held by SAE, the stronger, and its roam stays a
   join afresh until FT over SAE (AKM 9) is a step of its own; measured on the air below, where the
   first run against that access point roamed by SAE each time. Management frames protected
-  with FT-PSK are not done: an access point requiring them is left out, as with AKM 2.
+  with FT-PSK are not done: an access point requiring them is left out, as with AKM 2. **Both
+  were taken on the same day by 10.1113.**
 - Tests: `ft_test` plays the access point from the standard's formulas over OpenSSL (`dlopen`) --
   the keys and names, the 4-way of a first association and three altered message 3s, a transition
   with its MIC (seq 5 and 6) and group key, the same reassociation answer refused a second time,

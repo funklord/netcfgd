@@ -1,6 +1,7 @@
 /*
- * ft.h -- 802.11r's fast transition by a passphrase, FT-PSK, the station's side
- * (project.md 10.1112, 0348's fifth step).
+ * ft.h -- 802.11r's fast transition, the station's side: by a passphrase, FT-PSK, and by
+ * SAE, FT-SAE, each with management frames protected where its way says so (project.md
+ * 10.1112 and 10.1113, 0348's fifth step).
  *
  * WHAT IT IS
  *   The key hierarchy (802.11-2020 12.7.1.7) and the elements of the two exchanges:
@@ -34,9 +35,11 @@
 #define NCFG_FT_R0KH_MAX 48u
 /* An element whole: the mobility domain's id, length, its id and capability byte. */
 #define NCFG_FT_MOBILITY_LEN 5u
-/* The elements one transition frame of ours carries: an RSN element with a PMKID, the
- * mobility domain, and an FT element with both key holders' names. */
-#define NCFG_FT_ELEMENTS_MAX (40u + NCFG_FT_MOBILITY_LEN + 2u + 82u + 8u + 2u + NCFG_FT_R0KH_MAX)
+/* The elements one transition frame of ours carries: an RSN element with a PMKID and a
+ * management cipher, the mobility domain, an FT element with both key holders' names, and
+ * an RSNXE. */
+#define NCFG_FT_ELEMENTS_MAX \
+	(44u + NCFG_FT_MOBILITY_LEN + 2u + 82u + 8u + 2u + NCFG_FT_R0KH_MAX + NCFG_WPA_RSNX_MAX)
 
 /* What an FT element says (9.4.2.47), pointing into it. */
 typedef struct {
@@ -81,8 +84,9 @@ int ncfg_ft_rsn_name(const uint8_t *rsn, size_t length, const uint8_t **name);
 int ncfg_ft_rsn_same(const uint8_t *a, size_t a_length, const uint8_t *b, size_t b_length);
 
 /* The first level of keys, held for as long as the mobility domain is: PMK-R0 and what
- * names it, and what every PMK-R1 is made with. */
+ * names it, what every PMK-R1 is made with, and the way every exchange of it is held. */
 typedef struct {
+	ncfg_wpa_ft_way_t way;
 	uint8_t pmk_r0[NCFG_WPA_PMK_LEN];
 	uint8_t r0_name[NCFG_FT_NAME_LEN];
 	uint8_t mobility[NCFG_FT_MOBILITY_LEN]; /* the access point's element, whole */
@@ -92,13 +96,15 @@ typedef struct {
 } ncfg_ft_root_t;
 
 /*
- * PMK-R0 and PMKR0Name from XXKEY, the passphrase's PMK (12.7.1.7.3): KDF-384 of it with
- * "FT-R0" over the SSID, the mobility domain's id, R0KH-ID and S0KH-ID. 1, or 0 where the
- * crypto refused or a length is not the standard's.
+ * PMK-R0 and PMKR0Name from XXKEY (12.7.1.7.3) -- the passphrase's PMK for AKM 4, SAE's for
+ * AKM 9, both by SHA-256: KDF-384 of it with "FT-R0" over the SSID, the mobility domain's id,
+ * R0KH-ID and S0KH-ID -- held with WAY. 1, or 0 where the crypto refused, WAY is no fast
+ * transition's, or a length is not the standard's.
  */
-int ncfg_ft_root(const ncfg_wpa_crypto_t *crypto, const uint8_t xxkey[NCFG_WPA_PMK_LEN], const uint8_t *ssid,
-    size_t ssid_length, const uint8_t mobility[NCFG_FT_MOBILITY_LEN], const uint8_t *r0kh, size_t r0kh_length,
-    const uint8_t own[6], ncfg_ft_root_t *out);
+int ncfg_ft_root(const ncfg_wpa_crypto_t *crypto, const ncfg_wpa_ft_way_t *way,
+    const uint8_t xxkey[NCFG_WPA_PMK_LEN], const uint8_t *ssid, size_t ssid_length,
+    const uint8_t mobility[NCFG_FT_MOBILITY_LEN], const uint8_t *r0kh, size_t r0kh_length, const uint8_t own[6],
+    ncfg_ft_root_t *out);
 
 /* PMK-R1 and PMKR1Name for the access point R1KH (12.7.1.7.4). */
 int ncfg_ft_r1(const ncfg_wpa_crypto_t *crypto, const ncfg_ft_root_t *root, const uint8_t r1kh[6],
@@ -145,8 +151,8 @@ typedef struct {
 
 /*
  * Begun for TARGET: a fresh SNonce, and the authentication's elements into OUT of CAP --
- * the RSN element naming PMKR0Name, the mobility domain, and an FT element with the
- * SNonce and R0KH-ID (13.8.2). Their length, or 0 with WHY.
+ * the RSN element naming PMKR0Name, the mobility domain, an FT element with the SNonce and
+ * R0KH-ID (13.8.2), and the way's RSNXE where it has one. Their length, or 0 with WHY.
  */
 size_t ncfg_ft_begin(ncfg_ft_t *ft, const ncfg_wpa_crypto_t *crypto, const ncfg_ft_root_t *root,
     const uint8_t target[6], uint8_t *out, size_t cap, char *why, size_t why_size);
@@ -155,15 +161,17 @@ size_t ncfg_ft_begin(ncfg_ft_t *ft, const ncfg_wpa_crypto_t *crypto, const ncfg_
  * The authentication answer's elements, BODY after its six fixed bytes. Their PMKID is
  * PMKR0Name, their mobility domain ours, their SNonce and R0KH-ID ours, and they name
  * R1KH-ID and an ANonce; from those, PMK-R1 and the PTK, and the reassociation's elements
- * with their MIC (seq 5), in `request`. 1, or 0 with WHY.
+ * with their MIC (seq 5), in `request` -- the RSNXE among them, counted and said used,
+ * where the way has one (13.8.4). 1, or 0 with WHY.
  */
 int ncfg_ft_answered(ncfg_ft_t *ft, const uint8_t *body, size_t length, char *why, size_t why_size);
 
 /*
  * The reassociation answer's elements: signed with the PTK's KCK (seq 6) over the elements
  * its MIC control counts, naming PMKR1Name, our mobility domain, our nonces and both key
- * holders; its group key unwrapped with the KEK into OUT. The exchange is spent either
- * way: a second answer is refused. 1, or 0 with WHY.
+ * holders; its group key unwrapped with the KEK into OUT, and its management group key,
+ * which a way protecting management frames requires. The exchange is spent either way: a
+ * second answer is refused. 1, or 0 with WHY.
  */
 int ncfg_ft_finished(ncfg_ft_t *ft, const uint8_t *body, size_t length, ncfg_ft_group_t *out, char *why,
     size_t why_size);

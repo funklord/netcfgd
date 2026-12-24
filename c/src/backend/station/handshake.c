@@ -26,9 +26,15 @@ static int by_sha1(unsigned akm)
 	return akm == NCFG_WPA_AKM_PSK || akm == NCFG_WPA_AKM_8021X;
 }
 
+/* Fast transition's AKMs (10.1112, 10.1113): keyed by its hierarchy, PMK-R1 the PMK. */
+static int by_ft(unsigned akm)
+{
+	return akm == NCFG_WPA_AKM_FT_PSK || akm == NCFG_WPA_AKM_FT_SAE;
+}
+
 /* The key descriptor version an AKM's frames carry: 2, HMAC-SHA1 and AES, for WPA2's;
  * 3, AES-128-CMAC, for 802.1X-SHA256's and FT-PSK's (10.1112); 0, "as the AKM has it",
- * for SAE's and OWE's. */
+ * for SAE's, FT-SAE's (10.1113) and OWE's. */
 static uint16_t descriptor_of(unsigned akm)
 {
 	return by_sha1(akm)                                                     ? 2u
@@ -36,11 +42,13 @@ static uint16_t descriptor_of(unsigned akm)
 	                                                                        : 0u;
 }
 
-/* Whether an AKM's network protects its management frames, so that message 3 has to carry
- * the key they are protected by: WPA3's, and 802.1X-SHA256's as netcfgd asks for it. */
-static int protects_management(unsigned akm)
+/* Whether an exchange protects its management frames, so that message 3 has to carry the
+ * key they are protected by: WPA3's, 802.1X-SHA256's as netcfgd asks for it, and a fast
+ * transition's where its way says so (10.1113). */
+static int protects_management(const ncfg_wpa_t *wpa)
 {
-	return akm == NCFG_WPA_AKM_SAE || akm == NCFG_WPA_AKM_OWE || akm == NCFG_WPA_AKM_8021X_SHA256;
+	return wpa->akm == NCFG_WPA_AKM_SAE || wpa->akm == NCFG_WPA_AKM_OWE ||
+	    wpa->akm == NCFG_WPA_AKM_8021X_SHA256 || wpa->protect;
 }
 
 static int same_secret(const uint8_t *a, const uint8_t *b, size_t length)
@@ -107,7 +115,7 @@ static int derive(const ncfg_wpa_t *wpa, const uint8_t *anonce, ncfg_wpa_keys_t 
 	uint8_t           round;
 	int               ok = 1;
 
-	if (wpa->akm == NCFG_WPA_AKM_FT_PSK) {
+	if (by_ft(wpa->akm)) {
 		/* FT's own (12.7.1.7.5): the PMK is PMK-R1, and the nonces and addresses go in
 		 * their own order, not the smaller first. */
 		return ncfg_ft_ptk(wpa->crypto, wpa->pmk, wpa->snonce, anonce, wpa->theirs, wpa->own, out);
@@ -144,9 +152,9 @@ static int mic_of(const ncfg_wpa_t *wpa, const uint8_t kck[16], const uint8_t *f
 	uint8_t whole[20];
 	int     ok;
 
-	/* AKM 8's and AKM 5's are AES-128-CMAC, all sixteen bytes; OWE's on group 19
+	/* AKM 8's, 5's, 4's and 9's are AES-128-CMAC, all sixteen bytes; OWE's on group 19
 	 * HMAC-SHA256, its first sixteen (10.1102); WPA2's HMAC-SHA1, its first sixteen. */
-	if (wpa->akm == NCFG_WPA_AKM_SAE || wpa->akm == NCFG_WPA_AKM_8021X_SHA256 || wpa->akm == NCFG_WPA_AKM_FT_PSK) {
+	if (wpa->akm == NCFG_WPA_AKM_SAE || wpa->akm == NCFG_WPA_AKM_8021X_SHA256 || by_ft(wpa->akm)) {
 		return wpa->crypto->aes_cmac(wpa->crypto->context, kck, frame, length, out);
 	}
 	if (wpa->akm == NCFG_WPA_AKM_OWE) {
@@ -284,7 +292,7 @@ static void third(ncfg_wpa_t *wpa, const ncfg_wpa_frame_t *frame, const ncfg_wpa
 		out->said = "message 3 is of another exchange than message 1";
 		return;
 	}
-	if (wpa->akm == NCFG_WPA_AKM_FT_PSK) {
+	if (by_ft(wpa->akm)) {
 		const uint8_t *name = NULL;
 
 		/* FT's message 3 (12.7.6.4) names PMKR1Name in its RSN element, which is otherwise
@@ -322,7 +330,7 @@ static void third(ncfg_wpa_t *wpa, const ncfg_wpa_frame_t *frame, const ncfg_wpa
 		out->said = "message 3 carries no group key this station can use";
 		return;
 	}
-	if (protects_management(wpa->akm) && !take_management(wpa, data, out)) {
+	if (protects_management(wpa) && !take_management(wpa, data, out)) {
 		out->verdict = NCFG_WPA_FAILED;
 		out->group = 0;
 		out->said = "message 3 carries no management group key, which protected management frames "
@@ -375,7 +383,7 @@ void ncfg_wpa_receive(ncfg_wpa_t *wpa, const uint8_t *bytes, size_t length, ncfg
 		          : wpa->akm == NCFG_WPA_AKM_OWE ? "a key frame of another kind than OWE's"
 		          : wpa->akm == NCFG_WPA_AKM_8021X ? "a key frame of another kind than 802.1X's"
 		          : wpa->akm == NCFG_WPA_AKM_8021X_SHA256 ? "a key frame of another kind than 802.1X-SHA256's"
-		          : wpa->akm == NCFG_WPA_AKM_FT_PSK ? "a key frame of another kind than fast transition's"
+		          : by_ft(wpa->akm) ? "a key frame of another kind than fast transition's"
 		                                                  : "a key frame of another kind than WPA2's with a passphrase";
 		return;
 	}
@@ -424,7 +432,7 @@ void ncfg_wpa_receive(ncfg_wpa_t *wpa, const uint8_t *bytes, size_t length, ncfg
 	} else {
 		/* A new management group key may come with a new group key; one that
 		 * does not come keeps the one in force. */
-		if (protects_management(wpa->akm) && data.igtk) {
+		if (protects_management(wpa) && data.igtk) {
 			(void)take_management(wpa, &data, out);
 		}
 		answer(wpa, &wpa->in_force, NCFG_WPA_INFO_SECURE, &frame, NULL, NULL, 0, out);
@@ -490,9 +498,9 @@ int ncfg_wpa_begin_akm(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, unsigne
 	if (!crypto || asked_length > sizeof(wpa->asked) || seen_length > sizeof(wpa->seen) ||
 	    asked_length == 0u || seen_length == 0u ||
 	    (akm != NCFG_WPA_AKM_PSK && akm != NCFG_WPA_AKM_SAE && akm != NCFG_WPA_AKM_OWE &&
-	        akm != NCFG_WPA_AKM_8021X && akm != NCFG_WPA_AKM_8021X_SHA256 && akm != NCFG_WPA_AKM_FT_PSK) ||
+	        akm != NCFG_WPA_AKM_8021X && akm != NCFG_WPA_AKM_8021X_SHA256 && !by_ft(akm)) ||
 	    ((akm == NCFG_WPA_AKM_SAE || akm == NCFG_WPA_AKM_8021X_SHA256) && (!crypto->hmac_sha256 || !crypto->aes_cmac)) ||
-	    (akm == NCFG_WPA_AKM_FT_PSK && (!crypto->hmac_sha256 || !crypto->aes_cmac || !crypto->sha256)) ||
+	    (by_ft(akm) && (!crypto->hmac_sha256 || !crypto->aes_cmac || !crypto->sha256)) ||
 	    (akm == NCFG_WPA_AKM_OWE && !crypto->hmac_sha256)) {
 		return 0;
 	}
@@ -508,31 +516,35 @@ int ncfg_wpa_begin_akm(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, unsigne
 	return 1;
 }
 
-int ncfg_wpa_begin_ft(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, const uint8_t pmk_r1[NCFG_WPA_PMK_LEN],
-    const uint8_t r1_name[16], const uint8_t own[6], const uint8_t theirs[6], const uint8_t *seen,
-    size_t seen_length, const uint8_t mobility[5], const uint8_t *ft, size_t ft_length)
+int ncfg_wpa_begin_ft(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, const ncfg_wpa_ft_way_t *way,
+    const uint8_t pmk_r1[NCFG_WPA_PMK_LEN], const uint8_t r1_name[16], const uint8_t own[6],
+    const uint8_t theirs[6], const uint8_t *seen, size_t seen_length, const uint8_t mobility[5],
+    const uint8_t *ft, size_t ft_length)
 {
 	/* Message 2's key data (12.7.6.3): the association's RSN element naming PMKR1Name, then
-	 * the association answer's mobility domain and FT elements as they came. */
+	 * the association answer's mobility domain and FT elements as they came, and the
+	 * association's RSNXE where it had one, which the access point holds message 2 to. */
 	uint8_t asked[NCFG_WPA_ELEMENT_MAX];
 	size_t  length;
 
-	if (!ft || ft_length < 2u || ft_length > NCFG_WPA_ELEMENT_MAX || !mobility || mobility[0] != 54u ||
-	    mobility[1] != 3u) {
+	if (!way || !by_ft(way->akm) || way->rsnx_length > sizeof(way->rsnx) || !ft || ft_length < 2u ||
+	    ft_length > NCFG_WPA_ELEMENT_MAX || !mobility || mobility[0] != 54u || mobility[1] != 3u) {
 		return 0;
 	}
-	length = ncfg_wpa_element_ft(asked, r1_name);
-	if (length + 5u + ft_length > sizeof(asked)) {
+	length = ncfg_wpa_element_ft(asked, way->akm, way->management, r1_name);
+	if (length + 5u + ft_length + way->rsnx_length > sizeof(asked)) {
 		return 0;
 	}
 	memcpy(asked + length, mobility, 5);
 	memcpy(asked + length + 5u, ft, ft_length);
 	length += 5u + ft_length;
-	if (!ncfg_wpa_begin_akm(wpa, crypto, NCFG_WPA_AKM_FT_PSK, pmk_r1, own, theirs, asked, length, seen,
-	        seen_length)) {
+	memcpy(asked + length, way->rsnx, way->rsnx_length);
+	length += way->rsnx_length;
+	if (!ncfg_wpa_begin_akm(wpa, crypto, way->akm, pmk_r1, own, theirs, asked, length, seen, seen_length)) {
 		explicit_bzero(asked, sizeof(asked));
 		return 0;
 	}
+	wpa->protect = way->management;
 	memcpy(wpa->ft_r1_name, r1_name, sizeof(wpa->ft_r1_name));
 	memcpy(wpa->ft_mobility, mobility, sizeof(wpa->ft_mobility));
 	memcpy(wpa->ft_element, ft, ft_length);
@@ -541,13 +553,16 @@ int ncfg_wpa_begin_ft(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, const ui
 	return 1;
 }
 
-int ncfg_wpa_ft_moved(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, const uint8_t pmk_r1[NCFG_WPA_PMK_LEN],
-    const uint8_t r1_name[16], const uint8_t own[6], const uint8_t theirs[6], const uint8_t *seen,
-    size_t seen_length, const uint8_t mobility[5], const uint8_t *ft, size_t ft_length,
-    const ncfg_wpa_keys_t *keys, const uint8_t gtk[NCFG_WPA_TK_LEN], uint8_t gtk_index)
+int ncfg_wpa_ft_moved(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, const ncfg_wpa_ft_way_t *way,
+    const uint8_t pmk_r1[NCFG_WPA_PMK_LEN], const uint8_t r1_name[16], const uint8_t own[6],
+    const uint8_t theirs[6], const uint8_t *seen, size_t seen_length, const uint8_t mobility[5],
+    const uint8_t *ft, size_t ft_length, const ncfg_wpa_keys_t *keys, const uint8_t gtk[NCFG_WPA_TK_LEN],
+    uint8_t gtk_index, const uint8_t *igtk, uint8_t igtk_index)
 {
-	if (gtk_index == 0u || gtk_index > 3u ||
-	    !ncfg_wpa_begin_ft(wpa, crypto, pmk_r1, r1_name, own, theirs, seen, seen_length, mobility, ft, ft_length)) {
+	if (gtk_index == 0u || gtk_index > 3u || (igtk && igtk_index != 4u && igtk_index != 5u) ||
+	    (way && way->management && !igtk) ||
+	    !ncfg_wpa_begin_ft(wpa, crypto, way, pmk_r1, r1_name, own, theirs, seen, seen_length, mobility, ft,
+	        ft_length)) {
 		return 0;
 	}
 	/* The reassociation agreed these, so they are in force with no 4-way; the replay counter
@@ -556,6 +571,10 @@ int ncfg_wpa_ft_moved(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, const ui
 	wpa->has_keys = 1;
 	memcpy(wpa->group[gtk_index], gtk, NCFG_WPA_TK_LEN);
 	wpa->has_group[gtk_index] = 1;
+	if (igtk) {
+		memcpy(wpa->management[igtk_index - 4u], igtk, NCFG_WPA_IGTK_LEN);
+		wpa->has_management[igtk_index - 4u] = 1;
+	}
 	return 1;
 }
 

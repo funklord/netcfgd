@@ -1,6 +1,8 @@
 /*
- * ft_test.c -- 802.11r's fast transition by a passphrase (`ft.h`, project.md 10.1112)
- * against an access point made here, and what a stranger can send in its place.
+ * ft_test.c -- 802.11r's fast transition (`ft.h`, project.md 10.1112 and 10.1113) against
+ * an access point made here, and what a stranger can send in its place: by a passphrase,
+ * by a passphrase with management frames protected, and by SAE with hash to element's
+ * RSNXE, each its first association and its transition.
  *
  * THE TWO HALVES ARE WRITTEN APART. The station's keys are Mbed TLS's, through
  * `ncfg_wpa_crypto`; the access point's are derived here from the standard's formulas
@@ -49,8 +51,24 @@ static const uint8_t ssid[] = "roam";
 static const uint8_t mobility[5] = { 54, 3, 0x01, 0xff, 0x00 };
 static const uint8_t r0kh[] = "02000000000a";
 /* A beacon offering WPA2's passphrase and FT-PSK, CCMP both ways, no PMKID. */
-static const uint8_t beacon[] = { 0x30, 0x18, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 2, 0, 0, 0x0f, 0xac, 2,
-	0, 0x0f, 0xac, 4, 0x00, 0 };
+static const uint8_t beacon_psk[] = { 0x30, 0x18, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 2, 0, 0, 0x0f, 0xac,
+	2, 0, 0x0f, 0xac, 4, 0x00, 0 };
+/* The same requiring protected management frames, MFPR and MFPC. */
+static const uint8_t beacon_psk_mfp[] = { 0x30, 0x18, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 2, 0, 0, 0x0f,
+	0xac, 2, 0, 0x0f, 0xac, 4, 0xc0, 0 };
+/* SAE and FT-SAE, protected management frames capable: WPA3's, as hostapd writes it with
+ * BIP-CMAC-128 left unsaid. */
+static const uint8_t beacon_sae[] = { 0x30, 0x18, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 2, 0, 0, 0x0f, 0xac,
+	8, 0, 0x0f, 0xac, 9, 0x80, 0 };
+/* Hash to element's RSNXE. */
+static const uint8_t rsnx_h2e[] = { 244, 1, 0x20 };
+static const uint8_t igtk[16] = { 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xeb, 0xec, 0xed, 0xee,
+	0xef, 0xe0 };
+
+/* The case under test: the way, and the beacon it is offered by. */
+static ncfg_wpa_ft_way_t way;
+static const uint8_t    *beacon = beacon_psk;
+static size_t            beacon_length = sizeof(beacon_psk);
 
 /* ---- the access point's keys, from the standard's formulas over OpenSSL ---- */
 
@@ -133,19 +151,20 @@ static void point_derive(const uint8_t psk[32], const uint8_t r1kh[6], const uin
 
 static size_t point_rsn(uint8_t *out, const uint8_t *name)
 {
-	memcpy(out, beacon, sizeof(beacon));
+	memcpy(out, beacon, beacon_length);
 	if (!name) {
-		return sizeof(beacon);
+		return beacon_length;
 	}
-	out[sizeof(beacon)] = 1;
-	out[sizeof(beacon) + 1] = 0;
-	memcpy(out + sizeof(beacon) + 2, name, 16);
-	out[1] = (uint8_t)(sizeof(beacon) + 18 - 2);
-	return sizeof(beacon) + 18;
+	out[beacon_length] = 1;
+	out[beacon_length + 1] = 0;
+	memcpy(out + beacon_length + 2, name, 16);
+	out[1] = (uint8_t)(beacon_length + 18 - 2);
+	return beacon_length + 18;
 }
 
-/* An FT element: COUNT for its MIC control, the two nonces, R1KH, a wrapped GTK where KEK is
- * not NULL, and R0KH. */
+/* An FT element: COUNT for its MIC control, RSNXE_USED where the way has an RSNXE and COUNT
+ * is not zero, the two nonces, R1KH, a wrapped GTK -- and IGTK where the way protects
+ * management frames -- where KEK is not NULL, and R0KH. */
 static size_t point_ft(uint8_t *out, uint8_t count, const uint8_t *anonce, const uint8_t *snonce,
     const uint8_t *r1kh, const uint8_t *kek, const uint8_t gtk[16])
 {
@@ -153,6 +172,7 @@ static size_t point_ft(uint8_t *out, uint8_t count, const uint8_t *anonce, const
 
 	memset(out, 0, at);
 	out[0] = 55;
+	out[2] = way.rsnx_length && count ? 1 : 0;
 	out[3] = count;
 	if (anonce) {
 		memcpy(out + 20, anonce, 32);
@@ -177,6 +197,19 @@ static size_t point_ft(uint8_t *out, uint8_t count, const uint8_t *anonce, const
 		(void)ssl_encrypt_key(kek, 128, &schedule);
 		(void)ssl_wrap(&schedule, NULL, out + at, gtk, 16);
 		at += 24;
+		if (way.management) {
+			/* Key id 4, IPN 6, key length 16, the key wrapped: 33 bytes. */
+			out[at++] = 4;
+			out[at++] = 2 + 6 + 1 + 24;
+			out[at++] = 4;
+			out[at++] = 0;
+			memset(out + at, 0, 6);
+			out[at] = 7;
+			at += 6;
+			out[at++] = 16;
+			(void)ssl_wrap(&schedule, NULL, out + at, igtk, 16);
+			at += 24;
+		}
 	}
 	out[at++] = 3;
 	out[at++] = sizeof(r0kh) - 1u;
@@ -186,9 +219,9 @@ static size_t point_ft(uint8_t *out, uint8_t count, const uint8_t *anonce, const
 	return at;
 }
 
-/* The MIC of 13.8.4: SPA || AA || SEQ || RSNE || MDE || FTE with its MIC zeroed. */
+/* The MIC of 13.8.4: SPA || AA || SEQ || RSNE || MDE || FTE with its MIC zeroed [|| RSNXE]. */
 static void point_mic(const uint8_t kck[16], const uint8_t *aa, uint8_t seq, const uint8_t *rsn, size_t rsn_length,
-    const uint8_t *ft, size_t ft_length, uint8_t mic[16])
+    const uint8_t *ft, size_t ft_length, const uint8_t *rsnx, size_t rsnx_length, uint8_t mic[16])
 {
 	uint8_t said[600];
 	size_t  at = 13;
@@ -203,10 +236,12 @@ static void point_mic(const uint8_t kck[16], const uint8_t *aa, uint8_t seq, con
 	memcpy(said + at, ft, ft_length);
 	memset(said + at + 4, 0, 16);
 	at += ft_length;
+	memcpy(said + at, rsnx, rsnx_length);
+	at += rsnx_length;
 	(void)use_cmac(kck, said, at, mic);
 }
 
-/* ---- EAPOL-Key frames of the access point's, descriptor version 3 ---- */
+/* ---- EAPOL-Key frames of the access point's, descriptor version 3 -- 0 for FT-SAE ---- */
 
 static uint8_t counter;
 
@@ -217,7 +252,7 @@ static size_t point_frame(const uint8_t *ptk, unsigned info, const uint8_t *anon
 	size_t  wrapped = 0;
 
 	memset(out, 0, 99);
-	info = (info & ~7u) | 3u;
+	info = (info & ~7u) | (way.akm == NCFG_WPA_AKM_FT_SAE ? 0u : 3u);
 	out[0] = 2;
 	out[1] = 3;
 	out[4] = 2;
@@ -271,7 +306,8 @@ static int answer_signed(const uint8_t kck[16], const ncfg_wpa_outcome_t *out)
 	return memcmp(mic, out->reply + 81, 16) == 0;
 }
 
-/* Key data of message 3: RSNE naming NAME, MDE, FTE, and the GTK KDE, key id 1. */
+/* Key data of message 3: RSNE naming NAME, MDE, FTE, the GTK KDE, key id 1, and where the
+ * way protects management frames the IGTK KDE, key id 4. */
 static size_t third_data(const uint8_t *name, const uint8_t *ft, size_t ft_length, const uint8_t gtk[16],
     uint8_t *out)
 {
@@ -290,7 +326,23 @@ static size_t third_data(const uint8_t *name, const uint8_t *ft, size_t ft_lengt
 	out[at++] = 0x01;
 	out[at++] = 0x00;
 	memcpy(out + at, gtk, 16);
-	return at + 16;
+	at += 16;
+	if (way.management) {
+		out[at++] = 0xdd;
+		out[at++] = 28;
+		out[at++] = 0x00;
+		out[at++] = 0x0f;
+		out[at++] = 0xac;
+		out[at++] = 0x09;
+		out[at++] = 4;
+		out[at++] = 0;
+		memset(out + at, 0, 6);
+		out[at] = 3;
+		at += 6;
+		memcpy(out + at, igtk, 16);
+		at += 16;
+	}
+	return at;
 }
 
 static const uint8_t psk[32] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 9, 10, 11, 12, 13, 14, 15, 16,
@@ -322,7 +374,7 @@ static void first_association(ncfg_ft_root_t *root)
 	/* The association answer's FT element: both key holders, no nonces. */
 	memset(snonce, 0, sizeof(snonce));
 	ft_length = point_ft(assoc_ft, 0, NULL, snonce, point_a, NULL, NULL);
-	check(ncfg_ft_root(&crypto, psk, ssid, sizeof(ssid) - 1u, mobility, r0kh, sizeof(r0kh) - 1u, station_mac,
+	check(ncfg_ft_root(&crypto, &way, psk, ssid, sizeof(ssid) - 1u, mobility, r0kh, sizeof(r0kh) - 1u, station_mac,
 	          root) &&
 	        ncfg_ft_r1(&crypto, root, point_a, pmk_r1, r1_name),
 	    "PMK-R0 and PMK-R1 are made");
@@ -331,39 +383,57 @@ static void first_association(ncfg_ft_root_t *root)
 	    "  PMK-R0 and PMKR0Name as OpenSSL and the standard's formula make them");
 	check(memcmp(pmk_r1, keys.pmk_r1, 32) == 0 && memcmp(r1_name, keys.r1_name, 16) == 0,
 	    "  PMK-R1 and PMKR1Name likewise");
-	check(ncfg_wpa_begin_ft(&wpa, &crypto, pmk_r1, r1_name, station_mac, point_a, beacon, sizeof(beacon), mobility,
-	          assoc_ft, ft_length),
+	check(ncfg_wpa_begin_ft(&wpa, &crypto, &way, pmk_r1, r1_name, station_mac, point_a, beacon, beacon_length,
+	          mobility, assoc_ft, ft_length),
 	    "the 4-way of a first association is begun with PMK-R1");
 	length = point_frame(NULL, FIRST, anonce, NULL, 0, frame);
 	ncfg_wpa_receive(&wpa, frame, length, &out);
 	memcpy(snonce, out.reply + 17, 32);
 	point_derive(psk, point_a, snonce, anonce, &keys);
-	check(answer_signed(keys.ptk, &out), "  message 2 is signed with the FT-PTK's KCK, by AES-128-CMAC");
+	check(answer_signed(keys.ptk, &out) &&
+	        (out.reply[6] & 7u) == (way.akm == NCFG_WPA_AKM_FT_SAE ? 0u : 3u),
+	    "  message 2 is signed with the FT-PTK's KCK, by AES-128-CMAC, of the way's descriptor version");
 	at = 99;
 	{
-		/* The association's own RSN element, AKM 4 alone, with PMKR1Name: written out here. */
+		/* The association's own RSN element with PMKR1Name, written out here: WPA2's for AKM
+		 * 4, and SAE's -- MFPR and MFPC, BIP-CMAC-128 after the PMKID -- where management
+		 * frames are protected. */
 		static const uint8_t asked[] = { 0x30, 0x26, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f,
 			0xac, 4, 0, 0, 1, 0 };
+		static const uint8_t bip[] = { 0x00, 0x0f, 0xac, 0x06 };
 
 		memcpy(data, asked, sizeof(asked));
+		data[19] = (uint8_t)way.akm;
 		memcpy(data + sizeof(asked), r1_name, 16);
 		length = sizeof(asked) + 16u;
+		if (way.management) {
+			data[1] = 0x2a;
+			data[20] = 0xc0;
+			memcpy(data + length, bip, sizeof(bip));
+			length += sizeof(bip);
+		}
 	}
 	check(out.reply_length > at && memcmp(out.reply + at, data, length) == 0 &&
 	        memcmp(out.reply + at + length, mobility, 5) == 0 &&
 	        memcmp(out.reply + at + length + 5, assoc_ft, ft_length) == 0 &&
-	        out.reply_length == at + length + 5 + ft_length,
-	    "  and carries the RSNE naming PMKR1Name, the MDE and the association answer's FTE");
-	/* Message 3 altered three ways, each refused: then as it should be, and installed. */
-	for (round = 0; round < 4; round++) {
+	        memcmp(out.reply + at + length + 5 + ft_length, way.rsnx, way.rsnx_length) == 0 &&
+	        out.reply_length == at + length + 5 + ft_length + way.rsnx_length,
+	    "  and carries the RSNE naming PMKR1Name, the MDE and the association answer's FTE, and the RSNXE");
+	/* Message 3 altered three ways, each refused -- and, where management frames are
+	 * protected, one without their key: then as it should be, and installed. */
+	for (round = 0; round < 5; round++) {
 		uint8_t     ft[300];
 		uint8_t     name[16];
-		const char *what[4] = { "  a message 3 whose FTE is not the association answer's is refused",
+		const char *what[5] = { "  a message 3 whose FTE is not the association answer's is refused",
 			"  one naming another PMK-R1 is refused",
 			"  one whose RSNE is not the beacon's besides its PMKID is refused",
+			"  one carrying no management group key, which protected frames require, is refused",
 			"  message 3 as it should be installs the pairwise and the group key" };
 		ncfg_wpa_t  copy = wpa;
 
+		if (round == 3 && !way.management) {
+			continue;
+		}
 		memcpy(ft, assoc_ft, ft_length);
 		memcpy(name, r1_name, 16);
 		if (round == 0) {
@@ -374,15 +444,20 @@ static void first_association(ncfg_ft_root_t *root)
 		length = third_data(name, ft, ft_length, gtk_a, data);
 		if (round == 2) {
 			data[13] = 2; /* the pairwise cipher TKIP, not the beacon's CCMP */
+		} else if (round == 3) {
+			length -= 30u; /* the IGTK KDE, last */
 		}
 		length = point_frame(keys.ptk, THIRD, anonce, data, length, frame);
 		ncfg_wpa_receive(&copy, frame, length, &out);
-		if (round < 3) {
+		if (round < 4) {
 			check(out.verdict == NCFG_WPA_FAILED && !out.pairwise && !out.group, what[round]);
 		} else {
 			check(answer_signed(keys.ptk, &out) && out.pairwise && memcmp(out.tk, keys.ptk + 32, 16) == 0 &&
-			        out.group && memcmp(out.gtk, gtk_a, 16) == 0 && !out.management,
-			    what[round]);
+			        out.group && memcmp(out.gtk, gtk_a, 16) == 0 && out.management == way.management &&
+			        (!way.management || (memcmp(out.igtk, igtk, 16) == 0 && out.igtk_index == 4u)),
+			    way.management ? "  message 3 as it should be installs the pairwise, the group and the "
+			                     "management group key"
+			                   : what[round]);
 			wpa = copy;
 		}
 		ncfg_wpa_outcome_forget(&out);
@@ -447,32 +522,68 @@ static void transition(const ncfg_ft_root_t *root)
 	    "  B's PMK-R1 and PTK as the access point makes them");
 	check(ncfg_ft_elements_read(ft.request, ft.request_length, &parts) && parts.rsn && parts.ft &&
 	        ncfg_ft_rsn_name(parts.rsn, parts.rsn_length, &name) && memcmp(name, keys.r1_name, 16) == 0 &&
-	        ncfg_ft_element_read(parts.ft, parts.ft_length, &said) && said.element_count == 3u && said.r1kh &&
-	        memcmp(said.r1kh, point_b, 6) == 0,
-	    "  the reassociation names PMKR1Name and both key holders, three elements signed");
-	point_mic(keys.ptk, point_b, 5, parts.rsn, parts.rsn_length, parts.ft, parts.ft_length, mic);
+	        ncfg_ft_element_read(parts.ft, parts.ft_length, &said) &&
+	        said.element_count == (way.rsnx_length ? 4u : 3u) && said.rsnx_used == (way.rsnx_length ? 1u : 0u) &&
+	        said.r1kh && memcmp(said.r1kh, point_b, 6) == 0 &&
+	        (way.rsnx_length ? parts.rsnx && parts.rsnx_length == way.rsnx_length &&
+	                               memcmp(parts.rsnx, way.rsnx, way.rsnx_length) == 0
+	                         : !parts.rsnx),
+	    way.rsnx_length ? "  the reassociation names PMKR1Name and both key holders, four elements signed, the "
+	                      "RSNXE said used"
+	                    : "  the reassociation names PMKR1Name and both key holders, three elements signed");
+	point_mic(keys.ptk, point_b, 5, parts.rsn, parts.rsn_length, parts.ft, parts.ft_length, parts.rsnx,
+	    parts.rsnx_length, mic);
 	check(memcmp(mic, said.mic, 16) == 0, "  and its MIC is what the access point computes (seq 5)");
 	/* B's reassociation answer: RSNE naming PMKR1Name, MDE, FTE signed (seq 6) with the GTK. */
 	at = point_rsn(answer, keys.r1_name);
 	length = at;
 	memcpy(answer + at, mobility, 5);
 	at += 5;
-	ft_length = point_ft(answer + at, 3, anonce, ft.snonce, point_b, keys.ptk + 16, gtk_b);
-	point_mic(keys.ptk, point_b, 6, answer, length, answer + at, ft_length, answer + at + 4);
-	at += ft_length;
+	ft_length = point_ft(answer + at, way.rsnx_length ? 4 : 3, anonce, ft.snonce, point_b, keys.ptk + 16, gtk_b);
+	memcpy(answer + at + ft_length, way.rsnx, way.rsnx_length);
+	point_mic(keys.ptk, point_b, 6, answer, length, answer + at, ft_length, way.rsnx, way.rsnx_length,
+	    answer + at + 4);
+	at += ft_length + way.rsnx_length;
 	{
 		uint8_t   altered[600];
 		ncfg_ft_t copy = ft;
 
 		memcpy(altered, answer, at);
-		altered[at - 1] ^= 1; /* R0KH-ID's last byte, under the MIC */
+		altered[at - way.rsnx_length - 1] ^= 1; /* R0KH-ID's last byte, under the MIC */
 		check(!ncfg_ft_finished(&copy, altered, at, &group, why, sizeof(why)),
 		    "  a reassociation answer altered under its MIC is refused");
 	}
+	if (way.management) {
+		/* The same answer without its IGTK subelement, signed again: refused for what it lacks. */
+		uint8_t   bare[600];
+		uint8_t   bare_ft[300];
+		size_t    bare_length = length;
+		size_t    bare_ft_length;
+		ncfg_ft_t copy = ft;
+
+		memcpy(bare, answer, length);
+		memcpy(bare + bare_length, mobility, 5);
+		bare_length += 5;
+		way.management = 0;
+		bare_ft_length = point_ft(bare_ft, way.rsnx_length ? 4 : 3, anonce, ft.snonce, point_b, keys.ptk + 16,
+		    gtk_b);
+		way.management = 1;
+		memcpy(bare + bare_length, bare_ft, bare_ft_length);
+		memcpy(bare + bare_length + bare_ft_length, way.rsnx, way.rsnx_length);
+		point_mic(keys.ptk, point_b, 6, bare, length, bare + bare_length, bare_ft_length, way.rsnx, way.rsnx_length,
+		    bare + bare_length + 4);
+		bare_length += bare_ft_length + way.rsnx_length;
+		check(!ncfg_ft_finished(&copy, bare, bare_length, &group, why, sizeof(why)) &&
+		        strstr(why, "management group key"),
+		    "  one signed but carrying no management group key, which protected frames require, is refused");
+	}
 	again = ft;
 	check(ncfg_ft_finished(&ft, answer, at, &group, why, sizeof(why)) && memcmp(group.gtk, gtk_b, 16) == 0 &&
-	        group.gtk_index == 2u && group.gtk_rsc[0] == 9u && !group.management,
-	    "B's reassociation answer is taken, and its group key unwrapped");
+	        group.gtk_index == 2u && group.gtk_rsc[0] == 9u && group.management == way.management &&
+	        (!way.management || (memcmp(group.igtk, igtk, 16) == 0 && group.igtk_index == 4u &&
+	                                group.igtk_pn[0] == 7u)),
+	    way.management ? "B's reassociation answer is taken, its group and management group keys unwrapped"
+	                   : "B's reassociation answer is taken, and its group key unwrapped");
 	check(!ncfg_ft_finished(&ft, answer, at, &spent, why, sizeof(why)) && strstr(why, "came again"),
 	    "  the same answer again is refused, and nothing installed twice (KRACK)");
 	(void)again;
@@ -485,8 +596,9 @@ static void transition(const ncfg_ft_root_t *root)
 		static const uint8_t next[16] = { 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xcb, 0xcc,
 			0xcd, 0xce, 0xcf, 0xc0 };
 
-		check(ncfg_wpa_ft_moved(&wpa, &crypto, ft.pmk_r1, ft.r1_name, station_mac, point_b, beacon, sizeof(beacon),
-		          mobility, group.ft, group.ft_length, &ft.keys, group.gtk, group.gtk_index),
+		check(ncfg_wpa_ft_moved(&wpa, &crypto, &way, ft.pmk_r1, ft.r1_name, station_mac, point_b, beacon,
+		          beacon_length, mobility, group.ft, group.ft_length, &ft.keys, group.gtk, group.gtk_index,
+		          group.management ? group.igtk : NULL, group.igtk_index),
 		    "the station is moved to B, its keys in force with no 4-way");
 		data[0] = 0xdd;
 		data[1] = 22;
@@ -499,7 +611,8 @@ static void transition(const ncfg_ft_root_t *root)
 		memcpy(data + 8, next, 16);
 		length = point_frame(keys.ptk, GROUP, NULL, data, 24, frame);
 		ncfg_wpa_receive(&wpa, frame, length, &out);
-		check(answer_signed(keys.ptk, &out) && out.group && memcmp(out.gtk, next, 16) == 0 && !out.pairwise,
+		check(answer_signed(keys.ptk, &out) && out.group && memcmp(out.gtk, next, 16) == 0 && !out.pairwise &&
+		        !out.management,
 		    "  and B's next group key, signed with the transition's KCK, is taken");
 		ncfg_wpa_outcome_forget(&out);
 		ncfg_wpa_forget(&wpa);
@@ -559,17 +672,71 @@ int main(void)
 	parsing();
 	{
 		char why[NCFG_ERROR_MAX] = "";
+		int  management = -1;
 
-		check(ncfg_wpa_offered_ft(beacon, sizeof(beacon), why, sizeof(why)), "a beacon offering FT-PSK is joined by it");
+		check(ncfg_wpa_offered_ft(beacon_psk, sizeof(beacon_psk), NCFG_WPA_AKM_FT_PSK, &management, why, sizeof(why)) &&
+		        management == 0,
+		    "a beacon offering FT-PSK is joined by it, management frames as they come");
 		check(!ncfg_wpa_offered_ft((const uint8_t[]){ 0x30, 0x14, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1,
 		                               0, 0, 0x0f, 0xac, 2, 0, 0 },
-		          22, why, sizeof(why)) &&
+		          22, NCFG_WPA_AKM_FT_PSK, &management, why, sizeof(why)) &&
 		        strstr(why, "FT-PSK"),
 		    "  one of WPA2's passphrase alone is not");
+		check(ncfg_wpa_offered_ft(beacon_psk_mfp, sizeof(beacon_psk_mfp), NCFG_WPA_AKM_FT_PSK, &management, why,
+		          sizeof(why)) &&
+		        management == 1,
+		    "  one requiring protected management frames is joined by FT-PSK with them (10.1113)");
+		check(ncfg_wpa_offered_ft(beacon_sae, sizeof(beacon_sae), NCFG_WPA_AKM_FT_SAE, &management, why,
+		          sizeof(why)) &&
+		        management == 1,
+		    "a beacon offering FT-SAE is joined by it, management frames protected");
+		check(!ncfg_wpa_offered_ft(beacon_psk, sizeof(beacon_psk), NCFG_WPA_AKM_FT_SAE, &management, why,
+		          sizeof(why)) &&
+		        strstr(why, "FT-SAE"),
+		    "  one of FT-PSK alone is not joined by FT-SAE");
+		{
+			uint8_t bare[sizeof(beacon_sae)];
+
+			memcpy(bare, beacon_sae, sizeof(bare));
+			bare[24] = 0;
+			check(!ncfg_wpa_offered_ft(bare, sizeof(bare), NCFG_WPA_AKM_FT_SAE, &management, why, sizeof(why)) &&
+			        strstr(why, "without protected management frames"),
+			    "  nor one offering FT-SAE without protected management frames");
+		}
 	}
-	first_association(&root);
-	transition(&root);
-	ncfg_ft_root_forget(&root);
+	{
+		static const struct {
+			const char    *name;
+			unsigned       akm;
+			int            management;
+			const uint8_t *beacon;
+			size_t         beacon_length;
+			int            h2e;
+		} cases[] = {
+			{ "FT-PSK", NCFG_WPA_AKM_FT_PSK, 0, beacon_psk, sizeof(beacon_psk), 0 },
+			{ "FT-PSK, management frames protected", NCFG_WPA_AKM_FT_PSK, 1, beacon_psk_mfp,
+			    sizeof(beacon_psk_mfp), 0 },
+			{ "FT-SAE by hash to element", NCFG_WPA_AKM_FT_SAE, 1, beacon_sae, sizeof(beacon_sae), 1 },
+			{ "FT-SAE by hunting and pecking", NCFG_WPA_AKM_FT_SAE, 1, beacon_sae, sizeof(beacon_sae), 0 },
+		};
+		size_t at;
+
+		for (at = 0; at < sizeof(cases) / sizeof(cases[0]); at++) {
+			printf("-- %s\n", cases[at].name);
+			memset(&way, 0, sizeof(way));
+			way.akm = cases[at].akm;
+			way.management = cases[at].management;
+			if (cases[at].h2e) {
+				memcpy(way.rsnx, rsnx_h2e, sizeof(rsnx_h2e));
+				way.rsnx_length = sizeof(rsnx_h2e);
+			}
+			beacon = cases[at].beacon;
+			beacon_length = cases[at].beacon_length;
+			first_association(&root);
+			transition(&root);
+			ncfg_ft_root_forget(&root);
+		}
+	}
 	printf("%s\n", failures ? "ft_test: FAILED" : "ft_test: all passed");
 	return failures ? 1 : 0;
 }

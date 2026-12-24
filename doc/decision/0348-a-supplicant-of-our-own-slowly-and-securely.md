@@ -60,9 +60,12 @@ holds one BSS, and a mobility domain's fast transition is wpa_supplicant's until
 step of its own takes it on. That is the reason a radio can say which to use.
 **FT-PSK took it on** (2026-12-24, project.md 10.1112), as a fifth step on the
 same conditions: the key hierarchy from Mbed TLS's primitives, its elements
-fuzzed, and the transition tested against hostapd on hull's air. FT over SAE
-(AKM 9) and over 802.1X (AKM 3) are still wpa_supplicant's, and a network that
-offers SAE beside FT-PSK is held by SAE, whose roam is a join afresh.
+fuzzed, and the transition tested against hostapd on hull's air. **FT-SAE
+followed** the same day (project.md 10.1113), AKM 9 with management frames
+protected, and with it FT-PSK where an access point requires them: a network
+offering SAE beside FT-SAE -- netcfgd's own default with a `roaming_key` -- is
+held by FT-SAE and roams by a transition. FT over 802.1X (AKM 3) is still
+wpa_supplicant's.
 
 `doc/decision/0016`'s table stays the map; this record changes which rows are out
 of bounds, not the order they are reached in.

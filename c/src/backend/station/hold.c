@@ -60,7 +60,8 @@ enum {
 	BY_OWE,
 	BY_EAP,       /* AKM 1 */
 	BY_EAP_SHA256, /* AKM 5, protected management frames required */
-	BY_FT         /* AKM 4, a passphrase's by 802.11r's key hierarchy (10.1112) */
+	BY_FT,        /* AKM 4, a passphrase's by 802.11r's key hierarchy (10.1112) */
+	BY_FT_SAE     /* AKM 9, SAE's by it, protected management frames required (10.1113) */
 };
 /* How often a station holding a network that is not its first looks for those before it,
  * and how long the look is given before what it heard is read. */
@@ -224,6 +225,21 @@ static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point
 		*how = akm == NCFG_WPA_AKM_8021X_SHA256 ? BY_EAP_SHA256 : BY_EAP;
 		return 1;
 	}
+	/* Fast transition by SAE first (10.1113), where the access point offers it in a
+	 * mobility domain, beside SAE or alone: a later move within the domain is then a
+	 * transition. By hash to element, from PT; or by hunting and pecking, from the
+	 * passphrase read at the join where the station was told where it is. */
+	if ((ways & NCFG_STATION_WAY_SAE) && point->has_mobility &&
+	    (point->h2e || (network->secret_name[0] && network->secrets))) {
+		char ft_why[NCFG_ERROR_MAX];
+		int  management = 0;
+
+		if (ncfg_wpa_offered_ft(point->security, point->security_length, NCFG_WPA_AKM_FT_SAE, &management, ft_why,
+		        sizeof(ft_why))) {
+			*how = BY_FT_SAE;
+			return 1;
+		}
+	}
 	if ((ways & NCFG_STATION_WAY_SAE) &&
 	    ncfg_wpa_offered_sae(point->security, point->security_length, sae_why, sizeof(sae_why))) {
 		/* By hash to element, from PT; or by hunting and pecking, from the passphrase
@@ -239,10 +255,15 @@ static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point
 	/* Fast transition by the passphrase (10.1112) before WPA2's plain one, where the access
 	 * point offers it in a mobility domain: a later move within the domain is then a
 	 * transition rather than a join afresh. An FT-only network is joined only this way. */
-	if ((ways & NCFG_STATION_WAY_PSK) && point->has_mobility &&
-	    ncfg_wpa_offered_ft(point->security, point->security_length, why, why_size)) {
-		*how = BY_FT;
-		return 1;
+	if (ways & NCFG_STATION_WAY_PSK) {
+		int management = 0;
+
+		if (point->has_mobility &&
+		    ncfg_wpa_offered_ft(point->security, point->security_length, NCFG_WPA_AKM_FT_PSK, &management, why,
+		        why_size)) {
+			*how = BY_FT;
+			return 1;
+		}
 	}
 	if ((ways & NCFG_STATION_WAY_PSK) && ncfg_wpa_offered(point->security, point->security_length, why, why_size)) {
 		return 1;
@@ -668,9 +689,13 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 					/* Within the mobility domain held, a transition: the keys agreed in the
 					 * reassociation, and nothing ends. Anything else, and a transition that
 					 * fails, is a join afresh, as before. */
+					int management = 0;
+
 					if (!h->ft || !other.has_mobility ||
 					    memcmp(other.mobility + 2, h->ft_root.mobility + 2, 2) != 0 ||
-					    !ncfg_wpa_offered_ft(other.security, other.security_length, why, sizeof(why))) {
+					    !ncfg_wpa_offered_ft(other.security, other.security_length, h->ft_root.way.akm,
+					        &management, why, sizeof(why)) ||
+					    management != h->ft_root.way.management) {
 						return NCFG_STATION_BETTER;
 					}
 					(void)snprintf(why, sizeof(why), "%s", h->err);
@@ -891,17 +916,16 @@ static int send_sae(holding_t *h, const ncfg_station_point_t *point, const ncfg_
 }
 
 /*
- * WPA3's way in (10.1099), the station its own SME: SAE with POINT by hash to element,
- * over AUTHENTICATE, then the association with ELEMENT -- SAE's RSN element and the
- * RSNXE -- and protected management frames required. 1 with SAE's PMK in PMK.
+ * SAE with POINT (10.1099), the station its own SME: by hash to element or by hunting and
+ * pecking, over AUTHENTICATE, within JOIN_MS. 1 with SAE's PMK in PMK, or 0 with END and a
+ * sentence. The association is the caller's: SAE's own, or fast transition's (10.1113).
  */
-static int associate_sae(holding_t *h, const ncfg_station_point_t *point, const uint8_t *element,
-    size_t length, int stop, uint8_t pmk[NCFG_SAE_PMK_LEN], ncfg_station_end_t *end)
+static int authenticate_sae(holding_t *h, const ncfg_station_point_t *point, int stop,
+    uint8_t pmk[NCFG_SAE_PMK_LEN], ncfg_station_end_t *end)
 {
 	const long         until = now_ms() + JOIN_MS;
 	ncfg_sae_t         sae;
 	ncfg_sae_outcome_t out;
-	ncfg_buf_t         message;
 	int                done = 0;
 
 	*end = NCFG_STATION_BROKEN;
@@ -1005,6 +1029,21 @@ static int associate_sae(holding_t *h, const ncfg_station_point_t *point, const 
 	ncfg_sae_clear(&sae);
 	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: SAE done; associating, protected management frames required",
 	    h->station->interface);
+	return 1;
+}
+
+/*
+ * WPA3's way in (10.1099): SAE, then the association with ELEMENT -- SAE's RSN element and
+ * the RSNXE -- and protected management frames required. 1 with SAE's PMK in PMK.
+ */
+static int associate_sae(holding_t *h, const ncfg_station_point_t *point, const uint8_t *element,
+    size_t length, int stop, uint8_t pmk[NCFG_SAE_PMK_LEN], ncfg_station_end_t *end)
+{
+	ncfg_buf_t message;
+
+	if (!authenticate_sae(h, point, stop, pmk, end)) {
+		return 0;
+	}
 	ncfg_buf_init(&message, 0);
 	*end = NCFG_STATION_BROKEN;
 	if (!tell(h, &message, ncfg_station_associate_request(&message, &h->family, h->index, point, element,
@@ -1351,35 +1390,67 @@ static int associate_eap(holding_t *h, const ncfg_station_point_t *point, unsign
 }
 
 /*
- * Fast transition's first association in a mobility domain (10.1112, 13.8.2's "initial
- * mobility domain association"): open system authentication, then AKM 4 with the RSN
- * element and the access point's mobility domain element. Its answer names the key
- * holders, R0KH-ID and R1KH-ID, from which PMK-R0 and PMK-R1 are made, and the 4-way that
- * follows is begun with PMK-R1 in WPA. 1, or 0 with END and a sentence.
+ * Fast transition's first association in a mobility domain (10.1112, 10.1113, 13.8.2's
+ * "initial mobility domain association"): open system authentication and AKM 4, or SAE and
+ * AKM 9, then the association with the RSN element -- SAE's, management frames protected,
+ * where AKM 9 or the access point requires them -- the access point's mobility domain
+ * element and, with SAE by hash to element, the RSNXE. Its answer names the key holders,
+ * R0KH-ID and R1KH-ID, from which PMK-R0 and PMK-R1 are made, XXKey the passphrase's PMK
+ * or SAE's, and the 4-way that follows is begun with PMK-R1 in WPA. 1, or 0 with END and a
+ * sentence.
  */
 static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const ncfg_wpa_crypto_t *crypto,
-    ncfg_wpa_t *wpa, int stop, ncfg_station_end_t *end)
+    unsigned akm, ncfg_wpa_t *wpa, int stop, ncfg_station_end_t *end)
 {
-	uint8_t              element[NCFG_WPA_ELEMENT_MAX + NCFG_FT_MOBILITY_LEN];
-	size_t               length = ncfg_wpa_element_ft(element, NULL);
+	uint8_t              element[NCFG_WPA_ELEMENT_MAX + NCFG_FT_MOBILITY_LEN + NCFG_WPA_RSNX_MAX];
+	ncfg_wpa_ft_way_t    way;
 	ncfg_station_event_t event;
 	ncfg_ft_elements_t   answer;
 	ncfg_ft_element_t    ft;
 	ncfg_buf_t           message;
+	uint8_t              xxkey[NCFG_WPA_PMK_LEN];
 	uint8_t              pmk_r1[NCFG_WPA_PMK_LEN];
 	uint8_t              r1_name[NCFG_FT_NAME_LEN];
+	char                 why[NCFG_ERROR_MAX];
+	size_t               length;
 	int                  ok;
 
+	*end = NCFG_STATION_BROKEN;
+	memset(&way, 0, sizeof(way));
+	way.akm = akm;
+	if (!ncfg_wpa_offered_ft(point->security, point->security_length, akm, &way.management, why, sizeof(why))) {
+		ncfg_error_set(h->err, h->err_size, "the access point %s", why);
+		*end = NCFG_STATION_UNFIT;
+		return 0;
+	}
+	/* The RSNXE only where SAE is by hash to element, as SAE's own join has it. */
+	if (akm == NCFG_WPA_AKM_FT_SAE && point->h2e) {
+		way.rsnx[0] = 244u;
+		way.rsnx[1] = 1u;
+		way.rsnx[2] = 0x20u;
+		way.rsnx_length = 3u;
+	}
+	length = ncfg_wpa_element_ft(element, akm, way.management, NULL);
 	memcpy(element + length, point->mobility, NCFG_FT_MOBILITY_LEN);
 	length += NCFG_FT_MOBILITY_LEN;
-	if (!authenticate_open(h, point, stop, end)) {
-		return 0;
+	memcpy(element + length, way.rsnx, way.rsnx_length);
+	length += way.rsnx_length;
+	if (akm == NCFG_WPA_AKM_FT_SAE) {
+		if (!authenticate_sae(h, point, stop, xxkey, end)) {
+			return 0;
+		}
+	} else {
+		if (!authenticate_open(h, point, stop, end)) {
+			return 0;
+		}
+		memcpy(xxkey, h->station->pmk, sizeof(xxkey));
 	}
 	ncfg_buf_init(&message, 0);
 	*end = NCFG_STATION_BROKEN;
-	if (!tell(h, &message, ncfg_station_associate_akm_request(&message, &h->family, h->index, point, element,
-	        length, NCFG_WPA_AKM_FT_PSK, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL) ||
+	if (!tell(h, &message, ncfg_station_associate_ft_request(&message, &h->family, h->index, point, element,
+	        length, akm, way.management, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL) ||
 	    !wait_joined_with(h, point, stop, end, &event)) {
+		explicit_bzero(xxkey, sizeof(xxkey));
 		return 0;
 	}
 	*end = NCFG_STATION_TURNED_AWAY;
@@ -1387,20 +1458,23 @@ static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const n
 	    !ncfg_ft_element_read(answer.ft, answer.ft_length, &ft) || !ft.r0kh || !ft.r1kh) {
 		ncfg_error_set(h->err, h->err_size, "the access point's association answer for fast transition "
 		    "names no key holders, or its elements cannot be read");
+		explicit_bzero(xxkey, sizeof(xxkey));
 		return 0;
 	}
 	if (memcmp(answer.mobility + 2, point->mobility + 2, 2) != 0) {
 		ncfg_error_set(h->err, h->err_size, "the access point answered for mobility domain %02x%02x, where "
 		    "its beacon says %02x%02x", answer.mobility[2], answer.mobility[3], point->mobility[2],
 		    point->mobility[3]);
+		explicit_bzero(xxkey, sizeof(xxkey));
 		return 0;
 	}
 	*end = NCFG_STATION_BROKEN;
-	ok = ncfg_ft_root(crypto, h->station->pmk, h->station->ssid, h->station->ssid_length, answer.mobility,
-	         ft.r0kh, ft.r0kh_length, h->own, &h->ft_root) &&
+	ok = ncfg_ft_root(crypto, &way, xxkey, h->station->ssid, h->station->ssid_length, answer.mobility, ft.r0kh,
+	         ft.r0kh_length, h->own, &h->ft_root) &&
 	    ncfg_ft_r1(crypto, &h->ft_root, ft.r1kh, pmk_r1, r1_name) &&
-	    ncfg_wpa_begin_ft(wpa, crypto, pmk_r1, r1_name, h->own, point->bssid, point->security,
+	    ncfg_wpa_begin_ft(wpa, crypto, &way, pmk_r1, r1_name, h->own, point->bssid, point->security,
 	        point->security_length, answer.mobility, answer.ft, answer.ft_length);
+	explicit_bzero(xxkey, sizeof(xxkey));
 	explicit_bzero(pmk_r1, sizeof(pmk_r1));
 	if (!ok) {
 		ncfg_ft_root_forget(&h->ft_root);
@@ -1409,9 +1483,10 @@ static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const n
 		return 0;
 	}
 	h->ft = 1;
-	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: associated by fast transition in mobility domain %02x%02x, "
-	    "R0KH-ID %.*s; the key exchange follows", h->station->interface, answer.mobility[2], answer.mobility[3],
-	    (int)ft.r0kh_length, (const char *)ft.r0kh);
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: associated by fast transition in mobility domain %02x%02x "
+	    "(%s, AKM %u%s), R0KH-ID %.*s; the key exchange follows", h->station->interface, answer.mobility[2],
+	    answer.mobility[3], akm == NCFG_WPA_AKM_FT_SAE ? "FT-SAE" : "FT-PSK", akm,
+	    way.management ? ", management frames protected" : "", (int)ft.r0kh_length, (const char *)ft.r0kh);
 	return 1;
 }
 
@@ -1499,8 +1574,8 @@ static int ft_move(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point_t *point, c
 	ncfg_buf_init(&message, 0);
 	*end = NCFG_STATION_BROKEN;
 	if (!tell(h, &message, ncfg_station_reassociate_ft_request(&message, &h->family, h->index, other,
-	        point->bssid, ft.request, ft.request_length, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size),
-	        NULL) ||
+	        point->bssid, ft.request, ft.request_length, h->ft_root.way.akm, h->ft_root.way.management,
+	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL) ||
 	    !wait_joined_with(h, other, stop, end, &event)) {
 		ncfg_ft_forget(&ft);
 		return 0;
@@ -1528,9 +1603,9 @@ static int ft_move(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point_t *point, c
 	out.said = "";
 	*end = NCFG_STATION_BROKEN;
 	ok = carry_out(h, other, &out, 1) &&
-	    ncfg_wpa_ft_moved(wpa, crypto, ft.pmk_r1, ft.r1_name, h->own, other->bssid, other->security,
-	        other->security_length, answer.mobility, group.ft, group.ft_length, &ft.keys, group.gtk,
-	        group.gtk_index);
+	    ncfg_wpa_ft_moved(wpa, crypto, &h->ft_root.way, ft.pmk_r1, ft.r1_name, h->own, other->bssid,
+	        other->security, other->security_length, answer.mobility, group.ft, group.ft_length, &ft.keys,
+	        group.gtk, group.gtk_index, group.management ? group.igtk : NULL, group.igtk_index);
 	ncfg_wpa_outcome_forget(&out);
 	explicit_bzero(&group, sizeof(group));
 	ncfg_ft_forget(&ft);
@@ -1581,10 +1656,12 @@ ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, con
 			char why[256];
 
 			(void)fits(station, &point, &how, why, sizeof(why));
-			if (how == BY_FT) {
-				ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: joining by fast transition (FT-PSK, AKM 4)",
-				    station->interface);
-				if (associate_ft(&h, &point, crypto, &wpa, stop, &end)) {
+			if (how == BY_FT || how == BY_FT_SAE) {
+				const unsigned akm = how == BY_FT_SAE ? NCFG_WPA_AKM_FT_SAE : NCFG_WPA_AKM_FT_PSK;
+
+				ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: joining by fast transition (%s, AKM %u)",
+				    station->interface, how == BY_FT_SAE ? "FT-SAE" : "FT-PSK", akm);
+				if (associate_ft(&h, &point, crypto, akm, &wpa, stop, &end)) {
 					end = keep(&h, &wpa, &point, stop, up, context);
 				}
 			} else if (how == BY_EAP || how == BY_EAP_SHA256) {

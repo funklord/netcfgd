@@ -298,9 +298,10 @@ static int name_of(const ncfg_wpa_crypto_t *crypto, const uint8_t *const *parts,
 	return ok;
 }
 
-int ncfg_ft_root(const ncfg_wpa_crypto_t *crypto, const uint8_t xxkey[NCFG_WPA_PMK_LEN], const uint8_t *ssid,
-    size_t ssid_length, const uint8_t mobility[NCFG_FT_MOBILITY_LEN], const uint8_t *r0kh, size_t r0kh_length,
-    const uint8_t own[6], ncfg_ft_root_t *out)
+int ncfg_ft_root(const ncfg_wpa_crypto_t *crypto, const ncfg_wpa_ft_way_t *way,
+    const uint8_t xxkey[NCFG_WPA_PMK_LEN], const uint8_t *ssid, size_t ssid_length,
+    const uint8_t mobility[NCFG_FT_MOBILITY_LEN], const uint8_t *r0kh, size_t r0kh_length, const uint8_t own[6],
+    ncfg_ft_root_t *out)
 {
 	uint8_t              context[1u + 32u + 2u + 1u + NCFG_FT_R0KH_MAX + 6u];
 	uint8_t              data[48];
@@ -311,7 +312,9 @@ int ncfg_ft_root(const ncfg_wpa_crypto_t *crypto, const uint8_t xxkey[NCFG_WPA_P
 	int                  ok;
 
 	memset(out, 0, sizeof(*out));
-	if (ssid_length == 0u || ssid_length > 32u || r0kh_length == 0u || r0kh_length > NCFG_FT_R0KH_MAX ||
+	if (!way || (way->akm != NCFG_WPA_AKM_FT_PSK && way->akm != NCFG_WPA_AKM_FT_SAE) ||
+	    (way->akm == NCFG_WPA_AKM_FT_SAE && !way->management) || way->rsnx_length > sizeof(way->rsnx) ||
+	    ssid_length == 0u || ssid_length > 32u || r0kh_length == 0u || r0kh_length > NCFG_FT_R0KH_MAX ||
 	    mobility[0] != ID_MOBILITY || mobility[1] != 3u) {
 		return 0;
 	}
@@ -334,6 +337,7 @@ int ncfg_ft_root(const ncfg_wpa_crypto_t *crypto, const uint8_t xxkey[NCFG_WPA_P
 	lengths[1] = 16u;
 	ok = ok && name_of(crypto, parts, lengths, 2u, out->r0_name);
 	if (ok) {
+		out->way = *way;
 		memcpy(out->pmk_r0, data, NCFG_WPA_PMK_LEN);
 		memcpy(out->mobility, mobility, NCFG_FT_MOBILITY_LEN);
 		memcpy(out->r0kh, r0kh, r0kh_length);
@@ -390,15 +394,17 @@ int ncfg_ft_ptk(const ncfg_wpa_crypto_t *crypto, const uint8_t pmk_r1[NCFG_WPA_P
 	return ok;
 }
 
-/* An FT element of ours into OUT: the MIC control, a MIC of zeros, the two nonces (either
- * may be NULL, for zeros), R1KH-ID where it is not NULL, and R0KH-ID. Its length. */
-static size_t write_ft(uint8_t *out, uint8_t element_count, const uint8_t *anonce, const uint8_t *snonce,
-    const uint8_t *r1kh, const ncfg_ft_root_t *root)
+/* An FT element of ours into OUT: the MIC control -- RSNXE_USED where it says so, and the
+ * count -- a MIC of zeros, the two nonces (either may be NULL, for zeros), R1KH-ID where it
+ * is not NULL, and R0KH-ID. Its length. */
+static size_t write_ft(uint8_t *out, int rsnx_used, uint8_t element_count, const uint8_t *anonce,
+    const uint8_t *snonce, const uint8_t *r1kh, const ncfg_ft_root_t *root)
 {
 	size_t at = 2u + FT_FIXED;
 
 	memset(out, 0, at);
 	out[0] = ID_FT;
+	out[2] = rsnx_used ? 0x01u : 0x00u;
 	out[3] = element_count;
 	if (anonce) {
 		memcpy(out + AT_ANONCE, anonce, NCFG_WPA_NONCE_LEN);
@@ -472,11 +478,15 @@ size_t ncfg_ft_begin(ncfg_ft_t *ft, const ncfg_wpa_crypto_t *crypto, const ncfg_
 	ft->crypto = crypto;
 	ft->root = root;
 	memcpy(ft->target, target, 6);
-	/* RSNE (PMKR0Name) || MDE || FTE (SNonce, R0KH-ID), unsigned: 13.8.2. */
-	at = ncfg_wpa_element_ft(out, root->r0_name);
+	/* RSNE (PMKR0Name) || MDE || FTE (SNonce, R0KH-ID) [|| RSNXE], unsigned: 13.8.2. As
+	 * wpa_supplicant does, the RSNXE goes where the association had one, and is said used
+	 * only in the signed reassociation. */
+	at = ncfg_wpa_element_ft(out, root->way.akm, root->way.management, root->r0_name);
 	memcpy(out + at, root->mobility, NCFG_FT_MOBILITY_LEN);
 	at += NCFG_FT_MOBILITY_LEN;
-	at += write_ft(out + at, 0u, NULL, ft->snonce, NULL, root);
+	at += write_ft(out + at, 0, 0u, NULL, ft->snonce, NULL, root);
+	memcpy(out + at, root->way.rsnx, root->way.rsnx_length);
+	at += root->way.rsnx_length;
 	return at;
 }
 
@@ -528,20 +538,26 @@ int ncfg_ft_answered(ncfg_ft_t *ft, const uint8_t *body, size_t length, char *wh
 		    "refused");
 		return 0;
 	}
-	/* RSNE (PMKR1Name) || MDE || FTE (both nonces, both key holders, its MIC over the three). */
-	at = ncfg_wpa_element_ft(ft->request, ft->r1_name);
+	/* RSNE (PMKR1Name) || MDE || FTE (both nonces, both key holders, its MIC over the
+	 * three) [|| RSNXE, the fourth the MIC covers, said used in the MIC control: 13.8.4]. */
+	at = ncfg_wpa_element_ft(ft->request, ft->root->way.akm, ft->root->way.management, ft->r1_name);
 	{
-		const size_t rsn_length = at;
-		size_t       ft_at;
-		size_t       ft_length;
+		const size_t   rsn_length = at;
+		const size_t   rsnx_length = ft->root->way.rsnx_length;
+		const uint8_t *rsnx = ft->root->way.rsnx;
+		size_t         ft_at;
+		size_t         ft_length;
 
 		memcpy(ft->request + at, ft->root->mobility, NCFG_FT_MOBILITY_LEN);
 		at += NCFG_FT_MOBILITY_LEN;
 		ft_at = at;
-		ft_length = write_ft(ft->request + at, 3u, ft->anonce, ft->snonce, ft->r1kh, ft->root);
+		ft_length = write_ft(ft->request + at, rsnx_length != 0u, rsnx_length ? 4u : 3u, ft->anonce, ft->snonce,
+		    ft->r1kh, ft->root);
 		at += ft_length;
+		memcpy(ft->request + at, rsnx, rsnx_length);
+		at += rsnx_length;
 		if (!mic_of(ft->crypto, ft->keys.kck, ft->root->own, ft->target, 5u, ft->request, rsn_length,
-		        ft->root->mobility, ft->request + ft_at, ft_length, NULL, 0u, mic)) {
+		        ft->root->mobility, ft->request + ft_at, ft_length, rsnx_length ? rsnx : NULL, rsnx_length, mic)) {
 			ncfg_error_set(why, why_size, "the reassociation could not be signed: the crypto library refused");
 			return 0;
 		}
@@ -636,8 +652,14 @@ int ncfg_ft_finished(ncfg_ft_t *ft, const uint8_t *body, size_t length, ncfg_ft_
 	}
 	out->gtk_index = (uint8_t)(little16(element.gtk) & 0x03u);
 	memcpy(out->gtk_rsc, element.gtk + 3, sizeof(out->gtk_rsc));
-	/* Key id 2, IPN 6, key length 1, the key wrapped: where the access point protects its
-	 * management frames, which this side does not ask for, it may still send one. */
+	/* Key id 2, IPN 6, key length 1, the key wrapped: required where the way protects
+	 * management frames (10.1113), and taken where the access point sends one anyway. */
+	if (!element.igtk && ft->root->way.management) {
+		ncfg_error_set(why, why_size, "the access point's reassociation answer carries no management "
+		    "group key, which protected management frames require");
+		explicit_bzero(out, sizeof(*out));
+		return 0;
+	}
 	if (element.igtk) {
 		if (element.igtk_length < 9u ||
 		    (little16(element.igtk) != 4u && little16(element.igtk) != 5u) ||

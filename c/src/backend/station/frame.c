@@ -287,14 +287,21 @@ size_t ncfg_wpa_element_owe(uint8_t *out)
 	return length;
 }
 
-int ncfg_wpa_offered_ft(const uint8_t *element, size_t length, char *why, size_t why_size)
+int ncfg_wpa_offered_ft(const uint8_t *element, size_t length, unsigned akm, int *management, char *why,
+    size_t why_size)
 {
 	const uint8_t *at = element + 2;
 	const uint8_t *end = element + length;
 	int            pairwise;
 	int            by_ft;
+	unsigned       capabilities;
 	const char    *said = NULL;
 
+	*management = 0;
+	if (akm != NCFG_WPA_AKM_FT_PSK && akm != NCFG_WPA_AKM_FT_SAE) {
+		ncfg_error_set(why, why_size, "is asked of a fast transition this station does not know");
+		return 0;
+	}
 	if (!element || length < 2u || element[0] != 0x30 || element[1] != length - 2u ||
 	    end - at < 6 || little16(at) != 1u) {
 		ncfg_error_set(why, why_size, "says nothing of fast transition that can be read");
@@ -305,35 +312,49 @@ int ncfg_wpa_offered_ft(const uint8_t *element, size_t length, char *why, size_t
 		said = "encrypts what it sends to everybody with something other than CCMP";
 	}
 	at += 4;
-	if (!suites(&at, end, 4, &pairwise) || !suites(&at, end, NCFG_WPA_AKM_FT_PSK, &by_ft)) {
-		said = "says nothing of fast transition that can be read";
-	} else if (!said && !pairwise) {
+	if (!suites(&at, end, 4, &pairwise) || !suites(&at, end, (uint8_t)akm, &by_ft)) {
+		ncfg_error_set(why, why_size, "says nothing of fast transition that can be read");
+		return 0;
+	}
+	capabilities = end - at >= 2 ? little16(at) : 0u;
+	if (!said && !pairwise) {
 		said = "offers no CCMP";
 	} else if (!said && !by_ft) {
-		said = "offers no fast transition by a passphrase (FT-PSK)";
-	} else if (!said && end - at >= 2 && (little16(at) & 0x0040u)) {
-		said = "requires protected management frames with fast transition, which netcfgd's own "
-		       "station does not do yet";
+		said = akm == NCFG_WPA_AKM_FT_SAE ? "offers no fast transition by SAE (FT-SAE)"
+		                                  : "offers no fast transition by a passphrase (FT-PSK)";
+	} else if (!said && akm == NCFG_WPA_AKM_FT_SAE && !(capabilities & 0x0080u)) {
+		/* MFPC, bit 7: SAE's fast transition without protected management frames is not WPA3. */
+		said = "offers FT-SAE without protected management frames";
 	}
 	if (said) {
 		ncfg_error_set(why, why_size, "%s", said);
 		return 0;
 	}
+	/* AKM 9's are protected always (10.1113); AKM 4's where the access point requires it
+	 * (MFPR, bit 6), and as they come where it only may. */
+	*management = akm == NCFG_WPA_AKM_FT_SAE || (capabilities & 0x0040u) != 0u;
 	return 1;
 }
 
-size_t ncfg_wpa_element_ft(uint8_t *out, const uint8_t *name)
+size_t ncfg_wpa_element_ft(uint8_t *out, unsigned akm, int management, const uint8_t *name)
 {
-	/* WPA2's, AKM 4; with a name, its PMKID count and the one PMKID after the
-	 * capabilities, as 9.4.2.24.1 orders them. */
-	size_t length = ncfg_wpa_element(out);
+	/* WPA2's, or SAE's where management frames are protected -- capable and required, and
+	 * BIP-CMAC-128 named after the PMKIDs -- with AKM; with a name, a PMKID count of one and
+	 * the PMKID after the capabilities, as 9.4.2.24.1 orders them. */
+	size_t length = management ? ncfg_wpa_element_sae(out) : ncfg_wpa_element(out);
 
-	out[19] = (uint8_t)NCFG_WPA_AKM_FT_PSK;
+	out[19] = (uint8_t)akm;
 	if (name) {
-		out[length] = 1u;
-		out[length + 1u] = 0u;
-		memcpy(out + length + 2u, name, 16);
-		length += 18u;
+		static const uint8_t bip[4] = { 0x00, 0x0f, 0xac, 0x06 };
+
+		out[22] = 1u;
+		out[23] = 0u;
+		memcpy(out + 24, name, 16);
+		length = 40u;
+		if (management) {
+			memcpy(out + 40, bip, sizeof(bip));
+			length = 44u;
+		}
 		out[1] = (uint8_t)(length - 2u);
 	}
 	return length;

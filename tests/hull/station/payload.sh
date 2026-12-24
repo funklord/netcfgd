@@ -139,7 +139,7 @@ owe_transition() {
 		silence; flush
 	fi
 }
-# 802.11r (10.1112): a network of FT-PSK alone, which the station left out before, joined
+# 802.11r (10.1112, 10.1113): a network of FT-PSK alone, which the station left out before, joined
 # by a first association in its mobility domain, its keys changed under it -- the pairwise
 # ones by FT's own 4-way again -- and one of WPA2's passphrase and FT-PSK, joined by FT.
 # The transition itself needs two access points and a walk: `make hull-air-ft`.
@@ -169,6 +169,53 @@ ft_cases() {
 	grep -q '^up ' "$work/said"; ok "a network of WPA2's passphrase and FT-PSK is joined" $?
 	inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
 	grep -q 'AKMSuiteSelector=00-0f-ac-4' "$work/sta"; ok "  by FT-PSK, AKM 4, and not the passphrase's AKM 2" $?
+	crosses; ok "  and a packet crosses" $?
+	leave
+	# 10.1113: FT-PSK where the access point requires protected management frames, which
+	# the station left out before; then FT-SAE, alone by hash to element, beside SAE by
+	# hunting and pecking, and among all four as netcfgd's own access point offers them.
+	serve ft-guarded wpa_key_mgmt=FT-PSK ieee80211w=2 mobility_domain=a1b2 nas_identifier=ap.netcfgd.test \
+		ft_psk_generate_local=1 ft_over_ds=0 wpa_group_rekey=5
+	join "correct horse" 30
+	grep -q '^up ' "$work/said"; ok "FT-PSK requiring protected management frames is joined" $?
+	inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+	grep -q 'AKMSuiteSelector=00-0f-ac-4' "$work/sta" && grep -q '\[MFP\]' "$work/sta"
+	ok "  hostapd has it by AKM 4, its management frames protected" $?
+	sleep 8
+	crosses; ok "  and a packet crosses after the group key, and its management one, changed" $?
+	leave
+	serve ft-sae wpa_key_mgmt=FT-SAE ieee80211w=2 sae_pwe=1 mobility_domain=a1b2 nas_identifier=ap.netcfgd.test \
+		ft_over_ds=0 wpa_group_rekey=5 wpa_ptk_rekey=9
+	join3 "correct horse" 40 wpa3
+	grep -q '^up ' "$work/said"; ok "802.11r: a network of FT-SAE alone is joined, by hash to element" $?
+	grep -q 'associated by fast transition in mobility domain a1b2 (FT-SAE, AKM 9, management frames protected)' \
+		"$work/station.log"
+	ok "  by SAE and a first association in its mobility domain" $?
+	crosses; ok "  and a packet crosses" $?
+	inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+	grep -q 'AKMSuiteSelector=00-0f-ac-9' "$work/sta" && grep -q '\[MFP\]' "$work/sta" &&
+		grep -q '\[AUTHORIZED\]' "$work/sta"
+	ok "  hostapd has it by AKM 9, its management frames protected, let in" $?
+	sleep 14
+	crosses; ok "  and a packet crosses after the keys were changed under it" $?
+	n=$(grep -c 'the keys are agreed' "$work/station.log")
+	[ "$n" -ge 2 ]; ok "  the pairwise one by FT-SAE's 4-way again ($((n - 1)))" $?
+	kill -0 "$joined" 2>/dev/null; ok "  on one association all the while" $?
+	leave
+	serve ft-sae-hunting "wpa_key_mgmt=SAE FT-SAE" ieee80211w=2 sae_pwe=0 mobility_domain=a1b2 \
+		nas_identifier=ap.netcfgd.test ft_over_ds=0
+	join3 "correct horse" 30 wpa3
+	inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+	grep -q '^up ' "$work/said" && grep -q 'AKMSuiteSelector=00-0f-ac-9' "$work/sta"
+	ok "SAE beside FT-SAE by hunting and pecking is joined by FT-SAE, AKM 9" $?
+	crosses; ok "  and a packet crosses" $?
+	leave
+	serve ft-all "wpa_key_mgmt=WPA-PSK FT-PSK SAE FT-SAE" ieee80211w=1 sae_require_mfp=1 mobility_domain=a1b2 \
+		nas_identifier=ap.netcfgd.test ft_psk_generate_local=1 ft_over_ds=0
+	join3 "correct horse" 30 both
+	inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+	grep -q '^up ' "$work/said" && grep -q 'AKMSuiteSelector=00-0f-ac-9' "$work/sta" && grep -q '\[MFP\]' "$work/sta"
+	ok "netcfgd's own access point's four ways are joined by FT-SAE, protected" $?
 	crosses; ok "  and a packet crosses" $?
 	leave
 }

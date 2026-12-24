@@ -384,11 +384,41 @@ static void sae_messages(void)
 		ncfg_buf_free(&message);
 		ncfg_buf_init(&message, 0);
 		check(is(&message, ncfg_station_reassociate_ft_request(&message, &family, 7, &point, previous, ies,
-		          sizeof(ies), 17, err, sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
+		          sizeof(ies), 4u, 0, 17, err, sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
 		        has(&attrs, NL80211_ATTR_PREV_BSSID, previous, 6) &&
 		        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac04u) && has(&attrs, NL80211_ATTR_IE, ies, sizeof(ies)) &&
 		        lacks(&attrs, NL80211_ATTR_USE_MFP),
 		    "  and reassociates from the access point it leaves, by AKM 4");
+		ncfg_buf_free(&body);
+		ncfg_buf_free(&message);
+		/* 10.1113: FT-PSK where the access point requires protected management frames,
+		 * and FT-SAE, which always has them. */
+		ncfg_buf_init(&message, 0);
+		check(is(&message, ncfg_station_associate_ft_request(&message, &family, 7, &point, element, length, 4u, 1,
+		          18, err, sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
+		        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac04u) &&
+		        has_number(&attrs, NL80211_ATTR_USE_MFP, NL80211_MFP_REQUIRED) &&
+		        has_number(&attrs, NL80211_ATTR_WPA_VERSIONS, NL80211_WPA_VERSION_2),
+		    "FT-PSK's first association, management frames protected where asked, is WPA2's");
+		ncfg_buf_free(&body);
+		ncfg_buf_free(&message);
+		ncfg_buf_init(&message, 0);
+		check(is(&message, ncfg_station_associate_ft_request(&message, &family, 7, &point, element, length, 9u, 0,
+		          19, err, sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
+		        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac09u) &&
+		        has_number(&attrs, NL80211_ATTR_USE_MFP, NL80211_MFP_REQUIRED) &&
+		        has_number(&attrs, NL80211_ATTR_WPA_VERSIONS, NL80211_WPA_VERSION_3) &&
+		        lacks(&attrs, NL80211_ATTR_PREV_BSSID),
+		    "FT-SAE's first association is by AKM 9, WPA3's, protected management frames even unasked");
+		ncfg_buf_free(&body);
+		ncfg_buf_free(&message);
+		ncfg_buf_init(&message, 0);
+		check(is(&message, ncfg_station_reassociate_ft_request(&message, &family, 7, &point, previous, ies,
+		          sizeof(ies), 9u, 1, 20, err, sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
+		        has(&attrs, NL80211_ATTR_PREV_BSSID, previous, 6) &&
+		        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac09u) &&
+		        has_number(&attrs, NL80211_ATTR_USE_MFP, NL80211_MFP_REQUIRED),
+		    "  and its reassociation by AKM 9, protected");
 		ncfg_buf_free(&body);
 		ncfg_buf_free(&message);
 	}

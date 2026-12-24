@@ -97,19 +97,23 @@ int ncfg_station_associate_akm_request(ncfg_buf_t *out, const ncfg_genl_family_t
     char *err, size_t err_size);
 
 /*
- * Fast transition's (10.1112). Its first association is ncfg_station_associate_akm_request
- * with AKM 4 and ELEMENT its RSN and mobility domain elements, management frames as they
- * come. The transition is an authentication of algorithm 2 to POINT with ELEMENT -- RSN,
- * mobility domain and FT elements, `ft.h`'s -- and a reassociation from PREVIOUS, as the
- * kernel makes it where it is told the access point left: the answer to each comes back in
- * its event's `body`.
+ * Fast transition's (10.1112, 10.1113). Its first association is ncfg_station_associate_ft_request
+ * with AKM, 4 or 9, and ELEMENT its RSN and mobility domain elements, management frames
+ * protected where MANAGEMENT says (always for AKM 9). The transition is an authentication
+ * of algorithm 2 to POINT with ELEMENT -- RSN, mobility domain and FT elements, `ft.h`'s --
+ * and a reassociation from PREVIOUS with the same AKM and MANAGEMENT, as the kernel makes
+ * it where it is told the access point left: the answer to each comes back in its event's
+ * `body`.
  */
+int ncfg_station_associate_ft_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t akm,
+    int management, uint32_t seq, char *err, size_t err_size);
 int ncfg_station_authenticate_ft_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     const ncfg_station_point_t *point, const uint8_t *element, size_t element_length, uint32_t seq, char *err,
     size_t err_size);
 int ncfg_station_reassociate_ft_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     const ncfg_station_point_t *point, const uint8_t previous[6], const uint8_t *element, size_t element_length,
-    uint32_t seq, char *err, size_t err_size);
+    uint32_t akm, int management, uint32_t seq, char *err, size_t err_size);
 
 /* Give the kernel the management group key (BIP-CMAC-128), numbered 4 or 5, its
  * packet number PN six bytes. */
