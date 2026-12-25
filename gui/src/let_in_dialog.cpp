@@ -3,7 +3,6 @@
  */
 #include "let_in_dialog.h"
 
-#include <QClipboard>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGuiApplication>
@@ -15,6 +14,8 @@
 #include <QVBoxLayout>
 
 #include "ncfg_connection.h"
+
+#include <qtkit/qtkit_secret.h>
 
 namespace {
 constexpr int look_ms = 500;
@@ -65,8 +66,10 @@ ncfg_let_in_dialog::ncfg_let_in_dialog(ncfg_connection *connection, QWidget *par
 	connect(name, &QLineEdit::textChanged, this,
 	    [this](const QString &text) { go->setEnabled(!text.trimmed().isEmpty()); });
 	connect(go, &QPushButton::clicked, this, &ncfg_let_in_dialog::begin);
-	connect(copy, &QPushButton::clicked, this,
-	    [this]() { QGuiApplication::clipboard()->setText(given->text()); });
+	/* A password, given once: marked as a secret for a clipboard's history, and
+	 * taken off the clipboard after half a minute (10.1125). Left there, it was
+	 * in the next paste anywhere for as long as the session lasted. */
+	connect(copy, &QPushButton::clicked, this, [this]() { qtkit_copy_secret(given->text()); });
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	name->setFocus();
 }

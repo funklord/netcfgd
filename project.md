@@ -7167,6 +7167,14 @@ the focus framed where Tab brought it, Tab out of a table, a dialog given all of
 where it asks for most of it, a desktop window opened within its screen with room for a title
 bar, a line filled by the program showing its beginning, a menu's tips.
 
+- **A security fix: "Let somebody in" no longer leaves a password on the clipboard.** Its Copy
+  (gui/src/let_in_dialog.cpp, 10.1077) put the visitor's name, password and code there and left
+  them, for the next paste anywhere and a clipboard manager's history, as long as the session
+  lasted. It copies by `qtkit_copy_secret()` now: marked as a secret for whatever keeps a
+  history, and taken away after half a minute unless something else was copied since.
+  `gui/tests/let_in_copy` presses Copy and reads the clipboard at once and past the half minute;
+  against the old Copy its two checks of the mark and the taking away failed.
+
 ## 10.1124 What the gates found red after the switch and UniFi work {#gates-after-switches}
 
 Status:  settled 2026-12-25
