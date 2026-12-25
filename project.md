@@ -8052,8 +8052,13 @@ view and code reader (`gui/src/phone/pair_view`, `code_reader`, 10.720) are gone
       to 18.9 s, median 10.7 (the two quickest drawn within a second of the window, so to
       about a second), the window itself 1.8 to 11.4 s after the start; seven after, 3.7 to
       7.2 s, median 4.3, the window 1.4 to 2.7 s. **What is left** is the 8 calls of one status
-      on a dozing radio, 1.8 to 4.0 s for the links pane's first read; and at start the window
-      asks the links pane twice, its second read 2.4 to 4.0 s more. fuzznet was told
+      on a dozing radio, 1.8 to 4.0 s for the links pane's first read. The window asked the
+      links pane twice at start, the second read queued behind the first for 2.4 to 4.0 s
+      more: made, it read links, devices and the plan, and then read the pane in front again
+      as it showed it. It now leaves the pane in front to that read (`main_window.cpp`), and
+      `gui/tests/window_start`, a window over a daemon a second slow, holds that no pane is
+      asked again while its first read is out (failed before: "the links pane is asked again
+      while a read is out"). Not yet measured on a phone. fuzznet was told
       (20261225T1831Z): fewer, larger answers are the next factor, and they are its to choose.
   - **A rig stopped now ends** (`common.sh`): its trap cleaned up on INT and TERM and let the
     script go on, so a `visit.sh` stopped while its phone had gone offline went on through its

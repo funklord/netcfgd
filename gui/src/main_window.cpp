@@ -532,9 +532,20 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	resize(880, 560);
 
 	where->setText(QStringLiteral("netcfgd at %1").arg(connection->where()));
-	links->refresh();
-	devices->refresh();
-	plan->refresh();
+	/* **Each pane read once at start** (10.1122): the pane in front is read by
+	 * tab_changed() below, and asked here as well its read went out twice --
+	 * the second queued behind the first, 2.4 to 4 s more on a phone whose
+	 * radio dozes. The others are read here so that they are ready. */
+	QWidget *const front = current_pane();
+	if (front != links) {
+		links->refresh();
+	}
+	if (front != devices) {
+		devices->refresh();
+	}
+	if (front != plan) {
+		plan->refresh();
+	}
 	/* Subscribed from the start rather than when the tab is first opened: an
 	 * event that arrived while somebody was looking at the devices table is
 	 * exactly the one they will want to find when they go looking for why it
