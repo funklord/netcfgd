@@ -950,6 +950,58 @@ typedef struct {
 	int   firmware_updatable;
 } ncfg_observed_unifi_device_t;
 
+/*
+ * What only the controller's private API gives, read and never written
+ * (10.1115): each radio's load, each BSSID's network, each switch port as
+ * it stands. **Every member is "not given" where the controller did not
+ * say it in the shape this reads** -- NULL or -1 -- and never a guess: a
+ * field missing or of another type is not given, not zero. `device` is the
+ * device's MAC as the controller spells it, `device_name` its name.
+ */
+typedef struct {
+	char   *device;
+	char   *device_name;
+	char   *radio;       /* the controller's word: ng, na, 6e, ad */
+	char   *band;        /* "2.4", "5", "6", "60" from the word, NULL for another */
+	int64_t channel;
+	int64_t clients;     /* num_sta */
+	int64_t utilisation; /* cu_total, per cent of the air busy */
+} ncfg_observed_unifi_radio_t;
+
+typedef struct {
+	char   *device;
+	char   *device_name;
+	char   *bssid;
+	char   *essid;
+	char   *radio;
+	char   *band;
+	int64_t channel;
+	int64_t clients;     /* num_sta */
+} ncfg_observed_unifi_bssid_t;
+
+typedef struct {
+	char   *device;
+	char   *device_name;
+	int64_t port;        /* port_idx */
+	char   *name;
+	int64_t link;        /* up: 1, 0, -1 */
+	int64_t speed;       /* Mbit/s */
+	int64_t poe_capable; /* port_poe: 1, 0, -1 */
+	char   *poe_mode;    /* auto, off, pasv24, passthrough */
+	char   *poe_watts;   /* poe_power as the controller wrote it, "2.45" */
+	/* From the device's port_overrides, by the controller's network ids
+	 * read as names: the native network, the tagging word (auto,
+	 * block_all, custom) and the networks named tagged and excluded. A
+	 * port with no override says nothing here: what its profile carries is
+	 * not read. */
+	char   *native;
+	char   *tagging;
+	char  **tagged;
+	size_t  tagged_count;
+	char  **excluded;
+	size_t  excluded_count;
+} ncfg_observed_unifi_port_t;
+
 typedef struct {
 	char                               *name; /* the block's */
 	int                                 reached;
@@ -977,6 +1029,17 @@ typedef struct {
 	ncfg_observed_unifi_device_t       *devices;
 	size_t                              device_count;
 	char                               *devices_problem;
+	/* The private API's rows (10.1115): `private_read` 1 where they were
+	 * read, and otherwise `private_note` says why not -- "not read: Network
+	 * X is not one this reads", a refusal, an answer of another shape. */
+	int                                 private_read;
+	char                               *private_note;
+	ncfg_observed_unifi_radio_t        *radios;
+	size_t                              radio_count;
+	ncfg_observed_unifi_bssid_t        *bssids;
+	size_t                              bssid_count;
+	ncfg_observed_unifi_port_t         *ports;
+	size_t                              port_count;
 } ncfg_observed_unifi_t;
 
 /* ------------------------------------------------------------------------ *

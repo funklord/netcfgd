@@ -33,6 +33,12 @@
  *   list, one request more: a client has no key to ask the controller with.
  *   A devices list that is refused is a `devices_problem`, never an
  *   unreached controller: the plan does not read it.
+ *
+ * AND WHAT ONLY THE PRIVATE API SAYS, READ ONLY (10.1115)
+ *   Each radio's clients and load, each BSSID's network, each switch port as
+ *   it stands, from `unifi_private.h`: two GETs more a minute, on a Network
+ *   this reads, and otherwise a `private_note` saying why not. The plan reads
+ *   none of it either.
  */
 #include "ncfg/observe.h"
 
@@ -40,6 +46,7 @@
 #include "ncfg/log.h"
 #include "ncfg/sha256.h"
 #include "ncfg/unifi.h"
+#include "ncfg/unifi_private.h"
 #include "ncfg_json.h"
 
 #include <stdio.h>
@@ -486,7 +493,7 @@ static int observe_one(const ncfg_unifi_t *block, const ncfg_secret_resolver_t *
 		free(items[at]);
 	}
 	free(items);
-	if (!read_devices(&client, seen)) {
+	if (!read_devices(&client, seen) || !ncfg_unifi_private_read(&client, seen)) {
 		ncfg_unifi_disconnect(&client);
 		return 0;
 	}

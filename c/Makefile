@@ -696,7 +696,7 @@ FUZZ_TARGETS   = config_parse document_json netlink_wire backend_ipc socket_mess
 		 observed_json kernel_bytes values block_list seen_listing status_page \
 		 ask_args events_list interface_report mdns_query eapol_key sae_frame \
 		 eap_packet peap_inner ft_element snmp_message lldp_id http_response \
-		 advice_frame unifi_body
+		 advice_frame unifi_body unifi_private
 FUZZ_REPLAYS   = $(addprefix fuzz/,$(addsuffix _replay,$(FUZZ_TARGETS)))
 FUZZ_PROGRAMS  = $(addprefix fuzz/,$(addsuffix _fuzz,$(FUZZ_TARGETS)))
 FUZZ_BUILD_DIR ?= fuzz/build

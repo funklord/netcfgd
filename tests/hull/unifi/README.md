@@ -175,6 +175,27 @@ For netcfgd, two things follow. The API gives a WPA passphrase back in clear
 to anyone holding the key. And deleting a network that a broadcast still
 uses has a `force` query parameter, which this round trip did not need.
 
+## The private API, read only
+
+netcfgd reads two paths of the web pages' own API and writes none (project.md
+10.1115). Measured 2026-12-25 on this rig, with the same `X-API-KEY` and the
+same pinned certificate as the Integration API:
+
+| request | answer |
+|---|---|
+| `GET /proxy/network/api/s/default/stat/device` | `200 {"meta":{"rc":"ok"},"data":[]}`: no device is adopted here |
+| `GET /proxy/network/api/s/default/rest/networkconf` | `200`, the site's networks; `_id` is what a device's ports name, `external_id` the Integration API's id |
+| `GET /proxy/network/api/s/nosuch/stat/device` | `401 {"meta":{"rc":"error","msg":"api.err.NoSiteContext"},"data":[]}` |
+| the first, with another key | `401 {"error":{"code":401,"message":"Unauthorized"}}` |
+
+These answers are kept as fixtures in `c/tests/fixture/unifi-private/`
+(`*-rig*.json`). Because nothing is adopted, the rows of a real access point or
+switch are not seen here: their parsing is tested only against fixtures made by
+hand. The field names those fixtures use are 10.6.109's own, read from the
+classes in the container's `/usr/lib/unifi/lib/ace.jar`
+(`BOOT-INF/lib/internal-dependencies.jar`, `com/ubnt/data/`, and
+`api/fields/Device.json` for `port_overrides`).
+
 ## Measured
 
 On the ml350, with its load average between 140 and 190 from other sessions

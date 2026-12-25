@@ -1039,6 +1039,60 @@ static const ncfg_field_t observed_unifi_device_fields[] = {
 static const ncfg_type_t observed_unifi_device_type = TYPE("unifi device",
     observed_unifi_device_fields);
 
+/* The private API's rows (10.1115): -1 and absent are "not given". */
+#define UNIFI_ROW_STR(type, member) \
+	{ .name = #member, .kind = NCFG_F_STR, .offset = offsetof(type, member) }
+#define UNIFI_ROW_INT(type, member, top) \
+	{ .name = #member, .kind = NCFG_F_INT, .low = -1, .high = (top), .fallback = -1, \
+	    .offset = offsetof(type, member) }
+
+static const ncfg_field_t observed_unifi_radio_fields[] = {
+	UNIFI_ROW_STR(ncfg_observed_unifi_radio_t, device),
+	UNIFI_ROW_STR(ncfg_observed_unifi_radio_t, device_name),
+	UNIFI_ROW_STR(ncfg_observed_unifi_radio_t, radio),
+	UNIFI_ROW_STR(ncfg_observed_unifi_radio_t, band),
+	UNIFI_ROW_INT(ncfg_observed_unifi_radio_t, channel, 1000),
+	UNIFI_ROW_INT(ncfg_observed_unifi_radio_t, clients, 100000),
+	UNIFI_ROW_INT(ncfg_observed_unifi_radio_t, utilisation, 100)
+};
+static const ncfg_type_t observed_unifi_radio_type = TYPE("unifi radio",
+    observed_unifi_radio_fields);
+
+static const ncfg_field_t observed_unifi_bssid_fields[] = {
+	UNIFI_ROW_STR(ncfg_observed_unifi_bssid_t, device),
+	UNIFI_ROW_STR(ncfg_observed_unifi_bssid_t, device_name),
+	UNIFI_ROW_STR(ncfg_observed_unifi_bssid_t, bssid),
+	UNIFI_ROW_STR(ncfg_observed_unifi_bssid_t, essid),
+	UNIFI_ROW_STR(ncfg_observed_unifi_bssid_t, radio),
+	UNIFI_ROW_STR(ncfg_observed_unifi_bssid_t, band),
+	UNIFI_ROW_INT(ncfg_observed_unifi_bssid_t, channel, 1000),
+	UNIFI_ROW_INT(ncfg_observed_unifi_bssid_t, clients, 100000)
+};
+static const ncfg_type_t observed_unifi_bssid_type = TYPE("unifi bssid",
+    observed_unifi_bssid_fields);
+
+static const ncfg_field_t observed_unifi_port_fields[] = {
+	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, device),
+	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, device_name),
+	UNIFI_ROW_INT(ncfg_observed_unifi_port_t, port, 1000),
+	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, name),
+	UNIFI_ROW_INT(ncfg_observed_unifi_port_t, link, 1),
+	UNIFI_ROW_INT(ncfg_observed_unifi_port_t, speed, 1000000),
+	UNIFI_ROW_INT(ncfg_observed_unifi_port_t, poe_capable, 1),
+	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, poe_mode),
+	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, poe_watts),
+	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, native),
+	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, tagging),
+	{ .name = "tagged", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_unifi_port_t, tagged),
+	    .count_offset = offsetof(ncfg_observed_unifi_port_t, tagged_count) },
+	{ .name = "excluded", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_unifi_port_t, excluded),
+	    .count_offset = offsetof(ncfg_observed_unifi_port_t, excluded_count) }
+};
+static const ncfg_type_t observed_unifi_port_type = TYPE("unifi switch port",
+    observed_unifi_port_fields);
+
 static const ncfg_field_t observed_unifi_fields[] = {
 	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
 	    .offset = offsetof(ncfg_observed_unifi_t, name) },
@@ -1066,7 +1120,23 @@ static const ncfg_field_t observed_unifi_fields[] = {
 	    .offset = offsetof(ncfg_observed_unifi_t, devices),
 	    .count_offset = offsetof(ncfg_observed_unifi_t, device_count) },
 	{ .name = "devices_problem", .kind = NCFG_F_STR,
-	    .offset = offsetof(ncfg_observed_unifi_t, devices_problem) }
+	    .offset = offsetof(ncfg_observed_unifi_t, devices_problem) },
+	{ .name = "private_read", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_unifi_t, private_read) },
+	{ .name = "private_note", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_unifi_t, private_note) },
+	{ .name = "radios", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_unifi_radio_type, .element_size = sizeof(ncfg_observed_unifi_radio_t),
+	    .offset = offsetof(ncfg_observed_unifi_t, radios),
+	    .count_offset = offsetof(ncfg_observed_unifi_t, radio_count) },
+	{ .name = "bssids", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_unifi_bssid_type, .element_size = sizeof(ncfg_observed_unifi_bssid_t),
+	    .offset = offsetof(ncfg_observed_unifi_t, bssids),
+	    .count_offset = offsetof(ncfg_observed_unifi_t, bssid_count) },
+	{ .name = "ports", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_unifi_port_type, .element_size = sizeof(ncfg_observed_unifi_port_t),
+	    .offset = offsetof(ncfg_observed_unifi_t, ports),
+	    .count_offset = offsetof(ncfg_observed_unifi_t, port_count) }
 };
 static const ncfg_type_t observed_unifi_type = TYPE("unifi controller", observed_unifi_fields);
 

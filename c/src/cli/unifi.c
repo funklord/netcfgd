@@ -6,7 +6,9 @@
  *                                at URL presents, for a block's `certificate`
  *   ncfg unifi devices NAME      the devices of the site block NAME names:
  *                                their model, state, firmware, radios and
- *                                uplink
+ *                                uplink; and, from the private API, read
+ *                                only, each radio's load, each BSSID and
+ *                                each switch port as it stands (10.1115)
  *
  * **The fingerprint is to be checked, not merely pasted.** It is what this
  * machine was shown, and a machine in the middle would show its own; the
@@ -19,7 +21,9 @@
 #include "ncfg/buf.h"
 #include "ncfg/json_write.h"
 #include "ncfg/log.h"
+#include "ncfg/observed.h"
 #include "ncfg/unifi.h"
+#include "ncfg/unifi_private.h"
 #include "ncfg_json.h"
 
 #include <stdio.h>
@@ -97,6 +101,94 @@ static void print_device(const ncfg_json_doc_t *doc, const char *names_by_id)
 		    (long long)ncfg_json_int(doc, ncfg_json_member(doc, radio, "channelWidthMHz"), 0),
 		    standard[0] ? standard : "?");
 	}
+}
+
+/* A number, or "-" where the controller did not give it. */
+static const char *given(int64_t value, char *out, size_t out_size)
+{
+	if (value < 0) {
+		return "-";
+	}
+	(void)snprintf(out, out_size, "%lld", (long long)value);
+	return out;
+}
+
+static void print_names(const char *label, char **names, size_t count)
+{
+	size_t at;
+
+	if (!count) {
+		return;
+	}
+	ncfg_out_writef(" %s", label);
+	for (at = 0; at < count; at++) {
+		ncfg_out_writef("%s%s", at ? "," : "", names[at]);
+	}
+}
+
+/* What only the private API says, read only, as lines. */
+static void print_private(ncfg_unifi_client_t *client, const char *name)
+{
+	ncfg_observed_unifi_t seen;
+	size_t                at;
+	char                  a[24];
+	char                  b[24];
+	char                  c[24];
+
+	memset(&seen, 0, sizeof(seen));
+	seen.name = strdup(name);
+	if (!seen.name || !ncfg_unifi_private_read(client, &seen)) {
+		(void)fprintf(stderr, "ncfg: out of memory reading the private API\n");
+		ncfg_observed_unifi_release(&seen);
+		return;
+	}
+	if (seen.private_note) {
+		ncfg_out_writef("private API: %s\n", seen.private_note);
+	}
+	if (!seen.private_read) {
+		ncfg_observed_unifi_release(&seen);
+		return;
+	}
+	ncfg_out_writef("private API, read only: %zu radio(s), %zu BSSID(s), %zu switch port(s); "
+	    "- is not given\n", seen.radio_count, seen.bssid_count, seen.port_count);
+	for (at = 0; at < seen.radio_count; at++) {
+		const ncfg_observed_unifi_radio_t *r = &seen.radios[at];
+
+		ncfg_out_writef("    radio %s %s %s GHz, channel %s, %s client(s), %s%% busy\n",
+		    r->device_name ? r->device_name : (r->device ? r->device : "-"),
+		    r->radio ? r->radio : "-", r->band ? r->band : "-", given(r->channel, a, sizeof(a)),
+		    given(r->clients, b, sizeof(b)), given(r->utilisation, c, sizeof(c)));
+	}
+	for (at = 0; at < seen.bssid_count; at++) {
+		const ncfg_observed_unifi_bssid_t *v = &seen.bssids[at];
+
+		ncfg_out_writef("    bssid %s %s on %s %s GHz, channel %s, %s client(s)\n",
+		    v->bssid ? v->bssid : "-", v->essid ? v->essid : "-",
+		    v->device_name ? v->device_name : (v->device ? v->device : "-"),
+		    v->band ? v->band : "-", given(v->channel, a, sizeof(a)),
+		    given(v->clients, b, sizeof(b)));
+	}
+	for (at = 0; at < seen.port_count; at++) {
+		const ncfg_observed_unifi_port_t *p = &seen.ports[at];
+
+		ncfg_out_writef("    port %s %s %s: %s, %s Mbit/s, PoE %s%s%s",
+		    p->device_name ? p->device_name : (p->device ? p->device : "-"),
+		    given(p->port, a, sizeof(a)), p->name ? p->name : "-",
+		    p->link == 1 ? "up" : p->link == 0 ? "down" : "-", given(p->speed, b, sizeof(b)),
+		    p->poe_capable == 0 ? "none" : p->poe_mode ? p->poe_mode : "-",
+		    p->poe_watts ? " " : "", p->poe_watts ? p->poe_watts : "");
+		ncfg_out_writef("%s", p->poe_watts ? " W" : "");
+		if (p->native) {
+			ncfg_out_writef(", native %s", p->native);
+		}
+		if (p->tagging) {
+			ncfg_out_writef(", tagged %s", p->tagging);
+		}
+		print_names("tagged:", p->tagged, p->tagged_count);
+		print_names("excluded:", p->excluded, p->excluded_count);
+		ncfg_out_writef("\n");
+	}
+	ncfg_observed_unifi_release(&seen);
 }
 
 int ncfg_cli_unifi_devices(const ncfg_document_t *document, const ncfg_secret_resolver_t *secrets,
@@ -208,6 +300,9 @@ int ncfg_cli_unifi_devices(const ncfg_document_t *document, const ncfg_secret_re
 	}
 	ncfg_buf_free(&out);
 	ncfg_buf_free(&names);
+	if (!json) {
+		print_private(&client, block->name);
+	}
 	for (at = 0; at < count; at++) {
 		free(items[at]);
 	}

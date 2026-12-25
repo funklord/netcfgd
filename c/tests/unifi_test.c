@@ -19,8 +19,18 @@
  *     controller does, and refuses a body with a member the API's documents
  *     say it does not take. What a real controller makes of the bodies is
  *     tests/hull/unifi's question, not this file's.
+ *   * The private API's rows, read only (10.1115), against fixtures in
+ *     tests/fixture/unifi-private: what the test rig's Network 10.6.109
+ *     answered (`*-rig*.json`, captured 2026-12-25: no device adopted, so an
+ *     empty list, its networks, its refusals), and devices made by hand in
+ *     the shape private.c's header cites its sources for (`*-hand.json`),
+ *     and the same reshaped (`stat-device-reshaped.json`): a member missing
+ *     or of another type is not given, never read. That no request to these
+ *     paths but a GET is ever made is checked by recording every request an
+ *     observation sends, here and against the rig, and by reading private.c.
  */
 #include "ncfg/unifi.h"
+#include "ncfg/unifi_private.h"
 
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
@@ -36,6 +46,7 @@
 #include "planfix.h"
 
 #include "../src/apply/kernel_internal.h"
+#include "../src/backend/unifi/unifi_internal.h"
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -625,6 +636,7 @@ static void plans(void)
  * A controller made up here
  * ------------------------------------------------------------------------ */
 
+
 #define FAKE_KEY "the-api-key"
 
 typedef struct {
@@ -646,10 +658,37 @@ typedef struct {
 	int           refused_read_only; /* a body with id, metadata or default came */
 	int           requests;
 	char          version[16];
+	char         *stat_device;   /* the private API's answers, fixtures */
+	char         *networkconf;
+	int           private_gets;  /* GETs of the private API's paths */
+	int           private_other; /* anything else to them: never, ever */
 } fake_controller_t;
 
 static fake_controller_t fake;
 static int               fake_connection = 1;
+
+/* A file of tests/fixture/unifi-private, whole, or NULL. */
+static char *fixture(const char *name)
+{
+	char       path[256];
+	char       chunk[4096];
+	ncfg_buf_t text;
+	FILE      *in;
+	size_t     got;
+
+	(void)snprintf(path, sizeof(path), "tests/fixture/unifi-private/%s", name);
+	in = fopen(path, "re");
+	if (!in) {
+		detail("no fixture", path);
+		return NULL;
+	}
+	ncfg_buf_init(&text, 0);
+	while ((got = fread(chunk, 1u, sizeof(chunk), in)) > 0u) {
+		ncfg_buf_add(&text, chunk, got);
+	}
+	(void)fclose(in);
+	return ncfg_buf_take(&text, NULL);
+}
 
 static void *fake_open(void *context, const char *url, const char *certificate, char *err,
     size_t err_size)
@@ -750,6 +789,29 @@ static int fake_request(void *connection, const char *method, const char *path,
 		ncfg_buf_add_text(response, "{\"message\":\"Missing credentials\"}");
 		return 1;
 	}
+	if (strncmp(path, NCFG_UNIFI_PRIVATE_BASE, strlen(NCFG_UNIFI_PRIVATE_BASE)) == 0) {
+		const char *site = path + strlen(NCFG_UNIFI_PRIVATE_BASE);
+
+		if (strcmp(method, "GET") != 0 || body) {
+			fake.private_other++;
+			*status = 405;
+			return 1;
+		}
+		fake.private_gets++;
+		*status = 200;
+		if (strcmp(site, "default/stat/device") == 0) {
+			ncfg_buf_add_text(response, fake.stat_device ? fake.stat_device
+			                                             : "{\"meta\":{\"rc\":\"ok\"},\"data\":[]}");
+		} else if (strcmp(site, "default/rest/networkconf") == 0 && fake.networkconf) {
+			ncfg_buf_add_text(response, fake.networkconf);
+		} else {
+			/* As the rig answers a site it does not have. */
+			*status = 401;
+			ncfg_buf_add_text(response, "{\"meta\":{\"rc\":\"error\",\"msg\":"
+			                            "\"api.err.NoSiteContext\"},\"data\":[]}");
+		}
+		return 1;
+	}
 	if (strncmp(path, prefix, sizeof(prefix) - 1u) != 0) {
 		*status = 404;
 		return 1;
@@ -845,7 +907,11 @@ static void fake_reset(const char *version)
 		free(fake.devices[at].id);
 		free(fake.devices[at].json);
 	}
+	free(fake.stat_device);
+	free(fake.networkconf);
 	memset(&fake, 0, sizeof(fake));
+	fake.stat_device = fixture("stat-device-hand.json");
+	fake.networkconf = fixture("networkconf-hand.json");
 	(void)snprintf(fake.version, sizeof(fake.version), "%s", version);
 	/* One access point, as Network 10.1.84's devices list gives it. */
 	fake.devices[0].id = strdup("dev-1");
@@ -928,6 +994,188 @@ static int observed_json_holds(const ncfg_observed_t *observed, const char *text
 	return found;
 }
 
+/* ------------------------------------------------------------------------ *
+ * The private API's rows (10.1115)
+ * ------------------------------------------------------------------------ */
+
+/* Parse two fixtures into a fresh observation; the result, or -2 where a
+ * fixture is missing. */
+static int parse_fixtures(const char *devices, const char *networks, ncfg_observed_unifi_t *seen,
+    char *err, size_t err_size)
+{
+	char *d = fixture(devices);
+	char *n = networks ? fixture(networks) : NULL;
+	int   got = -2;
+
+	memset(seen, 0, sizeof(*seen));
+	seen->name = strdup("office");
+	if (d && (!networks || n)) {
+		got = ncfg_unifi_private_parse(d, strlen(d), n, n ? strlen(n) : 0u, seen, err, err_size);
+	}
+	free(d);
+	free(n);
+	return got;
+}
+
+static int same(const char *a, const char *b)
+{
+	return a && b && strcmp(a, b) == 0;
+}
+
+static void private_rows(void)
+{
+	ncfg_observed_unifi_t seen;
+	char                  err[NCFG_ERROR_MAX];
+
+	check(!ncfg_unifi_private_reads(9, 5) && !ncfg_unifi_private_reads(10, 0) &&
+	          ncfg_unifi_private_reads(10, 1) && ncfg_unifi_private_reads(10, 6) &&
+	          ncfg_unifi_private_reads(10, 99) && !ncfg_unifi_private_reads(11, 0) &&
+	          !ncfg_unifi_private_reads(11, 1),
+	    "the private API is read on Network 10.1 up to 11.0 and on no other");
+
+	/* What the rig answered: no device adopted. */
+	err[0] = '\0';
+	check(parse_fixtures("stat-device-rig.json", "networkconf-rig.json", &seen, err,
+	          sizeof(err)) == 1 && seen.radio_count == 0u && seen.bssid_count == 0u &&
+	          seen.port_count == 0u,
+	    "the rig's answer, 10.6.109 with no device adopted: read, and no rows");
+	ncfg_observed_unifi_release(&seen);
+	check(parse_fixtures("stat-device-rig-no-site.json", NULL, &seen, err, sizeof(err)) == 0 &&
+	          seen.radio_count == 0u && strstr(err, "not {"),
+	    "the rig's refusal of a site it has not is not read as an empty site");
+	ncfg_observed_unifi_release(&seen);
+	check(parse_fixtures("stat-device-rig-wrong-key.json", NULL, &seen, err, sizeof(err)) == 0,
+	    "  nor its refusal of a wrong key");
+	ncfg_observed_unifi_release(&seen);
+	check(ncfg_unifi_private_parse("<!doctype html><html>", 21u, NULL, 0u, &seen, err,
+	          sizeof(err)) == 0,
+	    "  nor the console's page, which it answers while Network starts");
+	ncfg_observed_unifi_release(&seen);
+
+	/* An access point and a switch, by hand. */
+	check(parse_fixtures("stat-device-hand.json", "networkconf-hand.json", &seen, err,
+	          sizeof(err)) == 1 && seen.radio_count == 2u && seen.bssid_count == 3u &&
+	          seen.port_count == 3u,
+	    "an access point and a switch: two radios, three BSSIDs, three ports");
+	if (seen.radio_count == 2u) {
+		const ncfg_observed_unifi_radio_t *r = seen.radios;
+
+		check(same(r[0].device, "02:00:00:00:00:a1") && same(r[0].device_name, "Office AP") &&
+		          same(r[0].radio, "ng") && same(r[0].band, "2.4") && r[0].channel == 6 &&
+		          r[0].clients == 3 && r[0].utilisation == 41,
+		    "  a radio's band, channel, clients and utilisation");
+		check(same(r[1].band, "5") && r[1].channel == 36 && r[1].clients == 7 &&
+		          r[1].utilisation == 12,
+		    "  numbers the controller wrote as strings of digits are read");
+	}
+	if (seen.bssid_count == 3u) {
+		const ncfg_observed_unifi_bssid_t *v = seen.bssids;
+
+		check(same(v[0].bssid, "02:00:00:00:a1:10") && same(v[0].essid, "home") &&
+		          same(v[0].band, "2.4") && v[0].clients == 3 && same(v[1].essid, "home") &&
+		          same(v[1].band, "5") && same(v[2].essid, "guest") && v[2].clients == 0 &&
+		          same(v[2].device_name, "Office AP"),
+		    "  which BSSID is which ESSID on which radio, and its clients");
+	}
+	if (seen.port_count == 3u) {
+		const ncfg_observed_unifi_port_t *p = seen.ports;
+
+		check(same(p[0].device_name, "Rack switch") && p[0].port == 1 && same(p[0].name, "Port 1") &&
+		          p[0].link == 1 && p[0].speed == 1000 && p[0].poe_capable == 1 &&
+		          same(p[0].poe_mode, "auto") && same(p[0].poe_watts, "4.32"),
+		    "  a port's link, speed, PoE mode and draw");
+		check(same(p[0].native, "Default") && same(p[0].tagging, "custom") &&
+		          p[0].tagged_count == 1u && same(p[0].tagged[0], "iot") &&
+		          p[0].excluded_count == 1u && same(p[0].excluded[0], "guest"),
+		    "  its native, tagged and excluded networks, by name");
+		check(p[1].link == 0 && p[1].speed == 0 && same(p[1].poe_mode, "off") &&
+		          same(p[1].native, "iot") && same(p[1].tagging, "block_all"),
+		    "  a port with no link and its PoE off");
+		check(p[2].port == 8 && p[2].poe_capable == 0 && !p[2].poe_mode && !p[2].poe_watts &&
+		          !p[2].native && !p[2].tagging && p[2].tagged_count == 0u,
+		    "  a port with no PoE and no override says neither");
+	}
+	ncfg_observed_unifi_release(&seen);
+
+	/* Without the networks, a port's networks are not named, not guessed. */
+	check(parse_fixtures("stat-device-hand.json", NULL, &seen, err, sizeof(err)) == 1 &&
+	          seen.port_count == 3u && !seen.ports[0].native && seen.ports[0].tagged_count == 0u &&
+	          same(seen.ports[0].tagging, "custom"),
+	    "without the site's networks a port's networks are not given");
+	ncfg_observed_unifi_release(&seen);
+
+	/* The same members reshaped: each not given, nothing misread. */
+	check(parse_fixtures("stat-device-reshaped.json", "networkconf-hand.json", &seen, err,
+	          sizeof(err)) == 1 && seen.radio_count == 2u && seen.bssid_count == 1u &&
+	          seen.port_count == 2u,
+	    "a reshaped answer: rows where there are objects, and nothing else");
+	if (seen.radio_count == 2u) {
+		const ncfg_observed_unifi_radio_t *r = seen.radios;
+
+		check(same(r[0].device, "02:00:00:00:00:c1") && !r[0].device_name &&
+		          r[0].channel == -1 && r[0].clients == -1 && r[0].utilisation == -1,
+		    "  a fraction, a word and an object for numbers are not given");
+		check(same(r[1].radio, "zz") && !r[1].band && r[1].channel == -1 &&
+		          r[1].clients == -1 && r[1].utilisation == -1,
+		    "  nor a radio word this does not know, a negative or a per cent past 100");
+	}
+	if (seen.bssid_count == 1u) {
+		check(!seen.bssids[0].bssid && !seen.bssids[0].essid && seen.bssids[0].channel == -1 &&
+		          seen.bssids[0].clients == -1,
+		    "  a BSSID that is a number, a null ESSID, \"36a\", true for a count: not given");
+	}
+	if (seen.port_count == 2u) {
+		const ncfg_observed_unifi_port_t *p = seen.ports;
+
+		check(p[0].port == 3 && !p[0].name && p[0].link == -1 && p[0].speed == -1 &&
+		          p[0].poe_capable == 1 && !p[0].poe_mode && !p[0].poe_watts,
+		    "  a port's \"maybe\", \"fast\", a number for a word and \"4.3.2\" watts: not given");
+		check(!p[0].native && !p[0].tagging && p[0].tagged_count == 0u &&
+		          p[0].excluded_count == 0u,
+		    "  a network id the site has not, a tagging word this does not know: not given");
+		check(p[1].port == 4 && p[1].link == 0 && p[1].speed == 100 && p[1].poe_capable == -1 &&
+		          !p[1].native,
+		    "  \"yes\" for a boolean is not given, 0 is false");
+	}
+	ncfg_observed_unifi_release(&seen);
+}
+
+/*
+ * The module has no write path, and this keeps it so: private.c names no
+ * method but GET and never calls `ncfg_unifi_call`, which takes one. The
+ * fake and the rig's recorder below check what is actually sent.
+ */
+static void no_write_path(void)
+{
+	char       *source = NULL;
+	FILE       *in = fopen("src/backend/unifi/private.c", "re");
+	ncfg_buf_t  text;
+	char        chunk[4096];
+	size_t      got;
+	static const char *const never[] = { "\"POST\"", "\"PUT\"", "\"PATCH\"", "\"DELETE\"",
+		"ncfg_unifi_call(", "ncfg_unifi_list(" };
+	int         clean = 1;
+
+	if (!check(in != NULL, "private.c is there to be read")) {
+		return;
+	}
+	ncfg_buf_init(&text, 0);
+	while ((got = fread(chunk, 1u, sizeof(chunk), in)) > 0u) {
+		ncfg_buf_add(&text, chunk, got);
+	}
+	(void)fclose(in);
+	source = ncfg_buf_take(&text, NULL);
+	for (size_t at = 0; source && at < sizeof(never) / sizeof(never[0]); at++) {
+		if (strstr(source, never[at])) {
+			detail("private.c names", never[at]);
+			clean = 0;
+		}
+	}
+	check(source && clean && strstr(source, "\"GET\""),
+	    "private.c sends GET and names no other method, nor a call that takes one");
+	free(source);
+}
+
 static void round_through_a_controller(void)
 {
 	char                   dir[] = "/tmp/ncfg-unifi-test.XXXXXX";
@@ -995,6 +1243,14 @@ static void round_through_a_controller(void)
 	    "  the site's devices are listed, name, model, state and firmware (10.1123)");
 	check(observed && observed->unifi_count == 1u && observed->unifis[0].certificate_matches == 1,
 	    "  and the certificate is the one pinned");
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].private_read &&
+	          !observed->unifis[0].private_note && observed->unifis[0].radio_count == 2u &&
+	          observed->unifis[0].bssid_count == 3u && observed->unifis[0].port_count == 3u &&
+	          observed_json_holds(observed, "\"essid\":\"guest\"") == 1 &&
+	          observed_json_holds(observed, "\"tagged\":[\"iot\"]") == 1,
+	    "  the private API's rows are in the observation on Network 10.1.84 (10.1115)");
+	check(fake.private_gets > 0 && fake.private_other == 0,
+	    "  read by GET, and nothing else was ever sent to its paths");
 	if (plan) {
 		char names[512];
 
@@ -1104,6 +1360,31 @@ static void round_through_a_controller(void)
 	    "a controller below Network 10.1 is not used, and its version is said");
 	ncfg_observed_free(observed);
 
+	/* A Network the private API is not read on: said, nothing asked. */
+	fake_reset("11.1.65");
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].reached &&
+	          !observed->unifis[0].private_read && observed->unifis[0].radio_count == 0u &&
+	          observed->unifis[0].port_count == 0u && observed->unifis[0].private_note &&
+	          strstr(observed->unifis[0].private_note,
+	              "not read: Network 11.1.65 is not one this reads") &&
+	          fake.private_gets == 0 && fake.private_other == 0,
+	    "Network 11.1.65: the private API is not asked, and the note says why");
+	ncfg_observed_free(observed);
+
+	/* An answer of another shape there: a note, no rows, still reached. */
+	fake_reset("10.6.109");
+	free(fake.stat_device);
+	fake.stat_device = strdup("{\"meta\":{\"rc\":\"error\",\"msg\":\"api.err.Invalid\"},"
+	                          "\"data\":[]}");
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].reached &&
+	          !observed->unifis[0].private_read && observed->unifis[0].radio_count == 0u &&
+	          observed->unifis[0].private_note &&
+	          strncmp(observed->unifis[0].private_note, "not read: ", 10) == 0,
+	    "an answer that is not the shape this reads is not read, and the rest still is");
+	ncfg_observed_free(observed);
+
 	/* A key the controller does not take. */
 	fake_reset("11.1.65");
 	check(write_secret(secrets_dir, "unifi-key", "a wrong key"), "the key is changed in the store");
@@ -1143,6 +1424,50 @@ static void round_through_a_controller(void)
  * away again; nothing else on the controller is touched. Skipped, and said,
  * where no controller is named.
  */
+/* The real transport with every request to the private API's paths
+ * counted by its method: what proves, against a real controller, that
+ * nothing but GET went there. */
+static const ncfg_unifi_transport_t *rig_real;
+static int                           rig_private_gets;
+static int                           rig_private_other;
+
+static void *rig_open(void *context, const char *url, const char *certificate, char *err,
+    size_t err_size)
+{
+	return rig_real->open(context, url, certificate, err, err_size);
+}
+
+static int rig_request(void *connection, const char *method, const char *path,
+    const char *api_key, const char *body, size_t body_length, int *status, ncfg_buf_t *response,
+    char *err, size_t err_size)
+{
+	if (strncmp(path, NCFG_UNIFI_PRIVATE_BASE, strlen(NCFG_UNIFI_PRIVATE_BASE)) == 0) {
+		if (strcmp(method, "GET") == 0 && !body) {
+			rig_private_gets++;
+		} else {
+			/* Never sent: counted and refused here, before the wire. */
+			rig_private_other++;
+			ncfg_error_set(err, err_size, "the test refused %s %s", method, path);
+			return 0;
+		}
+	}
+	return rig_real->request(connection, method, path, api_key, body, body_length, status,
+	    response, err, err_size);
+}
+
+static void rig_close(void *connection)
+{
+	rig_real->close(connection);
+}
+
+static int rig_presented(void *context, const char *url, char out[NCFG_UNIFI_PIN_SIZE])
+{
+	return rig_real->presented && rig_real->presented(context, url, out);
+}
+
+static ncfg_unifi_transport_t rig_recorder = { rig_open, rig_request, rig_close, NULL,
+	rig_presented };
+
 static void round_through_a_real_controller(void)
 {
 	const char            *url = getenv("NCFG_UNIFI_RIG_URL");
@@ -1199,6 +1524,9 @@ static void round_through_a_real_controller(void)
 	    "\taccess_point \"netcfgd-open-%u\" { wifi { open = true } }\n}\n",
 	    url, pin, tag, 3000u + tag, tag, tag, tag);
 	ncfg_unifi_transport_install(NULL);
+	rig_real = ncfg_unifi_transport();
+	rig_recorder.context = rig_real->context;
+	ncfg_unifi_transport_install(&rig_recorder);
 	document = compile_text(config);
 	if (!check(document != NULL, "the rig's block compiles")) {
 		detail("said", said);
@@ -1211,6 +1539,21 @@ static void round_through_a_real_controller(void)
 	}
 	check(plan && planfix_count(plan, "unifi.set") == 3u,
 	    "the real controller: a VLAN and two WiFi networks to make");
+	if (observed && observed->unifi_count == 1u) {
+		const ncfg_observed_unifi_t *rig = &observed->unifis[0];
+		char                         rows[160];
+
+		(void)snprintf(rows, sizeof(rows), "Network %s: read %d, %zu radio(s), %zu BSSID(s), "
+		    "%zu port(s), note %s", rig->version ? rig->version : "?", rig->private_read,
+		    rig->radio_count, rig->bssid_count, rig->port_count,
+		    rig->private_note ? rig->private_note : "none");
+		detail("the private API", rows);
+		/* What the rig is: 10.6.109 reads, anything else must say it does not. */
+		check(rig->version && (strcmp(rig->version, "10.6.109") == 0
+		                           ? rig->private_read && !rig->private_note
+		                           : !rig->private_read && rig->private_note),
+		    "  its private API's rows are read on 10.6.109 by the key and the pin (10.1115)");
+	}
 	check(plan && apply_plan(plan, document, &secrets, run_dir), "  made on it");
 	ncfg_plan_free(plan);
 	ncfg_observed_free(observed);
@@ -1265,6 +1608,9 @@ static void round_through_a_real_controller(void)
 		          strcmp(observed->unifis[0].presented, shown) == 0,
 		    "  pinned to another, it is not the one, and what it showed is said");
 	}
+	check(rig_private_gets > 0 && rig_private_other == 0,
+	    "  and every request to its private API was a GET with nothing sent");
+	ncfg_unifi_transport_install(NULL);
 	ncfg_observed_free(observed);
 	ncfg_document_free(document);
 	{
@@ -1293,6 +1639,8 @@ int main(void)
 	the_block();
 	bodies();
 	plans();
+	private_rows();
+	no_write_path();
 	round_through_a_controller();
 	round_through_a_real_controller();
 	printf("%s\n", failures ? "unifi_test: FAILED" : "unifi_test: all checks passed");

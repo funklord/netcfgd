@@ -159,6 +159,10 @@ typedef struct {
 	int                           major;
 	int                           minor;
 	char                          site_id[64];
+	/* The site's `internalReference`, "default": the name the private API's
+	 * paths take (10.1115). Empty where the controller gave none that is
+	 * letters, digits, `-` and `_` only. */
+	char                          site_reference[64];
 } ncfg_unifi_client_t;
 
 /*

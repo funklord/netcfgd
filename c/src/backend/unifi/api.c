@@ -397,8 +397,20 @@ int ncfg_unifi_connect(const ncfg_unifi_t *block, const ncfg_secret_resolver_t *
 			(void)ncfg_json_copy_member(site, ncfg_json_root(site),
 			    pass == 0 ? "internalReference" : "name", name, sizeof(name));
 			if (strcmp(name, block->site) == 0) {
+				char reference[64];
+
 				(void)ncfg_json_copy_member(site, ncfg_json_root(site), "id", client->site_id,
 				    sizeof(client->site_id));
+				reference[0] = '\0';
+				(void)ncfg_json_copy_member(site, ncfg_json_root(site), "internalReference",
+				    reference, sizeof(reference));
+				/* Only a word that cannot change the path it goes into. */
+				if (reference[0] && strspn(reference, "abcdefghijklmnopqrstuvwxyz"
+				                                      "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") ==
+				                        strlen(reference)) {
+					(void)snprintf(client->site_reference, sizeof(client->site_reference), "%s",
+					    reference);
+				}
 			}
 			ncfg_json_free(site);
 		}

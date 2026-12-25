@@ -1,0 +1,5 @@
+{"meta":{"rc":"ok"},"data":[
+ {"_id":"6b2d20e98d09dec170e20a87","name":"Default","purpose":"corporate","vlan_enabled":false,"external_id":"d3ebf99f-beb3-455f-a02c-7cce7b4c365a"},
+ {"_id":"6b2d20e98d09dec170e20b10","name":"iot","purpose":"vlan-only","vlan_enabled":true,"vlan":20},
+ {"_id":"6b2d20e98d09dec170e20b11","name":"guest","purpose":"guest","vlan_enabled":true,"vlan":30}
+]}
