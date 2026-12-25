@@ -1843,6 +1843,47 @@ typedef struct {
 	int   firmware_updatable;
 } ncfg_unifi_device_seen_t;
 
+/* What the controller's private API said, read only (10.1115). Each string
+ * NULL and each number -1 where the controller did not give it. */
+typedef struct {
+	char *device;        /* its MAC */
+	char *device_name;
+	char *radio;         /* ng, na, 6e, ad */
+	char *band;          /* "2.4", "5", "6", "60" */
+	int   channel;
+	int   clients;
+	int   utilisation;   /* per cent of the air busy */
+} ncfg_unifi_radio_seen_t;
+
+typedef struct {
+	char *device;
+	char *device_name;
+	char *bssid;
+	char *essid;
+	char *radio;
+	char *band;
+	int   channel;
+	int   clients;
+} ncfg_unifi_bssid_seen_t;
+
+typedef struct {
+	char  *device;
+	char  *device_name;
+	int    port;
+	char  *name;
+	int    link;         /* 1 up, 0 down */
+	int    speed;        /* Mbit/s */
+	int    poe_capable;  /* 1, 0 */
+	char  *poe_mode;     /* auto, off, pasv24, passthrough */
+	char  *poe_watts;    /* "2.45" */
+	char  *native;       /* the native network's name */
+	char  *tagging;      /* auto, block_all, custom */
+	char **tagged;
+	size_t tagged_count;
+	char **excluded;
+	size_t excluded_count;
+} ncfg_unifi_port_seen_t;
+
 typedef struct {
 	/* The block. */
 	char                            *name;
@@ -1870,6 +1911,16 @@ typedef struct {
 	char                            *devices_problem;
 	char                           **owned;        /* "vlan NAME", "access_point NAME" */
 	size_t                           owned_count;
+	/* The private API's rows; `private_note` says why not where
+	 * `private_read` is 0 ("not read: Network X is not one this reads"). */
+	int                              private_read;
+	char                            *private_note;
+	ncfg_unifi_radio_seen_t         *radios;
+	size_t                           radio_count;
+	ncfg_unifi_bssid_seen_t         *bssids;
+	size_t                           bssid_count;
+	ncfg_unifi_port_seen_t          *ports;
+	size_t                           port_count;
 } ncfg_unifi_entry_t;
 
 typedef struct {

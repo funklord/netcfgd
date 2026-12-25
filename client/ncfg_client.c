@@ -4950,6 +4950,37 @@ static void unifi_entry_free(ncfg_unifi_entry_t *u)
 	free(u->devices);
 	free(u->devices_problem);
 	list_free(u->owned, u->owned_count);
+	free(u->private_note);
+	for (size_t at = 0; u->radios && at < u->radio_count; at++) {
+		free(u->radios[at].device);
+		free(u->radios[at].device_name);
+		free(u->radios[at].radio);
+		free(u->radios[at].band);
+	}
+	free(u->radios);
+	for (size_t at = 0; u->bssids && at < u->bssid_count; at++) {
+		free(u->bssids[at].device);
+		free(u->bssids[at].device_name);
+		free(u->bssids[at].bssid);
+		free(u->bssids[at].essid);
+		free(u->bssids[at].radio);
+		free(u->bssids[at].band);
+	}
+	free(u->bssids);
+	for (size_t at = 0; u->ports && at < u->port_count; at++) {
+		ncfg_unifi_port_seen_t *port = &u->ports[at];
+
+		free(port->device);
+		free(port->device_name);
+		free(port->name);
+		free(port->poe_mode);
+		free(port->poe_watts);
+		free(port->native);
+		free(port->tagging);
+		list_free(port->tagged, port->tagged_count);
+		list_free(port->excluded, port->excluded_count);
+	}
+	free(u->ports);
 	memset(u, 0, sizeof(*u));
 }
 
@@ -5022,6 +5053,91 @@ static void read_unifi_block(const ncfg_json_doc_t *doc, uint32_t entry, ncfg_un
 	}
 }
 
+/* The private API's rows of an observation (10.1115), as written there:
+ * absent is not given. */
+/* A string member, or NULL where it is absent, null or not a string: what
+ * the controller did not give. OOM is *FAILED. */
+static char *given_text(const ncfg_json_doc_t *doc, uint32_t object, const char *name,
+                        int *failed)
+{
+	size_t      length = 0;
+	const char *text = ncfg_json_string(doc, ncfg_json_member(doc, object, name), &length);
+
+	return text ? kept(failed, dup_text(text, length)) : NULL;
+}
+
+static void read_unifi_private(const ncfg_json_doc_t *doc, uint32_t seen, ncfg_unifi_entry_t *u,
+                               int *failed)
+{
+	uint32_t radios = ncfg_json_member(doc, seen, "radios");
+	uint32_t bssids = ncfg_json_member(doc, seen, "bssids");
+	uint32_t ports = ncfg_json_member(doc, seen, "ports");
+	uint32_t count;
+
+	u->private_read = ncfg_json_bool(doc, ncfg_json_member(doc, seen, "private_read"), 0);
+	u->private_note = given_text(doc, seen, "private_note", failed);
+	count = ncfg_json_count(doc, radios);
+	if (count && !(u->radios = calloc(count, sizeof(*u->radios)))) {
+		*failed = 1;
+		return;
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                 one = ncfg_json_at(doc, radios, at);
+		ncfg_unifi_radio_seen_t *row = &u->radios[u->radio_count++];
+
+		row->device = given_text(doc, one, "device", failed);
+		row->device_name = given_text(doc, one, "device_name", failed);
+		row->radio = given_text(doc, one, "radio", failed);
+		row->band = given_text(doc, one, "band", failed);
+		row->channel = int_of(doc, one, "channel", -1);
+		row->clients = int_of(doc, one, "clients", -1);
+		row->utilisation = int_of(doc, one, "utilisation", -1);
+	}
+	count = ncfg_json_count(doc, bssids);
+	if (count && !(u->bssids = calloc(count, sizeof(*u->bssids)))) {
+		*failed = 1;
+		return;
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                 one = ncfg_json_at(doc, bssids, at);
+		ncfg_unifi_bssid_seen_t *row = &u->bssids[u->bssid_count++];
+
+		row->device = given_text(doc, one, "device", failed);
+		row->device_name = given_text(doc, one, "device_name", failed);
+		row->bssid = given_text(doc, one, "bssid", failed);
+		row->essid = given_text(doc, one, "essid", failed);
+		row->radio = given_text(doc, one, "radio", failed);
+		row->band = given_text(doc, one, "band", failed);
+		row->channel = int_of(doc, one, "channel", -1);
+		row->clients = int_of(doc, one, "clients", -1);
+	}
+	count = ncfg_json_count(doc, ports);
+	if (count && !(u->ports = calloc(count, sizeof(*u->ports)))) {
+		*failed = 1;
+		return;
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                one = ncfg_json_at(doc, ports, at);
+		ncfg_unifi_port_seen_t *row = &u->ports[u->port_count++];
+
+		row->device = given_text(doc, one, "device", failed);
+		row->device_name = given_text(doc, one, "device_name", failed);
+		row->port = int_of(doc, one, "port", -1);
+		row->name = given_text(doc, one, "name", failed);
+		row->link = int_of(doc, one, "link", -1);
+		row->speed = int_of(doc, one, "speed", -1);
+		row->poe_capable = int_of(doc, one, "poe_capable", -1);
+		row->poe_mode = given_text(doc, one, "poe_mode", failed);
+		row->poe_watts = given_text(doc, one, "poe_watts", failed);
+		row->native = given_text(doc, one, "native", failed);
+		row->tagging = given_text(doc, one, "tagging", failed);
+		row->tagged = kept_list(failed, doc, ncfg_json_member(doc, one, "tagged"),
+		    &row->tagged_count);
+		row->excluded = kept_list(failed, doc, ncfg_json_member(doc, one, "excluded"),
+		    &row->excluded_count);
+	}
+}
+
 static void read_unifi_seen(const ncfg_json_doc_t *doc, uint32_t seen, ncfg_unifi_entry_t *u,
                             int *failed)
 {
@@ -5073,6 +5189,7 @@ static void read_unifi_seen(const ncfg_json_doc_t *doc, uint32_t seen, ncfg_unif
 		one->fast_roaming = ncfg_json_bool(doc, ncfg_json_member(doc, point, "fast_roaming"), 0);
 		one->passphrase_matches = int_of(doc, point, "passphrase_matches", -1);
 	}
+	read_unifi_private(doc, seen, u, failed);
 	count = ncfg_json_count(doc, devices);
 	if (count && !(u->devices = calloc(count, sizeof(*u->devices)))) {
 		*failed = 1;

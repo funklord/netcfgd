@@ -3464,7 +3464,15 @@ static void switches_and_controllers_are_read_beside_what_was_seen(void)
 	    "{\"response\":\"status\",\"links\":[],\"unifi\":[{\"name\":\"office\",\"reached\":false,"
 	    "\"problem\":\"not the one recognised\",\"certificate_matches\":0,"
 	    "\"presented\":\"sha256:bb\",\"devices\":[{\"name\":\"AP\",\"model\":\"U7 Pro\","
-	    "\"state\":\"ONLINE\",\"firmware\":\"8.0.19\",\"firmware_updatable\":true}]}]}\n")) {
+	    "\"state\":\"ONLINE\",\"firmware\":\"8.0.19\",\"firmware_updatable\":true}],"
+	    "\"private_read\":true,\"private_note\":\"read, but the site's networks were not\","
+	    "\"radios\":[{\"device\":\"02:00:00:00:00:a1\",\"radio\":\"na\",\"band\":\"5\","
+	    "\"channel\":36,\"clients\":7,\"utilisation\":-1}],"
+	    "\"bssids\":[{\"bssid\":\"02:00:00:00:a1:20\",\"essid\":\"Office\",\"radio\":\"na\","
+	    "\"channel\":36,\"clients\":4}],"
+	    "\"ports\":[{\"device_name\":\"Rack\",\"port\":1,\"link\":1,\"speed\":1000,"
+	    "\"poe_capable\":1,\"poe_mode\":\"auto\",\"poe_watts\":\"4.32\",\"native\":"
+	    "\"Default\",\"tagging\":\"custom\",\"tagged\":[\"staff\",\"iot\"]}]}]}\n")) {
 		return;
 	}
 	got = ncfg_client_unifis(staged.client, &unifis, err, sizeof(err));
@@ -3484,6 +3492,18 @@ static void switches_and_controllers_are_read_beside_what_was_seen(void)
 		   u->observed && !u->reached && u->certificate_matches == 0 &&
 		       strcmp(u->presented, "sha256:bb") == 0 && u->device_count == 1u &&
 		       strcmp(u->devices[0].model, "U7 Pro") == 0 && u->devices[0].firmware_updatable,
+		   NULL);
+		ok("  the private API's rows, read only (10.1115), what was not given NULL and -1",
+		   u->private_read && u->private_note && u->radio_count == 1u &&
+		       strcmp(u->radios[0].band, "5") == 0 && u->radios[0].clients == 7 &&
+		       u->radios[0].utilisation == -1 && !u->radios[0].device_name &&
+		       u->bssid_count == 1u && strcmp(u->bssids[0].essid, "Office") == 0 &&
+		       u->bssids[0].clients == 4 && !u->bssids[0].band && u->port_count == 1u &&
+		       u->ports[0].port == 1 && u->ports[0].link == 1 &&
+		       strcmp(u->ports[0].poe_watts, "4.32") == 0 &&
+		       strcmp(u->ports[0].native, "Default") == 0 && u->ports[0].tagged_count == 2u &&
+		       strcmp(u->ports[0].tagged[1], "iot") == 0 && u->ports[0].excluded_count == 0u &&
+		       !u->ports[0].name,
 		   NULL);
 	}
 	ncfg_unifis_free(&unifis);
