@@ -323,8 +323,13 @@ ANDROID_NODE_LIB = $(ANDROID_NODE_DIR)/libncfghost.so
 # fuzznetd but its main, so nothing here reads fuzznet's variables. The flags go
 # through a file so that the line naming $(MAKE), which a dry run executes, holds
 # no compiler.
+#
+# **Position-independent**, -fPIC and not the NDK's -fPIE: the client archive
+# from the same objects is linked into the app's shared library for the fleet
+# tab (fuzznet_tree.pri, 10.1120), and lld refuses flog's `stack_depth` there,
+# reached by PC32 as an executable may (10.1125).
 include ../c/fuzznet-bounds.mk
-ANDROID_NODE_FUZZNET = CFLAGS='-Os -ffunction-sections -fdata-sections $(FUZZNET_BOUNDS)' \
+ANDROID_NODE_FUZZNET = CFLAGS='-Os -fPIC -ffunction-sections -fdata-sections $(FUZZNET_BOUNDS)' \
 	$(MAKE) -s -C ../fuzznet BUILD_DIR=$(ANDROID_NODE_DIR) CC=$(ANDROID_CC) \
 	MONOCYPHER_DIR=$(abspath ../monocypher) FLOG_DIR=$(abspath ../flog) \
 	QUIRC_DIR=$(abspath ../quirc) QTTY_DIR=$(abspath ../qtty) THORVG_DIR=$(abspath ../thorvg) \

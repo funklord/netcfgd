@@ -7202,6 +7202,19 @@ No window test went by Tab through a table; all 56 pass at 8d2bed8.
   and each page to write on, where it set the same two hints itself. It adds them to whatever a
   field asks of the keyboard, where ours left any field with hints of its own alone; a
   password's are already these (phone_pair: its hints are left to it).
+- **The phone app links again**: since the fleet tab (10.1120) the app's shared library takes
+  fuzznet's client archive, built with the phone's node by the NDK's clang, whose default is
+  -fPIE, and lld refused flog's `stack_depth` there. fuzznet's objects for the phone are built
+  with -fPIC now (gui/Makefile). fuzznet does not rebuild its flog objects when the flags change,
+  so they were removed by hand once; fuzznet has that in its inbox (2026-12-25).
+- **Open: the phone's visit rig.** `make hull-phone-reader` passed with this build, 13 ok: a dialog
+  and a drop-down list opened by TalkBack's gestures, the app still there. `hull-phone-visit`
+  failed on a phone of its own name: after "Use this code" the login dialog opened with no field
+  holding the focus, so the name typed went nowhere and the login was refused. The same rig on
+  origin/master's window at qtkit 8668e03, with the link fix, was cut short twice by the phone
+  going offline while another tree's phone rigs ran, so whether the pin, this window or neither
+  is the cause is not known. Both rigs name their phone `netcfgd-phone`, and two trees running
+  them at once reach each other's phone: one run here showed another tree's first screen.
 
 ## 10.1124 What the gates found red after the switch and UniFi work {#gates-after-switches}
 
