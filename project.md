@@ -7098,6 +7098,19 @@ stale gate, except where a gate's own list of files was the fault.
   in OWNERS, so the gate stopped rather than read them; each now supplies its
   own block's keys and no other's.
 
+- **Twenty keys nobody had classified** (`tool/privilege_gate.py`): a
+  managed switch's and a UniFi controller's, from `alias` to `vlan_names`.
+  All are ordinary (`tool/privilege-ordinary.txt`): each configures a
+  network another device carries, as a RADIUS server's address and secret
+  do (10.947), and the secrets are store references that open no file as
+  root. **Not decided here, and the holder's**: a reference sends what it
+  names to the address the block names -- an SNMPv2c community in the
+  clear, a UniFi key in a header to a controller whose certificate the same
+  caller chose -- so a caller who may write a block may send any secret the
+  store holds to a host of its choosing. That is 10.947's question too, and
+  the store's: whether a reference should be limited to the secrets its
+  writer put there.
+
 ## 10.1123 The window shows and edits the switches and controllers this host sets {#gui-switches-unifi}
 
 Status:  settled 2026-12-25
