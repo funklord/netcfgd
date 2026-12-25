@@ -1300,7 +1300,7 @@ void ncfg_fleet_view::ask_let()
 	                             "that machine, and each machine's own settings still say the most any other may.")
 	                              .arg(rows.value(key).host.isEmpty() ? key.left(16) : rows.value(key).host),
 	                          &dialog);
-	auto   *choice = new QComboBox(&dialog);
+	auto   *choice = new qtkit_combo_box(&dialog);
 	auto   *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
 
 	dialog.setObjectName(QStringLiteral("fleet_let_ask"));

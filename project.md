@@ -7111,6 +7111,11 @@ stale gate, except where a gate's own list of files was the fault.
   the store's: whether a reference should be limited to the secrets its
   writer put there.
 
+- **A drop-down list of its own** (`tool/in_window_gate.py`): the fleet
+  tab's "What it may do" question made a plain QComboBox, whose list is a
+  window of its own and ends the app on a phone with a screen reader
+  (10.1068). It is a `qtkit_combo_box`, as every other in the window.
+
 ## 10.1123 The window shows and edits the switches and controllers this host sets {#gui-switches-unifi}
 
 Status:  settled 2026-12-25
