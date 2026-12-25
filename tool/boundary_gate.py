@@ -42,8 +42,10 @@ ALLOWED = {
 	"socket": {
 		"apply/dhcpcd_control.c": "dhcpcd's control socket",
 		"backend/openvpn/management.c": "OpenVPN's management socket",
+		"backend/snmp/session.c": "SNMP's UDP to a managed switch this host sets (10.1116)",
 		"backend/station/hold.c": "the key exchange's frames on a radio whose port is shut (0348)",
 		"backend/supplicant/client.c": "wpa_supplicant's control socket",
+		"backend/unifi/tls.c": "HTTPS to a UniFi controller this host sets (10.1114)",
 		"cli/ask.c": "the client's socket to the daemon",
 		"cli/pair.c": "pairing's UDP exchange with a host",
 		"cli/tui_term.c": "the TUI's socket to the daemon",
@@ -58,6 +60,7 @@ ALLOWED = {
 		"apply/wg_endpoint.c": "a WireGuard peer's name looked up apart from the daemon",
 		"backend/backend_run.c": "the backends: supplicant, dhcpcd, hostapd and the rest",
 		"backend/dns/deliver.c": "resolvconf or openresolv",
+		"backend/station/process.c": "the station program detaching from netcfgd, as a backend does",
 		"daemon/probe.c": "an uplink probe, a program the operator named (0119)",
 		"host/portal.c": "the portal check's child, which does the hostile half",
 		"host/secrets.c": "a secret's command",

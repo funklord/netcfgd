@@ -7073,6 +7073,26 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1124 What the gates found red after the switch and UniFi work {#gates-after-switches}
+
+Status:  settled 2026-12-25
+Decides: gates-after-switches
+
+Five of `make check`'s gates were red on master after 10.1116 to 10.1123, and
+three more once those were read; each was a fault the work had left, not a
+stale gate, except where a gate's own list of files was the fault.
+
+- **Ways out** (`tool/boundary_gate.py`). SNMP's UDP to a switch
+  (`backend/snmp/session.c`), HTTPS to a UniFi controller
+  (`backend/unifi/tls.c`) and the station program's fork
+  (`backend/station/process.c`) go into ALLOWED with their reasons rather
+  than into `c/src/sys/`. `sys/` is the kernel's, the files that hold a
+  netlink socket and parse nothing; a socket to a peer that speaks its own
+  protocol is what `node/node.c`, `cli/pair.c` and `host/portal.c` already
+  are, each named in ALLOWED. The fork starts no program: it detaches the
+  station from the daemon that started it, as a backend is detached, and
+  `main/daemon_main.c` and `main/rescue_main.c` are named for the same.
+
 ## 10.1123 The window shows and edits the switches and controllers this host sets {#gui-switches-unifi}
 
 Status:  settled 2026-12-25
