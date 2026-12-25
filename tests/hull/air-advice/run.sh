@@ -26,9 +26,10 @@
 # Or `5ghz`: as `plain`, the first access point on channel 36 of 5 GHz, in
 # SE's domain, which the station's kernel does not know, so it looks there by
 # listening for beacons; the second's report names it there. Or `5ghz-full`,
-# its control: as `full`, with the first on channel 36 likewise. The second stands 1 km off until the
-# station is on the first: a station joins the first it hears, and a look
-# hears 2.4 GHz first. In both the walk back first stands
+# its control: as `full`, with the first on channel 36 likewise. Both stand
+# where they do from the start: the station's first join waits for its look's
+# end and takes the louder (10.1134), so it joins the first on 5 GHz although
+# a look hears the second on 2.4 GHz seconds before. In both the walk back first stands
 # 30 s at (20, 40), where the link to the second is below -70 dBm and the
 # first heard 3 dB above it, short of the roam's 8 dB margin: a look there
 # hears it and does not leave, so the control's look on every channel runs to
@@ -120,19 +121,7 @@ sleep 3
 (cd / && timeout -k 2 $((seconds + 70)) "$HULL" run -f "$dir/sta.conf" > "$dir/sta.out" 2>&1) &
 sta=$!
 told=""
-if [ -n "$five" ]; then
-	air place ap1 0 0 && air place ap2 1000 0 && air place sta 20 0 && told=placed
-	tries=0
-	while [ "$tries" -lt 900 ]; do
-		one=$(sed -n 's/^bssid=//p' "$dir/out/ap1" 2> /dev/null | head -1)
-		[ -n "$one" ] && grep -q "^s .* bssid=$one" "$dir/sta.out" 2> /dev/null && break
-		sleep 0.2
-		tries=$((tries + 1))
-	done
-	air place ap2 60 0 || told=""
-else
-	air place ap1 0 0 && air place ap2 60 0 && air place sta 20 0 && told=placed
-fi
+air place ap1 0 0 && air place ap2 60 0 && air place sta 20 0 && told=placed
 # Once it is on the second, ten seconds more, then a walk to 5 m from the first:
 # its link to the second falls below -70 dBm on the way (10.1131).
 tries=0
@@ -180,6 +169,13 @@ moving=$(sed -n 's/^ask \([0-9.]*\) to .*/\1/p' "$dir/ap1.out" | head -1)
 grep '^ask ' "$dir/ap1.out" | sed 's/^/     /'
 first=$(grep -m1 '^s .* bssid=' "$dir/sta.out" | sed 's/.*bssid=\([0-9a-f:]*\).*/\1/')
 [ "$first" = "$bssid1" ]; ok "the station joined the first access point ($first)" $?
+# How long the first join took (10.1134): from the station machine's clock at
+# its start to the first sample on an access point, and the station's own word
+# of the look it chose by.
+clock=$(sed -n 's/^clock=//p' "$dir/sta.out" | head -1)
+joined=$(awk -v c="${clock:-0}" '$1 == "s" && index($0, "bssid=") { printf "%.1f", $2 - c; exit }' "$dir/sta.out")
+say "     on it ${joined:-never} s after the station's machine began its clock"
+grep -m1 'joins [0-9a-f:]* at ' "$dir/sta.out" | sed 's/^station log: /     /; s/^/air-advice: /'
 grep -q "^kernel: .*RX AssocResp from $bssid1" "$dir/sta.out"
 ok "  by an association, as the kernel says it: the control" $?
 ext=$(grep "^sta " "$dir/ap1.out" | grep -i "$station" | grep -o 'ext_capab=[0-9a-f]*' | head -1 | cut -d= -f2)

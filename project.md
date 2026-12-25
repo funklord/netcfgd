@@ -7073,6 +7073,82 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1134 A first join waits for its look's end, and takes the loudest {#station-first-join}
+
+Status:  settled 2026-12-25
+Decides: station-first-join
+
+dirigent 79, from 10.1131's note. netcfgd's own station chose the access point of a first join
+by reading what its look had heard every second while the look ran and taking the first read
+that held any (`look` in `hold.c`); a scan hears 2.4 GHz first, so in `make hull-air-advice`'s
+`5ghz` way the station joined the second access point, 40 m off on channel 6 at -68 dBm, 2.1 s
+after its machine began, and never the first, 20 m off on channel 36 at -59. It then stayed:
+a roam looks only once the link falls below -70 dBm. The rig kept the second 1 km off until the
+station had joined, to get past it.
+
+- **A first join, and one afresh after a loss, waits for its look's end** -- the kernel's
+  `NEW_SCAN_RESULTS`, heard since 10.1127, or the 15 s ceiling -- and joins the loudest of
+  the network it heard that this side can join, by the station's existing rules
+  (`choose_among`: the first network of the list heard, of it the loudest that fits). Only
+  what that look heard is read (`NL80211_BSS_SEEN_MS_AGO` within it), never an older
+  look's; a look refused for one already under way reads that one's end, from as far back
+  as it can have begun. A look the kernel gives up is made again, and an OWE twin heard with
+  its name hidden is asked for by name in a look of its own (10.1107): three looks at most.
+- **Read early only where nothing can beat it**: while the look runs what it heard so far is
+  read every second, and an access point heard at **-50 dBm or above** is joined at once
+  (`ncfg_station_join_now`, `NCFG_STATION_JOIN_SURE_DBM`). At -50 dBm a link already meets
+  the standard's minimum sensitivity for 802.11ac's top rate at 80 MHz (MCS 9, -51 dBm), so
+  a louder one could carry no more; anything quieter waits for the end. A driver that
+  measures no signal gives nothing to choose by, and waits too.
+- **A join after the hold before it left for something better reads that look at once**, as
+  before: the roam's join afresh (10.1091, which already chose by its own look, early read
+  of 10.1127 included) and the leave for a network before the one held. So do the later
+  networks of the list in one round, whose look was the first network's, made a moment ago;
+  nothing heard there, they look as a first join does. The caller says which
+  (`ncfg_station_hold_watching`'s `looked`).
+- **Logged**: which access point is joined, at what signal and channel, why (the look's end
+  and how long it took, or heard above -50 dBm and how far in), and every access point of the
+  network heard that fits, each with its channel and signal.
+
+*Rejected*: **joining the first heard, for speed**, as before -- the choice that kept a station
+on the quieter access point until its link fell under -70 dBm, while the louder one was 9 dB
+better; wpa_supplicant, which this station replaces, chooses after its scan's results too.
+**No early read at all**, which costs a station standing beside its access point the rest of
+a look for nothing. **A lower threshold** (-60, -65): an access point heard there can still be
+beaten by 10 dB or more, which was this fault's size.
+
+**Measured** (`make hull-air-advice`, the ml350 at load 75-125). The look before a first join,
+not associated, ended 3.7 s after it was asked for in every run (both bands, 38 channels; 10 s
+associated, 10.1127). **Before**, the same build as 7c292977: `5ghz` with the second at 60 m
+from the start joined the second 2.1 s after the station's machine began (the rig's check
+fails); `plain`, both on 2.4 GHz, joined the first 2.6 s after. **After**: every way joined
+the first, the louder, 4.6-5.6 s after its machine began (`plain` 4.6, `5ghz` 5.4 twice,
+`5ghz-full` 5.3, `full` 5.6, `ft` 5.5 and 5.6), so **a first join takes about 3 s longer**,
+the rest of its look. The log says it: `joins ... at -59 dBm on 5180 MHz, the loudest the look
+heard, read 3.7 s after it was asked for ...; heard: ... on 2437 MHz at -68 dBm, ... on 5180
+MHz at -59 dBm`. The rig now places both access points from the start in every way.
+
+**All five ways green** (17 checks `plain` and `5ghz`, 15 `full`, 16 `5ghz-full`, 18 `ft`); `ft`
+failed once, run beside `make hull-station`: the second never answered the neighbour report asked
+after the fast transition (802.11k's three checks), its join and every other check green; alone
+it passed whole. `make hull-air-walk`: 5 walks, 0 failed -- each station 5 m from its first
+access point joined it early (-40 to -47 dBm, 1-2 s into the look), and every join afresh after
+a roam read the roam's look at once. `make hull-air-roam`: 4 cases of 4. `make hull-air-ft`:
+FT-PSK and FT-SAE green. `make hull-station`: 84 checks, none failed (hwsim's radios, the OWE
+twin included). The C suite (`make c-test`, on -01 by `test-run`): every check
+passed, 11361 lines `ok`.
+
+Tests: `station_wire_test` (a join does not take -68 or -59 dBm early, takes anything at the
+end, takes -50 dBm early and not a hundredth below, nothing early with no measure; with the
+threshold taken out, two of its four checks fail); `make hull-air-advice`, whose first check
+is now the first join's choice with both access points in range, and which says how long the
+first join took and what the station heard.
+
+**It costs 2,232 bytes by `make size`**: 5,499,328 against 5,497,096 at 7c292977, inside the
+tolerance (ceiling 5,592,900); on e97e48ae, 5,640,120 against 5,637,888 -- which is over the
+ceiling by 44,988 bytes before this change, the UniFi private API's rows. The budget is not
+raised here.
+
 ## 10.1133 The machine list says each answer, and holds the rows the tab reads {#gui-machine-list-answered}
 
 Status:  settled 2026-12-25
@@ -7270,14 +7346,14 @@ the report's look is 0.1 s against 10 s whole, and the roam 0.4 s after the look
 the operating class's frequency (`ncfg_advice_frequency`) and a look on named channels both hold
 on 5 GHz.
 
-The rig places the second 1 km off until the station is on the first: **a first join takes the
-first access point heard**, read every second while the look runs (`look` in `hold.c`), and a look
+The rig placed the second 1 km off until the station was on the first: **a first join took the
+first access point heard**, read every second while the look ran (`look` in `hold.c`), and a look
 hears 2.4 GHz first, so with both in range the station joined the second, 40 m off on channel 6,
 1 s in, before the look reached the first, 20 m off on channel 36 and 9 dB louder by the air's
 model. A roam later
-corrects it where the link falls below -70 dBm; above that the station stays on the quieter. Not
-changed here: whether a first join waits for the look's end, as a roam's yes does not, is a
-question of its own.
+corrects it where the link falls below -70 dBm; above that the station stays on the quieter.
+**Settled in 10.1134**: a first join waits for its look's end, and the rig places both from the
+start.
 
 Tests: `advice_test` (the request, the report read past a measurement report, more than are kept,
 one cut short, a request read as a report); `station_wire_test` (RM capabilities, bit 1 and bit

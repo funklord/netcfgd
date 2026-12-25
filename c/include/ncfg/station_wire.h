@@ -245,4 +245,18 @@ ncfg_station_look_verdict_t ncfg_station_look_due(ncfg_station_look_t *look, lon
 /* Milliseconds until LOOK's ceiling from NOW, 0 past it; -1 where none is asked. */
 long ncfg_station_look_wait(const ncfg_station_look_t *look, long now);
 
+/*
+ * **A join waits for its look's end** (10.1134): a scan hears 2.4 GHz first, and a join
+ * that took the first access point heard took one 9 dB quieter than another on 5 GHz,
+ * and kept it. So a join reads what its look heard when the look ends and takes the
+ * loudest -- except one heard, while the look still runs, at NCFG_STATION_JOIN_SURE_DBM or
+ * above, which nothing louder could better: at -50 dBm a link already meets the
+ * standard's sensitivity for 802.11ac's top rate at 80 MHz (MCS 9, -51 dBm).
+ */
+#define NCFG_STATION_JOIN_SURE_DBM (-50)
+
+/* Whether a join takes the loudest heard so far, SIGNAL in hundredths of a dBm (0 where the
+ * driver has no such measure), with its look ENDED or still under way. */
+int ncfg_station_join_now(int32_t signal, int ended);
+
 #endif /* NCFG_STATION_WIRE_H */

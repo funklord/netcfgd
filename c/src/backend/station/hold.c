@@ -8,7 +8,8 @@
  *   carries through a port that is shut to everything else.
  *
  * WHAT IS BOUNDED
- *   Every wait: a look 8 s, an association 10 s, the keys 10 s. Once up it waits for
+ *   Every wait: a join's look until the kernel says it ended, 15 s at most and three
+ *   looks at most, an association 10 s, the keys 10 s. Once up it waits for
  *   as long as the network lasts, which is what it is for; a look while up is read
  *   when the kernel says it ended, or at 15 s where that is never heard. An
  *   access point's request to move (802.11v) is answered after a look of the
@@ -44,7 +45,11 @@
 #include <linux/if_ether.h>
 #include <linux/if_packet.h>
 
-#define LOOK_MS 8000
+/* A join's look (10.1134): what it heard so far read every JOIN_EARLY_MS while it runs, for
+ * one heard at NCFG_STATION_JOIN_SURE_DBM; JOIN_LOOKS of them at most, for one the kernel
+ * gave up and an OWE twin asked for by name. */
+#define JOIN_EARLY_MS 1000L
+#define JOIN_LOOKS    3
 #define JOIN_MS 10000
 #define KEYS_MS 10000
 /*
@@ -398,8 +403,16 @@ static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point
 	return 0;
 }
 
+/*
+ * The access point to join of the networks AMONG, COUNT of them in the order they are
+ * wanted: of the first network heard that this side can join, the loudest. FRESH_MS, where
+ * not 0, reads only what was heard within it. HEARD, where not NULL, is given every access
+ * point that fits, with its channel and signal, for the log. 1 with BEST (and WHICH); 0
+ * where none is heard; -1 where some are and none fits, why in the error buffer; -2 a
+ * failure.
+ */
 static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count, ncfg_station_point_t *best,
-    size_t *which, long fresh_ms)
+    size_t *which, long fresh_ms, char *heard, size_t heard_size)
 {
 	ncfg_netlink_reply_t reply;
 	ncfg_buf_t           message;
@@ -417,7 +430,11 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 	} twins[8];
 	size_t twin_count = 0;
 	int    twin_hidden = 0;
+	int    heard_full = 0;
 
+	if (heard && heard_size) {
+		heard[0] = '\0';
+	}
 	memset(&reply, 0, sizeof(reply));
 	ncfg_buf_init(&message, 0);
 	if (!tell(h, &message, ncfg_wds_heard_request(&message, &h->family, h->index,
@@ -512,6 +529,18 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 			}
 			continue;
 		}
+		if (heard && heard_size && !heard_full) {
+			const size_t used = strlen(heard);
+
+			if (used + 64u < heard_size) {
+				(void)snprintf(heard + used, heard_size - used, "%s%02x:%02x:%02x:%02x:%02x:%02x on %u MHz at %d dBm",
+				    used ? ", " : "", point.bssid[0], point.bssid[1], point.bssid[2], point.bssid[3],
+				    point.bssid[4], point.bssid[5], (unsigned)point.frequency, (int)(point.signal / 100));
+			} else {
+				(void)snprintf(heard + used, heard_size - used, ", more");
+				heard_full = 1;
+			}
+		}
 		if (found != 1 || one < first || point.signal > best->signal) {
 			*best = point;
 			first = one;
@@ -536,11 +565,6 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 		return 0;
 	}
 	return found;
-}
-
-static int choose(holding_t *h, ncfg_station_point_t *best)
-{
-	return choose_among(h, h->station, 1u, best, NULL, 0);
 }
 
 /* Looks for the networks before the one held, the names of the first of them asked for; 1
@@ -615,7 +639,7 @@ static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm, 
 	int                  heard;
 
 	*nearer = 0;
-	if (choose_among(h, h->station, 1u, &other, NULL, fresh_ms) != 1 ||
+	if (choose_among(h, h->station, 1u, &other, NULL, fresh_ms, NULL, 0) != 1 ||
 	    memcmp(other.bssid, point->bssid, 6) == 0) {
 		if (fresh_ms > 0) {
 			return 0;
@@ -649,53 +673,6 @@ static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm, 
 	return 1;
 }
 
-static int stopped(int stop, int wait_ms)
-{
-	struct pollfd one = { stop, POLLIN, 0 };
-
-	return poll(&one, 1, wait_ms) > 0;
-}
-
-/* `choose`, after a look where nothing was heard; -3 where it was stopped. */
-static int look(holding_t *h, int stop, ncfg_station_point_t *best)
-{
-	long until = now_ms() + LOOK_MS;
-	int  found = choose(h, best);
-	int  longer = 0;
-
-	while (found == 0 && now_ms() < until) {
-		/* A twin to ask for by name waits for the radio: a look already under way refuses
-		 * ours (EBUSY) until it ends, which on a loaded machine is most of LOOK_MS. */
-		if (h->twin_ssid_length && !longer) {
-			until += 2 * LOOK_MS;
-			longer = 1;
-		}
-		ncfg_buf_t message;
-
-		/* Busy with one under way is as good; the next turn reads it. */
-		ncfg_buf_init(&message, 0);
-		if (h->twin_ssid_length) {
-			const uint8_t *ssids[2] = { h->station->ssid, h->twin_ssid };
-			const size_t   lengths[2] = { h->station->ssid_length, h->twin_ssid_length };
-
-			const int asked = tell(h, &message, ncfg_station_look_for_request(&message, &h->family,
-			    h->index, ssids, lengths, 2u, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL);
-
-			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: asked for the network and its OWE twin by name%s%s",
-			    h->station->interface, asked ? "" : ", refused: ", asked ? "" : h->err);
-		} else {
-			(void)tell(h, &message, ncfg_station_look_request(&message, &h->family, h->index,
-			    h->station->ssid, h->station->ssid_length, ncfg_netlink_take_seq(&h->ask), h->err,
-			    h->err_size), NULL);
-		}
-		if (stopped(stop, 1000)) {
-			return -3;
-		}
-		found = choose(h, best);
-	}
-	return found;
-}
-
 /* The next news of this interface, NCFG_STATION_OTHER where there was none. A gap is
  * taken for the worst it can have hidden. */
 static int next_news(holding_t *h, ncfg_station_event_t *event)
@@ -724,6 +701,152 @@ static int next_news(holding_t *h, ncfg_station_event_t *event)
 		}
 	}
 	return 1;
+}
+
+/* Says which access point a join takes, and why, with all its look heard that fits. */
+static void join_says(holding_t *h, const ncfg_station_point_t *best, const char *why, const char *heard)
+{
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: joins %02x:%02x:%02x:%02x:%02x:%02x at %d dBm on %u MHz, %s; "
+	    "heard: %s", h->station->interface, best->bssid[0], best->bssid[1], best->bssid[2], best->bssid[3],
+	    best->bssid[4], best->bssid[5], (int)(best->signal / 100), (unsigned)best->frequency, why,
+	    heard[0] ? heard : "it alone");
+}
+
+/*
+ * **The look a join chooses by** (10.1134). Where LOOKED -- the hold before this one has
+ * just looked, for a better access point or another network -- what that look heard is read
+ * at once, as it always was, and a look is made only where nothing was heard. Otherwise, a
+ * first join or one afresh after a loss, a look on every channel is made and **its end
+ * waited for**, the kernel's word or NCFG_STATION_LOOK_CEILING_MS, and the loudest it heard
+ * that fits is joined: a scan hears 2.4 GHz first, and taking the first heard took an access
+ * point 9 dB quieter than one on 5 GHz, and kept it. While the look runs what it heard so far
+ * is read every JOIN_EARLY_MS, and one heard at NCFG_STATION_JOIN_SURE_DBM or above is joined
+ * at once (`ncfg_station_join_now`). A look the kernel gave up is made again, and an OWE twin
+ * heard with its name hidden is asked for by name in a look of its own: JOIN_LOOKS at most.
+ * 1 with BEST; 0 where none was heard; -1 heard, none fits; -2 a failure; -3 stopped.
+ */
+static int look(holding_t *h, int stop, int looked, ncfg_station_point_t *best)
+{
+	char heard[512];
+	int  found = 0;
+	int  looks;
+
+	if (looked) {
+		found = choose_among(h, h->station, 1u, best, NULL, 0, heard, sizeof(heard));
+		if (found == 1) {
+			join_says(h, best, "the loudest the look before it heard, read at once", heard);
+		}
+		if (found != 0) {
+			return found;
+		}
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: the look before it heard none of the network; it "
+		    "looks", h->station->interface);
+	}
+	for (looks = 0; looks < JOIN_LOOKS; looks++) {
+		const long                  asked_at = now_ms();
+		long                        early_at = asked_at + JOIN_EARLY_MS;
+		ncfg_station_look_t         under_way;
+		ncfg_station_look_verdict_t verdict = NCFG_STATION_LOOK_WAIT;
+		ncfg_buf_t                  message;
+		char                        why[160];
+		long                        fresh;
+		int                         taken;
+
+		ncfg_buf_init(&message, 0);
+		if (h->twin_ssid_length) {
+			const uint8_t *ssids[2] = { h->station->ssid, h->twin_ssid };
+			const size_t   lengths[2] = { h->station->ssid_length, h->twin_ssid_length };
+
+			taken = tell(h, &message, ncfg_station_look_for_request(&message, &h->family, h->index, ssids,
+			    lengths, 2u, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL);
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: asked for the network and its OWE twin by name",
+			    h->station->interface);
+		} else {
+			taken = tell(h, &message, ncfg_station_look_request(&message, &h->family, h->index,
+			    h->station->ssid, h->station->ssid_length, ncfg_netlink_take_seq(&h->ask), h->err,
+			    h->err_size), NULL);
+		}
+		/* Busy with one under way is as good: its end is read instead. */
+		if (!taken) {
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: a look to join by was refused (%s); the end of "
+			    "the one under way is read instead", h->station->interface, h->err);
+			h->err[0] = '\0';
+		}
+		ncfg_station_look_asked(&under_way, asked_at, !taken);
+		while (verdict == NCFG_STATION_LOOK_WAIT) {
+			struct pollfd        fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
+			const long           now = now_ms();
+			ncfg_station_event_t event;
+			long                 wait;
+
+			verdict = ncfg_station_look_due(&under_way, now);
+			if (verdict != NCFG_STATION_LOOK_WAIT) {
+				break;
+			}
+			if (now >= early_at) {
+				char why_early[128];
+
+				early_at = now + JOIN_EARLY_MS;
+				found = choose_among(h, h->station, 1u, best, NULL, now - asked_at > 0 ? now - asked_at : 1,
+				    heard, sizeof(heard));
+				if (found == -2) {
+					return -2;
+				}
+				if (found == 1 && ncfg_station_join_now(best->signal, 0)) {
+					(void)snprintf(why_early, sizeof(why_early), "heard at %d dBm or above %.1f s into the "
+					    "look, which nothing louder could better", NCFG_STATION_JOIN_SURE_DBM,
+					    (double)(now - asked_at) / 1000.0);
+					join_says(h, best, why_early, heard);
+					return 1;
+				}
+			}
+			wait = ncfg_station_look_wait(&under_way, now);
+			if (early_at - now < wait) {
+				wait = early_at - now;
+			}
+			if (poll(fds, 2, (int)(wait < 0 ? 0 : wait)) < 0 && errno != EINTR) {
+				ncfg_error_set(h->err, h->err_size, "waiting for a look: %s", strerror(errno));
+				return -2;
+			}
+			if (fds[0].revents) {
+				return -3;
+			}
+			if (!fds[1].revents) {
+				continue;
+			}
+			/* Not joined yet, so a word that it left is nobody's: only the look's news counts. */
+			if (!next_news(h, &event)) {
+				return -2;
+			}
+			verdict = ncfg_station_look_news(&under_way, event.news);
+		}
+		fresh = now_ms() - asked_at;
+		if (verdict == NCFG_STATION_LOOK_NOTHING) {
+			ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the look to join by was given up by the kernel "
+			    "after %.1f s%s", h->station->interface, (double)fresh / 1000.0,
+			    looks + 1 < JOIN_LOOKS ? "; it looks again" : "");
+			continue;
+		}
+		if (verdict == NCFG_STATION_LOOK_LATE) {
+			ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: no end of the look to join by was heard in %.1f s; "
+			    "what was heard is read", h->station->interface, (double)fresh / 1000.0);
+		}
+		(void)snprintf(why, sizeof(why), "the loudest the look heard, read %.1f s after it was asked for: %s",
+		    (double)fresh / 1000.0, look_read_why(verdict));
+		/* A look under way when ours was refused began before ours: what it heard is read
+		 * from as far back as it could have begun. */
+		found = choose_among(h, h->station, 1u, best, NULL,
+		    (fresh > 0 ? fresh : 1) + (taken ? 0 : NCFG_STATION_LOOK_CEILING_MS), heard, sizeof(heard));
+		if (found == 1) {
+			join_says(h, best, why, heard);
+			return 1;
+		}
+		/* A twin heard with its name hidden is asked for by name; anything else is the answer. */
+		if (found != 0 || !h->twin_ssid_length) {
+			break;
+		}
+	}
+	return found;
 }
 
 /* The answer sent and the keys given, in that order: the access point waits for the
@@ -923,7 +1046,7 @@ static int transition_choose(holding_t *h, const ncfg_station_point_t *point, co
 	ncfg_error_set(why, why_size, "it named no candidate");
 	/* No list: the station chooses, as its roam does -- the loudest other of the network. */
 	if (request->candidate_count == 0u) {
-		if (choose_among(h, h->station, 1u, chosen, NULL, fresh_ms) != 1 ||
+		if (choose_among(h, h->station, 1u, chosen, NULL, fresh_ms, NULL, 0) != 1 ||
 		    memcmp(chosen->bssid, point->bssid, 6) == 0) {
 			ncfg_error_set(why, why_size, "it named no candidate, and no other access point of the network was "
 			    "heard");
@@ -1279,7 +1402,7 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 				    h->station->interface, (double)(now - before_look.asked_at) / 1000.0,
 				    look_read_why(said));
 				watch_at = now + WATCH_MS;
-				if (choose_among(h, h->before, h->before_count, &better, &which, 0) == 1) {
+				if (choose_among(h, h->before, h->before_count, &better, &which, 0, NULL, 0) == 1) {
 					ncfg_error_set(h->err, h->err_size, "%.*s is heard, which comes before it",
 					    (int)h->before[which].ssid_length, (const char *)h->before[which].ssid);
 					return NCFG_STATION_BETTER;
@@ -2395,7 +2518,7 @@ ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_w
     int stop, void (*up)(void *context, const uint8_t bssid[6]), void *context, char *err,
     size_t err_size)
 {
-	return ncfg_station_hold_watching(station, NULL, 0u, crypto, stop, up, context, err, err_size);
+	return ncfg_station_hold_watching(station, NULL, 0u, 0, crypto, stop, up, context, err, err_size);
 }
 
 /*
@@ -2530,7 +2653,7 @@ static int leave(holding_t *h, int stop)
 }
 
 ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, const ncfg_station_t *before,
-    size_t before_count, const ncfg_wpa_crypto_t *crypto, int stop, void (*up)(void *context,
+    size_t before_count, int looked, const ncfg_wpa_crypto_t *crypto, int stop, void (*up)(void *context,
     const uint8_t bssid[6]), void *context, char *err, size_t err_size)
 {
 	holding_t            h;
@@ -2548,7 +2671,7 @@ ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, con
 	ncfg_netlink_init(&h.ask);
 	ncfg_netlink_init(&h.news);
 	if (open_all(&h)) {
-		switch (look(&h, stop, &point)) {
+		switch (look(&h, stop, looked, &point)) {
 		case 1:
 			end = join(&h, &point, crypto, stop, up, context);
 			/* **Asked to move, and not by a fast transition** (10.1130): the one the access

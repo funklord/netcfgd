@@ -643,3 +643,9 @@ long ncfg_station_look_wait(const ncfg_station_look_t *look, long now)
 	left = look->asked_at + NCFG_STATION_LOOK_CEILING_MS - now;
 	return left < 0 ? 0 : left;
 }
+
+int ncfg_station_join_now(int32_t signal, int ended)
+{
+	/* Without a measure there is nothing to choose by, and the end is waited for all the same. */
+	return ended || (signal != 0 && signal >= NCFG_STATION_JOIN_SURE_DBM * 100);
+}

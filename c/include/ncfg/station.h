@@ -115,9 +115,14 @@ ncfg_station_end_t ncfg_station_hold(const ncfg_station_t *station, const ncfg_w
  * BEFORE, which it would rather hold: one heard ends it, NCFG_STATION_BETTER, and the
  * caller joins that one. The look is off the network's channel for a moment, which is
  * why only a station not on its first network is given any.
+ *
+ * LOOKED says a look ended a moment ago -- the hold before this one's, which left for a
+ * better access point or network, or another network's tried just before: what it heard is
+ * read at once. Otherwise, and where it heard none of the network, the join looks on every
+ * channel and waits for the look's end, to take the loudest it heard (10.1134).
  */
 ncfg_station_end_t ncfg_station_hold_watching(const ncfg_station_t *station, const ncfg_station_t *before,
-    size_t before_count, const ncfg_wpa_crypto_t *crypto, int stop, void (*up)(void *context,
+    size_t before_count, int looked, const ncfg_wpa_crypto_t *crypto, int stop, void (*up)(void *context,
     const uint8_t bssid[6]), void *context, char *err, size_t err_size);
 
 /*

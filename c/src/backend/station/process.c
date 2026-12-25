@@ -598,6 +598,10 @@ static int hold_until_stopped(const ncfg_station_set_t *set)
 	static const char *const words[] = { "stopped", "not-heard", "unfit", "turned-away", "no-keys", "lost",
 		"broken", "better" };
 	int                      pause = 2;
+	/* A look ended a moment ago, which the next join reads at once (10.1134): the hold
+	 * before left for a better one it heard. A first join, and one after a loss, waits
+	 * for a look of its own to end. */
+	int                      looked = 0;
 
 	for (;;) {
 		char               err[NCFG_ERROR_MAX] = "";
@@ -615,8 +619,10 @@ static int hold_until_stopped(const ncfg_station_set_t *set)
 		for (at = 0; at < set->count; at++) {
 			now.network = &set->networks[at];
 			err[0] = '\0';
-			end = ncfg_station_hold_watching(now.network, before, before_count, ncfg_wpa_crypto(),
-			    stop_pipe[0], up, &now, err, sizeof(err));
+			/* After the first of the list, the look made for the one before it is as good. */
+			end = ncfg_station_hold_watching(now.network, before, before_count, looked || at > 0u,
+			    ncfg_wpa_crypto(), stop_pipe[0], up, &now, err, sizeof(err));
+			looked = 0;
 			if (end == NCFG_STATION_NOT_HEARD) {
 				before[before_count++] = set->networks[at];
 				continue;
@@ -637,10 +643,12 @@ static int hold_until_stopped(const ncfg_station_set_t *set)
 			return 0;
 		}
 		if (end == NCFG_STATION_BETTER) {
-			/* Not a failure, and no wait: the list again from its first. */
+			/* Not a failure, and no wait: the list again from its first, by what the look that
+			 * found the better one heard. */
 			ncfg_log_emitf("station", NCFG_LOG_NOTE, "leaving %.*s: %s", (int)now.network->ssid_length,
 			    (const char *)now.network->ssid, err);
 			pause = 2;
+			looked = 1;
 			continue;
 		}
 		/* None held: what one heard said is the more use, a passphrase refused first. */

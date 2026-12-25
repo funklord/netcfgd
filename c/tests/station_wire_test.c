@@ -572,6 +572,21 @@ static void looks(void)
 	    "  and its end coming after is nothing");
 }
 
+/* A join's look (10.1134): the loudest heard so far is taken before the end only where
+ * nothing could better it. */
+static void joins(void)
+{
+	check(!ncfg_station_join_now(-6800, 0) && !ncfg_station_join_now(-5900, 0),
+	    "a join does not take the first heard at -68 or -59 dBm while its look runs");
+	check(ncfg_station_join_now(-6800, 1) && ncfg_station_join_now(-9000, 1),
+	    "  and takes the loudest at the look's end, however quiet");
+	check(ncfg_station_join_now(NCFG_STATION_JOIN_SURE_DBM * 100, 0) && ncfg_station_join_now(-3000, 0) &&
+	        !ncfg_station_join_now(NCFG_STATION_JOIN_SURE_DBM * 100 - 1, 0),
+	    "  but one heard at -50 dBm or above at once, and not a hundredth of a dB below");
+	check(!ncfg_station_join_now(0, 0) && ncfg_station_join_now(0, 1),
+	    "  and none early where the driver has no measure of the signal");
+}
+
 /* 802.11v's pieces of the wire (10.1130): asking for the access point's requests to move,
  * one read from the news, the answer sent, a look on named channels, and leaving. */
 static void advice(void)
@@ -706,6 +721,7 @@ int main(void)
 	the_link_signal();
 	sae_messages();
 	looks();
+	joins();
 	advice();
 	check(news(NL80211_CMD_CONNECT, 7, 0, -1, 0, &event) == NCFG_STATION_JOINED && event.bssid[0] == 2,
 	    "a CONNECT with status 0 is joined, and to whom");
