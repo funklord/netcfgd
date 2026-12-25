@@ -7073,6 +7073,72 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1132 The last week's C under sanitizers and fuzzing {#sanitizer-hunt-2026-12}
+
+Status:  settled 2026-12-25
+Decides: sanitizer-hunt-2026-12
+
+The C added from 2026-12-18 on -- the SNMP engine and USM (10.1116), the managed switch and its
+LLDP read (10.1117, 10.1118), the UniFi client (10.1114), the station's FT and roaming (10.1112,
+10.1113, 10.1126, 10.1127) and NAT forwarding -- had been run under no sanitizer. A hunt in three
+passes, each stopped once it stopped finding: the suite under ASan and UBSan, the parsers under
+libFuzzer, and a reading of what a hostile switch or controller can send.
+
+**Found, each with the check that holds it:**
+
+- **A chunked answer read again held its chunks twice** (`unifi/http.c`). The connection parses
+  from its first byte each time more comes, into one body, and the chunk decoder appended every
+  whole chunk before saying "not yet". An answer arriving in more than one TLS read -- a long
+  list's ordinary case -- came corrupt or past the ceiling. The decoder takes back what it added
+  when it returns 0 or -1. Found by reading; `unifi_test` feeds an answer cut after its first
+  chunk, then whole.
+- **An update keeping the controller's fast roaming was refused** (`unifi/api.c`): the value was
+  written with no member name, the writer refused the body, and every update of a PSK network
+  whose block leaves `fast_roaming` to the controller failed. Found by reading; held by
+  `unifi_test` and by a new fuzz target, `unifi_body`, whose regress input aborts without the
+  fix. The target writes both bodies over any controller object: a body said to be written is
+  one JSON object, and one refused over an object is refused only for nesting or bytes the writer
+  cannot send back.
+- **A walk of a table that never ends was walked for ever** (`snmp/session.c`). Each answer had to
+  move forward and nothing bounded how far; a broken or lying agent held the apply that asked.
+  `NCFG_SNMP_WALK_MAX`, 65,536 bindings, is past the largest table netcfgd walks (4094 VLANs by
+  five columns). Held by `snmp_test`'s `endless_walk`, an agent on loopback whose table grows
+  with each get-bulk: 131,072 bindings read before, refused at 65,536 after.
+- **A `login` and a `radius` block in one `wifi` block leaked** (`compile/lower_network.c`): both
+  lower into `keys->radius` and the second wrote over the first. The document is refused anyway;
+  the leak was per compile. Found by LeakSanitizer in `lower_test`'s existing case.
+- **fuzznet's objects outlived a SANITIZE switch** (`c/Makefile`): SANITIZE reaches fuzznet's
+  Makefile through MAKEFLAGS, not the flags the stamp held, so `make fuzz` after a sanitized build
+  failed to link `__asan_report_load1`. The stamp holds SANITIZE.
+- **Two tests' own faults**, which stopped their suites under ASan before the checks after them
+  ran: `snmp_test` built a PDU one byte past its buffer, and `ft_test` passed memcpy a null
+  pointer of length 0.
+
+**Run and clean.** Under ASan and UBSan, here: snmp, lldp, unifi, ft, nft, station_wire,
+station_process, wpa, sae, supplicant, apply_kernel, lower, render, plan, observed and plan_gaps
+-- 16 tests, clean once the four above were fixed. On the NAS, `make -C c SANITIZE=1 test`
+(c-san): every C test and the shell tests to login.sh in its 50 minutes, the faults above its only
+sanitizer reports; login_relay, node_together and node_join run after it the same way, clean and
+passing. Under ASan there, host_user (a pairing's yes, a daemon held by a second client),
+node_remote and node_visit failed checks with no sanitizer report, and all three pass in the
+plain run: timing on a loaded machine is the likely reading and was not proved -- they are
+fuzznet's node paths, outside this hunt. The plain `make -C c test` on the NAS passes whole. libFuzzer here, 600 s each from the committed corpus, at a load of 200 to 480: snmp_message
+237,553 runs, lldp_id 202,317, http_response 279,421, ft_element 105,162, sae_frame 179,655,
+eapol_key 143,275, eap_packet 115,526, peap_inner 153,873 and unifi_body 79,852 (with its fix):
+nothing found, no input kept.
+
+**Read and left as they are.** The BER reader (definite lengths of at most three octets, each
+held to what encloses it; integers in range; OIDs in 32 bits and 128 subidentifiers), USM's
+digest check before anything is read, its lengths held to the hash's, the salt to eight octets,
+the decrypted scoped PDU to the scratch; the LLDP and switch walks' indexes and PortList copies;
+the HTTP head and chunk sizes. Two things noted, not changed: an authenticated v3 answer's boots
+and time are taken without RFC 3414 3.2's window check, replay being held off by the msgID alone;
+and a request path built from a controller's object id is cut at 256 bytes, so an id longer than
+that names a prefix of itself -- to the controller that sent it.
+
+**Not fuzzed on the NAS**: it has clang and no compiler-rt (`libclang-rt-19-dev`), so the
+libFuzzer programs do not link there.
+
 ## 10.1131 802.11k: a roam looks where the access point's neighbour report says {#station-neighbour-report}
 
 Status:  settled 2026-12-25

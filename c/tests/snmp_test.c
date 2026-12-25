@@ -9,10 +9,17 @@
 #include "../src/backend/snmp/snmp_internal.h"
 #include "../src/backend/snmp/usm_internal.h"
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -496,6 +503,134 @@ static void usm(void)
 	free(out);
 }
 
+/*
+ * An agent whose table under 1.3.6.1.4.1.99999 never ends: each get-bulk is
+ * answered with as many bindings as were asked, each one past the last. The
+ * child answers until nobody has asked for two seconds, so it ends by itself
+ * whatever the parent does; the parent ends it too.
+ */
+static void endless_agent(int fd)
+{
+	uint8_t         *in = malloc(NCFG_SNMP_DATAGRAM_MAX);
+	uint8_t         *out = malloc(NCFG_SNMP_MESSAGE_MAX);
+	ncfg_snmp_pdu_t *pdu = malloc(sizeof(*pdu));
+
+	for (;;) {
+		struct pollfd       poller = { fd, POLLIN, 0 };
+		struct sockaddr_in  from;
+		socklen_t           from_length = sizeof(from);
+		ncfg_snmp_message_t message;
+		ncfg_snmp_oid_t     next;
+		char                err[128];
+		size_t              start = 0;
+		size_t              length;
+		ssize_t             got;
+		int32_t             count;
+		int32_t             at;
+
+		if (!in || !out || !pdu || poll(&poller, 1, 2000) <= 0) {
+			break;
+		}
+		got = recvfrom(fd, in, NCFG_SNMP_DATAGRAM_MAX, 0, (struct sockaddr *)&from, &from_length);
+		if (got <= 0 || !ncfg_snmp_message_decode(in, (size_t)got, &message, err, sizeof(err)) ||
+		    !ncfg_snmp_pdu_decode(message.data, message.data_length, pdu, err, sizeof(err)) ||
+		    pdu->varbind_count != 1u) {
+			continue;
+		}
+		next = pdu->varbinds[0].name;
+		count = pdu->type == NCFG_SNMP_GET_BULK ? pdu->error_index : 1;
+		if (count < 1 || count > (int32_t)NCFG_SNMP_VARBINDS_MAX) {
+			count = 1;
+		}
+		if (next.length < 9u) {
+			next.sub[next.length++] = 1u; /* the column */
+			next.sub[next.length++] = 0u; /* and a row before the first */
+		}
+		pdu->type = NCFG_SNMP_RESPONSE;
+		pdu->error_status = 0;
+		pdu->error_index = 0;
+		pdu->varbind_count = (size_t)count;
+		for (at = 0; at < count; at++) {
+			ncfg_snmp_varbind_t *one = &pdu->varbinds[at];
+
+			next.sub[next.length - 1u]++;
+			memset(one, 0, sizeof(*one));
+			one->name = next;
+			one->type = NCFG_SNMP_INTEGER;
+			one->integer = 1;
+		}
+		length = ncfg_snmp_v2c_encode(message.community, message.community_length, pdu, out,
+		    NCFG_SNMP_MESSAGE_MAX, &start);
+		if (length) {
+			(void)sendto(fd, out + start, length, 0, (struct sockaddr *)&from, from_length);
+		}
+	}
+	free(in);
+	free(out);
+	free(pdu);
+}
+
+static int count_each(void *context, const ncfg_snmp_varbind_t *varbind)
+{
+	size_t *count = context;
+
+	(void)varbind;
+	/* Twice the walk's ceiling, and the walk is not bounded: stop it here
+	 * rather than wait for an agent that will not end. */
+	return ++*count < 2u * NCFG_SNMP_WALK_MAX;
+}
+
+static void endless_walk(void)
+{
+	struct sockaddr_in   address;
+	socklen_t            address_length = sizeof(address);
+	ncfg_snmp_config_t   config;
+	ncfg_snmp_session_t *session;
+	ncfg_snmp_oid_t      root = oid("1.3.6.1.4.1.99999");
+	char                 err[256] = "";
+	size_t               count = 0;
+	int                  fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	int                  walked;
+	pid_t                child;
+
+	memset(&address, 0, sizeof(address));
+	address.sin_family = AF_INET;
+	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if (fd < 0 || bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0 ||
+	    getsockname(fd, (struct sockaddr *)&address, &address_length) != 0) {
+		check(0, "a loopback socket for an agent");
+		return;
+	}
+	child = fork();
+	if (child == 0) {
+		endless_agent(fd);
+		_exit(0);
+	}
+	close(fd);
+	if (child < 0) {
+		check(0, "an agent forked");
+		return;
+	}
+	memset(&config, 0, sizeof(config));
+	config.host = "127.0.0.1";
+	config.port = ntohs(address.sin_port);
+	config.version = 2;
+	config.community = (const uint8_t *)"public";
+	config.community_length = 6u;
+	config.timeout_ms = 2000;
+	config.retries = -1;
+	session = ncfg_snmp_open(&config, err, sizeof(err));
+	walked = session && ncfg_snmp_walk(session, &root, count_each, &count, err, sizeof(err));
+	check(session && !walked && count == NCFG_SNMP_WALK_MAX && strstr(err, "does not end"),
+	    "a walk of a table that never ends is refused at its ceiling");
+	if (!session || walked || count != NCFG_SNMP_WALK_MAX) {
+		printf("  read %zu bindings: %s\n", count, err);
+	}
+	ncfg_snmp_close(session);
+	kill(child, SIGTERM);
+	(void)waitpid(child, NULL, 0);
+}
+
 int main(void)
 {
 	oids();
@@ -504,6 +639,7 @@ int main(void)
 	refusals();
 	keys();
 	usm();
+	endless_walk();
 	if (failures) {
 		printf("snmp_test: %d check(s) FAILED\n", failures);
 		return 1;

@@ -782,6 +782,15 @@ int ncfg_snmp_walk(ncfg_snmp_session_t *session, const ncfg_snmp_oid_t *root, nc
 				done = 1;
 				break;
 			}
+			if (found >= NCFG_SNMP_WALK_MAX) {
+				char name[256];
+
+				ncfg_snmp_oid_format(root, name, sizeof(name));
+				ncfg_error_set(err, err_size,
+				    "%s answered more than %u bindings under %s: a table that does not end",
+				    session->peer, NCFG_SNMP_WALK_MAX, name);
+				goto out;
+			}
 			if (ncfg_snmp_oid_compare(&one->name, &last) <= 0) {
 				char name[256];
 

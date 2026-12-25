@@ -39,6 +39,11 @@
 #define NCFG_SNMP_ENGINE_ID_MAX 32u
 #define NCFG_SNMP_NAME_MAX      32u
 #define NCFG_SNMP_DIGEST_MAX    64u
+/* The most bindings one walk reads. The largest table netcfgd walks is a
+ * switch's dot1qVlanStaticTable, 4094 VLANs by five columns; an agent whose
+ * table never ends (a broken one, or one lying) is refused here rather than
+ * walked for ever on the apply that asked (10.1132). */
+#define NCFG_SNMP_WALK_MAX      65536u
 
 /* The types a binding may carry (RFC 2578, RFC 3416 3). */
 #define NCFG_SNMP_INTEGER          0x02u
@@ -254,8 +259,8 @@ int ncfg_snmp_response_error(const ncfg_snmp_pdu_t *response, char *err, size_t 
 
 /* Every binding under ROOT, in order, to EACH; it returns 0 to stop early.
  * GetBulk, or GetNext where the agent refuses it. A walk that goes backwards
- * or stands still is refused rather than followed. 1 at the end of the
- * subtree, or 0 with ERR. */
+ * or stands still, or runs past NCFG_SNMP_WALK_MAX bindings, is refused
+ * rather than followed. 1 at the end of the subtree, or 0 with ERR. */
 typedef int (*ncfg_snmp_each_t)(void *context, const ncfg_snmp_varbind_t *varbind);
 int ncfg_snmp_walk(ncfg_snmp_session_t *session, const ncfg_snmp_oid_t *root, ncfg_snmp_each_t each,
     void *context, char *err, size_t err_size);
