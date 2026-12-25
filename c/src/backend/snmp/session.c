@@ -16,11 +16,17 @@
  *   error the agent is naming -- an unknown user, a wrong digest -- and is
  *   rendered as one, never read as data.
  *
- * TIME (RFC 3414 3.2 step 7)
- *   The agent's boots and time come with its discovery Report and with every
- *   authenticated answer, and are carried forward by our own monotonic clock
- *   between them. An authenticated notInTimeWindow Report resets them, and the
- *   request is sent again once, outside its retries.
+ * TIME (RFC 3414 3.2 step 7b)
+ *   The agent's boots and time are taken from its discovery Report as they
+ *   come, and from an authenticated message only where they are newer: a
+ *   later boots, or the same boots and a later time than the latest received.
+ *   Our monotonic clock carries the time forward between them. An
+ *   authenticated message is then refused, and waited past, when the boots is
+ *   at its ceiling, lower than the agent's, or the same with a time more than
+ *   150 s behind our reckoning -- a message of a clock gone by, which the
+ *   msgID alone would let through if it repeated. A notInTimeWindow Report
+ *   that passes the same rule is resynced from, and the request is sent
+ *   again once, outside its retries.
  */
 #include "snmp_internal.h"
 #include "usm_internal.h"
@@ -53,7 +59,7 @@ struct ncfg_snmp_session {
 	ncfg_snmp_usm_t usm;
 	uint8_t         flags;     /* the security asked for every request */
 	int32_t         boots;
-	int32_t         time;
+	int32_t         time;      /* latestReceivedEngineTime (RFC 3414 2.3) */
 	struct timespec heard;     /* when boots and time were last told us */
 	int32_t         next_id;
 	int             timeout_ms;
@@ -208,7 +214,8 @@ typedef enum {
 	ANSWER_NONE,    /* not ours: wait on */
 	ANSWER_PDU,     /* the answer, in OUT */
 	ANSWER_FAILED,  /* an answer that is an error, in ERR */
-	ANSWER_RESYNC   /* an authenticated notInTimeWindow: send again */
+	ANSWER_RESYNC,  /* an authenticated notInTimeWindow: send again */
+	ANSWER_UNTIMELY /* authenticated, outside the time window: wait on */
 } answer_t;
 
 /* Whether the datagram in session->in of LENGTH is the answer to MSG_ID and
@@ -292,12 +299,47 @@ static answer_t read_answer(ncfg_snmp_session_t *session, size_t length, const i
 			    session->peer, why);
 			return ANSWER_NONE;
 		}
-		if (discovering || level) {
-			/* RFC 3414 3.2 step 7b: an authenticated message updates our notion of
-			 * the agent's clock, as does the discovery Report. */
+		if (discovering) {
+			/* RFC 3414 4: the discovery Report's clock is the agent's, as it
+			 * says it, there being nothing yet to hold it to. */
 			session->boots = message.engine_boots;
 			session->time = message.engine_time;
 			now(&session->heard);
+			if (message.engine_boots == INT32_MAX) {
+				ncfg_log_emitf(SUBSYSTEM, NCFG_LOG_WARNING,
+				    "%s says boots 2147483647: its clock is latched, and no authenticated "
+				    "answer of it can be in the time window until it is reconfigured",
+				    session->peer);
+			}
+		} else if (level) {
+			/* RFC 3414 3.2 step 7b, its digest checked. */
+			ncfg_snmp_engine_clock_t clock;
+			const char              *untimely;
+			int                      updated;
+
+			clock.boots = session->boots;
+			clock.latest = session->time;
+			clock.time_now = agent_time(session);
+			if (!ncfg_snmp_usm_timely(&clock, message.engine_boots, message.engine_time, &updated,
+			        &untimely)) {
+				ncfg_log_emitf(SUBSYSTEM, NCFG_LOG_WARNING,
+				    "%s sent an authenticated message of boots %d, time %d, outside the time "
+				    "window of boots %d, time %d as we reckon it: %s; waited past it",
+				    session->peer, message.engine_boots, message.engine_time, clock.boots,
+				    clock.time_now, untimely);
+			}
+			if (updated) {
+				ncfg_log_emitf(SUBSYSTEM, NCFG_LOG_DEBUG,
+				    "%s: boots %d, time %d is newer than boots %d, time %d; our reckoning of its "
+				    "clock moves to it", session->peer, message.engine_boots, message.engine_time,
+				    session->boots, session->time);
+				session->boots = clock.boots;
+				session->time = clock.latest;
+				now(&session->heard);
+			}
+			if (untimely) {
+				return ANSWER_UNTIMELY;
+			}
 		}
 		if (discovering) {
 			if (out->type != NCFG_SNMP_REPORT || !report_is(out, 4u) ||
@@ -319,7 +361,8 @@ static answer_t read_answer(ncfg_snmp_session_t *session, size_t length, const i
 		}
 		if (out->type == NCFG_SNMP_REPORT) {
 			/* notInTimeWindow comes authenticated and unencrypted (RFC 3414
-			 * 3.2 step 7b), with the agent's clock, which is what is wanted. */
+			 * 3.2 step 7b), with the agent's clock, which the rule above has
+			 * taken where it was newer and found in the window. */
 			if (report_is(out, 2u)) {
 				return ANSWER_RESYNC;
 			}
@@ -347,6 +390,7 @@ static int exchange(ncfg_snmp_session_t *session, ncfg_snmp_pdu_t *request, int 
 	int           timed_out;
 	int32_t       msg_ids[RETRIES_MAX + 2];
 	size_t        msg_id_count = 0;
+	unsigned      untimely = 0;
 
 	request->request_id = request_id;
 	session->timed_out = 0;
@@ -413,6 +457,10 @@ static int exchange(ncfg_snmp_session_t *session, ncfg_snmp_pdu_t *request, int 
 			if (answer == ANSWER_FAILED) {
 				return 0;
 			}
+			if (answer == ANSWER_UNTIMELY) {
+				untimely++;
+				continue;
+			}
 			if (answer == ANSWER_RESYNC) {
 				if (resynced) {
 					ncfg_error_set(err, err_size,
@@ -434,6 +482,14 @@ static int exchange(ncfg_snmp_session_t *session, ncfg_snmp_pdu_t *request, int 
 		}
 	}
 	session->timed_out = 1;
+	if (untimely) {
+		ncfg_error_set(err, err_size,
+		    "no answer from %s in %d tries of %d ms that was in the agent's time window: %u "
+		    "authenticated answer(s) were outside it, boots %d, time %d as we reckon it",
+		    session->peer, session->retries + 1, session->timeout_ms, untimely, session->boots,
+		    agent_time(session));
+		return 0;
+	}
 	ncfg_error_set(err, err_size, "no answer from %s in %d tries of %d ms", session->peer,
 	    session->retries + 1, session->timeout_ms);
 	return 0;

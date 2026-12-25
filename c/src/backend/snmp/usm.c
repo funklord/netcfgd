@@ -334,3 +334,36 @@ int ncfg_snmp_usm_unwrap(ncfg_snmp_usm_t *usm, uint8_t *datagram, size_t length,
 	}
 	return 1;
 }
+
+int ncfg_snmp_usm_timely(ncfg_snmp_engine_clock_t *clock, int32_t boots, int32_t time_said,
+    int *updated, const char **why)
+{
+	*updated = 0;
+	*why = NULL;
+	if (boots < 0 || time_said < 0) {
+		/* Both are 0..2147483647 (RFC 3414 2.2.2); a negative one is no clock. */
+		*why = "a negative boots or time";
+		return 0;
+	}
+	/* Step 7b 1: a later boots, or the same and a later time, is learned. */
+	if (boots > clock->boots || (boots == clock->boots && time_said > clock->latest)) {
+		clock->boots = boots;
+		clock->latest = time_said;
+		clock->time_now = time_said;
+		*updated = 1;
+	}
+	/* Step 7b 2: then whether it is in the window. */
+	if (clock->boots == INT32_MAX) {
+		*why = "the agent's boots is at its ceiling, 2147483647, and its clock is latched";
+		return 0;
+	}
+	if (boots < clock->boots) {
+		*why = "its boots is lower than the agent's";
+		return 0;
+	}
+	if ((int64_t)time_said < (int64_t)clock->time_now - 150) {
+		*why = "its time is more than 150 s behind the agent's";
+		return 0;
+	}
+	return 1;
+}

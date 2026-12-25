@@ -631,6 +631,386 @@ static void endless_walk(void)
 	(void)waitpid(child, NULL, 0);
 }
 
+/* RFC 3414 3.2 step 7b's rule alone, at its edges. */
+static void timeliness_rule(void)
+{
+	static const struct {
+		int32_t     boots, latest, time_now;   /* what we know */
+		int32_t     message_boots, message_time;
+		int         timely, updated;
+		int32_t     after_boots, after_latest;
+		const char *what;
+	} cases[] = {
+		{ 5, 1000, 1000, 5, 850, 1, 0, 5, 1000, "a time 150 s behind is in the window" },
+		{ 5, 1000, 1000, 5, 849, 0, 0, 5, 1000, "a time 151 s behind is not" },
+		{ 5, 1000, 1000, 5, 1001, 1, 1, 5, 1001, "a later time is learned" },
+		{ 5, 1000, 1300, 5, 1100, 1, 1, 5, 1100,
+		    "a time past the latest received is learned, though behind our reckoning" },
+		{ 5, 1000, 1300, 5, 999, 0, 0, 5, 1000,
+		    "a time 301 s behind our reckoning is out, though 1 s behind the latest" },
+		{ 5, 1000, 1000, 6, 0, 1, 1, 6, 0, "a later boots is learned, its time with it" },
+		{ 5, 1000, 1000, 4, 5000, 0, 0, 5, 1000, "a lower boots is out, whatever its time" },
+		{ 5, 1000, 1000, INT32_MAX, 0, 0, 1, INT32_MAX, 0,
+		    "boots 2147483647 is learned, and is out" },
+		{ INT32_MAX, 10, 10, INT32_MAX, 20, 0, 1, INT32_MAX, 20,
+		    "at boots 2147483647 nothing is in the window" },
+		{ 5, 1000, 1000, -1, 1000, 0, 0, 5, 1000, "a negative boots is out, and taught nothing" },
+		{ 5, 1000, 1000, 6, -1, 0, 0, 5, 1000, "a negative time is out, and taught nothing" },
+	};
+	size_t at;
+
+	for (at = 0; at < sizeof(cases) / sizeof(cases[0]); at++) {
+		ncfg_snmp_engine_clock_t clock;
+		const char              *why = "";
+		int                      updated = -1;
+		int                      timely;
+		char                     what[96];
+
+		clock.boots = cases[at].boots;
+		clock.latest = cases[at].latest;
+		clock.time_now = cases[at].time_now;
+		timely = ncfg_snmp_usm_timely(&clock, cases[at].message_boots, cases[at].message_time,
+		    &updated, &why);
+		snprintf(what, sizeof(what), "RFC 3414 3.2 7b: %s", cases[at].what);
+		check(timely == cases[at].timely && updated == cases[at].updated &&
+		        clock.boots == cases[at].after_boots && clock.latest == cases[at].after_latest &&
+		        (timely ? why == NULL : why != NULL),
+		    what);
+	}
+}
+
+/*
+ * RFC 3414 3.2 step 7b on our side: an agent on loopback that answers each
+ * authenticated request from a script, under the boots and time the script
+ * gives, so that each of the rule's cases can be put to a real session. A
+ * Response's value says the boots and time the request carried, which is how
+ * a test sees what the session believes of the agent's clock. Discovery says
+ * boots 5, time 1000. The child ends by itself two seconds after the last
+ * request, and the parent ends it too.
+ */
+#define TIMELY_PASSWORD "timeliness-pass"
+
+typedef struct {
+	int         report;   /* a usmStatsNotInTimeWindows Report, else a Response */
+	int32_t     boots;
+	int32_t     time;
+	const char *tag;
+} timely_reply_t;
+
+typedef struct {
+	size_t         count;
+	timely_reply_t replies[2];
+} timely_step_t;
+
+static const uint8_t timely_engine[] = { 0x80, 0x00, 0x1f, 0x88, 0x80, 0x0a, 0x0b, 0x0c, 0x0d };
+
+static void timely_agent(int fd, const timely_step_t *steps, size_t step_count)
+{
+	uint8_t         *in = malloc(NCFG_SNMP_DATAGRAM_MAX);
+	uint8_t         *out = malloc(NCFG_SNMP_MESSAGE_MAX);
+	uint8_t         *scratch = malloc(NCFG_SNMP_DATAGRAM_MAX);
+	ncfg_snmp_pdu_t *pdu = malloc(sizeof(*pdu));
+	ncfg_snmp_usm_t  state;
+	ncfg_snmp_usm_t  discovery;
+	size_t           asked = 0;
+	char             err[200];
+
+	memset(&state, 0, sizeof(state));
+	snprintf(state.user, sizeof(state.user), "ncfg");
+	state.auth = NCFG_SNMP_AUTH_SHA256;
+	memcpy(state.engine_id, timely_engine, sizeof(timely_engine));
+	state.engine_id_length = sizeof(timely_engine);
+	discovery = state;
+	discovery.user[0] = '\0';
+	discovery.auth = NCFG_SNMP_AUTH_NONE;
+	if (!ncfg_snmp_localize_key(state.auth, (const uint8_t *)TIMELY_PASSWORD,
+	        sizeof(TIMELY_PASSWORD) - 1u, state.engine_id, state.engine_id_length, state.auth_key, err,
+	        sizeof(err))) {
+		goto out;
+	}
+	for (;;) {
+		struct pollfd       poller = { fd, POLLIN, 0 };
+		struct sockaddr_in  from;
+		socklen_t           from_length = sizeof(from);
+		ncfg_snmp_message_t message;
+		size_t              start = 0;
+		size_t              length;
+		ssize_t             got;
+		size_t              at;
+
+		if (!in || !out || !scratch || !pdu || poll(&poller, 1, 2000) <= 0) {
+			break;
+		}
+		got = recvfrom(fd, in, NCFG_SNMP_DATAGRAM_MAX, 0, (struct sockaddr *)&from, &from_length);
+		if (got <= 0 || !ncfg_snmp_message_decode(in, (size_t)got, &message, err, sizeof(err))) {
+			continue;
+		}
+		if (message.engine_id_length == 0u) {
+			/* Discovery: usmStatsUnknownEngineIDs.0, in clear, with our clock. */
+			const uint8_t *context;
+			size_t         context_length;
+
+			if (!ncfg_snmp_scoped_pdu_decode(message.data, message.data_length, &context,
+			        &context_length, pdu, err, sizeof(err))) {
+				continue;
+			}
+			pdu->type = NCFG_SNMP_REPORT;
+			pdu->varbind_count = 1;
+			memset(&pdu->varbinds[0], 0, sizeof(pdu->varbinds[0]));
+			pdu->varbinds[0].name = oid("1.3.6.1.6.3.15.1.1.4.0");
+			pdu->varbinds[0].type = NCFG_SNMP_COUNTER32;
+			pdu->varbinds[0].counter = 1;
+			length = ncfg_snmp_usm_wrap(&discovery, message.msg_id, 0u, 5, 1000, pdu, scratch,
+			    NCFG_SNMP_DATAGRAM_MAX, out, NCFG_SNMP_MESSAGE_MAX, &start, err, sizeof(err));
+			if (length) {
+				(void)sendto(fd, out + start, length, 0, (struct sockaddr *)&from, from_length);
+			}
+			continue;
+		}
+		if (!ncfg_snmp_usm_unwrap(&state, in, (size_t)got, &message, scratch, NCFG_SNMP_DATAGRAM_MAX,
+		        pdu, err, sizeof(err)) ||
+		    pdu->varbind_count != 1u || asked >= step_count) {
+			continue;
+		}
+		for (at = 0; at < steps[asked].count; at++) {
+			const timely_reply_t *reply = &steps[asked].replies[at];
+			ncfg_snmp_varbind_t  *one = &pdu->varbinds[0];
+			const ncfg_snmp_oid_t name = one->name;
+
+			memset(one, 0, sizeof(*one));
+			if (reply->report) {
+				pdu->type = NCFG_SNMP_REPORT;
+				one->name = oid("1.3.6.1.6.3.15.1.1.2.0");
+				one->type = NCFG_SNMP_COUNTER32;
+				one->counter = 1;
+			} else {
+				pdu->type = NCFG_SNMP_RESPONSE;
+				one->name = name;
+				one->type = NCFG_SNMP_OCTET_STRING;
+				one->bytes_length = (size_t)snprintf((char *)one->bytes, sizeof(one->bytes),
+				    "%s b=%d t=%d", reply->tag, message.engine_boots, message.engine_time);
+			}
+			pdu->error_status = 0;
+			pdu->error_index = 0;
+			length = ncfg_snmp_usm_wrap(&state, message.msg_id, NCFG_SNMP_FLAG_AUTH, reply->boots,
+			    reply->time, pdu, scratch, NCFG_SNMP_DATAGRAM_MAX, out, NCFG_SNMP_MESSAGE_MAX, &start,
+			    err, sizeof(err));
+			if (length) {
+				(void)sendto(fd, out + start, length, 0, (struct sockaddr *)&from, from_length);
+			}
+		}
+		asked++;
+	}
+out:
+	free(in);
+	free(out);
+	free(scratch);
+	free(pdu);
+}
+
+/* A session with an agent forked to follow STEPS, the first of which answers
+ * the session's own first request. NULL with ERR. */
+static ncfg_snmp_session_t *timely_open(const timely_step_t *steps, size_t count, pid_t *child,
+    char *err, size_t err_size)
+{
+	struct sockaddr_in  address;
+	socklen_t           address_length = sizeof(address);
+	ncfg_snmp_config_t  config;
+	int                 fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+
+	*child = -1;
+	memset(&address, 0, sizeof(address));
+	address.sin_family = AF_INET;
+	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if (fd < 0 || bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0 ||
+	    getsockname(fd, (struct sockaddr *)&address, &address_length) != 0) {
+		snprintf(err, err_size, "no loopback socket for an agent");
+		return NULL;
+	}
+	*child = fork();
+	if (*child == 0) {
+		timely_agent(fd, steps, count);
+		_exit(0);
+	}
+	close(fd);
+	if (*child < 0) {
+		snprintf(err, err_size, "no agent forked");
+		return NULL;
+	}
+	memset(&config, 0, sizeof(config));
+	config.host = "127.0.0.1";
+	config.port = ntohs(address.sin_port);
+	config.version = 3;
+	config.user = "ncfg";
+	config.auth = NCFG_SNMP_AUTH_SHA256;
+	config.auth_password = (const uint8_t *)TIMELY_PASSWORD;
+	config.auth_password_length = sizeof(TIMELY_PASSWORD) - 1u;
+	config.timeout_ms = 400;
+	config.retries = -1;
+	return ncfg_snmp_open(&config, err, err_size);
+}
+
+static void timely_close(ncfg_snmp_session_t *session, pid_t child)
+{
+	ncfg_snmp_close(session);
+	if (child > 0) {
+		kill(child, SIGTERM);
+		(void)waitpid(child, NULL, 0);
+	}
+}
+
+/* One get of sysDescr.0: 1 with the answer's text in VALUE, or 0 with ERR. */
+static int timely_get(ncfg_snmp_session_t *session, char *value, size_t value_size, char *err,
+    size_t err_size)
+{
+	ncfg_snmp_oid_t  name = oid("1.3.6.1.2.1.1.1.0");
+	ncfg_snmp_pdu_t *answer = malloc(sizeof(*answer));
+	int              ok = answer && ncfg_snmp_get(session, &name, 1u, answer, err, err_size) &&
+	    answer->varbind_count == 1u && answer->varbinds[0].type == NCFG_SNMP_OCTET_STRING;
+
+	value[0] = '\0';
+	if (ok) {
+		snprintf(value, value_size, "%.*s", (int)answer->varbinds[0].bytes_length,
+		    (const char *)answer->varbinds[0].bytes);
+	}
+	free(answer);
+	return ok;
+}
+
+/* The time a value of timely_agent's says the request carried, or -1. */
+static long timely_time(const char *value, int32_t boots)
+{
+	char  want[32];
+	const char *at;
+
+	snprintf(want, sizeof(want), " b=%d t=", boots);
+	at = strstr(value, want);
+	return at ? strtol(at + strlen(want), NULL, 10) : -1L;
+}
+
+static void timeliness(void)
+{
+	static const timely_reply_t opened = { 0, 5, 1000, "open" };
+	ncfg_snmp_session_t *session;
+	pid_t                child;
+	char                 err[300] = "";
+	char                 value[200] = "";
+	int                  ok;
+	long                 seen;
+
+	{
+		/* A lower boots is an old message: waited past, the right one read. */
+		const timely_step_t steps[] = {
+			{ 1, { opened } },
+			{ 2, { { 0, 4, 1000, "stale" }, { 0, 5, 1000, "fresh" } } },
+		};
+
+		session = timely_open(steps, 2, &child, err, sizeof(err));
+		ok = session && timely_get(session, value, sizeof(value), err, sizeof(err));
+		check(ok && strncmp(value, "fresh", 5) == 0,
+		    "an answer of a lower boots than the agent's is refused, the next read");
+		if (!ok || strncmp(value, "fresh", 5) != 0) {
+			printf("  (read `%s`: %s)\n", value, err);
+		}
+		timely_close(session, child);
+	}
+	{
+		/* The same boots and a time over 150 s behind: refused. */
+		const timely_step_t steps[] = {
+			{ 1, { opened } },
+			{ 2, { { 0, 5, 800, "stale" }, { 0, 5, 1000, "fresh" } } },
+		};
+
+		session = timely_open(steps, 2, &child, err, sizeof(err));
+		ok = session && timely_get(session, value, sizeof(value), err, sizeof(err));
+		check(ok && strncmp(value, "fresh", 5) == 0,
+		    "an answer 200 s behind the agent's time is refused, the next read");
+		if (!ok || strncmp(value, "fresh", 5) != 0) {
+			printf("  (read `%s`: %s)\n", value, err);
+		}
+		timely_close(session, child);
+	}
+	{
+		/* Boots at its ceiling: the agent's clock is latched, nothing is timely. */
+		const timely_step_t steps[] = {
+			{ 1, { opened } },
+			{ 1, { { 0, INT32_MAX, 1000, "latched" } } },
+		};
+
+		session = timely_open(steps, 2, &child, err, sizeof(err));
+		ok = session && timely_get(session, value, sizeof(value), err, sizeof(err));
+		check(session && !ok && strstr(err, "time window"),
+		    "an answer of boots 2147483647 is refused, and the failure says why");
+		if (ok || !strstr(err, "time window")) {
+			printf("  (read `%s`: %s)\n", value, err);
+		}
+		timely_close(session, child);
+	}
+	{
+		/* An older answer in the window is read and teaches nothing; a newer
+		 * one moves our reckoning. */
+		const timely_step_t steps[] = {
+			{ 1, { opened } },
+			{ 1, { { 0, 5, 900, "older" } } },
+			{ 1, { { 0, 5, 1200, "echo" } } },
+			{ 1, { { 0, 5, 1200, "echo" } } },
+		};
+
+		session = timely_open(steps, 4, &child, err, sizeof(err));
+		ok = session && timely_get(session, value, sizeof(value), err, sizeof(err));
+		check(ok && strncmp(value, "older", 5) == 0, "an answer 100 s behind is in the window");
+		ok = ok && timely_get(session, value, sizeof(value), err, sizeof(err));
+		seen = timely_time(value, 5);
+		check(ok && seen >= 1000 && seen <= 1003,
+		    "  and does not set our reckoning of the agent's time back");
+		if (!ok || seen < 1000 || seen > 1003) {
+			printf("  (read `%s`: %s)\n", value, err);
+		}
+		ok = ok && timely_get(session, value, sizeof(value), err, sizeof(err));
+		seen = timely_time(value, 5);
+		check(ok && seen >= 1200 && seen <= 1203, "an answer 200 s ahead sets our reckoning forward");
+		if (!ok || seen < 1200 || seen > 1203) {
+			printf("  (read `%s`: %s)\n", value, err);
+		}
+		timely_close(session, child);
+	}
+	{
+		/* notInTimeWindow from an agent that rebooted: resync from it, send again. */
+		const timely_step_t steps[] = {
+			{ 1, { opened } },
+			{ 1, { { 1, 6, 50, NULL } } },
+			{ 1, { { 0, 6, 50, "echo" } } },
+		};
+
+		session = timely_open(steps, 3, &child, err, sizeof(err));
+		ok = session && timely_get(session, value, sizeof(value), err, sizeof(err));
+		seen = timely_time(value, 6);
+		check(ok && seen >= 50 && seen <= 53,
+		    "a notInTimeWindow Report of a newer boots resyncs, and the request goes again");
+		if (!ok || seen < 50 || seen > 53) {
+			printf("  (read `%s`: %s)\n", value, err);
+		}
+		timely_close(session, child);
+	}
+	{
+		/* notInTimeWindow of an older boots is itself out of the window: no resync. */
+		const timely_step_t steps[] = {
+			{ 1, { opened } },
+			{ 1, { { 1, 4, 50, NULL } } },
+			{ 1, { { 0, 4, 50, "resent" } } },
+		};
+
+		session = timely_open(steps, 3, &child, err, sizeof(err));
+		ok = session && timely_get(session, value, sizeof(value), err, sizeof(err));
+		check(session && !ok && strstr(err, "time window"),
+		    "a notInTimeWindow Report of a lower boots is refused, not resynced from");
+		if (ok || !strstr(err, "time window")) {
+			printf("  (read `%s`: %s)\n", value, err);
+		}
+		timely_close(session, child);
+	}
+}
+
 int main(void)
 {
 	oids();
@@ -640,6 +1020,8 @@ int main(void)
 	keys();
 	usm();
 	endless_walk();
+	timeliness_rule();
+	timeliness();
 	if (failures) {
 		printf("snmp_test: %d check(s) FAILED\n", failures);
 		return 1;

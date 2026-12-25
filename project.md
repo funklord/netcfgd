@@ -7131,10 +7131,35 @@ nothing found, no input kept.
 held to what encloses it; integers in range; OIDs in 32 bits and 128 subidentifiers), USM's
 digest check before anything is read, its lengths held to the hash's, the salt to eight octets,
 the decrypted scoped PDU to the scratch; the LLDP and switch walks' indexes and PortList copies;
-the HTTP head and chunk sizes. Two things noted, not changed: an authenticated v3 answer's boots
-and time are taken without RFC 3414 3.2's window check, replay being held off by the msgID alone;
-and a request path built from a controller's object id is cut at 256 bytes, so an id longer than
-that names a prefix of itself -- to the controller that sent it.
+the HTTP head and chunk sizes. Noted, not changed: a request path built from a controller's
+object id is cut at 256 bytes, so an id longer than that names a prefix of itself -- to the
+controller that sent it.
+
+**An authenticated v3 answer was taken without RFC 3414 3.2's timeliness check** (`snmp/session.c`,
+dirigent 78, settled 2026-12-25). Its boots and time overwrote ours whatever they were, so an
+answer of an older boots, or of a time long gone, was read as data and set our reckoning back;
+replay was held off by the msgID alone, which a long session's wrap or a repeated start can match.
+The command generator's side of step 7b now holds, in `ncfg_snmp_usm_timely` (`snmp/usm.c`), after
+the digest: the cached boots, latestReceivedEngineTime and the time take an authenticated
+message's values only where its boots is later, or the same with a later time than the latest
+received; the message is then outside the window where the boots is 2147483647, lower than the
+agent's, or the same with a time more than 150 s behind the time as we reckon it -- the
+carried-forward snmpEngineTime the RFC names, not the latest received, which is a weaker test.
+Such an answer is logged with both clocks and waited past, as a wrong digest is, so a stray one
+cannot fail a request a good answer follows; a request that gets nothing else says, when it gives
+up, how many answers were outside the window. The discovery Report still sets the clock as it
+comes (RFC 3414 4: nothing to hold it to), with a warning at boots 2147483647. A notInTimeWindow
+Report goes through the same rule first: one from an agent that rebooted (a later boots) resyncs
+and the request goes once more, as before; one of an older boots is refused, not resynced from.
+Held by `snmp_test`: eleven cases of the rule at its edges (150 s behind in, 151 out; a time past
+the latest received learned though behind our reckoning; one 301 s behind our reckoning refused
+though 1 s behind the latest), and seven checks against a scripted v3 agent on loopback (SHA-256),
+whose answers say the boots and time the request carried. Against the old code five of the seven
+fail -- a lower boots read, a time 200 s behind read, boots 2147483647 read, an older answer in
+the window setting our time back to 900, a stale notInTimeWindow resynced from and answered; the
+two kept (a newer answer moves the reckoning, a reboot's Report resyncs) pass on both. The fuzz
+target `snmp_message` puts every v3 header's boots and time to the rule and aborts where the clock
+moves back or the window passes what is outside it.
 
 **Not fuzzed on the NAS**: it has clang and no compiler-rt (`libclang-rt-19-dev`), so the
 libFuzzer programs do not link there.
@@ -8315,9 +8340,12 @@ order -- is designed on top of it once the research into vendors' support is in.
   level asked for, its digest checked in constant time over the datagram as it
   came before anything in it is read, then decrypted. A Report below that level
   is an error the agent names and never data -- usmStatsWrongDigests is said as
-  "a wrong authentication password or protocol". An authenticated
-  notInTimeWindow resets our reckoning of the agent's clock and the request goes
-  once more; twice running is refused.
+  "a wrong authentication password or protocol". RFC 3414 3.2 step 7b's
+  timeliness holds for every authenticated message (10.1132): a newer boots or
+  time is learned, and one of an older boots, of boots 2147483647, or over 150 s
+  behind is waited past. An authenticated notInTimeWindow that passes it resets
+  our reckoning of the agent's clock and the request goes once more; twice
+  running is refused.
 - **Bounded.** Definite lengths of at most three octets and never past what
   encloses them; 128 subidentifiers of 32 bits; values of 2048 bytes; 64
   bindings; nothing allocated by a claimed length. A request waits 2 s and is
@@ -8354,8 +8382,9 @@ order -- is designed on top of it once the research into vendors' support is in.
   default timeout over v3 SHA-256/AES, a VLAN made by createAndGo and named
   appeared in the kernel's bridge, and destroying VLAN 1 was refused as
   inconsistentValue.
-- **Not yet exercised against an agent:** the notInTimeWindow resync, as
-  net-snmp's discovery Report carries its time and none was needed.
+- **The notInTimeWindow resync is exercised against `snmp_test`'s scripted
+  agent** (10.1132), not against net-snmp, whose discovery Report carries its
+  time so that none is needed.
 - **Size:** about 26 KB of text before section collection
   (ber 11.4, session 9.1, usm 4.0, crypto 1.3). Nothing in the program calls it
   yet, so what the program gains is the two Mbed TLS options' entries: `make size`

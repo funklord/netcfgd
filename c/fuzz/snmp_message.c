@@ -4,8 +4,9 @@
  * under fixed keys -- which a fuzzer cannot sign for, so the digest's refusal
  * is what is exercised there, and the clear and encrypted readers behind it
  * by the unauthenticated flags. The invariants: a PDU read is one that can be
- * written again and read the same, and nothing is read past the datagram
- * (the sanitizers' half).
+ * written again and read the same, nothing is read past the datagram (the
+ * sanitizers' half), and RFC 3414 3.2 step 7b's rule, put any header's boots
+ * and time, never sets the clock back and passes nothing outside its window.
  *
  * Input: the datagram.
  */
@@ -68,6 +69,23 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 			round_trip(&pdu);
 		}
 		return 0;
+	}
+	{
+		/* The rule as the session puts it, after a digest it cannot reach. */
+		ncfg_snmp_engine_clock_t clock = { 5, 1000, 1100 };
+		const char              *why;
+		int                      updated;
+		const int                timely = ncfg_snmp_usm_timely(&clock, message.engine_boots,
+		    message.engine_time, &updated, &why);
+
+		if (clock.boots < 5 || (clock.boots == 5 && clock.latest < 1000) ||
+		    (updated && (clock.boots != message.engine_boots ||
+		                    clock.latest != message.engine_time)) ||
+		    (timely && (why || message.engine_boots != clock.boots || clock.boots == INT32_MAX ||
+		                   (int64_t)message.engine_time < (int64_t)clock.time_now - 150)) ||
+		    (!timely && !why)) {
+			abort(); /* the clock moved back, or the window let through what is outside it */
+		}
 	}
 	memset(&usm, 0, sizeof(usm));
 	usm.auth = NCFG_SNMP_AUTH_SHA256;

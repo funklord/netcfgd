@@ -32,4 +32,20 @@ int ncfg_snmp_usm_unwrap(ncfg_snmp_usm_t *usm, uint8_t *datagram, size_t length,
     const ncfg_snmp_message_t *message, uint8_t *scratch, size_t scratch_size,
     ncfg_snmp_pdu_t *pdu, char *err, size_t err_size);
 
+/* What a command generator knows of an authoritative engine's clock (RFC 3414
+ * 2.3): its snmpEngineBoots, latestReceivedEngineTime, and snmpEngineTime as
+ * reckoned at this moment from the latter. */
+typedef struct {
+	int32_t boots;
+	int32_t latest;
+	int32_t time_now;
+} ncfg_snmp_engine_clock_t;
+
+/* RFC 3414 3.2 step 7b, for an authenticated message of BOOTS and TIME_SAID
+ * whose digest has been checked: CLOCK takes them where they are newer
+ * (*UPDATED says so), then whether the message is in the time window. 1, or 0
+ * with *WHY naming the condition that put it outside. */
+int ncfg_snmp_usm_timely(ncfg_snmp_engine_clock_t *clock, int32_t boots, int32_t time_said,
+    int *updated, const char **why);
+
 #endif
