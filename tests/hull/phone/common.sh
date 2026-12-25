@@ -13,8 +13,11 @@ here=tests/hull/phone
 [ -x c/netcfgd ] || { echo "$rig: no c/netcfgd (make -C c)"; exit 1; }
 adb=$(command -v adb || echo "$HOME/Android/Sdk/platform-tools/adb")
 [ -x "$adb" ] || { echo "$rig: no adb"; exit 1; }
-if "$HULL" ps 2>/dev/null | grep -qE '^netcfgd-phone .* running'; then
-	echo "$rig: a phone from this rig is running already"
+# hull names a machine after its directory, so the name says which checkout it is
+# for: two worktrees running a rig at once each reach their own phone.
+name=netcfgd-phone-$(pwd -P | cksum | cut -c1-8)
+if "$HULL" ps 2>/dev/null | grep -qE "^$name .* running"; then
+	echo "$rig: a phone from this checkout's rig ($name) is running already"
 	exit 1
 fi
 app=se.vibes.netcfgd
@@ -33,17 +36,16 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # ---- the phone ----
-# hull names a machine after its directory, and another tree's was `phone` too.
-mkdir "$work/netcfgd-phone"
-cp "$here/hull.conf" "$work/netcfgd-phone/hull.conf"
-timeout -k 30 3600 "$HULL" run -f "$work/netcfgd-phone/hull.conf" > "$work/hull.log" 2>&1 &
+mkdir "$work/$name"
+cp "$here/hull.conf" "$work/$name/hull.conf"
+timeout -k 30 3600 "$HULL" run -f "$work/$name/hull.conf" > "$work/hull.log" 2>&1 &
 phone=$!
 address=
 looks=0
 while [ -z "$address" ] && [ "$looks" -lt 120 ]; do
 	sleep 5
 	looks=$((looks + 1))
-	address=$("$HULL" ps 2>/dev/null | awk '$1 == "netcfgd-phone" && /running/ { print $2 }')
+	address=$("$HULL" ps 2>/dev/null | awk -v name="$name" '$1 == name && /running/ { print $2 }')
 done
 [ -n "$address" ] || { echo "$rig: the phone did not start"; cat "$work/hull.log"; exit 1; }
 serial=$address:5555

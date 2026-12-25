@@ -7213,8 +7213,9 @@ No window test went by Tab through a table; all 56 pass at 8d2bed8.
   holding the focus, so the name typed went nowhere and the login was refused. The same rig on
   origin/master's window at qtkit 8668e03, with the link fix, was cut short twice by the phone
   going offline while another tree's phone rigs ran, so whether the pin, this window or neither
-  is the cause is not known. Both rigs name their phone `netcfgd-phone`, and two trees running
-  them at once reach each other's phone: one run here showed another tree's first screen.
+  is the cause is not known. The rigs named their phone `netcfgd-phone` in every checkout, so
+  two worktrees running them at once reached each other's phone: one run here showed another
+  tree's first screen. `tests/hull/phone/common.sh` names it after the checkout's path now.
 
 ## 10.1124 What the gates found red after the switch and UniFi work {#gates-after-switches}
 
