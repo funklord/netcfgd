@@ -15,7 +15,8 @@
 # With PHONE_SHOT=DIR it keeps a picture of each step, and with
 # PHONE_HOLD=SECONDS it then leaves the phone up that long, at most an hour.
 #
-# HOW IT STOPS: common.sh's bounds, and a fixed run of touches and sleeps.
+# HOW IT STOPS: common.sh's bounds, and a fixed run of touches and sleeps;
+# each look for a place on the screen is a count of dumps.
 set -u
 rig=reader.sh
 . tests/hull/phone/common.sh
@@ -25,20 +26,6 @@ pair_by_code
 # once, it came back on the pairing screen.
 sleep 12
 on_phone am force-stop "$app"
-
-reader=com.google.android.marvin.talkback
-on_phone pm list packages | grep -q "$reader" || { echo "$rig: this phone has no TalkBack"; exit 1; }
-on_phone pm grant "$reader" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1
-on_phone settings put secure enabled_accessibility_services "$reader/$reader.TalkBackService"
-on_phone settings put secure accessibility_enabled 1
-sleep 6
-# Its welcome, where it shows one, and then the launcher.
-on_phone input keyevent 4
-sleep 2
-on_phone input keyevent 3
-sleep 1
-app_up
-sleep 6
 
 failed=0
 check() { # $1 what, $2 got, $3 wanted
@@ -94,17 +81,108 @@ print(100 * sum(was[i:i + 3] != now[i:i + 3] for i in at) // max(len(at), 1))
 ' "$work/last.raw" "$work/now.raw"
 	mv "$work/now.raw" "$work/last.raw"
 }
+# The middle of what the screen names NAME (place.py; WITHIN a part of its id),
+# looked for up to LOOKS times: a dump takes seconds, a window just opened may
+# not have drawn it yet. Empty where it never shows.
+place() { # NAME LOOKS [WITHIN]
+	tries=0
+	while [ "$tries" -lt "$2" ]; do
+		tries=$((tries + 1))
+		on_phone uiautomator dump /data/local/tmp/screen.xml > /dev/null 2>&1
+		"$adb" -s "$serial" pull /data/local/tmp/screen.xml "$work/screen.xml" > /dev/null 2>&1
+		at=$(python3 -I "$here/place.py" "$work/screen.xml" "$1" "${3:-}")
+		[ -z "$at" ] || { echo "$at"; return 0; }
+		sleep 1
+	done
+}
+# What the window's status line says: the count once the host is read, or why not.
+status_line() {
+	python3 -I -c '
+import sys, xml.etree.ElementTree as t
+for n in t.parse(sys.argv[1]).getroot().iter("node"):
+	if "QStatusBar" in (n.get("resource-id") or "") and (n.get("content-desc") or n.get("text")):
+		print(n.get("content-desc") or n.get("text"))
+' "$work/screen.xml" 2>/dev/null | head -n 1
+}
+# Whether the band of rows round Y is as it was in FILE, the window once it had
+# read the host: what is pressed is then where it was found.
+as_read() { # FILE Y
+	"$adb" -s "$serial" exec-out screencap > "$work/band.raw"
+	python3 -I -c '
+import sys
+was, now = (open(name, "rb").read()[16:] for name in sys.argv[1:3])
+y = int(sys.argv[3])
+row = 1080 * 4
+was, now = was[row * (y - 30):row * (y + 30)], now[row * (y - 30):row * (y + 30)]
+at = range(0, min(len(was), len(now)) - 3, 4 * 7)
+same = sum(was[i:i + 3] == now[i:i + 3] for i in at)
+sys.exit(0 if len(was) == len(now) and same * 100 >= 95 * len(at) else 1)
+' "$1" "$work/band.raw" "$2"
+}
 moved() { # $1 what, $2 the least per cent
 	changed=$(look)
 	check "$1" "$([ "${changed:-0}" -ge "$2" ] && echo changed || echo "${changed:-0} per cent changed")" changed
 }
+# ---- where things are, found with no reader running ----
+# `uiautomator dump` is a client of the phone's accessibility that sets every
+# other aside while it reads: with TalkBack on, TalkBack is unbound for the
+# dump's seconds and bound again after, and a press then is lost (seen here).
+# So the places are found first, by the names Qt gives TalkBack, and with the
+# reader on the window is only compared with what was seen.
+app_up
+# The window has read the host once it counts its links: until then the table is
+# empty, the line under it missing, and the buttons stand 50 pixels higher, which
+# is where a press at a fixed place missed (10.1122). The first read of a node
+# just started took 6 to 12 s on an idle machine.
+counted=$(place '[0-9]+ links?' 30)
+[ -n "$counted" ] || {
+	keep=1
+	on_phone screencap -p /sdcard/reader.png
+	"$adb" -s "$serial" pull /sdcard/reader.png "$work/unread.png" > /dev/null 2>&1
+	echo "FAIL the window did not read the host's links; it says: $(status_line); what it showed: $work/unread.png"
+	exit 1
+}
+group=$(place 'new group\.\.\.' 3)
+shown=$(place '.*, show' 3)
+[ -n "$group" ] && [ -n "$shown" ] || { echo "FAIL the window shows no \"new group...\" or no list beside \"show\""; exit 1; }
+"$adb" -s "$serial" exec-out screencap > "$work/read.raw"
+on_phone input tap $shown
+sleep 3
+# "loopback", which leaves one link in the table: the list's row, not the
+# table's cell under it.
+row=$(place loopback 5 qtkit_sheet)
+[ -n "$row" ] || { echo "FAIL the list beside \"show\" has no row \"loopback\""; exit 1; }
+on_phone am force-stop "$app"
+echo "ok   the window read the host, \"new group...\" at $group, the list at $shown, its row at $row"
+
+# ---- the same, with TalkBack ----
+reader=com.google.android.marvin.talkback
+on_phone pm list packages | grep -q "$reader" || { echo "$rig: this phone has no TalkBack"; exit 1; }
+on_phone pm grant "$reader" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1
+on_phone settings put secure enabled_accessibility_services "$reader/$reader.TalkBackService"
+on_phone settings put secure accessibility_enabled 1
+sleep 6
+# Its welcome, where it shows one, and then the launcher.
+on_phone input keyevent 4
+sleep 2
+on_phone input keyevent 3
+sleep 1
+app_up
 was=$(on_phone pidof "$app")
 check "the app is up, with TalkBack running" "$([ -n "$was" ] && echo yes)" yes
+# The host read again, "new group..." where it was found: thirty looks.
+looks=0
+until as_read "$work/read.raw" "${group#* }" || [ "$looks" -ge 30 ]; do
+	sleep 2
+	looks=$((looks + 1))
+done
+check "the window reads the host again" "$([ "$looks" -lt 30 ] && echo yes || echo "not in $looks looks")" yes
+echo "     after $looks look(s) at \"new group...\" two seconds apart"
 picture start
 look > /dev/null
 
-# "new group..." and the list beside "show", at hull.conf's size.
-press 154 1660
+# "new group..." and the list beside "show".
+press $group
 check "a dialog opens and the app is still there" "$(on_phone pidof "$app")" "$was"
 moved "  and shows it" 5
 picture dialog
@@ -114,12 +192,11 @@ check "  Back closes it and not the app" "$(on_phone dumpsys window | grep -m1 m
 moved "  and shows the window again" 5
 answers "  and the reader is still answered"
 picture back
-press 315 1580
+press $shown
 check "a drop-down list opens and the app is still there" "$(on_phone pidof "$app")" "$was"
 moved "  and shows it" 20
 picture list
-# "loopback", which leaves one link in the table.
-press 540 1440
+press $row
 check "  a row of it is pressed" "$(on_phone pidof "$app")" "$was"
 moved "  and the window is back" 20
 picture chosen

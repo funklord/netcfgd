@@ -7578,13 +7578,35 @@ view and code reader (`gui/src/phone/pair_view`, `code_reader`, 10.720) are gone
   tries, no start froze) passed on all three. 10.1125 saw the same empty dialog with the old
   page; and the rigs' phones shared one name across checkouts until c093b595, so some of the
   first cut's failures may have been another tree's run.
-- **Open: `reader.sh` on top of 10.1125.** It passed (13 ok) at this pin on the base before
-  qtkit 8d2bed8, and failed 3 of 3 on top of it, after pairing, in the window: its press for
-  "new group..." at 154,1660 found the button at 1610, as the window had no line under the
-  table yet, then the window said "the host did not answer" and Back left the app with no
-  dialog to close. The pairing is behind it by then. 10.1125's run of it passed at fuzznet
-  01191c7a, so whether the press's place, a read lost under load, or this pin with that base
-  is the cause is not known.
+- **`reader.sh` on top of 10.1125: two faults, both the rig's** (dirigent 72). It passed (13
+  ok) at this pin on the base before qtkit 8d2bed8 and failed 3 of 3 on top of it: its press for
+  "new group..." at 154,1660 found the button at 1610, then the window said "the host did not
+  answer" and Back left the app, as no dialog had opened.
+  - **The press came before the window had read the host.** Until the first read is answered
+    the table is empty, the count under it missing and the buttons 50 pixels higher. On a node
+    just started that read took 6 to 12 s here (logcat's `netcfgd.gui.read`, seven starts
+    on a hull phone, load 35 to 40), and the rig pressed about 14 s after the window came up:
+    a pass on a quiet machine, a miss on a busier one. The rig now finds its places by the
+    names Qt gives TalkBack (`uiautomator dump`, `tests/hull/phone/place.py`): before
+    TalkBack is on it waits until the window counts its links, takes "new group...", the
+    list beside "show" and its row "loopback" from there, and with TalkBack on waits until the
+    rows round "new group..." are as they were then (seven looks two seconds apart, in one
+    run). Not dumped with TalkBack on: a dump sets every other accessibility service aside
+    while it reads -- TalkBack is unbound for its seconds, measured with `dumpsys
+    accessibility` -- and the first run that dumped lost its next press.
+  - **"The host did not answer" was relay.py's**: it carried every answer of the host to
+    whichever port on the phone had last sent. The phone's node calls another host from a
+    socket of its own for each call (fuzznet sec 2020, new at 7c26dda7); 80 ports sent in 25 s
+    of a window starting, and one of them got nothing back, a call left to its 3 s and said to
+    the window as the host not answering. More of them overlap the more the machine is loaded.
+    The relay keeps a socket inside the namespace for each sender now, as a NAT keeps a mapping,
+    at most 256, the one idle longest let go: 155 ports sent in the first 60 s of a window, and
+    each got its answers. Not the app's: a host answers the port it heard
+    from, and no network between a phone and a host sends that to another port. Two runs with
+    the old relay and the new rig passed, so the message itself was not seen again here.
+  - **Still slow, and not explained: the first read of a node just started**, 6 to 12 s with
+    either relay (and 2 s in one start of seven); the window says "waiting for netcfgd's answer"
+    meanwhile, and the next read is answered in about a second.
 - **Tested** by `gui/tests/phone_pair`, on real nodes as before: a code as a host draws it read
   back by fuzznet's reader; a word refused in netcfgd's words and a code with a space refused;
   a real code, handed over as a camera frame, joins the phone and `paired` names the host; a
