@@ -1192,4 +1192,11 @@ netcfgd
 # HTTP/1.1 over the TLS client EAP already brought (10.1114). fuzznet cc3508cd to 01191c7a,
 # 253,080 (10.1119): 107 commits, the node's logins, members and notes calls and their
 # generated wire code most of it, linked because netcfgd links the node.
-total 5245000
+#
+# 2026-12-25, 5,430,000. 5,428,288 measured by a plain make's link, over the ceiling by
+# 25,938. All of it fuzznet 01191c7a to 7c26dda7 (10.1122): the same tree with fuzznet at
+# 01191c7a measured 5,249,064, so 179,224, 75 commits taken for the phone's pairing view --
+# the node's local leg in binary for most of its categories (identity, machines, logins,
+# files, notes, settings) with their generated wire code, and a call of another host
+# answered as it comes. None of it is netcfgd's own code.
+total 5430000
