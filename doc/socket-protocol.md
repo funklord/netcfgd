@@ -161,7 +161,7 @@ spelling in `hello`'s `tiers`; netcfgd writes and sends only the new ones.
 |---|---|
 | `view` | `hello`, `status`, `plan`, `show`, `explain`, `monitor`, `wifi_status`, `ap_stations`, `config_list`, `radios`, `probe_list`, `profile_list`, `modem_list`, `secret_list` |
 | `laptop` | `wifi_scan`, `wifi_connect`, `wifi_disconnect`, `wifi_add`, `wifi_forget`, `radio_set`, `tunnel_set`, `uplink_make` |
-| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `visitor_let`, `together`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set`, `firewall_import` |
+| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `visitor_let`, `together`, `unifi_fingerprint`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set`, `firewall_import` |
 
 **All thirty-three of then, and it stayed at twenty-three for a long time.** The nine
 that were missing -- the five listings, `radio_set`, and the three that write a
@@ -474,7 +474,7 @@ kind of five (doc/journal.md 10.514).
 
 ### 6.2 The responses
 
-Twenty-two kinds. **The tag is what a client switches on**, and the members
+Twenty-three kinds. **The tag is what a client switches on**, and the members
 below are what that kind carries; nothing is shared between kinds except the
 tag itself.
 
@@ -499,6 +499,7 @@ tag itself.
 | `firewall_import` | `firewall_import` | `text`, what iptables filters by as a `firewall` block, absent where that is nothing; and `remarks`, each a `why`, with the `line` where it is a rule left out |
 | `visitor` | `visitor_let` | `state`: `asked`, `working`, `let` or `refused`; let in, the `name`, `password` and `code` to give them and a `note` of what is still to do, said once and to whoever asked; refused, `why` |
 | `together` | `together` | `state` of a change many hosts make at one instant (0349): `none`, `held`, `ready`, `armed`, `going`, `in-force`, `stands`, `undone` or `failed`; `actions`, how many it is here; `why`, where it is not as hoped; `moves_to`, the address this host will be found at where the change moves it |
+| `fingerprint` | `unifi_fingerprint` | `url`, as asked; `certificate`, `sha256:` and the hex SHA-256 of the DER leaf the controller there presented to this host, to be compared with the controller's own pages before a `unifi` block pins it (10.1123) |
 | `probes` | `probe_list` | `probes` |
 | `hooks` | `hook_list` | `hooks` |
 | `ok` | `reload`, `confirm`, `revert`, and every request that writes | nothing: the tag is the whole answer |

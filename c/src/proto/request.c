@@ -64,6 +64,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"firewall_import",
 	"visitor_let",
 	"together",
+	"unifi_fingerprint",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -87,6 +88,7 @@ static const char *const members_name[] = { "name" };
 static const char *const members_profile_save[] = { "name", "replace" };
 static const char *const members_radio_set[] = { "interface", "activate" };
 static const char *const members_slot_set[] = { "slot", "address", "add", "lifetime" };
+static const char *const members_url[] = { "url" };
 
 typedef struct {
 	const char *const *names;
@@ -158,6 +160,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	EMPTY,                  /* firewall_import */
 	LIST(members_name),     /* visitor_let */
 	LIST(members_together),
+	LIST(members_url),      /* unifi_fingerprint */
 };
 
 #undef LIST
@@ -452,6 +455,12 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		break;
 	case NCFG_PROTO_REQ_VISITOR_LET:
 		member_str_if(writer, "name", request->u.name);
+		break;
+	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
+		if (!request->u.name.bytes) {
+			return missing(err, err_size, kind, "url");
+		}
+		member_str(writer, "url", request->u.name);
 		break;
 	case NCFG_PROTO_REQ_TOGETHER:
 		if (!request->u.together.id.bytes || !request->u.together.step.bytes) {
@@ -817,6 +826,11 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 	case NCFG_PROTO_REQ_PROFILE_SET:
 	case NCFG_PROTO_REQ_VISITOR_LET:
 		if (!ncfg_proto_get_str(dec, object, "name", 0, what, &out->u.name)) {
+			return 0;
+		}
+		break;
+	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
+		if (!ncfg_proto_get_str(dec, object, "url", 1, what, &out->u.name)) {
 			return 0;
 		}
 		break;

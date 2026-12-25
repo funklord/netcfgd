@@ -201,7 +201,13 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	 * `remote`'s, which is uid 0's. `check_remote` refuses it by kind. */
 	[NCFG_PROTO_REQ_VISITOR_LET] = NCFG_TIER_ROOT,
 	/* `config_put` and a revert, at an instant. */
-	[NCFG_PROTO_REQ_TOGETHER] = NCFG_TIER_ROOT
+	[NCFG_PROTO_REQ_TOGETHER] = NCFG_TIER_ROOT,
+	/* **A connection made from this host to wherever the caller names**, a
+	 * TLS handshake and nothing sent over it (10.1123). Nothing in it is
+	 * secret, but it turns the daemon into a probe of what this host reaches,
+	 * and it is wanted only by whoever writes a `unifi` block -- which is
+	 * `config_put`'s tier. */
+	[NCFG_PROTO_REQ_UNIFI_FINGERPRINT] = NCFG_TIER_ROOT
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)

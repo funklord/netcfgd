@@ -572,6 +572,10 @@ int ncfg_daemon_ok_encode(ncfg_buf_t *out, char *err, size_t err_size);
  * written as JSON escapes them. */
 int ncfg_daemon_secret_encode(const char *name, const char *value, size_t length, ncfg_buf_t *out,
     char *err, size_t err_size);
+/* `unifi_fingerprint`'s answer (10.1123): the URL asked about and the
+ * certificate this host was shown there, "sha256:...". */
+int ncfg_daemon_fingerprint_encode(const char *url, const char *certificate, ncfg_buf_t *out,
+    char *err, size_t err_size);
 int ncfg_daemon_hello_encode(const ncfg_tier_t *tiers, size_t tier_count, ncfg_buf_t *out,
     char *err, size_t err_size);
 

@@ -47,6 +47,7 @@
 {"request":"firewall_import"}
 {"request":"visitor_let","name":"al"}
 {"request":"together","id":"4f1c8a","step":"arm","wait":9000,"within":180}
+{"request":"unifi_fingerprint","url":"https://192.0.2.1:11443"}
 {"response":"hello","protocol":{"major":1,"minor":3},"schema":{"major":1,"minor":1},"tiers":["view","admin"]}
 {"response":"explanation","subject":"eth0","facts":[{"topic":"desired","detail":"static 192.0.2.1/24","source":"netcfgd.conf:3"}]}
 {"response":"wifi_scan","interface":"wlan0","access_points":[{"bssid":"66:77:88:99:aa:bb","frequency":5180,"signal":-40,"secured":false,"owe":false,"enterprise":false,"ssid":"43616665","name":"Cafe"},{"bssid":"44:55:66:77:88:99","frequency":5220,"signal":-47,"secured":false,"owe":true,"enterprise":false,"ssid":"4775657374","name":"Guest"},{"bssid":"00:11:22:33:44:55","frequency":2412,"signal":-53,"secured":true,"owe":false,"enterprise":false,"ssid":"486f6d654669626572","name":"HomeFiber","configured":"home"},{"bssid":"22:33:44:55:66:77","frequency":5200,"signal":-60,"secured":true,"owe":false,"enterprise":true,"ssid":"456e7465727072697365","name":"Enterprise"},{"bssid":"88:99:aa:bb:cc:dd","frequency":2462,"signal":-66,"secured":true,"owe":false,"enterprise":false,"ssid":"","name":""},{"bssid":"cc:dd:ee:ff:00:11","frequency":2437,"signal":-100,"secured":true,"owe":false,"enterprise":false,"ssid":"44697374616e74","name":"Distant"}]}
@@ -71,6 +72,7 @@
 {"response":"firewall_import","text":"translation \"wan0\" { nat = true }\n","name":"translation","remarks":[]}
 {"response":"visitor","state":"let","name":"al","password":"correct-horse-battery","code":"FZL1:AAAA","note":"The code says 192.0.2.1 48090."}
 {"response":"together","state":"in-force","actions":4,"why":"1 of its actions could not be carried out","moves_to":"192.0.2.9"}
+{"response":"fingerprint","url":"https://192.0.2.1:11443","certificate":"sha256:3b1f00112233445566778899aabbccddeeff00112233445566778899aabbccdd"}
 {"response":"probes","probes":[{"name":"default","directory":"/usr/share/netcfgd/probe","text":"#!/bin/sh\nexit 0\n","editable":false},{"name":"office","directory":"/etc/netcfgd/probe","text":"#!/bin/sh\nexit 1\n","editable":true}]}
 {"response":"hooks","hooks":[{"interface":"eth0","phase":"post_up","path":"/run/netcfgd/hooks/eth0.post_up.0","text":"#!/bin/sh\nlogger up\n","readable":true},{"interface":"eth1","phase":"drift","path":"/run/netcfgd/hooks/eth1.drift.1","text":"","readable":false},{"interface":"","network":"home","phase":"up","path":"/run/netcfgd/hooks/home.up.0","text":"#!/bin/sh\nlogger home\n","readable":true}]}
 {"event":"observed","summary":"eth0 gained an address"}

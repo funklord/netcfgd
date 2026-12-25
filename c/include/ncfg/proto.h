@@ -356,6 +356,11 @@ typedef enum {
 	/* One host's part of a change many hosts make at one instant (0349):
 	 * `u.together`. */
 	NCFG_PROTO_REQ_TOGETHER,
+	/* The certificate a UniFi controller at a URL presents, as this host
+	 * meets it (10.1123): `ncfg unifi fingerprint` asked of the daemon, for
+	 * a client with no TLS of its own or on another machine. The URL in
+	 * `u.name`, as the member `url`. */
+	NCFG_PROTO_REQ_UNIFI_FINGERPRINT,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -591,6 +596,8 @@ typedef enum {
 	NCFG_PROTO_RESP_FIREWALL_IMPORT,
 	NCFG_PROTO_RESP_VISITOR,
 	NCFG_PROTO_RESP_TOGETHER,
+	/* `unifi_fingerprint`'s answer: the URL and "sha256:..." (10.1123). */
+	NCFG_PROTO_RESP_FINGERPRINT,
 	NCFG_PROTO_RESP_COUNT
 } ncfg_proto_response_kind_t;
 
@@ -899,6 +906,10 @@ typedef struct {
 			ncfg_proto_str_t name;
 			ncfg_proto_str_t value;
 		} secret;
+		struct {
+			ncfg_proto_str_t url;
+			ncfg_proto_str_t certificate;
+		} fingerprint;
 	} u;
 } ncfg_proto_response_t;
 

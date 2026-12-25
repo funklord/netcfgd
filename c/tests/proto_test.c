@@ -313,6 +313,9 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	case NCFG_PROTO_REQ_VISITOR_LET:
 		out->u.name = ncfg_proto_str("office");
 		return 1;
+	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
+		out->u.name = ncfg_proto_str("https://192.0.2.1:11443");
+		return 1;
 	case NCFG_PROTO_REQ_TOGETHER:
 		out->u.together.id = ncfg_proto_str("4f1c");
 		out->u.together.step = ncfg_proto_str("arm");

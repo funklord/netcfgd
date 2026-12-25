@@ -37,6 +37,7 @@ static const char *const response_names[NCFG_PROTO_RESP_COUNT] = {
 	"firewall_import",
 	"visitor",
 	"together",
+	"fingerprint",
 };
 
 static const char *const event_names[NCFG_PROTO_EVENT_COUNT] = {
@@ -728,6 +729,11 @@ int ncfg_proto_decode_response(ncfg_proto_dec_t *dec, uint32_t object, ncfg_prot
 	case NCFG_PROTO_RESP_OK:
 		/* Succeeded and had nothing to return. */
 		return 1;
+	case NCFG_PROTO_RESP_FINGERPRINT:
+		return ncfg_proto_get_str(dec, object, "url", 1, "a `fingerprint` response",
+		           &out->u.fingerprint.url) &&
+		    ncfg_proto_get_str(dec, object, "certificate", 1, "a `fingerprint` response",
+		        &out->u.fingerprint.certificate);
 	case NCFG_PROTO_RESP_SECRET:
 		return ncfg_proto_get_str(dec, object, "name", 1, "a `secret` response",
 		           &out->u.secret.name) &&

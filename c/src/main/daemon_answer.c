@@ -45,6 +45,7 @@
 #include "ncfg/firewall_import.h"
 #include "ncfg/log.h"
 #include "ncfg/secrets.h"
+#include "ncfg/unifi.h"
 #include "ncfg/visit.h"
 
 #include <ctype.h>
@@ -271,6 +272,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_FIREWALL_IMPORT:
 	case NCFG_PROTO_REQ_VISITOR_LET:
 	case NCFG_PROTO_REQ_TOGETHER:
+	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
 	case NCFG_PROTO_REQ_HOOK_LIST:
 	case NCFG_PROTO_REQ_EXPLAIN:
 	case NCFG_PROTO_REQ_PROBE_LIST:
@@ -1618,6 +1620,45 @@ static int answer_firewall_import(ncfg_main_desk_t *desk, ncfg_buf_t *out, char 
 }
 
 /*
+ * The certificate a UniFi controller presents at a URL, as this host meets it
+ * (10.1123): what `ncfg unifi fingerprint` prints, asked of the daemon so that
+ * a window -- on a phone, or showing another host -- learns it from the host
+ * that will talk to the controller. A handshake and nothing sent, bounded by
+ * NCFG_UNIFI_CONNECT_MS as every connection to a controller is; on the loop,
+ * as the observation's own connections are.
+ */
+static int answer_unifi_fingerprint(ncfg_proto_str_t which, ncfg_buf_t *out, char *err,
+    size_t err_size)
+{
+	char url[300];
+	char pin[NCFG_UNIFI_PIN_SIZE];
+	char why[NCFG_ERROR_MAX];
+
+	if (!which.bytes || which.length == 0u || which.length >= sizeof(url) ||
+	    memchr(which.bytes, '\0', which.length)) {
+		ncfg_error_set(err, err_size, "a fingerprint needs a URL, https://HOST[:PORT]");
+		return 0;
+	}
+	memcpy(url, which.bytes, which.length);
+	url[which.length] = '\0';
+	if (strncmp(url, "https://", 8) != 0 || strchr(url + 8, '/') || !url[8]) {
+		ncfg_error_set(err, err_size, "`%s` is not https://HOST[:PORT], which is all a "
+		    "controller's `url` may be", url);
+		return 0;
+	}
+	why[0] = '\0';
+	if (!ncfg_unifi_fingerprint(url, pin, why, sizeof(why))) {
+		ncfg_log_emitf("unifi", NCFG_LOG_NOTE, "a fingerprint of %s was asked for and none was "
+		    "read: %s", url, why);
+		ncfg_error_set(err, err_size, "%s", why[0] ? why : "the controller presented nothing");
+		return 0;
+	}
+	ncfg_log_emitf("unifi", NCFG_LOG_INFO, "a fingerprint of %s was asked for: it presented %s",
+	    url, pin);
+	return ncfg_daemon_fingerprint_encode(url, pin, out, err, err_size);
+}
+
+/*
  * Every hook the document declares, with the script that would run.
  *
  * Read from disk at the moment it is asked for rather than remembered, which
@@ -1990,6 +2031,8 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_visitor_let(desk, peer, request->u.name, out, err, err_size);
 	case NCFG_PROTO_REQ_TOGETHER:
 		return answer_together(desk, &request->u.together, out, err, err_size);
+	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
+		return answer_unifi_fingerprint(request->u.name, out, err, err_size);
 	case NCFG_PROTO_REQ_HOOK_LIST:
 		return answer_hook_list(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_EXPLAIN:
