@@ -7073,6 +7073,53 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1135 qtkit 52cc439: a finger scrolls a list and chooses nothing on the way {#gui-qtkit-52cc439}
+
+Status:  settled 2026-12-25
+Decides: gui-qtkit-52cc439
+
+qtkit 8d2bed8 to 52cc439, ten commits. The holder on a phone, 2026-12-25: lists "often keep
+selecting instead of scrolling", and the scroll bar "has some finicky behaviour". Both are
+qtkit's (fc2e128, 93d0d5a): Qt's gesture let a table keep a finger that began sideways, or
+that it wanted a longer way from than Android's lists do, and the table chose rows with it;
+the bar paged under a resting finger and its handle was a few pixels long. qtkit now follows
+the finger itself and scrolls the area, a row has its press as the finger lifts or after half a
+second still, and the bar is 20 across with a handle at least 48 long under a finger. Nothing
+to call here: `qtkit_start()` (gui/src/main.cpp) puts every list under it already. The rest of
+the ten -- disabled words told apart on Android, a disabled row's reason under it in a sheet, a
+hint that changes in a line box, a label's height by its width, no Qt keywords, the notifier
+asking whether a server is there -- touch nothing netcfgd calls but the style and the sheet,
+which it gets as they are.
+
+**What hears a press later.** In a list a press now comes as the finger lifts, so code acting
+on the press itself would act late. None here does: no view connects `pressed`, overrides
+`mousePressEvent`, filters a list's viewport, uses `currentChanged` as a click, or lets rows be
+dragged. What a list's choice drives is the views' buttons -- `ncfg_table_view::selection_changed`
+in seventeen views, and the Wi-Fi tab's three tables, the addressing editor's and the link
+set's lists by `itemSelectionChanged` -- which enable Edit, Forget, Delete and their like, and
+in three views show what the chosen row holds below it: the configuration tab's file, the
+switch tab's ports, the UniFi tab's details. Each now goes live as the finger lifts on the row,
+and no longer on every row a scrolling finger passed, which is the fault the holder met: a
+scroll left Delete live on a row nobody chose. A double tap opens a row as before.
+
+**Checked**: `gui/tests/finger_list`, as the app on a phone (`qtkit_set_finger(1)` and
+`qtkit_start()`), drags a finger up a table of 200 rows, straight and in a thumb's arc that
+goes sideways first, and taps a row once and twice: 7 ok at 52cc439. Against 8d2bed8 four
+failed -- the straight swipe chose rows on its way, the arc neither scrolled nor left the rows
+alone, and the double tap opened nothing. netcfgd had no scroll-by-finger code of its own to
+drop (10.1125's `qtkit_start()` replaced the last).
+
+**The phone rigs**, on an x86_64 APK built at 52cc439: `hull-phone-visit` passed (3 ok) and
+`hull-phone-back` passed (24 tries, 18 left and 6 stayed, none froze). `hull-phone-reader`
+failed twice before TalkBack was on, at "the window did not read the host's links" with the
+status line saying "9 links": the window runs about 400 pixels past the bottom of the screen,
+so the line under the table and the buttons below it are out of sight. An APK built from the
+same tree at 8d2bed8 failed the same way, so it is not this pin's. The window's least height
+is the UniFi tab's: measured offscreen on 64948e5f at 411 pixels wide with a finger,
+`ncfg_unifi_view` asks for 727, the configuration level 760 and the window 945, where the
+next tallest page asks for 459. Its rows of the private API came in e97e48ae, hours after
+10.1125's reader run had passed; the tab is being changed by other work, and left to it.
+
 ## 10.1134 A first join waits for its look's end, and takes the loudest {#station-first-join}
 
 Status:  settled 2026-12-25
