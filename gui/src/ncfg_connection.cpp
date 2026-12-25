@@ -2693,6 +2693,7 @@ bool ncfg_connection::unifis(QList<ncfg_unifi_row> *out, QString *error)
 			one.poe_capable = seen.poe_capable;
 			one.poe_mode = from_c(seen.poe_mode);
 			one.poe_watts = from_c(seen.poe_watts);
+			one.networks_from = from_c(seen.networks_from);
 			one.native = from_c(seen.native);
 			one.tagging = from_c(seen.tagging);
 			one.tagged = string_rows(seen.tagged, seen.tagged_count);

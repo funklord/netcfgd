@@ -66,7 +66,7 @@ ncfg_unifi_view::ncfg_unifi_view(ncfg_connection *connection, QWidget *parent)
 	    QStringLiteral("unifi_air_note"), this);
 	air->setObjectName(QStringLiteral("unifi_air"));
 	ports = new ncfg_table_view({ tr("switch"), tr("port"), tr("name"), tr("link"), tr("PoE"),
-	                              tr("native"), tr("tagged") },
+	                              tr("native"), tr("tagged"), tr("networks from") },
 	    QStringLiteral("unifi_ports_note"), this);
 	ports->setObjectName(QStringLiteral("unifi_ports"));
 
@@ -344,14 +344,20 @@ void ncfg_unifi_view::show_private(const ncfg_unifi_row &controller)
 		                          ? tr("all")
 		                          : tr("all but %1").arg(port.excluded.join(QStringLiteral(", "))))
 		               : port.tagging == QLatin1String("custom")
-		                   ? port.tagged.join(QStringLiteral(", "))
+		                   /* Network 10.6 keeps a custom choice as the networks
+		                    * excluded, and names none tagged. */
+		                   ? (!port.tagged.isEmpty() || port.excluded.isEmpty()
+		                          ? port.tagged.join(QStringLiteral(", "))
+		                          : tr("all but %1").arg(port.excluded.join(QStringLiteral(", "))))
 		                   : QString();
 		rows << QStringList { device_of(port.device_name, port.device), given(port.port),
-			port.name, link, poe, port.native, tagged };
+			port.name, link, poe, port.native, tagged,
+			port.networks_from == QLatin1String("override") ? tr("its override")
+			                                                : port.networks_from };
 	}
 	ports->show_rows(rows);
 	ports->set_note(rows.isEmpty()
 	                    ? tr("No switch ports: the controller has no switch adopted, or gave none.")
-	                    : tr("Read only. A port's networks are its override's; a port with none "
-	                         "follows its profile, which is not read."));
+	                    : tr("Read only. A port's networks are its override's, or else its "
+	                         "profile's; an empty cell is one the controller did not give."));
 }

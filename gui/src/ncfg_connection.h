@@ -694,6 +694,7 @@ struct ncfg_unifi_port_seen_row {
 	int         poe_capable = -1;
 	QString     poe_mode;
 	QString     poe_watts;
+	QString     networks_from; /* "override", or the port profile's name */
 	QString     native;
 	QString     tagging;
 	QStringList tagged;

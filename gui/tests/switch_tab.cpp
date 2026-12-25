@@ -108,9 +108,12 @@ static const char double_status[] =
     "\"channel\":36,\"clients\":4}],"
     "\"ports\":[{\"device\":\"02:00:00:00:00:b1\",\"device_name\":\"Rack switch\",\"port\":1,"
     "\"name\":\"Port 1\",\"link\":1,\"speed\":1000,\"poe_capable\":1,\"poe_mode\":\"auto\","
-    "\"poe_watts\":\"4.32\",\"native\":\"Default\",\"tagging\":\"custom\",\"tagged\":"
-    "[\"staff\"]},{\"device\":\"02:00:00:00:00:b1\",\"device_name\":\"Rack switch\","
-    "\"port\":8,\"name\":\"Uplink\",\"link\":-1,\"speed\":-1,\"poe_capable\":0}]},"
+    "\"poe_watts\":\"4.32\",\"networks_from\":\"override\",\"native\":\"Default\","
+    "\"tagging\":\"custom\",\"tagged\":[\"staff\"]},{\"device\":\"02:00:00:00:00:b1\","
+    "\"device_name\":\"Rack switch\",\"port\":8,\"name\":\"Uplink\",\"link\":-1,"
+    "\"speed\":-1,\"poe_capable\":0,\"networks_from\":\"Uplink trunk\",\"native\":"
+    "\"Default\",\"tagging\":\"custom\",\"excluded\":[\"guest\"]},{\"device\":"
+    "\"02:00:00:00:00:b1\",\"device_name\":\"Rack switch\",\"port\":9,\"link\":0}]},"
     "{\"name\":\"newer\",\"reached\":true,\"version\":\"11.1.65\",\"certificate_matches\":1,"
     "\"private_read\":false,\"private_note\":\"not read: Network 11.1.65 is not one this "
     "reads (it reads 10.1 up to 11.0)\"},"
@@ -297,7 +300,7 @@ static void against_the_double(const QTemporaryDir &dir)
 	          cell(air, 1, 6).isEmpty() && cell(air, 1, 7).isEmpty(),
 	      "  a radio with no BSSID still shown, what was not given left empty",
 	      air ? cell(air, 1, 6) : QString());
-	check(port_rows && port_rows->rowCount() == 2 && cell(port_rows, 0, 0) == QStringLiteral("Rack switch") &&
+	check(port_rows && port_rows->rowCount() == 3 && cell(port_rows, 0, 0) == QStringLiteral("Rack switch") &&
 	          cell(port_rows, 0, 3) == QStringLiteral("up, 1000 Mbit/s") &&
 	          cell(port_rows, 0, 4) == QStringLiteral("auto, 4.32 W") &&
 	          cell(port_rows, 0, 5) == QStringLiteral("Default") &&
@@ -305,6 +308,16 @@ static void against_the_double(const QTemporaryDir &dir)
 	          cell(port_rows, 1, 4) == QStringLiteral("none"),
 	      "  each switch port as it stands: link, PoE and its networks",
 	      port_rows ? QStringList({ cell(port_rows, 0, 3), cell(port_rows, 0, 4), cell(port_rows, 1, 3) })
+	                  .join(QStringLiteral(" | "))
+	            : QString());
+	check(port_rows && cell(port_rows, 0, 7) == QStringLiteral("its override") &&
+	          cell(port_rows, 1, 7) == QStringLiteral("Uplink trunk") &&
+	          cell(port_rows, 1, 5) == QStringLiteral("Default") &&
+	          cell(port_rows, 1, 6) == QStringLiteral("all but guest") &&
+	          cell(port_rows, 2, 5).isEmpty() && cell(port_rows, 2, 6).isEmpty() &&
+	          cell(port_rows, 2, 7).isEmpty(),
+	      "  where each port's networks are from: its override, its profile, or nothing said",
+	      port_rows ? QStringList({ cell(port_rows, 0, 7), cell(port_rows, 1, 7), cell(port_rows, 1, 6) })
 	                  .join(QStringLiteral(" | "))
 	            : QString());
 	check(unifi.findChild<QWidget *>(QStringLiteral("unifi_air"))->findChildren<QPushButton *>().isEmpty() &&
