@@ -30,6 +30,8 @@ extern "C" {
 #include "firewall_view.h"
 #include "host_lists_view.h"
 #include "zones_view.h"
+#include "switches_view.h"
+#include "unifi_view.h"
 #include "block_lists_view.h"
 #include "dns_records_view.h"
 #include "meshes_view.h"
@@ -202,6 +204,17 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	configuration->addTab(host_lists, QStringLiteral("host lists"));
 	configuration->addTab(dns_records, QStringLiteral("dns records"));
 	configuration->addTab(meshes, QStringLiteral("mesh"));
+	/* The other machines this host sets (10.1123): a switch that cannot run
+	 * netcfgd, over SNMP, and a UniFi controller, over its API. Beside the
+	 * mesh, the other thing here that reaches beyond this machine's links. */
+	switches = new ncfg_switches_view(connection, configuration);
+	unifi = new ncfg_unifi_view(connection, configuration);
+	configuration->addTab(switches, tr("switches"));
+	configuration->addTab(unifi, tr("unifi"));
+	connect(switches, &ncfg_switches_view::reported, this, &ncfg_main_window::note);
+	connect(switches, &ncfg_switches_view::changed, this, &ncfg_main_window::reload);
+	connect(unifi, &ncfg_unifi_view::reported, this, &ncfg_main_window::note);
+	connect(unifi, &ncfg_unifi_view::changed, this, &ncfg_main_window::reload);
 	configuration->addTab(hooks, QStringLiteral("hooks"));
 	configuration->addTab(secrets, QStringLiteral("secrets"));
 	/* Beside the credentials this machine presents: the ones presented to it,
@@ -1278,6 +1291,10 @@ void ncfg_main_window::read_front()
 		host_lists->refresh();
 	} else if (current == zones) {
 		zones->refresh();
+	} else if (current == switches) {
+		switches->refresh();
+	} else if (current == unifi) {
+		unifi->refresh();
 	} else if (current == dns_records) {
 		dns_records->refresh();
 	} else if (current == block_lists) {

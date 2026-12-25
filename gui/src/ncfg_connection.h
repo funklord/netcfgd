@@ -538,6 +538,151 @@ struct ncfg_zone_row {
 	QStringList clients; /* by MAC, followed through their leases (10.934) */
 };
 
+/*
+ * A managed switch this host sets (10.1117, 10.1123): the block, and beside it
+ * what the daemon last read of the switch. Secrets are references,
+ * "@secret:NAME". What the block leaves to the switch is a `has_` false or a
+ * choice of -1, never an empty value, so a Save writes back only what it read.
+ */
+struct ncfg_switch_port_block_row {
+	QString name;
+	bool    has_alias = false;
+	QString alias;
+	int     enabled = -1; /* -1 leaves it, else 0 or 1 */
+	int     poe = -1;
+};
+
+struct ncfg_switch_port_seen_row {
+	QString name;
+	QString alias;
+	int     enabled = -1; /* ifAdminStatus 1, 0, -1 unread */
+	int     link = -1;    /* ifOperStatus 1, 0, -1 */
+	int     poe = -1;     /* 1, 0, -1 none */
+	int     pvid = 0;
+};
+
+struct ncfg_switch_neighbour_row {
+	QString port;
+	QString system_name;
+	QString port_id;
+	QString port_description;
+	QString chassis;
+};
+
+struct ncfg_managed_switch_row {
+	QString     name;
+	QString     address;
+	int         port = 0;
+	QString     snmp_version;
+	QString     snmp_user;
+	QString     snmp_auth;
+	QString     snmp_privacy;
+	QString     auth_secret;
+	QString     privacy_secret;
+	QString     community_secret;
+	bool        has_system_name = false;
+	QString     system_name;
+	bool        has_location = false;
+	QString     location;
+	bool        has_contact = false;
+	QString     contact;
+	QStringList vlans;      /* "VID: PORTS", `t` after a tagged one */
+	QStringList vlan_names; /* "VID: NAME" */
+	int         management_vlan = 0;
+	QStringList uplinks;
+	QList<ncfg_switch_port_block_row> ports;
+	bool        save = false;
+
+	bool        observed = false;
+	bool        reachable = false;
+	QString     note;
+	int         age = 0;
+	QString     object_id;
+	QString     seen_system_name;
+	QString     seen_location;
+	QString     seen_contact;
+	bool        standard_vlans = false;
+	QString     save_known;
+	QStringList seen_vlans;
+	QStringList seen_vlan_names;
+	QList<ncfg_switch_port_seen_row> seen_ports;
+	QList<ncfg_switch_neighbour_row> neighbours;
+	QString     neighbours_note;
+};
+
+/* A UniFi controller this host sets (10.1114, 10.1123), the same way. */
+struct ncfg_unifi_vlan_row {
+	QString name;
+	int     id = 0;
+	int     enabled = -1;
+};
+
+struct ncfg_unifi_access_point_row {
+	QString     name;
+	QString     vlan;       /* empty: the native network */
+	QStringList bands;
+	int         enabled = -1;
+	int         hidden = -1;
+	int         fast_roaming = -1;
+	int         steering = -1;
+	int         isolate_stations = -1;
+	QString     security;   /* open, owe or psk */
+	QString     passphrase; /* a psk's, "@secret:NAME" */
+	QString     proto;      /* a psk's: wpa2, wpa3, or wpa2+wpa3 or empty for the default */
+};
+
+struct ncfg_unifi_network_seen_row {
+	QString name;
+	QString management;
+	int     vlan_id = 0;
+	bool    enabled = false;
+};
+
+struct ncfg_unifi_broadcast_seen_row {
+	QString name;
+	QString security;
+	QString vlan;
+	QString bands;
+	bool    enabled = false;
+	bool    hidden = false;
+	bool    steering = false;
+	bool    isolate_stations = false;
+	bool    fast_roaming = false;
+	int     passphrase_matches = -1;
+};
+
+struct ncfg_unifi_device_seen_row {
+	QString name;
+	QString model;
+	QString mac_address;
+	QString address;
+	QString state;
+	QString firmware;
+	bool    firmware_updatable = false;
+};
+
+struct ncfg_unifi_row {
+	QString name;
+	QString url;
+	QString api_key;
+	QString certificate;
+	QString site;
+	QList<ncfg_unifi_vlan_row>         vlans;
+	QList<ncfg_unifi_access_point_row> access_points;
+
+	bool        observed = false;
+	bool        reached = false;
+	QString     problem;
+	QString     version;
+	int         certificate_matches = -1; /* 1, 0, -1 cannot say */
+	QString     presented;
+	QList<ncfg_unifi_network_seen_row>   networks;
+	QList<ncfg_unifi_broadcast_seen_row> broadcasts;
+	QList<ncfg_unifi_device_seen_row>    devices;
+	QString     devices_problem;
+	QStringList owned;
+};
+
 /* One 802.11s mesh (10.588). `channel` -1 where unset; `credential` the
  * reference as written; `unmodelled` what the editor cannot carry. */
 struct ncfg_mesh_row {
@@ -1728,6 +1873,14 @@ public:
 	bool host_lists(QList<ncfg_host_list_row> *out, QString *error);
 	/* The zones the configuration declares, for the tab that edits them. */
 	bool zones(QList<ncfg_zone_row> *out, QString *error);
+	/* The managed switches and UniFi controllers the configuration names, each
+	 * with what the daemon last observed of it (10.1123). */
+	bool managed_switches(QList<ncfg_managed_switch_row> *out, QString *error);
+	bool unifis(QList<ncfg_unifi_row> *out, QString *error);
+	/* The certificate the controller at `url` presents to the daemon's host,
+	 * "sha256:...": `ncfg unifi fingerprint`, asked of the daemon. A network
+	 * round trip of up to the daemon's 3 s: never on the window's thread. */
+	bool unifi_fingerprint(const QString &url, QString *certificate, QString *error);
 	/* The meshes the configuration declares, for the tab that edits them. */
 	bool meshes(QList<ncfg_mesh_row> *out, QString *error);
 	/* The local DNS records the configuration declares (0303). */

@@ -40,6 +40,8 @@
 #include "../src/network_dialog.h"
 #include "../src/probe_dialog.h"
 #include "../src/rule_dialog.h"
+#include "../src/switch_dialog.h"
+#include "../src/unifi_dialog.h"
 #include "../src/zone_dialog.h"
 
 #include <QApplication>
@@ -138,7 +140,32 @@ int main(int argc, char **argv)
 	    QStringLiteral("%1x%2").arg(room.width()).arg(room.height()));
 
 	ncfg_connection connection;
+	/* A 24-port switch read, the longest form a switch gives (10.1123). */
+	ncfg_managed_switch_row big_switch;
+	big_switch.name = QStringLiteral("core");
+	big_switch.address = QStringLiteral("10.0.0.2");
+	big_switch.observed = big_switch.reachable = true;
+	for (int port = 1; port <= 24; port++) {
+		ncfg_switch_port_seen_row seen;
+		seen.name = QString::number(port);
+		big_switch.seen_ports << seen;
+	}
+	big_switch.vlans << QStringLiteral("1: 1 2 3 24") << QStringLiteral("10: 4 5 24t");
+	ncfg_unifi_row controller;
+	controller.name = QStringLiteral("office");
+	for (int at = 0; at < 6; at++) {
+		ncfg_unifi_access_point_row point;
+		point.name = QStringLiteral("network %1").arg(at);
+		point.security = QStringLiteral("open");
+		controller.access_points << point;
+	}
 	const std::vector<std::pair<const char *, std::function<QDialog *()>>> dialogs = {
+		{ "a managed switch", [&]() { return new ncfg_switch_dialog(&connection, big_switch, {}); } },
+		{ "a new managed switch", [&]() { return new ncfg_switch_dialog(&connection, {}, {}); } },
+		{ "a UniFi controller", [&]() { return new ncfg_unifi_dialog(&connection, controller, {}); } },
+		{ "a UniFi WiFi network", [&]() {
+				return new ncfg_unifi_access_point_dialog({}, { QStringLiteral("staff") }, {});
+			} },
 		{ "an access point", [&]() { return new ncfg_access_point_dialog(&connection, {}); } },
 		{ "a network found", [&]() {
 				return new ncfg_add_network_dialog(&connection, QStringLiteral("6e6574"),

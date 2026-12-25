@@ -7073,6 +7073,74 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1123 The window shows and edits the switches and controllers this host sets {#gui-switches-unifi}
+
+Status:  settled 2026-12-25
+Decides: gui-switches-unifi
+
+The window had no view of 10.1114's `unifi` blocks or 10.1117's `managed_switch` ones. Two tabs
+under configuration, `switches` and `unifi`, beside `mesh`, each the shape the zones and hooks
+tabs have: a list of the blocks, `view / change` and `new ...` buttons, a dialog that writes the
+block as a drop-in of its own (`managed_switch-NAME`, `unifi-NAME`), and the plan, apply and
+confirm path the window uses for everything else. Nothing on either tab reads a switch or a
+controller: the window has no secret store, so what it shows is what the daemon observed.
+
+- **The observation gained what a window needs and `ncfg` read for itself.** A switch's port
+  now has `link`, ifOperStatus (up 1, no link 0; testing and unknown -1), read with the rest;
+  its LLDP neighbours (10.1118) are read on the same thread every 30 s and kept as
+  `neighbours` and `neighbours_note`, an apply's own read keeping those heard before it. A
+  controller has `certificate_matches` and `presented` -- whether the handshake was shown the
+  certificate the block pins, and which it was shown, which `tls.c` now records per URL for
+  the transport's new `presented` call -- and `devices` from the site's devices list, one
+  request more a minute; a devices list refused is `devices_problem`, never an unreached
+  controller, since the plan does not read it.
+- **`unifi_fingerprint`, a request** (the forty-first, a minor addition to the
+  vocabulary): `ncfg unifi fingerprint` asked of the daemon, so the
+  window -- on a phone, or showing another host -- learns the certificate from the host that
+  will talk to the controller. A TLS handshake and nothing sent, within NCFG_UNIFI_CONNECT_MS,
+  on the loop as the observation's connections are. `admin`, as `config_put` is: it makes
+  the daemon connect wherever the caller names. Answered by a new `fingerprint` response.
+- **The pin is offered, never taken.** `ask the controller` asks off the window's thread and
+  says what was presented with the sentence `ncfg unifi fingerprint` prints -- compare it with
+  the controller's own pages, a machine in between would show its own -- and `take this
+  certificate` puts it in the form; Save is still the person's. A controller the daemon met
+  with another certificate is offered the same way, said for what it is.
+- **A port's VLANs are edited per port**, untagged in one VID and tagged in others, and
+  written back as 10.1117's lines (`gui/src/switch_vlans.h`), ports in the switch's own order
+  or by name with digits as numbers. Only the VLANs the dialog lists are the block's, as
+  10.1117 has it; a listed VLAN with no port is refused unless it is marked "must not exist",
+  which is the line `VID:` -- a VLAN written with no port is one the apply removes, and the
+  dialog does not let that happen by emptying a column. `start from what the switch holds`
+  fills the form from the observation, as `ncfg switch show` starts a block.
+- **What a block leaves to the device stays left.** A port's alias, a system name, an access
+  point's switches are absent unless written, and the client says absent apart from empty
+  (NULL and -1 in `ncfg_client.h`, `has_` and -1 in the rows), so a Save of an untouched
+  dialog writes back the block it read. Secrets are references in every field.
+- **Off the window's thread, the writes too.** 10.1110 left writes on the window's thread;
+  these dialogs send their save, their delete and the fingerprint through `ncfg_pane_read`
+  as the panes' reads go, with the buttons held while one is out and its answer dropped where
+  the connection was opened again. The views read the blocks, the observation and the stored
+  secrets' names in one off-thread read, and the dialogs are given them rather than asking.
+- Client: `ncfg_client_managed_switches`, `ncfg_client_unifis` (a `show` and a `status`,
+  matched by name) and `ncfg_client_unifi_fingerprint`.
+- **A block written by hand is shown, not edited** (10.778, design 9.4): one not in its own
+  drop-in opens read-only, which the view learns in its off-thread read from one listing of
+  the files (`gui/src/drop_ins.h`). Found by the test: its Save had written a second block and
+  the daemon refused it as already defined.
+- **A psk's WPA generation is the configuration's spelling.** `show` says the model's
+  `wpa2_wpa3`, which the compiler does not take; the client reads it as `wpa2+wpa3`, and the
+  dialog writes no `proto` for that default, the model keeping no difference between a block
+  that named it and one that did not. Found by the test as well.
+- Not built: renaming a block, as in every dialog here (a new one, and a delete).
+
+Tests: gui/tests/switch_tab (31 checks) against a daemon double and the C daemon, a TLS
+server from openssl standing in for a controller's certificate; with a VLAN line's `t` read
+as part of the port's name on purpose, the tagged column's check fails. dialog_on_screen gains the four
+dialogs, a 24-port switch the tallest. client_test gains the two reads; unifi_test (74, from 69) the
+devices, a list refused, a certificate that does not match and one no handshake reached;
+`make switch-check` (17 ok) the observation's link and neighbour; proto, authorize,
+idempotence and socket_witness the request. Not measured: a real switch or controller.
+
 ## 10.1121 A dialog is held to its screen, and Save stays on it {#dialog-on-screen}
 
 Status:  settled 2026-12-25

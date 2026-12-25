@@ -47,6 +47,8 @@ class ncfg_rules_view;
 class ncfg_firewall_view;
 class ncfg_host_lists_view;
 class ncfg_zones_view;
+class ncfg_switches_view;
+class ncfg_unifi_view;
 class ncfg_block_lists_view;
 class ncfg_dns_records_view;
 class ncfg_meshes_view;
@@ -199,6 +201,8 @@ private:
 	ncfg_firewall_view *firewall;
 	ncfg_host_lists_view *host_lists;
 	ncfg_zones_view      *zones;
+	ncfg_switches_view   *switches;
+	ncfg_unifi_view      *unifi;
 	ncfg_dns_records_view *dns_records;
 	ncfg_block_lists_view *block_lists;
 	ncfg_meshes_view *meshes;

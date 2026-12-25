@@ -2446,6 +2446,236 @@ bool ncfg_connection::zones(QList<ncfg_zone_row> *out, QString *error)
 	return true;
 }
 
+static QStringList string_rows(char **items, size_t count)
+{
+	QStringList rows;
+
+	for (size_t at = 0; at < count; at++) {
+		rows << from_c(items[at]);
+	}
+	return rows;
+}
+
+bool ncfg_connection::managed_switches(QList<ncfg_managed_switch_row> *out, QString *error)
+{
+	if (!out) {
+		return false;
+	}
+	out->clear();
+	if (!client) {
+		if (error) {
+			*error = QStringLiteral("not connected");
+		}
+		return false;
+	}
+	ncfg_managed_switches_t found = {};
+	char message[NCFG_ERROR_MAX];
+	if (!ncfg_client_managed_switches(client, &found, message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	for (size_t i = 0; i < found.count; i++) {
+		const ncfg_managed_switch_entry_t &sw = found.items[i];
+		ncfg_managed_switch_row row;
+
+		row.name = from_c(sw.name);
+		row.address = from_c(sw.address);
+		row.port = sw.port;
+		row.snmp_version = from_c(sw.snmp_version);
+		row.snmp_user = from_c(sw.snmp_user);
+		row.snmp_auth = from_c(sw.snmp_auth);
+		row.snmp_privacy = from_c(sw.snmp_privacy);
+		row.auth_secret = from_c(sw.auth_secret);
+		row.privacy_secret = from_c(sw.privacy_secret);
+		row.community_secret = from_c(sw.community_secret);
+		row.has_system_name = sw.system_name != nullptr;
+		row.system_name = from_c(sw.system_name);
+		row.has_location = sw.location != nullptr;
+		row.location = from_c(sw.location);
+		row.has_contact = sw.contact != nullptr;
+		row.contact = from_c(sw.contact);
+		row.vlans = string_rows(sw.vlans, sw.vlan_count);
+		row.vlan_names = string_rows(sw.vlan_names, sw.vlan_name_count);
+		row.management_vlan = sw.management_vlan;
+		row.uplinks = string_rows(sw.uplinks, sw.uplink_count);
+		for (size_t at = 0; at < sw.port_count; at++) {
+			ncfg_switch_port_block_row port;
+
+			port.name = from_c(sw.ports[at].name);
+			port.has_alias = sw.ports[at].alias != nullptr;
+			port.alias = from_c(sw.ports[at].alias);
+			port.enabled = sw.ports[at].enabled;
+			port.poe = sw.ports[at].poe;
+			row.ports << port;
+		}
+		row.save = sw.save != 0;
+		row.observed = sw.observed != 0;
+		row.reachable = sw.reachable != 0;
+		row.note = from_c(sw.note);
+		row.age = sw.age;
+		row.object_id = from_c(sw.object_id);
+		row.seen_system_name = from_c(sw.seen_system_name);
+		row.seen_location = from_c(sw.seen_location);
+		row.seen_contact = from_c(sw.seen_contact);
+		row.standard_vlans = sw.standard_vlans != 0;
+		row.save_known = from_c(sw.save_known);
+		row.seen_vlans = string_rows(sw.seen_vlans, sw.seen_vlan_count);
+		row.seen_vlan_names = string_rows(sw.seen_vlan_names, sw.seen_vlan_name_count);
+		for (size_t at = 0; at < sw.seen_port_count; at++) {
+			ncfg_switch_port_seen_row port;
+
+			port.name = from_c(sw.seen_ports[at].name);
+			port.alias = from_c(sw.seen_ports[at].alias);
+			port.enabled = sw.seen_ports[at].enabled;
+			port.link = sw.seen_ports[at].link;
+			port.poe = sw.seen_ports[at].poe;
+			port.pvid = sw.seen_ports[at].pvid;
+			row.seen_ports << port;
+		}
+		for (size_t at = 0; at < sw.neighbour_count; at++) {
+			ncfg_switch_neighbour_row heard;
+
+			heard.port = from_c(sw.neighbours[at].port);
+			heard.system_name = from_c(sw.neighbours[at].system_name);
+			heard.port_id = from_c(sw.neighbours[at].port_id);
+			heard.port_description = from_c(sw.neighbours[at].port_description);
+			heard.chassis = from_c(sw.neighbours[at].chassis);
+			row.neighbours << heard;
+		}
+		row.neighbours_note = from_c(sw.neighbours_note);
+		out->append(row);
+	}
+	ncfg_managed_switches_free(&found);
+	return true;
+}
+
+bool ncfg_connection::unifis(QList<ncfg_unifi_row> *out, QString *error)
+{
+	if (!out) {
+		return false;
+	}
+	out->clear();
+	if (!client) {
+		if (error) {
+			*error = QStringLiteral("not connected");
+		}
+		return false;
+	}
+	ncfg_unifis_t found = {};
+	char message[NCFG_ERROR_MAX];
+	if (!ncfg_client_unifis(client, &found, message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	for (size_t i = 0; i < found.count; i++) {
+		const ncfg_unifi_entry_t &u = found.items[i];
+		ncfg_unifi_row row;
+
+		row.name = from_c(u.name);
+		row.url = from_c(u.url);
+		row.api_key = from_c(u.api_key);
+		row.certificate = from_c(u.certificate);
+		row.site = from_c(u.site);
+		for (size_t at = 0; at < u.vlan_count; at++) {
+			ncfg_unifi_vlan_row vlan;
+
+			vlan.name = from_c(u.vlans[at].name);
+			vlan.id = u.vlans[at].id;
+			vlan.enabled = u.vlans[at].enabled;
+			row.vlans << vlan;
+		}
+		for (size_t at = 0; at < u.access_point_count; at++) {
+			const ncfg_unifi_access_point_block_t &point = u.access_points[at];
+			ncfg_unifi_access_point_row one;
+
+			one.name = from_c(point.name);
+			one.vlan = from_c(point.vlan);
+			one.bands = string_rows(point.bands, point.band_count);
+			one.enabled = point.enabled;
+			one.hidden = point.hidden;
+			one.fast_roaming = point.fast_roaming;
+			one.steering = point.steering;
+			one.isolate_stations = point.isolate_stations;
+			one.security = from_c(point.security);
+			one.passphrase = from_c(point.passphrase);
+			one.proto = from_c(point.proto);
+			row.access_points << one;
+		}
+		row.observed = u.observed != 0;
+		row.reached = u.reached != 0;
+		row.problem = from_c(u.problem);
+		row.version = from_c(u.version);
+		row.certificate_matches = u.certificate_matches;
+		row.presented = from_c(u.presented);
+		for (size_t at = 0; at < u.network_count; at++) {
+			ncfg_unifi_network_seen_row network;
+
+			network.name = from_c(u.networks[at].name);
+			network.management = from_c(u.networks[at].management);
+			network.vlan_id = u.networks[at].vlan_id;
+			network.enabled = u.networks[at].enabled != 0;
+			row.networks << network;
+		}
+		for (size_t at = 0; at < u.broadcast_count; at++) {
+			const ncfg_unifi_broadcast_seen_t &seen = u.broadcasts[at];
+			ncfg_unifi_broadcast_seen_row one;
+
+			one.name = from_c(seen.name);
+			one.security = from_c(seen.security);
+			one.vlan = from_c(seen.vlan);
+			one.bands = from_c(seen.bands);
+			one.enabled = seen.enabled != 0;
+			one.hidden = seen.hidden != 0;
+			one.steering = seen.steering != 0;
+			one.isolate_stations = seen.isolate_stations != 0;
+			one.fast_roaming = seen.fast_roaming != 0;
+			one.passphrase_matches = seen.passphrase_matches;
+			row.broadcasts << one;
+		}
+		for (size_t at = 0; at < u.device_count; at++) {
+			const ncfg_unifi_device_seen_t &seen = u.devices[at];
+			ncfg_unifi_device_seen_row one;
+
+			one.name = from_c(seen.name);
+			one.model = from_c(seen.model);
+			one.mac_address = from_c(seen.mac_address);
+			one.address = from_c(seen.address);
+			one.state = from_c(seen.state);
+			one.firmware = from_c(seen.firmware);
+			one.firmware_updatable = seen.firmware_updatable != 0;
+			row.devices << one;
+		}
+		row.devices_problem = from_c(u.devices_problem);
+		row.owned = string_rows(u.owned, u.owned_count);
+		out->append(row);
+	}
+	ncfg_unifis_free(&found);
+	return true;
+}
+
+bool ncfg_connection::unifi_fingerprint(const QString &url, QString *certificate, QString *error)
+{
+	char  message[NCFG_ERROR_MAX] = "not connected";
+	char *found = nullptr;
+
+	if (client && ncfg_client_unifi_fingerprint(client, url.toUtf8().constData(), &found, message,
+	        sizeof(message))) {
+		if (certificate) {
+			*certificate = from_c(found);
+		}
+		free(found);
+		return true;
+	}
+	if (error) {
+		*error = QString::fromUtf8(message);
+	}
+	return false;
+}
+
 bool ncfg_connection::firewall_elsewhere(ncfg_firewall_elsewhere_rows *out, QString *error)
 {
 	if (!out) {

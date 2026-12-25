@@ -173,6 +173,10 @@ SOURCES += \
 	src/host_lists_view.cpp \
 	src/zone_dialog.cpp \
 	src/zones_view.cpp \
+	src/switches_view.cpp \
+	src/switch_dialog.cpp \
+	src/unifi_view.cpp \
+	src/unifi_dialog.cpp \
 	src/block_list_dialog.cpp \
 	src/block_lists_view.cpp \
 	src/dns_record_dialog.cpp \
@@ -238,6 +242,12 @@ HEADERS += \
 	src/host_lists_view.h \
 	src/zone_dialog.h \
 	src/zones_view.h \
+	src/switches_view.h \
+	src/switch_dialog.h \
+	src/switch_vlans.h \
+	src/drop_ins.h \
+	src/unifi_view.h \
+	src/unifi_dialog.h \
 	src/block_list_dialog.h \
 	src/block_lists_view.h \
 	src/dns_record_dialog.h \
