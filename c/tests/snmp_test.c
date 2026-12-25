@@ -232,7 +232,7 @@ static int refused(const uint8_t *bytes, size_t length)
 static int many_bindings(size_t count)
 {
 	const size_t list = count * 7u;
-	uint8_t     *buf = malloc(16u + list);
+	uint8_t     *buf = malloc(17u + list);
 	size_t       at = 0;
 	size_t       b;
 	int          out;
