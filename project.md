@@ -7883,19 +7883,63 @@ only, from the switch's own LLDP agent over the engine of 10.1116
   test holds that. What the agent sends is printed with every control
   character replaced, within the buffer, which the `lldp_id` fuzz target
   holds: 1.4 million runs, no crash.
-- **Tested against the simulated switch, not lldpd.** The rig's agent serves
-  LLDP-MIB or LLDP-V2-MIB rows from a fixture the check writes (`RIG_LLDP`).
-  Its local port descriptions are "Port N", so LLDP-MIB's mapping has to go
-  by bridge port. `make switch-check` takes 5 steps:
+- **Tested against the simulated switch's fixture, and against a real
+  lldpd.** The fixture first: the rig's agent serves LLDP-MIB or LLDP-V2-MIB
+  rows from a file the check writes (`RIG_LLDP`). Its local port
+  descriptions are "Port N", so LLDP-MIB's mapping has to go by bridge port.
+  `make switch-check` takes 5 steps:
   1. no LLDP agent;
   2. an LLDP-MIB that heard nothing;
   3. a neighbour on p3 by LLDP-MIB;
   4. the same in `switch show`;
   5. a neighbour on p5 by LLDP-V2-MIB.
   Steps 1 and 2 are the control. With the bridge-port mapping broken, steps 3
-  and 4 fail. A real lldpd as the switch's AgentX subagent, hearing a real
-  peer, was the better rig and is not built. lldpd is not installed here,
-  and the holder installs packages. That rig is the next step when it is.
+  and 4 fail.
+- **The real one, `make switch-lldpd-check`** (2026-12-25, Debian's lldpd
+  1.0.18). With `RIG_LLDPD=1` the same rig's snmpd is an AgentX master, and
+  lldpd is its AgentX subagent (`lldpd -x -X`). It hears a second lldpd across
+  a veth from a peer namespace. The switch has 16 ports, and p3, the veth, has
+  the ifIndex 16. What lldpd's rows showed:
+  - **lldpd numbers a port by its ifIndex**, not by the bridge port the MIB
+    asks for. p3's neighbour comes as port 16, and bridge port 16 is p16. So
+    only rule 1 above, lldpd's own local port row, names p3.
+  - **That row has the name in one of two places.** Its ID is the MAC (subtype
+    3) and its description is the ifName. Once the port has an alias, the
+    description is the alias and the ID is the ifName (subtype 5). netcfgd
+    reads both.
+  - **lldpd serves LLDP-MIB alone**, and no LLDP-V2-MIB. Its TimeMark is not
+    0. Its local table also has rows for links that are no bridge port, such
+    as the fallback tunnel devices, unless `-I` limits it.
+  - **A peer's lldpd that stops sends a shutdown LLDPDU**, and the switch's
+    lldpd drops the neighbour within seconds.
+
+  netcfgd read all of it right, and nothing in netcfgd changed. The check
+  takes 5 steps:
+  1. the peer on p3, by name, port and chassis;
+  2. the same in `switch show`;
+  3. the same in `status --json`;
+  4. still on p3 once p3 has an alias;
+  5. no neighbour once the peer's lldpd stops, with LLDP-MIB still served.
+
+  Passed twice, 5 ok each, about 130 s each at a load of 200. Two controls
+  were run. With the ID match broken, step 4 failed. With the description
+  match broken, steps 1 to 3 failed, naming p16. `make switch-check` still
+  passes, 17 ok.
+- **How the rig runs lldpd.** Each lldpd is started with its own control
+  socket (`-u`), an empty configuration (`-O`) and the rig's directory. The
+  host's lldpd service and `/etc/lldpd*` are never touched, and nothing
+  reaches the host's LAN. lldpd drops to `_lldpd`, which `unshare -rn` does
+  not map, so the rig runs under `unshare --map-users=auto --map-user=0 ...`.
+  That takes the user's subordinate uids, and the target skips where there
+  are none. Debian's `lldpcli` is executable by group adm only, and lldpd
+  stays paused without it. So `tests/switch/lldpd_resume.py` stands in for it
+  (`lldpd -L`), over liblldpctl: the system name, a 1 s transmit interval,
+  and resume.
+- **Open: an lldpd set to `portidsubtype macaddress`, on a port with an
+  alias.** That row may name the port in neither place. netcfgd would then
+  take the ifIndex for a bridge port and could name the wrong port, without
+  saying so. This is not tried. The rig's resume helper sets no port ID
+  subtype.
 - **Found on the way: `switch_check.sh`'s trap removed its directory on
   TERM and did not exit.** So when `make switch-check` reached its 120 s
   bound at the ml350's load, the steps after it ran on against nothing and

@@ -51,6 +51,27 @@ Names, forbidden ports, rows not yet active and PoE live in the state file;
 the kernel has no place for them. A VLAN with no ports exists in the kernel
 as a VLAN of the bridge device itself.
 
+## A real lldpd: `RIG_LLDPD=1`
+
+    make switch-lldpd-check
+
+With `RIG_LLDPD=1` the switch has 16 ports, p3 is a veth with the ifIndex 16
+whose other end is `eth0` in a peer namespace, snmpd is an AgentX master,
+and the switch's LLDP-MIB is served by a real lldpd as its AgentX subagent,
+hearing a second lldpd on `eth0` (`peer-host`, MAC 02:00:5e:00:00:99, port
+aliased "uplink of peer"). lldpd numbers a port by its ifIndex, so p3's rows
+carry 16, which as a bridge port is p16. `lldpd_check.sh` lists the neighbour
+by `ncfg`, aliases p3, then stops the peer's lldpd. lldpd drops to _lldpd, so
+the namespace maps the user's subordinate uids:
+
+    unshare --map-users=auto --map-groups=auto --map-user=0 --map-group=0 -n \
+        env RIG_LLDPD=1 sh tests/switch/rig.sh -- COMMAND...
+
+Debian's lldpcli is executable by group adm only, and lldpd stays paused
+without it, so `lldpd_resume.py` stands in for it (`lldpd -L`) over
+liblldpctl. Each lldpd has its own control socket and an empty configuration
+in the rig's directory; a system lldpd is not touched.
+
 ## What it does not
 
 - **No atomicity.** net-snmp hands a `pass_persist` handler one SET line per
@@ -64,8 +85,8 @@ as a VLAN of the bridge device itself.
   configuration is live at once and gone with the namespace.
 - LLDP is a fixture, not a protocol: the agent serves LLDP-MIB or LLDP-V2-MIB
   rows from `$RIG_LLDP`, a JSON file the command writes (its shape is at the
-  top of `qbridge_agent.py`); no file, no LLDP MIB. No lldpd runs and no LLDP
-  frame is sent (project.md 10.1118).
+  top of `qbridge_agent.py`); no file, no LLDP MIB. No LLDP frame is sent --
+  except with `RIG_LLDPD=1`, below (project.md 10.1118).
 - No spanning tree, no MAC table (`dot1qTpFdbTable`), no traps.
 - One subtlety of snmpd: a SET on a row that does not exist yet reaches the
   handler only if snmpd's GET for it answers with something. The agent

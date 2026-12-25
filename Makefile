@@ -56,6 +56,9 @@
 #                         check, and skips without net-snmp
 #   make switch-check  -- netcfgd's `managed_switch` set on that simulated
 #                         switch by `ncfg plan` and `ncfg apply`
+#   make switch-lldpd-check
+#                      -- what that switch's ports hear over LLDP, read from
+#                         a real lldpd hearing another; skips without lldpd
 #   make fuzz          -- the C parsers, fuzzed. The committed corpus is
 #                         replayed by `make c-test` with no clang needed
 #   make linkage       -- what the shipped binaries are allowed to link
@@ -4709,6 +4712,38 @@ switch-check:
 	fi; \
 	timeout -k 10 $(SWITCH_CHECK_TIMEOUT) unshare -rn \
 		sh tests/switch/rig.sh -- sh tests/switch/switch_check.sh
+
+# The same switch with a real lldpd as snmpd's AgentX subagent, hearing a
+# second lldpd across a veth from a namespace of its own (10.1118), and
+# netcfgd's neighbour list read from it. lldpd drops to _lldpd, so the
+# namespace maps the subordinate uids /etc/subuid gives this user, through
+# newuidmap; where it cannot, the check skips and says so. Each lldpd has its
+# own control socket and configuration in the rig's directory: a system
+# lldpd and its files are never touched. Its own bound: lldpd is heard
+# within seconds and the rest is five ncfg calls and a walk or two;
+# SWITCH_LLDPD_CHECK_TIMEOUT raises it.
+SWITCH_LLDPD_CHECK_TIMEOUT ?= 300
+SWITCH_LLDPD_UNSHARE = unshare --map-users=auto --map-groups=auto --map-user=0 --map-group=0 -n
+
+.PHONY: switch-lldpd-check
+switch-lldpd-check: export PATH := /usr/sbin:/sbin:$(PATH)
+switch-lldpd-check:
+	@$(MAKE) --no-print-directory -C c ncfg
+	@if ! command -v snmpd >/dev/null 2>&1; then \
+		echo "switch-lldpd-check: skipping: no snmpd (Debian package snmpd)"; \
+		exit 0; \
+	fi; \
+	if ! command -v lldpd >/dev/null 2>&1; then \
+		echo "switch-lldpd-check: skipping: no lldpd (Debian package lldpd)"; \
+		exit 0; \
+	fi; \
+	if ! $(SWITCH_LLDPD_UNSHARE) true 2>/dev/null; then \
+		echo "switch-lldpd-check: skipping: no subordinate uids for $$(id -un)" \
+		     "(/etc/subuid, newuidmap), which lldpd's drop to _lldpd needs"; \
+		exit 0; \
+	fi; \
+	RIG_LLDPD=1 timeout -k 10 $(SWITCH_LLDPD_CHECK_TIMEOUT) $(SWITCH_LLDPD_UNSHARE) \
+		sh tests/switch/rig.sh -- sh tests/switch/lldpd_check.sh
 
 # The TARGETS block in the header is the one statement of what the targets
 # are, and this reads it back rather than repeating it: a list written twice
