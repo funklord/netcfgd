@@ -70,6 +70,17 @@ void ncfg_client_set_waiting(ncfg_client_t *client,
 void ncfg_client_set_route(ncfg_client_t *client, const char *socket, int via_root);
 
 /*
+ * With `hold` 1, the next status this client reads answers every status-read
+ * call after it -- links, inventory, link sets, devices and the rest -- until
+ * it is called again; a request that writes (`ncfg_fuzznet_request_writes`)
+ * ends the hold's status, and the next read reads again. For a run of reads
+ * that make one view: across the estate each status is a call of the host
+ * per page. With 0 it holds nothing. Either way what was held is let go, and
+ * the count of status reads it answered is returned.
+ */
+unsigned ncfg_client_hold_status(ncfg_client_t *client, int hold);
+
+/*
  * Open a connection. `socket_path` may be NULL for the default.
  *
  * Returns NULL and fills `err` with a sentence naming what could not be

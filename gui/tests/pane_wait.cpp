@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -110,6 +111,78 @@ static pid_t serve(const QByteArray &path, unsigned delay, const char *hostname)
 			(void)!write(fd, answer, (size_t)length);
 		}
 	}
+}
+
+/*
+ * A daemon that answers every request with a status of one link, at once, and
+ * writes a byte to `heard` for each request it reads: how many a read asked.
+ */
+static pid_t serve_counting(const QByteArray &path, int heard)
+{
+	struct sockaddr_un address;
+	int                listener = socket(AF_UNIX, SOCK_STREAM, 0);
+
+	memset(&address, 0, sizeof(address));
+	address.sun_family = AF_UNIX;
+	if (listener < 0 || (size_t)path.size() >= sizeof(address.sun_path)) {
+		return -1;
+	}
+	memcpy(address.sun_path, path.constData(), (size_t)path.size() + 1u);
+	(void)unlink(path.constData());
+	if (bind(listener, (struct sockaddr *)&address, sizeof(address)) != 0 || listen(listener, 8) != 0) {
+		close(listener);
+		return -1;
+	}
+	const pid_t child = fork();
+
+	if (child != 0) {
+		close(listener);
+		return child;
+	}
+	(void)setpgid(0, 0);
+	alarm(10);
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGCHLD, SIG_IGN);
+	static const char answer[] =
+	    "{\"response\":\"status\",\"links\":[{\"name\":\"lan0\",\"kind\":\"ethernet\","
+	    "\"up\":true}],\"inventory\":[],\"linksets\":[]}\n";
+	for (;;) {
+		const int fd = accept(listener, nullptr, nullptr);
+
+		if (fd < 0) {
+			_exit(1);
+		}
+		if (fork() != 0) {
+			close(fd);
+			continue;
+		}
+		close(listener);
+		for (;;) {
+			char   line[1024];
+			size_t got = 0;
+
+			while (got < sizeof(line) && read(fd, line + got, 1) == 1 && line[got++] != '\n') {
+			}
+			if (got == 0 || line[got - 1] != '\n') {
+				_exit(0);
+			}
+			(void)!write(heard, "r", 1u);
+			(void)!write(fd, answer, sizeof(answer) - 1u);
+		}
+	}
+}
+
+/* What `heard` holds now, emptied. */
+static int count_heard(int heard)
+{
+	char    bytes[64];
+	int     count = 0;
+	ssize_t got;
+
+	while ((got = read(heard, bytes, sizeof(bytes))) > 0) {
+		count += (int)got;
+	}
+	return count;
 }
 
 static void stop(pid_t daemon)
@@ -236,6 +309,54 @@ int main(int argc, char **argv)
 	      QStringLiteral("%1 drawn").arg(drawn));
 	connection.close();
 	stop(other);
+
+	/* **One status for a read** (10.1122): the links pane's read takes its links,
+	 * the inventory and the link sets, each read from the status, and asked the
+	 * daemon three times -- across the estate 24 calls of the host, one after
+	 * another. Held for the read, it asks once, and the next read asks again. */
+	{
+		int pipe_fds[2];
+
+		if (pipe(pipe_fds) != 0 || fcntl(pipe_fds[0], F_SETFL, O_NONBLOCK) != 0) {
+			check(false, "a pipe for the counting double");
+		} else {
+			const pid_t     counting = serve_counting(at("counting.sock"), pipe_fds[1]);
+			ncfg_connection counted;
+			QString         why;
+			int             links = 0;
+
+			close(pipe_fds[1]);
+			check(counting > 0 && counted.open(QString::fromUtf8(at("counting.sock")), &why),
+			      "a connection opens on the counting double", why);
+			(void)count_heard(pipe_fds[0]);
+			const auto read_all = [&links](ncfg_connection &reader) {
+				QList<ncfg_link_row>      found;
+				QList<ncfg_inventory_row> known;
+				QList<ncfg_linkset_row>   sets;
+				QString                   ignored;
+
+				links = reader.links(&found, &ignored) ? (int)found.size() : -1;
+				(void)reader.inventory(&known, &ignored);
+				(void)reader.linksets(&sets, &ignored);
+			};
+			(void)ncfg_connection::read_with(counted.reader(), read_all);
+			usleep(100000);
+			const int first = count_heard(pipe_fds[0]);
+
+			check(first == 1 && links == 1,
+			      "a read of links, inventory and link sets asks one status",
+			      QStringLiteral("%1 asked, %2 links").arg(first).arg(links));
+			(void)ncfg_connection::read_with(counted.reader(), read_all);
+			usleep(100000);
+			const int second = count_heard(pipe_fds[0]);
+
+			check(second == 1, "  and the next read asks one of its own",
+			      QStringLiteral("%1 asked").arg(second));
+			counted.close();
+			stop(counting);
+			close(pipe_fds[0]);
+		}
+	}
 
 	if (failures == 0) {
 		fprintf(stderr, "pane_wait: all checks passed\n");

@@ -351,11 +351,21 @@ bool ncfg_connection::read_with(const reader_spec &spec,
 	reading.client = used;
 	reading.path = spec.path;
 	reading.node_key = spec.node;
+	/* **One status for the whole read** (10.1122): a pane that reads its links,
+	 * the inventory and the link sets read the status three times, and across
+	 * the estate each is a call of the host per page, one after another. */
+	ncfg_client_hold_status(used, 1);
 	read(reading);
 	used = reading.client;
 	reading.client = nullptr;
 	if (!used) {
 		return false;
+	}
+	const unsigned answered = ncfg_client_hold_status(used, 0);
+
+	if (answered > 1) {
+		qCDebug(read_log, "a read of %s took %u statuses from one",
+		        qUtf8Printable(spec.node.isEmpty() ? spec.path : spec.node.left(16)), answered);
 	}
 	/* Back for the next read, unless it broke or the connection moved since. */
 	bool kept = false;

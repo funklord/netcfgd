@@ -17,6 +17,7 @@ struct ncfg_json_doc {
 	ncfg_json_node_t *nodes;
 	uint32_t          count;
 	uint32_t          capacity;
+	uint32_t          kept; /* holders besides the first, `ncfg_json_keep` */
 };
 
 /* Where the parser is, and what it is inside. */
@@ -570,9 +571,21 @@ refused:
 	return NULL;
 }
 
+ncfg_json_doc_t *ncfg_json_keep(ncfg_json_doc_t *doc)
+{
+	if (doc) {
+		doc->kept++;
+	}
+	return doc;
+}
+
 void ncfg_json_free(ncfg_json_doc_t *doc)
 {
 	if (!doc) {
+		return;
+	}
+	if (doc->kept) {
+		doc->kept--;
 		return;
 	}
 	free(doc->nodes);

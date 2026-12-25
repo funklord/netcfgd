@@ -105,6 +105,14 @@ typedef struct ncfg_json_doc ncfg_json_doc_t;
 ncfg_json_doc_t *ncfg_json_parse(const char *text, size_t length, char *err, size_t err_size);
 void ncfg_json_free(ncfg_json_doc_t *doc);
 
+/*
+ * One more holder of `doc`, which is returned: each holder calls
+ * `ncfg_json_free` once, and the last of those frees it. For a document read
+ * once and handed to several callers (`ncfg_client_hold_status`). Not
+ * thread-safe: a document is held on one thread.
+ */
+ncfg_json_doc_t *ncfg_json_keep(ncfg_json_doc_t *doc);
+
 /* The root value, or NCFG_JSON_NONE for a document that failed to parse --
  * which cannot happen, since parse returns NULL for that. */
 uint32_t ncfg_json_root(const ncfg_json_doc_t *doc);

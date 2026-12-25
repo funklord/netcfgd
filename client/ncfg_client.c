@@ -52,7 +52,27 @@ struct ncfg_client {
 	 * "" where each request looks it up in this process's shared record. */
 	char   route[1100];
 	int    route_via_root;
+	/* While a run of reads holds one status (`ncfg_client_hold_status`): the
+	 * status they share once read, and how many asks it answered. */
+	int              holding_status;
+	ncfg_json_doc_t *held_status;
+	unsigned         held_answers;
 };
+
+unsigned ncfg_client_hold_status(ncfg_client_t *client, int hold)
+{
+	unsigned answered;
+
+	if (!client) {
+		return 0;
+	}
+	answered = client->held_answers;
+	ncfg_json_free(client->held_status);
+	client->held_status = NULL;
+	client->held_answers = 0;
+	client->holding_status = hold != 0;
+	return answered;
+}
 
 void ncfg_client_set_route(ncfg_client_t *client, const char *socket, int via_root)
 {
@@ -292,6 +312,7 @@ void ncfg_client_close(ncfg_client_t *client)
 	if (client->fd >= 0) {
 		close(client->fd);
 	}
+	ncfg_json_free(client->held_status);
 	free(client->buffer);
 	free(client);
 }
@@ -569,6 +590,11 @@ ncfg_json_doc_t *ncfg_client_request(ncfg_client_t *client, const char *request,
 	if (client) {
 		client->busy = 1;
 	}
+	/* A change ends the status held: what it read is before the change. */
+	if (client && client->held_status && ncfg_fuzznet_request_writes(request)) {
+		ncfg_json_free(client->held_status);
+		client->held_status = NULL;
+	}
 	answer = request_once(client, request, err, err_size);
 	if (client) {
 		client->busy = 0;
@@ -596,7 +622,34 @@ ncfg_json_doc_t *ncfg_client_hello(ncfg_client_t *client, char *err, size_t err_
  * control socket where fuzznet does not answer this caller. The document is
  * the same either way, `{"response":"status",...}`, so no caller can tell.
  */
+static ncfg_json_doc_t *status_read(ncfg_client_t *client, char *err, size_t err_size);
+
+/*
+ * **One status for a run of reads, where one is held** (project.md 10.1122): a
+ * pane's read asks for its links, the inventory and the link sets, each read
+ * from the status, and across the estate each status is its pages, a call of
+ * the host apiece -- 8 of them for a status of 7 KB -- one after another. On a
+ * phone's Wi-Fi a call took half a second while the radio dozed, so the links
+ * pane's first read asked 24 and took 6 to 12 s. Held, the first status read
+ * answers the rest, which is also one status rather than three moments of it.
+ */
 ncfg_json_doc_t *ncfg_client_status(ncfg_client_t *client, char *err, size_t err_size)
+{
+	ncfg_json_doc_t *doc;
+
+	if (client && client->holding_status && client->held_status) {
+		client->held_answers++;
+		return ncfg_json_keep(client->held_status);
+	}
+	doc = status_read(client, err, err_size);
+	if (doc && client && client->holding_status) {
+		client->held_status = ncfg_json_keep(doc);
+		client->held_answers = 1;
+	}
+	return doc;
+}
+
+static ncfg_json_doc_t *status_read(ncfg_client_t *client, char *err, size_t err_size)
 {
 	char        run_dir[sizeof(client->path)];
 	char        ignored[NCFG_ERROR_MAX];

@@ -1613,6 +1613,115 @@ static void a_status_becomes_firewall_counts(void)
 	staged_close(&staged);
 }
 
+/*
+ * One status for a run of reads (project.md 10.1122). A pane's read takes its
+ * links, the inventory and the link sets, each read from the status; across
+ * the estate a status is a call of the host per page, so three of them were
+ * 24 calls one after another, 6 to 12 s on a phone's Wi-Fi. Held, the first
+ * answers the rest; a write ends it; unheld, each read asks.
+ *
+ * HOW IT STOPS: the fake serves one connection under `alarm(10)`, until the
+ * client closes it; the parent waits for it and removes the socket and the
+ * directory by name.
+ */
+static void a_held_status_is_asked_once(void)
+{
+	static const char status[] =
+	    "{\"response\":\"status\",\"links\":[{\"name\":\"lan0\",\"kind\":\"ethernet\"}],"
+	    "\"inventory\":[],\"linksets\":[]}\n";
+	char             dir[] = "/tmp/ncfg-client-hold.XXXXXX";
+	char             path[96];
+	char             err[NCFG_ERROR_MAX];
+	char             heard[32];
+	ssize_t          got;
+	int              pipe_fd[2];
+	int              listener;
+	pid_t            child;
+	ncfg_client_t   *client;
+	ncfg_links_t     links;
+	ncfg_inventory_t inventory;
+	ncfg_linksets_t  sets;
+	unsigned         answered;
+
+	if (!mkdtemp(dir)) {
+		ok("a directory for the hold test", 0, strerror(errno));
+		return;
+	}
+	snprintf(path, sizeof(path), "%s/daemon.sock", dir);
+	listener = listen_at(path);
+	if (listener < 0 || pipe(pipe_fd) != 0) {
+		ok("the fake daemon for the hold listens", 0, strerror(errno));
+		rmdir(dir);
+		return;
+	}
+	child = fork();
+	if (child == 0) {
+		char line[512];
+		int  fd;
+
+		close(pipe_fd[0]);
+		alarm(10);
+		fd = accept(listener, NULL, NULL);
+		if (fd < 0) {
+			_exit(1);
+		}
+		/* A letter a request: `s` a status, `w` anything else. */
+		while (read_request(fd, line, sizeof(line)) > 0) {
+			const int is_status = strstr(line, "\"request\":\"status\"") != NULL;
+
+			(void)!write(pipe_fd[1], is_status ? "s" : "w", 1u);
+			if (is_status) {
+				(void)!write(fd, status, sizeof(status) - 1u);
+			} else {
+				(void)!write(fd, "{\"response\":\"ok\"}\n", 18u);
+			}
+		}
+		close(fd);
+		_exit(0);
+	}
+	close(listener);
+	close(pipe_fd[1]);
+	client = ncfg_client_open(path, err, sizeof(err));
+	ok("a client of the fake daemon for the hold opens", client != NULL, err);
+	if (client) {
+		ncfg_json_doc_t *doc;
+
+		(void)ncfg_client_hold_status(client, 1);
+		ok("held, the links read",
+		   ncfg_client_links(client, &links, err, sizeof(err)) && links.count == 1u, err);
+		ncfg_links_free(&links);
+		(void)ncfg_client_inventory(client, &inventory, err, sizeof(err));
+		ncfg_inventory_free(&inventory);
+		(void)ncfg_client_linksets(client, &sets, err, sizeof(err));
+		ncfg_linksets_free(&sets);
+		answered = ncfg_client_hold_status(client, 1);
+		ok("  and one status answered all three", answered == 3u, NULL);
+		(void)ncfg_client_links(client, &links, err, sizeof(err));
+		ncfg_links_free(&links);
+		doc = ncfg_client_request(client,
+		    "{\"request\":\"config_put\",\"name\":\"x.conf\",\"text\":\"\"}", err, sizeof(err));
+		ncfg_json_free(doc);
+		(void)ncfg_client_links(client, &links, err, sizeof(err));
+		ncfg_links_free(&links);
+		(void)ncfg_client_hold_status(client, 0);
+		(void)ncfg_client_links(client, &links, err, sizeof(err));
+		ncfg_links_free(&links);
+		(void)ncfg_client_links(client, &links, err, sizeof(err));
+		ncfg_links_free(&links);
+		ncfg_client_close(client);
+	}
+	waitpid(child, NULL, 0);
+	got = read(pipe_fd[0], heard, sizeof(heard) - 1u);
+	heard[got > 0 ? got : 0] = '\0';
+	close(pipe_fd[0]);
+	unlink(path);
+	rmdir(dir);
+	/* s: the three held reads; s w s: held again, a read, a write, and a read
+	 * after it; s s: unheld, two reads. */
+	equals("one status a hold, another after a write, and one a read unheld",
+	       heard, "sswsss");
+}
+
 static void a_status_becomes_links(void)
 {
 	struct staged staged;
@@ -4024,6 +4133,7 @@ int main(int argc, char **argv)
 	a_refusal_is_an_answer_not_a_failure();
 	a_plan_becomes_a_model();
 	a_status_becomes_links();
+	a_held_status_is_asked_once();
 	a_status_becomes_leases();
 	a_status_becomes_mappings();
 	a_status_becomes_firewall_counts();
