@@ -1199,4 +1199,17 @@ netcfgd
 # the node's local leg in binary for most of its categories (identity, machines, logins,
 # files, notes, settings) with their generated wire code, and a call of another host
 # answered as it comes. None of it is netcfgd's own code.
-total 5430000
+#
+# 2026-12-25 again, 5,596,000. 5,594,760 measured at bb2c83dd by a plain make built clean,
+# over the ceiling by 1,860; the same build of 1f60bba5 gave 5,573,192 on the ml350 and on
+# the NAS under test-run alike, so a clean build is the basis wherever it runs. 166,472
+# since the last raise: fuzznet 7c26dda7 to 41f9f598 (d13848af), +127,400 measured by its
+# worker against the same C; 802.11k and 802.11v in the station (61355de9, ad68c599),
+# +13,328; SNMP's RFC 3414 time window (cd754767), +1,456; that day's smaller fixes, +2,720;
+# the UniFi controller's private API -- radios, BSSIDs and switch ports, their rows in the
+# observed model and `ncfg unifi` (9ee3023c, f00f7341), +19,208, of which private.o 9,732,
+# observed.o 3,290 and cli/unifi.o 1,698 in objects; a port's networks from its profile
+# (e04eda16), +128; the station waiting out its look before a first join (64948e5f), +2,232.
+# Builds on the ml350 measured about 45 KB more at the same commits in trees not built
+# clean; those figures were not the code's.
+total 5596000
