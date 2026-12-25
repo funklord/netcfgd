@@ -7607,6 +7607,10 @@ view and code reader (`gui/src/phone/pair_view`, `code_reader`, 10.720) are gone
   - **Still slow, and not explained: the first read of a node just started**, 6 to 12 s with
     either relay (and 2 s in one start of seven); the window says "waiting for netcfgd's answer"
     meanwhile, and the next read is answered in about a second.
+  - **A rig stopped now ends** (`common.sh`): its trap cleaned up on INT and TERM and let the
+    script go on, so a `visit.sh` stopped while its phone had gone offline went on through its
+    looks with no phone and no work directory. Two `visit.sh` runs at load 40 to 50 found the
+    phone offline after it booted; run alone it passed.
 - **Tested** by `gui/tests/phone_pair`, on real nodes as before: a code as a host draws it read
   back by fuzznet's reader; a word refused in netcfgd's words and a code with a space refused;
   a real code, handed over as a camera frame, joins the phone and `paired` names the host; a

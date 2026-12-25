@@ -33,7 +33,10 @@ cleanup() {
 	wait 2>/dev/null
 	[ -n "$keep" ] || rm -rf "${work:?}"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# Stopped, it ends: a trap that only cleaned up let the script go on with no work
+# directory and no phone, its loops asking a phone that was gone.
+trap 'exit 1' INT TERM
 
 # ---- the phone ----
 mkdir "$work/$name"
