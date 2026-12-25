@@ -1,0 +1,1 @@
+{"id":"w1","type":"STANDARD","name":"Office","enabled":true,"securityConfiguration":{"type":"WPA2_PERSONAL","passphrase":"kept one","fastRoamingEnabled":true,"pmfMode":"OPTIONAL"}}

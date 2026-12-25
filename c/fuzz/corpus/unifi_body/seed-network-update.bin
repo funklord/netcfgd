@@ -1,0 +1,1 @@
+{"id":"n1","metadata":{"origin":"USER_DEFINED"},"default":false,"management":"GATEWAY","name":"staff","vlanId":11,"enabled":false,"dhcpGuarding":{"trustedDhcpServerIpAddresses":["10.0.0.1"]}}

@@ -1,0 +1,1 @@
+î{"type":"STANDARD","name":"Office","hideName":true,"broadcastingFrequenciesGHz":[5,6],"blackoutScheduleConfiguration":{"days":[]},"securityConfiguration":{"type":"WPA2_WPA3_PERSONAL","wpa3FastRoamingEnabled":false,"saeConfiguration":{"anticloggingThresholdSeconds":5}}}

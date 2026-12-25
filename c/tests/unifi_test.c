@@ -350,6 +350,16 @@ static int has_members(const char *json, const char *const *names, size_t count,
 	return all;
 }
 
+/* Whether JSON is one object, as a body sent to the controller must be. */
+static int is_object(const char *json)
+{
+	ncfg_json_doc_t *doc = ncfg_json_parse(json, strlen(json), NULL, 0);
+	int              object = doc && ncfg_json_type(doc, ncfg_json_root(doc)) == NCFG_JSON_OBJECT;
+
+	ncfg_json_free(doc);
+	return object;
+}
+
 static int lacks(const char *json, const char *name)
 {
 	ncfg_json_doc_t *doc = ncfg_json_parse(json, strlen(json), NULL, 0);
@@ -375,6 +385,7 @@ static void bodies(void)
 	ncfg_buf_t       out;
 	char             err[NCFG_ERROR_MAX];
 	const char      *missing = "";
+	int              got_body;
 
 	if (!document) {
 		check(0, "the block for the bodies compiles");
@@ -471,6 +482,25 @@ static void bodies(void)
 		          strstr(ncfg_buf_text(&out), "\"pmfMode\":\"REQUIRED\""),
 		    "a body with no passphrase keeps the controller's, and its PMF, as a revert does");
 		ncfg_buf_free(&out);
+
+		/* The block not naming fast roaming: the controller's word is kept,
+		 * under its own name. It was once written as a bare value inside the
+		 * object, and the body refused (10.1132; fuzz/unifi_body replays it). */
+		{
+			ncfg_unifi_access_point_t unnamed = *office;
+
+			unnamed.fast_roaming.has = 0;
+			ncfg_buf_init(&out, 0);
+			got_body = ncfg_unifi_access_point_body(&unnamed, "net-1", NULL, 11, 1,
+			    "{\"type\":\"STANDARD\",\"name\":\"Office\",\"securityConfiguration\":"
+			    "{\"type\":\"WPA2_PERSONAL\",\"passphrase\":\"kept one\",\"fastRoamingEnabled\":true}}",
+			    &out, err, sizeof(err));
+			check(got_body && is_object(ncfg_buf_text(&out)) &&
+			          strstr(ncfg_buf_text(&out), "\"fastRoamingEnabled\":true"),
+			    "fast roaming the block does not name is the controller's, kept by its name");
+			detail("body", got_body ? ncfg_buf_text(&out) : err);
+			ncfg_buf_free(&out);
+		}
 	}
 	ncfg_document_free(document);
 }

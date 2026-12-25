@@ -571,6 +571,7 @@ static void write_security(ncfg_json_writer_t *writer, const ncfg_unifi_access_p
 		if (point->fast_roaming.has) {
 			ncfg_json_write_member_bool(writer, "fastRoamingEnabled", point->fast_roaming.value);
 		} else if (same && ncfg_json_member(doc, was, "fastRoamingEnabled") != NCFG_JSON_NONE) {
+			ncfg_json_write_key(writer, "fastRoamingEnabled");
 			copy_value(doc, ncfg_json_member(doc, was, "fastRoamingEnabled"), writer);
 		} else {
 			ncfg_json_write_member_bool(writer, "fastRoamingEnabled", 0);
