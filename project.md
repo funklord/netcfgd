@@ -7475,6 +7475,79 @@ devices, a list refused, a certificate that does not match and one no handshake 
 `make switch-check` (17 ok) the observation's link and neighbour; proto, authorize,
 idempotence and socket_witness the request. Not measured: a real switch or controller.
 
+## 10.1122 The phone pairs by fuzznet's pairing view {#phone-pair-view}
+
+Status:  settled 2026-12-25
+Decides: phone-pair-view
+
+fuzznet has `fzn_pair_view` (its secs 2004, 2042), the joining half of a pairing alone,
+written from netcfgd's and diskcfgd's pages so that there is one copy (dirigent 61). The
+phone's first screen is now that view under a page of netcfgd's, and netcfgd's own pairing
+view and code reader (`gui/src/phone/pair_view`, `code_reader`, 10.720) are gone.
+
+- **What the view does**: the code typed or pasted (Join, or Enter), a camera frame or a
+  picture read by fuzznet's recogniser over the root's quirc, the back camera by fuzznet's feed
+  (Qt Multimedia, FZN_CAMERA_ON, asked at the press as ours was) for a minute before it stops
+  by itself, the node asked once a second for as long as it asks the host (fifteen minutes, or
+  until `get join` says idle or refused), "still asking" after twenty, the join seen once the
+  keys read. Its words are fuzznet's, but for where a code comes from (`set_where`: `ncfg
+  pair` on the machine).
+- **What the page keeps** (`gui/src/phone/pair_page`): the title and netcfgd's sentence,
+  `joined_host`, the host `open_at` wants, read off the window's thread once the view has seen
+  the join; Back or closing the window ending the wait; and the login at somebody else's
+  machine (10.1049), which is netcfgd's own. The view offers every code typed or read to the
+  page first (`on_code`), which takes a visit code, `FZL1:`, and asks for the name and
+  password in the window's dialog, as the old page did. "Log in to somebody else's machine"
+  is a button of its own, always shown, for a machine from before (the hidden `again` button
+  did that) or a code typed there; a join code given in that dialog is handed to the view.
+- **Nothing calls the node on the window's thread** (10.1104). The view asks on threads of its
+  own (fuzznet sec 2042, asked of it by netcfgd), and the page's ask, the client's
+  `ncfg_fuzznet_ask` on this phone's node, keeps nothing between calls, so the page says it
+  is safe there (`ask_from_threads`). The socket path it is given is never freed: the view's
+  threads are detached and may outlive it. netcfgd's own view asked the members and `get join`
+  on the window's thread every 500 ms. A first cut against fuzznet 5e05ad27, whose view asked
+  on the window's thread, ran each ask on a thread of the page's while the window's thread
+  waited in an event loop taking no input; it went with the pin that made it needless.
+- **Built** by `gui/fuzznet_pair.pri`, on top of `fuzznet_tree.pri`: the view, the feed and
+  fuzznet's `qr/decode.c`, through `gui/src/phone/fuzznet_qr_decode.c` since quirc has a
+  `decode.c` too and qmake names an object by its base name; quirc with regions past 254, as
+  fuzznet builds it. The Android app and `phone_pair` include it, the app's link standing on
+  10.1125's -fPIC.
+- **The pin** is fuzznet 7c26dda7 (from 01191c7a, 75 commits), taken in its own commit. What
+  netcfgd meets of it besides the view: a local call of another host that does not answer no
+  longer holds the node's loop (its sec 2020); more of the local leg in binary, which
+  netcfgd's scripted nodes already answer as a node from before (10.1119); and estate_tree's
+  built-in actions asking off the window's thread (its sec 2030), which the fleet tab may take
+  up next (10.1120 refused them for asking on it) -- not taken here.
+- **The phone rigs** (tests/hull/phone) tap the first screen by its places at hull.conf's size:
+  the field at 430,305 and Join at 937,305. `visit.sh` types its visit code there as it did
+  into the old page's field, taps the dialog's name (540,316) and reaches the password by Tab,
+  a second after it (sent at once, "al" arrived as "l"). Its first runs on this pin left the
+  dialog's name and password empty (pictured), the focus not in the dialog: 10.1128's fix of
+  a dialog shown as a page is the answer, and `gui/tests/visit_focus` now taps Join on this
+  page; the rig taps the name besides. Typed into the login's dialog instead, as the first cut had to, the code arrived incomplete in 4 of 8
+  runs; why that field loses letters where the first screen's does not was not established.
+  On a hull phone (API 36, x86_64) at this pin: `visit.sh` passed 3 of 3 on two bases and 1 of
+  2 on top of 10.1128 (the failed run's next rig found the phone offline), and `back.sh` (6
+  tries, no start froze) passed on all three. 10.1125 saw the same empty dialog with the old
+  page; and the rigs' phones shared one name across checkouts until c093b595, so some of the
+  first cut's failures may have been another tree's run.
+- **Open: `reader.sh` on top of 10.1125.** It passed (13 ok) at this pin on the base before
+  qtkit 8d2bed8, and failed 3 of 3 on top of it, after pairing, in the window: its press for
+  "new group..." at 154,1660 found the button at 1610, as the window had no line under the
+  table yet, then the window said "the host did not answer" and Back left the app with no
+  dialog to close. The pairing is behind it by then. 10.1125's run of it passed at fuzznet
+  01191c7a, so whether the press's place, a read lost under load, or this pin with that base
+  is the cause is not known.
+- **Tested** by `gui/tests/phone_pair`, on real nodes as before: a code as a host draws it read
+  back by fuzznet's reader; a word refused in netcfgd's words and a code with a space refused;
+  a real code, handed over as a camera frame, joins the phone and `paired` names the host; a
+  visit code read off a picture taken by the page, a wrong password refused and the right one
+  let in, and next time the machine from before chosen. New: a code for a node a second slow
+  to answer is handed over at once and the window's thread runs while it is asked (0 ticks of
+  50 ms with `ask_from_threads(false)`, a positive control made by hand); a join code given in
+  the login's dialog is handed to the view.
+
 ## 10.1121 A dialog is held to its screen, and Save stays on it {#dialog-on-screen}
 
 Status:  settled 2026-12-25

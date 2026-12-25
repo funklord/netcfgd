@@ -41,25 +41,33 @@ password=$(sed -n 's/^password  *//p' "$work/let.out")
 [ -n "$visit_code" ] && [ -n "$password" ] || { echo "visit.sh: nobody was let in"; cat "$work/let.out"; exit 1; }
 
 app_up
-# The code in the first screen's field, and "Use this code"; then the name, which
-# has the focus, a tap on the password's field, and the password with Enter.
-# Typing on a loaded machine loses a letter now and then, which that machine
-# cannot tell from another's code: up to three times, the fields emptied first.
+# The code in the first screen's field and Join, whose places are fuzznet's view's
+# at hull.conf's size (10.1122): the page takes a visit code there and asks in
+# its dialog, the code given; then the name, and Tab to the password, which
+# Enter sends. Typing on a loaded machine loses a letter now
+# and then, which that machine cannot tell from another's code: up to three
+# times, the field emptied first.
 attempt=0
 until [ "$(came)" -ge 1 ] || [ "$attempt" -ge 3 ]; do
 	attempt=$((attempt + 1))
-	on_phone input swipe 540 560 540 560 90
+	on_phone input swipe 430 305 430 305 90
 	sleep 1
 	on_phone input keyevent 123
 	on_phone input keyevent $(printf '67 %.0s' $(seq 1 230))
 	type_in "$visit_code"
 	on_phone input keyevent 111
 	sleep 1
-	on_phone input swipe 540 640 540 640 90
+	on_phone input swipe 937 305 937 305 90
 	sleep 5
+	# The name's field tapped, at 540,316 in the dialog: the keyboard stayed
+	# with the first screen's field once, and "al" went there.
+	on_phone input swipe 540 316 540 316 90
+	sleep 1
 	on_phone input text al
 	sleep 1
-	on_phone input swipe 540 462 540 462 90
+	# A moment after the Tab: text sent as the focus moves loses its first
+	# letter ("l" for "al", measured).
+	on_phone input keyevent 61
 	sleep 1
 	on_phone input text "$password"
 	sleep 1
@@ -76,7 +84,7 @@ grep -q 'login:al ran rrpc status' "$work/daemon.log"
 check $? "and its window reads that machine"
 
 # Stopped, the app's host goes with it and so does the visit; the machine is
-# remembered, and its button is the one under "Use this code".
+# remembered, and "Log in to somebody else's machine" chooses it.
 on_phone am force-stop "$app"
 sleep 3
 app_up

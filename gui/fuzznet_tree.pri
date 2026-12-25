@@ -1,12 +1,12 @@
 # gui/fuzznet_tree.pri -- fuzznet's machine list, for the fleet tab
 # (project.md 10.1120, fuzznet sec 1992).
 #
-# **`fzn_estate_tree` and nothing else of fuzznet's GUI**, compiled here as
-# qtkit's sources are, since fuzznet builds no archive of its widgets: what it
-# calls of fuzznet is the typed client, `make client-lib`'s archive, which
-# gui/Makefile builds into build-fuzznet-client/ (a phone's, beside its node).
-# diskcfgd takes it the same way. Included by gui.pro and by every window test
-# that builds the whole window.
+# **`fzn_estate_tree`**, compiled here as qtkit's sources are, since fuzznet
+# builds no archive of its widgets: what it calls of fuzznet is the typed
+# client, `make client-lib`'s archive, which gui/Makefile builds into
+# build-fuzznet-client/ (a phone's, beside its node). diskcfgd takes it the
+# same way. Included by gui.pro and by every window test that builds the whole
+# window; the phone's pairing view is fuzznet_pair.pri, on top of this.
 FUZZNET_ROOT = $$PWD/../fuzznet
 INCLUDEPATH += $$FUZZNET_ROOT
 SOURCES += $$FUZZNET_ROOT/gui/estate_tree.cpp

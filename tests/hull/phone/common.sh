@@ -106,9 +106,9 @@ type_in() {
 paired() {
 	[ "$(python3 -I "$here/ask.py" "$(cat "$work/socket")" "get invite")" = "ok 0" ]
 }
-# A finger's tap on the field and on "Use this code", whose places are the
-# pairing screen's at hull.conf's size. A tap that came too soon is tried
-# again, the field emptied first.
+# A finger's tap on the field and on Join beside it, whose places are the
+# pairing screen's at hull.conf's size (fuzznet's view, 10.1122). A tap that
+# came too soon is tried again, the field emptied first.
 pair_by_code() {
 	app_up
 	attempt=0
@@ -124,14 +124,14 @@ pair_by_code() {
 		# Another app's "isn't responding" lies over the screen, on a starved phone.
 		over=$(on_phone dumpsys window | sed -n 's/.*mCurrentFocus.*Not Responding: \([A-Za-z0-9_.]*\).*/\1/p' | head -n 1)
 		[ -z "$over" ] || [ "$over" = "$app" ] || on_phone am force-stop "$over"
-		on_phone input swipe 540 560 540 560 90
+		on_phone input swipe 430 305 430 305 90
 		sleep 1
 		on_phone input keyevent 123
 		on_phone input keyevent $(printf '67 %.0s' $(seq 1 200))
 		type_in "$code"
 		on_phone input keyevent 111
 		sleep 1
-		on_phone input swipe 540 640 540 640 90
+		on_phone input swipe 937 305 937 305 90
 		looks=0
 		until paired || [ "$looks" -ge 15 ]; do
 			sleep 2

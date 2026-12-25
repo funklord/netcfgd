@@ -41,7 +41,7 @@
 #include <QFileInfo>
 #ifdef Q_OS_ANDROID
 #  include <qtkit/qtkit_back_key.h>
-#  include "phone/pair_view.h"
+#  include "phone/pair_page.h"
 #  include "phone/phone_host.h"
 #  include <QJniObject>
 #  include <QStandardPaths>

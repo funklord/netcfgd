@@ -74,13 +74,14 @@ android {
 	# fuzznet's floor: it builds at 28, which is the node riding in the app.
 	ANDROID_MIN_SDK_VERSION = 28
 	# The first screen (10.720), only here: a desktop has no use for a camera.
+	# fuzznet's pairing view under netcfgd's page (10.1122), its camera by Qt
+	# Multimedia.
 	QT += multimedia
-	# The root's copy, not fuzznet's nested one (project.md 10.923).
-	QUIRC = $$PWD/../quirc/lib
-	INCLUDEPATH += $$QUIRC $$PWD/src/phone
-	SOURCES += src/phone/phone_host.cpp src/phone/code_reader.cpp src/phone/pair_view.cpp \
-		$$QUIRC/quirc.c $$QUIRC/decode.c $$QUIRC/identify.c $$QUIRC/version_db.c
-	HEADERS += src/phone/phone_host.h src/phone/code_reader.h src/phone/pair_view.h
+	DEFINES += FZN_CAMERA_ON
+	include(fuzznet_pair.pri)
+	INCLUDEPATH += $$PWD/src/phone
+	SOURCES += src/phone/phone_host.cpp src/phone/pair_page.cpp
+	HEADERS += src/phone/phone_host.h src/phone/pair_page.h
 	# The node, as gui/Makefile builds it. A `lib*.so` because that is what
 	# Android extracts and marks executable; it is a program.
 	ANDROID_EXTRA_LIBS += $$NETCFGD_HOST_LIB

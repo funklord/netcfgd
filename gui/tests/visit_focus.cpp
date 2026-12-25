@@ -6,8 +6,8 @@
  *   On a phone a dialog is a page over the window (in_window.h), and a
  *   widget's show() gives it no focus where a window's does. The phone's first
  *   screen opens the login for a visitor's code as such a page, and a finger's
- *   tap on "Use this code" gives that button the focus as it lifts (qtkit's
- *   word_committer). The page hid the button while nothing in the dialog
+ *   tap on Join, under fuzznet's pairing view since 10.1122, gives that button
+ *   the focus as it lifts (qtkit's word_committer). The page hid the button while nothing in the dialog
  *   could be seen yet to take the focus on, so it stayed with the hidden
  *   button: the name typed next went nowhere, and the login was refused
  *   (`make hull-phone-visit`). So the tap is made here as a finger's, on
@@ -24,7 +24,8 @@
 #include "../src/another_host_dialog.h"
 #include "../src/in_window.h"
 #include "../src/layout.h"
-#include "../src/phone/pair_view.h"
+#include "../src/phone/pair_page.h"
+#include <gui/pair_view.h>
 
 #include <qtkit/qtkit_sheet.h>
 #include <qtkit/qtkit_start.h>
@@ -120,16 +121,27 @@ int main(int argc, char **argv)
 	});
 	stuck.start(20000);
 
-	ncfg_pair_view view(home.path() + QStringLiteral("/no-node.sock"));
+	ncfg_pair_page view(home.path() + QStringLiteral("/no-node.sock"));
 	view.resize(420, 820);
 	view.show();
 	view.activateWindow();
 	check(QTest::qWaitForWindowActive(&view), "the first screen is up and in front");
-	auto *typed = view.findChild<QLineEdit *>(QStringLiteral("typed"));
-	auto *use = view.findChild<QPushButton *>(QStringLiteral("use"));
+	/* fuzznet's view names neither: its one line, and the button saying Join. */
+	auto      *typed = view.pairing()->findChild<QLineEdit *>();
+	QPushButton *use = nullptr;
+
+	for (QPushButton *button : view.pairing()->findChildren<QPushButton *>()) {
+		if (button->text() == QStringLiteral("Join")) {
+			use = button;
+		}
+	}
+	check(typed && use, "the first screen has a field for the code and Join beside it");
+	if (!typed || !use) {
+		return 1;
+	}
 	const QString visit_code = QStringLiteral("FZL1:ABCDEFGHIJKLMNOP");
 
-	/* ---- a finger's tap on "Use this code" ---- */
+	/* ---- a finger's tap on Join ---- */
 	QTest::mouseClick(view.windowHandle(), Qt::LeftButton, {}, typed->mapTo(&view, typed->rect().center()));
 	QTest::keyClicks(typed, visit_code);
 	check(QApplication::focusWidget() == typed, "the code is typed in its field",
@@ -139,17 +151,23 @@ int main(int argc, char **argv)
 		QTest::mousePress(view.windowHandle(), Qt::LeftButton, {}, at);
 		QTest::qWait(90);
 		QTest::mouseRelease(view.windowHandle(), Qt::LeftButton, {}, at);
+		/* The page asks for the login once fuzznet's view has offered it the
+		 * code, from the event loop. */
+		QTest::qWait(1000);
 	});
 	check(tapped == QStringLiteral("login_name"),
-	      "a tap on \"Use this code\": the login has the focus in its name", tapped);
+	      "a tap on Join: the login has the focus in its name", tapped);
 	check(QApplication::focusWidget() && QApplication::focusWidget()->isVisible() &&
 	          QApplication::focusWidget()->window() == &view,
 	      "  and cancelled, the first screen has it again", named(QApplication::focusWidget()));
 
 	/* ---- Return in the code's field ---- */
 	typed->setFocus();
-	const QString returned = focus_while<ncfg_another_host_dialog>(
-	    &view, [&]() { QTest::keyClick(typed, Qt::Key_Return); });
+	QTest::keyClicks(typed, visit_code);
+	const QString returned = focus_while<ncfg_another_host_dialog>(&view, [&]() {
+		QTest::keyClick(typed, Qt::Key_Return);
+		QTest::qWait(1000);
+	});
 	check(returned == QStringLiteral("login_name"), "Return in the code's field: the same", returned);
 
 	/* ---- a question that chose no field ---- */
