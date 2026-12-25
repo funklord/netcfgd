@@ -420,6 +420,26 @@ static int collect_overrides(const ncfg_document_t *base, ncfg_overrides_t *over
 			return 0;
 		}
 	}
+	/* A router's switch, a managed switch and a UniFi controller (10.1124):
+	 * the renderer opened all three and this list named none, so a base with
+	 * one could not be saved. */
+	for (i = 0; i < base->swconfig_count; i++) {
+		if (!ncfg_overrides_add(overrides, "swconfig", base->swconfigs[i].name, err,
+		        err_size)) {
+			return 0;
+		}
+	}
+	for (i = 0; i < base->managed_switch_count; i++) {
+		if (!ncfg_overrides_add(overrides, "managed_switch", base->managed_switches[i].name,
+		        err, err_size)) {
+			return 0;
+		}
+	}
+	for (i = 0; i < base->unifi_count; i++) {
+		if (!ncfg_overrides_add(overrides, "unifi", base->unifis[i].name, err, err_size)) {
+			return 0;
+		}
+	}
 	return 1;
 }
 

@@ -34,11 +34,12 @@ import pathlib
 import re
 import sys
 
-RENDERER = [
-	pathlib.Path("c/src/compile/render.c"),
-	pathlib.Path("c/src/compile/render_link.c"),
-	pathlib.Path("c/src/compile/render_device.c"),
-]
+# Every renderer file, by glob. **A list hid `managed_switch`**: it named
+# three files, so render_managed_switch.c's opening was never read, and a
+# base with a managed switch could not be saved either (10.1124).
+RENDERER = sorted(pathlib.Path("c/src/compile").glob("render*.c"))
+# Fewer than this and the glob has stopped matching what it was written for.
+RENDERER_FLOOR = 4
 SAVER = pathlib.Path("c/src/host/profile_save.c")
 
 
@@ -50,6 +51,9 @@ def without_comments(text):
 def opened_kinds():
 	"""Each kind `ncfg_render_opening` is called with, and where."""
 	kinds = {}
+	if len(RENDERER) < RENDERER_FLOOR:
+		sys.exit(f"override_coverage_gate: {len(RENDERER)} renderer file(s), fewer than"
+		         f" {RENDERER_FLOOR}, so the glob is wrong and this would check little")
 	for path in RENDERER:
 		if not path.exists():
 			sys.exit(f"{path}: missing, so this gate would check nothing")

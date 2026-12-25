@@ -7143,6 +7143,15 @@ stale gate, except where a gate's own list of files was the fault.
   field, SNMPv3 and v2c, and holds the rendering to each and to the round
   trip; with the `uplinks` line taken out of the renderer it fails.
 
+- **A save refused for a redefinition** (`tool/override_coverage_gate.py`).
+  The renderer opened `swconfig` and `unifi`, and `collect_overrides` named
+  neither, so `ncfg profile save` on a machine whose base defines one wrote
+  it bare and was refused. `managed_switch` was the same and the gate could
+  not see it, its list of renderer files being the field gate's; it globs
+  `render*.c` now too. `cli_profile_test` saves a base holding all three,
+  which failed for `swconfig switch0` first, and each is written as an
+  override.
+
 ## 10.1123 The window shows and edits the switches and controllers this host sets {#gui-switches-unifi}
 
 Status:  settled 2026-12-25

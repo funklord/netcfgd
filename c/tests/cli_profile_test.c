@@ -884,6 +884,56 @@ static void a_device_the_base_only_implies_is_not_an_override(void)
 	reset();
 }
 
+/*
+ * A router's switch, a managed switch and a UniFi controller (10.1093,
+ * 10.1117, 10.1114) the base defines, restated by a save. The renderer opened
+ * each and `collect_overrides` named none, so the snapshot wrote them bare and
+ * the proof compile refused the save for a redefinition (10.1124).
+ */
+static void the_switch_and_controller_blocks_save_as_overrides(void)
+{
+	static const char *const base =
+	    "swconfig \"switch0\" {\n\tvlans = [\"1: 0 2 3 4 6t\", \"2: 1 6t\"]\n}\n"
+	    "managed_switch \"core\" {\n\taddress = \"10.0.0.2\"\n"
+	    "\tsnmp {\n\t\tuser = \"netcfgd\"\n"
+	    "\t\tauth_secret = \"@secret:core-auth\"\n"
+	    "\t\tprivacy_secret = \"@secret:core-privacy\"\n\t}\n"
+	    "\tuplinks = [\"24\"]\n\tvlans = [\"1: 1 2 24\", \"10: 4 24t\"]\n}\n"
+	    "unifi \"office\" {\n\turl = \"https://192.0.2.1\"\n"
+	    "\tapi_key = \"@secret:unifi-office\"\n"
+	    "\tcertificate = \"sha256:3b1f00112233445566778899aabbccddeeff00112233445566778899"
+	    "aabbccdd\"\n\tvlan \"staff\" { id = 10 }\n}\n";
+	static const char *const overrides[] = { "override swconfig \"switch0\"",
+		"override managed_switch \"core\"", "override unifi \"office\"" };
+	const char *positional[2];
+	char        err[NCFG_ERROR_MAX];
+	char        path[512];
+	char       *saved;
+	size_t      at;
+
+	reset();
+	(void)snprintf(path, sizeof(path), "%s/netcfgd.conf", config_dir);
+	(void)testdir_write(path, base, strlen(base));
+
+	positional[0] = "save";
+	positional[1] = "fresh";
+	check(run_profile(positional, 2u, err, sizeof(err)),
+	    "a base with a swconfig, a managed switch and a UniFi controller saves");
+	if (err[0] != '\0') {
+		detail("said", err);
+	}
+	(void)snprintf(path, sizeof(path), "%s/profile/fresh/00-saved.conf", config_dir);
+	saved = testdir_read(path, NULL);
+	for (at = 0; at < sizeof(overrides) / sizeof(overrides[0]); at++) {
+		check(saved && strstr(saved, overrides[at]) != NULL, overrides[at]);
+	}
+	if (saved) {
+		detail("saved", saved);
+	}
+	free(saved);
+	reset();
+}
+
 static void the_set_change_save_workflow_keeps_what_is_running(void)
 {
 	const char      *positional[3];
@@ -1274,6 +1324,7 @@ int main(void)
 	list_reports_both_layers_and_who_owns_a_name();
 	the_set_change_save_workflow_keeps_what_is_running();
 	a_device_the_base_only_implies_is_not_an_override();
+	the_switch_and_controller_blocks_save_as_overrides();
 	saving_over_a_profile_needs_saying_so();
 	json_answers_every_profile_subcommand_in_one_word();
 	json_list_is_the_socket_payload_with_the_tag_off();
