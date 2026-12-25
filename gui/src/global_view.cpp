@@ -149,9 +149,11 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	 * to tell a person what the boxes are for. */
 	auto *upnp_words = new QLabel(tr("UPnP and NAT-PMP, mapped on"), this);
 	upnp_row->addWidget(upnp_words);
-	/* The machine's links offered (choice_edit.h). */
-	upnp_uplink =
-	    new qtkit_choice_edit(connection ? connection->link_names() : QStringList(), this);
+	/* The machine's links offered (choice_edit.h), once the tab's read has them:
+	 * read here, on the window's thread, they were three statuses of the host
+	 * before the window could show -- 24 calls of a phone's host one after
+	 * another, 10 s of a window not yet there (10.1122). */
+	upnp_uplink = new qtkit_choice_edit(QStringList(), this);
 	upnp_uplink->setObjectName(QStringLiteral("global_upnp_uplink"));
 	upnp_uplink->setPlaceholderText(tr("uplink, wan0"));
 	ncfg_wide_enough(upnp_uplink->lineEdit());
@@ -161,22 +163,8 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	upnp_uplink->setToolTip(QStringLiteral(
 	    "The interface ports are mapped on: the one facing the internet, with NAT on."));
 	upnp_row->addWidget(upnp_uplink);
-	/* The LAN interfaces, ticked (word_checks.h) from the links there are and
-	 * the interfaces the document declares, so a router configured before its
-	 * card is in can still name one. */
-	QStringList lan_choices = connection ? connection->link_names() : QStringList();
-	{
-		QList<ncfg_inventory_row> rows;
-		QString                   ignored;
-		if (connection && connection->inventory(&rows, &ignored)) {
-			for (const ncfg_inventory_row &row : rows) {
-				if (row.subject == QLatin1String("interface") && !lan_choices.contains(row.name)) {
-					lan_choices << row.name;
-				}
-			}
-		}
-	}
-	upnp_lan = new ncfg_word_checks(lan_choices, QStringLiteral("global_upnp_lan"), this);
+	/* The LAN interfaces, ticked (word_checks.h), from the tab's read too. */
+	upnp_lan = new ncfg_word_checks(QStringList(), QStringLiteral("global_upnp_lan"), this);
 	upnp_lan->setToolTip(QStringLiteral(
 	    "The interfaces whose devices may ask for a mapping."));
 	upnp_button = new QPushButton(tr("turn UPnP on"), this);
@@ -187,7 +175,7 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	 * its one-line height, so the boxes inside it that wrapped were cut, and a
 	 * phone showed bond0 to erspan0 and no eth0 at all. The box layout asks the
 	 * boxes how tall they are at the width they get. */
-	auto *upnp_lan_row = new QHBoxLayout;
+	upnp_lan_row = new QHBoxLayout;
 	auto *upnp_lan_words = new QLabel(tr("for devices on"), this);
 	upnp_lan_words->setAlignment(Qt::AlignLeft | Qt::AlignTop);
 	upnp_lan_row->addWidget(upnp_lan_words, 0, Qt::AlignTop);
@@ -355,6 +343,11 @@ struct ncfg_global_read {
 	bool                    files_ok = false;
 	QList<ncfg_config_row>  files;
 	QList<ncfg_mapping_row> mapped;
+	/* UPnP's choices: the machine's links, and for its LAN those and the
+	 * interfaces the document declares, so a router configured before its card
+	 * is in can still name one. Both from one status, the read's (10.1122). */
+	QStringList             links;
+	QStringList             lans;
 };
 
 void ncfg_global_view::refresh()
@@ -376,6 +369,20 @@ void ncfg_global_view::refresh()
 		 */
 		if (!got.globals.upnp_uplink.isEmpty()) {
 			(void)reader.upnp_mappings(&got.mapped, nullptr);
+		}
+		got.links = reader.link_names();
+		got.lans = got.links;
+		{
+			QList<ncfg_inventory_row> rows;
+			QString                   ignored;
+
+			if (reader.inventory(&rows, &ignored)) {
+				for (const ncfg_inventory_row &row : rows) {
+					if (row.subject == QLatin1String("interface") && !got.lans.contains(row.name)) {
+						got.lans << row.name;
+					}
+				}
+			}
 		}
 		return got;
 	}, [this](const ncfg_global_read &got) { show_globals(got); });
@@ -467,6 +474,16 @@ void ncfg_global_view::show_globals(const ncfg_global_read &got)
 	in_use_nfs->setCurrentIndex(qMax(0, in_use_nfs->findData(globals.in_use_nfs)));
 	in_use_ssh->setCurrentIndex(qMax(0, in_use_ssh->findData(globals.in_use_ssh)));
 	in_use_estate->setCurrentIndex(qMax(0, in_use_estate->findData(globals.in_use_estate)));
+	upnp_uplink->set_choices(got.links);
+	if (got.lans != upnp_lan_words) {
+		auto *made = new ncfg_word_checks(got.lans, QStringLiteral("global_upnp_lan"), this);
+
+		made->setToolTip(upnp_lan->toolTip());
+		upnp_lan_row->replaceWidget(upnp_lan, made);
+		delete upnp_lan;
+		upnp_lan = made;
+		upnp_lan_words = got.lans;
+	}
 	upnp_on = !globals.upnp_uplink.isEmpty();
 	upnp_button->setText(upnp_on ? QStringLiteral("turn UPnP off")
 	                             : QStringLiteral("turn UPnP on"));

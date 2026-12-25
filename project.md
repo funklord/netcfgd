@@ -7975,9 +7975,39 @@ view and code reader (`gui/src/phone/pair_view`, `code_reader`, 10.720) are gone
     each got its answers. Not the app's: a host answers the port it heard
     from, and no network between a phone and a host sends that to another port. Two runs with
     the old relay and the new rig passed, so the message itself was not seen again here.
-  - **Still slow, and not explained: the first read of a node just started**, 6 to 12 s with
-    either relay (and 2 s in one start of seven); the window says "waiting for netcfgd's answer"
-    meanwhile, and the next read is answered in about a second.
+  - **The first read of a node just started was calls of the host one after another, each
+    waiting on the phone's dozing Wi-Fi** (dirigent 80). Measured, not reasoned:
+    - *Not the node.* On the desktop, a node restarted beside a netcfgd in a namespace (with
+      and without a relay like relay.py, and with 20 ms added each way) answered its first
+      `rrpc ask at HOST` in 5 to 150 ms, eight at once in 0.15 s: its keys, store and estate
+      take no such time, and nothing waits on a retry or a lookup.
+    - *On a hull phone*, strace on the phone's node and the relay logging every datagram with
+      its time (clocks within 0.08 s): the host answered each call within 10 ms of hearing it
+      and the node sent each the moment it was asked, but for the first ~10 s after the node
+      started each call's datagram took ~485 ms to reach the relay -- 20 calls at 478 to 497
+      ms, one at a time -- and ~10 ms after. The emulator's Wi-Fi is in power save with a 1000
+      TU beacon (`iw dev wlan0`). A busy radio stays awake; a call, an answer, a pause dozes.
+    - *What netcfgd made of it.* A status is ~7 KB and comes in pages of ~890 bytes, fuzznet's
+      cap on a remote answer, a call a page, each asked when the one before is answered. The
+      global tab's constructor read three statuses on the window's thread -- the link names
+      twice and the inventory, for UPnP's choices -- so 24 calls before the window could show,
+      ~10 s of it on the phone; and the links pane's read, links, inventory and link sets, read
+      three more: 24 calls, the 6 to 12 s.
+    - *Fixed.* The global tab takes those choices from its own read, off the window's thread,
+      its LAN boxes made again when the links change (`qtkit_word_checks` takes its words
+      once); and a pane's read holds one status for all it reads (`ncfg_client_hold_status`,
+      held by `ncfg_connection::read_with`; a write ends it), the links pane 24 calls to 8.
+      `gui/tests/global_load`: the tab made against a daemon three seconds slow in under 2.5 s
+      (10 156 ms before); `gui/tests/pane_wait`: one status a read, and one for the next (3
+      each with the hold left off); `client_test`: one a hold, again after a write, one a read
+      unheld.
+    - *On the phone, cold starts* (Qt's start to the window's links drawn): eight before, 3.6
+      to 18.9 s, median 10.7 (the two quickest drawn within a second of the window, so to
+      about a second), the window itself 1.8 to 11.4 s after the start; seven after, 3.7 to
+      7.2 s, median 4.3, the window 1.4 to 2.7 s. **What is left** is the 8 calls of one status
+      on a dozing radio, 1.8 to 4.0 s for the links pane's first read; and at start the window
+      asks the links pane twice, its second read 2.4 to 4.0 s more. fuzznet was told
+      (20261225T1831Z): fewer, larger answers are the next factor, and they are its to choose.
   - **A rig stopped now ends** (`common.sh`): its trap cleaned up on INT and TERM and let the
     script go on, so a `visit.sh` stopped while its phone had gone offline went on through its
     looks with no phone and no work directory. Two `visit.sh` runs at load 40 to 50 found the

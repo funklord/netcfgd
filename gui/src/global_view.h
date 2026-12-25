@@ -46,6 +46,7 @@
 class qtkit_choice_edit;
 struct ncfg_global_read;
 class QComboBox;
+class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class ncfg_word_checks;
@@ -116,6 +117,10 @@ private:
 	bool             pinned = false;
 	qtkit_choice_edit *upnp_uplink;
 	ncfg_word_checks *upnp_lan;
+	/* The words its boxes were made with, and the row it stands in: a box's
+	 * set is fixed when it is made, so new links make a new one there. */
+	QStringList       upnp_lan_words;
+	QHBoxLayout      *upnp_lan_row = nullptr;
 	QPushButton     *upnp_button;
 	/* Whether UPnP was on at the last refresh, and whether this tab's
 	 * `50-upnp` was what turned it on, which is the only file it removes. */

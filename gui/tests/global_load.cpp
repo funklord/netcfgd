@@ -31,7 +31,14 @@
 #include <QThread>
 #include <QTimer>
 
+#include <csignal>
 #include <cstdio>
+#include <cstring>
+
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -108,6 +115,72 @@ static void stop(QProcess *daemon)
 	daemon->waitForFinished(2000);
 }
 
+/*
+ * A daemon double that answers every request with an empty status, three
+ * seconds after it is asked: a process group, a child per connection, each ending by
+ * itself after ten seconds. Stopped by `stop_double`.
+ */
+static pid_t slow_double(const QByteArray &path)
+{
+	struct sockaddr_un address;
+	int                listener = socket(AF_UNIX, SOCK_STREAM, 0);
+
+	memset(&address, 0, sizeof(address));
+	address.sun_family = AF_UNIX;
+	if (listener < 0 || (size_t)path.size() >= sizeof(address.sun_path)) {
+		return -1;
+	}
+	memcpy(address.sun_path, path.constData(), (size_t)path.size() + 1u);
+	(void)unlink(path.constData());
+	if (bind(listener, (struct sockaddr *)&address, sizeof(address)) != 0 || listen(listener, 8) != 0) {
+		close(listener);
+		return -1;
+	}
+	const pid_t child = fork();
+
+	if (child != 0) {
+		close(listener);
+		return child;
+	}
+	(void)setpgid(0, 0);
+	alarm(10);
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGCHLD, SIG_IGN);
+	static const char answer[] = "{\"response\":\"status\",\"links\":[]}\n";
+	for (;;) {
+		const int fd = accept(listener, nullptr, nullptr);
+
+		if (fd < 0) {
+			_exit(1);
+		}
+		if (fork() != 0) {
+			close(fd);
+			continue;
+		}
+		close(listener);
+		for (;;) {
+			char   line[1024];
+			size_t got = 0;
+
+			while (got < sizeof(line) && read(fd, line + got, 1) == 1 && line[got++] != '\n') {
+			}
+			if (got == 0 || line[got - 1] != '\n') {
+				_exit(0);
+			}
+			sleep(3);
+			(void)!write(fd, answer, sizeof(answer) - 1u);
+		}
+	}
+}
+
+static void stop_double(pid_t daemon)
+{
+	if (daemon > 0) {
+		kill(-daemon, SIGTERM);
+		waitpid(daemon, nullptr, 0);
+	}
+}
+
 static QString country_of(ncfg_connection *connection)
 {
 	ncfg_globals globals;
@@ -126,6 +199,36 @@ int main(int argc, char **argv)
 	if (!QFile::exists(QStringLiteral(NETCFGD_BINARY))) {
 		fprintf(stderr, "global_load: skipping: %s is not built\n", NETCFGD_BINARY);
 		return 0;
+	}
+
+	/* **Made without asking the daemon** (10.1122): the UPnP choices were three
+	 * statuses read here, on the window's thread, before the window could show
+	 * -- 24 calls of a phone's host one after another. They come with the
+	 * tab's read now. Against a daemon three seconds slow, made in less: one
+	 * question asked here is past the bound, which leaves room for a loaded
+	 * machine making the widgets (708 ms once, under strace). */
+	{
+		QTemporaryDir   scratch;
+		const QByteArray path = (scratch.path() + QStringLiteral("/slow.sock")).toUtf8();
+		const pid_t     slow = slow_double(path);
+		ncfg_connection slow_connection;
+		QString         why;
+		QElapsedTimer   made;
+
+		if (slow <= 0 || !slow_connection.open(QString::fromUtf8(path), &why)) {
+			check(why, QStringLiteral("opened"), "a connection to a slow daemon double opens");
+		} else {
+			made.start();
+			{
+				ncfg_global_view slow_view(&slow_connection);
+			}
+			const qint64 took = made.elapsed();
+
+			check(took < 2500 ? QStringLiteral("at once") : QStringLiteral("%1 ms").arg(took),
+			    QStringLiteral("at once"), "the tab is made without asking the daemon");
+			slow_connection.close();
+		}
+		stop_double(slow);
 	}
 
 	QTemporaryDir work;
