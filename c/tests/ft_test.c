@@ -236,8 +236,10 @@ static void point_mic(const uint8_t kck[16], const uint8_t *aa, uint8_t seq, con
 	memcpy(said + at, ft, ft_length);
 	memset(said + at + 4, 0, 16);
 	at += ft_length;
-	memcpy(said + at, rsnx, rsnx_length);
-	at += rsnx_length;
+	if (rsnx_length) {
+		memcpy(said + at, rsnx, rsnx_length);
+		at += rsnx_length;
+	}
 	(void)use_cmac(kck, said, at, mic);
 }
 
