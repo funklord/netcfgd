@@ -1876,6 +1876,7 @@ typedef struct {
 	int    poe_capable;  /* 1, 0 */
 	char  *poe_mode;     /* auto, off, pasv24, passthrough */
 	char  *poe_watts;    /* "2.45" */
+	char  *networks_from; /* "override", or the port profile's name */
 	char  *native;       /* the native network's name */
 	char  *tagging;      /* auto, block_all, custom */
 	char **tagged;

@@ -4975,6 +4975,7 @@ static void unifi_entry_free(ncfg_unifi_entry_t *u)
 		free(port->name);
 		free(port->poe_mode);
 		free(port->poe_watts);
+		free(port->networks_from);
 		free(port->native);
 		free(port->tagging);
 		list_free(port->tagged, port->tagged_count);
@@ -5129,6 +5130,7 @@ static void read_unifi_private(const ncfg_json_doc_t *doc, uint32_t seen, ncfg_u
 		row->poe_capable = int_of(doc, one, "poe_capable", -1);
 		row->poe_mode = given_text(doc, one, "poe_mode", failed);
 		row->poe_watts = given_text(doc, one, "poe_watts", failed);
+		row->networks_from = given_text(doc, one, "networks_from", failed);
 		row->native = given_text(doc, one, "native", failed);
 		row->tagging = given_text(doc, one, "tagging", failed);
 		row->tagged = kept_list(failed, doc, ncfg_json_member(doc, one, "tagged"),
