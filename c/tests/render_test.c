@@ -2783,6 +2783,72 @@ static void a_vlans_protocol_round_trips(void)
  * access point. The second copy of a construct that has already bitten once
  * was the untested one.
  */
+/*
+ * A managed switch (10.1117) written back with every field it holds. The
+ * field gate read a list of renderer files that did not name this one, so it
+ * called all sixteen unread while the renderer wrote each (10.1124); this is
+ * the instrument that says each is written, and that it compiles again to the
+ * same switch.
+ */
+static void a_managed_switch_round_trips(void)
+{
+	static const char three[] =
+	    "managed_switch \"core\" {\n"
+	    "\taddress = \"10.0.0.2\"\n"
+	    "\tsnmp {\n"
+	    "\t\tversion = \"3\"\n"
+	    "\t\tport = 1161\n"
+	    "\t\tuser = \"netcfgd\"\n"
+	    "\t\tauth = \"sha256\"\n"
+	    "\t\tprivacy = \"aes128\"\n"
+	    "\t\tauth_secret = \"@secret:core-auth\"\n"
+	    "\t\tprivacy_secret = \"@secret:core-privacy\"\n"
+	    "\t}\n"
+	    "\tsystem_name = \"core-1\"\n"
+	    "\tlocation = \"rack 1\"\n"
+	    "\tcontact = \"noc\"\n"
+	    "\tuplinks = [\"24\"]\n"
+	    "\tvlans = [\"1: 1 2 3 24\", \"10: 4 5 24t\", \"30:\"]\n"
+	    "\tvlan_names = [\"10: staff\"]\n"
+	    "\tmanagement_vlan = 1\n"
+	    "\tport \"4\" {\n\t\talias = \"printer\"\n\t\tenabled = true\n\t\tpoe = false\n\t}\n"
+	    "\tsave = true\n"
+	    "}\n";
+	static const char two[] =
+	    "managed_switch \"edge\" {\n"
+	    "\taddress = \"10.0.0.3\"\n"
+	    "\tsnmp {\n"
+	    "\t\tversion = \"2c\"\n"
+	    "\t\tcommunity_secret = \"@secret:edge-community\"\n"
+	    "\t}\n"
+	    "}\n";
+	static const char *const written[] = {
+		"address = \"10.0.0.2\"", "version = \"3\"", "port = 1161", "user = \"netcfgd\"",
+		"auth = \"sha256\"", "privacy = \"aes128\"", "auth_secret = \"@secret:core-auth\"",
+		"privacy_secret = \"@secret:core-privacy\"", "system_name = \"core-1\"",
+		"location = \"rack 1\"", "contact = \"noc\"", "uplinks = [\"24\"]",
+		"vlans = [\"1: 1 2 3 24\", \"10: 4 5 24t\", \"30:\"]",
+		"vlan_names = [\"10: staff\"]", "management_vlan = 1", "port \"4\"",
+		"alias = \"printer\"", "enabled = true", "poe = false", "save = true",
+	};
+	char  *rendered;
+	size_t at;
+	int    all = 1;
+
+	round_trips(three, "a managed switch round trips with every field it holds");
+	round_trips(two, "a managed switch on SNMPv2c round trips with its community");
+	rendered = rendering_after_a_json_round_trip(three);
+	for (at = 0; at < sizeof(written) / sizeof(written[0]); at++) {
+		all = holds(rendered, written[at]) && all;
+	}
+	check(all, "each of a managed switch's fields is written, after a json round trip");
+	free(rendered);
+	rendered = rendering_after_a_json_round_trip(two);
+	check(holds(rendered, "community_secret = \"@secret:edge-community\"") &&
+	    holds(rendered, "version = \"2c\""), "an SNMPv2c switch keeps its version and community");
+	free(rendered);
+}
+
 static void the_writes_no_corpus_reached(void)
 {
 	char *point;
@@ -4095,6 +4161,7 @@ int main(int argc, char **argv)
 	a_default_roam_block_survives();
 	the_alias_spellings_round_trip();
 	a_vlans_protocol_round_trips();
+	a_managed_switch_round_trips();
 	the_writes_no_corpus_reached();
 	the_other_side_of_a_two_way_write();
 	a_block_at_every_default_is_left_out();

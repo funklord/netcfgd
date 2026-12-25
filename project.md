@@ -7131,6 +7131,18 @@ stale gate, except where a gate's own list of files was the fault.
   `model/swconfig_ports.c` and `ncfg/swconfig_ports.h`, which `swconfig.h`
   includes, so the planner, the apply and the backend read it as before.
 
+- **Sixteen switch fields called unread** (`tool/field_coverage_gate.py`).
+  The gate read the four renderer files it was written with, and
+  `render_managed_switch.c` was not among them; that file writes every one
+  of the sixteen and refuses, by name, what `lower_managed_switch.c` would
+  refuse, and the planner honours each -- `uplinks` and `management_vlan`
+  as the lockout refusals of 10.1117, the strings, VLAN names and PoE as
+  steps of the one op. So the gate was wrong, not the renderer: it reads
+  `render*.c` now, the set its header always named, with a floor so a glob
+  that stops matching cannot pass. `render_test` writes a switch with every
+  field, SNMPv3 and v2c, and holds the rendering to each and to the round
+  trip; with the `uplinks` line taken out of the renderer it fails.
+
 ## 10.1123 The window shows and edits the switches and controllers this host sets {#gui-switches-unifi}
 
 Status:  settled 2026-12-25

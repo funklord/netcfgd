@@ -54,12 +54,16 @@ import re
 import sys
 
 MODEL = pathlib.Path("c/src/model/document.c")
-RENDERER = [
-	pathlib.Path("c/src/compile/render.c"),
-	pathlib.Path("c/src/compile/render_link.c"),
-	pathlib.Path("c/src/compile/render_device.c"),
+# Every renderer file, by the glob the header above names. **A list was how
+# this went wrong**: render_managed_switch.c (10.1117) writes all sixteen of
+# a switch's fields and was not on it, so the gate called them unread while
+# the renderer wrote each (10.1124). A file the renderer gains is read here
+# without anybody remembering to add it.
+RENDERER = sorted(pathlib.Path("c/src/compile").glob("render*.c")) + [
 	pathlib.Path("c/src/compile/render_private.h"),
 ]
+# Fewer than this and the glob has stopped matching what it was written for.
+RENDERER_FLOOR = 5
 WAIVED = pathlib.Path("tool/renderer-unread-fields.txt")
 
 
@@ -114,6 +118,9 @@ def model_fields():
 
 def renderer_source():
 	"""The renderer's code, comments removed."""
+	if len(RENDERER) < RENDERER_FLOOR:
+		sys.exit(f"field_coverage_gate: {len(RENDERER)} renderer file(s), fewer than"
+		         f" {RENDERER_FLOOR}, so the glob is wrong and this would check little")
 	parts = []
 	for path in RENDERER:
 		if not path.exists():
