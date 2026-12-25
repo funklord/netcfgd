@@ -572,6 +572,11 @@ static void lower_radius(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	if (radius.vlan_count > 1u) {
 		qsort(radius.vlans, radius.vlan_count, sizeof(*radius.vlans), vlan_order);
 	}
+	/* A `login` block before it is refused beside it, by the count of
+	 * kinds. The two share `keys->radius`, so what it left there is freed
+	 * rather than written over, which leaked its names (10.1132). */
+	ncfg_radius_free(&keys->radius);
+	keys->has_login = 0;
 	keys->radius = radius;
 	keys->has_radius = 1;
 }
@@ -668,6 +673,9 @@ static void lower_login(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	if (login.vlan_count > 1u) {
 		qsort(login.vlans, login.vlan_count, sizeof(*login.vlans), vlan_order);
 	}
+	/* And a `radius` block's before it, the same way. */
+	ncfg_radius_free(&keys->radius);
+	keys->has_radius = 0;
 	keys->radius = login;
 	keys->has_login = 1;
 }
