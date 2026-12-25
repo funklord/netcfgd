@@ -39,6 +39,10 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <QProcess>
+#include <QThread>
+
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,6 +52,10 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+
+extern "C" {
+#include "ncfg_fuzznet.h"
+}
 
 static int failures;
 
@@ -152,6 +160,78 @@ static int peers_shown(fzn_estate_tree *tree)
 	auto *rows = tree ? tree->findChild<QTreeWidget *>() : nullptr;
 
 	return rows ? rows->topLevelItemCount() : -1;
+}
+
+/* A node that answers each line it is asked a while late, and wrongly: what is
+ * measured against it is whether the window waits for it. */
+struct slow_node {
+	std::atomic<bool> stop{false};
+	std::thread       serving;
+
+	slow_node(const QByteArray &path, int answer_ms)
+	{
+		int                listener = socket(AF_UNIX, SOCK_STREAM, 0);
+		struct sockaddr_un where;
+
+		memset(&where, 0, sizeof(where));
+		where.sun_family = AF_UNIX;
+		strncpy(where.sun_path, path.constData(), sizeof(where.sun_path) - 1u);
+		if (listener < 0 || bind(listener, (struct sockaddr *)&where, sizeof(where)) != 0 ||
+		    listen(listener, 8) != 0) {
+			fprintf(stderr, "fleet_tab: the slow node could not listen at %s\n", path.constData());
+			if (listener >= 0) {
+				close(listener);
+			}
+			return;
+		}
+		struct timeval tick = {0, 100000};
+
+		setsockopt(listener, SOL_SOCKET, SO_RCVTIMEO, &tick, sizeof(tick));
+		serving = std::thread([this, listener, answer_ms]() {
+			while (!stop) {
+				int  client = accept(listener, nullptr, nullptr);
+				char line[600];
+
+				if (client < 0) {
+					continue;
+				}
+				if (read(client, line, sizeof(line)) > 0) {
+					usleep((useconds_t)answer_ms * 1000u);
+					(void)!write(client, "error nothing here\n", 19);
+				}
+				close(client);
+			}
+			close(listener);
+		});
+	}
+	~slow_node()
+	{
+		stop = true;
+		if (serving.joinable()) {
+			serving.join();
+		}
+	}
+};
+
+/* Until the list has nothing asked of a node, at most `ms`. */
+static bool settled(fzn_estate_tree *tree, int ms = 10000)
+{
+	QElapsedTimer waited;
+
+	waited.start();
+	while (tree->busy() && waited.elapsed() < ms) {
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	}
+	return !tree->busy();
+}
+
+/* The first peer the list shows, in its peers view. */
+static QString first_peer(fzn_estate_tree *tree)
+{
+	auto *rows = tree ? tree->findChild<QTreeWidget *>() : nullptr;
+
+	return rows && rows->topLevelItemCount() > 0
+	    ? rows->topLevelItem(0)->data(0, Qt::UserRole + 1).toString() : QString();
 }
 
 int main(int argc, char **argv)
@@ -321,31 +401,112 @@ int main(int argc, char **argv)
 		check(false, "the fleet tab has Compare settings");
 	}
 
-	/* A phone asks its own host, whose rows are fuzznet's, and shows the same columns. */
+	/* A phone's list is its own node's (10.1129): fuzznet's built-in hold, switch,
+	 * settings and the rest, asked of the node off the window's thread (fuzznet sec
+	 * 2030), netcfgd's own hold and switch not offered beside them. */
 	{
-		const QList<QByteArray> alarms {
-			"aaaaaaaaaaaaaaaa,fzn.silent.b,warning,1766340000000,0,host%20b%20is%20silent",
-			"aaaaaaaaaaaaaaaa,diskcfgd.x,critical,1766340000000,1,3%20uncorrectable%20sectors" };
-		const QList<QByteArray> holds { "bbbbbbbbbbbbbbbb,1111111111111111,funk_backup,0,3600,0,4102444800",
-			"cccccccccccccccc,1111111111111111,old_x,0,60,0,1" };
-		const QHash<QString, QString> wrong = ncfg_fleet_view::read_alarms(ncfg_fleet_view::alarm_lines(alarms));
-		const QHash<QString, QString> held = ncfg_fleet_view::read_holds(ncfg_fleet_view::hold_json(holds), 1000);
-		const QString                 key(64, QLatin1Char('d'));
+		QTemporaryDir    own(QStringLiteral("/tmp/ncf.XXXXXX"));
+		const QByteArray slow_path = QFile::encodeName(own.path() + QStringLiteral("/slow.sock"));
+		{
+			slow_node        slow(slow_path, 1000);
+			const QStringList one { up };
+			ncfg_fleet_view  phone([&one]() { return one; }, nullptr, QString::fromUtf8(slow_path));
+			fzn_estate_tree *list = phone.machine_tree();
 
-		check(wrong.value(QStringLiteral("aaaaaaaaaaaaaaaa")) ==
-		          QStringLiteral("2: critical diskcfgd.x: 3 uncorrectable sectors"),
-		      "a phone's own list of the alarms shows the worst first",
-		      wrong.value(QStringLiteral("aaaaaaaaaaaaaaaa")));
-		check(held.value(QStringLiteral("bbbbbbbbbbbbbbbb")) == QStringLiteral("1: funk_backup") && held.size() == 1,
-		      "  and its list of the holds those that stand");
-		check(ncfg_fleet_view::host_line({ QStringLiteral("hold"), key, QStringLiteral("60"), QStringLiteral("window") }) ==
-		              "add hostup dddddddddddddddd phone_window 3600" &&
-		          ncfg_fleet_view::host_line({ QStringLiteral("release"), key, QStringLiteral("window") }) ==
-		              "remove hostup dddddddddddddddd phone_window" &&
-		          ncfg_fleet_view::host_line({ QStringLiteral("turn-on"), key }) == "set hostup dddddddddddddddd on" &&
-		          ncfg_fleet_view::host_line({ QStringLiteral("turn-off"), key }) == "set hostup dddddddddddddddd off" &&
-		          ncfg_fleet_view::host_line({ QStringLiteral("reload") }).isEmpty(),
-		      "  and it holds, lets go and switches a machine by its own host");
+			phone.set_wait(1500);
+			list->show_peers(true);
+			check(round_of(&phone), "a phone's round ends, its node slow");
+			list->choose(up);
+			const QStringList words = list->actions();
+			check(words.count(QStringLiteral("Keep it up for an hour")) == 1 &&
+			          words.count(QStringLiteral("Turn on")) == 1 && words.contains(QStringLiteral("Lost or stolen...")),
+			      "  its list offers fuzznet's own actions, once each", words.join(QStringLiteral(", ")));
+			int    ticks = 0;
+			QTimer ticking;
+
+			ticking.setInterval(50);
+			QObject::connect(&ticking, &QTimer::timeout, [&ticks]() { ticks++; });
+			QElapsedTimer took;
+
+			took.start();
+			ticking.start();
+			const bool   asked = phone.hold_selected(60);
+			const qint64 back = took.elapsed();
+
+			while (took.elapsed() < 700) {
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+			}
+			ticking.stop();
+			check(asked && back < 300 && ticks >= 8 && list->busy(),
+			      "  a hold asked of a node a second slow returns at once, the window running",
+			      QStringLiteral("asked %1, back in %2 ms, %3 ticks of 50 ms, busy %4")
+			          .arg(asked).arg(back).arg(ticks).arg(list->busy()));
+			list->stop_asking();
+		}
+
+		/* A real node: what the list asks lands on it. */
+		const QString ncfg_real = QDir(QCoreApplication::applicationDirPath() + QStringLiteral("/../../../../c"))
+		                              .absoluteFilePath(QStringLiteral("ncfg"));
+		const QString node_socket = own.path() + QStringLiteral("/node.sock");
+		const int     port = 35000 + (int)(QCoreApplication::applicationPid() % 400);
+		QProcess      node;
+
+		QDir().mkpath(own.path() + QStringLiteral("/node"));
+		(void)QFile::setPermissions(own.path() + QStringLiteral("/node"),
+		                            QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+		node.setProgram(QStringLiteral("timeout"));
+		node.setArguments({ QStringLiteral("-k"), QStringLiteral("5"), QStringLiteral("120"), ncfg_real,
+		                    QStringLiteral("host"), QStringLiteral("--fuzznet-dir=%1/node").arg(own.path()),
+		                    QStringLiteral("--socket=%1").arg(node_socket), QStringLiteral("--no-log-file"),
+		                    QStringLiteral("--udp-port=%1").arg(port),
+		                    QStringLiteral("--fuzznet-service=%1").arg(NCFG_FUZZNET_SERVICE),
+		                    QStringLiteral("--fuzznet-product=%1").arg(NCFG_FUZZNET_PRODUCT) });
+		node.setStandardOutputFile(QProcess::nullDevice());
+		node.setStandardErrorFile(QProcess::nullDevice());
+		node.start();
+		for (int look = 0; look < 100 && !QFile::exists(node_socket); look++) {
+			QThread::msleep(100);
+		}
+		check(QFile::exists(node_socket), "a node of the phone's own serves", ncfg_real);
+		{
+			const QStringList none;
+			ncfg_fleet_view   phone([&none]() { return none; }, nullptr, node_socket);
+			fzn_estate_tree  *list = phone.machine_tree();
+			QElapsedTimer     waited;
+
+			list->show_peers(true);
+			check(round_of(&phone), "a round of the phone's list ends");
+			waited.start();
+			while (first_peer(list).isEmpty() && waited.elapsed() < 10000) {
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+			}
+			const QString self = first_peer(list);
+			check(self.size() == 64, "  its rows are the node's, read off the window's thread", list->lines().join('\n'));
+			list->choose(self);
+			const bool held = phone.hold_selected(60);
+
+			check(held && settled(list) &&
+			          list->asked(self).startsWith(QStringLiteral("Keep it up for an hour: Held up")),
+			      "  a hold is fuzznet's, and its answer lands on the row", list->asked(self));
+			char reply[4096] = "";
+			char why[256] = "";
+			int  silent = 0;
+
+			check(ncfg_fuzznet_ask(node_socket.toUtf8().constData(), "list hostup 0", reply, sizeof(reply), 5000,
+			                       &silent, why, sizeof(why)) && strstr(reply, "kept-up"),
+			      "  and stands on the node, as fuzznet keeps it", QString::fromUtf8(reply[0] ? reply : why));
+			check(phone.switch_selected(true) && settled(list) &&
+			          list->asked(self).startsWith(QStringLiteral("Turn on: Turned on")),
+			      "  the switch is fuzznet's", list->asked(self));
+			check(phone.hold_selected(0) && settled(list) &&
+			          list->asked(self).startsWith(QStringLiteral("Let it go: Let go")),
+			      "  and so is letting go", list->asked(self));
+		}
+		node.terminate();
+		if (!node.waitForFinished(5000)) {
+			node.kill();
+			node.waitForFinished(2000);
+		}
 	}
 
 	/* The estate's file published (0350): `ncfg config publish FILE` through what asks for

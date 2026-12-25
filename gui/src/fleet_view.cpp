@@ -47,13 +47,20 @@
 #endif
 
 #include <QCoreApplication>
+#include <QFile>
+#include <QLoggingCategory>
 #include <memory>
 #include <QPointer>
 #include <QThreadPool>
 
+#include <cstring>
+
 extern "C" {
 #include "ncfg_fuzznet.h"
+#include <local/rpc.h>
 }
+
+Q_LOGGING_CATEGORY(ncfg_fleet_log, "netcfgd.gui.fleet", QtInfoMsg)
 
 /* What `ncfg status --at` takes up on a node at once, and how often the tab
  * asks while it is in front. */
@@ -61,15 +68,29 @@ static const int MOST_AT_ONCE = 4;
 static const int ROUND_EVERY = 60000;
 /* `reload --at estate` waits on every host's round. */
 static const int ACTION_WAIT = 120000;
+/* One line asked of the person's own node for the tree (10.1129): local, so a
+ * node that does not answer in this long is not going to. */
+static const int NODE_WAIT = 5000;
 /* The suffix under which a machine's latest standing hold's end is kept beside
  * its holds, for fuzznet's list to say "held by N until ..." (10.1120). */
 static const QString UNTIL_KEY = QStringLiteral("@until");
 
-ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *parent)
+ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *parent,
+                                 const QString &node)
     : QWidget(parent), members(std::move(members))
 {
-	/* fuzznet's machine list, fed (fleet_view.h): no ask of its own. */
-	tree = new fzn_estate_tree(nullptr, nullptr, this);
+	if (node.isEmpty()) {
+		/* fuzznet's machine list, fed (fleet_view.h): no ask of its own. */
+		tree = new fzn_estate_tree(nullptr, nullptr, this);
+	} else {
+		/* The person's own node's list (10.1129): its built-ins asked of the
+		 * node off the window's thread, by an ask that is safe there. */
+		node_path = new QByteArray(QFile::encodeName(node));
+		tree = new fzn_estate_tree(&ncfg_fleet_view::node_ask, (void *)node_path, this);
+		tree->ask_from_threads(true);
+		qCInfo(ncfg_fleet_log, "the machine list is the node's at %s, its built-ins asked off the window's thread",
+		       node_path->constData());
+	}
 	tree->setObjectName(QStringLiteral("fleet_tree"));
 	state_column = tree->add_column(tr("Answers"));
 	connectivity_column = tree->add_column(tr("Connectivity"));
@@ -85,19 +106,22 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 		        [this](QTreeWidgetItem *, int) { open_selected(); });
 	}
 	/* fuzznet's holds (10.1022) and its switch (its sec 1827), through this
-	 * machine's netcfgd and this user's grant: asked off the window's thread. */
-	add_verb(tr("Keep it up for an hour"), [](const QString &key) {
-		return QStringList { QStringLiteral("hold"), key, QStringLiteral("60"), QStringLiteral("window") };
-	});
-	add_verb(tr("Let it go"), [](const QString &key) {
-		return QStringList { QStringLiteral("release"), key, QStringLiteral("window") };
-	});
-	add_verb(tr("Turn on"), [](const QString &key) {
-		return QStringList { QStringLiteral("turn-on"), key };
-	});
-	add_verb(tr("Turn off"), [](const QString &key) {
-		return QStringList { QStringLiteral("turn-off"), key };
-	});
+	 * machine's netcfgd and this user's grant: asked off the window's thread.
+	 * On a node of the person's own they are the tree's built-ins instead. */
+	if (!node_path) {
+		add_verb(tr("Keep it up for an hour"), [](const QString &key) {
+			return QStringList { QStringLiteral("hold"), key, QStringLiteral("60"), QStringLiteral("window") };
+		});
+		add_verb(tr("Let it go"), [](const QString &key) {
+			return QStringList { QStringLiteral("release"), key, QStringLiteral("window") };
+		});
+		add_verb(tr("Turn on"), [](const QString &key) {
+			return QStringList { QStringLiteral("turn-on"), key };
+		});
+		add_verb(tr("Turn off"), [](const QString &key) {
+			return QStringList { QStringLiteral("turn-off"), key };
+		});
+	}
 
 	controls = new qtkit_flow_layout(nullptr, 0);
 	note = new QLabel(this);
@@ -458,11 +482,17 @@ void ncfg_fleet_view::draw()
 	const QDateTime       now = QDateTime::currentDateTime();
 
 	for (const QString &key : keys) {
+		answering += rows.value(key).state == QStringLiteral("answering") ? 1 : 0;
+	}
+	/* The node's own rows where the list is a node's (10.1129), given to the tree
+	 * as they are read and not here: the tree reads them again after each of its
+	 * built-ins, and an older copy given at every answer would undo that. What
+	 * netcfgd learned is its columns either way. */
+	for (const QString &key : node_read ? QStringList() : keys) {
 		const ncfg_fleet_row row = rows.value(key);
 		fzn_estate_row       peer;
 		const QString        alarms = alarmed.value(key.left(16));
 
-		answering += row.state == QStringLiteral("answering") ? 1 : 0;
 		/* No machine of its own said: fuzznet's tree groups such a peer by its
 		 * key's first 16 digits, which is how `ncfg holds` names it too. */
 		peer.peer = key;
@@ -479,7 +509,9 @@ void ncfg_fleet_view::draw()
 		peer.worst = alarms.isEmpty() ? QString() : alarms.section(QLatin1Char(' '), 1, 1);
 		peers.append(peer);
 	}
-	tree->set_rows(peers);
+	if (!node_read) {
+		tree->set_rows(peers);
+	}
 	for (const QString &key : keys) {
 		const ncfg_fleet_row row = rows.value(key);
 		fzn_estate_state     state = FZN_ESTATE_UNKNOWN;
@@ -532,6 +564,13 @@ QString ncfg_fleet_view::key_of(const QString &machine, const QString &peer) con
 {
 	if (!peer.isEmpty()) {
 		return peer;
+	}
+	/* A node's machine is its `host/machine`, not its key's start: the peer of
+	 * it that is one of netcfgd's nodes. */
+	for (const fzn_estate_row &row : node_rows) {
+		if (row.machine.compare(machine, Qt::CaseInsensitive) == 0 && keys.contains(row.peer)) {
+			return row.peer;
+		}
 	}
 	for (const QString &key : keys) {
 		if (key.left(16).compare(machine, Qt::CaseInsensitive) == 0) {
@@ -627,6 +666,11 @@ static QHash<QString, QString> read_holds_now(const QByteArray &out)
  * counted among them: a round is over when every node has answered. */
 void ncfg_fleet_view::ask_holds()
 {
+	/* A node's rows carry its holds and alarms: fuzznet's own columns. */
+	if (node_path) {
+		read_node_rows();
+		return;
+	}
 	ask_column(QStringLiteral("holds --json"), &held, &holds_asked, read_holds_now);
 	ask_column(QStringLiteral("alarms"), &alarmed, &alarms_asked, read_alarms);
 }
@@ -634,7 +678,6 @@ void ncfg_fleet_view::ask_holds()
 void ncfg_fleet_view::ask_column(const QString &verb, QHash<QString, QString> *into, bool *asked,
                                  QHash<QString, QString> (*read)(const QByteArray &))
 {
-#ifndef Q_OS_ANDROID
 	if (*asked) {
 		return;
 	}
@@ -665,127 +708,6 @@ void ncfg_fleet_view::ask_column(const QString &verb, QHash<QString, QString> *i
 	});
 	process->start(QStringLiteral("ncfg"), verb.split(QLatin1Char(' ')));
 	limit->start();
-#else
-	/* A phone has no `ncfg`, and is a host of the estate itself: its own node holds both
-	 * lists. Off the window's thread, as the statuses are. */
-	if (*asked) {
-		return;
-	}
-	*asked = true;
-	const bool                alarms = verb == QStringLiteral("alarms");
-	QPointer<ncfg_fleet_view> self(this);
-	QThread                  *worker = QThread::create([self, alarms, into, asked, read]() {
-		QList<QByteArray> listed;
-		const bool        ok = list_here(alarms ? "alarm" : "hostup", &listed);
-		const QByteArray  out = alarms ? alarm_lines(listed) : hold_json(listed);
-
-		QMetaObject::invokeMethod(qApp, [self, into, asked, read, ok, out]() {
-			if (!self) {
-				return;
-			}
-			*asked = false;
-			if (ok) {
-				*into = read(out);
-				self->draw();
-			}
-		});
-	});
-	connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-	worker->start();
-#endif
-}
-
-QByteArray ncfg_fleet_view::alarm_lines(const QList<QByteArray> &listed)
-{
-	QByteArray lines;
-
-	/* HOST,SUBJECT,LEVEL,SINCE,SEEN,TEXT, the text escaped. */
-	for (const QByteArray &one : listed) {
-		const QList<QByteArray> field = one.split(',');
-		char                    text[512];
-
-		if (field.size() != 6) {
-			continue;
-		}
-		const long length = ncfg_fuzznet_unescape(field[5].constData(), (size_t)field[5].size(), text,
-		                                          sizeof(text));
-		lines += field[0] + ' ' + field[2] + ' ' + field[1] + (field[4] == "0" ? " unseen: " : " seen: ")
-		         + QByteArray(text, length > 0 ? length : 0).replace('\n', ' ') + '\n';
-	}
-	return lines;
-}
-
-QByteArray ncfg_fleet_view::hold_json(const QList<QByteArray> &listed)
-{
-	QJsonArray holds;
-
-	/* MACHINE,HOLDER,TAG,FROM,FOR,EVERY,UNTIL */
-	for (const QByteArray &one : listed) {
-		const QList<QByteArray> field = one.split(',');
-
-		if (field.size() < 7) {
-			continue;
-		}
-		holds.append(QJsonObject { { QStringLiteral("machine"), QString::fromLatin1(field[0]) },
-		                           { QStringLiteral("tag"), QString::fromLatin1(field[2]) },
-		                           { QStringLiteral("from"), field[3].toLongLong() },
-		                           { QStringLiteral("until"), field[6].toLongLong() } });
-	}
-	return QJsonDocument(QJsonObject { { QStringLiteral("holds"), holds } }).toJson(QJsonDocument::Compact);
-}
-
-bool ncfg_fleet_view::list_here(const char *what, QList<QByteArray> *listed)
-{
-	char socket[1100];
-	int  from = 0;
-
-	if (!ncfg_fuzznet_user_socket(socket, sizeof(socket))) {
-		return false;
-	}
-	/* `ok FROM SHOWN MORE ROW...`, and no more pages than any estate has. */
-	for (int page = 0; page < 256; page++) {
-		const QByteArray line = QByteArray("list ") + what + ' ' + QByteArray::number(from);
-		char             reply[4096];
-		char             err[256];
-		int              silent = 0;
-
-		if (!ncfg_fuzznet_ask(socket, line.constData(), reply, sizeof(reply), 5000, &silent, err,
-		                      sizeof(err))) {
-			return false;
-		}
-		const QList<QByteArray> word = QByteArray(reply).simplified().split(' ');
-
-		if (word.size() < 4 || word[0] != "ok") {
-			return false;
-		}
-		*listed += word.mid(4);
-		from += word[2].toInt();
-		if (word[3] != "1" || word[2].toInt() <= 0) {
-			return true;
-		}
-	}
-	return false;
-}
-
-QByteArray ncfg_fleet_view::host_line(const QStringList &arguments)
-{
-	const QString verb = arguments.value(0);
-	const QString key = arguments.value(1).left(16);
-
-	if (key.size() != 16) {
-		return QByteArray();
-	}
-	if (verb == QStringLiteral("hold")) {
-		return QStringLiteral("add hostup %1 phone_window %2")
-		    .arg(key).arg(arguments.value(2).toInt() * 60).toLatin1();
-	}
-	if (verb == QStringLiteral("release")) {
-		return QStringLiteral("remove hostup %1 phone_window").arg(key).toLatin1();
-	}
-	if (verb == QStringLiteral("turn-on") || verb == QStringLiteral("turn-off")) {
-		return QStringLiteral("set hostup %1 %2").arg(key, verb.mid(5)).toLatin1();
-	}
-	return QByteArray();
 }
 
 bool ncfg_fleet_view::act(const QStringList &arguments, const QByteArray &input)
@@ -794,38 +716,6 @@ bool ncfg_fleet_view::act(const QStringList &arguments, const QByteArray &input)
 		return false;
 	}
 	acting = true;
-#ifdef Q_OS_ANDROID
-	/* What `ncfg` asks of root's node, asked of the phone's own. */
-	(void)input;
-	const QByteArray          line = host_line(arguments);
-	QPointer<ncfg_fleet_view> self(this);
-	QThread                  *worker = QThread::create([self, line]() {
-		char    socket[1100];
-		char    reply[1024] = "";
-		char    err[256] = "";
-		int     silent = 0;
-		const bool ok = !line.isEmpty() && ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
-		    ncfg_fuzznet_ask(socket, line.constData(), reply, sizeof(reply), 10000, &silent, err,
-		                     sizeof(err));
-		const bool    worked = ok && strncmp(reply, "ok", 2) == 0;
-		const QString said = worked ? tr("Done. The machine hears of it within a minute.")
-		                            : QString::fromUtf8(ok ? reply : err).trimmed();
-
-		QMetaObject::invokeMethod(qApp, [self, worked, said]() {
-			if (!self) {
-				return;
-			}
-			self->acting = false;
-			self->action_said = said.isEmpty() ? tr("no answer") : said;
-			self->ask_holds();
-			self->draw();
-			emit self->acted(worked, self->action_said);
-		});
-	});
-	connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-	worker->start();
-	return true;
-#else
 	auto *process = new QProcess(this);
 	auto *limit = new QTimer(process);
 
@@ -865,7 +755,6 @@ bool ncfg_fleet_view::act(const QStringList &arguments, const QByteArray &input)
 	process->closeWriteChannel();
 	limit->start();
 	return true;
-#endif
 }
 
 /*
@@ -973,6 +862,11 @@ bool ncfg_fleet_view::hold_selected(int minutes)
 		draw();
 		return false;
 	}
+	/* The tree's own on a node of the person's own (10.1129), asked off the
+	 * window's thread by fuzznet. */
+	if (node_path) {
+		return minutes > 0 ? tree->keep_up((qint64)minutes * 60) : tree->let_go();
+	}
 	return tree->ask_action(minutes > 0 ? tr("Keep it up for an hour") : tr("Let it go"));
 }
 
@@ -983,7 +877,78 @@ bool ncfg_fleet_view::switch_selected(bool on)
 		draw();
 		return false;
 	}
+	if (node_path) {
+		return tree->turn(on);
+	}
 	return tree->ask_action(on ? tr("Turn on") : tr("Turn off"));
+}
+
+size_t ncfg_fleet_view::node_ask(void *context, const char *line, char *reply, size_t reply_cap)
+{
+	const auto *socket = static_cast<const QByteArray *>(context);
+	char        why[256];
+	int         silent = 0;
+
+	if (!socket || !line || !reply || reply_cap < 2u) {
+		return 0;
+	}
+	why[0] = '\0';
+	if (!ncfg_fuzznet_ask(socket->constData(), line, reply, reply_cap, NODE_WAIT, &silent, why,
+	                      sizeof(why))) {
+		const QByteArray asked(line);
+
+		/* The verb alone: what follows may be a setting's value. */
+		qCInfo(ncfg_fleet_log, "the node at %s did not answer a %s: %s", socket->constData(),
+		       asked.left(asked.indexOf(' ')).constData(), why);
+		return 0;
+	}
+	return strnlen(reply, reply_cap - 1u);
+}
+
+/*
+ * The rows of the person's own node, the same read as the tree makes after each
+ * of its built-ins (fuzznet sec 2030), given to it as they land: on a thread of
+ * the pool, by the client on the node's socket, one read at a time. A read that
+ * fails leaves the last one shown.
+ */
+void ncfg_fleet_view::read_node_rows()
+{
+	if (!node_path || node_reading) {
+		return;
+	}
+	node_reading = true;
+	QPointer<ncfg_fleet_view> self(this);
+	const QByteArray          path = *node_path;
+
+	QThreadPool::globalInstance()->start([self, path]() {
+		auto                  client = std::make_unique<fzn_rpc_t>();
+		bool                  answered = false;
+		QList<fzn_estate_row> got;
+
+		fzn_rpc_init(client.get());
+		if ((size_t)path.size() < sizeof(client->node_socket)) {
+			memcpy(client->node_socket, path.constData(), (size_t)path.size() + 1u);
+			got = fzn_estate_rows(client.get(), &answered);
+		}
+		const QString why = answered ? QString() : QString::fromUtf8(client->error);
+
+		QMetaObject::invokeMethod(qApp, [self, got, answered, why]() {
+			if (!self) {
+				return;
+			}
+			self->node_reading = false;
+			if (!answered) {
+				qCInfo(ncfg_fleet_log, "the node's rows were not read: %s",
+				       why.isEmpty() ? "its socket's path is too long" : qPrintable(why));
+				return;
+			}
+			qCDebug(ncfg_fleet_log, "the node listed %lld rows", (long long)got.size());
+			self->node_rows = got;
+			self->node_read = true;
+			self->tree->set_rows(got);
+			self->draw();
+		}, Qt::QueuedConnection);
+	});
 }
 
 void ncfg_fleet_view::add_verb(const QString &text,
@@ -1005,21 +970,6 @@ void ncfg_fleet_view::add_verb(const QString &text,
 			return answer;
 		}
 		const QStringList asked = arguments(key);
-#ifdef Q_OS_ANDROID
-		/* What `ncfg` asks of root's node, asked of the phone's own. */
-		const QByteArray line = host_line(asked);
-		char             socket[1100];
-		char             reply[1024] = "";
-		char             err[256] = "";
-		int              silent = 0;
-		const bool       ok = !line.isEmpty() && ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
-		    ncfg_fuzznet_ask(socket, line.constData(), reply, sizeof(reply), 10000, &silent, err,
-		                     sizeof(err));
-
-		answer.done = ok && strncmp(reply, "ok", 2) == 0;
-		answer.words = answer.done ? tr("Done. The machine hears of it within a minute.")
-		                           : QString::fromUtf8(ok ? reply : err).trimmed();
-#else
 		QProcess      process;
 		QElapsedTimer spent;
 
@@ -1050,7 +1000,6 @@ void ncfg_fleet_view::add_verb(const QString &text,
 
 		answer.done = process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 		answer.words = said.isEmpty() ? tr("no answer") : said.section(QLatin1Char('\n'), -1);
-#endif
 		const bool    worked = answer.done;
 		const QString words = answer.words;
 

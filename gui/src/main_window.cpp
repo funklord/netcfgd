@@ -356,6 +356,17 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 * no estate is the person this window is for, and an empty tab about
 	 * nodes would be one more thing to not understand. */
 	if (nodes->count() > (ncfg_device_has_local() ? 1 : 0)) {
+		/* **A phone's list is its own node's** (10.1129): the phone is a host of
+		 * the estate, and fuzznet's hold, switch and settings are asked of it.
+		 * A desktop's person holds a machine through root's netcfgd instead. */
+		QString own_node;
+#ifdef Q_OS_ANDROID
+		char own_socket[1100];
+
+		if (ncfg_fuzznet_user_socket(own_socket, sizeof(own_socket))) {
+			own_node = QString::fromUtf8(own_socket);
+		}
+#endif
 		fleet = new ncfg_fleet_view([this]() {
 			/* **What the last look found** (10.1110), not a look of its own:
 			 * that asked fuzznet on the window's thread, up to 4 s a time
@@ -376,7 +387,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 				}
 			}
 			return found;
-		}, tabs);
+		}, tabs, own_node);
 		connect(fleet, &ncfg_fleet_view::reported, this, &ncfg_main_window::note);
 		connect(fleet, &ncfg_fleet_view::opened, this, [this](const QString &key) {
 			const int index = nodes->findData(key);

@@ -31,11 +31,20 @@
  * with no ask of its own, because its own asks would run on the window's
  * thread -- the freeze 10.1104 took out. So its built-in hold and switch are
  * not offered; netcfgd's are, as actions asked off the window's thread, each
- * one `ncfg` verb (a phone's own host on a phone), said in the row's Asked
- * column and stoppable.
+ * one `ncfg` verb, said in the row's Asked column and stoppable: a person at a
+ * desktop is no member of the estate, and holds a machine through root's
+ * netcfgd by their grant (10.1022), which no built-in of fuzznet's can ask.
+ *
+ * **On a node of the person's own -- a phone's -- the list is the node's**
+ * (project.md 10.1129): the tree asks that node, its rows read off the window's
+ * thread each round, and its built-ins -- the hold, the switch, a machine's
+ * settings, lost or stolen, joining -- are fuzznet's, asked off the window's
+ * thread (fuzznet sec 2030) by an ask that may be called there.
  */
 #ifndef NCFG_FLEET_VIEW_H
 #define NCFG_FLEET_VIEW_H
+
+#include <gui/estate_tree.h>
 
 #include <QByteArray>
 #include <QDateTime>
@@ -45,7 +54,6 @@
 
 #include <functional>
 
-class fzn_estate_tree;
 class qtkit_flow_layout;
 class QLabel;
 class QTimer;
@@ -68,8 +76,11 @@ class ncfg_fleet_view : public QWidget {
 
 public:
 	/* `members` lists the estate's other nodes by key, asked at each round,
-	 * so a node that joined appears without a restart. */
-	explicit ncfg_fleet_view(std::function<QStringList()> members, QWidget *parent = nullptr);
+	 * so a node that joined appears without a restart. `node`, where given, is
+	 * the socket of a fuzznet node of this person's own -- a phone's -- whose
+	 * rows and built-in actions the list then takes (10.1129). */
+	explicit ncfg_fleet_view(std::function<QStringList()> members, QWidget *parent = nullptr,
+	                         const QString &node = QString());
 	~ncfg_fleet_view() override;
 
 	/* Fill a row from `ncfg status --json`; false for what is not one. */
@@ -83,15 +94,6 @@ public:
 	 * as each machine's, by the first 16 digits of its key: how many, and the
 	 * worst said whole, "2: error netcfgd.config: the configuration ...". */
 	static QHash<QString, QString> read_alarms(const QByteArray &out);
-	/* fuzznet's own rows of its alarms and its holds, as `ncfg alarms` and `ncfg holds
-	 * --json` say them, for a phone, which has no `ncfg` and asks its own host. */
-	static QByteArray alarm_lines(const QList<QByteArray> &listed);
-	static QByteArray hold_json(const QList<QByteArray> &listed);
-	/* The line a phone's own host is asked for what `ncfg ARGUMENTS` does here: hold,
-	 * release, turn-on and turn-off; empty for anything else. */
-	static QByteArray host_line(const QStringList &arguments);
-	/* Every row of `list WHAT` at this user's own host; waits, so off the window's thread. */
-	static bool list_here(const char *what, QList<QByteArray> *listed);
 
 	/* How long one node is waited for. A probe shortens it. */
 	void set_wait(int milliseconds);
@@ -107,10 +109,12 @@ public:
 	bool seal(const QString &group, const QString &key, const QString &value);
 	/* Hold the chosen node's machine up for `minutes` through `ncfg hold`,
 	 * or let this user's hold go where it is 0 (10.1022). Asked off the
-	 * window's thread as the tree's own action, so said in its Asked column. */
+	 * window's thread as the tree's own action, so said in its Asked column;
+	 * on a node of the person's own, the tree's built-in hold and let go. */
 	bool hold_selected(int minutes);
 	/* Turn the chosen node's machine on or off through `ncfg turn-on` and
-	 * `ncfg turn-off`: on keeps it on, off hands it back to its holds. */
+	 * `ncfg turn-off`, or the tree's built-in switch on a node of the person's
+	 * own: on keeps it on, off hands it back to its holds. */
 	bool switch_selected(bool on);
 	/* FILE as the estate's file, `ncfg config publish` as root (0350): what it says shown
 	 * in a dialog, or the command to run where nothing here can ask for root. */
@@ -152,6 +156,12 @@ private:
 	void ask_let();
 	void ask_pair();
 	void ask_holds();
+	/* The node's own rows, read off the window's thread, where the list is a
+	 * node's (10.1129). */
+	void read_node_rows();
+	/* The tree's ask on that node: one line, waited for on whichever thread
+	 * calls it, keeping nothing between calls (`ask_from_threads`). */
+	static size_t node_ask(void *context, const char *line, char *reply, size_t reply_cap);
 	void ask_names(const QStringList &nameless);
 	/* One `ncfg` run a round whose output fills a column, kept as last known
 	 * where it fails: `ncfg holds` and `ncfg alarms`. */
@@ -167,6 +177,13 @@ private:
 	void set_note(const QString &text);
 
 	std::function<QStringList()>  members;
+	/* The socket of the person's own node, where the list is its (10.1129); never
+	 * freed, since the tree's threads are detached and may outlive this view. */
+	const QByteArray             *node_path = nullptr;
+	/* What the node last said its rows are, and whether it has said. */
+	QList<fzn_estate_row>         node_rows;
+	bool                          node_read = false;
+	bool                          node_reading = false;
 	fzn_estate_tree              *tree;
 	qtkit_flow_layout            *controls;
 	QLabel                       *note;

@@ -7073,6 +7073,52 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1129 A phone's machine list is its node's, with fuzznet's built-ins {#gui-machine-list-node}
+
+Status:  settled 2026-12-25
+Decides: gui-machine-list-node
+
+fuzznet 4c65838b (its sec 2030, in the pin 7c26dda7) asks every built-in of `fzn_estate_tree` off
+the window's thread: an act returns whether it was asked, a program waits on `busy()`, and a
+program whose ask is safe on threads says so with `ask_from_threads(true)`. 10.1120 had taken
+none of them because they asked on the window's thread (dirigent 65).
+
+- **Where the built-ins fit: a node of the person's own, which is a phone's.** The phone's app
+  runs a node and is a host of the estate (0314), so fuzznet's hold, switch, a machine's settings
+  (idle time, wake), lost or stolen, put in charge and joining are asked of it as of any
+  member's. `ncfg_fleet_view` takes the node's socket (`main_window` gives it on Android), builds
+  the tree with an ask on it -- `ncfg_fuzznet_ask`, a connection a line, nothing kept between
+  calls, so `ask_from_threads(true)` -- and `hold_selected` and `switch_selected` are the tree's
+  `keep_up`, `let_go` and `turn`.
+- **Dropped, as fuzznet's own now:** the phone's `add hostup KEY phone_window`, `remove hostup`
+  and `set hostup KEY on|off` lines (`host_line`), the four asked actions on a phone, and the
+  phone's reads of `list alarm` and `list hostup` made into `ncfg alarms` and `ncfg holds --json`
+  output (`list_here`, `alarm_lines`, `hold_json`): the node's rows carry the holds, until when,
+  the alarms and the worst of them. A hold from the list now has fuzznet's tag `kept-up`, not
+  `phone_window`; one made under the old tag is let go by its own expiry.
+- **The rows are the node's.** After each built-in the tree reads the node's rows again and shows
+  them (`take`); rows fed beside them would swap with them at every act. So on a node the list
+  shows what `fzn_estate_rows` reads of it, off the window's thread once a round
+  (`read_node_rows`), and netcfgd's columns -- Answers, Connectivity, Primary, Links up, Answered
+  -- are cells on those rows by the peer's key. Until the node has answered once, the rows are
+  fed as on a desktop. A machine row is a node's `host/machine`, not its key's start, so the
+  chosen machine's netcfgd peer is found in those rows.
+- **Not taken on a desktop, and why:** its person is no member of the estate and has none of
+  fuzznet's verbs; a hold or a switch is root's netcfgd's `hostup` procedure, judged by the
+  person's grant (10.1022, 0347), which no built-in can ask. So the desktop keeps 10.1120's four
+  asked actions, each one `ncfg` verb on the action's thread, and the tree has no ask there.
+- **Kept, and told to fuzznet** (its inbox, 20261225T1017Z): a desktop action says it ended
+  (`acted`) only once the tree has taken its answer, found by polling `asking()` every 50 ms for
+  10 s at most, as there is nothing to say an answer landed; and netcfgd keeps its own copy of
+  the node's rows to find a machine's peer, the tree giving none back.
+- **Tested** by `gui/tests/fleet_tab`: on a scripted node that answers each line a second late,
+  the list offers fuzznet's actions once each (Lost or stolen among them, which netcfgd never
+  had), and a hold returns at once with the window ticking 8 or more times in 700 ms; on a real
+  node (`ncfg host`), the rows are the node's, the hold lands on the row as fuzznet's "Held up"
+  and stands on the node as `kept-up`, and the switch and letting go are fuzznet's. Positive
+  controls by hand: without `ask_from_threads(true)` the window ticked once (each line asked on
+  it); with the tree given no ask, as before, six checks failed.
+
 ## 10.1128 A dialog shown as a page takes the focus into the field it chose {#page-focus}
 
 Status:  settled 2026-12-25
@@ -7613,10 +7659,10 @@ for every program to extend, and netcfgd and diskcfgd drop their own. With fuzzn
 - **netcfgd's own verbs stay buttons under it**: Open, reload all, add to group, seal a value,
   what it may do, change together, compare settings, publish shared settings, pair a phone.
 - **Not taken, and why:** the tree's built-in hold and switch, its settings (idle time, wake),
-  "who may not", a program's choice per machine, and joining all go through the tree's own
+  "who may not", a program's choice per machine, and joining all went through the tree's own
   ask, so on the window's thread. netcfgd's hold and switch are its own (above); pairing is
-  `ncfg pair`. Taking the rest wants either the tree asking off the window's thread, which is
-  fuzznet's to offer, or a node that never waits on another host while it answers.
+  `ncfg pair`. fuzznet's sec 2030 took them off it, and a phone, whose node is its own, takes
+  them now (10.1129); a desktop's person is no member to ask them for.
 - **Built:** `estate_tree.cpp` is compiled into the window (gui/fuzznet_tree.pri), as diskcfgd
   does, and links fuzznet's `client-lib` archive, which gui/Makefile builds into
   `gui/build-fuzznet-client` with the bounds c/ uses (read by qmake from
