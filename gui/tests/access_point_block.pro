@@ -26,3 +26,6 @@ HEADERS += ../src/access_point_dialog.h ../src/ncfg_connection.h
 SOURCES += ../src/choice_edit.cpp
 SOURCES += ../src/in_window.cpp
 include(../../qtkit/qtkit.pri)
+
+# The screen a dialog is held to (10.1121).
+SOURCES += ../src/layout.cpp

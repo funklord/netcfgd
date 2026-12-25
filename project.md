@@ -7116,6 +7116,14 @@ stale gate, except where a gate's own list of files was the fault.
   window of its own and ends the app on a phone with a screen reader
   (10.1068). It is a `qtkit_combo_box`, as every other in the window.
 
+- **Eight window tests that would not link** (`tool/probe_sources_gate.py`).
+  10.1121 held the dialogs to their screen with `layout.cpp`'s
+  `ncfg_resize_to_screen`, and the access point, device and firewall
+  dialogs' tests (three of them live) did not build it; `live_config` did
+  not build `draft_dialog.cpp`, nor the access view and let-in dialog that
+  one shows, since 295dff96 gave the configuration view a first draft. Each
+  builds now, and the five that are not live pass (2026-12-25).
+
 ## 10.1123 The window shows and edits the switches and controllers this host sets {#gui-switches-unifi}
 
 Status:  settled 2026-12-25

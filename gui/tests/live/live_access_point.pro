@@ -27,3 +27,6 @@ SOURCES += ../../src/choice_edit.cpp
 HEADERS += ../../src/choice_edit.h
 SOURCES += ../../src/in_window.cpp
 include(../../../qtkit/qtkit.pri)
+
+# The screen a dialog is held to (10.1121).
+SOURCES += ../../src/layout.cpp

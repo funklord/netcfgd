@@ -27,3 +27,6 @@ HEADERS += ../../src/choice_edit.h ../../src/word_checks.h
 
 include(../../../qtkit/qtkit.pri)
 SOURCES += ../../src/in_window.cpp
+
+# The screen a dialog is held to (10.1121).
+SOURCES += ../../src/layout.cpp

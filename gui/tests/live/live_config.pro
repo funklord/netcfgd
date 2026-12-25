@@ -25,3 +25,8 @@ HEADERS += ../../src/ncfg_connection.h ../../src/config_view.h \
 # The flow layout the views put their rows in (10.990).
 include(../../../qtkit/qtkit.pri)
 SOURCES += ../../src/in_window.cpp
+
+# The first configuration a window writes where there is none (295dff96),
+# and the access view and its let-in dialog that one shows.
+SOURCES += ../../src/draft_dialog.cpp ../../src/access_view.cpp ../../src/let_in_dialog.cpp
+HEADERS += ../../src/draft_dialog.h ../../src/access_view.h ../../src/let_in_dialog.h
