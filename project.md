@@ -7193,10 +7193,39 @@ both. **The control for the code**: the same build with the registration of repo
 `plain`: the look on all 38 channels, 2.0 s to the first, and the report's four checks fail, the
 other thirteen pass.
 
+**On 5 GHz, where a narrowed look saves most** (dirigent 77; two more ways, `5ghz` as `plain` and
+`5ghz-full` as `full`, the first access point on channel 36 in SE's domain as 10.1127's walk sets
+it, the station in the world's). The walk back stands 30 s at (20, 40) first, where the link to
+the second is -72 dBm and the first is heard at -69, short of the 8 dB margin: a look there hears
+the first and does not leave, so the control's look on every channel runs to its end there and is
+measured whole. **With the report**: the second's named the first on channel 36, operating class
+115, read as 5180 MHz; every roam look was `scan finished: 2437 5180`, 0.1 s, a run's first
+once 0.3 s and once 0.4 (with the kernel's beacon hint, lifting the world domain's ban on
+initiating radiation on 5180 as it first hears the first there: it listens, and hears it); each
+look at (20, 40) heard the first at -69 and kept the report ("above it and less than 8 dB
+above"), and the roam's look heard it at -41 and the station was on it 0.4 s after the look
+began. **Without** (the control): the looks at (20, 40) ran to their end on all 38 channels in
+10.0 s and 9.9 s, the same in both runs; the roam's look was cut short when the early read heard
+the first on 5180, 3.0-3.1 s in, the station on it 3.2-3.3 s after the look began. So on 5 GHz
+the report's look is 0.1 s against 10 s whole, and the roam 0.4 s after the look began against
+3.3. **Two runs of each, all green** (17 checks `5ghz`, 16 `5ghz-full`; the longest ping gap
+1.3 s), then `ft`, `plain` and `full` once each, green. Nothing in the station needed changing:
+the operating class's frequency (`ncfg_advice_frequency`) and a look on named channels both hold
+on 5 GHz.
+
+The rig places the second 1 km off until the station is on the first: **a first join takes the
+first access point heard**, read every second while the look runs (`look` in `hold.c`), and a look
+hears 2.4 GHz first, so with both in range the station joined the second, 40 m off on channel 6,
+1 s in, before the look reached the first, 20 m off on channel 36 and 9 dB louder by the air's
+model. A roam later
+corrects it where the link falls below -70 dBm; above that the station stays on the quieter. Not
+changed here: whether a first join waits for the look's end, as a roam's yes does not, is a
+question of its own.
+
 Tests: `advice_test` (the request, the report read past a measurement report, more than are kept,
 one cut short, a request read as a report); `station_wire_test` (RM capabilities, bit 1 and bit
 0); `fuzz/advice_frame` reads every input as a report too, with a seed of hostapd's shape; `make
-hull-air-advice`.
+hull-air-advice`, five ways with `5ghz` and `5ghz-full`.
 
 **It costs 4,280 bytes by `make size`**: 5,450,024 against 10.1130's 5,445,744, inside the
 tolerance as above (ceiling 5,592,900).

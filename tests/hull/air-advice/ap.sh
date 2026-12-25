@@ -12,6 +12,13 @@
 #   full    `proto = "wpa2"` with fast roaming and no `neighbour_reports`:
 #           FT-PSK, and no neighbour report, so a roam's look is on every
 #           channel -- 802.11k's control (10.1131)
+#   5ghz    as `plain`; on a channel of 5 GHz, SE's domain (10.1131)
+#   5ghz-full  as `full`, on 5 GHz likewise: its control
+#
+# On a channel of 5 GHz the machine's kernel is set to SE's domain, its
+# regulatory database read again first (`iw reg reload`): its try at boot came
+# before the root was mounted and left the world's, where hostapd may not
+# begin there (10.1127, as tests/hull/air-walk/run.sh does).
 #
 # Where they offer neighbour reports the access points tell each other's
 # hostapd of the other, by what each hostapd says of itself (SHOW_NEIGHBOR),
@@ -44,6 +51,20 @@ mkdir -p "$etc/secrets" "$run"
 printf '%s' correcthorse > "$etc/secrets/roam"
 printf '%s' 'a roaming key both access points hold' > "$etc/secrets/roaming"
 chmod 600 "$etc/secrets/roam" "$etc/secrets/roaming"
+regdom=""
+if [ "$channel" -ge 32 ]; then
+	iw reg reload
+	sleep 1
+	iw reg set SE
+	tries=0
+	until iw reg get | grep -q 'country SE' || [ "$tries" -ge 20 ]; do
+		sleep 0.5
+		tries=$((tries + 1))
+	done
+	echo "domain: $(iw reg get | grep -m1 '^country')"
+	regdom='regdom = "SE"'
+fi
+reports="neighbour_reports = true"
 case "$way" in
 ft)
 	lan=""
@@ -72,7 +93,7 @@ access_point "roam" {
 }
 CONF
 	;;
-plain)
+plain|5ghz)
 	cat > "$etc/netcfgd.conf" <<CONF
 interface wlan0 {
 	config = "192.168.77.1/24"
@@ -82,12 +103,14 @@ access_point "roam" {
 	device            = "wlan0"
 	ssid              = "726f616d"
 	channel           = $channel
-	neighbour_reports = true
+	$reports
+	$regdom
 	wifi { psk = "@secret:roam"; proto = "wpa2" }
 }
 CONF
 	;;
-full)
+full|5ghz-full)
+	reports=""
 	cat > "$etc/netcfgd.conf" <<CONF
 interface wlan0 {
 	config = "192.168.77.1/24"
@@ -98,19 +121,20 @@ access_point "roam" {
 	ssid         = "726f616d"
 	channel      = $channel
 	fast_roaming = true
+	$regdom
 	wifi { psk = "@secret:roam"; proto = "wpa2" }
 }
 CONF
 	;;
 *)
-	echo "ap: the way is ft, plain or full, not $way"
+	echo "ap: the way is ft, plain, full, 5ghz or 5ghz-full, not $way"
 	exit 1
 	;;
 esac
 echo "bssid=$(cat /sys/class/net/wlan0/address)"
 NCFG_CONFIG_DIR=$etc NCFG_RUN_DIR=$run /payload/ncfg apply > /tmp/apply.log 2>&1
 echo "apply rc=$?"
-echo "rendered: $(grep -E '^(wpa_key_mgmt|ieee80211w|mobility_domain|bss_transition|rrm_neighbor_report)=' \
+echo "rendered: $(grep -E '^(wpa_key_mgmt|ieee80211w|mobility_domain|bss_transition|rrm_neighbor_report|hw_mode|channel|country_code)=' \
 	"$run/hostapd/wlan0.conf" 2> /dev/null | tr '\n' ' ')"
 cli() {
 	hostapd_cli -p "$run/hostapd" -i wlan0 "$@" 2>&1
@@ -118,7 +142,7 @@ cli() {
 end=$(($(date +%s) + seconds))
 timeout "$seconds" hostapd_cli -p "$run/hostapd" -i wlan0 -a /payload/event.sh > /dev/null 2>&1 &
 # This one's own neighbour report, for the other; and the other's, given to hostapd.
-if [ "$way" != full ]; then
+if [ -n "$reports" ]; then
 	tries=0
 	while [ "$tries" -lt 30 ]; do
 		own=$(cli show_neighbor | grep -i "^$(cat /sys/class/net/wlan0/address)" | head -1)

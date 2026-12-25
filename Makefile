@@ -2772,12 +2772,14 @@ hull-air-ft:
 # hostapd's BSS-TM-RESP, the radio and the kernel's word. Then 802.11k
 # (10.1131): walked back toward the first, the station's roam looks on the
 # channels the second's neighbour report named, and the kernel says which.
-# Three ways: `ft`, FT-SAE with management frames protected, the move a fast
+# Five ways: `ft`, FT-SAE with management frames protected, the move a fast
 # transition; `plain`, WPA2's passphrase, the move a join afresh to the one
 # named; `full`, FT-PSK and no neighbour report, whose look is on every
-# channel, 802.11k's control. AIR_ADVICE_WAYS runs some of them. Needs hull
-# 0.90-068, hostapd, hostapd_cli and iw.
-AIR_ADVICE_WAYS ?= ft plain full
+# channel, 802.11k's control; `5ghz`, as `plain` with the first on channel 36,
+# so the report names a neighbour on 5 GHz, and `5ghz-full`, its control,
+# `full` on 5 GHz likewise. AIR_ADVICE_WAYS runs some of them. Needs hull 0.90-068,
+# hostapd, hostapd_cli and iw.
+AIR_ADVICE_WAYS ?= ft plain full 5ghz 5ghz-full
 hull-air-advice:
 	@$(MAKE) --no-print-directory -C c
 	@for way in $(AIR_ADVICE_WAYS); do \
