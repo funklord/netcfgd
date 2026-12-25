@@ -3,13 +3,17 @@
  */
 #include "in_window.h"
 
+#include <QApplication>
 #include <QDialog>
 #include <QEvent>
 #include <QLineEdit>
+#include <QLoggingCategory>
 #include <QPointer>
 #include <QVBoxLayout>
 
 namespace {
+
+Q_LOGGING_CATEGORY(in_window_log, "netcfgd.gui.in_window", QtInfoMsg)
 
 class page;
 QList<page *> pages;
@@ -37,9 +41,13 @@ public:
 				covered << widget;
 			}
 		}
+		/* The field the dialog gave the focus to before it was shown, which
+		 * Qt forgets as it is made a widget of this. */
+		chosen = dialog->focusWidget();
 		dialog->setParent(this, Qt::Widget);
 		/* Until its own show(), which does more than its parent's would. */
 		dialog->hide();
+		dialog->installEventFilter(this);
 		/* A box is a sentence and its buttons, and keeps its size. */
 		if (qobject_cast<QMessageBox *>(dialog)) {
 			column->addWidget(dialog, 0, Qt::AlignCenter);
@@ -98,6 +106,12 @@ public:
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override
 	{
+		/* Once: shown again as a page over it goes, the focus is what it was
+		 * when that one opened (leave()). */
+		if (watched == dialog && event->type() == QEvent::Show) {
+			dialog->removeEventFilter(this);
+			take_focus();
+		}
 		/* The margins are how far Android's bars and keyboard lie over the
 		 * window, and they come and go while a page is open. */
 		if (watched == host &&
@@ -110,10 +124,51 @@ protected:
 private:
 	void fit() { setGeometry(host->contentsRect()); }
 
+	/*
+	 * **The focus into the dialog as it is shown** (10.1128). A window's own
+	 * show() gives it the focus; a widget's does not, and what had it -- the
+	 * button that opened the dialog, which a finger's tap gives the focus
+	 * (qtkit's word_committer) -- was hidden under this while nothing in the
+	 * dialog could be seen yet to take it on. So it stayed with the hidden
+	 * button, and on a phone what was typed next went nowhere: the visitor's
+	 * login was refused for an empty name. The field the dialog chose,
+	 * otherwise the first that takes the focus by Tab.
+	 */
+	void take_focus()
+	{
+		QWidget *now = QApplication::focusWidget();
+
+		if (chosen && chosen->isVisibleTo(dialog) && chosen->isEnabled()) {
+			if (now != chosen) {
+				qCDebug(in_window_log, "the focus to %s, which the %s chose, from %s",
+				        qPrintable(chosen->objectName()), dialog->metaObject()->className(),
+				        now ? now->metaObject()->className() : "nothing");
+				chosen->setFocus(Qt::OtherFocusReason);
+			}
+			return;
+		}
+		if (now && dialog->isAncestorOf(now) && now->isVisible()) {
+			return;
+		}
+		for (QWidget *next = dialog->nextInFocusChain(); next && next != dialog;
+		     next = next->nextInFocusChain()) {
+			if (dialog->isAncestorOf(next) && next->isVisibleTo(dialog) && next->isEnabled() &&
+			    (next->focusPolicy() & Qt::TabFocus)) {
+				qCDebug(in_window_log, "the focus to the %s's first field, %s, from %s",
+				        dialog->metaObject()->className(), next->metaObject()->className(),
+				        now ? now->metaObject()->className() : "nothing");
+				next->setFocus(Qt::TabFocusReason);
+				return;
+			}
+		}
+		qCDebug(in_window_log, "the %s has nothing to take the focus", dialog->metaObject()->className());
+	}
+
 	QWidget                 *host;
 	QPointer<QDialog>        dialog;
 	QPointer<QWidget>        owner;
 	QPointer<QWidget>        focused;
+	QPointer<QWidget>        chosen;
 	QList<QPointer<QWidget>> covered;
 	bool                     left = false;
 };

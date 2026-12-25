@@ -7073,6 +7073,47 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1128 A dialog shown as a page takes the focus into the field it chose {#page-focus}
+
+Status:  settled 2026-12-25
+Decides: page-focus
+
+`make hull-phone-visit` failed after qtkit 8d2bed8 (10.1125): after "Use this code" the login
+opened with no field holding the focus, so the name typed went nowhere and the login was refused
+for an empty one (dirigent 70). **The fault was ours, in the page a dialog becomes on a phone**
+(`gui/src/in_window.cpp`, 10.1068), and is older than the pin:
+
+- A window's own `show()` gives it the focus; a widget's does not. The dialog is made a widget of
+  the page, and Qt drops the field it had given the focus to (`set_code()`'s name) as it is
+  reparented.
+- What held the focus then was the button that opened it: a finger's tap gives "Use this code"
+  the focus as it lifts (qtkit's word_committer, since before 8668e03). The page hid it under
+  itself while the dialog was still hidden, so Qt had nothing visible to move the focus to and it
+  stayed with the hidden button. `QDialog::show()` only tells the window's focus widget that it
+  has it, and that was still the button.
+- Where the focus had been in the code's field instead, Qt moved it on to the dialog's first
+  field, the code, not the name. Neither is what the dialog asked for.
+
+**Now the page gives the focus as the dialog is shown**: to the field the dialog chose before it
+became a page, taken before the reparenting; where it chose none, or that one is hidden, to its
+first field that Tab reaches; left alone where the dialog's own show put it inside already. Each
+move is logged (`netcfgd.gui.in_window`, debug).
+
+`gui/tests/visit_focus` is the phone's first screen offscreen, as on a phone: a finger
+(`qtkit_set_finger`), `qtkit_start()`, dialogs as pages, the mobile fit. It taps "Use this code"
+on the window as a finger does, presses Return in the code's field, and asks a question of one
+line, reading the focus from inside each dialog's loop. Against the old page the tap and Return
+both left the focus on the hidden button (2 of 6 failed); with the fix 6 of 6 pass. The same
+offscreen tap against qtkit 8668e03 and the window before 62710ff1 also left it on the hidden
+button, so **what 8d2bed8 changed on Android that the rig passed before is not known**: the
+desktop cannot tell, and an APK at 8668e03 was not built to look. It needs no answer for the fix,
+which does not depend on where the focus happened to be.
+
+With the fix every run of `make hull-phone-visit` logged the phone in, on the rig's own phone
+named after the checkout (`netcfgd-phone-29479354` here), its first real runs: four passed
+whole, two on the last build; one, at a load of 60, logged in and then saw no `rrpc status`
+from the window in its 15 s, only `rrpc ask`; one lost the phone before it typed. `make
+hull-phone-reader` passed, 13 ok, on the last build, after one run that lost its phone.
 ## 10.1127 The station's looks are read when the kernel says they ended {#station-look-end}
 
 Status:  settled 2026-12-25
@@ -7268,15 +7309,14 @@ No window test went by Tab through a table; all 56 pass at 8d2bed8.
   -fPIE, and lld refused flog's `stack_depth` there. fuzznet's objects for the phone are built
   with -fPIC now (gui/Makefile). fuzznet does not rebuild its flog objects when the flags change,
   so they were removed by hand once; fuzznet has that in its inbox (2026-12-25).
-- **Open: the phone's visit rig.** `make hull-phone-reader` passed with this build, 13 ok: a dialog
-  and a drop-down list opened by TalkBack's gestures, the app still there. `hull-phone-visit`
-  failed on a phone of its own name: after "Use this code" the login dialog opened with no field
-  holding the focus, so the name typed went nowhere and the login was refused. The same rig on
-  origin/master's window at qtkit 8668e03, with the link fix, was cut short twice by the phone
-  going offline while another tree's phone rigs ran, so whether the pin, this window or neither
-  is the cause is not known. The rigs named their phone `netcfgd-phone` in every checkout, so
-  two worktrees running them at once reached each other's phone: one run here showed another
-  tree's first screen. `tests/hull/phone/common.sh` names it after the checkout's path now.
+- **The phone's visit rig, settled in 10.1128.** `make hull-phone-reader` passed with this
+  build, 13 ok: a dialog and a drop-down list opened by TalkBack's gestures, the app still there.
+  `hull-phone-visit` failed: after "Use this code" the login dialog opened with no field holding
+  the focus, so the name typed went nowhere and the login was refused. The page a dialog becomes
+  on a phone never gave it the focus (10.1128). The rigs named their phone `netcfgd-phone` in
+  every checkout, so two worktrees running them at once reached each other's phone: one run here
+  showed another tree's first screen. `tests/hull/phone/common.sh` names it after the
+  checkout's path now.
 
 ## 10.1124 What the gates found red after the switch and UniFi work {#gates-after-switches}
 
