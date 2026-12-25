@@ -10,7 +10,10 @@
  {"mac":"02:00:00:00:00:c2",
   "port_table":[
    {"port_idx":"3","name":"","up":"maybe","speed":"fast","port_poe":1,"poe_mode":7,"poe_power":"4.3.2"},
-   {"port_idx":4,"up":0,"speed":100,"port_poe":"yes"}],
+   {"port_idx":4,"up":0,"speed":100,"port_poe":"yes"},
+   {"port_idx":5,"portconf_id":17},
+   {"port_idx":6,"portconf_id":"no-such-profile"},
+   {"port_idx":7,"portconf_id":"6b2d20e98d09dec170e20e03"}],
   "port_overrides":[
    {"port_idx":3,"native_networkconf_id":"no-such-network","tagged_vlan_mgmt":"everything","tagged_networkconf_ids":"not a list","excluded_networkconf_ids":[17,"no-such-network"]},
    {"port_idx":4,"native_networkconf_id":42}]}

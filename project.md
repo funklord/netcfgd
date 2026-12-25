@@ -8578,8 +8578,9 @@ which changes per version (Network 11.0 broke its stats reports). The holder, 20
 **"UniFi private API: read-only."** So it is read, by a module with no write path, and
 nothing of it is ever sent back; port writes wait for the documented API to offer them.
 
-- **`c/src/backend/unifi/private.c`, `ncfg/unifi_private.h`.** Two GETs,
-  `/proxy/network/api/s/SITE/stat/device` and `.../rest/networkconf`, SITE the site's
+- **`c/src/backend/unifi/private.c`, `ncfg/unifi_private.h`.** Three GETs,
+  `/proxy/network/api/s/SITE/stat/device`, `.../rest/networkconf` and `.../rest/portconf`
+  (2026-12-25, dirigent 83), SITE the site's
   `internalReference` from the Integration API's sites list (letters, digits, `-`, `_`
   only). Every request goes through one function that takes neither a method, a path nor
   a body. Same key (`X-API-KEY`) and same pinned connection as 10.1114, no password login:
@@ -8600,7 +8601,8 @@ nothing of it is ever sent back; port writes wait for the documented API to offe
 - **What is read, and from where.** Each field is named by Network 10.6.109's own classes
   (its ace.jar, read on the rig) and by unpoller's structs (github.com/unpoller/unifi
   `uap.go`, `types.go`); the paths by the Art-of-WiFi PHP client 1.1.101 (`list_devices`,
-  `list_networkconf`) and the community wiki (ubntwiki.com, the `/proxy/network` prefix).
+  `list_networkconf`, `list_portconf`; go-unifi's PortProfile GETs the last too) and the
+  community wiki (ubntwiki.com, the `/proxy/network` prefix).
   A radio (`radio_table_stats`): `radio`, `channel`, `num_sta`, `cu_total`. A BSSID
   (`vap_table`): `bssid`, `essid`, `radio`, `channel`, `num_sta`. A port (`port_table`):
   `port_idx`, `name`, `up`, `speed`, `port_poe`, and `poe_mode` and `poe_power` only for a
@@ -8608,25 +8610,58 @@ nothing of it is ever sent back; port writes wait for the documented API to offe
   (`native_networkconf_id`, `tagged_vlan_mgmt` auto/block_all/custom as 10.6.109's
   `api/fields/Device.json` allows, `tagged_networkconf_ids`, `excluded_networkconf_ids`),
   named through `rest/networkconf`'s `_id` (its `external_id` is the Integration API's id,
-  measured). A port with no override says nothing of its networks: its profile is not read.
+  measured).
+- **A port's networks: its override's, else its profile's** (dirigent 83). An override that
+  carries any of the four network members is what the port does; one that carries none, or
+  no override, leaves the port to a port profile -- the override's `portconf_id` where it
+  names one, else the port's `portconf_id` in `port_table` (unpoller's `Port.PortconfID`) --
+  read from `rest/portconf` by `_id`: its `name`, `native_networkconf_id`,
+  `tagged_vlan_mgmt`, `excluded_networkconf_ids` and, where given, `tagged_networkconf_ids`.
+  The names are 10.6.109's `api/fields/PortConf.json` (read on the rig 2026-12-25) and
+  go-unifi's `PortProfile` (github.com/paultyng/go-unifi, generated from the same files of
+  9.0.114). Each port row says where its networks are from, `networks_from`: "override",
+  the profile's name, or nothing where neither was read; a profile id the list has not, or
+  `rest/portconf` not answered, is not given, and the note says the profiles were not read.
+  Measured on 10.6.109: `PortConf.json` and `Device.json`'s `port_overrides` both name
+  `excluded_networkconf_ids` and no `tagged_networkconf_ids` (only the data classes do), so
+  a custom choice there is the networks excluded; the window draws it "all but ...". Both
+  files also carry `setting_preference` (auto, manual) and `forward` (all, native,
+  customize, disabled); neither is read, as no source here says what either means for a
+  port's networks on 10.x. **Open:** whether an override with `setting_preference` "auto"
+  and network members of its own still follows its profile -- this reads the members; a
+  switch adopted on a controller would settle it. A fresh 10.6.109 answers `rest/portconf`
+  with an empty list: its built-in profiles are not in it.
+- **Open, the holder's question (dirigent 84, asked 2026-12-25): may the read-only private
+  API be run once against the real controller on the NAS?** The hull rig has no access
+  point or switch adopted, so every row above is tested only against fixtures; one read of
+  a controller with real devices would test the parsing against a real answer. Nothing here
+  has contacted it: it is the holder's controller, and only the holder can say yes.
 - **Surfaced** in the controller's observation (`private_read`, `private_note`, `radios`,
   `bssids`, `ports`), in `ncfg unifi devices NAME` as lines after the devices, through
   `ncfg_client_unifis`, and in the window's unifi tab as two read-only tables, `unifi_air`
   (each BSSID's network with its radio's clients and how busy the air is) and
   `unifi_ports`, read in the tab's existing off-thread read. The plan reads none of it.
 
-Tests: `unifi_test` (103 checks, 116 with the rig): the gate; fixtures in `c/tests/fixture/unifi-private`
--- the rig's real answers (no device adopted, so an empty list; its networks; its refusals)
-and an access point and a switch made by hand in the shape above, and the same reshaped,
-each member not given and none misread; the fake controller now answers the private paths
-and records every request: rows in the observation on 10.1.84, none and a note on 11.1.65
-with nothing asked, a refused shape still reached; and private.c read for any method but
-GET. Against the rig (`make hull-unifi-check`, UniFi OS Server 6.0.24, Network 10.6.109):
+Tests: `unifi_test` (111 checks, 124 with the rig; 103 and 116 before the profiles): the
+gate; fixtures in `c/tests/fixture/unifi-private`
+-- the rig's real answers (no device adopted, so an empty list; its networks; an empty
+`rest/portconf`; its refusals)
+and an access point, a switch and two port profiles made by hand in the shape above, and
+the same reshaped, each member not given and none misread: a port's override winning over
+the profile `port_table` names, a port following its profile, an override naming only a
+profile, a port with neither, and no profiles answered; the fake controller now answers the
+private paths and records every request: rows in the observation on 10.1.84, none and a
+note on 11.1.65 with nothing asked, a refused shape still reached, `rest/portconf` refused
+said in the note; and private.c read for any method but GET and any path but its three.
+Against the rig (`make hull-unifi-check`, UniFi OS Server 6.0.24, Network 10.6.109):
 read, zero rows -- **the rig has no access point or switch adopted, so every row's parsing
 is tested against fixtures only** -- and every request to the private paths recorded as a
-GET with no body. Fuzz target `unifi_private`, 222,614 runs in 181 s with ASan and UBSan, nothing found. `switch_tab` (36 checks, from 31): the two
-tables, an empty cell for what was not given, no button in either, and a Network not read
-said in place of rows.
+GET of one of the three with no body, each of the three asked. Fuzz target
+`unifi_private`, 222,614 runs in 181 s with ASan and UBSan, nothing found; with the
+profiles as a third answer, 155,545 runs in 181 s, nothing found. `switch_tab` (37 checks,
+from 31): the two tables, an empty cell for what was not given, where a port's networks
+are from, a custom choice kept as the networks excluded drawn "all but ...", no button in
+either, and a Network not read said in place of rows.
 
 ## 10.1114 netcfgd configures a UniFi controller, over its documented API {#unifi-integration}
 

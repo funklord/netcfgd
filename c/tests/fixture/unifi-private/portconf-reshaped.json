@@ -1,0 +1,4 @@
+{"meta":{"rc":"ok"},"data":[
+ "a profile that is a string",
+ {"_id":"6b2d20e98d09dec170e20e03","name":42,"native_networkconf_id":"no-such-network","tagged_vlan_mgmt":"trunk","tagged_networkconf_ids":{"one":"6b2d20e98d09dec170e20b10"},"excluded_networkconf_ids":[null]}
+]}

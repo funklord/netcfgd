@@ -4,7 +4,7 @@
  *
  * THERE IS NO WRITE PATH
  *   Every request this file makes goes through `ask`, which takes one of
- *   two fixed paths by number and sends GET with no body: no method, no path
+ *   three fixed paths by number and sends GET with no body: no method, no path
  *   and no body can be handed in. Nothing here calls `ncfg_unifi_call`,
  *   which takes a method. unifi_test reads this file for any other method's
  *   name and records every request an observation sends, so a write added
@@ -21,7 +21,8 @@
  *
  * WHERE EACH FIELD COMES FROM
  *   The paths: `stat/device` (the Art-of-WiFi PHP client 1.1.101,
- *   `list_devices`), `rest/networkconf` (its `list_networkconf`), under
+ *   `list_devices`), `rest/networkconf` (its `list_networkconf`),
+ *   `rest/portconf` (its `list_portconf`, and go-unifi's GET of it), under
  *   `/proxy/network/api/s/SITE/` on UniFi OS (the community wiki,
  *   ubntwiki.com, "All API endpoints need to be prefixed with
  *   /proxy/network"). The members, each named by Network 10.6.109's own
@@ -32,14 +33,25 @@
  *     - radio_table_stats: `radio`, `channel`, `num_sta`, `cu_total`;
  *     - vap_table: `bssid`, `essid`, `radio`, `channel`, `num_sta`;
  *     - port_table: `port_idx`, `name`, `up`, `speed`, `port_poe`,
- *       `poe_mode`, `poe_power`;
- *     - port_overrides: `port_idx`, `native_networkconf_id`,
+ *       `poe_mode`, `poe_power`, `portconf_id`;
+ *     - port_overrides: `port_idx`, `portconf_id`, `native_networkconf_id`,
  *       `tagged_vlan_mgmt` (auto, block_all, custom, as 10.6.109's
  *       api/fields/Device.json allows), `tagged_networkconf_ids`,
  *       `excluded_networkconf_ids`;
  *     - networkconf: `_id`, `name`. Its `_id` is what a port names; its
- *       `external_id` is the Integration API's id (measured on the rig).
+ *       `external_id` is the Integration API's id (measured on the rig);
+ *     - portconf, a port profile: `_id`, `name`, and the same four network
+ *       members as an override (10.6.109's api/fields/PortConf.json, and
+ *       go-unifi's PortProfile, generated from the same files of 9.0.114).
  *   The radio words ng, na, 6e and ad are 10.6.109's Device.json's.
+ *
+ * A PORT'S NETWORKS: ITS OVERRIDE'S, ELSE ITS PROFILE'S
+ *   An override that carries any of the four network members is what the
+ *   port does, and `networks_from` says "override". One that carries none
+ *   leaves the port to a profile: the override's own `portconf_id` where it
+ *   names one, else the port's in `port_table`; `networks_from` is then the
+ *   profile's name. A profile the site's list has not, or no profile named,
+ *   leaves the networks not given and `networks_from` NULL.
  */
 #include "unifi_internal.h"
 
@@ -61,15 +73,16 @@
 
 typedef enum {
 	ASK_DEVICES,
-	ASK_NETWORKS
+	ASK_NETWORKS,
+	ASK_PROFILES
 } ask_t;
 
-/* GET of one of two fixed paths, nothing sent with it: 1 with the status
+/* GET of one of three fixed paths, nothing sent with it: 1 with the status
  * and body, 0 where nothing was answered. */
 static int ask(ncfg_unifi_client_t *client, ask_t what, int *status, ncfg_buf_t *out, char *err,
     size_t err_size)
 {
-	static const char *const paths[] = { "stat/device", "rest/networkconf" };
+	static const char *const paths[] = { "stat/device", "rest/networkconf", "rest/portconf" };
 	const ncfg_unifi_transport_t *transport = ncfg_unifi_transport();
 	char                          full[256];
 
@@ -266,20 +279,44 @@ typedef struct {
 	uint32_t               data; /* NCFG_JSON_NONE where there is no list */
 } networks_t;
 
+/* An answer's `data` list, where it is `{"meta":{"rc":"ok"},"data":[...]}`;
+ * DOC NULL in the result otherwise. Port profiles are kept the same way. */
+static networks_t list_of(const ncfg_json_doc_t *doc)
+{
+	networks_t list = { NULL, NCFG_JSON_NONE };
+
+	if (doc && ncfg_json_string_equals(doc, ncfg_json_member(doc, ncfg_json_member(doc,
+	               ncfg_json_root(doc), "meta"), "rc"), "ok")) {
+		list.data = ncfg_json_member(doc, ncfg_json_root(doc), "data");
+		list.doc = ncfg_json_type(doc, list.data) == NCFG_JSON_ARRAY ? doc : NULL;
+	}
+	return list;
+}
+
+/* The entry of LIST whose `_id` is ID, or NCFG_JSON_NONE. */
+static uint32_t entry_by_id(const networks_t *list, const char *id)
+{
+	uint32_t count = list->doc ? ncfg_json_count(list->doc, list->data) : 0u;
+
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t one = ncfg_json_at(list->doc, list->data, at);
+
+		if (ncfg_json_string_equals(list->doc, ncfg_json_member(list->doc, one, "_id"), id)) {
+			return one;
+		}
+	}
+	return NCFG_JSON_NONE;
+}
+
 /* The name of network ID, or NULL: one the list does not hold is not given. */
 static const char *network_name(const networks_t *networks, const char *id, char *out,
     size_t out_size)
 {
-	uint32_t count = networks->doc ? ncfg_json_count(networks->doc, networks->data) : 0u;
+	uint32_t one = entry_by_id(networks, id);
 
-	for (uint32_t at = 0; at < count; at++) {
-		uint32_t one = ncfg_json_at(networks->doc, networks->data, at);
-
-		if (ncfg_json_string_equals(networks->doc, ncfg_json_member(networks->doc, one, "_id"),
-		        id) &&
-		    ncfg_json_copy_member(networks->doc, one, "name", out, out_size) > 0u) {
-			return out;
-		}
+	if (one != NCFG_JSON_NONE &&
+	    ncfg_json_copy_member(networks->doc, one, "name", out, out_size) > 0u) {
+		return out;
 	}
 	return NULL;
 }
@@ -289,6 +326,7 @@ static const char *network_name(const networks_t *networks, const char *id, char
 static void network_names(reader_t *r, const networks_t *networks, uint32_t object,
     const char *member, char ***names, size_t *count, int *failed)
 {
+	/* R's document is the one OBJECT is in: the device's or the profiles'. */
 	uint32_t list = ncfg_json_member(r->doc, object, member);
 	uint32_t total = ncfg_json_type(r->doc, list) == NCFG_JSON_ARRAY ? ncfg_json_count(r->doc,
 	                                                                        list) : 0u;
@@ -347,6 +385,7 @@ static int is_list(reader_t *r, uint32_t node)
 typedef struct {
 	reader_t               r;
 	const networks_t      *networks;
+	const networks_t      *profiles;
 	ncfg_observed_unifi_t *seen;
 	const char            *mac;
 	const char            *name;
@@ -435,6 +474,88 @@ static uint32_t override_for(const device_t *d, uint32_t device, int64_t index)
 	return NCFG_JSON_NONE;
 }
 
+/* Whether OBJECT says anything of a port's networks itself. */
+static int carries_networks(const ncfg_json_doc_t *doc, uint32_t object)
+{
+	static const char *const members[] = { "native_networkconf_id", "tagged_vlan_mgmt",
+		"tagged_networkconf_ids", "excluded_networkconf_ids" };
+
+	for (size_t at = 0; object != NCFG_JSON_NONE && at < sizeof(members) / sizeof(members[0]);
+	     at++) {
+		if (ncfg_json_member(doc, object, members[at]) != NCFG_JSON_NONE) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* A port's networks out of OBJECT -- an override or a profile, in R's
+ * document -- named through the site's networks. */
+static void read_networks(device_t *d, reader_t *r, uint32_t object,
+    ncfg_observed_unifi_port_t *row)
+{
+	char  id[64];
+	char  name[TEXT_MAX + 1u];
+	char *word = text_of(r, object, "tagged_vlan_mgmt", &d->failed);
+
+	/* Only the words this knows: another is not given. */
+	if (word && strcmp(word, "auto") != 0 && strcmp(word, "block_all") != 0 &&
+	    strcmp(word, "custom") != 0) {
+		free(word);
+		word = NULL;
+		r->not_given++;
+	}
+	row->tagging = word;
+	id[0] = '\0';
+	(void)ncfg_json_copy_member(r->doc, object, "native_networkconf_id", id, sizeof(id));
+	row->native = copy_text(id[0] ? network_name(d->networks, id, name, sizeof(name)) : NULL,
+	    &d->failed);
+	if (!row->native) {
+		r->not_given++;
+	}
+	network_names(r, d->networks, object, "tagged_networkconf_ids", &row->tagged,
+	    &row->tagged_count, &d->failed);
+	network_names(r, d->networks, object, "excluded_networkconf_ids", &row->excluded,
+	    &row->excluded_count, &d->failed);
+}
+
+/* A port whose override says nothing of its networks, or that has none:
+ * the profile OVERRIDE names, else the one its PORT entry names. */
+static void follow_profile(device_t *d, uint32_t override, uint32_t port,
+    ncfg_observed_unifi_port_t *row)
+{
+	char     id[64];
+	uint32_t profile;
+	reader_t r;
+
+	id[0] = '\0';
+	if (override != NCFG_JSON_NONE) {
+		(void)ncfg_json_copy_member(d->r.doc, override, "portconf_id", id, sizeof(id));
+	}
+	if (!id[0]) {
+		(void)ncfg_json_copy_member(d->r.doc, port, "portconf_id", id, sizeof(id));
+	}
+	if (!id[0]) {
+		d->r.not_given++;
+		return;
+	}
+	profile = entry_by_id(d->profiles, id);
+	if (profile == NCFG_JSON_NONE ||
+	    ncfg_json_type(d->profiles->doc, profile) != NCFG_JSON_OBJECT) {
+		/* Not read, or the site's list has not this one: not given. */
+		d->r.not_given++;
+		return;
+	}
+	r.doc = d->profiles->doc;
+	r.not_given = 0;
+	row->networks_from = text_of(&r, profile, "name", &d->failed);
+	if (!row->networks_from) {
+		row->networks_from = copy_text("a profile with no name", &d->failed);
+	}
+	read_networks(d, &r, profile, row);
+	d->r.not_given += r.not_given;
+}
+
 static void read_ports(device_t *d, uint32_t device)
 {
 	uint32_t list = ncfg_json_member(d->r.doc, device, "port_table");
@@ -468,42 +589,25 @@ static void read_ports(device_t *d, uint32_t device)
 			row->poe_watts = watts_of(&d->r, one, "poe_power", &d->failed);
 		}
 		override = override_for(d, device, row->port);
-		if (override != NCFG_JSON_NONE) {
-			char  id[64];
-			char  name[TEXT_MAX + 1u];
-			char *word = text_of(&d->r, override, "tagged_vlan_mgmt", &d->failed);
-
-			/* Only the words this knows: another is not given. */
-			if (word && strcmp(word, "auto") != 0 && strcmp(word, "block_all") != 0 &&
-			    strcmp(word, "custom") != 0) {
-				free(word);
-				word = NULL;
-				d->r.not_given++;
-			}
-			row->tagging = word;
-			id[0] = '\0';
-			(void)ncfg_json_copy_member(d->r.doc, override, "native_networkconf_id", id,
-			    sizeof(id));
-			row->native = copy_text(id[0] ? network_name(d->networks, id, name, sizeof(name))
-			                              : NULL, &d->failed);
-			if (!row->native) {
-				d->r.not_given++;
-			}
-			network_names(&d->r, d->networks, override, "tagged_networkconf_ids", &row->tagged,
-			    &row->tagged_count, &d->failed);
-			network_names(&d->r, d->networks, override, "excluded_networkconf_ids",
-			    &row->excluded, &row->excluded_count, &d->failed);
+		if (carries_networks(d->r.doc, override)) {
+			row->networks_from = copy_text("override", &d->failed);
+			read_networks(d, &d->r, override, row);
+		} else {
+			follow_profile(d, override, one, row);
 		}
 	}
 }
 
 int ncfg_unifi_private_parse(const char *devices, size_t devices_length, const char *networks,
-    size_t networks_length, ncfg_observed_unifi_t *seen, char *err, size_t err_size)
+    size_t networks_length, const char *profiles, size_t profiles_length,
+    ncfg_observed_unifi_t *seen, char *err, size_t err_size)
 {
 	ncfg_json_doc_t *doc = ncfg_json_parse(devices ? devices : "", devices ? devices_length : 0u,
 	    NULL, 0);
 	ncfg_json_doc_t *names = networks ? ncfg_json_parse(networks, networks_length, NULL, 0) : NULL;
-	networks_t       known = { NULL, NCFG_JSON_NONE };
+	ncfg_json_doc_t *conf = profiles ? ncfg_json_parse(profiles, profiles_length, NULL, 0) : NULL;
+	networks_t       known = list_of(names);
+	networks_t       profile_list = list_of(conf);
 	device_t         d;
 	uint32_t         data;
 	uint32_t         at;
@@ -517,16 +621,13 @@ int ncfg_unifi_private_parse(const char *devices, size_t devices_length, const c
 		    "{\"meta\":{\"rc\":\"ok\"},\"data\":[...]}");
 		ncfg_json_free(doc);
 		ncfg_json_free(names);
+		ncfg_json_free(conf);
 		return 0;
-	}
-	if (names && ncfg_json_string_equals(names, ncfg_json_member(names, ncfg_json_member(names,
-	                 ncfg_json_root(names), "meta"), "rc"), "ok")) {
-		known.data = ncfg_json_member(names, ncfg_json_root(names), "data");
-		known.doc = ncfg_json_type(names, known.data) == NCFG_JSON_ARRAY ? names : NULL;
 	}
 	memset(&d, 0, sizeof(d));
 	d.r.doc = doc;
 	d.networks = &known;
+	d.profiles = &profile_list;
 	d.seen = seen;
 	data = ncfg_json_member(doc, ncfg_json_root(doc), "data");
 	for (at = 0; at < ncfg_json_count(doc, data) && !d.failed && !d.full; at++) {
@@ -550,6 +651,7 @@ int ncfg_unifi_private_parse(const char *devices, size_t devices_length, const c
 	}
 	ncfg_json_free(doc);
 	ncfg_json_free(names);
+	ncfg_json_free(conf);
 	if (d.failed) {
 		ncfg_error_set(err, err_size, "out of memory reading the private API's rows");
 		return -1;
@@ -617,8 +719,10 @@ int ncfg_unifi_private_read(ncfg_unifi_client_t *client, ncfg_observed_unifi_t *
 	char       networks_err[NCFG_ERROR_MAX];
 	ncfg_buf_t devices;
 	ncfg_buf_t networks;
+	ncfg_buf_t profiles;
 	int        status = 0;
 	int        named = 0;
+	int        profiled = 0;
 	int        got;
 
 	seen->private_read = 0;
@@ -652,10 +756,22 @@ int ncfg_unifi_private_read(ncfg_unifi_client_t *client, ncfg_observed_unifi_t *
 		ncfg_log_emitf("unifi", NCFG_LOG_NOTE, "unifi %s: rest/networkconf was not read (%d); "
 		    "a port's networks are not named", seen->name, status);
 	}
+	networks_err[0] = '\0';
+	status = 0;
+	ncfg_buf_init(&profiles, NCFG_HTTP_BODY_MAX);
+	if (ask(client, ASK_PROFILES, &status, &profiles, networks_err, sizeof(networks_err)) &&
+	    status >= 200 && status <= 299) {
+		profiled = 1;
+	} else {
+		ncfg_log_emitf("unifi", NCFG_LOG_NOTE, "unifi %s: rest/portconf was not read (%d); "
+		    "a port that follows its profile has no networks given", seen->name, status);
+	}
 	got = ncfg_unifi_private_parse(devices.data, devices.length, named ? networks.data : NULL,
-	    named ? networks.length : 0u, seen, why, sizeof(why));
+	    named ? networks.length : 0u, profiled ? profiles.data : NULL,
+	    profiled ? profiles.length : 0u, seen, why, sizeof(why));
 	ncfg_buf_free(&devices);
 	ncfg_buf_free(&networks);
+	ncfg_buf_free(&profiles);
 	if (got < 0) {
 		return 0;
 	}
@@ -663,10 +779,13 @@ int ncfg_unifi_private_read(ncfg_unifi_client_t *client, ncfg_observed_unifi_t *
 		return not_read(seen, why);
 	}
 	seen->private_read = 1;
-	if (!named) {
+	if (!named || !profiled) {
 		free(seen->private_note);
-		seen->private_note = strdup("read, but the site's networks were not, so no port's "
-		                            "networks are named");
+		seen->private_note = strdup(!named ? "read, but the site's networks were not, so no "
+		                                     "port's networks are named"
+		                                   : "read, but the site's port profiles were not, so "
+		                                     "a port that follows its profile has no networks "
+		                                     "given");
 		return seen->private_note != NULL;
 	}
 	return 1;

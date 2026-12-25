@@ -1,0 +1,4 @@
+{"meta":{"rc":"ok"},"data":[
+ {"_id":"6b2d20e98d09dec170e20e01","name":"Uplink trunk","site_id":"6b2d20e98d09dec170e20901","op_mode":"switch","poe_mode":"auto","native_networkconf_id":"6b2d20e98d09dec170e20a87","tagged_vlan_mgmt":"auto","excluded_networkconf_ids":["6b2d20e98d09dec170e20b11"],"forward":"customize"},
+ {"_id":"6b2d20e98d09dec170e20e02","name":"IoT only","site_id":"6b2d20e98d09dec170e20901","op_mode":"switch","native_networkconf_id":"6b2d20e98d09dec170e20b10","tagged_vlan_mgmt":"block_all","excluded_networkconf_ids":[]}
+]}

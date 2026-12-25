@@ -1081,6 +1081,7 @@ static const ncfg_field_t observed_unifi_port_fields[] = {
 	UNIFI_ROW_INT(ncfg_observed_unifi_port_t, poe_capable, 1),
 	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, poe_mode),
 	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, poe_watts),
+	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, networks_from),
 	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, native),
 	UNIFI_ROW_STR(ncfg_observed_unifi_port_t, tagging),
 	{ .name = "tagged", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,

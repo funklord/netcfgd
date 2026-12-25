@@ -989,11 +989,13 @@ typedef struct {
 	int64_t poe_capable; /* port_poe: 1, 0, -1 */
 	char   *poe_mode;    /* auto, off, pasv24, passthrough */
 	char   *poe_watts;   /* poe_power as the controller wrote it, "2.45" */
-	/* From the device's port_overrides, by the controller's network ids
-	 * read as names: the native network, the tagging word (auto,
-	 * block_all, custom) and the networks named tagged and excluded. A
-	 * port with no override says nothing here: what its profile carries is
-	 * not read. */
+	/* From the device's port_overrides where its entry for the port
+	 * carries any of them, else from the port profile (rest/portconf) the
+	 * port follows, by the controller's network ids read as names: the
+	 * native network, the tagging word (auto, block_all, custom) and the
+	 * networks named tagged and excluded. `networks_from` says which:
+	 * "override", or the profile's name; NULL where neither was read. */
+	char   *networks_from;
 	char   *native;
 	char   *tagging;
 	char  **tagged;

@@ -178,6 +178,9 @@ static void print_private(ncfg_unifi_client_t *client, const char *name)
 		    p->poe_capable == 0 ? "none" : p->poe_mode ? p->poe_mode : "-",
 		    p->poe_watts ? " " : "", p->poe_watts ? p->poe_watts : "");
 		ncfg_out_writef("%s", p->poe_watts ? " W" : "");
+		if (p->networks_from) {
+			ncfg_out_writef(", networks from %s", p->networks_from);
+		}
 		if (p->native) {
 			ncfg_out_writef(", native %s", p->native);
 		}

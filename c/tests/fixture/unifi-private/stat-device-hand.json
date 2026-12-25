@@ -12,8 +12,11 @@
   "port_table":[
    {"port_idx":1,"name":"Port 1","media":"GE","up":true,"enable":true,"speed":1000,"full_duplex":true,"is_uplink":false,"port_poe":true,"poe_enable":true,"poe_mode":"auto","poe_power":"4.32","poe_voltage":"53.10","poe_current":"81.36","poe_good":true,"poe_class":"Class 4","poe_caps":7,"portconf_id":"6b2d20e98d09dec170e20e01","op_mode":"switch"},
    {"port_idx":2,"name":"Port 2","media":"GE","up":false,"enable":true,"speed":0,"port_poe":true,"poe_enable":false,"poe_mode":"off","poe_power":"0.00","op_mode":"switch"},
-   {"port_idx":8,"name":"Uplink","media":"GE","up":true,"enable":true,"speed":1000,"full_duplex":true,"is_uplink":true,"port_poe":false,"op_mode":"switch"}],
+   {"port_idx":8,"name":"Uplink","media":"GE","up":true,"enable":true,"speed":1000,"full_duplex":true,"is_uplink":true,"port_poe":false,"portconf_id":"6b2d20e98d09dec170e20e01","op_mode":"switch"},
+   {"port_idx":9,"name":"Sensor","media":"GE","up":true,"enable":true,"speed":100,"port_poe":false,"portconf_id":"6b2d20e98d09dec170e20e01","op_mode":"switch"},
+   {"port_idx":10,"name":"Spare","media":"GE","up":false,"enable":true,"speed":0,"port_poe":false,"op_mode":"switch"}],
   "port_overrides":[
    {"port_idx":1,"name":"Office AP","native_networkconf_id":"6b2d20e98d09dec170e20a87","tagged_vlan_mgmt":"custom","tagged_networkconf_ids":["6b2d20e98d09dec170e20b10"],"excluded_networkconf_ids":["6b2d20e98d09dec170e20b11"],"poe_mode":"auto"},
-   {"port_idx":2,"native_networkconf_id":"6b2d20e98d09dec170e20b10","tagged_vlan_mgmt":"block_all"}]}
+   {"port_idx":2,"native_networkconf_id":"6b2d20e98d09dec170e20b10","tagged_vlan_mgmt":"block_all"},
+   {"port_idx":9,"name":"Sensor","portconf_id":"6b2d20e98d09dec170e20e02","poe_mode":"off"}]}
 ]}

@@ -8,7 +8,7 @@
  *   stands: link, speed, PoE, its native and tagged networks. The documented
  *   Integration API (10.1114) has none of it. The holder's answer, 2026-12-25:
  *   "UniFi private API: read-only". So this module has no write path at all:
- *   it asks two fixed paths, by GET, through one function that takes no
+ *   it asks three fixed paths, by GET, through one function that takes no
  *   method and no path (`private.c`), and unifi_test records every request a
  *   whole observation sends and fails on any other method to these paths.
  *
@@ -50,19 +50,23 @@
 int ncfg_unifi_private_reads(int major, int minor);
 
 /*
- * The rows into SEEN out of `stat/device`'s answer and `rest/networkconf`'s
- * (NETWORKS may be NULL: no network is then named). 1 where DEVICES was an
+ * The rows into SEEN out of `stat/device`'s answer, `rest/networkconf`'s and
+ * `rest/portconf`'s (NETWORKS may be NULL: no network is then named;
+ * PROFILES may be NULL: a port that follows its profile then has no
+ * networks given). A port's networks are its override's where the override
+ * carries any, else its profile's. 1 where DEVICES was an
  * answer of the shape `{"meta":{"rc":"ok"},"data":[...]}`, with every row it
  * held; 0 with a sentence in ERR otherwise, SEEN's rows left empty. A device
  * or a member of another shape is skipped or not given, never a failure.
  * Allocations are SEEN's, freed with it. -1 where memory ran out.
  */
 int ncfg_unifi_private_parse(const char *devices, size_t devices_length, const char *networks,
-    size_t networks_length, ncfg_observed_unifi_t *seen, char *err, size_t err_size);
+    size_t networks_length, const char *profiles, size_t profiles_length,
+    ncfg_observed_unifi_t *seen, char *err, size_t err_size);
 
 /*
  * Read the rows of the controller CLIENT reached, into SEEN: gated by its
- * version, then the two GETs and the parse. Sets `private_read` or
+ * version, then the three GETs and the parse. Sets `private_read` or
  * `private_note`; 0 only where memory ran out.
  */
 int ncfg_unifi_private_read(ncfg_unifi_client_t *client, ncfg_observed_unifi_t *seen);
