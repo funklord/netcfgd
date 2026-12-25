@@ -7155,6 +7155,18 @@ s after due; through the wall 9.2 s after the fall, against netcfgd's 3.8-5.1);
 4 cases of 4, and FT-PSK and FT-SAE both a fast transition, the longest ping gap 1.2 s. The C
 suite (`make c-test`, on -01 by `test-run`): every check passed, 11291 lines `ok`.
 
+## 10.1125 qtkit 8d2bed8, and what the window took from it {#gui-qtkit-8d2bed8}
+
+Status:  settled 2026-12-25
+Decides: gui-qtkit-8d2bed8
+
+qtkit 8668e03 to 8d2bed8, 59 commits, offered by its inbox note of 2026-12-25. **The pin alone
+needed nothing changed here**: the notifier's signals moved to a base class, and netcfgd uses no
+notifier; every new mend of a whole program comes through `qtkit_start()` with nothing to add --
+the focus framed where Tab brought it, Tab out of a table, a dialog given all of a phone's screen
+where it asks for most of it, a desktop window opened within its screen with room for a title
+bar, a line filled by the program showing its beginning, a menu's tips.
+
 ## 10.1124 What the gates found red after the switch and UniFi work {#gates-after-switches}
 
 Status:  settled 2026-12-25
