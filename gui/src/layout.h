@@ -59,8 +59,10 @@ void ncfg_wide_enough(QLineEdit *field);
  * Every dialog fits the mobile layout (10.728). The dialogs are the desktop's, but
  * a form's labels took half of a phone's width and left the fields behind a scroll
  * bar, in a window narrower than the screen. So what changes is how each is shown,
- * in one place, rather than forty dialogs knowing: filling the screen, with each
- * label over its field. Installed on the application.
+ * in one place, rather than forty dialogs knowing: each label over its field. One
+ * that asks for most of the screen is given all of it by qtkit, which this did
+ * for every dialog until 10.1125, and is kept clear of Android's bars here.
+ * Installed on the application.
  *
  * And the window itself (10.990): a page is as wide as its widest row, and on a
  * hull phone the window ran off the right of the screen, tabs and sentences cut,

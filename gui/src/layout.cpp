@@ -1,5 +1,7 @@
 #include "layout.h"
 
+#include <qtkit/qtkit_field.h>
+
 #include <QPlainTextEdit>
 #include <QInputMethod>
 #include <QApplication>
@@ -88,12 +90,15 @@ static QMargins bars_over(const QWidget *window)
 #endif
 }
 
-/* The main window and every dialog fill a phone's screen; a message box and
- * a drop-down do not. */
+/* The main window fills a phone's screen, and a dialog that qtkit has given
+ * all of it: one that asks for most of it (qtkit_fill_screen_by_dialogs). A
+ * question of a line or two, a message box and a drop-down do not, and the
+ * bars do not lie over them. */
 static bool fills_the_screen(const QWidget *window)
 {
 	return qobject_cast<const QMainWindow *>(window) ||
-	       (qobject_cast<const QDialog *>(window) && !qobject_cast<const QMessageBox *>(window));
+	       (qobject_cast<const QDialog *>(window) && !qobject_cast<const QMessageBox *>(window) &&
+	        (window->windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen)));
 }
 
 static void keep_clear(QWidget *window)
@@ -117,15 +122,12 @@ static void fit(QObject *object)
 	} else if (auto *field = qobject_cast<QLineEdit *>(object)) {
 		/* What is typed here is a name, an address or a piece of configuration,
 		 * and a phone's keyboard capitalises the first letter and puts a word it
-		 * knows in place of one it does not. One that says otherwise, as a
-		 * password does, is left. */
-		if (field->inputMethodHints() == Qt::ImhNone) {
-			field->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
-		}
+		 * knows in place of one it does not: qtkit's plain typing (10.1125),
+		 * added to whatever else a field asks of the keyboard. */
+		qtkit_plain_typing(field);
 	} else if (auto *text = qobject_cast<QPlainTextEdit *>(object)) {
 		if (!text->isReadOnly()) {
-			text->setInputMethodHints(text->inputMethodHints() | Qt::ImhNoPredictiveText |
-			                          Qt::ImhNoAutoUppercase);
+			qtkit_plain_typing(text);
 		}
 	}
 }
@@ -179,25 +181,28 @@ bool ncfg_mobile_fit::eventFilter(QObject *watched, QEvent *event)
 				form->setRowWrapPolicy(QFormLayout::WrapAllRows);
 			}
 		}
-		if (dialog && dialog->isWindow() && !qobject_cast<QMessageBox *>(dialog)) {
-			dialog->setWindowState(dialog->windowState() | Qt::WindowMaximized);
-		}
-		/* Clear of the bars now, and again once Android has laid its own
-		 * out, which may be after the window is first shown. */
-		if (widget && widget->isWindow() && fills_the_screen(widget)) {
+		/* A dialog that asks for most of the screen is given all of it by
+		 * qtkit, which this maximised every dialog for until 10.1125. Clear
+		 * of the bars now, and again once Android has laid its own out,
+		 * which may be after the window is first shown; asked each time, as
+		 * qtkit maximises after this has seen the window shown. */
+		if (widget && widget->isWindow() &&
+		    (qobject_cast<QMainWindow *>(widget) || (dialog && !qobject_cast<QMessageBox *>(dialog)))) {
 			const QPointer<QWidget> later(widget);
 
-			keep_clear(widget);
+			if (fills_the_screen(widget)) {
+				keep_clear(widget);
+			}
 			for (const int wait : {300, 1500}) {
 				QTimer::singleShot(wait, widget, [later]() {
-					if (later) {
+					if (later && fills_the_screen(later)) {
 						keep_clear(later);
 					}
 				});
 			}
 		}
 	}
-	if (event->type() == QEvent::Resize) {
+	if (event->type() == QEvent::Resize || event->type() == QEvent::WindowStateChange) {
 		auto *widget = qobject_cast<QWidget *>(watched);
 
 		if (widget && widget->isWindow() && fills_the_screen(widget)) {

@@ -28,10 +28,14 @@ extern "C" {
 #include "ncfg_fuzznet.h"
 }
 
+#include <qtkit/qtkit_fit.h>
+#include <qtkit/qtkit_sheet.h>
+
 #include <QApplication>
 #include <QDialog>
 #include <QFormLayout>
 #include <QMessageBox>
+#include <QScreen>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
@@ -183,7 +187,9 @@ int main(int argc, char **argv)
 		application.installEventFilter(&fit);
 		dialog.show();
 		check(form->rowWrapPolicy() == QFormLayout::WrapAllRows, "a form's labels go over their fields");
-		check(dialog.windowState() & Qt::WindowMaximized, "and a dialog fills the screen");
+		/* Filling the screen is qtkit's since 10.1125, and only for one that
+		 * asks for most of it: a few rows keep their size. */
+		check(!(dialog.windowState() & Qt::WindowMaximized), "and a dialog of a few rows keeps its size");
 		check((plain->inputMethodHints() & Qt::ImhNoAutoUppercase) &&
 		          (plain->inputMethodHints() & Qt::ImhNoPredictiveText),
 		      "and what is typed in a field is kept as typed, not corrected");
@@ -195,6 +201,18 @@ int main(int argc, char **argv)
 		box.show();
 		check(!(box.windowState() & Qt::WindowMaximized), "and a message box stays a message box");
 		box.hide();
+
+		/* One that asks for most of a phone's screen gets all of it, as
+		 * qtkit_start() has it on a phone. */
+		qtkit_set_in_window(true);
+		qtkit_fill_screen_by_dialogs(application);
+		QDialog large;
+
+		large.resize(large.screen()->availableGeometry().size() * 4 / 5);
+		large.show();
+		check(large.windowState() & Qt::WindowMaximized, "and a dialog that asks for most of the screen fills it");
+		large.hide();
+		qtkit_set_in_window(false);
 		application.removeEventFilter(&fit);
 	}
 

@@ -7167,6 +7167,12 @@ the focus framed where Tab brought it, Tab out of a table, a dialog given all of
 where it asks for most of it, a desktop window opened within its screen with room for a title
 bar, a line filled by the program showing its beginning, a menu's tips.
 
+**No table keeps Tab by cell** (`qtkit_tab_by_cell`): the editable ones -- a route list, a
+switch's VLANs and ports, a controller's VLANs -- still go to the next cell on Tab while one is
+being edited, which is how they are typed into, and Tab with none open now leaves the table for
+the buttons under it, where before nothing past a table with a row could be reached by the keys.
+No window test went by Tab through a table; all 56 pass at 8d2bed8.
+
 - **A security fix: "Let somebody in" no longer leaves a password on the clipboard.** Its Copy
   (gui/src/let_in_dialog.cpp, 10.1077) put the visitor's name, password and code there and left
   them, for the next paste anywhere and a clipboard manager's history, as long as the session
@@ -7185,6 +7191,17 @@ bar, a line filled by the program showing its beginning, a menu's tips.
   runs with `qtkit_start()` now, as main() has it: 44 ok. The same code against 8668e03 failed
   seven: both switch dialogs at 903 pixels on the 900 screen, the access-point, device,
   firewall-rule, interface and saved-network dialogs at 886.
+- **The mobile fit no longer maximises every dialog**: on a phone qtkit gives a dialog that asks
+  for more than two thirds of the screen all of it, and leaves a question of a line or two its
+  own size, where `ncfg_mobile_fit` maximised them all. The fit keeps a dialog clear of
+  Android's bars only once it fills the screen, asked again after qtkit has maximised it. With
+  `--layout mobile` on a desktop, where qtkit's in-window mode is off, a dialog now opens at its
+  own size. phone_pair checks a dialog of three rows keeps its size and one asking four fifths
+  of the screen fills it.
+- **What is typed is kept as typed by `qtkit_plain_typing()`**, which the fit calls on each line
+  and each page to write on, where it set the same two hints itself. It adds them to whatever a
+  field asks of the keyboard, where ours left any field with hints of its own alone; a
+  password's are already these (phone_pair: its hints are left to it).
 
 ## 10.1124 What the gates found red after the switch and UniFi work {#gates-after-switches}
 
