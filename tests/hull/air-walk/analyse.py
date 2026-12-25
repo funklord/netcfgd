@@ -15,7 +15,9 @@ the decisions, go to DIR/decisions with their times in the walk.
 
 The walk, from its start, T0 (when the record has the station leave 5 m):
   out    0 to 65 s     5 m to 75 m over 50 s, then 15 s standing
-  back   65 to 130 s   75 m to 5 m over 50 s, then 15 s standing
+  back   65 to 140 s   75 m to 5 m over 50 s, 15 s standing, and 10 s of the walk
+                       to the midpoint, to 19 m: a crossing near 100 s has its
+                       35 s to be roamed in (10.1127)
   stand  155 to 245 s  at the midpoint, 40 m, after 25 s walking there
 
 What the air gave each link is read from the record, not worked out again:
@@ -205,7 +207,7 @@ def main():
 		fails.append("the station was not on ap1, 5 m from it, before the walk")
 	phases = [
 		("out", 0.0, 65.0, "ap1", "ap2"),
-		("back", 65.0, 130.0, "ap2", "ap1"),
+		("back", 65.0, 140.0, "ap2", "ap1"),
 		("stand", 155.0, 245.0, None, None),
 	]
 	instants = sorted(set(when for when, _, _ in links["ap1"] + links["ap2"]))

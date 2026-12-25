@@ -102,6 +102,10 @@ int ncfg_station_point_parse(const void *payload, size_t length, ncfg_station_po
 	    ncfg_wire_attr_u32(&attr, &signal, err, err_size)) {
 		memcpy(&out->signal, &signal, sizeof(out->signal));
 	}
+	if (ncfg_wire_attrs_find(&bss, NL80211_BSS_SEEN_MS_AGO, &attr, err, err_size) == NCFG_WIRE_OK &&
+	    ncfg_wire_attr_u32(&attr, &out->seen_ms_ago, err, err_size)) {
+		out->seen = 1;
+	}
 	return ncfg_wire_attrs_find(&bss, NL80211_BSS_INFORMATION_ELEMENTS, &attr, err, err_size) !=
 	    NCFG_WIRE_OK || read_elements(&attr, out, err, err_size);
 }
@@ -362,9 +366,23 @@ int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
 		return 0;
 	}
 	if ((header.cmd != NL80211_CMD_CONNECT && header.cmd != NL80211_CMD_DISCONNECT &&
-	        header.cmd != NL80211_CMD_AUTHENTICATE && header.cmd != NL80211_CMD_ASSOCIATE) ||
+	        header.cmd != NL80211_CMD_AUTHENTICATE && header.cmd != NL80211_CMD_ASSOCIATE &&
+	        header.cmd != NL80211_CMD_TRIGGER_SCAN && header.cmd != NL80211_CMD_NEW_SCAN_RESULTS &&
+	        header.cmd != NL80211_CMD_SCAN_ABORTED) ||
 	    ncfg_wire_attrs_find(&attrs, NL80211_ATTR_IFINDEX, &attr, err, err_size) != NCFG_WIRE_OK ||
 	    !ncfg_wire_attr_u32(&attr, &about, err, err_size) || about != index) {
+		return 1;
+	}
+	if (header.cmd == NL80211_CMD_TRIGGER_SCAN) {
+		out->news = NCFG_STATION_LOOK_BEGUN;
+		return 1;
+	}
+	if (header.cmd == NL80211_CMD_NEW_SCAN_RESULTS) {
+		out->news = NCFG_STATION_LOOK_ENDED;
+		return 1;
+	}
+	if (header.cmd == NL80211_CMD_SCAN_ABORTED) {
+		out->news = NCFG_STATION_LOOK_ABORTED;
 		return 1;
 	}
 	/*
@@ -472,4 +490,48 @@ int ncfg_station_link_signal(const void *payload, size_t length, const uint8_t b
 		*average = (int)(int8_t)value;
 	}
 	return 1;
+}
+
+void ncfg_station_look_asked(ncfg_station_look_t *look, long now, int running)
+{
+	look->state = running ? NCFG_STATION_LOOK_RUNNING : NCFG_STATION_LOOK_ASKED;
+	look->asked_at = now;
+}
+
+ncfg_station_look_verdict_t ncfg_station_look_news(ncfg_station_look_t *look, ncfg_station_news_t news)
+{
+	if (look->state == NCFG_STATION_LOOK_IDLE) {
+		return NCFG_STATION_LOOK_WAIT;
+	}
+	if (news == NCFG_STATION_LOOK_BEGUN) {
+		look->state = NCFG_STATION_LOOK_RUNNING;
+		return NCFG_STATION_LOOK_WAIT;
+	}
+	/* An end or an abort before ours began is an older scan's. */
+	if (look->state != NCFG_STATION_LOOK_RUNNING ||
+	    (news != NCFG_STATION_LOOK_ENDED && news != NCFG_STATION_LOOK_ABORTED)) {
+		return NCFG_STATION_LOOK_WAIT;
+	}
+	look->state = NCFG_STATION_LOOK_IDLE;
+	return news == NCFG_STATION_LOOK_ENDED ? NCFG_STATION_LOOK_READ : NCFG_STATION_LOOK_NOTHING;
+}
+
+ncfg_station_look_verdict_t ncfg_station_look_due(ncfg_station_look_t *look, long now)
+{
+	if (look->state == NCFG_STATION_LOOK_IDLE || now - look->asked_at < NCFG_STATION_LOOK_CEILING_MS) {
+		return NCFG_STATION_LOOK_WAIT;
+	}
+	look->state = NCFG_STATION_LOOK_IDLE;
+	return NCFG_STATION_LOOK_LATE;
+}
+
+long ncfg_station_look_wait(const ncfg_station_look_t *look, long now)
+{
+	long left;
+
+	if (look->state == NCFG_STATION_LOOK_IDLE) {
+		return -1;
+	}
+	left = look->asked_at + NCFG_STATION_LOOK_CEILING_MS - now;
+	return left < 0 ? 0 : left;
 }

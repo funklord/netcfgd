@@ -7073,6 +7073,68 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1127 The station's looks are read when the kernel says they ended {#station-look-end}
+
+Status:  settled 2026-12-25
+Decides: station-look-end
+
+dirigent 69. netcfgd's own station (`backend/station/hold.c`) read a look's answers a fixed five
+seconds after asking -- the roam's look and the look for the networks before the one held
+(10.1091). On hull's radio a scan of both bands takes 10.0 s associated (38 channels; 9.6-10.1 s
+in every look of the runs below), 2.4 GHz first: five seconds read the 2.4 GHz channels, and an
+access point on 5 GHz was read from whatever an older look had left, or not at all.
+
+- **A look is followed by the kernel's news of it**: the news socket joins nl80211's `scan` group
+  beside `mlme`, and `ncfg_station_event_parse` reads `TRIGGER_SCAN`, `NEW_SCAN_RESULTS` and
+  `SCAN_ABORTED` of the station's interface. `ncfg_station_look_t` (`station_wire.h`) is the
+  decision: asked, begun when the start is heard, read at its end. **An end heard before the start
+  is an older scan's**: the kernel sends our start before its answer to the request, so an end
+  still queued from the scan before comes ahead of it and is not taken for ours. **An aborted look
+  is no look**: logged, and the roam's asked for again at the next read, as one refused (EBUSY,
+  10.1126) is; the look for those before it a second later. **The ceiling is 15 s**, half as much
+  again as the slowest scan measured, for an end never heard (news lost to a fast transition's own
+  wait, a driver that sends none): what was heard is read then, logged at info. The look for those
+  before it, refused for one under way, reads that one's end, "busy is as good" as before.
+- **The roam's look is read early for a yes.** Read only at its end, every roam came five seconds
+  later than at five: on the first run of the four walks the wall's way out roamed 12.8 s after it
+  was due, against a bound of 12 (3.8-5.1 before), the others 4.0-23.5 s. So while the look runs
+  what it has heard so far is read every second -- only access points the kernel heard since the
+  look was asked for (`NL80211_BSS_SEEN_MS_AGO`, now in `ncfg_station_point_t`), never an older
+  look's, which was 10.1126's fault -- and one 8 dB above the link is left for at once. Anything
+  short of that waits for the end, which may hear more, and only the end's read can set the nearer
+  look (10.1126). The access point ahead on channel 6 is heard 1 s into a look, one on channel 36
+  3-4 s in. Rejected: reading the whole table at five seconds as before, which is what read an
+  older look's answer as this one's; scanning only the network's channels, which a station does
+  not know before it has heard them.
+- **The walk on 5 GHz**, `5ghz-1` (seed 1, the access points on channels 36 and 44): the access
+  points' machines set SE's domain, reading the regulatory database again first (`iw reg reload`)
+  since their kernel's try at boot came before the root was mounted and left the world's, where
+  hostapd may not begin on 5 GHz. The station's machine keeps the world's domain, so it looks on
+  5 GHz by listening for beacons. hull's air carries 5 GHz as 2.4 GHz, by frequency, and its model
+  is the same on both bands.
+- **The rig's way back is judged to 140 s**, not 130: the bound is 35 s after the crossing, which
+  on the way back is near 100 s, so a roam at 130.0 s -- 5 GHz's first run, read at the look's end
+  -- fell in no phase. 140 s is 19 m from the first access point on the way to the midpoint. 155,
+  tried first, took in a roam toward the second at 39 m, near the midpoint, as a second roam back.
+
+**Measured** (the ml350, load 50-80, five walks at once, 15 vms): read at the end alone, four
+walks of 2.4 GHz, 3 green and the wall's way out over its bound as above; 5 GHz alone, green on the
+widened way back. **With the early read, two runs of the five, 10 of 10 walks green** (the first
+judged on the way back to 140 s; to 155, seed 1 failed as above): roams 4.2-23.0 s after the
+crossing, 0.7-13.2 s after due, the wall's way out 1.8 and 3.5 s (stepped); one roam each
+crossing; every look began a scan; no ping gap over 1.3 s. Looks read early at 1-9 s, the rest at
+their end, 9.9-10.2 s; none aborted, none at the ceiling. `make hull-air-roam`: 4 cases of 4.
+`make hull-air-ft`: FT-PSK and FT-SAE both a fast transition, the roam's look read early; FT-SAE's
+ping gap was 14.8 s once, 13-43 s after the move with no look and no loss, the ping sending 720 of
+834 in its 167 s -- its guest starved at load 60 -- and 1.2 s alone, as FT-PSK's.
+The C suite (`make c-test`, on -01 by `test-run`): every check passed, 11306 lines `ok`
+(`station_wire_test`: the three scan messages, another radio's, an end before the start, an abort,
+a refused look reading the one under way, the ceiling, a heard entry's age; with the start-before-end
+rule taken out, four of its checks fail). The program grew 2528 bytes.
+
+Tests: `station_wire_test` as above; `make hull-air-walk`, now five walks with `5ghz-1`;
+`make hull-air-roam`; `make hull-air-ft`.
+
 ## 10.1126 The walk's roams judged against hull's record of what the station heard {#air-walk-record}
 
 Status:  settled 2026-12-25
@@ -7129,10 +7191,9 @@ fading= dbm=`) and the test's own marks; walls. The rig now uses all of it:
   costs no more looks: 3-12 a walk, against 4-14 before. Rejected: the threshold on the average,
   rejected before (10.1091) for the same stuck link; a look whatever the signal after a near one,
   which looks off a strong link.
-- **Still open**: the look's answers are read five seconds after it began, half way through a
-  scan of both bands; the 2.4 GHz channels come first, which is where these access points are. A
-  look read at its end (`NL80211_CMD_NEW_SCAN_RESULTS`, on the `scan` group) would hold for an
-  access point at 5 GHz too.
+- **Settled by 10.1127**: the look's answers were read five seconds after it began, half way
+  through a scan of both bands, which held only because these access points are on 2.4 GHz,
+  scanned first. A look is now read when the kernel says it ended.
 
 **Measured**, the ml350 at load 60-95, four walks at once (12 vms):
 

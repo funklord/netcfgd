@@ -157,7 +157,8 @@ static void requests(void)
 	}
 }
 
-/* A scan's reply, one access point with ELEMENTS, its BSSID left out for NAMED 0. */
+/* A scan's reply, one access point with ELEMENTS, its BSSID left out for NAMED 0, and for
+ * NAMED 2 last heard 1234 ms before. */
 static void heard(ncfg_buf_t *out, int named, const uint8_t *elements, size_t length)
 {
 	ncfg_genl_header_t header = { NL80211_CMD_NEW_SCAN_RESULTS, 1 };
@@ -171,6 +172,9 @@ static void heard(ncfg_buf_t *out, int named, const uint8_t *elements, size_t le
 	}
 	ncfg_wire_attr_put_u32(&bss, NL80211_BSS_FREQUENCY, 5180);
 	ncfg_wire_attr_put_u32(&bss, NL80211_BSS_SIGNAL_MBM, (uint32_t)-4200);
+	if (named == 2) {
+		ncfg_wire_attr_put_u32(&bss, NL80211_BSS_SEEN_MS_AGO, 1234);
+	}
 	ncfg_wire_attr_put(&bss, NL80211_BSS_INFORMATION_ELEMENTS, elements, length);
 	ncfg_wire_attr_put_nested(out, NL80211_ATTR_BSS, &bss);
 	ncfg_buf_free(&bss);
@@ -189,6 +193,12 @@ static void replies(void)
 	    "an access point heard says its name, its channel and how loud it is");
 	check(point.security_length == 5u && memcmp(point.security, elements + 9, 5) == 0,
 	    "  and its security, whole and the first of two");
+	check(!point.seen, "  and where the kernel does not say when it was last heard, that is unknown");
+	ncfg_buf_free(&payload);
+	heard(&payload, 2, elements, sizeof(elements));
+	check(ncfg_station_point_parse(payload.data, payload.length, &point, err, sizeof(err)) && point.seen &&
+	        point.seen_ms_ago == 1234u,
+	    "  and where it does, how long ago, so an older look's answer is told from this one's");
 	ncfg_buf_free(&payload);
 	heard(&payload, 1, elements, sizeof(elements) - 1u);
 	check(!ncfg_station_point_parse(payload.data, payload.length, &point, err, sizeof(err)),
@@ -505,6 +515,63 @@ static void the_link_signal(void)
 	ncfg_buf_free(&message);
 }
 
+/* A look read when the kernel says it ended (10.1127): the `scan` group's news, and what the
+ * station makes of them. */
+static void looks(void)
+{
+	ncfg_station_look_t  look;
+	ncfg_station_event_t event;
+
+	check(news(NL80211_CMD_TRIGGER_SCAN, 7, -1, -1, 0, &event) == NCFG_STATION_LOOK_BEGUN &&
+	        news(NL80211_CMD_NEW_SCAN_RESULTS, 7, -1, -1, 0, &event) == NCFG_STATION_LOOK_ENDED &&
+	        news(NL80211_CMD_SCAN_ABORTED, 7, -1, -1, 0, &event) == NCFG_STATION_LOOK_ABORTED,
+	    "a look's start, end and abort are read from the scan group");
+	check(news(NL80211_CMD_NEW_SCAN_RESULTS, 8, -1, -1, 0, &event) == NCFG_STATION_OTHER &&
+	        news(NL80211_CMD_SCAN_ABORTED, 8, -1, -1, 0, &event) == NCFG_STATION_OTHER,
+	    "  and another radio's are none of this one's");
+
+	memset(&look, 0, sizeof(look));
+	check(ncfg_station_look_news(&look, NCFG_STATION_LOOK_ENDED) == NCFG_STATION_LOOK_WAIT &&
+	        ncfg_station_look_due(&look, 99999) == NCFG_STATION_LOOK_WAIT &&
+	        ncfg_station_look_wait(&look, 0) == -1,
+	    "with no look asked for, an end means nothing and nothing is due");
+	ncfg_station_look_asked(&look, 1000, 0);
+	check(ncfg_station_look_news(&look, NCFG_STATION_LOOK_ENDED) == NCFG_STATION_LOOK_WAIT,
+	    "an end heard before the look began is an older scan's, not read");
+	check(ncfg_station_look_news(&look, NCFG_STATION_LOOK_BEGUN) == NCFG_STATION_LOOK_WAIT &&
+	        ncfg_station_look_due(&look, 1000 + 5000) == NCFG_STATION_LOOK_WAIT,
+	    "  begun, and five seconds on it is still waited for, where a fixed wait read it");
+	check(ncfg_station_look_wait(&look, 1000 + 5000) == NCFG_STATION_LOOK_CEILING_MS - 5000,
+	    "  until the ceiling at most");
+	check(ncfg_station_look_news(&look, NCFG_STATION_LOOK_ENDED) == NCFG_STATION_LOOK_READ &&
+	        look.state == NCFG_STATION_LOOK_IDLE,
+	    "  and its end is read at once, the look done");
+	check(ncfg_station_look_news(&look, NCFG_STATION_LOOK_ENDED) == NCFG_STATION_LOOK_WAIT,
+	    "  another end after it is nothing");
+
+	ncfg_station_look_asked(&look, 1000, 0);
+	(void)ncfg_station_look_news(&look, NCFG_STATION_LOOK_BEGUN);
+	check(ncfg_station_look_news(&look, NCFG_STATION_LOOK_ABORTED) == NCFG_STATION_LOOK_NOTHING &&
+	        look.state == NCFG_STATION_LOOK_IDLE,
+	    "a look the kernel gave up is no look");
+	ncfg_station_look_asked(&look, 1000, 0);
+	check(ncfg_station_look_news(&look, NCFG_STATION_LOOK_ABORTED) == NCFG_STATION_LOOK_WAIT,
+	    "  but an abort before it began is an older scan's");
+
+	ncfg_station_look_asked(&look, 1000, 1);
+	check(ncfg_station_look_news(&look, NCFG_STATION_LOOK_ENDED) == NCFG_STATION_LOOK_READ,
+	    "a look refused for one under way reads that one's end");
+
+	ncfg_station_look_asked(&look, 1000, 0);
+	(void)ncfg_station_look_news(&look, NCFG_STATION_LOOK_BEGUN);
+	check(ncfg_station_look_due(&look, 1000 + NCFG_STATION_LOOK_CEILING_MS - 1) == NCFG_STATION_LOOK_WAIT &&
+	        ncfg_station_look_due(&look, 1000 + NCFG_STATION_LOOK_CEILING_MS) == NCFG_STATION_LOOK_LATE &&
+	        look.state == NCFG_STATION_LOOK_IDLE && ncfg_station_look_wait(&look, 0) == -1,
+	    "a look whose end is never heard is read at the ceiling, and is done");
+	check(ncfg_station_look_news(&look, NCFG_STATION_LOOK_ENDED) == NCFG_STATION_LOOK_WAIT,
+	    "  and its end coming after is nothing");
+}
+
 int main(void)
 {
 	static const ncfg_wpa_crypto_t none;
@@ -516,6 +583,7 @@ int main(void)
 	replies();
 	the_link_signal();
 	sae_messages();
+	looks();
 	check(news(NL80211_CMD_CONNECT, 7, 0, -1, 0, &event) == NCFG_STATION_JOINED && event.bssid[0] == 2,
 	    "a CONNECT with status 0 is joined, and to whom");
 	check(news(NL80211_CMD_CONNECT, 7, 17, -1, 0, &event) == NCFG_STATION_REFUSED && event.code == 17,

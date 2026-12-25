@@ -9,7 +9,8 @@
  *
  * WHAT IS BOUNDED
  *   Every wait: a look 8 s, an association 10 s, the keys 10 s. Once up it waits for
- *   as long as the network lasts, which is what it is for.
+ *   as long as the network lasts, which is what it is for; a look while up is read
+ *   when the kernel says it ended, or at 15 s where that is never heard.
  */
 #include "station_internal.h"
 
@@ -63,10 +64,9 @@ enum {
 	BY_FT,        /* AKM 4, a passphrase's by 802.11r's key hierarchy (10.1112) */
 	BY_FT_SAE     /* AKM 9, SAE's by it, protected management frames required (10.1113) */
 };
-/* How often a station holding a network that is not its first looks for those before it,
- * and how long the look is given before what it heard is read. */
+/* How often a station holding a network that is not its first looks for those before it.
+ * What a look heard is read when it ends (`ncfg_station_look_t`, 10.1127). */
 #define WATCH_MS 120000L
-#define HEARD_MS 5000L
 /*
  * **A roam within the network held** (project.md 10.1091): the link's signal read every
  * SIGNAL_MS, or every SIGNAL_NEAR_MS once its average is within the margin of the threshold,
@@ -152,6 +152,7 @@ static int open_all(holding_t *h)
 	struct sockaddr_ll where;
 	struct ifreq       request;
 	uint32_t           group = 0;
+	uint32_t           scan_group = 0;
 
 	h->index = if_nametoindex(h->station->interface);
 	if (h->index == 0u) {
@@ -161,8 +162,10 @@ static int open_all(holding_t *h)
 	}
 	if (!ncfg_genl_family_open("nl80211", &h->ask, &h->family, h->err, h->err_size) ||
 	    !ncfg_genl_family_group(&h->family, "mlme", &group, h->err, h->err_size) ||
+	    !ncfg_genl_family_group(&h->family, "scan", &scan_group, h->err, h->err_size) ||
 	    !ncfg_netlink_open_protocol(&h->news, NETLINK_GENERIC, 0, h->err, h->err_size) ||
 	    !ncfg_netlink_join(&h->news, group, h->err, h->err_size) ||
+	    !ncfg_netlink_join(&h->news, scan_group, h->err, h->err_size) ||
 	    !ncfg_netlink_set_timeout(&h->news, 1, h->err, h->err_size)) {
 		return 0;
 	}
@@ -279,7 +282,7 @@ static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point
 }
 
 static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count, ncfg_station_point_t *best,
-    size_t *which)
+    size_t *which, long fresh_ms)
 {
 	ncfg_netlink_reply_t reply;
 	ncfg_buf_t           message;
@@ -334,6 +337,11 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 
 		if (!ncfg_station_point_parse(reply.items[at].bytes, reply.items[at].length, &point, why,
 		        sizeof(why))) {
+			continue;
+		}
+		/* Only what was heard within FRESH_MS, where that is asked: what the look under way
+		 * has heard so far, and nothing an older look left (10.1127). */
+		if (fresh_ms > 0 && (!point.seen || (long)point.seen_ms_ago > fresh_ms)) {
 			continue;
 		}
 		if (twin_count) {
@@ -415,11 +423,12 @@ static int choose_among(holding_t *h, const ncfg_station_t *among, size_t count,
 
 static int choose(holding_t *h, ncfg_station_point_t *best)
 {
-	return choose_among(h, h->station, 1u, best, NULL);
+	return choose_among(h, h->station, 1u, best, NULL, 0);
 }
 
-/* Looks for the networks before the one held, the names of the first of them asked for. */
-static void look_before(holding_t *h)
+/* Looks for the networks before the one held, the names of the first of them asked for; 1
+ * where the kernel took it, 0 where it refused it. */
+static int look_before(holding_t *h)
 {
 	const uint8_t *ssids[NCFG_STATION_LOOK_NAMES_MAX];
 	size_t         lengths[NCFG_STATION_LOOK_NAMES_MAX];
@@ -435,9 +444,17 @@ static void look_before(holding_t *h)
 	/* Busy is as good: whatever the radio is looking at is read the same. */
 	if (!tell(h, &message, ncfg_station_look_for_request(&message, &h->family, h->index, ssids, lengths, at,
 	        ncfg_netlink_take_seq(&h->ask), why, sizeof(why)), NULL)) {
-		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: a look for the networks before it was not begun: %s",
-		    h->station->interface, h->err);
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: a look for the networks before it was not begun, "
+		    "and the end of the one under way is read instead: %s", h->station->interface, h->err);
+		return 0;
 	}
+	return 1;
+}
+
+/* Why what a look heard is read now, for the log. */
+static const char *look_read_why(ncfg_station_look_verdict_t verdict)
+{
+	return verdict == NCFG_STATION_LOOK_READ ? "the kernel says it ended" : "no end of it was heard";
 }
 
 /* The signal of the link to BSSID in dBm, the last frame's and the kernel's average, 1 with
@@ -470,21 +487,30 @@ static int link_signal(holding_t *h, const uint8_t bssid[6], int *dbm, int *aver
  * Whether another access point of the network held is worth leaving for: read after a look,
  * one heard ROAM_MARGIN_DB above DBM, the link's average. 1 with the reason in the error
  * buffer; 0 with NEARER set where the best other was heard above DBM, short of the margin.
+ * FRESH_MS, where not 0, reads only what was heard within it, and says nothing of a 0: the
+ * look still under way, read early.
  */
 static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm, ncfg_station_point_t *found,
-    int *nearer)
+    int *nearer, long fresh_ms)
 {
 	ncfg_station_point_t other;
 	char                 bssid[18];
 	int                  heard;
 
 	*nearer = 0;
-	if (choose(h, &other) != 1 || memcmp(other.bssid, point->bssid, 6) == 0) {
+	if (choose_among(h, h->station, 1u, &other, NULL, fresh_ms) != 1 ||
+	    memcmp(other.bssid, point->bssid, 6) == 0) {
+		if (fresh_ms > 0) {
+			return 0;
+		}
 		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm on average, and no other access "
 		    "point of the network is heard above it", h->station->interface, dbm);
 		return 0;
 	}
 	heard = other.signal / 100;
+	if (heard < dbm + ROAM_MARGIN_DB && fresh_ms > 0) {
+		return 0;
+	}
 	if (heard < dbm + ROAM_MARGIN_DB) {
 		*nearer = heard > dbm;
 		if (*nearer) {
@@ -640,10 +666,15 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 {
 	const long until = now_ms() + KEYS_MS;
 	long       watch_at = 0;
-	long       heard_at = 0;
 	long       signal_at = 0;
 	long       roam_look_at = 0;
-	long       roam_heard_at = 0;
+	/* The look for those before it and the roam's look (10.1127), and what the news said
+	 * of each since the last turn. */
+	ncfg_station_look_t before_look = { NCFG_STATION_LOOK_IDLE, 0 };
+	ncfg_station_look_t roam_look = { NCFG_STATION_LOOK_IDLE, 0 };
+	ncfg_station_look_verdict_t before_said = NCFG_STATION_LOOK_WAIT;
+	ncfg_station_look_verdict_t roam_said = NCFG_STATION_LOOK_WAIT;
+	long                        roam_early_at = 0;
 	int        dbm = 0;
 	int        average = 0;
 	int        looked = 0;
@@ -667,36 +698,96 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 		 * for a moment, so a station on its first network never looks.
 		 */
 		if (is_up && h->before_count > 0u) {
-			const long now = now_ms();
+			const long                        now = now_ms();
+			const ncfg_station_look_verdict_t said = before_said != NCFG_STATION_LOOK_WAIT ? before_said
+			                                         : ncfg_station_look_due(&before_look, now);
 
-			if (heard_at && now >= heard_at) {
+			before_said = NCFG_STATION_LOOK_WAIT;
+			if (said == NCFG_STATION_LOOK_NOTHING) {
+				/* Given up by the kernel: no look, and another at the next turn but one. */
+				ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the look for the networks before it was given "
+				    "up by the kernel after %.1f s; it is asked for again", h->station->interface,
+				    (double)(now - before_look.asked_at) / 1000.0);
+				watch_at = now + SIGNAL_NEAR_MS;
+			} else if (said != NCFG_STATION_LOOK_WAIT) {
 				ncfg_station_point_t better;
 				size_t               which = 0;
 
-				heard_at = 0;
+				ncfg_log_emitf("station", said == NCFG_STATION_LOOK_LATE ? NCFG_LOG_INFO : NCFG_LOG_DEBUG,
+				    "%s: the look for the networks before it is read %.1f s after it was asked for: %s",
+				    h->station->interface, (double)(now - before_look.asked_at) / 1000.0,
+				    look_read_why(said));
 				watch_at = now + WATCH_MS;
-				if (choose_among(h, h->before, h->before_count, &better, &which) == 1) {
+				if (choose_among(h, h->before, h->before_count, &better, &which, 0) == 1) {
 					ncfg_error_set(h->err, h->err_size, "%.*s is heard, which comes before it",
 					    (int)h->before[which].ssid_length, (const char *)h->before[which].ssid);
 					return NCFG_STATION_BETTER;
 				}
-			} else if (!heard_at && now >= watch_at) {
-				look_before(h);
-				heard_at = now + HEARD_MS;
+			} else if (before_look.state == NCFG_STATION_LOOK_IDLE && now >= watch_at) {
+				/* Busy is as good: the end of the look under way is read instead. */
+				ncfg_station_look_asked(&before_look, now, !look_before(h));
 			}
-			wait = (heard_at ? heard_at : watch_at) - now;
+			wait = before_look.state != NCFG_STATION_LOOK_IDLE ? ncfg_station_look_wait(&before_look, now)
+			                                                   : watch_at - now;
 			wait = wait < 0 ? 0 : wait;
 		}
 		if (is_up) {
 			const long now = now_ms();
 			long       next;
 
-			if (roam_heard_at && now >= roam_heard_at) {
-				ncfg_station_point_t other;
+			const ncfg_station_look_verdict_t said = roam_said != NCFG_STATION_LOOK_WAIT ? roam_said
+			                                         : ncfg_station_look_due(&roam_look, now);
+
+			roam_said = NCFG_STATION_LOOK_WAIT;
+			if (said == NCFG_STATION_LOOK_NOTHING) {
+				/* Given up by the kernel: no look, asked for again at the next read, as one it
+				 * refused is. */
+				ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the look for another access point was "
+				    "given up by the kernel after %.1f s; it is asked for again at the next read",
+				    h->station->interface, (double)(now - roam_look.asked_at) / 1000.0);
+				roam_look_at = now;
+			}
+			/*
+			 * **Read early for a yes** (10.1127): a scan of both bands takes ten seconds on
+			 * hull's radio, its 2.4 GHz channels first, and a roam waited for its end where a
+			 * read at five had found the access point ahead. So while it runs, what it has
+			 * heard so far -- only what was heard since it was asked for, never an older
+			 * look's -- is read at each SIGNAL_NEAR_MS, and one worth leaving for is left for
+			 * at once; anything short of that waits for the end, which may hear more.
+			 */
+			ncfg_station_point_t early;
+			int                  found_early = 0;
+
+			memset(&early, 0, sizeof(early));
+			if (said == NCFG_STATION_LOOK_WAIT && roam_look.state == NCFG_STATION_LOOK_RUNNING &&
+			    now >= roam_early_at) {
+				int nearer_early = 0;
+
+				roam_early_at = now + SIGNAL_NEAR_MS;
+				found_early = roam_worth(h, point, average, &early, &nearer_early,
+				    now - roam_look.asked_at > 0 ? now - roam_look.asked_at : 1);
+				if (found_early) {
+					ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: the look for another access point "
+					    "is read %.1f s after it was asked for, still under way: what it heard so far "
+					    "is worth leaving for", h->station->interface,
+					    (double)(now - roam_look.asked_at) / 1000.0);
+					roam_look.state = NCFG_STATION_LOOK_IDLE;
+				}
+			}
+			if (said == NCFG_STATION_LOOK_NOTHING) {
+				/* Logged and asked for again above. */
+			} else if (said != NCFG_STATION_LOOK_WAIT || found_early) {
+				ncfg_station_point_t other = early;
 				int                  nearer = 0;
 
-				roam_heard_at = 0;
-				if (!roam_worth(h, point, average, &other, &nearer)) {
+				if (!found_early) {
+					ncfg_log_emitf("station", said == NCFG_STATION_LOOK_LATE ? NCFG_LOG_INFO
+					                                                        : NCFG_LOG_DEBUG,
+					    "%s: the look for another access point is read %.1f s after it was asked for: "
+					    "%s", h->station->interface, (double)(now - roam_look.asked_at) / 1000.0,
+					    look_read_why(said));
+				}
+				if (!found_early && !roam_worth(h, point, average, &other, &nearer, 0)) {
 					if (nearer) {
 						roam_look_at = now + ROAM_NEARER_MS;
 					}
@@ -744,13 +835,14 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 
 				signal_at = now + (read && average < ROAM_BELOW_DBM + ROAM_MARGIN_DB ? SIGNAL_NEAR_MS
 				                                                                      : SIGNAL_MS);
-				if (read && dbm < ROAM_BELOW_DBM && !roam_heard_at && (now >= roam_look_at || fell)) {
+				if (read && dbm < ROAM_BELOW_DBM && roam_look.state == NCFG_STATION_LOOK_IDLE &&
+				    (now >= roam_look_at || fell)) {
 					ncfg_buf_t message;
 
 					/* **A look the kernel refuses is not a look** (10.1126): one already
 					 * under way -- the last look's, where the link fell 3 dB while it ran
-					 * -- refuses another (EBUSY), and what was read five seconds later was
-					 * that one's, heard where the holder stood ten seconds before. So the
+					 * -- refuses another (EBUSY), and what was read when it ended was that
+					 * one's, heard where the holder stood ten seconds before. So the
 					 * look is asked for again at the next read, and nothing of it is kept
 					 * until the kernel has taken it. */
 					ncfg_buf_init(&message, 0);
@@ -775,12 +867,19 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 						}
 						looked = 1;
 						looked_average = average;
-						roam_heard_at = now + HEARD_MS;
+						ncfg_station_look_asked(&roam_look, now, 0);
 						roam_look_at = now + ROAM_LOOK_MS;
 					}
 				}
 			}
-			next = roam_heard_at && roam_heard_at < signal_at ? roam_heard_at : signal_at;
+			next = signal_at;
+			if (roam_look.state != NCFG_STATION_LOOK_IDLE &&
+			    now + ncfg_station_look_wait(&roam_look, now) < next) {
+				next = now + ncfg_station_look_wait(&roam_look, now);
+			}
+			if (roam_look.state == NCFG_STATION_LOOK_RUNNING && roam_early_at < next) {
+				next = roam_early_at;
+			}
 			if (wait < 0 || next - now < wait) {
 				wait = next - now < 0 ? 0 : next - now;
 			}
@@ -812,6 +911,13 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 
 			if (!next_news(h, &event)) {
 				return NCFG_STATION_BROKEN;
+			}
+			/* A look's start, end or abort (10.1127): kept for the next turn, which reads it. */
+			if (before_said == NCFG_STATION_LOOK_WAIT) {
+				before_said = ncfg_station_look_news(&before_look, event.news);
+			}
+			if (roam_said == NCFG_STATION_LOOK_WAIT) {
+				roam_said = ncfg_station_look_news(&roam_look, event.news);
 			}
 			/* **Only an end ends it.** The SME's events (10.1099) come for CONNECT too --
 			 * the authentication and the association, then CONNECT's own -- and taken

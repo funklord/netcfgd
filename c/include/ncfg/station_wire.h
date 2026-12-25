@@ -38,6 +38,10 @@ typedef struct {
 	 * bytes and a byte of capability; where it offers fast transition (10.1112). */
 	int      has_mobility;
 	uint8_t  mobility[5];
+	/* How long ago the kernel last heard it, at the dump (10.1127); 0 with `seen` unset
+	 * where it did not say. */
+	int      seen;
+	uint32_t seen_ms_ago;
 } ncfg_station_point_t;
 
 /* One message of a `GET_SCAN` dump (`ncfg_wds_heard_request`). 0 for one that names no
@@ -129,8 +133,12 @@ typedef enum {
 	NCFG_STATION_JOINED,     /* associated, with `bssid` */
 	NCFG_STATION_REFUSED,    /* the access point said no, with `code`, or never answered: 0 */
 	NCFG_STATION_LEFT,       /* not associated any more; `code` the reason, 0 where none came */
-	NCFG_STATION_AUTHENTICATION /* an authentication frame from `bssid`: `auth_algorithm`,
-	                               `auth_seq`, `code` its status, `body` what follows */
+	NCFG_STATION_AUTHENTICATION, /* an authentication frame from `bssid`: `auth_algorithm`,
+	                                `auth_seq`, `code` its status, `body` what follows */
+	/* The `scan` group's (10.1127): a look begun, ended with what it heard, or given up. */
+	NCFG_STATION_LOOK_BEGUN,
+	NCFG_STATION_LOOK_ENDED,
+	NCFG_STATION_LOOK_ABORTED
 } ncfg_station_news_t;
 
 /* An authentication frame's body as SAE's are, a commit with a token at most, or an
@@ -149,7 +157,7 @@ typedef struct {
 	size_t              body_length;
 } ncfg_station_event_t;
 
-/* One message of the `mlme` group, about interface INDEX. */
+/* One message of the `mlme` or the `scan` group, about interface INDEX. */
 int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
     ncfg_station_event_t *out, char *err, size_t err_size);
 
@@ -163,5 +171,43 @@ int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
  */
 int ncfg_station_link_signal(const void *payload, size_t length, const uint8_t bssid[6], int *dbm,
     int *average, char *err, size_t err_size);
+
+/*
+ * **A look read when the kernel says it ended** (10.1127). A scan of both bands takes ten
+ * seconds and more where a fixed wait read it at five, half way, and the 5 GHz channels
+ * come last. So a look the station asks for is followed by the `scan` group's news: its
+ * start, then its end, read at once, or its abort, which is no look. A look's end heard
+ * before its start is an older scan's, queued before the kernel took ours, and is not
+ * read. Where no end comes by NCFG_STATION_LOOK_CEILING_MS, what was heard is read anyway.
+ */
+#define NCFG_STATION_LOOK_CEILING_MS 15000L
+
+typedef enum {
+	NCFG_STATION_LOOK_IDLE,    /* none asked for */
+	NCFG_STATION_LOOK_ASKED,   /* the kernel took it; its start not heard yet */
+	NCFG_STATION_LOOK_RUNNING  /* under way, its end the one to read */
+} ncfg_station_look_state_t;
+
+typedef enum {
+	NCFG_STATION_LOOK_WAIT,    /* nothing to do yet */
+	NCFG_STATION_LOOK_READ,    /* it ended: read what it heard */
+	NCFG_STATION_LOOK_LATE,    /* no end heard by the ceiling: read what there is */
+	NCFG_STATION_LOOK_NOTHING  /* the kernel gave it up: no look */
+} ncfg_station_look_verdict_t;
+
+typedef struct {
+	ncfg_station_look_state_t state;
+	long                      asked_at; /* ms, the caller's clock */
+} ncfg_station_look_t;
+
+/* Asked for at NOW; RUNNING where the kernel had one under way already and refused ours,
+ * whose end is as good. */
+void ncfg_station_look_asked(ncfg_station_look_t *look, long now, int running);
+/* What NEWS of this interface means for LOOK; a verdict other than WAIT leaves it idle. */
+ncfg_station_look_verdict_t ncfg_station_look_news(ncfg_station_look_t *look, ncfg_station_news_t news);
+/* LATE once NOW is at the ceiling of a look asked for, WAIT otherwise. */
+ncfg_station_look_verdict_t ncfg_station_look_due(ncfg_station_look_t *look, long now);
+/* Milliseconds until LOOK's ceiling from NOW, 0 past it; -1 where none is asked. */
+long ncfg_station_look_wait(const ncfg_station_look_t *look, long now);
 
 #endif /* NCFG_STATION_WIRE_H */

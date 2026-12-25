@@ -11,8 +11,9 @@
 #                                     from the repository's root, after
 #                                     `make -C c`; WHO is netcfgd or
 #                                     wpa_supplicant, the control; SEED a
-#                                     number, or wall-N for seed N with a
-#                                     wall
+#                                     number, wall-N for seed N with a
+#                                     wall, or 5ghz-N for seed N with the
+#                                     access points on 5 GHz
 #
 # The air's model is the default (40 dB at a metre, 30 dB a decade, 20 dBm
 # sent), so each link is -41 dBm at 5 m, -68 at the midpoint and -76 at 75 m,
@@ -20,12 +21,16 @@
 # drawn from SEED, so a run can be had again. With a wall, a 12 dB wall across
 # the way at 60 m, a room's doorway, and no shadowing: the links cross at
 # 57.2 m with the second behind the wall, nearer and quieter, and at 60 m the
-# first falls 12 dB as the second rises 12. hull's record of the air has
-# where the station stood and what it heard of each, every 200 ms with the
-# host's UTC, and each decision the station logged, marked as the host reads
-# it; analyse.py reads it beside what the station's radio was on every 200
-# ms and a ping across every 200 ms, and says when it roamed against the
-# signals.
+# first falls 12 dB as the second rises 12. On 5 GHz (10.1127), the access
+# points on channels 36 and 44 in SE's domain, which the station's kernel
+# does not know, so it looks there by listening for beacons, as a station of
+# the world domain does: a look takes longer, and the 5 GHz channels come
+# after the 2.4 GHz ones. The air's model is the same on both bands. hull's
+# record of the air has where the station stood and what it heard of each,
+# every 200 ms with the host's UTC, and each decision the station logged,
+# marked as the host reads it; analyse.py reads it beside what the station's
+# radio was on every 200 ms and a ping across every 200 ms, and says when it
+# roamed against the signals.
 #
 # HOW IT STOPS: every machine is under `timeout`, the station's script ends by
 # its own clock, hostapd by its timeout, the marking of decisions with the
@@ -49,8 +54,10 @@ case "$who" in
 	*) echo "air-walk: WHO is netcfgd or wpa_supplicant, not $who" >&2; exit 1 ;;
 esac
 wall=""
+five=""
 case "$seed" in
 	wall-*) wall=yes; draw=${seed#wall-} ;;
+	5ghz-*) five=yes; draw=${seed#5ghz-} ;;
 	*) draw=$seed ;;
 esac
 case "$draw" in
@@ -73,13 +80,28 @@ air=walk-$$
 # the walk's 245 s and a margin.
 seconds=330
 
-ap() { # NAME CHANNEL X
-	printf '(machine (source "dir:/") (backend vm) (mutable overlay) (network none) (hostname "%s") (wifi (air "%s") (radios 1)) (place (x %s) (y 0)) (command "/bin/sh" "-c" "printf %s > /tmp/h.conf; echo bssid=$(cat /sys/class/net/wlan0/address); ip addr add 192.168.77.1/24 dev wlan0; timeout 400 hostapd /tmp/h.conf > /dev/null"))\n' \
-		"$1" "$air" "$3" "'interface=wlan0\\\\ndriver=nl80211\\\\nssid=house\\\\nhw_mode=g\\\\nchannel=$2\\\\nwpa=2\\\\nwpa_passphrase=password123\\\\nwpa_key_mgmt=WPA-PSK\\\\nrsn_pairwise=CCMP\\\\n'" \
+# A domain is set in the machine's kernel first where given, its database read
+# again: the kernel tried to before the root was mounted, and a domain asked
+# for then stays the world's, where no access point may begin on 5 GHz.
+ap() { # NAME CHANNEL X MODE DOMAIN
+	if [ -n "$5" ]; then
+		domain='iw reg reload; sleep 1; iw reg set '"$5"'; n=0; until iw reg get | grep -q country.'"$5"' || [ $n -ge 20 ]; do sleep 0.5; n=$((n + 1)); done; '
+		country="country_code=$5\\\\nieee80211d=1\\\\n"
+	else
+		domain=""
+		country=""
+	fi
+	printf '(machine (source "dir:/") (backend vm) (mutable overlay) (network none) (hostname "%s") (wifi (air "%s") (radios 1)) (place (x %s) (y 0)) (command "/bin/sh" "-c" "%sprintf %s > /tmp/h.conf; echo bssid=$(cat /sys/class/net/wlan0/address); ip addr add 192.168.77.1/24 dev wlan0; timeout 400 hostapd /tmp/h.conf > /dev/null"))\n' \
+		"$1" "$air" "$3" "$domain" "'interface=wlan0\\\\ndriver=nl80211\\\\nssid=house\\\\nhw_mode=$4\\\\nchannel=$2\\\\n$country""wpa=2\\\\nwpa_passphrase=password123\\\\nwpa_key_mgmt=WPA-PSK\\\\nrsn_pairwise=CCMP\\\\n'" \
 		> "$dir/$1.conf"
 }
-ap ap1 1 0
-ap ap2 6 80
+if [ -n "$five" ]; then
+	ap ap1 36 0 a SE
+	ap ap2 44 80 a SE
+else
+	ap ap1 1 0 g ""
+	ap ap2 6 80 g ""
+fi
 # Standing 5 m from the first for 50 s to join it, then out, standing, back,
 # standing, to the midpoint, and standing there.
 walk='(walk (to (x 5) (y 0) (seconds 50)) (to (x 75) (y 0) (seconds 50)) (to (x 75) (y 0) (seconds 15)) (to (x 5) (y 0) (seconds 50)) (to (x 5) (y 0) (seconds 15)) (to (x 40) (y 0) (seconds 25)) (to (x 40) (y 0) (seconds 90)))'

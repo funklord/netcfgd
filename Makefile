@@ -2729,8 +2729,9 @@ hull-air-roam:
 # The same roam under a walk (10.1091, 10.1126): two access points 80 m apart
 # on an air with places, 4 dB of shadowing and 3 dB of fading every 200 ms,
 # and a station walking from one to the other and back at 1.4 m/s, then
-# standing at the midpoint -- once for each of three seeds, and once more
-# through a 12 dB wall at 60 m (`wall-1`), three vms each, at once; every place
+# standing at the midpoint -- once for each of three seeds, once more
+# through a 12 dB wall at 60 m (`wall-1`), and once with the access points on
+# 5 GHz (`5ghz-1`, 10.1127), three vms each, at once; every place
 # and the walk in the machines' specs. hull's record of the air has what the
 # station heard every 200 ms and each decision it logged, marked: it roams
 # within 35 s of where the links cross and within 30 s of when what it heard
@@ -2740,7 +2741,7 @@ hull-air-roam:
 # `hull-air-walk-control`, walks wpa_supplicant with NetworkManager's
 # background scan the same way. Needs hull 0.90-068, hostapd, iw and
 # wpa_supplicant on the host.
-AIR_WALK_SEEDS ?= 1 2 3 wall-1
+AIR_WALK_SEEDS ?= 1 2 3 wall-1 5ghz-1
 hull-air-walk:
 	@$(MAKE) --no-print-directory -C c
 	@timeout -k 30 700 sh tests/hull/air-walk/walks.sh $(HULL) netcfgd $(AIR_WALK_SEEDS)
