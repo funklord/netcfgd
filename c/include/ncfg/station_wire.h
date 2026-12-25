@@ -45,6 +45,9 @@ typedef struct {
 	/* Its Extended Capabilities say BSS transition, bit 19: it may ask a station to move,
 	 * by 802.11v (10.1130). */
 	int      transition;
+	/* Its RM Enabled Capabilities say neighbour report, the first byte's bit 1: it answers a
+	 * station's request for the others near it, by 802.11k (10.1131). */
+	int      neighbour_reports;
 } ncfg_station_point_t;
 
 /* One message of a `GET_SCAN` dump (`ncfg_wds_heard_request`). 0 for one that names no

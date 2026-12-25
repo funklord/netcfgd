@@ -50,6 +50,9 @@ static int read_elements(const ncfg_wire_attr_t *elements, ncfg_station_point_t 
 		} else if (element[0] == 54u && size == 3u && !out->has_mobility) {
 			memcpy(out->mobility, element, 5u);
 			out->has_mobility = 1;
+		} else if (element[0] == 70u && size >= 1u) {
+			/* RM Enabled Capabilities (9.4.2.44): neighbour report, bit 1 (10.1131). */
+			out->neighbour_reports = (element[2] & 0x02u) != 0u;
 		} else if (element[0] == 127u && size >= 3u) {
 			/* Extended Capabilities (9.4.2.26): bit 19, BSS transition (10.1130). */
 			out->transition = (element[4] & 0x08u) != 0u;

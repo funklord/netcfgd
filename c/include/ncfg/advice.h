@@ -9,6 +9,11 @@
  * answers with a Response (9.6.13.10): accepted, naming where it goes, or refused with a
  * reason; and moves. Which candidate, if any, is the station's own rules (`hold.c`).
  *
+ * And 802.11k's neighbour report (project.md 10.1131): the station asks the access point it
+ * joined which others of the network are near and on which channels (9.6.6.6), and the
+ * answer (9.6.6.7) is a run of the same Neighbor Report elements; a roam's look then listens
+ * on those channels alone.
+ *
  * Bytes in and bytes out. What is read came over the air from the access point held,
  * after the kernel checked its protection where management frames are protected: read
  * as hostile all the same, as everything the air carries.
@@ -26,6 +31,11 @@
 #define NCFG_ADVICE_CATEGORY_WNM     10u
 #define NCFG_ADVICE_TRANSITION_ASKED 7u
 #define NCFG_ADVICE_TRANSITION_ANSWER 8u
+
+/* Radio measurement's category and its neighbour report's two actions (9.6.6.1). */
+#define NCFG_ADVICE_CATEGORY_RADIO      5u
+#define NCFG_ADVICE_NEIGHBOURS_ASKED    4u
+#define NCFG_ADVICE_NEIGHBOURS_ANSWER   5u
 
 /* The request's mode (9.6.13.9): a candidate list follows; those not in it are not to be
  * used; it disassociates the station when its timer runs out; the BSS is ending, its
@@ -93,6 +103,23 @@ int ncfg_advice_neighbours_read(const uint8_t *elements, size_t length, ncfg_adv
 /* The answer to request TOKEN with STATUS, naming TARGET where it accepts: its length,
  * at most NCFG_ADVICE_ANSWER_MAX, or 0 where OUT, of CAP, is too short. */
 size_t ncfg_advice_answer(uint8_t *out, size_t cap, uint8_t token, uint8_t status, const uint8_t target[6]);
+
+/*
+ * 802.11k's request for a neighbour report, numbered TOKEN, for the network SSID of
+ * SSID_LENGTH: its length into OUT, of CAP, or 0 where it does not fit or the SSID is longer
+ * than 32 bytes.
+ */
+size_t ncfg_advice_neighbours_request(uint8_t *out, size_t cap, uint8_t token, const uint8_t *ssid,
+    size_t ssid_length);
+
+/*
+ * FRAME, of LENGTH, as a neighbour report: 1 with its TOKEN and the access points it names in
+ * OUT, of CAP, their count in COUNT and those not kept in DROPPED; 0 with WHY for one that is
+ * not a report or whose elements run past its end. Elements of other kinds among them (a
+ * measurement report an access point adds) are passed over.
+ */
+int ncfg_advice_neighbours_answer_read(const uint8_t *frame, size_t length, uint8_t *token,
+    ncfg_advice_neighbour_t *out, size_t cap, size_t *count, size_t *dropped, char *why, size_t why_size);
 
 /* A channel's centre in MHz, by its operating class (Annex E's global ones) and number,
  * or 0 where they name none this knows: 2.4, 5 and 6 GHz. */

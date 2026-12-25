@@ -202,10 +202,54 @@ static void capabilities(void)
 	    "  and not where it does not fit, or the radio says more than is kept");
 }
 
+/* 802.11k's (10.1131): the request for a neighbour report, and the report read. */
+static void neighbour_reports(void)
+{
+	static const uint8_t asked[] = { 5, 4, 9, 0, 4, 'r', 'o', 'a', 'm' };
+	uint8_t              out[64];
+	uint8_t              frame[128] = { 5, 5, 9 };
+	size_t               length = 3;
+	ncfg_advice_neighbour_t named[4];
+	size_t               count = 0;
+	size_t               dropped = 0;
+	uint8_t              token = 0;
+	char                 why[256];
+
+	check(ncfg_advice_neighbours_request(out, sizeof(out), 9, (const uint8_t *)"roam", 4) == sizeof(asked) &&
+	        memcmp(out, asked, sizeof(asked)) == 0,
+	    "a neighbour report is asked for by token, for the network's SSID");
+	check(ncfg_advice_neighbours_request(out, 8, 9, (const uint8_t *)"roam", 4) == 0u &&
+	        ncfg_advice_neighbours_request(out, sizeof(out), 9, out, 33) == 0u,
+	    "  and not where it does not fit, or for an SSID longer than one");
+	/* The access point's own entry, a measurement report hostapd may add, and another. */
+	length += report(frame + length, 1, 81, 1, -1);
+	frame[length++] = 39;
+	frame[length++] = 3;
+	frame[length++] = 1;
+	frame[length++] = 0;
+	frame[length++] = 8;
+	length += report(frame + length, 2, 81, 6, -1);
+	check(ncfg_advice_neighbours_answer_read(frame, length, &token, named, 4, &count, &dropped, why, sizeof(why)) &&
+	        token == 9u && count == 2u && dropped == 0u && named[0].frequency == 2412u &&
+	        named[1].frequency == 2437u && named[1].bssid[5] == 2u,
+	    "a report is read: its token and the two it names, past a measurement report");
+	check(ncfg_advice_neighbours_answer_read(frame, length, &token, named, 1, &count, &dropped, why, sizeof(why)) &&
+	        count == 1u && dropped == 1u,
+	    "  more than are kept are counted");
+	check(!ncfg_advice_neighbours_answer_read(frame, length - 1u, &token, named, 4, &count, &dropped, why,
+	          sizeof(why)),
+	    "  one whose last element runs past its end is refused");
+	frame[1] = 4;
+	check(!ncfg_advice_neighbours_answer_read(frame, length, &token, named, 4, &count, &dropped, why, sizeof(why)) &&
+	        !ncfg_advice_neighbours_answer_read(frame, 2, &token, named, 4, &count, &dropped, why, sizeof(why)),
+	    "  and so is a request read as a report, or a report too short to have a token");
+}
+
 int main(void)
 {
 	requests();
 	answers();
+	neighbour_reports();
 	frequencies();
 	capabilities();
 	if (failures) {

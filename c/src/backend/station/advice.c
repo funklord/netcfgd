@@ -238,3 +238,42 @@ size_t ncfg_advice_capabilities(const uint8_t *elements, size_t length, const ui
 	}
 	return written;
 }
+
+size_t ncfg_advice_neighbours_request(uint8_t *out, size_t cap, uint8_t token, const uint8_t *ssid,
+    size_t ssid_length)
+{
+	/* Category, action and token; then the SSID element, which names the network asked of
+	 * (9.6.6.6): an access point answers for its own where none is given. */
+	const size_t length = 3u + 2u + ssid_length;
+
+	if (ssid_length > 32u || (ssid_length && !ssid) || cap < length) {
+		return 0;
+	}
+	out[0] = NCFG_ADVICE_CATEGORY_RADIO;
+	out[1] = NCFG_ADVICE_NEIGHBOURS_ASKED;
+	out[2] = token;
+	out[3] = 0u;
+	out[4] = (uint8_t)ssid_length;
+	if (ssid_length) {
+		memcpy(out + 5, ssid, ssid_length);
+	}
+	return length;
+}
+
+int ncfg_advice_neighbours_answer_read(const uint8_t *frame, size_t length, uint8_t *token,
+    ncfg_advice_neighbour_t *out, size_t cap, size_t *count, size_t *dropped, char *why, size_t why_size)
+{
+	*count = 0;
+	*dropped = 0;
+	if (length < 3u || frame[0] != NCFG_ADVICE_CATEGORY_RADIO || frame[1] != NCFG_ADVICE_NEIGHBOURS_ANSWER) {
+		ncfg_error_set(why, why_size, "it is not a neighbour report");
+		return 0;
+	}
+	*token = frame[2];
+	if (!ncfg_advice_neighbours_read(frame + 3, length - 3u, out, cap, count, dropped)) {
+		ncfg_error_set(why, why_size, "a neighbour report's elements run past its end, or name an access point "
+		    "too short to be one");
+		return 0;
+	}
+	return 1;
+}

@@ -2769,11 +2769,15 @@ hull-air-ft:
 # 802.11v by netcfgd's own station (10.1130): an access point of netcfgd's own
 # asks the station, on an air of hull's, to move to one nobody hears, which it
 # refuses, then to the other of the network, which it accepts and follows --
-# hostapd's BSS-TM-RESP, the radio and the kernel's word. Twice: `ft`, FT-SAE
-# with management frames protected, the move a fast transition; `plain`,
-# WPA2's passphrase, the move a join afresh to the one named. AIR_ADVICE_WAYS
-# runs one of them. Needs hull 0.90-068, hostapd, hostapd_cli and iw.
-AIR_ADVICE_WAYS ?= ft plain
+# hostapd's BSS-TM-RESP, the radio and the kernel's word. Then 802.11k
+# (10.1131): walked back toward the first, the station's roam looks on the
+# channels the second's neighbour report named, and the kernel says which.
+# Three ways: `ft`, FT-SAE with management frames protected, the move a fast
+# transition; `plain`, WPA2's passphrase, the move a join afresh to the one
+# named; `full`, FT-PSK and no neighbour report, whose look is on every
+# channel, 802.11k's control. AIR_ADVICE_WAYS runs some of them. Needs hull
+# 0.90-068, hostapd, hostapd_cli and iw.
+AIR_ADVICE_WAYS ?= ft plain full
 hull-air-advice:
 	@$(MAKE) --no-print-directory -C c
 	@for way in $(AIR_ADVICE_WAYS); do \

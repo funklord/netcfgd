@@ -122,6 +122,15 @@ typedef struct {
 	/* The radio's extended capabilities, said with the station's own (10.1130). */
 	uint8_t               extended[NCFG_ADVICE_EXTENDED_MAX];
 	size_t                extended_length;
+	/* 802.11k (10.1131): whether the kernel hands this side neighbour reports; the token of
+	 * the last asked for; the channels the access point held named, its own first, 0 where
+	 * none was had, and a roam's look is on every channel; and whether the next look is on
+	 * every channel anyway, as the last on the report's heard none worth leaving for. */
+	int                   reported;
+	uint8_t               neighbours_token;
+	uint32_t              neighbours[NCFG_STATION_LOOK_FREQUENCIES_MAX];
+	size_t                neighbour_count;
+	int                   look_every;
 } holding_t;
 
 /* Room for the elements of any association this side asks for, with its own capabilities
@@ -224,6 +233,21 @@ static int open_all(holding_t *h)
 		if (!h->advised) {
 			ncfg_log_emitf("station", NCFG_LOG_WARNING, "%s: the kernel will not hand this side an access "
 			    "point's requests to move, so none is answered (no 802.11v): %s", h->station->interface, h->err);
+			h->err[0] = '\0';
+		}
+	}
+	/* And its neighbour reports (10.1131), the same way: refused, a roam looks on every
+	 * channel, as before. */
+	{
+		static const uint8_t report[2] = { NCFG_ADVICE_CATEGORY_RADIO, NCFG_ADVICE_NEIGHBOURS_ANSWER };
+		ncfg_buf_t           message;
+
+		ncfg_buf_init(&message, 0);
+		h->reported = tell_on(h, &h->news, &message, ncfg_station_frames_request(&message, &h->family, h->index,
+		    report, sizeof(report), ncfg_netlink_take_seq(&h->news), h->err, h->err_size), NULL);
+		if (!h->reported) {
+			ncfg_log_emitf("station", NCFG_LOG_WARNING, "%s: the kernel will not hand this side neighbour "
+			    "reports, so a roam looks on every channel (no 802.11k): %s", h->station->interface, h->err);
 			h->err[0] = '\0';
 		}
 	}
@@ -1086,6 +1110,115 @@ static int transition_asked(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point_t 
 	return -1;
 }
 
+/*
+ * **802.11k: the access point just joined is asked for its neighbour report** (10.1131),
+ * where it offers one: which others of the network are near, and on which channels. What it
+ * names is forgotten first -- a report is the access point's that made it -- and until an
+ * answer comes a roam's look is on every channel, as it is where none is offered.
+ */
+static void neighbours_ask(holding_t *h, const ncfg_station_point_t *point)
+{
+	uint8_t    frame[40];
+	size_t     length;
+	ncfg_buf_t message;
+	char       bssid[18];
+
+	h->neighbour_count = 0;
+	h->look_every = 0;
+	bssid_text(point->bssid, bssid);
+	if (!point->neighbour_reports || !h->reported) {
+		ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: %s %s; a roam's look is on every channel",
+		    h->station->interface, bssid, point->neighbour_reports ? "offers neighbour reports, and the kernel "
+		    "will not hand them over" : "offers no neighbour report");
+		return;
+	}
+	h->neighbours_token = (uint8_t)(h->neighbours_token == 255u ? 1u : h->neighbours_token + 1u);
+	length = ncfg_advice_neighbours_request(frame, sizeof(frame), h->neighbours_token, h->station->ssid,
+	    h->station->ssid_length);
+	ncfg_buf_init(&message, 0);
+	if (!length || !tell(h, &message, ncfg_station_action_request(&message, &h->family, h->index, point->bssid,
+	                         h->own, frame, length, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		ncfg_log_emitf("station", NCFG_LOG_WARNING, "%s: the request for %s's neighbour report could not be sent, "
+		    "so a roam's look is on every channel: %s", h->station->interface, bssid,
+		    length ? h->err : "it does not fit");
+		h->err[0] = '\0';
+		return;
+	}
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: asked %s for its neighbour report (request %u)",
+	    h->station->interface, bssid, (unsigned)h->neighbours_token);
+}
+
+/* A neighbour report from POINT in EVENT, kept where it answers the request asked: its
+ * channels, POINT's own first, for a roam's look. One naming no other access point is no
+ * help, and the look stays on every channel. */
+static void neighbours_heard(holding_t *h, const ncfg_station_point_t *point, const ncfg_station_event_t *event)
+{
+	ncfg_advice_neighbour_t named[NCFG_ADVICE_CANDIDATES_MAX];
+	size_t                  count = 0;
+	size_t                  dropped = 0;
+	size_t                  at;
+	size_t                  others = 0;
+	uint8_t                 token = 0;
+	char                    why[NCFG_ERROR_MAX];
+	char                    listed[NCFG_ERROR_MAX] = "";
+	size_t                  used = 0;
+	char                    bssid[18];
+
+	bssid_text(point->bssid, bssid);
+	if (!ncfg_advice_neighbours_answer_read(event->body, event->body_length, &token, named,
+	        NCFG_ADVICE_CANDIDATES_MAX, &count, &dropped, why, sizeof(why))) {
+		ncfg_log_emitf("station", NCFG_LOG_WARNING, "%s: a neighbour report from %s could not be read, and a "
+		    "roam's look stays on every channel: %s", h->station->interface, bssid, why);
+		return;
+	}
+	if (token != h->neighbours_token) {
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: a neighbour report from %s answers request %u, not %u, and "
+		    "is passed over", h->station->interface, bssid, (unsigned)token, (unsigned)h->neighbours_token);
+		return;
+	}
+	h->neighbour_count = 0;
+	h->neighbours[h->neighbour_count++] = point->frequency;
+	for (at = 0; at < count; at++) {
+		size_t known;
+
+		if (memcmp(named[at].bssid, point->bssid, 6) == 0) {
+			continue;
+		}
+		others++;
+		if (used < sizeof(listed)) {
+			const int wrote = snprintf(listed + used, sizeof(listed) - used, "%s%02x:%02x:%02x:%02x:%02x:%02x "
+			    "channel %u", others > 1u ? ", " : "", named[at].bssid[0], named[at].bssid[1],
+			    named[at].bssid[2], named[at].bssid[3], named[at].bssid[4], named[at].bssid[5],
+			    (unsigned)named[at].channel);
+
+			used += wrote > 0 ? (size_t)wrote : 0u;
+		}
+		for (known = 0; known < h->neighbour_count && h->neighbours[known] != named[at].frequency; known++) {
+		}
+		if (named[at].frequency && known == h->neighbour_count &&
+		    h->neighbour_count < NCFG_STATION_LOOK_FREQUENCIES_MAX) {
+			h->neighbours[h->neighbour_count++] = named[at].frequency;
+		}
+	}
+	if (others == 0u) {
+		h->neighbour_count = 0;
+		ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: %s's neighbour report names no other access point, so a "
+		    "roam's look stays on every channel", h->station->interface, bssid);
+		return;
+	}
+	used = 0;
+	why[0] = '\0';
+	for (at = 0; at < h->neighbour_count && used < sizeof(why); at++) {
+		const int wrote = snprintf(why + used, sizeof(why) - used, "%s%u", at ? " " : "",
+		    (unsigned)h->neighbours[at]);
+
+		used += wrote > 0 ? (size_t)wrote : 0u;
+	}
+	ncfg_log_emitf("station", NCFG_LOG_NOTE, "%s: %s's neighbour report names %zu other access point(s)%s: %s; a "
+	    "roam's look is on %s MHz alone", h->station->interface, bssid, others, dropped ? " and more not read" : "",
+	    listed, why);
+}
+
 /* Joined: the key exchange, and every one after it, until something ends it. POINT is the
  * access point held, which a fast transition changes. */
 static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point_t *point,
@@ -1102,6 +1235,7 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 	ncfg_station_look_verdict_t before_said = NCFG_STATION_LOOK_WAIT;
 	ncfg_station_look_verdict_t roam_said = NCFG_STATION_LOOK_WAIT;
 	long                        roam_early_at = 0;
+	int                         roam_narrowed = 0;
 	int        dbm = 0;
 	int        average = 0;
 	int        looked = 0;
@@ -1217,6 +1351,13 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 				if (!found_early && !roam_worth(h, point, average, &other, &nearer, 0)) {
 					if (nearer) {
 						roam_look_at = now + ROAM_NEARER_MS;
+					} else if (roam_narrowed) {
+						/* The report's channels heard nothing worth leaving for: the next
+						 * look is on every channel, where one the report left out may be. */
+						h->look_every = 1;
+						ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the look on the neighbour report's "
+						    "channels heard none worth leaving for; the next is on every channel",
+						    h->station->interface);
 					}
 				} else {
 					ncfg_station_end_t moved_end = NCFG_STATION_BETTER;
@@ -1240,13 +1381,15 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 						ncfg_error_set(h->err, h->err_size, "%s, and the fast transition to it failed", why);
 						return NCFG_STATION_BETTER;
 					}
-					/* Held where it moved: its signal read afresh, and said up. */
+					/* Held where it moved: its signal read afresh, said up, and its
+					 * neighbours asked of it. */
 					looked = 0;
 					signal_at = now_ms() + SIGNAL_MS;
 					roam_look_at = now_ms() + ROAM_LOOK_MS;
 					if (up) {
 						up(context, point->bssid);
 					}
+					neighbours_ask(h, point);
 					continue;
 				}
 			}
@@ -1259,6 +1402,11 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 				if (read && dbm < ROAM_BELOW_DBM && roam_look.state == NCFG_STATION_LOOK_IDLE &&
 				    (now >= roam_look_at || fell)) {
 					ncfg_buf_t message;
+					/* **On the neighbour report's channels where there is one** (10.1131),
+					 * the one held among them: a look on every channel of both bands takes
+					 * ten seconds on hull's radio (10.1127), most of it off the network's
+					 * channel. */
+					const int  narrowed = h->neighbour_count > 0u && !h->look_every;
 
 					/* **A look the kernel refuses is not a look** (10.1126): one already
 					 * under way -- the last look's, where the link fell 3 dB while it ran
@@ -1267,9 +1415,10 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 					 * look is asked for again at the next read, and nothing of it is kept
 					 * until the kernel has taken it. */
 					ncfg_buf_init(&message, 0);
-					if (!tell(h, &message, ncfg_station_look_request(&message, &h->family, h->index,
-					        h->station->ssid, h->station->ssid_length, ncfg_netlink_take_seq(&h->ask),
-					        h->err, h->err_size), NULL)) {
+					if (!tell(h, &message, ncfg_station_look_on_request(&message, &h->family, h->index,
+					        h->station->ssid, h->station->ssid_length, narrowed ? h->neighbours : NULL,
+					        narrowed ? h->neighbour_count : 0u, ncfg_netlink_take_seq(&h->ask), h->err,
+					        h->err_size), NULL)) {
 						ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: the link is at %d dBm, %d on "
 						    "average, and a look for another access point did not start: %s; it is "
 						    "asked for again at the next read", h->station->interface, dbm, average,
@@ -1278,13 +1427,19 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 					} else {
 						if (now >= roam_look_at) {
 							ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the link is at %d dBm, %d on "
-							    "average, below %d: looking for another access point of the network",
-							    h->station->interface, dbm, average, ROAM_BELOW_DBM);
+							    "average, below %d: looking for another access point of the network, %s",
+							    h->station->interface, dbm, average, ROAM_BELOW_DBM,
+							    narrowed ? "on the neighbour report's channels" : "on every channel");
 						} else {
 							ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the link is at %d dBm on "
 							    "average, %d dB below the last look's %d: looking again for another "
-							    "access point of the network", h->station->interface, average,
-							    looked_average - average, looked_average);
+							    "access point of the network, %s", h->station->interface, average,
+							    looked_average - average, looked_average,
+							    narrowed ? "on the neighbour report's channels" : "on every channel");
+						}
+						roam_narrowed = narrowed;
+						if (!narrowed) {
+							h->look_every = 0;
 						}
 						looked = 1;
 						looked_average = average;
@@ -1340,6 +1495,13 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 			if (roam_said == NCFG_STATION_LOOK_WAIT) {
 				roam_said = ncfg_station_look_news(&roam_look, event.news);
 			}
+			/* Its neighbour report (10.1131), kept for the roam's looks. */
+			if (event.news == NCFG_STATION_ACTION && event.body_length >= 2u &&
+			    event.body[0] == NCFG_ADVICE_CATEGORY_RADIO && event.body[1] == NCFG_ADVICE_NEIGHBOURS_ANSWER &&
+			    memcmp(event.bssid, point->bssid, 6) == 0) {
+				neighbours_heard(h, point, &event);
+				continue;
+			}
 			/* **The access point asks it to move** (10.1130): answered, and moved, before
 			 * anything else; the looks under way are given up for it, as it makes its own. */
 			if (event.news == NCFG_STATION_ACTION && event.body_length >= 2u &&
@@ -1368,6 +1530,7 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 					if (up) {
 						up(context, point->bssid);
 					}
+					neighbours_ask(h, point);
 				}
 				continue;
 			}
@@ -1416,6 +1579,7 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 				if (up) {
 					up(context, point->bssid);
 				}
+				neighbours_ask(h, point);
 			}
 		}
 	}

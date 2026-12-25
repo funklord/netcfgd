@@ -9,9 +9,13 @@
 #           keys cross (as tests/hull/air-ft/ap.sh's `sae`)
 #   plain   `proto = "wpa2"` with `neighbour_reports` and no fast roaming: a
 #           move is a join afresh
+#   full    `proto = "wpa2"` with fast roaming and no `neighbour_reports`:
+#           FT-PSK, and no neighbour report, so a roam's look is on every
+#           channel -- 802.11k's control (10.1131)
 #
-# The access points tell each other's hostapd of the other, by what each
-# hostapd says of itself (SHOW_NEIGHBOR), through the shared volume. The
+# Where they offer neighbour reports the access points tell each other's
+# hostapd of the other, by what each hostapd says of itself (SHOW_NEIGHBOR),
+# through the shared volume: what a station asking is told (10.1131). The
 # first, ASKS=1, is the one that asks the station to move: once the station
 # has held it for 8 s, a BSS transition management request naming an access
 # point nobody hears, which it must refuse, then 15 s later one naming the
@@ -83,8 +87,23 @@ access_point "roam" {
 }
 CONF
 	;;
+full)
+	cat > "$etc/netcfgd.conf" <<CONF
+interface wlan0 {
+	config = "192.168.77.1/24"
+}
+
+access_point "roam" {
+	device       = "wlan0"
+	ssid         = "726f616d"
+	channel      = $channel
+	fast_roaming = true
+	wifi { psk = "@secret:roam"; proto = "wpa2" }
+}
+CONF
+	;;
 *)
-	echo "ap: the way is ft or plain, not $way"
+	echo "ap: the way is ft, plain or full, not $way"
 	exit 1
 	;;
 esac
@@ -99,22 +118,24 @@ cli() {
 end=$(($(date +%s) + seconds))
 timeout "$seconds" hostapd_cli -p "$run/hostapd" -i wlan0 -a /payload/event.sh > /dev/null 2>&1 &
 # This one's own neighbour report, for the other; and the other's, given to hostapd.
-tries=0
-while [ "$tries" -lt 30 ]; do
-	own=$(cli show_neighbor | grep -i "^$(cat /sys/class/net/wlan0/address)" | head -1)
-	[ -n "$own" ] && break
-	tries=$((tries + 1))
-	sleep 1
-done
-echo "own neighbour: ${own:-none}"
-printf '%s\n' "$own" > "/out/$name-neighbour"
-tries=0
-while [ "$tries" -lt 60 ] && ! [ -s "/out/$other-neighbour" ]; do
-	tries=$((tries + 1))
-	sleep 1
-done
-theirs=$(cat "/out/$other-neighbour" 2> /dev/null)
-echo "set neighbour: ${theirs:-none}: $(cli set_neighbor $theirs | tr '\n' ' ')"
+if [ "$way" != full ]; then
+	tries=0
+	while [ "$tries" -lt 30 ]; do
+		own=$(cli show_neighbor | grep -i "^$(cat /sys/class/net/wlan0/address)" | head -1)
+		[ -n "$own" ] && break
+		tries=$((tries + 1))
+		sleep 1
+	done
+	echo "own neighbour: ${own:-none}"
+	printf '%s\n' "$own" > "/out/$name-neighbour"
+	tries=0
+	while [ "$tries" -lt 60 ] && ! [ -s "/out/$other-neighbour" ]; do
+		tries=$((tries + 1))
+		sleep 1
+	done
+	theirs=$(cat "/out/$other-neighbour" 2> /dev/null)
+	echo "set neighbour: ${theirs:-none}: $(cli set_neighbor $theirs | tr '\n' ' ')"
+fi
 asked=0
 held=""
 last=""
@@ -131,7 +152,7 @@ while [ "$(date +%s)" -lt "$end" ]; do
 		other_bssid=$(sed -n 's/^bssid=//p' "/out/$other" | head -1)
 		if [ "$asked" = 0 ] && [ "$since" -ge 8 ]; then
 			echo "ask $(date +%s.%N) nowhere: $(cli bss_tm_req "$station" \
-				neighbor=02:00:00:00:00:99,0x0000008f,81,11,7,0301ff pref=1 | tr '\n' ' ')"
+				neighbor=02:00:00:00:00:99,0x0000008f,81,1,7,0301ff pref=1 | tr '\n' ' ')"
 			asked=1
 		elif [ "$asked" = 1 ] && [ "$since" -ge 23 ] && [ -n "$other_bssid" ]; then
 			echo "ask $(date +%s.%N) to $other_bssid: $(cli bss_tm_req "$station" \

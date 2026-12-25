@@ -7073,6 +7073,68 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1131 802.11k: a roam looks where the access point's neighbour report says {#station-neighbour-report}
+
+Status:  settled 2026-12-25
+Decides: station-neighbour-report
+
+dirigent 75, its second half. A roam's look (10.1091) was on every channel: on hull's radio a
+look on both bands is 38 channels and ten seconds associated (10.1127), every one of them off the
+network's channel, where a station that is only going to roam to another access point of its own
+network needs the two or three channels those are on. 802.11k's neighbour report is how an access
+point says which: the station asks (a radio measurement action, 9.6.6.6), and the answer is a run of
+the same Neighbor Report elements 10.1130 reads for BSS transition.
+
+- **Asked of every access point joined**, where its beacon says it answers (RM Enabled
+  Capabilities, neighbour report bit, now `ncfg_station_point_t.neighbour_reports`) and the kernel
+  hands the answers over (a second registration on the news socket, radio measurement's action 5):
+  after the keys of a first association, and after every move -- a fast transition, a move by
+  10.1130's request, a join afresh. What the last access point said is forgotten first: a report
+  is the access point's that made it. The request names the network by its SSID; hostapd answers
+  for that SSID.
+- **The answer** (`ncfg_advice_neighbours_answer_read`) is kept where its token is the one asked
+  for: the channels of the access points it names, the one held first, deduplicated, sixteen at
+  most. A report naming none but the access point held is no help and is not used. Each is logged:
+  who was asked, and what the report named.
+- **A roam's look is on those channels alone** (`ncfg_station_look_on_request`), read as 10.1127
+  reads any look, the early read included. **And it falls back**: where no report was had, on
+  every channel as before; and a look on the report's channels that heard nothing worth leaving
+  for is followed by one on every channel -- an access point the report left out, or one whose
+  report is stale, is not lost for good. A look that heard another above the link and short of the
+  margin keeps the report, as the one ahead is most often the one it named.
+- The station does not claim radio measurement itself (no RM Enabled Capabilities element in its
+  association): it answers no measurement request, and hostapd 2.10 answers a neighbour report
+  request from any station associated (`rrm.c`, read for this).
+
+*Rejected*: **the report for the look for networks before the one held** (10.1091's `WATCH_MS`),
+which are other SSIDs the report does not cover; **trusting a report for good**, which would keep a
+station from an access point added after it; **looking on the report's channels and the
+neighbouring ones**, which a scan of a few channels more makes no shorter to wait for than one on
+every channel the report already names.
+
+**Measured** (`make hull-air-advice`, now three ways and a walk back, the ml350 at load 200, each
+alone; the first access point moved to channel 11 so that a look on every channel, which goes up from
+channel 1, reaches it after ten others): walked from 40 m of the second to 5 m of the first, the
+link fell below -70 dBm and the station looked. **With the report** (`ft` and `plain`): the second's
+report named the first on channel 11; the kernel's own word for the look was `scan finished: 2437
+2462`, 0.1 s, and the station was on the first 0.3-0.5 s after the look began. **Without**
+(`full`, the control, an access point with fast roaming and no neighbour report): the look began on
+all 38 channels and was cut short when the early read heard the first, 2.0 s in, the station on it
+2.1 s after the look began. A look let run to its end is 10 s on this radio (10.1127); the report's is
+0.1 s. **Two runs of the final build, all three ways green each time** (18 checks `ft`, 17
+`plain`, 15 `full`; the longest gap in a 200 ms ping 1.2 s, once 2.5 s), the figures above from
+both. **The control for the code**: the same build with the registration of reports taken out,
+`plain`: the look on all 38 channels, 2.0 s to the first, and the report's four checks fail, the
+other thirteen pass.
+
+Tests: `advice_test` (the request, the report read past a measurement report, more than are kept,
+one cut short, a request read as a report); `station_wire_test` (RM capabilities, bit 1 and bit
+0); `fuzz/advice_frame` reads every input as a report too, with a seed of hostapd's shape; `make
+hull-air-advice`.
+
+**It costs 4,280 bytes by `make size`**: 5,450,024 against 10.1130's 5,445,744, inside the
+tolerance as above (ceiling 5,592,900).
+
 ## 10.1130 802.11v: an access point asks netcfgd's own station to move {#station-transition}
 
 Status:  settled 2026-12-25

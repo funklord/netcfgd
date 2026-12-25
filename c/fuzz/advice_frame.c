@@ -2,7 +2,8 @@
  * What an access point tells a station of where to go (`advice.h`, project.md 10.1130), as a
  * stranger -- or the access point held, gone bad -- sends it: each input read as a BSS
  * transition management request, and its body again as a run of elements holding neighbour
- * reports; and the station's own elements, with its capabilities added.
+ * reports, and again as an 802.11k neighbour report (10.1131); and the station's own
+ * elements, with its capabilities added.
  *
  * WHY THIS DESERVES A TARGET OF ITS OWN
  *   The request comes from the air into the root daemon, and the station acts on it: it
@@ -74,6 +75,18 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 	if (ncfg_advice_neighbours_read(data, length, neighbours, NCFG_ADVICE_CANDIDATES_MAX, &count, &dropped) &&
 	    count > NCFG_ADVICE_CANDIDATES_MAX) {
 		abort();
+	}
+	/* And as a neighbour report (10.1131), its category and action put right too. */
+	if (length >= 2u && length <= sizeof(copy)) {
+		uint8_t token = 0;
+
+		memcpy(copy, data, length);
+		copy[0] = NCFG_ADVICE_CATEGORY_RADIO;
+		copy[1] = NCFG_ADVICE_NEIGHBOURS_ANSWER;
+		if (ncfg_advice_neighbours_answer_read(copy, length, &token, neighbours, 4u, &count, &dropped, NULL, 0u) &&
+		    count > 4u) {
+			abort();
+		}
 	}
 	if (length == 0u) {
 		return 0;

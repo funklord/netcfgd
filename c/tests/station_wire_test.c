@@ -675,6 +675,23 @@ static void advice(void)
 	check(ncfg_station_point_parse(message.data, message.length, &point, err, sizeof(err)) && !point.transition,
 	    "  and one that does not, does not");
 	ncfg_buf_free(&message);
+	{
+		/* 10.1131: RM Enabled Capabilities saying neighbour report, bit 1, and one saying
+		 * only link measurement, bit 0. */
+		static const uint8_t reports[] = { 0, 4, 'H', 'a', 'l', 'l', 70, 5, 0x02, 0, 0, 0, 0 };
+		static const uint8_t link_only[] = { 0, 4, 'H', 'a', 'l', 'l', 70, 5, 0x01, 0, 0, 0, 0 };
+
+		heard(&message, 1, reports, sizeof(reports));
+		check(ncfg_station_point_parse(message.data, message.length, &point, err, sizeof(err)) &&
+		        point.neighbour_reports,
+		    "an access point whose RM capabilities say bit 1 answers for its neighbours");
+		ncfg_buf_free(&message);
+		heard(&message, 1, link_only, sizeof(link_only));
+		check(ncfg_station_point_parse(message.data, message.length, &point, err, sizeof(err)) &&
+		        !point.neighbour_reports,
+		    "  and one whose say only bit 0 does not");
+		ncfg_buf_free(&message);
+	}
 }
 
 int main(void)

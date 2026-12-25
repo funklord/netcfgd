@@ -1,12 +1,17 @@
 #!/bin/sh
 # An access point asks netcfgd's own station to move, by 802.11v's BSS
 # transition management (project.md 10.1130), on an air of hull's: two of
-# netcfgd's own access points of one network, channels 1 and 6, 60 m apart,
+# netcfgd's own access points of one network, channels 11 and 6, 60 m apart,
 # and a third vm the station, standing 20 m from the first -- which it joins,
 # the louder -- and 40 m from the second, heard at about -68 dBm. The first
 # asks it to move twice (tests/hull/air-advice/ap.sh): to an access point
 # nobody hears, which it must refuse; then to the second, disassociation
-# imminent, which it must accept and follow.
+# imminent, which it must accept and follow. Then (10.1131) it is walked to
+# 5 m from the first, its link to the second falls below -70 dBm, and it looks
+# for another access point of the network and roams back: where the access
+# points offer 802.11k's neighbour report, on the report's channels alone.
+# The first is on channel 11 so that a look on every channel, which goes up
+# from channel 1, reaches it only after ten others.
 #
 #     sh tests/hull/air-advice/run.sh HULL [WAY]    from the repository's root,
 #                                                   after `make -C c`
@@ -15,7 +20,8 @@
 # with management frames protected, so the move is a fast transition and
 # every frame of 802.11v goes protected. Or `plain`: WPA2's passphrase and no
 # fast roaming, so the move is a join afresh -- to the access point named,
-# not the loudest.
+# not the loudest. Or `full`: WPA2 with fast roaming and no neighbour report,
+# 802.11k's control, whose roam looks on every channel.
 #
 # WHAT IS ASSERTED, AND BY WHOM
 #   The control: the station joined the first by an association, as the
@@ -27,6 +33,11 @@
 #   and hostapd on the second holding it, let in. Under `ft` hostapd holds the
 #   station by [MFP] and took its answers, which it drops unprotected from such
 #   a station: they went protected.
+#   The neighbour report: the station asked the second for it and says what it
+#   named; the roam's look, as the kernel says it (`iw event`'s "scan
+#   finished" lists the channels), was on the report's two channels alone and
+#   ended within 2 s. Under `full`, the control, it was on every channel; both
+#   say how long it took. And the station is back on the first.
 #
 # HOW IT STOPS: every machine is under `timeout`, each script ends by its own
 # clock, hostapd with its machine; the core is this run's own, under
@@ -35,8 +46,8 @@ set -u
 HULL=$1
 way=${2:-ft}
 case "$way" in
-	ft|plain) ;;
-	*) echo "air-advice: the way is ft or plain, not $way" >&2; exit 1 ;;
+	ft|plain|full) ;;
+	*) echo "air-advice: the way is ft, plain or full, not $way" >&2; exit 1 ;;
 esac
 here=tests/hull/air-advice
 [ -d "$here" ] || { echo "air-advice: run this from the repository's root"; exit 1; }
@@ -59,7 +70,7 @@ ln -s netcfgd "$dir/payload/ncfg"
 cp "$here/ap.sh" "$here/station.sh" "$here/event.sh" "$dir/payload/"
 chmod 755 "$dir/payload/event.sh"
 air=advice-$$
-seconds=150
+seconds=170
 
 body() { # NAME EXTRA COMMAND...
 	name=$1
@@ -69,7 +80,7 @@ body() { # NAME EXTRA COMMAND...
 		"$name" "$air" "$extra" "$dir/payload" "$dir/out" "$*"
 }
 {
-	printf '(machines\n  (ap1 %s)\n' "$(body ap1 " (segments \"ds-$$\")" "\"/payload/ap.sh\" \"1\" \"$((seconds + 20))\" \"$way\" \"1\" \"1\" \"ap2\"")"
+	printf '(machines\n  (ap1 %s)\n' "$(body ap1 " (segments \"ds-$$\")" "\"/payload/ap.sh\" \"11\" \"$((seconds + 20))\" \"$way\" \"1\" \"1\" \"ap2\"")"
 	printf '  (ap2 %s))\n' "$(body ap2 " (segments \"ds-$$\")" "\"/payload/ap.sh\" \"6\" \"$((seconds + 20))\" \"$way\" \"3\" \"0\" \"ap1\"")"
 } > "$dir/aps.conf"
 printf '(machine %s)\n' "$(body sta "" "\"/payload/station.sh\" \"$seconds\"")" > "$dir/sta.conf"
@@ -90,6 +101,20 @@ sleep 3
 sta=$!
 told=""
 air place ap1 0 0 && air place ap2 60 0 && air place sta 20 0 && told=placed
+# Once it is on the second, ten seconds more, then a walk to 5 m from the first:
+# its link to the second falls below -70 dBm on the way (10.1131).
+tries=0
+second=""
+while [ "$tries" -lt 600 ]; do
+	second=$(sed -n 's/^bssid=//p' "$dir/out/ap2" 2> /dev/null | head -1)
+	[ -n "$second" ] && grep -q "^s .* bssid=$second" "$dir/sta.out" 2> /dev/null && break
+	sleep 0.2
+	tries=$((tries + 1))
+done
+if [ -n "$second" ] && grep -q "^s .* bssid=$second" "$dir/sta.out"; then
+	sleep 10
+	air move sta 5 0 10 && told="$told walked"
+fi
 wait $sta
 wait $aps
 for one in ap1 ap2; do
@@ -105,7 +130,7 @@ say() { echo "air-advice: $*"; }
 ok() { # $1 what, $2 0 for yes
 	if [ "$2" -eq 0 ]; then say "ok   $1"; else say "FAIL $1"; failed=1; fi
 }
-if [ "$told" != placed ] || [ -z "$bssid1" ] || [ -z "$bssid2" ] || [ -z "$station" ]; then
+if [ "$told" != "placed walked" ] || [ -z "$bssid1" ] || [ -z "$bssid2" ] || [ -z "$station" ]; then
 	say "FAIL the machines did not come up: $told (access points ${bssid1:-?} and ${bssid2:-?}, station ${station:-?})"
 	tail -n 30 "$dir/sta.out" | sed 's/^/    sta: /'
 	tail -n 20 "$dir/ap1.out" | sed 's/^/    ap1: /'
@@ -136,19 +161,22 @@ before=$(awk -v a="$moving" '$1 == "s" && $2 > a - 10 && $2 < a' "$dir/sta.out" 
 ok "    and it stayed on the first (${before:-nothing})" $?
 grep -q "BSS-TM-RESP $station status_code=0 bss_termination_delay=0 target_bssid=$bssid2" "$dir/ap1.events"
 ok "  to the second, leaving: accepted, naming the second, as hostapd heard it" $?
-after=$(awk -v a="$moving" '$1 == "s" && $2 > a + 15 && $2 < a + 30' "$dir/sta.out" | grep -o 'bssid=[0-9a-f:]*' | sort -u | tr '\n' ' ')
+# From 3 s after to 10 s after, before the walk back begins.
+after=$(awk -v a="$moving" '$1 == "s" && $2 > a + 3 && $2 < a + 10' "$dir/sta.out" | grep -o 'bssid=[0-9a-f:]*' | sort -u | tr '\n' ' ')
 [ "$after" = "bssid=$bssid2 " ]
-ok "    and from 15 s after on the second (${after:-nothing})" $?
+ok "    and from 3 s after on the second (${after:-nothing})" $?
 moved=$(awk -v a="$moving" '$1 == "s" && $2 > a && index($0, "bssid='"$bssid2"'") { printf "%.1f", $2 - a; exit }' "$dir/sta.out")
 say "     on the second ${moved:-never} s after it was asked"
-if [ "$way" = ft ]; then
+if [ "$way" != plain ]; then
 	grep -q "^kernel: .*RX ReassocResp from $bssid2" "$dir/sta.out"
 	ok "    by a reassociation, as the kernel says it: a fast transition" $?
 	grep -q "moved by fast transition to $bssid2" "$dir/sta.out"
 	ok "    and the station that its keys held" $?
+fi
+if [ "$way" = ft ]; then
 	grep "^sta " "$dir/ap1.out" | grep -i "$station" | grep -q 'MFP'
 	ok "    with management frames protected, so its answers went protected" $?
-else
+elif [ "$way" = plain ]; then
 	grep -q "^kernel: .*RX AssocResp from $bssid2" "$dir/sta.out"
 	ok "    by an association afresh, as the kernel says it" $?
 	grep -q "leaving to join $bssid2 afresh" "$dir/sta.out"
@@ -156,6 +184,39 @@ else
 fi
 grep "^sta " "$dir/ap2.out" | grep -i "$station" | grep -q AUTHORIZED
 ok "  and hostapd on the second holds it, let in" $?
+# 802.11k (10.1131): walked back, the roam's look and where it ended.
+back=$(awk -v b2="bssid=$bssid2" -v b1="bssid=$bssid1" '$1 == "s" { if (index($0, b2)) on2 = 1; else if (on2 && index($0, b1)) { print $2; exit } }' "$dir/sta.out")
+last=$(grep '^s .* bssid=' "$dir/sta.out" | tail -n 1 | sed 's/.*bssid=\([0-9a-f:]*\).*/\1/')
+[ -n "$back" ] && [ "$last" = "$bssid1" ]
+ok "walked to the first, it roamed back to it, and is on it at the end" $?
+# The roam's look: the last the kernel began before the station was back, and
+# its end -- finished or cut short, after the station left early (10.1127) --
+# with the channels the kernel says it was on.
+look=$(sed -n 's/^event: \([0-9.]*\): wlan0 (phy #[0-9]*): scan \(started\|finished\|aborted\)\(.*\)/\1 \2\3/p' "$dir/sta.out" |
+	awk -v back="${back:-0}" '$2 == "started" && $1 < back { begun = $1; line = ""; next }
+		begun && line == "" && $2 != "started" { took = $1 - begun; line = $0 }
+		END { if (line != "") { sub(/^[0-9.]+ [a-z]+:? ?/, "", line); sub(/,.*/, "", line);
+			printf "%.1f %.1f %s", took, back - begun, line } }')
+took=$(printf '%s' "$look" | cut -d' ' -f1)
+roamed=$(printf '%s' "$look" | cut -d' ' -f2)
+heard=$(printf '%s' "$look" | cut -d' ' -f3-)
+channels=$(printf '%s\n' "$heard" | tr ' ' '\n' | grep -c '^[0-9]')
+say "     the roam's look took ${took:-?} s, on ${channels} channel(s): ${heard:-none}; back on the first ${roamed:-?} s after it began"
+if [ "$way" = full ]; then
+	! grep -q "neighbour report names" "$dir/sta.out"
+	ok "  the control: no neighbour report offered, none had" $?
+	[ "${channels:-0}" -gt 2 ]
+	ok "  and the roam's look was on every channel, as the kernel says it" $?
+else
+	grep -q "asked $bssid2 for its neighbour report" "$dir/sta.out"
+	ok "  the station asked the second for its neighbour report" $?
+	grep -q "$bssid2's neighbour report names 1 other access point(s): $bssid1 channel 11; a roam's look is on 2437 2462 MHz alone" "$dir/sta.out"
+	ok "    which named the first, on channel 11, as the station says it" $?
+	[ "$(printf '%s\n' "$heard" | tr ' ' '\n' | grep '^[0-9]' | sort | tr '\n' ' ')" = "2437 2462 " ]
+	ok "  and the roam's look was on its two channels alone, as the kernel says it" $?
+	awk -v t="${took:-99}" 'BEGIN { exit !(t < 2) }'
+	ok "    and ended within 2 s" $?
+fi
 gap=$(sed -n 's/^p \([0-9.]*\) .*/\1/p' "$dir/sta.out" |
 	awk 'NR > 1 && $1 - prev > worst { worst = $1 - prev } { prev = $1 } END { printf "%.1f", worst }')
 say "     the longest gap in the ping: ${gap} s"
