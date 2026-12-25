@@ -1183,4 +1183,13 @@ netcfgd
 # peer and the 802.1X join. The holder: "How is 100kB bigger than wpa_supplicant?" -- the
 # machine's measure: wpa_supplicant is 3.4 MB and links 7.6 MB of OpenSSL, which a machine
 # running netcfgd's station no longer needs.
-total 4860000
+#
+# 2026-12-25, 5,245,000. 5,244,272 measured, over the ceiling by 238,472; 0.97 (1614d940)
+# measured 4,818,560 in the same build, so 425,712 since the release, in two parts measured
+# apart. Ours, 172,632 (0.97 to af140d3c): FT-PSK and FT-SAE (10.1112, 10.1113), the SNMP
+# engine with v3's USM, and SHA-224 and AES-CFB from Mbed TLS for it (10.1116), the managed
+# switch over Q-BRIDGE-MIB and its LLDP neighbours (10.1117, 10.1118), and the UniFi client,
+# HTTP/1.1 over the TLS client EAP already brought (10.1114). fuzznet cc3508cd to 01191c7a,
+# 253,080 (10.1119): 107 commits, the node's logins, members and notes calls and their
+# generated wire code most of it, linked because netcfgd links the node.
+total 5245000
