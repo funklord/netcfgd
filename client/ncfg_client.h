@@ -1698,6 +1698,199 @@ void ncfg_zones_free(ncfg_zones_t *zones);
  * whole (10.929). */
 int ncfg_client_zones(ncfg_client_t *client, ncfg_zones_t *out, char *err, size_t err_size);
 
+/*
+ * THE SWITCHES AND CONTROLLERS THIS HOST SETS (project.md 10.1123)
+ *
+ * Each `managed_switch` and `unifi` block, as the document says it and as the
+ * daemon last observed what it names -- one call each, a `show` and a
+ * `status`, matched by the block's name. The window edits the block and
+ * shows the observation beside it, and has no secret store to read the
+ * switch or the controller with itself: what it sees is what the daemon saw.
+ *
+ * Text is "" where absent, but for what the block leaves out on purpose,
+ * which is NULL: a port's alias written "" clears it, and left out keeps the
+ * switch's. A choice the block may leave to the device is -1, else 0 or 1.
+ */
+typedef struct {
+	char *name;
+	char *alias;   /* NULL: the block leaves it */
+	int   enabled; /* -1 leaves it */
+	int   poe;     /* -1 leaves it */
+} ncfg_switch_port_block_t;
+
+typedef struct {
+	char *name;
+	char *alias;
+	int   enabled; /* ifAdminStatus: 1, 0, -1 unread */
+	int   link;    /* ifOperStatus: 1, 0, -1 unread or unknown */
+	int   poe;     /* 1, 0, -1 where the port has no PoE */
+	int   pvid;    /* 0 where it has none */
+} ncfg_switch_port_seen_t;
+
+typedef struct {
+	char *port;
+	char *system_name;
+	char *port_id;
+	char *port_description;
+	char *chassis;
+} ncfg_switch_neighbour_t;
+
+typedef struct {
+	/* The block. Secrets are references, "@secret:NAME", never values. */
+	char                     *name;
+	char                     *address;
+	int                       port;            /* 0: 161 */
+	char                     *snmp_version;    /* "", "3" or "2c" */
+	char                     *snmp_user;
+	char                     *snmp_auth;       /* "": sha256 */
+	char                     *snmp_privacy;    /* "": aes128 */
+	char                     *auth_secret;
+	char                     *privacy_secret;
+	char                     *community_secret;
+	char                     *system_name;     /* NULL: left */
+	char                     *location;        /* NULL: left */
+	char                     *contact;         /* NULL: left */
+	char                    **vlans;           /* "VID: PORTS", `t` after a tagged one */
+	size_t                    vlan_count;
+	char                    **vlan_names;      /* "VID: NAME" */
+	size_t                    vlan_name_count;
+	int                       management_vlan; /* 0: 1 */
+	char                    **uplinks;
+	size_t                    uplink_count;
+	ncfg_switch_port_block_t *ports;
+	size_t                    port_count;
+	int                       save;
+	/* The observation; `observed` 0 where the daemon has none of it. */
+	int                       observed;
+	int                       reachable;
+	char                     *note;
+	int                       age;             /* seconds since it was read */
+	char                     *object_id;
+	char                     *seen_system_name;
+	char                     *seen_location;
+	char                     *seen_contact;
+	int                       standard_vlans;
+	char                     *save_known;
+	char                    **seen_vlans;
+	size_t                    seen_vlan_count;
+	char                    **seen_vlan_names;
+	size_t                    seen_vlan_name_count;
+	ncfg_switch_port_seen_t  *seen_ports;
+	size_t                    seen_port_count;
+	ncfg_switch_neighbour_t  *neighbours;
+	size_t                    neighbour_count;
+	char                     *neighbours_note;
+} ncfg_managed_switch_entry_t;
+
+typedef struct {
+	ncfg_managed_switch_entry_t *items;
+	size_t                       count;
+} ncfg_managed_switches_t;
+
+void ncfg_managed_switches_free(ncfg_managed_switches_t *switches);
+/* Every `managed_switch` block, with what was observed of it. Needs `view`. */
+int ncfg_client_managed_switches(ncfg_client_t *client, ncfg_managed_switches_t *out, char *err,
+                                 size_t err_size);
+
+typedef struct {
+	char *name;
+	int   id;
+	int   enabled; /* -1 leaves it */
+} ncfg_unifi_vlan_block_t;
+
+typedef struct {
+	char  *name;          /* the SSID */
+	char  *vlan;          /* "": the native network */
+	char **bands;         /* "2.4", "5", "6"; none: the controller's */
+	size_t band_count;
+	int    enabled;       /* each -1 where the block leaves it */
+	int    hidden;
+	int    fast_roaming;
+	int    steering;
+	int    isolate_stations;
+	char  *security;      /* "open", "owe" or "psk" */
+	char  *passphrase;    /* a psk's, "@secret:NAME" */
+	char  *proto;         /* a psk's: "wpa2", "wpa3" or "wpa2+wpa3", the default */
+} ncfg_unifi_access_point_block_t;
+
+typedef struct {
+	char *name;
+	char *management;     /* UNMANAGED, GATEWAY or SWITCH */
+	int   vlan_id;
+	int   enabled;
+} ncfg_unifi_network_seen_t;
+
+typedef struct {
+	char  *name;
+	char  *security;      /* the API's word, or OWE */
+	char  *vlan;          /* "" for the native network */
+	char  *bands;         /* joined with ", " */
+	int    enabled;
+	int    hidden;
+	int    steering;
+	int    isolate_stations;
+	int    fast_roaming;
+	int    passphrase_matches; /* 1, 0, -1 not asked */
+} ncfg_unifi_broadcast_seen_t;
+
+typedef struct {
+	char *name;
+	char *model;
+	char *mac_address;
+	char *address;
+	char *state;
+	char *firmware;
+	int   firmware_updatable;
+} ncfg_unifi_device_seen_t;
+
+typedef struct {
+	/* The block. */
+	char                            *name;
+	char                            *url;
+	char                            *api_key;      /* "@secret:NAME" */
+	char                            *certificate;  /* "sha256:..." */
+	char                            *site;
+	ncfg_unifi_vlan_block_t         *vlans;
+	size_t                           vlan_count;
+	ncfg_unifi_access_point_block_t *access_points;
+	size_t                           access_point_count;
+	/* The observation; `observed` 0 where the daemon has none of it. */
+	int                              observed;
+	int                              reached;
+	char                            *problem;
+	char                            *version;
+	int                              certificate_matches; /* 1, 0, -1 cannot say */
+	char                            *presented;    /* "" where nothing was */
+	ncfg_unifi_network_seen_t       *networks;
+	size_t                           network_count;
+	ncfg_unifi_broadcast_seen_t     *broadcasts;
+	size_t                           broadcast_count;
+	ncfg_unifi_device_seen_t        *devices;
+	size_t                           device_count;
+	char                            *devices_problem;
+	char                           **owned;        /* "vlan NAME", "access_point NAME" */
+	size_t                           owned_count;
+} ncfg_unifi_entry_t;
+
+typedef struct {
+	ncfg_unifi_entry_t *items;
+	size_t              count;
+} ncfg_unifis_t;
+
+void ncfg_unifis_free(ncfg_unifis_t *unifis);
+/* Every `unifi` block, with what was observed of its controller. Needs `view`. */
+int ncfg_client_unifis(ncfg_client_t *client, ncfg_unifis_t *out, char *err, size_t err_size);
+
+/*
+ * The certificate the controller at URL presents to the daemon's host,
+ * "sha256:..." into *CERTIFICATE (freed by the caller): `ncfg unifi
+ * fingerprint` asked of the daemon. Needs `admin`, and waits up to the
+ * daemon's 3 s for the handshake. To be compared with the controller's own
+ * pages before a block pins it: a machine in between would show its own.
+ */
+int ncfg_client_unifi_fingerprint(ncfg_client_t *client, const char *url, char **certificate,
+                                  char *err, size_t err_size);
+
 /* One bluetooth device the configuration declares. */
 typedef struct {
 	char *id;

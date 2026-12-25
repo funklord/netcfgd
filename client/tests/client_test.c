@@ -3398,6 +3398,99 @@ static void dns_servers_are_read_from_their_objects(void)
 }
 
 /*
+ * The switches and controllers a host sets, block and observation side by
+ * side (10.1123): matched by name, a block the daemon has not observed yet
+ * marked so, what a block leaves out NULL or -1 rather than "" or 0, and the
+ * secrets references and never values.
+ */
+static void switches_and_controllers_are_read_beside_what_was_seen(void)
+{
+	struct staged            staged;
+	ncfg_managed_switches_t  switches = {};
+	ncfg_unifis_t            unifis = {};
+	char                     err[NCFG_ERROR_MAX];
+	int                      got;
+
+	if (!staged_open(&staged, "a client asking for managed switches connects",
+	    "{\"response\":\"document\",\"schema_version\":1,\"managed_switches\":["
+	    "{\"name\":\"core\",\"address\":\"10.0.0.2\",\"snmp_user\":\"netcfgd\","
+	    "\"auth_secret\":{\"provider\":\"file\",\"name\":\"core-auth\"},"
+	    "\"privacy_secret\":{\"provider\":\"file\",\"name\":\"core-privacy\"},"
+	    "\"vlans\":[\"1: 1 2 3 24\",\"10: 4 5 24t\"],\"vlan_names\":[\"10: staff\"],"
+	    "\"uplinks\":[\"24\"],\"ports\":[{\"name\":\"4\",\"alias\":\"\",\"poe\":false}],"
+	    "\"save\":true},{\"name\":\"edge\",\"address\":\"10.0.0.3\"}]}\n"
+	    "{\"response\":\"status\",\"links\":[],\"managed_switches\":[{\"name\":\"core\","
+	    "\"reachable\":true,\"age\":12,\"object_id\":\"1.3.6.1.4.1.11\",\"system_name\":\"sw\","
+	    "\"standard_vlans\":true,\"vlans\":[\"1: 1 2 3 24\"],\"ports\":[{\"name\":\"4\","
+	    "\"alias\":\"printer\",\"enabled\":1,\"poe\":1,\"pvid\":1,\"link\":0}],"
+	    "\"neighbours\":[{\"port\":\"24\",\"system_name\":\"router\",\"port_id\":\"name eth0\","
+	    "\"chassis\":\"mac 02:00:00:00:00:01\"}],\"neighbours_note\":\"\"}]}\n")) {
+		return;
+	}
+	got = ncfg_client_managed_switches(staged.client, &switches, err, sizeof(err));
+	ok("the managed switches arrive", got == 1 && switches.count == 2u, err);
+	if (got == 1 && switches.count == 2u) {
+		const ncfg_managed_switch_entry_t *core = &switches.items[0];
+		const ncfg_managed_switch_entry_t *edge = &switches.items[1];
+
+		ok("  the block's VLANs, uplink and secrets by reference",
+		   core->vlan_count == 2u && strcmp(core->vlans[1], "10: 4 5 24t") == 0 &&
+		       core->uplink_count == 1u && strcmp(core->auth_secret, "@secret:core-auth") == 0 &&
+		       strcmp(core->community_secret, "") == 0 && core->save == 1,
+		   core->auth_secret);
+		ok("  a port's alias written empty is \"\", and a PoE it leaves is -1 elsewhere",
+		   core->port_count == 1u && core->ports[0].alias && !core->ports[0].alias[0] &&
+		       core->ports[0].poe == 0 && core->ports[0].enabled == -1 && !core->system_name,
+		   NULL);
+		ok("  what the switch holds: a port's link, PVID and PoE, and its neighbour",
+		   core->observed && core->reachable && core->age == 12 && core->seen_port_count == 1u &&
+		       core->seen_ports[0].link == 0 && core->seen_ports[0].pvid == 1 &&
+		       core->seen_ports[0].poe == 1 && core->neighbour_count == 1u &&
+		       strcmp(core->neighbours[0].system_name, "router") == 0,
+		   NULL);
+		ok("  and a block not yet observed says so", !edge->observed && edge->seen_port_count == 0u,
+		   NULL);
+	}
+	ncfg_managed_switches_free(&switches);
+	staged_close(&staged);
+
+	if (!staged_open(&staged, "a client asking for unifi controllers connects",
+	    "{\"response\":\"document\",\"schema_version\":1,\"unifi\":[{\"name\":\"office\","
+	    "\"url\":\"https://192.0.2.1:11443\",\"api_key\":{\"provider\":\"file\",\"name\":\"k\"},"
+	    "\"certificate\":\"sha256:aa\",\"site\":\"default\",\"vlans\":[{\"name\":\"staff\","
+	    "\"id\":10,\"enabled\":false}],\"access_points\":[{\"name\":\"Office\",\"vlan\":\"staff\","
+	    "\"bands\":[\"2.4\",\"5\"],\"fast_roaming\":true,\"security\":{\"type\":\"psk\","
+	    "\"passphrase\":{\"provider\":\"file\",\"name\":\"office-psk\"},\"proto\":\"wpa2\"}}]}]}\n"
+	    "{\"response\":\"status\",\"links\":[],\"unifi\":[{\"name\":\"office\",\"reached\":false,"
+	    "\"problem\":\"not the one recognised\",\"certificate_matches\":0,"
+	    "\"presented\":\"sha256:bb\",\"devices\":[{\"name\":\"AP\",\"model\":\"U7 Pro\","
+	    "\"state\":\"ONLINE\",\"firmware\":\"8.0.19\",\"firmware_updatable\":true}]}]}\n")) {
+		return;
+	}
+	got = ncfg_client_unifis(staged.client, &unifis, err, sizeof(err));
+	ok("the unifi controllers arrive", got == 1 && unifis.count == 1u, err);
+	if (got == 1 && unifis.count == 1u) {
+		const ncfg_unifi_entry_t *u = &unifis.items[0];
+
+		ok("  the block: its key by reference, a VLAN's choice, a psk's passphrase by reference",
+		   strcmp(u->api_key, "@secret:k") == 0 && u->vlan_count == 1u && u->vlans[0].id == 10 &&
+		       u->vlans[0].enabled == 0 && u->access_point_count == 1u &&
+		       strcmp(u->access_points[0].passphrase, "@secret:office-psk") == 0 &&
+		       strcmp(u->access_points[0].proto, "wpa2") == 0 &&
+		       u->access_points[0].band_count == 2u && u->access_points[0].hidden == -1 &&
+		       u->access_points[0].fast_roaming == 1,
+		   NULL);
+		ok("  and the pin that did not match, with the certificate shown instead, and a device",
+		   u->observed && !u->reached && u->certificate_matches == 0 &&
+		       strcmp(u->presented, "sha256:bb") == 0 && u->device_count == 1u &&
+		       strcmp(u->devices[0].model, "U7 Pro") == 0 && u->devices[0].firmware_updatable,
+		   NULL);
+	}
+	ncfg_unifis_free(&unifis);
+	staged_close(&staged);
+}
+
+/*
  * An access point's station list, as an editor should show it (10.591).
  *
  * The GUI's dialog is filled from this and writes it back as the block. Where
@@ -3932,6 +4025,7 @@ int main(int argc, char **argv)
 	credentials_and_eap_are_read_as_written();
 	what_the_wifi_dialogs_cannot_carry_is_named();
 	an_access_point_keeps_the_lists_it_names();
+	switches_and_controllers_are_read_beside_what_was_seen();
 	dns_reports_that_it_is_not_managing_resolution();
 	dns_servers_are_read_from_their_objects();
 	a_link_knows_whether_a_default_route_leaves_through_it();

@@ -4588,6 +4588,606 @@ int ncfg_client_zones(ncfg_client_t *client, ncfg_zones_t *out, char *err, size_
 	return 1;
 }
 
+/* ------------------------------------------------------------------------ *
+ * The switches and controllers this host sets (10.1123)
+ * ------------------------------------------------------------------------ */
+
+static char *secret_reference(const ncfg_json_doc_t *doc, uint32_t object, const char *name);
+
+/* Text that is kept, or marks the conversion failed: NULL is out of memory. */
+static char *kept(int *failed, char *text)
+{
+	if (!text) {
+		*failed = 1;
+	}
+	return text;
+}
+
+/* A string member, NULL where the member is absent -- what a block leaves to
+ * the device -- and "" never invented. OOM is *FAILED. */
+static char *member_or_null(const ncfg_json_doc_t *doc, uint32_t object, const char *name,
+                            int *failed)
+{
+	size_t      length = 0;
+	const char *text;
+
+	if (!has_member(doc, object, name)) {
+		return NULL;
+	}
+	text = ncfg_json_string(doc, ncfg_json_member(doc, object, name), &length);
+	return kept(failed, dup_text(text ? text : "", text ? length : 0u));
+}
+
+/* A choice a block may leave out: -1 absent, else 0 or 1. */
+static int choice_of(const ncfg_json_doc_t *doc, uint32_t object, const char *name)
+{
+	if (!has_member(doc, object, name)) {
+		return -1;
+	}
+	return ncfg_json_bool(doc, ncfg_json_member(doc, object, name), 0) ? 1 : 0;
+}
+
+static int int_of(const ncfg_json_doc_t *doc, uint32_t object, const char *name, int fallback)
+{
+	int64_t value = ncfg_json_int(doc, ncfg_json_member(doc, object, name), fallback);
+
+	return value < -2147483647 || value > 2147483647 ? fallback : (int)value;
+}
+
+static char **kept_list(int *failed, const ncfg_json_doc_t *doc, uint32_t array, size_t *count)
+{
+	char **items = string_list(doc, array, count);
+
+	if (*count && !items) {
+		*failed = 1;
+		*count = 0;
+	}
+	for (size_t at = 0; items && at < *count; at++) {
+		if (!items[at]) {
+			*failed = 1;
+		}
+	}
+	return items;
+}
+
+static void list_free(char **items, size_t count)
+{
+	for (size_t at = 0; items && at < count; at++) {
+		free(items[at]);
+	}
+	free(items);
+}
+
+/* The entry of LIST named NAME, or NCFG_JSON_NONE. */
+static uint32_t named_entry(const ncfg_json_doc_t *doc, uint32_t list, const char *name)
+{
+	uint32_t count = ncfg_json_count(doc, list);
+
+	for (uint32_t at = 0; name && at < count; at++) {
+		uint32_t entry = ncfg_json_at(doc, list, at);
+
+		if (ncfg_json_string_equals(doc, ncfg_json_member(doc, entry, "name"), name)) {
+			return entry;
+		}
+	}
+	return NCFG_JSON_NONE;
+}
+
+/* The block half of `show` and the observation half of `status`, both
+ * asked; a refusal of either is the call's. */
+static int ask_both(ncfg_client_t *client, ncfg_json_doc_t **shown, ncfg_json_doc_t **status,
+                    char *err, size_t err_size)
+{
+	*status = NULL;
+	*shown = ncfg_client_request(client, "{\"request\":\"show\"}", err, err_size);
+	if (!*shown) {
+		return 0;
+	}
+	if (took_refusal(*shown, err, err_size)) {
+		ncfg_json_free(*shown);
+		*shown = NULL;
+		return 0;
+	}
+	*status = ncfg_client_status(client, err, err_size);
+	if (!*status || took_refusal(*status, err, err_size)) {
+		ncfg_json_free(*status);
+		ncfg_json_free(*shown);
+		*shown = *status = NULL;
+		return 0;
+	}
+	return 1;
+}
+
+static void switch_entry_free(ncfg_managed_switch_entry_t *sw)
+{
+	free(sw->name);
+	free(sw->address);
+	free(sw->snmp_version);
+	free(sw->snmp_user);
+	free(sw->snmp_auth);
+	free(sw->snmp_privacy);
+	free(sw->auth_secret);
+	free(sw->privacy_secret);
+	free(sw->community_secret);
+	free(sw->system_name);
+	free(sw->location);
+	free(sw->contact);
+	list_free(sw->vlans, sw->vlan_count);
+	list_free(sw->vlan_names, sw->vlan_name_count);
+	list_free(sw->uplinks, sw->uplink_count);
+	for (size_t at = 0; sw->ports && at < sw->port_count; at++) {
+		free(sw->ports[at].name);
+		free(sw->ports[at].alias);
+	}
+	free(sw->ports);
+	free(sw->note);
+	free(sw->object_id);
+	free(sw->seen_system_name);
+	free(sw->seen_location);
+	free(sw->seen_contact);
+	free(sw->save_known);
+	list_free(sw->seen_vlans, sw->seen_vlan_count);
+	list_free(sw->seen_vlan_names, sw->seen_vlan_name_count);
+	for (size_t at = 0; sw->seen_ports && at < sw->seen_port_count; at++) {
+		free(sw->seen_ports[at].name);
+		free(sw->seen_ports[at].alias);
+	}
+	free(sw->seen_ports);
+	for (size_t at = 0; sw->neighbours && at < sw->neighbour_count; at++) {
+		free(sw->neighbours[at].port);
+		free(sw->neighbours[at].system_name);
+		free(sw->neighbours[at].port_id);
+		free(sw->neighbours[at].port_description);
+		free(sw->neighbours[at].chassis);
+	}
+	free(sw->neighbours);
+	free(sw->neighbours_note);
+	memset(sw, 0, sizeof(*sw));
+}
+
+void ncfg_managed_switches_free(ncfg_managed_switches_t *switches)
+{
+	if (!switches) {
+		return;
+	}
+	for (size_t at = 0; switches->items && at < switches->count; at++) {
+		switch_entry_free(&switches->items[at]);
+	}
+	free(switches->items);
+	switches->items = NULL;
+	switches->count = 0;
+}
+
+static void read_switch_block(const ncfg_json_doc_t *doc, uint32_t entry,
+                              ncfg_managed_switch_entry_t *sw, int *failed)
+{
+	uint32_t ports = ncfg_json_member(doc, entry, "ports");
+	uint32_t count = ncfg_json_count(doc, ports);
+
+	sw->name = kept(failed, member_text(doc, entry, "name"));
+	sw->address = kept(failed, member_text(doc, entry, "address"));
+	sw->port = int_of(doc, entry, "port", 0);
+	sw->snmp_version = kept(failed, member_text(doc, entry, "snmp_version"));
+	sw->snmp_user = kept(failed, member_text(doc, entry, "snmp_user"));
+	sw->snmp_auth = kept(failed, member_text(doc, entry, "snmp_auth"));
+	sw->snmp_privacy = kept(failed, member_text(doc, entry, "snmp_privacy"));
+	sw->auth_secret = kept(failed, secret_reference(doc, entry, "auth_secret"));
+	sw->privacy_secret = kept(failed, secret_reference(doc, entry, "privacy_secret"));
+	sw->community_secret = kept(failed, secret_reference(doc, entry, "community_secret"));
+	sw->system_name = member_or_null(doc, entry, "system_name", failed);
+	sw->location = member_or_null(doc, entry, "location", failed);
+	sw->contact = member_or_null(doc, entry, "contact", failed);
+	sw->vlans = kept_list(failed, doc, ncfg_json_member(doc, entry, "vlans"), &sw->vlan_count);
+	sw->vlan_names = kept_list(failed, doc, ncfg_json_member(doc, entry, "vlan_names"),
+	    &sw->vlan_name_count);
+	sw->management_vlan = int_of(doc, entry, "management_vlan", 0);
+	sw->uplinks = kept_list(failed, doc, ncfg_json_member(doc, entry, "uplinks"),
+	    &sw->uplink_count);
+	sw->save = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "save"), 0);
+	if (count) {
+		sw->ports = calloc(count, sizeof(*sw->ports));
+		if (!sw->ports) {
+			*failed = 1;
+			return;
+		}
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                  port = ncfg_json_at(doc, ports, at);
+		ncfg_switch_port_block_t *one = &sw->ports[sw->port_count++];
+
+		one->name = kept(failed, member_text(doc, port, "name"));
+		one->alias = member_or_null(doc, port, "alias", failed);
+		one->enabled = choice_of(doc, port, "enabled");
+		one->poe = choice_of(doc, port, "poe");
+	}
+}
+
+static void read_switch_seen(const ncfg_json_doc_t *doc, uint32_t seen,
+                             ncfg_managed_switch_entry_t *sw, int *failed)
+{
+	uint32_t ports = ncfg_json_member(doc, seen, "ports");
+	uint32_t heard = ncfg_json_member(doc, seen, "neighbours");
+	uint32_t count;
+
+	sw->observed = 1;
+	sw->reachable = ncfg_json_bool(doc, ncfg_json_member(doc, seen, "reachable"), 0);
+	sw->note = kept(failed, member_text(doc, seen, "note"));
+	sw->age = int_of(doc, seen, "age", 0);
+	sw->object_id = kept(failed, member_text(doc, seen, "object_id"));
+	sw->seen_system_name = kept(failed, member_text(doc, seen, "system_name"));
+	sw->seen_location = kept(failed, member_text(doc, seen, "location"));
+	sw->seen_contact = kept(failed, member_text(doc, seen, "contact"));
+	sw->standard_vlans = ncfg_json_bool(doc, ncfg_json_member(doc, seen, "standard_vlans"), 0);
+	sw->save_known = kept(failed, member_text(doc, seen, "save_known"));
+	sw->seen_vlans = kept_list(failed, doc, ncfg_json_member(doc, seen, "vlans"),
+	    &sw->seen_vlan_count);
+	sw->seen_vlan_names = kept_list(failed, doc, ncfg_json_member(doc, seen, "vlan_names"),
+	    &sw->seen_vlan_name_count);
+	sw->neighbours_note = kept(failed, member_text(doc, seen, "neighbours_note"));
+	count = ncfg_json_count(doc, ports);
+	if (count && !(sw->seen_ports = calloc(count, sizeof(*sw->seen_ports)))) {
+		*failed = 1;
+		return;
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                 port = ncfg_json_at(doc, ports, at);
+		ncfg_switch_port_seen_t *one = &sw->seen_ports[sw->seen_port_count++];
+
+		one->name = kept(failed, member_text(doc, port, "name"));
+		one->alias = kept(failed, member_text(doc, port, "alias"));
+		one->enabled = int_of(doc, port, "enabled", -1);
+		one->link = int_of(doc, port, "link", -1);
+		one->poe = int_of(doc, port, "poe", -1);
+		one->pvid = int_of(doc, port, "pvid", 0);
+	}
+	count = ncfg_json_count(doc, heard);
+	if (count && !(sw->neighbours = calloc(count, sizeof(*sw->neighbours)))) {
+		*failed = 1;
+		return;
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                 one_heard = ncfg_json_at(doc, heard, at);
+		ncfg_switch_neighbour_t *one = &sw->neighbours[sw->neighbour_count++];
+
+		one->port = kept(failed, member_text(doc, one_heard, "port"));
+		one->system_name = kept(failed, member_text(doc, one_heard, "system_name"));
+		one->port_id = kept(failed, member_text(doc, one_heard, "port_id"));
+		one->port_description = kept(failed, member_text(doc, one_heard, "port_description"));
+		one->chassis = kept(failed, member_text(doc, one_heard, "chassis"));
+	}
+}
+
+int ncfg_client_managed_switches(ncfg_client_t *client, ncfg_managed_switches_t *out, char *err,
+                                 size_t err_size)
+{
+	ncfg_json_doc_t *shown;
+	ncfg_json_doc_t *status;
+	int              failed = 0;
+
+	if (!out) {
+		set_error(err, err_size, "no result to fill in");
+		return 0;
+	}
+	out->items = NULL;
+	out->count = 0;
+	if (!ask_both(client, &shown, &status, err, err_size)) {
+		return 0;
+	}
+	uint32_t blocks = ncfg_json_member(shown, ncfg_json_root(shown), "managed_switches");
+	uint32_t seen = ncfg_json_member(status, ncfg_json_root(status), "managed_switches");
+	uint32_t count = ncfg_json_count(shown, blocks);
+
+	if (count && !(out->items = calloc(count, sizeof(*out->items)))) {
+		failed = 1;
+	}
+	for (uint32_t at = 0; !failed && at < count; at++) {
+		ncfg_managed_switch_entry_t *sw = &out->items[out->count++];
+		uint32_t                     found;
+
+		read_switch_block(shown, ncfg_json_at(shown, blocks, at), sw, &failed);
+		found = failed ? NCFG_JSON_NONE : named_entry(status, seen, sw->name);
+		if (found != NCFG_JSON_NONE) {
+			read_switch_seen(status, found, sw, &failed);
+		}
+	}
+	ncfg_json_free(shown);
+	ncfg_json_free(status);
+	if (failed) {
+		ncfg_managed_switches_free(out);
+		set_error(err, err_size, "out of memory");
+		return 0;
+	}
+	return 1;
+}
+
+static void unifi_entry_free(ncfg_unifi_entry_t *u)
+{
+	free(u->name);
+	free(u->url);
+	free(u->api_key);
+	free(u->certificate);
+	free(u->site);
+	for (size_t at = 0; u->vlans && at < u->vlan_count; at++) {
+		free(u->vlans[at].name);
+	}
+	free(u->vlans);
+	for (size_t at = 0; u->access_points && at < u->access_point_count; at++) {
+		ncfg_unifi_access_point_block_t *point = &u->access_points[at];
+
+		free(point->name);
+		free(point->vlan);
+		list_free(point->bands, point->band_count);
+		free(point->security);
+		free(point->passphrase);
+		free(point->proto);
+	}
+	free(u->access_points);
+	free(u->problem);
+	free(u->version);
+	free(u->presented);
+	for (size_t at = 0; u->networks && at < u->network_count; at++) {
+		free(u->networks[at].name);
+		free(u->networks[at].management);
+	}
+	free(u->networks);
+	for (size_t at = 0; u->broadcasts && at < u->broadcast_count; at++) {
+		free(u->broadcasts[at].name);
+		free(u->broadcasts[at].security);
+		free(u->broadcasts[at].vlan);
+		free(u->broadcasts[at].bands);
+	}
+	free(u->broadcasts);
+	for (size_t at = 0; u->devices && at < u->device_count; at++) {
+		ncfg_unifi_device_seen_t *device = &u->devices[at];
+
+		free(device->name);
+		free(device->model);
+		free(device->mac_address);
+		free(device->address);
+		free(device->state);
+		free(device->firmware);
+	}
+	free(u->devices);
+	free(u->devices_problem);
+	list_free(u->owned, u->owned_count);
+	memset(u, 0, sizeof(*u));
+}
+
+void ncfg_unifis_free(ncfg_unifis_t *unifis)
+{
+	if (!unifis) {
+		return;
+	}
+	for (size_t at = 0; unifis->items && at < unifis->count; at++) {
+		unifi_entry_free(&unifis->items[at]);
+	}
+	free(unifis->items);
+	unifis->items = NULL;
+	unifis->count = 0;
+}
+
+static void read_unifi_block(const ncfg_json_doc_t *doc, uint32_t entry, ncfg_unifi_entry_t *u,
+                             int *failed)
+{
+	uint32_t vlans = ncfg_json_member(doc, entry, "vlans");
+	uint32_t points = ncfg_json_member(doc, entry, "access_points");
+	uint32_t count;
+
+	u->name = kept(failed, member_text(doc, entry, "name"));
+	u->url = kept(failed, member_text(doc, entry, "url"));
+	u->api_key = kept(failed, secret_reference(doc, entry, "api_key"));
+	u->certificate = kept(failed, member_text(doc, entry, "certificate"));
+	u->site = kept(failed, member_text(doc, entry, "site"));
+	count = ncfg_json_count(doc, vlans);
+	if (count && !(u->vlans = calloc(count, sizeof(*u->vlans)))) {
+		*failed = 1;
+		return;
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                 vlan = ncfg_json_at(doc, vlans, at);
+		ncfg_unifi_vlan_block_t *one = &u->vlans[u->vlan_count++];
+
+		one->name = kept(failed, member_text(doc, vlan, "name"));
+		one->id = int_of(doc, vlan, "id", 0);
+		one->enabled = choice_of(doc, vlan, "enabled");
+	}
+	count = ncfg_json_count(doc, points);
+	if (count && !(u->access_points = calloc(count, sizeof(*u->access_points)))) {
+		*failed = 1;
+		return;
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                         point = ncfg_json_at(doc, points, at);
+		uint32_t                         security = ncfg_json_member(doc, point, "security");
+		ncfg_unifi_access_point_block_t *one = &u->access_points[u->access_point_count++];
+
+		one->name = kept(failed, member_text(doc, point, "name"));
+		one->vlan = kept(failed, member_text(doc, point, "vlan"));
+		one->bands = kept_list(failed, doc, ncfg_json_member(doc, point, "bands"),
+		    &one->band_count);
+		one->enabled = choice_of(doc, point, "enabled");
+		one->hidden = choice_of(doc, point, "hidden");
+		one->fast_roaming = choice_of(doc, point, "fast_roaming");
+		one->steering = choice_of(doc, point, "steering");
+		one->isolate_stations = choice_of(doc, point, "isolate_stations");
+		one->security = kept(failed, member_text(doc, security, "type"));
+		one->passphrase = kept(failed, secret_reference(doc, security, "passphrase"));
+		/* The model's word for the generation, in the configuration's
+		 * spelling, which is what a block is written back in. */
+		one->proto = kept(failed, member_text(doc, security, "proto"));
+		if (one->proto && strcmp(one->proto, "wpa2_wpa3") == 0) {
+			free(one->proto);
+			one->proto = kept(failed, dup_string("wpa2+wpa3"));
+		}
+	}
+}
+
+static void read_unifi_seen(const ncfg_json_doc_t *doc, uint32_t seen, ncfg_unifi_entry_t *u,
+                            int *failed)
+{
+	uint32_t networks = ncfg_json_member(doc, seen, "vlans");
+	uint32_t points = ncfg_json_member(doc, seen, "access_points");
+	uint32_t devices = ncfg_json_member(doc, seen, "devices");
+	uint32_t count;
+
+	u->observed = 1;
+	u->reached = ncfg_json_bool(doc, ncfg_json_member(doc, seen, "reached"), 0);
+	u->problem = kept(failed, member_text(doc, seen, "problem"));
+	u->version = kept(failed, member_text(doc, seen, "version"));
+	u->certificate_matches = int_of(doc, seen, "certificate_matches", -1);
+	u->presented = kept(failed, member_text(doc, seen, "presented"));
+	u->devices_problem = kept(failed, member_text(doc, seen, "devices_problem"));
+	u->owned = kept_list(failed, doc, ncfg_json_member(doc, seen, "owned"), &u->owned_count);
+	count = ncfg_json_count(doc, networks);
+	if (count && !(u->networks = calloc(count, sizeof(*u->networks)))) {
+		*failed = 1;
+		return;
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                   network = ncfg_json_at(doc, networks, at);
+		ncfg_unifi_network_seen_t *one = &u->networks[u->network_count++];
+
+		one->name = kept(failed, member_text(doc, network, "name"));
+		one->management = kept(failed, member_text(doc, network, "management"));
+		one->vlan_id = int_of(doc, network, "vlan_id", 0);
+		one->enabled = ncfg_json_bool(doc, ncfg_json_member(doc, network, "enabled"), 0);
+	}
+	count = ncfg_json_count(doc, points);
+	if (count && !(u->broadcasts = calloc(count, sizeof(*u->broadcasts)))) {
+		*failed = 1;
+		return;
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                     point = ncfg_json_at(doc, points, at);
+		ncfg_unifi_broadcast_seen_t *one = &u->broadcasts[u->broadcast_count++];
+
+		one->name = kept(failed, member_text(doc, point, "name"));
+		one->security = kept(failed, member_text(doc, point, "security"));
+		one->vlan = kept(failed, member_text(doc, point, "vlan"));
+		one->bands = kept(failed, join_strings(doc, ncfg_json_member(doc, point, "bands")));
+		one->enabled = ncfg_json_bool(doc, ncfg_json_member(doc, point, "enabled"), 0);
+		one->hidden = ncfg_json_bool(doc, ncfg_json_member(doc, point, "hidden"), 0);
+		one->steering = ncfg_json_bool(doc, ncfg_json_member(doc, point, "steering"), 0);
+		one->isolate_stations = ncfg_json_bool(doc, ncfg_json_member(doc, point,
+		    "isolate_stations"), 0);
+		one->fast_roaming = ncfg_json_bool(doc, ncfg_json_member(doc, point, "fast_roaming"), 0);
+		one->passphrase_matches = int_of(doc, point, "passphrase_matches", -1);
+	}
+	count = ncfg_json_count(doc, devices);
+	if (count && !(u->devices = calloc(count, sizeof(*u->devices)))) {
+		*failed = 1;
+		return;
+	}
+	for (uint32_t at = 0; at < count; at++) {
+		uint32_t                  device = ncfg_json_at(doc, devices, at);
+		ncfg_unifi_device_seen_t *one = &u->devices[u->device_count++];
+
+		one->name = kept(failed, member_text(doc, device, "name"));
+		one->model = kept(failed, member_text(doc, device, "model"));
+		one->mac_address = kept(failed, member_text(doc, device, "mac_address"));
+		one->address = kept(failed, member_text(doc, device, "address"));
+		one->state = kept(failed, member_text(doc, device, "state"));
+		one->firmware = kept(failed, member_text(doc, device, "firmware"));
+		one->firmware_updatable = ncfg_json_bool(doc, ncfg_json_member(doc, device,
+		    "firmware_updatable"), 0);
+	}
+}
+
+int ncfg_client_unifis(ncfg_client_t *client, ncfg_unifis_t *out, char *err, size_t err_size)
+{
+	ncfg_json_doc_t *shown;
+	ncfg_json_doc_t *status;
+	int              failed = 0;
+
+	if (!out) {
+		set_error(err, err_size, "no result to fill in");
+		return 0;
+	}
+	out->items = NULL;
+	out->count = 0;
+	if (!ask_both(client, &shown, &status, err, err_size)) {
+		return 0;
+	}
+	uint32_t blocks = ncfg_json_member(shown, ncfg_json_root(shown), "unifi");
+	uint32_t seen = ncfg_json_member(status, ncfg_json_root(status), "unifi");
+	uint32_t count = ncfg_json_count(shown, blocks);
+
+	if (count && !(out->items = calloc(count, sizeof(*out->items)))) {
+		failed = 1;
+	}
+	for (uint32_t at = 0; !failed && at < count; at++) {
+		ncfg_unifi_entry_t *u = &out->items[out->count++];
+		uint32_t            found;
+
+		u->certificate_matches = -1;
+		read_unifi_block(shown, ncfg_json_at(shown, blocks, at), u, &failed);
+		found = failed ? NCFG_JSON_NONE : named_entry(status, seen, u->name);
+		if (found != NCFG_JSON_NONE) {
+			read_unifi_seen(status, found, u, &failed);
+		}
+	}
+	ncfg_json_free(shown);
+	ncfg_json_free(status);
+	if (failed) {
+		ncfg_unifis_free(out);
+		set_error(err, err_size, "out of memory");
+		return 0;
+	}
+	return 1;
+}
+
+int ncfg_client_unifi_fingerprint(ncfg_client_t *client, const char *url, char **certificate,
+                                  char *err, size_t err_size)
+{
+	if (!certificate) {
+		set_error(err, err_size, "no result to fill in");
+		return 0;
+	}
+	*certificate = NULL;
+	if (!url || strncmp(url, "https://", 8) != 0) {
+		set_error(err, err_size, "a controller is reached at https://HOST[:PORT]");
+		return 0;
+	}
+
+	char request[512];
+	int head = snprintf(request, sizeof(request), "{\"request\":\"unifi_fingerprint\",\"url\":");
+	if (head < 0 || (size_t)head >= sizeof(request)) {
+		set_error(err, err_size, "the address is too long to ask about");
+		return 0;
+	}
+	size_t at = (size_t)head;
+	size_t span = ncfg_client_quote(url, request + at, sizeof(request) - at);
+	if (!span || at + span + 2 > sizeof(request)) {
+		set_error(err, err_size, "the address is too long to ask about");
+		return 0;
+	}
+	at += span;
+	request[at++] = '}';
+	request[at] = '\0';
+
+	ncfg_json_doc_t *doc = ncfg_client_request(client, request, err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+	uint32_t root = ncfg_json_root(doc);
+	char *found = NULL;
+	if (ncfg_json_string_equals(doc, ncfg_json_member(doc, root, "response"), "fingerprint")) {
+		found = member_text(doc, root, "certificate");
+	}
+	ncfg_json_free(doc);
+	if (!found || strncmp(found, "sha256:", 7) != 0) {
+		free(found);
+		set_error(err, err_size, "the daemon did not answer with a certificate");
+		return 0;
+	}
+	*certificate = found;
+	return 1;
+}
+
 void ncfg_bluetooths_free(ncfg_bluetooths_t *devices)
 {
 	if (!devices) {
