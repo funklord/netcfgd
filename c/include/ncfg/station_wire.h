@@ -42,6 +42,9 @@ typedef struct {
 	 * where it did not say. */
 	int      seen;
 	uint32_t seen_ms_ago;
+	/* Its Extended Capabilities say BSS transition, bit 19: it may ask a station to move,
+	 * by 802.11v (10.1130). */
+	int      transition;
 } ncfg_station_point_t;
 
 /* One message of a `GET_SCAN` dump (`ncfg_wds_heard_request`). 0 for one that names no
@@ -59,6 +62,32 @@ int ncfg_station_look_request(ncfg_buf_t *out, const ncfg_genl_family_t *family,
 #define NCFG_STATION_LOOK_NAMES_MAX 3u
 int ncfg_station_look_for_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     const uint8_t *const *ssids, const size_t *lengths, size_t count, uint32_t seq, char *err, size_t err_size);
+
+/* A look for SSID on FREQUENCIES alone, COUNT of them in MHz, at most
+ * NCFG_STATION_LOOK_FREQUENCIES_MAX: where an access point said its neighbours are, or the
+ * candidates it named (10.1130). A COUNT of 0 is every channel, as the look above. */
+#define NCFG_STATION_LOOK_FREQUENCIES_MAX 16u
+int ncfg_station_look_on_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t *ssid, size_t ssid_length, const uint32_t *frequencies, size_t count, uint32_t seq, char *err,
+    size_t err_size);
+
+/*
+ * **Action frames to this side** (10.1130): the kernel hands those of the category and
+ * first bytes MATCH, of MATCH_LENGTH, to the socket that asked, as NL80211_CMD_FRAME, for
+ * as long as it is open; a robust one only where its protection held. And one sent: BODY,
+ * of LENGTH, from its category on, to the access point TO from FROM, behind 802.11's
+ * header, on the channel the station is on. No word of its delivery is asked for.
+ */
+int ncfg_station_frames_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t *match, size_t match_length, uint32_t seq, char *err, size_t err_size);
+int ncfg_station_action_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t to[6], const uint8_t from[6], const uint8_t *body, size_t length, uint32_t seq, char *err,
+    size_t err_size);
+
+/* Leave the access point held, saying REASON (802.11's reason codes): before joining another
+ * afresh, which the kernel refuses while one is held. */
+int ncfg_station_leave_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint16_t reason, uint32_t seq, char *err, size_t err_size);
 
 /*
  * Associate with POINT, asking with ELEMENT. **The association is this socket's**:
@@ -138,7 +167,10 @@ typedef enum {
 	/* The `scan` group's (10.1127): a look begun, ended with what it heard, or given up. */
 	NCFG_STATION_LOOK_BEGUN,
 	NCFG_STATION_LOOK_ENDED,
-	NCFG_STATION_LOOK_ABORTED
+	NCFG_STATION_LOOK_ABORTED,
+	/* An action frame this side asked for (10.1130), from `bssid`: `body` from its
+	 * category on. */
+	NCFG_STATION_ACTION
 } ncfg_station_news_t;
 
 /* An authentication frame's body as SAE's are, a commit with a token at most, or an

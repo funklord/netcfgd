@@ -13,8 +13,9 @@
 #include <linux/netlink.h>
 #include <linux/nl80211.h>
 
-int ncfg_wiphy_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t seq,
-    char *err, size_t err_size)
+/* A split dump, of the radio of interface INDEX alone where it is not 0. */
+static int dump(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index, uint32_t seq, char *err,
+    size_t err_size)
 {
 	ncfg_genl_header_t header;
 	ncfg_buf_t         attrs;
@@ -29,10 +30,25 @@ int ncfg_wiphy_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32
 	ncfg_buf_init(&attrs, 0);
 	/* A flag: present and empty. */
 	ncfg_wire_attr_put(&attrs, NL80211_ATTR_SPLIT_WIPHY_DUMP, NULL, 0u);
+	if (index) {
+		ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_IFINDEX, index);
+	}
 	ok = ncfg_genl_build_request(out, family->id, &header, NLM_F_DUMP, seq, &attrs, err,
 	    err_size);
 	ncfg_buf_free(&attrs);
 	return ok;
+}
+
+int ncfg_wiphy_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t seq,
+    char *err, size_t err_size)
+{
+	return dump(out, family, 0u, seq, err, err_size);
+}
+
+int ncfg_wiphy_of_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index, uint32_t seq,
+    char *err, size_t err_size)
+{
+	return dump(out, family, index, seq, err, err_size);
 }
 
 /* Whether a band's interface-type data has HE for an access point. -1 for
@@ -107,6 +123,14 @@ int ncfg_wiphy_parse(const void *payload, size_t length, ncfg_wiphy_t *out, char
 	if (step != NCFG_WIRE_OK || !ncfg_wire_attr_u32(&attr, &out->index, err, err_size)) {
 		ncfg_error_set(err, err_size, "nl80211 described a radio without its index");
 		return 0;
+	}
+	step = ncfg_wire_attrs_find(&attrs, NL80211_ATTR_EXT_CAPA, &attr, err, err_size);
+	if (step == NCFG_WIRE_BAD) {
+		return 0;
+	}
+	if (step == NCFG_WIRE_OK && attr.length <= sizeof(out->extended)) {
+		memcpy(out->extended, attr.value, attr.length);
+		out->extended_length = attr.length;
 	}
 	step = ncfg_wire_attrs_find(&attrs, NL80211_ATTR_WIPHY_BANDS, &attr, err, err_size);
 	if (step == NCFG_WIRE_BAD) {

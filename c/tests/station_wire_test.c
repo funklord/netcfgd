@@ -572,6 +572,111 @@ static void looks(void)
 	    "  and its end coming after is nothing");
 }
 
+/* 802.11v's pieces of the wire (10.1130): asking for the access point's requests to move,
+ * one read from the news, the answer sent, a look on named channels, and leaving. */
+static void advice(void)
+{
+	static const uint8_t match[2] = { 10, 7 };
+	static const uint8_t to[6] = { 2, 0, 0, 0, 0, 1 };
+	static const uint8_t from[6] = { 2, 0, 0, 0, 0, 2 };
+	static const uint8_t answer[5] = { 10, 8, 3, 7, 0 };
+	static const uint32_t channels[2] = { 2412, 2437 };
+	static const uint8_t ssid[4] = { 'H', 'a', 'l', 'l' };
+	/* An action frame from 02:..:01: BTM request token 3 with no list. */
+	static const uint8_t frame[31] = { 0xd0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 1, 0, 0,
+		10, 7, 3, 0, 0, 0, 1 };
+	static const uint8_t extended[] = { 0, 4, 'H', 'a', 'l', 'l', 127, 3, 0, 0, 0x08 };
+	static const uint8_t without[] = { 0, 4, 'H', 'a', 'l', 'l', 127, 3, 0, 0, 0x04 };
+	const uint16_t         type = 0x00d0;
+	const uint16_t         reason = 3;
+	ncfg_station_event_t   event;
+	ncfg_station_point_t   point;
+	ncfg_buf_t             message;
+	ncfg_buf_t             body;
+	ncfg_wire_attrs_t      attrs;
+	ncfg_wire_attr_t       attr;
+	ncfg_wire_attrs_t      inner;
+	uint32_t               first = 0;
+	uint32_t               second = 0;
+
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_frames_request(&message, &family, 7, match, sizeof(match), 30, err,
+	          sizeof(err)), NL80211_CMD_REGISTER_FRAME, &body, &attrs) &&
+	        has(&attrs, NL80211_ATTR_FRAME_TYPE, &type, sizeof(type)) &&
+	        has(&attrs, NL80211_ATTR_FRAME_MATCH, match, sizeof(match)),
+	    "the access point's requests to move are asked for: action frames of WNM's action 7");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_action_request(&message, &family, 7, to, from, answer, sizeof(answer), 31, err,
+	          sizeof(err)), NL80211_CMD_FRAME, &body, &attrs) &&
+	        ncfg_wire_attrs_find(&attrs, NL80211_ATTR_FRAME, &attr, err, sizeof(err)) == NCFG_WIRE_OK &&
+	        attr.length == 24u + sizeof(answer) && attr.value[0] == 0xd0 && memcmp(attr.value + 4, to, 6) == 0 &&
+	        memcmp(attr.value + 10, from, 6) == 0 && memcmp(attr.value + 16, to, 6) == 0 &&
+	        memcmp(attr.value + 24, answer, sizeof(answer)) == 0 && has(&attrs, NL80211_ATTR_DONT_WAIT_FOR_ACK, "", 0),
+	    "  the answer goes as an action frame to the access point, from this side, behind its header");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
+	ncfg_buf_init(&message, 0);
+	check(!ncfg_station_action_request(&message, &family, 7, to, from, answer, NCFG_STATION_AUTH_BODY_MAX + 1u, 32,
+	          err, sizeof(err)),
+	    "  and one longer than this side sends is refused");
+	ncfg_buf_free(&message);
+	check(frame_news(NL80211_CMD_FRAME, frame, sizeof(frame), &event) == NCFG_STATION_ACTION &&
+	        memcmp(event.bssid, to, 6) == 0 && event.body_length == 7u && event.body[0] == 10 && event.body[1] == 7,
+	    "an action frame handed up is news: from whom, and its body from the category on");
+	check(frame_news(NL80211_CMD_FRAME, frame, 24, &event) == NCFG_STATION_OTHER,
+	    "  and one with nothing after its header is nothing");
+	{
+		uint8_t beacon[sizeof(frame)];
+
+		memcpy(beacon, frame, sizeof(frame));
+		beacon[0] = 0x80;
+		check(frame_news(NL80211_CMD_FRAME, beacon, sizeof(beacon), &event) == NCFG_STATION_OTHER,
+		    "  nor is a frame of another kind");
+	}
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_look_on_request(&message, &family, 7, ssid, sizeof(ssid), channels, 2u, 33, err,
+	          sizeof(err)), NL80211_CMD_TRIGGER_SCAN, &body, &attrs) &&
+	        ncfg_wire_attrs_find(&attrs, NL80211_ATTR_SCAN_FREQUENCIES, &attr, err, sizeof(err)) == NCFG_WIRE_OK,
+	    "a look on two channels names them");
+	ncfg_wire_attrs_start(&inner, attr.value, attr.length);
+	check(ncfg_wire_attrs_find(&inner, 1, &attr, err, sizeof(err)) == NCFG_WIRE_OK &&
+	        ncfg_wire_attr_u32(&attr, &first, err, sizeof(err)) && first == 2412u &&
+	        ncfg_wire_attrs_find(&inner, 2, &attr, err, sizeof(err)) == NCFG_WIRE_OK &&
+	        ncfg_wire_attr_u32(&attr, &second, err, sizeof(err)) && second == 2437u,
+	    "  2412 and 2437 MHz, in order");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_look_on_request(&message, &family, 7, ssid, sizeof(ssid), NULL, 0u, 34, err,
+	          sizeof(err)), NL80211_CMD_TRIGGER_SCAN, &body, &attrs) &&
+	        lacks(&attrs, NL80211_ATTR_SCAN_FREQUENCIES),
+	    "  and one on none is on every channel");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
+	ncfg_buf_init(&message, 0);
+	check(!ncfg_station_look_on_request(&message, &family, 7, ssid, sizeof(ssid), channels,
+	          NCFG_STATION_LOOK_FREQUENCIES_MAX + 1u, 35, err, sizeof(err)),
+	    "  and one on more channels than it takes is refused");
+	ncfg_buf_free(&message);
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_leave_request(&message, &family, 7, 3, 36, err, sizeof(err)),
+	          NL80211_CMD_DISCONNECT, &body, &attrs) &&
+	        has(&attrs, NL80211_ATTR_REASON_CODE, &reason, sizeof(reason)),
+	    "leaving says reason 3, leaving the network's BSS");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
+	heard(&message, 1, extended, sizeof(extended));
+	check(ncfg_station_point_parse(message.data, message.length, &point, err, sizeof(err)) && point.transition,
+	    "an access point whose extended capabilities say bit 19 offers BSS transition");
+	ncfg_buf_free(&message);
+	heard(&message, 1, without, sizeof(without));
+	check(ncfg_station_point_parse(message.data, message.length, &point, err, sizeof(err)) && !point.transition,
+	    "  and one that does not, does not");
+	ncfg_buf_free(&message);
+}
+
 int main(void)
 {
 	static const ncfg_wpa_crypto_t none;
@@ -584,6 +689,7 @@ int main(void)
 	the_link_signal();
 	sae_messages();
 	looks();
+	advice();
 	check(news(NL80211_CMD_CONNECT, 7, 0, -1, 0, &event) == NCFG_STATION_JOINED && event.bssid[0] == 2,
 	    "a CONNECT with status 0 is joined, and to whom");
 	check(news(NL80211_CMD_CONNECT, 7, 17, -1, 0, &event) == NCFG_STATION_REFUSED && event.code == 17,

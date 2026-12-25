@@ -56,10 +56,19 @@ typedef struct {
 	/* On 6 GHz (10.959), to 80 MHz, and to 160. */
 	int      he_6;
 	int      he160_6;
+	/* Its extended capabilities (`NL80211_ATTR_EXT_CAPA`), the Extended Capabilities
+	 * element's body as the kernel would send it, where this part carried them: netcfgd's
+	 * own station says them with its own (10.1130). */
+	uint8_t  extended[16];
+	size_t   extended_length;
 } ncfg_wiphy_t;
 
 /* A split dump of every radio, to a family resolved. */
 int ncfg_wiphy_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t seq,
+    char *err, size_t err_size);
+
+/* The same for the radio interface INDEX is on, and no other. */
+int ncfg_wiphy_of_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index, uint32_t seq,
     char *err, size_t err_size);
 
 /* One part out of a reply payload, the generic netlink header first. Refused

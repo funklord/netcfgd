@@ -23,6 +23,9 @@
  * algorithm, the transaction sequence number and the status, two bytes each. */
 #define AUTH_HEADER 24u
 #define AUTH_FIXED  6u
+/* An action frame's frame control, type management and subtype 13, as nl80211 names a
+ * frame type: and its category, the first byte after the header (10.1130). */
+#define ACTION_FRAME 0x00d0u
 
 /* The SSID and the RSN element of a run of elements. */
 static int read_elements(const ncfg_wire_attr_t *elements, ncfg_station_point_t *out, char *err,
@@ -47,6 +50,9 @@ static int read_elements(const ncfg_wire_attr_t *elements, ncfg_station_point_t 
 		} else if (element[0] == 54u && size == 3u && !out->has_mobility) {
 			memcpy(out->mobility, element, 5u);
 			out->has_mobility = 1;
+		} else if (element[0] == 127u && size >= 3u) {
+			/* Extended Capabilities (9.4.2.26): bit 19, BSS transition (10.1130). */
+			out->transition = (element[4] & 0x08u) != 0u;
 		} else if (element[0] == 244u && size >= 1u) {
 			/* The RSNXE (9.4.2.241): its first byte's low four bits its length less
 			 * one, then capabilities; bit 5, SAE hash to element (10.1099). */
@@ -150,6 +156,86 @@ int ncfg_station_look_for_request(ncfg_buf_t *out, const ncfg_genl_family_t *fam
 	ncfg_wire_attr_put_nested(&attrs, NL80211_ATTR_SCAN_SSIDS, &names);
 	ncfg_buf_free(&names);
 	return finish(out, family, NL80211_CMD_TRIGGER_SCAN, index, &attrs, seq, err, err_size);
+}
+
+int ncfg_station_look_on_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t *ssid, size_t ssid_length, const uint32_t *frequencies, size_t count, uint32_t seq, char *err,
+    size_t err_size)
+{
+	ncfg_buf_t attrs;
+	ncfg_buf_t names;
+	ncfg_buf_t channels;
+	size_t     at;
+
+	if (count > NCFG_STATION_LOOK_FREQUENCIES_MAX) {
+		ncfg_error_set(err, err_size, "a look on %zu channels is more than %u", count,
+		    NCFG_STATION_LOOK_FREQUENCIES_MAX);
+		return 0;
+	}
+	ncfg_buf_init(&attrs, 0);
+	ncfg_buf_init(&names, 0);
+	ncfg_buf_init(&channels, 0);
+	ncfg_wire_attr_put(&names, 1u, ssid, ssid_length);
+	ncfg_wire_attr_put(&names, 2u, "", 0);
+	ncfg_wire_attr_put_nested(&attrs, NL80211_ATTR_SCAN_SSIDS, &names);
+	for (at = 0; at < count; at++) {
+		ncfg_wire_attr_put_u32(&channels, (uint16_t)(at + 1u), frequencies[at]);
+	}
+	if (count) {
+		ncfg_wire_attr_put_nested(&attrs, NL80211_ATTR_SCAN_FREQUENCIES, &channels);
+	}
+	ncfg_buf_free(&names);
+	ncfg_buf_free(&channels);
+	return finish(out, family, NL80211_CMD_TRIGGER_SCAN, index, &attrs, seq, err, err_size);
+}
+
+int ncfg_station_frames_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t *match, size_t match_length, uint32_t seq, char *err, size_t err_size)
+{
+	const uint16_t type = ACTION_FRAME;
+	ncfg_buf_t     attrs;
+
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_FRAME_TYPE, &type, sizeof(type));
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_FRAME_MATCH, match, match_length);
+	return finish(out, family, NL80211_CMD_REGISTER_FRAME, index, &attrs, seq, err, err_size);
+}
+
+int ncfg_station_action_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    const uint8_t to[6], const uint8_t from[6], const uint8_t *body, size_t length, uint32_t seq, char *err,
+    size_t err_size)
+{
+	uint8_t    frame[AUTH_HEADER + NCFG_STATION_AUTH_BODY_MAX];
+	ncfg_buf_t attrs;
+
+	if (length > NCFG_STATION_AUTH_BODY_MAX || (!body && length)) {
+		ncfg_error_set(err, err_size, "an action frame of %zu bytes is more than this side sends", length);
+		return 0;
+	}
+	/* Frame control, an action frame's; duration; the access point as receiver and BSSID,
+	 * this side as transmitter; the sequence number is the kernel's to fill. */
+	memset(frame, 0, AUTH_HEADER);
+	frame[0] = (uint8_t)(ACTION_FRAME & 0xffu);
+	memcpy(frame + 4, to, 6u);
+	memcpy(frame + 10, from, 6u);
+	memcpy(frame + 16, to, 6u);
+	if (length) {
+		memcpy(frame + AUTH_HEADER, body, length);
+	}
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_FRAME, frame, AUTH_HEADER + length);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_DONT_WAIT_FOR_ACK, "", 0);
+	return finish(out, family, NL80211_CMD_FRAME, index, &attrs, seq, err, err_size);
+}
+
+int ncfg_station_leave_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint16_t reason, uint32_t seq, char *err, size_t err_size)
+{
+	ncfg_buf_t attrs;
+
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put(&attrs, NL80211_ATTR_REASON_CODE, &reason, sizeof(reason));
+	return finish(out, family, NL80211_CMD_DISCONNECT, index, &attrs, seq, err, err_size);
 }
 
 int ncfg_station_connect_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
@@ -368,7 +454,7 @@ int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
 	if ((header.cmd != NL80211_CMD_CONNECT && header.cmd != NL80211_CMD_DISCONNECT &&
 	        header.cmd != NL80211_CMD_AUTHENTICATE && header.cmd != NL80211_CMD_ASSOCIATE &&
 	        header.cmd != NL80211_CMD_TRIGGER_SCAN && header.cmd != NL80211_CMD_NEW_SCAN_RESULTS &&
-	        header.cmd != NL80211_CMD_SCAN_ABORTED) ||
+	        header.cmd != NL80211_CMD_SCAN_ABORTED && header.cmd != NL80211_CMD_FRAME) ||
 	    ncfg_wire_attrs_find(&attrs, NL80211_ATTR_IFINDEX, &attr, err, err_size) != NCFG_WIRE_OK ||
 	    !ncfg_wire_attr_u32(&attr, &about, err, err_size) || about != index) {
 		return 1;
@@ -383,6 +469,25 @@ int ncfg_station_event_parse(const void *payload, size_t length, uint32_t index,
 	}
 	if (header.cmd == NL80211_CMD_SCAN_ABORTED) {
 		out->news = NCFG_STATION_LOOK_ABORTED;
+		return 1;
+	}
+	/* An action frame asked for (10.1130): from its transmitter, its body from the
+	 * category on. One that is not an action frame, or longer than is kept, is nothing. */
+	if (header.cmd == NL80211_CMD_FRAME) {
+		const uint8_t *frame;
+
+		if (ncfg_wire_attrs_find(&attrs, NL80211_ATTR_FRAME, &attr, err, err_size) != NCFG_WIRE_OK ||
+		    attr.length < AUTH_HEADER + 1u || attr.length - AUTH_HEADER > sizeof(out->body)) {
+			return 1;
+		}
+		frame = attr.value;
+		if ((frame[0] & 0xfcu) != (ACTION_FRAME & 0xfcu)) {
+			return 1;
+		}
+		memcpy(out->bssid, frame + 10, sizeof(out->bssid));
+		out->body_length = attr.length - AUTH_HEADER;
+		memcpy(out->body, frame + AUTH_HEADER, out->body_length);
+		out->news = NCFG_STATION_ACTION;
 		return 1;
 	}
 	/*

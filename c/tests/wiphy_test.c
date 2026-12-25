@@ -208,10 +208,51 @@ static void the_reply(void)
 	ncfg_buf_free(&payload);
 }
 
+/* 10.1130: the radio of one interface, and its extended capabilities, which netcfgd's own
+ * station says with its own. */
+static void the_station_side(void)
+{
+	static const uint8_t extended[8] = { 0x04, 0, 0x40, 0, 0, 0, 0, 0x40 };
+	ncfg_genl_family_t   family;
+	ncfg_genl_header_t   header = { NL80211_CMD_NEW_WIPHY, 1 };
+	ncfg_buf_t           message;
+	ncfg_buf_t           body;
+	ncfg_wire_attrs_t    attrs;
+	ncfg_wire_attr_t     attr;
+	ncfg_wiphy_t         radio;
+	uint32_t             index = 0;
+	uint16_t             kind = 0;
+	uint16_t             flags = 0;
+	char                 err[NCFG_ERROR_MAX];
+
+	memset(&family, 0, sizeof(family));
+	family.id = 38;
+	ncfg_buf_init(&message, 0);
+	ncfg_buf_init(&body, 0);
+	check(ncfg_wiphy_of_request(&message, &family, 7, 1, err, sizeof(err)) &&
+	        ncfg_wire_request_parts(&message, "nl80211", &kind, &flags, &body, err, sizeof(err)) &&
+	        (flags & NLM_F_DUMP) == NLM_F_DUMP && ncfg_genl_payload_attrs(body.data, body.length, &attrs, err,
+	        sizeof(err)) &&
+	        ncfg_wire_attrs_find(&attrs, NL80211_ATTR_IFINDEX, &attr, err, sizeof(err)) == NCFG_WIRE_OK &&
+	        ncfg_wire_attr_u32(&attr, &index, err, sizeof(err)) && index == 7u,
+	    "the radio of one interface is a dump naming the interface");
+	ncfg_buf_free(&message);
+	ncfg_buf_free(&body);
+	ncfg_buf_init(&message, 0);
+	ncfg_genl_header_encode(&header, &message);
+	ncfg_wire_attr_put_u32(&message, NL80211_ATTR_WIPHY, 2);
+	ncfg_wire_attr_put(&message, NL80211_ATTR_EXT_CAPA, extended, sizeof(extended));
+	check(ncfg_wiphy_parse(message.data, message.length, &radio, err, sizeof(err)) &&
+	        radio.extended_length == sizeof(extended) && memcmp(radio.extended, extended, sizeof(extended)) == 0,
+	    "  and a part with its extended capabilities says them");
+	ncfg_buf_free(&message);
+}
+
 int main(void)
 {
 	the_request();
 	the_reply();
+	the_station_side();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

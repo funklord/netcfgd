@@ -2766,6 +2766,20 @@ hull-air-ft:
 		timeout -k 30 400 sh tests/hull/air-ft/run.sh $(HULL) $$way || exit 1; \
 	done
 
+# 802.11v by netcfgd's own station (10.1130): an access point of netcfgd's own
+# asks the station, on an air of hull's, to move to one nobody hears, which it
+# refuses, then to the other of the network, which it accepts and follows --
+# hostapd's BSS-TM-RESP, the radio and the kernel's word. Twice: `ft`, FT-SAE
+# with management frames protected, the move a fast transition; `plain`,
+# WPA2's passphrase, the move a join afresh to the one named. AIR_ADVICE_WAYS
+# runs one of them. Needs hull 0.90-068, hostapd, hostapd_cli and iw.
+AIR_ADVICE_WAYS ?= ft plain
+hull-air-advice:
+	@$(MAKE) --no-print-directory -C c
+	@for way in $(AIR_ADVICE_WAYS); do \
+		timeout -k 30 400 sh tests/hull/air-advice/run.sh $(HULL) $$way || exit 1; \
+	done
+
 # netcfgd against a real UniFi controller (10.1114): tests/hull/unifi's UniFi OS
 # Server, which `tests/hull/unifi/run.sh up` and `setup.sh` bring up and leave
 # their key and fingerprint for in tests/hull/unifi/out/. unifi_test's last
@@ -3712,7 +3726,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-air-walk-control hull-air-ft hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-air-walk-control hull-air-ft hull-air-advice hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

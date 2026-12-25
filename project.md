@@ -7073,6 +7073,86 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1130 802.11v: an access point asks netcfgd's own station to move {#station-transition}
+
+Status:  settled 2026-12-25
+Decides: station-transition
+
+dirigent 75, its first half. The design names 802.11k, v and r as how access points and stations
+cooperate on handover (*a question for later research*, above); netcfgd's own station had r
+(10.1112, 10.1113) and roamed by its own looks (10.1091, 10.1126), and an access point that wanted
+it elsewhere -- full, going down, hearing it badly -- had no way to say so. 802.11v's BSS transition
+management is that way: the access point sends a request naming candidates, each a neighbour report
+with a preference, and says whether it will let the station go; the station answers, accepted with
+the one it goes to or refused with a reason, and moves.
+
+- **The frames are `advice.h`'s** (`backend/station/advice.c`): the request read (802.11-2020
+  9.6.13.9) -- its token, mode, disassociation timer and validity, a BSS termination duration and a
+  URL read past, and the candidates, sixteen kept and the rest counted, in the order to try them:
+  the highest preference first and, of one preference, the access point's order; a candidate with
+  no preference subelement is taken as 1, one with 0 as "not this one" -- and the answer written
+  (9.6.13.10). The neighbour report element (9.4.2.36) is read there too, with its channel's
+  frequency from the operating class (2.4, 5 and 6 GHz).
+- **The kernel hands them over** where the station asked it to (`NL80211_CMD_REGISTER_FRAME`,
+  WNM's action 7), on the news socket, before it joins a group, for as long as the hold lasts; they
+  come as `NCFG_STATION_ACTION`. The answer goes as an action frame (`NL80211_CMD_FRAME`) on the
+  channel held. **Where management frames are protected these are robust frames and go
+  protected**: the kernel does both, and hostapd drops an unprotected one from such a station, so
+  its taking the answers in the rig's FT-SAE way is the witness.
+- **The station says it can be asked**, as the standard wants: the Extended Capabilities element,
+  bit 19, in every association and reassociation it makes -- where the access point offers BSS
+  transition and the kernel took the registration. **Said with the radio's own**
+  (`NL80211_ATTR_EXT_CAPA`, `wiphy.h`): the kernel adds those to a CONNECT that sends none and
+  drops them for one that sends its own -- measured, hwsim's `0400400000000040` became `000008`
+  before the merge, `0400480000000040` after.
+- **Which candidate is the roam's own rules** (`transition_choose` in `hold.c`), asked of each in
+  the access point's order. It looks first, on the candidates' channels alone (a look on named
+  channels, `ncfg_station_look_on_request`, read at its end as 10.1127 reads one, 15 s at most);
+  one not heard in that look, the one held, one of another network or one this station cannot
+  join is passed over. Of the rest the first is taken where the access point is letting the
+  station go -- disassociation imminent, the BSS ending, the network leaving it -- whatever its
+  signal; otherwise only where it is heard at -70 dBm or above, or above the link's average, the
+  roam's threshold: a station is not talked onto a link it would itself leave. No candidate list,
+  and it chooses as its roam does, the loudest other of the network. None fits: refused, status 7,
+  "no suitable candidate", the reason logged.
+- **The move is a fast transition where the roam's would be** (`ft_reaches`: the mobility domain
+  held, the same AKM with the same protection), else a join afresh **to the one chosen** -- not the
+  loudest, which a look after leaving would choose: the hold leaves (`NL80211_CMD_DISCONNECT`,
+  reason 3) and joins it directly. The answer is sent before the move, while the access point
+  asking still holds the station.
+- Every decision is logged: the request and its candidates, the look and how long it took, each
+  candidate passed over and why, the answer, and how it moved.
+
+*Rejected*: **obeying every request at once**, as a station that does not look would -- one named
+by an access point that hears nothing of the air around the station would drop it; **the roam's 8 dB
+margin for a request**, which a load-balancing access point's candidate seldom meets and which
+would refuse nearly every advisory request; **answering before looking**, the candidate's last
+heard entry in the kernel's table, which may be a minute old (10.1126's fault).
+
+**Measured** (`make hull-air-advice`, the ml350 at load 200, each alone): the station 20 m from the
+first access point, -59 dBm, and 40 m from the second, -68. **The final build, both ways green,
+twice each** (four runs, 13 checks each, the first two before the radio's capabilities were
+merged): asked to move to an access point nobody hears it looked on channel 11 alone (the
+kernel's own news: `scan finished: 2462`), 0.1 s, and refused; asked with disassociation imminent
+to the second it looked on channel 6 alone, 0.1 s, accepted, and was on the second 0.3-0.5 s after
+the request -- by FT-SAE's reassociation, `[MFP]`, in the `ft` way; afresh, by the kernel's
+association, to the quieter one named, in the `plain` way. The longest gap in a 200 ms ping 0.3 to
+1.2 s, once 9.1 s, when the guest's own sampling stopped for 10 s at the load. **The control**, the
+same build with the registration taken out: 8 of 13 checks fail, every one about 802.11v -- no bit
+19, no answer, never on the second.
+
+Tests: `advice_test` (a request with four candidates and their order, no list, a candidate or
+subelement past its end, a report too short, termination and URL read past or refused, eighteen
+candidates; the answers; frequencies; the capabilities placed and merged); `station_wire_test`
+(the registration, the answer as a frame, an action frame as news and one of another kind as
+none, a look on named channels, leaving, bit 19 heard); `wiphy_test` (the radio of one interface,
+its extended capabilities); `fuzz/advice_frame`; `make hull-air-advice`. libFuzzer ran
+`advice_frame` 513,604 times in two minutes from its seeds, with no crash.
+
+**It costs 9,048 bytes by `make size`**: 5,445,744 against 5,436,696 at the commit before, over
+the 5,430,000 line as the tree already was, inside its 3% tolerance. The budget is not raised
+here.
+
 ## 10.1129 A phone's machine list is its node's, with fuzznet's built-ins {#gui-machine-list-node}
 
 Status:  settled 2026-12-25
