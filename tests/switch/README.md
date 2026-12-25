@@ -61,7 +61,7 @@ and the switch's LLDP-MIB is served by a real lldpd as its AgentX subagent,
 hearing a second lldpd on `eth0` (`peer-host`, MAC 02:00:5e:00:00:99, port
 aliased "uplink of peer"). lldpd numbers a port by its ifIndex, so p3's rows
 carry 16, which as a bridge port is p16. `lldpd_check.sh` lists the neighbour
-by `ncfg`, aliases p3, then stops the peer's lldpd. lldpd drops to _lldpd, so
+by `ncfg`, aliases p3, sets the port ID to the MAC address, then stops the peer's lldpd. lldpd drops to _lldpd, so
 the namespace maps the user's subordinate uids:
 
     unshare --map-users=auto --map-groups=auto --map-user=0 --map-group=0 -n \

@@ -71,6 +71,12 @@ local_description() {
 		.1.0.8802.1.1.2.1.3.7.1.4.16 2>/dev/null | tr -d '"'
 }
 
+# lldpLocPortIdSubtype of p3, ifIndex 16.
+local_id_subtype() {
+	snmpget -v2c -c "$RIG_COMMUNITY" -t 2 -r 1 -On -Oqv "$RIG_ADDRESS" \
+		.1.0.8802.1.1.2.1.3.7.1.2.16 2>/dev/null
+}
+
 # 1. The peer's lldpd, heard by the switch's, read over LLDP-MIB. Its rows
 # carry p3's ifIndex, 16, which as a bridge port is p16: only the switch's
 # own local port row says it is p3.
@@ -116,7 +122,28 @@ else
 	miss "p3 aliased (lldpLocPortDesc '$(local_description)'): $(grep -e hears -e 'LLDP neighbour' "$work/heard" | tr '\n' ';')"
 fi
 
-# 3. The peer's lldpd stops: it sends a shutdown LLDPDU, and the switch's
+# 3. The switch's lldpd told to send the MAC address as the port ID
+# (`portidsubtype macaddress`), with p3 still aliased. lldpd 1.0.18 then
+# serves the MAC as the local ID and the port's ifName as the description,
+# not the alias, so the row still names p3 by its description; were it to
+# name the port in neither, netcfgd would fall to the bridge port 16, p16.
+# This stays as the guard for that.
+LLDP_RIG_PORTID_TYPE=3 python3 -I "$repo/tests/switch/lldpd_resume.py" \
+	-u "$RIG_DIR/lldpd-switch.socket" portidsubtype
+tries=0
+while [ "$(local_id_subtype)" != 3 ] && [ "$tries" -lt 40 ]; do
+	sleep 1
+	tries=$((tries + 1))
+done
+neighbours
+if [ "$(local_id_subtype)" = 3 ] && ip -o link show p3 | grep -q ' alias desk' &&
+   grep -q "^  port \"p3\" $heard\$" "$work/heard"; then
+	pass "with the port ID the MAC and p3 aliased, the neighbour is on p3 and not on bridge port 16"
+else
+	miss "port ID subtype $(local_id_subtype), local description '$(local_description)': $(grep -e hears -e 'LLDP neighbour' "$work/heard" | tr '\n' ';')"
+fi
+
+# 4. The peer's lldpd stops: it sends a shutdown LLDPDU, and the switch's
 # forgets the neighbour.
 kill "$RIG_LLDPD_PEER_PID" 2>/dev/null || true
 until_heard '0 LLDP neighbours'

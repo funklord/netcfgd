@@ -7914,17 +7914,20 @@ only, from the switch's own LLDP agent over the engine of 10.1116
     lldpd drops the neighbour within seconds.
 
   netcfgd read all of it right, and nothing in netcfgd changed. The check
-  takes 5 steps:
+  takes 6 steps:
   1. the peer on p3, by name, port and chassis;
   2. the same in `switch show`;
   3. the same in `status --json`;
   4. still on p3 once p3 has an alias;
-  5. no neighbour once the peer's lldpd stops, with LLDP-MIB still served.
+  5. still on p3 with the port ID the MAC address and the alias kept;
+  6. no neighbour once the peer's lldpd stops, with LLDP-MIB still served.
 
-  Passed twice, 5 ok each, about 130 s each at a load of 200. Two controls
-  were run. With the ID match broken, step 4 failed. With the description
-  match broken, steps 1 to 3 failed, naming p16. `make switch-check` still
-  passes, 17 ok.
+  Passed twice, 5 ok each, about 130 s each at a load of 200; with step 5
+  added, twice again, 6 ok each. Controls: with the ID match broken, step 4
+  failed; with the description match broken, steps 1 to 3 and step 5 failed,
+  naming p16. `make switch-check` still passes, 17 ok (at a load of 220 to 300
+  its apply steps twice timed out on a 1 s SNMP answer, 10 and 12 ok, and
+  passed on the third run).
 - **How the rig runs lldpd.** Each lldpd is started with its own control
   socket (`-u`), an empty configuration (`-O`) and the rig's directory. The
   host's lldpd service and `/etc/lldpd*` are never touched, and nothing
@@ -7935,11 +7938,19 @@ only, from the switch's own LLDP agent over the engine of 10.1116
   stays paused without it. So `tests/switch/lldpd_resume.py` stands in for it
   (`lldpd -L`), over liblldpctl: the system name, a 1 s transmit interval,
   and resume.
-- **Open: an lldpd set to `portidsubtype macaddress`, on a port with an
-  alias.** That row may name the port in neither place. netcfgd would then
-  take the ifIndex for a bridge port and could name the wrong port, without
-  saying so. This is not tried. The rig's resume helper sets no port ID
-  subtype.
+- **An lldpd set to `portidsubtype macaddress`, on a port with an alias,
+  tried (2026-12-25).** The case feared was a local row naming the port in
+  neither place, so that netcfgd took the ifIndex for a bridge port and named
+  p16 for p3 without saying so. lldpd 1.0.18 does not make it: with the port
+  ID the MAC (subtype 3), the row's description is the port's ifName, p3, and
+  not the alias (the alias is the description only while the ID is the
+  name). netcfgd names p3, by the description, and nothing in netcfgd
+  changed. Step 5 of the check holds that, setting the subtype on the
+  switch's running lldpd through `lldpd_resume.py portidsubtype`
+  (lldpctl_k_config_lldp_portid_type, 4009, in lldpd 1.0.18's lldpctl.h). A
+  control, with the description match broken, fails it. An agent that did
+  name the port in neither place would still fall to the bridge-port rule,
+  which no test shows; none is known.
 - **Found on the way: `switch_check.sh`'s trap removed its directory on
   TERM and did not exit.** So when `make switch-check` reached its 120 s
   bound at the ml350's load, the steps after it ran on against nothing and

@@ -15,10 +15,14 @@ lldpd's own control library, liblldpctl.so.4, which is readable by all:
 lldpd runs it as `PROGRAM -s -u SOCKET -C CONFIG... resume`; only -u is read.
 The key numbers are lldpctl_key_t's in lldpd 1.0.18's src/lib/lldpctl.h:
 lldpctl_k_config_tx_interval 0, lldpctl_k_config_hostname 7,
-lldpctl_k_config_paused 10. It exits 1 when any step is refused, saying
+lldpctl_k_config_paused 10, lldpctl_k_config_lldp_portid_type 4009.
+With `portidsubtype` as the last argument and LLDP_RIG_PORTID_TYPE (lldp-const.h's
+LLDP_PORTID_SUBTYPE_*, 3 for the MAC address) in the environment it does that
+one thing instead, to a running lldpd: the check run in `make
+switch-lldpd-check` sets a port ID subtype Debian's lldpcli would. It exits 1 when any step is refused, saying
 which, into lldpd's log.
 
-HOW IT STOPS: three requests over lldpd's socket, each answered or refused by
+HOW IT STOPS: three requests over lldpd's socket (one, for `portidsubtype`), each answered or refused by
 liblldpctl, then exit.
 """
 
@@ -29,6 +33,7 @@ import sys
 TX_INTERVAL = 0
 HOSTNAME = 7
 PAUSED = 10
+PORTID_TYPE = 4009
 
 
 def main():
@@ -66,6 +71,12 @@ def main():
 	configuration = library.lldpctl_get_configuration(connection)
 	if not configuration:
 		return refused("reading the configuration")
+	if sys.argv[-1] == "portidsubtype":
+		subtype = int(os.environ["LLDP_RIG_PORTID_TYPE"])
+		if not library.lldpctl_atom_set_int(configuration, PORTID_TYPE, subtype):
+			return refused("a port ID subtype of %d" % subtype)
+		print("lldpd_resume: lldpd on %s sends port ID subtype %d" % (socket, subtype), file=sys.stderr)
+		return 0
 	name = os.environ.get("LLDP_RIG_NAME")
 	if name and not library.lldpctl_atom_set_str(configuration, HOSTNAME, name.encode()):
 		return refused("the system name %r" % name)
