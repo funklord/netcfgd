@@ -227,8 +227,8 @@ int ncfg_http_head_parse(const char *bytes, size_t length, ncfg_http_head_t *hea
 	return 1;
 }
 
-int ncfg_http_chunked_decode(const char *bytes, size_t length, ncfg_buf_t *out, size_t *consumed,
-    char *err, size_t err_size)
+static int chunks(const char *bytes, size_t length, ncfg_buf_t *out, size_t *consumed, char *err,
+    size_t err_size)
 {
 	size_t at = 0;
 
@@ -308,6 +308,23 @@ int ncfg_http_chunked_decode(const char *bytes, size_t length, ncfg_buf_t *out, 
 		}
 		at += (size_t)size + 2u;
 	}
+}
+
+int ncfg_http_chunked_decode(const char *bytes, size_t length, ncfg_buf_t *out, size_t *consumed,
+    char *err, size_t err_size)
+{
+	const size_t had = out->length;
+	const int    got = chunks(bytes, length, out, consumed, err, err_size);
+
+	/* Not yet whole, or not a body: the chunks this call added are taken
+	 * back. The connection reads again from the first chunk once more has
+	 * come, so every chunk before a cut was otherwise in the body twice
+	 * (10.1132). */
+	if (got <= 0 && out->length > had) {
+		out->length = had;
+		out->data[had] = '\0';
+	}
+	return got;
 }
 
 int ncfg_http_response_parse(const char *bytes, size_t length, int *status, ncfg_buf_t *body,

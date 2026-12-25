@@ -95,6 +95,28 @@ static void http_reader(void)
 	    "a chunked body, with an extension and a trailer");
 	ncfg_buf_free(&body);
 
+	/* The connection reads again from the start of what it holds each time
+	 * more comes, into the same body: a chunked answer cut after its first
+	 * chunk must leave nothing of it behind, or the body holds it twice. */
+	{
+		static const char whole[] = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+		                            "4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n";
+		size_t            consumed = 0;
+		int               first;
+
+		ncfg_buf_init(&body, 0);
+		first = ncfg_http_response_parse(whole, sizeof(whole) - 1u - 12u, &status, &body, &consumed,
+		    err, sizeof(err));
+		got = ncfg_http_response_parse(whole, sizeof(whole) - 1u, &status, &body, &consumed, err,
+		    sizeof(err));
+		check(first == 0 && got == 1 && body.length == 9u && memcmp(body.data, "Wikipedia", 9) == 0,
+		    "a chunked answer read again as more of it comes holds each chunk once");
+		if (body.length != 9u) {
+			detail("body", ncfg_buf_text(&body));
+		}
+		ncfg_buf_free(&body);
+	}
+
 	got = parse_whole("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort", &status, &body, err,
 	    sizeof(err));
 	check(got == 0, "a body shorter than its length is not yet whole");
