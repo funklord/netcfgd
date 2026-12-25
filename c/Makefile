@@ -407,11 +407,14 @@ MBEDTLS_OBJS   = $(patsubst %,$(MBEDTLS_BUILD)/%.o,$(MBEDTLS_PARTS)) $(MBEDTLS_B
 MBEDTLS_DEFS   = -DMBEDTLS_CONFIG_FILE='"$(MBEDTLS_CONFIG)"'
 MBEDTLS_FLAGS  = -std=c99 $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-sections \
 		 $(filter-out -O% -std=%,$(ENV_CFLAGS)) $(SANITIZE_FLAGS)
-src/backend/station/crypto.o src/backend/station/sae_crypto.o src/backend/station/eap_tls.o src/backend/station/mschapv2.o src/backend/snmp/snmp_crypto.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
-src/backend/station/crypto.o src/backend/station/sae_crypto.o src/backend/station/eap_tls.o src/backend/station/mschapv2.o src/backend/snmp/snmp_crypto.o: | $(MBEDTLS)/library/nist_kw.c
-# The UniFi controller's HTTPS (10.1114): the one file of it that sees TLS.
-src/backend/unifi/tls.o: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
-src/backend/unifi/tls.o: | $(MBEDTLS)/library/nist_kw.c
+# The sources that see its headers, the UniFi controller's HTTPS (10.1114)
+# among them. One list, which `syntax` reads too, so the second compiler is
+# given the same paths as the first.
+MBEDTLS_SRCS   = src/backend/station/crypto.c src/backend/station/sae_crypto.c \
+		 src/backend/station/eap_tls.c src/backend/station/mschapv2.c \
+		 src/backend/snmp/snmp_crypto.c src/backend/unifi/tls.c
+$(MBEDTLS_SRCS:.c=.o): CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
+$(MBEDTLS_SRCS:.c=.o): | $(MBEDTLS)/library/nist_kw.c
 
 $(MBEDTLS)/library/%.c:
 	@if ! git -C .. rev-parse --git-common-dir >/dev/null 2>&1; then \
@@ -556,7 +559,10 @@ tests/switch_probe: tests/switch_probe.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(
 	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
 # RFC 1320's suite is put to the vendored MD4 itself, so this test sees its header.
-tests/mschapv2_test: CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS) -Isrc/backend/station
+# Named once, for `syntax-tests` to give the second compiler the same paths.
+MBEDTLS_TEST_SRCS  = tests/mschapv2_test.c
+MBEDTLS_TEST_FLAGS = -I$(MBEDTLS)/include $(MBEDTLS_DEFS) -Isrc/backend/station
+$(MBEDTLS_TEST_SRCS:.c=): CFLAGS += $(MBEDTLS_TEST_FLAGS)
 
 # The two tests that link more than the library, because what they check is not
 # in the library: the entry points and the descriptor loop are under
@@ -625,10 +631,15 @@ SYNTAX_CFLAGS = $(filter-out -MMD -MP,$(CFLAGS))
 # gate after fuzznet was linked failed; giving every source the paths would
 # let anything include fuzznet unnoticed. The fuzznet archive is a
 # prerequisite only so that a fresh clone has the submodule to read.
-syntax: | $(FUZZNET_LIB)
-	@$(CC) $(SYNTAX_CFLAGS) -Werror -fsyntax-only $(filter-out $(NODE_SRCS),$(SRCS)) \
-		$(PROGRAM_SRCS) $(SHARED_SRCS)
+#
+# **And a third for mbedtls's**, for the same reason: since the station took
+# it (10.1099) the gate stopped at its headers, which no other source sees.
+syntax: | $(FUZZNET_LIB) $(MBEDTLS)/library/nist_kw.c
+	@$(CC) $(SYNTAX_CFLAGS) -Werror -fsyntax-only \
+		$(filter-out $(NODE_SRCS) $(MBEDTLS_SRCS),$(SRCS)) $(PROGRAM_SRCS) $(SHARED_SRCS)
 	@$(CC) $(SYNTAX_CFLAGS) $(NODE_CFLAGS) -Werror -fsyntax-only $(NODE_SRCS)
+	@$(CC) $(SYNTAX_CFLAGS) -I$(MBEDTLS)/include $(MBEDTLS_DEFS) -Werror -fsyntax-only \
+		$(MBEDTLS_SRCS)
 	@printf 'syntax: %s read %s source(s) with no warning\n' "$(CC)" \
 		"$(words $(SRCS) $(PROGRAM_SRCS) $(SHARED_SRCS))"
 
@@ -642,8 +653,9 @@ syntax: | $(FUZZNET_LIB)
 # `*out` untouched when it refuses. gcc reports nothing there. One real defect
 # in the first look at a corner nothing was watching is the argument for the
 # gate beside it.
-syntax-tests:
-	@$(CC) $(SYNTAX_CFLAGS) -Itests -Werror -fsyntax-only $(TEST_SRCS)
+syntax-tests: | $(MBEDTLS)/library/nist_kw.c
+	@$(CC) $(SYNTAX_CFLAGS) -Itests -Werror -fsyntax-only $(filter-out $(MBEDTLS_TEST_SRCS),$(TEST_SRCS))
+	@$(CC) $(SYNTAX_CFLAGS) $(MBEDTLS_TEST_FLAGS) -Itests -Werror -fsyntax-only $(MBEDTLS_TEST_SRCS)
 	@printf 'syntax-tests: %s read %s test source(s) with no warning\n' "$(CC)" \
 		"$(words $(TEST_SRCS))"
 

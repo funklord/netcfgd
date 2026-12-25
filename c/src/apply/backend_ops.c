@@ -555,7 +555,7 @@ static int start_station(const ncfg_service_t *service, const char *run_dir, con
 		memcpy(one->ssid, held[at]->ssid.bytes, held[at]->ssid.length);
 		ncfg_sha256_hex(ncfg_secret_expose(passphrase), strlen(ncfg_secret_expose(passphrase)), set.digests[set.count]);
 		{
-			const ncfg_psk_proto_t proto = held[at]->security.psk.proto;
+			const ncfg_psk_proto_t proto = (ncfg_psk_proto_t)held[at]->security.psk.proto;
 			const char            *phrase = ncfg_secret_expose(passphrase);
 
 			one->ways = 0u;

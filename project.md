@@ -7152,6 +7152,16 @@ stale gate, except where a gate's own list of files was the fault.
   which failed for `swconfig switch0` first, and each is written as an
   override.
 
+- **The second compiler had stopped reading** (`make clang`). `syntax`
+  gave clang no path to mbedtls's headers, so since the station took them
+  (10.1099) each of the six files that include them failed and the gate
+  was red, and `syntax-tests` failed on `mschapv2_test.c`'s vendored MD4 the
+  same way, so nothing after it in `make clang` ran.
+  The files that see mbedtls are one list now, `MBEDTLS_SRCS` and
+  `MBEDTLS_TEST_SRCS`, which the object rules and both syntax targets read.
+  Reading again, clang found one signedness conversion gcc does not, a PSK
+  generation read from its `int` in `apply/backend_ops.c`.
+
 ## 10.1123 The window shows and edits the switches and controllers this host sets {#gui-switches-unifi}
 
 Status:  settled 2026-12-25
