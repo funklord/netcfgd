@@ -858,7 +858,18 @@ typedef struct {
 	int64_t enabled; /* ifAdminStatus up 1, down 0; -1 unread */
 	int64_t poe;     /* PoE admin enable 1 or 0; -1 where the port has none */
 	int64_t pvid;    /* 0 where it has none */
+	int64_t link;    /* ifOperStatus up 1, no link 0; -1 unread or unknown */
 } ncfg_observed_switch_port_t;
+
+/* What one port of a managed switch hears over LLDP (10.1118, 10.1123): the
+ * local port by ifName, the neighbour's IDs as text by their subtype. */
+typedef struct {
+	char *port;
+	char *system_name;
+	char *port_id;
+	char *port_description;
+	char *chassis;
+} ncfg_observed_switch_neighbour_t;
 
 /*
  * A managed switch the document names (10.1117), as last read over SNMP.
@@ -884,6 +895,12 @@ typedef struct {
 	size_t                       vlan_name_count;
 	ncfg_observed_switch_port_t *ports;
 	size_t                       port_count;
+	/* What its ports hear over LLDP, read with the rest (10.1123); and why
+	 * there is nothing to hear where that is so, as `ncfg switch neighbours`
+	 * says it. */
+	ncfg_observed_switch_neighbour_t *neighbours;
+	size_t                            neighbour_count;
+	char                             *neighbours_note;
 } ncfg_observed_managed_switch_t;
 
 /*
@@ -921,6 +938,18 @@ typedef struct {
 	size_t  band_count;
 } ncfg_observed_unifi_access_point_t;
 
+/* One device of a UniFi site, as the devices list gives it (10.1123): what a
+ * window shows of a controller's access points and switches. */
+typedef struct {
+	char *name;
+	char *model;
+	char *mac_address;
+	char *address;  /* its IP address, where it has one */
+	char *state;    /* the API's word: ONLINE, OFFLINE, PENDING_ADOPTION, ... */
+	char *firmware;
+	int   firmware_updatable;
+} ncfg_observed_unifi_device_t;
+
 typedef struct {
 	char                               *name; /* the block's */
 	int                                 reached;
@@ -938,6 +967,16 @@ typedef struct {
 	 * "access_point NAME", which only these may be taken away. */
 	char                              **owned;
 	size_t                              owned_count;
+	/* Whether the controller presented the certificate the block pins: 1,
+	 * 0, or -1 where no handshake got that far; and what it presented,
+	 * "sha256:...", where one did (10.1123). */
+	int64_t                             certificate_matches;
+	char                               *presented;
+	/* The site's devices, and why they are not listed where the list was
+	 * refused while the rest answered. */
+	ncfg_observed_unifi_device_t       *devices;
+	size_t                              device_count;
+	char                               *devices_problem;
 } ncfg_observed_unifi_t;
 
 /* ------------------------------------------------------------------------ *

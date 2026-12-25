@@ -14,6 +14,12 @@
  *
  *   A switch that does not answer is kept too, as a note, so that one that is
  *   off costs one timeout every 30 s and not one a pass.
+ *
+ *   What its ports hear over LLDP is read with the rest (10.1123), so that a
+ *   client sees it without reading the switch itself: a window has no secret
+ *   store to read one with. A switch whose LLDP cannot be read keeps its
+ *   state, and the reason is its `neighbours_note`; an apply's read keeps the
+ *   neighbours heard before it, since an apply reads no LLDP.
  */
 #include "ncfg/managed_switch.h"
 #include "ncfg/observe.h"
@@ -37,6 +43,9 @@ typedef struct {
 	int              reachable;
 	char             note[NCFG_ERROR_MAX];
 	ncfg_msw_state_t state;      /* empty where unreachable */
+	ncfg_msw_neighbour_t *neighbours;
+	size_t           neighbour_count;
+	char             neighbours_note[NCFG_ERROR_MAX + 64];
 	time_t           read_at;
 	int              refreshing;
 } kept_t;
@@ -104,14 +113,38 @@ static kept_t *slot_for(const char *name)
 	return &kept[kept_count++];
 }
 
+static ncfg_msw_neighbour_t *neighbours_copy(const ncfg_msw_neighbour_t *in, size_t count)
+{
+	ncfg_msw_neighbour_t *out;
+
+	if (!in || !count) {
+		return NULL;
+	}
+	out = malloc(count * sizeof(*out));
+	if (out) {
+		memcpy(out, in, count * sizeof(*out));
+	}
+	return out;
+}
+
+/* NEIGHBOURS NULL with KEEP_HEARD keeps what the slot heard before: an
+ * apply's read has no LLDP in it. */
 static void keep(const char *name, const char *key, int reachable, const char *note,
-    const ncfg_msw_state_t *state)
+    const ncfg_msw_state_t *state, const ncfg_msw_neighbour_t *neighbours, size_t neighbour_count,
+    const char *neighbours_note, int keep_heard)
 {
 	kept_t *slot;
 
 	pthread_mutex_lock(&kept_lock);
 	slot = slot_for(name);
 	if (slot) {
+		if (!keep_heard) {
+			free(slot->neighbours);
+			slot->neighbours = neighbours_copy(neighbours, neighbour_count);
+			slot->neighbour_count = slot->neighbours ? neighbour_count : 0u;
+			snprintf(slot->neighbours_note, sizeof(slot->neighbours_note), "%s",
+			    neighbours_note ? neighbours_note : "");
+		}
 		ncfg_msw_state_free(&slot->state);
 		snprintf(slot->key, sizeof(slot->key), "%s", key);
 		slot->reachable = reachable;
@@ -131,7 +164,7 @@ void ncfg_observe_managed_switch_remember(const ncfg_managed_switch_t *sw, const
 	char key[512];
 
 	if (sw && sw->name && ncfg_msw_key(sw, key, sizeof(key))) {
-		keep(sw->name, key, 1, NULL, state);
+		keep(sw->name, key, 1, NULL, state, NULL, 0, NULL, 1);
 	}
 }
 
@@ -139,22 +172,40 @@ void ncfg_observe_managed_switch_remember(const ncfg_managed_switch_t *sw, const
 static void read_one(const ncfg_managed_switch_t *sw, const ncfg_secret_resolver_t *secrets,
     const char *key)
 {
-	ncfg_snmp_session_t *session;
-	ncfg_msw_state_t     state;
-	char                 why[NCFG_ERROR_MAX];
+	ncfg_snmp_session_t  *session;
+	ncfg_msw_state_t      state;
+	ncfg_msw_neighbour_t *neighbours = NULL;
+	size_t                neighbour_count = 0;
+	char                  why[NCFG_ERROR_MAX];
+	char                  heard[NCFG_ERROR_MAX + 64];
+	char                  lldp_err[NCFG_ERROR_MAX];
 
 	why[0] = '\0';
 	session = ncfg_msw_connect(sw, secrets, why, sizeof(why));
 	if (!session) {
-		keep(sw->name, key, 0, why, NULL);
+		keep(sw->name, key, 0, why, NULL, NULL, 0, NULL, 0);
 		return;
 	}
 	if (!ncfg_msw_read(session, sw->name, &state, why, sizeof(why))) {
 		ncfg_log_emitf(LOG, NCFG_LOG_WARNING, "switch `%s` at %s could not be read: %s", sw->name,
 		    sw->address, why);
-		keep(sw->name, key, 0, why, NULL);
+		keep(sw->name, key, 0, why, NULL, NULL, 0, NULL, 0);
 	} else {
-		keep(sw->name, key, 1, NULL, &state);
+		heard[0] = lldp_err[0] = '\0';
+		if (!ncfg_msw_neighbours(session, sw->name, &state, &neighbours, &neighbour_count, heard,
+		        sizeof(heard), lldp_err, sizeof(lldp_err))) {
+			ncfg_log_emitf(LOG, NCFG_LOG_NOTE, "switch `%s` at %s: its LLDP neighbours could not "
+			    "be read: %s", sw->name, sw->address, lldp_err);
+			(void)snprintf(heard, sizeof(heard), "its LLDP neighbours could not be read: %s",
+			    lldp_err);
+			neighbours = NULL;
+			neighbour_count = 0;
+		} else {
+			ncfg_log_emitf(LOG, NCFG_LOG_VERBOSE, "switch `%s` at %s: %zu LLDP neighbour(s)%s%s",
+			    sw->name, sw->address, neighbour_count, heard[0] ? "; " : "", heard);
+		}
+		keep(sw->name, key, 1, NULL, &state, neighbours, neighbour_count, heard, 0);
+		free(neighbours);
 		ncfg_msw_state_free(&state);
 	}
 	ncfg_snmp_close(session);
@@ -373,7 +424,29 @@ static int record_of(const ncfg_managed_switch_t *sw, const kept_t *slot, time_t
 		one->enabled = port->enabled;
 		one->poe = port->poe;
 		one->pvid = port->pvid;
+		one->link = port->link;
 		if (!one->name || !one->alias) {
+			return 0;
+		}
+	}
+	if (slot->neighbours_note[0] && !(out->neighbours_note = strdup(slot->neighbours_note))) {
+		return 0;
+	}
+	if (slot->neighbour_count) {
+		out->neighbours = calloc(slot->neighbour_count, sizeof(*out->neighbours));
+		if (!out->neighbours) {
+			return 0;
+		}
+	}
+	for (at = 0; at < slot->neighbour_count; at++) {
+		const ncfg_msw_neighbour_t       *heard = &slot->neighbours[at];
+		ncfg_observed_switch_neighbour_t *one = &out->neighbours[out->neighbour_count++];
+
+		if (!(one->port = strdup(heard->local_port)) ||
+		    !(one->system_name = strdup(heard->system_name)) ||
+		    !(one->port_id = strdup(heard->port_id)) ||
+		    !(one->port_description = strdup(heard->port_description)) ||
+		    !(one->chassis = strdup(heard->chassis))) {
 			return 0;
 		}
 	}
@@ -432,18 +505,22 @@ int ncfg_observe_managed_switches(ncfg_observed_t *observed, const ncfg_document
 				memset(&copy.state, 0, sizeof(copy.state));
 				copy.reachable = 0;
 			}
+			copy.neighbours = neighbours_copy(slot->neighbours, slot->neighbour_count);
+			copy.neighbour_count = copy.neighbours ? slot->neighbour_count : 0u;
 		}
 		pthread_mutex_unlock(&kept_lock);
 		if (!slot) {
 			snprintf(copy.note, sizeof(copy.note), "more switches than this keeps");
 		}
 		if (!record_of(sw, &copy, now_seconds(), &observed->managed_switches[at])) {
+			free(copy.neighbours);
 			ncfg_msw_state_free(&copy.state);
 			observed->managed_switch_count = at + 1u;
 			ncfg_error_set(err, err_size, "out of memory observing switch `%s`", sw->name);
 			return 0;
 		}
 		observed->managed_switch_count = at + 1u;
+		free(copy.neighbours);
 		ncfg_msw_state_free(&copy.state);
 	}
 	return 1;

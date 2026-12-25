@@ -918,10 +918,27 @@ static const ncfg_field_t observed_switch_port_fields[] = {
 	{ .name = "poe", .kind = NCFG_F_INT, .low = -1, .high = 1,
 	    .offset = offsetof(ncfg_observed_switch_port_t, poe) },
 	{ .name = "pvid", .kind = NCFG_F_INT, .flags = NCFG_FF_OMIT_ZERO, .low = 0, .high = 4094,
-	    .offset = offsetof(ncfg_observed_switch_port_t, pvid) }
+	    .offset = offsetof(ncfg_observed_switch_port_t, pvid) },
+	{ .name = "link", .kind = NCFG_F_INT, .low = -1, .high = 1, .fallback = -1,
+	    .offset = offsetof(ncfg_observed_switch_port_t, link) }
 };
 static const ncfg_type_t observed_switch_port_type = TYPE("managed switch port",
     observed_switch_port_fields);
+
+static const ncfg_field_t observed_switch_neighbour_fields[] = {
+	{ .name = "port", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_observed_switch_neighbour_t, port) },
+	{ .name = "system_name", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_switch_neighbour_t, system_name) },
+	{ .name = "port_id", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_switch_neighbour_t, port_id) },
+	{ .name = "port_description", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_switch_neighbour_t, port_description) },
+	{ .name = "chassis", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_switch_neighbour_t, chassis) }
+};
+static const ncfg_type_t observed_switch_neighbour_type = TYPE("managed switch neighbour",
+    observed_switch_neighbour_fields);
 
 static const ncfg_field_t observed_managed_switch_fields[] = {
 	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
@@ -952,7 +969,14 @@ static const ncfg_field_t observed_managed_switch_fields[] = {
 	{ .name = "ports", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .type = &observed_switch_port_type, .element_size = sizeof(ncfg_observed_switch_port_t),
 	    .offset = offsetof(ncfg_observed_managed_switch_t, ports),
-	    .count_offset = offsetof(ncfg_observed_managed_switch_t, port_count) }
+	    .count_offset = offsetof(ncfg_observed_managed_switch_t, port_count) },
+	{ .name = "neighbours", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_switch_neighbour_type,
+	    .element_size = sizeof(ncfg_observed_switch_neighbour_t),
+	    .offset = offsetof(ncfg_observed_managed_switch_t, neighbours),
+	    .count_offset = offsetof(ncfg_observed_managed_switch_t, neighbour_count) },
+	{ .name = "neighbours_note", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_managed_switch_t, neighbours_note) }
 };
 static const ncfg_type_t observed_managed_switch_type = TYPE("managed switch",
     observed_managed_switch_fields);
@@ -999,6 +1023,22 @@ static const ncfg_field_t observed_unifi_access_point_fields[] = {
 static const ncfg_type_t observed_unifi_access_point_type = TYPE("unifi wifi network",
     observed_unifi_access_point_fields);
 
+static const ncfg_field_t observed_unifi_device_fields[] = {
+	{ .name = "name", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_unifi_device_t, name) },
+	{ .name = "model", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_unifi_device_t, model) },
+	{ .name = "mac_address", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_unifi_device_t, mac_address) },
+	{ .name = "address", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_unifi_device_t, address) },
+	{ .name = "state", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_unifi_device_t, state) },
+	{ .name = "firmware", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_unifi_device_t, firmware) },
+	{ .name = "firmware_updatable", .kind = NCFG_F_BOOL,
+	    .offset = offsetof(ncfg_observed_unifi_device_t, firmware_updatable) }
+};
+static const ncfg_type_t observed_unifi_device_type = TYPE("unifi device",
+    observed_unifi_device_fields);
+
 static const ncfg_field_t observed_unifi_fields[] = {
 	{ .name = "name", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
 	    .offset = offsetof(ncfg_observed_unifi_t, name) },
@@ -1016,7 +1056,17 @@ static const ncfg_field_t observed_unifi_fields[] = {
 	    .count_offset = offsetof(ncfg_observed_unifi_t, access_point_count) },
 	{ .name = "owned", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_observed_unifi_t, owned),
-	    .count_offset = offsetof(ncfg_observed_unifi_t, owned_count) }
+	    .count_offset = offsetof(ncfg_observed_unifi_t, owned_count) },
+	{ .name = "certificate_matches", .kind = NCFG_F_INT, .low = -1, .high = 1, .fallback = -1,
+	    .offset = offsetof(ncfg_observed_unifi_t, certificate_matches) },
+	{ .name = "presented", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_unifi_t, presented) },
+	{ .name = "devices", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &observed_unifi_device_type, .element_size = sizeof(ncfg_observed_unifi_device_t),
+	    .offset = offsetof(ncfg_observed_unifi_t, devices),
+	    .count_offset = offsetof(ncfg_observed_unifi_t, device_count) },
+	{ .name = "devices_problem", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_observed_unifi_t, devices_problem) }
 };
 static const ncfg_type_t observed_unifi_type = TYPE("unifi controller", observed_unifi_fields);
 

@@ -40,6 +40,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -321,6 +322,65 @@ static int is_address(const char *host)
 	return inet_pton(AF_INET, host, bytes) == 1 || inet_pton(AF_INET6, host, bytes) == 1;
 }
 
+/*
+ * What each URL's last handshake was shown, so an observation whose
+ * controller was not recognised can say which certificate it met (10.1123).
+ * A handshake that showed nothing forgets the URL's. Few: a document names a
+ * handful of controllers, and an evicted one is only "cannot say".
+ */
+#define PRESENTED_MAX 8u
+
+static pthread_mutex_t presented_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+	char url[300];
+	char seen[NCFG_SHA256_HEX_SIZE];
+} presented[PRESENTED_MAX];
+static size_t presented_next;
+
+static void presented_note(const char *url, const char *seen)
+{
+	size_t at;
+
+	pthread_mutex_lock(&presented_lock);
+	for (at = 0; at < PRESENTED_MAX; at++) {
+		if (strcmp(presented[at].url, url) == 0) {
+			break;
+		}
+	}
+	if (at == PRESENTED_MAX && seen[0]) {
+		at = presented_next;
+		presented_next = (presented_next + 1u) % PRESENTED_MAX;
+	}
+	if (at < PRESENTED_MAX) {
+		if (seen[0]) {
+			(void)snprintf(presented[at].url, sizeof(presented[at].url), "%s", url);
+			(void)snprintf(presented[at].seen, sizeof(presented[at].seen), "%s", seen);
+		} else {
+			memset(&presented[at], 0, sizeof(presented[at]));
+		}
+	}
+	pthread_mutex_unlock(&presented_lock);
+}
+
+static int https_presented(void *context, const char *url, char out[NCFG_UNIFI_PIN_SIZE])
+{
+	size_t at;
+	int    found = 0;
+
+	(void)context;
+	out[0] = '\0';
+	pthread_mutex_lock(&presented_lock);
+	for (at = 0; url && at < PRESENTED_MAX; at++) {
+		if (presented[at].url[0] && strcmp(presented[at].url, url) == 0) {
+			(void)snprintf(out, NCFG_UNIFI_PIN_SIZE, "sha256:%s", presented[at].seen);
+			found = 1;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&presented_lock);
+	return found;
+}
+
 /* Connect and shake hands, holding to the pin; 0 with a sentence. */
 static int connection_start(connection_t *c, char *err, size_t err_size)
 {
@@ -330,6 +390,7 @@ static int connection_start(connection_t *c, char *err, size_t err_size)
 	c->matched = 0;
 	c->seen[0] = '\0';
 	if (!connect_socket(c, err, err_size)) {
+		presented_note(c->url, "");
 		return 0;
 	}
 	mbedtls_ssl_config_init(&c->conf);
@@ -355,6 +416,7 @@ static int connection_start(connection_t *c, char *err, size_t err_size)
 	do {
 		result = mbedtls_ssl_handshake(&c->ssl);
 	} while (result == MBEDTLS_ERR_SSL_WANT_READ || result == MBEDTLS_ERR_SSL_WANT_WRITE);
+	presented_note(c->url, c->seen);
 	if (c->pin[0] && c->seen[0] && !c->matched) {
 		ncfg_log_emitf("unifi", NCFG_LOG_ERROR, "the controller at %s presented a certificate "
 		    "whose SHA-256 is %s, not the one its block pins; nothing was sent to it", c->url,
@@ -615,7 +677,8 @@ static int https_request(void *connection, const char *method, const char *path,
 	return 0;
 }
 
-static const ncfg_unifi_transport_t https = { https_open, https_request, https_close, NULL };
+static const ncfg_unifi_transport_t https = { https_open, https_request, https_close, NULL,
+	https_presented };
 static const ncfg_unifi_transport_t *installed = &https;
 
 void ncfg_unifi_transport_install(const ncfg_unifi_transport_t *transport)
@@ -626,6 +689,12 @@ void ncfg_unifi_transport_install(const ncfg_unifi_transport_t *transport)
 const ncfg_unifi_transport_t *ncfg_unifi_transport(void)
 {
 	return installed;
+}
+
+int ncfg_unifi_presented(const char *url, char out[NCFG_UNIFI_PIN_SIZE])
+{
+	out[0] = '\0';
+	return url && installed->presented && installed->presented(installed->context, url, out);
 }
 
 int ncfg_unifi_fingerprint(const char *url, char out[NCFG_UNIFI_PIN_SIZE], char *err,

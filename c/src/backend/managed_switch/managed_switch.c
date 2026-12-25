@@ -28,6 +28,7 @@
 #define OID_SYS_NAME       "1.3.6.1.2.1.1.5.0"
 #define OID_SYS_LOCATION   "1.3.6.1.2.1.1.6.0"
 #define OID_IF_ADMIN       "1.3.6.1.2.1.2.2.1.7"
+#define OID_IF_OPER        "1.3.6.1.2.1.2.2.1.8"
 #define OID_IF_NAME        "1.3.6.1.2.1.31.1.1.1.1"
 #define OID_IF_ALIAS       "1.3.6.1.2.1.31.1.1.1.18"
 #define OID_BASE_PORT      "1.3.6.1.2.1.17.1.4.1.2"
@@ -117,6 +118,7 @@ static ncfg_msw_port_t *port_by_index(ncfg_msw_state_t *state, uint32_t if_index
 	state->ports[state->port_count].if_index = if_index;
 	state->ports[state->port_count].enabled = -1;
 	state->ports[state->port_count].poe = -1;
+	state->ports[state->port_count].link = -1;
 	return &state->ports[state->port_count++];
 }
 
@@ -170,7 +172,7 @@ typedef struct {
 	int               failed;
 } read_t;
 
-enum { READ_NAME, READ_ALIAS, READ_ADMIN, READ_BASE, READ_STATIC, READ_PVID, READ_PETH };
+enum { READ_NAME, READ_ALIAS, READ_ADMIN, READ_OPER, READ_BASE, READ_STATIC, READ_PVID, READ_PETH };
 
 static int each(void *context, const ncfg_snmp_varbind_t *varbind)
 {
@@ -186,6 +188,7 @@ static int each(void *context, const ncfg_snmp_varbind_t *varbind)
 	case READ_NAME:
 	case READ_ALIAS:
 	case READ_ADMIN:
+	case READ_OPER:
 		if (!index_below(&varbind->name, &read->root, &index)) {
 			return 1;
 		}
@@ -204,8 +207,14 @@ static int each(void *context, const ncfg_snmp_varbind_t *varbind)
 			}
 		} else if (read->kind == READ_ALIAS) {
 			copy_text(port->alias, sizeof(port->alias), varbind);
-		} else if (varbind->type == NCFG_SNMP_INTEGER) {
+		} else if (varbind->type != NCFG_SNMP_INTEGER) {
+			return 1;
+		} else if (read->kind == READ_ADMIN) {
 			port->enabled = varbind->integer == 1 ? 1 : varbind->integer == 2 ? 0 : -1;
+		} else {
+			/* ifOperStatus: up is 1; down, lowerLayerDown, notPresent and
+			 * dormant are no link; testing and unknown say nothing. */
+			port->link = varbind->integer == 1 ? 1 : varbind->integer == 3 || varbind->integer == 4 ? -1 : 0;
 		}
 		return 1;
 	case READ_BASE:
@@ -369,6 +378,7 @@ int ncfg_msw_read(ncfg_snmp_session_t *session, const char *name, ncfg_msw_state
 	if (!walk(session, OID_IF_NAME, READ_NAME, &state, err, err_size) ||
 	    !walk(session, OID_IF_ALIAS, READ_ALIAS, &state, err, err_size) ||
 	    !walk(session, OID_IF_ADMIN, READ_ADMIN, &state, err, err_size) ||
+	    !walk(session, OID_IF_OPER, READ_OPER, &state, err, err_size) ||
 	    !walk(session, OID_BASE_PORT, READ_BASE, &state, err, err_size) ||
 	    !walk(session, OID_VLAN_STATIC, READ_STATIC, &state, err, err_size) ||
 	    !walk(session, OID_PVID, READ_PVID, &state, err, err_size) ||

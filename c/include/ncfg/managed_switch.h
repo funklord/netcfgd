@@ -12,7 +12,7 @@
  *
  * THE MIBS ARE THE STANDARD ONES
  *   Q-BRIDGE-MIB (RFC 4363) for VLANs and PVIDs, BRIDGE-MIB for which
- *   interface a bridge port is, IF-MIB for names, aliases and admin state,
+ *   interface a bridge port is, IF-MIB for names, aliases, admin state and link,
  *   POWER-ETHERNET-MIB (RFC 3621) for PoE, SNMPv2-MIB for the system
  *   strings. Writable Q-BRIDGE is the norm on HPE ProCurve, FASTPATH
  *   (Netgear M-series, Ubiquiti EdgeSwitch) and older Radlan smart switches;
@@ -59,6 +59,7 @@ typedef struct {
 	uint32_t bridge_port; /* 0: not a bridge port */
 	char     alias[NCFG_MSW_ALIAS_MAX];
 	int      enabled;     /* ifAdminStatus up 1, down 0; -1 unread */
+	int      link;        /* ifOperStatus up 1, no link 0; -1 unread or unknown */
 	int      poe;         /* pethPsePortAdminEnable 1 or 0; -1 no PoE row */
 	uint32_t poe_group;
 	uint32_t poe_index;

@@ -108,7 +108,9 @@ int ncfg_http_response_parse(const char *bytes, size_t length, int *status, ncfg
  * How requests reach a controller. HTTPS over a pinned TLS connection unless
  * a test installs another: `open` connects (and checks the pin), `request`
  * sends one and reads its answer, `close` ends it. `api_key` is exposed
- * bytes, written into the request and nowhere else.
+ * bytes, written into the request and nowhere else. `presented`, where a
+ * transport has it, says which certificate the last handshake with URL was
+ * shown -- "sha256:..." into OUT, 1 -- or 0 where none was (10.1123).
  */
 typedef struct {
 	void *(*open)(void *context, const char *url, const char *certificate, char *err,
@@ -118,6 +120,7 @@ typedef struct {
 	    size_t err_size);
 	void (*close)(void *connection);
 	void *context;
+	int (*presented)(void *context, const char *url, char out[NCFG_UNIFI_PIN_SIZE]);
 } ncfg_unifi_transport_t;
 
 /* Install a transport, or NULL for HTTPS again. The pointer is kept. */
@@ -130,6 +133,14 @@ void ncfg_unifi_transport_install(const ncfg_unifi_transport_t *transport);
  */
 int ncfg_unifi_fingerprint(const char *url, char out[NCFG_UNIFI_PIN_SIZE], char *err,
     size_t err_size);
+
+/*
+ * The certificate the last handshake with URL was shown, through the
+ * installed transport: what a block's pin is compared with when the
+ * controller was not recognised, so a window can say so (10.1123). 1 with
+ * "sha256:..." in OUT, or 0 where no handshake got that far.
+ */
+int ncfg_unifi_presented(const char *url, char out[NCFG_UNIFI_PIN_SIZE]);
 
 /* ------------------------------------------------------------------------ *
  * The API

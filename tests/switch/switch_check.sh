@@ -4,7 +4,7 @@
 # bridge behind the rig is read back, a second plan has nothing to do, a
 # document with the old table puts it back, a change that would cut this
 # host off the switch is refused, and what its ports hear over LLDP is listed
-# (10.1118).
+# (10.1118) and observed (10.1123).
 #
 #     unshare -rn sh tests/switch/rig.sh -- sh tests/switch/switch_check.sh
 #
@@ -181,6 +181,23 @@ if grep -q "^	# port \"p3\" $heard\$" "$work/show"; then
 	pass "  and ncfg switch show lists it under the ports"
 else
 	miss "  switch show: $(grep -i 'hears\|LLDP' "$work/show" | head -2 | tr '\n' ';')"
+fi
+# 6. The observation a window is shown (10.1123): each port's link from
+# ifOperStatus, and the same neighbour, so a client need not read the switch.
+timeout 60 "$ncfg" status --json > "$work/status" 2> "$work/status.err"
+if python3 -I - "$work/status" <<'PY'
+import json, sys
+switch = json.load(open(sys.argv[1]))["managed_switches"][0]
+ports = {port["name"]: port for port in switch["ports"]}
+heard = switch.get("neighbours", [])
+sys.exit(0 if ports["p3"]["link"] in (0, 1) and len(heard) == 1 and heard[0]["port"] == "p3"
+         and heard[0]["system_name"] == "peer-host" and heard[0]["port_id"] == "name eth0"
+         else 1)
+PY
+then
+	pass "  and ncfg status observes it, with each port's link"
+else
+	miss "  the observation: $(grep -o '"neighbours".\{0,160\}' "$work/status" | head -1)"
 fi
 lldp "{\"version\": 2, \"neighbours\": [$(echo "$peer" | sed 's/PORT/p5/')]}"
 timeout 60 "$ncfg" switch neighbours core > "$work/heard" 2>&1

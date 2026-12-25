@@ -585,6 +585,11 @@ typedef struct {
 	size_t        network_count;
 	fake_object_t wifi[32];
 	size_t        wifi_count;
+	fake_object_t devices[4];
+	size_t        device_count;
+	int           no_devices;   /* the devices list answers 404 */
+	int           not_pinned;   /* open refuses, as a handshake shown another certificate */
+	const char   *presented;    /* what `presented` says the handshake was shown */
 	int           next;
 	int           refused_read_only; /* a body with id, metadata or default came */
 	int           requests;
@@ -599,7 +604,7 @@ static void *fake_open(void *context, const char *url, const char *certificate, 
 {
 	(void)context;
 	(void)url;
-	if (!certificate || strcmp(certificate, PIN) != 0) {
+	if (fake.not_pinned || !certificate || strcmp(certificate, PIN) != 0) {
 		ncfg_error_set(err, err_size, "the fake is not the controller pinned");
 		return NULL;
 	}
@@ -649,7 +654,25 @@ static int fake_collection(const char *rest, fake_object_t **objects, size_t **c
 		*after = rest + 15;
 		return 1;
 	}
+	if (strncmp(rest, "devices", 7) == 0 && !fake.no_devices) {
+		*objects = fake.devices;
+		*count = &fake.device_count;
+		*after = rest + 7;
+		return 1;
+	}
 	return 0;
+}
+
+/* The certificate the last handshake was shown, where the test says one. */
+static int fake_presented(void *context, const char *url, char out[NCFG_UNIFI_PIN_SIZE])
+{
+	(void)context;
+	(void)url;
+	if (!fake.presented) {
+		return 0;
+	}
+	(void)snprintf(out, NCFG_UNIFI_PIN_SIZE, "%s", fake.presented);
+	return 1;
 }
 
 static int fake_request(void *connection, const char *method, const char *path,
@@ -751,7 +774,8 @@ static int fake_request(void *connection, const char *method, const char *path,
 	return 1;
 }
 
-static const ncfg_unifi_transport_t fake_transport = { fake_open, fake_request, fake_close, NULL };
+static const ncfg_unifi_transport_t fake_transport = { fake_open, fake_request, fake_close, NULL,
+	fake_presented };
 
 static void fake_reset(const char *version)
 {
@@ -765,8 +789,20 @@ static void fake_reset(const char *version)
 		free(fake.wifi[at].id);
 		free(fake.wifi[at].json);
 	}
+	for (at = 0; at < fake.device_count; at++) {
+		free(fake.devices[at].id);
+		free(fake.devices[at].json);
+	}
 	memset(&fake, 0, sizeof(fake));
 	(void)snprintf(fake.version, sizeof(fake.version), "%s", version);
+	/* One access point, as Network 10.1.84's devices list gives it. */
+	fake.devices[0].id = strdup("dev-1");
+	fake.devices[0].json = strdup("{\"id\":\"dev-1\",\"name\":\"Office AP\",\"model\":\"U7 Pro\","
+	                              "\"macAddress\":\"02:00:00:00:00:a1\",\"ipAddress\":\"192.0.2.31\","
+	                              "\"state\":\"ONLINE\",\"supported\":true,"
+	                              "\"firmwareVersion\":\"8.0.19\",\"firmwareUpdatable\":true,"
+	                              "\"features\":[\"accessPoint\"],\"interfaces\":[\"radios\"]}");
+	fake.device_count = 1u;
 }
 
 static int write_secret(const char *dir, const char *name, const char *value)
@@ -897,6 +933,16 @@ static void round_through_a_controller(void)
 	check(observed && observed_json_holds(observed, "correct horse") == 0 &&
 	          observed_json_holds(observed, FAKE_KEY) == 0,
 	    "  and neither it nor the key is anywhere in the observation");
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].device_count == 1u &&
+	          strcmp(observed->unifis[0].devices[0].name, "Office AP") == 0 &&
+	          strcmp(observed->unifis[0].devices[0].model, "U7 Pro") == 0 &&
+	          strcmp(observed->unifis[0].devices[0].state, "ONLINE") == 0 &&
+	          strcmp(observed->unifis[0].devices[0].firmware, "8.0.19") == 0 &&
+	          observed->unifis[0].devices[0].firmware_updatable &&
+	          !observed->unifis[0].devices_problem,
+	    "  the site's devices are listed, name, model, state and firmware (10.1123)");
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].certificate_matches == 1,
+	    "  and the certificate is the one pinned");
 	if (plan) {
 		char names[512];
 
@@ -968,6 +1014,35 @@ static void round_through_a_controller(void)
 	check(observed && observed->unifi_count == 1u && observed->unifis[0].owned_count == 2u,
 	    "  and the record forgets them");
 	ncfg_observed_free(observed);
+
+	/* A devices list refused leaves the controller reached, and says why. */
+	fake.no_devices = 1;
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	plan = observed ? ncfg_plan_build(document, observed, NULL, err, sizeof(err)) : NULL;
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].reached &&
+	          observed->unifis[0].device_count == 0u && observed->unifis[0].devices_problem &&
+	          plan && plan->action_count == 0u,
+	    "a devices list refused is a sentence, and the controller is still planned for");
+	ncfg_plan_free(plan);
+	ncfg_observed_free(observed);
+	fake.no_devices = 0;
+
+	/* Another certificate at the address: not reached, and which one said. */
+	fake.not_pinned = 1;
+	fake.presented = "sha256:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	check(observed && observed->unifi_count == 1u && !observed->unifis[0].reached &&
+	          observed->unifis[0].certificate_matches == 0 && observed->unifis[0].presented &&
+	          strcmp(observed->unifis[0].presented, fake.presented) == 0,
+	    "a controller showing another certificate: no match, and the one it showed is said");
+	ncfg_observed_free(observed);
+	fake.presented = NULL;
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	check(observed && observed->unifi_count == 1u && observed->unifis[0].certificate_matches == -1 &&
+	          !observed->unifis[0].presented,
+	    "  and one no handshake reached cannot say");
+	ncfg_observed_free(observed);
+	fake.not_pinned = 0;
 
 	/* An older Network is refused by name. */
 	fake_reset("9.5.21");
@@ -1117,6 +1192,27 @@ static void round_through_a_real_controller(void)
 	check(observed && observed->unifi_count == 1u && observed->unifis[0].reached &&
 	          observed->unifis[0].owned_count == 0u,
 	    "  and the record holds nothing");
+	{
+		char shown[NCFG_UNIFI_PIN_SIZE + 8];
+
+		(void)snprintf(shown, sizeof(shown), "sha256:%s", pin);
+		check(observed && observed->unifi_count == 1u &&
+		          observed->unifis[0].certificate_matches == 1 && observed->unifis[0].presented &&
+		          strcmp(observed->unifis[0].presented, shown) == 0 &&
+		          !observed->unifis[0].devices_problem,
+		    "  the pin matches what it presented, and its devices list answers (10.1123)");
+		ncfg_observed_free(observed);
+		ncfg_document_free(document);
+		(void)snprintf(config, sizeof(config),
+		    "unifi \"rig\" {\n\turl = \"%s\"\n\tapi_key = \"@secret:rig-key\"\n"
+		    "\tcertificate = \"sha256:%064d\"\n}\n", url, 0);
+		document = compile_text(config);
+		observed = document ? observe(document, &secrets, run_dir) : NULL;
+		check(observed && observed->unifi_count == 1u && !observed->unifis[0].reached &&
+		          observed->unifis[0].certificate_matches == 0 && observed->unifis[0].presented &&
+		          strcmp(observed->unifis[0].presented, shown) == 0,
+		    "  pinned to another, it is not the one, and what it showed is said");
+	}
 	ncfg_observed_free(observed);
 	ncfg_document_free(document);
 	{

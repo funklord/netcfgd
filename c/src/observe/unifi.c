@@ -25,6 +25,14 @@
  *   apply changes anything there (`ncfg_observe_unifi_forget`), so the pass
  *   after an apply sees what it did. A drift somebody makes in the
  *   controller's pages is seen within the minute.
+ *
+ * WHAT A WINDOW IS SHOWN BESIDES (10.1123)
+ *   Whether the controller presented the certificate the block pins -- and
+ *   which one it presented where it did not, so a person can compare it with
+ *   the controller's own pages -- and the site's devices from the devices
+ *   list, one request more: a client has no key to ask the controller with.
+ *   A devices list that is refused is a `devices_problem`, never an
+ *   unreached controller: the plan does not read it.
  */
 #include "ncfg/observe.h"
 
@@ -282,6 +290,80 @@ static int read_access_point(ncfg_unifi_client_t *client, const ncfg_unifi_t *bl
 	return 1;
 }
 
+/* Whether the controller was shown to be the one pinned. CONNECTED is a
+ * handshake that held to the pin, which is a match whatever the transport. */
+static void note_certificate(const ncfg_unifi_t *block, int connected, ncfg_observed_unifi_t *seen)
+{
+	char pin[NCFG_UNIFI_PIN_SIZE];
+
+	seen->certificate_matches = connected ? 1 : -1;
+	free(seen->presented);
+	seen->presented = NULL;
+	if (!ncfg_unifi_presented(block->url, pin)) {
+		return;
+	}
+	seen->presented = strdup(pin);
+	if (!connected) {
+		seen->certificate_matches = block->certificate && strcmp(pin, block->certificate) == 0;
+	}
+	if (!seen->certificate_matches) {
+		ncfg_log_emitf("unifi", NCFG_LOG_NOTE, "unifi %s: %s presented %s, and the block pins %s",
+		    block->name, block->url, pin, block->certificate ? block->certificate : "nothing");
+	}
+}
+
+/* The site's devices, from the list alone: name, model, state, firmware. A
+ * list refused is said in `devices_problem`; 0 only where memory ran out. */
+static int read_devices(ncfg_unifi_client_t *client, ncfg_observed_unifi_t *seen)
+{
+	char    path[128];
+	char    err[NCFG_ERROR_MAX];
+	char  **items = NULL;
+	size_t  count = 0;
+	size_t  at;
+	int     ok = 1;
+
+	err[0] = '\0';
+	(void)snprintf(path, sizeof(path), "sites/%s/devices", client->site_id);
+	if (!ncfg_unifi_list(client, path, &items, &count, err, sizeof(err))) {
+		ncfg_log_emitf("unifi", NCFG_LOG_NOTE, "unifi %s: its devices were not listed: %s",
+		    seen->name, err);
+		seen->devices_problem = strdup(err[0] ? err : "the devices list was not answered");
+		return seen->devices_problem != NULL;
+	}
+	if (count) {
+		seen->devices = calloc(count, sizeof(*seen->devices));
+		ok = seen->devices != NULL;
+	}
+	for (at = 0; ok && at < count; at++) {
+		ncfg_json_doc_t              *doc = ncfg_json_parse(items[at], strlen(items[at]), NULL, 0);
+		ncfg_observed_unifi_device_t *one;
+		uint32_t                      root;
+
+		if (!doc) {
+			continue;
+		}
+		root = ncfg_json_root(doc);
+		one = &seen->devices[seen->device_count++];
+		one->name = dup_member(doc, root, "name");
+		one->model = dup_member(doc, root, "model");
+		one->mac_address = dup_member(doc, root, "macAddress");
+		one->address = dup_member(doc, root, "ipAddress");
+		one->state = dup_member(doc, root, "state");
+		one->firmware = dup_member(doc, root, "firmwareVersion");
+		one->firmware_updatable = ncfg_json_bool(doc, ncfg_json_member(doc, root,
+		    "firmwareUpdatable"), 0);
+		ncfg_json_free(doc);
+	}
+	for (at = 0; at < count; at++) {
+		free(items[at]);
+	}
+	free(items);
+	ncfg_log_emitf("unifi", NCFG_LOG_VERBOSE, "unifi %s: %zu device(s) listed", seen->name,
+	    seen->device_count);
+	return ok;
+}
+
 static int observe_one(const ncfg_unifi_t *block, const ncfg_secret_resolver_t *secrets,
     const char *run_dir, ncfg_observed_unifi_t *seen)
 {
@@ -291,6 +373,7 @@ static int observe_one(const ncfg_unifi_t *block, const ncfg_secret_resolver_t *
 	size_t              count = 0;
 	size_t              at;
 
+	seen->certificate_matches = -1;
 	seen->name = strdup(block->name);
 	if (!seen->name || !ncfg_unifi_owned_read(run_dir, block->name, &seen->owned,
 	        &seen->owned_count)) {
@@ -303,10 +386,12 @@ static int observe_one(const ncfg_unifi_t *block, const ncfg_secret_resolver_t *
 		return seen->problem != NULL;
 	}
 	if (!ncfg_unifi_connect(block, secrets, &client, err, sizeof(err))) {
+		note_certificate(block, 0, seen);
 		seen->problem = strdup(err);
 		ncfg_log_emitf("unifi", NCFG_LOG_NOTE, "%s", err);
 		return seen->problem != NULL;
 	}
+	note_certificate(block, 1, seen);
 	seen->version = strdup(client.version);
 	{
 		char path[128];
@@ -401,6 +486,10 @@ static int observe_one(const ncfg_unifi_t *block, const ncfg_secret_resolver_t *
 		free(items[at]);
 	}
 	free(items);
+	if (!read_devices(&client, seen)) {
+		ncfg_unifi_disconnect(&client);
+		return 0;
+	}
 	seen->reached = 1;
 	ncfg_unifi_disconnect(&client);
 	return 1;
@@ -428,6 +517,8 @@ unreached:
 		seen->name = name;
 		seen->owned = owned;
 		seen->owned_count = owned_count;
+		/* It was the controller pinned: the handshake held. */
+		note_certificate(block, 1, seen);
 	}
 	seen->problem = strdup(err[0] ? err : "the controller stopped answering");
 	ncfg_log_emitf("unifi", NCFG_LOG_NOTE, "%s", seen->problem ? seen->problem : err);
