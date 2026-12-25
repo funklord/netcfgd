@@ -7093,6 +7093,11 @@ stale gate, except where a gate's own list of files was the fault.
   station from the daemon that started it, as a backend is detached, and
   `main/daemon_main.c` and `main/rescue_main.c` are named for the same.
 
+- **The registry's lowering files** (`tool/registry_gate.py`).
+  `lower_swconfig.c`, `lower_managed_switch.c` and `lower_unifi.c` had no row
+  in OWNERS, so the gate stopped rather than read them; each now supplies its
+  own block's keys and no other's.
+
 ## 10.1123 The window shows and edits the switches and controllers this host sets {#gui-switches-unifi}
 
 Status:  settled 2026-12-25

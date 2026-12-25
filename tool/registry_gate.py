@@ -84,6 +84,12 @@ OWNERS = {
 	# zones (10.927) are lowered beside them, since they compile into the
 	# firewall's forward chain.
 	"lower_firewall.c": {"NCFG_BLOCK_FIREWALL", "NCFG_BLOCK_ZONE"},
+	# A router's own switch (10.1093), a managed switch set over SNMP
+	# (10.1117) and a UniFi controller (10.1114): each block is lowered in a
+	# file of its own and reached from no other block.
+	"lower_swconfig.c": {"NCFG_BLOCK_SWCONFIG"},
+	"lower_managed_switch.c": {"NCFG_BLOCK_MANAGED_SWITCH"},
+	"lower_unifi.c": {"NCFG_BLOCK_UNIFI"},
 	# The value grammar -- addressing words, route words. It defines no keys,
 	# and is listed so that an unlisted file is a gate failure rather than a
 	# silent nothing.
