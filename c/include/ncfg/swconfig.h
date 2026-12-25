@@ -33,6 +33,7 @@
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
 #include "ncfg/genl.h"
+#include "ncfg/swconfig_ports.h"
 
 #define NCFG_SWCONFIG_FAMILY "switch"
 
@@ -92,12 +93,6 @@ typedef enum {
 #define NCFG_SWCONFIG_GLOBAL_RESET 0x1001u
 #define NCFG_SWCONFIG_VLAN_PORTS   0x1000u
 
-/* IFNAMSIZ, for the switch's name and the alias the driver gives. */
-#define NCFG_SWCONFIG_NAME_MAX 16u
-
-/* More than any switch swconfig drives has: the MT7628's has 7, ar8327 7. */
-#define NCFG_SWCONFIG_PORTS_MAX 32u
-
 typedef struct {
 	uint32_t id;
 	char     device[NCFG_SWCONFIG_NAME_MAX];
@@ -113,16 +108,6 @@ typedef struct {
 	ncfg_swconfig_type_t type;
 	char                 name[64];
 } ncfg_swconfig_attr_t;
-
-typedef struct {
-	uint32_t id;
-	int      tagged;
-} ncfg_swconfig_port_t;
-
-typedef struct {
-	ncfg_swconfig_port_t ports[NCFG_SWCONFIG_PORTS_MAX];
-	size_t               count;
-} ncfg_swconfig_ports_t;
 
 /* `GET_SWITCH` as a dump: every switch, one reply each. */
 int ncfg_swconfig_switches_request(ncfg_buf_t *out, const ncfg_genl_family_t *family,
@@ -153,18 +138,6 @@ int ncfg_swconfig_value_parse(const void *payload, size_t length, uint32_t *inte
 int ncfg_swconfig_set_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t seq,
     uint32_t switch_id, int command, uint32_t vlan, uint32_t attr_id, const uint32_t *integer,
     const ncfg_swconfig_ports_t *ports, char *err, size_t err_size);
-
-/*
- * A port list as OpenWrt writes it: numbers, a `t` after a tagged one, apart
- * by spaces -- "0 2 3 4 6t". Each port once, below NCFG_SWCONFIG_PORTS_MAX.
- * `format` writes the same, ports in the order held.
- */
-int ncfg_swconfig_ports_parse(const char *text, ncfg_swconfig_ports_t *out, char *err,
-    size_t err_size);
-void ncfg_swconfig_ports_format(const ncfg_swconfig_ports_t *ports, char *out, size_t out_size);
-
-/* The same ports, tagged alike, in any order. */
-int ncfg_swconfig_ports_equal(const ncfg_swconfig_ports_t *a, const ncfg_swconfig_ports_t *b);
 
 /*
  * Where the table netcfgd last set on switch NAME is kept: RUN_DIR/swconfig/NAME,

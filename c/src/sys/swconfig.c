@@ -9,7 +9,6 @@
 
 #include "ncfg/wire.h"
 
-#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -357,101 +356,6 @@ int ncfg_swconfig_set_request(ncfg_buf_t *out, const ncfg_genl_family_t *family,
 	ok = request(out, family, seq, command, NLM_F_ACK, &attrs, "change", err, err_size);
 	ncfg_buf_free(&attrs);
 	return ok;
-}
-
-int ncfg_swconfig_ports_parse(const char *text, ncfg_swconfig_ports_t *out, char *err,
-    size_t err_size)
-{
-	const char *at = text;
-
-	if (!out) {
-		ncfg_error_set(err, err_size, "a port list needs somewhere to be written");
-		return 0;
-	}
-	memset(out, 0, sizeof(*out));
-	if (!text) {
-		return 1;
-	}
-	for (;;) {
-		unsigned long id = 0;
-		int           digits = 0;
-		int           tagged = 0;
-
-		while (*at == ' ' || *at == '\t') {
-			at++;
-		}
-		if (*at == '\0') {
-			return 1;
-		}
-		while (isdigit((unsigned char)*at) && digits < 3) {
-			id = id * 10u + (unsigned long)(*at - '0');
-			at++;
-			digits++;
-		}
-		if (*at == 't') {
-			tagged = 1;
-			at++;
-		}
-		if (digits == 0 || (*at != '\0' && *at != ' ' && *at != '\t')) {
-			ncfg_error_set(err, err_size, "`%s` is not a list of switch ports: each is a "
-			    "number, `t` after one that is tagged, apart by spaces, as \"0 2 3 4 6t\"",
-			    text);
-			return 0;
-		}
-		if (id >= NCFG_SWCONFIG_PORTS_MAX) {
-			ncfg_error_set(err, err_size, "port %lu in `%s` is past any switch this drives "
-			    "(below %u)", id, text, (unsigned)NCFG_SWCONFIG_PORTS_MAX);
-			return 0;
-		}
-		if (has_port(out, (uint32_t)id)) {
-			ncfg_error_set(err, err_size, "port %lu is named twice in `%s`", id, text);
-			return 0;
-		}
-		out->ports[out->count].id = (uint32_t)id;
-		out->ports[out->count].tagged = tagged;
-		out->count++;
-	}
-}
-
-void ncfg_swconfig_ports_format(const ncfg_swconfig_ports_t *ports, char *out, size_t out_size)
-{
-	size_t used = 0;
-	size_t i;
-
-	if (!out || out_size == 0u) {
-		return;
-	}
-	out[0] = '\0';
-	for (i = 0; ports && i < ports->count; i++) {
-		int wrote = snprintf(out + used, out_size - used, "%s%u%s", i ? " " : "",
-		    (unsigned)ports->ports[i].id, ports->ports[i].tagged ? "t" : "");
-
-		if (wrote < 0 || (size_t)wrote >= out_size - used) {
-			return;
-		}
-		used += (size_t)wrote;
-	}
-}
-
-int ncfg_swconfig_ports_equal(const ncfg_swconfig_ports_t *a, const ncfg_swconfig_ports_t *b)
-{
-	size_t i;
-	size_t j;
-
-	if (a->count != b->count) {
-		return 0;
-	}
-	for (i = 0; i < a->count; i++) {
-		for (j = 0; j < b->count; j++) {
-			if (a->ports[i].id == b->ports[j].id) {
-				break;
-			}
-		}
-		if (j == b->count || !a->ports[i].tagged != !b->ports[j].tagged) {
-			return 0;
-		}
-	}
-	return 1;
 }
 
 int ncfg_swconfig_applied_path(const char *run_dir, const char *name, char *out, size_t out_size)

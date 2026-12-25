@@ -7124,6 +7124,13 @@ stale gate, except where a gate's own list of files was the fault.
   one shows, since 295dff96 gave the configuration view a first draft. Each
   builds now, and the five that are not live pass (2026-12-25).
 
+- **The compiler reached into `sys`** (`tool/module_order_gate.py`):
+  `lower_swconfig.c` included `ncfg/swconfig.h`, the kernel's requests, for
+  the port list's text. That text -- `ncfg_swconfig_ports_parse`, `_format`
+  and `_equal`, the port types and the two limits -- is the model's now, in
+  `model/swconfig_ports.c` and `ncfg/swconfig_ports.h`, which `swconfig.h`
+  includes, so the planner, the apply and the backend read it as before.
+
 ## 10.1123 The window shows and edits the switches and controllers this host sets {#gui-switches-unifi}
 
 Status:  settled 2026-12-25

@@ -12,6 +12,7 @@
  *   refusal. tests/hull/linkit/switch.sh is the same against a switch.
  */
 #include "ncfg/swconfig.h"
+#include "ncfg/swconfig_ports.h"
 
 #include "ncfg/base.h"
 #include "ncfg/buf.h"

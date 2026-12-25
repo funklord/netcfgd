@@ -17,7 +17,8 @@
  */
 #include "lower_internal.h"
 
-#include "ncfg/swconfig.h"
+#include "ncfg/base.h"
+#include "ncfg/swconfig_ports.h"
 
 #include <ctype.h>
 #include <stdio.h>
