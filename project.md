@@ -7073,6 +7073,88 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1126 The walk's roams judged against hull's record of what the station heard {#air-walk-record}
+
+Status:  settled 2026-12-25
+Decides: air-walk-record
+
+`make hull-air-walk` (10.1091) moved its station by timed `hull air move` calls and judged a roam
+against a crossing worked out from the model and a guessed shadow. hull 0.90-068 gives what it
+was asked for (dirigent 67): places and walks in a machine's spec, begun as the machine runs; a
+record of the air with each step's wall-clock time, each link's parts (`link ... shadow= walls=
+fading= dbm=`) and the test's own marks; walls. The rig now uses all of it:
+
+- **Every place and the walk are in the specs**: the access points at 0 and 80 m, the station at
+  5 m with a walk whose first leg is 50 s standing there, to join. No `move`, no host clock in
+  the walk's timing: it begins where the record first has the station off 5 m.
+- **What the air gave is read, not worked out again.** Each link's path is its dBm less that
+  step's fading -- distance, shadow, any wall -- and a phase's crossing is the first step at which
+  the path of the one ahead is the louder. What was heard is the dBm with the fading; the station
+  is *due* a roam once the last second of it puts the link held below -70 and the one ahead 8 dB
+  above it, the station's own rule.
+- **Each decision the station logs is marked in the record** as it happens: `station.sh` follows
+  the station's log (wpa_supplicant's, for the control) and prints each decision with the guest's
+  clock, and the host marks it. The marks also line the guest's clock up with the record's UTC:
+  a mark is written after its line, never before, so the least difference is the offset (+0.02 to
+  +0.06 s on every run).
+- **The bounds**, per crossing: a roam within 35 s of the crossing, as before; within 30 s of
+  being due, the look period; within 12 s where the link held fell 6 dB or more in the two seconds
+  before it was due -- a wall passed -- since the station reads every second there and looks again
+  on a fall of 3 dB, with no period to wait out; and never to one whose path was over 3 dB below
+  the one left, one fading's deviation. And every look the station logs must have begun a scan,
+  by `iw event` in the guest.
+- **A wall, `wall-1`**: seed 1 with a 12 dB wall across the way at 60 m and no shadowing. The
+  links cross at 57.2 m with the second behind the wall -- nearer, and quieter by the wall -- and
+  at 60 m the first falls 12 dB as the second rises 12. Before the wall a station that judged by
+  where it stands would go; netcfgd's looks there hear the second short of the margin and stay,
+  and past it the fall is acted on in 5-7 s. `hull air walls` is the CLI's, placed before the
+  station is made (hull §8.2: walls are not in the spec, decided there).
+
+**What the record found in netcfgd's station, and the two changes** (`backend/station/hold.c`):
+
+- **A look the kernel refused was taken for one.** The look's trigger was `(void)tell(...)`. A
+  full scan on hull's radio, associated, takes ten seconds (38 channels), and the look again on a
+  3 dB fall (8ec2f4cb) often came while the last look's was still under way: the kernel refuses
+  it (EBUSY), and five seconds later the station read the older scan's answers -- what it heard
+  where it stood ten seconds and 14 m before -- as its own. 7 of 38 logged looks in one run of
+  four walks began no scan, the wall's own look past the wall among them. Now a refused look is
+  logged, kept as nothing, and asked for again at the next read, a second later.
+- **A look that heard the other louder, but short of the margin, waited the full 30 s.** On seed
+  1 the way back a look 16 m from the first heard it at -61 against -67 held -- 6 dB, short of 8 --
+  and the station then stood 5 m from it, -43 heard, on the other at -67: above -70, so frames
+  below the threshold were rare, and by the next look's turn the walk had moved on. It held the
+  far one to the end of the walk, in two of the first three runs of this work. Now after such a
+  look the next comes within 10 s (`ROAM_NEARER_MS`), still only on a frame below -70: the holder
+  is most often walking toward the louder one, and one faded probe answer decided the refusal. It
+  costs no more looks: 3-12 a walk, against 4-14 before. Rejected: the threshold on the average,
+  rejected before (10.1091) for the same stuck link; a look whatever the signal after a near one,
+  which looks off a strong link.
+- **Still open**: the look's answers are read five seconds after it began, half way through a
+  scan of both bands; the 2.4 GHz channels come first, which is where these access points are. A
+  look read at its end (`NL80211_CMD_NEW_SCAN_RESULTS`, on the `scan` group) would hold for an
+  access point at 5 GHz too.
+
+**Measured**, the ml350 at load 60-95, four walks at once (12 vms):
+
+- Before either change: one run with seed 1 stuck on the way back as above; one green, which
+  read again by the finished rig fails three walks of four on looks that began no scan.
+- The refused look retried, alone: seed 1 stuck again; seed 3 22.9 s after due against a bound
+  of 20 s then, since 30, and a 6.1 s gap in the pings; the wall's walk refused by the rig, its
+  samples 6.4 s apart at load 90.
+- **Both changes: two runs, 8 of 8 walks green.** Roams 6-25 s after the crossing (the wall's
+  way out 6.0 and 7.1), -1 to 20 s after due (stepped, 3.8 and 5.1), one each crossing, at most
+  one standing; every look began a scan; no ping gap over 1.2 s; no step of the air late.
+- **The fault, `ROAM_MARGIN_DB` 99** (roaming off), seed 1 and `wall-1`: both fail, every crossing
+  "never roamed".
+
+Tests: `make hull-air-walk` as above; `make hull-air-walk-control` the same rig and bounds for
+wpa_supplicant with NetworkManager's `bgscan`, its decisions marked alike, which fails them where
+wpa_supplicant roams late or twice (one run: seed 2 never roamed out and twice back, seed 3 31.2
+s after due; through the wall 9.2 s after the fall, against netcfgd's 3.8-5.1);
+`make hull-air-roam` and `make hull-air-ft` (the look's change is in the path both take):
+4 cases of 4, and FT-PSK and FT-SAE both a fast transition, the longest ping gap 1.2 s. The C
+suite (`make c-test`, on -01 by `test-run`): every check passed, 11291 lines `ok`.
+
 ## 10.1124 What the gates found red after the switch and UniFi work {#gates-after-switches}
 
 Status:  settled 2026-12-25

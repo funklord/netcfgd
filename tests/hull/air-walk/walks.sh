@@ -1,6 +1,7 @@
 #!/bin/sh
 # Walks of tests/hull/air-walk/run.sh for several seeds at once, three
-# machines each, and their verdicts in seed order.
+# machines each, and their verdicts in seed order; a seed wall-N is seed N's
+# walk through a wall.
 #
 #     sh tests/hull/air-walk/walks.sh HULL WHO SEED...
 #
