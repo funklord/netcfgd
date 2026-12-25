@@ -85,6 +85,10 @@ enum {
 #define ROAM_BELOW_DBM (-70)
 #define ROAM_MARGIN_DB 8
 #define ROAM_FALL_DB   3
+/* After a look that heard another of the network above the link but short of the margin, the
+ * next comes this soon rather than ROAM_LOOK_MS (10.1126): its holder is most often walking
+ * toward it, and one faded probe answer decided the refusal. */
+#define ROAM_NEARER_MS 10000L
 
 typedef struct {
 	const ncfg_station_t *station;
@@ -465,14 +469,16 @@ static int link_signal(holding_t *h, const uint8_t bssid[6], int *dbm, int *aver
 /*
  * Whether another access point of the network held is worth leaving for: read after a look,
  * one heard ROAM_MARGIN_DB above DBM, the link's average. 1 with the reason in the error
- * buffer.
+ * buffer; 0 with NEARER set where the best other was heard above DBM, short of the margin.
  */
-static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm, ncfg_station_point_t *found)
+static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm, ncfg_station_point_t *found,
+    int *nearer)
 {
 	ncfg_station_point_t other;
 	char                 bssid[18];
 	int                  heard;
 
+	*nearer = 0;
 	if (choose(h, &other) != 1 || memcmp(other.bssid, point->bssid, 6) == 0) {
 		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm on average, and no other access "
 		    "point of the network is heard above it", h->station->interface, dbm);
@@ -480,9 +486,16 @@ static int roam_worth(holding_t *h, const ncfg_station_point_t *point, int dbm, 
 	}
 	heard = other.signal / 100;
 	if (heard < dbm + ROAM_MARGIN_DB) {
-		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm on average, and the best other "
-		    "access point is heard at %d, less than %d dB above", h->station->interface, dbm, heard,
-		    ROAM_MARGIN_DB);
+		*nearer = heard > dbm;
+		if (*nearer) {
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm on average, and the best other "
+			    "access point is heard at %d, above it and less than %d dB above: looked for again "
+			    "within %ld s", h->station->interface, dbm, heard, ROAM_MARGIN_DB, ROAM_NEARER_MS / 1000);
+		} else {
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: at %d dBm on average, and the best other "
+			    "access point is heard at %d, less than %d dB above", h->station->interface, dbm, heard,
+			    ROAM_MARGIN_DB);
+		}
 		return 0;
 	}
 	snprintf(bssid, sizeof(bssid), "%02x:%02x:%02x:%02x:%02x:%02x", other.bssid[0], other.bssid[1],
@@ -680,9 +693,14 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 
 			if (roam_heard_at && now >= roam_heard_at) {
 				ncfg_station_point_t other;
+				int                  nearer = 0;
 
 				roam_heard_at = 0;
-				if (roam_worth(h, point, average, &other)) {
+				if (!roam_worth(h, point, average, &other, &nearer)) {
+					if (nearer) {
+						roam_look_at = now + ROAM_NEARER_MS;
+					}
+				} else {
 					ncfg_station_end_t moved_end = NCFG_STATION_BETTER;
 					char               why[NCFG_ERROR_MAX];
 
@@ -729,24 +747,37 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 				if (read && dbm < ROAM_BELOW_DBM && !roam_heard_at && (now >= roam_look_at || fell)) {
 					ncfg_buf_t message;
 
-					if (now >= roam_look_at) {
-						ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the link is at %d dBm, %d on "
-						    "average, below %d: looking for another access point of the network",
-						    h->station->interface, dbm, average, ROAM_BELOW_DBM);
-					} else {
-						ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the link is at %d dBm on average, "
-						    "%d dB below the last look's %d: looking again for another access point of "
-						    "the network", h->station->interface, average, looked_average - average,
-						    looked_average);
-					}
-					looked = 1;
-					looked_average = average;
+					/* **A look the kernel refuses is not a look** (10.1126): one already
+					 * under way -- the last look's, where the link fell 3 dB while it ran
+					 * -- refuses another (EBUSY), and what was read five seconds later was
+					 * that one's, heard where the holder stood ten seconds before. So the
+					 * look is asked for again at the next read, and nothing of it is kept
+					 * until the kernel has taken it. */
 					ncfg_buf_init(&message, 0);
-					(void)tell(h, &message, ncfg_station_look_request(&message, &h->family, h->index,
-					    h->station->ssid, h->station->ssid_length, ncfg_netlink_take_seq(&h->ask),
-					    h->err, h->err_size), NULL);
-					roam_heard_at = now + HEARD_MS;
-					roam_look_at = now + ROAM_LOOK_MS;
+					if (!tell(h, &message, ncfg_station_look_request(&message, &h->family, h->index,
+					        h->station->ssid, h->station->ssid_length, ncfg_netlink_take_seq(&h->ask),
+					        h->err, h->err_size), NULL)) {
+						ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: the link is at %d dBm, %d on "
+						    "average, and a look for another access point did not start: %s; it is "
+						    "asked for again at the next read", h->station->interface, dbm, average,
+						    h->err);
+						h->err[0] = '\0';
+					} else {
+						if (now >= roam_look_at) {
+							ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the link is at %d dBm, %d on "
+							    "average, below %d: looking for another access point of the network",
+							    h->station->interface, dbm, average, ROAM_BELOW_DBM);
+						} else {
+							ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the link is at %d dBm on "
+							    "average, %d dB below the last look's %d: looking again for another "
+							    "access point of the network", h->station->interface, average,
+							    looked_average - average, looked_average);
+						}
+						looked = 1;
+						looked_average = average;
+						roam_heard_at = now + HEARD_MS;
+						roam_look_at = now + ROAM_LOOK_MS;
+					}
 				}
 			}
 			next = roam_heard_at && roam_heard_at < signal_at ? roam_heard_at : signal_at;
