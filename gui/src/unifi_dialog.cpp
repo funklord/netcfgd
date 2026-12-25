@@ -8,7 +8,6 @@
 
 #include "fixed_name.h"
 #include "in_window.h"
-#include "layout.h"
 #include "switch_dialog.h"
 #include "word_checks.h"
 
@@ -251,7 +250,7 @@ ncfg_unifi_access_point_dialog::ncfg_unifi_access_point_dialog(
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	connect(ok, &QPushButton::clicked, this, &ncfg_unifi_access_point_dialog::submit);
 	layout->addWidget(buttons);
-	ncfg_resize_to_screen(this);
+	resize(sizeHint());
 }
 
 bool ncfg_unifi_access_point_dialog::compose(ncfg_unifi_access_point_row *out, QString *why) const
@@ -456,7 +455,7 @@ ncfg_unifi_dialog::ncfg_unifi_dialog(ncfg_connection *connection, const ncfg_uni
 		add_vlan_row(vlan);
 	}
 	show_access_points();
-	ncfg_resize_to_screen(this);
+	resize(sizeHint());
 }
 
 void ncfg_unifi_dialog::add_vlan_row(const ncfg_unifi_vlan_row &vlan)

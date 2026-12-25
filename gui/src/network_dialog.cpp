@@ -1,5 +1,4 @@
 #include "network_dialog.h"
-#include "layout.h"
 #include "choice_edit.h"
 #include "fixed_name.h"
 
@@ -391,8 +390,10 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	 * read "192...." and "opti...", a routes column "ta", and a horizontal
 	 * scroll bar under it all. qtkit's form area asks for all of the form, up
 	 * to nine tenths of the screen, where this resized to it by hand; once
-	 * what the form shows has been chosen. */
-	ncfg_resize_to_screen(this);
+	 * what the form shows has been chosen. The area counts the note and the
+	 * buttons under it, so the whole dialog stays within nine tenths of the
+	 * screen and Save on it (10.1121, 10.1125). */
+	resize(sizeHint());
 }
 
 void ncfg_network_dialog::security_changed()

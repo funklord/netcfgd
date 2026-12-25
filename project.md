@@ -7178,6 +7178,13 @@ bar, a line filled by the program showing its beginning, a menu's tips.
   list under the field as one typed, a window of its own in in-window mode, where Qt on Android
   ends the program while a screen reader runs (10.1111). At 8d2bed8 a name typed opens nothing;
   the check is back, and against 8668e03 it fails, one window more.
+- **`ncfg_resize_to_screen` is gone** (10.1121): qtkit's form area now asks for its form only
+  up to where the window round it, the note and the buttons under it counted, is nine tenths of
+  the screen, and `qtkit_start()` opens every desktop window within its screen with room for a
+  title bar. The seven dialogs that used it resize to their sizeHint() again. dialog_on_screen
+  runs with `qtkit_start()` now, as main() has it: 44 ok. The same code against 8668e03 failed
+  seven: both switch dialogs at 903 pixels on the 900 screen, the access-point, device,
+  firewall-rule, interface and saved-network dialogs at 886.
 
 ## 10.1124 What the gates found red after the switch and UniFi work {#gates-after-switches}
 
@@ -7365,8 +7372,9 @@ reach on any laptop.
   keeps its Save where the click goes.
 - **qtkit was told** (its inbox, 2026-12-25): its header's "one resized to its sizeHint()
   before it is shown gets the rest" is not true of a dialog with anything besides the form, and
-  whether the cap belongs to the window is qtkit's to decide. Until it says, netcfgd's helper
-  stands; it is one function to drop.
+  whether the cap belongs to the window is qtkit's to decide. It decided at 8d2bed8: its form
+  area counts what stands over and under it, and a window opens within its screen. The helper
+  is gone, each dialog resized to its sizeHint() again (10.1125).
 
 ## 10.1120 The fleet tab is fuzznet's machine list {#gui-machine-list}
 

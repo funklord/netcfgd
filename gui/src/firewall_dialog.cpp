@@ -5,7 +5,6 @@
 #include "firewall_dialog.h"
 #include "choice_edit.h"
 #include "in_window.h"
-#include "layout.h"
 #include "word_checks.h"
 
 #include <qtkit/qtkit_fit.h>
@@ -821,7 +820,7 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	connect(save_button, &QPushButton::clicked, this, &ncfg_firewall_rule_dialog::submit);
 	layout->addWidget(buttons);
-	ncfg_resize_to_screen(this);
+	resize(sizeHint());
 
 	chain->setCurrentIndex(chain->findData(chain_name));
 	const ncfg_firewall_chain_row *existing = ncfg_firewall_chain(&this->settings, chain_name);

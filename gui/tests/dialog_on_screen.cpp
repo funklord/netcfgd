@@ -17,6 +17,12 @@
  *   taller than nine tenths of it, which leaves a tenth for a frame and a
  *   panel, and its accepting button wholly inside it.
  *
+ *   netcfgd held the five to the screen by a helper of its own until qtkit
+ *   8d2bed8, whose form area counts what stands over and under it, and which
+ *   opens a window within its screen (10.1125). The helper is gone, and this
+ *   is what says that qtkit's does the work: the program's every mend is on,
+ *   by qtkit_start() as main() has it.
+ *
  * HOW IT STOPS
  *   Each dialog is shown, measured and deleted in turn; nothing waits on an
  *   event loop or a daemon, so it ends when the list does.
@@ -43,6 +49,8 @@
 #include "../src/switch_dialog.h"
 #include "../src/unifi_dialog.h"
 #include "../src/zone_dialog.h"
+
+#include <qtkit/qtkit_start.h>
 
 #include <QApplication>
 #include <QDialogButtonBox>
@@ -135,6 +143,7 @@ int main(int argc, char **argv)
 	}
 	qputenv("QT_QPA_PLATFORM", QByteArray("offscreen:configfile=") + screens.toLocal8Bit());
 	QApplication app(argc, argv);
+	qtkit_start(app);
 	const QRect room = QGuiApplication::primaryScreen()->availableGeometry();
 	check(room.size() == QSize(1280, 900), "the screen is the rig's, 1280x900",
 	    QStringLiteral("%1x%2").arg(room.width()).arg(room.height()));

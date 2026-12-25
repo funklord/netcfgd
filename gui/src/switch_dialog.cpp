@@ -8,7 +8,6 @@
 
 #include "fixed_name.h"
 #include "in_window.h"
-#include "layout.h"
 
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_fit.h>
@@ -408,7 +407,7 @@ ncfg_switch_dialog::ncfg_switch_dialog(ncfg_connection *connection,
 		add_port_row(port);
 	}
 	fill_ports(ncfg_switch_memberships(before.vlans));
-	ncfg_resize_to_screen(this);
+	resize(sizeHint());
 }
 
 void ncfg_switch_dialog::add_vlan_row(int vid, const QString &vlan_name, bool wanted)

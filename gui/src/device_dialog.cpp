@@ -9,7 +9,6 @@
  * without a daemon.
  */
 #include "device_dialog.h"
-#include "layout.h"
 #include "in_window.h"
 #include "word_checks.h"
 #include "choice_edit.h"
@@ -1463,10 +1462,11 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 
 	load();
 	kind_changed();
-	/* At the size of all of its form, up to nine tenths of the screen, once what
-	 * it shows has been chosen (qtkit_form_area), where it opened at 560 by 680
-	 * whatever the form held. */
-	ncfg_resize_to_screen(this);
+	/* At the size of all of its form, once what it shows has been chosen
+	 * (qtkit_form_area), where it opened at 560 by 680 whatever the form held:
+	 * the whole dialog up to nine tenths of the screen, its buttons counted
+	 * (10.1125). */
+	resize(sizeHint());
 }
 
 /* One peer row, with the value in the cells: a table an operator types into,

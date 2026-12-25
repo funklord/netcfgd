@@ -18,7 +18,6 @@
 
 #include <QLabel>
 #include <QObject>
-#include <QScreen>
 #include <QString>
 
 enum class ncfg_layout {
@@ -55,21 +54,6 @@ QWidget *ncfg_labelled(const QString &label, QWidget *field, QWidget *parent);
  * room, which cut "SE -- blank to follow the machine" to "SE -- blank to
  * foll..." on a desktop that had the room (10.990). */
 void ncfg_wide_enough(QLineEdit *field);
-
-/* A dialog round a qtkit_form_area at its sizeHint(), but the whole of it no
- * more than nine tenths of its screen: the form area caps itself there, and
- * the note and buttons under it then took the dialog to the screen's height,
- * its Save below the bottom edge once a title bar was added (10.1121). The
- * form scrolls for what does not fit. Inline, so a window test that builds a
- * dialog from a source list of its own needs no other file for it. */
-inline void ncfg_resize_to_screen(QWidget *dialog)
-{
-	QSize wanted = dialog->sizeHint();
-	if (const QScreen *screen = dialog->screen()) {
-		wanted = wanted.boundedTo(screen->availableGeometry().size() * 9 / 10);
-	}
-	dialog->resize(wanted);
-}
 
 /*
  * Every dialog fits the mobile layout (10.728). The dialogs are the desktop's, but
