@@ -360,7 +360,12 @@ $(FUZZNET_LIB): FORCE
 	@# leave the old file's object in the archive beside the new one: an
 	@# archive takes the first member defining a symbol, so the stale copy
 	@# could be the one linked, silently (project.md 10.894).
-	@want='$(CC) $(FUZZNET_CFLAGS)'; \
+	@#
+	@# And SANITIZE, which reaches fuzznet's own Makefile through MAKEFLAGS and
+	@# turns its sanitizers on there, not through FUZZNET_CFLAGS: a plain build
+	@# after `make SANITIZE=1` kept fuzznet's sanitized objects, and every link
+	@# of them failed on `__asan_report_load1` (10.1132).
+	@want='$(CC) $(FUZZNET_CFLAGS) SANITIZE=$(SANITIZE)'; \
 	want="$$want $$(git -C $(FUZZNET) rev-parse HEAD 2>/dev/null)"; \
 	if [ -d $(FUZZNET_BUILD) ] && [ "$$(cat $(FUZZNET_BUILD)/.built-with 2>/dev/null)" != "$$want" ]; then \
 		echo "c: fuzznet was built otherwise; building it with $$want"; \
