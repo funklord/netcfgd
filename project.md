@@ -7174,6 +7174,10 @@ bar, a line filled by the program showing its beginning, a menu's tips.
   history, and taken away after half a minute unless something else was copied since.
   `gui/tests/let_in_copy` presses Copy and reads the clipboard at once and past the half minute;
   against the old Copy its two checks of the mark and the taking away failed.
+- **choice_typed checks again that typing opens no window**: qtkit's choice edit completed in a
+  list under the field as one typed, a window of its own in in-window mode, where Qt on Android
+  ends the program while a screen reader runs (10.1111). At 8d2bed8 a name typed opens nothing;
+  the check is back, and against 8668e03 it fails, one window more.
 
 ## 10.1124 What the gates found red after the switch and UniFi work {#gates-after-switches}
 
@@ -7947,7 +7951,8 @@ qtkit 6f4959e9 to 8668e03, offered by its inbox notes of 2026-12-23 and 24:
   window's too, where ours broke lines over 260 px on the mobile layout alone.
 - **`qtkit_choice_edit`** took `ncfg_choice_edit`; `choice_edit.h` keeps the country. On a phone
   the names are qtkit's sheet as before (choice_typed). qtkit's completes in a list while typing,
-  and that list is a window in in-window mode: sent to qtkit's inbox.
+  and that list was a window in in-window mode: sent to qtkit's inbox, and gone at qtkit
+  8d2bed8 (10.1125).
 - **`qtkit_form_area`** for the network, interface, access-point and device dialogs, each sized to
   its form once loaded, in place of 10.784's resize and the fixed 560 by 600 and 680.
 - Not taken: the UPnP LAN boxes back into their row (87c28948): with this machine's links the piece

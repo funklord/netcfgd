@@ -101,6 +101,11 @@ int main(int argc, char **argv)
 	type(phone, "eth");
 	QApplication::processEvents();
 	check(phone->text(), "eth", "and what is typed there stays what was typed");
+	/* **Typing opens no window either** (10.1125): qtkit's completed in a
+	 * list under the field as one typed, and that list was a window of its
+	 * own in in-window mode, until qtkit 8d2bed8. */
+	check(QStringLiteral("%1 more windows").arg(windows() - before), "0 more windows",
+	      "and typing there opens no window of its own");
 	qtkit_set_in_window(false);
 
 	printf("choice_typed: %s\n", failures ? "some checks FAILED" : "all checks passed");
