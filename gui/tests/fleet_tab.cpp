@@ -252,6 +252,7 @@ int main(int argc, char **argv)
 	             "reload|hosts|secret|hold|release|turn-on|turn-off)\n"
 	             "  [ \"$2\" = let ] && { echo \"$*\" > \"$FLEET_LOG.let\"; echo 'a may look at the others'; exit 0; }\n"
 	             "  echo \"$*\" >> \"$FLEET_LOG.acts\"\n"
+	             "  case \"$2\" in cc*) sleep 3;; esac\n"
 	             "  [ \"$1\" = secret ] && cat >> \"$FLEET_LOG.input\"\n"
 	             "  [ \"$FLEET_MODE\" = refuse ] && { echo 'ncfg: group has no members' >&2; "
 	             "exit 1; }\n"
@@ -483,11 +484,43 @@ int main(int argc, char **argv)
 			const QString self = first_peer(list);
 			check(self.size() == 64, "  its rows are the node's, read off the window's thread", list->lines().join('\n'));
 			list->choose(self);
+			QStringList told;
+			bool        asking_when_told = true;
+			auto        counted = QObject::connect(&phone, &ncfg_fleet_view::acted, &phone,
+			                                       [&](bool worked, const QString &text) {
+				told << QStringLiteral("%1 %2").arg(worked ? QStringLiteral("done") : QStringLiteral("not done"), text);
+				asking_when_told = list->asking();
+			});
 			const bool held = phone.hold_selected(60);
 
 			check(held && settled(list) &&
 			          list->asked(self).startsWith(QStringLiteral("Keep it up for an hour: Held up")),
 			      "  a hold is fuzznet's, and its answer lands on the row", list->asked(self));
+			/* fuzznet's built-ins are told as they land (its sec 2057): before it, a
+			 * phone's hold was never said to be over. */
+			QElapsedTimer waited_told;
+
+			waited_told.start();
+			while (told.isEmpty() && waited_told.elapsed() < 2000) {
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+			}
+			check(told.size() == 1 && told.first().startsWith(QStringLiteral("done Held up")) && !asking_when_told,
+			      "  and is said over once, as it landed, the row no longer asked of", told.join(QStringLiteral(", ")));
+			/* The node's rows are the tree's, as its built-in read them again: the
+			 * chosen machine's netcfgd peer is found among them. A peer naming no
+			 * machine is its own, by its key's first 16 digits. */
+			QString machine;
+			for (const fzn_estate_row &row : list->rows()) {
+				if (row.peer == self) {
+					machine = row.machine.isEmpty() ? row.peer.left(16) : row.machine;
+				}
+			}
+			bool among = false;
+			for (const fzn_estate_row &row : list->peers_of(machine)) {
+				among = among || row.peer == self;
+			}
+			check(!machine.isEmpty() && among, "  and the tree holds the node's rows, its peer under its machine",
+			      QStringLiteral("machine \"%1\", %2 row(s)").arg(machine).arg(list->rows().size()));
 			char reply[4096] = "";
 			char why[256] = "";
 			int  silent = 0;
@@ -501,6 +534,9 @@ int main(int argc, char **argv)
 			check(phone.hold_selected(0) && settled(list) &&
 			          list->asked(self).startsWith(QStringLiteral("Let it go: Let go")),
 			      "  and so is letting go", list->asked(self));
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+			check(told.size() == 3, "  each said over once", told.join(QStringLiteral(", ")));
+			QObject::disconnect(counted);
 		}
 		node.terminate();
 		if (!node.waitForFinished(5000)) {
@@ -631,6 +667,36 @@ int main(int argc, char **argv)
 		wait();
 		check(view.switch_selected(false), "turn off starts");
 		wait();
+		/* Each action said to be over as its own answer lands (fuzznet sec 2057),
+		 * whichever row is chosen meanwhile: a slow hold of one machine, a quick
+		 * one of another, and the slow one chosen again while both wait. Said by
+		 * polling the chosen row's asking(), the quick one waited out the slow. */
+		{
+			QStringList   told;
+			QElapsedTimer took;
+			auto          counted = QObject::connect(&view, &ncfg_fleet_view::acted, &view,
+			                                         [&](bool, const QString &text) {
+				told << QStringLiteral("%1 at %2 ms").arg(text).arg(took.elapsed());
+			});
+
+			tree->choose(dead);
+			took.start();
+			const bool slow_asked = view.hold_selected(60);
+			tree->choose(up);
+			const bool quick_asked = view.hold_selected(60);
+			tree->choose(dead);
+			wait();
+			const qint64 quick_ms = took.elapsed();
+			const bool   slow_waiting = tree->asking();
+
+			check(slow_asked && quick_asked && told.size() == 1 && quick_ms < 2500 && slow_waiting,
+			      "a quick action is said over as it lands, a slow one still waiting",
+			      told.join(QStringLiteral(", ")) + QStringLiteral("; waited %1 ms").arg(quick_ms));
+			wait();
+			check(told.size() == 2 && !tree->asking(), "  and the slow one as it lands, each told once",
+			      told.join(QStringLiteral(", ")));
+			QObject::disconnect(counted);
+		}
 		QFile acts(log + QStringLiteral(".acts"));
 		QFile input(log + QStringLiteral(".input"));
 		const QByteArray asked = acts.open(QIODevice::ReadOnly) ? acts.readAll() : QByteArray();

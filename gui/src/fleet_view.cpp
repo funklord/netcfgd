@@ -101,6 +101,22 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 		chosen_machine = machine;
 		chosen_peer = peer;
 	});
+	/* Each answer of an asked action or a built-in, told by the tree on the
+	 * window's thread once it is shown and the row is no longer asked of
+	 * (fuzznet sec 2057), so the next action may be asked from `acted`. A
+	 * stopped one is not told, and was never said here. */
+	tree->on_answered([this](const QString &key, const QString &text, const fzn_estate_answer &answer) {
+		qCInfo(ncfg_fleet_log, "%s on %s answered: %s, %s", qPrintable(text), qPrintable(key),
+		       answer.done ? "done" : "not done", qPrintable(answer.words));
+		action_said = answer.words;
+		/* A hold or a switch may have changed the holds: read them again.
+		 * A node's tree has read its rows again itself, holds and all. */
+		if (!node_path) {
+			ask_holds();
+		}
+		draw();
+		emit acted(answer.done, answer.words);
+	});
 	if (auto *rows_shown = tree->findChild<QTreeWidget *>()) {
 		connect(rows_shown, &QTreeWidget::itemDoubleClicked, this,
 		        [this](QTreeWidgetItem *, int) { open_selected(); });
@@ -565,16 +581,13 @@ QString ncfg_fleet_view::key_of(const QString &machine, const QString &peer) con
 	if (!peer.isEmpty()) {
 		return peer;
 	}
-	/* A node's machine is its `host/machine`, not its key's start: the peer of
-	 * it that is one of netcfgd's nodes. */
-	for (const fzn_estate_row &row : node_rows) {
-		if (row.machine.compare(machine, Qt::CaseInsensitive) == 0 && keys.contains(row.peer)) {
+	/* The peer of the chosen machine that is one of netcfgd's nodes, among the
+	 * rows the tree holds (fuzznet sec 2057): a node's machine is its
+	 * `host/machine`, a fed row's its key's first 16 digits, and after a
+	 * built-in the tree's rows are newer than any read made here. */
+	for (const fzn_estate_row &row : tree->peers_of(machine)) {
+		if (keys.contains(row.peer)) {
 			return row.peer;
-		}
-	}
-	for (const QString &key : keys) {
-		if (key.left(16).compare(machine, Qt::CaseInsensitive) == 0) {
-			return key;
 		}
 	}
 	return QString();
@@ -943,7 +956,6 @@ void ncfg_fleet_view::read_node_rows()
 				return;
 			}
 			qCDebug(ncfg_fleet_log, "the node listed %lld rows", (long long)got.size());
-			self->node_rows = got;
 			self->node_read = true;
 			self->tree->set_rows(got);
 			self->draw();
@@ -954,10 +966,8 @@ void ncfg_fleet_view::read_node_rows()
 void ncfg_fleet_view::add_verb(const QString &text,
                                std::function<QStringList(const QString &key)> arguments)
 {
-	QPointer<ncfg_fleet_view> self(this);
-
 	tree->add_asked_action(QString(), text,
-	    [self, arguments](const QString &machine, const QString &peer,
+	    [arguments](const QString &machine, const QString &peer,
 	                      const std::atomic<bool> &stop) -> fzn_estate_answer {
 		fzn_estate_answer answer;
 		/* The peer where the row is one; a machine's row its 16 digits, which
@@ -1000,39 +1010,7 @@ void ncfg_fleet_view::add_verb(const QString &text,
 
 		answer.done = process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 		answer.words = said.isEmpty() ? tr("no answer") : said.section(QLatin1Char('\n'), -1);
-		const bool    worked = answer.done;
-		const QString words = answer.words;
-
-		/* A hold or a switch may have changed the holds: read them again. And
-		 * said to be over once the list has taken the answer, so that the next
-		 * action asked is not refused as one still waiting: looked for in short
-		 * steps from the window's loop, 10 s at most. */
-		QMetaObject::invokeMethod(qApp, [self, worked, words]() {
-			if (!self) {
-				return;
-			}
-			self->action_said = words;
-			self->ask_holds();
-			self->draw();
-			auto                                steps = std::make_shared<int>(0);
-			auto                                told = std::make_shared<std::function<void()>>();
-			std::weak_ptr<std::function<void()>> weak = told;
-
-			/* Weak inside, held by the timer: no cycle left once it is said. */
-			*told = [self, worked, words, steps, weak]() {
-				if (!self) {
-					return;
-				}
-				if (self->tree->asking() && ++*steps < 200) {
-					if (auto again = weak.lock()) {
-						QTimer::singleShot(50, self, [again]() { (*again)(); });
-					}
-					return;
-				}
-				emit self->acted(worked, words);
-			};
-			(*told)();
-		});
+		/* Said in the window by the tree's on_answered, once it has shown it. */
 		return answer;
 	});
 }

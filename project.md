@@ -7073,6 +7073,38 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1133 The machine list says each answer, and holds the rows the tab reads {#gui-machine-list-answered}
+
+Status:  settled 2026-12-25
+Decides: gui-machine-list-answered
+
+fuzznet bd51fac3 (its sec 2057, in the pin 41f9f598) answered the two things 10.1129 kept and
+told it (dirigent 73).
+
+- **An action is said over when the tree says its answer landed.** `on_answered(key, text,
+  answer)` runs on the window's thread once per answer of an asked action or a built-in, after
+  the row is shown and no longer asked of. The tab's one handler sets the words under the list,
+  reads the holds and alarms again on a desktop (a node's tree has read its rows itself), and
+  emits `acted`. It replaces the desktop's poll of `asking()` every 50 ms for 10 s at most, which
+  looked at the *chosen* row: a quick hold asked while a slow one waited, with the slow one
+  chosen again, was said over only when the slow one ended. And a phone's built-ins now say
+  they ended at all, which they never did.
+- **Not told, and nothing here needs it:** an action the person stopped waiting for (it was
+  never said here either), reading a machine's settings, reloading the rows and joining's
+  steps. Reload all, add to group, seal, together and pairing are netcfgd's own `ncfg` runs,
+  not the tree's, and say `acted` as before.
+- **The rows are the tree's.** The copy of the node's rows kept to find a machine's netcfgd
+  peer is gone: `key_of` asks `peers_of(machine)` and takes the first that is one of netcfgd's
+  nodes. That covers a node's machine (its `host/machine`) and a fed row (its key's first 16
+  digits, as fuzznet groups a peer naming no machine), so the search of the members by key
+  prefix went with it; a chosen machine is a row of the tree, so its peers are there. After a
+  built-in the tree's rows are the newer, which the copy was not until the next round.
+- **Tested** by `gui/tests/fleet_tab`: a slow hold (3 s), a quick one asked beside it and the
+  slow row chosen again: the quick one is said over within 2.5 s with the slow one still
+  waiting, then the slow one, each once. On a real node a hold, the switch and letting go are
+  each said over once, the row no longer asked of, and the tree's rows hold the node's peer
+  under its machine.
+
 ## 10.1132 The last week's C under sanitizers and fuzzing {#sanitizer-hunt-2026-12}
 
 Status:  settled 2026-12-25
@@ -7369,10 +7401,11 @@ none of them because they asked on the window's thread (dirigent 65).
   fuzznet's verbs; a hold or a switch is root's netcfgd's `hostup` procedure, judged by the
   person's grant (10.1022, 0347), which no built-in can ask. So the desktop keeps 10.1120's four
   asked actions, each one `ncfg` verb on the action's thread, and the tree has no ask there.
-- **Kept, and told to fuzznet** (its inbox, 20261225T1017Z): a desktop action says it ended
-  (`acted`) only once the tree has taken its answer, found by polling `asking()` every 50 ms for
-  10 s at most, as there is nothing to say an answer landed; and netcfgd keeps its own copy of
-  the node's rows to find a machine's peer, the tree giving none back.
+- **Kept, and told to fuzznet** (its inbox, 20261225T1017Z; answered by its sec 2057, taken in
+  10.1133): a desktop action says it ended (`acted`) only once the tree has taken its answer,
+  found by polling `asking()` every 50 ms for 10 s at most, as there is nothing to say an answer
+  landed; and netcfgd keeps its own copy of the node's rows to find a machine's peer, the tree
+  giving none back.
 - **Tested** by `gui/tests/fleet_tab`: on a scripted node that answers each line a second late,
   the list offers fuzznet's actions once each (Lost or stolen among them, which netcfgd never
   had), and a hold returns at once with the window ticking 8 or more times in 700 ms; on a real

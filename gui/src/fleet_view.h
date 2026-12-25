@@ -135,7 +135,8 @@ signals:
 	void named(const QString &key, const QString &host);
 	/* A round has every answer in. */
 	void finished_round();
-	/* An action has ended, `said` being what the operator is shown. */
+	/* An action has ended, `said` being what the operator is shown: one of
+	 * the tree's once it has shown its answer, so the next may be asked here. */
 	void acted(bool worked, const QString &said);
 
 protected:
@@ -180,8 +181,7 @@ private:
 	/* The socket of the person's own node, where the list is its (10.1129); never
 	 * freed, since the tree's threads are detached and may outlive this view. */
 	const QByteArray             *node_path = nullptr;
-	/* What the node last said its rows are, and whether it has said. */
-	QList<fzn_estate_row>         node_rows;
+	/* Whether the node has said its rows; the rows are the tree's (rows()). */
 	bool                          node_read = false;
 	bool                          node_reading = false;
 	fzn_estate_tree              *tree;
