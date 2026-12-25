@@ -661,6 +661,45 @@ struct ncfg_unifi_device_seen_row {
 	bool    firmware_updatable = false;
 };
 
+/* The private API's rows, read only (10.1115): an empty string and -1 are
+ * what the controller did not give. */
+struct ncfg_unifi_radio_seen_row {
+	QString device;
+	QString device_name;
+	QString radio;
+	QString band;
+	int     channel = -1;
+	int     clients = -1;
+	int     utilisation = -1;
+};
+
+struct ncfg_unifi_bssid_seen_row {
+	QString device;
+	QString device_name;
+	QString bssid;
+	QString essid;
+	QString radio;
+	QString band;
+	int     channel = -1;
+	int     clients = -1;
+};
+
+struct ncfg_unifi_port_seen_row {
+	QString     device;
+	QString     device_name;
+	int         port = -1;
+	QString     name;
+	int         link = -1;
+	int         speed = -1;
+	int         poe_capable = -1;
+	QString     poe_mode;
+	QString     poe_watts;
+	QString     native;
+	QString     tagging;
+	QStringList tagged;
+	QStringList excluded;
+};
+
 struct ncfg_unifi_row {
 	QString name;
 	QString url;
@@ -681,6 +720,11 @@ struct ncfg_unifi_row {
 	QList<ncfg_unifi_device_seen_row>    devices;
 	QString     devices_problem;
 	QStringList owned;
+	bool        private_read = false;
+	QString     private_note;
+	QList<ncfg_unifi_radio_seen_row> radios;
+	QList<ncfg_unifi_bssid_seen_row> bssids;
+	QList<ncfg_unifi_port_seen_row>  ports;
 };
 
 /* One 802.11s mesh (10.588). `channel` -1 where unset; `credential` the

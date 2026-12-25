@@ -60,6 +60,15 @@ ncfg_unifi_view::ncfg_unifi_view(ncfg_connection *connection, QWidget *parent)
 	                                   tr("bands"), tr("enabled"), tr("passphrase") },
 	    QStringLiteral("unifi_broadcasts_note"), this);
 	broadcasts->setObjectName(QStringLiteral("unifi_broadcasts"));
+	air = new ncfg_table_view({ tr("device"), tr("WiFi network"), tr("BSSID"), tr("band"),
+	                            tr("channel"), tr("clients"), tr("radio's clients"),
+	                            tr("air busy") },
+	    QStringLiteral("unifi_air_note"), this);
+	air->setObjectName(QStringLiteral("unifi_air"));
+	ports = new ncfg_table_view({ tr("switch"), tr("port"), tr("name"), tr("link"), tr("PoE"),
+	                              tr("native"), tr("tagged") },
+	    QStringLiteral("unifi_ports_note"), this);
+	ports->setObjectName(QStringLiteral("unifi_ports"));
 
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
@@ -67,6 +76,8 @@ ncfg_unifi_view::ncfg_unifi_view(ncfg_connection *connection, QWidget *parent)
 	layout->addWidget(devices, 1);
 	layout->addWidget(networks, 1);
 	layout->addWidget(broadcasts, 1);
+	layout->addWidget(air, 1);
+	layout->addWidget(ports, 1);
 
 	connect(edit_button, &QPushButton::clicked, this, &ncfg_unifi_view::edit_selected);
 	connect(new_button, &QPushButton::clicked, this, &ncfg_unifi_view::new_controller);
@@ -185,6 +196,7 @@ void ncfg_unifi_view::show_details()
 		                                        : tr("Choose a controller to see what it holds."));
 		networks->set_note(QString());
 		broadcasts->set_note(QString());
+		show_private(ncfg_unifi_row());
 		return;
 	}
 	const ncfg_unifi_row &controller = controllers.at(row);
@@ -205,6 +217,7 @@ void ncfg_unifi_view::show_details()
 		devices->set_note(said);
 		networks->set_note(QString());
 		broadcasts->set_note(QString());
+		show_private(ncfg_unifi_row());
 		return;
 	}
 	QList<QStringList> rows;
@@ -243,4 +256,102 @@ void ncfg_unifi_view::show_details()
 	broadcasts->show_rows(rows);
 	broadcasts->set_note(tr("The WiFi networks the block names or netcfgd made. A passphrase "
 	                        "is compared with the store's by the daemon and never shown."));
+	show_private(controller);
+}
+
+namespace {
+
+/* A number the controller gave, or an empty cell where it did not. */
+QString given(int value, const QString &unit = QString())
+{
+	return value < 0 ? QString() : QString::number(value) + unit;
+}
+
+QString device_of(const QString &name, const QString &mac)
+{
+	return name.isEmpty() ? mac : name;
+}
+
+} /* namespace */
+
+void ncfg_unifi_view::show_private(const ncfg_unifi_row &controller)
+{
+	if (controller.name.isEmpty() || !controller.observed || !controller.reached) {
+		air->show_rows({});
+		ports->show_rows({});
+		air->set_note(QString());
+		ports->set_note(QString());
+		return;
+	}
+	if (!controller.private_read) {
+		air->show_rows({});
+		ports->show_rows({});
+		qCDebug(unifi_view_log(), "unifi %s: no private rows: %s", qUtf8Printable(controller.name),
+		        qUtf8Printable(controller.private_note));
+		air->set_note(controller.private_note.isEmpty()
+		                  ? tr("The controller's private API was not read.")
+		                  : tr("The controller's private API: %1").arg(controller.private_note));
+		ports->set_note(QString());
+		return;
+	}
+	QList<QStringList> rows;
+	QSet<QString>      radios_shown;
+	for (const ncfg_unifi_bssid_seen_row &bssid : controller.bssids) {
+		const ncfg_unifi_radio_seen_row *radio = nullptr;
+		for (const ncfg_unifi_radio_seen_row &one : controller.radios) {
+			if (!bssid.device.isEmpty() && !bssid.radio.isEmpty() && one.device == bssid.device &&
+			    one.radio == bssid.radio) {
+				radio = &one;
+				radios_shown.insert(one.device + QLatin1Char(' ') + one.radio);
+				break;
+			}
+		}
+		rows << QStringList { device_of(bssid.device_name, bssid.device), bssid.essid, bssid.bssid,
+			bssid.band.isEmpty() ? bssid.radio : tr("%1 GHz").arg(bssid.band),
+			given(bssid.channel), given(bssid.clients), radio ? given(radio->clients) : QString(),
+			radio ? given(radio->utilisation, QStringLiteral(" %")) : QString() };
+	}
+	/* A radio with no BSSID still has clients and a channel to show. */
+	for (const ncfg_unifi_radio_seen_row &radio : controller.radios) {
+		if (radios_shown.contains(radio.device + QLatin1Char(' ') + radio.radio)) {
+			continue;
+		}
+		rows << QStringList { device_of(radio.device_name, radio.device), QString(), QString(),
+			radio.band.isEmpty() ? radio.radio : tr("%1 GHz").arg(radio.band),
+			given(radio.channel), QString(), given(radio.clients),
+			given(radio.utilisation, QStringLiteral(" %")) };
+	}
+	air->show_rows(rows);
+	air->set_note(rows.isEmpty()
+	                  ? tr("No access point's radios: the controller has none adopted, or gave "
+	                       "none. Read only, from the controller's private API.")
+	                  : tr("Read only, from the controller's private API on Network %1. An empty "
+	                       "cell is one the controller did not give.")
+	                        .arg(controller.version));
+
+	rows.clear();
+	for (const ncfg_unifi_port_seen_row &port : controller.ports) {
+		QString link = port.link == 1 ? (port.speed > 0 ? tr("up, %1 Mbit/s").arg(port.speed)
+		                                                : tr("up"))
+		             : port.link == 0 ? tr("no link")
+		                              : QString();
+		QString poe = port.poe_capable == 0 ? tr("none")
+		            : port.poe_watts.isEmpty() ? port.poe_mode
+		                                       : tr("%1, %2 W").arg(port.poe_mode, port.poe_watts);
+		QString tagged = port.tagging == QLatin1String("block_all") ? tr("none")
+		               : port.tagging == QLatin1String("auto")
+		                   ? (port.excluded.isEmpty()
+		                          ? tr("all")
+		                          : tr("all but %1").arg(port.excluded.join(QStringLiteral(", "))))
+		               : port.tagging == QLatin1String("custom")
+		                   ? port.tagged.join(QStringLiteral(", "))
+		                   : QString();
+		rows << QStringList { device_of(port.device_name, port.device), given(port.port),
+			port.name, link, poe, port.native, tagged };
+	}
+	ports->show_rows(rows);
+	ports->set_note(rows.isEmpty()
+	                    ? tr("No switch ports: the controller has no switch adopted, or gave none.")
+	                    : tr("Read only. A port's networks are its override's; a port with none "
+	                         "follows its profile, which is not read."));
 }

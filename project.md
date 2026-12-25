@@ -8490,20 +8490,67 @@ another machine, and once 5.9 s for the stations view while the daemon answered 
   answer is drawn; an answer from before a reopen is dropped; four asks make one more read. With
   the read forced onto the window's thread it fails 5 checks.
 
-## 10.1115 Open: UniFi's switch ports and roaming inputs, in its private API only {#unifi-private-api}
+## 10.1115 UniFi's switch ports and roaming inputs, read from its private API and never written {#unifi-private-api}
 
-Status:  open
+Status:  settled 2026-12-25
 Decides: unifi-private-api
 
-The holder's question (dirigent netcfgd/58). UniFi's switch-port VLANs and PoE
-(`rest/device/{id}` `port_overrides`: native, tagged and excluded networks, `poe_mode`)
-and the roaming inputs 0016 and 10.1114 name -- which BSSID is which ESSID on which radio,
-per-radio client count and channel utilisation, from `stat/device`'s `vap_table` and
-`radio_table_stats` -- are only in the controller's web pages' own API, which changes per
-version: Network 11.0 already broke its stats reports. API keys reach those paths on UniFi
-OS too (the PHP client 2.4.3 does so). Carry a version-gated module for them? Best guess:
-yes for the read-only roaming inputs, which a version change can only blind, not misapply;
-no for port writes until the documented API offers them. Nothing of it is built.
+The holder's question (dirigent netcfgd/58): UniFi's switch-port VLANs and PoE and the
+roaming inputs 0016 and 10.1114 name -- which BSSID is which ESSID on which radio, per-radio
+client count and channel utilisation -- are only in the controller's web pages' own API,
+which changes per version (Network 11.0 broke its stats reports). The holder, 2026-12-25:
+**"UniFi private API: read-only."** So it is read, by a module with no write path, and
+nothing of it is ever sent back; port writes wait for the documented API to offer them.
+
+- **`c/src/backend/unifi/private.c`, `ncfg/unifi_private.h`.** Two GETs,
+  `/proxy/network/api/s/SITE/stat/device` and `.../rest/networkconf`, SITE the site's
+  `internalReference` from the Integration API's sites list (letters, digits, `-`, `_`
+  only). Every request goes through one function that takes neither a method, a path nor
+  a body. Same key (`X-API-KEY`) and same pinned connection as 10.1114, no password login:
+  measured on the rig, the key reaches these paths (200), a wrong one is 401
+  `{"error":{"code":401,...}}`, a site the controller has not is 401
+  `api.err.NoSiteContext`.
+- **Gated by version.** Read on Network 10.1 up to, not including, 11.0; on any other
+  `private_note` is "not read: Network X is not one this reads (it reads 10.1 up to 11.0)"
+  and nothing is asked. Tested against 10.6.109; the rest of 10.x is declared, not
+  tested, on the strength of the field names below being 10.6.109's own.
+- **Not given is not zero.** A number is a JSON integer or a string of digits (unpoller's
+  "FlexInt"), a boolean true, false, 0 or 1, a string only a string; anything else --
+  absent, null, a fraction, an object, out of range, a tagging word or radio word this
+  does not know, a network id the site's list has not -- is NULL or -1 and drawn as an
+  empty cell. An answer that is not `{"meta":{"rc":"ok"},"data":[...]}` (an error, the
+  console's HTML while Network starts) is not read, and the note says so; the rest of the
+  controller's observation stands. At most 4096 rows of a kind.
+- **What is read, and from where.** Each field is named by Network 10.6.109's own classes
+  (its ace.jar, read on the rig) and by unpoller's structs (github.com/unpoller/unifi
+  `uap.go`, `types.go`); the paths by the Art-of-WiFi PHP client 1.1.101 (`list_devices`,
+  `list_networkconf`) and the community wiki (ubntwiki.com, the `/proxy/network` prefix).
+  A radio (`radio_table_stats`): `radio`, `channel`, `num_sta`, `cu_total`. A BSSID
+  (`vap_table`): `bssid`, `essid`, `radio`, `channel`, `num_sta`. A port (`port_table`):
+  `port_idx`, `name`, `up`, `speed`, `port_poe`, and `poe_mode` and `poe_power` only for a
+  port with PoE; its networks from the device's `port_overrides` entry for that index
+  (`native_networkconf_id`, `tagged_vlan_mgmt` auto/block_all/custom as 10.6.109's
+  `api/fields/Device.json` allows, `tagged_networkconf_ids`, `excluded_networkconf_ids`),
+  named through `rest/networkconf`'s `_id` (its `external_id` is the Integration API's id,
+  measured). A port with no override says nothing of its networks: its profile is not read.
+- **Surfaced** in the controller's observation (`private_read`, `private_note`, `radios`,
+  `bssids`, `ports`), in `ncfg unifi devices NAME` as lines after the devices, through
+  `ncfg_client_unifis`, and in the window's unifi tab as two read-only tables, `unifi_air`
+  (each BSSID's network with its radio's clients and how busy the air is) and
+  `unifi_ports`, read in the tab's existing off-thread read. The plan reads none of it.
+
+Tests: `unifi_test` (103 checks, 116 with the rig): the gate; fixtures in `c/tests/fixture/unifi-private`
+-- the rig's real answers (no device adopted, so an empty list; its networks; its refusals)
+and an access point and a switch made by hand in the shape above, and the same reshaped,
+each member not given and none misread; the fake controller now answers the private paths
+and records every request: rows in the observation on 10.1.84, none and a note on 11.1.65
+with nothing asked, a refused shape still reached; and private.c read for any method but
+GET. Against the rig (`make hull-unifi-check`, UniFi OS Server 6.0.24, Network 10.6.109):
+read, zero rows -- **the rig has no access point or switch adopted, so every row's parsing
+is tested against fixtures only** -- and every request to the private paths recorded as a
+GET with no body. Fuzz target `unifi_private`, 222,614 runs in 181 s with ASan and UBSan, nothing found. `switch_tab` (36 checks, from 31): the two
+tables, an empty cell for what was not given, no button in either, and a Network not read
+said in place of rows.
 
 ## 10.1114 netcfgd configures a UniFi controller, over its documented API {#unifi-integration}
 
@@ -8554,7 +8601,8 @@ it. So that is what is built, and only that.
   VLAN another network has, and the WiFi networks on it, saying why; while Network starts
   `/v1/info` answers 200 with the console's HTML, which reads as "still starting".
 - `ncfg unifi devices NAME` lists the site's devices, firmware, radios and uplink: the
-  operator's view, and the roam policy's input when it has one (0016, 10.1115).
+  operator's view, and the roam policy's input when it has one (0016); the radios', BSSIDs'
+  and ports' rows from the private API are 10.1115's, read only.
 
 Tests: `unifi_test` (69): the HTTP reader; the block compiled, refused and rendered back;
 the bodies against the members each version's documents require; plans from observations;

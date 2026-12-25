@@ -79,6 +79,8 @@ static const char double_show[] =
     "\"unifi\":[{\"name\":\"lab\",\"url\":\"https://192.0.2.2\",\"api_key\":{\"provider\":\"file\","
     "\"name\":\"k\"},\"certificate\":\"sha256:aa\",\"site\":\"default\"},{\"name\":\"office\","
     "\"url\":\"https://192.0.2.1\",\"api_key\":{\"provider\":\"file\",\"name\":\"k\"},"
+    "\"certificate\":\"sha256:aa\",\"site\":\"default\"},{\"name\":\"newer\","
+    "\"url\":\"https://192.0.2.3\",\"api_key\":{\"provider\":\"file\",\"name\":\"k\"},"
     "\"certificate\":\"sha256:aa\",\"site\":\"default\"}]}\n";
 static const char double_status[] =
     "{\"response\":\"status\",\"links\":[],\"managed_switches\":[{\"name\":\"core\","
@@ -96,7 +98,22 @@ static const char double_status[] =
     "\"bands\":[\"2.4\",\"5\"],\"enabled\":true,\"passphrase_matches\":1}],"
     "\"owned\":[\"vlan staff\",\"access_point Office\"],"
     "\"devices\":[{\"name\":\"Hall AP\",\"model\":\"U7 Pro\",\"state\":\"ONLINE\","
-    "\"firmware\":\"8.0.19\",\"firmware_updatable\":true,\"address\":\"192.0.2.31\"}]},"
+    "\"firmware\":\"8.0.19\",\"firmware_updatable\":true,\"address\":\"192.0.2.31\"}],"
+    "\"private_read\":true,\"radios\":[{\"device\":\"02:00:00:00:00:a1\",\"device_name\":"
+    "\"Hall AP\",\"radio\":\"na\",\"band\":\"5\",\"channel\":36,\"clients\":7,"
+    "\"utilisation\":12},{\"device\":\"02:00:00:00:00:a1\",\"device_name\":\"Hall AP\","
+    "\"radio\":\"ng\",\"band\":\"2.4\",\"channel\":6,\"clients\":-1,\"utilisation\":-1}],"
+    "\"bssids\":[{\"device\":\"02:00:00:00:00:a1\",\"device_name\":\"Hall AP\",\"bssid\":"
+    "\"02:00:00:00:a1:20\",\"essid\":\"Office\",\"radio\":\"na\",\"band\":\"5\","
+    "\"channel\":36,\"clients\":4}],"
+    "\"ports\":[{\"device\":\"02:00:00:00:00:b1\",\"device_name\":\"Rack switch\",\"port\":1,"
+    "\"name\":\"Port 1\",\"link\":1,\"speed\":1000,\"poe_capable\":1,\"poe_mode\":\"auto\","
+    "\"poe_watts\":\"4.32\",\"native\":\"Default\",\"tagging\":\"custom\",\"tagged\":"
+    "[\"staff\"]},{\"device\":\"02:00:00:00:00:b1\",\"device_name\":\"Rack switch\","
+    "\"port\":8,\"name\":\"Uplink\",\"link\":-1,\"speed\":-1,\"poe_capable\":0}]},"
+    "{\"name\":\"newer\",\"reached\":true,\"version\":\"11.1.65\",\"certificate_matches\":1,"
+    "\"private_read\":false,\"private_note\":\"not read: Network 11.1.65 is not one this "
+    "reads (it reads 10.1 up to 11.0)\"},"
     "{\"name\":\"office\",\"reached\":false,\"problem\":\"the controller at https://192.0.2.1 is "
     "not the one recognised\",\"certificate_matches\":0,\"presented\":\"sha256:bb\"}]}\n";
 
@@ -268,6 +285,37 @@ static void against_the_double(const QTemporaryDir &dir)
 	check(cell(broadcasts, 0, 0) == QStringLiteral("Office") && cell(broadcasts, 0, 2) == QStringLiteral("staff") &&
 	          cell(broadcasts, 0, 5) == QStringLiteral("the store's"),
 	      "  and its WiFi broadcasts, the passphrase compared and not shown", cell(broadcasts, 0, 5));
+	QTableWidget *air = table_in(&unifi, "unifi_air");
+	QTableWidget *port_rows = table_in(&unifi, "unifi_ports");
+	check(air && air->rowCount() == 2 && cell(air, 0, 1) == QStringLiteral("Office") &&
+	          cell(air, 0, 2) == QStringLiteral("02:00:00:00:a1:20") &&
+	          cell(air, 0, 3) == QStringLiteral("5 GHz") && cell(air, 0, 5) == QStringLiteral("4") &&
+	          cell(air, 0, 6) == QStringLiteral("7") && cell(air, 0, 7) == QStringLiteral("12 %"),
+	      "  each BSSID's WiFi network, with its radio's clients and how busy it is (10.1115)",
+	      air ? cell(air, 0, 7) : QString());
+	check(air && cell(air, 1, 3) == QStringLiteral("2.4 GHz") && cell(air, 1, 1).isEmpty() &&
+	          cell(air, 1, 6).isEmpty() && cell(air, 1, 7).isEmpty(),
+	      "  a radio with no BSSID still shown, what was not given left empty",
+	      air ? cell(air, 1, 6) : QString());
+	check(port_rows && port_rows->rowCount() == 2 && cell(port_rows, 0, 0) == QStringLiteral("Rack switch") &&
+	          cell(port_rows, 0, 3) == QStringLiteral("up, 1000 Mbit/s") &&
+	          cell(port_rows, 0, 4) == QStringLiteral("auto, 4.32 W") &&
+	          cell(port_rows, 0, 5) == QStringLiteral("Default") &&
+	          cell(port_rows, 0, 6) == QStringLiteral("staff") && cell(port_rows, 1, 3).isEmpty() &&
+	          cell(port_rows, 1, 4) == QStringLiteral("none"),
+	      "  each switch port as it stands: link, PoE and its networks",
+	      port_rows ? QStringList({ cell(port_rows, 0, 3), cell(port_rows, 0, 4), cell(port_rows, 1, 3) })
+	                  .join(QStringLiteral(" | "))
+	            : QString());
+	check(unifi.findChild<QWidget *>(QStringLiteral("unifi_air"))->findChildren<QPushButton *>().isEmpty() &&
+	          unifi.findChild<QWidget *>(QStringLiteral("unifi_ports"))->findChildren<QPushButton *>().isEmpty(),
+	      "  and nothing there writes: neither has a button");
+	select_row(&unifi, "unifi_table", row_of(controllers, QStringLiteral("newer")));
+	check(air && air->rowCount() == 0 && port_rows && port_rows->rowCount() == 0 &&
+	          note_of(&unifi, "unifi_air_note").contains(
+	              QStringLiteral("not read: Network 11.1.65 is not one this reads")),
+	      "a Network the daemon does not read: no rows, and the note says so",
+	      note_of(&unifi, "unifi_air_note"));
 	stop_double(daemon);
 }
 

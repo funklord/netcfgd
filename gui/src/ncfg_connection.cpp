@@ -2651,6 +2651,54 @@ bool ncfg_connection::unifis(QList<ncfg_unifi_row> *out, QString *error)
 		}
 		row.devices_problem = from_c(u.devices_problem);
 		row.owned = string_rows(u.owned, u.owned_count);
+		row.private_read = u.private_read != 0;
+		row.private_note = from_c(u.private_note);
+		for (size_t at = 0; at < u.radio_count; at++) {
+			const ncfg_unifi_radio_seen_t &seen = u.radios[at];
+			ncfg_unifi_radio_seen_row one;
+
+			one.device = from_c(seen.device);
+			one.device_name = from_c(seen.device_name);
+			one.radio = from_c(seen.radio);
+			one.band = from_c(seen.band);
+			one.channel = seen.channel;
+			one.clients = seen.clients;
+			one.utilisation = seen.utilisation;
+			row.radios << one;
+		}
+		for (size_t at = 0; at < u.bssid_count; at++) {
+			const ncfg_unifi_bssid_seen_t &seen = u.bssids[at];
+			ncfg_unifi_bssid_seen_row one;
+
+			one.device = from_c(seen.device);
+			one.device_name = from_c(seen.device_name);
+			one.bssid = from_c(seen.bssid);
+			one.essid = from_c(seen.essid);
+			one.radio = from_c(seen.radio);
+			one.band = from_c(seen.band);
+			one.channel = seen.channel;
+			one.clients = seen.clients;
+			row.bssids << one;
+		}
+		for (size_t at = 0; at < u.port_count; at++) {
+			const ncfg_unifi_port_seen_t &seen = u.ports[at];
+			ncfg_unifi_port_seen_row one;
+
+			one.device = from_c(seen.device);
+			one.device_name = from_c(seen.device_name);
+			one.port = seen.port;
+			one.name = from_c(seen.name);
+			one.link = seen.link;
+			one.speed = seen.speed;
+			one.poe_capable = seen.poe_capable;
+			one.poe_mode = from_c(seen.poe_mode);
+			one.poe_watts = from_c(seen.poe_watts);
+			one.native = from_c(seen.native);
+			one.tagging = from_c(seen.tagging);
+			one.tagged = string_rows(seen.tagged, seen.tagged_count);
+			one.excluded = string_rows(seen.excluded, seen.excluded_count);
+			row.ports << one;
+		}
 		out->append(row);
 	}
 	ncfg_unifis_free(&found);
