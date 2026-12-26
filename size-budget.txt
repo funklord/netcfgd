@@ -1212,4 +1212,11 @@ netcfgd
 # (e04eda16), +128; the station waiting out its look before a first join (64948e5f), +2,232.
 # Builds on the ml350 measured about 45 KB more at the same commits in trees not built
 # clean; those figures were not the code's.
-total 5596000
+#
+# 2026-12-26, 5,694,000. 5,693,576 measured at the wide reads (10.1137) by a plain make built
+# clean on the NAS; master before them, 787d32b6, 5,594,760 the same way. fuzznet 41f9f598 to
+# 52d1cfe4 alone, +94,176: 33 commits, the wide call of another host (its sec 2082) among
+# them, and rounds by bucket sums, a follower taking TERM again, the hand-over to a program
+# with a way off -- fuzznet's, not netcfgd's. The wide reads themselves, +4,640: the binary
+# call of another host in the client (ncfg_fuzznet_call.o) and each procedure told its room.
+total 5694000
