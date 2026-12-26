@@ -1219,4 +1219,11 @@ netcfgd
 # them, and rounds by bucket sums, a follower taking TERM again, the hand-over to a program
 # with a way off -- fuzznet's, not netcfgd's. The wide reads themselves, +4,640: the binary
 # call of another host in the client (ncfg_fuzznet_call.o) and each procedure told its room.
-total 5694000
+#
+# 2026-12-26, 5,735,000. 5,734,664 measured at the names past ASCII (10.1138) by a plain make
+# built clean on the NAS; 5,693,576 at c8dd45de the same way (10.1137). fuzznet 52d1cfe4 to
+# 800ee47c alone, 5,730,344, +36,768: 4 commits, the change journal's watcher kept by the node
+# (6f4e3748) and setting values in UTF-8 that draws (fef133cc, its sec 2087) among them --
+# fuzznet's, not netcfgd's. The names themselves, +4,320: a name unescaped and held to
+# fuzznet's rule, the operators' names, a hostname written escaped, `ncfg alarms` drawn.
+total 5735000
