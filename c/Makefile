@@ -81,7 +81,8 @@ SRCS = $(filter-out src/main/%,$(wildcard src/*/*.c)) $(wildcard src/*/*/*.c)
 #
 # One source, two builds, two objects. The file is still shared; only the
 # output is ours.
-SHARED_SRCS = ../client/ncfg_json.c ../client/ncfg_fuzznet.c ../client/ncfg_wgquick.c
+SHARED_SRCS = ../client/ncfg_json.c ../client/ncfg_fuzznet.c ../client/ncfg_wgquick.c \
+	      ../client/ncfg_fuzznet_call.c
 SHARED_OBJS = $(notdir $(SHARED_SRCS:.c=.o))
 
 # **And kept OUT of the archive**, which is the other half of sharing it.
@@ -313,8 +314,12 @@ FUZZNET_SYSLIBS = $(shell nm $(FUZZNET_LIB) 2>/dev/null | grep -q ' U ZSTD_' && 
 
 # Only the node module includes fuzznet, so only it is given fuzznet's paths:
 # nothing else in this tree may reach a fuzznet header (`ncfg/node.h` names no
-# fuzznet type), and the flags stay out of every other object.
+# fuzznet type), and the flags stay out of every other object. **And the
+# client's binary call of another host**, `ncfg_fuzznet_call.c`, which is
+# fuzznet's typed client and nothing else (project.md 10.1137).
 NODE_CFLAGS = -I$(FUZZNET) -I$(FUZZNET)/wire/generated $(FUZZNET_DEFS) $(FUZZNET_BOUNDS)
+ncfg_fuzznet_call.o: CFLAGS += $(NODE_CFLAGS)
+ncfg_fuzznet_call.o: | $(FUZZNET_LIB)
 # **fuzznet's node loop is always linked** (decision 0311, doc/journal.md 10.684):
 # fuzznet is netcfgd's store and its protocols, not an option. It was a build
 # option, `NODE_SERVE=1`, while what it cost was open: the installed program
@@ -513,6 +518,8 @@ test: $(TESTS) $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
 	timeout 400 sh tests/node_fleet.sh || fail="$$fail tests/node_fleet.sh"; \
 	echo "== tests/host_user.sh"; \
 	timeout 120 sh tests/host_user.sh || fail="$$fail tests/host_user.sh"; \
+	echo "== tests/node_wide.sh"; \
+	timeout 210 sh tests/node_wide.sh || fail="$$fail tests/node_wide.sh"; \
 	echo "== tests/hostup.sh"; \
 	timeout 140 sh tests/hostup.sh || fail="$$fail tests/hostup.sh"; \
 	echo "== tests/node_at_root.sh"; \
@@ -641,8 +648,10 @@ SYNTAX_CFLAGS = $(filter-out -MMD -MP,$(CFLAGS))
 # it (10.1099) the gate stopped at its headers, which no other source sees.
 syntax: | $(FUZZNET_LIB) $(MBEDTLS)/library/nist_kw.c
 	@$(CC) $(SYNTAX_CFLAGS) -Werror -fsyntax-only \
-		$(filter-out $(NODE_SRCS) $(MBEDTLS_SRCS),$(SRCS)) $(PROGRAM_SRCS) $(SHARED_SRCS)
-	@$(CC) $(SYNTAX_CFLAGS) $(NODE_CFLAGS) -Werror -fsyntax-only $(NODE_SRCS)
+		$(filter-out $(NODE_SRCS) $(MBEDTLS_SRCS),$(SRCS)) $(PROGRAM_SRCS) \
+		$(filter-out ../client/ncfg_fuzznet_call.c,$(SHARED_SRCS))
+	@$(CC) $(SYNTAX_CFLAGS) $(NODE_CFLAGS) -Werror -fsyntax-only $(NODE_SRCS) \
+		../client/ncfg_fuzznet_call.c
 	@$(CC) $(SYNTAX_CFLAGS) -I$(MBEDTLS)/include $(MBEDTLS_DEFS) -Werror -fsyntax-only \
 		$(MBEDTLS_SRCS)
 	@printf 'syntax: %s read %s source(s) with no warning\n' "$(CC)" \

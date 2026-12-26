@@ -500,6 +500,33 @@ static size_t serve_remote(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], int 
 	return n + 2u;
 }
 
+/*
+ * How long an answer may be and still reach its caller whole (fuzznet secs 863,
+ * 2082), `*cap` cut to it. Where the caller reads bytes -- a binary caller on
+ * this machine, or another host that asked wide -- fuzznet says how many, a page
+ * is that long, and a 7 KB status is one call where it was eight (project.md
+ * 10.1137); 0 is returned, for no escaped bound. Else the answer is escaped onto
+ * one reply line, a text caller's or a host's from before, and that bound is
+ * returned: fuzznet's FZN_DAEMON_CALL_ESCAPED_MAX, which this computed as
+ * FZN_REPLY_MAX - 5 until fuzznet named it.
+ */
+static size_t answer_room(const char *procedure, size_t *cap)
+{
+	const size_t room = fzn_daemon_call_room();
+
+	if (room) {
+		if (room < *cap) {
+			*cap = room;
+		}
+		ncfg_log_emitf("node", NCFG_LOG_DEBUG, "`%s` is read whole: %zu bytes of room",
+		    procedure, *cap);
+		return 0u;
+	}
+	ncfg_log_emitf("node", NCFG_LOG_DEBUG, "`%s` is escaped onto a line: %u bytes once escaped",
+	    procedure, (unsigned)FZN_DAEMON_CALL_ESCAPED_MAX);
+	return FZN_DAEMON_CALL_ESCAPED_MAX;
+}
+
 /* A call of `status` (fuzznet's sec 853): the arguments as text, the caller
  * as netcfgd's. fuzznet calls it only for an estate member or for a local
  * caller this node's permits let call. */
@@ -507,6 +534,7 @@ static size_t serve_status(void *ctx, const uint8_t *caller, const fzn_peer_t *f
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	ncfg_peer_t peer;
+	size_t      escaped;
 
 	(void)ctx;
 	if (!serving || !serving->call || (!caller && !from && !ncfg_node_visiting(NULL))) {
@@ -515,12 +543,10 @@ static size_t serve_status(void *ctx, const uint8_t *caller, const fzn_peer_t *f
 	if (!caller && from) {
 		peer_of(from, &peer);
 	}
-	/* The most an answer may be, escaped, and still reach its caller, here
-	 * or across hosts: fuzznet's own bound (its sec 863), which this
-	 * computed as FZN_REPLY_MAX - 5 until fuzznet named it. */
+	escaped = answer_room(NCFG_NODE_PROCEDURE_STATUS, &cap);
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_STATUS, caller,
 	    caller || !from ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
-	    FZN_DAEMON_CALL_ESCAPED_MAX);
+	    escaped);
 }
 
 /* A call of `eventlog` (10.731): the same shape, its own name. */
@@ -528,6 +554,7 @@ static size_t serve_eventlog(void *ctx, const uint8_t *caller, const fzn_peer_t 
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	ncfg_peer_t peer;
+	size_t      escaped;
 
 	(void)ctx;
 	if (!serving || !serving->call || (!caller && !from)) {
@@ -536,9 +563,10 @@ static size_t serve_eventlog(void *ctx, const uint8_t *caller, const fzn_peer_t 
 	if (!caller) {
 		peer_of(from, &peer);
 	}
+	escaped = answer_room(NCFG_NODE_PROCEDURE_EVENTLOG, &cap);
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_EVENTLOG, caller,
 	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
-	    FZN_DAEMON_CALL_ESCAPED_MAX);
+	    escaped);
 }
 
 /* A call of `hosts` (0314): the same shape, its own name. */
@@ -546,6 +574,7 @@ static size_t serve_hosts(void *ctx, const uint8_t *caller, const fzn_peer_t *fr
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	ncfg_peer_t peer;
+	size_t      escaped;
 
 	(void)ctx;
 	if (!serving || !serving->call || (!caller && !from)) {
@@ -554,9 +583,10 @@ static size_t serve_hosts(void *ctx, const uint8_t *caller, const fzn_peer_t *fr
 	if (!caller) {
 		peer_of(from, &peer);
 	}
+	escaped = answer_room(NCFG_NODE_PROCEDURE_HOSTS, &cap);
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_HOSTS, caller,
 	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
-	    FZN_DAEMON_CALL_ESCAPED_MAX);
+	    escaped);
 }
 
 /* A call of `ask` (0312): the same shape, its own name. */
@@ -564,6 +594,7 @@ static size_t serve_ask(void *ctx, const uint8_t *caller, const fzn_peer_t *from
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	ncfg_peer_t peer;
+	size_t      escaped;
 
 	(void)ctx;
 	if (!serving || !serving->call || (!caller && !from && !ncfg_node_visiting(NULL))) {
@@ -572,9 +603,10 @@ static size_t serve_ask(void *ctx, const uint8_t *caller, const fzn_peer_t *from
 	if (!caller && from) {
 		peer_of(from, &peer);
 	}
+	escaped = answer_room(NCFG_NODE_PROCEDURE_ASK, &cap);
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_ASK, caller,
 	    caller || !from ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
-	    FZN_DAEMON_CALL_ESCAPED_MAX);
+	    escaped);
 }
 
 /* A call of `askview` (10.1023): `ask` for reads alone. */
@@ -582,6 +614,7 @@ static size_t serve_ask_view(void *ctx, const uint8_t *caller, const fzn_peer_t 
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	ncfg_peer_t peer;
+	size_t      escaped;
 
 	(void)ctx;
 	if (!serving || !serving->call || (!caller && !from && !ncfg_node_visiting(NULL))) {
@@ -590,9 +623,10 @@ static size_t serve_ask_view(void *ctx, const uint8_t *caller, const fzn_peer_t 
 	if (!caller && from) {
 		peer_of(from, &peer);
 	}
+	escaped = answer_room(NCFG_NODE_PROCEDURE_ASK_VIEW, &cap);
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_ASK_VIEW, caller,
 	    caller || !from ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
-	    FZN_DAEMON_CALL_ESCAPED_MAX);
+	    escaped);
 }
 
 /* A call of `askpart` (10.695): a piece of a long request. Its answer is a
@@ -601,6 +635,7 @@ static size_t serve_ask_part(void *ctx, const uint8_t *caller, const fzn_peer_t 
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	ncfg_peer_t peer;
+	size_t      escaped;
 
 	(void)ctx;
 	if (!serving || !serving->call || (!caller && !from && !ncfg_node_visiting(NULL))) {
@@ -609,9 +644,10 @@ static size_t serve_ask_part(void *ctx, const uint8_t *caller, const fzn_peer_t 
 	if (!caller && from) {
 		peer_of(from, &peer);
 	}
+	escaped = answer_room(NCFG_NODE_PROCEDURE_ASK_PART, &cap);
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_ASK_PART, caller,
 	    caller || !from ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
-	    FZN_DAEMON_CALL_ESCAPED_MAX);
+	    escaped);
 }
 
 /* A call of `do` (10.708), the shape `ask`'s calls take. */
@@ -619,6 +655,7 @@ static size_t serve_do(void *ctx, const uint8_t *caller, const fzn_peer_t *from,
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	ncfg_peer_t peer;
+	size_t      escaped;
 
 	(void)ctx;
 	if (!serving || !serving->call || (!caller && !from)) {
@@ -627,9 +664,10 @@ static size_t serve_do(void *ctx, const uint8_t *caller, const fzn_peer_t *from,
 	if (!caller) {
 		peer_of(from, &peer);
 	}
+	escaped = answer_room(NCFG_NODE_PROCEDURE_DO, &cap);
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_DO, caller,
 	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
-	    FZN_DAEMON_CALL_ESCAPED_MAX);
+	    escaped);
 }
 
 /* A call of `alarms` (10.1026): the same shape, its own name. */
@@ -637,6 +675,7 @@ static size_t serve_alarms(void *ctx, const uint8_t *caller, const fzn_peer_t *f
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	ncfg_peer_t peer;
+	size_t      escaped;
 
 	(void)ctx;
 	if (!serving || !serving->call || (!caller && !from)) {
@@ -645,9 +684,10 @@ static size_t serve_alarms(void *ctx, const uint8_t *caller, const fzn_peer_t *f
 	if (!caller) {
 		peer_of(from, &peer);
 	}
+	escaped = answer_room(NCFG_NODE_PROCEDURE_ALARMS, &cap);
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_ALARMS, caller,
 	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
-	    FZN_DAEMON_CALL_ESCAPED_MAX);
+	    escaped);
 }
 
 /* A call of `grant` (10.1025): the same shape, its own name. */
@@ -655,6 +695,7 @@ static size_t serve_grant(void *ctx, const uint8_t *caller, const fzn_peer_t *fr
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	ncfg_peer_t peer;
+	size_t      escaped;
 
 	(void)ctx;
 	if (!serving || !serving->call || (!caller && !from)) {
@@ -663,9 +704,10 @@ static size_t serve_grant(void *ctx, const uint8_t *caller, const fzn_peer_t *fr
 	if (!caller) {
 		peer_of(from, &peer);
 	}
+	escaped = answer_room(NCFG_NODE_PROCEDURE_GRANT, &cap);
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_GRANT, caller,
 	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
-	    FZN_DAEMON_CALL_ESCAPED_MAX);
+	    escaped);
 }
 
 /* A call of `hostup` (10.1022): the same shape, its own name. */
@@ -673,6 +715,7 @@ static size_t serve_hostup(void *ctx, const uint8_t *caller, const fzn_peer_t *f
     const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap)
 {
 	ncfg_peer_t peer;
+	size_t      escaped;
 
 	(void)ctx;
 	if (!serving || !serving->call || (!caller && !from)) {
@@ -681,9 +724,10 @@ static size_t serve_hostup(void *ctx, const uint8_t *caller, const fzn_peer_t *f
 	if (!caller) {
 		peer_of(from, &peer);
 	}
+	escaped = answer_room(NCFG_NODE_PROCEDURE_HOSTUP, &cap);
 	return serving->call(serving->context, NCFG_NODE_PROCEDURE_HOSTUP, caller,
 	    caller ? NULL : &peer, (const char *)args, args_len, (char *)answer, cap,
-	    FZN_DAEMON_CALL_ESCAPED_MAX);
+	    escaped);
 }
 
 static const fzn_daemon_procedure_t procedures[] = {

@@ -110,8 +110,12 @@ int main(int argc, char **argv)
 					 * that answers and closes first breaks its send, which
 					 * failed this check about one run in four. */
 					size_t got = 0;
+					/* A pane's read of the node comes in binary first (10.1137),
+					 * two bytes of length leading, with no newline to wait for:
+					 * it is turned away at its first byte, or this fake would sit
+					 * on it while the cursor's reads queued behind. */
 					while (got < sizeof(line) && read(fd, line + got, 1) == 1 &&
-					       line[got++] != '\n') {
+					       line[got++] != '\n' && (unsigned char)line[0] >= 0x20) {
 					}
 					/* The estate's own looks come here too, off the window's
 					 * thread and at any moment (10.1104): only the cursor's
@@ -189,7 +193,7 @@ int main(int argc, char **argv)
 						_exit(1);
 					}
 					while (got < sizeof(line) && read(fd, line + got, 1) == 1 &&
-					       line[got++] != '\n') {
+					       line[got++] != '\n' && (unsigned char)line[0] >= 0x20) {
 					}
 					if (got >= 12 && memcmp(line, "rrpc events ", 12) == 0) {
 						sleep(2);

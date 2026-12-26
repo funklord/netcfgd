@@ -357,7 +357,8 @@ $(ANDROID_NODE_LIB): $(ANDROID_NODE_SRCS) $(ANDROID_NODE_HDRS) \
 # The phone's C, read by the NDK's compiler and against its libc: an
 # `explicit_bzero` Android does not have stopped the app building from 0.91 on,
 # and nothing said so until somebody built one. Seconds; a whole APK is not.
-PHONE_C = $(addprefix ../client/,ncfg_json.c ncfg_client.c ncfg_fuzznet.c ncfg_wgquick.c) \
+PHONE_C = $(addprefix ../client/,ncfg_json.c ncfg_client.c ncfg_fuzznet.c ncfg_wgquick.c \
+	ncfg_fuzznet_call.c) \
 	$(ANDROID_NODE_SRCS)
 .PHONY: phone-c
 phone-c:

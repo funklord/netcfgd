@@ -941,7 +941,11 @@ void ncfg_fleet_view::read_node_rows()
 		fzn_rpc_init(client.get());
 		if ((size_t)path.size() < sizeof(client->node_socket)) {
 			memcpy(client->node_socket, path.constData(), (size_t)path.size() + 1u);
+			/* One call of fuzznet's typed client at a time in the process (its
+			 * sec 1418): a pane's read of another host is one too (10.1137). */
+			ncfg_fuzznet_rpc_hold(1);
 			got = fzn_estate_rows(client.get(), &answered);
+			ncfg_fuzznet_rpc_hold(0);
 		}
 		const QString why = answered ? QString() : QString::fromUtf8(client->error);
 

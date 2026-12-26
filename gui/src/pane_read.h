@@ -150,6 +150,7 @@ private:
 		std::function<void()>     next;
 		qint64                    said = 0;
 		bool                      out = false;
+		bool                      drawn = false;
 	};
 
 	template <typename T>
@@ -218,6 +219,13 @@ private:
 			}
 			show(result);
 			shown = true;
+			/* Once a pane: the moment a window's first read is drawn, which a
+			 * phone's cold start is timed by (10.1122, 10.1137). */
+			if (!st->drawn) {
+				st->drawn = true;
+				qCInfo(pane_read_log(), "the %s pane's first answer is drawn, %lld ms after it was asked",
+				       st->what, (long long)took);
+			}
 		}
 		if (st->next) {
 			std::function<void()> next = std::move(st->next);

@@ -7073,6 +7073,78 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1137 Another host's status is one call, read wide {#rrpc-wide-read}
+
+Status:  settled 2026-12-26
+Decides: rrpc-wide-read
+
+dirigent 89, the rest of 10.1122: a status of 7 KB read at another host was eight calls, one a
+page of about a kilobyte, each asked once the one before was answered -- 0.5 s apiece on a
+phone's dozing Wi-Fi. fuzznet answered it (its sec 2082, asked of it by netcfgd): a binary call
+of another host is asked wide and answered in one burst of pieces, up to 64 KiB, and a procedure
+learns by `fzn_daemon_call_room()` how many bytes its caller reads whole.
+
+- **The pin** is fuzznet 52d1cfe4 (from 41f9f598), in its own commit. Not 6f4e3748, the next
+  and fuzznet's master: it links the change journal's watcher into the node, and its
+  `<sys/fanotify.h>` is not in the NDK, so the phone's node did not build. fuzznet was told
+  (inbox 20261226T0109Z), with the next point.
+- **The host**: each procedure netcfgd offers (`node.c`, `answer_room`) pages by the caller's
+  room where fuzznet gives one, and by FZN_DAEMON_CALL_ESCAPED_MAX, escaped onto a line, where
+  it gives 0 -- a text caller, or a host from before asking. It says which, at debug, a line a
+  call, which is what the test counts.
+- **The asker**: `fuzznet_page` asks `status`, `ask` and `askview` at a host by
+  `fzn_rpc_procedure_at` (`client/ncfg_fuzznet_call.c`) before the text line, into a page of
+  64 KiB. It asks in text instead where that is not the way: a node that takes no binary call,
+  a host this user is logged in at (asked in text, fuzznet sec 1835), a procedure the host
+  does not know (whose text refusal `askview`'s fallback reads, 10.1023), and a node waiting
+  on a peer. A refusal, a silence or a failed procedure is said, not asked again, so a write
+  never runs twice. A host from before is fuzznet's to fall back from: refused at once, asked
+  the old way and remembered so for an hour; its pages, a kilobyte, come back by the same
+  binary call.
+- **Who has it**: the file needs fuzznet's typed client, so it is linked only where that is --
+  `netcfgd` (so `ncfg ... --at`) and the window, by `gui/fuzznet_tree.pri`, the phone's
+  included. `client/ncfg_fuzznet.c` names it weakly: the TDE module, the NetworkManager
+  adapter and a window test without the file ask in text as before.
+- **One call at a time**: fuzznet's typed client builds and reads in static room (its sec
+  1418), and the window reads its panes on a pool of threads. The calls take a process lock,
+  `ncfg_fuzznet_rpc_hold`, which the fleet tab's read of the node's rows takes too. fuzznet's
+  own views asking from threads (the pairing view, the machine list's actions) take none;
+  fuzznet was asked for room of its own per thread.
+- **Timed on a phone**: each pane logs its first answer drawn (`netcfgd.gui.read`, "the links
+  pane's first answer is drawn, N ms after it was asked"), so a cold start is timed from the
+  process's start to it in logcat. Seven cold starts on a hull phone (x86_64 APK of this tree,
+  the app and its node killed before each, ml350 at load 30 to 60): the links pane's first read
+  drawn 1.2 to 1.6 s after it was asked, median 1.34 -- 1.8 to 4.0 s as 8 calls in 10.1122 --
+  and the app's start to the links drawn 3.6 to 4.9 s, median 4.0 (10.1122's after: 3.7 to 7.2,
+  median 4.3). What is left is the window's own start: the pane is asked about 2.5 s after the
+  app's. The first call after the node started was answered within 2.2 s of that start in all
+  seven: fuzznet's open 10.1 s (its sec 2082) was not seen, and it was told so, the phone's end
+  only (20261226T0308Z). The calls a read takes on the phone were not counted there: the rig's
+  host logs below debug.
+- **fuzznet past 52d1cfe4**, for the next pin: fef133cc lets setting values be UTF-8 (its sec
+  2087). `ncfg_fuzznet_host_name` takes a `host/name` of ASCII letters, digits, `.`, `_` and
+  `-` only and otherwise shows the key, so a name past ASCII is not shown until that is
+  widened; `daemon_holds.c` compares and sets `host/name` as text.
+
+**Tested** by `c/tests/node_wide.sh`, in `make test`: a host with 24 more links, a status of
+33 KB, and this user's host joined to it. `ncfg status --at` is one call of `status`, read
+whole, and `ncfg plan --at` one of `ask`; the same status paged in text, as every read was
+before, is 38 calls, each escaped onto a line. A host from before is the installed netcfgd 0.97
+on the same store first (`NCFG_OLD_NETCFGD`; said loudly where there is none): read whole
+through the wide ask's refusal, the user's host saying it asked the old way. Each half undone
+by hand fails "in one call of `status`, read whole (0)": the asker never asking in binary, and
+the host never paging by the room. `gui/tests/node_menu`'s fake node read a request to its
+newline, so a pane's binary read sat in it for its whole wait and the cursor's reads behind it
+went unanswered (1 check failed in the full run): it turns a binary request away at its first
+byte, and passed 4 of 4 alone.
+
+**Checked**: `make c-test` on the NAS by `test-run`, every check passed (node_wide with the
+NAS's 0.97 as the host from before); `client_test` 449 ok; the 60 window tests on the NAS, all
+passing but node_menu, mended as above; `make hull-home` 277 ok, every verdict ok, no ping
+lost; `hull-phone-reader` 15 ok and `hull-phone-visit` 3 ok on an x86_64 APK of this tree.
+**Size**, a plain make built clean on the NAS: 5,594,760 at 787d32b6, 5,688,936 with the pin
+alone (+94,176, fuzznet's), 5,693,576 with this (+4,640); the budget is raised to 5,694,000.
+
 ## 10.1136 No page makes the window taller than a phone's screen {#gui-phone-height}
 
 Status:  settled 2026-12-26
@@ -8105,8 +8177,9 @@ view and code reader (`gui/src/phone/pair_view`, `code_reader`, 10.720) are gone
       as it showed it. It now leaves the pane in front to that read (`main_window.cpp`), and
       `gui/tests/window_start`, a window over a daemon a second slow, holds that no pane is
       asked again while its first read is out (failed before: "the links pane is asked again
-      while a read is out"). Not yet measured on a phone. fuzznet was told
-      (20261225T1831Z): fewer, larger answers are the next factor, and they are its to choose.
+      while a read is out"). fuzznet was told (20261225T1831Z): fewer, larger
+      answers are the next factor, and they are its to choose. It chose (its sec 2082): a
+      status is one call since 10.1137, which has the phone's figures after it.
   - **A rig stopped now ends** (`common.sh`): its trap cleaned up on INT and TERM and let the
     script go on, so a `visit.sh` stopped while its phone had gone offline went on through its
     looks with no phone and no work directory. Two `visit.sh` runs at load 40 to 50 found the

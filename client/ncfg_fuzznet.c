@@ -26,8 +26,10 @@
 #include <time.h>
 #include <unistd.h>
 
-/* A page unescaped: one local reply line (1024) or a remote answer (4096). */
-#define PAGE_CAP 8192u
+/* A page unescaped: one local reply line (1024), or another host's answer read
+ * in binary, as wide as fuzznet lets one be (FZN_DAEMON_CALL_WIDE_MAX, its sec
+ * 2082; 10.1137). */
+#define PAGE_CAP 65536u
 
 static void say(char *err, size_t err_size, const char *format, ...)
 {
@@ -642,6 +644,40 @@ static int fuzznet_page(void *context, size_t from, char *page, size_t cap, size
 	int            silent = 0;
 	long           n;
 
+	/*
+	 * **Another host's page in binary first** (10.1137): `rrpc ... at HOST` in
+	 * text is a call whose answer is escaped onto one line, about 1 KB of a
+	 * status, so a 7 KB one took eight calls, each waiting on the one before --
+	 * 0.5 s apiece on a phone's dozing Wi-Fi (10.1122). In binary the host
+	 * answers as wide as both let, the whole status in one. A program without
+	 * fuzznet's client, or a node or host that cannot, is asked in text below.
+	 */
+	if (asked->host && !asked->eventlog && !asked->wait_ms && ncfg_fuzznet_call_at) {
+		const char *request = asked->staged[0] ? asked->staged : asked->request;
+		const char *procedure = !asked->request ? "status"
+		    : asked->via_root && !asked->staged[0] && !asked->by_ask &&
+		            !ncfg_fuzznet_request_writes(request)
+		        ? "askview" : "ask";
+		char        why[256] = "";
+		int         wrote = request ? snprintf(line, sizeof(line), "%zu %s", from, request)
+		                            : snprintf(line, sizeof(line), "%zu", from);
+		int         said;
+
+		if (wrote <= 0 || (size_t)wrote >= sizeof(line)) {
+			say(err, err_size, "the request is too long for one call: %zu bytes",
+			    strlen(request ? request : ""));
+			return 0;
+		}
+		said = ncfg_fuzznet_call_at(asked->path, asked->host, procedure, line, (size_t)wrote,
+		    page, cap, length, why, sizeof(why));
+		if (said > 0) {
+			return 1;
+		}
+		if (said == 0) {
+			say_refusal(why, asked->host, err, err_size);
+			return 0;
+		}
+	}
 	if (asked->eventlog) {
 		(void)snprintf(line, sizeof(line), "rrpc eventlog %s", asked->eventlog);
 		if (asked->eventlog[0] != '-') {

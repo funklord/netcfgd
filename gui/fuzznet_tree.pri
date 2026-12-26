@@ -11,6 +11,11 @@ FUZZNET_ROOT = $$PWD/../fuzznet
 INCLUDEPATH += $$FUZZNET_ROOT
 SOURCES += $$FUZZNET_ROOT/gui/estate_tree.cpp
 HEADERS += $$FUZZNET_ROOT/gui/estate_tree.h
+# **And the client's binary call of another host** (project.md 10.1137): with
+# fuzznet's typed client linked here, a status read `at HOST` is one call, wide,
+# where in text it was a call a kilobyte. `client/ncfg_fuzznet.c` names it weakly,
+# so a window test without this file asks in text as before.
+SOURCES += $$PWD/../client/ncfg_fuzznet_call.c
 
 # **The same bounds as the archive**, which sizes structures the two share:
 # read from the one file c/, gui/Makefile and the phone's node take them from,
