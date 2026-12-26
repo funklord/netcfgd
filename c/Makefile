@@ -520,6 +520,8 @@ test: $(TESTS) $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
 	timeout 120 sh tests/host_user.sh || fail="$$fail tests/host_user.sh"; \
 	echo "== tests/node_wide.sh"; \
 	timeout 210 sh tests/node_wide.sh || fail="$$fail tests/node_wide.sh"; \
+	echo "== tests/node_names.sh"; \
+	timeout 310 sh tests/node_names.sh || fail="$$fail tests/node_names.sh"; \
 	echo "== tests/hostup.sh"; \
 	timeout 140 sh tests/hostup.sh || fail="$$fail tests/hostup.sh"; \
 	echo "== tests/node_at_root.sh"; \

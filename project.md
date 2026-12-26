@@ -7073,6 +7073,83 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1138 A host is named in its person's own words, past ASCII {#host-name-utf8}
+
+Status:  settled 2026-12-26
+Decides: host-name-utf8
+
+dirigent 90. fuzznet fef133cc (its sec 2087) lets a setting's value be UTF-8 that draws, and
+gives `host/name` and `contact/name/` a registry type of their own, `words`: "Åsas telefon 📱"
+is a name, where it was refused as "text that does not print". A wire break: a host from
+before refuses such a value as malformed. netcfgd read `host/name` itself, and took only ASCII
+letters, digits, `.`, `_` and `-`, so a name past ASCII showed the key.
+
+- **The pin** is fuzznet 800ee47c (from 52d1cfe4), in its own commit: 6f4e3748's watcher of
+  the change journal, which 10.1137 could not take because the phone's node did not build,
+  builds there since cb3949a8 (its sec 2091); fef133cc; and 800ee47c, a file not to be had
+  said as one in fuzznet's own views. netcfgd parses no `list schema`, so the new type needs
+  nothing of it.
+- **One rule, fuzznet's**: `ncfg_fuzznet_name_ok` (`client/ncfg_fuzznet.c`) is
+  `wire/drawable.h`'s `fzn_text_drawable` and `fzn_text_hides`, header-only, which is what
+  `fzn_setting_value_ok` holds a value to: UTF-8 with no overlong form or surrogate, no
+  control (C0, DEL, C1), and nothing that draws nothing or turns the writing's direction,
+  outside an emoji's joiner and a flag's tags. `state/setting.h` itself is not included: it
+  pulls in the chain. The TDE module's container build copies the one header beside the
+  client.
+- **Reading a name**: `ncfg_fuzznet_host_name` unescapes the value's word -- fuzznet answers
+  `ok root Åsas%20telefon%20📱`, bytes past ASCII as they are, a space and `%` as `%XX` -- and
+  takes it where the rule does; anything else, a host from before's or a broken one's, is no
+  name and the key is shown. So the window's fleet tab and machine box (`QString::fromUtf8`,
+  where it was `fromLatin1`), `ncfg config compare`, `ncfg hosts let` and `--at NAME` take it.
+  `ncfg status --at` says `node KEY (NAME)` where the estate names the host, the key still
+  the line's second word, as `tests/hull/home` reads it.
+- **The estate's operators** (10.1042): `list sibling`'s name is unescaped and held to the same
+  rule, where a name with a `%` in it, which every name with a space has, was the key; the
+  observation's line reads the rest of the line as the name.
+- **Writing one**: netcfgd names its host by the hostname where nobody did (10.1041). It now
+  writes the name escaped, and not at all where fuzznet would refuse it -- over 32 bytes, or not
+  text that draws -- saying so once, at info. A name somebody set is left as it was, past ASCII
+  or not.
+- **Somebody else's text on a terminal**: `ncfg alarms` prints another host's sentence through
+  `ncfg_fuzznet_shown`, UTF-8 as it came and a control, an override or a stray byte as `%XX`,
+  where it printed the bytes as they were unescaped.
+- **fuzznet's own `hostup`** (`node/hostup_user.c`) still takes a machine's name as ASCII
+  letters, digits, `.`, `_`, `-` only: `ncfg holds` shows no name for a host named past ASCII,
+  and `ncfg hold NAME` cannot name it, only its key's start. fuzznet's to widen; it was told.
+
+**What an operator sees of a host from before** (the installed netcfgd 0.97, measured by
+`c/tests/node_names.sh`): a name past ASCII set at it is refused, `malformed host/name: text
+that does not print`, and its own name stays. A host of this release that names itself so is
+not named at the old one -- `get setting host=KEY host/name` there answers `ok absent` -- and
+the old host says only `1 refused` in its count of objects applied, while the new host's log
+counts the record pushed and `0 refused there`. So at the old host that machine is shown by
+its key, in `ncfg` and the window alike, until the old host is upgraded. Taken over by a host
+of this release, the same store learns the name with the estate's settings: 47 to 50 s after the upgrade in
+three runs on the ml350 and 53 and 55 s on the NAS, against under 20 s on an estate that never
+had a host from before.
+
+**Tested**: `c/tests/node_names.sh`, in `make test`: a host named "Åsas telefon 📱" at its node,
+this user's host learning it, `ncfg status --at` by that name saying `node KEY (NAME)`,
+and a name with U+202E refused while the one before stays; and the host from before, as above
+(said loudly to be unlooked at where none is installed). `fuzznet_line_test`: the name past
+ASCII with an emoji, an emoji's joiner, and an override, a control and an overlong form
+refused; `ncfg_fuzznet_shown` keeping UTF-8, escaping a control, an override and a stray
+byte, and cutting whole. `holds_test`: an operator named past ASCII said as the name and one
+with an override as the key's start; a name past ASCII left as it is; a hostname over 32 bytes
+not written; one with a `%` written escaped. `in_use_test`: an operator's name with spaces said
+whole. `gui/tests/fleet_tab`: the tab shows the name past ASCII from a stand-in of this user's
+host, not one with an override, and the machine box takes it beside the key's start.
+
+**Checked**: `make c-test` on the NAS by `test-run`, every check passed (node_names with the
+NAS's 0.97 as the host from before); `client_test` 449 ok; the 60 window tests on the NAS, all
+passing; `make hull-home` 277 ok, every verdict ok, no ping lost -- the first run, with the
+line as `node KEY, called NAME`, failed the window's 7: `from_one.sh` reads the key as the
+line's second word; `hull-phone-visit` 3 ok on an x86_64 APK of this tree, whose phone node
+built `file_catalog/journal.o`.
+
+**Size**, a plain make built clean on the NAS: 5,693,576 at c8dd45de, 5,730,344 with the pin
+alone (+36,768, fuzznet's), 5,734,664 with this (+4,320); the budget is raised to 5,735,000.
+
 ## 10.1137 Another host's status is one call, read wide {#rrpc-wide-read}
 
 Status:  settled 2026-12-26

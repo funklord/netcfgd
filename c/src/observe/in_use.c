@@ -372,7 +372,9 @@ static int mounted(ncfg_observed_t *observed, const char *text)
 
 /* The estate's operators acting here lately, as the daemon writes them into
  * its run directory: one `ADDRESS NAME` a line, ADDRESS where the estate
- * reaches that operator (an IP, its port after a `:` left off). */
+ * reaches that operator (an IP, its port after a `:` left off), NAME the rest
+ * of the line -- UTF-8, and a space in it since fuzznet's sec 2087
+ * (project.md 10.1138). */
 static int operated(ncfg_observed_t *observed, const char *text)
 {
 	const char *line = text;
@@ -382,7 +384,7 @@ static int operated(ncfg_observed_t *observed, const char *text)
 		char        name[72];
 		const char *next = strchr(line, '\n');
 
-		if (sscanf(line, "%79s %71s", where, name) == 2) {
+		if (sscanf(line, "%79s %71[^\n]", where, name) == 2) {
 			address_t             operator_at;
 			ncfg_observed_link_t *link;
 			char                  use[192];

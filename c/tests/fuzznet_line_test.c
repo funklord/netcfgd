@@ -143,6 +143,26 @@ int main(void)
 	pid_t              child;
 	size_t             at;
 
+	/* 10.1138: somebody else's text for a terminal -- UTF-8 as it came, an
+	 * emoji's joiner too, and a control, an override and a stray byte as %XX. */
+	{
+		static const char said[] = "\xc3\x85sa \xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb";
+		static const char bad[] = "a\x1b]0;x\x07 \xe2\x80\xae" "b\xff";
+		char              shown[128];
+
+		check(ncfg_fuzznet_shown(said, strlen(said), shown, sizeof(shown)) == strlen(said) &&
+		        strcmp(shown, said) == 0,
+		    "text past ASCII is shown as it came, an emoji's joiner too");
+		(void)ncfg_fuzznet_shown(bad, strlen(bad), shown, sizeof(shown));
+		check(strcmp(shown, "a%1b]0;x%07 %e2%80%aeb%ff") == 0,
+		    "  and a control, an override and a stray byte as %XX");
+		check(ncfg_fuzznet_shown(said, strlen(said), shown, 3u) == 2u &&
+		        strcmp(shown, "\xc3\x85") == 0,
+		    "  cut whole, never inside a character");
+		check(ncfg_fuzznet_name_ok("\xc3\x85sa", 4u) && !ncfg_fuzznet_name_ok("", 0u) &&
+		        !ncfg_fuzznet_name_ok("a\xe2\x80\x8b" "b", 5u),
+		    "  a name is text that draws and hides nothing");
+	}
 	for (at = 0; at < sizeof(all); at++) {
 		all[at] = (char)(at + 1u); /* every byte but NUL, which a C string cannot hold */
 	}
@@ -399,7 +419,10 @@ int main(void)
 	{
 		static const char        key[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 		static const char *const replies[] = { "ok host nas-01.home\n", "ok absent\n",
-			"denied a follower serves its own user alone\n", "ok host two words\n" };
+			"denied a follower serves its own user alone\n", "ok host two words\n",
+			"ok host \xc3\x85sas%20telefon%20\xf0\x9f\x93\xb1\n",
+			"ok host %e2%80%aemallory\n", "ok host bell%07\n", "ok host %c0%af\n",
+			"ok host %f0%9f%91%a9%e2%80%8d%f0%9f%92%bb\n" };
 		char                     name[64] = "";
 
 		listener = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -437,6 +460,19 @@ int main(void)
 		    "  nor where settings may not be read");
 		check(!ncfg_fuzznet_host_name(path, key, name, sizeof(name)),
 		    "  and what is no name is not one");
+		/* 10.1138, fuzznet's sec 2087: UTF-8 that draws, escaped as a word. */
+		check(ncfg_fuzznet_host_name(path, key, name, sizeof(name)) &&
+		        strcmp(name, "\xc3\x85sas telefon \xf0\x9f\x93\xb1") == 0,
+		    "  a name past ASCII, an emoji in it, is the name");
+		check(!ncfg_fuzznet_host_name(path, key, name, sizeof(name)),
+		    "  one that turns the writing's direction is none");
+		check(!ncfg_fuzznet_host_name(path, key, name, sizeof(name)),
+		    "  nor one with a control in it");
+		check(!ncfg_fuzznet_host_name(path, key, name, sizeof(name)),
+		    "  nor an overlong form");
+		check(ncfg_fuzznet_host_name(path, key, name, sizeof(name)) &&
+		        strcmp(name, "\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb") == 0,
+		    "  and an emoji's joiner is part of the name");
 		(void)waitpid(child, &status, 0);
 	}
 	/* A daemon busy with a peer says to ask again, usually one just started (0314):

@@ -439,11 +439,31 @@ int ncfg_fuzznet_members(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT]
 /*
  * What the estate says the host of `key` is called: its own `host/name`
  * setting, as the fuzznetd at `socket` holds it, which answers for a host that
- * is off as well and asks nobody over the network. 1 with the name in `out`;
- * 0 where it has none, or one that is no name -- letters, digits, `.`, `_` and
- * `-` -- or where that daemon does not let this user read settings.
+ * is off as well and asks nobody over the network. 1 with the name in `out`,
+ * UTF-8, NUL-ended; 0 where it has none, or one that is no name by
+ * `ncfg_fuzznet_name_ok`, or where that daemon does not let this user read
+ * settings. A name past ASCII -- "\xc3\x85sas telefon" -- is one since fuzznet's sec
+ * 2087 (project.md 10.1138); until then only letters, digits, `.`, `_` and
+ * `-` were taken, and any other name showed the key.
  */
 int ncfg_fuzznet_host_name(const char *socket, const char *key, char *out, size_t out_size);
+
+/*
+ * Whether `length` bytes are a name fuzznet carries in a setting (its sec
+ * 2087, `fzn_setting_value_ok`'s rule, which is `wire/drawable.h`'s): UTF-8
+ * with no overlong form or surrogate, no control -- C0, DEL or C1 -- and
+ * nothing that draws nothing or turns the direction of writing, outside an
+ * emoji's joiner and a flag's tags. Empty is no name.
+ */
+int ncfg_fuzznet_name_ok(const char *bytes, size_t length);
+
+/*
+ * `length` bytes of somebody else's text as a terminal may be handed them,
+ * into `out`, NUL-ended, as much as fits whole: each character that draws as
+ * it came, UTF-8 included, and each byte of one that does not -- no text, a
+ * control, or what hides -- as `%XX`. Its length.
+ */
+size_t ncfg_fuzznet_shown(const char *bytes, size_t length, char *out, size_t out_size);
 
 /* The same of a root netcfgd's estate, for a client of that machine, through its
  * `hosts` procedure in `run_dir` (0314). */

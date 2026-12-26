@@ -360,7 +360,7 @@ void ncfg_fleet_view::ask_names(const QStringList &nameless)
 
 			if (ncfg_fuzznet_user_socket(socket, sizeof(socket)) &&
 			    ncfg_fuzznet_host_name(socket, key.toLatin1().constData(), name, sizeof(name))) {
-				names.insert(key, QString::fromLatin1(name));
+				names.insert(key, QString::fromUtf8(name));
 			}
 		}
 		QMetaObject::invokeMethod(qApp, [self, names]() {

@@ -676,8 +676,9 @@ tde-container:
 		docker build -q -t $(TDE_IMAGE) packaging/tde >/dev/null
 	@docker run --rm --name netcfgd-tde-container-$$$$ -u "$$(id -u):$$(id -g)" \
 		-v "$$PWD:/src:ro" $(TDE_IMAGE) sh -c '\
-		set -e; mkdir -p /tmp/w/adapter; \
+		set -e; mkdir -p /tmp/w/adapter /tmp/w/fuzznet/wire; \
 		cp -r /src/client /tmp/w/client; \
+		cp /src/fuzznet/wire/drawable.h /tmp/w/fuzznet/wire/; \
 		cp /src/VERSION /tmp/w/VERSION; \
 		cp -r /src/adapter/netcfgd-tde /tmp/w/adapter/netcfgd-tde; \
 		rm -rf /tmp/w/adapter/netcfgd-tde/build; \

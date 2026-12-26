@@ -28,6 +28,7 @@
 #include "ncfg/log.h"
 #include "ncfg/observe.h"
 #include "ncfg/observed.h"
+#include "ncfg_fuzznet.h"
 
 #include <arpa/inet.h>
 #include <stdio.h>
@@ -432,7 +433,8 @@ void ncfg_main_name_look(ncfg_main_name_t *name, const ncfg_observed_t *observed
 	char   said[512];
 	char   held[256] = "";
 	char   ours[256] = "";
-	char   line[160];
+	char   escaped[64u * 3u + 1u];
+	char   line[256];
 	size_t n;
 	int    has_held;
 
@@ -444,6 +446,21 @@ void ncfg_main_name_look(ncfg_main_name_t *name, const ncfg_observed_t *observed
 	(void)snprintf(want, sizeof(want), "%.*s", (int)strcspn(observed->hostname, ". \t\n"),
 	    observed->hostname);
 	if (!want[0] || strcmp(want, name->said) == 0) {
+		return;
+	}
+	/* **What fuzznet would refuse is not offered** (its sec 2087): 1 to 32
+	 * bytes of UTF-8 that draws. A hostname is ASCII by every convention but
+	 * the kernel's, which takes any bytes. */
+	if (strlen(want) > 32u || !ncfg_fuzznet_name_ok(want, strlen(want)) ||
+	    !ncfg_fuzznet_escape(want, escaped, sizeof(escaped))) {
+		char shown[sizeof(want) * 3u];
+
+		(void)snprintf(name->said, sizeof(name->said), "%s", want);
+		(void)ncfg_fuzznet_shown(want, strlen(want), shown, sizeof(shown));
+		ncfg_log_emitf("holds", NCFG_LOG_INFO,
+		    "this host's hostname %s is no name fuzznet carries (%zu bytes, at most 32, of "
+		    "text that draws), so it is not written as `host/name`; set one with "
+		    "`fuzznet config-set host/name NAME`", shown, strlen(want));
 		return;
 	}
 	n = ask("get setting host host/name", said, sizeof(said) - 1u);
@@ -468,11 +485,11 @@ void ncfg_main_name_look(ncfg_main_name_t *name, const ncfg_observed_t *observed
 		(void)snprintf(name->said, sizeof(name->said), "%s", want);
 		return;
 	}
-	(void)snprintf(line, sizeof(line), "set setting host netcfgd/name %s", want);
+	(void)snprintf(line, sizeof(line), "set setting host netcfgd/name %s", escaped);
 	n = ask(line, said, sizeof(said) - 1u);
 	said[n] = '\0';
 	if (strncmp(said, "ok", 2) == 0) {
-		(void)snprintf(line, sizeof(line), "set setting host host/name %s", want);
+		(void)snprintf(line, sizeof(line), "set setting host host/name %s", escaped);
 		n = ask(line, said, sizeof(said) - 1u);
 		said[n] = '\0';
 	}
@@ -534,17 +551,26 @@ int ncfg_main_operators_text(ncfg_main_ask_t *ask, uint64_t now, char *out, size
 		row = strstr(listed, hex);
 		if (row && (row[64] == ',')) {
 			char where[80] = "";
+			char word[200] = "";
 			char name[72] = "";
+			long length = -1;
 
-			if (sscanf(row + 65, "%79[^,],%*[^,],%*[^,],%71[^ \n]", where, name) >= 1 &&
+			if (sscanf(row + 65, "%79[^,],%*[^,],%*[^,],%199[^ \n]", where, word) >= 1 &&
 			    where[0] && strcmp(where, "-") != 0) {
 				int wrote;
 
-				if (!name[0] || strchr(name, '%')) {
-					(void)snprintf(name, sizeof(name), "%.16s", hex);
+				/* The name is an escaped word, UTF-8 that draws since fuzznet's sec
+				 * 2087 -- `%c3%85sa%20Berg` or the bytes past ASCII as they are -- and one that is not
+				 * a name is the key's start. */
+				if (strcmp(word, "-") != 0) {
+					length = ncfg_fuzznet_unescape(word, strlen(word), name, sizeof(name) - 1u);
 				}
-				wrote = snprintf(out + used, cap - used, "%s %s\n", where,
-				    strcmp(name, "-") == 0 ? hex : name);
+				if (length <= 0 || !ncfg_fuzznet_name_ok(name, (size_t)length)) {
+					length = snprintf(name, sizeof(name), "%.*s", strcmp(word, "-") == 0
+					    ? 64 : 16, hex);
+				}
+				name[length] = '\0';
+				wrote = snprintf(out + used, cap - used, "%s %s\n", where, name);
 				if (wrote < 0 || (size_t)wrote >= cap - used) {
 					break;
 				}

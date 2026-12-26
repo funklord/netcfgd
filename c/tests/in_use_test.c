@@ -216,14 +216,17 @@ static void an_operator_of_the_estate_uses_the_link_they_reach_it_by(void)
 
 	check(observed && ncfg_observe_in_use_with(observed, NULL, NULL, NULL,
 	                      "10.0.0.3:48090 ml350g6-01\n10.1.0.5 storage-op\n"
-	                      "[fd00::3]:48090 v6-op\nnot-an-address x\n",
+	                      "[fd00::3]:48090 v6-op\nnot-an-address x\n"
+	                      "10.0.0.4:48090 \xc3\x85sas telefon \xf0\x9f\x93\xb1\n",
 	                      message, sizeof(message)),
 	    "the operators' file reads");
 	check(says(observed, "eth0", "estate operator ml350g6-01 from 10.0.0.3") &&
 	        says(observed, "br-storage", "estate operator storage-op from 10.1.0.5") &&
 	        says(observed, "eth0", "estate operator v6-op from fd00::3"),
 	    "each operator is on the link that reaches them, IPv6 and a bare address too");
-	check(uses(observed, "eth0") == 2u, "and a line that is no address is nothing");
+	check(says(observed, "eth0", "estate operator \xc3\x85sas telefon \xf0\x9f\x93\xb1 from 10.0.0.4"),
+	    "  and a name past ASCII with spaces in it is said whole (10.1138)");
+	check(uses(observed, "eth0") == 3u, "and a line that is no address is nothing");
 	ncfg_observed_free(observed);
 }
 

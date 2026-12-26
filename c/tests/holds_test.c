@@ -37,6 +37,8 @@ static int    refuse_holds;
  * `netcfgd/name`, "" for absent. */
 static char host_name[64];
 static char netcfgd_name[64];
+/* `list sibling`'s rows where a test gives its own, NULL for the two below. */
+static const char *siblings;
 
 static size_t own_setting(const char *line, char *said, size_t cap)
 {
@@ -74,8 +76,9 @@ static size_t fake(const char *line, char *said, size_t cap)
 		return (size_t)snprintf(said, cap, "ok " SELF_KEY " " NAS_KEY "\n");
 	}
 	if (strncmp(line, "list sibling", 12) == 0) {
-		answer = "ok 2 0 " BACKUP_KEY ",10.0.0.15:48090,paired,3,dl180g6-03 " NAS_KEY
-		         ",10.0.0.11:48090,paired,2,dl180g6-01\n";
+		answer = siblings ? siblings
+		                  : "ok 2 0 " BACKUP_KEY ",10.0.0.15:48090,paired,3,dl180g6-03 " NAS_KEY
+		                    ",10.0.0.11:48090,paired,2,dl180g6-01\n";
 	} else if (strcmp(line, "get setting host=" NAS_KEY " netcfgd/addresses") == 0) {
 		answer = "ok host 10.0.0.11%2010.1.0.1\n";
 	} else if (strcmp(line, "get setting host=" NAS_KEY " host/name") == 0) {
@@ -328,6 +331,22 @@ static void an_operator_is_said_where_the_estate_reaches_them(void)
 	    "an operator who changed this machine is said by where the estate reaches them");
 	check(ncfg_main_operators_text(&ask, 1700u, text, sizeof(text), fake) && text[0] == '\0',
 	    "  and ten minutes after their last change, not at all");
+
+	/* 10.1138: a name past ASCII, escaped as fuzznet's list writes it, is said as
+	 * the name; one with an override in it, which would read as another's, is
+	 * the key's start. */
+	for (at = 0; at < 32u; at++) {
+		ask.operators[1].key[at] = 0x01;
+	}
+	ask.operators[1].at = 1000u;
+	ask.operator_count = 2u;
+	siblings = "ok 2 0 " BACKUP_KEY ",10.0.0.15:48090,paired,3,%c3%85sas%20telefon%20\xf0\x9f\x93\xb1 "
+	    NAS_KEY ",10.0.0.11:48090,paired,2,%e2%80%aemallory\n";
+	check(ncfg_main_operators_text(&ask, 1100u, text, sizeof(text), fake) &&
+	        strcmp(text, "10.0.0.15:48090 \xc3\x85sas telefon \xf0\x9f\x93\xb1\n"
+	                     "10.0.0.11:48090 0101010101010101\n") == 0,
+	    "  a name past ASCII is said as it is, and one that hides is the key's start");
+	siblings = NULL;
 }
 
 static void the_host_is_named_where_nobody_named_it(void)
@@ -354,6 +373,30 @@ static void the_host_is_named_where_nobody_named_it(void)
 	ncfg_main_name_look(&name, nas, 3000u, fake);
 	check(strcmp(host_name, "my%20NAS") == 0 && strcmp(netcfgd_name, "nas") == 0,
 	    "a name somebody else set is left as it is");
+
+	/* 10.1138: one past ASCII as well, which is what fuzznet now carries. */
+	memset(&name, 0, sizeof(name));
+	(void)snprintf(host_name, sizeof(host_name), "%%c3%%85sas%%20telefon");
+	ncfg_main_name_look(&name, nas, 4000u, fake);
+	check(strcmp(host_name, "%c3%85sas%20telefon") == 0 && strcmp(netcfgd_name, "nas") == 0,
+	    "  and so is one past ASCII");
+	ncfg_observed_free(nas);
+
+	/* A hostname fuzznet would refuse as a name is not offered to it, and one
+	 * it takes is written escaped. */
+	nas = named("a-hostname-of-more-than-thirty-two-bytes");
+	memset(&name, 0, sizeof(name));
+	host_name[0] = netcfgd_name[0] = '\0';
+	asked_count = 0;
+	ncfg_main_name_look(&name, nas, 5000u, fake);
+	check(host_name[0] == '\0' && asked_like("set setting") == 0u,
+	    "a hostname past 32 bytes is not written as the host's name");
+	ncfg_observed_free(nas);
+	nas = named("files%office");
+	memset(&name, 0, sizeof(name));
+	ncfg_main_name_look(&name, nas, 6000u, fake);
+	check(strcmp(host_name, "files%25office") == 0 && strcmp(netcfgd_name, "files%25office") == 0,
+	    "and one with a `%` in it is written escaped");
 	ncfg_observed_free(nas);
 	ncfg_observed_free(renamed);
 	host_name[0] = netcfgd_name[0] = '\0';

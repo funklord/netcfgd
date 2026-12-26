@@ -30,6 +30,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QHash>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -782,6 +783,7 @@ int main(int argc, char **argv)
 
 	/* A machine that does not say its name, being off or closed, is shown by the one
 	 * the estate has for it, which this user's host knows: a stand-in answers that. */
+	QString past_ascii;
 	{
 		const QString folder = bin.path() + QStringLiteral("/fuzznet");
 		sockaddr_un   address = {};
@@ -797,7 +799,14 @@ int main(int argc, char **argv)
 				char          line[256];
 				const ssize_t got = ::read(fd, line, sizeof(line));
 				const bool    asked = got > 21 && strncmp(line, "get setting host=bbbb", 21) == 0;
-				const char   *says = asked ? "ok host nas-07\n" : "ok absent\n";
+				const bool    past = got > 21 && strncmp(line, "get setting host=ffff", 21) == 0;
+				const bool    hides = got > 21 && strncmp(line, "get setting host=eeee", 21) == 0;
+				/* 10.1138: a name past ASCII, an emoji in it, as fuzznet's sec 2087
+				 * carries it; and one with an override, which no name may hold. */
+				const char   *says = asked ? "ok host nas-07\n"
+				                   : past  ? "ok host \xc3\x85sas%20telefon%20\xf0\x9f\x93\xb1\n"
+				                   : hides ? "ok host %e2%80%aemallory\n"
+				                           : "ok absent\n";
 
 				(void)!::write(fd, says, strlen(says));
 			}
@@ -815,6 +824,32 @@ int main(int argc, char **argv)
 		check(named == QStringLiteral("nas-07") && cell_of(shown, off, QStringLiteral("Name")).startsWith(named) &&
 		          cell_of(shown, off, QStringLiteral("Answers")).contains(QStringLiteral("refused")),
 		      "  and it is shown by the estate's name for it", cell_of(shown, off, QStringLiteral("Name")));
+
+		const QString   phone(64, QLatin1Char('f'));
+		const QString   hiding(64, QLatin1Char('e'));
+		ncfg_fleet_view far([&phone, &hiding]() { return QStringList { phone, hiding }; });
+		QHash<QString, QString> names;
+
+		QObject::connect(&far, &ncfg_fleet_view::named, &far,
+		                 [&names](const QString &key, const QString &name) { names.insert(key, name); });
+		check(round_of(&far), "a round of two nodes that tell nothing ends");
+		fzn_estate_tree *listed = far.machine_tree();
+		listed->show_peers(true);
+		far.refresh();
+		QElapsedTimer waited;
+		waited.start();
+		while (!names.contains(phone) && waited.elapsed() < 10000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+		}
+		past_ascii = names.value(phone);
+		check(past_ascii == QStringLiteral("\u00c5sas telefon \U0001f4f1") &&
+		          cell_of(listed, phone, QStringLiteral("Name")).startsWith(past_ascii),
+		      "a name past ASCII, an emoji in it, is shown as it is (10.1138)",
+		      cell_of(listed, phone, QStringLiteral("Name")));
+		check(!names.contains(hiding) &&
+		          !cell_of(listed, hiding, QStringLiteral("Name")).contains(QStringLiteral("mallory")),
+		      "  and one that turns the writing's direction is not shown as a name",
+		      cell_of(listed, hiding, QStringLiteral("Name")));
 		::shutdown(listener, SHUT_RDWR);
 		host.join();
 		::close(listener);
@@ -900,6 +935,12 @@ int main(int argc, char **argv)
 			      box ? box->itemText(shown) : QString());
 			check(box && box->itemData(shown).toString() == up,
 			      "  and choosing it still means that key");
+			/* The name the estate gave in UTF-8, as the tab read it above. */
+			emit fleet->named(up, past_ascii);
+			check(!past_ascii.isEmpty() && shown >= 0 &&
+			          box->itemText(shown) == QStringLiteral("%1 (%2)").arg(past_ascii, up.left(16)),
+			      "  and a name past ASCII is the box's as it is (10.1138)",
+			      box ? box->itemText(shown) : QString());
 		}
 		if (fleet && tabs) {
 			tabs->setCurrentWidget(fleet);

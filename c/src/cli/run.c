@@ -1702,7 +1702,15 @@ static int command_status_at(const ncfg_cli_options_t *options)
 		    err);
 		ncfg_buf_free(&buf);
 	} else {
-		ncfg_out_writef("node %s\n", options->at);
+		char name[64];
+
+		/* By what the estate calls it, beside the key (10.1138), the key still
+		 * the line's second word: a script reads it so (tests/hull/home). */
+		if (ncfg_fuzznet_host_name(socket, options->at, name, sizeof(name))) {
+			ncfg_out_writef("node %s (%s)\n", options->at, name);
+		} else {
+			ncfg_out_writef("node %s\n", options->at);
+		}
 		ncfg_cli_print_status(observed);
 		ncfg_cli_print_upnp(observed);
 		ncfg_cli_print_own_stations(observed);
@@ -2132,8 +2140,15 @@ static int command_alarms(const ncfg_cli_options_t *options, const char **positi
 				ncfg_json_write_object_end(&writer);
 				continue;
 			}
-			ncfg_out_writef("%s %s %s %s: %s\n", field[0], field[2], field[1],
-			    strcmp(field[4], "0") != 0 ? "seen" : "unseen", text);
+			{
+				/* Another host's sentence, on this person's terminal: UTF-8 as
+				 * it came, a control or what hides as `%XX` (10.1138). */
+				char drawn[3u * sizeof(text)];
+
+				(void)ncfg_fuzznet_shown(text, strlen(text), drawn, sizeof(drawn));
+				ncfg_out_writef("%s %s %s %s: %s\n", field[0], field[2], field[1],
+				    strcmp(field[4], "0") != 0 ? "seen" : "unseen", drawn);
+			}
 		}
 		if (!more || shown == 0u) {
 			int said = 1;

@@ -7,6 +7,9 @@
  * makes no progress or outgrows its bound stops rather than looping.
  */
 #include "ncfg_fuzznet.h"
+/* fuzznet's rule for text a terminal may be handed and a name may hold
+ * (its sec 2071, 2087), header-only: one rule, not a second copy. */
+#include "../fuzznet/wire/drawable.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -1551,16 +1554,75 @@ int ncfg_fuzznet_members(const char *socket, char (*keys)[NCFG_FUZZNET_KEY_TEXT]
 	return members_of(socket, 0, keys, cap, count, err, err_size);
 }
 
+int ncfg_fuzznet_name_ok(const char *bytes, size_t length)
+{
+	const unsigned char *text = (const unsigned char *)bytes;
+
+	return bytes && length > 0u && fzn_text_drawable(text, length) &&
+	    !fzn_text_hides(text, length);
+}
+
+size_t ncfg_fuzznet_shown(const char *bytes, size_t length, char *out, size_t out_size)
+{
+	static const char    hex[] = "0123456789abcdef";
+	const unsigned char *text = (const unsigned char *)bytes;
+	size_t               at = 0;
+	size_t               used = 0;
+	int                  joined;
+
+	if (!out || out_size == 0u) {
+		return 0u;
+	}
+	if (!bytes) {
+		length = 0u;
+	}
+	/* Where nothing hides, what draws nothing is an emoji's joiner or a
+	 * flag's tags, and stays. */
+	joined = length == 0u || !fzn_text_hides(text, length);
+	while (at < length) {
+		size_t         next = at;
+		const uint32_t code = fzn_text_next_cp(text, length, &next);
+		size_t         step = next > at && next <= length ? next - at : 1u;
+
+		/* One character at a time: a byte that is no text, a control, and
+		 * what hides are each said as `%XX`, the rest as it came. */
+		if (fzn_text_drawable(text + at, step) && (joined || !fzn_cp_unseen(code))) {
+			if (used + step >= out_size) {
+				break;
+			}
+			memcpy(out + used, text + at, step);
+			used += step;
+		} else {
+			size_t k;
+
+			if (used + 3u * step >= out_size) {
+				break;
+			}
+			for (k = 0; k < step; k++) {
+				out[used++] = '%';
+				out[used++] = hex[text[at + k] >> 4];
+				out[used++] = hex[text[at + k] & 0x0fu];
+			}
+		}
+		at += step;
+	}
+	out[used] = '\0';
+	return used;
+}
+
 int ncfg_fuzznet_host_name(const char *socket, const char *key, char *out, size_t out_size)
 {
 	char        line[128];
 	char        reply[512];
 	char        why[256];
+	char        name[64];
 	const char *at;
 	size_t      length;
+	long        bytes;
 	int         silent = 0;
 
-	if (!socket || !key || !out || strlen(key) != NCFG_FUZZNET_KEY_TEXT - 1u) {
+	if (!socket || !key || !out || out_size == 0u ||
+	    strlen(key) != NCFG_FUZZNET_KEY_TEXT - 1u) {
 		return 0;
 	}
 	(void)snprintf(line, sizeof(line), "get setting host=%s host/name", key);
@@ -1570,13 +1632,20 @@ int ncfg_fuzznet_host_name(const char *socket, const char *key, char *out, size_
 		return 0;
 	}
 	at++;
-	length = strcspn(at, "\r\n");
-	if (length == 0u || length >= out_size || length > 63u ||
-	    strspn(at, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != length) {
+	/* **The value is one escaped word** (fuzznet sec 668): a space or a
+	 * control in it is no answer. Since fuzznet's sec 2087 it is UTF-8 that
+	 * draws -- "\xc3\x85sas telefon" is `\xc3\x85sas%20telefon` -- held to the rule fuzznet
+	 * holds a setting to, so what a host from before or a broken one says is
+	 * shown by its key rather than as text that retitles a terminal or reads
+	 * as another host's name. */
+	length = strcspn(at, " \r\n");
+	if (length == 0u || at[length] == ' ' ||
+	    (bytes = ncfg_fuzznet_unescape(at, length, name, sizeof(name) - 1u)) <= 0 ||
+	    (size_t)bytes >= out_size || !ncfg_fuzznet_name_ok(name, (size_t)bytes)) {
 		return 0;
 	}
-	memcpy(out, at, length);
-	out[length] = '\0';
+	memcpy(out, name, (size_t)bytes);
+	out[bytes] = '\0';
 	return 1;
 }
 
