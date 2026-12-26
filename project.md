@@ -7073,6 +7073,52 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1136 No page makes the window taller than a phone's screen {#gui-phone-height}
+
+Status:  settled 2026-12-26
+Decides: gui-phone-height
+
+dirigent 88, from 10.1135's note. A tab widget asks for its tallest page, shown or not, so one
+tall page sets the least height of the whole window, and on a phone a window that asks for more
+than the screen runs past its bottom. The UniFi tab's six tables, one over the other since its
+private API's rows came (e97e48ae, bb2c83dd), asked for 727 pixels at 411 wide with a finger: the configuration level asked
+for 760 and the window, a host's whole key on its first line, 945. `hull-phone-reader` failed
+at "the window did not read the host's links", the links tab's line and buttons under its table
+out of sight.
+
+- **The UniFi tab**: the five tables that show the chosen controller -- devices, networks, WiFi
+  networks, radios, switch ports -- are one page in a `qtkit_form_area`, scrolled by a finger
+  (`qtkit_scroll_by_finger`), each at least four rows tall (`ncfg_table_view::show_at_least`,
+  held again as the table is polished, since the compact style sets a row's height only then).
+  The list of controllers and its buttons stay above it. Where the window has the room the page
+  fills it and nothing scrolls, the five sharing it as before; where it has not -- a phone, a
+  short desktop window -- the page scrolls rather than the tables shrinking to a row each.
+- **The wifi tab**, next: its scan's least five rows (10.776, a laptop's) made the tab 459 and
+  the window 677, still past the 659 a phone leaves. Three where there is a finger: 399, and
+  the window 617. Five as before under a mouse.
+
+**Guarded by `gui/tests/phone_height`**: the whole window built as the app builds it on a phone
+-- `qtkit_set_finger(1)`, `qtkit_start()`, the mobile fit, a host's whole key -- and every page
+behind every tab, and the window, asked for its least height, each named with its tabs where
+it fails. The bound is 640: the phone rig (tests/hull/phone/hull.conf) is 1080 by 1920 at
+density 420, 731 down, 659 less Android's status bar of 24 and navigation bar of 48. On
+d56f853a it failed three: `configuration / unifi` 727, `configuration` 760, the window 945;
+with the UniFi tab mended and not the wifi tab, the window alone at 677.
+
+| asked for, pixels  | before | after |
+|--------------------|-------:|------:|
+| configuration / unifi | 727 | 216 |
+| configuration      | 760 | 396 |
+| machine / wifi     | 459 | 399 |
+| machine            | 492 | 432 |
+| the window         | 945 | 617 |
+
+**Checked**: the 60 window tests in gui/tests, `phone_height` among them, exit 0 (`make -C gui
+test`, offscreen, on the NAS by `test-run`); `phone_fit` still finds nothing wider than 380.
+On an x86_64 APK of this tree `hull-phone-reader` passed twice (15 ok each, the window reading
+the host and "new group..." found at 155 1657, inside the screen) and `hull-phone-visit` once
+(3 ok).
+
 ## 10.1135 qtkit 52cc439: a finger scrolls a list and chooses nothing on the way {#gui-qtkit-52cc439}
 
 Status:  settled 2026-12-25
@@ -7118,7 +7164,8 @@ same tree at 8d2bed8 failed the same way, so it is not this pin's. The window's 
 is the UniFi tab's: measured offscreen on 64948e5f at 411 pixels wide with a finger,
 `ncfg_unifi_view` asks for 727, the configuration level 760 and the window 945, where the
 next tallest page asks for 459. Its rows of the private API came in e97e48ae, hours after
-10.1125's reader run had passed; the tab is being changed by other work, and left to it.
+10.1125's reader run had passed. Mended in 10.1136, which scrolls the tab's details and
+guards every page's least height.
 
 ## 10.1134 A first join waits for its look's end, and takes the loudest {#station-first-join}
 

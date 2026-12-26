@@ -66,6 +66,12 @@ public:
 	 * what kind of layout holds their buttons. */
 	void add_control(QWidget *control);
 
+	/* The table at least `rows` rows tall, its header counted, for one
+	 * that is given no share of a window it could shrink to nothing in: a
+	 * page of tables that scrolls (10.1136). Rows as tall as the style
+	 * makes them, a finger's or a mouse's. */
+	void show_at_least(int rows);
+
 	/* The row the operator has selected, or -1. */
 	int selected_row() const;
 	/* The text in one cell of the selected row, or empty. */
@@ -79,11 +85,17 @@ signals:
 	 * action. */
 	void activated();
 
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
+	void hold_least_rows();
+
 	QTableWidget *table;
 	qtkit_flow_layout *controls_row = nullptr;
 	QLabel       *note;
 	bool          note_is_error = false;
+	int           least_rows = 0;
 };
 
 #endif /* NCFG_TABLE_VIEW_H */

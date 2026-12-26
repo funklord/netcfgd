@@ -5,6 +5,7 @@
 
 #include <qtkit/qtkit_flow_layout.h>
 
+#include <QEvent>
 #include <QHeaderView>
 #include <QLabel>
 #include <QSignalBlocker>
@@ -110,6 +111,30 @@ void ncfg_table_view::set_note(const QString &text)
 {
 	note->setText(text);
 	note_is_error = false;
+}
+
+void ncfg_table_view::show_at_least(int rows)
+{
+	least_rows = rows;
+	table->installEventFilter(this);
+	hold_least_rows();
+}
+
+/* Again as the table is polished, since a row's height is the style's and
+ * the compact one (compact.h) sets it only then. */
+bool ncfg_table_view::eventFilter(QObject *watched, QEvent *event)
+{
+	if (watched == table && event->type() == QEvent::Polish) {
+		hold_least_rows();
+	}
+	return QWidget::eventFilter(watched, event);
+}
+
+void ncfg_table_view::hold_least_rows()
+{
+	table->setMinimumHeight(table->horizontalHeader()->sizeHint().height() +
+	                        least_rows * table->verticalHeader()->defaultSectionSize() +
+	                        2 * table->frameWidth());
 }
 
 void ncfg_table_view::add_control(QWidget *control)

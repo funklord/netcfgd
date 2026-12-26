@@ -14,6 +14,7 @@
 #include "station_fit.h"
 
 #include <qtkit/qtkit_flow_layout.h>
+#include <qtkit/qtkit_style.h>
 
 #include <QComboBox>
 #include <QHeaderView>
@@ -152,9 +153,12 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	/* And five rows at the least, because a stretch only shares out height
 	 * the window has spare, and at a laptop's size it has none: measured on
 	 * an 880 by 560 window, the weights alone moved the scan from two rows to
-	 * three. */
+	 * three. Three where there is a finger: there five made the tab 459
+	 * pixels at the least, and with the tabs and lines round it the window
+	 * 677, past the bottom of a phone's screen (10.1136). */
+	const int least_rows = qtkit_finger() ? 3 : 5;
 	table->setMinimumHeight(table->horizontalHeader()->sizeHint().height() +
-	                        5 * table->verticalHeader()->defaultSectionSize() +
+	                        least_rows * table->verticalHeader()->defaultSectionSize() +
 	                        2 * table->frameWidth());
 
 	/* Below the scan and clearly its own list, because the two answer

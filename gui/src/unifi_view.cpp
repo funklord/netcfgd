@@ -9,6 +9,9 @@
 #include "table_view.h"
 #include "unifi_dialog.h"
 
+#include <qtkit/qtkit_finger.h>
+#include <qtkit/qtkit_fit.h>
+
 #include <QLoggingCategory>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -70,14 +73,32 @@ ncfg_unifi_view::ncfg_unifi_view(ncfg_connection *connection, QWidget *parent)
 	    QStringLiteral("unifi_ports_note"), this);
 	ports->setObjectName(QStringLiteral("unifi_ports"));
 
+	/*
+	 * **What a controller holds scrolls under its list** (10.1136). Six tables
+	 * one over the other asked for 727 pixels on a phone, and a tab widget
+	 * is as tall as its tallest page: the whole window ran 400 pixels past the bottom of the
+	 * screen, and the links tab's buttons with it. So the five that show the
+	 * chosen controller are one page that scrolls, each a few rows tall at
+	 * the least, and the list of controllers and its buttons stay where they
+	 * are. Where the window has the room -- a desktop's -- the page fills it
+	 * and nothing scrolls, the five sharing it as they did.
+	 */
+	auto *details = new QWidget(this);
+	auto *details_layout = new QVBoxLayout(details);
+	details_layout->setContentsMargins(0, 0, 0, 0);
+	for (ncfg_table_view *one : { devices, networks, broadcasts, air, ports }) {
+		one->setParent(details);
+		one->show_at_least(4);
+		details_layout->addWidget(one, 1);
+	}
+	auto *details_area = new qtkit_form_area(details, this);
+	details_area->setObjectName(QStringLiteral("unifi_details"));
+	qtkit_scroll_by_finger(details_area);
+
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
 	layout->addWidget(table, 1);
-	layout->addWidget(devices, 1);
-	layout->addWidget(networks, 1);
-	layout->addWidget(broadcasts, 1);
-	layout->addWidget(air, 1);
-	layout->addWidget(ports, 1);
+	layout->addWidget(details_area, 5);
 
 	connect(edit_button, &QPushButton::clicked, this, &ncfg_unifi_view::edit_selected);
 	connect(new_button, &QPushButton::clicked, this, &ncfg_unifi_view::new_controller);
