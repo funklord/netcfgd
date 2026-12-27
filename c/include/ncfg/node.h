@@ -332,6 +332,15 @@ extern const char *const ncfg_node_welcomed[];
 void ncfg_node_refuse_huge_pages(char *const *argv);
 
 /*
+ * fuzznet's typed client says what it did into this program's log, under
+ * `fuzznet`, a step quieter than it rates it (`NCFG_LOG=verbose` shows a
+ * refusal). Its one setting every handle made after it takes (fuzznet sec
+ * 2090), so a program's `main` calls it before any thread asks: `ncfg` and
+ * the daemon, whose node and pool call the client.
+ */
+void ncfg_node_client_log(void);
+
+/*
  * Tell fuzznet's node that `subject` changed here (`fzn_daemon_publish`, its
  * sec 843), for its local `get events` subscribers and for another host
  * reading `events` (its sec 866). `subject` is lower-case letters and hyphens,

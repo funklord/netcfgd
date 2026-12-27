@@ -22,6 +22,7 @@
 #include "cli/cli.h"
 #include "node/daemon.h"
 #include "node/hostup_user.h"
+#include "local/rpc.h"
 #include "local/vocabulary.h"
 #include "node/identity.h"
 #include "node/types.h"
@@ -765,6 +766,23 @@ size_t ncfg_node_publish_event(const char *subject)
 void ncfg_node_refuse_huge_pages(char *const *argv)
 {
 	fzn_daemon_refuse_huge_pages(argv);
+}
+
+/* fuzznet's levels to netcfgd's, one step quieter: a call this program makes
+ * is said in its own words where it matters, so the client's line about it is
+ * the mechanism under that -- a refusal or a call unanswered at verbose, the
+ * rest at debug. */
+static void client_said(void *context, fzn_entry_level_t level, const char *subsystem,
+    const char *text)
+{
+	(void)context;
+	ncfg_log_emitf("fuzznet", level <= FZN_ENTRY_NOTE ? NCFG_LOG_VERBOSE : NCFG_LOG_DEBUG,
+	    "[%s] %s", subsystem ? subsystem : "rpc", text ? text : "");
+}
+
+void ncfg_node_client_log(void)
+{
+	fzn_rpc_log_to(client_said, NULL);
 }
 
 int ncfg_node_qr(const char *text, uint8_t *out, size_t cap, size_t *size)

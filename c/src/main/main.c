@@ -51,6 +51,8 @@ int main(int argc, char **argv)
 	 * it finds one. `ncfg` takes it too, being the same program.
 	 */
 	ncfg_node_refuse_huge_pages(argv);
+	/* Before any thread: the client's one log setting (fuzznet sec 2090). */
+	ncfg_node_client_log();
 
 	switch (ncfg_main_program_for(called_as)) {
 	case NCFG_MAIN_PROGRAM_CLIENT:

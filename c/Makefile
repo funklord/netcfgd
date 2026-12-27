@@ -502,7 +502,7 @@ $(SHARED_OBJS): %.o: ../client/%.c .build-flags
 # green through a program that no longer links. Every object it needs is in
 # the library the tests already build, so the only thing this catches is the
 # link itself, which is exactly the thing nothing else looks at.
-test: $(TESTS) $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
+test: $(TESTS) tests/threads_at $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
 	@fail=; \
 	for one in $(TESTS); do \
 		echo "== $$one"; \
@@ -519,7 +519,7 @@ test: $(TESTS) $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
 	echo "== tests/host_user.sh"; \
 	timeout 120 sh tests/host_user.sh || fail="$$fail tests/host_user.sh"; \
 	echo "== tests/node_wide.sh"; \
-	timeout 210 sh tests/node_wide.sh || fail="$$fail tests/node_wide.sh"; \
+	timeout 270 sh tests/node_wide.sh || fail="$$fail tests/node_wide.sh"; \
 	echo "== tests/node_names.sh"; \
 	timeout 310 sh tests/node_names.sh || fail="$$fail tests/node_names.sh"; \
 	echo "== tests/hostup.sh"; \
@@ -566,6 +566,32 @@ tests/%_test: tests/%_test.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB)
 # nothing to say, so `test` does not run it; the root's `live` builds it.
 tests/snmp_probe: tests/snmp_probe.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
 	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+
+# Another host read from several threads at once, with no lock (10.1142,
+# fuzznet sec 2090), for tests/node_wide.sh; not a `_test`, for snmp_probe's
+# reason. `test` builds it, as that script runs it.
+tests/threads_at: tests/threads_at.c $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+
+# **The same reads under ThreadSanitizer** (10.1142): fuzznet's typed client
+# built with its SANITIZE=thread into a directory of this build's own, and
+# threads_at with the client's two files beside it, every one instrumented;
+# node_wide.sh then runs that binary in place of tests/threads_at. Neither
+# side takes fuzznet-bounds.mk, so the two agree. Not part of `test`: a second
+# build of fuzznet's client, for when whose room a call writes is in question.
+TSAN_DIR = tsan-build
+.PHONY: tsan-threads
+tsan-threads: $(PROGRAM) $(PROGRAM_LINK)
+	@case "$(TSAN_DIR)" in ""|/*|*..*) \
+		echo "tsan-threads: TSAN_DIR must be a directory under this one" >&2; exit 1;; esac
+	$(MAKE) -s -C ../fuzznet BUILD_DIR=$(abspath $(TSAN_DIR))/fuzznet SANITIZE=thread \
+	    MONOCYPHER_DIR=$(abspath ../monocypher) FLOG_DIR=$(abspath ../flog) \
+	    QUIRC_DIR=$(abspath ../quirc) QTTY_DIR=$(abspath ../qtty) client-lib
+	$(CC) -std=c11 -D_DEFAULT_SOURCE -Og -g -fsanitize=thread -fno-omit-frame-pointer \
+	    -Iinclude -I../client -I../fuzznet -I../fuzznet/wire/generated tests/threads_at.c \
+	    ../client/ncfg_fuzznet.c ../client/ncfg_fuzznet_call.c \
+	    $(TSAN_DIR)/fuzznet/libfuzznet-client.a -lm -o $(TSAN_DIR)/threads_at
+	NCFG_THREADS_AT=$(abspath $(TSAN_DIR))/threads_at timeout 270 sh tests/node_wide.sh
 
 # A managed switch read or set by managed_switch.c alone (10.1117), for
 # tests/switch/rig.sh; not a `_test`, for snmp_probe's reason.
@@ -816,11 +842,14 @@ fuzz/%_fuzz: fuzz/%.c fuzz/fuzz_libfuzzer.c fuzz/fuzz_text.c $(FUZZ_LIB) $(MBEDT
 clean:
 	rm -f $(OBJS) $(PROGRAM_OBJS) $(LIB) $(PROGRAM) $(PROGRAM_LINK) $(TESTS) $(EXAMPLES) \
 	    $(DEPS) $(FUZZ_REPLAYS) $(addsuffix .d,$(FUZZ_REPLAYS)) $(FUZZ_PROGRAMS) \
-	    .build-flags $(FUZZNET_LIB) $(MBEDTLS_LIB) $(MBEDTLS_OBJS) netcfgd-static tests/snmp_probe
-	@# Two directories cleared wholesale, and only because this build made
+	    .build-flags $(FUZZNET_LIB) $(MBEDTLS_LIB) $(MBEDTLS_OBJS) netcfgd-static tests/snmp_probe tests/threads_at
+	@# Three directories cleared wholesale, and only because this build made
 	@# it: every object under it is one of ours, and the guard is the one
 	@# `build-and-commit.md` asks for -- non-empty, relative, and not a path
 	@# that could resolve to a source tree.
+	@case "$(TSAN_DIR)" in ""|/*|*..*) \
+		echo "clean: TSAN_DIR is not a directory under this one, refusing"; exit 1;; \
+	esac; rm -rf "$(TSAN_DIR)"
 	@case "$(FUZZ_BUILD_DIR)" in \
 	"") echo "clean: FUZZ_BUILD_DIR is empty, refusing to remove anything"; exit 1 ;; \
 	/*) echo "clean: FUZZ_BUILD_DIR is absolute ($(FUZZ_BUILD_DIR)), refusing"; exit 1 ;; \

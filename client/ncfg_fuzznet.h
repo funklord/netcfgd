@@ -283,15 +283,12 @@ int ncfg_fuzznet_user_host(int start, char *why, size_t why_size);
  * a program that links that has it: `netcfgd`, whose `ncfg` it is, and the
  * window (`gui/fuzznet_tree.pri`). Declared weak, so a program without it --
  * the TDE module, the NetworkManager adapter -- asks in text as before.
- * Serialized within the process, fuzznet's typed client being one call at a
- * time (its sec 1418); `ncfg_fuzznet_rpc_hold` takes the same lock for other
- * calls of it.
+ * Callable from several threads at once: each call is a handle of its own,
+ * which fuzznet's typed client is safe across (its sec 2090).
  */
 int ncfg_fuzznet_call_at(const char *socket, const char *host, const char *procedure,
     const char *args, size_t args_len, char *out, size_t cap, size_t *length, char *why,
     size_t why_size) __attribute__((weak));
-/* fuzznet's typed client taken (1) and let go (0) by a caller of it, on any thread. */
-void ncfg_fuzznet_rpc_hold(int take) __attribute__((weak));
 
 /*
  * Another node's status, asked as an operator of its estate (0311, 10.691):

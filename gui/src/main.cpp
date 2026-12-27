@@ -34,6 +34,27 @@
 
 #include "layout.h"
 
+#include <local/rpc.h>
+
+#include <QLoggingCategory>
+
+Q_LOGGING_CATEGORY(rpc_log, "netcfgd.gui.fuzznet", QtInfoMsg)
+
+/*
+ * **fuzznet's typed client says what it did into the window's log** (its sec
+ * 2090): a refusal or a call that went unanswered at info, the rest at debug,
+ * under `netcfgd.gui.fuzznet`. Set as the program starts, before a pane's read
+ * or the machine list asks on a thread of its own: it is the one setting every
+ * handle made after it takes. It was never set, and the client said nothing.
+ */
+static void rpc_said(void *, fzn_entry_level_t level, const char *subsystem, const char *text)
+{
+	if (level <= FZN_ENTRY_NOTE)
+		qCInfo(rpc_log, "[%s] %s", subsystem ? subsystem : "rpc", text ? text : "");
+	else
+		qCDebug(rpc_log, "[%s] %s", subsystem ? subsystem : "rpc", text ? text : "");
+}
+
 #include <qtkit/qtkit_single_instance.h>
 #include <qtkit/qtkit_start.h>
 #include <qtkit/qtkit_theme.h>
@@ -131,6 +152,7 @@ static bool asked_for_tui(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+	fzn_rpc_log_to(rpc_said, nullptr);
 	/* Before QApplication, so that it answers with no display. The first line is
 	 * the program and its version alone, for whatever reads it. */
 	if (argc == 2 && strcmp(argv[1], "--version") == 0) {

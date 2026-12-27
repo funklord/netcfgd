@@ -15,8 +15,11 @@
 # the same store, as an upgrade does. Where there is no such program -- once every
 # machine runs a netcfgd past 0.97 -- the case is said loudly to be unlooked at.
 #
+# Then eight threads read it at once, as the window's pool does: tests/threads_at,
+# or the program NCFG_THREADS_AT names (`make tsan-threads`'s, under TSan).
+#
 # HOW IT STOPS: the whole of it runs in one network namespace under `timeout -k
-# 2 200`; every process it starts is under a timeout of its own and killed by
+# 2 260`; every process it starts is under a timeout of its own and killed by
 # pid; waits are counts of 0.5 s looks. The directory is mktemp's, checked by
 # shape, and removed at the end.
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,7 +28,7 @@ if [ "$1" != inside ]; then
 		echo "node_wide: no user namespaces here, so nothing was looked at"
 		exit 1
 	fi
-	exec timeout -k 2 200 unshare -Urn sh "$0" inside
+	exec timeout -k 2 260 unshare -Urn sh "$0" inside
 fi
 N=$here/netcfgd
 C=$here/ncfg
@@ -63,7 +66,7 @@ U=$R/xdg/fuzznet/fuzznetd.sock
 unset NCFG_FUZZNET_SOCKET
 
 serve() { # $1 the program, $2 its log: the host, on the one store
-	NCFG_LOG=debug timeout -k 2 80 "$1" --run-dir "$R/run" --config-dir "$R/conf" \
+	NCFG_LOG=debug timeout -k 2 140 "$1" --run-dir "$R/run" --config-dir "$R/conf" \
 		--no-apply-on-start --fuzznet-dir "$R/a" --fuzznet-arg --no-log-file > "$2" 2>&1 &
 	host=$!
 	pids="$pids $host"
@@ -71,7 +74,7 @@ serve() { # $1 the program, $2 its log: the host, on the one store
 	until [ -S "$R/run/fuzznet.sock" ] || [ $n -gt 16 ]; do sleep 0.5; n=$((n + 1)); done
 }
 user_host() { # $1 its log: this user's host, telling how it asked
-	timeout -k 2 80 "$C" host --no-log-file --log-level=info > "$1" 2>&1 &
+	timeout -k 2 140 "$C" host --no-log-file --log-level=info > "$1" 2>&1 &
 	node=$!
 	pids="$pids $node"
 	n=0
@@ -177,6 +180,19 @@ size=$(cut -d' ' -f2 "$R/paged")
 escaped=$(($(grep -c '`status` is escaped onto a line' "$R/new.log") - before))
 [ "${size:-0}" -gt 7000 ] && [ "${pages:-0}" -ge 7 ] && [ "$escaped" -eq "$pages" ]
 check $? "  a status of $size bytes took $pages calls, each escaped onto a line ($escaped)"
+
+# **From several threads at once** (10.1142, fuzznet sec 2090): the window reads
+# its panes on a pool, each call a handle of its own and no lock. Eight threads,
+# each by turns the status and a `hello`, every answer whole and its own kind.
+before=$(grep -c '`status` is read whole' "$R/new.log")
+asks=$(grep -c '`ask` is read whole' "$R/new.log")
+timeout 120 "${NCFG_THREADS_AT:-$here/tests/threads_at}" "$U" "$key" 8 60 > "$R/threads" 2> "$R/threads.err"
+check $? "eight threads read it at once: $(cat "$R/threads")"
+[ -s "$R/threads.err" ] && head -5 "$R/threads.err"
+calls=$(($(grep -c '`status` is read whole' "$R/new.log") - before))
+asks=$(($(grep -c '`ask` is read whole' "$R/new.log") - asks))
+[ "$calls" -eq 240 ] && [ "$asks" -eq 240 ]
+check $? "  each a call read whole ($calls of status, $asks of ask, of 240 each)"
 
 gone "$node"
 gone "$host"
