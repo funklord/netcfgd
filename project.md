@@ -7700,6 +7700,16 @@ told it (dirigent 73).
   each said over once, the row no longer asked of, and the tree's rows hold the node's peer
   under its machine.
 
+**fleet_tab judges order, not seconds (dirigent 82).** On a machine at a load of 100 its
+wall-clock bounds failed with the old code and the new. What was about order is read as order: the
+stand-in phone node counts the window's own timer between each question it holds and its answer (a
+window held up by the question counts none); a name, and the words of its row, are waited for by
+arriving; the stand-in host reads a whole line and not one read's worth, which a loaded machine
+splits; and the round's parallelism is how many starts the stand-in's log shows before an end
+(never two out at once is a serial round). The slow stand-in of the quick-action check sleeps eight
+times what one quick action took in that run. What is left of seconds is a 90 s guard against a
+hang, and 25 s for a round that must not wait for a node asleep 30 s.
+
 ## 10.1132 The last week's C under sanitizers and fuzzing {#sanitizer-hunt-2026-12}
 
 Status:  settled 2026-12-25

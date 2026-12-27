@@ -13,6 +13,14 @@
  *   real command is in `c/tests/node_fleet.sh`. HOW IT STOPS: every round is
  *   waited for under a 15-second timer, and the stand-in's slowest answer is
  *   killed by the view's own shortened wait.
+ *
+ *   NO CHECK HERE IS A WALL-CLOCK BOUND TAKEN FROM AN IDLE MACHINE (dirigent
+ *   82): the machine this runs on may stand at a load of 100. A property of
+ *   ORDER (a name came, the window's timer ticked while a slow answer was
+ *   out, the quick action was said before the slow one) is measured as order;
+ *   a property that is a rate (the round runs in parallel) is judged against
+ *   a baseline timed in the same run; and every other number is a guard
+ *   against hanging, GUARD_MS, far past anything a slow machine takes.
  */
 
 #include "../src/fleet_view.h"
@@ -60,6 +68,10 @@ extern "C" {
 
 static int failures;
 
+/* How long a wait may last before it is given up as hung: a guard against a
+ * test that never ends, not a claim about speed. */
+static const int GUARD_MS = 90000;
+
 static void check(bool condition, const char *what, const QString &detail = QString())
 {
 	fprintf(stderr, "%-68s %s\n", what, condition ? "ok" : "FAILED");
@@ -84,7 +96,7 @@ static bool round_of(ncfg_fleet_view *view)
 		done = true;
 		loop.quit();
 	});
-	limit.start(15000);
+	limit.start(GUARD_MS);
 	view->refresh();
 	loop.exec();
 	return done;
@@ -168,8 +180,17 @@ static int peers_shown(fzn_estate_tree *tree)
 struct slow_node {
 	std::atomic<bool> stop{false};
 	std::thread       serving;
+	/* What the window's timer had counted (`progress`, which the test owns) as
+	 * a question came in, and as its answer went out: the difference is how
+	 * often the window ran while the answer was out. A window held up by the
+	 * question counts nothing between the two, whatever the machine's load. */
+	const std::atomic<int> *progress = nullptr;
+	std::atomic<int>        asked{0};
+	std::atomic<int>        answered{0};
+	std::atomic<int>        ran_least{1 << 30};
 
-	slow_node(const QByteArray &path, int answer_ms)
+	slow_node(const QByteArray &path, int answer_ms, const std::atomic<int> *window_ticks = nullptr)
+	    : progress(window_ticks)
 	{
 		int                listener = socket(AF_UNIX, SOCK_STREAM, 0);
 		struct sockaddr_un where;
@@ -197,8 +218,13 @@ struct slow_node {
 					continue;
 				}
 				if (read(client, line, sizeof(line)) > 0) {
+					const int before = progress ? progress->load() : 0;
+
+					asked++;
 					usleep((useconds_t)answer_ms * 1000u);
+					ran_least = qMin<int>(ran_least, (progress ? progress->load() : 0) - before);
 					(void)!write(client, "error nothing here\n", 19);
+					answered++;
 				}
 				close(client);
 			}
@@ -215,7 +241,7 @@ struct slow_node {
 };
 
 /* Until the list has nothing asked of a node, at most `ms`. */
-static bool settled(fzn_estate_tree *tree, int ms = 10000)
+static bool settled(fzn_estate_tree *tree, int ms = GUARD_MS)
 {
 	QElapsedTimer waited;
 
@@ -253,7 +279,7 @@ int main(int argc, char **argv)
 	             "reload|hosts|secret|hold|release|turn-on|turn-off)\n"
 	             "  [ \"$2\" = let ] && { echo \"$*\" > \"$FLEET_LOG.let\"; echo 'a may look at the others'; exit 0; }\n"
 	             "  echo \"$*\" >> \"$FLEET_LOG.acts\"\n"
-	             "  case \"$2\" in cc*) sleep 3;; esac\n"
+	             "  case \"$2\" in cc*) sleep \"${FLEET_SLOW:-3}\";; esac\n"
 	             "  [ \"$1\" = secret ] && cat >> \"$FLEET_LOG.input\"\n"
 	             "  [ \"$FLEET_MODE\" = refuse ] && { echo 'ncfg: group has no members' >&2; "
 	             "exit 1; }\n"
@@ -316,7 +342,12 @@ int main(int argc, char **argv)
 	QElapsedTimer spent;
 	spent.start();
 	check(round_of(&view), "a round ends, one node never answering");
-	check(spent.elapsed() < 10000, "  by the view's own wait, not the stand-in's 30 seconds");
+	/* The stand-in's third node sleeps 30 s: a round that waited for it is at
+	 * least that long, whatever the load, and one that did not is the view's
+	 * 1.5 s wait and the spawning of a few children. Half of 30 s separates them
+	 * at any load a test can finish on. */
+	check(spent.elapsed() < 25000, "  by the view's own wait, not the stand-in's 30 seconds",
+	      QStringLiteral("%1 ms").arg(spent.elapsed()));
 	check(cell_of(tree, up, QStringLiteral("Name")).startsWith(QStringLiteral("router-1")) &&
 	          cell_of(tree, up, QStringLiteral("Answers")).endsWith(QStringLiteral("answering")) &&
 	          cell_of(tree, up, QStringLiteral("Connectivity")).endsWith(QStringLiteral("online")) &&
@@ -386,7 +417,7 @@ int main(int argc, char **argv)
 		QElapsedTimer  waited;
 
 		waited.start();
-		while (!(text && text->isVisible()) && waited.elapsed() < 10000) {
+		while (!(text && text->isVisible()) && waited.elapsed() < GUARD_MS) {
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 			shown = view.findChild<QDialog *>(QStringLiteral("fleet_compare_dialog"));
 			text = shown ? shown->findChild<QPlainTextEdit *>(QStringLiteral("run_text")) : nullptr;
@@ -410,39 +441,46 @@ int main(int argc, char **argv)
 		QTemporaryDir    own(QStringLiteral("/tmp/ncf.XXXXXX"));
 		const QByteArray slow_path = QFile::encodeName(own.path() + QStringLiteral("/slow.sock"));
 		{
-			slow_node        slow(slow_path, 1000);
+			std::atomic<int> ticks{0};
+			slow_node        slow(slow_path, 1500, &ticks);
 			const QStringList one { up };
 			ncfg_fleet_view  phone([&one]() { return one; }, nullptr, QString::fromUtf8(slow_path));
 			fzn_estate_tree *list = phone.machine_tree();
 
 			phone.set_wait(1500);
 			list->show_peers(true);
+			/* The window's own timer, running from before the first question: the
+			 * node counts it, from its side, over every answer it keeps out. */
+			QTimer ticking;
+
+			ticking.setInterval(10);
+			QObject::connect(&ticking, &QTimer::timeout, [&ticks]() { ticks++; });
+			ticking.start();
 			check(round_of(&phone), "a phone's round ends, its node slow");
 			list->choose(up);
 			const QStringList words = list->actions();
 			check(words.count(QStringLiteral("Keep it up for an hour")) == 1 &&
 			          words.count(QStringLiteral("Turn on")) == 1 && words.contains(QStringLiteral("Lost or stolen...")),
 			      "  its list offers fuzznet's own actions, once each", words.join(QStringLiteral(", ")));
-			int    ticks = 0;
-			QTimer ticking;
+			const bool asked = phone.hold_selected(60);
+			/* Back with the list still asking: the answer was not waited for
+			 * here. And the window's own timer ran while the node held every
+			 * answer, which the node counts from its side, between each question
+			 * and its answer: order, not seconds, so a loaded machine slows the
+			 * node's sleep and the window alike. */
+			const bool busy_at_return = list->busy();
 
-			ticking.setInterval(50);
-			QObject::connect(&ticking, &QTimer::timeout, [&ticks]() { ticks++; });
-			QElapsedTimer took;
+			check(asked && slow.asked >= 1 && busy_at_return,
+			      "  a hold asked of a slow node is asked, and returns while it is out",
+			      QStringLiteral("asked %1, node asked %2, busy at return %3")
+			          .arg(asked).arg(slow.asked).arg(busy_at_return));
+			const bool landed = settled(list);
 
-			took.start();
-			ticking.start();
-			const bool   asked = phone.hold_selected(60);
-			const qint64 back = took.elapsed();
-
-			while (took.elapsed() < 700) {
-				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-			}
 			ticking.stop();
-			check(asked && back < 300 && ticks >= 8 && list->busy(),
-			      "  a hold asked of a node a second slow returns at once, the window running",
-			      QStringLiteral("asked %1, back in %2 ms, %3 ticks of 50 ms, busy %4")
-			          .arg(asked).arg(back).arg(ticks).arg(list->busy()));
+			check(landed && slow.answered == slow.asked && slow.ran_least >= 1,
+			      "  and the window's own timer ran while each answer was out",
+			      QStringLiteral("%1 asked, %2 answered, least %3 tick(s) between a question and its answer")
+			          .arg(slow.asked).arg(slow.answered).arg(slow.ran_least));
 			list->stop_asking();
 		}
 
@@ -479,7 +517,7 @@ int main(int argc, char **argv)
 			list->show_peers(true);
 			check(round_of(&phone), "a round of the phone's list ends");
 			waited.start();
-			while (first_peer(list).isEmpty() && waited.elapsed() < 10000) {
+			while (first_peer(list).isEmpty() && waited.elapsed() < GUARD_MS) {
 				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
 			}
 			const QString self = first_peer(list);
@@ -502,7 +540,7 @@ int main(int argc, char **argv)
 			QElapsedTimer waited_told;
 
 			waited_told.start();
-			while (told.isEmpty() && waited_told.elapsed() < 2000) {
+			while (told.isEmpty() && waited_told.elapsed() < GUARD_MS) {
 				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
 			}
 			check(told.size() == 1 && told.first().startsWith(QStringLiteral("done Held up")) && !asking_when_told,
@@ -561,7 +599,7 @@ int main(int argc, char **argv)
 		QElapsedTimer waited;
 
 		waited.start();
-		while (!(said && said->text().startsWith(QStringLiteral("published"))) && waited.elapsed() < 10000) {
+		while (!(said && said->text().startsWith(QStringLiteral("published"))) && waited.elapsed() < GUARD_MS) {
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 			shown = view.findChild<QDialog *>(QStringLiteral("fleet_publish_dialog"));
 			said = shown ? shown->findChild<QLabel *>(QStringLiteral("run_said")) : nullptr;
@@ -598,7 +636,7 @@ int main(int argc, char **argv)
 			let->click();
 			said = nullptr;
 			waited.restart();
-			while (!(said && said->text().contains(QStringLiteral("may look"))) && waited.elapsed() < 10000) {
+			while (!(said && said->text().contains(QStringLiteral("may look"))) && waited.elapsed() < GUARD_MS) {
 				QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 				shown = view.findChild<QDialog *>(QStringLiteral("fleet_let_dialog"));
 				said = shown ? shown->findChild<QLabel *>(QStringLiteral("run_said")) : nullptr;
@@ -633,7 +671,7 @@ int main(int argc, char **argv)
 			loop.quit();
 		});
 		auto wait = [&]() {
-			limit.start(10000);
+			limit.start(GUARD_MS);
 			loop.exec();
 		};
 		check(view.reload_all(), "reload all starts");
@@ -660,8 +698,16 @@ int main(int argc, char **argv)
 		 * window's thread as the list's own actions. */
 		tree->choose(up);
 		const QString held = up;
+		QElapsedTimer one_action;
+
+		one_action.start();
 		check(view.hold_selected(60), "keep it up for an hour starts", held);
 		wait();
+		/* How long one quick action takes on this machine now, in this run: the
+		 * slow stand-in below sleeps a good many times that, so that the quick
+		 * one lands first at any load, which is what is judged. */
+		const qint64 quick_baseline = one_action.elapsed();
+		setenv("FLEET_SLOW", qPrintable(QString::number(qMax<qint64>(3, quick_baseline * 8 / 1000 + 1))), 1);
 		check(view.hold_selected(0), "let it go starts");
 		wait();
 		check(view.switch_selected(true), "turn on starts");
@@ -690,9 +736,10 @@ int main(int argc, char **argv)
 			const qint64 quick_ms = took.elapsed();
 			const bool   slow_waiting = tree->asking();
 
-			check(slow_asked && quick_asked && told.size() == 1 && quick_ms < 2500 && slow_waiting,
+			check(slow_asked && quick_asked && told.size() == 1 && slow_waiting,
 			      "a quick action is said over as it lands, a slow one still waiting",
-			      told.join(QStringLiteral(", ")) + QStringLiteral("; waited %1 ms").arg(quick_ms));
+			      told.join(QStringLiteral(", ")) + QStringLiteral("; the quick one took %1 ms, one quick action %2 ms")
+				          .arg(quick_ms).arg(quick_baseline));
 			wait();
 			check(told.size() == 2 && !tree->asking(), "  and the slow one as it lands, each told once",
 			      told.join(QStringLiteral(", ")));
@@ -714,7 +761,10 @@ int main(int argc, char **argv)
 		check(!asked.contains(secret.toUtf8()), "  and is on no command line");
 	}
 
-	/* A wide estate, one answer slow: never more than four asked at once. */
+	/* A wide estate, one answer slow: never more than four asked at once, and
+	 * more than one: how many were being asked at each moment is read from the
+	 * stand-in's own start and end lines, in the order they came, so it is the
+	 * same at any load. A serial round never has two out at once. */
 	members.clear();
 	for (char at = 'd'; at <= 'm'; at++) {
 		members << QString(64, QLatin1Char(at));
@@ -737,7 +787,7 @@ int main(int argc, char **argv)
 		}
 	}
 	check(lines == 10 && deepest >= 2 && deepest <= 4,
-	      "ten nodes are all asked, at most four at once",
+	      "ten nodes are all asked, at most four at once, and more than one",
 	      QStringLiteral("%1 asked, %2 deepest").arg(lines).arg(deepest));
 	members.removeLast();
 	check(round_of(&view) && peers_shown(tree) == 9, "a node gone from the estate leaves the list",
@@ -758,7 +808,7 @@ int main(int argc, char **argv)
 				loop.quit();
 			}
 		});
-		limit.start(30000);
+		limit.start(GUARD_MS);
 		view.refresh();
 		view.refresh();
 		loop.exec();
@@ -796,8 +846,15 @@ int main(int argc, char **argv)
 		          ::listen(listener, 4) == 0, "a stand-in for this user's host listens");
 		std::thread host([listener]() {
 			for (int fd; (fd = ::accept(listener, nullptr, nullptr)) >= 0; ::close(fd)) {
-				char          line[256];
-				const ssize_t got = ::read(fd, line, sizeof(line));
+				char    line[256];
+				ssize_t got = 0;
+
+				/* A line may arrive in pieces on a loaded machine: read to its end,
+				 * or the end of what the peer sends, not one read's worth. */
+				for (ssize_t more; got < (ssize_t)sizeof(line) && (got == 0 || !memchr(line, '\n', (size_t)got)) &&
+				                   (more = ::read(fd, line + got, sizeof(line) - (size_t)got)) > 0;) {
+					got += more;
+				}
 				const bool    asked = got > 21 && strncmp(line, "get setting host=bbbb", 21) == 0;
 				const bool    past = got > 21 && strncmp(line, "get setting host=ffff", 21) == 0;
 				const bool    hides = got > 21 && strncmp(line, "get setting host=eeee", 21) == 0;
@@ -821,9 +878,22 @@ int main(int argc, char **argv)
 		fzn_estate_tree *shown = dark.machine_tree();
 		shown->show_peers(true);
 		dark.refresh();
+		/* The name is asked off the window's thread and lands when it lands, and the
+		 * round the refresh started says refused only when it ends: both waited for
+		 * by what arrives, not by a time. */
+		QElapsedTimer name_wait;
+
+		name_wait.start();
+		while ((named.isEmpty() || !cell_of(shown, off, QStringLiteral("Name")).startsWith(named) ||
+		        !cell_of(shown, off, QStringLiteral("Answers")).contains(QStringLiteral("refused"))) &&
+		       name_wait.elapsed() < GUARD_MS) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		}
 		check(named == QStringLiteral("nas-07") && cell_of(shown, off, QStringLiteral("Name")).startsWith(named) &&
 		          cell_of(shown, off, QStringLiteral("Answers")).contains(QStringLiteral("refused")),
-		      "  and it is shown by the estate's name for it", cell_of(shown, off, QStringLiteral("Name")));
+		      "  and it is shown by the estate's name for it",
+		      cell_of(shown, off, QStringLiteral("Name")) + QStringLiteral(" / ") +
+		          cell_of(shown, off, QStringLiteral("Answers")) + QStringLiteral(" / named ") + named);
 
 		const QString   phone(64, QLatin1Char('f'));
 		const QString   hiding(64, QLatin1Char('e'));
@@ -838,14 +908,15 @@ int main(int argc, char **argv)
 		far.refresh();
 		QElapsedTimer waited;
 		waited.start();
-		while (!names.contains(phone) && waited.elapsed() < 10000) {
+		while ((!names.contains(phone) || !cell_of(listed, phone, QStringLiteral("Name")).startsWith(names.value(phone))) &&
+		       waited.elapsed() < GUARD_MS) {
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 		}
 		past_ascii = names.value(phone);
 		check(past_ascii == QStringLiteral("\u00c5sas telefon \U0001f4f1") &&
 		          cell_of(listed, phone, QStringLiteral("Name")).startsWith(past_ascii),
 		      "a name past ASCII, an emoji in it, is shown as it is (10.1138)",
-		      cell_of(listed, phone, QStringLiteral("Name")));
+		      cell_of(listed, phone, QStringLiteral("Name")) + QStringLiteral(" / named ") + past_ascii);
 		check(!names.contains(hiding) &&
 		          !cell_of(listed, hiding, QStringLiteral("Name")).contains(QStringLiteral("mallory")),
 		      "  and one that turns the writing's direction is not shown as a name",
@@ -878,7 +949,7 @@ int main(int argc, char **argv)
 		dialog.findChild<QPushButton *>(QStringLiteral("together_read"))->click();
 		QElapsedTimer waited;
 		waited.start();
-		while (!(go && go->isEnabled()) && waited.elapsed() < 10000) {
+		while (!(go && go->isEnabled()) && waited.elapsed() < GUARD_MS) {
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 		}
 		auto *there = dialog.findChild<QPlainTextEdit *>(QStringLiteral("together_text_") + up);
@@ -891,7 +962,7 @@ int main(int argc, char **argv)
 			go->click();
 		}
 		waited.restart();
-		while (!ended && waited.elapsed() < 10000) {
+		while (!ended && waited.elapsed() < GUARD_MS) {
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 		}
 		QFile handed(log + QStringLiteral(".together"));
