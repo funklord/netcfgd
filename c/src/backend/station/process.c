@@ -18,6 +18,7 @@
 
 #include "ncfg/base.h"
 #include "ncfg/log.h"
+#include "ncfg/pmksa.h"
 #include "ncfg/process.h"
 #include "ncfg/station.h"
 
@@ -745,8 +746,17 @@ int ncfg_station_main(int argc, char **argv)
 	(void)close(fd);
 	ncfg_log_emitf("station", NCFG_LOG_INFO, "holding the first heard of %zu network(s), %.*s first, on %s",
 	    set.count, (int)set.networks[0].ssid_length, (const char *)set.networks[0].ssid, set.interface);
+	/* **The PMKSA cache is on** (10.1139); a rig's control turns it off from the daemon's
+	 * environment, which the station inherits. */
+	if (getenv("NCFG_STATION_PMKSA") && strcmp(getenv("NCFG_STATION_PMKSA"), "off") == 0) {
+		ncfg_pmksa_station_switch(0);
+		ncfg_log_emitf("station", NCFG_LOG_NOTE, "the PMKSA cache is off, as NCFG_STATION_PMKSA=off says: every "
+		    "join by SAE or 802.1X is one in full");
+	}
 	(void)hold_until_stopped(&set);
 	explicit_bzero(&set, sizeof(set));
+	/* The PMKs cached for the access points joined (10.1139) go with the process. */
+	ncfg_pmksa_clear(ncfg_pmksa_station());
 	say_state("stopped");
 	(void)unlink(argv[2]);
 	ncfg_log_emitf("station", NCFG_LOG_INFO, "stopped on %s, as asked", argv[1]);

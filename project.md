@@ -7073,6 +7073,82 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1139 The station caches its PMKSAs: a rejoin and a roam back skip SAE and EAP {#station-pmksa}
+
+Status:  settled 2026-12-27
+Decides: station-pmksa
+
+dirigent 94. netcfgd's own station ran SAE's commit and confirm, or a whole EAP exchange, at
+every join and at every roam that is not a fast transition. wpa_supplicant keeps a PMKSA per
+access point after either and offers its PMKID in the association's RSN element; an access
+point that still holds it goes straight to the 4-way handshake. Now so does the station.
+
+- **A bounded table in the station process** (`c/include/ncfg/pmksa.h`, `pmksa.c`): keyed by
+  BSSID, SSID and AKM; the PMK, its PMKID, and when it lapses -- dot11RSNAConfigPMKLifetime's
+  43200 s (802.11-2020 Annex C, its MIB). 32 entries, wpa_supplicant's count, the one lapsing
+  first giving way. CLOCK_BOOTTIME, which counts a suspend as the access point does. Nothing of
+  it goes to a
+  file or a log -- a PMKID's first eight bytes are logged, a PMK never -- and an entry is wiped
+  when it lapses, is dropped or replaced, and the table at the station's exit.
+- **Kept after SAE's confirm** (its PMKID SAE's own, Annex J.10's in `sae_test`) **and after
+  EAP's Success** (the PMKID HMAC-SHA1-128(PMK, "PMK Name" | AA | SPA) for AKM 1, HMAC-SHA-256
+  over the same for AKM 5, 12.7.1.3) -- each matching hostapd's own on hull, as `hostapd_cli
+  pmksa` lists it.
+- **Offered at a join and at a non-FT roam**: SAE's by open system authentication and the RSN
+  element naming the PMKID, as wpa_supplicant's SME does; the access point that holds it
+  associates and sends message 1, one that does not refuses the association with status 53
+  (INVALID_PMKID). 802.1X's by the same element after open system authentication; the first
+  EAPOL frame says which -- a key frame, EAP skipped, or an EAP request, the PMKSA not taken --
+  read with MSG_PEEK so that whichever half follows reads it. **Not taken, the entry is dropped,
+  said, and the exchange done in full** at once; one taken whose keys are then not agreed is
+  dropped too.
+- **The station never learns a RADIUS server's Session-Timeout**: it goes to the access point,
+  which lets its copy lapse by it. So the station keeps 43200 s, and an access point that forgot
+  sooner is met by the refusal above, which costs one association.
+- **Found on the way: the kernel says a refused association twice**, and SAE's wait took the
+  second for its own commit going unanswered, so the first fallback failed and the next try came
+  4 s later. What it says after a refusal is read and passed over now, until 50 ms of quiet
+  (300 ms at most).
+- **Left out, and why**: a passphrase's PMK (nothing to skip); fast transition, which keeps its
+  own key hierarchy for the mobility domain (10.1112); OWE, which 12.12 allows but which saves one
+  Diffie-Hellman and which few access points honour; opportunistic key caching, optional in the
+  standard and off in hostapd by default.
+- **A rig's control**: `NCFG_STATION_PMKSA=off` in the daemon's environment, which the station
+  inherits, turns the cache off and says so in the station's log.
+
+Tests: `pmksa_test` (25): AKM 1's PMKID against hashcat's published 16800 example (Annex J has
+none for 802.1X), AKM 5's against OpenSSL's HMAC-SHA256 and a value from Python's hashlib, the
+RSN element with a PMKID, and the table -- found, not for another BSSID, SSID or AKM, lapsed at
+43200 s to the millisecond and wiped, dropped, replaced, bounded at 32, cleared to zero, and the
+station's switched off. `make hull-air-pmksa` (WAY `sae`: hostapd's SAE; `eap`: netcfgd's own
+`radius` access points, each asking a RADIUS server on its machine, TTLS and PAP): the station
+joins the first in full, is sent away and joins it again by the cache, roams to the second in
+full and back to the first by the cache, then meets the first's hostapd restarted and joins it
+in full after the refusal. Witnessed by hostapd ("SAE: STA using PMKSA caching", twice; one SAE
+commit before the restart; "No PMKSA cache entry found for SAE" after it) and by the RADIUS
+servers, asked twice for four joins of the first and once by the second. SAE's 14 checks and
+802.1X's 11 passed in each of three runs. **The control**, `AIR_PMKSA_CONTROL=off`, fails 7 of
+SAE's and 6 of 802.1X's -- every one that says something was skipped; its RADIUS server is
+asked four times.
+**The rig waits for the radio, not a clock**: its first form stepped on fixed times, and at load
+160 the station's guest stood still for 23 s and every later step found it elsewhere.
+
+Measured, the keys agreed from the join's start (the station's line; hostapd's, from the
+first authentication frame to message 4, where said), on hull at load 130-160, three runs and
+the control:
+
+| | cached | in full |
+|---|---|---|
+| SAE (H2E), rejoin after a deauthentication | 86-107 ms (hostapd: 67) | 144 ms (hostapd: 120), the control |
+| 802.1X TTLS/PAP, rejoin | 54-58 ms | 152-240 ms, its RADIUS server on the same machine |
+| a roam back, either | 1.11-1.15 s | 1.15-1.18 s, once 4.2 s |
+| a PMKSA refused, then in full | SAE 228-291 ms, 802.1X 190-239 ms | |
+
+The roam's ~1.1 s is the same with or without the cache and falls between the authentication
+and the association, in hostapd's log too: the kernel holding the association while the roam's
+look ends, as the first join's 1.1 s does. Not this work's; left open. A refused PMKSA costs its
+open authentication, the refused association and the pause above before SAE.
+
 ## 10.1138 A host is named in its person's own words, past ASCII {#host-name-utf8}
 
 Status:  settled 2026-12-26

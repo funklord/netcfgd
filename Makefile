@@ -2787,6 +2787,23 @@ hull-air-advice:
 		timeout -k 30 400 sh tests/hull/air-advice/run.sh $(HULL) $$way || exit 1; \
 	done
 
+# PMKSA caching by netcfgd's own station (10.1139): two access points of one
+# network on an air of hull's and a station that joins the first, is sent away
+# and joins it again, roams to the second and back -- the rejoin and the roam
+# back by the cached PMKSA, SAE or 802.1X skipped, as both sides say -- and
+# then meets the first restarted, holding none, and joins in full. `sae`:
+# hostapd's SAE; `eap`: netcfgd's own `radius` access points, TTLS and PAP.
+# AIR_PMKSA_CONTROL=off runs the control, the station's cache switched off,
+# under which the checks that something was skipped fail. Needs hull 0.90-068,
+# hostapd, hostapd_cli and iw, and openssl for `eap`'s certificates.
+AIR_PMKSA_WAYS ?= sae eap
+AIR_PMKSA_CONTROL ?= on
+hull-air-pmksa:
+	@$(MAKE) --no-print-directory -C c
+	@for way in $(AIR_PMKSA_WAYS); do \
+		timeout -k 30 600 sh tests/hull/air-pmksa/run.sh $(HULL) $$way $(AIR_PMKSA_CONTROL) || exit 1; \
+	done
+
 # netcfgd against a real UniFi controller (10.1114): tests/hull/unifi's UniFi OS
 # Server, which `tests/hull/unifi/run.sh up` and `setup.sh` bring up and leave
 # their key and fingerprint for in tests/hull/unifi/out/. unifi_test's last
@@ -3733,7 +3750,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-air-walk-control hull-air-ft hull-air-advice hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-air-walk-control hull-air-ft hull-air-advice hull-air-pmksa hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

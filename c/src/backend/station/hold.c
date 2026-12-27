@@ -25,6 +25,7 @@
 #include "ncfg/log.h"
 #include "ncfg/mesh_peer.h"
 #include "ncfg/netlink.h"
+#include "ncfg/pmksa.h"
 #include "ncfg/station.h"
 #include "ncfg/station_wire.h"
 #include "ncfg/wds.h"
@@ -59,6 +60,11 @@
  * and maxStart, shortened. The authenticator's requests it repeats itself, and a repeat
  * is answered with the same response (`eap.h`).
  */
+/* What the kernel says after a refused association is read and passed over before a join in
+ * full where a cached PMKSA was refused (10.1139): until it has said nothing for
+ * SETTLE_QUIET_MS, SETTLE_MS at most. */
+#define SETTLE_MS       300L
+#define SETTLE_QUIET_MS 50L
 #define EAP_MS       30000
 #define EAP_START_MS 1000
 #define EAP_STARTS   3
@@ -136,6 +142,13 @@ typedef struct {
 	uint32_t              neighbours[NCFG_STATION_LOOK_FREQUENCIES_MAX];
 	size_t                neighbour_count;
 	int                   look_every;
+	/* The status of the last refusal an authentication or an association met, 0 where it
+	 * was none: 53 is an access point that holds no PMKSA by the PMKID offered (10.1139). */
+	unsigned              refused_status;
+	/* When the join began, and how it is being made, for the line that says how long the
+	 * way in took: "in full", "by the cached PMKSA", or NULL where neither is said. */
+	long                  join_began;
+	const char           *join_way;
 } holding_t;
 
 /* Room for the elements of any association this side asks for, with its own capabilities
@@ -1699,6 +1712,14 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 			if (agreed && !is_up) {
 				is_up = 1;
 				watch_at = now_ms() + WATCH_MS;
+				if (h->join_way) {
+					char bssid[18];
+
+					bssid_text(point->bssid, bssid);
+					ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the keys agreed with %s %ld ms after the "
+					    "join began, %s", h->station->interface, bssid, now_ms() - h->join_began, h->join_way);
+					h->join_way = NULL;
+				}
 				if (up) {
 					up(context, point->bssid);
 				}
@@ -1761,6 +1782,7 @@ static int wait_joined_with(holding_t *h, const ncfg_station_point_t *point, int
 		if (event.news == NCFG_STATION_REFUSED) {
 			ncfg_error_set(h->err, h->err_size, event.code ? "the access point refused it, with status %u"
 			    : "the access point never answered", (unsigned)event.code);
+			h->refused_status = event.code;
 			return 0;
 		}
 	}
@@ -1794,11 +1816,11 @@ static int send_sae(holding_t *h, const ncfg_station_point_t *point, const ncfg_
 
 /*
  * SAE with POINT (10.1099), the station its own SME: by hash to element or by hunting and
- * pecking, over AUTHENTICATE, within JOIN_MS. 1 with SAE's PMK in PMK, or 0 with END and a
- * sentence. The association is the caller's: SAE's own, or fast transition's (10.1113).
+ * pecking, over AUTHENTICATE, within JOIN_MS. 1 with SAE's PMK in PMK, and its PMKID in
+ * PMKID where that is not NULL (10.1139), or 0 with END and a sentence. The association is the caller's: SAE's own, or fast transition's (10.1113).
  */
 static int authenticate_sae(holding_t *h, const ncfg_station_point_t *point, int stop,
-    uint8_t pmk[NCFG_SAE_PMK_LEN], ncfg_station_end_t *end)
+    uint8_t pmk[NCFG_SAE_PMK_LEN], uint8_t *pmkid, ncfg_station_end_t *end)
 {
 	const long         until = now_ms() + JOIN_MS;
 	ncfg_sae_t         sae;
@@ -1890,6 +1912,9 @@ static int authenticate_sae(holding_t *h, const ncfg_station_point_t *point, int
 			break;
 		case NCFG_SAE_DONE:
 			memcpy(pmk, sae.pmk, NCFG_SAE_PMK_LEN);
+			if (pmkid) {
+				memcpy(pmkid, sae.pmkid, NCFG_SAE_PMKID_LEN);
+			}
 			done = 1;
 			break;
 		case NCFG_SAE_FAIL:
@@ -1914,13 +1939,14 @@ static int authenticate_sae(holding_t *h, const ncfg_station_point_t *point, int
  * the RSNXE -- and protected management frames required. 1 with SAE's PMK in PMK.
  */
 static int associate_sae(holding_t *h, const ncfg_station_point_t *point, const uint8_t *element,
-    size_t length, int stop, uint8_t pmk[NCFG_SAE_PMK_LEN], ncfg_station_end_t *end)
+    size_t length, int stop, uint8_t pmk[NCFG_SAE_PMK_LEN], uint8_t pmkid[NCFG_SAE_PMKID_LEN],
+    ncfg_station_end_t *end)
 {
 	uint8_t      asked[ASKED_MAX];
 	const size_t asked_length = with_capabilities(h, point, element, length, asked);
 	ncfg_buf_t   message;
 
-	if (!authenticate_sae(h, point, stop, pmk, end)) {
+	if (!authenticate_sae(h, point, stop, pmk, pmkid, end)) {
 		return 0;
 	}
 	ncfg_buf_init(&message, 0);
@@ -1985,6 +2011,7 @@ static int authenticate_open(holding_t *h, const ncfg_station_point_t *point, in
 			if (event.code != 0u) {
 				ncfg_error_set(h->err, h->err_size, "the access point refused the authentication, status %u",
 				    (unsigned)event.code);
+				h->refused_status = event.code;
 				return 0;
 			}
 			return 1;
@@ -2273,6 +2300,160 @@ static int associate_eap(holding_t *h, const ncfg_station_point_t *point, unsign
 	return authenticate_eap(h, point, stop, pmk, end);
 }
 
+/* ---- the PMKSA cache (10.1139) ------------------------------------------------ */
+
+/* The first bytes of a PMKID, for the log: it is said on the air in the clear, and names
+ * the PMK without giving it away; the PMK itself is never logged. */
+static void pmkid_text(const uint8_t pmkid[NCFG_PMKSA_PMKID_LEN], char out[17])
+{
+	(void)snprintf(out, 17, "%02x%02x%02x%02x%02x%02x%02x%02x", pmkid[0], pmkid[1], pmkid[2], pmkid[3], pmkid[4],
+	    pmkid[5], pmkid[6], pmkid[7]);
+}
+
+/* The cached PMKSA for POINT by AKM, where the station keeps one and it is on. */
+static const ncfg_pmksa_entry_t *cached(const holding_t *h, const ncfg_station_point_t *point, unsigned akm)
+{
+	if (!ncfg_pmksa_station_on()) {
+		return NULL;
+	}
+	return ncfg_pmksa_find(ncfg_pmksa_station(), point->bssid, h->station->ssid, h->station->ssid_length, akm,
+	    ncfg_pmksa_now_ms());
+}
+
+/* PMK and PMKID kept for POINT by AKM, for dot11RSNAConfigPMKLifetime, and said. */
+static void cache_keep(const holding_t *h, const ncfg_station_point_t *point, unsigned akm,
+    const uint8_t pmk[NCFG_WPA_PMK_LEN], const uint8_t pmkid[NCFG_PMKSA_PMKID_LEN])
+{
+	char bssid[18];
+	char name[17];
+
+	if (!ncfg_pmksa_station_on() || !ncfg_pmksa_add(ncfg_pmksa_station(), point->bssid, h->station->ssid,
+	                                    h->station->ssid_length, akm, pmk, pmkid, NCFG_PMKSA_LIFETIME_S,
+	                                    ncfg_pmksa_now_ms())) {
+		return;
+	}
+	bssid_text(point->bssid, bssid);
+	pmkid_text(pmkid, name);
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: PMKSA cache: kept the PMK agreed with %s by AKM %u, PMKID "
+	    "%s..., for %ld s", h->station->interface, bssid, akm, name, NCFG_PMKSA_LIFETIME_S);
+}
+
+/* POINT's cached PMKSA by AKM dropped, as it did not take it, and said with WHY. */
+static void cache_drop(const holding_t *h, const ncfg_station_point_t *point, unsigned akm, const char *why)
+{
+	char bssid[18];
+
+	(void)ncfg_pmksa_drop(ncfg_pmksa_station(), point->bssid, h->station->ssid, h->station->ssid_length, akm);
+	bssid_text(point->bssid, bssid);
+	ncfg_log_emitf("station", NCFG_LOG_NOTE, "%s: PMKSA cache: %s did not take the cached PMKSA (%s); dropped, "
+	    "and %s in full", h->station->interface, bssid, why, akm == NCFG_WPA_AKM_SAE ? "SAE" : "802.1X");
+}
+
+/*
+ * The join by a cached PMKSA (10.1139): open system authentication, then the association
+ * with ELEMENT, the RSN element naming the cached PMKID, for AKM. An access point that
+ * holds it answers with the 4-way handshake; one that does not refuses the association with
+ * status 53 (SAE's, as hostapd's does), or starts EAP (802.1X's, which the caller reads).
+ * wpa_supplicant's SME does SAE's the same way: open system authentication where it holds
+ * a PMKSA, rather than SAE's commit. 1, or 0 with END and a sentence.
+ */
+static int associate_cached(holding_t *h, const ncfg_station_point_t *point, unsigned akm, const uint8_t *element,
+    size_t length, int stop, ncfg_station_end_t *end)
+{
+	uint8_t      asked[ASKED_MAX];
+	const size_t asked_length = with_capabilities(h, point, element, length, asked);
+	ncfg_buf_t   message;
+
+	h->refused_status = 0;
+	if (!authenticate_open(h, point, stop, end)) {
+		return 0;
+	}
+	ncfg_buf_init(&message, 0);
+	*end = NCFG_STATION_BROKEN;
+	if (!tell(h, &message, ncfg_station_associate_akm_request(&message, &h->family, h->index, point, asked,
+	        asked_length, akm, ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		return 0;
+	}
+	if (wait_joined(h, point, stop, end)) {
+		return 1;
+	}
+	/* **What the kernel says after a refused association is read here, not by the join in
+	 * full that follows**: it says the refusal more than once (measured on hull, 10.1139),
+	 * and SAE's wait took the second for its own commit going unanswered. */
+	if (*end == NCFG_STATION_TURNED_AWAY) {
+		const long until = now_ms() + SETTLE_MS;
+		long       left;
+
+		while ((left = until - now_ms()) > 0) {
+			struct pollfd        fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
+			ncfg_station_event_t event;
+
+			if (poll(fds, 2, (int)(left < SETTLE_QUIET_MS ? left : SETTLE_QUIET_MS)) <= 0 || fds[0].revents ||
+			    !next_news(h, &event)) {
+				break;
+			}
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: after the refusal the kernel says news %d, status %u; "
+			    "passed over", h->station->interface, (int)event.news, (unsigned)event.code);
+		}
+	}
+	return 0;
+}
+
+/*
+ * Associated by a cached PMKID, what the authenticator says first (802.1X's, 10.1139),
+ * looked at and left on the socket for whoever reads it: 1 a key frame, the 4-way
+ * handshake begun, as the PMKSA was taken; 0 an EAP packet, or nothing within EAP_START_MS,
+ * as it was not; -1 with END where it was told to stop or the socket failed.
+ */
+static int first_eapol(holding_t *h, const ncfg_station_point_t *point, int stop, ncfg_station_end_t *end)
+{
+	const long until = now_ms() + EAP_START_MS;
+
+	for (;;) {
+		struct pollfd      fds[2] = { { stop, POLLIN, 0 }, { h->port, POLLIN, 0 } };
+		struct sockaddr_ll from;
+		socklen_t          from_length = sizeof(from);
+		uint8_t            frame[4];
+		ssize_t            got;
+		const long         left = until - now_ms();
+
+		if (left <= 0) {
+			return 0;
+		}
+		if (poll(fds, 2, (int)left) < 0) {
+			if (errno == EINTR) {
+				continue;
+			}
+			ncfg_error_set(h->err, h->err_size, "waiting for the authenticator: %s", strerror(errno));
+			*end = NCFG_STATION_BROKEN;
+			return -1;
+		}
+		if (fds[0].revents) {
+			ncfg_error_set(h->err, h->err_size, "it was told to leave");
+			*end = NCFG_STATION_STOPPED;
+			return -1;
+		}
+		if (!fds[1].revents) {
+			continue;
+		}
+		got = recvfrom(h->port, frame, sizeof(frame), MSG_PEEK, (struct sockaddr *)&from, &from_length);
+		if (got < 0) {
+			if (errno == EAGAIN || errno == EINTR) {
+				continue;
+			}
+			ncfg_error_set(h->err, h->err_size, "%s is gone, or down", h->station->interface);
+			*end = NCFG_STATION_LOST;
+			return -1;
+		}
+		if (got < 4 || from.sll_halen != 6 || memcmp(from.sll_addr, point->bssid, 6) != 0) {
+			/* Not the authenticator's, or no 802.1X header: taken off, as nobody reads it. */
+			(void)recv(h->port, frame, sizeof(frame), MSG_DONTWAIT);
+			continue;
+		}
+		return frame[1] == 3u ? 1 : 0;
+	}
+}
+
 /*
  * Fast transition's first association in a mobility domain (10.1112, 10.1113, 13.8.2's
  * "initial mobility domain association"): open system authentication and AKM 4, or SAE and
@@ -2322,7 +2503,7 @@ static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const n
 	memcpy(element + length, way.rsnx, way.rsnx_length);
 	length += way.rsnx_length;
 	if (akm == NCFG_WPA_AKM_FT_SAE) {
-		if (!authenticate_sae(h, point, stop, xxkey, end)) {
+		if (!authenticate_sae(h, point, stop, xxkey, NULL, end)) {
 			return 0;
 		}
 	} else {
@@ -2538,6 +2719,8 @@ static ncfg_station_end_t join(holding_t *h, ncfg_station_point_t *point, const 
 	char                  why[256];
 
 	memset(&wpa, 0, sizeof(wpa));
+	h->join_began = now_ms();
+	h->join_way = NULL;
 	(void)fits(station, point, &how, why, sizeof(why));
 	if (how == BY_FT || how == BY_FT_SAE) {
 		const unsigned akm = how == BY_FT_SAE ? NCFG_WPA_AKM_FT_SAE : NCFG_WPA_AKM_FT_PSK;
@@ -2548,19 +2731,77 @@ static ncfg_station_end_t join(holding_t *h, ncfg_station_point_t *point, const 
 			end = keep(h, &wpa, point, stop, up, context);
 		}
 	} else if (how == BY_EAP || how == BY_EAP_SHA256) {
-		const unsigned akm = how == BY_EAP_SHA256 ? NCFG_WPA_AKM_8021X_SHA256 : NCFG_WPA_AKM_8021X;
-		uint8_t        pmk[NCFG_WPA_PMK_LEN];
-		const size_t   length = ncfg_wpa_element_eap(element, akm);
+		const unsigned            akm = how == BY_EAP_SHA256 ? NCFG_WPA_AKM_8021X_SHA256 : NCFG_WPA_AKM_8021X;
+		const ncfg_pmksa_entry_t *entry = cached(h, point, akm);
+		uint8_t                   pmk[NCFG_WPA_PMK_LEN];
+		uint8_t                   pmkid[NCFG_PMKSA_PMKID_LEN];
+		size_t                    length = ncfg_wpa_element_eap(element, akm);
+		int                       joined = 0;
+		int                       by_cache = 0;
 
 		ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: joining by 802.1X, AKM %u%s", station->interface,
 		    akm, akm == NCFG_WPA_AKM_8021X_SHA256 ? ", protected management frames required" : "");
-		if (associate_eap(h, point, akm, element, length, stop, pmk, &end)) {
+		/* **A PMKSA cached for this access point is offered first** (10.1139): its PMKID in
+		 * the RSN element, and EAP skipped where the 4-way handshake is what answers. */
+		if (entry) {
+			uint8_t      offered[NCFG_WPA_ELEMENT_MAX];
+			size_t       offered_length;
+			char         name[17];
+			int          first;
+
+			memcpy(offered, element, length);
+			offered_length = ncfg_wpa_element_pmkid(offered, length, entry->pmkid);
+			memcpy(pmk, entry->pmk, sizeof(pmk));
+			pmkid_text(entry->pmkid, name);
+			ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: PMKSA cache: offering PMKID %s...; 802.1X is skipped "
+			    "where the access point holds it", station->interface, name);
+			if (associate_cached(h, point, akm, offered, offered_length, stop, &end)) {
+				/* Associated with the PMKID said: the RSN element repeated in message 2 is
+				 * the one the association carried, whichever way the PMK comes. */
+				memcpy(element, offered, offered_length);
+				length = offered_length;
+				first = first_eapol(h, point, stop, &end);
+				if (first == 1) {
+					ncfg_log_emitf("station", NCFG_LOG_NOTE, "%s: PMKSA cache: the access point took it; "
+					    "802.1X skipped, the 4-way handshake next", station->interface);
+					joined = 1;
+					by_cache = 1;
+					h->join_way = "by the cached PMKSA, 802.1X skipped";
+				} else if (first == 0) {
+					cache_drop(h, point, akm, "it began EAP, or said nothing");
+					if (authenticate_eap(h, point, stop, pmk, &end)) {
+						joined = 1;
+					}
+				}
+			} else if (end == NCFG_STATION_TURNED_AWAY) {
+				char refused[NCFG_ERROR_MAX];
+
+				(void)snprintf(refused, sizeof(refused), "%s", err);
+				cache_drop(h, point, akm, refused);
+				err[0] = '\0';
+				length = ncfg_wpa_element_eap(element, akm);
+				joined = associate_eap(h, point, akm, element, length, stop, pmk, &end);
+			}
+		} else {
+			joined = associate_eap(h, point, akm, element, length, stop, pmk, &end);
+		}
+		if (joined && !by_cache) {
+			h->join_way = entry ? "by 802.1X in full, the cached PMKSA not taken" : "by 802.1X in full";
+		}
+		if (joined && !by_cache &&
+		    ncfg_pmksa_pmkid(crypto, akm, pmk, point->bssid, h->own, pmkid)) {
+			cache_keep(h, point, akm, pmk, pmkid);
+		}
+		if (joined) {
 			if (!ncfg_wpa_begin_akm(&wpa, crypto, akm, pmk, h->own, point->bssid, element, length,
 			        point->security, point->security_length)) {
 				ncfg_error_set(err, err_size, "the key exchange could not be begun for 802.1X");
 				end = NCFG_STATION_BROKEN;
 			} else {
 				end = keep(h, &wpa, point, stop, up, context);
+				if (by_cache && end == NCFG_STATION_NO_KEYS) {
+					cache_drop(h, point, akm, "the keys were not agreed by it");
+				}
 			}
 		}
 		explicit_bzero(pmk, sizeof(pmk));
@@ -2581,24 +2822,69 @@ static ncfg_station_end_t join(holding_t *h, ncfg_station_point_t *point, const 
 	} else if (how == BY_SAE) {
 		/* SAE's RSN element, and the RSNXE saying hash to element, both in the
 		 * association and repeated in message 2. */
-		uint8_t      pmk[NCFG_SAE_PMK_LEN];
-		size_t       length = ncfg_wpa_element_sae(element);
+		const ncfg_pmksa_entry_t *entry = cached(h, point, NCFG_WPA_AKM_SAE);
+		uint8_t                   pmk[NCFG_SAE_PMK_LEN];
+		uint8_t                   pmkid[NCFG_SAE_PMKID_LEN];
+		uint8_t                   rsnx[3] = { 244u, 1u, 0x20u };
+		size_t                    length = ncfg_wpa_element_sae(element);
+		int                       joined = 0;
+		int                       by_cache = 0;
 
-		/* The RSNXE only where H2E is used: one saying it beside a commit by
-		 * hunting and pecking is a downgrade the access point refuses. */
-		if (point->h2e) {
-			element[length] = 244u;
-			element[length + 1u] = 1u;
-			element[length + 2u] = 0x20u;
-			length += 3u;
+		/* **A PMKSA cached for this access point is offered first** (10.1139), as
+		 * wpa_supplicant's SME does: open system authentication rather than SAE's commit,
+		 * and its PMKID in the RSN element. One that does not hold it refuses the
+		 * association, and SAE is done in full. */
+		if (entry) {
+			char name[17];
+
+			length = ncfg_wpa_element_pmkid(element, length, entry->pmkid);
+			memcpy(pmk, entry->pmk, sizeof(pmk));
+			pmkid_text(entry->pmkid, name);
+			if (point->h2e) {
+				memcpy(element + length, rsnx, sizeof(rsnx));
+				length += sizeof(rsnx);
+			}
+			ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: PMKSA cache: offering PMKID %s... by open system "
+			    "authentication; SAE is skipped where the access point holds it", station->interface, name);
+			if (associate_cached(h, point, NCFG_WPA_AKM_SAE, element, length, stop, &end)) {
+				ncfg_log_emitf("station", NCFG_LOG_NOTE, "%s: PMKSA cache: the access point took it; SAE "
+				    "skipped, the 4-way handshake next", station->interface);
+				joined = 1;
+				by_cache = 1;
+				h->join_way = "by the cached PMKSA, SAE skipped";
+			} else if (end == NCFG_STATION_TURNED_AWAY) {
+				char refused[NCFG_ERROR_MAX];
+
+				(void)snprintf(refused, sizeof(refused), "%s%s", err,
+				    h->refused_status == 53u ? ": INVALID_PMKID" : "");
+				cache_drop(h, point, NCFG_WPA_AKM_SAE, refused);
+				err[0] = '\0';
+			}
 		}
-		if (associate_sae(h, point, element, length, stop, pmk, &end)) {
+		if (!joined && (!entry || end == NCFG_STATION_TURNED_AWAY)) {
+			length = ncfg_wpa_element_sae(element);
+			/* The RSNXE only where H2E is used: one saying it beside a commit by
+			 * hunting and pecking is a downgrade the access point refuses. */
+			if (point->h2e) {
+				memcpy(element + length, rsnx, sizeof(rsnx));
+				length += sizeof(rsnx);
+			}
+			if (associate_sae(h, point, element, length, stop, pmk, pmkid, &end)) {
+				joined = 1;
+				h->join_way = entry ? "by SAE in full, the cached PMKSA refused" : "by SAE in full";
+				cache_keep(h, point, NCFG_WPA_AKM_SAE, pmk, pmkid);
+			}
+		}
+		if (joined) {
 			if (!ncfg_wpa_begin_akm(&wpa, crypto, NCFG_WPA_AKM_SAE, pmk, h->own, point->bssid, element,
 			        length, point->security, point->security_length)) {
 				ncfg_error_set(err, err_size, "the key exchange could not be begun for SAE");
 				end = NCFG_STATION_BROKEN;
 			} else {
 				end = keep(h, &wpa, point, stop, up, context);
+				if (by_cache && end == NCFG_STATION_NO_KEYS) {
+					cache_drop(h, point, NCFG_WPA_AKM_SAE, "the keys were not agreed by it");
+				}
 			}
 		}
 		explicit_bzero(pmk, sizeof(pmk));
