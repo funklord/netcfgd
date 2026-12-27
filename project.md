@@ -7073,6 +7073,44 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1140 qtkit 2a46540: a tap in a sheet acts once {#gui-qtkit-2a46540}
+
+Status:  settled 2026-12-27
+Decides: gui-qtkit-2a46540
+
+qtkit 52cc439 to 2a46540, one commit, the mend of a fault 52cc439 brought (10.1135). A list
+has had its press as the finger lifts since then, with no button down by that time, and
+`qtkit_choose_by_screen_reader()` told a screen reader's choice from a finger's by that
+button. Every sheet's list is one a reader chooses in, so a tap was a click and a reader's
+choice both, and acted twice; in a menu's sheet the second time read an action whose menu
+might be gone, and fuzzypickles' app ended with SIGSEGV on Android. qtkit now asks whether a
+finger's event is being given (`qtkit_finger_acts()`), and a menu's sheet that has done one
+thing does no other.
+
+**Here**: the machine box (`hosts`, a `qtkit_combo_box`) is a sheet on a phone, as is any
+field's Cut, Copy and Paste. The window moves on the box's `currentIndexChanged`, so a row
+chosen twice moved it once; what was doubled was `activated`, which nothing here hears. A
+menu's second act could have read a freed action, as fuzzypickles' did. **Nothing to adopt**:
+`qtkit_finger_acts()` is for code that tells a finger by `QGuiApplication::mouseButtons()`,
+and gui/src has none -- no `mouseButtons`, no button or event source read to decide on a
+list's press -- nor does `gui/tests/finger_list`, which drives touches and counts what came.
+
+**Guarded by `gui/tests/finger_sheet`**: the whole window as on a phone -- `qtkit_set_finger(1)`,
+`qtkit_set_in_window(true)`, `qtkit_start()` -- on another node, so the machine box has rows.
+The DNS tab's servers field, held, opens its menu as a sheet; a finger taps Paste, which must
+paste once, and the sheet must close. The machine box opened, a finger taps its row, which
+must be chosen (`activated`) once. 10 ok at 2a46540, three runs. At 52cc439 the machine box
+was chosen twice, three runs of three; Paste pasted once at both: offscreen, the second act on a
+menu's sheet changed nothing this test can see, so it fails at 52cc439 by the box alone. Paste
+stays as the guard of a menu's sheet in the app's own window.
+
+**Checked**: the 61 window tests in gui/tests, `finger_sheet` and `finger_list` among them,
+exit 0 (`make -C gui test`, offscreen, on the NAS by `test-run`; 1105 ok, none failed). On an
+x86_64 APK of this tree `hull-phone-back` passed (24 tries, 20 left and 4 stayed, none froze)
+and `hull-phone-reader` passed (15 ok) on its second run; its first, at a load of 200, lost the
+presses with TalkBack on -- the dialog's and the list's alike, nothing opened -- and the app
+stayed up throughout.
+
 ## 10.1139 The station caches its PMKSAs: a rejoin and a roam back skip SAE and EAP {#station-pmksa}
 
 Status:  settled 2026-12-27
