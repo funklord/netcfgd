@@ -360,6 +360,27 @@ size_t ncfg_wpa_element_ft(uint8_t *out, unsigned akm, int management, const uin
 	return length;
 }
 
+size_t ncfg_wpa_element_pmkid(uint8_t *out, size_t length, const uint8_t pmkid[16])
+{
+	/* Of 22 bytes, ending at the capabilities, or of 28, a PMKID count of zero and
+	 * BIP-CMAC-128 after them: a count of one and the PMKID between, as 9.4.2.24.1 orders
+	 * them, the management cipher after it where there was one. */
+	static const uint8_t bip[4] = { 0x00, 0x0f, 0xac, 0x06 };
+
+	if (length != 22u && length != 28u) {
+		return 0;
+	}
+	out[22] = 1u;
+	out[23] = 0u;
+	memcpy(out + 24, pmkid, 16);
+	if (length == 28u) {
+		memcpy(out + 40, bip, sizeof(bip));
+	}
+	length += 16u + (length == 22u ? 2u : 0u);
+	out[1] = (uint8_t)(length - 2u);
+	return length;
+}
+
 size_t ncfg_wpa_element(uint8_t *out)
 {
 	static const uint8_t element[] = { 0x30, 0x14, 0x01, 0x00, 0x00, 0x0f, 0xac, 0x04,

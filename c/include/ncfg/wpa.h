@@ -137,6 +137,10 @@ size_t ncfg_wpa_element(uint8_t *out);
  * required, and BIP-CMAC-128 for them. */
 size_t ncfg_wpa_element_sae(uint8_t *out);
 
+/* One of the elements above, LENGTH of it, with PMKID as its one PMKID (the PMKSA cache's,
+ * 10.1139): its new length, or 0 for an element of another shape. */
+size_t ncfg_wpa_element_pmkid(uint8_t *out, size_t length, const uint8_t pmkid[16]);
+
 /* OWE's RSN element and offer check (10.1102), as SAE's are, AKM 18. */
 size_t ncfg_wpa_element_owe(uint8_t *out);
 int ncfg_wpa_offered_owe(const uint8_t *element, size_t length, char *why, size_t why_size);
