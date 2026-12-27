@@ -74,6 +74,11 @@ int ncfg_station_look_on_request(ncfg_buf_t *out, const ncfg_genl_family_t *fami
     const uint8_t *ssid, size_t ssid_length, const uint32_t *frequencies, size_t count, uint32_t seq, char *err,
     size_t err_size);
 
+/* Give up the look under way on the interface (10.1141): the kernel ends it with
+ * NL80211_CMD_SCAN_ABORTED, and refuses with ENOENT where none runs. */
+int ncfg_station_look_abort_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint32_t seq, char *err, size_t err_size);
+
 /*
  * **Action frames to this side** (10.1130): the kernel hands those of the category and
  * first bytes MATCH, of MATCH_LENGTH, to the socket that asked, as NL80211_CMD_FRAME, for

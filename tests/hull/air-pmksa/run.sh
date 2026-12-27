@@ -34,7 +34,12 @@
 #   for the rejoin or the roam back. That the fallback happened: the station's
 #   word that the access point did not take it and that it joined in full,
 #   hostapd's "No PMKSA cache entry found" under SAE, the RADIUS server asked
-#   again under 802.1X, and the radio on the first at the end (`iw`).
+#   again under 802.1X, and the radio on the first at the end (`iw`). That a
+#   roam left as it should (10.1141): the kernel never put an association off
+#   by an access point's comeback time, which is what one that still held the
+#   station answers; under SAE hostapd on each heard the station's
+#   deauthentication as it roamed away, and the first never asked it by SA
+#   Query before its restart.
 #
 # HOW IT STOPS: every machine is under `timeout`, each script ends by its own
 # clock, hostapd with its machine; the core is this run's own, under
@@ -149,6 +154,8 @@ wait $aps
 for name in ap1 ap2; do
 	cp "$dir/out/$name" "$dir/$name.out" 2> /dev/null || : > "$dir/$name.out"
 done
+cp "$dir/out/sta.iwevent" "$dir/sta.iwevent" 2> /dev/null || : > "$dir/sta.iwevent"
+cp "$dir/out/sta.stamped" "$dir/sta.stamped" 2> /dev/null || : > "$dir/sta.stamped"
 
 out=$(cat "$dir/sta.out")
 bssid1=$(sed -n 's/^bssid=//p' "$dir/ap1.out" | head -1)
@@ -189,6 +196,12 @@ printf '%s\n' "$(nth 3)" | grep -q "^$bssid2 [0-9]* by $skipped in full\$"
 ok "swapped, it roamed to the second, $skipped in full: it held none of its" $?
 printf '%s\n' "$(nth 4)" | grep -q "^$bssid1 [0-9]* by the cached PMKSA, $skipped skipped\$"
 ok "swapped back, it roamed to the first by the cached PMKSA, $skipped skipped" $?
+# **A roam leaves on the channel held** (10.1141): its look given up first, or
+# the deauthentication went out off the channel, the access point held the
+# station, and the roam back waited a second on its comeback time.
+comebacks=$(grep -c 'assoc comeback' "$dir/sta.iwevent")
+[ -s "$dir/sta.iwevent" ] && [ "$comebacks" -eq 0 ]
+ok "no association was put off by a comeback time, the kernel says ($comebacks)" $?
 if [ "$way" = sae ]; then
 	cat "$dir/out/ap1.hostapd.1" > "$dir/ap1.hostapd.1" 2> /dev/null
 	cat "$dir/out/ap1.hostapd.2" > "$dir/ap1.hostapd.2" 2> /dev/null
@@ -203,6 +216,12 @@ if [ "$way" = sae ]; then
 	ok "  and heard one SAE commit from it before the restart, not three ($commits)" $?
 	! grep -q "using PMKSA caching" "$dir/ap2.hostapd.1"
 	ok "  hostapd on the second never did" $?
+	grep -v 'from queue' "$dir/ap1.hostapd.1" | grep -q "deauthentication: STA=$station reason_code=3" &&
+		grep -v 'from queue' "$dir/ap2.hostapd.1" | grep -q "deauthentication: STA=$station reason_code=3"
+	ok "  each heard the station leave as it roamed away (reason 3)" $?
+	queries=$(grep -c "STA $station IEEE 802.11: association SA Query attempt" "$dir/ap1.hostapd.1")
+	[ "$queries" -eq 0 ]
+	ok "  and the first never asked it by SA Query, holding it still ($queries)" $?
 	grep -q "STA $station WPA: No PMKSA cache entry found for SAE" "$dir/ap1.hostapd.2"
 	ok "restarted, hostapd on the first has no PMKSA for it, and says so" $?
 	grep -q "authentication: STA=$station auth_alg=3 auth_transaction=1" "$dir/ap1.hostapd.2"
@@ -231,7 +250,7 @@ printf '%s\n' "$last" | grep -q "bssid=$bssid1"
 ok "the radio is on the first at the end ($last)" $?
 cached=$(printf '%s\n' "$joins" | awk '/by the cached PMKSA/ { print $2 }' | tr '\n' ' ')
 full=$(printf '%s\n' "$joins" | awk '/in full/ { print $2 }' | tr '\n' ' ')
-say "keys in ms: cached ${cached:-none}; in full ${full:-none}"
+say "keys in ms: cached ${cached:-none}; in full ${full:-none}; the roam back $(nth 4 | awk '{ print $2 }')"
 if [ "$failed" -ne 0 ]; then
 	printf '%s\n' "$log" | grep -iE 'pmksa|keys agreed|joins |SAE|802.1X|ended|refused' | tail -n 60 | sed 's/^/    /'
 	tail -n 20 "$dir/ap1.out" | sed 's/^/    ap1: /'

@@ -104,6 +104,9 @@ enum {
  * next comes this soon rather than ROAM_LOOK_MS (10.1126): its holder is most often walking
  * toward it, and one faded probe answer decided the refusal. */
 #define ROAM_NEARER_MS 10000L
+/* How long the end of a look given up is waited for before a roam leaves anyway (10.1141):
+ * hull's radio ends one in milliseconds. */
+#define LOOK_GIVE_UP_MS 1000L
 
 typedef struct {
 	const ncfg_station_t *station;
@@ -714,6 +717,71 @@ static int next_news(holding_t *h, ncfg_station_event_t *event)
 		}
 	}
 	return 1;
+}
+
+/*
+ * **A roam does not leave while its own look runs** (10.1141). One read early for a yes
+ * (10.1127) is still under way in the kernel, the radio off the channel held for most of
+ * it, and the station's deauthentication, sent as the hold is left, went out there: the
+ * access point never heard it, and with protected management frames it held the station
+ * as associated, so the next association with it -- a roam back -- was refused for a
+ * second (status 30, its comeback time) while it asked the station by SA Query. So the
+ * look is given up and its end waited for, LOOK_GIVE_UP_MS at most, before the hold is
+ * left or the fast transition made. The error buffer is kept as it was, as it says why the
+ * roam is made. 0 where it was told to stop.
+ */
+static int look_give_up(holding_t *h, int stop)
+{
+	const long started = now_ms();
+	const long until = started + LOOK_GIVE_UP_MS;
+	char       why[NCFG_ERROR_MAX];
+	ncfg_buf_t message;
+	int        told = 1;
+
+	(void)snprintf(why, sizeof(why), "%s", h->err);
+	ncfg_buf_init(&message, 0);
+	if (!tell(h, &message, ncfg_station_look_abort_request(&message, &h->family, h->index,
+	        ncfg_netlink_take_seq(&h->ask), h->err, h->err_size), NULL)) {
+		/* ENOENT is a look that ended as it was given up. */
+		ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: the look under way was not given up, as the kernel "
+		    "says: %s", h->station->interface, h->err);
+		(void)snprintf(h->err, h->err_size, "%s", why);
+		return 1;
+	}
+	for (;;) {
+		struct pollfd        fds[2] = { { stop, POLLIN, 0 }, { ncfg_netlink_descriptor(&h->news), POLLIN, 0 } };
+		ncfg_station_event_t event;
+		const long           left = until - now_ms();
+
+		if (left <= 0) {
+			ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the look given up did not end within %ld ms; "
+			    "the roam goes on all the same", h->station->interface, LOOK_GIVE_UP_MS);
+			break;
+		}
+		if (poll(fds, 2, (int)left) <= 0) {
+			continue;
+		}
+		if (fds[0].revents) {
+			told = 0;
+			break;
+		}
+		if (!next_news(h, &event)) {
+			ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: the kernel's news could not be read while the "
+			    "look was given up: %s; the roam goes on", h->station->interface, h->err);
+			break;
+		}
+		if (event.news == NCFG_STATION_LOOK_ABORTED || event.news == NCFG_STATION_LOOK_ENDED) {
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: the look under way was given up, and ended %ld ms "
+			    "later; the roam is made on the channel held", h->station->interface, now_ms() - started);
+			break;
+		}
+		if (event.news != NCFG_STATION_OTHER) {
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: news %d while the look was given up, passed over",
+			    h->station->interface, (int)event.news);
+		}
+	}
+	(void)snprintf(h->err, h->err_size, "%s", why);
+	return told;
 }
 
 /* Says which access point a join takes, and why, with all its look heard that fits. */
@@ -1469,6 +1537,10 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 					    "is worth leaving for", h->station->interface,
 					    (double)(now - roam_look.asked_at) / 1000.0);
 					roam_look.state = NCFG_STATION_LOOK_IDLE;
+					if (!look_give_up(h, stop)) {
+						ncfg_error_set(h->err, h->err_size, "it was told to leave");
+						return NCFG_STATION_STOPPED;
+					}
 				}
 			}
 			if (said == NCFG_STATION_LOOK_NOTHING) {

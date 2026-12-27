@@ -231,6 +231,15 @@ int ncfg_station_action_request(ncfg_buf_t *out, const ncfg_genl_family_t *famil
 	return finish(out, family, NL80211_CMD_FRAME, index, &attrs, seq, err, err_size);
 }
 
+int ncfg_station_look_abort_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint32_t seq, char *err, size_t err_size)
+{
+	ncfg_buf_t attrs;
+
+	ncfg_buf_init(&attrs, 0);
+	return finish(out, family, NL80211_CMD_ABORT_SCAN, index, &attrs, seq, err, err_size);
+}
+
 int ncfg_station_leave_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     uint16_t reason, uint32_t seq, char *err, size_t err_size)
 {

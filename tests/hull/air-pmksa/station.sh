@@ -2,14 +2,17 @@
 # The station machine of tests/hull/air-pmksa/run.sh: netcfgd's own station
 # (backend = "netcfgd") for the network `house` on wlan0 -- WPA3's SAE, or
 # 802.1X by TTLS and PAP -- and a line a second of what the radio is on, by
-# `iw`, which is not netcfgd's word for it; then the station's own log. With
+# `iw`, which is not netcfgd's word for it; then the station's own log; and to
+# /out the kernel's events (`iw event -t`) and the station's log, each line
+# stamped with the guest's clock as hostapd's log is. With
 # CONTROL `off` the daemon, and so the station, runs with
 # NCFG_STATION_PMKSA=off: no PMKSA cache.
 #
 #     sh /payload/station.sh SECONDS WAY CONTROL
 #
 # HOW IT STOPS: the loop ends at /out/end, which run.sh writes, or after
-# SECONDS by the guest's clock; netcfgd goes with the machine.
+# SECONDS by the guest's clock; netcfgd, `iw event` and the stamping go with
+# the machine; the wait for the log to appear is a count.
 set -u
 seconds=$1
 way=$2
@@ -59,6 +62,13 @@ fi
 chmod 600 "$etc/secrets/house"
 ln -sf /payload/netcfgd /tmp/ncfg
 ip link set wlan0 up
+# The kernel's word for each step, stamped -- the scans, each authentication and
+# association with its status, an association's comeback (10.1141) -- and the
+# station's log stamped as it is written, read by run.sh and kept for a timeline.
+iw event -t -f > /out/sta.iwevent 2>&1 &
+( n=0; until [ -e "$run/station/wlan0.log" ] || [ "$n" -ge 600 ]; do sleep 0.05; n=$((n + 1)); done
+  tail -F -s 0.02 -n +1 "$run/station/wlan0.log" 2> /dev/null |
+	while IFS= read -r l; do printf '%s %s\n' "$(date +%s.%N)" "$l"; done > /out/sta.stamped ) &
 if [ "$control" = off ]; then
 	NCFG_STATION_PMKSA=off
 	export NCFG_STATION_PMKSA

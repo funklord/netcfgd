@@ -682,6 +682,14 @@ static void advice(void)
 	    "leaving says reason 3, leaving the network's BSS");
 	ncfg_buf_free(&body);
 	ncfg_buf_free(&message);
+	ncfg_buf_init(&message, 0);
+	check(is(&message, ncfg_station_look_abort_request(&message, &family, 7, 37, err, sizeof(err)),
+	          NL80211_CMD_ABORT_SCAN, &body, &attrs) &&
+	        has_number(&attrs, NL80211_ATTR_IFINDEX, 7u) && lacks(&attrs, NL80211_ATTR_SCAN_SSIDS) &&
+	        lacks(&attrs, NL80211_ATTR_SCAN_FREQUENCIES),
+	    "a roam gives up its look by the interface's ABORT_SCAN, which names nothing else (10.1141)");
+	ncfg_buf_free(&body);
+	ncfg_buf_free(&message);
 	heard(&message, 1, extended, sizeof(extended));
 	check(ncfg_station_point_parse(message.data, message.length, &point, err, sizeof(err)) && point.transition,
 	    "an access point whose extended capabilities say bit 19 offers BSS transition");

@@ -7073,6 +7073,91 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1141 A roam gives up its look before it leaves {#station-roam-look-given-up}
+
+Status:  settled 2026-12-27
+Decides: station-roam-look-given-up
+
+dirigent 95, from 10.1139's note. In `make hull-air-pmksa` a roam back to the first access
+point, not a fast transition, took 1.11-1.18 s to the keys, with the PMKSA cache or without,
+where the roam to the second took 190-215 ms; hostapd's log put the gap between the
+authentication and the association. The guess on record was the kernel holding the
+association until the roam's look ended. **It was the station's own doing**, and not that.
+
+**The timeline** (SAE, the station's guest's `iw event -t`, hostapd's log, the station's
+log stamped as written; one run before the change, times in seconds from the roam back's
+look):
+
+- 0.000 the look begins, on every channel (scan started); the station holds the second.
+- 1.035 its early read (10.1127) hears the first at -40 dBm, 8 dB and more above the link,
+  and the hold is left: closing the socket that owns the association has the kernel
+  deauthenticate from the second (reason 3) -- **while the look still runs**, the radio off
+  the channel held. hostapd on the second never logs that deauthentication; it heard the
+  look's probe requests at -80 dBm a moment before, so the air carried what was on its
+  channel.
+- 1.054 the kernel aborts the look as the new authentication begins; 1.067 open system
+  authentication with the first, answered.
+- 1.068-1.091 the association request with the PMKID. **hostapd on the first still holds
+  the station** -- it never heard the deauthentication of the roam *away* from it, 11 s
+  before, for the same reason -- and as protected management frames are required, it
+  answers status 30 with an association comeback time of 1000 TU and asks the station by
+  SA Query, five times 200 ms apart; the station, holding no such association, answers
+  none. The kernel says `assoc comeback ... timeout 997`.
+- 2.165 the kernel asks again, the first, its SA Query given up, accepts; 2.27 the keys.
+
+The roam to the second was quick only because the second had never held the station. The
+same gap is there under 802.1X (AKM 5, management frames protected).
+
+- **A roam gives up its look before it leaves** (`look_give_up` in `hold.c`): where the
+  early read chose, `NL80211_CMD_ABORT_SCAN` (`ncfg_station_look_abort_request`) and the
+  kernel's end of the look waited for -- `SCAN_ABORTED`, or `NEW_SCAN_RESULTS` where it
+  ended as it was given up -- 1 s at most, then the hold left or the fast transition made,
+  on the channel held. ENOENT, no look running, goes on at once. The end came 11-14 ms
+  after the asking on hull. A look read at its end (10.1127) has nothing running and is
+  untouched, as are the first join (10.1134), whose early join the kernel aborts itself at
+  the authentication with nothing held to leave, and the request to move (10.1130), which
+  makes its own looks.
+- **The deauthentication now reaches the access point**: hostapd on each logs
+  `deauthentication: STA=... reason_code=3` as the station roams away, and the first asks
+  nothing by SA Query.
+
+*Rejected*: **choosing only at the look's end**, which 10.1127 measured as roams up to ten
+seconds later on a link that is failing; **leaving by an explicit disassociation before
+the roam**, which goes out off the channel as the deauthentication did.
+
+**Measured** (`make hull-air-pmksa`, the ml350 at load 85-115), the keys from the roam
+back's join:
+
+| | before | after |
+|---|---|---|
+| SAE, cached | 1167, 1154 ms (10.1139: 1.11-1.15 s) | 125, 82, 76, 88, 118 ms |
+| 802.1X, cached | 1116 ms | 53, 38 ms |
+
+The control -- this build with the give-up taken out -- fails the rig's new checks: SAE 3
+(an association put off by a comeback time, the station's leaving unheard, 5 SA Queries),
+802.1X 1 (the comeback); the roam back 1154 and 1116 ms. Green with it: `make
+hull-air-pmksa` in two runs of both ways and three more of SAE (17 checks; 802.1X 12);
+`make hull-air-walk` 5 walks, 0 failed; `make hull-air-roam` 4 cases of 4; `make hull-air-ft` FT-PSK and FT-SAE, each a
+fast transition; `make hull-air-advice` all five ways; `make hull-station` both verdicts ok,
+no check failed; the C suite (`make c-test`, on -01 by `test-run`) every check passed, 11478
+lines `ok`. `make size`, a plain make built clean on the NAS: 5,743,776, 56 bytes over 10.1139's
+5,743,720 and inside the budget's 5,744,000.
+
+**Found on the way, not this fault**: the first join of a station's machine still takes
+about 1.0-1.4 s to the keys (1021-1421 ms here) where a rejoin takes 80-110. The access point
+has message 4 within 70 ms of the association; the rest is the station's installing of the
+keys, and under `strace` its first `NEW_KEY` alone blocked 570 ms where every later call
+took tens. Loading ccm, cmac, ctr and aes_generic before the daemon (they were not loaded
+at boot, and were after) left it at 1021 ms, so it is not the modules' loading; the kernel's
+first instance of the cipher, its self-tests in an emulated guest, is the likeliest cause,
+unconfirmed. Once per boot; left open.
+
+Tests: `station_wire_test` (the give-up's request: `ABORT_SCAN`, the interface, nothing
+else); `make hull-air-pmksa`, which keeps the kernel's events and the stamped log in its
+directory (`sta.iwevent`, `sta.stamped`) and now checks that no association was put off by
+a comeback time, and under SAE that each access point heard the station leave and the first
+asked nothing by SA Query; it says the roam back's time.
+
 ## 10.1140 qtkit 2a46540: a tap in a sheet acts once {#gui-qtkit-2a46540}
 
 Status:  settled 2026-12-27
@@ -7179,12 +7264,13 @@ the control:
 |---|---|---|
 | SAE (H2E), rejoin after a deauthentication | 86-107 ms (hostapd: 67) | 144 ms (hostapd: 120), the control |
 | 802.1X TTLS/PAP, rejoin | 54-58 ms | 152-240 ms, its RADIUS server on the same machine |
-| a roam back, either | 1.11-1.15 s | 1.15-1.18 s, once 4.2 s |
+| a roam back, either | 1.11-1.15 s (38-125 ms since 10.1141) | 1.15-1.18 s, once 4.2 s |
 | a PMKSA refused, then in full | SAE 228-291 ms, 802.1X 190-239 ms | |
 
-The roam's ~1.1 s is the same with or without the cache and falls between the authentication
-and the association, in hostapd's log too: the kernel holding the association while the roam's
-look ends, as the first join's 1.1 s does. Not this work's; left open. A refused PMKSA costs its
+The roam's ~1.1 s was the same with or without the cache and fell between the authentication
+and the association, in hostapd's log too. It was not the kernel holding the association for
+the look, as first guessed, but the access point still holding the station, whose leaving it
+never heard: settled in 10.1141. A refused PMKSA costs its
 open authentication, the refused association and the pause above before SAE.
 
 ## 10.1138 A host is named in its person's own words, past ASCII {#host-name-utf8}
