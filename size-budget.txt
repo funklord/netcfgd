@@ -1226,4 +1226,8 @@ netcfgd
 # (6f4e3748) and setting values in UTF-8 that draws (fef133cc, its sec 2087) among them --
 # fuzznet's, not netcfgd's. The names themselves, +4,320: a name unescaped and held to
 # fuzznet's rule, the operators' names, a hostname written escaped, `ncfg alarms` drawn.
-total 5735000
+#
+# 2026-12-27, 5,744,000. 5,743,720 measured at the station's PMKSA cache (10.1139) by a plain
+# make built clean on the NAS; 5,734,664 at 3bd8a99d the same way. +9,056: the cache's table,
+# 802.1X's PMKID, the RSN element naming one, and the join that offers it and falls back.
+total 5744000
