@@ -93,6 +93,51 @@ int main(void)
 		    "and the JSON carries a name where there is one");
 		ncfg_buf_free(&json);
 	}
+	/* fuzznet sec 2094: each name one word in the local escape, UTF-8 as it
+	 * stands, and `-` for one not named (project.md 10.1142). */
+	check(ncfg_cli_hostup_list_text("ok 0 1 0 "
+	          "3d83d3269059f1ff,30a4b9a31cd2ce25,netcfgd_nfs,1797313832,900,0,1797314732,"
+	          "\xc3\x85sas%20telefon%20\xf0\x9f\x93\xb1,ml350%2c%20hall%25\n", NOW, out,
+	          sizeof(out), &next) &&
+	        strcmp(out, "\xc3\x85sas telefon \xf0\x9f\x93\xb1  held by ml350, hall% as "
+	                    "netcfgd_nfs until 06:05\n") == 0,
+	    "a name past ASCII, with spaces, a comma and a %, is unescaped whole");
+	{
+		/* 32 bytes of spaces and commas, every one escaped: 96 on the line,
+		 * where a reader of 63 cut it. */
+		char row[512];
+		char want[128];
+
+		(void)snprintf(row, sizeof(row), "ok 0 1 0 aaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbb,x,1797313832,"
+		    "900,0,1797314732,%s,-\n",
+		    "a%20%2cb%20%2cc%20%2cd%20%2ce%20%2cf%20%2cg%20%2ch%20%2ci%20%2cj%20%2ck%20%2c");
+		(void)snprintf(want, sizeof(want), "%s  held by bbbbbbbbbbbbbbbb as x until 06:05\n",
+		    "a ,b ,c ,d ,e ,f ,g ,h ,i ,j ,k ,");
+		check(ncfg_cli_hostup_list_text(row, NOW, out, sizeof(out), &next) &&
+		        strcmp(out, want) == 0,
+		    "  a name whose every byte is escaped is read whole, not cut at 63");
+	}
+	check(ncfg_cli_hostup_list_text("ok 0 1 0 "
+	          "3d83d3269059f1ff,30a4b9a31cd2ce25,netcfgd_nfs,1797313832,900,0,1797314732,"
+	          "evil%e2%80%aename,bad%zz\n", NOW, out, sizeof(out), &next) &&
+	        strncmp(out, "3d83d3269059f1ff  held by 30a4b9a31cd2ce25 ", 43) == 0,
+	    "  a name that turns the writing or does not unescape is the key");
+	{
+		ncfg_buf_t         json;
+		ncfg_json_writer_t writer;
+
+		ncfg_buf_init(&json, 0);
+		ncfg_json_write_init(&writer, &json);
+		ncfg_json_write_array_begin(&writer);
+		(void)ncfg_cli_hostup_list_json("ok 0 1 0 "
+		    "3d83d3269059f1ff,30a4b9a31cd2ce25,netcfgd_nfs,1797313832,900,0,1797314732,"
+		    "\xc3\x85sas%20telefon,-\n", &writer, &next);
+		ncfg_json_write_array_end(&writer);
+		check(ncfg_json_write_done(&writer) &&
+		        strstr(json.data, "\"machine_name\":\"\xc3\x85sas telefon\"") != NULL,
+		    "  and the JSON carries it unescaped");
+		ncfg_buf_free(&json);
+	}
 	check(ncfg_cli_hostup_list_text("ok 0 0 0\n", NOW, out, sizeof(out), &next) &&
 	        out[0] == '\0' && next == 0u,
 	    "an empty list is empty");

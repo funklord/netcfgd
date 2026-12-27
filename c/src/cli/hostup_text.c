@@ -9,10 +9,16 @@
  *     get hostup T   ok held UNTIL COUNT HEARD | ok idle NEXT HEARD
  *     list hostup    ok FROM SHOWN MORE TARGET,HOLDER,TAG,FROM,FOR,EVERY,UNTIL ...
  *
- * with times in seconds since the epoch, `-` for none.
+ * with times in seconds since the epoch, `-` for none. A row may carry the two
+ * hosts' names after its seven fields, `,TARGET_NAME,HOLDER_NAME`, each one
+ * word in the local escape -- a byte up to a space, a `%`, a comma or DEL as
+ * `%` and two hex digits, UTF-8 as it stands, `\xc3\x85sas%20telefon` -- and
+ * `-` for a host not named (fuzznet sec 2094, project.md 10.1142).
  */
 #include "ncfg/cli.h"
 #include "ncfg/json_write.h"
+
+#include "ncfg_fuzznet.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,28 +103,50 @@ int ncfg_cli_hostup_get_text(const char *who, const char *answer, time_t now, ch
 	return 0;
 }
 
-/* A row's two names, where netcfgd's daemon added them past fuzznet's seven
- * fields: `-` and absent are both "none", left empty. */
+/* A listed name's bytes at most, unescaped: fuzznet's FZN_HOSTUP_USER_NAME_MAX,
+ * a key's 64 hex digits; and escaped, three bytes for each, its
+ * FZN_HOSTUP_USER_NAME_SHOWN_MAX. `host/name` itself holds 32. */
+#define NAME_MAX_BYTES 64
+#define NAME_SHOWN_MAX 192
+
+/* One escaped name of a row into `out`, NUL-ended: empty for `-`, and for one
+ * that does not unescape, fit or draw -- a host from before's, a broken one's --
+ * which is then shown by its key. */
+static void name_of(const char *escaped, char *out, size_t cap)
+{
+	char bytes[NAME_MAX_BYTES];
+	long n;
+
+	out[0] = '\0';
+	if (strcmp(escaped, "-") == 0) {
+		return;
+	}
+	n = ncfg_fuzznet_unescape(escaped, strlen(escaped), bytes, sizeof(bytes));
+	if (n <= 0 || (size_t)n >= cap || !ncfg_fuzznet_name_ok(bytes, (size_t)n)) {
+		return;
+	}
+	memcpy(out, bytes, (size_t)n);
+	out[n] = '\0';
+}
+
+/* A row's two names, where fuzznet added them past its seven fields, each
+ * unescaped: `-`, absent or unreadable are all "none", left empty. */
 static void row_names(const char *row, char *target, char *holder, size_t cap)
 {
 	const char *at = row;
 	int         commas = 0;
-	char        one[64] = "";
-	char        two[64] = "";
+	char        one[NAME_SHOWN_MAX + 1] = "";
+	char        two[NAME_SHOWN_MAX + 1] = "";
 
 	target[0] = holder[0] = '\0';
 	while (*at && *at != ' ' && *at != '\n' && commas < 7) {
 		commas += *at++ == ',';
 	}
-	if (commas < 7 || sscanf(at, "%63[^, \n],%63[^, \n]", one, two) != 2) {
+	if (commas < 7 || sscanf(at, "%192[^, \n],%192[^, \n]", one, two) != 2) {
 		return;
 	}
-	if (strcmp(one, "-") != 0) {
-		(void)snprintf(target, cap, "%s", one);
-	}
-	if (strcmp(two, "-") != 0) {
-		(void)snprintf(holder, cap, "%s", two);
-	}
+	name_of(one, target, cap);
+	name_of(two, holder, cap);
 }
 
 int ncfg_cli_hostup_list_text(const char *answer, time_t now, char *out, size_t cap,
@@ -157,25 +185,25 @@ int ncfg_cli_hostup_list_text(const char *answer, time_t now, char *out, size_t 
 
 		if (sscanf(row, "%31[^,],%31[^,],%95[^,],%llu,%llu,%llu,%llu", target, holder, tag,
 		        &start, &lasts, &every, &until) == 7) {
-			char machine_name[64];
-			char holder_name[64];
+			char        machine_name[NAME_MAX_BYTES + 1];
+			char        holder_name[NAME_MAX_BYTES + 1];
+			const char *machine_shown;
+			const char *holder_shown;
 
+			/* Each name whole, as it draws: cut to the key's room it could
+			 * end inside a character. */
 			row_names(row, machine_name, holder_name, sizeof(machine_name));
-			if (machine_name[0]) {
-				(void)snprintf(target, sizeof(target), "%.31s", machine_name);
-			}
-			if (holder_name[0]) {
-				(void)snprintf(holder, sizeof(holder), "%.31s", holder_name);
-			}
+			machine_shown = machine_name[0] ? machine_name : target;
+			holder_shown = holder_name[0] ? holder_name : holder;
 			moment(until, now, when, sizeof(when));
 			if (start > (unsigned long long)now) {
 				moment(start, now, begun, sizeof(begun));
 				wrote = snprintf(out + used, cap - used,
-				    "%s  held by %s as %s from %s until %s%s\n", target, holder, tag, begun,
-				    when, every ? ", again each period" : "");
+				    "%s  held by %s as %s from %s until %s%s\n", machine_shown, holder_shown,
+				    tag, begun, when, every ? ", again each period" : "");
 			} else {
 				wrote = snprintf(out + used, cap - used, "%s  held by %s as %s until %s%s\n",
-				    target, holder, tag, when, every ? ", again each period" : "");
+				    machine_shown, holder_shown, tag, when, every ? ", again each period" : "");
 			}
 			if (wrote < 0 || (size_t)wrote >= cap - used) {
 				break;
@@ -217,8 +245,8 @@ int ncfg_cli_hostup_list_json(const char *answer, ncfg_json_writer_t *writer,
 
 		if (sscanf(row, "%31[^,],%31[^,],%95[^,],%llu,%llu,%llu,%llu", target, holder, tag,
 		        &start, &lasts, &every, &until) == 7) {
-			char machine_name[64];
-			char holder_name[64];
+			char machine_name[NAME_MAX_BYTES + 1];
+			char holder_name[NAME_MAX_BYTES + 1];
 
 			row_names(row, machine_name, holder_name, sizeof(machine_name));
 			ncfg_json_write_object_begin(writer);

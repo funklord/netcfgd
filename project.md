@@ -7073,6 +7073,80 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1142 fuzznet's client from several threads with no lock, and a hold by a name past ASCII {#client-threads-hold-names}
+
+Status:  settled 2026-12-27
+Decides: client-threads-hold-names
+
+dirigent 91. Two answers of fuzznet's to what netcfgd asked of it: its typed client safe for
+calls from several threads (its sec 2090), and `hostup-user` holding a host by a name past
+ASCII (its sec 2094).
+
+- **The pin** is fuzznet 0e5f81f5 (from 800ee47c, 47 commits), in its own commit. Of the headers
+  netcfgd includes only `local/rpc.h` (comments, and calls for a rule's load and budget) and
+  `node/hostup_user.h` changed; c/ and the phone's node build. Besides the two: each retention
+  rule's load counted, judged against a budget and suspended when too heavy (its secs 2068,
+  2081, 2097), the log packed a slice at a time, a round's peers asked at once, tables grown for
+  300 hosts.
+- **No lock** (sec 2090): every static a call of the client writes is its thread's own, what a
+  thread keeps on the heap is freed as it ends, and one handle used from two threads at once is
+  still the caller's to serialize. `ncfg_fuzznet_rpc_hold`, the process lock 10.1137 put round
+  every call, is gone: `ncfg_fuzznet_call_at` makes a handle of its own for each call, on the
+  heap (some 16 KiB, too much for a pool thread's stack), where it was one static handle under
+  the lock, and the fleet tab's read of the node's rows was a handle of its own already. No
+  handle is shared between threads in netcfgd (`visit.c` makes one a call too), so nothing is
+  serialized.
+- **The client's log**, `fzn_rpc_log_to`, is the one setting every handle takes, and is set
+  before a thread asks. netcfgd never set it, so the client said nothing. Now `main` sets it
+  first, for `ncfg` and the daemon alike (`ncfg_node_client_log`): under `fuzznet`, a step
+  quieter than fuzznet rates it -- a refusal or a call unanswered at verbose, the rest at debug
+  -- since netcfgd says in its own words each failure it acts on, and a host from before refused
+  a wide ask in every `ncfg status --at` would otherwise say so on stderr. The window's `main`
+  sets it to `netcfgd.gui.fuzznet`, a refusal at info and the rest at debug. `-pthread` is not
+  added to the link: netcfgd calls `pthread_create` already, and glibc since 2.34 and bionic keep
+  the threads in libc.
+- **A hold by a name** (sec 2094): `ncfg hold`, `release`, `turn-on`, `turn-off` and `holds
+  HOST` send HOST as one word of the local escape -- a byte up to a space, `%`, a comma or DEL
+  as `%` and two hex digits, UTF-8 as it stands -- so `ncfg hold "Åsas telefon 📱" 60` holds the
+  host so named; sent raw, the name was two words and fuzznet read the second as the minutes. At
+  most 64 bytes before escaping, fuzznet's bound, refused here as too long; root's call line is
+  `NCFG_FUZZNET_REQUEST_MAX`, where 256 would have cut a hold by a 64-byte name with a reason.
+- **`ncfg holds` shows the names**: each row's `TARGET_NAME` and `HOLDER_NAME` are read up to
+  192 bytes (`FZN_HOSTUP_USER_NAME_SHOWN_MAX`, where 63 cut a name of spaces or commas),
+  unescaped, and shown where they draw by `ncfg_fuzznet_name_ok`, 10.1138's rule; `-`, a name
+  that does not unescape or one that hides is the key, as before. The text shows the name whole
+  rather than cut into the key's 31 bytes, which could end inside a character; `--json` gives
+  `machine_name` and `holder_name` unescaped, which the window's fleet tab reads.
+
+**Tested**: `c/tests/threads_at.c`, run by `c/tests/node_wide.sh` against its host of a 33 KB
+status: eight threads, sixty calls each, by turns `ncfg_fuzznet_status_at` and an `ask` of
+`hello`, every status the whole JSON its digest vouches for and every hello a hello, and the
+host's log counting 240 of each read whole. At this pin, three runs: 0 failed, 0 crossed. At
+800ee47c with the lock gone, three runs, each failed: 2, 2 and 0 calls failed, 0, 1 and 2
+crossed -- a hello sent as `status`, a status call answered with `ask`'s refusal of a request
+cut short -- which is fuzznet's static room, that the lock had hidden. `make tsan-threads` builds fuzznet's
+client with its `SANITIZE=thread` and the program with ThreadSanitizer and runs the same script:
+no race reported; a shared static handle in `ncfg_fuzznet_call_at`, put in by hand, is reported
+as a data race and 100 calls failed. `hostup_text_test`: a name past ASCII with spaces, a comma
+and a `%` unescaped whole, 32 bytes of spaces and commas (96 escaped) read whole, a name that
+turns the writing or does not unescape shown as the key, and the JSON unescaped.
+`c/tests/node_names.sh`: the host named "Åsas telefon 📱" held, read held, listed by name as
+target and holder, in JSON, and let go, by that name. Undone by hand, each fails: HOST sent raw
+(the hold "malformed a hold lasts 1 to 604800 seconds", and the four after it), the names read
+raw (`ncfg holds` and its JSON, and four of hostup_text_test).
+
+**Checked**, on this onto the PMKSA cache (2cff85cb): `make c-test` on the NAS by `test-run`,
+every check passed (node_wide and node_names with the NAS's 0.97 as the host from before, the
+threads 0 failed, 0 crossed); `client_test` 449 ok; the 61 window tests on the NAS, all passing;
+`make hull-home` 277 ok, every verdict ok, no ping lost, before the rebase and after it;
+`hull-phone-visit` 3 ok on an x86_64 APK of this tree, whose phone node built at the pin;
+`make tsan-threads` before the rebase, as above. 209be580, a station's roam, came after these
+and was taken by a rebase alone.
+
+**Size**, a plain make built clean on the NAS: on 10.1138's 5,734,664, 5,827,104 with the pin
+alone (+92,440, fuzznet's) and 5,827,136 with this (+32); on the PMKSA cache's 5,743,720,
+5,836,184. The budget is raised to 5,837,000.
+
 ## 10.1141 A roam gives up its look before it leaves {#station-roam-look-given-up}
 
 Status:  settled 2026-12-27
@@ -7313,9 +7387,10 @@ letters, digits, `.`, `_` and `-`, so a name past ASCII showed the key.
 - **Somebody else's text on a terminal**: `ncfg alarms` prints another host's sentence through
   `ncfg_fuzznet_shown`, UTF-8 as it came and a control, an override or a stray byte as `%XX`,
   where it printed the bytes as they were unescaped.
-- **fuzznet's own `hostup`** (`node/hostup_user.c`) still takes a machine's name as ASCII
-  letters, digits, `.`, `_`, `-` only: `ncfg holds` shows no name for a host named past ASCII,
-  and `ncfg hold NAME` cannot name it, only its key's start. fuzznet's to widen; it was told.
+- **fuzznet's own `hostup`** (`node/hostup_user.c`) took a machine's name as ASCII letters,
+  digits, `.`, `_`, `-` only: `ncfg holds` showed no name for a host named past ASCII, and `ncfg
+  hold NAME` could not name it, only its key's start. fuzznet widened it (its sec 2094), and
+  10.1142 takes it: both work by such a name.
 
 **What an operator sees of a host from before** (the installed netcfgd 0.97, measured by
 `c/tests/node_names.sh`): a name past ASCII set at it is refused, `malformed host/name: text
@@ -7382,11 +7457,12 @@ learns by `fzn_daemon_call_room()` how many bytes its caller reads whole.
   `netcfgd` (so `ncfg ... --at`) and the window, by `gui/fuzznet_tree.pri`, the phone's
   included. `client/ncfg_fuzznet.c` names it weakly: the TDE module, the NetworkManager
   adapter and a window test without the file ask in text as before.
-- **One call at a time**: fuzznet's typed client builds and reads in static room (its sec
-  1418), and the window reads its panes on a pool of threads. The calls take a process lock,
-  `ncfg_fuzznet_rpc_hold`, which the fleet tab's read of the node's rows takes too. fuzznet's
-  own views asking from threads (the pairing view, the machine list's actions) take none;
-  fuzznet was asked for room of its own per thread.
+- **One call at a time**: fuzznet's typed client built and read in static room (its sec
+  1418), and the window reads its panes on a pool of threads. The calls took a process lock,
+  `ncfg_fuzznet_rpc_hold`, which the fleet tab's read of the node's rows took too. fuzznet's
+  own views asking from threads (the pairing view, the machine list's actions) took none;
+  fuzznet was asked for room of its own per thread, gave it (its sec 2090), and 10.1142 lets
+  the lock go.
 - **Timed on a phone**: each pane logs its first answer drawn (`netcfgd.gui.read`, "the links
   pane's first answer is drawn, N ms after it was asked"), so a cold start is timed from the
   process's start to it in logcat. Seven cold starts on a hull phone (x86_64 APK of this tree,

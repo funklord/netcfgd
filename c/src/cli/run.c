@@ -1940,11 +1940,24 @@ static int command_hostup(const ncfg_cli_options_t *options, const char *command
     const char **positional, size_t count)
 {
 	char        run_dir[NCFG_CLI_TEXT_MAX];
-	char        args[200];
+	char        args[320];
 	char        answer[4096];
 	char        err[NCFG_ERROR_MAX];
+	char        machine[3u * 64u + 1u];
 	const char *why = NULL;
 
+	/*
+	 * **HOST as one word of fuzznet's line** (its sec 2094): `self`, a key's
+	 * start, or a host's name as its person wrote it, past ASCII and with
+	 * spaces, each escaped as the local grammar escapes -- "\xc3\x85sas
+	 * telefon" is `\xc3\x85sas%20telefon` -- at most 64 bytes before it. Sent
+	 * raw, a name with a space was two words, and fuzznet read the second as
+	 * the minutes.
+	 */
+	if (count >= 1u && (strlen(positional[0]) > 64u ||
+	        !ncfg_fuzznet_escape(positional[0], machine, sizeof(machine)))) {
+		return fail("HOST is `self`, a host's name or the start of its key: at most 64 bytes");
+	}
 	if (strcmp(command, "hold") == 0) {
 		char         *end = NULL;
 		unsigned long minutes = count >= 2u ? strtoul(positional[1], &end, 10) : 0ul;
@@ -1954,23 +1967,23 @@ static int command_hostup(const ncfg_cli_options_t *options, const char *command
 			            "start of its key; MINUTES 1 to 10080");
 		}
 		why = count == 3u ? positional[2] : NULL;
-		(void)snprintf(args, sizeof(args), "hold %.64s %lu%s%.40s", positional[0], minutes * 60ul,
+		(void)snprintf(args, sizeof(args), "hold %s %lu%s%.40s", machine, minutes * 60ul,
 		    why ? " " : "", why ? why : "");
 	} else if (strcmp(command, "release") == 0) {
 		if (count < 1u || count > 2u) {
 			return fail("`ncfg release HOST [WHY]` lets go of this user's hold");
 		}
 		why = count == 2u ? positional[1] : NULL;
-		(void)snprintf(args, sizeof(args), "release %.64s%s%.40s", positional[0],
+		(void)snprintf(args, sizeof(args), "release %s%s%.40s", machine,
 		    why ? " " : "", why ? why : "");
 	} else if (strcmp(command, "turn-on") == 0 || strcmp(command, "turn-off") == 0) {
 		if (count != 1u) {
 			return fail("`ncfg turn-on HOST` and `ncfg turn-off HOST`: HOST is `self`, a "
 			            "host's name or the start of its key");
 		}
-		(void)snprintf(args, sizeof(args), "%s %.64s", command + 5, positional[0]);
+		(void)snprintf(args, sizeof(args), "%s %s", command + 5, machine);
 	} else if (count == 1u) {
-		(void)snprintf(args, sizeof(args), "get %.64s", positional[0]);
+		(void)snprintf(args, sizeof(args), "get %s", machine);
 	} else if (count == 0u) {
 		return holds_listed(options);
 	} else {

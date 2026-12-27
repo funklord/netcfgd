@@ -1742,7 +1742,7 @@ int ncfg_fuzznet_root_call(const char *run_dir, const char *procedure, const cha
     char *out, size_t cap, char *err, size_t err_size)
 {
 	char path[1100];
-	char line[256];
+	char line[NCFG_FUZZNET_REQUEST_MAX]; /* a hold by a name escaped is some 260 bytes */
 	char reply[4096];
 	long n;
 	int  silent = 0;

@@ -7,6 +7,7 @@
 # node; this user's host learns the name with the estate's settings, and
 # `ncfg status --at` reaches the host by that name and says it, the emoji
 # whole. A name with an override in it is refused, and the one before stays.
+# `ncfg hold`, `holds` and `release` take the host by that name (10.1142).
 #
 # **A host from before**: the netcfgd installed here (`NCFG_OLD_NETCFGD`, else
 # /usr/sbin/netcfgd), where its fuzznet knows no `words` (fef133cc). It serves
@@ -168,6 +169,25 @@ said=$(ask "$H" "set setting host host/name $HIDING_LINE")
 check $? "a name that turns the writing's direction is refused ($(echo "$said" | cut -c1-50))"
 ask "$H" "get setting host host/name" | grep -q " $NAME_WORD\$"
 check $? "  and the name before stays"
+
+# fuzznet's hostup by that name (its sec 2094, 10.1142): `ncfg hold` sends it
+# escaped as one word, and `ncfg holds` shows each listed name unescaped.
+timeout 10 "$C" hold "$NAME" 5 names --run-dir "$R/run" > "$R/hold" 2>&1
+check $? "\`ncfg hold\` holds the host by its name ($(head -c 50 "$R/hold"))"
+timeout 10 "$C" holds "$NAME" --run-dir "$R/run" > "$R/held" 2>&1
+grep -qF "$NAME: held until" "$R/held"
+check $? "  \`ncfg holds NAME\` reads it held ($(head -c 40 "$R/held")...)"
+timeout 10 "$C" holds --run-dir "$R/run" > "$R/said" 2>&1
+grep -qF "$NAME  held by $NAME as " "$R/said"
+check $? "  \`ncfg holds\` says the host and its holder by name"
+timeout 10 "$C" holds --json --run-dir "$R/run" > "$R/list" 2>&1
+grep -qF "\"machine_name\":\"$NAME\"" "$R/list"
+check $? "  and its JSON carries the name unescaped"
+timeout 10 "$C" release "$NAME" names --run-dir "$R/run" > "$R/release" 2>&1
+check $? "\`ncfg release\` lets it go by the name ($(head -c 40 "$R/release"))"
+timeout 10 "$C" holds "$NAME" --run-dir "$R/run" > "$R/after" 2>&1
+grep -qF "$NAME: nothing holds it" "$R/after"
+check $? "  and it reads idle again"
 
 gone "$node"
 gone "$host"
