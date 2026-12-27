@@ -1230,4 +1230,13 @@ netcfgd
 # 2026-12-27, 5,744,000. 5,743,720 measured at the station's PMKSA cache (10.1139) by a plain
 # make built clean on the NAS; 5,734,664 at 3bd8a99d the same way. +9,056: the cache's table,
 # 802.1X's PMKID, the RSN element naming one, and the join that offers it and falls back.
-total 5744000
+#
+# 2026-12-27, 5,837,000. 5,836,184 measured at fuzznet's client across threads and a hold by
+# a name past ASCII (10.1142), on the PMKSA cache's 5,743,720, by a plain make built clean on
+# the NAS: +92,464. Before the cache, on 10.1138's 5,734,664, fuzznet 800ee47c to 0e5f81f5
+# alone measured 5,827,104, +92,440: 47 commits, each rule's load counted and judged against
+# a budget (its secs 2068, 2081, 2097), a round's peers asked at once, the tables grown for
+# 300 hosts and the client's rooms made each thread's own (sec 2090) among them -- fuzznet's,
+# not netcfgd's. The adoption itself, +32 then: a handle on the heap for each call where one
+# was static under a lock, the names escaped and unescaped.
+total 5837000
