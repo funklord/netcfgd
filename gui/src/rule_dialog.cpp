@@ -6,6 +6,7 @@
 #include "fixed_name.h"
 #include "in_window.h"
 
+#include <qtkit/qtkit_fit.h>
 #include <qtkit/qtkit_wrapping_check.h>
 
 #include <QCheckBox>
@@ -236,7 +237,11 @@ ncfg_rule_dialog::ncfg_rule_dialog(ncfg_connection *connection, const ncfg_rule_
 	    "Ignore routes in that table shorter than this. `0` ignores its default "
 	    "route, so a more specific rule below can catch the traffic."));
 	form->addRow(QStringLiteral("suppress prefixes shorter than"), suppress_prefixlength);
-	layout->addLayout(form);
+	/* In an area that scrolls, where a phone's keyboard leaves too little
+	 * room for the form (10.1144). */
+	auto *holder = new QWidget(this);
+	holder->setLayout(form);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setObjectName(QStringLiteral("rule_note"));

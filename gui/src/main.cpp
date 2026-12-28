@@ -64,7 +64,6 @@ static void rpc_said(void *, fzn_entry_level_t level, const char *subsystem, con
 #  include <qtkit/qtkit_back_key.h>
 #  include "phone/pair_page.h"
 #  include "phone/phone_host.h"
-#  include <QJniObject>
 #  include <QStandardPaths>
 extern "C" {
 #  include "ncfg_fuzznet.h"
@@ -311,11 +310,6 @@ int main(int argc, char **argv)
 	/* Closes the menu or the dialog that is open, a page of the window being ours to
 	 * close (in_window.h), and leaves the program where none is. */
 	const qtkit_back_key back(application, ncfg_close_in_window);
-	/* Android 15 on draws its bars over the app (10.991): ClearOfBars.java
-	 * measures how far, and the mobile fit keeps each window clear of it. */
-	QJniObject::callStaticMethod<void>("se/vibes/netcfgd/ClearOfBars", "keep",
-	                                   "(Landroid/content/Context;)V",
-	                                   QNativeInterface::QAndroidApplication::context().object());
 #endif
 
 	ncfg_connection connection;

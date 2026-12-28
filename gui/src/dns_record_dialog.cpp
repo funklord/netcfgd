@@ -5,6 +5,8 @@
 #include "fixed_name.h"
 #include "in_window.h"
 
+#include <qtkit/qtkit_fit.h>
+
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
@@ -126,7 +128,11 @@ ncfg_dns_record_dialog::ncfg_dns_record_dialog(ncfg_connection *connection,
 	form->addRow(QStringLiteral("service weight"), weight);
 	text(&forward, "record_forward", "forward to", existing.forward,
 	    "DNS servers to ask for this domain instead -- on its own");
-	layout->addLayout(form);
+	/* In an area that scrolls, where a phone's keyboard leaves too little
+	 * room for the form (10.1144). */
+	auto *holder = new QWidget(this);
+	holder->setLayout(form);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setObjectName(QStringLiteral("record_note"));

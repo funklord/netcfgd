@@ -259,6 +259,13 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 * before it answer that question one subject at a time; this one answers
 	 * it by naming the file. */
 	configuration->addTab(config, QStringLiteral("files"));
+	/* On a phone the pages of rows that flow scroll (10.1144): each asked for
+	 * more than the window has, and with the keyboard up far more. */
+	if (ncfg_layout_is_mobile()) {
+		for (QWidget *page : std::initializer_list<QWidget *> { wifi, global, access, dns, firewall }) {
+			ncfg_page_scrolls(page);
+		}
+	}
 
 	plan = new ncfg_plan_view(connection, changes);
 	events = new ncfg_events_view(connection, changes);
@@ -517,6 +524,11 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 		members_seen = estate_members();
 		members_seen.sort();
 		hold_estate_events();
+		/* Its join field under the machines, which the keyboard covered on a
+		 * phone (10.1144). */
+		if (ncfg_layout_is_mobile()) {
+			ncfg_page_scrolls(fleet);
+		}
 		tabs->addTab(fleet, QStringLiteral("fleet"));
 	}
 	tools->addWidget(nodes);

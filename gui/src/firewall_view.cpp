@@ -483,8 +483,9 @@ void ncfg_firewall_view::show_firewall(const ncfg_firewall_read &got)
 	table->show_rows(rows);
 	show_elsewhere(got.elsewhere_ok, got.elsewhere, got.elsewhere_error, got.offered);
 	/* Room for what filters: the rules where netcfgd holds some, what else
-	 * does where it holds none. */
-	if (auto *box = qobject_cast<QVBoxLayout *>(layout())) {
+	 * does where it holds none. The table's own layout, which on a phone is in
+	 * a scrolled area of the page's (ncfg_page_scrolls). */
+	if (auto *box = qobject_cast<QVBoxLayout *>(table->parentWidget()->layout())) {
 		box->setStretchFactor(table, rows.isEmpty() ? 1 : 3);
 		box->setStretchFactor(elsewhere, rows.isEmpty() ? 4 : 2);
 	}

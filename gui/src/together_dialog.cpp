@@ -5,6 +5,7 @@
 
 #include "layout.h"
 
+#include <qtkit/qtkit_fit.h>
 #include <qtkit/qtkit_wrapping_check.h>
 #include <qtkit/qtkit_wrapping_label.h>
 
@@ -33,17 +34,23 @@ ncfg_together_dialog::ncfg_together_dialog(const QList<QPair<QString, QString>> 
     : QDialog(parent)
 {
 	auto *column = new QVBoxLayout(this);
+	/* What is read and written, in an area that scrolls where a phone's
+	 * keyboard leaves too little room for it (10.1144); the note and the
+	 * buttons under it. */
+	auto *holder = new QWidget(this);
+	auto *inner = new QVBoxLayout(holder);
 	auto *form = new QFormLayout;
 	auto *chosen = new QWidget(this);
 	auto *chosen_column = new QVBoxLayout(chosen);
 
 	setWindowTitle(tr("Change together"));
 	setObjectName(QStringLiteral("together"));
-	column->addWidget(new qtkit_wrapping_label(tr("One change on several machines at the same moment: each is "
-	                                              "asked first whether it could, and it is kept only where "
-	                                              "every one of them has it. Otherwise each puts back what it "
-	                                              "had."),
-	                                           this));
+	inner->setContentsMargins(0, 0, 0, 0);
+	inner->addWidget(new qtkit_wrapping_label(tr("One change on several machines at the same moment: each is "
+	                                             "asked first whether it could, and it is kept only where "
+	                                             "every one of them has it. Otherwise each puts back what it "
+	                                             "had."),
+	                                          this));
 	drop_in = new QLineEdit(this);
 	drop_in->setObjectName(QStringLiteral("together_name"));
 	drop_in->setPlaceholderText(QStringLiteral("interface-eth0"));
@@ -69,13 +76,14 @@ ncfg_together_dialog::ncfg_together_dialog(const QList<QPair<QString, QString>> 
 	in->setSuffix(tr(" s"));
 	in->setToolTip(tr("How long from now they make it, which each is first asked in"));
 	form->addRow(tr("In:"), in);
-	column->addLayout(form);
+	inner->addLayout(form);
 	load_button = new QPushButton(tr("Read Each"), this);
 	load_button->setObjectName(QStringLiteral("together_read"));
 	load_button->setToolTip(tr("What each machine has under that name now, to change on its page"));
-	column->addWidget(load_button);
+	inner->addWidget(load_button);
 	pages = new QTabWidget(this);
-	column->addWidget(pages, 1);
+	inner->addWidget(pages, 1);
+	column->addWidget(new qtkit_form_area(holder, this), 1);
 	note = new qtkit_wrapping_label(this);
 	note->setObjectName(QStringLiteral("together_note"));
 	column->addWidget(note);

@@ -8,6 +8,7 @@
 #include "ncfg_connection.h"
 #include "station_fit.h"
 
+#include <qtkit/qtkit_fit.h>
 #include <qtkit/qtkit_wrapping_check.h>
 
 #include <QCheckBox>
@@ -202,7 +203,11 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 	hidden = new qtkit_wrapping_check(QStringLiteral("the network does not broadcast its name"), this);
 	hidden->setObjectName(QStringLiteral("hidden"));
 	form->addRow(QString(), hidden);
-	layout->addLayout(form);
+	/* In an area that scrolls, where a phone's keyboard leaves too little
+	 * room for the form (10.1144). */
+	auto *holder = new QWidget(this);
+	holder->setLayout(form);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setWordWrap(true);

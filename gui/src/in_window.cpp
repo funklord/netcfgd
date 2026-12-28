@@ -112,8 +112,9 @@ protected:
 			dialog->removeEventFilter(this);
 			take_focus();
 		}
-		/* The margins are how far Android's bars and keyboard lie over the
-		 * window, and they come and go while a page is open. */
+		/* The margins are how far Android's bars lie over the window, Qt's
+		 * safe area, and the keyboard makes the window lower (10.1144): both
+		 * come and go while a page is open. */
 		if (watched == host &&
 		    (event->type() == QEvent::Resize || event->type() == QEvent::ContentsRectChange)) {
 			fit();

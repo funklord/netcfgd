@@ -11,6 +11,8 @@
 #include "in_window.h"
 #include "word_checks.h"
 
+#include <qtkit/qtkit_fit.h>
+
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
@@ -123,7 +125,11 @@ ncfg_zone_dialog::ncfg_zone_dialog(ncfg_connection *connection, const ncfg_zone_
 	limit_row->addWidget(client_limit, 1);
 	limit_row->addWidget(client_limit_unit);
 	form->addRow(QStringLiteral("each client"), limit_row);
-	layout->addLayout(form);
+	/* In an area that scrolls, where a phone's keyboard leaves too little
+	 * room for the form (10.1144). */
+	auto *holder = new QWidget(this);
+	holder->setLayout(form);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(QStringLiteral(
 	                      "Saved on this host. A zone is the estate's: put the same drop-in "

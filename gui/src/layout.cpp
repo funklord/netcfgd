@@ -1,9 +1,10 @@
 #include "layout.h"
 
 #include <qtkit/qtkit_field.h>
+#include <qtkit/qtkit_finger.h>
+#include <qtkit/qtkit_fit.h>
 
 #include <QPlainTextEdit>
-#include <QInputMethod>
 #include <QApplication>
 #include <QComboBox>
 #include <QDialog>
@@ -11,17 +12,17 @@
 #include <QFormLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QInputMethod>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMainWindow>
+#include <QLoggingCategory>
 #include <QMessageBox>
-#include <QPointer>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTimer>
-#include <QtMath>
-#ifdef Q_OS_ANDROID
-#  include <QJniEnvironment>
-#  include <QJniObject>
-#endif
+#include <QVBoxLayout>
+
+Q_LOGGING_CATEGORY(layout_log, "netcfgd.gui.layout", QtInfoMsg)
 
 ncfg_layout ncfg_layout_for_device()
 {
@@ -63,51 +64,24 @@ void ncfg_wide_enough(QLineEdit *field)
 	field->setMinimumWidth(qMin(words + 2 * field->fontMetrics().averageCharWidth() + 8, 300));
 }
 
-/*
- * How far Android's bars lie over a window that fills the screen, in its own
- * pixels (10.991); nothing elsewhere. ClearOfBars.java measures it, on
- * Android's thread, and this only reads what it last found.
- */
-static QMargins bars_over(const QWidget *window)
+void ncfg_page_scrolls(QWidget *page)
 {
-#ifdef Q_OS_ANDROID
-	QJniObject  found = QJniObject::callStaticObjectMethod("se/vibes/netcfgd/ClearOfBars", "over",
-	                                                       "()[I");
-	QJniEnvironment env;
+	QLayout *own = page->layout();
 
-	if (!found.isValid() || env->GetArrayLength(found.object<jintArray>()) != 4) {
-		return QMargins();
+	if (!own) {
+		return;
 	}
-	jint        side[4];
-	const qreal ratio = window->devicePixelRatio();
+	auto *form = new QWidget(page);
 
-	env->GetIntArrayRegion(found.object<jintArray>(), 0, 4, side);
-	return QMargins(qCeil(side[0] / ratio), qCeil(side[1] / ratio), qCeil(side[2] / ratio),
-	                qCeil(side[3] / ratio));
-#else
-	Q_UNUSED(window);
-	return QMargins();
-#endif
-}
-
-/* The main window fills a phone's screen, and a dialog that qtkit has given
- * all of it: one that asks for most of it (qtkit_fill_screen_by_dialogs). A
- * question of a line or two, a message box and a drop-down do not, and the
- * bars do not lie over them. */
-static bool fills_the_screen(const QWidget *window)
-{
-	return qobject_cast<const QMainWindow *>(window) ||
-	       (qobject_cast<const QDialog *>(window) && !qobject_cast<const QMessageBox *>(window) &&
-	        (window->windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen)));
-}
-
-static void keep_clear(QWidget *window)
-{
-	const QMargins clear = bars_over(window);
-
-	if (window->contentsMargins() != clear) {
-		window->setContentsMargins(clear);
-	}
+	/* Taken from the page with its widgets, as Designer moves a layout. */
+	form->setLayout(own);
+	auto *area = new qtkit_form_area(form, page);
+	area->setObjectName(page->objectName().isEmpty() ? QStringLiteral("page_area")
+	                                                 : page->objectName() + QStringLiteral("_area"));
+	qtkit_scroll_by_finger(area);
+	auto *column = new QVBoxLayout(page);
+	column->setContentsMargins(0, 0, 0, 0);
+	column->addWidget(area);
 }
 
 /* A sentence wraps, and a choice is ten characters wide. A check box and a radio
@@ -133,19 +107,32 @@ static void fit(QObject *object)
 }
 
 /*
- * The keyboard came or went: what fills the screen is laid out above it. It rises
- * over the bottom, where a dialog has its buttons and a long form the field being
- * typed in (first seen on a hull phone, 2026-12-16). Android says how high it is
- * only once it is up, so it is measured again as it rises and after.
+ * The field written in, in sight above the keyboard (10.1144). The window is as
+ * high as the keyboard leaves it (`adjustResize`), and a form scrolls in what is
+ * left; but nothing scrolled it to the field, and on a hull phone the keyboard's
+ * Next left the outer identity of a login cut in half at the area's edge, and a
+ * field low on the global page out of sight. Each area round the field, the
+ * innermost first, shows it.
  */
-static void clear_of_keyboard()
+static void keep_focus_seen()
 {
-#ifdef Q_OS_ANDROID
-	QJniObject::callStaticMethod<void>("se/vibes/netcfgd/ClearOfBars", "again", "()V");
-#endif
-	for (QWidget *window : QApplication::topLevelWidgets()) {
-		if (window->isVisible() && fills_the_screen(window)) {
-			keep_clear(window);
+	QWidget *focus = QApplication::focusWidget();
+
+	if (!focus || !QGuiApplication::inputMethod()->isVisible()) {
+		return;
+	}
+	for (QWidget *up = focus->parentWidget(); up; up = up->parentWidget()) {
+		auto *area = qobject_cast<QScrollArea *>(up);
+
+		if (area && area->widget() && area->widget()->isAncestorOf(focus)) {
+			const int was = area->verticalScrollBar()->value();
+
+			area->ensureWidgetVisible(focus, 0, focus->height() / 2);
+			if (area->verticalScrollBar()->value() != was) {
+				qCDebug(layout_log, "the %s %s scrolled into sight above the keyboard, %d to %d in %s",
+				        focus->metaObject()->className(), qPrintable(focus->objectName()), was,
+				        area->verticalScrollBar()->value(), qPrintable(area->objectName()));
+			}
 		}
 	}
 }
@@ -167,11 +154,16 @@ ncfg_mobile_fit::~ncfg_mobile_fit()
 ncfg_mobile_fit::ncfg_mobile_fit(QObject *parent) : QObject(parent)
 {
 	fits_alive++;
-	connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, this, [this]() {
-		for (const int wait : {0, 300, 800}) {
-			QTimer::singleShot(wait, this, &clear_of_keyboard);
+	/* As the keyboard comes, and as the window has been made lower for it,
+	 * which is later; and as the focus moves while it is up. */
+	const auto soon = [this]() {
+		for (const int wait : { 0, 300, 800 }) {
+			QTimer::singleShot(wait, this, &keep_focus_seen);
 		}
-	});
+	};
+	connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, this, soon);
+	connect(QGuiApplication::inputMethod(), &QInputMethod::keyboardRectangleChanged, this, soon);
+	connect(qApp, &QApplication::focusChanged, this, soon);
 }
 
 bool ncfg_mobile_fit::eventFilter(QObject *watched, QEvent *event)
@@ -195,33 +187,6 @@ bool ncfg_mobile_fit::eventFilter(QObject *watched, QEvent *event)
 			for (QFormLayout *form : widget->findChildren<QFormLayout *>()) {
 				form->setRowWrapPolicy(QFormLayout::WrapAllRows);
 			}
-		}
-		/* A dialog that asks for most of the screen is given all of it by
-		 * qtkit, which this maximised every dialog for until 10.1125. Clear
-		 * of the bars now, and again once Android has laid its own out,
-		 * which may be after the window is first shown; asked each time, as
-		 * qtkit maximises after this has seen the window shown. */
-		if (widget && widget->isWindow() &&
-		    (qobject_cast<QMainWindow *>(widget) || (dialog && !qobject_cast<QMessageBox *>(dialog)))) {
-			const QPointer<QWidget> later(widget);
-
-			if (fills_the_screen(widget)) {
-				keep_clear(widget);
-			}
-			for (const int wait : {300, 1500}) {
-				QTimer::singleShot(wait, widget, [later]() {
-					if (later && fills_the_screen(later)) {
-						keep_clear(later);
-					}
-				});
-			}
-		}
-	}
-	if (event->type() == QEvent::Resize || event->type() == QEvent::WindowStateChange) {
-		auto *widget = qobject_cast<QWidget *>(watched);
-
-		if (widget && widget->isWindow() && fills_the_screen(widget)) {
-			keep_clear(widget);
 		}
 	}
 	return QObject::eventFilter(watched, event);

@@ -11,7 +11,8 @@
 # somebody using it opens them: one touch to hear what is there, and two quick
 # ones to press it. The app has to be the same process after each, with the
 # dialog on it, and Back has to close that and nothing else. Before the reader
-# is on, About is opened by the overflow button and by the Menu key (10.1143).
+# is on, About is opened by the overflow button and by the Menu key (10.1143),
+# and a field is written in, which makes the window lower (10.1144).
 #
 # With PHONE_SHOT=DIR it keeps a picture of each step, and with
 # PHONE_HOLD=SECONDS it then leaves the phone up that long, at most an hour.
@@ -184,6 +185,40 @@ if [ -n "$more" ]; then
 	check "the Menu key opens it too" "$([ -n "$(place 'About netcfgd' 5 qtkit_sheet)" ] && echo yes)" yes
 	on_phone input keyevent 4
 	sleep 2
+fi
+on_phone am force-stop "$app"
+
+# ---- the keyboard makes the window lower (10.1144) ----
+# The manifest's adjustResize: without it Qt has Android move the whole window
+# for the keyboard, `adjust=pan` in the window's attributes once a field is
+# written in, and for a field near the top down, under a black strip. The code
+# field of "Another host..." is written in, and the dialog's OK is to stand
+# above the keyboard.
+app_up
+another=$(place 'Another host.*' 10)
+if [ -n "$another" ]; then
+	on_phone input tap $another
+	sleep 3
+	field=$(place 'code, FZI1.*' 5)
+	[ -z "$field" ] || on_phone input tap $field
+	sleep 4
+	sim=$(on_phone dumpsys window windows | grep -A4 "Window{[0-9a-f]* u0 $app/" |
+		sed -n 's/.*sim={\([^}]*\)}.*/\1/p' | head -n 1)
+	check "a field written in makes the window lower, not moved" \
+		"$(printf '%s' "$sim" | grep -q 'adjust=resize' && echo resize || echo "${sim:-no window}")" resize
+	ok=$(place 'OK' 5)
+	keyboard=$(on_phone dumpsys window | grep -m1 -o 'type=ime frame=\[[0-9]*,[0-9]*\]' |
+		sed 's/.*,\([0-9]*\)\]/\1/')
+	check "  and the dialog's OK is above the keyboard" \
+		"$([ -n "$ok" ] && [ -n "$keyboard" ] && [ "${ok#* }" -lt "$keyboard" ] && echo yes ||
+			echo "OK at ${ok:-nowhere}, the keyboard from ${keyboard:-nowhere}")" yes
+	picture keyboard
+	on_phone input keyevent 4
+	sleep 2
+	on_phone input keyevent 4
+	sleep 2
+else
+	check "the window has \"Another host...\"" no yes
 fi
 on_phone am force-stop "$app"
 

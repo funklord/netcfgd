@@ -56,6 +56,16 @@ QWidget *ncfg_labelled(const QString &label, QWidget *field, QWidget *parent);
 void ncfg_wide_enough(QLineEdit *field);
 
 /*
+ * The page's own layout, and all in it, in a qtkit_form_area of the page's
+ * (10.1144). On a phone a page of rows that flow asked for more than the window
+ * had: the global page 610 pixels where 490 were left, and its buttons were
+ * drawn over each other, or the window grew past the screen's bottom and every
+ * dialog's buttons with it. With the keyboard up 180 are left. The page keeps
+ * its name and its place in the tabs, and scrolls where it has not the room.
+ */
+void ncfg_page_scrolls(QWidget *page);
+
+/*
  * Every dialog fits the mobile layout (10.728). The dialogs are the desktop's, but
  * a form's labels took half of a phone's width and left the fields behind a scroll
  * bar, in a window narrower than the screen. So what changes is how each is shown,

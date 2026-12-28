@@ -30,7 +30,12 @@
         <!-- No backup: the store holds this device's keys, and a copy of them
              somewhere the person cannot see is what pairing per device is
              there to avoid. -->
+        <!-- adjustResize: the keyboard makes the window lower, and each form
+             scrolls in what is left (project.md 10.1144). Without it Qt has
+             Android move the whole window, and for a field near the top that
+             is down, a black strip of 120 pixels where the clock was. -->
         <activity
+            android:windowSoftInputMode="adjustResize"
             android:name="org.qtproject.qt.android.bindings.QtActivity"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density|touchscreen|colorMode|grammaticalGender|fontWeightAdjustment|assetsPaths|resourcesUnused"
             android:label="netcfgd"

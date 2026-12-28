@@ -30,6 +30,7 @@
 
 #include <QApplication>
 #include <QLabel>
+#include <QLayout>
 #include <QTabWidget>
 #include <QTemporaryDir>
 
@@ -52,9 +53,20 @@ static void check(bool condition, const QString &what, int height)
 	}
 }
 
+/* The least height at the width it has: a layout of rows that flow says more
+ * for a width than its minimumSizeHint() says, and the global page asked for
+ * 352 by the one and 610 by the other (10.1144). */
 static int wanted_height(const QWidget *widget)
 {
-	return qMax(widget->minimumSizeHint().height(), widget->minimumHeight());
+	int height = qMax(widget->minimumSizeHint().height(), widget->minimumHeight());
+	const QLayout *layout = widget->layout();
+
+	if (layout && layout->hasHeightForWidth()) {
+		const QMargins round = widget->contentsMargins();
+		height = qMax(height, layout->minimumHeightForWidth(widget->width() - round.left() - round.right()) +
+		                          round.top() + round.bottom());
+	}
+	return height;
 }
 
 /* "configuration / unifi": each tab's words from the window down. */
@@ -86,7 +98,12 @@ int main(int argc, char **argv)
 		qputenv("QT_QPA_PLATFORM", "offscreen");
 	}
 	QApplication app(argc, argv);
+	QFont font = QApplication::font();
 
+	/* Android's, as tall as on the phone rig: a label 19 high, a line box 27
+	 * (phone_keyboard.cpp). The desktop's left the pages 5% short. */
+	font.setPixelSize(14);
+	QApplication::setFont(font);
 	/* As main() does on a phone, where there is a finger. */
 	qtkit_set_finger(1);
 	qtkit_start(app);
@@ -107,15 +124,34 @@ int main(int argc, char **argv)
 		window.resize(411, tallest);
 		window.show();
 		QApplication::processEvents();
-		for (const QTabWidget *level : window.findChildren<QTabWidget *>()) {
+		/* Each page, and the window with it in front: a tab widget asks the
+		 * page in front for its height at a width (qtkit_tabs), and a page of
+		 * rows that flow said 352 alone and 610 at a phone's width, so the
+		 * window ran past the screen's bottom once the page had been shown. */
+		for (QTabWidget *level : window.findChildren<QTabWidget *>()) {
 			for (int at = 0; at < level->count(); at++) {
-				const QWidget *page = level->widget(at);
-				const int      height = wanted_height(page);
+				QWidget  *page = level->widget(at);
+				const int height = wanted_height(page);
 
 				check(height <= tallest, path_of(level, at, &window), height);
+				if (qobject_cast<QTabWidget *>(page)) {
+					continue;
+				}
+				for (QWidget *inner = page; inner; inner = inner->parentWidget()) {
+					QWidget *holder = inner->parentWidget() ? inner->parentWidget()->parentWidget() : nullptr;
+					if (auto *tabs = qobject_cast<QTabWidget *>(holder)) {
+						tabs->setCurrentWidget(inner);
+					}
+				}
+				window.resize(411, tallest);
+				QApplication::processEvents();
+				/* What stands round the page, as the window is laid out, and
+				 * the least the page asks for at its width. */
+				const int whole = window.height() - page->height() + height;
+				check(whole <= tallest, QStringLiteral("the window, %1 in front").arg(path_of(level, at, &window)),
+				      whole);
 			}
 		}
-		check(wanted_height(&window) <= tallest, QStringLiteral("the window"), wanted_height(&window));
 	}
 	fprintf(stderr, "phone_height: %s\n", failures ? "FAILED" : "all checks passed");
 	return failures ? 1 : 0;

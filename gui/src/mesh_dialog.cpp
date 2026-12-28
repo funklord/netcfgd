@@ -6,6 +6,8 @@
 #include "fixed_name.h"
 #include "in_window.h"
 
+#include <qtkit/qtkit_fit.h>
+
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -111,7 +113,11 @@ ncfg_mesh_dialog::ncfg_mesh_dialog(ncfg_connection *connection, const ncfg_mesh_
 		                            : QLineEdit::Password);
 	});
 	form->addRow(QStringLiteral("password"), credential);
-	layout->addLayout(form);
+	/* In an area that scrolls, where a phone's keyboard leaves too little
+	 * room for the form (10.1144). */
+	auto *holder = new QWidget(this);
+	holder->setLayout(form);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setObjectName(QStringLiteral("mesh_note"));

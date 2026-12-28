@@ -7073,6 +7073,80 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1144 qtkit dacd05e: the keyboard makes the window lower, and Android's bars are Qt's {#gui-keyboard-resize}
+
+Status:  settled 2026-12-28
+Decides: gui-keyboard-resize
+
+qtkit 2a46540 to dacd05e, and what its owner asked of us with it (inbox 2026-12-28 0146Z).
+
+**The activity says `android:windowSoftInputMode="adjustResize"`.** Without it Qt has Android
+move the whole window for the keyboard, `adjust=pan` in the window's attributes once a field is
+written in, and for a field at the top of it down, under a black strip of 120 pixels (qtkit
+28b5a3c). With it the window is as high as the keyboard leaves it, 63 to 1048 of the hull
+phone's 1920 pixels, 375 of Qt's; so whatever holds a field has to fit that, or scroll.
+
+**ClearOfBars.java is gone.** It measured how far Android's bars and the keyboard lay over the
+view Qt draws in, and the mobile fit spent that as every window's contents margins (10.991).
+Qt 6.12's safe area counts the bars now (qtkit project.md, *Android's bars are not a piece*).
+Measured on hull phones without it, the x86_64 APK of this tree: on Android 16 (android:36)
+the toolbar begins at 63, under the status bar's 63 pixels, the status line ends at 1855,
+above the gesture bar at 1857, and a dialog's buttons stand at 1775 to 1840; on Android 15
+(android:35) the same, and with the keyboard up the login form's Add and Cancel at 966
+to 1031, above the keyboard from 1048. The keyboard is the window's height now, not a
+margin.
+
+**On the phone before this, a page of rows that flow drew its buttons over each other**: the
+global page, with the keyboard up and without, and the window grew past the screen's bottom
+once such a page had been shown, and with it every dialog that is a page of it: the hidden
+network's Next and Cancel, and the login form's Add, out of sight. With the keyboard up the
+login form's fields were drawn half as high as their text. `phone_height` had passed: it
+asked a page for its `minimumSizeHint()`, which a flow layout answers with one row, and its
+font was the desktop's. At Android's font size (a label 19 pixels high, a line box 27, as
+on the phone) the global page asked for 610 at the phone's width, the access page for 864.
+
+- **The pages with a field or rows that flow scroll on a phone**: wifi, global, access, dns,
+  firewall and the fleet, whose join field was under the machines (`ncfg_page_scrolls`, the
+  page's own layout moved into a `qtkit_form_area`). A desktop's are as they were.
+- **The dialogs whose form did not fit the room the keyboard leaves have it in a
+  `qtkit_form_area`**, as the larger ones had: a network found (with a login, the longest),
+  a DNS record, a mesh, a routing rule, a zone, and changing together (its pages too).
+- **The field written in is scrolled into sight** as the keyboard comes, as the window has
+  been made lower for it, and as the focus moves while it is up: nothing did that, and the
+  keyboard's Next left the outer identity cut in half at the area's edge.
+
+**Guarded by `gui/tests/phone_keyboard`**: the window with each page that holds a field in
+front, and each dialog with a field as a page of the window, laid out in 411 by 372 at
+Android's font size; nothing that is read or pressed may be drawn less tall than it asks
+outside an area that scrolls. Without the pages scrolling it fails the fleet, global, access
+and dns; before the dialogs moved, it failed the six named above. **`phone_height`** now
+measures at that font and by height for width, and the window with each page in front;
+without the pages scrolling it fails each of the six and the window with it in front,
+the global page at 1059. **`make hull-phone-reader`** writes in the
+code field of "Another host..." and fails where the window's attributes do not say
+`adjust=resize`, as the APK before this said `adjust=pan`.
+
+**Open: the window at times stays whole under the keyboard.** Where the keyboard is put away
+and brought back at once -- the keyboard's Next out of the identity into the password field,
+a hardware Tab into a combo box's field -- Qt at times keeps the window as high as the
+screen with the keyboard up, its buttons and lower fields under it, for good (8 s and more);
+the next tap on a field mends it. Seen in about one in three to six such moves on the hull
+phone, Android 16, under load. ClearOfBars had no such case, as it measured again 0.3 and
+0.8 s after. Asking Android to say its insets again (`requestApplyInsets` on the decor view,
+0.4 and 1.2 s after) did not mend it, and was not kept. It is Qt's or qtkit's to mend: qtkit
+is told.
+
+**Also from the pin**: a tree whose rows may differ in height scrolls by the pixel only once
+a finger comes; the fleet's tree, a machine to a line, says its rows are uniform, so a
+phone's refill does not ask every row its height. `qtkit_page_stack` is as tall as its page
+in a layout now: nothing here uses one (`qtkit_tabs` does not).
+
+**Found on the way, not mended here**: the overflow button (10.1143) lies over the upper half
+of the configuration tabs' scroll arrows, and a tap there opens the menu. And a build
+directory made before this still has `android-build/src/se/vibes/netcfgd/ClearOfBars.java`,
+which androiddeployqt copied in and never removes, and packs it: never called, but delete it
+by name in `gui/build-android-*` before the next release build.
+
 ## 10.1143 A phone reaches the menu bar's menus by an overflow button and the Menu key {#gui-phone-menu}
 
 Status:  settled 2026-12-28
@@ -13925,6 +13999,9 @@ one wider than 380. With the linkset's row and the table views' buttons put
 back in a `QHBoxLayout` it fails, at 486 and 763.
 
 ## 10.991 The window's top was under Android's bars
+
+**Superseded by 10.1144** (2026-12-28): Qt 6.12 keeps a window clear of the bars itself, and
+the keyboard makes the window lower (`adjustResize`); ClearOfBars.java is gone.
 
 **On the hull phone the toolbar -- which machine, Refresh, Apply -- was out of
 reach, under Android's title bar**, and so was the first line naming the host.

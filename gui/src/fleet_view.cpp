@@ -118,6 +118,9 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 		emit acted(answer.done, answer.words);
 	});
 	if (auto *rows_shown = tree->findChild<QTreeWidget *>()) {
+		/* A machine to a line of text: so a finger's scroll by the pixel does
+		 * not ask every row for its height at each refill (qtkit_finger.h). */
+		rows_shown->setUniformRowHeights(true);
 		connect(rows_shown, &QTreeWidget::itemDoubleClicked, this,
 		        [this](QTreeWidgetItem *, int) { open_selected(); });
 	}
