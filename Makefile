@@ -3566,10 +3566,16 @@ hull-malta:
 
 # malta's router test on a router's own board, hull's LinkIt Smart 7688: OpenWrt's
 # image for it, a MediaTek MT7628 with its frame engine and switch, little-endian
-# MIPS, one emulator deep (10.1092). Built here, in a copy of the tracked tree
-# under LINKIT_DIR, so it may run beside a build in c/. Not in `hull`.
+# MIPS, one emulator deep (10.1092); and netcfgd as its router, a LAN host on
+# port 1 and an ISP on port 2 (the ISP the takeover rig's image). Built here,
+# in a copy of the tracked tree under LINKIT_DIR, so it may run beside a build
+# in c/. LINKIT_BREAK=nat|dhcp|dns|vlan is a control that must fail. Not in
+# `hull`.
 LINKIT_DIR ?= build/linkit
 hull-linkit: $(APK)
+	@if ! $(HULL) images 2>/dev/null | grep -q 'netcfgd/devuan-server'; then \
+		timeout -k 30 $(HULL_TIMEOUT) $(HULL) build -f tests/hull/takeover/hull.conf netcfgd/devuan-server; \
+	fi
 	@LINKIT_DIR=$(LINKIT_DIR) APK=$(APK) sh tests/hull/linkit/run.sh $(HULL)
 
 # OpenWrt's own arm64 kernel and rootfs, armsr-armv8, in qemu-system-aarch64 in

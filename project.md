@@ -10320,10 +10320,79 @@ runs malta's router test on it, one emulator deep** where malta (10.742) is two,
   daemon takes the port by executing itself, the same process. Malta's run had not been made since.
 - The radio test's `mac80211_hwsim` is OpenWrt's kmod for the board, put where the image's own
   modules are, so the test's `insmod` finds it by name; malta's kernel has it already.
-- **Not yet:** the switch itself as netcfgd's to configure (VLANs on its ports, swconfig on this
-  target; 10.1093 loads what OpenWrt's file says at start), and a machine on port 1 reached
-  through it. hull's board passes frames by the
-  switch's registers, so both can be tested here.
+- **The switch as netcfgd's to configure** came with 10.1094's `swconfig` block. **And a
+  machine on port 1 reached through it, netcfgd the router, since 2026-12-28.** First seen by
+  hal9001's session that day with its own rig (its project.md `#kexec-target`, K6, `make
+  check-mt7628-netcfgd`): netcfgd 1a697f8d for mipsel_24kc on OpenWrt 24.10.8 on this board,
+  under our procd script, OpenWrt's network, dnsmasq, odhcpd and firewall stopped, given its
+  file of a router -- the switch's table, a LAN and a WAN as VLANs on `eth0`, the LAN static
+  with a DHCP server, the WAN by DHCP with NAT -- and from a host on port 1 and a watcher on
+  each port: a plan with nothing to do, the WAN leased from slirp, a lease of the range with
+  the router as router and DNS, the router pinged, a ping and TCP through NAT, each port putting
+  out its own side's address alone. An independent sighting: its rig, its host and its
+  watchers are its own. Then here, `make hull-linkit`, `tests/hull/linkit/router.sh`, between
+  `switch.sh` and malta's guest, which it puts OpenWrt back for:
+  - **hal9001's file with the WAN on port 2**, an ISP machine there (`wanbox.sh`, the takeover
+    rig's Devuan image: dnsmasq leasing 198.51.100.50 to .59 and answering `wan.test`, a TCP
+    listener noting who connected) in place of hull's NAT, which stays port 0 to carry the
+    payload in and is in no VLAN: a NAT has no port `hull segment ... capture` can watch, and
+    its DNS asks the world. The LAN host is `switch.sh`'s machine on port 1 (`lanhost.sh`, by
+    `hull exec`), whose only NIC is the segment now, so nothing it sends leaves another way.
+    The WAN takes its lease's servers (`dns { }`, `write_resolv_conf`): the LAN's forwarder
+    asks what /etc/resolv.conf names, and with OpenWrt's dnsmasq stopped nothing else puts
+    them there.
+  - **Checked**: the WAN leased in the ISP's range, the LAN 192.168.7.1/24, then `ncfg plan`
+    nothing to do; no stock dnsmasq, and the LAN's forwarder running; the LAN host leased an
+    address of 192.168.7.50-59 with 192.168.7.1 as router and DNS server; the router pinged;
+    `wan.test` resolved through it, which only the ISP's server answers; the ISP pinged and
+    reached by TCP through it, its listener seeing the WAN's address alone; and by `hull
+    segment ... capture router out` on each port, port 2 putting out the WAN's address and
+    nothing of 192.168.7.x, port 1 192.168.7.1 and not the WAN's.
+  - **Each shown to fail without its cause** (`LINKIT_BREAK`, which ends the run before
+    malta's guest): `nat` left out -- no ping or TCP through, the ISP saw nobody, port 2 put
+    out the LAN host's 192.168.7.51; `dhcp` -- no lease, port 1 put out nothing; `dns`
+    (`dns_forward` false) -- no DNS server offered, no name resolved; `vlan` (port 2 in the
+    LAN's VLAN as well) -- every check of the LAN host's passed, and port 2 put out 192.168.7.1
+    and 192.168.7.51: the watcher alone catches a switch that joins the sides.
+  - **What it found in netcfgd: a VLAN's parent the document never declares was never
+    raised.** `eth0` is named only as the VLANs' `parent`, so there was no device to be walked
+    by `ncfg_plan_device_up`, which raises a declared parent (10.835). With OpenWrt's network
+    stopped, as a boot under netcfgd leaves it, `eth0` was down and `lan` and `wan` failed
+    `link.up` with ENETDOWN on every pass: no LAN and no WAN, and a plan that never said nothing
+    to do. hal9001's run did not meet it, having set `eth0`'s MAC, down and up, before netcfgd
+    started. `ncfg_plan_undeclared_parent_up` raises such a parent where it is observed down and
+    a device on it is one netcfgd raises; a VLAN carrying nothing configured leaves it alone,
+    and a parent with an `interface` block is that block's. `plan_kind_test`, which fails
+    without it.
+  - **And the LAN's forwarder never read the WAN's servers: it watched a link that was
+    gone.** netcfgd's forwarder is a dnsmasq whose upstream is /etc/resolv.conf (0301), which
+    on OpenWrt is a link into /tmp. dnsmasq follows the link as it starts and watches the
+    target's directory, so when the WAN's lease came and `write_resolv_conf` put netcfgd's file
+    in the link's place -- after the LAN's server had started, as on every boot -- it was
+    never read: the forwarder had no server and answered every name REFUSED, while the router
+    itself resolved through the same file. Seen on both releases once OpenWrt's dnsmasq was out
+    of the way. The server's file now records the link it started over (`# upstream through a
+    link: PATH -> TARGET`), the observation says when /etc/resolv.conf is no longer that link
+    (`upstream_moved`), and the plan restarts the server once, as `dhcp_server upstream`; not
+    where its forwarder is off, which has no upstream. `dhcp_server_test` and
+    `plan_dhcp_server_test`, the restart's check failing without it. With it, on both releases,
+    the server was stopped and started once after the lease, its file naming no link after,
+    and `wan.test` resolved; the runs without it had REFUSED.
+  - **In the rig, not netcfgd: OpenWrt's dnsmasq does not stay stopped.** Stopped once beside
+    the others it was running again by netcfgd's start, held port 53, and netcfgd's forwarder
+    ran without its DNS, as 10.827 warns; every name was answered "no such name" by the stock
+    one. `router.sh` stops it until it stays stopped and checks that the forwarder is on. And
+    the rig's first gate let a miss through: the LAN host's lines, prefixed, never read as
+    misses. It counts them now, six asked.
+  - Size: 5,897,944 by a plain make on the NAS, +232 on master's 5,897,712 and inside its
+    5,898,000; on the commit before, the same two measured +4,328, most likely a page's
+    alignment.
+  - **On OpenWrt 24.10.8 too** (`LINKIT_RELEASE=24.10.8`, its image pinned by its sums), the
+    release hal9001 ran: the same program, installed by hand -- 24.10 has opkg, not apk -- and
+    `router.sh` alone, since `switch.sh` and malta's guest install the package. Every check
+    passed, as on 25.12.7, where the whole run passed: the switch, the router, the ports and
+    malta's guest after them. A run is 25 to 35 minutes at a load of 90 to 150, the build of
+    the program 10 of them.
 - **And malta's rig had not built since Mbed TLS came in** (10.1090): it, armsr, mips and the
   ipsec test copy the tree into their guest by a list, which did not name `mbedtls`; they take
   its `library` and `include` now, 8 of its 45 MB.
