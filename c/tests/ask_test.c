@@ -19,12 +19,14 @@
 #include "ncfg/buf.h"
 #include "ncfg/daemon.h"
 #include "ncfg/document.h"
+#include "ncfg/log.h"
 #include "ncfg/node.h"
 #include "ncfg/proto.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int    failures;
 static size_t runs;
@@ -36,6 +38,60 @@ static void check(int condition, const char *what)
 	if (!condition) {
 		failures++;
 	}
+}
+
+/* stderr, which is where the log goes, sent to a file between the two calls
+ * and read back into `out` by the second. */
+static int  captured_saved = -1;
+static int  captured_fd = -1;
+static char captured_path[32];
+
+static void capture_begin(void)
+{
+	/* A template of its own each time: `mkstemp` fills in the one it is given. */
+	(void)snprintf(captured_path, sizeof(captured_path), "/tmp/ncfg-ask-log-XXXXXX");
+	captured_fd = mkstemp(captured_path);
+	captured_saved = dup(STDERR_FILENO);
+	fflush(stderr);
+	if (captured_fd >= 0 && captured_saved >= 0) {
+		(void)dup2(captured_fd, STDERR_FILENO);
+	}
+}
+
+static void capture_end(char *out, size_t out_size)
+{
+	FILE  *read_back;
+	size_t got = 0u;
+
+	fflush(stderr);
+	if (captured_saved >= 0) {
+		(void)dup2(captured_saved, STDERR_FILENO);
+		(void)close(captured_saved);
+	}
+	if (captured_fd >= 0) {
+		(void)close(captured_fd);
+		read_back = fopen(captured_path, "r");
+		if (read_back) {
+			got = fread(out, 1, out_size - 1u, read_back);
+			(void)fclose(read_back);
+		}
+		(void)unlink(captured_path);
+	}
+	out[got] = '\0';
+	captured_saved = captured_fd = -1;
+}
+
+/* How often `needle` is in `haystack`. */
+static size_t times_in(const char *haystack, const char *needle)
+{
+	size_t      count = 0u;
+	const char *at = haystack;
+
+	while ((at = strstr(at, needle)) != NULL) {
+		count++;
+		at += strlen(needle);
+	}
+	return count;
 }
 
 /* The dispatcher, faked: a long answer for anything, counted. */
@@ -476,6 +532,59 @@ int main(void)
 		n = ncfg_main_do(&refusing, operator_key, NULL, apply, strlen(apply), reply,
 		    sizeof(reply), 120003u);
 		check(n == 0u, "  nor where the daemon answered with an error");
+	}
+
+	/*
+	 * **Who a change was made for, on both paths, once** (10.1148). `ask`
+	 * logged the user the asking host names and `do` did not, so a change
+	 * pushed with `rrpc do at estate` left no record of it. Paged in many
+	 * pieces, an `ask` is still one line; a read is none.
+	 */
+	{
+		static const char apply[] = "{\"request\":\"apply\",\"confirm\":60}";
+		static const char line[] = "host 0700000000000000 asks for apply, for user unnamed";
+		ncfg_main_ask_t   logging = ask;
+		ncfg_severity_t   was = ncfg_log_accepted();
+		char              logged[8192];
+		size_t            paged;
+
+		memset(logging.slots, 0, sizeof(logging.slots));
+		memset(logging.parts, 0, sizeof(logging.parts));
+		logging.answer = ok_answer;
+		remote.view = 1;
+		remote.root = 1;
+		ncfg_log_accept(NCFG_LOG_INFO);
+		capture_begin();
+		n = ncfg_main_do(&logging, operator_key, NULL, apply, strlen(apply), reply,
+		    sizeof(reply), 130000u);
+		capture_end(logged, sizeof(logged));
+		if (!NCFG_LOG_ENTRIES) {
+			printf("%-72s %s\n", "who a change was made for, on the log",
+			    "skipped: logging is compiled out");
+		} else {
+			check(n == 3u && times_in(logged, line) == 1u,
+			    "do logs the user the asking host names for a change, once");
+			if (times_in(logged, line) != 1u) {
+				printf("       said: %s\n", logged);
+			}
+			logging.answer = fake_answer;
+			capture_begin();
+			paged = gather(&logging, operator_key, NULL, apply, 200u, 131000u, &joined);
+			capture_end(logged, sizeof(logged));
+			check(paged > 10u && times_in(logged, line) == 1u,
+			    "  and so does ask, once however many pages it answers in");
+			if (!(paged > 10u && times_in(logged, line) == 1u)) {
+				printf("       %zu pages, %zu lines: %s\n", paged, times_in(logged, line), logged);
+			}
+			capture_begin();
+			(void)gather(&logging, operator_key, NULL, "{\"request\":\"plan\"}", 200u,
+			    132000u, &joined);
+			capture_end(logged, sizeof(logged));
+			check(times_in(logged, "asks for") == 0u, "  and a read is not logged so");
+		}
+		ncfg_log_accept(was);
+		remote.root = 0;
+		ncfg_main_ask_free(&logging);
 	}
 
 	/* 10.1047: visitors -- off unless `remote { visitors }` says, capped by

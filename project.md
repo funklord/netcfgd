@@ -7073,6 +7073,27 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1148 Who a change from another host was made for is logged on `do` too {#do-logs-claimed-user}
+
+Status:  settled 2026-12-28
+Decides: do-logs-claimed-user
+
+10.1022 logs a change asked of this machine by another host with the user that host says it was
+made for: `host KEY asks for REQUEST, for user NAME`, a claim, the key being what is proved. The
+line was written in `ncfg_main_ask` alone, so a change pushed by fuzznet's propagation -- `rrpc do
+at estate`, which is `ncfg_main_do` (10.708), and is how `ncfg reload --at estate` arrives --
+went in with no record of the user. Found by the lens of 10.1146: one request, two paths, the
+check on one.
+
+- **The line is in `answer()` now**, which both reach, before the gate as it was in `ask`, so a
+  refused change is on record too; a visitor's is logged by `visit` as before, and a read not at
+  all. A change reaches `answer()` once: a later page of one is refused, or cut from its kept
+  answer, before it, and a finished job's answer is handed back without it. Where it stood, `ask`
+  also said it again when a caller came back for a job's answer.
+- `ask_test` captures the log around a `do` and a paged `ask` of the same apply: one line each,
+  none for a read; the `do` half failed before. `node_fleet.sh` looks for `asks for reload` after
+  `reload --at estate`, beside the `config_put` it looked for.
+
 ## 10.1147 The control sockets follow the policy in force {#sockets-follow-policy}
 
 Status:  settled 2026-12-28

@@ -333,6 +333,10 @@ check $? "with its admin tier open, reload --at estate is carried out on A ($(ta
 # it was made for (10.1022): a claim, the key being what is proved.
 grep -q 'asks for config_put, for user ' "$R/a3.log"
 logged $? "  and A logs each change with the user the asking host names ($(grep -o 'asks for config_put, for user [^ ]*' "$R/a3.log" | head -1))"
+# And one pushed by fuzznet's propagation, which is `do` rather than `ask` and
+# logged nothing of the kind until 10.1148.
+grep -q 'asks for reload, for user ' "$R/a3.log"
+logged $? "  and a change pushed to the estate by do is logged so too ($(grep -o 'asks for reload, for user [^ ]*' "$R/a3.log" | head -1))"
 # The remote safety path (0312): an apply from another host carries a window,
 # and is confirmed from there. A's configuration changes nothing here (lo,
 # unmanaged), so the apply has no actions to need privilege for.
