@@ -2169,5 +2169,23 @@ int ncfg_main_answer_again_permitted(void *context, const ncfg_proto_request_t *
 	        &desk->state->desired->globals.remote, arrival, peer, request, err, err_size)) {
 		return 0;
 	}
+	/*
+	 * **An apply from off this machine carries its window here too**
+	 * (project.md 10.1146). fuzznet's `ask` asked it of every operator's apply
+	 * (0312) and this socket, the estate's agent's, did not, so the same apply
+	 * from the same estate went in with nothing to undo it by the other path.
+	 */
+	if (request && arrival == NCFG_ARRIVED_REMOTE && request->kind == NCFG_PROTO_REQ_APPLY) {
+		/* Refused without a line of its own: `server.c` logs every refusal. */
+		if (!ncfg_authz_remote_apply(&request->u.apply, err, err_size)) {
+			return 0;
+		}
+		if (request->u.apply.no_rollback.bytes) {
+			ncfg_log_emitf("apply", NCFG_LOG_ERROR, "NO ROLLBACK: the agent on the remote "
+			    "socket, as uid %lu, asked for an apply nothing will undo, because: %.*s",
+			    peer ? (unsigned long)peer->uid : 0ul, (int)request->u.apply.no_rollback.length,
+			    request->u.apply.no_rollback.bytes);
+		}
+	}
 	return ncfg_main_answer(context, request, peer, arrival, out, err, err_size);
 }

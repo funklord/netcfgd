@@ -7073,6 +7073,30 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1146 An apply from off this machine carries its window on the agent's socket too {#remote-socket-window}
+
+Status:  settled 2026-12-28
+Decides: remote-socket-window
+
+0312 says an apply from an operator of the estate needs a confirm window, and 0316 that a window
+of no seconds is none. Both were enforced in `daemon_ask.c`, before the dispatcher, so they held
+for fuzznet's `ask` and `do` and for nothing else that reaches `apply` from off the machine. The
+remote socket, which the estate's agent reaches (0128, `remote { agent }`), goes straight from
+`server.c` through `ncfg_main_answer_again_permitted` to the same dispatcher: with `remote { root
+= true }`, `{"request":"apply"}` there went in with nothing to undo it -- the case 0312 exists for,
+an operator a change cuts off, on the one path that did not ask. Found by the lens of fuzznet
+0b52af13: one request, two paths to the same answer, the check on one.
+
+- **The rule is one function now**, `ncfg_authz_remote_apply` in `authorize.c`, asked by `ask`'s
+  answer as before and by the socket's second gate for every remote apply, after the tier is
+  judged. Each path keeps its own `NO ROLLBACK` line, naming who it can: a host's key or a
+  visitor on fuzznet's, the agent's uid on the socket.
+- **Rejected: putting it in `ncfg_authz_permitted`.** A visitor's refusal is rewritten there into
+  a sentence about tiers, which would have told a visitor holding `admin` that a missing window
+  was a missing tier.
+- `answer_test` asks the socket's gate for five applies: three without a real window are refused
+  for it, and two with one, or with a reason, reach the dispatcher. The three failed before.
+
 ## 10.1145 qtkit e6a7931: a page says what it is, a finger reaches the tabs' arrows, an empty list says why {#gui-qtkit-e6a7931}
 
 Status:  settled 2026-12-28

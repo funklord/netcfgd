@@ -473,6 +473,15 @@ int ncfg_authz_check(const ncfg_authz_roots_t *roots, const ncfg_control_t *cont
     const ncfg_proto_request_t *request, char *err, size_t err_size);
 
 /*
+ * **An apply from off this machine carries its window** (0312, 0316): a
+ * confirm window of more than no seconds, or `confirm` 0 with a reason of 1 to
+ * 200 printable bytes for one nothing is to undo. 1, or 0 with why in `err`.
+ * Asked of every apply that arrived remotely, by whichever path: fuzznet's
+ * `ask` and `do`, and the socket the estate's agent reaches (10.1146).
+ */
+int ncfg_authz_remote_apply(const ncfg_proto_apply_t *apply, char *err, size_t err_size);
+
+/*
  * The content gate: may this caller send *this content*?
  *
  * **Uid 0 on this machine, and nothing else.** Not the `root` tier, which a

@@ -44,9 +44,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* It goes in a log line, and a sentence is enough to say why. */
-#define NO_ROLLBACK_REASON_MAX 200u
-
 #define ASK_KEPT_MS 60000u
 
 /* **A visitor being answered on this thread** (10.1047): the policy that
@@ -392,46 +389,23 @@ static size_t refused(const char *why, char *reply, size_t cap, size_t escaped_c
  * that cuts the caller off has no other way back. A window of no seconds is no
  * window, and that form got past this until 0316 by being present. The one way
  * round is a change that must not be undone, which says why and is logged as an
- * error whether or not it goes on to run, naming who asked.
+ * error whether or not it goes on to run, naming who asked. The rule is
+ * `ncfg_authz_remote_apply`'s, which the agent's socket asks too (10.1146).
  */
 static int remote_apply_allowed(const ncfg_proto_apply_t *apply, const uint8_t *key, char *err,
     size_t err_size)
 {
-	const int window = apply->confirm.present && apply->confirm.value > 0;
-	char      who[NCFG_NODE_KEY_HEX];
-	size_t    at;
+	char who[NCFG_NODE_KEY_HEX];
 
-	if (!apply->no_rollback.bytes) {
-		if (!window) {
-			ncfg_error_set(err, err_size,
-			    "an apply from another host needs a confirm window (--confirm-within), "
-			    "so that a change which cuts you off undoes itself");
-		}
-		return window;
-	}
-	if (!apply->confirm.present || apply->confirm.value != 0) {
-		ncfg_error_set(err, err_size, "an apply with no rollback declines the window, so "
-		    "its `confirm` has to be 0");
+	if (!ncfg_authz_remote_apply(apply, err, err_size)) {
 		return 0;
 	}
-	if (apply->no_rollback.length == 0u || apply->no_rollback.length > NO_ROLLBACK_REASON_MAX) {
-		ncfg_error_set(err, err_size, "an apply with no rollback gives a reason of 1 to %u "
-		    "bytes", NO_ROLLBACK_REASON_MAX);
-		return 0;
+	if (apply->no_rollback.bytes) {
+		ncfg_node_key_hex(key, who);
+		ncfg_log_emitf("apply", NCFG_LOG_ERROR, "NO ROLLBACK: %s asked for an apply nothing "
+		    "will undo, because: %.*s", visiting_principal ? visiting_principal : who,
+		    (int)apply->no_rollback.length, apply->no_rollback.bytes);
 	}
-	for (at = 0; at < apply->no_rollback.length; at++) {
-		const unsigned char c = (unsigned char)apply->no_rollback.bytes[at];
-
-		if (c < 0x20u || c == 0x7fu) {
-			ncfg_error_set(err, err_size, "the reason for an apply with no rollback goes "
-			    "in a log, so it holds no control characters");
-			return 0;
-		}
-	}
-	ncfg_node_key_hex(key, who);
-	ncfg_log_emitf("apply", NCFG_LOG_ERROR, "NO ROLLBACK: %s asked for an apply nothing will "
-	    "undo, because: %.*s", visiting_principal ? visiting_principal : who,
-	    (int)apply->no_rollback.length, apply->no_rollback.bytes);
 	return 1;
 }
 

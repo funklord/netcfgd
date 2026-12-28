@@ -548,6 +548,48 @@ int ncfg_authz_check(const ncfg_authz_roots_t *roots, const ncfg_control_t *cont
 	return 0;
 }
 
+/* It goes in a log line, and a sentence is enough to say why. */
+#define NO_ROLLBACK_REASON_MAX 200u
+
+int ncfg_authz_remote_apply(const ncfg_proto_apply_t *apply, char *err, size_t err_size)
+{
+	const int window = apply && apply->confirm.present && apply->confirm.value > 0;
+	size_t    at;
+
+	if (!apply) {
+		ncfg_error_set(err, err_size, "there is no apply to judge");
+		return 0;
+	}
+	if (!apply->no_rollback.bytes) {
+		if (!window) {
+			ncfg_error_set(err, err_size,
+			    "an apply from another host needs a confirm window (--confirm-within), "
+			    "so that a change which cuts you off undoes itself");
+		}
+		return window;
+	}
+	if (!apply->confirm.present || apply->confirm.value != 0) {
+		ncfg_error_set(err, err_size, "an apply with no rollback declines the window, so "
+		    "its `confirm` has to be 0");
+		return 0;
+	}
+	if (apply->no_rollback.length == 0u || apply->no_rollback.length > NO_ROLLBACK_REASON_MAX) {
+		ncfg_error_set(err, err_size, "an apply with no rollback gives a reason of 1 to %u "
+		    "bytes", NO_ROLLBACK_REASON_MAX);
+		return 0;
+	}
+	for (at = 0; at < apply->no_rollback.length; at++) {
+		const unsigned char c = (unsigned char)apply->no_rollback.bytes[at];
+
+		if (c < 0x20u || c == 0x7fu) {
+			ncfg_error_set(err, err_size, "the reason for an apply with no rollback goes "
+			    "in a log, so it holds no control characters");
+			return 0;
+		}
+	}
+	return 1;
+}
+
 int ncfg_authz_check_content(ncfg_arrival_t arrival, const ncfg_peer_t *peer,
     const ncfg_proto_request_t *request, char *err, size_t err_size)
 {

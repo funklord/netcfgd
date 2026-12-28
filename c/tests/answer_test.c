@@ -1763,6 +1763,68 @@ static void the_three_that_change_the_machine_need_a_loop(void)
 	}
 }
 
+/*
+ * **An apply from off this machine carries its window on the remote socket too**
+ * (project.md 10.1146). fuzznet's `ask` refused one without a window before the
+ * dispatcher (0312); the socket the estate's agent reaches, by the same
+ * dispatcher, let it through, so the rule held on one path to `apply` and not on
+ * its pair. With no loop here, an apply that reaches the dispatcher is refused
+ * for that, which tells reaching it from being stopped before.
+ */
+static void an_apply_from_off_this_machine_needs_its_window(void)
+{
+	static const struct {
+		const char *request;
+		const char *says;
+	} cases[] = {
+		{ "{\"request\":\"apply\"}", "needs a confirm window" },
+		{ "{\"request\":\"apply\",\"confirm\":0}", "needs a confirm window" },
+		{ "{\"request\":\"apply\",\"confirm\":60,\"no_rollback\":\"x\"}", "has to be 0" },
+		{ "{\"request\":\"apply\",\"confirm\":60}", "no way to change the machine" },
+		{ "{\"request\":\"apply\",\"confirm\":0,\"no_rollback\":\"flashed\"}",
+		    "no way to change the machine" },
+	};
+	ncfg_document_t *was = state.desired;
+	ncfg_document_t *open = document_of("\"devices\":[],\"interfaces\":[],\"networks\":[]");
+	ncfg_peer_t      agent;
+	size_t           at;
+
+	if (!open) {
+		check(0, "a document opening the remote socket could be made");
+		return;
+	}
+	open->globals.remote.root = 1;
+	state.desired = open;
+	memset(&agent, 0, sizeof(agent));
+	agent.uid = 4242;
+	for (at = 0; at < sizeof(cases) / sizeof(cases[0]); at++) {
+		ncfg_proto_message_t message;
+		ncfg_buf_t           out;
+		char                 err[NCFG_ERROR_MAX];
+
+		memset(&message, 0, sizeof(message));
+		err[0] = '\0';
+		if (!ncfg_proto_request_read(cases[at].request, strlen(cases[at].request), &message, err,
+		        sizeof(err))) {
+			check(0, "the apply fixture reads");
+			detail("why", err);
+			continue;
+		}
+		ncfg_buf_init(&out, NCFG_PROTO_MAX_LINE);
+		err[0] = '\0';
+		check(!ncfg_main_answer_again_permitted(&desk, &message.u.request, &agent,
+		          NCFG_ARRIVED_REMOTE, &out, err, sizeof(err)) &&
+		        strstr(err, cases[at].says) != NULL,
+		    at < 3u ? "a remote socket's apply with no real window is refused"
+		            : "  and one with a window, or a reason, reaches the dispatcher");
+		detail(cases[at].request, err);
+		ncfg_buf_free(&out);
+		ncfg_proto_message_free(&message);
+	}
+	state.desired = was;
+	ncfg_document_free(open);
+}
+
 int main(void)
 {
 	const char *made;
@@ -1831,6 +1893,7 @@ int main(void)
 	a_dispatcher_with_nothing_behind_it_refuses();
 	a_journal_is_the_witness_shape();
 	the_three_that_change_the_machine_need_a_loop();
+	an_apply_from_off_this_machine_needs_its_window();
 
 	ncfg_daemon_state_free(&state);
 	testdir_remove(made);
