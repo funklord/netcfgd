@@ -18,6 +18,8 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include <qtkit/qtkit_fit.h>
+
 ncfg_login_dialog::ncfg_login_dialog(ncfg_connection *connection, const ncfg_login_row &login,
     const QStringList &taken, QWidget *parent)
     : QDialog(parent), connection(connection), before(login), taken(taken)
@@ -62,7 +64,11 @@ ncfg_login_dialog::ncfg_login_dialog(ncfg_connection *connection, const ncfg_log
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
 	auto *layout = new QVBoxLayout(this);
-	layout->addLayout(form);
+	/* In an area that scrolls: with a finger's sizes (10.1149) its fields no
+	 * longer fit what a phone's keyboard leaves of the page (10.1144). */
+	auto *holder = new QWidget(this);
+	holder->setLayout(form);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 	layout->addWidget(note);
 	layout->addWidget(buttons);
 }

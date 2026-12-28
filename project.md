@@ -7073,6 +7073,88 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1149 qtkit 2a4da9a: ours dropped where qtkit has them, and a finger's sizes inside controls {#gui-qtkit-2a4da9a}
+
+Status:  settled 2026-12-28
+Decides: gui-qtkit-2a4da9a
+
+qtkit e6a7931 to 2a4da9a, 48 commits, and what its owner asked with it (2026-12-28): copies of
+ours that qtkit now has, gone, and its touch sizes, asked for.
+
+**The window no longer stays whole under the keyboard** (10.1144's open finding): Qt read the
+bars from the insets handed to its window, where Android counts the keyboard, and after each
+layout from the root insets, where it is apart; whichever came last decided (qtkit c12e151,
+in `qtkit_start()`). And the keyboard stays up from one field to the next (47b3e7e).
+
+**What went, for qtkit's own:**
+
+- **The field written in, kept in sight** (layout.cpp's `keep_focus_seen`, 10.1144):
+  `qtkit_keep_field_in_sight`, which `qtkit_start()` calls. qtkit's looks wherever menus
+  are in the window, which is a phone, and leaves an area somebody has scrolled since; ours
+  looked only while the keyboard was up, which a Linux machine's `--layout mobile` never has,
+  so nothing is lost there.
+- **The page's heading** (in_window.cpp, 10.1145): `qtkit_give_heading()`, in the dialog's
+  layout as its menu bar, by the same names. Shown as a page again a dialog has the one it was
+  given, hidden where it says `qtkit_own_heading` by then. **Hiding the dialog's own Close
+  stays ours**: qtkit's leaves it, and the arrow is then the one way out.
+- **The overflow button** (main_window.cpp's three dots and its sizing button, 10.1143):
+  `qtkit_overflow_button()`, drawn, a finger's size, named "More options", the menu a sheet
+  where menus are in the window and the Menu key opening it there. The window's own Menu-key
+  handler stays for a Linux machine's `--layout mobile`, where qtkit's does not listen.
+- **The tab rows' style sheet** (10.1145's 48 by 48): qtkit's touch sizes, below, make each
+  row of tabs 48 high and its arrows 48 wide. `phone_menu` decides, and passes.
+- **A table's place across a refill** (table_view.cpp, 10.802): `qtkit_keep_place`, by the
+  first column as before, and now where it was scrolled and every row chosen. With nothing
+  chosen nothing is current, as before: `selected_row()` is the current row.
+- **"Typed is typed"** (`setCompleter(nullptr)` in the access page's user, an access point's
+  radio and a firewall rule's protocol): `qtkit_choice_edit`, a blank first, which keeps what
+  is typed and offers the names in a list as one types under a mouse, a sheet on a phone. The
+  protocol's words are their own data still, and a new rule's is "any"; a blank is "any".
+
+**Called now: `qtkit_set_touch(true)`, by the mobile fit** (qtkit a6cf7f3). A number field's
+arrows were 14 by 21, one over the other, in 49 fields here as qtkit's owner counted them: they
+are a minus and a plus, 48
+wide each; a combo box's and a date's arrow, a field's clear cross, a menu button's arrow and a
+tab's close cross are 48 wide, a heading that sorts 48 high, and buttons, fields and rows of
+lists 48 high. Only where there is a finger: a Linux machine's `--layout mobile` under a mouse
+keeps a mouse's sizes. Off again as the last fit goes. Against the aims, which put a phone's
+use first, a 14-pixel arrow is not one a finger can press, so the question was only whether it
+broke the pages. Looked at with it on, it did, in two ways, both mended:
+
+- **The window grew past a phone's 640 pixels** with the devices page in front (665) and the
+  switches page (643): Qt makes a table as tall as its upright scroll bar can be, and with a
+  finger's sizes that is 110 pixels, against some 70. A table of `ncfg_table_view` asks for
+  its heading and a row now where there is a finger (73), and has the rest of the room all the
+  same. The tallest window is the devices page's, 628 of 640; it was 509.
+- **Three dialogs' fields no longer fit what the keyboard leaves** (411 by 372 at Android's
+  font): a host list (its name 46 of 48 high), a group of links (39 of 48) and a login (34 of
+  48, three fields). Each is in a `qtkit_form_area` now, the group's list and buttons too.
+
+**The builds**: gui.pro and every test that compiles qtkit include `qtkit.pri`, the Android
+build through gui.pro, so qtkit_opened.cpp, qtkit_contrast.cpp, qtkit_finger.cpp and
+qtkit_full_screen.cpp come in by themselves; no build here lists qtkit's sources.
+
+**Guarded by**: `phone_menu`, `phone_height` and `phone_keyboard` install qtkit's style, as
+qtkit_follow_desktop() does in the app, and so measure the touch sizes. `phone_menu`'s arrow
+checks pass with qtkit's sizes alone, and fail with `qtkit_set_touch()` not called (the arrows
+16 by 29, under the overflow button, as in 10.1145); `phone_height` failed the two pages at 665
+and 643 before the tables' least; `phone_keyboard` failed the three dialogs before their areas.
+
+**Checked**: the 63 window tests, offscreen, by `test-run`, the first 31 on the NAS and the
+other 32 here, as the two were loaded: 62 passed, and `phone_keyboard` failed one check, the
+window with the global page in front, its status line 19 pixels of the 20 it asks -- 10.1145's
+finding, the same on the NAS run alone, and not the NAS's alone: at this commit's parent, by
+`test-run` here, the same. Run here outside `test-run` it passes, with this tree; a `test-run`
+machine is a pixel shorter of room, found and not mended. `make style` and `in_window_gate` pass. `make -C gui android
+ANDROID_ABI=x86_64` built; on its APK `hull-phone-reader` passed (the heading over "Another
+host...", its arrow closing it, the Menu key, About, the window lower for the keyboard) and
+`hull-phone-back` passed (24 tries, none froze). On that hull phone, Android 16, the enterprise
+form of a hidden network, identity to password by the keyboard's Next ten times: each time the
+password field had the focus and the form's Cancel stood at 968, above the keyboard from 1048,
+at one second and at six; never as high as the screen. The devices page and a new device's
+form were looked at there with the touch sizes: rows and tabs 48 high, a spin box's minus and
+plus 48 wide each, nothing cut.
+
 ## 10.1148 Who a change from another host was made for is logged on `do` too {#do-logs-claimed-user}
 
 Status:  settled 2026-12-28
@@ -7168,7 +7250,7 @@ left by Back alone. The page now makes the heading itself, in qtkit's shape and 
 (`qtkit_heading`, `qtkit_heading_back`, `qtkit_heading_title`), over every page but a message
 box, which keeps its size, and a dialog with no title or that says `qtkit_own_heading`; the
 title follows the dialog's, as the window adds the host's name on show. A copy of qtkit's
-`give_heading`, which is private there: qtkit is asked for it, and this goes when it can.
+`give_heading`, which was private there; qtkit's own `qtkit_give_heading()` since 10.1149.
 
 - **One heading, one way out: the arrow is the Close.** No dialog here has a heading of its own,
   so none says `qtkit_own_heading`. Eight have a Close: a button box's in Apply, why an interface
@@ -7185,8 +7267,9 @@ title follows the dialog's, as the window adds the host's name on show. A copy o
 is 48 pixels in a row of tabs 30 high: it hung 18 below it, over the upper half of the
 configuration row's scroll arrows (369,94 and 384,94, 16 by 29; the button 354,64 48 by 48),
 and a tap on them opened the menu. On a phone each level's tabs are now 48 high and its arrows
-48 wide, by a style sheet on the tab bars, the only way Qt sizes the arrows (`::scroller` is
-both of them). Drawn as before. The pages are 38 pixels lower for it.
+48 wide, by a style sheet on the tab bars, the only way Qt sized the arrows (`::scroller` is
+both of them); by qtkit's touch sizes since 10.1149. Drawn as before. The pages are 38 pixels
+lower for it.
 
 **Message boxes**: qtkit now shows a box with an icon as plain text unless its format was set.
 ncfg_exec() already did that for every box (10.1084), and the two that are rich say so: About,
@@ -7275,15 +7358,16 @@ the global page at 1059. **`make hull-phone-reader`** writes in the
 code field of "Another host..." and fails where the window's attributes do not say
 `adjust=resize`, as the APK before this said `adjust=pan`.
 
-**Open: the window at times stays whole under the keyboard.** Where the keyboard is put away
+**The window at times stayed whole under the keyboard** (mended by qtkit c12e151, 10.1149:
+ten moves on a hull phone, none stayed). Where the keyboard is put away
 and brought back at once -- the keyboard's Next out of the identity into the password field,
 a hardware Tab into a combo box's field -- Qt at times keeps the window as high as the
 screen with the keyboard up, its buttons and lower fields under it, for good (8 s and more);
 the next tap on a field mends it. Seen in about one in three to six such moves on the hull
 phone, Android 16, under load. ClearOfBars had no such case, as it measured again 0.3 and
 0.8 s after. Asking Android to say its insets again (`requestApplyInsets` on the decor view,
-0.4 and 1.2 s after) did not mend it, and was not kept. It is Qt's or qtkit's to mend: qtkit
-is told.
+0.4 and 1.2 s after) did not mend it, and was not kept. It was Qt's or qtkit's to mend, and
+qtkit has.
 
 **Also from the pin**: a tree whose rows may differ in height scrolls by the pixel only once
 a finger comes; the fleet's tree, a machine to a line, says its rows are uniform, so a
@@ -7313,7 +7397,8 @@ action is a button, a tab or a row's own menu.
 
 - **The mobile layout shows no menu bar** -- not native on Android, and hidden as a widget, as
   fuzzypickles has it -- and its menus are one menu behind an **overflow button**, three dots
-  drawn rather than an icon a phone's theme may not have, at the **end of the row of tabs**.
+  drawn rather than an icon a phone's theme may not have (qtkit's `qtkit_overflow_button` since
+  10.1149), at the **end of the row of tabs**.
   The toolbar has no room left at 411 pixels: put there, the button went behind Qt's own
   extension arrow, out of sight. It is a finger's 48 pixels and asks for that size, since a
   tab widget places its corner by the size asked for, and 48 placed as Qt's 32 ran 16 past the

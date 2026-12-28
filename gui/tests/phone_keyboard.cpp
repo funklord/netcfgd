@@ -208,6 +208,9 @@ int main(int argc, char **argv)
 	QApplication::setFont(font);
 	/* As main() does on a phone, where there is a finger. */
 	qtkit_set_finger(1);
+	/* qtkit's style, which qtkit_follow_desktop() puts over the platform's:
+	 * the touch sizes the mobile fit asks for are its (10.1149). */
+	qtkit_style::install(app);
 	qtkit_start(app);
 	app.installEventFilter(new ncfg_mobile_fit(&app));
 	ncfg_connection connection;

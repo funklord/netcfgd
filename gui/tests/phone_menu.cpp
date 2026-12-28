@@ -151,6 +151,9 @@ int main(int argc, char **argv)
 	/* ---- as main.cpp has it on a phone, before the first window. */
 	qtkit_set_finger(1);
 	qtkit_set_in_window(true);
+	/* qtkit's style, which qtkit_follow_desktop() puts over the platform's:
+	 * the touch sizes the mobile fit asks for are its (10.1149). */
+	qtkit_style::install(application);
 	qtkit_start(application);
 	application.installEventFilter(new ncfg_mobile_fit(&application));
 

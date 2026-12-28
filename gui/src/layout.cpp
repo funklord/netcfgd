@@ -3,23 +3,19 @@
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_finger.h>
 #include <qtkit/qtkit_fit.h>
+#include <qtkit/qtkit_style.h>
 
 #include <QPlainTextEdit>
-#include <QApplication>
 #include <QComboBox>
 #include <QDialog>
 #include <QEvent>
 #include <QFormLayout>
-#include <QGuiApplication>
 #include <QHBoxLayout>
-#include <QInputMethod>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLoggingCategory>
 #include <QMessageBox>
 #include <QScrollArea>
-#include <QScrollBar>
-#include <QTimer>
 #include <QVBoxLayout>
 
 Q_LOGGING_CATEGORY(layout_log, "netcfgd.gui.layout", QtInfoMsg)
@@ -106,37 +102,6 @@ static void fit(QObject *object)
 	}
 }
 
-/*
- * The field written in, in sight above the keyboard (10.1144). The window is as
- * high as the keyboard leaves it (`adjustResize`), and a form scrolls in what is
- * left; but nothing scrolled it to the field, and on a hull phone the keyboard's
- * Next left the outer identity of a login cut in half at the area's edge, and a
- * field low on the global page out of sight. Each area round the field, the
- * innermost first, shows it.
- */
-static void keep_focus_seen()
-{
-	QWidget *focus = QApplication::focusWidget();
-
-	if (!focus || !QGuiApplication::inputMethod()->isVisible()) {
-		return;
-	}
-	for (QWidget *up = focus->parentWidget(); up; up = up->parentWidget()) {
-		auto *area = qobject_cast<QScrollArea *>(up);
-
-		if (area && area->widget() && area->widget()->isAncestorOf(focus)) {
-			const int was = area->verticalScrollBar()->value();
-
-			area->ensureWidgetVisible(focus, 0, focus->height() / 2);
-			if (area->verticalScrollBar()->value() != was) {
-				qCDebug(layout_log, "the %s %s scrolled into sight above the keyboard, %d to %d in %s",
-				        focus->metaObject()->className(), qPrintable(focus->objectName()), was,
-				        area->verticalScrollBar()->value(), qPrintable(area->objectName()));
-			}
-		}
-	}
-}
-
 /* How many fits are alive: a test makes one on its stack for a dialog, and the
  * layout is the desktop's again once it is gone. */
 static int fits_alive;
@@ -148,22 +113,27 @@ bool ncfg_layout_is_mobile()
 
 ncfg_mobile_fit::~ncfg_mobile_fit()
 {
-	fits_alive--;
+	if (--fits_alive == 0) {
+		qtkit_set_touch(false);
+	}
 }
 
+/*
+ * **What is pressed inside a control is a finger's size too** (10.1149):
+ * qtkit's touch sizes, which a phone's layout asks for -- a number field's
+ * minus and plus 48 wide each where its arrows were 14 by 21, a combo box's
+ * and a date's arrow, a field's clear cross, a menu button's arrow, a sorting
+ * header 48 high, and each row of tabs 48 high with arrows 48 wide. Only where
+ * there is a finger: `--layout mobile` under a mouse keeps a mouse's sizes.
+ * The field written in is kept in sight above the keyboard by qtkit_start()
+ * (`qtkit_keep_field_in_sight`, 10.1144).
+ */
 ncfg_mobile_fit::ncfg_mobile_fit(QObject *parent) : QObject(parent)
 {
 	fits_alive++;
-	/* As the keyboard comes, and as the window has been made lower for it,
-	 * which is later; and as the focus moves while it is up. */
-	const auto soon = [this]() {
-		for (const int wait : { 0, 300, 800 }) {
-			QTimer::singleShot(wait, this, &keep_focus_seen);
-		}
-	};
-	connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, this, soon);
-	connect(QGuiApplication::inputMethod(), &QInputMethod::keyboardRectangleChanged, this, soon);
-	connect(qApp, &QApplication::focusChanged, this, soon);
+	qtkit_set_touch(true);
+	qCDebug(layout_log, "the mobile layout: a finger's sizes asked for, %s",
+	        qtkit_touch() ? "and there is a finger" : "and kept a mouse's, there being no finger");
 }
 
 bool ncfg_mobile_fit::eventFilter(QObject *watched, QEvent *event)

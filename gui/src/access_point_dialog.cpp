@@ -275,11 +275,9 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	id->setPlaceholderText(QStringLiteral("the network name to broadcast"));
 	form->addRow(QStringLiteral("name"), id);
 
-	device = new qtkit_combo_box(this);
+	/* Typed is typed, or chosen from the radios there are (qtkit_choice_edit). */
+	device = new qtkit_choice_edit({}, this);
 	device->setObjectName(QStringLiteral("ap_device"));
-	device->setEditable(true);
-	/* Typed is typed: Qt would finish it with a name that begins so. */
-	device->setCompleter(nullptr);
 	form->addRow(QStringLiteral("radio"), device);
 
 	security = new qtkit_combo_box(this);
@@ -605,15 +603,17 @@ void ncfg_access_point_dialog::offer_radios()
 		note->setText(error);
 		return;
 	}
+	QStringList radios;
 	for (const ncfg_link_row &link : links) {
 		if (link.wireless) {
-			device->addItem(link.name);
+			radios << link.name;
 		}
 	}
+	device->set_choices(radios);
 	/* Editable rather than a closed list: a radio that is not plugged in yet
 	 * has no row, and an access point for one is a perfectly ordinary thing to
 	 * write before the card arrives. */
-	if (device->count() == 0) {
+	if (radios.isEmpty()) {
 		note->setText(QStringLiteral("this machine reports no radio. An access point can "
 		              "still be written for one that is not here yet."));
 	}

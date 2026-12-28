@@ -11,6 +11,7 @@
 #include "fixed_name.h"
 #include "in_window.h"
 
+#include <qtkit/qtkit_fit.h>
 #include <qtkit/qtkit_flow_layout.h>
 
 #include <QComboBox>
@@ -80,6 +81,10 @@ ncfg_linkset_dialog::ncfg_linkset_dialog(ncfg_connection *connection, const QStr
 	setObjectName(QStringLiteral("linkset_dialog"));
 
 	auto *layout = new QVBoxLayout(this);
+	/* In an area that scrolls, the list and its buttons too: with a finger's
+	 * sizes (10.1149) the name no longer fit what a phone's keyboard leaves of
+	 * the page (10.1144). */
+	auto *body = new QVBoxLayout();
 	auto *form = new QFormLayout();
 
 	name = new QLineEdit(existing, this);
@@ -93,13 +98,13 @@ ncfg_linkset_dialog::ncfg_linkset_dialog(ncfg_connection *connection, const QStr
 	name->setPlaceholderText(QStringLiteral("uplink, for the one that carries the "
 	            "default route"));
 	form->addRow(QStringLiteral("name"), name);
-	layout->addLayout(form);
+	body->addLayout(form);
 
 	members = new QListWidget(this);
 	members->setObjectName(QStringLiteral("linkset_members"));
 	members->setSelectionMode(QAbstractItemView::SingleSelection);
-	layout->addWidget(new QLabel(QStringLiteral("members, best first:"), this));
-	layout->addWidget(members);
+	body->addWidget(new QLabel(QStringLiteral("members, best first:"), this));
+	body->addWidget(members);
 
 	/* A row that becomes rows on a phone (10.992). */
 	auto *order = new qtkit_flow_layout(nullptr, 0);
@@ -118,7 +123,11 @@ ncfg_linkset_dialog::ncfg_linkset_dialog(ncfg_connection *connection, const QStr
 	order->addWidget(drop_button);
 	order->addWidget(up_button);
 	order->addWidget(down_button);
-	layout->addLayout(order);
+	body->addLayout(order);
+	body->setContentsMargins(0, 0, 0, 0);
+	auto *holder = new QWidget(this);
+	holder->setLayout(body);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setObjectName(QStringLiteral("linkset_note"));

@@ -419,15 +419,19 @@ ncfg_firewall_rule_dialog::ncfg_firewall_rule_dialog(ncfg_connection *connection
 	    "rule in it, under chain."));
 	form->addRow(QStringLiteral("to chain"), jump);
 
-	protocol = new qtkit_combo_box(this);
-	/* Editable, so any IP protocol may be typed by number (10.1004). */
-	protocol->setEditable(true);
-	/* Typed is typed: Qt would finish it with a name that begins so. */
-	protocol->setCompleter(nullptr);
-	protocol->setObjectName(QStringLiteral("firewall_protocol"));
+	/* Typed, so any IP protocol may be by number (10.1004), and typed is
+	 * typed: qtkit_choice_edit, a blank first. Each word is its own data,
+	 * which a rule read is found again by; a new rule's is "any". */
+	QStringList words;
 	for (const char *word : protocol_words) {
-		protocol->addItem(QString::fromLatin1(word), QString::fromLatin1(word));
+		words << QString::fromLatin1(word);
 	}
+	protocol = new qtkit_choice_edit(words, this);
+	protocol->setObjectName(QStringLiteral("firewall_protocol"));
+	for (int at = 0; at < protocol->count(); at++) {
+		protocol->setItemData(at, protocol->itemText(at));
+	}
+	protocol->setCurrentIndex(protocol->findData(QStringLiteral("any")));
 	form->addRow(QStringLiteral("protocol"), protocol);
 
 	ports = new QLineEdit(this);

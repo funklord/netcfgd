@@ -7,6 +7,7 @@
 
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <qtkit/qtkit_fit.h>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -99,7 +100,11 @@ ncfg_host_list_dialog::ncfg_host_list_dialog(ncfg_connection *connection,
 		    "in the configuration; saving here keeps these as they are."));
 		form->addRow(QStringLiteral("files"), read);
 	}
-	layout->addLayout(form);
+	/* In an area that scrolls: with a finger's sizes (10.1149) its fields no
+	 * longer fit what a phone's keyboard leaves of the page (10.1144). */
+	auto *holder = new QWidget(this);
+	holder->setLayout(form);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setObjectName(QStringLiteral("host_list_note"));

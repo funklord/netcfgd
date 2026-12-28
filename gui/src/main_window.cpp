@@ -44,9 +44,9 @@ extern "C" {
 #include "wifi_view.h"
 
 #include "layout.h"
+#include <qtkit/qtkit_button.h>
 #include <qtkit/qtkit_fit.h>
 #include <qtkit/qtkit_sheet.h>
-#include <qtkit/qtkit_style.h>
 #include <qtkit/qtkit_wrapping_label.h>
 
 #include <QSocketNotifier>
@@ -82,7 +82,6 @@ extern "C" {
 #include <QToolBar>
 #include <QToolButton>
 #include <QKeyEvent>
-#include <QPainter>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QLoggingCategory>
@@ -100,33 +99,6 @@ Q_LOGGING_CATEGORY(window_log, "netcfgd.gui.window", QtInfoMsg)
 
 /* How long a sentence stands in the status line before a count takes it. */
 static const int STATUS_HELD = 15000;
-
-/* The overflow button's three dots, drawn rather than named: a phone has no
- * icon theme, and a glyph is only as good as the font it falls back to. */
-static QIcon three_dots(const QColor &colour)
-{
-	QPixmap drawn(48, 48);
-
-	drawn.fill(Qt::transparent);
-	QPainter painter(&drawn);
-
-	painter.setRenderHint(QPainter::Antialiasing);
-	painter.setPen(Qt::NoPen);
-	painter.setBrush(colour);
-	for (const int y : {10, 24, 38}) {
-		painter.drawEllipse(QPointF(24, y), 4.5, 4.5);
-	}
-	return QIcon(drawn);
-}
-
-/* A tool button that asks for the size it was given: a tab widget places its
- * corner by what it asks for, and a finger's 48 pixels ran 16 past the right
- * edge of the window where it asked for Qt's 32. */
-class overflow_tool_button : public QToolButton {
-public:
-	using QToolButton::QToolButton;
-	QSize sizeHint() const override { return QToolButton::sizeHint().expandedTo(minimumSize()); }
-};
 
 ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
     : QMainWindow(parent), connection(connection)
@@ -396,36 +368,15 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 		 * the toolbar has no room left on a phone, and Qt put a button at its
 		 * end out of sight behind its own arrow. The window asks for less than
 		 * with the menu bar shown, 614 pixels against 617 (10.1136). */
-		overflow_button = new overflow_tool_button(tabs);
+		/* qtkit's three dots, drawn, a finger's size and named for a screen
+		 * reader, opening the menu as a sheet on a phone. The rows of tabs are
+		 * a finger's high and their arrows a finger's wide by qtkit's touch
+		 * sizes, which the mobile fit asks for (10.1149): the button stands in
+		 * the outer row, and in one 30 high it hung over the upper half of the
+		 * configuration's arrows (10.1145). */
+		overflow_button = qtkit_overflow_button(overflow, tabs);
 		overflow_button->setObjectName(QStringLiteral("overflow"));
-		overflow_button->setIcon(three_dots(palette().color(QPalette::ButtonText)));
 		overflow_button->setIconSize(QSize(24, 24));
-		overflow_button->setAutoRaise(true);
-		if (qtkit_finger()) {
-			overflow_button->setFixedSize(qtkit_style::k_target, qtkit_style::k_target);
-			/* **Each row of tabs a finger's height, and its arrows a finger's
-			 * width** (10.1145). The button stands in the outer row, whose tabs
-			 * were 30 pixels high: it hung 18 below it, over the upper half of
-			 * the configuration's arrows, and a tap meant for them opened the
-			 * menu. They were 16 wide besides. A style sheet, as Qt has no
-			 * other way to size a tab bar's arrows: `::scroller` is both of
-			 * them, so twice a finger. Drawn as before, the rules sizing only. */
-			const QString target = QString::number(qtkit_style::k_target);
-			for (QTabWidget *level : { tabs, machine, configuration, changes }) {
-				level->tabBar()->setStyleSheet(
-				    QStringLiteral("QTabBar::tab { min-height: %1px; } QTabBar::scroller { width: %2px; }")
-				        .arg(target, QString::number(2 * qtkit_style::k_target)));
-			}
-			qCDebug(window_log, "a finger: each row of tabs %d pixels high, its arrows %d wide",
-			        qtkit_style::k_target, qtkit_style::k_target);
-		}
-		/* It has no words, so a screen reader is told what it is; a tip only
-		 * where there is no finger, a phone's reader saying it after the name. */
-		overflow_button->setAccessibleName(QStringLiteral("More options"));
-		if (!qtkit_finger()) {
-			overflow_button->setToolTip(QStringLiteral("More options"));
-		}
-		connect(overflow_button, &QToolButton::clicked, this, &ncfg_main_window::open_overflow);
 		tabs->setCornerWidget(overflow_button, Qt::TopRightCorner);
 	}
 
@@ -1358,7 +1309,9 @@ void ncfg_main_window::open_overflow()
  * **The Menu key opens the overflow menu** (10.1143), where nothing the key
  * reached took it: a list's row has its own menu by it (qtkit_list), and a
  * dialog shown as a page, or a sheet already open, is left alone. A desktop's
- * window has the menu bar, and the key's context menu as before.
+ * window has the menu bar, and the key's context menu as before. With menus
+ * in the window qtkit's button takes the key first (qtkit_overflow_button);
+ * this is for a Linux machine's `--layout mobile`, where qtkit's does not.
  */
 void ncfg_main_window::keyPressEvent(QKeyEvent *event)
 {

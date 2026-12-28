@@ -73,7 +73,7 @@ private:
 	QString                  summary;
 
 	QLineEdit *id;
-	QComboBox *device;
+	class qtkit_choice_edit *device;
 	QComboBox *security;
 	QLineEdit *credential;
 	/* A RADIUS access point's server, port and VLANs (10.952). */

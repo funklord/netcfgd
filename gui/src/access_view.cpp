@@ -7,6 +7,7 @@
 #include "in_window.h"
 #include "ncfg_connection.h"
 
+#include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_flow_layout.h>
 
 #include <QComboBox>
@@ -202,14 +203,10 @@ ncfg_access_view::ncfg_access_view(ncfg_connection *connection, QWidget *parent)
 	grants->setSelectionBehavior(QAbstractItemView::SelectRows);
 	grants->setSelectionMode(QAbstractItemView::SingleSelection);
 	form->addRow(QStringLiteral("Each user"), grants);
-	grant_user = new qtkit_combo_box(frame);
+	/* Typed is typed, or chosen from this machine's accounts: a user of
+	 * another host may have none here (qtkit_choice_edit). */
+	grant_user = new qtkit_choice_edit(local_accounts(), frame);
 	grant_user->setObjectName(QStringLiteral("access_user_name"));
-	grant_user->setEditable(true);
-	/* Typed is typed: Qt would finish it with a name that begins so. */
-	grant_user->setCompleter(nullptr);
-	for (const QString &name : local_accounts()) {
-		grant_user->addItem(name);
-	}
 	grant_user->setCurrentText(QString());
 	grant_add = new QPushButton(QStringLiteral("Add &User"), frame);
 	grant_add->setObjectName(QStringLiteral("access_user_add"));
