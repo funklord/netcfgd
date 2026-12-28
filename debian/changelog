@@ -1,3 +1,27 @@
+netcfgd (0.98) unstable; urgency=medium
+
+  * Managed switches by SNMP (v2c and v3 with USM): a managed_switch block
+    sets a switch's VLANs and ports, `ncfg switch show` reads them and what
+    each port hears over LLDP. Authenticated v3 answers are held to
+    RFC 3414's time window.
+  * A UniFi controller's VLANs and WiFi networks are configured over its
+    documented API; its access points' radios and BSSIDs and its switch
+    ports are read, never written, from its private API on Network 10.1
+    to 11.0.
+  * netcfgd's own station roams by 802.11r (PSK and SAE), answers an
+    access point's request to move (802.11v), scans only the channels a
+    neighbour report names (802.11k), takes the loudest access point at a
+    first join, rejoins without a new login from a cached PMKSA, and roams
+    back in about a tenth of a second.
+  * A NAT router forwards on its uplink too.
+  * The window: switches and UniFi tabs; the fleet tab is fuzznet's machine
+    list; the phone pairs by fuzznet's pairing view, reads another host in
+    one call, fits its screen, and scrolls lists under a finger. A
+    visitor's password copied from "Let somebody in" leaves the clipboard
+    after half a minute. Host names may be any text that draws.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 27 Dec 2026 23:32:29 +0100
+
 netcfgd (0.97) unstable; urgency=medium
 
   * netcfgd's own station joins WPA2/WPA3-Enterprise networks: PEAP with
