@@ -74,9 +74,15 @@ void ncfg_wide_enough(QLineEdit *field);
 class ncfg_mobile_fit : public QObject {
 public:
 	explicit ncfg_mobile_fit(QObject *parent = nullptr);
+	~ncfg_mobile_fit() override;
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
 };
+
+/* Whether the mobile layout is the one shown: an ncfg_mobile_fit is alive, as
+ * main() makes one for `--layout mobile` and on a phone. Asked by what is built
+ * after it, the window's menus among them (10.1143). */
+bool ncfg_layout_is_mobile();
 
 #endif

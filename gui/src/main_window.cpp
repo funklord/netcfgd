@@ -45,6 +45,8 @@ extern "C" {
 
 #include "layout.h"
 #include <qtkit/qtkit_fit.h>
+#include <qtkit/qtkit_sheet.h>
+#include <qtkit/qtkit_style.h>
 #include <qtkit/qtkit_wrapping_label.h>
 
 #include <QSocketNotifier>
@@ -78,6 +80,9 @@ extern "C" {
 #include <QThreadPool>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
+#include <QKeyEvent>
+#include <QPainter>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QLoggingCategory>
@@ -95,6 +100,33 @@ Q_LOGGING_CATEGORY(window_log, "netcfgd.gui.window", QtInfoMsg)
 
 /* How long a sentence stands in the status line before a count takes it. */
 static const int STATUS_HELD = 15000;
+
+/* The overflow button's three dots, drawn rather than named: a phone has no
+ * icon theme, and a glyph is only as good as the font it falls back to. */
+static QIcon three_dots(const QColor &colour)
+{
+	QPixmap drawn(48, 48);
+
+	drawn.fill(Qt::transparent);
+	QPainter painter(&drawn);
+
+	painter.setRenderHint(QPainter::Antialiasing);
+	painter.setPen(Qt::NoPen);
+	painter.setBrush(colour);
+	for (const int y : {10, 24, 38}) {
+		painter.drawEllipse(QPointF(24, y), 4.5, 4.5);
+	}
+	return QIcon(drawn);
+}
+
+/* A tool button that asks for the size it was given: a tab widget places its
+ * corner by what it asks for, and a finger's 48 pixels ran 16 past the right
+ * edge of the window where it asked for Qt's 32. */
+class overflow_tool_button : public QToolButton {
+public:
+	using QToolButton::QToolButton;
+	QSize sizeHint() const override { return QToolButton::sizeHint().expandedTo(minimumSize()); }
+};
 
 ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
     : QMainWindow(parent), connection(connection)
@@ -300,6 +332,15 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	setCentralWidget(central);
 	qApp->installEventFilter(this);
 
+#ifdef Q_OS_ANDROID
+	/* **Not the platform's menu bar** (10.1143): Qt hands a native one to the
+	 * activity rather than drawing it, nothing there showed it, and the Menu
+	 * key opened nothing either -- About could not be reached on a phone. As a
+	 * widget it is hidden below, and the overflow button holds its menus. */
+	menuBar()->setNativeMenuBar(false);
+#endif
+	/* Should the bar ever be shown on a phone, its menus open as sheets there. */
+	qtkit_route_menu_bar(menuBar());
 #ifndef Q_OS_ANDROID
 	/* The X leaves it in the tray (10.1075), so ending it is said somewhere. */
 	QMenu *file = menuBar()->addMenu(QStringLiteral("&File"));
@@ -324,6 +365,50 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 		            QStringLiteral("Copyright (C) 2026 Nabeel Sowan <nabeel@vibes.se>")
 		                .toHtmlEscaped()));
 	});
+
+	/*
+	 * **The menu bar's menus, on a phone** (10.1143): the mobile layout shows no
+	 * menu bar, so what is in it -- About, and on a Linux machine in that layout
+	 * Quit -- is one menu behind an overflow button at the tab row's end, opened
+	 * as a sheet, and by the Menu key. The same actions, so nothing is said
+	 * twice; the window holds them too, since a hidden bar's shortcuts are not
+	 * matched. A desktop's window is as it was.
+	 */
+	if (ncfg_layout_is_mobile()) {
+		overflow = new QMenu(this);
+		overflow->setObjectName(QStringLiteral("overflow_menu"));
+		for (QAction *entry : menuBar()->actions()) {
+			if (!entry->menu()) {
+				continue;
+			}
+			if (!overflow->isEmpty()) {
+				overflow->addSeparator();
+			}
+			overflow->addActions(entry->menu()->actions());
+			addActions(entry->menu()->actions());
+		}
+		menuBar()->setVisible(false);
+		/* At the end of the row of tabs, where a phone's overflow button is:
+		 * the toolbar has no room left on a phone, and Qt put a button at its
+		 * end out of sight behind its own arrow. The window asks for less than
+		 * with the menu bar shown, 614 pixels against 617 (10.1136). */
+		overflow_button = new overflow_tool_button(tabs);
+		overflow_button->setObjectName(QStringLiteral("overflow"));
+		overflow_button->setIcon(three_dots(palette().color(QPalette::ButtonText)));
+		overflow_button->setIconSize(QSize(24, 24));
+		overflow_button->setAutoRaise(true);
+		if (qtkit_finger()) {
+			overflow_button->setFixedSize(qtkit_style::k_target, qtkit_style::k_target);
+		}
+		/* It has no words, so a screen reader is told what it is; a tip only
+		 * where there is no finger, a phone's reader saying it after the name. */
+		overflow_button->setAccessibleName(QStringLiteral("More options"));
+		if (!qtkit_finger()) {
+			overflow_button->setToolTip(QStringLiteral("More options"));
+		}
+		connect(overflow_button, &QToolButton::clicked, this, &ncfg_main_window::open_overflow);
+		tabs->setCornerWidget(overflow_button, Qt::TopRightCorner);
+	}
 
 	auto *tools = addToolBar(QStringLiteral("main"));
 	/* **Which node, chosen here** (10.699): this machine first, then the
@@ -1226,6 +1311,52 @@ void ncfg_main_window::name_window()
 
 	setWindowTitle(host.isEmpty() ? QStringLiteral("netcfgd")
 	                              : QStringLiteral("netcfgd: %1").arg(host));
+}
+
+void ncfg_main_window::open_overflow()
+{
+	if (!overflow) {
+		return;
+	}
+	/* Under the button's right edge, where a phone's overflow menu opens; a
+	 * sheet on a phone, Qt's menu in a Linux machine's mobile layout. */
+	QWidget     *under = overflow_button && overflow_button->isVisible() ? overflow_button
+	                                                                     : static_cast<QWidget *>(this);
+	const QPoint at = under->mapToGlobal(
+	    QPoint(under->width() - overflow->sizeHint().width(), under == this ? 0 : under->height()));
+
+	qCInfo(window_log) << "the overflow menu opened, its" << overflow->actions().size()
+	                   << "entries the menu bar's";
+	qtkit_popup_menu(overflow, this, at);
+}
+
+/*
+ * **The Menu key opens the overflow menu** (10.1143), where nothing the key
+ * reached took it: a list's row has its own menu by it (qtkit_list), and a
+ * dialog shown as a page, or a sheet already open, is left alone. A desktop's
+ * window has the menu bar, and the key's context menu as before.
+ */
+void ncfg_main_window::keyPressEvent(QKeyEvent *event)
+{
+	if (overflow && event->key() == Qt::Key_Menu && event->modifiers() == Qt::NoModifier) {
+		for (QWidget *at = QApplication::focusWidget(); at && at != this; at = at->parentWidget()) {
+			if (qobject_cast<QDialog *>(at)) {
+				qCInfo(window_log) << "the Menu key left to a dialog shown as a page:"
+				                   << at->objectName();
+				QMainWindow::keyPressEvent(event);
+				return;
+			}
+		}
+		if (qtkit_open_sheet()) {
+			qCInfo(window_log) << "the Menu key left to the sheet already open";
+			QMainWindow::keyPressEvent(event);
+			return;
+		}
+		event->accept();
+		open_overflow();
+		return;
+	}
+	QMainWindow::keyPressEvent(event);
 }
 
 /*

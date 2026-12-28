@@ -10,7 +10,8 @@
 # with a netcfgd (common.sh) is started, and a dialog and a list are opened as
 # somebody using it opens them: one touch to hear what is there, and two quick
 # ones to press it. The app has to be the same process after each, with the
-# dialog on it, and Back has to close that and nothing else.
+# dialog on it, and Back has to close that and nothing else. Before the reader
+# is on, About is opened by the overflow button and by the Menu key (10.1143).
 #
 # With PHONE_SHOT=DIR it keeps a picture of each step, and with
 # PHONE_HOLD=SECONDS it then leaves the phone up that long, at most an hour.
@@ -154,6 +155,37 @@ row=$(place loopback 5 qtkit_sheet)
 [ -n "$row" ] || { echo "FAIL the list beside \"show\" has no row \"loopback\""; exit 1; }
 on_phone am force-stop "$app"
 echo "ok   the window read the host, \"new group...\" at $group, the list at $shown, its row at $row"
+
+# ---- About, by the overflow button and by the Menu key (10.1143) ----
+# The window shows no menu bar on a phone, and About was in nothing else: the
+# overflow button at the toolbar's end opens the menu bar's menus as a sheet,
+# and the Menu key the same sheet. About says the version and who wrote it.
+version=$(sed 's/\./\\./g' VERSION)
+app_up
+more=$(place 'More options' 10)
+check "the window has an overflow button" "$([ -n "$more" ] && echo yes)" yes
+if [ -n "$more" ]; then
+	on_phone input tap $more
+	sleep 3
+	about=$(place 'About netcfgd' 5 qtkit_sheet)
+	check "  tapped, it opens a sheet with About" "$([ -n "$about" ] && echo yes)" yes
+	picture overflow
+	if [ -n "$about" ]; then
+		on_phone input tap $about
+		sleep 3
+		said=$(place "(?s).*netcfgd $version.*Copyright \(C\) 2026 .*" 5)
+		check "  About says the version, $(cat VERSION), and the copyright line" "$([ -n "$said" ] && echo yes)" yes
+		picture about
+		on_phone input keyevent 4
+		sleep 3
+	fi
+	on_phone input keyevent 82
+	sleep 3
+	check "the Menu key opens it too" "$([ -n "$(place 'About netcfgd' 5 qtkit_sheet)" ] && echo yes)" yes
+	on_phone input keyevent 4
+	sleep 2
+fi
+on_phone am force-stop "$app"
 
 # ---- the same, with TalkBack ----
 reader=com.google.android.marvin.talkback

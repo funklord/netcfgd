@@ -7073,6 +7073,56 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1143 A phone reaches the menu bar's menus by an overflow button and the Menu key {#gui-phone-menu}
+
+Status:  settled 2026-12-28
+Decides: gui-phone-menu
+
+dirigent 96, found testing 0.98 on a hull phone: the window there showed no menu bar, no
+overflow button, and the Menu key opened nothing. On Android Qt's menu bar is native, handed
+to the activity rather than drawn, and nothing there showed it; qtkit's Back handler gives the
+Menu key to the program as `Qt::Key_Menu`, and nothing took it. So **Help -> About was out of reach on a
+phone** -- the version and who wrote it (10.883).
+
+**What lived only in the menu bar**: Help -> About on every build, and File -> Quit on a
+desktop's (not built for Android, where a program is not quit). Nothing else: every other
+action is a button, a tab or a row's own menu.
+
+- **The mobile layout shows no menu bar** -- not native on Android, and hidden as a widget, as
+  fuzzypickles has it -- and its menus are one menu behind an **overflow button**, three dots
+  drawn rather than an icon a phone's theme may not have, at the **end of the row of tabs**.
+  The toolbar has no room left at 411 pixels: put there, the button went behind Qt's own
+  extension arrow, out of sight. It is a finger's 48 pixels and asks for that size, since a
+  tab widget places its corner by the size asked for, and 48 placed as Qt's 32 ran 16 past the
+  window's edge. It opens the menu by qtkit's `qtkit_popup_menu`, a sheet on a phone, Qt's menu
+  in a Linux machine's `--layout mobile`, with the same actions -- held by the window too, as
+  a hidden bar's shortcuts are not matched.
+- **The Menu key opens the same menu**, where nothing it reached took it: a list's row keeps
+  its own menu by the key (qtkit_list), and a dialog shown as a page or a sheet already open is
+  left alone.
+- **Which layout**: `ncfg_layout_is_mobile()`, whether an `ncfg_mobile_fit` is alive, as
+  main() makes one on a phone and for `--layout mobile`; the window asks as it is built.
+- **A desktop's window is as it was**: the menu bar, no overflow button, the key's own context
+  menu.
+
+**Guarded by `gui/tests/phone_menu`**: as the app is on a phone -- a finger, menus in the
+window, qtkit_start(), the mobile fit, 411 by 659 -- no menu bar is shown; the overflow button
+is visible, inside the window, a finger's size and named for a screen reader; a finger's tap
+opens a sheet with About; a tap on About shows the version read from VERSION ("0.98") and the
+copyright line; the Menu key opens the sheet too; and a desktop's window first keeps its menu
+bar with no overflow button. On 56749b75 it failed at "the mobile layout shows no menu bar"
+and "the window has an overflow button". `phone_height`: the window asks for 614 pixels,
+against 617 with the bar (10.1136). **`tests/hull/phone/reader.sh`** does the same on a hull
+phone before TalkBack is switched on: "More options" found by its name, tapped, "About
+netcfgd" in the sheet tapped, the version and the copyright line read off the screen, and the
+Menu key (82) opening the sheet again.
+
+**Checked**: the 62 window tests in gui/tests, `phone_menu` and `phone_height` among them, exit
+0 (`make -C gui test`, offscreen, by `test-run` here, 1120 checks ok); `in_window_gate` passes.
+On an x86_64 APK of this tree `hull-phone-reader` passed (19 ok, "netcfgd 0.98" and the
+copyright line read off the phone's screen) and `hull-phone-back` passed (24 tries, none
+froze).
+
 ## 10.1142 fuzznet's client from several threads with no lock, and a hold by a name past ASCII {#client-threads-hold-names}
 
 Status:  settled 2026-12-27

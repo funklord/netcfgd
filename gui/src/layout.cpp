@@ -150,8 +150,23 @@ static void clear_of_keyboard()
 	}
 }
 
+/* How many fits are alive: a test makes one on its stack for a dialog, and the
+ * layout is the desktop's again once it is gone. */
+static int fits_alive;
+
+bool ncfg_layout_is_mobile()
+{
+	return fits_alive > 0;
+}
+
+ncfg_mobile_fit::~ncfg_mobile_fit()
+{
+	fits_alive--;
+}
+
 ncfg_mobile_fit::ncfg_mobile_fit(QObject *parent) : QObject(parent)
 {
+	fits_alive++;
 	connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, this, [this]() {
 		for (const int wait : {0, 300, 800}) {
 			QTimer::singleShot(wait, this, &clear_of_keyboard);

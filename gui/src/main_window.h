@@ -92,6 +92,8 @@ protected:
 	 * the operator asked for one. Doing it unconditionally is the behaviour
 	 * everybody has been surprised by at least once. */
 	void closeEvent(QCloseEvent *event) override;
+	/* The Menu key, in the mobile layout, opens the overflow menu (10.1143). */
+	void keyPressEvent(QKeyEvent *event) override;
 
 private:
 	/* The pane the operator is actually looking at.
@@ -128,6 +130,11 @@ public slots:
 private:
 	ncfg_connection   *connection;
 	ncfg_tray         *tray = nullptr;
+	/* The menu bar's menus as one, behind a button at the toolbar's end, in
+	 * the mobile layout that shows no menu bar (10.1143); null on a desktop. */
+	class QMenu       *overflow = nullptr;
+	class QToolButton *overflow_button = nullptr;
+	void               open_overflow();
 	/* Single-shot, restarted on every event, so the refresh happens once the
 	 * events stop rather than once per event. Not a poll: it never fires
 	 * unless something arrived, which is the difference between this and
