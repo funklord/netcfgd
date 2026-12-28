@@ -293,6 +293,8 @@ void ncfg_plan_bridge_mtu_warn(ncfg_builder_t *builder, const ncfg_device_t *por
 const char *ncfg_plan_made_on(const ncfg_device_t *device);
 uint32_t ncfg_plan_master(ncfg_builder_t *builder, const char *name);
 void ncfg_plan_device_up(ncfg_builder_t *builder, const ncfg_device_t *device, uint32_t enslaved);
+/* A raised device's parent, up, where the document does not declare it. */
+void ncfg_plan_undeclared_parent_up(ncfg_builder_t *builder, const ncfg_device_t *device);
 
 /* The loopback up, where it is down and the document does not name it. */
 void ncfg_plan_loopback(ncfg_builder_t *builder);

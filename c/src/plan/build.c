@@ -1014,6 +1014,7 @@ ncfg_plan_t *ncfg_plan_build(const ncfg_document_t *desired, const ncfg_observed
 		}
 		enslaved = ncfg_plan_master(&builder, desired->devices[i].name);
 
+		ncfg_plan_undeclared_parent_up(&builder, &desired->devices[i]);
 		ncfg_plan_device_up(&builder, &desired->devices[i], enslaved);
 		/*
 		 * What the `kind` says about itself, in this loop rather than the

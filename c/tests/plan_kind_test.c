@@ -386,6 +386,47 @@ static int depends(const ncfg_plan_t *plan, long child, long parent)
 }
 
 /*
+ * A VLAN's parent the document never declares, the CPU's port of a router's
+ * file, is brought up where it is down and a VLAN on it is configured
+ * (10.1092): on the LinkIt with OpenWrt's network stopped `eth0` was down and
+ * both VLANs failed ENETDOWN on every pass. Left as it is under a VLAN that
+ * carries nothing configured, and when it is up already.
+ */
+static void an_undeclared_vlan_parent_is_brought_up(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan(
+	    "{\"name\":\"lan\",\"kind\":{\"kind\":\"vlan\",\"parent\":\"eth0\",\"id\":1}},"
+	    "{\"name\":\"spare\",\"kind\":{\"kind\":\"vlan\",\"parent\":\"eth9\",\"id\":5}}",
+	    "{\"name\":\"lan\"}", "", "",
+	    "\"links\":["
+	    "{\"name\":\"eth0\",\"index\":2,\"mtu\":1500,\"up\":false,\"carrier\":false,"
+	    "\"ownership\":\"unknown\",\"kind\":\"device\"},"
+	    "{\"name\":\"eth9\",\"index\":3,\"mtu\":1500,\"up\":false,\"carrier\":false,"
+	    "\"ownership\":\"unknown\",\"kind\":\"device\"}]",
+	    &document, &observed);
+	long eth0_up = action_of(plan, NCFG_OP_LINK_UP, "eth0");
+	long lan_up = action_of(plan, NCFG_OP_LINK_UP, "lan");
+
+	check(eth0_up >= 0 && lan_up > eth0_up,
+	    "a configured VLAN's undeclared parent is brought up, before the VLAN");
+	check(plan && !brings_up(plan, "eth9"),
+	    "  and one under a VLAN carrying nothing configured is left down");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(
+	    "{\"name\":\"lan\",\"kind\":{\"kind\":\"vlan\",\"parent\":\"eth0\",\"id\":1}}",
+	    "{\"name\":\"lan\"}", "", "",
+	    "\"links\":["
+	    "{\"name\":\"eth0\",\"index\":2,\"mtu\":1500,\"up\":true,\"carrier\":true,"
+	    "\"ownership\":\"unknown\",\"kind\":\"device\"}]",
+	    &document, &observed);
+	check(plan && !brings_up(plan, "eth0"), "  and one that is up already is not raised again");
+	planfix_release(plan, document, observed);
+}
+
+/*
  * A guest network as a router has one (10.839): a bridge whose port is a VLAN
  * on a port, neither with a block of its own, and the VLAN's name sorting
  * before its parent's. The device walk runs in name order, so the VLAN was
@@ -1187,6 +1228,7 @@ int main(void)
 	a_bond_with_members_is_told_rather_than_tried();
 	a_bond_primary_is_set_once_the_member_is_in();
 	a_vlan_parent_is_brought_up();
+	an_undeclared_vlan_parent_is_brought_up();
 	a_guest_bridge_on_a_vlan_comes_up_in_order();
 	a_bridge_with_no_interface_block_is_said_to_be_left_down();
 	a_vlan_is_deleted_before_its_parent();

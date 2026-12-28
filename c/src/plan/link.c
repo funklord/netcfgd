@@ -776,6 +776,51 @@ void ncfg_plan_device_up(ncfg_builder_t *builder, const ncfg_device_t *device, u
 }
 
 /*
+ * **The parent the document does not declare, up, where a device on it is
+ * raised** (project.md 10.1092). A router's file names `eth0` only as its
+ * VLANs' parent -- `device lan { vlan { parent = "eth0"; id = 1 } }` -- since
+ * there is nothing to say about the CPU's port itself, and so it had no
+ * device to be walked by `ncfg_plan_device_up`, which raises a declared
+ * parent (10.835). Where something else had raised it, netifd before netcfgd
+ * took over, that did not show; on the LinkIt with OpenWrt's network stopped,
+ * as a boot under netcfgd leaves it, `eth0` was down and both VLANs failed
+ * `link.up` with ENETDOWN on every pass: no LAN, no WAN. The same narrowness
+ * as a declared parent's: only under a device netcfgd raises, so a VLAN with
+ * nothing configured over it leaves its parent as it is. A parent with an
+ * `interface` block of its own is that block's to raise or keep down.
+ */
+void ncfg_plan_undeclared_parent_up(ncfg_builder_t *builder, const ncfg_device_t *device)
+{
+	const ncfg_observed_link_t *link;
+	const char                 *parent = ncfg_plan_made_on(device);
+	ncfg_op_t                   op;
+	ncfg_op_t                   inverse;
+	ncfg_reason_t               reason;
+
+	if (device->kind.kind == NCFG_KIND_PPPOE) {
+		parent = device->kind.pppoe.parent;
+	}
+	if (!parent || ncfg_plan_device(builder->desired, parent) ||
+	    ncfg_plan_interface(builder->desired, parent) ||
+	    raising_planned(builder, parent) != NCFG_PLAN_NO_ACTION ||
+	    !raised_by_netcfgd(builder->desired, device, 0)) {
+		return;
+	}
+	link = ncfg_observed_link(builder->observed, parent);
+	if (!link || link->up) {
+		return;
+	}
+	memset(&op, 0, sizeof(op));
+	op.kind = NCFG_OP_LINK_UP;
+	op.u.named.name = parent;
+	memset(&inverse, 0, sizeof(inverse));
+	inverse.kind = NCFG_OP_LINK_DOWN;
+	inverse.u.named.name = parent;
+	reason = ncfg_plan_reason_differs(parent, "link", "up", "down");
+	(void)ncfg_builder_push(builder, &op, &reason, NULL, 0, &inverse);
+}
+
+/*
  * **The loopback up, unless the document says otherwise.** Nothing else may
  * raise it: systemd does as pid 1, but under OpenRC on Debian or Devuan, and
  * under sysvinit, it was ifupdown's `networking` service that read `auto lo`
