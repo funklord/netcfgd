@@ -7267,20 +7267,51 @@ no check failed; the C suite (`make c-test`, on -01 by `test-run`) every check p
 lines `ok`. `make size`, a plain make built clean on the NAS: 5,743,776, 56 bytes over 10.1139's
 5,743,720 and inside the budget's 5,744,000.
 
-**Found on the way, not this fault**: the first join of a station's machine still takes
-about 1.0-1.4 s to the keys (1021-1421 ms here) where a rejoin takes 80-110. The access point
-has message 4 within 70 ms of the association; the rest is the station's installing of the
-keys, and under `strace` its first `NEW_KEY` alone blocked 570 ms where every later call
-took tens. Loading ccm, cmac, ctr and aes_generic before the daemon (they were not loaded
-at boot, and were after) left it at 1021 ms, so it is not the modules' loading; the kernel's
-first instance of the cipher, its self-tests in an emulated guest, is the likeliest cause,
-unconfirmed. Once per boot; left open.
+**Found on the way, not this fault, and measured since: the first join waits on the
+kernel's module lookups.** The first join of a station's machine takes about 1.0-1.7 s to the
+keys where a rejoin takes 40-110 ms and a later join in full, SAE or 802.1X, 185-290. It is
+not our side and not the self-tests: the first keys of a boot (`NEW_KEY`, the pairwise and
+then the management frames' key) have the kernel's crypto API build `ccm(aes)` and
+`cmac(aes)`, and for each name it has not built yet -- the instance, its `-all` twin, and
+those inside it, `cbcmac(aes)`, `ctr(aes)`, `aes` -- it asks modprobe by `request_module`,
+one after another, inside the request. Thirteen asks, nine of them for names no module
+carries, and a module loaded before spares only one of those nine.
+
+**Measured** (2026-12-28, an access point and a station on an air of hull's, the guest's
+`kernel.modprobe` a wrapper writing each ask down with its time and outcome; the ml350 at
+load 85-127):
+
+- SAE, nothing loaded: associated at 0; the first ask, `crypto-ccm(aes)`, at 0.10 s; the
+  last, `crypto-cmac`, ended at 1.54 s; the keys 1625 ms after the join began. Each ask took
+  75-130 ms and the gaps between them 20-30 ms -- what is left for the self-tests and the
+  instance's building. The rejoin after: 90 ms, no ask.
+- The same with `ccm`, `ctr`, `cmac` and `aes_generic` loaded before the daemon: the eight
+  asks for instances and `-all` names still made, 0.86 s from the first to the last's end;
+  the keys at 1074 ms (1021 ms in the run that found it).
+- `make hull-air-pmksa`, which now says these asks: SAE's first join 1309 ms, its 13 asks
+  1.05 s from the first to the last's start; 802.1X's 1658 ms, 1.30 s. Its later joins in
+  full 140-290 ms.
+- One modprobe of a name no module has: 69-87 ms in the guest (one processor), 8-25 ms on
+  the ml350 itself at load 127. So on a real machine the same thirteen cost about 0.1-0.3 s,
+  once a boot.
+
+The 570 ms of the first `NEW_KEY` under `strace` was this: the request waits while the asks
+are made, by it or by the kernel's thread that builds the instance.
+
+*No mitigation taken*, there being none without side effects: **loading the modules
+first** leaves the eight asks no module answers, and is the system's choice; **building the
+ciphers ahead by AF_ALG** needs `af_alg`, which hull's guest kernel lacks (its
+`net-pf-38` ask failed), and would load modules at every start for everyone; **an empty
+`kernel.modprobe`** turns autoloading off for the whole machine. The kernel's, once a boot,
+and small outside a guest; settled as that.
 
 Tests: `station_wire_test` (the give-up's request: `ABORT_SCAN`, the interface, nothing
 else); `make hull-air-pmksa`, which keeps the kernel's events and the stamped log in its
 directory (`sta.iwevent`, `sta.stamped`) and now checks that no association was put off by
 a comeback time, and under SAE that each access point heard the station leave and the first
-asked nothing by SA Query; it says the roam back's time.
+asked nothing by SA Query; it says the roam back's time, and the first join's with the
+kernel's cipher lookups by modprobe it waited on, which the station's guest writes to
+`sta.modprobe`.
 
 ## 10.1140 qtkit 2a46540: a tap in a sheet acts once {#gui-qtkit-2a46540}
 

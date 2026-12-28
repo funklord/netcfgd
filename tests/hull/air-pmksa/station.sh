@@ -3,8 +3,9 @@
 # (backend = "netcfgd") for the network `house` on wlan0 -- WPA3's SAE, or
 # 802.1X by TTLS and PAP -- and a line a second of what the radio is on, by
 # `iw`, which is not netcfgd's word for it; then the station's own log; and to
-# /out the kernel's events (`iw event -t`) and the station's log, each line
-# stamped with the guest's clock as hostapd's log is. With
+# /out the kernel's events (`iw event -t`), the station's log, each line
+# stamped with the guest's clock as hostapd's log is, and each module lookup
+# the kernel asked of modprobe, by uptime. With
 # CONTROL `off` the daemon, and so the station, runs with
 # NCFG_STATION_PMKSA=off: no PMKSA cache.
 #
@@ -61,6 +62,20 @@ CONF
 fi
 chmod 600 "$etc/secrets/house"
 ln -sf /payload/netcfgd /tmp/ncfg
+# **The kernel's module lookups, each written down as it begins** (10.1141): the
+# first keys of a boot have the crypto API ask modprobe for every cipher name it
+# has not yet built -- `crypto-ccm(aes)`, then `crypto-ccm(aes)-all`, and so on,
+# most for names no module has -- and in a guest each costs 70-140 ms. `read`
+# from /proc/uptime is the shell's own, so the wrapper adds one shell's start and
+# nothing else to what it times.
+cat > /tmp/modprobe <<'WRAP'
+#!/bin/sh
+read up rest < /proc/uptime
+echo "$up $*" >> /out/sta.modprobe
+exec /sbin/modprobe "$@"
+WRAP
+chmod 755 /tmp/modprobe
+echo /tmp/modprobe > /proc/sys/kernel/modprobe
 ip link set wlan0 up
 # The kernel's word for each step, stamped -- the scans, each authentication and
 # association with its status, an association's comeback (10.1141) -- and the

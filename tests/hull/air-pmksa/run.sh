@@ -156,6 +156,7 @@ for name in ap1 ap2; do
 done
 cp "$dir/out/sta.iwevent" "$dir/sta.iwevent" 2> /dev/null || : > "$dir/sta.iwevent"
 cp "$dir/out/sta.stamped" "$dir/sta.stamped" 2> /dev/null || : > "$dir/sta.stamped"
+cp "$dir/out/sta.modprobe" "$dir/sta.modprobe" 2> /dev/null || : > "$dir/sta.modprobe"
 
 out=$(cat "$dir/sta.out")
 bssid1=$(sed -n 's/^bssid=//p' "$dir/ap1.out" | head -1)
@@ -251,6 +252,12 @@ ok "the radio is on the first at the end ($last)" $?
 cached=$(printf '%s\n' "$joins" | awk '/by the cached PMKSA/ { print $2 }' | tr '\n' ' ')
 full=$(printf '%s\n' "$joins" | awk '/in full/ { print $2 }' | tr '\n' ' ')
 say "keys in ms: cached ${cached:-none}; in full ${full:-none}; the roam back $(nth 4 | awk '{ print $2 }')"
+# **The first join's keys wait on the kernel** (10.1141): its crypto API asks
+# modprobe for each cipher name it has not yet built, once a boot. Said, not
+# judged: how many it asked, how many no module answers to, and from the first
+# asking to the last one's start.
+say "the kernel's cipher lookups by modprobe: $(awk '$NF ~ /^crypto-/ { n++; if (!first) first = $1; last = $1; if ($NF ~ /-all$|\(/) none++ }
+	END { if (n) printf "%d, %d of them for names no module has, %.2f s from the first to the last asked", n, none, last - first; else printf "none" }' "$dir/sta.modprobe"); the first join's keys $(nth 1 | awk '{ print $2 }') ms"
 if [ "$failed" -ne 0 ]; then
 	printf '%s\n' "$log" | grep -iE 'pmksa|keys agreed|joins |SAE|802.1X|ended|refused' | tail -n 60 | sed 's/^/    /'
 	tail -n 20 "$dir/ap1.out" | sed 's/^/    ap1: /'
