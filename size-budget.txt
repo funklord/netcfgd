@@ -1239,4 +1239,10 @@ netcfgd
 # 300 hosts and the client's rooms made each thread's own (sec 2090) among them -- fuzznet's,
 # not netcfgd's. The adoption itself, +32 then: a handle on the heap for each call where one
 # was static under a lock, the names escaped and unescaped.
-total 5837000
+#
+# 2026-12-28, 5,894,000. 5,893,392 measured at fuzznet 13a55265 (from 0e5f81f5, 50 commits) by
+# a plain make built clean on the NAS, on 0.98's 5,836,240: +57,152, fuzznet's alone -- netcfgd
+# changed no C. Taken for 0b52af13, another user's text call at a host answered once; with it,
+# every kind of rule counted and judged by its load, a peer whose answers never end left alone,
+# a call whose window died ended, and a host asked at an ssh link made again.
+total 5894000
