@@ -1,3 +1,15 @@
+netcfgd (0.98-001) unstable; urgency=medium
+
+  * A program other than root asking, in text, for another machine's
+    procedure through netcfgd was answered `ok` and nothing, so diskcfgd's
+    window showed every other machine as critical: fuzznet 13a55265.
+  * On a phone the window's menu, and About in it, is reached by a button
+    at the end of the tab row and by the Menu key.
+  * On a phone the keyboard makes the window lower, pages and dialogs with
+    fields scroll, and the field typed in is kept in sight.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 28 Dec 2026 07:18:53 +0100
+
 netcfgd (0.98) unstable; urgency=medium
 
   * Managed switches by SNMP (v2c and v3 with USM): a managed_switch block
