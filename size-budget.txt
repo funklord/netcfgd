@@ -1245,4 +1245,10 @@ netcfgd
 # changed no C. Taken for 0b52af13, another user's text call at a host answered once; with it,
 # every kind of rule counted and judged by its load, a peer whose answers never end left alone,
 # a call whose window died ended, and a host asked at an ssh link made again.
-total 5894000
+#
+# 2026-12-28, 5,898,000. 5,897,712 measured at the sockets following the policy in force
+# (10.1147) by a plain make built clean on the NAS; 5,893,440 at 903b87eb the same way.
+# +4,272: the sockets' own copy handed over at each round, the server's policy lock and the
+# mode it sets again. Who a change was made for, logged on `do` too (10.1148), moved a line
+# and measured the same 5,897,712.
+total 5898000
