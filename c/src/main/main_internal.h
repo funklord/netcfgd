@@ -319,10 +319,12 @@ int ncfg_main_netcfgd_where(const struct ncfg_main_options *options, ncfg_main_w
  * socket at the document's own block would leave it reading freed memory the
  * first time somebody wrote in the configuration directory.
  *
- * It also means that who may open a socket *file* does not follow a reload.
- * What is asked over fuzznet does (`ncfg_main_policy_follow`), and a request from
- * a socket is judged again by the configuration in force before it is answered,
- * so that a right taken away is gone at once (project.md 10.972).
+ * So a reload is followed by a new copy rather than by the document: what is
+ * asked over fuzznet by `ncfg_main_policy_follow` (project.md 10.972), the
+ * sockets by `ncfg_main_policy_serve`, which hands each server its copy before
+ * freeing the one before (10.1147). A request from a socket is judged again by
+ * the configuration in force before it is answered, so that a right taken away
+ * is gone at once.
  */
 typedef struct {
 	ncfg_control_t       control;
@@ -774,6 +776,17 @@ void ncfg_main_policy_free(ncfg_main_policy_t *policy);
 /* Make POLICY what DOCUMENT has, 1 where it was another. One that says nothing,
  * as where none compiles, leaves it. On the loop's thread alone. */
 int ncfg_main_policy_follow(ncfg_main_policy_t *policy, const ncfg_document_t *document);
+
+/*
+ * The sockets' policy made what DOCUMENT has (10.1147), as the node's follows
+ * it: a fresh copy handed to LOCAL and REMOTE, either of which may be NULL,
+ * and the one before freed once neither reads it. 1 where it moved; one that
+ * says nothing, as where none compiles, leaves it. SERVED is a `calloc`'d
+ * copy, owned by the caller and freed by `ncfg_main_policy_free` and `free`.
+ * On the loop's thread alone.
+ */
+int ncfg_main_policy_serve(ncfg_main_policy_t **served, const ncfg_document_t *document,
+    ncfg_daemon_server_t *local, ncfg_daemon_server_t *remote);
 
 /* Whether a remote policy opens anything at all. A remote socket is bound only
  * where it does, because a listening socket that reaches the network is the

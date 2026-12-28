@@ -1107,6 +1107,89 @@ static void a_named_agent_opens_the_remote_socket(const char *base)
 	ncfg_daemon_server_stop(server);
 }
 
+/*
+ * **A server judges by the policy it is handed now, not the one it was bound
+ * under** (10.1147). It kept the first for good, so `hello` told a caller of a
+ * tier taken away and a tier given was refused until netcfgd started again.
+ *
+ * One connection across both changes, so it is the policy that moved and not
+ * the connection that was judged afresh: given `laptop`, `hello` says so and
+ * `wifi_scan` reaches the seam; then taken back to `view`, `hello` no longer
+ * says it and `wifi_scan` is refused by the gate. Over the remote arrival, as
+ * the file's header says, so the answers are the same whoever runs it.
+ */
+static void a_server_follows_the_policy_it_is_handed(const char *base)
+{
+	ncfg_control_t        control = control_of(NCFG_PRINCIPAL_ROOT, NCFG_PRINCIPAL_ROOT,
+	    NCFG_PRINCIPAL_ROOT);
+	ncfg_remote_policy_t  first;
+	ncfg_remote_policy_t  given;
+	ncfg_remote_policy_t  taken;
+	ncfg_test_answers_t   seen = { 0 };
+	ncfg_daemon_serve_t   how;
+	ncfg_daemon_server_t *server;
+	char                  path[512];
+	char                  err[NCFG_ERROR_MAX];
+	char                  line[2048];
+	int                   fd;
+
+	memset(&first, 0, sizeof(first));
+	first.view = 1;
+	given = first;
+	given.laptop = 1;
+	taken = first;
+	memset(&how, 0, sizeof(how));
+	how.path = testdir_in(base, "follow.sock", path, sizeof(path));
+	how.arrival = NCFG_ARRIVED_REMOTE;
+	how.control = &control;
+	how.remote = &first;
+	how.answer = answer_ok;
+	how.context = &seen;
+	server = ncfg_daemon_serve(&how, err, sizeof(err));
+	check(server != NULL, "a socket bound under `view` alone binds");
+	if (!server) {
+		detail("because", err);
+		return;
+	}
+	fd = connect_to(path);
+	if (fd < 0) {
+		check(0, "a client connects to it");
+		ncfg_daemon_server_stop(server);
+		return;
+	}
+	check(send_text(fd, "{\"request\":\"hello\"}\n") && read_line(fd, line, sizeof(line)) &&
+	        strstr(line, "\"tiers\":[\"view\"]") != NULL,
+	    "hello says `view` and nothing more, as bound");
+
+	ncfg_daemon_server_policy(server, &control, &given, NULL, 0u);
+	check(send_text(fd, "{\"request\":\"hello\"}\n") && read_line(fd, line, sizeof(line)) &&
+	        strstr(line, "\"tiers\":[\"view\",\"laptop\"]") != NULL,
+	    "  given `laptop`, hello on the same connection says so");
+	detail("hello", line);
+	seen.calls = 0;
+	check(send_text(fd, "{\"request\":\"wifi_scan\",\"interface\":\"wlan0\"}\n") &&
+	        read_line(fd, line, sizeof(line)) && strcmp(line, "{\"response\":\"ok\"}") == 0 &&
+	        seen.calls == 1u,
+	    "  and a request needing it gets through the gate");
+
+	ncfg_daemon_server_policy(server, &control, &taken, NULL, 0u);
+	/* The one handed before is no longer read: scribbled on, the answers
+	 * below would say `laptop` again. */
+	memset(&given, 0xff, sizeof(given));
+	given.agent.name = NULL;
+	check(send_text(fd, "{\"request\":\"hello\"}\n") && read_line(fd, line, sizeof(line)) &&
+	        strstr(line, "\"tiers\":[\"view\"]") != NULL,
+	    "  taken back, hello no longer says `laptop`");
+	detail("hello", line);
+	seen.calls = 0;
+	check(send_text(fd, "{\"request\":\"wifi_scan\",\"interface\":\"wlan0\"}\n") &&
+	        read_line(fd, line, sizeof(line)) && strstr(line, "`laptop` tier") != NULL &&
+	        seen.calls == 0u,
+	    "  and the request needing it is refused at the gate");
+	(void)close(fd);
+	ncfg_daemon_server_stop(server);
+}
+
 /* A path with no default, and one too long for a unix socket, are both
  * refused with a sentence rather than truncated into something else. */
 static void a_socket_path_is_checked_rather_than_truncated(void)
@@ -1517,6 +1600,7 @@ int main(void)
 	the_socket_refuses_past_the_cap_and_recovers(base);
 	a_wide_local_policy_leaves_the_remote_socket_shut(base);
 	a_named_agent_opens_the_remote_socket(base);
+	a_server_follows_the_policy_it_is_handed(base);
 
 	the_state_reloads_and_holds_what_compiled(base);
 	a_rejected_configuration_refuses_without_setting_diagnostics(base);

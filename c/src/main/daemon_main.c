@@ -703,14 +703,13 @@ static int principal_same(const ncfg_principal_t *one, const ncfg_principal_t *o
 	    other->name ? other->name : "") == 0;
 }
 
-int ncfg_main_policy_follow(ncfg_main_policy_t *policy, const ncfg_document_t *document)
+/* Whether POLICY is what DOCUMENT has, every field a gate reads. */
+static int policy_is(const ncfg_main_policy_t *policy, const ncfg_document_t *document)
 {
-	const ncfg_control_t       *control = document ? &document->globals.control : NULL;
-	const ncfg_remote_policy_t *remote = document ? &document->globals.remote : NULL;
-	ncfg_main_policy_t          now;
-	char                        err[NCFG_ERROR_MAX];
+	const ncfg_control_t       *control = &document->globals.control;
+	const ncfg_remote_policy_t *remote = &document->globals.remote;
 
-	if (!document || (principal_same(&policy->control.view, &control->view) &&
+	return principal_same(&policy->control.view, &control->view) &&
 	    principal_same(&policy->control.laptop, &control->laptop) &&
 	    principal_same(&policy->control.root, &control->root) &&
 	    grants_same(&policy->control, control) &&
@@ -718,12 +717,57 @@ int ncfg_main_policy_follow(ncfg_main_policy_t *policy, const ncfg_document_t *d
 	    policy->remote.view == remote->view && policy->remote.laptop == remote->laptop &&
 	    policy->remote.root == remote->root &&
 	    policy->remote.visitors.has == remote->visitors.has &&
-	    policy->remote.visitors.value == remote->visitors.value) ||
+	    policy->remote.visitors.value == remote->visitors.value;
+}
+
+int ncfg_main_policy_follow(ncfg_main_policy_t *policy, const ncfg_document_t *document)
+{
+	ncfg_main_policy_t now;
+	char               err[NCFG_ERROR_MAX];
+
+	if (!document || policy_is(policy, document) ||
 	    !ncfg_main_policy_copy(document, &now, err, sizeof(err))) {
 		return 0;
 	}
 	ncfg_main_policy_free(policy);
 	*policy = now;
+	return 1;
+}
+
+int ncfg_main_policy_serve(ncfg_main_policy_t **served, const ncfg_document_t *document,
+    ncfg_daemon_server_t *local, ncfg_daemon_server_t *remote)
+{
+	ncfg_main_policy_t     *now;
+	const ncfg_principal_t *reach[3];
+	char                    err[NCFG_ERROR_MAX];
+
+	if (!served || !*served || !document || policy_is(*served, document)) {
+		return 0;
+	}
+	now = calloc(1, sizeof(*now));
+	if (!now || !ncfg_main_policy_copy(document, now, err, sizeof(err))) {
+		/* Kept as it was, which a socket was judged by a moment ago, and said:
+		 * the next look tries again. */
+		ncfg_log_emitf("control", NCFG_LOG_WARNING, "the sockets are still judged by the "
+		    "policy before the configuration's last change: %s",
+		    now ? err : "there was not enough memory for a copy of it");
+		free(now);
+		return 0;
+	}
+	/*
+	 * **Handed over before the old one goes**: each server reads its policy
+	 * under a lock of its own, which the hand-over takes, so once both have
+	 * it nothing reads the one before and it can be freed.
+	 */
+	reach[0] = &now->control.view;
+	reach[1] = &now->control.laptop;
+	reach[2] = &now->control.root;
+	ncfg_daemon_server_policy(local, &now->control, &now->remote, reach, 3u);
+	reach[0] = &now->remote.agent;
+	ncfg_daemon_server_policy(remote, &now->control, &now->remote, reach, 1u);
+	ncfg_main_policy_free(*served);
+	free(*served);
+	*served = now;
 	return 1;
 }
 
@@ -1025,10 +1069,16 @@ static ncfg_node_t *open_node(const options_t *options, const ncfg_main_where_t 
 #define NODE_AGAIN_SECONDS 5
 
 typedef struct {
-	ncfg_main_watchers_t    *watchers;
-	const options_t         *options;
-	const ncfg_main_where_t *where;
-	time_t                   looked;
+	ncfg_main_watchers_t      *watchers;
+	const options_t           *options;
+	const ncfg_main_where_t   *where;
+	time_t                     looked;
+	/* The sockets, and the policy they are judged by, followed at each round
+	 * as the node's is at each tick (10.1147). */
+	const ncfg_daemon_state_t *state;
+	ncfg_main_policy_t       **served;
+	ncfg_daemon_server_t      *local;
+	ncfg_daemon_server_t      *remote;
 } node_again_t;
 
 static void node_again_refresh(void *context, ncfg_main_sources_t *sources)
@@ -1044,6 +1094,19 @@ static void node_again_refresh(void *context, ncfg_main_sources_t *sources)
 	ncfg_node_t  *node;
 
 	ncfg_main_watchers_refresh(again->watchers, sources);
+	/*
+	 * **The sockets follow the configuration in force** (10.1147). They were
+	 * bound under a copy taken at the start and judged by it for good, so on
+	 * the remote socket, and on the local one of a daemon with no node, `hello`
+	 * told a caller of a tier taken away (0092's button that fails), and a tier
+	 * given was refused until netcfgd was started again. Here because this runs
+	 * at the start of every round on both loops, so the pass that reloaded is
+	 * followed before the next wait.
+	 */
+	if (again->state && again->served && (again->local || again->remote)) {
+		(void)ncfg_main_policy_serve(again->served, again->state->desired, again->local,
+		    again->remote);
+	}
 	if (!node_would_not_open || now - again->looked < NODE_AGAIN_SECONDS) {
 		return;
 	}
@@ -2223,6 +2286,7 @@ static int start(const options_t *options)
 	node_again_t             again = { 0 };
 	ncfg_observe_source_t    source;
 	ncfg_main_policy_t       policy;
+	ncfg_main_policy_t      *served = NULL;
 	ncfg_main_subscribers_t  subscribers;
 	ncfg_main_watchers_t     watchers;
 	ncfg_main_world_t        world;
@@ -2356,9 +2420,19 @@ static int start(const options_t *options)
 		}
 	}
 
+	/* And the sockets' own, which is replaced rather than changed where it
+	 * stands, since a connection's thread may be reading it (10.1147). */
 	if (!ncfg_main_policy_copy(state.desired, &policy, err, sizeof(err))) {
 		ncfg_daemon_state_free(&state);
 		return cannot("this daemon cannot read its own control policy", err);
+	}
+	served = calloc(1, sizeof(*served));
+	if (!served || !ncfg_main_policy_copy(state.desired, served, err, sizeof(err))) {
+		ncfg_main_policy_free(&policy);
+		free(served);
+		ncfg_daemon_state_free(&state);
+		return cannot("this daemon cannot read its own control policy",
+		    served ? err : "there was not enough memory for a copy of it");
 	}
 
 	ncfg_main_subscribers_init(&subscribers);
@@ -2379,6 +2453,8 @@ static int start(const options_t *options)
 		ncfg_wg_endpoints_free(loop.wg_endpoints);
 		ncfg_seen_free(loop.seen);
 		ncfg_main_policy_free(&policy);
+		ncfg_main_policy_free(served);
+		free(served);
 		ncfg_daemon_state_free(&state);
 		return cannot("this daemon cannot hold what it has to count across ticks", err);
 	}
@@ -2412,6 +2488,8 @@ static int start(const options_t *options)
 		ncfg_wg_endpoints_free(loop.wg_endpoints);
 		ncfg_seen_free(loop.seen);
 		ncfg_main_policy_free(&policy);
+		ncfg_main_policy_free(served);
+		free(served);
 		ncfg_daemon_state_free(&state);
 		return cannot("this daemon cannot reach the machine it manages", err);
 	}
@@ -2581,9 +2659,9 @@ static int start(const options_t *options)
 		goto done;
 	}
 
-	reach[0] = &policy.control.view;
-	reach[1] = &policy.control.laptop;
-	reach[2] = &policy.control.root;
+	reach[0] = &served->control.view;
+	reach[1] = &served->control.laptop;
+	reach[2] = &served->control.root;
 	/*
 	 * **One protocol (0309).** A daemon with a node is reached through fuzznet and
 	 * binds nothing of its own, which leaves `netcfgd.sock` to a daemon with none:
@@ -2595,15 +2673,15 @@ static int start(const options_t *options)
 	}
 	node = open_node(options, &where);
 	if (!node) {
-		local = bind_one(where.socket, NCFG_ARRIVED_LOCAL, reach, 3u, &policy, &mailbox);
+		local = bind_one(where.socket, NCFG_ARRIVED_LOCAL, reach, 3u, served, &mailbox);
 		if (!local) {
 			code = NCFG_MAIN_EXIT_FAILED;
 			goto shut;
 		}
 	}
 	if (ncfg_main_remote_is_open(&policy.remote)) {
-		agent[0] = &policy.remote.agent;
-		remote = bind_one(where.remote_socket, NCFG_ARRIVED_REMOTE, agent, 1u, &policy,
+		agent[0] = &served->remote.agent;
+		remote = bind_one(where.remote_socket, NCFG_ARRIVED_REMOTE, agent, 1u, served,
 		    &mailbox);
 		if (!remote) {
 			code = NCFG_MAIN_EXIT_FAILED;
@@ -2726,6 +2804,10 @@ static int start(const options_t *options)
 	again.watchers = &watchers;
 	again.options = options;
 	again.where = &where;
+	again.state = &state;
+	again.served = &served;
+	again.local = local;
+	again.remote = remote;
 	run.refresh = node_again_refresh;
 	run.refresh_context = &again;
 	/* Kept across rounds, so a daemon asked something every second still
@@ -2763,6 +2845,8 @@ done:
 	ncfg_node_close(node);
 	ncfg_confirm_armed_free(&armed);
 	ncfg_main_policy_free(&policy);
+	ncfg_main_policy_free(served);
+	free(served);
 	ncfg_daemon_state_free(&state);
 	return code;
 }

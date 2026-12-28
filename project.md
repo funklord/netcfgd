@@ -7073,6 +7073,38 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1147 The control sockets follow the policy in force {#sockets-follow-policy}
+
+Status:  settled 2026-12-28
+Decides: sockets-follow-policy
+
+10.972 made the node follow the configuration's `control` and `remote` blocks at every tick.
+The sockets did not: `daemon_main.c` copied the policy once at the start and `bind_one` handed
+that copy to each server for good. So on the remote socket of every daemon with `remote` open,
+and on the local socket of a daemon with no node, `hello` told a caller of a tier taken away --
+the button that fails when pressed, which 0092 exists to prevent -- and a tier given was refused
+by the server's gate until netcfgd was started again. The second gate,
+`ncfg_main_answer_again_permitted`, reads the document in force and only makes stricter, so a
+right taken away was refused but still advertised.
+
+- **The sockets' policy is a copy of its own** (`served`), followed at the start of every round
+  on both loops by `ncfg_main_policy_serve`: a new copy is handed to each server by
+  `ncfg_daemon_server_policy` and the old one freed after. The server reads its policy under a
+  lock of its own, `policy_lock`, for the gate and for `hello`, which the hand-over takes; not
+  the server's `lock`, which an answer holds while it waits for the loop that does the handing.
+  So a request in flight reads one policy or the other, never half of each, and nothing reads
+  the old one once it is freed.
+- **The socket's mode and group follow too**, as at the bind: a tier given to a group the
+  socket is not given to is a socket the caller cannot open.
+- **Not followed: whether the remote socket exists.** It is bound at the start where `remote`
+  opens a tier, and a `remote` opened later binds none until a restart; one closed later stays
+  bound and refuses every tier. Unchanged, and worth its own change if it is wanted.
+- `daemon_test` hands a bound server a tier and takes it away on one connection: `hello` and the
+  gate follow. `socket_policy.sh` runs two daemons in namespaces and rewrites `remote` under
+  each: given `root`, `hello` on the remote socket says `admin` and `hook_list` is let through;
+  taken away, `hello` says `view` and `hook_list` is refused. With the follow taken out, three of
+  its checks failed and its log witness with them, and `daemon_test`'s two for a tier given.
+
 ## 10.1146 An apply from off this machine carries its window on the agent's socket too {#remote-socket-window}
 
 Status:  settled 2026-12-28
@@ -14589,6 +14621,7 @@ client at the end is the one at the start.
   was still had**, by a local user and by another host of the estate. The policy was
   copied at the start. It follows the configuration in force, and a request that
   waits is judged again by it. A configuration that does not compile changes none.
+  The node's did; the control sockets' followed only from 10.1147.
 - **Refused, they were told of a missing socket.** They are told that they may not
   look, and the commands that let them.
 - **A scan with the network not in it yet** said so once and stopped. `ncfg` and

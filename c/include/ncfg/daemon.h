@@ -920,6 +920,22 @@ ncfg_daemon_server_t *ncfg_daemon_serve(const ncfg_daemon_serve_t *how, char *er
     size_t err_size);
 
 /*
+ * Judge this server's callers by another policy from now on (10.1147).
+ *
+ * **What a request in flight reads is never torn**: the gate and `hello` read
+ * the two under a lock of their own, which this takes to replace them, so once
+ * it returns nothing reads what was handed before and the caller may free it.
+ * Borrowed as `how->control` and `how->remote` are, and they must outlive the
+ * server or the next call.
+ *
+ * `reach`, where given, is what the socket's mode and group follow, as at
+ * the bind: a tier given to a group the socket is not given to is a socket
+ * the caller cannot open. NULL leaves the mode as it is.
+ */
+void ncfg_daemon_server_policy(ncfg_daemon_server_t *server, const ncfg_control_t *control,
+    const ncfg_remote_policy_t *remote, const ncfg_principal_t *const *reach, size_t reach_count);
+
+/*
  * Put this server's lock down for the length of a wait, and pick it up again.
  *
  * `ncfg_daemon_answer_fn` says an implementation must not block on anything

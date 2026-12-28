@@ -64,8 +64,13 @@ struct ncfg_daemon_server {
 	int                         listener;
 	char                        path[sizeof(((struct sockaddr_un *)0)->sun_path)];
 	ncfg_arrival_t               arrival;
+	/* What the gate and `hello` read, replaced by `ncfg_daemon_server_policy`
+	 * as the configuration moves (10.1147). Read and replaced under
+	 * `policy_lock` and never under `lock`: an answer holds that one while it
+	 * waits for the loop, and the loop is the thread that replaces these. */
 	const ncfg_control_t       *control;
 	const ncfg_remote_policy_t *remote;
+	pthread_mutex_t             policy_lock;
 	ncfg_authz_roots_t          roots;
 	ncfg_daemon_answer_fn       answer;
 	ncfg_daemon_stream_fn       stream;
@@ -411,8 +416,11 @@ static int serve_one(ncfg_daemon_server_t *server, int fd, const ncfg_peer_t *pe
 	 * does -- which is why there is one function to call and this is the only
 	 * place that calls anything.
 	 */
-	if (!ncfg_authz_permitted(&server->roots, server->control, server->remote, server->arrival,
-	        peer, request, err, sizeof(err))) {
+	pthread_mutex_lock(&server->policy_lock);
+	built = ncfg_authz_permitted(&server->roots, server->control, server->remote,
+	    server->arrival, peer, request, err, sizeof(err));
+	pthread_mutex_unlock(&server->policy_lock);
+	if (!built) {
 		send_error(fd, err);
 		return 1;
 	}
@@ -441,8 +449,15 @@ static int serve_one(ncfg_daemon_server_t *server, int fd, const ncfg_peer_t *pe
 		 * on a screen that fails when pressed.
 		 */
 		ncfg_tier_t told[NCFG_TIER_COUNT];
-		size_t      count = ncfg_authz_granted(&server->roots, server->control,
-		    server->remote, server->arrival, peer, told);
+		size_t      count;
+
+		/* By the policy in force, which is the one the gate above judged by
+		 * a moment ago: a tier still advertised once taken away is the button
+		 * that fails when pressed (10.1147). */
+		pthread_mutex_lock(&server->policy_lock);
+		count = ncfg_authz_granted(&server->roots, server->control, server->remote,
+		    server->arrival, peer, told);
+		pthread_mutex_unlock(&server->policy_lock);
 
 		if (!ncfg_daemon_hello_encode(told, count, &line, err, sizeof(err))) {
 			ncfg_buf_free(&line);
@@ -739,6 +754,12 @@ ncfg_daemon_server_t *ncfg_daemon_serve(const ncfg_daemon_serve_t *how, char *er
 		free(server);
 		return NULL;
 	}
+	if (pthread_mutex_init(&server->policy_lock, NULL) != 0) {
+		ncfg_error_set(err, err_size, "the control socket's policy lock could not be made");
+		(void)pthread_mutex_destroy(&server->lock);
+		free(server);
+		return NULL;
+	}
 
 	server->listener = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (server->listener < 0) {
@@ -781,9 +802,30 @@ failed:
 	if (server->listener >= 0) {
 		(void)close(server->listener);
 	}
+	(void)pthread_mutex_destroy(&server->policy_lock);
 	(void)pthread_mutex_destroy(&server->lock);
 	free(server);
 	return NULL;
+}
+
+void ncfg_daemon_server_policy(ncfg_daemon_server_t *server, const ncfg_control_t *control,
+    const ncfg_remote_policy_t *remote, const ncfg_principal_t *const *reach, size_t reach_count)
+{
+	if (!server || !control) {
+		return;
+	}
+	pthread_mutex_lock(&server->policy_lock);
+	server->control = control;
+	server->remote = remote;
+	pthread_mutex_unlock(&server->policy_lock);
+	/* And who may connect to be told, which is the socket's mode and group:
+	 * a tier given to a group the socket is not given to is still a refusal,
+	 * one a caller meets as a socket it cannot open. */
+	if (reach) {
+		apply_policy_permissions(server->path, reach, reach_count, &server->roots);
+	}
+	ncfg_log_emitf("control", NCFG_LOG_NOTE, "who may ask on %s is as the configuration "
+	    "has it now", server->path);
 }
 
 void ncfg_daemon_server_stop(ncfg_daemon_server_t *server)
@@ -855,6 +897,7 @@ void ncfg_daemon_server_stop(ncfg_daemon_server_t *server)
 	 * it does, since a restart over the last run's leftovers is only reachable
 	 * if the last run leaves some.
 	 */
+	(void)pthread_mutex_destroy(&server->policy_lock);
 	(void)pthread_mutex_destroy(&server->lock);
 	free(server);
 }
