@@ -739,7 +739,7 @@ int main(int argc, char **argv)
 			check(slow_asked && quick_asked && told.size() == 1 && slow_waiting,
 			      "a quick action is said over as it lands, a slow one still waiting",
 			      told.join(QStringLiteral(", ")) + QStringLiteral("; the quick one took %1 ms, one quick action %2 ms")
-				          .arg(quick_ms).arg(quick_baseline));
+			          .arg(quick_ms).arg(quick_baseline));
 			wait();
 			check(told.size() == 2 && !tree->asking(), "  and the slow one as it lands, each told once",
 			      told.join(QStringLiteral(", ")));
