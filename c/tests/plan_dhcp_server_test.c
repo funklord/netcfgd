@@ -269,6 +269,40 @@ static void a_forwarder_left_out_is_said_and_not_retried(void)
 	planfix_release(plan, document, observed);
 }
 
+/* 10.1092: a forwarder started while /etc/resolv.conf was a link watches the
+ * link's target, so once a file stands in its place the server is restarted
+ * to read it; not where its forwarder is off, which has no upstream. */
+#define MOVED "/etc/resolv.conf -> /tmp/resolv.conf"
+static void a_forwarder_whose_upstream_moved_restarts(void)
+{
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan = planfix_plan(LAN_DEVICE, SERVING("\"dns_forward\":true"), "", "",
+	    "\"links\":[" LAN_UP "]," LAN_ADDRESS ","
+	    "\"backends\":[{\"kind\":\"dhcp_server\",\"interface\":\"br0\",\"running\":true,"
+	    "\"served\":\"" FORWARDING "\",\"upstream_moved\":\"" MOVED "\"}]", &document, &observed);
+	const ncfg_action_t *stop = plan ? planfix_action(plan, "backend.stop") : NULL;
+
+	check(stop && stop->op.u.backend.kind == NCFG_BACKEND_DHCP_SERVER &&
+	        strcmp(stop->reason.field, "dhcp_server upstream") == 0 &&
+	        strstr(stop->reason.observed, "/tmp/resolv.conf"),
+	    "a forwarder whose upstream link was replaced is restarted, naming the link");
+	check(plan && planfix_count(plan, "backend.start") == 1u &&
+	        depends_on(plan, "backend.start", "backend.stop"),
+	    "  and started again after the stop");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(LAN_DEVICE, SERVING("\"dns_forward\":true"), "", "",
+	    "\"links\":[" LAN_UP "]," LAN_ADDRESS ","
+	    "\"backends\":[{\"kind\":\"dhcp_server\",\"interface\":\"br0\",\"running\":true,"
+	    "\"served\":\"" FORWARDING "\",\"upstream_moved\":\"" MOVED "\","
+	    "\"forwarder_off\":\"dnsmasq: failed to create listening socket\"}]", &document,
+	    &observed);
+	check(plan && planfix_count(plan, "backend.stop") == 0u,
+	    "  not where its forwarder is off");
+	planfix_release(plan, document, observed);
+}
+
 /* 10.828: a server whose dnsmasq has no DHCPv6 serves DHCPv4 alone, said on
  * every plan, and is not restarted to try again. */
 static void a_range6_left_out_is_said_and_not_retried(void)
@@ -388,6 +422,7 @@ int main(void)
 	a_reservation_added_restarts_the_server();
 	a_server_the_document_dropped_is_stopped();
 	a_forwarder_left_out_is_said_and_not_retried();
+	a_forwarder_whose_upstream_moved_restarts();
 	a_range6_left_out_is_said_and_not_retried();
 	printf("plan_dhcp_server_test: %d checks, %d failed\n", checks, failures);
 	return failures == 0 ? 0 : 1;

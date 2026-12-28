@@ -1557,6 +1557,11 @@ typedef struct {
 	/* Why its DHCPv6 range was left out (10.828): the dnsmasq has none.
 	 * NULL where it serves the range. */
 	char  *dhcpv6_off;
+	/* Where its forwarder's upstream was a link as it started and is not
+	 * that link now (10.1092), `PATH -> TARGET`: dnsmasq watches the target,
+	 * so it never reads the file in the link's place. NULL where it reads
+	 * what is there. */
+	char  *upstream_moved;
 	/* Who holds which address from a running DHCP server (0303), read from
 	 * its lease file: UniFi's client list, and the greppable record 0297
 	 * put under /run, read back. Unexpired leases only. */

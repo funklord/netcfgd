@@ -200,6 +200,95 @@ static void port_53_taken_serves_dhcp_alone(const char *run, ncfg_interface_t *l
 }
 
 /*
+ * **A forwarder's upstream that was a link as it started** (10.1092). dnsmasq
+ * follows /etc/resolv.conf to its target and watches only that, so a file
+ * netcfgd's `write_resolv_conf` puts in the link's place is never read. The
+ * start records the link where there is one; the observation reads it back
+ * and says when the link is no longer that one.
+ */
+static void an_upstream_link_replaced_is_seen(const char *run, ncfg_interface_t *lan)
+{
+	static const char script[] = "#!/bin/sh\nexit 0\n";
+	char   program[512];
+	char   config[NCFG_DHCP_SERVER_PATH_MAX];
+	char   path[NCFG_DHCP_SERVER_PATH_MAX];
+	char   target[NCFG_DHCP_SERVER_PATH_MAX];
+	char   now[NCFG_DHCP_SERVER_PATH_MAX];
+	char   line[3u * NCFG_DHCP_SERVER_PATH_MAX];
+	char   moved[2u * NCFG_DHCP_SERVER_PATH_MAX];
+	char   message[NCFG_ERROR_MAX];
+	char  *text;
+	char  *with;
+	size_t dns_count = lan->dhcp_server->dns_count;
+	ssize_t length;
+
+	(void)snprintf(program, sizeof(program), "%s/fake-dnsmasq", run);
+	(void)testdir_write(program, script, strlen(script));
+	(void)chmod(program, 0755);
+	lan->dhcp_server->dns_count = 0;
+	lan->dhcp_server->dns_forward = 1;
+	message[0] = '\0';
+	check(ncfg_dhcp_server_start(run, NULL, lan, program, message, sizeof(message)),
+	    "a forwarding server starts");
+	(void)ncfg_dhcp_server_config_path(run, lan->name, config, sizeof(config), NULL, 0);
+	text = testdir_read(config, NULL);
+	/* This machine's own, whichever it is: a link here is recorded, a file
+	 * is not. */
+	length = readlink(NCFG_DHCP_SERVER_UPSTREAM, now, sizeof(now) - 1u);
+	if (length > 0) {
+		now[length] = '\0';
+		(void)snprintf(line, sizeof(line), "# upstream through a link: %s -> %s",
+		    NCFG_DHCP_SERVER_UPSTREAM, now);
+		check(text && has_line(text, line), "  and records the link its upstream is");
+	} else {
+		check(text && !strstr(text, "# upstream through a link"),
+		    "  and records no link, its upstream being none");
+	}
+	free(text);
+
+	/* Then a link of the test's own, recorded as a start over it would. */
+	(void)snprintf(path, sizeof(path), "%s/resolv.conf", run);
+	(void)snprintf(target, sizeof(target), "%s/resolv.target", run);
+	(void)unlink(path);
+	(void)testdir_write(target, "nameserver 127.0.0.1\n", 21u);
+	check(symlink(target, path) == 0, "control: a link stands in for /etc/resolv.conf");
+	text = testdir_read(config, NULL);
+	/* In place of this machine's line, which the start writes last. */
+	if (text && strstr(text, "# upstream through a link: ")) {
+		*strstr(text, "# upstream through a link: ") = '\0';
+	}
+	(void)snprintf(line, sizeof(line), "# upstream through a link: %s -> %s\n", path, target);
+	with = text ? malloc(strlen(text) + strlen(line) + 1u) : NULL;
+	if (with) {
+		(void)snprintf(with, strlen(text) + strlen(line) + 1u, "%s%s", text, line);
+		(void)testdir_write(config, with, strlen(with));
+	}
+	free(with);
+	free(text);
+	check(!ncfg_dhcp_server_upstream_moved(run, lan->name, moved, sizeof(moved)),
+	    "  the same link still there is not moved");
+	(void)unlink(path);
+	(void)testdir_write(path, "nameserver 198.51.100.1\n", 24u);
+	check(ncfg_dhcp_server_upstream_moved(run, lan->name, moved, sizeof(moved)) &&
+	        strstr(moved, target) != NULL,
+	    "  and a file in the link's place is, naming the target the server watches");
+	(void)unlink(path);
+	check(symlink(run, path) == 0 &&
+	        ncfg_dhcp_server_upstream_moved(run, lan->name, moved, sizeof(moved)),
+	    "  as is a link to somewhere else");
+
+	lan->dhcp_server->dns_forward = 0;
+	message[0] = '\0';
+	check(ncfg_dhcp_server_start(run, NULL, lan, program, message, sizeof(message)) &&
+	        !ncfg_dhcp_server_upstream_moved(run, lan->name, moved, sizeof(moved)),
+	    "control: a server that does not forward records no upstream");
+	lan->dhcp_server->dns_count = dns_count;
+	(void)unlink(path);
+	(void)unlink(target);
+	(void)unlink(program);
+}
+
+/*
  * **DHCPv4 where the dnsmasq has no DHCPv6** (10.828). OpenWrt's stock build
  * says `no-DHCPv6` in its `--version` and refuses a DHCPv6 range by refusing
  * its whole file, "bad dhcp-range"; the stand-in does both. The start has to
@@ -892,6 +981,7 @@ int main(void)
 	a_stop_waits_for_dnsmasq_to_go(run);
 	port_53_taken_serves_dhcp_alone(run, &lan);
 	no_dhcpv6_serves_dhcpv4_alone(run, &lan);
+	an_upstream_link_replaced_is_seen(run, &lan);
 
 	testdir_remove(run);
 	if (failures) {

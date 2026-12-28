@@ -103,6 +103,17 @@ int ncfg_dhcp_server_forwarder_off(const char *run, const char *iface, char *out
 /* And why its DHCPv6 range was left out (10.828); 0 where it was not. */
 int ncfg_dhcp_server_dhcpv6_off(const char *run, const char *iface, char *out, size_t out_size);
 
+/* The resolver file a forwarding dnsmasq reads its upstream servers from: its
+ * own default, which netcfgd's file does not change. */
+#define NCFG_DHCP_SERVER_UPSTREAM "/etc/resolv.conf"
+
+/* Where a running forwarder's upstream was a link as it started and is not
+ * that link now (10.1092) -- `PATH -> TARGET`, as its file recorded it, into
+ * `out`; 0 where it was no link, or still is the same one. dnsmasq watches
+ * the target it followed, so it never reads what took the link's place. */
+int ncfg_dhcp_server_upstream_moved(const char *run, const char *iface, char *out,
+    size_t out_size);
+
 /*
  * dnsmasq's configuration for one interface. Pure, so what is served can be
  * checked without serving it. Allocated; free with `free`. NULL with a

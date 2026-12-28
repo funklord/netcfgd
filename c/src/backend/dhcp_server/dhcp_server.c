@@ -30,6 +30,7 @@ static const char *const DHCP_SERVER_MARKERS[] = { "dnsmasq:", "failed", "bad", 
 static const char SUMMARY_PREFIX[] = "# serves: ";
 static const char FORWARDER_OFF_PREFIX[] = "# forwarder off: ";
 static const char DHCPV6_OFF_PREFIX[] = "# dhcpv6 off: ";
+static const char UPSTREAM_LINK_PREFIX[] = "# upstream through a link: ";
 
 /*
  * The user dnsmasq drops to once it holds its sockets, which every
@@ -345,6 +346,68 @@ int ncfg_dhcp_server_forwarder_off(const char *run, const char *iface, char *out
 int ncfg_dhcp_server_dhcpv6_off(const char *run, const char *iface, char *out, size_t out_size)
 {
 	return recorded_line(run, iface, DHCPV6_OFF_PREFIX, out, out_size);
+}
+
+/*
+ * **Where a forwarder's upstream was a link when it started** (10.1092).
+ * dnsmasq follows `/etc/resolv.conf` to its target as it starts and watches
+ * the target's directory for it, so a file put in the link's place later is
+ * never read: on OpenWrt the link is into /tmp, and netcfgd's own
+ * `write_resolv_conf` replaces it when the WAN's lease brings servers, after
+ * the LAN's forwarder has started. Every name was then refused, the forwarder
+ * having no server. Recorded as `PATH -> TARGET`; 0 where it was no link.
+ */
+static int upstream_link(const char *path, char *out, size_t out_size)
+{
+	char    target[NCFG_DHCP_SERVER_PATH_MAX];
+	ssize_t length = readlink(path, target, sizeof(target) - 1u);
+
+	if (length <= 0) {
+		return 0;
+	}
+	target[length] = '\0';
+	return snprintf(out, out_size, "%s -> %s", path, target) < (int)out_size;
+}
+
+int ncfg_dhcp_server_upstream_moved(const char *run, const char *iface, char *out,
+    size_t out_size)
+{
+	char        recorded[2u * NCFG_DHCP_SERVER_PATH_MAX];
+	char        now[2u * NCFG_DHCP_SERVER_PATH_MAX];
+	const char *arrow;
+	char        path[NCFG_DHCP_SERVER_PATH_MAX];
+
+	if (!recorded_line(run, iface, UPSTREAM_LINK_PREFIX, recorded, sizeof(recorded)) ||
+	    !(arrow = strstr(recorded, " -> ")) || (size_t)(arrow - recorded) >= sizeof(path)) {
+		return 0;
+	}
+	memcpy(path, recorded, (size_t)(arrow - recorded));
+	path[arrow - recorded] = '\0';
+	if (upstream_link(path, now, sizeof(now)) && strcmp(now, recorded) == 0) {
+		return 0;
+	}
+	(void)snprintf(out, out_size, "%s", recorded);
+	return 1;
+}
+
+/* The rendered file with the upstream's link recorded after it, where the
+ * server forwards; `text` itself where there is nothing to add. */
+static char *with_upstream(char *text, const char *link)
+{
+	size_t length;
+	char  *out;
+
+	if (!text || !link || !link[0]) {
+		return text;
+	}
+	length = strlen(text) + strlen(UPSTREAM_LINK_PREFIX) + strlen(link) + 2u;
+	out = malloc(length);
+	if (!out) {
+		return text;
+	}
+	(void)snprintf(out, length, "%s%s%s\n", text, UPSTREAM_LINK_PREFIX, link);
+	free(text);
+	return out;
 }
 
 /*
@@ -721,6 +784,7 @@ int ncfg_dhcp_server_start(const char *run, const ncfg_document_t *document,
 	char        leases[NCFG_DHCP_SERVER_PATH_MAX];
 	char        block[NCFG_DHCP_SERVER_PATH_MAX];
 	char        said[NCFG_ERROR_MAX];
+	char        link[2u * NCFG_DHCP_SERVER_PATH_MAX];
 	char       *found = NULL;
 	char       *text;
 	const char *dhcpv6_off = NULL;
@@ -774,6 +838,13 @@ int ncfg_dhcp_server_start(const char *run, const ncfg_document_t *document,
 	if (!text) {
 		free(found);
 		return 0;
+	}
+	/* What the forwarder will watch for its upstream, for the plan to see
+	 * moved (10.1092). Not on the restart below without the forwarder,
+	 * which has no upstream. */
+	if (interface->dhcp_server && interface->dhcp_server->dns_forward &&
+	    upstream_link(NCFG_DHCP_SERVER_UPSTREAM, link, sizeof(link))) {
+		text = with_upstream(text, link);
 	}
 	ok = ncfg_backend_write_file(config, text, strlen(text), 0644, err, err_size);
 	free(text);

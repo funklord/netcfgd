@@ -36,6 +36,26 @@ static const ncfg_observed_backend_t *running_server(const ncfg_observed_t *obse
 	return NULL;
 }
 
+/* The server on `name` stopped and started again, the start waiting on the
+ * stop; the lease file is kept. */
+static void restart(ncfg_builder_t *builder, const char *name, ncfg_reason_t reason)
+{
+	ncfg_op_t stop;
+	ncfg_op_t start;
+	uint32_t  id;
+
+	memset(&stop, 0, sizeof(stop));
+	stop.kind = NCFG_OP_BACKEND_STOP;
+	stop.u.backend.kind = NCFG_BACKEND_DHCP_SERVER;
+	stop.u.backend.iface = name;
+	start = stop;
+	start.kind = NCFG_OP_BACKEND_START;
+	id = ncfg_builder_push(builder, &stop, &reason, NULL, 0, &start);
+	if (id != NCFG_PLAN_NO_ACTION) {
+		(void)ncfg_builder_push(builder, &start, &reason, &id, 1u, &stop);
+	}
+}
+
 void ncfg_plan_dhcp_server(ncfg_builder_t *builder, const ncfg_interface_t *interface,
     const ncfg_plan_ids_t *base, const ncfg_plan_ids_t *addressing)
 {
@@ -157,24 +177,24 @@ void ncfg_plan_dhcp_server(ncfg_builder_t *builder, const ncfg_interface_t *inte
 		    "`dnsmasq` has DHCPv6; it is tried again when this `dhcp_server` block changes", interface->name, running->dhcpv6_off);
 	}
 	if (running && running->served && strcmp(running->served, wanted) != 0) {
-		ncfg_op_t     stop;
-		ncfg_op_t     start;
-		ncfg_reason_t reason;
-		uint32_t      id;
-
-		memset(&stop, 0, sizeof(stop));
-		stop.kind = NCFG_OP_BACKEND_STOP;
-		stop.u.backend.kind = NCFG_BACKEND_DHCP_SERVER;
-		stop.u.backend.iface = interface->name;
-		start = stop;
-		start.kind = NCFG_OP_BACKEND_START;
-		reason = ncfg_plan_reason_differs(interface->name, "dhcp_server",
-		    ncfg_plan_intern(builder->plan, wanted),
-		    ncfg_plan_intern(builder->plan, running->served));
-		id = ncfg_builder_push(builder, &stop, &reason, NULL, 0, &start);
-		if (id != NCFG_PLAN_NO_ACTION) {
-			(void)ncfg_builder_push(builder, &start, &reason, &id, 1u, &stop);
-		}
+		restart(builder, interface->name, ncfg_plan_reason_differs(interface->name,
+		    "dhcp_server", ncfg_plan_intern(builder->plan, wanted),
+		    ncfg_plan_intern(builder->plan, running->served)));
+		return;
+	}
+	/*
+	 * **Started again where its upstream was a link and is not now**
+	 * (10.1092): dnsmasq followed `/etc/resolv.conf` to the link's target as
+	 * it started and reads nothing else, so once `write_resolv_conf` put a
+	 * file in the link's place -- OpenWrt's, into /tmp, replaced when the
+	 * WAN's lease brought servers -- the LAN's forwarder had no server and
+	 * refused every name. Once: the server started now records no link.
+	 */
+	if (running && running->upstream_moved && interface->dhcp_server->dns_forward &&
+	    !running->forwarder_off) {
+		restart(builder, interface->name, ncfg_plan_reason_differs(interface->name,
+		    "dhcp_server upstream", NCFG_DHCP_SERVER_UPSTREAM " as it is now",
+		    ncfg_plan_intern(builder->plan, running->upstream_moved)));
 		return;
 	}
 	ncfg_plan_ids_extend(builder->plan, &deps, base);
