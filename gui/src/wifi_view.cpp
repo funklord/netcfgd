@@ -14,6 +14,7 @@
 #include "station_fit.h"
 
 #include <qtkit/qtkit_flow_layout.h>
+#include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_style.h>
 
 #include <QComboBox>
@@ -134,6 +135,9 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	layout->addWidget(contention);
 
 	table = new QTableWidget(0, column_count, this);
+	/* Why the list is empty (10.1145): not scanned, or nothing heard. Where
+	 * the radio could not be read the status line says why, and this nothing. */
+	qtkit_say_when_empty(table, tr("Not scanned yet: \"scan\" lists the networks in range"));
 	QStringList headers;
 	for (int i = 0; i < column_count; i++) {
 		headers << QString::fromLatin1(column_titles[i]);
@@ -743,6 +747,7 @@ void ncfg_wifi_view::show_wifi(const ncfg_wifi_read &got)
 		 * view can no longer see. */
 		reachable = false;
 		table->setRowCount(0);
+		qtkit_say_when_empty(table, QString());
 		chosen_radio = ncfg_radio_row();
 		show_contention(got.plan_ok, got.plan);
 		selection_changed();
@@ -774,6 +779,7 @@ void ncfg_wifi_view::show_wifi(const ncfg_wifi_read &got)
 
 	if (got.radios.isEmpty()) {
 		table->setRowCount(0);
+		qtkit_say_when_empty(table, QString());
 		/* The same sentence the TUI uses, deliberately: one condition, one
 		 * wording, whichever client the operator happens to be in. */
 		const QString none = QStringLiteral("no wireless device on this machine");
@@ -797,6 +803,7 @@ void ncfg_wifi_view::show_wifi(const ncfg_wifi_read &got)
 			mark_left_out();
 		}
 		table->setRowCount(0);
+		qtkit_say_when_empty(table, QString());
 		const QString line =
 		    QStringLiteral("%1: %2").arg(chosen_interface(), chosen_radio.state());
 		status->setText(line);
@@ -973,6 +980,7 @@ void ncfg_wifi_view::show_scan(const QString &interface, bool done,
 	if (!done) {
 		scanned.clear();
 		table->setRowCount(0);
+		qtkit_say_when_empty(table, QString());
 		/* **The moment contention actually bites.** Another manager taking
 		 * the interface out of the supplicant makes the control socket vanish
 		 * for that window, and netcfgd's refusal is then "is wpa_supplicant
@@ -998,6 +1006,7 @@ void ncfg_wifi_view::show_scan(const QString &interface, bool done,
 	 * left until the next refresh, because the operator who just pressed
 	 * scan is the one reading it. */
 	show_saved();
+	qtkit_say_when_empty(table, tr("No network heard in this scan"));
 	table->setRowCount(points.size());
 	int joinable = 0;
 	for (int row = 0; row < points.size(); row++) {

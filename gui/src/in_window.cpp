@@ -3,13 +3,22 @@
  */
 #include "in_window.h"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QEvent>
+#include <QHBoxLayout>
 #include <QLineEdit>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QPushButton>
+#include <QStyle>
+#include <QToolButton>
 #include <QVBoxLayout>
+
+#include "qtkit/qtkit_style.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 namespace {
 
@@ -53,6 +62,8 @@ public:
 			column->addWidget(dialog, 0, Qt::AlignCenter);
 		} else {
 			column->setContentsMargins(0, 0, 0, 0);
+			column->setSpacing(0);
+			head();
 			column->addWidget(dialog);
 		}
 		/* Or its show() would place it as a window beside its parent. */
@@ -84,6 +95,11 @@ public:
 		}
 		left = true;
 		pages.removeOne(this);
+		for (const QPointer<QWidget> &button : closes) {
+			if (button) {
+				button->show();
+			}
+		}
 		if (dialog) {
 			dialog->setParent(owner, Qt::Widget);
 			/* Or it comes up among its owner's own widgets with them. */
@@ -124,6 +140,86 @@ protected:
 
 private:
 	void fit() { setGeometry(host->contentsRect()); }
+
+	/*
+	 * **Its title, and an arrow to close it by, over the dialog** (10.1145).
+	 * Android draws neither, and on a phone the dialog is the whole window:
+	 * nothing said what it was, and only Back closed one with no Cancel.
+	 * qtkit puts the same over a dialog that is a window of the whole screen
+	 * (qtkit_fit.h), which a page is not, so it is made here in qtkit's shape
+	 * and by its names: `qtkit_heading`, `qtkit_heading_back`,
+	 * `qtkit_heading_title`; not over a dialog that says
+	 * `qtkit_own_heading`, nor one with no title.
+	 *
+	 * **The arrow is its Close**: a Close of the dialog's own (a button box's,
+	 * or a button that says `ncfg_closes`) is hidden while it is a page, so
+	 * that there is one way out and not two side by side.
+	 */
+	void head()
+	{
+		if (dialog->windowTitle().isEmpty() || dialog->property("qtkit_own_heading").toBool()) {
+			qCDebug(in_window_log, "the %s as a page with no heading of ours: %s",
+			        dialog->metaObject()->className(),
+			        dialog->windowTitle().isEmpty() ? "it has no title" : "it has its own");
+			return;
+		}
+		auto *heading = new QWidget(this);
+		heading->setObjectName(QStringLiteral("qtkit_heading"));
+		auto *row = new QHBoxLayout(heading);
+		row->setContentsMargins(0, 0, 8, 0);
+		auto *back = new QToolButton(heading);
+		back->setObjectName(QStringLiteral("qtkit_heading_back"));
+		back->setIcon(style()->standardIcon(QStyle::SP_ArrowBack));
+		back->setAutoRaise(true);
+		back->setMinimumSize(qtkit_style::k_target, qtkit_style::k_target);
+		back->setAccessibleName(QCoreApplication::translate("ncfg_page", "Close"));
+		/* No place to begin, in a dialog that has just given its focus. */
+		back->setFocusPolicy(Qt::TabFocus);
+		QPointer<QDialog> closed = dialog;
+		connect(back, &QToolButton::clicked, this, [closed]() {
+			if (closed) {
+				closed->reject();
+			}
+		});
+		row->addWidget(back);
+		auto *title = new qtkit_wrapping_label(heading);
+		title->setObjectName(QStringLiteral("qtkit_heading_title"));
+		title->setTextFormat(Qt::PlainText);
+		QFont bold = title->font();
+		bold.setBold(true);
+		title->setFont(bold);
+		/* "[*]" is where a changed document's star goes; the window's own
+		 * filter adds the host's name as the dialog shows. */
+		const auto say = [closed, title]() {
+			if (closed) {
+				title->setText(closed->windowTitle().remove(QLatin1String("[*]")));
+			}
+		};
+		say();
+		connect(dialog, &QWidget::windowTitleChanged, title, say);
+		row->addWidget(title, 1);
+		static_cast<QVBoxLayout *>(layout())->addWidget(heading);
+
+		QList<QAbstractButton *> own;
+		for (QDialogButtonBox *box : dialog->findChildren<QDialogButtonBox *>()) {
+			if (QPushButton *close = box->button(QDialogButtonBox::Close)) {
+				own << close;
+			}
+		}
+		for (QAbstractButton *button : dialog->findChildren<QAbstractButton *>()) {
+			if (button->property("ncfg_closes").toBool()) {
+				own << button;
+			}
+		}
+		for (QAbstractButton *button : own) {
+			if (!button->isHidden()) {
+				button->hide();
+				closes << button;
+			}
+		}
+		qCDebug(in_window_log, "the %s as a page, headed \"%s\", %lld Close of its own hidden for the arrow",
+		        dialog->metaObject()->className(), qPrintable(title->text()), qlonglong(closes.size()));
+	}
 
 	/*
 	 * **The focus into the dialog as it is shown** (10.1128). A window's own
@@ -171,6 +267,7 @@ private:
 	QPointer<QWidget>        focused;
 	QPointer<QWidget>        chosen;
 	QList<QPointer<QWidget>> covered;
+	QList<QPointer<QWidget>> closes;
 	bool                     left = false;
 };
 

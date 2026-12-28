@@ -339,14 +339,11 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	setCentralWidget(central);
 	qApp->installEventFilter(this);
 
-#ifdef Q_OS_ANDROID
-	/* **Not the platform's menu bar** (10.1143): Qt hands a native one to the
-	 * activity rather than drawing it, nothing there showed it, and the Menu
-	 * key opened nothing either -- About could not be reached on a phone. As a
-	 * widget it is hidden below, and the overflow button holds its menus. */
-	menuBar()->setNativeMenuBar(false);
-#endif
-	/* Should the bar ever be shown on a phone, its menus open as sheets there. */
+	/* **Not the platform's menu bar** on Android (10.1143): Qt hands a native
+	 * one to the activity rather than drawing it, and nothing there showed it.
+	 * qtkit_start() keeps every bar in its window there (10.1145); hidden
+	 * below, and the overflow button holds its menus.
+	 * Should the bar ever be shown on a phone, its menus open as sheets there. */
 	qtkit_route_menu_bar(menuBar());
 #ifndef Q_OS_ANDROID
 	/* The X leaves it in the tray (10.1075), so ending it is said somewhere. */
@@ -406,6 +403,21 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 		overflow_button->setAutoRaise(true);
 		if (qtkit_finger()) {
 			overflow_button->setFixedSize(qtkit_style::k_target, qtkit_style::k_target);
+			/* **Each row of tabs a finger's height, and its arrows a finger's
+			 * width** (10.1145). The button stands in the outer row, whose tabs
+			 * were 30 pixels high: it hung 18 below it, over the upper half of
+			 * the configuration's arrows, and a tap meant for them opened the
+			 * menu. They were 16 wide besides. A style sheet, as Qt has no
+			 * other way to size a tab bar's arrows: `::scroller` is both of
+			 * them, so twice a finger. Drawn as before, the rules sizing only. */
+			const QString target = QString::number(qtkit_style::k_target);
+			for (QTabWidget *level : { tabs, machine, configuration, changes }) {
+				level->tabBar()->setStyleSheet(
+				    QStringLiteral("QTabBar::tab { min-height: %1px; } QTabBar::scroller { width: %2px; }")
+				        .arg(target, QString::number(2 * qtkit_style::k_target)));
+			}
+			qCDebug(window_log, "a finger: each row of tabs %d pixels high, its arrows %d wide",
+			        qtkit_style::k_target, qtkit_style::k_target);
 		}
 		/* It has no words, so a screen reader is told what it is; a tip only
 		 * where there is no finger, a phone's reader saying it after the name. */

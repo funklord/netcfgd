@@ -4,6 +4,7 @@
 #include "table_view.h"
 
 #include <qtkit/qtkit_flow_layout.h>
+#include <qtkit/qtkit_list.h>
 
 #include <QEvent>
 #include <QHeaderView>
@@ -97,7 +98,15 @@ void ncfg_table_view::show_rows(const QList<QStringList> &rows)
 	}
 	table->resizeColumnsToContents();
 	table->horizontalHeader()->setStretchLastSection(true);
+	if (!empty_words.isEmpty()) {
+		qtkit_say_when_empty(table, empty_words);
+	}
 	emit selection_changed();
+}
+
+void ncfg_table_view::say_when_empty(const QString &words)
+{
+	empty_words = words;
 }
 
 void ncfg_table_view::show_error(const QString &error)
@@ -105,6 +114,9 @@ void ncfg_table_view::show_error(const QString &error)
 	table->setRowCount(0);
 	note->setText(error);
 	note_is_error = true;
+	if (!empty_words.isEmpty()) {
+		qtkit_say_when_empty(table, QString());
+	}
 }
 
 void ncfg_table_view::set_note(const QString &text)

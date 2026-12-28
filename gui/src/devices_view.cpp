@@ -37,6 +37,7 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 	         * what it is (10.1035), from the link of its name. */
 	        << QStringLiteral("hardware");
 	table = new ncfg_table_view(columns, QStringLiteral("devices_note"), this);
+	table->say_when_empty(tr("No device on this machine"));
 
 	configure_button = new QPushButton(QStringLiteral("configure"), this);
 	configure_button->setObjectName(QStringLiteral("configure_device"));

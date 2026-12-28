@@ -5,6 +5,8 @@
 #include "fixed_name.h"
 #include "in_window.h"
 
+#include <qtkit/qtkit_fit.h>
+
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
@@ -81,7 +83,11 @@ ncfg_block_list_dialog::ncfg_block_list_dialog(ncfg_connection *connection,
 	    "doubleclick.net -- each blocked with everything under it");
 	text(&allow, "block_list_allow", "allow", existing.allow,
 	    "names to resolve anyway, separated by spaces");
-	layout->addLayout(form);
+	/* In an area that scrolls: the page's heading (10.1145) left a phone's
+	 * keyboard too little room for the form (10.1144). */
+	auto *holder = new QWidget(this);
+	holder->setLayout(form);
+	layout->addWidget(new qtkit_form_area(holder, this), 1);
 
 	note = new QLabel(this);
 	note->setObjectName(QStringLiteral("block_list_note"));

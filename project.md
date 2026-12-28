@@ -7073,6 +7073,78 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1145 qtkit e6a7931: a page says what it is, a finger reaches the tabs' arrows, an empty list says why {#gui-qtkit-e6a7931}
+
+Status:  settled 2026-12-28
+Decides: gui-qtkit-e6a7931
+
+qtkit dacd05e to e6a7931, past 094f15e, which cut a short message's sheet short, and what in
+it asked something of this tree.
+
+**A dialog shown as a page is headed by its title and an arrow that closes it.** qtkit now
+puts both over a dialog given a phone's whole screen (`qtkit_fill_screen_by_dialogs`), as
+Android draws neither. Ours never are: on a phone a dialog is a page inside the window
+(in_window.cpp, 10.1068), not a window, and qtkit's looks at windows alone. Measured with
+e6a7931 in and in_window.cpp as before: `phone_keyboard` found no heading over any of the 26
+dialogs it opens. So nothing on a phone said which dialog was up, and one with no Cancel was
+left by Back alone. The page now makes the heading itself, in qtkit's shape and by its names
+(`qtkit_heading`, `qtkit_heading_back`, `qtkit_heading_title`), over every page but a message
+box, which keeps its size, and a dialog with no title or that says `qtkit_own_heading`; the
+title follows the dialog's, as the window adds the host's name on show. A copy of qtkit's
+`give_heading`, which is private there: qtkit is asked for it, and this goes when it can.
+
+- **One heading, one way out: the arrow is the Close.** No dialog here has a heading of its own,
+  so none says `qtkit_own_heading`. Eight have a Close: a button box's in Apply, why an interface
+  is so, letting somebody in, a login's devices, changing together, pairing a phone and the
+  fleet's runs, and the firewall import's own button (it says `ncfg_closes`; its accept was
+  read by nothing). On a page that Close is hidden and the arrow stands for it, as it rejects
+  as Close did; shown again as the page goes. Cancel stays where a dialog has one: it sits
+  beside Save, where the arrow is far from it.
+- **Two forms no longer fit what the keyboard leaves** with the heading's 48 pixels taken: a
+  block list (its fields 20 of 27 high) and a Bluetooth device (23 of 27). Both are in a
+  `qtkit_form_area` now, as 10.1144's six are.
+
+**The configuration tabs' arrows are a finger's** (10.1143's open finding). The overflow button
+is 48 pixels in a row of tabs 30 high: it hung 18 below it, over the upper half of the
+configuration row's scroll arrows (369,94 and 384,94, 16 by 29; the button 354,64 48 by 48),
+and a tap on them opened the menu. On a phone each level's tabs are now 48 high and its arrows
+48 wide, by a style sheet on the tab bars, the only way Qt sizes the arrows (`::scroller` is
+both of them). Drawn as before. The pages are 38 pixels lower for it.
+
+**Message boxes**: qtkit now shows a box with an icon as plain text unless its format was set.
+ncfg_exec() already did that for every box (10.1084), and the two that are rich say so: About,
+with no icon, and a secret's value. Nothing changes.
+
+**The menu bar** stays in the window on Android by `qtkit_start()` now (`qtkit_menus_in_window`
+sets `AA_DontUseNativeMenuBar`), so the window's `setNativeMenuBar(false)` (10.1143) went.
+
+**Lists that can be empty say why** (`qtkit_say_when_empty`): the fleet's machines, the links,
+the devices, the wifi scan, the managed switches and the UniFi controllers. Through
+`ncfg_table_view::say_when_empty`, which says it only once rows have been read and none came:
+not while it loads, and not over an error, which the note under it says. The links say whether
+the filter hid them; the scan says "Not scanned yet" until one is done, nothing where the radio
+could not be read, as the status line says why; the fleet nothing while its tree is asking.
+
+**Guarded by**: `phone_menu` (the arrows not under the overflow button, a tap on their middle
+reaching them, a finger's size, a tap on the right one scrolling the tabs and opening no menu,
+the left one back; on the tree before this the arrows failed all six); `phone_keyboard` (each
+of the 26 dialogs as a real page of a window, headed by its title, with one way out, and closed
+with nothing left; before, all failed the heading); `window_pages` (the arrow rejects, is a
+finger's size and named, the title follows the dialog's, the Close comes back, and
+`qtkit_own_heading` is heeded); `table_selection` (an empty table's words, not before the read,
+not over an error); and `tests/hull/phone/reader.sh`, on a hull phone, that Android shows no
+menu bar of its own and that "Another host..." is headed by its title, with an arrow that closes
+it. `NCFG_TEST_SHOTS=DIR` has `phone_menu` and `phone_keyboard` keep pictures.
+
+**Checked**: the 63 window tests, by `test-run` on the NAS, 1247 checks ok and one failed:
+`phone_keyboard`'s window with the global page in front, its status line 19 pixels of the 20 it
+asks. The same at this commit's parent there, and neither here, against Qt 6.8 or 6.12: the
+NAS's run is a pixel shorter of room, found and not mended (`phone_keyboard` passes here,
+`phone_height` everywhere, its tallest window 509 of 640). `make style` and `in_window_gate`
+pass. On an x86_64 APK of this tree `hull-phone-reader` passed (the heading over "Another
+host...", its arrow closing it, no menu bar of Android's, the tabs' arrows 48 wide in its
+pictures) and `hull-phone-back` passed (24 tries, none froze).
+
 ## 10.1144 qtkit dacd05e: the keyboard makes the window lower, and Android's bars are Qt's {#gui-keyboard-resize}
 
 Status:  settled 2026-12-28
@@ -7141,8 +7213,8 @@ a finger comes; the fleet's tree, a machine to a line, says its rows are uniform
 phone's refill does not ask every row its height. `qtkit_page_stack` is as tall as its page
 in a layout now: nothing here uses one (`qtkit_tabs` does not).
 
-**Found on the way, not mended here**: the overflow button (10.1143) lies over the upper half
-of the configuration tabs' scroll arrows, and a tap there opens the menu. And a build
+**Found on the way**: the overflow button (10.1143) lies over the upper half of the
+configuration tabs' scroll arrows, and a tap there opens the menu (mended in 10.1145). And a build
 directory made before this still has `android-build/src/se/vibes/netcfgd/ClearOfBars.java`,
 which androiddeployqt copied in and never removes, and packs it: never called, but delete it
 by name in `gui/build-android-*` before the next release build.
@@ -7168,7 +7240,9 @@ action is a button, a tab or a row's own menu.
   The toolbar has no room left at 411 pixels: put there, the button went behind Qt's own
   extension arrow, out of sight. It is a finger's 48 pixels and asks for that size, since a
   tab widget places its corner by the size asked for, and 48 placed as Qt's 32 ran 16 past the
-  window's edge. It opens the menu by qtkit's `qtkit_popup_menu`, a sheet on a phone, Qt's menu
+  window's edge. **And down**: the row's tabs were 30 high, so it hung over the upper half of
+  the configuration row's scroll arrows, 16 wide, and a tap on them opened the menu. Each row of
+  tabs is a finger's high on a phone now, and its arrows a finger's wide (10.1145). It opens the menu by qtkit's `qtkit_popup_menu`, a sheet on a phone, Qt's menu
   in a Linux machine's `--layout mobile`, with the same actions -- held by the window too, as
   a hidden bar's shortcuts are not matched.
 - **The Menu key opens the same menu**, where nothing it reached took it: a list's row keeps

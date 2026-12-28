@@ -76,6 +76,8 @@ ncfg_firewall_import_dialog::ncfg_firewall_import_dialog(ncfg_connection *connec
 	back_button = new QPushButton(tr("Put the old one back"), this);
 	back_button->setObjectName(QStringLiteral("import_back"));
 	close_button = new QPushButton(tr("Close"), this);
+	/* On a phone the page's heading has the way out (in_window.cpp). */
+	close_button->setProperty("ncfg_closes", true);
 	row->addStretch(1);
 	for (QPushButton *one : { switch_button, keep_button, back_button, close_button }) {
 		one->setAutoDefault(false);

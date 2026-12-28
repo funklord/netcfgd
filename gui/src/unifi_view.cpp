@@ -43,6 +43,7 @@ ncfg_unifi_view::ncfg_unifi_view(ncfg_connection *connection, QWidget *parent)
 	                              tr("devices") },
 	    QStringLiteral("unifi_note"), this);
 	table->setObjectName(QStringLiteral("unifi_table"));
+	table->say_when_empty(tr("No UniFi controller yet: \"new controller...\" adds one"));
 	edit_button = new QPushButton(tr("view / change"), this);
 	edit_button->setObjectName(QStringLiteral("edit_unifi"));
 	edit_button->setEnabled(false);

@@ -14,6 +14,8 @@
  *   phone's width, as Android's own font sizes them; nothing that is read or
  *   pressed may then be drawn less tall than it asks, outside an area that
  *   scrolls. A form that does not fit puts its fields in a qtkit_form_area.
+ *   Each dialog is also to be headed by its title, with one way out: the
+ *   page's arrow and no Close of its own beside it (10.1145).
  *
  *   The room was measured on the phone rig (tests/hull/phone/hull.conf),
  *   1080 by 1920 at density 420: the keyboard begins at 1048 and the window
@@ -64,12 +66,15 @@
 #include <QLayout>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QScrollBar>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextEdit>
 #include <QVBoxLayout>
+
+#include "../src/in_window.h"
 
 #include <qtkit/qtkit_start.h>
 #include <qtkit/qtkit_style.h>
@@ -164,6 +169,17 @@ static QStringList squeezed(const QWidget *top)
 		}
 	}
 	return found;
+}
+
+/* `widget` as a picture in $NCFG_TEST_SHOTS, where that names a directory:
+ * for a person to look at, never compared. */
+static void shoot(QWidget &widget, const char *name)
+{
+	const QString dir = qEnvironmentVariable("NCFG_TEST_SHOTS");
+
+	if (!dir.isEmpty()) {
+		widget.grab().save(dir + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png"));
+	}
 }
 
 static void bring_forward(QWidget *page)
@@ -276,30 +292,55 @@ int main(int argc, char **argv)
 		{ "a UniFi access point", [&]() { return new ncfg_unifi_access_point_dialog(point, {}, {}); } },
 		{ "a zone", [&]() { return new ncfg_zone_dialog(&connection, {}); } },
 	};
+	/* Each dialog as in_window.cpp shows it on a phone: a page of the window,
+	 * under its heading (10.1145), laid out in what the window has. */
+	qtkit_set_in_window(true);
+	QWidget host;
+	host.resize(width, room);
+	host.show();
+	QApplication::processEvents();
 	for (const auto &one : dialogs) {
-		/* As in_window.cpp shows it on a phone: a page of the window, laid
-		 * out in what the window has. */
-		QWidget holder;
-		auto   *column = new QVBoxLayout(&holder);
-		QDialog *dialog = one.second();
+		const QString name = QString::fromLatin1(one.first);
+		QDialog      *dialog = one.second();
 
-		column->setContentsMargins(0, 0, 0, 0);
-		column->setSizeConstraint(QLayout::SetNoConstraint);
-		dialog->setParent(&holder, Qt::Widget);
-		column->addWidget(dialog);
-		holder.resize(width, room);
-		holder.show();
+		dialog->setParent(&host, dialog->windowFlags());
+		ncfg_open(dialog);
 		QApplication::processEvents();
 		if (has_field(dialog)) {
-			const QStringList found = squeezed(dialog);
-			check(found.isEmpty(), QStringLiteral("the dialog for %1").arg(QString::fromLatin1(one.first)),
-			      found.size());
+			const QStringList found = squeezed(&host);
+			check(found.isEmpty(), QStringLiteral("the dialog for %1").arg(name), found.size());
 			for (const QString &one_squeezed : found.mid(0, 8)) {
 				fprintf(stderr, "    %s\n", qPrintable(one_squeezed));
 			}
 		}
-		delete dialog;
+		/* One heading, its title the dialog's, and one way out: no Close of
+		 * the dialog's own beside the heading's arrow. */
+		const auto *heading = host.findChild<QWidget *>(QStringLiteral("qtkit_heading"));
+		const auto *title = host.findChild<QLabel *>(QStringLiteral("qtkit_heading_title"));
+		int         ways_out = 0;
+		for (const QAbstractButton *button : host.findChildren<QAbstractButton *>()) {
+			if (button->isVisible() && (button->objectName() == QStringLiteral("qtkit_heading_back") ||
+			                            button->text().remove(QLatin1Char('&')) == QStringLiteral("Close"))) {
+				ways_out++;
+			}
+		}
+		check(heading && heading->isVisible() && title && title->text() == dialog->windowTitle() &&
+		          host.findChildren<QWidget *>(QStringLiteral("qtkit_heading")).size() == 1 && ways_out == 1,
+		      QStringLiteral("  headed by its title, one way out"), ways_out);
+		if (name == QStringLiteral("a group of links")) {
+			shoot(host, "dialog_links");
+		} else if (name == QStringLiteral("apply")) {
+			shoot(host, "dialog_apply");
+		}
+		QPointer<QDialog> gone = dialog;
+		dialog->setAttribute(Qt::WA_DeleteOnClose);
+		dialog->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		QApplication::processEvents();
+		check(!gone && !host.findChild<QWidget *>(QStringLiteral("qtkit_heading")),
+		      QStringLiteral("  and closed, nothing of it left"), 0);
 	}
+	qtkit_set_in_window(false);
 	fprintf(stderr, "phone_keyboard: %s\n", failures ? "FAILED" : "all checks passed");
 	return failures ? 1 : 0;
 }

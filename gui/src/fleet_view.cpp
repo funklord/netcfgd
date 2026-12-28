@@ -10,6 +10,7 @@
 
 #include <gui/estate_tree.h>
 #include <qtkit/qtkit_flow_layout.h>
+#include <qtkit/qtkit_list.h>
 
 #include <QComboBox>
 #include <QElapsedTimer>
@@ -121,6 +122,7 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 		/* A machine to a line of text: so a finger's scroll by the pixel does
 		 * not ask every row for its height at each refill (qtkit_finger.h). */
 		rows_shown->setUniformRowHeights(true);
+		/* Said once the estate has been read (draw()), not while it loads. */
 		connect(rows_shown, &QTreeWidget::itemDoubleClicked, this,
 		        [this](QTreeWidgetItem *, int) { open_selected(); });
 	}
@@ -502,6 +504,12 @@ void ncfg_fleet_view::draw()
 
 	for (const QString &key : keys) {
 		answering += rows.value(key).state == QStringLiteral("answering") ? 1 : 0;
+	}
+	/* Why the list is empty (10.1145), once it has been read: not while the
+	 * tree is still asking, where a blank list is one that loads. */
+	if (auto *rows_shown = tree->findChild<QTreeWidget *>()) {
+		qtkit_say_when_empty(rows_shown, tree->busy() ? QString()
+		                                              : tr("No machine in this estate yet"));
 	}
 	/* The node's own rows where the list is a node's (10.1129), given to the tree
 	 * as they are read and not here: the tree reads them again after each of its

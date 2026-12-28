@@ -11,7 +11,10 @@
  *   finger's size, a tap on it opens the menu bar's menus as a sheet, a tap
  *   on About there shows the version and the copyright line, and the Menu
  *   key opens the same sheet. And a desktop's window keeps its menu bar and
- *   has no overflow button.
+ *   has no overflow button. The button once hung over the upper half of
+ *   the configuration tabs' arrows, and a tap on them opened the menu
+ *   (10.1145): the arrows are to be clear of it, a finger's size, and
+ *   scroll the tabs.
  *
  *   No daemon and no fuzznetd: `XDG_RUNTIME_DIR` and `NCFG_RUN_DIR` name an
  *   empty directory, as about_menu.cpp has them. About changes nothing.
@@ -35,6 +38,8 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPointingDevice>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -53,6 +58,17 @@ static void check(bool condition, const char *what, const QString &detail = QStr
 			fprintf(stderr, "    %s\n", qPrintable(detail));
 		}
 		failures++;
+	}
+}
+
+/* `window` as a picture in $NCFG_TEST_SHOTS, where that names a directory:
+ * for a person to look at, never compared. */
+static void shoot(QWidget &window, const char *name)
+{
+	const QString dir = qEnvironmentVariable("NCFG_TEST_SHOTS");
+
+	if (!dir.isEmpty()) {
+		window.grab().save(dir + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png"));
 	}
 }
 
@@ -167,6 +183,69 @@ int main(int argc, char **argv)
 	check(more->width() >= qtkit_style::k_target && more->height() >= qtkit_style::k_target,
 	      "  a finger's size", QStringLiteral("%1x%2").arg(more->width()).arg(more->height()));
 	check(!more->accessibleName().isEmpty(), "  with a name a screen reader can say");
+
+	/* ---- the configuration's row of tabs, under it: its arrows a finger's too. */
+	QTabBar *row = nullptr;
+	for (QTabBar *bar : window.findChildren<QTabBar *>()) {
+		for (int at = 0; at < bar->count(); at++) {
+			if (bar->tabText(at) == QStringLiteral("global")) {
+				row = bar;
+			}
+		}
+	}
+	check(row != nullptr, "the configuration has its row of tabs");
+	if (row) {
+		auto *tabs = qobject_cast<QTabWidget *>(row->parentWidget());
+		auto *outer = tabs ? qobject_cast<QTabWidget *>(tabs->parentWidget()->parentWidget()) : nullptr;
+		if (outer) {
+			outer->setCurrentWidget(tabs);
+		}
+		QTest::qWait(200);
+		shoot(window, "tab_row");
+		auto *right = row->findChild<QToolButton *>(QStringLiteral("ScrollRightButton"));
+		auto *left = row->findChild<QToolButton *>(QStringLiteral("ScrollLeftButton"));
+		check(right && left && right->isVisible() && left->isVisible(),
+		      "  too long for the phone, so it has its arrows");
+		for (QToolButton *arrow : { left, right }) {
+			if (!arrow || !arrow->isVisible()) {
+				continue;
+			}
+			const QRect at(arrow->mapTo(&window, QPoint(0, 0)), arrow->size());
+			const QString where = QStringLiteral("arrow at %1,%2 %3x%4, the overflow button at %5,%6 %7x%8")
+			                          .arg(at.x()).arg(at.y()).arg(at.width()).arg(at.height())
+			                          .arg(on_screen.x()).arg(on_screen.y())
+			                          .arg(on_screen.width()).arg(on_screen.height());
+			check(!at.intersects(on_screen), arrow == left ? "  the left arrow is not under the overflow button"
+			                                               : "  the right arrow is not under the overflow button",
+			      where);
+			check(window.childAt(at.center()) == arrow, "    and a tap on its middle reaches it", where);
+			check(at.width() >= qtkit_style::k_target && at.height() >= qtkit_style::k_target,
+			      "    a finger's size", where);
+		}
+		if (right && left && right->isVisible()) {
+			const int before = row->tabRect(0).x();
+			tap(right, right->rect().center());
+			QTest::qWait(300);
+			const int after = row->tabRect(0).x();
+			check(after < before, "  a finger's tap on the right arrow scrolls the tabs",
+			      QStringLiteral("the first tab from %1 to %2; open sheet: %3")
+			          .arg(before).arg(after).arg(qtkit_open_sheet() != nullptr));
+			check(!qtkit_open_sheet(), "    and opens no menu");
+			if (QWidget *sheet = qtkit_open_sheet()) {
+				sheet->close();
+				QTest::qWait(100);
+			}
+			tap(left, left->rect().center());
+			QTest::qWait(300);
+			check(row->tabRect(0).x() > after && !qtkit_open_sheet(), "  and one on the left arrow back",
+			      QStringLiteral("the first tab at %1, %2 before; open sheet: %3")
+			          .arg(row->tabRect(0).x()).arg(after).arg(qtkit_open_sheet() != nullptr));
+			if (QWidget *sheet = qtkit_open_sheet()) {
+				sheet->close();
+				QTest::qWait(100);
+			}
+		}
+	}
 
 	/* ---- a tap on it: the menu bar's menus, as a sheet. */
 	tap(more, more->rect().center());

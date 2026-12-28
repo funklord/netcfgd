@@ -54,6 +54,12 @@ public:
 	 * sentence that says what to do about it. */
 	void show_error(const QString &error);
 
+	/* Why the table has no row, said in its middle once rows have been read
+	 * and there are none (qtkit_say_when_empty, 10.1145): a blank table is as
+	 * well one still loading, or broken. Not while it loads, nor over an
+	 * error, which the note says. */
+	void say_when_empty(const QString &words);
+
 	/* The sentence under the table. Said after `show_rows`, because what it
 	 * should say usually depends on what was drawn. */
 	void set_note(const QString &note);
@@ -96,6 +102,7 @@ private:
 	QLabel       *note;
 	bool          note_is_error = false;
 	int           least_rows = 0;
+	QString       empty_words;
 };
 
 #endif /* NCFG_TABLE_VIEW_H */

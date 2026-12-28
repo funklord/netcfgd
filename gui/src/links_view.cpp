@@ -355,6 +355,9 @@ void ncfg_links_view::redraw()
 			rows << cells;
 		}
 	}
+	/* Why there is none (10.1145): the filter, or no link at all. */
+	table->say_when_empty(hidden > 0 ? tr("No link of this kind: \"show\" has the others")
+	                                 : tr("No link on this machine"));
 	table->show_rows(rows);
 	for (int row = 0; row < tips.size(); row++) {
 		table->set_cell_tip(row, 11, tips.at(row));

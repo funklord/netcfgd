@@ -7,7 +7,9 @@
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
@@ -16,6 +18,7 @@
 #include <QTableWidget>
 #include <QElapsedTimer>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <cstdio>
@@ -151,6 +154,47 @@ int main(int argc, char **argv)
 	QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	QApplication::processEvents();
 	check(!opened && inside->isVisible(), "  and is gone once closed");
+
+	/* ---- a dialog with a title is headed by it, and its arrow is its Close (10.1145). */
+	QDialog titled(inside);
+	auto   *titled_column = new QVBoxLayout(&titled);
+	auto   *titled_buttons = new QDialogButtonBox(QDialogButtonBox::Close, &titled);
+	titled_column->addWidget(titled_buttons);
+	QObject::connect(titled_buttons, &QDialogButtonBox::rejected, &titled, &QDialog::reject);
+	titled.setWindowTitle(QStringLiteral("Seal a value[*]"));
+	bool headed = false, said = false, follows = false, one_way = false, own = false;
+	soon([&]() {
+		auto *title = window.findChild<QLabel *>(QStringLiteral("qtkit_heading_title"));
+		auto *arrow = window.findChild<QToolButton *>(QStringLiteral("qtkit_heading_back"));
+		headed = title && arrow && arrow->isVisible() && arrow->width() >= 48 && arrow->height() >= 48 &&
+		         !arrow->accessibleName().isEmpty();
+		said = title && title->text() == QStringLiteral("Seal a value");
+		titled.setWindowTitle(QStringLiteral("Seal a value -- on host"));
+		follows = title && title->text() == QStringLiteral("Seal a value -- on host");
+		one_way = !titled_buttons->button(QDialogButtonBox::Close)->isVisible();
+		if (arrow) {
+			arrow->click();
+		} else {
+			titled.accept();
+		}
+	});
+	check(ncfg_exec(&titled) == QDialog::Rejected, "a titled page's arrow closes it as Cancel would");
+	check(headed, "  over it, a finger's size, named for a reader");
+	check(said, "  its title the dialog's, less the star's place");
+	check(follows, "  and follows it");
+	check(one_way, "  its own Close hidden while it is a page");
+	check(!titled_buttons->button(QDialogButtonBox::Close)->isHidden(), "  and back once it is not");
+	check(!window.findChild<QWidget *>(QStringLiteral("qtkit_heading")) ||
+	          !window.findChild<QWidget *>(QStringLiteral("qtkit_heading"))->isVisible(),
+	      "  the heading gone with the page");
+	titled.setProperty("qtkit_own_heading", true);
+	soon([&]() {
+		own = !window.findChild<QWidget *>(QStringLiteral("qtkit_heading")) ||
+		      !window.findChild<QWidget *>(QStringLiteral("qtkit_heading"))->isVisible();
+		titled.reject();
+	});
+	(void)ncfg_exec(&titled);
+	check(own, "a dialog with a heading of its own gets none");
 
 	/* ---- what is asked for in one line. */
 	bool given = false;

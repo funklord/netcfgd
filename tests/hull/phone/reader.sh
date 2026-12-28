@@ -12,7 +12,9 @@
 # ones to press it. The app has to be the same process after each, with the
 # dialog on it, and Back has to close that and nothing else. Before the reader
 # is on, About is opened by the overflow button and by the Menu key (10.1143),
-# and a field is written in, which makes the window lower (10.1144).
+# with no menu bar of Android's, and a field is written in, which makes the
+# window lower (10.1144), in a dialog headed by its title and an arrow that
+# closes it (10.1145).
 #
 # With PHONE_SHOT=DIR it keeps a picture of each step, and with
 # PHONE_HOLD=SECONDS it then leaves the phone up that long, at most an hour.
@@ -165,6 +167,15 @@ version=$(sed 's/\./\\./g' VERSION)
 app_up
 more=$(place 'More options' 10)
 check "the window has an overflow button" "$([ -n "$more" ] && echo yes)" yes
+# Android's own bar for a window's menus, which Qt shows unless told not to:
+# qtkit_start() tells it (10.1145), where netcfgd did. Its overflow button is
+# "More options" too, so the dump is read for the bar itself.
+native=$(python3 -I -c '
+import sys, xml.etree.ElementTree as t
+print(sum(1 for n in t.parse(sys.argv[1]).getroot().iter("node")
+	if "ActionMenuView" in (n.get("class") or "") or "action_bar" in (n.get("resource-id") or "")))
+' "$work/screen.xml" 2>/dev/null)
+check "  and Android shows no menu bar of its own" "${native:-unread}" 0
 if [ -n "$more" ]; then
 	on_phone input tap $more
 	sleep 3
@@ -215,8 +226,20 @@ if [ -n "$another" ]; then
 	picture keyboard
 	on_phone input keyevent 4
 	sleep 2
-	on_phone input keyevent 4
-	sleep 2
+	# The dialog, a page of the window, says what it is over it and has an
+	# arrow to close it by, as Android draws neither (10.1145).
+	titled=$(place 'Another host.*' 5 qtkit_heading_title)
+	check "  the dialog is headed by its title" "$([ -n "$titled" ] && echo yes)" yes
+	arrow=$(place 'Close' 5 qtkit_heading_back)
+	check "  with an arrow to close it by" "$([ -n "$arrow" ] && echo yes)" yes
+	if [ -n "$arrow" ]; then
+		on_phone input tap $arrow
+		sleep 3
+		check "  which closes it" "$([ -z "$(place 'Another host.*' 2 qtkit_heading_title)" ] && echo yes)" yes
+	else
+		on_phone input keyevent 4
+		sleep 2
+	fi
 else
 	check "the window has \"Another host...\"" no yes
 fi

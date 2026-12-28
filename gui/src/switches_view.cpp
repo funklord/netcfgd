@@ -42,6 +42,7 @@ ncfg_switches_view::ncfg_switches_view(ncfg_connection *connection, QWidget *par
 	                              tr("ports") },
 	    QStringLiteral("switches_note"), this);
 	table->setObjectName(QStringLiteral("switches_table"));
+	table->say_when_empty(tr("No managed switch yet: \"new switch...\" adds one"));
 
 	edit_button = new QPushButton(tr("view / change"), this);
 	edit_button->setObjectName(QStringLiteral("edit_switch"));
