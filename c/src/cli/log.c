@@ -53,15 +53,8 @@ static int say_json(const ncfg_proto_response_t *answer, char *err, size_t err_s
 /* What another machine wrote moves nothing on this terminal. */
 static const char *plain(ncfg_proto_str_t text, char *out, size_t out_size)
 {
-	char *at;
-
 	(void)ncfg_cli_text(text, out, out_size);
-	for (at = out; *at != '\0'; at++) {
-		if ((unsigned char)*at < 0x20u || *at == 0x7f) {
-			*at = ' ';
-		}
-	}
-	return out;
+	return ncfg_cli_plain(out);
 }
 
 /* One line as the journal has it, its time in front in this machine's own zone. */

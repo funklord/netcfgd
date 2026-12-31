@@ -2280,6 +2280,25 @@ static void a_modem_carries_the_card_read_in_each_source(void)
  * own: `convert_scan` returns early when there are no rows, so a reason read
  * after that return is dropped in exactly the case it was written for.
  */
+/* An access point chooses its name: no control character of it reaches a terminal. */
+static void a_name_with_a_control_in_it_is_shown_as_hex(void)
+{
+	static const struct { const char *name, *ssid, *shown; } cases[] = {
+		{ "home", "686f6d65", "home" },
+		{ "a\x1b[2J", "611b5b324a", "hex:611b5b324a" },
+		{ "a\xc2\x9b" "2J", "61c29b324a", "hex:61c29b324a" },
+		{ "caf\xc3\xa9", "636166c3a9", "caf\xc3\xa9" },
+	};
+
+	for (size_t at = 0; at < sizeof(cases) / sizeof(cases[0]); at++) {
+		char *shown = ncfg_access_point_display(1, cases[at].name, cases[at].ssid);
+
+		ok("an access point's name is shown as text, or as hex where it holds a control",
+		   shown && !strcmp(shown, cases[at].shown), cases[at].ssid);
+		free(shown);
+	}
+}
+
 static void a_scan_that_could_not_be_taken_says_so(void)
 {
 	struct staged staged;
@@ -4145,6 +4164,7 @@ int main(int argc, char **argv)
 	a_status_becomes_firewall_counts();
 	a_scan_becomes_access_points();
 	a_scan_that_could_not_be_taken_says_so();
+	a_name_with_a_control_in_it_is_shown_as_hex();
 	joining_names_a_network_and_never_a_secret();
 	adding_a_network_sends_typed_fields_only();
 	an_enterprise_network_sends_a_nested_eap_object();

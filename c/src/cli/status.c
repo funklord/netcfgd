@@ -17,6 +17,7 @@
  *   difference between "the bearer is up" and "netcfgd configured the
  *   interface" has no way to tell which half is broken.
  */
+#include "cli_internal.h"
 #include "ncfg/schedule.h"
 #include "ncfg/cli.h"
 
@@ -637,7 +638,11 @@ static void print_leases(const ncfg_observed_t *observed)
 				ncfg_out_writef(" %s", lease->mac);
 			}
 			if (lease->hostname && lease->hostname[0]) {
-				ncfg_out_writef(" %s", lease->hostname);
+				char named[NCFG_CLI_TEXT_MAX];
+
+				/* What the device calls itself. */
+				(void)snprintf(named, sizeof(named), "%s", lease->hostname);
+				ncfg_out_writef(" %s", ncfg_cli_plain(named));
 			}
 			if (lease->expires == 0) {
 				ncfg_out_write(" (never expires)");

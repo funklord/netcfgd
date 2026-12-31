@@ -967,8 +967,8 @@ static void a_name_does_not_write_to_the_terminal(void)
 	draw(NCFG_TUI_PANE_WIFI, 80);
 	check(body.count == 1 && !strchr(ncfg_tui_line(&body, 0), 0x1b) &&
 	    !strchr(ncfg_tui_line(&body, 0), 0x07) &&
-	    strstr(ncfg_tui_line(&body, 0), "?]0;x??2J") != NULL,
-	    "a control character in an SSID is drawn as `?`");
+	    strstr(ncfg_tui_line(&body, 0), "hex:1b5d") != NULL,
+	    "a name with control characters in it is shown as hex");
 	detail("the row", ncfg_tui_line(&body, 0));
 	/* Behind a sequence cut short, which would otherwise take it along. */
 	(void)snprintf(tui.message, sizeof(tui.message), "x\xe0\x1b[2Jy");

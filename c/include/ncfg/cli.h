@@ -262,7 +262,10 @@ const char *ncfg_cli_usage(void);
  * whether the shared answer is *right*, because both were written from each
  * other; the test beside this one is the independent witness.
  *
- * `name` is NULL where the SSID is not text. Writes into `out` and returns it.
+ * `name` is NULL where the SSID is not text. One with a control character in it is
+ * shown as hex too, where there is an `ssid`: an access point chooses its name, and an
+ * escape in it wrote to the terminal of whoever scanned. Writes into `out` and returns
+ * it.
  */
 const char *ncfg_cli_access_point_name(const char *name, const char *ssid, char *out,
     size_t out_size);

@@ -2158,9 +2158,23 @@ static int wifi_request(char *out, size_t out_size, const char *verb, const char
  * which made two such networks one row. The hex is kept, prefixed so nobody
  * reads it as the name.
  */
+/* Whether a name has a control character in it, C0, DEL or C1, which `c/`'s
+ * `ncfg_cli_is_plain` asks alike. */
+static int has_control(const char *name)
+{
+	const unsigned char *at = (const unsigned char *)name;
+
+	for (; *at; at++) {
+		if (*at < 0x20u || *at == 0x7fu || (at[0] == 0xc2u && at[1] >= 0x80u && at[1] < 0xa0u)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 char *ncfg_access_point_display(int named, const char *name, const char *ssid)
 {
-	if (!named) {
+	if (!named || (ssid && ssid[0] && has_control(name))) {
 		size_t span = strlen("hex:") + strlen(ssid) + 1u;
 		char *text = malloc(span);
 		if (text) {

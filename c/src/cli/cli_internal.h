@@ -28,6 +28,15 @@
 const char *ncfg_cli_text(ncfg_proto_str_t text, char *out, size_t out_size);
 
 /*
+ * Text a stranger chose -- a network's name, what a device calls itself, another
+ * machine's log -- as text that moves nothing on this terminal: each control
+ * character, C0, DEL and C1, is a `?`, a newline or a tab a space. In place, since
+ * it never grows. The other says whether there was one.
+ */
+char *ncfg_cli_plain(char *text);
+int ncfg_cli_is_plain(const char *text);
+
+/*
  * The longest single value this program renders into a stack buffer.
  *
  * An SSID is 32 octets, a name is a name, and a daemon's sentence is a

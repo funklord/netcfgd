@@ -32,14 +32,58 @@ const char *ncfg_cli_text(ncfg_proto_str_t text, char *out, size_t out_size)
 	return out;
 }
 
+/* The length of the control character at TEXT, 0 for none. Both ranges: C1 is two
+ * octets in UTF-8. */
+static size_t control_at(const char *text)
+{
+	const unsigned char *at = (const unsigned char *)text;
+
+	if (at[0] != '\0' && (at[0] < 0x20u || at[0] == 0x7fu)) {
+		return 1u;
+	}
+	return at[0] == 0xc2u && at[1] >= 0x80u && at[1] < 0xa0u ? 2u : 0u;
+}
+
+int ncfg_cli_is_plain(const char *text)
+{
+	for (; text && *text != '\0'; text++) {
+		if (control_at(text)) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+char *ncfg_cli_plain(char *text)
+{
+	const char *from = text;
+	char       *to = text;
+
+	while (from && *from != '\0') {
+		const size_t length = control_at(from);
+
+		if (length) {
+			*to++ = *from == '\n' || *from == '\t' ? ' ' : '?';
+			from += length;
+		} else {
+			*to++ = *from++;
+		}
+	}
+	if (to) {
+		*to = '\0';
+	}
+	return text;
+}
+
 const char *ncfg_cli_access_point_name(const char *name, const char *ssid, char *out,
     size_t out_size)
 {
 	if (!out || out_size == 0) {
 		return "";
 	}
-	if (!name) {
-		/* Not text: the hex is the only honest name there is, and it is kept
+	if (!name || (ssid && ssid[0] && !ncfg_cli_is_plain(name))) {
+		/* Not text, or text that would move the cursor or worse on the terminal of
+		 * whoever scans, an access point choosing its own name: the hex is the only honest name there is, and it is kept
 		 * rather than summarised -- two unprintable SSIDs are two rows. */
 		(void)snprintf(out, out_size, "hex:%s", ssid ? ssid : "");
 	} else if (name[0] == '\0') {

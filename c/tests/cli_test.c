@@ -42,6 +42,7 @@
 #include "ncfg/observe.h"
 #include "ncfg/state.h"
 
+#include "../src/cli/cli_internal.h"
 #include "testdir.h"
 
 #include <fcntl.h>
@@ -600,6 +601,16 @@ static void an_access_point_is_named_three_ways_and_never_two(void)
 	(void)ncfg_cli_access_point_name(NULL, "ff00ff", a, sizeof(a));
 	(void)ncfg_cli_access_point_name(NULL, "ff00fe", b, sizeof(b));
 	check(strcmp(a, b) != 0, "two unprintable networks do not become one row");
+
+	check(strcmp(ncfg_cli_access_point_name("a\x1b[2J", "611b5b324a", a, sizeof(a)),
+	    "hex:611b5b324a") == 0, "a name with an escape in it is hex, not written to the terminal");
+	check(strcmp(ncfg_cli_access_point_name("a\xc2\x9b" "2J", "61c29b324a", a, sizeof(a)),
+	    "hex:61c29b324a") == 0, "  and one with a C1 control in UTF-8");
+	check(strcmp(ncfg_cli_access_point_name("caf\xc3\xa9", "636166c3a9", a, sizeof(a)),
+	    "caf\xc3\xa9") == 0, "  and an accent is no control");
+	(void)snprintf(a, sizeof(a), "tv\n\x1b]0;x\x07" "\x7f" "\xc2\x9b" "e\xc3\xa9");
+	check(strcmp(ncfg_cli_plain(a), "tv ?]0;x??" "?e\xc3\xa9") == 0,
+	    "what a device calls itself has none left in it");
 }
 
 /*

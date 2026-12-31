@@ -294,7 +294,9 @@ void ncfg_cli_print_stations(const ncfg_proto_stations_t *report)
 			char ipv4[NCFG_CLI_TEXT_MAX];
 
 			if (ncfg_proto_str_present(station->hostname)) {
+				/* What the device calls itself. */
 				(void)ncfg_cli_text(station->hostname, name, sizeof(name));
+				(void)ncfg_cli_plain(name);
 			} else {
 				(void)snprintf(name, sizeof(name), "--");
 			}
