@@ -1,3 +1,25 @@
+netcfgd (0.99-003) unstable; urgency=medium
+
+  * Wireless networks NetworkManager, iwd, wpa_supplicant and ifupdown have
+    saved are taken over with their passphrases: `ncfg wifi import`, and
+    "from other programs..." in the window.
+  * eduroam, or another campus network, is joined from the file the
+    university hands out: `ncfg wifi add --eap-config FILE --identity you`,
+    and "university's file..." in the window.
+  * `ncfg wifi password NAME`: a password somebody had to change is changed
+    without forgetting the network.
+  * A printer or another device with no keyboard joins an access point by
+    its button (WPS): `ncfg wifi button`.
+  * A radio's power saving is set as the file says.
+  * A VPN comes up by itself away from home: `away_from` on its interface.
+  * A sleeping device is switched on from here, or from afar with `--at`:
+    `ncfg wake NAME`, and "wake" in the window's leases.
+  * What an uplink carries of its data plan is counted, and told of at 80, 90
+    and 100 per cent: `data_limit` on its interface.
+  * Programs are told when the network is paid for by the amount.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 31 Dec 2026 13:15:32 +0100
+
 netcfgd (0.99-002) unstable; urgency=medium
 
   * On a router, printers and televisions on one network are found from
