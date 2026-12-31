@@ -59,7 +59,8 @@ on_phone am force-stop "$app"
 on_phone logcat -c
 app_up
 looks=0
-until on_phone run-as "$app" ls files/alarms-told > /dev/null 2>&1 || [ "$looks" -ge 90 ]; do
+# By its log, as `run-as` is refused for an app that is not a debug build.
+until on_phone logcat -d | grep -q 'netcfgd[.]phone[.]alarms: .* stand' || [ "$looks" -ge 90 ]; do
 	sleep 2
 	looks=$((looks + 1))
 done
