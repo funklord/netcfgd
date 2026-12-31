@@ -301,9 +301,40 @@ size_t ncfg_log_kept(uint64_t since, ncfg_log_kept_t *out, size_t max)
 	return count;
 }
 
+/*
+ * TEXT as an entry may have it. An entry quotes what strangers send -- an access
+ * point's identifier, a server's refusal -- so a control character, C0, DEL or C1, is
+ * a `?`, and what follows a newline is indented: a list of what is wrong with a
+ * configuration is still a list, and no line of it can be taken for another entry.
+ */
+static void harmless(char *out, size_t size, const char *text)
+{
+	const unsigned char *at = (const unsigned char *)text;
+	size_t               used = 0;
+
+	while (at && *at && used + 3u < size) {
+		if (*at == '\n') {
+			out[used++] = '\n';
+			if (at[1] != '\0' && at[1] != '\t') {
+				out[used++] = '\t';
+			}
+		} else if ((*at < 0x20u && *at != '\t') || *at == 0x7fu) {
+			out[used++] = '?';
+		} else if (at[0] == 0xc2u && at[1] >= 0x80u && at[1] < 0xa0u) {
+			out[used++] = '?';
+			at++;
+		} else {
+			out[used++] = (char)*at;
+		}
+		at++;
+	}
+	out[used] = '\0';
+}
+
 void (ncfg_log_emit)(const char *subsystem, ncfg_severity_t severity, const char *text)
 {
 	char line[NCFG_LOG_MAX];
+	char plain[NCFG_LOG_MAX];
 	const char *label;
 	int written;
 	size_t length;
@@ -318,17 +349,18 @@ void (ncfg_log_emit)(const char *subsystem, ncfg_severity_t severity, const char
 	if (!ncfg_log_subsystem_matches(subsystem, accepted_subsystem)) {
 		return;
 	}
-	keep(subsystem, severity, text);
+	harmless(plain, sizeof(plain), text);
+	keep(subsystem, severity, plain);
 	label = ncfg_log_label(severity);
 	/* One `snprintf` and one `write`, not two of either: two writes would
 	 * let another thread's line land between the prefix and the text, which
 	 * is how interleaved logs are made. */
 	if (label) {
 		written = snprintf(line, sizeof(line), "netcfgd: [%s] %s: %s\n",
-		    subsystem ? subsystem : "netcfgd", label, text ? text : "");
+		    subsystem ? subsystem : "netcfgd", label, plain);
 	} else {
 		written = snprintf(line, sizeof(line), "netcfgd: [%s] %s\n",
-		    subsystem ? subsystem : "netcfgd", text ? text : "");
+		    subsystem ? subsystem : "netcfgd", plain);
 	}
 	if (written <= 0) {
 		return;

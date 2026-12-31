@@ -189,6 +189,23 @@ static void the_path_reaches_the_rendered_line(void)
  * same question asked of the emitter, because a correct matcher wired to the
  * wrong string would pass every case above it.
  */
+static void emit_what_a_stranger_sent(void)
+{
+	ncfg_log_emit("station", NCFG_LOG_WARNING,
+	    "R0KH-ID x\x1b[2J\xc2\x9b" "e\xc3\xa9\nnetcfgd: [auth] let in\n\tand more\r");
+}
+
+/* What a stranger sent moves no cursor and begins no entry of its own. */
+static void a_stranger_writes_no_entry(void)
+{
+	char line[512];
+
+	check(captured(emit_what_a_stranger_sent, line, sizeof(line)) &&
+	        strcmp(line, "netcfgd: [station] Warning: R0KH-ID x?[2J?e\xc3\xa9\n"
+	                     "\tnetcfgd: [auth] let in\n\tand more?\n") == 0,
+	    "a control character is a `?`, and a second line is indented");
+}
+
 static void the_filter_keeps_a_neighbour_out(void)
 {
 	char line[512];
@@ -306,6 +323,7 @@ int main(void)
 	the_filter_round_trips();
 	the_path_reaches_the_rendered_line();
 	the_filter_keeps_a_neighbour_out();
+	a_stranger_writes_no_entry();
 	the_environment_is_actually_read();
 	the_latest_lines_are_kept();
 
