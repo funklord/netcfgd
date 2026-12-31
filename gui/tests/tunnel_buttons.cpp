@@ -22,6 +22,7 @@
 #include "../src/devices_view.h"
 #include "../src/ncfg_connection.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -265,7 +266,7 @@ int main(int argc, char **argv)
 	check(said.contains(QStringLiteral("65536")) ? QStringLiteral("refused") : said,
 	    QStringLiteral("refused"), "one that is too long is refused, not cut");
 
-	auto *remove = view.findChild<QPushButton *>(QStringLiteral("tunnel_remove"));
+	auto *remove = view.findChild<QAction *>(QStringLiteral("tunnel_remove"));
 	reread();
 	check(QString::fromLatin1(select(table, QStringLiteral("ipsec0")) && !remove->isEnabled() ? "no" : "yes"),
 	    QStringLiteral("no"), "strongSwan's tunnel is not one to remove here");
@@ -273,14 +274,14 @@ int main(int argc, char **argv)
 	answers << QStringLiteral("yes");
 	looks = 0;
 	answering.start(10);
-	remove->click();
+	remove->trigger();
 	check(said.contains(QStringLiteral("was not added as a file here")) ? QStringLiteral("refused") : said,
 	    QStringLiteral("refused"), "nor is one somebody wrote by hand");
 	select(table, QStringLiteral("office"));
 	answers << QStringLiteral("yes");
 	looks = 0;
 	answering.start(10);
-	remove->click();
+	remove->trigger();
 	check(QFile::exists(stored) || QFile::exists(stored + QStringLiteral(".login")) ||
 	              QFile::exists(etc + QStringLiteral("/conf.d/office.conf"))
 	          ? said : QStringLiteral("gone"),

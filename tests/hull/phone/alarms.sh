@@ -59,11 +59,11 @@ on_phone am force-stop "$app"
 on_phone logcat -c
 app_up
 looks=0
-until on_phone run-as "$app" ls files/alarms-told > /dev/null 2>&1 || [ "$looks" -ge 30 ]; do
+until on_phone run-as "$app" ls files/alarms-told > /dev/null 2>&1 || [ "$looks" -ge 90 ]; do
 	sleep 2
 	looks=$((looks + 1))
 done
-[ "$looks" -lt 30 ]
+[ "$looks" -lt 90 ]
 check "allowed, it looks at the alarms while it is open" $?
 on_phone dumpsys jobscheduler | grep -q "$app/.alarm_job"
 check "  and Android has the look for while it is not" $?

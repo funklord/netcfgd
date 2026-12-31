@@ -15,10 +15,14 @@ extern "C" {
 #include "ncfg_wgquick.h"
 }
 
+#include <qtkit/qtkit_sheet.h>
+
+#include <QAction>
 #include <QFile>
 #include <QFileDialog>
 #include <QHash>
 #include <QInputDialog>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStringList>
@@ -52,10 +56,32 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 	new_button = new QPushButton(QStringLiteral("new device..."), this);
 	new_button->setObjectName(QStringLiteral("new_device"));
 	table->add_control(new_button);
+	/* **One button for what is done to a VPN now and then**: a button for each
+	 * made the page taller than a phone's window. */
+	auto *vpn_button = new QPushButton(tr("VPN..."), this);
+	vpn_button->setObjectName(QStringLiteral("vpn_menu"));
+	table->add_control(vpn_button);
+	auto *vpn_menu = new QMenu(tr("VPN"), this);
 	/* What a VPN's provider hands out is a file, and not the fields of a device. */
-	add_vpn_button = new QPushButton(QStringLiteral("add a VPN..."), this);
-	add_vpn_button->setObjectName(QStringLiteral("add_vpn"));
-	table->add_control(add_vpn_button);
+	QAction *add_vpn_action = vpn_menu->addAction(tr("add a VPN..."));
+	add_vpn_action->setObjectName(QStringLiteral("add_vpn"));
+	tunnel_device_action = vpn_menu->addAction(tr("let a device in..."));
+	tunnel_device_action->setObjectName(QStringLiteral("tunnel_device"));
+	tunnel_device_action->setToolTip(tr("Add a phone or a laptop to a WireGuard tunnel this "
+	                                    "machine serves"));
+	tunnel_device_action->setEnabled(false);
+	remove_vpn_action = vpn_menu->addAction(tr("remove VPN"));
+	remove_vpn_action->setObjectName(QStringLiteral("tunnel_remove"));
+	remove_vpn_action->setEnabled(false);
+	vpn_menu->setToolTipsVisible(true);
+	connect(vpn_button, &QPushButton::clicked, this, [vpn_button, vpn_menu]() {
+		qtkit_popup_menu(vpn_menu, vpn_button,
+		    vpn_button->mapToGlobal(QPoint(0, vpn_button->height())));
+	});
+	connect(add_vpn_action, &QAction::triggered, this, &ncfg_devices_view::add_vpn);
+	connect(tunnel_device_action, &QAction::triggered, this,
+	    &ncfg_devices_view::add_tunnel_device);
+	connect(remove_vpn_action, &QAction::triggered, this, &ncfg_devices_view::remove_vpn);
 	/* **Where a tunnel is brought up.** An IPsec tunnel's connection is
 	 * strongSwan's (0325), and until this the only way to ask for it from
 	 * netcfgd was `ncfg tunnel up` in a terminal. The device row is the
@@ -68,19 +94,6 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 	tunnel_down_button->setObjectName(QStringLiteral("tunnel_down"));
 	tunnel_down_button->setEnabled(false);
 	table->add_control(tunnel_down_button);
-	tunnel_device_button = new QPushButton(tr("let a device in..."), this);
-	tunnel_device_button->setObjectName(QStringLiteral("tunnel_device"));
-	tunnel_device_button->setToolTip(tr("Add a phone or a laptop to a WireGuard tunnel this "
-	                                    "machine serves"));
-	tunnel_device_button->setEnabled(false);
-	table->add_control(tunnel_device_button);
-	connect(tunnel_device_button, &QPushButton::clicked, this,
-	    &ncfg_devices_view::add_tunnel_device);
-	remove_vpn_button = new QPushButton(tr("remove VPN"), this);
-	remove_vpn_button->setObjectName(QStringLiteral("tunnel_remove"));
-	remove_vpn_button->setEnabled(false);
-	table->add_control(remove_vpn_button);
-	connect(remove_vpn_button, &QPushButton::clicked, this, &ncfg_devices_view::remove_vpn);
 
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
@@ -89,7 +102,6 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 	connect(configure_button, &QPushButton::clicked, this,
 	    &ncfg_devices_view::configure_selected);
 	connect(new_button, &QPushButton::clicked, this, &ncfg_devices_view::new_device);
-	connect(add_vpn_button, &QPushButton::clicked, this, &ncfg_devices_view::add_vpn);
 	connect(table, &ncfg_table_view::activated, this,
 	    &ncfg_devices_view::configure_selected);
 	connect(tunnel_up_button, &QPushButton::clicked, this, &ncfg_devices_view::tunnel_up);
@@ -108,9 +120,9 @@ void ncfg_devices_view::selection_changed()
 	                    kind == QStringLiteral("openvpn");
 	tunnel_up_button->setEnabled(tunnel);
 	tunnel_down_button->setEnabled(tunnel);
-	tunnel_device_button->setEnabled(kind == QStringLiteral("wireguard"));
+	tunnel_device_action->setEnabled(kind == QStringLiteral("wireguard"));
 	/* strongSwan's is not a file's that was added here. */
-	remove_vpn_button->setEnabled(tunnel && kind != QStringLiteral("xfrm"));
+	remove_vpn_action->setEnabled(tunnel && kind != QStringLiteral("xfrm"));
 }
 
 void ncfg_devices_view::tunnel_up()

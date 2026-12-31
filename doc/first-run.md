@@ -1041,8 +1041,8 @@ ncfg tunnel down office
 sudo ncfg tunnel remove office       # its keys too
 ```
 
-In the window it is *add a VPN...* under *machine*, *devices*, and *bring up*,
-*take down* and *remove VPN* beside it. The tray's menu has it under *VPN*.
+In the window it is under *VPN...* on the *devices* page of *machine*, to add and to
+remove, with *bring up* and *take down* beside it. The tray's menu has it under *VPN*.
 
 An OpenVPN file goes the same way, `office.ovpn`, with `--identity NAME` where it
 asks for a login. It is stored as a secret, and it has to hold everything itself: a
@@ -1061,8 +1061,8 @@ sudo ncfg apply
 ```
 
 It prints the phone's file and a code of it for WireGuard's app to scan, once: the
-key in it is kept nowhere. In the window it is *let a device in...* on the tunnel's
-row. Behind a home router, forward the tunnel's UDP port to this machine. Only the
+key in it is kept nowhere. In the window it is *let a device in...* under *VPN...* on the
+tunnel's row. Behind a home router, forward the tunnel's UDP port to this machine. Only the
 tunnel's own network goes through it; with `--everything` all of the phone's traffic
 does, and then this machine has to forward it and translate its address.
 

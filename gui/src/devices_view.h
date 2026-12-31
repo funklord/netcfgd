@@ -23,6 +23,7 @@
 #include <QList>
 #include <QWidget>
 
+class QAction;
 class QPushButton;
 class ncfg_connection;
 class ncfg_table_view;
@@ -69,11 +70,10 @@ private:
 	QList<ncfg_device_row> rows;
 	QPushButton *configure_button;
 	QPushButton *new_button;
-	QPushButton *add_vpn_button;
 	QPushButton *tunnel_up_button;
 	QPushButton *tunnel_down_button;
-	QPushButton *remove_vpn_button;
-	QPushButton *tunnel_device_button;
+	QAction *remove_vpn_action;
+	QAction *tunnel_device_action;
 
 	/* Enable what fits the selected row. */
 	void selection_changed();
