@@ -15,6 +15,7 @@ INCLUDEPATH += $$CLIENT_DIR $$PWD/../src/phone
 LIBS += $$CLIENT_DIR/libncfg_client.a
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += phone_alarms.cpp ../src/phone/alarm_book.cpp ../src/phone/alarm_watch.cpp
-HEADERS += ../src/phone/alarm_book.h ../src/phone/alarm_watch.h
+SOURCES += phone_alarms.cpp ../src/phone/alarm_book.cpp ../src/phone/alarm_watch.cpp \
+	../src/phone/phone_host.cpp
+HEADERS += ../src/phone/alarm_book.h ../src/phone/alarm_watch.h ../src/phone/phone_host.h
 include(../../qtkit/qtkit.pri)
