@@ -86,8 +86,9 @@ if [ "${2:-}" != cold ]; then
 fi
 if [ "$bad" = 0 ] && [ "${2:-}" != cold ]; then
 	for box in nas backup ml350; do
-		timeout 180 "$HULL" commit "$box" "netcfgd/home-$box-after" > "$v/commit.log" 2>&1 ||
-			{ cat "$v/commit.log"; bad=1; }
+		# A few seconds, and over three minutes on a machine at load 80 (2026-12-31).
+		timeout 600 "$HULL" commit "$box" "netcfgd/home-$box-after" > "$v/commit.log" 2>&1 ||
+			{ cat "$v/commit.log"; echo "home: $box could not be kept for the cold start"; bad=1; }
 	done
 fi
 [ "${2:-}" = cold ] || finish
