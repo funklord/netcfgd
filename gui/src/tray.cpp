@@ -2,6 +2,7 @@
  * tray.cpp -- the tray applet described in tray.h.
  */
 #include "tray.h"
+#include "portal_words.h"
 
 #include "add_network_dialog.h"
 #include "ncfg_connection.h"
@@ -14,7 +15,6 @@ extern "C" {
 #include <QAction>
 #include <QIcon>
 #include <QActionGroup>
-#include <QDesktopServices>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
@@ -115,11 +115,11 @@ ncfg_tray::ncfg_tray(ncfg_connection *connection, QObject *parent)
 
 	/* A captive portal in the way (10.1029): the one thing to do about it is
 	 * sign in, so it is the first entry while it stands. */
-	sign_in_action = menu->addAction(QStringLiteral("Sign in to this network..."));
+	sign_in_action = menu->addAction(ncfg_portal_words::sign_in());
 	sign_in_action->setVisible(false);
 	connect(sign_in_action, &QAction::triggered, this, [this]() {
 		if (!sign_in_url.isEmpty()) {
-			(void)QDesktopServices::openUrl(QUrl(sign_in_url));
+			(void)ncfg_portal_words::open(sign_in_url);
 		}
 	});
 
@@ -411,7 +411,7 @@ void ncfg_tray::show_state(const ncfg_tray_read &got)
 	 * first, which a person finds out from a page that will not load unless
 	 * something says so (10.1029). */
 	if (!state.portal_url.isEmpty()) {
-		line += QStringLiteral(" -- this network wants you to sign in first");
+		line += QStringLiteral(" -- ") + ncfg_portal_words::first();
 	}
 	sign_in_url = state.portal_url;
 	sign_in_action->setVisible(!sign_in_url.isEmpty());
@@ -495,9 +495,7 @@ QString ncfg_tray::notice_for(const ncfg_connectivity_row &before,
 	/* A sign-in wanted, or done (10.1029): news the rung alone does not
 	 * carry, since a portal leaves the machine routed throughout. */
 	if (before.portal_url.isEmpty() && !after.portal_url.isEmpty()) {
-		return QStringLiteral("%1 wants you to sign in before anything gets through. "
-		                      "\"Sign in to this network...\" in this menu opens its page.")
-		    .arg(after.label.isEmpty() ? after.portal_interface : after.label);
+		return ncfg_portal_words::wanted(after) + QLatin1Char(' ') + ncfg_portal_words::in_menu();
 	}
 	if (!before.portal_url.isEmpty() && after.portal_url.isEmpty() && after.connected) {
 		return QStringLiteral("Signed in: %1 lets traffic through now.")

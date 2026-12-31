@@ -58,6 +58,7 @@ class ncfg_wifi_view;
 class ncfg_events_view;
 class ncfg_plan_view;
 class ncfg_tray;
+class ncfg_internet_strip;
 
 class ncfg_main_window : public QMainWindow {
 	Q_OBJECT
@@ -221,6 +222,8 @@ private:
 	ncfg_plan_view    *plan;
 	ncfg_events_view  *events;
 	QLabel            *where;
+	/* What keeps the machine from the internet, above the tabs (10.1152). */
+	ncfg_internet_strip *internet;
 	QLabel            *status;
 
 	/* One remembered line per tab. Without it, switching tabs leaves the

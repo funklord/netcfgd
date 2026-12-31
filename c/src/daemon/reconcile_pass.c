@@ -883,6 +883,81 @@ static void say_what_is_broken(ncfg_reconcile_t *loop)
 }
 
 /*
+ * What the checks just learned, on this pass's own observation, and the
+ * verdict worked out again from it.
+ *
+ * The record is read back by the next observation, a whole tick of the loop
+ * away on a quiet machine: until then a window, a tray and `ncfg status` went on
+ * telling somebody who had just signed in to sign in (10.1151).
+ */
+static void show_portals(ncfg_reconcile_t *loop, const tellings_t *told)
+{
+	ncfg_observed_t *observed = loop->state->observed;
+	char             message[NCFG_ERROR_MAX];
+	size_t           at;
+	size_t           of;
+	int              moved = 0;
+
+	for (at = 0; observed && at < told->count; at++) {
+		ncfg_observed_hook_state_t *known = NULL;
+		char                       *value;
+
+		for (of = 0; of < observed->hook_state_count && !known; of++) {
+			if (observed->hook_state[of].phase == told->phase &&
+			    observed->hook_state[of].interface &&
+			    strcmp(observed->hook_state[of].interface, told->at[at].interface) == 0) {
+				known = &observed->hook_state[of];
+			}
+		}
+		if (known && known->value && strcmp(known->value, told->at[at].value) == 0) {
+			continue;
+		}
+		if (!known) {
+			ncfg_observed_hook_state_t *grown = realloc(observed->hook_state,
+			    (observed->hook_state_count + 1u) * sizeof(*grown));
+			char                       *interface = strdup(told->at[at].interface);
+
+			if (grown) {
+				observed->hook_state = grown;
+			}
+			if (!grown || !interface) {
+				free(interface);
+				continue;
+			}
+			known = &grown[observed->hook_state_count];
+			memset(known, 0, sizeof(*known));
+			known->interface = interface;
+			known->phase = told->phase;
+		}
+		value = strdup(told->at[at].value);
+		if (!value) {
+			/* A record without a value is not counted in. */
+			if (known == &observed->hook_state[observed->hook_state_count]) {
+				free(known->interface);
+			}
+			continue;
+		}
+		if (known == &observed->hook_state[observed->hook_state_count]) {
+			observed->hook_state_count++;
+		}
+		free(known->value);
+		known->value = value;
+		moved = 1;
+	}
+	if (!moved) {
+		return;
+	}
+	message[0] = '\0';
+	if (!ncfg_observe_derive(observed, loop->state->desired, message, sizeof(message))) {
+		ncfg_log_emitf("portal", NCFG_LOG_NOTE,
+		    "what the portal checks found is not in the status until the next observation: "
+		    "%s", message);
+		return;
+	}
+	say_what_is_broken(loop);
+}
+
+/*
  * Ask, once per joining, whether something is intercepting traffic.
  *
  * **Not a plan action.** A probe is not a change, so an action would run on
@@ -944,6 +1019,7 @@ static void portal_checks(ncfg_reconcile_t *loop)
 	/* The pass is over: what nobody asked about is ended (10.983). */
 	loop->world.portal(loop->world.context, NULL, NULL);
 	remember(loop->state->paths.run, &told);
+	show_portals(loop, &told);
 }
 
 /* ------------------------------------------------------------------------ *

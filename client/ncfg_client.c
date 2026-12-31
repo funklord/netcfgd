@@ -1789,7 +1789,19 @@ static int convert_connectivity(const ncfg_json_doc_t *doc, ncfg_connectivity_t 
 		out->portal_interface = strdup("");
 		out->portal_url = strdup("");
 	}
-	if (!out->portal_interface || !out->portal_url) {
+	/* And one from before 10.1152 nothing of what keeps the machine offline. */
+	uint32_t found = ncfg_json_member(doc, object, "diagnosis");
+	if (ncfg_json_type(doc, found) == NCFG_JSON_OBJECT) {
+		out->step = member_text(doc, found, "step");
+		out->what = member_text(doc, found, "what");
+		out->advice = member_text(doc, found, "advice");
+	} else {
+		out->step = strdup("");
+		out->what = strdup("");
+		out->advice = strdup("");
+	}
+	if (!out->portal_interface || !out->portal_url || !out->step || !out->what ||
+	    !out->advice) {
 		set_error(err, err_size, "out of memory");
 		return 0;
 	}
@@ -1805,6 +1817,9 @@ void ncfg_connectivity_free(ncfg_connectivity_t *connectivity)
 	free(connectivity->label);
 	free(connectivity->portal_interface);
 	free(connectivity->portal_url);
+	free(connectivity->step);
+	free(connectivity->what);
+	free(connectivity->advice);
 	memset(connectivity, 0, sizeof(*connectivity));
 }
 

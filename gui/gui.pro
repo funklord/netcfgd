@@ -214,6 +214,7 @@ SOURCES += \
 	src/hooks_view.cpp \
 	src/events_view.cpp \
 	src/main.cpp \
+	src/internet_strip.cpp \
 	src/main_window.cpp \
 	src/monitor_stream.cpp \
 	src/ncfg_connection.cpp \
@@ -285,7 +286,9 @@ HEADERS += \
 	src/bluetooth_view.h \
 	src/hooks_view.h \
 	src/events_view.h \
+	src/internet_strip.h \
 	src/main_window.h \
+	src/portal_words.h \
 	src/monitor_stream.h \
 	src/ncfg_connection.h \
 	src/pane_read.h \

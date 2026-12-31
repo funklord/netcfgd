@@ -150,6 +150,12 @@ struct ncfg_connectivity_row {
 	 * URL, which brings up its sign-in. Empty where none stands. */
 	QString     portal_interface;
 	QString     portal_url;
+	/* The first thing that keeps the machine from the internet (10.1152): the
+	 * step, "none" where nothing is seen broken, and the daemon's own words
+	 * for what it is and what to do. Empty from a daemon that does not say. */
+	QString     step;
+	QString     what;
+	QString     advice;
 };
 
 struct ncfg_link_row {

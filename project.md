@@ -7220,6 +7220,33 @@ once, under `connectivity`.
 Measured: `c/tests/diagnose_test.c`, a case for each step; `tests/live/internet.sh`,
 the kernel's own news of each against a second namespace as the router.
 
+## 10.1151 A sign-in wanted is said in the window, at a terminal and on a phone {#portal-everywhere}
+
+Status:  settled 2026-12-31
+Decides: portal-everywhere
+
+A captive portal was said by the tray alone (10.1029), and a phone has no tray. The
+window now has a line above its tabs, desktop and phone (`internet_strip`), there
+only while something is broken: a sign-in wanted, with a button that opens the page
+in the browser, or 10.1152's first broken step and what to do about it. "Why is there
+no internet?" in the Help menu, a phone's overflow menu, asks at any time and shows
+what was not checked where nothing is broken. While the line is up it asks again every
+ten seconds, because signing in is no event the daemon sends.
+
+**The tray's words, not a copy**: `portal_words.h` holds them for both. Only an `http`
+or `https` address is handed to the desktop, since the window may show another
+host's. On another machine the button is there too, and the line says to open the page
+on that machine or behind it: opened here it signs this one in.
+
+`ncfg status`, `ncfg explain` and the TUI say it as 10.1152's step.
+
+**Signing in is in the status at once.** The daemon wrote the portal's record and read
+it back at its next observation, so every client was told to sign in for up to a pass
+after somebody had. It now puts what a check found on the observation it has and works
+the verdict out again (`show_portals`).
+
+Measured: `gui/tests/window_internet`, both layouts; `tests/live/portal.sh`.
+
 ## 10.1149 qtkit 2a4da9a: ours dropped where qtkit has them, and a finger's sizes inside controls {#gui-qtkit-2a4da9a}
 
 Status:  settled 2026-12-28

@@ -545,6 +545,14 @@ typedef struct {
 	 * "" for both where none stands. */
 	char       *portal_interface;
 	char       *portal_url;
+	/* The first thing that keeps the machine from the internet (10.1152): the
+	 * step it breaks at ("radio", "router", "portal" and so on, "none" where
+	 * nothing is seen broken), and what it is and what to do about it, in the
+	 * daemon's own plain words. "" for all three from a daemon that does not
+	 * say. */
+	char       *step;
+	char       *what;
+	char       *advice;
 } ncfg_connectivity_t;
 
 /*

@@ -11,6 +11,7 @@
  * that a row losing a field on the way down shows up here.
  */
 
+#include "../src/portal_words.h"
 #include "../src/tray.h"
 
 #include <QApplication>
@@ -245,6 +246,10 @@ int main(int argc, char **argv)
 		check(ncfg_tray::notice_for(clear, behind).startsWith(
 		          QStringLiteral("Cafe wants you to sign in")),
 		      "a captive portal found is said, by the network's name");
+		/* The window's words (10.1151), and the menu entry by its own name. */
+		check(ncfg_tray::notice_for(clear, behind).startsWith(ncfg_portal_words::wanted(behind)) &&
+		          ncfg_tray::notice_for(clear, behind).contains(ncfg_portal_words::sign_in()),
+		      "  in the words the window has, naming the entry that opens the page");
 		check(ncfg_tray::notice_for(behind, clear).startsWith(QStringLiteral("Signed in: Cafe")),
 		      "  and signing in that clears it is said too");
 		check(ncfg_tray::notice_for(behind, behind).isEmpty(), "  and a portal still there is not news");

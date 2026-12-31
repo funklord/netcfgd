@@ -78,6 +78,10 @@ mkdir -p "$work/etc" "$work/run"
 
 export NCFG_CONFIG_DIR="$work/etc"
 export NCFG_RUN_DIR="$work/run"
+# A name server, whatever this machine has: without one that is what a person
+# is told first, and here it is the sign-in (10.1151).
+export NCFG_RESOLV_CONF="$work/resolv.conf"
+echo "nameserver 127.0.0.1" > "$NCFG_RESOLV_CONF"
 
 failures=0
 check() {
@@ -137,6 +141,7 @@ device portal0 {
 }
 interface portal0 {
 	config = "10.3.3.1/24"
+	routes = "default via 10.3.3.254"
 	# **Escaped, because this heredoc is unquoted.** It has to be, for \$log
 	# below -- and that means a backtick in a comment is command substitution:
 	# the shell ran \`report\` and \`reconcile\` as commands, printed "not
@@ -217,6 +222,15 @@ print((c.get("portal") or {}).get("url", ""))' 2>/dev/null || true
 check "the connectivity verdict names the portal by the url to open" \
 	"$(portal_said)" "http://127.0.0.1:8731/generate_204"
 
+# And a person at a terminal, who has no tray to be told by (10.1151): what the
+# network wants and the page to open, in `ncfg status` and on asking.
+check "\`ncfg status\` says the network wants a sign-in" \
+	"$("$build/ncfg" status 2>/dev/null |
+		grep -c '^internet: portal0 wants you to sign in before anything gets through' || true)" 1
+check "  and \`ncfg explain internet\` the page to open" \
+	"$("$build/ncfg" explain internet 2>/dev/null |
+		grep -c 'Open http://127.0.0.1:8731/generate_204 in a browser' || true)" 1
+
 # And NetworkManager's clients are told the same, as NM's own `PORTAL` (2),
 # which a desktop's applet turns into its sign-in prompt: the shim on a
 # private bus, read with gdbus. Skipped, saying so, where there is no bus.
@@ -258,6 +272,8 @@ done
 check "signing in -- the check clear -- is said" \
 	"$(grep -c 'portal0: the captive portal lets traffic through now' "$work/daemon.log" || true)" 1
 check "  and the verdict carries no portal" "$(portal_said)" ""
+check "  nor does \`ncfg status\` ask for a sign-in" \
+	"$("$build/ncfg" status 2>/dev/null | grep -c 'wants you to sign in' || true)" 0
 if [ -n "$address" ]; then
 	waited=0
 	while [ "$(nm_connectivity)" = 2 ] && [ "$waited" -lt 150 ]; do

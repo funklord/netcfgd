@@ -4,6 +4,7 @@
 #include "main_window.h"
 #include "another_host_dialog.h"
 #include "in_window.h"
+#include "internet_strip.h"
 #include "visit_login.h"
 
 /* C, as `ncfg_connection.h` includes `ncfg_client.h`: the client library's
@@ -117,6 +118,11 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	host_line->offer_copy();
 	where = host_line;
 	layout->addWidget(where);
+
+	/* What keeps the machine from the internet, under its name and above every
+	 * tab, and out of the way where nothing does (10.1151, 10.1152). */
+	internet = new ncfg_internet_strip(connection, central);
+	layout->addWidget(internet);
 
 	/* Each level asks the page in front alone for its height (10.1109). */
 	tabs = new qtkit_tabs(central);
@@ -331,6 +337,9 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 * drops `<...>` it does not know -- the half of the line a reader acts on.
 	 */
 	QMenu *help = menuBar()->addMenu(QStringLiteral("&Help"));
+	/* The question a person arrives with, answered at any time (10.1152): the
+	 * strip is there only while something is seen broken. */
+	help->addAction(tr("Why is there no &internet?"), internet, &ncfg_internet_strip::explain);
 	help->addAction(QStringLiteral("&About netcfgd"), this, [this]() {
 		ncfg_about(this, QStringLiteral("About netcfgd"),
 		    QStringLiteral("<p><b>netcfgd</b> %1</p>"
@@ -1380,6 +1389,7 @@ void ncfg_main_window::read_front()
 	if (tray) {
 		tray->refresh();
 	}
+	internet->refresh();
 
 	/* **Whichever tab is in front**, the estate is asked for its members:
 	 * a machine that joined reached neither the box nor the fleet tab from
