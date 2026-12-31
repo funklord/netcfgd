@@ -527,6 +527,9 @@ static void several_files_are_one_change(void)
 	char                 err[NCFG_ERROR_MAX] = "";
 
 	start_over();
+	/* As netcfgd writes it: a block written by hand is not changed for this. */
+	drop("conf.d/lan.conf");
+	put("conf.d/interface-eth0.conf", LAN, 0600);
 	stands();
 	ncfg_observed_free(state.observed);
 	state.observed = ncfg_observed_read(radio, strlen(radio), err, sizeof(err));

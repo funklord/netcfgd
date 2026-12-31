@@ -53,7 +53,7 @@ _ncfg_words() {
 	case "$count:$said" in
 	0:"") printf '%s\n' alarms apply block config confirm control draft explain firewall help hold holds host hosts join list log login modem monitor pair plan profile release reload reset revert secret show slot status switch together tui tunnel turn-off turn-on unifi uplink version visit visitor wait-online wifi ;;
 	1:"block ") printf '%s\n' fetch ;;
-	1:"config ") printf '%s\n' compare get list publish put rm ;;
+	1:"config ") printf '%s\n' backup compare get history list publish put restore rm ;;
 	1:"control ") printf '%s\n' set show user ;;
 	1:"draft ") printf '%s\n' write ;;
 	1:"explain ") printf '%s\n' address interface internet route ;;
@@ -78,10 +78,12 @@ _ncfg_words() {
 	1:"visit ") printf '%s\n' forget name ;;
 	1:"visitor ") printf '%s\n' address code forbid let ;;
 	1:"wifi ") printf '%s\n' activate add clients connect deactivate disconnect forget radios scan share status ;;
+	2:"config backup ") echo '<file>' ;;
 	2:"config compare ") _ncfg_hosts ;;
 	2:"config get ") ls "$_ncfg_dir/conf.d" 2>/dev/null | sed -n 's/\.conf$//p' ;;
 	2:"config publish ") echo '<file>' ;;
 	2:"config put ") ls "$_ncfg_dir/conf.d" 2>/dev/null | sed -n 's/\.conf$//p' ;;
+	2:"config restore ") echo '<file>' ;;
 	2:"config rm ") ls "$_ncfg_dir/conf.d" 2>/dev/null | sed -n 's/\.conf$//p' ;;
 	2:"explain address ") _ncfg_interfaces ;;
 	2:"explain interface ") _ncfg_interfaces ;;
