@@ -68,7 +68,8 @@ cleanup() {
 		waited=$((waited + 1)); [ "$waited" -gt 50 ] && break; sleep 0.1
 	done
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc" "$work/run"
 
 # Two scopes, because one is the case where a re-render could disagree with

@@ -20,7 +20,8 @@ helper="$repo/helper/netcfgd-modem-umbim"
 
 work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 export NCFG_RUN_DIR="$work/run"
 export UMBIM="$repo/tests/live/fake_umbim.sh"

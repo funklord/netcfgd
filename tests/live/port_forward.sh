@@ -69,7 +69,8 @@ cleanup() {
 	rm -rf "$work"
 	return 0
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 failures=0
 check() { # $1 what, $2 actual, $3 expected

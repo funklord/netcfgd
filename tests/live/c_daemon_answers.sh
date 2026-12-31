@@ -53,7 +53,8 @@ cleanup() {
 	[ -n "$c_pid" ] && wait "$c_pid" 2>/dev/null || true
 	rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 failures=0
 check() {

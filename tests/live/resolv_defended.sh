@@ -74,7 +74,8 @@ cleanup() {
 	wait "$daemon" 2>/dev/null || true
 	rm -rf "$work" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc" "$work/run" "$work/bin" "$work/run/dhcp"
 
 failures=0

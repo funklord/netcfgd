@@ -40,7 +40,8 @@ cleanup() {
 	fi
 	rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 ip link set lo up
 port=16161
 mkdir -p "$work/persist"

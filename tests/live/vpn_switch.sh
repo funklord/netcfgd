@@ -54,7 +54,8 @@ cleanup() {
 		sleep 0.1
 	done
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc/secrets" "$work/run" "$work/bin"
 chmod 700 "$work/etc/secrets"
 cp "$repo/tests/live/fake_openvpn.py" "$fake"

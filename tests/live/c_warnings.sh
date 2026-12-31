@@ -54,7 +54,8 @@ skip() {
 "$repo/c/ncfg" --version >/dev/null 2>&1 || skip "the C ncfg will not run here (a glibc build on musl)"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-c-warnings.XXXXXX")
 cleanup() { rm -rf "$work"; }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc" "$work/run"
 
 export NCFG_CONFIG_DIR="$work/etc"

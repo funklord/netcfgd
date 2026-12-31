@@ -33,7 +33,8 @@ command -v ip >/dev/null 2>&1 || skip "no ip(8)"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-unmanage.XXXXXX")
 cleanup() { rm -rf "$work"; }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc" "$work/run"
 
 export NCFG_CONFIG_DIR="$work/etc"

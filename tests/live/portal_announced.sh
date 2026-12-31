@@ -53,7 +53,8 @@ cleanup() {
 	sleep 0.5
 	rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc" "$work/run" "$work/bin" "$work/wpa"
 chmod 755 "$work"
 failures=0

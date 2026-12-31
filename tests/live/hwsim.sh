@@ -207,7 +207,8 @@ cleanup() {
 	fi
 	exit "$status"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 # -------------------------------------------------------------- the radios
 

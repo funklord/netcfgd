@@ -70,7 +70,8 @@ cleanup() {
 	wait "$daemon" 2>/dev/null || true
 	rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 check() {
 	if [ "$2" = "$3" ]; then

@@ -69,7 +69,8 @@ cleanup() {
 	umount "$work/noexec" 2>/dev/null || true
 	rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc" "$work/run" "$work/bin" "$work/noexec"
 
 export NCFG_CONFIG_DIR="$work/etc"

@@ -85,7 +85,8 @@ cleanup() {
 	done
 	return 0
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc/conf.d" "$work/run"
 
 export NCFG_CONFIG_DIR="$work/etc"

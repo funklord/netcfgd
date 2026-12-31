@@ -91,7 +91,8 @@ cleanup() {
 	stop_clients
 	rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 failures=0
 contains() {

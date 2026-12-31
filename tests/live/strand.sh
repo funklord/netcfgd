@@ -42,7 +42,8 @@ ip link del wgprobe 2>/dev/null || true
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-strand.XXXXXX")
 cleanup() { rm -rf "$work"; }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc/secrets" "$work/run"
 
 export NCFG_CONFIG_DIR="$work/etc"

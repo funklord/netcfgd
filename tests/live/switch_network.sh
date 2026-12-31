@@ -150,7 +150,8 @@ cleanup() {
 		sleep 0.1
 	done
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 mkdir -p "$work/etc" "$work/run" "$work/ctrl" "$work/sys/wlan0/wireless" "$work/runroot"
 cp "$repo/tests/live/fake_supplicant.py" "$work/fake_supplicant"

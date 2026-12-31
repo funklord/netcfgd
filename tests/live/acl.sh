@@ -64,7 +64,8 @@ cleanup() {
 		echo "note: $work outlived five seconds of trying to remove it" >&2
 	fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc/secrets" "$work/run/hostapd"
 
 failures=0

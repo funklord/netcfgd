@@ -95,7 +95,8 @@ cleanup() {
 	case "$work" in /tmp/ncfg-suspend.*) rm -rf "$work" ;; esac
 	exit "$status"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 cat > "$work/asleep.c" <<'C'
 #include <stdio.h>

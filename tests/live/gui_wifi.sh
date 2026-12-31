@@ -150,7 +150,8 @@ cleanup() {
 	[ -n "$dummy" ] && ip link del "$dummy" 2>/dev/null
 	return 0
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 dummy=
 ip link add radio0 type dummy 2>/dev/null ||

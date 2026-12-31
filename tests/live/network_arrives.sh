@@ -103,7 +103,8 @@ cleanup() {
 		sleep 0.1
 	done
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 mkdir -p "$work/etc/conf.d" "$work/etc/secrets" "$work/run" "$work/ctrl" \
 	"$work/sys/wlan0/wireless" "$work/runroot"

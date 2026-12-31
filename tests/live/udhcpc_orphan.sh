@@ -84,7 +84,8 @@ carrying() {
 	true
 }
 
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 ip link add probe0 type dummy 2>/dev/null || skip "cannot create a dummy link"
 ip link set probe0 up

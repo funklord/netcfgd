@@ -43,7 +43,8 @@ cleanup() {
 	wait 2>/dev/null || true
 	rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$work/etc/secrets" "$work/etc/conf.d" "$work/run" "$work/wpa"
 chmod 700 "$work/etc/secrets"
 export NCFG_CONFIG_DIR="$work/etc"

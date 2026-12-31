@@ -113,7 +113,8 @@ cleanup() {
 	done
 	rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 check() {
 	if [ "$2" = "$3" ]; then

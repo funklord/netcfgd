@@ -51,7 +51,8 @@ cleanup() {
 	rm -rf "$work"
 	exit "$status"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 mkdir -p "$work/bin" "$work/run/modem" "$work/gpio" "$work/sys"
 ln -s "$fake" "$work/bin/gpioset"
