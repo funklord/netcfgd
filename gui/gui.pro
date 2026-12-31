@@ -186,6 +186,7 @@ SOURCES += \
 	src/meshes_view.cpp \
 	src/config_view.cpp \
 	src/explain_dialog.cpp \
+	src/log_dialog.cpp \
 	src/global_view.cpp \
 	src/modems_view.cpp \
 	src/stations_view.cpp \
@@ -257,6 +258,7 @@ HEADERS += \
 	src/meshes_view.h \
 	src/config_view.h \
 	src/explain_dialog.h \
+	src/log_dialog.h \
 	src/global_view.h \
 	src/modems_view.h \
 	src/stations_view.h \

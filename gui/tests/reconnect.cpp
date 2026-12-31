@@ -14,14 +14,17 @@
  */
 
 #include "../src/events_view.h"
+#include "../src/log_dialog.h"
 #include "../src/ncfg_connection.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QThread>
 
@@ -65,7 +68,7 @@ static QString start(QProcess *daemon, const QString &work)
 	if (!conf.open(QIODevice::WriteOnly)) {
 		return QString();
 	}
-	conf.write("global { control { view = \"any\" } }\n");
+	conf.write("global {\n\tcontrol {\n\t\tview = \"any\"\n\t\troot = \"any\"\n\t}\n}\n");
 	conf.close();
 
 	QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
@@ -127,6 +130,21 @@ int main(int argc, char **argv)
 	QList<ncfg_link_row> links;
 	check(connection.links(&links, &error), "and answers a question", error);
 	check(connection.is_open(), "and says it is open");
+
+	/* What the daemon wrote to its log, in the dialog the events tab opens (10.1167). */
+	{
+		ncfg_log_dialog dialog(&connection);
+		const auto     *table = dialog.findChild<QTableWidget *>();
+		const int       all = table ? table->rowCount() : 0;
+		bool            wide = false;
+
+		for (int row = 0; row < all; row++) {
+			wide = wide || !table->item(row, 3)->text().isEmpty();
+		}
+		check(all > 0 && wide, "the dialog shows the daemon's own log lines");
+		dialog.findChild<QCheckBox *>(QStringLiteral("log_trouble"))->setChecked(true);
+		check(table && table->rowCount() < all, "and fewer once only trouble is asked for");
+	}
 
 	/* What the window hears changes by, from the same daemon. */
 	ncfg_events_view events(&connection);

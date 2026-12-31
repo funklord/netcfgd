@@ -7073,6 +7073,28 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1167 The daemon's latest log lines are answered on the socket {#log-request}
+
+Status:  settled 2026-12-31
+Decides: log-request
+
+What netcfgd did and why was in the journal, and only there. A phone has none to open, a window
+showing another host none of that host's, and OpenWrt's is a small ring shared with everything
+else. So the daemon keeps its newest 200 lines and the `log` request answers them: `ncfg log`,
+`ncfg log --at HOST`, and *What netcfgd has been doing...* on the window's events tab, on a phone
+and for another host alike.
+
+- **What is kept is what was accepted and written**, so the answer holds nothing the journal does
+  not, and `--log-level` governs both. A text over 399 bytes is cut here and whole there.
+- **`admin`, like the hooks' scripts**: the lines name networks, hosts and users. A host whose
+  remote policy has it closed refuses, and says the tier.
+- **Fixed memory, 200 lines of 440-odd bytes, and no mutex**: the daemon starts programs by `fork`,
+  and a child must not wait for a lock another thread held. A flag is tried a bounded number of
+  times and the line then left out of the ring; it is on stderr either way.
+- **Not a stream, and no file**: `since` lets a client ask for what is new, and the journal is
+  where history lives.
+- Asking writes no line of its own at the default level: a window asking would fill what it reads.
+
 ## 10.1166 Dynamic DNS is a hook that is shipped, not a client in the daemon {#dynamic-dns-hook}
 
 Status:  settled 2026-12-31
@@ -9951,7 +9973,8 @@ afterwards. No passphrase, so `security { type = "owe" }` networks go to the sta
   (AKM 18 against its access point, the MIC by OpenSSL's HMAC-SHA256), `station_wire_test.c` and
   `station_process_test.c`; on hull, hostapd's `wpa_key_mgmt=OWE` joined (AKM `00-0f-ac-18`,
   `[MFP]`), traffic across it and a group rekey, and a WPA2 network not taken for an OWE one.
-  Not yet: OWE's transition mode (an open BSS pointing at a hidden OWE one), and groups 20, 21.
+  OWE's transition mode (an open BSS pointing at a hidden OWE one) is 10.1107. Not yet: groups
+  20, 21.
 
 ## 10.1101 hostup is fuzznet's procedure; netcfgd only judges who may {#hostup-fuzznets}
 
@@ -10308,7 +10331,7 @@ it must to keep netifd away, and with it the one thing that kept the WAN apart a
 - Rejected: **keeping `network` enabled with netifd told to do nothing** -- netifd is what
   netcfgd's selection stands down (10.746, 10.874), and a running netifd reads as holding the
   interfaces. **Describing the switch in netcfgd's file** (a `swconfig` block over swconfig's
-  netlink, 10.1094) is the larger answer and stays open: it is what a router whose VLANs netcfgd should
+  netlink) is the larger answer, built since as 10.1094: it is what a router whose VLANs netcfgd should
   change wants, and what a DSA switch already has, as a VLAN-filtering bridge's ports.
 - Not done: a change to the switch sections is loaded by netcfgd's start only, not by `ncfg
   reload`, which reads netcfgd's file and not /etc/config/network.
@@ -16427,8 +16450,8 @@ has nothing to enforce it with, and refusing it would break every such host
 the moment the estate named a printer. A host with a firewall compiles all of
 them; one with links in zones and no firewall is still refused, as before.
 
-Not built: a zone whose hosts change, which is slots' work (0340) -- `hosts =
-["@slot:NAME"]` would make membership live without a recompile. A cap on a
+A zone whose hosts change, slots' work (0340), was not built here: `hosts =
+["@slot:NAME"]`, whose membership is live without a recompile, is 10.933. A cap on a
 zone of hosts followed, 10.931.
 
 `lower_test`: a staff link reaching two printers by address, the reply rule,
@@ -16534,7 +16557,7 @@ in the kernel in that order, the guest link out by the uplink and only replies
 back, the guest link into the LAN with replies only, and a second plan with
 nothing to do.
 
-**Next, not built:** a zone naming hosts by address (on slots). The
+**Next:** a zone naming hosts by address, built in 10.930. The
 per-client cap whose "who" a zone now is (10.911) is built, 10.928. **The cap's design,
 decided 2026-11-24:** `zone "guest" { client_limit = "5mbit" }`, compiled to
 two drop rules per link of the zone -- out by it, a meter keyed on the
@@ -16906,7 +16929,7 @@ installed-path check names `/bin/mkdir` as the system's and now strips
 systemd's `+` prefix as it did `-`. The earlier HOME check (10.677) asked where
 the store is, never whether the sandbox lets the daemon reach it.
 
-**Recorded, not built: the face for a client that is not root.**
+**Recorded here, built in 10.919: the face for a client that is not root.**
 raidcfgd's second observation: a client at the desk reads `store=` from
 `/run/netcfgd/node` and then `<store>/face`, which is under /root and
 unreadable to it, so it falls back to netcfgd's own socket -- and where
@@ -17057,8 +17080,7 @@ removal, the static-value refusal and a network refused.
 
 **Open:** the narrower tier, "this slot
 and nothing else", waits for a writer that is not an operator; zones (layer
-three) are not built -- what a zone is waits on the holder (the register) --
-and presets (layer two) are, in 10.910. `ncfg status` lists each slot's
+three) are built in 10.927, and presets (layer two) in 10.910. `ncfg status` lists each slot's
 members under its rule, by address: what is left of a member's lifetime would
 change the observation every second, so it is not shown.
 
@@ -18581,7 +18603,7 @@ with it? Measured on `tests/ipsec/fulltunnel.sh`'s setup in Alpine 3.21:
 `--terminate --ike <connection>` took everything down. So bringing a tunnel
 up needs the child's name, and taking it down only the connection's.
 
-The design that follows, not built: the `xfrm` block gains `connection` and
+The design that follows, built since (0325, `ncfg tunnel`): the `xfrm` block gains `connection` and
 `child` -- what `swanctl --initiate --child <child> --ike <connection>` and
 `--terminate --ike <connection>` take -- and a typed request (0117's shape: no
 configuration text, a device name and up or down) runs those two as root, in

@@ -62,6 +62,7 @@
 #define NCFG_LOG_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 /*
  * The longest line this will render, including the prefix and the newline.
@@ -311,5 +312,31 @@ void ncfg_out_writef(const char *format, ...);
 /* `puts`, for a program that may be at the sharp end of a pipe. The empty
  * string writes a blank line, which is what `println!()` spells. */
 void ncfg_out_line(const char *text);
+
+/*
+ * The latest lines, kept in memory (project.md 10.1167): what the `log` request
+ * answers, for a person whose window, phone or `ncfg --at` is not at this
+ * machine's journal. What is kept is what was accepted and written to stderr,
+ * so it holds nothing the journal does not. A text longer than a line here is
+ * cut, and the whole of it is in the journal.
+ */
+#define NCFG_LOG_KEPT_LINES 200u
+#define NCFG_LOG_KEPT_TEXT  400u
+
+typedef struct {
+	uint64_t        number; /* from 1, at the program's start */
+	int64_t         at_ms;  /* the clock's milliseconds since 1970 */
+	ncfg_severity_t severity;
+	char            subsystem[NCFG_LOG_SUBSYSTEM_MAX];
+	char            text[NCFG_LOG_KEPT_TEXT];
+} ncfg_log_kept_t;
+
+/*
+ * Copies up to `max` kept lines with a number above `since`, oldest first, and
+ * returns how many; where there are more, the newest `max`. A `since` above
+ * every number is from a program that has been started again since, and reads
+ * as 0.
+ */
+size_t ncfg_log_kept(uint64_t since, ncfg_log_kept_t *out, size_t max);
 
 #endif /* NCFG_LOG_H */

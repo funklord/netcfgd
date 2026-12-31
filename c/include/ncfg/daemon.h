@@ -707,6 +707,10 @@ int ncfg_daemon_together_encode(const ncfg_together_t *together, ncfg_buf_t *out
 int ncfg_daemon_firewall_import_encode(const ncfg_firewall_import_t *import, ncfg_buf_t *out,
     char *err, size_t err_size);
 
+/* The kept log lines (log.h), as the `log` response (10.1167). */
+int ncfg_daemon_log_encode(const ncfg_log_kept_t *lines, size_t count, ncfg_buf_t *out, char *err,
+    size_t err_size);
+
 /*
  * Every hook the document declares, as the `hooks` response.
  *

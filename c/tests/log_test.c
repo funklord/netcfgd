@@ -23,6 +23,7 @@
  */
 #include "ncfg/log.h"
 
+#include <fcntl.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -240,6 +241,63 @@ static void the_environment_is_actually_read(void)
 	ncfg_log_accept_subsystem(NULL);
 }
 
+/* The lines kept in memory: numbered, newest last, no more than the ring, cut whole. */
+static void the_latest_lines_are_kept(void)
+{
+	static ncfg_log_kept_t lines[NCFG_LOG_KEPT_LINES + 8u];
+	static char            wide[NCFG_LOG_KEPT_TEXT * 2u];
+	uint64_t               last;
+	size_t                 count;
+	size_t                 at;
+	int                    quiet;
+	int                    shown;
+
+	count = ncfg_log_kept(0u, lines, NCFG_LOG_KEPT_LINES);
+	last = count ? lines[count - 1u].number : 0u;
+	ncfg_log_emit("dhcp/wan0", NCFG_LOG_WARNING, "no answer");
+	ncfg_log_emit("dhcp/wan0", NCFG_LOG_DEBUG, "not accepted");
+	count = ncfg_log_kept(last, lines, NCFG_LOG_KEPT_LINES);
+	check(count == 1u && lines[0].number == last + 1u && lines[0].severity == NCFG_LOG_WARNING &&
+	        strcmp(lines[0].subsystem, "dhcp/wan0") == 0 && strcmp(lines[0].text, "no answer") == 0 &&
+	        lines[0].at_ms > 0,
+	    "a line accepted is kept, one refused is not");
+	check(ncfg_log_kept(last + 1u, lines, NCFG_LOG_KEPT_LINES) == 0u, "nothing after the newest");
+	check(ncfg_log_kept(last + 500u, lines, NCFG_LOG_KEPT_LINES) >= 1u,
+	    "a number from before a restart starts over");
+
+	/* Two hundred lines nobody reads the test for. */
+	quiet = open("/dev/null", O_WRONLY);
+	shown = dup(2);
+	if (quiet >= 0 && shown >= 0) {
+		(void)dup2(quiet, 2);
+	}
+	for (at = 0; at < NCFG_LOG_KEPT_LINES + 5u; at++) {
+		ncfg_log_emitf("plan", NCFG_LOG_NOTE, "line %u", (unsigned)at);
+	}
+	count = ncfg_log_kept(0u, lines, NCFG_LOG_KEPT_LINES + 8u);
+	check(count == NCFG_LOG_KEPT_LINES && strcmp(lines[0].text, "line 5") == 0 &&
+	        strcmp(lines[count - 1u].text, "line 204") == 0,
+	    "the ring holds the newest, oldest first");
+	count = ncfg_log_kept(0u, lines, 3u);
+	check(count == 3u && strcmp(lines[0].text, "line 202") == 0, "asked for fewer, the newest");
+
+	/* Two-byte characters after one byte, so the cut falls inside one. */
+	wide[0] = 'x';
+	for (at = 1; at + 2u < sizeof(wide); at += 2u) {
+		wide[at] = (char)0xc3;
+		wide[at + 1u] = (char)0xa5;
+	}
+	ncfg_log_emit("plan", NCFG_LOG_NOTE, wide);
+	if (quiet >= 0 && shown >= 0) {
+		(void)dup2(shown, 2);
+		(void)close(shown);
+		(void)close(quiet);
+	}
+	count = ncfg_log_kept(0u, lines, 1u);
+	check(count == 1u && strlen(lines[0].text) == NCFG_LOG_KEPT_TEXT - 1u - (NCFG_LOG_KEPT_TEXT % 2u),
+	    "a long text is cut between characters");
+}
+
 int main(void)
 {
 	a_filter_matches_its_own_level_and_below();
@@ -249,6 +307,7 @@ int main(void)
 	the_path_reaches_the_rendered_line();
 	the_filter_keeps_a_neighbour_out();
 	the_environment_is_actually_read();
+	the_latest_lines_are_kept();
 
 	printf("log_test: %d check(s)\n", checks);
 	if (failures == 0) {

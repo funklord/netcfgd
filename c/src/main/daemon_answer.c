@@ -273,6 +273,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_VISITOR_LET:
 	case NCFG_PROTO_REQ_TOGETHER:
 	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
+	case NCFG_PROTO_REQ_LOG:
 	case NCFG_PROTO_REQ_HOOK_LIST:
 	case NCFG_PROTO_REQ_EXPLAIN:
 	case NCFG_PROTO_REQ_PROBE_LIST:
@@ -1659,6 +1660,27 @@ static int answer_unifi_fingerprint(ncfg_proto_str_t which, ncfg_buf_t *out, cha
 }
 
 /*
+ * The latest lines of this daemon's log (10.1167). Reading them writes no line of
+ * its own: a window asking every few seconds would fill what it reads.
+ */
+static int answer_log(ncfg_proto_int_t since, ncfg_buf_t *out, char *err, size_t err_size)
+{
+	ncfg_log_kept_t *lines = calloc(NCFG_LOG_KEPT_LINES, sizeof(*lines));
+	size_t           count;
+	int              wrote;
+
+	if (!lines) {
+		ncfg_error_set(err, err_size, "out of memory reading the log");
+		return 0;
+	}
+	count = ncfg_log_kept(since.present && since.value > 0 ? (uint64_t)since.value : 0u, lines,
+	    NCFG_LOG_KEPT_LINES);
+	wrote = ncfg_daemon_log_encode(lines, count, out, err, err_size);
+	free(lines);
+	return wrote;
+}
+
+/*
  * Every hook the document declares, with the script that would run.
  *
  * Read from disk at the moment it is asked for rather than remembered, which
@@ -2033,6 +2055,8 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_together(desk, &request->u.together, out, err, err_size);
 	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
 		return answer_unifi_fingerprint(request->u.name, out, err, err_size);
+	case NCFG_PROTO_REQ_LOG:
+		return answer_log(request->u.since, out, err, err_size);
 	case NCFG_PROTO_REQ_HOOK_LIST:
 		return answer_hook_list(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_EXPLAIN:

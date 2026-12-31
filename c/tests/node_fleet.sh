@@ -159,6 +159,10 @@ check $? "ncfg modem --at A is answered by A ($(head -c 50 "$R/modem.out"))"
 XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" reload --at "$host" > "$R/reload.out" 2>&1
 [ $? -ne 0 ] && grep -q '`admin` tier' "$R/reload.out"
 check $? "  ncfg reload --at A is refused by A's closed remote root tier"
+# The log (10.1167) names networks and users, so it is `admin` there too.
+XDG_RUNTIME_DIR=$R/xdg timeout 60 "$C" log --at "$host" > "$R/log.out" 2>&1
+[ $? -ne 0 ] && grep -q '`admin` tier' "$R/log.out"
+check $? "  and so is ncfg log --at A"
 XDG_RUNTIME_DIR=$R/xdg timeout 10 "$C" show --at "$host" 2>&1 | grep -q 'works on this machine'
 check $? "  a command that works here is refused with --at, not done here"
 XDG_RUNTIME_DIR=$R/xdg timeout 10 "$C" apply --at "$host" 2>&1 | grep -q 'confirm-within'

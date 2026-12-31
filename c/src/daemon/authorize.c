@@ -207,7 +207,10 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	 * secret, but it turns the daemon into a probe of what this host reaches,
 	 * and it is wanted only by whoever writes a `unifi` block -- which is
 	 * `config_put`'s tier. */
-	[NCFG_PROTO_REQ_UNIFI_FINGERPRINT] = NCFG_TIER_ROOT
+	[NCFG_PROTO_REQ_UNIFI_FINGERPRINT] = NCFG_TIER_ROOT,
+	/* The machine keeps its journal from an ordinary user, and this is the
+	 * same lines: what runs, for whom, and every address seen (10.1167). */
+	[NCFG_PROTO_REQ_LOG] = NCFG_TIER_ROOT
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)

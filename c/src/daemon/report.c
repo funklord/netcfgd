@@ -568,3 +568,28 @@ int ncfg_daemon_modems_encode(const ncfg_proto_modem_t *modems, size_t count, nc
 	ncfg_json_write_object_end(&writer);
 	return finish(&writer, out, "modems", err, err_size);
 }
+
+int ncfg_daemon_log_encode(const ncfg_log_kept_t *lines, size_t count, ncfg_buf_t *out, char *err,
+    size_t err_size)
+{
+	ncfg_json_writer_t writer;
+	size_t             at;
+
+	ncfg_json_write_init(&writer, out);
+	ncfg_json_write_object_begin(&writer);
+	ncfg_json_write_member_string(&writer, "response", "log");
+	ncfg_json_write_key(&writer, "lines");
+	ncfg_json_write_array_begin(&writer);
+	for (at = 0u; at < count; at++) {
+		ncfg_json_write_object_begin(&writer);
+		ncfg_json_write_member_int(&writer, "number", (int64_t)lines[at].number);
+		ncfg_json_write_member_int(&writer, "at_ms", lines[at].at_ms);
+		ncfg_json_write_member_string(&writer, "level", ncfg_log_name((int)lines[at].severity));
+		ncfg_json_write_member_string(&writer, "subsystem", lines[at].subsystem);
+		ncfg_json_write_member_string(&writer, "text", lines[at].text);
+		ncfg_json_write_object_end(&writer);
+	}
+	ncfg_json_write_array_end(&writer);
+	ncfg_json_write_object_end(&writer);
+	return finish(&writer, out, "log", err, err_size);
+}

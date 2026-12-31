@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 /*
@@ -216,6 +217,90 @@ const char *ncfg_log_accepted_subsystem(void)
 	return accepted_subsystem;
 }
 
+/*
+ * The kept lines, a ring. The slot of line `number` is `number % LINES`.
+ *
+ * **A flag spun on and given up, rather than a mutex.** The daemon starts
+ * programs by `fork`, and a child whose parent's other thread held a mutex at
+ * that moment would wait for it for good at its first line. Given up, a line is
+ * missing here and is on stderr all the same.
+ */
+static ncfg_log_kept_t kept[NCFG_LOG_KEPT_LINES];
+static uint64_t        kept_last;
+static atomic_flag     kept_busy = ATOMIC_FLAG_INIT;
+
+static int kept_take(void)
+{
+	int tries;
+
+	for (tries = 0; tries < 100000; tries++) {
+		if (!atomic_flag_test_and_set_explicit(&kept_busy, memory_order_acquire)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* `text` into `out`, cut where a character begins. */
+static void copy_cut(char *out, size_t size, const char *text)
+{
+	size_t length = strlen(text);
+
+	if (length >= size) {
+		length = size - 1u;
+		while (length > 0u && ((unsigned char)text[length] & 0xc0u) == 0x80u) {
+			length--;
+		}
+	}
+	memcpy(out, text, length);
+	out[length] = '\0';
+}
+
+static void keep(const char *subsystem, ncfg_severity_t severity, const char *text)
+{
+	struct timespec  now = { 0, 0 };
+	ncfg_log_kept_t *line;
+
+	(void)clock_gettime(CLOCK_REALTIME, &now);
+	if (!kept_take()) {
+		return;
+	}
+	kept_last++;
+	line = &kept[kept_last % NCFG_LOG_KEPT_LINES];
+	line->number = kept_last;
+	line->at_ms = (int64_t)now.tv_sec * 1000 + (int64_t)(now.tv_nsec / 1000000);
+	line->severity = severity;
+	copy_cut(line->subsystem, sizeof(line->subsystem), subsystem ? subsystem : "netcfgd");
+	copy_cut(line->text, sizeof(line->text), text ? text : "");
+	atomic_flag_clear_explicit(&kept_busy, memory_order_release);
+}
+
+size_t ncfg_log_kept(uint64_t since, ncfg_log_kept_t *out, size_t max)
+{
+	uint64_t first;
+	uint64_t number;
+	size_t   count = 0;
+
+	if (!out || max == 0u || !kept_take()) {
+		return 0;
+	}
+	if (since > kept_last) {
+		since = 0;
+	}
+	first = since + 1u;
+	if (kept_last >= NCFG_LOG_KEPT_LINES && first <= kept_last - NCFG_LOG_KEPT_LINES) {
+		first = kept_last - NCFG_LOG_KEPT_LINES + 1u;
+	}
+	if (kept_last >= max && first <= kept_last - max) {
+		first = kept_last - max + 1u;
+	}
+	for (number = first; number <= kept_last; number++) {
+		out[count++] = kept[number % NCFG_LOG_KEPT_LINES];
+	}
+	atomic_flag_clear_explicit(&kept_busy, memory_order_release);
+	return count;
+}
+
 void (ncfg_log_emit)(const char *subsystem, ncfg_severity_t severity, const char *text)
 {
 	char line[NCFG_LOG_MAX];
@@ -233,6 +318,7 @@ void (ncfg_log_emit)(const char *subsystem, ncfg_severity_t severity, const char
 	if (!ncfg_log_subsystem_matches(subsystem, accepted_subsystem)) {
 		return;
 	}
+	keep(subsystem, severity, text);
 	label = ncfg_log_label(severity);
 	/* One `snprintf` and one `write`, not two of either: two writes would
 	 * let another thread's line land between the prefix and the text, which

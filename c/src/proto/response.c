@@ -38,6 +38,7 @@ static const char *const response_names[NCFG_PROTO_RESP_COUNT] = {
 	"visitor",
 	"together",
 	"fingerprint",
+	"log",
 };
 
 static const char *const event_names[NCFG_PROTO_EVENT_COUNT] = {
@@ -569,6 +570,41 @@ static int decode_hooks(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_respo
 	return 1;
 }
 
+static int decode_log(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_response_t *out)
+{
+	const char            *what = "a `log` response";
+	const char            *one = "a log line";
+	uint32_t               array;
+	size_t                 count;
+	size_t                 at;
+	void                  *block;
+	ncfg_proto_log_line_t *items;
+
+	if (!list_of(dec, object, "lines", 1, what, sizeof(*items), &array, &count, &block)) {
+		return 0;
+	}
+	items = block;
+	for (at = 0; at < count; at++) {
+		uint32_t         entry;
+		ncfg_proto_int_t number;
+		ncfg_proto_int_t when;
+
+		if (!element(dec, array, at, "`lines`", &entry) ||
+		    !ncfg_proto_get_int(dec, entry, "number", 1, one, &number) ||
+		    !ncfg_proto_get_int(dec, entry, "at_ms", 1, one, &when) ||
+		    !ncfg_proto_get_str(dec, entry, "level", 1, one, &items[at].level) ||
+		    !ncfg_proto_get_str(dec, entry, "subsystem", 1, one, &items[at].subsystem) ||
+		    !ncfg_proto_get_str(dec, entry, "text", 1, one, &items[at].text)) {
+			return 0;
+		}
+		items[at].number = number.value;
+		items[at].at_ms = when.value;
+	}
+	out->u.log.items = items;
+	out->u.log.count = count;
+	return 1;
+}
+
 static int decode_probes(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_response_t *out)
 {
 	const char *what = "a `probes` response";
@@ -718,6 +754,8 @@ int ncfg_proto_decode_response(ncfg_proto_dec_t *dec, uint32_t object, ncfg_prot
 		        &out->u.together.moves_to);
 	case NCFG_PROTO_RESP_HOOKS:
 		return decode_hooks(dec, object, out);
+	case NCFG_PROTO_RESP_LOG:
+		return decode_log(dec, object, out);
 	case NCFG_PROTO_RESP_PROBES:
 		return decode_probes(dec, object, out);
 	case NCFG_PROTO_RESP_RADIOS:

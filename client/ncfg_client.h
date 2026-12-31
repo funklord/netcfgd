@@ -1954,6 +1954,23 @@ int ncfg_client_unifis(ncfg_client_t *client, ncfg_unifis_t *out, char *err, siz
 int ncfg_client_unifi_fingerprint(ncfg_client_t *client, const char *url, char **certificate,
                                   char *err, size_t err_size);
 
+/* One line of the daemon's log (project.md 10.1167). */
+typedef struct {
+	int64_t at_ms; /* the daemon's clock, milliseconds since 1970 */
+	char   *level; /* "critical", "error", "warning", "note", "info" ... */
+	char   *subsystem;
+	char   *text;
+} ncfg_log_entry_t;
+
+typedef struct {
+	ncfg_log_entry_t *items;
+	size_t            count;
+} ncfg_log_entries_t;
+
+void ncfg_log_entries_free(ncfg_log_entries_t *entries);
+/* The latest lines the daemon keeps in memory, oldest first. Needs `admin`. */
+int ncfg_client_log(ncfg_client_t *client, ncfg_log_entries_t *out, char *err, size_t err_size);
+
 /* One bluetooth device the configuration declares. */
 typedef struct {
 	char *id;

@@ -20,3 +20,8 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 SOURCES += node_connection.cpp ../src/ncfg_connection.cpp ../src/events_view.cpp \
            ../src/monitor_stream.cpp
 HEADERS += ../src/ncfg_connection.h ../src/events_view.h ../src/monitor_stream.h
+
+# What the events tab opens: the daemon's log, a table in a dialog (10.1167).
+SOURCES += ../src/log_dialog.cpp ../src/table_view.cpp ../src/in_window.cpp ../src/layout.cpp
+HEADERS += ../src/log_dialog.h ../src/table_view.h
+include(../../qtkit/qtkit.pri)

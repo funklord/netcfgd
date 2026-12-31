@@ -1256,6 +1256,28 @@ bool ncfg_connection::config_put_confirmed(const QString &name, const QString &t
 	return false;
 }
 
+bool ncfg_connection::log(QList<ncfg_log_row> *out, QString *error)
+{
+	char               message[NCFG_ERROR_MAX] = "not connected";
+	ncfg_log_entries_t found = {};
+
+	out->clear();
+	if (!client || !ncfg_client_log(client, &found, message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	for (size_t i = 0; i < found.count; i++) {
+		const ncfg_log_entry_t &one = found.items[i];
+
+		out->append({ one.at_ms, QString::fromUtf8(one.level), QString::fromUtf8(one.subsystem),
+		    QString::fromUtf8(one.text) });
+	}
+	ncfg_log_entries_free(&found);
+	return true;
+}
+
 bool ncfg_connection::firewall_import(ncfg_firewall_import_rows *out, QString *error)
 {
 	char          message[NCFG_ERROR_MAX] = "not connected";

@@ -65,6 +65,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"visitor_let",
 	"together",
 	"unifi_fingerprint",
+	"log",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -89,6 +90,7 @@ static const char *const members_profile_save[] = { "name", "replace" };
 static const char *const members_radio_set[] = { "interface", "activate" };
 static const char *const members_slot_set[] = { "slot", "address", "add", "lifetime" };
 static const char *const members_url[] = { "url" };
+static const char *const members_since[] = { "since" };
 
 typedef struct {
 	const char *const *names;
@@ -161,6 +163,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	LIST(members_name),     /* visitor_let */
 	LIST(members_together),
 	LIST(members_url),      /* unifi_fingerprint */
+	LIST(members_since),    /* log */
 };
 
 #undef LIST
@@ -339,6 +342,9 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		break;
 	case NCFG_PROTO_REQ_CONFIRM:
 		member_int_if(writer, "reached", request->u.reached);
+		break;
+	case NCFG_PROTO_REQ_LOG:
+		member_int_if(writer, "since", request->u.since);
 		break;
 	case NCFG_PROTO_REQ_APPLY:
 		member_int_if(writer, "confirm", request->u.apply.confirm);
@@ -730,6 +736,11 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 		break;
 	case NCFG_PROTO_REQ_CONFIRM:
 		if (!ncfg_proto_get_int(dec, object, "reached", 0, what, &out->u.reached)) {
+			return 0;
+		}
+		break;
+	case NCFG_PROTO_REQ_LOG:
+		if (!ncfg_proto_get_int(dec, object, "since", 0, what, &out->u.since)) {
 			return 0;
 		}
 		break;

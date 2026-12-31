@@ -361,6 +361,10 @@ typedef enum {
 	 * a client with no TLS of its own or on another machine. The URL in
 	 * `u.name`, as the member `url`. */
 	NCFG_PROTO_REQ_UNIFI_FINGERPRINT,
+	/* The daemon's latest log lines, for whoever is not at the machine's own
+	 * journal (10.1167). `u.since`, as the member `since`: only lines after
+	 * that one, absent for all that are kept. */
+	NCFG_PROTO_REQ_LOG,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -543,6 +547,8 @@ typedef struct {
 		ncfg_proto_radio_set_t    radio_set;
 		ncfg_proto_tunnel_set_t   tunnel_set;
 		ncfg_proto_slot_set_t     slot_set;
+		/* log */
+		ncfg_proto_int_t          since;
 	} u;
 } ncfg_proto_request_t;
 
@@ -598,6 +604,8 @@ typedef enum {
 	NCFG_PROTO_RESP_TOGETHER,
 	/* `unifi_fingerprint`'s answer: the URL and "sha256:..." (10.1123). */
 	NCFG_PROTO_RESP_FINGERPRINT,
+	/* `log`'s answer, oldest first (10.1167). */
+	NCFG_PROTO_RESP_LOG,
 	NCFG_PROTO_RESP_COUNT
 } ncfg_proto_response_kind_t;
 
@@ -807,6 +815,16 @@ typedef struct {
 	unsigned char    readable;
 } ncfg_proto_hook_t;
 
+/* One line of the daemon's log. `number` counts from 1 at the daemon's start,
+ * so a number lower than one already seen is a daemon started again. */
+typedef struct {
+	int64_t          number;
+	int64_t          at_ms; /* the clock's milliseconds since 1970 */
+	ncfg_proto_str_t level; /* log.h's word for the severity */
+	ncfg_proto_str_t subsystem;
+	ncfg_proto_str_t text;
+} ncfg_proto_log_line_t;
+
 typedef struct {
 	ncfg_proto_str_t interface;
 	unsigned char    activated;
@@ -910,6 +928,10 @@ typedef struct {
 			ncfg_proto_str_t url;
 			ncfg_proto_str_t certificate;
 		} fingerprint;
+		struct {
+			const ncfg_proto_log_line_t *items;
+			size_t                       count;
+		} log;
 	} u;
 } ncfg_proto_response_t;
 

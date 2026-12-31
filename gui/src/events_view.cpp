@@ -4,10 +4,13 @@
 #include "events_view.h"
 
 #include "counted.h"
+#include "in_window.h"
+#include "log_dialog.h"
 #include "ncfg_connection.h"
 
 #include <QFontDatabase>
 #include <QListWidget>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QTime>
 #include <QTimer>
@@ -51,6 +54,16 @@ ncfg_events_view::ncfg_events_view(ncfg_connection *connection, QWidget *parent)
 	lines->setTextElideMode(Qt::ElideNone);
 	lines->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
 	layout->addWidget(lines);
+
+	auto *log = new QPushButton(tr("What netcfgd has been doing..."), this);
+
+	log->setObjectName(QStringLiteral("events_log"));
+	layout->addWidget(log, 0, Qt::AlignLeft);
+	connect(log, &QPushButton::clicked, this, [this]() {
+		ncfg_log_dialog dialog(this->connection, this);
+
+		ncfg_exec(&dialog);
+	});
 
 	stream = new ncfg_monitor_stream(this);
 	connect(stream, &ncfg_monitor_stream::arrived, this, &ncfg_events_view::arrived);

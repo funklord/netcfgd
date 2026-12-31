@@ -88,7 +88,7 @@ static void detail(const char *what, const char *why)
 /* What the file holds, and what this must therefore produce. Asserted rather
  * than assumed: a builder that wrote 61 lines over a 68-line file would be a
  * silent truncation of the frozen surface. */
-#define WITNESS_COUNT 83u
+#define WITNESS_COUNT 85u
 
 static char  *lines[WITNESS_LINES];
 /* What this build produced, in the order it produced it. The file is written
@@ -249,7 +249,7 @@ static void the_requests(void)
 		ncfg_buf_free(&out);
 		ncfg_proto_message_free(&message);
 	}
-	check(made_count == 50u, "the first 50 lines are requests, each re-encoded here");
+	check(made_count == 51u, "the first 51 lines are requests, each re-encoded here");
 	for (; at < line_count; at++) {
 		if (strncmp(lines[at], "{\"request\":", 11u) == 0) {
 			check(0, "and no request line sits below them, which the order needs");
@@ -820,6 +820,15 @@ static void the_file_listings(void)
 	    err);
 	ncfg_buf_free(&out);
 
+	{
+		static ncfg_log_kept_t line = { 42u, 1798674675123, NCFG_LOG_WARNING, "dhcp/wan0",
+			"no answer in 30 s; asking again" };
+
+		ncfg_buf_init(&out, 0);
+		one("log", ncfg_daemon_log_encode(&line, 1u, &out, err, sizeof(err)), &out, err);
+		ncfg_buf_free(&out);
+	}
+
 	/* A rule left out carries its line, and something to know has none. */
 	memset(&import, 0, sizeof(import));
 	import.text = (char *)(uintptr_t)"firewall { }\n";
@@ -1067,7 +1076,7 @@ int main(int argc, char **argv)
 	stop_fakes();
 	testdir_remove(testdir_path);
 
-	check(made_count == WITNESS_COUNT, "this build produces all 83 lines of the witness");
+	check(made_count == WITNESS_COUNT, "this build produces all 85 lines of the witness");
 	if (made_count != WITNESS_COUNT) {
 		printf("  %zu produced, %zu in the file\n", made_count, line_count);
 	}

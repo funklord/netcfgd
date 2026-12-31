@@ -778,6 +778,14 @@ struct ncfg_firewall_import_rows {
 	QStringList notes;
 };
 
+/* One line of the daemon's log (10.1167). */
+struct ncfg_log_row {
+	qint64  at_ms = 0;
+	QString level;
+	QString subsystem;
+	QString text;
+};
+
 struct ncfg_firewall_count_row {
 	qulonglong packets = 0;
 	qulonglong bytes = 0;
@@ -1806,6 +1814,8 @@ public:
 	    unsigned seconds, QString *error);
 	/* The firewall the machine runs in iptables, as netcfgd's (10.1057). */
 	bool firewall_import(ncfg_firewall_import_rows *out, QString *error);
+	/* The latest lines of the daemon's log, oldest first (10.1167). Needs `root`. */
+	bool log(QList<ncfg_log_row> *out, QString *error);
 	/* Take a drop-in away, by the name it was stored under. Needs `root`.
 	 *
 	 * **No view offers this yet**, and that is deliberate: the window writes

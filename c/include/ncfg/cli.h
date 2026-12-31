@@ -1104,6 +1104,10 @@ int ncfg_cli_pair(const ncfg_cli_options_t *options, const char **positional, si
 int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size);
 
+/* `ncfg log`: the daemon's latest log lines (10.1167). */
+int ncfg_cli_log(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size);
+
 /* `ncfg visitor`: who from outside the estate may log in here, and what finds
  * this machine; and `ncfg visit`: logging in to somebody else's, for as long as
  * it runs (10.1049). */

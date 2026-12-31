@@ -72,6 +72,8 @@ print(out.decode(errors=\"replace\").strip())
 		done
 		ask "{\"request\":\"hello\"}" > "$d/hello.after"
 		ask "{\"request\":\"hook_list\"}" > "$d/hook.after"
+		# The same lines from the daemon as it wrote (10.1167), its times aside.
+		timeout 10 "${1%/*}/ncfg" log --run-dir "$d/run" > "$d/kept" 2>&1
 		kill -TERM $pid 2>/dev/null
 		wait $pid 2>/dev/null
 	' sh "$N" "$d" "$3"
@@ -94,6 +96,8 @@ grep -q 'not permitted' "$R/taken/hook.after"
 check $? "  and an admin request is refused"
 grep -q 'who may ask on .*remote.sock is as the configuration has it now' "$R/taken/log"
 logged $? "  and the log says the socket follows it"
+grep -q '^20.* \[control\] .*who may ask on .*remote.sock is as the configuration has it now' "$R/taken/kept"
+logged $? "  which \`ncfg log\` reads back from the daemon"
 
 if [ $failed -ne 0 ]; then
 	for c in given taken; do echo "== $c log"; tail -20 "$R/$c/log"; done

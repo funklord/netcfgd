@@ -27,3 +27,8 @@ HEADERS += ../src/ncfg_connection.h ../src/events_view.h ../src/monitor_stream.h
 # build, so these probes tested the GUI against a daemon nothing installs --
 # and one that has never heard of `dhcp_server` (doc/journal.md 10.606).
 DEFINES += NETCFGD_BINARY=\\\"$$PWD/../../c/netcfgd\\\"
+
+# What the events tab opens: the daemon's log, a table in a dialog (10.1167).
+SOURCES += ../src/log_dialog.cpp ../src/table_view.cpp ../src/in_window.cpp ../src/layout.cpp
+HEADERS += ../src/log_dialog.h ../src/table_view.h
+include(../../qtkit/qtkit.pri)

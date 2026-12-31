@@ -5360,6 +5360,65 @@ int ncfg_client_unifi_fingerprint(ncfg_client_t *client, const char *url, char *
 	return 1;
 }
 
+void ncfg_log_entries_free(ncfg_log_entries_t *entries)
+{
+	if (!entries) {
+		return;
+	}
+	for (size_t i = 0; i < entries->count; i++) {
+		free(entries->items[i].level);
+		free(entries->items[i].subsystem);
+		free(entries->items[i].text);
+	}
+	free(entries->items);
+	entries->items = NULL;
+	entries->count = 0;
+}
+
+int ncfg_client_log(ncfg_client_t *client, ncfg_log_entries_t *out, char *err, size_t err_size)
+{
+	if (!out) {
+		set_error(err, err_size, "no result to fill in");
+		return 0;
+	}
+	out->items = NULL;
+	out->count = 0;
+
+	ncfg_json_doc_t *doc = ncfg_client_request(client, "{\"request\":\"log\"}", err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+
+	uint32_t lines = ncfg_json_member(doc, ncfg_json_root(doc), "lines");
+	uint32_t count = ncfg_json_count(doc, lines);
+	if (!count) {
+		/* A daemon told to log errors only may have written none. */
+		ncfg_json_free(doc);
+		return 1;
+	}
+	out->items = calloc(count, sizeof(*out->items));
+	if (!out->items) {
+		set_error(err, err_size, "out of memory");
+		ncfg_json_free(doc);
+		return 0;
+	}
+	out->count = count;
+	for (uint32_t i = 0; i < count; i++) {
+		uint32_t entry = ncfg_json_at(doc, lines, i);
+
+		out->items[i].at_ms = ncfg_json_int(doc, ncfg_json_member(doc, entry, "at_ms"), 0);
+		out->items[i].level = member_text(doc, entry, "level");
+		out->items[i].subsystem = member_text(doc, entry, "subsystem");
+		out->items[i].text = member_text(doc, entry, "text");
+	}
+	ncfg_json_free(doc);
+	return 1;
+}
+
 void ncfg_bluetooths_free(ncfg_bluetooths_t *devices)
 {
 	if (!devices) {
