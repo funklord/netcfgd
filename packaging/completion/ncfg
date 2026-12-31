@@ -1,0 +1,159 @@
+# bash completion for ncfg.
+# Made by tool/completion.py from `ncfg --help`: change that text, then run
+# `tool/completion.py --write`. Nothing here asks netcfgd anything, so a prompt
+# never waits on it; see the tool for where each word comes from.
+_ncfg_files() {
+	find "$_ncfg_dir" -maxdepth 4 -name '*.conf' -exec cat {} + 2>/dev/null
+}
+_ncfg_blocks() {
+	_ncfg_files | sed -n -e "s/^[[:space:]]*$1[[:space:]]*\"\([^\"]*\)\".*/\1/p" \
+		-e "s/^[[:space:]]*$1[[:space:]][[:space:]]*\([^\"{[:space:]]*\)[[:space:]]*{.*/\1/p" | sort -u
+}
+# With the devices configured and not made, as a VPN that is down is not.
+_ncfg_interfaces() {
+	{ ls /sys/class/net; _ncfg_blocks device; } 2>/dev/null | grep -v '^bonding_masters$' | sort -u
+}
+_ncfg_radios() {
+	local one=
+	ls /sys/class/net 2>/dev/null | while IFS= read -r one; do
+		[ -e "/sys/class/net/$one/phy80211" ] && printf '%s\n' "$one"
+	done
+}
+# Of this user's own node, and only where it is running: the kernel lists the
+# socket while something holds it.
+_ncfg_hosts() {
+	local at="/tmp/fuzznet-$(id -u)/fuzznetd.sock"
+	[ -n "$XDG_RUNTIME_DIR" ] && at="$XDG_RUNTIME_DIR/fuzznet/fuzznetd.sock"
+	grep -qF " $at" /proc/net/unix 2>/dev/null || return 0
+	timeout 1 ncfg hosts </dev/null 2>/dev/null
+}
+_ncfg_words() {
+	local _ncfg_dir="${NCFG_CONFIG_DIR:-/etc/netcfgd}" said= count=0 value= word=
+	for word in "$@"; do
+		if [ -n "$value" ]; then
+			[ "$value" = --config-dir ] && _ncfg_dir=$word
+			value=
+			continue
+		fi
+		case "$word" in
+		--admin|--allow-disruption|--anonymous-identity|--at|--ca-cert|--client-cert|--config-dir|--confirm-within|--eap|--factory-dir|--id|--identity|--in|--interface|--laptop|--metric|--no-rollback|--phase2|--reason|--restart-wedged|--run-dir|--strand-credentials|--view) value=$word ;;
+		-?*) ;;
+		*) said="$said$word "; count=$((count + 1)) ;;
+		esac
+	done
+	case "$value" in
+	'') ;;
+	--eap) printf '%s\n' peap ttls tls pwd; return ;;
+	--ca-cert|--client-cert|--config-dir|--factory-dir|--run-dir) echo '<file>'; return ;;
+	--at|--no-rollback) _ncfg_hosts; return ;;
+	--allow-disruption|--interface|--restart-wedged|--strand-credentials) _ncfg_interfaces; return ;;
+	--admin|--laptop|--view) printf '%s\n' root any; return ;;
+	*) return ;;
+	esac
+	case "$count:$said" in
+	0:"") printf '%s\n' alarms apply block config confirm control draft explain firewall help hold holds host hosts join list log login modem monitor pair plan profile release reload reset revert secret show slot status switch together tui tunnel turn-off turn-on unifi uplink version visit visitor wait-online wifi ;;
+	1:"block ") printf '%s\n' fetch ;;
+	1:"config ") printf '%s\n' compare get list publish put rm ;;
+	1:"control ") printf '%s\n' set show user ;;
+	1:"draft ") printf '%s\n' write ;;
+	1:"explain ") printf '%s\n' address interface internet route ;;
+	1:"firewall ") printf '%s\n' import ;;
+	1:"hold ") _ncfg_hosts ;;
+	1:"holds ") _ncfg_hosts ;;
+	1:"hosts ") printf '%s\n' let member ;;
+	1:"list ") printf '%s\n' pack ;;
+	1:"login ") printf '%s\n' add certificate check list password remove ;;
+	1:"modem ") printf '%s\n' status ;;
+	1:"pair ") printf '%s\n' confirm join list open revoke ;;
+	1:"profile ") printf '%s\n' delete get list save set unset ;;
+	1:"release ") _ncfg_hosts ;;
+	1:"secret ") printf '%s\n' get seal set ;;
+	1:"slot ") printf '%s\n' add remove ;;
+	1:"switch ") printf '%s\n' neighbours show ;;
+	1:"together ") echo '<file>' ;;
+	1:"tunnel ") printf '%s\n' add down remove up ;;
+	1:"turn-off ") _ncfg_hosts ;;
+	1:"turn-on ") _ncfg_hosts ;;
+	1:"unifi ") printf '%s\n' devices fingerprint ;;
+	1:"visit ") printf '%s\n' forget name ;;
+	1:"visitor ") printf '%s\n' address code forbid let ;;
+	1:"wifi ") printf '%s\n' activate add clients connect deactivate disconnect forget radios scan share status ;;
+	2:"config compare ") _ncfg_hosts ;;
+	2:"config get ") ls "$_ncfg_dir/conf.d" 2>/dev/null | sed -n 's/\.conf$//p' ;;
+	2:"config publish ") echo '<file>' ;;
+	2:"config put ") ls "$_ncfg_dir/conf.d" 2>/dev/null | sed -n 's/\.conf$//p' ;;
+	2:"config rm ") ls "$_ncfg_dir/conf.d" 2>/dev/null | sed -n 's/\.conf$//p' ;;
+	2:"explain address ") _ncfg_interfaces ;;
+	2:"explain interface ") _ncfg_interfaces ;;
+	2:"explain route ") _ncfg_interfaces ;;
+	2:"firewall import ") printf '%s\n' take ;;
+	2:"hosts let ") _ncfg_hosts ;;
+	2:"hosts member ") _ncfg_hosts ;;
+	2:"list pack ") echo '<file>' ;;
+	2:"login certificate ") printf '%s\n' add ;;
+	2:"profile delete ") ls "$_ncfg_dir/profile" /usr/share/netcfgd/profile 2>/dev/null | grep -v -e ':$' -e '^$' | sort -u ;;
+	2:"profile save ") ls "$_ncfg_dir/profile" /usr/share/netcfgd/profile 2>/dev/null | grep -v -e ':$' -e '^$' | sort -u ;;
+	2:"profile set ") ls "$_ncfg_dir/profile" /usr/share/netcfgd/profile 2>/dev/null | grep -v -e ':$' -e '^$' | sort -u ;;
+	2:"secret get ") _ncfg_files | grep -o '@secret:[A-Za-z0-9._-]*' | sed 's/^@secret://' | sort -u ;;
+	2:"secret set ") _ncfg_files | grep -o '@secret:[A-Za-z0-9._-]*' | sed 's/^@secret://' | sort -u ;;
+	2:"switch neighbours ") _ncfg_blocks managed_switch ;;
+	2:"switch show ") _ncfg_blocks managed_switch ;;
+	2:"tunnel add ") echo '<file>' ;;
+	2:"tunnel down ") _ncfg_interfaces ;;
+	2:"tunnel remove ") _ncfg_interfaces ;;
+	2:"tunnel up ") _ncfg_interfaces ;;
+	2:"unifi devices ") _ncfg_blocks unifi ;;
+	2:"visitor address ") printf '%s\n' none ;;
+	2:"visitor code ") printf '%s\n' new ;;
+	2:"wifi activate ") _ncfg_radios ;;
+	2:"wifi clients ") _ncfg_radios ;;
+	2:"wifi connect ") _ncfg_blocks network ;;
+	2:"wifi deactivate ") _ncfg_radios ;;
+	2:"wifi disconnect ") _ncfg_radios ;;
+	2:"wifi forget ") _ncfg_blocks network ;;
+	2:"wifi scan ") _ncfg_radios ;;
+	2:"wifi status ") _ncfg_radios ;;
+	3:"config put "*" ") echo '<file>' ;;
+	3:"control user "*" ") printf '%s\n' none view laptop admin default ;;
+	3:"hosts let "*" ") printf '%s\n' admin default laptop none view ;;
+	3:"list pack "*" ") echo '<file>' ;;
+	3:"visitor let "*" ") printf '%s\n' admin laptop view ;;
+	3:"wifi connect "*" ") _ncfg_radios ;;
+	4:"login certificate add "*" ") echo '<file>' ;;
+	4:"control user "*" "*" ") printf '%s\n' estate ;;
+	esac
+}
+_ncfg_options() {
+	printf '%s\n' --allow-disruption --at --config-dir --confirm-within --factory-dir --help --in --json --no-rollback --oneshot --reason --replace --restart-wedged --run-dir --strand-credentials --yes -h
+	case " $* " in
+	*' wifi add '*) printf '%s\n' --anonymous-identity --ca-cert --client-cert --eap --guests --hidden --id --identity --interface --metric --open --owe --phase2 --wpa2 --wpa3 ;;
+	*' control set '*) printf '%s\n' --view --laptop --admin ;;
+	esac
+}
+
+_ncfg() {
+	local current="${COMP_WORDS[COMP_CWORD]}" line quote= word
+	COMPREPLY=()
+	case "$current" in
+	-*) line=$(_ncfg_options "${COMP_WORDS[@]:1:COMP_CWORD-1}") ;;
+	*) line=$(_ncfg_words "${COMP_WORDS[@]:1:COMP_CWORD-1}") ;;
+	esac
+	# A name may have a space in it, and may be typed in quotes.
+	case "$current" in
+	[\"\']*) quote=1; current=${current#?} ;;
+	esac
+	while IFS= read -r word; do
+		if [ "$word" = '<file>' ]; then
+			compopt -o filenames 2>/dev/null
+			while IFS= read -r word; do
+				COMPREPLY+=("$word")
+			done < <(compgen -f -- "$current")
+			return
+		fi
+		if [ -n "$word" ] && [ "${word:0:${#current}}" = "$current" ]; then
+			[ -n "$quote" ] || printf -v word %q "$word"
+			COMPREPLY+=("$word")
+		fi
+	done <<< "$line"
+}
+complete -F _ncfg ncfg

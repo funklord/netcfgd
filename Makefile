@@ -364,6 +364,10 @@ PREFIX  ?= /usr
 SBINDIR ?= $(PREFIX)/sbin
 BINDIR  ?= $(PREFIX)/bin
 DATADIR ?= $(PREFIX)/share
+# Where bash-completion and zsh look. Debian's zsh reads its packages' files from
+# a directory of its own, which debian/rules names.
+BASH_COMPLETION_DIR ?= $(DATADIR)/bash-completion/completions
+ZSH_COMPLETION_DIR ?= $(DATADIR)/zsh/site-functions
 # The profiles under packaging/profile that the package ships, each one file
 # named 10-NAME.conf. Shipped ones cannot be deleted, only shadowed (10.1040).
 SHIPPED_PROFILES = offline cable-then-wifi keep-connections any-network
@@ -458,6 +462,12 @@ install:
 	install -d $(DESTDIR)$(PREFIX)/lib/modprobe.d
 	install -m 0644 packaging/modprobe/netcfgd-helpers.conf \
 		$(DESTDIR)$(PREFIX)/lib/modprobe.d/netcfgd-helpers.conf
+	@# Tab after `ncfg`, made from its help by tool/completion.py (10.1160).
+	install -d $(DESTDIR)$(BASH_COMPLETION_DIR) $(DESTDIR)$(ZSH_COMPLETION_DIR)
+	install -m 0644 packaging/completion/ncfg \
+		$(DESTDIR)$(BASH_COMPLETION_DIR)/ncfg
+	install -m 0644 packaging/completion/_ncfg \
+		$(DESTDIR)$(ZSH_COMPLETION_DIR)/_ncfg
 	@echo "install: netcfgd and ncfg installed; no init glue"
 	@echo "install:   $(SYSCONFDIR)/netcfgd/netcfgd.conf.example documents every feature"
 	@echo "install:   make install-systemd | install-openrc | install-procd"
@@ -1273,6 +1283,10 @@ uninstall-icons:
 	done
 
 packaging:
+	@# What Tab offers is made from the help, and the help has every verb and
+	@# option there is; then the scripts themselves, run (10.1160).
+	@python3 tool/completion.py
+	@bash tests/completion.sh
 	@# install and uninstall must agree, checked statically so it runs
 	@# everywhere rather than only where a full install works.
 	@python3 tool/uninstall_gate.py
@@ -4662,6 +4676,8 @@ uninstall:
 	rm -f $(DESTDIR)$(LIBEXECDIR)/netcfgd/dhcpcd-hook
 	rm -f $(DESTDIR)$(LIBEXECDIR)/netcfgd/ipsec-updown
 	rm -f $(DESTDIR)$(PREFIX)/lib/modprobe.d/netcfgd-helpers.conf
+	rm -f $(DESTDIR)$(BASH_COMPLETION_DIR)/ncfg
+	rm -f $(DESTDIR)$(ZSH_COMPLETION_DIR)/_ncfg
 	@# Named, and removed only if this is the last thing in it -- the directory
 	@# is netcfgd's, so an empty one is ours to take away and a non-empty one
 	@# holds something a later version installed that this uninstall does not

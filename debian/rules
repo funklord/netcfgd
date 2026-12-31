@@ -77,7 +77,9 @@ ifneq (,$(TDE_PROFILE))
 endif
 
 override_dh_auto_install:
-	$(MAKE) install DESTDIR=$(CURDIR)/debian/netcfgd PREFIX=/usr
+	@# zsh reads its packages' completions from a directory of Debian's own.
+	$(MAKE) install DESTDIR=$(CURDIR)/debian/netcfgd PREFIX=/usr \
+		ZSH_COMPLETION_DIR=/usr/share/zsh/vendor-completions
 	$(MAKE) install-systemd DESTDIR=$(CURDIR)/debian/netcfgd
 	$(MAKE) install-sysvinit DESTDIR=$(CURDIR)/debian/netcfgd
 	# Link-detection scripts. Executable, because netcfgd runs them, and

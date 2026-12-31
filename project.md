@@ -7372,6 +7372,30 @@ grew by 16 KB of text.
 `c/tests/share_test.c` composes, installs and compiles each case; `make hull-share` has a phone
 join, lease and get out translated, a revert, and a guest who gets out and no further;
 `gui/tests/share_load.cpp` the window's half.
+## 10.1160 Tab after `ncfg`, from its help {#ncfg-completion}
+
+Status:  settled 2026-12-31
+Decides: ncfg-completion
+
+bash and zsh complete `ncfg`: verbs, what follows each, options, an option's values, and this
+machine's own names. `tool/completion.py` makes both scripts from the help text, which is the
+only table the CLI has, and they are committed, so neither `make` nor a package needs python.
+
+- **It cannot drift.** `make packaging` makes them again and compares, and holds the help to the
+  dispatcher and the parser: a verb or an option taken and not in the help is refused by name.
+  `wifi radios`, `activate` and `deactivate`, `pair join`, `--interface` and `--in` were not in
+  the help, and are.
+- **A prompt never waits on netcfgd.** Interfaces and radios are read from /sys; networks,
+  profiles, drop-ins, secrets and switches from the configuration files, so a user who may not
+  read those is offered none. **Only the estate's hosts are asked for**, of this user's own node
+  where the kernel lists its socket, for a second at most; none is started for it.
+- `make install` places them (`BASH_COMPLETION_DIR`, `ZSH_COMPLETION_DIR`), and the Debian
+  package puts zsh's where Debian's zsh reads it. Alpine's comes through `make install`. The two
+  OpenWrt packages have none: ash has no completion.
+
+`tests/completion.sh` runs both with an `ncfg` that never answers. **No fish script**: there is no
+fish here to run one in, and it would share none of the shell.
+
 ## 10.1159 The TUI adds a wifi network {#tui-adds-a-network}
 
 Status:  settled 2026-12-31
