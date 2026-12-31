@@ -126,7 +126,8 @@ type_in() {
 paired() {
 	[ "$(python3 -I "$here/ask.py" "$(cat "$work/socket")" "get invite")" = "ok 0" ]
 }
-# A finger's tap on the field and on Join beside it, whose places are the
+# A finger's tap on the field and on Join beside it, below the one for this device's name;
+# their places are the
 # pairing screen's at hull.conf's size (fuzznet's view, 10.1122). A tap that
 # came too soon is tried again, the field emptied first.
 pair_by_code() {
@@ -142,14 +143,14 @@ pair_by_code() {
 		}
 		attempt=$((attempt + 1))
 		clear_over
-		on_phone input swipe 430 305 430 305 90
+		on_phone input swipe 430 470 430 470 90
 		sleep 1
 		on_phone input keyevent 123
 		on_phone input keyevent $(printf '67 %.0s' $(seq 1 200))
 		type_in "$code"
 		on_phone input keyevent 111
 		sleep 1
-		on_phone input swipe 937 305 937 305 90
+		on_phone input swipe 937 470 937 470 90
 		looks=0
 		until paired || [ "$looks" -ge 15 ]; do
 			sleep 2

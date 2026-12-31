@@ -50,14 +50,14 @@ app_up
 attempt=0
 until [ "$(came)" -ge 1 ] || [ "$attempt" -ge 3 ]; do
 	attempt=$((attempt + 1))
-	on_phone input swipe 430 305 430 305 90
+	on_phone input swipe 430 470 430 470 90
 	sleep 1
 	on_phone input keyevent 123
 	on_phone input keyevent $(printf '67 %.0s' $(seq 1 230))
 	type_in "$visit_code"
 	on_phone input keyevent 111
 	sleep 1
-	on_phone input swipe 937 305 937 305 90
+	on_phone input swipe 937 470 937 470 90
 	sleep 5
 	# The name's field tapped, at 540,316 in the dialog: the keyboard stayed
 	# with the first screen's field once, and "al" went there.
