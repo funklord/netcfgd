@@ -320,7 +320,7 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	case NCFG_PROTO_REQ_LOG:
 		out->u.since.present = 1;
 		out->u.since.value = 41;
-		break;
+		return 1;
 	case NCFG_PROTO_REQ_WIFI_SHARE:
 		out->u.wifi_share.name = ncfg_proto_str("Home guests");
 		out->u.wifi_share.passphrase = ncfg_proto_str("NOT-A-REAL-SECRET");
