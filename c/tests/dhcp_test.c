@@ -736,6 +736,13 @@ static void the_prefix_hook_takes_the_router_from_the_advertisement(const char *
 	seen = testdir_read(held, NULL);
 	check_text(seen, "2001:db8:aaaa::101/128\n", "  and the record holds what is installed now");
 	free(seen);
+	check(run_pd_hook(script, env_path, "PREFIXES=", "RA_ROUTES=", "ADDRESSES=",
+	          "AFTR=aftr.example.net"),
+	    "a provider naming its DS-Lite gateway: the hook exits zero");
+	seen = testdir_read(report, NULL);
+	check_text(seen, "# eth9, from DHCPv6. Written by netcfgd.\naftr=aftr.example.net\n",
+	    "  and the gateway is in the report (10.1180)");
+	free(seen);
 
 	check(ncfg_dhcp_pd_script("et'h9", target, report, message, sizeof(message)) == NULL &&
 	        strstr(message, "single quote") != NULL,
@@ -783,7 +790,7 @@ static void what_dhcpcd_is_started_with(void)
 	      message, sizeof(message)),
 	    "and the v6 client takes the same shape");
 	joined(&args, line, sizeof(line));
-	check_text(line, "/sbin/dhcpcd -c /h -f /c -b -6 -m 1024 wlan0",
+	check_text(line, "/sbin/dhcpcd -c /h -f /c -b -6 -o dhcp6_aftr_name -m 1024 wlan0",
 	    "  one family at a time, never both, because netcfgd decides per source");
 	check(strstr(line, "-I") == NULL, "  and DHCPv6 keeps its DUID, which that protocol requires");
 

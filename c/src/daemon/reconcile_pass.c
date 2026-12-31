@@ -2173,6 +2173,12 @@ int ncfg_reconcile_pass(ncfg_reconcile_t *loop, const ncfg_reconcile_wake_t *wak
 
 	if (together || ncfg_reconcile_looks(wake, probes_changed)) {
 		look(loop, config_is_new, requests, request_count, report);
+		/* After it, on what it saw: an address the machine was just given is
+		 * what a tunnel over IPv6 may have been waiting to send from. */
+		if (loop->wg_endpoints) {
+			(void)ncfg_tunnel_ends_refresh(loop->wg_endpoints, loop->state->desired,
+			    loop->state->observed, loop->state->paths.run);
+		}
 	}
 	ncfg_together_went(loop->state, report->armed);
 

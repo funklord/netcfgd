@@ -543,6 +543,30 @@ const char *ncfg_tunnel_mode_name(int kind)
 	return names[kind];
 }
 
+/* `remote`: an address, or the name of a host to look up (10.1180). */
+static void lower_tunnel_remote(ncfg_lower_ctx_t *ctx, const ncfg_ast_value_t *value,
+    ncfg_tunnel_config_t *config)
+{
+	char *text = ncfg_as_string(ctx, value);
+
+	if (!text) {
+		return;
+	}
+	free(config->remote);
+	free(config->remote_name);
+	config->remote = NULL;
+	config->remote_name = NULL;
+	if (ncfg_is_bare_address(text)) {
+		config->remote = ncfg_canonical_address(ctx, text);
+	} else if (ncfg_is_hostname(text) && strspn(text, "0123456789.") != strlen(text)) {
+		config->remote_name = text;
+		return;
+	} else {
+		ncfg_diag(ctx, value->span, "`%s` is neither an IP address nor a host name", text);
+	}
+	free(text);
+}
+
 static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
     ncfg_interface_kind_t *out)
 {
@@ -564,12 +588,16 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			if (!name) {
 				continue;
 			}
-			if (tunnel_kind(name, &kind)) {
+			config.ds_lite = strcmp(name, "ds-lite") == 0;
+			if (config.ds_lite) {
+				kind = NCFG_TUNNEL_KIND_IP6TNL;
+				kind_seen = 1;
+			} else if (tunnel_kind(name, &kind)) {
 				kind_seen = 1;
 			} else {
 				ncfg_diag(ctx, assignment->span,
 				    "`%s` is not a tunnel mode: one of gre, gretap, ip6gre, ipip, sit, "
-				    "ip6tnl, geneve", name);
+				    "ip6tnl, geneve, ds-lite", name);
 				kind_seen = 0;
 			}
 			free(name);
@@ -577,8 +605,7 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			free(config.local);
 			config.local = lower_address_key(ctx, assignment->value);
 		} else if (strcmp(key, "remote") == 0) {
-			free(config.remote);
-			config.remote = lower_address_key(ctx, assignment->value);
+			lower_tunnel_remote(ctx, assignment->value, &config);
 		} else if (strcmp(key, "parent") == 0 || strcmp(key, "dev") == 0) {
 			free(config.parent);
 			config.parent = ncfg_as_interface_name(ctx, assignment->value);
@@ -593,10 +620,23 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 
 	if (!kind_seen) {
 		ncfg_diag(ctx, block->span,
-		    "a tunnel needs a `mode`: one of gre, gretap, ip6gre, ipip, sit, ip6tnl, geneve");
+		    "a tunnel needs a `mode`: one of gre, gretap, ip6gre, ipip, sit, ip6tnl, geneve, ds-lite");
 		goto drop;
 	}
 	config.mode = kind;
+	if (config.ds_lite && !config.remote && !config.remote_name) {
+		if (!config.parent) {
+			ncfg_diag(ctx, block->span, "a `ds-lite` tunnel needs the provider's gateway: `parent`, "
+			    "the uplink whose DHCPv6 names it, or `remote`, its name or address");
+			goto drop;
+		}
+		config.remote_from = ncfg_dup(ctx, config.parent);
+	}
+	if (kind == NCFG_TUNNEL_KIND_GENEVE && config.remote_name) {
+		ncfg_diag(ctx, block->span, "a `geneve` tunnel's `remote` is an address: a host name is "
+		    "looked up for the other modes only");
+		goto drop;
+	}
 	/*
 	 * A geneve tunnel has no underlay device. There is no attribute for one in
 	 * its netlink family and `ip` offers no `dev` for it either, so a `parent`
@@ -643,6 +683,8 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 drop:
 	free(config.local);
 	free(config.remote);
+	free(config.remote_name);
+	free(config.remote_from);
 	free(config.parent);
 	return 0;
 }

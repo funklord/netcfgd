@@ -297,6 +297,14 @@ static void render_tunnel(const ncfg_tunnel_config_t *tunnel, const char *name,
 		    "a geneve tunnel with a %s, which it cannot have", tunnel->local ? "local address" : "parent");
 		return;
 	}
+	/* `remote_from` is what `ds-lite` makes of its `parent`, so it is written by
+	 * writing that; another has no words here. */
+	if (tunnel->remote_from && (!tunnel->ds_lite || !tunnel->parent ||
+	    strcmp(tunnel->parent, tunnel->remote_from) != 0)) {
+		ncfg_render_refuse(missing, "device", name,
+		    "a tunnel to the gateway another interface's provider names");
+		return;
+	}
 	for (end = 0; end < 2u; end++) {
 		const char *address = end ? tunnel->remote : tunnel->local;
 
@@ -310,15 +318,15 @@ static void render_tunnel(const ncfg_tunnel_config_t *tunnel, const char *name,
 	}
 
 	ncfg_buf_addf(body, "\ttunnel {\n\t\tmode = \"%s\"\n",
-	    ncfg_render_word_or_gap(ncfg_tunnel_mode_name(tunnel->mode)));
+	    tunnel->ds_lite ? "ds-lite" : ncfg_render_word_or_gap(ncfg_tunnel_mode_name(tunnel->mode)));
 	if (tunnel->local) {
 		ncfg_buf_add_text(body, "\t\tlocal = ");
 		ncfg_render_quote(body, tunnel->local);
 		ncfg_buf_add_char(body, '\n');
 	}
-	if (tunnel->remote) {
+	if (tunnel->remote || tunnel->remote_name) {
 		ncfg_buf_add_text(body, "\t\tremote = ");
-		ncfg_render_quote(body, tunnel->remote);
+		ncfg_render_quote(body, tunnel->remote ? tunnel->remote : tunnel->remote_name);
 		ncfg_buf_add_char(body, '\n');
 	}
 	if (tunnel->parent) {
@@ -791,12 +799,13 @@ static int our_ifb_name(const char *name, const char *shaped)
  * configs a synthesised `ifb` never carries, so `bare_ifb` needs no clause for
  * any of them; nor 656 from 2026-11-21, the bridge's `max_age` (10.889). 648
  * from 2026-11-23, when the device's `match` left the model (0339); 656 from
- * 2026-12-14, the bond's `primary` (10.1039), which an `ifb` never has. */
+ * 2026-12-14, the bond's `primary` (10.1039); 680 from 2026-12-31, a tunnel's far end by
+ * name and `ds_lite` (10.1180), which an `ifb` never has. */
 /* Only here, because the point is that whoever adds a field meets it, and the
  * figure is an ABI's: i386 and a 32-bit ARM do not even agree with each other,
  * and a build for a router must not stop over a reminder (10.741). */
 #ifdef __x86_64__
-#define NCFG_RENDER_DEVICE_SIZE 656u /* measured, x86-64, 2026-12-14 */
+#define NCFG_RENDER_DEVICE_SIZE 680u /* measured, x86-64, 2026-12-31 */
 _Static_assert(sizeof(ncfg_device_t) == NCFG_RENDER_DEVICE_SIZE,
     "ncfg_device_t changed shape: bare_ifb() enumerates its fields, so re-read it");
 #endif

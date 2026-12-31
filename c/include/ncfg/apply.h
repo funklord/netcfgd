@@ -1097,6 +1097,15 @@ void ncfg_wg_endpoints_free(ncfg_wg_endpoints_t *endpoints);
  */
 size_t ncfg_wg_endpoints_refresh(ncfg_wg_endpoints_t *endpoints, const ncfg_document_t *desired);
 
+/*
+ * The tunnels of `desired` moved to where their ends now are (10.1180;
+ * apply/tunnel_end.c): a far end that is a name or a lease's gateway, and this
+ * one over IPv6 where the document names none. It waits for no lookup, so a pass
+ * may call it. Returns how many were moved; what happened is logged.
+ */
+size_t ncfg_tunnel_ends_refresh(ncfg_wg_endpoints_t *endpoints, const ncfg_document_t *desired,
+    const ncfg_observed_t *observed, const char *run_dir);
+
 /* The two rules, for a test: a last handshake (wall-clock seconds, 0 for
  * never) that makes a peer quiet at `now`, and a previous look (monotonic
  * milliseconds, 0 for never) that makes it due again at `now_ms`. */

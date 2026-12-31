@@ -865,6 +865,15 @@ typedef struct {
 	int           mode; /* ncfg_tunnel_kind_t */
 	char         *local;
 	char         *remote;
+	/* Where the far end is not an address (10.1180), one of these stands in for
+	 * `remote`, which is then NULL: a host name, or the interface whose DHCPv6
+	 * lease names the provider's DS-Lite gateway -- a `ds-lite` tunnel's parent,
+	 * where nothing else is written. Looked up when the tunnel is
+	 * made and again later; what it answers is never in the document. */
+	char         *remote_name;
+	char         *remote_from;
+	/* `mode = "ds-lite"` (RFC 6333): an `ip6tnl` carrying the provider's IPv4. */
+	int           ds_lite;
 	char         *parent;
 	ncfg_optint_t ttl; /* zero means inherit from the inner packet */
 	ncfg_optint_t key;

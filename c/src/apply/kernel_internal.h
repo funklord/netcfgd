@@ -410,6 +410,35 @@ int ncfg_kernel_endpoint(const char *text, ncfg_wire_ip_t *address, uint16_t *po
 int ncfg_wg_endpoints_resolve(struct ncfg_wg_endpoints *endpoints, const char *text,
     ncfg_wire_ip_t *address, uint16_t *port, char *err, size_t err_size);
 
+/* A host's address of one family, looked up and waited for; and the same for the
+ * daemon, as above, where `wait` is 0 for a caller on the tick (10.1180). */
+int ncfg_kernel_host(const char *name, int family, ncfg_wire_ip_t *address, char *err,
+    size_t err_size);
+int ncfg_wg_endpoints_host(struct ncfg_wg_endpoints *endpoints, const char *name, int family,
+    int wait, ncfg_wire_ip_t *address, char *err, size_t err_size);
+
+/* Whether the document has the interface switched off. */
+int ncfg_kernel_held_down(const ncfg_document_t *desired, const char *name);
+
+/* What a tunnel's ends were found to be, and why this one was not. */
+typedef struct {
+	char remote[NCFG_ADDRESS_MAX];
+	char local[NCFG_ADDRESS_MAX];
+	char why[NCFG_ERROR_MAX];
+} ncfg_kernel_ends_t;
+
+/*
+ * A tunnel's kind with the addresses of its ends put in (10.1180; tunnel_end.c):
+ * the far one where the document has a name or a lease for it, and its own where
+ * the document has none and the kernel would send nothing without. The second is
+ * left out where there is none yet, `ends->why` saying so: the tunnel is made and
+ * given it later. `*out` borrows from `kind` and `ends`; any other kind is copied
+ * as it is.
+ */
+int ncfg_kernel_tunnel_end(const ncfg_interface_kind_t *kind, const char *run_dir,
+    struct ncfg_wg_endpoints *endpoints, int wait, ncfg_interface_kind_t *out,
+    ncfg_kernel_ends_t *ends, char *err, size_t err_size);
+
 /* The `FEATURES_SET` for a `link.set_offloads`. Every feature the op names is
  * sent, on ones flagged and off ones not -- `ethtool.h`'s mask bitset, where
  * absent *is* the spelling of off. */

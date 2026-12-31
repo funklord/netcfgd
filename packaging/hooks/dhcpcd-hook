@@ -60,12 +60,15 @@ servers=${new_domain_name_servers:-}
 # precedence dhcpcd's own 20-resolv.conf uses.
 search=${new_domain_search:-${new_domain_name:-}}
 portal=${new_captive_portal_uri:-${new_default_url:-}}
+aftr=
 case "${reason:-}" in
 *6)
 	# The DHCPv6 names for the same two things.
 	servers=${new_dhcp6_name_servers:-}
 	search=${new_dhcp6_domain_search:-}
 	portal=${new_dhcp6_captive_portal_uri:-}
+	# The provider's DS-Lite gateway (RFC 6334).
+	aftr=${new_dhcp6_aftr_name:-}
 	;;
 esac
 
@@ -85,6 +88,7 @@ BOUND*|RENEW*|REBIND*|REBOOT*|INFORM*)
 		# Where the network's captive portal API is (RFC 8910). Option 114
 		# went by `default_url` before that RFC took it.
 		[ -z "$portal" ] || printf 'portal=%s\n' "$portal"
+		[ -z "$aftr" ] || printf 'aftr=%s\n' "$aftr"
 	} > "$staged"
 	mv "$staged" "$report"
 	;;

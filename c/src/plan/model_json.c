@@ -397,6 +397,12 @@ void ncfg_plan_write_interface_kind(ncfg_json_writer_t *writer, const ncfg_inter
 		    COUNT(tunnel_kind_words));
 		member_text(writer, "local", kind->tunnel.local);
 		member_text(writer, "remote", kind->tunnel.remote);
+		if (kind->tunnel.remote_name) {
+			member_text(writer, "remote_name", kind->tunnel.remote_name);
+		}
+		if (kind->tunnel.remote_from) {
+			member_text(writer, "remote_from", kind->tunnel.remote_from);
+		}
 		member_text(writer, "parent", kind->tunnel.parent);
 		member_optint(writer, "ttl", kind->tunnel.ttl);
 		member_optint(writer, "key", kind->tunnel.key);

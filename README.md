@@ -92,7 +92,7 @@ default; **systemd-networkd**, often fed by **netplan**; **ifupdown** and
   printers and televisions found from one network on another (mDNS), a
   provider's television (IPTV), which device uses the internet now, a
   delegated prefix subnetted onto the interfaces behind it or a single /64
-  shared with them, VLAN-aware bridges, bonds, policy routing and traffic
+  shared with them, IPv4 from a provider that has IPv6 only, VLAN-aware bridges, bonds, policy routing and traffic
   shaping -- on the OpenWrt-sized box it was designed for.
 - **It shows the change before making it.** `ncfg plan` lists every action in
   order -- add this address, start that client, deny this station -- each

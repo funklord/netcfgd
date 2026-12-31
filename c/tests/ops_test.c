@@ -797,6 +797,7 @@ int main(void)
 		    info_data_of(&buf, &data) && ip_is(&data, 6, "2001:db8::1") &&
 		    ip_is(&data, 7, "2001:db8::2"),
 		    "ip6gre is a GRE for numbering, which is what `contains` means");
+		check(u32_of(&data, 13) == 1u, "  and says no encapsulation limit, which has to be said (10.1180)");
 		ncfg_buf_free(&buf);
 
 		link.tunnel.kind = "ipip";
@@ -808,6 +809,16 @@ int main(void)
 		check(u32_of(&data, 1) == 7u && ip_is(&data, 2, "192.0.2.1") &&
 		    ip_is(&data, 3, "198.51.100.1") && u8_of(&data, 4) == 64u,
 		    "and its underlay, endpoints and TTL are 1, 2, 3 and 4");
+		check(absent_attr(&data, 8), "  with no flags, which are IPv6's");
+		ncfg_buf_free(&buf);
+
+		link.tunnel.kind = "ip6tnl";
+		link.tunnel.local = parse_ip("2001:db8::1");
+		link.tunnel.remote = parse_ip("2001:db8::2");
+		ncfg_buf_init(&buf, 0);
+		check(ncfg_ops_create_link(&buf, SEQ, "tnl0", &link, err, sizeof(err)) &&
+		    info_data_of(&buf, &data) && u32_of(&data, 8) == 1u,
+		    "an ip6tnl says no encapsulation limit, which has to be said (10.1180)");
 		ncfg_buf_free(&buf);
 
 		/*

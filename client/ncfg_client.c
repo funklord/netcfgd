@@ -6647,7 +6647,13 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 		out->macvlan_mode = member_text(doc, kind, "mode");
 		out->tunnel_mode = dup_string("");
 	} else if (word && strcmp(word, "tunnel") == 0) {
-		out->tunnel_mode = member_text(doc, kind, "mode");
+		out->tunnel_mode = ncfg_json_bool(doc, ncfg_json_member(doc, kind, "ds_lite"), 0) ?
+		    dup_string("ds-lite") : member_text(doc, kind, "mode");
+		/* A far end by name is what the form's field holds too (10.1180). */
+		if (out->remote && !out->remote[0]) {
+			free(out->remote);
+			out->remote = member_text(doc, kind, "remote_name");
+		}
 		out->macvlan_mode = dup_string("");
 	} else {
 		out->macvlan_mode = dup_string("");

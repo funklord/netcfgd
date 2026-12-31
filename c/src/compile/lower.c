@@ -949,6 +949,55 @@ static int has_interface(const ncfg_document_t *document, const char *name)
 	return 0;
 }
 
+/*
+ * What RFC 6333 settles for every customer of a DS-Lite provider, so that nobody
+ * has to write it (10.1180): the router's end of the tunnel is 192.0.0.2/29, and
+ * IPv4's way out is through it. Only where the interface says nothing itself.
+ */
+static void address_ds_lite(ncfg_lower_ctx_t *ctx)
+{
+	ncfg_document_t *document = ctx->document;
+	size_t           at;
+	size_t           one;
+
+	for (at = 0; at < document->device_count; at++) {
+		const ncfg_device_t   *device = &document->devices[at];
+		ncfg_interface_t      *interface = NULL;
+		ncfg_address_source_t *address;
+		ncfg_route_t          *route;
+
+		if (device->kind.kind != NCFG_KIND_TUNNEL || !device->kind.tunnel.ds_lite) {
+			continue;
+		}
+		for (one = 0; one < document->interface_count && !interface; one++) {
+			if (strcmp(document->interfaces[one].name, device->name) == 0) {
+				interface = &document->interfaces[one];
+			}
+		}
+		if (!interface) {
+			interface = ncfg_push(ctx, &document->interfaces, &document->interface_count,
+			    sizeof(*interface));
+			if (!interface) {
+				return;
+			}
+			interface->name = ncfg_dup(ctx, device->name);
+			interface->enabled = 1;
+		}
+		if (interface->addressing_count || interface->route_count) {
+			continue;
+		}
+		address = ncfg_push(ctx, &interface->addressing, &interface->addressing_count,
+		    sizeof(*address));
+		route = ncfg_push(ctx, &interface->routes, &interface->route_count, sizeof(*route));
+		if (!address || !route) {
+			return;
+		}
+		address->kind = NCFG_ADDRESS_SOURCE_STATIC;
+		address->static_address.address = ncfg_dup(ctx, "192.0.0.2/29");
+		route->destination = ncfg_dup(ctx, "default");
+	}
+}
+
 /* `iptv` (10.1178) and `ipv6_relay` (10.1179) name interfaces of this machine's, each once. */
 static void check_between(ncfg_lower_ctx_t *ctx, const char *key, const ncfg_upnp_t *is, size_t which)
 {
@@ -1951,6 +2000,7 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	expand_members(&ctx, memberships, membership_count);
 	expand_cable_and_wifi(&ctx);
 	expand_ingress_shapers(&ctx, shapers, shaper_count);
+	address_ds_lite(&ctx);
 	check_linksets(&ctx, linksets, linkset_count);
 	resolve_host_lists(&ctx, referrers, referrer_count);
 	/* An isolated port is a bridge's (10.912): the kernel keeps isolation

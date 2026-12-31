@@ -290,6 +290,19 @@ int ncfg_state_parse_report(const char *interface, const char *body, size_t leng
 					out->portal = copy;
 				}
 			}
+		} else if (strcmp(key, "aftr") == 0) {
+			/* The provider's word, which goes to the resolver (10.1180): kept
+			 * only where it could be a host's name or address. */
+			if (strlen(value) < 254u && value[strspn(value, "abcdefghijklmnopqrstuvwxyz"
+			    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:")] == '\0' && value[0] != '-') {
+				char *copy = strdup(value);
+
+				ok = copy != NULL;
+				if (copy) {
+					free(out->aftr);
+					out->aftr = copy;
+				}
+			}
 		} else if (strcmp(key, "route") == 0) {
 			/* The one key with a shape of its own, because a route needs two
 			 * values and the contract will not make somebody number them. */
@@ -324,6 +337,7 @@ void ncfg_state_report_free(ncfg_observed_report_t *report)
 	free(report->routes);
 	free(report->iccid);
 	free(report->portal);
+	free(report->aftr);
 	free(report->sim);
 	memset(report, 0, sizeof(*report));
 }

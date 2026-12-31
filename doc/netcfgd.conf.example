@@ -2440,6 +2440,29 @@
 #interface gre0 {
 #	config = "10.30.0.1/30"
 #}
+#
+# `remote` may be a host's name, for a far end whose address its provider moves: it
+# is looked up again every five minutes. Over IPv6 (ip6tnl, ip6gre) `local` may be
+# left out too, and is then the address this machine reaches the far end from.
+
+# DS-LITE: IPv4 from a provider that sells IPv6 only.
+#
+# IPv4 goes through a tunnel to a gateway of the provider's, which translates it for
+# all its customers -- so no port can be opened to the internet over IPv4, by
+# anybody. The uplink's DHCPv6 names the gateway; one given on paper is `remote`.
+# The tunnel's address and IPv4's default route are the standard's, and need no
+# `interface` block. The LAN's hosts are not translated here: no `nat` is needed.
+
+#device ds0 {
+#	tunnel {
+#		mode   = "ds-lite"
+#		parent = "wan0"
+#	}
+#}
+#interface wan0 {
+#	config = ["slaac", "dhcp6"]
+#	forwarding = true
+#}
 
 # A MACVLAN, which gives a container its own hardware address on the LAN.
 

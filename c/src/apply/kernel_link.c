@@ -911,8 +911,19 @@ int ncfg_kernel_link_kind_op(const ncfg_kernel_world_t *world, const ncfg_op_t *
 		built = ncfg_kernel_build_bond(&message, seq, index, name, kind,
 		    op->u.set_bond.mode, primary, err, err_size);
 	} else {
-		built = ncfg_kernel_build_kind(&message, seq, index, name, kind, world->resolve,
-		    world->context, err, err_size);
+		ncfg_interface_kind_t resolved;
+		ncfg_kernel_ends_t    ends;
+
+		built = ncfg_kernel_tunnel_end(kind, world->run_dir, world->endpoints, 1, &resolved, &ends,
+		    err, err_size);
+		/* Asked for by a plan, an end that is not there is a refusal: said to
+		 * be done, it would be planned again at every look. */
+		if (built && ends.why[0]) {
+			ncfg_error_set(err, err_size, "%s", ends.why);
+			built = 0;
+		}
+		built = built && ncfg_kernel_build_kind(&message, seq, index, name, &resolved,
+		    world->resolve, world->context, err, err_size);
 	}
 	(void)snprintf(doing, sizeof(doing), "set the settings of %s", name);
 	return send_and_free(world, op->kind, doing, &message, seq, built, err, err_size);

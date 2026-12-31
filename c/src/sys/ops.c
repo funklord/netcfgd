@@ -48,6 +48,7 @@
 #include <linux/if_bridge.h>
 #include <linux/ip.h>
 #include <linux/if_tunnel.h>
+#include <linux/ip6_tunnel.h>
 #include <linux/veth.h>
 
 /*
@@ -305,6 +306,9 @@ static int tunnel_data(ncfg_buf_t *data, const ncfg_ops_tunnel_t *tunnel, int ch
 		if (tunnel->ttl.has) {
 			ncfg_wire_attr_put_u8(data, IFLA_GRE_TTL, (uint8_t)ttl);
 		}
+		if (strcmp(tunnel->kind, "ip6gre") == 0) {
+			ncfg_wire_attr_put_u32(data, IFLA_GRE_FLAGS, IP6_TNL_F_IGN_ENCAP_LIMIT);
+		}
 		return 1;
 	}
 
@@ -326,6 +330,15 @@ static int tunnel_data(ncfg_buf_t *data, const ncfg_ops_tunnel_t *tunnel, int ch
 	}
 	if (tunnel->ttl.has) {
 		ncfg_wire_attr_put_u8(data, IFLA_IPTUN_TTL, (uint8_t)ttl);
+	}
+	/*
+	 * **No encapsulation limit, which has to be asked for** (10.1180). Left out,
+	 * the kernel puts an IPv6 option saying "limit 0" into every packet: eight
+	 * octets less of MTU, and a header that providers' gateways drop, so that
+	 * the tunnel is up and nothing comes back.
+	 */
+	if (strcmp(tunnel->kind, "ip6tnl") == 0) {
+		ncfg_wire_attr_put_u32(data, IFLA_IPTUN_FLAGS, IP6_TNL_F_IGN_ENCAP_LIMIT);
 	}
 	return 1;
 }

@@ -375,10 +375,12 @@ static int adopt_bond(ncfg_kernel_t *kernel, const ncfg_op_t *op, char *err, siz
 
 static int create_link(ncfg_kernel_t *kernel, const ncfg_op_t *op, char *err, size_t err_size)
 {
-	ncfg_ops_newlink_t link;
-	ncfg_buf_t         message;
-	uint32_t           seq;
-	int                built;
+	ncfg_ops_newlink_t    link;
+	ncfg_interface_kind_t resolved;
+	ncfg_kernel_ends_t    ends;
+	ncfg_buf_t            message;
+	uint32_t              seq;
+	int                   built;
 
 	if (op->u.link_create.kind &&
 	    op->u.link_create.kind->kind == (int)NCFG_KIND_TUN) {
@@ -407,7 +409,12 @@ static int create_link(ncfg_kernel_t *kernel, const ncfg_op_t *op, char *err, si
 	 * how the create path and the correct-an-existing path come to disagree
 	 * about what a setting is. This file used to hold a private one serving
 	 * creation alone. */
-	if (!ncfg_kernel_newlink_of(op->u.link_create.kind, op->u.link_create.name,
+	if (op->u.link_create.kind && !ncfg_kernel_tunnel_end(op->u.link_create.kind,
+	    kernel->service ? kernel->service->run_dir : NULL, kernel->endpoints, 1, &resolved, &ends,
+	    err, err_size)) {
+		return 0;
+	}
+	if (!ncfg_kernel_newlink_of(op->u.link_create.kind ? &resolved : NULL, op->u.link_create.name,
 	    resolve_index, NULL, &link, err, err_size)) {
 		return 0;
 	}

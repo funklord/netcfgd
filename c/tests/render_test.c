@@ -2645,6 +2645,12 @@ static void the_alias_spellings_round_trip(void)
 	/* `vni` is an alias of `key` in a tunnel and of `id` in a vxlan -- one
 	 * word reaching two different canonical names, which is the case a single
 	 * waiver line could most easily be wrong about. */
+	round_trips("device gn0 {\n\ttunnel {\n\t\tmode = \"gre\"\n\t\tremote = \"office.example.net\"\n\t}\n}\n",
+	    "a tunnel to a host by its name");
+	round_trips("device ds0 {\n\ttunnel {\n\t\tmode = \"ds-lite\"\n\t\tparent = \"wan0\"\n\t}\n}\n"
+	    "interface wan0 {\n\tconfig = \"dhcp6\"\n}\n", "a DS-Lite tunnel, by its uplink");
+	round_trips("device ds0 {\n\ttunnel {\n\t\tmode = \"ds-lite\"\n\t\tremote = \"aftr.example.net\"\n\t}\n}\n",
+	    "  and by its gateway");
 	round_trips("device gt0 {\n\ttunnel {\n\t\tmode = \"gretap\"\n"
 	    "\t\tlocal = \"192.0.2.10\"\n\t\tremote = \"198.51.100.10\"\n"
 	    "\t\tvni = 7\n\t}\n}\n",

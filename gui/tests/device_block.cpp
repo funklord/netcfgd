@@ -284,6 +284,20 @@ int main(int argc, char **argv)
 		        !block.contains(QStringLiteral("parent")),
 		    "a Geneve tunnel is written with neither a local address nor a parent");
 	}
+	/* DS-Lite (10.1180): the uplink, and nothing another mode left behind. */
+	{
+		ncfg_device_config tunnel;
+		tunnel.kind = QStringLiteral("tunnel");
+		tunnel.tunnel_mode = QStringLiteral("ds-lite");
+		tunnel.local = QStringLiteral("192.0.2.1");
+		tunnel.parent = QStringLiteral("wan0");
+		tunnel.tunnel_key = 7;
+		const QString block = ncfg_device_block(QStringLiteral("ds0"), tunnel);
+		check(block.contains(QStringLiteral("mode = \"ds-lite\"")) &&
+		        block.contains(QStringLiteral("parent = \"wan0\"")) &&
+		        !block.contains(QStringLiteral("local")) && !block.contains(QStringLiteral("key")),
+		    "a ds-lite tunnel names its uplink, and no end or key of its own");
+	}
 	/* A tunnel's two pinned values, which had no field until now. */
 	{
 		ncfg_device_config tunnel;

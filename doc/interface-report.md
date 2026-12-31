@@ -118,6 +118,7 @@ dns=10.0.0.53
 | `iccid` | no | The identifier of the SIM a cellular module is reading. Not addressing -- see below. |
 | `sim` | no | Which SIM source the writer had been asked for when it read that card. |
 | `portal` | no | Where the network says its captive portal's API is: DHCP option 114, an `https://` address (RFC 8910, project.md 10.1168). netcfgd asks it whether somebody has to sign in; any other value is left out. |
+| `aftr` | no | The provider's DS-Lite gateway, a host's name: DHCPv6 option 64 (RFC 6334, project.md 10.1180). A `ds-lite` tunnel over this interface goes to it; what could be no host's name is left out. |
 | `dns_replaces` | no | `1`: this body's `dns` lines replace every other body's for the interface, rather than merging with them (project.md 10.1103). For a writer that knows the other source's nameservers are dead -- an ECM modem's lease. Everything else still merges. |
 
 **`iccid` and `sim` are the one pair here that is not addressing**, and they

@@ -885,6 +885,52 @@ static void an_endpoint_is_compared_as_an_address_and_not_as_text(void)
 }
 
 /*
+ * DS-Lite (10.1180): not made until the provider has named its gateway, never
+ * corrected towards an address the document does not have, and corrected where the
+ * kernel holds a tunnel it will send nothing from.
+ */
+#define DS_LITE TUNNEL_DEVICE("ds0", "\"mode\":\"ip6tnl\",\"remote_from\":\"wan0\",\"ds_lite\":true")
+#define DS_LITE_NAMED "\"reports\":[{\"interface\":\"wan0\",\"addresses\":[],\"gateways\":[]," \
+	"\"nameservers\":[],\"aftr\":\"aftr.example.net\"}]"
+#define DS_LITE_LINK(body) \
+	PLANFIX_LINK("wan0", "") "," PLANFIX_LINK("ds0", ",\"kind\":\"ip6tnl\",\"tunnel\":{" body "}")
+#define DS_LITE_ROUTES "\"routes\":[{\"interface\":\"wan0\",\"destination\":\"default\"," \
+	"\"via\":\"fe80::1\",\"ownership\":\"foreign\"}]"
+
+static void a_ds_lite_tunnel_waits_for_its_gateway(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = one(DS_LITE, "\"links\":[" PLANFIX_LINK("wan0", "") "]", &document,
+	    &observed);
+
+	check(plan && planfix_warned(plan, "to name its DS-Lite gateway") &&
+	    !planfix_action(plan, "link.create"), "with no gateway named it is waited for, and said");
+	planfix_release(plan, document, observed);
+
+	plan = one(DS_LITE, "\"links\":[" PLANFIX_LINK("wan0", "") "]," DS_LITE_NAMED, &document,
+	    &observed);
+	check(plan && planfix_action(plan, "link.create"), "  and made once it is");
+	planfix_release(plan, document, observed);
+
+	plan = one(DS_LITE, "\"links\":[" DS_LITE_LINK("\"local\":\"2001:db8::1\","
+	    "\"remote\":\"2001:db8::2\"") "]," DS_LITE_NAMED "," DS_LITE_ROUTES, &document, &observed);
+	check(plan && !planfix_action(plan, "link.set_tunnel"), "  where its ends are is not compared");
+	planfix_release(plan, document, observed);
+
+	plan = one(DS_LITE, "\"links\":[" DS_LITE_LINK("\"remote\":\"2001:db8::2\"") "],"
+	    DS_LITE_NAMED "," DS_LITE_ROUTES, &document, &observed);
+	check(plan && corrects(plan, "link.set_tunnel", "tunnel.local"),
+	    "  one the kernel sends nothing from is given an end of its own");
+	planfix_release(plan, document, observed);
+
+	plan = one(DS_LITE, "\"links\":[" DS_LITE_LINK("\"remote\":\"2001:db8::2\"") "],"
+	    DS_LITE_NAMED, &document, &observed);
+	check(plan && !planfix_action(plan, "link.set_tunnel"), "  but not before there is a way out");
+	planfix_release(plan, document, observed);
+}
+
+/*
  * A geneve VNI cannot change at all, and the sentence must not take the
  * endpoint beside it with it: the nest the executor sends leaves the VNI out
  * for exactly that reason (0057's lesson).
@@ -1332,6 +1378,7 @@ int main(void)
 	a_macvlan_passthru_transition_is_told_rather_than_tried();
 	a_tunnel_endpoint_is_corrected();
 	an_endpoint_is_compared_as_an_address_and_not_as_text();
+	a_ds_lite_tunnel_waits_for_its_gateway();
 	a_geneve_id_is_told_and_the_remote_beside_it_is_still_corrected();
 	a_geneve_remote_changing_family_stops_the_pass();
 	the_kernels_own_fallback_tunnel_is_refused_by_name();

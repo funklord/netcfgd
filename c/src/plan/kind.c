@@ -477,6 +477,31 @@ static int is_fallback_tunnel(const char *name)
 }
 
 /*
+ * A tunnel over IPv6 made before this machine had an address, which the kernel
+ * then sends nothing from (10.1180). The daemon gives it one by itself; this is
+ * for `ncfg apply` without one, and only once there is a way out to find it by.
+ */
+static int has_no_end_to_send_from(const ncfg_observed_t *observed,
+    const ncfg_tunnel_config_t *tunnel, const ncfg_observed_tunnel_t *running)
+{
+	size_t at;
+
+	if (tunnel->local || running->local || !running->remote ||
+	    (tunnel->mode != NCFG_TUNNEL_KIND_IP6TNL && tunnel->mode != NCFG_TUNNEL_KIND_IP6GRE)) {
+		return 0;
+	}
+	for (at = 0; at < observed->route_count; at++) {
+		const ncfg_observed_route_t *route = &observed->routes[at];
+
+		if (strcmp(route->destination, "default") == 0 && (route->via ? strchr(route->via, ':') != NULL :
+		    route->family.has && route->family.value == NCFG_RULE_FAMILY_INET6)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/*
  * Correct a tunnel whose endpoints the document has moved.
  *
  * Seven kinds across three attribute families, and what the kernel takes
@@ -540,7 +565,10 @@ void ncfg_plan_tunnel(ncfg_builder_t *builder, const ncfg_device_t *device)
 		return;
 	}
 
-	if (address_differs(tunnel->remote, running->remote)) {
+	/* A far end given by name is where it was last looked up (10.1180), and
+	 * following it is the daemon's, not a difference. */
+	if (!tunnel->remote_name && !tunnel->remote_from &&
+	    address_differs(tunnel->remote, running->remote)) {
 		difference.field = "tunnel.remote";
 		difference.desired = or_absent(tunnel->remote);
 		difference.observed = or_absent(running->remote);
@@ -548,6 +576,10 @@ void ncfg_plan_tunnel(ncfg_builder_t *builder, const ncfg_device_t *device)
 		difference.field = "tunnel.local";
 		difference.desired = or_absent(tunnel->local);
 		difference.observed = or_absent(running->local);
+	} else if (has_no_end_to_send_from(builder->observed, tunnel, running)) {
+		difference.field = "tunnel.local";
+		difference.desired = "the address its far end is reached from";
+		difference.observed = "none, so it sends nothing";
 	} else if (parent_differs(tunnel->parent, link->parent)) {
 		difference.field = "tunnel.parent";
 		difference.desired = or_absent(tunnel->parent);

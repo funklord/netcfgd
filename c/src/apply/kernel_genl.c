@@ -71,14 +71,63 @@
  * Endpoints
  * ------------------------------------------------------------------------ */
 
-int ncfg_kernel_endpoint(const char *text, ncfg_wire_ip_t *address, uint16_t *port, char *err,
-    size_t err_size)
+/* One name asked of the resolver, and its first answer. `text` is how the operator
+ * wrote it. */
+static int look_up(const char *text, const char *host, const char *service, int family,
+    ncfg_wire_ip_t *address, uint16_t *port, char *err, size_t err_size)
 {
 	struct addrinfo  hints;
 	struct addrinfo *answers = NULL;
-	char             host[NCFG_ERROR_MAX];
-	const char      *colon;
 	int              looked;
+
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = family;
+	hints.ai_socktype = SOCK_DGRAM;
+	hints.ai_protocol = IPPROTO_UDP;
+	looked = getaddrinfo(host, service, &hints, &answers);
+	if (looked != 0 || !answers) {
+		ncfg_error_set(err, err_size, "cannot resolve %s`%s`: %s", service ? "endpoint " : "",
+		    text,
+		    gai_strerror(looked));
+		if (answers) {
+			freeaddrinfo(answers);
+		}
+		return 0;
+	}
+	/* The first answer, which is what `to_socket_addrs().next()` takes on the
+	 * other side. A peer has one endpoint, and choosing among several would be
+	 * netcfgd deciding a routing question the resolver already answered. */
+	memset(address, 0, sizeof(*address));
+	if (answers->ai_family == AF_INET && answers->ai_addrlen >= sizeof(struct sockaddr_in)) {
+		const struct sockaddr_in *in = (const struct sockaddr_in *)(const void *)
+		    answers->ai_addr;
+
+		address->family = AF_INET;
+		memcpy(address->bytes, &in->sin_addr, 4u);
+		*port = ntohs(in->sin_port);
+	} else if (answers->ai_family == AF_INET6 &&
+	    answers->ai_addrlen >= sizeof(struct sockaddr_in6)) {
+		const struct sockaddr_in6 *in6 = (const struct sockaddr_in6 *)(const void *)
+		    answers->ai_addr;
+
+		address->family = AF_INET6;
+		memcpy(address->bytes, &in6->sin6_addr, 16u);
+		*port = ntohs(in6->sin6_port);
+	} else {
+		freeaddrinfo(answers);
+		ncfg_error_set(err, err_size,
+		    "`%s` resolved to an address of a family it cannot be sent to", text);
+		return 0;
+	}
+	freeaddrinfo(answers);
+	return 1;
+}
+
+int ncfg_kernel_endpoint(const char *text, ncfg_wire_ip_t *address, uint16_t *port, char *err,
+    size_t err_size)
+{
+	char        host[NCFG_ERROR_MAX];
+	const char *colon;
 
 	if (!text || !address || !port) {
 		ncfg_error_set(err, err_size, "there is no endpoint to resolve");
@@ -115,46 +164,15 @@ int ncfg_kernel_endpoint(const char *text, ncfg_wire_ip_t *address, uint16_t *po
 	memcpy(host, text, (size_t)(colon - text));
 	host[colon - text] = '\0';
 
-	memset(&hints, 0, sizeof(hints));
-	hints.ai_family = AF_UNSPEC;
-	hints.ai_socktype = SOCK_DGRAM;
-	hints.ai_protocol = IPPROTO_UDP;
-	looked = getaddrinfo(host, colon + 1, &hints, &answers);
-	if (looked != 0 || !answers) {
-		ncfg_error_set(err, err_size, "cannot resolve endpoint `%s`: %s", text,
-		    gai_strerror(looked));
-		if (answers) {
-			freeaddrinfo(answers);
-		}
-		return 0;
-	}
-	/* The first answer, which is what `to_socket_addrs().next()` takes on the
-	 * other side. A peer has one endpoint, and choosing among several would be
-	 * netcfgd deciding a routing question the resolver already answered. */
-	memset(address, 0, sizeof(*address));
-	if (answers->ai_family == AF_INET && answers->ai_addrlen >= sizeof(struct sockaddr_in)) {
-		const struct sockaddr_in *in = (const struct sockaddr_in *)(const void *)
-		    answers->ai_addr;
+	return look_up(text, host, colon + 1, AF_UNSPEC, address, port, err, err_size);
+}
 
-		address->family = AF_INET;
-		memcpy(address->bytes, &in->sin_addr, 4u);
-		*port = ntohs(in->sin_port);
-	} else if (answers->ai_family == AF_INET6 &&
-	    answers->ai_addrlen >= sizeof(struct sockaddr_in6)) {
-		const struct sockaddr_in6 *in6 = (const struct sockaddr_in6 *)(const void *)
-		    answers->ai_addr;
+int ncfg_kernel_host(const char *name, int family, ncfg_wire_ip_t *address, char *err,
+    size_t err_size)
+{
+	uint16_t port = 0;
 
-		address->family = AF_INET6;
-		memcpy(address->bytes, &in6->sin6_addr, 16u);
-		*port = ntohs(in6->sin6_port);
-	} else {
-		freeaddrinfo(answers);
-		ncfg_error_set(err, err_size,
-		    "`%s` resolved to an address of a family WireGuard cannot send to", text);
-		return 0;
-	}
-	freeaddrinfo(answers);
-	return 1;
+	return look_up(name, name, NULL, family, address, &port, err, err_size);
 }
 
 /* ------------------------------------------------------------------------ *

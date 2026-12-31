@@ -3298,6 +3298,47 @@ static void kind_cases(void)
 	    "outer header", "a tunnel endpoint must match its encapsulation");
 	refuses("device t0 { tunnel { local = \"192.0.2.1\" } }\n", "a tunnel needs a `mode`",
 	    "a tunnel with no mode is refused");
+	document = compiles("device t0 { tunnel { mode = \"gre\"; remote = \"office.example.net\" } }\n",
+	    "a tunnel to a host by its name compiles (10.1180)");
+	if (document) {
+		device = device_named(document, "t0");
+		check(device && !device->kind.tunnel.remote && device->kind.tunnel.remote_name &&
+		    strcmp(device->kind.tunnel.remote_name, "office.example.net") == 0, "  kept as a name");
+		ncfg_document_free(document);
+	}
+	refuses("device t0 { tunnel { mode = \"gre\"; remote = \"192.0.2.300\" } }\n",
+	    "neither an IP address nor a host name", "  and an address gone wrong is not one");
+	refuses("device t0 { tunnel { mode = \"gre\"; remote = \"an office\" } }\n",
+	    "neither an IP address nor a host name", "  nor is anything else");
+	refuses("device t0 { tunnel { mode = \"geneve\"; remote = \"office.example.net\" } }\n",
+	    "remote` is an address", "  nor a name for geneve");
+	document = compiles("device ds0 { tunnel { mode = \"ds-lite\"; parent = \"wan0\" } }\n"
+	    "interface wan0 { config = \"dhcp6\" }\n", "a ds-lite tunnel compiles with its uplink alone");
+	if (document) {
+		device = device_named(document, "ds0");
+		check(device && device->kind.tunnel.mode == NCFG_TUNNEL_KIND_IP6TNL &&
+		    device->kind.tunnel.ds_lite && device->kind.tunnel.remote_from &&
+		    strcmp(device->kind.tunnel.remote_from, "wan0") == 0,
+		    "  an ip6tnl to the gateway the uplink's lease names");
+		check(document->interface_count == 2u && strcmp(document->interfaces[0].name, "ds0") == 0 &&
+		    document->interfaces[0].enabled && document->interfaces[0].addressing_count == 1u &&
+		    strcmp(document->interfaces[0].addressing[0].static_address.address, "192.0.0.2/29") == 0 &&
+		    document->interfaces[0].route_count == 1u &&
+		    strcmp(document->interfaces[0].routes[0].destination, "default") == 0,
+		    "  addressed as RFC 6333 has it, with IPv4's way out through it");
+		ncfg_document_free(document);
+	}
+	document = compiles("device ds0 { tunnel { mode = \"ds-lite\"; remote = \"2001:db8::1\" } }\n"
+	    "interface ds0 { config = \"192.0.0.3/29\" }\n", "  or to a gateway given on paper");
+	if (document) {
+		device = device_named(document, "ds0");
+		check(device && !device->kind.tunnel.remote_from && document->interface_count == 1u &&
+		    document->interfaces[0].addressing_count == 1u && document->interfaces[0].route_count == 0u,
+		    "    and an interface that says its own is left alone");
+		ncfg_document_free(document);
+	}
+	refuses("device ds0 { tunnel { mode = \"ds-lite\" } }\n", "needs the provider's gateway",
+	    "  but not with neither");
 
 	document = compiles("device tun0 { tun { owner = \"openvpn\" } }\n",
 	    "a tun device compiles");

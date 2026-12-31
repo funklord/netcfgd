@@ -2552,10 +2552,10 @@ typedef struct {
 	/* vrf. */
 	int   vrf_table;
 	/* tunnel. */
-	char *tunnel_mode;
+	char *tunnel_mode; /* the language's word, "ds-lite" among them */
 	/* tunnel and vxlan. */
 	char *local;
-	char *remote;
+	char *remote; /* a tunnel's may be a host name */
 	/* vxlan. */
 	int   vxlan_id; /* -1 where there is none */
 	int   port;

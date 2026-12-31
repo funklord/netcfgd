@@ -7185,6 +7185,43 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1180 IPv4 where the provider sells IPv6 only: DS-Lite {#ds-lite}
+
+Status:  settled 2026-12-31
+Decides: ds-lite
+
+A provider with IPv6 alone hands its customers' IPv4 to a gateway of its own, reached
+through a tunnel over IPv6 (RFC 6333). `device ds0 { tunnel { mode = "ds-lite"; parent =
+"wan0" } }` is all of it: the gateway is the one the uplink's DHCPv6 names (option 64),
+`192.0.0.2/29` and IPv4's default route are the standard's and are put in where the
+interface says nothing itself, and the window's device form has the mode in its list. No
+`nat`: the gateway translates, and its state is by customer.
+
+**The far end is not in the document**, for the reason a WireGuard peer's name is not
+resolved in it (10.979, 10.981): `remote_name` or `remote_from`, looked up by the same
+children, so the daemon's loop waits for none. The planner compares neither; the daemon
+asks a name again every five minutes, follows a lease that names another gateway at the
+next look, and leaves the tunnel where it is when a name stops answering. **So any tunnel's
+`remote` may be a host name now**, GRE to an office on a moving address among them.
+
+**Two faults this found, in every `ip6tnl` and `ip6gre` netcfgd made:**
+
+- **Without `local` the kernel sends nothing**, a carrier error for each packet, and
+  nothing said so. It is now the address the far end is reached from, a lasting one before
+  a privacy one, kept while the machine has it and found again when the provider renumbers.
+- **An encapsulation limit of 0 was sent**, as an IPv6 option in each packet, because
+  leaving the attribute out means that and not "none". Eight octets less of MTU, and a
+  header gateways are known to drop; OpenWrt stopped sending it by default for that.
+
+**Asked for of both clients**: odhcp6c asks by itself and passes `AFTR`, dhcpcd is told
+`-o dhcp6_aftr_name`; both report it as `aftr=` (doc/interface-report.md).
+
+**Proved**: `tests/live/ds_lite.sh`, a host with IPv4 only through the kernel's own tunnel
+as the gateway, seen by its own address, in packets with IPv4 straight after IPv6; then the
+gateway named anew and the uplink renumbered, both followed. Without the flag the same rig
+reads header 60 and an MTU of 1452. No provider's gateway has been tried, nor MAP-E or
+lw4o6, which some use instead and which are not built.
+
 ## 10.1179 IPv6 where the provider gives one /64 {#ipv6-relay}
 
 Status:  settled 2026-12-31

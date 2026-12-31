@@ -1264,6 +1264,9 @@ typedef struct {
 	/* Where the network says its captive portal's API is (RFC 8910, 10.1168), as
 	 * the lease gave it. NULL where it announced none, or said it has none. */
 	char *portal;
+	/* The provider's DS-Lite gateway (RFC 6334), as its DHCPv6 named it: a host,
+	 * or NULL (10.1180). A tunnel with `remote_from` this interface goes there. */
+	char *aftr;
 } ncfg_observed_report_t;
 
 /* ------------------------------------------------------------------------ *

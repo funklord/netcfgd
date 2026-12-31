@@ -377,8 +377,8 @@ int ncfg_dhcp_dhcpcd_args(const char *program, const char *family, const char *i
 	 * for, and dhcpcd with no configuration asks for no nameserver: a package
 	 * run that configured netcfgd before dhcpcd-base took a lease without one
 	 * and kept it, on a machine told to use the lease's (10.966). */
-	if (strcmp(family, NCFG_DHCP_FAMILY_V4) == 0 &&
-	    (!push(out, "-o") || !push(out, NCFG_DHCPCD_OPTIONS_V4))) {
+	if (!push(out, "-o") || !push(out, strcmp(family, NCFG_DHCP_FAMILY_V4) == 0 ?
+	    NCFG_DHCPCD_OPTIONS_V4 : NCFG_DHCPCD_OPTIONS_V6)) {
 		return too_long(program, err, err_size);
 	}
 	/*

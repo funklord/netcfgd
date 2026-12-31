@@ -106,6 +106,7 @@ const choice tunnel_modes[] = {
 	{ "ipip", "ipip" },
 	{ "sit", "sit" },
 	{ "ip6tnl", "ip6tnl" },
+	{ "ds-lite -- IPv4 from a provider with IPv6 only", "ds-lite" },
 	{ "geneve", "geneve" },
 };
 
@@ -478,7 +479,8 @@ QStringList ncfg_device_kind_body(const ncfg_device_config &settings)
 		/* Geneve has neither of these: its rows are not shown, and what another
 		 * encapsulation left in them is not written. */
 		const bool geneve = settings.tunnel_mode == QLatin1String("geneve");
-		if (!geneve && !settings.local.isEmpty()) {
+		const bool ds_lite = settings.tunnel_mode == QLatin1String("ds-lite");
+		if (!geneve && !ds_lite && !settings.local.isEmpty()) {
 			body << QStringLiteral("\t\tlocal = \"%1\"").arg(settings.local);
 		}
 		if (!settings.remote.isEmpty()) {
@@ -490,7 +492,7 @@ QStringList ncfg_device_kind_body(const ncfg_device_config &settings)
 		if (settings.ttl > 0) {
 			body << QStringLiteral("\t\tttl = %1").arg(settings.ttl);
 		}
-		if (settings.tunnel_key >= 0) {
+		if (!ds_lite && settings.tunnel_key >= 0) {
 			body << QStringLiteral("\t\tkey = %1").arg(settings.tunnel_key);
 		}
 		body << QStringLiteral("\t}");
@@ -1570,6 +1572,15 @@ void ncfg_device_dialog::kind_changed()
 		form->setRowVisible(local, false);
 		form->setRowVisible(parent_link, false);
 	}
+	/* Its own end is found by netcfgd, and its far end is the provider's to name. */
+	const bool ds_lite = tunnel_mode->currentData().toString() == QLatin1String("ds-lite");
+	if (chosen == QLatin1String("tunnel") && ds_lite) {
+		form->setRowVisible(local, false);
+		form->setRowVisible(tunnel_key, false);
+	}
+	remote->setPlaceholderText(chosen != QLatin1String("tunnel")
+	        ? QStringLiteral("the other end's address")
+	        : ds_lite ? QStringLiteral("as the provider's DHCPv6 says") : QStringLiteral("the other end's address or name"));
 }
 
 void ncfg_device_dialog::load()

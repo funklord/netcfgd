@@ -883,6 +883,12 @@ static void the_report_format_is_the_contract(void)
 	check(parsed("portal=urn:ietf:params:capport:unrestricted\nportal=http://a/\n", &report) &&
 	    !report.portal, "and an answer that there is none, or no https, is not one");
 	ncfg_state_report_free(&report);
+	check(parsed("aftr=aftr.example.net\n", &report) && report.aftr &&
+	    strcmp(report.aftr, "aftr.example.net") == 0, "the provider's DS-Lite gateway is kept");
+	ncfg_state_report_free(&report);
+	check(parsed("aftr=a b\naftr=-x\naftr=$(id)\n", &report) && !report.aftr,
+	    "and what could be no host's name is not");
+	ncfg_state_report_free(&report);
 	/* One card and one source rather than a list: a second line is a writer
 	 * correcting itself within one file. */
 	check(parsed("iccid=8944\nsim=first\niccid=8945\n", &report) &&

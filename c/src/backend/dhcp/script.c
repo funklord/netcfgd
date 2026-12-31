@@ -190,6 +190,7 @@ char *ncfg_dhcp_pd_script(const char *iface, const char *target, const char *rep
 	    "\tfor s in ${DOMAINS:-}; do\n"
 	    "\t\tprintf 'search=%%s\\n' \"$s\"\n"
 	    "\tdone\n"
+	    "\t[ -z \"${AFTR:-}\" ] || printf 'aftr=%%s\\n' \"$AFTR\"\n"
 	    "} > '%s'\n"
 	    "mv '%s' '%s'\n",
 	    iface, addresses, report_staged, report_staged, report);

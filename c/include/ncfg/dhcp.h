@@ -130,6 +130,7 @@
 #define NCFG_DHCPCD_RUN_DIR_DEFAULT "/run/dhcpcd"
 #define NCFG_DHCPCD_OPTIONS_V4 \
 	"domain_name_servers,domain_name,domain_search,classless_static_routes,114"
+#define NCFG_DHCPCD_OPTIONS_V6 "dhcp6_aftr_name"
 #define NCFG_DHCPCD_CONFIG_DEFAULT "/etc/dhcpcd.conf"
 
 /*

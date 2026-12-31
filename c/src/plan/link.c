@@ -104,6 +104,18 @@ static const char *kind_word(const ncfg_interface_kind_t *kind)
  * Creation
  * ------------------------------------------------------------------------ */
 
+static int gateway_reported(const ncfg_observed_t *observed, const char *uplink)
+{
+	size_t at;
+
+	for (at = 0; at < observed->report_count; at++) {
+		if (strcmp(observed->reports[at].interface, uplink) == 0 && observed->reports[at].aftr) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 /* The link a device is made on top of, where its kind has one. */
 const char *ncfg_plan_made_on(const ncfg_device_t *device)
 {
@@ -268,6 +280,19 @@ void ncfg_plan_link_creation(ncfg_builder_t *builder, const ncfg_device_t *devic
 		    "pair cannot be created -- the kernel refuses both ends at once and "
 		    "names only %s. Rename the peer, or remove the device holding the name",
 		    device->name, device->kind.veth.peer, device->name);
+		ncfg_builder_note_string(builder, &builder->declined, &builder->declined_count,
+		    device->name);
+		return;
+	}
+	/* A DS-Lite tunnel whose provider has not said where its gateway is
+	 * (10.1180): waited for, as an address from a delegated prefix is. */
+	if (device->kind.kind == NCFG_KIND_TUNNEL && device->kind.tunnel.remote_from &&
+	    !gateway_reported(builder->observed, device->kind.tunnel.remote_from)) {
+		ncfg_plan_warnf(builder->plan, device->name,
+		    "waiting for the provider on %s to name its DS-Lite gateway, which comes with a "
+		    "DHCPv6 lease (`dhcp6` in its `config`), before %s is made. A provider that "
+		    "gives the name on paper instead wants it as `remote`",
+		    device->kind.tunnel.remote_from, device->name);
 		ncfg_builder_note_string(builder, &builder->declined, &builder->declined_count,
 		    device->name);
 		return;
