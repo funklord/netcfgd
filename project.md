@@ -7185,6 +7185,23 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1175 netcfgd's own station sleeps and wakes, and says why it leaves a network {#own-station-sleep}
+
+Status:  settled 2026-12-31
+Decides: own-station-sleep
+
+The suspend rig (10.809) asked wpa_supplicant only. `make hull-suspend SUSPEND_STATION=1` puts
+netcfgd's own station (0348) through the same 150 s of S3: keys agreed again 1 s after the wake,
+the lease that ran out asleep renewed and the address back at 8 s, a radio switch still heard.
+Nothing had to change in the station. A real laptop's radio, whose firmware is loaded again on
+waking, is still not covered by either.
+
+The rig's access point sent TKIP to everybody, as a router set to "WPA/WPA2 mixed" does, and the
+station refuses such a network (10.1080, which stands). What it said was "encrypts what it sends to
+everybody with something other than CCMP"; it now names TKIP and what to change on the router, or
+that wpa_supplicant joins it. The rig images the running kernel's modules alone: every kernel ever
+installed here no longer fitted.
+
 ## 10.1174 A slot's member is asked about what flow offload already carries {#offload-slot}
 
 Status:  settled 2026-12-31

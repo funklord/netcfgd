@@ -113,6 +113,16 @@ static int suites(const uint8_t **at, const uint8_t *end, uint8_t kind, int *has
 	return 1;
 }
 
+/* Why a network whose group cipher, at SUITE, is not CCMP is not joined. A router set to
+ * "WPA/WPA2 mixed" sends TKIP to everybody, and its owner is told what to change. */
+static const char *not_ccmp(const uint8_t *suite)
+{
+	return suite_is(suite, 2)
+	    ? "still allows the old WPA encryption, TKIP, which this wifi client does not join: set the router to "
+	      "WPA2 or WPA3 alone (AES), or the radio's client to wpa_supplicant"
+	    : "encrypts what it sends to everybody with something other than CCMP";
+}
+
 int ncfg_wpa_offered(const uint8_t *element, size_t length, char *why, size_t why_size)
 {
 	const uint8_t *at = element + 2;
@@ -128,7 +138,7 @@ int ncfg_wpa_offered(const uint8_t *element, size_t length, char *why, size_t wh
 	}
 	at += 2;
 	if (!suite_is(at, 4)) {
-		said = "encrypts what it sends to everybody with something other than CCMP";
+		said = not_ccmp(at);
 	}
 	at += 4;
 	if (!suites(&at, end, 4, &pairwise) || !suites(&at, end, 2, &by_passphrase)) {
@@ -178,7 +188,7 @@ static int offered_akm(const uint8_t *element, size_t length, uint8_t akm, const
 	}
 	at += 2;
 	if (!suite_is(at, 4)) {
-		said = "encrypts what it sends to everybody with something other than CCMP";
+		said = not_ccmp(at);
 	}
 	at += 4;
 	if (!suites(&at, end, 4, &pairwise) || !suites(&at, end, akm, &by_sae)) {
@@ -219,7 +229,7 @@ int ncfg_wpa_offered_eap(const uint8_t *element, size_t length, unsigned *akm, c
 	}
 	at += 2;
 	if (!suite_is(at, 4)) {
-		said = "encrypts what it sends to everybody with something other than CCMP";
+		said = not_ccmp(at);
 	}
 	at += 4;
 	akms = NULL;
@@ -309,7 +319,7 @@ int ncfg_wpa_offered_ft(const uint8_t *element, size_t length, unsigned akm, int
 	}
 	at += 2;
 	if (!suite_is(at, 4)) {
-		said = "encrypts what it sends to everybody with something other than CCMP";
+		said = not_ccmp(at);
 	}
 	at += 4;
 	if (!suites(&at, end, 4, &pairwise) || !suites(&at, end, (uint8_t)akm, &by_ft)) {

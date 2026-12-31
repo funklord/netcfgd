@@ -511,7 +511,7 @@ static void parsing(void)
 	check(all, "  and one whose element is cut anywhere is not");
 	memcpy(element, beacon, sizeof(beacon));
 	element[7] = 2;
-	check(!ncfg_wpa_offered(element, sizeof(element), why, sizeof(why)) && strstr(why, "everybody"),
+	check(!ncfg_wpa_offered(element, sizeof(element), why, sizeof(why)) && strstr(why, "TKIP"),
 	    "a network with TKIP for its group is left out");
 	memcpy(element, beacon, sizeof(beacon));
 	element[19] = 8;

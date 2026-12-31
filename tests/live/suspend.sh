@@ -135,6 +135,8 @@ network={
 	frequency=2412
 	key_mgmt=WPA-PSK
 	proto=RSN
+	pairwise=CCMP
+	group=CCMP
 	psk="$passphrase"
 }
 CONF
@@ -184,6 +186,10 @@ export NCFG_DHCPCD_HOOK="$repo/packaging/hooks/dhcpcd-hook"
 # only whether it is associated again. It decides whose a station that does
 # not come back is: netcfgd's, or the simulated radio's across a resume.
 control="${NCFG_SUSPEND_CONTROL:-}"
+# The two hold their keys and their clocks differently across a sleep, so each is
+# asked: `NCFG_SUSPEND_STATION=1` for netcfgd's own station (0348, 10.1175).
+own_station="${NCFG_SUSPEND_STATION:-}"
+[ -n "$own_station" ] && sed -i 's/backend = "wpa_supplicant"/backend = "netcfgd"/' "$work/etc/netcfgd.conf"
 if [ -n "$control" ]; then
 	cat > "$work/sta.conf" <<CONF
 ctrl_interface=$work/ctrl
@@ -205,6 +211,12 @@ station_address() {
 	ip -4 -o addr show dev "$sta_dev" 2>/dev/null | awk '/10\.77\.0\./ {print $4; exit}'
 }
 associated() {
+	# With the four-way handshake done, which is what lets data through.
+	if [ -n "$own_station" ]; then
+		iw dev "$sta_dev" station dump 2>/dev/null | grep -Eq 'authorized:[[:space:]]*yes' &&
+			echo COMPLETED
+		return 0
+	fi
 	wpa_cli -p "$work/ctrl" -i "$sta_dev" status 2>/dev/null | sed -n 's/^wpa_state=//p'
 }
 # Whole seconds until `test` holds, up to `limit`; the limit plus one if never.
@@ -233,7 +245,7 @@ granted() {
 is_associated() { [ "$(associated)" = COMPLETED ]; }
 
 took=$(seconds_until 60 is_associated)
-[ "$took" -le 60 ] || { tail -20 "$work/daemon.log"; die "the station never associated"; }
+[ "$took" -le 60 ] || { grep -vE 'fuzznet|\[(node|holds)\]' "$work/daemon.log" | tail -30; iw dev "$sta_dev" station dump; die "the station never associated"; }
 if [ -z "$control" ]; then
 	took=$(seconds_until 60 has_address)
 	[ "$took" -le 60 ] || { tail -20 "$work/daemon.log"; die "the station never got a lease"; }

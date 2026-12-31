@@ -3558,7 +3558,7 @@ hull-suspend:
 	@set -e; PATH=$$PATH:/usr/sbin:/sbin; dir=tests/hull/suspend/build; stage=$$dir/stage; \
 	mkdir -p $$stage/c $$stage/tests/live $$stage/packaging/hooks; \
 	rm -f $$stage/c/netcfgd $$stage/c/ncfg $$stage/tests/live/suspend.sh \
-		$$stage/packaging/hooks/dhcpcd-hook $$stage/payload.sh $$stage/pm_test $$stage/control $$stage/state $$stage/authoritative \
+		$$stage/packaging/hooks/dhcpcd-hook $$stage/payload.sh $$stage/pm_test $$stage/control $$stage/state $$stage/authoritative $$stage/station \
 		$$dir/repo.img $$dir/verdict.img $$dir/log $$dir/suspend; \
 	cp c/netcfgd $$stage/c/netcfgd; ln -s netcfgd $$stage/c/ncfg; \
 	cp tests/live/suspend.sh $$stage/tests/live/suspend.sh; \
@@ -3568,13 +3568,17 @@ hull-suspend:
 	if [ -n "$(SUSPEND_CONTROL)" ]; then echo 1 > $$stage/control; fi; \
 	if [ -n "$(SUSPEND_STATE)" ]; then echo "$(SUSPEND_STATE)" > $$stage/state; fi; \
 	if [ -n "$(SUSPEND_AUTHORITATIVE)" ]; then echo 1 > $$stage/authoritative; fi; \
+	if [ -n "$(SUSPEND_STATION)" ]; then echo 1 > $$stage/station; fi; \
 	mkfs.ext4 -q -d $$stage -L repo $$dir/repo.img 64M; \
 	mkfs.ext4 -q -L verdict $$dir/verdict.img 32M; \
 	release=$$(uname -r); \
 	if [ "$$(cat $$dir/modules.release 2>/dev/null)" != "$$release" ]; then \
 		echo "suspend: imaging /lib/modules for $$release, once per kernel"; \
 		rm -f $$dir/modules.img $$dir/modules.release; \
-		mkfs.ext4 -q -d /lib/modules -L modules $$dir/modules.img 512M; \
+		rm -rf $$dir/modules; mkdir $$dir/modules; \
+		cp -a /lib/modules/$$release $$dir/modules/; \
+		mkfs.ext4 -q -d $$dir/modules -L modules $$dir/modules.img 768M; \
+		rm -rf $$dir/modules; \
 		echo "$$release" > $$dir/modules.release; \
 	fi
 	@# 1800, not 900: building a block root from the checkout is most of the
