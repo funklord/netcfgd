@@ -134,7 +134,10 @@
  * none it does not know. Of DHCPv6 it asks for what it knows by itself. */
 #define NCFG_DHCPCD_OPTIONS_V4_SMALL \
 	"domain_name_servers,domain_name,domain_search,classless_static_routes"
-#define NCFG_DHCPCD_OPTIONS_V6 "dhcp6_aftr_name"
+/* All that is wanted, and not the gateway alone: with none named dhcpcd asks for the DHCPv6
+ * of what it is told to ask for in DHCPv4, and with one named for that one. */
+#define NCFG_DHCPCD_OPTIONS_V6 \
+	"dhcp6_name_servers,dhcp6_domain_search,dhcp6_fqdn,dhcp6_captive_portal_uri,dhcp6_aftr_name"
 #define NCFG_DHCPCD_CONFIG_DEFAULT "/etc/dhcpcd.conf"
 
 /*

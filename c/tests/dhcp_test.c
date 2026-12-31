@@ -790,7 +790,7 @@ static void what_dhcpcd_is_started_with(void)
 	      message, sizeof(message)),
 	    "and the v6 client takes the same shape");
 	joined(&args, line, sizeof(line));
-	check_text(line, "/sbin/dhcpcd -c /h -f /c -b -6 -o dhcp6_aftr_name -m 1024 wlan0",
+	check_text(line, "/sbin/dhcpcd -c /h -f /c -b -6 -o " NCFG_DHCPCD_OPTIONS_V6 " -m 1024 wlan0",
 	    "  one family at a time, never both, because netcfgd decides per source");
 	check(strstr(line, "-I") == NULL, "  and DHCPv6 keeps its DUID, which that protocol requires");
 
