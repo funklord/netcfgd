@@ -1665,7 +1665,9 @@ static const ncfg_field_t tun_fields[] = {
 	{ .name = "mode", .kind = NCFG_F_ENUM, .choices = &tun_mode_set,
 	    .fallback = NCFG_TUN_MODE_TUN, .offset = offsetof(ncfg_tun_config_t, mode) },
 	{ .name = "owner", .kind = NCFG_F_STR, .offset = offsetof(ncfg_tun_config_t, owner) },
-	{ .name = "group", .kind = NCFG_F_STR, .offset = offsetof(ncfg_tun_config_t, group) }
+	{ .name = "group", .kind = NCFG_F_STR, .offset = offsetof(ncfg_tun_config_t, group) },
+	{ .name = "clat_uplink", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_tun_config_t, clat_uplink) }
 };
 static const ncfg_type_t tun_type = TAGGED("tun device", tun_fields, "kind");
 

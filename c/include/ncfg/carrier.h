@@ -1,6 +1,6 @@
 /*
  * carrier.h -- what carries something between this router's networks (project.md 10.1176,
- * 10.1178): a process of netcfgd's own for each kind, started, found, compared with what
+ * 10.1178, 10.1179, 10.1181): a process of netcfgd's own for each kind, started, found, compared with what
  * is wanted, and stopped in one way.
  *
  * WHAT ONE IS
@@ -34,7 +34,7 @@
 typedef struct {
 	int         backend; /* its ncfg_backend_kind_t */
 	const char *program; /* its argv[0], which multicall.c knows it by */
-	const char *key;     /* what asks for it, in `global` */
+	const char *key;     /* what asks for it: a key of `global`, or a tunnel's mode */
 	const char *what;    /* "mDNS", in a sentence */
 } ncfg_carrier_t;
 
@@ -42,8 +42,8 @@ typedef struct {
 const ncfg_carrier_t *ncfg_carrier_at(size_t at);
 const ncfg_carrier_t *ncfg_carrier_of(int backend);
 
-/* What GLOBALS wants of one: its line, or 0 where it is off. */
-int ncfg_carrier_wanted(const ncfg_carrier_t *carrier, const ncfg_globals_t *globals, char *out,
+/* What DOCUMENT wants of one: its line, or 0 where it is off. */
+int ncfg_carrier_wanted(const ncfg_carrier_t *carrier, const ncfg_document_t *document, char *out,
     size_t out_size);
 /* Names in a line; 0 where there are not two of them, too many, or one is no interface's. */
 int ncfg_carrier_line(char *const *links, size_t count, char *out, size_t out_size);

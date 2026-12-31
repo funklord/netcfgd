@@ -576,6 +576,7 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	size_t                       at;
 	int                          kind = 0;
 	int                          kind_seen = 0;
+	int                          clat = 0;
 	int                          end;
 
 	memset(&config, 0, sizeof(config));
@@ -589,7 +590,8 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 				continue;
 			}
 			config.ds_lite = strcmp(name, "ds-lite") == 0;
-			if (config.ds_lite) {
+			clat = strcmp(name, "464xlat") == 0;
+			if (config.ds_lite || clat) {
 				kind = NCFG_TUNNEL_KIND_IP6TNL;
 				kind_seen = 1;
 			} else if (tunnel_kind(name, &kind)) {
@@ -597,7 +599,7 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			} else {
 				ncfg_diag(ctx, assignment->span,
 				    "`%s` is not a tunnel mode: one of gre, gretap, ip6gre, ipip, sit, "
-				    "ip6tnl, geneve, ds-lite", name);
+				    "ip6tnl, geneve, ds-lite, 464xlat", name);
 				kind_seen = 0;
 			}
 			free(name);
@@ -620,8 +622,27 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 
 	if (!kind_seen) {
 		ncfg_diag(ctx, block->span,
-		    "a tunnel needs a `mode`: one of gre, gretap, ip6gre, ipip, sit, ip6tnl, geneve, ds-lite");
+		    "a tunnel needs a `mode`: one of gre, gretap, ip6gre, ipip, sit, ip6tnl, geneve, ds-lite, "
+		    "464xlat");
 		goto drop;
+	}
+	/* No tunnel, though it does for a provider's customer what one does: a device
+	 * the translation is done behind (10.1181). */
+	if (clat) {
+		if (!config.parent || config.local || config.remote || config.remote_name || config.ttl.has ||
+		    config.key.has) {
+			ncfg_diag(ctx, block->span, "a `464xlat` tunnel takes `parent`, the uplink that has IPv6 only, "
+			    "and nothing else: the provider's network says the rest");
+			goto drop;
+		}
+		if (ctx->has_clat++) {
+			ncfg_diag(ctx, block->span, "another device is `464xlat` already, and a machine has one");
+			goto drop;
+		}
+		out->kind = NCFG_KIND_TUN;
+		out->tun.mode = NCFG_TUN_MODE_TUN;
+		out->tun.clat_uplink = config.parent;
+		return 1;
 	}
 	config.mode = kind;
 	if (config.ds_lite && !config.remote && !config.remote_name) {

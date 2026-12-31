@@ -209,6 +209,7 @@ int ncfg_service_backend_supported(const ncfg_op_t *op, char *err, size_t err_si
 	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_IPTV:
 	case NCFG_BACKEND_IPV6_RELAY:
+	case NCFG_BACKEND_CLAT:
 	case NCFG_BACKEND_STATION:
 		return 1;
 	/* Answered above, before the verb was looked at, because the sentence is
@@ -988,7 +989,7 @@ static int start_carrier(const ncfg_service_t *service, const char *run_dir, int
 	char                  line[NCFG_CARRIER_LINE_MAX];
 
 	if (!service->document ||
-	    !ncfg_carrier_wanted(carrier, &service->document->globals, line, sizeof(line))) {
+	    !ncfg_carrier_wanted(carrier, service->document, line, sizeof(line))) {
 		ncfg_error_set(err, err_size, "backend.start asks for %s to be carried, and the document this "
 		    "plan was built from has no `%s`", carrier->what, carrier->key);
 		return 0;
@@ -1052,6 +1053,7 @@ int ncfg_service_backend_start(const ncfg_service_t *service, int kind, const ch
 	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_IPTV:
 	case NCFG_BACKEND_IPV6_RELAY:
+	case NCFG_BACKEND_CLAT:
 		return start_carrier(service, run_dir, kind, err, err_size);
 	case NCFG_BACKEND_OPENVPN:
 		return start_tunnel(service, run_dir, iface, err, err_size);
@@ -1296,6 +1298,7 @@ int ncfg_service_backend_stop(const ncfg_service_t *service, int kind, const cha
 	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_IPTV:
 	case NCFG_BACKEND_IPV6_RELAY:
+	case NCFG_BACKEND_CLAT:
 		return ncfg_carrier_stop(ncfg_carrier_of(kind), run_dir, err, err_size);
 	case NCFG_BACKEND_LINK_LOCAL:
 		/* By the pid netcfgd recorded, never by `--kill <iface>`, which would

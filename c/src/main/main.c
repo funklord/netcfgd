@@ -16,6 +16,7 @@
 #include "loop_internal.h"
 #include "main_internal.h"
 
+#include "ncfg/clat.h"
 #include "ncfg/log.h"
 #include "ncfg/cli.h"
 #include "ncfg/iptv.h"
@@ -113,6 +114,8 @@ int main(int argc, char **argv)
 		return ncfg_iptv_main(argc, argv);
 	case NCFG_MAIN_PROGRAM_IPV6_RELAY:
 		return ncfg_ipv6_relay_main(argc, argv);
+	case NCFG_MAIN_PROGRAM_CLAT:
+		return ncfg_clat_main(argc, argv);
 	case NCFG_MAIN_PROGRAM_RESCUE:
 		ncfg_log_accept_from_env();
 		return ncfg_main_rescue(argc, argv);

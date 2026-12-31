@@ -107,6 +107,7 @@ const choice tunnel_modes[] = {
 	{ "sit", "sit" },
 	{ "ip6tnl", "ip6tnl" },
 	{ "ds-lite -- IPv4 from a provider with IPv6 only", "ds-lite" },
+	{ "464xlat -- IPv4 from a mobile provider with IPv6 only", "464xlat" },
 	{ "geneve", "geneve" },
 };
 
@@ -480,19 +481,21 @@ QStringList ncfg_device_kind_body(const ncfg_device_config &settings)
 		 * encapsulation left in them is not written. */
 		const bool geneve = settings.tunnel_mode == QLatin1String("geneve");
 		const bool ds_lite = settings.tunnel_mode == QLatin1String("ds-lite");
-		if (!geneve && !ds_lite && !settings.local.isEmpty()) {
+		/* And this has its uplink alone. */
+		const bool clat = settings.tunnel_mode == QLatin1String("464xlat");
+		if (!geneve && !ds_lite && !clat && !settings.local.isEmpty()) {
 			body << QStringLiteral("\t\tlocal = \"%1\"").arg(settings.local);
 		}
-		if (!settings.remote.isEmpty()) {
+		if (!clat && !settings.remote.isEmpty()) {
 			body << QStringLiteral("\t\tremote = \"%1\"").arg(settings.remote);
 		}
 		if (!geneve && !settings.parent.isEmpty()) {
 			body << QStringLiteral("\t\tparent = \"%1\"").arg(settings.parent);
 		}
-		if (settings.ttl > 0) {
+		if (!clat && settings.ttl > 0) {
 			body << QStringLiteral("\t\tttl = %1").arg(settings.ttl);
 		}
-		if (!ds_lite && settings.tunnel_key >= 0) {
+		if (!ds_lite && !clat && settings.tunnel_key >= 0) {
 			body << QStringLiteral("\t\tkey = %1").arg(settings.tunnel_key);
 		}
 		body << QStringLiteral("\t}");
@@ -1574,9 +1577,14 @@ void ncfg_device_dialog::kind_changed()
 	}
 	/* Its own end is found by netcfgd, and its far end is the provider's to name. */
 	const bool ds_lite = tunnel_mode->currentData().toString() == QLatin1String("ds-lite");
-	if (chosen == QLatin1String("tunnel") && ds_lite) {
+	const bool clat = tunnel_mode->currentData().toString() == QLatin1String("464xlat");
+	if (chosen == QLatin1String("tunnel") && (ds_lite || clat)) {
 		form->setRowVisible(local, false);
 		form->setRowVisible(tunnel_key, false);
+	}
+	if (chosen == QLatin1String("tunnel") && clat) {
+		form->setRowVisible(remote, false);
+		form->setRowVisible(ttl, false);
 	}
 	remote->setPlaceholderText(chosen != QLatin1String("tunnel")
 	        ? QStringLiteral("the other end's address")

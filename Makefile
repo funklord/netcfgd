@@ -3937,6 +3937,8 @@ live:
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/traffic.sh"
 	@# A provider's television, joined in a box's place and forwarded to it. 10.1178.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/iptv.sh"
+	@# IPv4 translated where the provider has a NAT64. 10.1181.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/clat.sh"
 	@# IPv4 through a DS-Lite gateway, which moves. 10.1180.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/ds_lite.sh"
 	@# One /64 of the provider's shared with two LANs. 10.1179.

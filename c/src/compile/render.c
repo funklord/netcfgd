@@ -1043,6 +1043,16 @@ static void refuse_unusable_names(const ncfg_document_t *document, ncfg_unrender
 		case NCFG_KIND_TUNNEL:
 			refuse_unusable_name(missing, "device", device->name, "`parent`",
 			    kind->tunnel.parent);
+			/* The one name here that is a host's (10.1180). */
+			if (kind->tunnel.remote_name && (!ncfg_is_hostname(kind->tunnel.remote_name) ||
+			    strspn(kind->tunnel.remote_name, "0123456789.") == strlen(kind->tunnel.remote_name))) {
+				ncfg_render_refuse(missing, "device", device->name,
+				    "a far end `%s`, which is no host's name", kind->tunnel.remote_name);
+			}
+			break;
+		case NCFG_KIND_TUN:
+			refuse_unusable_name(missing, "device", device->name, "`parent`",
+			    kind->tun.clat_uplink);
 			break;
 		case NCFG_KIND_PPPOE:
 			refuse_unusable_name(missing, "device", device->name, "`parent`",

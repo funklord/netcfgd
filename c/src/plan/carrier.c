@@ -1,6 +1,6 @@
 /*
  * carrier.c -- what is carried between this router's networks, planned (project.md
- * 10.1176, 10.1178, 10.1179, `ncfg/carrier.h`).
+ * 10.1176, 10.1178, 10.1179, 10.1181, `ncfg/carrier.h`).
  *
  * One process of a kind per machine, and a backend op names an interface, so it names the
  * line's first. Nothing is waited for: it finds a link that comes later by itself. Running
@@ -91,12 +91,40 @@ static void warn_ipv6_relay(ncfg_builder_t *builder)
 	}
 }
 
+/* What it makes of IPv4 is the uplink's to pass on, and the uplink's is its. */
+static void warn_clat(ncfg_builder_t *builder, const char *line, const char *of)
+{
+	const char             *name = ncfg_plan_intern(builder->plan, line);
+	const char             *device = ncfg_plan_intern(builder->plan, of);
+	const ncfg_interface_t *uplink = ncfg_plan_interface(builder->desired, name);
+	size_t                  at;
+
+	if (!ncfg_plan_forward_accepts(builder->desired, device, NCFG_FIREWALL_PROTO_TCP, -1, NULL)) {
+		ncfg_plan_warnf(builder->plan, device, "the firewall's forward chain drops by default with no rule "
+		    "accepting what comes out of %s, so IPv4 gets no further than that. Add `accept \"%s\" { interface "
+		    "= \"%s\" }` to `forward`: nothing comes out of it but this machine's own IPv4, translated, and its "
+		    "answers", device, device, device);
+	}
+	if (!uplink || !(uplink->forwarding.has && uplink->forwarding.value)) {
+		ncfg_plan_warnf(builder->plan, name, "IPv4 translated by `464xlat` leaves as packets %s passes on, and "
+		    "%s passes none on. Add `forwarding = true` to its `interface` block", name, name);
+	}
+	for (at = 0; uplink && at < uplink->addressing_count &&
+	     uplink->addressing[at].kind == NCFG_ADDRESS_SOURCE_DHCP4; at++) {
+	}
+	if (!uplink || at == uplink->addressing_count) {
+		ncfg_plan_warnf(builder->plan, name, "%s has no IPv6 address, and `464xlat` needs the network's to take "
+		    "one of its own beside it. Add \"slaac\" to its `config`", name);
+	}
+}
+
 static void plan_one(ncfg_builder_t *builder, const ncfg_carrier_t *carrier)
 {
 	const ncfg_observed_backend_t *running = NULL;
 	char                           wanted[NCFG_CARRIER_LINE_MAX];
 	char                           first[NCFG_CARRIER_LINE_MAX];
 	uint32_t                       stopped = NCFG_PLAN_NO_ACTION;
+	uint32_t                       made = NCFG_PLAN_NO_ACTION;
 	ncfg_op_t                      stop;
 	ncfg_op_t                      start;
 	ncfg_reason_t                  reason;
@@ -109,7 +137,7 @@ static void plan_one(ncfg_builder_t *builder, const ncfg_carrier_t *carrier)
 		}
 	}
 	if (!builder->desired ||
-	    !ncfg_carrier_wanted(carrier, &builder->desired->globals, wanted, sizeof(wanted))) {
+	    !ncfg_carrier_wanted(carrier, builder->desired, wanted, sizeof(wanted))) {
 		wanted[0] = '\0';
 	} else if (carrier->backend == NCFG_BACKEND_MDNS) {
 		warn_mdns(builder);
@@ -120,6 +148,11 @@ static void plan_one(ncfg_builder_t *builder, const ncfg_carrier_t *carrier)
 	}
 	memcpy(first, wanted, sizeof(first));
 	first[strcspn(first, " ")] = '\0';
+	if (wanted[0] && carrier->backend == NCFG_BACKEND_CLAT) {
+		warn_clat(builder, first, wanted + strlen(first) + 1u);
+		/* The one that needs its device made, and does not wait for it. */
+		made = ncfg_builder_link_up(builder, wanted + strlen(first) + 1u);
+	}
 	memset(&stop, 0, sizeof(stop));
 	stop.kind = NCFG_OP_BACKEND_STOP;
 	stop.u.backend.kind = carrier->backend;
@@ -137,7 +170,9 @@ static void plan_one(ncfg_builder_t *builder, const ncfg_carrier_t *carrier)
 		    wanted[0] ? ncfg_plan_intern(builder->plan, wanted) : "<absent>", served);
 		stopped = ncfg_builder_push(builder, &stop, &reason, NULL, 0, NULL);
 		if (wanted[0] && stopped != NCFG_PLAN_NO_ACTION) {
-			(void)ncfg_builder_push(builder, &start, &reason, &stopped, 1u, NULL);
+			const uint32_t after[2] = { stopped, made };
+
+			(void)ncfg_builder_push(builder, &start, &reason, after, made == NCFG_PLAN_NO_ACTION ? 1u : 2u, NULL);
 		}
 		return;
 	}
@@ -145,7 +180,7 @@ static void plan_one(ncfg_builder_t *builder, const ncfg_carrier_t *carrier)
 		stop.u.backend.iface = start.u.backend.iface;
 		reason = ncfg_plan_reason_differs(start.u.backend.iface, carrier->key,
 		    ncfg_plan_intern(builder->plan, wanted), "<absent>");
-		(void)ncfg_builder_push(builder, &start, &reason, NULL, 0, &stop);
+		(void)ncfg_builder_push(builder, &start, &reason, &made, made == NCFG_PLAN_NO_ACTION ? 0u : 1u, &stop);
 	}
 }
 

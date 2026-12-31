@@ -169,6 +169,7 @@ int ncfg_service_backend_handle(const char *run, int kind, const char *iface, ch
 	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_IPTV:
 	case NCFG_BACKEND_IPV6_RELAY:
+	case NCFG_BACKEND_CLAT:
 		return ncfg_carrier_pid_path(ncfg_carrier_of(kind), run, pid_path, pid_size, scratch, sizeof(scratch)) &&
 		    ncfg_carrier_config_path(ncfg_carrier_of(kind), run, marker, marker_size, scratch, sizeof(scratch));
 	case NCFG_BACKEND_UPNP:

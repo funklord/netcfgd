@@ -297,6 +297,12 @@ int main(int argc, char **argv)
 		        block.contains(QStringLiteral("parent = \"wan0\"")) &&
 		        !block.contains(QStringLiteral("local")) && !block.contains(QStringLiteral("key")),
 		    "a ds-lite tunnel names its uplink, and no end or key of its own");
+		tunnel.tunnel_mode = QStringLiteral("464xlat");
+		tunnel.remote = QStringLiteral("192.0.2.9");
+		tunnel.ttl = 9;
+		check(ncfg_device_block(QStringLiteral("clat0"), tunnel).contains(QStringLiteral(
+		          "\ttunnel {\n\t\tmode = \"464xlat\"\n\t\tparent = \"wan0\"\n\t}\n")),
+		    "  and one for 464xlat its uplink alone");
 	}
 	/* A tunnel's two pinned values, which had no field until now. */
 	{

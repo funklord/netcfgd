@@ -454,6 +454,70 @@ static void ipv6_relay_is_planned(void)
 	}
 }
 
+/* 464XLAT (10.1181): its device before what translates by it. */
+#define CLAT_FIREWALL(rule) ",\"firewall\":{\"input\":{\"policy\":\"accept\"},\"forward\":{\"policy\":" \
+	"\"drop\",\"rules\":[" rule "]},\"output\":{\"policy\":\"accept\"}}"
+static void clat_is_planned(void)
+{
+	static const struct {
+		const char *uplink;
+		const char *observed;
+		int         starts, passes, addressed;
+		const char *firewall;
+		int         dropped;
+		const char *what;
+	} cases[] = {
+		{ "\"forwarding\":true,\"addressing\":[{\"source\":\"slaac\"}]", "", 1, 0, 0, "", 0, "464xlat is started" },
+		{ "\"addressing\":[{\"source\":\"slaac\"}]", "", 1, 1, 0, "", 0, "  over one that forwards nothing, with a word" },
+		{ "\"forwarding\":true,\"addressing\":[{\"source\":\"dhcp4\"}]", "", 1, 0, 1, "", 0, "  as over one with no IPv6" },
+		{ "\"forwarding\":true,\"addressing\":[{\"source\":\"slaac\"}]", "", 1, 0, 0, CLAT_FIREWALL(""), 1,
+		    "  behind a firewall that would drop what it makes, with the rule to add" },
+		{ "\"forwarding\":true,\"addressing\":[{\"source\":\"slaac\"}]", "", 1, 0, 0,
+		    CLAT_FIREWALL("{\"name\":\"clat0\",\"action\":\"accept\",\"interface\":\"clat0\"}"), 0, "  and no word where that is there" },
+		{ "\"forwarding\":true,\"addressing\":[{\"source\":\"slaac\"}]",
+		    ",\"backends\":[{\"kind\":\"clat\",\"interface\":\"wan0\",\"running\":true,\"served\":\"wan0 clat0\"}]",
+		    0, 0, 0, "", 0, "  and left alone where it runs" },
+	};
+	size_t each;
+
+	for (each = 0; each < sizeof(cases) / sizeof(cases[0]); each++) {
+		char             message[NCFG_ERROR_MAX] = "";
+		char             interfaces[512];
+		char             links[512];
+		ncfg_document_t *document;
+		ncfg_observed_t *observed;
+		ncfg_plan_t     *plan = NULL;
+		int              starts = 0;
+		int              waits = 0;
+		size_t           at;
+		size_t           one;
+
+		(void)snprintf(links, sizeof(links), "\"links\":[" PLANFIX_LINK("wan0", "") "]%s", cases[each].observed);
+		observed = planfix_observed(links);
+		(void)snprintf(interfaces, sizeof(interfaces),
+		    "{\"name\":\"clat0\",\"addressing\":[]},{\"name\":\"wan0\",%s}", cases[each].uplink);
+		document = planfix_document("{\"name\":\"clat0\",\"managed\":true,\"kind\":{\"kind\":\"tun\",\"mode\":\"tun\","
+		    "\"clat_uplink\":\"wan0\"}}," DEVICE("wan0"), interfaces, "", cases[each].firewall);
+		if (document && observed) {
+			plan = ncfg_plan_build(document, observed, NULL, message, sizeof(message));
+		}
+		for (at = 0; plan && at < plan->action_count; at++) {
+			if (plan->actions[at].op.kind == NCFG_OP_BACKEND_START &&
+			    plan->actions[at].op.u.backend.kind == NCFG_BACKEND_CLAT) {
+				starts++;
+				for (one = 0; one < plan->actions[at].depends_count; one++) {
+					waits |= plan->actions[plan->actions[at].depends_on[one]].op.kind == NCFG_OP_LINK_UP;
+				}
+			}
+		}
+		check(starts == cases[each].starts && waits == starts &&
+		        !!planfix_warned(plan, "passes none on") == cases[each].passes &&
+		        !!planfix_warned(plan, "has no IPv6 address") == cases[each].addressed &&
+		        !!planfix_warned(plan, "accepting what comes out of clat0") == cases[each].dropped, cases[each].what);
+		planfix_release(plan, document, observed);
+	}
+}
+
 static void mdns_is_planned(void)
 {
 #define MDNS_RUNS(served) ",\"backends\":[{\"kind\":\"mdns\",\"interface\":\"lan0\"," \
@@ -1006,6 +1070,7 @@ int main(void)
 	mdns_is_planned();
 	iptv_is_planned();
 	ipv6_relay_is_planned();
+	clat_is_planned();
 	a_forward_is_reachable_from_inside();
 	the_firewall_is_planned_with_the_table();
 	a_document_that_stops_asking_removes_the_table();

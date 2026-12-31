@@ -246,8 +246,19 @@ static void render_openvpn(const ncfg_openvpn_config_t *openvpn, const char *nam
  * device. One model type, two spellings, and the spelling is the whole
  * difference.
  */
-static void render_tun(const ncfg_tun_config_t *tun, ncfg_buf_t *body)
+static void render_tun(const ncfg_tun_config_t *tun, const char *name, ncfg_buf_t *body,
+    ncfg_unrenderable_t *missing)
 {
+	if (tun->clat_uplink) {
+		if (tun->mode != NCFG_TUN_MODE_TUN || tun->owner || tun->group) {
+			ncfg_render_refuse(missing, "device", name, "a `464xlat` device with an owner, or that is a tap");
+			return;
+		}
+		ncfg_buf_add_text(body, "\ttunnel {\n\t\tmode = \"464xlat\"\n\t\tparent = ");
+		ncfg_render_quote(body, tun->clat_uplink);
+		ncfg_buf_add_text(body, "\n\t}\n");
+		return;
+	}
 	ncfg_buf_addf(body, "\t%s {\n", tun->mode == NCFG_TUN_MODE_TAP ? "tap" : "tun");
 	if (tun->owner) {
 		ncfg_buf_add_text(body, "\t\towner = ");
@@ -557,7 +568,7 @@ static void render_kind(const ncfg_interface_kind_t *kind, const char *name, ncf
 		render_openvpn(&kind->openvpn, name, body, missing);
 		break;
 	case NCFG_KIND_TUN:
-		render_tun(&kind->tun, body);
+		render_tun(&kind->tun, name, body, missing);
 		break;
 	case NCFG_KIND_TUNNEL:
 		render_tunnel(&kind->tunnel, name, body, missing);
@@ -799,13 +810,13 @@ static int our_ifb_name(const char *name, const char *shaped)
  * configs a synthesised `ifb` never carries, so `bare_ifb` needs no clause for
  * any of them; nor 656 from 2026-11-21, the bridge's `max_age` (10.889). 648
  * from 2026-11-23, when the device's `match` left the model (0339); 656 from
- * 2026-12-14, the bond's `primary` (10.1039); 680 from 2026-12-31, a tunnel's far end by
- * name and `ds_lite` (10.1180), which an `ifb` never has. */
+ * 2026-12-14, the bond's `primary` (10.1039); 688 from 2026-12-31, a tunnel's far end by
+ * name, `ds_lite` (10.1180) and `clat_uplink` (10.1181), which an `ifb` never has. */
 /* Only here, because the point is that whoever adds a field meets it, and the
  * figure is an ABI's: i386 and a 32-bit ARM do not even agree with each other,
  * and a build for a router must not stop over a reminder (10.741). */
 #ifdef __x86_64__
-#define NCFG_RENDER_DEVICE_SIZE 680u /* measured, x86-64, 2026-12-31 */
+#define NCFG_RENDER_DEVICE_SIZE 688u /* measured, x86-64, 2026-12-31 */
 _Static_assert(sizeof(ncfg_device_t) == NCFG_RENDER_DEVICE_SIZE,
     "ncfg_device_t changed shape: bare_ifb() enumerates its fields, so re-read it");
 #endif

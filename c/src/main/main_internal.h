@@ -109,7 +109,8 @@ typedef enum {
 	/* And a provider's television to the LANs (10.1178). */
 	NCFG_MAIN_PROGRAM_IPTV,
 	/* And the uplink's /64 to them (10.1179). */
-	NCFG_MAIN_PROGRAM_IPV6_RELAY
+	NCFG_MAIN_PROGRAM_IPV6_RELAY,
+	NCFG_MAIN_PROGRAM_CLAT
 } ncfg_main_program_t;
 
 /*

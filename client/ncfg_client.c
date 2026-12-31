@@ -6660,7 +6660,24 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 		out->tunnel_mode = dup_string("");
 	}
 	if (word && strcmp(word, "tun") == 0) {
+		char *over = member_text(doc, kind, "clat_uplink");
+
 		out->tun_mode = member_text(doc, kind, "mode");
+		/* A tun to the kernel, and to who writes one a tunnel over an uplink (10.1181). */
+		if (over && over[0]) {
+			free(out->kind);
+			free(out->tunnel_mode);
+			free(out->parent);
+			out->kind = dup_string("tunnel");
+			out->tunnel_mode = dup_string("464xlat");
+			out->parent = over;
+			over = NULL;
+		}
+		free(over);
+		if (!out->kind || !out->tunnel_mode) {
+			free(word);
+			return 0;
+		}
 	} else {
 		out->tun_mode = dup_string("");
 	}

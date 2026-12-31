@@ -2445,6 +2445,14 @@
 # is looked up again every five minutes. Over IPv6 (ip6tnl, ip6gre) `local` may be
 # left out too, and is then the address this machine reaches the far end from.
 
+#device gre1 {
+#	tunnel {
+#		mode   = "gre"
+#		local  = "192.0.2.10"
+#		remote = "office.example.net"
+#	}
+#}
+
 # DS-LITE: IPv4 from a provider that sells IPv6 only.
 #
 # IPv4 goes through a tunnel to a gateway of the provider's, which translates it for
@@ -2461,6 +2469,25 @@
 #}
 #interface wan0 {
 #	config = ["slaac", "dhcp6"]
+#	forwarding = true
+#}
+
+# 464XLAT: IPv4 from a provider that has IPv6 only and no DS-Lite.
+#
+# Most mobile networks: they translate IPv4 addresses themselves (NAT64), for whoever
+# sends them IPv6. Here IPv4 is made that, by a process of netcfgd's own, and what its
+# address on the inside, its way out and its `nat` are is settled, so no `interface`
+# block is needed. The provider's prefix is found by itself. One to a machine. A
+# firewall whose `forward` drops wants `accept "clat0" { interface = "clat0" }`.
+
+#device clat0 {
+#	tunnel {
+#		mode   = "464xlat"
+#		parent = "wwan0"
+#	}
+#}
+#interface wwan0 {
+#	config = "slaac"
 #	forwarding = true
 #}
 

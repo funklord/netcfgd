@@ -95,6 +95,8 @@ static const char *kind_word(const ncfg_interface_kind_t *kind)
 		 * operator wrote and what the kernel calls it. The only kind whose
 		 * reason names something narrower than its kind. */
 		return ncfg_tunnel_kind_name(kind->tunnel.mode);
+	case NCFG_KIND_TUN:
+		return kind->tun.clat_uplink ? "464xlat" : ncfg_interface_kind_language_name(kind->kind);
 	default:
 		return ncfg_interface_kind_language_name(kind->kind);
 	}

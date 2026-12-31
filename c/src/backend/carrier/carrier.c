@@ -6,6 +6,7 @@
 
 #include "ncfg/base.h"
 #include "ncfg/carrier.h"
+#include "ncfg/clat.h"
 #include "ncfg/iptv.h"
 #include "ncfg/ipv6_relay.h"
 #include "ncfg/log.h"
@@ -28,6 +29,7 @@ static const ncfg_carrier_t carriers[] = {
 	{ NCFG_BACKEND_MDNS, NCFG_MDNS_PROGRAM_NAME, "mdns_between", "mDNS" },
 	{ NCFG_BACKEND_IPTV, NCFG_IPTV_PROGRAM_NAME, "iptv", "television" },
 	{ NCFG_BACKEND_IPV6_RELAY, NCFG_IPV6_RELAY_PROGRAM_NAME, "ipv6_relay", "IPv6" },
+	{ NCFG_BACKEND_CLAT, NCFG_CLAT_PROGRAM_NAME, "464xlat", "IPv4 over IPv6" },
 };
 #define CARRIERS (sizeof(carriers) / sizeof(carriers[0]))
 
@@ -102,10 +104,29 @@ static int uplink_first(char *uplink, char *const *lan, size_t count, char *out,
 	return ncfg_carrier_line(links, count + 1u, out, out_size);
 }
 
-int ncfg_carrier_wanted(const ncfg_carrier_t *carrier, const ncfg_globals_t *globals, char *out,
+/* The device made for 464XLAT, of which the compiler lets in one. */
+static int clat_line(const ncfg_document_t *document, char *out, size_t out_size)
+{
+	size_t at;
+
+	for (at = 0; at < document->device_count; at++) {
+		const ncfg_device_t *device = &document->devices[at];
+
+		if (device->kind.kind == NCFG_KIND_TUN && device->kind.tun.clat_uplink) {
+			return uplink_first(device->kind.tun.clat_uplink, &device->name, 1u, out, out_size);
+		}
+	}
+	return 0;
+}
+
+int ncfg_carrier_wanted(const ncfg_carrier_t *carrier, const ncfg_document_t *document, char *out,
     size_t out_size)
 {
-	switch (globals ? carrier->backend : -1) {
+	const ncfg_globals_t *globals = document ? &document->globals : NULL;
+
+	switch (document ? carrier->backend : -1) {
+	case NCFG_BACKEND_CLAT:
+		return clat_line(document, out, out_size);
 	case NCFG_BACKEND_MDNS:
 		return ncfg_carrier_line(globals->mdns_between, globals->mdns_between_count, out, out_size);
 	case NCFG_BACKEND_IPTV:

@@ -950,11 +950,13 @@ static int has_interface(const ncfg_document_t *document, const char *name)
 }
 
 /*
- * What RFC 6333 settles for every customer of a DS-Lite provider, so that nobody
- * has to write it (10.1180): the router's end of the tunnel is 192.0.0.2/29, and
- * IPv4's way out is through it. Only where the interface says nothing itself.
+ * What is settled for every customer of a provider that has IPv6 only, so that
+ * nobody has to write it: the router's end is 192.0.0.2/29, and IPv4's way out is
+ * by it (RFC 6333 for DS-Lite, 10.1180; RFC 7335 for 464XLAT, 10.1181). Only where
+ * the interface says nothing itself. 464XLAT translates that one address and no
+ * other, so everybody else's is made it, where `nat` is not said.
  */
-static void address_ds_lite(ncfg_lower_ctx_t *ctx)
+static void address_over_ipv6(ncfg_lower_ctx_t *ctx)
 {
 	ncfg_document_t *document = ctx->document;
 	size_t           at;
@@ -965,8 +967,9 @@ static void address_ds_lite(ncfg_lower_ctx_t *ctx)
 		ncfg_interface_t      *interface = NULL;
 		ncfg_address_source_t *address;
 		ncfg_route_t          *route;
+		const int              clat = device->kind.kind == NCFG_KIND_TUN && device->kind.tun.clat_uplink;
 
-		if (device->kind.kind != NCFG_KIND_TUNNEL || !device->kind.tunnel.ds_lite) {
+		if (!clat && (device->kind.kind != NCFG_KIND_TUNNEL || !device->kind.tunnel.ds_lite)) {
 			continue;
 		}
 		for (one = 0; one < document->interface_count && !interface; one++) {
@@ -982,6 +985,16 @@ static void address_ds_lite(ncfg_lower_ctx_t *ctx)
 			}
 			interface->name = ncfg_dup(ctx, device->name);
 			interface->enabled = 1;
+		}
+		/* What it makes of a packet goes on to the uplink as one passing through. */
+		if (clat && !interface->forwarding.has) {
+			interface->forwarding.has = 1;
+			interface->forwarding.value = 1;
+		}
+		if (clat && !interface->nat.has && !interface->nat_address) {
+			interface->nat.has = 1;
+			interface->nat.value = 1;
+			interface->nat_family = ncfg_dup(ctx, "ipv4");
 		}
 		if (interface->addressing_count || interface->route_count) {
 			continue;
@@ -2000,7 +2013,7 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	expand_members(&ctx, memberships, membership_count);
 	expand_cable_and_wifi(&ctx);
 	expand_ingress_shapers(&ctx, shapers, shaper_count);
-	address_ds_lite(&ctx);
+	address_over_ipv6(&ctx);
 	check_linksets(&ctx, linksets, linkset_count);
 	resolve_host_lists(&ctx, referrers, referrer_count);
 	/* An isolated port is a bridge's (10.912): the kernel keeps isolation

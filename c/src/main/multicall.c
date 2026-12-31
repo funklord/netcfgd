@@ -15,6 +15,7 @@
  */
 #include "main_internal.h"
 
+#include "ncfg/clat.h"
 #include "ncfg/iptv.h"
 #include "ncfg/ipv6_relay.h"
 #include "ncfg/mdns.h"
@@ -62,6 +63,9 @@ ncfg_main_program_t ncfg_main_program_for(const char *argv0)
 	}
 	if (strcmp(name, NCFG_IPV6_RELAY_PROGRAM_NAME) == 0) {
 		return NCFG_MAIN_PROGRAM_IPV6_RELAY;
+	}
+	if (strcmp(name, NCFG_CLAT_PROGRAM_NAME) == 0) {
+		return NCFG_MAIN_PROGRAM_CLAT;
 	}
 	return NCFG_MAIN_PROGRAM_NONE;
 }

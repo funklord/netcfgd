@@ -412,6 +412,9 @@ void ncfg_plan_write_interface_kind(ncfg_json_writer_t *writer, const ncfg_inter
 		    COUNT(tun_mode_words));
 		member_text(writer, "owner", kind->tun.owner);
 		member_text(writer, "group", kind->tun.group);
+		if (kind->tun.clat_uplink) {
+			member_text(writer, "clat_uplink", kind->tun.clat_uplink);
+		}
 		break;
 	/* **The three with nothing to write, named rather than defaulted.** All
 	 * fifteen kinds are named here, so the `default` that used to sit under

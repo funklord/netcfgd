@@ -3339,6 +3339,34 @@ static void kind_cases(void)
 	}
 	refuses("device ds0 { tunnel { mode = \"ds-lite\" } }\n", "needs the provider's gateway",
 	    "  but not with neither");
+	document = compiles("device clat0 { tunnel { mode = \"464xlat\"; parent = \"wan0\" } }\n"
+	    "interface wan0 { config = \"slaac\" }\n", "a 464xlat tunnel compiles with its uplink");
+	if (document) {
+		const ncfg_interface_t *own = &document->interfaces[0];
+
+		device = device_named(document, "clat0");
+		check(device && device->kind.kind == NCFG_KIND_TUN && device->kind.tun.mode == NCFG_TUN_MODE_TUN &&
+		    device->kind.tun.clat_uplink && strcmp(device->kind.tun.clat_uplink, "wan0") == 0,
+		    "  a tun to the kernel, translated over that uplink");
+		check(document->interface_count == 2u && strcmp(own->name, "clat0") == 0 && own->addressing_count == 1u &&
+		    own->route_count == 1u && own->nat.has && own->nat.value && own->nat_family &&
+		    strcmp(own->nat_family, "ipv4") == 0 && own->forwarding.has && own->forwarding.value,
+		    "  with an address, a way out, and everybody made that one address");
+		ncfg_document_free(document);
+	}
+	document = compiles("device clat0 { tunnel { mode = \"464xlat\"; parent = \"wan0\" } }\n"
+	    "interface clat0 { nat = false }\n", "  and an interface that says otherwise");
+	if (document) {
+		check(document->interface_count == 1u && document->interfaces[0].nat.has &&
+		    !document->interfaces[0].nat.value && document->interfaces[0].addressing_count == 1u,
+		    "    is left at what it says");
+		ncfg_document_free(document);
+	}
+	refuses("device clat0 { tunnel { mode = \"464xlat\" } }\n", "takes `parent`", "  not without an uplink");
+	refuses("device clat0 { tunnel { mode = \"464xlat\"; parent = \"wan0\"; remote = \"192.0.2.1\" } }\n",
+	    "and nothing else", "  nor with a far end");
+	refuses("device clat0 { tunnel { mode = \"464xlat\"; parent = \"wan0\" } }\n"
+	    "device clat1 { tunnel { mode = \"464xlat\"; parent = \"wan1\" } }\n", "a machine has one", "  nor twice");
 
 	document = compiles("device tun0 { tun { owner = \"openvpn\" } }\n",
 	    "a tun device compiles");

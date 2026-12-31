@@ -881,6 +881,9 @@ typedef struct {
 
 typedef struct {
 	int   mode; /* ncfg_tun_mode_t */
+	/* `tunnel { mode = "464xlat" }` (10.1181): the uplink whose provider has IPv6 only,
+	 * by which IPv4 sent into this device goes translated. NULL for any other. */
+	char *clat_uplink;
 	char *owner;
 	char *group;
 } ncfg_tun_config_t;

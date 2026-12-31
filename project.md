@@ -7185,6 +7185,52 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1181 IPv4 where the provider has a NAT64: 464XLAT {#clat}
+
+Status:  settled 2026-12-31
+Decides: clat
+
+The other way a provider with IPv6 only carries IPv4, and the one mobile networks use: a
+NAT64 of theirs, which takes IPv6 packets whose address has an IPv4 one in it. Names work
+by themselves there (DNS64); an address typed, and every machine that has IPv4 alone, does
+not, until somebody makes IPv6 of its packets first (RFC 6877, RFC 7915). `device clat0 {
+tunnel { mode = "464xlat"; parent = "wwan0" } }` does. The kernel has no such translation, so
+it is a carrier (10.1176), `netcfgd-clat`, between a tun device and the uplink.
+
+**Decided:**
+
+- **Both sides are the tun's.** IPv4 goes in, and the IPv6 made of it comes out of the same
+  device and is forwarded to the uplink; the one IPv6 address has a route into the device.
+  Android's `clatd` reads the uplink by a packet socket instead, which works on a machine
+  that forwards nothing, and is handed what the card has put together: packets of 64 KB,
+  or with their checksums left out. A router forwards anyway, and gets segmentation,
+  checksums, "too big" and the firewall from the kernel. **The price is `forwarding =
+  true`** on the uplink, which the plan asks for, so a laptop alone pays it too.
+- **One IPv4 address**, `192.0.0.2`, that the LANs are translated to by `nat`, synthesised
+  with the route and `forwarding` where the interface does not say; so nothing is kept from
+  one packet to the next here, and one device to a machine.
+- **An address of its own beside the uplink's**, by chance in its /64 and asked for by
+  nobody else, answered for by a packet socket. The kernel must not have it, or it would
+  take the answers itself.
+- **The provider's prefix is what its router says** (RFC 8781) before what a DNS64 says
+  about `ipv4only.arpa` (RFC 7050), which anybody's resolver may not be. No key for one
+  written by hand: a network that says neither has not been met.
+- **To the kernel it is a tun and in the model it is `tun.clat_uplink`; in the language, in a
+  refusal and in the window it is a tunnel's mode**, since that is what it is to who has an
+  uplink and wants IPv4.
+- **Fragments of a ping, and of UDP sent with no checksum, are dropped**: IPv6 wants a
+  checksum over the whole, which a piece does not know. RFC 7915 allows it.
+
+The half of the IPv6 relay that sets routes as root is shared by both now
+(`carrier/route_keeper.c`).
+
+**Proved**: `tests/live/clat.sh`. The server behind the "NAT64" is another kernel's, with the
+IPv6 address a NAT64 would have given it, so every checksum, fragment and size is judged by
+Linux's own TCP, UDP and ICMP: a megabyte each way, 5000 octets by UDP, a link of 1400, a
+router saying another prefix, the provider renumbering. `c/tests/clat_test.c` and
+`c/fuzz/clat_packet.c` have the packets nobody sends. **Not tried**: a real mobile network,
+and how fast a small router does it, a packet at a time in user space.
+
 ## 10.1180 IPv4 where the provider sells IPv6 only: DS-Lite {#ds-lite}
 
 Status:  settled 2026-12-31
@@ -7220,7 +7266,7 @@ next look, and leaves the tunnel where it is when a name stops answering. **So a
 as the gateway, seen by its own address, in packets with IPv4 straight after IPv6; then the
 gateway named anew and the uplink renumbered, both followed. Without the flag the same rig
 reads header 60 and an MTU of 1452. No provider's gateway has been tried, nor MAP-E or
-lw4o6, which some use instead and which are not built.
+lw4o6, which some use instead and which are not built. For a NAT64: 10.1181.
 
 ## 10.1179 IPv6 where the provider gives one /64 {#ipv6-relay}
 
