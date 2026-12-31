@@ -849,7 +849,9 @@ was `firewall`'s, and stopping `firewall` ends it. `global { flow_offload = "sof
 puts it in netcfgd's own table, over every interface with `forwarding` or `nat`;
 `"hardware"` hands established flows to the switch where its driver can take them, and
 `ncfg plan` names the devices first -- a driver that cannot refuses, and with it the whole
-table, NAT included, so try `"software"` first. Decision 0319.
+table, NAT included, so try `"software"` first. A device your firewall holds to a rate or
+to certain hours keeps going through the processor, or the rule would not hold it.
+Decision 0319.
 
 **A router has no screen to show a pairing code, so it takes yours.** Make the code on
 the phone or desktop that runs your estate, then give it to the router over SSH, with

@@ -481,6 +481,83 @@ static void a_translated_rule_is_written_read_and_digested(void)
  * it with a limit, each read back as the rate the document keeps. An address
  * that names a family makes it one of each.
  */
+/* Whether RULE in this chain has its connections kept off the fast path (10.1172),
+ * counted in the rules the observer reads back; -1 where it does not build. */
+static int kept_off_the_fast_path(const ncfg_firewall_rule_t *rule, int prerouting, int input)
+{
+	static const char *const devices[2] = { "lan0", "wan0" };
+	const ncfg_nft_offload_t offload = { 0, devices, 2u };
+	ncfg_firewall_rule_t     one = *rule;
+	ncfg_firewall_chain_t    before;
+	ncfg_firewall_t          firewall;
+	ncfg_buf_t               out;
+	ncfg_nft_batch_t         batch;
+	ncfg_wire_messages_t     walk;
+	ncfg_wire_message_t      message;
+	char                     err[NCFG_ERROR_MAX];
+	int                      kept = 0;
+
+	memset(&firewall, 0, sizeof(firewall));
+	memset(&before, 0, sizeof(before));
+	if (prerouting) {
+		before.rules = &one;
+		before.rule_count = 1u;
+		firewall.prerouting = &before;
+	} else {
+		(input ? &firewall.input : &firewall.forward)->rules = &one;
+		(input ? &firewall.input : &firewall.forward)->rule_count = 1u;
+	}
+	ncfg_buf_init(&out, 0);
+	if (!ncfg_nft_build_replace_all(&out, 1u, 0, NULL, 0, &firewall, NULL, 0, &offload, NULL, 0,
+	        &batch, err, sizeof(err))) {
+		fprintf(stderr, "    %s\n", err);
+		ncfg_buf_free(&out);
+		return -1;
+	}
+	ncfg_wire_messages_start(&walk, out.data, out.length);
+	while (ncfg_wire_messages_next(&walk, &message, NULL, 0) == NCFG_WIRE_OK) {
+		ncfg_nft_kernel_rule_t read_back;
+
+		if ((message.header.kind & 0xffu) == NFT_MSG_NEWRULE &&
+		    ncfg_nft_firewall_rule_read(message.payload, message.payload_length, &read_back, err,
+		        sizeof(err)) &&
+		    memmem(message.payload, message.payload_length, NCFG_NFT_SET_FLOW_SLOW,
+		        strlen(NCFG_NFT_SET_FLOW_SLOW))) {
+			kept = 1;
+		}
+	}
+	ncfg_buf_free(&out);
+	return kept;
+}
+
+static void a_rule_asked_of_each_packet_keeps_its_connections(void)
+{
+	char                *fresh[1] = { (char *)"new" };
+	ncfg_firewall_rule_t plain;
+	ncfg_firewall_rule_t rule;
+
+	memset(&plain, 0, sizeof(plain));
+	plain.name = (char *)"one";
+	plain.action = NCFG_FIREWALL_DROP;
+	check(kept_off_the_fast_path(&plain, 0, 0) == 0, "a rule that says no is asked once");
+	rule = plain;
+	rule.over = (char *)"8/900s";
+	check(kept_off_the_fast_path(&rule, 0, 0) == 1, "one with a rate is asked of every packet");
+	check(kept_off_the_fast_path(&rule, 0, 1) == 0,
+	    "  but not of what this host takes in, which nothing offloads");
+	rule.states = fresh;
+	rule.state_count = 1u;
+	check(kept_off_the_fast_path(&rule, 0, 0) == 0, "  nor where it is for new connections");
+	rule = plain;
+	rule.hours = (char *)"21:00-07:00";
+	check(kept_off_the_fast_path(&rule, 0, 0) == 1, "one that goes by the clock is");
+	rule = plain;
+	rule.action = NCFG_FIREWALL_NONE;
+	rule.set_mark = (char *)"0x7";
+	check(kept_off_the_fast_path(&rule, 0, 0) == 1, "a mark set on what goes on is");
+	check(kept_off_the_fast_path(&rule, 1, 0) == 0, "  but not one set for the route");
+}
+
 static void an_over_rule_is_a_meter_per_family(void)
 {
 	ncfg_firewall_rule_t rule;
@@ -2181,7 +2258,8 @@ static void offload_is_written(void)
 		check(ncfg_nft_put_offload(&transaction, &seq, &acked, hardware, devices, 2u, err,
 		          sizeof(err)),
 		    hardware ? "a hardware flowtable is written" : "a software flowtable is written");
-		check(seq == 14u && acked == 13u, "  as four messages, the last one acknowledged");
+		check(seq == 12u + NCFG_NFT_OFFLOAD_RULES && acked == seq - 1u,
+		    "  as a flowtable, a chain and its rules, the last one acknowledged");
 		check(ncfg_nft_writes_only_our_table(transaction.data, transaction.length, err,
 		          sizeof(err)),
 		    "  and the audit passes it as netcfgd's own");
@@ -2233,8 +2311,8 @@ static void offload_is_written(void)
 				break;
 			}
 		}
-		check(flowtables == 1 && chains == 1 && rules == 2,
-		    "  decoded: one flowtable, one chain, two rules");
+		check(flowtables == 1 && chains == 1 && rules == (int)NCFG_NFT_OFFLOAD_RULES,
+		    "  decoded: one flowtable, one chain, its rules");
 		check(names == 2, "  the flowtable names both devices");
 		check(flagged == hardware, hardware ? "  and carries `flags offload`"
 		                                    : "  and carries no flags");
@@ -3237,6 +3315,7 @@ int main(void)
 	a_verdict_rule_counts_and_a_log_rule_does_not();
 	a_logged_guard_counts_its_meter_once();
 	an_icmp_guard_counts_in_its_own_family();
+	a_rule_asked_of_each_packet_keeps_its_connections();
 	an_over_rule_is_a_meter_per_family();
 	a_slot_in_a_rule_is_a_lookup_per_family();
 	a_logged_rule_is_a_log_then_its_verdict();

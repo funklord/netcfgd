@@ -786,18 +786,18 @@ static void flow_offload_rides_the_table(void)
 	planfix_release(plan, document, observed);
 
 	plan = offload_plan(1, OFFLOAD_LINKS ",\"offload\":{\"hardware\":false,"
-	    "\"devices\":[\"lan0\",\"wan0\"],\"rules\":2}", &document, &observed);
+	    "\"devices\":[\"lan0\",\"wan0\"],\"rules\":5}", &document, &observed);
 	check(plan && ncfg_plan_is_empty(plan), "a table already holding it plans nothing");
 	planfix_release(plan, document, observed);
 
 	plan = offload_plan(1, OFFLOAD_LINKS ",\"offload\":{\"hardware\":false,"
-	    "\"devices\":[\"lan0\",\"wan0\"],\"rules\":1}", &document, &observed);
+	    "\"devices\":[\"lan0\",\"wan0\"],\"rules\":2}", &document, &observed);
 	check(plan && planfix_count(plan, "nftables.replace") == 1u,
-	    "one of its two rules gone is a difference, put back");
+	    "the two rules of a netcfgd before 10.1172 are a difference, written again");
 	planfix_release(plan, document, observed);
 
 	plan = offload_plan(0, OFFLOAD_LINKS ",\"offload\":{\"hardware\":false,"
-	    "\"devices\":[\"lan0\",\"wan0\"],\"rules\":2}", &document, &observed);
+	    "\"devices\":[\"lan0\",\"wan0\"],\"rules\":5}", &document, &observed);
 	check(plan && planfix_count(plan, "nftables.replace") == 1u &&
 	        !planfix_action(plan, "nftables.replace")->op.u.nftables.offload.has &&
 	        planfix_action(plan, "nftables.replace")->inverse.u.nftables.offload.has,

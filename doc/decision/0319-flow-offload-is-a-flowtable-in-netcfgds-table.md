@@ -3,6 +3,9 @@
 Status: accepted
 Date: 2026-11-13
 Milestone: M5 (routers)
+Superseded in part: project.md 10.1172 -- the chain stands behind the firewall's, and a
+connection is moved once a packet each way was let through; the chain and flowtable are
+named `fastpath` (10.900)
 Extends: [0283](0283-firewall-and-queuing-are-in-scope.md), [0318](0318-the-table-and-the-rules-are-the-hosts.md)
 
 ## Context

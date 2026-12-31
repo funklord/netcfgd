@@ -31,6 +31,7 @@
 #include <linux/if_arp.h>
 #include <linux/netfilter.h>
 #include <linux/netfilter/nf_conntrack_common.h>
+#include <linux/netfilter/nf_conntrack_tuple_common.h>
 #include <linux/netfilter/nf_nat.h>
 #include <linux/netfilter/nf_tables.h>
 #include <linux/netfilter/nfnetlink.h>
@@ -354,6 +355,14 @@ static void ack_the_last(ncfg_buf_t *transaction, uint32_t last_acked)
 	}
 }
 
+/* Whether NAME is one of flow offload's sets of connections (10.1172). */
+static int flow_set(const char *name)
+{
+	return strcmp(name, NCFG_NFT_SET_FLOW_SLOW) == 0 ||
+	    strcmp(name, NCFG_NFT_SET_FLOW_REPLY) == 0 ||
+	    strcmp(name, NCFG_NFT_SET_FLOW_ORIGINAL) == 0;
+}
+
 static int audit_message(const ncfg_wire_message_t *message, char *err, size_t err_size)
 {
 	ncfg_wire_attrs_t area;
@@ -419,12 +428,12 @@ static int audit_message(const ncfg_wire_message_t *message, char *err, size_t e
 			}
 			/* And a host list's (10.1017), `hosts-NAME-4` or `-6`. */
 			if (strncmp(set_name, "over-", 5) != 0 && strncmp(set_name, "slot-", 5) != 0 &&
-			    strncmp(set_name, "conn-", 5) != 0 &&
+			    strncmp(set_name, "conn-", 5) != 0 && !flow_set(set_name) &&
 			    strncmp(set_name, NCFG_NFT_LIST_SET_PREFIX,
 			        strlen(NCFG_NFT_LIST_SET_PREFIX)) != 0) {
 				ncfg_error_set(err, err_size,
 				    "a set `%s`, which is neither an `over` meter, a connection count, a "
-				    "slot nor a host list", set_name);
+				    "slot, a host list nor one of flow offload's", set_name);
 				return 0;
 			}
 			return 1;
@@ -692,7 +701,7 @@ int ncfg_nft_rule_is_offload(const void *payload, size_t length)
 
 		ncfg_wire_attrs_start(&expression, attr.value, attr.length);
 		if (read_name(&expression, NFTA_EXPR_NAME, name, sizeof(name), NULL, 0) &&
-		    strcmp(name, "flow_offload") == 0) {
+		    (strcmp(name, "flow_offload") == 0 || strcmp(name, "ct") == 0)) {
 			return 1;
 		}
 	}
@@ -1116,22 +1125,6 @@ static void base_chain(ncfg_buf_t *attrs, const char *name, uint32_t hook, int32
 	ncfg_wire_attr_put_str(attrs, NFTA_CHAIN_NAME, name);
 	ncfg_wire_attr_put_nested(attrs, NFTA_CHAIN_HOOK, &nest);
 	ncfg_wire_attr_put_str(attrs, NFTA_CHAIN_TYPE, type);
-	put_be32(attrs, NFTA_CHAIN_POLICY,
-	    policy == NCFG_FIREWALL_POLICY_DROP ? (uint32_t)NF_DROP : (uint32_t)NF_ACCEPT);
-	ncfg_buf_free(&nest);
-}
-
-static void filter_chain(ncfg_buf_t *attrs, const char *name, uint32_t hook, int policy)
-{
-	ncfg_buf_t nest;
-
-	ncfg_buf_init(&nest, 0);
-	put_be32(&nest, NFTA_HOOK_HOOKNUM, hook);
-	put_be32(&nest, NFTA_HOOK_PRIORITY, 0u);
-	ncfg_wire_attr_put_str(attrs, NFTA_CHAIN_TABLE, NCFG_NFT_TABLE);
-	ncfg_wire_attr_put_str(attrs, NFTA_CHAIN_NAME, name);
-	ncfg_wire_attr_put_nested(attrs, NFTA_CHAIN_HOOK, &nest);
-	ncfg_wire_attr_put_str(attrs, NFTA_CHAIN_TYPE, "filter");
 	put_be32(attrs, NFTA_CHAIN_POLICY,
 	    policy == NCFG_FIREWALL_POLICY_DROP ? (uint32_t)NF_DROP : (uint32_t)NF_ACCEPT);
 	ncfg_buf_free(&nest);
@@ -2136,6 +2129,113 @@ static void put_connections(ncfg_buf_t *expressions, int64_t count, uint8_t fami
 	ncfg_buf_free(&connlimit);
 }
 
+/*
+ * Whether RULE asks something of every packet of a connection it matches, and not
+ * of the connection once: the time, a rate, or what this packet is to carry on
+ * (10.1172). Such a connection is not to go round the firewall. A rule for new
+ * connections alone is asked nothing more once they are open, and a mark set in
+ * `prerouting` is for the route, which a flowtable keeps. What this host itself
+ * sends or takes in is never offloaded.
+ */
+static int decides_by_packet(const char *chain, const ncfg_firewall_rule_t *rule, int timed)
+{
+	const int before = strcmp(chain, ncfg_nft_filter_chain(3u)) == 0;
+	int       goes_on = rule->state_count == 0u;
+	size_t    at;
+
+	if (strcmp(chain, NCFG_NFT_CHAIN_INPUT) == 0 || strcmp(chain, NCFG_NFT_CHAIN_OUTPUT) == 0 ||
+	    rule->notrack) {
+		return 0;
+	}
+	for (at = 0; at < rule->state_count; at++) {
+		goes_on = goes_on || (state_bit(rule->states[at]) &
+		    (state_bit("established") | state_bit("related"))) != 0u;
+	}
+	return goes_on && (timed || rule->over || rule->limit || rule->limit_over ||
+	    rule->class_id || rule->set_dscp.has ||
+	    (!before && (rule->set_mark || rule->restore_mark)));
+}
+
+static void put_ct(ncfg_buf_t *list, uint32_t key);
+
+/* `update @SET { ct id }`: this packet's connection, remembered in one of flow
+ * offload's sets for as long as the set says. */
+static void put_flow_seen(ncfg_buf_t *expressions, const char *set_name)
+{
+	ncfg_buf_t data;
+
+	put_ct(expressions, NFT_CT_ID);
+	ncfg_buf_init(&data, 0);
+	ncfg_wire_attr_put_str(&data, NFTA_DYNSET_SET_NAME, set_name);
+	put_be32(&data, NFTA_DYNSET_OP, NFT_DYNSET_OP_UPDATE);
+	put_be32(&data, NFTA_DYNSET_SREG_KEY, NFT_REG_1);
+	put_expression(expressions, "dynset", &data);
+	ncfg_buf_free(&data);
+}
+
+/* `ct id @SET`. */
+static void put_flow_known(ncfg_buf_t *expressions, const char *set_name)
+{
+	ncfg_buf_t data;
+
+	put_ct(expressions, NFT_CT_ID);
+	ncfg_buf_init(&data, 0);
+	ncfg_wire_attr_put_str(&data, NFTA_LOOKUP_SET, set_name);
+	put_be32(&data, NFTA_LOOKUP_SREG, NFT_REG_1);
+	put_expression(expressions, "lookup", &data);
+	ncfg_buf_free(&data);
+}
+
+/*
+ * Flow offload's sets of connections (10.1172), ahead of the rules that name them.
+ * nft has no word for a connection id's type and says `typeof ct id`, from
+ * libnftnl's note of the expression in the set's userdata: without it `nft -f`
+ * does not take back what `nft list ruleset` wrote. Its numbers are the host's
+ * order, as libnftnl puts them.
+ */
+static int flow_set_messages(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *last_acked,
+    char *err, size_t err_size)
+{
+	static const struct {
+		const char *name;
+		uint64_t    seconds;
+	} sets[] = { { NCFG_NFT_SET_FLOW_SLOW, 300u }, { NCFG_NFT_SET_FLOW_REPLY, 10u },
+		{ NCFG_NFT_SET_FLOW_ORIGINAL, 10u } };
+	const uint32_t big_endian = 2u, ct_expression = 12u, ct_id = NFT_CT_ID, no_direction = ~0u;
+	uint8_t        note[28] = { 0, 4, 0, 0, 0, 0, 3, 20, 0, 4, 0, 0, 0, 0, 1, 12, 0, 4, 0, 0, 0, 0,
+		1, 4, 0, 0, 0, 0 };
+	size_t         at;
+	int            ok = 1;
+
+	memcpy(note + 2, &big_endian, 4u);
+	memcpy(note + 10, &ct_expression, 4u);
+	memcpy(note + 18, &ct_id, 4u);
+	memcpy(note + 24, &no_direction, 4u);
+	for (at = 0; ok && at < sizeof(sets) / sizeof(sets[0]); at++) {
+		ncfg_buf_t attrs;
+		ncfg_buf_t desc;
+
+		ncfg_buf_init(&attrs, 0);
+		ncfg_wire_attr_put_str(&attrs, NFTA_SET_TABLE, NCFG_NFT_TABLE);
+		ncfg_wire_attr_put_str(&attrs, NFTA_SET_NAME, sets[at].name);
+		put_be32(&attrs, NFTA_SET_FLAGS, NFT_SET_TIMEOUT | NFT_SET_EVAL);
+		put_be32(&attrs, NFTA_SET_KEY_TYPE, 4u); /* nft's `integer`; the note says of what */
+		put_be32(&attrs, NFTA_SET_KEY_LEN, 4u);
+		put_be32(&attrs, NFTA_SET_ID, *seq + 1000000u);
+		put_be64(&attrs, NFTA_SET_TIMEOUT, sets[at].seconds * 1000u);
+		ncfg_buf_init(&desc, 0);
+		put_be32(&desc, NFTA_SET_DESC_SIZE, 65535u);
+		ncfg_wire_attr_put_nested(&attrs, NFTA_SET_DESC, &desc);
+		ncfg_buf_free(&desc);
+		ncfg_wire_attr_put(&attrs, NFTA_SET_USERDATA, note, sizeof(note));
+		*last_acked = *seq;
+		ok = build(transaction, NFT_MSG_NEWSET, (uint16_t)(NLM_F_ACK | NLM_F_CREATE), (*seq)++,
+		    NFPROTO_INET, &attrs, err, err_size);
+		ncfg_buf_free(&attrs);
+	}
+	return ok;
+}
+
 /* The meter itself, in the transaction before the first rule using it. */
 static int over_set_message(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *last_acked,
     const char *set_name, uint32_t set_id, uint8_t family, const char *over, char *err,
@@ -2362,7 +2462,7 @@ static void put_dscp_set(ncfg_buf_t *list, uint8_t family, uint8_t dscp)
 
 static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewall_rule_t *rule,
     const ncfg_schedule_piece_t *piece, const char *comment, uint8_t over_family,
-    uint32_t over_set_id, int as_log, char *err, size_t err_size)
+    uint32_t over_set_id, int as_log, int offloading, char *err, size_t err_size)
 {
 	ncfg_buf_t    expressions;
 	ncfg_buf_t    data;
@@ -2707,6 +2807,11 @@ static int firewall_rule(ncfg_buf_t *attrs, const char *chain, const ncfg_firewa
 		}
 		put_cmp(&expressions, NFT_CMP_NEQ, mac, sizeof(mac));
 	}
+	/* Ahead of the clock and the rates: every packet that gets this far is one
+	 * they are to be asked about. In the verdict's row alone. */
+	if (offloading && !as_log && decides_by_packet(chain, rule, piece != NULL)) {
+		put_flow_seen(&expressions, NCFG_NFT_SET_FLOW_SLOW);
+	}
 	if (piece) {
 		put_schedule(&expressions, piece);
 	}
@@ -2972,10 +3077,11 @@ static int expand_slots(char *const *in, size_t count, char ***out, size_t *out_
 
 static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
     uint32_t *last_acked, const char *chain, const ncfg_firewall_rule_t *rule,
-    const ncfg_firewall_rule_t *written, char *err, size_t err_size);
+    const ncfg_firewall_rule_t *written, int offloading, char *err, size_t err_size);
 
 static int firewall_rule_messages(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *last_acked,
-    const char *chain, const ncfg_firewall_rule_t *rule, char *err, size_t err_size)
+    const char *chain, const ncfg_firewall_rule_t *rule, int offloading, char *err,
+    size_t err_size)
 {
 	ncfg_firewall_rule_t expanded = *rule;
 	int                  made_from = 0;
@@ -2992,7 +3098,7 @@ static int firewall_rule_messages(ncfg_buf_t *transaction, uint32_t *seq, uint32
 		return 0;
 	}
 	ok = firewall_rule_messages_one(transaction, seq, last_acked, chain,
-	    made_from || made_to ? &expanded : rule, rule, err, err_size);
+	    made_from || made_to ? &expanded : rule, rule, offloading, err, err_size);
 	if (made_from) {
 		ncfg_strings_free_list(expanded.from, expanded.from_count);
 	}
@@ -3004,7 +3110,7 @@ static int firewall_rule_messages(ncfg_buf_t *transaction, uint32_t *seq, uint32
 
 static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
     uint32_t *last_acked, const char *chain, const ncfg_firewall_rule_t *rule,
-    const ncfg_firewall_rule_t *written, char *err, size_t err_size)
+    const ncfg_firewall_rule_t *written, int offloading, char *err, size_t err_size)
 {
 	const size_t ports = rule->port_count + rule->port_range_count + rule->icmp_type_count
 	    ? rule->port_count + rule->port_range_count + rule->icmp_type_count : 1u;
@@ -3178,8 +3284,8 @@ static int firewall_rule_messages_one(ncfg_buf_t *transaction, uint32_t *seq,
 						for (pass = rule->log ? 0 : 1; pass < 2; pass++) {
 							ncfg_buf_init(&attrs, 0);
 							ok = firewall_rule(&attrs, chain, &one, piece, comment,
-							    families > 1u ? family : 0u, set_id, pass == 0, err,
-							    err_size);
+							    families > 1u ? family : 0u, set_id, pass == 0,
+							    offloading, err, err_size);
 							if (ok) {
 								*last_acked = *seq;
 								ok = build(transaction, NFT_MSG_NEWRULE,
@@ -3599,22 +3705,74 @@ static int forward_messages(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *la
  * Flow offload (0319)
  * ------------------------------------------------------------------------ */
 
-/* `meta l4proto PROTO flow add @fastpath`. */
-static void offload_rule(ncfg_buf_t *rule, uint8_t protocol)
+/* `accept`. */
+static void put_accept(ncfg_buf_t *expressions)
+{
+	ncfg_buf_t code;
+	ncfg_buf_t verdict;
+	ncfg_buf_t data;
+
+	ncfg_buf_init(&code, 0);
+	put_be32(&code, NFTA_VERDICT_CODE, (uint32_t)NF_ACCEPT);
+	ncfg_buf_init(&verdict, 0);
+	ncfg_wire_attr_put_nested(&verdict, NFTA_DATA_VERDICT, &code);
+	ncfg_buf_init(&data, 0);
+	put_be32(&data, NFTA_IMMEDIATE_DREG, NFT_REG_VERDICT);
+	ncfg_wire_attr_put_nested(&data, NFTA_IMMEDIATE_DATA, &verdict);
+	put_expression(expressions, "immediate", &data);
+	ncfg_buf_free(&data);
+	ncfg_buf_free(&verdict);
+	ncfg_buf_free(&code);
+}
+
+/*
+ * The chain's rules, in order (10.1172). It stands behind every other forward chain,
+ * so a packet here is one the firewall let through:
+ *
+ *     ct id @flow-slow accept                              a rule asks each packet
+ *     ct direction reply update @flow-reply { ct id } accept
+ *     meta l4proto tcp ct id @flow-reply ct id @flow-original flow add @fastpath
+ *     meta l4proto udp ...
+ *     update @flow-original { ct id }
+ *
+ * **A connection is moved once a packet each way was let through**, since from
+ * then on none of either way is asked about. Moved on the first of any, a device
+ * just blocked went on: the answer to it put the connection back.
+ */
+static void offload_rule(ncfg_buf_t *rule, int which)
 {
 	ncfg_buf_t expressions;
-	ncfg_buf_t flow;
+	ncfg_buf_t data;
 
 	ncfg_buf_init(&expressions, 0);
-	put_meta(&expressions, NFT_META_L4PROTO);
-	put_cmp(&expressions, NFT_CMP_EQ, &protocol, 1u);
-	ncfg_buf_init(&flow, 0);
-	ncfg_wire_attr_put_str(&flow, NFTA_FLOW_TABLE_NAME, NCFG_NFT_FLOWTABLE);
-	put_expression(&expressions, "flow_offload", &flow);
+	ncfg_buf_init(&data, 0);
+	if (which == 0) {
+		put_flow_known(&expressions, NCFG_NFT_SET_FLOW_SLOW);
+	} else if (which == 1) {
+		const uint8_t direction = IP_CT_DIR_REPLY;
+
+		put_ct(&expressions, NFT_CT_DIRECTION);
+		put_cmp(&expressions, NFT_CMP_EQ, &direction, 1u);
+		put_flow_seen(&expressions, NCFG_NFT_SET_FLOW_REPLY);
+	} else if (which < 4) {
+		const uint8_t protocol = which == 2 ? IPPROTO_TCP : IPPROTO_UDP;
+
+		put_meta(&expressions, NFT_META_L4PROTO);
+		put_cmp(&expressions, NFT_CMP_EQ, &protocol, 1u);
+		put_flow_known(&expressions, NCFG_NFT_SET_FLOW_REPLY);
+		put_flow_known(&expressions, NCFG_NFT_SET_FLOW_ORIGINAL);
+		ncfg_wire_attr_put_str(&data, NFTA_FLOW_TABLE_NAME, NCFG_NFT_FLOWTABLE);
+		put_expression(&expressions, "flow_offload", &data);
+	} else {
+		put_flow_seen(&expressions, NCFG_NFT_SET_FLOW_ORIGINAL);
+	}
+	if (which < 2) {
+		put_accept(&expressions);
+	}
 	ncfg_wire_attr_put_str(rule, NFTA_RULE_TABLE, NCFG_NFT_TABLE);
 	ncfg_wire_attr_put_str(rule, NFTA_RULE_CHAIN, NCFG_NFT_CHAIN_OFFLOAD);
 	ncfg_wire_attr_put_nested(rule, NFTA_RULE_EXPRESSIONS, &expressions);
-	ncfg_buf_free(&flow);
+	ncfg_buf_free(&data);
 	ncfg_buf_free(&expressions);
 }
 
@@ -3622,7 +3780,6 @@ int ncfg_nft_put_offload(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *last_
     int hardware, const char *const *devices, size_t device_count, char *err,
     size_t err_size)
 {
-	static const uint8_t protocols[2] = { IPPROTO_TCP, IPPROTO_UDP };
 	ncfg_buf_t           attrs;
 	ncfg_buf_t           hook;
 	ncfg_buf_t           names;
@@ -3673,18 +3830,19 @@ int ncfg_nft_put_offload(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *last_
 	 * and an accept here overrides no other chain's drop. */
 	if (ok) {
 		ncfg_buf_init(&attrs, 0);
-		filter_chain(&attrs, NCFG_NFT_CHAIN_OFFLOAD, NF_INET_FORWARD,
-		    NCFG_FIREWALL_POLICY_ACCEPT);
+		base_chain(&attrs, NCFG_NFT_CHAIN_OFFLOAD, NF_INET_FORWARD, NCFG_NFT_OFFLOAD_PRIORITY,
+		    "filter", NCFG_FIREWALL_POLICY_ACCEPT);
 		*last_acked = *seq;
 		ok = build(transaction, NFT_MSG_NEWCHAIN, (uint16_t)(NLM_F_ACK | NLM_F_CREATE),
 		    (*seq)++, NFPROTO_INET, &attrs, err, err_size);
 		ncfg_buf_free(&attrs);
 	}
-	for (at = 0; ok && at < 2u; at++) {
+	for (at = 0; ok && at < NCFG_NFT_OFFLOAD_RULES; at++) {
 		ncfg_buf_init(&attrs, 0);
-		offload_rule(&attrs, protocols[at]);
+		offload_rule(&attrs, (int)at);
 		*last_acked = *seq;
-		ok = build(transaction, NFT_MSG_NEWRULE, (uint16_t)(NLM_F_ACK | NLM_F_CREATE),
+		ok = build(transaction, NFT_MSG_NEWRULE,
+		    (uint16_t)(NLM_F_ACK | NLM_F_CREATE | NLM_F_APPEND),
 		    (*seq)++, NFPROTO_INET, &attrs, err, err_size);
 		ncfg_buf_free(&attrs);
 	}
@@ -4400,6 +4558,9 @@ int ncfg_nft_build_replace_carrying(ncfg_buf_t *out, uint32_t first_seq, int tab
 		    seq++, NFPROTO_INET, &attrs, err, err_size);
 		ncfg_buf_free(&attrs);
 
+		if (ok && offload) {
+			ok = flow_set_messages(&transaction, &seq, &last_acked, err, err_size);
+		}
 		if (ok && (uplink_count > 0 || hairpins > 0)) {
 			ncfg_buf_init(&attrs, 0);
 			nat_chain(&attrs);
@@ -4539,7 +4700,7 @@ int ncfg_nft_build_replace_carrying(ncfg_buf_t *out, uint32_t first_seq, int tab
 						continue;
 					}
 					ok = firewall_rule_messages(&transaction, &seq, &last_acked, name,
-					    &chain->rules[r], err, err_size);
+					    &chain->rules[r], offload != NULL, err, err_size);
 				}
 			}
 			/* The firewall's own chains' rules (10.1011). */
@@ -4551,11 +4712,11 @@ int ncfg_nft_build_replace_carrying(ncfg_buf_t *out, uint32_t first_seq, int tab
 				    NCFG_NFT_CHAIN_USER_PREFIX, firewall->chains[k].name);
 				for (r = 0; ok && r < firewall->chains[k].rule_count; r++) {
 					ok = firewall_rule_messages(&transaction, &seq, &last_acked, kernel_chain,
-					    &firewall->chains[k].rules[r], err, err_size);
+					    &firewall->chains[k].rules[r], offload != NULL, err, err_size);
 				}
 			}
 		}
-		/* Flow offload last (0319): its chain sits at the forward hook beside
+		/* Flow offload last (0319): its chain sits at the forward hook behind
 		 * the firewall's, and filters nothing. */
 		if (ok && offload) {
 			ok = ncfg_nft_put_offload(&transaction, &seq, &last_acked, offload->hardware,
@@ -6862,6 +7023,19 @@ int ncfg_nft_firewall_rule_read(const void *payload, size_t length,
 			out->counted = 1;
 			(void)be64_member(&data, NFTA_COUNTER_PACKETS, &out->packets);
 			(void)be64_member(&data, NFTA_COUNTER_BYTES, &out->bytes);
+		} else if (strcmp(name, "dynset") == 0 && reading.what == LOADED_CT &&
+		    reading.key == NFT_CT_ID) {
+			char seen[NCFG_NFT_NAME_MAX];
+
+			/* The rule's connections kept off the fast path (10.1172): of how
+			 * offload is written and not of the rule, so nothing is said of it. */
+			if (!read_name(&data, NFTA_DYNSET_SET_NAME, seen, sizeof(seen), NULL, 0) ||
+			    strcmp(seen, NCFG_NFT_SET_FLOW_SLOW) != 0) {
+				ncfg_error_set(err, err_size, "rule `%s` remembers its connections in a set "
+				    "netcfgd does not write", out->name);
+				return 0;
+			}
+			reading.what = LOADED_NONE;
 		} else if (strcmp(name, "dynset") == 0 && read_connections(&reading, &data, out)) {
 			/* `connections_over` (10.1001), read before `over`'s meter. */
 			reading.what = LOADED_NONE;

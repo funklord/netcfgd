@@ -97,6 +97,16 @@
  * none of it (10.900). Every name in this table is one nft reads back as a
  * name; `tests/live/firewall.sh` saves and loads the ruleset to hold that. */
 #define NCFG_NFT_CHAIN_OFFLOAD "fastpath"
+/* Behind the filter chains at the forward hook, netcfgd's and another program's
+ * -- firewalld's stand at 10 -- and how many rules it holds. A chain added last at
+ * the same priority runs first (project.md 10.1172). */
+#define NCFG_NFT_OFFLOAD_PRIORITY 20
+#define NCFG_NFT_OFFLOAD_RULES 5u
+/* The connections it knows, by `ct id`: ones a rule asks something of at every
+ * packet, and ones let through answering and asking. */
+#define NCFG_NFT_SET_FLOW_SLOW     "flow-slow"
+#define NCFG_NFT_SET_FLOW_REPLY    "flow-reply"
+#define NCFG_NFT_SET_FLOW_ORIGINAL "flow-original"
 #define NCFG_NFT_FLOWTABLE     "fastpath"
 /* MSS clamping (0334): a `filter` chain at the forward hook, priority mangle,
  * holding two rules per interface that clamps. */
@@ -384,11 +394,12 @@ int ncfg_nft_build_replace(ncfg_buf_t *out, uint32_t first_seq, int table_exists
  * forward's interface, address or name cannot be expressed.
  */
 /*
- * Flow offload's three objects, appended to a transaction that has already
- * created netcfgd's table (0319): the flowtable `offload` at the ingress hook,
- * priority `filter`, over `devices`, with `flags offload` where `hardware`;
- * the chain `offload` at the forward hook, priority `filter`, policy accept;
- * and `meta l4proto tcp flow add @fastpath` and the same for `udp`. `seq` and
+ * Flow offload's objects, appended to a transaction that has already created
+ * netcfgd's table and the sets of connections (0319, project.md 10.1172): the
+ * flowtable `fastpath` at the ingress hook, priority `filter`, over `devices`, with
+ * `flags offload` where `hardware`; the chain `fastpath` at the forward hook, behind
+ * the filter chains, policy accept; and its rules, which move a connection once the
+ * firewall has let a packet each way through and no rule asks of each one. `seq` and
  * `last_acked` advance as `ncfg_nft_build_replace_all` advances them.
  * Refused before a byte is written where there is no device or a name cannot
  * be an interface's.
@@ -418,8 +429,8 @@ int ncfg_nft_build_flowtable_dump(ncfg_buf_t *out, uint32_t seq, char *err, size
 int ncfg_nft_flowtable_read(const void *payload, size_t length, ncfg_nft_flowtable_t *out,
     char *err, size_t err_size);
 
-/* Whether a rule reply is one of 0319's: in netcfgd's table, in its `offload`
- * chain, moving flows with `flow_offload`. */
+/* Whether a rule reply is one of 0319's: in netcfgd's table, in its `fastpath`
+ * chain, moving flows with `flow_offload` or asking which connection this is. */
 int ncfg_nft_rule_is_offload(const void *payload, size_t length);
 
 /* Flow offload as a replacement writes it (0319); NULL where there is none. */

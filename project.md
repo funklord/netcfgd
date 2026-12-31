@@ -7185,6 +7185,47 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1172 Flow offload let a blocked or capped device past the firewall {#offload-behind-firewall}
+
+Status:  settled 2026-12-31
+Decides: offload-behind-firewall
+
+With `flow_offload` on, measured through a router namespace (`tests/live/offload.sh`):
+
+- a client held to 5 Mbit/s by a zone, or by an `over` rule, received **12 Gbit/s**;
+- a device blocked while a transfer ran **went on at full speed**, either way, until it ended.
+
+Two causes, both 0319's. It wrote its chain at the forward hook at the firewall's own priority,
+taking that for *beside*; the kernel puts a chain added later at the same priority **first**, so
+a connection was moved before the firewall was asked. And it moved one on the first packet of
+either direction: with the blocked device's own packets dropped, the answer to them put the
+connection back, and from there none of either way is asked about. 0319's reasoning that a later
+drop still decides is true of a packet and not of a connection.
+
+Now, still in netcfgd's one table (`offload_rule`, c/src/sys/nft.c):
+
+- **The chain stands behind the filter chains**, at 20, past firewalld's 10: what reaches it was
+  let through by all of them.
+- **A connection is moved once a packet each way was let through** since the table was written.
+  Two sets of connection ids, `flow-reply` and `flow-original`, remember it for 10 seconds.
+- **One that a rule asks something of at every packet is never moved**: `hours`, `over`, a zone's
+  `client_limit`, `limit`, a class, a DSCP or a mark set. The rule itself puts it in a third set,
+  `flow-slow`, after its matches and ahead of its clock or rate, so it is exactly the connections
+  that rule would have been asked about, whichever way, whatever it matches by, and in a chain
+  jumped to as well. A rule for new connections only does not, and a mark set in `prerouting` does
+  not, being for the route, which a flowtable keeps.
+
+A free client's connection is moved as before: of 5 Gbit/s the firewall saw under 1 MB.
+**The price**: a capped or timed device's traffic costs the router's processor what it did
+without offload, which is what a cap is. `ct id` needs Linux 5.3.
+
+*Rejected:* **turning offload off where any such rule stands**: one child's bedtime would halve a
+small router for the house. **Writing each rule again, turned round, ahead of the move**: a MAC
+has no other way round. **A bit of the connection's mark**: marks are the person's.
+
+An upgrade writes the table again by itself: the planner counts five rules where the old one has
+two (`plan_setting_test`). The hardware half has the same rules and no hardware to try them on.
+
 ## 10.1171 The daemon is built without tables for unwinding its stack {#no-unwind-tables}
 
 Status:  settled 2026-12-31

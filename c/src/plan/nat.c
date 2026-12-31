@@ -1363,7 +1363,7 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 		const ncfg_observed_offload_t *seen = builder->observed->offload;
 
 		offload_same = !offload_wanted ? seen == NULL
-		    : seen && seen->rules == 2 &&
+		    : seen && seen->rules == NCFG_NFT_OFFLOAD_RULES &&
 		        seen->hardware == (desired->globals.flow_offload.value ==
 		                           NCFG_FLOW_OFFLOAD_HARDWARE) &&
 		        same_uplinks((const char *const *)offloaded, offloaded_count,
