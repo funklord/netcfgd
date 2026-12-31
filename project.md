@@ -7227,6 +7227,7 @@ restart of the daemon loses nothing. It is `data-use` in the kept directory, wri
 step is passed, for a router's flash: a power cut costs at most the hour. The count begins at the
 first look and not with what went before it, and its month is the calendar's, by the local clock;
 a clock behind the record, a router's before it has the time, starts nothing over.
+`data_limit_day` alone is refused: until 0.99-003 it was taken, and nothing was counted.
 
 **By interface and not by wireless network**, though a phone's hotspot has a plan as well: the
 counter is the link's. **A daemon run without a fuzznet node counts nothing**, the look being the

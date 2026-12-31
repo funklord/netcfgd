@@ -785,6 +785,11 @@ static void global_cases(void)
 	    "  and one no counter reaches");
 	refuses("interface wan0 { config = \"dhcp\"; data_limit = \"5GB\"; data_limit_day = 32 }\n", "1 to 31",
 	    "  and a day no month has");
+	refuses("interface wan0 { config = \"dhcp\"; data_limit_day = 15 }\n", "nothing is counted without `data_limit`",
+	    "  and a day with no amount, which counted nothing and said so nowhere");
+	document = compiles("interface wan0 { data_limit_day = 15; config = \"dhcp\"; data_limit = \"5GB\" }\n",
+	    "  and the day may be written before the amount");
+	ncfg_document_free(document);
 	refuses("global { hostname = \"a..b\" }\n", "is not a hostname",
 	    "an empty label is not a hostname");
 	/* What counts as using a link (10.1042): each a choice, an unwritten one

@@ -1497,6 +1497,9 @@ int ncfg_lower_interface(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *block
 	const char       *advertise_source = NULL;
 	const char       *dhcp_server_source = NULL;
 	ncfg_dns_policy_t dns;
+	const ncfg_ast_item_t *limit_day = NULL;
+	const char       *limit_day_source = NULL;
+	int               limited = 0;
 	int               dns_touched = 0;
 	size_t            i;
 
@@ -1517,6 +1520,12 @@ int ncfg_lower_interface(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *block
 		switch (item->kind) {
 		case NCFG_AST_ITEM_ASSIGNMENT:
 			lower_interface_key(ctx, &interface, &item->as.assignment, &dns, &dns_touched);
+			if (strcmp(item->as.assignment.key, "data_limit") == 0) {
+				limited = 1;
+			} else if (strcmp(item->as.assignment.key, "data_limit_day") == 0) {
+				limit_day = item;
+				limit_day_source = ctx->source;
+			}
 			break;
 		case NCFG_AST_ITEM_BLOCK: {
 			const ncfg_ast_block_t *inner = &item->as.block;
@@ -1617,6 +1626,12 @@ int ncfg_lower_interface(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *block
 		}
 	}
 
+	if (limit_day && !limited) {
+		ctx->source = limit_day_source;
+		ncfg_diag(ctx, limit_day->as.assignment.span, "interface `%s` says which day its data plan "
+		    "starts over, and nothing is counted without `data_limit`, such as "
+		    "`data_limit = \"50GB\"`", interface.name);
+	}
 	/* `nat_address` is the address the NAT translates to, so it is NAT
 	 * (10.1007): beside an unwritten `nat` it implies one, and beside
 	 * `nat = false` it contradicts it. */
