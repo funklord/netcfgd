@@ -7443,6 +7443,31 @@ the function `ncfg wifi add` uses, `ncfg_cli_wifi_add_request`, and a refusal is
 and is drawn as `?`; a radio not named `wl*` was not found, the daemon's own `wireless` answer
 not being read; and the footer was 81 columns wide, so a console's read `q qui`. Open: plain
 `ncfg wifi scan` prints an SSID as it came.
+## 10.1154 An edited VRF table, and an edited veth peer, make the device again {#vrf-table-veth-peer}
+
+Status:  settled 2026-12-31
+Decides: vrf-table-veth-peer
+
+The two 10.976 left open: an edit to either changed nothing and nothing said so. The kernel
+takes both only as the device is made, so they go the way of 0059, as a VLAN's id does: taken
+down and made again in the one plan, with everything on it, where netcfgd made it, and said
+where it did not.
+
+- **A VRF's table is observed** (`IFLA_VRF_TABLE`, `vrf_table` in the observation), and its
+  ports are put back in it after.
+- **A veth is a pair, so taking one end takes both.** The plan takes both ends' programs down
+  with it, and puts back what is configured on either. It is kept, with a warning, where the peer
+  is a device netcfgd is told to leave alone, or the new name is some other device's already,
+  since the pair would be gone and no new one made; a guard on the peer refuses it as one on
+  the device does. An end nobody names is no longer torn down by itself either, while the one
+  it was made with is wanted: it took both.
+- **A peer in another namespace is not a renamed one.** The kernel reports its index there, and
+  `IFLA_LINK_NETNSID` beside it, which was not read: a peer given to a container was taken for
+  whichever device here had the same number, and so were a VLAN's and a macvlan's parents. Such
+  a link has no parent to name now, and a pair with one is left as it is.
+- `settled.sh` edits both on a real kernel, and moves a peer away with a device of its number
+  put in its place; `plan_kind_test` has what is kept and said. Two seeds for the fuzz target.
+
 ## 10.1153 The agent's socket opens and closes with `remote` {#remote-socket-follows}
 
 Status:  settled 2026-12-31
@@ -15120,9 +15145,8 @@ is a port moved into a bond or a bridge and back, and an edit to each. It found:
   rest of every later apply. A rule for one host, or for `0.0.0.0/0`, and a route with
   `metric = 0` were put in anew on every pass.
 
-Open: an edited `table` of a VRF, and a veth's renamed `peer`, change nothing and
-nothing says so, where a VXLAN's `id` or a bond's `mode` is said. The table is not
-observed, and a peer that has gone to another namespace must not be taken for one.
+An edited `table` of a VRF, and a veth's renamed `peer`, were left open here: they changed
+nothing and nothing said so. Closed by 10.1154.
 
 ## 10.975 A provider's WireGuard file
 

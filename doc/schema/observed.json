@@ -103,6 +103,7 @@
       "qdisc": "cake",
       "qdisc_bandwidth_bits": 20000000,
       "xfrm_if_id": 7,
+      "vrf_table": 500,
       "qdisc_ingress": true,
       "ingress_redirect": "ifb-eth0",
       "forwarding": true,

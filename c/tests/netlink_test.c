@@ -744,6 +744,61 @@ int main(void)
 		ncfg_buf_free(&buffer);
 	}
 
+	/* --- a VRF's table ------------------------------------------------- */
+	{
+		ncfg_buf_t         data;
+		ncfg_buf_t         nest;
+		ncfg_buf_t         attrs;
+		ncfg_buf_t         buffer;
+		ncfg_link_record_t link;
+
+		ncfg_buf_init(&data, 0);
+		ncfg_buf_init(&nest, 0);
+		ncfg_buf_init(&attrs, 0);
+		ncfg_buf_init(&buffer, 0);
+		ncfg_wire_attr_put_u32(&data, IFLA_VRF_TABLE, 500);
+		ncfg_wire_attr_put_str(&nest, IFLA_INFO_KIND, "vrf");
+		ncfg_wire_attr_put_nested(&nest, IFLA_INFO_DATA, &data);
+		ncfg_wire_attr_put_str(&attrs, IFLA_IFNAME, "red");
+		ncfg_wire_attr_put_nested(&attrs, IFLA_LINKINFO, &nest);
+		append_link(&buffer, 1, 14, 0, &attrs);
+		check(decode_first_link(&buffer, &link, err, sizeof(err)) && link.has_vrf_table &&
+		    link.vrf_table == 500u, "a vrf reports its table");
+		ncfg_link_record_free(&link);
+		ncfg_buf_free(&data);
+		ncfg_buf_free(&nest);
+		ncfg_buf_free(&attrs);
+		ncfg_buf_free(&buffer);
+	}
+
+	/* --- a veth's peer, here and in another network namespace ---------- */
+	for (int away = 0; away < 2; away++) {
+		ncfg_buf_t         nest;
+		ncfg_buf_t         attrs;
+		ncfg_buf_t         buffer;
+		ncfg_link_record_t link;
+
+		ncfg_buf_init(&nest, 0);
+		ncfg_buf_init(&attrs, 0);
+		ncfg_buf_init(&buffer, 0);
+		ncfg_wire_attr_put_str(&nest, IFLA_INFO_KIND, "veth");
+		ncfg_wire_attr_put_str(&attrs, IFLA_IFNAME, "ve0");
+		ncfg_wire_attr_put_u32(&attrs, IFLA_LINK, 3);
+		if (away) {
+			ncfg_wire_attr_put_u32(&attrs, IFLA_LINK_NETNSID, 0);
+		}
+		ncfg_wire_attr_put_nested(&attrs, IFLA_LINKINFO, &nest);
+		append_link(&buffer, 1, 15, 0, &attrs);
+		check(decode_first_link(&buffer, &link, err, sizeof(err)) &&
+		    (away ? !link.has_parent : link.has_parent && link.parent == 3u),
+		    away ? "and one in another namespace has no index of this one"
+		         : "a veth's peer is what it is made on");
+		ncfg_link_record_free(&link);
+		ncfg_buf_free(&nest);
+		ncfg_buf_free(&attrs);
+		ncfg_buf_free(&buffer);
+	}
+
 	/* --- a bond, and a macvlan, each with its own numbering ------------ */
 	{
 		ncfg_buf_t         data;

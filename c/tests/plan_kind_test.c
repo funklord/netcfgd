@@ -175,6 +175,101 @@ static void a_link_the_kernel_will_not_change_is_remade(void)
  * real gap and it is the right gap: the alternative is a config file that
  * deletes interfaces netcfgd never made.
  */
+#define VRF_DEVICE(table) "{\"name\":\"red\",\"kind\":{\"kind\":\"vrf\",\"table\":" table "}}"
+#define VRF_LINK(extra) \
+	"{\"name\":\"red\",\"index\":9,\"mtu\":65575,\"up\":true,\"carrier\":true," \
+	"\"ownership\":\"ours\",\"kind\":\"vrf\"" extra "}"
+
+/* A VRF's table and a veth's peer are fixed at creation (10.1154): an edit of
+ * either planned nothing and said nothing. */
+static void an_edited_vrf_table_remakes_it(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan;
+
+	plan = one(VRF_DEVICE("501") ",{\"name\":\"p0\",\"kind\":{\"kind\":\"dummy\"},"
+	    "\"master\":\"red\"}",
+	    "\"links\":[" VRF_LINK(",\"vrf_table\":500") ",{\"name\":\"p0\",\"index\":3,"
+	    "\"mtu\":1500,\"up\":true,\"carrier\":true,\"ownership\":\"ours\",\"kind\":\"dummy\","
+	    "\"master\":\"red\"}]", &document, &observed);
+	check(plan && corrects(plan, "link.delete", "vrf.table"),
+	    "an edited vrf table plans a delete naming the field");
+	check(plan && planfix_action(plan, "link.create"), "  and a create after it");
+	check(plan && planfix_action(plan, "link.set_master"),
+	    "  and its port is put back into it");
+	planfix_release(plan, document, observed);
+
+	plan = one(VRF_DEVICE("500"), "\"links\":[" VRF_LINK(",\"vrf_table\":500") "]", &document,
+	    &observed);
+	check(plan && !planfix_action(plan, "link.delete"), "one with its own table is left alone");
+	planfix_release(plan, document, observed);
+	plan = one(VRF_DEVICE("501"), "\"links\":[" VRF_LINK("") "]", &document, &observed);
+	check(plan && !planfix_action(plan, "link.delete"),
+	    "and so is one whose table the kernel did not say");
+	planfix_release(plan, document, observed);
+}
+
+#define VETH_DEVICE "{\"name\":\"ve0\",\"kind\":{\"kind\":\"veth\",\"peer\":\"ve2\"}}"
+#define VETH_END(name, index, extra) \
+	"{\"name\":\"" name "\",\"index\":" index ",\"mtu\":1500,\"up\":true,\"carrier\":true," \
+	"\"ownership\":\"ours\",\"kind\":\"veth\"" extra "}"
+#define VETH_PAIR VETH_END("ve0", "9", ",\"parent\":\"ve1\"") "," \
+	VETH_END("ve1", "8", ",\"parent\":\"ve0\"")
+
+static void an_edited_veth_peer_remakes_the_pair(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan;
+	const char      *why = NULL;
+
+	plan = one(VETH_DEVICE, "\"links\":[" VETH_PAIR "],\"backends\":[{\"kind\":\"dhcp4\","
+	    "\"interface\":\"ve1\",\"running\":true}]", &document, &observed);
+	check(plan && corrects(plan, "link.delete", "veth.peer"),
+	    "an edited veth peer plans a delete naming the field");
+	check(plan && planfix_count(plan, "link.delete") == 1u &&
+	    planfix_count(plan, "link.create") == 1u, "  one for the pair, and one create");
+	check(plan && planfix_action(plan, "backend.stop") &&
+	    strcmp(planfix_action(plan, "backend.stop")->op.u.backend.iface, "ve1") == 0,
+	    "  and what ran on the end that goes with it is stopped");
+	planfix_release(plan, document, observed);
+
+	/* The peer went to a container: the kernel names nothing here, which is
+	 * where it belongs and no reason to take it away. */
+	plan = one(VETH_DEVICE, "\"links\":[" VETH_END("ve0", "9", "") "]", &document, &observed);
+	check(plan && !planfix_action(plan, "link.delete"),
+	    "a veth whose peer is in another namespace is left alone");
+	planfix_release(plan, document, observed);
+
+	plan = one(VETH_DEVICE, "\"links\":[" VETH_PAIR ",{\"name\":\"ve2\",\"index\":12,"
+	    "\"mtu\":1500,\"up\":true,\"carrier\":true,\"ownership\":\"foreign\","
+	    "\"kind\":\"dummy\"}]", &document, &observed);
+	check(plan && !planfix_action(plan, "link.delete") &&
+	    planfix_warned(plan, "another device that already exists"),
+	    "a pair whose new peer's name is taken is kept, and said");
+	planfix_release(plan, document, observed);
+
+	plan = one(VETH_DEVICE ",{\"name\":\"ve1\",\"kind\":{\"kind\":\"physical\"},"
+	    "\"managed\":false}", "\"links\":[" VETH_PAIR "]", &document, &observed);
+	check(plan && !planfix_action(plan, "link.delete") &&
+	    planfix_warned(plan, "both are left as they are"),
+	    "and one whose peer is not managed, and said");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(VETH_DEVICE, "{\"name\":\"ve1\",\"guard\":{\"reason\":\"nfs root\"}}",
+	    "", "", "\"links\":[" VETH_PAIR "]", &document, &observed);
+	for (size_t i = 0; plan && i < plan->refusal_count; i++) {
+		if (plan->refusals[i].interface && strcmp(plan->refusals[i].interface, "ve1") == 0) {
+			why = plan->refusals[i].override_with;
+		}
+	}
+	check(plan && !planfix_action(plan, "link.delete") && why &&
+	    strcmp(why, "ncfg apply --allow-disruption ve1") == 0,
+	    "and one whose peer is guarded is refused, naming the peer");
+	planfix_release(plan, document, observed);
+}
+
 static void a_link_netcfgd_did_not_make_is_explained_rather_than_remade(void)
 {
 	ncfg_document_t *document;
@@ -1247,6 +1342,8 @@ int main(void)
 	an_unmentioned_port_keeps_its_vlans();
 	a_port_with_no_interface_block_still_gets_its_vlans();
 	a_link_the_kernel_will_not_change_is_remade();
+	an_edited_vrf_table_remakes_it();
+	an_edited_veth_peer_remakes_the_pair();
 	a_link_netcfgd_did_not_make_is_explained_rather_than_remade();
 	a_port_about_to_be_created_still_drops_the_kernels_own_vlan();
 	vlans_on_a_device_in_no_bridge_are_said_once();

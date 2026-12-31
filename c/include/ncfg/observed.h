@@ -811,6 +811,9 @@ typedef struct {
 	/* An XFRM interface's `if_id` (0323), compared because one with another
 	 * id sends its traffic to no SA at all. */
 	ncfg_optint_t xfrm_if_id;
+	/* The table a VRF is (`IFLA_VRF_TABLE`, 10.1154), compared because the
+	 * kernel takes no other once it is made. */
+	ncfg_optint_t vrf_table;
 	int           qdisc_ingress;
 	/* netcfgd's htb tree on this link, as `ncfg_qdisc_tree_text` writes it
 	 * (10.1008); NULL where the root is no htb of netcfgd's. */

@@ -861,6 +861,8 @@ static const ncfg_field_t observed_link_fields[] = {
 	    .offset = offsetof(ncfg_observed_link_t, port_isolated) },
 	{ .name = "xfrm_if_id", .kind = NCFG_F_OPT_INT, R_U32,
 	    .offset = offsetof(ncfg_observed_link_t, xfrm_if_id) },
+	{ .name = "vrf_table", .kind = NCFG_F_OPT_INT, R_U32,
+	    .offset = offsetof(ncfg_observed_link_t, vrf_table) },
 	{ .name = "qdisc_ingress", .kind = NCFG_F_BOOL,
 	    .offset = offsetof(ncfg_observed_link_t, qdisc_ingress) },
 	{ .name = "qdisc_tree", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,

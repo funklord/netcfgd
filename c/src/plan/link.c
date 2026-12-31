@@ -1578,12 +1578,30 @@ static const char *recreatable_kind(const ncfg_interface_kind_t *kind)
 	return NULL;
 }
 
+/* Two numbers that differ, as the words a reason borrows. SCRATCH holds both. */
+static int numbers_differ(long long wanted, long long seen, char *scratch, size_t scratch_size,
+    const char **wanted_text, const char **seen_text)
+{
+	int written = snprintf(scratch, scratch_size, "%lld|%lld", wanted, seen);
+	char *bar;
+
+	if (written < 0 || (size_t)written >= scratch_size) {
+		return 0;
+	}
+	bar = strchr(scratch, '|');
+	*bar = '\0';
+	*wanted_text = scratch;
+	*seen_text = bar + 1;
+	return 1;
+}
+
 /*
  * Why this link has to be remade rather than corrected, or 0.
  *
- * `netcfgd_plan::recreation_reason`, and the three shapes it answers are the
- * three the kernel takes and ignores (0059, 0060): a kind that is not the one
- * asked for, a VLAN's or a macvlan's parent, and a VLAN's id or tag protocol.
+ * `netcfgd_plan::recreation_reason`, and the shapes it answers are the ones
+ * the kernel takes and ignores (0059, 0060): a kind that is not the one asked
+ * for, a VLAN's or a macvlan's parent, a VLAN's id or tag protocol, an XFRM
+ * interface's id, a VRF's table and the name of a veth's peer (10.1154).
  *
  * A VXLAN's and a tunnel's underlay is deliberately **not** here: it lives in
  * their own nest, the kernel moves it, and the set passes correct it in place.
@@ -1627,16 +1645,29 @@ static int recreation_reason(const ncfg_interface_kind_t *kind,
 	 * nothing (0323). Only where the kernel answered. */
 	if (kind->kind == NCFG_KIND_XFRM && link->xfrm_if_id.has &&
 	    link->xfrm_if_id.value != kind->xfrm.if_id) {
-		int written = snprintf(scratch, scratch_size, "%lld|%lld",
-		    (long long)kind->xfrm.if_id, (long long)link->xfrm_if_id.value);
-
-		if (written < 0 || (size_t)written >= scratch_size) {
-			return 0;
-		}
 		*field = "xfrm.if_id";
-		*wanted = scratch;
-		*seen = strchr(scratch, '|') + 1;
-		*(strchr(scratch, '|')) = '\0';
+		return numbers_differ((long long)kind->xfrm.if_id, (long long)link->xfrm_if_id.value,
+		    scratch, scratch_size, wanted, seen);
+	}
+	/* A VRF is its table, and `vrf` has no change of one: the routes of its
+	 * ports went on in the old table while the document named another. */
+	if (kind->kind == NCFG_KIND_VRF && link->vrf_table.has &&
+	    link->vrf_table.value != kind->vrf.table) {
+		*field = "vrf.table";
+		return numbers_differ((long long)kind->vrf.table, (long long)link->vrf_table.value,
+		    scratch, scratch_size, wanted, seen);
+	}
+	/*
+	 * A veth's peer, which the kernel reports as what the link is made on.
+	 * **Only one in this network namespace**: a peer moved into another has no
+	 * name here, and `parent` is then absent -- it is where a container's end
+	 * is meant to be, and not a renamed one.
+	 */
+	if (kind->kind == NCFG_KIND_VETH && kind->veth.peer && link->parent &&
+	    strcmp(kind->veth.peer, link->parent) != 0) {
+		*field = "veth.peer";
+		*wanted = kind->veth.peer;
+		*seen = link->parent;
 		return 1;
 	}
 	if (kind->kind != NCFG_KIND_VLAN || !link->vlan) {
@@ -1650,17 +1681,9 @@ static int recreation_reason(const ncfg_interface_kind_t *kind,
 	 * destructive action in the planner.
 	 */
 	if (link->vlan->id.has && link->vlan->id.value != kind->vlan.id) {
-		int written = snprintf(scratch, scratch_size, "%lld|%lld",
-		    (long long)kind->vlan.id, (long long)link->vlan->id.value);
-
-		if (written < 0 || (size_t)written >= scratch_size) {
-			return 0;
-		}
 		*field = "vlan.id";
-		*wanted = scratch;
-		*seen = strchr(scratch, '|') + 1;
-		*(strchr(scratch, '|')) = '\0';
-		return 1;
+		return numbers_differ((long long)kind->vlan.id, (long long)link->vlan->id.value,
+		    scratch, scratch_size, wanted, seen);
 	}
 	if (link->vlan->protocol) {
 		const char *asked = ncfg_vlan_protocol_name(kind->vlan.protocol);
@@ -1673,6 +1696,62 @@ static int recreation_reason(const ncfg_interface_kind_t *kind,
 		}
 	}
 	return 0;
+}
+
+/* Whether this name is one of the links about to be deleted. NULL is not. */
+static int doomed(const char *const *gone, size_t count, const char *name)
+{
+	size_t i;
+
+	if (!name) {
+		return 0;
+	}
+	for (i = 0; i < count; i++) {
+		if (gone[i] && strcmp(gone[i], name) == 0) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/*
+ * Whether the other end of a veth may go with this one, said where it may not.
+ *
+ * Three things keep the pair as it is: the peer is not netcfgd's to touch, it
+ * is guarded, or the name it is to have belongs to another device -- found
+ * here and not at the creation, which would decline with the pair gone.
+ */
+static int peer_may_go(ncfg_builder_t *builder, const ncfg_device_t *device, const char *peer,
+    const char *field, const char *wanted, const char *seen)
+{
+	const char   *next = device->kind.kind == NCFG_KIND_VETH ? device->kind.veth.peer : NULL;
+	ncfg_reason_t reason;
+	ncfg_op_t     op;
+
+	if (ncfg_plan_names(builder->unmanaged, builder->unmanaged_count, peer)) {
+		ncfg_plan_warnf(builder->plan, device->name,
+		    "the %s of %s is %s in the config and %s in the kernel, and correcting it means "
+		    "making the pair again, which takes its other end `%s` too; that one is "
+		    "`managed = false`, so both are left as they are", field, device->name, wanted,
+		    seen, peer);
+		return 0;
+	}
+	if (next && strcmp(next, peer) != 0 && ncfg_observed_link(builder->observed, next)) {
+		ncfg_plan_warnf(builder->plan, device->name,
+		    "the %s of %s is %s in the config and %s in the kernel, and `%s` is another "
+		    "device that already exists, so the pair is left as it is. Name another peer, or "
+		    "remove the device holding the name", field, device->name, wanted, seen, next);
+		return 0;
+	}
+	memset(&op, 0, sizeof(op));
+	op.kind = NCFG_OP_LINK_DELETE;
+	op.u.named.name = peer;
+	memset(&reason, 0, sizeof(reason));
+	reason.interface = peer;
+	reason.field = field;
+	reason.desired = wanted;
+	reason.observed = seen;
+	return !ncfg_builder_guard_refuses(builder, &op, &reason);
 }
 
 /*
@@ -1694,6 +1773,10 @@ static int recreation_reason(const ncfg_interface_kind_t *kind,
  * alone. That leaves a real gap and it is the right gap -- the alternative is
  * a config file that deletes interfaces netcfgd never made.
  *
+ * **A veth goes with its peer**, whatever it is remade for: the kernel deletes
+ * both ends, so the peer's guard and its `managed = false` are asked too, what
+ * runs on it is stopped, and its name is handed back beside the device's.
+ *
  * Answers how many names were written into `gone`, which is at most
  * `gone_max`.
  */
@@ -1702,7 +1785,7 @@ size_t ncfg_plan_recreation(ncfg_builder_t *builder, const char **gone, size_t g
 	size_t count = 0;
 	size_t i;
 
-	for (i = 0; i < builder->desired->device_count && count < gone_max; i++) {
+	for (i = 0; i < builder->desired->device_count && count + 1u < gone_max; i++) {
 		const ncfg_device_t        *device = &builder->desired->devices[i];
 		const ncfg_observed_link_t *link =
 		    ncfg_observed_link(builder->observed, device->name);
@@ -1714,9 +1797,15 @@ size_t ncfg_plan_recreation(ncfg_builder_t *builder, const char **gone, size_t g
 		ncfg_plan_ids_t             stopped;
 		ncfg_reason_t               reason;
 		ncfg_op_t                   op;
+		const char                 *ends[2];
+		size_t                      end_count = 1u;
 		uint32_t                    id;
 		size_t                      at;
 
+		/* The other end of a veth remade already. */
+		if (doomed(gone, count, device->name)) {
+			continue;
+		}
 		if (!link ||
 		    !recreation_reason(&device->kind, link, &field, &wanted, &seen, scratch,
 		    sizeof(scratch))) {
@@ -1729,6 +1818,14 @@ size_t ncfg_plan_recreation(ncfg_builder_t *builder, const char **gone, size_t g
 			    "deleting %s and making it again, which netcfgd will not do to a link "
 			    "it did not create", field, device->name, wanted, seen, device->name);
 			continue;
+		}
+		ends[0] = device->name;
+		ends[1] = NULL;
+		if (link->kind && strcmp(link->kind, "veth") == 0 && link->parent) {
+			ends[end_count++] = link->parent;
+			if (!peer_may_go(builder, device, link->parent, field, wanted, seen)) {
+				continue;
+			}
 		}
 		for (at = 0; at < builder->desired->interface_count; at++) {
 			if (strcmp(builder->desired->interfaces[at].name, device->name) == 0) {
@@ -1746,21 +1843,23 @@ size_t ncfg_plan_recreation(ncfg_builder_t *builder, const char **gone, size_t g
 		for (at = 0; at < builder->observed->backend_count; at++) {
 			const ncfg_observed_backend_t *backend = &builder->observed->backends[at];
 			ncfg_op_t                      restart;
+			const char                    *on;
 			uint32_t                       stop_id;
 
-			if (!backend->interface || strcmp(backend->interface, device->name) != 0) {
+			if (!backend->interface || !doomed(ends, end_count, backend->interface)) {
 				continue;
 			}
+			on = strcmp(backend->interface, device->name) == 0 ? device->name : ends[1];
 			memset(&op, 0, sizeof(op));
 			op.kind = NCFG_OP_BACKEND_STOP;
 			op.u.backend.kind = backend->kind;
-			op.u.backend.iface = device->name;
+			op.u.backend.iface = on;
 			memset(&restart, 0, sizeof(restart));
 			restart.kind = NCFG_OP_BACKEND_START;
 			restart.u.backend.kind = backend->kind;
-			restart.u.backend.iface = device->name;
+			restart.u.backend.iface = on;
 			memset(&reason, 0, sizeof(reason));
-			reason.interface = device->name;
+			reason.interface = on;
 			reason.field = field;
 			reason.desired = ncfg_plan_internf(builder->plan,
 			    "%s, which needs %s remade", wanted, device->name);
@@ -1816,24 +1915,11 @@ size_t ncfg_plan_recreation(ncfg_builder_t *builder, const char **gone, size_t g
 		ncfg_builder_mark(builder, &builder->gates, &builder->gate_count, device->name,
 		    id);
 		gone[count++] = device->name;
-	}
-	return count;
-}
-
-/* Whether this name is one of the links about to be deleted. NULL is not. */
-static int doomed(const char *const *gone, size_t count, const char *name)
-{
-	size_t i;
-
-	if (!name) {
-		return 0;
-	}
-	for (i = 0; i < count; i++) {
-		if (gone[i] && strcmp(gone[i], name) == 0) {
-			return 1;
+		if (ends[1]) {
+			gone[count++] = ends[1];
 		}
 	}
-	return 0;
+	return count;
 }
 
 /*

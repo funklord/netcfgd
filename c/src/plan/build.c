@@ -293,6 +293,12 @@ static int refused(ncfg_builder_t *builder, const ncfg_op_t *op, const ncfg_reas
 	return 0;
 }
 
+int ncfg_builder_guard_refuses(ncfg_builder_t *builder, const ncfg_op_t *op,
+    const ncfg_reason_t *reason)
+{
+	return refused(builder, op, reason);
+}
+
 uint32_t ncfg_builder_push(ncfg_builder_t *builder, const ncfg_op_t *op,
     const ncfg_reason_t *reason, const uint32_t *depends_on, size_t depends_count,
     const ncfg_op_t *inverse)

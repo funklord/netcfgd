@@ -743,6 +743,16 @@ static void teardown_links(ncfg_builder_t *builder)
 			if (ncfg_plan_device(builder->desired, link->name)) {
 				continue;
 			}
+			/* A veth's other end goes with it and not by itself, so an end
+			 * nobody named stands while the one it was made with is wanted:
+			 * deleting it would take both (10.1154). */
+			if (link->kind && strcmp(link->kind, "veth") == 0 && link->parent) {
+				const ncfg_device_t *other = ncfg_plan_device(builder->desired, link->parent);
+
+				if (other && other->kind.kind == NCFG_KIND_VETH) {
+					continue;
+				}
+			}
 			memset(&op, 0, sizeof(op));
 			op.kind = NCFG_OP_LINK_DELETE;
 			op.u.named.name = link->name;

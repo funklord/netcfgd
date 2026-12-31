@@ -644,6 +644,7 @@ int ncfg_dump_link(const void *payload, size_t length, ncfg_link_record_t *out, 
 	int                have_data = 0;
 	int                found = 0;
 	int                have_parent = 0;
+	int                elsewhere = 0;
 
 	if (!out) {
 		ncfg_error_set(err, err_size, "a link record needs somewhere to go");
@@ -700,6 +701,16 @@ int ncfg_dump_link(const void *payload, size_t length, ncfg_link_record_t *out, 
 		goto refused;
 	}
 	if (!area_u32(&area, IFLA_LINK, &parent, &have_parent, err, err_size)) {
+		goto refused;
+	}
+	/*
+	 * **Said only where the link this one is made on is in another network
+	 * namespace**, and the index is then one of that namespace's: looked up
+	 * here it is some other device's, or nobody's. A veth whose peer went to a
+	 * container was read as paired with whichever device of this machine had
+	 * the number (10.1154). So there is no parent to name.
+	 */
+	if (!area_find(&area, IFLA_LINK_NETNSID, &attr, &elsewhere, err, err_size)) {
 		goto refused;
 	}
 
@@ -795,6 +806,11 @@ int ncfg_dump_link(const void *payload, size_t length, ncfg_link_record_t *out, 
 			    err, err_size)) {
 				goto refused;
 			}
+		} else if (strcmp(out->kind, "vrf") == 0) {
+			if (!area_u32(&data, IFLA_VRF_TABLE, &out->vrf_table, &out->has_vrf_table, err,
+			    err_size)) {
+				goto refused;
+			}
 		} else if (family != NCFG_TUNNEL_NONE) {
 			if (!read_tunnel(&out->tunnel, family, &data, err, err_size)) {
 				goto refused;
@@ -819,7 +835,9 @@ int ncfg_dump_link(const void *payload, size_t length, ncfg_link_record_t *out, 
 	 * years. Everything else reports it outside, tunnels included: the
 	 * kernel reads a tunnel's underlay from the nest and reports it here.
 	 */
-	if (have_parent) {
+	if (elsewhere) {
+		out->has_parent = 0;
+	} else if (have_parent) {
 		out->has_parent = 1;
 		out->parent = parent;
 	} else if (out->has_vxlan && out->vxlan.has_link) {

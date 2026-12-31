@@ -191,6 +191,11 @@ void ncfg_builder_gate(ncfg_builder_t *builder, const char *name, ncfg_plan_ids_
 /* The `link.up` id for this interface, or `NCFG_PLAN_NO_ACTION`. */
 uint32_t ncfg_builder_link_up(const ncfg_builder_t *builder, const char *name);
 
+/* Whether a guard keeps OP from being planned, the refusal recorded where it
+ * does: for an action that takes a second interface with the one it names. */
+int ncfg_builder_guard_refuses(ncfg_builder_t *builder, const ncfg_op_t *op,
+    const ncfg_reason_t *reason);
+
 /* The one place an action becomes part of the plan, and the one place a guard
  * can stop it. Answers the id, or `NCFG_PLAN_NO_ACTION`. */
 uint32_t ncfg_builder_push(ncfg_builder_t *builder, const ncfg_op_t *op,

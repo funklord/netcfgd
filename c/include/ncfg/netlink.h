@@ -768,6 +768,9 @@ typedef struct {
 	/* An XFRM interface's id (0323), which binds it to its SAs. */
 	int      has_xfrm_if_id;
 	uint32_t xfrm_if_id;
+	/* The routing table a VRF is, which its creation fixes. */
+	int      has_vrf_table;
+	uint32_t vrf_table;
 	int      has_tunnel;
 	ncfg_tunnel_info_t tunnel;
 	int      has_vxlan;

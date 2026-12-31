@@ -83,6 +83,12 @@ settled() {
 				again="$again
 no default route by $want_on: $(ip route show default; ip -6 route show default)"
 		fi
+		# Nothing planned is also what an edit netcfgd does not see looks like, so
+		# such a case says what the kernel has to have.
+		if [ -n "${want_kernel:-}" ] && ! ip -d link show 2>&1 | grep -q "$want_kernel"; then
+			again="$again
+the kernel does not have: $want_kernel"
+		fi
 		if [ -z "$again" ]; then
 			echo "ok   $name"
 		else
@@ -396,6 +402,7 @@ device vx0 {
 	vxlan { vni = 43; local = "192.0.2.1"; remote = "192.0.2.8" }
 }
 interface vx0 { config = "10.0.0.1/24" }'
+want_kernel='vrf table 501 '
 edited edit-vrf 'device red {
 	vrf { table = 500 }
 }
@@ -403,6 +410,18 @@ interface red { config = "null" }' 'device red {
 	vrf { table = 501 }
 }
 interface red { config = "null" }'
+edited edit-vrf-port 'device red {
+	vrf { table = 500 }
+}
+device e0 { kind = "dummy"; master = "red" }
+interface e0 { config = ["192.0.2.1/24", "2001:db8::1/64"]; routes = "default via 192.0.2.254 table 500" }
+interface red { config = "null" }' 'device red {
+	vrf { table = 501 }
+}
+device e0 { kind = "dummy"; master = "red" }
+interface e0 { config = ["192.0.2.1/24", "2001:db8::1/64"]; routes = "default via 192.0.2.254 table 501" }
+interface red { config = "null" }'
+want_kernel=
 edited edit-member 'device br0 {
 	bridge { members = ["d0"] }
 }
@@ -410,6 +429,7 @@ interface br0 { config = "192.0.2.1/24" }' 'device br0 {
 	bridge { members = ["d1"] }
 }
 interface br0 { config = "192.0.2.1/24" }'
+want_kernel=' ve2@ve0:'
 edited edit-veth 'device ve0 {
 	veth { peer = "ve1" }
 }
@@ -417,6 +437,16 @@ interface ve0 { config = "192.0.2.1/24" }' 'device ve0 {
 	veth { peer = "ve2" }
 }
 interface ve0 { config = "192.0.2.1/24" }'
+edited edit-veth-both 'device ve0 {
+	veth { peer = "ve1" }
+}
+interface ve0 { config = "192.0.2.1/24" }
+interface ve1 { config = "192.0.2.2/24" }' 'device ve0 {
+	veth { peer = "ve2" }
+}
+interface ve0 { config = "192.0.2.1/24" }
+interface ve2 { config = "192.0.2.2/24" }'
+want_kernel=
 edited vlan-over-bond 'device bond0 {
 	bond { members = ["d0"]; mode = "active-backup"; miimon = 100 }
 }
@@ -429,6 +459,40 @@ interface v5 { config = "192.0.2.1/24"; routes = "default via 192.0.2.254" }' 'd
 interface v5 { config = "192.0.2.1/24"; routes = "default via 192.0.2.254" }'
 edited edit-dns 'global { dns { mode = "write_resolv_conf"; servers = ["192.0.2.1"] } }' \
 	'global { dns { mode = "write_resolv_conf"; servers = ["192.0.2.2", "2001:DB8::1"]; search = ["a.example"]; options = ["ndots:2"] } }'
+
+# Of the kernel and not of /sys, which may be another namespace's.
+number_of() { ip -o link show "$1" 2>/dev/null | cut -d: -f1; }
+
+# A veth's peer that was moved into another network namespace, as a container's
+# is, and one device in this namespace with the index the peer has in that one:
+# the pair is not to be made again (10.1154), whatever the peer is called there.
+moved_peer() {
+	[ -z "$only" ] || case " $only " in *" moved-peer "*) ;; *) return 0 ;; esac
+	printf 'device ve0 {\n\tveth { peer = "ve1" }\n}\ninterface ve0 { config = "192.0.2.1/24" }\n' \
+		> "$work/etc/netcfgd.conf"
+	"$build/ncfg" reload > /dev/null 2>&1 || true
+	"$build/ncfg" apply > /dev/null 2>&1 || true
+	unshare -n sleep 60 &
+	holder=$!
+	sleep 0.5
+	index=$(number_of ve0)
+	other=$(number_of ve1)
+	ip link set ve1 netns "$holder" || { echo "FAIL moved-peer: could not move it"; failures=$((failures + 1)); return; }
+	# The kernel keeps the index in the new namespace, being free there.
+	ip link add alias0 index "$other" type dummy
+	again=$("$build/ncfg" plan 2>&1 | grep 've0' || true)
+	"$build/ncfg" apply > /dev/null 2>&1 || true
+	if [ -z "$again" ] && [ "$(number_of ve0)" = "$index" ]; then
+		echo "ok   moved-peer"
+	else
+		echo "FAIL moved-peer: $again"
+		failures=$((failures + 1))
+	fi
+	kill "$holder" 2>/dev/null || true
+	wait "$holder" 2>/dev/null || true
+	ip link del alias0 2>/dev/null || true
+}
+moved_peer
 
 echo
 if [ "$failures" -eq 0 ]; then
