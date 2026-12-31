@@ -442,6 +442,11 @@ install:
 	install -d $(DESTDIR)$(LIBEXECDIR)/netcfgd
 	install -m 0755 packaging/hooks/dhcpcd-hook \
 		$(DESTDIR)$(LIBEXECDIR)/netcfgd/dhcpcd-hook
+	@# A `lease` hook telling a dynamic DNS service this machine's address: an
+	@# example, not executable, as the name and password in it are yours.
+	install -d $(DESTDIR)$(PREFIX)/share/netcfgd/hook
+	install -m 0644 packaging/hook/dynamic-dns.example \
+		$(DESTDIR)$(PREFIX)/share/netcfgd/hook/dynamic-dns.example
 	@# strongSwan's updown command for a tunnel's XFRM interface (0324): a
 	@# child of the operator's swanctl.conf names it, and charon execs it.
 	install -m 0755 packaging/hooks/ipsec-updown \
@@ -4293,6 +4298,8 @@ live:
 	@# the hook -- its backgrounding, its bounded wait, its kill, its check
 	@# after the release, and its trap.
 	@timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/sim_select.sh
+	@# The dynamic DNS hook, against a service of a few lines on the loopback.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/dynamic_dns.sh"
 	@timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/umbim.sh
 	@# A Bluetooth adapter, which needs real root: /dev/vhci is root-only and
 	@# the module autoloads on the open. Not under NCFG_LIVE and not under
@@ -4656,6 +4663,7 @@ uninstall:
 	@# The example SIM-select hook, which install-modem ships beside the
 	@# quirk table. An operator's copy of it lives elsewhere and is theirs.
 	rm -f $(DESTDIR)$(PREFIX)/share/netcfgd/hook/sim-select.example
+	rm -f $(DESTDIR)$(PREFIX)/share/netcfgd/hook/dynamic-dns.example
 	@rmdir $(DESTDIR)$(PREFIX)/share/netcfgd/hook 2>/dev/null || true
 	@# The shipped profile, by name. An operator's own profiles live under
 	@# $(SYSCONFDIR)/netcfgd/profile and are not touched.

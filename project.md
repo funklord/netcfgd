@@ -7073,6 +7073,31 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1166 Dynamic DNS is a hook that is shipped, not a client in the daemon {#dynamic-dns-hook}
+
+Status:  settled 2026-12-31
+Decides: dynamic-dns-hook
+
+A home router's name on the internet had no way but a script of one's own. It is
+`packaging/hook/dynamic-dns.example`, installed by every package under `share/netcfgd/hook`:
+a `lease` hook, whole but for the name, the service's URL and the password.
+
+**Not in the daemon**, for three reasons: each service has its own answers and its own rules
+for what closes an account, which is churn; it is a way out to a third party, and netcfgd has
+none it was not given (0061, 0095); and the daemon knows the moment, which is all it adds, and
+the `lease` phase says it already.
+
+What the hook holds to: a private or carrier address (RFC 1918, 6598, link-local, ULA) is left
+out, so the service takes the one the request comes from; an address the service has taken is not
+sent again, IPv4 and IPv6 kept apart; a refusal (`badauth`, `nohost`, `abuse`) is asked once, a
+service in trouble three times within a hook's 60 seconds; the password goes to curl on standard
+input, so `ps` does not show it. **Not covered**: an outer address that changes with no lease here,
+for which the file says cron.
+
+Checked by `tests/live/dynamic_dns.sh`, in `make live`: the hook itself against a service of a few
+lines on the loopback, a password with a quote, a backslash and an ampersand in it. No real
+service was asked.
+
 ## 10.1149 qtkit 2a4da9a: ours dropped where qtkit has them, and a finger's sizes inside controls {#gui-qtkit-2a4da9a}
 
 Status:  settled 2026-12-28

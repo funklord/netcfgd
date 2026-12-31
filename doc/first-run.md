@@ -1115,6 +1115,14 @@ it notices a DHCP lease without seeing DHCP. `$NCFG_ADDR` carries it. It fires o
 per lease, and not on the apply that starts the client -- the address arrives a
 moment later, and the daemon gets there on the netlink event.
 
+**Dynamic DNS is a `lease` hook, shipped ready to fill in**:
+`/usr/share/netcfgd/hook/dynamic-dns.example` tells a service (dyndns2, which most speak,
+or DuckDNS) the address that arrived, by curl. Copy it to `/etc/netcfgd/hook/dynamic-dns`,
+mode 0700 as it holds a password, fill in the four lines, and add
+`on lease { /etc/netcfgd/hook/dynamic-dns }` to the interface. An address already taken is
+not sent again. Behind another router run it by cron too: the outer address can change with
+no lease here.
+
 A `down` hook runs *before* the interface goes and while it still has its
 addresses, which is what you want for unmounting something. If it fails, the
 interface stays up: the down phases can veto.

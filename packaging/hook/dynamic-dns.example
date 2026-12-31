@@ -1,0 +1,118 @@
+#!/bin/sh
+# Dynamic DNS: keep a name on the internet pointing at this machine.
+#
+# An example `lease` hook, complete but for your own name and password. It runs
+# when an address arrives, tells the service you name, and nobody else: netcfgd
+# itself contacts nothing you did not write down. Two steps:
+#
+#     cp /usr/share/netcfgd/hook/dynamic-dns.example /etc/netcfgd/hook/dynamic-dns
+#     chmod 0700 /etc/netcfgd/hook/dynamic-dns
+#
+# (0700, as it holds a password), fill in YOURS below, and in the configuration:
+#
+#     interface wan0 {
+#         config = "dhcp"
+#         on lease { /etc/netcfgd/hook/dynamic-dns }
+#     }
+#
+# The address: $NCFG_ADDR is what the interface was given. Behind another router
+# that is a private address which nobody outside can reach, and it is left out:
+# the service then takes the address your request comes from, which is right
+# unless a VPN carries it. That outer address may change with no lease here to
+# say so, so behind a router run this by cron too, as
+#     NCFG_IFACE=wan0 /etc/netcfgd/hook/dynamic-dns
+#
+# It needs curl; the password reaches it on standard input, so `ps` does not
+# show it. An address the service has already taken is not sent again: several
+# close an account that repeats itself.
+
+# --- YOURS ------------------------------------------------------------------
+# HOST is your name. URL is the service's update address; @HOST@ and @IP@ are
+# filled in. USER and PASSWORD where the service has them, else leave both empty.
+#
+#   dyndns2, which most speak (No-IP, Dynu, OVH, deSEC, your own router's):
+#     URL='https://dynupdate.example.net/nic/update?hostname=@HOST@&myip=@IP@'
+#   DuckDNS: HOST is the part before .duckdns.org, the token is in the URL:
+#     URL='https://www.duckdns.org/update?domains=@HOST@&token=TOKEN&ip=@IP@'
+HOST=''
+URL=''
+USER=''
+PASSWORD=''
+# ----------------------------------------------------------------------------
+
+state_dir=${DYNAMIC_DNS_STATE:-/run/netcfgd-dynamic-dns}
+
+# printf and not echo: some shells' echo reads a backslash in the service's answer.
+say() { printf 'dynamic-dns: %s\n' "$*" >&2; }
+
+# Only an address the internet can reach is worth sending.
+public() {
+	case $1 in
+	''|0.*|10.*|127.*|169.254.*|192.168.*|192.0.0.*|22[4-9].*|2[3-5][0-9].*) return 1 ;;
+	172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 1 ;;
+	100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) return 1 ;;
+	::*|[fF][cCdDeEfF]*) return 1 ;;
+	esac
+	return 0
+}
+
+# curl's own configuration syntax: a quoted value, \ and " escaped.
+quoted() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
+
+if [ -z "$HOST" ] || [ -z "$URL" ]; then
+	say "HOST and URL are not filled in; nothing sent"
+	exit 1
+fi
+if ! command -v curl >/dev/null 2>&1; then
+	say "curl is not installed; nothing sent"
+	exit 1
+fi
+
+address=${NCFG_ADDR%%/*}
+public "$address" || address=
+# A service gives a name an IPv4 and an IPv6 address apart, so each is kept apart.
+case $address in
+*:*) family=6 ;;
+*) family=4 ;;
+esac
+
+umask 077
+mkdir -p "$state_dir" || exit 1
+kept="$state_dir/${NCFG_IFACE:-any}.$family"
+if [ -n "$address" ] && [ "$(cat "$kept" 2>/dev/null)" = "$HOST $address" ]; then
+	exit 0
+fi
+
+request=$(printf '%s' "$URL" | sed "s|@HOST@|$HOST|g; s|@IP@|$address|g")
+
+# The address is there a moment before the resolver and the route are, so more
+# than one try. The tries end within the 60 seconds a hook has.
+for wait in 0 3 10; do
+	sleep "$wait"
+	answer=$({
+		printf 'url = "%s"\n' "$(quoted "$request")"
+		[ -z "$USER$PASSWORD" ] ||
+			printf 'user = "%s"\n' "$(quoted "$USER:$PASSWORD")"
+	} | curl --silent --show-error --fail --max-time 12 \
+		--user-agent dynamic-dns-hook --config - 2>&1)
+	status=$?
+	case $answer in
+	badauth*|KO*|nohost*|notfqdn*|abuse*|'!donator'*|badagent*|numhost*)
+		# Refused for what was sent: again is no better, and may shut you out.
+		say "$HOST was refused: $answer"
+		exit 1
+		;;
+	esac
+	if [ "$status" -eq 0 ]; then
+		case $answer in
+		911*|dnserr*) ;;
+		*)
+			[ -z "$address" ] || printf '%s\n' "$HOST $address" >"$kept"
+			say "$HOST is now ${address:-the address this came from}: $answer"
+			exit 0
+			;;
+		esac
+	fi
+done
+say "$HOST was not updated: $answer"
+exit 1
