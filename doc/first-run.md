@@ -1142,6 +1142,13 @@ forwarding interface.** Not a laptop problem unless you turn on `forwarding` for
 container bridge or a VM host, at which point IPv6 autoconfiguration on that
 interface stops and `ip addr` shows nothing that explains it.
 
+**No internet, and no idea why? `ncfg explain`.** With nothing after it, it names
+the first thing that is broken, from the cable and the radio up to the name
+server, and what to do about it; the window says the same above its tabs, and
+`ncfg --at HOST explain` asks another machine. netcfgd contacts nobody you did not
+name, so where it sees nothing wrong it says what it did not check: a `probe` in
+the `interface` block has it check an address of your choosing.
+
 **A network that says it wants a sign-in is asked about it.** Newer hotspots
 announce, with the lease (DHCP option 114, RFC 8910), an address on their own
 side that answers whether this machine is let through and which page to sign in

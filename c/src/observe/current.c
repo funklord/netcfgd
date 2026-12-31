@@ -380,6 +380,8 @@ int ncfg_observe_current_from(const ncfg_observe_kernel_t *kernel,
 	     */
 	    !ncfg_observe_supplicants(observed, run_dir, secrets, desired, 0, err, err_size) ||
 	    !ncfg_observe_augment_host(observed, roots, err, err_size) ||
+	    /* Before `derive`, which says what is broken from it. */
+	    !ncfg_observe_way_out_from(kernel, roots->resolv_conf, observed, err, err_size) ||
 	    !ncfg_observe_derive(observed, desired, err, err_size)) {
 		/*
 		 * **Half an observation is not a smaller answer to the same

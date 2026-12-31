@@ -1240,3 +1240,71 @@ int ncfg_dump_neighbour(const void *payload, size_t length, char *address, size_
 	    octets[2], octets[3], octets[4], octets[5]);
 	return 1;
 }
+
+int ncfg_dump_neighbour_request(ncfg_buf_t *body, ncfg_buf_t *attrs, const char *address,
+    uint32_t link)
+{
+	struct ndmsg  head;
+	unsigned char octets[16];
+
+	memset(&head, 0, sizeof(head));
+	if (!address || !link) {
+		return 0;
+	}
+	if (inet_pton(AF_INET, address, octets) == 1) {
+		head.ndm_family = AF_INET;
+	} else if (inet_pton(AF_INET6, address, octets) == 1) {
+		head.ndm_family = AF_INET6;
+	} else {
+		return 0;
+	}
+	head.ndm_ifindex = (int)link;
+	ncfg_buf_add(body, &head, sizeof(head));
+	ncfg_wire_attr_put(attrs, NDA_DST, octets, head.ndm_family == AF_INET ? 4u : 16u);
+	return !ncfg_buf_failed(body) && !ncfg_buf_failed(attrs);
+}
+
+/* What `struct nda_cacheinfo` counts in: hundredths of a second, on every
+ * architecture (`USER_HZ`). */
+#define NEIGHBOUR_TICKS 100u
+
+/* A neighbour never heard from is made as if last confirmed twice the base
+ * reachable time ago, 60 s by default (`___neigh_create`), so one confirmed
+ * further back than that before its state last changed has been asked for
+ * before, and is being asked for again. */
+#define NEIGHBOUR_NEW_TICKS (61u * NEIGHBOUR_TICKS)
+
+int ncfg_dump_neighbour_silent(const void *payload, size_t length)
+{
+	const struct ndmsg   *head = payload;
+	struct nda_cacheinfo  cache;
+	ncfg_wire_attrs_t     area;
+	ncfg_wire_attr_t      found;
+
+	if (!payload || length < NLMSG_ALIGN(sizeof(struct ndmsg))) {
+		return 0;
+	}
+	if (head->ndm_state & NUD_FAILED) {
+		return 1;
+	}
+	if (!(head->ndm_state & NUD_INCOMPLETE)) {
+		return 0;
+	}
+	/*
+	 * **Being asked for is not yet silence**: every neighbour passes through
+	 * it, for the millisecond an answer takes. While something keeps sending,
+	 * though, a dead router goes from given up to asked for again at once and
+	 * stays there most of the time, so it is told by how long: asked for a
+	 * second already, or asked for before this.
+	 */
+	ncfg_wire_attrs_start(&area, (const uint8_t *)payload + NLMSG_ALIGN(sizeof(struct ndmsg)),
+	    length - NLMSG_ALIGN(sizeof(struct ndmsg)));
+	if (ncfg_wire_attrs_find(&area, NDA_CACHEINFO, &found, NULL, 0) != NCFG_WIRE_OK ||
+	    found.length < sizeof(cache)) {
+		return 0;
+	}
+	memcpy(&cache, found.value, sizeof(cache));
+	return cache.ndm_updated >= NEIGHBOUR_TICKS ||
+	    (cache.ndm_confirmed > cache.ndm_updated &&
+	        cache.ndm_confirmed - cache.ndm_updated > NEIGHBOUR_NEW_TICKS);
+}

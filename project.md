@@ -7178,6 +7178,47 @@ for which the file says cron.
 Checked by `tests/live/dynamic_dns.sh`, in `make live`: the hook itself against a service of a few
 lines on the loopback, a password with a quote, a backslash and an ampersand in it. No real
 service was asked.
+## 10.1152 Why there is no internet, in plain words {#why-no-internet}
+
+Status:  settled 2026-12-31
+Decides: why-no-internet
+
+`ncfg explain` said which line of which file asked for an address, and so did the
+window's "why"; somebody whose pages do not load, and who knows no networking, has
+no such question. One function, `ncfg_diagnose` (`c/src/observe/diagnose.c`), walks
+from the bottom and names the **first** broken step and what to do about it: no
+adapter, radio off, cable out or interface off, no network joined (a wrong password
+said as one, where the supplicant or netcfgd's own station gave up), no address, no
+router, a router that does not answer, no name server or a silent one, a sign-in
+wanted, the operator's own `probe` failing.
+
+**It never says the internet works.** netcfgd asks no address the operator did not
+name (0061, 0095), so where nothing is seen broken it says so *and* what was not
+checked, and points at `probe`. A default URL was not considered again.
+
+**Which link.** The one carrying the traffic; else, of those meant to lead out --
+the `uplink` set's, those the document gives a lease or a default route, or with
+neither the cards that serve nobody -- the one that got furthest. So a router whose
+WAN cable is out is told of the WAN and not of its LAN, and a laptop off its cable
+of its radio.
+
+**A silent router is read, not asked** (`way_out.c`): the kernel's neighbour table,
+one entry for each default route's router and each name server on a link of ours. A
+router nobody has sent through since it died reads as nothing, and a name server past
+the router is never known to be silent.
+
+**Worked out once, in the daemon**, as the rest of the verdict is: published as
+`connectivity.diagnosis` (`step`, `interface`, `what`, `advice`), so that `ncfg
+status`, `ncfg explain`, the TUI and the window say one thing, on another host by
+`--at` too; the sentences travel, English, and `step` is what a client with words of
+its own goes by. `ncfg` takes the daemon's over its own, since only the daemon runs
+the probe. Beside it, what it reads: `given_up` on a link, `has_nameserver`,
+`nameservers` and `unanswered`. All are optional members, a minor bump (0020), in
+the status that the `view` tier already reads: no new request. A change is logged
+once, under `connectivity`.
+
+Measured: `c/tests/diagnose_test.c`, a case for each step; `tests/live/internet.sh`,
+the kernel's own news of each against a second namespace as the router.
 
 ## 10.1149 qtkit 2a4da9a: ours dropped where qtkit has them, and a finger's sizes inside controls {#gui-qtkit-2a4da9a}
 

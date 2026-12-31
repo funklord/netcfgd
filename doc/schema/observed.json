@@ -9,6 +9,12 @@
     "portal": {
       "interface": "wlan0",
       "url": "http://example.com/generate_204"
+    },
+    "diagnosis": {
+      "step": "portal",
+      "interface": "wlan0",
+      "what": "n-office wants you to sign in before anything gets through.",
+      "advice": "Open http://example.com/generate_204 in a browser and sign in there."
     }
   },
   "inventory": [
@@ -355,6 +361,9 @@
       "network": "n-office",
       "up": true,
       "carrier": true,
+      "given_up": [
+        "n-cafe"
+      ],
       "reachable": false,
       "probe_detail": "no reply from 1.1.1.1 or 9.9.9.9 via eth0",
       "mtu": 1500,
@@ -872,5 +881,12 @@
     }
   ],
   "hostname": "host.example",
-  "address_proto_supported": true
+  "address_proto_supported": true,
+  "has_nameserver": true,
+  "nameservers": [
+    "192.168.1.1"
+  ],
+  "unanswered": [
+    "192.168.1.1"
+  ]
 }

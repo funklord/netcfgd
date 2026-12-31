@@ -134,6 +134,10 @@ static const ncfg_enum_t subject_set = WORD_SET("row subject", subject_words);
 static const char *const rung_words[] = { "offline", "local", "routed", "online" };
 static const ncfg_enum_t rung_set = WORD_SET("connectivity rung", rung_words);
 
+static const char *const step_words[] = { "none", "interface", "radio", "link", "association",
+	"address", "route", "router", "resolver", "portal", "probe" };
+static const ncfg_enum_t step_set = WORD_SET("diagnosis step", step_words);
+
 /* The JSON spellings, which are snake_case. `ncfg_ineligible_name` deliberately
  * answers with a different set of words -- see `observed_link.c`. */
 static const char *const ineligible_words[] = { "absent", "unjoined", "no_carrier", "probe",
@@ -187,6 +191,11 @@ const char *ncfg_subject_name(int subject)
 const char *ncfg_rung_name(int rung)
 {
 	return ncfg_field_enum_name(&rung_set, rung);
+}
+
+const char *ncfg_step_name(int step)
+{
+	return ncfg_field_enum_name(&step_set, step);
 }
 
 /* ------------------------------------------------------------------------ *
@@ -592,6 +601,17 @@ static const ncfg_field_t portal_seen_fields[] = {
 };
 static const ncfg_type_t portal_seen_type = TYPE("captive portal", portal_seen_fields);
 
+static const ncfg_field_t diagnosis_fields[] = {
+	{ .name = "step", .kind = NCFG_F_ENUM, .flags = NCFG_FF_REQUIRED, .choices = &step_set,
+	    .offset = offsetof(ncfg_diagnosis_t, step) },
+	{ .name = "interface", .kind = NCFG_F_STR, .offset = offsetof(ncfg_diagnosis_t, interface) },
+	{ .name = "what", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_diagnosis_t, what) },
+	{ .name = "advice", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_diagnosis_t, advice) }
+};
+static const ncfg_type_t diagnosis_type = TYPE("diagnosis", diagnosis_fields);
+
 static const ncfg_field_t connectivity_fields[] = {
 	{ .name = "rung", .kind = NCFG_F_ENUM, .flags = NCFG_FF_REQUIRED, .choices = &rung_set,
 	    .offset = offsetof(ncfg_connectivity_t, rung) },
@@ -600,9 +620,21 @@ static const ncfg_field_t connectivity_fields[] = {
 	    .offset = offsetof(ncfg_connectivity_t, primary) },
 	{ .name = "portal", .kind = NCFG_F_OPT_STRUCT, .type = &portal_seen_type,
 	    .element_size = sizeof(ncfg_portal_seen_t),
-	    .offset = offsetof(ncfg_connectivity_t, portal) }
+	    .offset = offsetof(ncfg_connectivity_t, portal) },
+	{ .name = "diagnosis", .kind = NCFG_F_OPT_STRUCT, .type = &diagnosis_type,
+	    .element_size = sizeof(ncfg_diagnosis_t),
+	    .offset = offsetof(ncfg_connectivity_t, diagnosis) }
 };
 static const ncfg_type_t connectivity_type = TYPE("connectivity verdict", connectivity_fields);
+
+void ncfg_connectivity_verdict_free(ncfg_connectivity_t *verdict)
+{
+	if (!verdict) {
+		return;
+	}
+	ncfg_type_free(&connectivity_type, verdict);
+	free(verdict);
+}
 
 /* ------------------------------------------------------------------------ *
  * The pieces of a link
@@ -766,6 +798,9 @@ static const ncfg_field_t observed_link_fields[] = {
 	    .offset = offsetof(ncfg_observed_link_t, up) },
 	{ .name = "carrier", .kind = NCFG_F_BOOL, .flags = NCFG_FF_REQUIRED,
 	    .offset = offsetof(ncfg_observed_link_t, carrier) },
+	{ .name = "given_up", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_link_t, given_up),
+	    .count_offset = offsetof(ncfg_observed_link_t, given_up_count) },
 	{ .name = "reachable", .kind = NCFG_F_OPT_BOOL,
 	    .offset = offsetof(ncfg_observed_link_t, reachable) },
 	{ .name = "probe_detail", .kind = NCFG_F_STR,
@@ -2118,6 +2153,14 @@ static const ncfg_field_t observed_fields[] = {
 	{ .name = "seen_stations", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_observed_t, seen_stations),
 	    .count_offset = offsetof(ncfg_observed_t, seen_station_count) },
+	{ .name = "has_nameserver", .kind = NCFG_F_OPT_BOOL,
+	    .offset = offsetof(ncfg_observed_t, has_nameserver) },
+	{ .name = "nameservers", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_t, nameservers),
+	    .count_offset = offsetof(ncfg_observed_t, nameserver_count) },
+	{ .name = "unanswered", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_t, unanswered),
+	    .count_offset = offsetof(ncfg_observed_t, unanswered_count) },
 	/* Left out when empty (10.1094). */
 	{ .name = "swconfig", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .type = &observed_swconfig_type, .element_size = sizeof(ncfg_observed_swconfig_t),

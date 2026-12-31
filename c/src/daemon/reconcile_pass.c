@@ -861,6 +861,28 @@ static void portal_check(ncfg_reconcile_t *loop, const char *device, const char 
 }
 
 /*
+ * The first thing that keeps this machine from the internet, logged as it
+ * changes (10.1152): one line where it breaks or moves on to the next step,
+ * one where nothing is seen broken any more, and none for the same news.
+ */
+static void say_what_is_broken(ncfg_reconcile_t *loop)
+{
+	const ncfg_observed_t  *observed = loop->state->observed;
+	const ncfg_diagnosis_t *found;
+
+	if (!observed || !observed->connectivity || !observed->connectivity->diagnosis) {
+		return;
+	}
+	found = observed->connectivity->diagnosis;
+	if (found->step == loop->diagnosed) {
+		return;
+	}
+	loop->diagnosed = found->step;
+	ncfg_log_emitf("connectivity", NCFG_LOG_NOTE, "the way to the internet, %s: %s",
+	    ncfg_step_name(found->step), found->what);
+}
+
+/*
  * Ask, once per joining, whether something is intercepting traffic.
  *
  * **Not a plan action.** A probe is not a change, so an action would run on
@@ -1602,6 +1624,7 @@ static void reobserve(ncfg_reconcile_t *loop, ncfg_reconcile_report_t *report)
 		    "the answers computed from the probe verdicts were not refreshed: %s",
 		    message);
 	}
+	say_what_is_broken(loop);
 	message[0] = '\0';
 	if (loop->state->observed &&
 	    !ncfg_sims_observe(loop->sims, loop->state->desired, loop->state->observed->reports,

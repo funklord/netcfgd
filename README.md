@@ -431,7 +431,8 @@ configuration.
 ## Seeing what happened
 
 `ncfg status` — what is observed now · `ncfg show` — the compiled desired
-state · `ncfg explain` — why a given address, route or policy is as it is ·
+state · `ncfg explain` — why there is no internet, in plain words, and with a
+subject why a given address, route or policy is as it is ·
 `ncfg monitor` — a live event stream · a journal of applied actions, each with
 its reason and its inverse.
 

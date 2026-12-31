@@ -837,6 +837,37 @@ static void a_link_shows_its_negotiated_speed(void)
 	tui.status = held;
 }
 
+/* 10.1152: what keeps the machine offline is above its links and whole, at a
+ * phone's width of terminal too, and nothing is said where nothing is broken. */
+static void the_device_pane_says_what_keeps_it_offline(void)
+{
+	static const char broken[] = "{\"response\":\"status\",\"links\":["
+	    "{\"name\":\"wlan7\",\"index\":7,\"up\":true,\"carrier\":true,\"mtu\":1500}],"
+	    "\"addresses\":[],\"connectivity\":{\"rung\":\"routed\",\"diagnosis\":{\"step\":"
+	    "\"portal\",\"what\":\"Cafe wants you to sign in before anything gets through.\","
+	    "\"advice\":\"Open http://example.com/generate_204 in a browser and sign in there.\"}}}";
+	static const char fine[] = "{\"response\":\"status\",\"links\":[],\"addresses\":[],"
+	    "\"connectivity\":{\"rung\":\"routed\",\"diagnosis\":{\"step\":\"none\",\"what\":"
+	    "\"Nothing is wrong that can be seen from here.\",\"advice\":\"Not checked.\"}}}";
+	ncfg_tui_answer_t held = tui.status;
+
+	memset(&tui.status, 0, sizeof(tui.status));
+	give(&tui.status, broken, "an observation with something broken parses");
+	draw(NCFG_TUI_PANE_DEVICES, 40);
+	check(strstr(ncfg_tui_line(&body, 0), "Cafe wants you to sign in") != NULL,
+	    "what keeps the machine offline is the first line of the devices pane");
+	check(any_line_has("gets through.") && any_line_has("http://example.com/generate_204") &&
+	    any_line_has("sign in there."), "  with all of what to do, over as many lines as it takes");
+	check(any_line_has("wlan7"), "  and the links under it");
+	ncfg_tui_answer_free(&tui.status);
+	memset(&tui.status, 0, sizeof(tui.status));
+	give(&tui.status, fine, "one with nothing broken parses");
+	draw(NCFG_TUI_PANE_DEVICES, 40);
+	check(!any_line_has("Nothing is wrong"), "  nothing broken is not said there");
+	ncfg_tui_answer_free(&tui.status);
+	tui.status = held;
+}
+
 /*
  * The plan pane shows the reason, not just the op.
  *
@@ -1687,6 +1718,7 @@ int main(void)
 	the_device_pane_draws_what_the_kernel_has();
 	a_stale_backend_says_it_will_be_restarted();
 	a_link_shows_its_negotiated_speed();
+	the_device_pane_says_what_keeps_it_offline();
 	the_plan_pane_shows_why();
 	an_empty_plan_says_so();
 

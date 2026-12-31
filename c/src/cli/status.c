@@ -24,6 +24,8 @@
 #include "ncfg/nft.h"
 #include "ncfg/station.h"
 
+#include "ncfg_fuzznet.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1020,6 +1022,44 @@ void ncfg_cli_take_seen(ncfg_observed_t *mine, const ncfg_observed_t *theirs)
 	}
 	mine->seen_stations = copy;
 	mine->seen_station_count = theirs->seen_station_count;
+}
+
+void ncfg_cli_take_diagnosis(ncfg_observed_t *mine, ncfg_observed_t *theirs)
+{
+	ncfg_diagnosis_t   *diagnosis;
+	ncfg_portal_seen_t *portal;
+
+	if (!mine || !theirs || !mine->connectivity || !theirs->connectivity ||
+	    !theirs->connectivity->diagnosis) {
+		return;
+	}
+	/* Swapped, so that each observation's free still frees what it holds. */
+	diagnosis = mine->connectivity->diagnosis;
+	mine->connectivity->diagnosis = theirs->connectivity->diagnosis;
+	theirs->connectivity->diagnosis = diagnosis;
+	if (!mine->connectivity->portal) {
+		portal = theirs->connectivity->portal;
+		theirs->connectivity->portal = NULL;
+		mine->connectivity->portal = portal;
+	}
+}
+
+void ncfg_cli_print_diagnosis(const ncfg_observed_t *observed, int always)
+{
+	const ncfg_diagnosis_t *found;
+	char                    drawn[2048];
+
+	if (!observed || !observed->connectivity || !observed->connectivity->diagnosis) {
+		return;
+	}
+	found = observed->connectivity->diagnosis;
+	if (found->step == NCFG_STEP_NONE && !always) {
+		return;
+	}
+	(void)ncfg_fuzznet_shown(found->what, strlen(found->what), drawn, sizeof(drawn));
+	ncfg_out_writef("internet: %s\n", drawn);
+	(void)ncfg_fuzznet_shown(found->advice, strlen(found->advice), drawn, sizeof(drawn));
+	ncfg_out_writef("    %s\n", drawn);
 }
 
 void ncfg_cli_print_status(const ncfg_observed_t *observed)

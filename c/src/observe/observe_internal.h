@@ -42,6 +42,10 @@ int observe_list_copy(char ***out, size_t *out_count, char *const *in, size_t co
 /* Whether the list holds this exact name. */
 int observe_list_has(char *const *list, size_t count, const char *text);
 
+/* Whether a name is covered by one pattern of the connectivity policy's
+ * ignore list, where a trailing `*` is a prefix. */
+int observe_pattern_matches(const char *pattern, const char *name);
+
 /* Byte order, so that a list reads the same twice running. */
 void observe_list_sort(char **list, size_t count);
 

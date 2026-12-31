@@ -310,6 +310,43 @@ static void the_network_a_radio_is_associated_to_is_written_down(void)
 	ncfg_document_free(document);
 }
 
+/* 10.1152: a network the supplicant gave up on is on the link by its block's
+ * name, one the document has not is not, and neither says that the supplicant
+ * holds something other than what it was given. */
+static void what_it_gave_up_on_is_written_down(void)
+{
+	ncfg_observed_t *observed = observed_of(ONE_SUPPLICANT);
+	ncfg_document_t *document = document_of(CAFE_NETWORK);
+	char             message[NCFG_ERROR_MAX];
+	const ncfg_observed_link_t *link;
+
+	if (!observed || !document || !record_for(document, NULL)) {
+		check(0, "the fixtures for a network given up on read");
+		ncfg_observed_free(observed);
+		ncfg_document_free(document);
+		return;
+	}
+	memset(&fake_config, 0, sizeof(fake_config));
+	(void)snprintf(fake_config.networks[0], sizeof(fake_config.networks[0]), "somebody-elses");
+	(void)snprintf(fake_config.networks[1], sizeof(fake_config.networks[1]), "cafe");
+	fake_config.network_count = 2;
+	fake_config.given_up[0] = 1;
+	fake_config.given_up[1] = 1;
+	(void)fake_start(ctrl_dir, "wlan0");
+	message[0] = '\0';
+	(void)ncfg_observe_supplicants(observed, run_dir, NULL, document, PATIENCE_MS, message,
+	    sizeof(message));
+	link = ncfg_observed_link(observed, "wlan0");
+	check(link && link->given_up_count == 1u && strcmp(link->given_up[0], "cafe") == 0,
+	    "a network the supplicant gave up on is written onto its link, by its block");
+	check(only(observed) && only(observed)->networks_match.has &&
+	    only(observed)->networks_match.value, "  and the supplicant still holds what it was given");
+	fake_stop();
+	forget_record();
+	ncfg_observed_free(observed);
+	ncfg_document_free(document);
+}
+
 static void a_network_the_document_does_not_have_is_not_named(void)
 {
 	ncfg_observed_t *observed = observed_of(ONE_SUPPLICANT);
@@ -441,6 +478,7 @@ int main(void)
 	an_emptied_supplicant_refutes_its_own_record();
 	no_record_says_nothing();
 	the_network_a_radio_is_associated_to_is_written_down();
+	what_it_gave_up_on_is_written_down();
 	a_network_the_document_does_not_have_is_not_named();
 	the_answer_lands_on_the_supplicant_and_not_the_client();
 	nothing_listening_is_not_answering();

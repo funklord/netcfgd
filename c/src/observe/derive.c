@@ -2,8 +2,9 @@
  * derive.c -- the answers that are computed from an observation rather than
  * read off the machine.
  *
- * Four of them: which category each link falls into, the inventory a client
- * shows, what each linkset settled on, and how far this machine got. All are
+ * Five of them: which category each link falls into, the inventory a client
+ * shows, what each linkset settled on, how far this machine got, and where it
+ * broke (`diagnose.c`, which this calls last). All are
  * functions of the links, the addresses, the routes, the probe verdicts and the
  * document, and nothing else -- which is what makes running them twice safe and
  * is why the daemon does.
@@ -55,7 +56,7 @@ static const char *const default_route = "default";
  * link is asking for a verdict that cannot be computed, and silently answering
  * "offline" for ever is the worst way to tell it so.
  */
-static int pattern_matches(const char *pattern, const char *name)
+int observe_pattern_matches(const char *pattern, const char *name)
 {
 	size_t length;
 
@@ -92,7 +93,7 @@ static int link_counts(const ncfg_observed_link_t *link, const char *const *igno
 		return 0;
 	}
 	for (at = 0; at < ignore_count; at++) {
-		if (pattern_matches(ignore[at], link->name)) {
+		if (observe_pattern_matches(ignore[at], link->name)) {
 			return 0;
 		}
 	}
@@ -503,19 +504,13 @@ int ncfg_observe_derive(ncfg_observed_t *observed, const ncfg_document_t *docume
 			}
 		}
 	}
-	if (observed->connectivity) {
-		if (observed->connectivity->primary) {
-			free(observed->connectivity->primary->interface);
-			free(observed->connectivity->primary->label);
-			free(observed->connectivity->primary);
-		}
-		if (observed->connectivity->portal) {
-			free(observed->connectivity->portal->interface);
-			free(observed->connectivity->portal->url);
-			free(observed->connectivity->portal);
-		}
-		free(observed->connectivity);
+	/* Last, from the verdict and the portal just put on it (10.1152). */
+	if (connectivity && !ncfg_diagnose(observed, connectivity, document,
+	    &connectivity->diagnosis, err, err_size)) {
+		ncfg_connectivity_verdict_free(connectivity);
+		return 0;
 	}
+	ncfg_connectivity_verdict_free(observed->connectivity);
 	observed->connectivity = connectivity;
 	return 1;
 }

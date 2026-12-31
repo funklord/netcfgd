@@ -81,6 +81,8 @@ struct fake {
 	/* Which of those it shows as `[DISABLED]`, as `SELECT_NETWORK` leaves every
 	 * network but the one selected. */
 	int    disabled[4];
+	/* And which it gave up on for a while, a wrong passphrase's mark. */
+	int    given_up[4];
 	/* What `SHOW_NEIGHBOR` answers, verbatim, and the BSSID hostapd's
 	 * `STATUS` gives as `bssid[0]=` -- empty for a fake that is not playing
 	 * an access point with neighbour reports (10.595). */
@@ -277,7 +279,9 @@ static inline void fake_handle(struct fake *state, const char *command, const st
 			char line[128];
 
 			(void)snprintf(line, sizeof(line), "%zu\t%s\tany\t%s\n", i,
-			    state->networks[i], state->disabled[i] ? "[DISABLED]" : "");
+			    state->networks[i], state->disabled[i] ? "[DISABLED]"
+			    : state->given_up[i]                    ? "[TEMP-DISABLED]"
+			                                            : "");
 			(void)strncat(body, line, sizeof(body) - strlen(body) - 1u);
 		}
 		fake_reply(state, from, from_length, body);

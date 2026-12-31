@@ -664,6 +664,60 @@ static void backends_on(const ncfg_json_doc_t *doc, uint32_t status, const char 
 	}
 }
 
+/* A sentence over as many lines as it takes, broken at its spaces: the ones
+ * here say what to do, and a line cut at the window's edge would lose it. */
+static void line_wrap(ncfg_tui_lines_t *out, const char *indent, const char *text, size_t width)
+{
+	char   line[NCFG_TUI_WIDTH_MAX * 2];
+	size_t room = strlen(indent);
+
+	room = width > room + 8u ? width - room : 8u;
+	while (*text) {
+		size_t take = strlen(text);
+
+		if (take > room) {
+			take = room;
+			while (take > 0 && text[take] != ' ') {
+				take--;
+			}
+			if (take == 0) {
+				/* A word longer than the line: cut, on a character. */
+				take = room;
+				while (take > 1 && ((unsigned char)text[take] & 0xc0u) == 0x80u) {
+					take--;
+				}
+			}
+		}
+		(void)snprintf(line, sizeof(line), "%s%.*s", indent, (int)take, text);
+		line_fit(out, line, width);
+		text += take;
+		text += strspn(text, " ");
+	}
+}
+
+/*
+ * What keeps the machine from the internet, above its links (10.1152): the
+ * daemon's own words, a sign-in the network wants among them, and nothing at
+ * all where nothing is broken.
+ */
+static void diagnosis_on(const ncfg_json_doc_t *doc, uint32_t status, size_t width,
+    ncfg_tui_lines_t *out)
+{
+	uint32_t found;
+	char     text[1024];
+
+	if (!doc) {
+		return;
+	}
+	found = ncfg_json_member(doc, ncfg_json_member(doc, status, "connectivity"), "diagnosis");
+	if (found == NCFG_JSON_NONE || member_is(doc, found, "step", "none")) {
+		return;
+	}
+	line_wrap(out, "", string_of(doc, found, "what", text, sizeof(text)), width);
+	line_wrap(out, "    ", string_of(doc, found, "advice", text, sizeof(text)), width);
+	line_fit(out, "", width);
+}
+
 static void devices(const ncfg_tui_t *tui, size_t width, ncfg_tui_lines_t *out)
 {
 	const ncfg_json_doc_t *doc;
@@ -679,6 +733,7 @@ static void devices(const ncfg_tui_t *tui, size_t width, ncfg_tui_lines_t *out)
 	}
 	addresses = array_of(doc, status, "addresses");
 	count = ncfg_json_count(doc, links);
+	diagnosis_on(doc, status, width, out);
 
 	for (at = 0; at < count; at++) {
 		uint32_t link = ncfg_json_at(doc, links, at);

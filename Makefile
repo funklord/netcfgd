@@ -4141,6 +4141,9 @@ live:
 	@# And one the network announces with its lease, over TLS (10.1168). It makes
 	@# its own namespace, dnsmasq being the server.
 	@timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/portal_announced.sh
+	@# Why there is no internet, broken a layer at a time against a second
+	@# namespace standing in for the router (10.1152).
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/internet.sh"
 	@# A portal check that hangs does not hold the daemon (10.983). Under
 	@# NCFG_LIVE: a dummy link is all it needs.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/portal_hang.sh"

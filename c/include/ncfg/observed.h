@@ -349,6 +349,40 @@ typedef struct {
 	char *url;
 } ncfg_portal_seen_t;
 
+/*
+ * Where the way to the internet breaks, walked from the bottom: each step
+ * needs the ones before it, so the first broken one is the one to mend.
+ */
+typedef enum {
+	NCFG_STEP_NONE,        /* nothing seen broken from here */
+	NCFG_STEP_INTERFACE,   /* the adapter is not there */
+	NCFG_STEP_RADIO,       /* the radio is switched off (rfkill) */
+	NCFG_STEP_LINK,        /* no cable, or the interface is off */
+	NCFG_STEP_ASSOCIATION, /* the radio is on no network */
+	NCFG_STEP_ADDRESS,     /* connected, and given no address */
+	NCFG_STEP_ROUTE,       /* an address, and no router to send to */
+	NCFG_STEP_ROUTER,      /* the router does not answer */
+	NCFG_STEP_RESOLVER,    /* no name server, or none that answers */
+	NCFG_STEP_PORTAL,      /* the network wants a sign-in */
+	NCFG_STEP_PROBE        /* the operator's own check fails */
+} ncfg_step_t;
+
+const char *ncfg_step_name(int step);
+
+/*
+ * The first broken step and what to do about it.
+ *
+ * **The sentences travel with the word**, so that the command line, the text
+ * interface, the window and a client on another host say one thing. `step` is
+ * what a client that has its own words goes by.
+ */
+typedef struct {
+	int   step;      /* ncfg_step_t */
+	char *interface; /* the link it is about; NULL where there is none */
+	char *what;
+	char *advice;
+} ncfg_diagnosis_t;
+
 typedef struct {
 	int             rung; /* ncfg_rung_t */
 	/* NULL at `offline`, and also where the machine is addressed on something
@@ -360,7 +394,14 @@ typedef struct {
 	 * operator named to check by, which is also a page that brings up the
 	 * portal's sign-in. NULL where none was found, or none is checked for. */
 	ncfg_portal_seen_t *portal;
+	/* The first thing that keeps this machine from the internet, in words for
+	 * somebody who knows no networking (project.md 10.1152). NULL where
+	 * nothing has worked it out: an observation from before it existed. */
+	ncfg_diagnosis_t *diagnosis;
 } ncfg_connectivity_t;
+
+/* Release one and everything in it. NULL is nothing. */
+void ncfg_connectivity_verdict_free(ncfg_connectivity_t *verdict);
 
 /*
  * The plain yes or no, for a client that wants one.
@@ -656,6 +697,11 @@ typedef struct {
 	/* Distinct from `up`: an interface can be administratively up with the
 	 * cable out. */
 	int     carrier;
+	/* The configured networks the supplicant has stopped trying on this radio
+	 * after repeated failures, by their `network` block's id: most often a
+	 * wrong passphrase. Omitted when empty. */
+	char  **given_up;
+	size_t  given_up_count;
 	/* Whether this uplink's probe says it carries traffic. Absent is **not**
 	 * false: a link nobody asked about must keep its routes. */
 	ncfg_optbool_t reachable;
@@ -1890,6 +1936,20 @@ typedef struct {
 	 */
 	char                        **seen_stations;
 	size_t                        seen_station_count;
+	/*
+	 * The name servers this machine asks, as its resolver file lists them, and
+	 * whether it lists any: absent where the file was not named or could not
+	 * be read, which is not the same as listing none (10.1152).
+	 */
+	ncfg_optbool_t                has_nameserver;
+	char                        **nameservers;
+	size_t                        nameserver_count;
+	/* Of the default routes' routers and those name servers that are on a
+	 * link of this machine's, the ones the kernel asked for and got no answer
+	 * from, by address. Read from its neighbour table; nothing is sent to
+	 * find out. Omitted when empty. */
+	char                        **unanswered;
+	size_t                        unanswered_count;
 	/* The switches the document names (10.1094). Omitted when empty. */
 	ncfg_observed_swconfig_t     *swconfigs;
 	size_t                        swconfig_count;

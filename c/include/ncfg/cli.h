@@ -361,7 +361,8 @@ void ncfg_cli_print_version(void);
  * the bridge VLANs, the settings that are worth a line only when they are set,
  * whatever something outside netcfgd reported about the interface, and the
  * routes. Then the linksets, and the two notes that are about the machine
- * rather than about any one interface.
+ * rather than about any one interface. Last, where the terminal is left, what
+ * keeps the machine from the internet, where something does.
  */
 void ncfg_cli_print_status(const ncfg_observed_t *observed);
 /* fuzznet's hostup answers as a person reads them (10.1022): `get`'s line for
@@ -410,6 +411,24 @@ void ncfg_cli_take_regdom_setter(ncfg_observed_t *mine, const ncfg_observed_t *t
  * into an observation of this process's own, where it has none: an in-process
  * `ncfg plan` expands an allow list's prefix against the same set. */
 void ncfg_cli_take_seen(ncfg_observed_t *mine, const ncfg_observed_t *theirs);
+
+/*
+ * The daemon's answer to what keeps this machine offline, moved from its
+ * observation into this process's own: it sees what a person's process cannot
+ * -- the supplicant that gave up, its own probes' verdicts, the portal it
+ * found. The portal comes too, where this observation has none. Nothing where
+ * the daemon had no answer, which is one from before 10.1152.
+ */
+void ncfg_cli_take_diagnosis(ncfg_observed_t *mine, ncfg_observed_t *theirs);
+
+/*
+ * What keeps the machine from the internet and what to do about it, two lines
+ * (10.1152). `always` says it where nothing is broken as well, which is `ncfg
+ * explain internet`; without it nothing is printed then, which is `ncfg
+ * status`. The words may be another host's, so they are drawn as
+ * `ncfg_fuzznet_shown` draws them.
+ */
+void ncfg_cli_print_diagnosis(const ncfg_observed_t *observed, int always);
 
 /*
  * `ncfg plan`: the actions, then everything that is not an action.

@@ -2002,14 +2002,14 @@ static void apply_with_no_machine_refuses_and_changes_nothing(void)
 
 static void the_four_that_read_the_machine_are_wired(void)
 {
-	char       *explain[] = { (char *)"ncfg", (char *)"explain" };
+	char       *explain[] = { (char *)"ncfg", (char *)"explain", (char *)"weather" };
 	char       *wait[] = { (char *)"ncfg", (char *)"wait-online", (char *)"soon" };
 	int         code = 0;
 	const char *said;
 
-	said = ran(explain, 2, &code);
+	said = ran(explain, 3, &code);
 	check(strstr(said, "explain what?") != NULL,
-	    "`ncfg explain` with no subject says what a subject looks like");
+	    "`ncfg explain` with no subject it knows says what a subject looks like");
 	check(strstr(said, "ncfg explain route eth0 default") != NULL,
 	    "  in the Rust's own three examples");
 
@@ -2482,6 +2482,43 @@ static void an_apply_is_the_daemon_s_where_there_is_one(void)
 	    strstr(printed, "confirm window open") == NULL,
 	    "a window over nothing says it covers nothing, and names `confirm = N`");
 	check(strstr(printed, "confirm = N") != NULL, "  pointing at what protects an edit");
+}
+
+/*
+ * `ncfg explain` alone, and `ncfg status`: what keeps the machine offline, as
+ * the daemon worked it out (10.1152). It ran the operator's probe and asked the
+ * supplicant, and this process did neither, so its word goes before this
+ * observation's own.
+ */
+static void what_keeps_it_offline_is_the_daemon_s_word(void)
+{
+	static const char *broken =
+	    "{\"response\":\"status\",\"links\":[],\"connectivity\":{\"rung\":\"routed\","
+	    "\"portal\":{\"interface\":\"wlan9\",\"url\":\"http://example.com/x\"},"
+	    "\"diagnosis\":{\"step\":\"portal\",\"interface\":\"wlan9\",\"what\":"
+	    "\"Cafe\\u001b[31m wants you to sign in.\",\"advice\":\"Open http://example.com/x.\"}}}\n";
+	char       *bare[] = { (char *)"ncfg", (char *)"explain", (char *)"--run-dir", testdir_path,
+		(char *)"--config-dir", testdir_path };
+	char       *json[] = { (char *)"ncfg", (char *)"explain", (char *)"internet", (char *)"--json",
+		(char *)"--run-dir", testdir_path, (char *)"--config-dir", testdir_path };
+	char       *status[] = { (char *)"ncfg", (char *)"status", (char *)"--run-dir", testdir_path,
+		(char *)"--config-dir", testdir_path };
+	const char *printed;
+	int         code = -1;
+
+	printed = answered(broken, bare, 6, &code);
+	check(code == NCFG_CLI_EXIT_OK &&
+	    strstr(printed, "wants you to sign in.\n    Open http://example.com/x.\n") != NULL,
+	    "`ncfg explain` alone says what keeps the machine offline and what to do");
+	check(strstr(printed, "internet: Cafe%1b[31m") != NULL && strchr(printed, 0x1b) == NULL,
+	    "  with nothing in a network's name reaching the terminal as a control");
+	printed = answered(broken, json, 8, &code);
+	check(code == NCFG_CLI_EXIT_OK && strstr(printed, "\"step\"") != NULL &&
+	    strstr(printed, "\"portal\"") != NULL && strstr(printed, "\"advice\"") != NULL,
+	    "  `ncfg explain internet --json` the same, as members");
+	printed = answered(broken, status, 6, &code);
+	check(code == NCFG_CLI_EXIT_OK && strstr(printed, "wants you to sign in.") != NULL,
+	    "  and `ncfg status` says it too, while something is broken");
 }
 
 /*
@@ -3001,6 +3038,7 @@ int main(void)
 	nobody_there_is_told_apart_from_a_failure();
 	an_apply_is_the_daemon_s_where_there_is_one();
 	every_consent_travels_with_an_apply();
+	what_keeps_it_offline_is_the_daemon_s_word();
 	a_named_tree_is_not_the_daemon_s_to_apply();
 	an_event_is_one_line();
 

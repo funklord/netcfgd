@@ -167,7 +167,8 @@ static ncfg_optbool_t record_says(const char *run_dir, const char *interface,
  *   permanently and nothing says it temporarily. That is a language gap and is
  *   recorded as one, not closed here.
  */
-static int refuted(ncfg_supplicant_client_t *client, const ncfg_document_t *desired)
+static int refuted(ncfg_supplicant_client_t *client, const ncfg_document_t *desired,
+    ncfg_observed_link_t *link)
 {
 	char                     body[NCFG_SUPPLICANT_REPLY_MAX];
 	ncfg_supplicant_entry_t *entries = NULL;
@@ -189,6 +190,22 @@ static int refuted(ncfg_supplicant_client_t *client, const ncfg_document_t *desi
 	if (count == 0u) {
 		ncfg_supplicant_entries_free(entries, count);
 		return 1;
+	}
+	/* **And what it gave up on for a while**, `[TEMP-DISABLED]`, onto the
+	 * link: a refusal is no refutation -- the supplicant holds the network and
+	 * comes back to it -- and it is most often why there is none (10.1152). */
+	for (at = 0u; link && at < count; at++) {
+		const ncfg_wifi_network_t *tried;
+
+		if (!entries[at].flags || !strstr(entries[at].flags, "[TEMP-DISABLED]")) {
+			continue;
+		}
+		tried = ncfg_wifi_network_for(desired->networks, desired->network_count,
+		    &entries[at].ssid, NULL, -1);
+		if (tried && tried->id && !observe_list_has(link->given_up, link->given_up_count,
+		        tried->id)) {
+			(void)observe_list_add(&link->given_up, &link->given_up_count, tried->id);
+		}
 	}
 	for (at = 0u; at < count; at++) {
 		const ncfg_wifi_network_t *network;
@@ -348,7 +365,9 @@ int ncfg_observe_supplicants(ncfg_observed_t *observed, const char *run_dir,
 		if (desired) {
 			ncfg_optbool_t matches = record_says(run_dir, interface, desired, secrets);
 
-			if (refuted(client, desired)) {
+			if (refuted(client, desired,
+			        (ncfg_observed_link_t *)(uintptr_t)ncfg_observed_link(observed,
+			            interface))) {
 				/* The supplicant is holding nothing and the document names
 				 * networks, which refutes whatever the record says. */
 				matches.has = 1;

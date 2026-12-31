@@ -1060,6 +1060,20 @@ int ncfg_observe_wds_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *ob
     char *err, size_t err_size);
 
 /*
+ * The name servers the resolver file lists, and which of them and of the
+ * default routes' routers do not answer on their link (10.1152).
+ *
+ * The first is a file read; the second is one question to the kernel's
+ * neighbour table for each address, over the round's own route exchange.
+ * **Nothing is sent to a router or a name server**: what the kernel already
+ * found out while carrying traffic is what this knows, and an address nobody
+ * has tried reads as nothing at all. `resolv_conf` empty or NULL asks for no
+ * servers; `kernel` NULL asks for no neighbours. Fails only for memory.
+ */
+int ncfg_observe_way_out_from(const ncfg_observe_kernel_t *kernel, const char *resolv_conf,
+    ncfg_observed_t *observed, char *err, size_t err_size);
+
+/*
  * Each mesh point's peers with an established link, into its link's
  * `mesh_peers` (10.686): one `GET_INTERFACE` dump for which interfaces are mesh
  * points, and one `GET_STATION` dump of each. Asked only where there is a
@@ -1269,6 +1283,23 @@ void ncfg_observe_wg_digest_key(const unsigned char key[NCFG_KEY_LEN], char *out
 /* ------------------------------------------------------------------------ *
  * The answers that are computed rather than read
  * ------------------------------------------------------------------------ */
+
+/*
+ * The first thing between this machine and the internet that is broken, and
+ * what to do about it, in words for somebody who knows no networking
+ * (project.md 10.1152).
+ *
+ * Pure: it reads the observation, the verdict on it and the document, either
+ * of which may be NULL, and asks nobody anything -- so a client can also run
+ * it on what an older host sent. **It never claims the internet works**: no
+ * address is asked that the operator did not name (0061, 0095), so where
+ * nothing is seen broken it says what was not checked.
+ *
+ * 1 with an allocated diagnosis in `*out`, the caller's to free by way of the
+ * verdict it is put on; 0 with a sentence.
+ */
+int ncfg_diagnose(const ncfg_observed_t *observed, const ncfg_connectivity_t *verdict,
+    const ncfg_document_t *document, ncfg_diagnosis_t **out, char *err, size_t err_size);
 
 /*
  * How far this machine has got, and through what.

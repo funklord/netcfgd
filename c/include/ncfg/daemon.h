@@ -3348,6 +3348,9 @@ typedef struct {
 	 * CLOCK_MONOTONIC (10.810); `has_asleep_seen` is false before the first. */
 	uint64_t asleep_seen;
 	int      has_asleep_seen;
+	/* The step last logged as keeping this machine from the internet, an
+	 * `ncfg_step_t` (10.1152): said as it changes and not each pass. */
+	int      diagnosed;
 } ncfg_reconcile_t;
 
 /* What one pass did. For a caller that wants to say so, and for a test that

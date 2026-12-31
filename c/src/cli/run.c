@@ -1599,6 +1599,7 @@ static void take_theirs(const ncfg_json_doc_t *doc, uint32_t object, ncfg_observ
 	if (theirs) {
 		ncfg_cli_take_regdom_setter(observed, theirs);
 		ncfg_cli_take_seen(observed, theirs);
+		ncfg_cli_take_diagnosis(observed, theirs);
 		ncfg_observed_free(theirs);
 	}
 }
@@ -1667,30 +1668,42 @@ static void take_from_daemon(const ncfg_cli_options_t *options, ncfg_observed_t 
  * by that node's `remote` block. Nothing of this machine is observed or
  * written: the answer is that node's, and this one is not the subject.
  */
+static ncfg_observed_t *status_of(const ncfg_cli_options_t *options, const char *socket,
+    char *err, size_t err_size)
+{
+	char            *json = NULL;
+	size_t           length = 0;
+	ncfg_json_doc_t *doc;
+	ncfg_observed_t *observed;
+
+	err[0] = '\0';
+	if (!ncfg_fuzznet_status_at(socket, options->at, &json, &length, err, err_size)) {
+		if (!err[0]) {
+			ncfg_error_set(err, err_size, "the node did not answer");
+		}
+		return NULL;
+	}
+	doc = ncfg_json_parse(json, length, err, err_size);
+	free(json);
+	if (!doc) {
+		return NULL;
+	}
+	observed = ncfg_observed_from_status(doc, ncfg_json_root(doc), err, err_size);
+	ncfg_json_free(doc);
+	return observed;
+}
+
 static int command_status_at(const ncfg_cli_options_t *options)
 {
 	char             socket[1100];
 	char             err[NCFG_ERROR_MAX];
-	char            *json = NULL;
-	size_t           length = 0;
-	ncfg_json_doc_t *doc;
 	ncfg_observed_t *observed;
 	int              code = NCFG_CLI_EXIT_OK;
 
 	if (!ncfg_fuzznet_at_socket(socket, sizeof(socket))) {
 		return fail("this user's host socket path does not fit");
 	}
-	err[0] = '\0';
-	if (!ncfg_fuzznet_status_at(socket, options->at, &json, &length, err, sizeof(err))) {
-		return fail(err[0] ? err : "the node did not answer");
-	}
-	doc = ncfg_json_parse(json, length, err, sizeof(err));
-	free(json);
-	if (!doc) {
-		return fail(err);
-	}
-	observed = ncfg_observed_from_status(doc, ncfg_json_root(doc), err, sizeof(err));
-	ncfg_json_free(doc);
+	observed = status_of(options, socket, err, sizeof(err));
 	if (!observed) {
 		return fail(err);
 	}
@@ -1714,6 +1727,7 @@ static int command_status_at(const ncfg_cli_options_t *options)
 		ncfg_cli_print_status(observed);
 		ncfg_cli_print_upnp(observed);
 		ncfg_cli_print_own_stations(observed);
+		ncfg_cli_print_diagnosis(observed, 0);
 	}
 	ncfg_observed_free(observed);
 	return code;
@@ -2295,6 +2309,7 @@ static int command_status(const ncfg_cli_options_t *options)
 		/* After the listing, like the two notes under `plan`: it is a fact
 		 * about the machine rather than a member of the answer. */
 		warn_about_disabled_networks(document, observed);
+		ncfg_cli_print_diagnosis(observed, 0);
 	}
 	ncfg_observed_free(observed);
 	ncfg_document_free(document);
@@ -2732,6 +2747,71 @@ static int command_draft(const ncfg_cli_options_t *options, const char **positio
 }
 
 /*
+ * `ncfg explain internet`, and `ncfg explain` alone: why is there no internet?
+ *
+ * For somebody who does not know which interface to ask about, so it is the
+ * bare verb's answer too (project.md 10.1152). This machine's own observation
+ * with the daemon's answer over it, as `status` has it, so that it works with
+ * no daemon running; another host's answer is in its status, and one from
+ * before the answer was there is worked out here from what it did send.
+ */
+static int command_explain_internet(const ncfg_cli_options_t *options)
+{
+	char                  text[1100];
+	char                  err[NCFG_ERROR_MAX];
+	ncfg_document_t      *document = NULL;
+	ncfg_observed_t      *observed = NULL;
+	ncfg_connectivity_t  *verdict;
+	int                   code = NCFG_CLI_EXIT_OK;
+
+	err[0] = '\0';
+	if (options->at) {
+		if (!ncfg_fuzznet_at_socket(text, sizeof(text))) {
+			return fail("this user's host socket path does not fit");
+		}
+		observed = status_of(options, text, err, sizeof(err));
+	} else {
+		document = compile_config(options, text, sizeof(text), NULL, 0, err, sizeof(err));
+		if (observe_now(options, text, document, &observed, err, sizeof(err))) {
+			take_from_daemon(options, observed);
+		}
+	}
+	if (!observed) {
+		ncfg_document_free(document);
+		return fail(err);
+	}
+	verdict = observed->connectivity;
+	if (!verdict || (!verdict->diagnosis &&
+	    !ncfg_diagnose(observed, verdict, document, &verdict->diagnosis, err, sizeof(err)))) {
+		code = fail(verdict ? err : "that host does not say how far its network got");
+	} else if (options->json) {
+		ncfg_buf_t         buf;
+		ncfg_json_writer_t writer;
+
+		ncfg_buf_init(&buf, 0);
+		ncfg_json_write_init(&writer, &buf);
+		ncfg_json_write_object_begin(&writer);
+		ncfg_json_write_member_string(&writer, "step",
+		    ncfg_step_name(verdict->diagnosis->step));
+		if (verdict->diagnosis->interface) {
+			ncfg_json_write_member_string(&writer, "interface", verdict->diagnosis->interface);
+		}
+		ncfg_json_write_member_string(&writer, "what", verdict->diagnosis->what);
+		ncfg_json_write_member_string(&writer, "advice", verdict->diagnosis->advice);
+		ncfg_json_write_object_end(&writer);
+		if (!ncfg_cli_say_json(&writer, "what keeps the machine offline", err, sizeof(err))) {
+			code = fail(err);
+		}
+		ncfg_buf_free(&buf);
+	} else {
+		ncfg_cli_print_diagnosis(observed, 1);
+	}
+	ncfg_observed_free(observed);
+	ncfg_document_free(document);
+	return code;
+}
+
+/*
  * `ncfg explain`: why is it like this?
  *
  * **Deliberately not routed through the daemon.** Design section 4.4 makes
@@ -2764,6 +2844,9 @@ static int command_explain(const ncfg_cli_options_t *options, const char **posit
 	ncfg_buf_t           rendered;
 	int                  wrote;
 
+	if (count == 0 || (count == 1 && strcmp(positional[0], "internet") == 0)) {
+		return command_explain_internet(options);
+	}
 	memset(&provenance, 0, sizeof(provenance));
 
 	memset(&subject, 0, sizeof(subject));
@@ -2779,7 +2862,8 @@ static int command_explain(const ncfg_cli_options_t *options, const char **posit
 		subject.interface = ncfg_proto_str(positional[1]);
 		subject.destination = ncfg_proto_str(positional[2]);
 	} else {
-		return fail("explain what? try `ncfg explain interface eth0`, `ncfg explain "
+		return fail("explain what? try `ncfg explain internet`, which says why there is no "
+		    "internet, `ncfg explain interface eth0`, `ncfg explain "
 		    "address eth0 10.0.0.1/24`, or `ncfg explain route eth0 default`");
 	}
 	if (options->at) {

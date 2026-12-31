@@ -936,6 +936,23 @@ int ncfg_dump_neighbour(const void *payload, size_t length, char *address, size_
     char *mac, size_t mac_size);
 
 /*
+ * Ask for one entry of the neighbour table: `address`, an IPv4 or IPv6 address
+ * without a prefix, on the link of index `link`. 0 where it is not an address.
+ * A kernel with no such entry answers with an error, as one from before 5.0
+ * does to the question itself.
+ */
+int ncfg_dump_neighbour_request(ncfg_buf_t *body, ncfg_buf_t *attrs, const char *address,
+    uint32_t link);
+
+/*
+ * Whether one `RTM_NEWNEIGH` says that the address was asked for and did not
+ * answer (10.1152): an entry the kernel gave up on, or one it has been asking
+ * for longer than an answer on a link takes. 0 for one that answers, or was
+ * asked for only now, or is not a neighbour message.
+ */
+int ncfg_dump_neighbour_silent(const void *payload, size_t length);
+
+/*
  * Decode the VLANs in one `AF_BRIDGE` link payload.
  *
  * Several records per message, sorted. The kernel compresses consecutive ids
