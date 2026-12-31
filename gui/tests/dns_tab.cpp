@@ -21,6 +21,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMetaObject>
 #include <QProcess>
@@ -42,7 +43,9 @@ static void check(const QString &got, const QString &want, const char *what)
 	}
 }
 
-/* A daemon over `body`; `drop_in`, where not empty, as `conf.d/other.conf`. */
+/* A daemon over `body`; `drop_in`, where not empty, as the tab's own file. In
+ * another file the tab's write is refused as a second answer to one question,
+ * and "saved as it was" then passed over nothing saved. */
 static QString start(QProcess *daemon, const QString &work, const QString &body,
     const QString &drop_in)
 {
@@ -60,7 +63,7 @@ static QString start(QProcess *daemon, const QString &work, const QString &body,
 	conf.write(body.toUtf8());
 	conf.close();
 	if (!drop_in.isEmpty()) {
-		QFile file(etc + QStringLiteral("/conf.d/other.conf"));
+		QFile file(etc + QStringLiteral("/conf.d/50-dns.conf"));
 		if (!file.open(QIODevice::WriteOnly)) {
 			return QString();
 		}
@@ -110,9 +113,11 @@ static QString dns_of(ncfg_connection *connection)
 	if (!connection->dns(&row, &error)) {
 		return error;
 	}
-	return QStringLiteral("%1 | %2 | %3%4")
+	return QStringLiteral("%1 | %2 | %3%4%5%6")
 	    .arg(row.mode, row.servers.join(QLatin1Char(',')), row.search.join(QLatin1Char(',')),
-	        row.domains.isEmpty() ? QString() : QStringLiteral(" | ") + row.domains);
+	        row.domains.isEmpty() ? QString() : QStringLiteral(" | ") + row.domains,
+	        row.transport.isEmpty() ? QString() : QStringLiteral(" | transport ") + row.transport,
+	        row.dnssec.isEmpty() ? QString() : QStringLiteral(" | dnssec ") + row.dnssec);
 }
 
 int main(int argc, char **argv)
@@ -215,6 +220,8 @@ int main(int argc, char **argv)
 	settle(other_view);
 	check(dns_of(&other_connection), QStringLiteral("resolved |  |  | ~corp.example home.example"),
 	    "  and are saved with the block, not deleted by it");
+	check(said.startsWith(QStringLiteral("wrote ")) ? QStringLiteral("written") : said,
+	    QStringLiteral("written"), "  having been written");
 	second.kill();
 	second.waitForFinished(5000);
 
@@ -244,6 +251,76 @@ int main(int argc, char **argv)
 	    QStringLiteral("refused"), "a block with options is refused, not saved without them");
 	third.kill();
 	third.waitForFinished(5000);
+
+	/* **DNS over TLS and DNSSEC** (10.1161). The tab deleted both from a block
+	 * that had them, and said nothing: they were neither read nor named as
+	 * what it could not write. */
+	QTemporaryDir fourth_dir;
+	QProcess      fourth;
+	const QString fourth_socket = start(&fourth, fourth_dir.path(),
+	    QStringLiteral("global { control { root = \"any\" } }\n"),
+	    QStringLiteral("global { dns {\n\tmode = \"resolved\"\n\ttransport = \"tls\"\n"
+	                   "\tdnssec = \"yes\"\n\tservers = [\"9.9.9.9:853#dns.quad9.net\", "
+	                   "\"[2620:fe::fe]:853#dns.quad9.net\", \"2620:fe::9#dns.quad9.net\"]\n} }\n"));
+	ncfg_connection fourth_connection;
+	if (fourth_socket.isEmpty() || !fourth_connection.open(fourth_socket, &error)) {
+		fprintf(stderr, "dns_tab: the fourth daemon never started\n");
+		stop(&fourth);
+		return 1;
+	}
+	ncfg_dns_view fourth_view(&fourth_connection);
+	QObject::connect(&fourth_view, &ncfg_dns_view::reported,
+	    [&said](const QString &summary) { said = summary; });
+	fourth_view.refresh();
+	settle(fourth_view);
+	auto *transport = fourth_view.findChild<QComboBox *>(QStringLiteral("dns_transport"));
+	auto *dnssec = fourth_view.findChild<QComboBox *>(QStringLiteral("dns_dnssec"));
+	auto *mode = fourth_view.findChild<QComboBox *>(QStringLiteral("dns_mode"));
+	auto *hint = fourth_view.findChild<QLabel *>(QStringLiteral("dns_security_note"));
+	const QString whole = dns_of(&fourth_connection);
+	check(whole, QStringLiteral("resolved | 9.9.9.9:853#dns.quad9.net,"
+	                            "2620:fe::9#dns.quad9.net,[2620:fe::fe]:853#dns.quad9.net |  | "
+	                            "transport tls | dnssec yes"),
+	    "a server's port and certificate name are read, with TLS and DNSSEC");
+	QMetaObject::invokeMethod(&fourth_view, "apply_mode");
+	settle(fourth_view);
+	check(dns_of(&fourth_connection), whole, "  and set again untouched keeps every one");
+	check(said.startsWith(QStringLiteral("wrote ")) ? QStringLiteral("written") : said,
+	    QStringLiteral("written"), "  having written them");
+
+	/* The three answers are three: `no` is written, the default is not. */
+	const auto text = [&fourth_dir]() {
+		QFile file(fourth_dir.path() + QStringLiteral("/etc/conf.d/50-dns.conf"));
+		return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+	};
+	fourth_view.findChild<QLineEdit *>(QStringLiteral("dns_servers"))->clear();
+	transport->setCurrentIndex(transport->findData(QStringLiteral("plain")));
+	dnssec->setCurrentIndex(dnssec->findData(QStringLiteral("no")));
+	QMetaObject::invokeMethod(&fourth_view, "apply_mode");
+	settle(fourth_view);
+	check(text().contains(QStringLiteral("transport = \"plain\"")) &&
+	          text().contains(QStringLiteral("dnssec = \"no\"")) ? QStringLiteral("both") : text(),
+	    QStringLiteral("both"), "no is a choice, and written");
+	transport->setCurrentIndex(0);
+	dnssec->setCurrentIndex(0);
+	QMetaObject::invokeMethod(&fourth_view, "apply_mode");
+	settle(fourth_view);
+	check(text().contains(QStringLiteral("transport")) || text().contains(QStringLiteral("dnssec"))
+	          ? text() : QStringLiteral("neither"),
+	    QStringLiteral("neither"), "  and the default is not");
+
+	/* What the resolver cannot do is said, and shut. */
+	const auto offered = [&](const char *which) {
+		mode->setCurrentIndex(mode->findData(QString::fromLatin1(which)));
+		return QStringLiteral("%1 %2 %3").arg(transport->isEnabled() ? 1 : 0)
+		    .arg(dnssec->isEnabled() ? 1 : 0).arg(hint->isHidden() ? 0 : 1);
+	};
+	transport->setCurrentIndex(0);
+	dnssec->setCurrentIndex(0);
+	check(offered("resolved"), QStringLiteral("1 1 0"), "resolved does both");
+	check(offered("unbound"), QStringLiteral("1 0 1"), "unbound does TLS, and DNSSEC is explained");
+	check(offered("write_resolv_conf"), QStringLiteral("0 0 1"), "resolv.conf does neither");
+	stop(&fourth);
 
 	if (failures) {
 		fprintf(stderr, "dns_tab: %d check(s) failed\n", failures);

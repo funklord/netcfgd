@@ -434,7 +434,9 @@ int main(int argc, char **argv)
 		                   "\"slaac privacy prefer_temporary\", \"@pd:wan0/1=::1/64\"]\n"
 		                   "\troutes = [\"10.9.0.0/24 via 192.0.2.254 src 192.0.2.10 table 100 "
 		                   "onlink\"]\n"
-		                   "\tdns { mode = \"resolved\"; domains = [\"~corp.example\"] }\n"
+		                   "\tdns { mode = \"resolved\"; domains = [\"~corp.example\"]; "
+		                   "servers = [\"192.0.2.53:853#dns.example\"]; transport = \"tls\"; "
+		                   "dnssec = \"allow\" }\n"
 		                   /* DHCPv6 in the delegated prefix (0303). */
 		                   "\tdhcp_server { range6 = \"::100-::1ff\" }\n"
 		                   /* A static prefix beside the delegated one (0304). */
@@ -490,6 +492,9 @@ int main(int argc, char **argv)
 			QStringLiteral("\"@pd:wan0/1=::1/64\""),
 			QStringLiteral("\"10.9.0.0/24 via 192.0.2.254 src 192.0.2.10 table 100 onlink\""),
 			QStringLiteral("\"~corp.example\""),
+			QStringLiteral("\"192.0.2.53:853#dns.example\""),
+			QStringLiteral("transport = \"tls\""),
+			QStringLiteral("dnssec = \"allow\""),
 		};
 		QStringList missing;
 		for (const QString &one : wanted) {

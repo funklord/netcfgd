@@ -22,7 +22,7 @@ PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += live_hooks_tab.cpp ../../src/ncfg_connection.cpp ../../src/hook_dialog.cpp \
 	../../src/hooks_view.cpp ../../src/table_view.cpp \
-	../../src/interface_dialog.cpp ../../src/probe_dialog.cpp
+	../../src/interface_dialog.cpp ../../src/dns_security.cpp ../../src/probe_dialog.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/hook_dialog.h \
 	../../src/hooks_view.h ../../src/table_view.h \
 	../../src/interface_dialog.h ../../src/probe_dialog.h

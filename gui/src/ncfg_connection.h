@@ -935,9 +935,15 @@ struct ncfg_route_row {
  * the host-wide policy answers (0007). */
 struct ncfg_dns_scope_row {
 	QString mode;
+	/* As the language writes them, `address:port#name`. */
 	QString servers;
 	QString search;
 	QString domains;
+	/* "" where the scope states none. */
+	QString transport;
+	QString dnssec;
+	/* The global mode, which delivers a scope that has none of its own. */
+	QString host_mode;
 };
 
 struct ncfg_interface_config {
@@ -1333,6 +1339,9 @@ struct ncfg_saved_network_row {
 	QString dns_servers;
 	QString dns_search;
 	QString dns_domains;
+	QString dns_transport;
+	QString dns_dnssec;
+	QString dns_host_mode;
 	/* The credential's reference as the language writes it --
 	 * `@secret:home`, `@secret:keyring:eduroam` -- or empty (10.611). */
 	QString credential_reference;
@@ -1365,6 +1374,9 @@ struct ncfg_dns_row {
 	/* The routing domains as the language writes them, `~` before an
 	 * exclusive one. */
 	QString     domains;
+	/* "" where the block states none. */
+	QString     transport;
+	QString     dnssec;
 	bool        managing = false;
 	/* What the global block holds that the tab cannot write back, empty for
 	 * nothing: the tab refuses to save over it. */

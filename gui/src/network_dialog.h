@@ -26,6 +26,7 @@
 #ifndef NCFG_NETWORK_DIALOG_H
 #define NCFG_NETWORK_DIALOG_H
 
+#include "dns_security.h"
 #include "ncfg_connection.h"
 
 #include <QDialog>
@@ -123,6 +124,9 @@ private:
 	QLineEdit    *dns_servers;
 	QLineEdit    *dns_search;
 	QLineEdit    *dns_domains;
+	/* DNS over TLS and DNSSEC, and the mode of the global block. */
+	ncfg_dns_security dns_security;
+	QString           dns_host_mode;
 	QFormLayout  *form_layout;
 	QLabel      *note;
 	/* What netcfgd's own station would do with this 802.1X network

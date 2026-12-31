@@ -23,7 +23,7 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 # here too.
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += dns_tab.cpp ../src/dns_view.cpp ../src/ncfg_connection.cpp ../src/layout.cpp
+SOURCES += dns_tab.cpp ../src/dns_view.cpp ../src/dns_security.cpp ../src/ncfg_connection.cpp ../src/layout.cpp
 HEADERS += ../src/dns_view.h ../src/ncfg_connection.h
 
 # The daemon this drives, by absolute path: the test starts a real one, because

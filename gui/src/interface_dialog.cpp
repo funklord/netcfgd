@@ -185,7 +185,8 @@ bool safe_value(const QString &text)
 
 ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const QString &name,
     QWidget *parent)
-    : QDialog(parent), connection(connection), interface(name)
+    : QDialog(parent), connection(connection), interface(name),
+      dns_security(QStringLiteral("iface_dns"), this)
 {
 	setWindowTitle(QStringLiteral("interface: %1").arg(name));
 
@@ -208,7 +209,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 
 	dns_servers = new QLineEdit(this);
 	dns_servers->setObjectName(QStringLiteral("iface_dns_servers"));
-	dns_servers->setPlaceholderText(QStringLiteral("1.1.1.1 9.9.9.9 -- blank takes the "
+	dns_servers->setPlaceholderText(QStringLiteral("1.1.1.1 9.9.9.9#dns.quad9.net -- blank takes the "
 	            "lease's"));
 	form->addRow(QStringLiteral("nameservers"), dns_servers);
 
@@ -222,6 +223,11 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	dns_domains->setPlaceholderText(QStringLiteral("names under these go to this "
 	            "interface's servers"));
 	form->addRow(QStringLiteral("routing domains"), dns_domains);
+	dns_security.add_to(form);
+	connect(dns_mode, &QComboBox::currentIndexChanged, this, [this] {
+		dns_security.follow(ncfg_dns_security::delivering(
+		    dns_mode->currentData().toString(), dns_host_mode));
+	});
 
 	on_drift = new qtkit_combo_box(this);
 	on_drift->setObjectName(QStringLiteral("iface_on_drift"));
@@ -750,6 +756,10 @@ void ncfg_interface_dialog::load_existing()
 	dns_servers->setText(existing.dns.servers);
 	dns_search->setText(existing.dns.search);
 	dns_domains->setText(existing.dns.domains);
+	dns_host_mode = existing.dns.host_mode;
+	dns_security.load(existing.dns.transport, existing.dns.dnssec);
+	dns_security.follow(ncfg_dns_security::delivering(dns_mode->currentData().toString(),
+	    dns_host_mode));
 	const int drift = on_drift->findData(existing.on_drift);
 	if (drift >= 0) {
 		on_drift->setCurrentIndex(drift);
@@ -1052,7 +1062,8 @@ QString ncfg_interface_dialog::block_text() const
 	 * `dns { }` would be saying something different from saying nothing. */
 	const QString mode = dns_mode->currentData().toString();
 	const bool scoped = !mode.isEmpty() || !dns_servers->text().trimmed().isEmpty()
-	    || !dns_search->text().trimmed().isEmpty() || !dns_domains->text().trimmed().isEmpty();
+	    || !dns_search->text().trimmed().isEmpty() || !dns_domains->text().trimmed().isEmpty()
+	    || !dns_security.lines().isEmpty();
 	if (scoped) {
 		body << QStringLiteral("\tdns {");
 		if (!mode.isEmpty()) {
@@ -1077,6 +1088,9 @@ QString ncfg_interface_dialog::block_text() const
 			}
 			body << QStringLiteral("\t\t%1 = [%2]")
 			        .arg(QString::fromLatin1(one.key), quoted.join(QStringLiteral(", ")));
+		}
+		for (const QString &line : dns_security.lines()) {
+			body << QStringLiteral("\t\t") + line;
 		}
 		body << QStringLiteral("\t}");
 	}

@@ -1160,9 +1160,12 @@ bool ncfg_connection::saved_networks(QList<ncfg_saved_network_row> *out, QString
 			row.routes << route;
 		}
 		row.dns_mode = from_c(networks.items[i].dns.mode);
-		row.dns_servers = from_c(networks.items[i].dns.servers);
+		row.dns_servers = from_c(networks.items[i].dns.server_text);
 		row.dns_search = from_c(networks.items[i].dns.search);
 		row.dns_domains = from_c(networks.items[i].dns.domains);
+		row.dns_transport = from_c(networks.items[i].dns.transport);
+		row.dns_dnssec = from_c(networks.items[i].dns.dnssec);
+		row.dns_host_mode = from_c(networks.items[i].dns.host_mode);
 		row.credential_reference = from_c(networks.items[i].credential_reference);
 		row.eap_method = from_c(networks.items[i].eap_method);
 		row.identity = from_c(networks.items[i].identity);
@@ -1217,6 +1220,8 @@ bool ncfg_connection::dns(ncfg_dns_row *out, QString *error)
 		out->search << QString::fromUtf8(answer.search[i] ? answer.search[i] : "");
 	}
 	out->domains = QString::fromUtf8(answer.domains ? answer.domains : "");
+	out->transport = QString::fromUtf8(answer.transport ? answer.transport : "");
+	out->dnssec = QString::fromUtf8(answer.dnssec ? answer.dnssec : "");
 	out->managing = answer.managing != 0;
 	out->unmodelled = QString::fromUtf8(answer.unmodelled ? answer.unmodelled : "");
 	ncfg_dns_free(&answer);
@@ -2071,9 +2076,12 @@ bool ncfg_connection::interface_config(const QString &interface, ncfg_interface_
 		out->routes << route;
 	}
 	out->dns.mode = from_c(found.dns.mode);
-	out->dns.servers = from_c(found.dns.servers);
+	out->dns.servers = from_c(found.dns.server_text);
 	out->dns.search = from_c(found.dns.search);
 	out->dns.domains = from_c(found.dns.domains);
+	out->dns.transport = from_c(found.dns.transport);
+	out->dns.dnssec = from_c(found.dns.dnssec);
+	out->dns.host_mode = from_c(found.dns.host_mode);
 	out->on_drift = from_c(found.on_drift);
 	out->preference = found.preference;
 	out->enabled = found.enabled != 0;

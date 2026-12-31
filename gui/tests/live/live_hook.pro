@@ -21,7 +21,7 @@ LIBS += $$CLIENT_DIR/libncfg_client.a
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
 SOURCES += live_hook.cpp ../../src/ncfg_connection.cpp ../../src/hook_dialog.cpp \
-	../../src/interface_dialog.cpp ../../src/probe_dialog.cpp
+	../../src/interface_dialog.cpp ../../src/dns_security.cpp ../../src/probe_dialog.cpp
 HEADERS += ../../src/ncfg_connection.h ../../src/hook_dialog.h \
 	../../src/interface_dialog.h ../../src/probe_dialog.h
 

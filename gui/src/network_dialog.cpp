@@ -88,7 +88,7 @@ bool safe_value(const QString &text)
 ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
     const ncfg_saved_network_row &existing, QWidget *parent)
     : QDialog(parent), connection(connection), before(existing),
-      editing(!existing.id.isEmpty())
+      editing(!existing.id.isEmpty()), dns_security(QStringLiteral("network_dns"), this)
 {
 	setWindowTitle(editing ? QStringLiteral("network: %1").arg(existing.id)
 	                 : QStringLiteral("add a network by hand"));
@@ -299,7 +299,7 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	form->addRow(QStringLiteral("dns"), dns_mode);
 	dns_servers = new QLineEdit(this);
 	dns_servers->setObjectName(QStringLiteral("network_dns_servers"));
-	dns_servers->setPlaceholderText(QStringLiteral("1.1.1.1 9.9.9.9 -- blank takes the lease's"));
+	dns_servers->setPlaceholderText(QStringLiteral("1.1.1.1 9.9.9.9#dns.quad9.net -- blank takes the lease's"));
 	form->addRow(QStringLiteral("nameservers"), dns_servers);
 	dns_search = new QLineEdit(this);
 	form->addRow(QStringLiteral("search domains"), dns_search);
@@ -307,6 +307,11 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 	dns_domains->setPlaceholderText(QStringLiteral("names under these go to this network's "
 	                          "servers"));
 	form->addRow(QStringLiteral("routing domains"), dns_domains);
+	dns_security.add_to(form);
+	connect(dns_mode, &QComboBox::currentIndexChanged, this, [this] {
+		dns_security.follow(ncfg_dns_security::delivering(
+		    dns_mode->currentData().toString(), dns_host_mode));
+	});
 
 	/* **The programs netcfgd runs as this network is joined and left**, the
 	 * interface dialog's editor (10.616). They were refused, on the belief
@@ -329,6 +334,10 @@ ncfg_network_dialog::ncfg_network_dialog(ncfg_connection *connection,
 		dns_servers->setText(existing.dns_servers);
 		dns_search->setText(existing.dns_search);
 		dns_domains->setText(existing.dns_domains);
+		dns_host_mode = existing.dns_host_mode;
+		dns_security.load(existing.dns_transport, existing.dns_dnssec);
+		dns_security.follow(ncfg_dns_security::delivering(
+		    dns_mode->currentData().toString(), dns_host_mode));
 	}
 	roaming(roam->isChecked());
 
@@ -589,7 +598,8 @@ QString ncfg_network_dialog::block_text() const
 	}
 	const QString mode = dns_mode->currentData().toString();
 	if (!mode.isEmpty() || !dns_servers->text().trimmed().isEmpty() ||
-	    !dns_search->text().trimmed().isEmpty() || !dns_domains->text().trimmed().isEmpty()) {
+	    !dns_search->text().trimmed().isEmpty() || !dns_domains->text().trimmed().isEmpty() ||
+	    !dns_security.lines().isEmpty()) {
 		const struct {
 			const char *key;
 			QString     value;
@@ -612,6 +622,9 @@ QString ncfg_network_dialog::block_text() const
 			}
 			block << QStringLiteral("\t\t%1 = [%2]")
 			             .arg(QString::fromLatin1(one.key), quoted.join(QStringLiteral(", ")));
+		}
+		for (const QString &line : dns_security.lines()) {
+			block << QStringLiteral("\t\t") + line;
 		}
 		block << QStringLiteral("\t}");
 	}

@@ -48,6 +48,7 @@ const char *const drop_in_name = "50-dns";
 
 ncfg_dns_view::ncfg_dns_view(ncfg_connection *connection, QWidget *parent)
     : QWidget(parent), connection(connection),
+      security(QStringLiteral("dns"), this),
       read(connection, this, "dns", [this](const QString &said) {
 	      waited = true;
 	      emit reported(said);
@@ -85,7 +86,7 @@ ncfg_dns_view::ncfg_dns_view(ncfg_connection *connection, QWidget *parent)
 	auto *lists = new QFormLayout();
 	servers = new QLineEdit(this);
 	servers->setObjectName(QStringLiteral("dns_servers"));
-	servers->setPlaceholderText(QStringLiteral("9.9.9.9, 2620:fe::fe -- blank for none"));
+	servers->setPlaceholderText(QStringLiteral("9.9.9.9#dns.quad9.net, 2620:fe::fe -- blank for none"));
 	lists->addRow(QStringLiteral("servers"), servers);
 	search = new QLineEdit(this);
 	search->setObjectName(QStringLiteral("dns_search"));
@@ -97,6 +98,10 @@ ncfg_dns_view::ncfg_dns_view(ncfg_connection *connection, QWidget *parent)
 	domains->setObjectName(QStringLiteral("dns_domains"));
 	domains->setPlaceholderText(QStringLiteral("~corp.example -- blank for none"));
 	lists->addRow(QStringLiteral("routing domains"), domains);
+	security.add_to(lists);
+	connect(mode, &QComboBox::currentIndexChanged, this, [this] {
+		security.follow(mode->currentData().toString());
+	});
 	layout->addLayout(lists);
 
 	/* Said in the tab rather than in a dialog afterwards, because taking over
@@ -182,6 +187,8 @@ void ncfg_dns_view::show_dns(bool ok, const ncfg_dns_row &row, const QString &er
 	servers->setText(row.servers.join(QStringLiteral(", ")));
 	search->setText(row.search.join(QStringLiteral(", ")));
 	domains->setText(row.domains);
+	security.load(row.transport, row.dnssec);
+	security.follow(mode->currentData().toString());
 	unmodelled = row.unmodelled;
 }
 
@@ -208,11 +215,14 @@ void ncfg_dns_view::apply_mode()
 	/* The characters an address is made of and no others, so nothing typed
 	 * can close the string; whether it is an address the compiler says, as it
 	 * does for every dialog's. */
-	const QRegularExpression address(QStringLiteral("^[0-9A-Fa-f.:]+$"));
+	const QRegularExpression address(QStringLiteral(
+	    "^(\\[[0-9A-Fa-f.:]+\\](:[0-9]+)?|[0-9A-Fa-f.:]+)(#[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)?$"));
 	for (const QString &one : servers->text().split(split, Qt::SkipEmptyParts)) {
 		if (!address.match(one).hasMatch()) {
-			emit reported(QStringLiteral("\"%1\" is not an address: a server is an IPv4 or "
-			                             "IPv6 address").arg(one));
+			emit reported(QStringLiteral("\"%1\" is not a server: one is an IPv4 or IPv6 "
+			                             "address, with a port and the name of its "
+			                             "certificate where it has them, as "
+			                             "9.9.9.9:853#dns.quad9.net").arg(one));
 			return;
 		}
 		server_list << QStringLiteral("\"%1\"").arg(one);
@@ -249,6 +259,9 @@ void ncfg_dns_view::apply_mode()
 			block += QStringLiteral("\t\tdomains = [%1]\n")
 			             .arg(domain_list.join(QStringLiteral(", ")));
 		}
+	}
+	for (const QString &line : security.lines()) {
+		block += QStringLiteral("\t\t%1\n").arg(line);
 	}
 	const QString text = block + QStringLiteral("\t}\n}\n");
 

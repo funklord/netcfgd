@@ -7372,6 +7372,26 @@ grew by 16 KB of text.
 `c/tests/share_test.c` composes, installs and compiles each case; `make hull-share` has a phone
 join, lease and get out translated, a revert, and a guest who gets out and no further;
 `gui/tests/share_load.cpp` the window's half.
+## 10.1161 DNS over TLS and DNSSEC in the window {#gui-dns-security}
+
+Status:  settled 2026-12-31
+Decides: gui-dns-security
+
+The DNS tab, an interface and a saved network each have *DNS over TLS* and *DNSSEC* under their
+servers, and take a server as the language writes it, `9.9.9.9:853#dns.quad9.net` (0339).
+
+- **"Default" is an answer of its own**, and writes nothing. It says what it means under the
+  resolver in use: no, or whatever systemd-resolved is set to, which may be yes.
+- **What the resolver cannot do is said there and shut**, by the document's own rule: TLS needs
+  resolved or unbound, DNSSEC resolved. A scope with no mode of its own is judged by the global
+  one, which the client library reads from the same answer. A choice already made stays open.
+- **The DNS tab deleted both, silently.** 10.1012 had it that the tab refused to save over them,
+  and the reader never looked: a set of the mode took `transport` and `dnssec` out of the file.
+  resolv.conf's `options` are what it still refuses to save over.
+
+One piece, `gui/src/dns_security.cpp`, for all three. The NetworkManager shim keeps the bare
+addresses, `servers`, beside `server_text`.
+
 ## 10.1160 Tab after `ncfg`, from its help {#ncfg-completion}
 
 Status:  settled 2026-12-31
@@ -17751,8 +17771,8 @@ timers and a routing rule's `invert` (below), `xfrm` (10.903), hostname,
 search (below), and `radio`, `mesh_point`, `locked`, `connectivity` and the
 global DNS `domains` (10.1012). `remote` stays read-only, for the reason
 10.1012 gives. What the window still cannot write back it refuses to save
-over, naming it: a global DNS server's port or SNI, resolv.conf's `options`,
-DNSSEC and the transport. The files tab edits any of it as text.
+over, naming it: resolv.conf's `options` (a DNS server's port and SNI, DNSSEC
+and the transport until 10.1161). The files tab edits any of it as text.
 
 **What follows, in order of what a router needs first:** logging and
 counters (a firewall that drops in silence cannot be debugged), port ranges

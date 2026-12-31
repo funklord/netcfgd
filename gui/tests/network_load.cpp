@@ -218,6 +218,29 @@ int main(int argc, char **argv)
 		check(compiled(work.path(), "networks", name), before,
 		    "  and compiles to the network it was, whole");
 	}
+	/* A scope that leaves DNS over TLS and DNSSEC to the default is written
+	 * without them, and one asking for them says so (10.1161). */
+	for (const ncfg_saved_network_row &one : networks) {
+		if (one.id != QLatin1String("Home")) {
+			continue;
+		}
+		ncfg_network_dialog dialog(&connection, one);
+		auto *transport = dialog.findChild<QComboBox *>(QStringLiteral("network_dns_transport"));
+		auto *mode = dialog.findChild<QComboBox *>(QStringLiteral("network_dns_mode"));
+		check(dialog.written().contains(QStringLiteral("transport")) ||
+		          dialog.written().contains(QStringLiteral("dnssec"))
+		          ? dialog.written()
+		          : QStringLiteral("neither"),
+		    QStringLiteral("neither"), "a default is not written as a choice");
+		check(transport && !transport->isEnabled() ? QStringLiteral("shut") : QStringLiteral("open"),
+		    QStringLiteral("shut"), "  and resolv.conf cannot carry TLS, so it is not offered");
+		mode->setCurrentIndex(mode->findData(QStringLiteral("unbound")));
+		transport->setCurrentIndex(transport->findData(QStringLiteral("tls")));
+		check(transport->isEnabled() && dialog.written().contains(QStringLiteral("transport = \"tls\""))
+		          ? QStringLiteral("written")
+		          : dialog.written(),
+		    QStringLiteral("written"), "  unbound can, and it is written");
+	}
 	/* **An untouched save writes what the document said and no key more.**
 	 * The compiled comparison above cannot see a default written out as a
 	 * choice -- `autoconnect = true` compiles to what its absence does -- so

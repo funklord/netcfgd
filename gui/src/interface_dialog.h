@@ -31,6 +31,7 @@
 #ifndef NCFG_INTERFACE_DIALOG_H
 #define NCFG_INTERFACE_DIALOG_H
 
+#include "dns_security.h"
 #include "ncfg_connection.h"
 
 #include <QDialog>
@@ -126,6 +127,9 @@ private:
 	QLineEdit   *dns_servers;
 	QLineEdit   *dns_search;
 	QLineEdit   *dns_domains;
+	/* DNS over TLS and DNSSEC, and the mode of the global block. */
+	ncfg_dns_security dns_security;
+	QString           dns_host_mode;
 	/* What netcfgd does when the machine stops matching this block. */
 	QComboBox   *on_drift;
 	QSpinBox    *preference;

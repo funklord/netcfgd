@@ -20,6 +20,7 @@
 #ifndef NCFG_DNS_VIEW_H
 #define NCFG_DNS_VIEW_H
 
+#include "dns_security.h"
 #include "pane_read.h"
 
 #include <QWidget>
@@ -61,6 +62,7 @@ private:
 	QLineEdit       *servers;
 	QLineEdit       *search;
 	QLineEdit       *domains;
+	ncfg_dns_security security;
 	QLabel          *current;
 	QLabel          *detail;
 	QPushButton     *apply_button;

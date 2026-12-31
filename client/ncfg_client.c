@@ -2497,6 +2497,10 @@ void ncfg_saved_networks_free(ncfg_saved_networks_t *networks)
 		free(item->dns.servers);
 		free(item->dns.search);
 		free(item->dns.domains);
+		free(item->dns.server_text);
+		free(item->dns.transport);
+		free(item->dns.dnssec);
+		free(item->dns.host_mode);
 		free(item->bssid);
 		free(item->credential_reference);
 		free(item->eap_method);
@@ -3145,6 +3149,8 @@ void ncfg_dns_free(ncfg_dns_t *dns)
 	free(dns->mode);
 	free(dns->unmodelled);
 	free(dns->domains);
+	free(dns->transport);
+	free(dns->dnssec);
 	for (size_t i = 0; i < dns->server_count; i++) {
 		free(dns->servers[i]);
 	}
@@ -3162,6 +3168,10 @@ void ncfg_dns_free(ncfg_dns_t *dns)
 	}
 	free(dns->applied_search);
 	dns->mode = NULL;
+	dns->unmodelled = NULL;
+	dns->domains = NULL;
+	dns->transport = NULL;
+	dns->dnssec = NULL;
 	dns->servers = NULL;
 	dns->search = NULL;
 	dns->applied_servers = NULL;
@@ -3227,6 +3237,35 @@ static char **field_list(const ncfg_json_doc_t *doc, uint32_t array, const char 
 	return items;
 }
 
+/* One DNS server as the language writes it: `address`, `address:port` with an
+ * IPv6 address in brackets, then `#name` (0339). NULL for no memory. */
+static char *dns_server_text(const ncfg_json_doc_t *doc, uint32_t server)
+{
+	char     *addr = member_text(doc, server, "addr");
+	char     *sni = member_text(doc, server, "sni");
+	long long port = (long long)ncfg_json_int(doc, ncfg_json_member(doc, server, "port"), 0);
+	size_t    size;
+	char     *text = NULL;
+
+	if (addr && sni) {
+		int  six = port > 0 && strchr(addr, ':') != NULL;
+		char port_text[24] = "";
+
+		if (port > 0) {
+			(void)snprintf(port_text, sizeof(port_text), ":%lld", port);
+		}
+		size = strlen(addr) + strlen(sni) + strlen(port_text) + 4u;
+		text = malloc(size);
+		if (text) {
+			(void)snprintf(text, size, "%s%s%s%s%s%s", six ? "[" : "", addr, six ? "]" : "",
+			    port_text, sni[0] ? "#" : "", sni);
+		}
+	}
+	free(addr);
+	free(sni);
+	return text;
+}
+
 int ncfg_client_dns(ncfg_client_t *client, ncfg_dns_t *out, char *err, size_t err_size)
 {
 	if (!out) {
@@ -3256,20 +3295,16 @@ int ncfg_client_dns(ncfg_client_t *client, ncfg_dns_t *out, char *err, size_t er
 
 		out->servers = total ? calloc(total, sizeof(*out->servers)) : NULL;
 		for (uint32_t i = 0; out->servers && i < total; i++) {
-			uint32_t server = ncfg_json_at(doc, servers, i);
-
-			out->servers[i] = member_text(doc, server, "addr");
+			out->servers[i] = dns_server_text(doc, ncfg_json_at(doc, servers, i));
 			out->server_count++;
-			if (ncfg_json_member(doc, server, "port") != NCFG_JSON_NONE ||
-			    ncfg_json_member(doc, server, "sni") != NCFG_JSON_NONE) {
-				note_unmodelled(&out->unmodelled, "servers (a port or an SNI name)");
-			}
 		}
 	}
 	out->search = string_list(doc, ncfg_json_member(doc, dns, "search"), &out->search_count);
 	/* The routing domains, as the interface dialog carries an interface's
 	 * (10.612): the DNS tab writes them back. */
 	out->domains = routing_domains(doc, ncfg_json_member(doc, dns, "domains"));
+	out->transport = member_text(doc, dns, "transport");
+	out->dnssec = member_text(doc, dns, "dnssec");
 	if (ncfg_json_count(doc, ncfg_json_member(doc, dns, "options")) > 0) {
 		note_unmodelled(&out->unmodelled, "options");
 	}
@@ -5668,6 +5703,10 @@ void ncfg_interface_config_free(ncfg_interface_config_t *config)
 	free(config->dns.servers);
 	free(config->dns.search);
 	free(config->dns.domains);
+	free(config->dns.server_text);
+	free(config->dns.transport);
+	free(config->dns.dnssec);
+	free(config->dns.host_mode);
 	free(config->on_drift);
 	free(config->probe_command);
 	free(config->probe_args);
@@ -6024,6 +6063,27 @@ static char *routing_domains(const ncfg_json_doc_t *doc, uint32_t array)
 	return joined;
 }
 
+/* The servers as the language writes them, space-joined. */
+static char *joined_servers(const ncfg_json_doc_t *doc, uint32_t array)
+{
+	char    *joined = dup_string("");
+	uint32_t count = ncfg_json_count(doc, array);
+
+	for (uint32_t i = 0; joined && i < count; i++) {
+		char  *one = dns_server_text(doc, ncfg_json_at(doc, array, i));
+		size_t size = one ? strlen(joined) + strlen(one) + 2u : 0u;
+		char  *grown = one ? malloc(size) : NULL;
+
+		if (grown) {
+			(void)snprintf(grown, size, "%s%s%s", joined, joined[0] ? " " : "", one);
+		}
+		free(one);
+		free(joined);
+		joined = grown;
+	}
+	return joined;
+}
+
 /*
  * The interface's own DNS scope.
  *
@@ -6035,60 +6095,41 @@ static char *routing_domains(const ncfg_json_doc_t *doc, uint32_t array)
 static int read_dns(const ncfg_json_doc_t *doc, uint32_t scope, ncfg_dns_scope_t *dns,
                     char **unmodelled)
 {
+	dns->host_mode = member_text(doc, ncfg_json_member(doc, ncfg_json_member(doc,
+	    ncfg_json_root(doc), "globals"), "dns"), "mode");
+	if (!dns->host_mode) {
+		return 0;
+	}
 	if (scope == NCFG_JSON_NONE) {
 		dns->mode = dup_string("");
 		dns->servers = dup_string("");
+		dns->server_text = dup_string("");
 		dns->search = dup_string("");
 		dns->domains = dup_string("");
-		return dns->mode && dns->servers && dns->search && dns->domains;
+		dns->transport = dup_string("");
+		dns->dnssec = dup_string("");
+		return dns->mode && dns->servers && dns->server_text && dns->search && dns->domains &&
+		    dns->transport && dns->dnssec;
 	}
 	dns->mode = member_text(doc, scope, "mode");
 	/* **Servers and domains are objects, not strings.** A server carries an
 	 * address and optionally a port and an SNI name; a routing domain carries
-	 * a suffix and whether it is exclusive. The form takes the part it can
-	 * edit -- the address, the suffix -- and the rest is reported through
-	 * `unmodelled` below, because a save that wrote the address back alone
-	 * would drop the port somebody chose. */
+	 * a suffix and whether it is exclusive. The shim offers the addresses
+	 * alone, and a form edits the server as the language writes it. */
 	dns->servers = joined_field(doc, ncfg_json_member(doc, scope, "servers"), "addr");
 	dns->search = joined_words(doc, ncfg_json_member(doc, scope, "search"));
 	dns->domains = routing_domains(doc, ncfg_json_member(doc, scope, "domains"));
-	if (!dns->mode || !dns->servers || !dns->search || !dns->domains) {
+	dns->server_text = joined_servers(doc, ncfg_json_member(doc, scope, "servers"));
+	dns->transport = member_text(doc, scope, "transport");
+	dns->dnssec = member_text(doc, scope, "dnssec");
+	if (!dns->mode || !dns->servers || !dns->server_text || !dns->search || !dns->domains ||
+	    !dns->transport || !dns->dnssec) {
 		return 0;
 	}
-	/* The parts of a scope this form has no field for. Resolver options and
-	 * DNSSEC are policy an operator sets once and would not expect a network
-	 * editor to carry -- but they are content, so a save must not drop them. */
+	/* The part of a scope no form has a field for: resolv.conf's options are
+	 * content, so a save must not drop them. */
 	if (ncfg_json_count(doc, ncfg_json_member(doc, scope, "options"))) {
 		note_unmodelled(unmodelled, "dns (options)");
-	}
-	/* A server with a port or an SNI name: the language spells both
-	 * (`address:port#name`, 0339) and this form has a field for neither, so a
-	 * save from it would drop them -- it is refused instead. */
-	uint32_t servers = ncfg_json_member(doc, scope, "servers");
-	for (uint32_t i = 0; i < ncfg_json_count(doc, servers); i++) {
-		uint32_t server = ncfg_json_at(doc, servers, i);
-		if (ncfg_json_type(doc, ncfg_json_member(doc, server, "port")) != NCFG_JSON_NULL) {
-			note_unmodelled(unmodelled, "dns (a server's port)");
-			break;
-		}
-		char *sni = member_text(doc, server, "sni");
-		int named = sni && sni[0];
-		free(sni);
-		if (named) {
-			note_unmodelled(unmodelled, "dns (a server's sni)");
-			break;
-		}
-	}
-	static const char *const beyond[] = { "dnssec", "transport" };
-	for (size_t i = 0; i < sizeof(beyond) / sizeof(beyond[0]); i++) {
-		char *value = member_text(doc, scope, beyond[i]);
-		int stated = value && value[0] && strcmp(value, "default") != 0
-		    && strcmp(value, "none") != 0 && strcmp(value, "unset") != 0;
-		free(value);
-		if (stated) {
-			note_unmodelled(unmodelled, "dns (dnssec or transport)");
-			break;
-		}
 	}
 	return 1;
 }

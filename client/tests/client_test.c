@@ -3469,9 +3469,10 @@ static void dns_reports_that_it_is_not_managing_resolution(void)
 
 /*
  * Configured servers are objects, and their addresses come back (10.895).
- * Read as strings until 2026-11-21, so the DNS tab listed blanks; a server's
- * port is named as what the tab cannot write back, and the routing domains
- * come back as the language writes them, which the tab writes since 10.1012.
+ * Read as strings until 2026-11-21, so the DNS tab listed blanks. A server
+ * comes back as the language writes it, port and certificate name with it, and
+ * so do the routing domains (10.1012) and the transport and DNSSEC (10.1161):
+ * the tab writes every one, and resolv.conf's options are all it cannot.
  */
 static void dns_servers_are_read_from_their_objects(void)
 {
@@ -3482,7 +3483,9 @@ static void dns_servers_are_read_from_their_objects(void)
 	if (!staged_open(&staged, "a client asking about dns servers connects",
 	    "{\"response\":\"document\",\"schema_version\":1,\"globals\":{\"dns\":"
 	    "{\"mode\":\"none\",\"servers\":[{\"addr\":\"9.9.9.9\"},"
-	    "{\"addr\":\"2620:fe::fe\",\"port\":853}],\"search\":[\"home.example\"],"
+	    "{\"addr\":\"2620:fe::fe\",\"port\":853,\"sni\":\"dns.example\"},"
+	    "{\"addr\":\"192.0.2.1\",\"port\":5353},{\"addr\":\"2620:fe::9\",\"sni\":\"a.example\"}],"
+	    "\"transport\":\"tls\",\"dnssec\":\"allow\",\"search\":[\"home.example\"],"
 	    "\"domains\":[{\"suffix\":\"corp.example\",\"exclusive\":true},"
 	    "{\"suffix\":\"home.example\"}]}}}\n"
 	    "{\"response\":\"status\",\"links\":[],\"addresses\":[],\"routes\":[],"
@@ -3492,13 +3495,16 @@ static void dns_servers_are_read_from_their_objects(void)
 	int got = ncfg_client_dns(staged.client, &dns, err, sizeof(err));
 	ok("the dns servers arrive", got == 1, err);
 	if (got == 1) {
-		ok("as two addresses",
-		   dns.server_count == 2 && dns.servers[0] && strcmp(dns.servers[0], "9.9.9.9") == 0 &&
-		       dns.servers[1] && strcmp(dns.servers[1], "2620:fe::fe") == 0,
-		   NULL);
-		ok("and a port is named as what the tab cannot write",
-		   dns.unmodelled && strstr(dns.unmodelled, "port") && !strstr(dns.unmodelled, "domains"),
-		   dns.unmodelled);
+		static const char *const wanted[] = { "9.9.9.9", "[2620:fe::fe]:853#dns.example",
+			"192.0.2.1:5353", "2620:fe::9#a.example" };
+
+		ok("all four of them", dns.server_count == 4, NULL);
+		for (size_t at = 0; at < dns.server_count && at < 4; at++) {
+			equals("each as the language writes it", dns.servers[at], wanted[at]);
+		}
+		equals("with DNS over TLS", dns.transport, "tls");
+		equals("and DNSSEC", dns.dnssec, "allow");
+		equals("and nothing the tab cannot write", dns.unmodelled, "");
 		ok("and the routing domains come back as written, `~` for an exclusive one",
 		   dns.domains && strcmp(dns.domains, "~corp.example home.example") == 0, dns.domains);
 		ncfg_dns_free(&dns);

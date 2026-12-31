@@ -2195,9 +2195,14 @@ typedef struct {
  */
 typedef struct {
 	char *mode;
-	char *servers;
+	char *servers;       /* the addresses alone */
+	char *server_text;   /* as the language writes them, `address:port#name` */
 	char *search;
 	char *domains;
+	char *transport;     /* "plain" or "tls"; "" where unstated */
+	char *dnssec;        /* "no", "allow" or "yes"; "" where unstated */
+	/* The global `dns` block's mode, which delivers a scope that has none. */
+	char *host_mode;
 } ncfg_dns_scope_t;
 
 /* One DHCP reservation, as an editor carries it (10.612). */
@@ -3305,17 +3310,20 @@ int ncfg_client_saved_networks(ncfg_client_t *client, ncfg_saved_networks_t *out
  */
 typedef struct {
 	char  *mode;         /* "none", "write_resolv_conf", "resolved", ... */
-	char **servers;      /* configured servers' addresses, if the document names any */
+	/* The configured servers as the language writes them, `address:port#name`. */
+	char **servers;
 	size_t server_count;
 	char **search;
 	size_t search_count;
 	/* The routing domains, space-joined as the language writes them, `~`
 	 * before an exclusive one; "" for none. */
 	char  *domains;
+	char  *transport;    /* "plain" or "tls"; "" where unstated */
+	char  *dnssec;       /* "no", "allow" or "yes"; "" where unstated */
 	int    managing;     /* netcfgd holds resolver state right now */
 	/*
-	 * What the global `dns` block holds that the tab cannot write back -- a
-	 * server's port or SNI name, `options` -- comma-joined, empty where
+	 * What the global `dns` block holds that the tab cannot write back --
+	 * resolv.conf's `options` -- comma-joined, empty where
 	 * there is none. A tab that saved the block without them would delete
 	 * them, so it refuses instead.
 	 */
