@@ -213,6 +213,8 @@ typedef struct {
 	/* `ncfg together --in SECONDS`: how long from now the instant is. */
 	ncfg_optint_t   in;
 	const char     *reason;
+	/* `tunnel add`: without the lines a kept OpenVPN file may not have. */
+	int             tunnel_leave_out;
 	ncfg_cli_wifi_t wifi;
 	ncfg_cli_control_t control;
 } ncfg_cli_options_t;

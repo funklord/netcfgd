@@ -699,7 +699,7 @@ tde-container:
 		rm -rf /tmp/w/adapter/netcfgd-tde/build; \
 		rm -f /tmp/w/client/ncfg_client.o /tmp/w/client/ncfg_json.o \
 			/tmp/w/client/ncfg_fuzznet.o /tmp/w/client/ncfg_wgquick.o /tmp/w/client/ncfg_snapshot.o \
-			/tmp/w/client/ncfg_wifi_code.o \
+			/tmp/w/client/ncfg_wifi_code.o /tmp/w/client/ncfg_ovpn.o \
 			/tmp/w/client/libncfg_client.a; \
 		cd /tmp/w; export HOME=/tmp; \
 		make -s -C client >/dev/null; \

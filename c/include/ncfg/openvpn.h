@@ -15,8 +15,10 @@
  *   the sentence this module is built around: "that names another program's
  *   configuration file, which netcfgd hands to it as root and which may itself
  *   name scripts to run". A `.ovpn` carries `up` and `down` directives. So a
- *   caller who is not root cannot send one, and **this module treats the path
- *   as opaque**: it is passed to `--config` and never opened for content.
+ *   caller who is not root cannot name one, and **this module treats the path
+ *   as opaque**: it is passed to `--config` and never opened for content. A file
+ *   netcfgd keeps itself anybody at the `root` tier may send, so that one is held
+ *   to directives that run nothing (`ncfg_openvpn_start_kept`).
  *
  *   Two things here do touch the bytes, and both are deliberate and neither
  *   interprets them:
@@ -119,6 +121,8 @@ int ncfg_openvpn_pid_path(const char *run, const char *iface, char *out, size_t 
  * and there is no other way in.
  */
 int ncfg_openvpn_auth_path(const char *run, const char *iface, char *out, size_t out_size,
+    char *err, size_t err_size);
+int ncfg_openvpn_kept_path(const char *run, const char *iface, char *out, size_t out_size,
     char *err, size_t err_size);
 int ncfg_openvpn_script_path(const char *run, const char *iface, char *out, size_t out_size,
     char *err, size_t err_size);
@@ -224,6 +228,20 @@ char *ncfg_openvpn_report_script(const char *iface, const char *report, char *er
  * said rather than its exit status.
  */
 int ncfg_openvpn_start(const char *run, const char *iface, const char *config,
+    const char *username, const char *password, const char *report, const char *program,
+    char *err, size_t err_size);
+
+/*
+ * The same, from the LENGTH bytes of a file netcfgd keeps as a secret (10.1157).
+ *
+ * **Refused where they hold anything but what `ncfg_ovpn_allowed` allows**,
+ * whoever sent them: openvpn runs as root, and its file can have it run a
+ * program. What was looked at is written to `<run>/openvpn/<iface>.ovpn`, for
+ * root alone, and openvpn is given that and not the store's own file, which
+ * `secret_put` may replace between the look and openvpn's read, or before a
+ * `SIGHUP` has it read again. It goes when the tunnel does.
+ */
+int ncfg_openvpn_start_kept(const char *run, const char *iface, const char *text, size_t length,
     const char *username, const char *password, const char *report, const char *program,
     char *err, size_t err_size);
 

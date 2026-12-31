@@ -27,6 +27,7 @@
  */
 #include "ncfg/base.h"
 #include "ncfg/daemon.h"
+#include "ncfg/openvpn.h"
 #include "ncfg/parse.h"
 
 #include "testdir.h"
@@ -1156,6 +1157,60 @@ static void config_is_privileged_in_openvpn_and_ordinary_in_an_interface(void)
 }
 
 /*
+ * An OpenVPN file sent to netcfgd (10.1157): the `root` tier's, here and from
+ * another host, and nobody's below it. The content gate (0327) stands whole: it
+ * has nothing to refuse in `@secret:NAME`, since openvpn is not started from a
+ * kept file that could run a program -- asked here for every caller let in, and
+ * of each kind in openvpn_test.c. A *path* stays uid 0's.
+ */
+static void an_openvpn_file_is_sent_by_the_root_tier_and_no_other(void)
+{
+	static const char    text[] = "device work {\n\topenvpn {\n\t\tconfig = \"@secret:work\"\n\t}\n}\n";
+	ncfg_authz_roots_t   roots = fixture_roots();
+	ncfg_control_t       trusted = control_of(principal(NCFG_PRINCIPAL_ROOT, NULL),
+	    principal(NCFG_PRINCIPAL_ROOT, NULL), principal(NCFG_PRINCIPAL_ANY, NULL));
+	ncfg_control_t       lower = control_of(principal(NCFG_PRINCIPAL_ANY, NULL),
+	    principal(NCFG_PRINCIPAL_ANY, NULL), principal(NCFG_PRINCIPAL_ROOT, NULL));
+	ncfg_remote_policy_t remote = remote_default();
+	ncfg_peer_t          somebody = peer_of(1000, 1000, NULL, 0);
+	ncfg_proto_request_t requests[2];
+	char                 err[NCFG_ERROR_MAX];
+	size_t               at;
+
+	memset(requests, 0, sizeof(requests));
+	requests[0].kind = NCFG_PROTO_REQ_SECRET_PUT;
+	requests[0].u.secret_put.name = ncfg_proto_str("work");
+	requests[0].u.secret_put.value = ncfg_proto_str("client\nup /tmp/x\n");
+	requests[1] = config_put(text);
+	for (at = 0; at < 2u; at++) {
+		const char *what = at ? "the drop-in naming it" : "the file";
+		char        said[128];
+
+		(void)snprintf(said, sizeof(said), "%s is taken from the `root` tier", what);
+		check(ncfg_authz_permitted(&roots, &trusted, &remote, NCFG_ARRIVED_LOCAL, &somebody,
+		    &requests[at], err, sizeof(err)), said);
+		(void)snprintf(said, sizeof(said), "  and refused to the tiers below it: %s", what);
+		check(!ncfg_authz_permitted(&roots, &lower, &remote, NCFG_ARRIVED_LOCAL, &somebody,
+		    &requests[at], err, sizeof(err)), said);
+		memset(&remote, 0, sizeof(remote));
+		remote.view = 1;
+		remote.laptop = 1;
+		(void)snprintf(said, sizeof(said), "  from another host too: %s", what);
+		check(!ncfg_authz_permitted(&roots, &trusted, &remote, NCFG_ARRIVED_REMOTE, &somebody,
+		    &requests[at], err, sizeof(err)), said);
+		remote.root = 1;
+		(void)snprintf(said, sizeof(said), "  where `remote { root = true }` is what takes it: %s", what);
+		check(ncfg_authz_permitted(&roots, &lower, &remote, NCFG_ARRIVED_REMOTE, &somebody,
+		    &requests[at], err, sizeof(err)), said);
+		remote = remote_default();
+	}
+	check(!ncfg_openvpn_start_kept("/nonexistent", "work", requests[0].u.secret_put.value.bytes,
+	    requests[0].u.secret_put.value.length, NULL, NULL, "/nonexistent/report", "/bin/false", err,
+	    sizeof(err)) && strstr(err, "line 2 `up`") != NULL,
+	    "and what any of them sent runs nothing: openvpn is not started from it");
+}
+
+/*
  * A certificate path is privileged and stored content is not.
  *
  * The pair 0127 predicted. A path is an instruction to open a file as root,
@@ -1371,6 +1426,7 @@ int main(void)
 	an_ordinary_configuration_is_not_privileged();
 	a_block_list_file_is_ordinary_only_in_its_own_directory();
 	config_is_privileged_in_openvpn_and_ordinary_in_an_interface();
+	an_openvpn_file_is_sent_by_the_root_tier_and_no_other();
 	a_certificate_path_is_privileged_and_stored_content_is_not();
 	a_probe_script_needs_root_whatever_is_in_it();
 	unparseable_text_is_left_to_the_compiler();

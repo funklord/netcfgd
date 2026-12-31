@@ -7073,6 +7073,59 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1157 An OpenVPN file taken in, not only pointed at {#ovpn-import}
+
+Status:  settled 2026-12-31
+Decides: ovpn-import
+
+An `.ovpn` had to lie on the machine already, which a phone or an operator elsewhere cannot
+arrange. `ncfg tunnel add FILE` and the window's `add a VPN...` take one as they take a
+`wg-quick` file, and `openvpn { config }` is a path **or `@secret:NAME`**.
+
+**It is kept as a secret, whole** (0046 stands: netcfgd takes no meaning from it). It usually
+holds a private key, and the store has everything the file needs: root-only, a cleaned name,
+never written over unasked, `secret_put`'s tier. Only the `file` provider can hold one; others
+are refused at compile. 65536 bytes at most. A bare `auth-user-pass` asks on a console nobody
+is at, so the login is asked for, and is the language's own `username` and `password`, the
+latter stored as `NAME.login`: no tunnel's name has a dot, so removing one never takes another's.
+
+**Who may: the `root` tier, here or from another host whose `remote { root }` opens it, and it
+gains no program run as root by it.** 0327's content gate stands whole: hooks, probes, `run_as`
+and a *path* to an `.ovpn` are uid 0's on this machine, the last with its scripts and unread.
+`@secret:NAME` is ordinary there **because nothing in a kept file can run a program, load a
+library, or read or write another file**. It is held to a list of directives, each looked up in
+openvpn(8) and `options.c`, uid 0's own included; a word not on it is refused. An allow-list,
+since the next openvpn has a script option this one has not (`dns-updown` came with 2.7).
+
+- **Read as openvpn reads it** (`client/ncfg_ovpn.c`): blanks, a leading `--`, comments, CRLF,
+  `setenv opt X`, inline blocks and `<connection>`. What cannot be read plainly is refused and
+  not guessed at: a quote or a backslash in the first word, a control byte, a line past 254
+  bytes. **A long line inside a block is one of these**: openvpn takes it in pieces of 255, so a
+  `</ca>` 255 bytes in ends the block for openvpn, and what follows is directives.
+  `tests/live/openvpn.sh` asks the real openvpn about each spelling; 6500 random files beside
+  it had none where openvpn read `up` and this did not (2.6.14).
+- **The look that counts is the daemon's, at each start**, since `secret_put` replaces a file the
+  document names already. **openvpn is given a copy** of the bytes that were looked at,
+  `<run>/openvpn/IFACE.ovpn`, 0600, gone with the tunnel: given the store's own file, a
+  `secret_put` could land between the look and openvpn's read, and openvpn reads its file again
+  at a `SIGHUP`. A descriptor would not survive that. The clients look too, to say it early.
+- **A tunnel that is up is left alone** when its file is replaced by one that is refused: it runs
+  what was allowed, and the plan says so. The digest that notices an edit (0053) is of the
+  bytes that are started from.
+- **The refusal names the line and never quotes it**, nor a first word that is none of openvpn's:
+  it may be a key gone astray. `ca ca.crt` is refused as a file that did not come with it.
+  Providers' `up .../update-resolv-conf` and `script-security`, and a `log` or `status`, are what
+  a tunnel here does without, netcfgd setting the DNS and the routes itself: `--leave-out`, or
+  a question in the window, takes the file in without those lines, naming each. Not
+  `tls-verify`, which is a check.
+
+Rejected: letting the `root` tier have the scripts, as the first form of this did, 0327 saying
+that tier *is* root: it is about what a tier can reach, and the gate about the direct route. And
+`--script-security 1`, since netcfgd's own `--route-up` needs 2 and the file may set it.
+
+`ncfg tunnel remove` and the window's `remove VPN`, new for both kinds, take the file, the
+login and the drop-in; a file at a path is its owner's and is left.
+
 ## 10.1156 A Wi-Fi network as a QR code, shared and taken {#wifi-code}
 
 Status:  settled 2026-12-31

@@ -1329,6 +1329,8 @@ typedef struct {
 	ncfg_secret_t                *tunnel_passwords[NCFG_MAIN_TUNNELS_MAX];
 	char                          tunnel_reports[NCFG_MAIN_TUNNELS_MAX]
 	                                            [NCFG_MAIN_LOOP_PATH_MAX];
+	/* What each `.ovpn` netcfgd keeps itself holds; NULL for one at a path. */
+	ncfg_secret_t                *tunnel_files[NCFG_MAIN_TUNNELS_MAX];
 	/* Each PPPoE session, the same way and for the same reason: the password
 	 * is owned here so that closing an executor wipes it. */
 	ncfg_service_session_t        sessions[NCFG_MAIN_SESSIONS_MAX];

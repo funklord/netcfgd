@@ -232,6 +232,14 @@ char *ncfg_secret_path_for(const ncfg_secret_resolver_t *resolver,
     size_t err_size);
 
 /*
+ * The bytes of an openvpn `config` that is `@secret:NAME` (10.1157), read once,
+ * so that what is looked at is what openvpn is given. NULL with the reason where
+ * they cannot be had, one others can read included.
+ */
+ncfg_secret_t *ncfg_secret_openvpn_file(const ncfg_secret_resolver_t *resolver, const char *config,
+    char *err, size_t err_size);
+
+/*
  * Whether a name can be a block label, a filename and a secret name at once.
  *
  * It has to be all three and the strictest wins, and it is checked **inside**

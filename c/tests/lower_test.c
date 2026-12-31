@@ -3319,6 +3319,17 @@ static void kind_cases(void)
 		    device->kind.openvpn.password != NULL, "  as a path and a login");
 		ncfg_document_free(document);
 	}
+	/* 10.1157: a file netcfgd was sent, kept among its secrets. */
+	document = compiles("device tun0 { openvpn { config = \"@secret:file:work\" } }\n",
+	    "a stored .ovpn compiles");
+	if (document) {
+		device = device_named(document, "tun0");
+		check(device && ncfg_openvpn_stored(device->kind.openvpn.config) &&
+		    strcmp(device->kind.openvpn.config, "@secret:work") == 0, "  as its name");
+		ncfg_document_free(document);
+	}
+	refuses("device tun0 { openvpn { config = \"@secret:pass:work\" } }\n",
+	    "no other secret provider", "one another provider would hold is refused");
 	refuses("device tun0 { openvpn { config = \"w.ovpn\" } }\n", "is not an absolute path",
 	    "a relative .ovpn path is refused");
 	/* OpenVPN prompts on the console for whichever is missing, and a daemon

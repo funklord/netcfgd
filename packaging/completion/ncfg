@@ -127,7 +127,7 @@ _ncfg_words() {
 	esac
 }
 _ncfg_options() {
-	printf '%s\n' --allow-disruption --at --config-dir --confirm-within --factory-dir --help --in --json --no-rollback --oneshot --reason --replace --restart-wedged --run-dir --strand-credentials --yes -h
+	printf '%s\n' --allow-disruption --at --config-dir --confirm-within --factory-dir --help --in --json --leave-out --no-rollback --oneshot --reason --replace --restart-wedged --run-dir --strand-credentials --yes -h
 	case " $* " in
 	*' wifi add '*) printf '%s\n' --anonymous-identity --ca-cert --client-cert --eap --guests --hidden --id --identity --interface --metric --open --owe --phase2 --wpa2 --wpa3 ;;
 	*' control set '*) printf '%s\n' --view --laptop --admin ;;

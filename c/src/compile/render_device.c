@@ -219,7 +219,7 @@ static void render_openvpn(const ncfg_openvpn_config_t *openvpn, const char *nam
 		return;
 	}
 	/* `lower_kind.c` requires it absolute, for the reason a probe command is. */
-	if (openvpn->config[0] != '/') {
+	if (openvpn->config[0] != '/' && !ncfg_openvpn_stored(openvpn->config)) {
 		ncfg_render_refuse(missing, "device", name,
 		    "an openvpn config `%s`, which is not an absolute path", openvpn->config);
 		return;

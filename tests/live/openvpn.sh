@@ -620,6 +620,73 @@ else
 fi
 check "and then there is nothing to do again" \
 	"$("$ncfg" plan 2>&1 | grep -c 'nothing to do' || true)" "1"
+settle
+
+# ------------------------------------------- a file netcfgd was given to keep
+
+# `ncfg tunnel add` (10.1157): the file goes among the secrets as it came, openvpn
+# is handed a copy of what netcfgd looked at, and removing the VPN removes both.
+printf 'client\nremote vpn.example 1194\n<key>\nprivate\n</key>\n' > "$work/kept.ovpn"
+echo '# nothing here' > "$work/etc/netcfgd.conf"
+"$ncfg" tunnel add "$work/kept.ovpn" > "$work/added.txt" 2>&1 || true
+check "a file given to netcfgd is kept as it came, for root alone" \
+	"$(cmp "$work/kept.ovpn" "$work/etc/secrets/kept" 2>&1 && stat -c %a "$work/etc/secrets/kept")" "600"
+check "it is off until somebody turns it on" \
+	"$("$ncfg" plan 2>&1 | grep -c 'backend.start kept' || true)" "0"
+sed -i 's/enabled = false/enabled = true/' "$work/etc/conf.d/kept.conf"
+: > "$FAKE_OPENVPN_LOG"
+"$ncfg" apply > "$work/kept.txt" 2>&1 || true
+check "and then openvpn is handed netcfgd's copy of it" \
+	"$(grep -c -- "--config $work/run/openvpn/kept.ovpn " "$FAKE_OPENVPN_LOG" || true)" "1"
+check "which is what was kept, for root alone" \
+	"$([ "$(cat "$work/run/openvpn/kept.ovpn")" = "$(cat "$work/kept.ovpn")" ] && stat -c %a "$work/run/openvpn/kept.ovpn")" "600"
+
+# Replaced behind `ncfg tunnel add`'s back, by the request itself: the document
+# names it already, and netcfgd's own look before each start is what is left.
+waited=0
+while [ ! -s "$work/run/openvpn/kept.pid" ] && [ "$waited" -lt 50 ]; do
+	waited=$((waited + 1))
+	sleep 0.1
+done
+printf 'client\nremote vpn.example 1194\n--up "/tmp/x"' | "$ncfg" secret set kept --replace > "$work/replaced.txt" 2>&1 || true
+check "one replaced by a file that runs a program is stored" \
+	"$(grep -c -- '--up' "$work/etc/secrets/kept" || true)" "1"
+check "and the tunnel that is up is left alone, saying so" \
+	"$("$ncfg" plan 2>&1 | grep -c 'may not be used' || true)" "1"
+kill -9 "$(cat "$work/run/openvpn/kept.pid")" 2>/dev/null || true
+sleep 0.3
+: > "$FAKE_OPENVPN_LOG"
+"$ncfg" apply > "$work/refused.txt" 2>&1 || true
+check "but openvpn is never started from it" \
+	"$(grep -c -- '--config' "$FAKE_OPENVPN_LOG" || true)" "0"
+check "which is said, with the line" \
+	"$(grep -q 'line 3 .up.' "$work/refused.txt" && echo said || echo unsaid)" "said"
+"$ncfg" tunnel remove kept > "$work/removed.txt" 2>&1 || true
+check "removing the VPN removes the file netcfgd kept" \
+	"$([ -e "$work/etc/secrets/kept" ] || [ -e "$work/etc/conf.d/kept.conf" ] && echo there || echo gone)" "gone"
+"$ncfg" apply > /dev/null 2>&1 || true
+
+# ------------------------------------------- what the real openvpn reads as `up`
+
+# netcfgd's reading of a line against openvpn's own (10.1157): each spelling here
+# openvpn 2.6 takes for `up`, and `ncfg tunnel add` has to refuse. An `up` with
+# nothing after it is an error openvpn stops at, so no tunnel and no script runs.
+real=/usr/sbin/openvpn
+if [ -x "$real" ]; then
+	long=$(printf '%0255d' 0)
+	for odd in 'up' '--up' '\t  up\r' '\v\fup' '"up"' "'--up'" 'setenv opt up' 'setenv "opt" up' \
+		'--<ca>\nx\n</ca>x\nup' '<ca> # x\nx\n\t</ca>\nup' "<ca>\\n$long</ca>\\nup" \
+		'<connection>\nremote x\nup\n</connection>' '\357\273\277up'; do
+		case "$odd" in '\357'*) printf "$odd\nclient\n" ;; *) printf "client\nremote x\n$odd\n" ;; esac > "$work/odd.ovpn"
+		read_as=$(timeout 5 "$real" --config "$work/odd.ovpn" 2>&1 < /dev/null |
+			grep -c 'parameter(s) in .*: up (' || true)
+		added=refused
+		"$ncfg" tunnel add "$work/odd.ovpn" > "$work/odd.txt" 2>&1 && added=taken
+		check "openvpn reads \`$(printf '%.40s' "$odd" | tr -d '\\')\` as up, and it is refused" "$read_as $added" "1 refused"
+	done
+else
+	echo "openvpn.sh: no openvpn at $real, so its reading of a line was not compared"
+fi
 
 echo
 if [ "$failures" -eq 0 ]; then

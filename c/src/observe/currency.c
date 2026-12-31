@@ -47,11 +47,13 @@
  */
 #include "ncfg/observe.h"
 
+#include "../../../client/ncfg_ovpn.h"
 #include "observe_internal.h"
 
 #include "ncfg/base.h"
 #include "ncfg/hooks.h"
 #include "ncfg/hostapd.h"
+#include "ncfg/log.h"
 #include "ncfg/login.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/secrets.h"
@@ -345,18 +347,42 @@ static void access_point_currency(ncfg_observed_backend_t *backend, const char *
  * every apply, for ever, while the daemon went on running what it started with.
  */
 static void tunnel_currency(ncfg_observed_backend_t *backend, const char *run_dir,
-    const ncfg_document_t *desired)
+    const ncfg_document_t *desired, const ncfg_secret_resolver_t *secrets)
 {
 	const char *config = tunnel_config_on(desired, backend->interface);
 	char        path[NCFG_OPENVPN_PATH_MAX];
 	char        current[NCFG_SHA256_HEX_SIZE];
+	char        why[NCFG_ERROR_MAX] = "";
 	char       *recorded;
 	int         have;
 
 	if (!config) {
 		return;
 	}
-	have = ncfg_openvpn_hash_of(config, current, sizeof(current));
+	/* An observer given no store has not looked, so it says nothing of a
+	 * stored one: "cannot be read" would be about itself. */
+	if (ncfg_openvpn_stored(config) && !secrets) {
+		return;
+	}
+	if (ncfg_openvpn_stored(config)) {
+		/* One a start would refuse counts as one that cannot be read: the
+		 * tunnel that is up runs what was allowed, and stopping it to be
+		 * refused a new one would only take it down (10.1157). */
+		ncfg_secret_t *file = ncfg_secret_openvpn_file(secrets, config, why, sizeof(why));
+
+		have = file && ncfg_ovpn_allowed(ncfg_secret_expose(file), ncfg_secret_length(file), why,
+		    sizeof(why));
+		if (have) {
+			ncfg_sha256_hex(ncfg_secret_expose(file), ncfg_secret_length(file), current);
+		} else {
+			ncfg_log_emitf("observe", NCFG_LOG_VERBOSE, "the OpenVPN file kept for %s could not be "
+			    "started from now, so its tunnel is left with the one it has: %s",
+			    backend->interface, why);
+		}
+		ncfg_secret_free(file);
+	} else {
+		have = ncfg_openvpn_hash_of(config, current, sizeof(current));
+	}
 	backend->config_present.has = 1;
 	backend->config_present.value = have;
 	if (!ncfg_openvpn_config_hash_path(run_dir, backend->interface, path, sizeof(path), NULL,
@@ -484,7 +510,7 @@ int ncfg_observe_currency(ncfg_observed_t *observed, const char *run_dir,
 			}
 			access_point_currency(backend, run_dir, desired, secrets);
 		} else if (backend->kind == NCFG_BACKEND_OPENVPN) {
-			tunnel_currency(backend, run_dir, desired);
+			tunnel_currency(backend, run_dir, desired, secrets);
 		} else if (backend->kind == NCFG_BACKEND_STATION) {
 			station_currency(backend, run_dir, desired, secrets);
 		}

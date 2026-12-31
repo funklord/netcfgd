@@ -566,7 +566,7 @@ static ncfg_document_t *every_shape(void)
 	device = &document->devices[2];
 	device->name = own("vpn0");
 	device->kind.kind = NCFG_KIND_OPENVPN;
-	device->kind.openvpn.config = own("/etc/openvpn/work.ovpn");
+	device->kind.openvpn.config = own("@secret:openvpn-file");
 	device->kind.openvpn.password = ref_to("openvpn-password");
 
 	/* A modem's SIM PIN (10.1045). */
@@ -666,6 +666,7 @@ static void a_credential_in_every_shape_is_found(const char *config_dir)
 		{ "wg-preshared", "interface wg0 (peer hub)" },
 		{ "pppoe-password", "interface ppp0" },
 		{ "openvpn-password", "interface vpn0" },
+		{ "openvpn-file", "interface vpn0 (OpenVPN file)" },
 		{ "sim-pin", "device wwan0 (SIM PIN)" },
 		{ "wired-8021x", "interface eth0 (802.1X)" },
 		{ "wired-client-key", "interface eth0 (802.1X client key)" },

@@ -58,6 +58,7 @@
 #include "ncfg/base.h"
 #include "ncfg/hooks.h"
 #include "ncfg/openvpn.h"
+#include "ncfg/sha256.h"
 
 #include "testdir.h"
 
@@ -505,6 +506,72 @@ static void the_credentials_go_in_a_file_and_never_on_the_command_line(const cha
 	      sizeof(message)) &&
 	    !testdir_exists(auth),
 	    "a tunnel started without credentials removes the ones an earlier document left");
+}
+
+/*
+ * A file netcfgd keeps is looked at when openvpn is started from it, whoever put
+ * it there, and openvpn is given what was looked at (10.1157).
+ */
+static void a_kept_file_is_held_to_what_runs_nothing(const char *base)
+{
+	static const char good[] = "client\r\nremote vpn.example 1194\r\n<key>\r\n" CANARY "\r\n</key>";
+	static const char *const bad[] = {
+		"client\nup /tmp/x\n", "client\r\n--up /tmp/x\r\n", "client\n\"up\" /tmp/x\n",
+		"plugin /tmp/x.so\n", "tls-verify /tmp/x\n", "script-security 3\n", "engine x\n",
+		"providers x\n", "config /tmp/x\n", "log /etc/x\n", "writepid /etc/x\n", "ca /etc/shadow\n",
+		"setenv PATH /tmp\n", "setenv opt up /tmp/x\n", "auth-user-pass /etc/x\n",
+		"<connection>\nremote x\nup /tmp/x\n</connection>\n", "no-such-word\n"
+	};
+	char  run[512];
+	char  report[1024];
+	char  fake[1024];
+	char  seen[1024];
+	char  kept_at[NCFG_OPENVPN_PATH_MAX];
+	char  hash[NCFG_OPENVPN_PATH_MAX];
+	char  digest[NCFG_SHA256_HEX_SIZE];
+	char  body[4096];
+	char  message[NCFG_ERROR_MAX];
+	char *held;
+	size_t at;
+
+	(void)testdir_in(base, "kept", run, sizeof(run));
+	check(mkdir(run, 0755) == 0, "a run directory for a kept file");
+	(void)testdir_in(run, "reported-vpn3", report, sizeof(report));
+	(void)testdir_in(run, "fake-openvpn", fake, sizeof(fake));
+	(void)testdir_in(run, "arguments", seen, sizeof(seen));
+	(void)snprintf(body, sizeof(body), "#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\nexit 0\n", seen);
+	check(write_program(fake, body), "the stand-in daemon is written");
+	check(ncfg_openvpn_kept_path(run, "vpn3", kept_at, sizeof(kept_at), NULL, 0), "the kept path");
+
+	for (at = 0; at < sizeof(bad) / sizeof(bad[0]); at++) {
+		message[0] = '\0';
+		check(!ncfg_openvpn_start_kept(run, "vpn3", bad[at], strlen(bad[at]), NULL, NULL, report, fake,
+		    message, sizeof(message)) && strstr(message, "line ") != NULL &&
+		    !testdir_exists(seen) && !testdir_exists(kept_at), bad[at]);
+		(void)kept(message);
+	}
+	check(!ncfg_openvpn_start_kept(run, "vpn3", "client\0\nup /tmp/x\n", 18u, NULL, NULL, report, fake,
+	    message, sizeof(message)) && !testdir_exists(seen), "nor one with a zero byte in it");
+
+	message[0] = '\0';
+	check(ncfg_openvpn_start_kept(run, "vpn3", good, strlen(good), NULL, NULL, report, fake, message,
+	    sizeof(message)), "one with nothing of the kind is started from");
+	held = testdir_read(kept_at, NULL);
+	check_text(held, good, "  from a copy of just the bytes that were looked at");
+	free(held);
+	check(testdir_mode(kept_at) == 0600, "  which root alone can read");
+	held = testdir_read(seen, NULL);
+	(void)snprintf(body, sizeof(body), "--config\n%s\n", kept_at);
+	check(held && strncmp(held, body, strlen(body)) == 0 && !strstr(held, CANARY),
+	    "  and is what openvpn is given");
+	free(held);
+	ncfg_sha256_hex(good, strlen(good), digest);
+	(void)ncfg_openvpn_config_hash_path(run, "vpn3", hash, sizeof(hash), NULL, 0);
+	held = testdir_read(hash, NULL);
+	check(held && strncmp(held, digest, strlen(digest)) == 0, "  their digest on record");
+	free(held);
+	check(ncfg_openvpn_stop(run, "vpn3", report, message, sizeof(message)) && !testdir_exists(kept_at),
+	    "stopping the tunnel takes the copy away");
 }
 
 /*
@@ -1351,6 +1418,7 @@ int main(void)
 	the_script_parses_and_reports(base);
 	the_tunnel_is_started_with_the_flags_that_carry_the_design(base);
 	the_credentials_go_in_a_file_and_never_on_the_command_line(base);
+	a_kept_file_is_held_to_what_runs_nothing(base);
 	a_daemon_that_will_not_start_is_quoted(base);
 	the_greeting_is_not_mistaken_for_an_answer(base);
 	a_daemon_slow_to_exit_is_waited_for(base);

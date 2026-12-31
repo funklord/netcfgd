@@ -156,8 +156,11 @@ typedef struct {
  */
 typedef struct {
 	const char *iface;
-	/* The `.ovpn` netcfgd hands over unread. */
+	/* The `.ovpn` as the document names it: a path, handed over unread, or
+	 * `@secret:NAME`, and then what it holds. */
 	const char *config;
+	const char *kept;
+	size_t      kept_length;
 	/* NULL for a tunnel that authenticates without them. */
 	const char *username;
 	const char *password;

@@ -22,6 +22,7 @@
 #include "../ncfg_client.h"
 #include "../ncfg_fuzznet.h"
 #include "../ncfg_json.h"
+#include "../ncfg_ovpn.h"
 #include "../ncfg_wgquick.h"
 #include "../ncfg_wifi_code.h"
 
@@ -4131,6 +4132,144 @@ static void a_providers_file_is_a_tunnel(void)
 	    wgquick_gives("client\nremote x 1194\n", 0, "line 1 is not"), why);
 }
 
+static int ovpn_allows(const char *text, char *why, size_t size)
+{
+	why[0] = '\0';
+	return ncfg_ovpn_allowed(text, strlen(text), why, size);
+}
+
+/* What openvpn runs as root is not in a file netcfgd keeps (0327, 10.1157). */
+static void a_kept_openvpn_file_runs_nothing(void)
+{
+	static const char provider[] = "\xef\xbb\xbf# a provider's\r\nclient\r\ndev tun\r\nproto udp\r\n"
+	    "remote a.example 1194 udp\r\nremote b.example 443 tcp\r\nremote-random\r\nresolv-retry infinite\r\n"
+	    "nobind\r\npersist-key\r\npersist-tun\r\nuser nobody\r\ngroup nogroup\r\ncipher AES-256-GCM\r\n"
+	    "data-ciphers \"AES-256-GCM:AES-128-GCM\"\r\nauth SHA512\r\nauth-nocache\r\ntls-client\r\n"
+	    "tls-version-min 1.2 or-highest\r\nremote-cert-tls server\r\nverify-x509-name 'vpn a' name\r\n"
+	    "key-direction 1\r\ncomp-lzo no\r\nreneg-sec 0\r\nmssfix 1450\r\nverb 3 # quiet\r\nmute 20\r\n"
+	    "auth-user-pass\r\nredirect-gateway def1 ipv6\r\npull-filter ignore \"route-ipv6 \"\r\n"
+	    "setenv opt block-outside-dns\r\nhttp-proxy p.example 8080 auto\r\n"
+	    "<connection>\r\nremote c.example\r\nproto tcp\r\n</connection>\r\n"
+	    "<ca>\r\nup /in/a/block\r\n</ca>\r\n<tls-crypt>\r\nx\r\n  </tls-crypt> and so on\r\n";
+	static const char *const runs[] = {
+		"up /tmp/x", "down /tmp/x", "route-up /tmp/x", "route-pre-down /tmp/x", "ipchange /tmp/x",
+		"plugin /tmp/x.so", "tls-verify /tmp/x", "auth-user-pass-verify /tmp/x via-env",
+		"client-connect /tmp/x", "learn-address /tmp/x", "iproute /tmp/x", "script-security 3",
+		"dns-updown /tmp/x", "tls-crypt-v2-verify /tmp/x", "engine /tmp/x", "providers /tmp/x",
+		"pkcs11-providers /tmp/x", "setenv PATH /tmp", "setenv-safe a b", "setenv opt up /tmp/x",
+		"config /tmp/x", "cd /tmp", "chroot /tmp", "log /etc/x", "log-append /etc/x", "status /etc/x",
+		"writepid /etc/x", "management /tmp/x unix", "tmp-dir /tmp", "askpass /tmp/x", "dev-node /tmp/x",
+		"ca /tmp/x", "cert x.crt", "key x.key", "pkcs12 x", "tls-auth ta.key 1", "ca [inline]",
+		"crl-verify /tmp/x", "auth-user-pass /tmp/x", "http-proxy h 1 /tmp/x", "http-proxy h 1 auto x",
+		"socks-proxy h 1 /tmp/x", "no-such-word", "remote a 1 udp /tmp/x",
+		/* How else openvpn reads one, and what is not to be read plainly. */
+		"--up /tmp/x", "  \t--up /tmp/x", "\r\v\fup /tmp/x", "\"up\" /tmp/x", "'up' /tmp/x", "u\\p /tmp/x",
+		"\\up /tmp/x", "\"--up\" /tmp/x", "up\t/tmp/x\r", "UP /tmp/x", "verb \"3", "verb 3\\", "verb \x01",
+		"<up>\nx\n</up>", "<ca>\nx", "--<ca>\nx\n</ca>\nup /tmp/x", "<ca> # x\nx\n\t</ca>x\nup /tmp/x",
+		"<ca>\nx\n< /ca>\n</ca>\nup /tmp/x", "</connection>", "<ca> x",
+		"<connection>\nremote x\nup /tmp/x\n</connection>", "<connection>\nremote x\n<ca>\nx\n</ca>\n</connection>",
+		"<connection>\nremote x"
+	};
+	char   file[1024];
+	char   piece[320];
+	char   why[NCFG_ERROR_MAX];
+	char   left[256];
+	char  *without;
+	size_t at;
+
+	printf("\n-- what a kept OpenVPN file may hold (10.1157)\n");
+	ok("what a provider hands out is allowed", ovpn_allows(provider, why, sizeof(why)), why);
+	for (at = 0; at < sizeof(runs) / sizeof(runs[0]); at++) {
+		(void)snprintf(file, sizeof(file), "client\nremote x\n%s\n", runs[at]);
+		ok(runs[at], !ovpn_allows(file, why, sizeof(why)) && !strstr(why, "/tmp") && !strstr(why, "no-such"),
+		    why);
+	}
+	/* A long line comes to openvpn in pieces, and the second begins with the end tag. */
+	memset(piece, 'A', 255);
+	piece[255] = '\0';
+	(void)snprintf(file, sizeof(file), "<ca>\n%s</ca>\nup /tmp/x\n</ca>\n", piece);
+	ok("a block whose end only openvpn would see is refused", !ovpn_allows(file, why, sizeof(why)), why);
+	(void)snprintf(file, sizeof(file), "<pkcs12>\n%s%s\n</pkcs12>\n", piece, piece);
+	ok("  and one long line of a key is not", ovpn_allows(file, why, sizeof(why)), why);
+	(void)snprintf(file, sizeof(file), "remote %s\n", piece);
+	ok("a line past openvpn's own limit is refused", !ovpn_allows(file, why, sizeof(why)), why);
+	ok("and a byte of nothing, which hides what is after it",
+	    !ncfg_ovpn_allowed("client\0\nup x\n", 13u, why, sizeof(why)), why);
+	without = ncfg_ovpn_without("client\nup /x\nremote x\n--down /x\nlog /y\n<ca>\nup\n</ca>\n", left, sizeof(left));
+	ok("what the tunnel does without is left out, and said",
+	    without && !strcmp(without, "client\nremote x\n<ca>\nup\n</ca>\n") &&
+	    !strcmp(left, "line 2 `up`, line 4 `down`, line 5 `log`"), left);
+	free(without);
+	ok("  but not where something else is wrong, a check of the server's least of all",
+	    !ncfg_ovpn_without("up /x\ntls-verify /x\n", left, sizeof(left)) &&
+	    !ncfg_ovpn_without("up /x\nca ca.crt\n", left, sizeof(left)) &&
+	    !ncfg_ovpn_without("client\n", left, sizeof(left)), left);
+}
+
+static void an_openvpn_file_is_kept_unread(void)
+{
+	static const char file[] = "# work\r\nclient\r\ndev tun\nremote vpn.example 1194\n<ca>\nup /in/a/block\n"
+	    "</ca>\n<key>\nSECRET\n</key>\n";
+	static const char elsewhere[] = "client\nremote x\nca ca.crt\n--key  me.key\ncert [inline]\n"
+	    "up /etc/x.sh\nauth-user-pass login.txt\n;pkcs12 no.p12\n";
+	ncfg_wgquick_t    taken;
+	char             *huge = malloc(NCFG_OVPN_MAX + 2u);
+	char              name[16];
+	char              why[NCFG_ERROR_MAX] = "";
+
+	printf("\n-- an OpenVPN file (10.1157)\n");
+	ok("it is told from a wg-quick one, and from what is neither",
+	    ncfg_ovpn_is(file) && ncfg_ovpn_is(elsewhere) &&
+	    !ncfg_ovpn_is("[Interface]\nPrivateKey = x\n[Peer]\nremote = 1\n") && !ncfg_ovpn_is("hello\n") &&
+	    !ncfg_ovpn_is("<ca>\nremote x\n</ca>\n") && !ncfg_ovpn_is(""), "");
+	ok("and named for its file",
+	    ncfg_wgquick_name_of("/home/ann/work.ovpn", name, sizeof(name)) && !strcmp(name, "work"), "");
+	ok("the whole of it is a secret, as it came, and the drop-in names that",
+	    ncfg_ovpn_take("work", file, NULL, NULL, &taken, why, sizeof(why)) &&
+	    taken.secret_count == 1u && !strcmp(taken.secrets[0].name, "work") &&
+	    !strcmp(taken.secrets[0].value, file) && strstr(taken.text, "config = \"@secret:work\"") &&
+	    strstr(taken.text, "enabled = false") && !strstr(taken.text, "username") &&
+	    !strstr(taken.text, "SECRET") && !taken.notes[0], why);
+	ncfg_wgquick_free(&taken);
+	ok("one that refers to files is refused, naming each and never a value of it",
+	    !ncfg_ovpn_take("work", elsewhere, NULL, NULL, &taken, why, sizeof(why)) &&
+	    strstr(why, "line 3 `ca`: it names a file") && strstr(why, "line 4 `key`, line 5 `cert`, line 6") &&
+	    !strstr(why, "me.key"), why);
+	ok("one that would ask on a console is known, and one that names a file for it is not that",
+	    ncfg_ovpn_asks_login("client\nauth-user-pass\n") &&
+	    ncfg_ovpn_asks_login("auth-user-pass # yours\n") && !ncfg_ovpn_asks_login(elsewhere) &&
+	    !ncfg_ovpn_asks_login("<x>\nauth-user-pass\n</x>\n"), "");
+	ok("a login is the language's own, its name quoted and its password a secret",
+	    ncfg_ovpn_take("work", file, "a\"n\\n", "pass word", &taken, why, sizeof(why)) &&
+	    strstr(taken.text, "username = \"a\\\"n\\\\n\"") &&
+	    strstr(taken.text, "password = \"@secret:work.login\"") && !strstr(taken.text, "pass word") &&
+	    taken.secret_count == 2u && !strcmp(taken.secrets[1].name, "work.login") &&
+	    !strcmp(taken.secrets[1].value, "pass word"), why);
+	ncfg_wgquick_free(&taken);
+	ok("half a login, a line in one, and a name that is no interface are refused",
+	    !ncfg_ovpn_take("work", file, "ann", NULL, &taken, why, sizeof(why)) &&
+	    !ncfg_ovpn_take("work", file, "an\nn", "x", &taken, why, sizeof(why)) &&
+	    !ncfg_ovpn_take("work", file, "ann", "x\ny", &taken, why, sizeof(why)) &&
+	    !ncfg_ovpn_take("../work", file, NULL, NULL, &taken, why, sizeof(why)) &&
+	    !ncfg_ovpn_take("sixteen-letters-", file, NULL, NULL, &taken, why, sizeof(why)), "");
+	if (huge) {
+		size_t at;
+
+		memset(huge, '#', NCFG_OVPN_MAX + 1u);
+		for (at = 63u; at < NCFG_OVPN_MAX; at += 64u) {
+			huge[at] = '\n';
+		}
+		huge[NCFG_OVPN_MAX + 1u] = '\0';
+		ok("and one byte more than 65536",
+		    !ncfg_ovpn_take("work", huge, NULL, NULL, &taken, why, sizeof(why)) && strstr(why, "65536"), why);
+		huge[NCFG_OVPN_MAX] = '\0';
+		ok("  which itself is taken", ncfg_ovpn_take("work", huge, NULL, NULL, &taken, why, sizeof(why)),
+		    why);
+		ncfg_wgquick_free(&taken);
+	}
+	free(huge);
+}
+
 /* A network written as a code, and the code read back into the same one. */
 static int code_round(const char *ssid, const char *passphrase, int hidden, const char *wanted)
 {
@@ -4282,6 +4421,8 @@ int main(int argc, char **argv)
 	const char *witness = (argc > 1) ? argv[1] : "../doc/schema/socket.json";
 
 	a_providers_file_is_a_tunnel();
+	an_openvpn_file_is_kept_unread();
+	a_kept_openvpn_file_runs_nothing();
 	a_network_is_a_code();
 	reader_accepts_the_witness(witness);
 	reader_reads_what_it_should();

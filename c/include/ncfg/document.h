@@ -793,10 +793,15 @@ typedef struct {
  * OpenVPN configuration language permanently behind the first.
  */
 typedef struct {
-	char             *config; /* passed to `openvpn --config`, never read */
+	/* An absolute path, passed to `openvpn --config` and never read, or
+	 * `@secret:NAME` for a file netcfgd keeps itself (10.1157). */
+	char             *config;
 	char              *username;
 	ncfg_secret_ref_t *password;
 } ncfg_openvpn_config_t;
+
+/* The NAME of a `config` netcfgd keeps among its secrets, or NULL for a path. */
+const char *ncfg_openvpn_stored(const char *config);
 
 typedef struct {
 	char             *parent;

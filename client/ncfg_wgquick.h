@@ -32,7 +32,7 @@ typedef struct {
 } ncfg_wgquick_t;
 
 /*
- * A tunnel's name out of a file's: its last part without `.conf`, where that can
+ * A tunnel's name out of a file's: its last part without `.conf` or `.ovpn`, where that can
  * name an interface. 0 where it cannot, and somebody has to choose one.
  */
 int ncfg_wgquick_name_of(const char *path, char *out, size_t out_size);

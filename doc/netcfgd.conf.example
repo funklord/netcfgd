@@ -2478,7 +2478,11 @@
 #}
 
 # AN OPENVPN TUNNEL, configured by the file OpenVPN already understands.
-# netcfgd starts it and takes the address it reports.
+# netcfgd starts it and takes the address it reports. `config` is a path, or
+# `@secret:NAME` for a file netcfgd keeps itself, which is what `ncfg tunnel add
+# FILE.ovpn` and the window write: the whole file is stored as a secret, since it
+# usually holds a private key. Such a file may run no script and name no other file;
+# one at a path may, and only root on this machine can name it.
 
 #device tun0 {
 #	openvpn {

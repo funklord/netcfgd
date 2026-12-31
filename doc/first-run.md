@@ -1041,8 +1041,16 @@ ncfg tunnel down office
 sudo ncfg tunnel remove office       # its keys too
 ```
 
-In the window it is *add a VPN...* under *machine*, *devices*, and *bring up* and
-*take down* beside it. The tray's menu has it under *VPN*.
+In the window it is *add a VPN...* under *machine*, *devices*, and *bring up*,
+*take down* and *remove VPN* beside it. The tray's menu has it under *VPN*.
+
+An OpenVPN file goes the same way, `office.ovpn`, with `--identity NAME` where it
+asks for a login. It is stored as a secret, and it has to hold everything itself: a
+`ca ca.crt` that refers to a file beside it is refused, with the line. So is anything
+that has openvpn run a program. Many providers' files run a script for the DNS, which
+netcfgd sets itself; `--leave-out` takes the file in without such lines, and says which.
+A file that needs its scripts is put on the machine by root and named by its path, as
+`openvpn { config = "/etc/openvpn/office.conf" }`.
 
 It is off until you turn it on, and stays as you left it through a restart. With
 `AllowedIPs = 0.0.0.0/0` everything goes through it while it is on, and only its own

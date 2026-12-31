@@ -411,6 +411,49 @@ static void a_tunnel_started_from_this_file_is_current(void)
 	ncfg_document_free(document);
 }
 
+/* 10.1157: one netcfgd keeps itself is digested where the store has it. */
+static void a_stored_file_is_looked_at_in_the_store(void)
+{
+	char             path[640];
+	char             digest[NCFG_SHA256_HEX_SIZE];
+	ncfg_observed_t *observed = observed_with("open_vpn", "vpn0", 1);
+	ncfg_document_t *document = document_of(VPN_DEVICE("@secret:work"), "");
+	char             message[NCFG_ERROR_MAX] = "";
+
+	(void)snprintf(path, sizeof(path), "%s/work", resolver.secrets_dir);
+	if (!observed || !document || !testdir_write(path, "remote a\n", 9u) || chmod(path, 0600) != 0) {
+		check(0, "the fixtures for a stored `.ovpn` read");
+	} else {
+		/* The store's reader takes the last newline off, and that is what is started. */
+		ncfg_sha256_hex("remote a", 8u, digest);
+		(void)write_hash_record("vpn0", digest);
+		(void)ncfg_observe_currency(observed, run_dir, &resolver, document, message, sizeof(message));
+		check(observed->backends[0].config_matches.has && observed->backends[0].config_matches.value,
+		    "a stored `.ovpn` is the one the tunnel was started from");
+		(void)testdir_write(path, "remote b\n", 9u);
+		(void)ncfg_observe_currency(observed, run_dir, &resolver, document, message, sizeof(message));
+		check(observed->backends[0].config_matches.has && !observed->backends[0].config_matches.value,
+		    "  and a replaced one is noticed");
+		(void)testdir_write(path, "remote b\nup /tmp/x\n", 19u);
+		(void)ncfg_observe_currency(observed, run_dir, &resolver, document, message, sizeof(message));
+		check(observed->backends[0].config_present.has && !observed->backends[0].config_present.value,
+		    "  one replaced by what no start would take leaves the tunnel that is up alone");
+		(void)unlink(path);
+		(void)ncfg_observe_currency(observed, run_dir, &resolver, document, message, sizeof(message));
+		check(observed->backends[0].config_present.has && !observed->backends[0].config_present.value,
+		    "  and one taken away is said to be missing");
+	}
+	ncfg_observed_free(observed);
+	observed = observed_with("open_vpn", "vpn0", 1);
+	if (observed && document) {
+		(void)ncfg_observe_currency(observed, run_dir, NULL, document, message, sizeof(message));
+		check(!observed->backends[0].config_present.has && !observed->backends[0].config_matches.has,
+		    "  and with no store to look in, nothing is said of it");
+	}
+	ncfg_observed_free(observed);
+	ncfg_document_free(document);
+}
+
 static void a_file_the_document_names_and_nobody_can_read(void)
 {
 	char             devices[1024];
@@ -591,6 +634,7 @@ int main(void)
 	what_cannot_be_compared_says_nothing();
 	a_wpa3_access_point_s_secrets_are_compared();
 	a_tunnel_started_from_this_file_is_current();
+	a_stored_file_is_looked_at_in_the_store();
 	a_file_the_document_names_and_nobody_can_read();
 	nothing_that_identifies_a_passphrase_is_written_down();
 	a_station_holding_owe_and_8021x_is_current();

@@ -557,6 +557,24 @@ ncfg_secret_t *ncfg_secret_resolve(const ncfg_secret_resolver_t *resolver,
 	}
 }
 
+ncfg_secret_t *ncfg_secret_openvpn_file(const ncfg_secret_resolver_t *resolver, const char *config,
+    char *err, size_t err_size)
+{
+	const char       *name = ncfg_openvpn_stored(config);
+	char              copy[128];
+	ncfg_secret_ref_t reference = { NCFG_SECRET_PROVIDER_FILE, copy };
+
+	if (!name || !ncfg_secret_name_usable(name, err, err_size)) {
+		return NULL;
+	}
+	if (!resolver || !resolver->secrets_dir) {
+		ncfg_error_set(err, err_size, "there is no secrets directory to find `%s` in", name);
+		return NULL;
+	}
+	(void)snprintf(copy, sizeof(copy), "%s", name);
+	return ncfg_secret_resolve(resolver, &reference, NULL, err, err_size);
+}
+
 char *ncfg_secret_path_for(const ncfg_secret_resolver_t *resolver,
     const ncfg_cert_source_t *source, const char *role, ncfg_secret_error_t *why, char *err,
     size_t err_size)

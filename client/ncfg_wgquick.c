@@ -180,7 +180,8 @@ int ncfg_wgquick_name_of(const char *path, char *out, size_t out_size)
 	const char *name = slash ? slash + 1 : path;
 	size_t      length = strlen(name);
 
-	if (length > 5u && strcmp(name + length - 5u, ".conf") == 0) {
+	if (length > 5u && (strcmp(name + length - 5u, ".conf") == 0 ||
+	    strcmp(name + length - 5u, ".ovpn") == 0)) {
 		length -= 5u;
 	}
 	/* The kernel's fifteen bytes, and what a drop-in's name may hold. */

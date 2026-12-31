@@ -12,6 +12,7 @@
  * a public key: each of those is accepted by this language and rejected by the
  * kernel at apply time, with an error that names neither the key nor the line.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -951,7 +952,45 @@ drop:
 }
 
 /*
- * An `openvpn { }` block, which is a path and nothing else.
+ * Where an `.ovpn` is: a path as it was written, or `@secret:NAME` for one kept
+ * under `secrets/` (10.1157), which a whole file with a private key in it is.
+ * Only there: openvpn is given a path, and no other provider has one.
+ */
+static char *openvpn_file(ncfg_lower_ctx_t *ctx, const ncfg_ast_value_t *value)
+{
+	ncfg_secret_ref_t reference;
+	char             *text = ncfg_as_string(ctx, value);
+	char             *kept;
+	size_t            size;
+
+	if (!text || strncmp(text, "@secret:", 8u) != 0) {
+		return text;
+	}
+	free(text);
+	memset(&reference, 0, sizeof(reference));
+	if (!ncfg_as_secret(ctx, value, &reference)) {
+		return NULL;
+	}
+	if (reference.provider != NCFG_SECRET_PROVIDER_FILE) {
+		ncfg_diag(ctx, value->span,
+		    "an openvpn `config` is a path or `@secret:NAME`, a file `ncfg tunnel add` stored: "
+		    "openvpn opens it itself, so no other secret provider can hold one");
+		free(reference.name);
+		return NULL;
+	}
+	size = strlen(reference.name) + sizeof("@secret:");
+	kept = malloc(size);
+	if (kept) {
+		(void)snprintf(kept, size, "@secret:%s", reference.name);
+	} else {
+		ncfg_lower_oom(ctx);
+	}
+	free(reference.name);
+	return kept;
+}
+
+/*
+ * An `openvpn { }` block, which is a file's place and nothing else.
  *
  * Deliberately one key. Decision 0046: `openvpn --help` lists 253 top-level
  * options, so netcfgd expressing the surface would be a second OpenVPN
@@ -973,7 +1012,10 @@ static int lower_openvpn(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 
 		if (strcmp(key, "config") == 0 || strcmp(key, "file") == 0) {
 			free(config.config);
-			config.config = ncfg_as_string(ctx, assignment->value);
+			config.config = openvpn_file(ctx, assignment->value);
+			if (!config.config) {
+				goto drop;
+			}
 		} else if (strcmp(key, "username") == 0 || strcmp(key, "user") == 0) {
 			free(config.username);
 			config.username = ncfg_as_string(ctx, assignment->value);
@@ -1010,7 +1052,7 @@ static int lower_openvpn(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	}
 	/* Absolute, because netcfgd's working directory is not the operator's and
 	 * a relative path here would resolve somewhere nobody chose. */
-	if (config.config[0] != '/') {
+	if (config.config[0] != '/' && !ncfg_openvpn_stored(config.config)) {
 		ncfg_diag(ctx, block->span,
 		    "`%s` is not an absolute path: netcfgd runs from no particular directory, so the "
 		    ".ovpn needs a full path", config.config);

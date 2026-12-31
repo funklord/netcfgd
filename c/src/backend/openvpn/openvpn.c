@@ -2,12 +2,13 @@
  * openvpn.c -- a tunnel's lifecycle, and the script that reports what it
  * negotiated.
  *
- * See `openvpn.h` for why this module never reads the operator's `.ovpn`, what
+ * See `openvpn.h` for why this module never reads an `.ovpn` for meaning, what
  * the report script is for, and why nothing listening is not nothing running.
  */
 #include "ncfg/openvpn.h"
 
 #include "../backend_internal.h"
+#include "../../../../client/ncfg_ovpn.h"
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
 #include "ncfg/hooks.h"
@@ -92,6 +93,22 @@ int ncfg_openvpn_config_hash_path(const char *run, const char *iface, char *out,
 {
 	return ncfg_backend_path(out, out_size, run, "openvpn", iface, ".ovpn.sha256", err,
 	    err_size);
+}
+
+int ncfg_openvpn_kept_path(const char *run, const char *iface, char *out, size_t out_size,
+    char *err, size_t err_size)
+{
+	return ncfg_backend_path(out, out_size, run, "openvpn", iface, ".ovpn", err, err_size);
+}
+
+/* Netcfgd's copy of a file it keeps, gone: it usually holds a private key. */
+static void forget_kept(const char *run, const char *iface)
+{
+	char kept[NCFG_OPENVPN_PATH_MAX];
+
+	if (ncfg_openvpn_kept_path(run, iface, kept, sizeof(kept), NULL, 0)) {
+		(void)unlink(kept);
+	}
 }
 
 char *ncfg_openvpn_binary(void)
@@ -398,7 +415,7 @@ static int write_auth(const char *run, const char *iface, const char *username,
 	return ok;
 }
 
-int ncfg_openvpn_start(const char *run, const char *iface, const char *config,
+static int start_from(const char *run, const char *iface, const char *config,
     const char *username, const char *password, const char *report, const char *program,
     char *err, size_t err_size)
 {
@@ -565,6 +582,54 @@ int ncfg_openvpn_start(const char *run, const char *iface, const char *config,
 	return 0;
 }
 
+int ncfg_openvpn_start(const char *run, const char *iface, const char *config,
+    const char *username, const char *password, const char *report, const char *program,
+    char *err, size_t err_size)
+{
+	if (iface) {
+		/* One an earlier document had netcfgd keep. */
+		forget_kept(run, iface);
+	}
+	return start_from(run, iface, config, username, password, report, program, err, err_size);
+}
+
+int ncfg_openvpn_start_kept(const char *run, const char *iface, const char *text, size_t length,
+    const char *username, const char *password, const char *report, const char *program,
+    char *err, size_t err_size)
+{
+	char dir[NCFG_OPENVPN_PATH_MAX];
+	char kept[NCFG_OPENVPN_PATH_MAX];
+	char why[NCFG_ERROR_MAX] = "";
+
+	if (!iface || !text) {
+		ncfg_error_set(err, err_size, "a tunnel was started without an interface or its file");
+		return 0;
+	}
+	/* **Here, and of these bytes**, whoever stored them and whatever was
+	 * checked when they were: `secret_put` replaces a file a document names
+	 * already, and this is the last look before root runs openvpn on it. */
+	if (!ncfg_ovpn_allowed(text, length, why, sizeof(why))) {
+		ncfg_log_emitf("openvpn", NCFG_LOG_ERROR, "the file netcfgd keeps for %s is refused, and "
+		    "openvpn is not started: %s", iface, why);
+		ncfg_error_set(err, err_size, "openvpn is not started on %s, for what the file netcfgd "
+		    "keeps for it has in it: %s", iface, why);
+		return 0;
+	}
+	if (!ncfg_openvpn_run_dir(run, dir, sizeof(dir), err, err_size) ||
+	    !ncfg_backend_make_dir(dir, 0755, err, err_size) ||
+	    !ncfg_openvpn_kept_path(run, iface, kept, sizeof(kept), err, err_size) ||
+	    !ncfg_backend_write_file(kept, text, length, 0600, err, err_size)) {
+		return 0;
+	}
+	ncfg_log_emitf("openvpn", NCFG_LOG_VERBOSE, "the file netcfgd keeps for %s has nothing in it "
+	    "but what one may, %lu bytes; openvpn is given %s", iface, (unsigned long)length, kept);
+	if (!start_from(run, iface, kept, username, password, report, program, err, err_size)) {
+		(void)unlink(kept);
+		return 0;
+	}
+	return 1;
+}
+
 pid_t ncfg_openvpn_running_pid(const char *run, const char *iface)
 {
 	char pid[NCFG_OPENVPN_PATH_MAX];
@@ -604,6 +669,7 @@ static void forget_tunnel(const char *run, const char *iface, const char *socket
 	if (socket_path) {
 		(void)unlink(socket_path);
 	}
+	forget_kept(run, iface);
 	/* And the credentials, which have nothing left to authenticate. */
 	if (ncfg_openvpn_auth_path(run, iface, auth, sizeof(auth), NULL, 0)) {
 		(void)unlink(auth);
@@ -667,6 +733,7 @@ static int stop_by_pid(const char *run, const char *iface, char *err, size_t err
 		if (pid_file[0] != '\0') {
 			(void)unlink(pid_file);
 		}
+		forget_kept(run, iface);
 		return 1;
 	}
 	if (!ncfg_process_terminate(pid, err, err_size)) {
@@ -694,6 +761,7 @@ static int stop_by_pid(const char *run, const char *iface, char *err, size_t err
 	if (pid_file[0] != '\0') {
 		(void)unlink(pid_file);
 	}
+	forget_kept(run, iface);
 	if (ncfg_openvpn_auth_path(run, iface, auth, sizeof(auth), NULL, 0)) {
 		(void)unlink(auth);
 	}

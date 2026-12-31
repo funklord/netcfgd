@@ -13,6 +13,7 @@
 
 extern "C" {
 #include "ncfg_fuzznet.h"
+#include "ncfg_ovpn.h"
 #include "ncfg_wgquick.h"
 }
 
@@ -3403,14 +3404,26 @@ bool ncfg_connection::set_slot_member(const QString &slot, const QString &addres
 	return true;
 }
 
-bool ncfg_connection::add_tunnel(const QString &name, const QByteArray &text, QString *left_out,
-    QString *error)
+bool ncfg_connection::add_tunnel(const QString &name, const QByteArray &text, const QString &user,
+    const QString &password, QString *left_out, QString *error)
 {
-	ncfg_wgquick_t tunnel;
-	char           why[NCFG_ERROR_MAX] = "";
-	size_t         stored = 0;
+	ncfg_wgquick_t   tunnel;
+	char             why[NCFG_ERROR_MAX] = "";
+	size_t           stored = 0;
+	const QByteArray called = name.toUtf8();
+	const QByteArray who = user.toUtf8();
+	const QByteArray word = password.toUtf8();
 
-	if (!ncfg_wgquick_read(name.toUtf8().constData(), text.constData(), &tunnel, why, sizeof(why))) {
+	if (text.contains('\0') ||
+	    !(ncfg_ovpn_is(text.constData())
+	            ? ncfg_ovpn_take(called.constData(), text.constData(),
+	                  user.isEmpty() ? nullptr : who.constData(),
+	                  user.isEmpty() ? nullptr : word.constData(), &tunnel, why, sizeof(why))
+	            : ncfg_wgquick_read(called.constData(), text.constData(), &tunnel, why, sizeof(why)))) {
+		if (!why[0]) {
+			*error = tr("This is no VPN's file: it is not text.");
+			return false;
+		}
 		*error = QString::fromUtf8(why);
 		return false;
 	}
@@ -3432,6 +3445,31 @@ bool ncfg_connection::add_tunnel(const QString &name, const QByteArray &text, QS
 	}
 	ncfg_wgquick_free(&tunnel);
 	return ok;
+}
+
+/* The order `ncfg tunnel remove` has: off first, since what is in no configuration
+ * goes only with the next apply and would carry everything until then; then its
+ * switch, which would name no interface; then itself; then what it kept. */
+bool ncfg_connection::remove_tunnel(const QString &name, QString *error)
+{
+	if (written_by_hand(name)) {
+		*error = tr("\"%1\" was not added as a file here, so its configuration is taken away "
+		            "where it was written.").arg(name);
+		return false;
+	}
+	const QString changed = QStringLiteral("tunnel-%1").arg(name);
+	if (!set_tunnel(name, false, error) ||
+	    (!written_by_hand(changed) && !config_delete(changed, error)) || !config_delete(name, error) ||
+	    !secret_delete(name, error) || !secret_delete(QStringLiteral("%1.login").arg(name), error)) {
+		return false;
+	}
+	/* Absent is success, so each that it can have had is asked for. */
+	for (int peer = 1; peer <= 64; peer++) {
+		if (!secret_delete(QStringLiteral("%1-psk%2").arg(name).arg(peer), error)) {
+			return false;
+		}
+	}
+	return true;
 }
 
 bool ncfg_connection::set_tunnel(const QString &interface, bool activate, QString *error)

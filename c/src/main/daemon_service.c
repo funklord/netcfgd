@@ -254,6 +254,7 @@ size_t ncfg_main_tunnels_of(ncfg_main_world_t *world, const ncfg_document_t *des
 		const ncfg_device_t         *device = &desired->devices[i];
 		const ncfg_openvpn_config_t *config;
 		ncfg_secret_t               *password = NULL;
+		ncfg_secret_t               *file = NULL;
 		char                         message[NCFG_ERROR_MAX];
 
 		if (device->kind.kind != NCFG_KIND_OPENVPN || !device->name) {
@@ -312,6 +313,18 @@ size_t ncfg_main_tunnels_of(ncfg_main_world_t *world, const ncfg_document_t *des
 				continue;
 			}
 		}
+		message[0] = '\0';
+		if (ncfg_openvpn_stored(config->config)) {
+			file = ncfg_secret_openvpn_file(&world->secrets, config->config, message,
+			    sizeof(message));
+			if (!file) {
+				ncfg_log_emitf("apply", NCFG_LOG_ERROR,
+				    "the OpenVPN file for the tunnel on %s cannot be had, so this executor "
+				    "will refuse to start it: %s", device->name, message);
+				ncfg_secret_free(password);
+				continue;
+			}
+		}
 		if (!ncfg_state_report_path(world->run_dir, device->name,
 		    world->tunnel_reports[taken], (size_t)NCFG_MAIN_LOOP_PATH_MAX, message,
 		    sizeof(message))) {
@@ -319,11 +332,15 @@ size_t ncfg_main_tunnels_of(ncfg_main_world_t *world, const ncfg_document_t *des
 			    "the tunnel on %s has nowhere to report what it was given: %s",
 			    device->name, message);
 			ncfg_secret_free(password);
+			ncfg_secret_free(file);
 			continue;
 		}
 		world->tunnel_passwords[taken] = password;
+		world->tunnel_files[taken] = file;
 		world->tunnels[taken].iface = device->name;
 		world->tunnels[taken].config = config->config;
+		world->tunnels[taken].kept = file ? ncfg_secret_expose(file) : NULL;
+		world->tunnels[taken].kept_length = file ? ncfg_secret_length(file) : 0u;
 		world->tunnels[taken].username = config->username;
 		/* `ncfg_secret_expose` is named so that every use of it is one grep
 		 * away. This is one of them: the value goes into a struct the executor
@@ -611,6 +628,8 @@ void ncfg_main_service_release(ncfg_main_world_t *world)
 	for (at = 0; at < world->tunnel_count; at++) {
 		ncfg_secret_free(world->tunnel_passwords[at]);
 		world->tunnel_passwords[at] = NULL;
+		ncfg_secret_free(world->tunnel_files[at]);
+		world->tunnel_files[at] = NULL;
 	}
 	world->tunnel_count = 0;
 	for (at = 0; at < world->session_count; at++) {

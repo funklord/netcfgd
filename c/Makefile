@@ -82,7 +82,7 @@ SRCS = $(filter-out src/main/%,$(wildcard src/*/*.c)) $(wildcard src/*/*/*.c)
 # One source, two builds, two objects. The file is still shared; only the
 # output is ours.
 SHARED_SRCS = ../client/ncfg_json.c ../client/ncfg_fuzznet.c ../client/ncfg_wgquick.c \
-	      ../client/ncfg_snapshot.c ../client/ncfg_wifi_code.c \
+	      ../client/ncfg_snapshot.c ../client/ncfg_wifi_code.c ../client/ncfg_ovpn.c \
 	      ../client/ncfg_fuzznet_call.c
 SHARED_OBJS = $(notdir $(SHARED_SRCS:.c=.o))
 
@@ -559,6 +559,8 @@ test: $(TESTS) tests/threads_at $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
 	timeout 200 sh tests/socket_policy.sh || fail="$$fail tests/socket_policy.sh"; \
 	echo "== tests/wifi_code.sh"; \
 	timeout 90 sh tests/wifi_code.sh || fail="$$fail tests/wifi_code.sh"; \
+	echo "== tests/tunnel_file.sh"; \
+	timeout 210 sh tests/tunnel_file.sh || fail="$$fail tests/tunnel_file.sh"; \
 	[ -z "$$fail" ] || { echo "c: failed:$$fail"; exit 1; }
 	@echo "c: every check passed"
 

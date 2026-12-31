@@ -495,7 +495,7 @@ void ncfg_plan_stale_tunnel(ncfg_builder_t *builder, const ncfg_device_t *device
 	}
 	if (backend->config_present.has && !backend->config_present.value) {
 		ncfg_plan_warnf(builder->plan, device->name,
-		    "the openvpn configuration for %s cannot be read, so netcfgd cannot tell "
+		    "the openvpn configuration for %s cannot be read or may not be used, so netcfgd cannot tell "
 		    "whether the running tunnel still matches it -- the tunnel is left alone "
 		    "rather than dropped, and it is still running the file it was started with",
 		    device->name);

@@ -10,6 +10,7 @@
 #include "table_view.h"
 
 extern "C" {
+#include "ncfg_ovpn.h"
 #include "ncfg_wgquick.h"
 }
 
@@ -17,6 +18,7 @@ extern "C" {
 #include <QFileDialog>
 #include <QHash>
 #include <QInputDialog>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QStringList>
 #include <QVBoxLayout>
@@ -65,6 +67,11 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 	tunnel_down_button->setObjectName(QStringLiteral("tunnel_down"));
 	tunnel_down_button->setEnabled(false);
 	table->add_control(tunnel_down_button);
+	remove_vpn_button = new QPushButton(tr("remove VPN"), this);
+	remove_vpn_button->setObjectName(QStringLiteral("tunnel_remove"));
+	remove_vpn_button->setEnabled(false);
+	table->add_control(remove_vpn_button);
+	connect(remove_vpn_button, &QPushButton::clicked, this, &ncfg_devices_view::remove_vpn);
 
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
@@ -92,6 +99,8 @@ void ncfg_devices_view::selection_changed()
 	                    kind == QStringLiteral("openvpn");
 	tunnel_up_button->setEnabled(tunnel);
 	tunnel_down_button->setEnabled(tunnel);
+	/* strongSwan's is not a file's that was added here. */
+	remove_vpn_button->setEnabled(tunnel && kind != QStringLiteral("xfrm"));
 }
 
 void ncfg_devices_view::tunnel_up()
@@ -228,8 +237,8 @@ void ncfg_devices_view::new_device()
 void ncfg_devices_view::add_vpn()
 {
 	const QString path = QFileDialog::getOpenFileName(this,
-	    QStringLiteral("the WireGuard file of the VPN's provider"), QString(),
-	    QStringLiteral("WireGuard (*.conf);;everything (*)"));
+	    tr("the file of the VPN's provider"), QString(),
+	    tr("WireGuard or OpenVPN (*.conf *.ovpn);;everything (*)"));
 	if (!path.isEmpty()) {
 		add_vpn_file(path);
 	}
@@ -239,31 +248,97 @@ void ncfg_devices_view::add_vpn_file(const QString &path)
 {
 	QFile file(path);
 	if (!file.open(QIODevice::ReadOnly)) {
-		emit reported(QStringLiteral("could not read %1").arg(path));
+		emit reported(tr("could not read %1").arg(path));
 		return;
 	}
-	const QByteArray text = file.read(65536);
-	char             held[16];
-	QString          name;
+	/* One byte more than is taken, so that a longer file is refused, not cut. */
+	QByteArray text = file.read(NCFG_OVPN_MAX + 1);
+	if (text.size() > int(NCFG_OVPN_MAX)) {
+		emit reported(tr("%1 is longer than the 65536 bytes a VPN's file may have").arg(path));
+		return;
+	}
+	char    held[16];
+	QString name;
 	if (ncfg_wgquick_name_of(path.toUtf8().constData(), held, sizeof(held))) {
 		name = QString::fromUtf8(held);
 	} else {
-		name = ncfg_ask_text(this, QStringLiteral("add a VPN"),
-		    QStringLiteral("a name for it, at most fifteen letters, digits, - and _"),
+		name = ncfg_ask_text(this, tr("add a VPN"),
+		    tr("a name for it, at most fifteen letters, digits, - and _"),
 		    QLineEdit::Normal, QString(), nullptr)
 		           .trimmed();
 		if (name.isEmpty()) {
 			return;
 		}
 	}
+	/* What a file netcfgd keeps may not have, left out where the VPN does without
+	 * it and somebody says so (10.1157). Anything else is refused further on. */
+	char which[256];
+	if (!text.contains('\0') && ncfg_ovpn_is(text.constData())) {
+		char *without = ncfg_ovpn_without(text.constData(), which, sizeof(which));
+		if (without) {
+			text = QByteArray(without);
+			for (volatile char *at = without; *at; at++) {
+				*at = '\0';
+			}
+			free(without);
+			QMessageBox box(QMessageBox::Question, QStringLiteral("netcfgd"),
+			    tr("This VPN's file has openvpn run scripts, or keep a log of its own, which netcfgd "
+			       "does not allow a file it keeps: %1.\n\nnetcfgd sets the DNS and the routes "
+			       "itself. Add the VPN without these lines?").arg(QString::fromUtf8(which)),
+			    QMessageBox::Cancel | QMessageBox::Yes, this);
+			box.setDefaultButton(QMessageBox::Cancel);
+			if (ncfg_exec(&box) != QMessageBox::Yes) {
+				return;
+			}
+		}
+	}
+	/* An OpenVPN file may leave the login to a console, and netcfgd has none. */
+	QString user;
+	QString password;
+	if (ncfg_ovpn_is(text.constData()) && ncfg_ovpn_asks_login(text.constData())) {
+		user = ncfg_ask_text(this, tr("add a VPN"), tr("This VPN asks for a login. Your name there:"),
+		    QLineEdit::Normal, QString(), nullptr);
+		if (user.isEmpty()) {
+			return;
+		}
+		password = ncfg_ask_text(this, tr("add a VPN"), tr("The password for \"%1\":").arg(user),
+		    QLineEdit::Password, QString(), nullptr);
+		if (password.isEmpty()) {
+			return;
+		}
+	}
 	QString left_out;
 	QString error;
-	if (!connection->add_tunnel(name, text, &left_out, &error)) {
+	if (!connection->add_tunnel(name, text, user, password, &left_out, &error)) {
 		emit reported(error);
 		return;
 	}
-	emit reported(QStringLiteral("added %1, which is off: `bring up` turns it on%2")
+	emit reported(tr("added %1, which is off: `bring up` turns it on%2")
 	        .arg(name, left_out.isEmpty() ? QString() : QStringLiteral(" -- ") + left_out));
+	emit changed();
+	refresh();
+}
+
+void ncfg_devices_view::remove_vpn()
+{
+	const QString name = table->selected_cell(0);
+	if (name.isEmpty()) {
+		return;
+	}
+	QMessageBox box(QMessageBox::Question, QStringLiteral("netcfgd"),
+	    tr("Remove the VPN \"%1\"?\n\nIt is turned off, and its file, its keys and its login "
+	       "are deleted.").arg(name),
+	    QMessageBox::Cancel | QMessageBox::Yes, this);
+	box.setDefaultButton(QMessageBox::Cancel);
+	if (ncfg_exec(&box) != QMessageBox::Yes) {
+		return;
+	}
+	QString error;
+	if (!connection->remove_tunnel(name, &error)) {
+		emit reported(error);
+		return;
+	}
+	emit reported(tr("removed %1; its device goes with the next apply").arg(name));
 	emit changed();
 	refresh();
 }

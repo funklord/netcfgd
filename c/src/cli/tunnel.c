@@ -3,8 +3,10 @@
  *
  * A VPN as its provider hands it out, a `wg-quick` file, taken in whole: its keys
  * as secrets and the rest as a drop-in of the tunnel's name (project.md 10.975).
- * What the file becomes is `client/ncfg_wgquick.c`'s, which the window shares;
- * here is where it is read from and what is put back when it cannot be kept.
+ * Or an OpenVPN one, kept unread as a secret itself (10.1157). What the file
+ * becomes is `client/ncfg_wgquick.c`'s and `ncfg_ovpn.c`'s, which the window
+ * shares; here is where it is read from and what is put back when it cannot be
+ * kept.
  *
  * At the `root` tier, since it writes configuration and credentials. Turning the
  * tunnel on and off afterwards is the `laptop` one's (0329).
@@ -17,6 +19,7 @@
 #include "ncfg/secrets.h"
 #include "subcommand_internal.h"
 
+#include "../../../client/ncfg_ovpn.h"
 #include "../../../client/ncfg_wgquick.h"
 
 #include <stdio.h>
@@ -78,7 +81,7 @@ static char *whole_file(const char *path, char *err, size_t err_size)
 	}
 	if (!file || !text || got == 0u || got > FILE_BYTES_MAX || strlen(text) != got) {
 		ncfg_error_set(err, err_size, !file ? "could not read %s" : got == 0u ?
-		    "%s is empty" : "%s is no wg-quick file: it is too long, or not text", path);
+		    "%s is empty" : "%s is no VPN's file: it is longer than 65536 bytes, or not text", path);
 		free(text);
 		text = NULL;
 	}
@@ -86,6 +89,75 @@ static char *whole_file(const char *path, char *err, size_t err_size)
 		(void)fclose(file);
 	}
 	return text;
+}
+
+/*
+ * TEXT, whichever kind it is, as the tunnel NAME. An OpenVPN file that leaves the
+ * login to a console is asked about here, there being none behind the daemon.
+ */
+static int taken_in(const char *name, const char *text, const ncfg_cli_options_t *options,
+    int from_stdin, ncfg_wgquick_t *out, char *err, size_t err_size)
+{
+	const char    *user = options->wifi.identity;
+	char          *password = NULL;
+	char          *without;
+	char           left[256];
+	char           why[NCFG_ERROR_MAX] = "";
+	volatile char *at;
+	int            ok;
+
+	memset(out, 0, sizeof(*out));
+	if (!ncfg_ovpn_is(text)) {
+		if (user) {
+			ncfg_error_set(err, err_size, "--identity is an OpenVPN login's, and this is no "
+			    "OpenVPN file");
+			return 0;
+		}
+		return ncfg_wgquick_read(name, text, out, err, err_size);
+	}
+	ncfg_log_emitf("cli", NCFG_LOG_VERBOSE, "taking %s in as an OpenVPN file of %lu bytes%s", name,
+	    (unsigned long)strlen(text), user ? ", with a login" : "");
+	/* What netcfgd would refuse to start, said while somebody is here to act on
+	 * it; its own look is the one that counts (10.1157). */
+	if (!ncfg_ovpn_allowed(text, strlen(text), why, sizeof(why))) {
+		without = ncfg_ovpn_without(text, left, sizeof(left));
+		if (without && options->tunnel_leave_out) {
+			ncfg_log_emitf("cli", NCFG_LOG_INFO, "taking %s in without %s", name, left);
+			ok = taken_in(name, without, options, from_stdin, out, err, err_size);
+			if (ok && !options->json) {
+				ncfg_out_writef("left out: %s\n", left);
+			}
+		} else {
+			ncfg_error_set(err, err_size, "%s%s%s", why, without ? ". Or --leave-out takes it in "
+			    "without " : "", without ? left : "");
+			ok = 0;
+		}
+		for (at = without; at && *at; at++) {
+			*at = '\0';
+		}
+		free(without);
+		return ok;
+	}
+	if (!user && ncfg_ovpn_asks_login(text)) {
+		ncfg_error_set(err, err_size, "this file has openvpn ask for a name and a password, and "
+		    "netcfgd has no console to ask on: give the name with --identity, and the password is "
+		    "asked for here and stored");
+		return 0;
+	}
+	if (user && from_stdin) {
+		ncfg_error_set(err, err_size, "the password is read from standard input, so with --identity "
+		    "the file is given by its path");
+		return 0;
+	}
+	if (user && !ncfg_cli_read_secret("password", &password, err, err_size)) {
+		return 0;
+	}
+	ok = ncfg_ovpn_take(name, text, user, password, out, err, err_size);
+	if (password) {
+		explicit_bzero(password, strlen(password));
+		free(password);
+	}
+	return ok;
 }
 
 static int add(const char **rest, size_t count, const ncfg_cli_options_t *options, char *err,
@@ -102,7 +174,7 @@ static int add(const char **rest, size_t count, const ncfg_cli_options_t *option
 
 	if (count == 0u || count > 2u) {
 		ncfg_error_set(err, err_size, "usage: ncfg tunnel add FILE [NAME], where FILE is what "
-		    "the VPN's provider hands out for WireGuard, or `-`");
+		    "the VPN's provider hands out for WireGuard or OpenVPN, or `-`");
 		return 0;
 	}
 	if (count == 2u ? snprintf(name, sizeof(name), "%s", rest[1]) >= (int)sizeof(name) :
@@ -115,7 +187,7 @@ static int add(const char **rest, size_t count, const ncfg_cli_options_t *option
 	if (!text) {
 		return 0;
 	}
-	ok = ncfg_wgquick_read(name, text, &tunnel, err, err_size);
+	ok = taken_in(name, text, options, strcmp(rest[0], "-") == 0, &tunnel, err, err_size);
 	for (at = text; *at; at++) {
 		*at = '\0';
 	}
@@ -189,6 +261,10 @@ static int take_away(const char **rest, size_t count, const ncfg_cli_options_t *
 	    !secret(options, name, NULL, err, err_size)) {
 		return 0;
 	}
+	(void)snprintf(other, sizeof(other), "%s.login", name);
+	if (!secret(options, other, NULL, err, err_size)) {
+		return 0;
+	}
 	/* Absent is success, so each that it can have had is asked for. */
 	for (peer = 1; peer <= 64; peer++) {
 		(void)snprintf(other, sizeof(other), "%s-psk%d", name, peer);
@@ -199,7 +275,7 @@ static int take_away(const char **rest, size_t count, const ncfg_cli_options_t *
 	if (options->json) {
 		ncfg_out_line("{\"ok\":true}");
 	} else {
-		ncfg_out_writef("it is off and its keys are gone; its device goes with the next `ncfg "
+		ncfg_out_writef("it is off and its file and keys are gone; its device goes with the next `ncfg "
 		    "apply`\n");
 	}
 	return 1;

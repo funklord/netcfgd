@@ -61,7 +61,10 @@ static const struct {
 	{ "probe", "args", NCFG_PRIV_PROBE },
 	/* An .ovpn file, read by openvpn as root. 0046 puts everything else in
 	 * that file, which is exactly why naming one is not an ordinary thing to
-	 * be able to do. */
+	 * be able to do. **Not `@secret:NAME`**, a file netcfgd was sent and
+	 * keeps: nothing in it can run a program, since openvpn is not started
+	 * from one that could (`ncfg_openvpn_start_kept`, 10.1157). So naming one is
+	 * as ordinary as naming any secret, and the gate has nothing to keep. */
 	{ "openvpn", "config", NCFG_PRIV_FOREIGN_CONFIG },
 	{ "openvpn", "file", NCFG_PRIV_FOREIGN_CONFIG },
 	/* 802.1X certificates and the key that goes with them. **Privileged only
@@ -273,7 +276,7 @@ static int block_file_outside(const ncfg_ast_value_t *value)
 	return 0;
 }
 
-/* Whether a `NCFG_PRIV_PATH` entry's value really names a path root opens. */
+/* Whether a path's entry, or a foreign configuration's, really names a path root opens. */
 static int path_is_privileged(const char *block, const ncfg_ast_value_t *value)
 {
 	if (strcmp(block, "block_list") == 0) {
@@ -411,7 +414,8 @@ static int walk_item(const ncfg_ast_item_t *item, const char *block,
 		    assignment_reason(block, item->as.assignment.key, &reason)) {
 			/* The entries in the table that are conditional, and they are
 			 * conditional on the value rather than the key. */
-			if (reason != NCFG_PRIV_PATH || path_is_privileged(block, value)) {
+			if ((reason != NCFG_PRIV_PATH && reason != NCFG_PRIV_FOREIGN_CONFIG) ||
+			    path_is_privileged(block, value)) {
 				if (!record(out, reason,
 				        joined(block, item->as.assignment.key),
 				        item->as.assignment.span)) {

@@ -77,6 +77,9 @@ the *direct* route -- a program netcfgd runs as root, chosen by the caller
 -- and nothing more; the comments no longer say it makes a tier safe.
 Keeping it costs nothing, and removing a protection is not something to do
 in passing. Its refusal says "uid 0" so it is not read as the tier.
+It stands whole for an `.ovpn` too: a path to one is uid 0's to name, and one
+netcfgd is sent and keeps as a secret is ordinary only because openvpn is not
+started from it where anything in it could run a program (project.md 10.1157).
 
 ## What this settles that was open
 

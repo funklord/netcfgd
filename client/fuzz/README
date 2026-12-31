@@ -19,6 +19,9 @@ already fuzzed from the daemon's side; the typed walk had nothing.
               keeps can fail to progress without failing.
     wifi_code a `WIFI:` code off somebody else's wall (`ncfg_wifi_code.c`): what is
               taken is a network, and what is written of it reads back the same
+    ovpn      an OpenVPN file, kept (`ncfg_ovpn.c`): the secret is its
+              bytes, and what comes out beside it is one device and one
+              interface, with nothing of the file in either
     wgquick   a VPN provider's file (`ncfg_wgquick.c`): whatever it holds, what
               comes out is the blocks that reader writes and no others.
 

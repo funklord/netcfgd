@@ -214,6 +214,13 @@ const char *ncfg_address_source_kind_name(int kind)
 	return ncfg_field_enum_name(&address_source_set, kind);
 }
 
+const char *ncfg_openvpn_stored(const char *config)
+{
+	static const char mark[] = "@secret:";
+
+	return config && strncmp(config, mark, sizeof(mark) - 1u) == 0 ? config + sizeof(mark) - 1u : NULL;
+}
+
 const char *ncfg_interface_kind_name(int kind)
 {
 	return ncfg_field_enum_name(&interface_kind_set, kind);

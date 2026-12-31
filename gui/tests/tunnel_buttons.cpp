@@ -12,6 +12,9 @@
  * socket, the daemon's judgement against the document, and the command it
  * starts. The daemon starts swanctl detached, so the record is waited for.
  *
+ * And an OpenVPN file taken in and taken out again (10.1157): its login asked
+ * for, what it lacks said, and nothing of it left behind.
+ *
  * HOW IT STOPS: one daemon, killed at the end; the wait for its socket is
  * bounded at ten seconds and each wait for the record at five.
  */
@@ -23,11 +26,15 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QLineEdit>
+#include <QDialog>
+#include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 
 #include <cstdio>
 
@@ -106,7 +113,7 @@ int main(int argc, char **argv)
 	QDir().mkpath(run);
 	QDir().mkpath(wpa);
 	if (!write_file(etc + QStringLiteral("/netcfgd.conf"),
-	        QStringLiteral("global { control { laptop = \"any\" } }\n"
+	        QStringLiteral("global { control { laptop = \"any\"; root = \"any\" } }\n"
 	                       "device ipsec0 {\n\txfrm { if_id = 7; connection = \"home\"; "
 	                       "child = \"all\" }\n}\n"
 	                       "device dum0 { kind = \"dummy\" }\n"
@@ -206,6 +213,78 @@ int main(int argc, char **argv)
 	    "take down says what it asked");
 	check(asked(log, QStringLiteral("--terminate")).section(QLatin1Char('\n'), -1),
 	    QStringLiteral("--terminate --ike home"), "  and strongSwan is asked to end it");
+
+	const auto reread = [&view]() {
+		QElapsedTimer waited;
+		view.refresh();
+		waited.start();
+		while (view.reading() && waited.elapsed() < 10000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		}
+	};
+	/* Answer the next dialogs in turn: a word for one with a field, Yes for
+	 * one with none. Each is looked for ten seconds at most. */
+	QStringList answers;
+	QTimer      answering;
+	int         looks = 0;
+	QObject::connect(&answering, &QTimer::timeout, [&answers, &answering, &looks]() {
+		auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+		if (answers.isEmpty() || ++looks > 1000) {
+			answering.stop();
+		} else if (dialog && dialog->isVisible()) {
+			if (auto *field = dialog->findChild<QLineEdit *>()) {
+				field->setText(answers.takeFirst());
+				dialog->accept();
+			} else {
+				answers.takeFirst();
+				dialog->done(QMessageBox::Yes);
+			}
+		}
+	});
+	const QString vpn = work.path() + QStringLiteral("/office.ovpn");
+	const QString stored = etc + QStringLiteral("/secrets/office");
+	const QString text = QStringLiteral("client\nremote vpn.example\nauth-user-pass\n");
+	write_file(vpn, QStringLiteral("client\nremote vpn.example\nca ca.crt\nup /x\n"));
+	view.add_vpn_file(vpn);
+	check(said.contains(QStringLiteral("line 3 `ca`")) && !QFile::exists(stored) ? QStringLiteral("refused")
+	                                                                             : said,
+	    QStringLiteral("refused"), "an OpenVPN file that needs another file is refused, with the line");
+	/* The first answer is to leaving the script out, the others the login. */
+	write_file(vpn, QStringLiteral("up /etc/openvpn/update-resolv-conf\n") + text);
+	answers << QStringLiteral("yes") << QStringLiteral("ann") << QStringLiteral("pass word");
+	answering.start(10);
+	view.add_vpn_file(vpn);
+	QFile kept(stored);
+	QFile login(stored + QStringLiteral(".login"));
+	check(kept.open(QIODevice::ReadOnly) ? QString::fromUtf8(kept.readAll()) : said, text,
+	    "and one that runs a script is kept without it, once somebody says so");
+	check(login.open(QIODevice::ReadOnly) ? QString::fromUtf8(login.readAll()).trimmed() : said,
+	    QStringLiteral("pass word"), "  with the login it asks for");
+	write_file(vpn, text + QString(65536, QLatin1Char('#')));
+	view.add_vpn_file(vpn);
+	check(said.contains(QStringLiteral("65536")) ? QStringLiteral("refused") : said,
+	    QStringLiteral("refused"), "one that is too long is refused, not cut");
+
+	auto *remove = view.findChild<QPushButton *>(QStringLiteral("tunnel_remove"));
+	reread();
+	check(QString::fromLatin1(select(table, QStringLiteral("ipsec0")) && !remove->isEnabled() ? "no" : "yes"),
+	    QStringLiteral("no"), "strongSwan's tunnel is not one to remove here");
+	select(table, QStringLiteral("wg9"));
+	answers << QStringLiteral("yes");
+	looks = 0;
+	answering.start(10);
+	remove->click();
+	check(said.contains(QStringLiteral("was not added as a file here")) ? QStringLiteral("refused") : said,
+	    QStringLiteral("refused"), "nor is one somebody wrote by hand");
+	select(table, QStringLiteral("office"));
+	answers << QStringLiteral("yes");
+	looks = 0;
+	answering.start(10);
+	remove->click();
+	check(QFile::exists(stored) || QFile::exists(stored + QStringLiteral(".login")) ||
+	              QFile::exists(etc + QStringLiteral("/conf.d/office.conf"))
+	          ? said : QStringLiteral("gone"),
+	    QStringLiteral("gone"), "and one taken in goes with its file and its login");
 
 	daemon.kill();
 	daemon.waitForFinished(5000);

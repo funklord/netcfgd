@@ -925,6 +925,11 @@ static int start_tunnel(const ncfg_service_t *service, const char *run_dir, cons
 	if (ncfg_openvpn_running_pid(run_dir, iface) > 0) {
 		return 1;
 	}
+	if (tunnel->kept) {
+		return ncfg_openvpn_start_kept(run_dir, iface, tunnel->kept, tunnel->kept_length,
+		    tunnel->username, tunnel->password, tunnel->report, service->openvpn_program, err,
+		    err_size);
+	}
 	return ncfg_openvpn_start(run_dir, iface, tunnel->config, tunnel->username,
 	    tunnel->password, tunnel->report, service->openvpn_program, err, err_size);
 }

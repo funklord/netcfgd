@@ -243,6 +243,16 @@ static void references_of(references_t *refs, const ncfg_document_t *document)
 		if (device->kind.kind == NCFG_KIND_OPENVPN && device->kind.openvpn.password) {
 			notef(refs, device->kind.openvpn.password, "interface %s", text(device->name));
 		}
+		/* And the `.ovpn` itself, where it is kept here (10.1157). */
+		if (device->kind.kind == NCFG_KIND_OPENVPN &&
+		    ncfg_openvpn_stored(device->kind.openvpn.config)) {
+			char              kept[128];
+			ncfg_secret_ref_t file = { NCFG_SECRET_PROVIDER_FILE, kept };
+
+			(void)snprintf(kept, sizeof(kept), "%s",
+			    ncfg_openvpn_stored(device->kind.openvpn.config));
+			notef(refs, &file, "interface %s (OpenVPN file)", text(device->name));
+		}
 		/* A modem's SIM PIN (10.1045). */
 		if (device->modem && device->modem->pin) {
 			notef(refs, device->modem->pin, "device %s (SIM PIN)", text(device->name));

@@ -1845,6 +1845,7 @@ static void a_tunnel_that_needs_no_password_still_starts(void)
 	ncfg_daemon_state_t state;
 	char                err[NCFG_ERROR_MAX];
 	char                run[512];
+	char                secret[640];
 
 	(void)snprintf(run, sizeof(run), "%s/tunnel-open", base);
 	testdir_mkdirp(run);
@@ -1862,7 +1863,27 @@ static void a_tunnel_that_needs_no_password_still_starts(void)
 	world.tunnel_count = ncfg_main_tunnels_of(&world, state.desired, NULL);
 	check(world.tunnel_count == 1u && world.tunnels[0].password == NULL,
 	    "a tunnel that authenticates without a password gets an entry carrying none");
+	check(world.tunnel_count == 1u && !world.tunnels[0].kept, "  and a path is handed over unread");
 	ncfg_main_service_release(&world);
+	ncfg_main_world_close(&world);
+	ncfg_document_free(state.desired);
+
+	/* One netcfgd keeps itself is read once, here, and started from that. */
+	(void)snprintf(secret, sizeof(secret), "%s/office", run);
+	(void)testdir_write(secret, "client\nup /x\n", 13u);
+	(void)chmod(secret, (mode_t)0600);
+	state.desired = document_of(
+	    "\"devices\":[{\"name\":\"vpn0\",\"kind\":{\"kind\":\"open_vpn\","
+	    "\"config\":\"@secret:office\"}}],"
+	    "\"interfaces\":[{\"name\":\"vpn0\",\"addressing\":[]}]");
+	(void)ncfg_main_world_open(&world, where_with_secrets(run, run), &state, NULL, NULL, err,
+	    sizeof(err));
+	world.tunnel_count = ncfg_main_tunnels_of(&world, state.desired, NULL);
+	check(world.tunnel_count == 1u && world.tunnels[0].kept && world.tunnels[0].kept_length == 12u &&
+	    strcmp(world.tunnels[0].kept, "client\nup /x") == 0,
+	    "and one netcfgd keeps comes with its bytes, for the start to judge");
+	ncfg_main_service_release(&world);
+	check(world.tunnel_files[0] == NULL, "  wiped with the service");
 	ncfg_main_world_close(&world);
 	ncfg_document_free(state.desired);
 }

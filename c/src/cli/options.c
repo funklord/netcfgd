@@ -101,9 +101,11 @@ static const char usage_text[] =
     "  ncfg tunnel up|down IFACE  turn a VPN on or off: a `wireguard` or `openvpn`\n"
     "                           device is held by a `switch`, an IPsec `xfrm` one is\n"
     "                           asked of strongSwan\n"
-    "  ncfg tunnel add FILE [NAME]  take in a WireGuard VPN as its provider hands\n"
-    "                           it out, a `wg-quick` file; `up` then turns it on\n"
-    "  ncfg tunnel remove NAME  take it out again, its keys too\n"
+    "  ncfg tunnel add FILE [NAME]  take in a VPN as its provider hands it out, a\n"
+    "                           `wg-quick` file or an OpenVPN one, which may run no\n"
+    "                           program; `--identity NAME` where it asks for a login.\n"
+    "                           `up` then turns it on\n"
+    "  ncfg tunnel remove NAME  take it out again, its file and keys too\n"
     "  ncfg switch show NAME     a `managed_switch` block's switch read over SNMP,\n"
     "                           its VLANs as a block writes them (10.1117)\n"
     "  ncfg switch neighbours NAME  what its ports hear over LLDP (10.1118)\n"
@@ -314,6 +316,8 @@ static const char usage_text[] =
     "  --strand-credentials DEV consent to unmanaging one device while leaving a\n"
     "                           key on it that cannot be revoked; repeatable.\n"
     "                           `on_unmanage = \"clear\"` is the durable answer\n"
+    "  --leave-out              `tunnel add`: an OpenVPN file without the lines that\n"
+    "                           run scripts or keep openvpn's log, saying which\n"
     "  -h, --help               this text\n"
     "\n"
     "options for `wifi add`:\n"
@@ -635,6 +639,8 @@ int ncfg_cli_parse(int count, char *const *arguments, ncfg_cli_options_t *option
 				return 0;
 			}
 			options->sys_class_net = value;
+		} else if (strcmp(argument, "--leave-out") == 0) {
+			options->tunnel_leave_out = 1;
 		} else if (strcmp(argument, "--identity") == 0) {
 			if (!(value = take_value("--identity", count, arguments, &index, err,
 			    err_size))) {
