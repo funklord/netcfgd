@@ -1035,6 +1035,8 @@ typedef struct {
 	const char *phase2;             /* the inner method, such as "mschapv2" */
 	const char *ca_cert;            /* name of a stored certificate; NULL to omit */
 	const char *client_cert;        /* name of a stored certificate; NULL to omit */
+	const char *domain_suffix_match; /* the server's names, `;` between them; NULL to omit */
+	const char *ca_certificate;      /* the CA itself as PEM, in place of `ca_cert`; or NULL */
 } ncfg_eap_t;
 
 /*

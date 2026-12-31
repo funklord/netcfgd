@@ -59,6 +59,8 @@ public:
 	/* A network's code, however it was read (10.1156): the form for adding a
 	 * network, filled in from it. Nothing is added until the person presses Add. */
 	void take_code(const QByteArray &code);
+	/* A university's `.eap-config` file (10.1188). */
+	void take_campus(const QByteArray &text);
 
 public slots:
 	/* Re-reads which interfaces are wireless and what the chosen one is
@@ -94,6 +96,7 @@ private slots:
 	void forget_selected();
 	void add_manually();
 	void import_saved();
+	void choose_campus();
 	/* The access points this machine *offers*, which is the other half of
 	 * wifi: a saved network is somewhere it joins, an access point is a
 	 * network it runs. */

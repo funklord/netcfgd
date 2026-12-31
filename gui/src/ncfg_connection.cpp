@@ -1065,6 +1065,8 @@ bool ncfg_connection::wifi_add(const QString &ssid, const QString &id,
 	QByteArray  phase2_bytes;
 	QByteArray  ca_cert_bytes;
 	QByteArray  client_cert_bytes;
+	QByteArray  server_bytes;
+	QByteArray  ca_bytes;
 	ncfg_eap_t  eap_fields = {};
 	if (eap) {
 		method_bytes = eap->method.toUtf8();
@@ -1085,6 +1087,10 @@ bool ncfg_connection::wifi_add(const QString &ssid, const QString &id,
 		eap_fields.ca_cert = eap->ca_cert.isEmpty() ? nullptr : ca_cert_bytes.constData();
 		eap_fields.client_cert =
 		    eap->client_cert.isEmpty() ? nullptr : client_cert_bytes.constData();
+		server_bytes = eap->server_names.toUtf8();
+		ca_bytes = eap->ca_certificate.toUtf8();
+		eap_fields.domain_suffix_match = eap->server_names.isEmpty() ? nullptr : server_bytes.constData();
+		eap_fields.ca_certificate = eap->ca_certificate.isEmpty() ? nullptr : ca_bytes.constData();
 		network.eap = &eap_fields;
 	}
 

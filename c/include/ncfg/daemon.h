@@ -2626,6 +2626,11 @@ typedef struct {
 	const char          *phase2;
 	const char          *ca_cert;
 	const char          *client_cert;
+	/* The names the server's certificate may have, `;` between them. */
+	const char          *domain_suffix_match;
+	/* A CA as PEM, stored as `ID-ca` and named by `ca_cert`, which is then NULL here. */
+	const char          *ca_pem;
+	size_t               ca_pem_length;
 	/* A block of this name is configured already. Asked for again word for
 	 * word, with another credential, that is a passphrase put right; anything
 	 * else is refused as a label that is taken (project.md 10.972). */

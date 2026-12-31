@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<EAPIdentityProviderList xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="eap-metadata.xsd">
+  <EAPIdentityProvider ID="example.ac.uk" namespace="urn:RFC4282:realm" lang="en" version="1">
+    <AuthenticationMethods>
+      <AuthenticationMethod>
+        <EAPMethod><Type>13</Type></EAPMethod>
+        <ServerSideCredential>
+          <CA format="X.509" encoding="base64">MIIBlTCCATugAwIBAgIUVyYqUt953aOoE0sdzlipxt/GB3owCgYIKoZIzj0EAwIwIDEeMBwGA1UEAwwVRXhhbXBsZSBVbml2ZXJzaXR5IENBMB4XDTI2MTIzMTExMzEyM1oXDTQ2MTIyNjExMzEyM1owIDEeMBwGA1UEAwwVRXhhbXBsZSBVbml2ZXJzaXR5IENBMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+n2hHqoukzqtmH187XSMcOF5B0qiwxByFappeWgdhEDlfGefkcJ5yiKAE/jrKm1/T5P1cszbrxyXIueduT2hfKNTMFEwHQYDVR0OBBYEFN37st3r8o9QsI801szQrWIt1YjCMB8GA1UdIwQYMBaAFN37st3r8o9QsI801szQrWIt1YjCMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIhAPMART2oyNIbgN26sAJXCVliQD6pu3uZYnJ3or3fVG0sAiBwXK7UbMpvUhKXnFmQ1Mwbkdbnxpsx6k5pwgBB5CMcFg==</CA>
+          <ServerID>radius1.example.ac.uk</ServerID><ServerID>radius2.example.ac.uk</ServerID>
+        </ServerSideCredential>
+        <ClientSideCredential>
+          <OuterIdentity>anonymous@example.ac.uk</OuterIdentity>
+          <InnerIdentitySuffix>example.ac.uk</InnerIdentitySuffix>
+          <InnerIdentityHint>true</InnerIdentityHint>
+        </ClientSideCredential>
+        
+      </AuthenticationMethod>
+      <AuthenticationMethod>
+        <EAPMethod><Type>21</Type></EAPMethod>
+        <ServerSideCredential>
+          <CA format="X.509" encoding="base64">MIIBlTCCATugAwIBAgIUVyYqUt953aOoE0sdzlipxt/GB3owCgYIKoZIzj0EAwIwIDEeMBwGA1UEAwwVRXhhbXBsZSBVbml2ZXJzaXR5IENBMB4XDTI2MTIzMTExMzEyM1oXDTQ2MTIyNjExMzEyM1owIDEeMBwGA1UEAwwVRXhhbXBsZSBVbml2ZXJzaXR5IENBMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+n2hHqoukzqtmH187XSMcOF5B0qiwxByFappeWgdhEDlfGefkcJ5yiKAE/jrKm1/T5P1cszbrxyXIueduT2hfKNTMFEwHQYDVR0OBBYEFN37st3r8o9QsI801szQrWIt1YjCMB8GA1UdIwQYMBaAFN37st3r8o9QsI801szQrWIt1YjCMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIhAPMART2oyNIbgN26sAJXCVliQD6pu3uZYnJ3or3fVG0sAiBwXK7UbMpvUhKXnFmQ1Mwbkdbnxpsx6k5pwgBB5CMcFg==</CA>
+          <ServerID>radius1.example.ac.uk</ServerID><ServerID>radius2.example.ac.uk</ServerID>
+        </ServerSideCredential>
+        <ClientSideCredential>
+          <OuterIdentity>anonymous@example.ac.uk</OuterIdentity>
+          <InnerIdentitySuffix>example.ac.uk</InnerIdentitySuffix>
+          <InnerIdentityHint>true</InnerIdentityHint>
+        </ClientSideCredential>
+        <InnerAuthenticationMethod><NonEAPAuthMethod><Type>1</Type></NonEAPAuthMethod></InnerAuthenticationMethod>
+      </AuthenticationMethod>
+      <AuthenticationMethod>
+        <EAPMethod><Type>25</Type></EAPMethod>
+        <ServerSideCredential>
+          <CA format="X.509" encoding="base64">MIIBlTCCATugAwIBAgIUVyYqUt953aOoE0sdzlipxt/GB3owCgYIKoZIzj0EAwIwIDEeMBwGA1UEAwwVRXhhbXBsZSBVbml2ZXJzaXR5IENBMB4XDTI2MTIzMTExMzEyM1oXDTQ2MTIyNjExMzEyM1owIDEeMBwGA1UEAwwVRXhhbXBsZSBVbml2ZXJzaXR5IENBMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+n2hHqoukzqtmH187XSMcOF5B0qiwxByFappeWgdhEDlfGefkcJ5yiKAE/jrKm1/T5P1cszbrxyXIueduT2hfKNTMFEwHQYDVR0OBBYEFN37st3r8o9QsI801szQrWIt1YjCMB8GA1UdIwQYMBaAFN37st3r8o9QsI801szQrWIt1YjCMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIhAPMART2oyNIbgN26sAJXCVliQD6pu3uZYnJ3or3fVG0sAiBwXK7UbMpvUhKXnFmQ1Mwbkdbnxpsx6k5pwgBB5CMcFg==</CA>
+          <ServerID>radius1.example.ac.uk</ServerID><ServerID>radius2.example.ac.uk</ServerID>
+        </ServerSideCredential>
+        <ClientSideCredential>
+          <OuterIdentity>anonymous@example.ac.uk</OuterIdentity>
+          <InnerIdentitySuffix>example.ac.uk</InnerIdentitySuffix>
+          <InnerIdentityHint>true</InnerIdentityHint>
+        </ClientSideCredential>
+        <InnerAuthenticationMethod><EAPMethod><Type>26</Type></EAPMethod></InnerAuthenticationMethod>
+      </AuthenticationMethod>
+    </AuthenticationMethods>
+    <CredentialApplicability><IEEE80211><SSID>eduroam</SSID><MinRSNProto>CCMP</MinRSNProto></IEEE80211><IEEE80211><ConsortiumOID>001bc50460</ConsortiumOID></IEEE80211></CredentialApplicability>
+    <ProviderInfo>
+      <DisplayName lang="en">Example &amp; Sons University</DisplayName>
+      <!-- <SSID>elsewhere</SSID> -->
+      <Helpdesk><EmailAddress>help@example.ac.uk</EmailAddress></Helpdesk>
+    </ProviderInfo>
+  </EAPIdentityProvider>
+</EAPIdentityProviderList>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<EAPIdentityProviderList xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="eap-metadata.xsd">
+  <EAPIdentityProvider ID="example.ac.uk" namespace="urn:RFC4282:realm" lang="en" version="1">
+    <AuthenticationMethods>
+      <AuthenticationMethod>
+        <EAPMethod><Type>21</Type></EAPMethod>
+        <ServerSideCredential>
+          
+        </ServerSideCredential>
+        <ClientSideCredential>
+          <OuterIdentity>anonymous@example.ac.uk</OuterIdentity>
+          <InnerIdentitySuffix>example.ac.uk</InnerIdentitySuffix>
+          <InnerIdentityHint>true</InnerIdentityHint>
+        </ClientSideCredential>
+        <InnerAuthenticationMethod><NonEAPAuthMethod><Type>1</Type></NonEAPAuthMethod></InnerAuthenticationMethod>
+      </AuthenticationMethod>
+    </AuthenticationMethods>
+    <CredentialApplicability><IEEE80211><SSID>eduroam</SSID><MinRSNProto>CCMP</MinRSNProto></IEEE80211><IEEE80211><ConsortiumOID>001bc50460</ConsortiumOID></IEEE80211></CredentialApplicability>
+    <ProviderInfo>
+      <DisplayName lang="en">Example &amp; Sons University</DisplayName>
+      <!-- <SSID>elsewhere</SSID> -->
+      <Helpdesk><EmailAddress>help@example.ac.uk</EmailAddress></Helpdesk>
+    </ProviderInfo>
+  </EAPIdentityProvider>
+</EAPIdentityProviderList>

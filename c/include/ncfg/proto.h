@@ -436,6 +436,12 @@ typedef struct {
 	ncfg_proto_str_t phase2;
 	ncfg_proto_str_t ca_cert;
 	ncfg_proto_str_t client_cert;
+	/* What the server's certificate has to be named, `;` between several. */
+	ncfg_proto_str_t domain_suffix_match;
+	/* The CA itself, as PEM, in place of `ca_cert`: stored under the network's own name,
+	 * as its passphrase is (10.1188). A certificate is nothing secret, and naming one
+	 * already stored takes somebody who may store it. */
+	ncfg_proto_str_t ca_certificate;
 } ncfg_proto_eap_t;
 
 typedef struct {

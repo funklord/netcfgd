@@ -1652,6 +1652,7 @@ int ncfg_wifi_configure_network(const ncfg_document_t *document,
 	char                phase2_text[64];
 	char                ca_text[208];
 	char                client_text[208];
+	char                names_text[1024];
 	const char         *ssid_hex_text = NULL;
 	const char         *given_id = NULL;
 	size_t              at;
@@ -1763,8 +1764,19 @@ int ncfg_wifi_configure_network(const ncfg_document_t *document,
 		    !stored_reference(wanted->eap.ca_cert, "eap.ca_cert", ca_text, sizeof(ca_text),
 		        &profile.ca_cert, err, err_size) ||
 		    !stored_reference(wanted->eap.client_cert, "eap.client_cert", client_text,
-		        sizeof(client_text), &profile.client_cert, err, err_size)) {
+		        sizeof(client_text), &profile.client_cert, err, err_size) ||
+		    !text_of(wanted->eap.domain_suffix_match, "eap.domain_suffix_match", names_text,
+		        sizeof(names_text), &profile.domain_suffix_match, err, err_size)) {
 			return 0;
+		}
+		if (wanted->eap.ca_certificate.bytes) {
+			if (profile.ca_cert) {
+				ncfg_error_set(err, err_size, "a stored `ca_cert` and a `ca_certificate` were both "
+				    "given, and a server is checked against one of them");
+				return 0;
+			}
+			profile.ca_pem = wanted->eap.ca_certificate.bytes;
+			profile.ca_pem_length = wanted->eap.ca_certificate.length;
 		}
 		/* A method netcfgd does not implement, named rather than silently
 		 * accepted: the supplicant would refuse the network later and say so

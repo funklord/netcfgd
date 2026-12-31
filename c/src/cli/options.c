@@ -351,6 +351,10 @@ static const char usage_text[] =
     "  --guests                 `wifi share`: guests reach the internet and no more\n"
     "\n"
     "options for `wifi add` on an enterprise network (802.1X):\n"
+    "  --eap-config FILE        everything but who you are, from the file your\n"
+    "                           university gives out (cat.eduroam.org): the network,\n"
+    "                           how to sign in, and how to know the real server.\n"
+    "                           Then no SSID, and `--identity` for your user name\n"
     "  --eap METHOD             peap, ttls, tls or pwd. What is asked for at the\n"
     "                           prompt follows from it: a password for the first\n"
     "                           three, the private key for tls\n"
@@ -666,6 +670,12 @@ int ncfg_cli_parse(int count, char *const *arguments, ncfg_cli_options_t *option
 				return 0;
 			}
 			options->tunnel_dns = value;
+		} else if (strcmp(argument, "--eap-config") == 0) {
+			if (!(value = take_value("--eap-config", count, arguments, &index, err,
+			    err_size))) {
+				return 0;
+			}
+			options->wifi.eap_config = value;
 		} else if (strcmp(argument, "--identity") == 0) {
 			if (!(value = take_value("--identity", count, arguments, &index, err,
 			    err_size))) {

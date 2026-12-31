@@ -8427,32 +8427,39 @@ int ncfg_client_wifi_add(ncfg_client_t *client, const ncfg_network_t *network, c
 		return 0;
 	}
 
-	char request[2048];
-	int head = snprintf(request, sizeof(request), "{\"request\":\"wifi_add\",\"ssid\":");
-	if (head < 0 || (size_t)head >= sizeof(request)) {
+	const size_t request_size = 2048u + (network->eap && network->eap->ca_certificate
+	    ? strlen(network->eap->ca_certificate) * 2u : 0u);
+	char        *request = malloc(request_size);
+	if (!request) {
+		set_error(err, err_size, "out of memory");
+		return 0;
+	}
+	int head = snprintf(request, request_size, "{\"request\":\"wifi_add\",\"ssid\":");
+	if (head < 0 || (size_t)head >= request_size) {
+		free(request);
 		return 0;
 	}
 	size_t at = (size_t)head;
 
-	int built = ncfg_client_quote(network->ssid, request + at, sizeof(request) - at) > 0;
+	int built = ncfg_client_quote(network->ssid, request + at, request_size - at) > 0;
 	if (built) {
 		at += strlen(request + at);
 	}
-	built = built && append_member(request, sizeof(request), &at, "id", network->id)
-	    && append_member(request, sizeof(request), &at, "passphrase", network->passphrase)
-	    && append_member(request, sizeof(request), &at, "proto", network->proto);
+	built = built && append_member(request, request_size, &at, "id", network->id)
+	    && append_member(request, request_size, &at, "passphrase", network->passphrase)
+	    && append_member(request, request_size, &at, "proto", network->proto);
 
 	if (built && network->hidden) {
-		int span = snprintf(request + at, sizeof(request) - at, ",\"hidden\":true");
-		built = span >= 0 && (size_t)span < sizeof(request) - at;
+		int span = snprintf(request + at, request_size - at, ",\"hidden\":true");
+		built = span >= 0 && (size_t)span < request_size - at;
 		if (built) {
 			at += (size_t)span;
 		}
 	}
 	if (built && network->metric >= 0) {
-		int span = snprintf(request + at, sizeof(request) - at, ",\"metric\":%d",
+		int span = snprintf(request + at, request_size - at, ",\"metric\":%d",
 		            network->metric);
-		built = span >= 0 && (size_t)span < sizeof(request) - at;
+		built = span >= 0 && (size_t)span < request_size - at;
 		if (built) {
 			at += (size_t)span;
 		}
@@ -8463,51 +8470,57 @@ int ncfg_client_wifi_add(ncfg_client_t *client, const ncfg_network_t *network, c
 		 * missing field rather than arriving as a round trip that says the
 		 * request would not deserialise. */
 		if (!eap->method || !eap->identity) {
-			wipe(request, sizeof(request));
+			wipe(request, request_size);
+			free(request);
 			set_error(err, err_size,
 			      "an enterprise network needs a method and an identity");
 			return 0;
 		}
-		int span = snprintf(request + at, sizeof(request) - at, ",\"eap\":{");
-		built = span >= 0 && (size_t)span < sizeof(request) - at;
+		int span = snprintf(request + at, request_size - at, ",\"eap\":{");
+		built = span >= 0 && (size_t)span < request_size - at;
 		if (built) {
 			at += (size_t)span;
 		}
 		/* `method` opens the object, so it is written without the leading
 		 * comma append_member() adds and the rest follow it. */
 		built = built
-		    && snprintf(request + at, sizeof(request) - at, "\"method\":") > 0;
+		    && snprintf(request + at, request_size - at, "\"method\":") > 0;
 		if (built) {
 			at += strlen(request + at);
 			built = ncfg_client_quote(eap->method, request + at,
-			                  sizeof(request) - at) > 0;
+			                  request_size - at) > 0;
 		}
 		if (built) {
 			at += strlen(request + at);
 		}
 		built = built
-		    && append_member(request, sizeof(request), &at, "identity", eap->identity)
-		    && append_member(request, sizeof(request), &at, "anonymous_identity",
+		    && append_member(request, request_size, &at, "identity", eap->identity)
+		    && append_member(request, request_size, &at, "anonymous_identity",
 		               eap->anonymous_identity)
-		    && append_member(request, sizeof(request), &at, "phase2", eap->phase2)
-		    && append_member(request, sizeof(request), &at, "ca_cert", eap->ca_cert)
-		    && append_member(request, sizeof(request), &at, "client_cert",
-		               eap->client_cert);
-		if (built && at + 1 < sizeof(request)) {
+		    && append_member(request, request_size, &at, "phase2", eap->phase2)
+		    && append_member(request, request_size, &at, "ca_cert", eap->ca_cert)
+		    && append_member(request, request_size, &at, "client_cert",
+		               eap->client_cert)
+		    && append_member(request, request_size, &at, "domain_suffix_match",
+		               eap->domain_suffix_match)
+		    && append_member(request, request_size, &at, "ca_certificate",
+		               eap->ca_certificate);
+		if (built && at + 1 < request_size) {
 			request[at++] = '}';
 		} else {
 			built = 0;
 		}
 	}
 	if (built && network->owe) {
-		int span = snprintf(request + at, sizeof(request) - at, ",\"owe\":true");
-		built = span >= 0 && (size_t)span < sizeof(request) - at;
+		int span = snprintf(request + at, request_size - at, ",\"owe\":true");
+		built = span >= 0 && (size_t)span < request_size - at;
 		if (built) {
 			at += (size_t)span;
 		}
 	}
-	if (!built || at + 2 > sizeof(request)) {
-		wipe(request, sizeof(request));
+	if (!built || at + 2 > request_size) {
+		wipe(request, request_size);
+		free(request);
 		set_error(err, err_size, "that network does not fit in one request");
 		return 0;
 	}
@@ -8517,7 +8530,8 @@ int ncfg_client_wifi_add(ncfg_client_t *client, const ncfg_network_t *network, c
 	ncfg_json_doc_t *doc = ncfg_client_request(client, request, err, err_size);
 	/* Before anything else, including the error path: the passphrase has been
 	 * written to the socket and has no further business in this process. */
-	wipe(request, sizeof(request));
+	wipe(request, request_size);
+	free(request);
 	if (!doc) {
 		return 0;
 	}

@@ -1,4 +1,5 @@
 {"request":"wifi_add","ssid":"656475726f616d","id":"eduroam","passphrase":"NOT-A-REAL-SECRET","eap":{"method":"peap","identity":"you@corp.example","anonymous_identity":"anonymous@corp.example","phase2":"mschapv2","ca_cert":"corp-ca"}}
+{"request":"wifi_add","ssid":"656475726f616d","id":"campus","passphrase":"NOT-A-REAL-SECRET","eap":{"method":"ttls","identity":"you@corp.example","phase2":"auth=PAP","domain_suffix_match":"radius1.corp.example;radius2.corp.example","ca_certificate":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}}
 {"request":"probe_list"}
 {"request":"hook_list"}
 {"request":"profile_list"}

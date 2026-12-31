@@ -45,6 +45,9 @@
 #include "ncfg/secrets.h"
 #include "ncfg/wifi_profile.h"
 
+#include "../../../client/ncfg_eap_config.h"
+
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -825,6 +828,13 @@ int ncfg_cli_wifi_add_request(const ncfg_wifi_profile_t *profile, const char *cr
 		if (profile->phase2) {
 			out->u.wifi_add.eap.phase2 = ncfg_proto_str(profile->phase2);
 		}
+		if (profile->domain_suffix_match) {
+			out->u.wifi_add.eap.domain_suffix_match =
+			    ncfg_proto_str(profile->domain_suffix_match);
+		}
+		if (profile->ca_pem) {
+			out->u.wifi_add.eap.ca_certificate = ncfg_proto_str(profile->ca_pem);
+		}
 		/* Already checked by the caller to be `@secret:` references; the
 		 * socket carries the bare name and the daemon puts the prefix
 		 * back. */
@@ -895,6 +905,9 @@ void ncfg_cli_forget(char *value)
  * `ncfg wifi add`
  * ------------------------------------------------------------------------ */
 
+static int add_from_file(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size);
+
 int ncfg_cli_wifi_add(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size)
 {
@@ -917,6 +930,9 @@ int ncfg_cli_wifi_add(const ncfg_cli_options_t *options, const char **positional
 	int                    denied = 0;
 	int                    ok = 0;
 
+	if (wanted->eap_config) {
+		return add_from_file(options, positional, count, err, err_size);
+	}
 	if (count != 1u) {
 		ncfg_error_set(err, err_size,
 		    "`ncfg wifi add` takes one SSID: `ncfg wifi add \"Cafe Wifi\"`. The "
@@ -975,6 +991,9 @@ int ncfg_cli_wifi_add(const ncfg_cli_options_t *options, const char **positional
 		profile.ca_cert = wanted->ca_cert;
 		profile.client_cert = wanted->client_cert;
 		profile.phase2 = wanted->phase2;
+		profile.domain_suffix_match = wanted->server_names;
+		profile.ca_pem = wanted->ca_pem;
+		profile.ca_pem_length = wanted->ca_pem ? strlen(wanted->ca_pem) : 0u;
 	} else {
 		profile.security = NCFG_WIFI_SECURITY_PSK;
 	}
@@ -1053,7 +1072,13 @@ int ncfg_cli_wifi_add(const ncfg_cli_options_t *options, const char **positional
 
 	/* The credential last, because it is the only step that stops and waits
 	 * for a person. */
-	if (!wanted->open && !wanted->owe &&
+	if (wanted->password) {
+		credential = strdup(wanted->password);
+		if (!credential) {
+			ncfg_error_set(err, err_size, "out of memory");
+			goto done;
+		}
+	} else if (!wanted->open && !wanted->owe &&
 	    !read_credential(id, wanted, &credential, err, err_size)) {
 		goto done;
 	}
@@ -1094,6 +1119,97 @@ done:
 	if (document) {
 		ncfg_document_free(document);
 	}
+	return ok;
+}
+
+/* The file at PATH, whole, of SIZE bytes. NULL with a sentence. */
+static char *eap_config_text(const char *path, size_t *size, char *err, size_t err_size)
+{
+	FILE *file = fopen(path, "rbe");
+	char *text = malloc(NCFG_EAP_CONFIG_MAX + 1u);
+
+	*size = 0;
+	if (!file || !text) {
+		ncfg_error_set(err, err_size, "cannot read %s: %s", path, strerror(file ? ENOMEM : errno));
+	} else {
+		*size = fread(text, 1u, NCFG_EAP_CONFIG_MAX + 1u, file);
+		if (ferror(file)) {
+			ncfg_error_set(err, err_size, "cannot read %s: %s", path, strerror(errno));
+			*size = 0;
+		} else {
+			(void)fclose(file);
+			return text;
+		}
+	}
+	if (file) {
+		(void)fclose(file);
+	}
+	free(text);
+	return NULL;
+}
+
+/* `--eap-config`: the same as typing what the file says, with its CA and its server's names,
+ * which are what people leave out (10.1188). */
+static int add_from_file(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size)
+{
+	const ncfg_cli_wifi_t  *asked = &options->wifi;
+	ncfg_cli_options_t      mine = *options;
+	ncfg_eap_config_file_t  file;
+	char                    identity[NCFG_EAP_CONFIG_TEXT_MAX * 2u];
+	char                    said[NCFG_ERROR_MAX];
+	const char             *ssid[1];
+	const char             *given;
+	char                   *text;
+	size_t                  size;
+	int                     ok = 0;
+
+	if (count > 0u) {
+		ncfg_error_set(err, err_size, "the file says which network it is, so `--eap-config` takes no "
+		    "SSID beside it, and got `%s`", positional[0]);
+		return 0;
+	}
+	if (asked->eap || asked->open || asked->owe || asked->proto || asked->ca_cert ||
+	    asked->client_cert || asked->phase2 || asked->anonymous_identity) {
+		ncfg_error_set(err, err_size, "`--eap-config` says all of how to sign in: beside it go only "
+		    "`--identity`, `--id`, `--metric`, `--hidden` and `--interface`");
+		return 0;
+	}
+	if (!(text = eap_config_text(asked->eap_config, &size, err, err_size))) {
+		return 0;
+	}
+	ok = ncfg_eap_config_read(text, size, &file, said, sizeof(said));
+	explicit_bzero(text, size);
+	free(text);
+	if (!ok) {
+		ncfg_error_set(err, err_size, "%s: %s", asked->eap_config, said);
+		return 0;
+	}
+	given = asked->identity ? asked->identity : file.username;
+	if (!given[0]) {
+		ncfg_error_set(err, err_size, "add `--identity` with the user name you have at %s%s%s",
+		    file.provider[0] ? file.provider : "that place", file.realm[0] ? ", which ends in @" : "",
+		    file.realm);
+		ncfg_eap_config_free(&file);
+		return 0;
+	}
+	ok = ncfg_eap_config_identity(&file, given, identity, sizeof(identity), err, err_size);
+	if (ok) {
+		mine.wifi.eap_config = NULL;
+		mine.wifi.eap = file.method;
+		mine.wifi.identity = identity;
+		mine.wifi.anonymous_identity = file.anonymous_identity[0] ? file.anonymous_identity : NULL;
+		mine.wifi.phase2 = file.phase2[0] ? file.phase2 : NULL;
+		mine.wifi.server_names = file.server_names[0] ? file.server_names : NULL;
+		mine.wifi.ca_pem = file.ca_pem;
+		mine.wifi.password = file.password[0] && !asked->identity ? file.password : NULL;
+		ssid[0] = file.ssid;
+		if (!options->json && file.provider[0]) {
+			ncfg_out_writef("%s, for %s\n", file.ssid, file.provider);
+		}
+		ok = ncfg_cli_wifi_add(&mine, ssid, 1u, err, err_size);
+	}
+	ncfg_eap_config_free(&file);
 	return ok;
 }
 

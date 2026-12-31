@@ -213,7 +213,9 @@ static void add_key(ncfg_buf_t *keys, size_t *count, const char *key, const char
 
 /* The most keys a `wifi` block this writes can carry: `eap`, five fields, and
  * the credential, and `autoconnect`. */
-#define WIFI_KEYS_MAX 8u
+/* A handful of certificates, each with room for a large key. */
+#define CA_PEM_MAX (512u * 1024u)
+#define WIFI_KEYS_MAX 9u
 
 /* The SSID as lowercase hex, which is its canonical encoding. */
 static void add_ssid_hex(ncfg_buf_t *out, const ncfg_ssid_t *ssid)
@@ -237,9 +239,16 @@ static int ssid_is_the_label(const ncfg_wifi_profile_t *profile)
 	    memcmp(profile->ssid.bytes, profile->id, length) == 0;
 }
 
+/* What the network's own CA is stored as: its passphrase's name, and `-ca`. */
+static void own_ca(const ncfg_wifi_profile_t *profile, char *out, size_t out_size)
+{
+	(void)snprintf(out, out_size, "%s-ca", profile->id);
+}
+
 int ncfg_wifi_profile_render(const ncfg_wifi_profile_t *profile, ncfg_buf_t *out, char *err,
     size_t err_size)
 {
+	char        ca[NCFG_WIFI_PROFILE_NAME_MAX + 16u];
 	ncfg_buf_t  keys[WIFI_KEYS_MAX];
 	size_t      count = 0;
 	size_t      at;
@@ -275,7 +284,11 @@ int ncfg_wifi_profile_render(const ncfg_wifi_profile_t *profile, ncfg_buf_t *out
 		 */
 		add_key(keys, &count, "identity", profile->identity);
 		add_key(keys, &count, "anonymous_identity", profile->anonymous_identity);
-		add_key(keys, &count, "ca_cert", profile->ca_cert);
+		if (profile->ca_pem) {
+			(void)snprintf(ca, sizeof(ca), "@secret:%s-ca", profile->id);
+		}
+		add_key(keys, &count, "ca_cert", profile->ca_pem ? ca : profile->ca_cert);
+		add_key(keys, &count, "domain_suffix_match", profile->domain_suffix_match);
 		add_key(keys, &count, "client_cert", profile->client_cert);
 		add_key(keys, &count, "phase2", profile->phase2);
 		/*
@@ -445,8 +458,14 @@ static int eap_survived(const ncfg_wifi_profile_t *profile, const ncfg_eap_confi
 {
 	char ca[NCFG_ERROR_MAX];
 	char client[NCFG_ERROR_MAX];
+	char own[NCFG_WIFI_PROFILE_NAME_MAX + 16u];
+	const char *wrote = profile->ca_cert;
 
 	*what = NULL;
+	if (profile->ca_pem) {
+		(void)snprintf(own, sizeof(own), "@secret:%s-ca", profile->id);
+		wrote = own;
+	}
 	if (!same_text(profile->method, method_text(eap->method))) {
 		*what = "method";
 	} else if (!same_text(profile->identity, eap->identity)) {
@@ -455,9 +474,10 @@ static int eap_survived(const ncfg_wifi_profile_t *profile, const ncfg_eap_confi
 		*what = "anonymous identity";
 	} else if (!same_text(profile->phase2, eap->phase2)) {
 		*what = "phase 2 method";
-	} else if (profile->ca_cert &&
-	    (!cert_as_written(&eap->ca_cert, ca, sizeof(ca)) ||
-	    strcmp(profile->ca_cert, ca) != 0)) {
+	} else if (!same_text(profile->domain_suffix_match, eap->domain_suffix_match)) {
+		*what = "server's name";
+	} else if (wrote &&
+	    (!cert_as_written(&eap->ca_cert, ca, sizeof(ca)) || strcmp(wrote, ca) != 0)) {
 		*what = "CA certificate";
 	} else if (profile->client_cert &&
 	    (!cert_as_written(&eap->client_cert, client, sizeof(client)) ||
@@ -643,6 +663,29 @@ static char *text_of_file(const char *path)
 	return text;
 }
 
+/* A certificate, or several, and nothing else: what is stored under a name the configuration
+ * then trusts should at least be of the kind it is trusted as. */
+static int is_certificate(const char *pem, size_t length)
+{
+	static const char opening[] = "-----BEGIN CERTIFICATE-----";
+	size_t            at;
+	int               certificates = 0;
+
+	if (length > CA_PEM_MAX || memchr(pem, '\0', length)) {
+		return 0;
+	}
+	for (at = 0; at + sizeof(opening) - 1u <= length; at++) {
+		if (memcmp(pem + at, "-----BEGIN ", 11u) != 0) {
+			continue;
+		}
+		if (memcmp(pem + at, opening, sizeof(opening) - 1u) != 0) {
+			return 0;
+		}
+		certificates++;
+	}
+	return certificates > 0;
+}
+
 int ncfg_wifi_profile_install(const char *config_dir, const char *factory_dir,
     const ncfg_wifi_profile_t *profile, const char *credential, size_t credential_length,
     ncfg_wifi_installed_t *out, int *denied, char *err, size_t err_size)
@@ -651,8 +694,10 @@ int ncfg_wifi_profile_install(const char *config_dir, const char *factory_dir,
 	char       *file = NULL;
 	char       *secret = NULL;
 	char       *secrets_dir = NULL;
+	char       *ca_file = NULL;
 	struct stat about;
 	int         stored = 0;
+	int         ca_stored = 0;
 	int         ok = 0;
 
 	if (out) {
@@ -725,6 +770,25 @@ int ncfg_wifi_profile_install(const char *config_dir, const char *factory_dir,
 		    "it first if it is stale", secret);
 		goto done;
 	}
+	if (profile->ca_pem) {
+		char ca_name[NCFG_WIFI_PROFILE_NAME_MAX + 16u];
+
+		own_ca(profile, ca_name, sizeof(ca_name));
+		if (!is_certificate(profile->ca_pem, profile->ca_pem_length)) {
+			ncfg_error_set(err, err_size, "the CA of `%s` is no certificate as PEM text, or holds "
+			    "something else as well", profile->id);
+			goto done;
+		}
+		if (!ncfg_wifi_profile_usable_id(ca_name, err, err_size) ||
+		    !(ca_file = ncfg_wifi_profile_secret_path(config_dir, ca_name, err, err_size))) {
+			goto done;
+		}
+		if (lstat(ca_file, &about) == 0) {
+			ncfg_error_set(err, err_size, "%s already exists -- refusing to overwrite it. "
+			    "`ncfg secret rm %s` removes it if it is stale", ca_file, ca_name);
+			goto done;
+		}
+	}
 	if (!ncfg_wifi_profile_render(profile, &text, err, err_size)) {
 		goto done;
 	}
@@ -752,9 +816,22 @@ int ncfg_wifi_profile_install(const char *config_dir, const char *factory_dir,
 		}
 		stored = 1;
 	}
+	if (ca_file) {
+		if (!ncfg_config_write_atomically(ca_file, profile->ca_pem, profile->ca_pem_length, 0600u,
+		        denied, err, err_size)) {
+			if (stored) {
+				(void)unlink(secret);
+			}
+			goto done;
+		}
+		ca_stored = 1;
+	}
 
 	if (!ncfg_config_write_atomically(file, ncfg_buf_text(&text), strlen(ncfg_buf_text(&text)),
 	        0644u, denied, err, err_size)) {
+		if (ca_stored) {
+			(void)unlink(ca_file);
+		}
 		if (stored) {
 			(void)unlink(secret);
 		}
@@ -762,6 +839,9 @@ int ncfg_wifi_profile_install(const char *config_dir, const char *factory_dir,
 	}
 	if (!compiles_back(config_dir, factory_dir, profile, err, err_size)) {
 		(void)unlink(file);
+		if (ca_stored) {
+			(void)unlink(ca_file);
+		}
 		if (stored) {
 			(void)unlink(secret);
 		}
@@ -778,6 +858,7 @@ int ncfg_wifi_profile_install(const char *config_dir, const char *factory_dir,
 	ok = 1;
 done:
 	ncfg_buf_free(&text);
+	free(ca_file);
 	free(secrets_dir);
 	free(file);
 	free(secret);

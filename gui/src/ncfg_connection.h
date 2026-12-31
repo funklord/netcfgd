@@ -1747,6 +1747,10 @@ public:
 		QString phase2;
 		QString ca_cert;
 		QString client_cert;
+		/* From a university's file (10.1188): the server's names, `;` between them,
+		 * and the CA itself as PEM in place of `ca_cert`. */
+		QString server_names;
+		QString ca_certificate;
 	};
 
 	/*

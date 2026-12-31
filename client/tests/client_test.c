@@ -23,6 +23,7 @@
 #include "../ncfg_fuzznet.h"
 #include "../ncfg_json.h"
 #include "../ncfg_ovpn.h"
+#include "../ncfg_eap_config.h"
 #include "../ncfg_wgadd.h"
 #include "../ncfg_wgquick.h"
 #include "../ncfg_wifi_code.h"
@@ -4330,6 +4331,94 @@ static void an_openvpn_file_is_kept_unread(void)
 	free(huge);
 }
 
+/* A university's file, and the ones that must not be taken (10.1188). */
+#define UNIVERSITY_CA \
+	"MIIBlTCCATugAwIBAgIUVyYqUt953aOoE0sdzlipxt/GB3owCgYIKoZIzj0EAwIwIDEeMBwGA1UE" \
+	"AwwVRXhhbXBsZSBVbml2ZXJzaXR5IENBMB4XDTI2MTIzMTExMzEyM1oXDTQ2MTIyNjExMzEyM1ow" \
+	"IDEeMBwGA1UEAwwVRXhhbXBsZSBVbml2ZXJzaXR5IENBMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcD" \
+	"QgAE+n2hHqoukzqtmH187XSMcOF5B0qiwxByFappeWgdhEDlfGefkcJ5yiKAE/jrKm1/T5P1cszb" \
+	"rxyXIueduT2hfKNTMFEwHQYDVR0OBBYEFN37st3r8o9QsI801szQrWIt1YjCMB8GA1UdIwQYMBaA" \
+	"FN37st3r8o9QsI801szQrWIt1YjCMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIh" \
+	"APMART2oyNIbgN26sAJXCVliQD6pu3uZYnJ3or3fVG0sAiBwXK7UbMpvUhKXnFmQ1Mwbkdbnxpsx" \
+	"6k5pwgBB5CMcFg=="
+#define UNIVERSITY_SERVER "<CA format=\"X.509\" encoding=\"base64\">\n" UNIVERSITY_CA "\n</CA>" \
+	"<ServerID>radius1.example.ac.uk</ServerID><ServerID>radius2.example.ac.uk</ServerID>"
+#define UNIVERSITY_WAY(type, server, inner) "<AuthenticationMethod><EAPMethod><Type>" type \
+	"</Type></EAPMethod><ServerSideCredential>" server "</ServerSideCredential><ClientSideCredential>" \
+	"<OuterIdentity>anonymous@example.ac.uk</OuterIdentity><InnerIdentitySuffix>example.ac.uk" \
+	"</InnerIdentitySuffix></ClientSideCredential><InnerAuthenticationMethod>" inner \
+	"</InnerAuthenticationMethod></AuthenticationMethod>"
+#define UNIVERSITY(ways, networks) "<?xml version=\"1.0\"?>\n<EAPIdentityProviderList a=\"b>\">" \
+	"<EAPIdentityProvider ID=\"x\"><AuthenticationMethods>" ways "</AuthenticationMethods>" \
+	"<CredentialApplicability>" networks "</CredentialApplicability><ProviderInfo><DisplayName>" \
+	"Example &amp; Sons<!-- not this --></DisplayName></ProviderInfo></EAPIdentityProvider>" \
+	"</EAPIdentityProviderList>\n"
+#define PAP_INSIDE  "<NonEAPAuthMethod><Type>1</Type></NonEAPAuthMethod>"
+#define V2_INSIDE   "<EAPMethod><Type>26</Type></EAPMethod>"
+#define EDUROAM     "<IEEE80211><SSID>eduroam</SSID></IEEE80211>"
+
+static void a_university_s_file_is_read(void)
+{
+	static const char full[] = UNIVERSITY(UNIVERSITY_WAY("13", UNIVERSITY_SERVER, "")
+	    UNIVERSITY_WAY("21", UNIVERSITY_SERVER, PAP_INSIDE)
+	    UNIVERSITY_WAY("25", UNIVERSITY_SERVER, V2_INSIDE), EDUROAM);
+	static const char numbered[] = UNIVERSITY(UNIVERSITY_WAY("25", UNIVERSITY_SERVER, V2_INSIDE),
+	    "<IEEE80211><ConsortiumOID>001bc50460</ConsortiumOID></IEEE80211>");
+	static const struct {
+		const char *what;
+		const char *text;
+		const char *why;
+	} refused[] = {
+		{ "one that does not say which server is real is refused",
+		    UNIVERSITY(UNIVERSITY_WAY("21", "", PAP_INSIDE), EDUROAM), "anybody could ask for your" },
+		{ "one that needs a certificate of one's own says so",
+		    UNIVERSITY(UNIVERSITY_WAY("13", UNIVERSITY_SERVER, ""), EDUROAM), "a certificate of their own" },
+		{ "a certificate that is not one is refused",
+		    UNIVERSITY(UNIVERSITY_WAY("21", "<CA>M!</CA>", PAP_INSIDE), EDUROAM), "damaged" },
+		{ "a way netcfgd has not is refused",
+		    UNIVERSITY(UNIVERSITY_WAY("43", UNIVERSITY_SERVER, ""), EDUROAM), "does not have" },
+		{ "one for no network is refused",
+		    UNIVERSITY(UNIVERSITY_WAY("21", UNIVERSITY_SERVER, PAP_INSIDE), ""), "which network" },
+		{ "a DOCTYPE is refused", "<!DOCTYPE a [<!ENTITY b \"c\">]><a>&b;</a>", "DOCTYPE" },
+		{ "another kind of file is refused", "[wifi]\nssid=x\n", "not an .eap-config" },
+		{ "a web page is refused", "<html><body>Sign in</body></html>", "cat.eduroam.org" },
+		{ "one cut short is refused", "<EAPIdentityProviderList><EAPIdentityProvider>", "complete" }
+	};
+	ncfg_eap_config_file_t file;
+	char                   why[512] = "";
+	char                   who[512] = "";
+	size_t                 at;
+
+	ok("a university's file is read", ncfg_eap_config_read(full, sizeof(full) - 1u, &file, why,
+	    sizeof(why)), why);
+	ok("  its network", strcmp(file.ssid, "eduroam") == 0, file.ssid);
+	ok("  the first way netcfgd has", strcmp(file.method, "ttls") == 0, file.method);
+	ok("  and what goes inside it", strcmp(file.phase2, "auth=PAP") == 0, file.phase2);
+	ok("  the servers' names", strcmp(file.server_names, "radius1.example.ac.uk;radius2.example.ac.uk") == 0, file.server_names);
+	ok("  who one is outside", strcmp(file.anonymous_identity, "anonymous@example.ac.uk") == 0, file.anonymous_identity);
+	ok("  whose it is", strcmp(file.provider, "Example & Sons") == 0, file.provider);
+	ok("  and the CA as PEM, in lines", file.ca_pem &&
+	    strncmp(file.ca_pem, "-----BEGIN CERTIFICATE-----\nMII", 31) == 0 &&
+	    strstr(file.ca_pem, "\n-----END CERTIFICATE-----\n") && strcspn(file.ca_pem + 28, "\n") == 64u,
+	    file.ca_pem ? file.ca_pem : "none");
+	ok("a user name gets its realm", ncfg_eap_config_identity(&file, "ann", who, sizeof(who), why,
+	    sizeof(why)) && strcmp(who, "ann@example.ac.uk") == 0, who);
+	ok("  and keeps one below it", ncfg_eap_config_identity(&file, "ann@Student.example.ac.uk", who,
+	    sizeof(who), why, sizeof(why)) && strcmp(who, "ann@Student.example.ac.uk") == 0, who);
+	ok("  and another place's is refused", !ncfg_eap_config_identity(&file, "ann@notexample.ac.uk", who,
+	    sizeof(who), why, sizeof(why)) && strstr(why, "@example.ac.uk"), why);
+	ncfg_eap_config_free(&file);
+	ok("the network's number stands for its name", ncfg_eap_config_read(numbered,
+	    sizeof(numbered) - 1u, &file, why, sizeof(why)) && strcmp(file.ssid, "eduroam") == 0 &&
+	    strcmp(file.method, "peap") == 0 && strcmp(file.phase2, "auth=MSCHAPV2") == 0, why);
+	ncfg_eap_config_free(&file);
+	for (at = 0; at < sizeof(refused) / sizeof(refused[0]); at++) {
+		why[0] = '\0';
+		ok(refused[at].what, !ncfg_eap_config_read(refused[at].text, strlen(refused[at].text), &file,
+		    why, sizeof(why)) && strstr(why, refused[at].why) && !file.ca_pem, why);
+	}
+}
+
 /* A device let onto a tunnel served here: both halves, and the other device's read
  * by what reads a provider's (10.1158). */
 static void a_device_is_let_in(void)
@@ -4598,6 +4687,7 @@ int main(int argc, char **argv)
 	a_providers_file_is_a_tunnel();
 	an_openvpn_file_is_kept_unread();
 	a_kept_openvpn_file_runs_nothing();
+	a_university_s_file_is_read();
 	a_device_is_let_in();
 	a_network_is_a_code();
 	reader_accepts_the_witness(witness);

@@ -36,7 +36,7 @@ _ncfg_words() {
 			continue
 		fi
 		case "$word" in
-		--admin|--allow-disruption|--anonymous-identity|--at|--ca-cert|--client-cert|--config-dir|--confirm-within|--dns|--eap|--factory-dir|--id|--identity|--in|--interface|--laptop|--metric|--no-rollback|--phase2|--reason|--restart-wedged|--run-dir|--strand-credentials|--view) value=$word ;;
+		--admin|--allow-disruption|--anonymous-identity|--at|--ca-cert|--client-cert|--config-dir|--confirm-within|--dns|--eap|--eap-config|--factory-dir|--id|--identity|--in|--interface|--laptop|--metric|--no-rollback|--phase2|--reason|--restart-wedged|--run-dir|--strand-credentials|--view) value=$word ;;
 		-?*) ;;
 		*) said="$said$word "; count=$((count + 1)) ;;
 		esac
@@ -44,7 +44,7 @@ _ncfg_words() {
 	case "$value" in
 	'') ;;
 	--eap) printf '%s\n' peap ttls tls pwd; return ;;
-	--ca-cert|--client-cert|--config-dir|--factory-dir|--run-dir) echo '<file>'; return ;;
+	--ca-cert|--client-cert|--config-dir|--eap-config|--factory-dir|--run-dir) echo '<file>'; return ;;
 	--at|--no-rollback) _ncfg_hosts; return ;;
 	--allow-disruption|--interface|--restart-wedged|--strand-credentials) _ncfg_interfaces; return ;;
 	--admin|--laptop|--view) printf '%s\n' root any; return ;;
@@ -131,7 +131,7 @@ _ncfg_words() {
 _ncfg_options() {
 	printf '%s\n' --allow-disruption --at --config-dir --confirm-within --dns --everything --factory-dir --help --in --json --leave-out --no-rollback --oneshot --reason --replace --restart-wedged --run-dir --strand-credentials --yes -h
 	case " $* " in
-	*' wifi add '*) printf '%s\n' --anonymous-identity --ca-cert --client-cert --eap --guests --hidden --id --identity --interface --metric --open --owe --phase2 --wpa2 --wpa3 ;;
+	*' wifi add '*) printf '%s\n' --anonymous-identity --ca-cert --client-cert --eap --eap-config --guests --hidden --id --identity --interface --metric --open --owe --phase2 --wpa2 --wpa3 ;;
 	*' control set '*) printf '%s\n' --view --laptop --admin ;;
 	esac
 }

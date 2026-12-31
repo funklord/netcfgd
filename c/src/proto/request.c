@@ -422,6 +422,8 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 			member_str_if(writer, "phase2", eap->phase2);
 			member_str_if(writer, "ca_cert", eap->ca_cert);
 			member_str_if(writer, "client_cert", eap->client_cert);
+			member_str_if(writer, "domain_suffix_match", eap->domain_suffix_match);
+			member_str_if(writer, "ca_certificate", eap->ca_certificate);
 			ncfg_json_write_object_end(writer);
 		}
 		/* Last, so every request that does not say it encodes exactly as it
@@ -739,7 +741,8 @@ static int decode_subject(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_sub
 static int decode_eap(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_eap_t *out)
 {
 	static const char *const eap_members[] = {
-		"method", "identity", "anonymous_identity", "phase2", "ca_cert", "client_cert"
+		"method", "identity", "anonymous_identity", "phase2", "ca_cert", "client_cert",
+		"domain_suffix_match", "ca_certificate"
 	};
 	const char *what = "a `wifi_add` eap";
 
@@ -754,7 +757,10 @@ static int decode_eap(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_eap_t *
 	        &out->anonymous_identity) ||
 	    !ncfg_proto_get_str(dec, object, "phase2", 0, what, &out->phase2) ||
 	    !ncfg_proto_get_str(dec, object, "ca_cert", 0, what, &out->ca_cert) ||
-	    !ncfg_proto_get_str(dec, object, "client_cert", 0, what, &out->client_cert)) {
+	    !ncfg_proto_get_str(dec, object, "client_cert", 0, what, &out->client_cert) ||
+	    !ncfg_proto_get_str(dec, object, "domain_suffix_match", 0, what,
+	        &out->domain_suffix_match) ||
+	    !ncfg_proto_get_str(dec, object, "ca_certificate", 0, what, &out->ca_certificate)) {
 		return 0;
 	}
 	/* `EapRequest` is `deny_unknown_fields` in the Rust, so this half was

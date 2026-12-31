@@ -893,10 +893,12 @@ network and DHCP server, and the forwarding, translation and rules that let thos
 writes ordinary drop-ins, all or none. It writes the firewall and the uplink's block, which is
 why it is not `laptop` as `wifi_add` is.
 
-There is **no enterprise (802.1X) arm**, deliberately: those carry certificate
-paths, which is a file the daemon would hand to a supplicant running as root,
-and 0117 leaves how to carry them undecided. `ncfg wifi add --eap` configures
-one from a machine where somebody already has the rights to write the file.
+An enterprise (802.1X) network has its settings in `eap`, and **no field there
+can hold a path**, which would be a file the daemon opens as root. `ca_cert` and
+`client_cert` name secrets already stored; `ca_certificate` is the CA itself, as
+PEM, which the daemon stores as `ID-ca` and removes with the network, and
+`domain_suffix_match` the names its server may have, `;` between them
+([project.md](../project.md) 10.1188).
 
 So the credential rule is **inbound only, in that one request, never
 outbound** — 0031's bridge direction, unchanged. Everything else still refuses:

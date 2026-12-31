@@ -157,6 +157,12 @@ typedef struct {
 	int           hidden;
 	ncfg_optint_t metric;
 	int           guests; /* `wifi share`: the stations are guests */
+	/* `--eap-config`: the file a university hands out, and what `wifi add` read in it that
+	 * has no option of its own (10.1188). */
+	const char   *eap_config;
+	const char   *server_names;
+	const char   *ca_pem;
+	const char   *password;
 } ncfg_cli_wifi_t;
 
 /*

@@ -13,6 +13,7 @@
 #include "ncfg_connection.h"
 #include "share_dialog.h"
 #include "button_dialog.h"
+#include "campus_dialog.h"
 #include "wifi_code_dialog.h"
 #include "wifi_import_dialog.h"
 #include "station_fit.h"
@@ -27,6 +28,8 @@ extern "C" {
 #include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_style.h>
 
+#include <QFileDialog>
+#include <QFile>
 #include <QComboBox>
 #include <QHeaderView>
 #include <QLabel>
@@ -125,6 +128,11 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	connect(from_code_button, &QPushButton::clicked, this, &ncfg_wifi_view::scan_code);
 	controls->addWidget(from_code_button);
 #endif
+	/* What a university gives out, which is how eduroam is joined safely (10.1188). */
+	auto *campus_button = new QPushButton(tr("university's file..."), this);
+	campus_button->setObjectName(QStringLiteral("campus_file"));
+	connect(campus_button, &QPushButton::clicked, this, &ncfg_wifi_view::choose_campus);
+	controls->addWidget(campus_button);
 	controls->addWidget(leave_button);
 	controls->addWidget(activate_button);
 	layout->addLayout(controls);
@@ -638,6 +646,35 @@ void ncfg_wifi_view::take_code(const QByteArray &text)
 	refresh();
 	emit changed();
 	begin_join(hex, dialog.chosen_id(), shown);
+}
+
+void ncfg_wifi_view::choose_campus()
+{
+	const QString path = QFileDialog::getOpenFileName(this,
+	    tr("The file your university gives out"), QString(),
+	    tr("Wifi of a university (*.eap-config *.xml);;All files (*)"));
+	if (path.isEmpty()) {
+		return;
+	}
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly)) {
+		emit reported(tr("could not read %1").arg(path));
+		return;
+	}
+	/* One byte more than is taken, so that a longer file is refused, not cut. */
+	take_campus(file.read(NCFG_EAP_CONFIG_MAX + 1));
+}
+
+void ncfg_wifi_view::take_campus(const QByteArray &text)
+{
+	ncfg_campus_dialog dialog(connection, text, this);
+
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
+		return;
+	}
+	refresh();
+	emit changed();
+	begin_join(dialog.ssid_hex(), QString(), dialog.network());
 }
 
 /*

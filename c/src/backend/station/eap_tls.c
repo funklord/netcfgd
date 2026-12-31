@@ -33,7 +33,7 @@
 
 struct ncfg_eap_tls {
 	uint8_t                  method;
-	char                     server_name[256];
+	char                     server_name[1024];
 	int                      has_server_name;
 	char                     identity[256];
 	uint8_t                  password[PASSWORD_MAX];
@@ -140,11 +140,10 @@ static void exported(void *context, mbedtls_ssl_key_export_type type, const unsi
 	tls->exported = 1;
 }
 
-/* NAME is SUFFIX, or ends in it at a label, case aside (decision 0206). */
-static int ends_in(const unsigned char *name, size_t length, const char *suffix)
+/* NAME is the WANT bytes of SUFFIX, or ends in it at a label, case aside (decision 0206). */
+static int ends_in_one(const unsigned char *name, size_t length, const char *suffix, size_t want)
 {
-	const size_t want = strlen(suffix);
-	size_t       i;
+	size_t i;
 
 	if (length < want || want == 0u) {
 		return 0;
@@ -155,6 +154,23 @@ static int ends_in(const unsigned char *name, size_t length, const char *suffix)
 		}
 	}
 	return length == want || name[length - want - 1u] == '.';
+}
+
+/* NAME ends in one of SUFFIXES, which have `;` between them as wpa_supplicant's do: a
+ * university has several servers. */
+static int ends_in(const unsigned char *name, size_t length, const char *suffixes)
+{
+	for (;;) {
+		const size_t want = strcspn(suffixes, ";");
+
+		if (ends_in_one(name, length, suffixes, want)) {
+			return 1;
+		}
+		if (!suffixes[want]) {
+			return 0;
+		}
+		suffixes += want + 1u;
+	}
 }
 
 /* The server's own certificate carries the name: a DNS name of its alternative

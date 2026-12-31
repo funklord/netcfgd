@@ -7185,6 +7185,38 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1188 A university's wifi is joined from the file it hands out {#eap-config}
+
+Status:  settled 2026-12-31
+Decides: eap-config
+
+`ncfg wifi add --eap-config FILE --identity you`, and *university's file...* in the window and on
+the phone, take the `.eap-config` a university gives out through cat.eduroam.org: which network,
+how to sign in, the names its servers have and who signed their certificate. A person adds who
+they are. By hand it is seven fields, and the two people leave out are the last two -- then
+anybody whose access point says *eduroam* is given their password.
+
+**A file without a certificate is refused**, as is one that wants a certificate of one's own,
+which `--eap tls` takes by hand. Of several ways to sign in, the first netcfgd has is taken, the
+file being in the order the place prefers. A user name gets the place's realm where it has none,
+and one of another realm is refused before a password is sent.
+
+**The CA crosses the socket in `wifi_add`** (`ca_certificate`), stored as `ID-ca` and removed with the
+network. Storing it first by `secret_put` would have asked for `root`, where adding a network is
+`laptop`'s; what is stored has to be certificates and nothing else, under a name nothing has.
+`domain_suffix_match` crosses as well, which no client could say before, and netcfgd's own station
+reads several names with `;` between them, as wpa_supplicant does.
+
+**The reader is ours, in C, and small** (`client/ncfg_eap_config.c`): elements, text, five entities.
+A DOCTYPE is refused with all it could declare, nothing is fetched, and it is fuzzed. *Rejected: an
+XML library*, a dependency for one file in a person's life; *and reading it in the daemon*, which
+is root and has no need to see a file from a web page.
+
+**Not built: Passpoint** (a network known by its number alone), but for eduroam's own number, which
+has one name everywhere.
+
+Proved by `tests/live/wifi_eap_config.sh` and `gui/tests/campus_load.cpp`.
+
 ## 10.1187 Wireless networks another program saved are taken over {#wifi-import}
 
 Status:  settled 2026-12-31
