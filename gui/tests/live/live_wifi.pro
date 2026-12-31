@@ -61,6 +61,6 @@ HEADERS += ../../src/share_dialog.h
 SOURCES += ../../src/button_dialog.cpp
 HEADERS += ../../src/button_dialog.h
 # What shows a network as a code, and fuzznet's widget that draws it (10.1156).
-SOURCES += ../../src/wifi_code_dialog.cpp
-HEADERS += ../../src/wifi_code_dialog.h
+SOURCES += ../../src/wifi_code_dialog.cpp ../../src/wifi_import_dialog.cpp ../../src/word_checks.cpp
+HEADERS += ../../src/wifi_code_dialog.h ../../src/wifi_import_dialog.h ../../src/word_checks.h
 include(../../fuzznet_tree.pri)

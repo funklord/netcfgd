@@ -263,4 +263,9 @@ int ncfg_cli_config_publish(const ncfg_cli_options_t *options, const char **rest
 int ncfg_cli_config_whole(const ncfg_cli_options_t *options, const char *verb, const char **rest,
     size_t count, char *err, size_t err_size);
 
+/* The configuration as it compiles now, NULL in OUT where there is none. 0 with a sentence
+ * where it does not compile, which is to be known before anything is written to it. */
+int ncfg_cli_current(const ncfg_cli_options_t *options, ncfg_document_t **out, char *err,
+    size_t err_size);
+
 #endif /* NCFG_CLI_SUBCOMMAND_INTERNAL_H */

@@ -382,6 +382,9 @@ typedef enum {
 	/* The join button of an access point (10.1183): `u.wifi_button`. Asked again without
 	 * `press`, what came of it. */
 	NCFG_PROTO_REQ_WIFI_BUTTON,
+	/* The wireless networks other programs saved on this machine (10.1187), and with
+	 * `take` those `names` lists, or all of them, made netcfgd's: `u.wifi_import`. */
+	NCFG_PROTO_REQ_WIFI_IMPORT,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -582,6 +585,10 @@ typedef struct {
 			ncfg_proto_str_t interface;
 			unsigned char    press;
 		} wifi_button;
+		struct {
+			unsigned char     take;
+			ncfg_proto_strs_t names;
+		} wifi_import;
 		/* wifi_forget */
 		ncfg_proto_str_t          id;
 		/* config_put, probe_put */
@@ -662,6 +669,7 @@ typedef enum {
 	/* `traffic`'s answer, the most first (10.1177). */
 	NCFG_PROTO_RESP_TRAFFIC,
 	NCFG_PROTO_RESP_WIFI_BUTTON,
+	NCFG_PROTO_RESP_WIFI_IMPORT,
 	NCFG_PROTO_RESP_COUNT
 } ncfg_proto_response_kind_t;
 
@@ -850,6 +858,16 @@ typedef struct {
 	ncfg_proto_str_t why;
 } ncfg_proto_remark_t;
 
+/* One network another program saved (10.1187). `state` is new, here, left, taken or
+ * refused; `why` says it of the second and the last. */
+typedef struct {
+	ncfg_proto_str_t name;
+	ncfg_proto_str_t from;
+	ncfg_proto_str_t security; /* open, owe, psk or eap */
+	ncfg_proto_str_t state;
+	ncfg_proto_str_t why;
+} ncfg_proto_saved_t;
+
 typedef struct {
 	ncfg_proto_str_t name;
 	ncfg_proto_str_t directory;
@@ -1000,6 +1018,11 @@ typedef struct {
 			ncfg_proto_str_t state;
 			ncfg_proto_str_t station;
 		} wifi_button;
+		/* By what they will be called here. */
+		struct {
+			const ncfg_proto_saved_t *items;
+			size_t                    count;
+		} wifi_import;
 		/*
 		 * **A refusal is an answer**, which is a different thing from not
 		 * reaching the daemon, and only the caller knows whether it is

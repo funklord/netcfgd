@@ -7185,6 +7185,35 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1187 Wireless networks another program saved are taken over {#wifi-import}
+
+Status:  settled 2026-12-31
+Decides: wifi-import
+
+`ncfg wifi import` lists the networks NetworkManager, iwd, wpa_supplicant and
+`/etc/network/interfaces` have saved, `ncfg wifi import take [NAME...]` makes them netcfgd's with
+their passphrases, and the window has it as *from other programs...*. Before it, whoever moved a
+laptop to netcfgd typed every passphrase of every place again, from memory or from papers they
+no longer had.
+
+**Read only, and theirs stay theirs.** Nothing is written, moved or removed in those programs'
+files (0125), so `netcfgd_select.sh back` finds them as they were.
+
+**No passphrase is in an answer or in the log.** The daemon reads and writes them; a client is told
+names, where from, and what came of each. That is why it is `wifi_add`'s tier, `laptop`: it gives
+whoever sits at the machine nothing they could read, only what the machine already joined for them.
+
+**Left, and said why:** WEP; a passphrase kept in a keyring, or not saved; one saved only as the
+hex key; 802.1X by a certificate of the user's own; and **a profile NetworkManager keeps for one
+user**, since making it the machine's would let everybody join as them. One already here by its
+SSID is not written over. "Do not join by itself" is kept.
+
+**Rejected: taking them while installing or switching**, unasked. A laptop has years of hotels in
+it, and an open network taken unasked is one anybody can imitate. The first-run page has the one
+command instead, and the note left beside a radio names it.
+
+Proved by `tests/live/wifi_import.sh`, with a daemon and without one.
+
 ## 10.1186 A VPN is on by itself away from home {#tunnel-away-from}
 
 Status:  settled 2026-12-31

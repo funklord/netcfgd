@@ -38,6 +38,7 @@
 #include "loop_internal.h"
 #include "main_internal.h"
 
+#include "ncfg/wifi_import.h"
 #include "ncfg/wifi_profile.h"
 #include "ncfg_fuzznet.h"
 
@@ -282,6 +283,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_LOG:
 	case NCFG_PROTO_REQ_TRAFFIC:
 	case NCFG_PROTO_REQ_WIFI_BUTTON:
+	case NCFG_PROTO_REQ_WIFI_IMPORT:
 	case NCFG_PROTO_REQ_CONFIG_HISTORY:
 	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
 	case NCFG_PROTO_REQ_CONFIG_RESTORE:
@@ -1324,6 +1326,67 @@ static int answer_wifi_add(ncfg_main_desk_t *desk, const ncfg_proto_wifi_add_t *
 	ok = ncfg_wifi_configure_network(desk->state->desired, wanted,
 	    ncfg_wifi_profile_installer, &installer, out, err, err_size);
 	ncfg_wifi_installed_free(&installer.installed);
+	return ok;
+}
+
+/*
+ * The networks other programs saved (10.1187), and with `take` those asked for written as
+ * `wifi_add` writes one. Which were taken and which were not is said of each.
+ */
+static int answer_wifi_import(ncfg_main_desk_t *desk, const ncfg_proto_request_t *request,
+    ncfg_buf_t *out, char *err, size_t err_size)
+{
+	const ncfg_proto_strs_t *asked = &request->u.wifi_import.names;
+	/* A test's machine, which is not this one. */
+	const char        *root = getenv("NCFG_SAVED_WIFI_ROOT");
+	ncfg_wifi_import_t import;
+	char             **names = NULL;
+	size_t             unreadable = 0;
+	size_t             at;
+	int                ok;
+
+	if (request->u.wifi_import.take && (!desk->config_dir || !desk->factory_dir)) {
+		ncfg_error_set(err, err_size, "this daemon was not told where configuration is written, so "
+		    "it will not write a `network` block");
+		return 0;
+	}
+	if (!ncfg_wifi_import_read(root ? root : "", desk->state->desired, &import, &unreadable, err,
+	        err_size)) {
+		return 0;
+	}
+	if (unreadable) {
+		ncfg_log_emitf("wifi", NCFG_LOG_WARNING, "%zu place(s) where other programs save wireless networks could not "
+		    "be read, so what is there is not offered", unreadable);
+	}
+	names = calloc(asked->count + 1u, sizeof(*names));
+	ok = names != NULL;
+	for (at = 0; ok && at < asked->count; at++) {
+		names[at] = strndup(asked->items[at].bytes, asked->items[at].length);
+		ok = names[at] != NULL;
+	}
+	if (!ok) {
+		ncfg_error_set(err, err_size, "out of memory taking the networks other programs saved");
+	}
+	if (ok && request->u.wifi_import.take) {
+		ok = ncfg_wifi_import_take(&import, desk->config_dir, desk->factory_dir,
+		    (const char *const *)names, asked->count, err, err_size);
+	}
+	for (at = 0; ok && at < import.count; at++) {
+		const ncfg_wifi_found_t *found = &import.items[at];
+
+		if (found->state == NCFG_WIFI_FOUND_TAKEN) {
+			ncfg_log_emitf("wifi", NCFG_LOG_INFO, "`%s` is taken over from %s", found->id, found->from);
+		} else if (found->state == NCFG_WIFI_FOUND_REFUSED) {
+			ncfg_log_emitf("wifi", NCFG_LOG_WARNING, "`%s` could not be taken over from %s: %s", found->id, found->from,
+			    found->why ? found->why : "out of memory");
+		}
+	}
+	ok = ok && ncfg_wifi_import_encode(&import, out, err, err_size);
+	for (at = 0; names && at < asked->count; at++) {
+		free(names[at]);
+	}
+	free(names);
+	ncfg_wifi_import_free(&import);
 	return ok;
 }
 
@@ -2426,6 +2489,13 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		ncfg_guard_look(desk->state, &before);
 		return wrote_configuration(desk, &before, peer, arrival,
 		    answer_wifi_add(desk, &request->u.wifi_add, out, err, err_size), out, err, err_size);
+	case NCFG_PROTO_REQ_WIFI_IMPORT:
+		if (!request->u.wifi_import.take) {
+			return answer_wifi_import(desk, request, out, err, err_size);
+		}
+		ncfg_guard_look(desk->state, &before);
+		return wrote_configuration(desk, &before, peer, arrival,
+		    answer_wifi_import(desk, request, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_WIFI_FORGET:
 		ncfg_guard_look(desk->state, &before);
 		return wrote_configuration(desk, &before, peer, arrival,

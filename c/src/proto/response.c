@@ -42,6 +42,7 @@ static const char *const response_names[NCFG_PROTO_RESP_COUNT] = {
 	"config_history",
 	"traffic",
 	"wifi_button",
+	"wifi_import",
 };
 
 static const char *const event_names[NCFG_PROTO_EVENT_COUNT] = {
@@ -573,6 +574,37 @@ static int decode_firewall_import(ncfg_proto_dec_t *dec, uint32_t object,
 	return 1;
 }
 
+static int decode_wifi_import(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_response_t *out)
+{
+	uint32_t            array;
+	size_t              count;
+	size_t              at;
+	void               *block;
+	ncfg_proto_saved_t *items;
+
+	if (!list_of(dec, object, "networks", 1, "a `wifi_import` response", sizeof(*items), &array,
+	        &count, &block)) {
+		return 0;
+	}
+	items = block;
+	for (at = 0; at < count; at++) {
+		const char *one = "a saved network";
+		uint32_t    entry;
+
+		if (!element(dec, array, at, "`networks`", &entry) ||
+		    !ncfg_proto_get_str(dec, entry, "name", 1, one, &items[at].name) ||
+		    !ncfg_proto_get_str(dec, entry, "from", 1, one, &items[at].from) ||
+		    !ncfg_proto_get_str(dec, entry, "security", 1, one, &items[at].security) ||
+		    !ncfg_proto_get_str(dec, entry, "state", 1, one, &items[at].state) ||
+		    !ncfg_proto_get_str(dec, entry, "why", 0, one, &items[at].why)) {
+			return 0;
+		}
+	}
+	out->u.wifi_import.items = items;
+	out->u.wifi_import.count = count;
+	return 1;
+}
+
 static int decode_hooks(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_response_t *out)
 {
 	const char *what = "a `hooks` response";
@@ -850,6 +882,8 @@ int ncfg_proto_decode_response(ncfg_proto_dec_t *dec, uint32_t object, ncfg_prot
 		return decode_wifi_status(dec, object, out);
 	case NCFG_PROTO_RESP_AP_STATIONS:
 		return decode_stations(dec, object, out);
+	case NCFG_PROTO_RESP_WIFI_IMPORT:
+		return decode_wifi_import(dec, object, out);
 	case NCFG_PROTO_RESP_WIFI_BUTTON:
 		return ncfg_proto_get_str(dec, object, "interface", 1, "a `wifi_button` response",
 		           &out->u.wifi_button.interface) &&

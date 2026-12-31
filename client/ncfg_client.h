@@ -2856,6 +2856,29 @@ void ncfg_import_free(ncfg_import_t *import);
 int ncfg_client_firewall_import(ncfg_client_t *client, ncfg_import_t *out, char *err,
                                 size_t err_size);
 
+/* A wireless network another program saved on this machine (10.1187). */
+typedef struct {
+	char *name;     /* what it is or would be called here */
+	char *from;     /* the program */
+	char *security; /* open, owe, psk or eap */
+	char *state;    /* new, here, left, taken or refused */
+	char *why;      /* of one left or refused; "" for the rest */
+} ncfg_saved_elsewhere_t;
+
+typedef struct {
+	ncfg_saved_elsewhere_t *items;
+	size_t                  count;
+} ncfg_saved_elsewhere_list_t;
+
+void ncfg_saved_elsewhere_free(ncfg_saved_elsewhere_list_t *list);
+/*
+ * Those there are; with TAKE those the COUNT of `names` lists, or all where it is 0, are
+ * made netcfgd's first, and `state` says what came of each. The `laptop` tier, as
+ * `wifi_add`. No passphrase is in the answer.
+ */
+int ncfg_client_wifi_import(ncfg_client_t *client, int take, const char *const *names, size_t count,
+    ncfg_saved_elsewhere_list_t *out, char *err, size_t err_size);
+
 /*
  * Somebody from outside let in to this machine, to view and no more (10.1077). With
  * NAME it begins; without, what came of it, which is said once. The daemon may start

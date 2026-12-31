@@ -212,8 +212,8 @@ static void add_key(ncfg_buf_t *keys, size_t *count, const char *key, const char
 }
 
 /* The most keys a `wifi` block this writes can carry: `eap`, five fields, and
- * the credential. A `psk` block has two. */
-#define WIFI_KEYS_MAX 7u
+ * the credential, and `autoconnect`. */
+#define WIFI_KEYS_MAX 8u
 
 /* The SSID as lowercase hex, which is its canonical encoding. */
 static void add_ssid_hex(ncfg_buf_t *out, const ncfg_ssid_t *ssid)
@@ -293,6 +293,10 @@ int ncfg_wifi_profile_render(const ncfg_wifi_profile_t *profile, ncfg_buf_t *out
 		add_key(keys, &count, "psk", reference);
 		add_key(keys, &count, "proto", profile->proto);
 		break;
+	}
+
+	if (profile->by_hand) {
+		ncfg_buf_add_text(&keys[count++], "autoconnect = false");
 	}
 
 	ncfg_buf_add_text(out,
@@ -524,6 +528,8 @@ static int compiles_back(const char *config_dir, const char *factory_dir,
 		reason = "ssid";
 	} else if (network->hidden != (profile->hidden ? 1 : 0)) {
 		reason = "hidden flag";
+	} else if (network->autoconnect != (profile->by_hand ? 0 : 1)) {
+		reason = "autoconnect";
 	} else if (profile->metric.has &&
 	    (!network->metric.has || network->metric.value != profile->metric.value)) {
 		reason = "metric";

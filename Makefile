@@ -4293,6 +4293,9 @@ live:
 	@# An OpenVPN tunnel, against a fake daemon that speaks the real
 	@# management protocol. Under NCFG_LIVE: it needs no openvpn package.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/openvpn.sh"
+	@# The wireless networks another program saved, taken over (10.1187).
+	@# Under NCFG_LIVE: files of the script's own, and no radio.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/wifi_import.sh"
 	@# A WireGuard and an OpenVPN tunnel turned off and on by `ncfg tunnel`
 	@# (0329). Under NCFG_LIVE: the kernel's WireGuard and the fake openvpn.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/vpn_switch.sh"

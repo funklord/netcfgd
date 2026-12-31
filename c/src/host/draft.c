@@ -709,8 +709,8 @@ static int write_dns(const ncfg_draft_facts_t *facts, int any_lease, ncfg_buf_t 
 static const char *why_not(const ncfg_observed_link_t *link)
 {
 	if (link->wireless) {
-		return "a radio. `ncfg wifi add SSID` writes the network it joins, and asks\n"
-		    "# for the passphrase";
+		return "a radio. `ncfg wifi import take` takes the networks saved here, and\n"
+		    "# `ncfg wifi add SSID` writes one, asking for the passphrase";
 	}
 	if (is_kind(link, "wireguard")) {
 		return "a WireGuard tunnel, whose key only its owner has: see `wireguard` in\n"

@@ -58,6 +58,7 @@
 #include "ncfg/secrets.h"
 #include "ncfg/supplicant.h"
 #include "ncfg/value.h"
+#include "ncfg/wifi_import.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,7 +89,7 @@ static void detail(const char *what, const char *why)
 /* What the file holds, and what this must therefore produce. Asserted rather
  * than assumed: a builder that wrote 61 lines over a 68-line file would be a
  * silent truncation of the frozen surface. */
-#define WITNESS_COUNT 96u
+#define WITNESS_COUNT 98u
 
 static char  *lines[WITNESS_LINES];
 /* What this build produced, in the order it produced it. The file is written
@@ -249,7 +250,7 @@ static void the_requests(void)
 		ncfg_buf_free(&out);
 		ncfg_proto_message_free(&message);
 	}
-	check(made_count == 58u, "the first 58 lines are requests, each re-encoded here");
+	check(made_count == 59u, "the first 59 lines are requests, each re-encoded here");
 	for (; at < line_count; at++) {
 		if (strncmp(lines[at], "{\"request\":", 11u) == 0) {
 			check(0, "and no request line sits below them, which the order needs");
@@ -879,6 +880,25 @@ static void the_file_listings(void)
 		ncfg_buf_free(&out);
 	}
 
+	{
+		ncfg_wifi_found_t  found[2];
+		ncfg_wifi_import_t saved = { found, 2u };
+
+		memset(found, 0, sizeof(found));
+		found[0].id = (char *)(uintptr_t)"Home";
+		found[0].from = "NetworkManager";
+		found[0].security = NCFG_WIFI_SECURITY_PSK;
+		found[0].state = NCFG_WIFI_FOUND_TAKEN;
+		found[1].id = (char *)(uintptr_t)"Old";
+		found[1].from = "wpa_supplicant";
+		found[1].security = NCFG_WIFI_SECURITY_OPEN;
+		found[1].state = NCFG_WIFI_FOUND_LEFT;
+		found[1].why = (char *)(uintptr_t)"it is a WEP network";
+		ncfg_buf_init(&out, 0);
+		one("wifi_import", ncfg_wifi_import_encode(&saved, &out, err, sizeof(err)), &out, err);
+		ncfg_buf_free(&out);
+	}
+
 	/* A rule left out carries its line, and something to know has none. */
 	memset(&import, 0, sizeof(import));
 	import.text = (char *)(uintptr_t)"firewall { }\n";
@@ -1128,7 +1148,7 @@ int main(int argc, char **argv)
 	stop_fakes();
 	testdir_remove(testdir_path);
 
-	check(made_count == WITNESS_COUNT, "this build produces all 96 lines of the witness");
+	check(made_count == WITNESS_COUNT, "this build produces all 98 lines of the witness");
 	if (made_count != WITNESS_COUNT) {
 		printf("  %zu produced, %zu in the file\n", made_count, line_count);
 	}

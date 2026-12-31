@@ -158,6 +158,15 @@ struct ncfg_connectivity_row {
 	QString     advice;
 };
 
+/* `ncfg_saved_elsewhere_t`. */
+struct ncfg_saved_elsewhere_row {
+	QString name;
+	QString from;
+	QString security;
+	QString state;
+	QString why;
+};
+
 struct ncfg_link_row {
 	QString name;
 	QString kind;
@@ -1802,6 +1811,11 @@ public:
 	 * it from its own document, and refuses a machine that routes for
 	 * others, in a sentence that says so. `laptop` tier: nothing crosses. */
 	bool make_uplink(QString *error);
+
+	/* The wireless networks other programs saved on the machine (10.1187), and with `take`
+	 * those `names` lists made netcfgd's first. */
+	bool wifi_import(bool take, const QStringList &names, QList<ncfg_saved_elsewhere_row> *out,
+	    QString *error);
 
 	/* The join button of the access point on `interface`, pressed or only asked about: what
 	 * came of it, as `ncfg_client_wifi_button` says it (10.1183). */

@@ -77,7 +77,7 @@ _ncfg_words() {
 	1:"unifi ") printf '%s\n' devices fingerprint ;;
 	1:"visit ") printf '%s\n' forget name ;;
 	1:"visitor ") printf '%s\n' address code forbid let ;;
-	1:"wifi ") printf '%s\n' activate add button clients code connect deactivate disconnect forget radios scan share status ;;
+	1:"wifi ") printf '%s\n' activate add button clients code connect deactivate disconnect forget import radios scan share status ;;
 	2:"config backup ") echo '<file>' ;;
 	2:"config compare ") _ncfg_hosts ;;
 	2:"config get ") ls "$_ncfg_dir/conf.d" 2>/dev/null | sed -n 's/\.conf$//p' ;;

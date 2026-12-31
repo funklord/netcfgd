@@ -230,6 +230,7 @@ SOURCES += \
 	src/visit_login.cpp \
 	src/tunnel_device_dialog.cpp \
 	src/wifi_code_dialog.cpp \
+	src/wifi_import_dialog.cpp \
 	src/wifi_view.cpp
 
 HEADERS += \
@@ -312,6 +313,7 @@ HEADERS += \
 	src/tray.h \
 	src/tunnel_device_dialog.h \
 	src/wifi_code_dialog.h \
+	src/wifi_import_dialog.h \
 	src/wifi_view.h
 
 # What an object is rebuilt for has to be the header it was built from. qmake

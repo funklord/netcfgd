@@ -228,7 +228,11 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	[NCFG_PROTO_REQ_TRAFFIC] = NCFG_TIER_VIEW,
 	/* It lets a device onto the network, as its passphrase would: `secret_get`'s tier, whether
 	 * pressing or asking what came of it (10.1183). */
-	[NCFG_PROTO_REQ_WIFI_BUTTON] = NCFG_TIER_ROOT
+	[NCFG_PROTO_REQ_WIFI_BUTTON] = NCFG_TIER_ROOT,
+	/* `wifi_add`'s tier, for what it writes. The passphrases it stores are ones the machine
+	 * already had for whoever sits at it, and are told to nobody; one kept for a single
+	 * user is left where it is (10.1187). */
+	[NCFG_PROTO_REQ_WIFI_IMPORT] = NCFG_TIER_LAPTOP
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)

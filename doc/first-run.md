@@ -158,17 +158,23 @@ runs `ncfg plan --at KEY` and the rest reach this machine; in the window it is
 **Another host...**, with the same code, name and password.
 
 **A laptop on wifi** is the one case the package does not take over by itself,
-because the passphrase is nothing it can read. It writes down the rest, leaves
-everything running, and two commands finish it:
+because whose networks it joins is for you to say. It writes down the rest,
+leaves everything running, and two commands finish it:
 
 ```
-sudo ncfg wifi add "Home Net"     # asks for the passphrase
+sudo ncfg wifi import take        # the networks saved here, passphrases with them
 sudo netcfgd_select.sh netcfgd
 ```
 
+`ncfg wifi import` alone lists them first, and `take "Home Net"` takes only
+that. It reads what NetworkManager, iwd, wpa_supplicant or
+`/etc/network/interfaces` saved, and changes nothing of theirs. One whose
+passphrase is in your keyring, or that belongs to a single user, it names and
+leaves: `sudo ncfg wifi add "Home Net"` asks for the passphrase.
+
 If the network is not up half a minute after the second, with a mistyped
 passphrase for one, what ran before comes back by itself: `ncfg wifi forget
-"Home Net"`, and both again. A cable takes over from the wifi whenever one is
+"Home Net"`, add it, and switch again. A cable takes over from the wifi whenever one is
 in. `sudo netcfgd_select.sh back` is what ran before, at any time.
 
 The rest of this page is the other way there, from source and one interface at
@@ -580,8 +586,8 @@ Why that works, and why each part is there:
   needs the network you have just lost, so the switch deliberately never
   requires it.
 - **NetworkManager still knows your networks.** Neither netcfgd nor the shim
-  ever reads or writes `/etc/NetworkManager/system-connections`. Its profiles
-  are exactly as it left them.
+  ever writes in `/etc/NetworkManager/system-connections`, and only `ncfg wifi
+  import` reads it. Its profiles are exactly as it left them.
 
 If you also copied the exclusive drop-in, remove it, or netcfgd will stop
 NetworkManager again the next time anything starts it:

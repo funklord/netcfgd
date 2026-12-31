@@ -3405,6 +3405,38 @@ bool ncfg_connection::wifi_share(const QString &name, const QString &password, b
 	return false;
 }
 
+bool ncfg_connection::wifi_import(bool take, const QStringList &names,
+    QList<ncfg_saved_elsewhere_row> *out, QString *error)
+{
+	char                        message[NCFG_ERROR_MAX] = "not connected";
+	ncfg_saved_elsewhere_list_t found = { nullptr, 0 };
+	QList<QByteArray>           kept;
+	QList<const char *>         asked;
+
+	for (const QString &name : names) {
+		kept << name.toUtf8();
+	}
+	for (const QByteArray &name : kept) {
+		asked << name.constData();
+	}
+	if (!client || !ncfg_client_wifi_import(client, take ? 1 : 0, asked.constData(),
+	        (size_t)asked.size(), &found, message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	out->clear();
+	for (size_t i = 0; i < found.count; i++) {
+		const ncfg_saved_elsewhere_t &one = found.items[i];
+
+		*out << ncfg_saved_elsewhere_row { from_c(one.name), from_c(one.from), from_c(one.security),
+			from_c(one.state), from_c(one.why) };
+	}
+	ncfg_saved_elsewhere_free(&found);
+	return true;
+}
+
 bool ncfg_connection::wifi_button(const QString &interface, bool press, QString *state,
     QString *station, QString *error)
 {

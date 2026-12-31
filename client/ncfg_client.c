@@ -8694,6 +8694,85 @@ int ncfg_client_firewall_import(ncfg_client_t *client, ncfg_import_t *out, char 
 	return ok;
 }
 
+void ncfg_saved_elsewhere_free(ncfg_saved_elsewhere_list_t *list)
+{
+	for (size_t i = 0; i < list->count; i++) {
+		free(list->items[i].name);
+		free(list->items[i].from);
+		free(list->items[i].security);
+		free(list->items[i].state);
+		free(list->items[i].why);
+	}
+	free(list->items);
+	memset(list, 0, sizeof(*list));
+}
+
+int ncfg_client_wifi_import(ncfg_client_t *client, int take, const char *const *names, size_t count,
+    ncfg_saved_elsewhere_list_t *out, char *err, size_t err_size)
+{
+	static const char opening[] = "{\"request\":\"wifi_import\"";
+	size_t            need = sizeof(opening) + 32u;
+	size_t            at = sizeof(opening) - 1u;
+	char             *request;
+	ncfg_json_doc_t  *doc;
+	uint32_t          networks;
+	int               ok = 1;
+
+	memset(out, 0, sizeof(*out));
+	for (size_t i = 0; take && i < count; i++) {
+		need += strlen(names[i]) * 6u + 4u;
+	}
+	request = malloc(need);
+	if (!request) {
+		set_error(err, err_size, "out of memory");
+		return 0;
+	}
+	memcpy(request, opening, sizeof(opening));
+	if (take) {
+		at += (size_t)snprintf(request + at, need - at, ",\"take\":true");
+	}
+	for (size_t i = 0; take && ok && i < count; i++) {
+		at += (size_t)snprintf(request + at, need - at, "%s", i ? "," : ",\"names\":[");
+		ok = ncfg_client_quote(names[i], request + at, need - at) > 0;
+		at += ok ? strlen(request + at) : 0;
+	}
+	if (!ok) {
+		free(request);
+		set_error(err, err_size, "a network's name cannot be asked for");
+		return 0;
+	}
+	(void)snprintf(request + at, need - at, "%s}", take && count > 0 ? "]" : "");
+	doc = ncfg_client_request(client, request, err, err_size);
+	free(request);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+	networks = ncfg_json_member(doc, ncfg_json_root(doc), "networks");
+	out->items = calloc(ncfg_json_count(doc, networks) + 1u, sizeof(*out->items));
+	ok = out->items != NULL;
+	for (uint32_t i = 0; ok && i < ncfg_json_count(doc, networks); i++) {
+		uint32_t                entry = ncfg_json_at(doc, networks, i);
+		ncfg_saved_elsewhere_t *one = &out->items[out->count++];
+
+		one->name = member_text(doc, entry, "name");
+		one->from = member_text(doc, entry, "from");
+		one->security = member_text(doc, entry, "security");
+		one->state = member_text(doc, entry, "state");
+		one->why = member_text(doc, entry, "why");
+		ok = one->name && one->from && one->security && one->state && one->why;
+	}
+	ncfg_json_free(doc);
+	if (!ok) {
+		ncfg_saved_elsewhere_free(out);
+		set_error(err, err_size, "out of memory");
+	}
+	return ok;
+}
+
 void ncfg_visitor_answer_free(ncfg_visitor_answer_t *answer)
 {
 	if (answer->password) {

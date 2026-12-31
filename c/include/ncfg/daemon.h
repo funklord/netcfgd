@@ -2613,6 +2613,8 @@ typedef struct {
 	const char          *id;
 	ncfg_ssid_t          ssid;
 	int                  hidden;
+	/* Joined when somebody asks and not otherwise: `autoconnect = false`. */
+	int                  by_hand;
 	ncfg_optint_t        metric;
 	ncfg_wifi_security_t security;
 	/* `psk`: the generation to pin, or NULL for both. */

@@ -93,6 +93,7 @@ private slots:
 	/* Take a saved network away, and its credential with it. */
 	void forget_selected();
 	void add_manually();
+	void import_saved();
 	/* The access points this machine *offers*, which is the other half of
 	 * wifi: a saved network is somewhere it joins, an access point is a
 	 * network it runs. */

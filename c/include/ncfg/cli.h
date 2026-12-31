@@ -1237,6 +1237,10 @@ int ncfg_cli_read_passphrase(const char *name, char **out, char *err, size_t err
 /* Overwrite a credential and free it. */
 void ncfg_cli_forget(char *value);
 
+/* `ncfg wifi import [take [NAME...]]`: the networks other programs saved (10.1187). */
+int ncfg_cli_wifi_import(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size);
+
 /* `ncfg wifi forget ID`: the same write backwards, credential included. */
 int ncfg_cli_wifi_forget(const ncfg_cli_options_t *options, const char **positional,
     size_t count, char *err, size_t err_size);

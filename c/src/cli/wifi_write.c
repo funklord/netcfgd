@@ -240,7 +240,7 @@ static int can_write(const char *target)
  * that was already broken must be reported *before* this writes a file, or the
  * operator spends the evening blaming the command that told them.
  */
-static int current(const ncfg_cli_options_t *options, ncfg_document_t **out, char *err,
+int ncfg_cli_current(const ncfg_cli_options_t *options, ncfg_document_t **out, char *err,
     size_t err_size)
 {
 	char                  config_dir[NCFG_CLI_PATH_MAX];
@@ -984,7 +984,7 @@ int ncfg_cli_wifi_add(const ncfg_cli_options_t *options, const char **positional
 	 * compile error, so writing it would break the whole configuration --
 	 * every interface on the machine -- to add one network.
 	 */
-	if (!current(options, &document, err, err_size)) {
+	if (!ncfg_cli_current(options, &document, err, err_size)) {
 		return 0;
 	}
 	for (at = 0; document && at < document->network_count; at++) {
@@ -1198,7 +1198,7 @@ int ncfg_cli_wifi_forget(const ncfg_cli_options_t *options, const char **positio
 	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
 	(void)ncfg_config_resolve_factory_dir(options->factory_dir, factory_dir,
 	    sizeof(factory_dir));
-	if (!current(options, &document, err, err_size)) {
+	if (!ncfg_cli_current(options, &document, err, err_size)) {
 		return 0;
 	}
 	if (!ncfg_wifi_profile_forget(config_dir, factory_dir, document, positional[0], &forgotten,

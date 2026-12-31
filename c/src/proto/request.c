@@ -72,6 +72,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"config_restore",
 	"traffic",
 	"wifi_button",
+	"wifi_import",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -86,6 +87,7 @@ static const char *const members_wifi_add[] = {
 	"ssid", "id", "passphrase", "proto", "hidden", "metric", "eap", "owe"
 };
 static const char *const members_wifi_button[] = { "interface", "press" };
+static const char *const members_wifi_import[] = { "take", "names" };
 static const char *const members_wifi_connect[] = { "interface", "network" };
 static const char *const members_wifi_share[] = {
 	"name", "passphrase", "guests", "interface", "confirm"
@@ -182,6 +184,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	LIST(members_restore),
 	EMPTY,                  /* traffic */
 	LIST(members_wifi_button),
+	LIST(members_wifi_import),
 };
 
 #undef LIST
@@ -505,6 +508,12 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		}
 		member_str(writer, "interface", request->u.wifi_button.interface);
 		member_flag_if(writer, "press", request->u.wifi_button.press);
+		break;
+	case NCFG_PROTO_REQ_WIFI_IMPORT:
+		member_flag_if(writer, "take", request->u.wifi_import.take);
+		if (request->u.wifi_import.names.count > 0) {
+			member_strs(writer, "names", request->u.wifi_import.names);
+		}
 		break;
 	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
 		member_int_if(writer, "number", request->u.snapshot);
@@ -960,6 +969,12 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 		if (!ncfg_proto_get_str(dec, object, "interface", 1, what,
 		        &out->u.wifi_button.interface) ||
 		    !ncfg_proto_get_bool(dec, object, "press", 0, 0, what, &out->u.wifi_button.press)) {
+			return 0;
+		}
+		break;
+	case NCFG_PROTO_REQ_WIFI_IMPORT:
+		if (!ncfg_proto_get_bool(dec, object, "take", 0, 0, what, &out->u.wifi_import.take) ||
+		    !ncfg_proto_get_strs(dec, object, "names", 0, what, &out->u.wifi_import.names)) {
 			return 0;
 		}
 		break;

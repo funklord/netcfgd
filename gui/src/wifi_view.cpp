@@ -14,6 +14,7 @@
 #include "share_dialog.h"
 #include "button_dialog.h"
 #include "wifi_code_dialog.h"
+#include "wifi_import_dialog.h"
 #include "station_fit.h"
 #ifdef NCFG_WIFI_SCAN
 #include "scan_dialog.h"
@@ -211,6 +212,11 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	 * also called add and does something different: that one adds what the
 	 * scan found, and this one writes a network that need not be in range. */
 	saved_controls->addWidget(manual_button);
+	/* The networks NetworkManager had before netcfgd was here (10.1187). */
+	auto *import_button = new QPushButton(tr("from other programs..."), this);
+	import_button->setObjectName(QStringLiteral("import_saved"));
+	connect(import_button, &QPushButton::clicked, this, &ncfg_wifi_view::import_saved);
+	saved_controls->addWidget(import_button);
 	layout->addLayout(saved_controls);
 
 	saved_table = new QTableWidget(0, saved_column_count, this);
@@ -813,6 +819,18 @@ void ncfg_wifi_view::join_looked(const QString &error, const QList<ncfg_saved_ne
 		return;
 	}
 	update_status();
+}
+
+void ncfg_wifi_view::import_saved()
+{
+	ncfg_wifi_import_dialog dialog(connection, this);
+
+	(void)ncfg_exec(&dialog);
+	if (!dialog.outcome().isEmpty()) {
+		emit reported(dialog.outcome());
+		emit changed();
+		refresh();
+	}
 }
 
 void ncfg_wifi_view::add_manually()
