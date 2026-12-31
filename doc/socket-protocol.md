@@ -159,9 +159,9 @@ spelling in `hello`'s `tiers`; netcfgd writes and sends only the new ones.
 
 | Tier | Requests |
 |---|---|
-| `view` | `hello`, `status`, `plan`, `show`, `explain`, `monitor`, `wifi_status`, `ap_stations`, `config_list`, `radios`, `probe_list`, `profile_list`, `modem_list`, `secret_list` |
+| `view` | `hello`, `status`, `plan`, `show`, `explain`, `monitor`, `wifi_status`, `ap_stations`, `config_list`, `config_history`, `config_snapshot`, `radios`, `probe_list`, `profile_list`, `modem_list`, `secret_list` |
 | `laptop` | `wifi_scan`, `wifi_connect`, `wifi_disconnect`, `wifi_add`, `wifi_forget`, `radio_set`, `tunnel_set`, `uplink_make` |
-| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `visitor_let`, `together`, `unifi_fingerprint`, `log`, `wifi_share`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set`, `firewall_import` |
+| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `config_restore`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `visitor_let`, `together`, `unifi_fingerprint`, `log`, `wifi_share`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set`, `firewall_import` |
 
 **All thirty-three of then, and it stayed at twenty-three for a long time.** The nine
 that were missing -- the five listings, `radio_set`, and the three that write a
@@ -256,6 +256,22 @@ first glance:
   It carries a **name, never a path**. netcfgd decides where the drop-in goes,
   and the name is checked by the rule a wifi profile's id follows, so it cannot
   contain a separator, traverse upwards or begin with a dot.
+
+- **`config_snapshot` is `view` and `config_restore` is `admin`**, as reading and
+  writing one file are, and each has more to it (10.1164). A snapshot is every file
+  of the configuration by its place under the directory -- `netcfgd.conf`,
+  `conf.d/lan.conf`, a profile's, a probe, what they include -- with no secret in it;
+  `number` is one of those `config_history` lists, and without one it is what is there
+  now. **Where a profile, a probe or an included file is closed to others on the
+  machine, the whole is refused to all but uid 0 there**: `config_list` never showed
+  those.
+
+  A restore carries a `number`, or the `files` themselves, never both. Each file that
+  would change is judged as the request that would change it alone: a hook needs uid 0
+  on this machine, and so does any change to a probe or an included file, and taking
+  out of `netcfgd.conf` or a profile what only uid 0 may put there. The whole is
+  compiled before anything is written, and what the set has not is removed. `confirm`
+  is `config_put`'s, and undone, every file goes back, `netcfgd.conf` with the rest.
 
 - **`secret_put` is `admin`, not `laptop`**, even though `wifi_add` carries a
   passphrase at the wifi tier. The difference is the blast radius of the
@@ -495,7 +511,8 @@ tag itself.
 | `secret` | `secret_get` | `name` and `value`: the one answer that carries a credential, the `admin` tier on this machine only (0328) |
 | `modems` | `modem_list` | `modems` |
 | `profiles` | `profile_list` | `profiles` and which is `chosen` |
-| `configs` | `config_list` | `configs` |
+| `configs` | `config_list`, `config_snapshot` | `configs`; for a snapshot no file has a `name`, and `left_out` is a sentence for each file the configuration names that is not among them |
+| `config_history` | `config_history` | `snapshots`, newest first, each its `number`, its `time`, `who` where the change was asked for rather than made in the files, and the `files` that differ from the one before; and `undo`, whether a change now could be given a `confirm` window |
 | `firewall_import` | `firewall_import` | `text`, what iptables filters by as a `firewall` block, absent where that is nothing; and `remarks`, each a `why`, with the `line` where it is a rule left out |
 | `visitor` | `visitor_let` | `state`: `asked`, `working`, `let` or `refused`; let in, the `name`, `password` and `code` to give them and a `note` of what is still to do, said once and to whoever asked; refused, `why` |
 | `together` | `together` | `state` of a change many hosts make at one instant (0349): `none`, `held`, `ready`, `armed`, `going`, `in-force`, `stands`, `undone` or `failed`; `actions`, how many it is here; `why`, where it is not as hoped; `moves_to`, the address this host will be found at where the change moves it |

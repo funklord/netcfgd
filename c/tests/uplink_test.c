@@ -94,7 +94,7 @@ static char *read_file(const char *leaf)
 /* The configuration directory as the daemon would compile it. */
 static ncfg_document_t *compiled(void)
 {
-	ncfg_config_sources_t sources = { NULL, 0, 0 };
+	ncfg_config_sources_t sources = { 0 };
 	ncfg_document_t      *document = NULL;
 	char                  err[NCFG_ERROR_MAX];
 

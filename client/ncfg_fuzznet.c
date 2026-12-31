@@ -1243,7 +1243,8 @@ int ncfg_fuzznet_ask_routed(const char *socket, const char *host, int via_root,
 
 int ncfg_fuzznet_request_writes(const char *request)
 {
-	static const char *const verbs[] = { "config_put", "config_delete", "profile_set",
+	static const char *const verbs[] = { "config_put", "config_delete", "config_restore",
+		"profile_set",
 		"profile_save", "wifi_add", "wifi_forget" };
 	const char *tag = request ? strstr(request, "\"request\":\"") : NULL;
 	size_t      at;

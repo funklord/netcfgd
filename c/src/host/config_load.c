@@ -166,7 +166,7 @@ const char *ncfg_config_file_stem(const char *path, char *out, size_t out_size)
 
 /* Whether a name ends in `.conf`, ignoring case, which is the Rust's
  * `eq_ignore_ascii_case` on the extension. */
-static int is_conf(const char *name)
+int ncfg_config_is_conf(const char *name)
 {
 	size_t length = strlen(name);
 	const char *at;
@@ -267,6 +267,19 @@ static const char *include_target(const char *line, char *out, size_t out_size)
 	memcpy(out, at, length);
 	out[length] = '\0';
 	return out;
+}
+
+/* TARGET, which is absolute, where it lies: a set staged to be looked at has its own of
+ * what it includes by where it will lie (`moved_from`). */
+static char *resolve_absolute(const ncfg_config_sources_t *out, const char *target, char *err,
+    size_t err_size)
+{
+	const size_t length = out->moved_from ? strlen(out->moved_from) : 0u;
+
+	if (length > 0u && strncmp(target, out->moved_from, length) == 0 && target[length] == '/') {
+		return ncfg_host_join(out->moved_to, target + length + 1u, err, err_size);
+	}
+	return strdup(target);
 }
 
 /*
@@ -435,10 +448,7 @@ static int add_file_within(ncfg_config_sources_t *out, const char *path, char **
 				char *resolved;
 
 				if (target[0] == '/') {
-					resolved = malloc(strlen(target) + 1u);
-					if (resolved) {
-						memcpy(resolved, target, strlen(target) + 1u);
-					}
+					resolved = resolve_absolute(out, target, err, err_size);
 				} else {
 					const char *slash = strrchr(path, '/');
 					char       *directory = slash
@@ -527,7 +537,7 @@ static int add_drop_ins(ncfg_config_sources_t *out, const char *dir, char *err, 
 	while ((found = readdir(open_dir)) != NULL) {
 		char *path;
 
-		if (!is_conf(found->d_name)) {
+		if (!ncfg_config_is_conf(found->d_name)) {
 			continue;
 		}
 		path = ncfg_host_join(dir, found->d_name, err, err_size);
@@ -1102,7 +1112,7 @@ int ncfg_config_writable_files(const char *config_dir, char ***out, size_t *coun
 	while ((entry = readdir(open_dir)) != NULL) {
 		char *path;
 
-		if (!is_conf(entry->d_name)) {
+		if (!ncfg_config_is_conf(entry->d_name)) {
 			continue;
 		}
 		path = ncfg_host_join(drop_in_dir, entry->d_name, err, err_size);

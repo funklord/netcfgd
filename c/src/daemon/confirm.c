@@ -775,6 +775,7 @@ int ncfg_confirm_keep(ncfg_daemon_state_t *state, ncfg_confirm_armed_t *armed,
 	 */
 	if (applied) {
 		(void)ncfg_confirm_stood(state->paths.run, applied, NULL, 0u);
+		ncfg_history_stood(state, applied);
 	}
 	if (event) {
 		memset(event, 0, sizeof(*event));

@@ -44,6 +44,9 @@ ncfg_document_t *ncfg_config_compile_for_reading(const ncfg_config_sources_t *so
  */
 char *ncfg_config_profile_block(const char *name, char *err, size_t err_size);
 
+/* Whether NAME ends as a file the loader reads does, `.conf` in any case. */
+int ncfg_config_is_conf(const char *name);
+
 /* `<name>.conf` with the `.conf` taken off, as a borrowed pointer into `out`.
  * Used to recognise the profile drop-in among the loaded sources. */
 const char *ncfg_config_file_stem(const char *path, char *out, size_t out_size);

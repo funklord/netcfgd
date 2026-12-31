@@ -23,6 +23,8 @@
 #include <unistd.h>
 
 #define ABSENT ".absent"
+/* The whole configuration as a restore found it; a drop-in's name has no dot first. */
+#define WHOLE ".whole.tar"
 
 /* How long after saying that it will report back a client has to write. */
 #define ANNOUNCED_SECONDS 30
@@ -113,6 +115,10 @@ static void keep_old(const ncfg_daemon_state_t *state, const char *path, const c
 
 	(void)snprintf(kept, sizeof(kept), "%s/undo", state->paths.run);
 	(void)mkdir(kept, 0700);
+	(void)snprintf(kept, sizeof(kept), "%s/undo/" WHOLE, state->paths.run);
+	if (access(kept, F_OK) == 0) {
+		return; /* A restore in this window kept all of them already. */
+	}
 	(void)snprintf(kept, sizeof(kept), "%s/undo/%s", state->paths.run, leaf_of(path));
 	(void)snprintf(none, sizeof(none), "%s" ABSENT, kept);
 	if (access(kept, F_OK) == 0 || access(none, F_OK) == 0) {
@@ -181,15 +187,68 @@ void ncfg_guard_changed(ncfg_daemon_state_t *state, ncfg_guard_look_t *before, i
 		state->guard_window = 0;
 	}
 	if (any) {
-		state->guard_undone = 0;
-		state->guard_pending = 1;
-		state->guard_remote = state->guard_remote ||
-		    (remote && now_seconds() < state->guard_announced);
-		/* Asked for again after a revert refused it, it is tried again: the
-		 * refusal is against what nobody asked for. */
-		free(state->rejected);
-		state->rejected = NULL;
+		ncfg_guard_restored(state, remote);
 	}
+}
+
+void ncfg_guard_restored(ncfg_daemon_state_t *state, int remote)
+{
+	state->guard_undone = 0;
+	state->guard_pending = 1;
+	state->guard_remote = state->guard_remote ||
+	    (remote && now_seconds() < state->guard_announced);
+	/* Asked for again after a revert refused it, it is tried again: the
+	 * refusal is against what nobody asked for. */
+	free(state->rejected);
+	state->rejected = NULL;
+}
+
+int ncfg_guard_keep_whole(const ncfg_daemon_state_t *state, const ncfg_snapshot_t *now, int *made,
+    char *err, size_t err_size)
+{
+	char path[1200];
+
+	*made = 0;
+	(void)snprintf(path, sizeof(path), "%s/undo", state->paths.run);
+	(void)mkdir(path, 0700);
+	(void)snprintf(path, sizeof(path), "%s/undo/" WHOLE, state->paths.run);
+	if (access(path, F_OK) == 0) {
+		return 1;
+	}
+	*made = ncfg_snapshot_save(path, now, (int64_t)time(NULL), 0600u, NULL, err, err_size);
+	return *made;
+}
+
+void ncfg_guard_forget_whole(const ncfg_daemon_state_t *state)
+{
+	char path[1200];
+
+	(void)snprintf(path, sizeof(path), "%s/undo/" WHOLE, state->paths.run);
+	(void)unlink(path);
+}
+
+/* What a restore replaced, put back; before the drop-ins, which were kept earlier. */
+static void put_whole_back(const ncfg_daemon_state_t *state)
+{
+	char            path[1200], err[NCFG_ERROR_MAX];
+	ncfg_snapshot_t then = { NULL, 0 };
+	ncfg_snapshot_t now = { NULL, 0 };
+
+	(void)snprintf(path, sizeof(path), "%s/undo/" WHOLE, state->paths.run);
+	if (access(path, F_OK) != 0) {
+		return;
+	}
+	if (ncfg_snapshot_load(path, &then, err, sizeof(err)) &&
+	    ncfg_snapshot_take(state->paths.config, state->paths.factory, &now, NULL, err, sizeof(err)) &&
+	    ncfg_snapshot_put(state->paths.config, &now, &then, NULL, err, sizeof(err))) {
+		ncfg_log_emitf("confirm", NCFG_LOG_NOTE, "revert: the %zu files of the configuration are as "
+		    "they were before the restore", then.count);
+	} else {
+		ncfg_log_emitf("confirm", NCFG_LOG_ERROR, "the configuration from before the restore could "
+		    "not be put back, so the next start of netcfgd has the restored one: %s", err);
+	}
+	ncfg_snapshot_free(&then);
+	ncfg_snapshot_free(&now);
 }
 
 /* Every file kept, handed to `each`; the directory goes with them. */
@@ -199,6 +258,10 @@ static void drain(const ncfg_daemon_state_t *state, int restore)
 	DIR           *kept;
 	struct dirent *entry;
 
+	if (restore) {
+		put_whole_back(state);
+	}
+	ncfg_guard_forget_whole(state);
 	(void)snprintf(dir, sizeof(dir), "%s/undo", state->paths.run);
 	kept = opendir(dir);
 	if (!kept) {
@@ -250,6 +313,7 @@ void ncfg_guard_undo(ncfg_daemon_state_t *state)
 {
 	drain(state, 1);
 	ncfg_guard_stands(state);
+	state->changed_by[0] = '\0';
 	state->guard_undone = 1;
 }
 

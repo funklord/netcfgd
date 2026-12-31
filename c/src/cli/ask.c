@@ -440,7 +440,9 @@ static int ask_elsewhere(const ncfg_proto_request_t *request, ncfg_proto_message
 			break;
 		case NCFG_SETTLED_PERSONS:
 			/* A window the request itself asked for is told by who asked. */
-			if (request->kind != NCFG_PROTO_REQ_CONFIG_PUT || !request->u.put.confirm.present) {
+			if (!(request->kind == NCFG_PROTO_REQ_CONFIG_PUT && request->u.put.confirm.present) &&
+			    !(request->kind == NCFG_PROTO_REQ_CONFIG_RESTORE &&
+			        request->u.restore.confirm.present)) {
 				(void)fprintf(stderr, "ncfg: that host has `confirm` set, so it undoes this unless "
 				    "`ncfg confirm --at` keeps it\n");
 			}

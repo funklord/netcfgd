@@ -243,5 +243,8 @@ int ncfg_cli_config_compare(const ncfg_cli_options_t *options, const char **name
 /* `ncfg config publish FILE`: the estate's file, to every host (0350). */
 int ncfg_cli_config_publish(const ncfg_cli_options_t *options, const char **rest, size_t count,
     char *err, size_t err_size);
+/* `history`, `backup` and `restore` of the whole configuration (snapshot.c). */
+int ncfg_cli_config_whole(const ncfg_cli_options_t *options, const char *verb, const char **rest,
+    size_t count, char *err, size_t err_size);
 
 #endif /* NCFG_CLI_SUBCOMMAND_INTERNAL_H */

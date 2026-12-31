@@ -490,7 +490,8 @@ int ncfg_cli_config(const ncfg_cli_options_t *options, const char **positional, 
 {
 	if (count == 0) {
 		ncfg_error_set(err, err_size,
-		    "`ncfg config` takes `list`, `get`, `put`, `rm`, `compare` or `publish`");
+		    "`ncfg config` takes `list`, `get`, `put`, `rm`, `history`, `restore`, `backup`, "
+		    "`compare` or `publish`");
 		return 0;
 	}
 	if (strcmp(positional[0], "put") == 0) {
@@ -501,6 +502,10 @@ int ncfg_cli_config(const ncfg_cli_options_t *options, const char **positional, 
 	}
 	if (strcmp(positional[0], "publish") == 0) {
 		return ncfg_cli_config_publish(options, positional + 1, count - 1, err, err_size);
+	}
+	if (strcmp(positional[0], "history") == 0 || strcmp(positional[0], "backup") == 0 ||
+	    strcmp(positional[0], "restore") == 0) {
+		return ncfg_cli_config_whole(options, positional[0], positional + 1, count - 1, err, err_size);
 	}
 	if (strcmp(positional[0], "compare") == 0) {
 		return ncfg_cli_config_compare(options, positional + 1, count - 1, err, err_size);
@@ -517,7 +522,7 @@ int ncfg_cli_config(const ncfg_cli_options_t *options, const char **positional, 
 		return ncfg_cli_config_read(options, positional[1], err, err_size);
 	}
 	ncfg_error_set(err, err_size, "unknown config subcommand `%.*s`; it is `list`, `get`, `put`, "
-	    "`rm`, `compare` or `publish`",
+	    "`rm`, `history`, `restore`, `backup`, `compare` or `publish`",
 	    (int)NCFG_CLI_TEXT_MAX, positional[0]);
 	return 0;
 }

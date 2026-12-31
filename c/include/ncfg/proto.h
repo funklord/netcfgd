@@ -368,6 +368,14 @@ typedef enum {
 	/* The internet shared over a wifi network, composed by the daemon from its
 	 * own document as `uplink_make` is (10.1163): `u.wifi_share`. */
 	NCFG_PROTO_REQ_WIFI_SHARE,
+	/* The configurations kept as they came to stand (10.1164). No members. */
+	NCFG_PROTO_REQ_CONFIG_HISTORY,
+	/* The files of one of them, by `number` in `u.snapshot`, or of the one there is
+	 * now with none. */
+	NCFG_PROTO_REQ_CONFIG_SNAPSHOT,
+	/* One put back whole, by its `number` or as the `files` themselves:
+	 * `u.restore`. */
+	NCFG_PROTO_REQ_CONFIG_RESTORE,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -502,6 +510,20 @@ typedef struct {
 	ncfg_proto_int_t within;
 } ncfg_proto_together_t;
 
+/* A file of a snapshot by its place under the configuration's directory. */
+typedef struct {
+	ncfg_proto_str_t file;
+	ncfg_proto_str_t text;
+} ncfg_proto_snapshot_file_t;
+
+/* `config_restore`: `number` or `files`, never both. `confirm` as `config_put` has it. */
+typedef struct {
+	ncfg_proto_int_t                  number;
+	const ncfg_proto_snapshot_file_t *files;
+	size_t                            file_count;
+	ncfg_proto_int_t                  confirm;
+} ncfg_proto_restore_t;
+
 typedef struct {
 	ncfg_proto_str_t name;
 	unsigned char    replace;
@@ -566,6 +588,9 @@ typedef struct {
 		ncfg_proto_slot_set_t     slot_set;
 		/* log */
 		ncfg_proto_int_t          since;
+		/* config_snapshot: a kept one's number, absent for the present one */
+		ncfg_proto_int_t          snapshot;
+		ncfg_proto_restore_t      restore;
 	} u;
 } ncfg_proto_request_t;
 
@@ -623,6 +648,7 @@ typedef enum {
 	NCFG_PROTO_RESP_FINGERPRINT,
 	/* `log`'s answer, oldest first (10.1167). */
 	NCFG_PROTO_RESP_LOG,
+	NCFG_PROTO_RESP_CONFIG_HISTORY,
 	NCFG_PROTO_RESP_COUNT
 } ncfg_proto_response_kind_t;
 
@@ -852,6 +878,15 @@ typedef struct {
 	unsigned char    supplicant;
 } ncfg_proto_radio_t;
 
+/* A configuration kept as it came to stand (10.1164). */
+typedef struct {
+	int64_t           number;
+	int64_t           time; /* seconds since the epoch, by that machine's clock */
+	ncfg_proto_str_t  who;  /* absent where its files were edited by hand */
+	/* The files that differ from the one before; all of them in the oldest kept. */
+	ncfg_proto_strs_t files;
+} ncfg_proto_kept_t;
+
 typedef struct {
 	ncfg_proto_response_kind_t kind;
 	union {
@@ -884,7 +919,17 @@ typedef struct {
 		struct {
 			const ncfg_proto_config_file_t *items;
 			size_t                          count;
+			/* `config_snapshot`'s alone: what the configuration names that is
+			 * not among its files, a sentence each. */
+			ncfg_proto_strs_t               left_out;
 		} configs;
+		/* Newest first. `undo` is whether a change may be put back by a window now,
+		 * which it may not be where nothing has stood yet. */
+		struct {
+			const ncfg_proto_kept_t *items;
+			size_t                   count;
+			unsigned char            undo;
+		} history;
 		/* `text` absent where nothing is there to take over. */
 		struct {
 			ncfg_proto_str_t           text;

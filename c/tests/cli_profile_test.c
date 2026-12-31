@@ -324,7 +324,7 @@ static const char *drop_in_file(const char *name, const char *text, char *out, s
 static ncfg_document_t *running(void)
 {
 	char err[NCFG_ERROR_MAX];
-	ncfg_config_sources_t sources = { NULL, 0, 0 };
+	ncfg_config_sources_t sources = { 0 };
 	ncfg_document_t      *document;
 
 	if (!ncfg_config_load_with_profile(factory_dir, config_dir, &sources, err, sizeof(err))) {

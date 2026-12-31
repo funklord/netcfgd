@@ -237,6 +237,7 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	case NCFG_PROTO_REQ_SECRET_LIST:
 	case NCFG_PROTO_REQ_RADIOS:
 	case NCFG_PROTO_REQ_UPLINK_MAKE:
+	case NCFG_PROTO_REQ_CONFIG_HISTORY:
 		return 1;
 	case NCFG_PROTO_REQ_APPLY:
 		out->u.apply.confirm.present = 1;
@@ -328,6 +329,24 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 		out->u.wifi_share.confirm.present = 1;
 		out->u.wifi_share.confirm.value = 60;
 		return 1;
+	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
+		out->u.snapshot.present = 1;
+		out->u.snapshot.value = 3;
+		return 1;
+	case NCFG_PROTO_REQ_CONFIG_RESTORE: {
+		static ncfg_proto_snapshot_file_t file;
+
+		/* Both, which no daemon takes: here every member is a key. */
+		file.file = ncfg_proto_str("netcfgd.conf");
+		file.text = ncfg_proto_str("");
+		out->u.restore.number.present = 1;
+		out->u.restore.number.value = 3;
+		out->u.restore.files = &file;
+		out->u.restore.file_count = 1;
+		out->u.restore.confirm.present = 1;
+		out->u.restore.confirm.value = 60;
+		return 1;
+	}
 	case NCFG_PROTO_REQ_TOGETHER:
 		out->u.together.id = ncfg_proto_str("4f1c");
 		out->u.together.step = ncfg_proto_str("arm");

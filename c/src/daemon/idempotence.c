@@ -59,6 +59,8 @@ static const ncfg_order_class_t order_table[NCFG_PROTO_REQ_COUNT] = {
 	[NCFG_PROTO_REQ_MONITOR] = NCFG_ORDER_IDEMPOTENT,
 	[NCFG_PROTO_REQ_CONFIG_LIST] = NCFG_ORDER_IDEMPOTENT,
 	[NCFG_PROTO_REQ_FIREWALL_IMPORT] = NCFG_ORDER_IDEMPOTENT,
+	[NCFG_PROTO_REQ_CONFIG_HISTORY] = NCFG_ORDER_IDEMPOTENT,
+	[NCFG_PROTO_REQ_CONFIG_SNAPSHOT] = NCFG_ORDER_IDEMPOTENT,
 	[NCFG_PROTO_REQ_SECRET_LIST] = NCFG_ORDER_IDEMPOTENT,
 	/* A read, though one never queued in practice: the tier gate refuses it
 	 * to anything that did not arrive on this machine (0327). */
@@ -78,6 +80,8 @@ static const ncfg_order_class_t order_table[NCFG_PROTO_REQ_COUNT] = {
 	 * leaves it deleted, which is the same result as deleting once. */
 	[NCFG_PROTO_REQ_CONFIG_PUT] = NCFG_ORDER_IDEMPOTENT,
 	[NCFG_PROTO_REQ_CONFIG_DELETE] = NCFG_ORDER_IDEMPOTENT,
+	/* A kept one's number is never another's, so asking twice restores the same. */
+	[NCFG_PROTO_REQ_CONFIG_RESTORE] = NCFG_ORDER_IDEMPOTENT,
 	[NCFG_PROTO_REQ_SECRET_PUT] = NCFG_ORDER_IDEMPOTENT,
 	[NCFG_PROTO_REQ_SECRET_DELETE] = NCFG_ORDER_IDEMPOTENT,
 	[NCFG_PROTO_REQ_PROBE_PUT] = NCFG_ORDER_IDEMPOTENT,

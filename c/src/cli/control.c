@@ -923,7 +923,7 @@ static int write_policy(const ncfg_control_t *control, const ncfg_cli_options_t 
 	char                  factory_dir[NCFG_CLI_PATH_MAX];
 	char                  found[NCFG_CLI_PATH_MAX];
 	char                  said[NCFG_ERROR_MAX];
-	ncfg_config_sources_t sources = { NULL, 0, 0 };
+	ncfg_config_sources_t sources = { 0 };
 	ncfg_buf_t            text;
 	char                 *previous;
 	size_t                previous_length = 0;

@@ -34,6 +34,7 @@
 #include "ncfg/json_write.h"
 
 #include <stdio.h>
+#include <string.h>
 
 /* `answer.c`'s, for its reason: a half-written message is the one that gets
  * sent by accident, so the buffer is failed rather than merely reported on. */
@@ -363,6 +364,40 @@ int ncfg_daemon_configs_encode(const ncfg_config_entry_t *entries, size_t count,
 		ncfg_json_write_object_end(&writer);
 	}
 	ncfg_json_write_array_end(&writer);
+	ncfg_json_write_object_end(&writer);
+	return finish(&writer, out, "configs", err, err_size);
+}
+
+int ncfg_daemon_snapshot_encode(const ncfg_snapshot_t *set, const char *left_out, ncfg_buf_t *out,
+    char *err, size_t err_size)
+{
+	ncfg_json_writer_t writer;
+	size_t             at;
+
+	ncfg_json_write_init(&writer, out);
+	ncfg_json_write_object_begin(&writer);
+	ncfg_json_write_member_string(&writer, "response", "configs");
+	ncfg_json_write_key(&writer, "configs");
+	ncfg_json_write_array_begin(&writer);
+	for (at = 0u; at < set->count; at++) {
+		ncfg_json_write_object_begin(&writer);
+		ncfg_json_write_member_string(&writer, "file", set->at[at].file);
+		ncfg_json_write_member_bool(&writer, "removable", 0);
+		ncfg_json_write_member_string(&writer, "text", set->at[at].text);
+		ncfg_json_write_object_end(&writer);
+	}
+	ncfg_json_write_array_end(&writer);
+	if (left_out && left_out[0]) {
+		ncfg_json_write_key(&writer, "left_out");
+		ncfg_json_write_array_begin(&writer);
+		while (*left_out) {
+			const size_t length = strcspn(left_out, "\n");
+
+			ncfg_json_write_string_bytes(&writer, left_out, length);
+			left_out += length + (left_out[length] == '\n' ? 1u : 0u);
+		}
+		ncfg_json_write_array_end(&writer);
+	}
 	ncfg_json_write_object_end(&writer);
 	return finish(&writer, out, "configs", err, err_size);
 }

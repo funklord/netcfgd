@@ -214,7 +214,15 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	/* It opens the machine to whoever has the password, forwards for them, and
 	 * changes the firewall: `config_put`'s tier and not `uplink_make`'s, which
 	 * lets nobody in (10.1163). */
-	[NCFG_PROTO_REQ_WIFI_SHARE] = NCFG_TIER_ROOT
+	[NCFG_PROTO_REQ_WIFI_SHARE] = NCFG_TIER_ROOT,
+	/* What the configuration is, and what it was: `config_list`'s tier. A file in one
+	 * that `config_list` does not show and not everybody here may read is refused where
+	 * it is answered, which is where that is known (10.1164). */
+	[NCFG_PROTO_REQ_CONFIG_HISTORY] = NCFG_TIER_VIEW,
+	[NCFG_PROTO_REQ_CONFIG_SNAPSHOT] = NCFG_TIER_VIEW,
+	/* `config_put` for all of them at once. What is in the files is judged where it is
+	 * answered, against what is there now: a kept one's text is not in the request. */
+	[NCFG_PROTO_REQ_CONFIG_RESTORE] = NCFG_TIER_ROOT
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)
@@ -597,51 +605,21 @@ int ncfg_authz_remote_apply(const ncfg_proto_apply_t *apply, char *err, size_t e
 	return 1;
 }
 
-int ncfg_authz_check_content(ncfg_arrival_t arrival, const ncfg_peer_t *peer,
-    const ncfg_proto_request_t *request, char *err, size_t err_size)
+int ncfg_authz_check_text(ncfg_arrival_t arrival, const ncfg_peer_t *peer, const char *text,
+    size_t length, char *err, size_t err_size)
 {
 	ncfg_ast_file_t          *file = NULL;
 	ncfg_privilege_findings_t findings = { 0 };
 	const char               *why;
-	ncfg_proto_str_t          text;
 	int                       allowed;
 
-	if (!request) {
-		return 1;
-	}
-	/*
-	 * A probe script is the program a privileged production would merely have
-	 * named, so it takes the same answer without needing to be parsed: there
-	 * is no shape of shell that grants less than root here.
-	 */
-	if (request->kind == NCFG_PROTO_REQ_PROBE_PUT) {
-		char name[256];
-
-		if (arrival == NCFG_ARRIVED_LOCAL && ncfg_peer_is_root(peer)) {
-			return 1;
-		}
-		(void)snprintf(name, sizeof(name), "%.*s",
-		    (int)(request->u.put.name.length < 200u ? request->u.put.name.length : 200u),
-		    request->u.put.name.bytes ? request->u.put.name.bytes : "");
-		ncfg_error_set(err, err_size,
-		    "writing the link-detection script `%s` needs uid 0 on this machine, not only "
-		    "the `root` tier: a probe is a program netcfgd runs as root, on an interval. "
-		    "Send it as root.",
-		    name);
-		return 0;
-	}
-	/* The two that carry configuration, the second for an instant to come. */
-	if (request->kind != NCFG_PROTO_REQ_CONFIG_PUT && request->kind != NCFG_PROTO_REQ_TOGETHER) {
-		return 1;
-	}
-	text = request->kind == NCFG_PROTO_REQ_TOGETHER ? request->u.together.text : request->u.put.text;
 	/*
 	 * Unparseable text is not this gate's to refuse: the writer compiles it
 	 * and reports diagnostics that point at the line. Refusing here would
 	 * answer a syntax error with a sentence about privilege, and send the
 	 * reader looking for a permission problem they do not have.
 	 */
-	if (!ncfg_parse(text.bytes ? text.bytes : "", text.length, &file, NULL, NULL, 0)) {
+	if (!ncfg_parse(text, length, &file, NULL, NULL, 0)) {
 		return 1;
 	}
 	if (!ncfg_privilege_findings(file, &findings, err, err_size)) {
@@ -688,6 +666,44 @@ int ncfg_authz_check_content(ncfg_arrival_t arrival, const ncfg_peer_t *peer,
 	}
 	ncfg_privilege_findings_free(&findings);
 	return 0;
+}
+
+int ncfg_authz_check_content(ncfg_arrival_t arrival, const ncfg_peer_t *peer,
+    const ncfg_proto_request_t *request, char *err, size_t err_size)
+{
+	ncfg_proto_str_t text;
+
+	if (!request) {
+		return 1;
+	}
+	/*
+	 * A probe script is the program a privileged production would merely have
+	 * named, so it takes the same answer without needing to be parsed: there
+	 * is no shape of shell that grants less than root here.
+	 */
+	if (request->kind == NCFG_PROTO_REQ_PROBE_PUT) {
+		char name[256];
+
+		if (arrival == NCFG_ARRIVED_LOCAL && ncfg_peer_is_root(peer)) {
+			return 1;
+		}
+		(void)snprintf(name, sizeof(name), "%.*s",
+		    (int)(request->u.put.name.length < 200u ? request->u.put.name.length : 200u),
+		    request->u.put.name.bytes ? request->u.put.name.bytes : "");
+		ncfg_error_set(err, err_size,
+		    "writing the link-detection script `%s` needs uid 0 on this machine, not only "
+		    "the `root` tier: a probe is a program netcfgd runs as root, on an interval. "
+		    "Send it as root.",
+		    name);
+		return 0;
+	}
+	/* The two that carry configuration, the second for an instant to come. */
+	if (request->kind != NCFG_PROTO_REQ_CONFIG_PUT && request->kind != NCFG_PROTO_REQ_TOGETHER) {
+		return 1;
+	}
+	text = request->kind == NCFG_PROTO_REQ_TOGETHER ? request->u.together.text : request->u.put.text;
+	return ncfg_authz_check_text(arrival, peer, text.bytes ? text.bytes : "",
+	    text.bytes ? text.length : 0u, err, err_size);
 }
 
 int ncfg_authz_permitted(const ncfg_authz_roots_t *roots, const ncfg_control_t *control,

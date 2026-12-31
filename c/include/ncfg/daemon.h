@@ -77,7 +77,11 @@
 #include "ncfg/process.h"
 #include "ncfg/proto.h"
 #include "ncfg/regdom.h"
+#include "ncfg/snapshot.h"
 #include "ncfg/together.h"
+
+/* A user, `uid-N` or `NAME@estate`, and its end. */
+#define NCFG_HISTORY_WHO_MAX 64u
 
 /* ------------------------------------------------------------- the peer */
 
@@ -501,6 +505,10 @@ int ncfg_authz_remote_apply(const ncfg_proto_apply_t *apply, char *err, size_t e
 int ncfg_authz_check_content(ncfg_arrival_t arrival, const ncfg_peer_t *peer,
     const ncfg_proto_request_t *request, char *err, size_t err_size);
 
+/* The same of one configuration text, for a request that does not carry it itself. */
+int ncfg_authz_check_text(ncfg_arrival_t arrival, const ncfg_peer_t *peer, const char *text,
+    size_t length, char *err, size_t err_size);
+
 /*
  * May this caller do this, all of it?
  *
@@ -691,6 +699,11 @@ int ncfg_daemon_profiles_encode(const ncfg_profile_entry_t *entries, size_t coun
  */
 int ncfg_daemon_configs_encode(const ncfg_config_entry_t *entries, size_t count,
     ncfg_buf_t *out, char *err, size_t err_size);
+
+/* A snapshot's files as the same response, none of them by a `name`; LEFT_OUT is a line
+ * for each file that is not among them, NULL where that is not known. */
+int ncfg_daemon_snapshot_encode(const ncfg_snapshot_t *set, const char *left_out, ncfg_buf_t *out,
+    char *err, size_t err_size);
 
 /* How letting a visitor in stands, as the `visitor` response: STATE is asked,
  * working, let or refused, and an empty or NULL member is left out. */
@@ -1105,6 +1118,9 @@ typedef struct ncfg_daemon_state {
 	int64_t                 guard_announced;
 	/* The last change was put back, and none has been asked for since. */
 	int                     guard_undone;
+	/* Who asked for the change that has yet to stand, for the history; "" where it was
+	 * made in the files (10.1164). */
+	char                    changed_by[NCFG_HISTORY_WHO_MAX];
 	/* A change held for an instant that many hosts share (0349). */
 	ncfg_together_t         together;
 } ncfg_daemon_state_t;
@@ -1130,6 +1146,14 @@ typedef enum {
 } ncfg_guard_reached_t;
 
 void ncfg_guard_look(const ncfg_daemon_state_t *state, ncfg_guard_look_t *out);
+/* The whole configuration, kept to be put back: what `config_restore` changes is not only
+ * drop-ins. MADE says whether this did it, or a restore in the same window had. */
+int ncfg_guard_keep_whole(const ncfg_daemon_state_t *state, const ncfg_snapshot_t *now, int *made,
+    char *err, size_t err_size);
+/* What it kept is not wanted: nothing was changed. */
+void ncfg_guard_forget_whole(const ncfg_daemon_state_t *state);
+/* The restore is written, as `ncfg_guard_changed` is told of a drop-in. */
+void ncfg_guard_restored(ncfg_daemon_state_t *state, int remote);
 /* Put the drop-ins back as `before` has them, which this frees: a request that
  * is refused after it was written. */
 void ncfg_guard_take_back(const ncfg_daemon_state_t *state, ncfg_guard_look_t *before);
@@ -1145,6 +1169,41 @@ void ncfg_guard_undo(ncfg_daemon_state_t *state);
 /* The asking host is heard, for the TIMES-th time it says. */
 ncfg_guard_reached_t ncfg_guard_reached(ncfg_daemon_state_t *state, int window_open,
     int64_t times);
+
+/*
+ * The configurations that stood (project.md 10.1164), each a tar in `history` of the
+ * directory that is kept past a reboot, named NUMBER.TIME.WHO.tar. One is written where a
+ * change comes to stand and its files are not the newest one's, so that a router's flash
+ * is written for a change and for nothing else. Twenty, and half a megabyte of them.
+ */
+#define NCFG_HISTORY_KEPT 20u
+#define NCFG_HISTORY_BYTES_MAX (512u * 1024u)
+
+typedef struct {
+	unsigned number; /* never another's, whatever has been removed */
+	int64_t  time;
+	size_t   size;
+	char     who[NCFG_HISTORY_WHO_MAX]; /* "" for edited by hand */
+	char     leaf[NCFG_HISTORY_WHO_MAX + 48];
+} ncfg_history_entry_t;
+
+typedef struct {
+	ncfg_history_entry_t at[NCFG_HISTORY_KEPT + 1u];
+	size_t               count; /* newest first */
+} ncfg_history_t;
+
+/* None is an empty list. */
+void ncfg_history_list(const char *run_dir, ncfg_history_t *out);
+int ncfg_history_read(const char *run_dir, unsigned number, ncfg_snapshot_t *out, char *err,
+    size_t err_size);
+/*
+ * STOOD is the configuration in force, and it stands. Kept where the files say that and
+ * not another edit since, and are not those of the newest. **Best effort**: a full disk or
+ * a read-only one costs the log a line and the change nothing.
+ */
+void ncfg_history_stood(ncfg_daemon_state_t *state, const ncfg_document_t *stood);
+/* The list with what each one changed, as the `config_history` response. */
+int ncfg_history_encode(const char *run_dir, int undo, ncfg_buf_t *out, char *err, size_t err_size);
 
 /*
  * Set one up over three directories, reading nothing yet.

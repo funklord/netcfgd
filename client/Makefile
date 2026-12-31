@@ -31,9 +31,9 @@ CC ?= gcc
 AR ?= ar
 
 LIB    = libncfg_client.a
-SRCS   = ncfg_json.c ncfg_client.c ncfg_fuzznet.c ncfg_wgquick.c
+SRCS   = ncfg_json.c ncfg_client.c ncfg_fuzznet.c ncfg_wgquick.c ncfg_snapshot.c
 OBJS   = $(SRCS:.c=.o)
-HEADERS = ncfg_json.h ncfg_client.h ncfg_wgquick.h
+HEADERS = ncfg_json.h ncfg_client.h ncfg_wgquick.h ncfg_snapshot.h
 
 # -Wall -Wextra are the floor. The three after them are not decoration: this
 # code parses bytes from a socket into indices, and every one of the three has

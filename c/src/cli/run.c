@@ -1187,7 +1187,7 @@ static ncfg_document_t *compile_config(const ncfg_cli_options_t *options, char *
 {
 	char                  config_dir[NCFG_CLI_TEXT_MAX];
 	char                  factory_dir[NCFG_CLI_TEXT_MAX];
-	ncfg_config_sources_t sources = { NULL, 0, 0 };
+	ncfg_config_sources_t sources = { 0 };
 	ncfg_lower_diags_t    diags = { NULL, 0, 0, 0 };
 	ncfg_pending_hooks_t *pending;
 	ncfg_document_t      *document;
@@ -2383,7 +2383,7 @@ static void note_empty_config(const ncfg_cli_options_t *options)
 	char                  config_dir[NCFG_CLI_TEXT_MAX];
 	char                  factory_dir[NCFG_CLI_TEXT_MAX];
 	char                  err[NCFG_ERROR_MAX];
-	ncfg_config_sources_t sources = { NULL, 0, 0 };
+	ncfg_config_sources_t sources = { 0 };
 
 	(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
 	(void)ncfg_config_resolve_factory_dir(options->factory_dir, factory_dir,
@@ -2737,7 +2737,7 @@ static int command_draft(const ncfg_cli_options_t *options, const char **positio
 	ncfg_draft_t            draft;
 	ncfg_buf_t              text;
 	ncfg_config_file_t      file;
-	ncfg_config_sources_t   sources = { &file, 1, 1 };
+	ncfg_config_sources_t   sources = { .at = &file, .count = 1u, .capacity = 1u };
 	ncfg_document_t        *document;
 	int                     code = NCFG_CLI_EXIT_OK;
 

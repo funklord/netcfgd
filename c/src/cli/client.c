@@ -192,7 +192,7 @@ ncfg_document_t *ncfg_cli_compile_to_read(const ncfg_cli_options_t *options, cha
 {
 	char                  config_dir[NCFG_CLI_PATH_MAX];
 	char                  factory_dir[NCFG_CLI_PATH_MAX];
-	ncfg_config_sources_t sources = { NULL, 0, 0 };
+	ncfg_config_sources_t sources = { 0 };
 	ncfg_lower_diags_t    diags = { NULL, 0, 0, 0 };
 	ncfg_document_t      *document;
 

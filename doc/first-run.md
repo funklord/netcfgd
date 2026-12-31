@@ -1068,6 +1068,29 @@ managed yes` and it will reconfigure them.
 **Nothing in `/etc` is written by netcfgd** except the DNS artifacts, so your
 config cannot be corrupted by a failed apply.
 
+### Going back further than the last change
+
+netcfgd keeps the configuration each time a change to it stands, the last twenty,
+so yesterday's is still there:
+
+```sh
+sudo ncfg config history          # which, when, by whom, and what changed
+sudo ncfg config history show 3   # what going back to 3 would change
+sudo ncfg config restore 3        # undone in a minute unless you `ncfg confirm`
+```
+
+**And a copy for the day the disk dies**, on another machine or a stick:
+
+```sh
+sudo ncfg config backup router.tar
+sudo ncfg config restore router.tar   # on the new disk, netcfgd installed
+```
+
+It is an ordinary tar of the files in `/etc/netcfgd`, but for the passphrases and
+keys: those are never in it. The restore names the ones it finds missing, and
+`ncfg secret set NAME` puts each back. Not in it either: certificates, and lists kept
+outside `/etc/netcfgd`, which the backup says.
+
 ## Rough edges to know about
 
 **Nobody has run this against a real radio.** Association is tested against

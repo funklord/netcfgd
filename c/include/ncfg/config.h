@@ -151,6 +151,10 @@ typedef struct {
 	ncfg_config_file_t *at;
 	size_t              count;
 	size_t              capacity;
+	/* Both borrowed, and NULL but for a set staged elsewhere to be looked at: an
+	 * `include` of a path under the first is the file under the second. */
+	const char         *moved_from;
+	const char         *moved_to;
 } ncfg_config_sources_t;
 
 /* Release what a source set holds, and leave it usable and empty. Freeing one

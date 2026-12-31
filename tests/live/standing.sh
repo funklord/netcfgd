@@ -102,7 +102,8 @@ CONF
 start
 until_true '[ -s "$work/hooked" ] && [ -s "$work/state/standing.json" ]'
 check "a configuration is applied" "$(address) $(table)" "10.9.9.1 1"
-check "  and kept past the run directory" "$(ls "$work/state" 2>&1)" "hooks
+check "  and kept past the run directory" "$(ls "$work/state" 2>&1)" "history
+hooks
 standing.json"
 check "  readable by its owner alone" "$(stat -c %a "$work/state/standing.json" 2>&1)" "600"
 before=$(stat -c %Y.%i "$work/state/standing.json" 2>&1 || true)

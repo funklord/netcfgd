@@ -64,7 +64,7 @@ static ncfg_document_t *compiled(const char *text)
 	char                  name[] = "draft";
 	char                 *copy = strdup(text);
 	ncfg_config_file_t    file;
-	ncfg_config_sources_t sources = { &file, 1, 1 };
+	ncfg_config_sources_t sources = { .at = &file, .count = 1u, .capacity = 1u };
 	ncfg_document_t      *document;
 
 	file.name = name;
@@ -120,7 +120,7 @@ static void test_stored(const ncfg_draft_t *said)
 	char                  dir[] = "/tmp/netcfgd-c-draft-XXXXXX";
 	char                  path[200];
 	char                  err[NCFG_ERROR_MAX] = "";
-	ncfg_config_sources_t sources = { NULL, 0, 0 };
+	ncfg_config_sources_t sources = { 0 };
 	ncfg_document_t      *document = NULL;
 	size_t                at, found = 0;
 

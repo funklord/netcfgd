@@ -428,6 +428,12 @@ configuration.
   including one that would strand a credential nobody can revoke.
 - **`device eth0 { managed = false }`** hands a device back entirely.
 
+A change that turned out wrong the day after is undone too: `ncfg config history`
+lists the last twenty configurations that stood, `ncfg config history show N` what
+going back to one would change, and `ncfg config restore N` does it, under a window
+like any other. `ncfg config backup FILE` puts all of it but the secrets in one tar,
+which `ncfg config restore FILE` takes on the next disk, or `tar` with no netcfgd.
+
 ## Seeing what happened
 
 `ncfg status` — what is observed now · `ncfg show` — the compiled desired

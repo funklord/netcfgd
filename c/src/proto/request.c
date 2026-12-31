@@ -67,6 +67,9 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"unifi_fingerprint",
 	"log",
 	"wifi_share",
+	"config_history",
+	"config_snapshot",
+	"config_restore",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -95,6 +98,8 @@ static const char *const members_radio_set[] = { "interface", "activate" };
 static const char *const members_slot_set[] = { "slot", "address", "add", "lifetime" };
 static const char *const members_url[] = { "url" };
 static const char *const members_since[] = { "since" };
+static const char *const members_number[] = { "number" };
+static const char *const members_restore[] = { "number", "files", "confirm" };
 
 typedef struct {
 	const char *const *names;
@@ -169,6 +174,9 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	LIST(members_url),      /* unifi_fingerprint */
 	LIST(members_since),    /* log */
 	LIST(members_wifi_share),
+	EMPTY,                  /* config_history */
+	LIST(members_number),   /* config_snapshot */
+	LIST(members_restore),
 };
 
 #undef LIST
@@ -344,6 +352,7 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 	case NCFG_PROTO_REQ_SECRET_LIST:
 	case NCFG_PROTO_REQ_RADIOS:
 	case NCFG_PROTO_REQ_UPLINK_MAKE:
+	case NCFG_PROTO_REQ_CONFIG_HISTORY:
 		break;
 	case NCFG_PROTO_REQ_CONFIRM:
 		member_int_if(writer, "reached", request->u.reached);
@@ -483,6 +492,29 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		member_flag_if(writer, "guests", request->u.wifi_share.guests);
 		member_str_if(writer, "interface", request->u.wifi_share.interface);
 		member_int_if(writer, "confirm", request->u.wifi_share.confirm);
+		break;
+	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
+		member_int_if(writer, "number", request->u.snapshot);
+		break;
+	case NCFG_PROTO_REQ_CONFIG_RESTORE:
+		if (!request->u.restore.number.present && request->u.restore.file_count == 0u) {
+			return missing(err, err_size, kind, "number");
+		}
+		member_int_if(writer, "number", request->u.restore.number);
+		if (request->u.restore.file_count > 0u) {
+			size_t at;
+
+			ncfg_json_write_key(writer, "files");
+			ncfg_json_write_array_begin(writer);
+			for (at = 0; at < request->u.restore.file_count; at++) {
+				ncfg_json_write_object_begin(writer);
+				member_str(writer, "file", request->u.restore.files[at].file);
+				member_str(writer, "text", request->u.restore.files[at].text);
+				ncfg_json_write_object_end(writer);
+			}
+			ncfg_json_write_array_end(writer);
+		}
+		member_int_if(writer, "confirm", request->u.restore.confirm);
 		break;
 	case NCFG_PROTO_REQ_TOGETHER:
 		if (!request->u.together.id.bytes || !request->u.together.step.bytes) {
@@ -710,6 +742,44 @@ static int decode_eap(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_eap_t *
 	    sizeof(eap_members) / sizeof(eap_members[0]), what);
 }
 
+static int decode_restore(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_restore_t *out)
+{
+	static const char *const    file_members[] = { "file", "text" };
+	const char                 *what = "a file of this `config_restore`";
+	ncfg_proto_snapshot_file_t *files;
+	uint32_t                    array;
+	size_t                      count = 0;
+	size_t                      at;
+
+	if (!ncfg_proto_get_int(dec, object, "number", 0, "this request", &out->number) ||
+	    !ncfg_proto_get_int(dec, object, "confirm", 0, "this request", &out->confirm) ||
+	    !ncfg_proto_get_array(dec, object, "files", 0, "this request", &array, &count)) {
+		return 0;
+	}
+	if (out->number.present == (count > 0u)) {
+		return ncfg_proto_fail(dec, "a `config_restore` has either `number` or `files`");
+	}
+	files = count > 0u ? ncfg_proto_block(dec, count, sizeof(*files)) : NULL;
+	if (count > 0u && !files) {
+		return 0;
+	}
+	for (at = 0; at < count; at++) {
+		const uint32_t entry = ncfg_json_at(dec->doc, array, (uint32_t)at);
+
+		if (ncfg_json_type(dec->doc, entry) != NCFG_JSON_OBJECT) {
+			return ncfg_proto_fail(dec, "`files` holds something that is not an object");
+		}
+		if (!ncfg_proto_get_str(dec, entry, "file", 1, what, &files[at].file) ||
+		    !ncfg_proto_get_str(dec, entry, "text", 1, what, &files[at].text) ||
+		    !ncfg_proto_check_members(dec, entry, "file", file_members, 2u, what)) {
+			return 0;
+		}
+	}
+	out->files = files;
+	out->file_count = count;
+	return 1;
+}
+
 int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_request_t *out)
 {
 	ncfg_proto_str_t tag;
@@ -749,6 +819,7 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 	case NCFG_PROTO_REQ_SECRET_LIST:
 	case NCFG_PROTO_REQ_RADIOS:
 	case NCFG_PROTO_REQ_UPLINK_MAKE:
+	case NCFG_PROTO_REQ_CONFIG_HISTORY:
 		break;
 	case NCFG_PROTO_REQ_CONFIRM:
 		if (!ncfg_proto_get_int(dec, object, "reached", 0, what, &out->u.reached)) {
@@ -829,6 +900,16 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 		    !ncfg_proto_get_bool(dec, object, "replace", 0, 0, what, &out->u.put.replace) ||
 		    (out->kind == NCFG_PROTO_REQ_CONFIG_PUT &&
 		        !ncfg_proto_get_int(dec, object, "confirm", 0, what, &out->u.put.confirm))) {
+			return 0;
+		}
+		break;
+	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
+		if (!ncfg_proto_get_int(dec, object, "number", 0, what, &out->u.snapshot)) {
+			return 0;
+		}
+		break;
+	case NCFG_PROTO_REQ_CONFIG_RESTORE:
+		if (!decode_restore(dec, object, &out->u.restore)) {
 			return 0;
 		}
 		break;

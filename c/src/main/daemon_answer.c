@@ -47,10 +47,14 @@
 #include "ncfg/secrets.h"
 #include "ncfg/unifi.h"
 #include "ncfg/visit.h"
+#include "ncfg/node.h"
+#include "ncfg/parse.h"
+#include "ncfg/snapshot.h"
 
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pwd.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -275,6 +279,9 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_TOGETHER:
 	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
 	case NCFG_PROTO_REQ_LOG:
+	case NCFG_PROTO_REQ_CONFIG_HISTORY:
+	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
+	case NCFG_PROTO_REQ_CONFIG_RESTORE:
 	case NCFG_PROTO_REQ_HOOK_LIST:
 	case NCFG_PROTO_REQ_EXPLAIN:
 	case NCFG_PROTO_REQ_PROBE_LIST:
@@ -1545,6 +1552,234 @@ static int answer_config_list(ncfg_main_desk_t *desk, ncfg_buf_t *out, char *err
 	return wrote;
 }
 
+static int is_local_root(const ncfg_peer_t *peer, ncfg_arrival_t arrival)
+{
+	return arrival == NCFG_ARRIVED_LOCAL && ncfg_peer_is_root(peer);
+}
+
+static int answer_config_history(ncfg_main_desk_t *desk, ncfg_buf_t *out, char *err,
+    size_t err_size)
+{
+	const ncfg_proto_int_t a_minute = { .value = 60, .present = 1 };
+	char                   why[NCFG_ERROR_MAX];
+
+	return ncfg_history_encode(desk->state->paths.run, desk->loop &&
+	    window_may_open(desk, a_minute, why, sizeof(why)), out, err, err_size);
+}
+
+/* The one kept as NUMBER, or what is there now. */
+static int answer_config_snapshot(ncfg_main_desk_t *desk, const ncfg_peer_t *peer,
+    ncfg_arrival_t arrival, ncfg_proto_int_t number, ncfg_buf_t *out, char *err, size_t err_size)
+{
+	ncfg_snapshot_t set = { NULL, 0 };
+	ncfg_buf_t      left_out;
+	const char     *closed;
+	int             ok;
+
+	if (number.present && (number.value < 1 || number.value > (int64_t)UINT32_MAX)) {
+		ncfg_error_set(err, err_size, "a kept configuration has a number from 1 up");
+		return 0;
+	}
+	ncfg_buf_init(&left_out, 0);
+	ok = number.present
+	    ? ncfg_history_read(desk->state->paths.run, (unsigned)number.value, &set, err, err_size)
+	    : ncfg_snapshot_take(desk->state->paths.config, desk->state->paths.factory, &set, &left_out,
+	          err, err_size);
+	closed = ok ? ncfg_snapshot_private(&set) : NULL;
+	if (closed && !is_local_root(peer, arrival)) {
+		ncfg_error_set(err, err_size, "not permitted: `%s` is part of this configuration, and not "
+		    "everybody on the machine may read that file, so only uid 0 there is shown the whole",
+		    closed);
+		ok = 0;
+	}
+	ok = ok && ncfg_daemon_snapshot_encode(&set, ncfg_buf_text(&left_out), out, err, err_size);
+	ncfg_buf_free(&left_out);
+	ncfg_snapshot_free(&set);
+	return ok;
+}
+
+/* A file that a restore changes, judged as the request that would change it alone. */
+static int may_change(const ncfg_peer_t *peer, ncfg_arrival_t arrival,
+    const ncfg_snapshot_file_t *old, const ncfg_snapshot_file_t *new, char *err, size_t err_size)
+{
+	const char                *file = old ? old->file : new->file;
+	const ncfg_snapshot_kind_t kind = ncfg_snapshot_kind_of(file);
+	ncfg_ast_file_t           *parsed = NULL;
+
+	if (is_local_root(peer, arrival)) {
+		return 1;
+	}
+	if (kind == NCFG_SNAPSHOT_PROBE || kind == NCFG_SNAPSHOT_NAMED) {
+		ncfg_error_set(err, err_size, "`%s` would change, which needs uid 0 on this machine, not only "
+		    "the `root` tier: %s. Nothing was changed; send it as root", file,
+		    kind == NCFG_SNAPSHOT_PROBE ? "a probe is a program netcfgd runs as root, on an interval"
+		                                : "a configuration that reads another file is uid 0's to write");
+		return 0;
+	}
+	if (new && !ncfg_authz_check_text(arrival, peer, new->text, new->length, err, err_size)) {
+		return 0;
+	}
+	if (kind == NCFG_SNAPSHOT_DROP_IN) {
+		return 1;
+	}
+	/* No other request writes these two for such a caller, so what uid 0 put in one is not
+	 * taken out of it either; and a profile nobody has chosen is compiled by nothing, so
+	 * one that does not even parse is not let past. */
+	if (old && !ncfg_authz_check_text(arrival, peer, old->text, old->length, err, err_size)) {
+		return 0;
+	}
+	if (new && !ncfg_parse(new->text, new->length, &parsed, NULL, err, err_size)) {
+		return 0;
+	}
+	ncfg_ast_file_free(parsed);
+	return 1;
+}
+
+/* How many files differ, each allowed; -1 with a sentence for one that is not. */
+static int count_changes(const ncfg_peer_t *peer, ncfg_arrival_t arrival, const ncfg_snapshot_t *now,
+    const ncfg_snapshot_t *then, char *err, size_t err_size)
+{
+	int    changes = 0;
+	size_t at;
+
+	for (at = 0; at < then->count; at++) {
+		const ncfg_snapshot_file_t *new = &then->at[at];
+		const ncfg_snapshot_file_t *old = ncfg_snapshot_find(now, new->file);
+
+		if (old && old->length == new->length && memcmp(old->text, new->text, new->length) == 0) {
+			continue;
+		}
+		if (!may_change(peer, arrival, old, new, err, err_size)) {
+			return -1;
+		}
+		changes++;
+	}
+	for (at = 0; at < now->count; at++) {
+		if (!ncfg_snapshot_find(then, now->at[at].file)) {
+			if (!may_change(peer, arrival, &now->at[at], NULL, err, err_size)) {
+				return -1;
+			}
+			changes++;
+		}
+	}
+	return changes;
+}
+
+static int asked_for(ncfg_main_desk_t *desk, const ncfg_proto_restore_t *ask, ncfg_snapshot_t *out,
+    char *err, size_t err_size)
+{
+	char   why[NCFG_ERROR_MAX];
+	size_t at;
+
+	if (ask->number.present) {
+		if (ask->number.value < 1 || ask->number.value > (int64_t)UINT32_MAX) {
+			ncfg_error_set(err, err_size, "a kept configuration has a number from 1 up");
+			return 0;
+		}
+		return ncfg_history_read(desk->state->paths.run, (unsigned)ask->number.value, out, err,
+		    err_size);
+	}
+	for (at = 0; at < ask->file_count; at++) {
+		const ncfg_proto_snapshot_file_t *one = &ask->files[at];
+		char                              file[NCFG_SNAPSHOT_NAME_MAX + 1u];
+
+		if (one->file.length >= sizeof(file) || memchr(one->file.bytes, '\0', one->file.length)) {
+			ncfg_error_set(err, err_size, "a file in it has a name no configuration has");
+			return 0;
+		}
+		memcpy(file, one->file.bytes, one->file.length);
+		file[one->file.length] = '\0';
+		if (!ncfg_snapshot_add(out, file, one->text.bytes, one->text.length, 0u, why, sizeof(why))) {
+			ncfg_error_set(err, err_size, "nothing was changed: %s", why);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* NOW made into THEN, once all of it is judged. */
+static int restore(ncfg_main_desk_t *desk, const ncfg_snapshot_t *now, const ncfg_snapshot_t *then,
+    ncfg_arrival_t arrival, char *err, size_t err_size)
+{
+	ncfg_document_t *document;
+	char             why[NCFG_ERROR_MAX];
+	int              shut_out;
+	int              made = 0;
+
+	document = ncfg_snapshot_try(desk->state->paths.config, desk->state->paths.factory,
+	    desk->state->paths.run, then, why, sizeof(why));
+	if (!document) {
+		ncfg_error_set(err, err_size, "nothing was changed: %s", why);
+		return 0;
+	}
+	/* `wrote_configuration`'s rule, asked before there is anything to take back. */
+	shut_out = arrival == NCFG_ARRIVED_REMOTE && ncfg_plan_lets_the_estate_in(desk->state->desired) &&
+	    !ncfg_plan_lets_the_estate_in(document);
+	ncfg_document_free(document);
+	if (shut_out) {
+		ncfg_error_set(err, err_size, "not done: that configuration's firewall would shut out the "
+		    "host that asks for it, and every other of the estate, with no rule accepting UDP %u",
+		    NCFG_FUZZNET_PORT);
+		return 0;
+	}
+	if (!ncfg_guard_keep_whole(desk->state, now, &made, why, sizeof(why))) {
+		ncfg_error_set(err, err_size, "nothing was changed: what is there now could not be kept to be "
+		    "put back: %s", why);
+		return 0;
+	}
+	if (!ncfg_snapshot_put(desk->state->paths.config, now, then, NULL, err, err_size)) {
+		if (made) {
+			ncfg_guard_forget_whole(desk->state);
+		}
+		return 0;
+	}
+	return 1;
+}
+
+/*
+ * A whole configuration put back: every file judged before the first is written, and all
+ * of them kept, `netcfgd.conf` and the profiles too, so that a window which closes
+ * unconfirmed has the files that were there and not only the drop-ins (10.1164).
+ */
+static int answer_config_restore(ncfg_main_desk_t *desk, const ncfg_proto_restore_t *ask,
+    const ncfg_peer_t *peer, ncfg_arrival_t arrival, int *changed, char *err, size_t err_size)
+{
+	const int       window = ask->confirm.present && ask->confirm.value > 0;
+	ncfg_snapshot_t now = { NULL, 0 };
+	ncfg_snapshot_t then = { NULL, 0 };
+	int             changes = -1;
+	int             ok;
+
+	*changed = 0;
+	ok = window_may_open(desk, ask->confirm, err, err_size) &&
+	    asked_for(desk, ask, &then, err, err_size) &&
+	    ncfg_snapshot_take(desk->state->paths.config, desk->state->paths.factory, &now, NULL, err,
+	        err_size);
+	if (ok) {
+		changes = count_changes(peer, arrival, &now, &then, err, err_size);
+		ok = changes >= 0;
+	}
+	if (ok && changes > 0) {
+		ok = restore(desk, &now, &then, arrival, err, err_size);
+		*changed = ok;
+	}
+	if (ok) {
+		if (ask->number.present) {
+			ncfg_log_emitf("config", NCFG_LOG_NOTE, "the configuration kept as number %lld is put "
+			    "back: %d files changed, %zu in it", (long long)ask->number.value, changes, then.count);
+		} else {
+			ncfg_log_emitf("config", NCFG_LOG_NOTE, "a configuration from a backup is put in place: "
+			    "%d files changed, %zu in it", changes, then.count);
+		}
+	}
+	if (*changed && window) {
+		desk->state->guard_window = ask->confirm.value;
+	}
+	ncfg_snapshot_free(&now);
+	ncfg_snapshot_free(&then);
+	return ok;
+}
+
 /* Longer than it takes to make a login, open the door and have netcfgd start over
  * to serve the port (10.1061), and then it is taken to have died. */
 #define VISITOR_LET_SECONDS 90
@@ -1951,6 +2186,36 @@ static int answer_together(ncfg_main_desk_t *desk, const ncfg_proto_together_t *
 	return ok && ncfg_daemon_together_encode(&state->together, out, err, err_size);
 }
 
+/* Who the change is by, for the history: a user here, or the name another host of the
+ * estate says it asks for, which is a claim; the log has that host's key (10.1148). */
+static void note_who(ncfg_daemon_state_t *state, const ncfg_peer_t *peer, ncfg_arrival_t arrival)
+{
+	const char   *name = NULL;
+	struct passwd *user;
+	char         *at;
+
+	if (arrival == NCFG_ARRIVED_REMOTE) {
+		name = ncfg_node_visitor();
+		name = name && name[0] ? name : ncfg_node_claimed_user();
+		(void)snprintf(state->changed_by, sizeof(state->changed_by), "%.48s@estate",
+		    name && name[0] ? name : "unnamed");
+	} else if (peer) {
+		user = getpwuid(peer->uid);
+		if (user) {
+			(void)snprintf(state->changed_by, sizeof(state->changed_by), "%.48s", user->pw_name);
+		} else {
+			(void)snprintf(state->changed_by, sizeof(state->changed_by), "uid-%lu",
+			    (unsigned long)peer->uid);
+		}
+	}
+	/* It becomes part of a file's name, and one a peer chose. */
+	for (at = state->changed_by; *at; at++) {
+		if (!isalnum((unsigned char)*at) && !strchr("_-@", *at)) {
+			*at = '_';
+		}
+	}
+}
+
 /*
  * A request that changed the configuration, answered only once the daemon has
  * read it back.
@@ -1987,12 +2252,13 @@ static int answer_together(ncfg_main_desk_t *desk, const ncfg_proto_together_t *
  * would be the one untrue answer available.
  */
 static int wrote_configuration(ncfg_main_desk_t *desk, ncfg_guard_look_t *before,
-    ncfg_arrival_t arrival, int answered, ncfg_buf_t *out, char *err, size_t err_size)
+    const ncfg_peer_t *peer, ncfg_arrival_t arrival, int answered, ncfg_buf_t *out, char *err,
+    size_t err_size)
 {
 	char      why[NCFG_ERROR_MAX];
 	const int was_let_in = ncfg_plan_lets_the_estate_in(desk->state->desired);
 
-	if (answered && arrival == NCFG_ARRIVED_REMOTE && was_let_in &&
+	if (answered && before && arrival == NCFG_ARRIVED_REMOTE && was_let_in &&
 	    ncfg_daemon_state_reload(desk->state, why, sizeof(why)) &&
 	    !ncfg_plan_lets_the_estate_in(desk->state->desired)) {
 		ncfg_guard_take_back(desk->state, before);
@@ -2004,10 +2270,15 @@ static int wrote_configuration(ncfg_main_desk_t *desk, ncfg_guard_look_t *before
 		    NCFG_FUZZNET_PORT, NCFG_FUZZNET_PORT);
 		return 0;
 	}
-	ncfg_guard_changed(desk->state, before, arrival == NCFG_ARRIVED_REMOTE);
+	if (before) {
+		ncfg_guard_changed(desk->state, before, arrival == NCFG_ARRIVED_REMOTE);
+	} else if (answered) {
+		ncfg_guard_restored(desk->state, arrival == NCFG_ARRIVED_REMOTE);
+	}
 	if (!answered) {
 		return answered;
 	}
+	note_who(desk->state, peer, arrival);
 	why[0] = '\0';
 	if (!ncfg_daemon_state_reload(desk->state, why, sizeof(why))) {
 		ncfg_log_emitf("config", NCFG_LOG_WARNING,
@@ -2126,11 +2397,11 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_wifi_connect(desk, &request->u.wifi_connect, out, err, err_size);
 	case NCFG_PROTO_REQ_WIFI_ADD:
 		ncfg_guard_look(desk->state, &before);
-		return wrote_configuration(desk, &before, arrival,
+		return wrote_configuration(desk, &before, peer, arrival,
 		    answer_wifi_add(desk, &request->u.wifi_add, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_WIFI_FORGET:
 		ncfg_guard_look(desk->state, &before);
-		return wrote_configuration(desk, &before, arrival,
+		return wrote_configuration(desk, &before, peer, arrival,
 		    answer_wifi_forget(desk, request->u.id, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_RADIOS:
 		return ncfg_wifi_radios(&desk->where, desk->state->desired, desk->state->observed,
@@ -2143,19 +2414,31 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_slot_set(desk, &request->u.slot_set, out, err, err_size);
 	case NCFG_PROTO_REQ_UPLINK_MAKE:
 		ncfg_guard_look(desk->state, &before);
-		return wrote_configuration(desk, &before, arrival,
+		return wrote_configuration(desk, &before, peer, arrival,
 		    ncfg_uplink_make(desk->state, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_WIFI_SHARE:
 		ncfg_guard_look(desk->state, &before);
-		return wrote_configuration(desk, &before, arrival,
+		return wrote_configuration(desk, &before, peer, arrival,
 		    answer_wifi_share(desk, &request->u.wifi_share, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_CONFIG_PUT:
 		ncfg_guard_look(desk->state, &before);
-		return wrote_configuration(desk, &before, arrival,
+		return wrote_configuration(desk, &before, peer, arrival,
 		    answer_config_put(desk, &request->u.put, out, err, err_size), out, err, err_size);
+	case NCFG_PROTO_REQ_CONFIG_HISTORY:
+		return answer_config_history(desk, out, err, err_size);
+	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
+		return answer_config_snapshot(desk, peer, arrival, request->u.snapshot, out, err, err_size);
+	case NCFG_PROTO_REQ_CONFIG_RESTORE: {
+		int changed;
+
+		return answer_config_restore(desk, &request->u.restore, peer, arrival, &changed, err,
+		           err_size) &&
+		    ncfg_daemon_ok_encode(out, err, err_size) &&
+		    (!changed || wrote_configuration(desk, NULL, peer, arrival, 1, out, err, err_size));
+	}
 	case NCFG_PROTO_REQ_CONFIG_DELETE:
 		ncfg_guard_look(desk->state, &before);
-		return wrote_configuration(desk, &before, arrival,
+		return wrote_configuration(desk, &before, peer, arrival,
 		    answer_config_delete(desk, request->u.name, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_SECRET_PUT:
 		return answer_secret_put(desk, &request->u.secret_put, out, err, err_size);
@@ -2165,11 +2448,11 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_secret_get(desk, request->u.name, out, err, err_size);
 	case NCFG_PROTO_REQ_PROFILE_SET:
 		ncfg_guard_look(desk->state, &before);
-		return wrote_configuration(desk, &before, arrival,
+		return wrote_configuration(desk, &before, peer, arrival,
 		    answer_profile_set(desk, request->u.name, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_PROFILE_SAVE:
 		ncfg_guard_look(desk->state, &before);
-		return wrote_configuration(desk, &before, arrival,
+		return wrote_configuration(desk, &before, peer, arrival,
 		    answer_profile_save(desk, &request->u.profile_save, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_PROFILE_DELETE:
 		return answer_profile_delete(desk, request->u.name, out, err, err_size);

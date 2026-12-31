@@ -698,7 +698,7 @@ tde-container:
 		cp -r /src/adapter/netcfgd-tde /tmp/w/adapter/netcfgd-tde; \
 		rm -rf /tmp/w/adapter/netcfgd-tde/build; \
 		rm -f /tmp/w/client/ncfg_client.o /tmp/w/client/ncfg_json.o \
-			/tmp/w/client/ncfg_fuzznet.o /tmp/w/client/ncfg_wgquick.o \
+			/tmp/w/client/ncfg_fuzznet.o /tmp/w/client/ncfg_wgquick.o /tmp/w/client/ncfg_snapshot.o \
 			/tmp/w/client/libncfg_client.a; \
 		cd /tmp/w; export HOME=/tmp; \
 		make -s -C client >/dev/null; \
@@ -3973,6 +3973,8 @@ live:
 	@# A boot whose configuration does not compile gets the last that stood,
 	@# firewall and hooks with it. 10.1056.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/standing.sh"
+	@# The whole configuration kept, backed up and put back. 10.1164.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/config_history.sh"
 	@# The firewall iptables holds, taken over and given back. 10.1057.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/firewall_import.sh"
 	@# And what a router translates there, with packets through it (10.1066).

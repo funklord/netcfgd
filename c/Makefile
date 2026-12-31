@@ -82,6 +82,7 @@ SRCS = $(filter-out src/main/%,$(wildcard src/*/*.c)) $(wildcard src/*/*/*.c)
 # One source, two builds, two objects. The file is still shared; only the
 # output is ours.
 SHARED_SRCS = ../client/ncfg_json.c ../client/ncfg_fuzznet.c ../client/ncfg_wgquick.c \
+	      ../client/ncfg_snapshot.c \
 	      ../client/ncfg_fuzznet_call.c
 SHARED_OBJS = $(notdir $(SHARED_SRCS:.c=.o))
 
@@ -652,6 +653,9 @@ tests/world_test: tests/world_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MB
 tests/answer_test: tests/answer_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
 	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
 
+tests/snapshot_test: tests/snapshot_test.c $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) .build-flags
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(PROGRAM_PARTS) $(SHARED_OBJS) $(LIB) $(MBEDTLS_LIB) $(FUZZNET_LIB) $(LDFLAGS) $(FUZZNET_SYSLIBS) -o $@
+
 # A parse and a check of every source, writing nothing.
 #
 # **This exists so that a second compiler can be run over the tree without
@@ -747,7 +751,7 @@ FUZZ_TARGETS   = config_parse document_json netlink_wire backend_ipc socket_mess
 		 observed_json kernel_bytes values block_list seen_listing status_page \
 		 ask_args events_list interface_report mdns_query eapol_key sae_frame \
 		 eap_packet peap_inner ft_element snmp_message lldp_id http_response \
-		 advice_frame unifi_body unifi_private
+		 advice_frame unifi_body unifi_private snapshot_tar
 FUZZ_REPLAYS   = $(addprefix fuzz/,$(addsuffix _replay,$(FUZZ_TARGETS)))
 FUZZ_PROGRAMS  = $(addprefix fuzz/,$(addsuffix _fuzz,$(FUZZ_TARGETS)))
 FUZZ_BUILD_DIR ?= fuzz/build

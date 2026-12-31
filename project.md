@@ -7178,6 +7178,56 @@ for which the file says cron.
 Checked by `tests/live/dynamic_dns.sh`, in `make live`: the hook itself against a service of a few
 lines on the loopback, a password with a quote, a backslash and an ampersand in it. No real
 service was asked.
+
+## 10.1164 the whole configuration kept, backed up and put back {#config-snapshot}
+
+Status:  settled 2026-12-31
+Decides: config-snapshot
+
+A change could be undone inside its window (0157, 0163) and no later, and `config` had one
+file at a time. **One mechanism for yesterday's mistake and for a dead disk**: a snapshot,
+the configuration's own files byte for byte in a plain ustar tar (`client/ncfg_snapshot.c`),
+so that any `tar` reads one. `ncfg config history [show N]`, `backup FILE`, `restore N|FILE`.
+
+**What is in one**: `netcfgd.conf`, `conf.d/`, every profile, the probes, and what these
+include or name as a list *where it lies under the configuration's directory*. **Never**: a
+secret (0029); a certificate, whose directory holds private keys; a list elsewhere, which is
+fetched and may be 64 MiB. The last are named when a backup is made. 256 files and 768 KiB,
+so that one fits a request's line.
+
+**What the window put back before: `conf.d` and nothing else** (0343, `guard.c`), because no
+request changed anything else. A restore does, so the guard keeps the whole set for one, in
+`<run>/undo/.whole.tar`, and the undo puts back `netcfgd.conf`, profiles, probes and modes.
+
+**The history** is `history/NUMBER.TIME.WHO.tar` beside `standing.json` (10.1056): written
+where a change comes to stand -- a window kept, or an apply that went in whole with none --
+and only where the files differ from the newest and compile to what stood, so flash is
+written for a change alone and an edit nobody applied is not called good. An edit of comments
+alone applies nothing, and is kept with the next one that does. Twenty, and 512 KiB,
+the newest always; a number is never used again. What cannot be written costs a log line.
+WHO is in the name, not in the tar, where unpacking as root would give that user the files.
+
+**A restore is judged whole before the first byte is written**: staged in a directory of its
+own and compiled there, an absolute `include` resolved to the staged copy. A set with no
+configuration in it is refused, being a reset by another name. A file that is a link is
+refused, and a failure on the way is taken back. A power cut half way is not: the files are
+then a mixture, and 10.1056's document and the history are what is left to go back to.
+
+**Who may** (0327, 0328): reading is `view`, restoring `admin`, and neither gives more than
+`config_list` and `config_put` did. Each file that would *change* is judged as its own
+request would be, against what is there now rather than by what the set holds, so a member of
+the tier may restore round a hook uid 0 wrote and not bring one. Probes and included files
+are uid 0's here; what uid 0 put in `netcfgd.conf` or a profile is not taken out by less. A
+profile, probe or include closed to others closes the snapshot to all but uid 0 here.
+
+**A restore has a window of 60 s unless told otherwise**, and none where netcfgd has applied
+nothing yet, which is the new disk's case: `config_history` answers `undo` for that. Asked for
+by name there it is refused, as `config_put` refuses it (10.1057).
+
+Rejected: a git repository in `/etc/netcfgd` (a dependency, and a second authority beside the
+files); keeping each file's versions (a configuration is good as a whole or not at all);
+secrets in the backup under a passphrase (0029 has them nowhere but the store).
+
 ## 10.1152 Why there is no internet, in plain words {#why-no-internet}
 
 Status:  settled 2026-12-31

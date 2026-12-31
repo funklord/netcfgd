@@ -94,6 +94,7 @@ static void settle_without_a_window(ncfg_reconcile_t *loop, const ncfg_journal_t
 	 */
 	if (loop->state->desired && ncfg_journal_succeeded(journal)) {
 		(void)ncfg_confirm_stood(loop->state->paths.run, loop->state->desired, NULL, 0u);
+		ncfg_history_stood(loop->state, loop->state->desired);
 	}
 }
 

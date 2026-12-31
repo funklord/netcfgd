@@ -39,6 +39,7 @@ static const char *const response_names[NCFG_PROTO_RESP_COUNT] = {
 	"together",
 	"fingerprint",
 	"log",
+	"config_history",
 };
 
 static const char *const event_names[NCFG_PROTO_EVENT_COUNT] = {
@@ -502,6 +503,41 @@ static int decode_configs(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_res
 	}
 	out->u.configs.items = items;
 	out->u.configs.count = count;
+	return ncfg_proto_get_strs(dec, object, "left_out", 0, what, &out->u.configs.left_out);
+}
+
+static int decode_history(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_response_t *out)
+{
+	const char        *what = "a `config_history` response";
+	uint32_t           array;
+	size_t             count;
+	size_t             at;
+	void              *block;
+	ncfg_proto_kept_t *items;
+
+	if (!list_of(dec, object, "snapshots", 1, what, sizeof(*items), &array, &count, &block) ||
+	    !ncfg_proto_get_bool(dec, object, "undo", 0, 0, what, &out->u.history.undo)) {
+		return 0;
+	}
+	items = block;
+	for (at = 0; at < count; at++) {
+		const char      *one = "a kept configuration";
+		ncfg_proto_int_t number;
+		ncfg_proto_int_t time;
+		uint32_t         entry;
+
+		if (!element(dec, array, at, "`snapshots`", &entry) ||
+		    !ncfg_proto_get_int(dec, entry, "number", 1, one, &number) ||
+		    !ncfg_proto_get_int(dec, entry, "time", 1, one, &time) ||
+		    !ncfg_proto_get_str(dec, entry, "who", 0, one, &items[at].who) ||
+		    !ncfg_proto_get_strs(dec, entry, "files", 0, one, &items[at].files)) {
+			return 0;
+		}
+		items[at].number = number.value;
+		items[at].time = time.value;
+	}
+	out->u.history.items = items;
+	out->u.history.count = count;
 	return 1;
 }
 
@@ -731,6 +767,8 @@ int ncfg_proto_decode_response(ncfg_proto_dec_t *dec, uint32_t object, ncfg_prot
 		return decode_profiles(dec, object, out);
 	case NCFG_PROTO_RESP_CONFIGS:
 		return decode_configs(dec, object, out);
+	case NCFG_PROTO_RESP_CONFIG_HISTORY:
+		return decode_history(dec, object, out);
 	case NCFG_PROTO_RESP_FIREWALL_IMPORT:
 		return decode_firewall_import(dec, object, out);
 	case NCFG_PROTO_RESP_VISITOR: {

@@ -1208,6 +1208,7 @@ static void change_stands(ncfg_reconcile_t *loop)
 		ncfg_log_emitf("confirm", NCFG_LOG_WARNING, "this configuration could not be recorded "
 		    "as the one to fall back to: %s", message);
 	}
+	ncfg_history_stood(loop->state, loop->state->desired);
 	ncfg_guard_stands(loop->state);
 }
 
@@ -2025,6 +2026,7 @@ int ncfg_reconcile_converge(ncfg_reconcile_t *loop, ncfg_reconcile_report_t *rep
 			    "to: %s",
 			    message);
 		}
+		ncfg_history_stood(loop->state, loop->state->desired);
 	} else if (!ncfg_standing_exists(loop->state->paths.run)) {
 		/* A machine on which one action always fails never has an apply that
 		 * went in whole, and would have nothing for a start whose

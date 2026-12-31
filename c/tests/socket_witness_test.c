@@ -88,7 +88,7 @@ static void detail(const char *what, const char *why)
 /* What the file holds, and what this must therefore produce. Asserted rather
  * than assumed: a builder that wrote 61 lines over a 68-line file would be a
  * silent truncation of the frozen surface. */
-#define WITNESS_COUNT 86u
+#define WITNESS_COUNT 92u
 
 static char  *lines[WITNESS_LINES];
 /* What this build produced, in the order it produced it. The file is written
@@ -249,7 +249,7 @@ static void the_requests(void)
 		ncfg_buf_free(&out);
 		ncfg_proto_message_free(&message);
 	}
-	check(made_count == 52u, "the first 52 lines are requests, each re-encoded here");
+	check(made_count == 56u, "the first 56 lines are requests, each re-encoded here");
 	for (; at < line_count; at++) {
 		if (strncmp(lines[at], "{\"request\":", 11u) == 0) {
 			check(0, "and no request line sits below them, which the order needs");
@@ -664,6 +664,37 @@ static void the_journal(void)
 	ncfg_journal_free(&journal);
 }
 
+/* Two that stood, a day apart, and one of them as its files. */
+static void history_lines(void)
+{
+	static const char *const leaf[] = { "000001.1767052800.-.tar", "000002.1767139200.al.tar" };
+	ncfg_snapshot_t          set = { NULL, 0 };
+	ncfg_buf_t               out;
+	char                     run[400];
+	char                     path[600];
+	char                     err[NCFG_ERROR_MAX] = "";
+	size_t                   at;
+
+	(void)snprintf(run, sizeof(run), "%s/history-run", testdir_path);
+	(void)ncfg_snapshot_add(&set, "netcfgd.conf", "global { }\n", 11u, 0u, err, sizeof(err));
+	for (at = 0; at < 2u; at++) {
+		(void)snprintf(path, sizeof(path), "%s/state/history/%s", run, leaf[at]);
+		(void)ncfg_snapshot_save(path, &set, 0, 0600u, NULL, err, sizeof(err));
+		if (at == 0u) {
+			ncfg_buf_init(&out, 0);
+			one("configs", ncfg_daemon_snapshot_encode(&set,
+			    "/var/lib/lists/bad.txt is outside the configuration's directory\n", &out, err,
+			    sizeof(err)), &out, err);
+			ncfg_buf_free(&out);
+		}
+		(void)ncfg_snapshot_add(&set, "conf.d/lan.conf", "# lan\n", 6u, 0u, err, sizeof(err));
+	}
+	ncfg_snapshot_free(&set);
+	ncfg_buf_init(&out, 0);
+	one("config_history", ncfg_history_encode(run, 1, &out, err, sizeof(err)), &out, err);
+	ncfg_buf_free(&out);
+}
+
 /*
  * One event, wrapped, which is what a monitor stream carries.
  *
@@ -869,6 +900,8 @@ static void the_file_listings(void)
 	    "sha256:3b1f00112233445566778899aabbccddeeff00112233445566778899aabbccdd", &out, err,
 	    sizeof(err)), &out, err);
 	ncfg_buf_free(&out);
+
+	history_lines();
 
 	memset(probes, 0, sizeof(probes));
 	probes[0].name = (char *)(uintptr_t)"default";
@@ -1076,7 +1109,7 @@ int main(int argc, char **argv)
 	stop_fakes();
 	testdir_remove(testdir_path);
 
-	check(made_count == WITNESS_COUNT, "this build produces all 86 lines of the witness");
+	check(made_count == WITNESS_COUNT, "this build produces all 92 lines of the witness");
 	if (made_count != WITNESS_COUNT) {
 		printf("  %zu produced, %zu in the file\n", made_count, line_count);
 	}
