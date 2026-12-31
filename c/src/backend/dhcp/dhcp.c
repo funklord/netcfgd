@@ -898,13 +898,44 @@ static int write_script(const char *run, const char *iface, char *script, size_t
 	return ok;
 }
 
+/*
+ * The same command for a dhcpcd built small (`--enable-small`), which has no name for a
+ * sign-in page's address or a DS-Lite gateway and will not start for a word it does not
+ * know: a lease without either is a lease. 0 where nothing of the kind was asked.
+ */
+static int asked_for_less(const ncfg_dhcp_args_t *args, ncfg_dhcp_args_t *out)
+{
+	size_t at;
+	int    less = 0;
+
+	memset(out, 0, sizeof(*out));
+	for (at = 0; at < args->count; at++) {
+		if (at + 1u < args->count && strcmp(args->argv[at], "-o") == 0) {
+			if (strcmp(args->argv[at + 1u], NCFG_DHCPCD_OPTIONS_V6) == 0) {
+				less = 1;
+				at++;
+				continue;
+			}
+			if (strcmp(args->argv[at + 1u], NCFG_DHCPCD_OPTIONS_V4) == 0) {
+				less = 1;
+				out->argv[out->count++] = args->argv[at++];
+				out->argv[out->count++] = NCFG_DHCPCD_OPTIONS_V4_SMALL;
+				continue;
+			}
+		}
+		out->argv[out->count++] = args->argv[at];
+	}
+	return less;
+}
+
 /* Run one candidate. 1 where it started, 0 with a sentence where it refused. */
 static int run_client(const char *program, const ncfg_dhcp_args_t *args, const char *log,
     const char *iface, char *err, size_t err_size)
 {
-	char said[NCFG_ERROR_MAX];
-	int  exited_ok = 0;
-	int  status = 0;
+	ncfg_dhcp_args_t less;
+	char             said[NCFG_ERROR_MAX];
+	int              exited_ok = 0;
+	int              status = 0;
 
 	if (!ncfg_backend_run(program, args->argv, log, &exited_ok, &status, err, err_size)) {
 		return 0;
@@ -914,6 +945,11 @@ static int run_client(const char *program, const ncfg_dhcp_args_t *args, const c
 	}
 	if (ncfg_backend_complaints(log, DHCP_MARKERS,
 	    sizeof(DHCP_MARKERS) / sizeof(DHCP_MARKERS[0]), NULL, 0u, 2u, said, sizeof(said))) {
+		if (strstr(said, "unknown option") && asked_for_less(args, &less)) {
+			ncfg_log_emitf("dhcp", NCFG_LOG_NOTE, "%s on %s knows fewer options than it was asked for (%s): "
+			    "started again without the sign-in page's or the DS-Lite gateway's", program, iface, said);
+			return run_client(program, &less, log, iface, err, err_size);
+		}
 		/*
 		 * **The status as well as the words.** The daemon's own complaint is
 		 * the better half and this used to carry it alone -- so a client that

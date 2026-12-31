@@ -130,6 +130,10 @@
 #define NCFG_DHCPCD_RUN_DIR_DEFAULT "/run/dhcpcd"
 #define NCFG_DHCPCD_OPTIONS_V4 \
 	"domain_name_servers,domain_name,domain_search,classless_static_routes,114"
+/* The same for a dhcpcd built small, which knows fewer by name or by number and starts for
+ * none it does not know. Of DHCPv6 it asks for what it knows by itself. */
+#define NCFG_DHCPCD_OPTIONS_V4_SMALL \
+	"domain_name_servers,domain_name,domain_search,classless_static_routes"
 #define NCFG_DHCPCD_OPTIONS_V6 "dhcp6_aftr_name"
 #define NCFG_DHCPCD_CONFIG_DEFAULT "/etc/dhcpcd.conf"
 

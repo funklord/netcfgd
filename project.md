@@ -7260,7 +7260,10 @@ next look, and leaves the tunnel where it is when a name stops answering. **So a
   header gateways are known to drop; OpenWrt stopped sending it by default for that.
 
 **Asked for of both clients**: odhcp6c asks by itself and passes `AFTR`, dhcpcd is told
-`-o dhcp6_aftr_name`; both report it as `aftr=` (doc/interface-report.md).
+`-o dhcp6_aftr_name`; both report it as `aftr=` (doc/interface-report.md). A dhcpcd built
+`--enable-small` knows neither that name nor option 114 (the sign-in page, in 0.99) and
+starts for no option it does not know, which was a machine with no lease: it is started
+again without them, and the log says so.
 
 **Proved**: `tests/live/ds_lite.sh`, a host with IPv4 only through the kernel's own tunnel
 as the gateway, seen by its own address, in packets with IPv4 straight after IPv6; then the

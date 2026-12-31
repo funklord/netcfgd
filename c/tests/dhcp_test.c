@@ -1582,6 +1582,32 @@ static void a_client_that_refuses_its_configuration_is_quoted(const char *base)
 	check(strstr(message, ".log") != NULL, "  and saying where the rest of the output is");
 }
 
+/* dhcpcd `--enable-small`: its table ends before the two that are wanted most lately. */
+static void a_small_client_is_asked_for_less(const char *base)
+{
+	ncfg_dhcp_machine_t machine;
+	char                fake[256];
+	char                seen[256];
+	char                message[NCFG_ERROR_MAX] = "";
+	char                body[1024];
+	char               *text;
+	size_t              length = 0;
+
+	(void)testdir_in(base, "fake-small", fake, sizeof(fake));
+	(void)testdir_in(base, "fake-small-seen", seen, sizeof(seen));
+	(void)snprintf(body, sizeof(body), "#!/bin/sh\n"
+	    "case \" $* \" in *,114*|*aftr*) echo \"unknown option: it\"; exit 1;; esac\n"
+	    "echo \"$*\" >> %s\n", seen);
+	write_fake(fake, body);
+	a_machine(&machine, fake, "/nonexistent/udhcpc", "/nonexistent/busybox");
+	check(ncfg_dhcp_start(run_dir, "eth7", NULL, &machine, message, sizeof(message)),
+	    "a dhcpcd that does not know every option is started all the same");
+	text = testdir_read(seen, &length);
+	check(text && strstr(text, "-o " NCFG_DHCPCD_OPTIONS_V4_SMALL " -I") && strstr(text, " eth7"),
+	    "  asked for those it does know, and the rest as it was");
+	free(text);
+}
+
 static void a_machine_with_no_client_says_so(void)
 {
 	ncfg_dhcp_machine_t machine;
@@ -2102,6 +2128,7 @@ int main(void)
 	a_stale_metric_record_goes_with_the_client_that_had_one(base);
 	a_dhcpcd_with_no_hook_is_refused_naming_the_file(base);
 	a_client_that_refuses_its_configuration_is_quoted(base);
+	a_small_client_is_asked_for_less(base);
 	a_machine_with_no_client_says_so();
 	a_client_already_running_is_not_started_again(base);
 	a_client_of_netcfgds_own_is_adopted_rather_than_doubled(base);
