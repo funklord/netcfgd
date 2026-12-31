@@ -2888,6 +2888,13 @@ hull-phone-visit:
 hull-phone-reader:
 	@timeout -k 60 3000 sh tests/hull/phone/reader.sh $(HULL) $(PHONE_APK)
 
+# An alarm of the estate's said while the app is shut (10.1169); the same APK, signed
+# with the debug key, whose files the test may read: ANDROID_KEYSTORE= to make.
+.PHONY: hull-phone-alarms
+hull-phone-alarms:
+	@$(MAKE) --no-print-directory -C c
+	@timeout -k 60 3000 sh tests/hull/phone/alarms.sh $(HULL) $(PHONE_APK)
+
 # The app that updates itself, offered wrong things and the right one (#phone-updates).
 # It builds its own app, with keys of its own.
 hull-phone-update:

@@ -37,14 +37,22 @@ static bool node_answers(const char *socket)
  * that is not there. In front only: behind, a restart would be killed again, for
  * ever, and what it holds is on disk.
  */
-static void keep_up(QProcess *node)
+static void keep_up(QProcess *node, const QByteArray &socket, bool behind)
 {
-	const auto start_in_front = [node]() {
+	const auto start_in_front = [node, socket, behind]() {
 		if (node->state() == QProcess::NotRunning &&
-		    QGuiApplication::applicationState() == Qt::ApplicationActive) {
+		    (behind || QGuiApplication::applicationState() == Qt::ApplicationActive) &&
+		    !node_answers(socket.constData())) {
 			node->start();
 		}
 	};
+	/* One this process did not start goes with no word of it: the alarm job's, as
+	 * the app opens, or the app's, which answers the job for some seconds more
+	 * after the app was shut and then is ended with it. */
+	auto *looks = new QTimer(node);
+
+	QObject::connect(looks, &QTimer::timeout, node, start_in_front);
+	looks->start(5000);
 
 	QObject::connect(node, &QProcess::finished, node, [node, start_in_front]() {
 		if (!QCoreApplication::closingDown()) {
@@ -56,7 +64,7 @@ static void keep_up(QProcess *node)
 }
 
 bool ncfg_phone_host_start(const QString &program, const QString &base, QObject *owner,
-                           QString *why)
+                           QString *why, bool behind)
 {
 	const QString store = base + QStringLiteral("/node");
 	const QString run = base + QStringLiteral("/run");
@@ -75,9 +83,7 @@ bool ncfg_phone_host_start(const QString &program, const QString &base, QObject 
 		}
 		return false;
 	}
-	if (node_answers(socket)) {
-		return true;
-	}
+	const bool there = node_answers(socket);
 
 	/* A child of `owner`, so it goes with the app. Its output is dropped, not
 	 * kept: a log nobody rotates in a phone's storage has no bound, and what
@@ -93,6 +99,10 @@ bool ncfg_phone_host_start(const QString &program, const QString &base, QObject 
 	                    QStringLiteral("--udp-port=0")});
 	node->setStandardOutputFile(QProcess::nullDevice());
 	node->setStandardErrorFile(QProcess::nullDevice());
+	keep_up(node, socket, behind);
+	if (there) {
+		return true;
+	}
 	node->start();
 	if (!node->waitForStarted(5000)) {
 		if (why) {
@@ -100,7 +110,6 @@ bool ncfg_phone_host_start(const QString &program, const QString &base, QObject 
 		}
 		return false;
 	}
-	keep_up(node);
 	for (int look = 0; look < start_looks; look++) {
 		if (node_answers(socket)) {
 			return true;
@@ -134,5 +143,7 @@ bool ncfg_phone_host_forget(const QString &base, QObject *owner, QString *why)
 		}
 		return false;
 	}
+	/* What it told of was the old estate's (alarm_watch.cpp). */
+	QFile::remove(base + QStringLiteral("/alarms-told"));
 	return true;
 }

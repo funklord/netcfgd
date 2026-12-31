@@ -66,6 +66,8 @@ sleep 3
 "$adb" -s "$serial" install -r -d "$APK" > "$work/install.log" 2>&1 ||
 	{ echo "$rig: the APK did not install"; cat "$work/install.log"; exit 1; }
 on_phone() { "$adb" -s "$serial" shell "$@"; }
+# On a loaded host the image's own Bluetooth stops, and Android says so over the app.
+on_phone settings put global hide_error_dialogs 1
 
 # ---- the host ----
 port=$((34000 + $$ % 400))
@@ -82,11 +84,26 @@ python3 -I "$here/relay.py" "$host" "$port" 3600 > "$work/relay.log" 2>&1 &
 relay=$!
 
 # ---- the app ----
+# Another program's "isn't responding" lies over the screen on a starved phone:
+# it is ended, or where it is the system's own, its dialog closed.
+clear_over() {
+	over=$(on_phone dumpsys window | sed -n 's/.*mCurrentFocus.*Not Responding: \([A-Za-z0-9_.]*\).*/\1/p' | head -n 1)
+	case "$over" in
+	"" | "$app") ;;
+	com.android.systemui) on_phone am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1 ;;
+	*) on_phone am force-stop "$over" ;;
+	esac
+}
 app_up() {
 	on_phone am start -n "$activity" > /dev/null 2>&1
 	looks=0
 	until on_phone dumpsys window | grep -m1 mCurrentFocus | grep -q "$app"; do
-		[ "$looks" -lt 30 ] || { echo "$rig: the app did not come up"; exit 1; }
+		[ "$looks" -lt 90 ] || {
+			echo "$rig: the app did not come up; in front: $(on_phone dumpsys window | grep -m1 mCurrentFocus)"
+			on_phone logcat -d -b crash | grep -A30 "$app" | head -40 | cut -c1-200
+			exit 1
+		}
+		clear_over
 		sleep 2
 		looks=$((looks + 1))
 	done
@@ -124,9 +141,7 @@ pair_by_code() {
 			exit 1
 		}
 		attempt=$((attempt + 1))
-		# Another app's "isn't responding" lies over the screen, on a starved phone.
-		over=$(on_phone dumpsys window | sed -n 's/.*mCurrentFocus.*Not Responding: \([A-Za-z0-9_.]*\).*/\1/p' | head -n 1)
-		[ -z "$over" ] || [ "$over" = "$app" ] || on_phone am force-stop "$over"
+		clear_over
 		on_phone input swipe 430 305 430 305 90
 		sleep 1
 		on_phone input keyevent 123

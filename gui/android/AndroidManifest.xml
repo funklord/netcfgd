@@ -12,6 +12,10 @@
          no camera, or one that says no, types it. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- An alarm on one of the person's machines is said as a notification, by a
+         look every quarter of an hour that is still there after a restart. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- %%INSERT_FEATURES -->
     <supports-screens
         android:anyDensity="true"
@@ -55,6 +59,24 @@
                 android:name="android.app.arguments"
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
         </activity>
+
+        <!-- The look for alarms while the app is shut (project.md 10.1169): the
+             same program with another argument, in a process of its own. -->
+        <service
+            android:name=".alarm_job"
+            android:process=":alarms"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="-- %%INSERT_APP_LIB_NAME%% --" />
+            <meta-data
+                android:name="android.app.arguments"
+                android:value="--alarm-job" />
+            <meta-data
+                android:name="android.app.background_running"
+                android:value="true" />
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

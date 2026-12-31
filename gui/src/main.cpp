@@ -62,6 +62,7 @@ static void rpc_said(void *, fzn_entry_level_t level, const char *subsystem, con
 #include <QFileInfo>
 #ifdef Q_OS_ANDROID
 #  include <qtkit/qtkit_back_key.h>
+#  include "phone/alarm_watch.h"
 #  include "phone/pair_page.h"
 #  include "phone/phone_host.h"
 #  include <QStandardPaths>
@@ -152,6 +153,11 @@ static bool asked_for_tui(int argc, char **argv)
 int main(int argc, char **argv)
 {
 	fzn_rpc_log_to(rpc_said, nullptr);
+#ifdef Q_OS_ANDROID
+	if (ncfg_alarm_job_wanted(argc, argv)) {
+		return ncfg_alarm_job(argc, argv);
+	}
+#endif
 	/* Before QApplication, so that it answers with no display. The first line is
 	 * the program and its version alone, for whatever reads it. */
 	if (argc == 2 && strcmp(argv[1], "--version") == 0) {
@@ -471,6 +477,18 @@ int main(int argc, char **argv)
 	if (!tray || !wanted_tray) {
 		window.show();
 	}
+#ifdef Q_OS_ANDROID
+	/* After the window, over which Android asks whether it may (10.1169). */
+	{
+		char node_socket[1100];
+
+		if (ncfg_fuzznet_user_socket(node_socket, sizeof(node_socket))) {
+			ncfg_alarm_watch_open(QString::fromLocal8Bit(node_socket),
+			                      QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
+			                      &window);
+		}
+	}
+#endif
 	/*
 	 * **The README's picture** (doc/screenshot/, `make screenshots`): the
 	 * window at a fixed size, grabbed once the first refresh has drawn, and

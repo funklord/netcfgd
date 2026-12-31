@@ -7073,6 +7073,38 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1169 A phone says an alarm of the estate's while its app is shut {#phone-alarms}
+
+Status:  settled 2026-12-31
+Decides: phone-alarms
+
+A desktop's tray says when a machine of the estate reports an error (10.1028). A phone, which is
+what its owner has with them when the NAS loses a disk, showed it in the machine list and to
+nobody who had not opened that.
+
+- **The phone's node has the alarms already**: it is a host of the estate (0314), so `list alarm`
+  of it is every member's. `ncfg_alarm_watch` asks it, off the window's thread, and one
+  notification is shown for each error or critical alarm nobody has marked seen, by the machine's
+  name. It is taken down when the alarm is over or is marked seen, on whichever host.
+- **While the app is shut, a job of Android's**, every 15 minutes, which is the least Android
+  allows: the app's own `main()` with `--alarm-job`, in a process of its own, starts the node,
+  gives it 45 s to find the others, and ends both. bbq-predictor's way (its sec 17), with its two
+  findings about Qt in a job. So an alarm is up to some 20 minutes old when it is said, more where
+  the phone sleeps; sooner would take a push service or a notification that never leaves, and
+  nothing here goes through anybody else's server.
+- **What was told is in a file**, `alarms-told`, that both processes read, so nothing is said
+  twice. The first look says nothing: what stands already is the machine list's to show. A look
+  that did not get every page takes nothing to be over.
+- **No setting of its own.** Android asks once, over the window, and its settings have the
+  program's notifications in two kinds, errors and criticals. Refused, the job is not run.
+- **Each starts a node again whoever started the last**: one the job had started went with the job,
+  and the window was left asking nobody. The other way round, an app just shut leaves a node that
+  answers the job's first look and is then ended by Android, and the job asked nobody for the rest
+  of its 45 s: found by the rig.
+
+`gui/tests/phone_alarms` has the book and the watch, against a node of a few lines; `make
+hull-phone-alarms` a phone paired with a netcfgd, its app shut, an alarm raised and cleared.
+
 ## 10.1168 A sign-in page the network announces is found without a setting {#announced-portal}
 
 Status:  settled 2026-12-31

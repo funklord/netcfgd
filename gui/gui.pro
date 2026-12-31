@@ -82,6 +82,9 @@ android {
 	INCLUDEPATH += $$PWD/src/phone
 	SOURCES += src/phone/phone_host.cpp src/phone/pair_page.cpp
 	HEADERS += src/phone/phone_host.h src/phone/pair_page.h
+	# The estate's alarms, told by the phone while the app is shut (10.1169).
+	SOURCES += src/phone/alarm_book.cpp src/phone/alarm_watch.cpp
+	HEADERS += src/phone/alarm_book.h src/phone/alarm_watch.h
 	# The node, as gui/Makefile builds it. A `lib*.so` because that is what
 	# Android extracts and marks executable; it is a program.
 	ANDROID_EXTRA_LIBS += $$NETCFGD_HOST_LIB

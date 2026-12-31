@@ -30,9 +30,11 @@ class QObject;
 /* Under `base`: the store, and the run directory, both made 0700 and the
  * latter put in XDG_RUNTIME_DIR. A node already answering is the node: Android
  * brings an activity back into a process it kept. The start is bounded; false
- * with a sentence in `why` where no node answered within it. */
+ * with a sentence in `why` where no node answered within it. It is
+ * started again whenever it has gone, whoever started it, while the app is in
+ * front; `behind`, for the alarm job, also when it is not. */
 bool ncfg_phone_host_start(const QString &program, const QString &base, QObject *owner,
-                           QString *why);
+                           QString *why, bool behind = false);
 
 /* Starts this phone over: the node `owner` holds stopped, and its store under
  * `base` gone, keys and all, so the next start joins nothing and shows the pairing
