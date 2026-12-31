@@ -1,3 +1,17 @@
+netcfgd (0.99-001) unstable; urgency=high
+
+  * A router with `flow_offload` on let traffic past its own firewall: a
+    device held to a rate was not, and one blocked, by a rule or by a slot,
+    kept what it had running until it ended. Offload now stands behind the
+    firewall; the table is written again by itself at the upgrade.
+  * From a device's lease it can be kept off the internet at set hours, on
+    the days you choose.
+  * netcfgd's own wifi client says what to change where a router still
+    allows the old WPA encryption, which it does not join.
+  * The daemon is 0.7 MB smaller.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 31 Dec 2026 07:07:19 +0100
+
 netcfgd (0.99) unstable; urgency=medium
 
   * `ncfg explain`, and "why is there no internet?" in the window and on the
