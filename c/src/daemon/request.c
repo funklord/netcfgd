@@ -303,12 +303,35 @@ static ncfg_document_t *what_the_window_covered(ncfg_reconcile_t *loop)
 	return loop->state->desired;
 }
 
+/*
+ * Whether a window is to be answered about, or ERR says why not.
+ *
+ * A change written through this daemon has its window from the pass that applies it, a
+ * moment later. "No window is open" in between read as "nothing to confirm" to a script
+ * that saves, looks and confirms, and the change was undone a minute after.
+ */
+static int window_is_open(const ncfg_reconcile_t *loop, ncfg_confirm_window_t *window, char *err,
+    size_t err_size)
+{
+	if (ncfg_confirm_read_window(loop->state->paths.run, window)) {
+		return 1;
+	}
+	ncfg_error_set(err, err_size, "%s", loop->state->guard_pending
+	    ? "no confirm window is open yet: the change just written is not applied, so ask again in a moment"
+	    : "no confirm window is open");
+	return 0;
+}
+
 int ncfg_daemon_confirm_request(ncfg_reconcile_t *loop, char *err, size_t err_size)
 {
-	ncfg_proto_event_t event;
+	ncfg_confirm_window_t window;
+	ncfg_proto_event_t    event;
 
 	if (!loop || !loop->state) {
 		ncfg_error_set(err, err_size, "there is no daemon state to confirm against");
+		return 0;
+	}
+	if (!window_is_open(loop, &window, err, err_size)) {
 		return 0;
 	}
 	if (!ncfg_confirm_keep(loop->state, loop->armed, what_the_window_covered(loop), &event,
@@ -343,8 +366,7 @@ int ncfg_daemon_revert_request(ncfg_reconcile_t *loop, const char *reason, char 
 	 * argument about the contention check -- a lock taken to find out there
 	 * is nothing to do is a lock `ncfg apply` is waiting on.
 	 */
-	if (!ncfg_confirm_read_window(loop->state->paths.run, &window)) {
-		ncfg_error_set(err, err_size, "no confirm window is open");
+	if (!window_is_open(loop, &window, err, err_size)) {
 		return 0;
 	}
 	message[0] = '\0';

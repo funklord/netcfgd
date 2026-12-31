@@ -2811,6 +2811,11 @@ static void a_confirm_closes_the_window_and_keeps_what_ran(const char *base)
 		return;
 	}
 	err[0] = '\0';
+	harness.loop.state->guard_pending = 1;
+	check(!ncfg_daemon_confirm_request(&harness.loop, err, sizeof(err)) &&
+	        strstr(err, "not applied, so ask again") != NULL,
+	    "a change written and not applied yet is not one with nothing to confirm");
+	harness.loop.state->guard_pending = 0;
 	check(!ncfg_daemon_confirm_request(&harness.loop, err, sizeof(err)) &&
 	        strstr(err, "no confirm window is open") != NULL,
 	    "confirming with no window open is answered rather than done");
