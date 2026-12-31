@@ -721,6 +721,30 @@
       "served": "uplink wan0 lan lan0"
     },
     {
+      "kind": "mdns",
+      "interface": "lan0",
+      "running": true,
+      "served": "lan0 iot0"
+    },
+    {
+      "kind": "iptv",
+      "interface": "wan0",
+      "running": true,
+      "served": "wan0 lan0"
+    },
+    {
+      "kind": "ipv6_relay",
+      "interface": "wan0",
+      "running": true,
+      "served": "wan0 lan0"
+    },
+    {
+      "kind": "clat",
+      "interface": "wan0",
+      "running": true,
+      "served": "wan0 clat0"
+    },
+    {
       "kind": "station",
       "interface": "wlan3",
       "running": true,

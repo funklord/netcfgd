@@ -2576,6 +2576,13 @@ int ncfg_wifi_disconnect(const ncfg_wifi_where_t *where, const ncfg_document_t *
 int ncfg_wifi_ap_stations(const ncfg_wifi_where_t *where, const ncfg_document_t *document,
     const char *interface, ncfg_buf_t *out, char *err, size_t err_size);
 
+/* `wifi_button` (10.1183): the join button of the access point on `interface`, pressed where
+ * `press`, and what came of it. Refused where the block does not turn the button on. */
+int ncfg_wifi_button_encode(const char *interface, const char *access_point, const char *state,
+    const char *station, ncfg_buf_t *out, char *err, size_t err_size);
+int ncfg_wifi_button(const ncfg_wifi_where_t *where, const ncfg_document_t *document,
+    const char *interface, int press, ncfg_buf_t *out, char *err, size_t err_size);
+
 /* ------------------------------------------------ adding a network (0117) */
 
 /* What protects a network this daemon is asked to write down. */

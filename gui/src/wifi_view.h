@@ -102,6 +102,7 @@ private slots:
 	/* The chosen saved network or access point as a code for a phone. */
 	void show_code();
 	void show_access_point_code();
+	void let_in_by_button();
 #ifdef NCFG_WIFI_SCAN
 	void scan_code();
 #endif
@@ -192,6 +193,7 @@ private:
 	QTableWidget    *ap_table;
 	QPushButton     *ap_edit_button;
 	QPushButton     *ap_code_button;
+	QPushButton     *ap_join_button;
 	QPushButton     *ap_new_button;
 	QList<ncfg_access_point_config> offered;
 	/* Redraw the saved list from `saved` and the last scan; asks nothing. */

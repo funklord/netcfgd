@@ -19,7 +19,6 @@
 #include "lower_internal.h"
 
 #include "ncfg/base.h"
-#include "ncfg/carrier.h"
 #include "ncfg/value.h"
 
 /*

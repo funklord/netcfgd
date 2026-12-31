@@ -25,8 +25,7 @@
 #include <sys/types.h>
 
 #define NCFG_CARRIER_PATH_MAX 512
-/* The most networks, and room for their names in a line. */
-#define NCFG_CARRIER_LINKS_MAX 16u
+/* Room for the names of the most networks in a line. */
 #define NCFG_CARRIER_LINE_MAX  (NCFG_CARRIER_LINKS_MAX * 16u)
 /* How often a link that went or came is looked for. */
 #define NCFG_CARRIER_LOOK_MS   5000

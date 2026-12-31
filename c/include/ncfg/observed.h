@@ -1489,6 +1489,8 @@ typedef struct {
 	int           neighbour_reports;
 	/* Whether its stations are kept apart (`ap_isolate`, 10.648). */
 	int           isolate_stations;
+	/* Whether a device may join by its button (`wps_state`, 10.1183). */
+	int           join_button;
 	/* Whether it was given 802.11n (`ieee80211n`, 10.596). */
 	int           high_throughput;
 	/* And 40 MHz (`ht_capab` naming HT40, 10.597). */

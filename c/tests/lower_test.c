@@ -1561,6 +1561,21 @@ static void access_point_cases(void)
 		check(!document->access_points[0].isolate_stations, "  and leaves its stations free");
 		ncfg_document_free(document);
 	}
+	document = compiles("access_point \"Home\" {\n\tdevice = \"wlan0\"\n\tjoin_button = true\n"
+	    "\twifi { psk = \"@secret:ap\" }\n}\n", "an access point with a join button compiles");
+	if (document) {
+		check(document->access_points[0].join_button, "  carrying it");
+		ncfg_document_free(document);
+	}
+	refuses("access_point \"Home\" {\n\tdevice = \"wlan0\"\n\tjoin_button = true\n"
+	    "\twifi { open = true }\n}\n", "hands over a WPA2 passphrase",
+	    "a join button on an open network is refused");
+	refuses("access_point \"Home\" {\n\tdevice = \"wlan0\"\n\tjoin_button = true\n"
+	    "\twifi { psk = \"@secret:ap\"; proto = \"wpa3\" }\n}\n", "hands over a WPA2 passphrase",
+	    "  and on one that is WPA3 alone");
+	refuses("access_point \"Home\" {\n\tdevice = \"wlan0\"\n\tjoin_button = true\n"
+	    "\thidden = true\n\twifi { psk = \"@secret:ap\" }\n}\n", "hides its name",
+	    "  and on one that hides its name");
 	refuses("access_point \"Guest\" {\n\tdevice = \"wlan0\"\n\tisolate_stations = 1\n"
 	    "\twifi { open = true }\n}\n", "", "and isolation that is not true or false is refused");
 

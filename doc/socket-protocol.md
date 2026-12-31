@@ -161,7 +161,7 @@ spelling in `hello`'s `tiers`; netcfgd writes and sends only the new ones.
 |---|---|
 | `view` | `hello`, `status`, `plan`, `show`, `explain`, `monitor`, `wifi_status`, `ap_stations`, `traffic`, `config_list`, `config_history`, `config_snapshot`, `radios`, `probe_list`, `profile_list`, `modem_list`, `secret_list` |
 | `laptop` | `wifi_scan`, `wifi_connect`, `wifi_disconnect`, `wifi_add`, `wifi_forget`, `radio_set`, `tunnel_set`, `uplink_make` |
-| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `config_restore`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `visitor_let`, `together`, `unifi_fingerprint`, `log`, `wifi_share`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set`, `firewall_import` |
+| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `config_restore`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `visitor_let`, `together`, `unifi_fingerprint`, `log`, `wifi_share`, `wifi_button`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set`, `firewall_import` |
 
 **All thirty-three of then, and it stayed at twenty-three for a long time.** The nine
 that were missing -- the five listings, `radio_set`, and the three that write a
@@ -518,6 +518,7 @@ tag itself.
 | `together` | `together` | `state` of a change many hosts make at one instant (0349): `none`, `held`, `ready`, `armed`, `going`, `in-force`, `stands`, `undone` or `failed`; `actions`, how many it is here; `why`, where it is not as hoped; `moves_to`, the address this host will be found at where the change moves it |
 | `fingerprint` | `unifi_fingerprint` | `url`, as asked; `certificate`, `sha256:` and the hex SHA-256 of the DER leaf the controller there presented to this host, to be compared with the controller's own pages before a `unifi` block pins it (10.1123) |
 | `traffic` | `traffic` | `over_ms`, the time since the last time anybody asked (0 for the first, which has nothing to compare with; within a second of the last, that one's answer), `uncounted` where connections are open from before their bytes were counted, and `devices`, the most first: `address` (absent for the machine itself), `mac`, `name`, the bytes `down` and `up` over the internet in that time, and `connections` open (10.1177) |
+| `wifi_button` | `wifi_button` | `interface`, `access_point`, `state` of its join button -- `idle` (not pressed), `waiting`, `joined`, `expired` after two minutes, `overlap` where two devices were pressed at once, `failed` -- and who joined as `station`. The request presses it with `press` and only asks without; refused where the block has no `join_button = true` (10.1183) |
 | `log` | `log` | `lines`, the newest the daemon keeps in memory (200), oldest first, each a `number` counted from the daemon's start, `at_ms` (its clock, milliseconds since 1970), `level`, `subsystem` and `text`, cut at 399 bytes. The request's optional `since` leaves out the lines up to that number; one from before a restart is read as 0 (10.1167) |
 | `probes` | `probe_list` | `probes` |
 | `hooks` | `hook_list` | `hooks` |
@@ -717,11 +718,15 @@ wrong way round three times before one table answered both.
 | Backend | start | stop | reload |
 |---|---|---|---|
 | `access_point` | yes | yes |  |
+| `clat` | yes | yes |  |
 | `dhcp4` | yes | yes |  |
 | `dhcp6` | yes | yes |  |
 | `dhcp_server` | yes | yes |  |
 | `dns` |  |  |  |
+| `iptv` | yes | yes |  |
+| `ipv6_relay` | yes | yes |  |
 | `link_local` | yes | yes |  |
+| `mdns` | yes | yes |  |
 | `open_vpn` | yes | yes |  |
 | `pppoe` | yes | yes |  |
 | `router_advert` | yes | yes | yes |
@@ -736,6 +741,10 @@ restart, and a DHCP client's is the client's own business. `dns` and
 `wire_guard` are started by nothing — the first is a file netcfgd writes and
 the second is configured through netlink rather than run as a daemon — and
 they are in the vocabulary because an observation can report either.
+
+**`mdns`, `iptv`, `ipv6_relay` and `clat` are the last four** (project.md 10.1176,
+10.1178, 10.1179, 10.1181): netcfgd's own programs, each carrying one thing between the
+networks `served` names. A change of those is a stop and a start.
 
 **`station` is the thirteenth** (project.md 10.1091): netcfgd's own station, holding a
 WPA2 network on a radio whose `wifi` block says `backend = "netcfgd"`, in place of a

@@ -1224,6 +1224,16 @@ static void isolating_stations_is_part_of_what_an_access_point_was_started_as(vo
 	check(plan && !planfix_action(plan, "backend.stop"),
 	    "control: one started with its stations apart is not restarted");
 	planfix_release(plan, document, observed);
+
+	/* And the join button, by hostapd's `wps_state` (10.1183). */
+	plan = planfix_plan(RADIO, RADIO_INTERFACE, "",
+	    POINT(",\"security\":{\"type\":\"open\"},\"join_button\":true"),
+	    "\"links\":[" UP_LINK "]," RUNNING(STARTED_WITH(AS_WRITTEN)), &document, &observed);
+	stop = plan ? planfix_action(plan, "backend.stop") : NULL;
+	check(stop && stop->reason.field &&
+	    strcmp(stop->reason.field, "access_point.join_button") == 0,
+	    "a join button turned on restarts the access point, and says why");
+	planfix_release(plan, document, observed);
 }
 
 /*

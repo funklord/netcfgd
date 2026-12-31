@@ -129,6 +129,9 @@ QString ncfg_access_point_block(const ncfg_access_point_config &settings)
 	if (settings.isolate_stations) {
 		body << QStringLiteral("\tisolate_stations = true");
 	}
+	if (settings.join_button) {
+		body << QStringLiteral("\tjoin_button = true");
+	}
 
 	/* The `wifi` block, which is the same shape a station profile's is: the
 	 * compiler parses both with one reader. A passphrase is a reference and
@@ -370,6 +373,13 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 	    "it. Keeping guests off the rest of the network is the firewall's part."));
 	form->addRow(QString(), isolate_stations);
 
+	join_button = new qtkit_wrapping_check(tr("a device may join by its button"), this);
+	join_button->setObjectName(QStringLiteral("ap_join_button"));
+	join_button->setToolTip(tr(
+	    "For a printer or a smart plug, which has no keyboard: \"join by a button...\" beside the "
+	    "access points lets one in within two minutes. Needs a passphrase that WPA2 takes."));
+	form->addRow(QString(), join_button);
+
 	acl_policy = new qtkit_combo_box(this);
 	acl_policy->setObjectName(QStringLiteral("ap_acl_policy"));
 	fill(acl_policy, acls, sizeof(acls) / sizeof(acls[0]));
@@ -540,6 +550,7 @@ ncfg_access_point_dialog::ncfg_access_point_dialog(ncfg_connection *connection,
 		regdom->setText(existing.regdom);
 		hidden->setChecked(existing.hidden);
 		isolate_stations->setChecked(existing.isolate_stations);
+		join_button->setChecked(existing.join_button);
 		select(acl_policy, existing.acl_policy);
 		stations->setText(existing.stations);
 		select(width, existing.width > 0 ? QString::number(existing.width) : QString());
@@ -668,6 +679,7 @@ QString ncfg_access_point_dialog::block_text() const
 	settings.regdom = regdom->text().trimmed();
 	settings.hidden = hidden->isChecked();
 	settings.isolate_stations = isolate_stations->isChecked();
+	settings.join_button = join_button->isChecked();
 	settings.acl_policy = acl_policy->currentData().toString();
 	settings.stations = stations->text().trimmed();
 	settings.width = width->currentData().toString().isEmpty()

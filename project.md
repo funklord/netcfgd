@@ -7185,6 +7185,34 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1183 A device with no keyboard joins by its button {#join-button}
+
+Status:  settled 2026-12-31
+Decides: join-button
+
+A printer, a smart plug or a set-top box has a button and nothing to type on, and every home
+router lets it in by one. `access_point { join_button = true }` and `ncfg wifi button`, or
+*join by a button...* in the window, do here: Wi-Fi Protected Setup's push button, which
+hostapd has already.
+
+**Decided:**
+
+- **Off unless written.** It lets a device in on somebody being near enough to press, which
+  is less than a passphrase. The PIN, WPS's other way and the one that was broken by
+  guessing, is never offered (`ap_setup_locked=1`, and no PIN among the methods).
+- **It hands over a WPA2 passphrase**, so the compiler refuses it with WPA3 alone, 6 GHz, an
+  open network and a login (802.1X), and for a hidden name, which such a device cannot find.
+- **The request is `root`'s tier**, as `wifi_share` and reading a secret are: whoever may press
+  gives somebody the passphrase. Asking what came of it is the same request without `press`.
+- **Nothing in the daemon waits.** A press answers at once and the client asks each second; a
+  second press would begin the two minutes again under a device already joining.
+- **Two at once is an answer, not a failure.** hostapd refuses the press with a bare `FAIL`
+  while two devices ask, and says why only in its status, so the status is read either way.
+  `make hull-ap-button` found it; the fake hostapd answers the same now.
+
+Not built: this machine joining a router by the router's button. A machine with a screen has
+the passphrase, or a code to read (10.1156).
+
 ## 10.1182 A slow fuzznet node does not hold the daemon's loop {#seen-pass-bounded}
 
 Status:  settled 2026-12-31

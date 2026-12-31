@@ -114,6 +114,10 @@ def index_of(address):
 	return None
 
 
+# How often the join button was pressed (10.1183).
+BUTTON = {"presses": 0}
+
+
 def answer(command):
 	if command == "PING":
 		return "PONG\n"
@@ -138,6 +142,14 @@ def answer(command):
 			return acl(name, command[len(prefix):])
 	if command.startswith("DEAUTHENTICATE "):
 		return "OK\n"
+	if command == "WPS_PBC":
+		# The second press finds two devices asking: hostapd's answer is FAIL,
+		# and only the status says why (measured, tests/hull/ap-button).
+		BUTTON["presses"] += 1
+		return "OK\n" if BUTTON["presses"] == 1 else "FAIL\n"
+	if command == "WPS_GET_STATUS":
+		status = ("Disabled", "Active", "Overlap")[min(BUTTON["presses"], 2)]
+		return f"PBC Status: {status}\nLast WPS result: Success\nPeer Address: 02:00:00:00:01:00\n"
 	# Everything else. FAIL is a real hostapd answer; inventing a success would
 	# make a test pass for a command that did nothing.
 	return "FAIL\n"

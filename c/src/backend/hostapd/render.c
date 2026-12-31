@@ -785,6 +785,17 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 		ncfg_error_set(err, err_size, "out of memory rendering station isolation");
 		return 0;
 	}
+	/* Joining by the button (10.1183). `ap_setup_locked` refuses a PIN from outside, which is
+	 * what made WPS unsafe: eight digits checked in two halves. The device is given the
+	 * network's own passphrase, by hostapd's own EAP server, which serves nothing else here. */
+	if (access_point->join_button && (!add_line(out, "wps_state", "2", 0) ||
+	    !add_line(out, "eap_server", "1", 0) || !add_line(out, "ap_setup_locked", "1", 0) ||
+	    !add_line(out, "config_methods", "push_button virtual_push_button", 0) ||
+	    !add_line(out, "device_name", "netcfgd", 0))) {
+		ncfg_hostapd_lines_free(out);
+		ncfg_error_set(err, err_size, "out of memory rendering the join button");
+		return 0;
+	}
 	if (access_point->neighbour_reports && (!add_line(out, "rrm_neighbor_report", "1", 0) ||
 	    !add_line(out, "rrm_beacon_report", "1", 0))) {
 		ncfg_hostapd_lines_free(out);

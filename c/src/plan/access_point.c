@@ -545,6 +545,8 @@ static void warn_hostapd_build(ncfg_builder_t *builder, const ncfg_access_point_
 		    "remove `neighbour_reports`, or install a hostapd with 802.11k" },
 		{ "wds_sta", "four-address stations, for `wds`",
 		    "remove `wds`, or install a hostapd built with it" },
+		{ "wps_state", "Wi-Fi Protected Setup, for `join_button`",
+		    "remove `join_button`, or install a hostapd built with WPS" },
 		{ "auth_server_addr", "a RADIUS client, for a `radius` block (10.947)",
 		    "use `psk` or `owe`, or install a hostapd with RADIUS" }
 	};
@@ -572,6 +574,9 @@ static void warn_hostapd_build(ncfg_builder_t *builder, const ncfg_access_point_
 			break;
 		case 4:
 			wanted = point->wds;
+			break;
+		case 5:
+			wanted = point->join_button;
 			break;
 		default:
 			wanted = ncfg_security_is_enterprise(&point->security);
@@ -888,7 +893,7 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		ncfg_plan_warnf(builder->plan, device,
 		    "netcfgd has no record of what the access point running on %s was started "
 		    "with, so an edited `ssid`, `band`, `channel`, `security`, `hidden`, "
-		    "`isolate_stations`, `regdom`, bridge, RADIUS server or fast roaming is not noticed and hostapd goes "
+		    "`isolate_stations`, `join_button`, `regdom`, bridge, RADIUS server or fast roaming is not noticed and hostapd goes "
 		    "on offering what it has: its station lists are the only part of the block that converges without "
 		    "being restarted",
 		    device);
@@ -988,6 +993,11 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		    point->isolate_stations ? "true" : "false");
 		(void)snprintf(observed, sizeof(observed), "%s",
 		    started->isolate_stations ? "true" : "false");
+	} else if ((started->join_button != 0) != (point->join_button != 0)) {
+		/* `wps_state` is read once as well (10.1183). */
+		field = "access_point.join_button";
+		(void)snprintf(desired, sizeof(desired), "%s", point->join_button ? "true" : "false");
+		(void)snprintf(observed, sizeof(observed), "%s", started->join_button ? "true" : "false");
 	} else if (!wanted.op_class && radio_has_ht(builder, device) >= 0 &&
 	    (started->high_throughput != 0) != (radio_has_ht(builder, device) != 0)) {
 		/* `ieee80211n` is read once, and is the radio's answer rather than the

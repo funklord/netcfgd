@@ -255,3 +255,66 @@ int ncfg_hostapd_parse_station(const char *reply, ncfg_hostapd_station_t *out)
 	}
 	return 1;
 }
+
+/* The value of `name: ` on a line of its own, or "" -- hostapd's own format here. */
+static void line_value(const char *reply, const char *name, char *out, size_t out_size)
+{
+	const char *at = reply;
+	size_t      length = strlen(name);
+
+	out[0] = '\0';
+	while (at && *at) {
+		if (strncmp(at, name, length) == 0) {
+			(void)snprintf(out, out_size, "%.*s", (int)strcspn(at + length, "\r\n"), at + length);
+			return;
+		}
+		at = strchr(at, '\n');
+		at = at ? at + 1 : NULL;
+	}
+}
+
+ncfg_hostapd_button_t ncfg_hostapd_parse_button(const char *reply,
+    char station[NCFG_STATION_ADDRESS_SIZE])
+{
+	char button[32];
+	char last[32];
+
+	line_value(reply ? reply : "", "PBC Status: ", button, sizeof(button));
+	line_value(reply ? reply : "", "Last WPS result: ", last, sizeof(last));
+	line_value(reply ? reply : "", "Peer Address: ", station, NCFG_STATION_ADDRESS_SIZE);
+	/* The button first: `Last WPS result` stays of the time before while it waits. */
+	if (strcmp(button, "Active") == 0) {
+		station[0] = '\0';
+		return NCFG_HOSTAPD_BUTTON_WAITING;
+	}
+	if (strcmp(button, "Overlap") == 0) {
+		station[0] = '\0';
+		return NCFG_HOSTAPD_BUTTON_OVERLAP;
+	}
+	if (strcmp(button, "Timed-out") == 0) {
+		station[0] = '\0';
+		return NCFG_HOSTAPD_BUTTON_EXPIRED;
+	}
+	return strcmp(last, "Success") == 0  ? NCFG_HOSTAPD_BUTTON_JOINED
+	       : strcmp(last, "Failed") == 0 ? NCFG_HOSTAPD_BUTTON_FAILED
+	                                     : NCFG_HOSTAPD_BUTTON_IDLE;
+}
+
+const char *ncfg_hostapd_button_word(ncfg_hostapd_button_t button)
+{
+	switch (button) {
+	case NCFG_HOSTAPD_BUTTON_WAITING:
+		return "waiting";
+	case NCFG_HOSTAPD_BUTTON_JOINED:
+		return "joined";
+	case NCFG_HOSTAPD_BUTTON_EXPIRED:
+		return "expired";
+	case NCFG_HOSTAPD_BUTTON_OVERLAP:
+		return "overlap";
+	case NCFG_HOSTAPD_BUTTON_FAILED:
+		return "failed";
+	case NCFG_HOSTAPD_BUTTON_IDLE:
+	default:
+		return "idle";
+	}
+}

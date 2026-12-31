@@ -526,6 +526,8 @@ static const struct {
 	/* Whether its stations may reach one another (10.648): what a guest
 	 * network is, so the estate's, as `hidden` is. */
 	{ NCFG_BLOCK_ACCESS_POINT, "isolate_stations", 0x00040015u },
+	/* Whether a device may join by its button (10.1183): the network's, as `hidden` is. */
+	{ NCFG_BLOCK_ACCESS_POINT, "join_button", 0x00040018u },
 	/* The network's own passwords and the zone each puts a station in
 	 * (10.935): the network's, so every access point of it offers the same
 	 * ones. The passphrase a reference, as `wifi.psk` is. */

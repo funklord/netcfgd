@@ -1652,6 +1652,20 @@
 #	}
 #}
 
+# A printer or a smart plug, with a button and no keyboard: `join_button` lets
+# one join within two minutes of `ncfg wifi button`, or "join by a button..."
+# in the window, by Wi-Fi Protected Setup's push button. It is handed the
+# passphrase above, so WPA2 has to be allowed; nothing is let in while nobody
+# has pressed, and WPS's eight-digit PIN, which can be guessed, stays off.
+
+#access_point "Home" {
+#	device      = "wlan1"
+#	join_button = true
+#	wifi {
+#		psk = "@secret:home"
+#	}
+#}
+
 # A network where each person logs in with their own account
 # (WPA2-Enterprise and WPA3-Enterprise both): the access point asks a RADIUS
 # server, which holds the users and the certificate the logins are made

@@ -1112,6 +1112,8 @@ struct ncfg_access_point_config {
 	bool    wds = false;
 	/* Its stations kept from one another, for a guest network (10.648). */
 	bool    isolate_stations = false;
+	/* A device without a keyboard may join by its button (10.1183). */
+	bool    join_button = false;
 	bool    steering = false;
 	int     steering_signal = 0;
 	bool    steering_band = false;
@@ -1790,6 +1792,11 @@ public:
 	 * it from its own document, and refuses a machine that routes for
 	 * others, in a sentence that says so. `laptop` tier: nothing crosses. */
 	bool make_uplink(QString *error);
+
+	/* The join button of the access point on `interface`, pressed or only asked about: what
+	 * came of it, as `ncfg_client_wifi_button` says it (10.1183). */
+	bool wifi_button(const QString &interface, bool press, QString *state, QString *station,
+	    QString *error);
 
 	/* Share the internet over a wifi this machine runs (10.1163), taken back in
 	 * `seconds` unless confirm() is called. The daemon composes it, and says in

@@ -1281,6 +1281,48 @@ static const ncfg_proto_station_t *station_at(const ncfg_proto_stations_t *repor
 	return NULL;
 }
 
+/* One press, or question, and the state it is answered with; "" where it is refused. */
+static const char *button(const ncfg_document_t *document, int press, char *err, size_t err_size)
+{
+	static char          state[32];
+	ncfg_buf_t           out;
+	ncfg_proto_message_t message;
+
+	state[0] = '\0';
+	ncfg_buf_init(&out, 0);
+	if (ncfg_wifi_button(&where, document, "wlan0", press, &out, err, err_size) &&
+	    decoded(&out, &message)) {
+		(void)snprintf(state, sizeof(state), "%.*s",
+		    (int)message.u.response.u.wifi_button.state.length,
+		    message.u.response.u.wifi_button.state.bytes);
+		ncfg_proto_message_free(&message);
+	}
+	ncfg_buf_free(&out);
+	return state;
+}
+
+static void a_device_joins_by_its_button(void)
+{
+	ncfg_document_t *off = compiled("nobutton.conf",
+	    "access_point \"guest\" {\n\tdevice = \"wlan0\"\n\twifi { psk = \"@secret:guest\" }\n}\n");
+	ncfg_document_t *document = compiled("button.conf",
+	    "access_point \"guest\" {\n\tdevice = \"wlan0\"\n\tjoin_button = true\n"
+	    "\twifi { psk = \"@secret:guest\" }\n}\n");
+	char             err[NCFG_ERROR_MAX] = "";
+
+	printf("\n-- 10.1183: a device joins by its button\n");
+	check(button(off, 1, err, sizeof(err))[0] == '\0' &&
+	        strstr(kept(err), "join_button = true") != NULL,
+	    "a block that does not say it is refused, with the key");
+	check(strcmp(button(document, 0, err, sizeof(err)), "joined") == 0,
+	    "asked, it says what came of the last press, and nothing is pressed");
+	check(strcmp(button(document, 1, err, sizeof(err)), "waiting") == 0, "pressed, it waits");
+	check(strcmp(button(document, 1, err, sizeof(err)), "overlap") == 0,
+	    "refused for two devices at once, it says that and not that hostapd would not");
+	ncfg_document_free(off);
+	ncfg_document_free(document);
+}
+
 static void who_is_associated_with_an_access_point(void)
 {
 	ncfg_document_t     *document = compiled("ap.conf",
@@ -1821,6 +1863,7 @@ int main(int argc, char **argv)
 	the_status_where_its_own_station_holds_the_radio();
 	leaving_without_forgetting();
 	who_is_associated_with_an_access_point();
+	a_device_joins_by_its_button();
 	adding_a_network_is_bounded_by_its_shape();
 	nothing_here_has_a_default();
 

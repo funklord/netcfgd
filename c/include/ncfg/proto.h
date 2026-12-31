@@ -379,6 +379,9 @@ typedef enum {
 	/* What each device of a router's networks moved over the internet since the last
 	 * time this was asked (10.1177). No members. */
 	NCFG_PROTO_REQ_TRAFFIC,
+	/* The join button of an access point (10.1183): `u.wifi_button`. Asked again without
+	 * `press`, what came of it. */
+	NCFG_PROTO_REQ_WIFI_BUTTON,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -575,6 +578,10 @@ typedef struct {
 		ncfg_proto_wifi_add_t     wifi_add;
 		ncfg_proto_wifi_connect_t wifi_connect;
 		ncfg_proto_wifi_share_t   wifi_share;
+		struct {
+			ncfg_proto_str_t interface;
+			unsigned char    press;
+		} wifi_button;
 		/* wifi_forget */
 		ncfg_proto_str_t          id;
 		/* config_put, probe_put */
@@ -654,6 +661,7 @@ typedef enum {
 	NCFG_PROTO_RESP_CONFIG_HISTORY,
 	/* `traffic`'s answer, the most first (10.1177). */
 	NCFG_PROTO_RESP_TRAFFIC,
+	NCFG_PROTO_RESP_WIFI_BUTTON,
 	NCFG_PROTO_RESP_COUNT
 } ncfg_proto_response_kind_t;
 
@@ -985,6 +993,13 @@ typedef struct {
 		} radios;
 		ncfg_proto_wifi_status_t wifi_status;
 		ncfg_proto_stations_t    ap_stations;
+		/* `state`: idle, waiting, joined, expired, overlap or failed. */
+		struct {
+			ncfg_proto_str_t interface;
+			ncfg_proto_str_t access_point;
+			ncfg_proto_str_t state;
+			ncfg_proto_str_t station;
+		} wifi_button;
 		/*
 		 * **A refusal is an answer**, which is a different thing from not
 		 * reaching the daemon, and only the caller knows whether it is

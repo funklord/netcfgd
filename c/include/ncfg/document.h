@@ -999,6 +999,8 @@ int ncfg_phase2_pins_nothing(const char *phase2);
 /* What the kernel will hold an interface name in, counting no terminator.
  * Published because three places wanted it and two of them wrote `15` out. */
 #define NCFG_INTERFACE_NAME_MAX 15u
+/* The most networks one of netcfgd's own programs carries something between (carrier.h). */
+#define NCFG_CARRIER_LINKS_MAX 16u
 
 /*
  * Why this is not an interface name, or NULL if it is one.
@@ -2384,6 +2386,12 @@ typedef struct {
 	 * unless asked for, and omitted when off.
 	 */
 	int                    isolate_stations;
+	/*
+	 * Whether a device without a keyboard may join by its button (10.1183): Wi-Fi Protected
+	 * Setup, the button only and never the PIN, which is found by trying. Off unless asked
+	 * for, and omitted when off; the button is pressed by `wifi_button`.
+	 */
+	int                    join_button;
 	/*
 	 * Access points on other machines, declared until fuzznet can carry each
 	 * host's own entry (10.594): a BSSID and its channel. The access points

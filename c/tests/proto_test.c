@@ -261,6 +261,10 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	case NCFG_PROTO_REQ_AP_STATIONS:
 		out->u.interface = ncfg_proto_str("wlan0");
 		return 1;
+	case NCFG_PROTO_REQ_WIFI_BUTTON:
+		out->u.wifi_button.interface = ncfg_proto_str("wlan0");
+		out->u.wifi_button.press = 1;
+		return 1;
 	case NCFG_PROTO_REQ_WIFI_ADD:
 		out->u.wifi_add.ssid = ncfg_proto_str("686f6d65");
 		out->u.wifi_add.id = ncfg_proto_str("home");

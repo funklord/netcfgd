@@ -848,6 +848,8 @@ static void an_access_point_round_trips(void)
 	round_trips("access_point \"home\" {\n\tdevice = \"wlan0\"\n\tneighbour_reports = true\n"
 	    "\tsteering { band = true }\n\twifi { psk = \"@secret:ap\" }\n}\n",
 	    "  and so does band steering alone");
+	round_trips("access_point \"home\" {\n\tdevice = \"wlan0\"\n\tjoin_button = true\n"
+	    "\twifi { psk = \"@secret:ap\" }\n}\n", "a join button round-trips");
 	round_trips("access_point \"guest\" {\n\tdevice = \"wlan0\"\n\tisolate_stations = true\n"
 	    "\twifi { open = true }\n}\n", "a guest network's isolated stations round-trip");
 	round_trips("access_point \"office\" {\n\tdevice = \"wlan0\"\n"

@@ -225,7 +225,10 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	[NCFG_PROTO_REQ_CONFIG_RESTORE] = NCFG_TIER_ROOT,
 	/* How much each device moved, as `status` has their names and addresses; whom with
 	 * is not in it (10.1177). */
-	[NCFG_PROTO_REQ_TRAFFIC] = NCFG_TIER_VIEW
+	[NCFG_PROTO_REQ_TRAFFIC] = NCFG_TIER_VIEW,
+	/* It lets a device onto the network, as its passphrase would: `secret_get`'s tier, whether
+	 * pressing or asking what came of it (10.1183). */
+	[NCFG_PROTO_REQ_WIFI_BUTTON] = NCFG_TIER_ROOT
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)

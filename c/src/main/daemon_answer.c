@@ -280,6 +280,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
 	case NCFG_PROTO_REQ_LOG:
 	case NCFG_PROTO_REQ_TRAFFIC:
+	case NCFG_PROTO_REQ_WIFI_BUTTON:
 	case NCFG_PROTO_REQ_CONFIG_HISTORY:
 	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
 	case NCFG_PROTO_REQ_CONFIG_RESTORE:
@@ -2387,6 +2388,14 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_unifi_fingerprint(request->u.name, out, err, err_size);
 	case NCFG_PROTO_REQ_TRAFFIC:
 		return ncfg_main_answer_traffic(desk->state, monotonic_ms(), out, err, err_size);
+	case NCFG_PROTO_REQ_WIFI_BUTTON: {
+		char interface[NAME_MAX_BYTES];
+
+		return name_of(request->u.wifi_button.interface, "interface", interface, sizeof(interface),
+		           err, err_size) &&
+		    ncfg_wifi_button(&desk->where, desk->state->desired, interface,
+		        request->u.wifi_button.press, out, err, err_size);
+	}
 	case NCFG_PROTO_REQ_LOG:
 		return answer_log(request->u.since, out, err, err_size);
 	case NCFG_PROTO_REQ_HOOK_LIST:

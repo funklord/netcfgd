@@ -2974,6 +2974,12 @@ int ncfg_client_modems(ncfg_client_t *client, ncfg_modems_t *out, char *err,
  * other people's hardware addresses, signal strengths and, with a DHCP
  * server, their devices' names: the socket protocol's own warning applies.
  */
+/* The join button of the access point on `interface` (10.1183): pressed where `press`, and
+ * into `state` what came of it -- "waiting", "joined", "expired", "overlap", "failed" or
+ * "idle" -- with who joined in `station`, or "". 0 where the daemon refuses, and why. */
+int ncfg_client_wifi_button(ncfg_client_t *client, const char *interface, int press, char *state,
+    size_t state_size, char *station, size_t station_size, char *err, size_t err_size);
+
 int ncfg_client_ap_stations(ncfg_client_t *client, const char *interface, ncfg_stations_t *out,
                             char *err, size_t err_size);
 
@@ -3301,6 +3307,8 @@ typedef struct {
 	int   wds;
 	/* Whether its stations are kept from one another (10.648). */
 	int   isolate_stations;
+	/* Whether a device may join by its button (10.1183). */
+	int   join_button;
 	int   steering;
 	int   steering_signal;
 	int   steering_band;

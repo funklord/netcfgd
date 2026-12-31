@@ -12,6 +12,7 @@
 #include "layout.h"
 #include "ncfg_connection.h"
 #include "share_dialog.h"
+#include "button_dialog.h"
 #include "wifi_code_dialog.h"
 #include "station_fit.h"
 #ifdef NCFG_WIFI_SCAN
@@ -250,6 +251,12 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	ap_code_button->setEnabled(false);
 	ap_controls->addWidget(ap_edit_button);
 	ap_controls->addWidget(ap_code_button);
+	ap_join_button = new QPushButton(tr("join by a button..."), this);
+	ap_join_button->setObjectName(QStringLiteral("button_access_point"));
+	ap_join_button->setToolTip(tr("Lets in a printer or a smart plug, which has a button and no "
+	                              "keyboard. The access point has to say it may."));
+	ap_join_button->setEnabled(false);
+	ap_controls->addWidget(ap_join_button);
 	ap_controls->addWidget(ap_new_button);
 	layout->addLayout(ap_controls);
 
@@ -277,9 +284,11 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	    [this]() {
 		    ap_edit_button->setEnabled(ap_table->currentRow() >= 0);
 		    ap_code_button->setEnabled(ap_table->currentRow() >= 0);
+		    ap_join_button->setEnabled(ap_table->currentRow() >= 0);
 	    });
 	connect(code_button, &QPushButton::clicked, this, &ncfg_wifi_view::show_code);
 	connect(ap_code_button, &QPushButton::clicked, this, &ncfg_wifi_view::show_access_point_code);
+	connect(ap_join_button, &QPushButton::clicked, this, &ncfg_wifi_view::let_in_by_button);
 
 	connect(edit_button, &QPushButton::clicked, this, &ncfg_wifi_view::edit_selected);
 	connect(forget_button, &QPushButton::clicked, this, &ncfg_wifi_view::forget_selected);
@@ -564,6 +573,23 @@ void ncfg_wifi_view::show_access_point_code()
 	network.keys = one.keys;
 	ncfg_wifi_code_dialog dialog(connection, network, this);
 	ncfg_exec(&dialog);
+}
+
+void ncfg_wifi_view::let_in_by_button()
+{
+	const int row = ap_table->currentRow();
+
+	if (row < 0 || row >= offered.size()) {
+		return;
+	}
+	const ncfg_access_point_config &one = offered.at(row);
+	if (!one.join_button) {
+		emit reported(tr("\"%1\" does not let a device join by its button. \"view / change\" has "
+		    "the choice, \"a device may join by its button\".").arg(one.id));
+		return;
+	}
+	ncfg_button_dialog dialog(connection, one.device, one.id, this);
+	(void)ncfg_exec(&dialog);
 }
 
 #ifdef NCFG_WIFI_SCAN

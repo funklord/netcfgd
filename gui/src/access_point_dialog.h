@@ -92,6 +92,7 @@ private:
 	qtkit_choice_edit *regdom;
 	QCheckBox *hidden;
 	QCheckBox *isolate_stations;
+	QCheckBox *join_button;
 	QComboBox *acl_policy;
 	QLineEdit *stations;
 	QComboBox *width;

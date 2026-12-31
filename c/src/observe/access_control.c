@@ -129,6 +129,9 @@ static ncfg_observed_access_point_t *started_with(const char *run_dir, const cha
 	if (observe_config_value(text, "ap_isolate", value, sizeof(value))) {
 		out->isolate_stations = strcmp(value, "1") == 0;
 	}
+	if (observe_config_value(text, "wps_state", value, sizeof(value))) {
+		out->join_button = strcmp(value, "0") != 0;
+	}
 	if (observe_config_value(text, "ieee80211n", value, sizeof(value))) {
 		out->high_throughput = strcmp(value, "1") == 0;
 	}

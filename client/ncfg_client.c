@@ -3074,6 +3074,7 @@ int ncfg_client_access_points(ncfg_client_t *client, ncfg_access_points_t *out, 
 		item->wds = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "wds"), 0);
 		item->isolate_stations =
 		    ncfg_json_bool(doc, ncfg_json_member(doc, entry, "isolate_stations"), 0);
+		item->join_button = ncfg_json_bool(doc, ncfg_json_member(doc, entry, "join_button"), 0);
 		uint32_t steering = ncfg_json_member(doc, entry, "steering");
 		item->steering = ncfg_json_type(doc, steering) == NCFG_JSON_OBJECT;
 		item->steering_signal =
@@ -8090,6 +8091,39 @@ int ncfg_client_wifi_share(ncfg_client_t *client, const char *name, const char *
 		return 0;
 	}
 	done = !took_refusal(doc, err, err_size);
+	ncfg_json_free(doc);
+	return done;
+}
+
+int ncfg_client_wifi_button(ncfg_client_t *client, const char *interface, int press, char *state,
+    size_t state_size, char *station, size_t station_size, char *err, size_t err_size)
+{
+	char             quoted[128];
+	char             request[256];
+	char            *what;
+	char            *who;
+	ncfg_json_doc_t *doc;
+	int              done;
+
+	if (!interface || !ncfg_client_quote(interface, quoted, sizeof(quoted))) {
+		set_error(err, err_size, "the access point's radio needs a name");
+		return 0;
+	}
+	(void)snprintf(request, sizeof(request), "{\"request\":\"wifi_button\",\"interface\":%s%s}",
+	    quoted, press ? ",\"press\":true" : "");
+	doc = ncfg_client_request(client, request, err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	done = !took_refusal(doc, err, err_size);
+	if (done) {
+		what = member_text(doc, ncfg_json_root(doc), "state");
+		who = member_text(doc, ncfg_json_root(doc), "station");
+		(void)snprintf(state, state_size, "%s", what && what[0] ? what : "idle");
+		(void)snprintf(station, station_size, "%s", who ? who : "");
+		free(what);
+		free(who);
+	}
 	ncfg_json_free(doc);
 	return done;
 }

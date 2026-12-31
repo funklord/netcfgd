@@ -71,6 +71,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"config_snapshot",
 	"config_restore",
 	"traffic",
+	"wifi_button",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -84,6 +85,7 @@ static const char *const members_interface[] = { "interface" };
 static const char *const members_wifi_add[] = {
 	"ssid", "id", "passphrase", "proto", "hidden", "metric", "eap", "owe"
 };
+static const char *const members_wifi_button[] = { "interface", "press" };
 static const char *const members_wifi_connect[] = { "interface", "network" };
 static const char *const members_wifi_share[] = {
 	"name", "passphrase", "guests", "interface", "confirm"
@@ -179,6 +181,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	LIST(members_number),   /* config_snapshot */
 	LIST(members_restore),
 	EMPTY,                  /* traffic */
+	LIST(members_wifi_button),
 };
 
 #undef LIST
@@ -495,6 +498,13 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		member_flag_if(writer, "guests", request->u.wifi_share.guests);
 		member_str_if(writer, "interface", request->u.wifi_share.interface);
 		member_int_if(writer, "confirm", request->u.wifi_share.confirm);
+		break;
+	case NCFG_PROTO_REQ_WIFI_BUTTON:
+		if (!request->u.wifi_button.interface.bytes) {
+			return missing(err, err_size, kind, "interface");
+		}
+		member_str(writer, "interface", request->u.wifi_button.interface);
+		member_flag_if(writer, "press", request->u.wifi_button.press);
 		break;
 	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
 		member_int_if(writer, "number", request->u.snapshot);
@@ -943,6 +953,13 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 		break;
 	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
 		if (!ncfg_proto_get_str(dec, object, "url", 1, what, &out->u.name)) {
+			return 0;
+		}
+		break;
+	case NCFG_PROTO_REQ_WIFI_BUTTON:
+		if (!ncfg_proto_get_str(dec, object, "interface", 1, what,
+		        &out->u.wifi_button.interface) ||
+		    !ncfg_proto_get_bool(dec, object, "press", 0, 0, what, &out->u.wifi_button.press)) {
 			return 0;
 		}
 		break;

@@ -67,6 +67,7 @@ int main(int argc, char **argv)
 		guest.security = QStringLiteral("open");
 		guest.hidden = true;
 		guest.isolate_stations = true;
+		guest.join_button = true;
 		const QString block = ncfg_access_point_block(guest);
 		check(block.contains(QStringLiteral("open = true")), "an open network says so");
 		check(!block.contains(QStringLiteral("psk")), "and carries no passphrase key");
@@ -74,6 +75,8 @@ int main(int argc, char **argv)
 		    "and a hidden one says that too, because it is not the default");
 		check(block.contains(QStringLiteral("isolate_stations = true")),
 		    "and a guest network keeping its stations apart says so (10.648)");
+		check(block.contains(QStringLiteral("\tjoin_button = true")),
+		    "and one that takes a device by its button (10.1183)");
 	}
 
 	/* A RADIUS access point (10.952): the server, a port only where it is

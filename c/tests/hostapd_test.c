@@ -731,6 +731,28 @@ static void isolated_stations_are_ap_isolate(void)
 	}
 }
 
+/* Joining by the button (10.1183): only where asked, and never the PIN. */
+static void the_join_button_is_wps_without_its_pin(void)
+{
+	ncfg_access_point_t  point = point_of(NCFG_SECURITY_PSK, NCFG_PSK_PROTO_WPA2);
+	ncfg_hostapd_lines_t lines;
+
+	if (rendered(&point, "correcthorse", &lines)) {
+		check(ncfg_hostapd_value_of(&lines, "wps_state") == NULL,
+		    "an access point without the button says nothing of WPS");
+		ncfg_hostapd_lines_free(&lines);
+	}
+	point.join_button = 1;
+	if (rendered(&point, "correcthorse", &lines)) {
+		check_text(ncfg_hostapd_value_of(&lines, "wps_state"), "2",
+		    "one with it is set up already, so a device gets this network's passphrase");
+		check_text(ncfg_hostapd_value_of(&lines, "ap_setup_locked"), "1",
+		    "  and takes no PIN from outside");
+		check(ncfg_hostapd_value_of(&lines, "ap_pin") == NULL, "  nor has one");
+		ncfg_hostapd_lines_free(&lines);
+	}
+}
+
 /* Four-address stations, and the bridge their interfaces join -- without it
  * hostapd makes them and they carry nothing (10.587 item 4). */
 static void a_repeater_s_interface_joins_the_radio_s_bridge(void)
@@ -1434,6 +1456,28 @@ static void a_station_reply_is_read(void)
 	    !station.rx_bytes.has && !station.authorized,
 	    "a station with no driver statistics is still a station, and not authorized yet");
 
+	/* 10.1183: the join button, in the replies a real hostapd 2.10 gave. */
+	{
+		char who[NCFG_STATION_ADDRESS_SIZE];
+
+		check(ncfg_hostapd_parse_button("PBC Status: Active\nLast WPS result: Success\n"
+		          "Peer Address: 02:00:00:00:01:00\n", who) == NCFG_HOSTAPD_BUTTON_WAITING && !who[0],
+		    "a button just pressed waits, whatever came of the time before");
+		check(ncfg_hostapd_parse_button("PBC Status: Disabled\nLast WPS result: Success\n"
+		          "Peer Address: 02:00:00:00:01:00\n", who) == NCFG_HOSTAPD_BUTTON_JOINED &&
+		    strcmp(who, "02:00:00:00:01:00") == 0, "  one that let a device in says which");
+		check(ncfg_hostapd_parse_button("PBC Status: Overlap\nLast WPS result: None\n", who) ==
+		        NCFG_HOSTAPD_BUTTON_OVERLAP &&
+		    ncfg_hostapd_parse_button("PBC Status: Timed-out\nLast WPS result: None\n", who) ==
+		        NCFG_HOSTAPD_BUTTON_EXPIRED &&
+		    ncfg_hostapd_parse_button("PBC Status: Disabled\nLast WPS result: Failed\n", who) ==
+		        NCFG_HOSTAPD_BUTTON_FAILED &&
+		    ncfg_hostapd_parse_button("PBC Status: Disabled\nLast WPS result: None\n", who) ==
+		        NCFG_HOSTAPD_BUTTON_IDLE &&
+		    ncfg_hostapd_parse_button("FAIL\n", who) == NCFG_HOSTAPD_BUTTON_IDLE && !who[0],
+		    "  and two at once, nobody in time, one that failed and none pressed are told apart");
+	}
+
 	/* BSS transition support, bit 19 of `ext_capab`, in the reply measured from a
 	 * wpa_supplicant station (10.595) and with that one bit cleared. */
 	check(ncfg_hostapd_parse_station("aa:bb:cc:dd:ee:ff\next_capab=04004a0201404040000120\n",
@@ -1966,6 +2010,7 @@ int main(void)
 	a_radio_with_802_11n_is_given_it();
 	neighbour_reports_are_two_lines_and_no_neighbours();
 	isolated_stations_are_ap_isolate();
+	the_join_button_is_wps_without_its_pin();
 	const char *run = testdir_make("hostapd");
 	char        stderr_path[512];
 	int         saved;

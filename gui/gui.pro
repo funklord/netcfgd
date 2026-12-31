@@ -208,6 +208,7 @@ SOURCES += \
 	src/pair_code.cpp \
 	src/lease_dialog.cpp \
 	src/share_dialog.cpp \
+	src/button_dialog.cpp \
 	src/leases_view.cpp \
 	src/traffic_dialog.cpp \
 	src/table_view.cpp \
@@ -288,6 +289,7 @@ HEADERS += \
 	src/pair_code.h \
 	src/lease_dialog.h \
 	src/share_dialog.h \
+	src/button_dialog.h \
 	src/leases_view.h \
 	src/traffic_dialog.h \
 	src/table_view.h \

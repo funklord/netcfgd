@@ -1696,6 +1696,31 @@ int ncfg_is_mobility_domain(const char *text)
 }
 
 /*
+ * Where the button can work (10.1183). What it hands over is a WPA2 passphrase: hostapd turns
+ * it off where the network has none, or hides its name, and says so in its log alone.
+ */
+static int check_join_button(ncfg_lower_ctx_t *ctx, const ncfg_access_point_t *point,
+    ncfg_span_t span)
+{
+	const char *key_mgmt = ncfg_access_point_key_mgmt(point);
+
+	if (point->security.kind != NCFG_SECURITY_PSK || !key_mgmt || !strstr(key_mgmt, "WPA-PSK")) {
+		ncfg_diag(ctx, span,
+		    "access point `%s` lets a device join by its button, which hands over a WPA2 "
+		    "passphrase, and it takes none: give its `wifi` block a `psk`, not `proto = "
+		    "\"wpa3\"` and not on 6 GHz, or remove `join_button`", point->id);
+		return 0;
+	}
+	if (point->hidden) {
+		ncfg_diag(ctx, span,
+		    "access point `%s` lets a device join by its button and hides its name, so the "
+		    "device would not find it: remove `hidden` or `join_button`", point->id);
+		return 0;
+	}
+	return 1;
+}
+
+/*
  * Fast roaming only where it can be offered, refused by name everywhere else.
  *
  * **FT-PSK needs nothing shared**, because each access point derives the keys
@@ -1981,6 +2006,7 @@ int ncfg_lower_access_point(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *me
 	ncfg_access_point_t     access_point;
 	ncfg_span_t             channel_span = block->span;
 	ncfg_span_t             roaming_span = block->span;
+	ncfg_span_t             button_span = block->span;
 	ncfg_span_t             domain_span = block->span;
 	ncfg_span_t             key_span = block->span;
 	ncfg_span_t             neighbour_span = block->span;
@@ -2054,6 +2080,11 @@ int ncfg_lower_access_point(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *me
 			} else if (strcmp(key, "isolate_stations") == 0) {
 				if (ncfg_as_bool(ctx, assignment->value, &flag)) {
 					access_point.isolate_stations = flag;
+				}
+			} else if (strcmp(key, "join_button") == 0) {
+				button_span = assignment->span;
+				if (ncfg_as_bool(ctx, assignment->value, &flag)) {
+					access_point.join_button = flag;
 				}
 			} else if (strcmp(key, "roaming_key") == 0) {
 				ncfg_secret_ref_t secret;
@@ -2195,6 +2226,9 @@ int ncfg_lower_access_point(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *me
 		goto refused;
 	}
 	if (!check_channel_in_band(ctx, &access_point, channel_span)) {
+		goto refused;
+	}
+	if (access_point.join_button && !check_join_button(ctx, &access_point, button_span)) {
 		goto refused;
 	}
 	if (access_point.band && strcmp(access_point.band, "6") == 0 &&

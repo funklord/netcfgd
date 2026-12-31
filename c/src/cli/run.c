@@ -721,6 +721,69 @@ static int wifi_share(const ncfg_cli_options_t *options, const char *name, size_
 	return NCFG_CLI_EXIT_OK;
 }
 
+/* A station's two minutes, and a little for the answer to come. */
+#define BUTTON_SECONDS 125
+
+/* `ncfg wifi button`: pressed, then asked of until somebody has joined or nobody will. */
+static int wifi_button(const ncfg_cli_options_t *options, const char *interface)
+{
+	ncfg_proto_request_t request;
+	ncfg_proto_message_t message;
+	char                 state[32] = "";
+	char                 name[NCFG_CLI_TEXT_MAX];
+	char                 station[NCFG_CLI_TEXT_MAX];
+	char                 stale[NCFG_CLI_SENTENCE_MAX];
+	int                  code = NCFG_CLI_EXIT_FAILED;
+	int                  seconds;
+
+	memset(&request, 0, sizeof(request));
+	request.kind = NCFG_PROTO_REQ_WIFI_BUTTON;
+	request.u.wifi_button.interface = ncfg_proto_str(interface);
+	request.u.wifi_button.press = 1;
+	for (seconds = 0; seconds <= BUTTON_SECONDS; seconds++) {
+		const struct timespec between = { 1, 0 };
+
+		if (!ask_or_fail(options, &request, &message, &code)) {
+			return code;
+		}
+		if (message.u.response.kind != NCFG_PROTO_RESP_WIFI_BUTTON) {
+			code = failf("the daemon sent %s",
+			    ncfg_cli_describe_answer(&message.u.response, stale, sizeof(stale)));
+
+			ncfg_proto_message_free(&message);
+			return code;
+		}
+		(void)ncfg_cli_text(message.u.response.u.wifi_button.state, state, sizeof(state));
+		(void)ncfg_cli_text(message.u.response.u.wifi_button.access_point, name, sizeof(name));
+		(void)ncfg_cli_text(message.u.response.u.wifi_button.station, station, sizeof(station));
+		ncfg_proto_message_free(&message);
+		if (strcmp(state, "waiting") != 0) {
+			break;
+		}
+		if (request.u.wifi_button.press && !options->json) {
+			ncfg_out_writef("press the button on the device within two minutes: it joins \"%s\"\n",
+			    name);
+		}
+		request.u.wifi_button.press = 0;
+		(void)nanosleep(&between, NULL);
+	}
+	if (options->json) {
+		ncfg_out_writef("{\"interface\":\"%s\",\"state\":\"%s\"%s%s%s}\n", interface, state,
+		    station[0] ? ",\"station\":\"" : "", station, station[0] ? "\"" : "");
+		return strcmp(state, "joined") == 0 ? NCFG_CLI_EXIT_OK : NCFG_CLI_EXIT_FAILED;
+	}
+	if (strcmp(state, "joined") == 0) {
+		ncfg_out_writef("%s has joined \"%s\"\n", station[0] ? station : "the device", name);
+		return NCFG_CLI_EXIT_OK;
+	}
+	return fail(strcmp(state, "overlap") == 0
+	    ? "two devices had their button pressed at once, so neither was let in: wait two "
+	      "minutes and press one"
+	    : strcmp(state, "failed") == 0
+	    ? "a device tried and did not get through it; try it again"
+	    : "no device came within two minutes");
+}
+
 static int command_wifi(const ncfg_cli_options_t *options, const char **positional,
     size_t count)
 {
@@ -742,7 +805,7 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 		 * 0201.
 		 */
 		return fail("`ncfg wifi` needs a subcommand: radios, activate, deactivate, "
-		    "scan, status, add, forget, share, code, connect, disconnect or clients");
+		    "scan, status, add, forget, share, code, button, connect, disconnect or clients");
 	}
 	subcommand = positional[0];
 
@@ -769,6 +832,11 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 
 	if (strcmp(subcommand, "share") == 0) {
 		return wifi_share(options, first, count);
+	}
+
+	if (strcmp(subcommand, "button") == 0) {
+		return wireless_interface(options, first, interface, sizeof(interface), &code)
+		    ? wifi_button(options, interface) : code;
 	}
 
 	memset(&request, 0, sizeof(request));

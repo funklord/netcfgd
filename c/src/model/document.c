@@ -2508,6 +2508,9 @@ static const ncfg_field_t access_point_fields[] = {
 	/* Omitted when off, so every earlier document is what it was (10.648). */
 	{ .name = "isolate_stations", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
 	    .offset = offsetof(ncfg_access_point_t, isolate_stations) },
+	/* Omitted when off, so every earlier document is what it was (10.1183). */
+	{ .name = "join_button", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
+	    .offset = offsetof(ncfg_access_point_t, join_button) },
 	/* Omitted when empty, so every earlier document is what it was (10.935). */
 	{ .name = "keys", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .type = &access_point_key_type, .element_size = sizeof(ncfg_access_point_key_t),

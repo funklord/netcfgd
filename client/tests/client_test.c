@@ -3727,7 +3727,7 @@ static void what_the_wifi_dialogs_cannot_carry_is_named(void)
 	    "\"neighbour_reports\":true,\"steering\":{\"signal\":-75,\"band\":true},"
 	    "\"fast_roaming\":true},"
 	    "{\"id\":\"small\",\"ssid\":\"73\",\"device\":\"wlan1\","
-	    "\"security\":{\"type\":\"open\"},\"hidden\":false,\"isolate_stations\":true},"
+	    "\"security\":{\"type\":\"open\"},\"hidden\":false,\"isolate_stations\":true,\"join_button\":true},"
 	    "{\"id\":\"office\",\"ssid\":\"6f\",\"device\":\"wlan2\","
 	    "\"security\":{\"type\":\"radius\",\"server\":\"192.0.2.5\","
 	    "\"port\":11812,\"secret\":{\"name\":\"office-radius\"},"
@@ -3793,6 +3793,8 @@ static void what_the_wifi_dialogs_cannot_carry_is_named(void)
 		 * does not say it. */
 		ok("  and its stations kept apart is read", points.items[1].isolate_stations == 1 &&
 		    points.items[0].isolate_stations == 0, NULL);
+		ok("  and that a device may join by its button", points.items[1].join_button == 1 &&
+		    points.items[0].join_button == 0, NULL);
 	}
 	ncfg_access_points_free(&points);
 	staged_close(&staged);

@@ -1889,6 +1889,7 @@ bool ncfg_connection::access_points(QList<ncfg_access_point_config> *out, QStrin
 		row.neighbour_reports = found.items[i].neighbour_reports != 0;
 		row.wds = found.items[i].wds != 0;
 		row.isolate_stations = found.items[i].isolate_stations != 0;
+		row.join_button = found.items[i].join_button != 0;
 		row.steering = found.items[i].steering != 0;
 		row.steering_signal = found.items[i].steering_signal;
 		row.steering_band = found.items[i].steering_band != 0;
@@ -3369,6 +3370,25 @@ bool ncfg_connection::wifi_share(const QString &name, const QString &password, b
 	if (client && ncfg_client_wifi_share(client, name.toUtf8().constData(),
 	        password.toUtf8().constData(), guests ? 1 : 0, nullptr, seconds, message,
 	        sizeof(message))) {
+		return true;
+	}
+	if (error) {
+		*error = QString::fromUtf8(message);
+	}
+	return false;
+}
+
+bool ncfg_connection::wifi_button(const QString &interface, bool press, QString *state,
+    QString *station, QString *error)
+{
+	char message[NCFG_ERROR_MAX] = "not connected";
+	char what[32] = "";
+	char who[64] = "";
+
+	if (client && ncfg_client_wifi_button(client, interface.toUtf8().constData(), press ? 1 : 0,
+	        what, sizeof(what), who, sizeof(who), message, sizeof(message))) {
+		*state = QString::fromUtf8(what);
+		*station = QString::fromUtf8(who);
 		return true;
 	}
 	if (error) {

@@ -417,6 +417,7 @@ enum {
 	NCFG_HOSTAPD_KEY_WNM,        /* bss_transition: CONFIG_WNM_AP, 802.11v */
 	NCFG_HOSTAPD_KEY_RRM,        /* rrm_neighbor_report: 802.11k */
 	NCFG_HOSTAPD_KEY_WDS,        /* wds_sta: four-address stations */
+	NCFG_HOSTAPD_KEY_WPS,        /* wps_state: CONFIG_WPS, joining by a button, 10.1183 */
 	NCFG_HOSTAPD_KEY_VHT,        /* vht_oper_chwidth: CONFIG_IEEE80211AC */
 	NCFG_HOSTAPD_KEY_HE,         /* he_oper_chwidth: CONFIG_IEEE80211AX */
 	NCFG_HOSTAPD_KEY_RADIUS,     /* auth_server_addr: a RADIUS client, 10.947 */
@@ -556,5 +557,21 @@ typedef struct {
  * Neither is an error worth showing somebody.
  */
 int ncfg_hostapd_parse_station(const char *reply, ncfg_hostapd_station_t *out);
+
+/* What came of the join button (10.1183). */
+typedef enum {
+	NCFG_HOSTAPD_BUTTON_IDLE = 0, /* not pressed since hostapd started */
+	NCFG_HOSTAPD_BUTTON_WAITING,
+	NCFG_HOSTAPD_BUTTON_JOINED,
+	NCFG_HOSTAPD_BUTTON_EXPIRED,  /* two minutes, and nobody */
+	NCFG_HOSTAPD_BUTTON_OVERLAP,  /* two devices at once, so neither */
+	NCFG_HOSTAPD_BUTTON_FAILED    /* one tried and did not get through it */
+} ncfg_hostapd_button_t;
+
+/* `WPS_GET_STATUS`, and in `station` who it was, "" where it does not say. */
+ncfg_hostapd_button_t ncfg_hostapd_parse_button(const char *reply,
+    char station[NCFG_STATION_ADDRESS_SIZE]);
+/* The word a client is told it by. */
+const char *ncfg_hostapd_button_word(ncfg_hostapd_button_t button);
 
 #endif /* NCFG_HOSTAPD_H */
