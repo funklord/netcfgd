@@ -203,6 +203,7 @@ SOURCES += \
 	src/in_window.cpp \
 	src/let_in_dialog.cpp \
 	src/pair_code.cpp \
+	src/lease_dialog.cpp \
 	src/leases_view.cpp \
 	src/table_view.cpp \
 	src/secrets_view.cpp \
@@ -276,6 +277,7 @@ HEADERS += \
 	src/in_window.h \
 	src/let_in_dialog.h \
 	src/pair_code.h \
+	src/lease_dialog.h \
 	src/leases_view.h \
 	src/table_view.h \
 	src/secrets_view.h \

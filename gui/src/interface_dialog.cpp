@@ -1350,6 +1350,29 @@ QString ncfg_interface_dialog::dot1x_reference_text() const
 	return written.isEmpty() ? QStringLiteral("@secret:dot1x-%1").arg(interface) : written;
 }
 
+bool ncfg_interface_dialog::save_reservation(const QString &mac,
+    const ncfg_interface_config::reservation &wanted, QString *error)
+{
+	if (!unknown && !existing.dhcp_server) {
+		*error = tr("%1 has no DHCP server here any more, so there is nothing to give a fixed "
+		    "address with.").arg(interface);
+		return false;
+	}
+	for (int row = reservations->rowCount() - 1; row >= 0; row--) {
+		if (text_at(reservations, row, 1).compare(mac, Qt::CaseInsensitive) == 0) {
+			reservations->removeRow(row);
+		}
+	}
+	if (!wanted.name.isEmpty()) {
+		put_row(reservations, { wanted.name, wanted.mac, wanted.address });
+	}
+	submit();
+	if (summary.isEmpty()) {
+		*error = note->text();
+	}
+	return !summary.isEmpty();
+}
+
 void ncfg_interface_dialog::submit()
 {
 	const QLineEdit *values[] = { dns_servers, dns_search, dns_domains,

@@ -64,6 +64,13 @@ public:
 
 	QString outcome() const { return summary; }
 
+	/* One device's reservation, changed and saved as pressing Save would with
+	 * nothing else touched: `wanted` with an empty name takes it away. For the
+	 * leases tab (10.1162), which has a device and not the form. False with
+	 * the sentence this dialog would have shown. */
+	bool save_reservation(const QString &mac, const ncfg_interface_config::reservation &wanted,
+	    QString *error);
+
 private slots:
 	void submit();
 	/* The addressing list, which is a list because the model's is.

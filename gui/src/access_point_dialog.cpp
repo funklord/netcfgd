@@ -704,6 +704,15 @@ QString ncfg_access_point_dialog::block_text() const
 	return ncfg_access_point_block(settings);
 }
 
+bool ncfg_access_point_dialog::save(QString *error)
+{
+	submit();
+	if (summary.isEmpty()) {
+		*error = note->text();
+	}
+	return !summary.isEmpty();
+}
+
 void ncfg_access_point_dialog::submit()
 {
 	/* Refused rather than approximated, as the network and interface dialogs

@@ -45,6 +45,7 @@
 #include "../src/hook_dialog.h"
 #include "../src/host_list_dialog.h"
 #include "../src/interface_dialog.h"
+#include "../src/lease_dialog.h"
 #include "../src/let_in_dialog.h"
 #include "../src/linkset_dialog.h"
 #include "../src/logins_view.h"
@@ -348,6 +349,12 @@ int main(int argc, char **argv)
 	const ncfg_login_row          login {};
 	const ncfg_managed_switch_row a_switch {};
 	const ncfg_unifi_row          controller {};
+	ncfg_network_device leased;
+	leased.interface = QStringLiteral("lan0");
+	leased.address = QStringLiteral("10.0.0.120");
+	leased.mac = QStringLiteral("da:11:22:33:44:55");
+	leased.leased = leased.blocked = leased.off_wifi = true;
+	leased.access_point = QStringLiteral("home");
 	const ncfg_unifi_access_point_row point {};
 	const std::vector<std::pair<const char *, std::function<QDialog *()>>> dialogs = {
 		{ "an access point", [&]() { return new ncfg_access_point_dialog(&connection, {}); } },
@@ -378,6 +385,7 @@ int main(int argc, char **argv)
 		{ "a group of links", [&]() { return new ncfg_linkset_dialog(&connection, QString()); } },
 		{ "a login", [&]() { return new ncfg_login_dialog(&connection, login, {}); } },
 		{ "a mesh", [&]() { return new ncfg_mesh_dialog(&connection, {}); } },
+		{ "a device on the network", [&]() { return new ncfg_lease_dialog(&connection, leased); } },
 		{ "a saved network", [&]() { return new ncfg_network_dialog(&connection, {}); } },
 		{ "a probe", [&]() { return new ncfg_probe_dialog(&connection, {}); } },
 		{ "a routing rule", [&]() { return new ncfg_rule_dialog(&connection, {}); } },

@@ -2885,6 +2885,39 @@ bool ncfg_connection::leases(QList<ncfg_lease_row> *out, QString *error)
 	return true;
 }
 
+bool ncfg_connection::reservations(QList<ncfg_reserved_row> *out, QString *error)
+{
+	if (!out) {
+		return false;
+	}
+	out->clear();
+	if (!client) {
+		if (error) {
+			*error = QStringLiteral("not connected");
+		}
+		return false;
+	}
+
+	ncfg_reservations_t found = {};
+	char message[NCFG_ERROR_MAX];
+	if (!ncfg_client_reservations(client, &found, message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	for (size_t i = 0; i < found.count; i++) {
+		ncfg_reserved_row row;
+		row.interface = from_c(found.items[i].interface);
+		row.name = from_c(found.items[i].name);
+		row.mac = from_c(found.items[i].mac);
+		row.address = from_c(found.items[i].address);
+		out->append(row);
+	}
+	ncfg_reservations_free(&found);
+	return true;
+}
+
 bool ncfg_connection::upnp_mappings(QList<ncfg_mapping_row> *out, QString *error)
 {
 	if (!out) {

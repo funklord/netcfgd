@@ -807,6 +807,14 @@ struct ncfg_lease_row {
 	long long expires = 0;
 };
 
+/* One reservation of a DHCP server's, and the interface that serves it. */
+struct ncfg_reserved_row {
+	QString interface;
+	QString name;
+	QString mac;
+	QString address;
+};
+
 /* One port UPnP has mapped for a client (10.675). */
 struct ncfg_mapping_row {
 	QString   protocol;
@@ -1950,6 +1958,8 @@ public:
 	bool block_lists(QList<ncfg_block_list_row> *out, QString *error);
 	/* The leases netcfgd's DHCP servers hold, from the observation (0303). */
 	bool leases(QList<ncfg_lease_row> *out, QString *error);
+	/* Every DHCP server's reservations, in one request. */
+	bool reservations(QList<ncfg_reserved_row> *out, QString *error);
 	/* The ports UPnP has mapped for clients, from the observation. */
 	bool upnp_mappings(QList<ncfg_mapping_row> *out, QString *error);
 	bool bluetooth(QList<ncfg_bluetooth_row> *out, QString *error);

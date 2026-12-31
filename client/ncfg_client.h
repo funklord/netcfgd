@@ -71,8 +71,8 @@ void ncfg_client_set_route(ncfg_client_t *client, const char *socket, int via_ro
 
 /*
  * With `hold` 1, the next status this client reads answers every status-read
- * call after it -- links, inventory, link sets, devices and the rest -- until
- * it is called again; a request that writes (`ncfg_fuzznet_request_writes`)
+ * call after it -- links, inventory, link sets, devices and the rest -- and the
+ * next `show` every read of the document, until it is called again; a request that writes (`ncfg_fuzznet_request_writes`)
  * ends the hold's status, and the next read reads again. For a run of reads
  * that make one view: across the estate each status is a call of the host
  * per page. With 0 it holds nothing. Either way what was held is let go, and
@@ -1563,6 +1563,26 @@ void ncfg_leases_free(ncfg_leases_t *leases);
 /* The leases netcfgd's DHCP servers hold, from the observation. Needs
  * `view`. */
 int ncfg_client_leases(ncfg_client_t *client, ncfg_leases_t *out, char *err, size_t err_size);
+
+/* A DHCP server's reservation (0303), and the interface that serves it. */
+typedef struct {
+	char *interface;
+	char *name;
+	char *mac;
+	char *address;
+} ncfg_reserved_t;
+
+typedef struct {
+	ncfg_reserved_t *items;
+	size_t           count;
+} ncfg_reservations_t;
+
+void ncfg_reservations_free(ncfg_reservations_t *reservations);
+
+/* Every DHCP server's reservations, from the document, in one request: what the
+ * leases are shown beside, as a reserved device may hold none. Needs `view`. */
+int ncfg_client_reservations(ncfg_client_t *client, ncfg_reservations_t *out, char *err,
+    size_t err_size);
 
 /*
  * What each firewall rule has matched (10.901), from the observation: one

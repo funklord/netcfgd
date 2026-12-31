@@ -233,12 +233,13 @@ int main(int argc, char **argv)
 
 	view.refresh();
 	settle(view);
-	check(cell(&view, 0, 3) == QStringLiteral("quick") && said.value(said.size() - 1) == QStringLiteral("1 lease"),
+	check(cell(&view, 0, 1) == QStringLiteral("quick") && said.value(said.size() - 1) == QStringLiteral("1 lease"),
 	      "a pane's read is drawn when it is answered", said.join(QStringLiteral(" | ")));
 	stop(daemon);
 
-	/* Two seconds over the next. */
-	daemon = serve(at("slow.sock"), 2, "slow");
+	/* A second over each answer of the next: the status, the document and the
+	 * configuration files (10.1162). */
+	daemon = serve(at("slow.sock"), 1, "slow");
 	(void)connection.open(QString::fromUtf8(at("slow.sock")), &error);
 	said.clear();
 
@@ -253,7 +254,7 @@ int main(int argc, char **argv)
 	QObject::connect(&tick, &QTimer::timeout, [&]() {
 		longest = qMax(longest, since_tick.restart());
 		ticks++;
-		kept_meanwhile = kept_meanwhile && (!view.reading() || cell(&view, 0, 3) == QStringLiteral("quick"));
+		kept_meanwhile = kept_meanwhile && (!view.reading() || cell(&view, 0, 1) == QStringLiteral("quick"));
 	});
 	asked.start();
 	view.refresh();
@@ -277,7 +278,7 @@ int main(int argc, char **argv)
 	          said.first().size() <= 60,
 	      "  and says it is waiting, short enough for the status line's count",
 	      said.join(QStringLiteral(" | ")));
-	check(cell(&view, 0, 3) == QStringLiteral("slow") && said.value(said.size() - 1) == QStringLiteral("1 lease"),
+	check(cell(&view, 0, 1) == QStringLiteral("slow") && said.value(said.size() - 1) == QStringLiteral("1 lease"),
 	      "  and draws the answer when it comes", said.join(QStringLiteral(" | ")));
 
 	/* Asked, then the connection moved: the answer is the old one's. */
@@ -287,13 +288,13 @@ int main(int argc, char **argv)
 		(void)connection.open(QString::fromUtf8(at("moved.sock")), nullptr);
 	});
 	settle(view);
-	check(cell(&view, 0, 3) == QStringLiteral("slow") && !view.reading(),
-	      "an answer read on a connection opened again since is dropped", cell(&view, 0, 3));
+	check(cell(&view, 0, 1) == QStringLiteral("slow") && !view.reading(),
+	      "an answer read on a connection opened again since is dropped", cell(&view, 0, 1));
 	stop(daemon);
 	view.refresh();
 	settle(view);
-	check(cell(&view, 0, 3) == QStringLiteral("moved"), "  and the next read is of the connection now",
-	      cell(&view, 0, 3));
+	check(cell(&view, 0, 1) == QStringLiteral("moved"), "  and the next read is of the connection now",
+	      cell(&view, 0, 1));
 
 	/* Asked four times while one is out: one more read follows, not three. */
 	int drawn = 0;

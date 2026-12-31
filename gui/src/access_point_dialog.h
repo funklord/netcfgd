@@ -54,6 +54,11 @@ public:
 
 	QString outcome() const { return summary; }
 
+	/* What pressing Save does, for the leases tab (10.1162), which changes who
+	 * may associate and shows no form. False with the sentence this dialog
+	 * would have shown. */
+	bool save(QString *error);
+
 private slots:
 	void submit();
 	void remove();

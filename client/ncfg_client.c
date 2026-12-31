@@ -57,6 +57,7 @@ struct ncfg_client {
 	int              holding_status;
 	ncfg_json_doc_t *held_status;
 	unsigned         held_answers;
+	ncfg_json_doc_t *held_show; /* the document, held the same way */
 };
 
 unsigned ncfg_client_hold_status(ncfg_client_t *client, int hold)
@@ -69,6 +70,8 @@ unsigned ncfg_client_hold_status(ncfg_client_t *client, int hold)
 	answered = client->held_answers;
 	ncfg_json_free(client->held_status);
 	client->held_status = NULL;
+	ncfg_json_free(client->held_show);
+	client->held_show = NULL;
 	client->held_answers = 0;
 	client->holding_status = hold != 0;
 	return answered;
@@ -313,6 +316,7 @@ void ncfg_client_close(ncfg_client_t *client)
 		close(client->fd);
 	}
 	ncfg_json_free(client->held_status);
+	ncfg_json_free(client->held_show);
 	free(client->buffer);
 	free(client);
 }
@@ -590,12 +594,27 @@ ncfg_json_doc_t *ncfg_client_request(ncfg_client_t *client, const char *request,
 	if (client) {
 		client->busy = 1;
 	}
-	/* A change ends the status held: what it read is before the change. */
-	if (client && client->held_status && ncfg_fuzznet_request_writes(request)) {
+	/* A change ends what is held: it was read before the change. */
+	if (client && (client->held_status || client->held_show) &&
+	    ncfg_fuzznet_request_writes(request)) {
 		ncfg_json_free(client->held_status);
 		client->held_status = NULL;
+		ncfg_json_free(client->held_show);
+		client->held_show = NULL;
 	}
-	answer = request_once(client, request, err, err_size);
+	/* The document as the status (`ncfg_client_status`): a pane's read takes
+	 * its reservations, access points and firewall from one. */
+	const int shows = client && client->holding_status &&
+	    strcmp(request, "{\"request\":\"show\"}") == 0;
+
+	if (shows && client->held_show) {
+		answer = ncfg_json_keep(client->held_show);
+	} else {
+		answer = request_once(client, request, err, err_size);
+		if (shows && answer) {
+			client->held_show = ncfg_json_keep(answer);
+		}
+	}
 	if (client) {
 		client->busy = 0;
 	}
@@ -4056,6 +4075,78 @@ int ncfg_client_leases(ncfg_client_t *client, ncfg_leases_t *out, char *err, siz
 			one->expires = ncfg_json_int(doc, ncfg_json_member(doc, lease, "expires"), 0);
 			if (!one->interface || !one->address || !one->mac || !one->hostname) {
 				ncfg_leases_free(out);
+				set_error(err, err_size, "out of memory");
+				ncfg_json_free(doc);
+				return 0;
+			}
+		}
+	}
+	ncfg_json_free(doc);
+	return 1;
+}
+
+void ncfg_reservations_free(ncfg_reservations_t *reservations)
+{
+	if (!reservations) {
+		return;
+	}
+	for (size_t i = 0; i < reservations->count; i++) {
+		free(reservations->items[i].interface);
+		free(reservations->items[i].name);
+		free(reservations->items[i].mac);
+		free(reservations->items[i].address);
+	}
+	free(reservations->items);
+	reservations->items = NULL;
+	reservations->count = 0;
+}
+
+int ncfg_client_reservations(ncfg_client_t *client, ncfg_reservations_t *out, char *err,
+    size_t err_size)
+{
+	if (!out) {
+		set_error(err, err_size, "no result to fill in");
+		return 0;
+	}
+	out->items = NULL;
+	out->count = 0;
+
+	ncfg_json_doc_t *doc = ncfg_client_request(client, "{\"request\":\"show\"}", err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+	uint32_t interfaces = ncfg_json_member(doc, ncfg_json_root(doc), "interfaces");
+	for (uint32_t i = 0; i < ncfg_json_count(doc, interfaces); i++) {
+		uint32_t interface = ncfg_json_at(doc, interfaces, i);
+		uint32_t hosts = ncfg_json_member(doc, ncfg_json_member(doc, interface, "dhcp_server"),
+		                                  "hosts");
+		uint32_t count = ncfg_json_count(doc, hosts);
+
+		if (!count) {
+			continue;
+		}
+		ncfg_reserved_t *grown = realloc(out->items, (out->count + count) * sizeof(*grown));
+		if (!grown) {
+			ncfg_reservations_free(out);
+			set_error(err, err_size, "out of memory");
+			ncfg_json_free(doc);
+			return 0;
+		}
+		out->items = grown;
+		for (uint32_t at = 0; at < count; at++) {
+			uint32_t         host = ncfg_json_at(doc, hosts, at);
+			ncfg_reserved_t *one = &out->items[out->count++];
+
+			one->interface = member_text(doc, interface, "name");
+			one->name = member_text(doc, host, "name");
+			one->mac = member_text(doc, host, "mac");
+			one->address = member_text(doc, host, "address");
+			if (!one->interface || !one->name || !one->mac || !one->address) {
+				ncfg_reservations_free(out);
 				set_error(err, err_size, "out of memory");
 				ncfg_json_free(doc);
 				return 0;

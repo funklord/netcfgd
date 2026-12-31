@@ -41,6 +41,7 @@
 #include "../src/hook_dialog.h"
 #include "../src/host_list_dialog.h"
 #include "../src/interface_dialog.h"
+#include "../src/lease_dialog.h"
 #include "../src/linkset_dialog.h"
 #include "../src/mesh_dialog.h"
 #include "../src/network_dialog.h"
@@ -160,6 +161,12 @@ int main(int argc, char **argv)
 		big_switch.seen_ports << seen;
 	}
 	big_switch.vlans << QStringLiteral("1: 1 2 3 24") << QStringLiteral("10: 4 5 24t");
+	ncfg_network_device leased;
+	leased.interface = QStringLiteral("lan0");
+	leased.address = QStringLiteral("10.0.0.120");
+	leased.mac = QStringLiteral("da:11:22:33:44:55");
+	leased.leased = leased.blocked = leased.off_wifi = true;
+	leased.access_point = QStringLiteral("home");
 	ncfg_unifi_row controller;
 	controller.name = QStringLiteral("office");
 	for (int at = 0; at < 6; at++) {
@@ -189,6 +196,7 @@ int main(int argc, char **argv)
 		{ "a firewall rule", [&]() {
 				return new ncfg_firewall_rule_dialog(&connection, {}, QStringLiteral("input"), -1);
 			} },
+		{ "a device on the network", [&]() { return new ncfg_lease_dialog(&connection, leased); } },
 		{ "a hook", [&]() { return new ncfg_hook_dialog({}); } },
 		{ "a host list", [&]() { return new ncfg_host_list_dialog(&connection, {}); } },
 		{ "an interface", [&]() {

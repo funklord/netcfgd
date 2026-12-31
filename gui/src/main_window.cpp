@@ -263,6 +263,7 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	connect(modems, &ncfg_modems_view::reported, this, &ncfg_main_window::note);
 	connect(stations, &ncfg_stations_view::reported, this, &ncfg_main_window::note);
 	connect(leases, &ncfg_leases_view::reported, this, &ncfg_main_window::note);
+	connect(leases, &ncfg_leases_view::changed, this, &ncfg_main_window::reload);
 	connect(global, &ncfg_global_view::reported, this, &ncfg_main_window::note);
 	connect(secrets, &ncfg_secrets_view::reported, this, &ncfg_main_window::note);
 	connect(logins, &ncfg_logins_view::reported, this, &ncfg_main_window::note);

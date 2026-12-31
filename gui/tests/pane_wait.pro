@@ -17,7 +17,7 @@ INCLUDEPATH += $$CLIENT_DIR $$PWD/../src
 LIBS += $$CLIENT_DIR/libncfg_client.a
 PRE_TARGETDEPS += $$CLIENT_DIR/libncfg_client.a
 
-SOURCES += pane_wait.cpp ../src/leases_view.cpp ../src/table_view.cpp ../src/ncfg_connection.cpp
-HEADERS += ../src/leases_view.h ../src/table_view.h ../src/ncfg_connection.h ../src/pane_read.h
+SOURCES += pane_wait.cpp
+include(lease_sources.pri)
 
 include(../../qtkit/qtkit.pri)

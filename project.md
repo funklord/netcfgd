@@ -7292,6 +7292,38 @@ opened meanwhile), `fleet_tab` (the tap), `table_selection` and `phone_height` (
 643, of 640). The 63 window tests pass offscreen, `phone_keyboard` with them, run outside
 `test-run`, and so do `gui_stays.sh`, `make style` and `in_window_gate`. Not looked at on a
 phone: no APK was built.
+## 10.1162 A device on the network, from its lease: a fixed address, off the internet, off the wifi {#gui-lease-actions}
+
+Status:  settled 2026-12-31
+Decides: gui-lease-actions
+
+The leases tab only listed. A row now opens what can be said about its device, and each tick is
+an ordinary block, written where that block's own dialog writes it and taken back by the same tick:
+
+- **A fixed address**: a `dhcp_server` host in the interface's drop-in, prefilled with the address
+  it has and the name it sent, through the interface dialog's own save (`save_reservation`), so
+  what that refuses is refused here. The language names a device nowhere but in a reservation, so
+  its name goes with the address and not without one.
+- **Off the internet**: its MAC in one drop rule, `blocked-devices`, first in the firewall's
+  `forward`, before the usual rule that accepts what is established. A machine without a firewall
+  gets one whose policies all accept, so that nothing else changes. A rule of that name that
+  somebody has made into something else is neither read as a block nor written.
+- **Off the wifi**: the access point's own list (0039, 0041) through its own save: on the deny
+  list, or off an allow list, whose last entry stays, since an empty allow list admits nobody.
+
+The dialog says what will be written before it is. **A made-up MAC** (the locally administered bit)
+is said to be one as soon as something is to be bound to it: a phone makes another for a network it
+has forgotten, and the entry then holds nobody. A block written by hand is named and left.
+
+**A device something is kept about is listed without a lease**, or a block could not be undone
+once its lease ran out. **This is not `stations_view.h`'s kick**: that disconnects and records
+nothing, and this is configuration.
+
+The daemon has nothing new. The tab reads leases, reservations, access points, their stations, the
+firewall and the drop-ins in one go, so the client holds the `show` document through a held read
+as it does the status (10.1110), dropped by the first request that writes. Not done: a MAC keeps
+to the network it is on, so a device behind another router is that router's MAC and is not here.
+`gui/tests/lease_load.cpp` drives the dialog and the tab against a daemon.
 
 ## 10.1149 qtkit 2a4da9a: ours dropped where qtkit has them, and a finger's sizes inside controls {#gui-qtkit-2a4da9a}
 
