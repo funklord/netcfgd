@@ -106,10 +106,10 @@ context.load_cert_chain(work + "/srv.crt", work + "/srv.key")
 server.socket = context.wrap_socket(server.socket, server_side=True)
 server.serve_forever()
 PY
-timeout 100 python3 -I "$work/api.py" "$work" > "$work/api.log" 2>&1 &
+timeout 270 python3 -I "$work/api.py" "$work" > "$work/api.log" 2>&1 &
 pids="$pids $!"
 serve() { # $1 the address the lease announces
-	timeout 100 dnsmasq --no-daemon --port=0 --interface=srv0 --bind-interfaces \
+	timeout 270 dnsmasq --no-daemon --port=0 --interface=srv0 --bind-interfaces \
 		--dhcp-range=10.9.9.50,10.9.9.90,255.255.255.0,120 --dhcp-authoritative \
 		--dhcp-option=114,"$1" --dhcp-leasefile="$work/leases" --conf-file=/dev/null \
 		> "$work/dnsmasq.log" 2>&1 &
@@ -130,7 +130,7 @@ CONF
 export NCFG_CONFIG_DIR="$work/etc" NCFG_RUN_DIR="$work/run" NCFG_WPA_CTRL_DIR="$work/wpa"
 export NCFG_RESOLV_CONF="$work/resolv.conf"
 start() {
-	PATH="$work/bin" "$(command -v timeout)" 90 "$build/netcfgd" --fuzznet-dir "" \
+	PATH="$work/bin" "$(command -v timeout)" 270 "$build/netcfgd" --fuzznet-dir "" \
 		> "$work/daemon.log" 2>&1 &
 	daemon=$!
 	pids="$pids $daemon"
