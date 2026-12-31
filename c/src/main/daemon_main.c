@@ -858,14 +858,12 @@ static int resolve_any_window(ncfg_main_world_t *world, ncfg_daemon_state_t *sta
 	return resolved;
 }
 
-/* Bind one socket, or say which and why. NULL with a sentence already said. */
+/* Bind one socket, or NULL with why. */
 static ncfg_daemon_server_t *bind_one(const char *path, ncfg_arrival_t arrival,
     const ncfg_principal_t *const *reach, size_t reach_count, const ncfg_main_policy_t *policy,
-    ncfg_main_mailbox_t *mailbox)
+    ncfg_main_mailbox_t *mailbox, char *err, size_t err_size)
 {
-	ncfg_daemon_serve_t  how;
-	ncfg_daemon_server_t *server;
-	char                  message[NCFG_ERROR_MAX];
+	ncfg_daemon_serve_t how;
 
 	memset(&how, 0, sizeof(how));
 	how.path = path;
@@ -893,12 +891,133 @@ static ncfg_daemon_server_t *bind_one(const char *path, ncfg_arrival_t arrival,
 	 */
 	how.stream = ncfg_main_mailbox_stream;
 	how.context = mailbox;
-	message[0] = '\0';
-	server = ncfg_daemon_serve(&how, message, sizeof(message));
-	if (!server) {
-		(void)cannot("cannot bind the control socket", message);
+	err[0] = '\0';
+	return ncfg_daemon_serve(&how, err, err_size);
+}
+
+/* The agent's socket, which exists while `remote` opens a tier (10.1153). */
+typedef struct {
+	const char              *path;
+	ncfg_main_mailbox_t     *mailbox;
+	ncfg_main_subscribers_t *subscribers;
+	ncfg_daemon_server_t    *server;
+	/* One closed and still answering what was in flight, or NULL. */
+	ncfg_daemon_server_t    *closing;
+	/* Why it could not be bound or closed when last tried, empty where it
+	 * could, and when that was: said once for each reason, tried again at
+	 * every tick. */
+	char                     problem[NCFG_ERROR_MAX];
+	uint64_t                 tried;
+} agent_socket_t;
+
+#define AGENT_SOCKET_AGAIN_SECONDS 5
+
+static void agent_socket_problem(agent_socket_t *agent, const char *what, const char *why)
+{
+	if (strcmp(agent->problem, why) != 0) {
+		ncfg_log_emitf("control", NCFG_LOG_ERROR, "%s %s; tried again every %d seconds: %s", what,
+		    agent->path, AGENT_SOCKET_AGAIN_SECONDS, why);
+		(void)snprintf(agent->problem, sizeof(agent->problem), "%s", why);
 	}
-	return server;
+}
+
+/*
+ * The agent's socket made what POLICY says: bound where `remote` opens a tier,
+ * closed where it opens none. It was bound once, at the start, so a `remote`
+ * opened later was a policy with no socket to ask on until netcfgd was started
+ * again, and one closed later a file still there that refused everything.
+ *
+ * A bind that fails costs the agent and not this machine: the daemon goes on
+ * and tries again.
+ */
+static void agent_socket_follow(agent_socket_t *agent, const ncfg_main_policy_t *policy)
+{
+	const ncfg_principal_t *reach[1];
+	char                    rendered[NCFG_MAIN_PATH_MAX];
+	char                    err[NCFG_ERROR_MAX];
+	const uint64_t          now = (uint64_t)time(NULL);
+
+	if (agent->closing && ncfg_daemon_server_retired(agent->closing)) {
+		ncfg_daemon_server_stop(agent->closing);
+		agent->closing = NULL;
+	}
+	if (ncfg_main_remote_is_open(&policy->remote) == (agent->server != NULL)) {
+		if (!agent->server) {
+			agent->problem[0] = '\0';
+		}
+		return;
+	}
+	/* A clock set back is a look at once and not a wait for it to catch up. */
+	if (agent->problem[0] && now >= agent->tried &&
+	    now - agent->tried < AGENT_SOCKET_AGAIN_SECONDS) {
+		return;
+	}
+	agent->tried = now;
+	err[0] = '\0';
+	if (agent->server) {
+		size_t streams;
+
+		/* One at a time: until the one before has ended, this one stands and
+		 * refuses, by the policy it was handed. */
+		if (agent->closing) {
+			return;
+		}
+		if (!ncfg_daemon_server_retire(agent->server, err, sizeof(err))) {
+			agent_socket_problem(agent, "`remote` is closed and refuses everything, and this "
+			    "daemon could not close", err);
+			return;
+		}
+		agent->closing = agent->server;
+		agent->server = NULL;
+		agent->problem[0] = '\0';
+		streams = ncfg_main_subscribers_drop_path(agent->subscribers, agent->path);
+		ncfg_log_emitf("control", NCFG_LOG_NOTE, "remote access is closed: %s is removed, and "
+		    "its connections and %zu event streams end", agent->path, streams);
+		return;
+	}
+	reach[0] = &policy->remote.agent;
+	agent->server = bind_one(agent->path, NCFG_ARRIVED_REMOTE, reach, 1u, policy,
+	    agent->mailbox, err, sizeof(err));
+	if (!agent->server) {
+		agent_socket_problem(agent, "`remote` opens this machine to its agent, who cannot "
+		    "reach it: cannot bind", err);
+		return;
+	}
+	agent->problem[0] = '\0';
+	/*
+	 * Said out loud, because a listening socket that reaches the network
+	 * is the one thing about this daemon an operator should never
+	 * discover by finding the file.
+	 *
+	 * **And it names who it is open to**, which this omitted. The three
+	 * tier flags say what a caller may do and the agent says who the
+	 * caller is allowed to be -- a line carrying only the first reports a
+	 * socket open to everything without saying to whom, which is the half
+	 * an operator reads the line for.
+	 */
+	ncfg_log_emitf("control", NCFG_LOG_NOTE,
+	    "remote access is open on %s to `%s` -- view %d, laptop %d, root %d", agent->path,
+	    ncfg_cli_principal_render(&policy->remote.agent, rendered, sizeof(rendered)),
+	    policy->remote.view, policy->remote.laptop, policy->remote.root);
+}
+
+/* The agent's socket left by an earlier daemon, where this one is to have none:
+ * one that starts over as `remote` closes (10.1061), or was killed. The lock on
+ * the run directory says nobody else is serving it. */
+static void agent_socket_sweep(const char *path)
+{
+	struct stat there;
+
+	if (lstat(path, &there) != 0 || !S_ISSOCK(there.st_mode)) {
+		return;
+	}
+	if (unlink(path) != 0) {
+		ncfg_log_emitf("control", NCFG_LOG_WARNING, "%s is an earlier daemon's, `remote` opens "
+		    "nothing, and it could not be removed: %s", path, strerror(errno));
+	} else {
+		ncfg_log_emitf("control", NCFG_LOG_INFO, "removed %s, an earlier daemon's: `remote` "
+		    "opens nothing now", path);
+	}
 }
 
 /*
@@ -1078,7 +1197,7 @@ typedef struct {
 	const ncfg_daemon_state_t *state;
 	ncfg_main_policy_t       **served;
 	ncfg_daemon_server_t      *local;
-	ncfg_daemon_server_t      *remote;
+	agent_socket_t            *agent;
 } node_again_t;
 
 static void node_again_refresh(void *context, ncfg_main_sources_t *sources)
@@ -1103,9 +1222,13 @@ static void node_again_refresh(void *context, ncfg_main_sources_t *sources)
 	 * at the start of every round on both loops, so the pass that reloaded is
 	 * followed before the next wait.
 	 */
-	if (again->state && again->served && (again->local || again->remote)) {
+	if (again->state && again->served && again->agent) {
 		(void)ncfg_main_policy_serve(again->served, again->state->desired, again->local,
-		    again->remote);
+		    again->agent->server);
+		/* And whether the agent's socket is there at all (10.1153). A confirm
+		 * window needs nothing of its own: a revert puts the last-good document
+		 * in force, which is what is followed here. */
+		agent_socket_follow(again->agent, *again->served);
 	}
 	if (!node_would_not_open || now - again->looked < NODE_AGAIN_SECONDS) {
 		return;
@@ -2299,19 +2422,18 @@ static int start(const options_t *options)
 	ncfg_main_watch_t        watch;
 	ncfg_resolv_machine_t    resolv;
 	ncfg_daemon_server_t    *local = NULL;
-	ncfg_daemon_server_t    *remote = NULL;
+	agent_socket_t           agent;
 	ncfg_node_t             *node = NULL;
 	ncfg_watch_marks_t       compiled_from = { NULL, 0, 0 };
 	int                      compiled_from_ok = 0;
 	const ncfg_principal_t  *reach[3];
-	char                     rendered[NCFG_MAIN_PATH_MAX];
-	const ncfg_principal_t  *agent[1];
 	char                     ctrl_dir[NCFG_MAIN_PATH_MAX];
 	char                     err[NCFG_ERROR_MAX];
 	int                      code = NCFG_MAIN_EXIT_OK;
 	int                      reverted;
 
 	err[0] = '\0';
+	memset(&agent, 0, sizeof(agent));
 	if (!ncfg_main_netcfgd_where(options, &where, err, sizeof(err))) {
 		return cannot("this daemon cannot work out where to read and write", err);
 	}
@@ -2673,36 +2795,20 @@ static int start(const options_t *options)
 	}
 	node = open_node(options, &where);
 	if (!node) {
-		local = bind_one(where.socket, NCFG_ARRIVED_LOCAL, reach, 3u, served, &mailbox);
+		local = bind_one(where.socket, NCFG_ARRIVED_LOCAL, reach, 3u, served, &mailbox, err,
+		    sizeof(err));
 		if (!local) {
-			code = NCFG_MAIN_EXIT_FAILED;
+			code = cannot("cannot bind the control socket", err);
 			goto shut;
 		}
 	}
-	if (ncfg_main_remote_is_open(&policy.remote)) {
-		agent[0] = &served->remote.agent;
-		remote = bind_one(where.remote_socket, NCFG_ARRIVED_REMOTE, agent, 1u, served,
-		    &mailbox);
-		if (!remote) {
-			code = NCFG_MAIN_EXIT_FAILED;
-			goto shut;
-		}
-		/*
-		 * Said out loud, because a listening socket that reaches the network
-		 * is the one thing about this daemon an operator should never
-		 * discover by finding the file.
-		 *
-		 * **And it names who it is open to**, which this omitted. The three
-		 * tier flags say what a caller may do and the agent says who the
-		 * caller is allowed to be -- a line carrying only the first reports a
-		 * socket open to everything without saying to whom, which is the half
-		 * an operator reads the line for.
-		 */
-		ncfg_log_emitf("control", NCFG_LOG_NOTE,
-		    "remote access is open on %s to `%s` -- view %d, laptop %d, root %d",
-		    where.remote_socket,
-		    ncfg_cli_principal_render(&policy.remote.agent, rendered, sizeof(rendered)),
-		    policy.remote.view, policy.remote.laptop, policy.remote.root);
+	agent.path = where.remote_socket;
+	agent.mailbox = &mailbox;
+	agent.subscribers = &subscribers;
+	if (ncfg_main_remote_is_open(&served->remote)) {
+		agent_socket_follow(&agent, served);
+	} else {
+		agent_socket_sweep(where.remote_socket);
 	}
 	/* One line, carrying how the configuration is watched and where the
 	 * daemon can be reached -- the shape the Rust emits. `has_watch` is false
@@ -2807,7 +2913,7 @@ static int start(const options_t *options)
 	again.state = &state;
 	again.served = &served;
 	again.local = local;
-	again.remote = remote;
+	again.agent = &agent;
 	run.refresh = node_again_refresh;
 	run.refresh_context = &again;
 	/* Kept across rounds, so a daemon asked something every second still
@@ -2829,7 +2935,8 @@ shut:
 	 * released by being answered.
 	 */
 	ncfg_main_mailbox_shut(&mailbox);
-	ncfg_daemon_server_stop(remote);
+	ncfg_daemon_server_stop(agent.server);
+	ncfg_daemon_server_stop(agent.closing);
 	ncfg_daemon_server_stop(local);
 	ncfg_main_mailbox_close(&mailbox);
 done:

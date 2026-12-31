@@ -46,6 +46,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 /* One open connection. */
@@ -79,6 +80,17 @@ struct ncfg_daemon_server {
 	pthread_t                   acceptor;
 	int                         acceptor_live;
 	int                         stopping;
+	/* Which file the path was when this bound it, so that closing removes its
+	 * own and never one somebody has put there since. */
+	dev_t                       bound_dev;
+	ino_t                       bound_ino;
+	/* A server being retired: the thread that ends it, whether it has, and
+	 * whether whoever stops it will not wait for what is in flight. The two
+	 * flags under `policy_lock`, which no answer holds. */
+	pthread_t                   retirer;
+	int                         retiring;
+	int                         retired;
+	int                         hurried;
 	ncfg_daemon_slot_t          slots[NCFG_DAEMON_MAX_CONNECTIONS];
 };
 
@@ -702,6 +714,7 @@ ncfg_daemon_server_t *ncfg_daemon_serve(const ncfg_daemon_serve_t *how, char *er
 {
 	ncfg_daemon_server_t *server;
 	struct sockaddr_un    address;
+	struct stat           made;
 	size_t                at;
 
 	if (!how || !how->path || !how->path[0]) {
@@ -767,6 +780,12 @@ ncfg_daemon_server_t *ncfg_daemon_serve(const ncfg_daemon_serve_t *how, char *er
 		goto failed;
 	}
 	(void)fcntl(server->listener, F_SETFD, FD_CLOEXEC);
+	/* The file `bind` makes takes this mode, so there is no moment in which the
+	 * umask alone says who may open it: root's until the policy is applied. */
+	if (fchmod(server->listener, 0600) != 0) {
+		ncfg_log_emitf("control", NCFG_LOG_WARNING, "could not have `%s` made for root alone "
+		    "before its policy is applied: %s", server->path, strerror(errno));
+	}
 	/*
 	 * A stale socket from a previous run refuses to bind, and leaving the
 	 * daemon unable to start because it did not shut down cleanly last time
@@ -782,13 +801,19 @@ ncfg_daemon_server_t *ncfg_daemon_serve(const ncfg_daemon_serve_t *how, char *er
 		    strerror(errno));
 		goto failed;
 	}
+	if (lstat(server->path, &made) == 0) {
+		server->bound_dev = made.st_dev;
+		server->bound_ino = made.st_ino;
+	}
+	/* Its owner and mode before it listens, so that nobody the policy does not
+	 * name can be in the queue by the time it says so. */
+	apply_policy_permissions(server->path, how->reach, how->reach_count, &server->roots);
 	if (listen(server->listener, NCFG_DAEMON_MAX_CONNECTIONS) < 0) {
 		ncfg_error_set(err, err_size, "`%s` could not be listened on: %s", server->path,
 		    strerror(errno));
 		(void)unlink(server->path);
 		goto failed;
 	}
-	apply_policy_permissions(server->path, how->reach, how->reach_count, &server->roots);
 
 	if (pthread_create(&server->acceptor, NULL, acceptor, server) != 0) {
 		ncfg_error_set(err, err_size, "the accept loop could not be started");
@@ -828,13 +853,40 @@ void ncfg_daemon_server_policy(ncfg_daemon_server_t *server, const ncfg_control_
 	    "has it now", server->path);
 }
 
-void ncfg_daemon_server_stop(ncfg_daemon_server_t *server)
+static int hurried(ncfg_daemon_server_t *server)
+{
+	int now;
+
+	pthread_mutex_lock(&server->policy_lock);
+	now = server->hurried;
+	pthread_mutex_unlock(&server->policy_lock);
+	return now;
+}
+
+/* Every live connection, woken by HOW. The descriptor is read and shut down
+ * under the lock so it cannot be one the connection thread has already closed
+ * and the kernel has already reused. */
+static void shut_connections(ncfg_daemon_server_t *server, int how)
 {
 	size_t at;
 
-	if (!server) {
-		return;
+	pthread_mutex_lock(&server->lock);
+	for (at = 0; at < NCFG_DAEMON_MAX_CONNECTIONS; at++) {
+		if (server->slots[at].fd >= 0) {
+			(void)shutdown(server->slots[at].fd, how);
+		}
 	}
+	pthread_mutex_unlock(&server->lock);
+}
+
+/*
+ * Stop accepting, end every connection and join every thread. GRACE is how
+ * long a request in flight has to be answered in, 0 for none.
+ */
+static void end_everything(ncfg_daemon_server_t *server, int grace_seconds)
+{
+	size_t at;
+
 	pthread_mutex_lock(&server->lock);
 	server->stopping = 1;
 	pthread_mutex_unlock(&server->lock);
@@ -852,16 +904,18 @@ void ncfg_daemon_server_stop(ncfg_daemon_server_t *server)
 		pthread_join(server->acceptor, NULL);
 		server->acceptor_live = 0;
 	}
-	/* Every live connection, woken the same way. The descriptor is read and
-	 * shut down under the lock so it cannot be one the connection thread has
-	 * already closed and the kernel has already reused. */
-	pthread_mutex_lock(&server->lock);
-	for (at = 0; at < NCFG_DAEMON_MAX_CONNECTIONS; at++) {
-		if (server->slots[at].fd >= 0) {
-			(void)shutdown(server->slots[at].fd, SHUT_RDWR);
+	if (grace_seconds > 0) {
+		const struct timespec look = { 0, 50 * 1000 * 1000 };
+		int                   looks = grace_seconds * 20;
+
+		/* Reading only: a thread waiting for a request ends at once, and one
+		 * with an answer on its way still writes it. */
+		shut_connections(server, SHUT_RD);
+		while (looks-- > 0 && ncfg_daemon_server_open(server) > 0u && !hurried(server)) {
+			(void)nanosleep(&look, NULL);
 		}
 	}
-	pthread_mutex_unlock(&server->lock);
+	shut_connections(server, SHUT_RDWR);
 	for (at = 0; at < NCFG_DAEMON_MAX_CONNECTIONS; at++) {
 		int has;
 
@@ -875,6 +929,80 @@ void ncfg_daemon_server_stop(ncfg_daemon_server_t *server)
 	}
 	if (server->listener >= 0) {
 		(void)close(server->listener);
+		server->listener = -1;
+	}
+}
+
+static void *retire(void *argument)
+{
+	ncfg_daemon_server_t *server = argument;
+
+	end_everything(server, NCFG_DAEMON_RETIRE_SECONDS);
+	pthread_mutex_lock(&server->policy_lock);
+	server->retired = 1;
+	pthread_mutex_unlock(&server->policy_lock);
+	return NULL;
+}
+
+int ncfg_daemon_server_retire(ncfg_daemon_server_t *server, char *err, size_t err_size)
+{
+	/* What a server on its way out is judged by: root's locally and nothing
+	 * from elsewhere, which is what zero is. Its own, since the policy it
+	 * borrowed is freed at the configuration's next change. */
+	static const ncfg_control_t       roots;
+	static const ncfg_remote_policy_t nothing;
+	struct stat                       there;
+	int                               made;
+
+	if (!server || server->retiring) {
+		return 1;
+	}
+	pthread_mutex_lock(&server->policy_lock);
+	server->control = &roots;
+	server->remote = &nothing;
+	pthread_mutex_unlock(&server->policy_lock);
+	made = pthread_create(&server->retirer, NULL, retire, server);
+	if (made != 0) {
+		ncfg_error_set(err, err_size, "the thread that ends its connections could not be "
+		    "started: %s", strerror(made));
+		return 0;
+	}
+	server->retiring = 1;
+	/* Here and not on that thread, which may still be waiting for an answer when
+	 * the policy opens the socket again and another is bound at this path. */
+	if (lstat(server->path, &there) == 0 && there.st_dev == server->bound_dev &&
+	    there.st_ino == server->bound_ino && unlink(server->path) != 0) {
+		ncfg_log_emitf("control", NCFG_LOG_WARNING, "`%s` is closed and could not be removed: %s",
+		    server->path, strerror(errno));
+	}
+	return 1;
+}
+
+int ncfg_daemon_server_retired(ncfg_daemon_server_t *server)
+{
+	int now;
+
+	if (!server) {
+		return 1;
+	}
+	pthread_mutex_lock(&server->policy_lock);
+	now = server->retired;
+	pthread_mutex_unlock(&server->policy_lock);
+	return now;
+}
+
+void ncfg_daemon_server_stop(ncfg_daemon_server_t *server)
+{
+	if (!server) {
+		return;
+	}
+	if (server->retiring) {
+		pthread_mutex_lock(&server->policy_lock);
+		server->hurried = 1;
+		pthread_mutex_unlock(&server->policy_lock);
+		(void)pthread_join(server->retirer, NULL);
+	} else {
+		end_everything(server, 0);
 	}
 	/*
 	 * **The socket file is left behind, and removing it here was a defect.**

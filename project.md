@@ -7443,6 +7443,42 @@ the function `ncfg wifi add` uses, `ncfg_cli_wifi_add_request`, and a refusal is
 and is drawn as `?`; a radio not named `wl*` was not found, the daemon's own `wireless` answer
 not being read; and the footer was 81 columns wide, so a console's read `q qui`. Open: plain
 `ncfg wifi scan` prints an SSID as it came.
+## 10.1153 The agent's socket opens and closes with `remote` {#remote-socket-follows}
+
+Status:  settled 2026-12-31
+Decides: remote-socket-follows
+
+10.1147 made the sockets' policy follow the configuration in force and left one thing: whether
+the remote socket is there. It was bound at the start or never, so a `remote` opened later was
+a policy with nothing to ask it on until netcfgd was started again, and one closed later left
+a socket that refused everything. A daemon with a node on the usual port starts itself over
+for its port (10.1061) and so hid half of this; one without does not.
+
+- **It is followed where the policy is**, at the start of every round, after the hand-over:
+  bound where `remote` opens a tier, closed where it opens none. A confirm window needs nothing
+  of its own. The revert puts the last-good document in force, and that is what is followed, so
+  a socket opened by a change nobody confirms closes with it, and one closed by it comes back.
+- **Closing does not wait on the loop's thread.** `ncfg_daemon_server_stop` joins every
+  connection, and one with a request in flight is waiting for the loop to answer: called from
+  the loop it would never return. `ncfg_daemon_server_retire` takes every tier away and removes
+  the path at once, and a thread of its own ends the connections: reading only, so that an
+  answer on its way is still written, and after 12 seconds, a wifi scan being the longest,
+  altogether. What was still waiting is judged by the configuration in force, as before.
+- **Its event streams end too.** A `monitor` outlives the connection it was asked on, so those
+  that came in by this socket are found by their own name, which is the listener's path.
+- **The path is removed only where it is the file this daemon bound**, and one an earlier
+  daemon left is removed at a start with `remote` closed: the daemon that starts over because
+  `remote` closed left one each time. The local socket is left behind as before.
+- **A bind that fails is said once and tried again every 5 seconds**, and the daemon goes on. At
+  the start too, where it was the end of the daemon: an agent that cannot reach a machine is
+  not worth its network.
+- **Owner and mode before it listens.** The mode was set after `listen`, so for a moment the
+  umask said who could be in the queue. The file is made for root alone now, by `fchmod` on the
+  socket before the bind, and given its policy's owner and mode before it listens. The local
+  socket is bound by the same function.
+- `daemon_test` retires a server with a request held in flight: the call returns, the path is
+  gone and is bound again, the answer arrives, both connections end. `socket_policy.sh` opens,
+  closes, blocks and reverts `remote` under a running daemon.
 
 ## 10.1149 qtkit 2a4da9a: ours dropped where qtkit has them, and a finger's sizes inside controls {#gui-qtkit-2a4da9a}
 
@@ -7570,9 +7606,7 @@ right taken away was refused but still advertised.
   the old one once it is freed.
 - **The socket's mode and group follow too**, as at the bind: a tier given to a group the
   socket is not given to is a socket the caller cannot open.
-- **Not followed: whether the remote socket exists.** It is bound at the start where `remote`
-  opens a tier, and a `remote` opened later binds none until a restart; one closed later stays
-  bound and refuses every tier. Unchanged, and worth its own change if it is wanted.
+- **Whether the remote socket exists** was not followed here; it is since 10.1153.
 - `daemon_test` hands a bound server a tier and takes it away on one connection: `hello` and the
   gate follow. `socket_policy.sh` runs two daemons in namespaces and rewrites `remote` under
   each: given `root`, `hello` on the remote socket says `admin` and `hook_list` is let through;

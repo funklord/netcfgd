@@ -1073,6 +1073,11 @@ void ncfg_main_subscribers_close(ncfg_main_subscribers_t *subscribers);
  */
 size_t ncfg_main_subscribers_prune(ncfg_main_subscribers_t *subscribers);
 
+/* Close every stream that came in by the socket at PATH, and answer how many
+ * (10.1153): a stream outlives the connection it was asked on, so closing the
+ * server does not end it. */
+size_t ncfg_main_subscribers_drop_path(ncfg_main_subscribers_t *subscribers, const char *path);
+
 /*
  * Write one event to each, dropping the ones that would not take it.
  *

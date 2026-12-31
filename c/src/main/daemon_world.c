@@ -50,10 +50,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 /* ------------------------------------------------------------------------ *
@@ -152,6 +154,35 @@ size_t ncfg_main_subscribers_prune(ncfg_main_subscribers_t *subscribers)
 		subscribers->dropped++;
 		gone++;
 	}
+	subscribers->count = kept;
+	return gone;
+}
+
+size_t ncfg_main_subscribers_drop_path(ncfg_main_subscribers_t *subscribers, const char *path)
+{
+	size_t at;
+	size_t kept = 0;
+	size_t gone;
+
+	if (!subscribers || !path) {
+		return 0;
+	}
+	for (at = 0; at < subscribers->count; at++) {
+		struct sockaddr_un name;
+		socklen_t          length = (socklen_t)sizeof(name);
+
+		/* An accepted connection's own name is its listener's path. */
+		memset(&name, 0, sizeof(name));
+		if (getsockname(subscribers->at[at], (struct sockaddr *)&name, &length) == 0 &&
+		    name.sun_family == AF_UNIX && length > offsetof(struct sockaddr_un, sun_path) &&
+		    strncmp(name.sun_path, path, sizeof(name.sun_path)) == 0) {
+			(void)close(subscribers->at[at]);
+			continue;
+		}
+		subscribers->at[kept] = subscribers->at[at];
+		kept++;
+	}
+	gone = subscribers->count - kept;
 	subscribers->count = kept;
 	return gone;
 }

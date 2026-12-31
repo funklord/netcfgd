@@ -41,6 +41,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1108,6 +1109,115 @@ static void a_named_agent_opens_the_remote_socket(const char *base)
 }
 
 /*
+ * A socket the policy closed goes without waiting for the thread that closed it
+ * (10.1153): the loop calls this, and a request in flight is waiting for the
+ * loop, so a `stop` there would never return. The answer here is held until the
+ * retiring has been asked for, which is that arrangement.
+ */
+typedef struct {
+	pthread_mutex_t lock;
+	int             waiting;
+	int             released;
+} ncfg_test_held_t;
+
+static int held_is(ncfg_test_held_t *held, const int *which)
+{
+	int now;
+
+	(void)pthread_mutex_lock(&held->lock);
+	now = *which;
+	(void)pthread_mutex_unlock(&held->lock);
+	return now;
+}
+
+static int answer_when_released(void *context, const ncfg_proto_request_t *request,
+    const ncfg_peer_t *peer, ncfg_arrival_t arrival, ncfg_buf_t *out, char *err, size_t err_size)
+{
+	ncfg_test_held_t *held = context;
+	int               at;
+
+	(void)request;
+	(void)peer;
+	(void)arrival;
+	(void)pthread_mutex_lock(&held->lock);
+	held->waiting = 1;
+	(void)pthread_mutex_unlock(&held->lock);
+	for (at = 0; at < 2000 && !held_is(held, &held->released); at++) {
+		pause_briefly();
+	}
+	return ncfg_daemon_ok_encode(out, err, err_size);
+}
+
+static void a_retired_server_answers_what_was_in_flight(const char *base)
+{
+	ncfg_daemon_serve_t   how;
+	ncfg_control_t        control = control_of(NCFG_PRINCIPAL_ANY, NCFG_PRINCIPAL_ANY,
+	    NCFG_PRINCIPAL_ANY);
+	ncfg_remote_policy_t  remote;
+	ncfg_test_held_t      held;
+	ncfg_daemon_server_t *server;
+	ncfg_daemon_server_t *next;
+	struct stat           there;
+	char                  path[512];
+	char                  err[NCFG_ERROR_MAX];
+	char                  line[1024];
+	int                   busy;
+	int                   idle;
+	int                   at;
+
+	memset(&remote, 0, sizeof(remote));
+	remote.root = 1;
+	memset(&held, 0, sizeof(held));
+	(void)pthread_mutex_init(&held.lock, NULL);
+	memset(&how, 0, sizeof(how));
+	how.path = testdir_in(base, "retired.sock", path, sizeof(path));
+	how.arrival = NCFG_ARRIVED_REMOTE;
+	how.control = &control;
+	how.remote = &remote;
+	how.answer = answer_when_released;
+	how.context = &held;
+	server = ncfg_daemon_serve(&how, err, sizeof(err));
+	if (!server) {
+		check(0, "a socket to be retired binds");
+		detail("because", err);
+		return;
+	}
+	busy = connect_to(path);
+	idle = connect_to(path);
+	client_deadline(busy);
+	client_deadline(idle);
+	check(send_text(busy, "{\"request\":\"status\"}\n"), "a request is sent on it");
+	for (at = 0; at < 2000 && !held_is(&held, &held.waiting); at++) {
+		pause_briefly();
+	}
+	check(held_is(&held, &held.waiting), "and is in flight as the policy closes the socket");
+
+	check(ncfg_daemon_server_retire(server, err, sizeof(err)),
+	    "retiring it returns with the request still unanswered");
+	check(lstat(path, &there) != 0, "and its path is gone at once");
+	next = ncfg_daemon_serve(&how, err, sizeof(err));
+	check(next != NULL, "so that the policy opening it again binds another there");
+	(void)pthread_mutex_lock(&held.lock);
+	held.released = 1;
+	(void)pthread_mutex_unlock(&held.lock);
+
+	check(read_line(busy, line, sizeof(line)) && strcmp(line, "{\"response\":\"ok\"}") == 0,
+	    "the request in flight still gets its answer");
+	check(!read_line(busy, line, sizeof(line)), "and its connection ends after it");
+	check(!read_line(idle, line, sizeof(line)), "an idle connection ends too");
+	for (at = 0; at < 2000 && !ncfg_daemon_server_retired(server); at++) {
+		pause_briefly();
+	}
+	check(ncfg_daemon_server_retired(server), "and the server says it has ended");
+	ncfg_daemon_server_stop(server);
+	check(lstat(path, &there) == 0, "the one bound since keeps its path");
+	(void)close(busy);
+	(void)close(idle);
+	ncfg_daemon_server_stop(next);
+	(void)pthread_mutex_destroy(&held.lock);
+}
+
+/*
  * **A server judges by the policy it is handed now, not the one it was bound
  * under** (10.1147). It kept the first for good, so `hello` told a caller of a
  * tier taken away and a tier given was refused until netcfgd started again.
@@ -1601,6 +1711,7 @@ int main(void)
 	a_wide_local_policy_leaves_the_remote_socket_shut(base);
 	a_named_agent_opens_the_remote_socket(base);
 	a_server_follows_the_policy_it_is_handed(base);
+	a_retired_server_answers_what_was_in_flight(base);
 
 	the_state_reloads_and_holds_what_compiled(base);
 	a_rejected_configuration_refuses_without_setting_diagnostics(base);

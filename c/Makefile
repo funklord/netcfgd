@@ -547,7 +547,7 @@ test: $(TESTS) tests/threads_at $(PROGRAM) $(PROGRAM_LINK) fuzz-replay
 	echo "== tests/node_join.sh"; \
 	timeout 200 sh tests/node_join.sh || fail="$$fail tests/node_join.sh"; \
 	echo "== tests/socket_policy.sh"; \
-	timeout 120 sh tests/socket_policy.sh || fail="$$fail tests/socket_policy.sh"; \
+	timeout 200 sh tests/socket_policy.sh || fail="$$fail tests/socket_policy.sh"; \
 	[ -z "$$fail" ] || { echo "c: failed:$$fail"; exit 1; }
 	@echo "c: every check passed"
 

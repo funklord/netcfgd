@@ -968,6 +968,28 @@ void ncfg_daemon_answer_resume(void);
  */
 void ncfg_daemon_server_stop(ncfg_daemon_server_t *server);
 
+/* What an answer in flight has on a server being retired: a wifi scan, the
+ * longest a request waits, is given ten seconds. */
+#define NCFG_DAEMON_RETIRE_SECONDS 12
+
+/*
+ * Close a socket the policy no longer opens, from the loop's own thread
+ * (10.1153).
+ *
+ * **Not `stop`, which would wait for ever there**: it joins the connections,
+ * and one with a request in flight is waiting for the loop to answer it. This
+ * takes every tier away and removes the path at once, and leaves the joining
+ * to a thread of its own, on which a request in flight is still answered and
+ * every other connection ends. `ncfg_daemon_server_retired` says when it is
+ * done; `ncfg_daemon_server_stop` frees it, at any time, waiting for nothing
+ * but what the loop owes.
+ *
+ * 0 with a sentence where the thread could not be started: the server then
+ * still listens, and refuses everything.
+ */
+int ncfg_daemon_server_retire(ncfg_daemon_server_t *server, char *err, size_t err_size);
+int ncfg_daemon_server_retired(ncfg_daemon_server_t *server);
+
 /* How many connections are open. For a test asserting that a slot is held for
  * as long as the connection is, and released when it closes: a counter that
  * never fell would pass every other check and then refuse everything once the
