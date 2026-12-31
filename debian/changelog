@@ -1,3 +1,19 @@
+netcfgd (0.99-002) unstable; urgency=medium
+
+  * On a router, printers and televisions on one network are found from
+    another: `mdns_between` in `global`, and in the window.
+  * `ncfg traffic`, and the window, say which device uses the internet now.
+  * A provider's television reaches the LAN (`iptv`).
+  * A provider that gives one IPv6 network and no more shares it with the
+    LANs (`ipv6_relay`).
+  * IPv4 where the provider has IPv6 only: a tunnel's mode `ds-lite`, or
+    `464xlat`, as mobile networks want it.
+  * A tunnel's far end may be a host's name, looked up again as it moves.
+  * Tunnels over IPv6 without a `local` address sent nothing; they do now.
+  * A dhcpcd built small, which knows fewer options, starts again.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 31 Dec 2026 09:57:13 +0100
+
 netcfgd (0.99-001) unstable; urgency=high
 
   * A router with `flow_offload` on let traffic past its own firewall: a
