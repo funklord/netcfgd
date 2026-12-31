@@ -7179,6 +7179,25 @@ Checked by `tests/live/dynamic_dns.sh`, in `make live`: the hook itself against 
 lines on the loopback, a password with a quote, a backslash and an ampersand in it. No real
 service was asked.
 
+## 10.1165 past configurations and a backup, from the window {#gui-config-history}
+
+Status:  settled 2026-12-31
+Decides: gui-config-history
+
+**One dialog, *Past configurations and backup...* in the files tab**, there with no
+configuration too, as that is the machine with a new disk. It lists what 10.1164 keeps, shows
+what going back to one would change before *Restore* is offered, and saves or reads a backup;
+a file chosen is shown the same way, so nothing is put back unseen. Restored, it counts down
+from 120 s, *Keep it* or *Undo the restore*, as taking over a firewall does (10.1057), twice the
+command's 60 for having to try things and come back to a button. Where netcfgd has applied
+nothing yet no window is possible, and it asks first instead. Secrets that are missing are named.
+
+**The client library has the three requests**, and the tar is made and read here by the same
+`ncfg_snapshot.c` as `ncfg`'s, so the daemon never sees an archive: what goes over the line is
+the files, and another host's daemon is asked as this one is. The choosers are Qt's, which on
+Android are the system's document picker as for a VPN's file; **writing through it has not been
+tried on a phone or an emulator**.
+
 ## 10.1164 the whole configuration kept, backed up and put back {#config-snapshot}
 
 Status:  settled 2026-12-31

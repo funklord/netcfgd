@@ -8642,6 +8642,204 @@ int ncfg_client_configs(ncfg_client_t *client, ncfg_configs_t *out, char *err, s
 	return 1;
 }
 
+void ncfg_past_configs_free(ncfg_past_configs_t *past)
+{
+	if (!past) {
+		return;
+	}
+	for (size_t i = 0; i < past->count; i++) {
+		free(past->items[i].who);
+		free(past->items[i].files);
+	}
+	free(past->items);
+	memset(past, 0, sizeof(*past));
+}
+
+/* The strings of ARRAY, a line each; NULL out of memory. */
+static char *lines_of(const ncfg_json_doc_t *doc, uint32_t array)
+{
+	const uint32_t count = ncfg_json_count(doc, array);
+	size_t         need = 1;
+	size_t         at = 0;
+	size_t         length;
+
+	for (uint32_t i = 0; i < count; i++) {
+		length = 0;
+		(void)ncfg_json_string(doc, ncfg_json_at(doc, array, i), &length);
+		need += length + 1u;
+	}
+	char *out = malloc(need);
+	if (!out) {
+		return NULL;
+	}
+	for (uint32_t i = 0; i < count; i++) {
+		length = 0;
+		const char *line = ncfg_json_string(doc, ncfg_json_at(doc, array, i), &length);
+
+		if (line) {
+			memcpy(out + at, line, length);
+			at += length;
+			out[at++] = '\n';
+		}
+	}
+	out[at] = '\0';
+	return out;
+}
+
+int ncfg_client_config_history(ncfg_client_t *client, ncfg_past_configs_t *out, char *err,
+    size_t err_size)
+{
+	if (!out) {
+		set_error(err, err_size, "no result to fill in");
+		return 0;
+	}
+	memset(out, 0, sizeof(*out));
+	ncfg_json_doc_t *doc =
+	    ncfg_client_request(client, "{\"request\":\"config_history\"}", err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+	const uint32_t root = ncfg_json_root(doc);
+	const uint32_t kept = ncfg_json_member(doc, root, "snapshots");
+	const uint32_t count = ncfg_json_count(doc, kept);
+	int            ok = 1;
+
+	out->undo = ncfg_json_bool(doc, ncfg_json_member(doc, root, "undo"), 0);
+	out->items = count ? calloc(count, sizeof(*out->items)) : NULL;
+	ok = !count || out->items != NULL;
+	for (uint32_t i = 0; ok && i < count; i++) {
+		const uint32_t      entry = ncfg_json_at(doc, kept, i);
+		ncfg_past_config_t *one = &out->items[out->count++];
+
+		one->number = ncfg_json_int(doc, ncfg_json_member(doc, entry, "number"), 0);
+		one->time = ncfg_json_int(doc, ncfg_json_member(doc, entry, "time"), 0);
+		one->who = member_text(doc, entry, "who");
+		one->files = lines_of(doc, ncfg_json_member(doc, entry, "files"));
+		ok = one->who != NULL && one->files != NULL;
+	}
+	ncfg_json_free(doc);
+	if (!ok) {
+		ncfg_past_configs_free(out);
+		set_error(err, err_size, "out of memory");
+	}
+	return ok;
+}
+
+int ncfg_client_config_snapshot(ncfg_client_t *client, int64_t number, ncfg_snapshot_t *out,
+    char **left_out, char *err, size_t err_size)
+{
+	char request[96];
+	int  ok = 1;
+
+	memset(out, 0, sizeof(*out));
+	if (left_out) {
+		*left_out = NULL;
+	}
+	if (number > 0) {
+		(void)snprintf(request, sizeof(request),
+		    "{\"request\":\"config_snapshot\",\"number\":%lld}", (long long)number);
+	} else {
+		(void)snprintf(request, sizeof(request), "{\"request\":\"config_snapshot\"}");
+	}
+	ncfg_json_doc_t *doc = ncfg_client_request(client, request, err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+	const uint32_t root = ncfg_json_root(doc);
+	const uint32_t files = ncfg_json_member(doc, root, "configs");
+	const uint32_t count = ncfg_json_count(doc, files);
+
+	for (uint32_t i = 0; ok && i < count; i++) {
+		const uint32_t entry = ncfg_json_at(doc, files, i);
+		size_t         length = 0;
+		const char    *text = ncfg_json_string(doc, ncfg_json_member(doc, entry, "text"), &length);
+		char          *file = member_text(doc, entry, "file");
+
+		if (!file || !text) {
+			set_error(err, err_size, file ? "the answer has a file with no text" : "out of memory");
+			ok = 0;
+		} else {
+			ok = ncfg_snapshot_add(out, file, text, length, 0u, err, err_size);
+		}
+		free(file);
+	}
+	if (ok && left_out) {
+		*left_out = lines_of(doc, ncfg_json_member(doc, root, "left_out"));
+		if (!*left_out) {
+			set_error(err, err_size, "out of memory");
+			ok = 0;
+		}
+	}
+	ncfg_json_free(doc);
+	if (!ok) {
+		ncfg_snapshot_free(out);
+	}
+	return ok;
+}
+
+int ncfg_client_config_restore(ncfg_client_t *client, int64_t number, const ncfg_snapshot_t *set,
+    unsigned seconds, char *err, size_t err_size)
+{
+	size_t need = 160;
+	size_t at;
+
+	if (number <= 0 && (!set || set->count == 0u)) {
+		set_error(err, err_size, "there is nothing to restore");
+		return 0;
+	}
+	for (size_t i = 0; number <= 0 && i < set->count; i++) {
+		need += 32u + (strlen(set->at[i].file) + set->at[i].length) * 6u;
+	}
+	char *request = malloc(need);
+	if (!request) {
+		set_error(err, err_size, "out of memory");
+		return 0;
+	}
+	int built = 1;
+	if (number > 0) {
+		at = (size_t)snprintf(request, need, "{\"request\":\"config_restore\",\"number\":%lld",
+		    (long long)number);
+	} else {
+		at = (size_t)snprintf(request, need, "{\"request\":\"config_restore\",\"files\":[");
+		for (size_t i = 0; built && i < set->count; i++) {
+			at += (size_t)snprintf(request + at, need - at, "%s{\"file\":", i ? "," : "");
+			const size_t span = ncfg_client_quote(set->at[i].file, request + at, need - at);
+
+			at += span;
+			built = span > 0 && append_member(request, need, &at, "text", set->at[i].text);
+			if (built) {
+				request[at++] = '}';
+			}
+		}
+		request[at++] = ']';
+	}
+	if (built && seconds > 0u) {
+		at += (size_t)snprintf(request + at, need - at, ",\"confirm\":%u", seconds);
+	}
+	(void)snprintf(request + at, need - at, "}");
+	if (!built) {
+		free(request);
+		set_error(err, err_size, "that configuration does not fit in one request");
+		return 0;
+	}
+	ncfg_json_doc_t *doc = ncfg_client_request(client, request, err, err_size);
+	free(request);
+	if (!doc) {
+		return 0;
+	}
+	const int done = !took_refusal(doc, err, err_size);
+	ncfg_json_free(doc);
+	return done;
+}
+
 void ncfg_client_explanation_free(ncfg_explanation_t *explanation)
 {
 	if (!explanation) {

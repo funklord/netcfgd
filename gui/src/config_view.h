@@ -57,12 +57,15 @@ private slots:
 	void show_selected();
 	/* A first configuration from how this machine runs (10.1087). */
 	void ask_draft();
+	/* The past ones and a backup (10.1165). */
+	void show_history();
 
 private:
 	ncfg_connection       *connection;
 	ncfg_table_view       *table;
 	QPushButton           *remove_button;
 	QPushButton           *draft_button;
+	QPushButton           *history_button;
 	QPlainTextEdit        *contents;
 	QList<ncfg_config_row> shown;
 	/* What a refresh read, drawn (10.1110). */

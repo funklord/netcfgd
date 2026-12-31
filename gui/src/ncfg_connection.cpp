@@ -16,6 +16,8 @@ extern "C" {
 #include "ncfg_wgquick.h"
 }
 
+#include <cstdlib>
+#include <QDateTime>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QLoggingCategory>
@@ -3708,6 +3710,106 @@ bool ncfg_connection::configs(QList<ncfg_config_row> *out, QString *error)
 	}
 	ncfg_configs_free(&answer);
 	return true;
+}
+
+/* What a call that failed said. */
+static bool failed_with(const char *message, QString *error)
+{
+	if (error) {
+		*error = QString::fromUtf8(message);
+	}
+	return false;
+}
+
+bool ncfg_connection::config_history(QList<ncfg_past_config_row> *out, bool *undo, QString *error)
+{
+	char                message[NCFG_ERROR_MAX] = "not connected";
+	ncfg_past_configs_t answer = {};
+
+	out->clear();
+	*undo = false;
+	if (!client || !ncfg_client_config_history(client, &answer, message, sizeof(message))) {
+		return failed_with(message, error);
+	}
+	*undo = answer.undo != 0;
+	for (size_t i = 0; i < answer.count; i++) {
+		ncfg_past_config_row row;
+
+		row.number = answer.items[i].number;
+		row.time = answer.items[i].time;
+		row.who = QString::fromUtf8(answer.items[i].who);
+		row.files = QString::fromUtf8(answer.items[i].files)
+		                .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+		out->append(row);
+	}
+	ncfg_past_configs_free(&answer);
+	return true;
+}
+
+bool ncfg_connection::config_difference(qint64 number, const QByteArray &backup, QString *out,
+    QString *error)
+{
+	char            message[NCFG_ERROR_MAX] = "not connected";
+	ncfg_snapshot_t now = {};
+	ncfg_snapshot_t then = {};
+
+	const bool read = client
+	    && (number > 0 ? ncfg_client_config_snapshot(client, number, &then, nullptr, message, sizeof(message))
+	                   : ncfg_snapshot_untar(backup.constData(), static_cast<size_t>(backup.size()), &then,
+	                                         message, sizeof(message)))
+	    && ncfg_client_config_snapshot(client, 0, &now, nullptr, message, sizeof(message));
+	char *text = read ? ncfg_snapshot_difference(&now, &then) : nullptr;
+
+	if (text) {
+		*out = QString::fromUtf8(text);
+	} else if (read) {
+		(void)snprintf(message, sizeof(message), "out of memory");
+	}
+	free(text);
+	ncfg_snapshot_free(&now);
+	ncfg_snapshot_free(&then);
+	return text ? true : failed_with(message, error);
+}
+
+bool ncfg_connection::config_backup(QByteArray *out, QStringList *left_out, QString *error)
+{
+	char            message[NCFG_ERROR_MAX] = "not connected";
+	ncfg_snapshot_t now = {};
+	char           *left = nullptr;
+	char           *bytes = nullptr;
+	size_t          length = 0;
+
+	if (client && ncfg_client_config_snapshot(client, 0, &now, &left, message, sizeof(message))) {
+		if (now.count == 0) {
+			(void)snprintf(message, sizeof(message), "there is no configuration there to back up");
+		} else {
+			bytes = ncfg_snapshot_tar(&now, QDateTime::currentSecsSinceEpoch(), &length, message,
+			                          sizeof(message));
+		}
+	}
+	const bool made = bytes != nullptr;
+	if (made) {
+		*out = QByteArray(bytes, static_cast<qsizetype>(length));
+		*left_out = QString::fromUtf8(left).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+	}
+	free(bytes);
+	free(left);
+	ncfg_snapshot_free(&now);
+	return made ? true : failed_with(message, error);
+}
+
+bool ncfg_connection::config_restore(qint64 number, const QByteArray &backup, unsigned seconds,
+    QString *error)
+{
+	char            message[NCFG_ERROR_MAX] = "not connected";
+	ncfg_snapshot_t then = {};
+	const bool      done = client
+	    && (number > 0 || ncfg_snapshot_untar(backup.constData(), static_cast<size_t>(backup.size()), &then,
+	                                          message, sizeof(message)))
+	    && ncfg_client_config_restore(client, number, &then, seconds, message, sizeof(message));
+
+	ncfg_snapshot_free(&then);
+	return done ? true : failed_with(message, error);
 }
 
 bool ncfg_connection::written_by_hand(const QString &drop_in)

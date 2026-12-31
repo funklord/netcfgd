@@ -4095,6 +4095,16 @@ live:
 		timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c \
 			"NCFG_COUNTS_NAMESPACE=1 gui/tests/build/firewall_import/firewall_import"; \
 	fi
+	@# A past configuration and a backup restored from the window (10.1165), likewise.
+	@case "$(firstword $(MAKEFLAGS))" in -*) ;; *[nt]*) exit 0 ;; esac; \
+	if command -v qmake6 >/dev/null 2>&1; then \
+		mkdir -p gui/tests/build/config_restore && \
+		( cd gui/tests/build/config_restore && qmake6 ../../config_restore.pro >/dev/null && \
+		  $(MAKE) --no-print-directory >/dev/null ) || \
+			{ echo "live: config_restore does not build against this tree" >&2; exit 1; }; \
+		timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c \
+			"NCFG_COUNTS_NAMESPACE=1 gui/tests/build/config_restore/config_restore"; \
+	fi
 	@# The window logging in to somebody else's machine (10.1049): the probe is
 	@# built outside the namespace, as above, and the script makes that machine.
 	@case "$(firstword $(MAKEFLAGS))" in -*) ;; *[nt]*) exit 0 ;; esac; \

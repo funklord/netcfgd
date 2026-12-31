@@ -35,6 +35,7 @@
 #include <stddef.h>
 
 #include "ncfg_json.h"
+#include "ncfg_snapshot.h"
 
 /* Long enough for a diagnostic that names a path, which is the longest thing
  * that goes in one. */
@@ -2848,6 +2849,36 @@ int ncfg_client_visitor_let(ncfg_client_t *client, const char *name, ncfg_visito
  * these two won".
  */
 int ncfg_client_configs(ncfg_client_t *client, ncfg_configs_t *out, char *err, size_t err_size);
+
+/* One configuration that stood, kept whole (10.1164). */
+typedef struct {
+	int64_t number;
+	int64_t time;   /* seconds since the epoch */
+	char   *who;    /* "" where the files were edited rather than a change asked for */
+	char   *files;  /* what differed from the one before, a line each */
+} ncfg_past_config_t;
+
+typedef struct {
+	ncfg_past_config_t *items;  /* the newest first */
+	size_t              count;
+	int                 undo;   /* whether a restore now could be given a window */
+} ncfg_past_configs_t;
+
+void ncfg_past_configs_free(ncfg_past_configs_t *past);
+/* Needs `view`. */
+int ncfg_client_config_history(ncfg_client_t *client, ncfg_past_configs_t *out, char *err,
+    size_t err_size);
+
+/* The one kept as NUMBER, or for 0 the configuration there is now. LEFT_OUT, which may be
+ * NULL, is what it names and has not, a line each, the caller's to free. Needs `view`, and
+ * uid 0 there where one of its files is closed to others. */
+int ncfg_client_config_snapshot(ncfg_client_t *client, int64_t number, ncfg_snapshot_t *out,
+    char **left_out, char *err, size_t err_size);
+
+/* The one kept as NUMBER put back, or, with NUMBER 0, the whole of SET; undone unless
+ * ncfg_client_confirm() follows within SECONDS, for which 0 is no window. Needs `root`. */
+int ncfg_client_config_restore(ncfg_client_t *client, int64_t number, const ncfg_snapshot_t *set,
+    unsigned seconds, char *err, size_t err_size);
 
 /*
  * Write what this machine is running into a profile, and select it. Needs

@@ -4,6 +4,7 @@
 #include "config_view.h"
 
 #include "draft_dialog.h"
+#include "history_dialog.h"
 #include "in_window.h"
 #include "ncfg_connection.h"
 #include "table_view.h"
@@ -48,6 +49,15 @@ ncfg_config_view::ncfg_config_view(ncfg_connection *connection, QWidget *parent)
 	draft_button->hide();
 	table->add_control(draft_button);
 	connect(draft_button, &QPushButton::clicked, this, &ncfg_config_view::ask_draft);
+
+	/* **There with no configuration too**: that is a machine with a new disk,
+	 * which is who a backup is for. */
+	history_button = new QPushButton(tr("Past configurations and backup..."), this);
+	history_button->setObjectName(QStringLiteral("config_history"));
+	history_button->setToolTip(tr("Go back to a configuration this machine had, save this one to a "
+	                              "file, or restore one from a file."));
+	table->add_control(history_button);
+	connect(history_button, &QPushButton::clicked, this, &ncfg_config_view::show_history);
 
 	contents = new QPlainTextEdit(this);
 	contents->setObjectName(QStringLiteral("config_contents"));
@@ -161,6 +171,18 @@ void ncfg_config_view::ask_draft()
 			emit changed();
 			refresh();
 		}
+	});
+	ncfg_open(dialog);
+}
+
+void ncfg_config_view::show_history()
+{
+	auto *dialog = new ncfg_history_dialog(connection, this);
+
+	dialog->setAttribute(Qt::WA_DeleteOnClose);
+	connect(dialog, &ncfg_history_dialog::changed, this, [this]() {
+		refresh();
+		emit changed();
 	});
 	ncfg_open(dialog);
 }

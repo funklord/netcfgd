@@ -1280,6 +1280,14 @@ struct ncfg_config_row {
 	bool    removable = false;
 };
 
+/* One configuration that stood, kept whole (10.1164). */
+struct ncfg_past_config_row {
+	qint64      number = 0;
+	qint64      time = 0; /* seconds since the epoch */
+	QString     who;      /* empty where the files were edited by hand */
+	QStringList files;    /* what differed from the one before */
+};
+
 struct ncfg_explain_row {
 	/* `desired`, `observed`, `ownership`, `guard`, `drift`, `next`. Not an
 	 * enum: the daemon owns this vocabulary and a client that mapped it to a
@@ -1864,6 +1872,17 @@ public:
 	 * these two won" -- which is why a view draws them in it rather than
 	 * sorting by name. */
 	bool configs(QList<ncfg_config_row> *out, QString *error);
+	/* The past ones, the newest first; `undo`, whether a restore now could be
+	 * undone by itself. Needs `view` (10.1165). */
+	bool config_history(QList<ncfg_past_config_row> *out, bool *undo, QString *error);
+	/* What going back to the one kept as `number`, or for 0 to `backup`, would
+	 * change, as text; empty for nothing. */
+	bool config_difference(qint64 number, const QByteArray &backup, QString *out, QString *error);
+	/* The configuration there is now, as a tar, and what it has not in it. */
+	bool config_backup(QByteArray *out, QStringList *left_out, QString *error);
+	/* `number`, or for 0 `backup`, put back; undone unless confirm() follows in
+	 * `seconds`, 0 for no window. Needs `root`. */
+	bool config_restore(qint64 number, const QByteArray &backup, unsigned seconds, QString *error);
 	/*
 	 * Whether an existing block is one a client may change: false where the
 	 * drop-in named for it is among the configuration files, true where it is
