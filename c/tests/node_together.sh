@@ -195,6 +195,29 @@ ncfg config publish "$R/estate3.conf" > "$R/publish3.out" 2>&1
 [ $? -ne 0 ] && grep -q "each host's own" "$R/publish3.out"
 check $? "a file saying what is each host's own is not published"
 
+# ---- another host's configuration backed up and restored (project.md 10.1164). A file of
+# some size, as a request and an answer over a line go in pieces (10.695).
+{ seq 1 6000 | sed 's/^/# line /'; printf 'device "d9" { kind = "dummy" }\n'; } > "$R/h2/etc/conf.d/long.conf"
+cp -r "$R/h2/etc" "$R/h2-before"
+ncfg config backup "$R/h2.tar" --at h2 > "$R/backup.out" 2>&1 &&
+	tar -xOf "$R/h2.tar" conf.d/long.conf | cmp -s - "$R/h2-before/conf.d/long.conf"
+check $? "another host's configuration is backed up whole"
+rm "$R/h2/etc/conf.d/long.conf"
+echo '# extra' > "$R/h2/etc/conf.d/extra.conf"
+ncfg config restore "$R/h2.tar" --at h2 --confirm-within 100 > "$R/restore.out" 2>&1 &&
+	diff -r "$R/h2/etc" "$R/h2-before" && grep -q 'ncfg confirm --at' "$R/restore.out"
+check $? "  and restored there, under a window"
+wait_for 40 ncfg revert --at h2 && [ -e "$R/h2/etc/conf.d/extra.conf" ] &&
+	[ ! -e "$R/h2/etc/conf.d/long.conf" ]
+check $? "  which puts every file back"
+mkdir -p "$R/hook/conf.d"
+lan 0 2 | sed 's/^}/\tpost_up {\n\t\ttrue\n\t}\n}/' > "$R/hook/conf.d/lan.conf"
+tar -C "$R/hook" -cf "$R/hook.tar" conf.d/lan.conf
+ncfg config restore "$R/hook.tar" --at h2 > "$R/hook.out" 2>&1
+[ $? -ne 0 ] && grep -q 'uid 0' "$R/hook.out" && [ -e "$R/h2/etc/conf.d/extra.conf" ]
+check $? "  and one that brings a hook is refused from here, with nothing changed"
+rm -f "$R/h2/etc/conf.d/extra.conf"
+
 # ---- $1 a directory, $2 the network every host is to be in
 renumber() {
 	for i in here:1 h2:2 h3:3; do
@@ -275,7 +298,7 @@ wait_for 60 all_at 1
 check $? "  and, with nobody to say that it stands, each puts it back"
 
 if [ $failed -ne 0 ]; then
-	for f in h1/log h2/log h3/log user.log same.out differ.out every.out publish1.out publish2.out versions.out move.out broken.out stopped.out cut.out gone.out; do sed "s|^|  $f: |" "$R/$f" 2>/dev/null | tail -25; done
+	for f in h1/log h2/log h3/log user.log same.out differ.out every.out publish1.out publish2.out versions.out backup.out restore.out hook.out move.out broken.out stopped.out cut.out gone.out; do sed "s|^|  $f: |" "$R/$f" 2>/dev/null | tail -25; done
 	echo "node_together: some checks FAILED"
 	exit 1
 fi

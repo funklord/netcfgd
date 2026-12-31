@@ -127,6 +127,14 @@ check "  confirmed, it is kept as the third" "$(until_is 100 3 kept)" "3"
 ncfg config restore 3 >"$work/same.out"
 check "one that is there already changes nothing" "$(grep -c 'nothing was changed' "$work/same.out")" "1"
 
+echo '# only a comment' >"$work/etc/netcfgd.conf"
+ncfg config restore 3 --confirm-within 4 >/dev/null
+check "a restore that changes no more than a comment" "$(cat "$work/etc/netcfgd.conf")" \
+	"# the machine, as it was"
+check "  goes back as well where nobody confirms" \
+	"$(until_is 200 '# only a comment' cat "$work/etc/netcfgd.conf")" "# only a comment"
+echo '# the machine, as it was' >"$work/etc/netcfgd.conf"
+
 # ---- a disk that died
 
 ncfg config backup "$work/backup.tar" 2>/dev/null

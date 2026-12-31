@@ -1383,14 +1383,24 @@ static void reconcile_drift(ncfg_reconcile_t *loop, const ncfg_plan_t *plan, int
 		 * after an edit armed against the edit itself, the expiry "reverted"
 		 * onto it and put the refused change straight back (10.985).
 		 */
-		if (loop->state->together.stage == NCFG_TOGETHER_GOING && plan->action_count == 0u) {
-			/* Nothing to do here is still a part of it: undone with the others, where
-			 * one of them fails, so its file waits under a window too (0349). */
+		const int asked = config_is_new && loop->state->guard_window > 0;
+
+		if (asked ||
+		    (loop->state->together.stage == NCFG_TOGETHER_GOING && plan->action_count == 0u)) {
+			/* Whoever asked for a window was told that the files go back unless it is
+			 * confirmed, and that holds where they change nothing here: a comment, or
+			 * a device no interface uses (10.1164). For a change made together it is
+			 * undone with the others, where one of them fails (0349). */
 			ncfg_journal_init(&journal);
 			decide_arming(loop, 1, &arming);
 			arm_window(loop, restricted, &journal, &arming, report);
+			ncfg_document_free(arming.last_good);
 			ncfg_journal_free(&journal);
-		} else if (config_is_new && plan->action_count == 0u) {
+			/* Refused, which has been said: not asked for again at every pass. */
+			loop->state->guard_window = 0;
+		}
+		if (config_is_new && !report->armed && plan->action_count == 0u &&
+		    loop->state->together.stage != NCFG_TOGETHER_GOING) {
 			change_stands(loop);
 		}
 		ncfg_plan_free(restricted);

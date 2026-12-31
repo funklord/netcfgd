@@ -7241,7 +7241,10 @@ profile, probe or include closed to others closes the snapshot to all but uid 0 
 
 **A restore has a window of 60 s unless told otherwise**, and none where netcfgd has applied
 nothing yet, which is the new disk's case: `config_history` answers `undo` for that. Asked for
-by name there it is refused, as `config_put` refuses it (10.1057).
+by name there it is refused, as `config_put` refuses it (10.1057). **A window asked for opens
+where nothing is applied too** -- a comment restored, a device no interface uses -- as with a
+change made together (0349): until then there was none to confirm, and the files stayed although
+whoever asked had been told that they would go back. `config_put` had that fault as well.
 
 Rejected: a git repository in `/etc/netcfgd` (a dependency, and a second authority beside the
 files); keeping each file's versions (a configuration is good as a whole or not at all);

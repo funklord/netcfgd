@@ -224,6 +224,22 @@ static void past_ones(ncfg_connection *connection)
 	(void)on.choose(QStringLiteral("3"));
 	check(!on.restore->isEnabled() && on.title->text().contains(QStringLiteral("there is now")),
 	      "the one there is now is not offered", on.title->text());
+	/* Files that differ and say what is in force: undone all the same. */
+	const QByteArray stood = read_file(main_file);
+	(void)write_file(main_file, "# only a comment\ndevice \"d0\" { kind = \"dummy\" }\n");
+	(void)on.choose(QStringLiteral("2"));
+	(void)on.choose(QStringLiteral("3"));
+	on.restore->click();
+	const bool restored = read_file(main_file).startsWith("# the machine");
+	(void)until([&]() {
+		if (!on.back->isHidden()) {
+			on.back->click();
+		}
+		return on.back->isHidden();
+	});
+	check(restored && read_file(main_file).startsWith("# only a comment"),
+	      "one that changes no more than a comment is undone as well", on.said->text());
+	(void)write_file(main_file, stood);
 	dialog->close();
 }
 
