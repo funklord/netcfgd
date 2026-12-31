@@ -7185,6 +7185,55 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1178 The provider's television reaches the box {#iptv}
+
+Status:  settled 2026-12-31
+Decides: iptv
+
+A provider that sends television as multicast expects the router to ask for a channel in
+the set-top box's place and pass it on, and the provider's own router does. Behind a
+router of one's own the picture stops there, and the way out is igmpproxy and its
+configuration. Now `global { iptv { uplink = "tv0"; lan = ["lan0"] } }` does it, and the
+window's *global* page has the link and the networks.
+
+**What it is** (`c/src/backend/iptv/`, RFC 4605): a process, `netcfgd-iptv`, that asks on
+each LAN who listens, joins on the uplink what they listen to, and gives the kernel's own
+multicast router a route from the one to the others. The stream never passes through it.
+Upstream the joining is this host's ordinary membership, so the IGMP version spoken there
+is the kernel's to match; a box that names the source it wants (version 3) has that named
+to the provider, and one speaking version 2 has not.
+
+**Ours rather than igmpproxy**, for what the rest of netcfgd needs of a backend: a line
+to compare with what is wanted, networks that come and go, and no root. The kernel lets
+the socket that took its router set routes ever after, so the process gives root up before
+the first packet. It is under a thousand lines, of which the part that reads what a LAN sends has no
+socket in it and a fuzz target.
+
+**A channel ends when its last watcher leaves**: at once where version 3 says who left,
+and within two seconds where version 2 cannot, since zapping would otherwise stack
+channels on a line with room for two.
+
+**Not carried**: 239.255.255.0/24, where UPnP announces what a home has, which a proxy
+that forwards every join tells the provider; anything from the LAN up; and IPv6, for which
+no provider with such television was found. 64 channels at once.
+
+**One thing is changed outside the plan**: where the uplink checks strictly that a sender
+is answered by the same link (`rp_filter` 1), it is set to the loose check, 2, and logged.
+Television on a link of its own fails the strict one with every packet, which is the best
+known trouble with igmpproxy. It is not put back at the end: loose is Debian's default.
+
+**The firewall is the operator's**: with chains that drop, the plan names the rules, IGMP
+in on each link and the stream forward. The rig writes the rules it is told and nothing
+else.
+
+**mDNS and this share their life** (`carrier.h`): started, found, compared and stopped by
+one piece of code, which 10.1176 had for itself.
+
+**Proved**: `tests/live/iptv.sh`, a provider that sends a channel only while it hears it
+joined and boxes in namespaces, by both versions; `iptv_test`; `fuzz/igmp_report`, run
+here by random change under the sanitizers and not with libFuzzer. No provider's network
+has been tried, nor `cable_and_wifi`, nor a switch that filters multicast between.
+
 ## 10.1177 Which device uses the internet now {#device-traffic}
 
 Status:  settled 2026-12-31

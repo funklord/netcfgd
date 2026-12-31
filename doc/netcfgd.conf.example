@@ -588,6 +588,26 @@
 #	}
 #}
 
+# TELEVISION FROM THE PROVIDER, where it is sent as multicast (IPTV): the box
+# asks for a channel by joining a group, and a router passes neither the
+# asking nor the picture on unless told to. `uplink` is the interface the
+# provider sends it by, often a VLAN of its own beside the internet's, and
+# `lan` the ones with a box or a television. What igmpproxy is used for; the
+# two cannot run at once.
+#
+#   - The provider hears that a channel is wanted, and not by whom.
+#   - Over wifi an access point sends multicast at its slowest rate, so a
+#     box is best on a cable.
+#   - A firewall that drops by default needs IGMP accepted on input, on each
+#     of them, and the stream on forward; the plan names each rule missing.
+
+#global {
+#	iptv {
+#		uplink = "tv0"
+#		lan    = ["lan0"]
+#	}
+#}
+
 # MDNS BETWEEN NETWORKS, so a phone on one finds the printer, television or
 # speaker on another: AirPlay, Chromecast and network printers are found by
 # questions asked of every device on a link, which no router passes on. Two

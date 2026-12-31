@@ -362,6 +362,47 @@ static int mdns_ops(const char *firewall, const char *running, int wanted, int *
 	return warned;
 }
 
+/* A provider's television (10.1178) is planned as mDNS is; what differs is the firewall. */
+static void iptv_is_planned(void)
+{
+	static const char *const firewalls[] = { "",
+		",\"firewall\":{\"input\":{\"policy\":\"drop\"},\"forward\":{\"policy\":\"drop\"},"
+		"\"output\":{\"policy\":\"accept\"}}" };
+	size_t each;
+
+	for (each = 0; each < 2u; each++) {
+		char             message[NCFG_ERROR_MAX] = "";
+		ncfg_document_t *document = planfix_document(DEVICE("lan0") "," DEVICE("tv0"),
+		    "{\"name\":\"lan0\",\"addressing\":[]},{\"name\":\"tv0\",\"addressing\":[]}", "", firewalls[each]);
+		ncfg_observed_t *observed = planfix_observed("\"links\":[" PLANFIX_LINK("lan0", "") ","
+		    PLANFIX_LINK("tv0", "") "]");
+		ncfg_plan_t     *plan = NULL;
+		int              started = 0;
+		size_t           at;
+
+		if (document && observed) {
+			document->globals.iptv = calloc(1u, sizeof(*document->globals.iptv));
+			document->globals.iptv->uplink = strdup("tv0");
+			document->globals.iptv->lan = calloc(1u, sizeof(char *));
+			document->globals.iptv->lan[0] = strdup("lan0");
+			document->globals.iptv->lan_count = 1u;
+			plan = ncfg_plan_build(document, observed, NULL, message, sizeof(message));
+		}
+		for (at = 0; plan && at < plan->action_count; at++) {
+			started += plan->actions[at].op.kind == NCFG_OP_BACKEND_START &&
+			    plan->actions[at].op.u.backend.kind == NCFG_BACKEND_IPTV &&
+			    strcmp(plan->actions[at].op.u.backend.iface, "tv0") == 0;
+		}
+		check(started == 1, each ? "  and so it is behind a firewall that drops"
+		                         : "what carries television is started, by its uplink");
+		check(plan && !!planfix_warned(plan, "no rule accepting IGMP on lan0") == (each == 1u) &&
+		        !!planfix_warned(plan, "no rule accepting IGMP on tv0") == (each == 1u) &&
+		        !!planfix_warned(plan, "accepting television from tv0") == (each == 1u),
+		    each ? "    which is told its three rules" : "  and nothing is said of a firewall there is none of");
+		planfix_release(plan, document, observed);
+	}
+}
+
 static void mdns_is_planned(void)
 {
 #define MDNS_RUNS(served) ",\"backends\":[{\"kind\":\"mdns\",\"interface\":\"lan0\"," \
@@ -912,6 +953,7 @@ int main(void)
 	port_forwards_ride_the_table();
 	upnp_is_planned_and_warned();
 	mdns_is_planned();
+	iptv_is_planned();
 	a_forward_is_reachable_from_inside();
 	the_firewall_is_planned_with_the_table();
 	a_document_that_stops_asking_removes_the_table();

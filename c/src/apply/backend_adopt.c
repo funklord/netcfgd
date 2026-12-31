@@ -59,7 +59,7 @@
 #include "ncfg/pppoe.h"
 #include "ncfg/process.h"
 #include "ncfg/dhcp_server.h"
-#include "ncfg/mdns.h"
+#include "ncfg/carrier.h"
 #include "ncfg/upnp.h"
 #include "ncfg/ra.h"
 #include "ncfg/supplicant.h"
@@ -167,8 +167,9 @@ int ncfg_service_backend_handle(const char *run, int kind, const char *iface, ch
 		return ncfg_station_path(run, iface, ".pid", pid_path, pid_size, scratch, sizeof(scratch)) &&
 		    ncfg_station_path(run, iface, ".conf", marker, marker_size, scratch, sizeof(scratch));
 	case NCFG_BACKEND_MDNS:
-		return ncfg_mdns_pid_path(run, pid_path, pid_size, scratch, sizeof(scratch)) &&
-		    ncfg_mdns_config_path(run, marker, marker_size, scratch, sizeof(scratch));
+	case NCFG_BACKEND_IPTV:
+		return ncfg_carrier_pid_path(ncfg_carrier_of(kind), run, pid_path, pid_size, scratch, sizeof(scratch)) &&
+		    ncfg_carrier_config_path(ncfg_carrier_of(kind), run, marker, marker_size, scratch, sizeof(scratch));
 	case NCFG_BACKEND_UPNP:
 		/* One per machine, so the paths name no interface: `-f <path>` is
 		 * the marker, as dnsmasq's `-C` is (0310). */

@@ -1309,7 +1309,9 @@ typedef enum {
 	NCFG_BACKEND_STATION,
 	/* What carries mDNS between networks (10.1176), one per machine, keyed by the first
 	 * of them. Appended for the same reason. */
-	NCFG_BACKEND_MDNS
+	NCFG_BACKEND_MDNS,
+	/* What carries a provider's television to the LANs (10.1178), likewise. */
+	NCFG_BACKEND_IPTV
 } ncfg_backend_kind_t;
 
 const char *ncfg_backend_kind_name(int kind);

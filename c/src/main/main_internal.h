@@ -105,7 +105,9 @@ typedef enum {
 	 * `NCFG_STATION_PROGRAM_NAME`, and installed under no name of its own. */
 	NCFG_MAIN_PROGRAM_STATION,
 	/* What carries mDNS between networks (10.1176), started so as well. */
-	NCFG_MAIN_PROGRAM_MDNS
+	NCFG_MAIN_PROGRAM_MDNS,
+	/* And a provider's television to the LANs (10.1178). */
+	NCFG_MAIN_PROGRAM_IPTV
 } ncfg_main_program_t;
 
 /*

@@ -416,8 +416,8 @@ int ncfg_plan_planned(const ncfg_builder_t *builder, int kind, uint32_t *id);
  * firewall's, and miniupnpd started after every action on its uplink and
  * LAN interfaces, which it needs addressed to listen on. */
 void ncfg_plan_upnp(ncfg_builder_t *builder);
-/* mDNS carried between networks (10.1176), and the firewall's warning for it. */
-void ncfg_plan_mdns(ncfg_builder_t *builder);
+/* What is carried between networks (10.1176, 10.1178), and the firewall's warnings for it. */
+void ncfg_plan_carriers(ncfg_builder_t *builder);
 /*
  * The services netcfgd runs, against an `input` chain that drops by default
  * (doc/journal.md 10.620): a warning for each the operator's rules would starve.

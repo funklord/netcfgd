@@ -9,9 +9,8 @@
  *   devices may then open to each other is the firewall's, as before.
  *
  * WHAT IT IS
- *   A process of its own, `netcfgd-mdns`, the program itself under another name as the
- *   station is (station.h). Port 5353 asks for no privilege, so it runs as `nobody`
- *   from its first packet on; its pid file and configuration are root's.
+ *   A carrier (carrier.h), `netcfgd-mdns`. Port 5353 asks for no privilege, so it runs
+ *   as `nobody` from its first packet on.
  *
  * WHAT IT CHANGES IN A PACKET
  *   One bit. A question may ask to be answered to the asker alone, and the asker would
@@ -30,30 +29,11 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <sys/types.h>
 
 #define NCFG_MDNS_PROGRAM_NAME "netcfgd-mdns"
-#define NCFG_MDNS_PATH_MAX     512
-/* The most networks it is carried between, and room for their names in a line. */
-#define NCFG_MDNS_LINKS_MAX    16u
-#define NCFG_MDNS_SUMMARY_MAX  (NCFG_MDNS_LINKS_MAX * 16u)
 /* RFC 6762 17: the largest message, headers and all. */
 #define NCFG_MDNS_PACKET_MAX   9000u
 #define NCFG_MDNS_PER_SECOND   200u
-
-int ncfg_mdns_config_path(const char *run, char *out, size_t out_size, char *err, size_t err_size);
-int ncfg_mdns_pid_path(const char *run, char *out, size_t out_size, char *err, size_t err_size);
-
-/* The networks in a line, which is the whole of its configuration and what the plan
- * compares; 0 where there are not two of them, too many, or a name is no interface's. */
-int ncfg_mdns_summary(char *const *links, size_t count, char *out, size_t out_size);
-/* The line a running one was started with, or 0. */
-int ncfg_mdns_recorded(const char *run, char *out, size_t out_size);
-
-int   ncfg_mdns_start(const char *run, char *const *links, size_t count, const char *program, char *err,
-      size_t err_size);
-int   ncfg_mdns_stop(const char *run, char *err, size_t err_size);
-pid_t ncfg_mdns_running_pid(const char *run);
 
 /*
  * Whether PACKET is mDNS to be carried, its questions' "answer me alone" bits cleared in
@@ -77,7 +57,7 @@ typedef struct {
  * within the half second, nor one more than a second allows. */
 int ncfg_mdns_allowed(ncfg_mdns_lately_t *lately, const uint8_t *packet, size_t length, uint64_t now_ms);
 
-/* The program: CONFIG PID, as ncfg_mdns_start runs it. */
+/* The program, as carrier.h has it. */
 int ncfg_mdns_main(int argc, char **argv);
 
 #endif /* NCFG_MDNS_H */

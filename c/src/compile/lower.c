@@ -19,7 +19,7 @@
 #include "lower_internal.h"
 
 #include "ncfg/base.h"
-#include "ncfg/mdns.h"
+#include "ncfg/carrier.h"
 #include "ncfg/value.h"
 
 /*
@@ -937,6 +937,52 @@ static void check_upnp(ncfg_lower_ctx_t *ctx)
 	}
 }
 
+static int has_interface(const ncfg_document_t *document, const char *name)
+{
+	size_t at;
+
+	for (at = 0; at < document->interface_count; at++) {
+		if (document->interfaces[at].name && strcmp(document->interfaces[at].name, name) == 0) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* `iptv` (10.1178) names interfaces of this machine's, each once. */
+static void check_iptv(ncfg_lower_ctx_t *ctx)
+{
+	const ncfg_upnp_t *iptv = ctx->document->globals.iptv;
+	size_t             at;
+	size_t             one;
+
+	if (!iptv || !iptv->uplink) {
+		return;
+	}
+	ctx->source = ctx->iptv_source;
+	if (iptv->lan_count >= NCFG_CARRIER_LINKS_MAX) {
+		ncfg_diag(ctx, ctx->iptv_span, "`iptv` carries television to at most %u networks",
+		    NCFG_CARRIER_LINKS_MAX - 1u);
+	}
+	if (!has_interface(ctx->document, iptv->uplink)) {
+		ncfg_diag(ctx, ctx->iptv_span, "`iptv` takes television from `%s`, which has no `interface` block",
+		    iptv->uplink);
+	}
+	for (at = 0; at < iptv->lan_count; at++) {
+		if (!has_interface(ctx->document, iptv->lan[at])) {
+			ncfg_diag(ctx, ctx->iptv_span, "`iptv` carries television to `%s`, which has no `interface` "
+			    "block", iptv->lan[at]);
+		} else if (strcmp(iptv->lan[at], iptv->uplink) == 0) {
+			ncfg_diag(ctx, ctx->iptv_span, "`iptv` carries television from `%s` to itself", iptv->uplink);
+		}
+		for (one = 0; one < at; one++) {
+			if (strcmp(iptv->lan[one], iptv->lan[at]) == 0) {
+				ncfg_diag(ctx, ctx->iptv_span, "`iptv` names `%s` twice", iptv->lan[at]);
+			}
+		}
+	}
+}
+
 /* `mdns_between` (10.1176) names networks of this machine's, two or more, and none that
  * leads to the internet. */
 static void check_mdns(ncfg_lower_ctx_t *ctx)
@@ -949,9 +995,9 @@ static void check_mdns(ncfg_lower_ctx_t *ctx)
 		return;
 	}
 	ctx->source = ctx->mdns_source;
-	if (globals->mdns_between_count < 2u || globals->mdns_between_count > NCFG_MDNS_LINKS_MAX) {
+	if (globals->mdns_between_count < 2u || globals->mdns_between_count > NCFG_CARRIER_LINKS_MAX) {
 		ncfg_diag(ctx, ctx->mdns_span, "`mdns_between` carries mDNS between networks, so it names two "
-		    "interfaces or more, and at most %u: `mdns_between = [\"lan0\", \"iot0\"]`", NCFG_MDNS_LINKS_MAX);
+		    "interfaces or more, and at most %u: `mdns_between = [\"lan0\", \"iot0\"]`", NCFG_CARRIER_LINKS_MAX);
 	}
 	for (at = 0; at < globals->mdns_between_count; at++) {
 		const char             *name = globals->mdns_between[at];
@@ -1958,6 +2004,7 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	apply_switches(&ctx, switches, switch_count);
 	check_upnp(&ctx);
 	check_mdns(&ctx);
+	check_iptv(&ctx);
 	check_shared_radio(&ctx, mesh_spans, mesh_span_count);
 	check_vlan_bridges(&ctx, vlan_points, vlan_point_count);
 	check_login_ports(&ctx, login_points, login_point_count);

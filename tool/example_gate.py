@@ -91,7 +91,8 @@ EXPECTED_INCOMPLETE = {
 	# Expanded against a cable and a radio, and refused where there are none
 	# (10.1040); lower_test compiles it, and the shipped profiles, over a laptop.
 	'global {\n\tcable_and_wifi = "switch"',
-	# The networks it names, each an `interface` block's (10.1176).
+	# The networks each names, every one an `interface` block's (10.1176, 10.1178).
+	'global {\n\tiptv {',
 	'global {\n\tmdns_between = [',
 	# Joins the interface in the block above it (10.1066).
 	'translation "wan0" {',

@@ -902,6 +902,9 @@ struct ncfg_globals {
 	 * interfaces as the client joins them, "lan0, lan1". */
 	QString upnp_uplink;
 	QString upnp_lan;
+	/* A provider's television (10.1178): from where, empty for off, and to where. */
+	QString     iptv_uplink;
+	QStringList iptv_lan;
 	/* The networks mDNS is carried between (10.1176); none is off. */
 	QStringList mdns_between;
 	/* Flow offload (0319): "software", "hardware", empty for off. */

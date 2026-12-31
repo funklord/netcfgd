@@ -3080,6 +3080,8 @@ typedef struct {
 	ncfg_connectivity_policy_t connectivity;
 	/* UPnP and NAT-PMP, or NULL for off (0310). */
 	ncfg_upnp_t               *upnp;
+	/* A provider's television carried from `uplink` to `lan` (10.1178), or NULL for off. */
+	ncfg_upnp_t               *iptv;
 	/* The interfaces mDNS is carried between (10.1176); none is off. */
 	char                     **mdns_between;
 	size_t                     mdns_between_count;

@@ -3124,6 +3124,8 @@ static const ncfg_field_t globals_fields[] = {
 	 * byte for byte what it was, and the Rust half's renderings with it. */
 	{ .name = "upnp", .kind = NCFG_F_OPT_STRUCT, .type = &upnp_type,
 	    .element_size = sizeof(ncfg_upnp_t), .offset = offsetof(ncfg_globals_t, upnp) },
+	{ .name = "iptv", .kind = NCFG_F_OPT_STRUCT, .type = &upnp_type,
+	    .element_size = sizeof(ncfg_upnp_t), .offset = offsetof(ncfg_globals_t, iptv) },
 	/* Absent when off, as `upnp` is. */
 	{ .name = "mdns_between", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_globals_t, mdns_between),

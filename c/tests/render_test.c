@@ -1163,6 +1163,10 @@ static void the_hostname_policy_round_trips(void)
 	    "interface iot0 { config = \"192.168.8.1/24\" }\n"
 	    "global { mdns_between = [\"lan0\", \"iot0\"] }\n",
 	    "and so do the networks mDNS is carried between (10.1176)");
+	round_trips("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "interface tv0 { config = \"dhcp\" }\n"
+	    "global {\n\tiptv {\n\t\tlan = [\"lan0\"]\n\t\tuplink = \"tv0\"\n\t}\n}\n",
+	    "and so does a provider's television (10.1178)");
 	round_trips("global {\n\tin_use {\n\t\tnfs = true\n\t\tssh = false\n\t}\n}\n",
 	    "what counts as using a link survives a round trip (10.1042)");
 	stated = rendering_of("global { in_use { ssh = false } }\n");

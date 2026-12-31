@@ -600,8 +600,8 @@ static void render_control(const ncfg_control_t *control, ncfg_buf_t *body)
 	ncfg_buf_add_text(body, "\t}\n");
 }
 
-/* `upnp { }` as written, or nothing where it is off (0310). */
-static void render_upnp(const ncfg_upnp_t *upnp, ncfg_buf_t *body)
+/* `upnp { }` or `iptv { }` as written, or nothing where it is off (0310, 10.1178). */
+static void render_upnp(const char *key, const ncfg_upnp_t *upnp, ncfg_buf_t *body)
 {
 	ncfg_render_list_t list;
 	size_t             at;
@@ -609,7 +609,7 @@ static void render_upnp(const ncfg_upnp_t *upnp, ncfg_buf_t *body)
 	if (!upnp) {
 		return;
 	}
-	ncfg_buf_add_text(body, "\tupnp {\n");
+	ncfg_buf_addf(body, "\t%s {\n", key);
 	ncfg_render_list_init(&list);
 	for (at = 0; at < upnp->lan_count; at++) {
 		ncfg_render_quote(ncfg_render_list_next(&list), upnp->lan[at]);
@@ -820,7 +820,8 @@ static void render_globals(const ncfg_document_t *document, ncfg_buf_t *text)
 	(void)ncfg_render_dns(&globals->dns, "\t", &body);
 	render_control(&globals->control, &body);
 	render_remote(&globals->remote, &body);
-	render_upnp(globals->upnp, &body);
+	render_upnp("upnp", globals->upnp, &body);
+	render_upnp("iptv", globals->iptv, &body);
 	render_in_use(globals->in_use, &body);
 	render_connectivity(&globals->connectivity, &body);
 

@@ -744,6 +744,18 @@ static void global_cases(void)
 	    "interface wan0 {\n\tconfig = \"81.0.0.1/24\"\n\tnat = true\n}\n"
 	    "global { upnp { uplink = \"wan0\" } }\n", "needs `lan",
 	    "  and a block with no LAN interfaces");
+	/* A provider's television (10.1178): both ends, each ours, each once. */
+	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "global { iptv { lan = \"lan0\" } }\n", "`iptv` needs `lan", "television from nowhere is refused");
+	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "global { iptv { lan = \"lan0\"; uplink = \"tv0\" } }\n", "has no `interface` block",
+	    "  and from what the document does not have");
+	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "global { iptv { lan = \"lan0\"; uplink = \"lan0\" } }\n", "to itself", "  and to itself");
+	refuses("interface lan0 { config = \"192.168.7.1/24\" }\ninterface tv0 { config = \"dhcp\" }\n"
+	    "global { iptv { lan = [\"lan0\", \"lan0\"]; uplink = \"tv0\" } }\n", "twice", "  and to one twice");
+	refuses("global { iptv { lan = \"lan0\"; uplink = \"tv0\"; group = \"x\" } }\n", "not an iptv key",
+	    "  and a key it does not have");
 	/* mDNS between networks (10.1176): two or more, each once, each ours, none out. */
 	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
 	    "global { mdns_between = [\"lan0\"] }\n", "two interfaces or more",
@@ -3944,8 +3956,9 @@ static void interface_cases(void)
  *
  *   - `mdns_between` names two networks, and one with no `interface` block is
  *     refused on purpose (10.1176).
+ *   - `iptv` names an uplink and a LAN, likewise (10.1178).
  *
- * All eleven are correct as documentation and meaningless in isolation. A gate
+ * All twelve are correct as documentation and meaningless in isolation. A gate
  * that silently tolerated "anything that does not compile" would tolerate the
  * next real error too. `tool/example_gate.py` keeps the same list.
  */
@@ -3964,7 +3977,8 @@ static const char *const expected_incomplete[] = {
 	/* The htb classes' device, declared in the block above it (10.1008). */
 	"firewall {\n\tpostrouting {\n\t\tpolicy = \"accept\"\n\t\tcontinue \"sip\"",
 	"global {\n\tcable_and_wifi = \"switch\"",
-	/* The networks it names, each an `interface` block's (10.1176). */
+	/* The networks each names, every one an `interface` block's (10.1176, 10.1178). */
+	"global {\n\tiptv {",
 	"global {\n\tmdns_between = [",
 	/* Its interface and its firewall are the blocks above it (10.1066). */
 	"translation \"wan0\" {",

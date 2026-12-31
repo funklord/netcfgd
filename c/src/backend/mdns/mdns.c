@@ -1,17 +1,15 @@
 /*
- * mdns.c -- mDNS carried between this router's networks: its files, its start and stop,
- * and the program that carries it (project.md 10.1176, `mdns.h`).
+ * mdns.c -- mDNS carried between this router's networks, by a carrier (project.md
+ * 10.1176, `mdns.h`, `carrier.h`).
  *
  * A socket for each network and family, bound to the link and to the group's own
  * address: what is sent to this host alone is left to whatever answers mDNS here, and
  * nothing arrives by another link. What is read on one is sent on the others.
  */
-#include "../backend_internal.h"
-
 #include "ncfg/base.h"
+#include "ncfg/carrier.h"
 #include "ncfg/log.h"
 #include "ncfg/mdns.h"
-#include "ncfg/process.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -19,195 +17,16 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <signal.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
-#include <time.h>
 #include <unistd.h>
 
 #define MDNS_PORT          5353
-#define MDNS_PATIENCE_MS   3000
-#define MDNS_STEP_MS       25
-/* How often a link that went or came is looked for. */
-#define MDNS_LOOK_MS       5000
 /* RFC 6762 6: an answer is not repeated within a second, a probe comes each 250 ms. */
 #define MDNS_AGAIN_MS      500u
 #define MDNS_HEADER        12u
 #define MDNS_QUESTIONS_MAX 256u
-
-/* ---- its files ------------------------------------------------------------ */
-
-int ncfg_mdns_config_path(const char *run, char *out, size_t out_size, char *err, size_t err_size)
-{
-	return ncfg_backend_path(out, out_size, run, "mdns", "between", ".conf", err, err_size);
-}
-
-int ncfg_mdns_pid_path(const char *run, char *out, size_t out_size, char *err, size_t err_size)
-{
-	return ncfg_backend_path(out, out_size, run, "mdns", "between", ".pid", err, err_size);
-}
-
-int ncfg_mdns_summary(char *const *links, size_t count, char *out, size_t out_size)
-{
-	size_t used = 0;
-	size_t at;
-
-	if (!links || count < 2u || count > NCFG_MDNS_LINKS_MAX || !out || out_size == 0u) {
-		return 0;
-	}
-	for (at = 0; at < count; at++) {
-		const size_t length = links[at] ? strlen(links[at]) : 0u;
-
-		if (length == 0u || length >= IF_NAMESIZE || strpbrk(links[at], " \n") ||
-		    used + length + 2u > out_size) {
-			return 0;
-		}
-		if (used) {
-			out[used++] = ' ';
-		}
-		memcpy(out + used, links[at], length);
-		used += length;
-	}
-	out[used] = '\0';
-	return 1;
-}
-
-static int read_line(const char *path, char *out, size_t out_size)
-{
-	size_t length = 0;
-	char  *text = ncfg_backend_read_file(path, &length, NCFG_MDNS_SUMMARY_MAX + 2u);
-	int    ok = 0;
-
-	if (text) {
-		text[strcspn(text, "\n")] = '\0';
-		ok = text[0] && strlen(text) < out_size;
-		if (ok) {
-			memcpy(out, text, strlen(text) + 1u);
-		}
-	}
-	free(text);
-	return ok;
-}
-
-int ncfg_mdns_recorded(const char *run, char *out, size_t out_size)
-{
-	char path[NCFG_MDNS_PATH_MAX];
-
-	return ncfg_mdns_config_path(run, path, sizeof(path), NULL, 0) && read_line(path, out, out_size);
-}
-
-/* ---- its start and stop --------------------------------------------------- */
-
-static void nap(int milliseconds)
-{
-	struct timespec step = { 0, (long)milliseconds * 1000000L };
-
-	(void)nanosleep(&step, NULL);
-}
-
-pid_t ncfg_mdns_running_pid(const char *run)
-{
-	char  config[NCFG_MDNS_PATH_MAX];
-	char  pid_file[NCFG_MDNS_PATH_MAX];
-	pid_t pid;
-
-	/* The configuration is the marker: a path netcfgd chose, in its argv. */
-	if (!ncfg_mdns_config_path(run, config, sizeof(config), NULL, 0) ||
-	    !ncfg_mdns_pid_path(run, pid_file, sizeof(pid_file), NULL, 0)) {
-		return 0;
-	}
-	/* Root's or the asker's until it has given root up, and after it the id it became,
-	 * as dnsmasq's is asked for (dhcp_server.c): the pid file is root's own. Where that
-	 * went with the run directory, by the configuration in its argv. */
-	pid = ncfg_process_pid_of(pid_file, config);
-	if (pid <= 0) {
-		pid = ncfg_process_pid_of_as(pid_file, config, ncfg_privilege_unprivileged_id());
-	}
-	return pid > 0 ? pid : ncfg_process_pid_by_marker_as(config, ncfg_privilege_unprivileged_id());
-}
-
-int ncfg_mdns_start(const char *run, char *const *links, size_t count, const char *program, char *err,
-    size_t err_size)
-{
-	char        dir[NCFG_MDNS_PATH_MAX];
-	char        config[NCFG_MDNS_PATH_MAX];
-	char        pid[NCFG_MDNS_PATH_MAX];
-	char        log[NCFG_MDNS_PATH_MAX];
-	char        line[NCFG_MDNS_SUMMARY_MAX + 1u];
-	const char *argv[4];
-	int         exited_ok = 0;
-	int         status = 0;
-	int         waited;
-
-	if (!ncfg_mdns_summary(links, count, line, sizeof(line) - 1u)) {
-		ncfg_error_set(err, err_size, "mDNS is carried between two networks or more, and at most %u",
-		    NCFG_MDNS_LINKS_MAX);
-		return 0;
-	}
-	if (ncfg_mdns_running_pid(run) > 0) {
-		return 1;
-	}
-	(void)strcat(line, "\n");
-	if (!ncfg_backend_join(dir, sizeof(dir), run, "mdns", err, err_size) ||
-	    !ncfg_backend_make_dir(dir, 0755, err, err_size) ||
-	    !ncfg_mdns_config_path(run, config, sizeof(config), err, err_size) ||
-	    !ncfg_mdns_pid_path(run, pid, sizeof(pid), err, err_size) ||
-	    !ncfg_backend_path(log, sizeof(log), run, "mdns", "between", ".log", err, err_size) ||
-	    !ncfg_backend_write_file(config, line, strlen(line), 0644, err, err_size)) {
-		return 0;
-	}
-	(void)unlink(pid);
-	argv[0] = NCFG_MDNS_PROGRAM_NAME;
-	argv[1] = config;
-	argv[2] = pid;
-	argv[3] = NULL;
-	if (!ncfg_backend_run(program ? program : "/proc/self/exe", argv, log, &exited_ok, &status, err,
-	        err_size)) {
-		return 0;
-	}
-	for (waited = 0; exited_ok && waited < MDNS_PATIENCE_MS; waited += MDNS_STEP_MS) {
-		if (ncfg_mdns_running_pid(run) > 0) {
-			ncfg_log_emitf("mdns", NCFG_LOG_INFO, "carrying mDNS between %s",
-			    ncfg_mdns_recorded(run, line, sizeof(line)) ? line : "the networks");
-			return 1;
-		}
-		nap(MDNS_STEP_MS);
-	}
-	ncfg_error_set(err, err_size, "what carries mDNS between networks would not start (status %d); what "
-	    "it said is in %s", status, log);
-	return 0;
-}
-
-int ncfg_mdns_stop(const char *run, char *err, size_t err_size)
-{
-	char        config[NCFG_MDNS_PATH_MAX];
-	char        pid_file[NCFG_MDNS_PATH_MAX];
-	const pid_t pid = ncfg_mdns_running_pid(run);
-	int         waited;
-
-	if (pid <= 0) {
-		return 1;
-	}
-	if (!ncfg_mdns_config_path(run, config, sizeof(config), err, err_size) ||
-	    !ncfg_process_terminate(pid, err, err_size)) {
-		return 0;
-	}
-	for (waited = 0; ncfg_process_still(pid, config); waited += MDNS_STEP_MS) {
-		if (waited >= MDNS_PATIENCE_MS) {
-			ncfg_error_set(err, err_size, "what carries mDNS is still running %d ms after SIGTERM",
-			    MDNS_PATIENCE_MS);
-			return 0;
-		}
-		nap(MDNS_STEP_MS);
-	}
-	if (ncfg_mdns_pid_path(run, pid_file, sizeof(pid_file), NULL, 0)) {
-		(void)unlink(pid_file);
-	}
-	(void)unlink(config);
-	return 1;
-}
 
 /* ---- a packet ------------------------------------------------------------- */
 
@@ -302,22 +121,6 @@ typedef struct {
 	int      fd[2];   /* IPv4's, IPv6's; -1 for none */
 	int      said;    /* that it could not be opened has been said */
 } mdns_link_t;
-
-static int stop_pipe[2] = { -1, -1 };
-
-static void asked_to_stop(int signal_number)
-{
-	(void)signal_number;
-	(void)!write(stop_pipe[1], "x", 1);
-}
-
-static uint64_t now_ms(void)
-{
-	struct timespec now;
-
-	(void)clock_gettime(CLOCK_MONOTONIC, &now);
-	return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
-}
 
 /* The group's address on this link, for either family. */
 static socklen_t group_of(int ipv6, unsigned index, struct sockaddr_storage *out)
@@ -471,7 +274,7 @@ static void carry_one(mdns_link_t *links, size_t count, size_t on, int six, cons
 	}
 	if ((size_t)got > NCFG_MDNS_PACKET_MAX || port_of(&from) != MDNS_PORT || is_ours(ours, &from) ||
 	    !ncfg_mdns_carry(packet, (size_t)got) ||
-	    !ncfg_mdns_allowed(lately, packet, (size_t)got, now_ms())) {
+	    !ncfg_mdns_allowed(lately, packet, (size_t)got, ncfg_carrier_now_ms())) {
 		ncfg_log_emitf("mdns", NCFG_LOG_DEBUG, "%zd bytes heard on %s and not carried", got, links[on].name);
 		return;
 	}
@@ -490,15 +293,15 @@ static void carry_one(mdns_link_t *links, size_t count, size_t on, int six, cons
 	}
 }
 
-static int carry_until_stopped(mdns_link_t *links, size_t count)
+static int carry_until_stopped(mdns_link_t *links, size_t count, int stop)
 {
 	static ncfg_mdns_lately_t lately;
 	struct ifaddrs           *ours = NULL;
 	uint64_t                  look_at = 0;
 
 	for (;;) {
-		struct pollfd   fds[1u + 2u * NCFG_MDNS_LINKS_MAX];
-		const uint64_t  now = now_ms();
+		struct pollfd   fds[1u + 2u * NCFG_CARRIER_LINKS_MAX];
+		const uint64_t  now = ncfg_carrier_now_ms();
 		size_t          at;
 
 		if (now >= look_at) {
@@ -508,9 +311,9 @@ static int carry_until_stopped(mdns_link_t *links, size_t count)
 				ours = NULL;
 			}
 			(void)getifaddrs(&ours);
-			look_at = now + MDNS_LOOK_MS;
+			look_at = now + NCFG_CARRIER_LOOK_MS;
 		}
-		fds[0].fd = stop_pipe[0];
+		fds[0].fd = stop;
 		fds[0].events = POLLIN;
 		fds[0].revents = 0;
 		for (at = 0; at < 2u * count; at++) {
@@ -533,56 +336,31 @@ static int carry_until_stopped(mdns_link_t *links, size_t count)
 	}
 }
 
+static mdns_link_t carried[NCFG_CARRIER_LINKS_MAX];
+static size_t      carried_count;
+
+static int prepare(char names[][IF_NAMESIZE], size_t count, char *err, size_t err_size)
+{
+	size_t at;
+
+	(void)err;
+	(void)err_size;
+	for (at = 0; at < count; at++) {
+		carried[at].fd[0] = carried[at].fd[1] = -1;
+		(void)snprintf(carried[at].name, sizeof(carried[at].name), "%s", names[at]);
+	}
+	carried_count = count;
+	/* Before root is given up: a kernel before 5.7 binds to a link for root alone. */
+	look_at_links(carried, count);
+	return 1;
+}
+
+static int carry(int stop)
+{
+	return carry_until_stopped(carried, carried_count, stop);
+}
+
 int ncfg_mdns_main(int argc, char **argv)
 {
-	mdns_link_t      links[NCFG_MDNS_LINKS_MAX];
-	size_t           count = 0;
-	char             line[NCFG_MDNS_SUMMARY_MAX + 1u];
-	char             text[32];
-	char             err[NCFG_ERROR_MAX] = "";
-	char            *rest = NULL;
-	char            *name;
-	struct sigaction stops;
-	pid_t            child;
-	int              length;
-
-	if (argc != 3) {
-		(void)fprintf(stderr, NCFG_MDNS_PROGRAM_NAME ": CONFIG PID, as netcfgd starts it\n");
-		return 2;
-	}
-	ncfg_log_accept_from_env();
-	if (!read_line(argv[1], line, sizeof(line))) {
-		ncfg_log_emitf("mdns", NCFG_LOG_ERROR, "not started: %s names no networks", argv[1]);
-		return 1;
-	}
-	for (name = strtok_r(line, " ", &rest); name && count < NCFG_MDNS_LINKS_MAX; name = strtok_r(NULL, " ", &rest)) {
-		memset(&links[count], 0, sizeof(links[count]));
-		links[count].fd[0] = links[count].fd[1] = -1;
-		(void)snprintf(links[count++].name, sizeof(links[0].name), "%s", name);
-	}
-	/* Detached, as every backend the daemon starts: the parent waits for nothing more. */
-	child = fork();
-	if (child != 0) {
-		return child < 0;
-	}
-	(void)setsid();
-	if (pipe(stop_pipe) != 0) {
-		_exit(1);
-	}
-	memset(&stops, 0, sizeof(stops));
-	stops.sa_handler = asked_to_stop;
-	(void)sigaction(SIGTERM, &stops, NULL);
-	(void)sigaction(SIGINT, &stops, NULL);
-	(void)signal(SIGHUP, SIG_IGN);
-	(void)signal(SIGPIPE, SIG_IGN);
-	/* Before root is given up: a kernel before 5.7 binds to a link for root alone. */
-	look_at_links(links, count);
-	length = snprintf(text, sizeof(text), "%ld\n", (long)getpid());
-	if (!ncfg_backend_write_file(argv[2], text, (size_t)length, 0644, err, sizeof(err)) ||
-	    !ncfg_privilege_shed(NULL, err, sizeof(err))) {
-		ncfg_log_emitf("mdns", NCFG_LOG_ERROR, "not started: %s", err);
-		(void)unlink(argv[2]);
-		_exit(1);
-	}
-	_exit(carry_until_stopped(links, count));
+	return ncfg_carrier_main(argc, argv, prepare, carry);
 }

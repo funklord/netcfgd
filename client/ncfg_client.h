@@ -2148,6 +2148,10 @@ typedef struct {
 	 * it is off, and the LAN interfaces it listens on, comma-separated. */
 	char *upnp_uplink;
 	char *upnp_lan;
+	/* A provider's television (10.1178): where it comes from, empty for off, and the
+	 * networks it is carried to, ", "-joined. */
+	char *iptv_uplink;
+	char *iptv_lan;
 	/* The networks mDNS is carried between (10.1176), ", "-joined; empty for off. */
 	char *mdns_between;
 	/* Flow offload (0319): "software", "hardware", or empty where it is off. */

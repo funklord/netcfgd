@@ -4,6 +4,8 @@
  */
 #include "ncfg/mdns.h"
 
+#include "ncfg/carrier.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -74,12 +76,12 @@ static void how_it_is_kept(void)
 {
 	char *two[] = { (char *)"lan0", (char *)"iot0" };
 	char *space[] = { (char *)"lan0", (char *)"a b" };
-	char  line[NCFG_MDNS_SUMMARY_MAX];
+	char  line[NCFG_CARRIER_LINE_MAX];
 
-	check(ncfg_mdns_summary(two, 2, line, sizeof(line)) && strcmp(line, "lan0 iot0") == 0,
+	check(ncfg_carrier_line(two, 2, line, sizeof(line)) && strcmp(line, "lan0 iot0") == 0,
 	    "the networks are kept as one line");
-	check(!ncfg_mdns_summary(two, 1, line, sizeof(line)) && !ncfg_mdns_summary(space, 2, line, sizeof(line)) &&
-	        !ncfg_mdns_summary(two, 2, line, 8),
+	check(!ncfg_carrier_line(two, 1, line, sizeof(line)) && !ncfg_carrier_line(space, 2, line, sizeof(line)) &&
+	        !ncfg_carrier_line(two, 2, line, 8),
 	    "one network, a name with a space and a line that does not fit are refused");
 }
 

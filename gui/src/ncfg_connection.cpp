@@ -2221,6 +2221,8 @@ bool ncfg_connection::globals(ncfg_globals *out, QString *error)
 	out->regdom = from_c(found.regdom);
 	out->upnp_uplink = from_c(found.upnp_uplink);
 	out->upnp_lan = from_c(found.upnp_lan);
+	out->iptv_uplink = from_c(found.iptv_uplink);
+	out->iptv_lan = from_c(found.iptv_lan).split(QStringLiteral(", "), Qt::SkipEmptyParts);
 	out->mdns_between = from_c(found.mdns_between).split(QStringLiteral(", "), Qt::SkipEmptyParts);
 	out->flow_offload = from_c(found.flow_offload);
 	out->locked = from_c(found.locked).split(QStringLiteral(", "), Qt::SkipEmptyParts);

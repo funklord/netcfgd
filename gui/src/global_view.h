@@ -83,6 +83,9 @@ private slots:
 	/* Carry mDNS between the networks ticked (10.1176), or remove this tab's file for
 	 * none. */
 	void set_mdns();
+	/* Carry a provider's television from the uplink to the networks ticked (10.1178), or
+	 * remove this tab's file for neither. */
+	void set_iptv();
 	/* Write the flow offload chosen, or remove this tab's file for off. */
 	void set_offload();
 	/* The hostname chosen: left alone, the lease's, or the name typed. */
@@ -133,6 +136,11 @@ private:
 	ncfg_word_checks *mdns_between;
 	QHBoxLayout      *mdns_row = nullptr;
 	bool              mdns_ours = false;
+	/* And the ones a provider's television is carried to, likewise. */
+	qtkit_choice_edit *iptv_uplink;
+	ncfg_word_checks  *iptv_lan;
+	QHBoxLayout       *iptv_row = nullptr;
+	bool               iptv_ours = false;
 	QComboBox       *offload;
 	QPushButton     *offload_button;
 	/* Whether `50-offload` was there at the last refresh: off removes it. */

@@ -18,6 +18,7 @@
 
 #include "ncfg/log.h"
 #include "ncfg/cli.h"
+#include "ncfg/iptv.h"
 #include "ncfg/mdns.h"
 #include "ncfg/node.h"
 #include "ncfg/station.h"
@@ -107,6 +108,8 @@ int main(int argc, char **argv)
 		return ncfg_station_main(argc, argv);
 	case NCFG_MAIN_PROGRAM_MDNS:
 		return ncfg_mdns_main(argc, argv);
+	case NCFG_MAIN_PROGRAM_IPTV:
+		return ncfg_iptv_main(argc, argv);
 	case NCFG_MAIN_PROGRAM_RESCUE:
 		ncfg_log_accept_from_env();
 		return ncfg_main_rescue(argc, argv);
