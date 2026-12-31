@@ -2145,7 +2145,7 @@ static int answer_explain(ncfg_main_desk_t *desk, const ncfg_proto_subject_t *su
 	if (!explanation) {
 		return 0;
 	}
-	ncfg_explain_traffic(explanation, subject);
+	ncfg_explain_traffic(explanation, subject, desk->state->desired, desk->state->paths.run);
 	wrote = ncfg_daemon_explanation_encode(explanation, out, err, err_size);
 	ncfg_explanation_free(explanation);
 	return wrote;

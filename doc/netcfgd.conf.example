@@ -2345,6 +2345,17 @@
 #	away_from = ["Home", "eth0"]
 #}
 
+# HOW MUCH OF A DATA PLAN IS USED (10.1190). `data_limit` is what the plan behind
+# an uplink lets it carry a month, both ways together, and `data_limit_day` the
+# day it starts over, the first where it is left out. netcfgd counts, says it in
+# `ncfg explain interface wwan0`, and raises an alarm at 80, 90 and 100 per cent,
+# which the tray and the phone show. Nothing is cut off.
+
+#interface wwan0 {
+#	data_limit     = "50GB"
+#	data_limit_day = 15
+#}
+
 # A ROUTER'S SWITCH, where its driver is swconfig's -- most OpenWrt routers with
 # a built-in switch and no DSA driver: the MT7628, ar8216, b53 (10.1094). Not
 # `switch`, which is the block above. The label is what `swconfig list` names

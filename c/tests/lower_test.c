@@ -777,6 +777,14 @@ static void global_cases(void)
 	    "  and with the one that leads to the internet");
 	refuses("interface eth0 { config = \"dhcp\"; away_from = [\"Home\"] }\n", "only a WireGuard or OpenVPN tunnel",
 	    "a cable taken down at home is refused (10.1186)");
+	refuses("interface wan0 { config = \"dhcp\"; data_limit = \"50\" }\n", "not an amount of data",
+	    "an amount of data without its unit is refused (10.1190)");
+	refuses("interface wan0 { config = \"dhcp\"; data_limit = \"-5GB\" }\n", "not an amount of data",
+	    "  and one below nothing");
+	refuses("interface wan0 { config = \"dhcp\"; data_limit = \"99999999999TB\" }\n", "not an amount of data",
+	    "  and one no counter reaches");
+	refuses("interface wan0 { config = \"dhcp\"; data_limit = \"5GB\"; data_limit_day = 32 }\n", "1 to 31",
+	    "  and a day no month has");
 	refuses("global { hostname = \"a..b\" }\n", "is not a hostname",
 	    "an empty label is not a hostname");
 	/* What counts as using a link (10.1042): each a choice, an unwritten one

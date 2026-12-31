@@ -2370,6 +2370,10 @@ typedef struct {
 	/* `ipv6_token` and a guard's reason, each "" where unset (10.612). */
 	/* The places a tunnel is not wanted at (10.1186), a line for each; "" for none. */
 	char *away_from;
+	/* What a data plan lets it carry a month (10.1190), as the language writes it, "50GB", or "";
+	 * and the day it starts over, 0 where the block names none. */
+	char  data_limit[32];
+	int   data_limit_day;
 	char *ipv6_token;
 	char *guard;
 	/* The estate's zone the interface is in, "" where none (10.927). */

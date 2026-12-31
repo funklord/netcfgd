@@ -558,6 +558,38 @@ int main(int argc, char **argv)
 			        ? QStringLiteral("none") : QStringLiteral("offered"),
 			    QStringLiteral("none"), "a cable is not offered places to stay down at");
 		}
+		/* A data plan's month (10.1190): written as typed, and read back whole. */
+		{
+			const auto month = [&work] {
+				QFile file(work.path() + QStringLiteral("/etc/conf.d/interface-eth0.conf"));
+				return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll())
+				                                      : QStringLiteral("<no file>");
+			};
+			const auto says = [&month] {
+				const QString text = month();
+				return text.contains(QStringLiteral("data_limit = \"1500MB\""))
+				        && text.contains(QStringLiteral("data_limit_day = 15"))
+				    ? QStringLiteral("both") : text;
+			};
+			{
+				ncfg_interface_dialog dialog(&connection, QStringLiteral("eth0"));
+				auto *limit = widget<QLineEdit>(&dialog, "iface_data_limit");
+				auto *day = widget<QSpinBox>(&dialog, "iface_data_limit_day");
+				check(limit && day && !day->isEnabled() ? QStringLiteral("off") : QStringLiteral("on"),
+				    QStringLiteral("off"), "no limit, and no day it starts over");
+				if (limit && day) {
+					limit->setText(QStringLiteral("1500MB"));
+					day->setValue(15);
+				}
+				QMetaObject::invokeMethod(&dialog, "submit");
+				check(says(), QStringLiteral("both"), "  a data plan's month is written");
+			}
+			{
+				ncfg_interface_dialog dialog(&connection, QStringLiteral("eth0"));
+				QMetaObject::invokeMethod(&dialog, "submit");
+				check(says(), QStringLiteral("both"), "  and a save that touched nothing keeps it");
+			}
+		}
 		const QString path = work.path() + QStringLiteral("/etc/conf.d/interface-wg0.conf");
 		const auto read = [&path] {
 			QFile file(path);

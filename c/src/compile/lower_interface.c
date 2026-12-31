@@ -9,6 +9,8 @@
  * message that only said the key was unknown would leave them guessing.
  */
 #include <ctype.h>
+#include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1170,6 +1172,37 @@ static void lower_dot1x(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner,
 }
 
 /* One `key = value` directly inside an `interface` block. */
+/* An amount of data such as `50GB`, in the decimal units a plan is sold in (10.1190). */
+static int data_bytes(ncfg_lower_ctx_t *ctx, const char *text, ncfg_span_t span, int64_t *out)
+{
+	static const struct {
+		const char *unit;
+		int64_t     size;
+	} units[] = { { "TB", 1000000000000 }, { "GB", 1000000000 }, { "MB", 1000000 }, { "kB", 1000 },
+		{ "B", 1 } };
+	unsigned long long number;
+	char              *end;
+	size_t             at;
+
+	errno = 0;
+	number = text[0] >= '0' && text[0] <= '9' ? strtoull(text, &end, 10) : 0u;
+	if (number != 0u && errno == 0) {
+		while (*end == ' ') {
+			end++;
+		}
+		for (at = 0; at < sizeof(units) / sizeof(units[0]); at++) {
+			if (strcmp(end, units[at].unit) == 0 &&
+			    number <= (unsigned long long)(INT64_MAX / units[at].size)) {
+				*out = (int64_t)number * units[at].size;
+				return 1;
+			}
+		}
+	}
+	ncfg_diag(ctx, span, "`%s` is not an amount of data: a whole number and one of `kB`, `MB`, `GB`, `TB`, "
+	    "as in `50GB`, or `1500MB` for one and a half", text);
+	return 0;
+}
+
 static void lower_interface_key(ncfg_lower_ctx_t *ctx, ncfg_interface_t *interface,
     const ncfg_ast_assignment_t *assignment, ncfg_dns_policy_t *dns, int *dns_touched)
 {
@@ -1301,6 +1334,29 @@ static void lower_interface_key(ncfg_lower_ctx_t *ctx, ncfg_interface_t *interfa
 		}
 		free(interface->ipv6_token);
 		interface->ipv6_token = text;
+		return;
+	}
+	if (strcmp(key, "data_limit") == 0) {
+		char *text = ncfg_as_string(ctx, assignment->value);
+
+		if (text && data_bytes(ctx, text, assignment->span, &interface->data_limit.value)) {
+			interface->data_limit.has = 1;
+		}
+		free(text);
+		return;
+	}
+	if (strcmp(key, "data_limit_day") == 0) {
+		int64_t day;
+
+		if (ncfg_as_i64(ctx, assignment->value, &day)) {
+			if (day < 1 || day > 31) {
+				ncfg_diag(ctx, assignment->span, "`data_limit_day` is the day of the month the count "
+				    "starts over, 1 to 31; in a month without that day it is the last");
+				return;
+			}
+			interface->data_limit_day.has = 1;
+			interface->data_limit_day.value = day;
+		}
 		return;
 	}
 	if (strcmp(key, "away_from") == 0) {

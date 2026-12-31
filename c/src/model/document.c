@@ -2274,7 +2274,12 @@ static const ncfg_field_t interface_fields[] = {
 	/* Absent where a tunnel has none (10.1186). */
 	{ .name = "away_from", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_interface_t, away_from),
-	    .count_offset = offsetof(ncfg_interface_t, away_from_count) }
+	    .count_offset = offsetof(ncfg_interface_t, away_from_count) },
+	/* Absent where nobody counts what it carries (10.1190). */
+	{ .name = "data_limit", .kind = NCFG_F_OPT_INT, .flags = NCFG_FF_OMIT_EMPTY, .low = 1,
+	    .high = INT64_MAX, .offset = offsetof(ncfg_interface_t, data_limit) },
+	{ .name = "data_limit_day", .kind = NCFG_F_OPT_INT, .flags = NCFG_FF_OMIT_EMPTY, .low = 1,
+	    .high = 31, .offset = offsetof(ncfg_interface_t, data_limit_day) }
 };
 static const ncfg_type_t interface_type = TYPE("interface", interface_fields);
 

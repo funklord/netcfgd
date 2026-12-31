@@ -4045,7 +4045,9 @@
       "away_from": [
         "n-office",
         "eth0"
-      ]
+      ],
+      "data_limit": 50000000000,
+      "data_limit_day": 15
     },
     {
       "name": "p-0",

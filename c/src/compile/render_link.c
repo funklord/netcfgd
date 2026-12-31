@@ -545,6 +545,23 @@ static void render_interface_keys(const ncfg_interface_t *interface, ncfg_buf_t 
 	if (interface->preference.has) {
 		ncfg_buf_addf(body, "\tpreference = %lld\n", (long long)interface->preference.value);
 	}
+	if (interface->data_limit.has) {
+		static const struct {
+			const char *unit;
+			int64_t     size;
+		} units[] = { { "TB", 1000000000000 }, { "GB", 1000000000 }, { "MB", 1000000 }, { "kB", 1000 },
+			{ "B", 1 } };
+		size_t at = 0;
+
+		while (interface->data_limit.value % units[at].size != 0) {
+			at++;
+		}
+		ncfg_buf_addf(body, "\tdata_limit = \"%lld%s\"\n",
+		    (long long)(interface->data_limit.value / units[at].size), units[at].unit);
+	}
+	if (interface->data_limit_day.has) {
+		ncfg_buf_addf(body, "\tdata_limit_day = %lld\n", (long long)interface->data_limit_day.value);
+	}
 	if (interface->away_from_count != 0u) {
 		ncfg_render_list_t places;
 		size_t             at;

@@ -2213,6 +2213,8 @@ bool ncfg_connection::interface_config(const QString &interface, ncfg_interface_
 	out->dot1x_password = from_c(found.dot1x_password);
 	out->ipv6_token = from_c(found.ipv6_token);
 	out->zone = from_c(found.zone);
+	out->data_limit = from_c(found.data_limit);
+	out->data_limit_day = found.data_limit_day;
 	out->away_from = from_c(found.away_from).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
 	out->nat_address = from_c(found.nat_address);
 	out->nat_ipv4_only = from_c(found.nat_family) == QLatin1String("ipv4");

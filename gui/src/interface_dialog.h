@@ -136,6 +136,8 @@ private:
 	/* What netcfgd does when the machine stops matching this block. */
 	QComboBox   *on_drift;
 	QSpinBox    *preference;
+	QLineEdit   *data_limit;
+	QSpinBox    *data_limit_day;
 	QCheckBox   *enabled;
 	QCheckBox   *forwarding;
 	QCheckBox   *nat;

@@ -1069,6 +1069,9 @@ struct ncfg_interface_config {
 	QString zone;
 	/* The places a tunnel is not wanted at (10.1186). */
 	QStringList away_from;
+	/* "50GB" or empty, and the day it starts over or 0 (10.1190). */
+	QString     data_limit;
+	int         data_limit_day = 0;
 	QString nat_address; /* empty: a masquerade (10.1007) */
 	bool    nat_ipv4_only = false; /* IPv6 goes out as it is (10.1071) */
 	QString guard;

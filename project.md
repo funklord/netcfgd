@@ -7185,6 +7185,34 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1190 An uplink's data plan is counted, and told of {#data-limit}
+
+Status:  settled 2026-12-31
+Decides: data-limit
+
+`data_limit = "50GB"` on an interface, with `data_limit_day` where the plan does not start over on
+the first, has netcfgd count what the link carries. `ncfg explain interface wwan0` and the window's
+*why* say how much is gone and when it starts over, and `netcfgd.data` is an alarm at 80, 90 and
+100 per cent, which the tray, the phone and the estate show already (10.1024). Nobody on a SIM's
+or a satellite's plan could learn it before the provider said so.
+
+**Nothing is cut off**: a limit reached stops the backup nobody watches and the call somebody is in
+alike, and a counter of ours is never the provider's to the byte. `metered` (10.1185) is what asks
+programs to hold back.
+
+**Counted from the kernel's own counter**, both ways together, which starts over with each boot and
+each link made. So the record keeps where the counter stood, and of which boot and link, and a
+restart of the daemon loses nothing. It is `data-use` in the kept directory, written hourly and as a
+step is passed, for a router's flash: a power cut costs at most the hour. The count begins at the
+first look and not with what went before it, and its month is the calendar's, by the local clock;
+a clock behind the record, a router's before it has the time, starts nothing over.
+
+**By interface and not by wireless network**, though a phone's hotspot has a plan as well: the
+counter is the link's. **A daemon run without a fuzznet node counts nothing**, the look being the
+alarms' own; `ncfg explain` says that nothing is counted yet.
+
+Proved by `c/tests/data_use_test.c` and `tests/live/data_use.sh`.
+
 ## 10.1189 A sleeping device is woken from here {#wake}
 
 Status:  settled 2026-12-31

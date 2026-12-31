@@ -143,6 +143,8 @@ static void an_explanation_says_both_ways(void)
 	ncfg_proto_subject_t   subject;
 	ncfg_explanation_t    *explanation;
 	ncfg_observed_t       *observed;
+	ncfg_interface_t       interface;
+	ncfg_document_t        document;
 	char                   why[NCFG_ERROR_MAX];
 
 	observed = ncfg_observed_read(observation, strlen(observation), why, sizeof(why));
@@ -158,14 +160,28 @@ static void an_explanation_says_both_ways(void)
 		          "received 1042 bytes in 3 packets, 1 errors, 2 dropped") == 1 &&
 		        traffic_in(explanation, "sent 98 bytes in 4 packets, 5 errors, 6 dropped") == 1,
 		    "and with them there is a fact for each way");
-		ncfg_explain_traffic(explanation, &subject);
+		ncfg_explain_traffic(explanation, &subject, NULL, NULL);
 		check(traffic_in(explanation, "") == 4, "which the kernel is asked for");
 		subject.kind = NCFG_PROTO_SUBJECT_ADDRESS;
-		ncfg_explain_traffic(explanation, &subject);
+		ncfg_explain_traffic(explanation, &subject, NULL, NULL);
 		subject.kind = NCFG_PROTO_SUBJECT_INTERFACE;
 		subject.name = ncfg_proto_str("no-such-link");
-		ncfg_explain_traffic(explanation, &subject);
+		ncfg_explain_traffic(explanation, &subject, NULL, NULL);
 		check(traffic_in(explanation, "") == 4, "an address has none, nor a link not there");
+		/* A data plan (10.1190), of which this run directory's daemon has counted nothing. */
+		memset(&interface, 0, sizeof(interface));
+		memset(&document, 0, sizeof(document));
+		interface.name = (char *)(uintptr_t)"lo";
+		interface.data_limit.has = 1;
+		interface.data_limit.value = 50000000000;
+		document.interfaces = &interface;
+		document.interface_count = 1u;
+		subject.name = ncfg_proto_str("lo");
+		ncfg_explain_traffic(explanation, &subject, &document, "/nonexistent");
+		check(explanation->count >= 3u &&
+		    strcmp(explanation->facts[explanation->count - 3u].topic, "data") == 0 &&
+		    strstr(explanation->facts[explanation->count - 3u].detail, "may carry 50 GB a month") != NULL,
+		    "what it may carry a month is said before what it has");
 	}
 	ncfg_explanation_free(explanation);
 	ncfg_observed_free(observed);

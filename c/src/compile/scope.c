@@ -443,6 +443,9 @@ static const struct {
 	{ NCFG_BLOCK_INTERFACE, "nat_address", 0x00020033u },
 	/* Where a tunnel is not wanted (10.1186). */
 	{ NCFG_BLOCK_INTERFACE, "away_from", 0x00020034u },
+	/* What an uplink's plan lets it carry a month (10.1190): this host's own. */
+	{ NCFG_BLOCK_INTERFACE, "data_limit", 0x00020035u },
+	{ NCFG_BLOCK_INTERFACE, "data_limit_day", 0x00020036u },
 
 	/*
 	 * network -- estate-wide entire but for its hooks, so everything the

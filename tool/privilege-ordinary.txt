@@ -249,6 +249,10 @@ clamp_mss
 # (`switch`), and this says when.
 away_from
 #
+# What an uplink may carry a month before somebody is told (10.1190): it stops nothing.
+data_limit
+data_limit_day
+#
 # A DNS scope's resolver options, transport and DNSSEC (0339), and their
 # top-level forms: how this machine asks its resolvers, which a desktop
 # user already chooses by choosing the servers.

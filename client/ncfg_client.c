@@ -7073,6 +7073,26 @@ int ncfg_client_device_config(ncfg_client_t *client, const char *device,
 	return 1;
 }
 
+/* Bytes as `data_limit` is written: the largest unit that divides them. */
+static void amount_text(int64_t bytes, char *out, size_t out_size)
+{
+	static const struct {
+		const char *unit;
+		int64_t     size;
+	} units[] = { { "TB", 1000000000000 }, { "GB", 1000000000 }, { "MB", 1000000 }, { "kB", 1000 },
+		{ "B", 1 } };
+	size_t at = 0;
+
+	out[0] = '\0';
+	if (bytes <= 0) {
+		return;
+	}
+	while (bytes % units[at].size != 0) {
+		at++;
+	}
+	(void)snprintf(out, out_size, "%lld%s", (long long)(bytes / units[at].size), units[at].unit);
+}
+
 int ncfg_client_interface_config(ncfg_client_t *client, const char *interface,
     ncfg_interface_config_t *out, char *err, size_t err_size)
 {
@@ -7347,6 +7367,9 @@ int ncfg_client_interface_config(ncfg_client_t *client, const char *interface,
 	out->ipv6_token = member_text(doc, found, "ipv6_token");
 	out->zone = member_text(doc, found, "zone");
 	out->away_from = joined_by(doc, ncfg_json_member(doc, found, "away_from"), '\n');
+	amount_text(ncfg_json_int(doc, ncfg_json_member(doc, found, "data_limit"), 0), out->data_limit,
+	    sizeof(out->data_limit));
+	out->data_limit_day = (int)ncfg_json_int(doc, ncfg_json_member(doc, found, "data_limit_day"), 0);
 	out->nat_address = member_text(doc, found, "nat_address");
 	out->nat_family = member_text(doc, found, "nat_family");
 	out->guard = member_text(doc, ncfg_json_member(doc, found, "guard"), "reason");

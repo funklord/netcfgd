@@ -1893,6 +1893,10 @@ typedef struct ncfg_interface {
 	 * a `switch` (0329), it is off everywhere. */
 	char                 **away_from;
 	size_t                 away_from_count;
+	/* `data_limit = "50GB"` (10.1190): what the plan behind this uplink lets it carry a month, in
+	 * bytes, and the day of the month it starts over, absent for the first. */
+	ncfg_optint_t          data_limit;
+	ncfg_optint_t          data_limit_day;
 } ncfg_interface_t;
 
 /* ------------------------------------------------------------------------ *

@@ -47,6 +47,7 @@
 #include "ncfg/seen.h"
 #include "ncfg/cli.h"
 #include "ncfg/config.h"
+#include "ncfg/data_use.h"
 #include "ncfg/dhcp.h"
 #include "ncfg/dns.h"
 #include "ncfg/leftovers.h"
@@ -1274,6 +1275,8 @@ typedef struct {
 	int                       permitted;
 	/* What this daemon last said to the estate's alarms (10.1024). */
 	ncfg_main_alarms_t        alarms;
+	/* What the uplinks with a `data_limit` have carried (10.1190). */
+	ncfg_data_uses_t          data_uses;
 	/* What netcfgd replaced, kept down (10.1033); NULL where not the
 	 * system daemon. */
 	ncfg_main_rival_t         rival;
@@ -2186,6 +2189,10 @@ static int node_tick(void *context)
 				    "warning the estate's file is not taken here, and the last taken stands: "
 				    "%.120s", driven->estate_refused);
 			}
+			/* By the calendar's clock: `now` is the one that only counts. */
+			ncfg_data_uses_look(driven->desk->state->paths.run, driven->desk->state->desired,
+			    &driven->data_uses, (int64_t)time(NULL), want[NCFG_MAIN_ALARM_DATA],
+			    sizeof(want[NCFG_MAIN_ALARM_DATA]));
 			ncfg_main_alarms_say(&driven->alarms, want, known, ncfg_node_local);
 		}
 	}

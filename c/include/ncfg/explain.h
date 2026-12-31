@@ -150,7 +150,10 @@ ncfg_explanation_t *ncfg_explain(const ncfg_proto_subject_t *subject,
  * there, or whose counters cannot be had, which is logged: the rest of the
  * explanation is worth having without them.
  */
-void ncfg_explain_traffic(ncfg_explanation_t *explanation, const ncfg_proto_subject_t *subject);
+/* With what is left of its `data_limit` (10.1190), where `desired` gives it one and the daemon of
+ * `run_dir` has counted. */
+void ncfg_explain_traffic(ncfg_explanation_t *explanation, const ncfg_proto_subject_t *subject,
+    const ncfg_document_t *desired, const char *run_dir);
 
 /* The two facts that makes, one for each way, of counters already read. */
 void ncfg_explain_counters(ncfg_explanation_t *explanation, const ncfg_link_counters_t *counters);

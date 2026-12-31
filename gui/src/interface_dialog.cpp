@@ -284,6 +284,24 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	    "same scale as a wireless network's metric, so the two compare directly."));
 	form->addRow(QStringLiteral("preference (lower wins)"), preference);
 
+	data_limit = new QLineEdit(this);
+	data_limit->setObjectName(QStringLiteral("iface_data_limit"));
+	data_limit->setPlaceholderText(tr("no limit, or 50GB"));
+	data_limit->setToolTip(tr("What the data plan behind this uplink lets it carry a month, both ways "
+	                          "together. netcfgd counts, and says so at 80, 90 and 100 per cent of it. "
+	                          "Nothing is cut off."));
+	form->addRow(tr("data a month"), data_limit);
+	data_limit_day = new QSpinBox(this);
+	data_limit_day->setObjectName(QStringLiteral("iface_data_limit_day"));
+	data_limit_day->setRange(1, 31);
+	data_limit_day->setToolTip(tr("The day of the month the plan starts over. In a month without that "
+	                              "day it is the last."));
+	data_limit_day->setEnabled(false);
+	connect(data_limit, &QLineEdit::textChanged, this, [this](const QString &text) {
+		data_limit_day->setEnabled(!text.trimmed().isEmpty());
+	});
+	form->addRow(tr("starts over on day"), data_limit_day);
+
 	/* **The MTU is not here any more.** It describes the adapter, not the
 	 * networking on it, so it lives in the device editor with the rest of the
 	 * hardware -- and two screens writing one `device` block into two drop-ins
@@ -805,6 +823,8 @@ void ncfg_interface_dialog::load_existing()
 	if (existing.preference >= 0) {
 		preference->setValue(existing.preference);
 	}
+	data_limit->setText(existing.data_limit);
+	data_limit_day->setValue(existing.data_limit_day > 0 ? existing.data_limit_day : 1);
 	enabled->setChecked(existing.enabled);
 	forwarding->setChecked(existing.forwarding);
 	nat->setChecked(existing.nat);
@@ -1142,6 +1162,12 @@ QString ncfg_interface_dialog::block_text() const
 
 	if (preference->value() > 0) {
 		body << QStringLiteral("\tpreference = %1").arg(preference->value());
+	}
+	if (!data_limit->text().trimmed().isEmpty()) {
+		body << QStringLiteral("\tdata_limit = %1").arg(ncfg_config_quoted(data_limit->text().trimmed()));
+		if (data_limit_day->value() > 1) {
+			body << QStringLiteral("\tdata_limit_day = %1").arg(data_limit_day->value());
+		}
 	}
 	/* Only when false: enabled is true unless a document says otherwise, and a
 	 * block restating every default is one nobody can read for what is

@@ -25,6 +25,8 @@
  */
 #include "ncfg/explain.h"
 
+#include "ncfg/data_use.h"
+
 #include "ncfg/base.h"
 #include "ncfg/log.h"
 #include "ncfg/plan.h"
@@ -36,6 +38,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* Where the two indirect sources end, which is the other half of following
  * one: the next question after "why is this here" is "where does that come
@@ -1122,19 +1125,30 @@ void ncfg_explain_counters(ncfg_explanation_t *explanation, const ncfg_link_coun
 	}
 }
 
-void ncfg_explain_traffic(ncfg_explanation_t *explanation, const ncfg_proto_subject_t *subject)
+void ncfg_explain_traffic(ncfg_explanation_t *explanation, const ncfg_proto_subject_t *subject,
+    const ncfg_document_t *desired, const char *run_dir)
 {
 	ncfg_link_counters_t counters;
 	char                 interface[NCFG_EXPLAIN_SUBJECT_MAX];
 	char                 why[NCFG_ERROR_MAX];
+	char                 used[256];
 
 	if (!explanation || !subject || subject->kind != NCFG_PROTO_SUBJECT_INTERFACE) {
 		return;
 	}
 	why[0] = '\0';
-	if (!take_name(subject->name, "interface name", interface, sizeof(interface), why,
-	        sizeof(why)) ||
-	    !ncfg_link_counters_read(interface, &counters, why, sizeof(why))) {
+	if (!take_name(subject->name, "interface name", interface, sizeof(interface), why, sizeof(why))) {
+		ncfg_log_emitf("explain", NCFG_LOG_VERBOSE, "nothing is said of what it has carried: %s", why);
+		return;
+	}
+	if (ncfg_data_use_says(run_dir, desired, interface, (int64_t)time(NULL), used, sizeof(used))) {
+		builder_t builder;
+
+		memset(&builder, 0, sizeof(builder));
+		builder.explanation = explanation;
+		add(&builder, "data", "netcfgd", "%s", used);
+	}
+	if (!ncfg_link_counters_read(interface, &counters, why, sizeof(why))) {
 		/* Not worth more: a link that is not there is asked about often. */
 		ncfg_log_emitf("explain", NCFG_LOG_VERBOSE,
 		    "an explanation of an interface goes without what it has carried: %s", why);
