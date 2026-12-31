@@ -7204,6 +7204,24 @@ is flash as well as memory.
 - **Whoever adds `pthread_cancel` or a library that throws through C** has to take the flags
   out again: a cancelled thread's cleanup handlers are found by these tables.
 
+## 10.1170 fuzznet 0c73de22: who set a wake is who may take it away {#fuzznet-0c73de22}
+
+Status:  settled 2026-12-31
+Decides: fuzznet-0c73de22
+
+fuzznet 37b926a1 to 0c73de22, 134 commits (its batches 22 and 23).
+
+- **Taken for `host/wake`** (its sec 2207). netcfgd derives it from the network card, and on a
+  machine where netcfgd and diskcfgd share one node, diskcfgd's start took it away: the machine
+  could not be woken, on a real machine, and nothing said so. A derived setting now carries the
+  name of the program that derived it, the argv[0] its node was started with, and is changed and
+  taken back by that one alone. netcfgd's is always `netcfgd` (`src/node/node.c`); it is to stay so.
+- **The machine list keeps its own place** (its sec 1820): what a person shut, and where a long
+  list stood, over each refill, and a tap folds a machine. Ours for both is gone.
+- **What carrying messages costs**, asked of fuzznet: 205 kB of the daemon, of which 40 kB is what
+  a host that only carries them could do without. No build without those is made; a router
+  beside another host that is always on may leave all of it out, `FZN_MESSAGES=0`.
+
 ## 10.1169 A phone says an alarm of the estate's while its app is shut {#phone-alarms}
 
 Status:  settled 2026-12-31
@@ -7484,7 +7502,7 @@ qtkit 2a4da9a to 0792b83, 20 commits.
   the rest is, or a screen reader reads it there (in_window.cpp).
 - **`qtkit_open_by_tap()`**, on the fleet's list, the one tree here: fuzznet's list does not do
   it. And that list opens every machine again as it is made anew, at every answer of a round, so
-  which are shut is kept here (`keep_shut`), until fuzznet's keeps it.
+  which are shut was kept here (`keep_shut`); fuzznet does both since 0c73de22 (10.1170).
 
 **Guarded by**: `gui_stays.sh` (the program, upgraded with its window up, closed, and with
 netcfgd away), `window_start` (what is under way), `phone_keyboard` (what makes way, and a dialog

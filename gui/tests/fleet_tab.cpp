@@ -389,8 +389,8 @@ int main(int argc, char **argv)
 	/* The holds (10.1022) and the alarms (10.1026), read once a round by `ncfg
 	 * holds` and `ncfg alarms`: counted in fuzznet's own columns. */
 	tree->show_peers(false);
-	check(machine_cell(tree, up.left(16), QStringLiteral("State")).contains(QStringLiteral("held by 1")) &&
-	          !machine_cell(tree, refuses.left(16), QStringLiteral("State")).contains(QStringLiteral("held")),
+	check(machine_cell(tree, up.left(16), QStringLiteral("State")).contains(QStringLiteral("kept on until")) &&
+	          !machine_cell(tree, refuses.left(16), QStringLiteral("State")).contains(QStringLiteral("kept on")),
 	      "the machine a hold stands on says so, and one whose hold ended does not",
 	      machine_cell(tree, up.left(16), QStringLiteral("State")) + QStringLiteral(" / ") +
 	          machine_cell(tree, refuses.left(16), QStringLiteral("State")));

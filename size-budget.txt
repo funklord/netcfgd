@@ -1266,4 +1266,9 @@ netcfgd
 # configuration's history, backup and restore (10.1164); and what is left, about 34,700, for
 # a network's QR code (10.1156), the .ovpn reader with its list of what may be in one
 # (10.1157) and WireGuard's keys and files for a device (10.1158).
-total 6228000
+#
+# 2026-12-31, 5,682,000. 5,681,728 measured by a plain make built clean on the NAS, at fuzznet
+# 0c73de22 without tables for unwinding (10.1171). With them 6,489,248: +261,488 on the
+# 6,227,760 above, fuzznet's alone -- its work done once by the best machine (tasks, about 70 kB),
+# and more of messages and of the journal -- and the tables 807,520 of it.
+total 5682000
