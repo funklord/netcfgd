@@ -744,6 +744,19 @@ static void global_cases(void)
 	    "interface wan0 {\n\tconfig = \"81.0.0.1/24\"\n\tnat = true\n}\n"
 	    "global { upnp { uplink = \"wan0\" } }\n", "needs `lan",
 	    "  and a block with no LAN interfaces");
+	/* mDNS between networks (10.1176): two or more, each once, each ours, none out. */
+	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "global { mdns_between = [\"lan0\"] }\n", "two interfaces or more",
+	    "mDNS carried between one network is refused");
+	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "global { mdns_between = [\"lan0\", \"lan0\"] }\n", "twice", "  and between it and itself");
+	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "global { mdns_between = [\"lan0\", \"iot0\"] }\n", "has no `interface` block",
+	    "  and with one the document does not have");
+	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "interface wan0 {\n\tconfig = \"81.0.0.1/24\"\n\tnat = true\n}\n"
+	    "global { mdns_between = [\"lan0\", \"wan0\"] }\n", "leads out",
+	    "  and with the one that leads to the internet");
 	refuses("global { hostname = \"a..b\" }\n", "is not a hostname",
 	    "an empty label is not a hostname");
 	/* What counts as using a link (10.1042): each a choice, an unwritten one
@@ -3929,7 +3942,10 @@ static void interface_cases(void)
  *   - `translation` joins an interface, and one that is not there is refused
  *     (10.1066); `translation_cases` compiles it beside one.
  *
- * All ten are correct as documentation and meaningless in isolation. A gate
+ *   - `mdns_between` names two networks, and one with no `interface` block is
+ *     refused on purpose (10.1176).
+ *
+ * All eleven are correct as documentation and meaningless in isolation. A gate
  * that silently tolerated "anything that does not compile" would tolerate the
  * next real error too. `tool/example_gate.py` keeps the same list.
  */
@@ -3948,6 +3964,8 @@ static const char *const expected_incomplete[] = {
 	/* The htb classes' device, declared in the block above it (10.1008). */
 	"firewall {\n\tpostrouting {\n\t\tpolicy = \"accept\"\n\t\tcontinue \"sip\"",
 	"global {\n\tcable_and_wifi = \"switch\"",
+	/* The networks it names, each an `interface` block's (10.1176). */
+	"global {\n\tmdns_between = [",
 	/* Its interface and its firewall are the blocks above it (10.1066). */
 	"translation \"wan0\" {",
 };

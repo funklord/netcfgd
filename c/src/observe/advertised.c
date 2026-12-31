@@ -39,6 +39,7 @@
 
 #include "ncfg/base.h"
 #include "ncfg/dhcp_server.h"
+#include "ncfg/mdns.h"
 #include "ncfg/upnp.h"
 #include "ncfg/ra.h"
 
@@ -159,6 +160,20 @@ int ncfg_observe_advertised(ncfg_observed_t *observed, const char *run_dir, char
 		size_t                   count = 0;
 		char                    *text;
 
+		if (backend->kind == NCFG_BACKEND_MDNS && backend->running) {
+			char served[NCFG_MDNS_SUMMARY_MAX];
+
+			/* The networks it was started with (10.1176), for the restart others need. */
+			if (ncfg_mdns_recorded(run_dir, served, sizeof(served))) {
+				free(backend->served);
+				backend->served = observe_dup(served);
+				if (!backend->served) {
+					ncfg_error_set(err, err_size, "out of memory reading what carries mDNS");
+					return 0;
+				}
+			}
+			continue;
+		}
 		if (backend->kind == NCFG_BACKEND_UPNP && backend->running) {
 			char served[NCFG_UPNP_SUMMARY_MAX];
 

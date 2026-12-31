@@ -96,6 +96,7 @@
 #include "ncfg/station.h"
 #include "ncfg/state.h"
 #include "ncfg/supplicant.h"
+#include "ncfg/mdns.h"
 #include "ncfg/upnp.h"
 
 #include "kernel_internal.h"
@@ -205,6 +206,7 @@ int ncfg_service_backend_supported(const ncfg_op_t *op, char *err, size_t err_si
 	 * has no word for at all -- 0266's situation rather than a gap. */
 	case NCFG_BACKEND_LINK_LOCAL:
 	case NCFG_BACKEND_UPNP:
+	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_STATION:
 		return 1;
 	/* Answered above, before the verb was looked at, because the sentence is
@@ -1030,6 +1032,14 @@ int ncfg_service_backend_start(const ncfg_service_t *service, int kind, const ch
 		return start_dhcp_server(service, run_dir, iface, err, err_size);
 	case NCFG_BACKEND_UPNP:
 		return start_upnp(service, run_dir, iface, err, err_size);
+	case NCFG_BACKEND_MDNS:
+		if (!service->document || service->document->globals.mdns_between_count == 0u) {
+			ncfg_error_set(err, err_size, "backend.start asks for mDNS to be carried, and the document "
+			    "this plan was built from has no `mdns_between`");
+			return 0;
+		}
+		return ncfg_mdns_start(run_dir, service->document->globals.mdns_between,
+		    service->document->globals.mdns_between_count, NULL, err, err_size);
 	case NCFG_BACKEND_OPENVPN:
 		return start_tunnel(service, run_dir, iface, err, err_size);
 	case NCFG_BACKEND_DHCP4:
@@ -1270,6 +1280,8 @@ int ncfg_service_backend_stop(const ncfg_service_t *service, int kind, const cha
 		return ncfg_dhcp_server_stop(run_dir, iface, err, err_size);
 	case NCFG_BACKEND_UPNP:
 		return stop_upnp(run_dir, err, err_size);
+	case NCFG_BACKEND_MDNS:
+		return ncfg_mdns_stop(run_dir, err, err_size);
 	case NCFG_BACKEND_LINK_LOCAL:
 		/* By the pid netcfgd recorded, never by `--kill <iface>`, which would
 		 * stop whichever client is on the interface. `autoip.h` argues it. */

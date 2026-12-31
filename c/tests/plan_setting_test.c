@@ -323,6 +323,66 @@ static void upnp_is_planned_and_warned(void)
 	planfix_release(plan, document, observed);
 }
 
+/* mDNS between networks (10.1176): started, left alone, started again, stopped. */
+static int mdns_ops(const char *firewall, const char *running, int wanted, int *starts, int *stops)
+{
+	char             message[NCFG_ERROR_MAX] = "";
+	char             seen[512];
+	ncfg_document_t *document = planfix_document(DEVICE("lan0") "," DEVICE("iot0"),
+	    "{\"name\":\"lan0\",\"addressing\":[]},{\"name\":\"iot0\",\"addressing\":[]}", "", firewall);
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = NULL;
+	size_t           at;
+	int              warned;
+
+	(void)snprintf(seen, sizeof(seen), "\"links\":[%s,%s]%s", PLANFIX_LINK("lan0", ""),
+	    PLANFIX_LINK("iot0", ""), running);
+	observed = planfix_observed(seen);
+	if (document && observed && wanted) {
+		document->globals.mdns_between = calloc(2u, sizeof(char *));
+		document->globals.mdns_between[0] = strdup("lan0");
+		document->globals.mdns_between[1] = strdup("iot0");
+		document->globals.mdns_between_count = 2u;
+	}
+	*starts = *stops = 0;
+	if (document && observed) {
+		plan = ncfg_plan_build(document, observed, NULL, message, sizeof(message));
+	}
+	for (at = 0; plan && at < plan->action_count; at++) {
+		const ncfg_op_t *op = &plan->actions[at].op;
+
+		if ((op->kind == NCFG_OP_BACKEND_START || op->kind == NCFG_OP_BACKEND_STOP) &&
+		    op->u.backend.kind == NCFG_BACKEND_MDNS) {
+			*(op->kind == NCFG_OP_BACKEND_START ? starts : stops) += 1;
+		}
+	}
+	warned = plan && planfix_warned(plan, "no rule accepting mDNS on lan0") &&
+	    planfix_warned(plan, "no rule accepting mDNS on iot0");
+	planfix_release(plan, document, observed);
+	return warned;
+}
+
+static void mdns_is_planned(void)
+{
+#define MDNS_RUNS(served) ",\"backends\":[{\"kind\":\"mdns\",\"interface\":\"lan0\"," \
+	"\"running\":true,\"served\":\"" served "\"}]"
+	int starts;
+	int stops;
+	int warned;
+
+	warned = mdns_ops("", "", 1, &starts, &stops);
+	check(!warned && starts == 1 && stops == 0, "carrying mDNS between two networks is started");
+	(void)mdns_ops("", MDNS_RUNS("lan0 iot0"), 1, &starts, &stops);
+	check(starts == 0 && stops == 0, "  and left alone where it runs between them");
+	(void)mdns_ops("", MDNS_RUNS("lan0 wifi0"), 1, &starts, &stops);
+	check(starts == 1 && stops == 1, "  started again where it runs between others");
+	(void)mdns_ops("", MDNS_RUNS("lan0 iot0"), 0, &starts, &stops);
+	check(starts == 0 && stops == 1, "  and stopped where nothing asks for it");
+	warned = mdns_ops(",\"firewall\":{\"input\":{\"policy\":\"drop\"},\"forward\":"
+	    "{\"policy\":\"accept\"},\"output\":{\"policy\":\"accept\"}}", "", 1, &starts, &stops);
+	check(warned && starts == 1, "  an input chain that drops it all is told each rule to add");
+}
+
 /*
  * Hairpin (0299): reflected at every address the uplink has -- the document's
  * static one, and an observed lease on an uplink addressed by DHCP -- with a
@@ -851,6 +911,7 @@ int main(void)
 	a_missing_interface_names_the_card_port_that_explains_it();
 	port_forwards_ride_the_table();
 	upnp_is_planned_and_warned();
+	mdns_is_planned();
 	a_forward_is_reachable_from_inside();
 	the_firewall_is_planned_with_the_table();
 	a_document_that_stops_asking_removes_the_table();

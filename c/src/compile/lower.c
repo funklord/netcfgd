@@ -19,6 +19,7 @@
 #include "lower_internal.h"
 
 #include "ncfg/base.h"
+#include "ncfg/mdns.h"
 #include "ncfg/value.h"
 
 /*
@@ -932,6 +933,47 @@ static void check_upnp(ncfg_lower_ctx_t *ctx)
 			ncfg_diag(ctx, ctx->upnp_span,
 			    "`upnp` listens on its own uplink `%s`, which would let anybody on the "
 			    "internet open ports on this router", upnp->uplink);
+		}
+	}
+}
+
+/* `mdns_between` (10.1176) names networks of this machine's, two or more, and none that
+ * leads to the internet. */
+static void check_mdns(ncfg_lower_ctx_t *ctx)
+{
+	const ncfg_globals_t *globals = &ctx->document->globals;
+	size_t                at;
+	size_t                one;
+
+	if (globals->mdns_between_count == 0u) {
+		return;
+	}
+	ctx->source = ctx->mdns_source;
+	if (globals->mdns_between_count < 2u || globals->mdns_between_count > NCFG_MDNS_LINKS_MAX) {
+		ncfg_diag(ctx, ctx->mdns_span, "`mdns_between` carries mDNS between networks, so it names two "
+		    "interfaces or more, and at most %u: `mdns_between = [\"lan0\", \"iot0\"]`", NCFG_MDNS_LINKS_MAX);
+	}
+	for (at = 0; at < globals->mdns_between_count; at++) {
+		const char             *name = globals->mdns_between[at];
+		const ncfg_interface_t *interface = NULL;
+
+		for (one = 0; one < at; one++) {
+			if (strcmp(globals->mdns_between[one], name) == 0) {
+				ncfg_diag(ctx, ctx->mdns_span, "`mdns_between` names `%s` twice", name);
+			}
+		}
+		for (one = 0; one < ctx->document->interface_count; one++) {
+			if (ctx->document->interfaces[one].name &&
+			    strcmp(ctx->document->interfaces[one].name, name) == 0) {
+				interface = &ctx->document->interfaces[one];
+			}
+		}
+		if (!interface) {
+			ncfg_diag(ctx, ctx->mdns_span, "`mdns_between` names `%s`, which has no `interface` block",
+			    name);
+		} else if (interface->nat.has && interface->nat.value) {
+			ncfg_diag(ctx, ctx->mdns_span, "`mdns_between` names `%s`, which has `nat = true` and so leads "
+			    "out: what your devices call themselves would be said there", name);
 		}
 	}
 }
@@ -1915,6 +1957,7 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	resolve_block_lists(&ctx, blockers, blocker_count);
 	apply_switches(&ctx, switches, switch_count);
 	check_upnp(&ctx);
+	check_mdns(&ctx);
 	check_shared_radio(&ctx, mesh_spans, mesh_span_count);
 	check_vlan_bridges(&ctx, vlan_points, vlan_point_count);
 	check_login_ports(&ctx, login_points, login_point_count);

@@ -3933,6 +3933,8 @@ live:
 	@# Flow offload and the firewall (10.1172): a cap, a block written during a
 	@# transfer and a rule by the clock hold where connections are offloaded.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/offload.sh"
+	@# mDNS carried between two networks, and not to a third. 10.1176.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/mdns.sh"
 	@# Port forwards (0298): applied by ncfg, read back, and a connection from
 	@# a wan namespace through the router to a lan one, with the control that
 	@# the same connection fails once the forward is gone.

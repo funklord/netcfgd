@@ -638,6 +638,21 @@ void ncfg_lower_global_key(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *a
 		ncfg_words_free(&words);
 		return;
 	}
+	if (strcmp(key, "mdns_between") == 0) {
+		ncfg_words_t words;
+		size_t       i;
+
+		if (ncfg_as_words(ctx, assignment->value, &words)) {
+			for (i = 0; i < words.count; i++) {
+				(void)ncfg_push_string(ctx, &globals->mdns_between, &globals->mdns_between_count,
+				    words.at[i].text);
+			}
+			ctx->mdns_span = assignment->span;
+			ctx->mdns_source = ctx->source;
+		}
+		ncfg_words_free(&words);
+		return;
+	}
 	if (strcmp(key, "cable_and_wifi") == 0) {
 		char *word = ncfg_as_string(ctx, assignment->value);
 

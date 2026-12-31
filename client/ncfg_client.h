@@ -2126,6 +2126,8 @@ typedef struct {
 	 * it is off, and the LAN interfaces it listens on, comma-separated. */
 	char *upnp_uplink;
 	char *upnp_lan;
+	/* The networks mDNS is carried between (10.1176), ", "-joined; empty for off. */
+	char *mdns_between;
 	/* Flow offload (0319): "software", "hardware", or empty where it is off. */
 	char *flow_offload;
 	/* What may not change (10.550), ", "-joined, empty for nothing. */

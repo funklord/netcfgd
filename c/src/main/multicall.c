@@ -15,6 +15,7 @@
  */
 #include "main_internal.h"
 
+#include "ncfg/mdns.h"
 #include "ncfg/portal.h"
 #include "ncfg/station.h"
 
@@ -50,6 +51,9 @@ ncfg_main_program_t ncfg_main_program_for(const char *argv0)
 	}
 	if (strcmp(name, NCFG_STATION_PROGRAM_NAME) == 0) {
 		return NCFG_MAIN_PROGRAM_STATION;
+	}
+	if (strcmp(name, NCFG_MDNS_PROGRAM_NAME) == 0) {
+		return NCFG_MAIN_PROGRAM_MDNS;
 	}
 	return NCFG_MAIN_PROGRAM_NONE;
 }

@@ -74,6 +74,7 @@
 #include "ncfg/service.h"
 #include "ncfg/dhcp_server.h"
 #include "ncfg/pppoe.h"
+#include "ncfg/mdns.h"
 #include "ncfg/upnp.h"
 #include "ncfg/ra.h"
 #include "ncfg/supplicant.h"
@@ -144,6 +145,9 @@ static int backend_pid_file(const ncfg_observed_backend_t *backend, const char *
 	case NCFG_BACKEND_UPNP:
 		named = ncfg_upnp_pid_path(run_dir, path, sizeof(path), NULL, 0);
 		break;
+	case NCFG_BACKEND_MDNS:
+		named = ncfg_mdns_pid_path(run_dir, path, sizeof(path), NULL, 0);
+		break;
 	case NCFG_BACKEND_STATION:
 		named = ncfg_station_path(run_dir, backend->interface, ".pid", path, sizeof(path), NULL, 0);
 		break;
@@ -175,6 +179,8 @@ static pid_t pid_of_backend(const ncfg_observed_backend_t *backend, const char *
 		/* Its own pid file, and by its configuration in its argv where that went with
 		 * the run directory: answerable either way, as link-local's. */
 		return ncfg_station_running_pid(run_dir, backend->interface);
+	case NCFG_BACKEND_MDNS:
+		return ncfg_mdns_running_pid(run_dir); /* the same */
 	case NCFG_BACKEND_LINK_LOCAL:
 		/*
 		 * **Always answerable, unlike the four below**, and for the opposite

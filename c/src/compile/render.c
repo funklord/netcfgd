@@ -770,6 +770,17 @@ static void render_globals(const ncfg_document_t *document, ncfg_buf_t *text)
 	 * two mean the same thing here -- unlike `connectivity.ignore` above,
 	 * where an empty list clears a default and has to be told apart from
 	 * silence. */
+	if (globals->mdns_between_count != 0u) {
+		ncfg_render_list_t between;
+		size_t             at;
+
+		ncfg_render_list_init(&between);
+		for (at = 0; at < globals->mdns_between_count; at++) {
+			ncfg_render_quote(ncfg_render_list_next(&between), globals->mdns_between[at]);
+		}
+		ncfg_render_list_emit(&body, "\t", "mdns_between", &between, 0);
+		ncfg_render_list_free(&between);
+	}
 	if (globals->locked_count != 0u) {
 		ncfg_render_list_t locked;
 		size_t             at;

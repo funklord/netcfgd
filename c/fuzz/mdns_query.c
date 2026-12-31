@@ -17,6 +17,7 @@
  */
 #include "fuzz.h"
 
+#include "ncfg/mdns.h"
 #include "ncfg/rescue.h"
 
 #include <stdlib.h>
@@ -28,6 +29,7 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 	static const uint8_t  ipv6[1][16] = { { 0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7 } };
 	uint8_t               answer[1500];
 	uint8_t               small[24];
+	static uint8_t        carried[NCFG_MDNS_PACKET_MAX];
 	size_t                answered;
 
 	answered = ncfg_rescue_mdns_answer(data, length, "rescue", ipv4, 2, ipv6, 1, answer,
@@ -44,6 +46,19 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 	if (ncfg_rescue_mdns_answer(data, length, "rescue", ipv4, 2, ipv6, 1, small, sizeof(small)) >
 	    sizeof(small)) {
 		abort();
+	}
+	/* And as netcfgd carries one to another network (10.1176): nothing is changed but
+	 * a question's top class bit, cleared, so doing it again changes nothing. */
+	if (length <= sizeof(carried)) {
+		size_t at;
+
+		memcpy(carried, data, length);
+		(void)ncfg_mdns_carry(carried, length);
+		for (at = 0; at < length; at++) {
+			if (carried[at] != data[at] && carried[at] != (data[at] & 0x7fu)) {
+				abort();
+			}
+		}
 	}
 	return 0;
 }

@@ -588,6 +588,22 @@
 #	}
 #}
 
+# MDNS BETWEEN NETWORKS, so a phone on one finds the printer, television or
+# speaker on another: AirPlay, Chromecast and network printers are found by
+# questions asked of every device on a link, which no router passes on. Two
+# interfaces or more, none of them the one with `nat = true`.
+#
+#   - Only the finding is carried. Whether the phone may then connect is the
+#     firewall's forward chain, as ever.
+#   - Every device on each of them then sees what the others offer and are
+#     called, which is what somebody keeping two networks apart may not want.
+#   - A firewall whose input chain drops by default needs UDP 5353 accepted
+#     on each; the plan names the rule when it is missing.
+
+#global {
+#	mdns_between = ["lan0", "iot0"]
+#}
+
 # WHAT KEEPS A LINK FROM BEING CUT. netcfgd does not take a link down, nor
 # take away its address, while something is using it -- the same refusal an
 # `interface { guard = "..." }` gives, waived for one apply by

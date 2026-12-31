@@ -92,6 +92,9 @@ typedef struct {
 	 * every interface lowered first (0310). */
 	ncfg_span_t             upnp_span;
 	const char             *upnp_source;
+	/* And `mdns_between`, for the same (10.1176). */
+	ncfg_span_t             mdns_span;
+	const char             *mdns_source;
 	/* Where the firewall's `presets` was written, for a preset it names and
 	 * nothing defines (0341). */
 	ncfg_span_t             presets_span;

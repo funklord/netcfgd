@@ -367,3 +367,6 @@ uplinks
 version
 vlan
 vlan_names
+# mDNS carried between networks (10.1176): less than `upnp`, which opens ports; the
+# process that does it holds no privilege.
+mdns_between

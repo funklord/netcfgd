@@ -103,7 +103,9 @@ typedef enum {
 	NCFG_MAIN_PROGRAM_RESCUE,
 	/* netcfgd's own station on one radio (10.1091): started by the daemon as itself under
 	 * `NCFG_STATION_PROGRAM_NAME`, and installed under no name of its own. */
-	NCFG_MAIN_PROGRAM_STATION
+	NCFG_MAIN_PROGRAM_STATION,
+	/* What carries mDNS between networks (10.1176), started so as well. */
+	NCFG_MAIN_PROGRAM_MDNS
 } ncfg_main_program_t;
 
 /*

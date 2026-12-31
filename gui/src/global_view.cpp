@@ -48,6 +48,8 @@ const char *const upnp_drop_in = "50-upnp";
 /* Flow offload's (0319), likewise: off is the default and is removing it, so
  * the file holds a choice and never the default written out. */
 const char *const offload_drop_in = "50-offload";
+/* mDNS between networks (10.1176), likewise. */
+const char *const mdns_drop_in = "50-mdns";
 
 /* Hostname, confirm window and drift (10.902), one file each: leaving a
  * field at its default removes the file rather than writing the default out,
@@ -181,6 +183,27 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	upnp_lan_row->addWidget(upnp_lan_words, 0, Qt::AlignTop);
 	upnp_lan_row->addWidget(upnp_lan, 1);
 	layout->addLayout(upnp_lan_row);
+
+	/* mDNS between networks (10.1176), in the words of what it is for: the boxes on a
+	 * line of their own, for the reason above. */
+	auto *mdns_head = new qtkit_flow_layout(nullptr, 0);
+	mdns_head->addWidget(new QLabel(tr("Printers, televisions and speakers found from the other "
+	                                   "networks too"), this));
+	auto *mdns_button = new QPushButton(tr("set networks"), this);
+	mdns_button->setObjectName(QStringLiteral("global_set_mdns"));
+	mdns_head->addWidget(mdns_button);
+	layout->addLayout(mdns_head);
+	mdns_row = new QHBoxLayout;
+	auto *mdns_words = new QLabel(tr("between"), this);
+	mdns_words->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+	mdns_row->addWidget(mdns_words, 0, Qt::AlignTop);
+	mdns_between = new ncfg_word_checks(QStringList(), QStringLiteral("global_mdns"), this);
+	mdns_between->setToolTip(tr("mDNS, which AirPlay, Chromecast and network printers are found by, is "
+	                            "carried between the networks ticked. What each offers is then seen on "
+	                            "all of them; whether one may connect is still the firewall's."));
+	mdns_row->addWidget(mdns_between, 1);
+	layout->addLayout(mdns_row);
+	connect(mdns_button, &QPushButton::clicked, this, &ncfg_global_view::set_mdns);
 
 	auto *offload_row = new qtkit_flow_layout(nullptr, 0);
 	offload = new qtkit_combo_box(this);
@@ -413,6 +436,7 @@ void ncfg_global_view::show_globals(const ncfg_global_read &got)
 	pinned = false;
 	upnp_ours = false;
 	offload_ours = false;
+	mdns_ours = false;
 	hostname_ours = false;
 	confirm_ours = false;
 	drift_ours = false;
@@ -423,6 +447,7 @@ void ncfg_global_view::show_globals(const ncfg_global_read &got)
 		for (const ncfg_config_row &file : files) {
 			pinned = pinned || file.name == QLatin1String(country_drop_in);
 			upnp_ours = upnp_ours || file.name == QLatin1String(upnp_drop_in);
+			mdns_ours = mdns_ours || file.name == QLatin1String(mdns_drop_in);
 			offload_ours = offload_ours || file.name == QLatin1String(offload_drop_in);
 			hostname_ours = hostname_ours || file.name == QLatin1String(hostname_drop_in);
 			confirm_ours = confirm_ours || file.name == QLatin1String(confirm_drop_in);
@@ -482,8 +507,16 @@ void ncfg_global_view::show_globals(const ncfg_global_read &got)
 		upnp_lan_row->replaceWidget(upnp_lan, made);
 		delete upnp_lan;
 		upnp_lan = made;
+
+		auto *networks = new ncfg_word_checks(got.lans, QStringLiteral("global_mdns"), this);
+
+		networks->setToolTip(mdns_between->toolTip());
+		mdns_row->replaceWidget(mdns_between, networks);
+		delete mdns_between;
+		mdns_between = networks;
 		upnp_lan_words = got.lans;
 	}
+	mdns_between->set_chosen(globals.mdns_between);
 	upnp_on = !globals.upnp_uplink.isEmpty();
 	upnp_button->setText(upnp_on ? QStringLiteral("turn UPnP off")
 	                             : QStringLiteral("turn UPnP on"));
@@ -513,6 +546,10 @@ void ncfg_global_view::show_globals(const ncfg_global_read &got)
 		    upnp_on ? QStringLiteral("on: mapped on %1, for %2")
 		                  .arg(globals.upnp_uplink, globals.upnp_lan)
 		            : QStringLiteral("off") },
+		{ tr("found across networks"),
+		    globals.mdns_between.isEmpty() ? tr("nothing")
+		                                   : tr("between %1").arg(globals.mdns_between.join(
+		                                         QStringLiteral(", "))) },
 		{ QStringLiteral("flow offload"),
 		    globals.flow_offload.isEmpty() ? QStringLiteral("off") : globals.flow_offload },
 		{ QStringLiteral("on drift"), globals.on_drift },
@@ -738,6 +775,22 @@ void ncfg_global_view::write_upnp()
 	        .arg(QString::fromLatin1(upnp_drop_in), uplink));
 	emit changed();
 	refresh();
+}
+
+void ncfg_global_view::set_mdns()
+{
+	const QStringList chosen = mdns_between->chosen();
+
+	if (chosen.size() == 1) {
+		emit reported(tr("tick two networks or more, or none to carry nothing"));
+		return;
+	}
+	/* The names are links' and interface blocks', which hold no quote. */
+	write_choice(mdns_drop_in, mdns_ours, "mdns_between",
+	    chosen.isEmpty() ? QString()
+	                     : QStringLiteral("[\"%1\"]").arg(chosen.join(QStringLiteral("\", \""))),
+	    chosen.isEmpty() ? tr("nothing is found across networks")
+	                     : tr("found across %1").arg(chosen.join(QStringLiteral(", "))));
 }
 
 void ncfg_global_view::set_offload()

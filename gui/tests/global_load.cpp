@@ -496,6 +496,7 @@ int main(int argc, char **argv)
 	const QString   lan_wan = QStringLiteral(
 	    "global { control { root = \"any\" } }\n"
 	    "interface lan0 { config = \"192.168.1.1/24\" }\n"
+	    "interface iot0 { config = \"192.168.2.1/24\" }\n"
 	    "interface wan0 { config = \"81.0.0.1/24\"\n%1 }\n");
 	const QString upnp_socket = start(&routed, router.path(), lan_wan.arg(QString()), QString());
 	if (upnp_socket.isEmpty() || !upnp_connection.open(upnp_socket, &error)) {
@@ -573,6 +574,59 @@ int main(int argc, char **argv)
 	}
 	upnp_view.refresh();
 	settle(upnp_view);
+	/* mDNS between networks (10.1176): one is told, two are written, none removes it, and
+	 * the uplink is the compiler's to refuse. */
+	{
+		const QString mdns_file = nat_router.path() + QStringLiteral("/etc/conf.d/50-mdns.conf");
+		QString       said;
+		auto          tick = [&upnp_view](const char *name, bool on) {
+			auto *box = upnp_view.findChild<QCheckBox *>(QStringLiteral("global_mdns_") + QLatin1String(name));
+
+			if (box) {
+				box->setChecked(on);
+			}
+			return box != nullptr;
+		};
+		auto between = [&upnp_connection]() {
+			ncfg_globals globals;
+			QString      why;
+
+			if (!upnp_connection.globals(&globals, &why)) {
+				return why;
+			}
+			/* In the boxes' order, the links', which says nothing here. */
+			globals.mdns_between.sort();
+			return globals.mdns_between.join(QLatin1Char(' '));
+		};
+		auto listen = QObject::connect(&upnp_view, &ncfg_global_view::reported,
+		    [&said](const QString &text) { said = text; });
+
+		check(tick("lan0", true) ? QStringLiteral("offered") : QStringLiteral("<no box>"),
+		    QStringLiteral("offered"), "the networks mDNS is carried between are ticked");
+		QMetaObject::invokeMethod(&upnp_view, "set_mdns");
+		settle(upnp_view);
+		check(said, QStringLiteral("tick two networks or more, or none to carry nothing"),
+		    "  one alone is told");
+		(void)tick("lan0", true);
+		(void)tick("iot0", true);
+		QMetaObject::invokeMethod(&upnp_view, "set_mdns");
+		settle(upnp_view);
+		check(between(), QStringLiteral("iot0 lan0"), "  two are written");
+		(void)tick("wan0", true);
+		QMetaObject::invokeMethod(&upnp_view, "set_mdns");
+		settle(upnp_view);
+		check(said.contains(QStringLiteral("leads out")) ? QStringLiteral("refused") : said,
+		    QStringLiteral("refused"), "  the uplink is refused, in the compiler's words");
+		check(between(), QStringLiteral("iot0 lan0"), "  and what was written stands");
+		(void)tick("lan0", false);
+		(void)tick("iot0", false);
+		(void)tick("wan0", false);
+		QMetaObject::invokeMethod(&upnp_view, "set_mdns");
+		settle(upnp_view);
+		check(between() + (QFile::exists(mdns_file) ? QStringLiteral(" left") : QString()), QString(),
+		    "  and none removes it, and its file");
+		QObject::disconnect(listen);
+	}
 	/* 10.787: an empty form is said before the question, not after it. A
 	 * question that did come up is answered No by the timer, so the old
 	 * order fails this check rather than hanging on a box nobody closes. */

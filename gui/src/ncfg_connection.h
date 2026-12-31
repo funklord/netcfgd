@@ -886,6 +886,8 @@ struct ncfg_globals {
 	 * interfaces as the client joins them, "lan0, lan1". */
 	QString upnp_uplink;
 	QString upnp_lan;
+	/* The networks mDNS is carried between (10.1176); none is off. */
+	QStringList mdns_between;
 	/* Flow offload (0319): "software", "hardware", empty for off. */
 	QString flow_offload;
 	/* What may not change (10.550), and what counts as connected (0243):

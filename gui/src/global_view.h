@@ -80,6 +80,9 @@ private slots:
 	/* The write alone, which is what a test drives: the question is the
 	 * button's. */
 	void write_upnp();
+	/* Carry mDNS between the networks ticked (10.1176), or remove this tab's file for
+	 * none. */
+	void set_mdns();
 	/* Write the flow offload chosen, or remove this tab's file for off. */
 	void set_offload();
 	/* The hostname chosen: left alone, the lease's, or the name typed. */
@@ -126,6 +129,10 @@ private:
 	 * `50-upnp` was what turned it on, which is the only file it removes. */
 	bool             upnp_on = false;
 	bool             upnp_ours = false;
+	/* The networks mDNS is carried between, made again with `upnp_lan` for new links. */
+	ncfg_word_checks *mdns_between;
+	QHBoxLayout      *mdns_row = nullptr;
+	bool              mdns_ours = false;
 	QComboBox       *offload;
 	QPushButton     *offload_button;
 	/* Whether `50-offload` was there at the last refresh: off removes it. */

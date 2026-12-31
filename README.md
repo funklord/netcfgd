@@ -88,7 +88,8 @@ default; **systemd-networkd**, often fed by **netplan**; **ifupdown** and
   mesh, four-address repeaters, NAT and port forwards, a firewall of named
   rules in netcfgd's own nftables table that can match a sending station by
   address, prefix or host list, a DHCP server handing out the LAN's
-  addresses, router advertisements, a delegated prefix subnetted onto the
+  addresses, router advertisements, printers and televisions found from one
+  network on another (mDNS), a delegated prefix subnetted onto the
   interfaces behind it, VLAN-aware bridges, bonds, policy routing and
   traffic shaping -- on the OpenWrt-sized box it was designed for.
 - **It shows the change before making it.** `ncfg plan` lists every action in

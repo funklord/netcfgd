@@ -3080,6 +3080,9 @@ typedef struct {
 	ncfg_connectivity_policy_t connectivity;
 	/* UPnP and NAT-PMP, or NULL for off (0310). */
 	ncfg_upnp_t               *upnp;
+	/* The interfaces mDNS is carried between (10.1176); none is off. */
+	char                     **mdns_between;
+	size_t                     mdns_between_count;
 	/* What counts as using a link (10.1042), or NULL for every default. */
 	ncfg_in_use_policy_t      *in_use;
 } ncfg_globals_t;

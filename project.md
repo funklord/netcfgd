@@ -7185,6 +7185,57 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1176 A television is found from the other network {#mdns-between}
+
+Status:  settled 2026-12-31
+Decides: mdns-between
+
+A household that puts its televisions, speakers and printers on a network of
+their own loses finding them: AirPlay, Chromecast and network printing ask
+by mDNS, to a group no router passes on. What people do about it is run
+avahi's reflector beside the router, or put everything back on one network.
+Now `global { mdns_between = ["lan0", "iot0"] }` carries it, and the window's
+*global* page has the networks as boxes to tick.
+
+**What it does.** A process of netcfgd's own (`c/src/backend/mdns/`,
+`netcfgd-mdns`, the same binary by another name, as the station and the probe
+are) holds a socket for each network and family, and sends what it hears on
+one to the others, from its own address there. Packets from this machine's own
+addresses are not carried, since what answers mDNS here does so on every link
+by itself; one that came within half a second is not carried again, which is
+what ends a circle where a second router carries between the same two; and no
+more than 200 a second are. A question that asks to be answered alone has that
+bit cleared: the answer would go to the router, which is who asked.
+
+**It runs as nobody, with no capabilities.** It reads what any device on
+those networks sends. It opens its sockets and writes its pid file as root and
+then gives root up (`ncfg_privilege_shed`, as the portal probe). A link that
+goes and comes is found again within five seconds; before Linux 5.7 binding to
+one is root's alone, so there a link made anew waits for the next start.
+
+**Refused, with a sentence**: fewer than two networks, one named twice, one
+with no `interface` block, and one with `nat = true`, where the names of
+everything at home would be said to the provider. An input chain that drops
+UDP 5353 is warned about with the rule to add.
+
+**Rejected.** *avahi's reflector*: it is the system's mDNS daemon, with a
+configuration file the machine's owner has, and netcfgd would have to take
+that over to set one line in it; and it is a daemon more to install for what
+is some 500 lines. *Within the daemon's own process*: it would read hostile
+packets with CAP_NET_ADMIN held, and restarting netcfgd would interrupt it.
+*A list of services to carry*, as some routers have: the firewall decides who
+may connect, and a filter on names is a second firewall that people would
+take for the first. It can be added if somebody asks for it.
+
+**Not carried**: a one-shot question, sent from a port other than 5353
+(RFC 6762 6.7), which wants its answer sent back to it alone and so a table of
+who asked. Phones, televisions and printers ask from 5353.
+
+**Checked**: `tests/live/mdns.sh`, a phone and a television in namespaces of
+their own by IPv4 and IPv6, a third network that has to hear nothing, two
+carriers at once, and the change and the end of it; `c/tests/mdns_test.c`; and
+the reader is in the `mdns_query` fuzz target.
+
 ## 10.1175 netcfgd's own station sleeps and wakes, and says why it leaves a network {#own-station-sleep}
 
 Status:  settled 2026-12-31

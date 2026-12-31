@@ -1103,6 +1103,7 @@ ncfg_plan_t *ncfg_plan_build(const ncfg_document_t *desired, const ncfg_observed
 	/* After every interface, and the table long before: miniupnpd listens on addresses
 	 * the interfaces' actions put there and maps into NAT that table does. */
 	ncfg_plan_upnp(&builder);
+	ncfg_plan_mdns(&builder);
 	ncfg_plan_input_warnings(&builder);
 	ncfg_plan_dns_record_warnings(&builder);
 	ncfg_plan_block_list_warnings(&builder);

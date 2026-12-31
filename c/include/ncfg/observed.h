@@ -1306,7 +1306,10 @@ typedef enum {
 	NCFG_BACKEND_UPNP,
 	/* netcfgd's own station holding a network with a passphrase on one radio (10.1091),
 	 * a process of its own. Appended for the same reason. */
-	NCFG_BACKEND_STATION
+	NCFG_BACKEND_STATION,
+	/* What carries mDNS between networks (10.1176), one per machine, keyed by the first
+	 * of them. Appended for the same reason. */
+	NCFG_BACKEND_MDNS
 } ncfg_backend_kind_t;
 
 const char *ncfg_backend_kind_name(int kind);
