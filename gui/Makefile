@@ -333,7 +333,7 @@ ANDROID_NODE_FUZZNET = CFLAGS='-Os -fPIC -ffunction-sections -fdata-sections $(F
 	$(MAKE) -s -C ../fuzznet BUILD_DIR=$(ANDROID_NODE_DIR) CC=$(ANDROID_CC) \
 	MONOCYPHER_DIR=$(abspath ../monocypher) FLOG_DIR=$(abspath ../flog) \
 	QUIRC_DIR=$(abspath ../quirc) QTTY_DIR=$(abspath ../qtty) THORVG_DIR=$(abspath ../thorvg) \
-	FZN_LOG_PACK=0 FZN_STICKERS=0 FZN_CATALOG=0 FZN_NOTES=0 FZN_GROUPS=0
+	$(FUZZNET_SERVICES)
 ANDROID_NODE_CFLAGS = -Os -ffunction-sections -fdata-sections $(FUZZNET_BOUNDS) \
 	-I../c/include -I../client
 ANDROID_NODE_SRCS = src/phone/host_main.c ../c/src/node/user_host.c

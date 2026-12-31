@@ -1251,4 +1251,11 @@ netcfgd
 # +4,272: the sockets' own copy handed over at each round, the server's policy lock and the
 # mode it sets again. Who a change was made for, logged on `do` too (10.1148), moved a line
 # and measured the same 5,897,712.
-total 5898000
+#
+# 2026-12-31, 6,092,000. 6,091,784 measured at fuzznet 37b926a1 (from 120ee974, 134 commits)
+# by a plain make built clean on the NAS: +194,072 on 5,897,712, fuzznet's alone -- netcfgd
+# changed no C. Taken for its sec 2211, a waiting line that could be filed at and sealed for
+# another contact than the one it was written to, and sec 1940. With its new search service
+# in, 6,188,480; left out with the others (FUZZNET_SERVICES, c/fuzznet-bounds.mk), 96,696 less.
+# Messages and files stay in: a node without them does not carry them for the estate either.
+total 6092000

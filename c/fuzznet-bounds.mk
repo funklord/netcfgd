@@ -13,3 +13,8 @@
 FUZZNET_BOUNDS = -DFZN_NOTES_MAX=64u -DFZN_NODE_RECEIVED_MAX=2u -DFZN_NOTES_SHARES_MAX=16u \
 		-DFZN_NODE_FILES_SHARES_MAX=16u -DFZND_GROUP_SHARES_MAX=2u \
 		-DFZN_GROUP_MEMBERS_MAX=64u -DFZN_GROUP_HOSTS_MAX=128u
+# And what of fuzznet this tree builds without: its log packing, and the services for
+# a person's own things. `FZN_MESSAGES` and `FZN_FILES` stay in, since a node without
+# them no longer carries that data for the estate's others.
+FUZZNET_SERVICES = FZN_LOG_PACK=0 FZN_STICKERS=0 FZN_CATALOG=0 FZN_NOTES=0 FZN_GROUPS=0 \
+		FZN_SEARCH=0

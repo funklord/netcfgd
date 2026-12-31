@@ -278,8 +278,9 @@ FUZZNET_LIB   = fuzznet.a
 # wrong.
 FUZZNET_DEFS  = -DFZN_PERSIST_FILE_ON -DFZN_CLI_ON -DFZN_RECORD_STORE_FILE_ON \
 		-DFZN_CLAIM_FILE_ON -DFZN_SPOOL_FILE_ON
-# **The consumer services off: `FZN_STICKERS`, `FZN_CATALOG`, `FZN_NOTES`,
-# `FZN_GROUPS` all 0** (fuzznet secs 856, 860; doc/journal.md 10.702). netcfgd uses
+# **The consumer services off: `FZN_STICKERS`, `FZN_CATALOG`, `FZN_NOTES`, `FZN_SEARCH`,
+# `FZN_GROUPS` all 0** (fuzznet secs 856, 860; doc/journal.md 10.702), as
+# FUZZNET_SERVICES in fuzznet-bounds.mk, which the phone's build reads too. netcfgd uses
 # none of them, and 0311 took the reduction when it came. Each removes that
 # service's verbs and the node's own use of its data, while the estate's data
 # stays carried and relayed, so a fuzzypickles host in the same estate loses
@@ -370,7 +371,10 @@ $(FUZZNET_LIB): FORCE
 	@# turns its sanitizers on there, not through FUZZNET_CFLAGS: a plain build
 	@# after `make SANITIZE=1` kept fuzznet's sanitized objects, and every link
 	@# of them failed on `__asan_report_load1` (10.1132).
-	@want='$(CC) $(FUZZNET_CFLAGS) SANITIZE=$(SANITIZE)'; \
+	@#
+	@# And the services left out (FUZZNET_SERVICES), or a tree built before one
+	@# joined the list keeps its objects.
+	@want='$(CC) $(FUZZNET_CFLAGS) $(FUZZNET_SERVICES) SANITIZE=$(SANITIZE)'; \
 	want="$$want $$(git -C $(FUZZNET) rev-parse HEAD 2>/dev/null)"; \
 	if [ -d $(FUZZNET_BUILD) ] && [ "$$(cat $(FUZZNET_BUILD)/.built-with 2>/dev/null)" != "$$want" ]; then \
 		echo "c: fuzznet was built otherwise; building it with $$want"; \
@@ -380,8 +384,8 @@ $(FUZZNET_LIB): FORCE
 	[ "$$(cat $(FUZZNET_BUILD)/.built-with 2>/dev/null)" = "$$want" ] || \
 		printf '%s\n' "$$want" > $(FUZZNET_BUILD)/.built-with
 	@CFLAGS='$(FUZZNET_CFLAGS)' $(MAKE) --no-print-directory -s -C $(FUZZNET) \
-		BUILD_DIR=$(CURDIR)/$(FUZZNET_BUILD) $(FUZZNET_VENDOR) FZN_LOG_PACK=0 \
-		FZN_STICKERS=0 FZN_CATALOG=0 FZN_NOTES=0 FZN_GROUPS=0 all
+		BUILD_DIR=$(CURDIR)/$(FUZZNET_BUILD) $(FUZZNET_VENDOR) \
+		$(FUZZNET_SERVICES) all
 	@if [ ! -e $@ ] || [ -n "$$(find $(FUZZNET_BUILD) -name '*.o' -newer $@ | head -1)" ]; then \
 		objects=$$(find $(FUZZNET_BUILD) -name '*.o' | sort | while read -r o; do \
 			nm "$$o" 2>/dev/null | grep -qE ' [TtWw] main$$' || echo "$$o"; \
