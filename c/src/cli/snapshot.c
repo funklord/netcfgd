@@ -133,6 +133,58 @@ static int get_snapshot(const place_t *place, unsigned number, ncfg_snapshot_t *
 	return ok;
 }
 
+static void note_secret(ncfg_buf_t *names, const char *name, size_t length, int wanted,
+    size_t used_by)
+{
+	if (wanted && used_by > 0u) {
+		ncfg_buf_addf(names, "%.*s\n", (int)length, name);
+	}
+}
+
+/* The secrets the configuration there now asks for, a line each: all of them, or those that
+ * machine has not. What cannot be found out leaves what was done done, and is said. */
+static void find_secrets(const place_t *place, int all, ncfg_buf_t *names)
+{
+	ncfg_config_sources_t sources = { 0 };
+	ncfg_document_t      *document = NULL;
+	ncfg_secret_entry_t  *entries = NULL;
+	ncfg_proto_request_t  request;
+	ncfg_proto_message_t  answer;
+	char                  why[NCFG_ERROR_MAX] = "";
+	size_t                count = 0;
+	size_t                at;
+
+	if (place->asks) {
+		memset(&request, 0, sizeof(request));
+		request.kind = NCFG_PROTO_REQ_SECRET_LIST;
+		if (ask_for(place, &request, NCFG_PROTO_RESP_SECRETS, &answer, why, sizeof(why))) {
+			for (at = 0; at < answer.u.response.u.secrets.count; at++) {
+				const ncfg_proto_secret_t *one = &answer.u.response.u.secrets.items[at];
+
+				note_secret(names, one->name.bytes, one->name.length, all || !one->stored,
+				    one->used_by.count);
+			}
+			ncfg_proto_message_free(&answer);
+			return;
+		}
+	} else if (ncfg_config_load_with_profile(place->factory, place->config, &sources, why,
+	               sizeof(why)) &&
+	    (document = ncfg_config_compile(&sources, ncfg_hook_sink_unwritten(), NULL, why,
+	         sizeof(why))) != NULL &&
+	    ncfg_secret_list(place->config, document, &entries, &count, why, sizeof(why))) {
+		for (at = 0; at < count; at++) {
+			note_secret(names, entries[at].name, strlen(entries[at].name), all || !entries[at].stored,
+			    entries[at].used_by_count);
+		}
+	}
+	ncfg_secret_entries_free(entries, count);
+	ncfg_document_free(document);
+	ncfg_config_sources_free(&sources);
+	if (why[0]) {
+		(void)fprintf(stderr, "ncfg: which secrets it asks for could not be found out: %s\n", why);
+	}
+}
+
 /* PATH, or standard input for `-`. */
 static int read_backup(const char *path, ncfg_snapshot_t *out, char *err, size_t err_size)
 {
@@ -373,8 +425,14 @@ static int backup(const ncfg_cli_options_t *options, const char **rest, size_t c
 	}
 	if (ok) {
 		/* On the error stream, as standard output may be the archive itself. */
+		ncfg_buf_t secrets;
+
+		ncfg_buf_init(&secrets, 0);
+		find_secrets(&place, 1, &secrets);
 		(void)fprintf(stderr, "%zu files are in the backup. No secret is: keep those another way, or "
-		    "set them again after a restore\n", set.count);
+		    "set them again after a restore\n%s", set.count,
+		    secrets.length > 0u ? ncfg_buf_text(&secrets) : "");
+		ncfg_buf_free(&secrets);
 		if (left_out.length > 0u) {
 			(void)fprintf(stderr, "not in it either:\n%s", ncfg_buf_text(&left_out));
 		}
@@ -415,58 +473,6 @@ static size_t changes_between(const ncfg_snapshot_t *now, const ncfg_snapshot_t 
 		}
 	}
 	return count;
-}
-
-static void note_missing(ncfg_buf_t *missing, const char *name, size_t length, int stored,
-    size_t used_by)
-{
-	if (!stored && used_by > 0u) {
-		ncfg_buf_addf(missing, "%.*s\n", (int)length, name);
-	}
-}
-
-/* The secrets the configuration there now asks for and that machine has not, a line each.
- * What cannot be found out leaves the restore done and says so. */
-static void find_missing(const place_t *place, ncfg_buf_t *missing)
-{
-	ncfg_config_sources_t sources = { 0 };
-	ncfg_document_t      *document = NULL;
-	ncfg_secret_entry_t  *entries = NULL;
-	ncfg_proto_request_t  request;
-	ncfg_proto_message_t  answer;
-	char                  why[NCFG_ERROR_MAX] = "";
-	size_t                count = 0;
-	size_t                at;
-
-	if (place->asks) {
-		memset(&request, 0, sizeof(request));
-		request.kind = NCFG_PROTO_REQ_SECRET_LIST;
-		if (ask_for(place, &request, NCFG_PROTO_RESP_SECRETS, &answer, why, sizeof(why))) {
-			for (at = 0; at < answer.u.response.u.secrets.count; at++) {
-				const ncfg_proto_secret_t *one = &answer.u.response.u.secrets.items[at];
-
-				note_missing(missing, one->name.bytes, one->name.length, one->stored,
-				    one->used_by.count);
-			}
-			ncfg_proto_message_free(&answer);
-			return;
-		}
-	} else if (ncfg_config_load_with_profile(place->factory, place->config, &sources, why,
-	               sizeof(why)) &&
-	    (document = ncfg_config_compile(&sources, ncfg_hook_sink_unwritten(), NULL, why,
-	         sizeof(why))) != NULL &&
-	    ncfg_secret_list(place->config, document, &entries, &count, why, sizeof(why))) {
-		for (at = 0; at < count; at++) {
-			note_missing(missing, entries[at].name, strlen(entries[at].name), entries[at].stored,
-			    entries[at].used_by_count);
-		}
-	}
-	ncfg_secret_entries_free(entries, count);
-	ncfg_document_free(document);
-	ncfg_config_sources_free(&sources);
-	if (why[0]) {
-		(void)fprintf(stderr, "ncfg: whether a secret is missing could not be found out: %s\n", why);
-	}
 }
 
 static int say_restored(const ncfg_cli_options_t *options, const place_t *place, unsigned number,
@@ -659,7 +665,7 @@ static int restore(const ncfg_cli_options_t *options, const char **rest, size_t 
 		                : restore_here(options, &place, &now, &then, err, err_size);
 	}
 	if (ok) {
-		find_missing(&place, &missing);
+		find_secrets(&place, 0, &missing);
 		ok = say_restored(options, &place, number, changes, changed, window, &missing, err, err_size);
 	}
 	free(changes);

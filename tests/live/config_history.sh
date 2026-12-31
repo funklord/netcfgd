@@ -167,6 +167,16 @@ check "an empty machine takes it, with no window it could not have" \
 	"$(grep -c "the backup is restored, 3 files" "$work/fresh.out")" "1"
 check "  byte for byte" "$(cat "$work/etc/netcfgd.conf" "$work/etc/conf.d/"* 2>/dev/null)" "$before"
 
+# ---- an OpenVPN file netcfgd keeps is a secret as a passphrase is (10.1157)
+
+printf 'client\ndev tun\nremote vpn.example.com 1194\n<key>\nNOT-A-REAL-KEY\n</key>\n' >"$work/office.ovpn"
+ncfg tunnel add "$work/office.ovpn" office >/dev/null
+ncfg config backup "$work/vpn.tar" 2>"$work/vpn.out"
+check "a backup says that a VPN's file is not in it" "$(grep -c '^office$' "$work/vpn.out")" "1"
+check "  and it is not" "$(grep -c 'NOT-A-REAL-KEY' "$work/vpn.tar" || true)" "0"
+check "  though what names it is" "$(tar -xOf "$work/vpn.tar" conf.d/office.conf | grep -c '@secret:office')" "1"
+ncfg tunnel remove office >/dev/null
+
 # ---- an archive from somebody who means harm
 
 mkdir -p "$work/bad/conf.d"
