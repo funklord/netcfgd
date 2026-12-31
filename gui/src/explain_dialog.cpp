@@ -69,5 +69,8 @@ ncfg_explain_dialog::ncfg_explain_dialog(ncfg_connection *connection, const QStr
 	        : QStringLiteral("What netcfgd knows about %1 and where each part came from. "
 	                     "`desired` is the configuration, `observed` is the kernel, and "
 	                     "`next` is what an apply would do about the difference.")
-	              .arg(interface));
+	                  .arg(interface)
+	            + QLatin1Char(' ')
+	            + tr("`traffic` is what it has carried since it was made, counted when this "
+	                 "was opened."));
 }

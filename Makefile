@@ -3981,6 +3981,8 @@ live:
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/firewalld_import.sh"
 	@# A ping across a link of every kind, between two machines. 10.1074.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/links_traffic.sh"
+	@# What a link has carried, against a transfer of a known size. 10.1155.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/counters.sh"
 	@# IPv6 through a router, and `nat` of one family or both. 10.1071, 10.1072.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/ipv6_router.sh"
 	@# And a router's own nftables.conf, its translation with it or apart. 10.1070.

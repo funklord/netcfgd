@@ -102,6 +102,11 @@ int main(int argc, char **argv)
 	check("and the facts carry the daemon's own topics",
 	    shown.contains(QStringLiteral("desired")) || shown.contains(QStringLiteral("observed")),
 	    shown);
+	/* Two rows, one for each way (project.md 10.1155). */
+	check("and it says what the link has carried",
+	    shown.contains(QStringLiteral("received ")) && shown.contains(QStringLiteral("sent ")) &&
+	        shown.contains(QStringLiteral(" dropped")),
+	    shown);
 	check("and the note explains what the table is",
 	    note_of(&dialog).contains(QStringLiteral("lo")), note_of(&dialog));
 

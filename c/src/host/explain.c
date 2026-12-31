@@ -26,9 +26,11 @@
 #include "ncfg/explain.h"
 
 #include "ncfg/base.h"
+#include "ncfg/log.h"
 #include "ncfg/plan.h"
 #include "ncfg/value.h"
 
+#include <inttypes.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1097,6 +1099,48 @@ ncfg_explanation_t *ncfg_explain(const ncfg_proto_subject_t *subject,
 		return NULL;
 	}
 	return explanation;
+}
+
+void ncfg_explain_counters(ncfg_explanation_t *explanation, const ncfg_link_counters_t *counters)
+{
+	builder_t builder;
+
+	memset(&builder, 0, sizeof(builder));
+	builder.explanation = explanation;
+	/* Whole numbers, so that two answers can be taken from each other. */
+	add(&builder, "traffic", "kernel",
+	    "received %" PRIu64 " bytes in %" PRIu64 " packets, %" PRIu64 " errors, %" PRIu64
+	    " dropped", counters->rx_bytes, counters->rx_packets, counters->rx_errors,
+	    counters->rx_dropped);
+	add(&builder, "traffic", "kernel",
+	    "sent %" PRIu64 " bytes in %" PRIu64 " packets, %" PRIu64 " errors, %" PRIu64
+	    " dropped", counters->tx_bytes, counters->tx_packets, counters->tx_errors,
+	    counters->tx_dropped);
+	if (builder.failed) {
+		ncfg_log_emitf("explain", NCFG_LOG_WARNING,
+		    "out of memory adding what the link has carried to an explanation of it");
+	}
+}
+
+void ncfg_explain_traffic(ncfg_explanation_t *explanation, const ncfg_proto_subject_t *subject)
+{
+	ncfg_link_counters_t counters;
+	char                 interface[NCFG_EXPLAIN_SUBJECT_MAX];
+	char                 why[NCFG_ERROR_MAX];
+
+	if (!explanation || !subject || subject->kind != NCFG_PROTO_SUBJECT_INTERFACE) {
+		return;
+	}
+	why[0] = '\0';
+	if (!take_name(subject->name, "interface name", interface, sizeof(interface), why,
+	        sizeof(why)) ||
+	    !ncfg_link_counters_read(interface, &counters, why, sizeof(why))) {
+		/* Not worth more: a link that is not there is asked about often. */
+		ncfg_log_emitf("explain", NCFG_LOG_VERBOSE,
+		    "an explanation of an interface goes without what it has carried: %s", why);
+		return;
+	}
+	ncfg_explain_counters(explanation, &counters);
 }
 
 void ncfg_explanation_free(ncfg_explanation_t *explanation)

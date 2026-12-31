@@ -485,7 +485,7 @@ tag itself.
 | `plan` | `plan` | `actions`, `warnings`, `refusals`, `stranded` |
 | `document` | `show` | the compiled desired state: `schema_version`, `globals`, `devices`, `interfaces`, `networks`, `rules`, `access_points` |
 | `journal` | `apply` | `records` — what was carried out, in order, each with the reason it was |
-| `explanation` | `explain` | `subject` and the `facts` about it |
+| `explanation` | `explain` | `subject` and the `facts` about it, an interface's with two of `topic` `traffic`: what it has received and sent, read from the kernel for this answer (10.1155) |
 | `event` | `monitor` | one event (6.1), in the wrapper a stream uses |
 | `wifi_scan` | `wifi_scan` | `interface`, `access_points`, and `stale` where the supplicant could not scan |
 | `wifi_status` | `wifi_status` | `interface`, `state`, and the network's names where it has joined one, or `blocked` where the radio is |

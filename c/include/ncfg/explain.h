@@ -61,6 +61,7 @@
 
 #include "ncfg/buf.h"
 #include "ncfg/document.h"
+#include "ncfg/link_counters.h"
 #include "ncfg/observed.h"
 #include "ncfg/proto.h"
 #include "ncfg/state.h"
@@ -96,7 +97,7 @@
  *
  * `topic` is the short word a reader scans down the left-hand column --
  * `desired`, `observed`, `ownership`, `guard`, `probe`, `radio`, `backend`,
- * `origin`, `safety`, `drift`, `next`, `provenance`. `source` is where the
+ * `origin`, `safety`, `drift`, `next`, `traffic`, `provenance`. `source` is where the
  * fact came from and is NULL where it came from nowhere nameable: a derived
  * answer, or a policy read off the document without a recorded position.
  */
@@ -138,6 +139,21 @@ typedef struct {
 ncfg_explanation_t *ncfg_explain(const ncfg_proto_subject_t *subject,
     const ncfg_document_t *desired, const ncfg_observed_t *observed,
     const ncfg_provenance_t *provenance, char *err, size_t err_size);
+
+/*
+ * Add what the link has carried to an explanation of an interface.
+ *
+ * **Beside `ncfg_explain` and not in it**: that answers from what it is
+ * handed, and this asks the kernel at the moment it is called, because a
+ * counter is not in the observation (link_counters.h, project.md 10.1155). An
+ * address or a route has none, and is left as it is. So is a link that is not
+ * there, or whose counters cannot be had, which is logged: the rest of the
+ * explanation is worth having without them.
+ */
+void ncfg_explain_traffic(ncfg_explanation_t *explanation, const ncfg_proto_subject_t *subject);
+
+/* The two facts that makes, one for each way, of counters already read. */
+void ncfg_explain_counters(ncfg_explanation_t *explanation, const ncfg_link_counters_t *counters);
 
 /* Release it. A NULL explanation, and one never filled in, are nothing. */
 void ncfg_explanation_free(ncfg_explanation_t *explanation);

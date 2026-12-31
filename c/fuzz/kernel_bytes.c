@@ -30,6 +30,7 @@
 #include "fuzz.h"
 
 #include "ncfg/devlink.h"
+#include "ncfg/link_counters.h"
 #include "ncfg/mesh_peer.h"
 #include "ncfg/netlink.h"
 #include "ncfg/qdisc.h"
@@ -166,6 +167,13 @@ int ncfg_fuzz_one(const unsigned char *data, size_t length)
 		ncfg_devlink_port_t port;
 
 		(void)ncfg_devlink_port_parse(data, length, &port, err, sizeof(err));
+	}
+
+	/* One link's counters, which `ncfg explain interface` asks for. */
+	{
+		ncfg_link_counters_t counters;
+
+		(void)ncfg_link_counters_parse(data, length, &counters, err, sizeof(err));
 	}
 
 	/* rtnetlink's dumps, which every observation reads: a link (its kind's

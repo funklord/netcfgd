@@ -2960,6 +2960,7 @@ static int command_explain(const ncfg_cli_options_t *options, const char **posit
 		ncfg_document_free(document);
 		return fail(err);
 	}
+	ncfg_explain_traffic(explanation, &subject);
 	ncfg_buf_init(&rendered, 0);
 	if (options->json) {
 		/*

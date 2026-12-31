@@ -7443,6 +7443,31 @@ the function `ncfg wifi add` uses, `ncfg_cli_wifi_add_request`, and a refusal is
 and is drawn as `?`; a radio not named `wl*` was not found, the daemon's own `wireless` answer
 not being read; and the footer was 81 columns wide, so a console's read `q qui`. Open: plain
 `ncfg wifi scan` prints an SSID as it came.
+## 10.1155 What a link has carried, in its explanation {#link-counters}
+
+Status:  settled 2026-12-31
+Decides: link-counters
+
+Nothing of ours said how much a link had carried, or that it dropped any of it. `ncfg explain
+interface NAME` says it now, a line for each way with bytes, packets, errors and drops, and so
+does the window's *why* on a link, of this host or another.
+
+- **In `explain`, so no request is new.** The daemon's answer has two more facts, of a topic
+  `traffic`, and every client that draws facts draws them: the window needed no code for it,
+  an older one shows them, and an older daemon says nothing of them. A request of its own would
+  have been a verb, a response and a client call for eight numbers. `ncfg status` stays a list
+  of what is configured and standing; one link's detail is what `explain` is.
+- **Asked of the kernel for the answer, and in no observation**, as 0040 does with an access
+  point's stations. An observation is compared, written to `/run` and announced as it changes,
+  and a counter always has. One `RTM_GETLINK` for the one link, since `/sys/class/net` shows the
+  namespace it was mounted in.
+- **The tier is `explain`'s, `view`**, which sees a station's bytes already.
+- Dropped counts what a card had no room for with it, as `/proc/net/dev` does. A link whose
+  counters cannot be had is explained without them, and that is logged.
+- `counters.sh` sends ten pings of 1000 bytes over a veth pair and has 10,420 bytes each way
+  from the command and from the daemon, with the status the same before and after and nothing
+  told to a monitor.
+
 ## 10.1154 An edited VRF table, and an edited veth peer, make the device again {#vrf-table-veth-peer}
 
 Status:  settled 2026-12-31
