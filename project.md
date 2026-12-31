@@ -7185,6 +7185,32 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1192 Leaving netcfgd takes what it set up with it {#leave-clean}
+
+Status:  settled 2026-12-31
+Decides: leave-clean
+
+`netcfgd_select.sh back`, and any manager's name but netcfgd's, stopped the daemon and swept its
+clients, and left the rest: its firewall, filtering with nothing on the machine to show it, its
+fixed addresses and routes, and its bridges, whose port the next manager cannot use: with 0.99-003 a
+desktop whose port was in one had no network after `back` (measured in hull). A restart cleared it
+and nothing said so. 0134 has a stop hold everything and leaves wanted a way for a final
+stop to say that it is one; choosing another manager is that.
+
+**An empty configuration does it**, which already wants none of what netcfgd owns: `ncfg apply` with
+none, after the clients are swept and before the next manager starts. What is not
+netcfgd's stays, and it works without `/run/netcfgd`, which systemd removes at the stop, since the
+kernel holds the marks (0135, 0136). A link in use by ssh or NFS (10.1042) goes as well: a server is
+switched over ssh, and refused there the fault would have stayed where it costs most. The firewall goes too, though that opens what it closed: it
+would at the next boot anyway, and `back` promises the machine as it was.
+
+**Not for `none`**, which is the package being removed: that does not take the network away, and it
+says now that what netcfgd set up stays until a restart. Left as they are either way: forwarding, which
+others rely on as well, and `/etc/resolv.conf`, which the next manager writes.
+
+Proved by `tests/live/select_release.sh` and `make hull-systemd-takeover`, whose `back` starts from
+a bridge and a firewall.
+
 ## 10.1191 A wireless network's password is changed by its name {#wifi-password}
 
 Status:  settled 2026-12-31

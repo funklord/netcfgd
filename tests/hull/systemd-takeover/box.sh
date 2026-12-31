@@ -106,12 +106,50 @@ check "  and the check never failed" \
 systemctl unmask "$manager" > /dev/null 2>&1
 waitfor "[ \"\$(systemctl is-enabled $manager 2>/dev/null)\" = masked ]" 90
 check "  a mask taken off by hand is put back by the daemon" "$(enabled "$manager")" masked
-sleep 15
+# Said once the whole of it is done, which a loaded host takes its time over.
+waitfor "journalctl -b --no-pager -u netcfgd | grep -q 'came back: '" 90
 check "  and said" \
 	"$([ "$(journalctl -b --no-pager -u netcfgd 2>/dev/null | grep -c 'came back: ')" -gt 0 ] && echo said || echo silent)" said
 
+# What netcfgd made goes with it (10.1192): the port in a bridge of its own, and
+# a firewall that lets no ping in, are what the next manager must not inherit.
+mkdir -p /root/first.d && cp -a /etc/netcfgd/conf.d/. /root/first.d/
+rm -f /etc/netcfgd/conf.d/*.conf
+cat > /etc/netcfgd/conf.d/bridged.conf <<CONF
+device br0 {
+	bridge {
+		members = ["$lan"]
+	}
+}
+interface $lan {
+	config = "null"
+}
+interface br0 {
+	config = "dhcp"
+}
+firewall {
+	input {
+		policy = "drop"
+		accept "established" {
+			state = ["established", "related"]
+		}
+	}
+}
+CONF
+ncfg apply --oneshot > "$v/$box-bridged.log" 2>&1
+check "bridged: the port is in it" "$(waitfor "[ -e /sys/class/net/br0/brif/$lan ]" 30 && echo yes || echo no)" yes
+check "bridged: on the network" "$(reaches)" yes
+
 netcfgd_select.sh back > "$v/$box-back.log" 2>&1
 check "back: it answers 0" "$?" 0
+check "back: the bridge went, and let the port go" \
+	"$([ -e /sys/class/net/br0 ] || [ -e "/sys/class/net/$lan/master" ] && echo there || echo gone)" gone
+check "back: so did the firewall" "$(grep -c 'nftables.replace' "$v/$box-back.log")" 1
+mkdir -p /root/none
+check "back: and nothing of netcfgd's is left" \
+	"$(ncfg plan --config-dir /root/none --factory-dir /root/none 2>/dev/null | head -1)" "nothing to do"
+rm -f /etc/netcfgd/conf.d/*.conf
+cp -a /root/first.d/. /etc/netcfgd/conf.d/
 check "back: $manager runs" "$(systemctl is-active "$manager")" active
 check "back: and starts at boot" "$(enabled "$manager")" enabled
 check "back: netcfgd does not" "$(systemctl is-active netcfgd)" inactive

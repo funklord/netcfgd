@@ -545,7 +545,7 @@ netcfgd_select.sh networkmanager
 **Use that rather than the two `systemctl` lines below if the units are
 masked, because on a masked unit `systemctl enable --now` fails outright**
 with `Unit NetworkManager.service is masked.` -- and masked is what a package
-install leaves them. The script unmasks first, and then does three things the
+install leaves them. The script unmasks first, and then does four things the
 two commands do not:
 
 - **Removes the stale runtime claims.** A stopped NetworkManager leaves
@@ -556,6 +556,11 @@ two commands do not:
 - **Clears the orphaned children.** A supplicant or DHCP client started by the
   outgoing daemon outlives it -- `KillMode=process` -- so the radio stays held
   by a process whose parent is gone.
+- **Takes away what netcfgd set up**: its firewall, its addresses, routes and
+  rules, and the bridges and VLANs it made. Stopping netcfgd leaves all of it
+  in the kernel, where a firewall would go on filtering with nothing to show
+  it and a port in a bridge is no use to the next manager. So the machine has
+  no firewall of netcfgd's from then on: if you relied on it, have another.
 - **Waits for a default route** and says whether one arrived, up to 30 seconds
   (`--no-wait` to skip, `--dry-run` to see what it would do first).
 
@@ -1114,8 +1119,9 @@ netcfgd. And a DHCP lease's address and route belong to the client -- netcfgd
 never claims them, which is why it will not remove them either.
 
 **Stopping netcfgd does not undo anything.** It leaves the kernel as it is. To
-go back to NetworkManager, hand the devices back with `nmcli device set DEV
-managed yes` and it will reconfigure them.
+go back to what the machine ran before, `netcfgd_select.sh back`, or
+`netcfgd_select.sh networkmanager`, takes away what netcfgd set up and starts
+the other (section 8).
 
 **Nothing in `/etc` is written by netcfgd** except the DNS artifacts, so your
 config cannot be corrupted by a failed apply.

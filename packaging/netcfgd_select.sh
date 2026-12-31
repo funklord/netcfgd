@@ -1339,6 +1339,48 @@ stand_down() {
 	done
 }
 
+# What netcfgd set up, taken away for whoever runs the network next. Its stop
+# holds everything (0134), so a switch away left its firewall filtering with
+# nothing on the machine to show it, and a port in its bridge, which the next
+# manager could not use, until the machine was restarted (project.md 10.1192).
+# netcfgd's own command does it: a configuration naming nothing wants none of
+# what it owns, and what is not its own it leaves. After its clients are
+# swept, and before the next manager starts.
+#
+# A link somebody's ssh session or NFS client uses goes too: the switch is what
+# was asked for, and the DHCP clients on it have been ended already. Not where
+# the root filesystem is on the network, which would end the machine instead.
+#
+# Not for `none`: a package taken off does not take the network with it.
+release_what_it_set() {
+	command -v ncfg >/dev/null 2>&1 || return 0
+	if [ -n "$dry" ]; then
+		say "would: take away the addresses, links and firewall netcfgd set up"
+		return 0
+	fi
+	if awk '$2 == "/" && $3 ~ /^(nfs|cifs|smb|9p|ceph|glusterfs|fuse\.sshfs)/ { found = 1 }
+		END { exit !found }' /proc/mounts 2>/dev/null; then
+		say "the root filesystem is on the network, so what netcfgd set up stays"
+		return 0
+	fi
+	nothing=$(mktemp -d "${TMPDIR:-/tmp}/netcfgd-select.XXXXXX") || return 0
+	echo 'global { in_use { nfs = false; ssh = false; estate = false } }' > "$nothing/netcfgd.conf"
+	bound=
+	if command -v timeout >/dev/null 2>&1; then bound='timeout 60'; fi
+	# shellcheck disable=SC2086 # a command and its argument, or neither.
+	if taken=$($bound ncfg apply --oneshot --config-dir "$nothing" --factory-dir "$nothing" 2>&1); then
+		if printf '%s\n' "$taken" | grep -q '^ok '; then
+			say "took away what netcfgd had set up:"
+			printf '%s\n' "$taken" | sed -n 's/^ok  */  /p'
+		fi
+	else
+		say "not all of what netcfgd set up could be taken away; a restart clears it:"
+		printf '%s\n' "$taken" | tail -n 3 | sed 's/^/  /'
+	fi
+	rm -f "$nothing/netcfgd.conf"
+	rmdir "$nothing" 2>/dev/null || true
+}
+
 # ifupdown sets up what is not there, and fails on what is: `ifup` over an
 # address somebody left says *File exists* and leaves the interface out of its
 # record. netcfgd's stop holds the network up (0134), so what it left on the
@@ -1838,6 +1880,7 @@ back)
 	fi
 	say "standing netcfgd down for what ran before it"
 	stand_down netcfgd
+	release_what_it_set
 	undivert
 	started=
 	# All of them first: what is started next may need one that is only masked.
@@ -1987,6 +2030,7 @@ none)
 	# gone has a daemon that cannot start and nothing saying why.
 	undivert
 	say "netcfgd is stopped and every network daemon is unmasked."
+	say "  what it had set up, its firewall too, stays until the machine restarts."
 	say "  anything else that was running still is. If nothing is, start one:"
 	say "  systemctl enable --now NetworkManager"
 	;;
@@ -2014,6 +2058,7 @@ none)
 		[ "$manager" = "$target" ] && continue
 		stand_down "$manager"
 	done
+	if [ "$target" != netcfgd ]; then release_what_it_set; fi
 	connman_names_after
 
 	# 2. The radios and tools, decided by what the selected manager needs

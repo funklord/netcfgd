@@ -4081,6 +4081,7 @@ live:
 	@# to put a tmpfs over /run.
 	@NCFG_LIVE=1 timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/select.sh
 	@NCFG_LIVE=1 timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/select_settle.sh
+	@NCFG_LIVE=1 timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/select_release.sh
 	@# The other daemon-driven hook: a roam is wpa_supplicant's decision and
 	@# reaches netcfgd on its event socket, so no apply can exercise it.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/roam.sh"
