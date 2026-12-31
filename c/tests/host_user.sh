@@ -131,14 +131,19 @@ check $? "  and a name nobody has is refused as one"
 mkdir -p "$R/d2" "$R/d2xdg" "$R/d3" "$R/d3xdg"
 chmod 700 "$R/d2xdg" "$R/d3xdg"
 device() { # $1 home, $2 runtime, $3 the code
-	HOME=$1 XDG_RUNTIME_DIR=$2 timeout 20 "$C" join "$3" > "$1/join" 2>&1
+	HOME=$1 XDG_RUNTIME_DIR=$2 timeout 50 "$C" join "$3" > "$1/join" 2>&1
 }
 draw() { # $1 file, $2 the answer
-	(sleep 6; echo "$2") | timeout 18 "$C" pair confirm --run-dir "$R/run" > "$1" 2>&1 &
+	# Answered once it has asked, and not after a time: 6 s was too little on a busy
+	# machine. The file is emptied first, as the look at it starts before it is written.
+	: > "$1"
+	(m=0
+	 until grep -q 'asks to join' "$1" || [ $m -gt 80 ]; do sleep 0.5; m=$((m + 1)); done
+	 echo "$2") | timeout 45 "$C" pair confirm --run-dir "$R/run" > "$1" 2>&1 &
 	drawn=$!
 	pids="$pids $drawn"
 	n=0
-	until grep -q '^FZI1:' "$1" 2>/dev/null || [ $n -gt 16 ]; do sleep 0.5; n=$((n + 1)); done
+	until grep -q '^FZI1:' "$1" 2>/dev/null || [ $n -gt 60 ]; do sleep 0.5; n=$((n + 1)); done
 	code=$(sed -n 's/^\(FZI1:.*\)$/\1/p' "$1")
 }
 draw "$R/pairno" n
