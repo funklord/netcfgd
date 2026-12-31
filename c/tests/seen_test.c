@@ -31,6 +31,8 @@ static void check(int condition, const char *what)
 }
 
 static pid_t server;
+/* What the stand-in takes over each answer. */
+static useconds_t server_takes;
 
 /* What a fuzznetd answers a request no handler serves -- one started without
  * a record store -- which is its status line (`fzn_node_status_line`),
@@ -85,6 +87,7 @@ static void serve_each(const char *path, const char *log, const char *const *ans
 				const char *answer =
 				    answers[taken < answer_count ? taken : answer_count - 1];
 
+				(void)usleep(server_takes);
 				(void)write(fd, answer, strlen(answer));
 			}
 			close(fd);
@@ -401,6 +404,54 @@ static void read_back(const char *run)
 	ncfg_seen_free(seen);
 }
 
+/* A node on a loaded machine: each answer inside its second, and thirty of them half a
+ * minute of the daemon's loop. */
+static void a_slow_node_does_not_hold_the_loop(const char *run)
+{
+	const char *const pages[] = {
+		"ok 0 1 1 " HOST_A ",seen/wlan0/02-00-00-00-00-01,1,station\n",
+		"ok 1 1 1 " HOST_A ",seen/wlan0/02-00-00-00-00-02,1,station\n",
+		"ok 2 1 1 " HOST_A ",seen/wlan0/02-00-00-00-00-03,1,station\n",
+		"ok 3 1 0 " HOST_A ",seen/wlan0/02-00-00-00-00-04,1,station\n",
+	};
+	char         path[512];
+	char         log[512];
+	size_t       count = 0;
+	size_t       first;
+	int          passes = 0;
+	ncfg_seen_t *seen;
+
+	(void)snprintf(path, sizeof(path), "%s/slow.sock", run);
+	(void)snprintf(log, sizeof(log), "%s/slow.log", run);
+	an_observation("printer");
+	server_takes = 300000;
+	serve(path, log, "ok\n", 3);
+	seen = ncfg_seen_new(path);
+	first = ncfg_seen_record(seen, &observed, 1000u);
+	check(first >= 1u && first < 3u, "a node slow to answer: a pass stops writing part way");
+	while (passes < 3 && first < 3u) {
+		first += ncfg_seen_record(seen, &observed, 1001u + (uint64_t)passes++);
+	}
+	check(first == 3u && lines_in(log) == 3, "  and the next writes the rest, none twice");
+	stop_serving();
+	ncfg_seen_free(seen);
+
+	(void)unlink(log);
+	serve_each(path, log, pages, 4, 4);
+	seen = ncfg_seen_new(path);
+	ncfg_seen_read(seen, 1000u);
+	(void)ncfg_seen_stations(seen, &count);
+	check(count == 0u && lines_in(log) < 4, "a pass stops reading part way, and keeps no half of it");
+	for (passes = 0; passes < 4 && count == 0u; passes++) {
+		ncfg_seen_read(seen, 1001u);
+		(void)ncfg_seen_stations(seen, &count);
+	}
+	check(count == 4u && lines_in(log) == 4, "  and the next goes on from there to the end");
+	stop_serving();
+	ncfg_seen_free(seen);
+	server_takes = 0;
+}
+
 int main(void)
 {
 	const char *run = testdir_make("seen");
@@ -411,6 +462,7 @@ int main(void)
 	through_the_store_s_face(run);
 	a_listing_parsed();
 	read_back(run);
+	a_slow_node_does_not_hold_the_loop(run);
 	if (failures) {
 		printf("\nseen_test: %d check(s) FAILED\n", failures);
 		return 1;

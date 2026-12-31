@@ -55,6 +55,10 @@
  * finished listing stands before the next begins, and the most stations
  * kept. A page is one connection and holds about eight records. */
 #define NCFG_SEEN_READ_PAGES 32u
+/* How long one pass goes on asking, writing or reading: past it the next pass carries on. A
+ * node that answers each question late, though within its second, would hold the loop for as
+ * many seconds as there are questions. */
+#define NCFG_SEEN_PASS_MS 500
 #define NCFG_SEEN_READ_SECONDS 60u
 #define NCFG_SEEN_STATIONS_MAX 4096u
 

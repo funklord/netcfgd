@@ -446,11 +446,18 @@ CONF
 	check "another rate under a class is planned back" \
 		"$(printf '%s' "$plan" | grep -c 'qdisc\.set' || true)" "1"
 	apply "putting the tree back"
-	# Another class under the same rule is planned back too.
-	handle=$("$nft" -a list chain inet netcfgd output | sed -n 's/.*udp dport 9999 meta priority set 6e:12 .*# handle \([0-9]*\).*/\1/p')
-	comment=$("$nft" list chain inet netcfgd output | sed -n 's/.*udp dport 9999 .*comment "\([^"]*\)".*/\1/p')
-	"$nft" replace rule inet netcfgd output handle "$handle" udp dport 9999 meta priority set 6e:10 counter accept comment "\"$comment\""
-	plan=$("$ncfg" plan 2>&1)
+	# Another class under the same rule is planned back too. The daemon puts such
+	# a rule back by itself, now and then before `plan` has looked: tried again.
+	n=0
+	while :; do
+		handle=$("$nft" -a list chain inet netcfgd output | sed -n 's/.*udp dport 9999 meta priority set 6e:12 .*# handle \([0-9]*\).*/\1/p')
+		comment=$("$nft" list chain inet netcfgd output | sed -n 's/.*udp dport 9999 .*comment "\([^"]*\)".*/\1/p')
+		"$nft" replace rule inet netcfgd output handle "$handle" udp dport 9999 meta priority set 6e:10 counter accept comment "\"$comment\"" || true
+		plan=$("$ncfg" plan 2>&1)
+		n=$((n + 1))
+		case "$plan" in *nftables.replace*) break ;; esac
+		[ "$n" -lt 8 ] || break
+	done
 	check "another class under the same rule is planned back" \
 		"$(printf '%s' "$plan" | grep -c 'nftables\.replace' || true)" "1"
 	apply "putting the rule back"
@@ -473,6 +480,11 @@ for _ in range(20):
 	send 9999
 	send 9998
 	sleep 0.5
+	n=0 # a loaded machine sends them later
+	until [ "$(( $(sent_in 10) - bulk_before ))" -ge 20 ] || [ "$n" -ge 40 ]; do
+		sleep 0.25
+		n=$((n + 1))
+	done
 	check "packets the rule matches are queued in its class" \
 		"$(( $(sent_in 12) - voice_before ))" "20"
 	check "and the rest in the default" "$(( $(sent_in 10) - bulk_before ))" "20"

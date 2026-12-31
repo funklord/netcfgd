@@ -7185,6 +7185,21 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1182 A slow fuzznet node does not hold the daemon's loop {#seen-pass-bounded}
+
+Status:  settled 2026-12-31
+Decides: seen-pass-bounded
+
+`seen.c` waited at most a second for an answer and asked up to 32 questions a pass, and one for
+each host to write, so a node answering in 0.2 s, on a machine at load 100, held the loop for
+seconds: `ncfg slot add` waited more than ten, which `tests/live/offload.sh` failed on. A pass
+now asks for half a second (`NCFG_SEEN_PASS_MS`) and the next goes on from there; the listing
+had a cursor already, and a host not written is one not held. Only a daemon that is not its own
+node asks over a socket, so a packaged one was never held.
+
+`make live` also names a socket nobody serves: these daemons read, and could write, the store
+of whoever ran the tests.
+
 ## 10.1181 IPv4 where the provider has a NAT64: 464XLAT {#clat}
 
 Status:  settled 2026-12-31

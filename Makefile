@@ -3862,6 +3862,9 @@ live: export PATH := $(PATH):/sbin:/usr/sbin
 # that person is already running, and on a machine with one hooks.sh waited
 # for it and failed -- and offered its procedures on the person's own face.
 live: export HOME := $(CURDIR)/build/live-home
+# And a store of nobody's: a daemon with no node of its own asks and writes at
+# the person's (/run/user/UID/fuzznet), test hosts among theirs.
+live: export NCFG_FUZZNET_SOCKET := $(CURDIR)/build/live-home/no-fuzznet.sock
 live:
 	@rm -rf build/live-home && mkdir -p build/live-home
 	@$(MAKE) --no-print-directory -C c all tests/shed_test tests/snmp_probe

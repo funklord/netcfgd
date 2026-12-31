@@ -11,7 +11,10 @@
  *
  *   **Bounded at both ends.** The connect and the reply each wait at most a
  *   second, because a pass of the reconcile loop must not stall on a daemon
- *   that is wedged, and a line longer than the buffer is no answer. The
+ *   that is wedged, and a line longer than the buffer is no answer. **And
+ *   the pass is bounded as well as the question** (NCFG_SEEN_PASS_MS): a
+ *   node on a loaded machine answered each of thirty pages in 0.2 s, and
+ *   `ncfg slot add` waited more than ten for the loop. The
  *   conversation and the escape are `client/ncfg_fuzznet.c`'s, shared with
  *   `ncfg` and the GUI.
  */
@@ -30,6 +33,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #define SEEN_WAIT_MS 1000
@@ -65,6 +69,14 @@ struct ncfg_seen {
 	 * is asked in-process instead (10.676). NULL for the socket. */
 	ncfg_seen_local_fn local;
 };
+
+static int64_t milliseconds(void)
+{
+	struct timespec now = { 0, 0 };
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
 
 static void free_list(char **list, size_t count)
 {
@@ -293,7 +305,7 @@ static void held_keep(ncfg_seen_t *seen, const char *key, const char *value, uin
 /* Write one host if it is new, changed or due. Returns 1 where written; sets
  * `*stop` where fuzznetd is not there, so the pass asks no further. */
 static int consider(ncfg_seen_t *seen, const char *interface, const char *mac,
-    const char *value, uint64_t now, int *stop)
+    const char *value, uint64_t now, int64_t until, int *stop)
 {
 	char    key[NCFG_SEEN_KEY_MAX + 1u];
 	char    why[NCFG_ERROR_MAX];
@@ -306,6 +318,11 @@ static int consider(ncfg_seen_t *seen, const char *interface, const char *mac,
 	one = held_find(seen, key);
 	if (one && strcmp(one->value, value) == 0 &&
 	    now < one->written + (one->refused ? NCFG_SEEN_RETRY_SECONDS : NCFG_SEEN_REFRESH_SECONDS)) {
+		return 0;
+	}
+	/* Late: this one and the rest are not held, so the next pass writes them. */
+	if (milliseconds() >= until) {
+		*stop = 1;
 		return 0;
 	}
 	/* Asked of the store each time where there is one: the face is whichever
@@ -366,10 +383,11 @@ static int consider(ncfg_seen_t *seen, const char *interface, const char *mac,
 
 size_t ncfg_seen_record(ncfg_seen_t *seen, const ncfg_observed_t *observed, uint64_t now)
 {
-	size_t written = 0;
-	size_t at;
-	size_t one;
-	int    stop = 0;
+	const int64_t until = milliseconds() + NCFG_SEEN_PASS_MS;
+	size_t        written = 0;
+	size_t        at;
+	size_t        one;
+	int           stop = 0;
 
 	if (!seen || !observed || now < seen->silent_until) {
 		return 0;
@@ -380,7 +398,7 @@ size_t ncfg_seen_record(ncfg_seen_t *seen, const ncfg_observed_t *observed, uint
 		if (backend->access_control) {
 			for (one = 0; one < backend->access_control->associated_count && !stop; one++) {
 				written += (size_t)consider(seen, backend->interface,
-				    backend->access_control->associated[one], "station", now, &stop);
+				    backend->access_control->associated[one], "station", now, until, &stop);
 			}
 		}
 		for (one = 0; one < backend->lease_count && !stop; one++) {
@@ -394,7 +412,7 @@ size_t ncfg_seen_record(ncfg_seen_t *seen, const ncfg_observed_t *observed, uint
 			    lease->hostname && lease->hostname[0] ? " " : "",
 			    lease->hostname ? lease->hostname : "");
 			written += (size_t)consider(seen, backend->interface, lease->mac, value, now,
-			    &stop);
+			    until, &stop);
 		}
 	}
 	return written;
@@ -552,10 +570,11 @@ static void listing_stopped(ncfg_seen_t *seen, uint64_t now, const char *why)
 
 void ncfg_seen_read(ncfg_seen_t *seen, uint64_t now)
 {
-	char     line[64];
-	char     reply[2048];
-	char     why[NCFG_ERROR_MAX];
-	unsigned page;
+	const int64_t until = milliseconds() + NCFG_SEEN_PASS_MS;
+	char          line[64];
+	char          reply[2048];
+	char          why[NCFG_ERROR_MAX];
+	unsigned      page;
 
 	if (!seen) {
 		return;
@@ -572,7 +591,7 @@ void ncfg_seen_read(ncfg_seen_t *seen, uint64_t now)
 		seen->cursor = 0;
 		seen->listing = 1;
 	}
-	for (page = 0; page < NCFG_SEEN_READ_PAGES; page++) {
+	for (page = 0; page < NCFG_SEEN_READ_PAGES && milliseconds() < until; page++) {
 		long listed;
 		int  silent = 0;
 		int  more = 0;
