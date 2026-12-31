@@ -3871,6 +3871,20 @@ bool ncfg_connection::wifi_disconnect(const QString &interface, QString *error)
 	return true;
 }
 
+bool ncfg_connection::wifi_password(const QString &id, const QString &password, QString *error)
+{
+	char       message[NCFG_ERROR_MAX] = "not connected";
+	QByteArray value = password.toUtf8();
+	const bool done = client && ncfg_client_wifi_password(client, id.toUtf8().constData(),
+	    value.constData(), message, sizeof(message));
+
+	value.fill('\0');
+	if (!done && error) {
+		*error = QString::fromUtf8(message);
+	}
+	return done;
+}
+
 bool ncfg_connection::wifi_forget(const QString &id, QString *error)
 {
 	if (!client) {

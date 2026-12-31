@@ -388,6 +388,8 @@ typedef enum {
 	/* A device on a network here switched on by the frame its card listens for (10.1189):
 	 * `u.wake`. */
 	NCFG_PROTO_REQ_WAKE,
+	/* Another password for a wireless network that is here (10.1191): `u.wifi_password`. */
+	NCFG_PROTO_REQ_WIFI_PASSWORD,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -603,6 +605,10 @@ typedef struct {
 			ncfg_proto_str_t device;
 			ncfg_proto_str_t interface;
 		} wake;
+		struct {
+			ncfg_proto_str_t id;
+			ncfg_proto_str_t passphrase;
+		} wifi_password;
 		/* wifi_forget */
 		ncfg_proto_str_t          id;
 		/* config_put, probe_put */

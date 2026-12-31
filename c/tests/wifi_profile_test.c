@@ -652,6 +652,50 @@ static void a_passphrase_is_put_right_and_nothing_else(void)
 	    "nor is one written by hand somewhere else touched");
 }
 
+/* Another password, for a network whose settings nobody types again (10.1191). */
+static void a_password_is_changed(void)
+{
+	static const char    by_hand[] = "network \"Hand\" { wifi { psk = \"@secret:Hand\" } }\n";
+	static const char    shared[] = "network \"Shared\" { wifi { psk = \"@secret:Campus\" } }\n";
+	const char          *campus;
+	ncfg_wifi_profile_t  profile;
+	ncfg_document_t     *document;
+	char                 err[NCFG_ERROR_MAX] = "";
+
+	printf("\n-- another password for one that is here\n");
+	fresh_tree();
+	plain(&profile, "Campus");
+	profile.security = NCFG_WIFI_SECURITY_EAP;
+	profile.method = "peap";
+	profile.identity = "ann@example.ac.uk";
+	check(ncfg_wifi_profile_install(config_dir, factory_dir, &profile, "spring", 6u, NULL, NULL, err,
+	    sizeof(err)), "an enterprise network is added");
+	(void)testdir_write(in(in(config_dir, "conf.d"), "10-hand.conf"), by_hand, sizeof(by_hand) - 1u);
+	document = compiled();
+	check(ncfg_wifi_profile_password(config_dir, document, "Campus", "autumn", 6u, NULL, err,
+	        sizeof(err)) && file_is(in(in(config_dir, "secrets"), "Campus"), "autumn"),
+	    "its password is changed by its name alone, short as it is");
+	check(!ncfg_wifi_profile_password(config_dir, document, "Campus", "", 0u, NULL, err, sizeof(err)) &&
+	    file_is(in(in(config_dir, "secrets"), "Campus"), "autumn"), "  and not into nothing");
+	check(!ncfg_wifi_profile_password(config_dir, document, "Hand", "flat white", 10u, NULL, err,
+	        sizeof(err)) && strstr(err, "not in a file netcfgd wrote") != NULL &&
+	        !testdir_exists(in(in(config_dir, "secrets"), "Hand")), "one written by hand is left to it");
+	check(!ncfg_wifi_profile_password(config_dir, document, "Nowhere", "flat white", 10u, NULL, err,
+	    sizeof(err)) && strstr(err, "no network `Nowhere`") != NULL, "one that is not here is said to be");
+	check(!ncfg_wifi_profile_password(config_dir, NULL, "Campus", "x", 1u, NULL, err, sizeof(err)),
+	    "without a configuration nothing is stored");
+	ncfg_document_free(document);
+
+	campus = in(in(config_dir, "conf.d"), "20-shared.conf");
+	(void)testdir_write(campus, shared, sizeof(shared) - 1u);
+	document = compiled();
+	check(!ncfg_wifi_profile_password(config_dir, document, "Campus", "winter", 6u, NULL, err,
+	        sizeof(err)) && strstr(err, "something else uses") != NULL &&
+	        file_is(in(in(config_dir, "secrets"), "Campus"), "autumn"),
+	    "nor is one something else has the use of changed unasked");
+	ncfg_document_free(document);
+}
+
 static void forgetting_a_network(void)
 {
 	ncfg_wifi_profile_t   profile;
@@ -907,6 +951,7 @@ int main(void)
 	every_field_survives_being_written();
 	nothing_is_left_behind_by_a_refusal();
 	a_passphrase_is_put_right_and_nothing_else();
+	a_password_is_changed();
 	forgetting_a_network();
 	what_a_forget_refuses();
 	the_daemon_s_seam_writes_the_same_file();

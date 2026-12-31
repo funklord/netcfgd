@@ -72,6 +72,7 @@ static const struct {
 	{ NCFG_PROTO_REQ_UNIFI_FINGERPRINT, NCFG_ORDER_IDEMPOTENT, "a handshake, nothing sent" },
 	{ NCFG_PROTO_REQ_LOG, NCFG_ORDER_IDEMPOTENT, "reads" },
 	{ NCFG_PROTO_REQ_TRAFFIC, NCFG_ORDER_IDEMPOTENT, "reads" },
+	{ NCFG_PROTO_REQ_WIFI_PASSWORD, NCFG_ORDER_IDEMPOTENT, "the same password stored again" },
 	{ NCFG_PROTO_REQ_WAKE, NCFG_ORDER_IDEMPOTENT, "one that is awake takes no notice" },
 	{ NCFG_PROTO_REQ_WIFI_IMPORT, NCFG_ORDER_IDEMPOTENT, "one taken is here the second time" },
 	{ NCFG_PROTO_REQ_WIFI_BUTTON, NCFG_ORDER_IDEMPOTENT, "a second press starts the wait again" },

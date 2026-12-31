@@ -1345,3 +1345,82 @@ done:
 	}
 	return ok;
 }
+
+int ncfg_cli_wifi_password(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size)
+{
+	ncfg_document_t *document = NULL;
+	ncfg_cli_wifi_t  kind;
+	char             config_dir[NCFG_CLI_PATH_MAX];
+	char             socket_path[NCFG_CLI_PATH_MAX];
+	char             said[NCFG_ERROR_MAX];
+	char            *credential = NULL;
+	size_t           at;
+	int              listening;
+	int              denied = 0;
+	int              ok = 0;
+
+	if (count != 1u) {
+		ncfg_error_set(err, err_size, "`ncfg wifi password` takes one network id, and asks for its new "
+		    "password: `ncfg wifi password eduroam`");
+		return 0;
+	}
+	if (!ncfg_cli_daemon_socket(options, socket_path, sizeof(socket_path))) {
+		ncfg_error_set(err, err_size, "the run directory makes a socket path too long to connect to");
+		return 0;
+	}
+	listening = ncfg_cli_daemon_listening(socket_path);
+	if ((!listening && !ncfg_cli_may_write_here(options, socket_path, err, err_size)) ||
+	    !ncfg_cli_current(options, &document, err, err_size)) {
+		return 0;
+	}
+	memset(&kind, 0, sizeof(kind));
+	for (at = 0; document && at < document->network_count; at++) {
+		const ncfg_wifi_network_t *network = &document->networks[at];
+
+		if (network->id && strcmp(network->id, positional[0]) == 0) {
+			break;
+		}
+	}
+	/* Before anybody types one for a network that is not there. */
+	if (!document || at == document->network_count) {
+		ncfg_error_set(err, err_size, "no network `%s` is configured; `ncfg wifi add` adds one",
+		    positional[0]);
+		goto done;
+	}
+	/* Asked for as what it is: only a passphrase has WPA's rules about its length. */
+	if (document->networks[at].security.kind == NCFG_SECURITY_EAP) {
+		kind.eap = "peap";
+	}
+	if (!read_credential(positional[0], &kind, &credential, err, err_size)) {
+		goto done;
+	}
+	if (listening) {
+		ncfg_proto_request_t request;
+
+		memset(&request, 0, sizeof(request));
+		request.kind = NCFG_PROTO_REQ_WIFI_PASSWORD;
+		request.u.wifi_password.id = ncfg_proto_str(positional[0]);
+		request.u.wifi_password.passphrase = ncfg_proto_str(credential);
+		if (!ncfg_cli_ask_ok(socket_path, &request, err, err_size)) {
+			goto done;
+		}
+	} else {
+		(void)ncfg_config_resolve_dir(options->config_dir, config_dir, sizeof(config_dir));
+		if (!ncfg_wifi_profile_password(config_dir, document, positional[0], credential,
+		        strlen(credential), &denied, said, sizeof(said))) {
+			ncfg_cli_refused_locally(denied, said, socket_path, err, err_size);
+			goto done;
+		}
+	}
+	if (options->json) {
+		ncfg_out_line("{\"stored\":true}");
+	} else {
+		ncfg_out_writef("stored; `ncfg wifi connect \"%s\"` joins with it now\n", positional[0]);
+	}
+	ok = 1;
+done:
+	forget_value(credential);
+	ncfg_document_free(document);
+	return ok;
+}

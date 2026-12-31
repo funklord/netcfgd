@@ -1896,6 +1896,8 @@ public:
 	 * one with short of naming `wifi-<id>` -- netcfgd's own filing, which is
 	 * exactly what 0127 keeps out of a client. */
 	bool wifi_forget(const QString &id, QString *error);
+	/* Another password for a network that is here (10.1191). */
+	bool wifi_password(const QString &id, const QString &password, QString *error);
 
 	/* Remove a stored credential, by name.
 	 *

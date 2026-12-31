@@ -3548,6 +3548,11 @@ int ncfg_client_wifi_disconnect(ncfg_client_t *client, const char *interface, ch
  */
 int ncfg_client_wifi_forget(ncfg_client_t *client, const char *id, char *err, size_t err_size);
 
+/* Another password for a network that is here, a passphrase or an enterprise one's (10.1191). The
+ * `laptop` tier, as adding it was. */
+int ncfg_client_wifi_password(ncfg_client_t *client, const char *id, const char *password, char *err,
+    size_t err_size);
+
 /*
  * Remove a stored credential, by name.
  *

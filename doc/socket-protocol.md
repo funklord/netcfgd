@@ -160,7 +160,7 @@ spelling in `hello`'s `tiers`; netcfgd writes and sends only the new ones.
 | Tier | Requests |
 |---|---|
 | `view` | `hello`, `status`, `plan`, `show`, `explain`, `monitor`, `wifi_status`, `ap_stations`, `traffic`, `config_list`, `config_history`, `config_snapshot`, `radios`, `probe_list`, `profile_list`, `modem_list`, `secret_list` |
-| `laptop` | `wifi_scan`, `wifi_connect`, `wifi_disconnect`, `wifi_add`, `wifi_import`, `wake`, `wifi_forget`, `radio_set`, `tunnel_set`, `uplink_make` |
+| `laptop` | `wifi_scan`, `wifi_connect`, `wifi_disconnect`, `wifi_add`, `wifi_import`, `wake`, `wifi_password`, `wifi_forget`, `radio_set`, `tunnel_set`, `uplink_make` |
 | `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `config_restore`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `visitor_let`, `together`, `unifi_fingerprint`, `log`, `wifi_share`, `wifi_button`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set`, `firewall_import` |
 
 **All thirty-three of then, and it stayed at twenty-three for a long time.** The nine

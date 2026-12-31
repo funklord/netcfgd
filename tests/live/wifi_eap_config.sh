@@ -94,6 +94,10 @@ done
 echo "canary of the college" | "$build/ncfg" wifi add --eap-config "$file" --identity ann \
 	--id campus >> "$work/said" 2>&1 || cat "$work/said"
 written wifi-campus campus
+cp "$work/etc/conf.d/wifi-campus.conf" "$work/before"
+echo "canary of the spring" | "$build/ncfg" wifi password campus >> "$work/said" 2>&1 || true
+check "its password is changed by its name alone" "$(cat "$work/etc/secrets/campus")" "canary of the spring"
+check "  and nothing else is" "$(cmp "$work/before" "$work/etc/conf.d/wifi-campus.conf" && echo same)" same
 "$build/ncfg" wifi forget campus > /dev/null
 check "forgetting it takes the certificate too" \
 	"$(ls "$work/etc/secrets" | tr '\n' ' ')" "eduroam eduroam-ca "

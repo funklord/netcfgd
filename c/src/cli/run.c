@@ -848,7 +848,7 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 		 * 0201.
 		 */
 		return fail("`ncfg wifi` needs a subcommand: radios, activate, deactivate, "
-		    "scan, status, add, import, forget, share, code, button, connect, disconnect or clients");
+		    "scan, status, add, import, password, forget, share, code, button, connect, disconnect or clients");
 	}
 	subcommand = positional[0];
 
@@ -857,7 +857,7 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 	 * since a machine with no network yet is a machine where nothing else is
 	 * running either. */
 	if (strcmp(subcommand, "add") == 0 || strcmp(subcommand, "forget") == 0 ||
-	    strcmp(subcommand, "import") == 0 ||
+	    strcmp(subcommand, "import") == 0 || strcmp(subcommand, "password") == 0 ||
 	    strcmp(subcommand, "code") == 0) {
 		char err[NCFG_ERROR_MAX];
 		int  wrote;
@@ -867,6 +867,8 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 		    ? ncfg_cli_wifi_add(options, positional + 1, count - 1, err, sizeof(err))
 		    : strcmp(subcommand, "import") == 0
 		    ? ncfg_cli_wifi_import(options, positional + 1, count - 1, err, sizeof(err))
+		    : strcmp(subcommand, "password") == 0
+		    ? ncfg_cli_wifi_password(options, positional + 1, count - 1, err, sizeof(err))
 		    : strcmp(subcommand, "code") == 0
 		    ? ncfg_cli_wifi_code(options, positional + 1, count - 1, err, sizeof(err))
 		    : ncfg_cli_wifi_forget(options, positional + 1, count - 1, err, sizeof(err));
@@ -916,7 +918,7 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 		request.u.wifi_connect.network = ncfg_proto_str(first);
 	} else {
 		return failf("unknown wifi subcommand `%s`; try scan, status, clients, add, "
-		    "forget, share, connect or disconnect", subcommand);
+		    "password, forget, share, connect or disconnect", subcommand);
 	}
 
 	if (request.kind == NCFG_PROTO_REQ_WIFI_DISCONNECT) {
@@ -3900,7 +3902,8 @@ static int at_refused(const char *command, const ncfg_cli_options_t *options,
 	/* `wifi add` and `forget` read this machine's configuration and radios to
 	 * decide what to write, so they would decide for the wrong machine. */
 	if (strcmp(command, "wifi") == 0 && count > 0 &&
-	    (strcmp(positional[0], "add") == 0 || strcmp(positional[0], "forget") == 0)) {
+	    (strcmp(positional[0], "add") == 0 || strcmp(positional[0], "forget") == 0 ||
+	        strcmp(positional[0], "password") == 0)) {
 		(void)snprintf(why, sizeof(why),
 		    "`ncfg wifi %s` reads this machine's configuration and radios to decide what "
 		    "to write, so it is refused with --at rather than deciding for the wrong "

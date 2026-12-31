@@ -74,6 +74,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"wifi_button",
 	"wifi_import",
 	"wake",
+	"wifi_password",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -88,6 +89,7 @@ static const char *const members_wifi_add[] = {
 	"ssid", "id", "passphrase", "proto", "hidden", "metric", "eap", "owe"
 };
 static const char *const members_wifi_button[] = { "interface", "press" };
+static const char *const members_wifi_password[] = { "id", "passphrase" };
 static const char *const members_wake[] = { "device", "interface" };
 static const char *const members_wifi_import[] = { "take", "names" };
 static const char *const members_wifi_connect[] = { "interface", "network" };
@@ -188,6 +190,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	LIST(members_wifi_button),
 	LIST(members_wifi_import),
 	LIST(members_wake),
+	LIST(members_wifi_password),
 };
 
 #undef LIST
@@ -513,6 +516,13 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		}
 		member_str(writer, "interface", request->u.wifi_button.interface);
 		member_flag_if(writer, "press", request->u.wifi_button.press);
+		break;
+	case NCFG_PROTO_REQ_WIFI_PASSWORD:
+		if (!request->u.wifi_password.id.bytes || !request->u.wifi_password.passphrase.bytes) {
+			return missing(err, err_size, kind, request->u.wifi_password.id.bytes ? "passphrase" : "id");
+		}
+		member_str(writer, "id", request->u.wifi_password.id);
+		member_str(writer, "passphrase", request->u.wifi_password.passphrase);
 		break;
 	case NCFG_PROTO_REQ_WAKE:
 		if (!request->u.wake.device.bytes) {
@@ -985,6 +995,12 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 		if (!ncfg_proto_get_str(dec, object, "interface", 1, what,
 		        &out->u.wifi_button.interface) ||
 		    !ncfg_proto_get_bool(dec, object, "press", 0, 0, what, &out->u.wifi_button.press)) {
+			return 0;
+		}
+		break;
+	case NCFG_PROTO_REQ_WIFI_PASSWORD:
+		if (!ncfg_proto_get_str(dec, object, "id", 1, what, &out->u.wifi_password.id) ||
+		    !ncfg_proto_get_str(dec, object, "passphrase", 1, what, &out->u.wifi_password.passphrase)) {
 			return 0;
 		}
 		break;

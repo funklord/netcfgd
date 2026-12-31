@@ -1251,6 +1251,10 @@ int ncfg_cli_wake(const ncfg_cli_options_t *options, const char **positional, si
 int ncfg_cli_wifi_import(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size);
 
+/* `ncfg wifi password ID` (10.1191): another password for a network that is here, asked for. */
+int ncfg_cli_wifi_password(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size);
+
 /* `ncfg wifi forget ID`: the same write backwards, credential included. */
 int ncfg_cli_wifi_forget(const ncfg_cli_options_t *options, const char **positional,
     size_t count, char *err, size_t err_size);

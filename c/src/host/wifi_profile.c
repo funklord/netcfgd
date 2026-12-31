@@ -22,6 +22,7 @@
 
 #include "ncfg/base.h"
 #include "ncfg/config.h"
+#include "ncfg/log.h"
 #include "ncfg/secrets.h"
 
 #include <errno.h>
@@ -918,7 +919,7 @@ static void no_such_network(const ncfg_document_t *document, const char *id, cha
 	}
 	if (names.length == 0) {
 		ncfg_error_set(err, err_size,
-		    "no network `%s` is configured, and there are none to forget", id);
+		    "no network `%s` is configured, and there are no others", id);
 	} else {
 		ncfg_error_set(err, err_size, "no network `%s` is configured. There is: %s", id,
 		    ncfg_buf_text(&names));
@@ -1066,5 +1067,83 @@ int ncfg_wifi_profile_forget(const char *config_dir, const char *factory_dir,
 	} else {
 		ncfg_wifi_forgotten_free(&forgotten);
 	}
+	return ok;
+}
+
+int ncfg_wifi_profile_password(const char *config_dir, const ncfg_document_t *document, const char *id,
+    const char *credential, size_t length, int *denied, char *err, size_t err_size)
+{
+	const ncfg_wifi_network_t *network;
+	const ncfg_secret_ref_t   *own = NULL;
+	ncfg_wifi_profile_t        profile;
+	struct stat                about;
+	char                     **users = NULL;
+	size_t                     user_count = 0;
+	char                      *file = NULL;
+	char                      *secret = NULL;
+	int                        ok = 0;
+
+	if (denied) {
+		*denied = 0;
+	}
+	if (!config_dir || !ncfg_wifi_profile_usable_id(id, err, err_size)) {
+		return 0;
+	}
+	if (!document) {
+		ncfg_error_set(err, err_size, "there is no compiled configuration, so there is no network whose "
+		    "password could be changed");
+		return 0;
+	}
+	network = network_named(document, id);
+	if (!network) {
+		no_such_network(document, id, err, err_size);
+		return 0;
+	}
+	memset(&profile, 0, sizeof(profile));
+	profile.id = id;
+	if (network->security.kind == NCFG_SECURITY_PSK) {
+		profile.security = NCFG_WIFI_SECURITY_PSK;
+		own = &network->security.psk.passphrase;
+	} else if (network->security.kind == NCFG_SECURITY_EAP) {
+		profile.security = NCFG_WIFI_SECURITY_EAP;
+		own = network->security.eap.password;
+	}
+	if (!own) {
+		ncfg_error_set(err, err_size, "`%s` is joined without a password%s", id,
+		    network->security.kind == NCFG_SECURITY_EAP ? ", by a certificate" : "");
+		return 0;
+	}
+	file = ncfg_wifi_profile_path(config_dir, id, err, err_size);
+	secret = file ? ncfg_wifi_profile_secret_path(config_dir, id, err, err_size) : NULL;
+	if (!secret) {
+		goto done;
+	}
+	if (lstat(file, &about) != 0 || !S_ISREG(about.st_mode)) {
+		ncfg_error_set(err, err_size, "`%s` is configured, but not in a file netcfgd wrote, so its "
+		    "password is changed where that is written, or by `ncfg secret set`", id);
+		goto done;
+	}
+	if (own->provider != NCFG_SECRET_PROVIDER_FILE || !own->name || strcmp(own->name, id) != 0) {
+		ncfg_error_set(err, err_size, "the password of `%s` is kept under another name than its own; "
+		    "`ncfg secret set` changes one by its name", id);
+		goto done;
+	}
+	if (!ncfg_secret_referring_to(document, id, &users, &user_count, err, err_size)) {
+		goto done;
+	}
+	if (user_count != 1u) {
+		ncfg_error_set(err, err_size, "something else uses the password of `%s` too, and would get the "
+		    "new one; `ncfg secret set` changes it for both", id);
+		goto done;
+	}
+	ok = credential_is_usable(&profile, credential, length, err, err_size) &&
+	    ncfg_config_write_atomically(secret, credential, length, 0600u, denied, err, err_size);
+	if (ok) {
+		ncfg_log_emitf("wifi", NCFG_LOG_NOTE, "the network `%s` has another password now", id);
+	}
+done:
+	ncfg_secret_names_free(users, user_count);
+	free(file);
+	free(secret);
 	return ok;
 }

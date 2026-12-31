@@ -26,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMetaObject>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -177,6 +178,9 @@ int main(int argc, char **argv)
 	                   "\t\tca_cert = \"@secret:campus-ca\"\n"
 	                   "\t}\n"
 	                   "}\n"));
+	owned << qMakePair(QStringLiteral("wifi-work"),
+	    QStringLiteral("network \"work\" {\n\twifi {\n\t\teap = \"peap\"\n\t\tidentity = \"me\"\n"
+	                   "\t\tpassword = \"@secret:work\"\n\t}\n}\n"));
 	const QString socket = start(&daemon, work.path(),
 	    QStringLiteral("global { control { root = \"any\" } }\n"), owned);
 	ncfg_connection connection;
@@ -190,7 +194,7 @@ int main(int argc, char **argv)
 
 	QList<ncfg_saved_network_row> networks;
 	check(connection.saved_networks(&networks, &error) ? QString::number(networks.size()) : error,
-	    QStringLiteral("3"), "three networks read");
+	    QStringLiteral("4"), "four networks read");
 	const char *const ids[] = { "Home", "corp", "campus" };
 	for (const char *id : ids) {
 		const QString name = QString::fromLatin1(id);
@@ -240,6 +244,26 @@ int main(int argc, char **argv)
 		          ? QStringLiteral("written")
 		          : dialog.written(),
 		    QStringLiteral("written"), "  unbound can, and it is written");
+	}
+	/* A password alone (10.1191): asked for as such, and the network's block left alone. */
+	for (const ncfg_saved_network_row &one : networks) {
+		if (one.id != QLatin1String("work")) {
+			continue;
+		}
+		const auto text_of = [&work](const char *leaf) {
+			QFile file(work.path() + QLatin1String(leaf));
+			return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll())
+			                                      : QStringLiteral("<none>");
+		};
+		const QString       block = text_of("/etc/conf.d/wifi-work.conf");
+		ncfg_network_dialog dialog(&connection, one);
+		dialog.findChild<QLineEdit *>(QStringLiteral("network_credential"))
+		    ->setText(QStringLiteral("spring"));
+		QMetaObject::invokeMethod(&dialog, "submit");
+		check(dialog.outcome().left(12), QStringLiteral("stored the p"),
+		    "an enterprise network's new password is stored as that");
+		check(text_of("/etc/secrets/work"), QStringLiteral("spring"), "  under the network's name");
+		check(text_of("/etc/conf.d/wifi-work.conf"), block, "  and its settings are as they were");
 	}
 	/* **An untouched save writes what the document said and no key more.**
 	 * The compiled comparison above cannot see a default written out as a

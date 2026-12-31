@@ -286,6 +286,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_WIFI_BUTTON:
 	case NCFG_PROTO_REQ_WIFI_IMPORT:
 	case NCFG_PROTO_REQ_WAKE:
+	case NCFG_PROTO_REQ_WIFI_PASSWORD:
 	case NCFG_PROTO_REQ_CONFIG_HISTORY:
 	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
 	case NCFG_PROTO_REQ_CONFIG_RESTORE:
@@ -2491,6 +2492,21 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		ncfg_guard_look(desk->state, &before);
 		return wrote_configuration(desk, &before, peer, arrival,
 		    answer_wifi_add(desk, &request->u.wifi_add, out, err, err_size), out, err, err_size);
+	case NCFG_PROTO_REQ_WIFI_PASSWORD: {
+		char label[NAME_MAX_BYTES];
+
+		if (!name_of(request->u.wifi_password.id, "network", label, sizeof(label), err, err_size)) {
+			return 0;
+		}
+		if (!desk->config_dir) {
+			ncfg_error_set(err, err_size, "this daemon was not told where configuration is written, so "
+			    "it stores no password either");
+			return 0;
+		}
+		return ncfg_wifi_profile_password(desk->config_dir, desk->state->desired, label,
+		        request->u.wifi_password.passphrase.bytes, request->u.wifi_password.passphrase.length,
+		        NULL, err, err_size) && ncfg_daemon_ok_encode(out, err, err_size);
+	}
 	case NCFG_PROTO_REQ_WAKE: {
 		char device[NAME_MAX_BYTES];
 		char interface[NAME_MAX_BYTES];

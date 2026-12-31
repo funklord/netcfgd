@@ -253,4 +253,15 @@ int ncfg_wifi_profile_forget(const char *config_dir, const char *factory_dir,
     const ncfg_document_t *document, const char *id, ncfg_wifi_forgotten_t *out, int *denied,
     char *err, size_t err_size);
 
+/*
+ * Another password for a network that is here (10.1191): a passphrase, or the password of an
+ * enterprise one, which its owner has people change.
+ *
+ * Only what forgetting the network and adding it again could do, so that whoever may do that may
+ * do this: the block is in the file netcfgd writes for the network, and the credential is under
+ * the network's own name and nothing else refers to it. `denied` may be NULL.
+ */
+int ncfg_wifi_profile_password(const char *config_dir, const ncfg_document_t *document, const char *id,
+    const char *credential, size_t length, int *denied, char *err, size_t err_size);
+
 #endif /* NCFG_WIFI_PROFILE_H */

@@ -7185,6 +7185,27 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1191 A wireless network's password is changed by its name {#wifi-password}
+
+Status:  settled 2026-12-31
+Decides: wifi-password
+
+`ncfg wifi password eduroam` asks for the new one and stores it, and so does typing it into
+*view / change*. Workplaces and universities have people change theirs, a few times a year at some,
+and an enterprise network could only be forgotten and added again, with the file or the seven
+fields of 10.1188 found once more. For a passphrase, adding the network again word for word did it
+(10.972), which still works.
+
+**A request of its own, `wifi_password`, at `laptop`**, which adding and forgetting are: it does
+nothing those two could not. So it takes a network in the file netcfgd wrote for it, whose
+credential has the network's name and no other user. Storing by a credential's name stays root's
+(0328), since any name could be given.
+
+**Rejected: the same settings sent again**, as 10.972 has it for a passphrase: whoever is at a
+command line would have to type them all alike, to change none of them.
+
+Proved by `c/tests/wifi_profile_test.c` and `tests/live/wifi_eap_config.sh`.
+
 ## 10.1190 An uplink's data plan is counted, and told of {#data-limit}
 
 Status:  settled 2026-12-31

@@ -4419,6 +4419,27 @@ static void a_university_s_file_is_read(void)
 	}
 }
 
+static void a_password_is_changed(void)
+{
+	struct staged staged;
+	char     sent[1024];
+	char     err[NCFG_ERROR_MAX] = "";
+	char     long_one[2100];
+
+	if (!staged_open(&staged, "a new password can be staged", "{\"response\":\"ok\"}\n")) {
+		return;
+	}
+	ok("a network's password is changed", ncfg_client_wifi_password(staged.client, "eduroam", "a \"b\"",
+	    err, sizeof(err)), err);
+	equals("  the network by its name, the password quoted", received(staged.server, sent, sizeof(sent)),
+	    "{\"request\":\"wifi_password\",\"id\":\"eduroam\",\"passphrase\":\"a \\\"b\\\"\"}\n");
+	memset(long_one, 'x', sizeof(long_one) - 1u);
+	long_one[sizeof(long_one) - 1u] = '\0';
+	ok("  and one too long is refused, not cut", !ncfg_client_wifi_password(staged.client, "eduroam",
+	    long_one, err, sizeof(err)) && strstr(err, "does not fit") != NULL, err);
+	staged_close(&staged);
+}
+
 static void a_device_is_called_to_wake(void)
 {
 	struct staged staged;
@@ -4710,6 +4731,7 @@ int main(int argc, char **argv)
 	a_kept_openvpn_file_runs_nothing();
 	a_university_s_file_is_read();
 	a_device_is_called_to_wake();
+	a_password_is_changed();
 	a_device_is_let_in();
 	a_network_is_a_code();
 	reader_accepts_the_witness(witness);

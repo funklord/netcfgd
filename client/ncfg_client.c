@@ -9614,6 +9614,40 @@ int ncfg_client_wifi_connect(ncfg_client_t *client, const char *interface, const
 	return done;
 }
 
+int ncfg_client_wifi_password(ncfg_client_t *client, const char *id, const char *password, char *err,
+    size_t err_size)
+{
+	char             quoted[256];
+	char             request[2048];
+	size_t           at;
+	int              head;
+	int              done = 0;
+	ncfg_json_doc_t *doc;
+
+	if (!id || !password || !password[0] || !ncfg_client_quote(id, quoted, sizeof(quoted))) {
+		set_error(err, err_size, "a new password needs a network and what it is");
+		return 0;
+	}
+	head = snprintf(request, sizeof(request), "{\"request\":\"wifi_password\",\"id\":%s,\"passphrase\":",
+	    quoted);
+	at = (size_t)head;
+	/* Room for the closing brace, and the copy wiped whatever comes of it. */
+	if (!ncfg_client_quote(password, request + at, sizeof(request) - at - 1u)) {
+		set_error(err, err_size, "that password does not fit in one request");
+	} else {
+		at += strlen(request + at);
+		request[at++] = '}';
+		request[at] = '\0';
+		doc = ncfg_client_request(client, request, err, err_size);
+		if (doc) {
+			done = !took_refusal(doc, err, err_size);
+			ncfg_json_free(doc);
+		}
+	}
+	wipe(request, sizeof(request));
+	return done;
+}
+
 int ncfg_client_wifi_forget(ncfg_client_t *client, const char *id, char *err, size_t err_size)
 {
 	if (!id || !*id) {

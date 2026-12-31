@@ -723,18 +723,14 @@ void ncfg_network_dialog::submit()
 			                  .arg(octets));
 			return;
 		}
-		/* **Nothing but the passphrase, for a network added here**: the same
-		 * request as adding it, which whoever may add one may make. Storing a
-		 * credential by name is root's, so somebody who had mistyped theirs
-		 * could not put it right but by forgetting the network (10.972). */
+		/* **Nothing but the password, for a network added here**: what forgetting it and
+		 * adding it again would do, and at the same right. Storing a credential by name is
+		 * root's, so somebody who had mistyped a passphrase could not put it right (10.972),
+		 * nor somebody whose university has them change theirs (10.1191). Refused, for a
+		 * network written by hand say, it is tried as before. */
 		if (editing && block_text() == opened_with &&
-		    security->currentData().toString() == QLatin1String("psk") &&
-		    connection->wifi_add(ssid_hex->text().isEmpty()
-		                             ? QString::fromLatin1(before.id.toUtf8().toHex())
-		                             : ssid_hex->text(),
-		        before.id, credential->text(), proto->currentData().toString(),
-		        hidden->isChecked(), nullptr, &error)) {
-			summary = QStringLiteral("stored the passphrase of \"%1\"; `join` uses it").arg(before.id);
+		    connection->wifi_password(before.id, credential->text(), &error)) {
+			summary = QStringLiteral("stored the password of \"%1\"; `join` uses it").arg(before.id);
 			accept();
 			return;
 		}

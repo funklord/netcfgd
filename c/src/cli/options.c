@@ -145,6 +145,8 @@ static const char usage_text[] =
     "                                                 theirs made netcfgd's, all or\n"
     "                                                 those named, their passphrases\n"
     "                                                 with them\n"
+    "                             password ID         ask for a network's new\n"
+    "                                                 password and store it\n"
     "                             forget ID           take a network away, and its\n"
     "                                                 credential with it unless\n"
     "                                                 something else refers to it\n"
