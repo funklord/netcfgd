@@ -82,7 +82,7 @@ SRCS = $(filter-out src/main/%,$(wildcard src/*/*.c)) $(wildcard src/*/*/*.c)
 # One source, two builds, two objects. The file is still shared; only the
 # output is ours.
 SHARED_SRCS = ../client/ncfg_json.c ../client/ncfg_fuzznet.c ../client/ncfg_wgquick.c \
-	      ../client/ncfg_snapshot.c ../client/ncfg_wifi_code.c ../client/ncfg_ovpn.c \
+	      ../client/ncfg_snapshot.c ../client/ncfg_wifi_code.c ../client/ncfg_ovpn.c ../client/ncfg_wgadd.c ../client/ncfg_wgkey.c \
 	      ../client/ncfg_fuzznet_call.c
 SHARED_OBJS = $(notdir $(SHARED_SRCS:.c=.o))
 

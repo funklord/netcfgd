@@ -700,6 +700,7 @@ tde-container:
 		rm -f /tmp/w/client/ncfg_client.o /tmp/w/client/ncfg_json.o \
 			/tmp/w/client/ncfg_fuzznet.o /tmp/w/client/ncfg_wgquick.o /tmp/w/client/ncfg_snapshot.o \
 			/tmp/w/client/ncfg_wifi_code.o /tmp/w/client/ncfg_ovpn.o \
+			/tmp/w/client/ncfg_wgadd.o \
 			/tmp/w/client/libncfg_client.a; \
 		cd /tmp/w; export HOME=/tmp; \
 		make -s -C client >/dev/null; \
@@ -4256,6 +4257,9 @@ live:
 	@# A WireGuard and an OpenVPN tunnel turned off and on by `ncfg tunnel`
 	@# (0329). Under NCFG_LIVE: the kernel's WireGuard and the fake openvpn.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/vpn_switch.sh"
+	@# A device let onto a WireGuard tunnel by `ncfg tunnel device`, and made
+	@# of what that printed (10.1158). It needs `wg`, so not under NCFG_LIVE.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "sh tests/live/tunnel_device.sh"
 	@# The same tunnel against a *real* openvpn, which is the only thing that
 	@# can say what it puts in a --route-up script's environment. Deliberately
 	@# not under NCFG_LIVE, for the reason ap.sh is not: openvpn is a package a

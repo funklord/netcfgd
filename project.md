@@ -7073,6 +7073,38 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1158 A device let onto a WireGuard tunnel in one step {#wireguard-device}
+
+Status:  settled 2026-12-31
+Decides: wireguard-device
+
+Serving a WireGuard tunnel was possible and adding a phone to it was not, short of a key pair
+made elsewhere, an address worked out by hand and a file typed on the phone. `ncfg tunnel
+device IFACE NAME [ENDPOINT]` and the window's `let a device in...` make the pair, pick an
+address, write the peer, and show the device's own `wg-quick` file as text and as a code.
+
+**The device's private key is shown once and is nowhere else** (constraint 5): in no request,
+file, log line or refusal. The peer is written first, so a caller refused `config_put` never
+sees a file, and a file not saved means adding the device again. Rejected: keeping it so that it
+can be shown later, which would make this machine a store of everybody's keys.
+
+**Its address is the first one free** in each network the tunnel has an address in, past the
+machine's own and whatever a peer has; a peer's range as wide as the tunnel's, or wider, is a
+way out and takes nothing. A tunnel address without a network (`/32`) is refused in words. The
+key, port and addresses are the running tunnel's, so one that is not up is refused too.
+
+**Where it is reached is asked.** It is filled in only with a public address the machine itself
+has, and never looked up: that would tell somebody. Only the tunnel's networks are routed to it
+unless `everything` is asked for, and this neither forwards nor translates anything for it.
+
+**The peer goes into the text that is there**, last in the `wireguard` block, no other byte
+changed. The window does so in its own drop-in and refuses one written by hand (section 9.4);
+the command does it in any file under `conf.d`, being the operator's hand, and not in
+`netcfgd.conf`. Refused with `--at`, since the record it reads is this machine's.
+
+`tests/live/tunnel_device.sh` makes a device of what was printed, by `wg` in a second
+namespace, and reaches the server through the tunnel.
+
 ## 10.1157 An OpenVPN file taken in, not only pointed at {#ovpn-import}
 
 Status:  settled 2026-12-31

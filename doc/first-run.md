@@ -1052,6 +1052,20 @@ netcfgd sets itself; `--leave-out` takes the file in without such lines, and say
 A file that needs its scripts is put on the machine by root and named by its path, as
 `openvpn { config = "/etc/openvpn/office.conf" }`.
 
+Where this machine is the VPN's server, a `wireguard` device with a `listen_port`
+and an address such as `10.9.0.1/24`, a phone is let in with one step:
+
+```sh
+sudo ncfg tunnel device wg0 phone home.example.org   # where it is reached from outside
+sudo ncfg apply
+```
+
+It prints the phone's file and a code of it for WireGuard's app to scan, once: the
+key in it is kept nowhere. In the window it is *let a device in...* on the tunnel's
+row. Behind a home router, forward the tunnel's UDP port to this machine. Only the
+tunnel's own network goes through it; with `--everything` all of the phone's traffic
+does, and then this machine has to forward it and translate its address.
+
 It is off until you turn it on, and stays as you left it through a restart. With
 `AllowedIPs = 0.0.0.0/0` everything goes through it while it is on, and only its own
 nameserver is asked. The keys are stored as secrets and the rest is written to

@@ -1793,6 +1793,16 @@ public:
 	    const QString &password, QString *left_out, QString *error);
 	/* And away again, with what it stored: `ncfg tunnel remove`. */
 	bool remove_tunnel(const QString &name, QString *error);
+	/* An address of the host's that is reached from anywhere, or empty where it
+	 * has none, as behind a home router. Nothing is asked of anybody else. */
+	QString outside_address();
+	/* One more device on a WireGuard tunnel served here (project.md 10.1158):
+	 * its peer written, and then its own file in `config`, with the private key,
+	 * `secret`, that is kept nowhere. `dns` may be empty. */
+	bool add_tunnel_device(const QString &tunnel, const QString &name,
+	    const unsigned char *secret, const unsigned char *open_key, const QString &endpoint,
+	    const QString &dns, bool everything, QString *config, QString *addresses,
+	    QString *error);
 	/* A firewall slot's member written live (0340); `lifetime` empty for the
 	 * slot's own. */
 	bool set_slot_member(const QString &slot, const QString &address, bool add,

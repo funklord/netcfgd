@@ -287,5 +287,8 @@ int ncfg_cli_tunnel(const ncfg_cli_options_t *options, const char **positional, 
 	if (count > 0u && strcmp(positional[0], "add") == 0) {
 		return add(positional + 1, count - 1u, options, err, err_size);
 	}
+	if (count > 0u && strcmp(positional[0], "device") == 0) {
+		return ncfg_cli_tunnel_device(options, positional + 1, count - 1u, err, err_size);
+	}
 	return take_away(positional + 1, count - 1u, options, err, err_size);
 }

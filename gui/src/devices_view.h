@@ -57,6 +57,7 @@ private slots:
 	/* Ask which file, and take it in. */
 	void add_vpn();
 	void remove_vpn();
+	void add_tunnel_device();
 	/* Bring the selected IPsec tunnel up, or take it down: what
 	 * `ncfg tunnel up|down` asks. Only an `xfrm` device has these. */
 	void tunnel_up();
@@ -72,6 +73,7 @@ private:
 	QPushButton *tunnel_up_button;
 	QPushButton *tunnel_down_button;
 	QPushButton *remove_vpn_button;
+	QPushButton *tunnel_device_button;
 
 	/* Enable what fits the selected row. */
 	void selection_changed();

@@ -47,6 +47,7 @@
 #include "../src/interface_dialog.h"
 #include "../src/lease_dialog.h"
 #include "../src/share_dialog.h"
+#include "../src/tunnel_device_dialog.h"
 #include "../src/let_in_dialog.h"
 #include "../src/linkset_dialog.h"
 #include "../src/logins_view.h"
@@ -388,6 +389,9 @@ int main(int argc, char **argv)
 		{ "a mesh", [&]() { return new ncfg_mesh_dialog(&connection, {}); } },
 		{ "a device on the network", [&]() { return new ncfg_lease_dialog(&connection, leased); } },
 		{ "the internet shared", [&]() { return new ncfg_share_dialog(&connection); } },
+		{ "a device let onto a tunnel", [&]() {
+				return new ncfg_tunnel_device_dialog(&connection, QStringLiteral("wg0"));
+			} },
 		{ "a saved network", [&]() { return new ncfg_network_dialog(&connection, {}); } },
 		{ "a probe", [&]() { return new ncfg_probe_dialog(&connection, {}); } },
 		{ "a routing rule", [&]() { return new ncfg_rule_dialog(&connection, {}); } },

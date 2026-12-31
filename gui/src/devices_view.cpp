@@ -8,6 +8,7 @@
 #include "in_window.h"
 #include "ncfg_connection.h"
 #include "table_view.h"
+#include "tunnel_device_dialog.h"
 
 extern "C" {
 #include "ncfg_ovpn.h"
@@ -67,6 +68,14 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 	tunnel_down_button->setObjectName(QStringLiteral("tunnel_down"));
 	tunnel_down_button->setEnabled(false);
 	table->add_control(tunnel_down_button);
+	tunnel_device_button = new QPushButton(tr("let a device in..."), this);
+	tunnel_device_button->setObjectName(QStringLiteral("tunnel_device"));
+	tunnel_device_button->setToolTip(tr("Add a phone or a laptop to a WireGuard tunnel this "
+	                                    "machine serves"));
+	tunnel_device_button->setEnabled(false);
+	table->add_control(tunnel_device_button);
+	connect(tunnel_device_button, &QPushButton::clicked, this,
+	    &ncfg_devices_view::add_tunnel_device);
 	remove_vpn_button = new QPushButton(tr("remove VPN"), this);
 	remove_vpn_button->setObjectName(QStringLiteral("tunnel_remove"));
 	remove_vpn_button->setEnabled(false);
@@ -99,6 +108,7 @@ void ncfg_devices_view::selection_changed()
 	                    kind == QStringLiteral("openvpn");
 	tunnel_up_button->setEnabled(tunnel);
 	tunnel_down_button->setEnabled(tunnel);
+	tunnel_device_button->setEnabled(kind == QStringLiteral("wireguard"));
 	/* strongSwan's is not a file's that was added here. */
 	remove_vpn_button->setEnabled(tunnel && kind != QStringLiteral("xfrm"));
 }
@@ -317,6 +327,21 @@ void ncfg_devices_view::add_vpn_file(const QString &path)
 	        .arg(name, left_out.isEmpty() ? QString() : QStringLiteral(" -- ") + left_out));
 	emit changed();
 	refresh();
+}
+
+void ncfg_devices_view::add_tunnel_device()
+{
+	const QString name = table->selected_cell(0);
+	if (name.isEmpty()) {
+		return;
+	}
+	ncfg_tunnel_device_dialog dialog(connection, name, this);
+	(void)ncfg_exec(&dialog);
+	if (dialog.added()) {
+		emit reported(tr("added a device to %1. Run apply to let it in.").arg(name));
+		emit changed();
+		refresh();
+	}
 }
 
 void ncfg_devices_view::remove_vpn()

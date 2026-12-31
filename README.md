@@ -222,7 +222,7 @@ per-port PVID and tagged/untagged VLANs) · **bond** (mode, `miimon`) ·
 
 | | |
 |---|---|
-| WireGuard | private key, listen port, fwmark, and peers with public key, preshared key, endpoint, allowed IPs and keepalive; or the provider's `wg-quick` file, taken in whole by `ncfg tunnel add FILE` |
+| WireGuard | private key, listen port, fwmark, and peers with public key, preshared key, endpoint, allowed IPs and keepalive; or the provider's `wg-quick` file, taken in whole by `ncfg tunnel add FILE`; and as the server, a phone let in by `ncfg tunnel device IFACE NAME`, which makes its keys and shows its file and a code of it once |
 | OpenVPN | driven from an `.ovpn` file, with the credential kept out of it; the file at a path of its own, or taken in by `ncfg tunnel add FILE.ovpn`, from another host or a phone too, and then kept as a secret and held to what runs no program |
 | IP tunnels | GRE, GRETAP, IP6GRE, IPIP, SIT, IP6TNL and GENEVE, with local, remote, TTL and key |
 | PPPoE | for DSL: username, password, service name and access concentrator |

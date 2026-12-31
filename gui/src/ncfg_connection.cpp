@@ -14,6 +14,7 @@
 extern "C" {
 #include "ncfg_fuzznet.h"
 #include "ncfg_ovpn.h"
+#include "ncfg_wgadd.h"
 #include "ncfg_wgquick.h"
 }
 
@@ -25,6 +26,7 @@ extern "C" {
 #include <QMutex>
 #include <QMutexLocker>
 
+#include <cstdlib>
 #include <cstring>
 
 #include <QRegularExpression>
@@ -3470,6 +3472,98 @@ bool ncfg_connection::remove_tunnel(const QString &name, QString *error)
 		}
 	}
 	return true;
+}
+
+QString ncfg_connection::outside_address()
+{
+	QList<ncfg_link_row> found;
+	char                 held[64];
+	if (!links(&found, nullptr)) {
+		return QString();
+	}
+	for (const ncfg_link_row &link : found) {
+		if (ncfg_wgadd_public(link.addresses.toUtf8().constData(), held, sizeof(held))) {
+			return QString::fromUtf8(held);
+		}
+	}
+	return QString();
+}
+
+bool ncfg_connection::add_tunnel_device(const QString &tunnel, const QString &name,
+    const unsigned char *secret, const unsigned char *open_key, const QString &endpoint, const QString &dns, bool everything, QString *config,
+    QString *addresses, QString *error)
+{
+	ncfg_device_config     device;
+	QList<ncfg_config_row> files;
+	QByteArray             key;
+	QByteArray             own;
+	QByteArray             taken;
+	char                   why[NCFG_ERROR_MAX] = "";
+
+	if (!device_config(tunnel, &device, error) || !configs(&files, error)) {
+		return false;
+	}
+	for (const ncfg_wg_peer_row &peer : device.peers) {
+		if (peer.name == name) {
+			*error = tr("%1 has a device called \"%2\" already.").arg(tunnel, name);
+			return false;
+		}
+		taken += ' ' + peer.allowed_ips.toUtf8();
+	}
+	ncfg_links_t found = {};
+	if (!ncfg_client_links(client, &found, why, sizeof(why))) {
+		*error = QString::fromUtf8(why);
+		return false;
+	}
+	for (size_t at = 0; at < found.count; at++) {
+		if (from_c(found.items[at].name) == tunnel) {
+			key = found.items[at].public_key;
+			own = found.items[at].addresses;
+		}
+	}
+	ncfg_links_free(&found);
+
+	const QByteArray called = name.toUtf8();
+	const QByteArray reached = endpoint.toUtf8();
+	const QByteArray resolvers = dns.toUtf8();
+	ncfg_wgadd_t     made = {};
+	ncfg_wgadd_ask_t ask = {};
+	ask.name = called.constData();
+	ask.public_key = key.constData();
+	ask.listen_port = device.listen_port;
+	ask.addresses = own.constData();
+	ask.taken = taken.constData();
+	ask.endpoint = reached.constData();
+	ask.dns = resolvers.constData();
+	ask.everything = everything ? 1 : 0;
+	bool ok = ncfg_wgadd_make(&ask, secret, open_key, &made, why, sizeof(why));
+	if (!ok) {
+		*error = QString::fromUtf8(why);
+		return false;
+	}
+	/* Into the text it is in, so that all else there stays as it is; and only one
+	 * of netcfgd's own clients wrote, the rest being somebody's by hand (section 9.4). */
+	ok = false;
+	*error = tr("%1 is written by hand in a configuration file, which this leaves as it is. On that "
+	            "machine, `ncfg tunnel device %1 NAME` adds a device to it.").arg(tunnel);
+	for (const ncfg_config_row &row : files) {
+		if (row.name != tunnel && row.name != QStringLiteral("device-%1").arg(tunnel)) {
+			continue;
+		}
+		char *text = ncfg_wgadd_into(row.text.toUtf8().constData(), tunnel.toUtf8().constData(),
+		    called.constData(), made.peer, why, sizeof(why));
+		if (text) {
+			ok = config_put(row.name, QString::fromUtf8(text), true, error);
+			free(text);
+			break;
+		}
+	}
+	if (ok) {
+		*config = QString::fromUtf8(made.config);
+		*addresses = QString::fromUtf8(made.addresses);
+	}
+	ncfg_wgadd_free(&made);
+	return ok;
 }
 
 bool ncfg_connection::set_tunnel(const QString &interface, bool activate, QString *error)

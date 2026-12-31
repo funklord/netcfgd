@@ -91,14 +91,7 @@ int ncfg_cli_port_is_served(void)
 	return held;
 }
 
-/*
- * The firewall somebody else loaded, where it drops what it was not told of:
- * a join is a datagram to this port, and one dropped is silence at both ends.
- * netcfgd cannot read whether a rule there lets it in, so this says what to
- * look for rather than that anything is wrong. Its own firewall is the
- * plan's to warn of. From the daemon's record, as this is asked of the daemon.
- */
-void ncfg_cli_note_firewall(const char *run_dir)
+ncfg_observed_t *ncfg_cli_observed_record(const char *run_dir)
 {
 	char             path[NCFG_CLI_TEXT_MAX + 32];
 	char            *text = NULL;
@@ -109,7 +102,7 @@ void ncfg_cli_note_firewall(const char *run_dir)
 	(void)snprintf(path, sizeof(path), "%s/observed.json", run_dir);
 	file = fopen(path, "re");
 	if (!file) {
-		return;
+		return NULL;
 	}
 	/* One document, read to its end: there is no NUL in it to stop at. */
 	if (getdelim(&text, &room, '\0', file) > 0) {
@@ -117,6 +110,20 @@ void ncfg_cli_note_firewall(const char *run_dir)
 	}
 	free(text);
 	(void)fclose(file);
+	return observed;
+}
+
+/*
+ * The firewall somebody else loaded, where it drops what it was not told of:
+ * a join is a datagram to this port, and one dropped is silence at both ends.
+ * netcfgd cannot read whether a rule there lets it in, so this says what to
+ * look for rather than that anything is wrong. Its own firewall is the
+ * plan's to warn of. From the daemon's record, as this is asked of the daemon.
+ */
+void ncfg_cli_note_firewall(const char *run_dir)
+{
+	ncfg_observed_t *observed = ncfg_cli_observed_record(run_dir);
+
 	if (observed) {
 		ncfg_cli_pair_firewall_notes(stdout, observed, NCFG_FUZZNET_PORT);
 	}

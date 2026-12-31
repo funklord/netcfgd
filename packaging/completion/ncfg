@@ -36,7 +36,7 @@ _ncfg_words() {
 			continue
 		fi
 		case "$word" in
-		--admin|--allow-disruption|--anonymous-identity|--at|--ca-cert|--client-cert|--config-dir|--confirm-within|--eap|--factory-dir|--id|--identity|--in|--interface|--laptop|--metric|--no-rollback|--phase2|--reason|--restart-wedged|--run-dir|--strand-credentials|--view) value=$word ;;
+		--admin|--allow-disruption|--anonymous-identity|--at|--ca-cert|--client-cert|--config-dir|--confirm-within|--dns|--eap|--factory-dir|--id|--identity|--in|--interface|--laptop|--metric|--no-rollback|--phase2|--reason|--restart-wedged|--run-dir|--strand-credentials|--view) value=$word ;;
 		-?*) ;;
 		*) said="$said$word "; count=$((count + 1)) ;;
 		esac
@@ -71,7 +71,7 @@ _ncfg_words() {
 	1:"slot ") printf '%s\n' add remove ;;
 	1:"switch ") printf '%s\n' neighbours show ;;
 	1:"together ") echo '<file>' ;;
-	1:"tunnel ") printf '%s\n' add down remove up ;;
+	1:"tunnel ") printf '%s\n' add device down remove up ;;
 	1:"turn-off ") _ncfg_hosts ;;
 	1:"turn-on ") _ncfg_hosts ;;
 	1:"unifi ") printf '%s\n' devices fingerprint ;;
@@ -101,6 +101,7 @@ _ncfg_words() {
 	2:"switch neighbours ") _ncfg_blocks managed_switch ;;
 	2:"switch show ") _ncfg_blocks managed_switch ;;
 	2:"tunnel add ") echo '<file>' ;;
+	2:"tunnel device ") _ncfg_interfaces ;;
 	2:"tunnel down ") _ncfg_interfaces ;;
 	2:"tunnel remove ") _ncfg_interfaces ;;
 	2:"tunnel up ") _ncfg_interfaces ;;
@@ -127,7 +128,7 @@ _ncfg_words() {
 	esac
 }
 _ncfg_options() {
-	printf '%s\n' --allow-disruption --at --config-dir --confirm-within --factory-dir --help --in --json --leave-out --no-rollback --oneshot --reason --replace --restart-wedged --run-dir --strand-credentials --yes -h
+	printf '%s\n' --allow-disruption --at --config-dir --confirm-within --dns --everything --factory-dir --help --in --json --leave-out --no-rollback --oneshot --reason --replace --restart-wedged --run-dir --strand-credentials --yes -h
 	case " $* " in
 	*' wifi add '*) printf '%s\n' --anonymous-identity --ca-cert --client-cert --eap --guests --hidden --id --identity --interface --metric --open --owe --phase2 --wpa2 --wpa3 ;;
 	*' control set '*) printf '%s\n' --view --laptop --admin ;;

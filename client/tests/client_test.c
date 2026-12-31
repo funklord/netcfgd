@@ -23,6 +23,7 @@
 #include "../ncfg_fuzznet.h"
 #include "../ncfg_json.h"
 #include "../ncfg_ovpn.h"
+#include "../ncfg_wgadd.h"
 #include "../ncfg_wgquick.h"
 #include "../ncfg_wifi_code.h"
 
@@ -4270,6 +4271,121 @@ static void an_openvpn_file_is_kept_unread(void)
 	free(huge);
 }
 
+/* A device let onto a tunnel served here: both halves, and the other device's read
+ * by what reads a provider's (10.1158). */
+static void a_device_is_let_in(void)
+{
+	static const unsigned char secret[NCFG_WGADD_KEY] = { 1, 2, 3 };
+	static const unsigned char open[NCFG_WGADD_KEY] = { 0xff, 0xfe, 9 };
+	static const char key[] = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
+	static const char drop_in[] = "# device wg0 { wireguard { } }\ndevice wg1 { wireguard { } }\n"
+	    "device \"wg0\" {\n\twireguard {\n\t\tprivate_key = \"}\" # }\n\t\tpeer \"laptop\" { }\n\t}\n"
+	    "}\ninterface wg0 { }\n";
+	ncfg_wgadd_ask_t ask = { "Ann's phone", key, 51820, "10.9.0.1/24, fd09::1/64,fe80::1/64",
+	    "10.9.0.2/32 10.9.0.4/30 0.0.0.0/0 fd09::2/128", "vpn.example.org", NULL, 0 };
+	ncfg_wgadd_t   made;
+	ncfg_wgquick_t read;
+	char          *into;
+	char           address[64];
+	char           why[NCFG_ERROR_MAX] = "";
+	size_t         at;
+
+	printf("\n-- a device let onto a tunnel (10.1158)\n");
+	ok("it is given the next address free in each network, and only that",
+	    ncfg_wgadd_make(&ask, secret, open, &made, why, sizeof(why)) &&
+	    !strcmp(made.addresses, "10.9.0.3/32, fd09::3/128") &&
+	    strstr(made.peer, "allowed_ips = [\"10.9.0.3/32\", \"fd09::3/128\"]") &&
+	    strstr(made.peer, "public_key = \"//4JAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\""), why);
+	ok("its private key is in its own file and not in the peer",
+	    made.config && strstr(made.config, "PrivateKey = AQIDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n") &&
+	    !strstr(made.peer, "AQID"), "");
+	ok("which reads as a provider's does, for the tunnel's networks alone",
+	    made.config && ncfg_wgquick_read("wg0", made.config, &read, why, sizeof(why)) && !read.notes[0] &&
+	    read.secret_count == 1u && strstr(read.text, "config = [\"10.9.0.3/32\", \"fd09::3/128\"]") &&
+	    strstr(read.text, "routes = [\"10.9.0.0/24\", \"fd09::/64\"]") &&
+	    strstr(read.text, "endpoint = \"vpn.example.org:51820\"") && strstr(read.text, key), why);
+	ncfg_wgquick_free(&read);
+
+	into = ncfg_wgadd_into(drop_in, "wg0", "Ann's phone", made.peer, why, sizeof(why));
+	ok("the peer goes last in that tunnel's block, all else as it was",
+	    into && !strncmp(into, drop_in, (size_t)(strstr(drop_in, "\t}\n}") - drop_in)) &&
+	    !strncmp(into + (strstr(drop_in, "\t}\n}") - drop_in), made.peer, strlen(made.peer)) &&
+	    !strcmp(into + (strstr(drop_in, "\t}\n}") - drop_in) + strlen(made.peer),
+	        strstr(drop_in, "\t}\n}")), into ? into : why);
+	ok("  once",
+	    into && !ncfg_wgadd_into(into, "wg0", "Ann's phone", made.peer, why, sizeof(why)) &&
+	    strstr(why, "already"), why);
+	ok("  and nowhere where there is no such tunnel, or its block does not end",
+	    !ncfg_wgadd_into(drop_in, "wg2", "x", made.peer, why, sizeof(why)) &&
+	    !ncfg_wgadd_into("device wg0 { wireguard {", "wg0", "x", made.peer, why, sizeof(why)) &&
+	    !ncfg_wgadd_into("device wg0 { x { wireguard { } } }", "wg0", "x", made.peer, why, sizeof(why)), "");
+	free(into);
+	ncfg_wgadd_free(&made);
+	ok("freeing it leaves nothing to show", !made.config && !made.peer, "");
+
+	ask.everything = 1;
+	ask.endpoint = "[2001:db8::1]:443";
+	ask.dns = "10.9.0.1 fd09::1";
+	ok("everything, by an IPv6 address and with resolvers, reads too",
+	    ncfg_wgadd_make(&ask, secret, open, &made, why, sizeof(why)) &&
+	    strstr(made.config, "AllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = [2001:db8::1]:443\n") &&
+	    strstr(made.config, "DNS = 10.9.0.1, fd09::1\n") &&
+	    ncfg_wgquick_read("wg0", made.config, &read, why, sizeof(why)) && !read.notes[0], why);
+	ncfg_wgquick_free(&read);
+	ncfg_wgadd_free(&made);
+
+	ask.addresses = "10.9.0.1/30";
+	ask.taken = "10.9.0.2/32";
+	ok("a full network is said to be, its broadcast address not given out",
+	    !ncfg_wgadd_make(&ask, secret, open, &made, why, sizeof(why)) && strstr(why, "taken"), why);
+	ask.addresses = "10.9.0.1/32";
+	ok("  and one of a single address to have no room",
+	    !ncfg_wgadd_make(&ask, secret, open, &made, why, sizeof(why)) && strstr(why, "no network"), why);
+	ask.addresses = "10.9.255.254/16";
+	ask.taken = "10.9.0.0/17 10.9.128.0/17";
+	ok("  and one whose every address was looked at to be taken",
+	    !ncfg_wgadd_make(&ask, secret, open, &made, why, sizeof(why)) && strstr(why, "taken"), why);
+
+	ask.addresses = "10.9.0.1/24";
+	ask.taken = "";
+	{
+		static const char *const names[] = { "", " x", "x ", "a\"b", "a\\b", "a\nb",
+			"sixty-five-bytes-sixty-five-bytes-sixty-five-bytes-sixty-five-byt" };
+		static const char *const endpoints[] = { "", "a b", "x:", "x:0", "x:65536", "x:1x", "x\n:1", "[::1",
+			"[::1]x", "-x", "http://x/", "2001:db8::1]", "fe80::1%eth0" };
+		int refused = 1;
+
+		for (at = 0; at < sizeof(names) / sizeof(names[0]); at++) {
+			ask.name = names[at];
+			refused = refused && !ncfg_wgadd_make(&ask, secret, open, &made, why, sizeof(why));
+		}
+		ask.name = "x";
+		ok("a name the grammar could not hold is refused", refused, "");
+		for (refused = 1, at = 0; at < sizeof(endpoints) / sizeof(endpoints[0]); at++) {
+			ask.endpoint = endpoints[at];
+			refused = refused && !ncfg_wgadd_make(&ask, secret, open, &made, why, sizeof(why));
+		}
+		ok("and an endpoint that is none", refused, why);
+	}
+	ask.endpoint = "2001:db8::1";
+	ok("an IPv6 address by itself is one, with the tunnel's port",
+	    ncfg_wgadd_make(&ask, secret, open, &made, why, sizeof(why)) &&
+	    strstr(made.config, "Endpoint = [2001:db8::1]:51820\n"), why);
+	ncfg_wgadd_free(&made);
+	ask.public_key = "";
+	ok("a tunnel that is not up has no key to give, and that is said",
+	    !ncfg_wgadd_make(&ask, secret, open, &made, why, sizeof(why)) && strstr(why, "not up"), why);
+	ask.public_key = key;
+	ask.listen_port = 0;
+	ok("  nor one with no port a way in",
+	    !ncfg_wgadd_make(&ask, secret, open, &made, why, sizeof(why)) && strstr(why, "listen port"), why);
+	ok("the address offered is one that is reached from elsewhere",
+	    ncfg_wgadd_public("192.168.1.2/24, 100.64.0.1/10, fd00::1/64, 203.0.113.9/24", address,
+	        sizeof(address)) && !strcmp(address, "203.0.113.9") &&
+	    !ncfg_wgadd_public("10.0.0.1/8,172.31.0.1/12,169.254.1.1/16,127.0.0.1/8,fe80::1/64,::1/128",
+	        address, sizeof(address)), address);
+}
+
 /* A network written as a code, and the code read back into the same one. */
 static int code_round(const char *ssid, const char *passphrase, int hidden, const char *wanted)
 {
@@ -4423,6 +4539,7 @@ int main(int argc, char **argv)
 	a_providers_file_is_a_tunnel();
 	an_openvpn_file_is_kept_unread();
 	a_kept_openvpn_file_runs_nothing();
+	a_device_is_let_in();
 	a_network_is_a_code();
 	reader_accepts_the_witness(witness);
 	reader_reads_what_it_should();

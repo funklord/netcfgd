@@ -20,6 +20,8 @@ HEADERS += $$FUZZNET_ROOT/gui/qr_view.h $$FUZZNET_ROOT/qr/qr.h
 # where in text it was a call a kilobyte. `client/ncfg_fuzznet.c` names it weakly,
 # so a window test without this file asks in text as before.
 SOURCES += $$PWD/../client/ncfg_fuzznet_call.c
+# And a WireGuard key pair (10.1158), by the Monocypher in that same archive.
+SOURCES += $$PWD/../client/ncfg_wgkey.c
 
 # **The same bounds as the archive**, which sizes structures the two share:
 # read from the one file c/, gui/Makefile and the phone's node take them from,

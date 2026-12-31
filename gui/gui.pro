@@ -63,7 +63,7 @@ android {
 	# archive: `libncfg_client.a` is this machine's architecture, and a second
 	# archive per ABI would be a build for qmake to do anyway (10.714).
 	QMAKE_CFLAGS += -std=c11 -D_DEFAULT_SOURCE
-	SOURCES += $$CLIENT_DIR/ncfg_json.c $$CLIENT_DIR/ncfg_client.c $$CLIENT_DIR/ncfg_fuzznet.c $$CLIENT_DIR/ncfg_wgquick.c $$CLIENT_DIR/ncfg_snapshot.c $$CLIENT_DIR/ncfg_wifi_code.c $$CLIENT_DIR/ncfg_ovpn.c
+	SOURCES += $$CLIENT_DIR/ncfg_json.c $$CLIENT_DIR/ncfg_client.c $$CLIENT_DIR/ncfg_fuzznet.c $$CLIENT_DIR/ncfg_wgquick.c $$CLIENT_DIR/ncfg_snapshot.c $$CLIENT_DIR/ncfg_wifi_code.c $$CLIENT_DIR/ncfg_ovpn.c $$CLIENT_DIR/ncfg_wgadd.c
 	ANDROID_VERSION_NAME = $$NETCFGD_VERSION
 	ANDROID_VERSION_CODE = $$NETCFGD_VERSION_CODE
 	# Its own manifest, or the app is Qt's org.qtproject.example and collides
@@ -226,6 +226,7 @@ SOURCES += \
 	src/plan_view.cpp \
 	src/tray.cpp \
 	src/visit_login.cpp \
+	src/tunnel_device_dialog.cpp \
 	src/wifi_code_dialog.cpp \
 	src/wifi_view.cpp
 
@@ -305,6 +306,7 @@ HEADERS += \
 	src/visit_login.h \
 	src/plan_view.h \
 	src/tray.h \
+	src/tunnel_device_dialog.h \
 	src/wifi_code_dialog.h \
 	src/wifi_view.h
 

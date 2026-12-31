@@ -22,6 +22,8 @@ already fuzzed from the daemon's side; the typed walk had nothing.
     ovpn      an OpenVPN file, kept (`ncfg_ovpn.c`): the secret is its
               bytes, and what comes out beside it is one device and one
               interface, with nothing of the file in either
+    wgadd     a drop-in a daemon gave, into which a peer goes (`ncfg_wgadd.c`):
+              once, and with no other byte changed
     wgquick   a VPN provider's file (`ncfg_wgquick.c`): whatever it holds, what
               comes out is the blocks that reader writes and no others.
 

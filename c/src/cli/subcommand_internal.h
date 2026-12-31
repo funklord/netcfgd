@@ -123,6 +123,13 @@ void ncfg_cli_wrote_free(ncfg_cli_wrote_t *wrote);
 int ncfg_cli_put_text(const char *name, const char *text, int replace, const char *subject,
     const ncfg_cli_options_t *options, ncfg_cli_wrote_t *wrote, char *err, size_t err_size);
 
+/* `ncfg tunnel device`: one more device on a WireGuard tunnel served here. */
+int ncfg_cli_tunnel_device(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size);
+
+/* What the daemon last wrote down that it observed, or NULL; the caller frees it. */
+ncfg_observed_t *ncfg_cli_observed_record(const char *run_dir);
+
 /* Take one away, by the same daemon-then-directory rule. */
 int ncfg_cli_remove_named(const char *name, const char *subject,
     const ncfg_cli_options_t *options, ncfg_cli_wrote_t *wrote, char *err, size_t err_size);

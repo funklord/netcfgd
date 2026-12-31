@@ -106,6 +106,10 @@ static const char usage_text[] =
     "                           program; `--identity NAME` where it asks for a login.\n"
     "                           `up` then turns it on\n"
     "  ncfg tunnel remove NAME  take it out again, its file and keys too\n"
+    "  ncfg tunnel device IFACE NAME [ENDPOINT]  let a phone onto a WireGuard\n"
+    "                           tunnel served here: writes its peer, and prints its\n"
+    "                           own file and a code of it, once. ENDPOINT is where\n"
+    "                           this machine is reached from outside\n"
     "  ncfg switch show NAME     a `managed_switch` block's switch read over SNMP,\n"
     "                           its VLANs as a block writes them (10.1117)\n"
     "  ncfg switch neighbours NAME  what its ports hear over LLDP (10.1118)\n"
@@ -318,6 +322,8 @@ static const char usage_text[] =
     "                           `on_unmanage = \"clear\"` is the durable answer\n"
     "  --leave-out              `tunnel add`: an OpenVPN file without the lines that\n"
     "                           run scripts or keep openvpn's log, saying which\n"
+    "  --everything             `tunnel device`: all the device does goes through here\n"
+    "  --dns ADDRESS            `tunnel device`: the name server it is to ask\n"
     "  -h, --help               this text\n"
     "\n"
     "options for `wifi add`:\n"
@@ -641,6 +647,13 @@ int ncfg_cli_parse(int count, char *const *arguments, ncfg_cli_options_t *option
 			options->sys_class_net = value;
 		} else if (strcmp(argument, "--leave-out") == 0) {
 			options->tunnel_leave_out = 1;
+		} else if (strcmp(argument, "--everything") == 0) {
+			options->tunnel_everything = 1;
+		} else if (strcmp(argument, "--dns") == 0) {
+			if (!(value = take_value("--dns", count, arguments, &index, err, err_size))) {
+				return 0;
+			}
+			options->tunnel_dns = value;
 		} else if (strcmp(argument, "--identity") == 0) {
 			if (!(value = take_value("--identity", count, arguments, &index, err,
 			    err_size))) {
