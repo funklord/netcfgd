@@ -1142,8 +1142,16 @@ forwarding interface.** Not a laptop problem unless you turn on `forwarding` for
 container bridge or a VM host, at which point IPv6 autoconfiguration on that
 interface stops and `ip addr` shows nothing that explains it.
 
-**Captive portal detection needs a URL you choose.** `portal_check` takes an
-`http://` URL and netcfgd has no default for it: a daemon that reaches out to a
+**A network that says it wants a sign-in is asked about it.** Newer hotspots
+announce, with the lease (DHCP option 114, RFC 8910), an address on their own
+side that answers whether this machine is let through and which page to sign in
+at. netcfgd asks it over `https`, checked against the system's certificate
+authorities, when the interface becomes addressed and until you have signed in.
+Nobody but that network learns anything by it, so it needs no setting; a radio
+given `portal_check = "none"` is not asked about at all.
+
+**On other networks, captive portal detection needs a URL you choose.**
+`portal_check` takes an `http://` URL and netcfgd has no default for it: a daemon that reaches out to a
 fixed host to decide whether the internet works is a third party being told when
 this machine joins a network. Give it one -- yours, or a `generate_204` endpoint
 you trust -- and netcfgd fetches it once when the interface becomes addressed

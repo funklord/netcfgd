@@ -169,6 +169,9 @@ const char *ncfg_portal_verdict_name(int verdict);
 typedef struct {
 	int  verdict; /* ncfg_portal_verdict_t */
 	char detail[NCFG_ERROR_MAX];
+	/* Where to sign in, as the network's own API named it (10.1168), checked by
+	 * `ncfg_portal_page_valid`; empty where nothing did. */
+	char page[NCFG_PORTAL_URL_MAX];
 } ncfg_portal_result_t;
 
 /*
@@ -291,6 +294,42 @@ int ncfg_portal_fetch(const char *url, char *status_line, size_t status_size, ch
  * says why, at length. `said` is `NCFG_ERROR_MAX` bytes.
  */
 int ncfg_portal_helper(const char *url, char *said, size_t said_size);
+
+/* ------------------------------------------------------------------------ *
+ * What the network itself announces (RFC 8910, RFC 8908; 10.1168)
+ * ------------------------------------------------------------------------ */
+
+/* The URI that says a network has no portal, which RFC 8910 reserves. */
+#define NCFG_PORTAL_UNRESTRICTED "urn:ietf:params:capport:unrestricted"
+
+/*
+ * Whether what a lease announced is a captive portal API netcfgd may ask: an
+ * `https://` address of ordinary characters, short enough to keep. The RFC allows
+ * no other scheme, and the reserved URN is an answer rather than an address.
+ */
+int ncfg_portal_api_valid(const char *url);
+
+/*
+ * Whether an address a portal gave may be shown, opened, and handed to a hook: `http`
+ * or `https`, and only characters a URL is made of that a shell gives no meaning
+ * but `&`. **It is the far side's text**, and a hook runs as root.
+ */
+int ncfg_portal_page_valid(const char *url);
+
+/*
+ * The API's answer read: "captive URL", "captive" or "free" into `said`, the one
+ * line the helper prints; 0 with why where the answer says neither.
+ */
+int ncfg_portal_api_read(const char *body, size_t length, char *said, size_t said_size, char *err,
+    size_t err_size);
+
+/* The verdict that line is, `page` filled where one was named. */
+void ncfg_portal_api_verdict(const char *said, ncfg_portal_result_t *out);
+
+/* Ask the API at `url`, its server checked by the system's authorities, into `said`.
+ * As hostile as `ncfg_portal_fetch`, and for the same child. */
+int ncfg_portal_api_fetch(const char *url, char *said, size_t said_size, char *err,
+    size_t err_size);
 
 /*
  * A probe started and not yet answered (10.983).

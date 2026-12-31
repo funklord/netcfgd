@@ -59,11 +59,13 @@ servers=${new_domain_name_servers:-}
 # Option 119 where the server sent one, option 15 otherwise, which is the
 # precedence dhcpcd's own 20-resolv.conf uses.
 search=${new_domain_search:-${new_domain_name:-}}
+portal=${new_captive_portal_uri:-${new_default_url:-}}
 case "${reason:-}" in
 *6)
 	# The DHCPv6 names for the same two things.
 	servers=${new_dhcp6_name_servers:-}
 	search=${new_dhcp6_domain_search:-}
+	portal=${new_dhcp6_captive_portal_uri:-}
 	;;
 esac
 
@@ -80,6 +82,9 @@ BOUND*|RENEW*|REBIND*|REBOOT*|INFORM*)
 		for suffix in $search; do
 			printf 'search=%s\n' "$suffix"
 		done
+		# Where the network's captive portal API is (RFC 8910). Option 114
+		# went by `default_url` before that RFC took it.
+		[ -z "$portal" ] || printf 'portal=%s\n' "$portal"
 	} > "$staged"
 	mv "$staged" "$report"
 	;;

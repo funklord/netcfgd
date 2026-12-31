@@ -2941,6 +2941,9 @@ int ncfg_reconcile_tells(const char *last_told, const char *summary);
  * word `ncfg_observe_derive` reads, spelled there as well since `observe`
  * does not include this header. */
 #define NCFG_PORTAL_RECORD_PORTAL "portal"
+/* Whether a record says so. The network's own API may name the page to sign in
+ * at, and the record then holds it after a space (10.1168). */
+int ncfg_portal_record_stands(const char *record);
 
 /*
  * How many times an inconclusive check is retried before it gives up.

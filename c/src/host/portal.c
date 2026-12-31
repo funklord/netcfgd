@@ -285,6 +285,7 @@ static void say(ncfg_portal_result_t *out, int verdict, const char *format, ...)
 
 	out->verdict = verdict;
 	out->detail[0] = '\0';
+	out->page[0] = '\0';
 	va_start(args, format);
 	ncfg_error_setv(out->detail, sizeof(out->detail), format, args);
 	va_end(args);
@@ -572,6 +573,15 @@ int ncfg_portal_helper(const char *url, char *said, size_t said_size)
 	}
 	ncfg_privilege_die_after(NCFG_PORTAL_CHILD_SECONDS);
 
+	/* `https` is the network's own API and nothing else (10.1168): a check the
+	 * operator names is refused with that scheme, where it is written. */
+	if (url && strncmp(url, "https://", 8u) == 0) {
+		if (!ncfg_portal_api_fetch(url, said, said_size, why, sizeof(why))) {
+			(void)snprintf(said, said_size, "%s", why);
+			return 1;
+		}
+		return 0;
+	}
 	if (!ncfg_portal_fetch(url, status, sizeof(status), why, sizeof(why))) {
 		(void)snprintf(said, said_size, "%s", why);
 		return 1;
@@ -796,7 +806,11 @@ static void conclude(ncfg_portal_pending_t *pending, ncfg_portal_result_t *out)
 	}
 	switch (WEXITSTATUS(status)) {
 	case 0:
-		ncfg_portal_verdict(pending->said, pending->expect, out);
+		if (strncmp(url, "https://", 8u) == 0) {
+			ncfg_portal_api_verdict(pending->said, out);
+		} else {
+			ncfg_portal_verdict(pending->said, pending->expect, out);
+		}
 		return;
 	case 1:
 		say(out, NCFG_PORTAL_VERDICT_UNREACHABLE, "%s", pending->said);

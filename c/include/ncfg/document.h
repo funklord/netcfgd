@@ -1349,6 +1349,8 @@ typedef enum {
 	NCFG_MAC_POLICY_PER_CONNECTION
 } ncfg_mac_policy_t;
 
+#define NCFG_PORTAL_CHECK_NONE "none"
+
 typedef struct {
 	int  backend; /* ncfg_wifi_backend_t */
 	int  autoconnect;
@@ -1360,6 +1362,9 @@ typedef struct {
 	 * party learning when this machine joins a network. Absent probes nothing.
 	 * `http://` only, and that is not a limitation -- a check that cannot be
 	 * intercepted cannot detect interception (0095).
+	 *
+	 * Absent, what is asked is the network itself, where its lease says it has a
+	 * portal to ask (10.1168); NCFG_PORTAL_CHECK_NONE is for not even that.
 	 */
 	char *portal_check;
 	char *regdom;

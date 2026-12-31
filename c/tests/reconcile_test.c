@@ -976,6 +976,12 @@ static void an_inconclusive_check_does_not_consume_the_transition(void)
 	ncfg_portal_answered(NCFG_PORTAL_VERDICT_CLEAR, 0u, &answer);
 	check(!answer.run_hooks && strcmp(answer.record, NCFG_PORTAL_RECORD_DONE) == 0,
 	    "and a clear check is recorded and told to nobody");
+	check(ncfg_portal_record_stands(NCFG_PORTAL_RECORD_PORTAL) &&
+	        ncfg_portal_record_stands("portal https://wifi.example/in"),
+	    "a portal stands by its record, with the page to sign in at or without");
+	check(!ncfg_portal_record_stands(NULL) && !ncfg_portal_record_stands("portals") &&
+	        !ncfg_portal_record_stands(NCFG_PORTAL_RECORD_DONE),
+	    "and by no other record");
 }
 
 /* ------------------------------------------------------------------------ *

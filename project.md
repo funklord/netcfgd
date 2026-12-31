@@ -7073,6 +7073,33 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1168 A sign-in page the network announces is found without a setting {#announced-portal}
+
+Status:  settled 2026-12-31
+Decides: announced-portal
+
+netcfgd fetches no address of its own to find a captive portal (0061, 0095), so a machine nobody
+had given a `portal_check` was told nothing at a hotel. A network may say it itself: DHCP option
+114 (RFC 8910) names an address that answers, as JSON over `https` (RFC 8908), whether this
+machine is held back and which page to sign in at. Both clients ask for the option now, the
+lease hook reports it as `portal`, and the daemon asks that address as it asks a `portal_check`:
+once per joining, in the unprivileged helper, and again while the machine is held back.
+
+- **It does not weaken 0061.** Who is told is the network the machine has just joined, which knew.
+- **The certificate is checked** against the system's authorities, by name. An answer from a server
+  nobody vouches for is `unreachable` with the reason in the log, not a sign-in page to open: the
+  page is what a person types a card number into.
+- **The operator's `portal_check` goes first** where there is one, and `portal_check = "none"` asks
+  nothing. On wired links too, since the lease is what says it.
+- **The page to open is the network's `user-portal-url`**, `https` only and whole or not at all; it
+  is kept in the record after the word `portal`, reaches a hook as `NCFG_URL`, and the status, the
+  tray and NetworkManager's clients as the verdict's `portal.url`.
+- **IPv6**: dhcpcd's DHCPv6 option 103 is read by the hook; the router advertisement's option (37)
+  is not, and waits for a network seen to announce it there only.
+
+`tests/live/portal_announced.sh` has a real dnsmasq, udhcpc and TLS server, held back and let
+through, with the authority missing and present.
+
 ## 10.1167 The daemon's latest log lines are answered on the socket {#log-request}
 
 Status:  settled 2026-12-31

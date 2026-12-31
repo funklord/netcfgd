@@ -876,6 +876,13 @@ static void the_report_format_is_the_contract(void)
 	    "a route line the contract does not define is skipped, not half-applied");
 	ncfg_state_report_free(&report);
 
+	check(parsed("portal=https://wifi.example/api\ndns=192.0.2.1\n", &report) &&
+	    report.portal && strcmp(report.portal, "https://wifi.example/api") == 0,
+	    "the network's captive portal API is kept");
+	ncfg_state_report_free(&report);
+	check(parsed("portal=urn:ietf:params:capport:unrestricted\nportal=http://a/\n", &report) &&
+	    !report.portal, "and an answer that there is none, or no https, is not one");
+	ncfg_state_report_free(&report);
 	/* One card and one source rather than a list: a second line is a writer
 	 * correcting itself within one file. */
 	check(parsed("iccid=8944\nsim=first\niccid=8945\n", &report) &&

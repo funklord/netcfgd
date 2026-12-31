@@ -1209,6 +1209,9 @@ typedef struct {
 	 * selection with whatever ICCID last appeared would file one card under
 	 * the other's name. */
 	char *sim;
+	/* Where the network says its captive portal's API is (RFC 8910, 10.1168), as
+	 * the lease gave it. NULL where it announced none, or said it has none. */
+	char *portal;
 } ncfg_observed_report_t;
 
 /* ------------------------------------------------------------------------ *

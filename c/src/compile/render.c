@@ -2133,6 +2133,7 @@ static void refuse_unwritable_strings(const ncfg_document_t *document,
 				    device->wifi->regdom);
 			}
 			if (device->wifi->portal_check
+			    && strcmp(device->wifi->portal_check, NCFG_PORTAL_CHECK_NONE) != 0
 			    && strncmp(device->wifi->portal_check, "http://", 7u) != 0) {
 				ncfg_render_refuse(missing, "device", device->name,
 				    "a `portal_check` of `%s`, which is not an `http://` url",

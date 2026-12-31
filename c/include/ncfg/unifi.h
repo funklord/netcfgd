@@ -127,6 +127,15 @@ typedef struct {
 void ncfg_unifi_transport_install(const ncfg_unifi_transport_t *transport);
 
 /*
+ * One GET over HTTPS of a server checked against `authorities`, certificates as
+ * PEM with the terminating NUL counted: the chain and the name both, and nothing
+ * is sent where either fails. `who` is what a sentence calls the server. Not a
+ * controller's, and here because the connection is the same one (10.1168).
+ */
+int ncfg_https_get_public(const char *url, const char *authorities, size_t authorities_length,
+    const char *who, int *status, ncfg_buf_t *body, char *err, size_t err_size);
+
+/*
  * The SHA-256 of the leaf certificate the controller at `url` presents, as
  * "sha256:" and hex, for `ncfg unifi fingerprint`: a connection that is
  * closed as soon as the handshake has shown it, with nothing sent.

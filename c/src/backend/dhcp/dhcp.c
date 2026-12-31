@@ -319,7 +319,10 @@ int ncfg_dhcp_udhcpc_args(const char *program, const char *applet, const char *i
 	    /* **udhcpc does not request option 119 unless it is asked to**: its
 	     * default list is 1, 3, 6, 12, 15, 28, 42, so a server that honours the
 	     * request list never sends a search list at all. See `dhcp.h`. */
-	    !push(out, "-O") || !push(out, "search")) {
+	    !push(out, "-O") || !push(out, "search") ||
+	    /* Where the network's captive portal API is (RFC 8910, 10.1168), by its
+	     * number: busybox has no name for it. */
+	    !push(out, "-O") || !push(out, "114")) {
 		return too_long(program, err, err_size);
 	}
 	return 1;

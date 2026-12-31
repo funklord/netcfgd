@@ -454,11 +454,26 @@ int ncfg_observe_derive(ncfg_observed_t *observed, const ncfg_document_t *docume
 	for (at = 0; connectivity && document && at < observed->hook_state_count; at++) {
 		const ncfg_observed_hook_state_t *told = &observed->hook_state[at];
 		const char                       *url = NULL;
+		const char                       *api = NULL;
 		size_t                            device;
 
+		/* NCFG_PORTAL_RECORD_PORTAL, and after a space the page the network's own
+		 * API names (10.1168). */
 		if (told->phase != (int)NCFG_HOOK_PHASE_PORTAL || !told->value || !told->interface ||
-		    strcmp(told->value, "portal") != 0 /* NCFG_PORTAL_RECORD_PORTAL */) {
+		    strncmp(told->value, "portal", 6u) != 0 ||
+		    (told->value[6] != '\0' && told->value[6] != ' ')) {
 			continue;
+		}
+		if (told->value[6] == ' ') {
+			url = told->value + 7;
+		}
+		for (device = 0; device < observed->report_count && !url; device++) {
+			/* The API where it named none: RFC 8910 has it answer a browser
+			 * with something to read. */
+			if (observed->reports[device].interface &&
+			    strcmp(observed->reports[device].interface, told->interface) == 0) {
+				api = observed->reports[device].portal;
+			}
 		}
 		for (device = 0; device < document->device_count && !url; device++) {
 			if (document->devices[device].name && document->devices[device].wifi &&
@@ -466,6 +481,7 @@ int ncfg_observe_derive(ncfg_observed_t *observed, const ncfg_document_t *docume
 				url = document->devices[device].wifi->portal_check;
 			}
 		}
+		url = url ? url : api;
 		if (!url || (connectivity->portal && !(connectivity->primary &&
 		    strcmp(connectivity->primary->interface, told->interface) == 0))) {
 			continue;

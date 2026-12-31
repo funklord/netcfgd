@@ -2981,6 +2981,9 @@ static void device_cases(void)
 		    "  and a device that names no url is not probed");
 		ncfg_document_free(document);
 	}
+	document = compiles("device wlan0 { wifi { portal_check = \"none\" } }\n",
+	    "a radio may be asked about no portal at all (10.1168)");
+	ncfg_document_free(document);
 	/* A portal works by intercepting the request, which is the one thing TLS
 	 * prevents -- so an `https` probe reports no portal on exactly the networks
 	 * it is for. */

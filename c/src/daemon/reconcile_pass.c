@@ -323,10 +323,14 @@ static const ncfg_interface_t *interface_of(const ncfg_document_t *document, con
  * What a phase was told, written back to /run
  * ------------------------------------------------------------------------ */
 
+/* A drift's summary, or a portal's record with the page the helper named, whose
+ * whole line is NCFG_ERROR_MAX. */
+#define TELLING_MAX (NCFG_ERROR_MAX + 16)
+
 /* One interface and the thing it was last told, on its way to the record. */
 typedef struct {
 	const char *interface;
-	char        value[NCFG_DRIFT_SUMMARY_MAX];
+	char        value[TELLING_MAX];
 } telling_t;
 
 typedef struct {
@@ -767,6 +771,95 @@ static void say_about_portal(const char *device, int verdict,
 	 * the journal. */
 }
 
+/* What the lease on this interface says of a captive portal's API, or NULL. */
+static const char *announced_portal(const ncfg_observed_t *observed, const char *device)
+{
+	size_t at;
+
+	for (at = 0; observed && at < observed->report_count; at++) {
+		if (observed->reports[at].interface && observed->reports[at].portal &&
+		    strcmp(observed->reports[at].interface, device) == 0) {
+			return observed->reports[at].portal;
+		}
+	}
+	return NULL;
+}
+
+/* The record of a portal that stands, with the page to sign in at where one is known. */
+static void portal_record(const char *page, char *out, size_t out_size)
+{
+	/* Whole or not at all, as the page is everywhere. */
+	if (!page[0] || (size_t)snprintf(out, out_size, "%s %s", NCFG_PORTAL_RECORD_PORTAL, page) >=
+	    out_size) {
+		(void)snprintf(out, out_size, "%s", NCFG_PORTAL_RECORD_PORTAL);
+	}
+}
+
+/* One interface asked about at `url`: once per joining, and while a portal stands. */
+static void portal_check(ncfg_reconcile_t *loop, const char *device, const char *url,
+    tellings_t *told)
+{
+	const ncfg_interface_t *interface;
+	const char             *was;
+	ncfg_portal_step_t      step;
+	ncfg_portal_result_t    found;
+	ncfg_portal_answer_t    answer;
+	/* The prefix plus a whole detail: `NCFG_REASON` reaches a root
+	 * shell and `portal.h` has already made it legible, so what must
+	 * not happen here is losing the end of it to a shorter buffer. */
+	char                    reason[NCFG_ERROR_MAX + 32];
+	char                    record[TELLING_MAX];
+	unsigned                attempts = 0;
+
+	was = ncfg_reconcile_told(loop->state->observed, device, (int)NCFG_HOOK_PHASE_PORTAL);
+	step = ncfg_portal_step(is_addressed(loop->state->observed, device), was, &attempts);
+	if (step == NCFG_PORTAL_STEP_NOTHING) {
+		return;
+	}
+	if (step == NCFG_PORTAL_STEP_BARE) {
+		tell(told, device, NCFG_PORTAL_RECORD_BARE);
+		return;
+	}
+
+	memset(&found, 0, sizeof(found));
+	/* Always a verdict: everything that can go wrong on netcfgd's side
+	 * is `unreachable` with a sentence, because a probe that could not
+	 * be run has not found a portal. */
+	found.verdict = (int)NCFG_PORTAL_VERDICT_UNREACHABLE;
+	loop->world.portal(loop->world.context, url, &found);
+	/* Still at it: asked again next tick, and no attempt counted. */
+	if (found.verdict == (int)NCFG_PORTAL_VERDICT_PENDING) {
+		return;
+	}
+	portal_record(found.page, record, sizeof(record));
+	/* **Behind a portal already** (10.1029): asked again to see whether
+	 * a person has signed in. Still a portal, or not answering, is the
+	 * same news as last time and said to nobody; clear is the news. */
+	if (ncfg_portal_record_stands(was)) {
+		if (found.verdict == (int)NCFG_PORTAL_VERDICT_CLEAR) {
+			ncfg_log_emitf("portal", NCFG_LOG_NOTE,
+			    "%s: the captive portal lets traffic through now", device);
+			tell(told, device, NCFG_PORTAL_RECORD_DONE);
+		} else {
+			tell(told, device, found.verdict == (int)NCFG_PORTAL_VERDICT_PORTAL ? record : was);
+		}
+		return;
+	}
+	ncfg_portal_answered(found.verdict, attempts, &answer);
+	say_about_portal(device, found.verdict, &answer, found.detail);
+	tell(told, device, answer.run_hooks ? record : answer.record);
+	if (!answer.run_hooks) {
+		return;
+	}
+	interface = interface_of(loop->state->desired, device);
+	if (!interface) {
+		return;
+	}
+	(void)snprintf(reason, sizeof(reason), "a captive portal answered: %s", found.detail);
+	run_hooks(loop, interface, NCFG_HOOK_PHASE_PORTAL, reason, "NCFG_URL",
+	    found.page[0] ? found.page : url);
+}
+
 /*
  * Ask, once per joining, whether something is intercepting traffic.
  *
@@ -775,13 +868,17 @@ static void say_about_portal(const char *device, int verdict,
  * observation can answer: netcfgd has to *ask*, which is I/O, and doing it on
  * every netlink event would be a request to somebody else's server every time
  * a cable moved. So it fires on a transition, and only where the operator gave
- * a URL (0061, 0095).
+ * a URL (0061, 0095) or the network says it has a portal and where to ask it
+ * (10.1168), which tells nobody but the network anything. A URL of the
+ * operator's goes before that one.
  */
 static void portal_checks(ncfg_reconcile_t *loop)
 {
 	const ncfg_document_t *document = loop->state->desired;
+	const ncfg_observed_t *observed = loop->state->observed;
 	tellings_t             told;
 	size_t                 at;
+	size_t                 of;
 
 	if (!document || !loop->world.portal) {
 		return;
@@ -790,70 +887,37 @@ static void portal_checks(ncfg_reconcile_t *loop)
 	told.phase = (int)NCFG_HOOK_PHASE_PORTAL;
 
 	for (at = 0; at < document->device_count; at++) {
-		const ncfg_device_t    *device = &document->devices[at];
-		const ncfg_interface_t *interface;
-		const char             *url;
-		const char             *was;
-		ncfg_portal_step_t      step;
-		ncfg_portal_result_t    found;
-		ncfg_portal_answer_t    answer;
-		/* The prefix plus a whole detail: `NCFG_REASON` reaches a root
-		 * shell and `portal.h` has already made it legible, so what must
-		 * not happen here is losing the end of it to a shorter buffer. */
-		char                    reason[NCFG_ERROR_MAX + 32];
-		unsigned                attempts = 0;
+		const ncfg_device_t *device = &document->devices[at];
+		const char          *url = device->wifi ? device->wifi->portal_check : NULL;
 
-		url = device->wifi ? device->wifi->portal_check : NULL;
-		if (!url || !device->name) {
+		if (!url || !device->name || strcmp(url, NCFG_PORTAL_CHECK_NONE) == 0) {
 			continue;
 		}
-		was = ncfg_reconcile_told(loop->state->observed, device->name,
-		    (int)NCFG_HOOK_PHASE_PORTAL);
-		step = ncfg_portal_step(is_addressed(loop->state->observed, device->name), was,
-		    &attempts);
-		if (step == NCFG_PORTAL_STEP_NOTHING) {
-			continue;
-		}
-		if (step == NCFG_PORTAL_STEP_BARE) {
-			tell(&told, device->name, NCFG_PORTAL_RECORD_BARE);
-			continue;
-		}
+		portal_check(loop, device->name, url, &told);
+	}
+	for (at = 0; observed && at < observed->link_count; at++) {
+		const char *name = observed->links[at].name;
+		const char *url = name ? announced_portal(observed, name) : NULL;
+		const char *was;
+		int         said = 0;
 
-		memset(&found, 0, sizeof(found));
-		/* Always a verdict: everything that can go wrong on netcfgd's side
-		 * is `unreachable` with a sentence, because a probe that could not
-		 * be run has not found a portal. */
-		found.verdict = (int)NCFG_PORTAL_VERDICT_UNREACHABLE;
-		loop->world.portal(loop->world.context, url, &found);
-		/* Still at it: asked again next tick, and no attempt counted. */
-		if (found.verdict == (int)NCFG_PORTAL_VERDICT_PENDING) {
+		for (of = 0; name && of < document->device_count && !said; of++) {
+			said = document->devices[of].name && strcmp(document->devices[of].name, name) == 0 &&
+			    document->devices[of].wifi && document->devices[of].wifi->portal_check;
+		}
+		if (!name || said) {
 			continue;
 		}
-		/* **Behind a portal already** (10.1029): asked again to see whether
-		 * a person has signed in. Still a portal, or not answering, is the
-		 * same news as last time and said to nobody; clear is the news. */
-		if (was && strcmp(was, NCFG_PORTAL_RECORD_PORTAL) == 0) {
-			if (found.verdict == (int)NCFG_PORTAL_VERDICT_CLEAR) {
-				ncfg_log_emitf("portal", NCFG_LOG_NOTE,
-				    "%s: the captive portal lets traffic through now", device->name);
-				tell(&told, device->name, NCFG_PORTAL_RECORD_DONE);
-			} else {
-				tell(&told, device->name, NCFG_PORTAL_RECORD_PORTAL);
-			}
+		if (url) {
+			portal_check(loop, name, url, &told);
 			continue;
 		}
-		ncfg_portal_answered(found.verdict, attempts, &answer);
-		say_about_portal(device->name, found.verdict, &answer, found.detail);
-		tell(&told, device->name, answer.record);
-		if (!answer.run_hooks) {
-			continue;
+		/* A network that announces none after one that did, the lease gone or
+		 * another: what was found on the last one is not said of this one. */
+		was = ncfg_reconcile_told(observed, name, (int)NCFG_HOOK_PHASE_PORTAL);
+		if (was && strcmp(was, NCFG_PORTAL_RECORD_BARE) != 0) {
+			tell(&told, name, NCFG_PORTAL_RECORD_BARE);
 		}
-		interface = interface_of(document, device->name);
-		if (!interface) {
-			continue;
-		}
-		(void)snprintf(reason, sizeof(reason), "a captive portal answered: %s", found.detail);
-		run_hooks(loop, interface, NCFG_HOOK_PHASE_PORTAL, reason, "NCFG_URL", url);
 	}
 	/* The pass is over: what nobody asked about is ended (10.983). */
 	loop->world.portal(loop->world.context, NULL, NULL);

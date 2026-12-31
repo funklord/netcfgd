@@ -15,6 +15,7 @@
 
 #include "host_internal.h"
 #include "ncfg/base.h"
+#include "ncfg/portal.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -277,6 +278,18 @@ int ncfg_state_parse_report(const char *interface, const char *body, size_t leng
 				free(*field);
 				*field = copy;
 			}
+		} else if (strcmp(key, "portal") == 0) {
+			/* Kept only where it can be asked (10.1168): this value is the
+			 * network's, and the reserved URN says there is no portal. */
+			if (ncfg_portal_api_valid(value)) {
+				char *copy = strdup(value);
+
+				ok = copy != NULL;
+				if (copy) {
+					free(out->portal);
+					out->portal = copy;
+				}
+			}
 		} else if (strcmp(key, "route") == 0) {
 			/* The one key with a shape of its own, because a route needs two
 			 * values and the contract will not make somebody number them. */
@@ -310,6 +323,7 @@ void ncfg_state_report_free(ncfg_observed_report_t *report)
 	}
 	free(report->routes);
 	free(report->iccid);
+	free(report->portal);
 	free(report->sim);
 	memset(report, 0, sizeof(*report));
 }

@@ -642,6 +642,57 @@ static void the_image_the_daemon_names_is_its_own(void)
 	    "the child outlives the socket deadline, so a stuck read is reported as one");
 }
 
+/* What a network announces about itself (10.1168), read without a network. */
+static void the_network_s_own_answer_decides(void)
+{
+	static const char held[] = "{\"captive\":true,\"user-portal-url\":"
+	    "\"https://wifi.example/in?mac=02:00&ap=3\",\"seconds-remaining\":0}";
+	static const char rude[] = "{\"captive\":true,\"user-portal-url\":\"https://a/$(reboot)\"}";
+	static const char script[] = "{\"captive\":true,\"user-portal-url\":\"javascript:alert(1)\"}";
+	static const char through[] = "{\"captive\":false,\"user-portal-url\":\"https://a/\"}";
+	static const char silent[] = "{\"venue-info-url\":\"https://a/\"}";
+	static const char worded[] = "{\"captive\":\"true\"}";
+	char                 said[NCFG_ERROR_MAX];
+	char                 small[40];
+	char                 err[NCFG_ERROR_MAX];
+	ncfg_portal_result_t found;
+
+	check(ncfg_portal_api_valid("https://wifi.example/api") &&
+	        !ncfg_portal_api_valid("http://wifi.example/api") &&
+	        !ncfg_portal_api_valid(NCFG_PORTAL_UNRESTRICTED) && !ncfg_portal_api_valid("https://") &&
+	        !ncfg_portal_api_valid("https://a/ b") && !ncfg_portal_api_valid(NULL),
+	    "an API is asked over https alone");
+
+	check(ncfg_portal_api_read(held, strlen(held), said, sizeof(said), err, sizeof(err)),
+	    "a network that holds this machine back is read");
+	ncfg_portal_api_verdict(said, &found);
+	check(found.verdict == NCFG_PORTAL_VERDICT_PORTAL &&
+	        strcmp(found.page, "https://wifi.example/in?mac=02:00&ap=3") == 0,
+	    "  and is a portal, with where to sign in");
+	check(ncfg_portal_api_read(held, strlen(held), small, sizeof(small), err, sizeof(err)) &&
+	        strcmp(small, "captive") == 0,
+	    "  an address that does not fit is left out, not cut");
+	check(ncfg_portal_api_read(rude, strlen(rude), said, sizeof(said), err, sizeof(err)) &&
+	        strcmp(said, "captive") == 0 &&
+	        ncfg_portal_api_read(script, strlen(script), said, sizeof(said), err, sizeof(err)) &&
+	        strcmp(said, "captive") == 0,
+	    "  one a shell or a browser would act on is not kept");
+	ncfg_portal_api_verdict("captive https://a/$(reboot)", &found);
+	check(found.verdict == NCFG_PORTAL_VERDICT_PORTAL && found.page[0] == '\0',
+	    "  nor from the helper, whatever it says");
+
+	check(ncfg_portal_api_read(through, strlen(through), said, sizeof(said), err, sizeof(err)),
+	    "a network that lets this machine through is read");
+	ncfg_portal_api_verdict(said, &found);
+	check(found.verdict == NCFG_PORTAL_VERDICT_CLEAR, "  and is clear");
+	check(!ncfg_portal_api_read(silent, strlen(silent), said, sizeof(said), err, sizeof(err)) &&
+	        !ncfg_portal_api_read(worded, strlen(worded), said, sizeof(said), err, sizeof(err)) &&
+	        !ncfg_portal_api_read("<html>", 6u, said, sizeof(said), err, sizeof(err)),
+	    "an answer that does not say is no answer");
+	ncfg_portal_api_verdict("captivated", &found);
+	check(found.verdict == NCFG_PORTAL_VERDICT_UNREACHABLE, "a word that is neither is neither");
+}
+
 int main(void)
 {
 	const char *dir = testdir_make("portal");
@@ -665,6 +716,7 @@ int main(void)
 	the_helper_s_exit_status_decides_the_verdict(dir);
 	a_helper_that_will_not_finish_is_stopped(dir);
 	the_image_the_daemon_names_is_its_own();
+	the_network_s_own_answer_decides();
 	testdir_remove(dir);
 
 	if (failures == 0) {

@@ -913,6 +913,10 @@ static int portal_url(const char *url, char *why, size_t why_size)
 	const char *rest;
 	const char *slash;
 
+	/* Nothing is asked, not even what the network announces (10.1168). */
+	if (strcmp(url, NCFG_PORTAL_CHECK_NONE) == 0) {
+		return 1;
+	}
 	if (strncmp(url, "https://", 8u) == 0) {
 		ncfg_error_set(why, why_size,
 		    "a captive portal check cannot use `https`: a portal intercepts the request and "
@@ -921,7 +925,7 @@ static int portal_url(const char *url, char *why, size_t why_size)
 		return 0;
 	}
 	if (strncmp(url, "http://", 7u) != 0) {
-		ncfg_error_set(why, why_size, "`%s` is not an `http://` URL", url);
+		ncfg_error_set(why, why_size, "`%s` is not an `http://` URL, nor `none`", url);
 		return 0;
 	}
 	/* A host at least. Everything past the first `/` is the path, which may be

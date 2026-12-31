@@ -663,6 +663,14 @@ ncfg_portal_step_t ncfg_portal_step(int addressed, const char *was, unsigned *at
 	return NCFG_PORTAL_STEP_ASK;
 }
 
+int ncfg_portal_record_stands(const char *record)
+{
+	const size_t word = strlen(NCFG_PORTAL_RECORD_PORTAL);
+
+	return record && strncmp(record, NCFG_PORTAL_RECORD_PORTAL, word) == 0 &&
+	    (record[word] == '\0' || record[word] == ' ');
+}
+
 void ncfg_portal_answered(int verdict, unsigned attempts, ncfg_portal_answer_t *out)
 {
 	unsigned next;

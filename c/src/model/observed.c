@@ -1279,7 +1279,9 @@ static const ncfg_field_t observed_report_fields[] = {
 	    .offset = offsetof(ncfg_observed_report_t, peers),
 	    .count_offset = offsetof(ncfg_observed_report_t, peer_count) },
 	{ .name = "iccid", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_report_t, iccid) },
-	{ .name = "sim", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_report_t, sim) }
+	{ .name = "sim", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_report_t, sim) },
+	{ .name = "portal", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_report_t, portal) }
 };
 static const ncfg_type_t observed_report_type = TYPE("interface report", observed_report_fields);
 
