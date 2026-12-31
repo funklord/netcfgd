@@ -742,7 +742,7 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 		 * 0201.
 		 */
 		return fail("`ncfg wifi` needs a subcommand: radios, activate, deactivate, "
-		    "scan, status, add, forget, share, connect, disconnect or clients");
+		    "scan, status, add, forget, share, code, connect, disconnect or clients");
 	}
 	subcommand = positional[0];
 
@@ -750,13 +750,16 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 	 * both need the loader, and neither needs a daemon -- which is the point,
 	 * since a machine with no network yet is a machine where nothing else is
 	 * running either. */
-	if (strcmp(subcommand, "add") == 0 || strcmp(subcommand, "forget") == 0) {
+	if (strcmp(subcommand, "add") == 0 || strcmp(subcommand, "forget") == 0 ||
+	    strcmp(subcommand, "code") == 0) {
 		char err[NCFG_ERROR_MAX];
 		int  wrote;
 
 		err[0] = '\0';
 		wrote = strcmp(subcommand, "add") == 0
 		    ? ncfg_cli_wifi_add(options, positional + 1, count - 1, err, sizeof(err))
+		    : strcmp(subcommand, "code") == 0
+		    ? ncfg_cli_wifi_code(options, positional + 1, count - 1, err, sizeof(err))
 		    : ncfg_cli_wifi_forget(options, positional + 1, count - 1, err, sizeof(err));
 		if (wrote) {
 			return NCFG_CLI_EXIT_OK;
@@ -3789,6 +3792,12 @@ static int at_refused(const char *command, const ncfg_cli_options_t *options,
 		    "to write, so it is refused with --at rather than deciding for the wrong "
 		    "machine. `config put --at` carries a network block", positional[0]);
 		return fail(why);
+	}
+	/* The network would be looked up in this machine's configuration, and its
+	 * passphrase is shown only on the machine that holds it (0328). */
+	if (strcmp(command, "wifi") == 0 && count > 0 && strcmp(positional[0], "code") == 0) {
+		return fail("`ncfg wifi code` shows a stored passphrase, and that is done only on the "
+		            "machine that holds it, so it is refused with --at");
 	}
 	if (strcmp(command, "apply") == 0 && options->no_rollback) {
 		if (strcmp(options->no_rollback, options->at) != 0) {

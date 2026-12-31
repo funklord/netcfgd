@@ -11,6 +11,10 @@ FUZZNET_ROOT = $$PWD/../fuzznet
 INCLUDEPATH += $$FUZZNET_ROOT
 SOURCES += $$FUZZNET_ROOT/gui/estate_tree.cpp
 HEADERS += $$FUZZNET_ROOT/gui/estate_tree.h
+# Its widget that draws a code, and the encoder under it, for a network shared as
+# one (wifi_code_dialog.h, project.md 10.1156).
+SOURCES += $$FUZZNET_ROOT/gui/qr_view.cpp $$FUZZNET_ROOT/qr/qr.c
+HEADERS += $$FUZZNET_ROOT/gui/qr_view.h $$FUZZNET_ROOT/qr/qr.h
 # **And the client's binary call of another host** (project.md 10.1137): with
 # fuzznet's typed client linked here, a status read `at HOST` is one call, wide,
 # where in text it was a call a kilobyte. `client/ncfg_fuzznet.c` names it weakly,

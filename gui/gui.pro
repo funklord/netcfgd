@@ -63,7 +63,7 @@ android {
 	# archive: `libncfg_client.a` is this machine's architecture, and a second
 	# archive per ABI would be a build for qmake to do anyway (10.714).
 	QMAKE_CFLAGS += -std=c11 -D_DEFAULT_SOURCE
-	SOURCES += $$CLIENT_DIR/ncfg_json.c $$CLIENT_DIR/ncfg_client.c $$CLIENT_DIR/ncfg_fuzznet.c $$CLIENT_DIR/ncfg_wgquick.c $$CLIENT_DIR/ncfg_snapshot.c
+	SOURCES += $$CLIENT_DIR/ncfg_json.c $$CLIENT_DIR/ncfg_client.c $$CLIENT_DIR/ncfg_fuzznet.c $$CLIENT_DIR/ncfg_wgquick.c $$CLIENT_DIR/ncfg_snapshot.c $$CLIENT_DIR/ncfg_wifi_code.c
 	ANDROID_VERSION_NAME = $$NETCFGD_VERSION
 	ANDROID_VERSION_CODE = $$NETCFGD_VERSION_CODE
 	# Its own manifest, or the app is Qt's org.qtproject.example and collides
@@ -79,6 +79,7 @@ android {
 	QT += multimedia
 	DEFINES += FZN_CAMERA_ON
 	include(fuzznet_pair.pri)
+	include(wifi_scan.pri)
 	INCLUDEPATH += $$PWD/src/phone
 	SOURCES += src/phone/phone_host.cpp src/phone/pair_page.cpp
 	HEADERS += src/phone/phone_host.h src/phone/pair_page.h
@@ -225,6 +226,7 @@ SOURCES += \
 	src/plan_view.cpp \
 	src/tray.cpp \
 	src/visit_login.cpp \
+	src/wifi_code_dialog.cpp \
 	src/wifi_view.cpp
 
 HEADERS += \
@@ -303,6 +305,7 @@ HEADERS += \
 	src/visit_login.h \
 	src/plan_view.h \
 	src/tray.h \
+	src/wifi_code_dialog.h \
 	src/wifi_view.h
 
 # What an object is rebuilt for has to be the header it was built from. qmake

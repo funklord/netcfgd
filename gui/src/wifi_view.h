@@ -56,6 +56,10 @@ public:
 		       join_read.reading();
 	}
 
+	/* A network's code, however it was read (10.1156): the form for adding a
+	 * network, filled in from it. Nothing is added until the person presses Add. */
+	void take_code(const QByteArray &code);
+
 public slots:
 	/* Re-reads which interfaces are wireless and what the chosen one is
 	 * doing. Does **not** scan: see the header comment. */
@@ -95,6 +99,12 @@ private slots:
 	void edit_access_point();
 	void new_access_point();
 	void share_internet();
+	/* The chosen saved network or access point as a code for a phone. */
+	void show_code();
+	void show_access_point_code();
+#ifdef NCFG_WIFI_SCAN
+	void scan_code();
+#endif
 
 private:
 	QString chosen_interface() const;
@@ -172,6 +182,7 @@ private:
 	QTableWidget    *saved_table;
 	QPushButton     *edit_button;
 	QPushButton     *forget_button;
+	QPushButton     *code_button;
 	QPushButton     *manual_button;
 	QList<ncfg_saved_network_row> saved;
 	/* Whether the last read of it was answered. */
@@ -180,6 +191,7 @@ private:
 	 * hostapd is actually running joined on. */
 	QTableWidget    *ap_table;
 	QPushButton     *ap_edit_button;
+	QPushButton     *ap_code_button;
 	QPushButton     *ap_new_button;
 	QList<ncfg_access_point_config> offered;
 	/* Redraw the saved list from `saved` and the last scan; asks nothing. */

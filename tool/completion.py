@@ -55,6 +55,7 @@ KINDS = (
 	("list", "TEXT", "file"),
 	("list", "BINARY", "file"),
 	("wifi", "ID", "network"),
+	("wifi code", "NAME", "network"),
 	("control user", "TIER", "tier"),
 	("config", "NAME", "drop_in"),
 	("profile", "NAME", "profile"),

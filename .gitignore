@@ -41,6 +41,7 @@ c/ncfg_json.d
 c/ncfg_fuzznet.d
 c/ncfg_wgquick.d
 c/ncfg_snapshot.d
+c/ncfg_wifi_code.d
 c/ncfg_fuzznet_call.d
 # The shared JSON reader's object, which `c/` builds under its own name rather
 # than beside the source in `client/` -- one file, two builds, two objects, so
@@ -49,6 +50,7 @@ c/ncfg_json.o
 c/ncfg_fuzznet.o
 c/ncfg_wgquick.o
 c/ncfg_snapshot.o
+c/ncfg_wifi_code.o
 c/ncfg_fuzznet_call.o
 # fuzznet, built from the submodule into a directory of `c/`'s own and
 # archived, because netcfgd links it (0308). The directory is the build's and

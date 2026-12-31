@@ -1,0 +1,1 @@
+WIFI:T:WPA2-EAP;S:work;E:PEAP;PH2:MSCHAPV2;I:ann;P:x;;

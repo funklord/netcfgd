@@ -175,6 +175,7 @@ netcfgd speaks netlink directly — there is no `ip` invocation anywhere.
 | privacy | `mac_policy` gives each network a fresh hardware address, or keeps the permanent one; `scan_randomization` randomises the address in probe requests, which go out whether or not anything is ever joined |
 | power and regulatory domain | an access point's `regdom` is written, as hostapd's `country_code`; a radio's `regdom` and `powersave` are understood and **not acted on yet** — `ncfg plan` says so where a config sets them, and says which of the two a document is relying on |
 | joining without an editor | `ncfg wifi add SSID` writes the block and stores the credential |
+| letting a phone in | `ncfg wifi code NAME` draws a saved network, or an access point this machine runs, as the code a phone's camera joins by; the window does the same, and on a phone joins from such a code. Only for who may read the passphrase, which is `root` on that machine itself |
 
 A network is a *place you sometimes are*, so it is a top-level block rather
 than a property of a radio — which is what lets one machine carry many, and

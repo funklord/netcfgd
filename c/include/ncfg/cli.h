@@ -1292,6 +1292,12 @@ int ncfg_cli_login(const ncfg_cli_options_t *options, const char **positional, s
 int ncfg_cli_secret(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size);
 
+/* `ncfg wifi code NAME [KEY]`: a network this machine joins, or an access point
+ * it runs, as the code a phone's camera joins by (project.md 10.1156).
+ * `positional` is what followed `share`. */
+int ncfg_cli_wifi_code(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size);
+
 /* `ncfg tunnel add FILE [NAME]` and `remove NAME`: a `wg-quick` file taken in
  * and taken out again (project.md 10.975). `up` and `down` are not here. */
 int ncfg_cli_tunnel(const ncfg_cli_options_t *options, const char **positional, size_t count,

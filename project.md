@@ -7073,6 +7073,33 @@ exports -- rather than failing, or passing over nothing. Not in `check`,
 for `c-32`'s reason: it rebuilds the tree in place. The window logs nothing
 of its own worth a switch (one Qt call); fuzznet has its own.
 
+## 10.1156 A Wi-Fi network as a QR code, shared and taken {#wifi-code}
+
+Status:  settled 2026-12-31
+Decides: wifi-code
+
+`ncfg wifi code NAME [KEY]` and the window's `show as a code...` draw a saved network, or an access
+point netcfgd runs (`KEY` one of its own passwords), as `WIFI:T:WPA;S:...;P:...;;`; the
+phone's join page reads one and fills in the form. `client/ncfg_wifi_code.c` is both ways.
+
+**What is written is `T:WPA` for every generation, WPA3's too.** Android's own writes
+`T:SAE` for WPA3 alone and reads all of them; iOS does not know `SAE` and drops the code
+(reported, not measured here: no iPhone). A phone given `WPA` negotiates WPA3 where the
+access point has it. `nopass` for an open one and for OWE, as Android does. **Nothing is
+quoted**: the 2012 convention quotes a name that is all hex, and iOS takes quotes as part
+of the name. Read, `SAE`, `WPA3` and `R:1` are WPA3 only.
+
+**The passphrase is `secret_get`'s to give** (0328): the root tier, on that machine. Nothing
+new is asked of the daemon, so nothing new is opened: a lower tier gets the daemon's own
+refusal and no code, `--at` is refused before anything is asked, and a passphrase another
+program keeps is not shared. An open network needs no secret, so any tier that sees it may
+draw it. The text of the code is printed only under `--json`; the log names the network.
+
+**A code is a stranger's.** 1024 bytes, each field once, an escape only of what is escaped,
+no control character, a passphrase of the length WPA has, and a name that is no text is
+taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
+refused in words. A code fills in a form and never joins: somebody presses Add.
+
 ## 10.1169 A phone says an alarm of the estate's while its app is shut {#phone-alarms}
 
 Status:  settled 2026-12-31

@@ -289,8 +289,8 @@ It asks with echo off, writes the file at 0600, and then tells you which blocks
 refer to that name -- or that nothing does yet, which is how a name typed one way
 in the config and another at the prompt gets caught now instead of as "no such
 secret" the first time the tunnel comes up. `--replace` is needed to overwrite one
-that already exists. There is no command to print a secret back: a credential goes
-to the thing that needs it and nowhere else.
+that already exists. A credential goes to the thing that needs it; only
+`root` on the machine itself can have one shown.
 
 You do not have to write either of those two pieces by hand:
 
@@ -311,6 +311,16 @@ are in range (lower wins), and `--id` for an SSID that is not usable as a
 filename. The file it writes is
 ordinary configuration: read it, edit it, commit it, or delete it to forget the
 network.
+
+To let a phone onto a network this machine has, or onto an access point it runs:
+
+```
+sudo ncfg wifi code "YourNetworkName"
+```
+
+draws the code a phone's camera joins by. It holds the passphrase, so it needs
+the `root` tier and is refused with `--at`. A network with a login (802.1X) has
+no such code.
 
 ## 2. Read the plan
 

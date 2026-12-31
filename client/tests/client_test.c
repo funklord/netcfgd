@@ -23,6 +23,7 @@
 #include "../ncfg_fuzznet.h"
 #include "../ncfg_json.h"
 #include "../ncfg_wgquick.h"
+#include "../ncfg_wifi_code.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -4130,6 +4131,146 @@ static void a_providers_file_is_a_tunnel(void)
 	    wgquick_gives("client\nremote x 1194\n", 0, "line 1 is not"), why);
 }
 
+/* A network written as a code, and the code read back into the same one. */
+static int code_round(const char *ssid, const char *passphrase, int hidden, const char *wanted)
+{
+	ncfg_wifi_code_t from;
+	ncfg_wifi_code_t back;
+	char             text[NCFG_WIFI_CODE_MAX];
+	char             why[NCFG_ERROR_MAX] = "";
+
+	memset(&from, 0, sizeof(from));
+	from.ssid_size = strlen(ssid);
+	memcpy(from.ssid, ssid, from.ssid_size);
+	from.security = passphrase[0] ? NCFG_WIFI_CODE_WPA : NCFG_WIFI_CODE_OPEN;
+	from.hidden = hidden;
+	(void)snprintf(from.passphrase, sizeof(from.passphrase), "%s", passphrase);
+	if (!ncfg_wifi_code_write(&from, text, sizeof(text), why, sizeof(why)) || strcmp(text, wanted) != 0) {
+		printf("  got: %s%s\n", text, why);
+		return 0;
+	}
+	return ncfg_wifi_code_read(text, strlen(text), &back, why, sizeof(why)) &&
+	    memcmp(&from, &back, sizeof(from)) == 0;
+}
+
+/* CODE refused, with WANTED in the reason, nothing left behind, and no word of
+ * a passphrase in the reason. */
+static int code_refused_bytes(const char *code, size_t size, const char *wanted)
+{
+	static const ncfg_wifi_code_t empty;
+	ncfg_wifi_code_t              read;
+	char                          why[NCFG_ERROR_MAX] = "";
+	const int                     took = ncfg_wifi_code_read(code, size, &read, why, sizeof(why));
+
+	if (took || !strstr(why, wanted) || strstr(why, "SECRET") || memcmp(&read, &empty, sizeof(read)) != 0) {
+		printf("  got: %d %s\n", took, why);
+		return 0;
+	}
+	return 1;
+}
+
+static int code_refused(const char *code, const char *wanted)
+{
+	return code_refused_bytes(code, strlen(code), wanted);
+}
+
+static int code_reads(const char *code, int security, const char *ssid, const char *passphrase)
+{
+	ncfg_wifi_code_t read;
+	char             why[NCFG_ERROR_MAX] = "";
+
+	if (!ncfg_wifi_code_read(code, strlen(code), &read, why, sizeof(why)) || read.security != security ||
+	    read.ssid_size != strlen(ssid) || memcmp(read.ssid, ssid, read.ssid_size) != 0 ||
+	    strcmp(read.passphrase, passphrase) != 0) {
+		printf("  got: %d %.32s %s\n", read.security, (const char *)read.ssid, why);
+		return 0;
+	}
+	return 1;
+}
+
+static void a_network_is_a_code(void)
+{
+	ncfg_wifi_code_t code;
+	char             text[2 * NCFG_WIFI_CODE_MAX];
+	char             why[NCFG_ERROR_MAX] = "";
+
+	printf("\n-- a network as the code a phone reads (10.1156)\n");
+	ok("a passphrase, and WPA whichever generation",
+	    code_round("Guest", "cafe au lait", 0, "WIFI:T:WPA;S:Guest;P:cafe au lait;;"), "");
+	ok("an open one says so, and carries no passphrase",
+	    code_round("Cafe", "", 0, "WIFI:T:nopass;S:Cafe;;"), "");
+	ok("a hidden one says so",
+	    code_round("Attic", "12345678", 1, "WIFI:T:WPA;S:Attic;P:12345678;H:true;;"), "");
+	ok("the five characters that mean something are escaped, and come back",
+	    code_round("a;b,c:d\"e\\f", "\\;,:\"\\;,:\"", 0,
+	        "WIFI:T:WPA;S:a\\;b\\,c\\:d\\\"e\\\\f;P:\\\\\\;\\,\\:\\\"\\\\\\;\\,\\:\\\";;"), "");
+	ok("a name past ASCII is its UTF-8",
+	    code_round("K\xc3\xb6ket", "12345678", 0, "WIFI:T:WPA;S:K\xc3\xb6ket;P:12345678;;"), "");
+	memset(&code, 0, sizeof(code));
+	code.ssid_size = 32u;
+	memset(code.ssid, ';', 32u);
+	code.security = NCFG_WIFI_CODE_WPA;
+	memset(code.passphrase, ';', NCFG_WIFI_CODE_PASSPHRASE_MAX);
+	ok("the longest there is fits, and comes back",
+	    ncfg_wifi_code_write(&code, text, NCFG_WIFI_CODE_MAX, why, sizeof(why)) &&
+	    ncfg_wifi_code_read(text, strlen(text), &code, why, sizeof(why)) && code.ssid_size == 32u &&
+	    strlen(code.passphrase) == NCFG_WIFI_CODE_PASSPHRASE_MAX, why);
+	ok("and where there is no room it is refused, not cut",
+	    !ncfg_wifi_code_write(&code, text, 60u, why, sizeof(why)) && strstr(why, "fit"), why);
+	memcpy(code.ssid, "\xff\xfe", 2u);
+	ok("a name that is not text is not written, since a phone would look for another",
+	    !ncfg_wifi_code_write(&code, text, sizeof(text), why, sizeof(why)) && strstr(why, "not text"), why);
+
+	ok("fields in any order, and the type left out for an open one",
+	    code_reads("wifi:S:Cafe;;", NCFG_WIFI_CODE_OPEN, "Cafe", "") &&
+	    code_reads("WIFI:P:12345678;H:false;S:x;T:WPA2;;", NCFG_WIFI_CODE_WPA, "x", "12345678"), "");
+	ok("SAE, which Android writes, is WPA3 only, and so is `R:1`",
+	    code_reads("WIFI:S:x;T:SAE;P:pw;;", NCFG_WIFI_CODE_WPA3, "x", "pw") &&
+	    code_reads("WIFI:T:WPA;R:1;S:x;P:12345678;;", NCFG_WIFI_CODE_WPA3, "x", "12345678"), "");
+	ok("quotes round a name are the writer's, escaped ones the name's",
+	    code_reads("WIFI:T:WPA;S:\"BEEF\";P:12345678;;", NCFG_WIFI_CODE_WPA, "BEEF", "12345678") &&
+	    code_reads("WIFI:T:nopass;S:\\\"BEEF\\\";;", NCFG_WIFI_CODE_OPEN, "\"BEEF\"", ""), "");
+	ok("a name that is no text is taken as its bytes",
+	    code_reads("WIFI:T:nopass;S:\xff\xfe;;", NCFG_WIFI_CODE_OPEN, "\xff\xfe", ""), "");
+
+	ok("a login is refused in words, by its type or by its method",
+	    code_refused("WIFI:T:WPA2-EAP;S:work;E:PEAP;I:ann;P:SECRET;;", "802.1X") &&
+	    code_refused("WIFI:T:WPA;S:work;E:TTLS;P:SECRET;;", "802.1X"), "");
+	ok("and WEP, and a kind nobody knows",
+	    code_refused("WIFI:T:WEP;S:old;P:SECRET;;", "WEP") &&
+	    code_refused("WIFI:T:WPA9;S:x;P:SECRET;;", "WPA9"), "");
+	ok("another kind of code is none",
+	    code_refused("https://example.org/", "not a code") && code_refused("", "not a code") &&
+	    code_refused("WIFI", "not a code"), "");
+	ok("an escape of what needs none, or at the end, is refused",
+	    code_refused("WIFI:T:WPA;S:x;P:SECRET\\n;;", "backslash") &&
+	    code_refused("WIFI:T:WPA;S:x;P:SECRET\\", "backslash"), "");
+	ok("a control character is, in the name and in the passphrase",
+	    code_refused("WIFI:T:WPA;S:x\ny;P:SECRET;;", "control character") &&
+	    code_refused("WIFI:T:WPA;S:x;P:SECRET\n\tpsk=1;;", "not text"), "");
+	ok("a NUL too, wherever it stands",
+	    code_refused_bytes("WIFI:T:WPA;S:x\0y;P:SECRET;;", 27u, "control character") &&
+	    code_refused_bytes("WIFI:T:nopass;S:x;;\0y", 21u, "after its end"), "");
+	ok("a name of 33 bytes is refused, and one of none",
+	    code_refused("WIFI:T:nopass;S:123456789012345678901234567890123;;", "1 to 32") &&
+	    code_refused("WIFI:T:nopass;S:;;", "1 to 32") && code_refused("WIFI:T:nopass;;", "names no"), "");
+	ok("a thing said twice is refused",
+	    code_refused("WIFI:T:WPA;S:a;S:b;P:SECRET;;", "twice"), "");
+	ok("a passphrase without its type is not joined open, nor a type without its passphrase",
+	    code_refused("WIFI:S:x;P:SECRET;;", "says has none") &&
+	    code_refused("WIFI:T:WPA;S:x;;", "has none"), "");
+	ok("nor one that goes on after its end, nor a field with no value",
+	    code_refused("WIFI:T:nopass;S:x;;WIFI:T:nopass;S:y;;", "after its end") &&
+	    code_refused("WIFI:T:nopass;S:x;Hidden", "no value"), "");
+	memset(text, 'a', sizeof(text));
+	memcpy(text, "WIFI:T:WPA;S:x;P:", 17u);
+	ok("one longer than any is refused, and a passphrase longer than any",
+	    code_refused_bytes(text, sizeof(text), "longer than any") &&
+	    code_refused_bytes(text, 17u + NCFG_WIFI_CODE_PASSPHRASE_MAX + 1u, "too long"), "");
+	ok("a passphrase that is no UTF-8 is refused",
+	    code_refused("WIFI:T:WPA;S:x;P:SECRET\xc0\xaf;;", "not text"), "");
+}
+
 int main(int argc, char **argv)
 {
 	/* `--facts OUT WITNESS`: the conformance dump, not the test run. */
@@ -4141,6 +4282,7 @@ int main(int argc, char **argv)
 	const char *witness = (argc > 1) ? argv[1] : "../doc/schema/socket.json";
 
 	a_providers_file_is_a_tunnel();
+	a_network_is_a_code();
 	reader_accepts_the_witness(witness);
 	reader_reads_what_it_should();
 	login_attributes();

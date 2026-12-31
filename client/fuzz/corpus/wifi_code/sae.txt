@@ -1,0 +1,1 @@
+WIFI:S:x;T:SAE;R:1;P:pw;;

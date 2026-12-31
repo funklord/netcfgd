@@ -57,3 +57,7 @@ SOURCES += ../../src/in_window.cpp
 # "share the internet..." beside the access points (10.1163).
 SOURCES += ../../src/share_dialog.cpp
 HEADERS += ../../src/share_dialog.h
+# What shows a network as a code, and fuzznet's widget that draws it (10.1156).
+SOURCES += ../../src/wifi_code_dialog.cpp
+HEADERS += ../../src/wifi_code_dialog.h
+include(../../fuzznet_tree.pri)

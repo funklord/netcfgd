@@ -12,7 +12,14 @@
 #include "layout.h"
 #include "ncfg_connection.h"
 #include "share_dialog.h"
+#include "wifi_code_dialog.h"
 #include "station_fit.h"
+#ifdef NCFG_WIFI_SCAN
+#include "scan_dialog.h"
+#endif
+extern "C" {
+#include "ncfg_wifi_code.h"
+}
 
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_list.h>
@@ -24,6 +31,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QStringDecoder>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -109,6 +117,12 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	controls->addWidget(join_button);
 	controls->addWidget(add_button);
 	controls->addWidget(hidden_button);
+#ifdef NCFG_WIFI_SCAN
+	auto *from_code_button = new QPushButton(tr("scan a code..."), this);
+	from_code_button->setObjectName(QStringLiteral("scan_code"));
+	connect(from_code_button, &QPushButton::clicked, this, &ncfg_wifi_view::scan_code);
+	controls->addWidget(from_code_button);
+#endif
 	controls->addWidget(leave_button);
 	controls->addWidget(activate_button);
 	layout->addLayout(controls);
@@ -185,7 +199,12 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	forget_button->setEnabled(false);
 	manual_button = new QPushButton(QStringLiteral("add by hand"), this);
 	manual_button->setObjectName(QStringLiteral("add_manually"));
+	/* What somebody gives a guest: the network as a code (10.1156). */
+	code_button = new QPushButton(tr("show as a code..."), this);
+	code_button->setObjectName(QStringLiteral("code_saved"));
+	code_button->setEnabled(false);
 	saved_controls->addWidget(edit_button);
+	saved_controls->addWidget(code_button);
 	saved_controls->addWidget(forget_button);
 	/* "By hand" rather than "add", because the button above the scan table is
 	 * also called add and does something different: that one adds what the
@@ -226,7 +245,11 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	share_button->setToolTip(tr("Runs a wifi whose devices use the internet through this machine: "
 	                            "a name, a password, and whether they are guests."));
 	ap_controls->addWidget(share_button);
+	ap_code_button = new QPushButton(tr("show as a code..."), this);
+	ap_code_button->setObjectName(QStringLiteral("code_access_point"));
+	ap_code_button->setEnabled(false);
 	ap_controls->addWidget(ap_edit_button);
+	ap_controls->addWidget(ap_code_button);
 	ap_controls->addWidget(ap_new_button);
 	layout->addLayout(ap_controls);
 
@@ -251,7 +274,12 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	connect(ap_table, &QTableWidget::doubleClicked, this,
 	    &ncfg_wifi_view::edit_access_point);
 	connect(ap_table, &QTableWidget::itemSelectionChanged, this,
-	    [this]() { ap_edit_button->setEnabled(ap_table->currentRow() >= 0); });
+	    [this]() {
+		    ap_edit_button->setEnabled(ap_table->currentRow() >= 0);
+		    ap_code_button->setEnabled(ap_table->currentRow() >= 0);
+	    });
+	connect(code_button, &QPushButton::clicked, this, &ncfg_wifi_view::show_code);
+	connect(ap_code_button, &QPushButton::clicked, this, &ncfg_wifi_view::show_access_point_code);
 
 	connect(edit_button, &QPushButton::clicked, this, &ncfg_wifi_view::edit_selected);
 	connect(forget_button, &QPushButton::clicked, this, &ncfg_wifi_view::forget_selected);
@@ -262,6 +290,7 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	connect(saved_table, &QTableWidget::itemSelectionChanged, this, [this]() {
 		const bool chosen = saved_table->currentRow() >= 0;
 		edit_button->setEnabled(chosen);
+		code_button->setEnabled(chosen);
 		forget_button->setEnabled(chosen);
 	});
 
@@ -498,6 +527,85 @@ void ncfg_wifi_view::edit_selected()
 		return;
 	}
 	edit_network(saved.at(row));
+}
+
+void ncfg_wifi_view::show_code()
+{
+	const int row = saved_table->currentRow();
+	if (row < 0 || row >= saved.size()) {
+		return;
+	}
+	const ncfg_saved_network_row &one = saved.at(row);
+	ncfg_shared_network network;
+	network.name = one.id;
+	network.ssid = one.ssid;
+	network.security = one.security;
+	/* A login's is that person's own, and never anybody else's to have. */
+	network.reference = one.security == QLatin1String("psk") ? one.credential_reference : QString();
+	network.hidden = one.hidden;
+	ncfg_wifi_code_dialog dialog(connection, network, this);
+	ncfg_exec(&dialog);
+}
+
+void ncfg_wifi_view::show_access_point_code()
+{
+	const int row = ap_table->currentRow();
+	if (row < 0 || row >= offered.size()) {
+		return;
+	}
+	const ncfg_access_point_config &one = offered.at(row);
+	ncfg_shared_network network;
+	network.name = one.id;
+	network.ssid = one.ssid;
+	network.security = one.security;
+	/* `radius`'s credential is the one it shares with its server. */
+	network.reference = one.security == QLatin1String("psk") ? one.credential : QString();
+	network.hidden = one.hidden;
+	network.keys = one.keys;
+	ncfg_wifi_code_dialog dialog(connection, network, this);
+	ncfg_exec(&dialog);
+}
+
+#ifdef NCFG_WIFI_SCAN
+void ncfg_wifi_view::scan_code()
+{
+	ncfg_scan_dialog dialog(this);
+	if (ncfg_exec(&dialog) == QDialog::Accepted) {
+		take_code(dialog.code());
+	}
+}
+#endif
+
+void ncfg_wifi_view::take_code(const QByteArray &text)
+{
+	ncfg_wifi_code_t code;
+	char             why[NCFG_ERROR_MAX] = "";
+
+	if (!ncfg_wifi_code_read(text.constData(), (size_t)text.size(), &code, why, sizeof(why))) {
+		status->setText(QString::fromUtf8(why));
+		emit reported(QString::fromUtf8(why));
+		return;
+	}
+	const QByteArray ssid(reinterpret_cast<const char *>(code.ssid), (int)code.ssid_size);
+	const QString    hex = QString::fromLatin1(ssid.toHex());
+	/* As a scan's row is named: the text it is, or its bytes said to be bytes. */
+	QStringDecoder   decode(QStringDecoder::Utf8);
+	QString          shown = decode(ssid);
+	if (decode.hasError()) {
+		shown = QStringLiteral("hex:") + hex;
+	}
+	ncfg_add_network_dialog dialog(connection, hex, shown, code.security != NCFG_WIFI_CODE_OPEN, false,
+	                               this);
+	dialog.fill(QString::fromUtf8(code.passphrase),
+	            code.security == NCFG_WIFI_CODE_WPA3 ? QStringLiteral("wpa3") : QString(),
+	            code.hidden != 0);
+	ncfg_wifi_code_wipe(&code);
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
+		return;
+	}
+	refresh();
+	emit changed();
+	begin_join(hex, dialog.chosen_id(), shown);
 }
 
 /*

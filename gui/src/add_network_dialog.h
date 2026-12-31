@@ -133,6 +133,9 @@ public:
 	 * one -- `secured` is false for both -- and then told which it is, so
 	 * the row says so and the request carries `owe` (0227). */
 	void set_owe();
+	/* What a scanned code said besides the name (10.1156): put in the fields,
+	 * for the person to look at and press Add. `proto` is `wpa3` or empty. */
+	void fill(const QString &passphrase, const QString &proto, bool hidden);
 	/* The radios netcfgd's own station drives, which the dialog asks the
 	 * daemon for as it opens; set here by a caller that already knows, or a
 	 * test that has no daemon. The note about what the station leaves out is

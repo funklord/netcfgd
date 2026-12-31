@@ -590,22 +590,8 @@ static int seal(const char **rest, size_t count, const ncfg_cli_options_t *optio
 	return 1;
 }
 
-/*
- * `ncfg secret get NAME`: one stored credential's value, for the `root` tier on
- * this machine (0328, amending 0075's "there is no `get`").
- *
- * **Asked of the daemon and never read here**, although root could read the
- * file: the daemon is where the tier is judged, so `ncfg` running as a member
- * of a group holding `root` gets the same answer as root itself, and a caller
- * holding less is refused by the same gate that refuses it everything else.
- * With `--at` the node refuses it whatever its `remote` block opens: a
- * credential does not travel (0029).
- *
- * The value alone on standard output and a newline, so `$(ncfg secret get
- * guest)` is the value; `--json` names it as well. The copies this process
- * held are wiped before they are freed.
- */
-static int get(const char **rest, size_t count, const ncfg_cli_options_t *options, char *err,
+/* `secret_get`, asked of the daemon: `subcommand_internal.h` has the contract. */
+int ncfg_cli_secret_value(const ncfg_cli_options_t *options, const char *name, char **out, char *err,
     size_t err_size)
 {
 	char                 socket_path[NCFG_CLI_PATH_MAX];
@@ -613,15 +599,9 @@ static int get(const char **rest, size_t count, const ncfg_cli_options_t *option
 	ncfg_proto_message_t message;
 	ncfg_proto_str_t     value;
 	char                *copy;
-	int                  ok;
 
-	if (count != 1) {
-		ncfg_error_set(err, err_size,
-		    "`ncfg secret get` takes one name, the one the config refers to as "
-		    "`@secret:NAME`");
-		return 0;
-	}
-	if (!ncfg_secret_name_usable(rest[0], err, err_size)) {
+	*out = NULL;
+	if (!ncfg_secret_name_usable(name, err, err_size)) {
 		return 0;
 	}
 	if (!ncfg_cli_daemon_socket(options, socket_path, sizeof(socket_path))) {
@@ -631,7 +611,7 @@ static int get(const char **rest, size_t count, const ncfg_cli_options_t *option
 	}
 	memset(&request, 0, sizeof(request));
 	request.kind = NCFG_PROTO_REQ_SECRET_GET;
-	request.u.name = ncfg_proto_str(rest[0]);
+	request.u.name = ncfg_proto_str(name);
 	if (!ncfg_cli_ask(socket_path, &request, &message, err, err_size)) {
 		return 0;
 	}
@@ -663,7 +643,7 @@ static int get(const char **rest, size_t count, const ncfg_cli_options_t *option
 		ncfg_proto_message_free(&message);
 		ncfg_error_set(err, err_size,
 		    "`%s` holds a NUL byte, which a line cannot carry; root can read the file "
-		    "itself", rest[0]);
+		    "itself", name);
 		return 0;
 	}
 	copy = malloc(value.length + 1u);
@@ -675,6 +655,40 @@ static int get(const char **rest, size_t count, const ncfg_cli_options_t *option
 	memcpy(copy, value.bytes, value.length);
 	copy[value.length] = '\0';
 	ncfg_proto_message_free(&message);
+	*out = copy;
+	return 1;
+}
+
+/*
+ * `ncfg secret get NAME`: one stored credential's value, for the `root` tier on
+ * this machine (0328, amending 0075's "there is no `get`").
+ *
+ * **Asked of the daemon and never read here**, although root could read the
+ * file: the daemon is where the tier is judged, so `ncfg` running as a member
+ * of a group holding `root` gets the same answer as root itself, and a caller
+ * holding less is refused by the same gate that refuses it everything else.
+ * With `--at` the node refuses it whatever its `remote` block opens: a
+ * credential does not travel (0029).
+ *
+ * The value alone on standard output and a newline, so `$(ncfg secret get
+ * guest)` is the value; `--json` names it as well. The copies this process
+ * held are wiped before they are freed.
+ */
+static int get(const char **rest, size_t count, const ncfg_cli_options_t *options, char *err,
+    size_t err_size)
+{
+	char *copy;
+	int   ok;
+
+	if (count != 1) {
+		ncfg_error_set(err, err_size,
+		    "`ncfg secret get` takes one name, the one the config refers to as "
+		    "`@secret:NAME`");
+		return 0;
+	}
+	if (!ncfg_cli_secret_value(options, rest[0], &copy, err, err_size)) {
+		return 0;
+	}
 	if (options->json) {
 		ncfg_json_writer_t writer;
 		ncfg_buf_t         out;

@@ -71,6 +71,15 @@
 ncfg_document_t *ncfg_cli_compile_to_read(const ncfg_cli_options_t *options, char *err,
     size_t err_size);
 
+/*
+ * The value stored as NAME, asked of the daemon: `secret_get`, which it answers
+ * to the `root` tier on this machine and to nobody else (0328). Never read from
+ * the store here, so that what shows a credential is judged in the one place.
+ * `*out` goes to `ncfg_cli_forget`, which wipes it. 0 with the daemon's reason.
+ */
+int ncfg_cli_secret_value(const ncfg_cli_options_t *options, const char *name, char **out, char *err,
+    size_t err_size);
+
 /* ------------------------------------------------------------------------ *
  * Drop-ins, which three of the four verbs write through
  * ------------------------------------------------------------------------ */

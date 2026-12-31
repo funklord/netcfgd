@@ -2,7 +2,7 @@
 # 10.1122).
 #
 # Its sources are named, since `gui/src/phone/` is Android's and no other probe
-# takes it. qr.c is fuzznet's encoder, so what is read back is what a host draws;
+# takes it. qr.c is fuzznet's encoder (fuzznet_tree.pri), so what is read back is what a host draws;
 # the reader is fuzznet's, as the page's view holds it (fuzznet_pair.pri).
 
 TEMPLATE = app
@@ -31,4 +31,3 @@ SOURCES += ../src/in_window.cpp
 # fuzznet's client and its bounds, then its pairing view with the recogniser.
 include(../fuzznet_tree.pri)
 include(../fuzznet_pair.pri)
-SOURCES += $$FUZZNET_ROOT/qr/qr.c

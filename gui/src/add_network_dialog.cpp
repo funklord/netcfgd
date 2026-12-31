@@ -73,6 +73,8 @@ ncfg_add_network_dialog::ncfg_add_network_dialog(ncfg_connection *connection,
 	 * octets; letting somebody retype it would turn a network whose name does
 	 * not render into one they get wrong, which is the case the hex is for. */
 	auto *ssid_label = new QLabel(shown, this);
+	/* As text: a name off the air or off a wall may be written as markup. */
+	ssid_label->setTextFormat(Qt::PlainText);
 	ssid_label->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	form->addRow(QStringLiteral("network"), ssid_label);
 
@@ -544,6 +546,17 @@ void ncfg_add_network_dialog::set_owe()
 	}
 	owe = true;
 	security_label->setText(QStringLiteral("encrypted, with no passphrase (OWE)"));
+}
+
+void ncfg_add_network_dialog::fill(const QString &given, const QString &generation, bool unseen)
+{
+	if (passphrase && !eap_method) {
+		passphrase->setText(given);
+	}
+	if (proto) {
+		proto->setCurrentIndex(qMax(0, proto->findData(generation)));
+	}
+	hidden->setChecked(unseen);
 }
 
 void ncfg_add_network_dialog::set_hidden()
