@@ -1271,6 +1271,41 @@ static void slot_members_are_carried_and_written(void)
 	    "  and so is a name no slot can have");
 	check(out.length == 0u, "  with nothing written for either");
 	ncfg_buf_free(&out);
+
+	/* What offload carries, taken back behind such a write (10.1174). */
+	{
+		static const char *const devices[2] = { "lan0", "wan0" };
+		const ncfg_nft_offload_t offload = { 0, devices, 2u };
+		int                      deleted_rules = 0, deleted_table = 0, emptied = 0, written = 0;
+		int                      in_order = 1;
+
+		ncfg_buf_init(&out, 0);
+		check(ncfg_nft_build_offload_again(&out, 1u, &offload, &batch, err, sizeof(err)),
+		    "flow offload written again is one audited transaction");
+		ncfg_wire_messages_start(&walk, out.data, out.length);
+		while (ncfg_wire_messages_next(&walk, &message, NULL, 0) == NCFG_WIRE_OK) {
+			const uint32_t of = message.header.kind & 0xffu;
+
+			if ((message.header.kind >> 8) != NFNL_SUBSYS_NFTABLES) {
+				continue;
+			}
+			if (of == NFT_MSG_DELRULE) {
+				deleted_rules++;
+			} else if (of == NFT_MSG_DELFLOWTABLE) {
+				in_order = in_order && deleted_rules == 1;
+				deleted_table++;
+			} else if (of == NFT_MSG_DELSETELEM) {
+				emptied++;
+			} else if (of == NFT_MSG_NEWFLOWTABLE || of == NFT_MSG_NEWRULE) {
+				in_order = in_order && deleted_table == 1 && emptied == 2;
+				written++;
+			}
+		}
+		check(deleted_rules == 1 && deleted_table == 1 && emptied == 2 &&
+		          written == 1 + (int)NCFG_NFT_OFFLOAD_RULES && in_order,
+		    "  its rules, its flowtable and what it remembers go, and then it is written");
+		ncfg_buf_free(&out);
+	}
 }
 
 /* ICMP types (0333): one kernel rule each, each read back as its type. */

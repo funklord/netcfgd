@@ -597,6 +597,14 @@ int ncfg_nft_build_slot_write(ncfg_buf_t *out, uint32_t first_seq, const char *s
     const char *address, uint64_t seconds, ncfg_nft_batch_t *batch, char *err,
     size_t err_size);
 
+/*
+ * Flow offload taken down and written again as it was, in one transaction: every
+ * connection it had moved goes through the firewall once more (project.md 10.1174).
+ * For what changes the firewall's answer and not its table, which a slot's member does.
+ */
+int ncfg_nft_build_offload_again(ncfg_buf_t *out, uint32_t first_seq,
+    const ncfg_nft_offload_t *offload, ncfg_nft_batch_t *batch, char *err, size_t err_size);
+
 /* Whether a rule reply is a slot's, in netcfgd's table and one of its three
  * filter chains, exactly as `ncfg_nft_build_replace_all` writes one. 0 for
  * anything else. */

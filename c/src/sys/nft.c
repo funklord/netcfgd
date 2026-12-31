@@ -414,6 +414,11 @@ static int audit_message(const ncfg_wire_message_t *message, char *err, size_t e
 		return name_must_be(&area, NFTA_RULE_TABLE, NCFG_NFT_TABLE, "table", err,
 		    err_size) &&
 		    chain_must_be_ours(&area, NFTA_RULE_CHAIN, err, err_size);
+	case NFT_MSG_DELRULE:
+		/* Only flow offload's own, which are written again behind it (10.1174). */
+		return name_must_be(&area, NFTA_RULE_TABLE, NCFG_NFT_TABLE, "table", err,
+		    err_size) &&
+		    name_must_be(&area, NFTA_RULE_CHAIN, NCFG_NFT_CHAIN_OFFLOAD, "chain", err, err_size);
 	case NFT_MSG_NEWSET:
 		/* An `over` rule's meter (10.885), a `connections_over` count
 		 * (10.1001) or a slot's set (0340): a set in netcfgd's table, named
@@ -451,6 +456,10 @@ static int audit_message(const ncfg_wire_message_t *message, char *err, size_t e
 			        err_size)) {
 				return 0;
 			}
+			/* What offload remembers of connections is emptied, never filled. */
+			if (kind == NFT_MSG_DELSETELEM && flow_set(set_name)) {
+				return 1;
+			}
 			/* Or a host list's, filled from its files (10.1017). */
 			if (strncmp(set_name, "slot-", 5) != 0 &&
 			    strncmp(set_name, NCFG_NFT_LIST_SET_PREFIX,
@@ -463,6 +472,7 @@ static int audit_message(const ncfg_wire_message_t *message, char *err, size_t e
 			return 1;
 		}
 	case NFT_MSG_NEWFLOWTABLE:
+	case NFT_MSG_DELFLOWTABLE:
 		/* One flowtable, by name, in netcfgd's table (0319). */
 		return name_must_be(&area, NFTA_FLOWTABLE_TABLE, NCFG_NFT_TABLE, "table", err,
 		    err_size) &&
@@ -3846,6 +3856,70 @@ int ncfg_nft_put_offload(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *last_
 		    (*seq)++, NFPROTO_INET, &attrs, err, err_size);
 		ncfg_buf_free(&attrs);
 	}
+	return ok;
+}
+
+int ncfg_nft_build_offload_again(ncfg_buf_t *out, uint32_t first_seq,
+    const ncfg_nft_offload_t *offload, ncfg_nft_batch_t *batch, char *err, size_t err_size)
+{
+	/* Not `flow-slow`: which connections a rule asks each packet of is as it was. */
+	static const char *const known[] = { NCFG_NFT_SET_FLOW_REPLY, NCFG_NFT_SET_FLOW_ORIGINAL };
+	ncfg_buf_t               transaction;
+	ncfg_buf_t               attrs;
+	uint32_t                 seq = first_seq;
+	uint32_t                 last_acked = first_seq;
+	size_t                   at;
+	int                      ok;
+
+	if (!out || !batch || !offload) {
+		ncfg_error_set(err, err_size, "flow offload written again needs a flowtable and somewhere to go");
+		return 0;
+	}
+	memset(batch, 0, sizeof(*batch));
+	ncfg_buf_init(&transaction, 0);
+	ok = batch_marker(&transaction, NFNL_MSG_BATCH_BEGIN, seq++, err, err_size);
+	/* The rules first: a flowtable a rule names is not deleted. */
+	if (ok) {
+		ncfg_buf_init(&attrs, 0);
+		ncfg_wire_attr_put_str(&attrs, NFTA_RULE_TABLE, NCFG_NFT_TABLE);
+		ncfg_wire_attr_put_str(&attrs, NFTA_RULE_CHAIN, NCFG_NFT_CHAIN_OFFLOAD);
+		ok = build(&transaction, NFT_MSG_DELRULE, NLM_F_ACK, seq++, NFPROTO_INET, &attrs, err,
+		    err_size);
+		ncfg_buf_free(&attrs);
+	}
+	if (ok) {
+		ncfg_buf_init(&attrs, 0);
+		ncfg_wire_attr_put_str(&attrs, NFTA_FLOWTABLE_TABLE, NCFG_NFT_TABLE);
+		ncfg_wire_attr_put_str(&attrs, NFTA_FLOWTABLE_NAME, NCFG_NFT_FLOWTABLE);
+		ok = build(&transaction, NFT_MSG_DELFLOWTABLE, NLM_F_ACK, seq++, NFPROTO_INET, &attrs,
+		    err, err_size);
+		ncfg_buf_free(&attrs);
+	}
+	for (at = 0; ok && at < sizeof(known) / sizeof(known[0]); at++) {
+		/* Naming no element empties the set. */
+		ncfg_buf_init(&attrs, 0);
+		ncfg_wire_attr_put_str(&attrs, NFTA_SET_ELEM_LIST_TABLE, NCFG_NFT_TABLE);
+		ncfg_wire_attr_put_str(&attrs, NFTA_SET_ELEM_LIST_SET, known[at]);
+		ok = build(&transaction, NFT_MSG_DELSETELEM, NLM_F_ACK, seq++, NFPROTO_INET, &attrs, err,
+		    err_size);
+		ncfg_buf_free(&attrs);
+	}
+	ok = ok && ncfg_nft_put_offload(&transaction, &seq, &last_acked, offload->hardware,
+	    offload->devices, offload->device_count, err, err_size) &&
+	    batch_marker(&transaction, NFNL_MSG_BATCH_END, seq++, err, err_size);
+	if (ok) {
+		ack_the_last(&transaction, last_acked);
+		ok = ncfg_nft_writes_only_our_table(transaction.data, transaction.length, err, err_size);
+	}
+	if (ok) {
+		ncfg_buf_add(out, transaction.data, transaction.length);
+		ok = !ncfg_buf_failed(out);
+	}
+	if (ok) {
+		batch->last_acked = last_acked;
+		batch->next_seq = seq;
+	}
+	ncfg_buf_free(&transaction);
 	return ok;
 }
 

@@ -35,7 +35,9 @@ done
 
 work=$(mktemp -d /tmp/offl.XXXXXX)
 holders=
+daemon=
 cleanup() {
+	[ -z "$daemon" ] || kill "$daemon" 2>/dev/null || true
 	for pid in $holders; do
 		kill "$pid" 2>/dev/null || true
 	done
@@ -197,6 +199,37 @@ seen=$(($(passed) / 1000000))
 echo "  by the clock: down $timed Mbit/s, of which the firewall saw $seen MB"
 check "a device with hours stays on the firewall's path" \
 	"$([ "$seen" -gt $((timed * 3 / 8 / 2)) ] && echo stays || echo "$seen MB of $((timed * 3 / 8))")" "stays"
+
+# A member written into a slot changes a set and no rule, and the table is not
+# written again for it: what is offloaded already has to be taken back as well.
+apply 'slot "quarantine" { action = "drop"; match = "from" }'
+"$build/netcfgd" --fuzznet-dir "" --no-apply-on-start > "$work/daemon.log" 2>&1 &
+daemon=$!
+n=0
+until [ -S "$work/run/netcfgd.sock" ] || [ "$n" -gt 100 ]; do
+	sleep 0.1
+	n=$((n + 1))
+done
+for way in "" -R; do
+	named=$([ -n "$way" ] && echo receives || echo sends)
+	timeout 10 "$ncfg" slot remove quarantine 10.81.0.2 > /dev/null 2>&1 || true
+	serve
+	G timeout 9 iperf3 -c 10.82.0.2 -t 6 -i 1 -b 50M --forceflush $way > "$work/out" 2>&1 &
+	client=$!
+	sleep 2.5
+	check "a device put in a slot while it $named" \
+		"$(timeout 10 "$ncfg" slot add quarantine 10.81.0.2 2>&1)" "added 10.81.0.2 to slot \`quarantine\`"
+	wait "$client" || true
+	kill "$server" 2>/dev/null || true
+	wait "$server" 2>/dev/null || true
+	awk '/sec .*bits\/sec/ { split($3, t, "-"); if (t[2] - t[1] < 1.5) print t[1], $7, $8 }' "$work/out" > "$work/seconds"
+	check "  was at 50 Mbit/s" \
+		"$(awk 'NR == 1 { print ($2 > 40 && $3 == "Mbits/sec") ? "was" : $0 }' "$work/seconds")" "was"
+	check "  and gets nothing two seconds on" \
+		"$(awk '$1 >= 4 && $2 > 0 { print; n = 1 } END { if (!n) print "nothing" }' "$work/seconds")" "nothing"
+done
+"$ncfg" plan > "$work/plan" 2>&1 || true
+check "  and the plan has nothing to do" "$(tail -1 "$work/plan")" "nothing to do"
 
 echo
 if [ "$failures" -eq 0 ]; then

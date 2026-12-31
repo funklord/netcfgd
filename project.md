@@ -7185,6 +7185,25 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1174 A slot's member is asked about what flow offload already carries {#offload-slot}
+
+Status:  settled 2026-12-31
+Decides: offload-slot
+
+The same shape as 10.1172, looked for next: `ncfg slot add quarantine ADDR` changes a set and no
+rule, so the table is not written again and its flowtable stays. Measured in `offload.sh`: a device
+put in a `drop` slot went on at 50 Mbit/s, either way, until the transfer ended. A zone's clients
+are written the same way.
+
+A slot write now takes the flowtable, its rules and the two short sets down and writes them again
+as they were, in a transaction of its own behind the member's (`ncfg_nft_build_offload_again`);
+the flowtable's devices are read from the kernel. Every offloaded connection passes the firewall
+again and is moved back within a packet each way. Behind and not together, so that a member is
+never refused because offload could not be written; that is logged as a warning.
+
+*Rejected:* **deleting the member's conntrack entries**: a slot may as well accept or count, and a
+translated connection does not survive losing its entry.
+
 ## 10.1173 A device is kept off the internet at set hours, from its lease {#lease-hours}
 
 Status:  settled 2026-12-31

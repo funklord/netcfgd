@@ -706,6 +706,69 @@ static const ncfg_firewall_slot_t *declared_slot(const ncfg_document_t *desired,
 	return NULL;
 }
 
+/*
+ * A connection flow offload has moved is asked of no rule, so one already running
+ * would not notice that its device was put in a slot, or taken out (10.1174). What
+ * was moved is taken back and goes past the firewall once more. The member stands
+ * whether or not this can be done; that it could not is said on the log.
+ */
+static void ask_the_offloaded_again(ncfg_netlink_t *socket, const char *slot)
+{
+	ncfg_nft_flowtable_t table;
+	ncfg_netlink_reply_t reply;
+	ncfg_buf_t           message;
+	char                 detail[NCFG_ERROR_MAX];
+	uint32_t             seq = ncfg_netlink_take_seq(socket);
+	size_t               at;
+	int                  found = 0;
+	int                  ok;
+
+	detail[0] = '\0';
+	memset(&reply, 0, sizeof(reply));
+	ncfg_buf_init(&message, 0);
+	ok = ncfg_nft_build_flowtable_dump(&message, seq, detail, sizeof(detail)) &&
+	    ncfg_netlink_send_batch(socket, message.data, message.length, seq, &reply, detail,
+	        sizeof(detail));
+	for (at = 0; ok && !found && at < reply.count; at++) {
+		/* The dump is every table's; ours has the one. */
+		found = ncfg_nft_flowtable_read(reply.items[at].bytes, reply.items[at].length, &table,
+		            detail, sizeof(detail)) &&
+		    strcmp(table.table, NCFG_NFT_TABLE) == 0 &&
+		    strcmp(table.name, NCFG_NFT_FLOWTABLE) == 0;
+	}
+	ncfg_netlink_reply_free(&reply);
+	ncfg_buf_free(&message);
+	if (ok && found) {
+		const char        *devices[NCFG_NFT_FLOWTABLE_DEVICES_MAX];
+		ncfg_nft_offload_t offload;
+		ncfg_nft_batch_t   batch;
+		int                code = 0;
+
+		for (at = 0; at < table.device_count; at++) {
+			devices[at] = table.devices[at];
+		}
+		offload.hardware = table.hardware;
+		offload.devices = devices;
+		offload.device_count = table.device_count;
+		ncfg_buf_init(&message, 0);
+		ok = ncfg_nft_build_offload_again(&message, ncfg_netlink_take_seq(socket), &offload,
+		         &batch, detail, sizeof(detail)) &&
+		    ncfg_kernel_send_reporting(socket, &message, batch.last_acked, &code,
+		        "take back what flow offload carries", detail, sizeof(detail));
+		ncfg_buf_free(&message);
+		if (ok) {
+			ncfg_log_emitf("firewall", NCFG_LOG_DEBUG,
+			    "slot `%s` changed: the connections flow offload carried go through the "
+			    "firewall again", slot);
+		}
+	}
+	if (!ok) {
+		ncfg_log_emitf("firewall", NCFG_LOG_WARNING,
+		    "slot `%s` changed, and what flow offload carries could not be taken back, so a "
+		    "connection already running does not notice: %s", slot, detail);
+	}
+}
+
 int ncfg_firewall_slot_write(const ncfg_document_t *desired, const char *slot, int add,
     const char *address, const char *lifetime, char *err, size_t err_size)
 {
@@ -766,6 +829,9 @@ int ncfg_firewall_slot_write(const ncfg_document_t *desired, const char *slot, i
 		}
 	}
 	if (ok) {
+		if (desired->globals.flow_offload.has) {
+			ask_the_offloaded_again(&socket, slot);
+		}
 		slot_record(&socket, slot);
 	}
 	ncfg_buf_free(&message);
