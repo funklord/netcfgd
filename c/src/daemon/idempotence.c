@@ -108,6 +108,8 @@ static const ncfg_order_class_t order_table[NCFG_PROTO_REQ_COUNT] = {
 	[NCFG_PROTO_REQ_UNIFI_FINGERPRINT] = NCFG_ORDER_IDEMPOTENT,
 	/* Lines already written, read. */
 	[NCFG_PROTO_REQ_LOG] = NCFG_ORDER_IDEMPOTENT,
+	/* Asked again it answers for the time since, as it says itself. */
+	[NCFG_PROTO_REQ_TRAFFIC] = NCFG_ORDER_IDEMPOTENT,
 
 	/* The two that make the machine match what is already written down.
 	 * `apply` is the declarative case at its purest -- it is convergence, so

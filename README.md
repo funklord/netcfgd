@@ -80,18 +80,19 @@ default; **systemd-networkd**, often fed by **netplan**; **ifupdown** and
 - **It configures the router as fully as the laptop.** NetworkManager's
   scope is the client: its access point is a hotspot that shares one
   connection. netcfgd configures the box at the other end with the same
-  language and the same plan -- access points with station allow and deny
-  lists that name shared host lists and manufacturer prefixes, fast roaming
-  between access points (802.11r, by FT-PSK or FT-SAE) with neighbour
-  reports telling a station where the others are (802.11k) and steering
-  that moves weak stations on and strong ones to 5 GHz (802.11v), 802.11s
-  mesh, four-address repeaters, NAT and port forwards, a firewall of named
-  rules in netcfgd's own nftables table that can match a sending station by
-  address, prefix or host list, a DHCP server handing out the LAN's
-  addresses, router advertisements, printers and televisions found from one
-  network on another (mDNS), a delegated prefix subnetted onto the
-  interfaces behind it, VLAN-aware bridges, bonds, policy routing and
-  traffic shaping -- on the OpenWrt-sized box it was designed for.
+  language and the same plan -- access points with station allow and
+  deny lists that name shared host lists and manufacturer prefixes, fast
+  roaming between access points (802.11r, by FT-PSK or FT-SAE) with
+  neighbour reports telling a station where the others are (802.11k) and
+  steering that moves weak stations on and strong ones to 5 GHz
+  (802.11v), 802.11s mesh, four-address repeaters, NAT and port
+  forwards, a firewall of named rules in netcfgd's own nftables table
+  that can match a sending station by address, prefix or host list, a
+  DHCP server handing out the LAN's addresses, router advertisements,
+  printers and televisions found from one network on another (mDNS),
+  which device uses the internet now, a delegated prefix subnetted onto
+  the interfaces behind it, VLAN-aware bridges, bonds, policy routing
+  and traffic shaping -- on the OpenWrt-sized box it was designed for.
 - **It shows the change before making it.** `ncfg plan` lists every action in
   order -- add this address, start that client, deny this station -- each
   with the configured value and the observed one that differ. `ncfg explain`

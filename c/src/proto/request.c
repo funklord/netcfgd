@@ -70,6 +70,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"config_history",
 	"config_snapshot",
 	"config_restore",
+	"traffic",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -177,6 +178,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	EMPTY,                  /* config_history */
 	LIST(members_number),   /* config_snapshot */
 	LIST(members_restore),
+	EMPTY,                  /* traffic */
 };
 
 #undef LIST
@@ -353,6 +355,7 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 	case NCFG_PROTO_REQ_RADIOS:
 	case NCFG_PROTO_REQ_UPLINK_MAKE:
 	case NCFG_PROTO_REQ_CONFIG_HISTORY:
+	case NCFG_PROTO_REQ_TRAFFIC:
 		break;
 	case NCFG_PROTO_REQ_CONFIRM:
 		member_int_if(writer, "reached", request->u.reached);
@@ -820,6 +823,7 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 	case NCFG_PROTO_REQ_RADIOS:
 	case NCFG_PROTO_REQ_UPLINK_MAKE:
 	case NCFG_PROTO_REQ_CONFIG_HISTORY:
+	case NCFG_PROTO_REQ_TRAFFIC:
 		break;
 	case NCFG_PROTO_REQ_CONFIRM:
 		if (!ncfg_proto_get_int(dec, object, "reached", 0, what, &out->u.reached)) {

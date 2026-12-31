@@ -7185,6 +7185,53 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1177 Which device uses the internet now {#device-traffic}
+
+Status:  settled 2026-12-31
+Decides: device-traffic
+
+"The internet is slow" is asked of the router, and netcfgd knew the devices by name
+without knowing which of them was fetching. `ncfg traffic` says it, `--at HOST` for
+another machine's, and the window has *Who uses the internet now...* on its leases tab,
+looked at anew every two seconds while it is open: each device by the name of its
+lease, down and up, the most first, and this machine itself as a row of its own.
+
+**It is the kernel's connections, compared.** Each look reads the connection tracking
+table (`c/src/sys/traffic.c`) and takes from each connection what it had at the look
+before, so the answer is of the time since somebody last asked; `over_ms` says how long
+that was, 0 for a first look, and within a second of the last the last is answered again.
+A device's IPv4 and IPv6 addresses are one row, by the neighbour table's hardware
+address. Its own side of a connection is what lies in a network of a link that is no way
+out (a way out translates, or carries a default route), so what two devices at home move
+between them is nobody's use of the internet, and what is fetched of a device through a
+forwarded port is its sending.
+
+**Not a counting set in nftables**, which was the other way: it is a rule every packet
+passes, all the time, for a question asked twice a month, and it does not see what flow
+offload carries, which is most of it. Nothing is counted until somebody asks.
+
+**Two things are turned on.** The kernel counts a connection's bytes only where
+`nf_conntrack_acct` was 1 when it was opened. Asking turns that on, is logged, and is not
+in a plan: it changes what is counted and nothing about where a packet goes. Connections
+from before then are said by number, as idle until opened again. And our flow table now
+always carries `counter`, or an offloaded connection stands still: without the flag the
+rig reads 0 where 4 MB passed.
+
+**The tier is `view`**: amounts, beside names and addresses that tier has already.
+Whom a device talks to is read and is in no answer.
+
+**What it misses**: a connection that opened and closed between two looks, and the end
+of one that closed since the last. A network whose devices this machine only bridges is
+another router's to say. On a machine with `br_netfilter` loaded, which container
+programs do, a bridge's offloaded packets enter tracking twice and the kernel counts
+them twice; `tests/live/traffic.sh` found that and sets it off for its own namespace.
+
+**Proved**: `tests/live/traffic.sh`, transfers of known size by IPv4, IPv6, between two
+devices, into a forwarded port and by the router itself, with and without
+`flow_offload`; `traffic_test` for the arithmetic, a message cut short anywhere, and a
+connection number the kernel gives out again. Hardware offload is counted as its driver
+reports it, and has not been measured.
+
 ## 10.1176 A television is found from the other network {#mdns-between}
 
 Status:  settled 2026-12-31

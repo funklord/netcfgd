@@ -40,6 +40,7 @@ static const char *const response_names[NCFG_PROTO_RESP_COUNT] = {
 	"fingerprint",
 	"log",
 	"config_history",
+	"traffic",
 };
 
 static const char *const event_names[NCFG_PROTO_EVENT_COUNT] = {
@@ -606,6 +607,50 @@ static int decode_hooks(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_respo
 	return 1;
 }
 
+static int decode_traffic(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_response_t *out)
+{
+	const char           *what = "a `traffic` response";
+	const char           *one = "a device's traffic";
+	uint32_t              array;
+	size_t                count;
+	size_t                at;
+	void                 *block;
+	ncfg_proto_traffic_t *items;
+	ncfg_proto_int_t      over;
+	ncfg_proto_int_t      uncounted;
+
+	if (!ncfg_proto_get_int(dec, object, "over_ms", 1, what, &over) ||
+	    !ncfg_proto_get_int(dec, object, "uncounted", 0, what, &uncounted) ||
+	    !list_of(dec, object, "devices", 1, what, sizeof(*items), &array, &count, &block)) {
+		return 0;
+	}
+	items = block;
+	for (at = 0; at < count; at++) {
+		uint32_t         entry;
+		ncfg_proto_int_t down;
+		ncfg_proto_int_t up;
+		ncfg_proto_int_t connections;
+
+		if (!element(dec, array, at, "`devices`", &entry) ||
+		    !ncfg_proto_get_str(dec, entry, "address", 0, one, &items[at].address) ||
+		    !ncfg_proto_get_str(dec, entry, "mac", 0, one, &items[at].mac) ||
+		    !ncfg_proto_get_str(dec, entry, "name", 0, one, &items[at].name) ||
+		    !ncfg_proto_get_int(dec, entry, "down", 1, one, &down) ||
+		    !ncfg_proto_get_int(dec, entry, "up", 1, one, &up) ||
+		    !ncfg_proto_get_int(dec, entry, "connections", 0, one, &connections)) {
+			return 0;
+		}
+		items[at].down = down.value;
+		items[at].up = up.value;
+		items[at].connections = connections.present ? connections.value : 0;
+	}
+	out->u.traffic.over_ms = over.value;
+	out->u.traffic.uncounted = uncounted.present ? uncounted.value : 0;
+	out->u.traffic.items = items;
+	out->u.traffic.count = count;
+	return 1;
+}
+
 static int decode_log(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_response_t *out)
 {
 	const char            *what = "a `log` response";
@@ -794,6 +839,8 @@ int ncfg_proto_decode_response(ncfg_proto_dec_t *dec, uint32_t object, ncfg_prot
 		return decode_hooks(dec, object, out);
 	case NCFG_PROTO_RESP_LOG:
 		return decode_log(dec, object, out);
+	case NCFG_PROTO_RESP_TRAFFIC:
+		return decode_traffic(dec, object, out);
 	case NCFG_PROTO_RESP_PROBES:
 		return decode_probes(dec, object, out);
 	case NCFG_PROTO_RESP_RADIOS:

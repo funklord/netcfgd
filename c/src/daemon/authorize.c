@@ -222,7 +222,10 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	[NCFG_PROTO_REQ_CONFIG_SNAPSHOT] = NCFG_TIER_VIEW,
 	/* `config_put` for all of them at once. What is in the files is judged where it is
 	 * answered, against what is there now: a kept one's text is not in the request. */
-	[NCFG_PROTO_REQ_CONFIG_RESTORE] = NCFG_TIER_ROOT
+	[NCFG_PROTO_REQ_CONFIG_RESTORE] = NCFG_TIER_ROOT,
+	/* How much each device moved, as `status` has their names and addresses; whom with
+	 * is not in it (10.1177). */
+	[NCFG_PROTO_REQ_TRAFFIC] = NCFG_TIER_VIEW
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)

@@ -888,6 +888,49 @@ int ncfg_netlink_request_from(ncfg_netlink_t *netlink, uint16_t kind, uint16_t f
 	return collected;
 }
 
+int ncfg_netlink_request_each(ncfg_netlink_t *netlink, uint16_t kind, uint16_t flags,
+    const ncfg_buf_t *body, const ncfg_buf_t *attrs, ncfg_netlink_each_t each, void *context,
+    char *err, size_t err_size)
+{
+	ncfg_buf_t message;
+	size_t     size = NCFG_NETLINK_REPLY_INITIAL;
+	uint8_t   *buffer = malloc(size);
+	uint32_t   seq;
+	absorb_t   step = ABSORB_MORE;
+	int        ok;
+
+	if (!buffer) {
+		ncfg_error_set(err, err_size, "no memory for a %zu-byte netlink buffer", size);
+		return 0;
+	}
+	seq = next_seq(netlink);
+	ncfg_buf_init(&message, 0);
+	ok = ncfg_wire_build_request(&message, kind, flags, seq, body, attrs, err, err_size) &&
+	    send_bytes(netlink, message.data, message.length, err, err_size);
+	ncfg_buf_free(&message);
+	while (ok && step == ABSORB_MORE) {
+		ncfg_netlink_reply_t part;
+		size_t               dropped = 0;
+		size_t               length = 0;
+		size_t               at;
+
+		ok = take_datagram(socket_recv, netlink, &buffer, &size, &length, &dropped, err, err_size);
+		netlink->dropped += (uint32_t)dropped;
+		if (!ok || length == 0u) {
+			continue;
+		}
+		memset(&part, 0, sizeof(part));
+		step = absorb_reply(&part, buffer, length, seq, err, err_size);
+		for (at = 0; step != ABSORB_BAD && at < part.count; at++) {
+			each(context, part.items[at].bytes, part.items[at].length);
+		}
+		ncfg_netlink_reply_free(&part);
+		ok = step != ABSORB_BAD;
+	}
+	free(buffer);
+	return ok;
+}
+
 int ncfg_netlink_request(ncfg_netlink_t *netlink, uint16_t kind, uint16_t flags,
     const ncfg_buf_t *body, const ncfg_buf_t *attrs, ncfg_netlink_reply_t *out, char *err,
     size_t err_size)

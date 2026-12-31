@@ -11,6 +11,7 @@
 #include "../src/lease_dialog.h"
 #include "../src/leases_view.h"
 #include "../src/ncfg_connection.h"
+#include "../src/traffic_dialog.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -185,6 +186,32 @@ int main(int argc, char **argv)
 	(void)seen(&view, QStringLiteral("00:aa:00:00:00:01"), &row);
 	check(row == QStringLiteral("printer|10.9.0.10|lan0|no lease now|fixed address"),
 	      "a reserved device is listed without a lease", row);
+
+	/* Who uses the internet: how a look reads, and a dialog that is never without a word. */
+	ncfg_traffic_look look;
+	look.over_ms = 2000;
+	look.devices << ncfg_traffic_row { QStringLiteral("10.9.0.120"), phone, QStringLiteral("tv"), 5250000,
+		25000, 12 };
+	look.devices << ncfg_traffic_row { QStringLiteral("10.9.0.121"), phone, QString(), 0, 0, 1 };
+	look.devices << ncfg_traffic_row();
+	QLocale::setDefault(QLocale::c());
+	const QList<QStringList> cells = ncfg_traffic_cells(look);
+	check(cells.value(0).join(QLatin1Char('|')) == QStringLiteral("tv|10.9.0.120|21.0 Mbit/s|100 kbit/s|12"),
+	      "a device's bytes are its rate, by its name", cells.value(0).join(QLatin1Char('|')));
+	check(cells.value(1).value(0) == phone && cells.value(2).value(0) == QStringLiteral("this machine itself"),
+	      "  a nameless one goes by its hardware address, the machine by a word");
+	{
+		ncfg_traffic_dialog dialog(&connection);
+		auto               *note = dialog.findChild<QLabel *>(QStringLiteral("traffic_note"));
+		QElapsedTimer       waited;
+
+		waited.start();
+		while (note->text() == QStringLiteral("Looking...") && waited.elapsed() < 10000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		}
+		check(!note->text().isEmpty() && note->text() != QStringLiteral("Looking..."),
+		      "  and the dialog says what it saw, or why it cannot", note->text());
+	}
 
 	/* A phone with a lease, as the tab would hand it over. */
 	ncfg_network_device device;

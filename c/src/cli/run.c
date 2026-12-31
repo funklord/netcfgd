@@ -3734,7 +3734,7 @@ static int at_refused(const char *command, const ncfg_cli_options_t *options,
 {
 	static const char *const carried[] = { "plan", "explain", "wifi", "modem", "reload", "confirm",
 		"revert", "apply", "config", "secret", "profile", "tui", "monitor", "tunnel", "slot",
-		"firewall", "log" };
+		"firewall", "log", "traffic" };
 	char   why[NCFG_ERROR_MAX];
 	size_t at;
 
@@ -4190,6 +4190,9 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "firewall") == 0) {
 		return subcommand(ncfg_cli_firewall, options, positional, count);
+	}
+	if (strcmp(command, "traffic") == 0) {
+		return subcommand(ncfg_cli_traffic, options, positional, count);
 	}
 	if (strcmp(command, "log") == 0) {
 		return subcommand(ncfg_cli_log, options, positional, count);

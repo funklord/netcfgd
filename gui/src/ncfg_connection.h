@@ -792,6 +792,22 @@ struct ncfg_log_row {
 	QString text;
 };
 
+/* What one device moved over the internet (10.1177). No address is the machine itself. */
+struct ncfg_traffic_row {
+	QString address;
+	QString mac;
+	QString name;
+	qint64  down = 0;
+	qint64  up = 0;
+	qint64  connections = 0;
+};
+
+struct ncfg_traffic_look {
+	qint64                  over_ms = 0; /* 0: nothing to compare with yet */
+	qint64                  uncounted = 0;
+	QList<ncfg_traffic_row> devices;
+};
+
 struct ncfg_firewall_count_row {
 	qulonglong packets = 0;
 	qulonglong bytes = 0;
@@ -1873,6 +1889,8 @@ public:
 	bool firewall_import(ncfg_firewall_import_rows *out, QString *error);
 	/* The latest lines of the daemon's log, oldest first (10.1167). Needs `root`. */
 	bool log(QList<ncfg_log_row> *out, QString *error);
+	/* Since the last time anybody asked, the most first (10.1177). */
+	bool traffic(ncfg_traffic_look *out, QString *error);
 	/* Take a drop-in away, by the name it was stored under. Needs `root`.
 	 *
 	 * **No view offers this yet**, and that is deliberate: the window writes

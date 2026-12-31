@@ -46,6 +46,7 @@ signals:
 
 private slots:
 	void change_selected();
+	void show_traffic();
 
 private:
 	void show_devices(bool ok, const QList<ncfg_network_device> &found, const QString &error);

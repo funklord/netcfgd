@@ -294,6 +294,15 @@ int ncfg_netlink_request(ncfg_netlink_t *netlink, uint16_t kind, uint16_t flags,
     char *err, size_t err_size);
 
 /*
+ * The same, each message's payload given to `each` as it comes and none kept: for a
+ * dump as long as a router's connections (10.1177).
+ */
+typedef void (*ncfg_netlink_each_t)(void *context, const void *payload, size_t length);
+int ncfg_netlink_request_each(ncfg_netlink_t *netlink, uint16_t kind, uint16_t flags,
+    const ncfg_buf_t *body, const ncfg_buf_t *attrs, ncfg_netlink_each_t each, void *context,
+    char *err, size_t err_size);
+
+/*
  * The same, starting from a buffer of a given size.
  *
  * **The size is a parameter so that the growth can be tested.** The kernel

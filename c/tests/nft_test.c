@@ -2321,7 +2321,8 @@ static void offload_is_written(void)
 				        read_back.device_count == 2u && read_back.hardware == hardware &&
 				        strcmp(read_back.devices[1], "br-lan") == 0,
 				    "  and the observer's reader reads the flowtable back as written");
-				flagged = find(&area, NFTA_FLOWTABLE_FLAGS, &attr);
+				flagged = find(&area, NFTA_FLOWTABLE_FLAGS, &attr) && attr.length == 4u &&
+				    attr.value[3] == (uint8_t)(NFT_FLOWTABLE_COUNTER | (hardware ? NFT_FLOWTABLE_HW_OFFLOAD : 0));
 				if (find(&area, NFTA_FLOWTABLE_HOOK, &attr)) {
 					nested(&attr, &hook);
 					if (find(&hook, NFTA_FLOWTABLE_HOOK_DEVS, &attr)) {
@@ -2349,8 +2350,8 @@ static void offload_is_written(void)
 		check(flowtables == 1 && chains == 1 && rules == (int)NCFG_NFT_OFFLOAD_RULES,
 		    "  decoded: one flowtable, one chain, its rules");
 		check(names == 2, "  the flowtable names both devices");
-		check(flagged == hardware, hardware ? "  and carries `flags offload`"
-		                                    : "  and carries no flags");
+		check(flagged, hardware ? "  and carries `flags offload` and `counter`"
+		                        : "  and carries `counter` alone");
 		ncfg_buf_free(&transaction);
 	}
 	{

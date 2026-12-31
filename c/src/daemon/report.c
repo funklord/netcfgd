@@ -628,3 +628,41 @@ int ncfg_daemon_log_encode(const ncfg_log_kept_t *lines, size_t count, ncfg_buf_
 	ncfg_json_write_object_end(&writer);
 	return finish(&writer, out, "log", err, err_size);
 }
+
+int ncfg_daemon_traffic_encode(const ncfg_traffic_t *traffic, ncfg_buf_t *out, char *err,
+    size_t err_size)
+{
+	ncfg_json_writer_t writer;
+	size_t             at;
+
+	ncfg_json_write_init(&writer, out);
+	ncfg_json_write_object_begin(&writer);
+	ncfg_json_write_member_string(&writer, "response", "traffic");
+	ncfg_json_write_member_int(&writer, "over_ms", (int64_t)traffic->over_ms);
+	if (traffic->uncounted) {
+		ncfg_json_write_member_int(&writer, "uncounted", (int64_t)traffic->uncounted);
+	}
+	ncfg_json_write_key(&writer, "devices");
+	ncfg_json_write_array_begin(&writer);
+	for (at = 0; at < traffic->row_count; at++) {
+		const ncfg_traffic_row_t *row = &traffic->rows[at];
+
+		ncfg_json_write_object_begin(&writer);
+		if (!row->own) {
+			ncfg_json_write_member_string(&writer, "address", row->address);
+		}
+		if (row->mac[0]) {
+			ncfg_json_write_member_string(&writer, "mac", row->mac);
+		}
+		if (row->name[0]) {
+			ncfg_json_write_member_string(&writer, "name", row->name);
+		}
+		ncfg_json_write_member_int(&writer, "down", (int64_t)row->down);
+		ncfg_json_write_member_int(&writer, "up", (int64_t)row->up);
+		ncfg_json_write_member_int(&writer, "connections", (int64_t)row->connections);
+		ncfg_json_write_object_end(&writer);
+	}
+	ncfg_json_write_array_end(&writer);
+	ncfg_json_write_object_end(&writer);
+	return finish(&writer, out, "traffic", err, err_size);
+}

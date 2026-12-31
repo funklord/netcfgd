@@ -1263,6 +1263,8 @@ int ncfg_cli_firewall(const ncfg_cli_options_t *options, const char **positional
     char *err, size_t err_size);
 
 /* `ncfg log`: the daemon's latest log lines (10.1167). */
+int ncfg_cli_traffic(const ncfg_cli_options_t *options, const char **positional, size_t count,
+    char *err, size_t err_size);
 int ncfg_cli_log(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size);
 

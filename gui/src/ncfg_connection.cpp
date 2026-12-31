@@ -1291,6 +1291,30 @@ bool ncfg_connection::log(QList<ncfg_log_row> *out, QString *error)
 	return true;
 }
 
+bool ncfg_connection::traffic(ncfg_traffic_look *out, QString *error)
+{
+	char                   message[NCFG_ERROR_MAX] = "not connected";
+	ncfg_traffic_devices_t found = {};
+
+	*out = ncfg_traffic_look();
+	if (!client || !ncfg_client_traffic(client, &found, message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	out->over_ms = found.over_ms;
+	out->uncounted = found.uncounted;
+	for (size_t i = 0; i < found.count; i++) {
+		const ncfg_traffic_device_t &one = found.items[i];
+
+		out->devices.append({ QString::fromUtf8(one.address), QString::fromUtf8(one.mac),
+		    QString::fromUtf8(one.name), one.down, one.up, one.connections });
+	}
+	ncfg_traffic_devices_free(&found);
+	return true;
+}
+
 bool ncfg_connection::firewall_import(ncfg_firewall_import_rows *out, QString *error)
 {
 	char          message[NCFG_ERROR_MAX] = "not connected";

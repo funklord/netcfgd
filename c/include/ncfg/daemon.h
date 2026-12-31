@@ -79,6 +79,7 @@
 #include "ncfg/regdom.h"
 #include "ncfg/snapshot.h"
 #include "ncfg/together.h"
+#include "ncfg/traffic.h"
 
 /* A user, `uid-N` or `NAME@estate`, and its end. */
 #define NCFG_HISTORY_WHO_MAX 64u
@@ -720,6 +721,9 @@ int ncfg_daemon_together_encode(const ncfg_together_t *together, ncfg_buf_t *out
 int ncfg_daemon_firewall_import_encode(const ncfg_firewall_import_t *import, ncfg_buf_t *out,
     char *err, size_t err_size);
 
+/* A look at whose traffic is whose (traffic.h), as the `traffic` response (10.1177). */
+int ncfg_daemon_traffic_encode(const ncfg_traffic_t *traffic, ncfg_buf_t *out, char *err,
+    size_t err_size);
 /* The kept log lines (log.h), as the `log` response (10.1167). */
 int ncfg_daemon_log_encode(const ncfg_log_kept_t *lines, size_t count, ncfg_buf_t *out, char *err,
     size_t err_size);

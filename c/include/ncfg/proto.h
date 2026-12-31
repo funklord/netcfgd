@@ -376,6 +376,9 @@ typedef enum {
 	/* One put back whole, by its `number` or as the `files` themselves:
 	 * `u.restore`. */
 	NCFG_PROTO_REQ_CONFIG_RESTORE,
+	/* What each device of a router's networks moved over the internet since the last
+	 * time this was asked (10.1177). No members. */
+	NCFG_PROTO_REQ_TRAFFIC,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -649,6 +652,8 @@ typedef enum {
 	/* `log`'s answer, oldest first (10.1167). */
 	NCFG_PROTO_RESP_LOG,
 	NCFG_PROTO_RESP_CONFIG_HISTORY,
+	/* `traffic`'s answer, the most first (10.1177). */
+	NCFG_PROTO_RESP_TRAFFIC,
 	NCFG_PROTO_RESP_COUNT
 } ncfg_proto_response_kind_t;
 
@@ -878,6 +883,16 @@ typedef struct {
 	unsigned char    supplicant;
 } ncfg_proto_radio_t;
 
+/* What one device moved, in bytes (10.1177). No address is the machine itself. */
+typedef struct {
+	ncfg_proto_str_t address;
+	ncfg_proto_str_t mac;
+	ncfg_proto_str_t name;
+	int64_t          down;
+	int64_t          up;
+	int64_t          connections;
+} ncfg_proto_traffic_t;
+
 /* A configuration kept as it came to stand (10.1164). */
 typedef struct {
 	int64_t           number;
@@ -994,6 +1009,12 @@ typedef struct {
 			const ncfg_proto_log_line_t *items;
 			size_t                       count;
 		} log;
+		struct {
+			int64_t                     over_ms; /* 0: nothing to compare with yet */
+			int64_t                     uncounted;
+			const ncfg_proto_traffic_t *items;
+			size_t                      count;
+		} traffic;
 	} u;
 } ncfg_proto_response_t;
 

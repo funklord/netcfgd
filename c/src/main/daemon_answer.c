@@ -279,6 +279,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_TOGETHER:
 	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
 	case NCFG_PROTO_REQ_LOG:
+	case NCFG_PROTO_REQ_TRAFFIC:
 	case NCFG_PROTO_REQ_CONFIG_HISTORY:
 	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
 	case NCFG_PROTO_REQ_CONFIG_RESTORE:
@@ -2303,6 +2304,14 @@ static int wrote_configuration(ncfg_main_desk_t *desk, ncfg_guard_look_t *before
 	return answered;
 }
 
+static uint64_t monotonic_ms(void)
+{
+	struct timespec now = { 0, 0 };
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+}
+
 int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
     const ncfg_peer_t *peer, ncfg_arrival_t arrival, ncfg_buf_t *out, char *err,
     size_t err_size)
@@ -2324,6 +2333,7 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return 0;
 	}
 
+	ncfg_main_traffic_let_go(monotonic_ms());
 	unported = ncfg_main_answer_unported(request->kind);
 	if (unported) {
 		const char *name = ncfg_proto_request_name((int)request->kind);
@@ -2375,6 +2385,8 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		return answer_together(desk, &request->u.together, out, err, err_size);
 	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
 		return answer_unifi_fingerprint(request->u.name, out, err, err_size);
+	case NCFG_PROTO_REQ_TRAFFIC:
+		return ncfg_main_answer_traffic(desk->state, monotonic_ms(), out, err, err_size);
 	case NCFG_PROTO_REQ_LOG:
 		return answer_log(request->u.since, out, err, err_size);
 	case NCFG_PROTO_REQ_HOOK_LIST:

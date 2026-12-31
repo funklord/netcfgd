@@ -1741,6 +1741,11 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
     const ncfg_peer_t *peer, ncfg_arrival_t arrival, ncfg_buf_t *out, char *err,
     size_t err_size);
 
+/* `traffic` (10.1177), and what is kept for it let go of once nobody asks any more. */
+int  ncfg_main_answer_traffic(const ncfg_daemon_state_t *state, uint64_t now_ms, ncfg_buf_t *out,
+    char *err, size_t err_size);
+void ncfg_main_traffic_let_go(uint64_t now_ms);
+
 /* The same for a socket's server, judged again by the policy in force. */
 int ncfg_main_answer_again_permitted(void *context, const ncfg_proto_request_t *request,
     const ncfg_peer_t *peer, ncfg_arrival_t arrival, ncfg_buf_t *out, char *err, size_t err_size);

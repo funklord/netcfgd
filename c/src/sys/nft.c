@@ -3826,9 +3826,9 @@ int ncfg_nft_put_offload(ncfg_buf_t *transaction, uint32_t *seq, uint32_t *last_
 	ncfg_wire_attr_put_str(&attrs, NFTA_FLOWTABLE_TABLE, NCFG_NFT_TABLE);
 	ncfg_wire_attr_put_str(&attrs, NFTA_FLOWTABLE_NAME, NCFG_NFT_FLOWTABLE);
 	ncfg_wire_attr_put_nested(&attrs, NFTA_FLOWTABLE_HOOK, &hook);
-	if (hardware) {
-		put_be32(&attrs, NFTA_FLOWTABLE_FLAGS, NFT_FLOWTABLE_HW_OFFLOAD);
-	}
+	/* Counted, or a device's offloaded connections would show as idle (10.1177). */
+	put_be32(&attrs, NFTA_FLOWTABLE_FLAGS,
+	    (uint32_t)NFT_FLOWTABLE_COUNTER | (hardware ? (uint32_t)NFT_FLOWTABLE_HW_OFFLOAD : 0u));
 	*last_acked = *seq;
 	ok = build(transaction, NFT_MSG_NEWFLOWTABLE, (uint16_t)(NLM_F_ACK | NLM_F_CREATE),
 	    (*seq)++, NFPROTO_INET, &attrs, err, err_size);

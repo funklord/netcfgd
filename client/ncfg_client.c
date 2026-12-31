@@ -5515,6 +5515,66 @@ int ncfg_client_unifi_fingerprint(ncfg_client_t *client, const char *url, char *
 	return 1;
 }
 
+void ncfg_traffic_devices_free(ncfg_traffic_devices_t *devices)
+{
+	for (size_t i = 0; devices && i < devices->count; i++) {
+		free(devices->items[i].address);
+		free(devices->items[i].mac);
+		free(devices->items[i].name);
+	}
+	if (devices) {
+		free(devices->items);
+		devices->items = NULL;
+		devices->count = 0;
+	}
+}
+
+int ncfg_client_traffic(ncfg_client_t *client, ncfg_traffic_devices_t *out, char *err, size_t err_size)
+{
+	if (!out) {
+		set_error(err, err_size, "no result to fill in");
+		return 0;
+	}
+	memset(out, 0, sizeof(*out));
+
+	ncfg_json_doc_t *doc = ncfg_client_request(client, "{\"request\":\"traffic\"}", err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+
+	uint32_t root = ncfg_json_root(doc);
+	uint32_t rows = ncfg_json_member(doc, root, "devices");
+	uint32_t count = ncfg_json_count(doc, rows);
+
+	out->over_ms = ncfg_json_int(doc, ncfg_json_member(doc, root, "over_ms"), 0);
+	out->uncounted = ncfg_json_int(doc, ncfg_json_member(doc, root, "uncounted"), 0);
+	if (count) {
+		out->items = calloc(count, sizeof(*out->items));
+		if (!out->items) {
+			set_error(err, err_size, "out of memory");
+			ncfg_json_free(doc);
+			return 0;
+		}
+	}
+	out->count = count;
+	for (uint32_t i = 0; i < count; i++) {
+		uint32_t entry = ncfg_json_at(doc, rows, i);
+
+		out->items[i].address = member_text(doc, entry, "address");
+		out->items[i].mac = member_text(doc, entry, "mac");
+		out->items[i].name = member_text(doc, entry, "name");
+		out->items[i].down = ncfg_json_int(doc, ncfg_json_member(doc, entry, "down"), 0);
+		out->items[i].up = ncfg_json_int(doc, ncfg_json_member(doc, entry, "up"), 0);
+		out->items[i].connections = ncfg_json_int(doc, ncfg_json_member(doc, entry, "connections"), 0);
+	}
+	ncfg_json_free(doc);
+	return 1;
+}
+
 void ncfg_log_entries_free(ncfg_log_entries_t *entries)
 {
 	if (!entries) {

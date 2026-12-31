@@ -209,6 +209,7 @@ SOURCES += \
 	src/lease_dialog.cpp \
 	src/share_dialog.cpp \
 	src/leases_view.cpp \
+	src/traffic_dialog.cpp \
 	src/table_view.cpp \
 	src/secrets_view.cpp \
 	src/logins_view.cpp \
@@ -288,6 +289,7 @@ HEADERS += \
 	src/lease_dialog.h \
 	src/share_dialog.h \
 	src/leases_view.h \
+	src/traffic_dialog.h \
 	src/table_view.h \
 	src/secrets_view.h \
 	src/logins_view.h \

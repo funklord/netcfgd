@@ -1983,6 +1983,28 @@ int ncfg_client_unifis(ncfg_client_t *client, ncfg_unifis_t *out, char *err, siz
 int ncfg_client_unifi_fingerprint(ncfg_client_t *client, const char *url, char **certificate,
                                   char *err, size_t err_size);
 
+/* What one device moved over the internet (project.md 10.1177). No address is the machine
+ * asked. */
+typedef struct {
+	char   *address;
+	char   *mac;
+	char   *name;
+	int64_t down;
+	int64_t up;
+	int64_t connections;
+} ncfg_traffic_device_t;
+
+typedef struct {
+	int64_t                over_ms; /* 0: ask again, there was nothing to compare with */
+	int64_t                uncounted;
+	ncfg_traffic_device_t *items;
+	size_t                 count;
+} ncfg_traffic_devices_t;
+
+void ncfg_traffic_devices_free(ncfg_traffic_devices_t *devices);
+/* Since the last time anybody asked, the most first. Needs `view`. */
+int ncfg_client_traffic(ncfg_client_t *client, ncfg_traffic_devices_t *out, char *err, size_t err_size);
+
 /* One line of the daemon's log (project.md 10.1167). */
 typedef struct {
 	int64_t at_ms; /* the daemon's clock, milliseconds since 1970 */

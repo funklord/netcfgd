@@ -8,6 +8,7 @@
 #include "in_window.h"
 #include "ncfg_connection.h"
 #include "table_view.h"
+#include "traffic_dialog.h"
 
 #include <QDateTime>
 #include <QPushButton>
@@ -30,11 +31,16 @@ ncfg_leases_view::ncfg_leases_view(ncfg_connection *connection, QWidget *parent)
 	                             "internet or off the wifi, or take that back."));
 	change_button->setEnabled(false);
 	table->add_control(change_button);
+	auto *traffic_button = new QPushButton(tr("Who uses the internet now..."), this);
+	traffic_button->setObjectName(QStringLiteral("show_traffic"));
+	traffic_button->setToolTip(tr("How much each device is fetching and sending at this moment."));
+	table->add_control(traffic_button);
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
 	layout->addWidget(table);
 
 	connect(change_button, &QPushButton::clicked, this, &ncfg_leases_view::change_selected);
+	connect(traffic_button, &QPushButton::clicked, this, &ncfg_leases_view::show_traffic);
 	connect(table, &ncfg_table_view::activated, this, &ncfg_leases_view::change_selected);
 	connect(table, &ncfg_table_view::selection_changed, this, [this]() {
 		const int row = table->selected_row();
@@ -267,6 +273,13 @@ void ncfg_leases_view::show_devices(bool ok, const QList<ncfg_network_device> &f
 	                   "one the client sent. A device something is kept about stays listed "
 	                   "without a lease."));
 	emit reported(leased ? ncfg_counted(leased, "lease", "leases") : QStringLiteral("no leases"));
+}
+
+void ncfg_leases_view::show_traffic()
+{
+	ncfg_traffic_dialog dialog(connection, this);
+
+	(void)ncfg_exec(&dialog);
 }
 
 void ncfg_leases_view::change_selected()
