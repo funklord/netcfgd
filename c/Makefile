@@ -155,6 +155,15 @@ CFLAGS  += $(LARGE_TYPES)
 CFLAGS  += -ffunction-sections -fdata-sections
 LDFLAGS += -Wl,--gc-sections
 
+# **No tables for unwinding the stack**, which are for C++'s exceptions and for a
+# thread cancelled: gcc writes them for x86-64 and aarch64 unasked, 808 kB of a
+# 6.5 MB netcfgd (project.md 10.1171), and nothing here or in fuzznet throws,
+# cancels or takes a backtrace. A debugger reads `.debug_frame` instead, which
+# `-g` writes, so a package's -dbgsym has it. Not left out of a debug or a
+# sanitized build. fuzznet's and Mbed TLS's objects are built with it as well.
+NO_UNWIND = $(if $(DEBUG)$(SANITIZE),,-fno-asynchronous-unwind-tables -fno-unwind-tables)
+CFLAGS  += $(NO_UNWIND)
+
 # **The assembler's own labels left out of the symbol table**, as GNU ld does
 # unasked. mold, which fmake links with outside a package build, keeps them:
 # about 16,000 `.L` symbols, 520 KB of an unstripped netcfgd, so that `make
@@ -304,7 +313,7 @@ FUZZNET_DEFS  = -DFZN_PERSIST_FILE_ON -DFZN_CLI_ON -DFZN_RECORD_STORE_FILE_ON \
 #
 # And the tables bounded, in the fragment the phone's build reads too.
 include fuzznet-bounds.mk
-FUZZNET_CFLAGS = $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-sections \
+FUZZNET_CFLAGS = $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-sections $(NO_UNWIND) \
 		$(FUZZNET_BOUNDS) $(LARGE_TYPES) $(filter-out -O%,$(ENV_CFLAGS))
 # The system libraries the objects decided they need, asked of the archive
 # with `nm` for the reason `bridge/Makefile` gives (fuzznet probes for zstd,
@@ -420,7 +429,7 @@ MBEDTLS_PARTS  = aes cipher cipher_wrap constant_time md nist_kw pkcs5 platform_
 MBEDTLS_VENDOR = src/backend/station/vendor
 MBEDTLS_OBJS   = $(patsubst %,$(MBEDTLS_BUILD)/%.o,$(MBEDTLS_PARTS)) $(MBEDTLS_BUILD)/md4.o
 MBEDTLS_DEFS   = -DMBEDTLS_CONFIG_FILE='"$(MBEDTLS_CONFIG)"'
-MBEDTLS_FLAGS  = -std=c99 $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-sections \
+MBEDTLS_FLAGS  = -std=c99 $(if $(DEBUG),-Og -g,-Os) -ffunction-sections -fdata-sections $(NO_UNWIND) \
 		 $(filter-out -O% -std=%,$(ENV_CFLAGS)) $(SANITIZE_FLAGS)
 # The sources that see its headers, the UniFi controller's HTTPS (10.1114)
 # among them. One list, which `syntax` reads too, so the second compiler is

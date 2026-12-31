@@ -7185,6 +7185,25 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1171 The daemon is built without tables for unwinding its stack {#no-unwind-tables}
+
+Status:  settled 2026-12-31
+Decides: no-unwind-tables
+
+gcc writes `.eh_frame` for C on x86-64 and aarch64 unasked: 703,864 bytes of a 6,489,248-byte
+netcfgd, with 104,460 of index to it. They are read when a C++ exception passes, when a thread
+is cancelled, and by `backtrace()`; neither netcfgd nor fuzznet has any of the three. With
+`-fno-asynchronous-unwind-tables -fno-unwind-tables` (`NO_UNWIND`, c/Makefile) on netcfgd's,
+fuzznet's and Mbed TLS's objects it is 5,681,728. Less on a router matters most, and there it
+is flash as well as memory.
+
+- **A debugger does not miss it**: `-g`, which a package build has, writes `.debug_frame`, and
+  `netcfgd-dbgsym` carries it. A crash with no debug symbols installed gives a shorter
+  backtrace than before, which is the price.
+- **A debug and a sanitized build keep them**: their reports are stack traces.
+- **Whoever adds `pthread_cancel` or a library that throws through C** has to take the flags
+  out again: a cancelled thread's cleanup handlers are found by these tables.
+
 ## 10.1169 A phone says an alarm of the estate's while its app is shut {#phone-alarms}
 
 Status:  settled 2026-12-31
