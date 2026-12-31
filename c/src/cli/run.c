@@ -3848,7 +3848,7 @@ static int at_refused(const char *command, const ncfg_cli_options_t *options,
 {
 	static const char *const carried[] = { "plan", "explain", "wifi", "modem", "reload", "confirm",
 		"revert", "apply", "config", "secret", "profile", "tui", "monitor", "tunnel", "slot",
-		"firewall", "log", "traffic" };
+		"firewall", "log", "traffic", "wake" };
 	char   why[NCFG_ERROR_MAX];
 	size_t at;
 
@@ -4197,6 +4197,12 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 	}
 	if (strcmp(command, "wifi") == 0) {
 		return command_wifi(options, positional, count);
+	}
+	if (strcmp(command, "wake") == 0) {
+		char err[NCFG_ERROR_MAX] = "";
+
+		return ncfg_cli_wake(options, positional, count, err, sizeof(err)) ? NCFG_CLI_EXIT_OK :
+		    fail(err);
 	}
 	if (strcmp(command, "modem") == 0) {
 		return command_modem(options, positional, count);

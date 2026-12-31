@@ -4419,6 +4419,27 @@ static void a_university_s_file_is_read(void)
 	}
 }
 
+static void a_device_is_called_to_wake(void)
+{
+	struct staged staged;
+	char     sent[1024];
+	char     err[NCFG_ERROR_MAX] = "";
+
+	if (!staged_open(&staged, "a call to wake can be staged",
+	        "{\"response\":\"wake\",\"device\":\"00:11:22:33:44:55\",\"interfaces\":[\"br0\"]}\n"
+	        "{\"response\":\"error\",\"message\":\"no device here\"}\n")) {
+		return;
+	}
+	ok("a device is called to wake", ncfg_client_wake(staged.client, "nas", "br0", err, sizeof(err)), err);
+	equals("  by its name, where it is", received(staged.server, sent, sizeof(sent)),
+	    "{\"request\":\"wake\",\"device\":\"nas\",\"interface\":\"br0\"}\n");
+	ok("  and one nobody knows is a refusal", !ncfg_client_wake(staged.client, "tv", NULL, err,
+	    sizeof(err)) && strcmp(err, "no device here") == 0, err);
+	equals("  asked for everywhere", received(staged.server, sent, sizeof(sent)),
+	    "{\"request\":\"wake\",\"device\":\"tv\"}\n");
+	staged_close(&staged);
+}
+
 /* A device let onto a tunnel served here: both halves, and the other device's read
  * by what reads a provider's (10.1158). */
 static void a_device_is_let_in(void)
@@ -4688,6 +4709,7 @@ int main(int argc, char **argv)
 	an_openvpn_file_is_kept_unread();
 	a_kept_openvpn_file_runs_nothing();
 	a_university_s_file_is_read();
+	a_device_is_called_to_wake();
 	a_device_is_let_in();
 	a_network_is_a_code();
 	reader_accepts_the_witness(witness);

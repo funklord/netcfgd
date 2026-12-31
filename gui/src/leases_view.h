@@ -47,6 +47,7 @@ signals:
 private slots:
 	void change_selected();
 	void show_traffic();
+	void wake_selected();
 
 private:
 	void show_devices(bool ok, const QList<ncfg_network_device> &found, const QString &error);
@@ -54,6 +55,7 @@ private:
 	ncfg_connection           *connection;
 	ncfg_table_view           *table;
 	QPushButton               *change_button;
+	QPushButton               *wake_button;
 	QList<ncfg_network_device> devices;
 	ncfg_pane_read             read;
 };

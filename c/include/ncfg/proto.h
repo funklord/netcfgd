@@ -385,6 +385,9 @@ typedef enum {
 	/* The wireless networks other programs saved on this machine (10.1187), and with
 	 * `take` those `names` lists, or all of them, made netcfgd's: `u.wifi_import`. */
 	NCFG_PROTO_REQ_WIFI_IMPORT,
+	/* A device on a network here switched on by the frame its card listens for (10.1189):
+	 * `u.wake`. */
+	NCFG_PROTO_REQ_WAKE,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -595,6 +598,11 @@ typedef struct {
 			unsigned char     take;
 			ncfg_proto_strs_t names;
 		} wifi_import;
+		/* A hardware address, or a name or address its DHCP server knows. */
+		struct {
+			ncfg_proto_str_t device;
+			ncfg_proto_str_t interface;
+		} wake;
 		/* wifi_forget */
 		ncfg_proto_str_t          id;
 		/* config_put, probe_put */
@@ -676,6 +684,7 @@ typedef enum {
 	NCFG_PROTO_RESP_TRAFFIC,
 	NCFG_PROTO_RESP_WIFI_BUTTON,
 	NCFG_PROTO_RESP_WIFI_IMPORT,
+	NCFG_PROTO_RESP_WAKE,
 	NCFG_PROTO_RESP_COUNT
 } ncfg_proto_response_kind_t;
 
@@ -1029,6 +1038,11 @@ typedef struct {
 			const ncfg_proto_saved_t *items;
 			size_t                    count;
 		} wifi_import;
+		/* Its hardware address, and where it was called. */
+		struct {
+			ncfg_proto_str_t  device;
+			ncfg_proto_strs_t interfaces;
+		} wake;
 		/*
 		 * **A refusal is an answer**, which is a different thing from not
 		 * reaching the daemon, and only the caller knows whether it is

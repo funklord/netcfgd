@@ -3411,6 +3411,21 @@ bool ncfg_connection::wifi_share(const QString &name, const QString &password, b
 	return false;
 }
 
+bool ncfg_connection::wake(const QString &device, const QString &interface, QString *error)
+{
+	char             message[NCFG_ERROR_MAX] = "not connected";
+	const QByteArray where = interface.toUtf8();
+
+	if (client && ncfg_client_wake(client, device.toUtf8().constData(),
+	        where.isEmpty() ? nullptr : where.constData(), message, sizeof(message))) {
+		return true;
+	}
+	if (error) {
+		*error = QString::fromUtf8(message);
+	}
+	return false;
+}
+
 bool ncfg_connection::wifi_import(bool take, const QStringList &names,
     QList<ncfg_saved_elsewhere_row> *out, QString *error)
 {

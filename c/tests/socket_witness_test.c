@@ -58,6 +58,7 @@
 #include "ncfg/secrets.h"
 #include "ncfg/supplicant.h"
 #include "ncfg/value.h"
+#include "ncfg/wake.h"
 #include "ncfg/wifi_import.h"
 
 #include <stdio.h>
@@ -89,7 +90,7 @@ static void detail(const char *what, const char *why)
 /* What the file holds, and what this must therefore produce. Asserted rather
  * than assumed: a builder that wrote 61 lines over a 68-line file would be a
  * silent truncation of the frozen surface. */
-#define WITNESS_COUNT 99u
+#define WITNESS_COUNT 101u
 
 static char  *lines[WITNESS_LINES];
 /* What this build produced, in the order it produced it. The file is written
@@ -250,7 +251,7 @@ static void the_requests(void)
 		ncfg_buf_free(&out);
 		ncfg_proto_message_free(&message);
 	}
-	check(made_count == 60u, "the first 60 lines are requests, each re-encoded here");
+	check(made_count == 61u, "the first 61 lines are requests, each re-encoded here");
 	for (; at < line_count; at++) {
 		if (strncmp(lines[at], "{\"request\":", 11u) == 0) {
 			check(0, "and no request line sits below them, which the order needs");
@@ -899,6 +900,15 @@ static void the_file_listings(void)
 		ncfg_buf_free(&out);
 	}
 
+	{
+		static const char *const called[] = { "br0" };
+
+		ncfg_buf_init(&out, 0);
+		one("wake", ncfg_wake_encode("00:11:22:33:44:55", called, 1u, &out, err, sizeof(err)), &out,
+		    err);
+		ncfg_buf_free(&out);
+	}
+
 	/* A rule left out carries its line, and something to know has none. */
 	memset(&import, 0, sizeof(import));
 	import.text = (char *)(uintptr_t)"firewall { }\n";
@@ -1148,7 +1158,7 @@ int main(int argc, char **argv)
 	stop_fakes();
 	testdir_remove(testdir_path);
 
-	check(made_count == WITNESS_COUNT, "this build produces all 99 lines of the witness");
+	check(made_count == WITNESS_COUNT, "this build produces all 101 lines of the witness");
 	if (made_count != WITNESS_COUNT) {
 		printf("  %zu produced, %zu in the file\n", made_count, line_count);
 	}

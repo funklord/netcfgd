@@ -261,6 +261,10 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	case NCFG_PROTO_REQ_AP_STATIONS:
 		out->u.interface = ncfg_proto_str("wlan0");
 		return 1;
+	case NCFG_PROTO_REQ_WAKE:
+		out->u.wake.device = ncfg_proto_str("nas");
+		out->u.wake.interface = ncfg_proto_str("br0");
+		return 1;
 	case NCFG_PROTO_REQ_WIFI_IMPORT: {
 		static const ncfg_proto_str_t names[] = { { "Home", 4u } };
 

@@ -1816,6 +1816,9 @@ public:
 	 * others, in a sentence that says so. `laptop` tier: nothing crosses. */
 	bool make_uplink(QString *error);
 
+	/* Call a sleeping device to switch itself on (10.1189). */
+	bool wake(const QString &device, const QString &interface, QString *error);
+
 	/* The wireless networks other programs saved on the machine (10.1187), and with `take`
 	 * those `names` lists made netcfgd's first. */
 	bool wifi_import(bool take, const QStringList &names, QList<ncfg_saved_elsewhere_row> *out,

@@ -53,6 +53,7 @@ ALLOWED = {
 		"cli/ask.c": "the client's socket to the daemon",
 		"cli/pair.c": "pairing's UDP exchange with a host",
 		"cli/tui_term.c": "the TUI's socket to the daemon",
+		"daemon/wake.c": "the frame that wakes a sleeping device, sent and nothing read (10.1189)",
 		"daemon/server.c": "the daemon's own listening socket",
 		"host/portal.c": "the captive-portal probe's HTTP request",
 		"main/rescue_main.c": "rescue's mDNS answers",

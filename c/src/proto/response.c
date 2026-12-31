@@ -43,6 +43,7 @@ static const char *const response_names[NCFG_PROTO_RESP_COUNT] = {
 	"traffic",
 	"wifi_button",
 	"wifi_import",
+	"wake",
 };
 
 static const char *const event_names[NCFG_PROTO_EVENT_COUNT] = {
@@ -884,6 +885,10 @@ int ncfg_proto_decode_response(ncfg_proto_dec_t *dec, uint32_t object, ncfg_prot
 		return decode_stations(dec, object, out);
 	case NCFG_PROTO_RESP_WIFI_IMPORT:
 		return decode_wifi_import(dec, object, out);
+	case NCFG_PROTO_RESP_WAKE:
+		return ncfg_proto_get_str(dec, object, "device", 1, "a `wake` response", &out->u.wake.device) &&
+		    ncfg_proto_get_strs(dec, object, "interfaces", 1, "a `wake` response",
+		        &out->u.wake.interfaces);
 	case NCFG_PROTO_RESP_WIFI_BUTTON:
 		return ncfg_proto_get_str(dec, object, "interface", 1, "a `wifi_button` response",
 		           &out->u.wifi_button.interface) &&

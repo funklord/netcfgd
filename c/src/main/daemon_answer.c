@@ -38,6 +38,7 @@
 #include "loop_internal.h"
 #include "main_internal.h"
 
+#include "ncfg/wake.h"
 #include "ncfg/wifi_import.h"
 #include "ncfg/wifi_profile.h"
 #include "ncfg_fuzznet.h"
@@ -284,6 +285,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_TRAFFIC:
 	case NCFG_PROTO_REQ_WIFI_BUTTON:
 	case NCFG_PROTO_REQ_WIFI_IMPORT:
+	case NCFG_PROTO_REQ_WAKE:
 	case NCFG_PROTO_REQ_CONFIG_HISTORY:
 	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
 	case NCFG_PROTO_REQ_CONFIG_RESTORE:
@@ -2489,6 +2491,17 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		ncfg_guard_look(desk->state, &before);
 		return wrote_configuration(desk, &before, peer, arrival,
 		    answer_wifi_add(desk, &request->u.wifi_add, out, err, err_size), out, err, err_size);
+	case NCFG_PROTO_REQ_WAKE: {
+		char device[NAME_MAX_BYTES];
+		char interface[NAME_MAX_BYTES];
+
+		return name_of(request->u.wake.device, "device", device, sizeof(device), err, err_size) &&
+		    (!request->u.wake.interface.bytes ||
+		        name_of(request->u.wake.interface, "interface", interface, sizeof(interface), err,
+		            err_size)) &&
+		    ncfg_wake(desk->state->desired, desk->state->observed, device,
+		        request->u.wake.interface.bytes ? interface : NULL, out, err, err_size);
+	}
 	case NCFG_PROTO_REQ_WIFI_IMPORT:
 		if (!request->u.wifi_import.take) {
 			return answer_wifi_import(desk, request, out, err, err_size);

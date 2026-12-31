@@ -8182,6 +8182,31 @@ int ncfg_client_wifi_button(ncfg_client_t *client, const char *interface, int pr
 	return done;
 }
 
+int ncfg_client_wake(ncfg_client_t *client, const char *device, const char *interface, char *err,
+    size_t err_size)
+{
+	char             called[256];
+	char             where[128] = "";
+	char             request[512];
+	ncfg_json_doc_t *doc;
+	int              done;
+
+	if (!device || !ncfg_client_quote(device, called, sizeof(called)) ||
+	    (interface && !ncfg_client_quote(interface, where, sizeof(where)))) {
+		set_error(err, err_size, "a device to wake needs a name or an address");
+		return 0;
+	}
+	(void)snprintf(request, sizeof(request), "{\"request\":\"wake\",\"device\":%s%s%s}", called,
+	    interface ? ",\"interface\":" : "", where);
+	doc = ncfg_client_request(client, request, err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	done = !took_refusal(doc, err, err_size);
+	ncfg_json_free(doc);
+	return done;
+}
+
 int ncfg_client_slot_set(ncfg_client_t *client, const char *slot, const char *address, int add,
     const char *lifetime, char *err, size_t err_size)
 {

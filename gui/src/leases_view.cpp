@@ -31,6 +31,14 @@ ncfg_leases_view::ncfg_leases_view(ncfg_connection *connection, QWidget *parent)
 	                             "internet or off the wifi, or take that back."));
 	change_button->setEnabled(false);
 	table->add_control(change_button);
+	wake_button = new QPushButton(tr("wake"), this);
+	wake_button->setObjectName(QStringLiteral("wake_device"));
+	wake_button->setToolTip(tr("Switch the device on from here, where its own settings let it: "
+	                           "often \"Wake on LAN\" in its BIOS. A fixed address keeps it in this "
+	                           "list while it is off."));
+	wake_button->setEnabled(false);
+	table->add_control(wake_button);
+	connect(wake_button, &QPushButton::clicked, this, &ncfg_leases_view::wake_selected);
 	auto *traffic_button = new QPushButton(tr("Who uses the internet now..."), this);
 	traffic_button->setObjectName(QStringLiteral("show_traffic"));
 	traffic_button->setToolTip(tr("How much each device is fetching and sending at this moment."));
@@ -45,7 +53,10 @@ ncfg_leases_view::ncfg_leases_view(ncfg_connection *connection, QWidget *parent)
 	connect(table, &ncfg_table_view::selection_changed, this, [this]() {
 		const int row = table->selected_row();
 
-		change_button->setEnabled(row >= 0 && row < devices.size() && !devices.at(row).mac.isEmpty());
+		const bool known = row >= 0 && row < devices.size() && !devices.at(row).mac.isEmpty();
+
+		change_button->setEnabled(known);
+		wake_button->setEnabled(known);
 	});
 }
 
@@ -280,6 +291,24 @@ void ncfg_leases_view::show_traffic()
 	ncfg_traffic_dialog dialog(connection, this);
 
 	(void)ncfg_exec(&dialog);
+}
+
+void ncfg_leases_view::wake_selected()
+{
+	const int row = table->selected_row();
+
+	if (row < 0 || row >= devices.size() || devices.at(row).mac.isEmpty()) {
+		return;
+	}
+	const ncfg_network_device &one = devices.at(row);
+	const QString              name = one.reserved ? one.reserved_name : one.name;
+	QString                    error;
+	if (!connection->wake(one.mac, one.interface, &error)) {
+		emit reported(error);
+		return;
+	}
+	emit reported(tr("called %1 on %2 to wake; it says nothing back, and shows here once it asks for "
+	                 "an address").arg(name.isEmpty() ? one.mac : name, one.interface));
 }
 
 void ncfg_leases_view::change_selected()

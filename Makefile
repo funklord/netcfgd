@@ -4298,6 +4298,8 @@ live:
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/wifi_import.sh"
 	@# A university's wifi from the file it hands out (10.1188).
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/wifi_eap_config.sh"
+	@# A sleeping device called to wake, on veths (10.1189).
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/wake.sh"
 	@# A WireGuard and an OpenVPN tunnel turned off and on by `ncfg tunnel`
 	@# (0329). Under NCFG_LIVE: the kernel's WireGuard and the fake openvpn.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/vpn_switch.sh"

@@ -232,7 +232,9 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	/* `wifi_add`'s tier, for what it writes. The passphrases it stores are ones the machine
 	 * already had for whoever sits at it, and are told to nobody; one kept for a single
 	 * user is left where it is (10.1187). */
-	[NCFG_PROTO_REQ_WIFI_IMPORT] = NCFG_TIER_LAPTOP
+	[NCFG_PROTO_REQ_WIFI_IMPORT] = NCFG_TIER_LAPTOP,
+	/* Whoever is on the network can send the same frame themselves. */
+	[NCFG_PROTO_REQ_WAKE] = NCFG_TIER_LAPTOP
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)

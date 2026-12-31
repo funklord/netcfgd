@@ -2858,6 +2858,14 @@ void ncfg_import_free(ncfg_import_t *import);
 int ncfg_client_firewall_import(ncfg_client_t *client, ncfg_import_t *out, char *err,
                                 size_t err_size);
 
+/*
+ * Call a sleeping device to switch itself on (10.1189): DEVICE is its hardware address, or a name
+ * or address a DHCP server there knows it by, INTERFACE where it is or NULL. The `laptop` tier.
+ * 1 where it was called, which is all anybody can say.
+ */
+int ncfg_client_wake(ncfg_client_t *client, const char *device, const char *interface, char *err,
+    size_t err_size);
+
 /* A wireless network another program saved on this machine (10.1187). */
 typedef struct {
 	char *name;     /* what it is or would be called here */

@@ -58,6 +58,7 @@
 {"request":"traffic"}
 {"request":"wifi_button","interface":"wlan0","press":true}
 {"request":"wifi_import","take":true,"names":["Home"]}
+{"request":"wake","device":"nas","interface":"br0"}
 {"response":"hello","protocol":{"major":1,"minor":3},"schema":{"major":1,"minor":1},"tiers":["view","admin"]}
 {"response":"explanation","subject":"eth0","facts":[{"topic":"desired","detail":"static 192.0.2.1/24","source":"netcfgd.conf:3"}]}
 {"response":"wifi_scan","interface":"wlan0","access_points":[{"bssid":"66:77:88:99:aa:bb","frequency":5180,"signal":-40,"secured":false,"owe":false,"enterprise":false,"ssid":"43616665","name":"Cafe"},{"bssid":"44:55:66:77:88:99","frequency":5220,"signal":-47,"secured":false,"owe":true,"enterprise":false,"ssid":"4775657374","name":"Guest"},{"bssid":"00:11:22:33:44:55","frequency":2412,"signal":-53,"secured":true,"owe":false,"enterprise":false,"ssid":"486f6d654669626572","name":"HomeFiber","configured":"home"},{"bssid":"22:33:44:55:66:77","frequency":5200,"signal":-60,"secured":true,"owe":false,"enterprise":true,"ssid":"456e7465727072697365","name":"Enterprise"},{"bssid":"88:99:aa:bb:cc:dd","frequency":2462,"signal":-66,"secured":true,"owe":false,"enterprise":false,"ssid":"","name":""},{"bssid":"cc:dd:ee:ff:00:11","frequency":2437,"signal":-100,"secured":true,"owe":false,"enterprise":false,"ssid":"44697374616e74","name":"Distant"}]}
@@ -82,6 +83,7 @@
 {"response":"traffic","over_ms":2001,"uncounted":3,"devices":[{"address":"192.168.1.20","mac":"02:00:00:00:00:20","name":"tv","down":5242880,"up":81920,"connections":12},{"down":1500,"up":900,"connections":2}]}
 {"response":"wifi_button","interface":"wlan0","access_point":"Home","state":"joined","station":"02:00:00:00:00:30"}
 {"response":"wifi_import","networks":[{"name":"Home","from":"NetworkManager","security":"psk","state":"taken"},{"name":"Old","from":"wpa_supplicant","security":"open","state":"left","why":"it is a WEP network"}]}
+{"response":"wake","device":"00:11:22:33:44:55","interfaces":["br0"]}
 {"response":"firewall_import","text":"firewall { }\n","remarks":[{"line":"-A INPUT -m length --length 0:100 -j DROP","why":"netcfgd has no word for `--length 0:100`"},{"why":"IPv6 is not filtered on this machine today"}]}
 {"response":"firewall_import","text":"translation \"wan0\" { nat = true }\n","name":"translation","remarks":[]}
 {"response":"visitor","state":"let","name":"al","password":"correct-horse-battery","code":"FZL1:AAAA","note":"The code says 192.0.2.1 48090."}

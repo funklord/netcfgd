@@ -7185,6 +7185,33 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1189 A sleeping device is woken from here {#wake}
+
+Status:  settled 2026-12-31
+Decides: wake
+
+`ncfg wake DEVICE [IFACE]`, and *wake* beside a device in the leases tab, send Wake-on-LAN's frame.
+It goes no further than one network, so whoever is elsewhere needs a machine that is there to
+send it, and the router always is: `ncfg wake nas --at home`, or the window or the phone on that
+host. netcfgd set a card's `wake_on_lan` and could wake nobody.
+
+**A device goes by the name people have for it**: a reservation's, then the one it gives itself while
+its lease lasts, or its address, or its hardware address, which always does. Two of one name are
+refused rather than both woken. One known here is called on its own network; one known by its
+hardware address alone on every network that is up, since nobody can say which.
+
+**An Ethernet frame, type 0x0842, and not UDP to port 9**: a sleeping card looks for the same bytes in
+either, and a broadcast datagram would need an address and a way through the firewall. It is
+said of every answer that nothing comes back: whether the device woke shows when it asks for an
+address.
+
+**`laptop`'s tier**: anybody on that network can send the same frame.
+
+**Rejected: remembering every device ever seen**, so that a name works for ever. A name kept for a
+machine that sleeps is what a fixed address is, and the refusal says so.
+
+Proved by `tests/live/wake.sh`, which listens at the far end of two networks.
+
 ## 10.1188 A university's wifi is joined from the file it hands out {#eap-config}
 
 Status:  settled 2026-12-31

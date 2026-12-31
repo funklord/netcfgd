@@ -187,6 +187,26 @@ int main(int argc, char **argv)
 	check(row == QStringLiteral("printer|10.9.0.10|lan0|no lease now|fixed address"),
 	      "a reserved device is listed without a lease", row);
 
+	/* Waking: the daemon here has no network up, so what is held is that it is asked, of the
+	 * device chosen, and that its answer is shown. */
+	{
+		auto   *wake = view.findChild<QPushButton *>(QStringLiteral("wake_device"));
+		auto   *rows = view.findChild<QTableWidget *>();
+		QString said;
+
+		check(wake && rows && !wake->isEnabled(), "nothing chosen, nobody to wake");
+		const auto told = QObject::connect(&view, &ncfg_leases_view::reported,
+		    [&said](const QString &line) { said = line; });
+		if (wake && rows) {
+			rows->selectRow(0);
+			check(wake->isEnabled(), "  and one chosen can be");
+			wake->click();
+		}
+		QObject::disconnect(told);
+		check(said.contains(QStringLiteral("00:aa:00:00:00:01")) || said.contains(QStringLiteral("lan0")),
+		      "  and what the daemon says of it is shown", said);
+	}
+
 	/* Who uses the internet: how a look reads, and a dialog that is never without a word. */
 	ncfg_traffic_look look;
 	look.over_ms = 2000;

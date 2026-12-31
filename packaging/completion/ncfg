@@ -51,7 +51,7 @@ _ncfg_words() {
 	*) return ;;
 	esac
 	case "$count:$said" in
-	0:"") printf '%s\n' alarms apply block config confirm control draft explain firewall help hold holds host hosts join list log login modem monitor pair plan profile release reload reset revert secret show slot status switch together traffic tui tunnel turn-off turn-on unifi uplink version visit visitor wait-online wifi ;;
+	0:"") printf '%s\n' alarms apply block config confirm control draft explain firewall help hold holds host hosts join list log login modem monitor pair plan profile release reload reset revert secret show slot status switch together traffic tui tunnel turn-off turn-on unifi uplink version visit visitor wait-online wake wifi ;;
 	1:"block ") printf '%s\n' fetch ;;
 	1:"config ") printf '%s\n' backup compare get history list publish put restore rm ;;
 	1:"control ") printf '%s\n' set show user ;;
@@ -118,6 +118,7 @@ _ncfg_words() {
 	2:"wifi forget ") _ncfg_blocks network ;;
 	2:"wifi scan ") _ncfg_radios ;;
 	2:"wifi status ") _ncfg_radios ;;
+	2:"wake "*" ") _ncfg_interfaces ;;
 	3:"config put "*" ") echo '<file>' ;;
 	3:"control user "*" ") printf '%s\n' none view laptop admin default ;;
 	3:"hosts let "*" ") printf '%s\n' admin default laptop none view ;;

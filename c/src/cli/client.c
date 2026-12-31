@@ -55,6 +55,8 @@ const char *ncfg_cli_describe_answer(const ncfg_proto_response_t *response, char
 		return "a radio status";
 	case NCFG_PROTO_RESP_AP_STATIONS:
 		return "a station list";
+	case NCFG_PROTO_RESP_WAKE:
+		return "where a device was called to wake";
 	case NCFG_PROTO_RESP_WIFI_IMPORT:
 		return "the networks other programs saved";
 	case NCFG_PROTO_RESP_WIFI_BUTTON:
