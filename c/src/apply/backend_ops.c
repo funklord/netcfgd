@@ -208,6 +208,7 @@ int ncfg_service_backend_supported(const ncfg_op_t *op, char *err, size_t err_si
 	case NCFG_BACKEND_UPNP:
 	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_IPTV:
+	case NCFG_BACKEND_IPV6_RELAY:
 	case NCFG_BACKEND_STATION:
 		return 1;
 	/* Answered above, before the verb was looked at, because the sentence is
@@ -1050,6 +1051,7 @@ int ncfg_service_backend_start(const ncfg_service_t *service, int kind, const ch
 		return start_upnp(service, run_dir, iface, err, err_size);
 	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_IPTV:
+	case NCFG_BACKEND_IPV6_RELAY:
 		return start_carrier(service, run_dir, kind, err, err_size);
 	case NCFG_BACKEND_OPENVPN:
 		return start_tunnel(service, run_dir, iface, err, err_size);
@@ -1293,6 +1295,7 @@ int ncfg_service_backend_stop(const ncfg_service_t *service, int kind, const cha
 		return stop_upnp(run_dir, err, err_size);
 	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_IPTV:
+	case NCFG_BACKEND_IPV6_RELAY:
 		return ncfg_carrier_stop(ncfg_carrier_of(kind), run_dir, err, err_size);
 	case NCFG_BACKEND_LINK_LOCAL:
 		/* By the pid netcfgd recorded, never by `--kill <iface>`, which would

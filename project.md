@@ -7185,6 +7185,56 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1179 IPv6 where the provider gives one /64 {#ipv6-relay}
+
+Status:  settled 2026-12-31
+Decides: ipv6-relay
+
+A LAN has IPv6 of its own where the provider delegates a prefix. Behind a mobile
+connection, another router or a rented server's network there is one /64, on the uplink,
+and the hosts of the LAN had nothing of it, or addresses this router translated. Now
+`global { ipv6_relay { uplink = "wan0"; lan = ["lan0"] } }` lets them take addresses in
+that /64 themselves, and the window's *global* page has the link and the networks.
+
+**What it is** (`c/src/backend/ipv6_relay/`, after RFC 4389 and odhcpd's relay): what the
+uplink's router says is said again on the LANs as this router's own, with the time that is
+left; who has an address is asked on the other links when it is asked on one, and answered
+for whoever has it. So an address the provider's side has is refused to a host that would
+take it too. Each host found gets a route, since the /64 itself is the uplink's to the
+kernel. A third carrier (10.1178), and nothing for radvd or dnsmasq to be told.
+
+**The options not taken.** Translating IPv6 works today (`nat = true` and an own prefix)
+and gives hosts an address they use last of all, IPv4's before it. The kernel's own proxy
+(`proxy_ndp`) answers only for addresses it is given one by one. ndppd wants radvd beside
+it and routes from somebody else. And the /64 routed whole to the LAN loses what else is
+in it on the uplink, a router's own DNS server first.
+
+**Behind a modem it is routed whole**, to the first LAN: nobody can be asked there who has
+an address, a packet simply comes, and nobody else has one. No router speaks there either
+at times, and then this machine's own address on the link says which /64 it is.
+
+**Root is kept by one process that only sets routes**, the child of the one that reads
+packets, which is nobody. It takes a route from it only for a LAN and an ordinary address,
+and when the first ends, killed or not, it takes them all away. Keeping `CAP_NET_ADMIN`
+in the reader was simpler, and would have given whoever broke it the whole network.
+
+**It hears below the firewall** (a packet socket), so no rule has to let it in, and nothing
+in the ruleset stops a LAN's host from being told. The plan warns of what does keep hosts
+from the internet: no `forwarding`, `nat = true` for IPv6 as well, no "slaac" on the uplink.
+
+**Not relayed**: DHCPv6, so a network that gives addresses by it alone gives a LAN none.
+Not kept safe: a host on a LAN may claim another's address, as it may on any link without
+RA guard; across links a claim is not believed within 30 s of the owner being seen.
+
+**Proved**: `tests/live/ipv6_relay.sh`, hosts on two LANs by their own kernels, seen from
+the internet with their own addresses, reached from it, from each other and from the
+router, refused an address in use, told when the uplink goes; and the same behind a link
+with no neighbours, which stands in for a modem. `ipv6_relay_test`, `fuzz/nd_message`. No
+provider's network, no real modem and no Windows or phone has been tried with it.
+
+**The live rigs of the carriers can run side by side now**: each had its files under
+`/mnt`, by whose path a process is found, and two at once found each other's.
+
 ## 10.1178 The provider's television reaches the box {#iptv}
 
 Status:  settled 2026-12-31

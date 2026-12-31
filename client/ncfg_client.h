@@ -2152,6 +2152,9 @@ typedef struct {
 	 * networks it is carried to, ", "-joined. */
 	char *iptv_uplink;
 	char *iptv_lan;
+	/* The uplink whose /64 is shared (10.1179), and with which networks, likewise. */
+	char *ipv6_relay_uplink;
+	char *ipv6_relay_lan;
 	/* The networks mDNS is carried between (10.1176), ", "-joined; empty for off. */
 	char *mdns_between;
 	/* Flow offload (0319): "software", "hardware", or empty where it is off. */

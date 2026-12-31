@@ -1167,6 +1167,10 @@ static void the_hostname_policy_round_trips(void)
 	    "interface tv0 { config = \"dhcp\" }\n"
 	    "global {\n\tiptv {\n\t\tlan = [\"lan0\"]\n\t\tuplink = \"tv0\"\n\t}\n}\n",
 	    "and so does a provider's television (10.1178)");
+	round_trips("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "interface wan0 { config = [\"dhcp\", \"slaac\"] }\n"
+	    "global {\n\tipv6_relay {\n\t\tlan = [\"lan0\"]\n\t\tuplink = \"wan0\"\n\t}\n}\n",
+	    "and a /64 shared (10.1179)");
 	round_trips("global {\n\tin_use {\n\t\tnfs = true\n\t\tssh = false\n\t}\n}\n",
 	    "what counts as using a link survives a round trip (10.1042)");
 	stated = rendering_of("global { in_use { ssh = false } }\n");

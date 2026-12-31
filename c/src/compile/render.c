@@ -600,7 +600,8 @@ static void render_control(const ncfg_control_t *control, ncfg_buf_t *body)
 	ncfg_buf_add_text(body, "\t}\n");
 }
 
-/* `upnp { }` or `iptv { }` as written, or nothing where it is off (0310, 10.1178). */
+/* `upnp { }`, `iptv { }` or `ipv6_relay { }` as written, or nothing where it is off (0310,
+ * 10.1178, 10.1179). */
 static void render_upnp(const char *key, const ncfg_upnp_t *upnp, ncfg_buf_t *body)
 {
 	ncfg_render_list_t list;
@@ -822,6 +823,7 @@ static void render_globals(const ncfg_document_t *document, ncfg_buf_t *text)
 	render_remote(&globals->remote, &body);
 	render_upnp("upnp", globals->upnp, &body);
 	render_upnp("iptv", globals->iptv, &body);
+	render_upnp("ipv6_relay", globals->ipv6_relay, &body);
 	render_in_use(globals->in_use, &body);
 	render_connectivity(&globals->connectivity, &body);
 

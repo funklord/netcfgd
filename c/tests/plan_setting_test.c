@@ -403,6 +403,57 @@ static void iptv_is_planned(void)
 	}
 }
 
+/* A /64 shared (10.1179): started, and told what would keep the hosts from the internet. */
+static void ipv6_relay_is_planned(void)
+{
+	static const struct {
+		const char *uplink;
+		int         forwards, translates, listens; /* what is warned of */
+		const char *what;
+	} cases[] = {
+		{ "\"forwarding\":true,\"addressing\":[{\"source\":\"slaac\"}]", 0, 0, 0, "an uplink that does all it needs" },
+		{ "\"addressing\":[{\"source\":\"slaac\"}]", 1, 0, 0, "one that forwards nothing" },
+		{ "\"forwarding\":true,\"nat\":true,\"addressing\":[{\"source\":\"slaac\"}]", 0, 1, 0,
+		    "one that translates IPv6 too" },
+		{ "\"forwarding\":true,\"nat\":true,\"nat_family\":\"ipv4\",\"addressing\":[{\"source\":\"slaac\"}]", 0, 0, 0,
+		    "  and IPv4 alone" },
+		{ "\"forwarding\":true,\"addressing\":[]", 0, 0, 1, "one that does not listen to its router" },
+	};
+	size_t each;
+
+	for (each = 0; each < sizeof(cases) / sizeof(cases[0]); each++) {
+		char             message[NCFG_ERROR_MAX] = "";
+		char             interfaces[512];
+		ncfg_document_t *document;
+		ncfg_observed_t *observed = planfix_observed("\"links\":[" PLANFIX_LINK("lan0", "") ","
+		    PLANFIX_LINK("wan0", "") "]");
+		ncfg_plan_t     *plan = NULL;
+		int              started = 0;
+		size_t           at;
+
+		(void)snprintf(interfaces, sizeof(interfaces),
+		    "{\"name\":\"lan0\",\"forwarding\":true,\"addressing\":[]},{\"name\":\"wan0\",%s}", cases[each].uplink);
+		document = planfix_document(DEVICE("lan0") "," DEVICE("wan0"), interfaces, "", "");
+		if (document && observed) {
+			document->globals.ipv6_relay = calloc(1u, sizeof(*document->globals.ipv6_relay));
+			document->globals.ipv6_relay->uplink = strdup("wan0");
+			document->globals.ipv6_relay->lan = calloc(1u, sizeof(char *));
+			document->globals.ipv6_relay->lan[0] = strdup("lan0");
+			document->globals.ipv6_relay->lan_count = 1u;
+			plan = ncfg_plan_build(document, observed, NULL, message, sizeof(message));
+		}
+		for (at = 0; plan && at < plan->action_count; at++) {
+			started += plan->actions[at].op.kind == NCFG_OP_BACKEND_START &&
+			    plan->actions[at].op.u.backend.kind == NCFG_BACKEND_IPV6_RELAY;
+		}
+		check(started == 1 && !!planfix_warned(plan, "passes no packet of theirs on") == cases[each].forwards &&
+		        !!planfix_warned(plan, "Write `nat = \"ipv4\"`") == cases[each].translates &&
+		        !!planfix_warned(plan, "is not told to listen to it") == cases[each].listens,
+		    cases[each].what);
+		planfix_release(plan, document, observed);
+	}
+}
+
 static void mdns_is_planned(void)
 {
 #define MDNS_RUNS(served) ",\"backends\":[{\"kind\":\"mdns\",\"interface\":\"lan0\"," \
@@ -954,6 +1005,7 @@ int main(void)
 	upnp_is_planned_and_warned();
 	mdns_is_planned();
 	iptv_is_planned();
+	ipv6_relay_is_planned();
 	a_forward_is_reachable_from_inside();
 	the_firewall_is_planned_with_the_table();
 	a_document_that_stops_asking_removes_the_table();

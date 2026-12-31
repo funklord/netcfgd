@@ -107,7 +107,9 @@ typedef enum {
 	/* What carries mDNS between networks (10.1176), started so as well. */
 	NCFG_MAIN_PROGRAM_MDNS,
 	/* And a provider's television to the LANs (10.1178). */
-	NCFG_MAIN_PROGRAM_IPTV
+	NCFG_MAIN_PROGRAM_IPTV,
+	/* And the uplink's /64 to them (10.1179). */
+	NCFG_MAIN_PROGRAM_IPV6_RELAY
 } ncfg_main_program_t;
 
 /*

@@ -38,6 +38,9 @@ done
 	skip "it wants a mount namespace of its own: unshare -rnm"
 work=/mnt
 mount -t tmpfs -o size=16m tmpfs "$work" 2>/dev/null || skip "no tmpfs could be mounted for its files"
+# Of this run alone: a process is found by its configuration's path, and two runs at once
+# would find each other's.
+work="$work/$$"
 
 holders=
 daemon=

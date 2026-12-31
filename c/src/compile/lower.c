@@ -896,13 +896,13 @@ static void check_upnp(ncfg_lower_ctx_t *ctx)
 	if (!upnp || !upnp->uplink) {
 		return;
 	}
-	ctx->source = ctx->upnp_source;
+	ctx->source = ctx->between_source[0];
 	for (at = 0; at < ctx->document->interface_count; at++) {
 		const ncfg_interface_t *interface = &ctx->document->interfaces[at];
 
 		if (interface->name && strcmp(interface->name, upnp->uplink) == 0) {
 			if (!interface->nat.has || !interface->nat.value) {
-				ncfg_diag(ctx, ctx->upnp_span,
+				ncfg_diag(ctx, ctx->between_span[0],
 				    "`upnp` maps ports on `%s`, which does not translate: add `nat = "
 				    "true` to `interface %s`, or name the uplink that has it",
 				    upnp->uplink, upnp->uplink);
@@ -911,7 +911,7 @@ static void check_upnp(ncfg_lower_ctx_t *ctx)
 		}
 	}
 	if (at == ctx->document->interface_count) {
-		ncfg_diag(ctx, ctx->upnp_span,
+		ncfg_diag(ctx, ctx->between_span[0],
 		    "`upnp` maps ports on `%s`, which has no `interface` block; the uplink is "
 		    "the interface with `nat = true`", upnp->uplink);
 	}
@@ -926,11 +926,11 @@ static void check_upnp(ncfg_lower_ctx_t *ctx)
 			}
 		}
 		if (one == ctx->document->interface_count) {
-			ncfg_diag(ctx, ctx->upnp_span,
+			ncfg_diag(ctx, ctx->between_span[0],
 			    "`upnp` listens on `%s`, which has no `interface` block, so it has no "
 			    "address to listen on", upnp->lan[at]);
 		} else if (strcmp(upnp->lan[at], upnp->uplink) == 0) {
-			ncfg_diag(ctx, ctx->upnp_span,
+			ncfg_diag(ctx, ctx->between_span[0],
 			    "`upnp` listens on its own uplink `%s`, which would let anybody on the "
 			    "internet open ports on this router", upnp->uplink);
 		}
@@ -949,35 +949,32 @@ static int has_interface(const ncfg_document_t *document, const char *name)
 	return 0;
 }
 
-/* `iptv` (10.1178) names interfaces of this machine's, each once. */
-static void check_iptv(ncfg_lower_ctx_t *ctx)
+/* `iptv` (10.1178) and `ipv6_relay` (10.1179) name interfaces of this machine's, each once. */
+static void check_between(ncfg_lower_ctx_t *ctx, const char *key, const ncfg_upnp_t *is, size_t which)
 {
-	const ncfg_upnp_t *iptv = ctx->document->globals.iptv;
-	size_t             at;
-	size_t             one;
+	const ncfg_span_t span = ctx->between_span[which];
+	size_t            at;
+	size_t            one;
 
-	if (!iptv || !iptv->uplink) {
+	if (!is || !is->uplink) {
 		return;
 	}
-	ctx->source = ctx->iptv_source;
-	if (iptv->lan_count >= NCFG_CARRIER_LINKS_MAX) {
-		ncfg_diag(ctx, ctx->iptv_span, "`iptv` carries television to at most %u networks",
-		    NCFG_CARRIER_LINKS_MAX - 1u);
+	ctx->source = ctx->between_source[which];
+	if (is->lan_count >= NCFG_CARRIER_LINKS_MAX) {
+		ncfg_diag(ctx, span, "`%s` names at most %u networks", key, NCFG_CARRIER_LINKS_MAX - 1u);
 	}
-	if (!has_interface(ctx->document, iptv->uplink)) {
-		ncfg_diag(ctx, ctx->iptv_span, "`iptv` takes television from `%s`, which has no `interface` block",
-		    iptv->uplink);
+	if (!has_interface(ctx->document, is->uplink)) {
+		ncfg_diag(ctx, span, "the uplink of `%s`, `%s`, has no `interface` block", key, is->uplink);
 	}
-	for (at = 0; at < iptv->lan_count; at++) {
-		if (!has_interface(ctx->document, iptv->lan[at])) {
-			ncfg_diag(ctx, ctx->iptv_span, "`iptv` carries television to `%s`, which has no `interface` "
-			    "block", iptv->lan[at]);
-		} else if (strcmp(iptv->lan[at], iptv->uplink) == 0) {
-			ncfg_diag(ctx, ctx->iptv_span, "`iptv` carries television from `%s` to itself", iptv->uplink);
+	for (at = 0; at < is->lan_count; at++) {
+		if (!has_interface(ctx->document, is->lan[at])) {
+			ncfg_diag(ctx, span, "`%s` names `%s`, which has no `interface` block", key, is->lan[at]);
+		} else if (strcmp(is->lan[at], is->uplink) == 0) {
+			ncfg_diag(ctx, span, "`%s` goes from `%s` to itself", key, is->uplink);
 		}
 		for (one = 0; one < at; one++) {
-			if (strcmp(iptv->lan[one], iptv->lan[at]) == 0) {
-				ncfg_diag(ctx, ctx->iptv_span, "`iptv` names `%s` twice", iptv->lan[at]);
+			if (strcmp(is->lan[one], is->lan[at]) == 0) {
+				ncfg_diag(ctx, span, "`%s` names `%s` twice", key, is->lan[at]);
 			}
 		}
 	}
@@ -2004,7 +2001,8 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	apply_switches(&ctx, switches, switch_count);
 	check_upnp(&ctx);
 	check_mdns(&ctx);
-	check_iptv(&ctx);
+	check_between(&ctx, "iptv", ctx.document->globals.iptv, 1);
+	check_between(&ctx, "ipv6_relay", ctx.document->globals.ipv6_relay, 2);
 	check_shared_radio(&ctx, mesh_spans, mesh_span_count);
 	check_vlan_bridges(&ctx, vlan_points, vlan_point_count);
 	check_login_ports(&ctx, login_points, login_point_count);

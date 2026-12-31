@@ -7,6 +7,7 @@
 #include "ncfg/base.h"
 #include "ncfg/carrier.h"
 #include "ncfg/iptv.h"
+#include "ncfg/ipv6_relay.h"
 #include "ncfg/log.h"
 #include "ncfg/mdns.h"
 #include "ncfg/observed.h"
@@ -26,6 +27,7 @@
 static const ncfg_carrier_t carriers[] = {
 	{ NCFG_BACKEND_MDNS, NCFG_MDNS_PROGRAM_NAME, "mdns_between", "mDNS" },
 	{ NCFG_BACKEND_IPTV, NCFG_IPTV_PROGRAM_NAME, "iptv", "television" },
+	{ NCFG_BACKEND_IPV6_RELAY, NCFG_IPV6_RELAY_PROGRAM_NAME, "ipv6_relay", "IPv6" },
 };
 #define CARRIERS (sizeof(carriers) / sizeof(carriers[0]))
 
@@ -109,6 +111,9 @@ int ncfg_carrier_wanted(const ncfg_carrier_t *carrier, const ncfg_globals_t *glo
 	case NCFG_BACKEND_IPTV:
 		return globals->iptv && uplink_first(globals->iptv->uplink, globals->iptv->lan,
 		    globals->iptv->lan_count, out, out_size);
+	case NCFG_BACKEND_IPV6_RELAY:
+		return globals->ipv6_relay && uplink_first(globals->ipv6_relay->uplink, globals->ipv6_relay->lan,
+		    globals->ipv6_relay->lan_count, out, out_size);
 	default:
 		return 0;
 	}

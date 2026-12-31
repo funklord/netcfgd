@@ -1,6 +1,6 @@
 /*
  * carrier.c -- what is carried between this router's networks, planned (project.md
- * 10.1176, 10.1178, `ncfg/carrier.h`).
+ * 10.1176, 10.1178, 10.1179, `ncfg/carrier.h`).
  *
  * One process of a kind per machine, and a backend op names an interface, so it names the
  * line's first. Nothing is waited for: it finds a link that comes later by itself. Running
@@ -58,6 +58,39 @@ static void warn_iptv(ncfg_builder_t *builder)
 	}
 }
 
+/* What keeps the hosts from the internet although they have addresses; the relay itself
+ * hears and speaks below the firewall. */
+static void warn_ipv6_relay(ncfg_builder_t *builder)
+{
+	const ncfg_upnp_t      *relay = builder->desired->globals.ipv6_relay;
+	const ncfg_interface_t *uplink = ncfg_plan_interface(builder->desired, relay->uplink);
+	size_t                  at;
+
+	for (at = 0; at <= relay->lan_count; at++) {
+		const char             *name = at < relay->lan_count ? relay->lan[at] : relay->uplink;
+		const ncfg_interface_t *interface = ncfg_plan_interface(builder->desired, name);
+
+		if (interface && !(interface->forwarding.has && interface->forwarding.value)) {
+			ncfg_plan_warnf(builder->plan, name, "`ipv6_relay` gives the hosts of the LAN addresses, and %s "
+			    "passes no packet of theirs on. Add `forwarding = true` to its `interface` block", name);
+		}
+	}
+	if (uplink && uplink->nat.has && uplink->nat.value && !uplink->nat_family && !uplink->nat_address) {
+		ncfg_plan_warnf(builder->plan, relay->uplink, "`nat` on %s hides the addresses `ipv6_relay` gives the "
+		    "hosts of the LAN behind this router's own. Write `nat = \"ipv4\"` to leave them theirs",
+		    relay->uplink);
+	}
+	for (at = 0; uplink && at < uplink->addressing_count &&
+	     uplink->addressing[at].kind != NCFG_ADDRESS_SOURCE_SLAAC &&
+	     uplink->addressing[at].kind != NCFG_ADDRESS_SOURCE_REPORTED; at++) {
+	}
+	if (uplink && at == uplink->addressing_count) {
+		ncfg_plan_warnf(builder->plan, relay->uplink, "`ipv6_relay` passes on what the router on %s says, and "
+		    "this machine itself is not told to listen to it, so it has no IPv6 way out to send the hosts' "
+		    "packets by. Add \"slaac\" to %s's `config`", relay->uplink, relay->uplink);
+	}
+}
+
 static void plan_one(ncfg_builder_t *builder, const ncfg_carrier_t *carrier)
 {
 	const ncfg_observed_backend_t *running = NULL;
@@ -82,6 +115,8 @@ static void plan_one(ncfg_builder_t *builder, const ncfg_carrier_t *carrier)
 		warn_mdns(builder);
 	} else if (carrier->backend == NCFG_BACKEND_IPTV) {
 		warn_iptv(builder);
+	} else if (carrier->backend == NCFG_BACKEND_IPV6_RELAY) {
+		warn_ipv6_relay(builder);
 	}
 	memcpy(first, wanted, sizeof(first));
 	first[strcspn(first, " ")] = '\0';

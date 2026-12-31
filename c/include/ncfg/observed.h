@@ -1311,7 +1311,9 @@ typedef enum {
 	 * of them. Appended for the same reason. */
 	NCFG_BACKEND_MDNS,
 	/* What carries a provider's television to the LANs (10.1178), likewise. */
-	NCFG_BACKEND_IPTV
+	NCFG_BACKEND_IPTV,
+	/* What shares the uplink's /64 with the LANs (10.1179), likewise. */
+	NCFG_BACKEND_IPV6_RELAY
 } ncfg_backend_kind_t;
 
 const char *ncfg_backend_kind_name(int kind);

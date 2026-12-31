@@ -91,9 +91,9 @@ default; **systemd-networkd**, often fed by **netplan**; **ifupdown** and
   DHCP server handing out the LAN's addresses, router advertisements,
   printers and televisions found from one network on another (mDNS), a
   provider's television (IPTV), which device uses the internet now, a
-  delegated prefix subnetted onto the interfaces behind it, VLAN-aware
-  bridges, bonds, policy routing and traffic shaping -- on the
-  OpenWrt-sized box it was designed for.
+  delegated prefix subnetted onto the interfaces behind it or a single /64
+  shared with them, VLAN-aware bridges, bonds, policy routing and traffic
+  shaping -- on the OpenWrt-sized box it was designed for.
 - **It shows the change before making it.** `ncfg plan` lists every action in
   order -- add this address, start that client, deny this station -- each
   with the configured value and the observed one that differ. `ncfg explain`

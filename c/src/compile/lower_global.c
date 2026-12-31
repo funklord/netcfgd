@@ -725,21 +725,46 @@ void ncfg_lower_global_key(ncfg_lower_ctx_t *ctx, const ncfg_ast_assignment_t *a
  * nothing else. */
 /*
  * `upnp { lan = [...]; uplink = "..." }` (0310): which interfaces miniupnpd
- * listens on, and the one it maps ports on; and `iptv`, of the same shape
- * (10.1178). Both are needed, so a block with either missing is refused here;
+ * listens on, and the one it maps ports on; and `iptv` and `ipv6_relay`, of the
+ * same shape (10.1178, 10.1179). Both are needed, so a block with either missing is refused here;
  * what the interfaces have to be is asked once every one is lowered
- * (`check_upnp`, `check_iptv` in lower.c).
+ * (`check_upnp`, `check_between` in lower.c).
  */
-static void lower_upnp(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner, int iptv)
+typedef struct {
+	const char *block;
+	const char *article;
+	const char *lan;    /* what each key names */
+	const char *uplink;
+} between_t;
+
+static const between_t between[] = {
+	{ "upnp", "a", "the interfaces clients may ask on", "the one their ports are opened on" },
+	{ "iptv", "an", "the interfaces with a set-top box or television", "the one the provider sends it by" },
+	{ "ipv6_relay", "an", "the interfaces whose hosts are to have IPv6", "the one with the /64 they share" },
+};
+
+static const between_t *between_of(const char *head)
+{
+	size_t at;
+
+	for (at = 0; at < sizeof(between) / sizeof(between[0]); at++) {
+		if (strcmp(between[at].block, head) == 0) {
+			return &between[at];
+		}
+	}
+	return NULL;
+}
+
+static void lower_between(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner, const between_t *is)
 {
 	ncfg_globals_t *globals = &ctx->document->globals;
-	ncfg_upnp_t   **kept = iptv ? &globals->iptv : &globals->upnp;
-	const char     *block = iptv ? "iptv" : "upnp";
+	const size_t    which = (size_t)(is - between);
+	ncfg_upnp_t   **kept = which == 0u ? &globals->upnp : which == 1u ? &globals->iptv : &globals->ipv6_relay;
 	ncfg_upnp_t    *upnp;
 	size_t          i;
 
 	if (*kept) {
-		ncfg_diag(ctx, inner->span, "`%s` is written twice in `global`; write it once", block);
+		ncfg_diag(ctx, inner->span, "`%s` is written twice in `global`; write it once", is->block);
 		return;
 	}
 	upnp = calloc(1u, sizeof(*upnp));
@@ -752,7 +777,7 @@ static void lower_upnp(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner, int
 		const ncfg_ast_assignment_t *assignment;
 
 		if (item->kind != NCFG_AST_ITEM_ASSIGNMENT) {
-			ncfg_diag(ctx, inner->span, "`%s` holds `lan` and `uplink`, and no blocks", block);
+			ncfg_diag(ctx, inner->span, "`%s` holds `lan` and `uplink`, and no blocks", is->block);
 			continue;
 		}
 		assignment = &item->as.assignment;
@@ -774,28 +799,17 @@ static void lower_upnp(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner, int
 			free(upnp->uplink);
 			upnp->uplink = ncfg_as_interface_name(ctx, assignment->value);
 		} else {
-			ncfg_diag(ctx, assignment->span,
-			    iptv ? "`%s` is not an iptv key: `lan` names the interfaces with a set-top box or "
-			           "television, `uplink` the one the provider sends it by"
-			         : "`%s` is not a upnp key: `lan` names the interfaces clients ask on, "
-			           "`uplink` the one ports are mapped on", assignment->key);
+			ncfg_diag(ctx, assignment->span, "`%s` is not %s %s key: `lan` names %s, `uplink` %s",
+			    assignment->key, is->article, is->block, is->lan, is->uplink);
 		}
 	}
 	if (upnp->lan_count == 0u || !upnp->uplink) {
-		ncfg_diag(ctx, inner->span,
-		    iptv ? "`iptv` needs `lan = [\"...\"]`, the interfaces with a set-top box or television, "
-		           "and `uplink = \"...\"`, the one the provider sends it by"
-		         : "`upnp` needs `lan = [\"...\"]`, the interfaces clients may ask on, and "
-		           "`uplink = \"...\"`, the one their ports are opened on");
+		ncfg_diag(ctx, inner->span, "`%s` needs `lan = [\"...\"]`, %s, and `uplink = \"...\"`, %s", is->block,
+		    is->lan, is->uplink);
 	}
 	*kept = upnp;
-	if (iptv) {
-		ctx->iptv_span = inner->span;
-		ctx->iptv_source = ctx->source;
-	} else {
-		ctx->upnp_span = inner->span;
-		ctx->upnp_source = ctx->source;
-	}
+	ctx->between_span[which] = inner->span;
+	ctx->between_source[which] = ctx->source;
 }
 
 /*
@@ -979,8 +993,8 @@ void ncfg_lower_global_block(ncfg_lower_ctx_t *ctx, const ncfg_merged_block_t *b
 			if (strcmp(head, "dns") == 0 || strcmp(head, "control") == 0 ||
 			    strcmp(head, "connectivity") == 0 || strcmp(head, "remote") == 0) {
 				lower_global_sub_block(ctx, &item->as.block);
-			} else if (strcmp(head, "upnp") == 0 || strcmp(head, "iptv") == 0) {
-				lower_upnp(ctx, &item->as.block, strcmp(head, "iptv") == 0);
+			} else if (between_of(head)) {
+				lower_between(ctx, &item->as.block, between_of(head));
 			} else if (strcmp(head, "in_use") == 0) {
 				lower_in_use(ctx, &item->as.block);
 			} else if (strcmp(head, "node") == 0) {

@@ -90,10 +90,8 @@ typedef struct {
 	int                     failed;
 	/* Where `global { upnp { } }` was written, for the refusal that needs
 	 * every interface lowered first (0310). */
-	ncfg_span_t             upnp_span;
-	const char             *upnp_source;
-	ncfg_span_t             iptv_span; /* and `iptv` (10.1178) */
-	const char             *iptv_source;
+	ncfg_span_t             between_span[3]; /* and `iptv`, `ipv6_relay` (10.1178, 10.1179) */
+	const char             *between_source[3];
 	/* And `mdns_between`, for the same (10.1176). */
 	ncfg_span_t             mdns_span;
 	const char             *mdns_source;

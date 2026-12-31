@@ -229,6 +229,8 @@ static void the_name_chooses_the_program(void)
 	    "what carries mDNS is itself");
 	check(ncfg_main_program_for("netcfgd-iptv") == NCFG_MAIN_PROGRAM_IPTV,
 	    "and so is what carries television");
+	check(ncfg_main_program_for("netcfgd-ipv6-relay") == NCFG_MAIN_PROGRAM_IPV6_RELAY,
+	    "and what shares a /64");
 	check(ncfg_main_program_for("ncfgd") == NCFG_MAIN_PROGRAM_NONE,
 	    "a name that is neither is neither");
 	check(ncfg_main_program_for("netcfg") == NCFG_MAIN_PROGRAM_NONE,
@@ -1295,7 +1297,7 @@ static void the_ledger_walks_every_kind(const char *dir)
 	    "and every op but the four asked per kind");
 	check(creates == (size_t)NCFG_KIND_XFRM + 1u,
 	    "and `link.create` once for every interface kind there is");
-	check(backends == ((size_t)NCFG_BACKEND_IPTV + 1u) * 3u,
+	check(backends == ((size_t)NCFG_BACKEND_IPV6_RELAY + 1u) * 3u,
 	    "and each backend kind under each of the three backend verbs");
 	free(text);
 }

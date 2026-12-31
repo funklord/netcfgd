@@ -905,6 +905,9 @@ struct ncfg_globals {
 	/* A provider's television (10.1178): from where, empty for off, and to where. */
 	QString     iptv_uplink;
 	QStringList iptv_lan;
+	/* The uplink whose /64 is shared (10.1179), and with which networks. */
+	QString     ipv6_relay_uplink;
+	QStringList ipv6_relay_lan;
 	/* The networks mDNS is carried between (10.1176); none is off. */
 	QStringList mdns_between;
 	/* Flow offload (0319): "software", "hardware", empty for off. */

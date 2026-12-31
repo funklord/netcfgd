@@ -663,6 +663,42 @@ int main(int argc, char **argv)
 		}
 		QObject::disconnect(listen);
 	}
+	/* The uplink's /64 shared (10.1179), by the same hands. */
+	{
+		const QString relay_file = nat_router.path() + QStringLiteral("/etc/conf.d/50-ipv6-relay.conf");
+		auto         *from = upnp_view.findChild<QComboBox *>(QStringLiteral("global_ipv6_relay_uplink"));
+		auto         *box = upnp_view.findChild<QCheckBox *>(QStringLiteral("global_ipv6_relay_lan0"));
+		QString       said;
+		auto          carried = [&upnp_connection]() {
+			ncfg_globals globals;
+			QString      why;
+
+			(void)upnp_connection.globals(&globals, &why);
+			return globals.ipv6_relay_uplink + QStringLiteral(">") + globals.ipv6_relay_lan.join(QLatin1Char(' '));
+		};
+		auto listen = QObject::connect(&upnp_view, &ncfg_global_view::reported,
+		    [&said](const QString &text) { said = text; });
+
+		check(from && box ? QStringLiteral("offered") : QStringLiteral("<missing>"),
+		    QStringLiteral("offered"), "sharing the uplink's IPv6 network is offered");
+		if (from && box) {
+			from->setEditText(QStringLiteral("wan0"));
+			QMetaObject::invokeMethod(&upnp_view, "set_ipv6_relay");
+			check(said.startsWith(QStringLiteral("tick the networks")) ? QStringLiteral("told") : said,
+			    QStringLiteral("told"), "  with no network ticked it is told");
+			box->setChecked(true);
+			QMetaObject::invokeMethod(&upnp_view, "set_ipv6_relay");
+			settle(upnp_view);
+			check(carried(), QStringLiteral("wan0>lan0"), "  from one link to another it is written");
+			from->setEditText(QString());
+			box->setChecked(false);
+			QMetaObject::invokeMethod(&upnp_view, "set_ipv6_relay");
+			settle(upnp_view);
+			check(carried() + (QFile::exists(relay_file) ? QStringLiteral(" left") : QString()),
+			    QStringLiteral(">"), "  and emptied it is removed, and its file");
+		}
+		QObject::disconnect(listen);
+	}
 	/* 10.787: an empty form is said before the question, not after it. A
 	 * question that did come up is answered No by the timer, so the old
 	 * order fails this check rather than hanging on a box nobody closes. */

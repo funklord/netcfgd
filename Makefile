@@ -3937,6 +3937,8 @@ live:
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/traffic.sh"
 	@# A provider's television, joined in a box's place and forwarded to it. 10.1178.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/iptv.sh"
+	@# One /64 of the provider's shared with two LANs. 10.1179.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/ipv6_relay.sh"
 	@# mDNS carried between two networks, and not to a third. 10.1176.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/mdns.sh"
 	@# Port forwards (0298): applied by ncfg, read back, and a connection from

@@ -52,6 +52,8 @@ const char *const offload_drop_in = "50-offload";
 const char *const mdns_drop_in = "50-mdns";
 /* A provider's television (10.1178), likewise. */
 const char *const iptv_drop_in = "50-iptv";
+/* The uplink's /64 shared with the LANs (10.1179), likewise. */
+const char *const relay_drop_in = "50-ipv6-relay";
 
 /* Hostname, confirm window and drift (10.902), one file each: leaving a
  * field at its default removes the file rather than writing the default out,
@@ -208,33 +210,23 @@ ncfg_global_view::ncfg_global_view(ncfg_connection *connection, QWidget *parent)
 	connect(mdns_button, &QPushButton::clicked, this, &ncfg_global_view::set_mdns);
 
 	/* A provider's television (10.1178): where it comes in, and where the boxes are. */
-	auto *iptv_head = new qtkit_flow_layout(nullptr, 0);
-	auto *iptv_words = new QLabel(tr("Television from the provider, by"), this);
-	iptv_head->addWidget(iptv_words);
-	iptv_uplink = new qtkit_choice_edit(QStringList(), this);
-	iptv_uplink->setObjectName(QStringLiteral("global_iptv_uplink"));
-	iptv_uplink->setPlaceholderText(tr("not carried"));
-	ncfg_wide_enough(iptv_uplink->lineEdit());
-	iptv_uplink->setMinimumWidth(iptv_uplink->lineEdit()->minimumWidth() +
-	                             iptv_uplink->style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 8);
-	iptv_uplink->setToolTip(tr("The link the provider sends television by, as multicast: the internet's, "
-	                           "or one beside it. Empty for no television."));
-	iptv_words->setBuddy(iptv_uplink);
-	iptv_head->addWidget(iptv_uplink);
-	auto *iptv_button = new QPushButton(tr("set television"), this);
-	iptv_button->setObjectName(QStringLiteral("global_set_iptv"));
-	iptv_head->addWidget(iptv_button);
-	layout->addLayout(iptv_head);
-	iptv_row = new QHBoxLayout;
-	auto *iptv_to = new QLabel(tr("to boxes on"), this);
-	iptv_to->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-	iptv_row->addWidget(iptv_to, 0, Qt::AlignTop);
-	iptv_lan = new ncfg_word_checks(QStringList(), QStringLiteral("global_iptv"), this);
-	iptv_lan->setToolTip(tr("The networks with a set-top box or a television. A channel is sent only to "
-	                        "those where it is watched."));
-	iptv_row->addWidget(iptv_lan, 1);
-	layout->addLayout(iptv_row);
-	connect(iptv_button, &QPushButton::clicked, this, &ncfg_global_view::set_iptv);
+	add_between(layout, &iptv, QStringLiteral("iptv"), tr("Television from the provider, by"),
+	    tr("not carried"),
+	    tr("The link the provider sends television by, as multicast: the internet's, "
+	       "or one beside it. Empty for no television."),
+	    tr("set television"), tr("to boxes on"),
+	    tr("The networks with a set-top box or a television. A channel is sent only to "
+	       "those where it is watched."));
+	connect(iptv.button, &QPushButton::clicked, this, &ncfg_global_view::set_iptv);
+	/* The /64 of an uplink where no prefix is delegated (10.1179). */
+	add_between(layout, &relay, QStringLiteral("ipv6_relay"), tr("IPv6 where the provider gives one "
+	                                                             "network only, of"),
+	    tr("not shared"),
+	    tr("The link to the internet, where the provider hands out no prefix for the networks "
+	       "behind this router: a mobile connection, or a router behind another. Their hosts "
+	       "then take addresses in the link's own network. Empty where each has its own."),
+	    tr("set IPv6"), tr("to hosts on"), tr("The networks whose hosts are to have IPv6 that way."));
+	connect(relay.button, &QPushButton::clicked, this, &ncfg_global_view::set_ipv6_relay);
 
 	auto *offload_row = new qtkit_flow_layout(nullptr, 0);
 	offload = new qtkit_combo_box(this);
@@ -468,7 +460,8 @@ void ncfg_global_view::show_globals(const ncfg_global_read &got)
 	upnp_ours = false;
 	offload_ours = false;
 	mdns_ours = false;
-	iptv_ours = false;
+	iptv.ours = false;
+	relay.ours = false;
 	hostname_ours = false;
 	confirm_ours = false;
 	drift_ours = false;
@@ -480,7 +473,8 @@ void ncfg_global_view::show_globals(const ncfg_global_read &got)
 			pinned = pinned || file.name == QLatin1String(country_drop_in);
 			upnp_ours = upnp_ours || file.name == QLatin1String(upnp_drop_in);
 			mdns_ours = mdns_ours || file.name == QLatin1String(mdns_drop_in);
-			iptv_ours = iptv_ours || file.name == QLatin1String(iptv_drop_in);
+			iptv.ours = iptv.ours || file.name == QLatin1String(iptv_drop_in);
+			relay.ours = relay.ours || file.name == QLatin1String(relay_drop_in);
 			offload_ours = offload_ours || file.name == QLatin1String(offload_drop_in);
 			hostname_ours = hostname_ours || file.name == QLatin1String(hostname_drop_in);
 			confirm_ours = confirm_ours || file.name == QLatin1String(confirm_drop_in);
@@ -533,7 +527,8 @@ void ncfg_global_view::show_globals(const ncfg_global_read &got)
 	in_use_ssh->setCurrentIndex(qMax(0, in_use_ssh->findData(globals.in_use_ssh)));
 	in_use_estate->setCurrentIndex(qMax(0, in_use_estate->findData(globals.in_use_estate)));
 	upnp_uplink->set_choices(got.links);
-	iptv_uplink->set_choices(got.links);
+	iptv.uplink->set_choices(got.links);
+	relay.uplink->set_choices(got.links);
 	if (got.lans != upnp_lan_words) {
 		auto *made = new ncfg_word_checks(got.lans, QStringLiteral("global_upnp_lan"), this);
 
@@ -549,17 +544,15 @@ void ncfg_global_view::show_globals(const ncfg_global_read &got)
 		delete mdns_between;
 		mdns_between = networks;
 
-		auto *boxes = new ncfg_word_checks(got.lans, QStringLiteral("global_iptv"), this);
-
-		boxes->setToolTip(iptv_lan->toolTip());
-		iptv_row->replaceWidget(iptv_lan, boxes);
-		delete iptv_lan;
-		iptv_lan = boxes;
+		remake_between(&iptv, got.lans);
+		remake_between(&relay, got.lans);
 		upnp_lan_words = got.lans;
 	}
 	mdns_between->set_chosen(globals.mdns_between);
-	iptv_uplink->setText(globals.iptv_uplink);
-	iptv_lan->set_chosen(globals.iptv_lan);
+	iptv.uplink->setText(globals.iptv_uplink);
+	iptv.lan->set_chosen(globals.iptv_lan);
+	relay.uplink->setText(globals.ipv6_relay_uplink);
+	relay.lan->set_chosen(globals.ipv6_relay_lan);
 	upnp_on = !globals.upnp_uplink.isEmpty();
 	upnp_button->setText(upnp_on ? QStringLiteral("turn UPnP off")
 	                             : QStringLiteral("turn UPnP on"));
@@ -597,6 +590,10 @@ void ncfg_global_view::show_globals(const ncfg_global_read &got)
 		    globals.iptv_uplink.isEmpty() ? tr("not carried")
 		                                  : tr("from %1 to %2").arg(globals.iptv_uplink,
 		                                        globals.iptv_lan.join(QStringLiteral(", "))) },
+		{ tr("IPv6 network shared"),
+		    globals.ipv6_relay_uplink.isEmpty() ? tr("none")
+		                                        : tr("%1's, with %2").arg(globals.ipv6_relay_uplink,
+		                                              globals.ipv6_relay_lan.join(QStringLiteral(", "))) },
 		{ QStringLiteral("flow offload"),
 		    globals.flow_offload.isEmpty() ? QStringLiteral("off") : globals.flow_offload },
 		{ QStringLiteral("on drift"), globals.on_drift },
@@ -840,27 +837,83 @@ void ncfg_global_view::set_mdns()
 	                     : tr("found across %1").arg(chosen.join(QStringLiteral(", "))));
 }
 
-void ncfg_global_view::set_iptv()
+void ncfg_global_view::add_between(QBoxLayout *layout, between_row *is, const QString &name,
+    const QString &words, const QString &off, const QString &uplink_tip, const QString &button,
+    const QString &to, const QString &lan_tip)
 {
-	const QString     uplink = iptv_uplink->text().trimmed();
-	const QStringList chosen = iptv_lan->chosen();
+	auto *head = new qtkit_flow_layout(nullptr, 0);
+	auto *head_words = new QLabel(words, this);
+
+	is->name = name;
+	head->addWidget(head_words);
+	is->uplink = new qtkit_choice_edit(QStringList(), this);
+	is->uplink->setObjectName(QStringLiteral("global_%1_uplink").arg(name));
+	is->uplink->setPlaceholderText(off);
+	ncfg_wide_enough(is->uplink->lineEdit());
+	is->uplink->setMinimumWidth(is->uplink->lineEdit()->minimumWidth() +
+	                            is->uplink->style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 8);
+	is->uplink->setToolTip(uplink_tip);
+	head_words->setBuddy(is->uplink);
+	head->addWidget(is->uplink);
+	is->button = new QPushButton(button, this);
+	is->button->setObjectName(QStringLiteral("global_set_%1").arg(name));
+	head->addWidget(is->button);
+	layout->addLayout(head);
+	is->row = new QHBoxLayout;
+	auto *to_words = new QLabel(to, this);
+	to_words->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+	is->row->addWidget(to_words, 0, Qt::AlignTop);
+	is->lan = new ncfg_word_checks(QStringList(), QStringLiteral("global_%1").arg(name), this);
+	is->lan->setToolTip(lan_tip);
+	is->row->addWidget(is->lan, 1);
+	layout->addLayout(is->row);
+}
+
+void ncfg_global_view::remake_between(between_row *is, const QStringList &links)
+{
+	auto *made = new ncfg_word_checks(links, QStringLiteral("global_%1").arg(is->name), this);
+
+	made->setToolTip(is->lan->toolTip());
+	is->row->replaceWidget(is->lan, made);
+	delete is->lan;
+	is->lan = made;
+}
+
+void ncfg_global_view::write_between(const between_row &is, const char *file, const QString &no_uplink,
+    const QString &no_lan, const QString &said_off, const QString &said)
+{
+	const QString     uplink = is.uplink->text().trimmed();
+	const QStringList chosen = is.lan->chosen();
 
 	if (uplink.isEmpty() != chosen.isEmpty()) {
-		emit reported(uplink.isEmpty()
-		        ? tr("say which link the provider sends television by, or tick no network")
-		        : tr("tick the networks with a box, or say no link to carry nothing"));
+		emit reported(uplink.isEmpty() ? no_uplink : no_lan);
 		return;
 	}
 	if (uplink.contains(QLatin1Char('"')) || uplink.contains(QLatin1Char('\\'))) {
 		emit reported(tr("a link's name holds no quote"));
 		return;
 	}
-	write_choice(iptv_drop_in, iptv_ours, "iptv",
+	write_choice(file, is.ours, is.name.toLatin1().constData(),
 	    uplink.isEmpty() ? QString()
 	                     : QStringLiteral("{\n\t\tuplink = \"%1\"\n\t\tlan = [\"%2\"]\n\t}")
 	                           .arg(uplink, chosen.join(QStringLiteral("\", \""))),
-	    uplink.isEmpty() ? tr("no television is carried")
-	                     : tr("television from %1 to %2").arg(uplink, chosen.join(QStringLiteral(", "))));
+	    uplink.isEmpty() ? said_off : said.arg(uplink, chosen.join(QStringLiteral(", "))));
+}
+
+void ncfg_global_view::set_iptv()
+{
+	write_between(iptv, iptv_drop_in,
+	    tr("say which link the provider sends television by, or tick no network"),
+	    tr("tick the networks with a box, or say no link to carry nothing"), tr("no television is carried"),
+	    tr("television from %1 to %2"));
+}
+
+void ncfg_global_view::set_ipv6_relay()
+{
+	write_between(relay, relay_drop_in,
+	    tr("say which link's IPv6 network is shared, or tick no network"),
+	    tr("tick the networks to share it with, or say no link to share nothing"),
+	    tr("no IPv6 network is shared"), tr("the IPv6 network of %1 is shared with %2"));
 }
 
 void ncfg_global_view::set_offload()

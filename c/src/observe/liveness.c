@@ -147,6 +147,7 @@ static int backend_pid_file(const ncfg_observed_backend_t *backend, const char *
 		break;
 	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_IPTV:
+	case NCFG_BACKEND_IPV6_RELAY:
 		named = ncfg_carrier_pid_path(ncfg_carrier_of((int)backend->kind), run_dir, path, sizeof(path), NULL, 0);
 		break;
 	case NCFG_BACKEND_STATION:
@@ -182,6 +183,7 @@ static pid_t pid_of_backend(const ncfg_observed_backend_t *backend, const char *
 		return ncfg_station_running_pid(run_dir, backend->interface);
 	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_IPTV:
+	case NCFG_BACKEND_IPV6_RELAY:
 		return ncfg_carrier_running_pid(ncfg_carrier_of((int)backend->kind), run_dir); /* the same */
 	case NCFG_BACKEND_LINK_LOCAL:
 		/*

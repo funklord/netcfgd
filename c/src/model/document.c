@@ -3126,6 +3126,8 @@ static const ncfg_field_t globals_fields[] = {
 	    .element_size = sizeof(ncfg_upnp_t), .offset = offsetof(ncfg_globals_t, upnp) },
 	{ .name = "iptv", .kind = NCFG_F_OPT_STRUCT, .type = &upnp_type,
 	    .element_size = sizeof(ncfg_upnp_t), .offset = offsetof(ncfg_globals_t, iptv) },
+	{ .name = "ipv6_relay", .kind = NCFG_F_OPT_STRUCT, .type = &upnp_type,
+	    .element_size = sizeof(ncfg_upnp_t), .offset = offsetof(ncfg_globals_t, ipv6_relay) },
 	/* Absent when off, as `upnp` is. */
 	{ .name = "mdns_between", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_globals_t, mdns_between),

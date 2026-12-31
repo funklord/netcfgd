@@ -45,6 +45,7 @@
 
 class qtkit_choice_edit;
 struct ncfg_global_read;
+class QBoxLayout;
 class QComboBox;
 class QHBoxLayout;
 class QLabel;
@@ -86,6 +87,8 @@ private slots:
 	/* Carry a provider's television from the uplink to the networks ticked (10.1178), or
 	 * remove this tab's file for neither. */
 	void set_iptv();
+	/* Share the uplink's /64 with the networks ticked (10.1179), likewise. */
+	void set_ipv6_relay();
 	/* Write the flow offload chosen, or remove this tab's file for off. */
 	void set_offload();
 	/* The hostname chosen: left alone, the lease's, or the name typed. */
@@ -136,11 +139,25 @@ private:
 	ncfg_word_checks *mdns_between;
 	QHBoxLayout      *mdns_row = nullptr;
 	bool              mdns_ours = false;
-	/* And the ones a provider's television is carried to, likewise. */
-	qtkit_choice_edit *iptv_uplink;
-	ncfg_word_checks  *iptv_lan;
-	QHBoxLayout       *iptv_row = nullptr;
-	bool               iptv_ours = false;
+	/* A provider's television (10.1178) and a shared /64 (10.1179): the link it comes by,
+	 * and the networks it goes to, made again likewise. */
+	struct between_row {
+		QString            name; /* the block's in `global`, and in the widgets' names */
+		qtkit_choice_edit *uplink = nullptr;
+		QPushButton       *button = nullptr;
+		ncfg_word_checks  *lan = nullptr;
+		QHBoxLayout       *row = nullptr;
+		bool               ours = false;
+	};
+	between_row iptv;
+	between_row relay;
+	void add_between(QBoxLayout *layout, between_row *is, const QString &name, const QString &words,
+	    const QString &off, const QString &uplink_tip, const QString &button, const QString &to,
+	    const QString &lan_tip);
+	void remake_between(between_row *is, const QStringList &links);
+	/* Written, or this tab's file removed for neither; refused with one and not the other. */
+	void write_between(const between_row &is, const char *file, const QString &no_uplink,
+	    const QString &no_lan, const QString &said_off, const QString &said);
 	QComboBox       *offload;
 	QPushButton     *offload_button;
 	/* Whether `50-offload` was there at the last refresh: off removes it. */

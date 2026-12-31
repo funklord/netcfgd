@@ -756,6 +756,12 @@ static void global_cases(void)
 	    "global { iptv { lan = [\"lan0\", \"lan0\"]; uplink = \"tv0\" } }\n", "twice", "  and to one twice");
 	refuses("global { iptv { lan = \"lan0\"; uplink = \"tv0\"; group = \"x\" } }\n", "not an iptv key",
 	    "  and a key it does not have");
+	/* The uplink's /64 shared (10.1179), by the same rules in its own name. */
+	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "global { ipv6_relay { uplink = \"lan0\" } }\n", "`ipv6_relay` needs `lan", "a /64 shared with nobody is refused");
+	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
+	    "global { ipv6_relay { lan = \"lan0\"; uplink = \"wan0\" } }\n", "the uplink of `ipv6_relay`, `wan0`",
+	    "  and one of a link the document does not have");
 	/* mDNS between networks (10.1176): two or more, each once, each ours, none out. */
 	refuses("interface lan0 { config = \"192.168.7.1/24\" }\n"
 	    "global { mdns_between = [\"lan0\"] }\n", "two interfaces or more",
@@ -3956,9 +3962,9 @@ static void interface_cases(void)
  *
  *   - `mdns_between` names two networks, and one with no `interface` block is
  *     refused on purpose (10.1176).
- *   - `iptv` names an uplink and a LAN, likewise (10.1178).
+ *   - `iptv` names an uplink and a LAN, likewise (10.1178), and `ipv6_relay` (10.1179).
  *
- * All twelve are correct as documentation and meaningless in isolation. A gate
+ * All thirteen are correct as documentation and meaningless in isolation. A gate
  * that silently tolerated "anything that does not compile" would tolerate the
  * next real error too. `tool/example_gate.py` keeps the same list.
  */
@@ -3979,6 +3985,7 @@ static const char *const expected_incomplete[] = {
 	"global {\n\tcable_and_wifi = \"switch\"",
 	/* The networks each names, every one an `interface` block's (10.1176, 10.1178). */
 	"global {\n\tiptv {",
+	"global {\n\tipv6_relay {",
 	"global {\n\tmdns_between = [",
 	/* Its interface and its firewall are the blocks above it (10.1066). */
 	"translation \"wan0\" {",

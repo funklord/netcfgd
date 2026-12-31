@@ -608,6 +608,27 @@
 #	}
 #}
 
+# IPV6 WHERE THE PROVIDER GIVES ONE /64 and delegates no prefix: a mobile
+# connection, a router behind another router, a rented server's network. The
+# hosts on `lan` then take addresses in the uplink's own /64, and are reached
+# and seen by them, with nothing translated. Where the provider does delegate,
+# `prefix_delegation` and `advertise` give each LAN its own, and this is not
+# wanted.
+#
+#   - Each interface named needs `forwarding = true`, and the uplink "slaac"
+#     in its `config`. `nat = true` would hide the addresses again: write
+#     `nat = "ipv4"`. The plan says so of each.
+#   - The hosts are on the internet by their own addresses, so a firewall
+#     whose forward chain drops by default is what keeps strangers from them.
+#   - DHCPv6 is not relayed: a host makes its own address.
+
+#global {
+#	ipv6_relay {
+#		uplink = "wan0"
+#		lan    = ["lan0"]
+#	}
+#}
+
 # MDNS BETWEEN NETWORKS, so a phone on one finds the printer, television or
 # speaker on another: AirPlay, Chromecast and network printers are found by
 # questions asked of every device on a link, which no router passes on. Two

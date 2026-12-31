@@ -93,6 +93,7 @@ EXPECTED_INCOMPLETE = {
 	'global {\n\tcable_and_wifi = "switch"',
 	# The networks each names, every one an `interface` block's (10.1176, 10.1178).
 	'global {\n\tiptv {',
+	'global {\n\tipv6_relay {',
 	'global {\n\tmdns_between = [',
 	# Joins the interface in the block above it (10.1066).
 	'translation "wan0" {',
