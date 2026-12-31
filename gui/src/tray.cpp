@@ -956,11 +956,19 @@ QStringList ncfg_tray::rebuild_vpns(const QList<ncfg_link_row> &links,
 		    device.kind != QLatin1String("xfrm")) {
 			continue;
 		}
-		const bool is_on = vpn_is_on(device.name, device.kind, links);
-		QAction *action = vpn_menu->addAction(device.name);
+		/* One held off where this machine is (10.1186) is on and says so: unticked, the
+		 * next press would only turn on what is on. */
+		QString held;
+		for (const ncfg_link_row &link : links) {
+			held = link.name == device.name ? ncfg_link_held_off_shown(link) : held;
+		}
+		const bool is_up = held.isEmpty() && vpn_is_on(device.name, device.kind, links);
+		const bool is_on = is_up || !held.isEmpty();
+		QAction *action = vpn_menu->addAction(held.isEmpty() ? device.name
+		    : tr("%1 -- %2").arg(device.name, held));
 		action->setCheckable(true);
 		action->setChecked(is_on);
-		if (is_on) {
+		if (is_up) {
 			on << device.name;
 		}
 		const QString name = device.name;

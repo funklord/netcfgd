@@ -1082,6 +1082,14 @@ void ncfg_cli_print_status(const ncfg_observed_t *observed)
 
 		ncfg_out_writef("%s %s%s mtu %lld\n", link->name, state, carrier,
 		    (long long)link->mtu);
+		if (ncfg_observed_held_off(observed, link->name)) {
+			char said[256];
+			char drawn[512];
+
+			ncfg_held_off_says(ncfg_observed_held_off(observed, link->name), said, sizeof(said));
+			(void)ncfg_fuzznet_shown(said, strlen(said), drawn, sizeof(drawn));
+			ncfg_out_writef("    on, and %s\n", drawn);
+		}
 		for (one = 0; one < observed->address_count; one++) {
 			const ncfg_observed_address_t *address = &observed->addresses[one];
 

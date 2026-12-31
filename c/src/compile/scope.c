@@ -441,6 +441,8 @@ static const struct {
 	{ NCFG_BLOCK_INTERFACE, "zone", 0x00020032u },
 	/* Source NAT to a fixed address, beside `nat` (10.1007). */
 	{ NCFG_BLOCK_INTERFACE, "nat_address", 0x00020033u },
+	/* Where a tunnel is not wanted (10.1186). */
+	{ NCFG_BLOCK_INTERFACE, "away_from", 0x00020034u },
 
 	/*
 	 * network -- estate-wide entire but for its hooks, so everything the

@@ -176,6 +176,15 @@ int main(int argc, char **argv)
 		      "one whose link is up is on");
 		check(!ncfg_tray::vpn_is_on(office.name, QStringLiteral("xfrm"), { office }),
 		      "but an IPsec one once its connection brought an address");
+		/* One held off where this machine is (10.1186) says why, in the menu. */
+		check(ncfg_link_held_off_shown(office).isEmpty(), "one that is on says nothing more");
+		office.held_off = QStringLiteral("place");
+		office.held_off_at = QStringLiteral("Home");
+		check(ncfg_link_held_off_shown(office) == QStringLiteral("not needed at Home"),
+		      "one not wanted here says where it is");
+		office.held_off = QStringLiteral("sign_in");
+		check(ncfg_link_held_off_shown(office) == QStringLiteral("waits until Home is signed in"),
+		      "and one waiting for a sign-in says that");
 	}
 	check(ncfg_tray::line_for(at(ncfg_rung_local, "")) ==
 	          QStringLiteral("connected, no default route"),

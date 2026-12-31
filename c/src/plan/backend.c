@@ -170,8 +170,8 @@ static int backend_wanted(const ncfg_builder_t *builder, const ncfg_observed_bac
 
 	/* An interface held down has nothing running on it: what does raises the link
 	 * again, or waits on one that is not coming (project.md 10.977). */
-	if (interface && !interface->enabled) {
-		*field = "enabled";
+	if (interface && !ncfg_interface_wanted(builder->observed, interface)) {
+		*field = interface->enabled ? "away_from" : "enabled";
 		return 0;
 	}
 	switch (backend->kind) {

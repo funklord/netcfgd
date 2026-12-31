@@ -2891,7 +2891,8 @@ int ncfg_reconcile_host_wide(const ncfg_document_t *document);
  * `ncfg_reconcile_restrict` asks the question per action instead of searching
  * a vector it was handed.
  *
- * Two exceptions, and neither is drift. An interface with a `preference` is
+ * Three exceptions, and none is drift. A tunnel with `away_from` goes down and up
+ * as the machine moves (10.1186), which is what was asked. An interface with a `preference` is
  * always reconciled, because losing carrier is the configuration's own
  * meaning changing rather than something else moving the machine -- a laptop
  * that announces "your cable is out" while still routing down it is not the
@@ -2901,7 +2902,7 @@ int ncfg_reconcile_host_wide(const ncfg_document_t *document);
  * answer would have the cycle planned and then dropped, with the machine
  * sitting on a source nothing ever selected.
  *
- * A third is per action rather than per interface, and is in
+ * A fourth is per action rather than per interface, and is in
  * `ncfg_reconcile_restrict`: a **`station.steer`** is always kept (10.595
  * item 2). The document's `steering` block asks for exactly that continuous
  * behaviour, it puts back nothing somebody changed by hand, and dropping it

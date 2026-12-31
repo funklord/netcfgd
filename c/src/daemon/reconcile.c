@@ -190,8 +190,9 @@ int ncfg_reconcile_reconciles(const ncfg_document_t *document, const ncfg_sims_t
 		if (!one->name || strcmp(one->name, interface) != 0) {
 			continue;
 		}
-		/* The two exceptions, neither of which is drift: see the header. */
-		if (ncfg_sims_is_pending(sims, interface) || one->preference.has) {
+		/* The three exceptions, none of which is drift: see the header. */
+		if (ncfg_sims_is_pending(sims, interface) || one->preference.has ||
+		    one->away_from_count != 0u) {
 			return 1;
 		}
 		if (ncfg_reconcile_policy_for(document, interface) ==

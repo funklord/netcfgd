@@ -907,6 +907,22 @@
       "value": "up"
     }
   ],
+  "held_off": [
+    {
+      "interface": "wg0",
+      "why": "place",
+      "at": "n-office"
+    },
+    {
+      "interface": "wg1",
+      "why": "sign_in",
+      "at": "n-office"
+    },
+    {
+      "interface": "wg2",
+      "why": "no_way_out"
+    }
+  ],
   "hostname": "host.example",
   "address_proto_supported": true,
   "has_nameserver": true,

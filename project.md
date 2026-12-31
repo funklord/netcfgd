@@ -7185,6 +7185,46 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1186 A VPN is on by itself away from home {#tunnel-away-from}
+
+Status:  settled 2026-12-31
+Decides: tunnel-away-from
+
+`away_from = ["Home", "eth0"]` in the `interface` block of a WireGuard or OpenVPN device names
+where the tunnel is **not** wanted; anywhere else it is up. A person who wants a VPN on other
+people's networks had to remember to turn it on, on the network where forgetting costs most.
+The places are named rather than the networks to be protected from, since the unknown network
+is the one to protect against: a place netcfgd does not recognise has the tunnel up.
+
+An entry is a `network`'s id or an interface, which stands for whatever its cable is plugged
+into. **Where the machine is, is its way out**: the default route of the lowest metric, IPv4's
+first, and never a tunnel's own. With no way out at all the tunnel stays as it is, so a roam
+between two access points does not take it down and up.
+
+**It waits for a sign-in.** A tunnel that takes all traffic would swallow the probe that finds a
+captive portal and the page that lets one through, so on a new network it is held off until the
+check has answered, and while a portal stands.
+
+**The observation carries it**, `held_off: [{interface, why, at}]`, worked out beside the
+connectivity it is made of, so the plan, `ncfg status`, the window and the tray say the same.
+The tunnel is taken down and put up through the plan as `enabled` is, and by the daemon without
+being asked whatever `on_drift` says: going down at home is what the file asks for, as a
+interface's `preference` is.
+
+**Turned off is off everywhere.** `enabled = false`, and the `switch` that `ncfg tunnel down`
+writes (0329), win at every place; `tunnel up` takes that back and leaves the places to decide,
+saying so where the tunnel stays down. *Rejected: `tunnel up` at home forcing the tunnel up
+there*, which made one press mean two things by place, and left a pin nobody would remember by
+the next journey. Whoever wants it up at home removes the place.
+
+**Rejected: telling a home network by its gateway's or access point's address.** An address in
+the clear is as easily imitated as a name, and breaks when the router is replaced. A network
+with a passphrase is hard to imitate, one without is not, and the plan warns of an open one
+named here, as it does of an entry that is no network and no interface. A cable's name trusts
+whoever owns the socket, which is why naming it is a choice.
+
+Proved by `tests/live/vpn_switch.sh`, which moves the way out under a real WireGuard link.
+
 ## 10.1185 A metered network is told to those who ask {#metered-told}
 
 Status:  settled 2026-12-31

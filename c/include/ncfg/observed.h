@@ -1746,6 +1746,21 @@ typedef struct {
 	char *value;
 } ncfg_observed_hook_state_t;
 
+/* Why a tunnel with `away_from` is not wanted now (10.1186). */
+typedef enum {
+	NCFG_HELD_OFF_PLACE,     /* the machine goes out by one of the places named */
+	NCFG_HELD_OFF_SIGN_IN,   /* whether this network wants a sign-in is not known, or it does */
+	NCFG_HELD_OFF_NO_WAY_OUT /* there is no way out, and it was not up */
+} ncfg_held_off_t;
+
+typedef struct {
+	char *interface;
+	int   why; /* ncfg_held_off_t */
+	/* The place, by its name in `away_from`, or the interface waited for. NULL
+	 * where there is no way out. */
+	char *at;
+} ncfg_observed_held_off_t;
+
 /* ------------------------------------------------------------------------ *
  * The observation
  * ------------------------------------------------------------------------ */
@@ -1888,6 +1903,10 @@ typedef struct {
 	 * thing with a different value in it (0064, 0068). */
 	ncfg_observed_hook_state_t *hook_state;
 	size_t                      hook_state_count;
+	/* The tunnels that stay down where the machine is (10.1186), worked out by
+	 * `ncfg_observe_derive`. Omitted when empty. */
+	ncfg_observed_held_off_t   *held_off;
+	size_t                      held_off_count;
 	/* NULL where it could not be read, which is a container with no
 	 * `/proc/sys`. Nothing is planned on a NULL: a hostname netcfgd cannot see
 	 * is one it cannot tell whether it has already set. */
@@ -2541,5 +2560,17 @@ int ncfg_presence_of_network(int hidden, int associated, int seen_has, int seen)
  * classifies such a link by its kernel kind instead of guessing.
  */
 int ncfg_link_category_of(const ncfg_observed_link_t *link, const ncfg_document_t *document);
+
+/* The entry saying why the tunnel `interface` stays down where the machine is, or NULL. */
+const ncfg_observed_held_off_t *ncfg_observed_held_off(const ncfg_observed_t *observed,
+    const char *interface);
+
+/* That entry in words, to follow the tunnel's name: "stays down while this machine is at
+ * Home". "" for NULL. */
+void ncfg_held_off_says(const ncfg_observed_held_off_t *held, char *out, size_t out_size);
+
+/* Whether `interface` is to be up now: `enabled`, and not a tunnel held off where the
+ * machine is (10.1186). What asks `enabled` alone asks what the file says. */
+int ncfg_interface_wanted(const ncfg_observed_t *observed, const ncfg_interface_t *interface);
 
 #endif /* NCFG_OBSERVED_H */

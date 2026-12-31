@@ -1082,6 +1082,28 @@ static void check_mdns(ncfg_lower_ctx_t *ctx)
 	}
 }
 
+/* `away_from` (10.1186) is for a tunnel netcfgd raises itself; an IPsec one is
+ * strongSwan's to bring up, and taking anything else down strands the machine. */
+static void check_away(ncfg_lower_ctx_t *ctx)
+{
+	size_t at;
+
+	for (at = 0; at < ctx->document->interface_count; at++) {
+		const ncfg_interface_t *interface = &ctx->document->interfaces[at];
+		const ncfg_device_t    *device = ncfg_document_device(ctx->document, interface->name);
+
+		if (interface->away_from_count == 0u || (device &&
+		    (device->kind.kind == (int)NCFG_KIND_WIREGUARD ||
+		    device->kind.kind == (int)NCFG_KIND_OPENVPN))) {
+			continue;
+		}
+		ctx->source = ctx->away_source;
+		ncfg_diag(ctx, ctx->away_span, "`away_from` takes `%s` down at the places it names, and only a "
+		    "WireGuard or OpenVPN tunnel is taken down so: `%s` is neither", interface->name,
+		    interface->name);
+	}
+}
+
 static void check_linksets(ncfg_lower_ctx_t *ctx, const deferred_t *spans, size_t count)
 {
 	const ncfg_document_t *document = ctx->document;
@@ -2063,6 +2085,7 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	apply_switches(&ctx, switches, switch_count);
 	check_upnp(&ctx);
 	check_mdns(&ctx);
+	check_away(&ctx);
 	check_between(&ctx, "iptv", ctx.document->globals.iptv, 1);
 	check_between(&ctx, "ipv6_relay", ctx.document->globals.ipv6_relay, 2);
 	check_shared_radio(&ctx, mesh_spans, mesh_span_count);

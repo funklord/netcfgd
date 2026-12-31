@@ -174,6 +174,9 @@ struct ncfg_link_row {
 	/* The prefixes an upstream delegated over this link, comma-joined;
 	 * empty where none. */
 	QString delegated;
+	/* A tunnel turned on that stays down here (10.1186), as `ncfg_link_t` has it. */
+	QString held_off;
+	QString held_off_at;
 	int     mtu = 0;
 	/* Whether the wifi tab should offer this one. Answered below the seam so
 	 * that the rule lives with the other models rather than in a table. */
@@ -218,6 +221,11 @@ QString ncfg_link_state_shown(const ncfg_link_row &link);
  * prefix is not an address on this link, it is what the router hands on.
  */
 QString ncfg_link_addresses_shown(const ncfg_link_row &link);
+/* A config file's string, quoted and escaped as its lexer reads one. */
+QString ncfg_config_quoted(const QString &text);
+/* Why a tunnel that is on is down where this machine is (10.1186), a few words for a menu
+ * or a table; empty where none is held off. */
+QString ncfg_link_held_off_shown(const ncfg_link_row &link);
 
 /*
  * The hardware cell for a link (10.1035): who made its card and what it is,
@@ -1050,6 +1058,8 @@ struct ncfg_interface_config {
 	QList<forward> port_forwards;
 	QString ipv6_token;
 	QString zone;
+	/* The places a tunnel is not wanted at (10.1186). */
+	QStringList away_from;
 	QString nat_address; /* empty: a masquerade (10.1007) */
 	bool    nat_ipv4_only = false; /* IPv6 goes out as it is (10.1071) */
 	QString guard;

@@ -3883,6 +3883,32 @@ static void a_link_knows_a_phone_shares_its_connection(void)
 	staged_close(&staged);
 }
 
+/* 10.1186: a tunnel turned on that stays down where this machine is. */
+static void a_link_knows_why_its_tunnel_is_held_off(void)
+{
+	struct staged staged;
+	char err[NCFG_ERROR_MAX] = "";
+	ncfg_links_t links;
+
+	if (!staged_open(&staged, "an answer with a tunnel held off can be staged",
+	        "{\"response\":\"status\",\"links\":["
+	        "{\"name\":\"wg0\",\"index\":2,\"kind\":\"wireguard\"},"
+	        "{\"name\":\"wg1\",\"index\":3,\"kind\":\"wireguard\"}],"
+	        "\"addresses\":[],\"routes\":[],\"reports\":[],"
+	        "\"held_off\":[{\"interface\":\"wg0\",\"why\":\"place\",\"at\":\"Home\"}]}\n")) {
+		return;
+	}
+	if (ncfg_client_links(staged.client, &links, err, sizeof(err)) && links.count == 2u) {
+		equals("a tunnel held off says why", links.items[0].held_off, "place");
+		equals("  and at which network", links.items[0].held_off_at, "Home");
+		ok("  and one that is not says nothing", links.items[1].held_off == NULL, NULL);
+		ncfg_links_free(&links);
+	} else {
+		ok("a status with a tunnel held off converts to links", 0, err);
+	}
+	staged_close(&staged);
+}
+
 /*
  * A default route is what separates "addressed" from "connected".
  *
@@ -4621,6 +4647,7 @@ int main(int argc, char **argv)
 	dns_servers_are_read_from_their_objects();
 	a_link_knows_whether_a_default_route_leaves_through_it();
 	a_link_knows_a_phone_shares_its_connection();
+	a_link_knows_why_its_tunnel_is_held_off();
 	an_apply_becomes_a_journal();
 	a_network_s_hook_is_listed_as_the_network_s();
 	a_daemon_refusal_is_a_zero_and_its_own_message();

@@ -2270,7 +2270,11 @@ static const ncfg_field_t interface_fields[] = {
 	{ .name = "probe", .kind = NCFG_F_OPT_STRUCT, .type = &probe_type,
 	    .element_size = sizeof(ncfg_probe_policy_t), .offset = offsetof(ncfg_interface_t, probe) },
 	/* Absent where the interface is in no zone (10.927). */
-	{ .name = "zone", .kind = NCFG_F_STR, .offset = offsetof(ncfg_interface_t, zone) }
+	{ .name = "zone", .kind = NCFG_F_STR, .offset = offsetof(ncfg_interface_t, zone) },
+	/* Absent where a tunnel has none (10.1186). */
+	{ .name = "away_from", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_interface_t, away_from),
+	    .count_offset = offsetof(ncfg_interface_t, away_from_count) }
 };
 static const ncfg_type_t interface_type = TYPE("interface", interface_fields);
 

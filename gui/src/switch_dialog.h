@@ -35,8 +35,6 @@ class qtkit_combo_box;
 
 /* The block a switch is saved as. */
 QString ncfg_switch_block(const ncfg_managed_switch_row &sw);
-/* A config file's string, quoted and escaped as its lexer reads one. */
-QString ncfg_config_quoted(const QString &text);
 
 class ncfg_switch_dialog : public QDialog {
 	Q_OBJECT

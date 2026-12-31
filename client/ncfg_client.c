@@ -877,6 +877,8 @@ void ncfg_links_free(ncfg_links_t *links)
 		free(links->items[i].parent);
 		free(links->items[i].public_key);
 		free(links->items[i].delegated);
+		free(links->items[i].held_off);
+		free(links->items[i].held_off_at);
 		for (size_t at = 0; at < links->items[i].route_count; at++) {
 			free(links->items[i].routes[at].destination);
 			free(links->items[i].routes[at].via);
@@ -1176,6 +1178,23 @@ static char *join_strings(const ncfg_json_doc_t *doc, uint32_t array)
 	return joined;
 }
 
+static void read_held_off(const ncfg_json_doc_t *doc, uint32_t held_off, ncfg_link_t *item)
+{
+	const uint32_t count = ncfg_json_count(doc, held_off);
+	uint32_t       at;
+
+	for (at = 0; at < count; at++) {
+		uint32_t held = ncfg_json_at(doc, held_off, at);
+
+		if (ncfg_json_string_equals(doc, ncfg_json_member(doc, held, "interface"), item->name)) {
+			free(item->held_off);
+			free(item->held_off_at);
+			item->held_off = member_text(doc, held, "why");
+			item->held_off_at = member_text(doc, held, "at");
+		}
+	}
+}
+
 /* Whether the lease on `name` came from a phone sharing its connection. */
 static int link_seems_metered(const ncfg_json_doc_t *doc, uint32_t reports, const char *name,
     const char *addresses)
@@ -1364,6 +1383,9 @@ static int convert_links(const ncfg_json_doc_t *doc, ncfg_links_t *out, char *er
 		item->delegated = item->name ? join_delegated(doc, delegations, item->name) : NULL;
 		item->default_route =
 		    item->name ? link_has_default_route(doc, routes, item->name) : 0;
+		if (item->name) {
+			read_held_off(doc, ncfg_json_member(doc, root, "held_off"), item);
+		}
 		item->seems_metered = item->name &&
 		    link_seems_metered(doc, ncfg_json_member(doc, root, "reports"),
 		        item->name, item->addresses);
@@ -5848,6 +5870,7 @@ void ncfg_interface_config_free(ncfg_interface_config_t *config)
 	free(config->port_forwards);
 	free(config->ipv6_token);
 	free(config->zone);
+	free(config->away_from);
 	free(config->nat_address);
 	free(config->nat_family);
 	free(config->guard);
@@ -6059,7 +6082,7 @@ static int read_routes(const ncfg_json_doc_t *doc, uint32_t list, ncfg_route_t *
 }
 
 /* A list of strings out of the document, space-joined for a form. */
-static char *joined_words(const ncfg_json_doc_t *doc, uint32_t array)
+static char *joined_by(const ncfg_json_doc_t *doc, uint32_t array, char between)
 {
 	char *joined = dup_text("", 0);
 	size_t length = 0;
@@ -6082,7 +6105,7 @@ static char *joined_words(const ncfg_json_doc_t *doc, uint32_t array)
 		}
 		joined = grown;
 		if (length) {
-			joined[length] = ' ';
+			joined[length] = between;
 			length += 1u;
 		}
 		memcpy(joined + length, one, one_length);
@@ -6090,6 +6113,11 @@ static char *joined_words(const ncfg_json_doc_t *doc, uint32_t array)
 		joined[length] = '\0';
 	}
 	return joined;
+}
+
+static char *joined_words(const ncfg_json_doc_t *doc, uint32_t array)
+{
+	return joined_by(doc, array, ' ');
 }
 
 /* One named field out of each object in an array, space-joined. */
@@ -7318,6 +7346,7 @@ int ncfg_client_interface_config(ncfg_client_t *client, const char *interface,
 	}
 	out->ipv6_token = member_text(doc, found, "ipv6_token");
 	out->zone = member_text(doc, found, "zone");
+	out->away_from = joined_by(doc, ncfg_json_member(doc, found, "away_from"), '\n');
 	out->nat_address = member_text(doc, found, "nat_address");
 	out->nat_family = member_text(doc, found, "nat_family");
 	out->guard = member_text(doc, ncfg_json_member(doc, found, "guard"), "reason");

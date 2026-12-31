@@ -34,6 +34,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QListWidget>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -527,6 +528,71 @@ int main(int argc, char **argv)
 		                   "privacy prefer_temporary||"),
 		    "  and netcfgd compiles it back the same");
 
+		daemon.kill();
+		daemon.waitForFinished(2000);
+	}
+
+	/* Where a tunnel is not wanted (10.1186): ticked, written, read back, and kept by a
+	 * save that touched nothing -- a place this form does not list included. */
+	{
+		QTemporaryDir work;
+		QProcess daemon;
+		const QString socket = start(&daemon, work.path(),
+		    QStringLiteral("global { control { root = \"any\" } }\n"
+		                   "device eth0 { kind = \"physical\" }\n"
+		                   "device wg0 { wireguard { private_key = \"@secret:wg\" } }\n"
+		                   "network \"Home net\" { wifi { psk = \"@secret:home\" } }\n"),
+		    QString());
+		ncfg_connection connection;
+		QString error;
+		if (socket.isEmpty() || !connection.open(socket, &error)) {
+			fprintf(stderr, "interface_load: no daemon for the tunnel: %s\n", qPrintable(error));
+			daemon.kill();
+			daemon.waitForFinished(2000);
+			return 1;
+		}
+		{
+			ncfg_interface_dialog wired(&connection, QStringLiteral("eth0"));
+			check(wired.findChildren<QCheckBox *>(QRegularExpression(
+			          QStringLiteral("^iface_away_from_"))).isEmpty()
+			        ? QStringLiteral("none") : QStringLiteral("offered"),
+			    QStringLiteral("none"), "a cable is not offered places to stay down at");
+		}
+		const QString path = work.path() + QStringLiteral("/etc/conf.d/interface-wg0.conf");
+		const auto read = [&path] {
+			QFile file(path);
+			return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll())
+			                                      : QStringLiteral("<no file>");
+		};
+		{
+			ncfg_interface_dialog dialog(&connection, QStringLiteral("wg0"));
+			auto *home = widget<QCheckBox>(&dialog, "iface_away_from_Home net");
+			check(home && !home->isChecked() ? QStringLiteral("offered") : QStringLiteral("<not>"),
+			    QStringLiteral("offered"), "a tunnel is offered the networks known, none ticked");
+			if (home) {
+				home->click();
+			}
+			QMetaObject::invokeMethod(&dialog, "submit");
+			auto *note = widget<QLabel>(&dialog, "iface_note");
+			check(!dialog.outcome().isEmpty() ? QStringLiteral("saved")
+			                                  : (note ? note->text() : QStringLiteral("<no note>")),
+			    QStringLiteral("saved"), "  and one ticked is saved");
+			check(read().contains(QStringLiteral("away_from = [\"Home net\"]"))
+			        ? QStringLiteral("written") : read(),
+			    QStringLiteral("written"), "  as the network's name");
+		}
+		check(connection.config_put(QStringLiteral("interface-wg0"),
+		          read().replace(QStringLiteral("[\"Home net\"]"),
+		              QStringLiteral("[\"Home net\", \"Cabin\"]")), true, &error)
+		        ? QStringLiteral("taken") : error,
+		    QStringLiteral("taken"), "  another place is written by hand");
+		{
+			ncfg_interface_dialog dialog(&connection, QStringLiteral("wg0"));
+			QMetaObject::invokeMethod(&dialog, "submit");
+			check(read().contains(QStringLiteral("away_from = [\"Home net\", \"Cabin\"]"))
+			        ? QStringLiteral("kept") : read(),
+			    QStringLiteral("kept"), "  and a save that touched nothing keeps both places");
+		}
 		daemon.kill();
 		daemon.waitForFinished(2000);
 	}

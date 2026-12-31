@@ -1504,6 +1504,103 @@ static void the_verdict_carries_a_portal(void)
 	ncfg_observed_free(observed);
 }
 
+/* What holds wg0 off, as `why at`, or "up" where nothing does. */
+static const char *held(ncfg_observed_t *observed, const ncfg_document_t *document)
+{
+	static char                     said[64];
+	static const char *const        why[] = { "place", "sign_in", "no_way_out" };
+	const ncfg_observed_held_off_t *one;
+	char                            message[NCFG_ERROR_MAX];
+
+	if (!ncfg_observe_derive(observed, document, message, sizeof(message))) {
+		return message[0] ? "refused" : "refused without a word";
+	}
+	one = ncfg_observed_held_off(observed, "wg0");
+	if (!one) {
+		return "up";
+	}
+	(void)snprintf(said, sizeof(said), "%s%s%s", why[one->why], one->at ? " " : "", one->at ? one->at : "");
+	return said;
+}
+
+static void holds(ncfg_observed_t *observed, const ncfg_document_t *document, const char *wanted,
+    const char *what)
+{
+	const char *said = held(observed, document);
+
+	if (!check(strcmp(said, wanted) == 0, what)) {
+		printf("  wanted: %s\n  got: %s\n", wanted, said);
+	}
+}
+
+/*
+ * A tunnel up everywhere but where `away_from` names (10.1186).
+ */
+static void a_tunnel_is_held_off_at_home_and_nowhere_else(void)
+{
+	const char                 *text = "network \"Home\" { wifi { psk = \"@secret:home\" } }\n"
+	                                   "device wlan0 {\n\twifi "
+	                                   "{ portal_check = \"http://example.com/generate_204\" }\n}\n"
+	                                   "device wg0 { wireguard { private_key = \"@secret:wg\" } }\n"
+	                                   "interface wg0 { config = \"10.9.0.2/24\"; away_from = [\"Home\", \"eth0\"] }\n";
+	ncfg_ast_file_t            *file = NULL;
+	ncfg_source_t               source;
+	ncfg_document_t            *document = NULL;
+	ncfg_observed_t            *observed = bare_observation();
+	ncfg_observed_hook_state_t *told = calloc(1u, sizeof(*told));
+	ncfg_observed_link_t       *radio;
+	char                        message[NCFG_ERROR_MAX];
+
+	message[0] = '\0';
+	if (ncfg_parse(text, strlen(text), &file, NULL, message, sizeof(message))) {
+		source.name = "netcfgd.conf";
+		source.file = file;
+		document = ncfg_compile(&source, 1u, ncfg_hook_sink_unwritten(), NULL, message,
+		    sizeof(message));
+		ncfg_ast_file_free(file);
+	}
+	if (!check(document && told, "a tunnel with two places it is not wanted at")) {
+		printf("  said: %s\n", message);
+		free(told);
+		ncfg_document_free(document);
+		ncfg_observed_free(observed);
+		return;
+	}
+	add_link(observed, "eth0", 1, 0);
+	add_link(observed, "wg0", 0, 0);
+	free(observed->links[observed->link_count - 1u].kind);
+	observed->links[observed->link_count - 1u].kind = strdup("wireguard");
+	add_link(observed, "wlan0", 1, 1);
+	holds(observed, document, "no_way_out", "with no way out it stays down");
+	((ncfg_observed_link_t *)(uintptr_t)ncfg_observed_link(observed, "wg0"))->up = 1;
+	holds(observed, document, "up", "  and one that is up stays up, between two networks");
+
+	add_address(observed, "wlan0", "10.0.0.5/24");
+	add_default_route(observed, "wlan0", 1, 200);
+	add_default_route(observed, "wg0", 1, 1);
+	radio = (ncfg_observed_link_t *)(uintptr_t)ncfg_observed_link(observed, "wlan0");
+	radio->network = strdup("Home");
+	holds(observed, document, "place Home", "on the wifi at home it is held off, whatever goes into it");
+	free(radio->network);
+	radio->network = strdup("Cafe");
+	holds(observed, document, "sign_in wlan0", "elsewhere it waits for the sign-in check");
+	told->interface = strdup("wlan0");
+	told->phase = (int)NCFG_HOOK_PHASE_PORTAL;
+	told->value = strdup("portal https://cafe.example/");
+	observed->hook_state = told;
+	observed->hook_state_count = 1u;
+	holds(observed, document, "sign_in wlan0", "  and for whoever has to sign in");
+	free(told->value);
+	told->value = strdup("addressed");
+	holds(observed, document, "up", "  and then it is up");
+	add_default_route(observed, "eth0", 1, 100);
+	holds(observed, document, "place eth0", "with the cable preferred, the cable's name counts");
+	document->interfaces[0].enabled = 0;
+	holds(observed, document, "up", "and one turned off is off for that, and held off by nothing");
+	ncfg_document_free(document);
+	ncfg_observed_free(observed);
+}
+
 static void derive_runs_again_once_the_verdicts_are_on(void)
 {
 	ncfg_observed_t *observed = bare_observation();
@@ -1647,6 +1744,7 @@ int main(void)
 	a_set_with_no_usable_member_stops_at_what_it_is_holding();
 
 	derive_runs_again_once_the_verdicts_are_on();
+	a_tunnel_is_held_off_at_home_and_nowhere_else();
 	the_verdict_carries_a_portal();
 	the_prior_hands_its_aggregates_over();
 

@@ -545,6 +545,17 @@ static void render_interface_keys(const ncfg_interface_t *interface, ncfg_buf_t 
 	if (interface->preference.has) {
 		ncfg_buf_addf(body, "\tpreference = %lld\n", (long long)interface->preference.value);
 	}
+	if (interface->away_from_count != 0u) {
+		ncfg_render_list_t places;
+		size_t             at;
+
+		ncfg_render_list_init(&places);
+		for (at = 0; at < interface->away_from_count; at++) {
+			ncfg_render_quote(ncfg_render_list_next(&places), interface->away_from[at]);
+		}
+		ncfg_render_list_emit(body, "\t", "away_from", &places, 0);
+		ncfg_render_list_free(&places);
+	}
 	if (interface->ipv6_token) {
 		ncfg_buf_add_text(body, "\tipv6_token = ");
 		ncfg_render_quote(body, interface->ipv6_token);

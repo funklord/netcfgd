@@ -402,7 +402,7 @@ ncfg_dns_scopes_t *ncfg_dns_scopes_of(const ncfg_document_t *desired,
 		/* Nor does one held down: a VPN switched off has its nameservers
 		 * behind it, and left first in the file they cost every lookup the
 		 * five seconds it takes to go on to the next (project.md 10.974). */
-		if (!interface->enabled || no_peer_yet(device, observed)) {
+		if (!ncfg_interface_wanted(observed, interface) || no_peer_yet(device, observed)) {
 			continue;
 		}
 		report = claimed(interface) ? report_for(observed, interface->name) : NULL;

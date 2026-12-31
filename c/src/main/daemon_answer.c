@@ -48,6 +48,7 @@
 #include "ncfg/unifi.h"
 #include "ncfg/visit.h"
 #include "ncfg/node.h"
+#include "ncfg/observe.h"
 #include "ncfg/parse.h"
 #include "ncfg/snapshot.h"
 
@@ -1024,6 +1025,11 @@ static int switch_tunnel(ncfg_main_desk_t *desk, const char *interface, int up,
 	/* The install proved the whole configuration compiles, so a failure here
 	 * is a race with another writer, and the daemon keeps what it had. */
 	(void)ncfg_daemon_state_reload(desk->state, why, sizeof(why));
+	/* The plan is made of the observation there is, whose `held_off` (10.1186) was
+	 * worked out from the configuration before this. */
+	if (desk->state->observed) {
+		(void)ncfg_observe_derive(desk->state->observed, desk->state->desired, why, sizeof(why));
+	}
 	if (!ncfg_daemon_apply_interface_request(desk->loop, interface, err, err_size)) {
 		return 0;
 	}

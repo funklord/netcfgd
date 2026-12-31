@@ -383,6 +383,10 @@ typedef struct {
 	 * observed it long before any client read it (doc/journal.md 10.660).
 	 */
 	char *delegated;
+	/* A tunnel turned on that stays down where this machine is (10.1186): "place",
+	 * "sign_in" or "no_way_out", and at which network or interface. NULL otherwise. */
+	char *held_off;
+	char *held_off_at;
 } ncfg_link_t;
 
 typedef struct {
@@ -2362,6 +2366,8 @@ typedef struct {
 	ncfg_forward_entry_t *port_forwards;
 	size_t                port_forward_count;
 	/* `ipv6_token` and a guard's reason, each "" where unset (10.612). */
+	/* The places a tunnel is not wanted at (10.1186), a line for each; "" for none. */
+	char *away_from;
 	char *ipv6_token;
 	char *guard;
 	/* The estate's zone the interface is in, "" where none (10.927). */

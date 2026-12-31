@@ -1303,6 +1303,21 @@ static void lower_interface_key(ncfg_lower_ctx_t *ctx, ncfg_interface_t *interfa
 		interface->ipv6_token = text;
 		return;
 	}
+	if (strcmp(key, "away_from") == 0) {
+		ncfg_words_t words;
+		size_t       i;
+
+		if (ncfg_as_words(ctx, assignment->value, &words)) {
+			for (i = 0; i < words.count; i++) {
+				(void)ncfg_push_string(ctx, &interface->away_from, &interface->away_from_count,
+				    words.at[i].text);
+			}
+			ctx->away_span = assignment->span;
+			ctx->away_source = ctx->source;
+		}
+		ncfg_words_free(&words);
+		return;
+	}
 	if (strcmp(key, "enabled") == 0) {
 		if (ncfg_as_bool(ctx, assignment->value, &flag)) {
 			interface->enabled = flag;

@@ -245,6 +245,10 @@ log
 # An uplink's MSS clamp (0334): a rewrite of what forwarded SYNs carry.
 clamp_mss
 #
+# Where a tunnel is not wanted (10.1186): it is turned on and off at `laptop` already
+# (`switch`), and this says when.
+away_from
+#
 # A DNS scope's resolver options, transport and DNSSEC (0339), and their
 # top-level forms: how this machine asks its resolvers, which a desktop
 # user already chooses by choosing the servers.

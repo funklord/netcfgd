@@ -1046,6 +1046,18 @@ sudo ncfg tunnel remove office       # its keys too
 In the window it is under *VPN...* on the *devices* page of *machine*, to add and to
 remove, with *bring up* and *take down* beside it. The tray's menu has it under *VPN*.
 
+To have it on whenever the machine is away from home, and off at home, name where it is
+not wanted, in the tunnel's `interface` block or as *not needed at* in the window:
+
+```
+interface office { away_from = ["Home", "eth0"] }
+```
+
+A network's name is one of the `network` blocks; an interface stands for whatever its cable
+is plugged into. On a network that wants a sign-in the tunnel waits for it, and
+`ncfg tunnel up office` says where it is held off. `ncfg tunnel down office` turns it off
+everywhere until it is turned on again.
+
 An OpenVPN file goes the same way, `office.ovpn`, with `--identity NAME` where it
 asks for a login. It is stored as a secret, and it has to hold everything itself: a
 `ca ca.crt` that refers to a file beside it is refused, with the line. So is anything

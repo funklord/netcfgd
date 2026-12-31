@@ -331,7 +331,7 @@ static const char *link_to_walk(const seen_t *seen)
 	for (at = 0; seen->document && at < seen->document->interface_count; at++) {
 		const ncfg_interface_t *asked = &seen->document->interfaces[at];
 
-		if (asked->enabled && is_to_lead_out(asked) && !serves(seen, asked->name)) {
+		if (ncfg_interface_wanted(observed, asked) && is_to_lead_out(asked) && !serves(seen, asked->name)) {
 			consider(seen, asked->name, &best);
 		}
 	}

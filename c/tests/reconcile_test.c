@@ -402,6 +402,20 @@ static void the_drift_policy_in_force(void)
 	}
 }
 
+/* Nor is a tunnel's `away_from` (10.1186): going down at home is what the file asks. */
+static void a_tunnel_held_off_at_home_is_not_drift(void)
+{
+	ncfg_document_t *document = document_of("\"devices\":[],\"interfaces\":["
+	    "{\"name\":\"wg0\",\"on_drift\":\"report\",\"away_from\":[\"Home\"]},"
+	    "{\"name\":\"wg1\",\"on_drift\":\"report\"}]");
+
+	check(document && ncfg_reconcile_reconciles(document, NULL, "wg0"),
+	    "a tunnel with places it is not wanted at is reconciled whatever the policy says");
+	check(document && !ncfg_reconcile_reconciles(document, NULL, "wg1"),
+	    "and one with none is left to the policy");
+	ncfg_document_free(document);
+}
+
 /* A pending SIM cycle is the other exception, and the only way to get one is
  * to advance a modem, so this needs a run directory of its own. */
 static void a_pending_sim_cycle_is_not_drift_either(const char *base)
@@ -3044,6 +3058,7 @@ int main(void)
 	only_a_requested_window_defers_the_loop();
 	only_an_apply_releases_the_hold();
 	the_drift_policy_in_force();
+	a_tunnel_held_off_at_home_is_not_drift();
 	a_pending_sim_cycle_is_not_drift_either(base);
 	a_restricted_plan_keeps_only_what_it_may_act_on();
 	a_bridge_takes_its_members_with_it();

@@ -1887,6 +1887,12 @@ typedef struct ncfg_interface {
 	/* The estate's zone this interface is in (0284's layer three, project.md
 	 * 10.927), or NULL. Last, so a document with none is the one it was. */
 	char                  *zone;
+	/* `away_from = ["Home", "eth0"]` (10.1186): a tunnel that is up everywhere but
+	 * where the machine goes out by one of these, a network or an interface. What
+	 * it comes to now is the observation's `held_off`. Turned off, by `enabled` or
+	 * a `switch` (0329), it is off everywhere. */
+	char                 **away_from;
+	size_t                 away_from_count;
 } ncfg_interface_t;
 
 /* ------------------------------------------------------------------------ *

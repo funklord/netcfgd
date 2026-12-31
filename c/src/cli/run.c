@@ -310,6 +310,46 @@ static int ask_for_ok(const ncfg_cli_options_t *options, const ncfg_proto_reques
 }
 
 /*
+ * Where the tunnel just turned on stays down for now (10.1186), say so and why: the
+ * sentence that it is up would send somebody looking for a fault. 0 where it does not,
+ * or could not be asked, which is for `ncfg status` to tell.
+ */
+static int held_off_said(const ncfg_cli_options_t *options, const char *interface)
+{
+	ncfg_proto_request_t request;
+	ncfg_proto_message_t message;
+	ncfg_observed_t     *seen = NULL;
+	char                 path[NCFG_CLI_TEXT_MAX];
+	char                 said[256] = "";
+	char                 drawn[512];
+	char                 ignored[NCFG_ERROR_MAX];
+	int                  absent = 0;
+
+	if (!socket_for(options, path, sizeof(path))) {
+		return 0;
+	}
+	memset(&request, 0, sizeof(request));
+	request.kind = NCFG_PROTO_REQ_STATUS;
+	if (!ncfg_cli_ask_if_there(path, &request, &message, &absent, ignored, sizeof(ignored))) {
+		return 0;
+	}
+	if (message.kind == NCFG_PROTO_MESSAGE_RESPONSE &&
+	    message.u.response.kind == NCFG_PROTO_RESP_STATUS) {
+		seen = ncfg_observed_from_status(message.u.response.u.payload.doc,
+		    message.u.response.u.payload.object, ignored, sizeof(ignored));
+	}
+	ncfg_held_off_says(ncfg_observed_held_off(seen, interface), said, sizeof(said));
+	ncfg_observed_free(seen);
+	ncfg_proto_message_free(&message);
+	if (!said[0]) {
+		return 0;
+	}
+	(void)ncfg_fuzznet_shown(said, strlen(said), drawn, sizeof(drawn));
+	ncfg_out_writef("%s is on, and %s\n", interface, drawn);
+	return 1;
+}
+
+/*
  * Which wireless interface, when the command line did not say.
  *
  * Naming an interface every time is friction on the machine this is for -- a
@@ -587,6 +627,9 @@ static int command_tunnel(const ncfg_cli_options_t *options, const char **positi
 	}
 	if (options->json) {
 		return say_json_ok();
+	}
+	if (up && held_off_said(options, positional[1])) {
+		return NCFG_CLI_EXIT_OK;
 	}
 	ncfg_out_writef("asked for %s %s; `ncfg status` shows whether it is, and an IPsec "
 	    "tunnel's addressing once strongSwan reports it\n", positional[1], up ? "up" : "down");

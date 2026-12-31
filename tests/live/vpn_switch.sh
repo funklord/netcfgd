@@ -156,6 +156,41 @@ check "  and is up" "$(sh -c "$wg_up" && echo yes || echo no)" yes
 check "a device that is not a tunnel is refused by name" \
 	"$(tunnel up lo | grep -c 'lo is not a tunnel')" 1
 
+# Up by itself away from home (10.1186): two cables, one of them home's.
+ip link add home0 type dummy
+ip link add cafe0 type dummy
+ip link set home0 up
+ip link set cafe0 up
+sed -i 's/\tenabled = false/\taway_from = ["home0"]/' "$work/etc/netcfgd.conf"
+rm -f "$work/etc/conf.d/tunnel-wg0.conf"
+NCFG_RUN_DIR="$work/run" "$build/ncfg" reload > /dev/null 2>&1 || true
+held_off() { # what is held off, for what
+	NCFG_CONFIG_DIR="$work/etc" NCFG_RUN_DIR="$work/run" "$build/ncfg" status --json 2>/dev/null | python3 -I -c 'import json,sys
+print(" ".join("%s:%s:%s" % (h["interface"], h["why"], h.get("at", "")) for h in json.load(sys.stdin).get("held_off", [])))'
+}
+ip route add default dev home0 metric 100
+check "at home the tunnel goes down by itself" "$(within "$wg_down")" yes
+check "  and the status says for what" "$(held_off)" "wg0:place:home0"
+ip route del default dev home0 metric 100
+ip route add default dev cafe0 metric 100
+check "away it comes up by itself" "$(within "$wg_up")" yes
+check "  with its address" "$(within "$wg_addressed")" yes
+ip route del default dev cafe0 metric 100
+sleep 1
+check "between two networks it stays up" "$(sh -c "$wg_up" && echo yes || echo no)" yes
+ip route add default dev home0 metric 100
+check "and home again, down" "$(within "$wg_down")" yes
+check "turned on at home it says what it waits for" \
+	"$(tunnel up wg0 | grep -c 'wg0 is on, and stays down while this machine is at home0')" 1
+check "  and stays down" "$(sh -c "$wg_down" && echo yes || echo no)" yes
+tunnel down wg0 > /dev/null
+ip route del default dev home0 metric 100
+ip route add default dev cafe0 metric 100
+sleep 2
+check "turned off, it is off away as well" "$(sh -c "$wg_down" && echo yes || echo no)" yes
+tunnel up wg0 > /dev/null
+check "  until it is turned on" "$(within "$wg_up")" yes
+
 echo
 if [ "$failures" -eq 0 ]; then
 	echo "vpn_switch.sh: all checks passed"

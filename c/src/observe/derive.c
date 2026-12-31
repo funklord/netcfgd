@@ -409,6 +409,162 @@ static int derive_linksets(ncfg_observed_t *observed, const ncfg_document_t *doc
 	return 1;
 }
 
+/* ------------------------------------------------------------------------ *
+ * Where a tunnel is not wanted (10.1186)
+ * ------------------------------------------------------------------------ */
+
+static int is_tunnel(const ncfg_observed_link_t *link)
+{
+	return link->category.has && (link->category.value == NCFG_LINK_CATEGORY_WIREGUARD ||
+	    link->category.value == NCFG_LINK_CATEGORY_TUNNEL);
+}
+
+/* The link this machine goes out by: the kernel's own choice, IPv4's first, and
+ * never a tunnel's, which goes out by another. */
+static const ncfg_observed_link_t *way_out(const ncfg_observed_t *observed)
+{
+	const ncfg_observed_link_t *best = NULL;
+	int64_t                     best_rank = 0;
+	size_t                      at;
+
+	for (at = 0; at < observed->route_count; at++) {
+		const ncfg_observed_route_t *route = &observed->routes[at];
+		const ncfg_observed_link_t  *link;
+		int64_t                      rank;
+
+		if (!route->destination || strcmp(route->destination, "default") != 0 ||
+		    (route->table.has && route->table.value != 254)) {
+			continue;
+		}
+		link = ncfg_observed_link(observed, route->interface);
+		if (!link || !link->up || is_tunnel(link)) {
+			continue;
+		}
+		rank = (route->metric.has ? route->metric.value : 0) +
+		    (route->family.has && route->family.value == NCFG_RULE_FAMILY_INET6 ? INT64_C(1) << 33 : 0);
+		if (!best || rank < best_rank) {
+			best = link;
+			best_rank = rank;
+		}
+	}
+	return best;
+}
+
+/* The entry of `away_from` this machine is at, or NULL: the way out by its name, or the
+ * network it is on, its own or that of a member under it (a cable and wifi in a bond). */
+static const char *place_of(const ncfg_observed_t *observed, const ncfg_interface_t *interface,
+    const ncfg_observed_link_t *out)
+{
+	size_t at;
+	size_t link;
+
+	for (at = 0; at < interface->away_from_count; at++) {
+		const char *place = interface->away_from[at];
+
+		if (strcmp(place, out->name) == 0 || (out->network && strcmp(place, out->network) == 0)) {
+			return place;
+		}
+		for (link = 0; link < observed->link_count; link++) {
+			const ncfg_observed_link_t *under = &observed->links[link];
+
+			if (under->master && under->network && strcmp(under->master, out->name) == 0 &&
+			    strcmp(place, under->network) == 0) {
+				return place;
+			}
+		}
+	}
+	return NULL;
+}
+
+/*
+ * Whether it is still to be learned if this network wants a sign-in, or it does.
+ *
+ * A tunnel that takes everything would take the question with it, so the network
+ * would be found clear, and then the sign-in page, so nobody could pass it. The
+ * record is the loop's (NCFG_PORTAL_RECORD_DONE); it is written once per joining,
+ * and where nobody checks there is nothing to wait for.
+ */
+static int awaits_sign_in(const ncfg_observed_t *observed, const ncfg_document_t *document,
+    const char *name)
+{
+	const ncfg_device_t *device = ncfg_document_device(document, name);
+	const char          *check = device && device->wifi ? device->wifi->portal_check : NULL;
+	size_t               at;
+
+	for (at = 0; !check && at < observed->report_count; at++) {
+		if (observed->reports[at].interface &&
+		    strcmp(observed->reports[at].interface, name) == 0) {
+			check = observed->reports[at].portal;
+		}
+	}
+	if (!check || strcmp(check, NCFG_PORTAL_CHECK_NONE) == 0) {
+		return 0;
+	}
+	for (at = 0; at < observed->hook_state_count; at++) {
+		const ncfg_observed_hook_state_t *told = &observed->hook_state[at];
+
+		if (told->phase == (int)NCFG_HOOK_PHASE_PORTAL && told->interface && told->value &&
+		    strcmp(told->interface, name) == 0) {
+			return strcmp(told->value, "addressed") != 0;
+		}
+	}
+	return 1;
+}
+
+static int derive_held_off(ncfg_observed_t *observed, const ncfg_document_t *document, char *err,
+    size_t err_size)
+{
+	const ncfg_observed_link_t *out;
+	size_t                      at;
+
+	for (at = 0; at < observed->held_off_count; at++) {
+		free(observed->held_off[at].interface);
+		free(observed->held_off[at].at);
+	}
+	free(observed->held_off);
+	observed->held_off = NULL;
+	observed->held_off_count = 0;
+	out = way_out(observed);
+	for (at = 0; document && at < document->interface_count; at++) {
+		const ncfg_interface_t     *interface = &document->interfaces[at];
+		const ncfg_observed_link_t *link = ncfg_observed_link(observed, interface->name);
+		ncfg_observed_held_off_t   *grown;
+		ncfg_observed_held_off_t    held;
+		const char                 *place;
+
+		if (interface->away_from_count == 0u || !interface->enabled) {
+			continue;
+		}
+		place = out ? place_of(observed, interface, out) : NULL;
+		if (place) {
+			held.why = NCFG_HELD_OFF_PLACE;
+		} else if (out && awaits_sign_in(observed, document, out->name)) {
+			held.why = NCFG_HELD_OFF_SIGN_IN;
+			place = out->name;
+		} else if (!out && !(link && link->up)) {
+			/* And one that is up stays up: between two networks it is neither at a
+			 * place nor away from one, and would come and go at each. */
+			held.why = NCFG_HELD_OFF_NO_WAY_OUT;
+		} else {
+			continue;
+		}
+		held.interface = strdup(interface->name);
+		held.at = place ? strdup(place) : NULL;
+		grown = realloc(observed->held_off, (observed->held_off_count + 1u) * sizeof(*grown));
+		if (grown) {
+			observed->held_off = grown;
+		}
+		if (!grown || !held.interface || (place && !held.at)) {
+			free(held.interface);
+			free(held.at);
+			ncfg_error_set(err, err_size, "out of memory working out where a tunnel is wanted");
+			return 0;
+		}
+		grown[observed->held_off_count++] = held;
+	}
+	return 1;
+}
+
 int ncfg_observe_derive(ncfg_observed_t *observed, const ncfg_document_t *document, char *err,
     size_t err_size)
 {
@@ -443,6 +599,9 @@ int ncfg_observe_derive(ncfg_observed_t *observed, const ncfg_document_t *docume
 	 * separately is two programs that can disagree about which link this
 	 * machine is on. */
 	if (!derive_linksets(observed, document, err, err_size)) {
+		return 0;
+	}
+	if (!derive_held_off(observed, document, err, err_size)) {
 		return 0;
 	}
 	if (!ncfg_connectivity_overall(observed, document ? &document->globals.connectivity : NULL,

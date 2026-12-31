@@ -201,6 +201,24 @@ static void a_regulatory_domain_written_in_the_wrong_place_is_said(void)
 	planfix_release(plan, document, observed);
 }
 
+/* `away_from` (10.1186): a place that is no place here, and one anybody can imitate. */
+static void a_poor_place_to_hold_a_tunnel_off_at_is_said(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan(RADIO("\"backend\":\"auto\""),
+	    "{\"name\":\"wg0\",\"away_from\":[\"Cafe\",\"Hmoe\",\"wlan0\"]}", NETWORK("Cafe"), "",
+	    "\"links\":[" PLANFIX_LINK("wlan0", ",\"wireless\":true") "]",
+	    &document, &observed);
+
+	check(plan && planfix_warned(plan, "wg0 goes down on `Cafe`, which has no passphrase"),
+	    "a tunnel that goes down on an open network is said");
+	check(plan && planfix_warned(plan, "names `Hmoe`, which is no network and no interface here"),
+	    "and a place that is neither a network nor an interface");
+	check(plan && !planfix_warned(plan, "names `wlan0`"), "and an interface there is, is not");
+	planfix_release(plan, document, observed);
+}
+
 /*
  * The four sentences this port did not say.
  *
@@ -531,6 +549,7 @@ int main(void)
 	nothing_is_handed_to_a_supplicant_that_is_not_running();
 	the_radio_settings_that_reach_nothing_are_named();
 	a_regulatory_domain_written_in_the_wrong_place_is_said();
+	a_poor_place_to_hold_a_tunnel_off_at_is_said();
 	a_device_nobody_asked_to_configure_is_said();
 	a_fixed_mac_the_supplicant_replaces_is_said();
 	eap_that_believes_any_server_is_said();

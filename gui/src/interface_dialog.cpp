@@ -183,6 +183,43 @@ bool safe_value(const QString &text)
 
 } // namespace
 
+void ncfg_interface_dialog::add_away_from(QFormLayout *form)
+{
+	QList<ncfg_device_row> devices;
+	QString                ignored;
+	bool                   tunnel = false;
+
+	if (connection && connection->devices(&devices, &ignored)) {
+		for (const ncfg_device_row &device : devices) {
+			tunnel = tunnel || (device.name == interface &&
+			    (device.kind == QLatin1String("wireguard") || device.kind == QLatin1String("openvpn")));
+		}
+	}
+	if (!tunnel) {
+		return;
+	}
+	QStringList                   places;
+	QList<ncfg_saved_network_row> networks;
+	QList<ncfg_link_row>          links;
+	if (connection->saved_networks(&networks, &ignored)) {
+		for (const ncfg_saved_network_row &network : networks) {
+			places << network.id;
+		}
+	}
+	if (connection->links(&links, &ignored)) {
+		for (const ncfg_link_row &link : links) {
+			if (link.category == QLatin1String("ethernet")) {
+				places << link.name;
+			}
+		}
+	}
+	away_from = new ncfg_word_checks(places, QStringLiteral("iface_away_from"), this);
+	away_from->setToolTip(tr("Turned on, the tunnel is down where this machine is on a network ticked "
+	    "here, and comes up by itself everywhere else, once a network that wants a sign-in has had it. "
+	    "A cable's name stands for whatever it is plugged into. None ticked, it is up everywhere."));
+	form->addRow(tr("not needed at"), away_from);
+}
+
 ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const QString &name,
     QWidget *parent)
     : QDialog(parent), connection(connection), interface(name),
@@ -390,6 +427,7 @@ ncfg_interface_dialog::ncfg_interface_dialog(ncfg_connection *connection, const 
 	    "One IPv4 or IPv6 address that traffic leaving here is translated to, rather than "
 	    "the address the interface holds. Setting it turns NAT on."));
 	form->addRow(QStringLiteral("NAT address"), nat_address);
+	add_away_from(form);
 	/* 0334: what a PPPoE uplink needs so sites whose path drops ICMP load. */
 	clamp_mss = new qtkit_wrapping_check(QStringLiteral("clamp TCP MSS to the route -- for a PPPoE or "
 	                                                    "tunnel uplink"), this);
@@ -773,6 +811,9 @@ void ncfg_interface_dialog::load_existing()
 	nat_ipv4_only->setChecked(existing.nat_ipv4_only);
 	nat_address->setText(existing.nat_address);
 	clamp_mss->setChecked(existing.clamp_mss);
+	if (away_from) {
+		away_from->set_chosen(existing.away_from);
+	}
 	dhcp_server->setChecked(existing.dhcp_server);
 	dhcp_range->setText(existing.dhcp_range);
 	dhcp_lease->setValue(existing.dhcp_lease > 0 ? existing.dhcp_lease : 0);
@@ -1107,6 +1148,13 @@ QString ncfg_interface_dialog::block_text() const
 	 * unusual. */
 	if (!enabled->isChecked()) {
 		body << QStringLiteral("\tenabled = false");
+	}
+	if (away_from && !away_from->chosen().isEmpty()) {
+		QStringList places;
+		for (const QString &place : away_from->chosen()) {
+			places << ncfg_config_quoted(place);
+		}
+		body << QStringLiteral("\taway_from = [%1]").arg(places.join(QStringLiteral(", ")));
 	}
 	if (forwarding->isChecked()) {
 		body << QStringLiteral("\tforwarding = true");

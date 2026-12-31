@@ -302,7 +302,7 @@ static void warn_one_switch(ncfg_builder_t *builder)
 
 		if (interface->forwarding.has && interface->forwarding.value) {
 			first = first ? first : interface->name;
-		} else if (interface->enabled && strcmp(interface->name, "lo") != 0) {
+		} else if (ncfg_interface_wanted(builder->observed, interface) && strcmp(interface->name, "lo") != 0) {
 			other = other ? other : interface->name;
 		}
 	}

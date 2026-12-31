@@ -104,6 +104,9 @@ private:
 	QString          summary;
 
 	void load_existing();
+	/* The networks and cables a WireGuard or OpenVPN tunnel is not wanted at (10.1186);
+	 * no row for any other interface. */
+	void add_away_from(QFormLayout *form);
 
 	/* What the daemon says is configured, and whether it could be asked. */
 
@@ -137,6 +140,8 @@ private:
 	QCheckBox   *forwarding;
 	QCheckBox   *nat;
 	QCheckBox   *clamp_mss;
+	/* NULL but for a tunnel (10.1186). */
+	ncfg_word_checks *away_from = nullptr;
 	/* A DHCP server for the hosts behind it (10.608): on, the range, the
 	 * lease and the DNS servers offered. Reservations have no field. */
 	QCheckBox   *dhcp_server;

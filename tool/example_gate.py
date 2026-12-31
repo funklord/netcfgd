@@ -23,7 +23,7 @@ Saying so here rather than letting the gate's name imply otherwise: a check
 that is trusted for more than it does is worse than no check, because the next
 person stops reading the file by hand.
 
-TEN BLOCKS ARE EXPECTED NOT TO COMPILE ALONE, and they are named rather than
+THESE BLOCKS ARE EXPECTED NOT TO COMPILE ALONE, and they are named rather than
 skipped by pattern, so that another joining them is a failure:
 
   - `override interface` needs the block it overrides.
@@ -49,6 +49,8 @@ skipped by pattern, so that another joining them is a failure:
   - the `firewall` choosing htb classes names the device whose tree they are
 	in, and a class no tree has is refused on purpose (10.1008): the
 	packet would go to the default with nothing said.
+  - the `interface wg0` with `away_from` is a tunnel's by its `device` block, which is
+	the one above it (10.1186).
 
 Each is correct as documentation and meaningless in isolation. A gate that
 silently tolerated "anything that does not compile" would tolerate the next
@@ -91,6 +93,9 @@ EXPECTED_INCOMPLETE = {
 	# Expanded against a cable and a radio, and refused where there are none
 	# (10.1040); lower_test compiles it, and the shipped profiles, over a laptop.
 	'global {\n\tcable_and_wifi = "switch"',
+	# Only a tunnel is taken down by place, and the `device` block is what says that this
+	# is one (10.1186).
+	'interface wg0 {\n\tconfig    = "10.9.0.2/24"\n\taway_from',
 	# The networks each names, every one an `interface` block's (10.1176, 10.1178).
 	'global {\n\tiptv {',
 	'global {\n\tipv6_relay {',

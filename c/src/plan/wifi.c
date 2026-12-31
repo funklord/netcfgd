@@ -400,6 +400,47 @@ static void warn_networks_held(ncfg_builder_t *builder)
 }
 
 /*
+ * What `away_from` names (10.1186), where it cannot be meant.
+ *
+ * Warned about and not refused: a network forgotten from the window would leave a
+ * configuration that no longer compiles. An unknown place is one the machine is
+ * never at, so the tunnel stays up, which is the safe side.
+ */
+static void warn_places(ncfg_builder_t *builder)
+{
+	const ncfg_document_t *desired = builder->desired;
+	size_t                 at;
+	size_t                 place;
+	size_t                 of;
+
+	for (at = 0; at < desired->interface_count; at++) {
+		const ncfg_interface_t *interface = &desired->interfaces[at];
+
+		for (place = 0; place < interface->away_from_count; place++) {
+			const char                *named = interface->away_from[place];
+			const ncfg_wifi_network_t *network = NULL;
+
+			for (of = 0; of < desired->network_count; of++) {
+				if (desired->networks[of].id && strcmp(desired->networks[of].id, named) == 0) {
+					network = &desired->networks[of];
+				}
+			}
+			if (network && (network->security.kind == (int)NCFG_SECURITY_OPEN ||
+			    network->security.kind == (int)NCFG_SECURITY_OWE)) {
+				ncfg_plan_warnf(builder->plan, interface->name,
+				    "%s goes down on `%s`, which has no passphrase, so anybody can run a "
+				    "network of that name and have it go down there", interface->name, named);
+			} else if (!network && !ncfg_plan_interface(desired, named) &&
+			    !ncfg_observed_link(builder->observed, named)) {
+				ncfg_plan_warnf(builder->plan, interface->name,
+				    "`away_from` on %s names `%s`, which is no network and no interface here, "
+				    "so the tunnel never goes down for it", interface->name, named);
+			}
+		}
+	}
+}
+
+/*
  * The half of the wireless configuration no pass here reads.
  *
  * `build.c`'s `warn_unported` carried one sentence per block and this is what
@@ -412,6 +453,7 @@ static void warn_held(ncfg_builder_t *builder)
 {
 	size_t i;
 
+	warn_places(builder);
 	for (i = 0; i < builder->desired->device_count; i++) {
 		const ncfg_device_t *device = &builder->desired->devices[i];
 

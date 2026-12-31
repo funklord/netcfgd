@@ -19,6 +19,7 @@ extern "C" {
 }
 
 #include <cstdlib>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QCryptographicHash>
 #include <QFile>
@@ -199,6 +200,29 @@ QString ncfg_link_addresses_shown(const ncfg_link_row &link)
 	const QString delegated = QStringLiteral("delegated %1").arg(link.delegated);
 	return link.addresses.isEmpty() ? delegated
 	                                : QStringLiteral("%1; %2").arg(link.addresses, delegated);
+}
+
+QString ncfg_config_quoted(const QString &text)
+{
+	QString out = text;
+
+	out.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+	out.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+	out.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
+	out.replace(QLatin1Char('\t'), QStringLiteral("\\t"));
+	return QStringLiteral("\"%1\"").arg(out);
+}
+
+QString ncfg_link_held_off_shown(const ncfg_link_row &link)
+{
+	if (link.held_off == QLatin1String("place")) {
+		return QCoreApplication::translate("ncfg_link", "not needed at %1").arg(link.held_off_at);
+	}
+	if (link.held_off == QLatin1String("sign_in")) {
+		return QCoreApplication::translate("ncfg_link", "waits until %1 is signed in").arg(link.held_off_at);
+	}
+	return link.held_off.isEmpty() ? QString()
+	                               : QCoreApplication::translate("ncfg_link", "waits for a network");
 }
 
 QString ncfg_wifi_status_row::summary() const
@@ -844,6 +868,8 @@ bool ncfg_connection::links(QList<ncfg_link_row> *out, QString *error)
 		row.in_use = from_c(link.in_use);
 		row.addresses = from_c(link.addresses);
 		row.delegated = from_c(link.delegated);
+		row.held_off = from_c(link.held_off);
+		row.held_off_at = from_c(link.held_off_at);
 		row.default_route = link.default_route != 0;
 		row.mtu = link.mtu;
 		row.wireless = link.wireless != 0;
@@ -2181,6 +2207,7 @@ bool ncfg_connection::interface_config(const QString &interface, ncfg_interface_
 	out->dot1x_password = from_c(found.dot1x_password);
 	out->ipv6_token = from_c(found.ipv6_token);
 	out->zone = from_c(found.zone);
+	out->away_from = from_c(found.away_from).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
 	out->nat_address = from_c(found.nat_address);
 	out->nat_ipv4_only = from_c(found.nat_family) == QLatin1String("ipv4");
 	out->guard = from_c(found.guard);

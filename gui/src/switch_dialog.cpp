@@ -91,17 +91,6 @@ qtkit_combo_box *choice_box(QWidget *parent, const QString &object, const QStrin
 
 } /* namespace */
 
-QString ncfg_config_quoted(const QString &text)
-{
-	QString out = text;
-
-	out.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-	out.replace(QLatin1Char('"'), QStringLiteral("\\\""));
-	out.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
-	out.replace(QLatin1Char('\t'), QStringLiteral("\\t"));
-	return QStringLiteral("\"%1\"").arg(out);
-}
-
 QString ncfg_switch_block(const ncfg_managed_switch_row &sw)
 {
 	QString block = QStringLiteral("managed_switch %1 {\n\taddress = %2\n")

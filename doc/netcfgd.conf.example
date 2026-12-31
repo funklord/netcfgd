@@ -2330,6 +2330,21 @@
 
 #switch wg0 { up = false }
 
+# A VPN THAT COMES ON BY ITSELF AWAY FROM HOME (10.1186). `away_from` on a
+# WireGuard or OpenVPN device's interface names where the tunnel is not wanted:
+# a `network` of this file, or an interface, for whatever its cable is plugged
+# into. While this machine's way out is one of them the tunnel is down, and
+# anywhere else it is up, without anybody turning it on. On a network that wants
+# a sign-in it waits until that is done, since a tunnel taking all traffic would
+# hide the page. `ncfg tunnel down wg0` still turns it off everywhere. An open
+# network is a poor place to name: anybody can give theirs the same name.
+
+#device wg0 { wireguard { private_key = "@secret:wg0" } }
+#interface wg0 {
+#	config    = "10.9.0.2/24"
+#	away_from = ["Home", "eth0"]
+#}
+
 # A ROUTER'S SWITCH, where its driver is swconfig's -- most OpenWrt routers with
 # a built-in switch and no DSA driver: the MT7628, ar8216, b53 (10.1094). Not
 # `switch`, which is the block above. The label is what `swconfig list` names

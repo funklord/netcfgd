@@ -1395,7 +1395,7 @@ void ncfg_plan_interface_contents(ncfg_builder_t *builder, const ncfg_interface_
 	 * down, `pre_up`, up. `cycling` then makes `bringing_up` true, because the
 	 * link this plan is about to raise is one this plan just lowered.
 	 */
-	cycling = interface->enabled && link && link->up &&
+	cycling = ncfg_interface_wanted(builder->observed, interface) && link && link->up &&
 	    ncfg_plan_names(builder->options ? builder->options->cycle : NULL,
 	    builder->options ? builder->options->cycle_count : 0u, interface->name);
 	if (cycling) {
@@ -1418,7 +1418,7 @@ void ncfg_plan_interface_contents(ncfg_builder_t *builder, const ncfg_interface_
 	 * waits on one that cannot happen. The block is somebody's act and is
 	 * never undone (0062).
 	 */
-	bringing_up = interface->enabled && (cycling || !link || !link->up) &&
+	bringing_up = ncfg_interface_wanted(builder->observed, interface) && (cycling || !link || !link->up) &&
 	    !(link && link->rfkill && ncfg_rfkill_blocked(link->rfkill));
 
 	ncfg_plan_ids_extend(builder->plan, &up_deps, &base);
@@ -1456,15 +1456,22 @@ void ncfg_plan_interface_contents(ncfg_builder_t *builder, const ncfg_interface_
 			plan_hooks(builder, interface, NCFG_HOOK_PHASE_UP, &after_up, &base);
 			ncfg_plan_ids_free(&after_up);
 		}
-	} else if (!interface->enabled && link && link->up) {
-		ncfg_plan_teardown_t disabled = { "enabled", "false", "true" };
+	} else if (!ncfg_interface_wanted(builder->observed, interface) && link && link->up) {
+		const ncfg_observed_held_off_t *held = ncfg_observed_held_off(builder->observed, interface->name);
+		ncfg_plan_teardown_t            disabled = { "enabled", "false", "true" };
+
+		if (interface->enabled && held) {
+			disabled.field = "away_from";
+			disabled.desired = held->at ? held->at : "down";
+			disabled.observed = "up";
+		}
 
 		(void)plan_disable(builder, interface, &base, &disabled);
 	}
 	/* **Held down is nothing on it, and not only the link down.** What follows
 	 * starts what raises a link again -- a DHCP client and a supplicant both do --
 	 * and what cannot run without one, on every pass (project.md 10.977). */
-	if (!interface->enabled) {
+	if (!ncfg_interface_wanted(builder->observed, interface)) {
 		plan_carrier_hook(builder, interface, &base, &addressing);
 		goto done;
 	}

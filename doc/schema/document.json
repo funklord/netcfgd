@@ -4041,7 +4041,11 @@
         "require_lease": false,
         "up_after": 2,
         "hold_down": 120
-      }
+      },
+      "away_from": [
+        "n-office",
+        "eth0"
+      ]
     },
     {
       "name": "p-0",

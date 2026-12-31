@@ -339,6 +339,38 @@ const ncfg_wifi_network_t *ncfg_observed_joined_network(const ncfg_observed_t *o
 	return NULL;
 }
 
+const ncfg_observed_held_off_t *ncfg_observed_held_off(const ncfg_observed_t *observed,
+    const char *interface)
+{
+	size_t at;
+
+	for (at = 0; observed && interface && at < observed->held_off_count; at++) {
+		if (compare_text(observed->held_off[at].interface, interface) == 0) {
+			return &observed->held_off[at];
+		}
+	}
+	return NULL;
+}
+
+void ncfg_held_off_says(const ncfg_observed_held_off_t *held, char *out, size_t out_size)
+{
+	if (!held) {
+		(void)snprintf(out, out_size, "%s", "");
+	} else if (held->why == NCFG_HELD_OFF_PLACE) {
+		(void)snprintf(out, out_size, "stays down while this machine is at %s", held->at);
+	} else if (held->why == NCFG_HELD_OFF_SIGN_IN) {
+		(void)snprintf(out, out_size, "comes up once it is known that %s needs no sign-in, or "
+		    "somebody has signed in", held->at);
+	} else {
+		(void)snprintf(out, out_size, "comes up once there is a way to the internet");
+	}
+}
+
+int ncfg_interface_wanted(const ncfg_observed_t *observed, const ncfg_interface_t *interface)
+{
+	return interface->enabled && !ncfg_observed_held_off(observed, interface->name);
+}
+
 const ncfg_delegation_t *ncfg_observed_delegation(const ncfg_observed_t *observed,
     const char *interface)
 {

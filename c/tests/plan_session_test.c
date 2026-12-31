@@ -243,6 +243,33 @@ static void a_tunnel_switched_off_is_stopped_and_not_started(void)
 	planfix_release(plan, document, observed);
 }
 
+/* The same where the tunnel is not wanted on this network (10.1186), by its own word. */
+static void a_tunnel_held_off_here_is_stopped(void)
+{
+	static const char    AWAY[] = "{\"name\":\"tun0\",\"away_from\":[\"eth0\"]}";
+	static const char    HELD[] = "\"held_off\":[{\"interface\":\"tun0\",\"why\":\"place\",\"at\":\"eth0\"}],";
+	char                 seen[1024];
+	ncfg_document_t     *document;
+	ncfg_observed_t     *observed;
+	ncfg_plan_t         *plan;
+	const ncfg_action_t *stop;
+
+	(void)snprintf(seen, sizeof(seen), "%s%s", HELD, RUNNING("open_vpn", "tun0"));
+	plan = planfix_plan(TUNNEL, AWAY, "", "", seen, &document, &observed);
+	stop = plan ? planfix_action(plan, "backend.stop") : NULL;
+	check(plan && planfix_count(plan, "backend.stop") == 1u &&
+	    stop->reason.field && strstr(stop->reason.field, "away_from"),
+	    "at a place it is not wanted, a tunnel is stopped, and the plan says for what");
+	planfix_release(plan, document, observed);
+	(void)snprintf(seen, sizeof(seen), "%s\"links\":[]", HELD);
+	plan = planfix_plan(TUNNEL, AWAY, "", "", seen, &document, &observed);
+	check(plan && planfix_count(plan, "backend.start") == 0u, "  and not started");
+	planfix_release(plan, document, observed);
+	plan = planfix_plan(TUNNEL, AWAY, "", "", "\"links\":[]", &document, &observed);
+	check(plan && planfix_count(plan, "backend.start") == 1u, "  and elsewhere it is");
+	planfix_release(plan, document, observed);
+}
+
 /*
  * A device the operator took out of netcfgd's hands is not dialled.
  *
@@ -272,6 +299,7 @@ int main(void)
 	a_session_whose_daemon_died_is_dialled_again();
 	a_session_the_document_dropped_is_hung_up();
 	a_tunnel_switched_off_is_stopped_and_not_started();
+	a_tunnel_held_off_here_is_stopped();
 	an_unmanaged_session_is_not_dialled();
 
 	printf("plan_session_test: %d checks, %d failed\n", checks, failures);

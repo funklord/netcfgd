@@ -1757,6 +1757,18 @@ static const ncfg_field_t hook_state_fields[] = {
 };
 static const ncfg_type_t hook_state_type = TYPE("hook state", hook_state_fields);
 
+static const char *const held_off_words[] = { "place", "sign_in", "no_way_out" };
+static const ncfg_enum_t held_off_set = WORD_SET("reason to stay down", held_off_words);
+static const ncfg_field_t held_off_fields[] = {
+	{ .name = "interface", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_observed_held_off_t, interface) },
+	{ .name = "why", .kind = NCFG_F_ENUM, .choices = &held_off_set, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_observed_held_off_t, why) },
+	{ .name = "at", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_held_off_t, at) }
+};
+static const ncfg_type_t held_off_type = TYPE("tunnel held off", held_off_fields);
+
 /* ------------------------------------------------------------------------ *
  * The observation
  *
@@ -2116,6 +2128,10 @@ static const ncfg_field_t observed_fields[] = {
 	    .element_size = sizeof(ncfg_observed_hook_state_t),
 	    .offset = offsetof(ncfg_observed_t, hook_state),
 	    .count_offset = offsetof(ncfg_observed_t, hook_state_count) },
+	{ .name = "held_off", .kind = NCFG_F_LIST, .flags = NCFG_FF_OMIT_EMPTY,
+	    .type = &held_off_type, .element_size = sizeof(ncfg_observed_held_off_t),
+	    .offset = offsetof(ncfg_observed_t, held_off),
+	    .count_offset = offsetof(ncfg_observed_t, held_off_count) },
 	{ .name = "hostname", .kind = NCFG_F_STR, .offset = offsetof(ncfg_observed_t, hostname) },
 	{ .name = "address_proto_supported", .kind = NCFG_F_BOOL,
 	    .offset = offsetof(ncfg_observed_t, address_proto_supported) },

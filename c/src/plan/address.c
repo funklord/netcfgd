@@ -403,7 +403,7 @@ void ncfg_plan_route(ncfg_builder_t *builder, const ncfg_interface_t *interface,
 	/* The kernel takes no route through a link that is down, and takes away
 	 * those there were: a VPN switched off (0329) failed at each of its routes
 	 * on every pass, for as long as it was off (project.md 10.974). */
-	if (!interface->enabled) {
+	if (!ncfg_interface_wanted(builder->observed, interface)) {
 		return;
 	}
 	/*

@@ -52,11 +52,12 @@
  * keep their session behind a link that is down, and the link is theirs to
  * raise again. A VPN switched off has to have its daemon stopped.
  */
-static int held_down(const ncfg_document_t *desired, const char *name)
+static int held_down(const ncfg_document_t *desired, const ncfg_observed_t *observed,
+    const char *name)
 {
 	const ncfg_interface_t *interface = ncfg_plan_interface(desired, name);
 
-	return interface && !interface->enabled;
+	return interface && !ncfg_interface_wanted(observed, interface);
 }
 
 /* Which backend a device's kind asks for, or 0 where it asks for none. */
@@ -83,7 +84,7 @@ void ncfg_plan_session(ncfg_builder_t *builder, const ncfg_device_t *device)
 	const char     *field = NULL;
 	int             kind = session_kind_of(device, &field);
 
-	if (kind == 0 || held_down(builder->desired, device->name)) {
+	if (kind == 0 || held_down(builder->desired, builder->observed, device->name)) {
 		return;
 	}
 	/* The same gate every other pass takes, so a guard on this interface stops
@@ -125,5 +126,5 @@ int ncfg_plan_session_wanted(const ncfg_document_t *desired, const char *name, i
 	 * removing a `pppoe` device left `pppd` holding the line with `persist`
 	 * and `maxfail 0` in the options netcfgd had written it: for ever.
 	 */
-	return session_kind_of(device, &field) == kind && !held_down(desired, name);
+	return session_kind_of(device, &field) == kind && !held_down(desired, NULL, name);
 }

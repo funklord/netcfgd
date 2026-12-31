@@ -1165,6 +1165,9 @@ static void the_hostname_policy_round_trips(void)
 	    "interface iot0 { config = \"192.168.8.1/24\" }\n"
 	    "global { mdns_between = [\"lan0\", \"iot0\"] }\n",
 	    "and so do the networks mDNS is carried between (10.1176)");
+	round_trips("device wg0 { wireguard { private_key = \"@secret:wg\" } }\n"
+	    "interface wg0 {\n\tconfig = \"10.9.0.2/24\"\n\taway_from = [\"Home\", \"eth0\"]\n}\n",
+	    "and the places a tunnel is not wanted at (10.1186)");
 	round_trips("interface lan0 { config = \"192.168.7.1/24\" }\n"
 	    "interface tv0 { config = \"dhcp\" }\n"
 	    "global {\n\tiptv {\n\t\tlan = [\"lan0\"]\n\t\tuplink = \"tv0\"\n\t}\n}\n",

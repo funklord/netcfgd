@@ -775,6 +775,8 @@ static void global_cases(void)
 	    "interface wan0 {\n\tconfig = \"81.0.0.1/24\"\n\tnat = true\n}\n"
 	    "global { mdns_between = [\"lan0\", \"wan0\"] }\n", "leads out",
 	    "  and with the one that leads to the internet");
+	refuses("interface eth0 { config = \"dhcp\"; away_from = [\"Home\"] }\n", "only a WireGuard or OpenVPN tunnel",
+	    "a cable taken down at home is refused (10.1186)");
 	refuses("global { hostname = \"a..b\" }\n", "is not a hostname",
 	    "an empty label is not a hostname");
 	/* What counts as using a link (10.1042): each a choice, an unwritten one
@@ -4041,6 +4043,9 @@ static void interface_cases(void)
  *     are in, declared in the block above it, and a class no tree has is
  *     refused on purpose (10.1008).
  *
+ *   - the `interface wg0` with `away_from` is a tunnel's by the `device`
+ *     block above it, and only a tunnel takes one (10.1186).
+ *
  *   - `translation` joins an interface, and one that is not there is refused
  *     (10.1066); `translation_cases` compiles it beside one.
  *
@@ -4067,6 +4072,8 @@ static const char *const expected_incomplete[] = {
 	/* The htb classes' device, declared in the block above it (10.1008). */
 	"firewall {\n\tpostrouting {\n\t\tpolicy = \"accept\"\n\t\tcontinue \"sip\"",
 	"global {\n\tcable_and_wifi = \"switch\"",
+	/* A tunnel by its `device` block, above it (10.1186). */
+	"interface wg0 {\n\tconfig    = \"10.9.0.2/24\"\n\taway_from",
 	/* The networks each names, every one an `interface` block's (10.1176, 10.1178). */
 	"global {\n\tiptv {",
 	"global {\n\tipv6_relay {",
