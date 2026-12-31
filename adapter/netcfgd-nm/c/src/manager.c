@@ -42,7 +42,6 @@
 #define NM_CONNECTIVITY_UNKNOWN    0u
 #define NM_CONNECTIVITY_PORTAL     2u
 #define NM_CONNECTIVITY_FULL       4u
-#define NM_METERED_GUESS_NO        4u
 
 /* ------------------------------------------------------------- appenders */
 
@@ -236,13 +235,14 @@ static int say_version_info(DBusMessageIter *into, void *object, char *err, size
 		return say_empty(into, (signature));                                          \
 	}
 
-/*
- * `Metered` is `GUESS_NO` and not `UNKNOWN`: netcfgd has a `metered` key per
- * network and the manager-wide answer is about the primary connection, which
- * this build does not track yet -- and NM's own default for an untracked one
- * is the guess rather than the absence.
- */
-NMC_CONST_U32(say_metered, NM_METERED_GUESS_NO)
+/* What a software centre asks before a large download (10.1185). */
+static int say_metered(DBusMessageIter *into, void *object, char *err, size_t err_size)
+{
+	(void)err;
+	(void)err_size;
+	return say_u32(into, nmc_metered(nmc_state_links(object), nmc_state_saved(object), NULL));
+}
+
 /* No NM plugins, so no capabilities. An empty list is exact. */
 NMC_CONST_EMPTY(say_capabilities, "u")
 NMC_CONST_U32(say_radio_flags, 0u)

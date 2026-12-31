@@ -169,6 +169,20 @@ const ncfg_wifi_status_t *nmc_state_wifi_status(nmc_state_t *state, const char *
  */
 const ncfg_saved_networks_t *nmc_state_saved(nmc_state_t *state);
 
+/* NM's `NMMetered`, of which `UNKNOWN` is 0 and 2 is `NO`. */
+#define NMC_METERED_YES       1u
+#define NMC_METERED_GUESS_YES 3u
+#define NMC_METERED_GUESS_NO  4u
+
+/*
+ * Whether what is sent is paid for by the amount (10.1185): over `interface`, or with NULL
+ * over the link the machine reaches the internet by. `YES` for a network that says `metered`,
+ * a guess for a modem. **Never a flat `NO`**: the key is a boolean, and one left out and one
+ * written `false` arrive alike.
+ */
+unsigned int nmc_metered(const ncfg_links_t *links, const ncfg_saved_networks_t *saved,
+    const char *interface);
+
 /*
  * A client, opening one if there is none.
  *

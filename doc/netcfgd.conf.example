@@ -1869,6 +1869,11 @@
 
 # An open network, stated rather than implied -- so that a typo in `psk`
 # cannot quietly produce one.
+#
+# `metered` says that what is sent here is paid for by the amount. `netcfgd-nm`
+# tells the programs that ask before a large download, a software centre or
+# automatic updates; a modem and a phone's hotspot are told as likely without
+# it (project.md 10.1185).
 
 #network "Airport Free Wifi" {
 #	wifi {

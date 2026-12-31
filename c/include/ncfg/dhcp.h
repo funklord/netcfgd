@@ -114,9 +114,9 @@
 
 /*
  * Room for the longest vector below, which is busybox's: the program, the
- * applet name, and udhcpc's ten arguments, and the NULL.
+ * applet name, and udhcpc's fourteen arguments, and the NULL.
  */
-#define NCFG_DHCP_ARGV_MAX 16
+#define NCFG_DHCP_ARGV_MAX 17
 
 /*
  * The machine's own answers, published so that a caller fills them in and a
@@ -129,7 +129,7 @@
 #define NCFG_DHCP_HOOK_DEFAULT "/usr/libexec/netcfgd/dhcpcd-hook"
 #define NCFG_DHCPCD_RUN_DIR_DEFAULT "/run/dhcpcd"
 #define NCFG_DHCPCD_OPTIONS_V4 \
-	"domain_name_servers,domain_name,domain_search,classless_static_routes,114"
+	"domain_name_servers,domain_name,domain_search,classless_static_routes,114,43"
 /* The same for a dhcpcd built small, which knows fewer by name or by number and starts for
  * none it does not know. Of DHCPv6 it asks for what it knows by itself. */
 #define NCFG_DHCPCD_OPTIONS_V4_SMALL \

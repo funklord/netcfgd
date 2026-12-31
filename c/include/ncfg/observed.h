@@ -1269,6 +1269,8 @@ typedef struct {
 	/* The provider's DS-Lite gateway (RFC 6334), as its DHCPv6 named it: a host,
 	 * or NULL (10.1180). A tunnel with `remote_from` this interface goes there. */
 	char *aftr;
+	/* The lease came from a phone sharing its connection, which said so (10.1185). */
+	int   metered;
 } ncfg_observed_report_t;
 
 /* ------------------------------------------------------------------------ *

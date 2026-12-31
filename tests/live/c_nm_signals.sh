@@ -245,6 +245,30 @@ check "and that one is on the manager as well" \
 	       grep -c 'path=/org/freedesktop/NetworkManager;')
 	   [ "$seen" -gt 0 ] && [ "$there" -eq "$seen" ] && echo yes || echo no)" yes
 
+# ------------------------------------------------- a phone's hotspot (10.1185)
+#
+# What a lease from one leaves in the report, and what a software centre asks
+# before a large download. A default route makes it the way out.
+manager_metered() {
+	dbus-send --session --print-reply --dest=org.freedesktop.NetworkManager \
+		/org/freedesktop/NetworkManager org.freedesktop.DBus.Properties.Get \
+		string:org.freedesktop.NetworkManager string:Metered 2>/dev/null |
+		sed -n 's/.*uint32 \([0-9]*\).*/\1/p'
+}
+told_metered() {
+	grep -A1 'string "Metered"' "$work/monitor.log" | grep -c 'uint32 3' || true
+}
+ip route add default via 10.30.0.254 dev sig0
+sleep 1
+check "a way out nobody calls metered is guessed not to be" "$(manager_metered)" 4
+mkdir -p "$work/run/reported"
+printf 'metered=yes\n' > "$work/run/reported/sig0"
+awaits '[ "$(manager_metered)" = 3 ]' || true
+check "with the lease of a phone's hotspot it is guessed to be" "$(manager_metered)" 3
+awaits '[ "$(told_metered)" -gt 0 ]' || true
+check "  and those listening are told unasked" \
+	"$([ "$(told_metered)" -gt 0 ] && echo yes || echo no)" yes
+
 if [ "$failures" -ne 0 ]; then
 	echo "--- signals seen:" >&2
 	grep -o 'member=[A-Za-z]*' "$work/monitor.log" | sort | uniq -c >&2

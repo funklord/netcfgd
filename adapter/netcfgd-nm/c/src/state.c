@@ -215,3 +215,65 @@ const ncfg_wifi_status_t *nmc_state_wifi_status(nmc_state_t *state, const char *
 	the_facts.have_status = 1;
 	return &the_facts.status;
 }
+
+/* The lowest metric of the default routes on `link`; one without a metric is the kernel's 0. */
+static int way_out_metric(const ncfg_link_t *link)
+{
+	int    best = -1;
+	size_t at;
+
+	for (at = 0; at < link->route_count; at++) {
+		const ncfg_route_t *route = &link->routes[at];
+		int                 metric = route->metric < 0 ? 0 : route->metric;
+
+		if (route->destination && strcmp(route->destination, "default") == 0 &&
+		    (best < 0 || metric < best)) {
+			best = metric;
+		}
+	}
+	return best;
+}
+
+/* A tunnel's own packets are sent by another link, so it is that one's cost. */
+static int is_tunnel(const ncfg_link_t *link)
+{
+	return link->category && (strcmp(link->category, "wireguard") == 0 ||
+	    strcmp(link->category, "tunnel") == 0);
+}
+
+unsigned int nmc_metered(const ncfg_links_t *links, const ncfg_saved_networks_t *saved,
+    const char *interface)
+{
+	const ncfg_link_t *found = NULL;
+	int                best = -1;
+	size_t             at;
+
+	for (at = 0; links && at < links->count; at++) {
+		const ncfg_link_t *link = &links->items[at];
+		int                metric;
+
+		if (interface) {
+			if (link->name && strcmp(link->name, interface) == 0) {
+				found = link;
+			}
+			continue;
+		}
+		metric = link->default_route && !is_tunnel(link) ? way_out_metric(link) : -1;
+		if (metric >= 0 && (best < 0 || metric < best)) {
+			best = metric;
+			found = link;
+		}
+	}
+	if (!found) {
+		return NMC_METERED_GUESS_NO;
+	}
+	for (at = 0; saved && found->network && found->network[0] && at < saved->count; at++) {
+		const ncfg_saved_network_t *network = &saved->items[at];
+
+		if (network->id && strcmp(network->id, found->network) == 0 && network->metered) {
+			return NMC_METERED_YES;
+		}
+	}
+	return found->seems_metered || (found->category && strcmp(found->category, "modem") == 0)
+	    ? NMC_METERED_GUESS_YES : NMC_METERED_GUESS_NO;
+}

@@ -290,6 +290,8 @@ int ncfg_state_parse_report(const char *interface, const char *body, size_t leng
 					out->portal = copy;
 				}
 			}
+		} else if (strcmp(key, "metered") == 0) {
+			out->metered = strcmp(value, "yes") == 0;
 		} else if (strcmp(key, "aftr") == 0) {
 			/* The provider's word, which goes to the resolver (10.1180): kept
 			 * only where it could be a host's name or address. */

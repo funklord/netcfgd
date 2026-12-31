@@ -341,8 +341,9 @@ ip addr add 10.44.0.1/24 dev srv
 # precedence has no subject. Option 12 is what dhcpcd's own 30-hostname hook
 # acts on; netcfgd's hook must not, and cannot be said to unless a name arrives.
 #
-# Both servers below send the same six options. Written twice rather than
-# abstracted, so the two can be read against each other.
+# Both servers below send the same seven options, the last a phone's word that it
+# shares its connection. Written twice rather than abstracted, so the two can be
+# read against each other.
 : > "$work/udhcpd.leases"
 if [ "$dhcp_server" = udhcpd ]; then
 	cat > "$work/udhcpd.conf" <<EOF
@@ -355,6 +356,7 @@ option dns 10.44.0.53
 option domain lan.example
 option search a.example b.example
 option hostname leased-name
+option 0x2b 414e44524f49445f4d455445524544
 option lease 600
 lease_file $work/udhcpd.leases
 pidfile $work/udhcpd.pid
@@ -381,6 +383,7 @@ else
 		--dhcp-option=option:domain-name,lan.example \
 		--dhcp-option=option:domain-search,a.example,b.example \
 		--dhcp-option=12,leased-name \
+		--dhcp-option=43,ANDROID_METERED \
 		--dhcp-leasefile="$work/udhcpd.leases" \
 		> "$work/udhcpd.log" 2>&1 &
 	server=$!
@@ -495,6 +498,8 @@ contains "the lease's default route carries the preference the document asked fo
 # The two things `-c` prevents, now that the counter-proof has shown both happen
 # without it. This is the whole of why netcfgd replaces dhcpcd's hook directory
 # rather than dropping a file into it.
+check "a phone's word that it shares its connection is in the report" \
+	"$(sed -n 's/^metered=//p' "$report" 2>/dev/null)" yes
 check "netcfgd's hook leaves the hostname alone" "$(hostname)" "localhost"
 missing "and leaves /etc/resolv.conf to whoever owns it" \
 	"$(cat "$resolv")" "10.44.0.53"

@@ -53,7 +53,6 @@
 #define NM_DEVICE_STATE_REASON_UNKNOWN 1u
 /* No cable. NM's 40, and the one reason a client renders as a sentence. */
 #define NM_DEVICE_STATE_REASON_CARRIER 40u
-#define NM_METERED_GUESS_NO         4u
 
 /* One device's current facts, copied out so nothing is owned here. */
 typedef struct {
@@ -485,7 +484,15 @@ NMC_CONST(say_firmware_missing, return put_bool(into, 0);)
 NMC_CONST(say_plugin_missing, return put_bool(into, 0);)
 NMC_CONST(say_capabilities, return put_u32(into, 0u);)
 NMC_CONST(say_interface_flags, return put_u32(into, 0u);)
-NMC_CONST(say_metered, return put_u32(into, NM_METERED_GUESS_NO);)
+static int say_metered(DBusMessageIter *into, void *object, char *err, size_t err_size)
+{
+	nmc_device_slot_t *slot = object;
+
+	(void)err;
+	(void)err_size;
+	return put_u32(into, nmc_metered(nmc_state_links(slot->state), nmc_state_saved(slot->state),
+	    slot->name));
+}
 /* Per-address-family connectivity is not measured per device. */
 NMC_CONST(say_ip4_connectivity, return put_u32(into, 0u);)
 NMC_CONST(say_ip6_connectivity, return put_u32(into, 0u);)

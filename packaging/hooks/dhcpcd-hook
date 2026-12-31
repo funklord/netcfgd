@@ -61,6 +61,11 @@ servers=${new_domain_name_servers:-}
 search=${new_domain_search:-${new_domain_name:-}}
 portal=${new_captive_portal_uri:-${new_default_url:-}}
 aftr=
+# What an Android phone sharing its connection sends, ANDROID_METERED (10.1185).
+metered=
+case "${new_vendor_encapsulated_options:-}" in
+*414[eE]44524[fF]49445[fF]4[dD]455445524544*) metered=yes ;;
+esac
 case "${reason:-}" in
 *6)
 	# The DHCPv6 names for the same two things.
@@ -89,6 +94,7 @@ BOUND*|RENEW*|REBIND*|REBOOT*|INFORM*)
 		# went by `default_url` before that RFC took it.
 		[ -z "$portal" ] || printf 'portal=%s\n' "$portal"
 		[ -z "$aftr" ] || printf 'aftr=%s\n' "$aftr"
+		[ -z "$metered" ] || echo 'metered=yes'
 	} > "$staged"
 	mv "$staged" "$report"
 	;;

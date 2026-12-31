@@ -863,7 +863,8 @@
         "198.51.100.1"
       ],
       "iccid": "8946080023614318322",
-      "sim": "socket"
+      "sim": "socket",
+      "metered": true
     }
   ],
   "qdisc_applied": [

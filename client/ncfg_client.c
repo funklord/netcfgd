@@ -1176,6 +1176,28 @@ static char *join_strings(const ncfg_json_doc_t *doc, uint32_t array)
 	return joined;
 }
 
+/* Whether the lease on `name` came from a phone sharing its connection. */
+static int link_seems_metered(const ncfg_json_doc_t *doc, uint32_t reports, const char *name,
+    const char *addresses)
+{
+	const uint32_t count = ncfg_json_count(doc, reports);
+	const char    *phone = addresses ? strstr(addresses, "172.20.10.") : NULL;
+	uint32_t       at;
+
+	for (at = 0; at < count; at++) {
+		uint32_t report = ncfg_json_at(doc, reports, at);
+
+		if (ncfg_json_string_equals(doc, ncfg_json_member(doc, report, "interface"), name) &&
+		    ncfg_json_bool(doc, ncfg_json_member(doc, report, "metered"), 0)) {
+			return 1;
+		}
+	}
+	/* 172.20.10.0/28 is what every iPhone gives those it shares with; the prefix length is
+	 * what tells it from somebody's own network of that number. */
+	phone = phone ? phone + strlen("172.20.10.") : NULL;
+	return phone && strncmp(phone + strspn(phone, "0123456789"), "/28", 3u) == 0;
+}
+
 /*
  * Does a default route leave through `name`, in the main table?
  *
@@ -1342,6 +1364,9 @@ static int convert_links(const ncfg_json_doc_t *doc, ncfg_links_t *out, char *er
 		item->delegated = item->name ? join_delegated(doc, delegations, item->name) : NULL;
 		item->default_route =
 		    item->name ? link_has_default_route(doc, routes, item->name) : 0;
+		item->seems_metered = item->name &&
+		    link_seems_metered(doc, ncfg_json_member(doc, root, "reports"),
+		        item->name, item->addresses);
 		item->default_via = item->name ? link_default_via(doc, routes, item->name) : NULL;
 		if (item->name &&
 		    !read_link_routes(doc, routes, item->name, &item->routes, &item->route_count)) {

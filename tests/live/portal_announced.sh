@@ -111,7 +111,7 @@ pids="$pids $!"
 serve() { # $1 the address the lease announces
 	timeout 270 dnsmasq --no-daemon --port=0 --interface=srv0 --bind-interfaces \
 		--dhcp-range=10.9.9.50,10.9.9.90,255.255.255.0,120 --dhcp-authoritative \
-		--dhcp-option=114,"$1" --dhcp-leasefile="$work/leases" --conf-file=/dev/null \
+		--dhcp-option=114,"$1" --dhcp-option=43,ANDROID_METERED --dhcp-leasefile="$work/leases" --conf-file=/dev/null \
 		> "$work/dnsmasq.log" 2>&1 &
 	dnsmasq=$!
 	pids="$pids $dnsmasq"
@@ -157,6 +157,9 @@ check "  and the log says why" \
 	"$(grep -c "cli0 could not be checked: TLS with the network's sign-in service" "$work/daemon.log" | sed 's/^[1-9][0-9]*$/some/')" some
 check "the lease's option 114 is in the report" \
 	"$(sed -n 's/^portal=//p' "$work/run/reported/cli0" 2>/dev/null)" https://wifi.test:8443/api
+
+check "  and option 43 of a phone sharing its connection" \
+	"$(sed -n 's/^metered=//p' "$work/run/reported/cli0" 2>/dev/null)" yes
 
 mount --bind "$work/ca.crt" "$trusted"
 until_said "https://wifi.test/in?room=12&lang=en" 60

@@ -262,6 +262,9 @@ typedef struct {
 	ncfg_route_t *routes;
 	size_t        route_count;
 	int   default_route;
+	/* Whether what is sent over it is likely paid for by the amount, as its lease shows
+	 * (10.1185): an Android phone says so, an iPhone is known by its network. */
+	int   seems_metered;
 	/*
 	 * The next hop of that default route, or NULL where there is none.
 	 *

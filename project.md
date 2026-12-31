@@ -7185,6 +7185,25 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1185 A metered network is told to those who ask {#metered-told}
+
+Status:  settled 2026-12-31
+Decides: metered-told
+
+`metered` on a network, *metered -- avoid large transfers* in the window, was stored and read by
+nobody. netcfgd makes no large transfer itself; those who do -- a software centre, a system's
+automatic updates, a cloud client -- ask NetworkManager's `Metered`, which `netcfgd-nm` answered
+with "guess no" whatever the network was. It answers `YES` now where the way out is a network
+that says so, a guess of yes for a modem, and otherwise the guess of no it gave; and the same
+of each device. A tunnel is passed over, since what it carries is sent by the link under it.
+
+**A phone's hotspot is known without anybody ticking it**, being the commonest of them. An
+Android phone says `ANDROID_METERED` in DHCP's option 43, which both clients ask for now and the
+lease report carries as `metered`; an iPhone gives out 172.20.10.0/28 and no other. Both are the
+guess of yes, so an application may tell them from what somebody chose.
+
+Without `netcfgd-nm` nothing asks and nothing is told, which is as before.
+
 ## 10.1184 A radio's power saving is set {#wifi-power-save}
 
 Status:  settled 2026-12-31

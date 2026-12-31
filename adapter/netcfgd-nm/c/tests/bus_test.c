@@ -389,6 +389,60 @@ static profile_t an_open_network(void)
 	return profile;
 }
 
+/* 10.1185: what a software centre asks before a large download. */
+static void metered_is_the_way_outs(void)
+{
+	ncfg_route_t         wired_route = { (char *)(uintptr_t)"default", NULL, 600, NULL, -1, 0 };
+	ncfg_route_t         radio_route = { (char *)(uintptr_t)"default", NULL, 100, NULL, -1, 0 };
+	ncfg_route_t         tunnel_route = { (char *)(uintptr_t)"default", NULL, 10, NULL, -1, 0 };
+	ncfg_link_t          items[4];
+	ncfg_links_t         links;
+	ncfg_saved_network_t networks[2];
+	ncfg_saved_networks_t saved;
+
+	memset(items, 0, sizeof(items));
+	memset(&links, 0, sizeof(links));
+	memset(networks, 0, sizeof(networks));
+	memset(&saved, 0, sizeof(saved));
+	items[0].name = (char *)(uintptr_t)"eth0";
+	items[0].category = (char *)(uintptr_t)"ethernet";
+	items[0].routes = &wired_route;
+	items[1].name = (char *)(uintptr_t)"wlan0";
+	items[1].category = (char *)(uintptr_t)"wifi";
+	items[1].network = (char *)(uintptr_t)"phone";
+	items[1].routes = &radio_route;
+	items[2].name = (char *)(uintptr_t)"wg0";
+	items[2].category = (char *)(uintptr_t)"wireguard";
+	items[2].routes = &tunnel_route;
+	items[3].name = (char *)(uintptr_t)"wwan0";
+	items[3].category = (char *)(uintptr_t)"modem";
+	items[0].route_count = items[1].route_count = items[2].route_count = 1u;
+	items[0].default_route = items[1].default_route = items[2].default_route = 1;
+	networks[0].id = (char *)(uintptr_t)"home";
+	networks[1].id = (char *)(uintptr_t)"phone";
+	networks[1].metered = 1;
+	links.items = items;
+	links.count = 4u;
+	saved.items = networks;
+	saved.count = 2u;
+
+	check(nmc_metered(&links, &saved, NULL) == NMC_METERED_YES,
+	    "a metered network the machine goes out by is metered, a tunnel over it or not");
+	check(nmc_metered(&links, &saved, "eth0") == NMC_METERED_GUESS_NO,
+	    "  while the cable beside it is not");
+	check(nmc_metered(&links, &saved, "wwan0") == NMC_METERED_GUESS_YES,
+	    "  and a modem is guessed to be");
+	networks[1].metered = 0;
+	items[1].seems_metered = 1;
+	check(nmc_metered(&links, &saved, NULL) == NMC_METERED_GUESS_YES,
+	    "  as is a phone's hotspot nobody ticked it for");
+	radio_route.metric = 700;
+	check(nmc_metered(&links, &saved, NULL) == NMC_METERED_GUESS_NO,
+	    "with the cable preferred, the machine is not");
+	check(nmc_metered(NULL, NULL, NULL) == NMC_METERED_GUESS_NO,
+	    "and with netcfgd away, the guess stands");
+}
+
 int main(void)
 {
 	static char                  xml[65536];
@@ -1707,6 +1761,8 @@ int main(void)
 			dbus_message_unref(call);
 		}
 	}
+
+	metered_is_the_way_outs();
 
 	printf("\nbus_test: %d check(s)\n", checks);
 	if (failures == 0) {

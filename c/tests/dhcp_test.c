@@ -410,7 +410,7 @@ static void what_udhcpc_is_started_with(void)
 	joined(&args, line, sizeof(line));
 	check_text(line,
 	    "/sbin/udhcpc -b -i eth0 -s /run/netcfgd/udhcpc/eth0.script -p "
-	    "/run/netcfgd/udhcpc/eth0.pid -R -O search -O 114",
+	    "/run/netcfgd/udhcpc/eth0.pid -R -O search -O 114 -O 43",
 	    "  the whole list, in order, with -R and -O search");
 	check(args.argv[args.count] == NULL, "  and it is NULL-terminated for execv");
 
@@ -422,7 +422,7 @@ static void what_udhcpc_is_started_with(void)
 	      sizeof(message)),
 	    "busybox is the same client behind an applet name");
 	joined(&args, line, sizeof(line));
-	check_text(line, "/bin/busybox udhcpc -b -i eth0 -s /s -p /p -R -O search -O 114",
+	check_text(line, "/bin/busybox udhcpc -b -i eth0 -s /s -p /p -R -O search -O 114 -O 43",
 	    "  with the applet first and everything else unchanged");
 
 	message[0] = '\0';
@@ -764,7 +764,7 @@ static void what_dhcpcd_is_started_with(void)
 	    "dhcpcd's command line is built");
 	joined(&args, line, sizeof(line));
 	check_text(line,
-	    "/sbin/dhcpcd -c /usr/libexec/hook -f /run/netcfgd/dhcpcd/eth0-4.conf -b -4 -o domain_name_servers,domain_name,domain_search,classless_static_routes,114 -I  eth0",
+	    "/sbin/dhcpcd -c /usr/libexec/hook -f /run/netcfgd/dhcpcd/eth0-4.conf -b -4 -o domain_name_servers,domain_name,domain_search,classless_static_routes,114,43 -I  eth0",
 	    "  the hook and the mark before the family, and the interface last");
 	check(args.count >= 2u && strcmp(args.argv[args.count - 3u], "-I") == 0 &&
 	      strcmp(args.argv[args.count - 2u], "") == 0,
@@ -780,7 +780,7 @@ static void what_dhcpcd_is_started_with(void)
 	      message, sizeof(message)),
 	    "a metric of zero is a metric");
 	joined(&args, line, sizeof(line));
-	check_text(line, "/sbin/dhcpcd -c /h -f /c -b -4 -o domain_name_servers,domain_name,domain_search,classless_static_routes,114 -I  -m 0 eth0",
+	check_text(line, "/sbin/dhcpcd -c /h -f /c -b -4 -o domain_name_servers,domain_name,domain_search,classless_static_routes,114,43 -I  -m 0 eth0",
 	    "  and reaches the client as -m 0 rather than being read as absent");
 
 	metric.has = 1;
@@ -992,7 +992,8 @@ static void the_script_does_what_it_says(const char *base)
 		envp[5] = "dns=192.0.2.53 192.0.2.54";
 		envp[6] = "search=example.com corp.example.com";
 		envp[7] = "opt114=68747470733a2f2f776966692e6578616d706c652f617069";
-		envp[8] = NULL;
+		envp[8] = "opt43=414e44524f49445f4d455445524544";
+		envp[9] = NULL;
 		execve(script, (char *const *)(const void *)argv,
 		    (char *const *)(const void *)envp);
 		_exit(127);
@@ -1010,7 +1011,8 @@ static void the_script_does_what_it_says(const char *base)
 	    "dns=192.0.2.54\n"
 	    "search=example.com\n"
 	    "search=corp.example.com\n"
-	    "portal=https://wifi.example/api\n",
+	    "portal=https://wifi.example/api\n"
+	    "metered=yes\n",
 	    "  the report is the interface-report format, whole");
 	free(seen);
 
@@ -1487,7 +1489,7 @@ static void a_machine_with_only_busybox_still_gets_a_lease(const char *base)
 	check(ncfg_dhcp_script_path(run_dir, "eth1", script, sizeof(script), NULL, 0) &&
 	    ncfg_dhcp_pid_path(run_dir, "udhcpc", "eth1", pid_path, sizeof(pid_path), NULL, 0),
 	    "the script and the pid file it is told about");
-	(void)snprintf(want, sizeof(want), "udhcpc\n-b\n-i\neth1\n-s\n%s\n-p\n%s\n-R\n-O\nsearch\n-O\n114\n",
+	(void)snprintf(want, sizeof(want), "udhcpc\n-b\n-i\neth1\n-s\n%s\n-p\n%s\n-R\n-O\nsearch\n-O\n114\n-O\n43\n",
 	    script, pid_path);
 	check_text(seen, want, "  the applet first, and -R and -O search behind it");
 	free(seen);

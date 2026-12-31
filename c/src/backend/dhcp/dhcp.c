@@ -322,7 +322,7 @@ int ncfg_dhcp_udhcpc_args(const char *program, const char *applet, const char *i
 	    !push(out, "-O") || !push(out, "search") ||
 	    /* Where the network's captive portal API is (RFC 8910, 10.1168), by its
 	     * number: busybox has no name for it. */
-	    !push(out, "-O") || !push(out, "114")) {
+	    !push(out, "-O") || !push(out, "114") || !push(out, "-O") || !push(out, "43")) {
 		return too_long(program, err, err_size);
 	}
 	return 1;
