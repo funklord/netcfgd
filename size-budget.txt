@@ -1258,4 +1258,12 @@ netcfgd
 # another contact than the one it was written to, and sec 1940. With its new search service
 # in, 6,188,480; left out with the others (FUZZNET_SERVICES, c/fuzznet-bounds.mk), 96,696 less.
 # Messages and files stay in: a node without them does not carry them for the estate either.
-total 6092000
+#
+# 2026-12-31, 6,228,000. 6,227,760 measured by a plain make built clean on the NAS, on the
+# 6,091,784 above: +135,976, fuzznet unchanged. +62,336 for why there is no internet
+# (10.1152), the sign-in page (10.1151), sharing over wifi (10.1163), the TUI's wifi form
+# (10.1159) and the agent's socket following `remote` (10.1153); 38,944 of the rest for the
+# configuration's history, backup and restore (10.1164); and what is left, about 34,700, for
+# a network's QR code (10.1156), the .ovpn reader with its list of what may be in one
+# (10.1157) and WireGuard's keys and files for a device (10.1158).
+total 6228000
