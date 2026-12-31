@@ -193,6 +193,7 @@ static void every_request_has_the_tier_the_document_gives_it(void)
 		{ NCFG_PROTO_REQ_UNIFI_FINGERPRINT, NCFG_TIER_ROOT },
 		{ NCFG_PROTO_REQ_LOG, NCFG_TIER_ROOT },
 		{ NCFG_PROTO_REQ_UPLINK_MAKE, NCFG_TIER_LAPTOP },
+		{ NCFG_PROTO_REQ_WIFI_SHARE, NCFG_TIER_ROOT },
 		{ NCFG_PROTO_REQ_APPLY, NCFG_TIER_ROOT },
 		{ NCFG_PROTO_REQ_CONFIRM, NCFG_TIER_ROOT },
 		{ NCFG_PROTO_REQ_REVERT, NCFG_TIER_ROOT },
@@ -306,7 +307,8 @@ static void the_wifi_tier_adds_a_network_and_nothing_else(void)
 	int                  denied = 1;
 	size_t               at;
 	static const ncfg_proto_request_kind_t admins[] = { NCFG_PROTO_REQ_RELOAD,
-		NCFG_PROTO_REQ_CONFIRM, NCFG_PROTO_REQ_REVERT, NCFG_PROTO_REQ_APPLY };
+		NCFG_PROTO_REQ_CONFIRM, NCFG_PROTO_REQ_REVERT, NCFG_PROTO_REQ_APPLY,
+		NCFG_PROTO_REQ_WIFI_SHARE };
 
 	add.u.wifi_add.ssid = ncfg_proto_str("43616665");
 	add.u.wifi_add.passphrase = ncfg_proto_str("hunter2hunter2");
@@ -793,6 +795,20 @@ static void a_remote_caller_that_is_root_is_still_bounded_by_the_remote_policy(v
 	check(!ncfg_authz_check(&roots, &control, &remote, NCFG_ARRIVED_REMOTE, &root, &reload, err,
 	          sizeof(err)),
 	    "and root over the remote socket does not reach admin");
+	{
+		/* The internet shared over wifi writes the firewall (10.1163), so a host let
+		 * in to join networks may not. */
+		const ncfg_proto_request_t share = request_of(NCFG_PROTO_REQ_WIFI_SHARE);
+
+		remote.laptop = 1;
+		check(!ncfg_authz_check(&roots, &control, &remote, NCFG_ARRIVED_REMOTE, &root, &share, err,
+		          sizeof(err)),
+		    "nor does a host let in as `laptop` share this one's internet over wifi");
+		remote.root = 1;
+		check(ncfg_authz_check(&roots, &control, &remote, NCFG_ARRIVED_REMOTE, &root, &share, err,
+		          sizeof(err)),
+		    "  which one let in as `admin` may");
+	}
 	check(strstr(err, "off this machine") != NULL,
 	    "and the refusal says the request came from off the machine");
 }

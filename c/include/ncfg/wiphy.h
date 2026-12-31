@@ -1,6 +1,6 @@
 /*
- * wiphy.h -- what a radio can do, asked of nl80211: for now, whether it has
- * 802.11n (HT) in any band.
+ * wiphy.h -- what a radio can do, asked of nl80211: whether it can run an
+ * access point, and what 802.11n and later it has in which band.
  *
  * WHY IT IS HERE
  *   hostapd runs an access point at 802.11a/g rates unless told
@@ -32,6 +32,10 @@
 /* One part of one radio's description. */
 typedef struct {
 	uint32_t index;
+	/* Whether this part said which modes the radio has, and whether an access
+	 * point is among them (`NL80211_ATTR_SUPPORTED_IFTYPES`). */
+	int      has_modes;
+	int      access_point;
 	/* Whether this part carried a band with an HT capability. */
 	int      high_throughput;
 	/* And, per band, whether that capability says 20/40 MHz -- bit 1 of

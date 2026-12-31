@@ -675,6 +675,52 @@ static int radio_set(const ncfg_cli_options_t *options, const char *subcommand,
 	return NCFG_CLI_EXIT_OK;
 }
 
+/* `ncfg wifi share NAME`: composed by the daemon, on the machine asked. */
+static int wifi_share(const ncfg_cli_options_t *options, const char *name, size_t count)
+{
+	ncfg_proto_request_t request;
+	char                 err[NCFG_ERROR_MAX];
+	char                *passphrase = NULL;
+	int                  code;
+
+	if (count != 2u) {
+		return fail("`ncfg wifi share` takes the name of the network to run: `ncfg wifi share "
+		    "\"Our guests\" --guests`. Its password is asked for, or read from standard input");
+	}
+	if (!ncfg_cli_read_passphrase(name, &passphrase, err, sizeof(err))) {
+		return fail(err);
+	}
+	memset(&request, 0, sizeof(request));
+	request.kind = NCFG_PROTO_REQ_WIFI_SHARE;
+	request.u.wifi_share.name = ncfg_proto_str(name);
+	request.u.wifi_share.passphrase = ncfg_proto_str(passphrase);
+	request.u.wifi_share.guests = (unsigned char)(options->wifi.guests != 0);
+	if (options->wifi.interface) {
+		request.u.wifi_share.interface = ncfg_proto_str(options->wifi.interface);
+	}
+	if (options->confirm.has && options->confirm.value > 0) {
+		request.u.wifi_share.confirm.present = 1;
+		request.u.wifi_share.confirm.value = options->confirm.value;
+	}
+	code = ask_for_ok(options, &request);
+	ncfg_cli_forget(passphrase);
+	if (code != NCFG_CLI_EXIT_OK) {
+		return code;
+	}
+	if (options->json) {
+		return say_json_ok();
+	}
+	ncfg_out_writef("the wifi \"%s\" shares this machine's internet%s: an access point, its "
+	    "network and DHCP server, and the uplink's forwarding and NAT, each an ordinary block "
+	    "`ncfg config list` shows\n", name, options->wifi.guests ? " with guests, who reach "
+	    "nothing else" : "");
+	if (request.u.wifi_share.confirm.present) {
+		ncfg_out_writef("it is all taken back in %lld s unless `ncfg confirm` keeps it\n",
+		    (long long)options->confirm.value);
+	}
+	return NCFG_CLI_EXIT_OK;
+}
+
 static int command_wifi(const ncfg_cli_options_t *options, const char **positional,
     size_t count)
 {
@@ -696,7 +742,7 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 		 * 0201.
 		 */
 		return fail("`ncfg wifi` needs a subcommand: radios, activate, deactivate, "
-		    "scan, status, add, forget, connect, disconnect or clients");
+		    "scan, status, add, forget, share, connect, disconnect or clients");
 	}
 	subcommand = positional[0];
 
@@ -716,6 +762,10 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 			return NCFG_CLI_EXIT_OK;
 		}
 		return fail(err[0] != '\0' ? err : "it did not say what went wrong");
+	}
+
+	if (strcmp(subcommand, "share") == 0) {
+		return wifi_share(options, first, count);
 	}
 
 	memset(&request, 0, sizeof(request));
@@ -749,7 +799,7 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 		request.u.wifi_connect.network = ncfg_proto_str(first);
 	} else {
 		return failf("unknown wifi subcommand `%s`; try scan, status, clients, add, "
-		    "forget, connect or disconnect", subcommand);
+		    "forget, share, connect or disconnect", subcommand);
 	}
 
 	if (request.kind == NCFG_PROTO_REQ_WIFI_DISCONNECT) {

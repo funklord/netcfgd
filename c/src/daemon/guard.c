@@ -81,7 +81,7 @@ void ncfg_guard_look(const ncfg_daemon_state_t *state, ncfg_guard_look_t *out)
 	}
 }
 
-static void look_free(ncfg_guard_look_t *look)
+void ncfg_guard_look_free(ncfg_guard_look_t *look)
 {
 	size_t at;
 
@@ -148,8 +148,8 @@ void ncfg_guard_take_back(const ncfg_daemon_state_t *state, ncfg_guard_look_t *b
 			    "%s", err);
 		}
 	}
-	look_free(&after);
-	look_free(before);
+	ncfg_guard_look_free(&after);
+	ncfg_guard_look_free(before);
 }
 
 void ncfg_guard_changed(ncfg_daemon_state_t *state, ncfg_guard_look_t *before, int remote)
@@ -175,8 +175,8 @@ void ncfg_guard_changed(ncfg_daemon_state_t *state, ncfg_guard_look_t *before, i
 			any = 1;
 		}
 	}
-	look_free(&after);
-	look_free(before);
+	ncfg_guard_look_free(&after);
+	ncfg_guard_look_free(before);
 	if (!any) {
 		state->guard_window = 0;
 	}

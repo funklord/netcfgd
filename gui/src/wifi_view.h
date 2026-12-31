@@ -94,6 +94,7 @@ private slots:
 	 * network it runs. */
 	void edit_access_point();
 	void new_access_point();
+	void share_internet();
 
 private:
 	QString chosen_interface() const;

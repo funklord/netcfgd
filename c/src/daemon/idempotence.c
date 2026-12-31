@@ -95,6 +95,8 @@ static const ncfg_order_class_t order_table[NCFG_PROTO_REQ_COUNT] = {
 	 * retried order would report a failure for a write that happened. */
 	[NCFG_PROTO_REQ_UPLINK_MAKE] = NCFG_ORDER_AT_MOST_ONCE,
 	[NCFG_PROTO_REQ_VISITOR_LET] = NCFG_ORDER_AT_MOST_ONCE,
+	/* As `uplink_make`: a second finds the access point and is refused. */
+	[NCFG_PROTO_REQ_WIFI_SHARE] = NCFG_ORDER_AT_MOST_ONCE,
 	/* Every step says what is to be, but for the wait, which is counted from when
 	 * it is heard: asked again it is later, and the asker measures each anew. */
 	[NCFG_PROTO_REQ_TOGETHER] = NCFG_ORDER_AT_MOST_ONCE,

@@ -257,6 +257,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_TUNNEL_SET:
 	case NCFG_PROTO_REQ_SLOT_SET:
 	case NCFG_PROTO_REQ_UPLINK_MAKE:
+	case NCFG_PROTO_REQ_WIFI_SHARE:
 	/* The three that are a model and an envelope: `daemon.h` encodes each
 	 * from the model's own writer, so none can come to disagree with the file
 	 * of the same shape under `/run`. */
@@ -498,6 +499,30 @@ static void say_folded(const char *folded)
 	}
 }
 
+/*
+ * **A window asked for is a window, or the change does not go in** (10.1057). The
+ * pass that follows applies what is written, and one that could not arm would only
+ * say so on the log -- after the firewall that let the asker in was gone.
+ */
+static int window_may_open(const ncfg_main_desk_t *desk, ncfg_proto_int_t confirm, char *err,
+    size_t err_size)
+{
+	ncfg_document_t *back;
+	int              empty;
+
+	if (!confirm.present || confirm.value <= 0) {
+		return 1;
+	}
+	back = ncfg_confirm_may_arm(desk->state, err, err_size);
+	empty = back && ncfg_reconcile_document_is_empty(back);
+	ncfg_document_free(back);
+	if (empty) {
+		ncfg_error_set(err, err_size, "nothing was changed: netcfgd has applied no "
+		    "configuration here yet, so there is none to go back to if this is not confirmed");
+	}
+	return back && !empty;
+}
+
 static int answer_config_put(ncfg_main_desk_t *desk, const ncfg_proto_put_t *put,
     ncfg_buf_t *out, char *err, size_t err_size)
 {
@@ -510,25 +535,8 @@ static int answer_config_put(ncfg_main_desk_t *desk, const ncfg_proto_put_t *put
 	if (!name_of(put->name, "drop-in name", name, sizeof(name), err, err_size)) {
 		return 0;
 	}
-	/*
-	 * **A window asked for is a window, or the change does not go in**
-	 * (10.1057). The pass that follows applies what is written here, and one
-	 * that could not arm would only say so on the log -- after the firewall
-	 * that let the asker in was gone.
-	 */
-	if (put->confirm.present && put->confirm.value > 0) {
-		ncfg_document_t *back = ncfg_confirm_may_arm(desk->state, err, err_size);
-		const int        empty = back && ncfg_reconcile_document_is_empty(back);
-
-		ncfg_document_free(back);
-		if (!back) {
-			return 0;
-		}
-		if (empty) {
-			ncfg_error_set(err, err_size, "nothing was changed: netcfgd has applied no "
-			    "configuration here yet, so there is none to go back to if this is not confirmed");
-			return 0;
-		}
+	if (!window_may_open(desk, put->confirm, err, err_size)) {
+		return 0;
 	}
 	text = text_of(put->text, "configuration text", (size_t)NCFG_CONFIG_FILE_MAX, err,
 	    err_size);
@@ -555,6 +563,46 @@ static int answer_config_put(ncfg_main_desk_t *desk, const ncfg_proto_put_t *put
 	free(folded);
 	if (put->confirm.present && put->confirm.value > 0) {
 		desk->state->guard_window = put->confirm.value;
+	}
+	return ncfg_daemon_ok_encode(out, err, err_size);
+}
+
+/* Sharing the internet over wifi: the composer's (share.c), and the window's. */
+static int answer_wifi_share(ncfg_main_desk_t *desk, const ncfg_proto_wifi_share_t *asked,
+    ncfg_buf_t *out, char *err, size_t err_size)
+{
+	ncfg_share_ask_t ask;
+	char             interface[NAME_MAX_BYTES];
+	char            *name = NULL;
+	char            *passphrase = NULL;
+	int              ok;
+
+	memset(&ask, 0, sizeof(ask));
+	if (asked->interface.bytes) {
+		if (!name_of(asked->interface, "interface", interface, sizeof(interface), err, err_size)) {
+			return 0;
+		}
+		ask.interface = interface;
+	}
+	if (!window_may_open(desk, asked->confirm, err, err_size)) {
+		return 0;
+	}
+	name = text_of(asked->name, "wifi network's name", NCFG_SSID_MAX_LEN, err, err_size);
+	passphrase = name ? text_of(asked->passphrase, "wifi password", 64u, err, err_size) : NULL;
+	ask.ssid = name;
+	ask.passphrase = passphrase;
+	ask.guests = asked->guests != 0;
+	ok = passphrase && ncfg_share_make(desk->state, &ask, err, err_size);
+	if (passphrase) {
+		memset(passphrase, 0, strlen(passphrase));
+	}
+	free(passphrase);
+	free(name);
+	if (!ok) {
+		return 0;
+	}
+	if (asked->confirm.present && asked->confirm.value > 0) {
+		desk->state->guard_window = asked->confirm.value;
 	}
 	return ncfg_daemon_ok_encode(out, err, err_size);
 }
@@ -2096,6 +2144,10 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		ncfg_guard_look(desk->state, &before);
 		return wrote_configuration(desk, &before, arrival,
 		    ncfg_uplink_make(desk->state, out, err, err_size), out, err, err_size);
+	case NCFG_PROTO_REQ_WIFI_SHARE:
+		ncfg_guard_look(desk->state, &before);
+		return wrote_configuration(desk, &before, arrival,
+		    answer_wifi_share(desk, &request->u.wifi_share, out, err, err_size), out, err, err_size);
 	case NCFG_PROTO_REQ_CONFIG_PUT:
 		ncfg_guard_look(desk->state, &before);
 		return wrote_configuration(desk, &before, arrival,

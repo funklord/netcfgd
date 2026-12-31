@@ -7325,6 +7325,54 @@ as it does the status (10.1110), dropped by the first request that writes. Not d
 to the network it is on, so a device behind another router is that router's MAC and is not here.
 `gui/tests/lease_load.cpp` drives the dialog and the tab against a daemon.
 
+## 10.1163 The internet shared over wifi, in one step {#wifi-share}
+
+Status:  settled 2026-12-31
+Decides: wifi-share
+
+0201 stays: an access point is not a hotspot, and the language keeps the pieces apart. What was
+missing is what 0201 did not forbid, a helper that writes the pieces, as the `uplink` button
+writes a group (10.1038). `ncfg wifi share NAME [--guests]`, and "share the internet..." in the
+wifi tab, which asks for a name, a password and "Guests: internet only".
+
+**The daemon composes it** (`wifi_share`, `c/src/daemon/share.c`), because it holds the document,
+the addresses and routes, and what each radio can do. It writes ordinary drop-ins:
+
+- the access point, WPA2, no channel named (hostapd chooses), its password a secret;
+- the radio's interface: `192.168.60.1/24`, or the next /24 that nothing configured, addressed or
+  routed here overlaps, with a `dhcp_server` that answers DNS, and forwarding;
+- `forwarding` and `nat` into the uplink's own block, by inserting the lines, so that comments and
+  order stay. The uplink is where the default route goes, and each member of its group;
+- **guests**: `isolate_stations`, the zones `guest` and `internet` (0284), and rules put first,
+  because zones only grant: of this machine DHCP and DNS alone, nothing to a private address,
+  nothing by another link, and nothing begun toward them. Without a firewall one comes with them
+  whose policies accept, so that nothing else changes. Not guests: rules only where there is a
+  firewall, which might drop them.
+
+**All of it or none.** Each file is installed by the writer every client uses, the password last,
+and a failure puts back what was there. With `confirm` it is one confirm window: the dialog's is
+180 seconds, *Keep it* or *Take it back*, since the uplink's own block changes.
+
+**A radio taken on as a client is taken over**, where it is not the way out: its `radio-W` file, if
+as `ncfg wifi activate` wrote it, goes, and it leaves the generated `uplink` group. Otherwise a
+laptop on its cable, the machine this is for, would have no free radio.
+
+**Refused in words**: a radio whose driver lists no access point among its modes (new:
+`access_point` on an observed link); one that is itself the way out, as netcfgd runs one thing on a
+radio; no way out; a block that has to change and is written by hand or says the opposite, with the
+lines to add. **It is `admin`** here and from another host: it writes the firewall, where
+`uplink_make`, at `laptop`, writes a group.
+
+**Not covered.** Another program's rules can still drop what is forwarded (docker's do). A LAN
+with public addresses on the uplink's own link is not kept from guests: the rules know the private
+ranges. Deleting the access point ends the sharing and leaves the network, zones and rules.
+A radio that could be station and access point at once is refused as one that cannot. The daemon
+grew by 16 KB of text.
+
+`c/tests/share_test.c` composes, installs and compiles each case; `make hull-share` has a phone
+join, lease and get out translated, a revert, and a guest who gets out and no further;
+`gui/tests/share_load.cpp` the window's half.
+
 ## 10.1149 qtkit 2a4da9a: ours dropped where qtkit has them, and a finger's sizes inside controls {#gui-qtkit-2a4da9a}
 
 Status:  settled 2026-12-28

@@ -1747,6 +1747,12 @@ public:
 	 * others, in a sentence that says so. `laptop` tier: nothing crosses. */
 	bool make_uplink(QString *error);
 
+	/* Share the internet over a wifi this machine runs (10.1163), taken back in
+	 * `seconds` unless confirm() is called. The daemon composes it, and says in
+	 * words why where it cannot. `admin` tier: it writes the firewall. */
+	bool wifi_share(const QString &name, const QString &password, bool guests, unsigned seconds,
+	    QString *error);
+
 	/* Somebody from outside let in, to view (10.1077): begun with a name, and
 	 * what came of it asked for with none. Said once. */
 	bool let_visitor_in(const QString &name, ncfg_let_in *out, QString *error);

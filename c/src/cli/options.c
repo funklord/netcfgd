@@ -129,6 +129,14 @@ static const char usage_text[] =
     "                             forget ID           take a network away, and its\n"
     "                                                 credential with it unless\n"
     "                                                 something else refers to it\n"
+    "                             share NAME          share the internet over a wifi\n"
+    "                                                 of this machine's own: it asks\n"
+    "                                                 for the password and writes the\n"
+    "                                                 whole of it. `--guests` lets the\n"
+    "                                                 stations reach the internet and\n"
+    "                                                 nothing else, `--interface` names\n"
+    "                                                 the radio, and `--confirm-within`\n"
+    "                                                 undoes it unless confirmed\n"
     "                             connect ID [IFACE]  join a configured network\n"
     "                             disconnect [IFACE]  leave it, keeping the config\n"
     "                           IFACE may be omitted when the config describes one\n"
@@ -567,6 +575,8 @@ int ncfg_cli_parse(int count, char *const *arguments, ncfg_cli_options_t *option
 			return 0;
 		} else if (strcmp(argument, "--open") == 0) {
 			options->wifi.open = 1;
+		} else if (strcmp(argument, "--guests") == 0) {
+			options->wifi.guests = 1;
 		} else if (strcmp(argument, "--owe") == 0) {
 			options->wifi.owe = 1;
 		} else if (strcmp(argument, "--wpa2") == 0) {

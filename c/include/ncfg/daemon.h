@@ -1111,6 +1111,8 @@ void ncfg_guard_look(const ncfg_daemon_state_t *state, ncfg_guard_look_t *out);
 /* Put the drop-ins back as `before` has them, which this frees: a request that
  * is refused after it was written. */
 void ncfg_guard_take_back(const ncfg_daemon_state_t *state, ncfg_guard_look_t *before);
+/* A look nothing is to be compared with after all. */
+void ncfg_guard_look_free(ncfg_guard_look_t *look);
 /* What a request changed since `before`, which this frees, kept to be put back. */
 void ncfg_guard_changed(ncfg_daemon_state_t *state, ncfg_guard_look_t *before, int remote);
 /* The change is in effect and a window is open over it. */
@@ -2322,6 +2324,55 @@ int ncfg_wifi_set_radio(ncfg_daemon_state_t *state, const char *interface, int a
 
 /* `uplink_make`: compose, write, reload, and answer `ok` (uplink.c). */
 int ncfg_uplink_make(ncfg_daemon_state_t *state, ncfg_buf_t *out, char *err, size_t err_size);
+
+/* The set's file, of these members, as both of the calls above write it. */
+void ncfg_uplink_block(const char *const *members, size_t count, ncfg_buf_t *out);
+
+/* Whether a radio's drop-in is still what activation wrote, so nobody's to lose. */
+int ncfg_uplink_radio_is_as_written(const char *config_dir, const char *interface);
+
+/* ------------------------------------------------------------------------ *
+ * Sharing the internet over wifi (share.c, project.md 10.1163)
+ * ------------------------------------------------------------------------ */
+
+#define NCFG_SHARE_ID_MAX      33
+#define NCFG_SHARE_NAME_MAX    80
+#define NCFG_SHARE_CHANGES_MAX 16u
+
+/* What is asked: the network's name as text, its password, whether its stations
+ * are guests, and the radio, NULL for the first that can. Borrowed. */
+typedef struct {
+	const char *ssid;
+	const char *passphrase;
+	int         guests;
+	const char *interface;
+} ncfg_share_ask_t;
+
+/* One drop-in: its name, and its text or NULL for one taken away. */
+typedef struct {
+	char  name[NCFG_SHARE_NAME_MAX];
+	char *text;
+} ncfg_share_change_t;
+
+/* The whole change, in an order each file of which compiles on those before it. */
+typedef struct {
+	char                interface[64];
+	char                id[NCFG_SHARE_ID_MAX];
+	ncfg_share_change_t changes[NCFG_SHARE_CHANGES_MAX];
+	size_t              count;
+} ncfg_share_t;
+
+void ncfg_share_free(ncfg_share_t *share);
+
+/* What sharing takes on this machine, nothing written. The password is in none
+ * of it: the access point names the secret `ap-ID`. 0 with why not. */
+int ncfg_share_compose(const char *config_dir, const ncfg_document_t *document,
+    const ncfg_observed_t *observed, const ncfg_share_ask_t *ask, ncfg_share_t *out, char *err,
+    size_t err_size);
+
+/* Composed and written, or everything put back. The caller reloads. */
+int ncfg_share_make(ncfg_daemon_state_t *state, const ncfg_share_ask_t *ask, char *err,
+    size_t err_size);
 
 /*
  * `SCAN`, then `SCAN_RESULTS`.

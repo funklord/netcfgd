@@ -166,6 +166,7 @@ static void the_reply(void)
 	ncfg_buf_t   payload;
 	ncfg_wiphy_t radio;
 	char         err[NCFG_ERROR_MAX];
+	int mode;
 
 	part(&payload, 2u, 2, 1);
 	check(ncfg_wiphy_parse(payload.data, payload.length, &radio, err, sizeof(err)) &&
@@ -201,6 +202,29 @@ static void the_reply(void)
 	check(ncfg_wiphy_parse(payload.data, payload.length, &radio, err, sizeof(err)) &&
 	        !radio.he_5,
 	    "  and an entry for stations alone is not 802.11ax for an access point");
+	ncfg_buf_free(&payload);
+	/* The modes of the radio, flags in a nest (10.1163), each part on its own. */
+	for (mode = 0; mode < 2; mode++) {
+		ncfg_buf_t modes;
+
+		ncfg_buf_init(&modes, 0);
+		ncfg_wire_attr_put(&modes, NL80211_IFTYPE_STATION, NULL, 0u);
+		if (mode == 1) {
+			ncfg_wire_attr_put(&modes, NL80211_IFTYPE_AP, NULL, 0u);
+		}
+		part(&payload, 2u, 0, 0);
+		ncfg_wire_attr_put_nested(&payload, NL80211_ATTR_SUPPORTED_IFTYPES, &modes);
+		ncfg_buf_free(&modes);
+		check(ncfg_wiphy_parse(payload.data, payload.length, &radio, err, sizeof(err)) &&
+		        radio.has_modes && radio.access_point == mode,
+		    mode ? "  and one that names access points among its modes runs one"
+		         : "a radio whose modes are a station's alone runs no access point");
+		ncfg_buf_free(&payload);
+	}
+	part(&payload, 2u, 1, 1);
+	check(ncfg_wiphy_parse(payload.data, payload.length, &radio, err, sizeof(err)) &&
+	        !radio.has_modes,
+	    "  and a part that names none has said nothing about it");
 	ncfg_buf_free(&payload);
 	part(&payload, 0u, 1, 1);
 	check(!ncfg_wiphy_parse(payload.data, payload.length, &radio, err, sizeof(err)),

@@ -145,8 +145,9 @@ static int read_file(const char *path, char *out, size_t out_size)
 	return got > 0;
 }
 
-/* Whether the radio's drop-in is exactly what an older activation wrote. */
-static int is_older_activation(const char *config_dir, const char *interface)
+/* Whether the radio's drop-in is exactly what activation writes, or what it wrote
+ * before it gave a preference where `older`. */
+static int is_activation(const char *config_dir, const char *interface, int older)
 {
 	char       path[512];
 	char       text[4096];
@@ -163,10 +164,32 @@ static int is_older_activation(const char *config_dir, const char *interface)
 		return 0;
 	}
 	ncfg_buf_init(&was, 0);
-	same = ncfg_wifi_radio_blocks_before_preference(interface, &was, err, sizeof(err)) &&
+	same = (older ? ncfg_wifi_radio_blocks_before_preference(interface, &was, err, sizeof(err))
+	              : ncfg_wifi_radio_blocks(interface, &was, err, sizeof(err))) &&
 	    strcmp(ncfg_buf_text(&was), text) == 0;
 	ncfg_buf_free(&was);
 	return same;
+}
+
+int ncfg_uplink_radio_is_as_written(const char *config_dir, const char *interface)
+{
+	return is_activation(config_dir, interface, 0) || is_activation(config_dir, interface, 1);
+}
+
+void ncfg_uplink_block(const char *const *members, size_t count, ncfg_buf_t *out)
+{
+	size_t at;
+
+	ncfg_buf_add_text(out,
+	    "# Written by netcfgd: the way out of this machine. The cable while one is\n"
+	    "# plugged in, the wifi when not -- chosen by carrier, which netcfgd watches,\n"
+	    "# and nothing guessed. The ranking is each interface's `preference`, lowest\n"
+	    "# first. Ordinary configuration: edit it, or delete it to go back to\n"
+	    "# metrics alone.\n\nlinkset \"" NCFG_LINKSET_UPLINK "\" {\n\tmembers = [");
+	for (at = 0; at < count; at++) {
+		ncfg_buf_addf(out, "%s\"%s\"", at > 0 ? ", " : "", members[at]);
+	}
+	ncfg_buf_add_text(out, "]\n}\n");
 }
 
 /* Cables first, each kind by rank, a stable insertion so ties keep the
@@ -207,6 +230,7 @@ int ncfg_uplink_compose(const char *config_dir, const ncfg_document_t *document,
 {
 	member_t   cables[16];
 	member_t   radios[16];
+	const char *names[32];
 	size_t     cable_count = 0;
 	size_t     radio_count = 0;
 	char       named[64];
@@ -253,7 +277,7 @@ int ncfg_uplink_compose(const char *config_dir, const ncfg_document_t *document,
 			cables[cable_count++] = member;
 		} else if (category == NCFG_LINK_CATEGORY_WIFI &&
 		    radio_count < sizeof(radios) / sizeof(radios[0])) {
-			if (!interface->preference.has && is_older_activation(config_dir, interface->name)) {
+			if (!interface->preference.has && is_activation(config_dir, interface->name, 1)) {
 				member.rank = NCFG_WIFI_RADIO_PREFERENCE;
 				member.refresh = 1;
 			}
@@ -283,18 +307,10 @@ int ncfg_uplink_compose(const char *config_dir, const ncfg_document_t *document,
 	}
 
 	ncfg_buf_init(&text, 0);
-	ncfg_buf_add_text(&text,
-	    "# Written by netcfgd: the way out of this machine. The cable while one is\n"
-	    "# plugged in, the wifi when not -- chosen by carrier, which netcfgd watches,\n"
-	    "# and nothing guessed. The ranking is each interface's `preference`, lowest\n"
-	    "# first. Ordinary configuration: edit it, or delete it to go back to\n"
-	    "# metrics alone.\n\nlinkset \"" NCFG_LINKSET_UPLINK "\" {\n\tmembers = [");
 	for (at = 0; at < cable_count + radio_count; at++) {
-		const member_t *member = at < cable_count ? &cables[at] : &radios[at - cable_count];
-
-		ncfg_buf_addf(&text, "%s\"%s\"", at > 0 ? ", " : "", member->interface->name);
+		names[at] = (at < cable_count ? &cables[at] : &radios[at - cable_count])->interface->name;
 	}
-	ncfg_buf_add_text(&text, "]\n}\n");
+	ncfg_uplink_block(names, cable_count + radio_count, &text);
 	out->refresh = calloc(radio_count, sizeof(*out->refresh));
 	for (at = 0; out->refresh && at < radio_count; at++) {
 		if (radios[at].refresh) {

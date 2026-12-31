@@ -880,7 +880,8 @@ void ncfg_access_point_dialog::submit()
 	 * nothing through. */
 	summary = QStringLiteral("wrote access-point-%1: give %2 an address and a dhcp_server "
 	              "in its interface if it has none -- stations associate and still need "
-	              "one. netcfgd starts it itself.")
+	              "one. netcfgd starts it itself. \"share the internet...\" writes all of it "
+	              "at once, for a new one.")
 	          .arg(name, device->currentText().trimmed());
 	accept();
 }

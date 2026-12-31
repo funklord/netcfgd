@@ -7906,6 +7906,44 @@ int ncfg_client_uplink_make(ncfg_client_t *client, char *err, size_t err_size)
 	return done;
 }
 
+int ncfg_client_wifi_share(ncfg_client_t *client, const char *name, const char *passphrase,
+    int guests, const char *interface, unsigned seconds, char *err, size_t err_size)
+{
+	char             quoted[3][512] = { "", "", "" };
+	char             request[2048];
+	char             confirm[32] = "";
+	ncfg_json_doc_t *doc;
+	int              done;
+
+	if (!name || !*name) {
+		set_error(err, err_size, "the wifi needs a name");
+		return 0;
+	}
+	if (!ncfg_client_quote(name, quoted[0], sizeof(quoted[0])) ||
+	    !ncfg_client_quote(passphrase ? passphrase : "", quoted[1], sizeof(quoted[1])) ||
+	    (interface && !ncfg_client_quote(interface, quoted[2], sizeof(quoted[2])))) {
+		memset(quoted, 0, sizeof(quoted));
+		set_error(err, err_size, "the name or the password is too long to send");
+		return 0;
+	}
+	if (seconds) {
+		(void)snprintf(confirm, sizeof(confirm), ",\"confirm\":%u", seconds);
+	}
+	(void)snprintf(request, sizeof(request),
+	    "{\"request\":\"wifi_share\",\"name\":%s,\"passphrase\":%s%s%s%s%s}", quoted[0], quoted[1],
+	    guests ? ",\"guests\":true" : "", interface ? ",\"interface\":" : "",
+	    interface ? quoted[2] : "", confirm);
+	doc = ncfg_client_request(client, request, err, err_size);
+	memset(request, 0, sizeof(request));
+	memset(quoted, 0, sizeof(quoted));
+	if (!doc) {
+		return 0;
+	}
+	done = !took_refusal(doc, err, err_size);
+	ncfg_json_free(doc);
+	return done;
+}
+
 int ncfg_client_slot_set(ncfg_client_t *client, const char *slot, const char *address, int add,
     const char *lifetime, char *err, size_t err_size)
 {

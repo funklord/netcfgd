@@ -132,6 +132,21 @@ int ncfg_wiphy_parse(const void *payload, size_t length, ncfg_wiphy_t *out, char
 		memcpy(out->extended, attr.value, attr.length);
 		out->extended_length = attr.length;
 	}
+	/* A nest of flags, each one's kind the mode it stands for. */
+	step = ncfg_wire_attrs_find(&attrs, NL80211_ATTR_SUPPORTED_IFTYPES, &attr, err, err_size);
+	if (step == NCFG_WIRE_OK) {
+		ncfg_wire_attrs_t modes;
+		ncfg_wire_attr_t  mode;
+
+		out->has_modes = 1;
+		ncfg_wire_attrs_start(&modes, attr.value, attr.length);
+		while ((step = ncfg_wire_attrs_next(&modes, &mode, err, err_size)) == NCFG_WIRE_OK) {
+			out->access_point |= mode.kind == NL80211_IFTYPE_AP;
+		}
+	}
+	if (step == NCFG_WIRE_BAD) {
+		return 0;
+	}
 	step = ncfg_wire_attrs_find(&attrs, NL80211_ATTR_WIPHY_BANDS, &attr, err, err_size);
 	if (step == NCFG_WIRE_BAD) {
 		return 0;

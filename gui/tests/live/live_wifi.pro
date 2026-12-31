@@ -53,3 +53,7 @@ include(../../../qtkit/qtkit.pri)
 SOURCES += ../../src/choice_edit.cpp
 HEADERS += ../../src/choice_edit.h
 SOURCES += ../../src/in_window.cpp
+
+# "share the internet..." beside the access points (10.1163).
+SOURCES += ../../src/share_dialog.cpp
+HEADERS += ../../src/share_dialog.h

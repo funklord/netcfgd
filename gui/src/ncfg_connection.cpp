@@ -3319,6 +3319,22 @@ bool ncfg_connection::make_uplink(QString *error)
 	return true;
 }
 
+bool ncfg_connection::wifi_share(const QString &name, const QString &password, bool guests,
+    unsigned seconds, QString *error)
+{
+	char message[NCFG_ERROR_MAX] = "not connected";
+
+	if (client && ncfg_client_wifi_share(client, name.toUtf8().constData(),
+	        password.toUtf8().constData(), guests ? 1 : 0, nullptr, seconds, message,
+	        sizeof(message))) {
+		return true;
+	}
+	if (error) {
+		*error = QString::fromUtf8(message);
+	}
+	return false;
+}
+
 bool ncfg_connection::is_broken() const
 {
 	return !client || ncfg_client_broken(client);

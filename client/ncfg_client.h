@@ -3365,6 +3365,16 @@ int ncfg_client_radio_set(ncfg_client_t *client, const char *interface, int acti
 int ncfg_client_uplink_make(ncfg_client_t *client, char *err, size_t err_size);
 
 /*
+ * Share this machine's internet over a wifi it runs (10.1163): a network NAME, by
+ * PASSPHRASE, on INTERFACE or, that NULL, the radio the daemon finds free, whose
+ * stations are GUESTS -- the internet and nothing else -- or of the household.
+ * The daemon composes and writes all of it or none, and takes it back in SECONDS
+ * unless confirmed; 0 is no such window. `admin`, for it writes the firewall.
+ */
+int ncfg_client_wifi_share(ncfg_client_t *client, const char *name, const char *passphrase,
+    int guests, const char *interface, unsigned seconds, char *err, size_t err_size);
+
+/*
  * Bring an IPsec tunnel up, or take it down: `ncfg tunnel up|down` (10.864).
  *
  * The daemon asks strongSwan for the `connection` and `child` the tunnel's

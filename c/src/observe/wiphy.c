@@ -1,6 +1,7 @@
 /*
- * wiphy.c -- whether each radio has 802.11n (HT), in the same generic netlink
- * round as four-address mode (doc/journal.md 10.596).
+ * wiphy.c -- what each radio can do: an access point (project.md 10.1163), and
+ * whether it has 802.11n (HT), in the same generic netlink round as
+ * four-address mode (doc/journal.md 10.596).
  *
  * Two dumps: `GET_INTERFACE` says which radio each interface is on, and a
  * split `GET_WIPHY` says what each radio can do. Asked only where the
@@ -102,6 +103,8 @@ int ncfg_observe_high_throughput_from(const ncfg_observe_kernel_t *genl,
 	ncfg_netlink_reply_t interfaces;
 	ncfg_netlink_reply_t phys;
 	char                 why[NCFG_ERROR_MAX];
+	unsigned char        has_modes[WIPHY_MAX];
+	unsigned char        access_point[WIPHY_MAX];
 	unsigned char        has_ht[WIPHY_MAX];
 	unsigned char        forty_24[WIPHY_MAX];
 	unsigned char        forty_5[WIPHY_MAX];
@@ -120,6 +123,8 @@ int ncfg_observe_high_throughput_from(const ncfg_observe_kernel_t *genl,
 		return 0;
 	}
 	for (link = 0; link < observed->link_count; link++) {
+		observed->links[link].access_point.has = 0;
+		observed->links[link].access_point.value = 0;
 		observed->links[link].high_throughput.has = 0;
 		observed->links[link].high_throughput.value = 0;
 		observed->links[link].very_high_throughput = 0;
@@ -151,6 +156,8 @@ int ncfg_observe_high_throughput_from(const ncfg_observe_kernel_t *genl,
 		return 1;
 	}
 	ncfg_genl_family_free(&family);
+	memset(has_modes, 0, sizeof(has_modes));
+	memset(access_point, 0, sizeof(access_point));
 	memset(has_ht, 0, sizeof(has_ht));
 	memset(forty_24, 0, sizeof(forty_24));
 	memset(forty_5, 0, sizeof(forty_5));
@@ -165,6 +172,8 @@ int ncfg_observe_high_throughput_from(const ncfg_observe_kernel_t *genl,
 
 		if (ncfg_wiphy_parse(phys.items[at].bytes, phys.items[at].length, &part, why,
 		        sizeof(why)) && part.index < WIPHY_MAX) {
+			has_modes[part.index] |= (unsigned char)part.has_modes;
+			access_point[part.index] |= (unsigned char)part.access_point;
 			has_ht[part.index] |= (unsigned char)part.high_throughput;
 			forty_24[part.index] |= (unsigned char)part.forty_mhz_24;
 			forty_5[part.index] |= (unsigned char)part.forty_mhz_5;
@@ -190,6 +199,8 @@ int ncfg_observe_high_throughput_from(const ncfg_observe_kernel_t *genl,
 			if (observed->links[link].name &&
 			    strcmp(observed->links[link].name, radio.name) == 0 &&
 			    !observed->links[link].high_throughput.has) {
+				observed->links[link].access_point.has = has_modes[radio.wiphy];
+				observed->links[link].access_point.value = access_point[radio.wiphy];
 				observed->links[link].high_throughput.has = 1;
 				observed->links[link].high_throughput.value = has_ht[radio.wiphy];
 				observed->links[link].very_high_throughput = vht_5[radio.wiphy];

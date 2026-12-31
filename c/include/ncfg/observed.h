@@ -664,6 +664,9 @@ typedef struct {
 	 * and only of mesh points; empty elsewhere and where it was not answered. */
 	char  **mesh_peers;
 	size_t  mesh_peer_count;
+	/* Whether the radio can run an access point at all (project.md 10.1163), out
+	 * of the modes nl80211 lists for it. Absent where it was not answered. */
+	ncfg_optbool_t access_point;
 	/* A radio with 802.11n (HT) in some band, which is what decides whether
 	 * an access point on it is given `ieee80211n=1` (10.596). Asked of
 	 * nl80211, and only of radios. **Absent where it was not answered**, which

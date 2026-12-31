@@ -42,6 +42,7 @@
 #include "../src/host_list_dialog.h"
 #include "../src/interface_dialog.h"
 #include "../src/lease_dialog.h"
+#include "../src/share_dialog.h"
 #include "../src/linkset_dialog.h"
 #include "../src/mesh_dialog.h"
 #include "../src/network_dialog.h"
@@ -197,6 +198,7 @@ int main(int argc, char **argv)
 				return new ncfg_firewall_rule_dialog(&connection, {}, QStringLiteral("input"), -1);
 			} },
 		{ "a device on the network", [&]() { return new ncfg_lease_dialog(&connection, leased); } },
+		{ "the internet shared", [&]() { return new ncfg_share_dialog(&connection); } },
 		{ "a hook", [&]() { return new ncfg_hook_dialog({}); } },
 		{ "a host list", [&]() { return new ncfg_host_list_dialog(&connection, {}); } },
 		{ "an interface", [&]() {

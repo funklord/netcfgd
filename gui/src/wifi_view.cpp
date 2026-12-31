@@ -11,6 +11,7 @@
 #include "add_network_dialog.h"
 #include "layout.h"
 #include "ncfg_connection.h"
+#include "share_dialog.h"
 #include "station_fit.h"
 
 #include <qtkit/qtkit_flow_layout.h>
@@ -218,6 +219,13 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	ap_edit_button->setEnabled(false);
 	ap_new_button = new QPushButton(QStringLiteral("new access point..."), this);
 	ap_new_button->setObjectName(QStringLiteral("new_access_point"));
+	/* The access point with all that makes it a way to the internet (10.1163);
+	 * the button after it writes the access point alone. */
+	auto *share_button = new QPushButton(tr("share the internet..."), this);
+	share_button->setObjectName(QStringLiteral("share_internet"));
+	share_button->setToolTip(tr("Runs a wifi whose devices use the internet through this machine: "
+	                            "a name, a password, and whether they are guests."));
+	ap_controls->addWidget(share_button);
 	ap_controls->addWidget(ap_edit_button);
 	ap_controls->addWidget(ap_new_button);
 	layout->addLayout(ap_controls);
@@ -239,6 +247,7 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	connect(ap_edit_button, &QPushButton::clicked, this,
 	    &ncfg_wifi_view::edit_access_point);
 	connect(ap_new_button, &QPushButton::clicked, this, &ncfg_wifi_view::new_access_point);
+	connect(share_button, &QPushButton::clicked, this, &ncfg_wifi_view::share_internet);
 	connect(ap_table, &QTableWidget::doubleClicked, this,
 	    &ncfg_wifi_view::edit_access_point);
 	connect(ap_table, &QTableWidget::itemSelectionChanged, this,
@@ -350,6 +359,17 @@ void ncfg_wifi_view::new_access_point()
 	emit reported(dialog.outcome());
 	refresh();
 	emit changed();
+}
+
+void ncfg_wifi_view::share_internet()
+{
+	ncfg_share_dialog dialog(connection, this);
+
+	connect(&dialog, &ncfg_share_dialog::changed, this, [this]() {
+		refresh();
+		emit changed();
+	});
+	(void)ncfg_exec(&dialog);
 }
 
 void ncfg_wifi_view::show_saved()

@@ -776,6 +776,8 @@ static const ncfg_field_t observed_link_fields[] = {
 	{ .name = "mesh_peers", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_observed_link_t, mesh_peers),
 	    .count_offset = offsetof(ncfg_observed_link_t, mesh_peer_count) },
+	{ .name = "access_point", .kind = NCFG_F_OPT_BOOL,
+	    .offset = offsetof(ncfg_observed_link_t, access_point) },
 	{ .name = "high_throughput", .kind = NCFG_F_OPT_BOOL,
 	    .offset = offsetof(ncfg_observed_link_t, high_throughput) },
 	{ .name = "forty_mhz", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,

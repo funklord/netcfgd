@@ -365,6 +365,9 @@ typedef enum {
 	 * journal (10.1167). `u.since`, as the member `since`: only lines after
 	 * that one, absent for all that are kept. */
 	NCFG_PROTO_REQ_LOG,
+	/* The internet shared over a wifi network, composed by the daemon from its
+	 * own document as `uplink_make` is (10.1163): `u.wifi_share`. */
+	NCFG_PROTO_REQ_WIFI_SHARE,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -473,6 +476,19 @@ typedef struct {
 } ncfg_proto_secret_put_t;
 
 /*
+ * `wifi_share`: what a person answers, never config text. `name` is the network's
+ * as text, `passphrase` its password; `interface` is the radio, absent for the
+ * first that can, and `confirm` as `config_put`'s.
+ */
+typedef struct {
+	ncfg_proto_str_t name;
+	ncfg_proto_str_t passphrase;
+	unsigned char    guests;
+	ncfg_proto_str_t interface;
+	ncfg_proto_int_t confirm;
+} ncfg_proto_wifi_share_t;
+
+/*
  * `together`: `step` is `hold`, with a drop-in's `name` and its `text`, or no text for one
  * to be taken away; `check`; `arm`, with `wait` in milliseconds and `within` in seconds;
  * `state`; `drop`; `stand`; or `undo`. `id` is the change's, the asker's to choose.
@@ -533,6 +549,7 @@ typedef struct {
 		ncfg_proto_str_t          interface;
 		ncfg_proto_wifi_add_t     wifi_add;
 		ncfg_proto_wifi_connect_t wifi_connect;
+		ncfg_proto_wifi_share_t   wifi_share;
 		/* wifi_forget */
 		ncfg_proto_str_t          id;
 		/* config_put, probe_put */

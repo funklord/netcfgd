@@ -161,7 +161,7 @@ spelling in `hello`'s `tiers`; netcfgd writes and sends only the new ones.
 |---|---|
 | `view` | `hello`, `status`, `plan`, `show`, `explain`, `monitor`, `wifi_status`, `ap_stations`, `config_list`, `radios`, `probe_list`, `profile_list`, `modem_list`, `secret_list` |
 | `laptop` | `wifi_scan`, `wifi_connect`, `wifi_disconnect`, `wifi_add`, `wifi_forget`, `radio_set`, `tunnel_set`, `uplink_make` |
-| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `visitor_let`, `together`, `unifi_fingerprint`, `log`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set`, `firewall_import` |
+| `admin` | `apply`, `confirm`, `revert`, `reload`, `config_put`, `secret_put`, `config_delete`, `secret_delete`, `secret_get`, `visitor_let`, `together`, `unifi_fingerprint`, `log`, `wifi_share`, `hook_list`, `profile_set`, `profile_save`, `profile_delete`, `probe_put`, `slot_set`, `firewall_import` |
 
 **All thirty-three of then, and it stayed at twenty-three for a long time.** The nine
 that were missing -- the five listings, `radio_set`, and the three that write a
@@ -843,7 +843,7 @@ SSID and never with a credential. That is
 expressed as a message: the request cannot be used to join something the
 configuration does not already describe, so it stays inside the `laptop` tier.
 
-**`wifi_add` adds one, and it is the only request carrying a credential.** It
+**`wifi_add` adds one, and it carries a credential.** It
 is `admin`, it takes **typed fields — never config text and never a path** —
 and the daemon renders the block itself, storing the passphrase through the
 secret provider so the file holds an `@secret:` reference and nothing else
@@ -856,6 +856,13 @@ SSID and a passphrase is not. `wifi_add` has no field that could name a hook or 
 path. **The id is validated inside the writer**, not by the
 caller: it becomes a filename and a secret name, so `../../../tmp/x` is refused
 there rather than wherever somebody remembered to ask.
+
+**`wifi_share` runs one, and it is `admin`.** `name`, `passphrase`, `guests`, an optional
+`interface` and an optional `confirm` in seconds: an access point on this machine's radio, its
+network and DHCP server, and the forwarding, translation and rules that let those who join it out
+([project.md](../project.md) 10.1163). The daemon composes it from its own configuration and
+writes ordinary drop-ins, all or none. It writes the firewall and the uplink's block, which is
+why it is not `laptop` as `wifi_add` is.
 
 There is **no enterprise (802.1X) arm**, deliberately: those carry certificate
 paths, which is a file the daemon would hand to a supplicant running as root,

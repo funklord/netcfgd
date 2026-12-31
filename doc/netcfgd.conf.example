@@ -1559,22 +1559,18 @@
 #	config = "192.168.60.1/24"
 #}
 
-# THE ADDRESS IS NOT OPTIONAL, and netcfgd cannot supply what comes after it.
+# THE ADDRESS IS NOT OPTIONAL, and neither is what hands out the stations'.
 #
 # hostapd broadcasts and stations associate; that is the whole of what an
 # access point does. A station that has associated still needs an address, a
-# route and a resolver, and **netcfgd serves no DHCP** -- `dnsmasq` appears in
-# this file only as a `dns_mode`, which writes resolver configuration and
-# hands out nothing.
+# route and a resolver. So `interface wlan3 { }` with no `config` gives a radio
+# that beacons and a station that associates and can then reach nothing: give the
+# interface a static address as above, and a `dhcp_server` block. Sharing an
+# uplink additionally needs `forwarding` on both links and `nat` on the uplink.
 #
-# So `interface wlan0 { }` with no `config` gives a radio that beacons and a
-# station that associates and can then reach nothing. Give the interface a
-# static address as above, and either run a DHCP server on it yourself or
-# configure the stations by hand. `ncfg plan` warns about the address; nothing
-# can warn about the server, because netcfgd cannot see one it does not run.
-#
-# Sharing an uplink additionally needs `forwarding` on and a `nat` rule, both
-# of which netcfgd does have -- see the sections for them.
+# `ncfg wifi share NAME`, and "share the internet..." in the window, write all of
+# it in one step, with `--guests` for stations that reach the internet and
+# nothing else.
 
 # **`hidden` on an access point is not a security measure**, and netcfgd does
 # not treat it as one. It suppresses the name in beacons, which keeps the

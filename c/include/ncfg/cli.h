@@ -155,6 +155,7 @@ typedef struct {
 	int           owe;
 	int           hidden;
 	ncfg_optint_t metric;
+	int           guests; /* `wifi share`: the stations are guests */
 } ncfg_cli_wifi_t;
 
 /*
@@ -1097,6 +1098,13 @@ int ncfg_cli_profile(const ncfg_cli_options_t *options, const char **positional,
  */
 int ncfg_cli_wifi_add(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size);
+
+/* The password of a network this machine is to run, asked for as `add` asks for
+ * one's; the caller's, for `ncfg_cli_forget`. */
+int ncfg_cli_read_passphrase(const char *name, char **out, char *err, size_t err_size);
+
+/* Overwrite a credential and free it. */
+void ncfg_cli_forget(char *value);
 
 /* `ncfg wifi forget ID`: the same write backwards, credential included. */
 int ncfg_cli_wifi_forget(const ncfg_cli_options_t *options, const char **positional,

@@ -210,7 +210,11 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	[NCFG_PROTO_REQ_UNIFI_FINGERPRINT] = NCFG_TIER_ROOT,
 	/* The machine keeps its journal from an ordinary user, and this is the
 	 * same lines: what runs, for whom, and every address seen (10.1167). */
-	[NCFG_PROTO_REQ_LOG] = NCFG_TIER_ROOT
+	[NCFG_PROTO_REQ_LOG] = NCFG_TIER_ROOT,
+	/* It opens the machine to whoever has the password, forwards for them, and
+	 * changes the firewall: `config_put`'s tier and not `uplink_make`'s, which
+	 * lets nobody in (10.1163). */
+	[NCFG_PROTO_REQ_WIFI_SHARE] = NCFG_TIER_ROOT
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)

@@ -864,6 +864,18 @@ static int add_over_socket(const char *socket_path, const ncfg_wifi_profile_t *p
 	return 1;
 }
 
+int ncfg_cli_read_passphrase(const char *name, char **out, char *err, size_t err_size)
+{
+	const ncfg_cli_wifi_t personal = { 0 };
+
+	return read_credential(name, &personal, out, err, err_size);
+}
+
+void ncfg_cli_forget(char *value)
+{
+	forget_value(value);
+}
+
 /* ------------------------------------------------------------------------ *
  * `ncfg wifi add`
  * ------------------------------------------------------------------------ */

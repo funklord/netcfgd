@@ -319,6 +319,14 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	case NCFG_PROTO_REQ_LOG:
 		out->u.since.present = 1;
 		out->u.since.value = 41;
+		break;
+	case NCFG_PROTO_REQ_WIFI_SHARE:
+		out->u.wifi_share.name = ncfg_proto_str("Home guests");
+		out->u.wifi_share.passphrase = ncfg_proto_str("NOT-A-REAL-SECRET");
+		out->u.wifi_share.guests = 1;
+		out->u.wifi_share.interface = ncfg_proto_str("wlan1");
+		out->u.wifi_share.confirm.present = 1;
+		out->u.wifi_share.confirm.value = 60;
 		return 1;
 	case NCFG_PROTO_REQ_TOGETHER:
 		out->u.together.id = ncfg_proto_str("4f1c");

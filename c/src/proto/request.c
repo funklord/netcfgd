@@ -66,6 +66,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"together",
 	"unifi_fingerprint",
 	"log",
+	"wifi_share",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -80,6 +81,9 @@ static const char *const members_wifi_add[] = {
 	"ssid", "id", "passphrase", "proto", "hidden", "metric", "eap", "owe"
 };
 static const char *const members_wifi_connect[] = { "interface", "network" };
+static const char *const members_wifi_share[] = {
+	"name", "passphrase", "guests", "interface", "confirm"
+};
 static const char *const members_id[] = { "id" };
 static const char *const members_put[] = { "name", "text", "replace" };
 static const char *const members_config_put[] = { "name", "text", "replace", "confirm" };
@@ -164,6 +168,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	LIST(members_together),
 	LIST(members_url),      /* unifi_fingerprint */
 	LIST(members_since),    /* log */
+	LIST(members_wifi_share),
 };
 
 #undef LIST
@@ -467,6 +472,17 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 			return missing(err, err_size, kind, "url");
 		}
 		member_str(writer, "url", request->u.name);
+		break;
+	case NCFG_PROTO_REQ_WIFI_SHARE:
+		if (!request->u.wifi_share.name.bytes || !request->u.wifi_share.passphrase.bytes) {
+			return missing(err, err_size, kind,
+			    request->u.wifi_share.name.bytes ? "passphrase" : "name");
+		}
+		member_str(writer, "name", request->u.wifi_share.name);
+		member_str(writer, "passphrase", request->u.wifi_share.passphrase);
+		member_flag_if(writer, "guests", request->u.wifi_share.guests);
+		member_str_if(writer, "interface", request->u.wifi_share.interface);
+		member_int_if(writer, "confirm", request->u.wifi_share.confirm);
 		break;
 	case NCFG_PROTO_REQ_TOGETHER:
 		if (!request->u.together.id.bytes || !request->u.together.step.bytes) {
@@ -842,6 +858,18 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 		break;
 	case NCFG_PROTO_REQ_UNIFI_FINGERPRINT:
 		if (!ncfg_proto_get_str(dec, object, "url", 1, what, &out->u.name)) {
+			return 0;
+		}
+		break;
+	case NCFG_PROTO_REQ_WIFI_SHARE:
+		if (!ncfg_proto_get_str(dec, object, "name", 1, what, &out->u.wifi_share.name) ||
+		    !ncfg_proto_get_str(dec, object, "passphrase", 1, what,
+		        &out->u.wifi_share.passphrase) ||
+		    !ncfg_proto_get_bool(dec, object, "guests", 0, 0, what,
+		        &out->u.wifi_share.guests) ||
+		    !ncfg_proto_get_str(dec, object, "interface", 0, what,
+		        &out->u.wifi_share.interface) ||
+		    !ncfg_proto_get_int(dec, object, "confirm", 0, what, &out->u.wifi_share.confirm)) {
 			return 0;
 		}
 		break;
