@@ -7185,6 +7185,26 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1173 A device is kept off the internet at set hours, from its lease {#lease-hours}
+
+Status:  settled 2026-12-31
+Decides: lease-hours
+
+A rule could have hours and days (10.663), and from a device's own dialog (10.1162) it was off at
+every hour or at none: "off from nine at night" meant finding the firewall page and typing a MAC.
+Under **Keep it off the internet** there is now *only from 21:00 to 07:00* and the days it begins
+on, as the firewall's own rule dialog has them, and the leases tab says the hours.
+
+- **A rule for each such device**, `off-hours-MAC`, ahead of `blocked-devices`' place in the chain,
+  since each has hours of its own. A device in both, which only a hand writes, is off always.
+- **What is open when the hour comes is cut off**: the rule stands before the one that accepts what
+  is established, and flow offload does not carry it past (10.1172), which was found by asking this.
+- **By the clock of the machine that keeps it off**, said in the dialog; netcfgd turns it into the
+  kernel's UTC and follows a summer-time change.
+
+*Rejected:* **a named group of devices with one timetable**: it is a zone (10.934) and wants a page.
+Guarded by `gui/tests/lease_load.cpp`, against a daemon.
+
 ## 10.1172 Flow offload let a blocked or capped device past the firewall {#offload-behind-firewall}
 
 Status:  settled 2026-12-31

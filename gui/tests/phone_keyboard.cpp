@@ -355,7 +355,8 @@ int main(int argc, char **argv)
 	leased.interface = QStringLiteral("lan0");
 	leased.address = QStringLiteral("10.0.0.120");
 	leased.mac = QStringLiteral("da:11:22:33:44:55");
-	leased.leased = leased.blocked = leased.off_wifi = true;
+	leased.leased = leased.block.blocked = leased.off_wifi = true;
+	leased.block.hours = QStringLiteral("21:00-07:00");
 	leased.access_point = QStringLiteral("home");
 	const ncfg_unifi_access_point_row point {};
 	const std::vector<std::pair<const char *, std::function<QDialog *()>>> dialogs = {

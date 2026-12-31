@@ -6,6 +6,7 @@
 #include "access_point_dialog.h"
 #include "firewall_dialog.h"
 #include "interface_dialog.h"
+#include "word_checks.h"
 
 #include <qtkit/qtkit_fit.h>
 #include <qtkit/qtkit_wrapping_check.h>
@@ -13,13 +14,16 @@
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLoggingCategory>
 #include <QPushButton>
+#include <QTimeEdit>
 #include <QVBoxLayout>
 
 const char *const ncfg_blocked_rule = "blocked-devices";
+const char *const ncfg_hours_rule = "off-hours-";
 
 namespace {
 
@@ -37,6 +41,23 @@ ncfg_firewall_rule_row blocking(const QStringList &stations)
 	return rule;
 }
 
+/* One device's rule for certain hours, as this writes it. */
+QString hours_rule_name(const QString &mac)
+{
+	return QString::fromLatin1(ncfg_hours_rule) +
+	       mac.toLower().remove(QLatin1Char(':'));
+}
+
+ncfg_firewall_rule_row blocking_at(const QString &mac, const QString &hours, const QStringList &days)
+{
+	ncfg_firewall_rule_row rule = blocking({ mac });
+
+	rule.name = hours_rule_name(mac);
+	rule.hours = hours;
+	rule.days = days;
+	return rule;
+}
+
 /* What a chain holding just this rule is written as: two rules that read the
  * same are the same, whatever keys a later netcfgd adds. */
 QString as_written(const ncfg_firewall_rule_row &rule)
@@ -47,10 +68,10 @@ QString as_written(const ncfg_firewall_rule_row &rule)
 	return ncfg_firewall_block(settings);
 }
 
-int place_of(const ncfg_firewall_settings &settings)
+int place_of(const ncfg_firewall_settings &settings, const QString &name)
 {
 	for (int at = 0; at < settings.forward.rules.size(); at++) {
-		if (settings.forward.rules.at(at).name == QLatin1String(ncfg_blocked_rule)) {
+		if (settings.forward.rules.at(at).name == name) {
 			return at;
 		}
 	}
@@ -157,38 +178,88 @@ bool ncfg_keep_off(ncfg_access_point_config *access_point, const QString &mac, b
 
 QStringList ncfg_blocked_devices(const ncfg_firewall_settings &settings)
 {
-	const int at = place_of(settings);
+	QStringList found;
 
-	return at < 0 ? QStringList() : settings.forward.rules.at(at).stations;
+	for (const ncfg_firewall_rule_row &rule : settings.forward.rules) {
+		if (rule.name == QLatin1String(ncfg_blocked_rule) ||
+		    rule.name.startsWith(QLatin1String(ncfg_hours_rule))) {
+			found << rule.stations;
+		}
+	}
+	return found;
 }
 
-bool ncfg_is_blocked(const ncfg_firewall_settings &settings, const QString &mac)
+ncfg_kept_offline ncfg_block_of(const ncfg_firewall_settings &settings, const QString &mac)
 {
-	return ncfg_blocked_devices(settings).contains(mac, Qt::CaseInsensitive);
+	const int         always = place_of(settings, QString::fromLatin1(ncfg_blocked_rule));
+	const int         timed = place_of(settings, hours_rule_name(mac));
+	ncfg_kept_offline block;
+
+	/* In both, which only a hand can write, it is off at every hour. */
+	if (always >= 0 &&
+	    settings.forward.rules.at(always).stations.contains(mac, Qt::CaseInsensitive)) {
+		block.blocked = true;
+	} else if (timed >= 0 &&
+	           settings.forward.rules.at(timed).stations.contains(mac, Qt::CaseInsensitive)) {
+		block.blocked = true;
+		block.hours = settings.forward.rules.at(timed).hours;
+		block.days = settings.forward.rules.at(timed).days;
+	}
+	return block;
 }
 
-bool ncfg_block_device(ncfg_firewall_settings *settings, const QString &mac, bool blocked,
-    QString *error)
+QString ncfg_block_words(const ncfg_kept_offline &block)
 {
-	const int   at = place_of(*settings);
-	QStringList stations = ncfg_blocked_devices(*settings);
+	if (block.hours.isEmpty()) {
+		return ncfg_lease_dialog::tr("off the internet");
+	}
+	return block.days.isEmpty()
+	           ? ncfg_lease_dialog::tr("off the internet %1").arg(block.hours)
+	           : ncfg_lease_dialog::tr("off the internet %1 on %2")
+	                 .arg(block.hours, block.days.join(QLatin1Char(' ')));
+}
+
+bool ncfg_block_device(ncfg_firewall_settings *settings, const QString &mac,
+    const ncfg_kept_offline &block, QString *error)
+{
+	const QString always = QString::fromLatin1(ncfg_blocked_rule);
+	const int     at = place_of(*settings, always);
+	QStringList   stations = at < 0 ? QStringList() : settings->forward.rules.at(at).stations;
+	const int     timed = place_of(*settings, hours_rule_name(mac));
+	QString       changed;
 
 	if (at >= 0 &&
 	    as_written(settings->forward.rules.at(at)) != as_written(blocking(stations))) {
+		changed = always;
+	}
+	if (timed >= 0) {
+		const ncfg_firewall_rule_row &rule = settings->forward.rules.at(timed);
+
+		/* Its device is written as the document has it, in capitals or not. */
+		if (rule.stations.size() != 1 ||
+		    rule.stations.first().compare(mac, Qt::CaseInsensitive) != 0 ||
+		    as_written(rule) != as_written(blocking_at(rule.stations.first(), rule.hours, rule.days))) {
+			changed = rule.name;
+		}
+	}
+	if (!changed.isEmpty()) {
 		*error = ncfg_lease_dialog::tr("The firewall's rule \"%1\" has been changed to say more than "
 		    "which devices are blocked: change it in the firewall tab.")
-		             .arg(QString::fromLatin1(ncfg_blocked_rule));
+		             .arg(changed);
 		return false;
 	}
 	stations.removeIf(
 	    [&mac](const QString &one) { return one.compare(mac, Qt::CaseInsensitive) == 0; });
-	if (blocked) {
+	if (block.blocked && block.hours.isEmpty()) {
 		stations << mac;
 	}
+	settings->forward.rules.removeIf([&always, &mac](const ncfg_firewall_rule_row &one) {
+		return one.name == always || one.name == hours_rule_name(mac);
+	});
 	/* First in the chain: a firewall nearly always opens by accepting what is
 	 * established, which would let a blocked device go on with what it has. */
-	if (at >= 0) {
-		settings->forward.rules.removeAt(at);
+	if (block.blocked && !block.hours.isEmpty()) {
+		settings->forward.rules.prepend(blocking_at(mac, block.hours, block.days));
 	}
 	if (!stations.isEmpty()) {
 		settings->forward.rules.prepend(blocking(stations));
@@ -237,8 +308,40 @@ ncfg_lease_dialog::ncfg_lease_dialog(ncfg_connection *connection, const ncfg_net
 
 	blocked = new qtkit_wrapping_check(tr("Keep it off the internet"), this);
 	blocked->setObjectName(QStringLiteral("lease_blocked"));
-	blocked->setChecked(device.blocked);
+	blocked->setChecked(device.block.blocked);
 	form->addRow(blocked);
+	/* As the firewall tab's own rule has them (firewall_dialog.cpp). */
+	timed = new qtkit_wrapping_check(tr("only from"), this);
+	timed->setObjectName(QStringLiteral("lease_hours"));
+	timed->setChecked(!device.block.hours.isEmpty());
+	const QStringList ends = device.block.hours.split(QLatin1Char('-'));
+	const QTime       begins = QTime::fromString(ends.value(0).trimmed(), QStringLiteral("H:mm"));
+	const QTime       stops = QTime::fromString(ends.value(1).trimmed(), QStringLiteral("H:mm"));
+	from = new QTimeEdit(begins.isValid() ? begins : QTime(21, 0), this);
+	from->setObjectName(QStringLiteral("lease_hours_from"));
+	until = new QTimeEdit(stops.isValid() ? stops : QTime(7, 0), this);
+	until->setObjectName(QStringLiteral("lease_hours_until"));
+	auto *hours_row = new QHBoxLayout();
+	hours_row->addWidget(timed);
+	for (QTimeEdit *each : { from, until }) {
+		each->setDisplayFormat(QStringLiteral("HH:mm"));
+		each->setToolTip(tr("By the clock of the machine that keeps it off. An end before the "
+		                    "start is the next morning's."));
+		if (each == until) {
+			hours_row->addWidget(new QLabel(tr("to"), this));
+		}
+		hours_row->addWidget(each);
+	}
+	hours_row->addStretch(1);
+	form->addRow(hours_row);
+	days = new ncfg_word_checks({ QStringLiteral("mon"), QStringLiteral("tue"),
+	                                QStringLiteral("wed"), QStringLiteral("thu"),
+	                                QStringLiteral("fri"), QStringLiteral("sat"),
+	                                QStringLiteral("sun") },
+	    QStringLiteral("lease_days"), this);
+	days->set_chosen(device.block.days);
+	days->setToolTip(tr("The days it begins on, none ticked for every day."));
+	form->addRow(tr("on"), days);
 	say_why(form, this, blocked, device.no_block);
 
 	off_wifi = new qtkit_wrapping_check(tr("Keep it off the wifi \"%1\"").arg(device.access_point), this);
@@ -271,7 +374,7 @@ ncfg_lease_dialog::ncfg_lease_dialog(ncfg_connection *connection, const ncfg_net
 	connect(save, &QPushButton::clicked, this, &ncfg_lease_dialog::submit);
 	layout->addWidget(buttons);
 
-	for (QCheckBox *each : { fixed, blocked, off_wifi }) {
+	for (QCheckBox *each : { fixed, blocked, timed, off_wifi }) {
 		connect(each, &QCheckBox::toggled, this, &ncfg_lease_dialog::show_effect);
 	}
 	show_effect();
@@ -291,11 +394,21 @@ void ncfg_lease_dialog::show_effect()
 		           "takes them when it next asks for an address.")
 		            .arg(device.interface);
 	}
+	const bool hours_open = blocked->isEnabled() && blocked->isChecked();
+	timed->setEnabled(hours_open);
+	from->setEnabled(hours_open && timed->isChecked());
+	until->setEnabled(hours_open && timed->isChecked());
+	days->setEnabled(hours_open && timed->isChecked());
 	if (blocked->isChecked()) {
 		said << tr("The firewall's rule \"%1\" stops everything this machine would pass on for "
 		           "it, to the internet and to other networks. It still reaches its own network "
 		           "and this machine.")
-		            .arg(QString::fromLatin1(ncfg_blocked_rule));
+		            .arg(timed->isChecked() ? hours_rule_name(device.mac)
+		                                    : QString::fromLatin1(ncfg_blocked_rule));
+		if (timed->isChecked()) {
+			said << tr("The hours are by this machine's clock, and what is open when they begin "
+			           "is cut off then.");
+		}
 	}
 	if (off_wifi->isChecked()) {
 		said << tr("The wifi's access list refuses it.");
@@ -338,21 +451,41 @@ bool ncfg_lease_dialog::save_address(QString *error)
 	return true;
 }
 
+ncfg_kept_offline ncfg_lease_dialog::wanted_block() const
+{
+	ncfg_kept_offline block;
+
+	block.blocked = blocked->isChecked();
+	if (block.blocked && timed->isChecked()) {
+		block.hours = from->time().toString(QStringLiteral("HH:mm")) + QLatin1Char('-') +
+		              until->time().toString(QStringLiteral("HH:mm"));
+		block.days = days->chosen();
+	}
+	return block;
+}
+
 bool ncfg_lease_dialog::save_block(QString *error)
 {
-	ncfg_firewall_settings settings;
+	ncfg_firewall_settings  settings;
+	const ncfg_kept_offline wanted = wanted_block();
 
-	if (blocked->isChecked() == device.blocked) {
+	if (wanted == device.block) {
 		return true;
+	}
+	if (!wanted.hours.isEmpty() && from->time() == until->time()) {
+		*error = tr("The hours begin and end at the same time. Untick them to keep it off the "
+		            "internet at every hour.");
+		return false;
 	}
 	/* Read again: the block is written whole, and what the tab read may be old. */
 	if (!connection->firewall(&settings, error) ||
-	    !ncfg_block_device(&settings, device.mac, blocked->isChecked(), error) ||
+	    !ncfg_block_device(&settings, device.mac, wanted, error) ||
 	    !ncfg_firewall_write(connection, settings, error)) {
 		return false;
 	}
-	device.blocked = blocked->isChecked();
-	written << (device.blocked ? tr("kept off the internet") : tr("let on the internet again"));
+	device.block = wanted;
+	written << (wanted.blocked ? tr("kept %1").arg(ncfg_block_words(wanted))
+	                           : tr("let on the internet again"));
 	return true;
 }
 

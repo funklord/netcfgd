@@ -105,7 +105,9 @@ static ncfg_network_device seen(ncfg_leases_view *view, const QString &mac, QStr
 }
 
 struct ticks {
-	bool fixed, blocked, off_wifi;
+	bool        fixed, blocked, off_wifi;
+	bool        timed = false;
+	QStringList days = {};
 };
 
 /* Opened, ticked so, saved: "" or what the dialog said. */
@@ -116,6 +118,11 @@ static QString save(ncfg_connection *connection, const ncfg_network_device &devi
 
 	dialog.findChild<QCheckBox *>(QStringLiteral("lease_fixed"))->setChecked(want.fixed);
 	dialog.findChild<QCheckBox *>(QStringLiteral("lease_blocked"))->setChecked(want.blocked);
+	dialog.findChild<QCheckBox *>(QStringLiteral("lease_hours"))->setChecked(want.timed);
+	for (QCheckBox *day : dialog.findChild<QWidget *>(QStringLiteral("lease_days"))
+	                          ->findChildren<QCheckBox *>()) {
+		day->setChecked(want.days.contains(day->text()));
+	}
 	dialog.findChild<QCheckBox *>(QStringLiteral("lease_off_wifi"))->setChecked(want.off_wifi);
 	if (!address.isNull()) {
 		dialog.findChild<QLineEdit *>(QStringLiteral("lease_address"))->setText(address);
@@ -224,11 +231,34 @@ int main(int argc, char **argv)
 	check(points.value(0).acl_policy == QStringLiteral("deny") && points.value(0).stations == phone,
 	      "  and the wifi's list refuses it", points.value(0).stations);
 
+	/* The same device off at certain hours instead, and one more at all of them. */
+	ncfg_firewall_settings settings;
+	said = save(&connection, device, { true, true, true, true, { QStringLiteral("sun"), QStringLiteral("mon") } });
+	device = seen(&view, phone, &row);
+	check(said.isEmpty() && row.contains(QStringLiteral("off the internet 21:00-07:00 on mon sun,")),
+	      "off at certain hours of certain days, the tab says which", said + row);
+	connection.firewall(&settings, &error);
+	check(ncfg_blocked_devices(settings) == QStringList { phone } &&
+	          settings.forward.rules.value(0).hours == QStringLiteral("21:00-07:00") &&
+	          settings.forward.rules.value(0).name == QStringLiteral("off-hours-da1122334455"),
+	      "  in a rule of its own, first, and out of the other", settings.forward.rules.value(0).name);
+	const QString timed_text = text_of(files + QStringLiteral("firewall.conf"));
+	said = save(&connection, device, { true, true, true, true, { QStringLiteral("sun"), QStringLiteral("mon") } });
+	check(said.isEmpty() && text_of(files + QStringLiteral("firewall.conf")) == timed_text,
+	      "  saved untouched, it is as it was", said);
+	const QString other = QStringLiteral("00:aa:00:00:00:02");
+	ncfg_kept_offline at_all_hours;
+	at_all_hours.blocked = true;
+	check(ncfg_block_device(&settings, other, at_all_hours, &error) &&
+	          ncfg_block_of(settings, other).hours.isEmpty() &&
+	          ncfg_block_of(settings, phone).hours == QStringLiteral("21:00-07:00") &&
+	          settings.forward.rules.size() == 3,
+	      "  and another device blocked at all hours leaves it", error);
+
 	said = save(&connection, device, { false, false, false });
 	check(said.isEmpty(), "unticked, all three are taken back", said);
 	(void)seen(&view, phone, &row);
 	check(row.isEmpty(), "  and the tab knows the device no more", row);
-	ncfg_firewall_settings settings;
 	connection.firewall(&settings, &error);
 	connection.access_points(&points, &error);
 	check(settings.forward.rules.size() == 1 && points.value(0).acl_policy.isEmpty(),
@@ -248,9 +278,9 @@ int main(int argc, char **argv)
 	          allowing.acl_policy == QStringLiteral("allow"),
 	      "  but not the last one on it");
 	settings = ncfg_firewall_settings();
-	check(ncfg_block_device(&settings, phone, true, &error), "a block without a firewall", error);
+	check(ncfg_block_device(&settings, phone, at_all_hours, &error), "a block without a firewall", error);
 	settings.forward.rules[0].from << QStringLiteral("lan0");
-	check(!ncfg_block_device(&settings, phone, false, &error),
+	check(!ncfg_block_device(&settings, phone, ncfg_kept_offline(), &error),
 	      "  and a rule somebody has changed since is not rewritten");
 
 	connection.close();
@@ -269,7 +299,7 @@ int main(int argc, char **argv)
 		device.mac = phone;
 		said = save(&connection, device, { false, true, false });
 		connection.firewall(&settings, &error);
-		check(said.isEmpty() && settings.present && ncfg_is_blocked(settings, phone) &&
+		check(said.isEmpty() && settings.present && ncfg_block_of(settings, phone).blocked &&
 		          settings.input.policy == QStringLiteral("accept") &&
 		          settings.forward.policy == QStringLiteral("accept"),
 		      "with no firewall, one is written that lets all else through", said + error);
@@ -287,7 +317,7 @@ int main(int argc, char **argv)
 		check(false, "the daemon starts a third time", error);
 	} else {
 		device = seen(&view, phone, &row);
-		check(device.blocked && device.no_block.contains(QStringLiteral("by hand")),
+		check(device.block.blocked && device.no_block.contains(QStringLiteral("by hand")),
 		      "a firewall written by hand is shown and left alone", device.no_block);
 	}
 	connection.close();

@@ -182,7 +182,7 @@ leases_read read_devices(ncfg_connection &reader)
 		} else if (listed && !drop_ins.contains(QStringLiteral("interface-%1").arg(one.interface))) {
 			one.no_reservation = by_hand.arg(QStringLiteral("interface %1").arg(one.interface));
 		}
-		one.blocked = ncfg_is_blocked(firewall, one.mac);
+		one.block = ncfg_block_of(firewall, one.mac);
 		if (!firewall_read) {
 			one.no_block = firewall_error;
 		} else if (listed && firewall.present &&
@@ -240,8 +240,8 @@ void ncfg_leases_view::show_devices(bool ok, const QList<ncfg_network_device> &f
 		if (one.reserved) {
 			kept << tr("fixed address");
 		}
-		if (one.blocked) {
-			kept << tr("off the internet");
+		if (one.block.blocked) {
+			kept << ncfg_block_words(one.block);
 		}
 		if (one.off_wifi) {
 			kept << tr("off the wifi");
