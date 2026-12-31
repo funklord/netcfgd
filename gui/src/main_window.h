@@ -87,6 +87,12 @@ public slots:
 	void attach_tray(ncfg_tray *tray);
 	/* In front, from wherever it is: hidden in the tray, minimised or behind. */
 	void present();
+	/* Whether the program may end and go on as an upgraded one with nobody
+	 * the worse for it (10.1150): no visit, no command out, no network being
+	 * joined, and nothing typed in a page that was closed over. Asked only
+	 * with no window up, so a dialog, a confirm window's among them, has said
+	 * no already. */
+	bool nothing_under_way() const;
 
 protected:
 	/* Hides to the tray instead of closing, but only when there is a tray and

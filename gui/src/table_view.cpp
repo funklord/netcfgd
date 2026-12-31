@@ -5,7 +5,6 @@
 
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_list.h>
-#include <qtkit/qtkit_style.h>
 
 #include <QEvent>
 #include <QHeaderView>
@@ -43,8 +42,6 @@ ncfg_table_view::ncfg_table_view(const QStringList &columns, const QString &obje
 	note->setWordWrap(true);
 	layout->addWidget(note);
 
-	/* Its least height, as it is polished (hold_least_rows). */
-	table->installEventFilter(this);
 	connect(table, &QTableWidget::itemSelectionChanged, this,
 	    &ncfg_table_view::selection_changed);
 	connect(table, &QTableWidget::doubleClicked, this, &ncfg_table_view::activated);
@@ -74,8 +71,8 @@ void ncfg_table_view::show_rows(const QList<QStringList> &rows)
 		 * button that asks `selected_row()` stayed live on an item nobody
 		 * chose, one press from deleting it too. qtkit's kept place finds the
 		 * rows chosen and the current one again by their first column, and
-		 * where the table was scrolled (10.1149); one that is gone is chosen
-		 * no more, and with nothing chosen nothing is current.
+		 * where the table was scrolled (10.1149), and lets go of a row that
+		 * only stands where a chosen one did (10.1150).
 		 */
 		{
 			qtkit_keep_place place(table);
@@ -87,9 +84,10 @@ void ncfg_table_view::show_rows(const QList<QStringList> &rows)
 					table->setItem(row, column, new QTableWidgetItem(cells.value(column)));
 				}
 			}
-			table->clearSelection();
-			table->setCurrentCell(-1, -1);
 		}
+		/* Ours still: with nothing chosen nothing is current. Qt marks the
+		 * first row as the table gets the keyboard, and `selected_row()` is
+		 * the current one. */
 		if (!table->selectionModel()->hasSelection()) {
 			table->setCurrentCell(-1, -1);
 		}
@@ -140,24 +138,10 @@ bool ncfg_table_view::eventFilter(QObject *watched, QEvent *event)
 	return QWidget::eventFilter(watched, event);
 }
 
-/*
- * **With a finger's sizes a table asks for its heading and a row, not for its
- * scroll bars' least** (10.1149). Qt makes a table as tall as its upright bar
- * can be, both arrows and the handle: 110 pixels with qtkit's touch sizes,
- * against some 70 without, and the devices page had the window 665 high on a
- * phone, past its 640. A row and its heading are 73: where there is room the
- * table has it all the same. Under a mouse Qt's is left as it is.
- */
 void ncfg_table_view::hold_least_rows()
 {
-	int rows = least_rows;
-
-	if (rows == 0 && !qtkit_touch()) {
-		return;
-	}
-	rows = qMax(rows, 1);
 	table->setMinimumHeight(table->horizontalHeader()->sizeHint().height() +
-	                        rows * table->verticalHeader()->defaultSectionSize() +
+	                        least_rows * table->verticalHeader()->defaultSectionSize() +
 	                        2 * table->frameWidth());
 }
 

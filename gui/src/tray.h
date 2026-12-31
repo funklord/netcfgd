@@ -173,6 +173,8 @@ public:
 	static QStringList alarm_notices(const QByteArray &answer, QSet<QString> *known, bool first);
 
 	void refresh();
+	/* Whether a network just added is still to be joined (join_added). */
+	bool joining() const { return !added_ssid.isEmpty(); }
 
 signals:
 	/* The operator asked to see the window, or to leave. The window owns

@@ -186,6 +186,51 @@ timeout 30 "$gui" > /dev/null 2>&1 || true
 xdotool search --onlyvisible --name '^netcfgd' windowfocus --sync key ctrl+q 2>/dev/null || true
 check "File's Quit ends it" "$(until_is ended runs)" ended
 
+# An upgrade (10.1150): behind its icon it goes on as the file put in its place, the
+# same process, and shows no window by itself; not while its window is up.
+cp "$gui" "$work/netcfgd-gui"
+installed=$gui
+gui=$work/netcfgd-gui
+export QTKIT_UPGRADE_MS=300
+put_another() { # as dpkg does: another file by the same name
+	cp "$installed" "$work/next"
+	mv "$work/next" "$gui"
+}
+# $window is timeout(1), which has the program as its child for as long as it runs.
+program() { pgrep -P "$window"; }
+is_new() { [ "$(readlink "/proc/$(program)/exe")" = "$gui" ] && echo new || echo old; }
+icons() { wc -l < "$work/icons"; }
+had=$(icons)
+start
+check "one to be upgraded opens its window" "$(until_is 1 seen)" 1
+check "  and has its icon" "$(until_is $((had + 1)) icons)" $((had + 1))
+number=$(program)
+put_another
+sleep 3
+check "  upgraded with its window up, it stays as it is" "$(is_new) $(seen)" "old 1"
+press_x
+check "  closed, it goes on as the new one" "$(until_is new is_new)" new
+check "    with an icon again" "$(until_is $((had + 2)) icons)" $((had + 2))
+sleep 1
+check "    the same process, and no window by itself" "$(program) $(seen)" "$number 0"
+timeout 30 "$gui" > /dev/null 2>&1 || true
+check "    and its window when it is asked for" "$(until_is 1 seen)" 1
+press_x
+check "  closed again" "$(until_is 0 seen)" 0
+# With netcfgd away the new one could not stay, so the old one does.
+kill "$daemon"
+wait "$daemon" 2>/dev/null || true
+put_another
+sleep 3
+check "  upgraded with netcfgd away, it waits" "$(is_new) $(runs)" "old runs"
+"$build/netcfgd" >> "$work/daemon.log" 2>&1 &
+daemon=$!
+check "    until netcfgd answers" "$(until_is new is_new)" new
+kill "$window"
+wait "$window" 2>/dev/null || true
+unset QTKIT_UPGRADE_MS
+gui=$installed
+
 # The same desktop without one.
 kill "$tray"
 wait "$tray" 2>/dev/null || true

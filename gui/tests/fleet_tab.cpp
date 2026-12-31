@@ -29,6 +29,8 @@
 #include "../src/together_dialog.h"
 
 #include <gui/estate_tree.h>
+#include <qtkit/qtkit_style.h>
+#include <qtkit/qtkit_start.h>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -45,6 +47,7 @@
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTreeWidget>
+#include <QTest>
 #include <QTemporaryDir>
 #include <QTimer>
 
@@ -1018,6 +1021,51 @@ int main(int argc, char **argv)
 			emit fleet->opened(up);
 			check(tabs->currentWidget() != fleet,
 			      "and opening the node it is on goes to that node's tabs");
+		}
+	}
+
+	/* A finger's tap on a machine shuts and opens its peers (10.1150), where
+	 * the arrow is 20 pixels wide. Last, as it makes the program a phone's. */
+	{
+		qtkit_set_finger(1);
+		qtkit_start(app);
+		const QStringList one { up };
+		ncfg_fleet_view   touched([&one]() { return one; });
+
+		touched.machine_tree()->show_peers(false);
+		touched.resize(700, 600);
+		touched.show();
+		check(round_of(&touched), "a round ends for a finger to tap on");
+		auto            *rows = touched.machine_tree()->findChild<QTreeWidget *>();
+		/* Asked for anew each time: the list is made again at every answer. */
+		const auto machine = [rows]() { return rows->topLevelItem(0); };
+		check(rows && machine() && machine()->childCount() > 0 && machine()->isExpanded(),
+		      "a machine shows its peers");
+		if (rows && machine()) {
+			QWidget         *on = rows->viewport();
+			QPointingDevice *finger = QTest::createTouchDevice();
+			const auto       tap = [&]() {
+				QTest::qWait(QApplication::doubleClickInterval() + 100);
+				const QRect  row = rows->visualItemRect(machine());
+				const QPoint at(row.left() + 60, row.center().y());
+				/* No wait between, which a loaded machine makes a hold of. */
+				QTest::touchEvent(on, finger).press(1, at, on);
+				QTest::touchEvent(on, finger).release(1, at, on);
+			};
+			/* Waited for: the list may be being made anew as it is asked. */
+			const auto comes_to = [&](bool open) {
+				return QTest::qWaitFor([&]() { return machine()->isExpanded() == open; }, 10000);
+			};
+
+			tap();
+			check(comes_to(false), "  a tap on it shuts them");
+			check(machine()->isSelected(), "    and chooses it as before");
+			check(round_of(&touched), "  another round ends");
+			check(comes_to(false), "    and they are shut still");
+			tap();
+			check(comes_to(true), "  and another tap opens them");
+			check(round_of(&touched), "  a third round ends");
+			check(comes_to(true), "    and they are open still");
 		}
 	}
 

@@ -7246,6 +7246,52 @@ after somebody had. It now puts what a check found on the observation it has and
 the verdict out again (`show_portals`).
 
 Measured: `gui/tests/window_internet`, both layouts; `tests/live/portal.sh`.
+## 10.1150 qtkit 0792b83: an upgrade is taken up behind the icon, and the tabs make way for the keyboard {#gui-qtkit-0792b83}
+
+Status:  settled 2026-12-31
+Decides: gui-qtkit-0792b83
+
+qtkit 2a4da9a to 0792b83, 20 commits.
+
+**What went, for qtkit's own** (table_view.cpp, 10.1149):
+
+- **A table's least height with a finger's sizes**: qtkit has a list ask what it asks under a
+  mouse (its 6bed9d3). `show_at_least()` stays, for the UniFi page's tables.
+- **Clearing the choice before a refill is put back**: `qtkit_keep_place` lets go of a row that
+  only stands where a chosen one did (6f1ee35). One line stays ours: with nothing chosen nothing
+  is current, as Qt marks the first row when the table gets the keyboard, and `selected_row()`
+  is the current one.
+
+**What is called now:**
+
+- **`qtkit_go_on_as_upgraded()`**, by main(): behind its icon the program ran the old file until
+  the next login. It ends as by Quit and runs the new file in the same process, once no window of
+  it is up. Only this machine's window, the one that stays in the tray (10.1075); never on
+  Android. An armed confirm window is a dialog on screen, so it is waited for. A window that is
+  closed is asked too (`ncfg_main_window::nothing_under_way`): no visit to another machine, which
+  ending would leave, no command out, no network being joined, nothing typed and not saved. And
+  netcfgd has to answer: **the new one starts as at a login**, with no window and no dialog,
+  whatever words it was first started with, and one started so leaves where netcfgd does not
+  come. Which machine a closed window was on is not kept: it is back on this one.
+- **`qtkit_make_way()`**, in the mobile layout: the toolbar, the rows of tabs with the overflow
+  button, and the status line are gone while a field is written in. The page in front has 321
+  of the 372 pixels the keyboard leaves, where it had 149. **Not the line that says whose
+  machine it is, nor a dialog's heading**, which says it too and is the one way out of it
+  (10.1145). What comes back while a dialog is a page over the window is hidden behind it, as
+  the rest is, or a screen reader reads it there (in_window.cpp).
+- **`qtkit_open_by_tap()`**, on the fleet's list, the one tree here: fuzznet's list does not do
+  it. And that list opens every machine again as it is made anew, at every answer of a round, so
+  which are shut is kept here (`keep_shut`), until fuzznet's keeps it.
+
+**Guarded by**: `gui_stays.sh` (the program, upgraded with its window up, closed, and with
+netcfgd away), `window_start` (what is under way), `phone_keyboard` (what makes way, and a dialog
+opened meanwhile), `fleet_tab` (the tap), `table_selection` and `phone_height` (what went).
+
+**Checked**: each of these fails with its own change taken out, and the last two with qtkit's
+`qtkit_list.cpp` and `qtkit_style.cpp` as they were (the devices page 665 high, the switches page
+643, of 640). The 63 window tests pass offscreen, `phone_keyboard` with them, run outside
+`test-run`, and so do `gui_stays.sh`, `make style` and `in_window_gate`. Not looked at on a
+phone: no APK was built.
 
 ## 10.1149 qtkit 2a4da9a: ours dropped where qtkit has them, and a finger's sizes inside controls {#gui-qtkit-2a4da9a}
 

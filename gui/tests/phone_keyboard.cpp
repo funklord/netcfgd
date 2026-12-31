@@ -68,10 +68,13 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QScrollBar>
+#include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextEdit>
+#include <QToolBar>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include "../src/in_window.h"
@@ -90,6 +93,8 @@ static int failures;
 /* A phone's window with the keyboard up, and its width. */
 static const int room = 372;
 static const int width = 411;
+/* And with it down (phone_height.cpp). */
+static const int whole = 640;
 
 static void check(bool condition, const QString &what, int height)
 {
@@ -249,6 +254,96 @@ int main(int argc, char **argv)
 			}
 		}
 	}
+
+	/* What stands round a page makes way while a field of it is written in
+	 * (10.1150): the toolbar, the rows of tabs with the button at their end and
+	 * the status line, but not the line that says whose machine it is. */
+	qtkit_set_in_window(true);
+	{
+		ncfg_main_window window(&connection);
+
+		window.layout()->setSizeConstraint(QLayout::SetNoConstraint);
+		window.resize(width, whole);
+		window.show();
+		window.activateWindow();
+		QApplication::processEvents();
+
+		auto *field = window.findChild<QLineEdit *>(QStringLiteral("global_hostname"));
+		check(field != nullptr, QStringLiteral("the global page has its host name's field"), 0);
+		QWidget *page = field;
+		while (page && !qobject_cast<QTabWidget *>(page->parentWidget() ? page->parentWidget()->parentWidget()
+		                                                                : nullptr)) {
+			page = page->parentWidget();
+		}
+		if (!field || !page) {
+			fprintf(stderr, "phone_keyboard: FAILED\n");
+			return 1;
+		}
+		bring_forward(page);
+		field->setEnabled(true);
+		QApplication::processEvents();
+
+		QWidget       *line = nullptr;
+		QList<QWidget *> round { window.findChild<QToolBar *>(), window.statusBar(),
+			                     window.findChild<QToolButton *>(QStringLiteral("overflow")) };
+		for (QTabBar *bar : window.findChildren<QTabBar *>()) {
+			if (bar->isVisible()) {
+				round << bar;
+			}
+		}
+		for (QLabel *label : window.findChildren<QLabel *>()) {
+			if (label->text().startsWith(QStringLiteral("netcfgd at"))) {
+				line = label;
+			}
+		}
+		const auto shown = [&round]() {
+			int count = 0;
+			for (const QWidget *part : round) {
+				count += part && part->isVisible() ? 1 : 0;
+			}
+			return count;
+		};
+		check(round.size() == 5 && shown() == 5, QStringLiteral("the window has five parts round a page"), shown());
+		window.resize(width, room);
+		QApplication::processEvents();
+		check(shown() == 5, QStringLiteral("  a window made low with no field written in keeps them"), shown());
+		const int before = page->height();
+		window.resize(width, whole);
+		QApplication::processEvents();
+
+		field->setFocus();
+		QApplication::processEvents();
+		check(QApplication::focusWidget() == field && shown() == 5,
+		      QStringLiteral("  and so does one with a field and no keyboard"), shown());
+		window.resize(width, room);
+		QApplication::processEvents();
+		QApplication::processEvents();
+		check(shown() == 0, QStringLiteral("  with the keyboard up for the field they are away"), shown());
+		check(line && line->isVisible(), QStringLiteral("  but for the line that says whose machine it is"), 0);
+		check(page->height() >= before + 120, QStringLiteral("  and the page has their room, %1 before").arg(before),
+		      page->height());
+		check(squeezed(&window).isEmpty(), QStringLiteral("  with nothing drawn less than it asks"),
+		      squeezed(&window).size());
+		shoot(window, "way_made");
+
+		/* A dialog opened meanwhile: as the keyboard goes they come back, and
+		 * not behind the dialog, where a screen reader would read them. */
+		auto *dialog = new ncfg_dns_record_dialog(&connection, {});
+		dialog->setParent(&window, dialog->windowFlags());
+		ncfg_open(dialog);
+		QApplication::processEvents();
+		window.resize(width, whole);
+		QApplication::processEvents();
+		QApplication::processEvents();
+		check(dialog->isVisible() && shown() == 0,
+		      QStringLiteral("  the keyboard gone, none is behind a dialog opened meanwhile"), shown());
+		dialog->setAttribute(Qt::WA_DeleteOnClose);
+		dialog->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		QApplication::processEvents();
+		check(shown() == 5, QStringLiteral("  and the dialog closed, all are back"), shown());
+	}
+	qtkit_set_in_window(false);
 
 	const ncfg_login_row          login {};
 	const ncfg_managed_switch_row a_switch {};

@@ -42,8 +42,14 @@ public:
 		setAutoFillBackground(true);
 		for (QObject *child : host->children()) {
 			auto *widget = qobject_cast<QWidget *>(child);
-			if (widget && widget != this && !widget->isWindow() && !widget->isHidden()) {
+			if (!widget || widget == this || widget->isWindow()) {
+				continue;
+			}
+			if (!widget->isHidden()) {
 				covered << widget;
+			} else if (!is_page(widget)) {
+				away << widget;
+				widget->installEventFilter(this);
 			}
 		}
 		/* The field the dialog gave the focus to before it was shown, which
@@ -131,10 +137,45 @@ protected:
 		    (event->type() == QEvent::Resize || event->type() == QEvent::ContentsRectChange)) {
 			fit();
 		}
+		/* **What had made way for the keyboard comes back behind the page**
+		 * (10.1150): a dialog opened while a field was written in, and qtkit
+		 * shows the toolbar as the keyboard goes, for a screen reader to read
+		 * behind the dialog. Covered as the rest; from the event loop, as it
+		 * is still being shown. */
+		if (event->type() == QEvent::Show && away.contains(qobject_cast<QWidget *>(watched))) {
+			QMetaObject::invokeMethod(this, [this]() { cover_what_came_back(); }, Qt::QueuedConnection);
+		}
 		return QWidget::eventFilter(watched, event);
 	}
 
 private:
+	static bool is_page(const QWidget *widget)
+	{
+		for (const page *one : std::as_const(pages)) {
+			if (one == widget) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void cover_what_came_back()
+	{
+		if (left) {
+			return;
+		}
+		for (const QPointer<QWidget> &widget : std::as_const(away)) {
+			if (widget && !widget->isHidden()) {
+				qCDebug(in_window_log, "the %s \"%s\", shown behind a page, is hidden until the page goes",
+				        widget->metaObject()->className(), qPrintable(widget->objectName()));
+				if (!covered.contains(widget)) {
+					covered << widget;
+				}
+				widget->hide();
+			}
+		}
+	}
+
 	void fit() { setGeometry(host->contentsRect()); }
 
 	/*
@@ -247,6 +288,7 @@ private:
 	QPointer<QWidget>        focused;
 	QPointer<QWidget>        chosen;
 	QList<QPointer<QWidget>> covered;
+	QList<QPointer<QWidget>> away;
 	QList<QPointer<QWidget>> closes;
 	bool                     left = false;
 };

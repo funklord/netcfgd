@@ -122,6 +122,10 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 		/* A machine to a line of text: so a finger's scroll by the pixel does
 		 * not ask every row for its height at each refill (qtkit_finger.h). */
 		rows_shown->setUniformRowHeights(true);
+		/* A finger's tap on a machine opens and shuts its peers, where the
+		 * arrow is 20 pixels wide (10.1150); fuzznet's list does not. */
+		qtkit_open_by_tap(rows_shown);
+		keep_shut(rows_shown);
 		/* Said once the estate has been read (draw()), not while it loads. */
 		connect(rows_shown, &QTreeWidget::itemDoubleClicked, this,
 		        [this](QTreeWidgetItem *, int) { open_selected(); });
@@ -254,6 +258,43 @@ ncfg_fleet_view::ncfg_fleet_view(std::function<QStringList()> members, QWidget *
 void ncfg_fleet_view::set_wait(int milliseconds)
 {
 	wait = milliseconds;
+}
+
+/*
+ * **A machine that was shut stays shut** (10.1150). fuzznet's list is made anew
+ * at every answer of a round, each machine opened in it, so one shut by a tap was
+ * open again within the second. Its model says as it is emptied; what is opened
+ * from there until the event loop is back is the list's doing and not a person's.
+ */
+void ncfg_fleet_view::keep_shut(QTreeWidget *rows_shown)
+{
+	const auto machine_of = [](const QTreeWidgetItem *item) {
+		return item->data(0, Qt::UserRole).toString();
+	};
+
+	connect(rows_shown, &QTreeWidget::itemCollapsed, this,
+	        [this, machine_of](QTreeWidgetItem *item) { shut.insert(machine_of(item)); });
+	connect(rows_shown, &QTreeWidget::itemExpanded, this, [this, machine_of](QTreeWidgetItem *item) {
+		if (!refilled) {
+			shut.remove(machine_of(item));
+		}
+	});
+	connect(rows_shown->model(), &QAbstractItemModel::modelReset, this, [this, rows_shown, machine_of]() {
+		if (refilled) {
+			return;
+		}
+		refilled = true;
+		QMetaObject::invokeMethod(rows_shown, [this, rows_shown, machine_of]() {
+			for (int at = 0; at < rows_shown->topLevelItemCount(); at++) {
+				QTreeWidgetItem *item = rows_shown->topLevelItem(at);
+
+				if (shut.contains(machine_of(item))) {
+					item->setExpanded(false);
+				}
+			}
+			refilled = false;
+		}, Qt::QueuedConnection);
+	});
 }
 
 void ncfg_fleet_view::showEvent(QShowEvent *event)

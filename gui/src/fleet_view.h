@@ -49,6 +49,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 #include <QStringList>
 #include <QWidget>
 
@@ -176,6 +177,7 @@ private:
 	 * is one, else a peer of that machine. */
 	QString key_of(const QString &machine, const QString &peer) const;
 	void set_note(const QString &text);
+	void keep_shut(class QTreeWidget *rows_shown);
 
 	std::function<QStringList()>  members;
 	/* The socket of the person's own node, where the list is its (10.1129); never
@@ -185,6 +187,10 @@ private:
 	bool                          node_read = false;
 	bool                          node_reading = false;
 	fzn_estate_tree              *tree;
+	/* The machines whose peers a person has shut, and whether the list has just
+	 * been made anew (keep_shut). */
+	QSet<QString>                 shut;
+	bool                          refilled = false;
 	qtkit_flow_layout            *controls;
 	QLabel                       *note;
 	/* What the tree last said was chosen. */

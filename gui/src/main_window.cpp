@@ -50,6 +50,7 @@ extern "C" {
 #include <qtkit/qtkit_sheet.h>
 #include <qtkit/qtkit_wrapping_label.h>
 
+#include <QAbstractSpinBox>
 #include <QSocketNotifier>
 #include <QApplication>
 #include <QMenuBar>
@@ -387,6 +388,15 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 		overflow_button->setObjectName(QStringLiteral("overflow"));
 		overflow_button->setIconSize(QSize(24, 24));
 		tabs->setCornerWidget(overflow_button, Qt::TopRightCorner);
+		/* **The rows of tabs make way for the keyboard** (10.1150), and the
+		 * toolbar and the status line below: it leaves 372 pixels, and they
+		 * kept some 170 of them. The line that says whose machine this is
+		 * stays, and so does a dialog's heading, which says it too and is the
+		 * one way out of it. */
+		for (QTabWidget *level : { tabs, machine, configuration, changes }) {
+			qtkit_make_way(level->tabBar());
+		}
+		qtkit_make_way(overflow_button);
 	}
 
 	auto *tools = addToolBar(QStringLiteral("main"));
@@ -597,6 +607,12 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	 * sentences land. A taller bar for a moment beats a window off-screen. */
 	status->setWordWrap(true);
 	statusBar()->addWidget(status, 1);
+	if (ncfg_layout_is_mobile()) {
+		qtkit_make_way(tools);
+		/* A refusal is not missed by it: every one follows a button, which
+		 * takes the focus, and the keyboard goes. */
+		qtkit_make_way(statusBar());
+	}
 
 	resize(880, 560);
 
@@ -630,6 +646,33 @@ void ncfg_main_window::present()
 	setWindowState((windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
 	raise();
 	activateWindow();
+}
+
+bool ncfg_main_window::nothing_under_way() const
+{
+	const char *what = nullptr;
+
+	if (!findChildren<ncfg_visit_login *>().isEmpty()) {
+		what = "a visit to another machine, which would be left";
+	} else if (!findChildren<QProcess *>().isEmpty() || (fleet && fleet->machine_tree()->busy())) {
+		what = "something asked of ncfg that has not answered";
+	} else if (tray && tray->joining()) {
+		what = "a network being joined";
+	} else {
+		/* Qt's own word: typed since the program last set it. Not a number
+		 * field's, which keeps it where what is read back is what was typed. */
+		for (const QLineEdit *field : findChildren<QLineEdit *>()) {
+			if (field->isModified() && !field->text().isEmpty() &&
+			    !qobject_cast<const QAbstractSpinBox *>(field->parentWidget())) {
+				what = "a field written in and not saved";
+				break;
+			}
+		}
+	}
+	if (what) {
+		qCDebug(window_log, "under way: %s", what);
+	}
+	return what == nullptr;
 }
 
 void ncfg_main_window::attach_tray(ncfg_tray *adopted)

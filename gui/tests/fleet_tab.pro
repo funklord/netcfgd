@@ -6,7 +6,7 @@
 
 TEMPLATE = app
 TARGET = fleet_tab
-QT += widgets
+QT += widgets testlib
 CONFIG += c++17 console
 CONFIG -= app_bundle
 

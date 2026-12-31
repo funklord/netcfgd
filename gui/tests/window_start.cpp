@@ -13,15 +13,21 @@
  *   every request after a second with a status of one lease. No real daemon
  *   is touched.
  *
- *   HOW IT STOPS: the event loop is turned for three seconds; the double ends
- *   itself after ten and is killed with its group at the end.
+ *   HOW IT STOPS: the event loop is turned for three seconds, and then for at most
+ *   a minute at each of four checks of what is under way; the double ends itself
+ *   after ten and is killed with its group at the end.
  */
 
 #include "../src/main_window.h"
 #include "../src/ncfg_connection.h"
+#include "../src/visit_login.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QLoggingCategory>
+#include <QProcess>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -147,6 +153,45 @@ int main(int argc, char **argv)
 		}
 		check(again.isEmpty(), "no pane is asked again while its first read is out",
 		      again.join(QStringLiteral("; ")));
+
+		/* Whether it may end and go on as an upgraded program (10.1150). */
+		/* Waited for: where this machine is in an estate the fleet tab asks each
+		 * host, and a loaded machine has those commands out for long. */
+		const auto at_rest = [&window]() {
+			QElapsedTimer waited;
+
+			for (waited.start(); !window.nothing_under_way() && waited.elapsed() < 60000;) {
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+				usleep(10000);
+			}
+			return window.nothing_under_way();
+		};
+		check(at_rest(), "a window just started has nothing under way");
+		auto *field = window.findChild<QLineEdit *>(QStringLiteral("global_hostname"));
+		check(field != nullptr, "the global page has its host name's field");
+		if (field) {
+			field->setEnabled(true);
+			field->setText(QStringLiteral("read"));
+			check(at_rest(), "  what was read into it is nobody's work");
+			QKeyEvent typed(QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, QStringLiteral("x"));
+			QApplication::sendEvent(field, &typed);
+			check(field->text() == QStringLiteral("readx") && !window.nothing_under_way(),
+			      "  what was typed into it is", field->text());
+			field->setText(QStringLiteral("read"));
+			check(at_rest(), "  and is not once it has been read again");
+		}
+		/* A command out: `ncfg join`, say, which takes minutes. */
+		{
+			QProcess out(&window);
+
+			check(!window.nothing_under_way(), "a command that has not answered is under way");
+		}
+		{
+			ncfg_visit_login visit(&window);
+
+			check(!window.nothing_under_way(), "and so is a visit to another machine");
+		}
+		check(at_rest(), "  and neither once it is over");
 	}
 	if (daemon > 0) {
 		(void)kill(-daemon, SIGKILL);

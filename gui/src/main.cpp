@@ -58,6 +58,7 @@ static void rpc_said(void *, fzn_entry_level_t level, const char *subsystem, con
 #include <qtkit/qtkit_single_instance.h>
 #include <qtkit/qtkit_start.h>
 #include <qtkit/qtkit_theme.h>
+#include <qtkit/qtkit_upgrade.h>
 
 #include <QFileInfo>
 #ifdef Q_OS_ANDROID
@@ -296,7 +297,7 @@ int main(int argc, char **argv)
 	stays = false;
 #endif
 	if (stays) {
-		const bool quiet = parser.isSet(tray_option) || parser.isSet(login_option);
+		const bool quiet = parser.isSet(tray_option) || parser.isSet(login_option) || qtkit_went_on();
 
 		if (one.claim({}, !quiet) == qtkit_single_instance::outcome::another) {
 			fprintf(stderr, "netcfgd-gui: one is running already%s\n",
@@ -370,7 +371,10 @@ int main(int argc, char **argv)
 		return parser.isSet(at_option) ? connection.open_at(parser.value(at_option), why)
 		                               : connection.open(parser.value(socket_option), why);
 	};
-	bool login = parser.isSet(login_option);
+	/* One that went on as the upgraded program (below) was behind its icon, and
+	 * netcfgd may still be starting over from the same upgrade: as at a login,
+	 * whatever words it was first started with. */
+	bool login = parser.isSet(login_option) || qtkit_went_on();
 	if (login) {
 		bool reached = false;
 		bool shelf = false;
@@ -473,6 +477,22 @@ int main(int argc, char **argv)
 	 * File's, ends it. With no tray nobody could reach it, so there it ends. */
 	QApplication::setQuitOnLastWindowClosed(!(tray && (wanted_tray || stays)));
 	shown = &window;
+
+	/*
+	 * **An upgrade is taken up without a new login** (10.1150). Behind its icon
+	 * this ran the old file until the next one, whatever had been installed
+	 * since. Only this machine's window, which is the one that stays in the
+	 * tray, and only while netcfgd answers: the new one leaves where it does
+	 * not, as at a login, and the icon would be gone. qtkit does nothing on
+	 * Android, where `stays` is false too.
+	 */
+	if (tray && stays) {
+		qtkit_go_on_as_upgraded(application, [&window]() {
+			ncfg_connection look;
+
+			return window.nothing_under_way() && look.open(QString(), nullptr);
+		});
+	}
 
 	if (!tray || !wanted_tray) {
 		window.show();
