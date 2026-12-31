@@ -430,7 +430,15 @@ MBEDTLS_SRCS   = src/backend/station/crypto.c src/backend/station/sae_crypto.c \
 $(MBEDTLS_SRCS:.c=.o): CFLAGS += -I$(MBEDTLS)/include $(MBEDTLS_DEFS)
 $(MBEDTLS_SRCS:.c=.o): | $(MBEDTLS)/library/nist_kw.c
 
-$(MBEDTLS)/library/%.c:
+# **Fetched once, and every source of it named.** As a pattern each absent file
+# ran a fetch of its own, which under -j met one another's lock and failed; and a
+# file only a pattern makes is an intermediate, which the next make deleted --
+# six of mbedtls's own sources, out of its checkout.
+MBEDTLS_FIRST  = $(MBEDTLS)/library/nist_kw.c
+$(filter-out $(MBEDTLS_FIRST),$(patsubst %,$(MBEDTLS)/library/%.c,$(MBEDTLS_PARTS))): | $(MBEDTLS_FIRST)
+	@test -e $@ || { echo "c: $@ is missing from the mbedtls checkout" >&2; exit 1; }
+
+$(MBEDTLS_FIRST):
 	@if ! git -C .. rev-parse --git-common-dir >/dev/null 2>&1; then \
 		echo "c: mbedtls is absent and this is not a git checkout, so nothing says which" >&2; \
 		echo "c:   release to fetch" >&2; \
