@@ -6,6 +6,7 @@
 #include "ncfg_connection.h"
 
 #include <gui/qr_view.h>
+#include <qtkit/qtkit_fit.h>
 extern "C" {
 #include "ncfg_wgadd.h"
 }
@@ -32,8 +33,10 @@ ncfg_tunnel_device_dialog::ncfg_tunnel_device_dialog(ncfg_connection *connection
 	auto *layout = new QVBoxLayout(this);
 
 	setWindowTitle(tr("Add a device to %1").arg(tunnel));
-	asking = new QWidget(this);
-	auto *form = new QFormLayout(asking);
+	/* In an area that scrolls: with a finger's sizes (10.1149) its fields do not
+	 * fit what a phone's keyboard leaves of the page (10.1144). */
+	auto *holder = new QWidget(this);
+	auto *form = new QFormLayout(holder);
 	form->setContentsMargins(0, 0, 0, 0);
 	name = new QLineEdit(this);
 	name->setObjectName(QStringLiteral("tunnel_device_name"));
@@ -52,7 +55,8 @@ ncfg_tunnel_device_dialog::ncfg_tunnel_device_dialog(ncfg_connection *connection
 	dns->setObjectName(QStringLiteral("tunnel_device_dns"));
 	dns->setPlaceholderText(tr("its own, unless you give an address"));
 	form->addRow(tr("name servers"), dns);
-	layout->addWidget(asking);
+	asking = new qtkit_form_area(holder, this);
+	layout->addWidget(asking, 1);
 
 	view = new fzn_qr_view(this);
 	view->setObjectName(QStringLiteral("tunnel_device_code"));
