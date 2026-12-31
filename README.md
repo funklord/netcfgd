@@ -449,7 +449,7 @@ outlive that.
 | | |
 |---|---|
 | `ncfg` | the CLI: `plan`, `apply`, `explain`, `monitor`, `status`, `show`, `wifi`, `profile`, `secret`, `config`, `control`, `confirm`, `revert`, `reload`, `reset` |
-| `ncfg tui` | a full-screen client over the public socket; 80x24, no colour required |
+| `ncfg tui` | a full-screen client over the public socket, which also adds a wifi network, asking for its passphrase unseen; 80x24, no colour required |
 | Qt GUI | devices, wifi, DNS, profiles, secrets, modems, plan and events, with a tray icon that shows whether the machine is actually routed |
 | NetworkManager shim | `nmcli`, `nm-applet` and `plasma-nm` talk to netcfgd through it |
 

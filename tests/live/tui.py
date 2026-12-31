@@ -15,9 +15,11 @@ What it covers is what only a terminal can show:
   * the five panes draw, and the tab bar tracks which one is showing;
   * `q` exits cleanly;
   * `a` then `y` runs apply-then-confirm through the daemon;
-  * SIGTERM, SIGHUP and SIGQUIT restore the terminal.
+  * SIGTERM, SIGHUP and SIGQUIT restore the terminal;
+  * a network is added and joined from the wifi pane, on a machine with no
+    network at all, and its passphrase is never on the terminal unasked.
 
-The last is why this file exists. It was written after reading another
+The signals are why this file exists. It was written after reading another
 project's TUI, which routes termination through the same wait as the keyboard
 so that a kill leaves by the same path as the quit key. netcfgd did not, and
 measured, a `kill` left the operator's shell with ECHO and ICANON both off.
@@ -302,6 +304,150 @@ def resize(session):
 	os.close(master)
 
 
+PASSPHRASE = "correct horse battery"
+
+
+class WirelessSession(Session):
+	"""The same, on a machine with a radio, a supplicant and no network.
+
+	The radio is a dummy link a fixture sysfs calls wireless, and the
+	supplicant netcfgd starts is `fake_supplicant.py`, as wifi_journey.sh has
+	it. Named so that no `wl` prefix gives it away.
+	"""
+
+	def __init__(self):
+		subprocess.run(["ip", "link", "add", "radio0", "type", "dummy"], check=True)
+		subprocess.run(["ip", "link", "set", "radio0", "up"], check=True)
+		self.fixture = tempfile.mkdtemp(prefix="ncfg-tuiw-")
+		for part in ("sys/radio0/wireless", "ctrl", "runroot"):
+			os.makedirs(f"{self.fixture}/{part}")
+		fake = f"{self.fixture}/fake_supplicant"
+		shutil.copy(os.path.join(REPO, "tests/live/fake_supplicant.py"), fake)
+		os.chmod(fake, 0o755)
+		os.environ.update(
+		    NCFG_SYS_CLASS_NET=f"{self.fixture}/sys",
+		    NCFG_WPA_CTRL_DIR=f"{self.fixture}/ctrl",
+		    NCFG_RUN_ROOT=f"{self.fixture}/runroot",
+		    NCFG_WPA_SUPPLICANT=fake,
+		)
+		super().__init__()
+
+	def close(self):
+		# The supplicant netcfgd started outlives it, by design. By the pid it
+		# recorded, and only where that is still this run's.
+		pidfile = f"{self.work}/run/supplicant/radio0.pid"
+		try:
+			with open(pidfile) as handle:
+				pid = int(handle.read())
+			with open(f"/proc/{pid}/cmdline") as handle:
+				if self.fixture in handle.read():
+					os.kill(pid, signal.SIGTERM)
+		except (OSError, ValueError):
+			pass
+		super().close()
+		shutil.rmtree(self.fixture, ignore_errors=True)
+		subprocess.run(["ip", "link", "del", "radio0"], capture_output=True)
+
+
+def until(master, marker, seconds=20, into=None):
+	"""Read until `marker` is on the screen, or the time is up."""
+	seen = into if into is not None else []
+	end = time.time() + seconds
+	while marker not in visible("".join(seen)) and time.time() < end:
+		pump(master, 0.2, seen)
+	return marker in visible("".join(seen))
+
+
+def select(master, row_text):
+	"""Move the highlight, which is reverse video, to the row with `row_text`."""
+	for _ in range(12):
+		seen = []
+		# Any change repaints the whole frame, so `?` and the arrow give one.
+		os.write(master, b"?j")
+		pump(master, 0.4, seen)
+		lit = re.findall(r"\x1b\[7m([^\x1b]*)\x1b\[27m", "".join(seen))
+		if any(row_text in row for row in lit):
+			return True
+	return False
+
+
+def adding(session):
+	"""A machine with a radio and no network, given one from this client."""
+	proc, master, slave = session.spawn()
+	everything = []
+	# A key typed before the terminal is raw is flushed with the old settings.
+	until(master, "? for keys", into=everything)
+	os.write(master, b"w")
+	check("a radio nobody gave netcfgd is offered",
+	      until(master, "not activated -- press c", into=everything), True)
+	os.write(master, b"jc")
+	check("`c` hands it over", until(master, "netcfgd's now", into=everything), True)
+	scanned = []
+	for _ in range(20):
+		os.write(master, b"r")
+		if until(master, "HomeFiber", 1, scanned):
+			break
+	check("and what is in range is listed", "HomeFiber" in visible("".join(scanned)), True)
+
+	check("the secured network can be selected", select(master, "HomeFiber"), True)
+	os.write(master, b"c")
+	check("`c` asks for its passphrase",
+	      until(master, "the passphrase for `HomeFiber`", into=everything), True)
+	os.write(master, b"half of it")
+	check("which is drawn as stars", until(master, "> **********_", into=everything), True)
+	os.write(master, b"\x1b")
+	check("Escape gives up", until(master, "nothing was added", into=everything), True)
+	check("with nothing written", os.path.exists(f"{session.work}/etc/conf.d/wifi-HomeFiber.conf"),
+	      False)
+
+	os.write(master, b"c")
+	until(master, "the passphrase for", into=everything)
+	os.write(master, PASSPHRASE.encode())
+	fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 12, 40, 0, 0))
+	proc.send_signal(signal.SIGWINCH)
+	resized = []
+	check("a resize draws the question again, for the new size",
+	      until(master, "> " + "*" * len(PASSPHRASE) + "_", 5, resized), True)
+	check("and what was typed was never on the terminal",
+	      PASSPHRASE in "".join(everything + resized), False)
+	shown = []
+	os.write(master, b"\t")
+	check("until Tab asks to see it", until(master, PASSPHRASE, 5, shown), True)
+	os.write(master, b"\t")
+	pump(master, 0.4)
+	after = []
+	os.write(master, b"\r")
+	check("Enter adds it and joins it", until(master, "joining HomeFiber", into=after), True)
+	pump(master, 3, after)
+	check("and nothing after that shows the passphrase", PASSPHRASE in "".join(after), False)
+	with open(f"{session.work}/etc/conf.d/wifi-HomeFiber.conf") as handle:
+		text = handle.read()
+	check("the block refers to the secret", "@secret:HomeFiber" in text, True)
+	check("and holds no passphrase", PASSPHRASE in text, False)
+	secret = f"{session.work}/etc/secrets/HomeFiber"
+	with open(secret) as handle:
+		check("which is stored exactly", handle.read(), PASSPHRASE)
+	check("at mode 0600", oct(os.stat(secret).st_mode & 0o777), "0o600")
+
+	events = []
+	os.write(master, b"e")
+	pump(master, 1, events)
+	check("and no event has it", PASSPHRASE in "".join(events), False)
+
+	os.write(master, b"q")
+	try:
+		proc.wait(timeout=3)
+	except subprocess.TimeoutExpired:
+		proc.kill()
+		proc.wait()
+	check("q exits cleanly after all that", proc.returncode, 0)
+	os.close(slave)
+	os.close(master)
+	status = subprocess.run([NCFG, "wifi", "status", "radio0"], env=session.env,
+	                        capture_output=True, text=True, timeout=30)
+	check("and the radio is on that network", "HomeFiber" in status.stdout, True)
+
+
 def main():
 	for binary in (NCFG, NETCFGD):
 		if not os.access(binary, os.X_OK):
@@ -331,6 +477,11 @@ def main():
 		panes(session)
 		signals(session)
 		resize(session)
+	finally:
+		session.close()
+	session = WirelessSession()
+	try:
+		adding(session)
 	finally:
 		session.close()
 

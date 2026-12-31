@@ -521,7 +521,7 @@ static void forget_value(char *value)
  * **The length is safe to report and the value is not**, which is the rule
  * `secrets.h` keeps everywhere.
  */
-static int check_passphrase(const char *passphrase, char *err, size_t err_size)
+int ncfg_cli_passphrase_usable(const char *passphrase, char *err, size_t err_size)
 {
 	size_t length = strlen(passphrase);
 	size_t at;
@@ -572,7 +572,7 @@ static int read_credential(const char *id, const ncfg_cli_wifi_t *wanted, char *
 		if (!ncfg_cli_read_secret(prompt, out, err, err_size)) {
 			return 0;
 		}
-		if (!check_passphrase(*out, err, err_size)) {
+		if (!ncfg_cli_passphrase_usable(*out, err, err_size)) {
 			forget_value(*out);
 			*out = NULL;
 			return 0;
@@ -790,6 +790,55 @@ static void ssid_hex(const ncfg_ssid_t *ssid, char *out, size_t out_size)
 	out[ssid->length * 2u] = '\0';
 }
 
+int ncfg_cli_wifi_add_request(const ncfg_wifi_profile_t *profile, const char *credential, char *hex,
+    size_t hex_size, ncfg_proto_request_t *out, char *err, size_t err_size)
+{
+	if (hex_size < NCFG_SSID_MAX_LEN * 2u + 1u) {
+		ncfg_error_set(err, err_size, "there is no room for the network's name");
+		return 0;
+	}
+	ssid_hex(&profile->ssid, hex, hex_size);
+	memset(out, 0, sizeof(*out));
+	out->kind = NCFG_PROTO_REQ_WIFI_ADD;
+	out->u.wifi_add.ssid = ncfg_proto_str(hex);
+	out->u.wifi_add.id = ncfg_proto_str(profile->id);
+	if (credential) {
+		out->u.wifi_add.passphrase = ncfg_proto_str(credential);
+	}
+	if (profile->proto) {
+		out->u.wifi_add.proto = ncfg_proto_str(profile->proto);
+	}
+	out->u.wifi_add.hidden = (unsigned char)(profile->hidden ? 1 : 0);
+	out->u.wifi_add.owe = (unsigned char)(profile->security == NCFG_WIFI_SECURITY_OWE);
+	if (profile->metric.has) {
+		out->u.wifi_add.metric.present = 1;
+		out->u.wifi_add.metric.value = profile->metric.value;
+	}
+	if (profile->method) {
+		out->u.wifi_add.eap.present = 1;
+		out->u.wifi_add.eap.method = ncfg_proto_str(profile->method);
+		out->u.wifi_add.eap.identity = ncfg_proto_str(profile->identity);
+		if (profile->anonymous_identity) {
+			out->u.wifi_add.eap.anonymous_identity =
+			    ncfg_proto_str(profile->anonymous_identity);
+		}
+		if (profile->phase2) {
+			out->u.wifi_add.eap.phase2 = ncfg_proto_str(profile->phase2);
+		}
+		/* Already checked by the caller to be `@secret:` references; the
+		 * socket carries the bare name and the daemon puts the prefix
+		 * back. */
+		if (profile->ca_cert) {
+			out->u.wifi_add.eap.ca_cert = ncfg_proto_str(stored_name(profile->ca_cert));
+		}
+		if (profile->client_cert) {
+			out->u.wifi_add.eap.client_cert =
+			    ncfg_proto_str(stored_name(profile->client_cert));
+		}
+	}
+	return 1;
+}
+
 /*
  * Add the network through the daemon, for a caller who cannot write the file.
  *
@@ -809,43 +858,9 @@ static int add_over_socket(const char *socket_path, const ncfg_wifi_profile_t *p
 	        "netcfgd", err, err_size)) {
 		return 0;
 	}
-	ssid_hex(&profile->ssid, hex, sizeof(hex));
-	memset(&request, 0, sizeof(request));
-	request.kind = NCFG_PROTO_REQ_WIFI_ADD;
-	request.u.wifi_add.ssid = ncfg_proto_str(hex);
-	request.u.wifi_add.id = ncfg_proto_str(profile->id);
-	if (credential) {
-		request.u.wifi_add.passphrase = ncfg_proto_str(credential);
-	}
-	if (profile->proto) {
-		request.u.wifi_add.proto = ncfg_proto_str(profile->proto);
-	}
-	request.u.wifi_add.hidden = (unsigned char)(profile->hidden ? 1 : 0);
-	request.u.wifi_add.owe = (unsigned char)(profile->security == NCFG_WIFI_SECURITY_OWE);
-	if (profile->metric.has) {
-		request.u.wifi_add.metric.present = 1;
-		request.u.wifi_add.metric.value = profile->metric.value;
-	}
-	if (profile->method) {
-		request.u.wifi_add.eap.present = 1;
-		request.u.wifi_add.eap.method = ncfg_proto_str(profile->method);
-		request.u.wifi_add.eap.identity = ncfg_proto_str(profile->identity);
-		if (profile->anonymous_identity) {
-			request.u.wifi_add.eap.anonymous_identity =
-			    ncfg_proto_str(profile->anonymous_identity);
-		}
-		if (profile->phase2) {
-			request.u.wifi_add.eap.phase2 = ncfg_proto_str(profile->phase2);
-		}
-		/* Already checked above to be `@secret:` references; the socket
-		 * carries the bare name and the daemon puts the prefix back. */
-		if (profile->ca_cert) {
-			request.u.wifi_add.eap.ca_cert = ncfg_proto_str(stored_name(profile->ca_cert));
-		}
-		if (profile->client_cert) {
-			request.u.wifi_add.eap.client_cert =
-			    ncfg_proto_str(stored_name(profile->client_cert));
-		}
+	if (!ncfg_cli_wifi_add_request(profile, credential, hex, sizeof(hex), &request, err,
+	        err_size)) {
+		return 0;
 	}
 	if (!ncfg_cli_ask_ok(socket_path, &request, err, err_size)) {
 		return 0;

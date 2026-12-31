@@ -345,6 +345,15 @@ static int settle_many(const char *socket)
 	return 0;
 }
 
+/* A request may carry a credential on its way to the store. */
+static void request_free(ncfg_buf_t *line)
+{
+	if (line->data) {
+		explicit_bzero(line->data, line->capacity);
+	}
+	ncfg_buf_free(line);
+}
+
 /*
  * The request asked of another node (0312, 10.694): its socket's own line, as
  * `rrpc ask at HOST`, through this user's host, and the answer read as
@@ -368,7 +377,7 @@ static int ask_elsewhere(const ncfg_proto_request_t *request, ncfg_proto_message
 	}
 	ncfg_buf_init(&line, NCFG_PROTO_MAX_LINE);
 	if (!ncfg_proto_request_write(request, &line, err, err_size)) {
-		ncfg_buf_free(&line);
+		request_free(&line);
 		return 0;
 	}
 	while (line.length && line.data[line.length - 1u] == '\n') {
@@ -398,7 +407,7 @@ static int ask_elsewhere(const ncfg_proto_request_t *request, ncfg_proto_message
 		    sizeof(rows), err, err_size);
 		stands = !read_it || !ncfg_fuzznet_request_writes(ncfg_buf_text(&line)) ||
 		    settle_many(socket);
-		ncfg_buf_free(&line);
+		request_free(&line);
 		if (!read_it) {
 			return 0;
 		}
@@ -411,14 +420,14 @@ static int ask_elsewhere(const ncfg_proto_request_t *request, ncfg_proto_message
 		const ncfg_settles_t how = ncfg_fuzznet_settles_at(socket, through_host, err, err_size);
 
 		if (how == NCFG_SETTLES_UNREACHED) {
-			ncfg_buf_free(&line);
+			request_free(&line);
 			return 0;
 		}
 		settles = how == NCFG_SETTLES;
 	}
 	read_it = ncfg_fuzznet_ask_at(socket, through_host, ncfg_buf_text(&line), &answer, &length,
 	    err, err_size);
-	ncfg_buf_free(&line);
+	request_free(&line);
 	if (!read_it) {
 		return 0;
 	}
@@ -586,7 +595,7 @@ static int ask_noting(const char *socket_path, const ncfg_proto_request_t *reque
 	}
 	ncfg_buf_init(&line, NCFG_PROTO_MAX_LINE);
 	if (!ncfg_proto_request_write(request, &line, err, err_size)) {
-		ncfg_buf_free(&line);
+		request_free(&line);
 		return 0;
 	}
 	/*
@@ -606,13 +615,13 @@ static int ask_noting(const char *socket_path, const ncfg_proto_request_t *reque
 		}
 		if (ncfg_fuzznet_ask_here(run_dir, ncfg_buf_text(&line), &reply, &reply_length,
 		        &nothing_ran, why, sizeof(why))) {
-			ncfg_buf_free(&line);
+			request_free(&line);
 			read_it = ncfg_proto_response_read(reply, reply_length, out, err, err_size);
 			free(reply);
 			return read_it;
 		}
 		if (!nothing_ran) {
-			ncfg_buf_free(&line);
+			request_free(&line);
 			ncfg_error_set(err, err_size, "%s", why);
 			return 0;
 		}
@@ -623,7 +632,7 @@ static int ask_noting(const char *socket_path, const ncfg_proto_request_t *reque
 	}
 	fd = connect_to(socket_path, absent, err, err_size);
 	if (fd < 0) {
-		ncfg_buf_free(&line);
+		request_free(&line);
 		/* It runs and refused, so what was missing is a right and no socket. */
 		if (refused[0] != '\0') {
 			if (absent) {
@@ -635,11 +644,11 @@ static int ask_noting(const char *socket_path, const ncfg_proto_request_t *reque
 	}
 	if (!send_all(fd, ncfg_buf_text(&line), line.length)) {
 		what_it_said_instead(fd, errno, err, err_size);
-		ncfg_buf_free(&line);
+		request_free(&line);
 		close(fd);
 		return 0;
 	}
-	ncfg_buf_free(&line);
+	request_free(&line);
 
 	ncfg_proto_framer_init(&framer);
 	read_it = read_line(fd, &framer, &answer, &length, err, err_size) &&

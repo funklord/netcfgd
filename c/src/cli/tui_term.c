@@ -47,6 +47,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 /*
@@ -67,6 +68,9 @@
 #define NODE_TICKS 15
 /* Ticks between reads of another node's events cursor (10.704). */
 #define NODE_EVENT_TICKS 5
+
+/* Between attempts at joining a network that was just added. */
+#define JOIN_MS 500
 
 /* Enough for a burst of keystrokes and for the longest sequence in it. */
 #define KEYS_MAX 64
@@ -448,7 +452,80 @@ static void apply(ncfg_tui_t *tui, const char *socket_path)
 	refresh(tui, socket_path);
 }
 
-/* `c`: hand netcfgd a radio, or join the selected network. */
+/*
+ * The network that was asked about, through `wifi_add`.
+ *
+ * The passphrase is in the request for the length of this call and wiped with
+ * the question; the line it was encoded into is wiped by `ncfg_cli_ask`.
+ */
+static void add(ncfg_tui_t *tui, const char *socket_path)
+{
+	ncfg_proto_request_t request;
+	char                 err[NCFG_ERROR_MAX];
+
+	if (!ncfg_tui_ask_request(tui, &request, err, sizeof(err)) ||
+	    !ncfg_cli_ask_ok(socket_path, &request, err, sizeof(err))) {
+		ncfg_tui_ask_refused(tui, err);
+		return;
+	}
+	ncfg_tui_ask_added(tui);
+}
+
+/* `c` on a network the configuration has not got, and `C` on one it has:
+ * ask for what it needs, which for an open one is nothing. */
+static void ask(ncfg_tui_t *tui, const char *socket_path, int again)
+{
+	char err[NCFG_ERROR_MAX];
+
+	if (!ncfg_tui_ask_begin(tui, again, err, sizeof(err))) {
+		(void)snprintf(tui->message, sizeof(tui->message), "%s", err);
+	} else if (!ncfg_tui_asking(tui)) {
+		add(tui, socket_path);
+	}
+}
+
+/* Milliseconds on the clock nothing sets. */
+static int64_t milliseconds(void)
+{
+	struct timespec now;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+		return 0;
+	}
+	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+/*
+ * Join what was just added, once netcfgd has read it.
+ *
+ * `wifi_add` is answered when the file is written, and `wifi_connect` takes
+ * only a network the configuration in force has, so it is asked again each
+ * half second for ten seconds. The window does the same (10.774).
+ */
+static void join_added(ncfg_tui_t *tui, const char *socket_path)
+{
+	static int64_t       next;
+	ncfg_proto_request_t request;
+	char                 err[NCFG_ERROR_MAX];
+	int                  joined;
+
+	if (tui->join.network[0] == '\0' || milliseconds() < next) {
+		return;
+	}
+	next = milliseconds() + JOIN_MS;
+	memset(&request, 0, sizeof(request));
+	request.kind = NCFG_PROTO_REQ_WIFI_CONNECT;
+	request.u.wifi_connect.interface = ncfg_proto_str(tui->join.interface);
+	request.u.wifi_connect.network = ncfg_proto_str(tui->join.network);
+	joined = ncfg_cli_ask_ok(socket_path, &request, err, sizeof(err));
+	ncfg_tui_join_tried(tui, joined, err);
+	if (joined && tui->pane == NCFG_TUI_PANE_WIFI && !ncfg_tui_asking(tui)) {
+		/* The row carries its mark now. */
+		refresh(tui, socket_path);
+	}
+}
+
+/* `c`: hand netcfgd a radio, join the selected network, or add it first. */
 static void use(ncfg_tui_t *tui, const char *socket_path)
 {
 	ncfg_tui_use_t       chosen;
@@ -471,6 +548,10 @@ static void use(ncfg_tui_t *tui, const char *socket_path)
 		 * ever a step towards looking at what is in range, and the supplicant
 		 * needs a moment either way. */
 		refresh(tui, socket_path);
+		return;
+	}
+	if (chosen.kind == NCFG_TUI_USE_ADD) {
+		ask(tui, socket_path, 0);
 		return;
 	}
 	if (chosen.kind != NCFG_TUI_USE_NETWORK) {
@@ -501,6 +582,15 @@ static void use(ncfg_tui_t *tui, const char *socket_path)
 static ncfg_buf_t last_frame;
 static int        last_frame_valid;
 
+/* A frame may show a passphrase, when somebody asked to see it. */
+static void frame_free(ncfg_buf_t *frame)
+{
+	if (frame->data) {
+		explicit_bzero(frame->data, frame->capacity);
+	}
+	ncfg_buf_free(frame);
+}
+
 static void paint(const ncfg_tui_t *tui)
 {
 	ncfg_buf_t  frame;
@@ -515,24 +605,24 @@ static void paint(const ncfg_tui_t *tui)
 	 * frame, so a painted screen is a whole one or is not painted. */
 	text = ncfg_buf_text(&frame);
 	if (last_frame_valid && strcmp(text, ncfg_buf_text(&last_frame)) == 0) {
-		ncfg_buf_free(&frame);
+		frame_free(&frame);
 		return;
 	}
 	write_all(STDOUT_FILENO, text, strlen(text));
 	if (last_frame_valid) {
-		ncfg_buf_free(&last_frame);
+		frame_free(&last_frame);
 	}
 	last_frame = frame;
 	last_frame_valid = text[0] != '\0';
 	if (!last_frame_valid) {
-		ncfg_buf_free(&last_frame);
+		frame_free(&last_frame);
 	}
 }
 
 static void paint_forget(void)
 {
 	if (last_frame_valid) {
-		ncfg_buf_free(&last_frame);
+		frame_free(&last_frame);
 		last_frame_valid = 0;
 	}
 }
@@ -645,6 +735,12 @@ static int act(ncfg_tui_t *tui, const char *socket_path, int key)
 	case NCFG_TUI_ACT_USE:
 		use(tui, socket_path);
 		return 1;
+	case NCFG_TUI_ACT_ASK_AGAIN:
+		ask(tui, socket_path, 1);
+		return 1;
+	case NCFG_TUI_ACT_ADD:
+		add(tui, socket_path);
+		return 1;
 	case NCFG_TUI_ACT_NONE:
 	default:
 		return 1;
@@ -678,6 +774,10 @@ static void loop(ncfg_tui_t *tui, const char *socket_path, int events_fd,
 		int           wait = pending_length > 0 ? ESCAPE_WAIT_MS : TICK_MS;
 		int           ready;
 
+		join_added(tui, socket_path);
+		if (tui->join.network[0] != '\0' && wait > JOIN_MS) {
+			wait = JOIN_MS;
+		}
 		paint(tui);
 		if (stop_asked) {
 			return;
@@ -786,11 +886,14 @@ static void loop(ncfg_tui_t *tui, const char *socket_path, int events_fd,
 				}
 				at += used;
 				if (!act(tui, socket_path, key)) {
+					explicit_bzero(pending, sizeof(pending));
 					return;
 				}
 			}
 			memmove(pending, pending + at, pending_length - at);
 			pending_length -= at;
+			/* What was typed is in the question now, and nowhere else. */
+			explicit_bzero(pending + pending_length, sizeof(pending) - pending_length);
 			/* A sequence longer than this buffer is not one any terminal
 			 * sends; dropping it is better than never decoding again. */
 			if (pending_length == sizeof(pending)) {

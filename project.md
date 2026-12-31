@@ -7372,6 +7372,33 @@ grew by 16 KB of text.
 `c/tests/share_test.c` composes, installs and compiles each case; `make hull-share` has a phone
 join, lease and get out translated, a revert, and a guest who gets out and no further;
 `gui/tests/share_load.cpp` the window's half.
+## 10.1159 The TUI adds a wifi network {#tui-adds-a-network}
+
+Status:  settled 2026-12-31
+Decides: tui-adds-a-network
+
+On a serial console with no network the TUI is the tool there is, and `c` on a network not yet
+saved answered that it was not in the configuration. It asks now, and adds and joins.
+
+**No new request and no new privilege.** 0013 kept adding for `root` until the request was
+typed; 0117 typed it, and 0124 and 0327 put `wifi_add` in the laptop tier. The TUI builds it with
+the function `ncfg wifi add` uses, `ncfg_cli_wifi_add_request`, and a refusal is the daemon's.
+
+- **What is asked follows what the scan heard**: a passphrase; nothing for an open or OWE
+  network; an identity and a password for 802.1X, which is added as PEAP, with a line saying
+  that nothing checks the server. A CA, another method or a hidden name is `ncfg wifi add`'s,
+  and the sentence says so. `C` asks a saved network's passphrase again.
+- **The passphrase is drawn as stars**, Tab shows it and hides it, ^U clears. It is wiped when
+  sent, on Escape and on ^C, with the frame it was drawn in and the encoded request; no event
+  and no sentence holds it. The model is pure (`c/src/cli/tui_ask.c`), so a resize draws the
+  question again.
+- **The join is tried for ten seconds**, as the window does (10.774): the daemon answers the
+  add before it has read the file back.
+
+**Found on the way**: a control character in an SSID went to the terminal of whoever scanned,
+and is drawn as `?`; a radio not named `wl*` was not found, the daemon's own `wireless` answer
+not being read; and the footer was 81 columns wide, so a console's read `q qui`. Open: plain
+`ncfg wifi scan` prints an SSID as it came.
 
 ## 10.1149 qtkit 2a4da9a: ours dropped where qtkit has them, and a finger's sizes inside controls {#gui-qtkit-2a4da9a}
 

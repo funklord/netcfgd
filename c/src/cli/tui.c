@@ -80,12 +80,21 @@ static void fit(ncfg_buf_t *out, const char *text, size_t width)
 		} else if (lead >= 0xc0u) {
 			run = 2;
 		}
-		/* A sequence cut short by the end of the string is the bytes that are
-		 * there, counted one at a time, not a read past them. */
-		while (there < run && text[at + there] != '\0') {
+		/* A sequence cut short is the bytes that are there, not a read past
+		 * them, and not whatever follows them either. */
+		there = 1;
+		while (there < run && ((unsigned char)text[at + there] & 0xc0u) == 0x80u) {
 			there++;
 		}
-		ncfg_buf_add(out, text + at, there);
+		/* **A control character is not drawn.** An access point chooses its
+		 * SSID, and one with an escape in it would be writing to the
+		 * terminal of whoever scans. Both ranges: C1 arrives as UTF-8. */
+		if (lead < 0x20u || lead == 0x7fu || (lead & 0xc0u) == 0x80u || there < run ||
+		    (lead == 0xc2u && there == 2u && (unsigned char)text[at + 1u] < 0xa0u)) {
+			ncfg_buf_add_char(out, lead == '\n' ? ' ' : '?');
+		} else {
+			ncfg_buf_add(out, text + at, there);
+		}
 		at += there;
 		drawn++;
 	}
@@ -355,6 +364,11 @@ static void line_fit(ncfg_tui_lines_t *lines, const char *text, size_t width)
 	line_close(lines);
 }
 
+void ncfg_tui_line_add(ncfg_tui_lines_t *lines, const char *text, size_t width)
+{
+	line_fit(lines, text, width);
+}
+
 /* ------------------------------------------------------------------------ *
  * The events ring
  * ------------------------------------------------------------------------ */
@@ -376,6 +390,7 @@ void ncfg_tui_free(ncfg_tui_t *tui)
 	if (!tui) {
 		return;
 	}
+	ncfg_tui_ask_end(tui);
 	ncfg_tui_answer_free(&tui->status);
 	ncfg_tui_answer_free(&tui->plan);
 	ncfg_tui_answer_free(&tui->scan);
@@ -461,7 +476,8 @@ const char *ncfg_tui_pane_title(ncfg_tui_pane_t pane)
 
 const char *ncfg_tui_keys(void)
 {
-	return "d devices  w wifi  p plan  e events | j/k move  r refresh  a apply  "
+	/* 80 columns at most: at 81 a console's last key read "q qui". */
+	return "d devices  w wifi  p plan  e events  j/k move  r refresh  a apply  "
 	    "c use  q quit";
 }
 
@@ -491,6 +507,7 @@ void ncfg_tui_use_says(const ncfg_tui_use_t *chosen, char *out, size_t out_size)
 	case NCFG_TUI_USE_NETWORK:
 		(void)snprintf(out, out_size, "joining %s", chosen->network);
 		break;
+	case NCFG_TUI_USE_ADD:
 	default:
 		break;
 	}
@@ -514,8 +531,9 @@ const char *ncfg_tui_help(void)
 {
 	return "d w s p e switch panes (s is clients). a applies with a 60s window: y "
 	    "keeps it, n undoes it now, nothing reverts it. `c` uses the selected row: "
-	    "it joins a network the config can join (marked `c`), or hands netcfgd a "
-	    "radio nobody has given it. `!` marks a station the access point should "
+	    "it joins a network, asking first for what one not marked `c` needs, or "
+	    "hands netcfgd a radio nobody has given it. `C` types the passphrase of a "
+	    "marked one again. `!` marks a station the access point should "
 	    "not be talking to.";
 }
 
@@ -1250,6 +1268,10 @@ void ncfg_tui_body(const ncfg_tui_t *tui, size_t width, ncfg_tui_lines_t *out)
 	if (!tui) {
 		return;
 	}
+	if (ncfg_tui_asking(tui)) {
+		ncfg_tui_ask_body(tui, width, out);
+		return;
+	}
 	switch (tui->pane) {
 	case NCFG_TUI_PANE_DEVICES:
 		devices(tui, width, out);
@@ -1379,6 +1401,10 @@ ncfg_tui_action_t ncfg_tui_key(ncfg_tui_t *tui, int key)
 	if (!tui) {
 		return NCFG_TUI_ACT_NONE;
 	}
+	/* A question has the keyboard: `q` is a letter of a passphrase. */
+	if (ncfg_tui_asking(tui)) {
+		return ncfg_tui_ask_key(tui, key);
+	}
 	/*
 	 * **`q` and `^C` are the same thing.** The terminal is in raw mode with
 	 * `ISIG` off, so `^C` arrives as a key, and treating it as anything but
@@ -1439,6 +1465,9 @@ ncfg_tui_action_t ncfg_tui_key(ncfg_tui_t *tui, int key)
 	if (byte == 'c' && tui->pane == NCFG_TUI_PANE_WIFI) {
 		return NCFG_TUI_ACT_USE;
 	}
+	if (byte == 'C' && tui->pane == NCFG_TUI_PANE_WIFI) {
+		return NCFG_TUI_ACT_ASK_AGAIN;
+	}
 	return NCFG_TUI_ACT_NONE;
 }
 
@@ -1471,7 +1500,10 @@ int ncfg_tui_radio(const ncfg_tui_t *tui, char *out, size_t out_size)
 
 		(void)string_of(doc, link, "kind", kind, sizeof(kind));
 		(void)string_of(doc, link, "name", name, sizeof(name));
-		if (!ncfg_cli_is_radio(kind, name)) {
+		/* What the daemon read from sysfs, and the name only where it does
+		 * not say: a router's radio is `phy0-sta0`, and a name was the
+		 * whole test here, so this pane had no radio on such a machine. */
+		if (!bool_of(doc, link, "wireless", ncfg_cli_is_radio(kind, name))) {
 			continue;
 		}
 		/* The Rust takes the name of the first link that looks like a radio
@@ -1524,11 +1556,21 @@ int ncfg_tui_use(const ncfg_tui_t *tui, ncfg_tui_use_t *out, char *err, size_t e
 		return 1;
 	}
 	if (!ncfg_proto_str_present(scan->access_points[chosen.entry].configured)) {
-		/* Decision 0013's boundary, said before it is hit rather than
-		 * discovered as a refusal. */
-		ncfg_error_set(err, err_size, "that network is not in the configuration; "
-		    "`ncfg` cannot join it until it is");
-		return 0;
+		/* 0013 kept adding a network for the root tier, and this refused it
+		 * by that. 0124 moved it to the tier that joins one, which 0327
+		 * calls laptop, 0117 having made the request unable to say anything
+		 * but a network. So it is asked for and added. */
+		if (!ncfg_proto_str_present(scan->access_points[chosen.entry].ssid) ||
+		    scan->access_points[chosen.entry].ssid.length == 0) {
+			ncfg_error_set(err, err_size, "that access point hides its name; `ncfg wifi "
+			    "add NAME --hidden` adds it, for whoever knows it");
+			return 0;
+		}
+		if (ncfg_tui_radio(tui, out->interface, sizeof(out->interface))) {
+			out->kind = NCFG_TUI_USE_ADD;
+			out->entry = chosen.entry;
+		}
+		return 1;
 	}
 	if (!ncfg_tui_radio(tui, out->interface, sizeof(out->interface))) {
 		/* No radio and a scan on screen is not a state the daemon produces --
@@ -1537,6 +1579,7 @@ int ncfg_tui_use(const ncfg_tui_t *tui, ncfg_tui_use_t *out, char *err, size_t e
 		return 1;
 	}
 	out->kind = NCFG_TUI_USE_NETWORK;
+	out->entry = chosen.entry;
 	(void)ncfg_cli_text(scan->access_points[chosen.entry].configured, out->network,
 	    sizeof(out->network));
 	return 1;
@@ -1598,7 +1641,11 @@ void ncfg_tui_frame(const ncfg_tui_t *tui, size_t rows, size_t columns, ncfg_buf
 	 * row it is given when that row is on screen, so the selection then has no
 	 * marker anywhere while `c` goes on acting on it. 0263 records this.
 	 */
-	if (tui && tui->selected >= body_rows) {
+	if (ncfg_tui_asking(tui)) {
+		/* The field is the second line, and has to be seen whatever the
+		 * height of the window. */
+		first = body_rows < 2u ? 1u : 0u;
+	} else if (tui && tui->selected >= body_rows) {
 		first = tui->selected - body_rows + 1;
 	}
 
@@ -1609,7 +1656,7 @@ void ncfg_tui_frame(const ncfg_tui_t *tui, size_t rows, size_t columns, ncfg_buf
 
 	for (at = 0; at < body_rows; at++) {
 		size_t index = first + at;
-		int    highlight = tui && tui->pane != NCFG_TUI_PANE_EVENTS &&
+		int    highlight = tui && tui->pane != NCFG_TUI_PANE_EVENTS && !ncfg_tui_asking(tui) &&
 		    index == tui->selected && index < lines.count;
 
 		at_row(out, at + 2);
@@ -1626,7 +1673,7 @@ void ncfg_tui_frame(const ncfg_tui_t *tui, size_t rows, size_t columns, ncfg_buf
 	fit(out, tui ? tui->message : "", width);
 	at_row(out, body_rows + 3);
 	standout(out, 1, no_color);
-	fit(out, ncfg_tui_keys(), width);
+	fit(out, ncfg_tui_asking(tui) ? ncfg_tui_ask_keys() : ncfg_tui_keys(), width);
 	standout(out, 0, no_color);
 
 	ncfg_tui_lines_free(&lines);

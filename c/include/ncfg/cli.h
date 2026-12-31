@@ -76,6 +76,7 @@
 #include "ncfg/observed.h"
 #include "ncfg/plan.h"
 #include "ncfg/proto.h"
+#include "ncfg/wifi_profile.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -831,6 +832,55 @@ typedef struct {
 void ncfg_tui_answer_free(ncfg_tui_answer_t *answer);
 
 /*
+ * What the wifi pane is asking for, before it can add a network.
+ *
+ * One question at a time, drawn in place of the pane's list, because a field
+ * at a time is what fits any terminal and needs no cursor movement. `NONE` is
+ * the pane as it was; `READY` is a network that needs nothing more.
+ */
+typedef enum {
+	NCFG_TUI_ASK_NONE = 0,
+	/* A name to file it under, where the SSID cannot be one. */
+	NCFG_TUI_ASK_NAME,
+	/* Who one is, and then the password: an enterprise network. */
+	NCFG_TUI_ASK_IDENTITY,
+	NCFG_TUI_ASK_PASSWORD,
+	NCFG_TUI_ASK_PASSPHRASE,
+	NCFG_TUI_ASK_READY
+} ncfg_tui_ask_step_t;
+
+/* The longest answer a field takes: `wifi_add`'s own bound on an identity. */
+#define NCFG_TUI_FIELD_MAX 256
+
+typedef struct {
+	ncfg_tui_ask_step_t step;
+	/* The radio it will be joined on, and the network as the scan had it:
+	 * copied, since a scan refreshed behind the question would move it. */
+	char                interface[NCFG_TUI_NAME_MAX];
+	char                ssid[NCFG_SSID_MAX_LEN * 2u + 1u];
+	char                shown_name[NCFG_TUI_NAME_MAX];
+	int                 enterprise;
+	int                 secured;
+	int                 owe;
+	/* The block it will be, and what was typed. `secret` is wiped by
+	 * `ncfg_tui_ask_end` and is drawn only while `shown` is set. */
+	char                id[NCFG_TUI_FIELD_MAX];
+	char                identity[NCFG_TUI_FIELD_MAX];
+	char                secret[NCFG_TUI_FIELD_MAX];
+	int                 shown;
+} ncfg_tui_ask_t;
+
+/* The network to join once netcfgd has read what was just added; no network
+ * where `network` is empty. */
+typedef struct {
+	char interface[NCFG_TUI_NAME_MAX];
+	char network[NCFG_TUI_FIELD_MAX];
+	/* It has no security, which is said for as long as it is being joined. */
+	int  open;
+	int  tries;
+} ncfg_tui_join_t;
+
+/*
  * Everything drawn, refetched when a pane is entered or `r` is pressed.
  *
  * Fields are public because the panes are pure functions of them and a test
@@ -859,6 +909,10 @@ typedef struct {
 	 * `$NO_COLOR` turns even that off, and this is that answer read once
 	 * rather than an environment lookup inside a renderer. */
 	int               no_color;
+	/* What `c` is asking a person for, before a network can be added. */
+	ncfg_tui_ask_t    ask;
+	/* A network added and not joined yet. */
+	ncfg_tui_join_t   join;
 } ncfg_tui_t;
 
 void ncfg_tui_init(ncfg_tui_t *tui);
@@ -979,7 +1033,11 @@ typedef enum {
 	NCFG_TUI_ACT_CONFIRM,
 	NCFG_TUI_ACT_REVERT,
 	/* `c`: activate the selected radio, or join the selected network. */
-	NCFG_TUI_ACT_USE
+	NCFG_TUI_ACT_USE,
+	/* `C`: ask again for the passphrase of the selected network. */
+	NCFG_TUI_ACT_ASK_AGAIN,
+	/* Everything asked for was answered: add the network. */
+	NCFG_TUI_ACT_ADD
 } ncfg_tui_action_t;
 
 ncfg_tui_action_t ncfg_tui_key(ncfg_tui_t *tui, int key);
@@ -995,7 +1053,9 @@ int ncfg_tui_radio(const ncfg_tui_t *tui, char *out, size_t out_size);
 typedef enum {
 	NCFG_TUI_USE_NOTHING = 0,
 	NCFG_TUI_USE_RADIO,
-	NCFG_TUI_USE_NETWORK
+	NCFG_TUI_USE_NETWORK,
+	/* A network the configuration does not have: `ncfg_tui_ask_begin`. */
+	NCFG_TUI_USE_ADD
 } ncfg_tui_use_kind_t;
 
 typedef struct {
@@ -1004,6 +1064,8 @@ typedef struct {
 	char                interface[NCFG_TUI_NAME_MAX];
 	/* `NETWORK` only: the `network` block's id. */
 	char                network[NCFG_TUI_NAME_MAX];
+	/* `NETWORK` and `ADD`: which access point of the scan. */
+	size_t              entry;
 } ncfg_tui_use_t;
 
 /*
@@ -1017,10 +1079,61 @@ typedef struct {
  * line stands for and this reads that.
  *
  * Returns 1 with a decision, which may be `NOTHING`. Returns 0 with a sentence
- * for the boundary a person should be told about rather than refused at:
- * decision 0013's, a network the configuration does not describe.
+ * where the row cannot be used: an access point that hides its name.
  */
 int ncfg_tui_use(const ncfg_tui_t *tui, ncfg_tui_use_t *out, char *err, size_t err_size);
+
+/* ------------------------------------------- adding a network (`tui_ask.c`)
+ *
+ * The laptop tier may add a network (0124, 0327), so the pane that can join
+ * one can add one, through the `wifi_add` request `ncfg wifi add` sends.
+ */
+
+/*
+ * Begin adding the selected network, or -- `again` -- typing the passphrase
+ * of one already configured, which `wifi_add` takes for a network it has.
+ *
+ * Returns 1 with `tui->ask` begun; its step is `READY` where the network
+ * needs nothing from anybody, as an open or an OWE one does. Returns 0 with a
+ * sentence, and nothing begun, where it cannot be added from here.
+ */
+int ncfg_tui_ask_begin(ncfg_tui_t *tui, int again, char *err, size_t err_size);
+
+/* Whether a question is on the screen, and so has the keyboard. */
+int ncfg_tui_asking(const ncfg_tui_t *tui);
+
+/* A key while one is. `ncfg_tui_key` calls it; `NCFG_TUI_ACT_ADD` once the
+ * last answer is in and passes the checks the prompt of `wifi add` makes. */
+ncfg_tui_action_t ncfg_tui_ask_key(ncfg_tui_t *tui, int key);
+
+/* The question, in place of the pane, and the footer's keys for it. */
+void ncfg_tui_ask_body(const ncfg_tui_t *tui, size_t width, ncfg_tui_lines_t *out);
+const char *ncfg_tui_ask_keys(void);
+
+/* The `wifi_add` for what was answered. It points into `tui->ask`. */
+int ncfg_tui_ask_request(const ncfg_tui_t *tui, ncfg_proto_request_t *out, char *err,
+    size_t err_size);
+
+/* netcfgd took it: the network is to be joined, and the question ends. */
+void ncfg_tui_ask_added(ncfg_tui_t *tui);
+
+/* It refused: its sentence on the status line, and the last question again
+ * with nothing in it. An open network's question just ends. */
+void ncfg_tui_ask_refused(ncfg_tui_t *tui, const char *why);
+
+/* Over, answered or not. What was typed is wiped. */
+void ncfg_tui_ask_end(ncfg_tui_t *tui);
+
+/*
+ * What one attempt at joining the added network came to: joined, or refused
+ * with `why`. A refusal is tried again a while, since netcfgd answers the
+ * request before it has read the file it wrote.
+ */
+#define NCFG_TUI_JOIN_TRIES 20
+void ncfg_tui_join_tried(ncfg_tui_t *tui, int joined, const char *why);
+
+/* One line of a pane, for the file beside `tui.c` that draws a question. */
+void ncfg_tui_line_add(ncfg_tui_lines_t *lines, const char *text, size_t width);
 
 /*
  * What the TUI says it is doing about a choice, and what it says when a pane
@@ -1096,6 +1209,16 @@ int ncfg_cli_profile(const ncfg_cli_options_t *options, const char **positional,
  * daemon-then-directory route and answers a sentence rather than an exit
  * status. `positional` is what followed `add`.
  */
+/*
+ * The `wifi_add` request for a profile, which `ncfg wifi add` and the TUI both
+ * send. It points into `profile`, `credential` and `hex`, which outlive it.
+ */
+int ncfg_cli_wifi_add_request(const ncfg_wifi_profile_t *profile, const char *credential, char *hex,
+    size_t hex_size, ncfg_proto_request_t *out, char *err, size_t err_size);
+
+/* The passphrase rules, where the person can still put it right. */
+int ncfg_cli_passphrase_usable(const char *passphrase, char *err, size_t err_size);
+
 int ncfg_cli_wifi_add(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size);
 

@@ -345,12 +345,6 @@ static const char TWO_GROUP_SCAN[] =
     "\"secured\":true,\"owe\":false,\"enterprise\":false,\"ssid\":\"43616665\",\"name\":\"Cafe\","
     "\"configured\":\"cafe\"}]}";
 
-/* One network nothing in the configuration describes, which `c` may not join. */
-static const char UNCONFIGURED_SCAN[] =
-    "{\"response\":\"wifi_scan\",\"interface\":\"wlan0\",\"access_points\":["
-    "{\"bssid\":\"00:00:00:00:00:09\",\"frequency\":2412,\"signal\":-30,"
-    "\"secured\":true,\"owe\":false,\"enterprise\":false,\"ssid\":\"537472616e676572\",\"name\":\"Stranger\"}]}";
-
 /*
  * A station list with one of each case that renders differently.
  *
@@ -705,25 +699,281 @@ static void use_follows_the_line_and_not_the_entry(void)
 	    "it joins it on the radio the status answer names");
 }
 
-/* `c` on a network the configuration does not describe says the boundary. */
-static void use_on_an_unconfigured_network_says_the_boundary(void)
-{
-	ncfg_tui_use_t chosen;
-	char           err[NCFG_ERROR_MAX];
+/* ------------------------------------------------------------------------ *
+ * Adding a network
+ * ------------------------------------------------------------------------ */
 
+#define SCANNED(ssid, name, secured, enterprise, owe)                                         \
+	"{\"response\":\"wifi_scan\",\"interface\":\"wlan0\",\"access_points\":[{"              \
+	"\"bssid\":\"00:11:22:33:44:55\",\"frequency\":2437,\"signal\":-40,\"secured\":" secured \
+	",\"owe\":" owe ",\"enterprise\":" enterprise ",\"ssid\":\"" ssid "\"" name "}]}"
+#define NAMED(name) ",\"name\":\"" name "\""
+
+/* The wifi pane on a machine whose radio is netcfgd's, showing one network. */
+static void showing(const char *scan)
+{
+	ncfg_tui_ask_end(&tui);
+	memset(&tui.join, 0, sizeof(tui.join));
 	ncfg_tui_answer_free(&tui.radios);
 	ncfg_tui_answer_free(&tui.scan);
-	give(&tui.scan, UNCONFIGURED_SCAN, "the unconfigured scan parses");
-	draw(NCFG_TUI_PANE_WIFI, NCFG_TUI_ROW_COUNT_WIDTH);
-
+	give(&tui.scan, scan, "the one-network scan parses");
 	tui.pane = NCFG_TUI_PANE_WIFI;
 	tui.selected = 0;
+	tui.message[0] = '\0';
+}
+
+/* Every key of `text` in turn, and what the last one asked for. */
+static ncfg_tui_action_t typed(const char *text)
+{
+	ncfg_tui_action_t last = NCFG_TUI_ACT_NONE;
+
+	for (; *text; text++) {
+		last = ncfg_tui_key(&tui, (unsigned char)*text);
+	}
+	return last;
+}
+
+/* Whether an 80x24 frame, or one of `rows`, has `text` in it. */
+static int frame_has(size_t rows, size_t columns, const char *text)
+{
+	ncfg_buf_t frame;
+	int        has;
+
+	ncfg_buf_init(&frame, 0);
+	ncfg_tui_frame(&tui, rows, columns, &frame);
+	has = strstr(ncfg_buf_text(&frame), text) != NULL;
+	ncfg_buf_free(&frame);
+	return has;
+}
+
+/* The request as it goes on the wire, freed by the next call. */
+static const char *request_line(void)
+{
+	static ncfg_buf_t    line;
+	ncfg_proto_request_t request;
+	char                 err[NCFG_ERROR_MAX];
+
+	ncfg_buf_free(&line);
+	ncfg_buf_init(&line, 0);
 	err[0] = '\0';
-	check(ncfg_tui_use(&tui, &chosen, err, sizeof(err)) == 0,
-	    "`c` on a network the config does not describe refuses");
-	check(strstr(err, "not in the configuration") != NULL,
-	    "and says so before the daemon has to");
-	detail("what it said", err);
+	if (!ncfg_tui_ask_request(&tui, &request, err, sizeof(err)) ||
+	    !ncfg_proto_request_write(&request, &line, err, sizeof(err))) {
+		detail("the request", err);
+		return "";
+	}
+	return ncfg_buf_text(&line);
+}
+
+static int all_zero(const void *bytes, size_t length)
+{
+	const unsigned char *at = bytes;
+
+	while (length > 0 && at[length - 1u] == 0) {
+		length--;
+	}
+	return length == 0;
+}
+
+/* A secured network not configured: the passphrase, unseen, and the request
+ * `ncfg wifi add` sends. */
+static void a_passphrase_is_asked_for_and_not_shown(void)
+{
+	static const char secret[] = "quite a good one";
+	ncfg_tui_use_t    chosen;
+	char              err[NCFG_ERROR_MAX];
+	size_t            at;
+
+	showing(SCANNED("43616665", NAMED("Cafe"), "true", "false", "false"));
+	check(ncfg_tui_use(&tui, &chosen, err, sizeof(err)) == 1 &&
+	    chosen.kind == NCFG_TUI_USE_ADD, "`c` on a network the config has not got adds it");
+	check(ncfg_tui_key(&tui, 'c') == NCFG_TUI_ACT_USE, "the key asks for that");
+	check(ncfg_tui_ask_begin(&tui, 0, err, sizeof(err)) == 1 && ncfg_tui_asking(&tui),
+	    "a secured one is asked about first");
+	check(frame_has(24, 80, "the passphrase for `Cafe`"), "the question names the network");
+	check(frame_has(24, 80, "Esc gives up") && frame_has(24, 80, "Tab shows it"),
+	    "and the footer has the question's keys");
+
+	check(typed("quit") == NCFG_TUI_ACT_NONE && tui.pane == NCFG_TUI_PANE_WIFI,
+	    "a letter bound elsewhere is a letter of the passphrase");
+	check(ncfg_tui_key(&tui, 0x0d) == NCFG_TUI_ACT_NONE && strstr(tui.message, "8 to 63"),
+	    "one too short is refused before it is sent");
+	(void)ncfg_tui_key(&tui, 0x15);
+	check(all_zero(tui.ask.secret, sizeof(tui.ask.secret)), "^U takes all of it back");
+	(void)typed(secret);
+	(void)ncfg_tui_key(&tui, NCFG_TUI_KEY_UP);
+	(void)ncfg_tui_key(&tui, NCFG_TUI_KEY_OTHER);
+	(void)typed("\xc3\xa5");
+	(void)ncfg_tui_key(&tui, 0x7f);
+	check(strcmp(tui.ask.secret, secret) == 0,
+	    "an arrow types nothing, and Backspace takes a whole character");
+	check(!frame_has(24, 80, "quite") && frame_has(24, 80, "> ****************_"),
+	    "it is drawn as one `*` a character");
+	(void)ncfg_tui_key(&tui, 0x09);
+	check(frame_has(24, 80, secret), "Tab shows it");
+	check(frame_has(24, 20, "> uite a good one_") || frame_has(24, 20, "good one_"),
+	    "its end is what a narrow terminal shows");
+	check(frame_has(4, 80, secret) && frame_has(1, 80, secret),
+	    "a terminal of any height shows the field");
+	(void)ncfg_tui_key(&tui, 0x09);
+	check(!frame_has(24, 80, "quite"), "and Tab hides it again");
+
+	check(ncfg_tui_key(&tui, 0x0d) == NCFG_TUI_ACT_ADD, "Enter adds the network");
+	check(strcmp(request_line(), "{\"request\":\"wifi_add\",\"ssid\":\"43616665\","
+	    "\"id\":\"Cafe\",\"passphrase\":\"quite a good one\"}\n") == 0,
+	    "by the request `ncfg wifi add` sends");
+	detail("the request", request_line());
+
+	ncfg_tui_ask_refused(&tui, "netcfgd would not");
+	check(ncfg_tui_asking(&tui) && all_zero(tui.ask.secret, sizeof(tui.ask.secret)) &&
+	    strcmp(tui.message, "netcfgd would not") == 0,
+	    "a refusal is said, and the question is there again with nothing in it");
+	(void)typed(secret);
+	(void)ncfg_tui_key(&tui, 0x0d);
+	ncfg_tui_ask_added(&tui);
+	check(!ncfg_tui_asking(&tui) && all_zero(&tui.ask, sizeof(tui.ask)),
+	    "once added, what was typed is wiped");
+	check(strcmp(tui.join.network, "Cafe") == 0 && strcmp(tui.join.interface, "wlan0") == 0,
+	    "and the network is to be joined, on the radio that heard it");
+	for (at = 0; at < tui.event_count; at++) {
+		if (strstr(ncfg_tui_event(&tui, at), "quite")) {
+			break;
+		}
+	}
+	check(at == tui.event_count && !strstr(tui.message, "quite"),
+	    "no event and no sentence has the passphrase");
+}
+
+/* Escape at any question leaves the pane as it was, with nothing kept. */
+static void escape_gives_up(void)
+{
+	char err[NCFG_ERROR_MAX];
+
+	showing(SCANNED("43616665", NAMED("Cafe"), "true", "false", "false"));
+	(void)ncfg_tui_ask_begin(&tui, 0, err, sizeof(err));
+	(void)typed("half of a passp");
+	check(ncfg_tui_key(&tui, 0x1b) == NCFG_TUI_ACT_NONE && !ncfg_tui_asking(&tui) &&
+	    all_zero(&tui.ask, sizeof(tui.ask)), "Escape gives up, and wipes what was typed");
+	check(frame_has(24, 80, "dBm") && frame_has(24, 80, "q quit"), "and the list is back");
+	(void)ncfg_tui_ask_begin(&tui, 0, err, sizeof(err));
+	(void)typed("half");
+	check(ncfg_tui_key(&tui, 0x03) == NCFG_TUI_ACT_QUIT && all_zero(&tui.ask, sizeof(tui.ask)),
+	    "^C leaves, as it does everywhere, and wipes it too");
+}
+
+/* What each kind of network is asked for, and is added as. */
+static void each_kind_is_asked_for_what_it_needs(void)
+{
+	char err[NCFG_ERROR_MAX];
+
+	showing(SCANNED("4775657374", NAMED("Guest"), "false", "false", "true"));
+	check(ncfg_tui_ask_begin(&tui, 0, err, sizeof(err)) == 1 && !ncfg_tui_asking(&tui) &&
+	    strstr(request_line(), "\"owe\":true") && !strstr(request_line(), "passphrase"),
+	    "an OWE network is asked nothing and is added as OWE");
+
+	showing(SCANNED("4775657374", NAMED("Guest"), "false", "false", "false"));
+	check(ncfg_tui_ask_begin(&tui, 0, err, sizeof(err)) == 1 && !ncfg_tui_asking(&tui) &&
+	    !strstr(request_line(), "owe") && !strstr(request_line(), "passphrase"),
+	    "an open one is asked nothing and is added as open");
+	ncfg_tui_ask_added(&tui);
+	check(strstr(tui.message, "open") != NULL, "and is said to be open");
+	ncfg_tui_join_tried(&tui, 1, NULL);
+	check(strstr(tui.message, "open") != NULL && tui.join.network[0] == '\0',
+	    "still, once it is being joined");
+
+	showing(SCANNED("436f7270", NAMED("Corp"), "true", "true", "false"));
+	(void)ncfg_tui_ask_begin(&tui, 0, err, sizeof(err));
+	check(frame_has(24, 80, "who you are to `Corp`"), "an enterprise one asks who one is");
+	(void)ncfg_tui_key(&tui, 0x09);
+	(void)ncfg_tui_key(&tui, 0x0d);
+	check(tui.ask.step == NCFG_TUI_ASK_IDENTITY, "and does not go on without");
+	(void)typed("me@example.org");
+	check(frame_has(24, 80, "> me@example.org_"), "which is no secret");
+	(void)ncfg_tui_key(&tui, 0x0d);
+	(void)typed("pw");
+	check(!frame_has(24, 80, "> pw") && frame_has(24, 80, "nothing checks"),
+	    "then the password, unseen, and that nothing checks the server");
+	check(ncfg_tui_key(&tui, 0x0d) == NCFG_TUI_ACT_ADD &&
+	    strstr(request_line(), "\"passphrase\":\"pw\"") &&
+	    strstr(request_line(), "\"method\":\"peap\"") &&
+	    strstr(request_line(), "\"identity\":\"me@example.org\""),
+	    "and it is added by PEAP, a password having no length rule");
+	detail("the request", request_line());
+
+	showing(SCANNED("612f62", NAMED("a/b"), "true", "false", "false"));
+	(void)ncfg_tui_ask_begin(&tui, 0, err, sizeof(err));
+	check(frame_has(24, 80, "a name to keep `a/b` under"),
+	    "an SSID that cannot name a file asks for a name");
+	(void)typed("c/d");
+	(void)ncfg_tui_key(&tui, 0x0d);
+	check(tui.ask.step == NCFG_TUI_ASK_NAME, "which has to be one that can");
+	(void)ncfg_tui_key(&tui, 0x15);
+	(void)typed("ab");
+	(void)ncfg_tui_key(&tui, 0x0d);
+	(void)typed("long enough");
+	check(ncfg_tui_key(&tui, 0x0d) == NCFG_TUI_ACT_ADD &&
+	    strstr(request_line(), "\"ssid\":\"612f62\"") &&
+	    strstr(request_line(), "\"id\":\"ab\""), "and the SSID itself is kept exactly");
+
+	showing(SCANNED("", NAMED(""), "true", "false", "false"));
+	err[0] = '\0';
+	check(ncfg_tui_ask_begin(&tui, 0, err, sizeof(err)) == 0 && !ncfg_tui_asking(&tui) &&
+	    strstr(err, "--hidden") != NULL, "one hiding its name says what does add it");
+}
+
+/* One mistyped is configured, and wrong: `C` types it again. */
+static void a_passphrase_can_be_typed_again(void)
+{
+	char err[NCFG_ERROR_MAX];
+
+	showing(SCANNED("43616665", NAMED("Cafe") ",\"configured\":\"corner\"", "true", "false",
+	    "false"));
+	check(ncfg_tui_key(&tui, 'C') == NCFG_TUI_ACT_ASK_AGAIN &&
+	    ncfg_tui_ask_begin(&tui, 1, err, sizeof(err)) == 1 && ncfg_tui_asking(&tui),
+	    "`C` on a configured network asks for its passphrase");
+	(void)typed("the right one");
+	check(ncfg_tui_key(&tui, 0x0d) == NCFG_TUI_ACT_ADD &&
+	    strstr(request_line(), "\"id\":\"corner\""), "for the block it has");
+
+	showing(SCANNED("43616665", NAMED("Cafe"), "true", "false", "false"));
+	check(ncfg_tui_ask_begin(&tui, 1, err, sizeof(err)) == 0,
+	    "and says so on one that is not configured");
+	showing(SCANNED("43616665", NAMED("Cafe") ",\"configured\":\"corner\"", "false", "false",
+	    "false"));
+	check(ncfg_tui_ask_begin(&tui, 1, err, sizeof(err)) == 0, "or that has none");
+}
+
+/* netcfgd answers before it has read what it wrote, so a join is tried for a
+ * while, and then what refused it is said. */
+static void a_join_is_tried_for_a_while(void)
+{
+	size_t at;
+
+	showing(SCANNED("43616665", NAMED("Cafe"), "true", "false", "false"));
+	(void)snprintf(tui.join.network, sizeof(tui.join.network), "Cafe");
+	for (at = 1; at < NCFG_TUI_JOIN_TRIES; at++) {
+		ncfg_tui_join_tried(&tui, 0, "no such network");
+	}
+	check(tui.join.network[0] != '\0' && tui.message[0] == '\0',
+	    "a join refused at first is tried again, without a word");
+	ncfg_tui_join_tried(&tui, 0, "no such network");
+	check(tui.join.network[0] == '\0' && strstr(tui.message, "no such network"),
+	    "and in the end what refused it is said");
+}
+
+/* An access point names itself, so its name is never an escape sequence. */
+static void a_name_does_not_write_to_the_terminal(void)
+{
+	showing(SCANNED("1b5d", NAMED("\\u001b]0;x\\u0007\\u009b2J"), "true", "false", "false"));
+	draw(NCFG_TUI_PANE_WIFI, 80);
+	check(body.count == 1 && !strchr(ncfg_tui_line(&body, 0), 0x1b) &&
+	    !strchr(ncfg_tui_line(&body, 0), 0x07) &&
+	    strstr(ncfg_tui_line(&body, 0), "?]0;x??2J") != NULL,
+	    "a control character in an SSID is drawn as `?`");
+	detail("the row", ncfg_tui_line(&body, 0));
+	/* Behind a sequence cut short, which would otherwise take it along. */
+	(void)snprintf(tui.message, sizeof(tui.message), "x\xe0\x1b[2Jy");
+	check(frame_has(24, 80, "x??[2Jy"), "and one after half a character is too");
+	tui.message[0] = '\0';
 }
 
 /* `c` on a radio row hands that radio over. */
@@ -1112,15 +1362,10 @@ static void the_frame_is_one_row_per_terminal_row(void)
 	    "the tab bar, the selected row and the key line are the emphasis");
 	check(strstr(text, "\033[1;1H") != NULL && strstr(text, "\033[24;1H") != NULL,
 	    "the first and last rows are addressed by number");
-	/*
-	 * **The footer is 81 characters and an 80-column terminal is 80**, so the
-	 * last one is cut -- which is the Rust's behaviour too, since `fit` is what
-	 * keeps a long line from wrapping and scrolling the footer away. Asserted
-	 * as a prefix rather than quietly widened here, so that shortening the
-	 * string later is a decision somebody takes rather than one this test hides.
-	 */
-	check(strncmp(strstr(text, "d devices") ? strstr(text, "d devices") : "",
-	    ncfg_tui_keys(), 80) == 0, "the keys are always on screen, as far as they fit");
+	/* The footer was 81 characters until 10.1159, and an 80-column console's
+	 * last key read `q qui`. */
+	check(strlen(ncfg_tui_keys()) <= 80u && strstr(text, ncfg_tui_keys()) != NULL,
+	    "the keys are always on screen, whole");
 	check(strstr(text, tui.message) != NULL, "and so is the status line");
 	ncfg_buf_free(&frame);
 }
@@ -1551,6 +1796,12 @@ static void the_radio_comes_from_the_status_answer(void)
 		ncfg_tui_init(&none);
 		check(ncfg_tui_radio(&none, name, sizeof(name)) == 0 && name[0] == '\0',
 		    "and a machine with no status answer has no radio rather than a guess");
+		give(&none.status, "{\"response\":\"status\",\"links\":["
+		    "{\"name\":\"wlx0\",\"wireless\":false},"
+		    "{\"name\":\"phy0-sta0\",\"wireless\":true}]}", "the router's status parses");
+		check(ncfg_tui_radio(&none, name, sizeof(name)) == 1 &&
+		    strcmp(name, "phy0-sta0") == 0,
+		    "a radio is what netcfgd says is one, whatever it is called");
 		ncfg_tui_free(&none);
 	}
 }
@@ -1733,7 +1984,12 @@ int main(void)
 	an_empty_scan_says_so();
 
 	use_follows_the_line_and_not_the_entry();
-	use_on_an_unconfigured_network_says_the_boundary();
+	a_passphrase_is_asked_for_and_not_shown();
+	escape_gives_up();
+	each_kind_is_asked_for_what_it_needs();
+	a_passphrase_can_be_typed_again();
+	a_join_is_tried_for_a_while();
+	a_name_does_not_write_to_the_terminal();
 	use_on_a_radio_row_activates_it();
 
 	the_clients_pane_marks_what_the_acl_should_have_stopped();
