@@ -621,6 +621,7 @@ are using and one that will cut them off.
 | `wifi.disassociate` | yes |  |
 | `wifi.join` | yes |  |
 | `wifi.scan` |  |  |
+| `wifi.set_power_save` |  |  |
 | `wifi.set_profiles` |  |  |
 | `wifi.set_regdom` |  |  |
 | `backend.reload` | yes |  |

@@ -1,6 +1,6 @@
 /*
  * wifi.c -- the networks a supplicant is given, the station lists an access
- * point enforces, and the radio settings this build stores and does not act
+ * point enforces, and the radio setting this build stores and does not act
  * on.
  *
  * WHAT A RUNNING SUPPLICANT IS NOT
@@ -41,29 +41,11 @@
  *   started with -- emptying a list without knowing which one hostapd reads
  *   either opens a network or closes it.
  *
- * THE TWO RADIO SETTINGS THAT REACH NOTHING, AND WHOSE GAP THEY ARE
- *   `regdom` and `powersave` on a `device`'s `wifi` block are planned by
- *   nothing: no pass reads either, and `wifi.set_regdom` is an op nothing
- *   constructs. They are parsed, kept in the document and rendered back by
- *   `ncfg profile save`, which is the shape 0061 exists to prevent. Said only
- *   where the document states them: a radio at its defaults is not asking for
- *   anything.
- *
- *   **This heading said THREE and named two**, which is 10.213's failure --
- *   a count that never matched the list beneath it. The third was
- *   `scan_randomization`, and it is the Rust's sentence rather than this
- *   port's: this build writes it as the supplicant's `preassoc_mac_addr`
- *   (`c/src/apply/wifi_ops.c:443` and
- *   `c/src/backend/supplicant/network.c:749`), so naming it here would have
- *   told an operator their setting was inert while netcfgd was applying it.
- *
- *   **And "no executor writes them" is the Rust's sentence too, and is false
- *   here.** `ncfg_service_set_regdom` (`c/src/apply/wifi_ops.c:712`) sends
- *   `SET country` to the supplicant and is tested; the Rust has no arm for
- *   `WifiSetRegdom` at all and refuses it as "not implemented in this build"
- *   (`crates/netcfgd-apply/src/kernel.rs:1919`). So this port is *ahead* on
- *   the half that was copied across as a shared gap, and what is missing on
- *   both sides is the producer. 0263 records it.
+ * THE RADIO SETTING THAT REACHES NOTHING
+ *   A `device`'s own `regdom`: the domain is one per machine, and `global {
+ *   regdom }` is what sets it. It is parsed, kept and rendered back, so it is
+ *   said where a document states it (0061). `powersave` was the second until
+ *   10.1184, and is link.c's now.
  */
 #include "plan_internal.h"
 
@@ -79,82 +61,30 @@
  * ------------------------------------------------------------------------ */
 
 /*
- * Say which radio settings are stored and acted on by nothing, and whose gap
- * that is.
- *
- * **The clause used to be fixed -- "nothing sets the regulatory domain or the
- * power-saving mode" -- and the first half was false.** hostapd's own
- * documentation calls `country_code` the way a regulatory domain is set, and
- * netcfgd writes that from an *access point's* `regdom`, so a plan could warn
- * that nothing sets the domain in the same breath as starting the thing that
- * sets it (0221). So the reason is gathered beside the name, and the sentence
- * says it about the settings that were actually written.
- *
- * **What was still wrong is the frame the reasons sit in.** "Not acted on by
- * this build ... when the code arrives" is 10.211's promise, and a radio's
- * `regdom` and a `powersave` are the case that helper was published for:
- * neither is read by any pass in either language. Settled against `crates/`
- * field by field rather than assumed --
- *
- *   * `regdom`: `WifiSetRegdom` is an `Op` variant with no constructor
- *     anywhere in `crates/`, which the Rust's own doc comment says of itself
- *     at `crates/netcfgd-plan/src/lib.rs:749`. The access point's regdom is a
- *     different field and does reach hostapd, which is what the reason below
- *     now says in the same breath rather than leaving an operator to find out.
- *   * `powersave`: outside the model and `lower.rs`, the only mention in
- *     `crates/` is the matching warning at
- *     `crates/netcfgd-plan/src/lib.rs:955`.
- *
- * So this is `warn_unbuilt`'s sentence, and the tail it supplies replaces the
- * one that was written out here -- which is the point of having the sentence
- * in one place: there is no second copy to go stale.
+ * Say what a radio's block states and will not get: its own `regdom`, which no pass reads,
+ * and a `powersave` its driver has no switch for. A radio at its defaults asks for nothing.
  */
 static void warn_device_policy(ncfg_builder_t *builder, const ncfg_device_t *device)
 {
 	const ncfg_wifi_device_policy_t *wifi = device->wifi;
-	const char                      *stated[2];
-	const char                      *because[2];
-	size_t                           count = 0;
-	ncfg_buf_t                       names;
-	ncfg_buf_t                       reasons;
+	const ncfg_observed_link_t      *link = ncfg_observed_link(builder->observed, device->name);
 	ncfg_buf_t                       block;
-	size_t                           i;
 
-	if (wifi->regdom) {
-		stated[count] = "`regdom`";
-		because[count] = "the domain is one per machine, so the country is "
-		    "`global { regdom }` and a radio's own is read by no pass";
-		count++;
+	if (wifi->powersave != NCFG_POWERSAVE_DEFAULT && link && link->wireless &&
+	    !link->power_save.has) {
+		ncfg_plan_warnf(builder->plan, device->name,
+		    "`powersave` on %s is left as it is: only a radio that joins networks has power "
+		    "saving to switch, and one whose driver says so", device->name);
 	}
-	if (wifi->powersave != NCFG_POWERSAVE_DEFAULT) {
-		stated[count] = "`powersave`";
-		because[count] = "nothing sets the power-saving mode";
-		count++;
-	}
-	/* `scan_randomization` is deliberately not here: it sets the supplicant's
-	 * `preassoc_mac_addr`, which is the address in probe requests (0220). */
-	if (count == 0u) {
+	if (!wifi->regdom) {
 		return;
 	}
-	ncfg_buf_init(&names, 0);
-	ncfg_buf_init(&reasons, 0);
-	for (i = 0; i < count; i++) {
-		ncfg_buf_addf(&names, "%s%s", i ? " and " : "", stated[i]);
-		ncfg_buf_addf(&reasons, "%s%s", i ? "; and " : "", because[i]);
-	}
-	/* Both fields, the longest device name a kernel takes and `warn_unbuilt`'s
-	 * tail come to 442 of `NCFG_ERROR_MAX`, and `plan_wifi_test.c` asserts the
-	 * last words rather than a fragment near the front -- a check on the
-	 * subject of a sentence this long cannot fail, because the subject is the
-	 * half a cut keeps. */
 	ncfg_buf_init(&block, 0);
-	ncfg_buf_addf(&block, "%s on %s %s read and acted on by nothing: %s",
-	    ncfg_buf_text(&names), device->name, count == 1u ? "is" : "are",
-	    ncfg_buf_text(&reasons));
+	ncfg_buf_addf(&block, "`regdom` on %s is read and acted on by nothing: the domain is one per "
+	    "machine, so the country is `global { regdom }` and a radio's own is read by no pass",
+	    device->name);
 	ncfg_plan_warn_unbuilt(builder, device->name, ncfg_buf_text(&block));
 	ncfg_buf_free(&block);
-	ncfg_buf_free(&names);
-	ncfg_buf_free(&reasons);
 }
 
 /*

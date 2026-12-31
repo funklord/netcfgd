@@ -359,6 +359,7 @@
       "kind": "wlan",
       "wireless": true,
       "wds": true,
+      "power_save": false,
       "network": "n-office",
       "up": true,
       "carrier": true,

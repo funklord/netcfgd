@@ -179,8 +179,8 @@ const choice modem_resolvers[] = {
 
 const choice powersaves[] = {
 	{ "the driver's default", "default" },
-	{ "on", "on" },
-	{ "off", "off" },
+	{ "on: spares the battery", "on" },
+	{ "off: answers without delay", "off" },
 };
 
 /* What address the radio uses once it has joined something. The wording is the

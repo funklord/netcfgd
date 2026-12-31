@@ -1098,6 +1098,10 @@
 # the first heard by metric, and leaves the rest out, saying which (decision
 # 0348). WPA3 is SAE by hash to element; an access point offering hunting and
 # pecking alone (hostapd's `sae_pwe=0`) is not joined yet (project.md 10.1099).
+#
+# `powersave = "off"` keeps the radio awake between packets: for a machine that is
+# slow to answer over wifi, or drops out when idle, at the cost of some battery.
+# "on" asks for it, and "default" leaves what the driver does.
 
 #device wlan0 {
 #	wifi {

@@ -769,6 +769,8 @@ static const ncfg_field_t observed_link_fields[] = {
 	    .offset = offsetof(ncfg_observed_link_t, wireless) },
 	{ .name = "wds", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
 	    .offset = offsetof(ncfg_observed_link_t, wds) },
+	{ .name = "power_save", .kind = NCFG_F_OPT_BOOL,
+	    .offset = offsetof(ncfg_observed_link_t, power_save) },
 	{ .name = "joined", .kind = NCFG_F_CUSTOM, .custom = &joined_custom,
 	    .offset = offsetof(ncfg_observed_link_t, joined) },
 	{ .name = "heard", .kind = NCFG_F_STR_LIST, .flags = NCFG_FF_OMIT_EMPTY,

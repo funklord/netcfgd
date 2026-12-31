@@ -652,6 +652,8 @@ typedef struct {
 	/* A station radio in four-address (WDS) mode, which is what lets it be a
 	 * bridge member (10.587 item 4). Asked of nl80211, and only of radios. */
 	int     wds;
+	/* Whether a station radio saves power (10.1184); absent where its driver does not say. */
+	ncfg_optbool_t power_save;
 	/* The network a station radio is joined to, as nl80211 says (0348); `has` 0
 	 * where it is joined to none, or was not asked. */
 	ncfg_ssid_t joined;

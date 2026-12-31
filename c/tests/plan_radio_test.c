@@ -221,6 +221,46 @@ static void a_repeater_radio_is_four_address_before_it_is_bridged(void)
 	planfix_release(plan, document, observed);
 }
 
+/* 10.1184: a radio's power saving is what the document says, where it says. */
+#define PS_RADIO(how) \
+	"{\"name\":\"wlan0\",\"kind\":{\"kind\":\"physical\"},\"wifi\":{\"powersave\":\"" how "\"}}"
+#define PS_LINK(is) "\"links\":[" PLANFIX_LINK("wlan0", ",\"wireless\":true" is) "]"
+
+static void a_radio_saves_power_as_the_document_says(void)
+{
+	static const struct {
+		const char *radio;
+		const char *links;
+		int         acts;
+		int         on;
+		int         warns;
+		const char *what;
+	} cases[] = {
+		{ PS_RADIO("off"), PS_LINK(",\"power_save\":true"), 1, 0, 0, "`off` turns it off" },
+		{ PS_RADIO("on"), PS_LINK(",\"power_save\":false"), 1, 1, 0, "`on` turns it on" },
+		{ PS_RADIO("off"), PS_LINK(",\"power_save\":false"), 0, 0, 0, "one that is off already is left" },
+		{ PS_RADIO("default"), PS_LINK(",\"power_save\":true"), 0, 0, 0,
+		  "`default` is the driver's own, whatever it is" },
+		{ PS_RADIO("off"), PS_LINK(""), 0, 0, 1, "a radio that does not say is warned about" },
+	};
+	size_t at;
+
+	for (at = 0; at < sizeof(cases) / sizeof(cases[0]); at++) {
+		ncfg_document_t     *document;
+		ncfg_observed_t     *observed;
+		ncfg_plan_t         *plan = planfix_plan(cases[at].radio,
+		            "{\"name\":\"wlan0\",\"addressing\":[]}", "", "", cases[at].links, &document,
+		            &observed);
+		const ncfg_action_t *set = plan ? planfix_action(plan, "wifi.set_power_save") : NULL;
+
+		check(plan && (set != NULL) == cases[at].acts &&
+		        (!set || (set->op.u.set_wds.on != 0) == cases[at].on) &&
+		        planfix_warned(plan, "`powersave` on wlan0 is left") == cases[at].warns,
+		    cases[at].what);
+		planfix_release(plan, document, observed);
+	}
+}
+
 /*
  * The addressing waits on it, which is the whole reason this is a prerequisite
  * and not an addressing action: a radio that has not associated carries
@@ -816,6 +856,7 @@ int main(void)
 	a_radio_the_machine_has_gets_a_supplicant();
 	a_radio_given_to_a_mesh_gets_a_supplicant();
 	a_repeater_radio_is_four_address_before_it_is_bridged();
+	a_radio_saves_power_as_the_document_says();
 	the_addressing_waits_for_the_supplicant();
 	a_supplicant_already_running_is_not_started_again();
 	a_wifi_block_on_something_that_is_not_a_radio_starts_nothing();

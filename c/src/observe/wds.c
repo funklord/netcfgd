@@ -71,6 +71,31 @@ static void ask_heard(const ncfg_observe_kernel_t *genl, const ncfg_genl_family_
 	}
 }
 
+/* Whether station radio INDEX saves power, into LINK; nothing where its driver does not say. */
+static void ask_power_save(const ncfg_observe_kernel_t *genl, const ncfg_genl_family_t *family,
+    uint32_t index, ncfg_observed_link_t *link)
+{
+	ncfg_netlink_reply_t reply;
+	ncfg_buf_t           message;
+	char                 why[NCFG_ERROR_MAX] = "";
+	int                  on = 0;
+
+	memset(&reply, 0, sizeof(reply));
+	ncfg_buf_init(&message, 0);
+	if (ncfg_wds_power_save_request(&message, family, index, 0, why, sizeof(why)) &&
+	    observe_genl_ask(genl, &message, &reply, why, sizeof(why)) && reply.count > 0u &&
+	    ncfg_wds_power_save_parse(reply.items[0].bytes, reply.items[0].length, &on, why,
+	        sizeof(why))) {
+		link->power_save.has = 1;
+		link->power_save.value = on;
+	} else {
+		ncfg_log_emitf("observe", NCFG_LOG_DEBUG, "whether %s saves power could not be read: %s",
+		    link->name, why[0] ? why : "no answer");
+	}
+	ncfg_buf_free(&message);
+	ncfg_netlink_reply_free(&reply);
+}
+
 int ncfg_observe_wds_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *observed,
     char *err, size_t err_size)
 {
@@ -89,6 +114,7 @@ int ncfg_observe_wds_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *ob
 	}
 	for (link = 0; link < observed->link_count; link++) {
 		observed->links[link].wds = 0;
+		observed->links[link].power_save.has = 0;
 		memset(&observed->links[link].joined, 0, sizeof(observed->links[link].joined));
 		radios |= observed->links[link].wireless;
 	}
@@ -127,6 +153,9 @@ int ncfg_observe_wds_from(const ncfg_observe_kernel_t *genl, ncfg_observed_t *ob
 			found->wds = radio.has_four_address && radio.four_address;
 			if (radio.has_iftype && radio.iftype == NL80211_IFTYPE_STATION && !found->heard) {
 				ask_heard(genl, &family, radio.index, found);
+			}
+			if (radio.has_iftype && radio.iftype == NL80211_IFTYPE_STATION) {
+				ask_power_save(genl, &family, radio.index, found);
 			}
 			if (radio.ssid_length) {
 				found->joined.has = 1;

@@ -161,7 +161,7 @@ device brS {
 	bridge { members = ["wlan3", "vrep2"] }
 }
 device wlan3 {
-	wifi { wds = true }
+	wifi { wds = true; powersave = "off" }
 }
 interface brS { config = "10.40.0.1/24" }
 interface wlan3 { }
@@ -171,9 +171,15 @@ network "rep2" {
 }
 CONF
 export NCFG_CONFIG_DIR="$work/etc" NCFG_RUN_DIR="$work/run"
+# Power saving (10.1184): on beforehand, whatever the kernel's default is, so that off after
+# the apply is netcfgd's doing.
+saving() { iw dev wlan3 get power_save 2>&1 | sed -n 's/^Power save: //p'; }
+iw dev wlan3 set power_save on
+saved_before=$(saving)
 "$build/ncfg" apply > "$work/apply.log" 2>&1
 applied=$?
-say "ncfg apply rc=$applied"
+saved_after=$(saving)
+say "ncfg apply rc=$applied; wlan3's power saving: ${saved_before:-?} before, ${saved_after:-?} after"
 
 # Half A's reference repeater joins netcfgd's access point.
 cat > "$work/rep/sta.conf" <<CONF
@@ -224,6 +230,8 @@ failed=0
 [ "$applied" -eq 0 ] || { say "  the apply failed"; failed=1; }
 [ "$a_echo" = echoed ] || { say "  half A: nothing crossed netcfgd's access point"; failed=1; }
 [ "$b_echo" = echoed ] || { say "  half B: nothing crossed netcfgd's repeater"; failed=1; }
+[ "$saved_before" = on ] && [ "$saved_after" = off ] ||
+	{ say "  half B: wlan3's power saving was not turned off"; failed=1; }
 [ "$b_4addr" = on ] || { say "  half B: wlan3 is not in four-address mode"; failed=1; }
 [ "$again" -ge 1 ] || { say "  the second plan was not empty"; failed=1; }
 if [ "$failed" -ne 0 ]; then

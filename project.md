@@ -7185,6 +7185,26 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1184 A radio's power saving is set {#wifi-power-save}
+
+Status:  settled 2026-12-31
+Decides: wifi-power-save
+
+`powersave` in a radio's `wifi` block was stored, offered by the window and acted on by
+nothing, while "wifi is slow to answer until I turn power saving off" is among the commonest
+complaints of a Linux machine that serves anything. `wifi.set_power_save` sets it over nl80211,
+from what the observation asks of each station radio.
+
+- **`default` is left alone**, whatever it is: it is the driver's, and another program may
+  have chosen it. Taking `powersave` out therefore leaves the last one in place, until the
+  radio's driver is loaded again.
+- **A radio that does not say is warned about and not tried**: an access point has no power
+  saving to switch, and nor has a driver without the call.
+- No link cycle and nothing lost: the kernel keeps it across the link going down and up.
+
+A radio's own `regdom` is what is left of 0061's two settings that reach nothing, and is not a
+gap: the domain is one per machine, `global { regdom }`.
+
 ## 10.1183 A device with no keyboard joins by its button {#join-button}
 
 Status:  settled 2026-12-31

@@ -867,10 +867,14 @@ int ncfg_kernel_wds_op(const ncfg_kernel_world_t *world, const ncfg_op_t *op, ch
 	}
 	seq = ncfg_netlink_take_seq(&socket);
 	ncfg_buf_init(&message, 0);
-	ok = ncfg_wds_set_request(&message, &family, (uint32_t)index, op->u.set_wds.on, seq, err,
-	    err_size);
+	ok = op->kind == NCFG_OP_WIFI_SET_POWER_SAVE
+	    ? ncfg_wds_set_power_save_request(&message, &family, (uint32_t)index, op->u.set_wds.on, seq,
+	          err, err_size)
+	    : ncfg_wds_set_request(&message, &family, (uint32_t)index, op->u.set_wds.on, seq, err,
+	          err_size);
 	if (ok) {
-		(void)snprintf(doing, sizeof(doing), "turn four-address mode %s on %s",
+		(void)snprintf(doing, sizeof(doing), "turn %s %s on %s",
+		    op->kind == NCFG_OP_WIFI_SET_POWER_SAVE ? "power saving" : "four-address mode",
 		    op->u.set_wds.on ? "on" : "off", op->u.set_wds.name);
 		ok = ncfg_kernel_send(&socket, &message, seq, op->kind, doing, err, err_size);
 	}

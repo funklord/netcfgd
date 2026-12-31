@@ -95,6 +95,8 @@ const char *ncfg_op_name(const ncfg_op_t *op)
 		return "link.set_rings";
 	case NCFG_OP_LINK_SET_WDS:
 		return "link.set_wds";
+	case NCFG_OP_WIFI_SET_POWER_SAVE:
+		return "wifi.set_power_save";
 	case NCFG_OP_WIFI_JOIN:
 		return "wifi.join";
 	case NCFG_OP_WIFI_SCAN:
@@ -303,8 +305,9 @@ int ncfg_op_is_disruptive(const ncfg_op_t *op)
 	 * often made to fix a NIC that is already corrupting traffic. */
 	case NCFG_OP_LINK_SET_OFFLOADS:
 	/* Measured: a station stays associated while its four-address mode is
-	 * changed (10.587), so nothing in flight is cut by it. */
+	 * changed (10.587), so nothing in flight is cut by it. Nor by its power saving. */
 	case NCFG_OP_LINK_SET_WDS:
+	case NCFG_OP_WIFI_SET_POWER_SAVE:
 	/* A scan is heard on the channels a radio not yet joined goes through. */
 	case NCFG_OP_WIFI_SCAN:
 	/* Isolating a port changes which of the bridge's ports reach each other,
@@ -389,6 +392,8 @@ static const char *subject_class(int kind)
 		return "rings";
 	case NCFG_OP_LINK_SET_WDS:
 		return "wds";
+	case NCFG_OP_WIFI_SET_POWER_SAVE:
+		return "power_save";
 	case NCFG_OP_LINK_SET_ISOLATED:
 		return "isolated";
 	case NCFG_OP_LINK_SET_WOL:
@@ -607,6 +612,7 @@ const char *ncfg_op_interface(const ncfg_op_t *op)
 	case NCFG_OP_LINK_SET_RINGS:
 		return op->u.set_rings.name;
 	case NCFG_OP_LINK_SET_WDS:
+	case NCFG_OP_WIFI_SET_POWER_SAVE:
 		return op->u.set_wds.name;
 	case NCFG_OP_WIFI_JOIN:
 	case NCFG_OP_WIFI_SCAN:

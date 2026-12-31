@@ -116,51 +116,31 @@ static void nothing_is_handed_to_a_supplicant_that_is_not_running(void)
  * ------------------------------------------------------------------------ */
 
 /*
- * `regdom` and `powersave` on a radio are read by no pass and reach nothing --
- * `wifi.set_regdom` is an op nothing constructs, in either language. They are
- * parsed, kept and rendered back, which is the shape 0061 exists to prevent.
+ * A radio's own `regdom` is read by no pass -- the domain is one per machine -- and is
+ * parsed, kept and rendered back, which is the shape 0061 exists to prevent, so it is said.
  *
- * **And whose gap that is, is the part that was wrong.** The sentence ended
- * "not acted on by this build ... when the code arrives", which is a promise
- * that a later release of *this port* applies them. Settled against `crates/`:
- * `WifiSetRegdom` has no constructor anywhere there either, and `powersave`'s
- * only mention outside the model is the matching warning. So there is no
- * release to wait for, and this goes through `ncfg_plan_warn_unbuilt` like the
- * other blocks nobody is going to write.
- *
- * Checked by the sentence's **last** words rather than its first. It is 437
- * characters at the widest device name a kernel takes, `ncfg_plan_warnf` marks
- * what it cuts at the end, and a check on "`regdom` and `powersave` on wlan0"
- * would go on passing through a cut that removed the whole of the marking.
+ * Checked by the sentence's **last** words rather than its first: `ncfg_plan_warnf` marks
+ * what it cuts at the end, so a check on the subject would go on passing through a cut that
+ * removed the whole of the marking.
  */
 static void the_radio_settings_that_reach_nothing_are_named(void)
 {
 	ncfg_document_t *document;
 	ncfg_observed_t *observed;
-	ncfg_plan_t     *plan = planfix_plan(
-	    RADIO("\"backend\":\"auto\",\"regdom\":\"SE\",\"powersave\":\"off\""), "", "", "",
+	ncfg_plan_t     *plan;
+
+	plan = planfix_plan(RADIO("\"backend\":\"auto\",\"regdom\":\"SE\""), "", "", "",
 	    "\"links\":[" PLANFIX_LINK("wlan0", ",\"wireless\":true") "]",
 	    &document, &observed);
-
-	check(plan && planfix_warned(plan,
-	    "`regdom` and `powersave` on wlan0 are read and acted on by nothing"),
-	    "a radio's `regdom` and `powersave` are named as stored and acted on by nothing");
-	check(planfix_whole(planfix_warning_with(plan, "are read and acted on by nothing"),
+	check(plan && planfix_warned(plan, "`regdom` on wlan0 is read and acted on by nothing"),
+	    "a radio's own `regdom` is named as stored and acted on by nothing");
+	check(planfix_whole(planfix_warning_with(plan, "is read and acted on by nothing"),
 	    PLANFIX_UNBUILT_TAIL),
 	    "and the whole of it arrives, marked as nobody's gap rather than this port's");
 	check(plan && planfix_warned(plan, "the country is `global { regdom }`"),
 	    "and the spelling that sets the machine's country is named in the same breath");
 	check(plan && !planfix_warned(plan, "not acted on by this build"),
 	    "and no longer as a release this port owes anybody");
-	planfix_release(plan, document, observed);
-
-	plan = planfix_plan(RADIO("\"backend\":\"auto\",\"regdom\":\"SE\""), "", "", "",
-	    "\"links\":[" PLANFIX_LINK("wlan0", ",\"wireless\":true") "]",
-	    &document, &observed);
-	check(plan && planfix_warned(plan, "`regdom` on wlan0 is read and acted on by nothing"),
-	    "a radio naming one of the two is told about that one, in the singular");
-	check(plan && !planfix_warned(plan, "power-saving"),
-	    "and not about the one it did not write");
 	planfix_release(plan, document, observed);
 
 	plan = planfix_plan(RADIO("\"backend\":\"auto\""), "", "", "",

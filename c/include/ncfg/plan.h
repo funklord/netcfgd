@@ -116,6 +116,8 @@ typedef enum {
 	NCFG_OP_LINK_SET_RINGS,
 	/* A station radio's four-address (WDS) mode, over nl80211 (10.587). */
 	NCFG_OP_LINK_SET_WDS,
+	/* A station radio's power saving, over nl80211 (10.1184): `u.set_wds`, the same two. */
+	NCFG_OP_WIFI_SET_POWER_SAVE,
 	/* netcfgd's own station (0348): join an open network, or leave. */
 	NCFG_OP_WIFI_JOIN,
 	/* And a fresh look at what it hears, where nothing it may join was heard;

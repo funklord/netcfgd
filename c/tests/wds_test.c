@@ -233,8 +233,46 @@ static void what_is_heard(void)
 	ncfg_buf_free(&payload);
 }
 
+/* 10.1184: a radio's power saving, asked of one interface, read, and set. */
+static void power_saving(void)
+{
+	ncfg_genl_family_t family;
+	ncfg_buf_t         message;
+	ncfg_buf_t         body;
+	ncfg_genl_header_t header = { NL80211_CMD_GET_POWER_SAVE, 1 };
+	char               err[NCFG_ERROR_MAX];
+	int                on = 1;
+
+	printf("\n-- power saving\n");
+	memset(&family, 0, sizeof(family));
+	family.id = 0x1cu;
+	ncfg_buf_init(&message, 0);
+	check(!ncfg_wds_power_save_request(&message, &family, 0u, 1u, err, sizeof(err)) &&
+	    !ncfg_wds_set_power_save_request(&message, &family, 0u, 1, 1u, err, sizeof(err)),
+	    "nothing is asked or set without an interface");
+	check(ncfg_wds_set_power_save_request(&message, &family, 4u, 0, 1u, err, sizeof(err)) &&
+	    !ncfg_buf_failed(&message), "it is set by the interface's index");
+	ncfg_buf_free(&message);
+
+	ncfg_buf_init(&body, 0);
+	ncfg_genl_header_encode(&header, &body);
+	check(!ncfg_wds_power_save_parse(body.data, body.length, &on, err, sizeof(err)),
+	    "a reply that does not say is not \"off\"");
+	ncfg_wire_attr_put_u32(&body, NL80211_ATTR_PS_STATE, NL80211_PS_DISABLED);
+	check(ncfg_wds_power_save_parse(body.data, body.length, &on, err, sizeof(err)) && !on,
+	    "  and one that says off is");
+	ncfg_buf_free(&body);
+	ncfg_buf_init(&body, 0);
+	ncfg_genl_header_encode(&header, &body);
+	ncfg_wire_attr_put_u32(&body, NL80211_ATTR_PS_STATE, NL80211_PS_ENABLED);
+	check(ncfg_wds_power_save_parse(body.data, body.length, &on, err, sizeof(err)) && on,
+	    "  as one that says on is on");
+	ncfg_buf_free(&body);
+}
+
 int main(void)
 {
+	power_saving();
 	the_requests();
 	the_reply();
 	what_is_heard();

@@ -189,6 +189,7 @@ static void write_op(ncfg_json_writer_t *writer, const ncfg_op_t *op)
 		}
 		break;
 	case NCFG_OP_LINK_SET_WDS:
+	case NCFG_OP_WIFI_SET_POWER_SAVE:
 		member_text(writer, "name", op->u.set_wds.name);
 		ncfg_json_write_member_bool(writer, "on", op->u.set_wds.on);
 		break;

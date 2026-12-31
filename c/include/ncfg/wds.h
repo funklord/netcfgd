@@ -80,6 +80,15 @@ int ncfg_wds_scan_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uin
 int ncfg_wds_heard_parse(const void *payload, size_t length, uint8_t ssid[32],
     size_t *ssid_length, char *err, size_t err_size);
 
+/* A station's power saving (10.1184): asked, which one that has none to say answers with an
+ * error; read, 0 where the reply does not carry it; and set. */
+int ncfg_wds_power_save_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint32_t seq, char *err, size_t err_size);
+int ncfg_wds_power_save_parse(const void *payload, size_t length, int *on, char *err,
+    size_t err_size);
+int ncfg_wds_set_power_save_request(ncfg_buf_t *out, const ncfg_genl_family_t *family,
+    uint32_t index, int on, uint32_t seq, char *err, size_t err_size);
+
 int ncfg_wds_set_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
     int on, uint32_t seq, char *err, size_t err_size);
 

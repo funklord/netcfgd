@@ -118,7 +118,7 @@ static int index_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint
 	int                ok;
 
 	if (!family || index == 0u) {
-		ncfg_error_set(err, err_size, "a scan needs nl80211 and an interface");
+		ncfg_error_set(err, err_size, "a question about a radio needs nl80211 and an interface");
 		return 0;
 	}
 	header.cmd = cmd;
@@ -247,6 +247,54 @@ int ncfg_wds_set_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_IFINDEX, index);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_IFTYPE, NL80211_IFTYPE_STATION);
 	ncfg_wire_attr_put_u8(&attrs, NL80211_ATTR_4ADDR, on ? 1u : 0u);
+	ok = ncfg_genl_build_request(out, family->id, &header, NLM_F_ACK, seq, &attrs, err,
+	    err_size);
+	ncfg_buf_free(&attrs);
+	return ok;
+}
+
+int ncfg_wds_power_save_request(ncfg_buf_t *out, const ncfg_genl_family_t *family, uint32_t index,
+    uint32_t seq, char *err, size_t err_size)
+{
+	return index_request(out, family, index, NL80211_CMD_GET_POWER_SAVE, 0, seq, err, err_size);
+}
+
+int ncfg_wds_power_save_parse(const void *payload, size_t length, int *on, char *err,
+    size_t err_size)
+{
+	ncfg_wire_attrs_t attrs;
+	ncfg_wire_attr_t  attr;
+	uint32_t          state = 0;
+
+	if (!on || !ncfg_genl_payload_attrs(payload, length, &attrs, err, err_size)) {
+		return 0;
+	}
+	if (ncfg_wire_attrs_find(&attrs, NL80211_ATTR_PS_STATE, &attr, err, err_size) !=
+	        NCFG_WIRE_OK || !ncfg_wire_attr_u32(&attr, &state, err, err_size)) {
+		ncfg_error_set(err, err_size, "nl80211 did not say whether the radio saves power");
+		return 0;
+	}
+	*on = state != NL80211_PS_DISABLED;
+	return 1;
+}
+
+int ncfg_wds_set_power_save_request(ncfg_buf_t *out, const ncfg_genl_family_t *family,
+    uint32_t index, int on, uint32_t seq, char *err, size_t err_size)
+{
+	ncfg_genl_header_t header;
+	ncfg_buf_t         attrs;
+	int                ok;
+
+	if (!family || index == 0u) {
+		ncfg_error_set(err, err_size, "setting power saving needs nl80211 and an index");
+		return 0;
+	}
+	header.cmd = NL80211_CMD_SET_POWER_SAVE;
+	header.version = 0;
+	ncfg_buf_init(&attrs, 0);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_IFINDEX, index);
+	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_PS_STATE,
+	    on ? NL80211_PS_ENABLED : NL80211_PS_DISABLED);
 	ok = ncfg_genl_build_request(out, family->id, &header, NLM_F_ACK, seq, &attrs, err,
 	    err_size);
 	ncfg_buf_free(&attrs);

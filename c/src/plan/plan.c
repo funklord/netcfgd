@@ -340,6 +340,7 @@ static void intern_op(ncfg_plan_t *plan, const ncfg_op_t *in, ncfg_op_t *out)
 		out->u.set_ipv6_token.token = ncfg_plan_intern(plan, in->u.set_ipv6_token.token);
 		return;
 	case NCFG_OP_LINK_SET_WDS:
+	case NCFG_OP_WIFI_SET_POWER_SAVE:
 		out->u.set_wds.name = ncfg_plan_intern(plan, in->u.set_wds.name);
 		return;
 	case NCFG_OP_WIFI_SCAN:

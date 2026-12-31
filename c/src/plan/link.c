@@ -512,6 +512,38 @@ static uint32_t plan_wds(ncfg_builder_t *builder, const char *name,
 	return ncfg_builder_push(builder, &op, &reason, gate->ids, gate->count, &inverse);
 }
 
+/*
+ * A station radio's power saving, where the document says which (10.1184). `default` is the
+ * driver's own and is left alone, whatever it is: nobody chose it here, and another program
+ * may have. A radio that does not say is warned about in wifi.c.
+ */
+static void plan_power_save(ncfg_builder_t *builder, const char *name, const ncfg_device_t *device,
+    const ncfg_observed_link_t *link, const ncfg_plan_ids_t *gate)
+{
+	ncfg_op_t     op;
+	ncfg_op_t     inverse;
+	ncfg_reason_t reason;
+	int           wanted;
+
+	if (!device || !device->wifi || device->wifi->powersave == NCFG_POWERSAVE_DEFAULT || !link ||
+	    !link->power_save.has) {
+		return;
+	}
+	wanted = device->wifi->powersave == NCFG_POWERSAVE_ON;
+	if (wanted == (link->power_save.value != 0)) {
+		return;
+	}
+	memset(&op, 0, sizeof(op));
+	op.kind = NCFG_OP_WIFI_SET_POWER_SAVE;
+	op.u.set_wds.name = name;
+	op.u.set_wds.on = wanted;
+	inverse = op;
+	inverse.u.set_wds.on = !wanted;
+	reason = ncfg_plan_reason_differs(name, "wifi.powersave", wanted ? "on" : "off",
+	    wanted ? "off" : "on");
+	(void)ncfg_builder_push(builder, &op, &reason, gate->ids, gate->count, &inverse);
+}
+
 static uint32_t plan_master(ncfg_builder_t *builder, const char *name);
 
 /*
@@ -590,6 +622,7 @@ static uint32_t plan_master(ncfg_builder_t *builder, const char *name)
 
 	ncfg_builder_gate(builder, name, &gate);
 	wds = plan_wds(builder, name, device, link, &gate);
+	plan_power_save(builder, name, device, link, &gate);
 	if (!wanted && !current) {
 		ncfg_plan_ids_free(&gate);
 		return NCFG_PLAN_NO_ACTION;

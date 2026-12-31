@@ -990,12 +990,11 @@
     },
     {
       "id": 38,
-      "subject": "wifi:wlan0",
+      "subject": "power_save:wlan0",
       "op": {
-        "op": "wifi.join",
+        "op": "wifi.set_power_save",
         "name": "wlan0",
-        "network": "Hall",
-        "ssid": "48616c6c"
+        "on": false
       },
       "reason": {
         "interface": "eth0",
@@ -1007,16 +1006,40 @@
         0
       ],
       "inverse": {
-        "op": "wifi.join",
+        "op": "wifi.set_power_save",
         "name": "wlan0",
-        "network": "Hall",
-        "ssid": "48616c6c"
+        "on": false
       }
     },
     {
       "id": 39,
       "subject": "wifi:wlan0",
       "op": {
+        "op": "wifi.join",
+        "name": "wlan0",
+        "network": "Hall",
+        "ssid": "48616c6c"
+      },
+      "reason": {
+        "interface": "eth0",
+        "field": "addressing[0]",
+        "desired": "192.168.1.10/24",
+        "observed": "<absent>"
+      },
+      "depends_on": [
+        0
+      ],
+      "inverse": {
+        "op": "wifi.join",
+        "name": "wlan0",
+        "network": "Hall",
+        "ssid": "48616c6c"
+      }
+    },
+    {
+      "id": 40,
+      "subject": "wifi:wlan0",
+      "op": {
         "op": "wifi.scan",
         "name": "wlan0"
       },
@@ -1035,7 +1058,7 @@
       }
     },
     {
-      "id": 40,
+      "id": 41,
       "subject": "isolated:eth0",
       "op": {
         "op": "link.set_isolated",
@@ -1058,7 +1081,7 @@
       }
     },
     {
-      "id": 41,
+      "id": 42,
       "subject": "wol:eth0",
       "op": {
         "op": "link.set_wol",
@@ -1081,7 +1104,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 43,
       "subject": "token:eth0",
       "op": {
         "op": "link.set_ipv6_token",
@@ -1104,61 +1127,10 @@
       }
     },
     {
-      "id": 43,
-      "subject": "iprule:host/100",
-      "op": {
-        "op": "rule.add",
-        "rule": {
-          "id": "from-lan",
-          "priority": 100,
-          "family": "inet",
-          "from": "192.168.0.0/24",
-          "to": "10.0.0.0/8",
-          "iif": "eth0",
-          "oif": "eth1",
-          "fwmark": 3,
-          "fwmask": 65535,
-          "table": 200,
-          "action": "lookup",
-          "suppress_prefixlength": 0,
-          "l3mdev": true,
-          "invert": true
-        }
-      },
-      "reason": {
-        "interface": "eth0",
-        "field": "addressing[0]",
-        "desired": "192.168.1.10/24",
-        "observed": "<absent>"
-      },
-      "depends_on": [
-        0
-      ],
-      "inverse": {
-        "op": "rule.add",
-        "rule": {
-          "id": "from-lan",
-          "priority": 100,
-          "family": "inet",
-          "from": "192.168.0.0/24",
-          "to": "10.0.0.0/8",
-          "iif": "eth0",
-          "oif": "eth1",
-          "fwmark": 3,
-          "fwmask": 65535,
-          "table": 200,
-          "action": "lookup",
-          "suppress_prefixlength": 0,
-          "l3mdev": true,
-          "invert": true
-        }
-      }
-    },
-    {
       "id": 44,
       "subject": "iprule:host/100",
       "op": {
-        "op": "rule.del",
+        "op": "rule.add",
         "rule": {
           "id": "from-lan",
           "priority": 100,
@@ -1186,7 +1158,7 @@
         0
       ],
       "inverse": {
-        "op": "rule.del",
+        "op": "rule.add",
         "rule": {
           "id": "from-lan",
           "priority": 100,
@@ -1207,13 +1179,25 @@
     },
     {
       "id": 45,
-      "subject": "qdisc:eth0",
+      "subject": "iprule:host/100",
       "op": {
-        "op": "qdisc.set",
-        "iface": "eth0",
-        "kind": "cake",
-        "bandwidth_bits": 20000000,
-        "ingress": true
+        "op": "rule.del",
+        "rule": {
+          "id": "from-lan",
+          "priority": 100,
+          "family": "inet",
+          "from": "192.168.0.0/24",
+          "to": "10.0.0.0/8",
+          "iif": "eth0",
+          "oif": "eth1",
+          "fwmark": 3,
+          "fwmask": 65535,
+          "table": 200,
+          "action": "lookup",
+          "suppress_prefixlength": 0,
+          "l3mdev": true,
+          "invert": true
+        }
       },
       "reason": {
         "interface": "eth0",
@@ -1225,19 +1209,34 @@
         0
       ],
       "inverse": {
-        "op": "qdisc.set",
-        "iface": "eth0",
-        "kind": "cake",
-        "bandwidth_bits": 20000000,
-        "ingress": true
+        "op": "rule.del",
+        "rule": {
+          "id": "from-lan",
+          "priority": 100,
+          "family": "inet",
+          "from": "192.168.0.0/24",
+          "to": "10.0.0.0/8",
+          "iif": "eth0",
+          "oif": "eth1",
+          "fwmark": 3,
+          "fwmask": 65535,
+          "table": 200,
+          "action": "lookup",
+          "suppress_prefixlength": 0,
+          "l3mdev": true,
+          "invert": true
+        }
       }
     },
     {
       "id": 46,
       "subject": "qdisc:eth0",
       "op": {
-        "op": "qdisc.reset",
-        "iface": "eth0"
+        "op": "qdisc.set",
+        "iface": "eth0",
+        "kind": "cake",
+        "bandwidth_bits": 20000000,
+        "ingress": true
       },
       "reason": {
         "interface": "eth0",
@@ -1249,17 +1248,19 @@
         0
       ],
       "inverse": {
-        "op": "qdisc.reset",
-        "iface": "eth0"
+        "op": "qdisc.set",
+        "iface": "eth0",
+        "kind": "cake",
+        "bandwidth_bits": 20000000,
+        "ingress": true
       }
     },
     {
       "id": 47,
-      "subject": "ingress:eth0",
+      "subject": "qdisc:eth0",
       "op": {
-        "op": "ingress.redirect",
-        "iface": "eth0",
-        "target": "ifb-eth0"
+        "op": "qdisc.reset",
+        "iface": "eth0"
       },
       "reason": {
         "interface": "eth0",
@@ -1271,15 +1272,37 @@
         0
       ],
       "inverse": {
-        "op": "ingress.redirect",
-        "iface": "eth0",
-        "target": "ifb-eth0"
+        "op": "qdisc.reset",
+        "iface": "eth0"
       }
     },
     {
       "id": 48,
       "subject": "ingress:eth0",
       "op": {
+        "op": "ingress.redirect",
+        "iface": "eth0",
+        "target": "ifb-eth0"
+      },
+      "reason": {
+        "interface": "eth0",
+        "field": "addressing[0]",
+        "desired": "192.168.1.10/24",
+        "observed": "<absent>"
+      },
+      "depends_on": [
+        0
+      ],
+      "inverse": {
+        "op": "ingress.redirect",
+        "iface": "eth0",
+        "target": "ifb-eth0"
+      }
+    },
+    {
+      "id": 49,
+      "subject": "ingress:eth0",
+      "op": {
         "op": "ingress.redirect.clear",
         "iface": "eth0"
       },
@@ -1298,7 +1321,7 @@
       }
     },
     {
-      "id": 49,
+      "id": 50,
       "subject": "forwarding:eth0",
       "op": {
         "op": "sysctl.set_forwarding",
@@ -1321,7 +1344,7 @@
       }
     },
     {
-      "id": 50,
+      "id": 51,
       "subject": "privacy:eth0",
       "op": {
         "op": "sysctl.set_privacy",
@@ -1344,7 +1367,7 @@
       }
     },
     {
-      "id": 51,
+      "id": 52,
       "subject": "accept_ra:eth0",
       "op": {
         "op": "sysctl.set_accept_ra",
@@ -1367,7 +1390,7 @@
       }
     },
     {
-      "id": 52,
+      "id": 53,
       "subject": "hostname:host",
       "op": {
         "op": "hostname.set",
@@ -1388,7 +1411,7 @@
       }
     },
     {
-      "id": 53,
+      "id": 54,
       "subject": "nftables:host",
       "op": {
         "op": "nftables.replace",
@@ -1413,7 +1436,7 @@
       }
     },
     {
-      "id": 54,
+      "id": 55,
       "subject": "other_firewalls:host",
       "op": {
         "op": "firewall.replaces",
@@ -1438,7 +1461,7 @@
       }
     },
     {
-      "id": 55,
+      "id": 56,
       "subject": "hook:eth0/post_up",
       "op": {
         "op": "hook.run",
@@ -1465,29 +1488,10 @@
       }
     },
     {
-      "id": 56,
-      "op": {
-        "op": "commit.arm",
-        "window_seconds": 90
-      },
-      "reason": {
-        "interface": "eth0",
-        "field": "addressing[0]",
-        "desired": "192.168.1.10/24",
-        "observed": "<absent>"
-      },
-      "depends_on": [
-        0
-      ],
-      "inverse": {
-        "op": "commit.arm",
-        "window_seconds": 90
-      }
-    },
-    {
       "id": 57,
       "op": {
-        "op": "commit.confirm"
+        "op": "commit.arm",
+        "window_seconds": 90
       },
       "reason": {
         "interface": "eth0",
@@ -1499,12 +1503,31 @@
         0
       ],
       "inverse": {
-        "op": "commit.confirm"
+        "op": "commit.arm",
+        "window_seconds": 90
       }
     },
     {
       "id": 58,
       "op": {
+        "op": "commit.confirm"
+      },
+      "reason": {
+        "interface": "eth0",
+        "field": "addressing[0]",
+        "desired": "192.168.1.10/24",
+        "observed": "<absent>"
+      },
+      "depends_on": [
+        0
+      ],
+      "inverse": {
+        "op": "commit.confirm"
+      }
+    },
+    {
+      "id": 59,
+      "op": {
         "op": "commit.revert",
         "to_document_hash": "0000000000000000000000000000000000000000000000000000000000000000"
       },
@@ -1523,7 +1546,7 @@
       }
     },
     {
-      "id": 59,
+      "id": 60,
       "subject": "swconfig:host",
       "op": {
         "op": "swconfig.set",
@@ -1554,7 +1577,7 @@
       }
     },
     {
-      "id": 60,
+      "id": 61,
       "subject": "managed_switch:host/core",
       "op": {
         "op": "managed_switch.set",
@@ -1613,7 +1636,7 @@
       }
     },
     {
-      "id": 61,
+      "id": 62,
       "subject": "unifi:host",
       "op": {
         "op": "unifi.set",
@@ -1638,7 +1661,7 @@
       }
     },
     {
-      "id": 62,
+      "id": 63,
       "subject": "unifi:host",
       "op": {
         "op": "unifi.delete",
