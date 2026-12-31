@@ -1,3 +1,44 @@
+netcfgd (0.99) unstable; urgency=medium
+
+  * `ncfg explain`, and "why is there no internet?" in the window and on the
+    phone, name the first thing that is broken, in plain words.
+  * A network's sign-in page is found by itself where the network announces it
+    (DHCP option 114), and is said in the window, on the phone, in the TUI and
+    by `ncfg status`, not only in the tray.
+  * "share the internet" on the wifi page, and `ncfg wifi share`, run a wifi
+    network in one step, for guests who reach the internet and nothing else.
+  * From a device's lease it can be given a fixed address and a name, or be
+    kept off the internet or off the wifi.
+  * What the configuration was is kept: `ncfg config history`, `restore` and
+    `backup`, and "past configurations and backup" on the files page. A
+    restore shows what would change and goes back unless it is confirmed.
+  * A confirm window that was asked for opens where the change applies nothing
+    as well; until now such a change stayed without being confirmed.
+  * A wifi network is shown as a QR code and joined from one.
+  * An OpenVPN .ovpn file is taken in from the window, a phone or another
+    host, and a WireGuard tunnel served here lets a phone on in one step.
+  * DNS over TLS and DNSSEC are set in the window. Setting the mode in the DNS
+    page no longer drops them from the file.
+  * The TUI adds a wifi network, its passphrase not shown.
+  * Tab completes `ncfg` in bash and zsh.
+  * The window's events page and `ncfg log` show what netcfgd has been doing,
+    of another host's too.
+  * `ncfg explain interface NAME` says what the link has carried.
+  * Opening or closing `remote` opens or closes the agent's socket at once.
+  * An edited VRF table or veth peer is put in force, and a veth whose peer is
+    in a container is no longer taken for another device's.
+  * What an access point or a device calls itself, or a server answers, no
+    longer writes control sequences to the terminal or lines to the log.
+  * An apply over the agent's socket asks for its confirm window.
+  * A configured VLAN comes up where its parent is not in the configuration,
+    and a DNS forwarder follows an upstream link that was made again.
+  * A dynamic DNS name can be kept by the lease hook that is shipped.
+  * fuzznet 37b926a1, without its search service; qtkit 0792b83. The program
+    in the tray takes up an upgrade by itself; the first time it needs a new
+    login.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 31 Dec 2026 05:36:54 +0100
+
 netcfgd (0.98-001) unstable; urgency=medium
 
   * A program other than root asking, in text, for another machine's
