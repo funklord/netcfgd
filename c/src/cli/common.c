@@ -9,6 +9,8 @@
  */
 #include "cli_internal.h"
 
+#include "ncfg/log.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -32,22 +34,10 @@ const char *ncfg_cli_text(ncfg_proto_str_t text, char *out, size_t out_size)
 	return out;
 }
 
-/* The length of the control character at TEXT, 0 for none. Both ranges: C1 is two
- * octets in UTF-8. */
-static size_t control_at(const char *text)
-{
-	const unsigned char *at = (const unsigned char *)text;
-
-	if (at[0] != '\0' && (at[0] < 0x20u || at[0] == 0x7fu)) {
-		return 1u;
-	}
-	return at[0] == 0xc2u && at[1] >= 0x80u && at[1] < 0xa0u ? 2u : 0u;
-}
-
 int ncfg_cli_is_plain(const char *text)
 {
 	for (; text && *text != '\0'; text++) {
-		if (control_at(text)) {
+		if (ncfg_text_control(text)) {
 			return 0;
 		}
 	}
@@ -60,7 +50,7 @@ char *ncfg_cli_plain(char *text)
 	char       *to = text;
 
 	while (from && *from != '\0') {
-		const size_t length = control_at(from);
+		const size_t length = ncfg_text_control(from);
 
 		if (length) {
 			*to++ = *from == '\n' || *from == '\t' ? ' ' : '?';

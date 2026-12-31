@@ -21,6 +21,8 @@
  *   and then logged the root -- which is exactly the bug worth catching, since
  *   nothing else in the tree pins the rendered prefix.
  */
+/* For the pseudo-terminal calls. */
+#define _XOPEN_SOURCE 600
 #include "ncfg/log.h"
 
 #include <fcntl.h>
@@ -206,6 +208,59 @@ static void a_stranger_writes_no_entry(void)
 	    "a control character is a `?`, and a second line is indented");
 }
 
+/* What `ncfg_out_*` writes when stdout is FD, as FD's READER has it. */
+static void printed(int fd, int reader, char *out, size_t size)
+{
+	int     saved;
+	ssize_t got;
+	size_t  used = 0;
+
+	fflush(stdout);
+	saved = dup(STDOUT_FILENO);
+	(void)dup2(fd, STDOUT_FILENO);
+	ncfg_out_writef("a%s\t|", "\x1b[2J\xc2\x9b" "\xc3\xa9");
+	ncfg_out_write("b\x07|");
+	ncfg_out_line("c\x7f.");
+	(void)dup2(saved, STDOUT_FILENO);
+	(void)close(saved);
+	while (used + 1u < size && (used == 0u || out[used - 1u] != '\n') &&
+	    (got = read(reader, out + used, size - 1u - used)) > 0) {
+		used += (size_t)got;
+	}
+	out[used] = '\0';
+}
+
+/* A name somebody else chose is no escape sequence on a terminal, and is itself in a file. */
+static void a_terminal_is_written_no_controls(void)
+{
+	char out[128] = "";
+	int  ends[2];
+	int  master = posix_openpt(O_RDWR | O_NOCTTY);
+	int  slave = -1;
+
+	if (master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0) {
+		slave = open(ptsname(master), O_RDWR | O_NOCTTY);
+	}
+	check(slave >= 0, "there is a terminal to write to");
+	if (slave >= 0) {
+		printed(slave, master, out, sizeof(out));
+		/* The terminal has tabs and newlines its own way. */
+		check(strncmp(out, "a?[2J?\xc3\xa9", 8u) == 0 && strstr(out, "|b?|c?.\r\n") != NULL,
+		    "a terminal is written no control character");
+		(void)close(slave);
+	}
+	if (master >= 0) {
+		(void)close(master);
+	}
+	if (pipe(ends) == 0) {
+		printed(ends[1], ends[0], out, sizeof(out));
+		check(strcmp(out, "a\x1b[2J\xc2\x9b" "\xc3\xa9\t|b\x07|c\x7f.\n") == 0,
+		    "a pipe is written the bytes there are");
+		(void)close(ends[0]);
+		(void)close(ends[1]);
+	}
+}
+
 static void the_filter_keeps_a_neighbour_out(void)
 {
 	char line[512];
@@ -324,6 +379,7 @@ int main(void)
 	the_path_reaches_the_rendered_line();
 	the_filter_keeps_a_neighbour_out();
 	a_stranger_writes_no_entry();
+	a_terminal_is_written_no_controls();
 	the_environment_is_actually_read();
 	the_latest_lines_are_kept();
 

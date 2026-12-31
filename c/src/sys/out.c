@@ -13,6 +13,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 /*
@@ -53,12 +54,45 @@ static void settle(int wrote)
 	}
 }
 
+size_t ncfg_text_control(const char *text)
+{
+	const unsigned char *at = (const unsigned char *)text;
+
+	if (at[0] != '\0' && (at[0] < 0x20u || at[0] == 0x7fu)) {
+		return 1u;
+	}
+	return at[0] == 0xc2u && at[1] >= 0x80u && at[1] < 0xa0u ? 2u : 0u;
+}
+
+/*
+ * To a terminal, each control character is a `?`, a newline and a tab excepted: much of
+ * what is printed was named by somebody else -- a network, a device, a switch's
+ * neighbour -- and an escape in such a name writes to the terminal of whoever asked.
+ * A file or a pipe gets the bytes as they are.
+ */
+static int put(const char *text)
+{
+	size_t length;
+
+	if (!isatty(STDOUT_FILENO)) {
+		return fputs(text, stdout);
+	}
+	while (*text != '\0') {
+		length = *text == '\n' || *text == '\t' ? 0u : ncfg_text_control(text);
+		if (fputc(length ? '?' : (unsigned char)*text, stdout) == EOF) {
+			return EOF;
+		}
+		text += length ? length : 1u;
+	}
+	return 0;
+}
+
 void ncfg_out_write(const char *text)
 {
 	if (!text) {
 		return;
 	}
-	settle(fputs(text, stdout));
+	settle(put(text));
 }
 
 void ncfg_out_line(const char *text)
@@ -66,7 +100,7 @@ void ncfg_out_line(const char *text)
 	int wrote = 0;
 
 	if (text && text[0] != '\0') {
-		wrote = fputs(text, stdout);
+		wrote = put(text);
 	}
 	if (wrote >= 0) {
 		wrote = fputc('\n', stdout);
@@ -86,13 +120,29 @@ void ncfg_out_line(const char *text)
 void ncfg_out_writef(const char *format, ...)
 {
 	va_list args;
-	int wrote;
+	char   *text = NULL;
+	int     wrote;
 
 	if (!format) {
 		return;
 	}
 	va_start(args, format);
-	wrote = vfprintf(stdout, format, args);
+	if (isatty(STDOUT_FILENO)) {
+		va_list again;
+
+		va_copy(again, args);
+		wrote = vsnprintf(NULL, 0u, format, again);
+		va_end(again);
+		text = wrote >= 0 ? malloc((size_t)wrote + 1u) : NULL;
+		if (text) {
+			(void)vsnprintf(text, (size_t)wrote + 1u, format, args);
+		}
+		/* No memory for a line: said, as it is not to be written unlooked at. */
+		wrote = put(text ? text : "(out of memory)\n");
+	} else {
+		wrote = vfprintf(stdout, format, args);
+	}
 	va_end(args);
+	free(text);
 	settle(wrote);
 }

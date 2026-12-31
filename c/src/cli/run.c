@@ -436,7 +436,7 @@ static void print_neighbours(const ncfg_msw_neighbour_t *list, size_t count, con
 	for (at = 0; at < count; at++) {
 		const ncfg_msw_neighbour_t *neighbour = &list[at];
 
-		printf("%sport \"%s\" hears \"%s\" on %s%s%s%s, chassis %s\n", lead, neighbour->local_port,
+		ncfg_out_writef("%sport \"%s\" hears \"%s\" on %s%s%s%s, chassis %s\n", lead, neighbour->local_port,
 		    neighbour->system_name[0] ? neighbour->system_name : "(no system name)", neighbour->port_id,
 		    neighbour->port_description[0] ? " (\"" : "", neighbour->port_description,
 		    neighbour->port_description[0] ? "\")" : "", neighbour->chassis);
@@ -503,7 +503,7 @@ static int command_switch(const ncfg_cli_options_t *options, const char **positi
 		(void)snprintf(note, sizeof(note), "its LLDP neighbours could not be read: %s", err);
 	}
 	if (listing) {
-		printf("switch %s at %s: %zu LLDP neighbour%s%s%s\n", positional[1],
+		ncfg_out_writef("switch %s at %s: %zu LLDP neighbour%s%s%s\n", positional[1],
 		    document->managed_switches[found].address, neighbour_count, neighbour_count == 1u ? "" : "s",
 		    note[0] ? "; " : "", note);
 		print_neighbours(neighbours, neighbour_count, "  ");
@@ -513,42 +513,42 @@ static int command_switch(const ncfg_cli_options_t *options, const char **positi
 		ncfg_document_free(document);
 		return NCFG_CLI_EXIT_OK;
 	}
-	printf("switch %s at %s: sysObjectID %s, sysName \"%s\"\n", positional[1],
+	ncfg_out_writef("switch %s at %s: sysObjectID %s, sysName \"%s\"\n", positional[1],
 	    document->managed_switches[found].address, state.object_id[0] ? state.object_id : "none",
 	    state.system_name);
 	if (!state.standard_vlans) {
-		printf("  no dot1qVlanStaticTable: it does not take VLANs over SNMP's standard MIB\n");
+		ncfg_out_writef("  no dot1qVlanStaticTable: it does not take VLANs over SNMP's standard MIB\n");
 	}
-	printf("\tvlans = [");
+	ncfg_out_writef("\tvlans = [");
 	for (at = 0; at < state.vlan_count; at++) {
 		ncfg_buf_t line;
 
 		ncfg_buf_init(&line, 0);
 		ncfg_msw_vlan_text(&state, &state.vlans[at], &line);
-		printf("%s\"%s\"", at ? ", " : "", ncfg_buf_text(&line));
+		ncfg_out_writef("%s\"%s\"", at ? ", " : "", ncfg_buf_text(&line));
 		ncfg_buf_free(&line);
 	}
-	printf("]\n\tvlan_names = [");
+	ncfg_out_writef("]\n\tvlan_names = [");
 	for (at = 0, count = 0; at < state.vlan_count; at++) {
 		if (state.vlans[at].name[0]) {
-			printf("%s\"%u: %s\"", count++ ? ", " : "", state.vlans[at].vid, state.vlans[at].name);
+			ncfg_out_writef("%s\"%u: %s\"", count++ ? ", " : "", state.vlans[at].vid, state.vlans[at].name);
 		}
 	}
-	printf("]\n");
+	ncfg_out_writef("]\n");
 	for (at = 0; at < state.port_count; at++) {
 		const ncfg_msw_port_t *port = &state.ports[at];
 
 		if (!port->bridge_port) {
 			continue;
 		}
-		printf("\t# port \"%s\": PVID %u, %s, PoE %s%s%s\n", port->name, port->pvid,
+		ncfg_out_writef("\t# port \"%s\": PVID %u, %s, PoE %s%s%s\n", port->name, port->pvid,
 		    port->enabled == 1 ? "enabled" : port->enabled == 0 ? "disabled" : "state unread",
 		    port->poe == 1 ? "on" : port->poe == 0 ? "off" : "none",
 		    port->alias[0] ? ", alias " : "", port->alias);
 	}
 	print_neighbours(neighbours, neighbour_count, "\t# ");
 	if (note[0]) {
-		printf("\t# LLDP: %s\n", note);
+		ncfg_out_writef("\t# LLDP: %s\n", note);
 	}
 	free(neighbours);
 	ncfg_msw_state_free(&state);

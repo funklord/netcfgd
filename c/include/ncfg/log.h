@@ -307,6 +307,10 @@ const char *ncfg_log_accepted_subsystem(void);
  * to: stdout is the thing that broke, and stderr is likely the same pipe.
  */
 void ncfg_out_write(const char *text);
+
+/* The length of the control character TEXT begins with, C0, DEL or a C1 in UTF-8; 0
+ * for none. What `ncfg_out_*` writes to a terminal has none but newlines and tabs. */
+size_t ncfg_text_control(const char *text);
 void ncfg_out_writef(const char *format, ...);
 
 /* `puts`, for a program that may be at the sharp end of a pipe. The empty

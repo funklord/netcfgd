@@ -309,24 +309,16 @@ size_t ncfg_log_kept(uint64_t since, ncfg_log_kept_t *out, size_t max)
  */
 static void harmless(char *out, size_t size, const char *text)
 {
-	const unsigned char *at = (const unsigned char *)text;
-	size_t               used = 0;
+	size_t length;
+	size_t used = 0;
 
-	while (at && *at && used + 3u < size) {
-		if (*at == '\n') {
-			out[used++] = '\n';
-			if (at[1] != '\0' && at[1] != '\t') {
-				out[used++] = '\t';
-			}
-		} else if ((*at < 0x20u && *at != '\t') || *at == 0x7fu) {
-			out[used++] = '?';
-		} else if (at[0] == 0xc2u && at[1] >= 0x80u && at[1] < 0xa0u) {
-			out[used++] = '?';
-			at++;
-		} else {
-			out[used++] = (char)*at;
+	while (text && *text != '\0' && used + 3u < size) {
+		length = *text == '\n' || *text == '\t' ? 0u : ncfg_text_control(text);
+		out[used++] = length ? '?' : *text;
+		if (*text == '\n' && text[1] != '\0' && text[1] != '\t') {
+			out[used++] = '\t';
 		}
-		at++;
+		text += length ? length : 1u;
 	}
 	out[used] = '\0';
 }
