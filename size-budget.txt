@@ -1271,4 +1271,9 @@ netcfgd
 # 0c73de22 without tables for unwinding (10.1171). With them 6,489,248: +261,488 on the
 # 6,227,760 above, fuzznet's alone -- its work done once by the best machine (tasks, about 70 kB),
 # and more of messages and of the journal -- and the tables 807,520 of it.
-total 5682000
+#
+# 2027-01-01, 6,057,000. 6,056,440 measured by a plain make built clean on the NAS, at fuzznet
+# 34ec27d8 (10.1194): +374,712 on the 5,681,728 above. About 13,000 is ours in files of their own, the
+# answer to why the internet is slow (10.1195) and the Wi-Fi switch (10.1196); nearly all the rest is fuzznet's 135 commits,
+# its `node/daemon.c` 7,000 lines changed of it: groups, pictures, the start file.
+total 6057000

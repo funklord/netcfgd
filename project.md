@@ -7244,6 +7244,23 @@ server changed less than a pass ago.
 `tests/live/slow.sh` (a router in a second namespace, its line made slow, lossy, its name servers dead) and
 `gui/tests/window_internet.cpp`. On no real card.
 
+## 10.1194 fuzznet 34ec27d8: a start that does not read the whole store {#fuzznet-34ec27d8}
+
+Status:  settled 2027-01-01
+Decides: fuzznet-34ec27d8
+
+fuzznet 0c73de22 to 34ec27d8, 135 commits. Nothing stored changes its layout.
+
+- **Taken for the start** (its secs 2261, 2281): the rows a start reads are in one file of the store,
+  `start/rows`, from the second start on, and what was let go shares rows. dl180g6-03 read its store
+  for six minutes after a boot, and nothing of its network could be asked meanwhile (10.1193).
+- **Two hosts that cannot open each other's frames** told each other so 32 times a second from its
+  sec 2245 to 2271; neither pin of ours had that, and this one has its end.
+- **An estate of hundreds**: the loop netcfgd shares is held for 3 s at the worst while a host catches
+  up, and was for 55 (its secs 2278, 2280).
+- **A host may leave its estate by its own word** (its sec 2256); `ncfg` and the window offer taking one
+  out, and not this yet.
+
 ## 10.1193 A node that does not answer has said nothing {#node-silent}
 
 Status:  settled 2027-01-01
