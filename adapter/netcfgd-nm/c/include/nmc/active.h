@@ -34,6 +34,9 @@ int nmc_active_exists(const nmc_device_slot_t *slot);
 int nmc_active_profile_of(const nmc_device_slot_t *slot, nmc_profile_kind_t *kind, char *id,
     size_t id_size);
 
+/* Its `Type`, which the manager's `PrimaryConnectionType` is too. "" where it has no profile. */
+const char *nmc_active_type_of(const nmc_device_slot_t *slot);
+
 /* The subtree's resolve, which is the device store's filtered by the above. */
 void *nmc_active_resolve_for_bus(const char *tail, void *context);
 

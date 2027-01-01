@@ -200,13 +200,11 @@ static int say_uuid(DBusMessageIter *into, void *object, char *err, size_t err_s
  * what NM calls a wired connection even over a bridge: the type describes the
  * PROFILE's medium and NM has no type for "whatever this device is".
  */
-static int say_type(DBusMessageIter *into, void *object, char *err, size_t err_size)
+const char *nmc_active_type_of(const nmc_device_slot_t *slot)
 {
 	nmc_profile_kind_t kind;
 	char               id[256] = "";
 
-	(void)err;
-	(void)err_size;
 	/*
 	 * **The profile's medium and not the device's**, which is the same answer
 	 * for every case here and is the right question: NM's connection type
@@ -215,11 +213,17 @@ static int say_type(DBusMessageIter *into, void *object, char *err, size_t err_s
 	 * because that is what NM calls a wired profile, having no type for
 	 * "whatever this device happens to be".
 	 */
-	if (!nmc_active_profile_of(object, &kind, id, sizeof(id))) {
-		return put_string(into, "");
+	if (!nmc_active_profile_of(slot, &kind, id, sizeof(id))) {
+		return "";
 	}
-	return put_string(into,
-	    kind == NMC_PROFILE_NETWORK ? "802-11-wireless" : "802-3-ethernet");
+	return kind == NMC_PROFILE_NETWORK ? "802-11-wireless" : "802-3-ethernet";
+}
+
+static int say_type(DBusMessageIter *into, void *object, char *err, size_t err_size)
+{
+	(void)err;
+	(void)err_size;
+	return put_string(into, nmc_active_type_of(object));
 }
 
 static int say_state(DBusMessageIter *into, void *object, char *err, size_t err_size)

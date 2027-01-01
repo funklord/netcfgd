@@ -1,5 +1,6 @@
 #!/bin/sh
-# A desktop's own Wi-Fi switch, and who may turn it (10.1198).
+# A desktop's own Wi-Fi switch, and who may turn it (10.1198); what a desktop is told its user
+# may do, and its main connection (10.1199).
 #
 # An applet of NetworkManager's turns Wi-Fi off by writing its `WirelessEnabled`.
 # This drives that on a private bus, as root, as somebody in the group the
@@ -80,10 +81,15 @@ export NCFG_CONFIG_DIR="$work/etc" NCFG_RUN_DIR="$work/run" NCFG_RESOLV_CONF="$w
 export NCFG_SYS_ROOT="$fake" NCFG_SYS_CLASS_NET="$fake/class/net" NCFG_RFKILL_DEV="$work/rfkill"
 
 ip link add radio0 type dummy || skip "cannot make a link here"
+ip link add wan0 type dummy
 cat > "$work/etc/netcfgd.conf" <<'CONF'
 global { control { laptop = "group:tty" } }
 device radio0 { wifi { } }
 interface radio0 { config = "null" }
+interface wan0 {
+	config = ["192.0.2.2/24"]
+	routes = ["default via 192.0.2.1"]
+}
 CONF
 
 "$build/netcfgd" > "$work/daemon.log" 2>&1 &
@@ -180,6 +186,31 @@ check "the group does not write the configuration" \
 	"$(setpriv --reuid 1000 --regid 1000 --groups "$gid" dbus-send --session --print-reply=literal \
 		--dest=$NM /org/freedesktop/NetworkManager/Settings $NM.Settings.ReloadConnections 2>&1 |
 		grep -c "needs netcfgd's .root. tier")" 1
+
+may() {
+	setpriv --reuid 1000 --regid 1000 $1 dbus-send --session --print-reply --dest=$NM \
+		/org/freedesktop/NetworkManager $NM.GetPermissions 2>&1 | tr -d ' \n' |
+		grep -o "$2\"string\"[a-z]*" | sed 's/.*"//'
+}
+check "somebody in the group is told they may turn Wi-Fi off" \
+	"$(may "--groups $gid" enable-disable-wifi)" yes
+check "  and join networks" "$(may "--groups $gid" network-control)" yes
+check "  and not change the configuration" "$(may "--groups $gid" settings.modify.system)" no
+check "somebody outside it that they may not" "$(may --clear-groups enable-disable-wifi)" no
+
+primary=$(until_is PrimaryConnectionType 802-3-ethernet)
+check "the main connection is the one with the way out" "$primary" 802-3-ethernet
+path=$(get PrimaryConnection | sed 's/^object path //')
+check "  which is wan0's" \
+	"$(dbus-send --session --print-reply=literal --dest=$NM "$path" \
+		org.freedesktop.DBus.Properties.Get string:$NM.Connection.Active string:Id 2>&1 |
+		sed 's/^ *variant *//;s/ *$//')" wan0
+sed -i "/routes = /d" "$work/etc/netcfgd.conf"
+"$build/ncfg" apply > "$work/apply.log" 2>&1 || true
+check "  and none once there is none" "$(until_is PrimaryConnection "/" | tr -d ' ')" "/"
+check "a desktop may ask how the internet is" \
+	"$(dbus-send --session --print-reply=literal --dest=$NM /org/freedesktop/NetworkManager \
+		$NM.CheckConnectivity 2>&1 | grep -c 'uint32 [0-4]')" 1
 
 if [ "$failures" -eq 0 ]; then
 	echo "nm_wifi_switch.sh: all checks passed"

@@ -149,6 +149,14 @@ check_saying() {
 	fi
 }
 
+# What a refusal says: DEST PATH METHOD [ARGUMENT]... By dbus-send, since elogind's
+# busctl exits 1 on an error and prints nothing of it.
+answer_of() {
+	asked=$1
+	shift
+	dbus-send --session --print-reply --reply-timeout=20000 "--dest=$asked" "$@" 2>&1
+}
+
 mkdir -p "$work/etc/secrets" "$work/ctrl"
 printf 'hunter2hunter2' > "$work/etc/secrets/home"
 chmod 600 "$work/etc/secrets/home"
@@ -372,6 +380,14 @@ field() { devices | awk -F: -v want="$1" '$1 == want { print $2 ":" $3 }'; }
 kernel_links=$(ip -o link show | wc -l)
 check "nmcli sees every link netcfgd reports" "$(devices | wc -l)" "$kernel_links"
 
+# What nmcli makes of it: root here, so every permission there is a call for (10.1199).
+check "nmcli is told who may turn Wi-Fi off" \
+	"$(nmcli --terse --fields PERMISSION,VALUE general permissions 2>&1 |
+		grep -c '^org.freedesktop.NetworkManager.enable-disable-wifi:yes$')" 1
+check "and asks how the internet is" \
+	"$(nmcli --terse networking connectivity check 2>&1 |
+		grep -cE '^(unknown|none|portal|limited|full)$')" 1
+
 check "a dummy is generic, and says what it really is" "$(field probe0)" "dummy:connected"
 check "the loopback is a loopback, not an ethernet" "$(field lo | cut -d: -f1)" "loopback"
 
@@ -517,9 +533,9 @@ else
 	# served here -- is the call failing, and the preceding check establishes
 	# that the same property on a real bridge succeeds, so a shim serving
 	# `.Bridge` everywhere still fails this.
-	bridge_on_a_port=$(busctl --user --address="$address" get-property \
-		org.freedesktop.NetworkManager "$port_path" \
-		org.freedesktop.NetworkManager.Device.Bridge Slaves 2>&1) && refused=no ||
+	bridge_on_a_port=$(answer_of org.freedesktop.NetworkManager "$port_path" \
+		org.freedesktop.DBus.Properties.Get \
+		string:org.freedesktop.NetworkManager.Device.Bridge string:Slaves) && refused=no ||
 		refused=yes
 	check "a dummy that is nobody's master has no interface saying otherwise" \
 		"$refused" "yes"
@@ -863,9 +879,9 @@ else
 		check "a profile can be found by its uuid" \
 			"$([ -n "$conn_path" ] && echo found || echo missing)" "found"
 		check "and asking it for the passphrase is refused" \
-			"$(busctl --user --address="$address" call org.freedesktop.NetworkManager \
-				"$conn_path" org.freedesktop.NetworkManager.Settings.Connection \
-				GetSecrets s 802-11-wireless-security 2>&1 |
+			"$(answer_of org.freedesktop.NetworkManager "$conn_path" \
+				org.freedesktop.NetworkManager.Settings.Connection.GetSecrets \
+				string:802-11-wireless-security |
 				grep -c 'does not hand out secrets' || true)" "1"
 		check "and the passphrase is nowhere in what it does hand out" \
 			"$(busctl --user --address="$address" call org.freedesktop.NetworkManager \
@@ -1345,10 +1361,9 @@ PYEOF
 			org.freedesktop.NetworkManager GetDeviceByIpIface s radio0 2>/dev/null |
 			awk '{print $2}' | tr -d '"')
 		check "with no agent, the missing secret is netcfgd's own message" \
-			"$(timeout 20 busctl --user --address="$address" call \
-				org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
-				org.freedesktop.NetworkManager ActivateConnection ooo \
-				"$prompted_path" "$radio_dev" / 2>&1 |
+			"$(answer_of org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+				org.freedesktop.NetworkManager.ActivateConnection \
+				"objpath:$prompted_path" "objpath:$radio_dev" objpath:/ |
 				grep -c 'secret `Prompted` was not found' || true)" "1"
 	fi
 

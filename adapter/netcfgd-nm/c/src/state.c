@@ -258,8 +258,7 @@ int nmc_wifi_off(const ncfg_links_t *links, int which)
 	return radios > 0;
 }
 
-unsigned int nmc_metered(const ncfg_links_t *links, const ncfg_saved_networks_t *saved,
-    const char *interface)
+const ncfg_link_t *nmc_way_out(const ncfg_links_t *links)
 {
 	const ncfg_link_t *found = NULL;
 	int                best = -1;
@@ -269,16 +268,24 @@ unsigned int nmc_metered(const ncfg_links_t *links, const ncfg_saved_networks_t 
 		const ncfg_link_t *link = &links->items[at];
 		int                metric;
 
-		if (interface) {
-			if (link->name && strcmp(link->name, interface) == 0) {
-				found = link;
-			}
-			continue;
-		}
 		metric = link->default_route && !is_tunnel(link) ? way_out_metric(link) : -1;
 		if (metric >= 0 && (best < 0 || metric < best)) {
 			best = metric;
 			found = link;
+		}
+	}
+	return found;
+}
+
+unsigned int nmc_metered(const ncfg_links_t *links, const ncfg_saved_networks_t *saved,
+    const char *interface)
+{
+	const ncfg_link_t *found = interface ? NULL : nmc_way_out(links);
+	size_t             at;
+
+	for (at = 0; interface && links && at < links->count; at++) {
+		if (links->items[at].name && strcmp(links->items[at].name, interface) == 0) {
+			found = &links->items[at];
 		}
 	}
 	if (!found) {

@@ -179,6 +179,10 @@ const ncfg_saved_networks_t *nmc_state_saved(nmc_state_t *state);
  * cannot be asked: a menu that says Wi-Fi is off offers to turn it on. */
 int nmc_wifi_off(const ncfg_links_t *links, int which);
 
+/* The link the machine reaches the internet by, or NULL: under a tunnel that takes
+ * everything, the link the tunnel itself goes by. */
+const ncfg_link_t *nmc_way_out(const ncfg_links_t *links);
+
 /*
  * Whether what is sent is paid for by the amount (10.1185): over `interface`, or with NULL
  * over the link the machine reaches the internet by. `YES` for a network that says `metered`,

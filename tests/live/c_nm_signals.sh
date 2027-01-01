@@ -266,6 +266,8 @@ mkdir -p "$work/run/reported"
 printf 'metered=yes\n' > "$work/run/reported/sig0"
 awaits '[ "$(manager_metered)" = 3 ]' || true
 check "with the lease of a phone's hotspot it is guessed to be" "$(manager_metered)" 3
+# Within a few of its looks, however many links there are: the manager is in each of
+# them, where it had to wait for every device's turn (10.1199).
 awaits '[ "$(told_metered)" -gt 0 ]' || true
 check "  and those listening are told unasked" \
 	"$([ "$(told_metered)" -gt 0 ] && echo yes || echo no)" yes

@@ -439,12 +439,55 @@ static int say_no_path(DBusMessageIter *into, void *object, char *err, size_t er
 	return say_path(into, "/");
 }
 
-static int say_no_type(DBusMessageIter *into, void *object, char *err, size_t err_size)
+/*
+ * The activation the machine reaches the internet by (10.1199), which a desktop
+ * draws its icon from: with none named, one that is online is drawn as off.
+ * NULL where there is no way out, or it is by a link with no profile to name.
+ */
+static const nmc_device_slot_t *primary_slot(nmc_state_t *state)
 {
-	(void)object;
+	nmc_store_t       *store = state ? (nmc_store_t *)state->store : NULL;
+	const ncfg_link_t *out = state ? nmc_way_out(nmc_state_links(state)) : NULL;
+	const char        *names[256];
+	size_t             count;
+	size_t             at;
+
+	if (!store || !out || !out->name) {
+		return NULL;
+	}
+	count = nmc_store_enumerate_for_bus(names, sizeof(names) / sizeof(names[0]), store);
+	for (at = 0u; at < count; at++) {
+		const nmc_device_slot_t *slot = nmc_store_resolve(store, names[at]);
+
+		if (slot && slot->name && strcmp(slot->name, out->name) == 0) {
+			return nmc_active_exists(slot) ? slot : NULL;
+		}
+	}
+	return NULL;
+}
+
+static int say_primary(DBusMessageIter *into, void *object, char *err, size_t err_size)
+{
+	const nmc_device_slot_t *slot = primary_slot(object);
+	char                     path[96];
+
 	(void)err;
 	(void)err_size;
-	return say_string(into, "");
+	if (!slot) {
+		return say_path(into, "/");
+	}
+	(void)snprintf(path, sizeof(path), "/org/freedesktop/NetworkManager/ActiveConnection/%u",
+	    slot->number);
+	return say_path(into, path);
+}
+
+static int say_primary_type(DBusMessageIter *into, void *object, char *err, size_t err_size)
+{
+	const nmc_device_slot_t *slot = primary_slot(object);
+
+	(void)err;
+	(void)err_size;
+	return say_string(into, slot ? nmc_active_type_of(slot) : "");
 }
 
 /* ----------------------------------------------------------- the methods */
@@ -527,6 +570,85 @@ static int state_method(DBusConnection *connection, DBusMessage *call, DBusMessa
 	return say_state(&out, object, err, err_size);
 }
 
+/*
+ * What whoever asks may do (10.1199). An applet greys out what it is not told
+ * `yes` of, and everything where nothing answers, as nm-applet does its "Enable
+ * Wi-Fi". Never `auth`, which offers a password prompt: who holds a tier
+ * is the `control` block's to say, and no password changes it.
+ */
+static int get_permissions(DBusConnection *connection, DBusMessage *call, DBusMessage *reply,
+    void *object, char *err, size_t err_size)
+{
+	/* `NMC_TIER_*`, or one of these. */
+	enum { NOBODY = -1, ANYBODY = -2 };
+	static const struct {
+		const char *name;
+		int         tier;
+	} WHAT[] = {
+		{ "enable-disable-wifi", NMC_TIER_LAPTOP },
+		{ "network-control", NMC_TIER_LAPTOP },
+		{ "settings.modify.own", NMC_TIER_ROOT },
+		{ "settings.modify.system", NMC_TIER_ROOT },
+		{ "wifi.scan", ANYBODY },
+		/* What this shim has no call for, whoever asks. */
+		{ "enable-disable-network", NOBODY },
+		{ "enable-disable-wwan", NOBODY },
+		{ "enable-disable-wimax", NOBODY },
+		{ "enable-disable-statistics", NOBODY },
+		{ "enable-disable-connectivity-check", NOBODY },
+		{ "sleep-wake", NOBODY },
+		{ "wifi.share.protected", NOBODY },
+		{ "wifi.share.open", NOBODY },
+		{ "settings.modify.hostname", NOBODY },
+		{ "settings.modify.global-dns", NOBODY },
+		{ "reload", NOBODY },
+		{ "checkpoint-rollback", NOBODY }
+	};
+	DBusMessageIter out;
+	DBusMessageIter array;
+	char            why[NMC_ERROR_MAX] = "";
+	int             holds[2];
+	size_t          at;
+
+	(void)err;
+	(void)err_size;
+	holds[NMC_TIER_LAPTOP] =
+	    nmc_permitted(connection, call, object, NMC_TIER_LAPTOP, why, sizeof(why));
+	holds[NMC_TIER_ROOT] = nmc_permitted(connection, call, object, NMC_TIER_ROOT, why, sizeof(why));
+	dbus_message_iter_init_append(reply, &out);
+	if (!dbus_message_iter_open_container(&out, DBUS_TYPE_ARRAY, "{ss}", &array)) {
+		return 0;
+	}
+	for (at = 0u; at < sizeof(WHAT) / sizeof(WHAT[0]); at++) {
+		DBusMessageIter entry;
+		char            name[96];
+
+		(void)snprintf(name, sizeof(name), "org.freedesktop.NetworkManager.%s", WHAT[at].name);
+		if (!dbus_message_iter_open_container(&array, DBUS_TYPE_DICT_ENTRY, NULL, &entry) ||
+		    !say_string(&entry, name) ||
+		    !say_string(&entry, WHAT[at].tier == ANYBODY ||
+		            (WHAT[at].tier != NOBODY && holds[WHAT[at].tier])
+		        ? "yes" : "no") ||
+		    !dbus_message_iter_close_container(&array, &entry)) {
+			return 0;
+		}
+	}
+	return dbus_message_iter_close_container(&out, &array) ? 1 : 0;
+}
+
+/* A desktop asks as its sign-in window closes. netcfgd goes on probing by itself,
+ * so what it knows now is the answer, and a change is signalled as ever. */
+static int check_connectivity(DBusConnection *connection, DBusMessage *call, DBusMessage *reply,
+    void *object, char *err, size_t err_size)
+{
+	DBusMessageIter out;
+
+	(void)connection;
+	(void)call;
+	dbus_message_iter_init_append(reply, &out);
+	return say_connectivity(&out, object, err, err_size);
+}
+
 /* ------------------------------------------------------------ the tables */
 
 static const nmc_property_t PROPERTIES[] = {
@@ -538,8 +660,8 @@ static const nmc_property_t PROPERTIES[] = {
 	{ "AllDevices", "ao", NMC_READ, say_device_paths, NULL },
 	{ "Checkpoints", "ao", NMC_READ, say_checkpoints, NULL },
 	{ "ActiveConnections", "ao", NMC_READ, say_active_connections, NULL },
-	{ "PrimaryConnection", "o", NMC_READ, say_no_path, NULL },
-	{ "PrimaryConnectionType", "s", NMC_READ, say_no_type, NULL },
+	{ "PrimaryConnection", "o", NMC_READ, say_primary, NULL },
+	{ "PrimaryConnectionType", "s", NMC_READ, say_primary_type, NULL },
 	{ "ActivatingConnection", "o", NMC_READ, say_no_path, NULL },
 	{ "Startup", "b", NMC_READ, say_startup, NULL },
 	{ "NetworkingEnabled", "b", NMC_READ, say_networking_enabled, NULL },
@@ -811,6 +933,8 @@ static const nmc_method_t METHODS[] = {
 	{ "GetDeviceByIpIface", "s", "o", get_device_by_name },
 	{ "ActivateConnection", "ooo", "o", activate_connection },
 	{ "DeactivateConnection", "o", "", deactivate_connection },
+	{ "GetPermissions", "", "a{ss}", get_permissions },
+	{ "CheckConnectivity", "", "u", check_connectivity },
 	/* Lowercase, which is NM's spelling for this one and not a slip. */
 	{ "state", "", "u", state_method }
 };

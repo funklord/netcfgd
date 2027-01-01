@@ -48,12 +48,12 @@ typedef struct {
 	nmc_connections_t  *connections;
 	nmc_aps_t          *aps;
 	const nmc_object_t *manager;
-	/* Which object this tick looks at. See `beat`. */
+	/* Which device this tick looks at. See `beat`. */
 	size_t              cursor;
 } heartbeat_t;
 
 /*
- * **One object per tick, round-robin, and that is a defect fix rather than a
+ * **One device per tick, round-robin, and that is a defect fix rather than a
  * refinement.**
  *
  * This used to sweep everything every wake. With no cache, every property is
@@ -69,9 +69,15 @@ typedef struct {
  * taken on a loop that may already have been starving, which is why the
  * detector has a direct test and not only that observation.
  *
- * So a tick looks at ONE object and moves on. A full sweep takes as many
- * seconds as there are objects, which is the right trade for change
+ * So a tick looks at ONE device and moves on. A full sweep takes as many
+ * seconds as there are devices, which is the right trade for change
  * notification: a client learns within N seconds instead of never.
+ *
+ * **The manager is looked at in every tick** (10.1199): whether the machine is
+ * online, its Wi-Fi is off or the network is paid for is what a person is waiting
+ * to see, and it was told after every device had had its turn -- 31 seconds on a
+ * machine with nine links. Its two dozen properties share the lists this tick's
+ * window has fetched already.
  *
  * The real fix is one fetch per tick shared by every getter, which is the cache
  * `emit.rs` keeps -- and it belongs with the next slice rather than inside a
@@ -295,8 +301,7 @@ static void beat(void *context)
 	nmc_window_begin();
 	count = nmc_store_enumerate_for_bus(names, sizeof(names) / sizeof(names[0]),
 	    beat_on->store);
-	/* The manager is index 0 and each device follows it. */
-	if (beat_on->cursor > count) {
+	if (beat_on->cursor >= count) {
 		beat_on->cursor = 0u;
 	}
 	announce_membership(beat_on);
@@ -314,16 +319,11 @@ static void beat(void *context)
 			sweep(slot);
 		}
 	}
+	(void)nmc_watch_poll(beat_on->watch, beat_on->connection, beat_on->manager);
+	/* The manager's own state, which NM emits as one `u`. */
+	announce_state(beat_on, NMC_MANAGER_PATH, "org.freedesktop.NetworkManager",
+	    "manager.state", nmc_manager_state_now(beat_on->manager->data), 0);
 	which = beat_on->cursor++;
-	if (which == 0u) {
-		(void)nmc_watch_poll(beat_on->watch, beat_on->connection, beat_on->manager);
-		/* The manager's own state, which NM emits as one `u`. */
-		announce_state(beat_on, NMC_MANAGER_PATH, "org.freedesktop.NetworkManager",
-		    "manager.state", nmc_manager_state_now(beat_on->manager->data), 0);
-		nmc_window_end();
-		return;
-	}
-	which--;
 	if (which < count) {
 		char               path[96];
 		nmc_device_slot_t *slot = nmc_store_resolve(beat_on->store, names[which]);

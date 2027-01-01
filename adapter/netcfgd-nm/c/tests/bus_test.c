@@ -428,6 +428,7 @@ static void metered_is_the_way_outs(void)
 
 	check(nmc_metered(&links, &saved, NULL) == NMC_METERED_YES,
 	    "a metered network the machine goes out by is metered, a tunnel over it or not");
+	check(nmc_way_out(&links) == &items[1], "  which is the link the tunnel goes by");
 	check(nmc_metered(&links, &saved, "eth0") == NMC_METERED_GUESS_NO,
 	    "  while the cable beside it is not");
 	check(nmc_metered(&links, &saved, "wwan0") == NMC_METERED_GUESS_YES,
@@ -557,13 +558,11 @@ int main(void)
 		check(nmc_manager_interface.property_count == 24u,
 		    "the manager declares twenty-four properties, as NM's own does");
 		/* Two device getters, the name lookup every client resolves a
-		 * device through, the lowercase `state` older clients call, and the
-		 * activation pair -- the first writes this shim carries out, behind
-		 * the authorization gate this comment once said they were waiting
-		 * for. Both are here now, so the pair is whole and the number is
-		 * six. */
-		check(nmc_manager_interface.method_count == 6u,
-		    "and the six methods a libnm client reaches for");
+		 * device through, the lowercase `state` older clients call, the
+		 * activation pair, and what the caller may do and how the internet
+		 * is (10.1199). */
+		check(nmc_manager_interface.method_count == 8u,
+		    "and the eight methods a libnm client reaches for");
 		for (at = 0u; at < nmc_manager_interface.property_count; at++) {
 			const nmc_property_t *property = &nmc_manager_interface.properties[at];
 

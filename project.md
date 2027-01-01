@@ -7185,6 +7185,36 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1199 A desktop is told its main connection, and what its user may do {#nm-primary}
+
+Status:  settled 2027-01-01
+Decides: nm-primary
+
+Two things the NetworkManager shim left out, found while walking what a desktop asks it:
+
+- **`PrimaryConnection` was always none.** It is what GNOME and Plasma take the connection to draw
+  from. It is the activation of the link the machine reaches the internet by, which 10.1185 already
+  worked out for `Metered`: under a tunnel that takes everything, the link the tunnel goes by, as
+  NetworkManager has it. None where that link has no profile to name. `ActivatingConnection` stays
+  none, since netcfgd publishes no stages.
+- **`GetPermissions` was not served**, and nm-applet greys out *Enable Wi-Fi* unless it is told `yes`
+  (its `applet.c`), for root too. It is answered from the caller's own tiers, so what it says and
+  what a call then does are one judgement. What the shim has no call for is `no` to everybody, and
+  `auth`, which promises a password prompt, is never said.
+
+- **What is said of the whole machine is said within a second or two.** The shim looked at one object
+  a second in turn, the manager among them, so online, metered and Wi-Fi off came to a desktop after
+  every link had had its turn: 31 s with nine, measured. The manager is looked at each time now.
+
+`CheckConnectivity` answers what netcfgd knows now: it goes on probing by itself, and the change is
+signalled. Proved by `tests/live/nm_wifi_switch.sh` and, through a real `nmcli`, `tests/live/nm.sh`;
+not seen under a real desktop.
+
+**Not covered**: `CheckPermissions` is not sent when `control` changes, so an applet already running
+learns of it at its next start. **Open, and the holder's**: whether a VPN may be turned on and off from
+a desktop's own menu. 0036 keeps VPNs out of the shim, and GNOME shows no tray to put netcfgd's own
+switch (10.978) in; `ncfg tunnel up` and the window do it there today.
+
 ## 10.1198 A desktop's own Wi-Fi switch works {#nm-wifi-switch}
 
 Status:  settled 2027-01-01
