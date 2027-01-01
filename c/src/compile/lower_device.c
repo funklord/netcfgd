@@ -1187,6 +1187,13 @@ static void lower_modem(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			}
 			free(modem->resolvers);
 			modem->resolvers = text;
+		} else if (strcmp(assignment->key, "roaming") == 0) {
+			int flag = 0;
+
+			if (ncfg_as_bool(ctx, assignment->value, &flag)) {
+				modem->roaming.has = 1;
+				modem->roaming.value = flag;
+			}
 		} else if (strcmp(assignment->key, "pin") == 0) {
 			ncfg_secret_ref_t reference;
 

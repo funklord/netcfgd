@@ -79,7 +79,7 @@
 {"response":"secret","name":"cafe","value":"NOT-A-REAL-SECRET"}
 {"response":"error","message":"not permitted"}
 {"response":"secrets","secrets":[{"name":"cafe","stored":true,"used_by":["network Cafe"]},{"name":"campus","stored":false,"used_by":["network Campus"]},{"name":"old-vpn","stored":true}]}
-{"response":"modems","modems":[{"device":"wwan0","sim":["esim","socket"],"selected":"socket","apn":"im.cxn","cycle_pending":true,"cards":[{"source":"socket","iccid":"8946080023614318322"}]},{"device":"wwan1","sim":["socket"],"selected":"socket"}]}
+{"response":"modems","modems":[{"device":"wwan0","sim":["esim","socket"],"selected":"socket","apn":"im.cxn","cycle_pending":true,"cards":[{"source":"socket","iccid":"8946080023614318322"}]},{"device":"wwan1","sim":["socket"],"selected":"socket","roaming":"held"}]}
 {"response":"profiles","profiles":[{"name":"offline","shipped":true},{"name":"office","shipped":false}],"chosen":"office"}
 {"response":"configs","configs":[{"file":"netcfgd.conf","removable":false,"text":"global { }\n"},{"name":"wifi-home","file":"conf.d/wifi-home.conf","removable":true,"text":"network \"home\" { }\n"}]}
 {"response":"log","lines":[{"number":42,"at_ms":1798674675123,"level":"warning","subsystem":"dhcp/wan0","text":"no answer in 30 s; asking again"}]}

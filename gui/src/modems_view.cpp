@@ -22,7 +22,7 @@ namespace {
  * will not attach is exactly the person who needs them told apart -- and a
  * fallback that succeeded looks like a machine configured that way unless
  * something says otherwise. */
-QString state_of(const ncfg_modem_row &modem)
+QString source_state_of(const ncfg_modem_row &modem)
 {
 	if (modem.cycle_pending) {
 		return QStringLiteral("switching");
@@ -34,6 +34,25 @@ QString state_of(const ncfg_modem_row &modem)
 		return QStringLiteral("on its first choice");
 	}
 	return QString();
+}
+
+/* And whether it is on another operator's network, which is what an operator
+ * abroad asks first (10.1197). */
+QString state_of(const ncfg_modem_row &modem)
+{
+	QStringList said;
+	const QString source = source_state_of(modem);
+	if (modem.roaming == QLatin1String("held")) {
+		said << QCoreApplication::translate("ncfg_modems_view",
+		    "no data: on another operator's network");
+	} else if (!modem.roaming.isEmpty()) {
+		said << QCoreApplication::translate("ncfg_modems_view",
+		    "roaming on another operator's network");
+	}
+	if (!source.isEmpty()) {
+		said << source;
+	}
+	return said.join(QStringLiteral(", "));
 }
 
 /* The cards, one source per line, with the one the module is reading now
@@ -166,6 +185,6 @@ void ncfg_modems_view::show_read(bool ok, const QList<ncfg_modem_row> &found,
 	    tr("`nameservers` is whose the interface takes: the lease's, from the module's "
 	       "DHCP, or the context's, those the mobile network gave with the connection, "
 	       "which replace a lease's that answer nothing. The device's settings choose "
-	       "it."));
+	       "it, and whether data is used on another operator's network."));
 	emit reported(ncfg_counted(rows.size(), "modem", "modems"));
 }

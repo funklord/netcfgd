@@ -802,6 +802,7 @@ static void the_modems(void)
 	modems[1].sim.items = wwan1_sim;
 	modems[1].sim.count = 1u;
 	modems[1].selected = text_of("socket");
+	modems[1].roaming = text_of("held");
 	ncfg_buf_init(&out, 0);
 	one("modems", ncfg_daemon_modems_encode(modems, 2u, &out, err, sizeof(err)), &out, err);
 	ncfg_buf_free(&out);

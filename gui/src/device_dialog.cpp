@@ -177,6 +177,13 @@ const choice modem_resolvers[] = {
 	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "the cellular context's"), "context" },
 };
 
+/* Mobile data on another operator's network (10.1197), as above. */
+const choice modem_roaming[] = {
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "Default (allowed)"), "" },
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "allowed"), "yes" },
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "not allowed"), "no" },
+};
+
 const choice powersaves[] = {
 	{ "the driver's default", "default" },
 	{ "on: spares the battery", "on" },
@@ -774,6 +781,12 @@ QString ncfg_device_block(const QString &name, const ncfg_device_config &setting
 		/* The secret's name, never a PIN (10.1045). */
 		if (!settings.sim_pin.isEmpty()) {
 			body << QStringLiteral("\t\tpin = \"@secret:%1\"").arg(settings.sim_pin);
+		}
+		/* Only where chosen: empty follows the default, which allows it. */
+		if (!settings.roaming.isEmpty()) {
+			body << (settings.roaming == QLatin1String("yes")
+			             ? QStringLiteral("\t\troaming = true")
+			             : QStringLiteral("\t\troaming = false"));
 		}
 		/* Only where chosen: empty follows the default, the lease's. */
 		if (!settings.resolvers.isEmpty()) {
@@ -1416,6 +1429,16 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	    "helper enters it only while more than one try remains, and never again once refused "
 	    "until the secret is set anew."));
 	cellular->addRow(QStringLiteral("SIM PIN secret"), sim_pin);
+	roaming = new qtkit_combo_box(this);
+	roaming->setObjectName(QStringLiteral("device_modem_roaming"));
+	fill(roaming, modem_roaming, sizeof(modem_roaming) / sizeof(modem_roaming[0]));
+	cellular->addRow(tr("data abroad"), roaming);
+	auto *roaming_note = new QLabel(tr("Whether mobile data is used on another operator's "
+	    "network, where it may cost a lot. A SIM made for machines is often on another's "
+	    "everywhere, and then needs it."), this);
+	roaming_note->setObjectName(QStringLiteral("device_modem_roaming_note"));
+	roaming_note->setWordWrap(true);
+	cellular->addRow(QString(), roaming_note);
 	/* 10.1103: an ECM module's DHCP often names nameservers on its own subnet
 	 * that answer nothing, while the working ones come with the context. */
 	resolvers = new qtkit_combo_box(this);
@@ -1754,6 +1777,7 @@ void ncfg_device_dialog::load()
 		apn->setText(existing.apn);
 		sim_pin->setText(existing.sim_pin);
 		select(resolvers, existing.resolvers);
+		select(roaming, existing.roaming);
 	}
 
 	if (!existing.unmodelled.isEmpty()) {
@@ -1901,6 +1925,7 @@ QString ncfg_device_dialog::block_text() const
 	settings.apn = apn->text().trimmed();
 	settings.sim_pin = sim_pin->text().trimmed();
 	settings.resolvers = resolvers->currentData().toString();
+	settings.roaming = roaming->currentData().toString();
 	return ncfg_device_block(name->text().trimmed(), settings);
 }
 

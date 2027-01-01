@@ -199,6 +199,8 @@ private:
 	QLineEdit *sim_pin;
 	/* `resolvers`: Default, the lease's, or the context's (10.1103). */
 	QComboBox *resolvers;
+	/* `roaming`: Default, allowed, or refused (10.1197). */
+	QComboBox *roaming;
 
 	QLabel      *note;
 	QPushButton *save_button;

@@ -854,6 +854,9 @@ typedef struct {
 	ncfg_proto_str_t             selected;
 	ncfg_proto_str_t             apn;
 	unsigned char                cycle_pending;
+	/* `yes` on another operator's network, `held` kept from it there by
+	 * `roaming = false`; absent at home (10.1197). */
+	ncfg_proto_str_t             roaming;
 	/* One per source a helper has actually reported a card for -- not one per
 	 * listed source, because the only way to learn what is in the other
 	 * socket is to switch to it. */

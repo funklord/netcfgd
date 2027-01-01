@@ -1327,7 +1327,9 @@ static const ncfg_field_t observed_report_fields[] = {
 	{ .name = "aftr", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
 	    .offset = offsetof(ncfg_observed_report_t, aftr) },
 	{ .name = "metered", .kind = NCFG_F_BOOL, .flags = NCFG_FF_OMIT_FALSE,
-	    .offset = offsetof(ncfg_observed_report_t, metered) }
+	    .offset = offsetof(ncfg_observed_report_t, metered) },
+	{ .name = "roaming", .kind = NCFG_F_STR, .flags = NCFG_FF_OMIT_EMPTY,
+	    .offset = offsetof(ncfg_observed_report_t, roaming) }
 };
 static const ncfg_type_t observed_report_type = TYPE("interface report", observed_report_fields);
 

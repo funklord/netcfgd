@@ -7185,6 +7185,35 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1197 Mobile data on another operator's network can be refused {#modem-roaming}
+
+Status:  settled 2027-01-01
+Decides: modem-roaming
+
+A modem registers on whatever network takes it, and `+CGREG` stat 5, MBIM's `roaming`, was read as
+registered and connected like any other. A laptop that crosses a border could run up a bill without
+a word. Every phone asks; nothing here could say no, or even say that it roamed.
+
+`modem { roaming = false }` refuses it. **Left out, roaming is used, as before**: a SIM made for
+machines is often at home on no network at all, and refusing by default would cut those off at an
+upgrade, with nobody there. What changes for everyone is that it is said: `ncfg modem`, the modems tab
+and a warning in the log at each change.
+
+- **The helper holds it back**, since only it speaks to the modem: netcfgd publishes `roaming=no`
+  beside the APN (0152), and the helper reports `roaming=yes` or `held` in a fragment of its own
+  (`doc/interface-report.md`).
+- **An AT module dials by itself as it registers**, so its context is taken down rather than merely
+  not put up; one that will not let its last context go is detached (`+CGATT=0`), and tries again
+  each quarter of an hour. One that lets go of neither is named in the log as still connected. Up to
+  two seconds of traffic pass before the helper sees it.
+- **Held is not a failure**: the helper goes on watching, and connects on the modem's own network.
+  A connection that stands when the modem comes to another network is ended.
+- *Why am I offline* names it, rather than the cable.
+
+Not covered: a hull modem that roams (none does), and a modem ModemManager runs, which has its own
+setting. Proved by `tests/live/modem_roaming.sh` on the fakes of the three helpers, and on no real
+module.
+
 ## 10.1196 Wi-Fi is turned on and off by who asks {#wifi-switch}
 
 Status:  settled 2027-01-01

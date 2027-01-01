@@ -411,7 +411,8 @@ static int decode_modems(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_resp
 		    !ncfg_proto_get_str(dec, entry, "selected", 0, one, &items[at].selected) ||
 		    !ncfg_proto_get_str(dec, entry, "apn", 0, one, &items[at].apn) ||
 		    !ncfg_proto_get_bool(dec, entry, "cycle_pending", 0, 0, one,
-		        &items[at].cycle_pending)) {
+		        &items[at].cycle_pending) ||
+		    !ncfg_proto_get_str(dec, entry, "roaming", 0, one, &items[at].roaming)) {
 			return 0;
 		}
 		/* Not one per listed source: a source netcfgd has never been on

@@ -177,6 +177,15 @@ static void the_address_and_the_route(void)
 	    NCFG_STEP_ADDRESS, "eth0", "nothing is asking for one", "ncfg apply");
 	answers("a link the configuration gives no address", "interface eth0 {\n}\n", WORKING_LINK,
 	    NCFG_STEP_ADDRESS, "eth0", "the configuration gives it no address", "config = \"dhcp\"");
+	/* A modem's own configuration keeps it offline (10.1197), which is neither
+	 * the cable's fault nor the network's. */
+	answers("a modem kept from another operator's network",
+	    "device wwan0 {\n\tmodem {\n\t\troaming = false\n\t}\n}\n"
+	    "interface wwan0 {\n\tconfig = \"dhcp\"\n}\n",
+	    "\"links\":[" LINK("wwan0", 2, true, false, "") "]"
+	    ",\"reports\":[{\"interface\":\"wwan0\",\"addresses\":[],\"gateways\":[],"
+	    "\"nameservers\":[],\"roaming\":\"held\"}]", NCFG_STEP_LINK, "wwan0",
+	    "another operator's network", "roaming = true");
 	answers("a lease that names no router", WIRED, WORKING_LINK WORKING_ADDRESS,
 	    NCFG_STEP_ROUTE, "eth0", "knows no router", "named no router");
 	answers("an address written by hand without a router",

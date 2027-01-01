@@ -1231,6 +1231,9 @@ typedef struct {
 	 * been cycled yet -- the difference between "netcfgd wants the other
 	 * SIM" and "the machine is on the other SIM". */
 	int    cycle_pending;
+	/* "yes" in use on another operator's network, "held" kept from it there by
+	 * `roaming = false`, "" at home (10.1197). */
+	char  *roaming;
 	/* The card seen in each source a helper has reported one for.
 	 *
 	 * Not one per entry in `sim`: a source netcfgd has never been on has no
@@ -2696,6 +2699,9 @@ typedef struct {
 	 * kept apart from "lease" so a form can follow the default rather than
 	 * pin it. */
 	char *resolvers;
+	/* Mobile data on another operator's network (10.1197): "yes", "no", or ""
+	 * where the document does not say, which allows it. */
+	char *roaming;
 	char *unmodelled;
 } ncfg_device_config_t;
 

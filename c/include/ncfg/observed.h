@@ -1271,6 +1271,9 @@ typedef struct {
 	char *aftr;
 	/* The lease came from a phone sharing its connection, which said so (10.1185). */
 	int   metered;
+	/* A modem on another operator's network, as its helper says: "yes", in use
+	 * there, or "held", kept from it by `roaming = false`. NULL at home (10.1197). */
+	char *roaming;
 } ncfg_observed_report_t;
 
 /* ------------------------------------------------------------------------ *

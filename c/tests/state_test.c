@@ -889,6 +889,12 @@ static void the_report_format_is_the_contract(void)
 	check(parsed("aftr=a b\naftr=-x\naftr=$(id)\n", &report) && !report.aftr,
 	    "and what could be no host's name is not");
 	ncfg_state_report_free(&report);
+	check(parsed("roaming=held\n", &report) && report.roaming &&
+	    strcmp(report.roaming, "held") == 0, "a modem kept from roaming is read");
+	ncfg_state_report_free(&report);
+	check(parsed("roaming=maybe\n", &report) && !report.roaming,
+	    "  and a word that is none of its two is not");
+	ncfg_state_report_free(&report);
 	/* One card and one source rather than a list: a second line is a writer
 	 * correcting itself within one file. */
 	check(parsed("iccid=8944\nsim=first\niccid=8945\n", &report) &&

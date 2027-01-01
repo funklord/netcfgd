@@ -77,6 +77,10 @@ parser.add_argument("--pin-tries", type=int, default=3)
 parser.add_argument("--no-cpinr", action="store_true")
 parser.add_argument("--puk", action="store_true")
 parser.add_argument("--attempts", default="")
+# On another operator's network while this file is there (10.1197), and a module
+# that will not take its last context down, as LTE ones may not.
+parser.add_argument("--roaming-while", default="")
+parser.add_argument("--keeps-context", action="store_true")
 args = parser.parse_args()
 if args.sim_pin:
 	state_locked, state_tries = True, args.pin_tries
@@ -174,21 +178,34 @@ while True:
 				'"%s","%s",,,,,1500\r\n\r\nOK\r\n' % (grant, first, second)
 			)
 	elif line == "AT+CGREG?":
-		answer("\r\n+CGREG: 0,1\r\n\r\nOK\r\n")
+		roams = args.roaming_while and os.path.exists(args.roaming_while)
+		answer("\r\n+CGREG: 0,%d\r\n\r\nOK\r\n" % (5 if roams else 1))
+	elif line == "AT+CGACT=0,1":
+		if args.keeps_context:
+			answer("\r\n+CME ERROR: 151\r\n")
+		else:
+			state["down"] = True
+			answer("\r\nOK\r\n")
+	elif line in ("AT+CGATT=0", "AT+CGATT=1"):
+		state["down"] = line.endswith("0")
+		answer("\r\nOK\r\n")
 	elif line == "AT+CGATT?":
 		up = (state["apn"] or args.lte_no_autoconnect) and not args.never_attach
+		up = up and not state.get("down")
 		answer("\r\n+CGATT: %d\r\n\r\nOK\r\n" % (1 if up else 0))
 	elif line == "AT+CGACT?":
 		if args.lte_no_autoconnect:
 			active = state.get("activated", False)
 		else:
 			active = bool(state["apn"]) and not args.never_attach
+		active = active and not state.get("down")
 		answer("\r\n+CGACT: 1,%d\r\n\r\nOK\r\n" % (1 if active else 0))
 	elif line == "AT+CGACT=1,1":
 		if args.never_attach:
 			answer("\r\n+CME ERROR: 133\r\n")
 		else:
 			state["activated"] = True
+			state["down"] = False
 			answer("\r\nOK\r\n")
 	elif line in ("AT+CCID", "AT+QCCID"):
 		answer("\r\n+CCID: %s\r\n\r\nOK\r\n" % args.iccid)

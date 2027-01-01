@@ -2218,7 +2218,8 @@ static void a_modem_carries_the_card_read_in_each_source(void)
 	     "\"selected\":\"socket\",\"apn\":\"im.cxn\",\"cycle_pending\":true,"
 	     "\"cards\":[{\"source\":\"esim\",\"iccid\":\"8946111\"},"
 	     "{\"source\":\"socket\",\"iccid\":\"8946222\"}]},"
-	     "{\"device\":\"wwan1\",\"sim\":[\"socket\"],\"selected\":\"socket\"}]}\n");
+	     "{\"device\":\"wwan1\",\"sim\":[\"socket\"],\"selected\":\"socket\","
+	     "\"roaming\":\"held\"}]}\n");
 	if (!staged_open(&staged, "a modem list can be staged", answers)) {
 		return;
 	}
@@ -2232,6 +2233,8 @@ static void a_modem_carries_the_card_read_in_each_source(void)
 			equals("and the source in use", modems.items[0].selected, "socket");
 			ok("and the pending flag", modems.items[0].cycle_pending != 0, "");
 			ok("both sources are listed", modems.items[0].sim_count == 2, "");
+			equals("a modem at home says nothing of roaming", modems.items[0].roaming, "");
+			equals("and one kept from it does", modems.items[1].roaming, "held");
 
 			ok("both cards come back", modems.items[0].card_count == 2, "");
 			if (modems.items[0].card_count == 2) {

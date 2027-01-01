@@ -307,6 +307,8 @@ struct ncfg_modem_row {
 	/* netcfgd has moved the selection and the link has not been cycled yet:
 	 * it wants the other SIM rather than being on it. */
 	bool        cycle_pending = false;
+	/* "yes" on another operator's network, "held" kept from it, or empty. */
+	QString     roaming;
 	/* Not one per entry in `sim`: a source netcfgd has never been on has no
 	 * card, because learning what is in the other socket costs a switch. */
 	QList<ncfg_sim_card> cards;
@@ -1313,6 +1315,9 @@ struct ncfg_device_config {
 	/* "lease", "context", or empty where the document does not say, which
 	 * follows the default -- the lease's (10.1103). */
 	QString resolvers;
+	/* "yes", "no", or empty where the document does not say, which allows
+	 * data on another operator's network (10.1197). */
+	QString roaming;
 	QString unmodelled;
 };
 

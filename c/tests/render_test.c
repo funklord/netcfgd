@@ -2286,6 +2286,10 @@ static void a_modem_policy_round_trips(void)
 	    "and so does a single-SIM board");
 	round_trips("device wwan0 {\n\tmodem {\n\t\tapn = \"im.cxn\"\n\t\tpin = \"@secret:simpin\"\n"
 	    "\t}\n}\n", "and a SIM's PIN, as its reference (10.1045)");
+	round_trips("device wwan0 {\n\tmodem {\n\t\troaming = false\n\t}\n}\n",
+	    "and a modem kept from roaming (10.1197)");
+	round_trips("device wwan0 {\n\tmodem {\n\t\troaming = true\n\t}\n}\n",
+	    "  and one that may, said");
 
 	one = rendering_of("device wwan0 { modem { sim = \"socket\" } }\n");
 	check(holds(one, "\t\tsim = \"socket\"\n"),

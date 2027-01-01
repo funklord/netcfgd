@@ -233,6 +233,34 @@ unlock_sim() {
 	return 1
 }
 
+# Register, and say whose network it is: `roams` is 1 on another operator's.
+# In a subshell, as `pinstate` is, so the transaction id is moved on here.
+roams=0
+ask_registration() {
+	status=0
+	said=$(umbim registration 2>/dev/null) || status=$?
+	tid=$((tid + 1))
+	roams=0
+	case $said in
+	*registerstate:*[Rr]oaming*) roams=1 ;;
+	esac
+	return "$status"
+}
+
+# Tell netcfgd that the modem roams: `yes`, in use, or `held`, kept from it
+# by `modem { roaming = false }` (project.md 10.1197). Nothing at home.
+report_roaming() {
+	directory="$run_dir/reported.d/$interface"
+	if [ -z "$1" ]; then
+		rm -f "$directory/modem-roaming" 2>/dev/null || true
+		return 0
+	fi
+	mkdir -p "$directory" 2>/dev/null || return 0
+	printf '# %s, written by netcfgd-modem-umbim\nroaming=%s\n' "$interface" "$1" \
+		> "$directory/.modem-roaming.tmp" 2>/dev/null || return 0
+	mv -f "$directory/.modem-roaming.tmp" "$directory/modem-roaming" 2>/dev/null || true
+}
+
 # The order is OpenWrt's. Each step is allowed to fail loudly rather than being
 # retried here: a modem that will not register is not a modem that registers if
 # asked twice in the same second, and netcfgd's own probe is what decides
@@ -247,9 +275,20 @@ bring_up() {
 	fi
 	unlock_sim || exit 1
 	for step in subscriber registration attach; do
-		if ! umbim "$step" > /dev/null; then
+		if [ "$step" = registration ]; then
+			ask_registration
+		else
+			umbim "$step" > /dev/null
+		fi || {
 			echo "netcfgd-modem-umbim: $step failed on $device" >&2
 			exit 1
+		}
+		if [ "$roams" -eq 1 ] && [ "$(published roaming)" = no ]; then
+			echo "netcfgd-modem-umbim: $interface is on another operator's network, and" >&2
+			echo "netcfgd-modem-umbim:   \`roaming = false\`: no data until it is on its own" >&2
+			empty_report
+			report_roaming held
+			return 3
 		fi
 	done
 
@@ -284,6 +323,12 @@ bring_up() {
 
 	printf '# %s via %s, %s\n%s\n' "$interface" "$apn" \
 		"$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$body" | write_report
+	if [ "$roams" -eq 1 ]; then
+		echo "netcfgd-modem-umbim: $interface is on another operator's network (roaming)" >&2
+		report_roaming yes
+	else
+		report_roaming ""
+	fi
 }
 
 # Emptying the report rather than deleting it: netcfgd reads an empty report as
@@ -306,10 +351,31 @@ monitor)
 	# netcfgd keeps an address and a default route on a modem that is gone, and
 	# a default route down a dead modem black-holes traffic another interface
 	# would have carried.
-	bring_up
+	# 3 is held back for roaming: watched here until the modem is on its own
+	# network, or the configuration says otherwise.
+	result=0
+	bring_up || result=$?
+	while [ "$result" -eq 3 ]; do
+		sleep "$interval"
+		ask_registration || continue
+		[ "$roams" -eq 1 ] && [ "$(published roaming)" = no ] && continue
+		result=0
+		bring_up || result=$?
+	done
+	[ "$result" -eq 0 ] || exit "$result"
 	while true; do
 		sleep "$interval"
-		if ! umbim registration > /dev/null 2>&1; then
+		registered=1
+		ask_registration || registered=0
+		if [ "$roams" -eq 1 ] && [ "$(published roaming)" = no ]; then
+			echo "netcfgd-modem-umbim: $interface came to another operator's network, and" >&2
+			echo "netcfgd-modem-umbim:   \`roaming = false\`: its connection is ended" >&2
+			umbim disconnect > /dev/null 2>&1 || true
+			empty_report
+			report_roaming held
+			exit 1
+		fi
+		if [ "$registered" -eq 0 ]; then
 			echo "netcfgd-modem-umbim: $interface lost its registration" >&2
 			empty_report
 			exit 1

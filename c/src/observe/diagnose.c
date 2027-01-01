@@ -630,6 +630,20 @@ static void past_the_link(const seen_t *seen, const char *name, const char *who,
  * The walk
  * ------------------------------------------------------------------------ */
 
+/* Whether the modem behind NAME is kept from another operator's network by its
+ * own configuration, as its helper reports (10.1197). */
+static int held_from_roaming(const ncfg_observed_t *observed, const char *name)
+{
+	size_t at;
+
+	for (at = 0; at < observed->report_count; at++) {
+		if (same(observed->reports[at].interface, name)) {
+			return same(observed->reports[at].roaming, "held");
+		}
+	}
+	return 0;
+}
+
 static void walk(const seen_t *seen, finding_t *out)
 {
 	const char                 *name = link_to_walk(seen);
@@ -647,6 +661,14 @@ static void walk(const seen_t *seen, finding_t *out)
 	(void)called(seen, name, who);
 	link = ncfg_observed_link(seen->observed, name);
 	out->step = broken_at(seen, name);
+	if ((out->step == NCFG_STEP_LINK || out->step == NCFG_STEP_ADDRESS ||
+	        out->step == NCFG_STEP_ROUTE) && held_from_roaming(seen->observed, name)) {
+		say(out->what, "%s is on another operator's network, and is set not to use data there.",
+		    who);
+		say(out->advice, "Use Wi-Fi or a cable, or allow it, which may cost a lot: `roaming = "
+		    "true` in the `modem` block of `device %s`.", name);
+		return;
+	}
 	switch (out->step) {
 	case NCFG_STEP_INTERFACE:
 		say(out->what, "%s is not there.", who);

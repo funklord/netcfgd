@@ -25,6 +25,7 @@
  *   the mistake.
  */
 #include "ncfg/daemon.h"
+#include "ncfg/log.h"
 
 #include "ncfg/state.h"
 
@@ -40,6 +41,10 @@ typedef struct {
 	char *iccid;
 } card_t;
 
+/* On which network a modem is: its own operator's, another's, or kept from
+ * another's by `roaming = false`. */
+enum roaming { ROAMING_NO, ROAMING_YES, ROAMING_HELD };
+
 /* What this module holds about one modem device. */
 typedef struct {
 	char   *name;
@@ -54,6 +59,8 @@ typedef struct {
 	 * once a plan carrying that cycle has been applied.
 	 */
 	int     pending;
+	/* What the modem's helper says of roaming, as last observed (10.1197). */
+	enum roaming roaming;
 	/* Set while `ncfg_sims_cycled` is deciding, and cleared before it returns.
 	 * A field rather than a value in `pending`, so nothing that reads `pending`
 	 * can ever see a third state. */
@@ -283,6 +290,10 @@ static int publish(const char *run_dir, const char *device, const char *sim,
 	 * lease's where this says so. */
 	if (policy->resolvers) {
 		ncfg_buf_addf(&body, "resolvers=%s\n", policy->resolvers);
+	}
+	/* Written where chosen (10.1197): the helper holds the modem back on `no`. */
+	if (policy->roaming.has) {
+		ncfg_buf_addf(&body, "roaming=%s\n", policy->roaming.value ? "yes" : "no");
 	}
 	if (ncfg_buf_failed(&body)) {
 		ncfg_buf_free(&body);
@@ -568,6 +579,7 @@ int ncfg_sims_observe(ncfg_sims_t *sims, const ncfg_document_t *document,
 		const char          *source = NULL;
 		device_t            *state;
 		size_t               which;
+		enum roaming         roaming = ROAMING_NO;
 
 		if (!device->modem || !device->name) {
 			continue;
@@ -577,8 +589,34 @@ int ncfg_sims_observe(ncfg_sims_t *sims, const ncfg_document_t *document,
 			    strcmp(reports[which].interface, device->name) == 0) {
 				iccid = reports[which].iccid;
 				source = reports[which].sim;
+				roaming = !reports[which].roaming ? ROAMING_NO
+				    : strcmp(reports[which].roaming, "held") == 0 ? ROAMING_HELD : ROAMING_YES;
 				break;
 			}
+		}
+		/* Before the card, which older helpers leave out, and said once at each
+		 * change, since it may cost money. */
+		state = device_find(sims, device->name);
+		if (!state && roaming != ROAMING_NO) {
+			state = device_for(sims, device->name, err, err_size);
+			if (!state) {
+				return 0;
+			}
+		}
+		if (state && state->roaming != roaming) {
+			if (roaming == ROAMING_NO) {
+				ncfg_log_emitf("modem", NCFG_LOG_INFO,
+				    "%s is on its own operator's network again", device->name);
+			} else if (roaming == ROAMING_HELD) {
+				ncfg_log_emitf("modem", NCFG_LOG_WARNING,
+				    "%s is on another operator's network, and carries no data there: its "
+				    "`roaming` is false", device->name);
+			} else {
+				ncfg_log_emitf("modem", NCFG_LOG_WARNING,
+				    "%s is on another operator's network, where data may cost more",
+				    device->name);
+			}
+			state->roaming = roaming;
 		}
 		/*
 		 * A report without a `sim` field contributes nothing. It is not an
@@ -765,6 +803,8 @@ int ncfg_sims_status(const ncfg_sims_t *sims, const ncfg_document_t *document,
 		/* Advanced but not yet cycled, which is "netcfgd wants the other SIM"
 		 * rather than "the machine is on it". */
 		one->cycle_pending = (unsigned char)(state && state->pending ? 1 : 0);
+		one->roaming = !state || state->roaming == ROAMING_NO ? ncfg_proto_str_none()
+		    : ncfg_proto_str(state->roaming == ROAMING_HELD ? "held" : "yes");
 		one->cards = cards;
 		one->card_count = card_count;
 	}

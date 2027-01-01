@@ -354,6 +354,63 @@ registered() {
 	return 1
 }
 
+# Whether the module is on another operator's network: stat 5 in any of the
+# three registers. LTE's own is `+CEREG`, and firmware on LTE may leave the
+# other two saying nothing.
+abroad() {
+	for register in CEREG CGREG CREG; do
+		answer=$(at "AT+$register?" || true)
+		case $answer in
+		*"+$register: "[0-9],5*) return 0 ;;
+		*"+$register: "[0-9],1*) return 1 ;;
+		esac
+	done
+	return 1
+}
+
+# **No data on another operator's network, where the device says so**
+# (`modem { roaming = false }`, project.md 10.1197). Said at every attach and
+# every look of `monitor`, since a module dials by itself as it registers and
+# a machine crosses a border while it is on.
+#
+# The context goes down first. An LTE module may refuse that for its last one,
+# and is then detached; it reads no register until it attaches again, so
+# `monitor` lets it try once a quarter of an hour, and takes it down again if
+# the network is still another's.
+detached=0
+hold_back() {
+	at "AT+CGACT=0,1" >/dev/null 2>&1 || true
+	if attached; then
+		at "AT+CGATT=0" >/dev/null 2>&1 || true
+		detached=1
+	fi
+	if attached; then
+		echo "netcfgd-modem-at: THE MODEM IS ROAMING AND WOULD NOT LET GO of its" >&2
+		echo "netcfgd-modem-at:   connection: data may be charged${interface:+ on $interface}" >&2
+		report_roaming yes
+		return 0
+	fi
+	echo "netcfgd-modem-at: on another operator's network, and \`roaming = false\`:" >&2
+	echo "netcfgd-modem-at:   no data until the modem is on its own again" >&2
+	report_roaming held
+}
+
+# Tell netcfgd that the modem roams: `yes`, in use, or `held`, kept from it.
+# A fragment of its own, which holds nothing else, so that it comes and goes
+# without touching the card's. Nothing at home.
+report_roaming() {
+	[ -n "$interface" ] || return 0
+	directory="$run_dir/reported.d/$interface"
+	if [ -z "$1" ]; then
+		rm -f "$directory/modem-roaming" 2>/dev/null || true
+		return 0
+	fi
+	mkdir -p "$directory" 2>/dev/null || return 0
+	printf '# %s, written by netcfgd-modem-at\nroaming=%s\n' "$interface" "$1" \
+		> "$directory/.modem-roaming.tmp" 2>/dev/null || return 0
+	mv -f "$directory/.modem-roaming.tmp" "$directory/modem-roaming" 2>/dev/null || true
+}
+
 # **A bearer up is context 1 active, not the packet service attached.** An
 # LTE module is attached from registration -- `+CGATT: 1` before anything is
 # asked -- with no context of ours active, so the ECM link has no carrier and
@@ -609,6 +666,10 @@ do_attach() {
 	deadline=$(( $(date +%s) + 60 ))
 	dial_at=$(( $(date +%s) + 20 ))
 	while [ "$(date +%s)" -lt "$deadline" ]; do
+		if [ "$(published roaming)" = no ] && abroad; then
+			hold_back
+			return 3
+		fi
 		if [ "$dialled" -eq 0 ] && [ "$(date +%s)" -ge "$dial_at" ] && ! attached; then
 			# `+CGACT` is the standard activate and is a no-op on a context
 			# that is already up, so racing a module that was about to dial
@@ -636,6 +697,13 @@ do_attach() {
 			rdp=$(granted 2>/dev/null || true)
 			in_use=$(printf '%s' "$rdp" | field 3)
 			echo "netcfgd-modem-at: attached${in_use:+ on $in_use}"
+			detached=0
+			if abroad; then
+				echo "netcfgd-modem-at:   on another operator's network (roaming)" >&2
+				report_roaming yes
+			else
+				report_roaming ""
+			fi
 			if [ -n "$apn" ] && [ -z "$in_use" ]; then
 				# Not silence about a matching APN: silence about an unknown
 				# one. A module whose firmware refuses `+CGCONTRDP`, or whose
@@ -740,9 +808,29 @@ attach)
 	do_attach
 	;;
 monitor)
-	do_attach || exit 1
+	# 3 is held back for roaming, which is the configuration's word and not a
+	# failure to start again from.
+	result=0
+	do_attach || result=$?
+	[ "$result" -eq 0 ] || [ "$result" -eq 3 ] || exit 1
+	again_at=$(( $(date +%s) + 900 ))
 	while :; do
 		sleep "$interval"
+		if [ "$detached" -eq 1 ]; then
+			[ "$(published roaming)" != no ] || [ "$(date +%s)" -ge "$again_at" ] || continue
+			again_at=$(( $(date +%s) + 900 ))
+			detached=0
+			at "AT+CGATT=1" >/dev/null 2>&1 || true
+			do_attach || true
+			continue
+		fi
+		if [ "$(published roaming)" = no ] && abroad; then
+			if attached; then
+				hold_back
+				again_at=$(( $(date +%s) + 900 ))
+			fi
+			continue
+		fi
 		if ! attached; then
 			echo "netcfgd-modem-at: bearer dropped${interface:+ on $interface}, re-attaching" >&2
 			do_attach || true
@@ -754,6 +842,7 @@ status)
 	at "AT+CMEE=2" >/dev/null 2>&1 || true
 	at "AT+CPIN?" || true
 	at "AT+CGREG?" || true
+	at "AT+CEREG?" || true
 	at "AT+CGATT?" || true
 	# Both, and in this order, because the pair is the point: `+CGDCONT?` is
 	# what was asked for and `+CGCONTRDP` is what the network granted. Reading

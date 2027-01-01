@@ -35,6 +35,7 @@
 #include <QLineEdit>
 #include <QMetaObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -237,6 +238,7 @@ int main(int argc, char **argv)
 	 * radio on netcfgd's own station beside one on the default backend. */
 	owned << qMakePair(QStringLiteral("device-wwan0"),
 	    QStringLiteral("device wwan0 {\n\tmodem {\n\t\tapn = \"im.cxn\"\n"
+	                   "\t\troaming = false\n"
 	                   "\t\tresolvers = \"context\"\n\t}\n}\n"));
 	owned << qMakePair(QStringLiteral("device-wwan1"),
 	    QStringLiteral("device wwan1 {\n\tmodem {\n\t\tapn = \"im.cxn\"\n\t}\n}\n"));
@@ -429,6 +431,11 @@ int main(int argc, char **argv)
 	          ? QStringLiteral("kept")
 	          : QStringLiteral("dropped"),
 	    QStringLiteral("kept"), "  with `resolvers` in its file");
+	check(read_file(work.path() + QStringLiteral("/etc/conf.d/device-wwan0.conf"))
+	              .contains(QStringLiteral("roaming = false"))
+	          ? QStringLiteral("kept")
+	          : QStringLiteral("dropped"),
+	    QStringLiteral("kept"), "  and kept from roaming, which a save must not undo");
 	{
 		ncfg_device_dialog dialog(&connection, QStringLiteral("wwan1"));
 		auto *choice = dialog.findChild<QComboBox *>(QStringLiteral("device_modem_resolvers"));
@@ -438,10 +445,10 @@ int main(int argc, char **argv)
 	check(save(&connection, QStringLiteral("wwan1"), work.path()), QStringLiteral("saved"),
 	    "  and saves as it was");
 	check(read_file(work.path() + QStringLiteral("/etc/conf.d/device-wwan1.conf"))
-	              .contains(QStringLiteral("resolvers"))
+	              .contains(QRegularExpression(QStringLiteral("resolvers|roaming")))
 	          ? QStringLiteral("pinned")
 	          : QStringLiteral("following"),
-	    QStringLiteral("following"), "  writing no `resolvers`, so it still follows");
+	    QStringLiteral("following"), "  writing neither `resolvers` nor `roaming`, so it still follows");
 	check(save(&connection, QStringLiteral("wlan3"), work.path()), QStringLiteral("saved"),
 	    "a radio on netcfgd's own station saves as it was");
 	{

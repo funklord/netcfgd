@@ -6545,6 +6545,7 @@ void ncfg_device_config_free(ncfg_device_config_t *config)
 	free(config->apn);
 	free(config->sim_pin);
 	free(config->resolvers);
+	free(config->roaming);
 	free(config->master);
 	free(config->bridge_vlans);
 	free(config->unmodelled);
@@ -7015,11 +7016,20 @@ int ncfg_client_device_config(ncfg_client_t *client, const char *device,
 		 * modem block back without it, and a save put the dead lease's
 		 * nameservers back. */
 		out->resolvers = member_text(doc, modem, "resolvers");
+		{
+			const uint32_t roams = ncfg_json_member(doc, modem, "roaming");
+
+			/* Absent and null alike: nobody said. */
+			out->roaming = dup_string(roams == NCFG_JSON_NONE ||
+			        ncfg_json_bool(doc, roams, 0) != ncfg_json_bool(doc, roams, 1)
+			    ? "" : ncfg_json_bool(doc, roams, 0) ? "yes" : "no");
+		}
 	} else {
 		out->sim = dup_string("");
 		out->apn = dup_string("");
 		out->sim_pin = dup_string("");
 		out->resolvers = dup_string("");
+		out->roaming = dup_string("");
 	}
 
 	/*
@@ -7064,7 +7074,8 @@ int ncfg_client_device_config(ncfg_client_t *client, const char *device,
 
 	int whole = out->on_unmanage && out->kind && out->mac && out->duplex && out->wol
 	    && out->wifi_backend && out->powersave && out->mac_policy && out->regdom
-	    && out->portal_check && out->sim && out->apn && out->resolvers && out->master && out->unmodelled;
+	    && out->portal_check && out->sim && out->apn && out->resolvers && out->roaming
+	    && out->master && out->unmodelled;
 	ncfg_json_free(doc);
 	if (!whole) {
 		set_error(err, err_size, "out of memory");
@@ -7682,6 +7693,7 @@ void ncfg_modems_free(ncfg_modems_t *modems)
 		free(modems->items[i].sim);
 		free(modems->items[i].selected);
 		free(modems->items[i].apn);
+		free(modems->items[i].roaming);
 		for (size_t j = 0; j < modems->items[i].card_count; j++) {
 			free(modems->items[i].cards[j].source);
 			free(modems->items[i].cards[j].iccid);
@@ -7737,6 +7749,7 @@ int ncfg_client_modems(ncfg_client_t *client, ncfg_modems_t *out, char *err,
 		out->items[i].apn = member_text(doc, entry, "apn");
 		out->items[i].cycle_pending =
 		    ncfg_json_bool(doc, ncfg_json_member(doc, entry, "cycle_pending"), 0);
+		out->items[i].roaming = member_text(doc, entry, "roaming");
 
 		/* Before `sim`, because the loop below `continue`s on a modem
 		 * block that lists no source -- an ordinary configuration, an APN

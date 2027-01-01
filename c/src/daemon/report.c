@@ -586,6 +586,7 @@ int ncfg_daemon_modems_encode(const ncfg_proto_modem_t *modems, size_t count, nc
 		if (modem->cycle_pending) {
 			ncfg_json_write_member_bool(&writer, "cycle_pending", 1);
 		}
+		member_str(&writer, "roaming", modem->roaming);
 		if (modem->card_count > 0u) {
 			ncfg_json_write_key(&writer, "cards");
 			ncfg_json_write_array_begin(&writer);

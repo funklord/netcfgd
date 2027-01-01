@@ -535,6 +535,16 @@ int main(int argc, char **argv)
 		check(ncfg_device_block(QStringLiteral("wwan0"), modem)
 		          .contains(QStringLiteral("\t\tresolvers = \"lease\"")),
 		    "  and so is the lease's, chosen, apart from the default it equals today");
+		check(!ncfg_device_block(QStringLiteral("wwan0"), modem).contains(QStringLiteral("roaming")),
+		    "a modem following the default writes no roaming (10.1197)");
+		modem.roaming = QStringLiteral("no");
+		check(ncfg_device_block(QStringLiteral("wwan0"), modem)
+		          .contains(QStringLiteral("\t\troaming = false")),
+		    "  and one kept from it does");
+		modem.roaming = QStringLiteral("yes");
+		check(ncfg_device_block(QStringLiteral("wwan0"), modem)
+		          .contains(QStringLiteral("\t\troaming = true")),
+		    "  and one allowed it by choice");
 	}
 
 	/* `auto` is what an absent backend compiles to, so it is not written as

@@ -1165,6 +1165,10 @@ static void render_modem(const ncfg_modem_policy_t *modem, ncfg_buf_t *body)
 		ncfg_render_quote_secret(body, modem->pin);
 		ncfg_buf_add_char(body, '\n');
 	}
+	if (modem->roaming.has) {
+		ncfg_buf_add_text(body, modem->roaming.value ? "\t\troaming = true\n"
+		                                             : "\t\troaming = false\n");
+	}
 	if (modem->resolvers) {
 		ncfg_buf_add_text(body, "\t\tresolvers = ");
 		ncfg_render_quote(body, modem->resolvers);

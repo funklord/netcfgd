@@ -257,10 +257,45 @@ unlock_sim() {
 }
 
 # Connect the bearer and write what the network gave us.
+# Whether the module is on another operator's network, as MBIM says it.
+abroad() {
+	mbim --query-registration-state 2>/dev/null \
+		| sed -n "s/^[[:space:]]*[Rr]egister [Ss]tate: '\(.*\)'\$/\1/p" \
+		| grep -qx roaming
+}
+
+# Tell netcfgd that the modem roams: `yes`, in use, or `held`, kept from it
+# by `modem { roaming = false }` (project.md 10.1197). Nothing at home.
+report_roaming() {
+	directory="$run_dir/reported.d/$interface"
+	if [ -z "$1" ]; then
+		rm -f "$directory/modem-roaming" 2>/dev/null || true
+		return 0
+	fi
+	mkdir -p "$directory" 2>/dev/null || return 0
+	printf '# %s, written by netcfgd-modem-mbim\nroaming=%s\n' "$interface" "$1" \
+		> "$directory/.modem-roaming.tmp" 2>/dev/null || return 0
+	mv -f "$directory/.modem-roaming.tmp" "$directory/modem-roaming" 2>/dev/null || true
+}
+
+# On another operator's network where the device says no data there: the
+# bearer, if any, goes, and the report says it is held.
+held_back() {
+	[ "$(published roaming)" = no ] && abroad || return 1
+	mbim --disconnect > /dev/null 2>&1 || true
+	: | write_report
+	report_roaming held
+}
+
 connect_bearer() {
 	[ -n "$device" ] || { echo "netcfgd-modem-mbim: --device is required" >&2; exit 2; }
 	[ -n "$apn" ] || { echo "netcfgd-modem-mbim: --apn is required" >&2; exit 2; }
 	unlock_sim || exit 1
+	if held_back; then
+		echo "netcfgd-modem-mbim: $interface is on another operator's network, and" >&2
+		echo "netcfgd-modem-mbim:   \`roaming = false\`: no data until it is on its own" >&2
+		return 3
+	fi
 
 	# `access-string` is the APN. Credentials are passed only when given: an
 	# empty `username=` is not the same as no username to every network.
@@ -299,6 +334,12 @@ connect_bearer() {
 
 	printf '# %s via %s, %s\n%s\n' "$interface" "$apn" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
 		"$body" | write_report
+	if abroad; then
+		echo "netcfgd-modem-mbim: $interface is on another operator's network (roaming)" >&2
+		report_roaming yes
+	else
+		report_roaming ""
+	fi
 }
 
 # Whether the bearer is still up, from `mbimcli --query-connection-state`:
@@ -323,12 +364,27 @@ connect)
 monitor)
 	# The mode to run under a service manager. Cleaning up on the way out is
 	# the whole reason it exists, so the trap is set before anything can fail.
-	trap 'mbim --disconnect > /dev/null 2>&1 || true; rm -f "$report"; exit 0' INT TERM
+	trap 'mbim --disconnect > /dev/null 2>&1 || true; rm -f "$report"; report_roaming ""; exit 0' INT TERM
 
-	connect_bearer
+	# 3 is held back for roaming: watched here until the modem is on its own
+	# network, or the configuration says otherwise.
+	result=0
+	connect_bearer || result=$?
+	while [ "$result" -eq 3 ]; do
+		sleep "$interval"
+		[ "$(published roaming)" = no ] && abroad && continue
+		result=0
+		connect_bearer || result=$?
+	done
+	[ "$result" -eq 0 ] || exit "$result"
 
 	while :; do
 		sleep "$interval"
+		if held_back; then
+			echo "netcfgd-modem-mbim: $interface came to another operator's network, and" >&2
+			echo "netcfgd-modem-mbim:   \`roaming = false\`: its connection is ended" >&2
+			exit 1
+		fi
 		if still_connected; then
 			continue
 		fi

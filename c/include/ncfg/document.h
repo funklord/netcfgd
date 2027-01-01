@@ -1434,6 +1434,12 @@ typedef struct {
 	 * the lease's are often on the module's own subnet and answer nothing.
 	 */
 	char *resolvers;
+	/*
+	 * Whether the modem may carry data on another operator's network (10.1197).
+	 * Absent is allowed, as before: many SIMs of machines are at home nowhere.
+	 * The helper is what holds it back, and only where this says no.
+	 */
+	ncfg_optbool_t roaming;
 } ncfg_modem_policy_t;
 
 /* What netcfgd does with a device it is about to stop managing. A policy

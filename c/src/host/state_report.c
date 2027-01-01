@@ -292,6 +292,17 @@ int ncfg_state_parse_report(const char *interface, const char *body, size_t leng
 			}
 		} else if (strcmp(key, "metered") == 0) {
 			out->metered = strcmp(value, "yes") == 0;
+		} else if (strcmp(key, "roaming") == 0) {
+			/* A word this does not know leaves it unsaid, as an unknown key is. */
+			if (strcmp(value, "yes") == 0 || strcmp(value, "held") == 0) {
+				char *copy = strdup(value);
+
+				ok = copy != NULL;
+				if (copy) {
+					free(out->roaming);
+					out->roaming = copy;
+				}
+			}
 		} else if (strcmp(key, "aftr") == 0) {
 			/* The provider's word, which goes to the resolver (10.1180): kept
 			 * only where it could be a host's name or address. */
@@ -338,6 +349,7 @@ void ncfg_state_report_free(ncfg_observed_report_t *report)
 	}
 	free(report->routes);
 	free(report->iccid);
+	free(report->roaming);
 	free(report->portal);
 	free(report->aftr);
 	free(report->sim);

@@ -80,6 +80,13 @@ void ncfg_cli_print_modems(const ncfg_proto_modem_t *modems, size_t count)
 			ncfg_out_writef("    apn: %s\n",
 			    ncfg_cli_text(modem->apn, apn, sizeof(apn)));
 		}
+		if (ncfg_proto_str_equals(modem->roaming, "held")) {
+			ncfg_out_line("    roaming: on another operator's network, and kept from it by "
+			    "`roaming = false`");
+		} else if (ncfg_proto_str_present(modem->roaming)) {
+			ncfg_out_line("    roaming: on another operator's network, where data may cost more; "
+			    "`roaming = false` in its `modem` block stops it");
+		}
 		/*
 		 * **Only the sources a card has actually been read on.** The mux shows
 		 * the module one SIM at a time, so a source netcfgd has never been on

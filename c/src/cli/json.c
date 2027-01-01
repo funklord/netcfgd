@@ -293,6 +293,7 @@ int ncfg_cli_json_modems(const ncfg_proto_modem_t *modems, size_t count, ncfg_bu
 		if (modem->cycle_pending) {
 			ncfg_json_write_member_bool(&writer, "cycle_pending", 1);
 		}
+		member_maybe(&writer, "roaming", modem->roaming);
 		/* One per source a helper has actually reported a card for, which is
 		 * why an empty list is absent rather than sent: a source netcfgd has
 		 * never been on has no card, and saying `[]` would read as a modem

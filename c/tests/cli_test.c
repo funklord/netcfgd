@@ -1508,11 +1508,13 @@ static void a_modem_says_what_it_is_on_and_whether_it_got_there(void)
 	modems[1].sim.count = 2;
 	modems[1].selected = ncfg_proto_str("socket");
 	modems[1].cycle_pending = 1;
+	modems[1].roaming = ncfg_proto_str("yes");
 
 	modems[2].device = ncfg_proto_str("wwan2");
 	modems[2].sim.items = sim;
 	modems[2].sim.count = 2;
 	modems[2].selected = ncfg_proto_str("socket");
+	modems[2].roaming = ncfg_proto_str("held");
 
 	capture_begin();
 	ncfg_cli_print_modems(modems, 3);
@@ -1523,6 +1525,10 @@ static void a_modem_says_what_it_is_on_and_whether_it_got_there(void)
 	line(printed, "wwan1  socket  switching",
 	    "and one whose link has not been cycled yet is still switching, not there");
 	line(printed, "wwan2  socket  on its first choice", "and one that got what was asked for");
+	line(printed, "    roaming: on another operator's network, where data may cost more; "
+	    "`roaming = false` in its `modem` block stops it", "one that roams says so");
+	line(printed, "    roaming: on another operator's network, and kept from it by "
+	    "`roaming = false`", "and one kept from roaming says what keeps it");
 	line(printed, "    sources: socket, esim",
 	    "the order asked for, which never moves on its own");
 	line(printed, "    apn: internet", "the apn where the document names one");

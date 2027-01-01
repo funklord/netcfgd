@@ -244,6 +244,40 @@ static void a_pin_is_published_by_name(const char *base)
 	ncfg_document_free(document);
 }
 
+/* 10.1197: what a modem may do away from home is published where chosen, and what
+ * its helper says of it is told. */
+static void roaming_is_published_and_told(const char *base)
+{
+	char                   run[1024];
+	ncfg_document_t       *document = modem_document("\"esim\"", "im.cxn");
+	ncfg_sims_t           *sims = sims_new();
+	ncfg_observed_report_t said = report_of("wwan0", NULL, NULL);
+	ncfg_proto_modem_t    *modems;
+	size_t                 count = 0;
+	char                   word[8] = "held";
+
+	sync_it(sims, document, run_directory(base, "roaming", run, sizeof(run)));
+	check(!says(run, "roaming=yes") && !says(run, "roaming=no"),
+	    "a modem whose roaming nobody chose has none published");
+	document->devices[0].modem->roaming.has = 1;
+	sync_it(sims, document, run);
+	check(says(run, "roaming=no"), "  and one kept from it has, a selection already there");
+	said.roaming = word;
+	observe(sims, document, &said);
+	modems = status_of(sims, document, &count);
+	check(count == 1u && modems && ncfg_proto_str_equals(modems[0].roaming, "held"),
+	    "a modem held back is told, with no card reported");
+	ncfg_sims_status_free(modems, count);
+	said.roaming = NULL;
+	observe(sims, document, &said);
+	modems = status_of(sims, document, &count);
+	check(count == 1u && modems && !ncfg_proto_str_present(modems[0].roaming),
+	    "  and nothing is once it is home");
+	ncfg_sims_status_free(modems, count);
+	ncfg_sims_free(sims);
+	ncfg_document_free(document);
+}
+
 static void the_first_source_is_chosen_and_published(const char *base)
 {
 	char             run[1024];
@@ -822,6 +856,7 @@ int main(void)
 
 	the_first_source_is_chosen_and_published(base);
 	a_pin_is_published_by_name(base);
+	roaming_is_published_and_told(base);
 	a_modem_with_no_sources_still_publishes_its_apn(base);
 	publishing_leaves_no_staging_file_behind(base);
 

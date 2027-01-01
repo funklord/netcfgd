@@ -41,6 +41,16 @@ for argument in "$@"; do
 		printf '\t      Ready state: %s\n' "'${FAKE_MBIMCLI_READY:-initialized}'"
 		exit 0
 		;;
+	--query-registration-state*)
+		# libmbim's, of which the helper reads the register state (10.1197).
+		state=home
+		[ -n "${FAKE_ROAMING_WHILE:-}" ] && [ -f "$FAKE_ROAMING_WHILE" ] && state=roaming
+		printf '[/dev/cdc-wdm0] Registration status:\n'
+		printf '\t         Network error: %s\n' "'unknown'"
+		printf '\t        Register state: %s\n' "'$state'"
+		printf '\t         Register mode: %s\n' "'automatic'"
+		exit 0
+		;;
 	--query-pin-state*)
 		printf '[/dev/cdc-wdm0] PIN info:\n'
 		if pin_locked; then

@@ -56,7 +56,12 @@ registration)
 		echo "  registration: deregistered" >&2
 		exit 1
 	fi
-	echo "  registerstate: home"
+	# As umbim prints it: the value, then its name (10.1197).
+	if [ -n "${FAKE_ROAMING_WHILE:-}" ] && [ -f "$FAKE_ROAMING_WHILE" ]; then
+		echo "  registerstate: 0004 - roaming"
+	else
+		echo "  registerstate: 0003 - home"
+	fi
 	;;
 connect)
 	if [ -n "${FAKE_UMBIM_CONNECT_FAILS:-}" ]; then

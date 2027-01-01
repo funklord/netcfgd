@@ -4407,6 +4407,8 @@ live:
 	@# The MBIM and umbim helpers and a SIM's PIN (10.1045): absent, locked,
 	@# refused, out of tries, PUK -- against the fakes, with no root.
 	@timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/modem_pin.sh
+	@# The three helpers on another operator's network (10.1197).
+	@timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/modem_roaming.sh
 	@# The gpiod SIM-select hook, against an expander that is a Python script.
 	@# No root and no board: what is faked is the expander, and what runs is
 	@# the hook -- its backgrounding, its bounded wait, its kill, its check

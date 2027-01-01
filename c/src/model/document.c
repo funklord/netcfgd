@@ -1943,7 +1943,8 @@ static const ncfg_field_t modem_fields[] = {
 	{ .name = "apn", .kind = NCFG_F_STR, .offset = offsetof(ncfg_modem_policy_t, apn) },
 	{ .name = "pin", .kind = NCFG_F_OPT_STRUCT, .type = &secret_ref_type,
 	    .element_size = sizeof(ncfg_secret_ref_t), .offset = offsetof(ncfg_modem_policy_t, pin) },
-	{ .name = "resolvers", .kind = NCFG_F_STR, .offset = offsetof(ncfg_modem_policy_t, resolvers) }
+	{ .name = "resolvers", .kind = NCFG_F_STR, .offset = offsetof(ncfg_modem_policy_t, resolvers) },
+	{ .name = "roaming", .kind = NCFG_F_OPT_BOOL, .offset = offsetof(ncfg_modem_policy_t, roaming) }
 };
 static const ncfg_type_t modem_type = TYPE("modem policy", modem_fields);
 

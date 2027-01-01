@@ -663,6 +663,11 @@ resolvers that work arrive in the PDP context and change with the APN. An
 interface takes its lease's nameservers only where it carries a `dns { }`
 block, so leaving it off is how you say "the address, not the resolvers".
 
+**Abroad.** A modem is used on another operator's network unless its `modem`
+block says `roaming = false`. Then it carries nothing there, `ncfg modem` says
+that it is held, and it connects again once it is on its own network. A SIM
+made for machines is often on another's network everywhere: leave it out there.
+
 **`wwan0` is probably not what yours is called.** The ECM interface is a
 `cdc_ether` device and its name is derived from the module's MAC, so it is
 `enx…`. Use the real name -- and do not go looking for it by name pattern,

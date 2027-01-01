@@ -3105,6 +3105,20 @@ static void device_cases(void)
 		    "  by name, kept on this machine");
 		ncfg_document_free(document);
 	}
+	/* Roaming (10.1197): said or not said, and nothing in between. */
+	document = compiles("device wwan0 { modem { roaming = false } }\n"
+	    "device wwan1 { modem { apn = \"x\" } }\n", "a modem may be kept from roaming");
+	if (document) {
+		device = device_named(document, "wwan0");
+		check(device && device->modem && device->modem->roaming.has &&
+		        !device->modem->roaming.value, "  and is");
+		device = device_named(document, "wwan1");
+		check(device && device->modem && !device->modem->roaming.has,
+		    "  and one that says nothing says nothing");
+		ncfg_document_free(document);
+	}
+	refuses("device wwan0 { modem { roaming = \"home\" } }\n", "true",
+	    "a roaming that is neither yes nor no is refused");
 	refuses("device wwan0 { modem { pin = \"1234\" } }\n", "secret",
 	    "a PIN written as its value is refused");
 	refuses("device wwan0 { modem { pin = \"@secret:pass:sim\" } }\n", "ncfg secret get",

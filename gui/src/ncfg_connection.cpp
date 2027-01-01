@@ -2090,6 +2090,7 @@ bool ncfg_connection::device_config(const QString &device, ncfg_device_config *o
 	out->apn = from_c(found.apn);
 	out->sim_pin = from_c(found.sim_pin);
 	out->resolvers = from_c(found.resolvers);
+	out->roaming = from_c(found.roaming);
 	out->unmodelled = from_c(found.unmodelled);
 	ncfg_device_config_free(&found);
 	return true;
@@ -3270,6 +3271,7 @@ bool ncfg_connection::modems(QList<ncfg_modem_row> *out, QString *error)
 		row.selected = from_c(found.items[i].selected);
 		row.apn = from_c(found.items[i].apn);
 		row.cycle_pending = found.items[i].cycle_pending != 0;
+		row.roaming = from_c(found.items[i].roaming);
 		for (size_t j = 0; j < found.items[i].card_count; j++) {
 			ncfg_sim_card card;
 			card.source = from_c(found.items[i].cards[j].source);
