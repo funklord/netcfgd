@@ -161,6 +161,15 @@ static void say_refusal(const char *name, const char *method, const char *path, 
 	char             message[200];
 	ncfg_json_doc_t *doc = body->length ? ncfg_json_parse(body->data, body->length, NULL, 0) : NULL;
 
+	/* Network 8.2.93, the application without UniFi OS, answers so (10.1115). */
+	if (status == 404 && strcmp(path, "info") == 0) {
+		ncfg_json_free(doc);
+		ncfg_error_set(err, err_size, "unifi %s: the controller has no Integration API (404): "
+		    "it needs UniFi OS with Network %d.%d or later, and an older Network, or one "
+		    "installed without UniFi OS, has none", name, NCFG_UNIFI_VERSION_MIN_MAJOR,
+		    NCFG_UNIFI_VERSION_MIN_MINOR);
+		return;
+	}
 	message[0] = '\0';
 	if (doc) {
 		(void)ncfg_json_copy_member(doc, ncfg_json_root(doc), "message", message,

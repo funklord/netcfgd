@@ -10930,11 +10930,12 @@ nothing of it is ever sent back; port writes wait for the documented API to offe
   and network members of its own still follows its profile -- this reads the members; a
   switch adopted on a controller would settle it. A fresh 10.6.109 answers `rest/portconf`
   with an empty list: its built-in profiles are not in it.
-- **Open, the holder's question (dirigent 84, asked 2026-12-25): may the read-only private
-  API be run once against the real controller on the NAS?** The hull rig has no access
-  point or switch adopted, so every row above is tested only against fixtures; one read of
-  a controller with real devices would test the parsing against a real answer. Nothing here
-  has contacted it: it is the holder's controller, and only the holder can say yes.
+- **Tried once against the real controller on the NAS**, 2027-01-01, on the holder's word
+  (dirigent 84): it runs Network 8.2.93, the application without UniFi OS. The connection and
+  the pin held; `info` was 404, under `/proxy/network` and without it, so there is no
+  Integration API there, no key and nothing to read. `ncfg` said only "answered 404" and now
+  says what the controller lacks. **Open:** the rows above are still tested against fixtures
+  alone, until a controller of 10.1 or later with devices of its own is read.
 - **Surfaced** in the controller's observation (`private_read`, `private_note`, `radios`,
   `bssids`, `ports`), in `ncfg unifi devices NAME` as lines after the devices, through
   `ncfg_client_unifis`, and in the window's unifi tab as two read-only tables, `unifi_air`

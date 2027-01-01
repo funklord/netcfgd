@@ -653,6 +653,7 @@ typedef struct {
 	fake_object_t devices[4];
 	size_t        device_count;
 	int           no_devices;   /* the devices list answers 404 */
+	int           no_api;       /* every path does, as Network 8.2.93's own server */
 	int           not_pinned;   /* open refuses, as a handshake shown another certificate */
 	const char   *presented;    /* what `presented` says the handshake was shown */
 	int           next;
@@ -839,7 +840,10 @@ static int fake_request(void *connection, const char *method, const char *path,
 		}
 		return 1;
 	}
-	if (strncmp(path, prefix, sizeof(prefix) - 1u) != 0) {
+	if (fake.no_api || strncmp(path, prefix, sizeof(prefix) - 1u) != 0) {
+		if (fake.no_api) {
+			ncfg_buf_add_text(response, "<!doctype html><title>HTTP Status 404</title>");
+		}
 		*status = 404;
 		return 1;
 	}
@@ -1441,6 +1445,18 @@ static void round_through_a_controller(void)
 	          observed->unifis[0].problem && strstr(observed->unifis[0].problem, "9.5.21"),
 	    "a controller below Network 10.1 is not used, and its version is said");
 	ncfg_observed_free(observed);
+
+	/* One with no such API at all: what it lacks, not a bare 404. */
+	fake_reset("8.2.93");
+	fake.no_api = 1;
+	observed = document ? observe(document, &secrets, run_dir) : NULL;
+	check(observed && observed->unifi_count == 1u && !observed->unifis[0].reached &&
+	          observed->unifis[0].problem &&
+	          strstr(observed->unifis[0].problem, "no Integration API (404)") &&
+	          strstr(observed->unifis[0].problem, "UniFi OS with Network 10.1"),
+	    "  and one without the API is told what it lacks");
+	ncfg_observed_free(observed);
+	fake.no_api = 0;
 
 	/* A Network the private API is not read on: said, nothing asked. */
 	fake_reset("11.1.65");
