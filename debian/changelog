@@ -1,3 +1,14 @@
+netcfgd (0.99-004) unstable; urgency=medium
+
+  * Going back to another network manager, `netcfgd_select.sh back`, takes
+    netcfgd's firewall, addresses, routes and bridges away with it: they
+    stayed until a restart, and a desktop whose port was in a bridge had no
+    network. Removing the package says that they stay.
+  * A `data_limit_day` with no `data_limit` is refused, where it was taken
+    and did nothing.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 01 Jan 2027 09:18:43 +0100
+
 netcfgd (0.99-003) unstable; urgency=medium
 
   * Wireless networks NetworkManager, iwd, wpa_supplicant and ifupdown have
