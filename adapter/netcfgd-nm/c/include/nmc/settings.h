@@ -109,20 +109,6 @@ size_t nmc_connections_enumerate_for_bus(const char **names, size_t max, void *c
 int nmc_connections_is_state(const void *data);
 
 /*
- * Append one profile's settings dictionary to `into`.
- *
- * **The same code that answers `GetSettings`**, because `GetSecrets` takes that
- * dictionary as its first argument: an agent is handed the profile it is being
- * asked about, and a second renderer for it would be a second answer to one
- * question -- and the one an agent saw would be the one nothing checks.
- *
- * `into` is a message being built, a reply or a call alike. Answers 0 with
- * `err` filled where the profile cannot be described.
- */
-int nmc_settings_append(DBusMessage *into, nmc_connection_slot_t *slot, char *err,
-    size_t err_size);
-
-/*
  * `AddConnection`'s whole: authorizes `call`'s sender for `root`, renders its first
  * argument as a `network` block and has netcfgd keep it. The new profile's path in `path`.
  */

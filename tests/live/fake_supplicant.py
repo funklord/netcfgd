@@ -185,6 +185,7 @@ FAIL_SCAN = []
 # How the next joins should fail, one each, set by `FAIL_NEXT_JOIN`. Empty
 # means every join succeeds, which is what every other test needs.
 FAIL_JOIN = []
+NO_WORD = []
 
 # Whether the next scans should be answered and then never spoken of again.
 SILENT_SCAN = []
@@ -205,6 +206,9 @@ def scan_results():
 
 def status():
 	bssid, frequency, _signal, _flags, ssid = ASSOCIATED[0]
+	# A radio about to be refused is not on the network already.
+	if FAIL_JOIN:
+		return "wpa_state=SCANNING\n"
 	return (
 	    f"bssid={bssid}\n"
 	    f"freq={frequency}\n"
@@ -282,7 +286,12 @@ def answer(command):
 		if len(parts) == 4 and parts[2] == "ssid":
 			id = int(parts[1]) if parts[1].isdigit() else -1
 			if 0 <= id < len(KNOWN):
-				KNOWN[id] = (id, parts[3].strip().strip('"'), KNOWN[id][2])
+				# Quoted it is text, and bare it is hex, which LIST_NETWORKS
+				# gives back as text.
+				said = parts[3].strip()
+				if not said.startswith('"'):
+					said = bytes.fromhex(said).decode("utf-8", "backslashreplace")
+				KNOWN[id] = (id, said.strip('"'), KNOWN[id][2])
 		return "OK\n"
 	# `REMOVE_NETWORK all` is what netcfgd sends before repopulating, and
 	# leaving the entries behind would make the next `LIST_NETWORKS` report
@@ -585,6 +594,17 @@ def serve(ctrl_dir, interface, pidfile, told=None):
 			# the reason FAIL_NEXT_SCAN is one.
 			elif command.startswith("FAIL_NEXT_JOIN "):
 				FAIL_JOIN.append(command.split(None, 1)[1])
+				print(command, flush=True)
+				reply(server, sender, b"OK\n")
+				continue
+			# What a real one has to say of the network it is on already: nothing.
+			elif command == "NO_WORD_OF_NEXT_JOIN":
+				NO_WORD.append(command)
+				print(command, flush=True)
+				reply(server, sender, b"OK\n")
+				continue
+			elif command.startswith("SELECT_NETWORK ") and NO_WORD:
+				NO_WORD.clear()
 				print(command, flush=True)
 				reply(server, sender, b"OK\n")
 				continue

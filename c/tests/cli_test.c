@@ -41,6 +41,7 @@
 #include "ncfg/log.h"
 #include "ncfg/observe.h"
 #include "ncfg/state.h"
+#include "ncfg/supplicant.h"
 
 #include "../src/cli/cli_internal.h"
 #include "testdir.h"
@@ -2979,6 +2980,26 @@ static void nobody_there_is_told_apart_from_a_failure(void)
 	(void)unlink(path);
 }
 
+/* A wrong password names the command that puts it right, and no other refusal does. */
+static void join_remedies(void)
+{
+	ncfg_proto_request_t request;
+	char                 out[256];
+
+	memset(&request, 0, sizeof(request));
+	request.kind = NCFG_PROTO_REQ_WIFI_CONNECT;
+	request.u.wifi_connect.network = ncfg_proto_str("At home");
+	check(ncfg_cli_join_remedy(&request, "`At home` did not join on `wlan0`: "
+	    NCFG_SUPPLICANT_PASSWORD_WRONG, out, sizeof(out)) &&
+	    strcmp(out, "`ncfg wifi password \"At home\"` stores another") == 0,
+	    "a wrong password names the command that stores another");
+	check(!ncfg_cli_join_remedy(&request, "no network `At home` is configured", out,
+	    sizeof(out)) && out[0] == '\0', "another refusal of a join names none");
+	request.kind = NCFG_PROTO_REQ_WIFI_SCAN;
+	check(!ncfg_cli_join_remedy(&request, NCFG_SUPPLICANT_PASSWORD_WRONG, out, sizeof(out)),
+	    "nor does what was no join");
+}
+
 int main(void)
 {
 	char *observed_text;
@@ -2988,6 +3009,7 @@ int main(void)
 	size_t document_length = 0;
 	size_t socket_length = 0;
 
+	join_remedies();
 	(void)testdir_make("cli");
 	(void)snprintf(capture_file, sizeof(capture_file), "%s/out", testdir_path);
 	(void)snprintf(complaint_file, sizeof(complaint_file), "%s/err", testdir_path);

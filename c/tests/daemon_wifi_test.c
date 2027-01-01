@@ -1004,6 +1004,12 @@ static void joining_a_network_the_configuration_describes(void)
 	 * copy would leave two entries for one network and make `LIST_NETWORKS`
 	 * unreadable.
 	 */
+	ncfg_buf_init(&out, 0);
+	check(tell_fake(ctrl_dir, "wlan0", "NO_WORD_OF_NEXT_JOIN") &&
+	    ncfg_wifi_connect(&where, document, secrets_dir, certs_dir, "wlan0", "home", &out, err,
+	        sizeof(err)),
+	    "the network the radio is on is joined, though the supplicant says nothing of it");
+	ncfg_buf_free(&out);
 	check(tell_fake(ctrl_dir, "wlan0", "DISABLE [TEMP-DISABLED] Office"),
 	    "the radio is given a network it has given up on");
 	mark = log_mark();
@@ -1013,6 +1019,9 @@ static void joining_a_network_the_configuration_describes(void)
 	heard = log_since(mark);
 	check_heard(heard && strstr(heard, "ADD_NETWORK") == NULL,
 	    "  without a second copy of it, which would make LIST_NETWORKS unreadable", heard);
+	check_heard(heard && strstr(heard, "SET_NETWORK") != NULL &&
+	    strstr(heard, "SET_NETWORK") < strstr(heard, "SELECT_NETWORK"),
+	    "  and with its settings sent first, whose password may be new since (10.1201)", heard);
 	/*
 	 * `SELECT_NETWORK` rather than `ENABLE_NETWORK`: it disables the others,
 	 * which is what "join this one" means. `ENABLE` would leave the supplicant
@@ -1032,7 +1041,7 @@ static void joining_a_network_the_configuration_describes(void)
 	    "the access point is told to refuse this station");
 	check(!ncfg_wifi_connect(&where, document, secrets_dir, certs_dir, "wlan0", "office",
 	        &out, err, sizeof(err)) &&
-	    strstr(kept(err), "did not join on `wlan0`") != NULL,
+	    strstr(kept(err), "did not join on `wlan0`: the password is not this network's") != NULL,
 	    "a join that failed is reported as a join that failed");
 	ncfg_buf_free(&out);
 

@@ -749,9 +749,28 @@ static void a_join_is_waited_for_and_says_why_it_failed(const char *dir)
 	    sizeof(message)) &&
 	    ncfg_supplicant_command(client, "SELECT_NETWORK 0", message, sizeof(message)) &&
 	    !ncfg_supplicant_wait_for_connect(client, 3000, message, sizeof(message)) &&
-	    strstr(kept(message), "WRONG_KEY") != NULL &&
+	    strstr(kept(message), "the password is not this network's") != NULL &&
+	    strstr(message, "WRONG_KEY") != NULL,
+	    "a password that is wrong is said to be, in words and in the one a client looks for");
+	check(ncfg_supplicant_command(client, "FAIL_NEXT_JOIN CONN_FAILED", message,
+	    sizeof(message)) &&
+	    ncfg_supplicant_command(client, "SELECT_NETWORK 0", message, sizeof(message)) &&
+	    !ncfg_supplicant_wait_for_connect(client, 3000, message, sizeof(message)) &&
+	    strstr(kept(message), "CONN_FAILED") != NULL &&
 	    strstr(message, "1 failed attempt") != NULL,
-	    "and one that failed carries the supplicant's own reason and count");
+	    "and one that failed otherwise carries the supplicant's own reason and count");
+	check(ncfg_supplicant_command(client,
+	    "TROUBLE CTRL-EVENT-AUTH-REJECT 00:11:22:33:44:55 auth_type=3 auth_transaction=2 "
+	    "status_code=15", message, sizeof(message)) &&
+	    !ncfg_supplicant_wait_for_connect(client, 1000, message, sizeof(message)) &&
+	    strstr(kept(message), "the password is not this network's") != NULL,
+	    "and so is a WPA3 one, which the access point refuses by a status");
+	check(ncfg_supplicant_command(client,
+	    "TROUBLE CTRL-EVENT-AUTH-REJECT 00:11:22:33:44:55 auth_type=3 auth_transaction=1 "
+	    "status_code=1", message, sizeof(message)) &&
+	    !ncfg_supplicant_wait_for_connect(client, 1000, message, sizeof(message)) &&
+	    strstr(kept(message), "status 1") != NULL,
+	    "but not one refused before the password came into it");
 
 	/* **A disconnect is not a failure.** `SELECT_NETWORK` leaves whatever the
 	 * radio was on before it, so a disconnect is the ordinary first step of a

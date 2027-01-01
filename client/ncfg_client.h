@@ -3576,6 +3576,10 @@ int ncfg_client_wifi_disconnect(ncfg_client_t *client, const char *interface, ch
  */
 int ncfg_client_wifi_forget(ncfg_client_t *client, const char *id, char *err, size_t err_size);
 
+/* Whether `why`, from a join that failed, says that the password was wrong, so that
+ * somebody can be asked for it again (10.1201). */
+int ncfg_client_wifi_password_refused(const char *why);
+
 /* Another password for a network that is here, a passphrase or an enterprise one's (10.1191). The
  * `laptop` tier, as adding it was. */
 int ncfg_client_wifi_password(ncfg_client_t *client, const char *id, const char *password, char *err,

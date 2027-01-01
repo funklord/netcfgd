@@ -11,7 +11,7 @@
  * WHY THE ANSWER IS SENT LATER
  *   A person types the password, and a desktop's menu and its secret agent are often
  *   one process on one connection. Asked from inside the call, as `ActivateConnection`
- *   asks (0107), that agent could never answer, and nobody else was served meanwhile.
+ *   did until 10.1201 (0107), that agent could never answer, and nobody else was served meanwhile.
  *   So the call is kept, the loop goes on, and the reply follows the join.
  *
  * WHO MAY
@@ -20,12 +20,21 @@
  */
 #include "nmc/bus.h"
 #include "nmc/settings.h"
+#include "nmc/store.h"
 
 /* `nmc_method_t`'s `call` for the two spellings, with the state for an object. */
 int nmc_join_new(DBusConnection *connection, DBusMessage *call, DBusMessage *reply, void *object,
     char *err, size_t err_size);
 int nmc_join_new2(DBusConnection *connection, DBusMessage *call, DBusMessage *reply, void *object,
     char *err, size_t err_size);
+
+/*
+ * `ActivateConnection` for a saved network: joined, its password asked for first where
+ * netcfgd has none, and again where the one it has is refused (10.1201). Answers as
+ * `nmc_method_t`'s `call` does, `reply` being one object path.
+ */
+int nmc_join_saved(DBusConnection *connection, DBusMessage *call, DBusMessage *reply,
+    nmc_state_t *state, const nmc_device_slot_t *device, const char *id, char *err, size_t err_size);
 
 /* Gives up a password nobody has typed in three minutes. From the loop's tick, since
  * libdbus counts no timeout here itself. */

@@ -348,6 +348,8 @@ static void settle(ncfg_tui_t *tui, const char *socket_path,
     const ncfg_proto_request_t *request, const char *done)
 {
 	ncfg_proto_message_t message;
+	char                 remedy[NCFG_CLI_TEXT_MAX + 64u];
+	size_t               length;
 	char                 err[NCFG_ERROR_MAX];
 
 	if (!ncfg_cli_ask(socket_path, request, &message, err, sizeof(err))) {
@@ -356,8 +358,13 @@ static void settle(ncfg_tui_t *tui, const char *socket_path,
 	}
 	if (message.kind == NCFG_PROTO_MESSAGE_RESPONSE &&
 	    message.u.response.kind == NCFG_PROTO_RESP_ERROR) {
-		(void)ncfg_cli_text(message.u.response.u.error.message, tui->message,
-		    sizeof(tui->message));
+		(void)ncfg_cli_text(message.u.response.u.error.message, err, sizeof(err));
+		(void)snprintf(tui->message, sizeof(tui->message), "%s", err);
+		if (ncfg_cli_join_remedy(request, err, remedy, sizeof(remedy))) {
+			length = strlen(tui->message);
+			(void)snprintf(tui->message + length, sizeof(tui->message) - length, ": %s",
+			    remedy);
+		}
 	} else {
 		(void)snprintf(tui->message, sizeof(tui->message), "%s", done);
 	}

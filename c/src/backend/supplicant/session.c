@@ -472,6 +472,30 @@ int ncfg_supplicant_add_network(ncfg_supplicant_client_t *client,
 	return 1;
 }
 
+int ncfg_supplicant_resend_network(ncfg_supplicant_client_t *client,
+    const ncfg_wifi_network_t *network, int mac_policy, const ncfg_secret_resolver_t *resolver,
+    uint32_t id, char *err, size_t err_size)
+{
+	ncfg_supplicant_settings_t settings;
+	size_t                     at;
+	int                        sent = 1;
+
+	if (!client || !network || !network->ssid.has) {
+		ncfg_error_set(err, err_size, "only a network named by its ssid is sent again");
+		return 0;
+	}
+	if (!ncfg_supplicant_settings(network, NULL, mac_policy, resolver, &settings, err, err_size)) {
+		return 0;
+	}
+	sent = fit_to_radio(client, &settings, network->id ? network->id : "this network", err,
+	    err_size);
+	for (at = 0; sent && at < settings.count; at++) {
+		sent = send_setting(client, &settings.items[at], id, resolver, err, err_size);
+	}
+	ncfg_supplicant_settings_free(&settings);
+	return sent;
+}
+
 int ncfg_supplicant_configure_mesh(ncfg_supplicant_client_t *client, const ncfg_mesh_t *mesh,
     const ncfg_secret_resolver_t *resolver, uint32_t *id_out, char *err, size_t err_size)
 {

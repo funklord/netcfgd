@@ -6,6 +6,7 @@
 #include "hand_written.h"
 #include "access_point_dialog.h"
 #include "in_window.h"
+#include "join_network.h"
 #include "network_dialog.h"
 
 #include "add_network_dialog.h"
@@ -856,7 +857,7 @@ void ncfg_wifi_view::join_looked(const QString &error, const QList<ncfg_saved_ne
 		return;
 	}
 	QString refused;
-	if (!connection->wifi_connect(interface, found, &refused)) {
+	if (!ncfg_join_network(connection, this, interface, found, &refused)) {
 		status->setText(refused);
 		emit reported(refused);
 		return;
@@ -1333,7 +1334,7 @@ void ncfg_wifi_view::join()
 	}
 
 	QString error;
-	if (!connection->wifi_connect(interface, network, &error)) {
+	if (!ncfg_join_network(connection, this, interface, network, &error)) {
 		status->setText(error);
 		emit reported(error);
 		return;

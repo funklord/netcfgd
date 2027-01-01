@@ -9661,6 +9661,11 @@ int ncfg_client_wifi_connect(ncfg_client_t *client, const char *interface, const
 	return done;
 }
 
+int ncfg_client_wifi_password_refused(const char *why)
+{
+	return why && strstr(why, "WRONG_KEY") != NULL;
+}
+
 int ncfg_client_wifi_password(ncfg_client_t *client, const char *id, const char *password, char *err,
     size_t err_size)
 {

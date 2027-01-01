@@ -840,7 +840,11 @@ int ncfg_supplicant_wait_for_connect(ncfg_supplicant_client_t *client, int patie
 			 * and `CONN_FAILED` send a person to different places -- so it is
 			 * passed through. */
 			if (ncfg_supplicant_event_field(&event, "reason", why, sizeof(why))) {
-				if (ncfg_supplicant_event_field(&event, "auth_failures", count,
+				if (strcmp(why, "WRONG_KEY") == 0) {
+					/* The one of them a person can put right, so it is
+					 * said as they would say it (10.1201). */
+					ncfg_error_set(err, err_size, NCFG_SUPPLICANT_PASSWORD_WRONG);
+				} else if (ncfg_supplicant_event_field(&event, "auth_failures", count,
 				    sizeof(count))) {
 					ncfg_error_set(err, err_size,
 					    "the supplicant gave up after %s failed attempt(s): %s",
@@ -892,6 +896,18 @@ int ncfg_supplicant_wait_for_connect(ncfg_supplicant_client_t *client, int patie
 				if (strcmp(why, "53") == 0) {
 					saw_invalid_pmkid = 1;
 					continue;
+				}
+				/* WPA3's word for it: SAE (`auth_type` 3) took the offer and
+				 * not the proof of the password, its second step. By 15, a
+				 * challenge that failed, or by 1, which says nothing, as
+				 * wpa_supplicant 2.10 has it as an access point. */
+				if ((strcmp(why, "15") == 0 || strcmp(why, "1") == 0) &&
+				    ncfg_supplicant_event_field(&event, "auth_type", count,
+				        sizeof(count)) && strcmp(count, "3") == 0 &&
+				    ncfg_supplicant_event_field(&event, "auth_transaction", count,
+				        sizeof(count)) && strcmp(count, "2") == 0) {
+					ncfg_error_set(err, err_size, NCFG_SUPPLICANT_PASSWORD_WRONG);
+					return 0;
 				}
 				ncfg_error_set(err, err_size,
 				    "the access point refused this station, status %s", why);

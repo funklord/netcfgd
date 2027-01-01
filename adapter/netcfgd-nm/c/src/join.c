@@ -6,7 +6,6 @@
 #include "nmc/authorize.h"
 #include "nmc/block.h"
 #include "nmc/state.h"
-#include "nmc/store.h"
 #include "nmc/uuid.h"
 
 #include <ncfg_client.h>
@@ -20,8 +19,17 @@
 #define AGENT_INTERFACE "org.freedesktop.NetworkManager.SecretAgent"
 /* A person is waiting: `ALLOW_INTERACTION` and `USER_REQUESTED`. */
 #define AGENT_FLAGS     0x5u
+/* `REQUEST_NEW`: what it has stored already was not taken. */
+#define AGENT_FLAG_NEW  0x2u
 
 #define TYPING_SECONDS  180
+/*
+ * A client gives up on a call after 25 s, and nm-applet then shows a failure over the very
+ * dialog somebody is typing in. So the call is answered by then, and the join goes on. A
+ * join itself may take 20 s, so one that starts later than a few is answered before it.
+ */
+#define ANSWER_SECONDS  18
+#define PROMPT_SECONDS  4
 /* Several people at one machine, or one who clicked twice. */
 #define WAITING_MAX     4u
 
@@ -38,14 +46,30 @@ typedef struct {
 	nmc_join_kind_t  kind;
 	int              hidden;
 	int              with_result; /* the call is `...2`, whose answer has a third part */
+	int              activation;  /* the call is `ActivateConnection`, answered by one path */
+	/* The secret a saved network names, "" for none, and whether netcfgd lacks it. Who
+	 * holds `root` may have it stored by that name; anybody else, as the password of a
+	 * network netcfgd wrote itself. */
+	char             credential[96];
+	int              lacks;
+	int              may_configure;
 } join_t;
+
+/* What came of trying. */
+typedef enum {
+	JOIN_FAILED = 0,
+	JOIN_DONE,
+	/* The password was not the network's. One added for this is gone again. */
+	JOIN_WRONG_PASSWORD
+} outcome_t;
 
 /* A join whose password is being typed. */
 typedef struct {
 	int              used;
 	join_t           join;
-	DBusMessage     *call;
+	DBusMessage     *call; /* NULL once it is answered */
 	DBusPendingCall *pending;
+	time_t           since;
 	time_t           until;
 } waiting_t;
 
@@ -141,50 +165,118 @@ static const nmc_ap_slot_t *access_point(nmc_state_t *state, const char *path, c
 	return best;
 }
 
-/* Saves the network where it is new, joins it, and fills the reply. */
-static int finish(join_t *join, DBusMessage *reply, char *err, size_t err_size)
+/* The reply to a call of `join`'s kind, `profile` being "/" where it is not known yet. */
+static int fill(DBusMessage *reply, const join_t *join, const char *profile)
+{
+	char            active[96];
+	const char     *active_path = active;
+	DBusMessageIter out;
+	DBusMessageIter nothing;
+
+	/* By the device's number, which is where the activation will be. */
+	(void)snprintf(active, sizeof(active), "/org/freedesktop/NetworkManager/ActiveConnection/%u",
+	    join->device_number);
+	dbus_message_iter_init_append(reply, &out);
+	if (!join->activation &&
+	    !dbus_message_iter_append_basic(&out, DBUS_TYPE_OBJECT_PATH, &profile)) {
+		return 0;
+	}
+	if (!dbus_message_iter_append_basic(&out, DBUS_TYPE_OBJECT_PATH, &active_path)) {
+		return 0;
+	}
+	if (!join->with_result) {
+		return 1;
+	}
+	return dbus_message_iter_open_container(&out, DBUS_TYPE_ARRAY, "{sv}", &nothing) &&
+	    dbus_message_iter_close_container(&out, &nothing);
+}
+
+/* Answers a kept call, once: with `err` as its refusal, or with `profile`. */
+static void answer(DBusConnection *connection, waiting_t *waiting, const char *profile,
+    const char *err)
+{
+	DBusMessage *sent;
+
+	if (!waiting->call) {
+		if (!profile) {
+			(void)fprintf(stderr, "netcfgd-nm: joining `%s`: %s\n", waiting->join.name, err);
+		}
+		return;
+	}
+	sent = profile ? dbus_message_new_method_return(waiting->call)
+	               : nmc_refusal(waiting->call, DBUS_ERROR_FAILED, err);
+	if (sent && (!profile || fill(sent, &waiting->join, profile))) {
+		(void)dbus_connection_send(connection, sent, NULL);
+	}
+	if (sent) {
+		dbus_message_unref(sent);
+	}
+	dbus_message_unref(waiting->call);
+	waiting->call = NULL;
+}
+
+/* Saves what was learnt: a new network, or the password of one there is. */
+static int saved_now(join_t *join, ncfg_client_t *client, char *err, size_t err_size)
+{
+	ncfg_network_t wanted;
+
+	if (join->id[0]) {
+		if (!join->password[0]) {
+			return 1;
+		}
+		if (join->lacks && join->may_configure) {
+			/* Never over one that is there (0042): it came since it was looked for. */
+			return ncfg_client_secret_put(client, join->credential, join->password, 0, err,
+			    err_size);
+		}
+		if (ncfg_client_wifi_password(client, join->id, join->password, err, err_size)) {
+			return 1;
+		}
+		/* A network written by hand, whose secret may be another's too: over the one
+		 * that was refused, for who may. A name with a colon is another store's. */
+		return join->may_configure && join->credential[0] && !strchr(join->credential, ':') &&
+		    ncfg_client_secret_put(client, join->credential, join->password, 1, err, err_size);
+	}
+	memset(&wanted, 0, sizeof(wanted));
+	wanted.ssid = join->ssid;
+	wanted.passphrase = join->kind == NMC_JOIN_PASSWORD ? join->password : NULL;
+	wanted.proto = strcmp(join->key_mgmt, "sae") == 0 ? "wpa3" : NULL;
+	wanted.owe = join->kind == NMC_JOIN_OWE;
+	wanted.hidden = join->hidden;
+	wanted.metric = -1;
+	return ncfg_client_wifi_add(client, &wanted, err, err_size);
+}
+
+/*
+ * Saves the network where it is new and joins it, its profile's path in `profile`.
+ * `waiting` is the call it is for where that was kept, answered before a join that
+ * would outlast its caller's patience; NULL where the caller answers.
+ */
+static outcome_t finish(DBusConnection *connection, join_t *join, waiting_t *waiting, char *profile,
+    size_t profile_size, char *err, size_t err_size)
 {
 	ncfg_client_t              *client = nmc_state_client(join->state);
 	const ncfg_saved_network_t *saved;
 	const char                 *path;
-	char                        profile[96];
-	char                        active[96];
-	const char                 *profile_path = profile;
-	const char                 *active_path = active;
-	DBusMessageIter             out;
-	DBusMessageIter             nothing;
+	const int                   is_new = !join->id[0];
 
 	if (!client) {
 		(void)snprintf(err, err_size, "netcfgd is not answering");
-		return 0;
+		return JOIN_FAILED;
 	}
-	if (join->id[0] && join->password[0]) {
-		if (!ncfg_client_wifi_password(client, join->id, join->password, err, err_size)) {
-			return 0;
-		}
-	} else if (!join->id[0]) {
-		ncfg_network_t wanted;
-
-		memset(&wanted, 0, sizeof(wanted));
-		wanted.ssid = join->ssid;
-		wanted.passphrase = join->kind == NMC_JOIN_PASSWORD ? join->password : NULL;
-		wanted.proto = strcmp(join->key_mgmt, "sae") == 0 ? "wpa3" : NULL;
-		wanted.owe = join->kind == NMC_JOIN_OWE;
-		wanted.hidden = join->hidden;
-		wanted.metric = -1;
-		if (!ncfg_client_wifi_add(client, &wanted, err, err_size)) {
-			return 0;
-		}
+	if (!saved_now(join, client, err, err_size)) {
+		return JOIN_FAILED;
 	}
+	join->lacks = 0;
 	/* What was asked before the write is out of date. */
 	nmc_window_end();
 	nmc_window_begin();
-	if (!join->id[0]) {
+	if (is_new) {
 		saved = saved_as(join->state, join->ssid);
 		if (!saved || !saved->id) {
 			(void)snprintf(err, err_size,
 			    "`%s` was saved and netcfgd does not report it", join->name);
-			return 0;
+			return JOIN_FAILED;
 		}
 		(void)snprintf(join->id, sizeof(join->id), "%s", saved->id);
 	}
@@ -192,25 +284,31 @@ static int finish(join_t *join, DBusMessage *reply, char *err, size_t err_size)
 	    NMC_PROFILE_NETWORK, join->id);
 	if (!path) {
 		(void)snprintf(err, err_size, "netcfgd reports no network `%s`", join->id);
-		return 0;
+		return JOIN_FAILED;
 	}
-	(void)snprintf(profile, sizeof(profile), "%s", path);
-	if (!ncfg_client_wifi_connect(client, join->device, join->id, err, err_size)) {
-		return 0;
+	(void)snprintf(profile, profile_size, "%s", path);
+	if (waiting && now_seconds() - waiting->since >= PROMPT_SECONDS) {
+		answer(connection, waiting, profile, err);
+		dbus_connection_flush(connection);
 	}
-	/* By the device's number, which is where the activation will be. */
-	(void)snprintf(active, sizeof(active), "/org/freedesktop/NetworkManager/ActiveConnection/%u",
-	    join->device_number);
-	dbus_message_iter_init_append(reply, &out);
-	if (!dbus_message_iter_append_basic(&out, DBUS_TYPE_OBJECT_PATH, &profile_path) ||
-	    !dbus_message_iter_append_basic(&out, DBUS_TYPE_OBJECT_PATH, &active_path)) {
-		return 0;
+	if (ncfg_client_wifi_connect(client, join->device, join->id, err, err_size)) {
+		return JOIN_DONE;
 	}
-	if (!join->with_result) {
-		return 1;
+	if (!ncfg_client_wifi_password_refused(err)) {
+		return JOIN_FAILED;
 	}
-	return dbus_message_iter_open_container(&out, DBUS_TYPE_ARRAY, "{sv}", &nothing) &&
-	    dbus_message_iter_close_container(&out, &nothing) ? 1 : 0;
+	if (is_new) {
+		char why[NMC_ERROR_MAX] = "";
+
+		/* Nothing is kept of a password that was mistyped: kept, the network would
+		 * be one a menu shows as saved and can never join. */
+		if (ncfg_client_wifi_forget(client, join->id, why, sizeof(why))) {
+			join->id[0] = '\0';
+		}
+		nmc_window_end();
+		nmc_window_begin();
+	}
+	return JOIN_WRONG_PASSWORD;
 }
 
 /* ------------------------------------------------------ asking for the password */
@@ -265,13 +363,17 @@ static int close_group(DBusMessageIter *groups, DBusMessageIter *entry, DBusMess
 /*
  * The question, `a{sa{sv}}osasu`. An agent makes an NMConnection of the first part and
  * refuses one that does not verify, so it has a type, an id, a uuid and an SSID though
- * nothing of it is saved yet. Its path is a number no profile is given.
+ * nothing of it may be saved yet. Its path is then a number no profile is given.
  */
-static DBusMessage *question(const join_t *join, const char *agent)
+static DBusMessage *question(const join_t *join, const char *agent, int again)
 {
 	static const char *const GROUP = "802-11-wireless-security";
-	static const char *const PATH = NMC_SETTINGS_PATH "/0";
-	const dbus_uint32_t      flags = AGENT_FLAGS;
+	const char              *known = join->id[0]
+	    ? nmc_connections_path_of((nmc_connections_t *)join->state->connections,
+	          NMC_PROFILE_NETWORK, join->id)
+	    : NULL;
+	const char              *path = known ? known : NMC_SETTINGS_PATH "/0";
+	const dbus_uint32_t      flags = AGENT_FLAGS | (again ? AGENT_FLAG_NEW : 0u);
 	DBusMessage             *ask =
 	    dbus_message_new_method_call(agent, AGENT_PATH, AGENT_INTERFACE, "GetSecrets");
 	DBusMessageIter          args;
@@ -299,7 +401,7 @@ static DBusMessage *question(const join_t *join, const char *agent)
 	        strcmp(join->key_mgmt, "sae") == 0 ? "sae" : "wpa-psk") &&
 	    close_group(&groups, &entry, &pairs) &&
 	    dbus_message_iter_close_container(&args, &groups) &&
-	    dbus_message_iter_append_basic(&args, DBUS_TYPE_OBJECT_PATH, &PATH) &&
+	    dbus_message_iter_append_basic(&args, DBUS_TYPE_OBJECT_PATH, &path) &&
 	    dbus_message_iter_append_basic(&args, DBUS_TYPE_STRING, &GROUP) &&
 	    dbus_message_iter_open_container(&args, DBUS_TYPE_ARRAY, "s", &hints) &&
 	    dbus_message_iter_close_container(&args, &hints) &&
@@ -310,17 +412,26 @@ static DBusMessage *question(const join_t *join, const char *agent)
 	return NULL;
 }
 
-/* The caller's own agent where it has one, as NetworkManager prefers, or the first. */
+/*
+ * The caller's own agent where it has one, as NetworkManager prefers, or another. Never
+ * nmcli's own: it registers one for the length of its call, and without `--ask` that has
+ * nobody to ask (0107).
+ */
 static const char *agent_for(const nmc_agents_t *agents, const char *caller)
 {
-	size_t at;
+	const char *other = NULL;
+	size_t      at;
 
-	for (at = 0u; agents && caller && at < agents->count; at++) {
-		if (strcmp(agents->at[at].bus_name, caller) == 0) {
+	for (at = 0u; agents && at < agents->count; at++) {
+		if (strncmp(agents->at[at].identifier, "nmcli", 5u) == 0) {
+			continue;
+		}
+		if (caller && strcmp(agents->at[at].bus_name, caller) == 0) {
 			return agents->at[at].bus_name;
 		}
+		other = other ? other : agents->at[at].bus_name;
 	}
-	return agents && agents->count > 0u ? agents->at[0].bus_name : NULL;
+	return other;
 }
 
 static void forget(waiting_t *waiting)
@@ -334,20 +445,31 @@ static void forget(waiting_t *waiting)
 	explicit_bzero(waiting, sizeof(*waiting));
 }
 
-/* Answers the kept call: with `err` as its refusal, or with the join. */
-static void answer(DBusConnection *connection, waiting_t *waiting, int joined, DBusMessage *reply,
-    const char *err)
-{
-	DBusMessage *sent = joined ? reply
-	                           : nmc_refusal(waiting->call, DBUS_ERROR_FAILED, err);
+static void answered(DBusPendingCall *pending, void *context);
 
-	if (sent) {
-		(void)dbus_connection_send(connection, sent, NULL);
+/* Puts the question for `waiting` to `agent`. 0 with `err`, and nothing pending. */
+static int ask(DBusConnection *connection, waiting_t *waiting, const char *agent, int again,
+    char *err, size_t err_size)
+{
+	DBusMessage *asked = question(&waiting->join, agent, again);
+
+	waiting->pending = NULL;
+	if (asked && dbus_connection_send_with_reply(connection, asked, &waiting->pending,
+	        DBUS_TIMEOUT_INFINITE) && waiting->pending) {
+		if (dbus_pending_call_set_notify(waiting->pending, answered, connection, NULL)) {
+			dbus_message_unref(asked);
+			waiting->until = now_seconds() + TYPING_SECONDS;
+			return 1;
+		}
+		dbus_pending_call_cancel(waiting->pending);
+		dbus_pending_call_unref(waiting->pending);
+		waiting->pending = NULL;
 	}
-	if (sent && sent != reply) {
-		dbus_message_unref(sent);
+	if (asked) {
+		dbus_message_unref(asked);
 	}
-	forget(waiting);
+	(void)snprintf(err, err_size, "the desktop could not be asked for a password");
+	return 0;
 }
 
 static void answered(DBusPendingCall *pending, void *context)
@@ -355,10 +477,11 @@ static void answered(DBusPendingCall *pending, void *context)
 	DBusConnection *connection = context;
 	waiting_t      *waiting = NULL;
 	DBusMessage    *said;
-	DBusMessage    *reply = NULL;
 	char            err[NMC_ERROR_MAX] = "";
+	char            profile[96] = "";
+	char            agent[64] = "";
+	outcome_t       outcome = JOIN_FAILED;
 	size_t          at;
-	int             joined = 0;
 
 	for (at = 0u; at < WAITING_MAX; at++) {
 		if (the_waiting[at].used && the_waiting[at].pending == pending) {
@@ -369,43 +492,41 @@ static void answered(DBusPendingCall *pending, void *context)
 		return;
 	}
 	said = dbus_pending_call_steal_reply(pending);
+	dbus_pending_call_unref(waiting->pending);
+	waiting->pending = NULL;
 	if (!said || dbus_message_get_type(said) == DBUS_MESSAGE_TYPE_ERROR) {
-		(void)snprintf(err, sizeof(err), "no password was given for `%s`, so it was not joined "
-		    "and nothing was saved", waiting->join.name);
+		(void)snprintf(err, sizeof(err), "the secret agent did not supply a passphrase for `%s`, "
+		    "so it was not joined and nothing was saved", waiting->join.name);
 	} else if (!nmc_block_passphrase_in(said, waiting->join.password,
 	        sizeof(waiting->join.password))) {
-		(void)snprintf(err, sizeof(err), "the desktop answered without a password for `%s`",
+		(void)snprintf(err, sizeof(err), "the secret agent answered without a passphrase for `%s`",
 		    waiting->join.name);
 	} else {
-		reply = dbus_message_new_method_return(waiting->call);
+		(void)snprintf(agent, sizeof(agent), "%s", dbus_message_get_sender(said));
 		/* Outside any dispatch of ours, which is what opens one otherwise. */
 		nmc_window_begin();
-		joined = reply && finish(&waiting->join, reply, err, sizeof(err));
+		outcome = finish(connection, &waiting->join, waiting, profile, sizeof(profile), err,
+		    sizeof(err));
 		nmc_window_end();
-	}
-	answer(connection, waiting, joined, reply, err);
-	if (reply) {
-		dbus_message_unref(reply);
 	}
 	if (said) {
 		dbus_message_unref(said);
 	}
+	/* Mistyped, it is asked for again, until it is right or the dialog is put away. */
+	if (outcome == JOIN_WRONG_PASSWORD && ask(connection, waiting, agent, 1, err, sizeof(err))) {
+		return;
+	}
+	answer(connection, waiting, outcome == JOIN_DONE ? profile : NULL, err);
+	forget(waiting);
 }
 
+/* Keeps `call` and asks for the password `join` lacks. */
 static int ask_for_password(DBusConnection *connection, DBusMessage *call, const join_t *join,
-    char *err, size_t err_size)
+    const char *agent, int again, char *err, size_t err_size)
 {
-	const char  *agent = agent_for(join->state->agents, dbus_message_get_sender(call));
-	waiting_t   *waiting = NULL;
-	DBusMessage *ask;
-	size_t       at;
+	waiting_t *waiting = NULL;
+	size_t     at;
 
-	if (!agent) {
-		(void)snprintf(err, err_size,
-		    "`%s` needs a password, and none was given: there is no desktop here to ask for "
-		    "one", join->name);
-		return 0;
-	}
 	for (at = 0u; at < WAITING_MAX && !waiting; at++) {
 		waiting = the_waiting[at].used ? NULL : &the_waiting[at];
 	}
@@ -413,25 +534,12 @@ static int ask_for_password(DBusConnection *connection, DBusMessage *call, const
 		(void)snprintf(err, err_size, "%u passwords are being asked for already", WAITING_MAX);
 		return 0;
 	}
-	ask = question(join, agent);
-	if (!ask || !dbus_connection_send_with_reply(connection, ask, &waiting->pending,
-	        DBUS_TIMEOUT_INFINITE) || !waiting->pending) {
-		if (ask) {
-			dbus_message_unref(ask);
-		}
-		waiting->pending = NULL;
-		(void)snprintf(err, err_size, "the desktop could not be asked for a password");
-		return 0;
-	}
-	dbus_message_unref(ask);
 	waiting->used = 1;
 	waiting->join = *join;
 	waiting->call = dbus_message_ref(call);
-	waiting->until = now_seconds() + TYPING_SECONDS;
-	if (!dbus_pending_call_set_notify(waiting->pending, answered, connection, NULL)) {
-		dbus_pending_call_cancel(waiting->pending);
+	waiting->since = now_seconds();
+	if (!ask(connection, waiting, agent, again, err, err_size)) {
 		forget(waiting);
-		(void)snprintf(err, err_size, "no memory to wait for a password");
 		return 0;
 	}
 	return NMC_ANSWERS_LATER;
@@ -446,9 +554,44 @@ void nmc_join_tick(DBusConnection *connection)
 
 		if (waiting->used && now_seconds() >= waiting->until) {
 			dbus_pending_call_cancel(waiting->pending);
-			answer(connection, waiting, 0, NULL,
+			answer(connection, waiting, NULL,
 			    "nobody gave a password within three minutes, so nothing was joined");
+			forget(waiting);
+		} else if (waiting->used && waiting->call &&
+		    now_seconds() - waiting->since >= ANSWER_SECONDS) {
+			answer(connection, waiting, "/", "");
 		}
+	}
+}
+
+/* Joins, or asks for the password it takes, whose own agent `call`'s sender may be. */
+static int join_or_ask(DBusConnection *connection, DBusMessage *call, DBusMessage *reply,
+    join_t *join, int lacks_password, char *err, size_t err_size)
+{
+	const char *agent = agent_for(join->state->agents, dbus_message_get_sender(call));
+	char        profile[96] = "";
+
+	if (lacks_password && agent) {
+		return ask_for_password(connection, call, join, agent, 0, err, err_size);
+	}
+	if (lacks_password && !join->id[0]) {
+		(void)snprintf(err, err_size,
+		    "`%s` needs a password, and none was given: there is no desktop here to ask for "
+		    "one", join->name);
+		return 0;
+	}
+	/* One that is saved goes on with nobody to ask: netcfgd's own sentence names the
+	 * secret that is missing and the command that stores it. */
+	switch (finish(connection, join, NULL, profile, sizeof(profile), err, err_size)) {
+	case JOIN_DONE:
+		return fill(reply, join, profile);
+	case JOIN_WRONG_PASSWORD:
+		if (agent && join->kind == NMC_JOIN_PASSWORD) {
+			return ask_for_password(connection, call, join, agent, 1, err, err_size);
+		}
+		return 0;
+	default:
+		return 0;
 	}
 }
 
@@ -511,10 +654,20 @@ static int understood(DBusMessage *call, nmc_state_t *state, const nmc_block_ask
 	saved = saved_as(state, join->ssid);
 	if (saved && saved->id) {
 		(void)snprintf(join->id, sizeof(join->id), "%s", saved->id);
+		(void)snprintf(join->credential, sizeof(join->credential), "%s",
+		    saved->credential ? saved->credential : "");
 	}
 	(void)snprintf(join->name, sizeof(join->name), "%s",
 	    heard && heard->name[0] ? heard->name : asked->id[0] ? asked->id : join->ssid);
 	return 1;
+}
+
+static int lacks_credential(nmc_state_t *state, const char *id)
+{
+	char name[96];
+
+	nmc_agents_credential_wanted(state, id, name, sizeof(name));
+	return name[0] != '\0';
 }
 
 /* Whether the options of `...2` leave the network to be kept, as they do unsaid. */
@@ -560,6 +713,7 @@ static int join_new(DBusConnection *connection, DBusMessage *call, DBusMessage *
 {
 	nmc_block_asked_t asked;
 	join_t            join;
+	char              unused[NMC_ERROR_MAX];
 	int               done = 0;
 
 	memset(&join, 0, sizeof(join));
@@ -571,6 +725,8 @@ static int join_new(DBusConnection *connection, DBusMessage *call, DBusMessage *
 		return 0;
 	}
 	join.with_result = with_result;
+	join.may_configure = nmc_permitted(connection, call, state, NMC_TIER_ROOT, unused,
+	    sizeof(unused));
 	if (with_result && !is_kept(call)) {
 		(void)snprintf(err, err_size, "netcfgd keeps its networks in files, so it joins none that is "
 		    "to be forgotten again: this asked for one that is not kept on disk");
@@ -579,15 +735,12 @@ static int join_new(DBusConnection *connection, DBusMessage *call, DBusMessage *
 	nmc_block_asked(call, &asked);
 	if (nmc_block_joins(call, err, err_size) &&
 	    understood(call, state, &asked, &join, err, err_size)) {
-		char wanted[96] = "";
-
 		if (join.id[0]) {
 			/* Saved already: joined as it is, or with the password it was
 			 * waiting for. */
-			nmc_agents_credential_wanted(state, join.id, wanted, sizeof(wanted));
-			done = wanted[0] && !join.password[0]
-			    ? ask_for_password(connection, call, &join, err, err_size)
-			    : finish(&join, reply, err, err_size);
+			join.lacks = lacks_credential(state, join.id);
+			done = join_or_ask(connection, call, reply, &join,
+			    join.lacks && !join.password[0], err, err_size);
 		} else if (join.kind == NMC_JOIN_ENTERPRISE && !asked.more) {
 			(void)snprintf(err, err_size,
 			    "`%s` is joined with a login or a certificate, and none was given. `ncfg wifi "
@@ -608,12 +761,12 @@ static int join_new(DBusConnection *connection, DBusMessage *call, DBusMessage *
 					(void)snprintf(join.id, sizeof(join.id), "%s", saved->id);
 				}
 				explicit_bzero(join.password, sizeof(join.password));
-				done = finish(&join, reply, err, err_size);
+				join.kind = NMC_JOIN_ENTERPRISE;
+				done = join_or_ask(connection, call, reply, &join, 0, err, err_size);
 			}
-		} else if (join.kind == NMC_JOIN_PASSWORD && !join.password[0]) {
-			done = ask_for_password(connection, call, &join, err, err_size);
 		} else {
-			done = finish(&join, reply, err, err_size);
+			done = join_or_ask(connection, call, reply, &join,
+			    join.kind == NMC_JOIN_PASSWORD && !join.password[0], err, err_size);
 		}
 	}
 	explicit_bzero(&asked, sizeof(asked));
@@ -631,4 +784,41 @@ int nmc_join_new2(DBusConnection *connection, DBusMessage *call, DBusMessage *re
     char *err, size_t err_size)
 {
 	return join_new(connection, call, reply, object, 1, err, err_size);
+}
+
+int nmc_join_saved(DBusConnection *connection, DBusMessage *call, DBusMessage *reply,
+    nmc_state_t *state, const nmc_device_slot_t *device, const char *id, char *err, size_t err_size)
+{
+	const ncfg_saved_networks_t *saved = nmc_state_saved(state);
+	join_t                       join;
+	char                         unused[NMC_ERROR_MAX];
+	size_t                       at;
+	int                          done;
+
+	memset(&join, 0, sizeof(join));
+	join.state = state;
+	join.activation = 1;
+	join.device_number = device->number;
+	join.kind = NMC_JOIN_OPEN;
+	(void)snprintf(join.device, sizeof(join.device), "%s", device->name);
+	(void)snprintf(join.id, sizeof(join.id), "%s", id);
+	(void)snprintf(join.name, sizeof(join.name), "%s", id);
+	for (at = 0u; saved && at < saved->count; at++) {
+		const ncfg_saved_network_t *one = &saved->items[at];
+
+		if (one->id && strcmp(one->id, id) == 0) {
+			(void)snprintf(join.ssid, sizeof(join.ssid), "%s", one->ssid ? one->ssid : "");
+			(void)snprintf(join.credential, sizeof(join.credential), "%s",
+			    one->credential ? one->credential : "");
+			if (one->security && strcmp(one->security, "psk") == 0) {
+				join.kind = NMC_JOIN_PASSWORD;
+			}
+		}
+	}
+	join.may_configure = nmc_permitted(connection, call, state, NMC_TIER_ROOT, unused,
+	    sizeof(unused));
+	join.lacks = lacks_credential(state, id);
+	done = join_or_ask(connection, call, reply, &join, join.lacks, err, err_size);
+	explicit_bzero(&join, sizeof(join));
+	return done;
 }

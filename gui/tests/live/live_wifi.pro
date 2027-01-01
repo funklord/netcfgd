@@ -52,7 +52,7 @@ include(../../../qtkit/qtkit.pri)
 # The chooser the dialogs offer names in (choice_edit.h).
 SOURCES += ../../src/choice_edit.cpp
 HEADERS += ../../src/choice_edit.h
-SOURCES += ../../src/in_window.cpp
+SOURCES += ../../src/in_window.cpp ../../src/join_network.cpp
 
 # "share the internet..." beside the access points (10.1163).
 SOURCES += ../../src/share_dialog.cpp

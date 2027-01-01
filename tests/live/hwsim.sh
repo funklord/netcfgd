@@ -527,6 +527,53 @@ if [ "$state" = COMPLETED ]; then
 		;;
 	esac
 
+	# **A password that is wrong, said so, and the right one taken at once**
+	# (10.1201): first as WPA3 has it, whose access point answers with a status,
+	# and then as WPA2 has it, where the supplicant works it out. The stored
+	# password is changed and the network joined in the next breath, as `ncfg
+	# wifi password` and a desktop's prompt do, so a join that used what the
+	# supplicant had from before shows here. Off the network first: on it, a join
+	# has nothing to do and tries no password.
+	join_with() { # PASSWORD
+		innc "$ncfg" wifi disconnect "$sta_dev" > /dev/null 2>&1 || true
+		printf '%s' "$1" > "$work/etc/secrets/test"
+		innc "$ncfg" wifi connect netcfgd-test "$sta_dev" 2>&1 || true
+	}
+	for generation in "$keymgmt" wpa2; do
+		if [ "$generation" = wpa2 ]; then
+			sed -i 's/proto = "wpa2+wpa3"/proto = "wpa2"/' "$work/etc/netcfgd.conf"
+			waited=0
+			until innc "$ncfg" show 2>/dev/null | tr -d ' \n' | grep -q '"wpa2"' ||
+				[ "$waited" -gt 50 ]; do
+				waited=$((waited + 1))
+				sleep 0.2
+			done
+		fi
+		said=$(join_with "not the password")
+		contains "$generation: a wrong password is said to be" "$said" \
+			"the password is not this network's"
+		contains "$generation:   with the command that stores another" "$said" \
+			'ncfg wifi password "netcfgd-test"'
+		said=$(join_with "$passphrase")
+		check "$generation: and the right one joins at once" \
+			"$(inns "$cli" -p "$work/ctrl" -i "$sta_dev" status | sed -n 's/^wpa_state=//p')" \
+			"COMPLETED"
+		# Its own sentence, as the radio may be joined by something else since.
+		case "$said" in
+		*"did not join"*)
+			echo "FAIL $generation: and says so: $said"
+			failures=$((failures + 1))
+			;;
+		esac
+	done
+	sed -i 's/proto = "wpa2"/proto = "wpa2+wpa3"/' "$work/etc/netcfgd.conf"
+	sleep 2
+	said=$(innc "$ncfg" wifi connect netcfgd-test "$sta_dev" 2>&1 || true)
+	began=$(date +%s)
+	said=$(innc "$ncfg" wifi connect netcfgd-test "$sta_dev" 2>&1 || true)
+	check "the network it is on is joined at once: ${said:-}" \
+		"$([ $(($(date +%s) - began)) -lt 10 ] && echo yes || echo no)" yes
+
 	# And netcfgd's own view agrees with the supplicant's, resolved back to
 	# the `network` block it came from. A status that cannot name the block
 	# means decision 0015 does not hold.
@@ -1444,13 +1491,14 @@ inns "$supplicant" -B -Dnl80211 -i "$ap2_dev" -c "$work/ap2/open.conf" \
 # Another passphrase in the store: the station is started again with it, and says so.
 printf 'not-the-passphrase' > "$work/etc/secrets/test"
 innc "$ncfg" apply > "$work/apply-station2.log" 2>&1 || true
-until_said "ended no-keys" 400
-contains "another passphrase is started again with, and the keys are not agreed" "$(station_said)" \
-	"ended no-keys"
+# WPA2's keys are not agreed then, and WPA3's access point refuses the station.
+until_said "ended \(no-keys\|turned-away\)" 400
+contains "another passphrase is started again with, and the station is not let in" "$(station_said)" \
+	"ended "
 contains "  and ncfg status names the likely cause" "$(innc "$ncfg" status 2>&1 || true)" \
-	"most often another passphrase"
+	"another passphrase"
 contains "  and so does ncfg wifi status" "$(innc "$ncfg" wifi status "$sta_dev" 2>&1 || true)" \
-	"most often another passphrase"
+	"another passphrase"
 printf '%s' "$passphrase" > "$work/etc/secrets/test"
 innc "$ncfg" apply > "$work/apply-station3.log" 2>&1 || true
 until_said up 600

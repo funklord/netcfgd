@@ -27,6 +27,11 @@
  */
 const char *ncfg_cli_text(ncfg_proto_str_t text, char *out, size_t out_size);
 
+/* What puts a join right that was refused with `why`, where the password was wrong: the
+ * command that stores another (10.1201). 0, and nothing in `out`, for any other. */
+int ncfg_cli_join_remedy(const ncfg_proto_request_t *request, const char *why, char *out,
+    size_t out_size);
+
 /*
  * Text a stranger chose -- a network's name, what a device calls itself, another
  * machine's log -- as text that moves nothing on this terminal: each control

@@ -5,6 +5,7 @@
 #include "portal_words.h"
 
 #include "add_network_dialog.h"
+#include "join_network.h"
 #include "ncfg_connection.h"
 
 /* C, and its headers carry no guards of their own (main_window.cpp). */
@@ -831,7 +832,7 @@ void ncfg_tray::join(const QString &network)
 		return;
 	}
 	QString error;
-	if (!connection->wifi_connect(radio, network, &error)) {
+	if (!ncfg_join_network(connection, nullptr, radio, network, &error)) {
 		state_action->setText(error);
 		icon->setToolTip(error);
 		return;

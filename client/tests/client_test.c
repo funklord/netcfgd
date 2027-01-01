@@ -4438,6 +4438,11 @@ static void a_password_is_changed(void)
 	    "{\"request\":\"wifi_password\",\"id\":\"eduroam\",\"passphrase\":\"a \\\"b\\\"\"}\n");
 	memset(long_one, 'x', sizeof(long_one) - 1u);
 	long_one[sizeof(long_one) - 1u] = '\0';
+	ok("  and asked for again where a join says it was wrong, and only there",
+	    ncfg_client_wifi_password_refused("`home` did not join on `wlan0`: the password is not this "
+	        "network's (WRONG_KEY)") &&
+	    !ncfg_client_wifi_password_refused("`home` did not join on `wlan0`: it did not join within 20s") &&
+	    !ncfg_client_wifi_password_refused(NULL), err);
 	ok("  and one too long is refused, not cut", !ncfg_client_wifi_password(staged.client, "eduroam",
 	    long_one, err, sizeof(err)) && strstr(err, "does not fit") != NULL, err);
 	staged_close(&staged);

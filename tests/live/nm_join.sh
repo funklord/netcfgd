@@ -64,6 +64,11 @@ device radio0 {
 	wifi { backend = "wpa_supplicant" }
 }
 interface radio0 { config = "10.7.8.1/24" }
+# Written by hand, its secret under a name of its own and not stored yet.
+network "Handmade" {
+	ssid = "48616e64"
+	wifi { psk = "@secret:shared" }
+}
 CONF
 
 python3 "$repo/tests/live/fake_supplicant.py" "$work/ctrl" radio0 \
@@ -107,6 +112,7 @@ shim_pid=$!
 
 cat > "$work/desktop.py" <<'PY'
 import os
+import socket
 import sys
 import time
 import dbus
@@ -139,6 +145,7 @@ class Agent(dbus.service.Object):
     """A desktop's agent: `types` is what the person does, None for Escape."""
     types = None
     asked = []
+    slow = 300
 
     @dbus.service.method(NM + ".SecretAgent", in_signature="a{sa{sv}}osasu",
                          out_signature="a{sa{sv}}", async_callbacks=("answer", "refuse"))
@@ -153,12 +160,14 @@ class Agent(dbus.service.Object):
         Agent.meanwhile = time.monotonic() - began
 
         def done():
-            if Agent.types is None:
+            Agent.typed = True
+            typed = Agent.types.pop(0) if isinstance(Agent.types, list) else Agent.types
+            if typed is None:
                 refuse(dbus.DBusException("no", name=NM + ".SecretAgent.UserCanceled"))
             else:
-                answer({group: {"psk": dbus.String(Agent.types, variant_level=1)}})
+                answer({group: {"psk": dbus.String(typed, variant_level=1)}})
             return False
-        GLib.timeout_add(300, done)
+        GLib.timeout_add(Agent.slow, done)
 
 
 def wait_for_shim():
@@ -245,7 +254,25 @@ check("  and it was asked as the network it is",
 check("  with others served meanwhile", Agent.meanwhile < 5, True)
 check("  and nothing was written", os.listdir(work + "/etc"), ["netcfgd.conf"])
 
-Agent.types = "a good password"
+def next_join_is_refused():
+    """What the supplicant says of a wrong password, by the stand-in's own command."""
+    here = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    here.bind(work + "/asker")
+    here.connect(work + "/ctrl/radio0")
+    here.send(b"FAIL_NEXT_JOIN WRONG_KEY")
+    here.recv(64)
+    here.close()
+    os.unlink(work + "/asker")
+
+
+next_join_is_refused()
+Agent.types = ["a mistyped one", None]
+said = add("HomeFiber")
+check("a password that is wrong is asked for again", [one[3] for one in Agent.asked[-2:]], [5, 7])
+check("  and nothing is kept of it", os.listdir(work + "/etc/conf.d") + os.listdir(work + "/etc/secrets"),
+      [])
+next_join_is_refused()
+Agent.types = ["a mistyped one", "a good password"]
 said = add("HomeFiber")
 check("with a password typed it is joined", isinstance(said, list) and len(said), 2)
 if isinstance(said, list):
@@ -257,6 +284,40 @@ asked = len(Agent.asked)
 said = add("HomeFiber")
 check("chosen again it is joined as it is saved", (isinstance(said, list), len(Agent.asked)),
       (True, asked))
+
+home = said[0]
+next_join_is_refused()
+Agent.types = ["the new password"]
+said = call("ActivateConnection", "ooo", (home, radio, "/"))
+check("a saved one whose password was changed is asked for the new one",
+      (isinstance(said, list) and len(said), Agent.asked[-1][0], Agent.asked[-1][3]), (1, "HomeFiber", 7))
+Agent.types = ["a good password"]
+next_join_is_refused()
+call("ActivateConnection", "ooo", (home, radio, "/"))
+hand = [path for path in bus.call_blocking(NM, ROOT + "/Settings", NM + ".Settings",
+                                           "ListConnections", "", (), timeout=20)
+        if str(profile(path)["connection"]["id"]) == "Handmade"][0]
+next_join_is_refused()
+Agent.types = ["a mistyped one", "the shared one"]
+said = call("ActivateConnection", "ooo", (hand, radio, "/"))
+check("one written by hand is asked for its secret, and again", ([one[3] for one in Agent.asked[-2:]],
+      open(work + "/etc/secrets/shared").read()), ([5, 7], "the shared one"))
+# Somebody who types slowly: every client gives up on a call after 25 seconds.
+Agent.slow = 24000
+Agent.types = ["typed slowly enough"]
+Agent.typed = False
+said = add("Distant")
+check("a caller is answered while somebody types", (len(said), said[0], Agent.typed), (2, "/", False))
+GLib.timeout_add(10000, loop.quit)
+loop.run()
+check("  and it is joined when they have", os.path.exists(work + "/etc/conf.d/wifi-Distant.conf"), True)
+Agent.slow = 300
+asked = len(Agent.asked)
+if os.path.exists(work + "/etc/conf.d/wifi-Distant.conf"):
+    for path in bus.call_blocking(NM, ROOT + "/Settings", NM + ".Settings", "ListConnections", "", (),
+                                  timeout=20):
+        if str(profile(path)["connection"]["id"]) == "Distant":
+            bus.call_blocking(NM, path, NM + ".Settings.Connection", "Delete", "", (), timeout=20)
 
 said = add("Cafe")
 check("an open network asks for nothing", (isinstance(said, list), len(Agent.asked)), (True, asked))

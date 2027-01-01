@@ -2413,15 +2413,6 @@ static int updated2(DBusConnection *connection, DBusMessage *call, DBusMessage *
 	return dbus_message_iter_close_container(&into, &empty) ? 1 : 0;
 }
 
-int nmc_settings_append(DBusMessage *into, nmc_connection_slot_t *slot, char *err,
-    size_t err_size)
-{
-	/* `get_settings` takes a handler's shape and uses neither the connection
-	 * nor the call, so the dictionary it appends to is the only argument that
-	 * matters here. */
-	return get_settings(NULL, NULL, into, slot, err, err_size);
-}
-
 static const nmc_property_t CONNECTION_PROPERTIES[] = {
 	{ "Unsaved", "b", NMC_READ, say_unsaved, NULL },
 	{ "Flags", "u", NMC_READ, say_flags, NULL },

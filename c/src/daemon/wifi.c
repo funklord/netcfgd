@@ -1176,6 +1176,8 @@ int ncfg_wifi_connect(const ncfg_wifi_where_t *where, const ncfg_document_t *doc
 	uint32_t                   id = 0;
 	int                        have_id = 0;
 	int                        listening;
+	int                        on_it;
+	ncfg_ssid_t                current;
 	int                        mac_policy = NCFG_MAC_POLICY_PERMANENT;
 	char                       body[NCFG_SUPPLICANT_REPLY_MAX];
 	char                       command[64];
@@ -1265,35 +1267,42 @@ int ncfg_wifi_connect(const ncfg_wifi_where_t *where, const ncfg_document_t *doc
 		}
 	}
 	ncfg_supplicant_entries_free(entries, count);
-	if (!have_id) {
-		/*
-		 * The device's policy, or permanent. Without this a network joined
-		 * from the command line would go in with a different address policy
-		 * from the same network added at apply time -- quietly leaking the
-		 * hardware address an apply would have hidden.
-		 */
-		device = device_named(document, interface);
-		if (device && device->wifi) {
-			mac_policy = device->wifi->mac_policy;
-		}
-		/*
-		 * Materialising too, for the reason `netcfgd-apply` does: a network
-		 * with a stored certificate has to produce a path here as well, and a
-		 * resolver that could read secrets but not write a certificate would
-		 * join the same network from the command line and refuse it from a
-		 * connect.
-		 */
-		resolver.secrets_dir = secrets_dir;
-		resolver.materialise_dir = certs_dir;
-		if (!ncfg_supplicant_add_network(client, network, mac_policy, &resolver, &id, why,
+	/*
+	 * The device's policy, or permanent. Without this a network joined
+	 * from the command line would go in with a different address policy
+	 * from the same network added at apply time -- quietly leaking the
+	 * hardware address an apply would have hidden.
+	 */
+	device = device_named(document, interface);
+	if (device && device->wifi) {
+		mac_policy = device->wifi->mac_policy;
+	}
+	/*
+	 * Materialising too, for the reason `netcfgd-apply` does: a network
+	 * with a stored certificate has to produce a path here as well, and a
+	 * resolver that could read secrets but not write a certificate would
+	 * join the same network from the command line and refuse it from a
+	 * connect.
+	 */
+	resolver.secrets_dir = secrets_dir;
+	resolver.materialise_dir = certs_dir;
+	if (have_id) {
+		/* Its password may have been changed a moment ago, `ncfg wifi password` and
+		 * then a join, and the radio is given a change only at the next look: it
+		 * joined with the old one and said that it was wrong (10.1201). */
+		if (!ncfg_supplicant_resend_network(client, network, mac_policy, &resolver, id, why,
 		        sizeof(why))) {
-			ncfg_supplicant_client_free(client);
-			/* `why` is the supplicant module's, which quotes the redacted
-			 * form of a refused command -- the one most likely to be refused
-			 * is the one carrying the passphrase. */
-			ncfg_error_set(err, err_size, "cannot configure `%s`: %s", wanted, why);
-			return 0;
+			ncfg_log_emitf("wifi", NCFG_LOG_WARNING, "joining %s on %s with the settings the "
+			    "supplicant has, as they could not be sent again: %s", wanted, interface, why);
 		}
+	} else if (!ncfg_supplicant_add_network(client, network, mac_policy, &resolver, &id, why,
+	               sizeof(why))) {
+		ncfg_supplicant_client_free(client);
+		/* `why` is the supplicant module's, which quotes the redacted
+		 * form of a refused command -- the one most likely to be refused
+		 * is the one carrying the passphrase. */
+		ncfg_error_set(err, err_size, "cannot configure `%s`: %s", wanted, why);
+		return 0;
 	}
 	/*
 	 * **Attached before the join is asked for**, so the outcome cannot happen
@@ -1302,6 +1311,13 @@ int ncfg_wifi_connect(const ncfg_wifi_where_t *where, const ncfg_document_t *doc
 	 * lost is knowing whether it worked, which is said rather than swallowed.
 	 */
 	listening = ncfg_supplicant_attach(client, why, sizeof(why));
+	/* Asked after listening, so that a join which ends in between is heard. */
+	memset(&current, 0, sizeof(current));
+	on_it = network->ssid.has &&
+	    ncfg_supplicant_state(client, body, sizeof(body), why, sizeof(why)) &&
+	    strcmp(body, "COMPLETED") == 0 &&
+	    ncfg_supplicant_associated(client, &current, NULL, 0u, NULL, 0u) &&
+	    ssid_equal(&current, &network->ssid);
 	/*
 	 * `SELECT_NETWORK` rather than `ENABLE_NETWORK`: it disables the others,
 	 * which is what "join this one" means. `ENABLE` would leave the supplicant
@@ -1313,6 +1329,12 @@ int ncfg_wifi_connect(const ncfg_wifi_where_t *where, const ncfg_document_t *doc
 		ncfg_supplicant_client_free(client);
 		ncfg_error_set(err, err_size, "cannot join `%s`: %s", wanted, why);
 		return 0;
+	}
+	if (on_it) {
+		/* The supplicant does nothing for the network it is on and says nothing of it,
+		 * which was waited out and called a join that failed (10.1201). */
+		ncfg_supplicant_client_free(client);
+		return ncfg_daemon_ok_encode(out, err, err_size);
 	}
 	/*
 	 * **OK to that command means the supplicant took it, not that anything

@@ -10,6 +10,7 @@
 #include "cli_internal.h"
 
 #include "ncfg/log.h"
+#include "ncfg/supplicant.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -32,6 +33,21 @@ const char *ncfg_cli_text(ncfg_proto_str_t text, char *out, size_t out_size)
 	memcpy(out, text.bytes, length);
 	out[length] = '\0';
 	return out;
+}
+
+int ncfg_cli_join_remedy(const ncfg_proto_request_t *request, const char *why, char *out,
+    size_t out_size)
+{
+	char network[NCFG_CLI_TEXT_MAX];
+
+	out[0] = '\0';
+	if (request->kind != NCFG_PROTO_REQ_WIFI_CONNECT ||
+	    !strstr(why, NCFG_SUPPLICANT_PASSWORD_WRONG)) {
+		return 0;
+	}
+	(void)snprintf(out, out_size, "`ncfg wifi password \"%s\"` stores another",
+	    ncfg_cli_text(request->u.wifi_connect.network, network, sizeof(network)));
+	return 1;
 }
 
 int ncfg_cli_is_plain(const char *text)

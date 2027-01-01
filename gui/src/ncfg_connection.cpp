@@ -3884,6 +3884,11 @@ bool ncfg_connection::wifi_switch(bool on, QString *error)
 	return done;
 }
 
+bool ncfg_connection::password_refused(const QString &error)
+{
+	return ncfg_client_wifi_password_refused(error.toUtf8().constData()) != 0;
+}
+
 bool ncfg_connection::wifi_password(const QString &id, const QString &password, QString *error)
 {
 	char       message[NCFG_ERROR_MAX] = "not connected";

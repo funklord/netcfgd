@@ -7185,6 +7185,41 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1201 A Wi-Fi password that is wrong is said to be, and asked for again {#wrong-password}
+
+Status:  settled 2027-01-01
+Decides: wrong-password
+
+A mistyped password came back as *the supplicant gave up after 1 failed attempt(s): WRONG_KEY*, on
+the command line, in the window and on the tray, and the network stayed saved with it.
+
+- **It is said**: *the password is not this network's*. WPA2's is the supplicant's `WRONG_KEY`, and
+  WPA3's the access point's refusal of SAE's second step, its proof, by status 15, or by 1 as
+  wpa_supplicant 2.10 has it as an access point; that read *refused this station, status 1*.
+  `ncfg` and its terminal interface name the command that stores another.
+  `WRONG_KEY` stays in the sentence, and `ncfg_client_wifi_password_refused` is how a client asks.
+- **The window and the tray ask for it again**, as often as it takes. Put away, the network keeps
+  the password it had, which may have been changed for an evening only.
+- **A desktop's menu does the same**, by its own agent, told that what it has stored was not taken. A
+  network that was new is not kept with a password that was mistyped.
+- **`ActivateConnection` waits for nobody now**, which 0107 asked for: it goes the way of 10.1200, so
+  the caller's own agent can be asked and others are served meanwhile. nmcli's own is never asked,
+  since without `--ask` it has nobody to ask either. A client gives up on a call after 25 s, and
+  nm-applet then shows a failure over the dialog somebody is typing in, so the call is answered
+  after 18 and the join goes on.
+- **A password changed and joined with in the next breath is used.** The radio was given a change at
+  netcfgd's next look, and a join before that selected the network as the radio had it, with the old
+  password, and called it wrong. A join sends the settings first; the supplicant takes a value it
+  has for no change.
+- **Joining the network the radio is on already is done at once.** The supplicant does nothing and
+  says nothing then, and netcfgd waited its 20 s and called it a join that failed. A password
+  stored meanwhile is not tried by that, and a wrong one shows at the next real join.
+
+Proved by `tests/live/hwsim.sh` on mac80211_hwsim with a real wpa_supplicant, for WPA3 and WPA2, by
+`tests/live/nm_join.sh`, and by `gui/tests/wifi_refused.cpp`. **Not covered**: netcfgd's own station
+joins by itself, so nobody is asked; it says that the access point most often has another passphrase,
+for WPA3 too now. Nor is a login's password, where the server's word is not a key's.
+
 ## 10.1200 A new network is joined from a desktop's own menu {#nm-join}
 
 Status:  settled 2027-01-01

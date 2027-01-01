@@ -673,6 +673,10 @@ int ncfg_supplicant_pick_ssid(const ncfg_wifi_network_t *network,
  */
 #define NCFG_SUPPLICANT_CONNECT_PATIENCE_MS 20000
 
+/* What a join ends with where the password was not taken. `WRONG_KEY` is in it for
+ * `ncfg_client_wifi_password_refused`, by which a client asks for another (10.1201). */
+#define NCFG_SUPPLICANT_PASSWORD_WRONG "the password is not this network's (WRONG_KEY)"
+
 /* A connection to one interface's control socket. */
 typedef struct ncfg_supplicant_client ncfg_supplicant_client_t;
 
@@ -995,6 +999,15 @@ int ncfg_supplicant_clear_networks(ncfg_supplicant_client_t *client, char *err, 
 int ncfg_supplicant_add_network(ncfg_supplicant_client_t *client,
     const ncfg_wifi_network_t *network, int mac_policy, const ncfg_secret_resolver_t *resolver,
     uint32_t *id_out, char *err, size_t err_size);
+
+/*
+ * Give a network the supplicant has as `id` its settings again, for one whose password was
+ * changed since (10.1201). The supplicant takes a value it has already for no change, so
+ * one that is joined stays so.
+ */
+int ncfg_supplicant_resend_network(ncfg_supplicant_client_t *client,
+    const ncfg_wifi_network_t *network, int mac_policy, const ncfg_secret_resolver_t *resolver,
+    uint32_t id, char *err, size_t err_size);
 
 /*
  * Configure a wired 802.1X port: one network, enabled, nothing else.

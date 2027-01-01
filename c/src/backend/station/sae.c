@@ -283,7 +283,8 @@ static void their_confirm(ncfg_sae_t *sae, uint16_t status, const uint8_t *body,
 		return;
 	}
 	if (status != NCFG_SAE_STATUS_SUCCESS) {
-		fail(sae, out, "the access point refused our confirm, status %u", (unsigned)status);
+		fail(sae, out, "the access point refused our proof of the passphrase, most often because "
+		    "it has another passphrase: status %u", (unsigned)status);
 		return;
 	}
 	if (length != 2u + NCFG_SAE_CONFIRM_LEN) {

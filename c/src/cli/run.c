@@ -266,6 +266,7 @@ static int ask_or_fail_noting(const ncfg_cli_options_t *options,
 	}
 	if (out->u.response.kind == NCFG_PROTO_RESP_ERROR) {
 		char message[NCFG_ERROR_MAX];
+		char remedy[NCFG_CLI_SENTENCE_MAX];
 
 		/* Copied out before the message is freed: the daemon's sentence
 		 * points into the line the decoder owns, and the refusal is what the
@@ -273,6 +274,9 @@ static int ask_or_fail_noting(const ncfg_cli_options_t *options,
 		(void)ncfg_cli_text(out->u.response.u.error.message, message, sizeof(message));
 		ncfg_proto_message_free(out);
 		*code = fail(message);
+		if (ncfg_cli_join_remedy(request, message, remedy, sizeof(remedy))) {
+			(void)fail(remedy);
+		}
 		return 0;
 	}
 	return 1;
