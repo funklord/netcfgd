@@ -7185,6 +7185,33 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1193 A node that does not answer has said nothing {#node-silent}
+
+Status:  settled 2027-01-01
+Decides: node-silent
+
+fuzznet's node answers a question asked in the process with nothing at all while a round of its own
+waits on another host, and for as long as it reads its store after a start: six minutes on
+dl180g6-03, whose disk holds 70,000 small files. Four places here read that nothing as an answer:
+
+- **Who may ask this daemon** was written to the node once at a start, and its silence logged 35
+  times and left. A tier changed while the machine was off then stayed as it had been, one taken
+  away still held. Asked again every 10 s until every one is settled, and the round ends at the first
+  silence, since each question holds the loop.
+- **A server holding a mounted share** was taken for no machine of this estate for ten minutes, and the
+  hold on it let go: free to sleep under the mount. What was known stands now, and nothing is let
+  go in a look the node was silent in.
+- **The named files an earlier run subscribed** were adopted at the first look only, so one no list
+  names any more stayed subscribed for good.
+- **"fuzznet is in trouble"** was said at one look unanswered. It takes a minute of them now, and says so.
+
+A refusal is an answer, is logged, and is not asked for ever.
+
+**And `ncfg` says that it waits**, on standard error after five seconds, once: `ncfg plan` stood
+there for those six minutes without a word. It goes on waiting, as an apply may take as long.
+
+Proved by `c/tests/node_answer_test.c`, `holds_test.c` and `fuzznet_line_test.c`.
+
 ## 10.1192 Leaving netcfgd takes what it set up with it {#leave-clean}
 
 Status:  settled 2026-12-31

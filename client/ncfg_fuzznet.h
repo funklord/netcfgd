@@ -481,6 +481,13 @@ int ncfg_fuzznet_root_hostup(const char *run_dir, const char *args, char *out, s
  * own thread, which looks again by itself.
  */
 void ncfg_fuzznet_root_patience(int milliseconds);
+/*
+ * `told` is called once an answer has been waited for `after_ms`, and the wait goes on: an
+ * apply may take minutes, and so may a node that reads its store after a boot, while the
+ * command stood there saying nothing. Nobody is told until this is called. For a command,
+ * whose whole work is the one wait, and not for a window, which says so in its own way.
+ */
+void ncfg_fuzznet_on_wait(int after_ms, void (*told)(void));
 /* The same for any of root's procedures: `rrpc PROCEDURE ARGS` on the node in
  * `run_dir`, its answer unescaped into `out`. */
 int ncfg_fuzznet_root_call(const char *run_dir, const char *procedure, const char *args,

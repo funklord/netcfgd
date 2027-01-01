@@ -1271,8 +1271,11 @@ typedef struct {
 	 * servers' threads read the one they were started with. */
 	ncfg_main_policy_t        current;
 	ncfg_authz_roots_t        roots;
-	/* Whether the `status` permit has been put in step with the tiers. */
+	/* Whether fuzznet's permits have been put in step with the tiers; when they are
+	 * asked for again, where the node did not answer; and whether that was said. */
 	int                       permitted;
+	uint64_t                  permit_again;
+	int                       permit_silent_said;
 	/* What this daemon last said to the estate's alarms (10.1024). */
 	ncfg_main_alarms_t        alarms;
 	/* What the uplinks with a `data_limit` have carried (10.1190). */
@@ -1368,86 +1371,27 @@ static int port_wants_a_start(node_driven_t *driven, uint64_t now)
  * because `fzn_daemon_local` answers only inside it.
  */
 /*
- * A setting's value out of fuzznet's `ok WHERE VALUE` answer, unescaped: it
- * travels percent-escaped, so `host/wake`'s `lan MAC` comes back as
- * `lan%20MAC`, which compared raw read as somebody else's and was left alone
- * for good (dl180g6-03, 2026-12-14). NULL where the answer holds no value.
+ * A round of settings, given up at the first the node does not answer: one that is
+ * reading its store answers none of them, and each question holds this loop while it
+ * waits. `silent` is what the round's caller reads, to ask again.
  */
-static const char *setting_value(const char *said, char *out, size_t cap)
+typedef struct {
+	int silent;
+} node_round_t;
+
+static void node_setting(node_round_t *round, const char *setting, int want, const char *grant)
 {
-	const char *value;
-	size_t      length;
-	long        got;
-
-	if (strncmp(said, "ok ", 3) != 0 || strncmp(said, "ok absent", 9) == 0 ||
-	    !(value = strchr(said + 3, ' '))) {
-		return NULL;
-	}
-	value++;
-	length = strcspn(value, "\r\n");
-	got = ncfg_fuzznet_unescape(value, length, out, cap - 1u);
-	if (got < 0 || memchr(out, '\0', (size_t)got)) {
-		return NULL;
-	}
-	out[got] = '\0';
-	return out;
-}
-
-static void node_setting(const char *setting, int want, const char *grant)
-{
-	char   key[64];
-	char   line[1200];
-	char   said[1300];
-	size_t n;
-
-	(void)snprintf(key, sizeof(key), "host %s", setting);
-	if (want < 0) {
-		ncfg_log_emitf("node", NCFG_LOG_INFO,
-		    "fuzznet's `%s` is left alone: a tier is open to any user, or to a name a grant "
-		    "cannot carry", setting);
-		return;
-	}
-	(void)snprintf(line, sizeof(line), "get setting %s", key);
-	n = ncfg_node_local(line, said, sizeof(said) - 1u);
-	said[n] = '\0';
-	if (want == 0) {
-		if (strncmp(said, "ok ", 3) != 0 || strncmp(said, "ok absent", 9) == 0) {
-			return; /* none to clear: an absent setting answers `ok absent` */
-		}
-		(void)snprintf(line, sizeof(line), "remove setting %s", key);
-	} else {
-		char        held[1200];
-		const char *value = setting_value(said, held, sizeof(held));
-
-		if (value && strcmp(value, grant) == 0) {
-			return; /* in step already */
-		}
-		/* Whole or not at all: a grant cut short could end inside one user's
-		 * name and so name another. */
-		if (snprintf(line, sizeof(line), "set setting %s %s", key, grant) >= (int)sizeof(line)) {
-			ncfg_log_emitf("node", NCFG_LOG_WARNING,
-			    "fuzznet's `%s` is left as it was: the grant is too long for one line",
-			    setting);
-			return;
-		}
-	}
-	n = ncfg_node_local(line, said, sizeof(said) - 1u);
-	said[n] = '\0';
-	if (strncmp(said, "ok", 2) == 0) {
-		ncfg_log_emitf("node", NCFG_LOG_INFO, "fuzznet's `%s`: %s", setting,
-		    want ? grant : "cleared");
-	} else {
-		ncfg_log_emitf("node", NCFG_LOG_WARNING, "fuzznet's `%s` could not be set: %.200s",
-		    setting, n ? said : "no answer");
+	if (!round->silent && !ncfg_main_node_setting(ncfg_node_local, setting, want, grant)) {
+		round->silent = 1;
 	}
 }
 
-static void node_permit(const char *subject, int want, const char *grant)
+static void node_permit(node_round_t *round, const char *subject, int want, const char *grant)
 {
 	char setting[64];
 
 	(void)snprintf(setting, sizeof(setting), "local/permit/%s", subject);
-	node_setting(setting, want, grant);
+	node_setting(round, setting, want, grant);
 }
 
 /*
@@ -1546,7 +1490,7 @@ static int named_of(const char *path, char *out, size_t cap)
  * fuzznet's `list setting` pages are every scope's; this host's value is asked
  * of each name found. Bounded: 64 pages, 32 names.
  */
-static void named_adopt(node_driven_t *driven)
+static int named_adopt(node_driven_t *driven)
 {
 	size_t from = 0;
 	int    page;
@@ -1564,8 +1508,11 @@ static void named_adopt(node_driven_t *driven)
 		(void)snprintf(line, sizeof(line), "list setting %zu", from);
 		n = ncfg_node_local(line, said, sizeof(said) - 1u);
 		said[n] = '\0';
+		if (n == 0u) {
+			return 0;
+		}
 		if (strncmp(said, "ok ", 3) != 0) {
-			return;
+			return 1;
 		}
 		rest = said + 3;
 		for (at = 0; (word = strtok_r(at == 0 ? rest : NULL, " \r\n", &rest)) != NULL; at++) {
@@ -1602,7 +1549,11 @@ static void named_adopt(node_driven_t *driven)
 				had = strcmp(driven->named[i], name) == 0;
 			}
 			(void)snprintf(get, sizeof(get), "get setting host named/%s", name);
-			value[ncfg_node_local(get, value, sizeof(value) - 1u)] = '\0';
+			n = ncfg_node_local(get, value, sizeof(value) - 1u);
+			if (n == 0u) {
+				return 0;
+			}
+			value[n] = '\0';
 			value[strcspn(value, "\r\n")] = '\0';
 			/* `ok WHERE VALUE`: this host's, and the path netcfgd would write. */
 			end = strncmp(value, "ok ", 3) == 0 ? strchr(value + 3, ' ') : NULL;
@@ -1611,10 +1562,11 @@ static void named_adopt(node_driven_t *driven)
 			}
 		}
 		if (!more || shown == 0u) {
-			return;
+			return 1;
 		}
 		from += shown;
 	}
+	return 1; /* as many pages as are looked at */
 }
 
 /*
@@ -1631,6 +1583,7 @@ static void node_named(node_driven_t *driven, uint64_t now)
 	size_t                 want_count = 0;
 	size_t                 i;
 	size_t                 j;
+	node_round_t           round = { 0 };
 
 	if (driven->named_last != 0u && now < driven->named_last + 10u) {
 		return;
@@ -1641,8 +1594,10 @@ static void node_named(node_driven_t *driven, uint64_t now)
 		return;                  /* and nothing compiled is no reason to let go */
 	}
 	if (!driven->named_adopted) {
+		if (!named_adopt(driven)) {
+			return; /* the node did not answer: asked again at the next look */
+		}
 		driven->named_adopted = 1;
-		named_adopt(driven);
 	}
 	for (i = 0; i < desired->host_list_count + desired->block_list_count; i++) {
 		const int     host = i < desired->host_list_count;
@@ -1692,7 +1647,7 @@ static void node_named(node_driven_t *driven, uint64_t now)
 
 		(void)snprintf(key, sizeof(key), "named/%.40s", want[i]);
 		(void)snprintf(path, sizeof(path), "%s%.40s", NCFG_NAMED_DIR, want[i]);
-		node_setting(key, 1, path);
+		node_setting(&round, key, 1, path);
 	}
 	for (i = 0; i < driven->named_count; i++) {
 		int still = 0;
@@ -1704,8 +1659,11 @@ static void node_named(node_driven_t *driven, uint64_t now)
 			char key[64];
 
 			(void)snprintf(key, sizeof(key), "named/%s", driven->named[i]);
-			node_setting(key, 0, "");
+			node_setting(&round, key, 0, "");
 		}
+	}
+	if (round.silent) {
+		return; /* `named` still says what was subscribed, so one to let go is let go at the next look */
 	}
 	memcpy(driven->named, want, want_count * sizeof(want[0]));
 	driven->named_count = want_count;
@@ -1774,18 +1732,18 @@ static void node_estate(node_driven_t *driven)
 	free(text);
 }
 
-static void node_permit_at(const char *subject, int want, const char *grant)
+static void node_permit_at(node_round_t *round, const char *subject, int want, const char *grant)
 {
 	char setting[64];
 
 	(void)snprintf(setting, sizeof(setting), "local/permit-at/%s", subject);
-	node_setting(setting, want, grant);
+	node_setting(round, setting, want, grant);
 }
 
 /* `status` follows `view`, and so does `ask`: the tiers nest (0327), so
  * whoever holds `laptop` or `root` may read too, and every one of the three
  * is a principal to admit. netcfgd's gate judges each request behind them. */
-static void node_permits(const ncfg_main_policy_t *policy)
+static void node_permits(node_round_t *round, const ncfg_main_policy_t *policy)
 {
 	/* The three principals, then each user granted by name and not `none`
 	 * (0347), bounded so the grant fits a setting. */
@@ -1799,13 +1757,13 @@ static void node_permits(const ncfg_main_policy_t *policy)
 
 	if (!policy) {
 		want = ncfg_main_node_permit(NULL, grant, sizeof(grant));
-		node_permit("status", want, grant);
-		node_permit("eventlog", want, grant);
-		node_permit("hosts", want, grant);
-		node_permit("hostup", want, grant);
-		node_permit("askview", want, grant);
-		node_permit("alarms", want, grant);
-		node_setting("local/events", want, grant);
+		node_permit(round, "status", want, grant);
+		node_permit(round, "eventlog", want, grant);
+		node_permit(round, "hosts", want, grant);
+		node_permit(round, "hostup", want, grant);
+		node_permit(round, "askview", want, grant);
+		node_permit(round, "alarms", want, grant);
+		node_setting(round, "local/events", want, grant);
 		return;
 	}
 	tiers[0] = &policy->control.view;
@@ -1821,14 +1779,14 @@ static void node_permits(const ncfg_main_policy_t *policy)
 		tier_count++;
 	}
 	want = ncfg_main_node_permit_any_of(tiers, tier_count, grant, sizeof(grant));
-	node_permit("status", want, grant);
-	node_permit("eventlog", want, grant);
-	node_permit("hosts", want, grant);
-	node_permit("hostup", want, grant);
-	node_permit("ask", want, grant);
-	node_permit("askpart", want, grant);
-	node_permit("askview", want, grant);
-	node_permit("alarms", want, grant);
+	node_permit(round, "status", want, grant);
+	node_permit(round, "eventlog", want, grant);
+	node_permit(round, "hosts", want, grant);
+	node_permit(round, "hostup", want, grant);
+	node_permit(round, "ask", want, grant);
+	node_permit(round, "askpart", want, grant);
+	node_permit(round, "askview", want, grant);
+	node_permit(round, "alarms", want, grant);
 	/* **A call at another host is a grant of its own** (fuzznet sec 1824):
 	 * this node forwards it under its own key, and the far host judges that
 	 * key, not the user, so the grant is what caps it (10.1023). A user whose
@@ -1873,13 +1831,13 @@ static void node_permits(const ncfg_main_policy_t *policy)
 		if (admin_want != 1) {
 			admin_grant[0] = '\0';
 		}
-		node_permit_at("status", read_want == 1, read_grant);
-		node_permit_at("events", read_want == 1, read_grant);
-		node_permit_at("askview", read_want == 1, read_grant);
-		node_permit_at("ask", admin_want == 1, admin_grant);
-		node_permit_at("askpart", admin_want == 1, admin_grant);
-		node_permit_at("do", admin_want == 1, admin_grant);
-		node_permit_at("grant", admin_want == 1, admin_grant);
+		node_permit_at(round, "status", read_want == 1, read_grant);
+		node_permit_at(round, "events", read_want == 1, read_grant);
+		node_permit_at(round, "askview", read_want == 1, read_grant);
+		node_permit_at(round, "ask", admin_want == 1, admin_grant);
+		node_permit_at(round, "askpart", admin_want == 1, admin_grant);
+		node_permit_at(round, "do", admin_want == 1, admin_grant);
+		node_permit_at(round, "grant", admin_want == 1, admin_grant);
 	}
 	{
 		char login[96];
@@ -1888,7 +1846,7 @@ static void node_permits(const ncfg_main_policy_t *policy)
 		 * fuzznet's own verbs, so a grant of its `r` and `w` rather than of
 		 * a call, and of no other tier. */
 		want = ncfg_main_node_permit_login(&policy->control.root, login, sizeof(login));
-		node_permit("login", want, login);
+		node_permit(round, "login", want, login);
 		want = ncfg_main_node_permit_any_of(tiers, tier_count, grant, sizeof(grant));
 	}
 	/* And the events netcfgd publishes follow it too, held by whoever may read
@@ -1904,7 +1862,40 @@ static void node_permits(const ncfg_main_policy_t *policy)
 			}
 		}
 	}
-	node_setting("local/events", want, grant);
+	node_setting(round, "local/events", want, grant);
+}
+
+/*
+ * The permits, until the node has answered for every one. A node still reading its store
+ * answers nothing -- six minutes of it after a boot on dl180g6-03 (2027-01-01) -- and
+ * asked once, a tier changed while the machine was off stayed as it had been: one taken
+ * away was still had. Every 10 s, as the named files are.
+ */
+static void node_permits_look(node_driven_t *driven)
+{
+	struct timespec now;
+	node_round_t    round = { 0 };
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	if (driven->permitted || (uint64_t)now.tv_sec < driven->permit_again) {
+		return;
+	}
+	node_permits(&round, driven->policy);
+	if (round.silent) {
+		driven->permit_again = (uint64_t)now.tv_sec + 10u;
+		if (!driven->permit_silent_said) {
+			driven->permit_silent_said = 1;
+			ncfg_log_emitf("node", NCFG_LOG_WARNING, "fuzznet's node does not answer yet, so who "
+			    "may ask this daemon stands as it was last set; asked again every 10 s");
+		}
+		return;
+	}
+	driven->permitted = 1;
+	if (driven->permit_silent_said) {
+		driven->permit_silent_said = 0;
+		ncfg_log_emitf("node", NCFG_LOG_NOTE, "fuzznet's node answers, and who may ask this "
+		    "daemon is as the configuration has it");
+	}
 }
 
 /* An operator of the estate, over fuzznet's remote hop (`daemon_node.c`). */
@@ -2120,11 +2111,9 @@ static int node_tick(void *context)
 		    "configuration has it now%s", ncfg_main_remote_is_open(&driven->current.remote)
 		    ? ", its estate among them" : "");
 		driven->permitted = 0;
+		driven->permit_again = 0u;
 	}
-	if (!driven->permitted) {
-		driven->permitted = 1;
-		node_permits(driven->policy);
-	}
+	node_permits_look(driven);
 	node_wake(driven);
 	{
 		struct timespec looked;

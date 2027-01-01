@@ -4343,6 +4343,18 @@ static int dispatch(const char *command, const ncfg_cli_options_t *options,
 }
 
 
+/* Once a command: one of several requests would say it for each. */
+static void say_it_waits(void)
+{
+	static int said;
+
+	if (!said) {
+		said = 1;
+		(void)fputs("ncfg: netcfgd has not answered yet, and is still waited for: it may be at "
+		    "work, or just started and reading its store\n", stderr);
+	}
+}
+
 int ncfg_cli_main(int argc, char **argv)
 {
 	return ncfg_cli_main_on(argc, argv, NULL);
@@ -4360,6 +4372,7 @@ int ncfg_cli_main_on(int argc, char **argv, const ncfg_cli_machine_t *machine)
 	the_machine = machine;
 	/* A person waits for a command: longer than a round of the node's goes on. */
 	ncfg_fuzznet_root_patience(15000);
+	ncfg_fuzznet_on_wait(5000, say_it_waits);
 	if (argc < 2) {
 		ncfg_cli_print_usage();
 		return NCFG_CLI_EXIT_USAGE;

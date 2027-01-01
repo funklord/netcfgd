@@ -32,6 +32,7 @@ static void check(int condition, const char *what)
 static char asked[64][200];
 static size_t asked_count;
 static int    refuse_holds;
+static int    node_silent; /* the node answers nothing, as while it reads its store */
 
 /* This host's own settings, as the fake keeps them: `host/name` and
  * `netcfgd/name`, "" for absent. */
@@ -68,6 +69,10 @@ static size_t fake(const char *line, char *said, size_t cap)
 
 	if (asked_count < sizeof(asked) / sizeof(asked[0])) {
 		(void)snprintf(asked[asked_count++], sizeof(asked[0]), "%s", line);
+	}
+	if (node_silent) {
+		said[0] = '\0';
+		return 0;
 	}
 	if ((own = own_setting(line, said, cap)) != 0) {
 		return own;
@@ -252,6 +257,32 @@ static void a_refused_hold_is_tried_again(void)
 	ncfg_observed_free(mounted);
 }
 
+/* A node that does not answer has not said that the server is no machine of the estate. */
+static void a_silent_node_lets_go_of_nothing(void)
+{
+	ncfg_main_holds_t holds;
+	ncfg_observed_t  *mounted = machine(",\"in_use\":[\"nfs mount from 10.1.0.1\"]", "");
+
+	memset(&holds, 0, sizeof(holds));
+	node_silent = 1;
+	ncfg_main_holds_look(&holds, NULL, mounted, 1000u, fake);
+	node_silent = 0;
+	check(holds.held_count == 0u && holds.known_count == 0u,
+	    "what a silent node did not say is not kept as known");
+	ncfg_main_holds_look(&holds, NULL, mounted, 1060u, fake);
+	check(holds.held_count == 1u, "and the server is held at the next look, not in ten minutes");
+	/* Past the time what is known is asked again. */
+	node_silent = 1;
+	ncfg_main_holds_look(&holds, NULL, mounted, 1800u, fake);
+	node_silent = 0;
+	check(holds.held_count == 1u, "a mounted share's server is still held where the node went silent");
+	asked_count = 0;
+	ncfg_main_holds_look(&holds, NULL, mounted, 1860u, fake);
+	check(was_asked("add hostup " NAS_KEY " netcfgd_nfs 900") && asked_like("remove hostup") == 0u,
+	    "and renewed when it answers again, never let go");
+	ncfg_observed_free(mounted);
+}
+
 static void the_addresses_are_published_when_they_change(void)
 {
 	ncfg_main_holds_t holds;
@@ -408,6 +439,7 @@ int main(void)
 	a_server_holds_itself_while_a_client_is_connected();
 	a_server_outside_the_estate_is_not_held();
 	a_refused_hold_is_tried_again();
+	a_silent_node_lets_go_of_nothing();
 	the_addresses_are_published_when_they_change();
 	the_host_is_named_where_nobody_named_it();
 	nfs_not_counted_holds_nothing();

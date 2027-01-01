@@ -356,6 +356,7 @@ typedef struct {
 typedef struct {
 	uint64_t looked;
 	uint64_t said;
+	uint64_t silent; /* since when it has not answered; 0 where it did */
 } ncfg_main_store_watch_t;
 
 int  ncfg_main_only_one_here(const char *run_dir, char *err, size_t err_size);
@@ -537,6 +538,16 @@ int ncfg_main_node_permit(const ncfg_principal_t *observe, char *out, size_t siz
  * gave is taken back rather than kept.
  */
 int ncfg_main_node_permit_login(const ncfg_principal_t *root, char *out, size_t size);
+
+/*
+ * One of fuzznet's host settings put as netcfgd's configuration has it, over `ask`
+ * (`ncfg_node_local`): set to `grant` where `want` is 1 and it differs, taken away where
+ * 0, left alone where -1. 1 where that is settled, the node's refusal included, which is
+ * logged; 0 where the node did not answer, so that nothing is known and it is to be asked
+ * again.
+ */
+int ncfg_main_node_setting(size_t (*ask)(const char *line, char *said, size_t said_cap),
+    const char *setting, int want, const char *grant);
 
 /* Who could log in at the last look, for `ncfg_main_logins_look`. */
 typedef struct {

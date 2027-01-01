@@ -122,6 +122,51 @@ static void an_address_is_told_and_moved(void)
 	    "and a node that does not say is told nothing");
 }
 
+/* A fuzznet that holds one setting, or is silent from the ANSWERS'th question on. */
+static char   setting_held[128];
+static char   setting_asked[256];
+static int    setting_answers;
+static size_t setting_ask(const char *line, char *said, size_t said_cap)
+{
+	(void)snprintf(setting_asked, sizeof(setting_asked), "%s", line);
+	if (setting_answers-- <= 0) {
+		return 0;
+	}
+	if (strncmp(line, "get setting ", 12) == 0) {
+		return setting_held[0] ? (size_t)snprintf(said, said_cap, "ok host %s\n", setting_held)
+		                       : (size_t)snprintf(said, said_cap, "ok absent\n");
+	}
+	return (size_t)snprintf(said, said_cap, "%s\n",
+	    strstr(line, "refused") ? "denied not yours" : "ok");
+}
+
+static void a_silent_node_is_asked_again(void)
+{
+	setting_held[0] = '\0';
+	setting_answers = 0;
+	check(!ncfg_main_node_setting(setting_ask, "local/permit/ask", 1, "local:eva=x") &&
+	        strncmp(setting_asked, "get ", 4) == 0,
+	    "a setting the node did not answer for is not settled, and nothing is written blind");
+	setting_answers = 1;
+	check(!ncfg_main_node_setting(setting_ask, "local/permit/ask", 1, "local:eva=x"),
+	    "  nor one it read and did not answer the writing of");
+	setting_answers = 0;
+	check(!ncfg_main_node_setting(setting_ask, "local/permit/ask", 0, ""),
+	    "  nor one to take away: silence is not `absent`, and the grant would stand");
+	(void)snprintf(setting_held, sizeof(setting_held), "local:eva=x");
+	setting_answers = 2;
+	check(ncfg_main_node_setting(setting_ask, "local/permit/ask", 0, "") &&
+	        strcmp(setting_asked, "remove setting host local/permit/ask") == 0,
+	    "  which is taken away once it answers");
+	setting_answers = 2;
+	check(ncfg_main_node_setting(setting_ask, "local/permit/ask", 1, "local:eva=x") &&
+	        setting_answers == 1,
+	    "one in step is read and not written");
+	setting_answers = 2;
+	check(ncfg_main_node_setting(setting_ask, "refused", 1, "local:bo=x"),
+	    "and the node's refusal is an answer: it is logged, not asked for ever");
+}
+
 /* What the hostup procedure asked fuzznet, for the cases below to read. */
 static char hostup_asked[256];
 
@@ -457,6 +502,7 @@ int main(void)
 	check(ncfg_daemon_status_encode(&observed, &whole, err, sizeof(err)) && whole.length > 20u,
 	    "the control socket's status, to compare against");
 	whole_status = &whole;
+	a_silent_node_is_asked_again();
 	an_address_is_told_and_moved();
 	a_list_is_cut_to_what_is_carried();
 	a_hold_is_judged_by_the_users_grant();

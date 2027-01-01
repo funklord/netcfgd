@@ -212,6 +212,33 @@ static int send_within(int fd, const char *path, const char *bytes, size_t lengt
 	return 1;
 }
 
+static int wait_told_after;
+static void (*wait_told)(void);
+
+void ncfg_fuzznet_on_wait(int after_ms, void (*told)(void))
+{
+	wait_told_after = after_ms;
+	wait_told = told;
+}
+
+/* What is left of `wait_ms` for the answer, having told whoever asked to be where it was
+ * not there in time. */
+static int wait_saying_so(int fd, int wait_ms)
+{
+	struct pollfd wait;
+
+	if (!wait_told || wait_ms <= wait_told_after) {
+		return wait_ms;
+	}
+	wait.fd = fd;
+	wait.events = POLLIN;
+	if (poll(&wait, 1, wait_told_after) != 0) {
+		return wait_ms; /* there, or an error the reader is to meet and say */
+	}
+	wait_told();
+	return wait_ms - wait_told_after;
+}
+
 /* `ncfg_fuzznet_ask`, and `*sent` set once any of the line may have gone. */
 static int ask_noting_sent(const char *path, const char *line, char *reply, size_t reply_size,
     int wait_ms, int *silent, int *sent, char *why, size_t why_size)
@@ -264,7 +291,8 @@ static int ask_noting_sent(const char *path, const char *line, char *reply, size
 		(void)close(fd);
 		return 0;
 	}
-	if (!read_line(fd, wait_ms, buffer, sizeof(buffer), &have, reply, reply_size, &cause)) {
+	if (!read_line(fd, wait_saying_so(fd, wait_ms), buffer, sizeof(buffer), &have, reply,
+	        reply_size, &cause)) {
 		if (cause == READ_TIMEOUT) {
 			say(why, why_size, "fuzznet at %s gave no answer within %d ms", path, wait_ms);
 		} else if (cause == READ_WAIT_FAILED) {

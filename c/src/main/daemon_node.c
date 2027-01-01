@@ -49,6 +49,8 @@
 
 /* How often fuzznet is asked how it is. */
 #define STORE_LOOK_SECONDS 10u
+/* How long it may leave the question unanswered before that is trouble. */
+#define STORE_SILENT_SECONDS 60u
 /* A problem nobody has fixed is said again, so it does not scroll away. */
 #define STORE_SAY_AGAIN_SECONDS 3600u
 
@@ -109,7 +111,23 @@ const char *ncfg_main_store_look(ncfg_main_store_watch_t *watch, const char *run
 	watch->looked = now;
 	got = ncfg_node_local("get node", node, sizeof(node) - 1u);
 	node[got] = '\0';
-	trouble = ncfg_main_store_trouble(node, why, sizeof(why));
+	if (got == 0u) {
+		/* **One look unanswered is no trouble**: a round of the node's that waits on
+		 * another host leaves a request unanswered. Silent for a minute it is, and is
+		 * said as what it is -- after a boot it may be reading its store for some. */
+		if (!watch->silent) {
+			watch->silent = now ? now : 1u;
+		}
+		if (now - watch->silent < STORE_SILENT_SECONDS) {
+			return NULL;
+		}
+		(void)snprintf(why, sizeof(why), "it has not answered for %llu s: it may still be reading "
+		    "its store", (unsigned long long)(now - watch->silent));
+		trouble = 1;
+	} else {
+		watch->silent = 0u;
+		trouble = ncfg_main_store_trouble(node, why, sizeof(why));
+	}
 	if (!trouble) {
 		if (watch->said) {
 			ncfg_log_emitf("node", NCFG_LOG_NOTE, "fuzznet is on its disk again, and calm");
@@ -971,6 +989,89 @@ int ncfg_main_node_permit(const ncfg_principal_t *observe, char *out, size_t siz
 	if (wrote <= 0 || (size_t)wrote >= size || (size_t)(at - observe->name) >= 64u) {
 		out[0] = '\0';
 		return -1;
+	}
+	return 1;
+}
+
+/*
+ * A setting's value out of fuzznet's `ok WHERE VALUE` answer, unescaped: it
+ * travels percent-escaped, so `host/wake`'s `lan MAC` comes back as
+ * `lan%20MAC`, which compared raw read as somebody else's and was left alone
+ * for good (dl180g6-03, 2026-12-14). NULL where the answer holds no value.
+ */
+static const char *setting_value(const char *said, char *out, size_t cap)
+{
+	const char *value;
+	size_t      length;
+	long        got;
+
+	if (strncmp(said, "ok ", 3) != 0 || strncmp(said, "ok absent", 9) == 0 ||
+	    !(value = strchr(said + 3, ' '))) {
+		return NULL;
+	}
+	value++;
+	length = strcspn(value, "\r\n");
+	got = ncfg_fuzznet_unescape(value, length, out, cap - 1u);
+	if (got < 0 || memchr(out, '\0', (size_t)got)) {
+		return NULL;
+	}
+	out[got] = '\0';
+	return out;
+}
+
+int ncfg_main_node_setting(size_t (*ask)(const char *line, char *said, size_t said_cap),
+    const char *setting, int want, const char *grant)
+{
+	char   key[64];
+	char   line[1200];
+	char   said[1300];
+	size_t n;
+
+	(void)snprintf(key, sizeof(key), "host %s", setting);
+	if (want < 0) {
+		ncfg_log_emitf("node", NCFG_LOG_INFO,
+		    "fuzznet's `%s` is left alone: a tier is open to any user, or to a name a grant "
+		    "cannot carry", setting);
+		return 1;
+	}
+	(void)snprintf(line, sizeof(line), "get setting %s", key);
+	n = ask(line, said, sizeof(said) - 1u);
+	said[n] = '\0';
+	if (n == 0u) {
+		return 0; /* nothing was said, so nothing is known: not `absent` */
+	}
+	if (want == 0) {
+		if (strncmp(said, "ok ", 3) != 0 || strncmp(said, "ok absent", 9) == 0) {
+			return 1; /* none to clear: an absent setting answers `ok absent` */
+		}
+		(void)snprintf(line, sizeof(line), "remove setting %s", key);
+	} else {
+		char        held[1200];
+		const char *value = setting_value(said, held, sizeof(held));
+
+		if (value && strcmp(value, grant) == 0) {
+			return 1; /* in step already */
+		}
+		/* Whole or not at all: a grant cut short could end inside one user's
+		 * name and so name another. */
+		if (snprintf(line, sizeof(line), "set setting %s %s", key, grant) >= (int)sizeof(line)) {
+			ncfg_log_emitf("node", NCFG_LOG_WARNING,
+			    "fuzznet's `%s` is left as it was: the grant is too long for one line",
+			    setting);
+			return 1;
+		}
+	}
+	n = ask(line, said, sizeof(said) - 1u);
+	said[n] = '\0';
+	if (n == 0u) {
+		return 0;
+	}
+	if (strncmp(said, "ok", 2) == 0) {
+		ncfg_log_emitf("node", NCFG_LOG_INFO, "fuzznet's `%s`: %s", setting,
+		    want ? grant : "cleared");
+	} else {
+		ncfg_log_emitf("node", NCFG_LOG_WARNING, "fuzznet's `%s` could not be set: %.200s",
+		    setting, said);
 	}
 	return 1;
 }

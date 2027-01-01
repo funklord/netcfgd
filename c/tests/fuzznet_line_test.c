@@ -116,6 +116,13 @@ static void serve(int listener)
 	_exit(0);
 }
 
+static int told_of_a_wait;
+
+static void tell_of_a_wait(void)
+{
+	told_of_a_wait++;
+}
+
 static long ms_since(const struct timespec *start)
 {
 	struct timespec now;
@@ -213,6 +220,7 @@ int main(void)
 	        strcmp(reply, "ok in two") == 0,
 	    "  a reply in two pieces is read whole");
 	clock_gettime(CLOCK_MONOTONIC, &start);
+	ncfg_fuzznet_on_wait(100, tell_of_a_wait);
 	check(!ncfg_fuzznet_ask(path, "y", reply, sizeof(reply), 200, &silent, why, sizeof(why)) &&
 	        silent && ms_since(&start) < 2000,
 	    "a socket that never answers is given up on within the wait");
@@ -221,6 +229,8 @@ int main(void)
 	 * (10.937) could then only be guessed at. */
 	check(strstr(why, "gave no answer within 200 ms") != NULL,
 	    "  and says it waited, and for how long");
+	check(told_of_a_wait == 1, "  and who asked to be told that it waits was, once");
+	ncfg_fuzznet_on_wait(0, NULL);
 	check(!ncfg_fuzznet_ask(path, "y", reply, sizeof(reply), 1000, &silent, why, sizeof(why)) &&
 	        strstr(why, "closed the connection without answering") != NULL,
 	    "a daemon that hangs up is said to have hung up");

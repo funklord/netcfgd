@@ -144,7 +144,8 @@ static int lists(const char *list, const char *address)
 	return 0;
 }
 
-/* Which host of the estate publishes `address`: 1 with its key in `key`. */
+/* Which host of the estate publishes `address`: 1 with its key in `key`, 0 where none
+ * does, and -1 where the node did not answer, which says nothing of either. */
 static int host_of(const char *address, char *key, size_t key_cap,
     size_t (*ask)(const char *line, char *said, size_t said_cap))
 {
@@ -164,6 +165,9 @@ static int host_of(const char *address, char *key, size_t key_cap,
 		(void)snprintf(line, sizeof(line), "list sibling %lu", from);
 		n = ask(line, said, sizeof(said) - 1u);
 		said[n] = '\0';
+		if (n == 0u) {
+			return -1;
+		}
 		if (sscanf(said, "ok %lu %lu", &total, &first) != 2) {
 			ncfg_log_emitf("holds", NCFG_LOG_DEBUG,
 			    "could not list the estate's hosts to find %s: %.*s", address,
@@ -184,6 +188,9 @@ static int host_of(const char *address, char *key, size_t key_cap,
 			(void)snprintf(asked, sizeof(asked), "get setting host=%.64s netcfgd/addresses", row);
 			n = ask(asked, answer, sizeof(answer) - 1u);
 			answer[n] = '\0';
+			if (n == 0u) {
+				return -1;
+			}
 			if (setting_value(answer, value, sizeof(value)) && lists(value, address)) {
 				(void)snprintf(key, key_cap, "%.64s", row);
 				return 1;
@@ -197,12 +204,18 @@ static int host_of(const char *address, char *key, size_t key_cap,
 	return 0;
 }
 
-/* The host serving `address`, from what was found before while it is new. */
+/*
+ * The host serving `address`, from what was found before while it is new. `*silent` is set
+ * where the node did not answer: what was known then stands, as taking silence for "no
+ * machine of this estate" let go of a server while its share was mounted, free to sleep.
+ */
 static const char *server_of(ncfg_main_holds_t *holds, const char *address, uint64_t now,
-    size_t (*ask)(const char *line, char *said, size_t said_cap))
+    int *silent, size_t (*ask)(const char *line, char *said, size_t said_cap))
 {
+	char   key[sizeof(holds->known[0].key)];
 	size_t at;
 	size_t oldest = 0;
+	int    found;
 
 	for (at = 0; at < holds->known_count; at++) {
 		if (strcmp(holds->known[at].address, address) == 0 &&
@@ -218,13 +231,20 @@ static const char *server_of(ncfg_main_holds_t *holds, const char *address, uint
 			oldest = at;
 		}
 	}
+	found = host_of(address, key, sizeof(key), ask);
+	if (found < 0) {
+		*silent = 1;
+		ncfg_log_emitf("holds", NCFG_LOG_DEBUG, "the node did not answer which machine the NFS "
+		    "server %s is; asked again at the next look", address);
+		return at < holds->known_count && holds->known[at].key[0] ? holds->known[at].key : NULL;
+	}
 	if (at == holds->known_count) {
 		at = holds->known_count < NCFG_MAIN_HOLDS_MAX ? holds->known_count++ : oldest;
 	}
 	(void)snprintf(holds->known[at].address, sizeof(holds->known[at].address), "%s", address);
 	holds->known[at].at = now;
-	if (!host_of(address, holds->known[at].key, sizeof(holds->known[at].key), ask)) {
-		holds->known[at].key[0] = '\0';
+	(void)snprintf(holds->known[at].key, sizeof(holds->known[at].key), "%s", found ? key : "");
+	if (!found) {
 		ncfg_log_emitf("holds", NCFG_LOG_INFO,
 		    "the NFS server %s is no machine of this estate (no host publishes it), so "
 		    "nothing holds it up for this machine's mount", address);
@@ -253,7 +273,7 @@ static int hostup(const char *verb, const char *target, const char *tag, const c
 	if (strncmp(said, "ok", 2) != 0) {
 		ncfg_log_emitf("holds", NCFG_LOG_WARNING, "could not %s the hold on %.16s for %s: %.*s",
 		    strcmp(verb, "add") == 0 ? "write" : "let go of", target, why,
-		    (int)strcspn(said, "\n"), n ? said : "no answer");
+		    n ? (int)strcspn(said, "\n") : 9, n ? said : "no answer");
 		return 0;
 	}
 	return 1;
@@ -272,6 +292,7 @@ void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_document_t *desir
 	size_t clients = 0;
 	const char *client[NCFG_MAIN_HOLDS_MAX * 4u];
 	size_t      clients_named = 0;
+	int         silent = 0;
 	size_t at;
 
 	if (!observed || !ask || (holds->looked && now - holds->looked < LOOK_SECONDS)) {
@@ -297,7 +318,7 @@ void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_document_t *desir
 		} else {
 			ncfg_log_emitf("holds", NCFG_LOG_WARNING,
 			    "could not tell the estate this machine's addresses: %.*s",
-			    (int)strcspn(said, "\n"), n ? said : "no answer");
+			    n ? (int)strcspn(said, "\n") : 9, n ? said : "no answer");
 		}
 	}
 
@@ -366,7 +387,7 @@ void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_document_t *desir
 
 	/* Each server a share is mounted from is held while it is mounted. */
 	for (at = 0; at < wanted_count; at++) {
-		const char *key = server_of(holds, wanted[at], now, ask);
+		const char *key = server_of(holds, wanted[at], now, &silent, ask);
 		size_t      held;
 
 		if (!key) {
@@ -399,7 +420,8 @@ void ncfg_main_holds_look(ncfg_main_holds_t *holds, const ncfg_document_t *desir
 		holds->held[held].renewed = now;
 		holds->held[held].seen = now;
 	}
-	for (at = 0; at < holds->held_count;) {
+	/* Not in a look the node was silent in: which are wanted is then not known. */
+	for (at = 0; at < holds->held_count && !silent;) {
 		if (holds->held[at].seen == now) {
 			at++;
 			continue;
@@ -467,7 +489,7 @@ void ncfg_main_name_look(ncfg_main_name_t *name, const ncfg_observed_t *observed
 	said[n] = '\0';
 	if (strncmp(said, "ok", 2) != 0) {
 		ncfg_log_emitf("holds", NCFG_LOG_DEBUG, "could not read this host's `host/name`: %.*s",
-		    (int)strcspn(said, "\n"), n ? said : "no answer");
+		    n ? (int)strcspn(said, "\n") : 9, n ? said : "no answer");
 		return;
 	}
 	has_held = setting_value(said, held, sizeof(held));
@@ -496,7 +518,7 @@ void ncfg_main_name_look(ncfg_main_name_t *name, const ncfg_observed_t *observed
 	if (strncmp(said, "ok", 2) != 0) {
 		ncfg_log_emitf("holds", NCFG_LOG_WARNING,
 		    "could not name this host %s in the estate: %.*s", want,
-		    (int)strcspn(said, "\n"), n ? said : "no answer");
+		    n ? (int)strcspn(said, "\n") : 9, n ? said : "no answer");
 		return;
 	}
 	(void)snprintf(name->said, sizeof(name->said), "%s", want);
