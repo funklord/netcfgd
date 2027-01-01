@@ -122,6 +122,13 @@ int nmc_connections_is_state(const void *data);
 int nmc_settings_append(DBusMessage *into, nmc_connection_slot_t *slot, char *err,
     size_t err_size);
 
+/*
+ * `AddConnection`'s whole: authorizes `call`'s sender for `root`, renders its first
+ * argument as a `network` block and has netcfgd keep it. The new profile's path in `path`.
+ */
+int nmc_settings_add(DBusConnection *connection, DBusMessage *call, nmc_state_t *state, char *path,
+    size_t path_size, char *err, size_t err_size);
+
 /* Its object data is an `nmc_state_t *`; the connection's is a slot. */
 extern const nmc_interface_t nmc_settings_interface;
 extern const nmc_interface_t nmc_connection_interface;

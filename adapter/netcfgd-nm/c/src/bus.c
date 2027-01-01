@@ -283,10 +283,31 @@ static DBusHandlerResult send_and_drop(DBusConnection *connection, DBusMessage *
 	return DBUS_HANDLER_RESULT_HANDLED;
 }
 
+DBusMessage *nmc_refusal(DBusMessage *call, const char *name, const char *sentence)
+{
+	char   whole[NMC_ERROR_MAX];
+	size_t at;
+	size_t length;
+
+	(void)snprintf(whole, sizeof(whole), "%s", sentence);
+	length = strlen(whole);
+	/* Back over what follows the last character's first octet, and that octet. */
+	for (at = 0u; at < 4u && length > 0u && !dbus_validate_utf8(whole, NULL); at++) {
+		whole[--length] = '\0';
+	}
+	if (!dbus_validate_utf8(whole, NULL)) {
+		/* Not cut short but never text: kept readable. */
+		for (at = 0u; whole[at]; at++) {
+			whole[at] = (unsigned char)whole[at] < 0x80u ? whole[at] : '?';
+		}
+	}
+	return dbus_message_new_error(call, name, whole);
+}
+
 static DBusHandlerResult fail(DBusConnection *connection, DBusMessage *call, const char *name,
     const char *sentence)
 {
-	return send_and_drop(connection, dbus_message_new_error(call, name, sentence));
+	return send_and_drop(connection, nmc_refusal(call, name, sentence));
 }
 
 static DBusHandlerResult fail_unserved(DBusConnection *connection, DBusMessage *call,
@@ -572,10 +593,16 @@ static DBusHandlerResult answer_method(DBusConnection *connection, DBusMessage *
 	if (!reply) {
 		return DBUS_HANDLER_RESULT_NEED_MEMORY;
 	}
-	if (!method->call(connection, call, reply, object->data, err, sizeof(err))) {
+	switch (method->call(connection, call, reply, object->data, err, sizeof(err))) {
+	case 0:
 		dbus_message_unref(reply);
 		return fail(connection, call, DBUS_ERROR_FAILED,
 		    err[0] ? err : "the call failed and said nothing");
+	case NMC_ANSWERS_LATER:
+		dbus_message_unref(reply);
+		return DBUS_HANDLER_RESULT_HANDLED;
+	default:
+		break;
 	}
 	return send_and_drop(connection, reply);
 }

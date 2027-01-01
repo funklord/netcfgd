@@ -26,6 +26,7 @@
 #include "nmc/accesspoint.h"
 #include "nmc/agent.h"
 #include "nmc/block.h"
+#include "nmc/join.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -480,6 +481,22 @@ static void wifi_is_off_where_every_radio_is(void)
 	check(!nmc_wifi_off(&links, NCFG_RADIO_OFF_HARD), "  and by the machine's own switch where both are");
 }
 
+/* How a new network is joined (10.1200), from the client's word and the radio's. */
+static void a_network_is_joined_as_it_is(void)
+{
+	check(nmc_join_kind("", 0, 1, 1, 0, 0) == NMC_JOIN_PASSWORD &&
+	    nmc_join_kind("", 0, 1, 0, 0, 0) == NMC_JOIN_OPEN &&
+	    nmc_join_kind("", 0, 1, 0, 0, 1) == NMC_JOIN_OWE &&
+	    nmc_join_kind("", 0, 1, 1, 1, 0) == NMC_JOIN_ENTERPRISE,
+	    "a network nobody described is joined as it announces itself");
+	check(nmc_join_kind("sae", 0, 0, 0, 0, 0) == NMC_JOIN_PASSWORD &&
+	    nmc_join_kind("wpa-eap-suite-b-192", 0, 1, 1, 0, 0) == NMC_JOIN_ENTERPRISE &&
+	    nmc_join_kind("owe", 0, 0, 0, 0, 0) == NMC_JOIN_OWE,
+	    "  and as the client says where it does");
+	check(nmc_join_kind("", 1, 0, 0, 0, 0) == NMC_JOIN_PASSWORD,
+	    "  a hidden one with a password by its password");
+}
+
 int main(void)
 {
 	static char                  xml[65536];
@@ -488,6 +505,7 @@ int main(void)
 		    NULL };
 
 	wifi_is_off_where_every_radio_is();
+	a_network_is_joined_as_it_is();
 	check(nmc_bus_introspect(&object, NULL, 0u, xml, sizeof(xml)) == 1,
 	    "the manager object introspects");
 
@@ -559,10 +577,11 @@ int main(void)
 		    "the manager declares twenty-four properties, as NM's own does");
 		/* Two device getters, the name lookup every client resolves a
 		 * device through, the lowercase `state` older clients call, the
-		 * activation pair, and what the caller may do and how the internet
+		 * activation pair, the two that add a network as they join it
+		 * (10.1200), and what the caller may do and how the internet
 		 * is (10.1199). */
-		check(nmc_manager_interface.method_count == 8u,
-		    "and the eight methods a libnm client reaches for");
+		check(nmc_manager_interface.method_count == 10u,
+		    "and the ten methods a libnm client reaches for");
 		for (at = 0u; at < nmc_manager_interface.property_count; at++) {
 			const nmc_property_t *property = &nmc_manager_interface.properties[at];
 

@@ -66,6 +66,15 @@ typedef struct {
 	    char *err, size_t err_size);
 } nmc_property_t;
 
+#define NMC_ANSWERS_LATER 2
+
+/*
+ * An error reply of `sentence`, which may quote what a client sent and have been cut to
+ * fit in the middle of a character. libdbus ends the program that hands it such text, so
+ * every refusal is made here. NULL for want of memory.
+ */
+DBusMessage *nmc_refusal(DBusMessage *call, const char *name, const char *sentence);
+
 /* One method. `reply` is already built; a handler appends its arguments. */
 typedef struct {
 	const char *name;
@@ -76,8 +85,10 @@ typedef struct {
 	/*
 	 * `connection` is handed over because **a method that cannot reach the
 	 * bus cannot ask who is calling**, and a write has to: the uid comes
-	 * from `GetConnectionUnixUser` and never from the message. See
-	 * `nmc/authorize.h`.
+	 * from the bus and never from the message. See `nmc/authorize.h`.
+	 *
+	 * 1 for a reply filled, 0 for a refusal in `err`, and `NMC_ANSWERS_LATER`
+	 * where the handler has kept the call and replies to it itself.
 	 */
 	int (*call)(DBusConnection *connection, DBusMessage *call, DBusMessage *reply,
 	    void *object, char *err, size_t err_size);

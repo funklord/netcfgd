@@ -21,6 +21,7 @@
  */
 #include "nmc/manager.h"
 #include "nmc/agent.h"
+#include "nmc/join.h"
 #include "nmc/store.h"
 #include "nmc/active.h"
 #include "nmc/device.h"
@@ -932,6 +933,8 @@ static const nmc_method_t METHODS[] = {
 	{ "GetAllDevices", "", "ao", get_devices },
 	{ "GetDeviceByIpIface", "s", "o", get_device_by_name },
 	{ "ActivateConnection", "ooo", "o", activate_connection },
+	{ "AddAndActivateConnection", "a{sa{sv}}oo", "oo", nmc_join_new },
+	{ "AddAndActivateConnection2", "a{sa{sv}}ooa{sv}", "ooa{sv}", nmc_join_new2 },
 	{ "DeactivateConnection", "o", "", deactivate_connection },
 	{ "GetPermissions", "", "a{ss}", get_permissions },
 	{ "CheckConnectivity", "", "u", check_connectivity },

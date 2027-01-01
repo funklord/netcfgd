@@ -1196,7 +1196,7 @@ static int say_read_only(const nmc_connection_slot_t *slot, char *err, size_t er
 	    "`%s` is a hand-written netcfgd block and is read-only here (design section 9.4). "
 	    "Edit it in /etc/netcfgd and run `ncfg apply` -- a GUI that could rewrite a tuned "
 	    "interface with a stray click is the thing that rule exists to prevent. Networks "
-	    "this shim created are editable, because it knows it wrote them",
+	    "added from here or by netcfgd itself are not",
 	    slot && slot->id ? slot->id : "this profile");
 	return 0;
 }
@@ -1425,12 +1425,11 @@ static int installed(nmc_state_t *state, DBusConnection *connection, const nmc_b
  * after one call covers all five; a wipe at each `return` is the error path
  * somebody forgets.
  */
-static int created(DBusConnection *connection, DBusMessage *call, void *object, char *path,
+int nmc_settings_add(DBusConnection *connection, DBusMessage *call, nmc_state_t *state, char *path,
     size_t path_size, char *err, size_t err_size)
 {
-	nmc_state_t    *state = object;
-	nmc_block_t     block;
-	int             wrote;
+	nmc_block_t block;
+	int         wrote;
 
 	if (!nmc_permitted(connection, call, state, NMC_TIER_ROOT, err, err_size)) {
 		return 0;
@@ -1457,7 +1456,7 @@ static int add_connection(DBusConnection *connection, DBusMessage *call, DBusMes
 	char        path[96];
 	const char *as_path = path;
 
-	if (!created(connection, call, object, path, sizeof(path), err, err_size)) {
+	if (!nmc_settings_add(connection, call, object, path, sizeof(path), err, err_size)) {
 		return 0;
 	}
 	return dbus_message_append_args(reply, DBUS_TYPE_OBJECT_PATH, &as_path, DBUS_TYPE_INVALID)
@@ -1525,7 +1524,7 @@ static int add_connection2(DBusConnection *connection, DBusMessage *call, DBusMe
 		(void)snprintf(err, err_size, "%s", UNSAVED_WHY);
 		return 0;
 	}
-	if (!created(connection, call, object, path, sizeof(path), err, err_size)) {
+	if (!nmc_settings_add(connection, call, object, path, sizeof(path), err, err_size)) {
 		return 0;
 	}
 	if (!dbus_message_append_args(reply, DBUS_TYPE_OBJECT_PATH, &as_path, DBUS_TYPE_INVALID)) {
@@ -2066,6 +2065,48 @@ static int ours(ncfg_client_t *client, const char *stem, const char *id, int *re
 }
 
 /*
+ * Whether the network is one netcfgd wrote a file for itself, as `ncfg wifi add`, its
+ * window and a join from a desktop's menu (10.1200) have it do. 1, 0, or -1 with `err`.
+ *
+ * Nobody tuned such a file by hand, so it is not read-only here: it is forgotten and
+ * given another password by netcfgd's own two calls, at their own tier, `laptop`.
+ */
+static int netcfgds(ncfg_client_t *client, const char *id, char *err, size_t err_size)
+{
+	char stem[300];
+	int  refers = 0;
+
+	(void)snprintf(stem, sizeof(stem), "wifi-%s", id);
+	return ours(client, stem, id, &refers, err, err_size);
+}
+
+/*
+ * An edit of such a network: its password, which is what a client sends one for. The rest of
+ * the file may hold what these settings cannot say, a hook or how it roams, so it is not
+ * written anew from them.
+ */
+static int repassworded(ncfg_client_t *client, DBusMessage *call, const nmc_connection_slot_t *slot,
+    char *err, size_t err_size)
+{
+	nmc_block_asked_t asked;
+	int               done = 0;
+
+	nmc_block_asked(call, &asked);
+	if (asked.more || asked.hidden || (asked.id[0] && strcmp(asked.id, slot->id) != 0)) {
+		(void)snprintf(err, err_size,
+		    "only the password of `%s` is changed here: netcfgd wrote its file, which may hold "
+		    "what these settings cannot say. Its own window changes the rest", slot->id);
+	} else if (asked.password[0]) {
+		done = ncfg_client_wifi_password(client, slot->id, asked.password, err, err_size);
+	} else {
+		/* What `GetSettings` said, sent back. */
+		done = 1;
+	}
+	explicit_bzero(&asked, sizeof(asked));
+	return done ? 1 : 0;
+}
+
+/*
  * `Delete`: take away a profile this shim wrote, and its credential with it.
  *
  * **Whose file it is decides, and netcfgd answers that.** A hand-written block
@@ -2107,7 +2148,7 @@ static int delete_connection(DBusConnection *connection, DBusMessage *call, DBus
 	int                          whose;
 
 	(void)reply;
-	if (!nmc_permitted(connection, call, state, NMC_TIER_ROOT, err, err_size)) {
+	if (!nmc_permitted(connection, call, state, NMC_TIER_LAPTOP, err, err_size)) {
 		return 0;
 	}
 	if (!slot || !slot->id) {
@@ -2141,9 +2182,16 @@ static int delete_connection(DBusConnection *connection, DBusMessage *call, DBus
 		return 0;
 	}
 	if (whose == 0) {
-		return say_read_only(slot, err, err_size);
-	}
-	if (!ncfg_client_config_delete(client, stem, why, sizeof(why))) {
+		if (netcfgds(client, slot->id, why, sizeof(why)) != 1) {
+			return say_read_only(slot, err, err_size);
+		}
+		/* Its password goes with it, where nothing else uses it. */
+		if (!ncfg_client_wifi_forget(client, slot->id, err, err_size)) {
+			return 0;
+		}
+	} else if (!nmc_permitted(connection, call, state, NMC_TIER_ROOT, err, err_size)) {
+		return 0;
+	} else if (!ncfg_client_config_delete(client, stem, why, sizeof(why))) {
 		(void)snprintf(err, err_size, "netcfgd would not remove `%s`: %s", slot->id, why);
 		return 0;
 	}
@@ -2266,7 +2314,7 @@ static int updated(DBusConnection *connection, DBusMessage *call, DBusMessage *r
 	int                          wrote;
 
 	(void)reply;
-	if (!nmc_permitted(connection, call, state, NMC_TIER_ROOT, err, err_size)) {
+	if (!nmc_permitted(connection, call, state, NMC_TIER_LAPTOP, err, err_size)) {
 		return 0;
 	}
 	if (!slot || !slot->id) {
@@ -2295,7 +2343,12 @@ static int updated(DBusConnection *connection, DBusMessage *call, DBusMessage *r
 		return 0;
 	}
 	if (whose == 0) {
-		return say_read_only(slot, err, err_size);
+		return netcfgds(client, slot->id, why, sizeof(why)) == 1
+		    ? repassworded(client, call, slot, err, err_size)
+		    : say_read_only(slot, err, err_size);
+	}
+	if (!nmc_permitted(connection, call, state, NMC_TIER_ROOT, err, err_size)) {
+		return 0;
 	}
 	if ((write_flags(call) & NMC_WRITE_IN_MEMORY) != 0u) {
 		(void)snprintf(err, err_size, "%s", UNSAVED_WHY);

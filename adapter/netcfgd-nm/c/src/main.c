@@ -17,6 +17,7 @@
 #include "nmc/active.h"
 #include "nmc/accesspoint.h"
 #include "nmc/agent.h"
+#include "nmc/join.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -319,6 +320,7 @@ static void beat(void *context)
 			sweep(slot);
 		}
 	}
+	nmc_join_tick(beat_on->connection);
 	(void)nmc_watch_poll(beat_on->watch, beat_on->connection, beat_on->manager);
 	/* The manager's own state, which NM emits as one `u`. */
 	announce_state(beat_on, NMC_MANAGER_PATH, "org.freedesktop.NetworkManager",

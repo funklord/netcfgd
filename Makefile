@@ -4404,6 +4404,9 @@ live:
 	@# namespace, for a user who is not root, and skips where there is no
 	@# subordinate range to take one from.
 	@timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/nm_wifi_switch.sh
+	@# A new network joined from a desktop's menu (10.1200), and by nmcli where
+	@# there is one.
+	@timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/nm_join.sh
 	@# The AT modem helper, against a modem that is a pty. No root and no
 	@# hardware: the fake is a real character device, so termios, CR-terminated
 	@# writes and byte-at-a-time reads are exercised rather than stubbed.

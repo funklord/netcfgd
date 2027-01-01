@@ -133,4 +133,25 @@ int nmc_block_priority(int metric);
  */
 int nmc_block_passphrase_in(DBusMessage *reply, char *out, size_t cap);
 
+/* What a client says of a network it wants joined, each empty where it left it out. */
+typedef struct {
+	char          id[256];
+	unsigned char ssid[32];
+	size_t        ssid_length;
+	char          key_mgmt[48];
+	char          password[128];
+	int           hidden;
+	/* Something beyond the above that changes how it is joined or ranked: an
+	 * address, a login, `autoconnect = false`. */
+	int           more;
+} nmc_block_asked_t;
+
+/* Whether `call`'s settings are of a network to join, which is all that is written here,
+ * and not of one this machine would run itself, a desktop's hotspot. 0 with `err`. */
+int nmc_block_joins(DBusMessage *call, char *err, size_t err_size);
+
+/* Reads it out of `call`'s first argument, the same dictionary `nmc_block_render`
+ * takes. The caller wipes it, password and all. */
+void nmc_block_asked(DBusMessage *call, nmc_block_asked_t *out);
+
 #endif /* NMC_BLOCK_H */

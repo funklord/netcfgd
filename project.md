@@ -7185,6 +7185,44 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1200 A new network is joined from a desktop's own menu {#nm-join}
+
+Status:  settled 2027-01-01
+Decides: nm-join
+
+`AddAndActivateConnection` is what GNOME, Plasma and nm-applet call for a wireless network that is not
+saved, and `nmcli device wifi connect` with them. The shim did not have it, so a desktop could join what
+netcfgd knew already and nothing else: the first thing a person does with a laptop away from home.
+
+- **It asks for `laptop`, as `ncfg wifi add` does** (0124), where it is an SSID and a password.
+  Settings that say more, a fixed address or a login, are configuration, and ask `root`.
+- **The password is asked for without waiting.** GNOME sends no settings at all, and is itself the
+  secret agent, on the connection the call came by. Asked from inside the call, as 0107's bridge asks
+  for a saved network, it could never answer, and nobody else was served while a person typed. So the
+  call is kept and answered after the join. Three minutes, four at once.
+- **A prompt put away saves nothing**, so a wrong click leaves no file.
+- **What netcfgd wrote is not read-only here.** Such a network lies in `wifi-<name>.conf`, which the
+  shim took for a hand-written file, so one joined from a menu could not be forgotten from it, and
+  nmcli could not give it another password. Both go by netcfgd's own two calls now, at `laptop`. An
+  edit changes its password and refuses the rest in words: the file may hold what an NM profile
+  cannot say. The shim's own `nm-` files still ask `root`.
+
+- **A refusal is whole characters.** A sentence is cut at 512 octets and may quote what a client
+  sent, and libdbus ends a program handing it half a character: one long nameserver of accented
+  letters in `AddConnection` took the shim down. Every refusal is made by `nmc_refusal` now.
+
+Refused in words: one that is not to be kept (`persist` other than `disk`), and a network joined by a
+login where none was sent, which netcfgd's own window adds. So is a desktop's hotspot, which comes by the same call with `mode = ap`:
+`AddConnection` took one for a network to join. Starting netcfgd's own sharing (10.1163) by it was
+judged and left out: it writes the firewall and so asks `root`, and a desktop's switch would have to
+take all of it back again.
+
+Proved by `tests/live/nm_join.sh`, whose desktop is caller and agent on one connection, and which has a
+real `nmcli` do it where there is one. The radio is a stand-in; not seen under a real desktop.
+
+**Not covered**: an edit that sends a password for a network marked metered, ranked or not joined by
+itself is refused, since those settings come with it and are not told from a change.
+
 ## 10.1199 A desktop is told its main connection, and what its user may do {#nm-primary}
 
 Status:  settled 2027-01-01

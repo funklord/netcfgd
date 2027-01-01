@@ -1236,6 +1236,59 @@ void nmc_block_forget(nmc_block_t *block)
 	}
 }
 
+int nmc_block_joins(DBusMessage *call, char *err, size_t err_size)
+{
+	char mode[32];
+
+	if (!read_text(call, "802-11-wireless", "mode", mode, sizeof(mode)) ||
+	    strcmp(mode, "infrastructure") == 0) {
+		return 1;
+	}
+	(void)snprintf(err, err_size,
+	    "this asks for a wifi of this machine's own (`%s`), and only networks to join are added "
+	    "from here. To share the internet: `ncfg wifi share NAME`, or \"share the internet...\" in "
+	    "netcfgd's own window", mode);
+	return 0;
+}
+
+void nmc_block_asked(DBusMessage *call, nmc_block_asked_t *out)
+{
+	static const char *const FAMILIES[] = { "ipv4", "ipv6" };
+	char                     text[64];
+	long                     number = 0l;
+	int                      flag = 0;
+	size_t                   at;
+
+	memset(out, 0, sizeof(*out));
+	(void)read_text(call, "connection", "id", out->id, sizeof(out->id));
+	if (!read_octets(call, "802-11-wireless", "ssid", out->ssid, sizeof(out->ssid),
+	        &out->ssid_length)) {
+		out->ssid_length = 0u;
+	}
+	(void)read_text(call, "802-11-wireless-security", "key-mgmt", out->key_mgmt,
+	    sizeof(out->key_mgmt));
+	(void)read_text(call, "802-11-wireless-security", "psk", out->password, sizeof(out->password));
+	(void)read_flag(call, "802-11-wireless", "hidden", &out->hidden);
+	if (read_flag(call, "connection", "autoconnect", &flag) && !flag) {
+		out->more = 1;
+	}
+	if ((read_number(call, "connection", "metered", &number) && number == 1l) ||
+	    (read_number(call, "connection", "autoconnect-priority", &number) && number != 0l) ||
+	    read_text(call, "802-1x", "identity", text, sizeof(text))) {
+		out->more = 1;
+	}
+	for (at = 0u; at < sizeof(FAMILIES) / sizeof(FAMILIES[0]); at++) {
+		DBusMessageIter value;
+
+		if ((read_text(call, FAMILIES[at], "method", text, sizeof(text)) &&
+		        strcmp(text, "auto") != 0) ||
+		    value_of(call, FAMILIES[at], "dns-data", &value) ||
+		    value_of(call, FAMILIES[at], "address-data", &value)) {
+			out->more = 1;
+		}
+	}
+}
+
 int nmc_block_render(DBusMessage *call, int stored, nmc_block_t *out, char *err, size_t err_size)
 {
 	text_t        text;
@@ -1283,6 +1336,9 @@ int nmc_block_render(DBusMessage *call, int stored, nmc_block_t *out, char *err,
 		    "`%s`. An interface is configured by an `interface` block in /etc/netcfgd, "
 		    "which is a file to edit rather than a profile to create",
 		    kind);
+		return 0;
+	}
+	if (!nmc_block_joins(call, err, err_size)) {
 		return 0;
 	}
 	if (!read_text(call, "connection", "id", id, sizeof(id))) {
