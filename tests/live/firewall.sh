@@ -34,7 +34,8 @@ nft list tables >/dev/null 2>&1 || skip "this namespace cannot use nftables"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-firewall.XXXXXX")
 daemon_pid=""
-trap '[ -n "$daemon_pid" ] && kill "$daemon_pid" 2>/dev/null; rm -rf "$work"' EXIT INT TERM
+trap '[ -n "$daemon_pid" ] && kill "$daemon_pid" 2>/dev/null; rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 
 failures=0
 check() {

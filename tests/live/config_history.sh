@@ -39,7 +39,8 @@ stop_daemon() {
 		daemon=
 	fi
 }
-trap 'stop_daemon; rm -rf "$work"' EXIT INT TERM
+trap 'stop_daemon; rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc/conf.d" "$work/run" "$work/home"
 export NCFG_CONFIG_DIR="$work/etc" NCFG_RUN_DIR="$work/run" NCFG_STATE_DIR="$work/state"
 export NCFG_SLOT_DIR="$work/slot" NCFG_RESOLV_CONF="$work/resolv.conf"

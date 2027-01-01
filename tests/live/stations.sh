@@ -49,8 +49,8 @@ cleanup() {
 	[ -n "${daemon:-}" ] && kill "$daemon" 2>/dev/null
 	# **Waited for, not just signalled**: `kill` returns before the child has
 	# stopped writing, and the `rm` below then races it (doc/journal.md 10.476).
-	wait "$fake" 2>/dev/null || true
-	wait "$daemon" 2>/dev/null || true
+	wait "${fake:-}" 2>/dev/null || true
+	wait "${daemon:-}" 2>/dev/null || true
 	# Retry: a signalled daemon writes on its way out, so a single `rm -rf`
 	# races the process the lines above have just asked to stop. A trap that
 	# exits non-zero fails the whole run after every check has passed, which is
@@ -67,7 +67,7 @@ cleanup() {
 	fi
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc/secrets" "$work/run"
 
 failures=0

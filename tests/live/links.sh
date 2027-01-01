@@ -33,7 +33,8 @@ command -v ip >/dev/null 2>&1 || skip "no ip(8) to check the result with"
 [ -x "$build/ncfg" ] || skip "ncfg is not built"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-links.XXXXXX")
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc" "$work/run"
 
 cat > "$work/etc/netcfgd.conf" <<'CONF'

@@ -62,7 +62,7 @@ ip link del wgprobe 2>/dev/null || true
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-c-wireguard.XXXXXX")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc/secrets" "$work/run"
 
 export NCFG_CONFIG_DIR="$work/etc"

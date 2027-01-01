@@ -19,7 +19,8 @@ set -eu
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 helper="$repo/helper/netcfgd-modem-mbim"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-mbim-pin.XXXXXX")
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 
 failures=0
 check() {

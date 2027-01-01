@@ -39,7 +39,7 @@ stop() {
 	rm -rf "$R"
 }
 trap stop EXIT
-trap "exit 1" INT TERM
+trap "exit 1" HUP INT PIPE TERM
 check() { # $1 0 for ok, $2 what
 	if [ "$1" -eq 0 ]; then printf '%-76s ok\n' "$2"; else printf '%-76s FAILED\n' "$2"; failed=1; fi
 }

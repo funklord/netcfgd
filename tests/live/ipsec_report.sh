@@ -38,7 +38,8 @@ ip link add ncfg-xfrm-probe type xfrm if_id 99 2>/dev/null || skip "this kernel 
 ip link del ncfg-xfrm-probe
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-ipsec.XXXXXX")
-trap 'rm -rf "$work"; ip link del ipsec0 2>/dev/null || true; ip link del up0 2>/dev/null || true' EXIT INT TERM
+trap 'rm -rf "$work"; ip link del ipsec0 2>/dev/null || true; ip link del up0 2>/dev/null || true' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc" "$work/run"
 cat > "$work/etc/netcfgd.conf" <<'CONF'
 device ipsec0 {
@@ -173,7 +174,8 @@ chmod 755 "$work/swanctl"
 env NCFG_CONFIG_DIR="$work/etc" NCFG_RUN_DIR="$work/run" NCFG_SWANCTL="$work/swanctl" \
 	"$build/netcfgd" --no-apply-on-start > "$work/daemon.log" 2>&1 &
 daemon=$!
-trap 'kill "$daemon" 2>/dev/null || true; rm -rf "$work"; ip link del ipsec0 2>/dev/null || true; ip link del up0 2>/dev/null || true' EXIT INT TERM
+trap 'kill "$daemon" 2>/dev/null || true; rm -rf "$work"; ip link del ipsec0 2>/dev/null || true; ip link del up0 2>/dev/null || true' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 waited=0
 until [ -e "$work/run/fuzznet.sock" ] || [ "$waited" -gt 100 ]; do
 	sleep 0.1

@@ -3874,17 +3874,27 @@ hull-clean:
 # than editing this file.
 LIVE_TIMEOUT ?= 600
 
-live: export PATH := $(PATH):/sbin:/usr/sbin
+# The same, LIVE_JOBS scripts at a time: twelve minutes where one after another
+# takes over an hour (tool/live_parallel.py, project.md 10.1203).
+LIVE_JOBS ?= 6
+.PHONY: live-parallel
+live-parallel: export LIVE_TIMEOUT := $(LIVE_TIMEOUT)
+live-parallel:
+	@python3 tool/live_parallel.py $(LIVE_JOBS)
+
+live live-parallel: export PATH := $(PATH):/sbin:/usr/sbin
 # **A home of its own.** A daemon started by a person serves beside the node
 # that person is already running, and on a machine with one hooks.sh waited
 # for it and failed -- and offered its procedures on the person's own face.
-live: export HOME := $(CURDIR)/build/live-home
+live live-parallel: export HOME := $(CURDIR)/build/live-home
 # And a store of nobody's: a daemon with no node of its own asks and writes at
 # the person's (/run/user/UID/fuzznet), test hosts among theirs.
-live: export NCFG_FUZZNET_SOCKET := $(CURDIR)/build/live-home/no-fuzznet.sock
+live live-parallel: export NCFG_FUZZNET_SOCKET := $(CURDIR)/build/live-home/no-fuzznet.sock
 live:
 	@rm -rf build/live-home && mkdir -p build/live-home
 	@$(MAKE) --no-print-directory -C c all tests/shed_test tests/snmp_probe
+	@# remote_tiers.sh asks through it, and is no skip without it here.
+	@$(MAKE) --no-print-directory -C bridge >/dev/null
 	@# Shedding privilege, from a process that has some to shed. `c-test` runs
 	@# this as a person, where the effective set is already empty and the test
 	@# says so rather than claiming a drop it did not make; `unshare -r` is the
@@ -4153,6 +4163,7 @@ live:
 	@# built outside the namespace, as above, and the script makes that machine.
 	@case "$(firstword $(MAKEFLAGS))" in -*) ;; *[nt]*) exit 0 ;; esac; \
 	if command -v qmake6 >/dev/null 2>&1; then \
+		$(MAKE) --no-print-directory -C gui fuzznet-client >/dev/null && \
 		mkdir -p gui/tests/visit/build && \
 		( cd gui/tests/visit/build && qmake6 ../live_visit.pro >/dev/null && \
 		  $(MAKE) --no-print-directory >/dev/null ) || \

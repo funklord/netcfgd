@@ -86,7 +86,7 @@ cleanup() {
 	[ -n "$daemon" ] && kill "$daemon" 2>/dev/null || true
 	# **Waited for, not just signalled**: `kill` returns before the child has
 	# stopped writing, and the `rm` below then races it (doc/journal.md 10.476).
-	wait "$fake" 2>/dev/null || true
+	wait "${fake:-}" 2>/dev/null || true
 	wait "$shim_pid" 2>/dev/null || true
 	wait "$daemon" 2>/dev/null || true
 	# Retry: a signalled daemon writes on its way out, so a single `rm -rf`
@@ -105,7 +105,7 @@ cleanup() {
 	fi
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc" "$work/run"
 
 export NCFG_CONFIG_DIR="$work/etc"

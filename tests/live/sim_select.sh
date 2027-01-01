@@ -52,7 +52,7 @@ cleanup() {
 	exit "$status"
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 mkdir -p "$work/bin" "$work/run/modem" "$work/gpio" "$work/sys"
 ln -s "$fake" "$work/bin/gpioset"

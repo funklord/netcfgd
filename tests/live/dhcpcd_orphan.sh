@@ -159,7 +159,7 @@ cleanup() {
 	for p in $(clients); do kill "$p" 2>/dev/null || true; done
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 ip link add probe0 type dummy 2>/dev/null || skip "cannot create a dummy link"
 ip link set probe0 up

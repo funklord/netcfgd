@@ -56,7 +56,8 @@ find_pppd() {
 pppd=$(find_pppd) || skip "pppd is not installed (apt install ppp | apk add ppp)"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-ppp.XXXXXX")
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc/secrets" "$work/run"
 
 export NCFG_CONFIG_DIR="$work/etc"

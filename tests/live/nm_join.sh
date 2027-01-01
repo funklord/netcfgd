@@ -51,7 +51,7 @@ cleanup() {
 	done
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 mkdir -p "$work/etc" "$work/run" "$work/ctrl"
 export NCFG_CONFIG_DIR="$work/etc" NCFG_RUN_DIR="$work/run" NCFG_RESOLV_CONF="$work/resolv.conf"

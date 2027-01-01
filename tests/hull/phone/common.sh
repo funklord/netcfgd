@@ -36,7 +36,7 @@ cleanup() {
 trap cleanup EXIT
 # Stopped, it ends: a trap that only cleaned up let the script go on with no work
 # directory and no phone, its loops asking a phone that was gone.
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 # ---- the phone ----
 mkdir "$work/$name"

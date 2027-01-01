@@ -68,6 +68,9 @@ command -v ip >/dev/null 2>&1 || skip "iproute2 is not installed"
 # Makefile has just built both outside the namespace, and this attempt is a
 # no-op; run by hand outside one it does the building.
 build_log=$(mktemp "${TMPDIR:-/tmp}/ncfg-guiw-build.XXXXXX")
+# The next trap takes over from this one.
+trap 'rm -f "$build_log"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 make -C "$repo/client" > "$build_log" 2>&1 || true
 [ -f "$repo/client/libncfg_client.a" ] || {
 	cat "$build_log" >&2
@@ -151,7 +154,7 @@ cleanup() {
 	return 0
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 dummy=
 ip link add radio0 type dummy 2>/dev/null ||

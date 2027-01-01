@@ -25,7 +25,8 @@ command -v curl >/dev/null 2>&1 || skip "curl is not installed"
 
 work=$(mktemp -d)
 server=
-trap '[ -z "$server" ] || kill "$server" 2>/dev/null; rm -rf "$work"' EXIT INT TERM
+trap '[ -z "$server" ] || kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 fails=0
 
 # In a namespace of its own the loopback starts down; elsewhere it is up already.

@@ -80,7 +80,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-hooks.XXXXXX")
 # Not the home of whoever runs this: their own node would be served beside.
 export HOME="$work/home"
 mkdir -p "$HOME"
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc"
 
 # The flags a real machine has. `nosuid,nodev` come along because systemd sets

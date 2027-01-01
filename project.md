@@ -7192,7 +7192,39 @@ logged in there*, *not logged in*, *could not reach it* -- was written past that
 front had said its count. Since the panes read off the window's thread (10.1110) the count comes
 after it instead, 60 ms later, and somebody put out of a machine saw the window change and no reason.
 `hold_status` is how those are said now, and `live_visit` asks that the sentence is still there 1.5 s
-on.
+on. It was the one script of 129 that failed twice in `make live-parallel`'s first run.
+
+## 10.1203 The live scripts are run several at a time, so that they are run {#live-parallel}
+
+Status:  settled 2027-01-01
+Decides: live-parallel
+
+`make live` goes through 129 scripts one after another, over an hour, and so it was not run before a
+release. What it would have said since 24 December: `live_visit` no longer built (10.1120), which
+stopped it there; four window probes failed (10.1110) and one rightly (10.1202); and `helper.sh`
+counted one call too few (10.1197). It also never built the bridge that `remote_tiers.sh` needs.
+
+`make live-parallel` runs the same list, read from that recipe so that there is one, `LIVE_JOBS` at a
+time, six unless told otherwise: about twelve minutes. Each script makes its own namespace and files.
+One that fails is run again alone and said to have been, since a loaded machine fails what waits for a
+clock; only one that fails twice fails the run. Of 126 at load 100, two did so and were the scripts'
+own races, mended: `iptv.sh` read the last line where the kernel's own memberships may follow, and
+`network_arrives.sh` asked for a status again after the one that had what it looked for. **Not
+explained**: the latter still failed in the second sweep, where no status in a minute said that a
+network was disabled, and never in 36 runs of it alone or together; it prints that status now.
+
+The window itself had not linked for a day either: 10.1195's `slow_dialog.cpp` was in its test's list
+of sources and not in `gui.pro`. `probe_sources_gate.py` asks `gui.pro` too now, and for the headers
+and fuzznet's machine list.
+
+**A script whose output is cut short cleans up too.** One read through `| head` is ended by SIGPIPE,
+which runs no `EXIT` trap: five runs of `nm_join.sh` had left their daemons, two hours on. All trap
+`HUP INT PIPE TERM` now, and six that cleaned up with a variable not set yet no longer stop there.
+
+**To run before a release**, beside `make -C gui test`. What cannot run where it stands, for want of
+root or of systemd, is named at the end: on the ml350 `bluetooth.sh`, `association.sh`,
+`pppoe-session.sh`, `delegation.sh`, `hwsim.sh` and `sandbox_writes.sh`'s last part, which have rigs
+under hull.
 
 ## 10.1202 A routing rule's form hides what its action does not use, again
 

@@ -39,7 +39,7 @@ command -v python3 >/dev/null 2>&1 || skip "no python3"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-report.XXXXXX")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc" "$work/run"
 
 export NCFG_CONFIG_DIR="$work/etc"

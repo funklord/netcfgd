@@ -151,7 +151,7 @@ cleanup() {
 	done
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 mkdir -p "$work/etc" "$work/run" "$work/ctrl" "$work/sys/wlan0/wireless" "$work/runroot"
 cp "$repo/tests/live/fake_supplicant.py" "$work/fake_supplicant"

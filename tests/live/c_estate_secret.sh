@@ -55,7 +55,7 @@ stop() {
 	rm -rf "$R"
 }
 trap stop EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 failed=0
 check() { # $1 0 for ok, $2 what

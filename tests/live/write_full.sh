@@ -77,7 +77,8 @@ if [ -z "${NCFG_FULL_NS:-}" ]; then
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-full.XXXXXX")
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc"
 
 # Small enough that `dd` fills it in well under a second, large enough for a

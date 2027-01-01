@@ -92,7 +92,7 @@ cleanup() {
 	fi
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/bin"
 
 # The state the stubs keep between calls: whether the network answers, and what

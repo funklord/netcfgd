@@ -44,7 +44,7 @@ cleanup() {
 	return 0
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 mkdir -p "$work/etc"
 printf 'interface eth0 {\n\tconfig = "dhcp"\n}\n' > "$work/etc/netcfgd.conf"

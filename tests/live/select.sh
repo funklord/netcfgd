@@ -59,7 +59,8 @@ skip() {
 unshare -rm true 2>/dev/null || skip "no user and mount namespaces here"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-select.XXXXXX")
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/bin"
 
 # Records and does nothing. `exit 0` because the script reads no status from

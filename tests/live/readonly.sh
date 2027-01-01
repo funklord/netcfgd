@@ -66,7 +66,7 @@ cleanup() {
 	fi
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/factory" "$work/etc/conf.d" "$work/run"
 
 export NCFG_FACTORY_DIR="$work/factory"

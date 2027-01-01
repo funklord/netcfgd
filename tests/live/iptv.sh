@@ -53,7 +53,7 @@ cleanup() {
 	done
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 failures=0
 check() {
@@ -222,7 +222,13 @@ one=$!
 in_ns guest timeout 20 python3 "$work/watch.py" 239.1.1.5 4 > "$work/guest" &
 two=$!
 sleep 2
-check "a channel is asked of the provider" "$(tail -1 "$work/provider")" "on 239.1.1.5"
+# Wherever in it: the kernel reports memberships of its own, 224.0.0.22, and one may come last.
+n=0
+until grep -q '^on 239.1.1.5' "$work/provider" || [ "$n" -gt 50 ]; do
+	sleep 0.1
+	n=$((n + 1))
+done
+check "a channel is asked of the provider" "$(grep -m1 '^on 239.1.1.5' "$work/provider")" "on 239.1.1.5"
 check "  its route leads to that network and no other" \
 	"$(awk '$1 == "050101EF" { print $3, NF }' /proc/net/ip_mr_cache)" "0 7"
 wait "$one" "$two" || true

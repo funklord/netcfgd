@@ -104,7 +104,7 @@ cleanup() {
 	done
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 mkdir -p "$work/etc/conf.d" "$work/etc/secrets" "$work/run" "$work/ctrl" \
 	"$work/sys/wlan0/wireless" "$work/runroot"
@@ -400,9 +400,12 @@ send_event "DISABLE [DISABLED] HomeFiber"
 # ran at load 33, when `make live` read status before the disable had reached
 # it and failed the three checks below about a line that arrived a moment
 # later (10.853); alone, the same script then passed. Bounded at fifteen
-# seconds by `awaits`, and the checks still read the status taken after it.
-awaits '"$ncfg" status 2>/dev/null | grep -q "HomeFiber. is configured to join automatically"' ||
-	true
+# seconds by `awaits`. **The status that says it is the one the checks read**:
+# netcfgd puts such a network right by itself, so a status asked for after the
+# wait may have nothing to say any more, and did at load 100.
+status_rc=0
+awaits 'status_rc=0; "$ncfg" status > "$work/status.out" 2>&1 || status_rc=$?
+	grep -q "HomeFiber. is configured to join automatically" "$work/status.out"' || true
 
 # **`|| status_rc=$?`, not `; status_rc=$?`.** Under `set -e` a failing command
 # aborts the script, so the assignment never runs and the whole test dies with
@@ -410,8 +413,6 @@ awaits '"$ncfg" status 2>/dev/null | grep -q "HomeFiber. is configured to join a
 # document guard segfaults `ncfg status`, the run exited 139, and reading it
 # through `grep FAIL` showed nothing and looked like a pass. `evidence.md`:
 # never reduce a check's output before you know it passed.
-status_rc=0
-"$ncfg" status > "$work/status.out" 2>&1 || status_rc=$?
 
 # **The exit status, read.** Without it a check counting lines in the output
 # cannot tell a clean run from a crash: sabotaging the document guard leaves a
@@ -476,6 +477,8 @@ if [ "$failures" -eq 0 ]; then
 	echo "$name: $checks check(s), all passed"
 else
 	echo "$name: $failures of $checks check(s) failed"
+	echo "--- the status it read ---"
+	cat "$work/status.out" 2>/dev/null || true
 	echo "--- the daemon's log ---"
 	tail -30 "$work/daemon.log"
 	exit 1

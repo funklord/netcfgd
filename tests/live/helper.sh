@@ -56,7 +56,7 @@ command -v ip >/dev/null 2>&1 || skip "no ip(8)"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-helper.XXXXXX")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc" "$work/run"
 
 export NCFG_CONFIG_DIR="$work/etc"
@@ -113,9 +113,9 @@ check "the helper connected with the apn it was given" \
 # connect would succeed and the query would come back empty.
 check "and through the proxy, so the session survives the second command" \
 	"$(grep -vc -- '--device-open-proxy' "$FAKE_MBIMCLI_LOG" || true)" "0"
-# Five calls since the SIM is read first (10.1045): its ready state and its
-# PIN state, then the attach (10.1095), the connect and the query.
-check "  every one of them" "$(grep -c -- '--device-open-proxy' "$FAKE_MBIMCLI_LOG" || true)" "5"
+# Six calls: the SIM's ready state and its PIN state (10.1045), then whether it
+# roams (10.1197), the attach (10.1095), the connect and the query.
+check "  every one of them" "$(grep -c -- '--device-open-proxy' "$FAKE_MBIMCLI_LOG" || true)" "6"
 check "  and the packet service attached before the bearer is asked for" \
 	"$(grep -n -- '--attach-packet-service\|--connect=' "$FAKE_MBIMCLI_LOG" | cut -d: -f1 | tr '\n' ' ')" "3 4 "
 if FAKE_MBIMCLI_ATTACH_FAILS=1 sh "$helper" connect -d /dev/cdc-wdm0 -i wwan0 -a internet \

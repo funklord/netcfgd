@@ -211,7 +211,8 @@ restore() {
 	fi
 }
 
-trap 'restore' EXIT INT TERM
+trap 'restore' EXIT
+trap 'exit 1' HUP INT PIPE TERM
 
 was_active=$(systemctl is-active netcfgd 2>/dev/null || true)
 say "netcfgd.service is currently: ${was_active:-unknown}"

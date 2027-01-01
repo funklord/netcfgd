@@ -65,7 +65,7 @@ skip() {
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-c-dns.XXXXXX")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 failures=0
 check() {

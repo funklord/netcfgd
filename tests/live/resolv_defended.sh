@@ -75,7 +75,7 @@ cleanup() {
 	rm -rf "$work" 2>/dev/null || true
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 mkdir -p "$work/etc" "$work/run" "$work/bin" "$work/run/dhcp"
 
 failures=0

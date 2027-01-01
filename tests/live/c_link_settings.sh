@@ -61,7 +61,7 @@ command -v ip >/dev/null 2>&1 || skip "no ip(8)"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ncfg-c-link-settings.XXXXXX")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 failures=0
 check() {

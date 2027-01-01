@@ -48,7 +48,7 @@ cleanup() {
 	return 0
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 
 mkdir -p "$work/bin" "$work/etc"
 cp "$fixture/netcfgd.conf" "$work/etc/netcfgd.conf"
