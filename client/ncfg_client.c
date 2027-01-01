@@ -9181,6 +9181,50 @@ void ncfg_client_explanation_free(ncfg_explanation_t *explanation)
 	explanation->count = 0;
 }
 
+/* One `explain` REQUEST, its answer into OUT, which has been emptied. */
+static int explanation_read(ncfg_client_t *client, const char *request, ncfg_explanation_t *out,
+    char *err, size_t err_size)
+{
+	ncfg_json_doc_t *doc = ncfg_client_request(client, request, err, err_size);
+	if (!doc) {
+		return 0;
+	}
+	if (took_refusal(doc, err, err_size)) {
+		ncfg_json_free(doc);
+		return 0;
+	}
+
+	out->subject = member_text(doc, ncfg_json_root(doc), "subject");
+	uint32_t facts = ncfg_json_member(doc, ncfg_json_root(doc), "facts");
+	uint32_t count = ncfg_json_count(doc, facts);
+	if (!count) {
+		/* An explanation with no facts is a real answer: netcfgd knows the
+		 * name and has nothing to say about it. The caller distinguishes it
+		 * from a refusal by this returning 1. */
+		ncfg_json_free(doc);
+		return 1;
+	}
+	out->items = calloc(count, sizeof(*out->items));
+	if (!out->items) {
+		set_error(err, err_size, "out of memory");
+		ncfg_json_free(doc);
+		return 0;
+	}
+	out->count = count;
+
+	for (uint32_t i = 0; i < count; i++) {
+		uint32_t entry = ncfg_json_at(doc, facts, i);
+		out->items[i].topic = member_text(doc, entry, "topic");
+		out->items[i].detail = member_text(doc, entry, "detail");
+		/* Absent rather than empty when a fact has no place -- the field is
+		 * `skip_serializing_if` on the wire -- so this is null and the view
+		 * decides what an empty cell looks like. */
+		out->items[i].source = member_text(doc, entry, "source");
+	}
+	ncfg_json_free(doc);
+	return 1;
+}
+
 int ncfg_client_explain(ncfg_client_t *client, const char *interface, ncfg_explanation_t *out,
             char *err, size_t err_size)
 {
@@ -9226,43 +9270,23 @@ int ncfg_client_explain(ncfg_client_t *client, const char *interface, ncfg_expla
 	request[at++] = '}';
 	request[at] = '\0';
 
-	ncfg_json_doc_t *doc = ncfg_client_request(client, request, err, err_size);
-	if (!doc) {
-		return 0;
-	}
-	if (took_refusal(doc, err, err_size)) {
-		ncfg_json_free(doc);
-		return 0;
-	}
+	return explanation_read(client, request, out, err, err_size);
+}
 
-	out->subject = member_text(doc, ncfg_json_root(doc), "subject");
-	uint32_t facts = ncfg_json_member(doc, ncfg_json_root(doc), "facts");
-	uint32_t count = ncfg_json_count(doc, facts);
-	if (!count) {
-		/* An explanation with no facts is a real answer: netcfgd knows the
-		 * name and has nothing to say about it. The caller distinguishes it
-		 * from a refusal by this returning 1. */
-		ncfg_json_free(doc);
-		return 1;
-	}
-	out->items = calloc(count, sizeof(*out->items));
-	if (!out->items) {
-		set_error(err, err_size, "out of memory");
-		ncfg_json_free(doc);
+int ncfg_client_explain_slow(ncfg_client_t *client, ncfg_explanation_t *out, int *looking, char *err,
+    size_t err_size)
+{
+	if (!out || !looking) {
+		set_error(err, err_size, "no result to fill in");
 		return 0;
 	}
-	out->count = count;
-
-	for (uint32_t i = 0; i < count; i++) {
-		uint32_t entry = ncfg_json_at(doc, facts, i);
-		out->items[i].topic = member_text(doc, entry, "topic");
-		out->items[i].detail = member_text(doc, entry, "detail");
-		/* Absent rather than empty when a fact has no place -- the field is
-		 * `skip_serializing_if` on the wire -- so this is null and the view
-		 * decides what an empty cell looks like. */
-		out->items[i].source = member_text(doc, entry, "source");
+	memset(out, 0, sizeof(*out));
+	*looking = 0;
+	if (!explanation_read(client, "{\"request\":\"explain\",\"subject\":{\"subject\":\"slow\"}}", out, err,
+	        err_size)) {
+		return 0;
 	}
-	ncfg_json_free(doc);
+	*looking = out->count == 1u && out->items[0].topic && strcmp(out->items[0].topic, "looking") == 0;
 	return 1;
 }
 

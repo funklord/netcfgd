@@ -1157,6 +1157,21 @@ void ncfg_explain_traffic(ncfg_explanation_t *explanation, const ncfg_proto_subj
 	ncfg_explain_counters(explanation, &counters);
 }
 
+void ncfg_explanation_add(ncfg_explanation_t *explanation, const char *topic, const char *source,
+    const char *format, ...)
+{
+	builder_t builder;
+	char      text[1024];
+	va_list   args;
+
+	memset(&builder, 0, sizeof(builder));
+	builder.explanation = explanation;
+	va_start(args, format);
+	(void)vsnprintf(text, sizeof(text), format, args);
+	va_end(args);
+	add(&builder, topic, source, "%s", text);
+}
+
 void ncfg_explanation_free(ncfg_explanation_t *explanation)
 {
 	size_t i;

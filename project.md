@@ -7185,6 +7185,42 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1195 Why the internet is slow, in plain words {#explain-slow}
+
+Status:  settled 2027-01-01
+Decides: explain-slow
+
+`ncfg explain` says why there is no internet (10.1152) and said of a slow one that nothing is
+wrong. That is the commoner complaint, and the one netcfgd is best placed to answer: most of what
+slows a home is between the machine and its router, and the kernel knows it. `ncfg explain slow`, the
+window's Help menu, and `--at HOST` say the cause first, with what to do, and the numbers after.
+
+**What is judged**, each only where the number is bad by itself: a cable at 100 Mbit/s or less, or
+half duplex, or bringing damaged data (one packet in 200); a Wi-Fi signal of -70 dBm or weaker, more
+sent again than sent, the 2.4 GHz band; a link 85 per cent full, our own `qdisc` rate included; a router
+losing two pings of five, or slower than 20 ms by cable and 250 ms by air, where a radio saving power
+sleeps between beacons; a name server that is dead or takes half a second; a VPN that carries everything. A
+data plan's count is told beside them. What only is a number is said as one.
+
+**It asks the router and the name servers, when a person asks**, and nobody else. 0061 and 0095
+refuse a host of ours or a third party's being told where this machine is; these two carry everything it
+does already, and the question to the name server is who serves the root, which says nothing of
+who asks. So there is no speed test: past the router the answer says that nothing was measured, and
+sends the person to the provider's own.
+
+**Two askings, and nothing waited for in the loop** (`c/src/main/daemon_slow.c`): the first begins the look
+and is answered with one fact of topic `looking`; one at least 1.9 s later ends it. The answers'
+times are the kernel's stamps, so what the loop does meanwhile does not show in them. Kept for 30 s. The
+`explain` request took a fourth subject rather than a request of its own, as 10.1155 has it; the tier
+is `view`. Without a daemon `ncfg` looks itself, and without root it then has no ping.
+
+**What it misses**: a fault that comes and goes, an access point's own way to the router, and a name
+server changed less than a pass ago.
+
+**Proved** by `c/tests/slow_test.c` (each judgement at both sides of its limit, and the replies cut short),
+`tests/live/slow.sh` (a router in a second namespace, its line made slow, lossy, its name servers dead) and
+`gui/tests/window_internet.cpp`. On no real card.
+
 ## 10.1193 A node that does not answer has said nothing {#node-silent}
 
 Status:  settled 2027-01-01

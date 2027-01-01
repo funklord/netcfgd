@@ -5,6 +5,7 @@
 #include "another_host_dialog.h"
 #include "in_window.h"
 #include "internet_strip.h"
+#include "slow_dialog.h"
 #include "visit_login.h"
 
 /* C, as `ncfg_connection.h` includes `ncfg_client.h`: the client library's
@@ -342,6 +343,10 @@ ncfg_main_window::ncfg_main_window(ncfg_connection *connection, QWidget *parent)
 	/* The question a person arrives with, answered at any time (10.1152): the
 	 * strip is there only while something is seen broken. */
 	help->addAction(tr("Why is there no &internet?"), internet, &ncfg_internet_strip::explain);
+	help->addAction(tr("Why is the internet &slow?"), this, [this]() {
+		ncfg_slow_dialog dialog(this->connection, this);
+		ncfg_exec(&dialog);
+	});
 	help->addAction(QStringLiteral("&About netcfgd"), this, [this]() {
 		ncfg_about(this, QStringLiteral("About netcfgd"),
 		    QStringLiteral("<p><b>netcfgd</b> %1</p>"

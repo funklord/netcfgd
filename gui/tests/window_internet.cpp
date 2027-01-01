@@ -21,6 +21,7 @@
 #include "../src/internet_strip.h"
 #include "../src/main_window.h"
 #include "../src/ncfg_connection.h"
+#include "../src/slow_dialog.h"
 
 #include "../src/layout.h"
 
@@ -149,16 +150,21 @@ static pid_t serve(const QByteArray &path, const QByteArray &answers)
 	}
 }
 
-static void say(const QString &path, const QByteArray &connectivity)
+static void say_line(const QString &path, const QByteArray &line)
 {
 	/* Whole or not at all: the double reads it whenever it is asked. */
 	QFile file(path + QStringLiteral(".new"));
 
 	if (file.open(QIODevice::WriteOnly)) {
-		file.write("{\"response\":\"status\",\"links\":[],\"connectivity\":" + connectivity + "}\n");
+		file.write(line + "\n");
 		file.close();
 		(void)rename(qPrintable(file.fileName()), qPrintable(path));
 	}
+}
+
+static void say(const QString &path, const QByteArray &connectivity)
+{
+	say_line(path, "{\"response\":\"status\",\"links\":[],\"connectivity\":" + connectivity + "}");
 }
 
 static bool until(const std::function<bool()> &holds, int ms = 10000)
@@ -210,19 +216,71 @@ static QString asked(QAction *entry)
 	return shown;
 }
 
-static QAction *question(const QList<QAction *> &among)
+static QAction *question(const QList<QAction *> &among, const QString &asks = QStringLiteral("Why is there no internet"))
 {
 	for (QAction *entry : among) {
-		if (entry->text().remove(QLatin1Char('&')).startsWith(QStringLiteral("Why is there no internet"))) {
+		if (entry->text().remove(QLatin1Char('&')).startsWith(asks)) {
 			return entry;
 		}
 		if (entry->menu()) {
-			if (QAction *inner = question(entry->menu()->actions())) {
+			if (QAction *inner = question(entry->menu()->actions(), asks)) {
 				return inner;
 			}
 		}
 	}
 	return nullptr;
+}
+
+/* The other question of the menu's, whose answer takes two askings. */
+static void why_slow(const QList<QAction *> &among, const QString &answers)
+{
+	QAction *entry = question(among, QStringLiteral("Why is the internet slow"));
+	QString  first;
+	QString  said;
+	bool     fits = false;
+	QTimer   looks;
+
+	check(entry != nullptr, "the menu asks why it is slow");
+	if (!entry) {
+		return;
+	}
+	say_line(answers, "{\"response\":\"explanation\",\"subject\":\"s\",\"facts\":["
+	                  "{\"topic\":\"looking\",\"detail\":\"again\"}]}");
+	QElapsedTimer since;
+	since.start();
+	QObject::connect(&looks, &QTimer::timeout, &looks, [&]() {
+		for (QWidget *widget : QApplication::topLevelWidgets()) {
+			auto *dialog = widget->findChild<ncfg_slow_dialog *>();
+
+			dialog = dialog ? dialog : qobject_cast<ncfg_slow_dialog *>(widget);
+			if (!dialog || !dialog->isVisible()) {
+				continue;
+			}
+			auto *text = dialog->findChild<QLabel *>(QStringLiteral("slow_text"));
+
+			if (first.isEmpty()) {
+				first = text->text();
+			} else if (since.elapsed() > 800 && since.elapsed() < 1600) {
+				say_line(answers, "{\"response\":\"explanation\",\"subject\":\"s\",\"facts\":["
+				                  "{\"topic\":\"cable\",\"detail\":\"The <cable>.\"},"
+				                  "{\"topic\":\"measured\",\"detail\":\"12 ms\"}]}");
+			}
+			if (text->text().contains(QStringLiteral("Measured:")) || since.elapsed() > 12000) {
+				said = text->text();
+				fits = dialog->findChild<QPushButton *>(QStringLiteral("slow_again"))->isEnabled();
+				shoot(*dialog, ncfg_layout_is_mobile() ? "slow_phone" : "slow_desktop");
+				looks.stop();
+				dialog->reject();
+				return;
+			}
+		}
+	});
+	looks.start(50);
+	entry->trigger();
+	(void)until([&said]() { return !said.isEmpty(); }, 15000);
+	check(first.startsWith(QStringLiteral("Looking for two seconds")), "  says that it looks", first);
+	check(said == QStringLiteral("The <cable>.\n\nMeasured:\n12 ms") && fits,
+	      "  and then what it is, the numbers last", said);
 }
 
 static void in_a_window(ncfg_connection *connection, const QString &answers, const char *layout,
@@ -280,6 +338,8 @@ static void in_a_window(ncfg_connection *connection, const QString &answers, con
 		          shown.contains(QStringLiteral("Not checked: the rest.")),
 		      "  and answers it with what was not checked, when nothing is broken", shown);
 	}
+
+	why_slow(ncfg_layout_is_mobile() ? window.actions() : window.menuBar()->actions(), answers);
 
 	/* A daemon from before this says nothing of it, and a portal it does say
 	 * is still said. */

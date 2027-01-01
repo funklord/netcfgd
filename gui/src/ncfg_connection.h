@@ -1920,6 +1920,9 @@ public:
 	 * kernel reports, and what netcfgd would do next. A window with the first
 	 * and not the second is a prettier `ip addr`. */
 	bool explain(const QString &interface, QList<ncfg_explain_row> *out, QString *error);
+	/* Why the internet is slow (10.1195). With LOOKING set the look has begun, and its
+	 * answer is asked for two seconds later. */
+	bool explain_slow(QList<ncfg_explain_row> *out, bool *looking, QString *error);
 	bool saved_networks(QList<ncfg_saved_network_row> *out, QString *error);
 	bool dns(ncfg_dns_row *out, QString *error);
 	/*

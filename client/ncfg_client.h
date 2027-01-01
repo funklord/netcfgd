@@ -2796,6 +2796,17 @@ int ncfg_client_explain(ncfg_client_t *client, const char *interface, ncfg_expla
             char *err, size_t err_size);
 
 /*
+ * Why is the internet slow (project.md 10.1195)? Needs `view`.
+ *
+ * Facts of any topic are what slows it, the surest first, with what to do; those of topic
+ * `measured` are the numbers. The first call begins two seconds' look and sets LOOKING:
+ * the caller asks again two seconds later for the answer. A daemon from before this
+ * refuses it as a request it cannot read.
+ */
+int ncfg_client_explain_slow(ncfg_client_t *client, ncfg_explanation_t *out, int *looking, char *err,
+    size_t err_size);
+
+/*
  * Take a configuration drop-in away, by the name it was stored under. Needs
  * `root`.
  *

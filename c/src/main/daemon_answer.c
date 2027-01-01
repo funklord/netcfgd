@@ -2407,6 +2407,7 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 	}
 
 	ncfg_main_traffic_let_go(monotonic_ms());
+	ncfg_main_slow_let_go(monotonic_ms());
 	unported = ncfg_main_answer_unported(request->kind);
 	if (unported) {
 		const char *name = ncfg_proto_request_name((int)request->kind);
@@ -2473,7 +2474,9 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 	case NCFG_PROTO_REQ_HOOK_LIST:
 		return answer_hook_list(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_EXPLAIN:
-		return answer_explain(desk, &request->u.explain, out, err, err_size);
+		return request->u.explain.kind == NCFG_PROTO_SUBJECT_SLOW
+		           ? ncfg_main_answer_slow(desk->state, monotonic_ms(), out, err, err_size)
+		           : answer_explain(desk, &request->u.explain, out, err, err_size);
 	case NCFG_PROTO_REQ_PROBE_LIST:
 		return answer_probe_list(desk, out, err, err_size);
 	case NCFG_PROTO_REQ_MODEM_LIST:

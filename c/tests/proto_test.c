@@ -871,6 +871,7 @@ static void garbage_is_an_error_and_not_a_crash(void)
 		"{\"request\":\"apply\",\"allow_disruption\":\"eth0\"}",
 		"{\"request\":\"explain\",\"subject\":\"eth0\"}",
 		"{\"request\":\"explain\",\"subject\":{\"subject\":\"weather\"}}",
+		"{\"request\":\"explain\",\"subject\":{\"subject\":\"slow\",\"name\":\"eth0\"}}",
 		"{\"response\":\"radios\"}",
 		"{\"response\":\"radios\",\"radios\":[{\"interface\":\"wlan0\"}]}",
 		"{\"response\":\"hello\",\"protocol\":{\"major\":1}}",

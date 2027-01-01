@@ -213,6 +213,7 @@ static const char *const subject_names[NCFG_PROTO_SUBJECT_COUNT] = {
 	"interface",
 	"address",
 	"route",
+	"slow",
 };
 
 const char *ncfg_proto_request_name(int kind)
@@ -329,6 +330,8 @@ static int encode_subject(const ncfg_proto_subject_t *subject, ncfg_json_writer_
 		}
 		member_str(writer, "interface", subject->interface);
 		member_str(writer, "address", subject->address);
+		break;
+	case NCFG_PROTO_SUBJECT_SLOW:
 		break;
 	case NCFG_PROTO_SUBJECT_ROUTE:
 	default:
@@ -723,6 +726,10 @@ static int decode_subject(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto_sub
 		        &out->address)) {
 			return 0;
 		}
+		break;
+	case NCFG_PROTO_SUBJECT_SLOW:
+		allowed = interface_members;
+		allowed_count = 0u;
 		break;
 	case NCFG_PROTO_SUBJECT_ROUTE:
 	default:

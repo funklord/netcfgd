@@ -1230,6 +1230,11 @@ server, and what to do about it; the window says the same above its tabs, and
 name, so where it sees nothing wrong it says what it did not check: a `probe` in
 the `interface` block has it check an address of your choosing.
 
+**Internet, but slow? `ncfg explain slow`.** It looks for two seconds at the cable or
+the Wi-Fi, asks your router and your name server how fast they answer, and says what is
+slow and what to do about it; the window has the same under *Help*. Past the router it
+measures nothing, and says so: that is what your provider's speed test is for.
+
 **A network that says it wants a sign-in is asked about it.** Newer hotspots
 announce, with the lease (DHCP option 114, RFC 8910), an address on their own
 side that answers whether this machine is let through and which page to sign in

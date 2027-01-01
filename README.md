@@ -446,7 +446,8 @@ which `ncfg config restore FILE` takes on the next disk, or `tar` with no netcfg
 ## Seeing what happened
 
 `ncfg status` — what is observed now · `ncfg show` — the compiled desired
-state · `ncfg explain` — why there is no internet, in plain words, and with a
+state · `ncfg explain` — why there is no internet, and `ncfg explain slow` why it
+is slow, in plain words; with a
 subject why a given address, route or policy is as it is ·
 `ncfg monitor` — a live event stream · a journal of applied actions, each with
 its reason and its inverse.

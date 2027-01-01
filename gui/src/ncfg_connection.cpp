@@ -4125,6 +4125,37 @@ bool ncfg_connection::config_delete(const QString &name, QString *error)
 	return true;
 }
 
+static void explain_rows(ncfg_explanation_t *answer, QList<ncfg_explain_row> *out)
+{
+	for (size_t i = 0; i < answer->count; i++) {
+		ncfg_explain_row row;
+		row.topic = QString::fromUtf8(answer->items[i].topic ? answer->items[i].topic : "");
+		row.detail = QString::fromUtf8(answer->items[i].detail ? answer->items[i].detail : "");
+		row.source = QString::fromUtf8(answer->items[i].source ? answer->items[i].source : "");
+		out->append(row);
+	}
+	ncfg_client_explanation_free(answer);
+}
+
+bool ncfg_connection::explain_slow(QList<ncfg_explain_row> *out, bool *looking, QString *error)
+{
+	char               message[NCFG_ERROR_MAX] = "not connected";
+	ncfg_explanation_t answer;
+	int                begun = 0;
+
+	out->clear();
+	*looking = false;
+	if (!client || !ncfg_client_explain_slow(client, &answer, &begun, message, sizeof(message))) {
+		if (error) {
+			*error = QString::fromUtf8(message);
+		}
+		return false;
+	}
+	explain_rows(&answer, out);
+	*looking = begun != 0;
+	return true;
+}
+
 bool ncfg_connection::explain(const QString &interface, QList<ncfg_explain_row> *out,
                   QString *error)
 {
@@ -4149,14 +4180,7 @@ bool ncfg_connection::explain(const QString &interface, QList<ncfg_explain_row> 
 		}
 		return false;
 	}
-	for (size_t i = 0; i < answer.count; i++) {
-		ncfg_explain_row row;
-		row.topic = QString::fromUtf8(answer.items[i].topic ? answer.items[i].topic : "");
-		row.detail = QString::fromUtf8(answer.items[i].detail ? answer.items[i].detail : "");
-		row.source = QString::fromUtf8(answer.items[i].source ? answer.items[i].source : "");
-		out->append(row);
-	}
-	ncfg_client_explanation_free(&answer);
+	explain_rows(&answer, out);
 	return true;
 }
 

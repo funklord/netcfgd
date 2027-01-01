@@ -158,6 +158,11 @@ void ncfg_explain_traffic(ncfg_explanation_t *explanation, const ncfg_proto_subj
 /* The two facts that makes, one for each way, of counters already read. */
 void ncfg_explain_counters(ncfg_explanation_t *explanation, const ncfg_link_counters_t *counters);
 
+/* One more fact, by `printf`'s rules, for an explanation another module makes (slow.h).
+ * `source` may be NULL. Where there was no memory for it `total` is ahead of `count`. */
+void ncfg_explanation_add(ncfg_explanation_t *explanation, const char *topic, const char *source,
+    const char *format, ...) __attribute__((format(printf, 4, 5)));
+
 /* Release it. A NULL explanation, and one never filled in, are nothing. */
 void ncfg_explanation_free(ncfg_explanation_t *explanation);
 

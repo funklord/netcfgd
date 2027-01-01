@@ -400,6 +400,9 @@ typedef enum {
 	NCFG_PROTO_SUBJECT_INTERFACE = 0,
 	NCFG_PROTO_SUBJECT_ADDRESS,
 	NCFG_PROTO_SUBJECT_ROUTE,
+	/* Why the internet is slow (10.1195), which is of nothing by name. Asked twice, two
+	 * seconds apart: the first answer is one fact, of topic `looking`. */
+	NCFG_PROTO_SUBJECT_SLOW,
 	NCFG_PROTO_SUBJECT_COUNT
 } ncfg_proto_subject_kind_t;
 

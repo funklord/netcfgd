@@ -56,7 +56,7 @@ _ncfg_words() {
 	1:"config ") printf '%s\n' backup compare get history list publish put restore rm ;;
 	1:"control ") printf '%s\n' set show user ;;
 	1:"draft ") printf '%s\n' write ;;
-	1:"explain ") printf '%s\n' address interface internet route ;;
+	1:"explain ") printf '%s\n' address interface internet route slow ;;
 	1:"firewall ") printf '%s\n' import ;;
 	1:"hold ") _ncfg_hosts ;;
 	1:"holds ") _ncfg_hosts ;;

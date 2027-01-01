@@ -1746,6 +1746,12 @@ int  ncfg_main_answer_traffic(const ncfg_daemon_state_t *state, uint64_t now_ms,
     char *err, size_t err_size);
 void ncfg_main_traffic_let_go(uint64_t now_ms);
 
+/* `explain` of `slow` (10.1195): the first begins a look, and one two seconds later ends it
+ * and has its answer. One that nobody came back for is let go of. */
+int  ncfg_main_answer_slow(const ncfg_daemon_state_t *state, uint64_t now_ms, ncfg_buf_t *out,
+    char *err, size_t err_size);
+void ncfg_main_slow_let_go(uint64_t now_ms);
+
 /* The same for a socket's server, judged again by the policy in force. */
 int ncfg_main_answer_again_permitted(void *context, const ncfg_proto_request_t *request,
     const ncfg_peer_t *peer, ncfg_arrival_t arrival, ncfg_buf_t *out, char *err, size_t err_size);

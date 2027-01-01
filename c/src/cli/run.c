@@ -47,6 +47,8 @@
 #include "ncfg/log.h"
 #include "ncfg/observe.h"
 #include "ncfg/plan.h"
+#include "ncfg/slow.h"
+#include "ncfg/data_use.h"
 #include "ncfg/hostapd.h"
 #include "ncfg/nft.h"
 #include "ncfg/state.h"
@@ -2980,6 +2982,151 @@ static int command_explain_internet(const ncfg_cli_options_t *options)
 	return code;
 }
 
+/* The daemon's answer, as one of ours. NULL where there was no memory for it. */
+static ncfg_explanation_t *explanation_of(const ncfg_proto_explanation_t *answer)
+{
+	ncfg_explanation_t *made = calloc(1u, sizeof(*made));
+	size_t              at;
+
+	if (made) {
+		made->subject = strndup(answer->subject.bytes ? answer->subject.bytes : "",
+		    answer->subject.length);
+	}
+	for (at = 0; made && at < answer->fact_count; at++) {
+		const ncfg_proto_fact_t *fact = &answer->facts[at];
+		char                     topic[32];
+		char                     source[32];
+
+		(void)snprintf(topic, sizeof(topic), "%.*s", (int)fact->topic.length, fact->topic.bytes);
+		(void)snprintf(source, sizeof(source), "%.*s", (int)fact->source.length,
+		    fact->source.bytes ? fact->source.bytes : "");
+		ncfg_explanation_add(made, topic, source[0] ? source : NULL, "%.*s", (int)fact->detail.length,
+		    fact->detail.bytes);
+	}
+	return made;
+}
+
+static int is_looking(const ncfg_explanation_t *explanation)
+{
+	return explanation && explanation->count && explanation->facts[0].topic &&
+	    strcmp(explanation->facts[0].topic, NCFG_SLOW_LOOKING) == 0;
+}
+
+/* The look taken by this process, where no daemon runs: root's, for the ping. */
+static ncfg_explanation_t *slow_without_a_daemon(const ncfg_cli_options_t *options, char *err,
+    size_t err_size)
+{
+	const struct timespec wait = { NCFG_SLOW_LEAST_MS / 1000u, (NCFG_SLOW_LEAST_MS % 1000u) * 1000000L };
+	char                  run_dir[NCFG_CLI_TEXT_MAX];
+	char                  used[256] = "";
+	ncfg_document_t      *document = compile_config(options, run_dir, sizeof(run_dir), NULL, 0, err,
+	    err_size);
+	ncfg_observed_t      *observed = NULL;
+	ncfg_explanation_t   *explanation = NULL;
+	ncfg_slow_look_t      look;
+
+	if (observe_now(options, run_dir, document, &observed, err, err_size)) {
+		if (ncfg_slow_of(observed, &look)) {
+			ncfg_slow_begin(&look, 1u);
+			(void)nanosleep(&wait, NULL);
+			ncfg_slow_end(&look, 1u + NCFG_SLOW_LEAST_MS);
+			(void)ncfg_data_use_says(run_dir, document, look.interface, (int64_t)time(NULL), used,
+			    sizeof(used));
+		}
+		explanation = ncfg_slow_explain(observed, document, &look, used, err, err_size);
+	}
+	ncfg_observed_free(observed);
+	ncfg_document_free(document);
+	return explanation;
+}
+
+/*
+ * `ncfg explain slow`: why is the internet slow (project.md 10.1195)?
+ *
+ * **The daemon's answer where there is one**, unlike the rest of `explain`: a ping of the
+ * router is root's to send, and who asks this is mostly not root. Asked until the look it
+ * began has ended, which another asker's may put off once or twice.
+ */
+static int command_explain_slow(const ncfg_cli_options_t *options)
+{
+	const struct timespec wait = { 2, 0 };
+	char                  err[NCFG_ERROR_MAX] = "";
+	ncfg_explanation_t   *explanation = NULL;
+	ncfg_proto_request_t  ask;
+	int                   absent = 0;
+	int                   tries;
+	int                   measured = 0;
+	size_t                at;
+
+	memset(&ask, 0, sizeof(ask));
+	ask.kind = NCFG_PROTO_REQ_EXPLAIN;
+	ask.u.explain.kind = NCFG_PROTO_SUBJECT_SLOW;
+	for (tries = 0; tries < 5 && !absent && (!explanation || is_looking(explanation)); tries++) {
+		ncfg_proto_message_t answer;
+		int                  code = NCFG_CLI_EXIT_OK;
+
+		if (tries) {
+			(void)nanosleep(&wait, NULL);
+		}
+		if (!ask_or_fail_noting(options, &ask, &answer, &code, options->at ? NULL : &absent)) {
+			if (!absent) {
+				ncfg_explanation_free(explanation);
+				return code;
+			}
+			break;
+		}
+		ncfg_explanation_free(explanation);
+		explanation = answer.u.response.kind == NCFG_PROTO_RESP_EXPLANATION
+		    ? explanation_of(&answer.u.response.u.explanation)
+		    : NULL;
+		ncfg_proto_message_free(&answer);
+		if (!explanation) {
+			return fail("netcfgd answered something else than an explanation");
+		}
+	}
+	if (absent) {
+		ncfg_explanation_free(explanation);
+		explanation = slow_without_a_daemon(options, err, sizeof(err));
+		if (!explanation) {
+			return fail(err);
+		}
+	}
+	if (is_looking(explanation)) {
+		ncfg_explanation_free(explanation);
+		return fail("others are asking the same, and the look was not finished: try again in a moment");
+	}
+	if (options->json) {
+		ncfg_buf_t rendered;
+		int        wrote;
+
+		ncfg_buf_init(&rendered, 0);
+		wrote = ncfg_cli_json_explanation(explanation, &rendered, err, sizeof(err));
+		if (wrote) {
+			ncfg_cli_out_json(&rendered);
+		}
+		ncfg_buf_free(&rendered);
+		ncfg_explanation_free(explanation);
+		return wrote ? NCFG_CLI_EXIT_OK : fail(err);
+	}
+	/* Words to read, a paragraph each, and the numbers after them. */
+	for (at = 0; at < explanation->count; at++) {
+		const int number = strcmp(explanation->facts[at].topic, "measured") == 0;
+		char      drawn[3200];
+
+		(void)ncfg_fuzznet_shown(explanation->facts[at].detail, strlen(explanation->facts[at].detail),
+		    drawn, sizeof(drawn));
+		if (number && !measured) {
+			measured = 1;
+			ncfg_out_writef("%smeasured:\n", at ? "\n" : "");
+		} else if (!number && at) {
+			ncfg_out_line("");
+		}
+		ncfg_out_writef("%s%s\n", number ? "  " : "", drawn);
+	}
+	ncfg_explanation_free(explanation);
+	return NCFG_CLI_EXIT_OK;
+}
+
 /*
  * `ncfg explain`: why is it like this?
  *
@@ -3016,6 +3163,9 @@ static int command_explain(const ncfg_cli_options_t *options, const char **posit
 	if (count == 0 || (count == 1 && strcmp(positional[0], "internet") == 0)) {
 		return command_explain_internet(options);
 	}
+	if (count == 1 && strcmp(positional[0], "slow") == 0) {
+		return command_explain_slow(options);
+	}
 	memset(&provenance, 0, sizeof(provenance));
 
 	memset(&subject, 0, sizeof(subject));
@@ -3032,7 +3182,7 @@ static int command_explain(const ncfg_cli_options_t *options, const char **posit
 		subject.destination = ncfg_proto_str(positional[2]);
 	} else {
 		return fail("explain what? try `ncfg explain internet`, which says why there is no "
-		    "internet, `ncfg explain interface eth0`, `ncfg explain "
+		    "internet, `ncfg explain slow`, `ncfg explain interface eth0`, `ncfg explain "
 		    "address eth0 10.0.0.1/24`, or `ncfg explain route eth0 default`");
 	}
 	if (options->at) {

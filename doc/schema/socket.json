@@ -35,6 +35,7 @@
 {"request":"explain","subject":{"subject":"interface","name":"eth0"}}
 {"request":"explain","subject":{"subject":"address","interface":"eth0","address":"192.0.2.1/24"}}
 {"request":"explain","subject":{"subject":"route","interface":"eth0","destination":"default"}}
+{"request":"explain","subject":{"subject":"slow"}}
 {"request":"monitor"}
 {"request":"wifi_scan","interface":"wlan0"}
 {"request":"wifi_status","interface":"wlan0"}

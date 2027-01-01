@@ -3955,6 +3955,8 @@ live:
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/offload.sh"
 	@# Which device uses the internet, against transfers of a known size. 10.1177.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/traffic.sh"
+	@# Why it is slow, on a line made bad one way at a time. 10.1195.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/slow.sh"
 	@# A provider's television, joined in a box's place and forwarded to it. 10.1178.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rnm sh -c "NCFG_LIVE=1 sh tests/live/iptv.sh"
 	@# IPv4 translated where the provider has a NAT64. 10.1181.
