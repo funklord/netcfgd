@@ -204,6 +204,7 @@ private slots:
 	void join_added();
 
 private:
+	void say_failure(const QString &why);
 	ncfg_tray(ncfg_connection *connection, QObject *parent);
 
 	ncfg_connection *connection;

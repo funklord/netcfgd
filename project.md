@@ -7185,6 +7185,13 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1205 A join that failed from the tray is said where it is seen
+
+Choosing a network closes the tray's menu, and why it was not joined was put in that menu and in the
+tooltip, where the link's state took its place once it was read. Only turning Wi-Fi on or off sent a
+notification. Joining, adding, disconnecting and scanning do too, by one function. No test: a tray
+icon needs a notification host, and `ncfg_tray::create` makes none without.
+
 ## 10.1204 What came of going to another machine stays to be read
 
 A sentence holds the window's line for 15 s, and what the window said of another machine -- *no longer

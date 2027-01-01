@@ -714,8 +714,7 @@ void ncfg_tray::scan()
 		/* The daemon's words, which name the tier or the missing
 		 * supplicant. The previous results are kept: they are still what
 		 * was last heard, and their time says how old. */
-		state_action->setText(error);
-		icon->setToolTip(error);
+		say_failure(error);
 		return;
 	}
 	scanned = points;
@@ -819,11 +818,17 @@ void ncfg_tray::join_added()
 	                         "to once it is.")
 	              .arg(label)
 	        : error;
-	/* After the refresh, which would otherwise write the link state over
-	 * the one sentence that says what happened. */
 	refresh();
-	state_action->setText(said);
-	icon->setToolTip(said);
+	say_failure(said);
+}
+
+/* **By a notification, and not in the menu alone** (10.1205): it closed as its entry was
+ * chosen, and its line is the link's state again as soon as that is read. */
+void ncfg_tray::say_failure(const QString &why)
+{
+	state_action->setText(why);
+	icon->setToolTip(why);
+	icon->showMessage(QStringLiteral("netcfgd"), why, QSystemTrayIcon::Warning, 8000);
 }
 
 void ncfg_tray::join(const QString &network)
@@ -833,8 +838,7 @@ void ncfg_tray::join(const QString &network)
 	}
 	QString error;
 	if (!ncfg_join_network(connection, nullptr, radio, network, &error)) {
-		state_action->setText(error);
-		icon->setToolTip(error);
+		say_failure(error);
 		return;
 	}
 	refresh();
@@ -853,9 +857,7 @@ void ncfg_tray::switch_wifi()
 	QString error;
 
 	if (!connection->wifi_switch(wifi_off, &error)) {
-		state_action->setText(error);
-		icon->setToolTip(error);
-		icon->showMessage(QStringLiteral("netcfgd"), error, QSystemTrayIcon::Warning);
+		say_failure(error);
 		return;
 	}
 	refresh();
@@ -869,8 +871,7 @@ void ncfg_tray::disconnect_radio()
 	}
 	QString error;
 	if (!connection->wifi_disconnect(radio, &error)) {
-		state_action->setText(error);
-		icon->setToolTip(error);
+		say_failure(error);
 		return;
 	}
 	refresh();
