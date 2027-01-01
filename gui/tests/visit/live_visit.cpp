@@ -140,6 +140,12 @@ int main(int argc, char **argv)
 		check(wait_for([&]() { return nodes->count() == 1; }) && connection.node().isEmpty() &&
 		          says(QStringLiteral("no longer logged in")),
 		      "  and the window is back on this machine, and says so");
+		/* The panes read this machine now, and say their counts on the same line. */
+		const QDeadlineTimer since(1500);
+		while (!since.hasExpired()) {
+			QApplication::processEvents(QEventLoop::AllEvents, 20);
+		}
+		check(says(QStringLiteral("no longer logged in")), "  for long enough to be read");
 	}
 	fprintf(stderr, failures ? "live_visit: %d check(s) failed\n" : "live_visit: all checks passed\n",
 	        failures);

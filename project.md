@@ -7185,6 +7185,15 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1204 What came of going to another machine stays to be read
+
+A sentence holds the window's line for 15 s, and what the window said of another machine -- *no longer
+logged in there*, *not logged in*, *could not reach it* -- was written past that rule, after the pane in
+front had said its count. Since the panes read off the window's thread (10.1110) the count comes
+after it instead, 60 ms later, and somebody put out of a machine saw the window change and no reason.
+`hold_status` is how those are said now, and `live_visit` asks that the sentence is still there 1.5 s
+on.
+
 ## 10.1202 A routing rule's form hides what its action does not use, again
 
 10.1144 put the form in an area that scrolls, and `ncfg_rule_dialog::action_changed` went on looking

@@ -1147,8 +1147,8 @@ void ncfg_main_window::join_host()
 		join_estate(dialog.where());
 	} else {
 		/* Its first screen is where a phone joins, and it joins once. */
-		status->setText(tr("that code joins a phone to somebody's machines, and this one has been "
-		                   "set up: start over to join others"));
+		hold_status(tr("that code joins a phone to somebody's machines, and this one has been "
+		               "set up: start over to join others"));
 	}
 }
 
@@ -1169,7 +1169,7 @@ void ncfg_main_window::join_estate(const QString &code)
 		join->deleteLater();
 		join_button->setEnabled(true);
 		if (code_out != 0 || key.isEmpty()) {
-			status->setText(QStringLiteral("that host did not let this user in: %1").arg(why));
+			hold_status(QStringLiteral("that host did not let this user in: %1").arg(why));
 			return;
 		}
 		go_by_own_host(key);
@@ -1178,7 +1178,7 @@ void ncfg_main_window::join_estate(const QString &code)
 		if (failed == QProcess::FailedToStart) {
 			join->deleteLater();
 			join_button->setEnabled(true);
-			status->setText(QStringLiteral("could not run ncfg to join that host"));
+			hold_status(QStringLiteral("could not run ncfg to join that host"));
 		}
 	});
 	join->start(QStringLiteral("ncfg"), {QStringLiteral("join"), code});
@@ -1242,7 +1242,7 @@ void ncfg_main_window::visit_host(const QString &where_to, const QString &name,
 	connect(visit, &ncfg_visit_login::failed, this, [this, visit](const QString &why) {
 		visit->deleteLater();
 		join_button->setEnabled(true);
-		status->setText(tr("not logged in: %1").arg(why));
+		hold_status(tr("not logged in: %1").arg(why));
 	});
 	look_after(visit);
 	visit->begin(where_to, name, password);
@@ -1254,7 +1254,7 @@ void ncfg_main_window::look_after(ncfg_visit_login *visit)
 	                                                           const QString &why) {
 		visit->deleteLater();
 		visit_over(key);
-		status->setText(tr("no longer logged in there: %1").arg(why));
+		hold_status(tr("no longer logged in there: %1").arg(why));
 	});
 }
 
@@ -1315,10 +1315,10 @@ void ncfg_main_window::node_chosen(int index)
 	follow_node();
 	said_until.invalidate();
 	refresh();
-	/* After, as the pane in front says its own count when it refreshes; and not
-	 * by `note`, which hears only that pane. */
+	/* After, as a new machine ends what was held; and not by `note`, which hears only the
+	 * pane in front. */
 	if (!failed.isEmpty()) {
-		status->setText(failed);
+		hold_status(failed);
 	}
 }
 
@@ -1581,11 +1581,19 @@ void ncfg_main_window::say_status(const QString &text)
 	if (!sentence && said_until.isValid() && said_until.elapsed() < STATUS_HELD) {
 		return;
 	}
-	status->setText(text);
 	if (!sentence) {
+		status->setText(text);
 		said_until.invalidate();
 		return;
 	}
+	hold_status(text);
+}
+
+/* What came of going to another machine, however short: the panes read it again at the
+ * same time, and their counts came after it and took the line (10.1204). */
+void ncfg_main_window::hold_status(const QString &text)
+{
+	status->setText(text);
 	said_until.start();
 	QTimer::singleShot(STATUS_HELD, status, [this]() {
 		if (said_until.isValid() && said_until.elapsed() >= STATUS_HELD - 50) {

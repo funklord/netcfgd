@@ -154,6 +154,7 @@ private:
 	QString            host_shown() const;
 	void               name_window();
 	void               say_status(const QString &text);
+	void               hold_status(const QString &text);
 	QElapsedTimer      said_until;
 	QWidget           *shown_pane = nullptr;
 	bool               eventFilter(QObject *watched, QEvent *event) override;
