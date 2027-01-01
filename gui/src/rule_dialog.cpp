@@ -148,6 +148,7 @@ ncfg_rule_dialog::ncfg_rule_dialog(ncfg_connection *connection, const ncfg_rule_
 
 	auto *layout = new QVBoxLayout(this);
 	auto *form = new QFormLayout();
+	form_layout = form;
 
 	id = new QLineEdit(existing.id, this);
 	id->setObjectName(QStringLiteral("rule_id"));
@@ -287,11 +288,8 @@ void ncfg_rule_dialog::action_changed()
 	/* The table and the suppression belong to a lookup: the other three
 	 * actions stop at the rule and consult nothing. */
 	const bool looks_up = action->currentData().toString() == QLatin1String("lookup");
-	auto *form = qobject_cast<QFormLayout *>(layout()->itemAt(0)->layout());
-	if (form) {
-		form->setRowVisible(table, looks_up);
-		form->setRowVisible(suppress_prefixlength, looks_up);
-	}
+	form_layout->setRowVisible(table, looks_up);
+	form_layout->setRowVisible(suppress_prefixlength, looks_up);
 }
 
 QString ncfg_rule_dialog::block_text() const

@@ -25,6 +25,7 @@
  *   showed is not visible whatever it was told, which is the trap live_wifi's
  *   header records.
  */
+#include "read_in.h"
 #include "../../src/ncfg_connection.h"
 #include "../../src/secrets_view.h"
 #include "../../src/table_view.h"
@@ -74,6 +75,7 @@ static void answer_modal(QMessageBox::StandardButton which, int tries = 100)
 			QAbstractButton *press = box->button(which);
 			if (press) {
 				press->click();
+				read_in();
 			}
 			return;
 		}
@@ -153,6 +155,7 @@ int main(int argc, char **argv)
 	QObject::connect(&view, &ncfg_secrets_view::reported,
 	    [&reported](const QString &line) { reported = line; });
 	view.refresh();
+	read_in();
 
 	auto *table = view.findChild<ncfg_table_view *>();
 	QPushButton *forget = button(&view, "forget");
@@ -195,6 +198,7 @@ int main(int argc, char **argv)
 	 * the shape that got past live_wifi's first version. */
 	answer_modal(QMessageBox::Cancel);
 	forget->click();
+	read_in();
 	QCoreApplication::processEvents();
 	check("answering no keeps the credential",
 	    settles([&] { return stored(&connection, QStringLiteral("live-secrets-probe")); },
@@ -203,6 +207,7 @@ int main(int argc, char **argv)
 	grid->selectRow(row);
 	answer_modal(QMessageBox::Yes);
 	forget->click();
+	read_in();
 	check("answering yes removes it from the store",
 	    settles([&] { return !stored(&connection, QStringLiteral("live-secrets-probe")); }));
 	check("and the view says so",
@@ -220,6 +225,7 @@ int main(int argc, char **argv)
 	        true, &wrote),
 	    wrote);
 	view.refresh();
+	read_in();
 	QPushButton *store = button(&view, "store...");
 	const int missing = [&]() {
 		for (int i = 0; i < grid->rowCount(); i++) {
@@ -242,6 +248,7 @@ int main(int argc, char **argv)
 			}
 		});
 		store->click();
+		read_in();
 		check("typing a value stores it",
 		    settles([&] { return stored(&connection, QStringLiteral("live-secrets-missing")); }));
 	} else {

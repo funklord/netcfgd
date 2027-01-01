@@ -30,6 +30,7 @@
 class qtkit_choice_edit;
 class QCheckBox;
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -58,6 +59,9 @@ private:
 	ncfg_rule_row    before;
 	bool             editing;
 	QString          summary;
+
+	/* A member: the form is inside a scroll area since 10.1144. */
+	QFormLayout *form_layout;
 
 	QLineEdit *id;
 	QSpinBox  *priority;

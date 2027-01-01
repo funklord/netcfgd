@@ -27,6 +27,7 @@
  *   own harness.
  */
 
+#include "read_in.h"
 #include "../../src/ncfg_connection.h"
 #include "../../src/wifi_view.h"
 
@@ -129,6 +130,7 @@ static void answer_modal(QMessageBox::StandardButton which, int tries = 100)
 			QAbstractButton *press = box->button(which);
 			if (press) {
 				press->click();
+				read_in();
 			}
 			return;
 		}
@@ -150,6 +152,7 @@ static void accept_add_dialog(int tries = 100)
 				if (press->text().remove(QLatin1Char('&')) == QStringLiteral("Add") &&
 				    press->isEnabled()) {
 					press->click();
+					read_in();
 					return;
 				}
 			}
@@ -210,6 +213,7 @@ int main(int argc, char **argv)
 	QObject::connect(&view, &ncfg_wifi_view::reported,
 	    [&reported](const QString &line) { reported = line; });
 	view.refresh();
+	read_in();
 
 	QPushButton *activate = button(&view, "activate radio");
 	QPushButton *scan = button(&view, "scan");
@@ -242,6 +246,7 @@ int main(int argc, char **argv)
 	 * changes nothing is worse than one that is greyed, because the operator
 	 * has no way to tell it apart from a slow one. */
 	activate->click();
+	read_in();
 	check("pressing activate leaves the radio netcfgd's",
 	    settles([&] {
 		    QList<ncfg_radio_row> radios;
@@ -259,6 +264,7 @@ int main(int argc, char **argv)
 	    QStringLiteral("status was: %1").arg(reported));
 
 	view.refresh();
+	read_in();
 	check("and scanning is offered afterwards", scan->isEnabled());
 
 	/* 3. Scanning fills the table, which is what makes `add` reachable. */
@@ -276,6 +282,7 @@ int main(int argc, char **argv)
 
 	const int found = table->rowCount();
 	scan->click();
+	read_in();
 	check("and pressing scan again refills it", table->rowCount() == found,
 	    QStringLiteral("rows: %1, status: %2").arg(table->rowCount()).arg(reported));
 	check("and the status line says how many were found",
@@ -318,6 +325,7 @@ int main(int argc, char **argv)
 			QCoreApplication::processEvents();
 			accept_add_dialog();
 			add->click();
+			read_in();
 			check("adding it from the window asks the daemon to join it",
 			    settles([&] { return selects_in_daemon_log() > before; }, 15000),
 			    QStringLiteral("status was: %1").arg(reported));
@@ -373,6 +381,7 @@ int main(int argc, char **argv)
 	 * was not. A test that cannot run is a test that cannot disagree.
 	 */
 	view.refresh();
+	read_in();
 	check("a radio another daemon manages is called out", contention_shown(&view));
 	check("by name", contention_text(&view).contains(QStringLiteral("NetworkManager")),
 	    contention_text(&view));
@@ -382,6 +391,7 @@ int main(int argc, char **argv)
 
 	QFile::remove(devices + "/" + QString::fromUtf8(index));
 	view.refresh();
+	read_in();
 	check("and the banner goes when the other manager does",
 	    !contention_text(&view).contains(QStringLiteral("NetworkManager")),
 	    contention_text(&view));
@@ -408,6 +418,7 @@ int main(int argc, char **argv)
 	QString gone_why;
 	connection.open(QStringLiteral("/nonexistent/netcfgd.sock"), &gone_why);
 	view.refresh();
+	read_in();
 	check("a daemon that goes away leaves scanning disabled", !scan->isEnabled());
 	check("and joining", !join->isEnabled());
 	check("and leaving", leave && !leave->isEnabled());
@@ -452,6 +463,7 @@ int main(int argc, char **argv)
 	        QStringLiteral("hunter2hunter2"), QString(), false, nullptr, &add_why),
 	    add_why);
 	view.refresh();
+	read_in();
 
 	QTableWidget *saved = view.findChild<QTableWidget *>(QStringLiteral("saved_networks"));
 	QPushButton *forget = button(&view, "forget");
@@ -463,6 +475,7 @@ int main(int argc, char **argv)
 		check("the network is in the saved list",
 		    settles([&] {
 			    view.refresh();
+			    read_in();
 			    return saved->rowCount() > 0;
 		    }));
 		/* Nothing selected is nothing to forget, and the button says so by
@@ -479,6 +492,7 @@ int main(int argc, char **argv)
 		 * ever answered Yes would pass with the dialog removed entirely. */
 		answer_modal(QMessageBox::Cancel);
 		forget->click();
+		read_in();
 		QCoreApplication::processEvents();
 		/* **Named, not counted.** This asked whether the saved list was
 		 * non-empty, and `HomeFiber` is in it from the sections above -- so it
@@ -513,6 +527,7 @@ int main(int argc, char **argv)
 		saved->selectRow(row);
 		answer_modal(QMessageBox::Yes);
 		forget->click();
+		read_in();
 		check("answering yes forgets it",
 		    settles([&] {
 			    QList<ncfg_saved_network_row> rows;
@@ -547,6 +562,7 @@ int main(int argc, char **argv)
 		check("and the row goes from the table",
 		    settles([&] {
 			    view.refresh();
+			    read_in();
 			    return saved->rowCount() == before - 1;
 		    }));
 
@@ -564,7 +580,9 @@ int main(int argc, char **argv)
 			/* A fresh scan first: section 6 took the daemon away, and the
 			 * table is whatever the last scan before it left. */
 			view.refresh();
+			read_in();
 			scan->click();
+			read_in();
 			QCoreApplication::processEvents();
 			bool named_before = false;
 			for (int i = 0; i < table->rowCount(); i++) {
@@ -576,6 +594,7 @@ int main(int argc, char **argv)
 			saved->selectRow(cafe);
 			answer_modal(QMessageBox::Yes);
 			forget->click();
+			read_in();
 			bool named = false;
 			for (int i = 0; i < table->rowCount(); i++) {
 				named = named ||

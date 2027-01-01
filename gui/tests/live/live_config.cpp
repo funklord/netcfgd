@@ -16,6 +16,7 @@
  *   Offscreen, and `isVisible()` is never asked, for the reason live_wifi's
  *   header records.
  */
+#include "read_in.h"
 #include "../../src/config_view.h"
 #include "../../src/hand_written.h"
 #include "../../src/ncfg_connection.h"
@@ -61,6 +62,7 @@ static void answer_modal(QMessageBox::StandardButton which, int tries = 100)
 			QAbstractButton *press = box->button(which);
 			if (press) {
 				press->click();
+				read_in();
 			}
 			return;
 		}
@@ -163,6 +165,7 @@ int main(int argc, char **argv)
 	QObject::connect(&view, &ncfg_config_view::reported,
 	    [&reported](const QString &line) { reported = line; });
 	view.refresh();
+	read_in();
 
 	auto *table = view.findChild<ncfg_table_view *>();
 	auto *grid = view.findChild<QTableWidget *>();
@@ -212,6 +215,7 @@ int main(int argc, char **argv)
 	QCoreApplication::processEvents();
 	answer_modal(QMessageBox::Cancel);
 	remove->click();
+	read_in();
 	QCoreApplication::processEvents();
 	check("answering no keeps the drop-in",
 	    settles([&] { return reads(&connection, QStringLiteral("live-config")); }, 2000));
@@ -220,6 +224,7 @@ int main(int argc, char **argv)
 	QCoreApplication::processEvents();
 	answer_modal(QMessageBox::Yes);
 	remove->click();
+	read_in();
 	check("answering yes stops netcfgd reading it",
 	    settles([&] { return !reads(&connection, QStringLiteral("live-config")); }));
 	check("and the tab says so", reported.contains(QStringLiteral("removed")),

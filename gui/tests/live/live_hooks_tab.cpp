@@ -13,6 +13,7 @@
  * The windows are modal and nested, so a poller answers whichever is on top,
  * bounded by a tick count so a window that never came cannot hang the suite.
  */
+#include "read_in.h"
 #include "../../src/hook_dialog.h"
 #include "../../src/hooks_view.h"
 #include "../../src/interface_dialog.h"
@@ -64,6 +65,7 @@ int main(int argc, char **argv)
 
 	ncfg_hooks_view view(&connection);
 	view.refresh();
+	read_in();
 	QPushButton *start = button(&view, "new hook...");
 	check("the tab has a new hook button", start != nullptr);
 	if (!start) {
@@ -119,6 +121,7 @@ int main(int argc, char **argv)
 	});
 	poll.start(50);
 	start->click();
+	read_in();
 
 	check("it asks which interface, from the machine's own", !offered.isEmpty(),
 	    offered.join(QStringLiteral(", ")));

@@ -7185,6 +7185,15 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1202 A routing rule's form hides what its action does not use, again
+
+10.1144 put the form in an area that scrolls, and `ncfg_rule_dialog::action_changed` went on looking
+for it where it had been, found nothing and did nothing. So from 0.99 on a rule that ends in
+`blackhole` still asked for a table and a suppression. The form is a member now, as in the three
+dialogs that were moved before it. `gui/tests/live/live_rule.cpp` had said so; nobody had run it, and
+four of the probes beside it had failed since 10.1110 for looking at a pane before its answer.
+`read_in()` waits for that, and `gui_wifi.sh` builds them eight files at a time.
+
 ## 10.1201 A Wi-Fi password that is wrong is said to be, and asked for again {#wrong-password}
 
 Status:  settled 2027-01-01

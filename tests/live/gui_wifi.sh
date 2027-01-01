@@ -94,7 +94,7 @@ for project in $probes; do
 	#
 	# The two are told apart by asking whether Qt is there, once, above. Past
 	# that point a build failure is the tree's fault and says so.
-	(cd "$probe_build" && qmake6 "$project" >/dev/null 2>&1 && make >> "$build_log" 2>&1) || true
+	(cd "$probe_build" && qmake6 "$project" >/dev/null 2>&1 && make -j8 >> "$build_log" 2>&1) || true
 	# **The artifact, not the build's exit status.** The build is refused
 	# outright inside the namespace (see above), so its failure says nothing;
 	# a probe that is missing afterwards says everything, and a probe that is

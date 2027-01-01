@@ -22,6 +22,7 @@
  *   a tab.
  */
 
+#include "read_in.h"
 #include "../../src/dns_view.h"
 #include "../../src/ncfg_connection.h"
 
@@ -64,6 +65,7 @@ int main(int argc, char **argv)
 
 	ncfg_dns_view view(&connection);
 	view.refresh();
+	read_in();
 
 	/* The default, and the whole reason the tab exists: `none` is correct and
 	 * invisible, so it has to be visible here before anything is set. */
@@ -93,6 +95,7 @@ int main(int argc, char **argv)
 	check("write_resolv_conf is offered", at >= 0);
 	box->setCurrentIndex(at);
 	set->click();
+	read_in();
 
 	/* The daemon's answer, not the widget's. This goes through the compiled
 	 * document, so text netcfgd wrote and could not compile fails here. */
@@ -123,6 +126,7 @@ int main(int argc, char **argv)
 	const int back = box->findData(QStringLiteral("none"));
 	box->setCurrentIndex(back);
 	set->click();
+	read_in();
 	ncfg_dns_row again;
 	check("setting it a second time edits the same drop-in",
 	    connection.dns(&again, &error) && again.mode == QStringLiteral("none"),

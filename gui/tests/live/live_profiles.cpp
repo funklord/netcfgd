@@ -11,6 +11,7 @@
  *
  * Offscreen, and `isVisible()` is never asked, for live_secrets' reason.
  */
+#include "read_in.h"
 #include "../../src/ncfg_connection.h"
 #include "../../src/profiles_view.h"
 #include "../../src/table_view.h"
@@ -59,6 +60,7 @@ static void answer_modal(QMessageBox::StandardButton which, int tries = 100)
 			QAbstractButton *press = box->button(which);
 			if (press) {
 				press->click();
+				read_in();
 			}
 			return;
 		}
@@ -136,6 +138,7 @@ int main(int argc, char **argv)
 
 	ncfg_profiles_view view(&connection);
 	view.refresh();
+	read_in();
 	auto *table = view.findChild<ncfg_table_view *>();
 	QPushButton *remove = button(&view, "delete");
 	QTableWidget *grid = table ? table->findChild<QTableWidget *>() : nullptr;
@@ -157,6 +160,7 @@ int main(int argc, char **argv)
 
 	check("the machine can stop using it", connection.profile_set(QString(), &why), why);
 	view.refresh();
+	read_in();
 	row = row_of(grid, name);
 	grid->selectRow(row);
 	QCoreApplication::processEvents();
@@ -164,11 +168,13 @@ int main(int argc, char **argv)
 
 	answer_modal(QMessageBox::No);
 	remove->click();
+	read_in();
 	QCoreApplication::processEvents();
 	check("answering no keeps it", listed(&connection, name));
 
 	answer_modal(QMessageBox::Yes);
 	remove->click();
+	read_in();
 	check("answering yes deletes it, as the daemon lists",
 	    settles([&] { return !listed(&connection, name); }, 4000));
 	check("and the table drops the row", row_of(grid, name) < 0);
