@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A window test names every source of the window that it needs to link.
+"""The window and each test of it name every source of it that they need to link.
 
 Each test under `gui/tests` is a project of its own that lists the files of
 `gui/src` it is built from. When a dialog starts using a new file, the
@@ -9,9 +9,14 @@ one is linked. `make -C gui test` links those in `gui/tests` itself; the ones in
 were unbuildable from the day the dialogs got `choice_edit.cpp`, and every
 test of the window against a running daemon was off.
 
+The window's own `gui.pro` is asked too: it did not link for a day with every test of
+the new dialog passing, as its file was in the test's list and not in the window's
+(project.md 10.1203).
+
 This asks it of the text: for each `src/NAME.cpp` a project lists, each
 `#include "other.h"` in it or in its header whose `other.cpp` is in `gui/src`
-has to be listed as well, and `qtkit.pri` where it includes from there. It reads includes and not symbols, so a file included
+has to be listed as well, `other.h` where it has a Q_OBJECT, and `qtkit.pri` or
+`fuzznet_tree.pri` where it includes from there. It reads includes and not symbols, so a file included
 for a constant is asked for too; where that is ever wrong, the header is what
 to split.
 """
@@ -35,8 +40,14 @@ def needed_by(name):
 	return found
 
 
+def both(name):
+	"""A source of the window and its header, as one text."""
+	return "".join(path.read_text() for path in (SOURCE / f"{name}.cpp", SOURCE / f"{name}.h")
+		if path.exists())
+
+
 def main():
-	projects = sorted((ROOT / "gui" / "tests").glob("*.pro")) + \
+	projects = [ROOT / "gui" / "gui.pro"] + sorted((ROOT / "gui" / "tests").glob("*.pro")) + \
 		sorted((ROOT / "gui" / "tests").glob("[!b]*/*.pro"))
 	if len(projects) < LEAST:
 		print(f"probe-sources-gate: only {len(projects)} project(s) found, too few to mean anything")
@@ -44,13 +55,22 @@ def main():
 	bad = 0
 	for project in projects:
 		text = re.sub(r"#.*", "", project.read_text())
-		# One that takes all of gui/src has every file of it.
+		# One that takes all of gui/src has every file of it, and so needs the list.
 		if re.search(r"\$\$files\(\S*src/\*\.cpp\)", text):
+			if "fuzznet_tree.pri" not in text:
+				print(f"{project.relative_to(ROOT)}: builds all of src, which needs fuzznet_tree.pri")
+				bad += 1
 			continue
 		listed = set(re.findall(r"src/((?:phone/)?[a-z0-9_]+)\.cpp", text))
 		for name in sorted(listed):
 			if '#include "qtkit/' in (SOURCE / f"{name}.cpp").read_text() and "qtkit.pri" not in text:
 				print(f"{project.relative_to(ROOT)}: builds {name}.cpp, which needs qtkit.pri")
+				bad += 1
+			if '#include "gui/estate_tree.h"' in both(name) and "fuzznet_tree.pri" not in text:
+				print(f"{project.relative_to(ROOT)}: builds {name}.cpp, which needs fuzznet_tree.pri")
+				bad += 1
+			if "Q_OBJECT" in both(name) and f"src/{name}.h" not in text:
+				print(f"{project.relative_to(ROOT)}: builds {name}.cpp, and has {name}.h in no HEADERS")
 				bad += 1
 			for other in sorted(needed_by(name) - listed):
 				print(f"{project.relative_to(ROOT)}: builds {name}.cpp, which needs {other}.cpp")

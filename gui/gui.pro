@@ -205,6 +205,7 @@ SOURCES += \
 	src/compact.cpp \
 	src/in_window.cpp \
 	src/join_network.cpp \
+	src/slow_dialog.cpp \
 	src/let_in_dialog.cpp \
 	src/pair_code.cpp \
 	src/lease_dialog.cpp \
@@ -289,6 +290,7 @@ HEADERS += \
 	src/compact.h \
 	src/in_window.h \
 	src/join_network.h \
+	src/slow_dialog.h \
 	src/let_in_dialog.h \
 	src/pair_code.h \
 	src/lease_dialog.h \
