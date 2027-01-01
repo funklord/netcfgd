@@ -3,7 +3,7 @@
  *
  * A file with a fixed record format, which is `read` plus arithmetic. It lives
  * beside the netlink code because it is a kernel interface, not because it
- * needs anything special: there is no ioctl here and nothing that writes.
+ * needs anything special: there is no ioctl here, and one write (rfkill.h).
  *
  * The parse is split from the read for the reason the whole `sys` layer is
  * split that way -- `ncfg_rfkill_parse` takes bytes a caller already has, so
@@ -70,6 +70,33 @@ void ncfg_rfkill_close(ncfg_rfkill_t *rfkill)
 int ncfg_rfkill_descriptor(const ncfg_rfkill_t *rfkill)
 {
 	return rfkill ? rfkill->fd : -1;
+}
+
+int ncfg_rfkill_switch(const char *path, int on, char *err, size_t err_size)
+{
+	struct rfkill_event event;
+	ssize_t             wrote;
+	int                 fd;
+
+	memset(&event, 0, sizeof(event));
+	event.type = RFKILL_TYPE_WLAN;
+	event.op = RFKILL_OP_CHANGE_ALL;
+	event.soft = (__u8)(on ? 0 : 1);
+	fd = open(path, O_WRONLY | O_CLOEXEC);
+	if (fd < 0) {
+		ncfg_error_set(err, err_size, "Wi-Fi was not switched %s: cannot open %s: %s%s", on ? "on" : "off",
+		    path, strerror(errno), errno == ENOENT ? "; this machine has no radio" : "");
+		return 0;
+	}
+	do {
+		wrote = write(fd, &event, NCFG_RFKILL_RECORD);
+	} while (wrote < 0 && errno == EINTR);
+	if (wrote != (ssize_t)NCFG_RFKILL_RECORD) {
+		ncfg_error_set(err, err_size, "Wi-Fi was not switched %s: writing %s: %s", on ? "on" : "off", path,
+		    wrote < 0 ? strerror(errno) : "it took part of a record");
+	}
+	(void)close(fd);
+	return wrote == (ssize_t)NCFG_RFKILL_RECORD;
 }
 
 int ncfg_rfkill_parse(const void *record, size_t length, ncfg_rfkill_event_t *out,

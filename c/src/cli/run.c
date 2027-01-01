@@ -850,7 +850,7 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 		 * 0201.
 		 */
 		return fail("`ncfg wifi` needs a subcommand: radios, activate, deactivate, "
-		    "scan, status, add, import, password, forget, share, code, button, connect, disconnect or clients");
+		    "scan, status, add, import, password, forget, share, code, button, connect, disconnect, on, off or clients");
 	}
 	subcommand = positional[0];
 
@@ -890,6 +890,18 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 	}
 
 	memset(&request, 0, sizeof(request));
+	if (strcmp(subcommand, "on") == 0 || strcmp(subcommand, "off") == 0) {
+		request.kind = NCFG_PROTO_REQ_WIFI_SWITCH;
+		request.u.wifi_on = strcmp(subcommand, "on") == 0;
+		code = ask_for_ok(options, &request);
+		if (code == NCFG_CLI_EXIT_OK && options->json) {
+			return say_json_ok();
+		}
+		if (code == NCFG_CLI_EXIT_OK) {
+			ncfg_out_writef("Wi-Fi is %s\n", subcommand);
+		}
+		return code;
+	}
 	if (strcmp(subcommand, "radios") == 0) {
 		request.kind = NCFG_PROTO_REQ_RADIOS;
 	} else if (strcmp(subcommand, "activate") == 0 ||
@@ -920,7 +932,7 @@ static int command_wifi(const ncfg_cli_options_t *options, const char **position
 		request.u.wifi_connect.network = ncfg_proto_str(first);
 	} else {
 		return failf("unknown wifi subcommand `%s`; try scan, status, clients, add, "
-		    "password, forget, share, connect or disconnect", subcommand);
+		    "password, forget, share, connect, disconnect, on or off", subcommand);
 	}
 
 	if (request.kind == NCFG_PROTO_REQ_WIFI_DISCONNECT) {

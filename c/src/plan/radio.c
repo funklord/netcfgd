@@ -569,7 +569,8 @@ static void warn_bridged_station(ncfg_builder_t *builder)
  *
  * **Nothing is refused and nothing is unblocked.** A supplicant on a blocked
  * radio costs nothing and is right the moment the switch comes back, and the
- * block is somebody's deliberate act; 0062 is why netcfgd will not undo one.
+ * block is somebody's deliberate act; 0062 is why netcfgd undoes one only when
+ * somebody asks it to (`ncfg wifi on`, 10.1196).
  *
  * **Over the document's interfaces rather than its devices**, which is the
  * Rust's walk and is the wider of the two: an `rfkill` switch belongs to the
@@ -606,7 +607,7 @@ static void warn_blocked_radios(ncfg_builder_t *builder)
 		remedy = link->rfkill->hard
 		    ? "a hardware switch, which nothing in software can clear -- the button or "
 		      "slider on the machine"
-		    : "a soft block, which `rfkill unblock wifi` clears";
+		    : "a soft block, which `ncfg wifi on` clears";
 		at = link->rfkill->switch_ ? link->rfkill->switch_ : "an unnamed switch";
 		ncfg_plan_warnf(builder->plan, interface->name,
 		    "the radio for %s is switched off at %s: %s. netcfgd configures it anyway, "

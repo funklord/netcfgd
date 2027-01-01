@@ -170,6 +170,20 @@ else
 	failures=$((failures + 1))
 fi
 
+# **`ncfg wifi off` and `on` (10.1196)**: what is written for each. A file in the fifo's place,
+# which the daemon's reader goes on holding: each write is one record, over the last.
+: > "$work/written"
+mv "$work/written" "$work/rfkill"
+record() { od -An -tx1 "$work/rfkill" | tr -d ' \n'; }
+check "\`ncfg wifi off\` is taken" "$("$build/ncfg" wifi off 2>&1)" "Wi-Fi is off"
+# index 0, RFKILL_TYPE_WLAN, RFKILL_OP_CHANGE_ALL, soft, hard.
+check "  and blocks every Wi-Fi radio" "$(record)" "0000000001030100"
+check "\`ncfg wifi on\` is taken" "$("$build/ncfg" wifi on 2>&1)" "Wi-Fi is on"
+check "  and unblocks them" "$(record)" "0000000001030000"
+rm "$work/rfkill"
+check "a machine with no switch says so" \
+	"$("$build/ncfg" wifi on 2>&1 | grep -c 'this machine has no radio')" 1
+
 if [ "$failures" -eq 0 ]; then
 	echo "rfkill_stream.sh: all checks passed"
 else

@@ -3871,6 +3871,17 @@ bool ncfg_connection::wifi_disconnect(const QString &interface, QString *error)
 	return true;
 }
 
+bool ncfg_connection::wifi_switch(bool on, QString *error)
+{
+	char       message[NCFG_ERROR_MAX] = "not connected";
+	const bool done = client && ncfg_client_wifi_switch(client, on, message, sizeof(message));
+
+	if (!done && error) {
+		*error = QString::fromUtf8(message);
+	}
+	return done;
+}
+
 bool ncfg_connection::wifi_password(const QString &id, const QString &password, QString *error)
 {
 	char       message[NCFG_ERROR_MAX] = "not connected";

@@ -390,6 +390,8 @@ typedef enum {
 	NCFG_PROTO_REQ_WAKE,
 	/* Another password for a wireless network that is here (10.1191): `u.wifi_password`. */
 	NCFG_PROTO_REQ_WIFI_PASSWORD,
+	/* Every Wi-Fi radio here on, or off as in flight mode (10.1196): `u.wifi_on`. */
+	NCFG_PROTO_REQ_WIFI_SWITCH,
 	/* Not a request. The bound every exhaustive walk in this module uses in
 	 * place of the `match` the Rust gets checked for it. */
 	NCFG_PROTO_REQ_COUNT
@@ -612,6 +614,7 @@ typedef struct {
 			ncfg_proto_str_t id;
 			ncfg_proto_str_t passphrase;
 		} wifi_password;
+		unsigned char wifi_on;
 		/* wifi_forget */
 		ncfg_proto_str_t          id;
 		/* config_put, probe_put */

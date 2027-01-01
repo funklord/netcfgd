@@ -132,6 +132,10 @@ ncfg_tray::ncfg_tray(ncfg_connection *connection, QObject *parent)
 
 	disconnect_action = menu->addAction(QStringLiteral("Disconnect wifi"));
 	connect(disconnect_action, &QAction::triggered, this, &ncfg_tray::disconnect_radio);
+	switch_action = menu->addAction(tr("Turn Wi-Fi off"));
+	switch_action->setObjectName(QStringLiteral("tray_wifi_switch"));
+	switch_action->setVisible(false);
+	connect(switch_action, &QAction::triggered, this, &ncfg_tray::switch_wifi);
 
 	/* Under the wifi, since that is when somebody turns one on (10.978). */
 	vpn_menu = menu->addMenu(QStringLiteral("VPN"));
@@ -420,6 +424,9 @@ void ncfg_tray::show_state(const ncfg_tray_read &got)
 	icon->setIcon(state_icon(reach));
 	/* Only a radio can be disconnected, and only when there is one. */
 	disconnect_action->setEnabled(!radio.isEmpty());
+	wifi_off = !blocked.isEmpty();
+	switch_action->setText(wifi_off ? tr("Turn Wi-Fi on") : tr("Turn Wi-Fi off"));
+	switch_action->setVisible(!radio.isEmpty() && got.status_ok);
 }
 
 /*
@@ -838,6 +845,20 @@ void ncfg_tray::activated(int reason)
 	if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
 		emit window_requested();
 	}
+}
+
+void ncfg_tray::switch_wifi()
+{
+	QString error;
+
+	if (!connection->wifi_switch(wifi_off, &error)) {
+		state_action->setText(error);
+		icon->setToolTip(error);
+		icon->showMessage(QStringLiteral("netcfgd"), error, QSystemTrayIcon::Warning);
+		return;
+	}
+	refresh();
+	emit changed();
 }
 
 void ncfg_tray::disconnect_radio()

@@ -194,7 +194,7 @@ for kind in soft hard; do
 		echo 1 > "$fake/class/rfkill/rfkill0/soft"
 		echo 0 > "$fake/class/rfkill/rfkill0/hard"
 		expected="software block at phy-fake"
-		remedy="rfkill unblock wifi"
+		remedy="ncfg wifi on"
 	else
 		echo 0 > "$fake/class/rfkill/rfkill0/soft"
 		echo 1 > "$fake/class/rfkill/rfkill0/hard"

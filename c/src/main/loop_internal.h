@@ -1683,6 +1683,9 @@ typedef struct {
 	 */
 	const char              *config_dir;
 	const char              *factory_dir;
+	/* The kernel's switch of every radio, for `wifi_switch` (10.1196). NULL refuses it by
+	 * name: it is the whole machine's, so a test that left it out flips nothing. */
+	const char              *rfkill_device;
 	/* Where a `monitor` lands, and who is told when a reload is asked for.
 	 * NULL tells nobody and refuses a subscription by name. */
 	ncfg_main_subscribers_t *subscribers;

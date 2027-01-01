@@ -941,7 +941,7 @@ static void the_scan_and_why_it_may_be_stale(void)
 		const ncfg_proto_scan_t *scan = &message.u.response.u.wifi_scan;
 
 		check(ncfg_proto_str_present(scan->stale) &&
-		    memmem(scan->stale.bytes, scan->stale.length, "rfkill unblock", 14u) != NULL,
+		    memmem(scan->stale.bytes, scan->stale.length, "ncfg wifi on", 12u) != NULL,
 		    "  and says which switch is holding it off and what clears that one");
 		check(scan->access_point_count == 6u, "  the cached results are worth more than none");
 		ncfg_proto_message_free(&message);
@@ -1200,7 +1200,7 @@ static void the_status_and_what_it_has_given_up_on(void)
 		const ncfg_proto_wifi_status_t *state = &message.u.response.u.wifi_status;
 
 		check(ncfg_proto_str_present(state->blocked) &&
-		    memmem(state->blocked.bytes, state->blocked.length, "rfkill unblock", 14u) !=
+		    memmem(state->blocked.bytes, state->blocked.length, "ncfg wifi on", 12u) !=
 		        NULL,
 		    "  saying which switch is holding it off, which no state name can");
 		ncfg_proto_message_free(&message);

@@ -1825,6 +1825,65 @@ static void an_apply_from_off_this_machine_needs_its_window(void)
 	ncfg_document_free(open);
 }
 
+/* Wi-Fi on and off (10.1196), over a file in the switch's place. */
+static void wifi_is_switched_by_who_asks(void)
+{
+	ncfg_observed_t        seen;
+	ncfg_observed_link_t   link;
+	ncfg_observed_rfkill_t radio;
+	ncfg_connectivity_t    way;
+	ncfg_primary_t         primary;
+	ncfg_observed_t       *held = state.observed;
+	ncfg_proto_request_t   request;
+	ncfg_peer_t            peer;
+	ncfg_buf_t             out;
+	char                   path[640];
+	char                   err[NCFG_ERROR_MAX] = "";
+
+	memset(&seen, 0, sizeof(seen));
+	memset(&link, 0, sizeof(link));
+	memset(&radio, 0, sizeof(radio));
+	memset(&way, 0, sizeof(way));
+	memset(&primary, 0, sizeof(primary));
+	memset(&peer, 0, sizeof(peer));
+	memset(&request, 0, sizeof(request));
+	link.name = primary.interface = (char *)(uintptr_t)"wlan0";
+	link.rfkill = &radio;
+	primary.wireless = 1;
+	way.primary = &primary;
+	seen.links = &link;
+	seen.link_count = 1;
+	seen.connectivity = &way;
+	state.observed = &seen;
+	request.kind = NCFG_PROTO_REQ_WIFI_SWITCH;
+	check(!ask(&request, &out, err, sizeof(err)) && strstr(err, "was not told where the switch"),
+	    "a desk with no switch flips nothing, and says so");
+	ncfg_buf_free(&out);
+	(void)snprintf(path, sizeof(path), "%s/rfkill", base);
+	(void)testdir_write(path, "", 0u);
+	desk.rfkill_device = path;
+	ncfg_buf_init(&out, NCFG_PROTO_MAX_LINE);
+	check(!ncfg_main_answer(&desk, &request, &peer, NCFG_ARRIVED_REMOTE, &out, err, sizeof(err)) &&
+	        strstr(err, "do it on the machine itself"),
+	    "Wi-Fi is not turned off from elsewhere on a machine reached by it");
+	primary.wireless = 0;
+	check(ncfg_main_answer(&desk, &request, &peer, NCFG_ARRIVED_REMOTE, &out, err, sizeof(err)),
+	    "  and is on one with a cable");
+	ncfg_buf_free(&out);
+	primary.wireless = 1;
+	check(ask(&request, &out, err, sizeof(err)), "it is turned off by who is there");
+	ncfg_buf_free(&out);
+	request.u.wifi_on = 1;
+	check(ask(&request, &out, err, sizeof(err)), "  and on again");
+	ncfg_buf_free(&out);
+	radio.hard = 1;
+	check(!ask(&request, &out, err, sizeof(err)) && strstr(err, "a switch or key on the machine itself"),
+	    "  but not past a switch on the machine, which is said");
+	ncfg_buf_free(&out);
+	desk.rfkill_device = NULL;
+	state.observed = held;
+}
+
 int main(void)
 {
 	const char *made;
@@ -1866,6 +1925,7 @@ int main(void)
 	desk.certs_dir = run_dir;
 	desk.config_dir = config_dir;
 	desk.factory_dir = factory_dir;
+	wifi_is_switched_by_who_asks();
 
 	every_request_is_answered_or_refused_by_name();
 	a_refusal_names_the_request_it_refused();

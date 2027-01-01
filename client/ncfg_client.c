@@ -9846,6 +9846,17 @@ void ncfg_client_secret_value_free(char *value)
 	}
 }
 
+int ncfg_client_wifi_switch(ncfg_client_t *client, int on, char *err, size_t err_size)
+{
+	ncfg_json_doc_t *doc = ncfg_client_request(client, on ? "{\"request\":\"wifi_switch\",\"on\":true}"
+	                                                      : "{\"request\":\"wifi_switch\",\"on\":false}",
+	    err, err_size);
+	const int        done = doc && !took_refusal(doc, err, err_size);
+
+	ncfg_json_free(doc);
+	return done;
+}
+
 int ncfg_client_wifi_disconnect(ncfg_client_t *client, const char *interface, char *err,
                 size_t err_size)
 {

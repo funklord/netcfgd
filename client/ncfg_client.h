@@ -3537,6 +3537,10 @@ int ncfg_client_wifi_status(ncfg_client_t *client, const char *interface,
                 ncfg_wifi_status_t *out, char *err, size_t err_size);
 int ncfg_client_wifi_connect(ncfg_client_t *client, const char *interface, const char *network,
                  char *err, size_t err_size);
+/* Every Wi-Fi radio of that machine on, or off as flight mode has it (10.1196). `laptop`. Off
+ * is refused over the network where Wi-Fi is the machine's way to it. */
+int ncfg_client_wifi_switch(ncfg_client_t *client, int on, char *err, size_t err_size);
+
 int ncfg_client_wifi_disconnect(ncfg_client_t *client, const char *interface, char *err,
                 size_t err_size);
 

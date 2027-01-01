@@ -89,6 +89,7 @@ private slots:
 	 * `join_added`, for the window (10.774). */
 	void join_added();
 	void leave();
+	void switch_wifi();
 	void activate();
 	void selection_changed();
 	void edit_selected();
@@ -145,6 +146,8 @@ private:
 	QPushButton     *add_button;
 	QPushButton *hidden_button;
 	QPushButton     *leave_button;
+	QPushButton     *switch_button; /* every radio on or off (10.1196) */
+	bool             wifi_off = false;
 	/* Hands the chosen radio to netcfgd. Shown only when that is a thing
 	 * that could be done: a radio already netcfgd's needs no button, and one
 	 * another manager holds cannot be taken while that manager runs. */

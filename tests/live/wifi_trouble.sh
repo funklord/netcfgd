@@ -389,7 +389,7 @@ status=$("$build/ncfg" wifi status wlan0 2>&1 || true)
 check "a soft-blocked radio says so in status" \
 	"$(printf '%s\n' "$status" | grep -c 'switched off at phy0' || true)" 1
 check "and names the command that clears it" \
-	"$(printf '%s\n' "$status" | grep -c 'rfkill unblock wifi' || true)" 1
+	"$(printf '%s\n' "$status" | grep -c 'ncfg wifi on' || true)" 1
 
 scan=$("$build/ncfg" wifi scan wlan0 2>&1 || true)
 check "and a scan says it too, rather than 'no access points'" \
@@ -407,7 +407,7 @@ printf '1\n' > "$sysroot/class/rfkill/rfkill0/hard"
 sleep 7
 status=$("$build/ncfg" wifi status wlan0 2>&1 || true)
 check "a hard-blocked radio is not offered a software remedy" \
-	"$(printf '%s\n' "$status" | grep -c 'rfkill unblock wifi' || true)" 0
+	"$(printf '%s\n' "$status" | grep -c 'ncfg wifi on' || true)" 0
 check "and is told it is the button on the machine" \
 	"$(printf '%s\n' "$status" | grep -c 'button' || true)" 1
 

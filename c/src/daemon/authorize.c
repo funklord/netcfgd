@@ -236,7 +236,9 @@ static const ncfg_tier_t tier_table[NCFG_PROTO_REQ_COUNT] = {
 	/* Whoever is on the network can send the same frame themselves. */
 	[NCFG_PROTO_REQ_WAKE] = NCFG_TIER_LAPTOP,
 	/* Forgetting the network and adding it again does the same, at the same. */
-	[NCFG_PROTO_REQ_WIFI_PASSWORD] = NCFG_TIER_LAPTOP
+	[NCFG_PROTO_REQ_WIFI_PASSWORD] = NCFG_TIER_LAPTOP,
+	/* What leaving every network comes to, which is `laptop`'s. */
+	[NCFG_PROTO_REQ_WIFI_SWITCH] = NCFG_TIER_LAPTOP
 };
 
 ncfg_tier_t ncfg_tier_of(ncfg_proto_request_kind_t kind)

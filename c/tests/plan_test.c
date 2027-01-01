@@ -2403,7 +2403,7 @@ static void a_radio_that_is_switched_off_is_said(void)
 	if (plan) {
 		check(warned_about(plan, "switched off at phy0"),
 		    "a soft-blocked radio is said to be switched off, and where");
-		check(warned_about(plan, "`rfkill unblock wifi` clears"),
+		check(warned_about(plan, "`ncfg wifi on` clears"),
 		    "  with the command that clears it");
 		check(warned_about(plan, "associate when the switch comes back"),
 		    "  and that netcfgd configures it anyway");
@@ -2419,7 +2419,7 @@ static void a_radio_that_is_switched_off_is_said(void)
 	if (plan) {
 		check(warned_about(plan, "nothing in software can clear"),
 		    "a hard-blocked radio is told the truth instead");
-		check(!warned_about(plan, "`rfkill unblock wifi` clears"),
+		check(!warned_about(plan, "`ncfg wifi on` clears"),
 		    "  and not told to run a command that cannot work");
 	} else {
 		check(0, "the hard-block fixture planned");

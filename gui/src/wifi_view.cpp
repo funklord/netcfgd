@@ -134,6 +134,12 @@ ncfg_wifi_view::ncfg_wifi_view(ncfg_connection *connection, QWidget *parent)
 	connect(campus_button, &QPushButton::clicked, this, &ncfg_wifi_view::choose_campus);
 	controls->addWidget(campus_button);
 	controls->addWidget(leave_button);
+	switch_button = new QPushButton(tr("turn Wi-Fi off"), this);
+	switch_button->setObjectName(QStringLiteral("wifi_switch"));
+	switch_button->setToolTip(tr("Every Wi-Fi radio of this machine, as flight mode does it."));
+	switch_button->setEnabled(false);
+	connect(switch_button, &QPushButton::clicked, this, &ncfg_wifi_view::switch_wifi);
+	controls->addWidget(switch_button);
 	controls->addWidget(activate_button);
 	layout->addLayout(controls);
 
@@ -1127,6 +1133,10 @@ void ncfg_wifi_view::show_status(bool ok, const ncfg_wifi_status_row &state, con
 	status->setText(line);
 	emit reported(line);
 
+	wifi_off = !state.blocked.isEmpty();
+	switch_button->setText(wifi_off ? tr("turn Wi-Fi on") : tr("turn Wi-Fi off"));
+	switch_button->setEnabled(true);
+
 	const bool holds = !state.own_station.isEmpty();
 	if (holds != station_holds) {
 		station_holds = holds;
@@ -1331,6 +1341,21 @@ void ncfg_wifi_view::join()
 	update_status();
 }
 
+void ncfg_wifi_view::switch_wifi()
+{
+	QString error;
+
+	if (!connection->wifi_switch(wifi_off, &error)) {
+		status->setText(error);
+		emit reported(error);
+		return;
+	}
+	/* The daemon hears the switch itself a moment later, and tells. */
+	switch_button->setEnabled(false);
+	status->setText(wifi_off ? tr("Wi-Fi is turned on") : tr("Wi-Fi is turned off"));
+	QTimer::singleShot(1000, this, &ncfg_wifi_view::update_status);
+}
+
 void ncfg_wifi_view::leave()
 {
 	const QString interface = chosen_interface();
@@ -1373,6 +1398,9 @@ void ncfg_wifi_view::selection_changed()
 
 	scan_button->setEnabled(usable);
 	leave_button->setEnabled(usable);
+	if (!have_radio) {
+		switch_button->setEnabled(false);
+	}
 	/* Enabled only for a row that names a `network` block. The button is the
 	 * honest place to express 0013's boundary: offering it and answering with
 	 * a refusal would teach the operator the rule one failure at a time. */

@@ -1254,13 +1254,12 @@ prevents, so an `https` probe reports no portal on the networks it is for.
 
 **A blocked radio is reported and not cleared.** `ncfg status` says `radio off`,
 `ncfg explain interface wlp0s20f3` says which switch and what to do, and a plan
-gives the remedy -- but netcfgd will not unblock one, on purpose: your function key
-turning the wifi off is you deciding, not drift to be corrected. `rfkill unblock
-wifi` is the other half. The *moment* a switch flips is seen as it happens -- a
+gives the remedy -- but netcfgd never unblocks one by itself: your function key
+turning the wifi off is you deciding, not drift to be corrected. You turn it on and
+off with `ncfg wifi on` and `off`, in the tray's menu, or in the window's wifi tab. The *moment* a switch flips is seen as it happens -- a
 watcher reads `/dev/rfkill`'s event stream and asks for a fresh observation, which
 matters most for *un*blocking, since blocking usually takes the interface down and
-netlink reports that anyway. The device is never opened for writing, so "netcfgd
-will not unblock your radio" is a property of the code rather than a promise.
+netlink reports that anyway.
 
 **systemd-networkd detection is unverified.** The NetworkManager path was
 checked against a running NetworkManager. The networkd equivalent was written

@@ -75,6 +75,7 @@ static const char *const request_names[NCFG_PROTO_REQ_COUNT] = {
 	"wifi_import",
 	"wake",
 	"wifi_password",
+	"wifi_switch",
 };
 
 /* The shared member lists, named after what they belong to. */
@@ -90,6 +91,7 @@ static const char *const members_wifi_add[] = {
 };
 static const char *const members_wifi_button[] = { "interface", "press" };
 static const char *const members_wifi_password[] = { "id", "passphrase" };
+static const char *const members_wifi_switch[] = { "on" };
 static const char *const members_wake[] = { "device", "interface" };
 static const char *const members_wifi_import[] = { "take", "names" };
 static const char *const members_wifi_connect[] = { "interface", "network" };
@@ -191,6 +193,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	LIST(members_wifi_import),
 	LIST(members_wake),
 	LIST(members_wifi_password),
+	LIST(members_wifi_switch),
 };
 
 #undef LIST
@@ -526,6 +529,9 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		}
 		member_str(writer, "id", request->u.wifi_password.id);
 		member_str(writer, "passphrase", request->u.wifi_password.passphrase);
+		break;
+	case NCFG_PROTO_REQ_WIFI_SWITCH:
+		ncfg_json_write_member_bool(writer, "on", request->u.wifi_on);
 		break;
 	case NCFG_PROTO_REQ_WAKE:
 		if (!request->u.wake.device.bytes) {
@@ -1008,6 +1014,11 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 	case NCFG_PROTO_REQ_WIFI_PASSWORD:
 		if (!ncfg_proto_get_str(dec, object, "id", 1, what, &out->u.wifi_password.id) ||
 		    !ncfg_proto_get_str(dec, object, "passphrase", 1, what, &out->u.wifi_password.passphrase)) {
+			return 0;
+		}
+		break;
+	case NCFG_PROTO_REQ_WIFI_SWITCH:
+		if (!ncfg_proto_get_bool(dec, object, "on", 1, 0, what, &out->u.wifi_on)) {
 			return 0;
 		}
 		break;

@@ -265,6 +265,9 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 		out->u.wifi_password.id = ncfg_proto_str("eduroam");
 		out->u.wifi_password.passphrase = ncfg_proto_str("new one");
 		return 1;
+	case NCFG_PROTO_REQ_WIFI_SWITCH:
+		out->u.wifi_on = 1;
+		return 1;
 	case NCFG_PROTO_REQ_WAKE:
 		out->u.wake.device = ncfg_proto_str("nas");
 		out->u.wake.interface = ncfg_proto_str("br0");

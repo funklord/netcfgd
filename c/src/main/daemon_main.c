@@ -2739,6 +2739,7 @@ static int start(const options_t *options)
 	 * other path this daemon uses. */
 	desk.config_dir = where.config;
 	desk.factory_dir = where.factory;
+	desk.rfkill_device = rfkill_device_from_environment();
 	desk.subscribers = &subscribers;
 	/* **The world's, not the machine's read a second time.**
 	 *

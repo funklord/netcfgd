@@ -88,6 +88,10 @@ spends an afternoon before finding that out. If an explicit `ncfg wifi unblock`
 ever lands it is a live command like `ncfg wifi connect` -- an operator asking,
 once -- and not a document key.
 
+**It landed on 2027-01-01 as `ncfg wifi on` and `off`** (project.md 10.1196), for
+the tray and the window too, and it is the remedy the messages name now. Nothing
+in netcfgd calls it unasked, so the above stands.
+
 ## Consequences
 
 - One observed field and one struct; the witness moved. A minor addition, and the

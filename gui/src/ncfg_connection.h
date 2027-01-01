@@ -1888,6 +1888,8 @@ public:
 	bool wifi_status(const QString &interface, ncfg_wifi_status_row *out, QString *error);
 	bool wifi_connect(const QString &interface, const QString &network, QString *error);
 	bool wifi_disconnect(const QString &interface, QString *error);
+	/* Every Wi-Fi radio on, or off as flight mode has it (10.1196). */
+	bool wifi_switch(bool on, QString *error);
 	/* Forget a saved network: its block, and its credential with it when
 	 * nothing else refers to one. `laptop` tier, like adding it.
 	 *

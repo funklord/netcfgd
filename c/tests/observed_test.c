@@ -796,11 +796,11 @@ int main(int argc, char **argv)
 		 * it, so the two sentences are not interchangeable.
 		 */
 		check(soft && ncfg_rfkill_remedy(soft->links[0].rfkill, sentence, sizeof(sentence)) &&
-		    strstr(sentence, "rfkill unblock wifi") != NULL &&
+		    strstr(sentence, "ncfg wifi on") != NULL &&
 		    strstr(sentence, "phy0") != NULL,
 		    "a soft block names the command that clears it");
 		check(hard && ncfg_rfkill_remedy(hard->links[0].rfkill, sentence, sizeof(sentence)) &&
-		    strstr(sentence, "rfkill unblock") == NULL &&
+		    strstr(sentence, "ncfg wifi on") == NULL &&
 		    strstr(sentence, "nothing in software") != NULL,
 		    "and a hard block names no command at all");
 		/* Half a sentence that still looks like one is refused, which is

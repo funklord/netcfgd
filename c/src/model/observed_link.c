@@ -259,7 +259,7 @@ char *ncfg_rfkill_remedy(const ncfg_observed_rfkill_t *rfkill, char *out, size_t
 		    "on the machine, which nothing in software can clear", at);
 	} else {
 		written = snprintf(out, out_size,
-		    "the radio is switched off at %s in software, which `rfkill unblock wifi` "
+		    "the radio is switched off at %s in software, which `ncfg wifi on` "
 		    "clears", at);
 	}
 	/* Half a sentence that still looks like one is the failure `ncfg_buf_t`

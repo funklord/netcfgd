@@ -189,6 +189,7 @@ signals:
 private slots:
 	void activated(int reason);
 	void disconnect_radio();
+	void switch_wifi();
 	/* Write the selection, having asked. An empty name means no profile
 	 * chosen, which is the default and is not a profile called "none". */
 	void choose_profile(const QString &name);
@@ -217,6 +218,8 @@ private:
 	QMenu           *menu;
 	QAction         *state_action;
 	QAction         *disconnect_action;
+	QAction         *switch_action;
+	bool             wifi_off = false; /* in software or by a key, as the daemon says */
 	/* Shown while a captive portal stands (10.1029): opens its sign-in. */
 	QAction         *sign_in_action;
 	QString          sign_in_url;

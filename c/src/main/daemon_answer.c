@@ -52,6 +52,7 @@
 #include "ncfg/node.h"
 #include "ncfg/observe.h"
 #include "ncfg/parse.h"
+#include "ncfg/rfkill.h"
 #include "ncfg/snapshot.h"
 
 #include <ctype.h>
@@ -287,6 +288,7 @@ const char *ncfg_main_answer_unported(ncfg_proto_request_kind_t kind)
 	case NCFG_PROTO_REQ_WIFI_IMPORT:
 	case NCFG_PROTO_REQ_WAKE:
 	case NCFG_PROTO_REQ_WIFI_PASSWORD:
+	case NCFG_PROTO_REQ_WIFI_SWITCH:
 	case NCFG_PROTO_REQ_CONFIG_HISTORY:
 	case NCFG_PROTO_REQ_CONFIG_SNAPSHOT:
 	case NCFG_PROTO_REQ_CONFIG_RESTORE:
@@ -2131,6 +2133,47 @@ static int answer_modem_list(ncfg_main_desk_t *desk, ncfg_buf_t *out, char *err,
 	return wrote;
 }
 
+/*
+ * Wi-Fi on or off, because a person said so (project.md 10.1196).
+ *
+ * The write is the kernel's whole `wlan` switch. Off is not taken from another host where
+ * this machine may be reached by Wi-Fi alone: nobody could turn it on again from there.
+ */
+static int answer_wifi_switch(ncfg_main_desk_t *desk, int on, ncfg_arrival_t arrival, ncfg_buf_t *out,
+    char *err, size_t err_size)
+{
+	const ncfg_observed_t *observed = desk->state->observed;
+	const ncfg_primary_t  *primary = observed && observed->connectivity ? observed->connectivity->primary
+	                                                                    : NULL;
+	size_t                 at;
+
+	if (!desk->rfkill_device) {
+		ncfg_error_set(err, err_size, "this daemon was not told where the switch of this machine's radios "
+		    "is, so it cannot turn Wi-Fi %s", on ? "on" : "off");
+		return 0;
+	}
+	if (!on && arrival == NCFG_ARRIVED_REMOTE && (!primary || primary->wireless)) {
+		ncfg_error_set(err, err_size, "Wi-Fi is this machine's way to everybody else, and turned off from "
+		    "elsewhere nobody could turn it on again: do it on the machine itself");
+		return 0;
+	}
+	if (!ncfg_rfkill_switch(desk->rfkill_device, on, err, err_size)) {
+		return 0;
+	}
+	ncfg_log_emitf("wifi", NCFG_LOG_NOTE, "every Wi-Fi radio here was switched %s, as somebody asked",
+	    on ? "on" : "off");
+	for (at = 0; on && observed && at < observed->link_count; at++) {
+		const ncfg_observed_rfkill_t *radio = observed->links[at].rfkill;
+
+		if (radio && radio->hard) {
+			ncfg_error_set(err, err_size, "%s is still off: a switch or key on the machine itself turned it "
+			    "off, and no program can turn it on", observed->links[at].name);
+			return 0;
+		}
+	}
+	return ncfg_daemon_ok_encode(out, err, err_size);
+}
+
 static int answer_explain(ncfg_main_desk_t *desk, const ncfg_proto_subject_t *subject,
     ncfg_buf_t *out, char *err, size_t err_size)
 {
@@ -2510,6 +2553,8 @@ int ncfg_main_answer(void *context, const ncfg_proto_request_t *request,
 		        request->u.wifi_password.passphrase.bytes, request->u.wifi_password.passphrase.length,
 		        NULL, err, err_size) && ncfg_daemon_ok_encode(out, err, err_size);
 	}
+	case NCFG_PROTO_REQ_WIFI_SWITCH:
+		return answer_wifi_switch(desk, request->u.wifi_on, arrival, out, err, err_size);
 	case NCFG_PROTO_REQ_WAKE: {
 		char device[NAME_MAX_BYTES];
 		char interface[NAME_MAX_BYTES];

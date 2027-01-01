@@ -376,8 +376,8 @@ static void say_radio(const ncfg_observed_link_t *link, const char *who, finding
 		say(out->advice, "Turn Wi-Fi on with the switch or key on the machine itself: no "
 		    "program can turn on what that has turned off.");
 	} else {
-		say(out->advice, "Turn Wi-Fi on, or flight mode off, with the desktop's own switch or "
-		    "the key on the keyboard; `rfkill unblock wifi` does the same.");
+		say(out->advice, "Turn Wi-Fi on, or flight mode off: in netcfgd's tray menu or its window's "
+		    "wifi tab, with the key on the keyboard, or by `ncfg wifi on`.");
 	}
 }
 

@@ -694,7 +694,7 @@ static void explain_interface(builder_t *builder, const char *name,
 				    "in software can clear", which);
 			} else if (link->rfkill->soft) {
 				add(builder, "radio", "rfkill",
-				    "switched off at %s in software -- `rfkill unblock wifi` clears it",
+				    "switched off at %s in software -- `ncfg wifi on` clears it",
 				    which);
 			} else {
 				add(builder, "radio", "rfkill", "on (%s is not blocked)", which);

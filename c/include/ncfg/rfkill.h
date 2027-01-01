@@ -13,13 +13,13 @@
  *   one `ADD` per switch that already exists, so a reader learns the current
  *   state without asking `/sys` for it, and then gets a record per change.
  *
- * READ-ONLY, ALWAYS
+ * WRITTEN WHEN A PERSON ASKS, AND NEVER OTHERWISE
  *   The same device accepts writes that block or unblock every radio on the
- *   machine, and netcfgd does not do that -- 0062 decided that a switch an
- *   operator flipped is a decision netcfgd reports rather than overrules.
- *   Nothing here opens the device for writing, which makes that a property of
- *   the code rather than of the intent: `ncfg_rfkill_open` passes `O_RDONLY`
- *   and there is no call that writes.
+ *   machine. 0062 decided that a switch somebody flipped is a decision netcfgd
+ *   reports rather than overrules, and left room for a person asking: that is
+ *   `ncfg_rfkill_switch`, whose one caller answers `ncfg wifi on` and `off`
+ *   (project.md 10.1196). The reader stays `O_RDONLY`, and nothing the
+ *   reconciler runs reaches the other.
  *
  * ONE READ IS ONE RECORD, AND THE SURPLUS IS IGNORED
  *   The kernel dequeues a single event per read and copies `min(what you asked
@@ -139,6 +139,13 @@ int ncfg_rfkill_descriptor(const ncfg_rfkill_t *rfkill);
  */
 int ncfg_rfkill_next(ncfg_rfkill_t *rfkill, ncfg_rfkill_event_t *out, int *got,
     char *err, size_t err_size);
+
+/*
+ * Every Wi-Fi radio of this machine switched on or off in software, and those that are
+ * plugged in later with them, as the key on a keyboard does it. What a switch on the
+ * machine itself has turned off stays off, and this does not see that.
+ */
+int ncfg_rfkill_switch(const char *path, int on, char *err, size_t err_size);
 
 /*
  * One record's bytes as an event.

@@ -173,6 +173,8 @@ static const char usage_text[] =
     "                                                 minutes (`join_button = true`)\n"
     "                             connect ID [IFACE]  join a configured network\n"
     "                             disconnect [IFACE]  leave it, keeping the config\n"
+    "                             on                  turn every Wi-Fi radio on\n"
+    "                             off                 or off, as flight mode does\n"
     "                           IFACE may be omitted when the config describes one\n"
     "                           wireless device.\n"
     "  ncfg control SUBCOMMAND  who may ask netcfgd for what. SUBCOMMAND is one of:\n"

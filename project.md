@@ -7185,6 +7185,29 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1196 Wi-Fi is turned on and off by who asks {#wifi-switch}
+
+Status:  settled 2027-01-01
+Decides: wifi-switch
+
+A radio a key had switched off was reported, with `rfkill unblock wifi` for the remedy (0062): a command
+many machines do not have, for somebody who knows no networking, in a window that is the desktop's
+only network program. 0062 refuses to undo a switch unasked, and leaves room for a person asking
+once, at a keyboard. That is `ncfg wifi on` and `off`, *Turn Wi-Fi off* in the tray's menu and a button
+in the window's wifi tab. Nothing else calls it, and no key of the configuration does.
+
+- **Every radio, as flight mode does**: one record to `/dev/rfkill` for the kernel's whole `wlan` switch, so
+  one plugged in later follows. The interfaces' configuration stays as it is, and the supplicant joins
+  again when the radio is back. Whether it stays off over a boot is the init's: systemd keeps it.
+- **The tier is `laptop`**, which may leave every network already.
+- **Off is refused from another host where Wi-Fi is the machine's way out**, or where it has none: nobody
+  could turn it on again from there.
+- **A switch on the machine itself wins**, and `on` says so rather than `ok`.
+
+The remedy in every sentence is `ncfg wifi on` now. Proved by `c/tests/answer_test.c`,
+`tests/live/rfkill_stream.sh`, which reads the record the daemon wrote to a file in the device's place,
+and `gui/tests/wifi_switch.cpp`. On no real radio: what a kernel does with the record is its own.
+
 ## 10.1195 Why the internet is slow, in plain words {#explain-slow}
 
 Status:  settled 2027-01-01
