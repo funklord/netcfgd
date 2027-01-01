@@ -1071,7 +1071,7 @@ static int list_connections(DBusConnection *connection, DBusMessage *call, DBusM
 }
 
 /*
- * The `root` principal is `nmc_root_principal` in `authorize.c` now.
+ * Who may is `nmc_permitted` in `authorize.c` now.
  *
  * It was `static` here and `manager.c` needs the same answer for
  * `ActivateConnection`, so it moved rather than being copied: two definitions
@@ -1096,9 +1096,6 @@ static int refuse_write(DBusConnection *connection, DBusMessage *call, DBusMessa
     void *object, char *err, size_t err_size)
 {
 	nmc_state_t    *state = object;
-	nmc_principal_t admin;
-	unsigned long   uid = 0u;
-	char            why[NMC_ERROR_MAX] = "";
 
 	(void)reply;
 	/*
@@ -1111,13 +1108,7 @@ static int refuse_write(DBusConnection *connection, DBusMessage *call, DBusMessa
 
 		state = slot ? slot->state : NULL;
 	}
-	if (!nmc_caller_uid(connection, call, &uid, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
-		return 0;
-	}
-	nmc_root_principal(state, &admin);
-	if (!nmc_may_write(uid, &admin, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
+	if (!nmc_permitted(connection, call, state, NMC_TIER_ROOT, err, err_size)) {
 		return 0;
 	}
 	/* **Not "writing connections is not implemented" any more**, which is what
@@ -1216,18 +1207,9 @@ static int refuse_read_only(DBusConnection *connection, DBusMessage *call, DBusM
     void *object, char *err, size_t err_size)
 {
 	const nmc_connection_slot_t *slot = object;
-	nmc_principal_t              admin;
-	unsigned long                uid = 0u;
-	char                         why[NMC_ERROR_MAX] = "";
 
 	(void)reply;
-	if (!nmc_caller_uid(connection, call, &uid, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
-		return 0;
-	}
-	nmc_root_principal(slot ? slot->state : NULL, &admin);
-	if (!nmc_may_write(uid, &admin, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
+	if (!nmc_permitted(connection, call, slot ? slot->state : NULL, NMC_TIER_ROOT, err, err_size)) {
 		return 0;
 	}
 	return say_read_only(slot, err, err_size);
@@ -1447,19 +1429,10 @@ static int created(DBusConnection *connection, DBusMessage *call, void *object, 
     size_t path_size, char *err, size_t err_size)
 {
 	nmc_state_t    *state = object;
-	nmc_principal_t admin;
-	unsigned long   uid = 0u;
-	char            why[NMC_ERROR_MAX] = "";
 	nmc_block_t     block;
 	int             wrote;
 
-	if (!nmc_caller_uid(connection, call, &uid, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
-		return 0;
-	}
-	nmc_root_principal(state, &admin);
-	if (!nmc_may_write(uid, &admin, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
+	if (!nmc_permitted(connection, call, state, NMC_TIER_ROOT, err, err_size)) {
 		return 0;
 	}
 	/*
@@ -1579,18 +1552,9 @@ static int refuse_unsaved(DBusConnection *connection, DBusMessage *call, DBusMes
     void *object, char *err, size_t err_size)
 {
 	nmc_state_t    *state = object;
-	nmc_principal_t admin;
-	unsigned long   uid = 0u;
-	char            why[NMC_ERROR_MAX] = "";
 
 	(void)reply;
-	if (!nmc_caller_uid(connection, call, &uid, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
-		return 0;
-	}
-	nmc_root_principal(state, &admin);
-	if (!nmc_may_write(uid, &admin, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
+	if (!nmc_permitted(connection, call, state, NMC_TIER_ROOT, err, err_size)) {
 		return 0;
 	}
 	(void)snprintf(err, err_size, "%s", UNSAVED_WHY);
@@ -2136,8 +2100,6 @@ static int delete_connection(DBusConnection *connection, DBusMessage *call, DBus
 	nmc_state_t                 *state = slot ? slot->state : NULL;
 	nmc_connections_t           *store = state ? (nmc_connections_t *)state->connections : NULL;
 	ncfg_client_t               *client;
-	nmc_principal_t              admin;
-	unsigned long                uid = 0u;
 	char                         why[NMC_ERROR_MAX] = "";
 	char                         stem[96];
 	char                         path[96];
@@ -2145,13 +2107,7 @@ static int delete_connection(DBusConnection *connection, DBusMessage *call, DBus
 	int                          whose;
 
 	(void)reply;
-	if (!nmc_caller_uid(connection, call, &uid, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
-		return 0;
-	}
-	nmc_root_principal(state, &admin);
-	if (!nmc_may_write(uid, &admin, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
+	if (!nmc_permitted(connection, call, state, NMC_TIER_ROOT, err, err_size)) {
 		return 0;
 	}
 	if (!slot || !slot->id) {
@@ -2302,8 +2258,6 @@ static int updated(DBusConnection *connection, DBusMessage *call, DBusMessage *r
 	const nmc_connection_slot_t *slot = object;
 	nmc_state_t                 *state = slot ? slot->state : NULL;
 	ncfg_client_t               *client;
-	nmc_principal_t              admin;
-	unsigned long                uid = 0u;
 	char                         why[NMC_ERROR_MAX] = "";
 	char                         stem[96];
 	nmc_block_t                  block;
@@ -2312,13 +2266,7 @@ static int updated(DBusConnection *connection, DBusMessage *call, DBusMessage *r
 	int                          wrote;
 
 	(void)reply;
-	if (!nmc_caller_uid(connection, call, &uid, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
-		return 0;
-	}
-	nmc_root_principal(state, &admin);
-	if (!nmc_may_write(uid, &admin, why, sizeof(why))) {
-		(void)snprintf(err, err_size, "%s", why);
+	if (!nmc_permitted(connection, call, state, NMC_TIER_ROOT, err, err_size)) {
 		return 0;
 	}
 	if (!slot || !slot->id) {

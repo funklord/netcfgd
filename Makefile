@@ -4400,6 +4400,10 @@ live:
 			  exit 1; }; \
 	fi
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/c_nm_signals.sh"
+	@# A desktop's Wi-Fi switch and who may turn it (10.1198). It makes its own
+	@# namespace, for a user who is not root, and skips where there is no
+	@# subordinate range to take one from.
+	@timeout -k 30 $(LIVE_TIMEOUT) sh tests/live/nm_wifi_switch.sh
 	@# The AT modem helper, against a modem that is a pty. No root and no
 	@# hardware: the fake is a real character device, so termios, CR-terminated
 	@# writes and byte-at-a-time reads are exercised rather than stubbed.

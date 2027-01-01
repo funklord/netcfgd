@@ -7185,6 +7185,34 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1198 A desktop's own Wi-Fi switch works {#nm-wifi-switch}
+
+Status:  settled 2027-01-01
+Decides: nm-wifi-switch
+
+Through the NetworkManager shim a desktop's Wi-Fi menu read `WirelessEnabled` as a constant true, in
+flight mode too, and writing it was refused as read-only. It is read from the radios now and written
+as 10.1196's `ncfg wifi on` and `off`. `WirelessHardwareEnabled` is the machine's own switch, and
+`RadioFlags` says which kinds of radio there are. Wi-Fi is off where **every** radio is; a machine
+with no radio says it is on, since a menu reading *off* offers to turn it on.
+
+Found beside it, and larger: **an applet could join a network only for root.** Every call asked
+netcfgd's `root` tier, where netcfgd asks `laptop` of joining and leaving, so somebody the machine
+opens `laptop` to was refused in the menu what `ncfg` let them do. And a tier opened to a group,
+the usual way, was refused always.
+
+- **Joining, leaving and the switch ask `laptop`**; adding, changing and deleting a profile ask
+  `root`, unchanged. `root` includes `laptop`.
+- **A group is read from the bus**, the calling process's own groups (`UnixGroupIDs`, D-Bus 1.14),
+  and refused with a sentence where a bus does not say them. Nothing is guessed from `/etc/group`.
+- **A password a desktop asks for while joining** goes in as that network's own password where the
+  caller holds `laptop` alone (10.1191), since storing a secret by name is `root`'s.
+- **A property's setter is given the call it came by** and has to ask who is calling before it acts:
+  the bus never asked anybody, which no setter had yet made matter.
+
+Proved by `tests/live/nm_wifi_switch.sh` as root, as somebody in the group and as somebody outside
+it, with a file for the radios' device. Not tried under a real desktop's applet.
+
 ## 10.1197 Mobile data on another operator's network can be refused {#modem-roaming}
 
 Status:  settled 2027-01-01

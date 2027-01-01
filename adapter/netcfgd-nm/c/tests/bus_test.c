@@ -443,6 +443,42 @@ static void metered_is_the_way_outs(void)
 	    "and with netcfgd away, the guess stands");
 }
 
+/* `nmc_holds` for somebody of UID in GROUPS, which NULL leaves unsaid by the bus. */
+static int holds(unsigned long uid, const unsigned int *groups, size_t count,
+    const nmc_principal_t *principal, char *why, size_t size)
+{
+	nmc_caller_t who;
+
+	memset(&who, 0, sizeof(who));
+	who.uid = uid;
+	if (groups) {
+		who.knows_groups = 1;
+		who.group_count = count;
+		memcpy(who.groups, groups, count * sizeof(groups[0]));
+	}
+	return nmc_holds(&who, NMC_TIER_ROOT, principal, why, size);
+}
+
+/* A desktop's Wi-Fi switch (10.1198): off where every radio is. */
+static void wifi_is_off_where_every_radio_is(void)
+{
+	ncfg_link_t  items[3];
+	ncfg_links_t links;
+
+	memset(items, 0, sizeof(items));
+	memset(&links, 0, sizeof(links));
+	links.items = items;
+	links.count = 3u;
+	check(!nmc_wifi_off(NULL, NCFG_RADIO_OFF_SOFT) && !nmc_wifi_off(&links, NCFG_RADIO_OFF_SOFT),
+	    "a machine with no radio has none that is off");
+	items[1].wireless = items[2].wireless = 1;
+	items[1].radio_off = NCFG_RADIO_OFF_SOFT;
+	check(!nmc_wifi_off(&links, NCFG_RADIO_OFF_SOFT), "  one of two off leaves Wi-Fi on");
+	items[2].radio_off = NCFG_RADIO_OFF_SOFT | NCFG_RADIO_OFF_HARD;
+	check(nmc_wifi_off(&links, NCFG_RADIO_OFF_SOFT), "  both off is off");
+	check(!nmc_wifi_off(&links, NCFG_RADIO_OFF_HARD), "  and by the machine's own switch where both are");
+}
+
 int main(void)
 {
 	static char                  xml[65536];
@@ -450,6 +486,7 @@ int main(void)
 	const nmc_object_t           object = { "/org/freedesktop/NetworkManager", interfaces,
 		    NULL };
 
+	wifi_is_off_where_every_radio_is();
 	check(nmc_bus_introspect(&object, NULL, 0u, xml, sizeof(xml)) == 1,
 	    "the manager object introspects");
 
@@ -855,28 +892,47 @@ int main(void)
 		/* Root may, whatever the document says: root can edit the file this
 		 * would write, so refusing would be theatre. */
 		nmc_principal_parse("root", &p);
-		check(nmc_may_write(0u, &p, why, sizeof(why)) == 1, "root may write");
+		check(holds(0u, NULL, 0u, &p, why, sizeof(why)) == 1, "root may write");
 		nmc_principal_parse("group:netcfgd", &p);
-		check(nmc_may_write(0u, &p, why, sizeof(why)) == 1,
+		check(holds(0u, NULL, 0u, &p, why, sizeof(why)) == 1,
 		    "  and is not stopped by a group it is not in");
 
 		nmc_principal_parse("any", &p);
-		check(nmc_may_write(1000u, &p, why, sizeof(why)) == 1,
+		check(holds(1000u, NULL, 0u, &p, why, sizeof(why)) == 1,
 		    "`any` lets an ordinary user write");
 
 		nmc_principal_parse("root", &p);
-		check(nmc_may_write(1000u, &p, why, sizeof(why)) == 0,
+		check(holds(1000u, NULL, 0u, &p, why, sizeof(why)) == 0,
 		    "a tier kept to root refuses an ordinary user");
 		check(strstr(why, "keeps to root") != NULL,
 		    "  and says so, with where to change it");
 
 		nmc_principal_parse("group:netcfgd", &p);
-		check(nmc_may_write(1000u, &p, why, sizeof(why)) == 0,
-		    "a group tier refuses, because a bus cannot see a caller's groups");
+		check(holds(1000u, NULL, 0u, &p, why, sizeof(why)) == 0,
+		    "a group tier refuses where the bus does not say a caller's groups");
 		check(strstr(why, "will not guess") != NULL,
 		    "  and says it will not guess, which is the honest refusal");
 		check(strstr(why, "ncfg") != NULL,
 		    "  and names what can do it instead");
+
+		/* And by the groups it does say (10.1198): the caller's own, and no
+		 * group of another's. Group 0 is `root` on every machine. */
+		{
+			static const unsigned int in_it[] = { 1000u, 0u };
+			static const unsigned int beside[] = { 1000u, 54321u };
+
+			nmc_principal_parse("group:root", &p);
+			check(holds(1000u, in_it, 2u, &p, why, sizeof(why)) == 1,
+			    "a caller in the group holds the tier");
+			check(holds(1000u, beside, 2u, &p, why, sizeof(why)) == 0 &&
+			    strstr(why, "you are not in it") != NULL,
+			    "  and one in others does not, and is told so");
+			check(holds(1000u, in_it, 0u, &p, why, sizeof(why)) == 0,
+			    "  nor one in none");
+			nmc_principal_parse("group:nosuchgroup-netcfgd", &p);
+			check(holds(1000u, in_it, 2u, &p, why, sizeof(why)) == 0,
+			    "  and a group that is not there admits nobody");
+		}
 
 		/*
 		 * **The one that matters most.** A principal this build cannot
@@ -885,19 +941,19 @@ int main(void)
 		 * misspelling in netcfgd.conf into an open door.
 		 */
 		nmc_principal_parse("gruop:netcfgd", &p);
-		check(nmc_may_write(1000u, &p, why, sizeof(why)) == 0,
+		check(holds(1000u, NULL, 0u, &p, why, sizeof(why)) == 0,
 		    "an unreadable principal refuses rather than widening");
 		nmc_principal_parse(NULL, &p);
-		check(nmc_may_write(1000u, &p, why, sizeof(why)) == 0,
+		check(holds(1000u, NULL, 0u, &p, why, sizeof(why)) == 0,
 		    "and so does none at all, so an unreachable daemon is not an open door");
 
 		/* A user tier, against a name that does exist on this machine and
 		 * one that cannot. */
 		nmc_principal_parse("user:root", &p);
-		check(nmc_may_write(0u, &p, why, sizeof(why)) == 1,
+		check(holds(0u, NULL, 0u, &p, why, sizeof(why)) == 1,
 		    "`user:root` admits uid 0, which it would anyway");
 		nmc_principal_parse("user:nosuchuser-netcfgd", &p);
-		check(nmc_may_write(1000u, &p, why, sizeof(why)) == 0,
+		check(holds(1000u, NULL, 0u, &p, why, sizeof(why)) == 0,
 		    "and a user tier naming nobody admits nobody");
 	}
 

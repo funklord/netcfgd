@@ -93,6 +93,12 @@ is not a thing to do in an authorization check. The refusal says so and names
 guess. That is a genuine gap in what a desktop can do on a machine configured
 that way, and it is a smaller one than a check that is right most of the time.
 
+*Since 2027-01-01 the group is read, not guessed* (project.md 10.1198): a bus says
+which groups the calling process is in (`GetConnectionCredentials`, `UnixGroupIDs`),
+and a `Group` principal is refused only where the bus does not. What needs which
+tier is netcfgd's own table again: joining, leaving and the Wi-Fi switch are
+`laptop`'s, and only what writes the configuration is `root`'s.
+
 ## A method cannot unregister the object it was called on
 
 `Delete` removes the file, and the object standing for that profile then has to

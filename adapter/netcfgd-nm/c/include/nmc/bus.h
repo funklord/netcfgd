@@ -60,7 +60,10 @@ typedef struct {
 	const char  *signature;
 	nmc_access_t access;
 	int (*get)(DBusMessageIter *into, void *object, char *err, size_t err_size);
-	int (*set)(DBusMessageIter *from, void *object, char *err, size_t err_size);
+	/* With the call it came by, since a setter writes and so has to ask who is
+	 * calling (`nmc_permitted`), as every method that writes does. */
+	int (*set)(DBusConnection *connection, DBusMessage *call, DBusMessageIter *from, void *object,
+	    char *err, size_t err_size);
 } nmc_property_t;
 
 /* One method. `reply` is already built; a handler appends its arguments. */

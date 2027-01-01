@@ -245,7 +245,6 @@ static int say_metered(DBusMessageIter *into, void *object, char *err, size_t er
 
 /* No NM plugins, so no capabilities. An empty list is exact. */
 NMC_CONST_EMPTY(say_capabilities, "u")
-NMC_CONST_U32(say_radio_flags, 0u)
 /* netcfgd's commit-confirm is not reachable through this interface. Empty is
  * the truthful answer to "which checkpoints exist here"; an error is not. */
 NMC_CONST_EMPTY(say_checkpoints, "o")
@@ -349,8 +348,72 @@ static int say_device_paths(DBusMessageIter *into, void *object, char *err, size
 NMC_CONST_EMPTY(say_global_dns, "{sv}")
 NMC_CONST_BOOL(say_startup, 0)
 NMC_CONST_BOOL(say_networking_enabled, 1)
-NMC_CONST_BOOL(say_wireless_enabled, 1)
-NMC_CONST_BOOL(say_wireless_hw_enabled, 1)
+
+/* NM's `NMRadioFlags`: which kinds of radio this machine has. */
+#define NM_RADIO_FLAG_WLAN 0x1u
+#define NM_RADIO_FLAG_WWAN 0x2u
+
+static int say_radio_flags(DBusMessageIter *into, void *object, char *err, size_t err_size)
+{
+	const ncfg_links_t *links = nmc_state_links(object);
+	dbus_uint32_t       flags = 0u;
+	size_t              at;
+
+	(void)err;
+	(void)err_size;
+	for (at = 0u; links && at < links->count; at++) {
+		if (links->items[at].wireless) {
+			flags |= NM_RADIO_FLAG_WLAN;
+		}
+		if (links->items[at].category && strcmp(links->items[at].category, "modem") == 0) {
+			flags |= NM_RADIO_FLAG_WWAN;
+		}
+	}
+	return say_u32(into, flags);
+}
+
+/*
+ * The two switches of a desktop's Wi-Fi menu (10.1198). Both said yes whatever
+ * the radios were, so a menu showed Wi-Fi on in flight mode, and setting the
+ * first was refused as read-only.
+ */
+static int say_wireless_enabled(DBusMessageIter *into, void *object, char *err, size_t err_size)
+{
+	(void)err;
+	(void)err_size;
+	return say_bool(into, !nmc_wifi_off(nmc_state_links(object), NCFG_RADIO_OFF_SOFT));
+}
+
+static int say_wireless_hw_enabled(DBusMessageIter *into, void *object, char *err, size_t err_size)
+{
+	(void)err;
+	(void)err_size;
+	return say_bool(into, !nmc_wifi_off(nmc_state_links(object), NCFG_RADIO_OFF_HARD));
+}
+
+/* Turned by whoever holds `laptop`, as `ncfg wifi on` is. */
+static int set_wireless_enabled(DBusConnection *connection, DBusMessage *call, DBusMessageIter *from,
+    void *object, char *err, size_t err_size)
+{
+	nmc_state_t   *state = object;
+	ncfg_client_t *client;
+	dbus_bool_t    on = FALSE;
+
+	if (dbus_message_iter_get_arg_type(from) != DBUS_TYPE_BOOLEAN) {
+		snprintf(err, err_size, "WirelessEnabled is true or false");
+		return 0;
+	}
+	dbus_message_iter_get_basic(from, &on);
+	if (!nmc_permitted(connection, call, state, NMC_TIER_LAPTOP, err, err_size)) {
+		return 0;
+	}
+	client = nmc_state_client(state);
+	if (!client) {
+		snprintf(err, err_size, "netcfgd is not answering");
+		return 0;
+	}
+	return ncfg_client_wifi_switch(client, on ? 1 : 0, err, err_size) ? 1 : 0;
+}
 NMC_CONST_BOOL(say_wwan_enabled, 0)
 NMC_CONST_BOOL(say_wwan_hw_enabled, 0)
 /* netcfgd probes when a document asks it to; it has no NM-style global check
@@ -480,7 +543,7 @@ static const nmc_property_t PROPERTIES[] = {
 	{ "ActivatingConnection", "o", NMC_READ, say_no_path, NULL },
 	{ "Startup", "b", NMC_READ, say_startup, NULL },
 	{ "NetworkingEnabled", "b", NMC_READ, say_networking_enabled, NULL },
-	{ "WirelessEnabled", "b", NMC_READ, say_wireless_enabled, NULL },
+	{ "WirelessEnabled", "b", NMC_READWRITE, say_wireless_enabled, set_wireless_enabled },
 	{ "WirelessHardwareEnabled", "b", NMC_READ, say_wireless_hw_enabled, NULL },
 	{ "WwanEnabled", "b", NMC_READ, say_wwan_enabled, NULL },
 	{ "WwanHardwareEnabled", "b", NMC_READ, say_wwan_hw_enabled, NULL },
@@ -522,7 +585,7 @@ static const char *path_tail(const char *path)
  * authorization arrives untested on the day the write does, "which is exactly
  * how 0264's unauthorized method came to exist". netcfgd authorizes its socket
  * PEER, which is this adapter, so asking netcfgd would answer for the more
- * privileged of the two; `nmc_caller_uid` asks the BUS who called.
+ * privileged of the two; `nmc_permitted` asks the BUS who called.
  *
  * **For a `network` block this is `ncfg wifi connect` reached over D-Bus**,
  * with 0013's boundary intact: it joins what the configuration already
@@ -559,8 +622,6 @@ static int activate_connection(DBusConnection *connection, DBusMessage *call,
 	const char                  *specific = NULL;
 	nmc_connection_slot_t       *profile;
 	nmc_device_slot_t           *device;
-	nmc_principal_t              admin;
-	unsigned long                uid = 0u;
 	char                         why[NMC_ERROR_MAX] = "";
 	char                         path[96];
 	const char                  *answer = path;
@@ -579,13 +640,7 @@ static int activate_connection(DBusConnection *connection, DBusMessage *call,
 	}
 	/* Before anything is resolved, so an unauthorized caller learns nothing
 	 * about which paths exist. */
-	if (!nmc_caller_uid(connection, call, &uid, why, sizeof(why))) {
-		snprintf(err, err_size, "%s", why);
-		return 0;
-	}
-	nmc_root_principal(state, &admin);
-	if (!nmc_may_write(uid, &admin, why, sizeof(why))) {
-		snprintf(err, err_size, "%s", why);
+	if (!nmc_permitted(connection, call, state, NMC_TIER_LAPTOP, err, err_size)) {
 		return 0;
 	}
 	/* Refreshed before resolving, for `get_device_by_name`'s reason: a path
@@ -641,7 +696,8 @@ static int activate_connection(DBusConnection *connection, DBusMessage *call,
 		nmc_agents_credential_wanted(state, profile->id, wanted, sizeof(wanted));
 		if (wanted[0] != '\0' &&
 		    nmc_agents_supply((nmc_agents_t *)state->agents, connection, state,
-		        dbus_message_get_sender(call), profile, wanted, why,
+		        dbus_message_get_sender(call), profile, wanted,
+		        nmc_permitted(connection, call, state, NMC_TIER_ROOT, why, sizeof(why)), why,
 		        sizeof(why)) < 0) {
 			/* An agent was asked and refused, which is a person pressing
 			 * cancel. Its sentence is the useful one and the activation is
@@ -696,9 +752,6 @@ static int deactivate_connection(DBusConnection *connection, DBusMessage *call,
 	const char         *active_path = NULL;
 	nmc_device_slot_t  *device;
 	nmc_profile_kind_t  kind = NMC_PROFILE_INTERFACE;
-	nmc_principal_t     admin;
-	unsigned long       uid = 0u;
-	char                why[NMC_ERROR_MAX] = "";
 	char                id[256] = "";
 	ncfg_client_t      *client;
 
@@ -712,13 +765,7 @@ static int deactivate_connection(DBusConnection *connection, DBusMessage *call,
 		snprintf(err, err_size, "no state to deactivate against");
 		return 0;
 	}
-	if (!nmc_caller_uid(connection, call, &uid, why, sizeof(why))) {
-		snprintf(err, err_size, "%s", why);
-		return 0;
-	}
-	nmc_root_principal(state, &admin);
-	if (!nmc_may_write(uid, &admin, why, sizeof(why))) {
-		snprintf(err, err_size, "%s", why);
+	if (!nmc_permitted(connection, call, state, NMC_TIER_LAPTOP, err, err_size)) {
 		return 0;
 	}
 	(void)nmc_store_enumerate_for_bus(NULL, 0u, store);

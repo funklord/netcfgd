@@ -391,8 +391,8 @@ static int ask_one(DBusConnection *connection, const char *name,
 }
 
 int nmc_agents_supply(nmc_agents_t *agents, DBusConnection *connection, nmc_state_t *state,
-    const char *asker, nmc_connection_slot_t *slot, const char *name, char *err,
-    size_t err_size)
+    const char *asker, nmc_connection_slot_t *slot, const char *name,
+    int may_configure, char *err, size_t err_size)
 {
 	char           passphrase[128] = "";
 	char           path[96];
@@ -453,13 +453,14 @@ int nmc_agents_supply(nmc_agents_t *agents, DBusConnection *connection, nmc_stat
 	 * **Stored through netcfgd, and never replaced.** 0031's bridge is an
 	 * agent answering a request for a credential, so a value already on disk
 	 * means the request should not have been made -- and overwriting a
-	 * credential is the one thing 0042 says nobody can undo. The caller
-	 * authorized for `root` before this was reached, which is the same
-	 * permission storing it needs: a desktop that may not change the
-	 * configuration may not fill in its secrets either, and the second is how
-	 * you would work around the first.
+	 * credential is the one thing 0042 says nobody can undo. A
+	 * caller who may not change the configuration may not fill in a secret
+	 * by its name either, and sets this network's own password, as `ncfg
+	 * wifi password` lets them: netcfgd judges whether it is one.
 	 */
-	if (!ncfg_client_secret_put(client, name, passphrase, 0, err, err_size)) {
+	if (may_configure
+	        ? !ncfg_client_secret_put(client, name, passphrase, 0, err, err_size)
+	        : !ncfg_client_wifi_password(client, slot->id, passphrase, err, err_size)) {
 		explicit_bzero(passphrase, sizeof(passphrase));
 		return -1;
 	}

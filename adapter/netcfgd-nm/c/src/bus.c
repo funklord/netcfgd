@@ -289,6 +289,16 @@ static DBusHandlerResult fail(DBusConnection *connection, DBusMessage *call, con
 	return send_and_drop(connection, dbus_message_new_error(call, name, sentence));
 }
 
+static DBusHandlerResult fail_unserved(DBusConnection *connection, DBusMessage *call,
+    const char *interface_name)
+{
+	char sentence[NMC_ERROR_MAX];
+
+	(void)snprintf(sentence, sizeof(sentence), "this object does not serve the interface `%s`",
+	    interface_name ? interface_name : "");
+	return fail(connection, call, DBUS_ERROR_UNKNOWN_INTERFACE, sentence);
+}
+
 /* ------------------------------------------------------- the two standards */
 
 /*
@@ -392,8 +402,7 @@ static DBusHandlerResult answer_get(DBusConnection *connection, DBusMessage *cal
 	} else {
 		interface = interface_named(object, interface_name);
 		if (!interface) {
-			return fail(connection, call, DBUS_ERROR_UNKNOWN_INTERFACE,
-			    "this object does not serve that interface");
+			return fail_unserved(connection, call, interface_name);
 		}
 		property = property_named(interface, property_name);
 	}
@@ -504,8 +513,7 @@ static DBusHandlerResult answer_set(DBusConnection *connection, DBusMessage *cal
 	} else {
 		interface = interface_named(object, interface_name);
 		if (!interface) {
-			return fail(connection, call, DBUS_ERROR_UNKNOWN_INTERFACE,
-			    "this object does not serve that interface");
+			return fail_unserved(connection, call, interface_name);
 		}
 		property = property_named(interface, property_name);
 	}
@@ -528,8 +536,8 @@ static DBusHandlerResult answer_set(DBusConnection *connection, DBusMessage *cal
 		    "this property is declared writable and this build has no setter for it");
 	}
 	dbus_message_iter_recurse(&args, &variant);
-	if (!property->set(&variant, object->data, err, sizeof(err))) {
-		return fail(connection, call, DBUS_ERROR_INVALID_ARGS,
+	if (!property->set(connection, call, &variant, object->data, err, sizeof(err))) {
+		return fail(connection, call, DBUS_ERROR_FAILED,
 		    err[0] ? err : "the value was refused");
 	}
 	return send_and_drop(connection, dbus_message_new_method_return(call));
@@ -623,8 +631,7 @@ static DBusHandlerResult handle_within(DBusConnection *connection, DBusMessage *
 	}
 	interface = interface_named(object, interface_name);
 	if (!interface) {
-		return fail(connection, message, DBUS_ERROR_UNKNOWN_INTERFACE,
-		    "this object does not serve that interface");
+		return fail_unserved(connection, message, interface_name);
 	}
 	return answer_method(connection, message, object, interface);
 }

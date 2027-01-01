@@ -1412,6 +1412,16 @@ static int convert_links(const ncfg_json_doc_t *doc, ncfg_links_t *out, char *er
 		 * member_text gives "" for both -- which is what a screen wants, since
 		 * neither has a network to name. */
 		item->network = member_text(doc, link, "network");
+		{
+			const uint32_t rfkill = ncfg_json_member(doc, link, "rfkill");
+
+			/* A wired link and a radio with no switch have none. */
+			item->radio_off =
+			    (ncfg_json_bool(doc, ncfg_json_member(doc, rfkill, "soft"), 0)
+			            ? NCFG_RADIO_OFF_SOFT : 0) |
+			    (ncfg_json_bool(doc, ncfg_json_member(doc, rfkill, "hard"), 0)
+			            ? NCFG_RADIO_OFF_HARD : 0);
+		}
 		/* Absent for most kinds; member_text gives "" for an absent member,
 		 * which is the answer rather than a missing one. */
 		item->master = member_text(doc, link, "master");

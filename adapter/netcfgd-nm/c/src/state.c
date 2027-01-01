@@ -241,6 +241,23 @@ static int is_tunnel(const ncfg_link_t *link)
 	    strcmp(link->category, "tunnel") == 0);
 }
 
+int nmc_wifi_off(const ncfg_links_t *links, int which)
+{
+	size_t at;
+	int    radios = 0;
+
+	for (at = 0u; links && at < links->count; at++) {
+		if (!links->items[at].wireless) {
+			continue;
+		}
+		if (!(links->items[at].radio_off & which)) {
+			return 0;
+		}
+		radios++;
+	}
+	return radios > 0;
+}
+
 unsigned int nmc_metered(const ncfg_links_t *links, const ncfg_saved_networks_t *saved,
     const char *interface)
 {

@@ -70,14 +70,14 @@ size_t nmc_agents_count(const nmc_agents_t *agents);
  * about agents -- and -1 where an agent was asked and refused, with `err`
  * carrying the sentence a person pressing cancel produces.
  *
- * **The caller has already authorized**, which is why no uid is passed:
- * storing a credential is an `admin` write and `ActivateConnection` requires
- * the same tier before it reaches this. Asking twice would be one question
- * with two answers that can come to disagree.
+ * **The caller has already authorized**, and `may_configure` is whether whoever
+ * asked holds `root`, which storing a secret by its name needs. Joining needs
+ * `laptop`, and such a caller's passphrase goes in as that network's own
+ * password instead, which is `laptop`'s in netcfgd too (10.1191).
  */
 int nmc_agents_supply(nmc_agents_t *agents, DBusConnection *connection, nmc_state_t *state,
-    const char *asker, nmc_connection_slot_t *slot, const char *name, char *err,
-    size_t err_size);
+    const char *asker, nmc_connection_slot_t *slot, const char *name,
+    int may_configure, char *err, size_t err_size);
 
 /*
  * The credential a network refers to and netcfgd does not hold, or "" where

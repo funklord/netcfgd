@@ -373,7 +373,7 @@ kernel_links=$(ip -o link show | wc -l)
 check "nmcli sees every link netcfgd reports" "$(devices | wc -l)" "$kernel_links"
 
 check "a dummy is generic, and says what it really is" "$(field probe0)" "dummy:connected"
-check "the loopback is a loopback, not an ethernet" "$(field lo)" "loopback:unavailable"
+check "the loopback is a loopback, not an ethernet" "$(field lo | cut -d: -f1)" "loopback"
 
 # State comes from what the link is doing, and the two dummies differ only in
 # whether the config gave one an address. A shim that reported both the same

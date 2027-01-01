@@ -174,6 +174,11 @@ const ncfg_saved_networks_t *nmc_state_saved(nmc_state_t *state);
 #define NMC_METERED_GUESS_YES 3u
 #define NMC_METERED_GUESS_NO  4u
 
+/* Whether this machine has Wi-Fi radios and every one of them is off by `which`,
+ * one of the client's `NCFG_RADIO_OFF_*`. No where there is none, or where netcfgd
+ * cannot be asked: a menu that says Wi-Fi is off offers to turn it on. */
+int nmc_wifi_off(const ncfg_links_t *links, int which);
+
 /*
  * Whether what is sent is paid for by the amount (10.1185): over `interface`, or with NULL
  * over the link the machine reaches the internet by. `YES` for a network that says `metered`,

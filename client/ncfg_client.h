@@ -387,7 +387,14 @@ typedef struct {
 	 * "sign_in" or "no_way_out", and at which network or interface. NULL otherwise. */
 	char *held_off;
 	char *held_off_at;
+	/* A radio that is switched off (0062): `NCFG_RADIO_OFF_SOFT`, as flight mode
+	 * does and `ncfg_client_wifi_switch` undoes, `NCFG_RADIO_OFF_HARD`, by a switch
+	 * on the machine, both, or 0. */
+	int   radio_off;
 } ncfg_link_t;
+
+#define NCFG_RADIO_OFF_SOFT 1
+#define NCFG_RADIO_OFF_HARD 2
 
 typedef struct {
 	ncfg_link_t *items;
