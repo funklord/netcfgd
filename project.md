@@ -7185,6 +7185,23 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1207 A password is asked for on the desktop of who wants it {#agent-whose}
+
+Status:  settled 2027-01-02
+Decides: agent-whose
+
+The NetworkManager shim asks the caller's own secret agent for a password, and where the caller has
+none -- Plasma's menu and its agent are two programs -- it asked the first registered, whoever's that
+was. Anybody on the bus may register one. So with two people logged in, one's prompt could stand on
+the other's desktop, and an account that may do nothing here could take every such prompt and not
+answer, which held each join for three minutes and, at four of them, refused the rest. Nothing
+secret went to it: the question carries the network's name.
+
+Each agent is kept with its user, as the bus reports them, and only the caller's own user is asked;
+root may have any. That is NetworkManager's rule. An agent whose user the bus does not say is not
+registered. Held by `bus_test` and by
+`nm_join.sh`, where a second account's agent answers nobody.
+
 ## 10.1206 The phone keyboard test looks at a page once it is laid out
 
 `phone_keyboard` failed once, of 75 window tests run on the NAS, with one thing on the global page less

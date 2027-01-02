@@ -35,7 +35,11 @@ typedef struct {
 	char bus_name[64];   /* `:1.42`, as the bus reports it */
 	char identifier[96]; /* what the agent called itself */
 	int  capabilities;
+	unsigned long uid;   /* whose it is, as the bus reports it */
 } nmc_agent_t;
+
+/* No user: one nothing is known of. */
+#define NMC_NOBODY ((unsigned long)-1)
 
 typedef struct {
 	nmc_agent_t *at;
@@ -48,7 +52,19 @@ void nmc_agents_free(nmc_agents_t *agents);
 
 /* Remember, or update, the agent on `bus_name`. 0 only out of memory. */
 int nmc_agents_add(nmc_agents_t *agents, const char *bus_name, const char *identifier,
-    int capabilities);
+    int capabilities, unsigned long uid);
+
+/*
+ * The agent to ask for a password on behalf of the connection `caller` of the user `uid`,
+ * or NULL: its own where it has one, or another of the same user's. **Never another
+ * person's** (10.1207), as in NetworkManager: anybody on the bus may register one, so the
+ * question would stand on a desktop that did not ask, and one that never answered held
+ * everybody's joins for three minutes. Root may have any.
+ *
+ * Never nmcli's own but the caller's: it registers one for the length of its call, and
+ * without `--ask` that has nobody to ask (0107).
+ */
+const char *nmc_agents_for(const nmc_agents_t *agents, const char *caller, unsigned long uid);
 
 /* Forget the agent on `bus_name`. Answers whether one was there. */
 int nmc_agents_drop(nmc_agents_t *agents, const char *bus_name);

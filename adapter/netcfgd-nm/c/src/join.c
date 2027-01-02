@@ -412,28 +412,6 @@ static DBusMessage *question(const join_t *join, const char *agent, int again)
 	return NULL;
 }
 
-/*
- * The caller's own agent where it has one, as NetworkManager prefers, or another. Never
- * nmcli's own: it registers one for the length of its call, and without `--ask` that has
- * nobody to ask (0107).
- */
-static const char *agent_for(const nmc_agents_t *agents, const char *caller)
-{
-	const char *other = NULL;
-	size_t      at;
-
-	for (at = 0u; agents && at < agents->count; at++) {
-		if (strncmp(agents->at[at].identifier, "nmcli", 5u) == 0) {
-			continue;
-		}
-		if (caller && strcmp(agents->at[at].bus_name, caller) == 0) {
-			return agents->at[at].bus_name;
-		}
-		other = other ? other : agents->at[at].bus_name;
-	}
-	return other;
-}
-
 static void forget(waiting_t *waiting)
 {
 	if (waiting->pending) {
@@ -568,8 +546,16 @@ void nmc_join_tick(DBusConnection *connection)
 static int join_or_ask(DBusConnection *connection, DBusMessage *call, DBusMessage *reply,
     join_t *join, int lacks_password, char *err, size_t err_size)
 {
-	const char *agent = agent_for(join->state->agents, dbus_message_get_sender(call));
-	char        profile[96] = "";
+	nmc_caller_t who;
+	char         unused[NMC_ERROR_MAX] = "";
+	char         profile[96] = "";
+	const char  *agent;
+
+	/* Where the bus does not say who it is, an agent of its own connection is all it has. */
+	if (!nmc_caller(connection, call, &who, unused, sizeof(unused))) {
+		who.uid = NMC_NOBODY;
+	}
+	agent = nmc_agents_for(join->state->agents, dbus_message_get_sender(call), who.uid);
 
 	if (lacks_password && agent) {
 		return ask_for_password(connection, call, join, agent, 0, err, err_size);

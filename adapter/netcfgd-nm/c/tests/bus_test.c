@@ -1119,13 +1119,13 @@ int main(void)
 
 		nmc_agents_init(&agents);
 		check(nmc_agents_count(&agents) == 0u, "a new registry holds nobody");
-		check(nmc_agents_add(&agents, ":1.4", "org.example.one", 0) == 1 &&
+		check(nmc_agents_add(&agents, ":1.4", "org.example.one", 0, 1000ul) == 1 &&
 		        nmc_agents_count(&agents) == 1u,
 		    "an agent registers");
-		check(nmc_agents_add(&agents, ":1.4", "org.example.renamed", 1) == 1 &&
+		check(nmc_agents_add(&agents, ":1.4", "org.example.renamed", 1, 1000ul) == 1 &&
 		        nmc_agents_count(&agents) == 1u,
 		    "and registering again from one connection replaces rather than adds");
-		check(nmc_agents_add(&agents, ":1.9", "org.example.two", 0) == 1 &&
+		check(nmc_agents_add(&agents, ":1.9", "org.example.two", 0, 1000ul) == 1 &&
 		        nmc_agents_count(&agents) == 2u,
 		    "while a second connection is a second agent");
 		check(nmc_agents_drop(&agents, ":1.4") == 1 && nmc_agents_count(&agents) == 1u,
@@ -1137,6 +1137,21 @@ int main(void)
 		    "a name that never registered drops nothing");
 		check(nmc_agents_drop(&agents, ":1.9") == 1 && nmc_agents_count(&agents) == 0u,
 		    "and the last one can go");
+
+		(void)nmc_agents_add(&agents, ":1.20", "org.example.theirs", 0, 1001ul);
+		(void)nmc_agents_add(&agents, ":1.21", "nmcli-connect-7", 0, 1000ul);
+		check(nmc_agents_for(&agents, ":1.30", 1000ul) == NULL,
+		    "a password is not asked for on another person's desktop");
+		check(nmc_agents_for(&agents, ":1.30", NMC_NOBODY) == NULL,
+		    "nor for somebody the bus does not name");
+		(void)nmc_agents_add(&agents, ":1.22", "org.example.mine", 0, 1000ul);
+		check(nmc_agents_for(&agents, ":1.30", 1000ul) &&
+		        strcmp(nmc_agents_for(&agents, ":1.30", 1000ul), ":1.22") == 0,
+		    "but by the same person's agent on another connection");
+		check(nmc_agents_for(&agents, ":1.20", 1001ul) &&
+		        strcmp(nmc_agents_for(&agents, ":1.20", 1001ul), ":1.20") == 0,
+		    "and by the caller's own");
+		check(nmc_agents_for(&agents, ":1.30", 0ul) != NULL, "root may have any");
 		nmc_agents_free(&agents);
 
 		check(nmc_agentmanager_interface.method_count == 3u &&

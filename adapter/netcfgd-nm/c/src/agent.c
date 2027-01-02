@@ -1,5 +1,6 @@
 /* agent.c -- the agent registry, keyed on the connection the bus reports. */
 #include "nmc/agent.h"
+#include "nmc/authorize.h"
 #include "nmc/settings.h"
 
 #include <stdio.h>
@@ -35,7 +36,7 @@ size_t nmc_agents_count(const nmc_agents_t *agents)
 }
 
 int nmc_agents_add(nmc_agents_t *agents, const char *bus_name, const char *identifier,
-    int capabilities)
+    int capabilities, unsigned long uid)
 {
 	nmc_agent_t *slot = found(agents, bus_name);
 
@@ -62,7 +63,29 @@ int nmc_agents_add(nmc_agents_t *agents, const char *bus_name, const char *ident
 	(void)snprintf(slot->identifier, sizeof(slot->identifier), "%s",
 	    identifier ? identifier : "");
 	slot->capabilities = capabilities;
+	slot->uid = uid;
 	return 1;
+}
+
+const char *nmc_agents_for(const nmc_agents_t *agents, const char *caller, unsigned long uid)
+{
+	const char *other = NULL;
+	size_t      at;
+
+	for (at = 0u; agents && at < agents->count; at++) {
+		const nmc_agent_t *one = &agents->at[at];
+
+		if (strncmp(one->identifier, "nmcli", 5u) == 0) {
+			continue;
+		}
+		if (caller && strcmp(one->bus_name, caller) == 0) {
+			return one->bus_name;
+		}
+		if (!other && uid != NMC_NOBODY && (uid == 0u || one->uid == uid)) {
+			other = one->bus_name;
+		}
+	}
+	return other;
 }
 
 int nmc_agents_drop(nmc_agents_t *agents, const char *bus_name)
@@ -176,27 +199,34 @@ static const char *caller_of(DBusMessage *call, char *err, size_t err_size)
 	return sender;
 }
 
+/* Remembers the agent on the connection `call` came by, with whose it is. */
+static int remember(DBusConnection *connection, DBusMessage *call, nmc_agents_t *agents,
+    const char *identifier, int capabilities, char *err, size_t err_size)
+{
+	const char  *sender = caller_of(call, err, err_size);
+	nmc_caller_t who;
+
+	if (!sender || !nmc_caller(connection, call, &who, err, err_size)) {
+		return 0;
+	}
+	if (!nmc_agents_add(agents, sender, identifier, capabilities, who.uid)) {
+		(void)snprintf(err, err_size, "no memory to remember this agent");
+		return 0;
+	}
+	return 1;
+}
+
 static int register_agent(DBusConnection *connection, DBusMessage *call, DBusMessage *reply,
     void *object, char *err, size_t err_size)
 {
 	const char *identifier = NULL;
-	const char *sender;
 
-	(void)connection;
 	(void)reply;
 	if (!dbus_message_get_args(call, NULL, DBUS_TYPE_STRING, &identifier, DBUS_TYPE_INVALID)) {
 		(void)snprintf(err, err_size, "Register takes an identifier");
 		return 0;
 	}
-	sender = caller_of(call, err, err_size);
-	if (!sender) {
-		return 0;
-	}
-	if (!nmc_agents_add(object, sender, identifier, 0)) {
-		(void)snprintf(err, err_size, "no memory to remember this agent");
-		return 0;
-	}
-	return 1;
+	return remember(connection, call, object, identifier, 0, err, err_size);
 }
 
 static int register_with_capabilities(DBusConnection *connection, DBusMessage *call,
@@ -204,18 +234,12 @@ static int register_with_capabilities(DBusConnection *connection, DBusMessage *c
 {
 	const char   *identifier = NULL;
 	dbus_uint32_t capabilities = 0u;
-	const char   *sender;
 
-	(void)connection;
 	(void)reply;
 	if (!dbus_message_get_args(call, NULL, DBUS_TYPE_STRING, &identifier, DBUS_TYPE_UINT32,
 	        &capabilities, DBUS_TYPE_INVALID)) {
 		(void)snprintf(err, err_size,
 		    "RegisterWithCapabilities takes an identifier and a capability mask");
-		return 0;
-	}
-	sender = caller_of(call, err, err_size);
-	if (!sender) {
 		return 0;
 	}
 	/*
@@ -224,11 +248,7 @@ static int register_with_capabilities(DBusConnection *connection, DBusMessage *c
 	 * ask for -- so storing it keeps the agent's own statement without this
 	 * build pretending to honour it.
 	 */
-	if (!nmc_agents_add(object, sender, identifier, (int)capabilities)) {
-		(void)snprintf(err, err_size, "no memory to remember this agent");
-		return 0;
-	}
-	return 1;
+	return remember(connection, call, object, identifier, (int)capabilities, err, err_size);
 }
 
 /*

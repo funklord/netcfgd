@@ -39,8 +39,9 @@ daemon=
 fake=
 bus=
 shim_pid=
+stranger=
 cleanup() {
-	for pid in $shim_pid $bus $daemon $fake; do
+	for pid in $stranger $shim_pid $bus $daemon $fake; do
 		kill "$pid" 2>/dev/null || true
 		wait "$pid" 2>/dev/null || true
 	done
@@ -226,6 +227,21 @@ if as_user != "0":
                   "802-11-wireless": {"ssid": dbus.ByteArray(b"Fixed")},
                   "ipv4": {"method": "manual"}}, radio, "/"))
     check("  and does not configure its addresses", "`root` tier" in str(said), True)
+    # Somebody else's agent is registered by now, and answers nobody (10.1207).
+    for path in bus.call_blocking(NM, ROOT + "/Settings", NM + ".Settings", "ListConnections", "", (),
+                                  timeout=20):
+        if str(profile(path)["connection"]["id"]) == "Distant":
+            bus.call_blocking(NM, path, NM + ".Settings.Connection", "Delete", "", (), timeout=20)
+    said = add("Distant")
+    check("another person's desktop is not asked for a password", "needs a password" in str(said), True)
+    applet = dbus.bus.BusConnection(os.environ["DBUS_SESSION_BUS_ADDRESS"])
+    agent = Agent(applet, "/org/freedesktop/NetworkManager/SecretAgent")
+    applet.call_blocking(NM, ROOT + "/AgentManager", NM + ".AgentManager", "Register", "s", ("applet",),
+                         timeout=20)
+    Agent.types = "a password of mine"
+    said = add("Distant")
+    check("  but one's own is, in another program", (isinstance(said, list) and len(said), len(Agent.asked)),
+          (2, 1))
     sys.exit(1 if failures else 0)
 
 # Two values one octet apart, in a refusal that is cut to fit: libdbus ends a program that
@@ -354,7 +370,44 @@ if grep -rq "good password" "$work/etc/conf.d" "$work/etc/netcfgd.conf"; then
 else
 	echo "ok     and not in a file that is read"
 fi
+cat > "$work/stranger.py" <<'PY'
+import os
+import sys
+import dbus
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+os.setgroups([])
+os.setgid(1001)
+os.setuid(1001)
+DBusGMainLoop(set_as_default=True)
+bus = dbus.SessionBus()
+NM = "org.freedesktop.NetworkManager"
+
+
+class Agent(dbus.service.Object):
+    @dbus.service.method(NM + ".SecretAgent", in_signature="a{sa{sv}}osasu",
+                         out_signature="a{sa{sv}}", async_callbacks=("answer", "refuse"))
+    def GetSecrets(self, settings, path, group, hints, flags, answer, refuse):
+        print("asked", flush=True)
+
+
+agent = Agent(bus, "/org/freedesktop/NetworkManager/SecretAgent")
+bus.call_blocking(NM, "/org/freedesktop/NetworkManager/AgentManager", NM + ".AgentManager", "Register",
+                  "s", ("stranger",), timeout=20)
+open(sys.argv[1], "w").close()
+GLib.timeout_add(90000, sys.exit)
+GLib.MainLoop().run()
+PY
+mkdir -m 777 "$work/stranger"
+python3 "$work/stranger.py" "$work/stranger/there" > "$work/stranger.log" 2>&1 &
+stranger=$!
+until_there "$work/stranger/there" "$work/stranger.log"
 python3 "$work/desktop.py" "$work" 1000 || failed=1
+kill "$stranger" 2>/dev/null || true
+wait "$stranger" 2>/dev/null || true
+stranger=
 # The same by NetworkManager's own client, where there is one: it lists what was heard,
 # takes one, and waits for it to be active.
 if command -v nmcli >/dev/null 2>&1; then
