@@ -7185,6 +7185,14 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1206 The phone keyboard test looks at a page once it is laid out
+
+`phone_keyboard` failed once, of 75 window tests run on the NAS, with one thing on the global page less
+tall than it asks. It judged after one pass of the events: sampled after each, the line that says whose
+machine it is was 11 of 19 pixels for the first pass and right from the second, in six runs of six.
+That was on the access page; the global page's own was not caught in the act. The test waits for the
+page's answer and its layout now, which is also the page somebody sees.
+
 ## 10.1205 A join that failed from the tray is said where it is seen
 
 Choosing a network closes the tray's menu, and why it was not joined was put in that menu and in the

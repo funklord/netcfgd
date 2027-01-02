@@ -81,6 +81,7 @@
 #include <QVBoxLayout>
 
 #include "../src/in_window.h"
+#include "live/read_in.h"
 
 #include <qtkit/qtkit_start.h>
 #include <qtkit/qtkit_style.h>
@@ -247,6 +248,10 @@ int main(int argc, char **argv)
 				}
 				bring_forward(page);
 				window.resize(width, room);
+				/* With its answer in, as it is read, and laid out for it: for one pass
+				 * of the events a line that wraps anew has its old height (10.1206). */
+				read_in();
+				QApplication::processEvents();
 				QApplication::processEvents();
 				const QStringList found = squeezed(&window);
 				check(found.isEmpty(), QStringLiteral("the window, %1 in front").arg(level->tabText(at)),
