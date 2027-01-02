@@ -7185,6 +7185,22 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1214 A member with no netcfgd is not a dead one {#fleet-no-netcfgd}
+
+Status:  settled 2027-01-02
+Decides: fleet-no-netcfgd
+
+10.926 left this: the fleet view asked every member for netcfgd's status, so a relay, or a host
+of another program's, read `no answer` as one that is off does. It waited for fuzznet to have a
+host state its services, which fuzznet has left undecided (its sec 1437). **The answer was there
+already**: a node with no `status` procedure answers `no procedure status there`, its own result
+and not a timeout, and `ncfg config compare` and `reload --at estate` already went by it.
+
+Such a member reads `no netcfgd there`, says under the list that it carries messages for the
+estate, and is counted apart: `3 of 4 nodes answering, 1 without netcfgd`. node_fleet.sh holds
+the words to a real fuzznetd's, the window test to what the view does with them. A netcfgd that
+is starting may read so for one round, its procedures not yet there.
+
 ## 10.1213 Asked to log in again, the station does {#station-login-renewed}
 
 Status:  settled 2027-01-02

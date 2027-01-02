@@ -315,7 +315,9 @@ int main(int argc, char **argv)
 	             "esac\n"
 	             "echo + >> \"$FLEET_LOG\"\n"
 	             "case \"$3\" in\n"
-	             "aa*) [ \"$FLEET_MODE\" = up ] || { echo 'cannot reach it' >&2; "
+	             "aa*) [ \"$FLEET_MODE\" = bare ] && { echo 'ncfg: no procedure status there' >&2; "
+	             "echo - >> \"$FLEET_LOG\"; exit 1; }\n"
+	             "  [ \"$FLEET_MODE\" = up ] || { echo 'cannot reach it' >&2; "
 	             "echo - >> \"$FLEET_LOG\"; exit 1; }\n"
 	             "  printf '{\"hostname\":\"router-1\",\"connectivity\":{\"rung\":\"online\","
 	             "\"primary\":{\"interface\":\"wan0\"}},\"links\":[{\"carrier\":true},"
@@ -386,6 +388,17 @@ int main(int argc, char **argv)
 	          under->text().contains(QStringLiteral("cannot reach it")),
 	      "  and says why under the list for the one chosen, the cell kept short",
 	      under ? under->text() : QString());
+	/* One whose node answers and has no netcfgd (10.1214), fuzznet's words as c/tests/node_fleet.sh
+	 * has them from a fuzznetd. */
+	setenv("FLEET_MODE", "bare", 1);
+	check(round_of(&view), "a third round ends");
+	check(cell_of(tree, up, QStringLiteral("Answers")).endsWith(QStringLiteral("no netcfgd there")) && under &&
+	          under->text().contains(QStringLiteral("0 of 2 nodes answering, 1 without netcfgd")) &&
+	          under->text().contains(QStringLiteral("carries messages for the estate")),
+	      "a member with no netcfgd is said to have none, and not counted as one that is silent",
+	      cell_of(tree, up, QStringLiteral("Answers")) + QLatin1Char('\n') + (under ? under->text() : QString()));
+	setenv("FLEET_MODE", "down", 1);
+	check(round_of(&view), "  and a fourth, it silent again");
 	/* The holds (10.1022) and the alarms (10.1026), read once a round by `ncfg
 	 * holds` and `ncfg alarms`: counted in fuzznet's own columns. */
 	tree->show_peers(false);

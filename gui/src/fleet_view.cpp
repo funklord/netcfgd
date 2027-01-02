@@ -449,6 +449,12 @@ void ncfg_fleet_view::start_next()
 	}
 }
 
+/* The state of a member that runs no netcfgd, as its row says it. */
+static QString no_netcfgd()
+{
+	return QStringLiteral("no netcfgd there");
+}
+
 void ncfg_fleet_view::answered(const QString &key, int code, const QByteArray &out,
     const QByteArray &err)
 {
@@ -471,6 +477,12 @@ void ncfg_fleet_view::answered(const QString &key, int code, const QByteArray &o
 			/* It is there and said no: a closed tier, not a dead node. */
 			row.state = QStringLiteral("refused: %1")
 			                .arg(said.mid(said.indexOf(QStringLiteral("denied"))));
+		} else if (said.contains(QStringLiteral("no procedure status"))) {
+			/* fuzznet's own word that its node answers and offers no `status`: a
+			 * member with no netcfgd is a relay and not a dead one (10.1214). */
+			row.state = no_netcfgd();
+			row.why   = tr("That machine answers, and no netcfgd runs on it: it carries messages "
+			               "for the estate, and has no network shown here.");
 		} else if (code == 0) {
 			row.state = QStringLiteral("no answer: not a status");
 		} else {
@@ -500,10 +512,12 @@ void ncfg_fleet_view::draw()
 {
 	QList<fzn_estate_row> peers;
 	int                   answering = 0;
+	int                   without = 0;
 	const QDateTime       now = QDateTime::currentDateTime();
 
 	for (const QString &key : keys) {
 		answering += rows.value(key).state == QStringLiteral("answering") ? 1 : 0;
+		without += rows.value(key).state == no_netcfgd() ? 1 : 0;
 	}
 	/* Why the list is empty (10.1145), once it has been read: not while the
 	 * tree is still asking, where a blank list is one that loads. */
@@ -558,9 +572,13 @@ void ncfg_fleet_view::draw()
 		                                      : tr("never"),
 		               0);
 	}
-	const QString summary = keys.isEmpty()
+	QString summary = keys.isEmpty()
 	    ? QStringLiteral("no other nodes in the estate")
-	    : QStringLiteral("%1 of %2 nodes answering").arg(answering).arg(keys.size());
+	    : QStringLiteral("%1 of %2 nodes answering").arg(answering).arg(keys.size() - without);
+
+	if (without) {
+		summary += QStringLiteral(", %1 without netcfgd").arg(without);
+	}
 	QString said = QStringLiteral(
 	    "%1. Each node is asked through this user's host and judged by its own `remote` "
 	    "block, once a minute while this tab is in front. A double click moves the window "

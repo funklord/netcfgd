@@ -469,12 +469,18 @@ from_a hosts let "$bkey" admin > "$R/let.out" 2>&1 && from_a hosts let > "$R/let
 check $? "  admin takes the place of what was said, and B reloads A ($(cut -c1-40 "$R/lets.out"))"
 from_a hosts let "$bkey" default > "$R/let.out" 2>&1 && from_a hosts let 2>&1 | grep -q 'no host is held'
 check $? "  and default says nothing of it any more"
+# B serves no netcfgd, and a status asked of it says so in the words the fleet view reads
+# (10.1214): a machine that answers, and not one that is silent.
+bhost=$(ask "$B" 'get prekey' | sed -n 's/^ok \(.*\)$/\1/p' | cut -c5-68)
+from_a status --at "$bhost" --json > "$R/bare.out" 2>&1
+[ $? -ne 0 ] && grep -q 'no procedure status' "$R/bare.out"
+check $? "a status asked of a member with no netcfgd says it has none ($(tail -1 "$R/bare.out" | cut -c1-60))"
 
 ! grep -q 'runtime error\|Sanitizer' "$R/a.log" "$R/a2.log" "$R/a3.log"
 check $? "netcfgd's log carries no sanitizer report"
 
 if [ $failed -ne 0 ]; then
-	for f in a.log b.log root.out a3.log ruled.out let.out lets.out import.out take.out big.out apply.out confirm.out tui.out monitor.out estate1.out estate2.out; do sed "s/^/  $f: /" "$R/$f" | tail -15; done
+	for f in a.log b.log bare.out root.out a3.log ruled.out let.out lets.out import.out take.out big.out apply.out confirm.out tui.out monitor.out estate1.out estate2.out; do sed "s/^/  $f: /" "$R/$f" | tail -15; done
 	echo "node_fleet: some checks FAILED"
 	exit 1
 fi
