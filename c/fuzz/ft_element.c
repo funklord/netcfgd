@@ -127,6 +127,7 @@ static void read_all(const uint8_t *data, size_t length)
 
 	(void)ncfg_wpa_offered_ft(data, length, NCFG_WPA_AKM_FT_PSK, &management, why, sizeof(why));
 	(void)ncfg_wpa_offered_ft(data, length, NCFG_WPA_AKM_FT_SAE, &management, why, sizeof(why));
+	(void)ncfg_wpa_offered_ft(data, length, NCFG_WPA_AKM_FT_8021X, &management, why, sizeof(why));
 	if (ncfg_ft_elements_read(data, length, &parts)) {
 		if (parts.ft) {
 			(void)ncfg_ft_element_read(parts.ft, parts.ft_length, &element);

@@ -312,7 +312,8 @@ int ncfg_ft_root(const ncfg_wpa_crypto_t *crypto, const ncfg_wpa_ft_way_t *way,
 	int                  ok;
 
 	memset(out, 0, sizeof(*out));
-	if (!way || (way->akm != NCFG_WPA_AKM_FT_PSK && way->akm != NCFG_WPA_AKM_FT_SAE) ||
+	if (!way || (way->akm != NCFG_WPA_AKM_FT_PSK && way->akm != NCFG_WPA_AKM_FT_SAE &&
+	        way->akm != NCFG_WPA_AKM_FT_8021X) ||
 	    (way->akm == NCFG_WPA_AKM_FT_SAE && !way->management) || way->rsnx_length > sizeof(way->rsnx) ||
 	    ssid_length == 0u || ssid_length > 32u || r0kh_length == 0u || r0kh_length > NCFG_FT_R0KH_MAX ||
 	    mobility[0] != ID_MOBILITY || mobility[1] != 3u) {

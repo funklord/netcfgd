@@ -308,7 +308,7 @@ int ncfg_wpa_offered_ft(const uint8_t *element, size_t length, unsigned akm, int
 	const char    *said = NULL;
 
 	*management = 0;
-	if (akm != NCFG_WPA_AKM_FT_PSK && akm != NCFG_WPA_AKM_FT_SAE) {
+	if (akm != NCFG_WPA_AKM_FT_PSK && akm != NCFG_WPA_AKM_FT_SAE && akm != NCFG_WPA_AKM_FT_8021X) {
 		ncfg_error_set(why, why_size, "is asked of a fast transition this station does not know");
 		return 0;
 	}
@@ -331,6 +331,7 @@ int ncfg_wpa_offered_ft(const uint8_t *element, size_t length, unsigned akm, int
 		said = "offers no CCMP";
 	} else if (!said && !by_ft) {
 		said = akm == NCFG_WPA_AKM_FT_SAE ? "offers no fast transition by SAE (FT-SAE)"
+		     : akm == NCFG_WPA_AKM_FT_8021X ? "offers no fast transition by 802.1X (FT-EAP)"
 		                                  : "offers no fast transition by a passphrase (FT-PSK)";
 	} else if (!said && akm == NCFG_WPA_AKM_FT_SAE && !(capabilities & 0x0080u)) {
 		/* MFPC, bit 7: SAE's fast transition without protected management frames is not WPA3. */
@@ -341,8 +342,11 @@ int ncfg_wpa_offered_ft(const uint8_t *element, size_t length, unsigned akm, int
 		return 0;
 	}
 	/* AKM 9's are protected always (10.1113); AKM 4's where the access point requires it
-	 * (MFPR, bit 6), and as they come where it only may. */
-	*management = akm == NCFG_WPA_AKM_FT_SAE || (capabilities & 0x0040u) != 0u;
+	 * (MFPR, bit 6), and as they come where it only may. AKM 3's where it may, too: the same
+	 * station would hold such an access point by AKM 5, which protects them, and a fast roam
+	 * is no reason to give that up (10.1212). */
+	*management = akm == NCFG_WPA_AKM_FT_SAE || (capabilities & 0x0040u) != 0u ||
+	    (akm == NCFG_WPA_AKM_FT_8021X && (capabilities & 0x0080u) != 0u);
 	return 1;
 }
 

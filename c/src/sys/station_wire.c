@@ -388,7 +388,7 @@ static int associate_from(ncfg_buf_t *out, const ncfg_genl_family_t *family, uin
 		ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_USE_MFP, NL80211_MFP_REQUIRED);
 	}
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_WPA_VERSIONS,
-	    akm == 1u || akm == 4u || akm == 5u ? NL80211_WPA_VERSION_2 : NL80211_WPA_VERSION_3);
+	    akm == 1u || akm == 3u || akm == 4u || akm == 5u ? NL80211_WPA_VERSION_2 : NL80211_WPA_VERSION_3);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_CIPHER_SUITES_PAIRWISE, SUITE_CCMP);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_CIPHER_SUITE_GROUP, SUITE_CCMP);
 	ncfg_wire_attr_put_u32(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac00u | (akm & 0xffu));

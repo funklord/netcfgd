@@ -77,7 +77,8 @@ enum {
 	BY_EAP,       /* AKM 1 */
 	BY_EAP_SHA256, /* AKM 5, protected management frames required */
 	BY_FT,        /* AKM 4, a passphrase's by 802.11r's key hierarchy (10.1112) */
-	BY_FT_SAE     /* AKM 9, SAE's by it, protected management frames required (10.1113) */
+	BY_FT_SAE,    /* AKM 9, SAE's by it, protected management frames required (10.1113) */
+	BY_FT_EAP     /* AKM 3, 802.1X's by it (10.1212) */
 };
 /* How often a station holding a network that is not its first looks for those before it.
  * What a look heard is read when it ends (`ncfg_station_look_t`, 10.1127). */
@@ -127,6 +128,7 @@ typedef struct {
 	/* Fast transition's first level of keys (10.1112), for as long as the mobility domain
 	 * is held: each move to another of its access points is made from it. */
 	int                   ft;
+	int                   ft_moved; /* held by a transition, so its PMK-R1 came from another */
 	ncfg_ft_root_t        ft_root;
 	/* 802.11v (10.1130): whether the kernel hands this side the access point's requests to
 	 * move, and the one it was asked to move to and accepted, where that is a join afresh. */
@@ -363,7 +365,15 @@ static int fits(const ncfg_station_t *network, const ncfg_station_point_t *point
 	 * frames, else AKM 1. */
 	if (ways == NCFG_STATION_WAY_EAP) {
 		unsigned akm = 0;
+		int      management = 0;
 
+		/* By fast transition before either, where it is offered in a mobility domain: a
+		 * move within it then asks no server (10.1212). */
+		if (point->has_mobility && ncfg_wpa_offered_ft(point->security, point->security_length,
+		        NCFG_WPA_AKM_FT_8021X, &management, why, why_size)) {
+			*how = BY_FT_EAP;
+			return 1;
+		}
 		if (!ncfg_wpa_offered_eap(point->security, point->security_length, &akm, why, why_size)) {
 			return 0;
 		}
@@ -1423,6 +1433,84 @@ static void neighbours_heard(holding_t *h, const ncfg_station_point_t *point, co
 	    listed, why);
 }
 
+static int authenticate_eap(holding_t *h, const ncfg_station_point_t *point, unsigned akm, ncfg_wpa_t *held,
+    int stop, uint8_t key[NCFG_WPA_PMK_LEN], ncfg_station_end_t *end);
+static void cache_keep(const holding_t *h, const ncfg_station_point_t *point, unsigned akm,
+    const uint8_t pmk[NCFG_WPA_PMK_LEN], const uint8_t pmkid[NCFG_PMKSA_PMKID_LEN]);
+
+/* Whether what waits on the key exchange's socket is an EAP request of POINT's; left there. A
+ * Success or a Failure with no login under way begins none. */
+static int eap_waits(const holding_t *h, const ncfg_station_point_t *point)
+{
+	struct sockaddr_ll from;
+	socklen_t          from_length = sizeof(from);
+	uint8_t            frame[5];
+
+	return recvfrom(h->port, frame, sizeof(frame), MSG_PEEK, (struct sockaddr *)&from, &from_length) >= 5 &&
+	    from.sll_halen == 6 && memcmp(from.sll_addr, point->bssid, 6) == 0 && frame[1] == NCFG_EAPOL_EAP_PACKET &&
+	    frame[4] == 1u;
+}
+
+/*
+ * Asked to log in again on the association held (10.1213): hostapd does it every hour unless
+ * told otherwise, others when the server's Session-Timeout says, and one not answered lets the
+ * station go. The login in full, as at the join, and its key for the 4-way that follows.
+ *
+ * **A login that fails does not end the holding.** Nothing signs these frames, so anybody near
+ * can ask; the access point that did ask, and was refused, ends the association itself, and
+ * the join after it says why. 1 to go on holding; 0 with END where it was told to leave, the
+ * access point ended it, or the kernel or a socket failed.
+ */
+static int log_in_again(holding_t *h, ncfg_wpa_t *wpa, const ncfg_station_point_t *point, int stop,
+    ncfg_station_end_t *end)
+{
+	const unsigned    akm = wpa->akm;
+	uint8_t           key[NCFG_WPA_PMK_LEN];
+	uint8_t           pmk_r1[NCFG_WPA_PMK_LEN];
+	uint8_t           name[NCFG_PMKSA_PMKID_LEN];
+	ncfg_ft_root_t    root;
+	ncfg_ft_element_t ft;
+	int               ok;
+
+	if (!authenticate_eap(h, point, akm, wpa, stop, key, end)) {
+		explicit_bzero(key, sizeof(key));
+		if (*end == NCFG_STATION_STOPPED || *end == NCFG_STATION_BROKEN || *end == NCFG_STATION_LOST) {
+			return 0;
+		}
+		ncfg_log_emitf("station", NCFG_LOG_WARNING, "%s: asked to log in again, and it came to nothing: %s. "
+		    "Still holding it; the access point ends it where it means to", h->station->interface, h->err);
+		h->err[0] = '\0';
+		return 1;
+	}
+	if (akm != NCFG_WPA_AKM_FT_8021X) {
+		ok = ncfg_wpa_logged_in_again(wpa, key, NULL);
+		if (ok && ncfg_pmksa_pmkid(wpa->crypto, akm, key, point->bssid, h->own, name)) {
+			cache_keep(h, point, akm, key, name);
+		}
+	} else if (h->ft_moved) {
+		/* hostapd 2.10 goes on with the transition's PMK-R1, whatever the login gave, so this
+		 * side does (`make hull-air-ft`, the way `eap`). */
+		ok = 1;
+	} else {
+		memset(&root, 0, sizeof(root));
+		ok = ncfg_ft_element_read(wpa->ft_element, wpa->ft_element_length, &ft) && ft.r1kh &&
+		    ncfg_ft_root(wpa->crypto, &h->ft_root.way, key, h->station->ssid, h->station->ssid_length,
+		        h->ft_root.mobility, h->ft_root.r0kh, h->ft_root.r0kh_length, h->own, &root) &&
+		    ncfg_ft_r1(wpa->crypto, &root, ft.r1kh, pmk_r1, name) && ncfg_wpa_logged_in_again(wpa, pmk_r1, name);
+		if (ok) {
+			h->ft_root = root;
+		}
+		ncfg_ft_root_forget(&root);
+		explicit_bzero(pmk_r1, sizeof(pmk_r1));
+	}
+	explicit_bzero(key, sizeof(key));
+	if (!ok) {
+		ncfg_error_set(h->err, h->err_size, "logged in again, and the key it gave could not be taken up");
+		*end = NCFG_STATION_BROKEN;
+	}
+	return ok;
+}
+
 /* Joined: the key exchange, and every one after it, until something ends it. POINT is the
  * access point held, which a fast transition changes. */
 static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point_t *point,
@@ -1754,6 +1842,14 @@ static ncfg_station_end_t keep(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point
 			}
 		}
 		if (!fds[2].revents) {
+			continue;
+		}
+		if (is_up && h->station->ways == NCFG_STATION_WAY_EAP && eap_waits(h, point)) {
+			ncfg_station_end_t ended = NCFG_STATION_BROKEN;
+
+			if (!log_in_again(h, wpa, point, stop, &ended)) {
+				return ended;
+			}
 			continue;
 		}
 		got = recvfrom(h->port, frame, sizeof(frame), 0, (struct sockaddr *)&from, &from_length);
@@ -2185,11 +2281,13 @@ static int send_eapol(holding_t *h, const ncfg_station_point_t *point, uint8_t t
 /*
  * 802.1X's EAP (10.1105), once associated with POINT: the authenticator's requests answered
  * through the TLS tunnel the station's settings make, an EAPOL-Start sent where it says
- * nothing, all within EAP_MS. 1 with the PMK, the MSK's first 32 bytes; 0 with END and the
- * peer's and the tunnel's why.
+ * nothing, all within EAP_MS. 1 with KEY, AKM's half of the MSK: the first 32 bytes, the PMK,
+ * or the second, a fast transition's XXKey (802.11-2020 12.7.1.7.3); 0 with END and the
+ * peer's and the tunnel's why. HELD is the key exchange of a station that is up, logging in
+ * again, whose group key may change meanwhile; NULL for one joining.
  */
-static int authenticate_eap(holding_t *h, const ncfg_station_point_t *point, int stop,
-    uint8_t pmk[NCFG_WPA_PMK_LEN], ncfg_station_end_t *end)
+static int authenticate_eap(holding_t *h, const ncfg_station_point_t *point, unsigned akm, ncfg_wpa_t *held,
+    int stop, uint8_t key[NCFG_WPA_PMK_LEN], ncfg_station_end_t *end)
 {
 	const ncfg_station_eap_t *eap = &h->station->eap;
 	const long                until = now_ms() + EAP_MS;
@@ -2217,7 +2315,8 @@ static int authenticate_eap(holding_t *h, const ncfg_station_point_t *point, int
 		ncfg_eap_tls_free(tls);
 		return 0;
 	}
-	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: associated; 802.1X by %s as `%s`", h->station->interface,
+	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: %s; 802.1X by %s as `%s`", h->station->interface,
+	    held ? "asked to log in again" : "associated",
 	    eap->method == NCFG_EAP_TYPE_TLS ? "EAP-TLS" : eap->method == NCFG_EAP_TYPE_TTLS ? "TTLS" : "PEAP",
 	    eap->anonymous_identity[0] ? eap->anonymous_identity : eap->identity);
 	while (!done) {
@@ -2273,7 +2372,7 @@ static int authenticate_eap(holding_t *h, const ncfg_station_point_t *point, int
 			if (event.news == NCFG_STATION_LEFT || event.news == NCFG_STATION_REFUSED) {
 				ncfg_error_set(h->err, h->err_size, "802.1X: the access point ended the association, for "
 				    "reason %u, before EAP had finished", (unsigned)event.code);
-				*end = NCFG_STATION_NO_KEYS;
+				*end = held ? NCFG_STATION_LOST : NCFG_STATION_NO_KEYS;
 				break;
 			}
 		}
@@ -2298,6 +2397,23 @@ static int authenticate_eap(holding_t *h, const ncfg_station_point_t *point, int
 		if (body > (size_t)got - 4u) {
 			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: an EAPOL frame saying %zu bytes, of %zd, passed over",
 			    h->station->interface, body, got - 4);
+			continue;
+		}
+		if (frame[1] == 3u && held) {
+			ncfg_wpa_outcome_t changed;
+			int                given = 1;
+
+			ncfg_wpa_receive(held, frame, (size_t)got, &changed);
+			ncfg_log_emitf("station", NCFG_LOG_DEBUG, "%s: while logging in again: %s", h->station->interface,
+			    changed.said);
+			if (changed.verdict == NCFG_WPA_ANSWER) {
+				given = carry_out(h, point, &changed, 0);
+			}
+			ncfg_wpa_outcome_forget(&changed);
+			if (!given) {
+				*end = NCFG_STATION_BROKEN;
+				break;
+			}
 			continue;
 		}
 		if (frame[1] == 3u) {
@@ -2334,7 +2450,7 @@ static int authenticate_eap(holding_t *h, const ncfg_station_point_t *point, int
 				*end = NCFG_STATION_BROKEN;
 				break;
 			}
-			memcpy(pmk, msk, NCFG_WPA_PMK_LEN);
+			memcpy(key, akm == NCFG_WPA_AKM_FT_8021X ? msk + NCFG_WPA_PMK_LEN : msk, NCFG_WPA_PMK_LEN);
 			explicit_bzero(msk, sizeof(msk));
 			done = 1;
 		}
@@ -2369,7 +2485,7 @@ static int associate_eap(holding_t *h, const ncfg_station_point_t *point, unsign
 	    !wait_joined(h, point, stop, end)) {
 		return 0;
 	}
-	return authenticate_eap(h, point, stop, pmk, end);
+	return authenticate_eap(h, point, akm, NULL, stop, pmk, end);
 }
 
 /* ---- the PMKSA cache (10.1139) ------------------------------------------------ */
@@ -2528,12 +2644,12 @@ static int first_eapol(holding_t *h, const ncfg_station_point_t *point, int stop
 
 /*
  * Fast transition's first association in a mobility domain (10.1112, 10.1113, 13.8.2's
- * "initial mobility domain association"): open system authentication and AKM 4, or SAE and
- * AKM 9, then the association with the RSN element -- SAE's, management frames protected,
- * where AKM 9 or the access point requires them -- the access point's mobility domain
- * element and, with SAE by hash to element, the RSNXE. Its answer names the key holders,
- * R0KH-ID and R1KH-ID, from which PMK-R0 and PMK-R1 are made, XXKey the passphrase's PMK
- * or SAE's, and the 4-way that follows is begun with PMK-R1 in WPA. 1, or 0 with END and a
+ * "initial mobility domain association"): open system authentication and AKM 4, or 3 with EAP
+ * once associated (10.1212), or SAE and AKM 9, then the association with the RSN element --
+ * SAE's, management frames protected, where AKM 9 or the access point requires them -- the
+ * access point's mobility domain element and, with SAE by hash to element, the RSNXE. Its answer names the key holders,
+ * R0KH-ID and R1KH-ID, from which PMK-R0 and PMK-R1 are made, XXKey the passphrase's PMK,
+ * SAE's or EAP's, and the 4-way that follows is begun with PMK-R1 in WPA. 1, or 0 with END and a
  * sentence.
  */
 static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const ncfg_wpa_crypto_t *crypto,
@@ -2547,10 +2663,13 @@ static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const n
 	ncfg_ft_elements_t   answer;
 	ncfg_ft_element_t    ft;
 	ncfg_buf_t           message;
+	uint8_t              kept[2304]; /* a frame's body at most (9.2.4.7) */
 	uint8_t              xxkey[NCFG_WPA_PMK_LEN];
 	uint8_t              pmk_r1[NCFG_WPA_PMK_LEN];
 	uint8_t              r1_name[NCFG_FT_NAME_LEN];
 	char                 why[NCFG_ERROR_MAX];
+	const char          *name = akm == NCFG_WPA_AKM_FT_SAE ? "FT-SAE" : akm == NCFG_WPA_AKM_FT_8021X ? "FT-EAP"
+	                                                                                                  : "FT-PSK";
 	size_t               length;
 	int                  ok;
 
@@ -2582,7 +2701,11 @@ static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const n
 		if (!authenticate_open(h, point, stop, end)) {
 			return 0;
 		}
-		memcpy(xxkey, h->station->pmk, sizeof(xxkey));
+		if (akm == NCFG_WPA_AKM_FT_PSK) {
+			memcpy(xxkey, h->station->pmk, sizeof(xxkey));
+		} else {
+			memset(xxkey, 0, sizeof(xxkey)); /* EAP's, which comes once associated */
+		}
 	}
 	ncfg_buf_init(&message, 0);
 	*end = NCFG_STATION_BROKEN;
@@ -2594,7 +2717,18 @@ static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const n
 		return 0;
 	}
 	*end = NCFG_STATION_TURNED_AWAY;
-	if (!ncfg_ft_elements_read(event.body, event.body_length, &answer) || !answer.mobility || !answer.ft ||
+	/* Kept: the event's body is in the buffer the kernel's next news is read into, and EAP
+	 * waits for news before these elements have been used. */
+	if (event.body_length > sizeof(kept)) {
+		ncfg_error_set(h->err, h->err_size, "the access point's association answer carries %zu bytes of "
+		    "elements, more than a frame holds", event.body_length);
+		explicit_bzero(xxkey, sizeof(xxkey));
+		return 0;
+	}
+	if (event.body_length) {
+		memcpy(kept, event.body, event.body_length);
+	}
+	if (!ncfg_ft_elements_read(kept, event.body_length, &answer) || !answer.mobility || !answer.ft ||
 	    !ncfg_ft_element_read(answer.ft, answer.ft_length, &ft) || !ft.r0kh || !ft.r1kh) {
 		ncfg_error_set(h->err, h->err_size, "the access point's association answer for fast transition "
 		    "names no key holders, or its elements cannot be read");
@@ -2605,6 +2739,11 @@ static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const n
 		ncfg_error_set(h->err, h->err_size, "the access point answered for mobility domain %02x%02x, where "
 		    "its beacon says %02x%02x", answer.mobility[2], answer.mobility[3], point->mobility[2],
 		    point->mobility[3]);
+		explicit_bzero(xxkey, sizeof(xxkey));
+		return 0;
+	}
+	/* The server asked, this once in the mobility domain. */
+	if (akm == NCFG_WPA_AKM_FT_8021X && !authenticate_eap(h, point, akm, NULL, stop, xxkey, end)) {
 		explicit_bzero(xxkey, sizeof(xxkey));
 		return 0;
 	}
@@ -2623,9 +2762,10 @@ static int associate_ft(holding_t *h, const ncfg_station_point_t *point, const n
 		return 0;
 	}
 	h->ft = 1;
+	h->ft_moved = 0;
 	ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: associated by fast transition in mobility domain %02x%02x "
 	    "(%s, AKM %u%s), R0KH-ID %.*s; the key exchange follows", h->station->interface, answer.mobility[2],
-	    answer.mobility[3], akm == NCFG_WPA_AKM_FT_SAE ? "FT-SAE" : "FT-PSK", akm,
+	    answer.mobility[3], name, akm,
 	    way.management ? ", management frames protected" : "", (int)ft.r0kh_length, (const char *)ft.r0kh);
 	return 1;
 }
@@ -2763,6 +2903,7 @@ static int ft_move(holding_t *h, ncfg_wpa_t *wpa, ncfg_station_point_t *point, c
 	ncfg_log_emitf("station", NCFG_LOG_NOTE, "%s: moved by fast transition to %02x:%02x:%02x:%02x:%02x:%02x, "
 	    "its keys agreed in the reassociation", h->station->interface, other->bssid[0], other->bssid[1],
 	    other->bssid[2], other->bssid[3], other->bssid[4], other->bssid[5]);
+	h->ft_moved = 1;
 	*point = *other;
 	return 1;
 }
@@ -2794,11 +2935,12 @@ static ncfg_station_end_t join(holding_t *h, ncfg_station_point_t *point, const 
 	h->join_began = now_ms();
 	h->join_way = NULL;
 	(void)fits(station, point, &how, why, sizeof(why));
-	if (how == BY_FT || how == BY_FT_SAE) {
-		const unsigned akm = how == BY_FT_SAE ? NCFG_WPA_AKM_FT_SAE : NCFG_WPA_AKM_FT_PSK;
+	if (how == BY_FT || how == BY_FT_SAE || how == BY_FT_EAP) {
+		const unsigned akm = how == BY_FT_SAE ? NCFG_WPA_AKM_FT_SAE
+		                   : how == BY_FT_EAP ? NCFG_WPA_AKM_FT_8021X : NCFG_WPA_AKM_FT_PSK;
 
 		ncfg_log_emitf("station", NCFG_LOG_INFO, "%s: joining by fast transition (%s, AKM %u)",
-		    station->interface, how == BY_FT_SAE ? "FT-SAE" : "FT-PSK", akm);
+		    station->interface, how == BY_FT_SAE ? "FT-SAE" : how == BY_FT_EAP ? "FT-EAP" : "FT-PSK", akm);
 		if (associate_ft(h, point, crypto, akm, &wpa, stop, &end)) {
 			end = keep(h, &wpa, point, stop, up, context);
 		}
@@ -2841,7 +2983,7 @@ static ncfg_station_end_t join(holding_t *h, ncfg_station_point_t *point, const 
 					h->join_way = "by the cached PMKSA, 802.1X skipped";
 				} else if (first == 0) {
 					cache_drop(h, point, akm, "it began EAP, or said nothing");
-					if (authenticate_eap(h, point, stop, pmk, &end)) {
+					if (authenticate_eap(h, point, akm, NULL, stop, pmk, &end)) {
 						joined = 1;
 					}
 				}

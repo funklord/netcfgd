@@ -140,4 +140,43 @@ inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
 grep -q '^up ' "$work/said" && grep -q 'AKMSuiteSelector=00-0f-ac-5' "$work/sta"
 ok "  a network offering AKM 1 and 5 is joined by 5" $?
 leave
+
+# ---- asked to log in again while held (10.1213): hostapd does it every hour unless told
+# otherwise, here every 6 s. Held through two, by the same association.
+again() { # $1 what, $2 the AKM's number, $3 1 where management frames are protected
+	grep -q '^up ' "$work/said"; ok "$1" $?
+	sleep 16
+	inap hostapd_cli -p "$work/ctrl" all_sta > "$work/sta" 2>&1
+	n=$(grep -c '802.1X succeeded' "$work/station.log")
+	[ "$n" -ge 3 ]; ok "  logged in again each time it is asked ($((n - 1)))" $?
+	# The association is counted in the station's log: hostapd's connected_time begins again
+	# with each login.
+	n=$(grep -c 'associated; 802.1X by' "$work/station.log")
+	! grep -q '^end' "$work/said" && [ "$n" -eq 1 ]; ok "  on the one association ($n), by AKM $2" $?
+	grep -q "AKMSuiteSelector=00-0f-ac-$2" "$work/sta" && grep -q '\[AUTHORIZED\]' "$work/sta"
+	ok "    as hostapd has it" $?
+	[ "$3" = 0 ] || { grep -q '\[MFP\]' "$work/sta"; ok "    its management frames protected" $?; }
+	crosses; ok "  and a packet crosses" $?
+}
+serve_eap eap-again server eap_reauth_period=6
+joine ttls alice anonymous@example.test radius.example.test wonderland 60
+again "802.1X: joined at an access point that asks again" 1 0
+leave
+serve_eap eap-again-5 server wpa_key_mgmt=WPA-EAP-SHA256 ieee80211w=2 eap_reauth_period=6
+joine peap bob - radius.example.test builder 60
+again "  and by 802.1X-SHA256" 5 1
+leave
+
+# ---- by 802.11r (10.1212): the login's keys by fast transition's hierarchy, protected
+# where the access point can, as AKM 5 beside it would be.
+serve_eap eap-ft server "wpa_key_mgmt=WPA-EAP WPA-EAP-SHA256 FT-EAP" ieee80211w=1 mobility_domain=a1b2 \
+	nas_identifier=ap.netcfgd.test eap_reauth_period=6
+joine ttls alice anonymous@example.test radius.example.test wonderland 60
+again "802.11r: a network of logins offering FT-EAP is joined by it" 3 1
+leave
+serve_eap eap-ft-bare server wpa_key_mgmt=FT-EAP mobility_domain=a1b2 nas_identifier=ap.netcfgd.test
+joine tls carol - radius.example.test - 60
+grep -q '^up ' "$work/said"; ok "  and one of FT-EAP alone, with no protected management frames" $?
+crosses; ok "  and a packet crosses" $?
+leave
 unset TRY_EAP_METHOD TRY_EAP_IDENTITY TRY_EAP_ANONYMOUS TRY_EAP_DOMAIN TRY_EAP_CA TRY_EAP_CERT TRY_EAP_KEY

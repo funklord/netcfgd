@@ -2778,10 +2778,11 @@ hull-air-walk-control:
 # 802.11r by netcfgd's own station (10.1112, 10.1113): a walk between two of
 # netcfgd's own access points of one network, on an air of hull's, that must be
 # a fast transition -- the kernel's reassociation, the station's word and
-# hostapd's. Twice: FT-PSK by `proto = "wpa2"` access points, then FT-SAE by
+# hostapd's. Three ways: FT-PSK by `proto = "wpa2"` access points, then FT-SAE by
 # netcfgd's defaults with a `roaming_key`, whose keys cross a wired segment.
+# And FT-EAP (10.1212), by `radius` access points asking one server.
 # AIR_FT_WAYS runs one of them.
-AIR_FT_WAYS ?= psk sae
+AIR_FT_WAYS ?= psk sae eap
 hull-air-ft:
 	@$(MAKE) --no-print-directory -C c
 	@for way in $(AIR_FT_WAYS); do \

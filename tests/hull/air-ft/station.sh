@@ -4,7 +4,7 @@
 # every 200 ms and a line every 200 ms of what the radio is on, by `iw`, each
 # with the guest's clock; then the station's account and the kernel's.
 #
-#     sh /payload/station.sh SECONDS
+#     sh /payload/station.sh SECONDS [WAY]
 #
 # HOW IT STOPS: the sampling loop ends after SECONDS by the guest's clock,
 # ping by its own -w, the daemon with the machine.
@@ -16,7 +16,19 @@ mkdir -p "$etc/secrets" "$run"
 ip link set wlan0 up
 printf '%s' correcthorse > "$etc/secrets/roam"
 chmod 600 "$etc/secrets/roam"
-cat > "$etc/netcfgd.conf" <<'CONF'
+join='psk = "@secret:roam"'
+if [ "${2:-psk}" = eap ]; then
+	printf '%s' wonderland > "$etc/secrets/alice"
+	chmod 600 "$etc/secrets/alice"
+	join='eap = "ttls"
+		identity = "alice"
+		anonymous_identity = "anonymous@example.test"
+		password = "@secret:alice"
+		ca_cert = "/payload/certs/ca.pem"
+		domain_suffix_match = "radius.example.test"
+		phase2 = "auth=PAP"'
+fi
+cat > "$etc/netcfgd.conf" <<CONF
 device wlan0 {
 	wifi { backend = "netcfgd" }
 }
@@ -25,7 +37,9 @@ interface wlan0 {
 }
 
 network "roam" {
-	wifi   { psk = "@secret:roam" }
+	wifi {
+		$join
+	}
 	config = "null"
 }
 CONF

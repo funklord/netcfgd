@@ -14,7 +14,9 @@
 # FT-PSK, AKM 4, each deriving its keys alone. Or `sae`: netcfgd's own
 # defaults, `wpa2+wpa3` with a `roaming_key`, offering FT-SAE, AKM 9, beside
 # SAE, WPA2 and FT-PSK -- whose keys travel between the access points, so the
-# two share a wired segment, each its radio bridged to it.
+# two share a wired segment, each its radio bridged to it. Or `eap` (10.1212): `radius`
+# access points with a `roaming_key`, offering FT-EAP, AKM 3, both asking one RADIUS
+# server, a hostapd with no radio on the first machine, over the same segment.
 #
 # WHAT IS ASSERTED, AND BY WHOM
 #   That the station joined the first access point by a first association in
@@ -24,7 +26,10 @@
 #   which nothing but a transition asks for, the station's word that the
 #   reassociation's MIC held, hostapd on the second holding it by the way's
 #   AKM, 4 or 9, and let in, and no join afresh. The longest gap in the ping
-#   across the move is said, not judged.
+#   across the move is said, not judged. Under `eap` the server's word besides: asked
+#   for the join's login, for none as the station moved, and for one more when the
+#   second access point asks it to log in again (10.1213), after which the station is
+#   held there still.
 #
 # HOW IT STOPS: every machine is under `timeout`, each script ends by its own
 # clock, hostapd with its machine; the core is this run's own, under
@@ -35,7 +40,8 @@ way=${2:-psk}
 case "$way" in
 	psk) akm=4 name=FT-PSK ;;
 	sae) akm=9 name=FT-SAE ;;
-	*) echo "air-ft: the way is psk or sae, not $way" >&2; exit 1 ;;
+	eap) akm=3 name=FT-EAP ;;
+	*) echo "air-ft: the way is psk, sae or eap, not $way" >&2; exit 1 ;;
 esac
 here=tests/hull/air-ft
 [ -d "$here" ] || { echo "air-ft: run this from the repository's root"; exit 1; }
@@ -56,6 +62,9 @@ export XDG_RUNTIME_DIR
 cp c/netcfgd "$dir/payload/netcfgd"
 ln -s netcfgd "$dir/payload/ncfg"
 cp "$here/ap.sh" "$here/station.sh" "$dir/payload/"
+if [ "$way" = eap ]; then
+	sh tests/hull/station/certs.sh "$dir/payload/certs" > /dev/null || { echo "air-ft: no certificates"; exit 1; }
+fi
 air=ft-$$
 seconds=170
 
@@ -140,6 +149,22 @@ ok "  and the station that the reassociation's keys held" $?
 ok "  with no join afresh" $?
 grep "^sta " "$dir/ap2.out" | grep -i "$station" | grep "AKMSuiteSelector=00-0f-ac-$akm" | grep -q AUTHORIZED
 ok "  and hostapd on the second holds it by AKM $akm, let in" $?
+if [ "$way" = eap ]; then
+	sessions=$(grep -c 'RADIUS SRV: New session 0x[0-9a-f]* initialized' "$dir/out/radius" 2> /dev/null)
+	joined=$(grep -c '^station log: .*associated; 802.1X by' "$dir/sta.out")
+	again=$(grep -c '^station log: .*asked to log in again; 802.1X by' "$dir/sta.out")
+	finished=$(grep -c '^station log: .*802.1X succeeded' "$dir/sta.out")
+	[ "$joined" -eq 1 ]
+	ok "  with one login for the two, the join's ($joined)" $?
+	grep -q '^asked .*: OK' "$dir/ap2.out"
+	ok "asked by the second to log in again (the rig)" $?
+	[ "$again" -eq 1 ] && [ "$finished" -eq 2 ]
+	ok "  it did ($again; $finished logins done)" $?
+	[ "${sessions:-0}" -eq 2 ]
+	ok "  as the RADIUS server says: asked for those two and no more (${sessions:-0})" $?
+	grep '^sta ' "$dir/ap2.out" | tail -n 1 | grep -q AUTHORIZED
+	ok "  and the second holds it still, let in" $?
+fi
 # The longest gap between two pings answered, from the first answered after the join.
 gap=$(sed -n 's/^p \([0-9.]*\) .*/\1/p' "$dir/sta.out" |
 	awk 'NR > 1 && $1 - prev > worst { worst = $1 - prev } { prev = $1 } END { printf "%.1f", worst }')

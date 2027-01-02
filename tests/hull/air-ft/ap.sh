@@ -6,7 +6,9 @@
 # netcfgd's own default, `wpa2+wpa3`, with a `roaming_key`, offered as FT-SAE
 # beside SAE, FT-PSK and WPA2 (10.1113) -- FT-SAE's keys travel between the
 # access points, so the radio is bridged with the wire to the other, and the
-# bridge holds 192.168.77.HOST. Says its address and what netcfgd rendered,
+# bridge holds 192.168.77.HOST. WAY `eap` is bridged likewise, a `radius` access
+# point offered as FT-EAP (10.1212), the server a hostapd with no radio on HOST 1,
+# its log /out/radius. Says its address and what netcfgd rendered,
 # then every second the stations hostapd holds, while it changes; all of it to
 # /out/NAME as well, where tests/hull/air-ft/run.sh reads it.
 #
@@ -26,7 +28,7 @@ mkdir -p "$etc/secrets" "$run"
 printf '%s' correcthorse > "$etc/secrets/roam"
 printf '%s' 'a roaming key both access points hold' > "$etc/secrets/roaming"
 chmod 600 "$etc/secrets/roam" "$etc/secrets/roaming"
-if [ "$way" = sae ]; then
+if [ "$way" != psk ]; then
 	# The segment's card: under `(network none)` it is eth0, eth1 being up already as
 	# hull's own (measured 2026-12-24, when FT-SAE's keys crossed it: the second access
 	# point signed the transition with a PMK-R1 only the first could give it).
@@ -36,6 +38,33 @@ if [ "$way" = sae ]; then
 	done
 	echo "links: $(ip -br link | tr '\n' ' ')"
 	echo "lan=${lan:-none}"
+	login='psk = "@secret:roam"'
+	if [ "$way" = eap ]; then
+		login='radius { server = "192.168.77.1"; port = 18120; secret = "@secret:radius" }'
+		printf '%s' s3cret-shared > "$etc/secrets/radius"
+		chmod 600 "$etc/secrets/radius"
+	fi
+	if [ "$way" = eap ] && [ "$host" = 1 ]; then
+		mkdir -p /tmp/as
+		printf '0.0.0.0/0 s3cret-shared\n' > /tmp/as/clients
+		cat > /tmp/as/users <<'USERS'
+* TTLS
+"alice" TTLS-PAP "wonderland" [2]
+USERS
+		cat > /tmp/as/hostapd.conf <<'CONF'
+driver=none
+interface=as0
+ctrl_interface=/tmp/as/ctrl
+radius_server_clients=/tmp/as/clients
+radius_server_auth_port=18120
+eap_server=1
+eap_user_file=/tmp/as/users
+ca_cert=/payload/certs/ca.pem
+server_cert=/payload/certs/server.pem
+private_key=/payload/certs/server.key
+CONF
+		hostapd -d -t -B -P /tmp/as/pid -f /out/radius /tmp/as/hostapd.conf
+	fi
 	cat > "$etc/netcfgd.conf" <<CONF
 device br0 {
 	bridge { members = ["wlan0", "$lan"] }
@@ -52,7 +81,7 @@ access_point "roam" {
 	channel      = $channel
 	fast_roaming = true
 	roaming_key  = "@secret:roaming"
-	wifi { psk = "@secret:roam" }
+	wifi { $login }
 }
 CONF
 else
@@ -77,12 +106,23 @@ echo "rendered: $(grep -E '^(wpa_key_mgmt|ieee80211w|mobility_domain|nas_identif
 	"$run/hostapd/wlan0.conf" 2> /dev/null | tr '\n' ' ')"
 end=$(($(date +%s) + seconds))
 last=""
+held=0
+asked=""
 while [ "$(date +%s)" -lt "$end" ]; do
 	now=$(hostapd_cli -p "$run/hostapd" -i wlan0 all_sta 2> /dev/null |
 		grep -E '^[0-9a-f]{2}(:[0-9a-f]{2}){5}$|^flags=|^AKMSuiteSelector=' | tr '\n' ' ')
 	if [ "$now" != "$last" ]; then
 		echo "sta $(date +%s.%N) ${now:-none}"
 		last=$now
+	fi
+	# A station held ten seconds by the second access point, which it came to by a
+	# transition, is asked once to log in again (10.1213), as hostapd does every hour.
+	if [ "$way" = eap ] && [ "$host" != 1 ] && [ -z "$asked" ]; then
+		case "$now" in *AUTHORIZED*) held=$((held + 1)) ;; *) held=0 ;; esac
+		if [ "$held" -ge 10 ]; then
+			asked=${now%% *}
+			echo "asked $asked to log in again: $(hostapd_cli -p "$run/hostapd" -i wlan0 raw EAPOL_REAUTH "$asked" 2>&1 | tail -n 1)"
+		fi
 	fi
 	sleep 1
 done

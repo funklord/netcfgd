@@ -60,6 +60,12 @@ static const uint8_t beacon_psk_mfp[] = { 0x30, 0x18, 1, 0, 0, 0x0f, 0xac, 4, 1,
  * BIP-CMAC-128 left unsaid. */
 static const uint8_t beacon_sae[] = { 0x30, 0x18, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 2, 0, 0, 0x0f, 0xac,
 	8, 0, 0x0f, 0xac, 9, 0x80, 0 };
+/* 802.1X, 802.1X-SHA256 and FT-EAP, protected management frames capable, as netcfgd's own. */
+static const uint8_t beacon_eap[] = { 0x30, 0x1c, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 3, 0, 0, 0x0f, 0xac,
+	1, 0, 0x0f, 0xac, 5, 0, 0x0f, 0xac, 3, 0x80, 0 };
+/* FT-EAP with none. */
+static const uint8_t beacon_eap_bare[] = { 0x30, 0x14, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f,
+	0xac, 3, 0, 0 };
 /* Hash to element's RSNXE. */
 static const uint8_t rsnx_h2e[] = { 244, 1, 0x20 };
 static const uint8_t igtk[16] = { 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xeb, 0xec, 0xed, 0xee,
@@ -354,6 +360,41 @@ static const uint8_t gtk_a[16] = { 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa
 static const uint8_t gtk_b[16] = { 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xbb, 0xbc, 0xbd,
 	0xbe, 0xbf, 0xb0 };
 
+/* Logged in again on the association WPA holds with A, whose answer's FT element ASSOC_FT was
+ * (10.1213): the hierarchy made anew from the login's other key, and the 4-way by it. */
+static void logged_in_again(ncfg_wpa_t *wpa, const uint8_t *assoc_ft, size_t ft_length)
+{
+	static const uint8_t other[32] = { 0x77, 0x66 };
+	static const uint8_t anonce[32] = { 0x6b };
+	ncfg_ft_root_t       root;
+	ncfg_wpa_outcome_t   out;
+	point_keys_t         keys;
+	uint8_t              pmk_r1[32];
+	uint8_t              name[16];
+	uint8_t              data[400];
+	uint8_t              frame[800];
+	uint8_t              snonce[32];
+	size_t               length;
+
+	check(!ncfg_wpa_logged_in_again(wpa, other, NULL) &&
+	        ncfg_ft_root(&crypto, &way, other, ssid, sizeof(ssid) - 1u, mobility, r0kh, sizeof(r0kh) - 1u,
+	            station_mac, &root) &&
+	        ncfg_ft_r1(&crypto, &root, point_a, pmk_r1, name) && ncfg_wpa_logged_in_again(wpa, pmk_r1, name),
+	    "a login renewed makes another PMK-R1, which has a name");
+	length = point_frame(NULL, FIRST, anonce, NULL, 0, frame);
+	ncfg_wpa_receive(wpa, frame, length, &out);
+	memcpy(snonce, out.reply + 17, 32);
+	point_derive(other, point_a, snonce, anonce, &keys);
+	check(answer_signed(keys.ptk, &out) && memcmp(out.reply + 99 + 24, keys.r1_name, 16) == 0,
+	    "  message 2 is signed by it and says its name");
+	length = third_data(keys.r1_name, assoc_ft, ft_length, gtk_b, data);
+	length = point_frame(keys.ptk, THIRD, anonce, data, length, frame);
+	ncfg_wpa_receive(wpa, frame, length, &out);
+	check(answer_signed(keys.ptk, &out) && out.pairwise && memcmp(out.tk, keys.ptk + 32, 16) == 0,
+	    "  and message 3 installs its pairwise key");
+	ncfg_ft_root_forget(&root);
+}
+
 /* The first association with A: the association answer's FT element, the 4-way, and the
  * ways a message 3 may be altered. */
 static void first_association(ncfg_ft_root_t *root)
@@ -463,6 +504,9 @@ static void first_association(ncfg_ft_root_t *root)
 			wpa = copy;
 		}
 		ncfg_wpa_outcome_forget(&out);
+	}
+	if (way.akm == NCFG_WPA_AKM_FT_8021X) {
+		logged_in_again(&wpa, assoc_ft, ft_length);
 	}
 	ncfg_wpa_forget(&wpa);
 }
@@ -692,6 +736,11 @@ int main(void)
 		          sizeof(why)) &&
 		        management == 1,
 		    "a beacon offering FT-SAE is joined by it, management frames protected");
+		check(ncfg_wpa_offered_ft(beacon_eap, sizeof(beacon_eap), NCFG_WPA_AKM_FT_8021X, &management, why,
+		          sizeof(why)) && management == 1,
+		    "a beacon offering FT-EAP is joined by it, management frames protected where they can be (10.1212)");
+		check(ncfg_wpa_offered_ft(beacon_eap_bare, sizeof(beacon_eap_bare), NCFG_WPA_AKM_FT_8021X, &management, why,
+		          sizeof(why)) && management == 0, "  and as they come where they cannot");
 		check(!ncfg_wpa_offered_ft(beacon_psk, sizeof(beacon_psk), NCFG_WPA_AKM_FT_SAE, &management, why,
 		          sizeof(why)) &&
 		        strstr(why, "FT-SAE"),
@@ -720,6 +769,8 @@ int main(void)
 			    sizeof(beacon_psk_mfp), 0 },
 			{ "FT-SAE by hash to element", NCFG_WPA_AKM_FT_SAE, 1, beacon_sae, sizeof(beacon_sae), 1 },
 			{ "FT-SAE by hunting and pecking", NCFG_WPA_AKM_FT_SAE, 1, beacon_sae, sizeof(beacon_sae), 0 },
+			{ "FT-EAP, management frames protected", NCFG_WPA_AKM_FT_8021X, 1, beacon_eap, sizeof(beacon_eap), 0 },
+			{ "FT-EAP", NCFG_WPA_AKM_FT_8021X, 0, beacon_eap_bare, sizeof(beacon_eap_bare), 0 },
 		};
 		size_t at;
 

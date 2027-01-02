@@ -455,6 +455,26 @@ static void eap_handshake(void)
 	check(answered(&point, point.ptk, &out) && out.pairwise && memcmp(out.tk, point.ptk + 32, 16) == 0 &&
 	        out.group && out.gtk[0] == 0x66 && !out.management,
 	    "  message 3 gives the pairwise and the group key, and asks no management one");
+	/* Logged in again on the one association (10.1213): the 4-way after it is by the new key. */
+	{
+		uint8_t before[16];
+
+		memcpy(before, out.tk, sizeof(before));
+		memset(point.pmk, 0x4f, sizeof(point.pmk));
+		memset(point.anonce, 0x31, 32);
+		check(!ncfg_wpa_logged_in_again(&wpa, point.pmk, point.anonce) &&
+		        ncfg_wpa_logged_in_again(&wpa, point.pmk, NULL),
+		    "AKM 1: a login renewed gives another key, which has no name");
+		length = point_frame(&point, NULL, FIRST, NULL, 0, frame);
+		ncfg_wpa_receive(&wpa, frame, length, &out);
+		point_derive(&point, out.reply + 17);
+		check(answered(&point, point.ptk, &out), "  message 1 is answered by it");
+		length = point_frame(&point, point.ptk, THIRD, data,
+		    key_data(beacon_eap, sizeof(beacon_eap), 2, 0x67, data), frame);
+		ncfg_wpa_receive(&wpa, frame, length, &out);
+		check(answered(&point, point.ptk, &out) && out.pairwise && memcmp(out.tk, before, 16) != 0 &&
+		        memcmp(out.tk, point.ptk + 32, 16) == 0, "  and message 3 changes the pairwise key");
+	}
 
 	/* AKM 5: KDF-SHA256 and AES-CMAC, descriptor version 3, the IGTK required. */
 	point_sae = 3;

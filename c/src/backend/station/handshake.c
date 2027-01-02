@@ -26,20 +26,22 @@ static int by_sha1(unsigned akm)
 	return akm == NCFG_WPA_AKM_PSK || akm == NCFG_WPA_AKM_8021X;
 }
 
-/* Fast transition's AKMs (10.1112, 10.1113): keyed by its hierarchy, PMK-R1 the PMK. */
+/* Fast transition's AKMs (10.1112, 10.1113, 10.1212): keyed by its hierarchy, PMK-R1 the PMK. */
 static int by_ft(unsigned akm)
 {
-	return akm == NCFG_WPA_AKM_FT_PSK || akm == NCFG_WPA_AKM_FT_SAE;
+	return akm == NCFG_WPA_AKM_FT_PSK || akm == NCFG_WPA_AKM_FT_SAE || akm == NCFG_WPA_AKM_FT_8021X;
 }
 
 /* The key descriptor version an AKM's frames carry: 2, HMAC-SHA1 and AES, for WPA2's;
- * 3, AES-128-CMAC, for 802.1X-SHA256's and FT-PSK's (10.1112); 0, "as the AKM has it",
+ * 3, AES-128-CMAC, for 802.1X-SHA256's, FT-PSK's (10.1112) and FT-EAP's; 0, "as the AKM has it",
  * for SAE's, FT-SAE's (10.1113) and OWE's. */
 static uint16_t descriptor_of(unsigned akm)
 {
-	return by_sha1(akm)                                                     ? 2u
-	     : akm == NCFG_WPA_AKM_8021X_SHA256 || akm == NCFG_WPA_AKM_FT_PSK ? 3u
-	                                                                        : 0u;
+	if (by_sha1(akm)) {
+		return 2u;
+	}
+	return akm == NCFG_WPA_AKM_8021X_SHA256 || akm == NCFG_WPA_AKM_FT_PSK ||
+	        akm == NCFG_WPA_AKM_FT_8021X ? 3u : 0u;
 }
 
 /* Whether an exchange protects its management frames, so that message 3 has to carry the
@@ -550,6 +552,30 @@ int ncfg_wpa_begin_ft(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, const nc
 	memcpy(wpa->ft_element, ft, ft_length);
 	wpa->ft_element_length = ft_length;
 	explicit_bzero(asked, sizeof(asked));
+	return 1;
+}
+
+int ncfg_wpa_logged_in_again(ncfg_wpa_t *wpa, const uint8_t pmk[NCFG_WPA_PMK_LEN], const uint8_t *r1_name)
+{
+	/* In message 2's RSN element the name follows the capabilities and a count of one
+	 * (`ncfg_wpa_element_ft`). */
+	const size_t at = 24u;
+
+	if (by_ft(wpa->akm) != (r1_name != NULL) ||
+	    (r1_name && (wpa->asked_length < at + sizeof(wpa->ft_r1_name) ||
+	        !same_secret(wpa->asked + at, wpa->ft_r1_name, sizeof(wpa->ft_r1_name))))) {
+		return 0;
+	}
+	memcpy(wpa->pmk, pmk, NCFG_WPA_PMK_LEN);
+	if (r1_name) {
+		memcpy(wpa->asked + at, r1_name, sizeof(wpa->ft_r1_name));
+		memcpy(wpa->ft_r1_name, r1_name, sizeof(wpa->ft_r1_name));
+	}
+	/* What the key before began is nothing now. */
+	explicit_bzero(&wpa->begun, sizeof(wpa->begun));
+	wpa->has_begun = 0;
+	explicit_bzero(wpa->snonce, sizeof(wpa->snonce));
+	wpa->snonce_known = 0;
 	return 1;
 }
 

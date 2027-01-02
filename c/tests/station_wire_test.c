@@ -413,6 +413,15 @@ static void sae_messages(void)
 		ncfg_buf_free(&body);
 		ncfg_buf_free(&message);
 		ncfg_buf_init(&message, 0);
+		check(is(&message, ncfg_station_associate_ft_request(&message, &family, 7, &point, element, length, 3u, 0,
+		          18, err, sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
+		        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac03u) &&
+		        lacks(&attrs, NL80211_ATTR_USE_MFP) &&
+		        has_number(&attrs, NL80211_ATTR_WPA_VERSIONS, NL80211_WPA_VERSION_2),
+		    "FT-EAP's is by AKM 3, WPA2's");
+		ncfg_buf_free(&body);
+		ncfg_buf_free(&message);
+		ncfg_buf_init(&message, 0);
 		check(is(&message, ncfg_station_associate_ft_request(&message, &family, 7, &point, element, length, 9u, 0,
 		          19, err, sizeof(err)), NL80211_CMD_ASSOCIATE, &body, &attrs) &&
 		        has_number(&attrs, NL80211_ATTR_AKM_SUITES, 0x000fac09u) &&

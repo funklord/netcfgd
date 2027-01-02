@@ -7185,6 +7185,52 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1213 Asked to log in again, the station does {#station-login-renewed}
+
+Status:  settled 2027-01-02
+Decides: station-login-renewed
+
+An access point with logins asks a station it holds to log in again: hostapd every hour unless
+told otherwise, others when the server's Session-Timeout says. netcfgd's own station handed
+every frame to the key exchange, which passes an EAP packet over, so it never answered. **The
+access point then let it go**: measured against hostapd 2.10 asking every 6 s, the station was
+off the network within the 110 s the rig held it, by AKM 1, 5 and 3 alike. So on every such
+network the station dropped and joined again each hour, since 10.1105. wpa_supplicant, the
+default, always answered.
+
+- **The login in full, as at the join** (`log_in_again`), by the association held, and its key
+  for the 4-way the access point begins next. The keys in force carry traffic until then, and a
+  group key changed meanwhile is taken. Only an EAP request begins one.
+- **One that fails does not end the holding.** Nothing signs these frames, so anybody near can
+  ask; an access point that did ask, and refused, ends the association itself.
+- **After a fast transition the keys stay the transition's.** hostapd goes on with the PMK-R1
+  it was given, whatever the login says; at the first access point of the domain the hierarchy
+  is made anew from the login's key. Roams go on from whichever root the station holds.
+- `make hull-station` holds each of the three ways through two renewals on one association; wpa_test
+  and ft_test have the 4-way after one.
+- Left: roaming, its looks and 802.11v's requests wait while a login runs, a second or so, and
+  30 s at most where nobody finishes it.
+
+## 10.1212 netcfgd's own station roams by FT-EAP {#station-ft-eap}
+
+Status:  settled 2027-01-02
+Decides: station-ft-eap
+
+10.1211's other half: the station joined such a network by AKM 1 or 5 and asked the server at
+each roam. It takes AKM 3 first now, where an access point offers it in a mobility domain.
+
+- **XXKey is the second half of the MSK** (802.11-2020 12.7.1.7.3), the PMK the first, so EAP
+  runs after the association and the hierarchy is made then. The association answer's elements
+  are copied before it: they pointed into the buffer the kernel's next news is read into.
+- **Management frames are protected wherever the access point can**, as AKM 5 beside it
+  requires: FT-EAP to an access point without them is joined still, being no worse than AKM 1.
+- **It is not cached** (10.1139): a rejoin from nothing logs in, a move within the domain does
+  not.
+- `make hull-air-ft AIR_FT_WAYS=eap`, two of netcfgd's access points and one RADIUS server on
+  an air of hull's: the walk is one transition, 0.3 s and 1.3 s without a ping in two runs, and
+  the server is asked for the join alone. `make hull-station` has AKM 3 beside 1 and 5,
+  protected, and alone without protection. Not tried against another vendor's access points.
+
 ## 10.1211 Fast roaming where stations log in: FT-EAP {#ft-eap}
 
 Status:  settled 2027-01-02

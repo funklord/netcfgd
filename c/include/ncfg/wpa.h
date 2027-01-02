@@ -83,6 +83,9 @@ typedef struct {
 /* And by SAE (10.1113): AKM 9, SAE's PMK as the key hierarchy's XXKey, its frames of
  * descriptor version 0, as SAE's are, and management frames protected always. */
 #define NCFG_WPA_AKM_FT_SAE 9u
+/* And by 802.1X (10.1212): AKM 3, the second 32 bytes of EAP's MSK as XXKey, its frames of
+ * descriptor version 3, and management frames protected wherever the access point can. */
+#define NCFG_WPA_AKM_FT_8021X 3u
 /* An RSN extension element whole, as SAE's hash to element says it: id, length, a byte. */
 #define NCFG_WPA_RSNX_MAX 8u
 /* A management group key, BIP-CMAC-128's: 16 bytes, numbered 4 or 5. */
@@ -210,7 +213,7 @@ typedef struct {
 	int                      has_keys;
 	uint8_t                  group[4][NCFG_WPA_TK_LEN];
 	int                      has_group[4];
-	unsigned                 akm;      /* NCFG_WPA_AKM_*: PSK, SAE, OWE, 8021X, 8021X_SHA256, FT_PSK or FT_SAE */
+	unsigned                 akm;      /* NCFG_WPA_AKM_*: PSK, SAE, OWE, 8021X, 8021X_SHA256 or an FT_ */
 	int                      protect;  /* management frames protected: message 3 carries their key */
 	uint8_t                  management[2][NCFG_WPA_IGTK_LEN]; /* by number, 4 and 5 */
 	int                      has_management[2];
@@ -288,6 +291,14 @@ int ncfg_wpa_begin_ft(ncfg_wpa_t *wpa, const ncfg_wpa_crypto_t *crypto, const nc
     const uint8_t pmk_r1[NCFG_WPA_PMK_LEN], const uint8_t r1_name[16], const uint8_t own[6],
     const uint8_t theirs[6], const uint8_t *seen, size_t seen_length, const uint8_t mobility[5],
     const uint8_t *ft, size_t ft_length);
+
+/*
+ * Logged in again on the association held (10.1213): PMK is the key from now on, for the 4-way
+ * the access point begins next, and R1_NAME its name where the AKM is a fast transition's (the
+ * PMK then PMK-R1), else NULL. The keys in force stay until that exchange changes them, and
+ * the replay counter is the association's still. 1, or 0 where R1_NAME is not as the AKM has it.
+ */
+int ncfg_wpa_logged_in_again(ncfg_wpa_t *wpa, const uint8_t pmk[NCFG_WPA_PMK_LEN], const uint8_t *r1_name);
 
 /*
  * After a fast transition to THEIRS (10.1112): its keys in force without a 4-way, KEYS
