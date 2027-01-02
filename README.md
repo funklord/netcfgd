@@ -48,8 +48,8 @@ with `ncfg plan` surviving into the smallest build. **Not there yet**, said
 once: of the network-wide half, applying a change on many machines at the same
 moment is there (`ncfg together`), and so is what they share, carried by fuzznet,
 which every netcfgd is a node of and serves (`ncfg config publish`, `ncfg config
-compare`); a host takes it where it compiles with its own, and nothing yet repairs
-one that refuses; RESTCONF, for sites
+compare`); a host takes it where it compiles with its own, and one that cannot raises an
+alarm that says why and keeps the last it took; RESTCONF, for sites
 that want a standard northbound interface, comes last; the interfaces are not
 frozen; and nothing here has been released or proven on
 real hardware for long. [project.md](project.md) section 10 tracks exactly

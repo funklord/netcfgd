@@ -1,3 +1,24 @@
+netcfgd (0.99-005) unstable; urgency=medium
+
+  * `ncfg explain slow`, and "Why is the internet slow?" in the window's
+    help: two seconds' look at the cable, the Wi-Fi, the router and the name
+    server, answered in plain words.
+  * Wi-Fi is turned on and off from the command line, `ncfg wifi on` and
+    `off`, and from the window and the tray.
+  * A wrong Wi-Fi password is said to be wrong, and asked for again.
+  * Mobile data on another operator's network is pointed out, and refused
+    where the modem's block has `roaming = false`.
+  * A desktop's own network menu turns Wi-Fi on and off, joins a network it
+    has not seen before, and shows which connection is the main one.
+  * The window leaves the reason it left another machine up to be read, and
+    the tray says by a notification why a network was not joined.
+  * A desktop's menu asks for a Wi-Fi password on the desktop of who wants
+    it. With two people logged in it could stand on the other's, and an
+    account with no rights here could hold every such join up.
+  * A fuzznet node starts without reading its whole store.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 02 Jan 2027 02:31:47 +0100
+
 netcfgd (0.99-004) unstable; urgency=medium
 
   * Going back to another network manager, `netcfgd_select.sh back`, takes

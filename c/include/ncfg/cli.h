@@ -112,7 +112,7 @@
  * an address -- rather than restating the string and agreeing with itself.
  */
 /* VERSION's, which `make version-check` holds this to. */
-#define NCFG_CLI_VERSION   "0.99-004"
+#define NCFG_CLI_VERSION   "0.99-005"
 #define NCFG_CLI_COPYRIGHT "Copyright (C) 2026 Nabeel Sowan <nabeel@vibes.se>"
 
 /* ------------------------------------------------------------------------ *

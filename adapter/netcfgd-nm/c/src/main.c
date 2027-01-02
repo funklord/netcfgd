@@ -24,7 +24,7 @@
 #include <string.h>
 
 /* VERSION's, which the top `make version-check` holds this to. */
-#define NETCFGD_NM_VERSION "0.99-004"
+#define NETCFGD_NM_VERSION "0.99-005"
 
 #define NMC_BUS_NAME     "org.freedesktop.NetworkManager"
 #define NMC_MANAGER_PATH "/org/freedesktop/NetworkManager"
