@@ -346,11 +346,13 @@ static int roaming_lines(ncfg_hostapd_lines_t *lines, const ncfg_access_point_t 
 	char              key[NCFG_SHA256_HEX_SIZE];
 	size_t            at;
 	size_t            used;
-	int               sae = strstr(ncfg_access_point_key_mgmt(access_point), "FT-SAE") != NULL;
+	const int         logins = ncfg_access_point_roams_logins(access_point);
+	const int         handed = logins ||
+	    strstr(ncfg_access_point_key_mgmt(access_point), "FT-SAE") != NULL;
 	int               ok;
 
 	ncfg_access_point_mobility_domain(access_point, domain);
-	if (!sae) {
+	if (!handed) {
 		(void)snprintf(holder, sizeof(holder), "netcfgd-%s", domain);
 		return add_line(lines, "mobility_domain", domain, 0) &&
 		    add_line(lines, "nas_identifier", holder, 0) &&
@@ -371,8 +373,11 @@ static int roaming_lines(ncfg_hostapd_lines_t *lines, const ncfg_access_point_t 
 	ok = add_line(lines, "mobility_domain", domain, 0) &&
 	    add_line(lines, "nas_identifier", holder, 0) &&
 	    /* For the WPA2 clients of transition mode, which still roam by
-	     * deriving locally. */
-	    add_line(lines, "ft_psk_generate_local", "1", 0) &&
+	     * deriving locally. A login has nothing to derive from, and its keys
+	     * are let go after the twelve hours hostapd keeps a login for anyway,
+	     * not its fourteen days: the server is who says somebody is out. */
+	    (logins ? add_line(lines, "ft_r0_key_lifetime", "43200", 0) :
+	        add_line(lines, "ft_psk_generate_local", "1", 0)) &&
 	    add_line(lines, "ft_over_ds", "0", 0) &&
 	    add_line(lines, "r0kh", r0kh, 1) &&
 	    add_line(lines, "r1kh", r1kh, 1);
@@ -421,17 +426,17 @@ int ncfg_hostapd_config(const ncfg_access_point_t *access_point,
 	/* Before anything is rendered, for the reason the passphrase is refused:
 	 * an access point up and offering FT-SAE it cannot complete fails every
 	 * WPA3 roam with nothing to say why. */
-	if (access_point->fast_roaming &&
+	if (access_point->fast_roaming && (ncfg_access_point_roams_logins(access_point) ||
 	    strstr(ncfg_access_point_key_mgmt(access_point) ?
-	    ncfg_access_point_key_mgmt(access_point) : "", "FT-SAE")) {
+	    ncfg_access_point_key_mgmt(access_point) : "", "FT-SAE"))) {
 		if (!roaming_key) {
 			return refuse(NCFG_HOSTAPD_MISSING_ROAMING_KEY, why, err, err_size,
-			    "this access point roams WPA3 clients fast and no `roaming_key` was "
+			    "this access point hands its clients' keys on to roam fast and no `roaming_key` was "
 			    "resolved");
 		}
 		if (!local->address) {
 			return refuse(NCFG_HOSTAPD_MISSING_ADDRESS, why, err, err_size,
-			    "this access point roams WPA3 clients fast, which names it by its radio's "
+			    "this access point hands its clients' keys on, which names it by its radio's "
 			    "address, and the address was not known");
 		}
 	}

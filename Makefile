@@ -2527,7 +2527,7 @@ hull_image = stamp=$(HULL_SPEC_DIR)/$(1).sha256; mkdir -p $(HULL_SPEC_DIR); \
 # `(backend vm)`, and a spec that changes that wants its own bound.
 hull: hull-hwsim hull-sandbox hull-resolved hull-openrc hull-natcap hull-wire hull-delegation \
       hull-delegation-lossy hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-modem hull-mesh hull-wds \
-      hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-ap-button hull-share hull-slaac \
+      hull-roam-sae hull-roam-eap hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-ap-button hull-share hull-slaac \
       hull-upnp hull-openwrt hull-openwrt-select hull-radius hull-login hull-biglist
 
 # DHCPv6 prefix delegation across a wire, on the harness `hull-wire` proved.
@@ -3341,6 +3341,22 @@ hull-station:
 	sed 's/^/station: /' tests/hull/station/verdict/station; \
 	grep -q '^VERDICT ok' tests/hull/station/verdict/station
 
+# And with logins (10.1211): the same two machines asking one RADIUS server, which must
+# not be asked again for a roam. The regdom rig's image.
+hull-roam-eap:
+	@$(MAKE) --no-print-directory -C c
+	@$(call hull_says,netcfgd/regdom)
+	@$(call hull_image,regdom)
+	@rm -f tests/hull/roam-eap/verdict/roam-eap
+	@$(call hull_verdict,tests/hull/roam-eap/verdict)
+	@timeout -k 30 $(HULL_TIMEOUT) $(HULL) run -f tests/hull/roam-eap/hull.conf || true
+	@if [ ! -f tests/hull/roam-eap/verdict/roam-eap ]; then \
+		echo "roam-eap: the payload left no verdict, so it never ran"; \
+		exit 1; \
+	fi; \
+	sed 's/^/roam-eap: /' tests/hull/roam-eap/verdict/roam-eap; \
+	grep -q '^VERDICT ok' tests/hull/roam-eap/verdict/roam-eap
+
 # WPA3 fast roaming (10.587): two access points, each run by its own netcfgd
 # in its own namespace and bridge, the bridges joined by a veth, and a station
 # that joins one by SAE and roams to the other by FT. The regdom rig's image.
@@ -3822,7 +3838,7 @@ hull-clean:
 	done
 	@rmdir $(DIST)/hull 2>/dev/null || true
 
-.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-air-walk-control hull-air-ft hull-air-advice hull-air-pmksa hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-ap-button hull-share hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
+.PHONY: apk-tools openwrt-apk hull hull-radius hull-phone-back hull-phone-update hull-login hull-hwsim hull-sandbox hull-openrc hull-natcap hull-regdom hull-regdom-heard hull-roam hull-air-roam hull-air-walk hull-air-walk-control hull-air-ft hull-air-advice hull-air-pmksa hull-modem hull-mesh hull-wds hull-station hull-roam-sae hull-roam-eap hull-steer hull-width hull-six hull-dhcp-server hull-ap-lease hull-ap-button hull-share hull-slaac hull-link-modes hull-bond-boot hull-rescue hull-takeover hull-takeover-openrc hull-firewall-import hull-home hull-home-hands-on hull-systemd-takeover hull-storage-ring hull-upnp hull-openwrt hull-openwrt-select hull-openwrt-ipsec hull-mips hull-malta hull-linkit hull-armsr hull-resolved hull-suspend hull-image hull-clean
 
 # WHICH BUILD THE SCRIPTS DRIVE
 #   Every script under `tests/live/` takes its pair of binaries from one

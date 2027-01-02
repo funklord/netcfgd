@@ -620,17 +620,18 @@ void ncfg_plan_access_point_warn(ncfg_builder_t *builder)
 	}
 
 	/*
-	 * **Nor does FT-SAE's key exchange.** hostapd hands a WPA3 station's keys
+	 * **Nor does FT-SAE's key exchange, or FT-EAP's.** hostapd hands such a station's keys
 	 * to the next access point over the bridge it is in, as Ethernet frames
 	 * of its own (RRB); a radio in none sends them to its own stations and no
-	 * other access point hears, so a WPA3 roam is never a fast one.
+	 * other access point hears, so its roam is never a fast one.
 	 */
 	for (i = 0; i < builder->desired->access_point_count; i++) {
 		const ncfg_access_point_t *point = &builder->desired->access_points[i];
 		const ncfg_device_t       *device;
 		const char                *key_mgmt = ncfg_access_point_key_mgmt(point);
+		const int                  logins = ncfg_access_point_roams_logins(point);
 
-		if (!point->device || !key_mgmt || !strstr(key_mgmt, "FT-SAE")) {
+		if (!point->device || !key_mgmt || (!logins && !strstr(key_mgmt, "FT-SAE"))) {
 			continue;
 		}
 		device = ncfg_plan_device(builder->desired, point->device);
@@ -638,10 +639,11 @@ void ncfg_plan_access_point_warn(ncfg_builder_t *builder)
 			continue;
 		}
 		ncfg_plan_warnf(builder->plan, point->device,
-		    "access point `%s` roams WPA3 clients fast (`roaming_key`) and `%s` is in no "
+		    "access point `%s` roams %s clients fast (`roaming_key`) and `%s` is in no "
 		    "bridge, so the keys it hands the other access points go nowhere they listen "
-		    "and a WPA3 roam is a full handshake. Put `%s` in the LAN's bridge",
-		    point->id, point->device, point->device);
+		    "and %s. Put `%s` in the LAN's bridge", point->id, logins ? "its" : "WPA3",
+		    point->device, logins ? "every roam is a login" : "a WPA3 roam is a full handshake",
+		    point->device);
 	}
 
 	for (i = 0; i < builder->desired->access_point_count; i++) {
@@ -1089,7 +1091,8 @@ int ncfg_plan_access_point_restart_identity(ncfg_builder_t *builder,
 		        (point->security.radius.client_ca ?
 		            "access_point.wifi.login.certificate or client_ca" :
 		            "access_point.wifi.login.certificate") :
-		    point->security.kind == NCFG_SECURITY_RADIUS ? "access_point.wifi.radius.secret" :
+		    point->security.kind == NCFG_SECURITY_RADIUS ? (ncfg_access_point_roams_logins(point) ?
+		        "access_point.wifi.radius.secret or roaming_key" : "access_point.wifi.radius.secret") :
 		    point->roaming_key && point->fast_roaming ?
 		        "access_point.wifi.psk or roaming_key" : "access_point.wifi.psk";
 		(void)snprintf(desired, sizeof(desired), "the secret store's");

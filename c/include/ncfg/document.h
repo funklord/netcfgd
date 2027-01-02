@@ -2704,6 +2704,10 @@ const char *ncfg_security_key_mgmt(const ncfg_security_t *security);
  */
 const char *ncfg_access_point_key_mgmt(const ncfg_access_point_t *point);
 
+/* Whether it hands the keys of a login to the network's other access points, so that a
+ * station roams without its RADIUS server being asked again (FT-EAP, 10.1211). */
+int ncfg_access_point_roams_logins(const ncfg_access_point_t *point);
+
 /*
  * hostapd's `vlan_file` for an access point whose RADIUS server may send a
  * VLAN (10.949): `ID RADIO.ID BRIDGE` a line, "" where there are none. In

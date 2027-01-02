@@ -1636,7 +1636,27 @@ static void access_point_cases(void)
 	    "  and on a network joined rather than offered");
 	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n\tfast_roaming = true\n"
 	    "\twifi { radius { server = \"192.0.2.5\"\n secret = \"@secret:r\" } }\n}\n",
-	    "fast roaming", "  and fast roaming, which this build gives PSK networks only");
+	    "under a key they share", "  and fast roaming with no key to hand the logins' on under");
+	document = compiles("access_point \"Office\" {\n\tdevice = \"wlan0\"\n\tfast_roaming = true\n"
+	    "\troaming_key = \"@secret:roam\"\n"
+	    "\twifi { radius { server = \"192.0.2.5\"\n secret = \"@secret:r\" } }\n}\n",
+	    "  which with one it takes (10.1211)");
+	if (document) {
+		check(strcmp(ncfg_access_point_key_mgmt(&document->access_points[0]),
+		    "WPA-EAP WPA-EAP-SHA256 FT-EAP") == 0, "    offering FT-EAP beside the rest");
+		ncfg_document_free(document);
+	}
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n"
+	    "\troaming_key = \"@secret:roam\"\n"
+	    "\twifi { radius { server = \"192.0.2.5\"\n secret = \"@secret:r\" } }\n}\n",
+	    "it would not use", "  but not the key alone");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n\tfast_roaming = true\n"
+	    "\troaming_key = \"@secret:roam\"\n"
+	    "\twifi { login { certificate = \"@secret:office-cert\" } }\n}\n",
+	    "it would not use", "  nor for logins checked on this machine");
+	refuses("access_point \"Office\" {\n\tdevice = \"wlan0\"\n\tfast_roaming = true\n"
+	    "\twifi { login { certificate = \"@secret:office-cert\" } }\n}\n",
+	    "after it was taken away", "    which says why");
 
 	/* 10.954: an access point whose logins FreeRADIUS on this host takes and
 	 * fuzznet decides -- a certificate and VLANs, no server of its own. */

@@ -354,6 +354,12 @@ const char *ncfg_psk_proto_key_mgmt(int proto)
 	}
 }
 
+int ncfg_access_point_roams_logins(const ncfg_access_point_t *point)
+{
+	return point && point->fast_roaming && point->roaming_key &&
+	    point->security.kind == NCFG_SECURITY_RADIUS;
+}
+
 const char *ncfg_access_point_key_mgmt(const ncfg_access_point_t *point)
 {
 	if (!point) {
@@ -363,11 +369,14 @@ const char *ncfg_access_point_key_mgmt(const ncfg_access_point_t *point)
 	 * so what the other bands offer beside WPA3 is left out. */
 	if (point->band && strcmp(point->band, BAND_6) == 0) {
 		if (ncfg_security_is_enterprise(&point->security)) {
-			return "WPA-EAP-SHA256";
+			return ncfg_access_point_roams_logins(point) ? "WPA-EAP-SHA256 FT-EAP" : "WPA-EAP-SHA256";
 		}
 		if (point->security.kind == NCFG_SECURITY_PSK) {
 			return point->fast_roaming && point->roaming_key ? "SAE FT-SAE" : "SAE";
 		}
+	}
+	if (ncfg_access_point_roams_logins(point)) {
+		return "WPA-EAP WPA-EAP-SHA256 FT-EAP";
 	}
 	if (point->fast_roaming && point->security.kind == NCFG_SECURITY_PSK) {
 		/* FT-SAE only with a key to carry SAE's keys between access points;

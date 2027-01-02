@@ -7185,6 +7185,32 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1211 Fast roaming where stations log in: FT-EAP {#ft-eap}
+
+Status:  settled 2027-01-02
+Decides: ft-eap
+
+A station that logs in asks the RADIUS server again at every access point it roams to, some
+eight messages through a server that may be in another town: the gap that drops a call. It was
+refused, for want of a way to hand the login's keys on. FT-SAE's way is one (10.587): `fast_roaming
+= true` with a `roaming_key` now works beside a `radius` block, and nothing else is asked for.
+
+- **The server is asked once and not for a roam**, and the station's VLAN and its user's name go
+  with the keys, so it is in its own bridge on the next access point and `ncfg wifi clients`
+  there says who it is. hostapd carries both; the rig holds it to them, since a roam that lost
+  the VLAN would put a station on the wrong network.
+- **The keys are let go after twelve hours**, which is how long hostapd keeps a login for
+  anyway; its own default for these is fourteen days. Somebody the server would no longer let
+  in is out within that, or within the server's Session-Timeout where it gives one.
+- **Refused for a `login` block** (10.954). Its server is on the access point itself, so a login
+  takes a moment and nothing crosses a town, and a key handed on would let somebody back in
+  whose login had been taken away, which 10.958 puts off at once.
+- A radio in no bridge is warned of, as for WPA3, and a changed key restarts the access point.
+
+**Proved**: `make hull-roam-eap`, two machines and one server: four answers for the association,
+none for the roam, VLAN 10 and alice on both; and with another `roaming_key` on the second, the
+server asked again. **Not tried** against another vendor's access points or a real server.
+
 ## 10.1210 Some ports of an IPv4 address: MAP-E and lightweight 4over6 {#shared-address}
 
 Status:  settled 2027-01-02
@@ -17530,7 +17556,7 @@ needs, whether the access point asks a site's server or a netcfgd beside it:
   `eap`, the other end of the exchange, and a `radius` block on a `network`
   is refused by name; so are a hostname, a prefix, a missing or literal
   secret, port 0, a second block, a `psk` beside it, and fast roaming
-  (FT-EAP needs key holders shared between access points, not built). The
+  (until 10.1211). The
   supplicant refuses a station handed `radius` some other way rather than
   let its `default` arm make it OWE.
 - **hostapd** is the authenticator only: `ieee8021x=1`, `wpa=2`,

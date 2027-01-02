@@ -82,7 +82,7 @@ default; **systemd-networkd**, often fed by **netplan**; **ifupdown** and
   connection. netcfgd configures the box at the other end with the same
   language and the same plan -- access points with station allow and
   deny lists that name shared host lists and manufacturer prefixes, fast
-  roaming between access points (802.11r, by FT-PSK or FT-SAE) with
+  roaming between access points (802.11r, by FT-PSK, FT-SAE or FT-EAP) with
   neighbour reports telling a station where the others are (802.11k) and
   steering that moves weak stations on and strong ones to 5 GHz
   (802.11v), 802.11s mesh, four-address repeaters, NAT and port
@@ -171,7 +171,7 @@ netcfgd speaks netlink directly — there is no `ip` invocation anywhere.
 | enterprise (802.1X) | PEAP, TTLS, TLS and PWD, with identity, anonymous identity, CA and client certificates, and a phase-2 method |
 | hidden networks | `hidden = true` |
 | several saved networks | each its own `network` block; the supplicant picks which to join, and `metric` ranks them -- lower wins |
-| access point | share the internet over wifi in one step, for the household or for guests who reach nothing else (`ncfg wifi share`), or run one with `hostapd` as you say it: SSID, channel, band, regulatory domain, hidden, and a station allow or deny list -- exact addresses, shared `host_list`s, and on a deny list manufacturer (OUI) prefixes, which netcfgd expands into the stations it sees because hostapd cannot hold one. Fast roaming between access points (802.11r, by FT-PSK or FT-SAE), neighbour reports naming the others (802.11k) -- this machine's found, another machine's declared by BSSID and channel -- steering (802.11v) that asks weak stations to move and moves strong 2.4 GHz ones to this machine's 5 GHz access point, and four-address stations for a repeater. 802.11n wherever the radio has it, which netcfgd reads from the kernel, and on 5 GHz 802.11ac at 80 MHz, or 40, as the radio and the channel allow, and 160 MHz when asked for; and 802.11ax wherever the radio and this machine's hostapd both have it |
+| access point | share the internet over wifi in one step, for the household or for guests who reach nothing else (`ncfg wifi share`), or run one with `hostapd` as you say it: SSID, channel, band, regulatory domain, hidden, and a station allow or deny list -- exact addresses, shared `host_list`s, and on a deny list manufacturer (OUI) prefixes, which netcfgd expands into the stations it sees because hostapd cannot hold one. Fast roaming between access points (802.11r, by FT-PSK, FT-SAE or FT-EAP), neighbour reports naming the others (802.11k) -- this machine's found, another machine's declared by BSSID and channel -- steering (802.11v) that asks weak stations to move and moves strong 2.4 GHz ones to this machine's 5 GHz access point, and four-address stations for a repeater. 802.11n wherever the radio has it, which netcfgd reads from the kernel, and on 5 GHz 802.11ac at 80 MHz, or 40, as the radio and the channel allow, and 160 MHz when asked for; and 802.11ax wherever the radio and this machine's hostapd both have it |
 | mesh and repeater | an 802.11s `mesh` a radio joins, and a station radio in four-address mode behind a bridge |
 | scanning | `ncfg wifi scan` lists what is in range, with signal and security |
 | joining and leaving | `ncfg wifi connect ID` and `ncfg wifi disconnect`, keeping the configuration either way; `ncfg wifi off` and `on` for every radio, as flight mode does |

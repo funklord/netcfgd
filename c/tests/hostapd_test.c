@@ -390,6 +390,41 @@ static void fast_roaming_carries_sae_keys_under_a_roaming_key(void)
 }
 
 /*
+ * FT-EAP (10.1211): a login's keys handed on the same way, and let go when hostapd would
+ * forget the login itself.
+ */
+static void fast_roaming_carries_logins_keys(void)
+{
+	ncfg_access_point_t        point = point_of(NCFG_SECURITY_RADIUS, NCFG_PSK_PROTO_WPA2);
+	ncfg_secret_ref_t          key = { NCFG_SECRET_PROVIDER_FILE, (char *)(void *)"roam" };
+	const ncfg_hostapd_local_t local = { "br0", "02:00:00:AB:01:00", 0, { 0, 0, 0, 0, 0, 0, 0, 0 } };
+	ncfg_hostapd_lines_t       lines;
+	char                       message[NCFG_ERROR_MAX];
+
+	point.security.radius.server = (char *)(void *)"192.0.2.5";
+	point.fast_roaming = 1;
+	point.roaming_key = &key;
+	if (!ncfg_hostapd_config(&point, &local, "/run", "shared", "roamingsecret", &lines, NULL,
+	    message, sizeof(message))) {
+		printf("  %s\n", kept(message));
+		check(0, "a RADIUS access point with fast roaming renders");
+		return;
+	}
+	check_text(ncfg_hostapd_value_of(&lines, "wpa_key_mgmt"), "WPA-EAP WPA-EAP-SHA256 FT-EAP",
+	    "a RADIUS network with a roaming key offers FT-EAP beside the rest");
+	check_text(ncfg_hostapd_value_of(&lines, "nas_identifier"), "netcfgd-8498-020000ab0100",
+	    "  each access point named by its radio");
+	check(ncfg_hostapd_value_of(&lines, "r0kh") && ncfg_hostapd_value_of(&lines, "r1kh"),
+	    "  handing the keys on");
+	check_text(ncfg_hostapd_value_of(&lines, "ft_r0_key_lifetime"), "43200",
+	    "  for twelve hours and not fourteen days");
+	check(!ncfg_hostapd_value_of(&lines, "ft_psk_generate_local"), "  with no passphrase to derive from");
+	ncfg_hostapd_lines_free(&lines);
+	(void)refused_on(&point, &local, "shared", NULL, NCFG_HOSTAPD_MISSING_ROAMING_KEY,
+	    "  and refused where the key was not resolved");
+}
+
+/*
  * Fast roaming: 802.11r by FT-PSK, each line as the two-access-point hwsim
  * experiment of 10.587 found hostapd needs it.
  *
@@ -2034,6 +2069,7 @@ int main(void)
 	owe_needs_no_secret();
 	fast_roaming_is_ft_psk_derived_where_it_runs();
 	fast_roaming_carries_sae_keys_under_a_roaming_key();
+	fast_roaming_carries_logins_keys();
 	a_repeater_s_interface_joins_the_radio_s_bridge();
 	an_ssid_that_is_not_text_survives_as_hex();
 	the_band_follows_the_channel_when_nothing_says_otherwise();

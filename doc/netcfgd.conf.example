@@ -1445,7 +1445,9 @@
 #     so access points netcfgd runs agree without being told; state
 #     `mobility_domain` only to join another vendor's, using the four hex
 #     digits they show.
-#   - It needs a `psk` network. WPA2 clients roam fast with nothing more.
+#   - It needs a `psk` network, or a `radius` one with a `roaming_key` (the next
+#     point), whose clients then log in once and not at every access point.
+#     WPA2 clients of a `psk` network roam fast with nothing more.
 #   - WPA3 clients roam fast only with a `roaming_key`: SAE's keys come out of
 #     each association, so the access points hand them to each other over the
 #     LAN under a key they share. The same secret on every access point of the

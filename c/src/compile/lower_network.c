@@ -1669,6 +1669,9 @@ static void access_point_free(ncfg_access_point_t *access_point)
 
 int ncfg_can_roam_fast(const ncfg_access_point_t *point)
 {
+	if (point->security.kind == NCFG_SECURITY_RADIUS) {
+		return point->roaming_key != NULL;
+	}
 	return point->security.kind == NCFG_SECURITY_PSK &&
 	    ((point->security.psk.proto != NCFG_PSK_PROTO_WPA3 &&
 	         !(point->band && strcmp(point->band, "6") == 0)) || point->roaming_key);
@@ -1676,8 +1679,9 @@ int ncfg_can_roam_fast(const ncfg_access_point_t *point)
 
 int ncfg_roaming_key_serves(const ncfg_access_point_t *point)
 {
-	return point->fast_roaming && point->security.kind == NCFG_SECURITY_PSK &&
-	    point->security.psk.proto != NCFG_PSK_PROTO_WPA2;
+	return ncfg_access_point_roams_logins(point) || (point->fast_roaming &&
+	    point->security.kind == NCFG_SECURITY_PSK &&
+	    point->security.psk.proto != NCFG_PSK_PROTO_WPA2);
 }
 
 int ncfg_is_mobility_domain(const char *text)
@@ -1733,6 +1737,11 @@ static int check_join_button(ncfg_lower_ctx_t *ctx, const ncfg_access_point_t *p
  * be fast roaming offered to nobody. An open or OWE network has no passphrase
  * to derive from.
  *
+ * **A `radius` network's keys come out of each login**, so they are handed over under a
+ * `roaming_key` as well (FT-EAP, 10.1211). A `login` network's is refused: its server is on
+ * this machine, so a login per access point costs little, and a key handed on would let
+ * somebody back in whose login has been taken away.
+ *
  * A `roaming_key` where it carries nothing is refused for the reason a stray
  * mobility domain is: without fast roaming, or on WPA2 alone, where FT-PSK
  * needs no key, it is a setting that would do nothing.
@@ -1749,8 +1758,8 @@ static int check_fast_roaming(ncfg_lower_ctx_t *ctx, const ncfg_access_point_t *
 		ncfg_diag(ctx, key_span,
 		    "access point `%s` names a `roaming_key` it would not use: the key carries "
 		    "WPA3 clients' keys between access points for fast roaming, so it needs "
-		    "`fast_roaming = true` and a `proto` with WPA3 in it -- WPA2 clients roam fast "
-		    "without one", point->id);
+		    "`fast_roaming = true` and a `proto` with WPA3 in it, or `radius` -- WPA2 clients "
+		    "roam fast without one", point->id);
 		return 0;
 	}
 	if (point->mobility_domain && !point->fast_roaming) {
@@ -1763,11 +1772,26 @@ static int check_fast_roaming(ncfg_lower_ctx_t *ctx, const ncfg_access_point_t *
 	if (!point->fast_roaming) {
 		return 1;
 	}
-	if (point->security.kind != NCFG_SECURITY_PSK) {
+	if (point->security.kind == NCFG_SECURITY_LOGIN) {
+		ncfg_diag(ctx, roaming_span,
+		    "access point `%s` asks for fast roaming on a network with a `login`: each access "
+		    "point checks a login itself, in a moment, and one handed on between them would "
+		    "still work after it was taken away. Remove `fast_roaming`", point->id);
+		return 0;
+	}
+	if (point->security.kind != NCFG_SECURITY_PSK && point->security.kind != NCFG_SECURITY_RADIUS) {
 		ncfg_diag(ctx, roaming_span,
 		    "access point `%s` asks for fast roaming on a network with no passphrase; it "
 		    "is built for `psk` networks, where each access point derives the roaming "
-		    "keys from the passphrase", point->id);
+		    "keys from the passphrase, and for `radius` ones", point->id);
+		return 0;
+	}
+	if (!ncfg_can_roam_fast(point) && point->security.kind == NCFG_SECURITY_RADIUS) {
+		ncfg_diag(ctx, roaming_span,
+		    "access point `%s` asks for fast roaming on a `radius` network with no "
+		    "`roaming_key`: the keys come out of each login, so the access points hand them to "
+		    "each other over the LAN under a key they share. Add `roaming_key = "
+		    "\"@secret:NAME\"`, the same on every access point of the network", point->id);
 		return 0;
 	}
 	if (!ncfg_can_roam_fast(point)) {
