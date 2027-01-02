@@ -1120,7 +1120,6 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	password = new QLineEdit(this);
 	password->setObjectName(QStringLiteral("device_password"));
 	password->setEchoMode(QLineEdit::PasswordEchoOnEdit);
-	password->setPlaceholderText(QStringLiteral("the password, or @secret:NAME"));
 	form->addRow(QStringLiteral("password"), password);
 
 	service = new QLineEdit(this);
@@ -1697,6 +1696,9 @@ void ncfg_device_dialog::kind_changed()
 	group->setPlaceholderText(chosen == QLatin1String("openconnect")
 	        ? tr("only where the sign-in asks for one")
 	        : QStringLiteral("a group -- blank leaves it to root"));
+	password->setPlaceholderText(chosen == QLatin1String("openconnect")
+	        ? tr("blank to sign in yourself, as with a code from a phone")
+	        : QStringLiteral("the password, or @secret:NAME"));
 	remote->setPlaceholderText(chosen != QLatin1String("tunnel")
 	        ? QStringLiteral("the other end's address")
 	        : ds_lite ? QStringLiteral("as the provider's DHCPv6 says") : QStringLiteral("the other end's address or name"));
@@ -2184,10 +2186,8 @@ void ncfg_device_dialog::submit()
 			note->setText(tr("a workplace's VPN needs the server the workplace gave you"));
 			return;
 		}
-		if (username->text().trimmed().isEmpty() != password->text().trimmed().isEmpty() ||
-		    (username->text().trimmed().isEmpty() && client_cert->text().trimmed().isEmpty())) {
-			note->setText(tr("a workplace's VPN needs a login: a username and its password, or your "
-			                 "certificate"));
+		if (username->text().trimmed().isEmpty() && !password->text().trimmed().isEmpty()) {
+			note->setText(tr("the password needs the username it belongs to"));
 			return;
 		}
 	}

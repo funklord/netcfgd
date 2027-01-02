@@ -826,6 +826,10 @@ const char *ncfg_openconnect_protocol_at(size_t at);
  * document that was read and not compiled may hold what the language never lets in. */
 int ncfg_openconnect_fault(const ncfg_openconnect_config_t *vpn, char *out, size_t out_size);
 
+/* Whether a person signs in to VPN each time (10.1217): it names no password and no
+ * certificate, so netcfgd has nothing to sign in by. */
+int ncfg_openconnect_by_person(const ncfg_openconnect_config_t *vpn);
+
 /* The NAME of a `config` netcfgd keeps among its secrets, or NULL for a path. */
 const char *ncfg_openvpn_stored(const char *config);
 

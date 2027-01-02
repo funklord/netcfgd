@@ -7185,6 +7185,37 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1217 A workplace's VPN a person signs in to {#vpn-sign-in}
+
+Status:  settled 2027-01-02
+Decides: vpn-sign-in
+
+Most workplaces ask for more than a password: a code from a phone, or a web page of their own.
+10.1215 could hold none of those, since no stored secret signs in. An `openconnect` block with no
+`password` and no `client_cert` is now one a person signs in to.
+
+- **The person's own openconnect asks, and netcfgd's goes on.** `ncfg tunnel login IFACE` runs
+  `openconnect --authenticate` as whoever typed it, on their terminal and with their browser, and
+  sends the cookie it ends with to the daemon, which opens the tunnel by it. Rejected: the daemon
+  relaying each question over its socket, which would put passwords through it and could open no
+  browser; and openconnect's token mode, which answers a question ocserv does not ask.
+- **The wire** is `tunnel_set` with `server` and `cookie` beside what it had. Turning a VPN on is
+  what it is, so it takes no more rights than that.
+- **The server a cookie is good at may be another than the one written**, as where a workplace
+  sends people on to the nearest of several. It is taken where it is the same name or one beside
+  it in the same domain (`co.uk` and its like being nobody's), and only by https; otherwise somebody allowed a VPN on could point
+  root's openconnect anywhere. The configuration's pin and authority judge its certificate.
+- **The cookie is a secret for as long as the session**: a file for root alone, gone when the VPN
+  is turned off, never logged and never an argument. A session the server ends waits for the
+  person again, and nothing is tried with the old one.
+- **The window is that command's terminal**, a dialog showing what is asked with what is typed
+  hidden, from the devices view and the tray. On another host it is refused: the browser and the
+  configuration are that machine's. Not news in a tray pop-up, since it is so at every start.
+
+**Measured** against ocserv asking for a password and a one-time code. **Not tried**: a sign-in by
+a web page, which no free server here has; openconnect 9 opens the browser itself for AnyConnect's,
+and GlobalProtect's needs a helper it does not bring, so that one cannot be signed in to.
+
 ## 10.1216 A LAN's forwarder is named to hosts with IPv6 alone {#rdnss-forwarder}
 
 Status:  settled 2027-01-02
@@ -7227,9 +7258,7 @@ group server_pin ca_cert client_cert private_key } }` with `interface NAME { con
 - **The `interface` block is demanded**: without `reported` the VPN is up and carries nothing.
   The window writes it with the device.
 
-**Not covered.** A sign-in by a browser (SAML), which needs a window of the person's own and
-openconnect's cookie handed over; one-time codes, where ocserv's second question was not the one
-openconnect's token mode answers; networks a server asks to be kept out, which go through the
+**Not covered.** One-time codes and sign-in by a browser came with 10.1217; networks a server asks to be kept out, which go through the
 tunnel and are named in the report's comments. **Only AnyConnect's protocol has met a server**,
 ocserv 1.3.0 with openconnect 9.12 (`tests/live/openconnect.sh`): how the other six word a
 refusal is not known, which is why the unknown waits.

@@ -28,5 +28,6 @@ HEADERS += ../src/tray.h ../src/add_network_dialog.h ../src/ncfg_connection.h
 
 # The chooser the dialogs offer names in (choice_edit.h).
 SOURCES += ../src/choice_edit.cpp
-SOURCES += ../src/in_window.cpp ../src/join_network.cpp
+SOURCES += ../src/in_window.cpp ../src/join_network.cpp ../src/vpn_sign_in.cpp
+HEADERS += ../src/vpn_sign_in.h
 include(../../qtkit/qtkit.pri)

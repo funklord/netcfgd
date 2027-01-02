@@ -617,10 +617,16 @@ static int command_tunnel(const ncfg_cli_options_t *options, const char **positi
 		return ncfg_cli_tunnel(options, positional, count, err, sizeof(err)) ?
 		    NCFG_CLI_EXIT_OK : fail(err);
 	}
+	if (count == 2u && strcmp(positional[0], "login") == 0) {
+		char err[NCFG_ERROR_MAX] = "";
+
+		return ncfg_cli_tunnel_login(options, positional[1], err, sizeof(err)) ?
+		    NCFG_CLI_EXIT_OK : fail(err);
+	}
 	if (count != 2u || (strcmp(positional[0], "up") != 0 &&
 	    strcmp(positional[0], "down") != 0)) {
 		return fail("usage: ncfg tunnel up|down IFACE, where IFACE is a `wireguard`, "
-		    "`openvpn`, `openconnect` or `xfrm` device; or ncfg tunnel add FILE [NAME], remove NAME, or device IFACE NAME [ENDPOINT]");
+		    "`openvpn`, `openconnect` or `xfrm` device; or ncfg tunnel login IFACE, add FILE [NAME], remove NAME, or device IFACE NAME [ENDPOINT]");
 	}
 	up = strcmp(positional[0], "up") == 0;
 	memset(&request, 0, sizeof(request));
@@ -4086,6 +4092,10 @@ static int at_refused(const char *command, const ncfg_cli_options_t *options,
 		return fail("`ncfg tunnel device` reads this machine's configuration and addresses, so it "
 		            "is refused with --at rather than deciding for the wrong machine. The window, "
 		            "opened on that host, adds one there");
+	}
+	if (strcmp(command, "tunnel") == 0 && count > 0 && strcmp(positional[0], "login") == 0) {
+		return fail("`ncfg tunnel login` signs in by this machine's configuration, so it is refused "
+		            "with --at rather than deciding for the wrong machine");
 	}
 	if (strcmp(command, "apply") == 0 && options->no_rollback) {
 		if (strcmp(options->no_rollback, options->at) != 0) {

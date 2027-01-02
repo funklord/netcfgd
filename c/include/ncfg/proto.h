@@ -564,8 +564,14 @@ typedef struct {
 	unsigned char    activate;
 } ncfg_proto_radio_set_t;
 
-/* The same two members as a radio's: the device, and up or down. */
-typedef ncfg_proto_radio_set_t ncfg_proto_tunnel_set_t;
+/* A radio's two members, the device and up or down; and for a workplace's VPN a person has
+ * signed in to (10.1217), the session: the `cookie`, and the server it is good at. */
+typedef struct {
+	ncfg_proto_str_t interface;
+	unsigned char    activate;
+	ncfg_proto_str_t server;
+	ncfg_proto_str_t cookie;
+} ncfg_proto_tunnel_set_t;
 
 /* A slot's member (0340): which slot, which address, added or removed, and
  * for how long as the language writes it ("30m"), absent for the slot's own. */

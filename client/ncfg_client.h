@@ -2457,6 +2457,8 @@ typedef struct {
 	/* A workplace's VPN (10.1215): what its holder says of it, `joining`, `up`, `waiting:
 	 * SENTENCE` or `ended refused: SENTENCE`. "" for any other device, and for one off. */
 	char *said;
+	/* And whether a person signs in to it each time (10.1217), having written no login. */
+	int   by_person;
 } ncfg_device_t;
 
 typedef struct {

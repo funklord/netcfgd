@@ -392,6 +392,8 @@ static int fully_populated(ncfg_proto_request_kind_t kind, ncfg_proto_request_t 
 	case NCFG_PROTO_REQ_TUNNEL_SET:
 		out->u.tunnel_set.interface = ncfg_proto_str("ipsec0");
 		out->u.tunnel_set.activate = 1;
+		out->u.tunnel_set.server = ncfg_proto_str("https://vpn.example.com/");
+		out->u.tunnel_set.cookie = ncfg_proto_str("webvpn=1234");
 		return 1;
 	case NCFG_PROTO_REQ_SLOT_SET:
 		out->u.slot_set.slot = ncfg_proto_str("quarantine");

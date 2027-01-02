@@ -253,12 +253,17 @@ late=$(for i in 1 2 3; do sed -n 's/.*goes in now, \([0-9]*\) ms after its insta
 echo "    the latest host came to the instant ${late:-?} ms after it"
 grep -q '10.9.1.3' "$R/h3/etc/conf.d/lan.conf" && [ ! -e "$R/h3/run/undo" ] && [ ! -e "$R/h3/run/together" ]
 check $? "  the files are in place, and nothing waits"
+# What follows asks about a host's file or the instant, and a host out of reach answers
+# neither: it once was after the move, and two checks below passed for that reason.
+reached=$(date +%s)
+wait_for 120 knows h3 && wait_for 120 knows h2
+check $? "  and both are reached by name ($(( $(date +%s) - reached )) s)"
 
 # ---- one that does not compile
 renumber broken 2
 echo 'interface eth0 {' > "$R/broken/h3/lan.conf"
 ncfg together "$R/broken" > "$R/broken.out" 2>&1
-[ $? -ne 0 ] && grep -q 'h3 .*could not' "$R/broken.out" && grep -q 'nothing was changed on any host' "$R/broken.out" && all_at 1
+[ $? -ne 0 ] && grep -q 'h3 .*could not' "$R/broken.out" && ! grep -q 'reaches' "$R/broken.out" && grep -q 'nothing was changed on any host' "$R/broken.out" && all_at 1
 check $? "one host's file does not compile, and no host is changed"
 [ ! -e "$R/h2/run/together" ]
 check $? "  nor holds anything of it"

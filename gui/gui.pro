@@ -155,6 +155,7 @@ android {
 
 SOURCES += \
 	src/access_view.cpp \
+	src/vpn_sign_in.cpp \
 	src/another_host_dialog.cpp \
 	src/dns_view.cpp \
 	src/dns_security.cpp \
@@ -238,6 +239,7 @@ SOURCES += \
 
 HEADERS += \
 	src/access_view.h \
+	src/vpn_sign_in.h \
 	src/another_host_dialog.h \
 	src/dns_view.h \
 	src/dns_security.h \

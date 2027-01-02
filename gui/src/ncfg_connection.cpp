@@ -1575,14 +1575,17 @@ bool ncfg_connection::profile_save(const QString &name, bool replace, QString *e
 
 QString ncfg_vpn_said_shown(const ncfg_device_row &device, bool *refused)
 {
-	const QString ended = QStringLiteral("ended refused: ");
+	const QString ended = QStringLiteral("ended ");
 	const QString waits = QStringLiteral("waiting: ");
 
 	if (refused) {
 		*refused = device.said.startsWith(ended);
 	}
+	if (device.said.startsWith(QStringLiteral("ended sign-in: "))) {
+		return QCoreApplication::translate("ncfg_vpn", "somebody has to sign in");
+	}
 	if (device.said.startsWith(ended)) {
-		return device.said.mid(ended.size());
+		return device.said.mid(device.said.indexOf(QLatin1Char(':')) + 2);
 	}
 	if (device.said.startsWith(waits)) {
 		return QCoreApplication::translate("ncfg_vpn", "trying again: %1").arg(device.said.mid(waits.size()));
@@ -1623,6 +1626,7 @@ bool ncfg_connection::devices(QList<ncfg_device_row> *out, QString *error)
 		row.mtu = found.items[i].mtu;
 		row.policy = from_c(found.items[i].policy);
 		row.said = from_c(found.items[i].said);
+		row.by_person = found.items[i].by_person != 0;
 		*out << row;
 	}
 	ncfg_devices_free(&found);

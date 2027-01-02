@@ -322,6 +322,8 @@ static void a_workplace_vpn(void)
 	work_vpn(WORK_INTERFACE, "\"said\":\"ended refused: Login failed.\"", 0u, 0u,
 	    "does not try again by itself, since a few wrong logins lock an account: Login failed.",
 	    "one turned down is left alone, and why is said");
+	work_vpn(WORK_INTERFACE, "\"said\":\"ended sign-in: nobody has signed in yet\"", 0u, 0u,
+	    "`ncfg tunnel login vpn0`, or the window", "one a person signs in to says how");
 	work_vpn(WORK_INTERFACE, "\"said\":\"waiting: no answer\"", 0u, 0u, "tries again by itself: no answer",
 	    "one that waits for its server is left to it");
 	work_vpn(WORK_INTERFACE, "\"said\":\"ended refused: Login failed.\",\"secret_matches\":false", 1u, 1u,

@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -54,6 +55,117 @@ static int plain(const char *value)
 	return 1;
 }
 
+/* ---- a person's sign-in ------------------------------------------------------- */
+
+/* The session kept for IFACE: 1 with SERVER and COOKIE, 0 where there is none. */
+static int session_of(const char *run, const char *iface, char *server, size_t server_size, char *cookie,
+    size_t cookie_size)
+{
+	char   path[NCFG_OPENCONNECT_PATH_MAX];
+	size_t length = 0;
+	char  *text;
+	char  *line;
+	int    ok = 0;
+
+	if (!ncfg_openconnect_path(run, iface, ".session", path, sizeof(path), NULL, 0)) {
+		return 0;
+	}
+	text = ncfg_backend_read_file(path, &length, PASSWORD_MAX + NCFG_OPENCONNECT_PATH_MAX);
+	line = text ? strchr(text, '\n') : NULL;
+	if (line) {
+		*line++ = '\0';
+		ok = strlen(text) < server_size && strlen(line) < cookie_size;
+		if (ok) {
+			(void)snprintf(server, server_size, "%s", text);
+			if (cookie) {
+				(void)snprintf(cookie, cookie_size, "%s", line);
+			}
+		}
+	}
+	if (text) {
+		explicit_bzero(text, length);
+	}
+	free(text);
+	return ok;
+}
+
+/* The name of SERVER alone in OUT: no scheme, port or path. */
+static int host_of(const char *server, char *out, size_t out_size)
+{
+	const char *from = strstr(server, "://") ? strstr(server, "://") + 3 : server;
+	size_t      length = from[0] == '[' ? strcspn(from, "]") + 1u : strcspn(from, ":/?#");
+
+	if (length == 0u || length >= out_size || memchr(from, '@', length)) {
+		return 0;
+	}
+	memcpy(out, from, length);
+	out[length] = '\0';
+	return 1;
+}
+
+/* Whether ONE and OTHER are names in one domain: what follows their first labels, of two
+ * labels at least, and no address, whose parts are no domains. */
+static int beside_each_other(const char *one, const char *other)
+{
+	/* Below these, in a country's domain, names are sold to anybody: `.co.uk` is no more
+	 * one owner's than `.com`. */
+	static const char *const sold[] = { "co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go",
+		"gob", "gouv", "ltd", "plc" };
+	const char *of_one = strchr(one, '.');
+	const char *of_other = strchr(other, '.');
+	const char *rest = of_one ? strchr(of_one + 1, '.') : NULL;
+	size_t      at;
+
+	if (!rest || !of_other || strcasecmp(of_one, of_other) != 0 || strspn(one, "0123456789.") == strlen(one)) {
+		return 0;
+	}
+	for (at = 0; strlen(rest) == 3u && at < sizeof(sold) / sizeof(sold[0]); at++) {
+		if (strlen(sold[at]) == (size_t)(rest - of_one - 1) &&
+		    strncasecmp(of_one + 1, sold[at], strlen(sold[at])) == 0) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+int ncfg_openconnect_session_put(const char *run, const char *iface, const ncfg_openconnect_config_t *config,
+    const char *server, const char *cookie, char *err, size_t err_size)
+{
+	char  asked[256];
+	char  given[256];
+	char  path[NCFG_OPENCONNECT_PATH_MAX];
+	char  dir[NCFG_OPENCONNECT_PATH_MAX];
+	char *text;
+	int   ok;
+
+	if (!server || !cookie || !cookie[0] || !plain(server) || !plain(cookie) ||
+	    strlen(cookie) >= PASSWORD_MAX || strlen(server) >= sizeof(given) || strncmp(server, "https://", 8u) != 0) {
+		ncfg_error_set(err, err_size, "that is no sign-in to the VPN on %s: it takes the https address of "
+		    "the server and the cookie openconnect ended with", iface);
+		return 0;
+	}
+	if (!host_of(config->server, asked, sizeof(asked)) || !host_of(server, given, sizeof(given)) ||
+	    (strcasecmp(asked, given) != 0 && !beside_each_other(asked, given))) {
+		ncfg_error_set(err, err_size, "the sign-in to the VPN on %s is for %s, and its `server` is %s: a "
+		    "workplace whose VPN is at another name than it hands out has to be written by that one",
+		    iface, server, config->server);
+		return 0;
+	}
+	text = malloc(strlen(server) + strlen(cookie) + 2u);
+	if (!text) {
+		ncfg_error_set(err, err_size, "out of memory");
+		return 0;
+	}
+	(void)sprintf(text, "%s\n%s", server, cookie);
+	ok = ncfg_backend_join(dir, sizeof(dir), run, "openconnect", err, err_size) &&
+	    ncfg_backend_make_dir(dir, 0755, err, err_size) &&
+	    ncfg_openconnect_path(run, iface, ".session", path, sizeof(path), err, err_size) &&
+	    ncfg_backend_write_file(path, text, strlen(text), 0600, err, err_size);
+	explicit_bzero(text, strlen(text));
+	free(text);
+	return ok;
+}
+
 char *ncfg_openconnect_config_text(const char *run, const char *iface,
     const ncfg_openconnect_config_t *config, char *err, size_t err_size)
 {
@@ -62,6 +174,8 @@ char *ncfg_openconnect_config_text(const char *run, const char *iface,
 		const char *value;
 	} options[9];
 	char       script[NCFG_OPENCONNECT_PATH_MAX];
+	char       server[256] = "";
+	int        by_cookie;
 	ncfg_buf_t buf;
 	char      *out;
 	size_t     at;
@@ -74,6 +188,8 @@ char *ncfg_openconnect_config_text(const char *run, const char *iface,
 	if (!ncfg_openconnect_path(run, iface, ".report", script, sizeof(script), err, err_size)) {
 		return NULL;
 	}
+	by_cookie = session_of(run, iface, server, sizeof(server), NULL, PASSWORD_MAX) ||
+	    ncfg_openconnect_by_person(config);
 	options[count].option = "protocol";
 	options[count++].value = config->protocol;
 	options[count].option = "interface";
@@ -81,9 +197,9 @@ char *ncfg_openconnect_config_text(const char *run, const char *iface,
 	options[count].option = "script";
 	options[count++].value = script;
 	options[count].option = "user";
-	options[count++].value = config->username;
+	options[count++].value = by_cookie ? NULL : config->username;
 	options[count].option = "authgroup";
-	options[count++].value = config->group;
+	options[count++].value = by_cookie ? NULL : config->group;
 	options[count].option = "servercert";
 	options[count++].value = config->server_pin;
 	options[count].option = "cafile";
@@ -96,7 +212,9 @@ char *ncfg_openconnect_config_text(const char *run, const char *iface,
 	ncfg_buf_init(&buf, CONFIG_MAX);
 	/* `non-inter`: a question nobody is there to answer ends the try, and is said. */
 	ncfg_buf_addf(&buf, "# Written by netcfgd for %s; rewritten on every start.\nnon-inter\n", iface);
-	if (config->password) {
+	if (by_cookie) {
+		ncfg_buf_add_text(&buf, "cookie-on-stdin\n");
+	} else if (config->password) {
 		ncfg_buf_add_text(&buf, "passwd-on-stdin\n");
 	}
 	for (at = 0; at < count; at++) {
@@ -116,7 +234,7 @@ char *ncfg_openconnect_config_text(const char *run, const char *iface,
 		ncfg_buf_free(&buf);
 		return NULL;
 	}
-	ncfg_buf_addf(&buf, "server=%s\n", config->server);
+	ncfg_buf_addf(&buf, "server=%s\n", server[0] ? server : config->server);
 	out = ncfg_buf_failed(&buf) ? NULL : ncfg_buf_take(&buf, NULL);
 	ncfg_buf_free(&buf);
 	if (!out) {
@@ -304,7 +422,9 @@ int ncfg_openconnect_password_current(const char *run, const char *iface, const 
 	char  *given;
 	int    same;
 
-	if (!password || !ncfg_openconnect_path(run, iface, ".auth", path, sizeof(path), NULL, 0)) {
+	/* A person's sign-in is not by the password, which then has nothing to differ from. */
+	if (!password || session_of(run, iface, path, sizeof(path), NULL, PASSWORD_MAX) ||
+	    !ncfg_openconnect_path(run, iface, ".auth", path, sizeof(path), NULL, 0)) {
 		return -1;
 	}
 	given = ncfg_backend_read_file(path, &length, PASSWORD_MAX);
@@ -346,9 +466,14 @@ static int write_files(const char *run, const char *iface, const ncfg_openconnec
 	char  dir[NCFG_OPENCONNECT_PATH_MAX];
 	char  path[NCFG_OPENCONNECT_PATH_MAX];
 	char  state[NCFG_OPENCONNECT_PATH_MAX];
+	char  cookie[PASSWORD_MAX];
 	char *text = NULL;
 	char *script = NULL;
 	int   ok = 0;
+
+	if (session_of(run, iface, path, sizeof(path), cookie, sizeof(cookie))) {
+		password = cookie;
+	}
 
 	if (ncfg_backend_join(dir, sizeof(dir), run, "openconnect", err, err_size) &&
 	    ncfg_backend_make_dir(dir, 0755, err, err_size) &&
@@ -359,6 +484,7 @@ static int write_files(const char *run, const char *iface, const ncfg_openconnec
 		    (!password || put(run, iface, ".auth", password, 0600, path, err, err_size)) &&
 		    put(run, iface, ".conf", text, 0644, config_path, err, err_size);
 	}
+	explicit_bzero(cookie, sizeof(cookie));
 	free(text);
 	free(script);
 	return ok;
@@ -443,6 +569,10 @@ int ncfg_openconnect_stop(const char *run, const char *iface, const char *report
 	/* First, as openvpn's: a report says there are routes, and the tunnel goes either way. */
 	if (report) {
 		(void)unlink(report);
+	}
+	/* Signing out ends the session, so its cookie opens nothing after this. */
+	if (ncfg_openconnect_path(run, iface, ".session", config, sizeof(config), NULL, 0)) {
+		(void)unlink(config);
 	}
 	if (pid > 0) {
 		char why[NCFG_ERROR_MAX] = "";

@@ -2,6 +2,7 @@
  * tray.cpp -- the tray applet described in tray.h.
  */
 #include "tray.h"
+#include "vpn_sign_in.h"
 #include "portal_words.h"
 
 #include "add_network_dialog.h"
@@ -993,7 +994,8 @@ QStringList ncfg_tray::rebuild_vpns(const QList<ncfg_link_row> &links,
 		const QString said = ncfg_vpn_said_shown(device, &refused);
 		if (refused) {
 			refused_now << device.name;
-			if (!vpns_refused.contains(device.name)) {
+			/* One a person signs in to says so in the menu, and is no news. */
+			if (!vpns_refused.contains(device.name) && !device.by_person) {
 				icon->showMessage(QStringLiteral("netcfgd"),
 				    tr("The VPN %1 is not connected: %2").arg(device.name, said),
 				    QSystemTrayIcon::Warning, 8000);
@@ -1011,7 +1013,19 @@ QStringList ncfg_tray::rebuild_vpns(const QList<ncfg_link_row> &links,
 			on << device.name;
 		}
 		const QString name = device.name;
-		connect(action, &QAction::triggered, this, [this, name, is_on] { set_vpn(name, !is_on); });
+		connect(action, &QAction::triggered, this, [this, name, is_on, by_person = device.by_person] {
+			QString error;
+			/* Signing in is what turns such a one on (10.1217). */
+			if (!is_on && by_person) {
+				if (!ncfg_vpn_sign_in::run(connection, name, nullptr, &error) && !error.isEmpty()) {
+					QMessageBox::warning(nullptr, QStringLiteral("netcfgd"), error);
+				}
+				refresh();
+				emit changed();
+				return;
+			}
+			set_vpn(name, !is_on);
+		});
 	}
 	vpns_refused = refused_now;
 	vpn_menu->menuAction()->setVisible(!vpn_menu->isEmpty());

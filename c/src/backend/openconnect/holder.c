@@ -73,6 +73,9 @@ int ncfg_openconnect_ending(const char *log, int was_up, char *said, size_t said
 		"SSL connection failure" };
 	static const char *const turned_down[] = { "Login failed", "ogin denied", "uthentication failure",
 		"uthentication failed", "nvalid username or password", "Invalid credentials", "ccount is locked" };
+	/* A person's sign-in that is over, as the server words it or openconnect does. */
+	static const char *const over[] = { "Cookie was rejected", "Cookie is not acceptable",
+		"Session terminated by server", "VPN service unavailable" };
 	char   line[256];
 	char   pin[128];
 	size_t at;
@@ -103,9 +106,16 @@ int ncfg_openconnect_ending(const char *log, int was_up, char *said, size_t said
 			return 0;
 		}
 	}
+	for (at = 0; at < sizeof(over) / sizeof(over[0]); at++) {
+		if (line_with(log, over[at], line, sizeof(line))) {
+			(void)snprintf(said, said_size, "the sign-in is over: %s", line);
+			return 0;
+		}
+	}
 	if (strstr(log, "User input required in non-interactive mode")) {
 		(void)snprintf(said, said_size, "the server asked again or for something more, which is most "
-		    "often a wrong password, or a one-time code or group that is not in the configuration");
+		    "often a wrong password, or a group that is not in the configuration. Where it was "
+		    "a one-time code, leave `password` out and sign in with `ncfg tunnel login`");
 		return 0;
 	}
 	for (at = 0; at < sizeof(unreached) / sizeof(unreached[0]); at++) {
@@ -278,9 +288,21 @@ static void end(pid_t child)
 	(void)waitpid(child, NULL, 0);
 }
 
+/* Whether openconnect goes on from a person's sign-in (10.1217), by its configuration. */
+static int by_cookie(const files_t *files)
+{
+	size_t length = 0;
+	char  *text = ncfg_backend_read_file(files->config, &length, 16u * 1024u);
+	int    is = text && strstr(text, "\ncookie-on-stdin\n") != NULL;
+
+	free(text);
+	return is;
+}
+
 static int hold(const files_t *files, const char *program)
 {
-	int wait_ms = FIRST_WAIT_MS;
+	const int person = by_cookie(files);
+	int       wait_ms = FIRST_WAIT_MS;
 
 	for (;;) {
 		char   said[NCFG_OPENCONNECT_SAID_MAX] = "";
@@ -293,6 +315,13 @@ static int hold(const files_t *files, const char *program)
 		int    was_up;
 		int    again;
 
+		if (person && access(files->auth, R_OK) != 0) {
+			/* Nothing to go on from, until the one that holds this is another. */
+			if (stopped_within(-1)) {
+				return 0;
+			}
+			continue;
+		}
 		say(files, "joining", NULL);
 		child = launch(files, program);
 		while (child > 0 && waitpid(child, NULL, WNOHANG) == 0) {
@@ -318,7 +347,10 @@ static int hold(const files_t *files, const char *program)
 		ncfg_log_emitf("openconnect", again ? NCFG_LOG_INFO : NCFG_LOG_WARNING, "the VPN on %.*s is not "
 		    "connected: %s; %s", (int)strcspn(name, "."), name, said, again ? "trying again" : "not trying again by itself, since a "
 		    "password turned down a few times locks an account");
-		say(files, again ? "waiting" : "ended refused", said);
+		say(files, again ? "waiting" : person ? "ended sign-in" : "ended refused", said);
+		if (person && !again) {
+			(void)unlink(files->auth);
+		}
 		if (stopped_within(again ? wait_ms : -1)) {
 			return 0;
 		}
@@ -355,6 +387,10 @@ int ncfg_openconnect_main(int argc, char **argv)
 	(void)sigaction(SIGCHLD, &stops, NULL);
 	(void)signal(SIGHUP, SIG_IGN);
 	(void)signal(SIGPIPE, SIG_IGN);
+	/* Before the pid, which is what its start waits for. */
+	if (by_cookie(&files) && access(files.auth, R_OK) != 0) {
+		say(&files, "ended sign-in", "nobody has signed in yet");
+	}
 	(void)snprintf(text, sizeof(text), "%ld\n", (long)getpid());
 	if (!ncfg_backend_write_file(argv[2], text, strlen(text), 0644, err, sizeof(err))) {
 		ncfg_log_emitf("openconnect", NCFG_LOG_ERROR, "not started: %s", err);

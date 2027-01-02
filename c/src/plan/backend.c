@@ -582,6 +582,12 @@ void ncfg_plan_stale_openconnect(ncfg_builder_t *builder, const ncfg_device_t *d
 	if (!sentence) {
 		return;
 	}
+	if (strncmp(backend->said, "ended sign-in: ", 15) == 0) {
+		ncfg_plan_warnf(builder->plan, device->name, "the VPN on %s is not connected, and somebody has to "
+		    "sign in to it: `ncfg tunnel login %s`, or the window: %s", device->name, device->name,
+		    sentence + 2);
+		return;
+	}
 	ncfg_plan_warnf(builder->plan, device->name, strncmp(backend->said, "ended ", 6) == 0
 	        ? "the VPN on %s is not connected, and netcfgd does not try again by itself, since a few wrong "
 	          "logins lock an account: %s. A new password tries again, and so does turning it off and on"

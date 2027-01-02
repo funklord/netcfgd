@@ -3553,8 +3553,14 @@ static void kind_cases(void)
 	refuses(WORK("username = \"you\"; password = \"@secret:work\""), "needs a `server`",
 	    "one with no server is refused");
 	refuses(WORK("server = \"http://x\"; client_cert = \"/c\""), "always reached by https", "and one by http");
-	refuses(WORK("server = \"x\"; username = \"you\""), "or neither", "a login needs both halves");
-	refuses(WORK("server = \"x\""), "needs a login", "and there has to be one");
+	refuses(WORK("server = \"x\"; password = \"@secret:work\""), "needs the `username`",
+	    "a password is somebody's");
+	document = compiles(WORK("server = \"x\"; username = \"you\""), "with no password a person signs in");
+	if (document) {
+		device = device_named(document, "vpn0");
+		check(device && ncfg_openconnect_by_person(&device->kind.openconnect), "  which the document says");
+		ncfg_document_free(document);
+	}
 	refuses(WORK("server = \"x\"; username = \"you\"; password = \"hunter2\""), "must be a secret reference",
 	    "its password is a secret's name");
 	refuses(WORK("server = \"x\"; protocol = \"globalprotect\"; client_cert = \"/c\""), "`gp` (GlobalProtect)",

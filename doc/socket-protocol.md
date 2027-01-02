@@ -749,7 +749,9 @@ they are in the vocabulary because an observation can report either.
 
 **`openconnect` is a workplace's VPN** (project.md 10.1215): a process of netcfgd's own with
 openconnect under it. Its `said` is `joining`, `up`, `waiting: SENTENCE`, which it ends by
-itself, or `ended refused: SENTENCE`, which waits for somebody. A changed block or password is
+itself, `ended refused: SENTENCE`, which waits for somebody, or `ended sign-in: SENTENCE`,
+which waits for a person to sign in (10.1217): `tunnel_set` with `activate` and the two members
+only it has, `server` and `cookie`, as `openconnect --authenticate` prints them. A changed block or password is
 a stop and a start.
 
 **`mdns`, `iptv`, `ipv6_relay` and `clat` are the last four** (project.md 10.1176,

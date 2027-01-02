@@ -2,6 +2,7 @@
  * devices_view.cpp -- the hardware table described in devices_view.h.
  */
 #include "devices_view.h"
+#include "vpn_sign_in.h"
 
 #include "hand_written.h"
 #include "device_dialog.h"
@@ -147,6 +148,22 @@ void ncfg_devices_view::set_tunnel(bool activate)
 		return;
 	}
 	QString error;
+	if (activate) {
+		for (const ncfg_device_row &device : rows) {
+			if (device.name != name || !device.by_person) {
+				continue;
+			}
+			/* Signing in is what turns this one on. */
+			if (ncfg_vpn_sign_in::run(connection, name, this, &error)) {
+				error = tr("signed in to %1").arg(name);
+			}
+			if (!error.isEmpty()) {
+				emit reported(error);
+			}
+			refresh();
+			return;
+		}
+	}
 	if (!connection->set_tunnel(name, activate, &error)) {
 		/* The daemon's words, which name the device and the reason. */
 		emit reported(error);

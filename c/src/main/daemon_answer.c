@@ -1077,6 +1077,47 @@ static int switch_tunnel(ncfg_main_desk_t *desk, const char *interface, int up,
 	return ncfg_daemon_ok_encode(out, err, err_size);
 }
 
+/* A person's sign-in to DEVICE, kept for the start that turning it on makes (10.1217). */
+static int take_session(ncfg_main_desk_t *desk, const ncfg_device_t *device, const ncfg_proto_tunnel_set_t *set,
+    char *err, size_t err_size)
+{
+	const char *run = desk->state->paths.run;
+	char       *server = NULL;
+	char       *cookie = NULL;
+	size_t      at;
+	int         ok = 0;
+
+	if (device->kind.kind != (int)NCFG_KIND_OPENCONNECT || !set->activate) {
+		ncfg_error_set(err, err_size, "a sign-in is for turning on an `openconnect` VPN, and %s is %s",
+		    device->name, set->activate ? "none" : "being turned off");
+		return 0;
+	}
+	server = strndup(set->server.bytes ? set->server.bytes : "", set->server.length);
+	cookie = strndup(set->cookie.bytes, set->cookie.length);
+	/* What holds it now is ended first: its session is another, and ending it forgets
+	 * what was kept. */
+	ok = server && cookie && ncfg_openconnect_stop(run, device->name, NULL, err, err_size) &&
+	    ncfg_openconnect_session_put(run, device->name, &device->kind.openconnect, server, cookie, err, err_size);
+	for (at = 0; ok && desk->state->observed && at < desk->state->observed->backend_count; at++) {
+		ncfg_observed_backend_t *one = &desk->state->observed->backends[at];
+
+		if (one->kind == NCFG_BACKEND_OPENCONNECT && one->interface &&
+		    strcmp(one->interface, device->name) == 0) {
+			one->running = 0;
+		}
+	}
+	if (ok) {
+		ncfg_log_emitf("apply", NCFG_LOG_INFO, "somebody signed in to the VPN on %s, at %s", device->name,
+		    server);
+	}
+	if (cookie) {
+		explicit_bzero(cookie, strlen(cookie));
+	}
+	free(server);
+	free(cookie);
+	return ok;
+}
+
 static int answer_tunnel_set(ncfg_main_desk_t *desk, const ncfg_proto_tunnel_set_t *set,
     ncfg_buf_t *out, char *err, size_t err_size)
 {
@@ -1094,6 +1135,9 @@ static int answer_tunnel_set(ncfg_main_desk_t *desk, const ncfg_proto_tunnel_set
 	if (device && (device->kind.kind == (int)NCFG_KIND_WIREGUARD ||
 	                  device->kind.kind == (int)NCFG_KIND_OPENVPN ||
 	                  device->kind.kind == (int)NCFG_KIND_OPENCONNECT)) {
+		if (set->cookie.bytes && !take_session(desk, device, set, err, err_size)) {
+			return 0;
+		}
 		return switch_tunnel(desk, interface, set->activate ? 1 : 0, out, err, err_size);
 	}
 	if (!device || device->kind.kind != (int)NCFG_KIND_XFRM) {

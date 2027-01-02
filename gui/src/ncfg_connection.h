@@ -1177,6 +1177,8 @@ struct ncfg_device_row {
 	QString policy;
 	/* What holds a workplace's VPN says of it (10.1215), as the daemon words it. */
 	QString said;
+	/* A person signs in to it each time (10.1217). */
+	bool    by_person = false;
 };
 
 /* DEVICE's `said` for a person, empty where it is up or is no workplace's VPN. REFUSED is set

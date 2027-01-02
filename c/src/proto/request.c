@@ -106,6 +106,7 @@ static const char *const members_secret_put[] = { "name", "value", "replace" };
 static const char *const members_name[] = { "name" };
 static const char *const members_profile_save[] = { "name", "replace" };
 static const char *const members_radio_set[] = { "interface", "activate" };
+static const char *const members_tunnel_set[] = { "interface", "activate", "server", "cookie" };
 static const char *const members_slot_set[] = { "slot", "address", "add", "lifetime" };
 static const char *const members_url[] = { "url" };
 static const char *const members_since[] = { "since" };
@@ -175,7 +176,7 @@ static const member_list_t request_members[NCFG_PROTO_REQ_COUNT] = {
 	EMPTY,                  /* radios */
 	LIST(members_radio_set),
 	LIST(members_name),     /* profile_delete */
-	LIST(members_radio_set),/* tunnel_set: interface and activate, a radio's */
+	LIST(members_tunnel_set),
 	LIST(members_name),     /* secret_get */
 	LIST(members_slot_set),
 	EMPTY,                  /* uplink_make */
@@ -614,6 +615,10 @@ static int encode_payload(const ncfg_proto_request_t *request, ncfg_json_writer_
 		}
 		member_str(writer, "interface", request->u.tunnel_set.interface);
 		ncfg_json_write_member_bool(writer, "activate", request->u.tunnel_set.activate);
+		if (request->u.tunnel_set.cookie.bytes) {
+			member_str(writer, "server", request->u.tunnel_set.server);
+			member_str(writer, "cookie", request->u.tunnel_set.cookie);
+		}
 		break;
 	case NCFG_PROTO_REQ_SLOT_SET:
 		if (!request->u.slot_set.slot.bytes) {
@@ -1074,7 +1079,9 @@ int ncfg_proto_decode_request(ncfg_proto_dec_t *dec, uint32_t object, ncfg_proto
 		if (!ncfg_proto_get_str(dec, object, "interface", 1, what,
 		        &out->u.tunnel_set.interface) ||
 		    !ncfg_proto_get_bool(dec, object, "activate", 1, 0, what,
-		        &out->u.tunnel_set.activate)) {
+		        &out->u.tunnel_set.activate) ||
+		    !ncfg_proto_get_str(dec, object, "server", 0, what, &out->u.tunnel_set.server) ||
+		    !ncfg_proto_get_str(dec, object, "cookie", 0, what, &out->u.tunnel_set.cookie)) {
 			return 0;
 		}
 		break;

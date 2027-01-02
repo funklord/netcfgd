@@ -6435,6 +6435,13 @@ int ncfg_client_devices(ncfg_client_t *client, ncfg_devices_t *out, char *err, s
 		row->policy = device_policy(shown, device);
 		row->mac = dup_string("");
 		row->said = vpn_says(status, row->name);
+		{
+			uint32_t kind = ncfg_json_member(shown, device, "kind");
+
+			row->by_person = row->kind && strcmp(row->kind, "openconnect") == 0
+			    && ncfg_json_member(shown, kind, "password") == NCFG_JSON_NONE
+			    && ncfg_json_member(shown, kind, "client_cert") == NCFG_JSON_NONE;
+		}
 		if (!row->name || !row->kind || !row->policy || !row->mac || !row->said) {
 			set_error(err, err_size, "out of memory");
 			ncfg_json_free(shown);

@@ -12,12 +12,20 @@
  *
  * WHAT IT WRITES, under <run>/openconnect/
  *   IFACE.conf     what openconnect is started from, and what the observation compares
- *   IFACE.auth     the password, 0600, which openconnect reads from a pipe and never
- *                  from its command line
+ *   IFACE.auth     the password or the session's cookie, 0600, which openconnect reads
+ *                  from a pipe and never from its command line
+ *   IFACE.session  a person's sign-in, 0600: the server it is good at, and its cookie
  *   IFACE.report   the script openconnect calls, which writes the interface report
- *   IFACE.state    `joining`, `up`, `waiting: SENTENCE` or `ended refused: SENTENCE`
+ *   IFACE.state    `joining`, `up`, `waiting: SENTENCE`, `ended refused: SENTENCE`, or
+ *                  `ended sign-in: SENTENCE` where a person has to
  *   IFACE.log      what openconnect said in its last try
  *   IFACE.pid      the holder's
+ *
+ * A PERSON'S SIGN-IN (10.1217)
+ *   Where the workplace asks for a code from a phone, or has a web page for it, no stored
+ *   password signs in. `ncfg tunnel login` runs openconnect as the person, with their
+ *   terminal and their browser, for the cookie it ends with, and the holder goes on from
+ *   that. A cookie is good for one session, so nothing of it is kept past the tunnel.
  *
  * WHAT IS NETCFGD'S
  *   The addresses, routes and name servers, as for openvpn (0047): the script reports
@@ -47,6 +55,15 @@ int ncfg_openconnect_path(const char *run, const char *iface, const char *suffix
  * character in it would be read as an option of its own, and is refused. */
 char *ncfg_openconnect_config_text(const char *run, const char *iface,
     const ncfg_openconnect_config_t *config, char *err, size_t err_size);
+
+/*
+ * Keep SESSION, a person's sign-in to the VPN on IFACE, for the start after this: COOKIE, and
+ * SERVER, where openconnect was when it was given one. Refused where that is no server of
+ * CONFIG's: its own, or one beside it in the same domain, which is where a workplace with
+ * several sends people on to.
+ */
+int ncfg_openconnect_session_put(const char *run, const char *iface, const ncfg_openconnect_config_t *config,
+    const char *server, const char *cookie, char *err, size_t err_size);
 
 /* The script openconnect calls with each change of the tunnel. */
 char *ncfg_openconnect_report_script(const char *iface, const char *report, const char *state,

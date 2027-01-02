@@ -2683,6 +2683,11 @@
 # A password turned down is not offered again by itself, since a few wrong ones lock
 # an account: it waits for a new one, or for `ncfg tunnel up`. A server that cannot be
 # reached is tried again for as long as it takes.
+#
+# With neither `password` nor `client_cert`, somebody signs in each time, which is for a
+# workplace that asks for a code from a phone or has a web page for it (10.1217):
+# `ncfg tunnel login vpn0`, or turning it on in the window. A `username` is then only
+# what openconnect need not ask.
 
 #device vpn0 {
 #	openconnect {

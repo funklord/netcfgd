@@ -21,6 +21,7 @@
 
 #include "../src/device_dialog.h"
 #include "../src/devices_view.h"
+#include "../src/vpn_sign_in.h"
 #include "../src/ncfg_connection.h"
 
 #include <QComboBox>
@@ -29,6 +30,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QLabel>
 #include <QLineEdit>
 #include <QDialog>
 #include <QMessageBox>
@@ -308,11 +310,11 @@ int main(int argc, char **argv)
 		field("device_name")->setText(QStringLiteral("work0"));
 		field("device_server")->setText(QStringLiteral("vpn.example.com"));
 		maker->setCurrentIndex(maker->findData(QStringLiteral("gp")));
-		field("device_username")->setText(QStringLiteral("ann"));
+		field("device_password")->setText(QStringLiteral("pass word"));
 		QMetaObject::invokeMethod(&form, "submit");
 		check(there("conf.d/device-work0.conf"), QStringLiteral("<none>"),
-		    "a workplace's VPN with half a login is not written");
-		field("device_password")->setText(QStringLiteral("pass word"));
+		    "a workplace's VPN with a password and no name is not written");
+		field("device_username")->setText(QStringLiteral("ann"));
 		QMetaObject::invokeMethod(&form, "submit");
 		check(there("secrets/vpn-work0"), QStringLiteral("pass word"), "with both, its password is stored");
 		check(there("conf.d/device-work0.conf").contains(QStringLiteral("openconnect { server = "
@@ -335,6 +337,51 @@ int main(int argc, char **argv)
 		check(view.findChild<QPushButton *>(QStringLiteral("tunnel_up"))->isEnabled()
 		          ? QStringLiteral("yes") : QStringLiteral("no"),
 		    QStringLiteral("yes"), "and it is a tunnel to bring up");
+
+		/* One a person signs in to (10.1217): `ncfg tunnel login` asks by the dialog, here
+		 * a stand-in that wants a password and then a code. */
+		const QString fakes = work.path() + QStringLiteral("/fakes");
+		QDir().mkpath(fakes);
+		write_file(fakes + QStringLiteral("/ncfg"), QStringLiteral(
+		    "#!/bin/sh\necho POST https://vpn.example.com/\n"
+		    "printf 'Please enter your password.\\nPassword:'; read -r one\n"
+		    "printf 'Please enter the code.\\nPassword:'; read -r two\n"
+		    "[ \"$*:$one:$two\" = 'tunnel login work0:pass word:123456' ] && echo signed in && exit 0\n"
+		    "echo Login failed.; echo Failed to complete authentication; "
+		    "echo 'ncfg: not signed in; openconnect says why above'; exit 1\n"));
+		QFile::setPermissions(fakes + QStringLiteral("/ncfg"),
+		    QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+		qputenv("PATH", fakes.toUtf8() + ":" + qgetenv("PATH"));
+		for (const char *code : { "123456", "654321" }) {
+			ncfg_vpn_sign_in sign_in(QStringLiteral("work0"));
+			auto *answer = sign_in.findChild<QLineEdit *>(QStringLiteral("vpn_sign_in_answer"));
+			auto *go = sign_in.findChild<QPushButton *>(QStringLiteral("vpn_sign_in_go"));
+			auto *asked = sign_in.findChild<QLabel *>(QStringLiteral("vpn_sign_in_said"));
+			QStringList questions;
+			QStringList given = { QStringLiteral("pass word"), QString::fromLatin1(code) };
+			bool        hidden = true;
+			waited.restart();
+			sign_in.show();
+			while (waited.elapsed() < 10000 && sign_in.isVisible() &&
+			       !asked->text().contains(QStringLiteral("Login failed"))) {
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+				if (answer->isEnabled() && !given.isEmpty()) {
+					questions << asked->text();
+					hidden = hidden && answer->echoMode() == QLineEdit::Password;
+					answer->setText(given.takeFirst());
+					go->click();
+				}
+			}
+			if (questions.size() == 2 && code[0] == '1') {
+				check(questions.join(QLatin1Char('|')).simplified(), QStringLiteral(
+				          "Please enter your password. Password:|Please enter the code. Password:"), "a sign-in asks what the server asks, in turn");
+				check(hidden ? QStringLiteral("yes") : QStringLiteral("no"), QStringLiteral("yes"),
+				    "  with what is typed hidden");
+			}
+			check(sign_in.result() == QDialog::Accepted ? QStringLiteral("in") : asked->text().simplified(),
+			    code[0] == '1' ? QStringLiteral("in") : QStringLiteral("Not signed in. Login failed."),
+			    code[0] == '1' ? "  and is done once the server is" : "  and one turned down says why");
+		}
 	}
 
 	daemon.kill();

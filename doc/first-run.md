@@ -1140,7 +1140,18 @@ password signs in again, and so does `ncfg tunnel up vpn0`.
 the `server_pin` to write, which is for a workplace whose certificate no public authority
 signed: ask it whether that is the right one.
 
-**What it cannot do**: a sign-in by a browser page, or one that asks for a code from a phone.
+**Where the workplace asks for a code from your phone, or has a web page to sign in on**,
+leave `password` out, and sign in yourself each time:
+
+```
+$ ncfg tunnel login vpn0
+```
+
+It asks here what the server asks, and opens the page in your browser where there is one. In
+the window and the tray, turning the VPN on does the same. What you type is stored nowhere.
+The codes have been tried against a real server; a web page has not, and GlobalProtect's
+cannot be used.
+
 Addresses a workplace asks to be kept out of the tunnel go through it as the rest does.
 
 ## When something goes wrong

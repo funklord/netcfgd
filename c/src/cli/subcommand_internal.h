@@ -124,6 +124,9 @@ int ncfg_cli_put_text(const char *name, const char *text, int replace, const cha
     const ncfg_cli_options_t *options, ncfg_cli_wrote_t *wrote, char *err, size_t err_size);
 
 /* `ncfg tunnel device`: one more device on a WireGuard tunnel served here. */
+/* `ncfg tunnel login IFACE`: a person signs in to a workplace's VPN (tunnel_login.c). */
+int ncfg_cli_tunnel_login(const ncfg_cli_options_t *options, const char *interface, char *err, size_t err_size);
+
 int ncfg_cli_tunnel_device(const ncfg_cli_options_t *options, const char **positional, size_t count,
     char *err, size_t err_size);
 

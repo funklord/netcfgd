@@ -1614,6 +1614,11 @@ const char *ncfg_openconnect_protocol_at(size_t at)
 	return at < sizeof(names) / sizeof(names[0]) ? names[at] : NULL;
 }
 
+int ncfg_openconnect_by_person(const ncfg_openconnect_config_t *vpn)
+{
+	return !vpn->password && !vpn->client_cert;
+}
+
 int ncfg_openconnect_fault(const ncfg_openconnect_config_t *vpn, char *out, size_t out_size)
 {
 	const struct {
@@ -1645,15 +1650,10 @@ int ncfg_openconnect_fault(const ncfg_openconnect_config_t *vpn, char *out, size
 		    vpn->protocol);
 		return 1;
 	}
-	/* openconnect asks for what is missing, and nobody is there to answer. */
-	if ((vpn->username != NULL) != (vpn->password != NULL)) {
-		(void)snprintf(out, out_size, "an openconnect VPN needs both `username` and `password`, or "
-		    "neither where a `client_cert` is the login: netcfgd has nobody to ask for the other");
-		return 1;
-	}
-	if (!vpn->username && !vpn->client_cert) {
-		(void)snprintf(out, out_size, "an openconnect VPN needs a login: `username` and `password`, a "
-		    "`client_cert`, or both. One that signs in through a web browser cannot be held by netcfgd");
+	/* The other way round is a login of which a person gives the rest (10.1217). */
+	if (vpn->password && !vpn->username) {
+		(void)snprintf(out, out_size, "an openconnect VPN with a `password` needs the `username` it "
+		    "belongs to. With neither, somebody signs in each time: `ncfg tunnel login`, or the window");
 		return 1;
 	}
 	if (vpn->server_pin && strncmp(vpn->server_pin, "pin-sha256:", 11u) != 0) {

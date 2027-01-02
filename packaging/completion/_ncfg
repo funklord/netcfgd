@@ -71,7 +71,7 @@ _ncfg_words() {
 	1:"slot ") printf '%s\n' add remove ;;
 	1:"switch ") printf '%s\n' neighbours show ;;
 	1:"together ") echo '<file>' ;;
-	1:"tunnel ") printf '%s\n' add device down remove up ;;
+	1:"tunnel ") printf '%s\n' add device down login remove up ;;
 	1:"turn-off ") _ncfg_hosts ;;
 	1:"turn-on ") _ncfg_hosts ;;
 	1:"unifi ") printf '%s\n' devices fingerprint ;;
@@ -103,6 +103,7 @@ _ncfg_words() {
 	2:"tunnel add ") echo '<file>' ;;
 	2:"tunnel device ") _ncfg_interfaces ;;
 	2:"tunnel down ") _ncfg_interfaces ;;
+	2:"tunnel login ") _ncfg_interfaces ;;
 	2:"tunnel remove ") _ncfg_interfaces ;;
 	2:"tunnel up ") _ncfg_interfaces ;;
 	2:"unifi devices ") _ncfg_blocks unifi ;;

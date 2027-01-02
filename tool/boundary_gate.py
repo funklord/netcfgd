@@ -70,6 +70,7 @@ ALLOWED = {
 		"backend/carrier/carrier.c": "what carries mDNS or television detaching from netcfgd, as the station does",
 		"backend/openconnect/holder.c": "openconnect, and its holder detaching from netcfgd as a backend does (10.1215)",
 		"backend/station/process.c": "the station program detaching from netcfgd, as a backend does",
+		"cli/tunnel_login.c": "openconnect, as the person signing in to a VPN (10.1217)",
 		"daemon/probe.c": "an uplink probe, a program the operator named (0119)",
 		"host/portal.c": "the portal check's child, which does the hostile half",
 		"host/secrets.c": "a secret's command",
