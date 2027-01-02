@@ -3079,6 +3079,54 @@ static void a_kind_the_kernel_gave_wins_over_the_name(void)
 	    "sorts ahead of wlan0, so the TUI would have picked it");
 }
 
+/* Of several radios a screen shows one, and the first the kernel lists is as likely the one
+ * doing nothing. Each case differs from the one before in what the second radio has. */
+static void the_radio_in_use_is_shown(void)
+{
+#define TWO(first, second, rest) "{\"links\":[{\"name\":\"eth0\",\"wireless\":false}," \
+	"{\"name\":\"wlan0\",\"wireless\":true" first "},{\"name\":\"wlan1\",\"wireless\":true" second \
+	"}]" rest "}"
+#define OUT(name) ",\"routes\":[{\"interface\":\"" name "\",\"destination\":\"default\",\"table\":254}]"
+#define AP(name, runs) ",\"backends\":[{\"kind\":\"access_point\",\"interface\":\"" name \
+	"\",\"running\":" runs "}]"
+	static const struct {
+		const char *what;
+		const char *status;
+		int         shown;
+		int         offering;
+	} cases[] = {
+		{ "two alike: the first", TWO("", "", ""), 1, -1 },
+		{ "the one that joined a network", TWO("", ",\"network\":\"home\"", ""), 2, -1 },
+		{ "the one the internet goes through, over one merely joined",
+		    TWO(",\"network\":\"home\"", ",\"network\":\"cafe\"", OUT("wlan1")), 2, -1 },
+		{ "a default route of another table counts for nothing", TWO("", "",
+		    ",\"routes\":[{\"interface\":\"wlan1\",\"destination\":\"default\",\"table\":100}]"), 1, -1 },
+		{ "the one that is on", TWO(",\"rfkill\":{\"soft\":true,\"hard\":false}", "", ""), 2, -1 },
+		{ "an idle one, over one this machine's access point is on",
+		    TWO("", "", AP("wlan0", "true")), 2, 1 },
+		{ "an access point that is not running counts for nothing",
+		    TWO("", "", AP("wlan0", "false")), 1, -1 },
+		{ "a cable is no radio, whatever goes through it", TWO("", "", OUT("eth0")), 1, -1 },
+		{ "none", "{\"links\":[{\"name\":\"eth0\",\"wireless\":false}]}", -1, -1 },
+		{ "no links at all", "{}", -1, -1 },
+	};
+	size_t at;
+
+	for (at = 0; at < sizeof(cases) / sizeof(cases[0]); at++) {
+		char             err[NCFG_ERROR_MAX] = "";
+		ncfg_json_doc_t *doc = ncfg_json_parse(cases[at].status, strlen(cases[at].status), err,
+		    sizeof(err));
+
+		ok(cases[at].what, doc &&
+		    ncfg_radio_main(doc, ncfg_json_root(doc)) == cases[at].shown &&
+		    ncfg_radio_offering(doc, ncfg_json_root(doc)) == cases[at].offering, err);
+		ncfg_json_free(doc);
+	}
+#undef TWO
+#undef OUT
+#undef AP
+}
+
 static void dump_facts(const char *witness, const char *out_path)
 {
 	FILE *file = fopen(witness, "r");
@@ -4801,6 +4849,7 @@ int main(int argc, char **argv)
 	a_refused_stream_says_which_tier_it_wanted();
 	freeing_what_was_never_filled_in_is_nothing();
 	a_kind_the_kernel_gave_wins_over_the_name();
+	the_radio_in_use_is_shown();
 	removing_a_secret_names_it_and_nothing_else();
 	a_secret_is_read_back_whole_or_not_at_all();
 	an_unreachable_daemon_says_what_to_do();

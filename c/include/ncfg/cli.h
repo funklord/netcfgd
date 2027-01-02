@@ -296,23 +296,6 @@ const char *ncfg_cli_access_point_name(const char *name, const char *ssid, char 
 const char *ncfg_cli_access_point_security(int secured, int enterprise, int owe);
 
 /*
- * Whether a link with this kind and name is a radio.
- *
- * **The kernel's word first and the name only as a fallback**, which is a
- * fallback and not an *or*. The two differ exactly where the kernel gave a
- * kind that is not `wlan`, and that is precisely where the name is least
- * trustworthy: a kind is empty for a plain device and holds a word only for a
- * virtual one, so a non-empty kind means the kernel has already answered. A
- * VLAN on a radio is named `wlan0.10` and a bridge may be named anything, so
- * the *or* called both of them radios -- and a client picking "the radio" from
- * a name-sorted list would show `wl-br0` where `wlan0` belonged.
- *
- * `kind` may be NULL or empty, which is what the kernel reports for a real
- * NIC.
- */
-int ncfg_cli_is_radio(const char *kind, const char *name);
-
-/*
  * Whether the machine is online, in the sense `network-online.target` means.
  *
  * **A global address and a default route**, which is what the other
@@ -1057,12 +1040,14 @@ typedef enum {
 ncfg_tui_action_t ncfg_tui_key(ncfg_tui_t *tui, int key);
 
 /*
- * The first interface whose observed link looks like a radio.
+ * The radio the wifi pane is about, by the rule every screen uses (`ncfg_radio_main`).
  *
  * From the status answer rather than from the config, because the pane is
  * drawing what the machine has. Returns 1 with the name in `out`.
  */
 int ncfg_tui_radio(const ncfg_tui_t *tui, char *out, size_t out_size);
+/* The radio the clients pane is about: one an access point runs on, else that one. */
+int ncfg_tui_radio_offering(const ncfg_tui_t *tui, char *out, size_t out_size);
 
 typedef enum {
 	NCFG_TUI_USE_NOTHING = 0,

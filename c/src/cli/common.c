@@ -118,14 +118,6 @@ const char *ncfg_cli_access_point_security(int secured, int enterprise, int owe)
 	return "open";
 }
 
-int ncfg_cli_is_radio(const char *kind, const char *name)
-{
-	if (kind && kind[0] != '\0') {
-		return strcmp(kind, "wlan") == 0;
-	}
-	return name && strncmp(name, "wl", 2) == 0;
-}
-
 const char *ncfg_cli_duration(int64_t seconds, char *out, size_t out_size)
 {
 	int64_t hours;

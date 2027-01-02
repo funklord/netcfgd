@@ -37,6 +37,7 @@
 
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
+#include "ncfg_radio.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1475,13 +1476,13 @@ ncfg_tui_action_t ncfg_tui_key(ncfg_tui_t *tui, int key)
  * What `c` acts on
  * ------------------------------------------------------------------------ */
 
-int ncfg_tui_radio(const ncfg_tui_t *tui, char *out, size_t out_size)
+/* The name of the link at `at` of the status answer's, as the two below find it. */
+static int radio_at(const ncfg_tui_t *tui,
+    int32_t (*which)(const ncfg_json_doc_t *doc, uint32_t status), char *out, size_t out_size)
 {
 	const ncfg_json_doc_t *doc;
 	uint32_t               status;
-	uint32_t               links;
-	uint32_t               count;
-	uint32_t               at;
+	int32_t                at;
 
 	if (!out || out_size == 0) {
 		return 0;
@@ -1491,32 +1492,23 @@ int ncfg_tui_radio(const ncfg_tui_t *tui, char *out, size_t out_size)
 		return 0;
 	}
 	status = payload_of(&tui->status, &doc);
-	links = array_of(doc, status, "links");
-	count = ncfg_json_count(doc, links);
-	for (at = 0; at < count; at++) {
-		uint32_t link = ncfg_json_at(doc, links, at);
-		char     kind[NCFG_TUI_NAME_MAX];
-		char     name[NCFG_TUI_NAME_MAX];
-
-		(void)string_of(doc, link, "kind", kind, sizeof(kind));
-		(void)string_of(doc, link, "name", name, sizeof(name));
-		/* What the daemon read from sysfs, and the name only where it does
-		 * not say: a router's radio is `phy0-sta0`, and a name was the
-		 * whole test here, so this pane had no radio on such a machine. */
-		if (!bool_of(doc, link, "wireless", ncfg_cli_is_radio(kind, name))) {
-			continue;
-		}
-		/* The Rust takes the name of the first link that looks like a radio
-		 * and stops, so a radio with no name is no radio rather than a reason
-		 * to keep looking. Kept, because a link the kernel reported without a
-		 * name is a fault worth seeing rather than routing around. */
-		if (name[0] == '\0') {
-			return 0;
-		}
-		(void)snprintf(out, out_size, "%s", name);
-		return 1;
+	at = which(doc, status);
+	if (at < 0) {
+		return 0;
 	}
-	return 0;
+	(void)string_of(doc, ncfg_json_at(doc, array_of(doc, status, "links"), (uint32_t)at), "name",
+	    out, out_size);
+	return out[0] != '\0';
+}
+
+int ncfg_tui_radio(const ncfg_tui_t *tui, char *out, size_t out_size)
+{
+	return radio_at(tui, ncfg_radio_main, out, out_size);
+}
+
+int ncfg_tui_radio_offering(const ncfg_tui_t *tui, char *out, size_t out_size)
+{
+	return radio_at(tui, ncfg_radio_offering, out, out_size) || ncfg_tui_radio(tui, out, out_size);
 }
 
 int ncfg_tui_use(const ncfg_tui_t *tui, ncfg_tui_use_t *out, char *err, size_t err_size)

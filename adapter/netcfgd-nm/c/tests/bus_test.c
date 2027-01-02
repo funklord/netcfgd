@@ -481,6 +481,44 @@ static void wifi_is_off_where_every_radio_is(void)
 	check(!nmc_wifi_off(&links, NCFG_RADIO_OFF_HARD), "  and by the machine's own switch where both are");
 }
 
+/* One radio's access points are shown, and it is asked which each time. */
+static void the_radio_in_use_is_scanned(void)
+{
+	static char    name[] = "wlan0";
+	static char    other[] = "wlan1";
+	static char    wifi[] = "wifi";
+	ncfg_link_t    items[2];
+	ncfg_links_t   links;
+	ncfg_device_t  declared[2];
+	ncfg_devices_t devices;
+	const char    *radio;
+
+	memset(items, 0, sizeof(items));
+	memset(&links, 0, sizeof(links));
+	memset(declared, 0, sizeof(declared));
+	memset(&devices, 0, sizeof(devices));
+	links.items = items;
+	links.count = 2u;
+	items[0].name = name;
+	items[1].name = other;
+	items[0].wireless = items[1].wireless = items[1].main_radio = 1;
+	devices.items = declared;
+	devices.count = 2u;
+	declared[0].name = name;
+	declared[1].name = other;
+	declared[0].policy = declared[1].policy = wifi;
+	declared[1].managed = 1;
+	radio = nmc_ap_radio(&links, &devices);
+	check(radio && strcmp(radio, "wlan1") == 0, "of two radios the one in use is scanned");
+	items[1].main_radio = 0;
+	declared[0].managed = 1;
+	radio = nmc_ap_radio(&links, &devices);
+	check(radio && strcmp(radio, "wlan0") == 0,
+	    "  and where the kernel has none, the first the document calls Wi-Fi");
+	declared[0].managed = declared[1].managed = 0;
+	check(!nmc_ap_radio(&links, &devices) && !nmc_ap_radio(NULL, NULL), "  and else none");
+}
+
 /* How a new network is joined (10.1200), from the client's word and the radio's. */
 static void a_network_is_joined_as_it_is(void)
 {
@@ -505,6 +543,7 @@ int main(void)
 		    NULL };
 
 	wifi_is_off_where_every_radio_is();
+	the_radio_in_use_is_scanned();
 	a_network_is_joined_as_it_is();
 	check(nmc_bus_introspect(&object, NULL, 0u, xml, sizeof(xml)) == 1,
 	    "the manager object introspects");

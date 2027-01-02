@@ -190,6 +190,8 @@ struct ncfg_link_row {
 	/* Whether the wifi tab should offer this one. Answered below the seam so
 	 * that the rule lives with the other models rather than in a table. */
 	bool    wireless = false;
+	/* The one radio of several that the tray is about, as `ncfg_link_t` has it. */
+	bool    main_radio = false;
 	/* What kind of thing this link is, as the daemon decided: "ethernet",
 	 * "wifi", "bridge", "tunnel", ... Empty from a daemon that does not report
 	 * one, which the filter treats as "show it" rather than as a fault.

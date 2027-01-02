@@ -830,31 +830,6 @@ static char *member_text(const ncfg_json_doc_t *doc, uint32_t object, const char
  * that needed to know which case it was in would be a rule somebody forgets on
  * an error path, which is the path nobody tests.
  */
-/*
- * Kind first, name second, and never name only: the kernel's word is a fact
- * where it exists, and the `wl` prefix is a convention that happens to hold on
- * every machine anybody has run this on -- the same reason `eth0` is not proof
- * of an ethernet.
- *
- * This said exactly that and then wrote an *or*, which reaches the name even
- * when the kernel has spoken. An empty kind is a real NIC, as the parser above
- * says; a non-empty one is the kernel naming a virtual device, so `bridge` or
- * `vlan` is an answer rather than a gap to fall through. A VLAN on a radio is
- * called `wlan0.10` and was reported wireless by the name alone.
- *
- * `ncfg tui` asks the identical question in Rust. The two are checked against
- * each other by the conformance target rather than trusted to stay in step --
- * which keeps them identical and cannot say they are correct, both having been
- * written from each other. Each side pins the intent in its own tests.
- */
-int ncfg_link_is_wireless(const char *kind, const char *name)
-{
-	if (kind && *kind) {
-		return !strcmp(kind, "wlan");
-	}
-	return name && !strncmp(name, "wl", 2);
-}
-
 void ncfg_links_free(ncfg_links_t *links)
 {
 	if (!links) {
@@ -1359,6 +1334,8 @@ static int convert_links(const ncfg_json_doc_t *doc, ncfg_links_t *out, char *er
 	 * was finished. calloc zeroed the rest, and free(NULL) is nothing. */
 	out->count = count;
 
+	const int32_t main_radio = ncfg_radio_main(doc, root);
+
 	for (uint32_t i = 0; i < count; i++) {
 		uint32_t link = ncfg_json_at(doc, links, i);
 		ncfg_link_t *item = &out->items[i];
@@ -1408,6 +1385,7 @@ static int convert_links(const ncfg_json_doc_t *doc, ncfg_links_t *out, char *er
 		item->wireless = wireless == NCFG_JSON_NONE
 		    ? ncfg_link_is_wireless(item->kind, item->name)
 		    : ncfg_json_bool(doc, wireless, 0);
+		item->main_radio = (int32_t)i == main_radio;
 		/* Absent for a wired link and for an unassociated radio, and
 		 * member_text gives "" for both -- which is what a screen wants, since
 		 * neither has a network to name. */

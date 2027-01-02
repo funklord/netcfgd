@@ -35,6 +35,7 @@
 #include <stddef.h>
 
 #include "ncfg_json.h"
+#include "ncfg_radio.h"
 #include "ncfg_snapshot.h"
 
 /* Long enough for a diagnostic that names a path, which is the longest thing
@@ -304,6 +305,8 @@ typedef struct {
 	 * is, so it is the fallback and never the first test.
 	 */
 	int   wireless;
+	/* The one radio of several that a screen with room for one shows, by `ncfg_radio_main`. */
+	int   main_radio;
 	/*
 	 * What kind of thing this link is, as the daemon decided it: "ethernet",
 	 * "wifi", "loopback", "bridge", "bond", "vlan", "wireguard", "tunnel",
@@ -829,18 +832,6 @@ typedef struct ncfg_not_trying {
 	char *name;  /* as text, "" when not text */
 	char *flags; /* e.g. "[TEMP-DISABLED]" */
 } ncfg_not_trying_t;
-
-/*
- * Whether a link with this kind and name is a radio.
- *
- * Exposed rather than left inside the conversion because it is a *rule*, and
- * the same rule is written again in Rust in `ncfg tui`. Two implementations of
- * one heuristic is the drift 0116 names; a conformance check can only compare
- * them if both are reachable, so this is the C half being reachable.
- *
- * `kind` may be NULL or empty, which is what the kernel reports for a real NIC.
- */
-int ncfg_link_is_wireless(const char *kind, const char *name);
 
 /*
  * The one string a screen shows for an access point's name, as a function.

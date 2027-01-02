@@ -418,7 +418,7 @@ static void refresh(ncfg_tui_t *tui, const char *socket_path)
 	case NCFG_TUI_PANE_CLIENTS:
 		request.kind = NCFG_PROTO_REQ_STATUS;
 		(void)fetch(tui, socket_path, &tui->status, &request);
-		if (ncfg_tui_radio(tui, interface, sizeof(interface))) {
+		if (ncfg_tui_radio_offering(tui, interface, sizeof(interface))) {
 			memset(&request, 0, sizeof(request));
 			request.kind = NCFG_PROTO_REQ_AP_STATIONS;
 			request.u.interface = ncfg_proto_str(interface);

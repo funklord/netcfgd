@@ -7185,6 +7185,27 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1208 With several radios, the one in use is shown {#main-radio}
+
+Status:  settled 2027-01-02
+Decides: main-radio
+
+The tray, the TDE tray, the wifi tab at its first look and both panes of `ncfg tui` that are about a
+radio each took the first one the kernel lists. On a laptop with a USB radio beside its own that is the
+idle one as often as not: no network was ticked, and "disconnect" had nothing to disconnect. One rule
+now, `ncfg_radio_main` in `client/ncfg_radio.c`, which the daemon's own tools link too: the radio the
+internet goes through, else one on a configured network, else one that is switched on, else one
+this machine's access point is not on; the first of equals. The clients pane is about the radio the access
+point *is* on. The wifi tab keeps what somebody chose in its box. `ncfg wifi` without an interface
+still asks which, since a command may change something.
+
+The NetworkManager shim had it worse: it remembered the first radio for as long as it ran, so a
+desktop's menu was empty of networks once that one was unplugged. It asks each time now, by the same rule.
+One radio's networks are shown, as before; with two in use, the other's are not.
+
+Held by ten cases in `client_test`, of which the old way fails four, by `tui_test`, by the shim's
+`bus_test` and by the window's `wifi_switch`, whose daemon lists an idle radio first.
+
 ## 10.1207 A password is asked for on the desktop of who wants it {#agent-whose}
 
 Status:  settled 2027-01-02

@@ -276,7 +276,7 @@ TQString ncfg_tde_connection::state_line( reach &out )
 
 	TQString radio;
 	for (size_t i = 0; i < links.count; i++) {
-		if (links.items[i].wireless) {
+		if (links.items[i].main_radio) {
 			radio = TQString::fromLocal8Bit(links.items[i].name);
 			break;
 		}

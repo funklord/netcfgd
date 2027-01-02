@@ -54,7 +54,7 @@ typedef struct {
 	size_t         capacity;
 	unsigned       next;
 	nmc_state_t   *state;
-	/* Which radio to scan. The first one netcfgd reports, found once. */
+	/* Which radio was scanned last: `nmc_ap_radio`. */
 	char           interface[64];
 } nmc_aps_t;
 
@@ -75,6 +75,13 @@ void  *nmc_aps_resolve_for_bus(const char *tail, void *context);
 size_t nmc_aps_enumerate_for_bus(const char **names, size_t max, void *context);
 
 extern const nmc_interface_t nmc_accesspoint_interface;
+
+/*
+ * The radio whose access points are shown: the one in use (`ncfg_radio_main`), else the
+ * first device the document manages as Wi-Fi, which is what a link the kernel does not call
+ * a radio is. NULL where there is none.
+ */
+const char *nmc_ap_radio(const ncfg_links_t *links, const ncfg_devices_t *devices);
 
 /* dBm as NM's percentage, exposed for its test. */
 unsigned char nmc_ap_strength(int dbm);

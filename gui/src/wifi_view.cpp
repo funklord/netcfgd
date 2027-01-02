@@ -915,12 +915,17 @@ void ncfg_wifi_view::refresh()
 		got.offered_ok = reader.access_points(&got.offered, &ignored);
 		got.links_ok = reader.links(&rows, &got.error);
 		if (got.links_ok) {
+			QString in_use;
+
 			for (const ncfg_link_row &link : std::as_const(rows)) {
 				if (link.wireless) {
 					got.radios << link.name;
 				}
+				if (link.main_radio) {
+					in_use = link.name;
+				}
 			}
-			got.chosen = got.radios.contains(previous) ? previous : got.radios.value(0);
+			got.chosen = got.radios.contains(previous) ? previous : in_use;
 		}
 		/* Which radios netcfgd has been given, which is not the same question
 		 * as which radios exist. */

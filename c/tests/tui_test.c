@@ -1788,7 +1788,7 @@ static void the_radio_comes_from_the_status_answer(void)
 	char name[NCFG_TUI_NAME_MAX];
 
 	check(ncfg_tui_radio(&tui, name, sizeof(name)) == 1 && strcmp(name, "wlan0") == 0,
-	    "the radio is the first link the kernel calls one");
+	    "the radio is the one link the kernel calls one");
 	detail("the radio", name);
 	{
 		ncfg_tui_t none;
@@ -1802,6 +1802,17 @@ static void the_radio_comes_from_the_status_answer(void)
 		check(ncfg_tui_radio(&none, name, sizeof(name)) == 1 &&
 		    strcmp(name, "phy0-sta0") == 0,
 		    "a radio is what netcfgd says is one, whatever it is called");
+		give(&none.status, "{\"response\":\"status\",\"links\":["
+		    "{\"name\":\"wlan0\",\"wireless\":true},"
+		    "{\"name\":\"wlan1\",\"wireless\":true,\"network\":\"home\"},"
+		    "{\"name\":\"wlan2\",\"wireless\":true}],"
+		    "\"backends\":[{\"kind\":\"access_point\",\"interface\":\"wlan2\",\"running\":true}]}",
+		    "a status with three radios parses");
+		check(ncfg_tui_radio(&none, name, sizeof(name)) == 1 && strcmp(name, "wlan1") == 0,
+		    "of several radios the wifi pane is about the one that joined a network");
+		check(ncfg_tui_radio_offering(&none, name, sizeof(name)) == 1 &&
+		    strcmp(name, "wlan2") == 0,
+		    "and the clients pane about the one that runs the access point");
 		ncfg_tui_free(&none);
 	}
 }

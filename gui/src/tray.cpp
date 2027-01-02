@@ -287,7 +287,7 @@ void ncfg_tray::refresh()
 			return got;
 		}
 		for (const ncfg_link_row &link : std::as_const(got.links)) {
-			if (link.wireless) {
+			if (link.main_radio) {
 				got.radio = link.name;
 				break;
 			}

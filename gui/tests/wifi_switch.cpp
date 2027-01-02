@@ -16,6 +16,7 @@
 #include "../src/wifi_view.h"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QPushButton>
@@ -117,8 +118,9 @@ static pid_t serve(const QByteArray &path, const QByteArray &off)
 				said = "{\"response\":\"radios\",\"radios\":[{\"interface\":\"wlan0\",\"activated\":true,"
 				       "\"supplicant\":true}]}\n";
 			} else if (strstr(line, "\"status\"")) {
-				said = "{\"response\":\"status\",\"links\":[{\"name\":\"wlan0\",\"up\":true,"
-				       "\"wireless\":true}]}\n";
+				said = "{\"response\":\"status\",\"links\":[{\"name\":\"wlan9\",\"up\":true,"
+				       "\"wireless\":true},{\"name\":\"wlan0\",\"up\":true,"
+				       "\"wireless\":true,\"network\":\"home\"}]}\n";
 			}
 			(void)!write(fd, said, strlen(said));
 		}
@@ -160,6 +162,10 @@ int main(int argc, char **argv)
 		check(until([button]() { return button->isEnabled(); }) &&
 		          button->text() == QStringLiteral("turn Wi-Fi off"),
 		      "with a radio on, the button turns it off", button->text());
+		auto *radios = view.findChild<QComboBox *>();
+		check(radios && radios->currentText() == QStringLiteral("wlan0"),
+		      "of two radios the window begins with the one that joined a network",
+		      radios ? radios->currentText() : QString());
 		button->click();
 		check(QFile::exists(QString::fromUtf8(off)), "  which is what the daemon is asked");
 		check(until([button]() { return button->isEnabled(); }) &&

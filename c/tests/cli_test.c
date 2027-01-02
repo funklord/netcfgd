@@ -615,31 +615,6 @@ static void an_access_point_is_named_three_ways_and_never_two(void)
 }
 
 /*
- * What the radio rule is *for*, which `make conformance` cannot say.
- *
- * That target diffs this implementation against `client/`'s, and both were
- * written from each other -- so they agree by construction and would agree
- * just as loudly about a wrong answer. This is the second witness, and it
- * asserts the ordering rather than the two easy cases: a kind the kernel gave
- * decides on its own, and the name is consulted only where there is no kind.
- *
- * The last two are the ones that were wrong. A VLAN on a radio inherits the
- * radio's name, and a client that finds "the radio" over a name-sorted list
- * put `wl-br0` on the screen where the radio belonged.
- */
-static void a_kind_the_kernel_gave_wins_over_the_name(void)
-{
-	check(ncfg_cli_is_radio("", "wlp0s20f3"), "no kind: the name convention is all there is");
-	check(ncfg_cli_is_radio(NULL, "wlan0"), "and a missing kind reads the same as an empty one");
-	check(!ncfg_cli_is_radio("", "eth0"), "eth0 is not a radio");
-	check(!ncfg_cli_is_radio(NULL, "wwan0"), "and neither is a modem");
-	check(ncfg_cli_is_radio("wlan", "enp1s0"),
-	    "a kind the kernel gave answers, and the name is not consulted");
-	check(!ncfg_cli_is_radio("vlan", "wlan0.10"), "a VLAN on a radio is not a radio");
-	check(!ncfg_cli_is_radio("bridge", "wl-br0"), "and a bridge named like one is not either");
-}
-
-/*
  * What "online" means here, and why it is not "every interface".
  *
  * `network-online.target` is a promise to docker, a mail spool and a package
@@ -3028,7 +3003,6 @@ int main(void)
 
 	every_security_shape_has_its_own_word();
 	an_access_point_is_named_three_ways_and_never_two();
-	a_kind_the_kernel_gave_wins_over_the_name();
 	online_means_a_global_address_and_a_default_route();
 	a_number_is_rendered_in_the_units_it_is_in();
 

@@ -873,6 +873,7 @@ bool ncfg_connection::links(QList<ncfg_link_row> *out, QString *error)
 		row.default_route = link.default_route != 0;
 		row.mtu = link.mtu;
 		row.wireless = link.wireless != 0;
+		row.main_radio = link.main_radio != 0;
 		row.network = from_c(link.network);
 		out->append(row);
 	}

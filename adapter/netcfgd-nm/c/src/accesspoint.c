@@ -201,55 +201,36 @@ static nmc_ap_slot_t *add(nmc_aps_t *store, const char *bssid)
 	return slot;
 }
 
-/* The radio to scan: the first netcfgd reports, remembered. */
-static const char *radio_of(nmc_aps_t *store, ncfg_client_t *client)
+const char *nmc_ap_radio(const ncfg_links_t *links, const ncfg_devices_t *devices)
 {
-	ncfg_radios_t radios;
-	char          err[256] = "";
+	size_t at;
 
-	if (store->interface[0] != '\0') {
-		return store->interface;
-	}
-	memset(&radios, 0, sizeof(radios));
-	if (ncfg_client_radios(client, &radios, err, sizeof(err))) {
-		if (radios.count > 0u && radios.items[0].interface) {
-			(void)snprintf(store->interface, sizeof(store->interface), "%s",
-			    radios.items[0].interface);
-		}
-		ncfg_radios_free(&radios);
-	}
-	/*
-	 * **The radios list is the kernel's and misses one the document declares.**
-	 * netcfgd builds it from `ncfg_link_t.wireless` on purpose, so that a radio
-	 * nobody has configured can still be taken on -- which means a managed
-	 * device with a `wifi` block over a link the kernel calls something else is
-	 * not in it, and `tests/live/nm.sh` is exactly that case. So the document is
-	 * asked second, through the same `policy` word `device.c` reads.
-	 *
-	 * Second and not first: where both answer, the kernel's radio is a real one
-	 * and is the better default for a machine with hardware.
-	 */
-	if (store->interface[0] == '\0') {
-		ncfg_devices_t devices;
-
-		memset(&devices, 0, sizeof(devices));
-		if (ncfg_client_devices(client, &devices, err, sizeof(err))) {
-			size_t at;
-
-			for (at = 0u; at < devices.count; at++) {
-				const ncfg_device_t *one = &devices.items[at];
-
-				if (one->managed && one->name && one->policy &&
-				    strcmp(one->policy, "wifi") == 0) {
-					(void)snprintf(store->interface,
-					    sizeof(store->interface), "%s", one->name);
-					break;
-				}
-			}
-			ncfg_devices_free(&devices);
+	for (at = 0u; links && at < links->count; at++) {
+		if (links->items[at].main_radio) {
+			return links->items[at].name;
 		}
 	}
-	return store->interface[0] != '\0' ? store->interface : NULL;
+	for (at = 0u; devices && at < devices->count; at++) {
+		const ncfg_device_t *one = &devices->items[at];
+
+		if (one->managed && one->name && one->policy && strcmp(one->policy, "wifi") == 0) {
+			return one->name;
+		}
+	}
+	return NULL;
+}
+
+/* The radio to scan, asked anew each time: one is unplugged, or another joins. */
+static const char *radio_of(nmc_aps_t *store)
+{
+	const ncfg_links_t *links = nmc_state_links(store->state);
+	const char         *radio = nmc_ap_radio(links, NULL);
+
+	if (!radio) {
+		radio = nmc_ap_radio(NULL, nmc_state_devices(store->state));
+	}
+	(void)snprintf(store->interface, sizeof(store->interface), "%s", radio ? radio : "");
+	return radio ? store->interface : NULL;
 }
 
 int nmc_aps_refresh(nmc_aps_t *store)
@@ -262,7 +243,7 @@ int nmc_aps_refresh(nmc_aps_t *store)
 	if (!client) {
 		return 0;
 	}
-	interface = radio_of(store, client);
+	interface = radio_of(store);
 	if (!interface) {
 		return 0;
 	}
