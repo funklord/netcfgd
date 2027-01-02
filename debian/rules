@@ -45,6 +45,12 @@ TDE_DEB_DIR = adapter/netcfgd-tde/$(DEB_BUILD_DIR)
 export DEB_CFLAGS_MAINT_APPEND = -Os
 export DEB_CXXFLAGS_MAINT_APPEND = -Os
 
+# dh hands its jobs to the dh_auto_* it calls, and the build below is ours: without this it
+# compiled one file at a time, whatever `parallel=` said.
+ifneq (,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
+MAKEFLAGS += -j$(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
+endif
+
 override_dh_auto_build:
 	$(MAKE) build
 	$(MAKE) nm
