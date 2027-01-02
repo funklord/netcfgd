@@ -1289,9 +1289,9 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 					builder->plan->failed = 1;
 					return;
 				}
-			/* `NAME ADDRESS` for source NAT to an address (10.1007): a
-			 * space is in no interface name, so the one entry says both. */
 			} else if (interface->nat_address) {
+				/* `NAME ADDRESS` for source NAT to an address (10.1007): a
+				 * space is in no interface name, so the one entry says both. */
 				ncfg_buf_t entry;
 
 				ncfg_buf_init(&entry, 0);

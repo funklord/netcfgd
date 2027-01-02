@@ -299,11 +299,10 @@ void ncfg_plan_link_creation(ncfg_builder_t *builder, const ncfg_device_t *devic
 			    device->name);
 			return;
 		}
-	} else
-	/* A DS-Lite tunnel whose provider has not said where its gateway is
-	 * (10.1180): waited for, as an address from a delegated prefix is. */
-	if (device->kind.kind == NCFG_KIND_TUNNEL && device->kind.tunnel.remote_from &&
+	} else if (device->kind.kind == NCFG_KIND_TUNNEL && device->kind.tunnel.remote_from &&
 	    !gateway_reported(builder->observed, device->kind.tunnel.remote_from)) {
+		/* A DS-Lite tunnel whose provider has not said where its gateway is
+		 * (10.1180): waited for, as an address from a delegated prefix is. */
 		ncfg_plan_warnf(builder->plan, device->name,
 		    "waiting for the provider on %s to name its DS-Lite gateway, which comes with a "
 		    "DHCPv6 lease (`dhcp6` in its `config`), before %s is made. A provider that "
