@@ -7185,6 +7185,41 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1209 What is asked of another program's node is answered a moment later {#follower-later}
+
+Status:  settled 2027-01-02
+Decides: follower-later
+
+Installing 0.99-005 on the ml350 started netcfgd again, and diskcfgd, already running, became
+the face of root's store. From then on `ncfg alarms` answered *error the follower serving
+alarms failed*, each time after 3 s, and the tray heard of no alarm. On any machine where
+another program has the node first, `ncfg hold` and `ncfg hosts` may fail the same way.
+
+**Each waited for the other.** The face hands a call it has no procedure for to the follower that
+offered it, and serves nobody until the answer comes or 3 s have gone (fuzznet sec 853). netcfgd's
+`hostup`, `alarms` and `hosts` answer from the node's records, which a follower asks the face
+for, over the socket nobody was reading. An act was worse than a list: the face did it after it
+had told the caller that it failed.
+
+So where netcfgd follows, such a call is **taken, answered `later`, and done in the tick**
+(`daemon_later.c`), where the face may be asked; the client asks again for the answer, some
+tens of milliseconds on. An answer is given once, to the same user with the same groups, so that
+a hold, a release and that hold again are three acts. A call not come to within 10 s is
+dropped undone, its caller having given up. As the face, nothing has changed.
+
+A joint change told to stand (0349) had the same in it: the machine's new address was told to the
+estate from inside the request, so a follower's operator would hear that a change had failed
+which stood. It is noted there, and told by the next tick.
+
+**Not taken:** keeping a copy of the alarms in the follower, which serves the list and neither
+`seen` nor a hold; and asking along the forwarded connection, which fuzznet has for a setting
+(`here KEY`) and for nothing else. It would be the better way, and is fuzznet's to add.
+
+**The test for this had been looking at a face.** `node_serve.sh` starts netcfgd beside a
+fuzznetd, and since fuzznet's sec 1886 a program carrying less of the node gives the face away
+within seconds, so netcfgd followed nobody in the checks after the first. The fuzznetd there is
+now given a way to switch off, `/bin/true`, which makes it netcfgd's equal, as diskcfgd is.
+
 ## 10.1208 With several radios, the one in use is shown {#main-radio}
 
 Status:  settled 2027-01-02

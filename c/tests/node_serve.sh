@@ -316,7 +316,12 @@ conf ''
 # default, and since fuzznet's 16830dc a follower there had no socket.)
 mkdir -m 700 "$R/xdg"
 D="$R/xdg/fuzznet/fuzznetd.sock"
+# **With a way to switch off** (which does nothing, and is never asked to): a program
+# carrying less of the node than netcfgd gives it the face within seconds (fuzznet
+# sec 1886), and this one is to keep it, as diskcfgd does, whose own way off makes it
+# netcfgd's equal. Without it this phase looked at a netcfgd that was the face.
 XDG_RUNTIME_DIR="$R/xdg" timeout -k 5 60 "$F" --fuzznet-dir="$R/store" --no-log-file \
+	--switch-off=/bin/true \
 	--fuzznet-service=1 --fuzznet-product=1 > "$R/fzd.log" 2>&1 &
 fzd=$!
 n=0
@@ -355,6 +360,25 @@ until timeout 10 "$C" status --json --run-dir "$R/run" 2>/dev/null |
 done
 [ $n -le 20 ]
 check $? "  and reads the station back through the face"
+# What netcfgd's own procedures ask of the node is then asked of the fuzznetd, which
+# waits for the procedure it handed on: `ncfg alarms` failed after 3 s on a machine
+# where diskcfgd had the node first (10.1209). **Through the face's socket**, which is
+# where a client of such a machine is sent: netcfgd's own never had the fault.
+ask "$D" 'add alarm disk.slot1 warning a disk with bad sectors' > "$R/raised"
+[ "$(cat "$R/run/fuzznet.sock.face")" = "$D" ] && [ "$(cat "$R/store/face")" = "$D" ]
+check $? "  and keeps to following it, clients sent to the face"
+t0=$(date +%s%N)
+timeout 15 "$C" alarms --run-dir "$R/run" > "$R/alarms" 2>&1
+code=$?
+ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+[ $code -eq 0 ] && grep -q 'disk.slot1' "$R/alarms" && [ "$ms" -lt 2500 ]
+check $? "  \`ncfg alarms\` by way of the face lists what it knows ($ms ms, $(head -c 60 "$R/alarms"))"
+timeout 15 "$C" hold self 5 backup --run-dir "$R/run" > "$R/hold" 2>&1 &&
+	timeout 15 "$C" holds self --run-dir "$R/run" 2>&1 | grep -q '^self: held until .*by 1 hold;'
+check $? "  \`ncfg hold\` and \`ncfg holds\` go the same way ($(head -c 60 "$R/hold"))"
+timeout 15 "$C" release self backup --run-dir "$R/run" > /dev/null 2>&1 &&
+	timeout 15 "$C" holds self --run-dir "$R/run" 2>&1 | grep -q '^self: nothing holds it'
+check $? "  and \`ncfg release\`"
 
 kill -TERM $fzd
 wait $fzd

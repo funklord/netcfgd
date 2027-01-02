@@ -215,15 +215,12 @@ static int publish(const char *here)
 	return strncmp(said, "ok", 2) == 0;
 }
 
+/* **From a request, so only noted**, and told by the next tick: a request the face handed on
+ * is waited for by the process that would have to answer this (10.1209), and in the middle
+ * of a round nothing is written either. */
 void ncfg_main_address_moved(const char *address)
 {
-	if (publish(address)) {
-		ncfg_log_emitf("node", NCFG_LOG_NOTE, "the estate finds this machine at %s", address);
-		moved_to[0] = '\0';
-	} else {
-		/* In the middle of a round nothing is written; the next tick does it. */
-		(void)snprintf(moved_to, sizeof(moved_to), "%s", address);
-	}
+	(void)snprintf(moved_to, sizeof(moved_to), "%s", address);
 }
 
 void ncfg_main_address_look(ncfg_main_address_watch_t *watch, const ncfg_together_t *together,
@@ -243,10 +240,10 @@ void ncfg_main_address_look(ncfg_main_address_watch_t *watch, const ncfg_togethe
 	}
 
 	if (moved_to[0]) {
-		char again[sizeof(moved_to)];
-
-		memcpy(again, moved_to, sizeof(again));
-		ncfg_main_address_moved(again);
+		if (publish(moved_to)) {
+			ncfg_log_emitf("node", NCFG_LOG_NOTE, "the estate finds this machine at %s", moved_to);
+			moved_to[0] = '\0';
+		}
 	}
 	if (watch->looked && now - watch->looked < STORE_LOOK_SECONDS) {
 		return;

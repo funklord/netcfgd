@@ -1312,6 +1312,8 @@ typedef struct {
 	ncfg_main_name_t          name;
 	/* The estate's operators acting here, for their links (10.1042). */
 	ncfg_main_operators_t     operators;
+	/* Calls that ask the node, where it is another program's (10.1209). */
+	ncfg_main_later_t         later;
 	const ncfg_main_desk_t   *desk;
 	/* A stop a round taken for a request heard, for the next tick to hand on. */
 	int                       stopping;
@@ -1912,6 +1914,25 @@ static size_t node_remote(void *context, const uint8_t key[NCFG_NODE_KEY_LEN], i
 }
 
 
+/* The procedures that answer from the node's own records, which they ask it for: in the call
+ * where this process is the node's face, and from the tick where it follows one (10.1209). */
+static size_t node_ask_node(void *context, const char *name, const ncfg_peer_t *peer, const char *args,
+    size_t length, char *answer, size_t cap, size_t escaped_cap)
+{
+	const node_driven_t *driven = context;
+
+	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTUP) == 0) {
+		return ncfg_main_list_fit(answer, ncfg_main_node_hostup(driven->policy, peer, args, length,
+		    answer, cap, ncfg_node_local), cap, escaped_cap, 1);
+	}
+	if (strcmp(name, NCFG_NODE_PROCEDURE_ALARMS) == 0) {
+		return ncfg_main_list_fit(answer, ncfg_main_node_alarms(driven->policy, peer, args, length,
+		    answer, cap, ncfg_node_local), cap, escaped_cap, 1);
+	}
+	return ncfg_main_list_fit(answer, ncfg_main_node_hosts(driven->policy, peer, args, length,
+	    answer, cap, ncfg_node_local), cap, escaped_cap, 0);
+}
+
 /*
  * A call of one of netcfgd's procedures through fuzznet (`rrpc status
  * [FROM]`, 10.688): a caller on this machine judged by netcfgd's tiers as on
@@ -1959,22 +1980,19 @@ static size_t node_call(void *context, const char *name, const uint8_t *key,
 		return ncfg_main_node_events(driven->policy, driven->subscribers, key ? NULL : peer,
 		    args, length, answer, cap, escaped_cap);
 	}
-	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTUP) == 0) {
-		return ncfg_main_list_fit(answer, ncfg_main_node_hostup(driven->policy, key ? NULL : peer,
-		    args, length, answer, cap, ncfg_node_local), cap, escaped_cap, 1);
-	}
-	if (strcmp(name, NCFG_NODE_PROCEDURE_ALARMS) == 0) {
-		return ncfg_main_list_fit(answer, ncfg_main_node_alarms(driven->policy, key ? NULL : peer,
-		    args, length, answer, cap, ncfg_node_local), cap, escaped_cap, 1);
+	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTUP) == 0 || strcmp(name, NCFG_NODE_PROCEDURE_ALARMS) == 0 ||
+	    strcmp(name, NCFG_NODE_PROCEDURE_HOSTS) == 0) {
+		if (!key && ncfg_node_follows()) {
+			(void)clock_gettime(CLOCK_MONOTONIC, &now);
+			return ncfg_main_later_ask(&driven->later, name, peer, args, length, answer, cap, escaped_cap,
+			    (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u);
+		}
+		return node_ask_node(driven, name, key ? NULL : peer, args, length, answer, cap, escaped_cap);
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_GRANT) == 0) {
 		return ncfg_main_node_grant(driven->policy, key,
 		    driven->desk ? driven->desk->config_dir : NULL,
 		    driven->desk ? driven->desk->factory_dir : NULL, args, length, answer, cap);
-	}
-	if (strcmp(name, NCFG_NODE_PROCEDURE_HOSTS) == 0) {
-		return ncfg_main_list_fit(answer, ncfg_main_node_hosts(driven->policy, key ? NULL : peer,
-		    args, length, answer, cap, ncfg_node_local), cap, escaped_cap, 0);
 	}
 	if (strcmp(name, NCFG_NODE_PROCEDURE_STATUS) != 0) {
 		return 0u;
@@ -2056,6 +2074,7 @@ static void node_end(void *context)
 
 	ncfg_seen_in_process(driven->seen, NULL);
 	ncfg_login_in_process(NULL);
+	ncfg_main_later_end(&driven->later);
 }
 
 static size_t node_fds(void *context, int *out, size_t cap)
@@ -2112,6 +2131,13 @@ static int node_tick(void *context)
 		    ? ", its estate among them" : "");
 		driven->permitted = 0;
 		driven->permit_again = 0u;
+	}
+	{
+		struct timespec now;
+
+		(void)clock_gettime(CLOCK_MONOTONIC, &now);
+		ncfg_main_later_run(&driven->later, node_ask_node, driven,
+		    (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u);
 	}
 	node_permits_look(driven);
 	node_wake(driven);

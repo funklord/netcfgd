@@ -447,6 +447,51 @@ size_t ncfg_main_node_grant(const ncfg_main_policy_t *policy, const uint8_t *key
  * not ask fuzznet's `list alarm`, it being the node's own user's: `list
  * [FROM]` at `view`, `seen HOST SUBJECT` at `laptop`.
  */
+/*
+ * A call that asks the node, taken where this daemon follows another program's node,
+ * done in the tick and answered when it is asked again (`daemon_later.c`, 10.1209).
+ */
+#define NCFG_MAIN_LATER_MAX 8u
+#define NCFG_MAIN_LATER_KEPT_MS 10000u
+/* The first word is what `root_ask` looks for (client/ncfg_fuzznet.c). */
+#define NCFG_MAIN_LATER_WORDS "later this is asked of the node this daemon follows; ask again for the answer\n"
+
+typedef enum {
+	NCFG_MAIN_LATER_FREE = 0,
+	NCFG_MAIN_LATER_WAITS,
+	NCFG_MAIN_LATER_RUNS,
+	NCFG_MAIN_LATER_DONE
+} ncfg_main_later_stage_t;
+
+typedef struct {
+	ncfg_main_later_stage_t stage;
+	char                    name[24];
+	char                    args[512];
+	size_t                  length;
+	ncfg_peer_t             peer;
+	size_t                  cap;
+	size_t                  escaped_cap;
+	uint64_t                since; /* ms; when it was asked, and once done, when it was done */
+	char                   *answer;
+	size_t                  answer_length;
+} ncfg_main_later_call_t;
+
+typedef struct {
+	ncfg_main_later_call_t calls[NCFG_MAIN_LATER_MAX];
+} ncfg_main_later_t;
+
+typedef size_t (*ncfg_main_later_do_t)(void *context, const char *name, const ncfg_peer_t *peer,
+    const char *args, size_t length, char *answer, size_t cap, size_t escaped_cap);
+
+/* The answer where the same call by the same user has been done, which is then forgotten;
+ * else `later`, the call being kept; `busy` where too many are. */
+size_t ncfg_main_later_ask(ncfg_main_later_t *later, const char *name, const ncfg_peer_t *peer,
+    const char *args, size_t length, char *answer, size_t cap, size_t escaped_cap, uint64_t now_ms);
+/* Each waiting call done by `act`, from the tick. */
+void ncfg_main_later_run(ncfg_main_later_t *later, ncfg_main_later_do_t act, void *context,
+    uint64_t now_ms);
+void ncfg_main_later_end(ncfg_main_later_t *later);
+
 /* How long `text` is once fuzznet has escaped it. */
 size_t ncfg_main_escaped_length(const char *text, size_t length);
 /* **One of fuzznet's lists, handed on in a procedure's answer**: cut to the whole rows that

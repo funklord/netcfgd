@@ -39,6 +39,7 @@ c/tests/*.d
 c/examples/*.d
 c/ncfg_json.d
 c/ncfg_fuzznet.d
+c/ncfg_radio.d
 c/ncfg_wgquick.d
 c/ncfg_snapshot.d
 c/ncfg_wifi_code.d
@@ -52,6 +53,7 @@ c/ncfg_fuzznet_call.d
 # that a sanitized build here cannot poison the archive `client/` links.
 c/ncfg_json.o
 c/ncfg_fuzznet.o
+c/ncfg_radio.o
 c/ncfg_wgquick.o
 c/ncfg_snapshot.o
 c/ncfg_wifi_code.o

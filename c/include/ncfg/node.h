@@ -282,6 +282,11 @@ int ncfg_node_setting_derived(const char *key, const char *value, const char **w
  * that host's own call started. */
 int ncfg_node_setting(const char *key, char *value, size_t cap);
 
+/* 1 where the node served is another program's, which this process follows: a question to it
+ * is then one to the other process, and from a procedure is answered by nobody, since that
+ * process waits for the procedure (10.1209). */
+int ncfg_node_follows(void);
+
 /* The user a call forwarded by another host says it was made for (fuzznet's
  * `fzn_daemon_call_claimed_user`, its sec 1824), while that call is being
  * answered: a claim by an estate member, to log, never proof. NULL for none. */

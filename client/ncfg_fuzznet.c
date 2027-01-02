@@ -1458,22 +1458,40 @@ void ncfg_fuzznet_root_patience(int milliseconds)
 	root_patience_ms = milliseconds;
 }
 
+#define LATER_MS 8000
+
 /* `ncfg_fuzznet_ask` of one of root's procedures, asked again while it is busy. Nothing
- * has been done where it says so, whatever was asked. */
+ * has been done where it says so, whatever was asked.
+ *
+ * **And asked again for the answer where it says `later`** (10.1209): root's netcfgd follows
+ * another program's node and does the call once this one has ended. Whatever the patience,
+ * since it has been taken. */
 static int root_ask(const char *path, const char *line, char *reply, size_t reply_size, int wait_ms,
     int *silent, char *err, size_t err_size)
 {
 	const struct timespec look = {0, 200000000L};
 	struct timespec       now;
 	long long             until;
+	long long             taken_until;
 
 	(void)clock_gettime(CLOCK_MONOTONIC, &now);
 	until = (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000 + root_patience_ms;
+	taken_until = (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000 + LATER_MS;
 	for (;;) {
 		if (!ncfg_fuzznet_ask(path, line, reply, reply_size, wait_ms, silent, err, err_size)) {
 			return 0;
 		}
 		(void)clock_gettime(CLOCK_MONOTONIC, &now);
+		if (strncmp(reply, "ok later%20", 11) == 0) {
+			const struct timespec soon = {0, 20000000L};
+
+			if ((long long)now.tv_sec * 1000 + now.tv_nsec / 1000000 >= taken_until) {
+				say(err, err_size, "this machine's netcfgd took the request and has not answered it");
+				return 0;
+			}
+			(void)nanosleep(&soon, NULL);
+			continue;
+		}
 		if (strncmp(reply, "ok busy%20", 10) != 0 ||
 		    (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000 >= until) {
 			return 1;

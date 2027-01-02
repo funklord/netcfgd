@@ -245,6 +245,104 @@ static void a_list_is_cut_to_what_is_carried(void)
 }
 
 /*
+ * A call that asks the node, where the node is another program's (10.1209): taken, done
+ * from the tick, and its answer given once and to who asked.
+ */
+typedef struct {
+	ncfg_main_later_t *later;
+	unsigned           done;
+	int                asks_again; /* from inside, as the face may hand on another */
+	char               inner[128];
+} later_rig_t;
+
+static size_t later_done(void *context, const char *name, const ncfg_peer_t *peer, const char *args,
+    size_t length, char *answer, size_t cap, size_t escaped_cap)
+{
+	later_rig_t *rig = context;
+
+	(void)escaped_cap;
+	rig->done++;
+	if (rig->asks_again) {
+		rig->asks_again = 0;
+		rig->inner[ncfg_main_later_ask(rig->later, name, peer, args, length, rig->inner,
+		    sizeof(rig->inner) - 1u, 0u, 3010u)] = '\0';
+	}
+	return (size_t)snprintf(answer, cap, "ok %s %.*s for %lu, %u", name, (int)length, args,
+	    (unsigned long)peer->uid, rig->done);
+}
+
+static void a_call_is_answered_when_asked_again(void)
+{
+	static ncfg_main_later_t later;
+	later_rig_t              rig;
+	ncfg_peer_t              one;
+	ncfg_peer_t              other;
+	char                     said[128];
+	char                     args[24];
+	unsigned                 at;
+
+#define ASK(peer_, args_, now_) \
+	(memset(said, 0, sizeof(said)), (void)ncfg_main_later_ask(&later, "hostup", (peer_), (args_), \
+	    strlen(args_), said, sizeof(said) - 1u, 0u, (now_)), said)
+
+	memset(&rig, 0, sizeof(rig));
+	rig.later = &later;
+	memset(&one, 0, sizeof(one));
+	one.uid = 1000u;
+	one.groups_known = 1;
+	one.group_count = 1u;
+	one.groups[0] = 27u;
+	other = one;
+	other.groups[0] = 100u;
+
+	check(strncmp(ASK(&one, "hold self 5 a", 1000u), "later ", 6u) == 0 && rig.done == 0u,
+	    "a call that asks another's node is taken, and not done in it");
+	check(strncmp(ASK(&one, "hold self 5 a", 1010u), "later ", 6u) == 0, "  asked again before the tick, the same");
+	ncfg_main_later_run(&later, later_done, &rig, 1020u);
+	check(rig.done == 1u, "  the tick does it, once for both");
+	check(strncmp(ASK(&other, "hold self 5 a", 1030u), "later ", 6u) == 0,
+	    "another with the user's number and not the groups is not given the answer");
+	check(strcmp(ASK(&one, "hold self 5 a", 1040u), "ok hostup hold self 5 a for 1000, 1") == 0,
+	    "  and who asked is");
+	check(strncmp(ASK(&one, "hold self 5 a", 1050u), "later ", 6u) == 0,
+	    "the same asked after that is another act, not the first one's answer");
+
+	ncfg_main_later_run(&later, later_done, &rig, 1050u + NCFG_MAIN_LATER_KEPT_MS);
+	check(rig.done == 1u, "what nobody has waited for is not done");
+
+	ncfg_main_later_end(&later);
+	rig.done = 0u;
+	for (at = 0; at < NCFG_MAIN_LATER_MAX; at++) {
+		(void)snprintf(args, sizeof(args), "get %u", at);
+		(void)ASK(&one, args, 2000u);
+	}
+	check(strncmp(ASK(&one, "get more", 2000u), "busy ", 5u) == 0, "past the places there are, busy");
+	ncfg_main_later_run(&later, later_done, &rig, 2010u);
+	check(rig.done == NCFG_MAIN_LATER_MAX &&
+	          strcmp(ASK(&one, "get 7", 2020u), "ok hostup get 7 for 1000, 8") == 0,
+	    "  and every one that had a place is done");
+	ncfg_main_later_end(&later);
+
+	rig.done = 0u;
+	rig.asks_again = 1;
+	(void)ASK(&one, "list 0", 3000u);
+	(void)ncfg_main_later_ask(&later, "hostup", &one, "list 0", 6u, said, 64u, 0u, 3000u);
+	ncfg_main_later_run(&later, later_done, &rig, 3010u);
+	check(strncmp(rig.inner, "later ", 6u) == 0 && rig.done == 2u,
+	    "one handed on while another is done waits its turn");
+	{
+		char long_line[600];
+
+		memset(long_line, 'a', sizeof(long_line));
+		said[ncfg_main_later_ask(&later, "hostup", &one, long_line, sizeof(long_line), said,
+		    sizeof(said) - 1u, 0u, 3020u)] = '\0';
+		check(strncmp(said, "malformed ", 10u) == 0, "a line longer than any request is refused");
+	}
+	ncfg_main_later_end(&later);
+#undef ASK
+}
+
+/*
  * fuzznet's holds for a local user (10.1022), judged by that user's grant
  * (0347): reading is `view`, holding this machine `laptop`, holding another
  * `laptop` with `estate`. As this test's own user, named in a grant.
@@ -505,6 +603,7 @@ int main(void)
 	a_silent_node_is_asked_again();
 	an_address_is_told_and_moved();
 	a_list_is_cut_to_what_is_carried();
+	a_call_is_answered_when_asked_again();
 	a_hold_is_judged_by_the_users_grant();
 	a_grant_from_the_estate_needs_its_admin();
 

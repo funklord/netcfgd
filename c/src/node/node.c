@@ -417,6 +417,11 @@ void ncfg_node_close(ncfg_node_t *node)
  */
 static const ncfg_node_loop_t *serving;
 static int                     stopped;
+/* The store served, this process's own socket in it as given, and whether another held the
+ * store when it was opened, for where no socket was. */
+static char                    served_dir[NCFG_NODE_DIR_MAX];
+static char                    served_socket[NCFG_NODE_DIR_MAX + 32u];
+static int                     served_beside;
 
 static size_t serve_fds(void *ctx, int *out, size_t cap)
 {
@@ -974,6 +979,36 @@ int ncfg_node_setting(const char *key, char *value, size_t cap)
 	return 1;
 }
 
+/* By the store's `face`, which names the socket of whoever is it: by the file and not the
+ * spelling, as fuzznet tells its own (its sec 1741). What was found at the opening decides
+ * only where that cannot be read, since both may have been started at once. */
+int ncfg_node_follows(void)
+{
+	char        path[sizeof(served_dir) + 8u];
+	char        face[1100];
+	struct stat theirs;
+	struct stat ours;
+	FILE       *file;
+	size_t      length;
+
+	if (!serving) {
+		return 0;
+	}
+	(void)snprintf(path, sizeof(path), "%s/face", served_dir);
+	file = served_socket[0] ? fopen(path, "r") : NULL;
+	if (!file) {
+		return served_beside;
+	}
+	length = fread(face, 1u, sizeof(face) - 1u, file);
+	(void)fclose(file);
+	face[length] = '\0';
+	face[strcspn(face, "\r\n")] = '\0';
+	if (stat(face, &theirs) != 0 || stat(served_socket, &ours) != 0) {
+		return served_beside;
+	}
+	return theirs.st_dev != ours.st_dev || theirs.st_ino != ours.st_ino;
+}
+
 ncfg_node_serve_t ncfg_node_serve(ncfg_node_t *node, const char *const *extra,
     size_t extra_count, char *const *restart_argv, const ncfg_node_loop_t *loop, char *err,
     size_t err_size)
@@ -997,7 +1032,16 @@ ncfg_node_serve_t ncfg_node_serve(ncfg_node_t *node, const char *const *extra,
 	(void)snprintf(dir_arg, sizeof(dir_arg), "--fuzznet-dir=%s", node->dir);
 	argv[argc++] = (char *)"netcfgd";
 	argv[argc++] = dir_arg;
+	(void)snprintf(served_dir, sizeof(served_dir), "%s", node->dir);
+	served_beside = node->found == NCFG_NODE_BESIDE_FACE;
+	served_socket[0] = '\0';
 	for (at = 0; at < extra_count; at++) {
+		static const char socket_is[] = "--socket=";
+
+		if (strncmp(extra[at], socket_is, sizeof(socket_is) - 1u) == 0) {
+			(void)snprintf(served_socket, sizeof(served_socket), "%s",
+			    extra[at] + sizeof(socket_is) - 1u);
+		}
 		argv[argc++] = (char *)extra[at];
 	}
 	argv[argc] = NULL;
