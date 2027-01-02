@@ -1226,6 +1226,7 @@ struct ncfg_device_config {
 	QString macvlan_mode;
 	int     vrf_table = 0;
 	QString tunnel_mode;
+	QString tunnel_rule; /* a provider's, for "map-e" and "lw4o6" */
 	QString local;
 	QString remote;
 	int     vxlan_id = -1;

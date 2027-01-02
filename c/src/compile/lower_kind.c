@@ -19,6 +19,7 @@
 #include "lower_internal.h"
 
 #include "ncfg/base.h"
+#include "ncfg/shared_address.h"
 #include "ncfg/value.h"
 
 /*
@@ -578,6 +579,8 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	int                          kind_seen = 0;
 	int                          clat = 0;
 	int                          end;
+	ncfg_span_t                  rule_span = block->span;
+	char                         why[NCFG_ERROR_MAX];
 
 	memset(&config, 0, sizeof(config));
 	FOR_ASSIGNMENTS(block, item, assignment) {
@@ -591,7 +594,10 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			}
 			config.ds_lite = strcmp(name, "ds-lite") == 0;
 			clat = strcmp(name, "464xlat") == 0;
-			if (config.ds_lite || clat) {
+			free(config.shared);
+			config.shared = strcmp(name, "map-e") == 0 || strcmp(name, "lw4o6") == 0
+			    ? ncfg_dup(ctx, name) : NULL;
+			if (config.ds_lite || clat || config.shared) {
 				kind = NCFG_TUNNEL_KIND_IP6TNL;
 				kind_seen = 1;
 			} else if (tunnel_kind(name, &kind)) {
@@ -599,7 +605,7 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			} else {
 				ncfg_diag(ctx, assignment->span,
 				    "`%s` is not a tunnel mode: one of gre, gretap, ip6gre, ipip, sit, "
-				    "ip6tnl, geneve, ds-lite, 464xlat", name);
+				    "ip6tnl, geneve, ds-lite, map-e, lw4o6, 464xlat", name);
 				kind_seen = 0;
 			}
 			free(name);
@@ -608,6 +614,10 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 			config.local = lower_address_key(ctx, assignment->value);
 		} else if (strcmp(key, "remote") == 0) {
 			lower_tunnel_remote(ctx, assignment->value, &config);
+		} else if (strcmp(key, "rule") == 0) {
+			free(config.rule);
+			config.rule = ncfg_as_string(ctx, assignment->value);
+			rule_span = assignment->span;
 		} else if (strcmp(key, "parent") == 0 || strcmp(key, "dev") == 0) {
 			free(config.parent);
 			config.parent = ncfg_as_interface_name(ctx, assignment->value);
@@ -623,8 +633,30 @@ static int lower_tunnel(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	if (!kind_seen) {
 		ncfg_diag(ctx, block->span,
 		    "a tunnel needs a `mode`: one of gre, gretap, ip6gre, ipip, sit, ip6tnl, geneve, ds-lite, "
-		    "464xlat");
+		    "map-e, lw4o6, 464xlat");
 		goto drop;
+	}
+	if (config.rule && !config.shared) {
+		ncfg_diag(ctx, rule_span, "a tunnel's `rule` is what a provider gives with `mode = \"map-e\"` "
+		    "or `\"lw4o6\"`, and says nothing to another");
+		goto drop;
+	}
+	if (config.shared) {
+		if (!config.parent || config.local || config.remote || config.remote_name || config.key.has) {
+			ncfg_diag(ctx, block->span, "a `%s` tunnel takes `parent`, the uplink that has IPv6 only, and "
+			    "`rule` where the provider gives one on paper: both ends and the address are worked "
+			    "out from those", config.shared);
+			goto drop;
+		}
+		if (config.rule && !ncfg_shared_rules_valid(config.shared, config.rule, why, sizeof(why))) {
+			ncfg_diag(ctx, rule_span, "%s. It is written as OpenWrt's `map` has it: \"ealen=16,"
+			    "prefix4len=24,prefix6len=40,ipv4prefix=192.0.2.0,ipv6prefix=2001:db8::,offset=6,"
+			    "br=2001:db8:ffff::1\"", why);
+			goto drop;
+		}
+		config.remote_from = ncfg_dup(ctx, config.parent);
+		ctx->shared_span = block->span;
+		ctx->shared_source = ctx->source;
 	}
 	/* No tunnel, though it does for a provider's customer what one does: a device
 	 * the translation is done behind (10.1181). */
@@ -706,6 +738,8 @@ drop:
 	free(config.remote);
 	free(config.remote_name);
 	free(config.remote_from);
+	free(config.shared);
+	free(config.rule);
 	free(config.parent);
 	return 0;
 }

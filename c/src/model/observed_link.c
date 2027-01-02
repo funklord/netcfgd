@@ -414,6 +414,56 @@ int ncfg_observed_prefix_of(const ncfg_observed_t *observed, const ncfg_prefix_r
 	    reference->subnet, "::/64", out, out_size, NULL, 0);
 }
 
+int ncfg_observed_shared_address(const ncfg_observed_t *observed, const ncfg_tunnel_config_t *tunnel,
+    ncfg_shared_address_t *out, char *err, size_t err_size)
+{
+	const ncfg_delegation_t *delegation;
+	const char              *own[32];
+	const char              *rules = tunnel->rule;
+	char                     why[NCFG_ERROR_MAX];
+	size_t                   count = 0;
+	size_t                   at;
+
+	memset(out, 0, sizeof(*out));
+	if (!tunnel->shared || !tunnel->remote_from) {
+		ncfg_error_set(err, err_size, "the tunnel shares no address");
+		return 0;
+	}
+	for (at = 0; !rules && at < observed->report_count; at++) {
+		const ncfg_observed_report_t *report = &observed->reports[at];
+
+		if (report->interface && strcmp(report->interface, tunnel->remote_from) == 0) {
+			rules = strcmp(tunnel->shared, "lw4o6") == 0 ? report->lw4o6 : report->map_e;
+		}
+	}
+	if (!rules) {
+		ncfg_error_set(err, err_size, "waiting for the provider on %s to give its %s rule, which "
+		    "comes with a DHCPv6 lease (`dhcp6` in its `config`) through odhcp6c, and not "
+		    "through dhcpcd. A rule given on paper is written as the tunnel's `rule`",
+		    tunnel->remote_from, tunnel->shared);
+		return 0;
+	}
+	delegation = ncfg_observed_delegation(observed, tunnel->remote_from);
+	why[0] = '\0';
+	if (delegation && delegation->prefix_count > 0u &&
+	    ncfg_shared_address_of(tunnel->shared, rules, (const char *const *)delegation->prefixes,
+	        delegation->prefix_count, out, why, sizeof(why))) {
+		return 1;
+	}
+	for (at = 0; at < observed->address_count && count < sizeof(own) / sizeof(own[0]); at++) {
+		const ncfg_observed_address_t *one = &observed->addresses[at];
+
+		if (one->interface && one->address && strcmp(one->interface, tunnel->remote_from) == 0 &&
+		    strchr(one->address, ':') && strncmp(one->address, "fe80:", 5) != 0) {
+			own[count++] = one->address;
+		}
+	}
+	/* Where a prefix was delegated, what is wrong with that is what there is to say. */
+	return ncfg_shared_address_of(tunnel->shared, rules, own, count, out, why[0] ? NULL : err,
+	        why[0] ? 0u : err_size) ||
+	    (why[0] ? (ncfg_error_set(err, err_size, "%s", why), 0) : 0);
+}
+
 ncfg_optint_t ncfg_observed_effective_metric(const ncfg_document_t *desired,
     const ncfg_observed_t *observed, const ncfg_interface_t *interface)
 {

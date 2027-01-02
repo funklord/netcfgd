@@ -1,0 +1,2 @@
+type=map-e,ealen=16,prefix4len=24,prefix6len=40,ipv4prefix=192.0.2.0,ipv6prefix=2001:db8::,offset=6,psidlen=8,psid=13312,br=2001:db8:ffff::1,
+2001:db8:12:3400::/56

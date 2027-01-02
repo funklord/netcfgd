@@ -2266,6 +2266,67 @@ static void reflections_and_return_paths_are_read_back(void)
 	ncfg_buf_free(&out);
 }
 
+/* Ports shared with others (10.1210): each entry one rule, and read back as it was said,
+ * over every way the ports can be cut. */
+static void shared_ports_read_back(void)
+{
+	static const char *const wrong[] = { "map0 192.0.2.18 6/8/52", "map0 192.0.2.18 6/8/52 udp",
+		"map0 192.0.2.18 6/8/256 keep", "map0 192.0.2.18 9/2/1 keep", "map0 192.0.2.18 6/0/0 keep",
+		"map0 2001:db8::1 6/8/52 keep", "map0 192.0.2.18 6/8/52 keep x", "map0 192.0.2.18 " };
+	unsigned offset;
+	unsigned length;
+	size_t   at;
+	int      tried = 0;
+	int      same = 0;
+
+	for (offset = 0; offset <= 8u; offset++) {
+		for (length = 1; offset + length <= (offset ? 16u : 14u); length++) {
+			const unsigned sets[] = { 0u, 1u, (1u << length) - 1u };
+
+			for (at = 0; at < 6u; at++) {
+				char                 entry[64];
+				const char          *uplinks[1];
+				char                 back[64];
+				char                 err[NCFG_ERROR_MAX];
+				ncfg_buf_t           out;
+				ncfg_nft_batch_t     batch;
+				ncfg_wire_messages_t walk;
+				ncfg_wire_message_t  message;
+
+				snprintf(entry, sizeof(entry), "map0 192.0.2.18 %u/%u/%u %s", offset, length,
+				    sets[at / 2u], at % 2u ? "keep" : "turn");
+				uplinks[0] = entry;
+				back[0] = '\0';
+				ncfg_buf_init(&out, 0);
+				if (ncfg_nft_build_replace_all(&out, 1u, 0, uplinks, 1u, NULL, NULL, 0u, NULL,
+				        NULL, 0, &batch, err, sizeof(err))) {
+					ncfg_wire_messages_start(&walk, out.data, out.length);
+					while (ncfg_wire_messages_next(&walk, &message, NULL, 0) == NCFG_WIRE_OK) {
+						if ((message.header.kind & 0xffu) == NFT_MSG_NEWRULE) {
+							(void)ncfg_nft_rule_uplink(message.payload, message.payload_length,
+							    back, sizeof(back), err, sizeof(err));
+						}
+					}
+				}
+				ncfg_buf_free(&out);
+				tried++;
+				same += strcmp(back, entry) == 0;
+				if (strcmp(back, entry) != 0) {
+					printf("  `%s` came back as `%s`\n", entry, back);
+				}
+			}
+		}
+	}
+	check(tried > 600 && same == tried, "every way ports are shared is read back as it was written");
+	same = 0;
+	for (at = 0; at < sizeof(wrong) / sizeof(wrong[0]); at++) {
+		ncfg_nft_uplink_t uplink;
+
+		same += !ncfg_nft_uplink_split(wrong[at], &uplink);
+	}
+	check(same == (int)(sizeof(wrong) / sizeof(wrong[0])), "  and what is no such entry is refused");
+}
+
 /*
  * Flow offload's three objects (0319): one flowtable over the devices, one
  * chain, a rule each for TCP and UDP -- held to netcfgd's table by the same
@@ -2571,6 +2632,7 @@ int main(void)
 	static const char *const one[] = { "wan0" };
 	static const char *const two[] = { "wan0", "wwan0" };
 
+	shared_ports_read_back();
 	offload_is_written();
 	host_lists_are_read();
 

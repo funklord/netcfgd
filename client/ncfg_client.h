@@ -2568,7 +2568,8 @@ typedef struct {
 	/* vrf. */
 	int   vrf_table;
 	/* tunnel. */
-	char *tunnel_mode; /* the language's word, "ds-lite" and "464xlat" among them */
+	char *tunnel_mode; /* the language's word, "ds-lite", "map-e" and "464xlat" among them */
+	char *tunnel_rule; /* a provider's for "map-e" and "lw4o6", where one was written */
 	/* tunnel and vxlan. */
 	char *local;
 	char *remote; /* a tunnel's may be a host name */

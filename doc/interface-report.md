@@ -119,6 +119,7 @@ dns=10.0.0.53
 | `sim` | no | Which SIM source the writer had been asked for when it read that card. |
 | `portal` | no | Where the network says its captive portal's API is: DHCP option 114, an `https://` address (RFC 8910, project.md 10.1168). netcfgd asks it whether somebody has to sign in; any other value is left out. |
 | `aftr` | no | The provider's DS-Lite gateway, a host's name: DHCPv6 option 64 (RFC 6334, project.md 10.1180). A `ds-lite` tunnel over this interface goes to it; what could be no host's name is left out. |
+| `map_e`, `lw4o6` | no | The provider's rules for an IPv4 address shared by its ports: DHCPv6 options 94 and 96 (RFC 7598, project.md 10.1210), in the words odhcp6c passes its script as `MAPE` and `LW4O6`, several with a space between. A `map-e` or `lw4o6` tunnel over this interface is worked out of them. |
 | `metered` | no | `yes` where the lease came from a phone sharing its connection: DHCP option 43 with `ANDROID_METERED` in it (project.md 10.1185). `netcfgd-nm` tells those who ask before a large download |
 | `roaming` | no | `yes` where a modem is in use on another operator's network, `held` where `modem { roaming = false }` keeps it from one (project.md 10.1197). `ncfg modem` says it, and netcfgd's log at each change. |
 | `dns_replaces` | no | `1`: this body's `dns` lines replace every other body's for the interface, rather than merging with them (project.md 10.1103). For a writer that knows the other source's nameservers are dead -- an ECM modem's lease. Everything else still merges. |

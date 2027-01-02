@@ -952,7 +952,8 @@ static int has_interface(const ncfg_document_t *document, const char *name)
  * What is settled for every customer of a provider that has IPv6 only, so that
  * nobody has to write it: the router's end is 192.0.0.2/29, and IPv4's way out is
  * by it (RFC 6333 for DS-Lite, 10.1180; RFC 7335 for 464XLAT, 10.1181). Only where
- * the interface says nothing itself. 464XLAT translates that one address and no
+ * the interface says nothing itself. An address shared by ports (10.1210) is the
+ * provider's to say and comes later, so there it is the translation and the way out. 464XLAT translates that one address and no
  * other, so everybody else's is made it, where `nat` is not said.
  */
 static void address_over_ipv6(ncfg_lower_ctx_t *ctx)
@@ -967,8 +968,9 @@ static void address_over_ipv6(ncfg_lower_ctx_t *ctx)
 		ncfg_address_source_t *address;
 		ncfg_route_t          *route;
 		const int              clat = device->kind.kind == NCFG_KIND_TUN && device->kind.tun.clat_uplink;
+		const int              shared = device->kind.kind == NCFG_KIND_TUNNEL && device->kind.tunnel.shared;
 
-		if (!clat && (device->kind.kind != NCFG_KIND_TUNNEL || !device->kind.tunnel.ds_lite)) {
+		if (!clat && !shared && (device->kind.kind != NCFG_KIND_TUNNEL || !device->kind.tunnel.ds_lite)) {
 			continue;
 		}
 		for (one = 0; one < document->interface_count && !interface; one++) {
@@ -986,7 +988,7 @@ static void address_over_ipv6(ncfg_lower_ctx_t *ctx)
 			interface->enabled = 1;
 		}
 		/* What it makes of a packet goes on to the uplink as one passing through. */
-		if (clat && !interface->forwarding.has) {
+		if ((clat || shared) && !interface->forwarding.has) {
 			interface->forwarding.has = 1;
 			interface->forwarding.value = 1;
 		}
@@ -994,6 +996,27 @@ static void address_over_ipv6(ncfg_lower_ctx_t *ctx)
 			interface->nat.has = 1;
 			interface->nat.value = 1;
 			interface->nat_family = ncfg_dup(ctx, "ipv4");
+		}
+		/* Its address and the ports of it are the provider's to say, and come with the
+		 * lease: the planner puts both in (10.1210). */
+		if (shared) {
+			if (interface->nat_address || interface->nat_family) {
+				ctx->source = ctx->shared_source;
+				ncfg_diag(ctx, ctx->shared_span, "`%s` translates to the address and ports its provider "
+				    "gives, so `nat_address` and a family for `nat` have nothing to say there",
+				    device->name);
+			}
+			if (!interface->nat.has) {
+				interface->nat.has = 1;
+				interface->nat.value = 1;
+			}
+			if (interface->route_count == 0) {
+				route = ncfg_push(ctx, &interface->routes, &interface->route_count, sizeof(*route));
+				if (route) {
+					route->destination = ncfg_dup(ctx, "default");
+				}
+			}
+			continue;
 		}
 		if (interface->addressing_count || interface->route_count) {
 			continue;

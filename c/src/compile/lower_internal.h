@@ -91,6 +91,10 @@ typedef struct {
 	/* Where `global { upnp { } }` was written, for the refusal that needs
 	 * every interface lowered first (0310). */
 	ncfg_span_t             between_span[3]; /* and `iptv`, `ipv6_relay` (10.1178, 10.1179) */
+	/* The last tunnel with an address shared by ports (10.1210), for what its
+	 * interface may not say. */
+	ncfg_span_t             shared_span;
+	const char             *shared_source;
 	int                     has_clat; /* a device is `464xlat` already (10.1181) */
 	const char             *between_source[3];
 	/* And `mdns_between`, for the same (10.1176). */

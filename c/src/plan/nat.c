@@ -1063,6 +1063,40 @@ static const char *describe_forwards(ncfg_plan_t *plan, const ncfg_forward_rule_
 }
 
 /*
+ * A port the provider sends to another customer never arrives (10.1210), and the forward
+ * would look right for ever: said with the ones that do.
+ */
+static void warn_others_port(ncfg_builder_t *builder, const ncfg_interface_t *interface,
+    const ncfg_port_forward_t *forward)
+{
+	const ncfg_device_t  *device = ncfg_plan_device(builder->desired, interface->name);
+	ncfg_shared_address_t shared;
+	ncfg_buf_t            ours;
+	size_t                at;
+
+	if (!device || device->kind.kind != (int)NCFG_KIND_TUNNEL || !device->kind.tunnel.shared ||
+	    !ncfg_observed_shared_address(builder->observed, &device->kind.tunnel, &shared, NULL, 0) ||
+	    ncfg_shared_port_is_ours(&shared, (unsigned)forward->port)) {
+		return;
+	}
+	ncfg_buf_init(&ours, 0);
+	for (at = 0; at < ncfg_shared_runs(&shared) && at < 3u; at++) {
+		uint16_t from = 0;
+		uint16_t to = 0;
+
+		ncfg_shared_run(&shared, at, &from, &to);
+		ncfg_buf_addf(&ours, "%s%u-%u", at ? ", " : "", (unsigned)from, (unsigned)to);
+	}
+	ncfg_plan_warnf(builder->plan, interface->name,
+	    "port forward `%s/%s` waits at port %lld, and %s is shared: the provider sends that port to "
+	    "another customer. Yours are %s%s; take one of them as `port`, and `to_port = %lld` keeps "
+	    "the one inside", interface->name, forward->name, (long long)forward->port, shared.address,
+	    ncfg_buf_text(&ours), ncfg_shared_runs(&shared) > 3u ? " and more" : "",
+	    (long long)(forward->to_port.has ? forward->to_port.value : forward->port));
+	ncfg_buf_free(&ours);
+}
+
+/*
  * What a forward needs that the forward itself does not set (0298), said
  * before the apply: IPv4 forwards by the setting of the interface a packet
  * arrives on, and a forward chain that drops by default drops the translated
@@ -1088,6 +1122,7 @@ static void warn_forwards(ncfg_builder_t *builder)
 		for (at = 0; at < interface->port_forward_count; at++) {
 			const ncfg_port_forward_t *forward = &interface->port_forwards[at];
 
+			warn_others_port(builder, interface, forward);
 			if (forward->to && strcmp(forward->to, NCFG_PORT_FORWARD_SELF) == 0) {
 				const int64_t port = forward->to_port.has ? forward->to_port.value : forward->port;
 
@@ -1173,6 +1208,37 @@ static void warn_forwards(ncfg_builder_t *builder)
 	}
 }
 
+/*
+ * To the ports a provider gives of an address others have too (10.1210): a rule for what
+ * needs to keep its port and one for the rest, which `nft.h` has the spelling of, or one where the address is
+ * ours alone. None while the provider has not said, since to masquerade meanwhile would be
+ * to use the others' ports. 0 where there is no memory.
+ */
+static int want_shared(ncfg_builder_t *builder, const ncfg_device_t *device, const char **wanted,
+    size_t *count)
+{
+	ncfg_shared_address_t shared;
+	size_t                rules;
+	size_t                at;
+
+	if (!ncfg_observed_shared_address(builder->observed, &device->kind.tunnel, &shared, NULL, 0)) {
+		return 1;
+	}
+	rules = shared.length == 0u ? 1u : 2u;
+	for (at = 0; at < rules; at++) {
+		const char *entry = rules == 1u
+		    ? ncfg_plan_internf(builder->plan, "%s %s", device->name, shared.address)
+		    : ncfg_plan_internf(builder->plan, "%s %s %u/%u/%u %s", device->name, shared.address,
+		          shared.offset, shared.length, shared.set, at ? "turn" : "keep");
+
+		if (!entry) {
+			return 0;
+		}
+		wanted[(*count)++] = entry;
+	}
+	return 1;
+}
+
 void ncfg_plan_nat(ncfg_builder_t *builder)
 {
 	const ncfg_document_t *desired = builder->desired;
@@ -1203,7 +1269,7 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 	size_t                 i;
 
 	if (desired->interface_count != 0u) {
-		wanted = calloc(desired->interface_count, sizeof(*wanted));
+		wanted = calloc(desired->interface_count, 2u * sizeof(*wanted)); /* `want_shared` */
 		if (!wanted) {
 			builder->plan->failed = 1;
 			return;
@@ -1215,9 +1281,17 @@ void ncfg_plan_nat(ncfg_builder_t *builder)
 		const ncfg_interface_t *interface = &desired->interfaces[i];
 
 		if (interface->nat.has && interface->nat.value) {
+			const ncfg_device_t *device = ncfg_plan_device(desired, interface->name);
+
+			if (device && device->kind.kind == (int)NCFG_KIND_TUNNEL && device->kind.tunnel.shared) {
+				if (!want_shared(builder, device, wanted, &count)) {
+					free(wanted);
+					builder->plan->failed = 1;
+					return;
+				}
 			/* `NAME ADDRESS` for source NAT to an address (10.1007): a
 			 * space is in no interface name, so the one entry says both. */
-			if (interface->nat_address) {
+			} else if (interface->nat_address) {
 				ncfg_buf_t entry;
 
 				ncfg_buf_init(&entry, 0);

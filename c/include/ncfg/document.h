@@ -874,6 +874,13 @@ typedef struct {
 	char         *remote_from;
 	/* `mode = "ds-lite"` (RFC 6333): an `ip6tnl` carrying the provider's IPv4. */
 	int           ds_lite;
+	/* `map-e` (RFC 7597) or `lw4o6` (RFC 7596), or NULL: an `ip6tnl` to a provider's
+	 * relay, with an IPv4 address of which only some ports are ours (10.1210). Both
+	 * ends, that address and the ports are worked out of `rule`, the provider's given on
+	 * paper, or else of the one the lease of `remote_from` names, and of the IPv6 prefix
+	 * this machine was given: `ncfg_observed_shared_address`. */
+	char         *shared;
+	char         *rule;
 	char         *parent;
 	ncfg_optint_t ttl; /* zero means inherit from the inner packet */
 	ncfg_optint_t key;

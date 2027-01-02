@@ -1994,6 +1994,7 @@ bool ncfg_connection::device_config(const QString &device, ncfg_device_config *o
 	out->macvlan_mode = from_c(found.macvlan_mode);
 	out->vrf_table = found.vrf_table;
 	out->tunnel_mode = from_c(found.tunnel_mode);
+	out->tunnel_rule = from_c(found.tunnel_rule);
 	out->local = from_c(found.local);
 	out->remote = from_c(found.remote);
 	out->vxlan_id = found.vxlan_id;

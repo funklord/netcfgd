@@ -3383,6 +3383,41 @@ static void kind_cases(void)
 	}
 	refuses("device ds0 { tunnel { mode = \"ds-lite\" } }\n", "needs the provider's gateway",
 	    "  but not with neither");
+	document = compiles("device map0 { tunnel { mode = \"map-e\"; parent = \"wan0\" } }\n"
+	    "interface wan0 { config = \"dhcp6\" }\n", "a map-e tunnel compiles with its uplink alone");
+	if (document) {
+		const ncfg_interface_t *own = &document->interfaces[0];
+
+		device = device_named(document, "map0");
+		check(device && device->kind.tunnel.mode == NCFG_TUNNEL_KIND_IP6TNL && device->kind.tunnel.shared &&
+		    strcmp(device->kind.tunnel.shared, "map-e") == 0 && device->kind.tunnel.remote_from &&
+		    strcmp(device->kind.tunnel.remote_from, "wan0") == 0, "  an ip6tnl, of that uplink's lease");
+		check(document->interface_count == 2u && strcmp(own->name, "map0") == 0 &&
+		    own->addressing_count == 0u && own->nat.has && own->nat.value && own->forwarding.has &&
+		    own->forwarding.value && own->route_count == 1u &&
+		    strcmp(own->routes[0].destination, "default") == 0,
+		    "  translated, forwarding, and IPv4's way out");
+		ncfg_document_free(document);
+	}
+	document = compiles("device map0 { tunnel { mode = \"map-e\"; parent = \"wan0\" } }\n"
+	    "interface wan0 { config = \"dhcp6\" }\ninterface map0 { nat = false; routes = \"10.0.0.0/8\" }\n",
+	    "  and leaves alone what its interface says");
+	if (document) {
+		const ncfg_interface_t *own = interface_named(document, "map0");
+
+		check(own && !own->nat.value && own->route_count == 1u &&
+		    strcmp(own->routes[0].destination, "10.0.0.0/8") == 0, "    its `nat` and its routes");
+		ncfg_document_free(document);
+	}
+	refuses("device map0 { tunnel { mode = \"lw4o6\" } }\n", "takes `parent`", "  but not without an uplink");
+	refuses("device map0 { tunnel { mode = \"map-e\"; parent = \"wan0\"; remote = \"2001:db8::1\" } }\n",
+	    "takes `parent`", "  nor with an end of its own");
+	refuses("device map0 { tunnel { mode = \"map-e\"; parent = \"wan0\"; rule = \"ealen=16\" } }\n",
+	    "has no `ipv4prefix`", "  nor with half a rule");
+	refuses("device t0 { tunnel { mode = \"gre\"; rule = \"ealen=16\" } }\n", "says nothing to another",
+	    "  nor another with any");
+	refuses("device map0 { tunnel { mode = \"map-e\"; parent = \"wan0\" } }\n"
+	    "interface map0 { nat_address = \"192.0.2.1\" }\n", "its provider gives", "  nor an address to translate to");
 	document = compiles("device clat0 { tunnel { mode = \"464xlat\"; parent = \"wan0\" } }\n"
 	    "interface wan0 { config = \"slaac\" }\n", "a 464xlat tunnel compiles with its uplink");
 	if (document) {

@@ -997,6 +997,7 @@ ncfg_plan_t *ncfg_plan_build(const ncfg_document_t *desired, const ncfg_observed
 		 * planning it in both cost.
 		 */
 		ncfg_plan_session(&builder, &desired->devices[i]);
+		ncfg_plan_shared_addresses(&builder, &desired->devices[i]);
 		/*
 		 * **A device that will never exist gets no configuration either.**
 		 * `link_is_plannable` already answers this for the addressing and

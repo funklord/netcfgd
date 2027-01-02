@@ -887,23 +887,21 @@ int ncfg_nft_gen_read(const void *payload, size_t length, uint32_t *out, char *e
  */
 static int valid_uplink_name(const char *name, char *err, size_t err_size);
 static void put_immediate(ncfg_buf_t *list, uint32_t reg, const void *bytes, size_t length);
+static void put_shared(ncfg_buf_t *list, const ncfg_nft_uplink_t *uplink);
 
-/* An uplink entry: a name, or `NAME ADDRESS` (10.1007). */
+/* An uplink entry: a name, or a name and what `ncfg_nft_uplink_split` reads after it. */
 static int valid_uplink(const char *entry, char *err, size_t err_size)
 {
-	char    name[NCFG_NFT_IFNAME_MAX];
-	uint8_t address[16];
-	size_t  address_length;
-	int     ipv4_only;
+	ncfg_nft_uplink_t uplink;
 
 	if (entry && strchr(entry, ' ')) {
-		if (!ncfg_nft_uplink_split(entry, name, address, &address_length, &ipv4_only) ||
-		    (address_length == 0 && !ipv4_only)) {
+		if (!ncfg_nft_uplink_split(entry, &uplink) ||
+		    (uplink.address_length == 0 && !uplink.ipv4_only)) {
 			ncfg_error_set(err, err_size,
 			    "`%s` is not an interface and the address it translates to", entry);
 			return 0;
 		}
-		return valid_uplink_name(name, err, err_size);
+		return valid_uplink_name(uplink.name, err, err_size);
 	}
 	return valid_uplink_name(entry, err, err_size);
 }
@@ -981,40 +979,59 @@ static void put_expression(ncfg_buf_t *list, const char *name, const ncfg_buf_t 
  * the outgoing interface name into a register, compare it, and if the
  * comparison passes, masquerade.
  */
-int ncfg_nft_uplink_split(const char *entry, char name[NCFG_NFT_IFNAME_MAX],
-    uint8_t address[16], size_t *address_length, int *ipv4_only)
+int ncfg_nft_uplink_split(const char *entry, ncfg_nft_uplink_t *out)
 {
 	const char *space;
-	size_t      name_length;
+	const char *more;
+	char        address[INET6_ADDRSTRLEN];
+	size_t      length;
+	char        kind[8];
+	char        last;
 
-	if (!entry || !name || !address || !address_length || !ipv4_only) {
+	if (!entry || !out) {
 		return 0;
 	}
-	*address_length = 0;
-	*ipv4_only = 0;
+	memset(out, 0, sizeof(*out));
 	space = strchr(entry, ' ');
-	name_length = space ? (size_t)(space - entry) : strlen(entry);
-	if (name_length == 0 || name_length >= NCFG_NFT_IFNAME_MAX) {
+	length = space ? (size_t)(space - entry) : strlen(entry);
+	if (length == 0 || length >= sizeof(out->name)) {
 		return 0;
 	}
-	memcpy(name, entry, name_length);
-	name[name_length] = '\0';
+	memcpy(out->name, entry, length);
 	if (!space) {
 		return 1;
 	}
-	if (strcmp(space + 1, "ipv4") == 0) {
-		*ipv4_only = 1;
+	space++;
+	if (strcmp(space, "ipv4") == 0) {
+		out->ipv4_only = 1;
 		return 1;
 	}
-	if (inet_pton(AF_INET, space + 1, address) == 1) {
-		*address_length = 4u;
+	more = strchr(space, ' ');
+	length = more ? (size_t)(more - space) : strlen(space);
+	if (length >= sizeof(address)) {
+		return 0;
+	}
+	memcpy(address, space, length);
+	address[length] = '\0';
+	if (inet_pton(AF_INET, address, out->address) == 1) {
+		out->address_length = 4u;
+	} else if (!more && inet_pton(AF_INET6, address, out->address) == 1) {
+		out->address_length = 16u;
+	} else {
+		return 0;
+	}
+	if (!more) {
 		return 1;
 	}
-	if (inet_pton(AF_INET6, space + 1, address) == 1) {
-		*address_length = 16u;
-		return 1;
+	out->shared = 1;
+	if (sscanf(more, " %2u/%2u/%5u %7[a-z]%c", &out->ports.offset, &out->ports.length,
+	        &out->ports.set, kind, &last) != 4 ||
+	    out->ports.length == 0 || out->ports.offset + out->ports.length > 16u ||
+	    out->ports.offset > 8u || (out->ports.set >> out->ports.length) != 0u) {
+		return 0;
 	}
-	return 0;
+	out->keep = strcmp(kind, "keep") == 0;
+	return out->keep || strcmp(kind, "turn") == 0;
 }
 
 /* `oifname "X" masquerade`, with `meta nfproto ipv4` before it where the entry is
@@ -1028,15 +1045,21 @@ static void masquerade_rule(ncfg_buf_t *rule, const char *entry)
 	ncfg_buf_t value;
 	ncfg_buf_t empty;
 	ncfg_buf_t expressions;
-	char       uplink[NCFG_NFT_IFNAME_MAX];
-	uint8_t    address[16];
-	size_t     address_length = 0;
-	int        ipv4_only = 0;
+	ncfg_nft_uplink_t uplink;
 
-	if (!ncfg_nft_uplink_split(entry, uplink, address, &address_length, &ipv4_only)) {
+	if (!ncfg_nft_uplink_split(entry, &uplink)) {
 		/* `valid_uplink` refused it first; an empty rule the kernel refuses
 		 * rather than a guess. */
-		uplink[0] = '\0';
+		uplink.name[0] = '\0';
+	}
+	if (uplink.shared) {
+		ncfg_buf_init(&expressions, 0);
+		put_shared(&expressions, &uplink);
+		ncfg_wire_attr_put_str(rule, NFTA_RULE_TABLE, NCFG_NFT_TABLE);
+		ncfg_wire_attr_put_str(rule, NFTA_RULE_CHAIN, NCFG_NFT_CHAIN);
+		ncfg_wire_attr_put_nested(rule, NFTA_RULE_EXPRESSIONS, &expressions);
+		ncfg_buf_free(&expressions);
+		return;
 	}
 
 	ncfg_buf_init(&meta, 0);
@@ -1056,7 +1079,7 @@ static void masquerade_rule(ncfg_buf_t *rule, const char *entry)
 	 * `eth0.42` -- a VLAN on the uplink, translated twice.
 	 */
 	ncfg_buf_init(&value, 0);
-	ncfg_wire_attr_put(&value, NFTA_DATA_VALUE, uplink, strlen(uplink) + 1u);
+	ncfg_wire_attr_put(&value, NFTA_DATA_VALUE, uplink.name, strlen(uplink.name) + 1u);
 
 	ncfg_buf_init(&cmp, 0);
 	put_be32(&cmp, NFTA_CMP_SREG, NFT_REG_1);
@@ -1068,7 +1091,7 @@ static void masquerade_rule(ncfg_buf_t *rule, const char *entry)
 	ncfg_buf_init(&empty, 0);
 
 	ncfg_buf_init(&expressions, 0);
-	if (ipv4_only) {
+	if (uplink.ipv4_only) {
 		const uint8_t ipv4 = NFPROTO_IPV4;
 		ncfg_buf_t    family;
 		ncfg_buf_t    is;
@@ -1091,13 +1114,13 @@ static void masquerade_rule(ncfg_buf_t *rule, const char *entry)
 	}
 	put_expression(&expressions, "meta", &meta);
 	put_expression(&expressions, "cmp", &cmp);
-	if (address_length != 0) {
+	if (uplink.address_length != 0) {
 		ncfg_buf_t data;
 
-		put_immediate(&expressions, NFT_REG_1, address, address_length);
+		put_immediate(&expressions, NFT_REG_1, uplink.address, uplink.address_length);
 		ncfg_buf_init(&data, 0);
 		put_be32(&data, NFTA_NAT_TYPE, NFT_NAT_SNAT);
-		put_be32(&data, NFTA_NAT_FAMILY, address_length == 16u ? NFPROTO_IPV6 : NFPROTO_IPV4);
+		put_be32(&data, NFTA_NAT_FAMILY, uplink.address_length == 16u ? NFPROTO_IPV6 : NFPROTO_IPV4);
 		put_be32(&data, NFTA_NAT_REG_ADDR_MIN, NFT_REG_1);
 		put_expression(&expressions, "nat", &data);
 		ncfg_buf_free(&data);
@@ -1202,6 +1225,156 @@ static void put_bitwise(ncfg_buf_t *list, const void *mask, const void *xor_byte
 	put_data(&data, NFTA_BITWISE_MASK, mask, length);
 	put_data(&data, NFTA_BITWISE_XOR, xor_bytes, length);
 	put_expression(list, "bitwise", &data);
+	ncfg_buf_free(&data);
+}
+
+/*
+ * Source NAT to an address shared with other customers, and so to the ports of it that are
+ * ours (10.1210), in one rule however many runs the ports are in:
+ *
+ *     oifname "X" snat ip to A : RUN's ports
+ *
+ * where RUN is taken by turns (`numgen inc`), and for `keep`, UDP to ports from 1024 up, by a
+ * hash of the sender's address and port, so that one socket inside has one port outside
+ * whomever it talks to: a call between two people behind such routers depends on that
+ * (RFC 7597 section 12, RFC 4787). Not for the rest, because a hash fills some runs while
+ * others are empty, and a packet whose run is full goes nowhere: sixty questions to one
+ * name server within half a minute lost one (measured). By turns, every port there is
+ * carries one before any is asked for twice. The run's number is shifted over the bits below it, the set's own
+ * bits put in, and once more the bits that run from its first port to its last; each then
+ * in network order in the first two octets of a register, which is where `nat` reads a
+ * port.
+ */
+typedef struct {
+	uint32_t runs;   /* to choose among */
+	uint32_t first;  /* the lowest number chosen */
+	uint32_t shift;  /* over what is below it */
+	uint32_t low;    /* of the run's first port, without the chosen number */
+	uint32_t span;   /* what differs between its first and its last */
+} shared_numbers_t;
+
+#define SHARED_KEEP_FROM 1024u /* below are servers everybody knows: names, the time, the web */
+#define SHARED_SEED 1u /* any, and the same each time: a table written again keeps the choice */
+
+static shared_numbers_t shared_numbers(const ncfg_shared_address_t *ports)
+{
+	shared_numbers_t out;
+	uint16_t         from = 0;
+	uint16_t         to = 0;
+
+	ncfg_shared_run(ports, 0, &from, &to);
+	out.runs = (uint32_t)ncfg_shared_runs(ports);
+	out.first = ports->offset ? 1u : 0u;
+	/* Nothing is chosen where there is one run, and 32 is no shift. */
+	out.shift = ports->offset ? 32u - ports->offset : 16u;
+	out.low = (from & (0xffffu >> ports->offset)) << 16;
+	out.span = (uint32_t)(from ^ to) << 16;
+	return out;
+}
+
+static void shift_left(ncfg_buf_t *list, uint32_t reg, uint32_t by)
+{
+	ncfg_buf_t data;
+
+	ncfg_buf_init(&data, 0);
+	put_be32(&data, NFTA_BITWISE_SREG, reg);
+	put_be32(&data, NFTA_BITWISE_DREG, reg);
+	put_be32(&data, NFTA_BITWISE_LEN, 4);
+	put_be32(&data, NFTA_BITWISE_OP, NFT_BITWISE_LSHIFT);
+	put_data(&data, NFTA_BITWISE_DATA, &by, sizeof(by));
+	put_expression(list, "bitwise", &data);
+	ncfg_buf_free(&data);
+}
+
+static void exclusive_or(ncfg_buf_t *list, uint32_t from, uint32_t to, uint32_t bits)
+{
+	const uint32_t all = ~(uint32_t)0;
+	ncfg_buf_t     data;
+
+	ncfg_buf_init(&data, 0);
+	put_be32(&data, NFTA_BITWISE_SREG, from);
+	put_be32(&data, NFTA_BITWISE_DREG, to);
+	put_be32(&data, NFTA_BITWISE_LEN, 4);
+	put_be32(&data, NFTA_BITWISE_OP, NFT_BITWISE_MASK_XOR);
+	put_data(&data, NFTA_BITWISE_MASK, &all, sizeof(all));
+	put_data(&data, NFTA_BITWISE_XOR, &bits, sizeof(bits));
+	put_expression(list, "bitwise", &data);
+	ncfg_buf_free(&data);
+}
+
+static void network_order(ncfg_buf_t *list, uint32_t reg)
+{
+	ncfg_buf_t data;
+
+	ncfg_buf_init(&data, 0);
+	put_be32(&data, NFTA_BYTEORDER_SREG, reg);
+	put_be32(&data, NFTA_BYTEORDER_DREG, reg);
+	put_be32(&data, NFTA_BYTEORDER_OP, NFT_BYTEORDER_HTON);
+	put_be32(&data, NFTA_BYTEORDER_LEN, 4);
+	put_be32(&data, NFTA_BYTEORDER_SIZE, 4);
+	put_expression(list, "byteorder", &data);
+	ncfg_buf_free(&data);
+}
+
+static void packet_into(ncfg_buf_t *list, uint32_t reg, uint32_t base, uint32_t offset, uint32_t length)
+{
+	ncfg_buf_t data;
+
+	ncfg_buf_init(&data, 0);
+	put_be32(&data, NFTA_PAYLOAD_DREG, reg);
+	put_be32(&data, NFTA_PAYLOAD_BASE, base);
+	put_be32(&data, NFTA_PAYLOAD_OFFSET, offset);
+	put_be32(&data, NFTA_PAYLOAD_LEN, length);
+	put_expression(list, "payload", &data);
+	ncfg_buf_free(&data);
+}
+
+static void put_shared(ncfg_buf_t *list, const ncfg_nft_uplink_t *uplink)
+{
+	const shared_numbers_t is = shared_numbers(&uplink->ports);
+	const uint8_t          udp = IPPROTO_UDP;
+	const uint16_t         known = htons(SHARED_KEEP_FROM);
+	ncfg_buf_t             data;
+
+	put_meta(list, NFT_META_OIFNAME);
+	put_cmp(list, NFT_CMP_EQ, uplink->name, strlen(uplink->name) + 1u);
+	ncfg_buf_init(&data, 0);
+	if (uplink->keep) {
+		put_meta(list, NFT_META_L4PROTO);
+		put_cmp(list, NFT_CMP_EQ, &udp, sizeof(udp));
+		put_payload(list, NFT_PAYLOAD_TRANSPORT_HEADER, 2, 2);
+		put_cmp(list, NFT_CMP_GTE, &known, sizeof(known));
+		packet_into(list, NFT_REG32_00, NFT_PAYLOAD_NETWORK_HEADER, 12, 4);
+		packet_into(list, NFT_REG32_01, NFT_PAYLOAD_TRANSPORT_HEADER, 0, 2);
+		put_be32(&data, NFTA_HASH_SREG, NFT_REG32_00);
+		put_be32(&data, NFTA_HASH_DREG, NFT_REG_2);
+		put_be32(&data, NFTA_HASH_LEN, 8);
+		put_be32(&data, NFTA_HASH_MODULUS, is.runs);
+		put_be32(&data, NFTA_HASH_SEED, SHARED_SEED);
+		put_be32(&data, NFTA_HASH_OFFSET, is.first);
+		put_be32(&data, NFTA_HASH_TYPE, NFT_HASH_JENKINS);
+		put_expression(list, "hash", &data);
+	} else {
+		put_be32(&data, NFTA_NG_DREG, NFT_REG_2);
+		put_be32(&data, NFTA_NG_MODULUS, is.runs);
+		put_be32(&data, NFTA_NG_TYPE, NFT_NG_INCREMENTAL);
+		put_be32(&data, NFTA_NG_OFFSET, is.first);
+		put_expression(list, "numgen", &data);
+	}
+	ncfg_buf_free(&data);
+	shift_left(list, NFT_REG_2, is.shift);
+	exclusive_or(list, NFT_REG_2, NFT_REG_2, is.low);
+	exclusive_or(list, NFT_REG_2, NFT_REG_3, is.span);
+	network_order(list, NFT_REG_2);
+	network_order(list, NFT_REG_3);
+	put_immediate(list, NFT_REG_1, uplink->address, uplink->address_length);
+	ncfg_buf_init(&data, 0);
+	put_be32(&data, NFTA_NAT_TYPE, NFT_NAT_SNAT);
+	put_be32(&data, NFTA_NAT_FAMILY, NFPROTO_IPV4);
+	put_be32(&data, NFTA_NAT_REG_ADDR_MIN, NFT_REG_1);
+	put_be32(&data, NFTA_NAT_REG_PROTO_MIN, NFT_REG_2);
+	put_be32(&data, NFTA_NAT_REG_PROTO_MAX, NFT_REG_3);
+	put_expression(list, "nat", &data);
 	ncfg_buf_free(&data);
 }
 
@@ -4648,8 +4821,10 @@ int ncfg_nft_build_replace_carrying(ncfg_buf_t *out, uint32_t first_seq, int tab
 			ncfg_buf_init(&attrs, 0);
 			masquerade_rule(&attrs, uplinks[at]);
 			last_acked = seq;
+			/* Appended, or the kernel has them the other way round, and the one that
+			 * asks nothing of a packet goes first (10.1210). */
 			ok = build(&transaction, NFT_MSG_NEWRULE,
-			    (uint16_t)(NLM_F_ACK | NLM_F_CREATE), seq++, NFPROTO_INET, &attrs,
+			    (uint16_t)(NLM_F_ACK | NLM_F_CREATE | NLM_F_APPEND), seq++, NFPROTO_INET, &attrs,
 			    err, err_size);
 			ncfg_buf_free(&attrs);
 		}
@@ -5114,6 +5289,156 @@ static int read_cmp(const ncfg_wire_attrs_t *data, masquerade_t *seen)
 	return ncfg_wire_attr_string(&attr, seen->name, sizeof(seen->name), NULL, 0);
 }
 
+/* A number of an expression's, or `otherwise` where the kernel left it out. */
+static uint32_t number_of(const ncfg_wire_attrs_t *data, uint16_t kind, uint32_t otherwise)
+{
+	ncfg_wire_attr_t attr;
+	uint32_t         value = 0;
+
+	return ncfg_wire_attrs_find(data, kind, &attr, NULL, 0) == NCFG_WIRE_OK &&
+	    attr_be32(&attr, &value, NULL, 0) ? value : otherwise;
+}
+
+/* A nested value of `length` octets exactly. */
+static int value_of(const ncfg_wire_attrs_t *data, uint16_t kind, void *out, size_t length)
+{
+	ncfg_wire_attrs_t value;
+	ncfg_wire_attr_t  attr;
+
+	if (ncfg_wire_attrs_find(data, kind, &attr, NULL, 0) != NCFG_WIRE_OK) {
+		return 0;
+	}
+	ncfg_wire_attrs_start(&value, attr.value, attr.length);
+	if (ncfg_wire_attrs_find(&value, NFTA_DATA_VALUE, &attr, NULL, 0) != NCFG_WIRE_OK ||
+	    attr.length != length) {
+		return 0;
+	}
+	memcpy(out, attr.value, length);
+	return 1;
+}
+
+/*
+ * The rule `put_shared` writes, read back: what each expression says, in the order they are
+ * written, and then the ports they come to, whose own numbers have to be these. 1 with the
+ * entry, 0 where it is another rule.
+ */
+static int read_shared(ncfg_wire_attrs_t expressions, char *out, size_t out_size)
+{
+	static const char *const by_turns[] = { "meta", "cmp", "numgen", "bitwise", "bitwise",
+		"bitwise", "byteorder", "byteorder", "immediate", "nat" };
+	static const char *const by_sender[] = { "meta", "cmp", "meta", "cmp", "payload", "cmp",
+		"payload", "payload", "hash", "bitwise", "bitwise", "bitwise", "byteorder", "byteorder",
+		"immediate", "nat" };
+	const size_t          turns = sizeof(by_turns) / sizeof(by_turns[0]);
+	const size_t          senders = sizeof(by_sender) / sizeof(by_sender[0]);
+	const size_t          more = senders - turns;
+	ncfg_wire_attr_t      element;
+	shared_numbers_t      seen;
+	shared_numbers_t      want;
+	ncfg_shared_address_t ports;
+	masquerade_t          named;
+	uint8_t               address[4] = { 0, 0, 0, 0 };
+	char                  text[INET_ADDRSTRLEN];
+	size_t                at = 0;
+	int                   keep = 0;
+	int                   right = 1;
+	unsigned              below = 0;
+
+	memset(&seen, 0, sizeof(seen));
+	memset(&ports, 0, sizeof(ports));
+	memset(&named, 0, sizeof(named));
+	while (right && ncfg_wire_attrs_next(&expressions, &element, NULL, 0) == NCFG_WIRE_OK) {
+		ncfg_wire_attrs_t expression;
+		ncfg_wire_attrs_t data;
+		ncfg_wire_attr_t  attr;
+		char              name[NCFG_NFT_NAME_MAX];
+		size_t            step; /* as if by turns, and past its end where it is not one of those */
+
+		if (element.kind != NFTA_LIST_ELEM) {
+			continue;
+		}
+		ncfg_wire_attrs_start(&expression, element.value, element.length);
+		if (!read_name(&expression, NFTA_EXPR_NAME, name, sizeof(name), NULL, 0)) {
+			return 0;
+		}
+		if (at == 2u) {
+			keep = strcmp(name, "meta") == 0;
+		}
+		step = !keep ? at : at >= 2u + more ? at - more : 100u;
+		if (at >= (keep ? senders : turns) ||
+		    strcmp(name, (keep ? by_sender : by_turns)[at]) != 0 ||
+		    ncfg_wire_attrs_find(&expression, NFTA_EXPR_DATA, &attr, NULL, 0) != NCFG_WIRE_OK) {
+			return 0;
+		}
+		ncfg_wire_attrs_start(&data, attr.value, attr.length);
+		if (at == 0) {
+			right = read_meta(&data, &named) && named.reads_oifname;
+		} else if (at == 1) {
+			right = read_cmp(&data, &named) && named.compares_equal && named.name[0];
+		} else if (keep && at == 2) {
+			right = number_of(&data, NFTA_META_KEY, 0) == NFT_META_L4PROTO;
+		} else if (keep && at == 3) {
+			uint8_t protocol = 0;
+
+			right = value_of(&data, NFTA_CMP_DATA, &protocol, 1u) && protocol == IPPROTO_UDP &&
+			    number_of(&data, NFTA_CMP_OP, NFT_CMP_LT) == NFT_CMP_EQ;
+		} else if (keep && at == 5) {
+			uint16_t from = 0;
+
+			right = value_of(&data, NFTA_CMP_DATA, &from, 2u) && from == htons(SHARED_KEEP_FROM) &&
+			    number_of(&data, NFTA_CMP_OP, NFT_CMP_LT) == NFT_CMP_GTE;
+		} else if (keep && at < 8u) {
+			right = number_of(&data, NFTA_PAYLOAD_LEN, 0) == (at == 6u ? 4u : 2u) &&
+			    number_of(&data, NFTA_PAYLOAD_OFFSET, 99) == (at == 4u ? 2u : at == 6u ? 12u : 0u) &&
+			    number_of(&data, NFTA_PAYLOAD_BASE, 99) ==
+			        (at == 6u ? NFT_PAYLOAD_NETWORK_HEADER : NFT_PAYLOAD_TRANSPORT_HEADER);
+		} else if (step == 2u) {
+			seen.runs = number_of(&data, keep ? NFTA_HASH_MODULUS : NFTA_NG_MODULUS, 0);
+			seen.first = number_of(&data, keep ? NFTA_HASH_OFFSET : NFTA_NG_OFFSET, 0);
+			right = keep ? number_of(&data, NFTA_HASH_LEN, 0) == 8u
+			            : number_of(&data, NFTA_NG_TYPE, 99) == NFT_NG_INCREMENTAL;
+		} else if (step == 3u) {
+			right = number_of(&data, NFTA_BITWISE_OP, 0) == NFT_BITWISE_LSHIFT &&
+			    value_of(&data, NFTA_BITWISE_DATA, &seen.shift, sizeof(seen.shift));
+		} else if (step == 4u || step == 5u) {
+			right = number_of(&data, NFTA_BITWISE_OP, 0) == NFT_BITWISE_MASK_XOR &&
+			    value_of(&data, NFTA_BITWISE_XOR, step == 4u ? &seen.low : &seen.span,
+			        sizeof(seen.low));
+		} else if (step == 8u) {
+			right = value_of(&data, NFTA_IMMEDIATE_DATA, address, sizeof(address));
+		} else if (step == 9u) {
+			right = number_of(&data, NFTA_NAT_TYPE, 99) == NFT_NAT_SNAT &&
+			    number_of(&data, NFTA_NAT_FAMILY, 0) == NFPROTO_IPV4 &&
+			    number_of(&data, NFTA_NAT_REG_PROTO_MIN, 0) == NFT_REG_2 &&
+			    number_of(&data, NFTA_NAT_REG_PROTO_MAX, 0) == NFT_REG_3;
+		}
+		at++;
+	}
+	if (!right || at != (keep ? senders : turns) || seen.runs == 0 || seen.runs > NCFG_SHARED_RUNS_MAX ||
+	    seen.first > 1u) {
+		return 0;
+	}
+	while (seen.first && (1u << ports.offset) - 1u < seen.runs) {
+		ports.offset++;
+	}
+	/* A run of one port has nothing that differs. */
+	while (seen.span != 0 && below < 16u && (((seen.span >> 16) | 1u) >> below) != 0u) {
+		below++;
+	}
+	if (ports.offset + below >= 16u) {
+		return 0;
+	}
+	ports.length = 16u - ports.offset - below;
+	ports.set = (seen.low >> 16) >> below;
+	want = shared_numbers(&ports);
+	if (memcmp(&want, &seen, sizeof(want)) != 0 ||
+	    !inet_ntop(AF_INET, address, text, sizeof(text))) {
+		return 0;
+	}
+	return (size_t)snprintf(out, out_size, "%s %s %u/%u/%u %s", named.name, text, ports.offset,
+	    ports.length, ports.set, keep ? "keep" : "turn") < out_size;
+}
+
 int ncfg_nft_rule_uplink(const void *payload, size_t length, char *out, size_t out_size,
     char *err, size_t err_size)
 {
@@ -5173,6 +5498,10 @@ int ncfg_nft_rule_uplink(const void *payload, size_t length, char *out, size_t o
 		return 0;
 	}
 	ncfg_wire_attrs_start(&expressions, attr.value, attr.length);
+	if (read_shared(expressions, out, out_size)) {
+		return 1;
+	}
+	out[0] = '\0';
 	while (ncfg_wire_attrs_next(&expressions, &element, err, err_size) == NCFG_WIRE_OK) {
 		if (element.kind != NFTA_LIST_ELEM) {
 			continue;

@@ -931,6 +931,76 @@ static void a_ds_lite_tunnel_waits_for_its_gateway(void)
 }
 
 /*
+ * An address shared by its ports (10.1210): nothing before the rule and a prefix are
+ * here, then the tunnel, both addresses and the translation at once; nothing again where
+ * they are; and each put right where the provider says another.
+ */
+#define MAP_E TUNNEL_DEVICE("map0", "\"mode\":\"ip6tnl\",\"remote_from\":\"wan0\",\"shared\":\"map-e\"," \
+	"\"parent\":\"wan0\"")
+#define MAP_E_RULE "\"reports\":[{\"interface\":\"wan0\",\"addresses\":[],\"gateways\":[]," \
+	"\"nameservers\":[],\"map_e\":\"type=map-e,ealen=16,prefix4len=24,prefix6len=40," \
+	"ipv4prefix=192.0.2.0,ipv6prefix=2001:db8::,offset=6,br=2001:db8:ffff::1,\"}]"
+#define MAP_E_PREFIX(text) "\"delegations\":[{\"interface\":\"wan0\",\"prefixes\":[\"" text "\"]}]"
+#define MAP_E_LINKS(body) "\"links\":[" PLANFIX_LINK("wan0", "") "," \
+	PLANFIX_LINK("map0", ",\"parent\":\"wan0\",\"kind\":\"ip6tnl\",\"tunnel\":{" body "}") "]"
+#define MAP_E_ENDS "\"local\":\"2001:db8:12:3400:0:c000:212:34\",\"remote\":\"2001:db8:ffff::1\""
+#define OURS(interface, text) "{\"interface\":\"" interface "\",\"address\":\"" text "\"," \
+	"\"ownership\":\"ours\",\"origin\":\"static\"}"
+#define MAP_E_ADDRESSES "\"addresses\":[" OURS("map0", "192.0.2.18/32") "," \
+	OURS("wan0", "2001:db8:12:3400:0:c000:212:34/128") "]"
+#define MAP_E_NAT "\"nat\":[\"map0 192.0.2.18 6/8/52 keep\",\"map0 192.0.2.18 6/8/52 turn\"]"
+#define MAP_E_INTERFACE(more) "{\"name\":\"map0\",\"addressing\":[],\"nat\":true,\"forwarding\":true" \
+	more "}"
+
+static void a_shared_address_follows_its_provider(void)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	ncfg_plan_t     *plan = planfix_plan(MAP_E, MAP_E_INTERFACE(""), "", "",
+	    "\"links\":[" PLANFIX_LINK("wan0", "") "]", &document, &observed);
+
+	check(plan && planfix_warned(plan, "to give its map-e rule") && !planfix_action(plan, "link.create") &&
+	    !planfix_action(plan, "nftables.replace"), "with no rule it is waited for, and nothing translated");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(MAP_E, MAP_E_INTERFACE(""), "", "",
+	    "\"links\":[" PLANFIX_LINK("wan0", "") "]," MAP_E_RULE "," MAP_E_PREFIX("2001:db8:12::/48"),
+	    &document, &observed);
+	check(plan && planfix_warned(plan, "it is a /48") && !planfix_action(plan, "link.create"),
+	    "  nor with a prefix too short for it, which is said");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(MAP_E, MAP_E_INTERFACE(""), "", "",
+	    "\"links\":[" PLANFIX_LINK("wan0", "") "]," MAP_E_RULE "," MAP_E_PREFIX("2001:db8:12:3400::/56"),
+	    &document, &observed);
+	check(plan && planfix_action(plan, "link.create") && planfix_action(plan, "nftables.replace") &&
+	    planfix_count(plan, "addr.add") == 2, "  and with both there are a tunnel, two addresses and a translation");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(MAP_E, MAP_E_INTERFACE(""), "", "", MAP_E_LINKS(MAP_E_ENDS) "," MAP_E_RULE ","
+	    MAP_E_PREFIX("2001:db8:12:3400::/56") "," MAP_E_ADDRESSES "," MAP_E_NAT, &document, &observed);
+	check(plan && !planfix_action(plan, "link.set_tunnel") && !planfix_action(plan, "nftables.replace") &&
+	    !planfix_action(plan, "addr.add") && !planfix_action(plan, "addr.del"), "  which are then left alone");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(MAP_E, MAP_E_INTERFACE(""), "", "", MAP_E_LINKS(MAP_E_ENDS) "," MAP_E_RULE ","
+	    MAP_E_PREFIX("2001:db8:13:3500::/56") "," MAP_E_ADDRESSES "," MAP_E_NAT, &document, &observed);
+	check(plan && corrects(plan, "link.set_tunnel", "tunnel.local") && planfix_action(plan, "nftables.replace") &&
+	    planfix_count(plan, "addr.add") == 2 && planfix_count(plan, "addr.del") == 2,
+	    "  until the provider delegates another prefix");
+	planfix_release(plan, document, observed);
+
+	plan = planfix_plan(MAP_E, MAP_E_INTERFACE(",\"port_forwards\":["
+	    "{\"name\":\"web\",\"protocol\":\"tcp\",\"port\":443,\"to\":\"192.168.7.10\"},"
+	    "{\"name\":\"ours\",\"protocol\":\"tcp\",\"port\":1233,\"to\":\"192.168.7.10\"}]"), "", "",
+	    MAP_E_LINKS(MAP_E_ENDS) "," MAP_E_RULE "," MAP_E_PREFIX("2001:db8:12:3400::/56"), &document, &observed);
+	check(plan && planfix_warned(plan, "`map0/web` waits at port 443") &&
+	    planfix_warned(plan, "Yours are 1232-1235, 2256-2259, 3280-3283 and more") &&
+	    !planfix_warned(plan, "`map0/ours` waits"), "a forward at another customer's port is told of ours");
+	planfix_release(plan, document, observed);
+}
+
+/*
  * A geneve VNI cannot change at all, and the sentence must not take the
  * endpoint beside it with it: the nest the executor sends leaves the VNI out
  * for exactly that reason (0057's lesson).
@@ -1379,6 +1449,7 @@ int main(void)
 	a_tunnel_endpoint_is_corrected();
 	an_endpoint_is_compared_as_an_address_and_not_as_text();
 	a_ds_lite_tunnel_waits_for_its_gateway();
+	a_shared_address_follows_its_provider();
 	a_geneve_id_is_told_and_the_remote_beside_it_is_still_corrected();
 	a_geneve_remote_changing_family_stops_the_pass();
 	the_kernels_own_fallback_tunnel_is_refused_by_name();

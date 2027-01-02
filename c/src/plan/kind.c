@@ -521,7 +521,9 @@ void ncfg_plan_tunnel(ncfg_builder_t *builder, const ncfg_device_t *device)
 	const ncfg_observed_tunnel_t *running;
 	const ncfg_tunnel_config_t   *tunnel;
 	ncfg_kind_difference_t        difference;
+	ncfg_shared_address_t         shared;
 	int                           geneve;
+	int                           shares;
 
 	if (device->kind.kind != NCFG_KIND_TUNNEL) {
 		return;
@@ -565,9 +567,21 @@ void ncfg_plan_tunnel(ncfg_builder_t *builder, const ncfg_device_t *device)
 		return;
 	}
 
+	/* Both ends of one with an address shared by ports come of the lease (10.1210), and
+	 * where that says nothing now the tunnel stays as it is. */
+	shares = tunnel->shared &&
+	    ncfg_observed_shared_address(builder->observed, tunnel, &shared, NULL, 0);
 	/* A far end given by name is where it was last looked up (10.1180), and
 	 * following it is the daemon's, not a difference. */
-	if (!tunnel->remote_name && !tunnel->remote_from &&
+	if (shares && address_differs(shared.relay, running->remote)) {
+		difference.field = "tunnel.remote";
+		difference.desired = ncfg_plan_intern(builder->plan, shared.relay);
+		difference.observed = or_absent(running->remote);
+	} else if (shares && address_differs(shared.local, running->local)) {
+		difference.field = "tunnel.local";
+		difference.desired = ncfg_plan_intern(builder->plan, shared.local);
+		difference.observed = or_absent(running->local);
+	} else if (!tunnel->remote_name && !tunnel->remote_from &&
 	    address_differs(tunnel->remote, running->remote)) {
 		difference.field = "tunnel.remote";
 		difference.desired = or_absent(tunnel->remote);

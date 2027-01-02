@@ -6492,6 +6492,7 @@ void ncfg_device_config_free(ncfg_device_config_t *config)
 	free(config->tunnel_mode);
 	free(config->local);
 	free(config->remote);
+	free(config->tunnel_rule);
 	free(config->private_key);
 	free(config->username);
 	free(config->password);
@@ -6583,6 +6584,7 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 		out->tunnel_mode = dup_string("");
 		out->local = dup_string("");
 		out->remote = dup_string("");
+		out->tunnel_rule = dup_string("");
 		out->private_key = dup_string("");
 		out->username = dup_string("");
 		out->password = dup_string("");
@@ -6597,7 +6599,7 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 		out->tunnel_key = -1;
 		return out->members && out->bond_mode && out->bond_primary && out->parent
 		    && out->vlan_protocol && out->peer && out->macvlan_mode && out->tunnel_mode && out->local
-		    && out->remote && out->private_key && out->username && out->password
+		    && out->remote && out->tunnel_rule && out->private_key && out->username && out->password
 		    && out->service && out->ac && out->config && out->owner && out->group
 		    && out->tun_mode && out->qdisc_kind && out->qdisc_default;
 	}
@@ -6619,6 +6621,7 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 	out->vrf_table = (int)ncfg_json_int(doc, ncfg_json_member(doc, kind, "table"), 0);
 	out->local = member_text(doc, kind, "local");
 	out->remote = member_text(doc, kind, "remote");
+	out->tunnel_rule = member_text(doc, kind, "rule");
 	out->port = (int)ncfg_json_int(doc, ncfg_json_member(doc, kind, "port"), 0);
 	out->ttl = (int)ncfg_json_int(doc, ncfg_json_member(doc, kind, "ttl"), 0);
 	out->tunnel_key = (int)ncfg_json_int(doc, ncfg_json_member(doc, kind, "key"), -1);
@@ -6691,7 +6694,8 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 		out->tunnel_mode = dup_string("");
 	} else if (word && strcmp(word, "tunnel") == 0) {
 		out->tunnel_mode = ncfg_json_bool(doc, ncfg_json_member(doc, kind, "ds_lite"), 0) ?
-		    dup_string("ds-lite") : member_text(doc, kind, "mode");
+		    dup_string("ds-lite") :
+		    member_text(doc, kind, ncfg_json_member(doc, kind, "shared") ? "shared" : "mode");
 		/* A far end by name is what the form's field holds too (10.1180). */
 		if (out->remote && !out->remote[0]) {
 			free(out->remote);
@@ -6736,7 +6740,8 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 	free(word);
 
 	return out->members && out->bond_mode && out->bond_primary && out->parent
-	    && out->vlan_protocol && out->peer && out->macvlan_mode && out->tunnel_mode && out->local && out->remote;
+	    && out->vlan_protocol && out->peer && out->macvlan_mode && out->tunnel_mode && out->local && out->remote &&
+	    out->tunnel_rule;
 }
 
 /*

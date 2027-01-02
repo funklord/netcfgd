@@ -1,0 +1,2 @@
+ipv4prefix=192.0.2.18,prefix6len=128,ipv6prefix=2001:db8:0:1::9,br=2001:db8:ffff::1
+2001:db8::/48

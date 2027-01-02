@@ -743,6 +743,14 @@ static void the_prefix_hook_takes_the_router_from_the_advertisement(const char *
 	check_text(seen, "# eth9, from DHCPv6. Written by netcfgd.\naftr=aftr.example.net\n",
 	    "  and the gateway is in the report (10.1180)");
 	free(seen);
+	check(run_pd_hook(script, env_path, "PREFIXES=", "RA_ROUTES=", "ADDRESSES=",
+	          "MAPE=type=map-e,ealen=16,br=2001:db8::1, type=map-e,ealen=8,br=2001:db8::1, "),
+	    "a provider sharing an address by MAP-E: the hook exits zero");
+	seen = testdir_read(report, NULL);
+	check_text(seen, "# eth9, from DHCPv6. Written by netcfgd.\n"
+	    "map_e=type=map-e,ealen=16,br=2001:db8::1, type=map-e,ealen=8,br=2001:db8::1, \n",
+	    "  and its rules are in the report (10.1210)");
+	free(seen);
 
 	check(ncfg_dhcp_pd_script("et'h9", target, report, message, sizeof(message)) == NULL &&
 	        strstr(message, "single quote") != NULL,

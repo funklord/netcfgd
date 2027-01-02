@@ -191,6 +191,8 @@ char *ncfg_dhcp_pd_script(const char *iface, const char *target, const char *rep
 	    "\t\tprintf 'search=%%s\\n' \"$s\"\n"
 	    "\tdone\n"
 	    "\t[ -z \"${AFTR:-}\" ] || printf 'aftr=%%s\\n' \"$AFTR\"\n"
+	    "\t[ -z \"${MAPE:-}\" ] || printf 'map_e=%%s\\n' \"$MAPE\"\n"
+	    "\t[ -z \"${LW4O6:-}\" ] || printf 'lw4o6=%%s\\n' \"$LW4O6\"\n"
 	    "} > '%s'\n"
 	    "mv '%s' '%s'\n",
 	    iface, addresses, report_staged, report_staged, report);

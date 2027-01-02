@@ -1,0 +1,2 @@
+type=lw4o6,prefix4len=32,prefix6len=64,ipv4prefix=192.0.2.18,ipv6prefix=2001:db8:0:1::,offset=0,psidlen=6,psid=53248,br=2001:db8:ffff::1,
+2001:db8:0:1::9/64

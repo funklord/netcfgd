@@ -7185,6 +7185,55 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1210 Some ports of an IPv4 address: MAP-E and lightweight 4over6 {#shared-address}
+
+Status:  settled 2027-01-02
+Decides: shared-address
+
+The other way a provider with IPv6 alone carries IPv4 (10.1180): each customer has part of a
+public address, the ports in it following from the IPv6 prefix they were delegated (MAP-E, RFC
+7597; most of Japan) or given one by one (lw4o6, RFC 7596; Germany and others). The customer's
+router translates, and what it sends from any other port is thrown away. `device map0 { tunnel {
+mode = "map-e"; parent = "wan0" } }` is all of it: the rule is the lease's, or `rule`, written as
+OpenWrt's `map` has it, where the provider gave it on paper.
+
+- **The arithmetic is one module of numbers** (`model/shared_address.c`), and one function works
+  out the address and both ends of the tunnel for the planner and the executor alike, so a plan
+  cannot name one address and the apply set another. Delegated prefixes are tried before the
+  uplink's own.
+- **Nothing is in the document that a lease decides**, as for DS-Lite: until there are a rule
+  and a prefix it fits there is no tunnel and no translation, and the plan says which is missing.
+  Translating to the tunnel's address with every port, until the rule came, would be traffic that
+  looks sent.
+- **`nat`, `forwarding` and the default route are put in** where the interface says nothing.
+  `nat_address` is refused there. A `port_forward` at another customer's port is warned of with
+  the ports that are ours, and UPnP with the reason most of it cannot work.
+
+**Two rules translate, however many runs of ports there are.** A run can be four ports wide and
+there are 63 of them, and the kernel's masquerade takes one range. nftables can work the range
+out: the run's number, shifted to where the rule has it, or'd with ours. What picks the run
+matters:
+
+- **UDP from a port of 1024 and up: by the sender's address and port**, so that a socket has one
+  port outside whomever it speaks to. Without that, calls and games find no way in.
+- **Everything else: each run in turn.** By the sender alone a name server's questions, from
+  one port after another, filled a run of four now and then and were lost: 1 in 120 when
+  measured, none of 1120 since.
+
+The first has to stand before the second, and did not: netcfgd's masquerade rules were sent
+without the flag that appends, and the kernel held them in the reverse of the order written.
+It changed nothing while no packet matched two.
+
+**Not built**: customers of one provider speaking to each other without its relay (a rule's
+`fmr`; they go through it, as the RFC allows), and MAP-T, which translates instead of
+tunnelling. **dhcpcd does not pass the options on in words**, so there the rule is written by
+hand; odhcp6c, OpenWrt's, does.
+
+**Proved**: the RFC's worked examples in `c/tests/shared_address_test.c`, some 600 rules read
+back from their netlink octets, `c/fuzz/shared_rule.c`, and `tests/live/shared_address.sh`: a
+relay and a server in kernels of their own, every packet's port judged at the relay, renumbering
+followed, and lw4o6 by hand. **No provider's relay has been tried.**
+
 ## 10.1209 What is asked of another program's node is answered a moment later {#follower-later}
 
 Status:  settled 2027-01-02
@@ -7956,8 +8005,8 @@ again without them, and the log says so.
 **Proved**: `tests/live/ds_lite.sh`, a host with IPv4 only through the kernel's own tunnel
 as the gateway, seen by its own address, in packets with IPv4 straight after IPv6; then the
 gateway named anew and the uplink renumbered, both followed. Without the flag the same rig
-reads header 60 and an MTU of 1452. No provider's gateway has been tried, nor MAP-E or
-lw4o6, which some use instead and which are not built. For a NAT64: 10.1181.
+reads header 60 and an MTU of 1452. No provider's gateway has been tried. MAP-E and lw4o6, which
+some use instead: 10.1210. For a NAT64: 10.1181.
 
 ## 10.1179 IPv6 where the provider gives one /64 {#ipv6-relay}
 

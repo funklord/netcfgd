@@ -13,6 +13,7 @@
 #include "ncfg/base.h"
 #include "ncfg/buf.h"
 #include "ncfg/document.h"
+#include "ncfg/shared_address.h"
 #include "ncfg/value.h"
 
 #include <stdio.h>
@@ -308,9 +309,17 @@ static void render_tunnel(const ncfg_tunnel_config_t *tunnel, const char *name,
 		    "a geneve tunnel with a %s, which it cannot have", tunnel->local ? "local address" : "parent");
 		return;
 	}
-	/* `remote_from` is what `ds-lite` makes of its `parent`, so it is written by
+	/* `remote_from` is what `ds-lite`, `map-e` and `lw4o6` make of their `parent`, so it is written by
 	 * writing that; another has no words here. */
-	if (tunnel->remote_from && (!tunnel->ds_lite || !tunnel->parent ||
+	if (tunnel->shared && strcmp(tunnel->shared, "map-e") != 0 && strcmp(tunnel->shared, "lw4o6") != 0) {
+		ncfg_render_refuse(missing, "device", name, "a tunnel sharing an address by `%s`", tunnel->shared);
+		return;
+	}
+	if (tunnel->rule && (!tunnel->shared || !ncfg_shared_rules_valid(tunnel->shared, tunnel->rule, NULL, 0))) {
+		ncfg_render_refuse(missing, "device", name, "a tunnel's `rule` that no provider's is written as");
+		return;
+	}
+	if (tunnel->remote_from && ((!tunnel->ds_lite && !tunnel->shared) || !tunnel->parent ||
 	    strcmp(tunnel->parent, tunnel->remote_from) != 0)) {
 		ncfg_render_refuse(missing, "device", name,
 		    "a tunnel to the gateway another interface's provider names");
@@ -329,7 +338,7 @@ static void render_tunnel(const ncfg_tunnel_config_t *tunnel, const char *name,
 	}
 
 	ncfg_buf_addf(body, "\ttunnel {\n\t\tmode = \"%s\"\n",
-	    tunnel->ds_lite ? "ds-lite" : ncfg_render_word_or_gap(ncfg_tunnel_mode_name(tunnel->mode)));
+	    tunnel->shared ? tunnel->shared : tunnel->ds_lite ? "ds-lite" : ncfg_render_word_or_gap(ncfg_tunnel_mode_name(tunnel->mode)));
 	if (tunnel->local) {
 		ncfg_buf_add_text(body, "\t\tlocal = ");
 		ncfg_render_quote(body, tunnel->local);
@@ -343,6 +352,11 @@ static void render_tunnel(const ncfg_tunnel_config_t *tunnel, const char *name,
 	if (tunnel->parent) {
 		ncfg_buf_add_text(body, "\t\tparent = ");
 		ncfg_render_quote(body, tunnel->parent);
+		ncfg_buf_add_char(body, '\n');
+	}
+	if (tunnel->rule) {
+		ncfg_buf_add_text(body, "\t\trule = ");
+		ncfg_render_quote(body, tunnel->rule);
 		ncfg_buf_add_char(body, '\n');
 	}
 	/* `ttl` of zero means inherit from the inner packet, which is a value and
@@ -811,12 +825,13 @@ static int our_ifb_name(const char *name, const char *shaped)
  * any of them; nor 656 from 2026-11-21, the bridge's `max_age` (10.889). 648
  * from 2026-11-23, when the device's `match` left the model (0339); 656 from
  * 2026-12-14, the bond's `primary` (10.1039); 688 from 2026-12-31, a tunnel's far end by
- * name, `ds_lite` (10.1180) and `clat_uplink` (10.1181), which an `ifb` never has. */
+ * name, `ds_lite` (10.1180) and `clat_uplink` (10.1181), and 704 from 2027-01-02, `shared`
+ * and `rule` (10.1210), which an `ifb` never has. */
 /* Only here, because the point is that whoever adds a field meets it, and the
  * figure is an ABI's: i386 and a 32-bit ARM do not even agree with each other,
  * and a build for a router must not stop over a reminder (10.741). */
 #ifdef __x86_64__
-#define NCFG_RENDER_DEVICE_SIZE 688u /* measured, x86-64, 2026-12-31 */
+#define NCFG_RENDER_DEVICE_SIZE 704u /* measured, x86-64, 2027-01-02 */
 _Static_assert(sizeof(ncfg_device_t) == NCFG_RENDER_DEVICE_SIZE,
     "ncfg_device_t changed shape: bare_ifb() enumerates its fields, so re-read it");
 #endif

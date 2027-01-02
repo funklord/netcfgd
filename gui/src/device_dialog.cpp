@@ -107,6 +107,8 @@ const choice tunnel_modes[] = {
 	{ "sit", "sit" },
 	{ "ip6tnl", "ip6tnl" },
 	{ "ds-lite -- IPv4 from a provider with IPv6 only", "ds-lite" },
+	{ "map-e -- IPv4 from a provider with IPv6 only, some ports of an address", "map-e" },
+	{ "lw4o6 -- the same, as lightweight 4over6", "lw4o6" },
 	{ "464xlat -- IPv4 from a mobile provider with IPv6 only", "464xlat" },
 	{ "geneve", "geneve" },
 };
@@ -490,10 +492,15 @@ QStringList ncfg_device_kind_body(const ncfg_device_config &settings)
 		const bool ds_lite = settings.tunnel_mode == QLatin1String("ds-lite");
 		/* And this has its uplink alone. */
 		const bool clat = settings.tunnel_mode == QLatin1String("464xlat");
-		if (!geneve && !ds_lite && !clat && !settings.local.isEmpty()) {
+		const bool shared = settings.tunnel_mode == QLatin1String("map-e") ||
+		    settings.tunnel_mode == QLatin1String("lw4o6");
+		if (!geneve && !ds_lite && !clat && !shared && !settings.local.isEmpty()) {
 			body << QStringLiteral("\t\tlocal = \"%1\"").arg(settings.local);
 		}
-		if (!clat && !settings.remote.isEmpty()) {
+		if (shared && !settings.tunnel_rule.isEmpty()) {
+			body << QStringLiteral("\t\trule = \"%1\"").arg(settings.tunnel_rule);
+		}
+		if (!clat && !shared && !settings.remote.isEmpty()) {
 			body << QStringLiteral("\t\tremote = \"%1\"").arg(settings.remote);
 		}
 		if (!geneve && !settings.parent.isEmpty()) {
@@ -502,7 +509,7 @@ QStringList ncfg_device_kind_body(const ncfg_device_config &settings)
 		if (!clat && settings.ttl > 0) {
 			body << QStringLiteral("\t\tttl = %1").arg(settings.ttl);
 		}
-		if (!ds_lite && !clat && settings.tunnel_key >= 0) {
+		if (!ds_lite && !clat && !shared && settings.tunnel_key >= 0) {
 			body << QStringLiteral("\t\tkey = %1").arg(settings.tunnel_key);
 		}
 		body << QStringLiteral("\t}");
@@ -970,6 +977,13 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	remote->setObjectName(QStringLiteral("device_remote"));
 	remote->setPlaceholderText(QStringLiteral("the other end's address"));
 	form->addRow(QStringLiteral("remote"), remote);
+	tunnel_rule = new QLineEdit(this);
+	tunnel_rule->setObjectName(QStringLiteral("device_tunnel_rule"));
+	tunnel_rule->setPlaceholderText(tr("as the provider's DHCPv6 says"));
+	tunnel_rule->setToolTip(tr("Only where the provider gives its rule on paper, as OpenWrt writes it: "
+	    "ealen=16,prefix4len=24,prefix6len=40,ipv4prefix=192.0.2.0,ipv6prefix=2001:db8::,offset=6,"
+	    "br=2001:db8:ffff::1"));
+	form->addRow(tr("rule"), tunnel_rule);
 
 	port = new QSpinBox(this);
 	port->setObjectName(QStringLiteral("device_port"));
@@ -1601,7 +1615,13 @@ void ncfg_device_dialog::kind_changed()
 	/* Its own end is found by netcfgd, and its far end is the provider's to name. */
 	const bool ds_lite = tunnel_mode->currentData().toString() == QLatin1String("ds-lite");
 	const bool clat = tunnel_mode->currentData().toString() == QLatin1String("464xlat");
-	if (chosen == QLatin1String("tunnel") && (ds_lite || clat)) {
+	const bool shared = tunnel_mode->currentData().toString() == QLatin1String("map-e") ||
+	    tunnel_mode->currentData().toString() == QLatin1String("lw4o6");
+	form->setRowVisible(tunnel_rule, chosen == QLatin1String("tunnel") && shared);
+	if (chosen == QLatin1String("tunnel") && shared) {
+		form->setRowVisible(remote, false);
+	}
+	if (chosen == QLatin1String("tunnel") && (ds_lite || clat || shared)) {
 		form->setRowVisible(local, false);
 		form->setRowVisible(tunnel_key, false);
 	}
@@ -1666,6 +1686,7 @@ void ncfg_device_dialog::load()
 	select(tunnel_mode, existing.tunnel_mode);
 	local->setText(existing.local);
 	remote->setText(existing.remote);
+	tunnel_rule->setText(existing.tunnel_rule);
 	vxlan_id->setValue(existing.vxlan_id < 0 ? 0 : existing.vxlan_id);
 	port->setValue(existing.port);
 	ttl->setValue(existing.ttl);
@@ -1825,6 +1846,7 @@ QString ncfg_device_dialog::block_text() const
 	settings.tunnel_mode = tunnel_mode->currentData().toString();
 	settings.local = local->text().trimmed();
 	settings.remote = remote->text().trimmed();
+	settings.tunnel_rule = tunnel_rule->text().trimmed();
 	settings.vxlan_id = vxlan_id->value();
 	settings.port = port->value();
 	settings.ttl = ttl->value();
@@ -2092,7 +2114,7 @@ void ncfg_device_dialog::submit()
 	}
 
 	const QLineEdit *values[] = { mac, portal_check, sim, apn, sim_pin, phy,
-		peer, local, remote, private_key, username, password, service, ac, config, owner,
+		peer, local, remote, tunnel_rule, private_key, username, password, service, ac, config, owner,
 		group, report_writer, xfrm_connection, xfrm_child };
 	for (const QString &text : { parent_link->text(), master->text(), regdom->text(),
 	         members->chosen().join(QLatin1Char(' ')) }) {

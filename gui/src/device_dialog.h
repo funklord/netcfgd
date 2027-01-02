@@ -119,6 +119,7 @@ private:
 	QComboBox *tunnel_mode;
 	QLineEdit *local;
 	QLineEdit *remote;
+	QLineEdit *tunnel_rule;
 	QSpinBox  *vxlan_id;
 	QSpinBox  *port;
 	QSpinBox  *ttl;

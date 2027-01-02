@@ -679,6 +679,14 @@ void ncfg_plan_delegated(ncfg_builder_t *builder, const ncfg_interface_t *interf
 int ncfg_plan_delegated_address(const ncfg_builder_t *builder,
     const ncfg_address_source_t *source, char *out, size_t out_size, char *err, size_t err_size);
 
+/*
+ * The two addresses a `map-e` or `lw4o6` tunnel needs (10.1210; shared_address.c): the IPv4
+ * one on the tunnel, and on its uplink the IPv6 one it sends from, which is no router's or
+ * lease's. `_holds` is the teardown's question, answered by the same resolution.
+ */
+void ncfg_plan_shared_addresses(ncfg_builder_t *builder, const ncfg_device_t *device);
+int  ncfg_plan_shared_holds(const ncfg_builder_t *builder, const char *interface, const char *address);
+
 /* ------------------------------------------------------------------------ *
  * What something outside netcfgd reported
  * ------------------------------------------------------------------------ */

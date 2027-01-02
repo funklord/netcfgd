@@ -286,6 +286,20 @@ void ncfg_plan_link_creation(ncfg_builder_t *builder, const ncfg_device_t *devic
 		    device->name);
 		return;
 	}
+	/* Nor one with an address shared by ports, before the provider's rule and a prefix
+	 * it is about are here (10.1210). */
+	if (device->kind.kind == NCFG_KIND_TUNNEL && device->kind.tunnel.shared) {
+		ncfg_shared_address_t shared;
+		char                  why[NCFG_ERROR_MAX];
+
+		if (!ncfg_observed_shared_address(builder->observed, &device->kind.tunnel, &shared, why,
+		        sizeof(why))) {
+			ncfg_plan_warnf(builder->plan, device->name, "%s is not made yet: %s", device->name, why);
+			ncfg_builder_note_string(builder, &builder->declined, &builder->declined_count,
+			    device->name);
+			return;
+		}
+	} else
 	/* A DS-Lite tunnel whose provider has not said where its gateway is
 	 * (10.1180): waited for, as an address from a delegated prefix is. */
 	if (device->kind.kind == NCFG_KIND_TUNNEL && device->kind.tunnel.remote_from &&

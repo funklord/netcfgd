@@ -1,0 +1,2 @@
+prefix4len=0,prefix6len=0,ipv4prefix=1.2.3.4,ipv6prefix=::,br=::1
+2001:db8::/48

@@ -15,6 +15,10 @@
  *   went quiet, so the name is asked about again every five minutes, and a
  *   provider that names another gateway is followed at the next tick.
  *
+ * AND BOTH, FOR AN ADDRESS SHARED BY PORTS
+ *   `map-e` and `lw4o6` (10.1210) have the far one in the provider's rule and work out
+ *   this one from it and the prefix the provider delegated, so the lease is where both are.
+ *
  * AND THIS END, FOR A TUNNEL OVER IPV6
  *   The kernel makes an `ip6tnl` or `ip6gre` with no address of its own and then
  *   sends nothing from it, counting each packet as a carrier error; over IPv4 it
@@ -33,6 +37,8 @@
 #include "ncfg/state.h"
 #include "ncfg/wire.h"
 
+#include <arpa/inet.h>
+#include <ifaddrs.h>
 #include <net/if.h>
 #include <stdio.h>
 #include <string.h>
@@ -64,6 +70,65 @@ static int gateway_named(const char *run_dir, const char *uplink, char *out, siz
 	return found;
 }
 
+/*
+ * Both ends of a tunnel with an address shared by ports (10.1210). The planner says them
+ * from its observation and this from the files and the kernel, by the same function.
+ */
+static int shared_ends(const ncfg_tunnel_config_t *tunnel, const char *run_dir, ncfg_shared_address_t *out,
+    char *err, size_t err_size)
+{
+	ncfg_observed_address_t own[32];
+	char                    text[32][NCFG_ADDRESS_MAX];
+	ncfg_observed_t         seen;
+	struct ifaddrs         *all = NULL;
+	struct ifaddrs         *at;
+	int                     ok;
+
+	memset(&seen, 0, sizeof(seen));
+	memset(own, 0, sizeof(own));
+	if (!run_dir) {
+		ncfg_error_set(err, err_size, "there is no run directory to read %s's lease in",
+		    tunnel->remote_from);
+		return 0;
+	}
+	if (!ncfg_state_read_reports(run_dir, &seen.reports, &seen.report_count, err, err_size)) {
+		return 0;
+	}
+	if (!ncfg_state_read_delegations(run_dir, &seen.delegations, &seen.delegation_count, err, err_size)) {
+		ncfg_state_reports_free(seen.reports, seen.report_count);
+		return 0;
+	}
+	(void)getifaddrs(&all);
+	for (at = all; at && seen.address_count < sizeof(own) / sizeof(own[0]); at = at->ifa_next) {
+		const struct sockaddr_in6 *address = (const struct sockaddr_in6 *)(const void *)at->ifa_addr;
+		const struct sockaddr_in6 *mask = (const struct sockaddr_in6 *)(const void *)at->ifa_netmask;
+		char                       one[INET6_ADDRSTRLEN];
+		unsigned                   length = 0;
+
+		if (!address || !mask || address->sin6_family != AF_INET6 || !tunnel->remote_from ||
+		    strcmp(at->ifa_name, tunnel->remote_from) != 0 ||
+		    !inet_ntop(AF_INET6, &address->sin6_addr, one, sizeof(one))) {
+			continue;
+		}
+		while (length < 128u &&
+		    (mask->sin6_addr.s6_addr[length / 8u] & (0x80u >> (length % 8u))) != 0u) {
+			length++;
+		}
+		(void)snprintf(text[seen.address_count], sizeof(text[0]), "%s/%u", one, length);
+		own[seen.address_count].interface = tunnel->remote_from;
+		own[seen.address_count].address = text[seen.address_count];
+		seen.address_count++;
+	}
+	seen.addresses = own;
+	ok = ncfg_observed_shared_address(&seen, tunnel, out, err, err_size);
+	if (all) {
+		freeifaddrs(all);
+	}
+	ncfg_state_delegations_free(seen.delegations, seen.delegation_count);
+	ncfg_state_reports_free(seen.reports, seen.report_count);
+	return ok;
+}
+
 /* The family of the outer header, and so of the far end. */
 static int carried_by(int mode)
 {
@@ -73,7 +138,7 @@ static int carried_by(int mode)
 /* Whether this end is netcfgd's to find: the kernel does it over IPv4. */
 static int needs_own_end(const ncfg_tunnel_config_t *tunnel)
 {
-	return !tunnel->local && carried_by(tunnel->mode) == AF_INET6;
+	return !tunnel->local && !tunnel->shared && carried_by(tunnel->mode) == AF_INET6;
 }
 
 /* Whether the end the kernel has for a tunnel is still this machine's. */
@@ -107,6 +172,18 @@ int ncfg_kernel_tunnel_end(const ncfg_interface_kind_t *kind, const char *run_di
 	*out = *kind;
 	ends->why[0] = '\0';
 	if (kind->kind != (int)NCFG_KIND_TUNNEL) {
+		return 1;
+	}
+	if (tunnel->shared) {
+		ncfg_shared_address_t shared;
+
+		if (!shared_ends(tunnel, run_dir, &shared, err, err_size)) {
+			return 0;
+		}
+		(void)snprintf(ends->local, sizeof(ends->local), "%s", shared.local);
+		(void)snprintf(ends->remote, sizeof(ends->remote), "%s", shared.relay);
+		out->tunnel.local = ends->local;
+		out->tunnel.remote = ends->remote;
 		return 1;
 	}
 	if (tunnel->remote || (!tunnel->remote_name && !tunnel->remote_from)) {

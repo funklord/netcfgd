@@ -889,6 +889,14 @@ static void the_report_format_is_the_contract(void)
 	check(parsed("aftr=a b\naftr=-x\naftr=$(id)\n", &report) && !report.aftr,
 	    "and what could be no host's name is not");
 	ncfg_state_report_free(&report);
+	check(parsed("map_e=type=map-e,ealen=16,br=2001:db8::1, \nlw4o6=type=lw4o6,psid=1\n", &report) &&
+	    report.map_e && strcmp(report.map_e, "type=map-e,ealen=16,br=2001:db8::1,") == 0 &&
+	    report.lw4o6 && strcmp(report.lw4o6, "type=lw4o6,psid=1") == 0,
+	    "the provider's rules for a shared address are kept");
+	ncfg_state_report_free(&report);
+	check(parsed("map_e=$(id)\nlw4o6=a\"b\n", &report) && !report.map_e && !report.lw4o6,
+	    "and what could be none is not");
+	ncfg_state_report_free(&report);
 	check(parsed("roaming=held\n", &report) && report.roaming &&
 	    strcmp(report.roaming, "held") == 0, "a modem kept from roaming is read");
 	ncfg_state_report_free(&report);

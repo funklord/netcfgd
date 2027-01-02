@@ -403,6 +403,12 @@ void ncfg_plan_write_interface_kind(ncfg_json_writer_t *writer, const ncfg_inter
 		if (kind->tunnel.remote_from) {
 			member_text(writer, "remote_from", kind->tunnel.remote_from);
 		}
+		if (kind->tunnel.shared) {
+			member_text(writer, "shared", kind->tunnel.shared);
+		}
+		if (kind->tunnel.rule) {
+			member_text(writer, "rule", kind->tunnel.rule);
+		}
 		member_text(writer, "parent", kind->tunnel.parent);
 		member_optint(writer, "ttl", kind->tunnel.ttl);
 		member_optint(writer, "key", kind->tunnel.key);

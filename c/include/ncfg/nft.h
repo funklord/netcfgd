@@ -76,6 +76,7 @@
 #include "ncfg/buf.h"
 #include "ncfg/document.h"
 #include "ncfg/observed.h"
+#include "ncfg/shared_address.h"
 
 /* The one table netcfgd owns, and the chains in it. Decision 0022 gave it the
  * NAT chain; 0294 added the three filter chains of layer one's firewall. */
@@ -947,11 +948,32 @@ int ncfg_nft_chain_is_source_nat(const ncfg_nft_chain_t *chain);
 int ncfg_nft_rule_uplink(const void *payload, size_t length, char *out, size_t out_size,
     char *err, size_t err_size);
 
-/* An uplink entry's halves (10.1007): the interface name into `name`, and the
- * address after the space into `address` with its length (4 or 16), or 0
- * where the entry is a masquerade, `ipv4_only` where it is IPv4's alone. 0 for an
- * entry that is none of these. */
-int ncfg_nft_uplink_split(const char *entry, char name[NCFG_NFT_IFNAME_MAX],
-    uint8_t address[16], size_t *address_length, int *ipv4_only);
+/*
+ * What an uplink entry says. An entry is text, one rule each, since it is what the
+ * observation, the plan and its inverse hold and compare:
+ *
+ *     wan0                                masquerade
+ *     wan0 ipv4                           masquerade IPv4 alone (10.1071)
+ *     wan0 192.0.2.1                      source NAT to an address (10.1007)
+ *     map0 192.0.2.18 6/8/52 keep         and to ports 6/8/52 of it (10.1210), the same
+ *                                         one for a socket whomever it talks to,
+ *     map0 192.0.2.18 6/8/52 turn         and the next one for each connection
+ *
+ * The three numbers are `offset`, `length` and `set` of `ncfg_shared_address_t`. `keep` is
+ * for UDP to ports from 1024 up, and `turn` for all that is left: it asks nothing of a
+ * packet, so the other goes before it, which is how they sort.
+ */
+typedef struct {
+	char                  name[NCFG_NFT_IFNAME_MAX];
+	uint8_t               address[16];
+	size_t                address_length; /* 4 or 16; 0 for a masquerade */
+	int                   ipv4_only;
+	int                   shared;         /* only to `ports` of the address */
+	int                   keep;           /* one port for a socket, to everybody */
+	ncfg_shared_address_t ports;          /* its numbers alone */
+} ncfg_nft_uplink_t;
+
+/* 0 for an entry that is none of these. */
+int ncfg_nft_uplink_split(const char *entry, ncfg_nft_uplink_t *out);
 
 #endif /* NCFG_NFT_H */

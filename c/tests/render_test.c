@@ -2664,6 +2664,11 @@ static void the_alias_spellings_round_trip(void)
 	    "  and by its gateway");
 	round_trips("device clat0 {\n\ttunnel {\n\t\tmode = \"464xlat\"\n\t\tparent = \"wan0\"\n\t}\n}\n",
 	    "a 464xlat tunnel, by its uplink");
+	round_trips("device map0 {\n\ttunnel {\n\t\tmode = \"map-e\"\n\t\tparent = \"wan0\"\n\t}\n}\n",
+	    "a map-e tunnel, by its uplink");
+	round_trips("device map0 {\n\ttunnel {\n\t\tmode = \"lw4o6\"\n\t\tparent = \"wan0\"\n\t\trule = "
+	    "\"ipv4prefix=192.0.2.1,prefix6len=64,ipv6prefix=2001:db8::,br=2001:db8::1\"\n\t}\n}\n",
+	    "  and one for lw4o6 with its rule");
 	round_trips("device gt0 {\n\ttunnel {\n\t\tmode = \"gretap\"\n"
 	    "\t\tlocal = \"192.0.2.10\"\n\t\tremote = \"198.51.100.10\"\n"
 	    "\t\tvni = 7\n\t}\n}\n",

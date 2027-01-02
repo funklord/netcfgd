@@ -2521,6 +2521,24 @@
 #	forwarding = true
 #}
 
+# MAP-E AND LIGHTWEIGHT 4OVER6: some ports of an IPv4 address, from such a provider.
+#
+# Each customer has part of an address: the address and the ports that are theirs. This
+# machine translates to those and no others, and sends them through a tunnel to the
+# provider's relay. The uplink's DHCPv6 says the rule it all follows from, which netcfgd
+# reads where odhcp6c is the client (dhcpcd does not pass it on); one given on paper is
+# `rule`, written as OpenWrt's. The addresses, IPv4's default route, `nat` and
+# `forwarding` come of it, so no `interface` block is needed but for a `port_forward`, whose
+# `port` has to be one of yours: `ncfg plan` says which they are.
+
+#device map0 {
+#	tunnel {
+#		mode   = "map-e"             # or "lw4o6"
+#		parent = "wan0"
+#		rule   = "ealen=16,prefix4len=24,prefix6len=40,ipv4prefix=192.0.2.0,ipv6prefix=2001:db8::,offset=6,br=2001:db8:ffff::1"
+#	}
+#}
+
 # 464XLAT: IPv4 from a provider that has IPv6 only and no DS-Lite.
 #
 # Most mobile networks: they translate IPv4 addresses themselves (NAT64), for whoever

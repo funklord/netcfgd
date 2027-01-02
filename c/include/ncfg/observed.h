@@ -66,6 +66,7 @@
 
 #include "ncfg/buf.h"
 #include "ncfg/document.h"
+#include "ncfg/shared_address.h"
 #include "ncfg/json_write.h"
 #include "ncfg_json.h"
 #include "ncfg/value.h"
@@ -1269,6 +1270,10 @@ typedef struct {
 	/* The provider's DS-Lite gateway (RFC 6334), as its DHCPv6 named it: a host,
 	 * or NULL (10.1180). A tunnel with `remote_from` this interface goes there. */
 	char *aftr;
+	/* The rules the provider gives for sharing IPv4 addresses, as odhcp6c writes them
+	 * (RFC 7598, 10.1210), or NULL: MAP-E's, and lightweight 4over6's. */
+	char *map_e;
+	char *lw4o6;
 	/* The lease came from a phone sharing its connection, which said so (10.1185). */
 	int   metered;
 	/* A modem on another operator's network, as its helper says: "yes", in use
@@ -2463,6 +2468,19 @@ const ncfg_delegation_t *ncfg_observed_delegation(const ncfg_observed_t *observe
  */
 int ncfg_observed_prefix_of(const ncfg_observed_t *observed, const ncfg_prefix_ref_t *reference,
     char *out, size_t out_size);
+
+/*
+ * What a `map-e` or `lw4o6` tunnel comes to on this machine now (10.1210): the address, the
+ * ports of it, and both ends. From the tunnel's own `rule`, or else its uplink's lease; for
+ * the prefixes delegated on the uplink, and only where none of them is the rule's, for the
+ * uplink's own addresses, since a provider may give a home one /64 and no delegation.
+ *
+ * One function, for the reason the one above is: the planner puts in the addresses and the
+ * translation, the executor makes the tunnel, and the two have to say the same. 0 with what
+ * is waited for, or wrong, in `err`.
+ */
+int ncfg_observed_shared_address(const ncfg_observed_t *observed, const ncfg_tunnel_config_t *tunnel,
+    ncfg_shared_address_t *out, char *err, size_t err_size);
 
 /*
  * The route metric an interface's routes take, given what it is associated to.

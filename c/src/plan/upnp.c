@@ -85,6 +85,17 @@ void ncfg_plan_upnp(ncfg_builder_t *builder)
 	    "without asking, and a compromised one can expose itself to the internet. Each "
 	    "can only open ports to itself (secure mode), and none below 1024",
 	    upnp->lan[0], upnp->lan_count > 1u ? " and the other LAN interfaces" : "");
+	{
+		const ncfg_device_t *device = ncfg_plan_device(builder->desired, upnp->uplink);
+
+		if (device && device->kind.kind == (int)NCFG_KIND_TUNNEL && device->kind.tunnel.shared) {
+			ncfg_plan_warnf(builder->plan, upnp->uplink,
+			    "%s has an address shared with other customers (`%s`), and the provider sends this "
+			    "one a few of its ports: most that a program asks UPnP for are opened here and "
+			    "never reached. A `port_forward` at a port of yours works", upnp->uplink,
+			    device->kind.tunnel.shared);
+		}
+	}
 	/* Warned, not opened: 0298's rule for a port forward, held to again. */
 	if (!ncfg_plan_forward_accepts_translated(builder->desired)) {
 		ncfg_plan_warnf(builder->plan, upnp->uplink,

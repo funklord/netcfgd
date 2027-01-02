@@ -316,6 +316,20 @@ int ncfg_state_parse_report(const char *interface, const char *body, size_t leng
 					out->aftr = copy;
 				}
 			}
+		} else if (strcmp(key, "map_e") == 0 || strcmp(key, "lw4o6") == 0) {
+			/* The provider's rules (10.1210): `name=value` words, read where they are
+			 * used, and kept only where they could be that. */
+			if (strlen(value) < NCFG_SHARED_RULE_MAX &&
+			    value[strspn(value, "abcdefghijklmnopqrstuvwxyz0123456789=,.:- ")] == '\0') {
+				char **into = key[0] == 'm' ? &out->map_e : &out->lw4o6;
+				char  *copy = strdup(value);
+
+				ok = copy != NULL;
+				if (copy) {
+					free(*into);
+					*into = copy;
+				}
+			}
 		} else if (strcmp(key, "route") == 0) {
 			/* The one key with a shape of its own, because a route needs two
 			 * values and the contract will not make somebody number them. */
@@ -352,6 +366,8 @@ void ncfg_state_report_free(ncfg_observed_report_t *report)
 	free(report->roaming);
 	free(report->portal);
 	free(report->aftr);
+	free(report->map_e);
+	free(report->lw4o6);
 	free(report->sim);
 	memset(report, 0, sizeof(*report));
 }

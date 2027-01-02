@@ -303,6 +303,13 @@ int main(int argc, char **argv)
 		check(ncfg_device_block(QStringLiteral("clat0"), tunnel).contains(QStringLiteral(
 		          "\ttunnel {\n\t\tmode = \"464xlat\"\n\t\tparent = \"wan0\"\n\t}\n")),
 		    "  and one for 464xlat its uplink alone");
+		tunnel.tunnel_mode = QStringLiteral("map-e");
+		tunnel.ttl = 0;
+		tunnel.tunnel_rule = QStringLiteral("ealen=16,br=2001:db8::1");
+		check(ncfg_device_block(QStringLiteral("map0"), tunnel).contains(QStringLiteral(
+		          "\ttunnel {\n\t\tmode = \"map-e\"\n\t\trule = \"ealen=16,br=2001:db8::1\"\n"
+		          "\t\tparent = \"wan0\"\n\t}\n")),
+		    "  and one for map-e its uplink and the provider's rule");
 	}
 	/* A tunnel's two pinned values, which had no field until now. */
 	{

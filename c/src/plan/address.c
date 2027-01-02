@@ -676,7 +676,7 @@ static void teardown_addresses(ncfg_builder_t *builder)
 				}
 			}
 		}
-		if (wanted) {
+		if (wanted || ncfg_plan_shared_holds(builder, seen->interface, seen->address)) {
 			continue;
 		}
 		memset(&op, 0, sizeof(op));

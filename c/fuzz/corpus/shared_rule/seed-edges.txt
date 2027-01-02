@@ -1,0 +1,4 @@
+ealen=48,prefix4len=32,prefix6len=128,ipv4prefix=255.255.255.255,ipv6prefix=::,offset=16,psidlen=16,psid=65535,br=::
+::/0
+/
+x/129
