@@ -130,6 +130,9 @@ wait $!
 check "  and the desktop is not told that it was kept" "$(grep -c '^rc 1' "$v/killed.log")" 1
 
 # ---- A later build installed over it: nothing it runs may notice.
+# The last one sent may have its answer on the way as ping is stopped, which ping counts as lost.
+lost='/icmp_seq=/ { split($0, part, "icmp_seq="); now = part[2] + 0; if (now != last + 1) gap = 1; last = now }
+/ transmitted/ { sent = $1 } END { print (last && !gap && sent - last <= 1) ? "none" : "some" }'
 for box in nas backup ml350; do
 	case $box in nas) at=10.0.0.11 ;; backup) at=10.0.0.15 ;; ml350) at=10.0.0.3 ;; esac
 	state='echo $(pgrep -x dhcpcd | sort -n) $(ip -4 -o addr show scope global | awk "{ print \$2, \$4 }" | sort) $(ip -4 route show default)'
@@ -150,7 +153,7 @@ for box in nas backup ml350; do
 	check "  the same DHCP clients, addresses and route" "$(on "$box" "$state")" "$was"
 	sleep 5
 	on router 'pkill -INT -x ping; sleep 1'
-	check "  no ping lost" "$(on router "grep -o '[0-9.]*% packet loss' /tmp/upgrade-$box")" "0% packet loss"
+	check "  no ping lost" "$(on router "cat /tmp/upgrade-$box" | awk "$lost")" none
 done
 check "  the desktop's NAS is there throughout" "$(on ml350 'timeout 20 cat /mnt/nas/file')" hello
 for box in nas backup ml350; do
