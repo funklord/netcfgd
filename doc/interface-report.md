@@ -312,12 +312,13 @@ of them is privileged by netcfgd:
 
 netcfgd does not start, supervise or speak to any of them. It reads a file.
 
-**And netcfgd writes four of these itself**, which are the shortest worked examples
+**And netcfgd writes five of these itself**, which are the shortest worked examples
 there are: the scripts it hands `dhcpcd -c`, `udhcpc -s` and `odhcp6c -s`, which report a lease's
 nameservers and search suffixes because netcfgd never sees DHCP
 ([0066](decision/0066-a-lease-reports-its-nameservers.md)), and the `--route-up`
 script it hands `openvpn`, which reports a tunnel's routes and resolvers
-([0048](decision/0048-a-tunnels-routes-arrive-through-the-report.md)). Each reports
+([0048](decision/0048-a-tunnels-routes-arrive-through-the-report.md)), and the `script` it hands
+`openconnect`, which reports a workplace's VPN whole, its address included. Each reports
 only the keys it has values for and touches nothing else.
 
 A tunnel and a DSL line are the other half, and there netcfgd *does* start the

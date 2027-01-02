@@ -51,6 +51,7 @@
 #include "ncfg/visit.h"
 #include "ncfg/node.h"
 #include "ncfg/observe.h"
+#include "ncfg/openconnect.h"
 #include "ncfg/parse.h"
 #include "ncfg/rfkill.h"
 #include "ncfg/snapshot.h"
@@ -985,6 +986,36 @@ static int hold_switch(ncfg_main_desk_t *desk, const char *drop_in, const char *
  * carrying traffic. A caller with no loop to apply through is refused before
  * anything is written, for the radio's reason.
  */
+/*
+ * A workplace's VPN that was turned down waits for somebody (10.1215), and being told to be
+ * on is somebody: its holder is ended, and the apply after this starts another, which signs
+ * in once. In the observation too, which that apply's plan is made of.
+ */
+static int try_login_again(ncfg_main_desk_t *desk, const char *interface, char *err, size_t err_size)
+{
+	ncfg_observed_t *observed = desk->state->observed;
+	size_t           at;
+
+	for (at = 0; observed && at < observed->backend_count; at++) {
+		ncfg_observed_backend_t *one = &observed->backends[at];
+		char                     said[NCFG_OPENCONNECT_SAID_MAX + 32];
+
+		if (one->kind != NCFG_BACKEND_OPENCONNECT || !one->running || !one->interface ||
+		    strcmp(one->interface, interface) != 0 ||
+		    !ncfg_openconnect_state(desk->state->paths.run, interface, said, sizeof(said)) ||
+		    strncmp(said, "ended ", 6) != 0) {
+			continue;
+		}
+		ncfg_log_emitf("apply", NCFG_LOG_INFO, "the VPN on %s is asked for again after `%s`, so it is "
+		    "signed in to once more", interface, said);
+		if (!ncfg_openconnect_stop(desk->state->paths.run, interface, NULL, err, err_size)) {
+			return 0;
+		}
+		one->running = 0;
+	}
+	return 1;
+}
+
 static int switch_tunnel(ncfg_main_desk_t *desk, const char *interface, int up,
     ncfg_buf_t *out, char *err, size_t err_size)
 {
@@ -1018,6 +1049,9 @@ static int switch_tunnel(ncfg_main_desk_t *desk, const char *interface, int up,
 	} else {
 		const ncfg_interface_t *now;
 
+		if (!try_login_again(desk, interface, err, err_size)) {
+			return 0;
+		}
 		if (!ncfg_config_remove_drop_in(desk->state->paths.config,
 		        desk->state->paths.factory, drop_in, NULL, NULL, err, err_size)) {
 			return 0;
@@ -1058,13 +1092,14 @@ static int answer_tunnel_set(ncfg_main_desk_t *desk, const ncfg_proto_tunnel_set
 	device = desk->state && desk->state->desired ?
 	    ncfg_document_device(desk->state->desired, interface) : NULL;
 	if (device && (device->kind.kind == (int)NCFG_KIND_WIREGUARD ||
-	                  device->kind.kind == (int)NCFG_KIND_OPENVPN)) {
+	                  device->kind.kind == (int)NCFG_KIND_OPENVPN ||
+	                  device->kind.kind == (int)NCFG_KIND_OPENCONNECT)) {
 		return switch_tunnel(desk, interface, set->activate ? 1 : 0, out, err, err_size);
 	}
 	if (!device || device->kind.kind != (int)NCFG_KIND_XFRM) {
 		ncfg_error_set(err, err_size,
 		    "%s is not a tunnel this configuration describes: a tunnel is a "
-		    "`wireguard`, `openvpn` or `xfrm` device", interface);
+		    "`wireguard`, `openvpn`, `openconnect` or `xfrm` device", interface);
 		return 0;
 	}
 	connection = device->kind.xfrm.connection;

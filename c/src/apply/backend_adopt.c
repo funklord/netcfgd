@@ -55,6 +55,7 @@
 #include "ncfg/base.h"
 #include "ncfg/hostapd.h"
 #include "ncfg/log.h"
+#include "ncfg/openconnect.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/pppoe.h"
 #include "ncfg/process.h"
@@ -197,6 +198,10 @@ int ncfg_service_backend_handle(const char *run, int kind, const char *iface, ch
 		           sizeof(scratch)) &&
 		    ncfg_openvpn_socket_path(run, iface, marker, marker_size, scratch,
 		        sizeof(scratch));
+	case NCFG_BACKEND_OPENCONNECT:
+		/* Its configuration's path, an argument of the holder's alone. */
+		return ncfg_openconnect_path(run, iface, ".pid", pid_path, pid_size, scratch, sizeof(scratch)) &&
+		    ncfg_openconnect_path(run, iface, ".conf", marker, marker_size, scratch, sizeof(scratch));
 	case NCFG_BACKEND_PPPOE:
 		/*
 		 * pppd carries netcfgd's options file as `file <path>` for as long as

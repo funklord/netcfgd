@@ -1102,6 +1102,47 @@ nameserver is asked. The keys are stored as secrets and the rest is written to
 `/etc/netcfgd/conf.d/office.conf`, which is yours to change. Commands in the file
 (`PostUp` and the like) are left out, and it says which.
 
+## 13. A workplace's VPN
+
+Where a workplace uses AnyConnect, GlobalProtect, Fortinet, Pulse or Ivanti, Juniper, F5 or
+Array, netcfgd signs in with `openconnect`, which has to be installed. In the window it is
+**Devices**, **VPN...**, **add a workplace's VPN...**: a name for it, the server, who made it,
+and your username and password. By hand it is two blocks, and the password kept apart:
+
+```
+device vpn0 {
+	openconnect {
+		server   = "vpn.example.com"
+		protocol = "gp"
+		username = "you"
+		password = "@secret:work"
+	}
+}
+interface vpn0 {
+	config = "reported"
+}
+```
+
+```
+# ncfg secret put work
+# ncfg tunnel down vpn0
+# ncfg tunnel up vpn0
+```
+
+`protocol` is `anyconnect` where it is left out, and otherwise `gp`, `fortinet`, `pulse`,
+`nc`, `f5` or `array`. Only AnyConnect's has been run against a real server.
+
+**If the password is turned down, it is offered once and no more**, because a few wrong
+ones lock an account at most workplaces. `ncfg plan` says what the server answered. A new
+password signs in again, and so does `ncfg tunnel up vpn0`.
+
+**If the server's certificate is not trusted**, your password is not sent. `ncfg plan` gives
+the `server_pin` to write, which is for a workplace whose certificate no public authority
+signed: ask it whether that is the right one.
+
+**What it cannot do**: a sign-in by a browser page, or one that asks for a code from a phone.
+Addresses a workplace asks to be kept out of the tunnel go through it as the rest does.
+
 ## When something goes wrong
 
 **Ask what netcfgd thinks it did.** `ncfg status` for what the kernel has,

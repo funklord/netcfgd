@@ -426,7 +426,8 @@ ncfg_dns_scopes_t *ncfg_dns_scopes_of(const ncfg_document_t *desired,
 		policy = build_scope(scopes, &desired->globals.dns.mode, interface->dns,
 		    offers ? report : NULL);
 		tunnel = device && (device->kind.kind == NCFG_KIND_WIREGUARD ||
-		    device->kind.kind == NCFG_KIND_OPENVPN || device->kind.kind == NCFG_KIND_XFRM);
+		    device->kind.kind == NCFG_KIND_OPENVPN || device->kind.kind == NCFG_KIND_XFRM ||
+		    device->kind.kind == NCFG_KIND_OPENCONNECT);
 		if (!policy || !scopes_push(scopes, interface->name, policy, tunnel,
 		        tunnel && takes_everything(interface))) {
 			goto no_memory;

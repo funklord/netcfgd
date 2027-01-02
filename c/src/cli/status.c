@@ -956,7 +956,16 @@ void ncfg_cli_print_own_stations(const ncfg_observed_t *observed)
 		const ncfg_observed_backend_t *backend = &observed->backends[at];
 		char                           words[400];
 
-		if (backend->kind != NCFG_BACKEND_STATION || !backend->running || !backend->interface) {
+		if (!backend->running || !backend->interface) {
+			continue;
+		}
+		/* And a workplace's VPN, which is up, or says what it waits for (10.1215). */
+		if (backend->kind == NCFG_BACKEND_OPENCONNECT && backend->said && strcmp(backend->said, "up") != 0) {
+			ncfg_out_line("");
+			ncfg_out_writef("the VPN on %s is not up: %s\n", backend->interface,
+			    backend->said);
+		}
+		if (backend->kind != NCFG_BACKEND_STATION) {
 			continue;
 		}
 		ncfg_out_line("");

@@ -624,7 +624,7 @@ static void device_only(builder_t *builder, const ncfg_device_t *device)
 		    "block, so no address of its own",
 		    device->master);
 	} else if (kind != NCFG_KIND_PHYSICAL && kind != NCFG_KIND_PPPOE &&
-	           kind != NCFG_KIND_OPENVPN) {
+	           kind != NCFG_KIND_OPENVPN && kind != NCFG_KIND_OPENCONNECT) {
 		add(builder, "desired", NULL,
 		    "created by netcfgd from its `device` block and left down: no `interface` "
 		    "block raises it");

@@ -110,7 +110,9 @@ typedef enum {
 	NCFG_MAIN_PROGRAM_IPTV,
 	/* And the uplink's /64 to them (10.1179). */
 	NCFG_MAIN_PROGRAM_IPV6_RELAY,
-	NCFG_MAIN_PROGRAM_CLAT
+	NCFG_MAIN_PROGRAM_CLAT,
+	/* What holds a workplace's VPN (10.1215). */
+	NCFG_MAIN_PROGRAM_OPENCONNECT
 } ncfg_main_program_t;
 
 /*

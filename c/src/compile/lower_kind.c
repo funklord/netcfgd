@@ -1253,11 +1253,93 @@ static int lower_radio(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
 	return 1;
 }
 
+/*
+ * An `openconnect { }` block: a workplace's VPN (project.md 10.1215). The server and the
+ * login, and what tells one protocol's server from another's; openconnect itself works out
+ * the rest with the server.
+ */
+static int lower_openconnect(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *block,
+    ncfg_interface_kind_t *out)
+{
+	ncfg_openconnect_config_t    config;
+	const ncfg_ast_item_t       *item;
+	const ncfg_ast_assignment_t *assignment;
+	char                         fault[NCFG_ERROR_MAX];
+	size_t                       at;
+
+	memset(&config, 0, sizeof(config));
+	ctx->vpn_span = block->span;
+	ctx->vpn_source = ctx->source;
+	FOR_ASSIGNMENTS(block, item, assignment) {
+		const char *key = assignment->key;
+		char      **text = NULL;
+
+		if (strcmp(key, "password") == 0) {
+			ncfg_secret_ref_t secret;
+
+			memset(&secret, 0, sizeof(secret));
+			if (!ncfg_as_secret(ctx, assignment->value, &secret)) {
+				continue;
+			}
+			if (!config.password) {
+				config.password = calloc(1, sizeof(*config.password));
+				if (!config.password) {
+					ncfg_lower_oom(ctx);
+					free(secret.name);
+					continue;
+				}
+			}
+			free(config.password->name);
+			*config.password = secret;
+			continue;
+		}
+		text = strcmp(key, "server") == 0 ? &config.server
+		    : strcmp(key, "protocol") == 0 ? &config.protocol
+		    : strcmp(key, "username") == 0 || strcmp(key, "user") == 0 ? &config.username
+		    : strcmp(key, "group") == 0 ? &config.group
+		    : strcmp(key, "server_pin") == 0 ? &config.server_pin
+		    : strcmp(key, "ca_cert") == 0 ? &config.ca_cert
+		    : strcmp(key, "client_cert") == 0 ? &config.client_cert
+		    : strcmp(key, "private_key") == 0 ? &config.private_key : NULL;
+		if (!text) {
+			ncfg_diag(ctx, assignment->span, "unknown openconnect key `%s`: a workplace VPN takes "
+			    "`server`, `protocol`, `username`, `password`, `group`, `server_pin`, `ca_cert`, "
+			    "`client_cert` and `private_key`", key);
+			continue;
+		}
+		free(*text);
+		*text = ncfg_as_string(ctx, assignment->value);
+	}
+
+	if (ncfg_openconnect_fault(&config, fault, sizeof(fault))) {
+		ncfg_diag(ctx, block->span, "%s", fault);
+		goto drop;
+	}
+	out->kind = NCFG_KIND_OPENCONNECT;
+	out->openconnect = config;
+	return 1;
+
+drop:
+	free(config.server);
+	free(config.protocol);
+	free(config.username);
+	if (config.password) {
+		free(config.password->name);
+		free(config.password);
+	}
+	free(config.group);
+	free(config.server_pin);
+	free(config.ca_cert);
+	free(config.client_cert);
+	free(config.private_key);
+	return 0;
+}
+
 int ncfg_is_kind_block(const char *head)
 {
 	static const char *const heads[] = { "bridge", "bond", "vlan", "veth", "vxlan", "vrf",
 		"macvlan", "tunnel", "tun", "tap", "wireguard", "pppoe", "openvpn", "mesh_point",
-		"radio", "xfrm" };
+		"radio", "xfrm", "openconnect" };
 	size_t i;
 
 	for (i = 0; i < sizeof(heads) / sizeof(heads[0]); i++) {
@@ -1313,6 +1395,9 @@ int ncfg_lower_kind_block(ncfg_lower_ctx_t *ctx, const ncfg_ast_block_t *inner,
 	}
 	if (strcmp(head, "openvpn") == 0) {
 		return lower_openvpn(ctx, inner, out);
+	}
+	if (strcmp(head, "openconnect") == 0) {
+		return lower_openconnect(ctx, inner, out);
 	}
 	if (strcmp(head, "mesh_point") == 0) {
 		return lower_mesh_point(ctx, inner, out);

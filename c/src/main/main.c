@@ -22,6 +22,7 @@
 #include "ncfg/iptv.h"
 #include "ncfg/ipv6_relay.h"
 #include "ncfg/mdns.h"
+#include "ncfg/openconnect.h"
 #include "ncfg/node.h"
 #include "ncfg/station.h"
 
@@ -116,6 +117,8 @@ int main(int argc, char **argv)
 		return ncfg_ipv6_relay_main(argc, argv);
 	case NCFG_MAIN_PROGRAM_CLAT:
 		return ncfg_clat_main(argc, argv);
+	case NCFG_MAIN_PROGRAM_OPENCONNECT:
+		return ncfg_openconnect_main(argc, argv);
 	case NCFG_MAIN_PROGRAM_RESCUE:
 		ncfg_log_accept_from_env();
 		return ncfg_main_rescue(argc, argv);

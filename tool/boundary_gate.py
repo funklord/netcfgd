@@ -68,6 +68,7 @@ ALLOWED = {
 		"backend/carrier/route_keeper.c": "a carrier's root half, which sets its routes and nothing else (10.1179)",
 		"backend/clat/clat.c": "the DNS asked apart, since the resolver waits (10.1181)",
 		"backend/carrier/carrier.c": "what carries mDNS or television detaching from netcfgd, as the station does",
+		"backend/openconnect/holder.c": "openconnect, and its holder detaching from netcfgd as a backend does (10.1215)",
 		"backend/station/process.c": "the station program detaching from netcfgd, as a backend does",
 		"daemon/probe.c": "an uplink probe, a program the operator named (0119)",
 		"host/portal.c": "the portal check's child, which does the hostile half",

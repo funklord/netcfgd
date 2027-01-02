@@ -266,6 +266,8 @@ private:
 	ncfg_pane_read               read;
 	/* One tick for each VPN this machine's configuration has, and no submenu
 	 * where it has none. Answers the names of those that are on. */
+	/* The VPNs whose login was turned down, each told of once. */
+	QStringList vpns_refused;
 	QStringList rebuild_vpns(const QList<ncfg_link_row> &links,
 	                         const QList<ncfg_device_row> &devices);
 	void set_vpn(const QString &name, bool on);

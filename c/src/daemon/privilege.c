@@ -67,6 +67,10 @@ static const struct {
 	 * as ordinary as naming any secret, and the gate has nothing to keep. */
 	{ "openvpn", "config", NCFG_PRIV_FOREIGN_CONFIG },
 	{ "openvpn", "file", NCFG_PRIV_FOREIGN_CONFIG },
+	/* A workplace VPN's, which openconnect opens as root (10.1215). */
+	{ "openconnect", "ca_cert", NCFG_PRIV_PATH },
+	{ "openconnect", "client_cert", NCFG_PRIV_PATH },
+	{ "openconnect", "private_key", NCFG_PRIV_PATH },
 	/* 802.1X certificates and the key that goes with them. **Privileged only
 	 * when they name a path**: a path is an instruction to open a file as
 	 * root, and `@secret:name` is a reference to something netcfgd already

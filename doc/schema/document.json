@@ -263,6 +263,28 @@
       "declared": true
     },
     {
+      "name": "k-openconnect",
+      "managed": true,
+      "on_unmanage": "leave",
+      "kind": {
+        "kind": "openconnect",
+        "server": "vpn.example.com/staff",
+        "protocol": "gp",
+        "username": "vpn-user",
+        "password": {
+          "provider": "file",
+          "name": "work"
+        },
+        "group": "Staff",
+        "server_pin": "pin-sha256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+        "ca_cert": "/etc/ssl/work-ca.pem",
+        "client_cert": "/etc/ssl/work.pem",
+        "private_key": "/etc/ssl/work.key"
+      },
+      "bridge_vlans": [],
+      "declared": true
+    },
+    {
       "name": "k-openvpn",
       "managed": true,
       "on_unmanage": "leave",

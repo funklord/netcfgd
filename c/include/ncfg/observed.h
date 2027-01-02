@@ -1329,7 +1329,10 @@ typedef enum {
 	NCFG_BACKEND_IPTV,
 	/* What shares the uplink's /64 with the LANs (10.1179), likewise. */
 	NCFG_BACKEND_IPV6_RELAY,
-	NCFG_BACKEND_CLAT
+	NCFG_BACKEND_CLAT,
+	/* What holds a workplace's VPN (10.1215), a process of netcfgd's own with openconnect
+	 * under it. Appended for the same reason. */
+	NCFG_BACKEND_OPENCONNECT
 } ncfg_backend_kind_t;
 
 const char *ncfg_backend_kind_name(int kind);
@@ -1628,7 +1631,8 @@ typedef struct {
 	 * `ncfg_dhcp_server_summary` writes, compared against the document's. */
 	char  *served;
 	/* What netcfgd's own station says it is doing (10.1091): `joining`, `up BSSID`, or `ended
-	 * WORD: SENTENCE`, its state file's line. NULL for every other kind. */
+	 * WORD: SENTENCE`, its state file's line; and what holds a workplace's VPN says of it
+	 * (openconnect.h). NULL for every other kind. */
 	char  *said;
 	/* Why a running DHCP server's forwarder was left out (10.827): dnsmasq's
 	 * line about port 53, which another server held. NULL where it runs as

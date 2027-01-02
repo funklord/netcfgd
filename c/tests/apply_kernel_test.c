@@ -1007,6 +1007,7 @@ static void check_supported_matches_the_builders(void)
 		{ NCFG_KIND_BOND, "a bond" }, { NCFG_KIND_VLAN, "a vlan" },
 		{ NCFG_KIND_VXLAN, "a vxlan" }, { NCFG_KIND_WIREGUARD, "a wireguard link" },
 		{ NCFG_KIND_PPPOE, "a pppoe session" }, { NCFG_KIND_OPENVPN, "an openvpn tunnel" },
+		{ NCFG_KIND_OPENCONNECT, "a workplace's VPN" },
 		{ NCFG_KIND_DUMMY, "a dummy" }, { NCFG_KIND_VETH, "a veth" },
 		{ NCFG_KIND_VRF, "a vrf" }, { NCFG_KIND_MACVLAN, "a macvlan" },
 		{ NCFG_KIND_TUNNEL, "a tunnel" }, { NCFG_KIND_TUN, "a tun" },

@@ -1222,6 +1222,7 @@ typedef struct {
 	const char              *hostapd_program;
 	const char              *radvd_program;
 	const char              *openvpn_program;
+	const char              *openconnect_program;
 	const char              *supplicant_program;
 	const char              *autoip_program;
 	/*
@@ -1427,6 +1428,7 @@ typedef struct {
 	const char *hostapd_program;
 	const char *radvd_program;
 	const char *openvpn_program;
+	const char *openconnect_program;
 	const char *supplicant_program;
 	const char *autoip_program;
 	/* The loop's WireGuard lookups, borrowed, so that an apply never waits for a

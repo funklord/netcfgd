@@ -1707,6 +1707,11 @@ static void the_remaining_kinds_round_trip(void)
 	free(rendered);
 
 	round_trips(openvpn, "an openvpn tunnel round trips");
+	round_trips("device vpn0 {\n\topenconnect {\n\t\tserver = \"vpn.example.com\"\n\t\tprotocol = \"f5\"\n"
+	    "\t\tusername = \"u\"\n\t\tpassword = \"@secret:work\"\n\t\tgroup = \"Staff\"\n"
+	    "\t\tserver_pin = \"pin-sha256:x\"\n\t\tca_cert = \"/a\"\n\t\tclient_cert = \"/b\"\n"
+	    "\t\tprivate_key = \"/c\"\n\t}\n}\ninterface vpn0 {\n\tconfig = \"reported\"\n}\n",
+	    "and a workplace's VPN");
 	rendered = rendering_of(openvpn);
 	check(holds(rendered, "openvpn {") && lacks(rendered, "open_vpn"),
 	    "and is spelled the language's way too, which is the same pair of words");

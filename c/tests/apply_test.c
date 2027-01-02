@@ -1502,7 +1502,8 @@ static void a_link_whose_kind_needs_the_models_numbering_is_refused(void)
 		{ NCFG_KIND_TUNNEL, 1, "a tunnel" },
 		{ NCFG_KIND_PHYSICAL, 0, "a physical device" },
 		{ NCFG_KIND_PPPOE, 0, "a pppoe session" },
-		{ NCFG_KIND_OPENVPN, 0, "an openvpn tunnel" }
+		{ NCFG_KIND_OPENVPN, 0, "an openvpn tunnel" },
+		{ NCFG_KIND_OPENCONNECT, 0, "a workplace's VPN" }
 	};
 	int    every_kind_answered = 1;
 	int    every_refusal_explains = 1;

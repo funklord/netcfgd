@@ -166,7 +166,7 @@ static const ncfg_enum_t tun_mode_set = WORD_SET("tun mode", tun_mode_words);
  * configuration language's are `wireguard` and `openvpn`. */
 static const char *const interface_kind_words[] = { "physical", "bridge", "bond", "vlan",
 	"vxlan", "wire_guard", "pppoe", "open_vpn", "dummy", "veth", "vrf", "macvlan", "tunnel",
-	"tun", "ifb", "mesh_point", "radio", "xfrm" };
+	"tun", "ifb", "mesh_point", "radio", "xfrm", "openconnect" };
 static const ncfg_enum_t interface_kind_set = WORD_SET("interface kind", interface_kind_words);
 /* A kind added to the enum is added here to be read at all, so this is where
  * `NCFG_KIND_LAST` is held to the enum: the release walks every arm up to it
@@ -250,7 +250,7 @@ const char *ncfg_interface_kind_name(int kind)
  */
 static const char *const language_kind_words[] = { "physical", "bridge", "bond", "vlan",
 	"vxlan", "wireguard", "pppoe", "openvpn", "dummy", "veth", "vrf", "macvlan", "tunnel",
-	"tun", "ifb", "mesh_point", "radio", "xfrm" };
+	"tun", "ifb", "mesh_point", "radio", "xfrm", "openconnect" };
 static const ncfg_enum_t language_kind_set = WORD_SET("interface kind", language_kind_words);
 
 const char *ncfg_interface_kind_language_name(int kind)
@@ -1606,6 +1606,94 @@ static const ncfg_field_t openvpn_fields[] = {
 };
 static const ncfg_type_t openvpn_type = TAGGED("openvpn tunnel", openvpn_fields, "kind");
 
+const char *ncfg_openconnect_protocol_at(size_t at)
+{
+	static const char *const names[] = { "anyconnect", "gp", "fortinet", "pulse", "nc", "f5",
+		"array" };
+
+	return at < sizeof(names) / sizeof(names[0]) ? names[at] : NULL;
+}
+
+int ncfg_openconnect_fault(const ncfg_openconnect_config_t *vpn, char *out, size_t out_size)
+{
+	const struct {
+		const char *key;
+		const char *path;
+	} paths[] = { { "ca_cert", vpn->ca_cert }, { "client_cert", vpn->client_cert },
+		{ "private_key", vpn->private_key } };
+	size_t at;
+
+	if (!vpn->server || !vpn->server[0]) {
+		(void)snprintf(out, out_size, "an openconnect VPN needs a `server`, such as `vpn.example.com`, "
+		    "as the workplace gave it");
+		return 1;
+	}
+	if (strncmp(vpn->server, "http://", 7u) == 0 || strpbrk(vpn->server, " \t") || vpn->server[0] == '-') {
+		(void)snprintf(out, out_size, "`%s` is not a VPN server: it is a name or an address, with "
+		    "`:PORT` or `/GROUP` after it where the workplace says so, and is always reached by https",
+		    vpn->server);
+		return 1;
+	}
+	for (at = 0; vpn->protocol && ncfg_openconnect_protocol_at(at); at++) {
+		if (strcmp(ncfg_openconnect_protocol_at(at), vpn->protocol) == 0) {
+			break;
+		}
+	}
+	if (vpn->protocol && !ncfg_openconnect_protocol_at(at)) {
+		(void)snprintf(out, out_size, "unknown VPN protocol `%s`: `anyconnect` (Cisco, and the "
+		    "default), `gp` (GlobalProtect), `fortinet`, `pulse`, `nc` (Juniper), `f5` or `array`",
+		    vpn->protocol);
+		return 1;
+	}
+	/* openconnect asks for what is missing, and nobody is there to answer. */
+	if ((vpn->username != NULL) != (vpn->password != NULL)) {
+		(void)snprintf(out, out_size, "an openconnect VPN needs both `username` and `password`, or "
+		    "neither where a `client_cert` is the login: netcfgd has nobody to ask for the other");
+		return 1;
+	}
+	if (!vpn->username && !vpn->client_cert) {
+		(void)snprintf(out, out_size, "an openconnect VPN needs a login: `username` and `password`, a "
+		    "`client_cert`, or both. One that signs in through a web browser cannot be held by netcfgd");
+		return 1;
+	}
+	if (vpn->server_pin && strncmp(vpn->server_pin, "pin-sha256:", 11u) != 0) {
+		(void)snprintf(out, out_size, "`server_pin` is the server certificate's digest as openconnect "
+		    "writes it, `pin-sha256:` and 44 characters, and `%s` is not one", vpn->server_pin);
+		return 1;
+	}
+	for (at = 0; at < sizeof(paths) / sizeof(paths[0]); at++) {
+		if (paths[at].path && paths[at].path[0] != '/') {
+			(void)snprintf(out, out_size, "`%s` is a file openconnect opens, so it needs a full path, and "
+			    "`%s` is not one", paths[at].key, paths[at].path);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static const ncfg_field_t openconnect_fields[] = {
+	{ .name = "server", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
+	    .offset = offsetof(ncfg_openconnect_config_t, server) },
+	{ .name = "protocol", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_openconnect_config_t, protocol) },
+	{ .name = "username", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_openconnect_config_t, username) },
+	{ .name = "password", .kind = NCFG_F_OPT_STRUCT, .type = &secret_ref_type,
+	    .element_size = sizeof(ncfg_secret_ref_t),
+	    .offset = offsetof(ncfg_openconnect_config_t, password) },
+	{ .name = "group", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_openconnect_config_t, group) },
+	{ .name = "server_pin", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_openconnect_config_t, server_pin) },
+	{ .name = "ca_cert", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_openconnect_config_t, ca_cert) },
+	{ .name = "client_cert", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_openconnect_config_t, client_cert) },
+	{ .name = "private_key", .kind = NCFG_F_STR,
+	    .offset = offsetof(ncfg_openconnect_config_t, private_key) }
+};
+static const ncfg_type_t openconnect_type = TAGGED("openconnect VPN", openconnect_fields, "kind");
+
 static const ncfg_field_t veth_fields[] = {
 	{ .name = "peer", .kind = NCFG_F_STR, .flags = NCFG_FF_REQUIRED,
 	    .offset = offsetof(ncfg_veth_config_t, peer) }
@@ -1718,6 +1806,9 @@ static const ncfg_type_t *kind_arm(int kind, ncfg_interface_kind_t *value, void 
 	case NCFG_KIND_OPENVPN:
 		*payload = &value->openvpn;
 		return &openvpn_type;
+	case NCFG_KIND_OPENCONNECT:
+		*payload = &value->openconnect;
+		return &openconnect_type;
 	case NCFG_KIND_VETH:
 		*payload = &value->veth;
 		return &veth_type;

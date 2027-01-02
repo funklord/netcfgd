@@ -1573,6 +1573,24 @@ bool ncfg_connection::profile_save(const QString &name, bool replace, QString *e
 	return true;
 }
 
+QString ncfg_vpn_said_shown(const ncfg_device_row &device, bool *refused)
+{
+	const QString ended = QStringLiteral("ended refused: ");
+	const QString waits = QStringLiteral("waiting: ");
+
+	if (refused) {
+		*refused = device.said.startsWith(ended);
+	}
+	if (device.said.startsWith(ended)) {
+		return device.said.mid(ended.size());
+	}
+	if (device.said.startsWith(waits)) {
+		return QCoreApplication::translate("ncfg_vpn", "trying again: %1").arg(device.said.mid(waits.size()));
+	}
+	return device.said == QStringLiteral("joining") ? QCoreApplication::translate("ncfg_vpn", "signing in")
+	                                                : QString();
+}
+
 bool ncfg_connection::devices(QList<ncfg_device_row> *out, QString *error)
 {
 	if (!out) {
@@ -1604,6 +1622,7 @@ bool ncfg_connection::devices(QList<ncfg_device_row> *out, QString *error)
 		row.mac = from_c(found.items[i].mac);
 		row.mtu = found.items[i].mtu;
 		row.policy = from_c(found.items[i].policy);
+		row.said = from_c(found.items[i].said);
 		*out << row;
 	}
 	ncfg_devices_free(&found);
@@ -2014,6 +2033,12 @@ bool ncfg_connection::device_config(const QString &device, ncfg_device_config *o
 	out->report_writer = from_c(found.report_writer);
 	out->xfrm_connection = from_c(found.xfrm_connection);
 	out->xfrm_child = from_c(found.xfrm_child);
+	out->server = from_c(found.server);
+	out->vpn_protocol = from_c(found.vpn_protocol);
+	out->server_pin = from_c(found.server_pin);
+	out->ca_cert = from_c(found.ca_cert);
+	out->client_cert = from_c(found.client_cert);
+	out->key_file = from_c(found.key_file);
 	out->phy = from_c(found.phy);
 	out->qdisc_kind = from_c(found.qdisc_kind);
 	out->qdisc_default = from_c(found.qdisc_default);

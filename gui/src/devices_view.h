@@ -55,6 +55,8 @@ private slots:
 	 * control here that needs no row selected, because the device being made
 	 * is not in the list yet. */
 	void new_device();
+	/* The same form, as a workplace's VPN (10.1215), which comes as no file. */
+	void add_work_vpn();
 	/* Ask which file, and take it in. */
 	void add_vpn();
 	void remove_vpn();

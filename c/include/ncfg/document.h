@@ -800,6 +800,32 @@ typedef struct {
 	ncfg_secret_ref_t *password;
 } ncfg_openvpn_config_t;
 
+/*
+ * A workplace's VPN, which openconnect speaks (project.md 10.1215). `protocol` is one of
+ * openconnect's names, NULL for AnyConnect's. A login is a name and password, a
+ * certificate, or both; `server_pin` is the digest of a server certificate no authority
+ * this machine knows has signed. The certificates and the key are paths.
+ */
+typedef struct {
+	char              *server;
+	char              *protocol;
+	char              *username;
+	ncfg_secret_ref_t *password;
+	char              *group;
+	char              *server_pin;
+	char              *ca_cert;
+	char              *client_cert;
+	char              *private_key;
+} ncfg_openconnect_config_t;
+
+/* The protocols, by openconnect's own names, one at a time; NULL past the last. */
+const char *ncfg_openconnect_protocol_at(size_t at);
+
+/* What of VPN openconnect could not be started from, as a sentence in OUT: 1 where there is
+ * something, 0 where there is not. The language refuses by it and the renderer too, since a
+ * document that was read and not compiled may hold what the language never lets in. */
+int ncfg_openconnect_fault(const ncfg_openconnect_config_t *vpn, char *out, size_t out_size);
+
 /* The NAME of a `config` netcfgd keeps among its secrets, or NULL for a path. */
 const char *ncfg_openvpn_stored(const char *config);
 
@@ -947,14 +973,16 @@ typedef enum {
 	NCFG_KIND_RADIO,
 	/* An XFRM interface: the device a route-based IPsec tunnel is, whose
 	 * traffic the kernel encrypts by the SAs carrying its `if_id` (0323). */
-	NCFG_KIND_XFRM
+	NCFG_KIND_XFRM,
+	/* A workplace's VPN, whose device openconnect makes as it connects (10.1215). */
+	NCFG_KIND_OPENCONNECT
 } ncfg_interface_kind_tag_t;
 
 /* The last kind, for a walk over every arm (10.906). A define rather than a
  * count in the enum, which would be a value every exhaustive switch over the
  * kinds -- the check `-Wswitch` makes -- has to handle. Move it with a new
  * kind. */
-#define NCFG_KIND_LAST NCFG_KIND_XFRM
+#define NCFG_KIND_LAST NCFG_KIND_OPENCONNECT
 
 typedef struct {
 	int                     kind; /* ncfg_interface_kind_tag_t */
@@ -965,6 +993,7 @@ typedef struct {
 	ncfg_wireguard_config_t wireguard;
 	ncfg_pppoe_config_t     pppoe;
 	ncfg_openvpn_config_t   openvpn;
+	ncfg_openconnect_config_t openconnect;
 	ncfg_veth_config_t      veth;
 	ncfg_vrf_config_t       vrf;
 	ncfg_macvlan_config_t   macvlan;

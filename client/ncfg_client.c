@@ -6265,6 +6265,7 @@ void ncfg_devices_free(ncfg_devices_t *devices)
 		free(devices->items[i].kind);
 		free(devices->items[i].mac);
 		free(devices->items[i].policy);
+		free(devices->items[i].said);
 	}
 	free(devices->items);
 	memset(devices, 0, sizeof(*devices));
@@ -6357,6 +6358,24 @@ static char *device_policy(const ncfg_json_doc_t *doc, uint32_t device)
 	return dup_string("");
 }
 
+/* What the holder of the workplace's VPN on NAME says, by STATUS's backends. */
+static char *vpn_says(const ncfg_json_doc_t *status, const char *name)
+{
+	uint32_t backends = ncfg_json_member(status, ncfg_json_root(status), "backends");
+	uint32_t count = ncfg_json_count(status, backends);
+
+	for (uint32_t i = 0; name && i < count; i++) {
+		uint32_t backend = ncfg_json_at(status, backends, i);
+
+		if (ncfg_json_string_equals(status, ncfg_json_member(status, backend, "kind"), "openconnect") &&
+		    ncfg_json_string_equals(status, ncfg_json_member(status, backend, "interface"), name) &&
+		    ncfg_json_bool(status, ncfg_json_member(status, backend, "running"), 0)) {
+			return member_text(status, backend, "said");
+		}
+	}
+	return dup_string("");
+}
+
 int ncfg_client_devices(ncfg_client_t *client, ncfg_devices_t *out, char *err, size_t err_size)
 {
 	if (!out) {
@@ -6415,7 +6434,8 @@ int ncfg_client_devices(ncfg_client_t *client, ncfg_devices_t *out, char *err, s
 		row->managed = ncfg_json_bool(shown, ncfg_json_member(shown, device, "managed"), 1);
 		row->policy = device_policy(shown, device);
 		row->mac = dup_string("");
-		if (!row->name || !row->kind || !row->policy || !row->mac) {
+		row->said = vpn_says(status, row->name);
+		if (!row->name || !row->kind || !row->policy || !row->mac || !row->said) {
 			set_error(err, err_size, "out of memory");
 			ncfg_json_free(shown);
 			ncfg_json_free(status);
@@ -6505,6 +6525,12 @@ void ncfg_device_config_free(ncfg_device_config_t *config)
 	free(config->report_writer);
 	free(config->xfrm_connection);
 	free(config->xfrm_child);
+	free(config->server);
+	free(config->vpn_protocol);
+	free(config->server_pin);
+	free(config->ca_cert);
+	free(config->client_cert);
+	free(config->key_file);
 	free(config->phy);
 	free(config->qdisc_kind);
 	for (size_t i = 0; i < config->qdisc_class_count; i++) {
@@ -6647,10 +6673,17 @@ static int read_kind(const ncfg_json_doc_t *doc, uint32_t kind, ncfg_device_conf
 	out->report_writer = member_text(doc, kind, "report_writer");
 	out->xfrm_connection = member_text(doc, kind, "connection");
 	out->xfrm_child = member_text(doc, kind, "child");
+	out->server = member_text(doc, kind, "server");
+	out->vpn_protocol = member_text(doc, kind, "protocol");
+	out->server_pin = member_text(doc, kind, "server_pin");
+	out->ca_cert = member_text(doc, kind, "ca_cert");
+	out->client_cert = member_text(doc, kind, "client_cert");
+	out->key_file = member_text(doc, kind, "private_key");
 	out->phy = member_text(doc, kind, "phy");
 	if (!out->username || !out->password || !out->service || !out->ac || !out->config
 	    || !out->owner || !out->group || !out->report_writer || !out->xfrm_connection
-	    || !out->xfrm_child) {
+	    || !out->xfrm_child || !out->server || !out->vpn_protocol || !out->server_pin || !out->ca_cert
+	    || !out->client_cert || !out->key_file) {
 		return 0;
 	}
 

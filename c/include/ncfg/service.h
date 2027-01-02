@@ -166,6 +166,8 @@ typedef struct {
 	const char *password;
 	/* Where the tunnel's `--up` script writes what it was given. */
 	const char *report;
+	/* A workplace's VPN (10.1215), and then `config` and `kept` are NULL. */
+	const ncfg_openconnect_config_t *openconnect;
 } ncfg_service_tunnel_t;
 
 /* One radio with 802.11n, and the bands it can do 40 MHz in. */
@@ -275,6 +277,7 @@ typedef struct {
 	const char *hostapd_program;
 	const char *radvd_program;
 	const char *openvpn_program;
+	const char *openconnect_program;
 	const char *supplicant_program;
 	/*
 	 * What `backend.start` asks before it starts a supplicant, and the one

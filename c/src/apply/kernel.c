@@ -1072,8 +1072,9 @@ static int ready(void *state, const ncfg_op_t *op, char *err, size_t err_size)
 	 * turn came, after whatever went before it. The same refusal, asked first.
 	 */
 	if (service && op->kind == NCFG_OP_BACKEND_START && op->u.backend.iface &&
-	    (op->u.backend.kind == NCFG_BACKEND_OPENVPN || op->u.backend.kind == NCFG_BACKEND_PPPOE)) {
-		int openvpn = op->u.backend.kind == NCFG_BACKEND_OPENVPN;
+	    (op->u.backend.kind == NCFG_BACKEND_OPENVPN || op->u.backend.kind == NCFG_BACKEND_PPPOE ||
+	    op->u.backend.kind == NCFG_BACKEND_OPENCONNECT)) {
+		int openvpn = op->u.backend.kind != NCFG_BACKEND_PPPOE;
 		size_t count = openvpn ? service->tunnel_count : service->session_count;
 
 		for (at = 0; at < count; at++) {
@@ -1084,7 +1085,7 @@ static int ready(void *state, const ncfg_op_t *op, char *err, size_t err_size)
 			}
 		}
 		ncfg_error_set(err, err_size, "the %s on %s has no credentials this executor could "
-		    "read; the log says which secret", openvpn ? "openvpn tunnel" : "pppoe session",
+		    "read; the log says which secret", openvpn ? "VPN tunnel" : "pppoe session",
 		    op->u.backend.iface);
 		return 0;
 	}

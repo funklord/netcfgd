@@ -90,7 +90,8 @@ int ncfg_plan_takes_reports(const ncfg_document_t *desired, const ncfg_interface
 	if (!device) {
 		return 0;
 	}
-	return device->kind.kind == NCFG_KIND_OPENVPN || device->kind.kind == NCFG_KIND_PPPOE;
+	return device->kind.kind == NCFG_KIND_OPENVPN || device->kind.kind == NCFG_KIND_PPPOE ||
+	    device->kind.kind == NCFG_KIND_OPENCONNECT;
 }
 
 const ncfg_observed_report_t *ncfg_plan_report_for(const ncfg_observed_t *observed,

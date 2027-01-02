@@ -775,7 +775,7 @@ static void global_cases(void)
 	    "interface wan0 {\n\tconfig = \"81.0.0.1/24\"\n\tnat = true\n}\n"
 	    "global { mdns_between = [\"lan0\", \"wan0\"] }\n", "leads out",
 	    "  and with the one that leads to the internet");
-	refuses("interface eth0 { config = \"dhcp\"; away_from = [\"Home\"] }\n", "only a WireGuard or OpenVPN tunnel",
+	refuses("interface eth0 { config = \"dhcp\"; away_from = [\"Home\"] }\n", "only a WireGuard, OpenVPN or openconnect tunnel",
 	    "a cable taken down at home is refused (10.1186)");
 	refuses("interface wan0 { config = \"dhcp\"; data_limit = \"50\" }\n", "not an amount of data",
 	    "an amount of data without its unit is refused (10.1190)");
@@ -3537,6 +3537,37 @@ static void kind_cases(void)
 	    "or neither", "an openvpn login needs both halves");
 	refuses("device tun0 { openvpn { config = \"/x.ovpn\"; cipher = \"aes\" } }\n",
 	    "unknown openvpn key", "another openvpn option is refused by name");
+
+	/* A workplace's VPN (10.1215). */
+#define WORK(inside) "device vpn0 { openconnect { " inside " } }\ninterface vpn0 { config = \"reported\" }\n"
+	document = compiles(WORK("server = \"vpn.example.com/staff\"; protocol = \"gp\"; username = \"you\"; "
+	    "password = \"@secret:work\"; group = \"All Staff\""), "a workplace's VPN compiles");
+	if (document) {
+		device = device_named(document, "vpn0");
+		check(device && device->kind.kind == NCFG_KIND_OPENCONNECT &&
+		    strcmp(device->kind.openconnect.server, "vpn.example.com/staff") == 0 &&
+		    strcmp(device->kind.openconnect.protocol, "gp") == 0 && device->kind.openconnect.password &&
+		    strcmp(device->kind.openconnect.group, "All Staff") == 0, "  as it was written");
+		ncfg_document_free(document);
+	}
+	refuses(WORK("username = \"you\"; password = \"@secret:work\""), "needs a `server`",
+	    "one with no server is refused");
+	refuses(WORK("server = \"http://x\"; client_cert = \"/c\""), "always reached by https", "and one by http");
+	refuses(WORK("server = \"x\"; username = \"you\""), "or neither", "a login needs both halves");
+	refuses(WORK("server = \"x\""), "needs a login", "and there has to be one");
+	refuses(WORK("server = \"x\"; username = \"you\"; password = \"hunter2\""), "must be a secret reference",
+	    "its password is a secret's name");
+	refuses(WORK("server = \"x\"; protocol = \"globalprotect\"; client_cert = \"/c\""), "`gp` (GlobalProtect)",
+	    "a protocol by another name is told the right one");
+	refuses(WORK("server = \"x\"; client_cert = \"c.pem\""), "needs a full path", "a certificate is a full path");
+	refuses(WORK("server = \"x\"; client_cert = \"/c\"; server_pin = \"ab:cd\""), "pin-sha256:",
+	    "a server's pin is openconnect's");
+	refuses(WORK("server = \"x\"; client_cert = \"/c\"; script = \"/x\""), "unknown openconnect key",
+	    "and no script can be named");
+	refuses("device vpn0 { openconnect { server = \"x\"; client_cert = \"/c\" } }\n"
+	    "interface vpn0 { config = \"null\" }\n", "needs `config = \"reported\"`",
+	    "an interface that would not take its address is refused");
+#undef WORK
 
 	document = compiles("device wg0 {\n\twireguard {\n\t\tprivate_key = \"@secret:wg0\"\n"
 	    "\t\tlisten_port = 51820\n\t\tpeer \"office\" {\n"

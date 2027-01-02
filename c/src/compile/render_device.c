@@ -238,6 +238,39 @@ static void render_openvpn(const ncfg_openvpn_config_t *openvpn, const char *nam
 	ncfg_buf_add_text(body, "\t}\n");
 }
 
+/* A workplace's VPN: what `lower_openconnect` refuses is named, as above. */
+static void render_openconnect(const ncfg_openconnect_config_t *vpn, const char *name,
+    ncfg_buf_t *body, ncfg_unrenderable_t *missing)
+{
+	const struct {
+		const char *key;
+		const char *value;
+	} keys[] = { { "server", vpn->server }, { "protocol", vpn->protocol }, { "username", vpn->username },
+		{ "group", vpn->group }, { "server_pin", vpn->server_pin }, { "ca_cert", vpn->ca_cert },
+		{ "client_cert", vpn->client_cert }, { "private_key", vpn->private_key } };
+	char   fault[NCFG_ERROR_MAX];
+	size_t at;
+
+	if (ncfg_openconnect_fault(vpn, fault, sizeof(fault))) {
+		ncfg_render_refuse(missing, "device", name, "an openconnect VPN the language would refuse");
+		return;
+	}
+	ncfg_buf_add_text(body, "\topenconnect {\n");
+	for (at = 0; at < sizeof(keys) / sizeof(keys[0]); at++) {
+		if (keys[at].value) {
+			ncfg_buf_addf(body, "\t\t%s = ", keys[at].key);
+			ncfg_render_quote(body, keys[at].value);
+			ncfg_buf_add_char(body, '\n');
+		}
+	}
+	if (vpn->password) {
+		ncfg_buf_add_text(body, "\t\tpassword = ");
+		ncfg_render_quote_secret(body, vpn->password);
+		ncfg_buf_add_char(body, '\n');
+	}
+	ncfg_buf_add_text(body, "\t}\n");
+}
+
 /*
  * A tun or tap device.
  *
@@ -581,6 +614,9 @@ static void render_kind(const ncfg_interface_kind_t *kind, const char *name, ncf
 	case NCFG_KIND_OPENVPN:
 		render_openvpn(&kind->openvpn, name, body, missing);
 		break;
+	case NCFG_KIND_OPENCONNECT:
+		render_openconnect(&kind->openconnect, name, body, missing);
+		break;
 	case NCFG_KIND_TUN:
 		render_tun(&kind->tun, name, body, missing);
 		break;
@@ -826,12 +862,12 @@ static int our_ifb_name(const char *name, const char *shaped)
  * from 2026-11-23, when the device's `match` left the model (0339); 656 from
  * 2026-12-14, the bond's `primary` (10.1039); 688 from 2026-12-31, a tunnel's far end by
  * name, `ds_lite` (10.1180) and `clat_uplink` (10.1181), and 704 from 2027-01-02, `shared`
- * and `rule` (10.1210), which an `ifb` never has. */
+ * and `rule` (10.1210), and then 776, `openconnect` (10.1215), which an `ifb` never has. */
 /* Only here, because the point is that whoever adds a field meets it, and the
  * figure is an ABI's: i386 and a 32-bit ARM do not even agree with each other,
  * and a build for a router must not stop over a reminder (10.741). */
 #ifdef __x86_64__
-#define NCFG_RENDER_DEVICE_SIZE 704u /* measured, x86-64, 2027-01-02 */
+#define NCFG_RENDER_DEVICE_SIZE 776u /* measured, x86-64, 2027-01-02 */
 _Static_assert(sizeof(ncfg_device_t) == NCFG_RENDER_DEVICE_SIZE,
     "ncfg_device_t changed shape: bare_ifb() enumerates its fields, so re-read it");
 #endif

@@ -41,7 +41,7 @@ int ncfg_plan_link_is_plannable(const ncfg_builder_t *builder, const char *name)
 	 */
 	device = ncfg_plan_device(builder->desired, name);
 	if (device && (device->kind.kind == NCFG_KIND_PPPOE ||
-	    device->kind.kind == NCFG_KIND_OPENVPN)) {
+	    device->kind.kind == NCFG_KIND_OPENVPN || device->kind.kind == NCFG_KIND_OPENCONNECT)) {
 		return 0;
 	}
 	/*
@@ -239,7 +239,8 @@ void ncfg_plan_link_creation(ncfg_builder_t *builder, const ncfg_device_t *devic
 			depth--;
 		}
 	}
-	if (device->kind.kind == NCFG_KIND_PPPOE || device->kind.kind == NCFG_KIND_OPENVPN) {
+	if (device->kind.kind == NCFG_KIND_PPPOE || device->kind.kind == NCFG_KIND_OPENVPN ||
+	    device->kind.kind == NCFG_KIND_OPENCONNECT) {
 		/*
 		 * Planning a `link.create` for either would emit an action that must
 		 * fail; starting the backend is what brings it into existence, and
@@ -1653,6 +1654,7 @@ static const char *recreatable_kind(const ncfg_interface_kind_t *kind)
 	case NCFG_KIND_PHYSICAL:
 	case NCFG_KIND_PPPOE:
 	case NCFG_KIND_OPENVPN:
+	case NCFG_KIND_OPENCONNECT:
 		break;
 	}
 	return NULL;

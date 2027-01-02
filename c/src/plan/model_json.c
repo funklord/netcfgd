@@ -369,6 +369,20 @@ void ncfg_plan_write_interface_kind(ncfg_json_writer_t *writer, const ncfg_inter
 			write_secret_ref(writer, kind->openvpn.password);
 		}
 		break;
+	case NCFG_KIND_OPENCONNECT:
+		member_text(writer, "server", kind->openconnect.server);
+		member_text(writer, "protocol", kind->openconnect.protocol);
+		member_text(writer, "username", kind->openconnect.username);
+		if (kind->openconnect.password) {
+			ncfg_json_write_key(writer, "password");
+			write_secret_ref(writer, kind->openconnect.password);
+		}
+		member_text(writer, "group", kind->openconnect.group);
+		member_text(writer, "server_pin", kind->openconnect.server_pin);
+		member_text(writer, "ca_cert", kind->openconnect.ca_cert);
+		member_text(writer, "client_cert", kind->openconnect.client_cert);
+		member_text(writer, "private_key", kind->openconnect.private_key);
+		break;
 	case NCFG_KIND_VETH:
 		member_text(writer, "peer", kind->veth.peer);
 		break;

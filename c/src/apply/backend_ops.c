@@ -88,6 +88,7 @@
 #include "ncfg/dhcp.h"
 #include "ncfg/hostapd.h"
 #include "ncfg/login.h"
+#include "ncfg/openconnect.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/process.h"
 #include "ncfg/observed.h"
@@ -210,6 +211,7 @@ int ncfg_service_backend_supported(const ncfg_op_t *op, char *err, size_t err_si
 	case NCFG_BACKEND_IPTV:
 	case NCFG_BACKEND_IPV6_RELAY:
 	case NCFG_BACKEND_CLAT:
+	case NCFG_BACKEND_OPENCONNECT:
 	case NCFG_BACKEND_STATION:
 		return 1;
 	/* Answered above, before the verb was looked at, because the sentence is
@@ -939,6 +941,20 @@ static int start_tunnel(const ncfg_service_t *service, const char *run_dir, cons
 	    tunnel->password, tunnel->report, service->openvpn_program, err, err_size);
 }
 
+static int start_openconnect(const ncfg_service_t *service, const char *run_dir, const char *iface,
+    char *err, size_t err_size)
+{
+	const ncfg_service_tunnel_t *tunnel = tunnel_on(service, iface);
+
+	if (!tunnel || !tunnel->openconnect) {
+		ncfg_error_set(err, err_size, "backend.start asks for a VPN by openconnect on %s, and this "
+		    "executor was given no server and login for it", iface);
+		return 0;
+	}
+	return ncfg_openconnect_start(run_dir, iface, tunnel->openconnect, tunnel->password, tunnel->report,
+	    NULL, service->openconnect_program, err, err_size);
+}
+
 static const ncfg_service_session_t *session_on(const ncfg_service_t *service, const char *iface)
 {
 	size_t i;
@@ -1069,6 +1085,8 @@ int ncfg_service_backend_start(const ncfg_service_t *service, int kind, const ch
 		return ncfg_autoip_start(run_dir, iface, service->autoip_program, err, err_size);
 	case NCFG_BACKEND_STATION:
 		return start_station(service, run_dir, iface, err, err_size);
+	case NCFG_BACKEND_OPENCONNECT:
+		return start_openconnect(service, run_dir, iface, err, err_size);
 	case NCFG_BACKEND_WIREGUARD:
 	case NCFG_BACKEND_DNS:
 		break;
@@ -1339,6 +1357,11 @@ int ncfg_service_backend_stop(const ncfg_service_t *service, int kind, const cha
 			report = derived;
 		}
 		return ncfg_openvpn_stop(run_dir, iface, report, err, err_size);
+	case NCFG_BACKEND_OPENCONNECT:
+		/* Its report by the run directory, for openvpn's reason above. */
+		return ncfg_openconnect_stop(run_dir, iface,
+		    ncfg_state_report_path(run_dir, iface, derived, sizeof(derived), NULL, 0) ? derived : NULL,
+		    err, err_size);
 	case NCFG_BACKEND_DHCP4:
 	case NCFG_BACKEND_DHCP6:
 		/*

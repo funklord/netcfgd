@@ -192,7 +192,8 @@ void ncfg_interface_dialog::add_away_from(QFormLayout *form)
 	if (connection && connection->devices(&devices, &ignored)) {
 		for (const ncfg_device_row &device : devices) {
 			tunnel = tunnel || (device.name == interface &&
-			    (device.kind == QLatin1String("wireguard") || device.kind == QLatin1String("openvpn")));
+			    (device.kind == QLatin1String("wireguard") || device.kind == QLatin1String("openvpn") ||
+			    device.kind == QLatin1String("openconnect")));
 		}
 	}
 	if (!tunnel) {

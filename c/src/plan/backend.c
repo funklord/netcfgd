@@ -212,6 +212,7 @@ static int backend_wanted(const ncfg_builder_t *builder, const ncfg_observed_bac
 		return ncfg_plan_station_wanted(builder->desired, builder->observed, backend->interface);
 	case NCFG_BACKEND_PPPOE:
 	case NCFG_BACKEND_OPENVPN:
+	case NCFG_BACKEND_OPENCONNECT:
 		/*
 		 * **The device, not the interface**, which is `session.c`'s rule: a
 		 * tunnel need not have an `interface` block at all, and asking the
@@ -221,7 +222,8 @@ static int backend_wanted(const ncfg_builder_t *builder, const ncfg_observed_bac
 		 * removed `pppoe` device left `pppd` holding the line with `persist`
 		 * and `maxfail 0` in the options netcfgd wrote for it -- for ever.
 		 */
-		*field = backend->kind == NCFG_BACKEND_PPPOE ? "pppoe" : "openvpn";
+		*field = backend->kind == NCFG_BACKEND_PPPOE ? "pppoe"
+		    : backend->kind == NCFG_BACKEND_OPENVPN ? "openvpn" : "openconnect";
 		return ncfg_plan_session_wanted(builder->desired, backend->interface,
 		    backend->kind);
 	default:
@@ -447,6 +449,29 @@ void ncfg_plan_metric_restart(ncfg_builder_t *builder, const ncfg_interface_t *i
 	(void)ncfg_builder_push(builder, &op, &reason, &stop, 1u, &inverse);
 }
 
+/* A tunnel's daemon stopped and, after it, started. */
+static void restart_tunnel(ncfg_builder_t *builder, const char *name, ncfg_backend_kind_t kind,
+    const ncfg_reason_t *reason)
+{
+	ncfg_op_t stopping;
+	ncfg_op_t starting;
+	uint32_t  stop;
+
+	memset(&stopping, 0, sizeof(stopping));
+	stopping.kind = NCFG_OP_BACKEND_STOP;
+	stopping.u.backend.kind = (int)kind;
+	stopping.u.backend.iface = name;
+	starting = stopping;
+	starting.kind = NCFG_OP_BACKEND_START;
+	stop = ncfg_builder_push(builder, &stopping, reason, NULL, 0, &starting);
+	/* The start waits on the stop, for `ncfg_plan_metric_restart`'s reason: there is no
+	 * reload for a tunnel, and a start that raced its own stop would leave two daemons on
+	 * one interface. */
+	if (stop != NCFG_PLAN_NO_ACTION) {
+		(void)ncfg_builder_push(builder, &starting, reason, &stop, 1u, &stopping);
+	}
+}
+
 /*
  * Restart a tunnel whose `.ovpn` is no longer the one it was started from.
  *
@@ -473,9 +498,6 @@ void ncfg_plan_stale_tunnel(ncfg_builder_t *builder, const ncfg_device_t *device
 {
 	const ncfg_observed_backend_t *backend = NULL;
 	ncfg_reason_t                  reason;
-	ncfg_op_t                      op;
-	ncfg_op_t                      inverse;
-	uint32_t                       stop;
 	size_t                         at;
 
 	if (!device || !device->name || device->kind.kind != NCFG_KIND_OPENVPN) {
@@ -517,28 +539,52 @@ void ncfg_plan_stale_tunnel(ncfg_builder_t *builder, const ncfg_device_t *device
 
 	reason = ncfg_plan_reason_differs(device->name, "openvpn.config",
 	    "the file as it is now", "the file the tunnel was started from");
-	memset(&op, 0, sizeof(op));
-	op.kind = NCFG_OP_BACKEND_STOP;
-	op.u.backend.kind = NCFG_BACKEND_OPENVPN;
-	op.u.backend.iface = device->name;
-	memset(&inverse, 0, sizeof(inverse));
-	inverse.kind = NCFG_OP_BACKEND_START;
-	inverse.u.backend.kind = NCFG_BACKEND_OPENVPN;
-	inverse.u.backend.iface = device->name;
-	stop = ncfg_builder_push(builder, &op, &reason, NULL, 0, &inverse);
-	if (stop == NCFG_PLAN_NO_ACTION) {
+	restart_tunnel(builder, device->name, NCFG_BACKEND_OPENVPN, &reason);
+}
+
+void ncfg_plan_stale_openconnect(ncfg_builder_t *builder, const ncfg_device_t *device)
+{
+	const ncfg_observed_backend_t *backend = NULL;
+	const char                    *sentence;
+	ncfg_reason_t                  reason;
+	size_t                         at;
+	int                            settings;
+	int                            password;
+
+	if (!device || !device->name || device->kind.kind != NCFG_KIND_OPENCONNECT) {
 		return;
 	}
-	/* The start waits on the stop, for `ncfg_plan_metric_restart`'s reason:
-	 * there is no reload for a tunnel, and a start that raced its own stop
-	 * would leave two openvpn daemons on one interface. */
-	memset(&op, 0, sizeof(op));
-	op.kind = NCFG_OP_BACKEND_START;
-	op.u.backend.kind = NCFG_BACKEND_OPENVPN;
-	op.u.backend.iface = device->name;
-	memset(&inverse, 0, sizeof(inverse));
-	inverse.kind = NCFG_OP_BACKEND_STOP;
-	inverse.u.backend.kind = NCFG_BACKEND_OPENVPN;
-	inverse.u.backend.iface = device->name;
-	(void)ncfg_builder_push(builder, &op, &reason, &stop, 1u, &inverse);
+	for (at = 0; at < builder->observed->backend_count; at++) {
+		const ncfg_observed_backend_t *one = &builder->observed->backends[at];
+
+		if (one->kind == (int)NCFG_BACKEND_OPENCONNECT && one->running && one->interface &&
+		    strcmp(one->interface, device->name) == 0) {
+			backend = one;
+			break;
+		}
+	}
+	if (!backend) {
+		return;
+	}
+	settings = backend->config_matches.has && !backend->config_matches.value;
+	password = backend->secret_matches.has && !backend->secret_matches.value;
+	if (settings || password) {
+		/* A new password is also how one that was turned down is mended. */
+		ncfg_plan_warnf(builder->plan, device->name, "the %s of the VPN on %s changed since it was "
+		    "started, so it is signed out of and in to again", settings ? "settings" : "password",
+		    device->name);
+		reason = ncfg_plan_reason_differs(device->name, settings ? "openconnect" : "openconnect.password",
+		    "as the configuration has it now", "what the VPN was started with");
+		restart_tunnel(builder, device->name, NCFG_BACKEND_OPENCONNECT, &reason);
+		return;
+	}
+	sentence = backend->said ? strstr(backend->said, ": ") : NULL;
+	if (!sentence) {
+		return;
+	}
+	ncfg_plan_warnf(builder->plan, device->name, strncmp(backend->said, "ended ", 6) == 0
+	        ? "the VPN on %s is not connected, and netcfgd does not try again by itself, since a few wrong "
+	          "logins lock an account: %s. A new password tries again, and so does turning it off and on"
+	        : "the VPN on %s is not connected, and netcfgd tries again by itself: %s",
+	    device->name, sentence + 2);
 }

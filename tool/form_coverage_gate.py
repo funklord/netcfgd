@@ -110,6 +110,7 @@ NESTED = {
 	"wireguard_fields": DEVICE_READER,
 	"pppoe_fields": DEVICE_READER,
 	"openvpn_fields": DEVICE_READER,
+	"openconnect_fields": DEVICE_READER,
 	"tun_fields": DEVICE_READER,
 	# Since 10.617: every sub-block the other three dialogs read field by
 	# field. `routes` and `dns` are shared by an interface and a network and

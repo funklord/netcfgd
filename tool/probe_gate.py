@@ -32,7 +32,7 @@ JOB_SPEC = re.compile(r"\b(kill|wait)\b[^\n#]*\s%\d+")
 # Named rather than "anything with &", because a script legitimately
 # backgrounds short-lived helpers it never reaps -- a sleep, a one-shot writer
 # -- and flagging those would make this a gate people add exceptions to.
-DAEMONS = ("netcfgd", "wpa_supplicant", "hostapd", "dhcpcd", "dhclient", "openvpn", "pppd", "dnsmasq")
+DAEMONS = ("netcfgd", "wpa_supplicant", "hostapd", "dhcpcd", "dhclient", "openvpn", "openconnect", "pppd", "dnsmasq")
 
 
 def backgrounds_a_daemon(line: str) -> bool:

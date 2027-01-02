@@ -43,6 +43,7 @@
 
 #include "ncfg/json_write.h"
 #include "ncfg/log.h"
+#include "ncfg/openconnect.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/radio.h"
 #include "ncfg/supplicant.h"
@@ -459,6 +460,9 @@ void ncfg_main_world_where_from_environment(ncfg_main_world_where_t *where)
 	if (!where->supplicant_program) {
 		where->supplicant_program = program_from_environment(NCFG_SUPPLICANT_PROGRAM_ENV);
 	}
+	if (!where->openconnect_program) {
+		where->openconnect_program = program_from_environment(NCFG_OPENCONNECT_PROGRAM_ENV);
+	}
 	if (!where->openvpn_program) {
 		where->openvpn_program = program_from_environment(NCFG_OPENVPN_PROGRAM_ENV);
 	}
@@ -495,6 +499,7 @@ int ncfg_main_world_open(ncfg_main_world_t *world, const ncfg_main_world_where_t
 	world->hostapd_program = where->hostapd_program;
 	world->radvd_program = where->radvd_program;
 	world->openvpn_program = where->openvpn_program;
+	world->openconnect_program = where->openconnect_program;
 	world->supplicant_program = where->supplicant_program;
 	world->autoip_program = where->autoip_program;
 	world->wg_endpoints = where->wg_endpoints;

@@ -972,11 +972,12 @@ QStringList ncfg_tray::rebuild_vpns(const QList<ncfg_link_row> &links,
                                     const QList<ncfg_device_row> &devices)
 {
 	QStringList on;
+	QStringList refused_now;
 
 	vpn_menu->clear();
 	for (const ncfg_device_row &device : devices) {
 		if (device.kind != QLatin1String("wireguard") && device.kind != QLatin1String("openvpn") &&
-		    device.kind != QLatin1String("xfrm")) {
+		    device.kind != QLatin1String("xfrm") && device.kind != QLatin1String("openconnect")) {
 			continue;
 		}
 		/* One held off where this machine is (10.1186) is on and says so: unticked, the
@@ -986,7 +987,22 @@ QStringList ncfg_tray::rebuild_vpns(const QList<ncfg_link_row> &links,
 			held = link.name == device.name ? ncfg_link_held_off_shown(link) : held;
 		}
 		const bool is_up = held.isEmpty() && vpn_is_on(device.name, device.kind, links);
-		const bool is_on = is_up || !held.isEmpty();
+		/* A workplace's says why it is not up (10.1215). One still trying is on; one whose
+		 * login was turned down is off, and ticking it offers the login once more. */
+		bool          refused = false;
+		const QString said = ncfg_vpn_said_shown(device, &refused);
+		if (refused) {
+			refused_now << device.name;
+			if (!vpns_refused.contains(device.name)) {
+				icon->showMessage(QStringLiteral("netcfgd"),
+				    tr("The VPN %1 is not connected: %2").arg(device.name, said),
+				    QSystemTrayIcon::Warning, 8000);
+			}
+		}
+		if (held.isEmpty()) {
+			held = said;
+		}
+		const bool is_on = is_up || (!held.isEmpty() && !refused);
 		QAction *action = vpn_menu->addAction(held.isEmpty() ? device.name
 		    : tr("%1 -- %2").arg(device.name, held));
 		action->setCheckable(true);
@@ -997,6 +1013,7 @@ QStringList ncfg_tray::rebuild_vpns(const QList<ncfg_link_row> &links,
 		const QString name = device.name;
 		connect(action, &QAction::triggered, this, [this, name, is_on] { set_vpn(name, !is_on); });
 	}
+	vpns_refused = refused_now;
 	vpn_menu->menuAction()->setVisible(!vpn_menu->isEmpty());
 	return on;
 }

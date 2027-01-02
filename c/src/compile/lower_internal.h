@@ -103,6 +103,9 @@ typedef struct {
 	/* The last `away_from` read (10.1186), for what it is given to. */
 	ncfg_span_t             away_span;
 	const char             *away_source;
+	/* An `openconnect` block, for its `interface` (10.1215). */
+	ncfg_span_t             vpn_span;
+	const char             *vpn_source;
 	/* Where the firewall's `presets` was written, for a preset it names and
 	 * nothing defines (0341). */
 	ncfg_span_t             presets_span;

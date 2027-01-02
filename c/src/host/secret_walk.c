@@ -243,6 +243,9 @@ static void references_of(references_t *refs, const ncfg_document_t *document)
 		if (device->kind.kind == NCFG_KIND_OPENVPN && device->kind.openvpn.password) {
 			notef(refs, device->kind.openvpn.password, "interface %s", text(device->name));
 		}
+		if (device->kind.kind == NCFG_KIND_OPENCONNECT && device->kind.openconnect.password) {
+			notef(refs, device->kind.openconnect.password, "interface %s", text(device->name));
+		}
 		/* And the `.ovpn` itself, where it is kept here (10.1157). */
 		if (device->kind.kind == NCFG_KIND_OPENVPN &&
 		    ncfg_openvpn_stored(device->kind.openvpn.config)) {

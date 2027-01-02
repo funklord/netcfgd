@@ -1301,6 +1301,10 @@ static void refuse_nameless_secrets(const ncfg_document_t *document,
 			refuse_nameless_secret(missing, "device", device->name, "an openvpn `password`",
 			    kind->openvpn.password);
 			break;
+		case NCFG_KIND_OPENCONNECT:
+			refuse_nameless_secret(missing, "device", device->name, "an openconnect `password`",
+			    kind->openconnect.password);
+			break;
 		case NCFG_KIND_PPPOE:
 			refuse_nameless_secret(missing, "device", device->name, "a pppoe `password`",
 			    &kind->pppoe.password);

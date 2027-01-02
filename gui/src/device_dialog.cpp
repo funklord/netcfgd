@@ -65,6 +65,7 @@ const choice kinds[] = {
 	{ "wireguard", "wireguard" },
 	{ "pppoe", "pppoe" },
 	{ "openvpn", "openvpn" },
+	{ "openconnect -- a workplace's VPN", "openconnect" },
 	/* Two entries for one `InterfaceKind`, because the mode is what an
 	 * operator is choosing: `tun` carries IP packets and `tap` carries
 	 * ethernet frames, and which you want is the question -- not a setting
@@ -78,6 +79,17 @@ const choice kinds[] = {
 	 * window pass; project.md 10.895 listed both as without a form). */
 	{ "radio -- a wireless card, by its phy", "radio" },
 	{ "mesh point -- an 802.11s mesh on a radio", "mesh_point" },
+};
+
+/* What a workplace's VPN server speaks, by openconnect's names; the first writes nothing. */
+const choice vpn_protocols[] = {
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "AnyConnect (Cisco, and OpenConnect's own)"), "" },
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "GlobalProtect (Palo Alto)"), "gp" },
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "Fortinet"), "fortinet" },
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "Pulse or Ivanti"), "pulse" },
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "Juniper Network Connect"), "nc" },
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "F5 BIG-IP"), "f5" },
+	{ QT_TRANSLATE_NOOP("ncfg_device_dialog", "Array Networks"), "array" },
 };
 
 /* The kernel's bonding modes, spelled as the config language spells them --
@@ -571,6 +583,24 @@ QStringList ncfg_device_kind_body(const ncfg_device_config &settings)
 		}
 		if (!settings.password.isEmpty()) {
 			body << QStringLiteral("\t\tpassword = \"%1\"").arg(settings.password);
+		}
+		body << QStringLiteral("\t}");
+	} else if (kind == QLatin1String("openconnect")) {
+		const struct {
+			const char    *key;
+			const QString &value;
+		} lines[] = {
+			{ "server", settings.server }, { "protocol", settings.vpn_protocol },
+			{ "username", settings.username }, { "password", settings.password },
+			{ "group", settings.group }, { "server_pin", settings.server_pin },
+			{ "ca_cert", settings.ca_cert }, { "client_cert", settings.client_cert },
+			{ "private_key", settings.key_file },
+		};
+		body << QStringLiteral("\topenconnect {");
+		for (const auto &line : lines) {
+			if (!line.value.isEmpty()) {
+				body << QStringLiteral("\t\t%1 = \"%2\"").arg(QLatin1String(line.key), line.value);
+			}
 		}
 		body << QStringLiteral("\t}");
 	} else if (kind == QLatin1String("tun") || kind == QLatin1String("tap")) {
@@ -1070,6 +1100,16 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	config->setPlaceholderText(QStringLiteral("/etc/openvpn/client.conf"));
 	form->addRow(QStringLiteral("openvpn config"), config);
 
+	/* A workplace's VPN: what it is told the person in a few lines on paper. */
+	server = new QLineEdit(this);
+	server->setObjectName(QStringLiteral("device_server"));
+	server->setPlaceholderText(tr("vpn.example.com, as the workplace gave it"));
+	form->addRow(tr("server"), server);
+	vpn_protocol = new qtkit_combo_box(this);
+	vpn_protocol->setObjectName(QStringLiteral("device_vpn_protocol"));
+	fill(vpn_protocol, vpn_protocols, sizeof(vpn_protocols) / sizeof(vpn_protocols[0]));
+	form->addRow(tr("made by"), vpn_protocol);
+
 	username = new QLineEdit(this);
 	username->setObjectName(QStringLiteral("device_username"));
 	username->setPlaceholderText(QStringLiteral("user@isp.example"));
@@ -1102,9 +1142,28 @@ ncfg_device_dialog::ncfg_device_dialog(ncfg_connection *connection, const QStrin
 	owner->setPlaceholderText(QStringLiteral("a user -- blank leaves it to root"));
 	form->addRow(QStringLiteral("owner"), owner);
 
+	server_pin = new QLineEdit(this);
+	server_pin->setObjectName(QStringLiteral("device_server_pin"));
+	server_pin->setPlaceholderText(tr("pin-sha256:..., only for a certificate nobody signed"));
+	form->addRow(tr("server's digest"), server_pin);
+
+	ca_cert = new QLineEdit(this);
+	ca_cert->setObjectName(QStringLiteral("device_ca_cert"));
+	ca_cert->setPlaceholderText(tr("/etc/ssl/work-ca.pem, only for a workplace's own"));
+	form->addRow(tr("its authority"), ca_cert);
+
+	client_cert = new QLineEdit(this);
+	client_cert->setObjectName(QStringLiteral("device_client_cert"));
+	client_cert->setPlaceholderText(tr("/etc/ssl/work.pem, where the login is one"));
+	form->addRow(tr("your certificate"), client_cert);
+
+	key_file = new QLineEdit(this);
+	key_file->setObjectName(QStringLiteral("device_key_file"));
+	key_file->setPlaceholderText(tr("/etc/ssl/work.key, where it is a file of its own"));
+	form->addRow(tr("its key"), key_file);
+
 	group = new QLineEdit(this);
 	group->setObjectName(QStringLiteral("device_group"));
-	group->setPlaceholderText(QStringLiteral("a group -- blank leaves it to root"));
 	form->addRow(QStringLiteral("group"), group);
 
 	/* **An IPsec tunnel's device** (0323): strongSwan negotiates, netcfgd
@@ -1591,12 +1650,18 @@ void ncfg_device_dialog::kind_changed()
 		{ peers, "wireguard" },
 		{ peer_buttons, "wireguard" },
 		{ config, "openvpn" },
-		{ username, "pppoe openvpn" },
-		{ password, "pppoe openvpn" },
+		{ username, "pppoe openvpn openconnect" },
+		{ password, "pppoe openvpn openconnect" },
+		{ server, "openconnect" },
+		{ vpn_protocol, "openconnect" },
+		{ server_pin, "openconnect" },
+		{ ca_cert, "openconnect" },
+		{ client_cert, "openconnect" },
+		{ key_file, "openconnect" },
 		{ service, "pppoe" },
 		{ ac, "pppoe" },
 		{ owner, "tun tap" },
-		{ group, "tun tap" },
+		{ group, "tun tap openconnect" },
 		{ xfrm_if_id, "xfrm" },
 		{ report_writer, "xfrm" },
 		{ xfrm_connection, "xfrm" },
@@ -1629,9 +1694,17 @@ void ncfg_device_dialog::kind_changed()
 		form->setRowVisible(remote, false);
 		form->setRowVisible(ttl, false);
 	}
+	group->setPlaceholderText(chosen == QLatin1String("openconnect")
+	        ? tr("only where the sign-in asks for one")
+	        : QStringLiteral("a group -- blank leaves it to root"));
 	remote->setPlaceholderText(chosen != QLatin1String("tunnel")
 	        ? QStringLiteral("the other end's address")
 	        : ds_lite ? QStringLiteral("as the provider's DHCPv6 says") : QStringLiteral("the other end's address or name"));
+}
+
+void ncfg_device_dialog::choose_kind(const QString &wanted)
+{
+	select(kind, wanted);
 }
 
 void ncfg_device_dialog::load()
@@ -1704,6 +1777,12 @@ void ncfg_device_dialog::load()
 	report_writer->setText(existing.report_writer);
 	xfrm_connection->setText(existing.xfrm_connection);
 	xfrm_child->setText(existing.xfrm_child);
+	server->setText(existing.server);
+	select(vpn_protocol, existing.vpn_protocol == QLatin1String("anyconnect") ? QString() : existing.vpn_protocol);
+	server_pin->setText(existing.server_pin);
+	ca_cert->setText(existing.ca_cert);
+	client_cert->setText(existing.client_cert);
+	key_file->setText(existing.key_file);
 	phy->setText(existing.phy);
 	select(qdisc_kind, existing.qdisc_kind);
 	bandwidth->setValue(rate_shown(existing.bandwidth_bits));
@@ -1868,6 +1947,12 @@ QString ncfg_device_dialog::block_text() const
 	settings.report_writer = report_writer->text().trimmed();
 	settings.xfrm_connection = xfrm_connection->text().trimmed();
 	settings.xfrm_child = xfrm_child->text().trimmed();
+	settings.server = server->text().trimmed();
+	settings.vpn_protocol = vpn_protocol->currentData().toString();
+	settings.server_pin = server_pin->text().trimmed();
+	settings.ca_cert = ca_cert->text().trimmed();
+	settings.client_cert = client_cert->text().trimmed();
+	settings.key_file = key_file->text().trimmed();
 	settings.phy = phy->text().trimmed();
 	settings.qdisc_kind = qdisc_kind->currentData().toString();
 	settings.bandwidth_bits = rate_written(bandwidth->value(), existing.bandwidth_bits);
@@ -2094,6 +2179,18 @@ void ncfg_device_dialog::submit()
 			return;
 		}
 	}
+	if (chosen == QLatin1String("openconnect")) {
+		if (server->text().trimmed().isEmpty()) {
+			note->setText(tr("a workplace's VPN needs the server the workplace gave you"));
+			return;
+		}
+		if (username->text().trimmed().isEmpty() != password->text().trimmed().isEmpty() ||
+		    (username->text().trimmed().isEmpty() && client_cert->text().trimmed().isEmpty())) {
+			note->setText(tr("a workplace's VPN needs a login: a username and its password, or your "
+			                 "certificate"));
+			return;
+		}
+	}
 	if (chosen == QLatin1String("wireguard")) {
 		if (private_key->text().trimmed().isEmpty()) {
 			note->setText(QStringLiteral("a wireguard tunnel needs its private key: the "
@@ -2115,7 +2212,8 @@ void ncfg_device_dialog::submit()
 
 	const QLineEdit *values[] = { mac, portal_check, sim, apn, sim_pin, phy,
 		peer, local, remote, tunnel_rule, private_key, username, password, service, ac, config, owner,
-		group, report_writer, xfrm_connection, xfrm_child };
+		group, report_writer, xfrm_connection, xfrm_child, server, server_pin, ca_cert, client_cert,
+		key_file };
 	for (const QString &text : { parent_link->text(), master->text(), regdom->text(),
 	         members->chosen().join(QLatin1Char(' ')) }) {
 		if (!safe_value(text)) {
@@ -2195,6 +2293,7 @@ void ncfg_device_dialog::submit()
 		{ private_key, "wireguard", "wg" },
 		{ password, "pppoe", "ppp" },
 		{ password, "openvpn", "vpn" },
+		{ password, "openconnect", "vpn" },
 	};
 	for (const auto &one : credentials) {
 		if (chosen != QLatin1String(one.kind) || !typed_credential(one.field)) {
@@ -2227,6 +2326,17 @@ void ncfg_device_dialog::submit()
 	}
 	if (!connection->config_put(QStringLiteral("device-%1").arg(written), block_text(), true,
 	        &error)) {
+		note->setText(error);
+		return;
+	}
+	/* Its server gives it its address, and only an `interface` block takes one: without it
+	 * the VPN is up and carries nothing. One somebody wrote is theirs. */
+	ncfg_interface_config interface;
+	QString               unread;
+	if (chosen == QLatin1String("openconnect") &&
+	    connection->interface_config(written, &interface, &unread) && !interface.present &&
+	    !connection->config_put(QStringLiteral("interface-%1").arg(written),
+	        QStringLiteral("interface %1 {\n\tconfig = \"reported\"\n}\n").arg(written), false, &error)) {
 		note->setText(error);
 		return;
 	}

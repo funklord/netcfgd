@@ -58,6 +58,8 @@ public:
 	    QWidget *parent = nullptr);
 
 	QString outcome() const { return summary; }
+	/* A device being made, of this kind to begin with. */
+	void choose_kind(const QString &wanted);
 
 private slots:
 	void submit();
@@ -145,6 +147,13 @@ private:
 	QLineEdit *report_writer;
 	QLineEdit *xfrm_connection;
 	QLineEdit *xfrm_child;
+	/* openconnect, a workplace's VPN (10.1215), with the login above and `group`. */
+	QLineEdit *server;
+	QComboBox *vpn_protocol;
+	QLineEdit *server_pin;
+	QLineEdit *ca_cert;
+	QLineEdit *client_cert;
+	QLineEdit *key_file;
 	QLineEdit *phy; /* a radio's, 10.1011's window pass */
 	/* Queueing, which is the only way an `ifb` comes into being. */
 	QComboBox *qdisc_kind;

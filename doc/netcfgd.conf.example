@@ -2326,14 +2326,14 @@
 # what `ncfg tunnel down wg0` writes, in a drop-in of its own,
 # conf.d/tunnel-wg0.conf, so a person may turn their VPN off without editing
 # the operator's block -- and removing the file gives the operator's word
-# back. It sets the interface's `enabled`, and for an OpenVPN or PPPoE device
+# back. It sets the interface's `enabled`, and for an OpenVPN, openconnect or PPPoE device
 # off also stops the daemon, which would otherwise hold its session behind a
 # down link.
 
 #switch wg0 { up = false }
 
 # A VPN THAT COMES ON BY ITSELF AWAY FROM HOME (10.1186). `away_from` on a
-# WireGuard or OpenVPN device's interface names where the tunnel is not wanted:
+# WireGuard, OpenVPN or openconnect device's interface names where the tunnel is not wanted:
 # a `network` of this file, or an interface, for whatever its cable is plugged
 # into. While this machine's way out is one of them the tunnel is down, and
 # anywhere else it is up, without anybody turning it on. On a network that wants
@@ -2668,6 +2668,31 @@
 #	}
 #}
 #interface tun0 {
+#	config = "reported"
+#}
+
+# A WORKPLACE'S VPN, by openconnect (10.1215): a server and a login. `protocol` is
+# what the server speaks, by openconnect's names: `anyconnect` (Cisco's, and where it
+# is left out), `gp` (GlobalProtect), `fortinet`, `pulse` (Ivanti's too), `nc`
+# (Juniper), `f5` or `array`. The login is a username with its password, a
+# certificate by `client_cert`, or both. `group` is the one to sign in to, where the
+# server asks; `server_pin` and `ca_cert` are for a server whose certificate no public
+# authority signed. Its server gives the address, the routes and the name servers, so
+# the interface takes what is reported.
+#
+# A password turned down is not offered again by itself, since a few wrong ones lock
+# an account: it waits for a new one, or for `ncfg tunnel up`. A server that cannot be
+# reached is tried again for as long as it takes.
+
+#device vpn0 {
+#	openconnect {
+#		server   = "vpn.example.com"
+#		protocol = "gp"
+#		username = "you"
+#		password = "@secret:work"
+#	}
+#}
+#interface vpn0 {
 #	config = "reported"
 #}
 

@@ -7185,6 +7185,42 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1215 A workplace's VPN {#openconnect}
+
+Status:  settled 2027-01-02
+Decides: openconnect
+
+A laptop was the first thing the aims name, and a workplace's VPN the one thing it could not
+have: WireGuard, OpenVPN and IPsec are here, and AnyConnect, GlobalProtect, Fortinet, Pulse,
+Juniper, F5 and Array were not. `device NAME { openconnect { server protocol username password
+group server_pin ca_cert client_cert private_key } }` with `interface NAME { config =
+"reported" }` is one, by openconnect, which speaks all seven.
+
+- **A process of netcfgd's own holds it**, `netcfgd-openconnect`, the program itself under
+  another name as the station is. openconnect leaves where it cannot sign in, and why decides
+  what is right: a server not reached is tried again, from 5 s up to 60; **a login turned down
+  is not**, since a few lock the account at most workplaces. The holder reads which it was in
+  what openconnect said, and whatever it does not recognise waits for a person. Supervised as
+  openvpn is, by restarting what died, every pass would have offered the password again.
+- **What starts it again** is a new password, a changed block, or somebody asking: `ncfg
+  tunnel up`, the window or the tray.
+- **A certificate that is not trusted got no password**, so it is tried again, and what is
+  said has the `server_pin` to write. It is never added by itself.
+- **The password goes by a pipe** and is in one file for root alone; never an argument.
+- **Addresses, routes and name servers are the plan's** (0047): openconnect's script writes the
+  interface report, and the way to the server stays outside the tunnel (10.859). A value with a
+  control character is refused, since a line break would be an option of openconnect's, `script`
+  among them. Paths are for root to name, as OpenVPN's are.
+- **The `interface` block is demanded**: without `reported` the VPN is up and carries nothing.
+  The window writes it with the device.
+
+**Not covered.** A sign-in by a browser (SAML), which needs a window of the person's own and
+openconnect's cookie handed over; one-time codes, where ocserv's second question was not the one
+openconnect's token mode answers; networks a server asks to be kept out, which go through the
+tunnel and are named in the report's comments. **Only AnyConnect's protocol has met a server**,
+ocserv 1.3.0 with openconnect 9.12 (`tests/live/openconnect.sh`): how the other six word a
+refusal is not known, which is why the unknown waits.
+
 ## 10.1214 A member with no netcfgd is not a dead one {#fleet-no-netcfgd}
 
 Status:  settled 2027-01-02

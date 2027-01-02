@@ -144,6 +144,7 @@ static int creatable(const ncfg_interface_kind_t *kind, const char *name, char *
 		return 0;
 	case NCFG_KIND_PPPOE:
 	case NCFG_KIND_OPENVPN:
+	case NCFG_KIND_OPENCONNECT:
 		/*
 		 * **Not a gap: there is nothing here for netlink to make.** The helper
 		 * creates the device as it connects -- pppd's `ppp0` appears when the

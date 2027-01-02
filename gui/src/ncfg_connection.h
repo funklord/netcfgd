@@ -1175,7 +1175,13 @@ struct ncfg_device_row {
 	int     mtu = 0;
 	/* "wifi", "modem" or empty: which extra policy block it carries. */
 	QString policy;
+	/* What holds a workplace's VPN says of it (10.1215), as the daemon words it. */
+	QString said;
 };
+
+/* DEVICE's `said` for a person, empty where it is up or is no workplace's VPN. REFUSED is set
+ * where it waits for somebody, as after a login that was turned down. */
+QString ncfg_vpn_said_shown(const ncfg_device_row &device, bool *refused = nullptr);
 
 /* One `WireGuard` peer, as a form carries it. A public key is a peer's
  * identity rather than a secret; a preshared key is a `@secret:` reference. */
@@ -1259,6 +1265,13 @@ struct ncfg_device_config {
 	QString report_writer;
 	QString xfrm_connection;
 	QString xfrm_child;
+	/* openconnect, a workplace's VPN (10.1215); the last three are paths. */
+	QString server;
+	QString vpn_protocol;
+	QString server_pin;
+	QString ca_cert;
+	QString client_cert;
+	QString key_file;
 	/* A radio's phy, empty for any other kind. */
 	QString phy;
 	/* Queueing. The rates are bits/s, exactly as the document holds them, so

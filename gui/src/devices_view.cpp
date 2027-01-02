@@ -65,6 +65,10 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 	/* What a VPN's provider hands out is a file, and not the fields of a device. */
 	QAction *add_vpn_action = vpn_menu->addAction(tr("add a VPN..."));
 	add_vpn_action->setObjectName(QStringLiteral("add_vpn"));
+	QAction *work_vpn_action = vpn_menu->addAction(tr("add a workplace's VPN..."));
+	work_vpn_action->setObjectName(QStringLiteral("add_work_vpn"));
+	work_vpn_action->setToolTip(tr("AnyConnect, GlobalProtect, Fortinet, Pulse, Juniper or F5: a server and "
+	                               "a login"));
 	tunnel_device_action = vpn_menu->addAction(tr("let a device in..."));
 	tunnel_device_action->setObjectName(QStringLiteral("tunnel_device"));
 	tunnel_device_action->setToolTip(tr("Add a phone or a laptop to a WireGuard tunnel this "
@@ -79,6 +83,7 @@ ncfg_devices_view::ncfg_devices_view(ncfg_connection *connection, QWidget *paren
 		    vpn_button->mapToGlobal(QPoint(0, vpn_button->height())));
 	});
 	connect(add_vpn_action, &QAction::triggered, this, &ncfg_devices_view::add_vpn);
+	connect(work_vpn_action, &QAction::triggered, this, &ncfg_devices_view::add_work_vpn);
 	connect(tunnel_device_action, &QAction::triggered, this,
 	    &ncfg_devices_view::add_tunnel_device);
 	connect(remove_vpn_action, &QAction::triggered, this, &ncfg_devices_view::remove_vpn);
@@ -117,7 +122,7 @@ void ncfg_devices_view::selection_changed()
 	 * the document does not describe has no connection to ask for. */
 	const QString kind = table->selected_cell(1);
 	const bool tunnel = kind == QStringLiteral("xfrm") || kind == QStringLiteral("wireguard") ||
-	                    kind == QStringLiteral("openvpn");
+	                    kind == QStringLiteral("openvpn") || kind == QStringLiteral("openconnect");
 	tunnel_up_button->setEnabled(tunnel);
 	tunnel_down_button->setEnabled(tunnel);
 	tunnel_device_action->setEnabled(kind == QStringLiteral("wireguard"));
@@ -239,10 +244,32 @@ void ncfg_devices_view::show_devices(const QList<ncfg_link_row> &links)
 	for (int row = 0; row < tips.size(); row++) {
 		table->set_cell_tip(row, 7, tips.at(row));
 	}
-	table->set_note(QStringLiteral("%1 device(s), %2 described by the configuration. "
+	/* A VPN that is not up says why first, where somebody who pressed `bring up` looks. */
+	QStringList note;
+	for (const ncfg_device_row &device : rows) {
+		const QString said = ncfg_vpn_said_shown(device);
+		if (!said.isEmpty()) {
+			note << tr("%1: %2").arg(device.name, said);
+		}
+	}
+	note << QStringLiteral("%1 device(s), %2 described by the configuration. "
 	            "A device is the hardware; what it carries is in `links`.")
 	        .arg(drawn.size())
-	        .arg(described));
+	        .arg(described);
+	table->set_note(note.join(QLatin1Char('\n')));
+}
+
+void ncfg_devices_view::add_work_vpn()
+{
+	ncfg_device_dialog dialog(connection, QString(), this);
+
+	dialog.choose_kind(QStringLiteral("openconnect"));
+	if (ncfg_exec(&dialog) != QDialog::Accepted) {
+		return;
+	}
+	emit reported(dialog.outcome());
+	emit changed();
+	refresh();
 }
 
 void ncfg_devices_view::new_device()

@@ -291,8 +291,50 @@ static void an_unmanaged_session_is_not_dialled(void)
 	planfix_release(plan, document, observed);
 }
 
+/* A workplace's VPN (10.1215): started once, left alone where it was turned down, which is
+ * said, and stopped and started where what it was started with changed. */
+#define WORK_VPN                                                                     \
+	"{\"name\":\"vpn0\",\"kind\":{\"kind\":\"openconnect\",\"server\":\"vpn.example.com\"," \
+	"\"username\":\"alice\",\"password\":{\"provider\":\"file\",\"name\":\"work\"}}}"
+#define WORK_INTERFACE "{\"name\":\"vpn0\",\"addressing\":[{\"source\":\"reported\"}]}"
+
+static void work_vpn(const char *interface, const char *backend, size_t starts, size_t stops,
+    const char *warns, const char *what)
+{
+	ncfg_document_t *document;
+	ncfg_observed_t *observed;
+	char             seen[512];
+	ncfg_plan_t     *plan;
+
+	(void)snprintf(seen, sizeof(seen), "\"links\":[]%s%s%s", backend ?
+	    ",\"backends\":[{\"kind\":\"openconnect\",\"interface\":\"vpn0\",\"running\":true," : "",
+	    backend ? backend : "", backend ? "}]" : "");
+	plan = planfix_plan(WORK_VPN, interface, "", "", seen, &document, &observed);
+	check(plan && planfix_count(plan, "backend.start") == starts && planfix_count(plan, "backend.stop") == stops &&
+	    (!warns || planfix_warned(plan, warns)), what);
+	planfix_release(plan, document, observed);
+}
+
+static void a_workplace_vpn(void)
+{
+	work_vpn(WORK_INTERFACE, NULL, 1u, 0u, "is not up yet", "a workplace's VPN is started, once");
+	work_vpn("", NULL, 1u, 0u, "connects and carries nothing", "  and said to be no use with no interface block");
+	work_vpn(WORK_INTERFACE, "\"said\":\"ended refused: Login failed.\"", 0u, 0u,
+	    "does not try again by itself, since a few wrong logins lock an account: Login failed.",
+	    "one turned down is left alone, and why is said");
+	work_vpn(WORK_INTERFACE, "\"said\":\"waiting: no answer\"", 0u, 0u, "tries again by itself: no answer",
+	    "one that waits for its server is left to it");
+	work_vpn(WORK_INTERFACE, "\"said\":\"ended refused: Login failed.\",\"secret_matches\":false", 1u, 1u,
+	    "the password of the VPN on vpn0 changed", "a new password signs in again");
+	work_vpn(WORK_INTERFACE, "\"said\":\"up\",\"config_matches\":false", 1u, 1u,
+	    "the settings of the VPN on vpn0 changed", "and so does a new setting");
+	work_vpn(WORK_INTERFACE, "\"said\":\"up\",\"config_matches\":true,\"secret_matches\":true", 0u, 0u, NULL,
+	    "one that is up as it was asked for is left alone");
+}
+
 int main(void)
 {
+	a_workplace_vpn();
 	a_session_with_no_link_is_dialled_once();
 	a_tunnel_with_no_interface_block_is_still_started();
 	a_running_session_is_left_alone();

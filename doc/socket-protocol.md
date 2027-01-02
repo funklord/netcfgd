@@ -702,12 +702,13 @@ an observation names the backend it saw — so both are listed here.
 | `mesh_point` | yes |  |
 | `radio` | yes |  |
 | `xfrm` | yes |  |
+| `openconnect` |  |  |
 
-**Two of the three refusals are not gaps.** A `pppoe` or an `open_vpn`
+**Three of the four refusals are not gaps.** A `pppoe`, an `open_vpn` or an `openconnect`
 interface is made by the helper that connects it, so `backend.start` is what
 brings one up and a netlink message never would; `physical` is the one netcfgd
 configures and cannot manufacture. A client showing a plan can print all
-eighteen; only fifteen can appear as a `link.create`. `mesh_point` (project.md
+nineteen; only fifteen can appear as a `link.create`. `mesh_point` (project.md
 10.687) and `radio` (10.748) are made over nl80211 rather than rtnetlink, and appear
 as any other; `xfrm` is the device a route-based IPsec tunnel is (0323).
 
@@ -731,6 +732,7 @@ wrong way round three times before one table answered both.
 | `link_local` | yes | yes |  |
 | `mdns` | yes | yes |  |
 | `open_vpn` | yes | yes |  |
+| `openconnect` | yes | yes |  |
 | `pppoe` | yes | yes |  |
 | `router_advert` | yes | yes | yes |
 | `station` | yes | yes |  |
@@ -744,6 +746,11 @@ restart, and a DHCP client's is the client's own business. `dns` and
 `wire_guard` are started by nothing — the first is a file netcfgd writes and
 the second is configured through netlink rather than run as a daemon — and
 they are in the vocabulary because an observation can report either.
+
+**`openconnect` is a workplace's VPN** (project.md 10.1215): a process of netcfgd's own with
+openconnect under it. Its `said` is `joining`, `up`, `waiting: SENTENCE`, which it ends by
+itself, or `ended refused: SENTENCE`, which waits for somebody. A changed block or password is
+a stop and a start.
 
 **`mdns`, `iptv`, `ipv6_relay` and `clat` are the last four** (project.md 10.1176,
 10.1178, 10.1179, 10.1181): netcfgd's own programs, each carrying one thing between the

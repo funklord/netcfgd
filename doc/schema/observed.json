@@ -746,6 +746,12 @@
       "served": "wan0 clat0"
     },
     {
+      "kind": "openconnect",
+      "interface": "vpn0",
+      "running": true,
+      "said": "ended refused: the server turned the login down: Login failed."
+    },
+    {
       "kind": "station",
       "interface": "wlan3",
       "running": true,

@@ -19,9 +19,11 @@
  * bounded at ten seconds and each wait for the record at five.
  */
 
+#include "../src/device_dialog.h"
 #include "../src/devices_view.h"
 #include "../src/ncfg_connection.h"
 
+#include <QComboBox>
 #include <QAction>
 #include <QApplication>
 #include <QDir>
@@ -133,6 +135,7 @@ int main(int argc, char **argv)
 	// The control directory too, or the daemon sweeps the host's (0224).
 	environment.insert(QStringLiteral("NCFG_WPA_CTRL_DIR"), wpa);
 	environment.insert(QStringLiteral("NCFG_SWANCTL"), swanctl);
+	environment.insert(QStringLiteral("NCFG_OPENCONNECT"), QStringLiteral("/nonexistent/openconnect"));
 	daemon.setProcessEnvironment(environment);
 	daemon.start(QStringLiteral(NETCFGD_BINARY), { QStringLiteral("--no-apply-on-start") });
 
@@ -286,6 +289,53 @@ int main(int argc, char **argv)
 	              QFile::exists(etc + QStringLiteral("/conf.d/office.conf"))
 	          ? said : QStringLiteral("gone"),
 	    QStringLiteral("gone"), "and one taken in goes with its file and its login");
+
+	/* A workplace's VPN (10.1215) is a server and a login, and no file: its form, and the
+	 * `interface` block it is no use without. */
+	{
+		ncfg_device_dialog form(&connection, QString());
+		auto field = [&form](const char *name) {
+			return form.findChild<QLineEdit *>(QString::fromLatin1(name));
+		};
+		auto there = [&etc](const char *name) {
+			QFile file(etc + QLatin1Char('/') + QString::fromLatin1(name));
+			return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).simplified()
+			                                      : QStringLiteral("<none>");
+		};
+		auto *maker = form.findChild<QComboBox *>(QStringLiteral("device_vpn_protocol"));
+
+		form.choose_kind(QStringLiteral("openconnect"));
+		field("device_name")->setText(QStringLiteral("work0"));
+		field("device_server")->setText(QStringLiteral("vpn.example.com"));
+		maker->setCurrentIndex(maker->findData(QStringLiteral("gp")));
+		field("device_username")->setText(QStringLiteral("ann"));
+		QMetaObject::invokeMethod(&form, "submit");
+		check(there("conf.d/device-work0.conf"), QStringLiteral("<none>"),
+		    "a workplace's VPN with half a login is not written");
+		field("device_password")->setText(QStringLiteral("pass word"));
+		QMetaObject::invokeMethod(&form, "submit");
+		check(there("secrets/vpn-work0"), QStringLiteral("pass word"), "with both, its password is stored");
+		check(there("conf.d/device-work0.conf").contains(QStringLiteral("openconnect { server = "
+		          "\"vpn.example.com\" protocol = \"gp\" username = \"ann\" password = "
+		          "\"@secret:vpn-work0\" }"))
+		          ? QStringLiteral("written") : there("conf.d/device-work0.conf"),
+		    QStringLiteral("written"), "  and its block names it");
+		check(there("conf.d/interface-work0.conf").contains(QStringLiteral("config = \"reported\""))
+		          ? QStringLiteral("written") : there("conf.d/interface-work0.conf"),
+		    QStringLiteral("written"), "  with the interface that takes its address");
+		ncfg_device_dialog again(&connection, QStringLiteral("work0"));
+		auto shown = [&again](const char *name) {
+			return again.findChild<QLineEdit *>(QString::fromLatin1(name))->text();
+		};
+		check(shown("device_server") + QLatin1Char(' ') + shown("device_username") + QLatin1Char(' ') +
+		          again.findChild<QComboBox *>(QStringLiteral("device_vpn_protocol"))->currentData().toString(),
+		    QStringLiteral("vpn.example.com ann gp"), "opened again, it shows what was written");
+		reread();
+		select(table, QStringLiteral("work0"));
+		check(view.findChild<QPushButton *>(QStringLiteral("tunnel_up"))->isEnabled()
+		          ? QStringLiteral("yes") : QStringLiteral("no"),
+		    QStringLiteral("yes"), "and it is a tunnel to bring up");
+	}
 
 	daemon.kill();
 	daemon.waitForFinished(5000);

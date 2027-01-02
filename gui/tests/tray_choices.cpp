@@ -177,6 +177,16 @@ int main(int argc, char **argv)
 		check(!ncfg_tray::vpn_is_on(office.name, QStringLiteral("xfrm"), { office }),
 		      "but an IPsec one once its connection brought an address");
 		/* One held off where this machine is (10.1186) says why, in the menu. */
+		ncfg_device_row work;
+		bool            refused = false;
+		work.said = QStringLiteral("ended refused: Login failed.");
+		check(ncfg_vpn_said_shown(work, &refused) == QStringLiteral("Login failed.") && refused,
+		    "a workplace's VPN turned down says why, and waits for somebody");
+		work.said = QStringLiteral("waiting: no answer");
+		check(ncfg_vpn_said_shown(work, &refused).contains(QStringLiteral("no answer")) && !refused,
+		    "  and one still trying says what it waits for");
+		work.said = QStringLiteral("up");
+		check(ncfg_vpn_said_shown(work).isEmpty(), "  and one that is up says nothing more");
 		check(ncfg_link_held_off_shown(office).isEmpty(), "one that is on says nothing more");
 		office.held_off = QStringLiteral("place");
 		office.held_off_at = QStringLiteral("Home");

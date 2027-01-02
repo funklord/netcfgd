@@ -118,7 +118,7 @@ default; **systemd-networkd**, often fed by **netplan**; **ifupdown** and
   sysvinit and OpenWrt's procd. NetworkManager and ConnMan need D-Bus;
   systemd-networkd needs systemd.
 - **One language for all of it.** Wired links and 802.1X, wifi as a station
-  across several saved networks, WireGuard, OpenVPN, PPPoE, IP tunnels, LTE
+  across several saved networks, WireGuard, OpenVPN, a workplace's VPN, PPPoE, IP tunnels, LTE
   modems with SIM fallback, Bluetooth networking and scoped DNS, in the same
   language and the same plan as the router half above. systemd-networkd
   configures no wireless authentication at all and leaves it to a separate
@@ -233,6 +233,7 @@ per-port PVID and tagged/untagged VLANs) · **bond** (mode, `miimon`) ·
 |---|---|
 | WireGuard | private key, listen port, fwmark, and peers with public key, preshared key, endpoint, allowed IPs and keepalive; or the provider's `wg-quick` file, taken in whole by `ncfg tunnel add FILE`; and as the server, a phone let in by `ncfg tunnel device IFACE NAME`, which makes its keys and shows its file and a code of it once; on by itself wherever this machine is not at home, with `away_from` |
 | OpenVPN | driven from an `.ovpn` file, with the credential kept out of it; the file at a path of its own, or taken in by `ncfg tunnel add FILE.ovpn`, from another host or a phone too, and then kept as a secret and held to what runs no program |
+| A workplace's VPN | AnyConnect, GlobalProtect, Fortinet, Pulse or Ivanti, Juniper, F5 and Array, by `openconnect`: a server and a login, from the window or an `openconnect` device. A password turned down is not offered again until somebody changes it or asks, so an account is not locked by a machine trying. A sign-in that needs a browser or a one-time code is not covered, and of the seven only AnyConnect's has been run against a real server |
 | IP tunnels | GRE, GRETAP, IP6GRE, IPIP, SIT, IP6TNL and GENEVE, with local, remote, TTL and key |
 | PPPoE | for DSL: username, password, service name and access concentrator |
 
@@ -615,6 +616,7 @@ feature that needs it.
 | wifi, wired 802.1X | `wpa_supplicant` | `wpasupplicant` |
 | access point | `hostapd` | `hostapd` |
 | VPN tunnel | `openvpn` | `openvpn` |
+| a workplace's VPN | `openconnect` | `openconnect` |
 | DSL / PPPoE | `pppd`, `pppoe` | `ppp`, `pppoe` |
 | router advertisement | `radvd` | `radvd` |
 | DHCP server | `dnsmasq` | `dnsmasq-base` |

@@ -4346,6 +4346,8 @@ live:
 	@# not under NCFG_LIVE, for the reason ap.sh is not: openvpn is a package a
 	@# machine with no VPN has no reason to have.
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "sh tests/live/tunnel.sh"
+	@# A workplace's VPN against a real ocserv, which a machine seldom has either.
+	@timeout -k 30 $(LIVE_TIMEOUT) unshare --map-root-user --map-auto -nm sh -c "sh tests/live/openconnect.sh"
 	@# What netcfgd hands pppd, against a real pppd. Same reasoning: ppp is a
 	@# package a machine with no DSL line has no reason to have, and a session
 	@# cannot be dialled without real root either way.

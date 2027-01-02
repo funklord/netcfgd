@@ -233,6 +233,8 @@ static void the_name_chooses_the_program(void)
 	    "and what shares a /64");
 	check(ncfg_main_program_for("netcfgd-clat") == NCFG_MAIN_PROGRAM_CLAT,
 	    "and what translates IPv4");
+	check(ncfg_main_program_for("netcfgd-openconnect") == NCFG_MAIN_PROGRAM_OPENCONNECT,
+	    "and what holds a workplace's VPN");
 	check(ncfg_main_program_for("ncfgd") == NCFG_MAIN_PROGRAM_NONE,
 	    "a name that is neither is neither");
 	check(ncfg_main_program_for("netcfg") == NCFG_MAIN_PROGRAM_NONE,
@@ -1297,9 +1299,9 @@ static void the_ledger_walks_every_kind(const char *dir)
 	 * instead, which is why this is the op count less four. */
 	check(ops == (size_t)NCFG_OP_UNIFI_DELETE + 1u - 4u,
 	    "and every op but the four asked per kind");
-	check(creates == (size_t)NCFG_KIND_XFRM + 1u,
+	check(creates == (size_t)NCFG_KIND_LAST + 1u,
 	    "and `link.create` once for every interface kind there is");
-	check(backends == ((size_t)NCFG_BACKEND_CLAT + 1u) * 3u,
+	check(backends == ((size_t)NCFG_BACKEND_OPENCONNECT + 1u) * 3u,
 	    "and each backend kind under each of the three backend verbs");
 	free(text);
 }

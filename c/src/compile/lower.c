@@ -1117,13 +1117,40 @@ static void check_away(ncfg_lower_ctx_t *ctx)
 
 		if (interface->away_from_count == 0u || (device &&
 		    (device->kind.kind == (int)NCFG_KIND_WIREGUARD ||
-		    device->kind.kind == (int)NCFG_KIND_OPENVPN))) {
+		    device->kind.kind == (int)NCFG_KIND_OPENVPN ||
+		    device->kind.kind == (int)NCFG_KIND_OPENCONNECT))) {
 			continue;
 		}
 		ctx->source = ctx->away_source;
 		ncfg_diag(ctx, ctx->away_span, "`away_from` takes `%s` down at the places it names, and only a "
-		    "WireGuard or OpenVPN tunnel is taken down so: `%s` is neither", interface->name,
+		    "WireGuard, OpenVPN or openconnect tunnel is taken down so: `%s` is none of them", interface->name,
 		    interface->name);
+	}
+}
+
+/* A workplace's VPN gives its addresses to whoever asks for what is reported, and to no
+ * other source: connected and useless is the quietest way for it to fail. */
+static void check_openconnect(ncfg_lower_ctx_t *ctx)
+{
+	size_t at;
+	size_t source;
+
+	for (at = 0; at < ctx->document->interface_count; at++) {
+		const ncfg_interface_t *interface = &ctx->document->interfaces[at];
+		const ncfg_device_t    *device = ncfg_document_device(ctx->document, interface->name);
+		int                     reported = 0;
+
+		if (!device || device->kind.kind != (int)NCFG_KIND_OPENCONNECT) {
+			continue;
+		}
+		for (source = 0; source < interface->addressing_count; source++) {
+			reported = reported || interface->addressing[source].kind == NCFG_ADDRESS_SOURCE_REPORTED;
+		}
+		if (!reported) {
+			ctx->source = ctx->vpn_source;
+			ncfg_diag(ctx, ctx->vpn_span, "`%s` is an openconnect VPN, whose server gives it its "
+			    "address: `interface %s` needs `config = \"reported\"`", interface->name, interface->name);
+		}
 	}
 }
 
@@ -2109,6 +2136,7 @@ ncfg_document_t *ncfg_lower_with_provenance(const ncfg_merged_t *merged,
 	check_upnp(&ctx);
 	check_mdns(&ctx);
 	check_away(&ctx);
+	check_openconnect(&ctx);
 	check_between(&ctx, "iptv", ctx.document->globals.iptv, 1);
 	check_between(&ctx, "ipv6_relay", ctx.document->globals.ipv6_relay, 2);
 	check_shared_radio(&ctx, mesh_spans, mesh_span_count);

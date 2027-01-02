@@ -55,6 +55,7 @@
 #include "ncfg/hostapd.h"
 #include "ncfg/log.h"
 #include "ncfg/login.h"
+#include "ncfg/openconnect.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/secrets.h"
 #include "ncfg/sha256.h"
@@ -418,6 +419,35 @@ static void tunnel_currency(ncfg_observed_backend_t *backend, const char *run_di
  * with the passphrase the store has now, by the digest its configuration carries. Both as
  * answers and never as values; a configuration that cannot be read says nothing.
  */
+/* Whether a workplace's VPN runs on the settings and the password the document has now. */
+static void openconnect_currency(ncfg_observed_backend_t *backend, const char *run_dir,
+    const ncfg_document_t *desired, const ncfg_secret_resolver_t *secrets)
+{
+	const ncfg_device_t *device = ncfg_document_device(desired, backend->interface);
+	ncfg_secret_t       *password;
+	int                  same;
+
+	if (!device || device->kind.kind != NCFG_KIND_OPENCONNECT) {
+		return;
+	}
+	same = ncfg_openconnect_config_current(run_dir, backend->interface, &device->kind.openconnect);
+	if (same >= 0) {
+		backend->config_matches.has = 1;
+		backend->config_matches.value = same;
+	}
+	if (!secrets || !device->kind.openconnect.password) {
+		return;
+	}
+	password = ncfg_secret_resolve(secrets, device->kind.openconnect.password, NULL, NULL, 0);
+	same = password ? ncfg_openconnect_password_current(run_dir, backend->interface,
+	    ncfg_secret_expose(password)) : -1;
+	if (same >= 0) {
+		backend->secret_matches.has = 1;
+		backend->secret_matches.value = same;
+	}
+	ncfg_secret_free(password);
+}
+
 static void station_currency(ncfg_observed_backend_t *backend, const char *run_dir,
     const ncfg_document_t *desired, const ncfg_secret_resolver_t *secrets)
 {
@@ -511,6 +541,8 @@ int ncfg_observe_currency(ncfg_observed_t *observed, const char *run_dir,
 			access_point_currency(backend, run_dir, desired, secrets);
 		} else if (backend->kind == NCFG_BACKEND_OPENVPN) {
 			tunnel_currency(backend, run_dir, desired, secrets);
+		} else if (backend->kind == NCFG_BACKEND_OPENCONNECT) {
+			openconnect_currency(backend, run_dir, desired, secrets);
 		} else if (backend->kind == NCFG_BACKEND_STATION) {
 			station_currency(backend, run_dir, desired, secrets);
 		}

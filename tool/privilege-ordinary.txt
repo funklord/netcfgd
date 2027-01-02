@@ -386,3 +386,5 @@ vlan_names
 mdns_between
 # A provider's rule for an address it shares out by ports (10.1210).
 rule
+# A workplace VPN's server certificate, by its digest (10.1215): text, no path.
+server_pin

@@ -252,12 +252,15 @@ size_t ncfg_main_tunnels_of(ncfg_main_world_t *world, const ncfg_document_t *des
 	}
 	for (i = 0; i < desired->device_count; i++) {
 		const ncfg_device_t         *device = &desired->devices[i];
-		const ncfg_openvpn_config_t *config;
+		const ncfg_openconnect_config_t *workplace = NULL;
+		const ncfg_secret_ref_t     *reference;
+		const char                  *config = NULL;
 		ncfg_secret_t               *password = NULL;
 		ncfg_secret_t               *file = NULL;
 		char                         message[NCFG_ERROR_MAX];
 
-		if (device->kind.kind != NCFG_KIND_OPENVPN || !device->name) {
+		if ((device->kind.kind != NCFG_KIND_OPENVPN && device->kind.kind != NCFG_KIND_OPENCONNECT) ||
+		    !device->name) {
 			continue;
 		}
 		/* An unmanaged device is not netcfgd's to run a tunnel on, which is
@@ -266,8 +269,14 @@ size_t ncfg_main_tunnels_of(ncfg_main_world_t *world, const ncfg_document_t *des
 		if (!device->managed) {
 			continue;
 		}
-		config = &device->kind.openvpn;
-		if (!config->config || !config->config[0]) {
+		if (device->kind.kind == NCFG_KIND_OPENCONNECT) {
+			workplace = &device->kind.openconnect;
+			reference = workplace->password;
+		} else {
+			config = device->kind.openvpn.config;
+			reference = device->kind.openvpn.password;
+		}
+		if (!workplace && (!config || !config[0])) {
 			/* A tunnel with no `.ovpn` is a document that names nothing to
 			 * start from. `backend.start` says so by name; an entry with a
 			 * NULL config would reach `ncfg_openvpn_start` instead, which is
@@ -280,7 +289,7 @@ size_t ncfg_main_tunnels_of(ncfg_main_world_t *world, const ncfg_document_t *des
 			}
 			continue;
 		}
-		if (config->password) {
+		if (reference) {
 			/*
 			 * **The world's own resolver, not `world->service.secrets`.** The
 			 * service's copy is set by `ncfg_main_service_of`, so reading it
@@ -295,7 +304,7 @@ size_t ncfg_main_tunnels_of(ncfg_main_world_t *world, const ncfg_document_t *des
 			    &world->secrets : NULL;
 
 			message[0] = '\0';
-			password = ncfg_secret_resolve(resolver, config->password, NULL, message,
+			password = ncfg_secret_resolve(resolver, reference, NULL, message,
 			    sizeof(message));
 			if (!password) {
 				/*
@@ -314,8 +323,8 @@ size_t ncfg_main_tunnels_of(ncfg_main_world_t *world, const ncfg_document_t *des
 			}
 		}
 		message[0] = '\0';
-		if (ncfg_openvpn_stored(config->config)) {
-			file = ncfg_secret_openvpn_file(&world->secrets, config->config, message,
+		if (config && ncfg_openvpn_stored(config)) {
+			file = ncfg_secret_openvpn_file(&world->secrets, config, message,
 			    sizeof(message));
 			if (!file) {
 				ncfg_log_emitf("apply", NCFG_LOG_ERROR,
@@ -338,10 +347,11 @@ size_t ncfg_main_tunnels_of(ncfg_main_world_t *world, const ncfg_document_t *des
 		world->tunnel_passwords[taken] = password;
 		world->tunnel_files[taken] = file;
 		world->tunnels[taken].iface = device->name;
-		world->tunnels[taken].config = config->config;
+		world->tunnels[taken].config = config;
+		world->tunnels[taken].openconnect = workplace;
 		world->tunnels[taken].kept = file ? ncfg_secret_expose(file) : NULL;
 		world->tunnels[taken].kept_length = file ? ncfg_secret_length(file) : 0u;
-		world->tunnels[taken].username = config->username;
+		world->tunnels[taken].username = workplace ? workplace->username : device->kind.openvpn.username;
 		/* `ncfg_secret_expose` is named so that every use of it is one grep
 		 * away. This is one of them: the value goes into a struct the executor
 		 * hands to `ncfg_openvpn_start`, which writes it to a file only it
@@ -480,6 +490,7 @@ int ncfg_main_service_of(ncfg_main_world_t *world, char *err, size_t err_size)
 	world->service.hostapd_program = world->hostapd_program;
 	world->service.radvd_program = world->radvd_program;
 	world->service.openvpn_program = world->openvpn_program;
+	world->service.openconnect_program = world->openconnect_program;
 	world->service.supplicant_program = world->supplicant_program;
 	world->service.autoip_program = world->autoip_program;
 	/*

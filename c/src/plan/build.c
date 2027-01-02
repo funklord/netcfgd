@@ -542,7 +542,8 @@ static void warn_inert_devices(ncfg_builder_t *builder)
 		 * link with no address.
 		 */
 		if (device->managed && device->kind.kind != NCFG_KIND_PHYSICAL &&
-		    device->kind.kind != NCFG_KIND_PPPOE && device->kind.kind != NCFG_KIND_OPENVPN) {
+		    device->kind.kind != NCFG_KIND_PPPOE && device->kind.kind != NCFG_KIND_OPENVPN &&
+		    device->kind.kind != NCFG_KIND_OPENCONNECT) {
 			ncfg_plan_warnf(builder->plan, device->name,
 			    "%s has a `device` block and no `interface` block, so it is created "
 			    "and left down: netcfgd raises a link only where an `interface` "
@@ -936,6 +937,7 @@ ncfg_plan_t *ncfg_plan_build(const ncfg_document_t *desired, const ncfg_observed
 	 */
 	for (i = 0; i < desired->device_count; i++) {
 		ncfg_plan_stale_tunnel(&builder, &desired->devices[i]);
+		ncfg_plan_stale_openconnect(&builder, &desired->devices[i]);
 	}
 	gone_count = ncfg_plan_recreation(&builder, gone, NCFG_PLAN_RECREATE_MAX);
 	if (ncfg_plan_observed_without(observed, gone, gone_count, &filtered)) {

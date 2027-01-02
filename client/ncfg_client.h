@@ -2454,6 +2454,9 @@ typedef struct {
 	 * word rather than two flags, because a device has at most one of them and
 	 * a list shows the word. */
 	char *policy;
+	/* A workplace's VPN (10.1215): what its holder says of it, `joining`, `up`, `waiting:
+	 * SENTENCE` or `ended refused: SENTENCE`. "" for any other device, and for one off. */
+	char *said;
 } ncfg_device_t;
 
 typedef struct {
@@ -2623,6 +2626,14 @@ typedef struct {
 	char     *report_writer;
 	char     *xfrm_connection;
 	char     *xfrm_child;
+	/* openconnect, a workplace's VPN (10.1215), beside `username`, `password` and
+	 * `group`: "" where the document states none, and the last three are paths. */
+	char     *server;
+	char     *vpn_protocol;
+	char     *server_pin;
+	char     *ca_cert;
+	char     *client_cert;
+	char     *key_file;
 	/* A radio's phy (`radio { phy = ... }`), "" for any other kind. */
 	char     *phy;
 	/*

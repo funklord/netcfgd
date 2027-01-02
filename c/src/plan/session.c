@@ -74,6 +74,10 @@ static int session_kind_of(const ncfg_device_t *device, const char **field)
 		*field = "openvpn";
 		return NCFG_BACKEND_OPENVPN;
 	}
+	if (device->kind.kind == NCFG_KIND_OPENCONNECT) {
+		*field = "openconnect";
+		return NCFG_BACKEND_OPENCONNECT;
+	}
 	return 0;
 }
 
@@ -91,6 +95,12 @@ void ncfg_plan_session(ncfg_builder_t *builder, const ncfg_device_t *device)
 	 * the dial as it stops everything else. */
 	ncfg_builder_gate(builder, device->name, &base);
 	ncfg_plan_backend(builder, device->name, kind, field, &base, &started);
+	if (kind == NCFG_BACKEND_OPENCONNECT && !ncfg_plan_interface(builder->desired, device->name)) {
+		ncfg_plan_warnf(builder->plan, device->name,
+		    "the VPN on %s has no `interface` block, so it connects and carries nothing: "
+		    "`interface %s { config = \"reported\" }` takes the address and routes its server gives",
+		    device->name, device->name);
+	}
 	if (!ncfg_observed_link(builder->observed, device->name)) {
 		/*
 		 * **Said once, here, rather than by the creation pass.** That pass

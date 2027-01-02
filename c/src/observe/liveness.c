@@ -69,6 +69,7 @@
 #include "ncfg/dhcp.h"
 #include "ncfg/hostapd.h"
 #include "ncfg/station.h"
+#include "ncfg/openconnect.h"
 #include "ncfg/openvpn.h"
 #include "ncfg/process.h"
 #include "ncfg/service.h"
@@ -154,6 +155,9 @@ static int backend_pid_file(const ncfg_observed_backend_t *backend, const char *
 	case NCFG_BACKEND_STATION:
 		named = ncfg_station_path(run_dir, backend->interface, ".pid", path, sizeof(path), NULL, 0);
 		break;
+	case NCFG_BACKEND_OPENCONNECT:
+		named = ncfg_openconnect_path(run_dir, backend->interface, ".pid", path, sizeof(path), NULL, 0);
+		break;
 	case NCFG_BACKEND_OPENVPN:
 		named = ncfg_openvpn_pid_path(run_dir, backend->interface, path, sizeof(path),
 		    NULL, 0);
@@ -182,6 +186,8 @@ static pid_t pid_of_backend(const ncfg_observed_backend_t *backend, const char *
 		/* Its own pid file, and by its configuration in its argv where that went with
 		 * the run directory: answerable either way, as link-local's. */
 		return ncfg_station_running_pid(run_dir, backend->interface);
+	case NCFG_BACKEND_OPENCONNECT:
+		return ncfg_openconnect_running_pid(run_dir, backend->interface); /* the same */
 	case NCFG_BACKEND_MDNS:
 	case NCFG_BACKEND_IPTV:
 	case NCFG_BACKEND_IPV6_RELAY:
@@ -390,6 +396,13 @@ int ncfg_observe_backend_liveness(ncfg_observed_t *observed, const char *run_dir
 
 				free(backend->said);
 				backend->said = ncfg_station_state(run_dir, backend->interface, said, sizeof(said))
+				                    ? strdup(said) : NULL;
+			}
+			if (backend->kind == (int)NCFG_BACKEND_OPENCONNECT) {
+				char said[NCFG_OPENCONNECT_SAID_MAX + 32];
+
+				free(backend->said);
+				backend->said = ncfg_openconnect_state(run_dir, backend->interface, said, sizeof(said))
 				                    ? strdup(said) : NULL;
 			}
 			continue;

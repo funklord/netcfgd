@@ -492,6 +492,8 @@ const ncfg_routing_rule_t *ncfg_plan_intern_rule(ncfg_plan_t *plan,
  * stopped and started again, because openvpn reads it once. Devices rather
  * than interfaces -- a tunnel need not have an interface block at all. */
 void ncfg_plan_stale_tunnel(ncfg_builder_t *builder, const ncfg_device_t *device);
+/* The same of a workplace's VPN (10.1215), and why it is not connected where it is not. */
+void ncfg_plan_stale_openconnect(ncfg_builder_t *builder, const ncfg_device_t *device);
 
 void ncfg_plan_metric_restart(ncfg_builder_t *builder, const ncfg_interface_t *interface,
     const ncfg_plan_ids_t *base);
