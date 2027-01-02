@@ -7185,6 +7185,19 @@ no control character, a passphrase of the length WPA has, and a name that is no 
 taken as its bytes and shown as `hex:`. WEP, a login (802.1X) and a type not known are
 refused in words. A code fills in a form and never joins: somebody presses Add.
 
+## 10.1216 A LAN's forwarder is named to hosts with IPv6 alone {#rdnss-forwarder}
+
+Status:  settled 2027-01-02
+Decides: rdnss-forwarder
+
+`advertise { dns = true }` beside `dhcp_server { dns_forward = true }` named no server where the
+LAN had no `dns` block, though netcfgd's forwarder answered on the LAN's IPv6 address: a host
+with IPv6 alone could have resolved by it and was not told. hal9001 found it, comparing its own
+advertisements with ours by one file. The interface's own address is named now, a static one
+before one from a delegated prefix, and not a link-local one; the `dns` block's IPv6 servers go
+before it where it has any. Naming the address in the `dns` block was no way round, since that
+block is the router's own resolver's too.
+
 ## 10.1215 A workplace's VPN {#openconnect}
 
 Status:  settled 2027-01-02

@@ -2764,6 +2764,9 @@
 
 # The inside interface takes a piece of what the outside one was delegated,
 # and advertises it.
+#
+# `dns` names a server to hosts with IPv6 alone: the `dns` block's own IPv6 ones, or
+# this interface's address where `dhcp_server { dns_forward = true }` answers on it.
 
 #interface br0 {
 #	config = ["192.168.1.1/24", "@pd:eth0"]

@@ -1311,6 +1311,8 @@ typedef struct {
 	                                            [NCFG_ADDRESS_MAX];
 	const char                   *advertise_prefixes[NCFG_MAIN_ADVERTISE_MAX]
 	                                                [NCFG_MAIN_ADVERTISE_PREFIX_MAX];
+	/* The interface's own address, where its forwarder is the server named (10.1216). */
+	char                          advertise_server[NCFG_MAIN_ADVERTISE_MAX][NCFG_ADDRESS_MAX];
 	const char                   *advertise_servers[NCFG_MAIN_ADVERTISE_MAX]
 	                                               [NCFG_MAIN_ADVERTISE_SERVER_MAX];
 	/*

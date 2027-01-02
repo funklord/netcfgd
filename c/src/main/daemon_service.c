@@ -121,16 +121,57 @@ size_t ncfg_main_metrics_of(const ncfg_document_t *desired, const ncfg_observed_
  * A v4 server in the block is not an error -- the resolver delivery uses it --
  * it simply has nowhere to go here.
  */
-static size_t servers_of(const ncfg_interface_t *interface, const char **out, size_t out_max,
-    size_t *missed)
+/*
+ * INTERFACE's own IPv6 address in ROOM, without its prefix length, where netcfgd's forwarder
+ * answers on it (10.1216): a static one, or else one from a delegated prefix. 0 where there
+ * is none yet. Not a link-local one, which a host keeps no server by once it has moved.
+ */
+static int forwarder_of(const ncfg_interface_t *interface, const ncfg_observed_t *observed, char *room,
+    size_t room_size)
+{
+	int    delegated;
+	size_t at;
+
+	if (!interface->dhcp_server || !interface->dhcp_server->dns_forward) {
+		return 0;
+	}
+	for (delegated = 0; delegated < 2; delegated++) {
+		for (at = 0; at < interface->addressing_count; at++) {
+			const ncfg_address_source_t *source = &interface->addressing[at];
+			ncfg_address_t               parsed;
+
+			if (delegated && source->kind == NCFG_ADDRESS_SOURCE_DELEGATED) {
+				const ncfg_delegation_t *held = ncfg_observed_delegation(observed,
+				    source->delegated.prefix.source);
+
+				if (!held || held->prefix_count == 0u ||
+				    !ncfg_address_from_delegation(held->prefixes[0], source->delegated.prefix.subnet,
+				        source->delegated.suffix, room, room_size, NULL, 0)) {
+					continue;
+				}
+			} else if (!delegated && source->kind == NCFG_ADDRESS_SOURCE_STATIC &&
+			    source->static_address.address) {
+				(void)snprintf(room, room_size, "%s", source->static_address.address);
+			} else {
+				continue;
+			}
+			room[strcspn(room, "/")] = '\0';
+			if (ncfg_address_parse(room, &parsed, NULL, 0) && parsed.is_ipv6 &&
+			    strncasecmp(room, "fe80:", 5) != 0) {
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
+static size_t servers_of(const ncfg_interface_t *interface, const ncfg_observed_t *observed, char *room,
+    size_t room_size, const char **out, size_t out_max, size_t *missed)
 {
 	size_t taken = 0;
 	size_t i;
 
-	if (!interface->dns) {
-		return 0;
-	}
-	for (i = 0; i < interface->dns->server_count; i++) {
+	for (i = 0; interface->dns && i < interface->dns->server_count; i++) {
 		const char    *addr = interface->dns->servers[i].addr;
 		ncfg_address_t parsed;
 
@@ -144,6 +185,9 @@ static size_t servers_of(const ncfg_interface_t *interface, const char **out, si
 			continue;
 		}
 		out[taken++] = addr;
+	}
+	if (taken == 0u && out_max > 0u && forwarder_of(interface, observed, room, room_size)) {
+		out[taken++] = room;
 	}
 	return taken;
 }
@@ -226,7 +270,8 @@ size_t ncfg_main_advertising_of(ncfg_main_world_t *world, const ncfg_document_t 
 		world->advertising[taken].prefixes = world->advertise_prefixes[taken];
 		world->advertising[taken].prefix_count = prefixes;
 		world->advertising[taken].servers = world->advertise_servers[taken];
-		world->advertising[taken].server_count = servers_of(interface,
+		world->advertising[taken].server_count = servers_of(interface, observed,
+		    world->advertise_server[taken], sizeof(world->advertise_server[taken]),
 		    world->advertise_servers[taken], (size_t)NCFG_MAIN_ADVERTISE_SERVER_MAX,
 		    missed);
 		taken++;

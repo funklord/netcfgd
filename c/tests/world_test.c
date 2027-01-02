@@ -1608,6 +1608,56 @@ static void what_an_interface_advertises_is_resolved_for_the_executor(void)
 	ncfg_document_free(state.desired);
 }
 
+/* With no server of its own named, and netcfgd's forwarder on the LAN, the server is that
+ * (10.1216): the interface's own address, a static one before one from the delegation. */
+static void the_forwarder_is_the_server_named(const char *addressing, const char *serves, const char *wanted,
+    const char *what)
+{
+	ncfg_main_world_t   world;
+	ncfg_daemon_state_t state;
+	char                text[1024];
+	char                err[NCFG_ERROR_MAX] = "";
+	char                run[512];
+	const char         *named;
+
+	(void)snprintf(run, sizeof(run), "%s/advertise-forwarder", base);
+	testdir_mkdirp(run);
+	(void)snprintf(text, sizeof(text), "\"devices\":[{\"name\":\"lan0\",\"kind\":{\"kind\":\"physical\"}}],"
+	    "\"interfaces\":[{\"name\":\"lan0\",\"addressing\":[%s],\"dhcp_server\":{%s},"
+	    "\"advertise\":{\"backend\":\"radvd\",\"dns\":true,"
+	    "\"prefixes\":[{\"source\":\"wan0\",\"subnet\":1}]}}]", addressing, serves);
+	memset(&state, 0, sizeof(state));
+	state.desired = document_of(text);
+	state.observed = observed_of("\"links\":[]," WORLD_DELEGATION);
+	(void)ncfg_main_world_open(&world, where_of(run), &state, NULL, NULL, err, sizeof(err));
+	world.advertise_count = ncfg_main_advertising_of(&world, state.desired, state.observed, NULL);
+	named = world.advertise_count == 1u && world.advertising[0].server_count == 1u ?
+	    world.advertising[0].servers[0] : "";
+	check(world.advertise_count == 1u && strcmp(named, wanted) == 0, what);
+	if (strcmp(named, wanted) != 0) {
+		printf("       it names `%s`\n", named);
+	}
+	ncfg_main_world_close(&world);
+	ncfg_observed_free(state.observed);
+	ncfg_document_free(state.desired);
+}
+
+static void a_lan_s_own_forwarder(void)
+{
+#define OWN4       "{\"source\":\"static\",\"address\":\"192.168.1.1/24\"}"
+#define OWN_ULA    ",{\"source\":\"static\",\"address\":\"fd00:7::1/64\"}"
+#define OWN_LOCAL  ",{\"source\":\"static\",\"address\":\"fe80::1/64\"}"
+#define OWN_LEASED ",{\"source\":\"delegated\",\"prefix\":{\"source\":\"wan0\",\"subnet\":1},\"suffix\":\"::1/64\"}"
+#define SERVES     "\"range_start\":\"192.168.1.100\",\"range_end\":\"192.168.1.200\",\"lease\":3600"
+#define FORWARDS   SERVES ",\"dns_forward\":true"
+	the_forwarder_is_the_server_named(OWN4 OWN_LEASED OWN_ULA, FORWARDS, "fd00:7::1",
+	    "a forwarder on the LAN is the name server its advertisement gives");
+	the_forwarder_is_the_server_named(OWN4 OWN_LOCAL OWN_LEASED, FORWARDS, "2001:db8:0:101::1",
+	    "  by the delegated address where it has no other, and never the link-local one");
+	the_forwarder_is_the_server_named(OWN4 OWN_ULA, SERVES, "", "  and none where nothing answers there");
+	the_forwarder_is_the_server_named(OWN4, FORWARDS, "", "  nor where the LAN has no IPv6 address");
+}
+
 static void a_delegation_that_has_not_arrived_advertises_nothing(void)
 {
 	ncfg_main_world_t   world;
@@ -2213,6 +2263,7 @@ int main(void)
 	the_route_metric_a_dhcp_client_is_started_with();
 	an_associated_radio_takes_its_networks_metric();
 	what_an_interface_advertises_is_resolved_for_the_executor();
+	a_lan_s_own_forwarder();
 	a_delegation_that_has_not_arrived_advertises_nothing();
 	an_unmanaged_device_is_not_advertised_on();
 	the_planner_and_the_daemon_resolve_one_reference_the_same_way();
