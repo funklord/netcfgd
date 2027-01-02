@@ -4142,7 +4142,11 @@ live:
 	@# skipped, which meant the GUI's live probes had never run under
 	@# `make live` on this machine. The build belongs outside the namespace;
 	@# the script checks the artifacts.
-	@if command -v qmake6 >/dev/null 2>&1; then 		$(MAKE) --no-print-directory -C client >/dev/null; 		for project in gui/tests/live/*.pro; do 			name=$$(basename $$project .pro); 			mkdir -p gui/tests/live/build/$$name; 			( cd gui/tests/live/build/$$name && qmake6 ../../$$name.pro >/dev/null && 			  $(MAKE) --no-print-directory >/dev/null ) || 				{ echo "live: $$name does not build against this tree" >&2; exit 1; }; 		done; 	fi
+	@#
+	@# The window's own objects are lent to each probe, which then compiles its
+	@# one file: eleven probes compiling the whole window again was 700 files,
+	@# twenty minutes on a busy machine before the first script ran.
+	@if command -v qmake6 >/dev/null 2>&1; then 		$(MAKE) --no-print-directory -C client >/dev/null; 		$(MAKE) --no-print-directory -C gui >/dev/null || exit 1; 		for project in gui/tests/live/*.pro; do 			name=$$(basename $$project .pro); 			mkdir -p gui/tests/live/build/$$name; 			cp -u gui/build/*.o gui/tests/live/build/$$name/; 			( cd gui/tests/live/build/$$name && qmake6 ../../$$name.pro >/dev/null && 			  $(MAKE) --no-print-directory >/dev/null ) || 				{ echo "live: $$name does not build against this tree" >&2; exit 1; }; 		done; 	fi
 	@timeout -k 30 $(LIVE_TIMEOUT) unshare -rn sh -c "NCFG_LIVE=1 sh tests/live/gui_wifi.sh"
 	@# The firewall tab's `matched` column against a table the daemon really
 	@# installed (0337): `make -C gui test` runs the same probe as a user, where
@@ -4151,6 +4155,7 @@ live:
 	@case "$(firstword $(MAKEFLAGS))" in -*) ;; *[nt]*) exit 0 ;; esac; \
 	if command -v qmake6 >/dev/null 2>&1; then \
 		mkdir -p gui/tests/build/firewall_counts && \
+		cp -u gui/build/*.o gui/tests/build/firewall_counts/ && \
 		( cd gui/tests/build/firewall_counts && qmake6 ../../firewall_counts.pro >/dev/null && \
 		  $(MAKE) --no-print-directory >/dev/null ) || \
 			{ echo "live: firewall_counts does not build against this tree" >&2; exit 1; }; \
@@ -4162,6 +4167,7 @@ live:
 	@case "$(firstword $(MAKEFLAGS))" in -*) ;; *[nt]*) exit 0 ;; esac; \
 	if command -v qmake6 >/dev/null 2>&1; then \
 		mkdir -p gui/tests/build/firewall_import && \
+		cp -u gui/build/*.o gui/tests/build/firewall_import/ && \
 		( cd gui/tests/build/firewall_import && qmake6 ../../firewall_import.pro >/dev/null && \
 		  $(MAKE) --no-print-directory >/dev/null ) || \
 			{ echo "live: firewall_import does not build against this tree" >&2; exit 1; }; \
@@ -4172,6 +4178,7 @@ live:
 	@case "$(firstword $(MAKEFLAGS))" in -*) ;; *[nt]*) exit 0 ;; esac; \
 	if command -v qmake6 >/dev/null 2>&1; then \
 		mkdir -p gui/tests/build/config_restore && \
+		cp -u gui/build/*.o gui/tests/build/config_restore/ && \
 		( cd gui/tests/build/config_restore && qmake6 ../../config_restore.pro >/dev/null && \
 		  $(MAKE) --no-print-directory >/dev/null ) || \
 			{ echo "live: config_restore does not build against this tree" >&2; exit 1; }; \
@@ -4184,10 +4191,12 @@ live:
 	if command -v qmake6 >/dev/null 2>&1; then \
 		$(MAKE) --no-print-directory -C gui fuzznet-client >/dev/null && \
 		mkdir -p gui/tests/visit/build && \
+		cp -u gui/build/*.o gui/tests/visit/build/ && \
 		( cd gui/tests/visit/build && qmake6 ../live_visit.pro >/dev/null && \
 		  $(MAKE) --no-print-directory >/dev/null ) || \
 			{ echo "live: live_visit does not build against this tree" >&2; exit 1; }; \
 		mkdir -p gui/tests/visit/build/let-in && \
+		cp -u gui/build/*.o gui/tests/visit/build/let-in/ && \
 		( cd gui/tests/visit/build/let-in && qmake6 ../../let_in.pro >/dev/null && \
 		  $(MAKE) --no-print-directory >/dev/null ) || \
 			{ echo "live: let_in does not build against this tree" >&2; exit 1; }; \
