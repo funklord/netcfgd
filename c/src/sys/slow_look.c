@@ -139,6 +139,8 @@ static void look_at_radio(const char *interface, ncfg_slow_radio_t *out)
 		return;
 	}
 	ncfg_buf_init(&message, 0);
+	/* The first of the two may fail, and the reply is given back either way. */
+	memset(&reply, 0, sizeof(reply));
 	if (!ncfg_mesh_peers_request(&message, &family, index, ncfg_netlink_take_seq(&socket), why,
 	        sizeof(why)) || !dump(&socket, &message, &reply, why, sizeof(why)) ||
 	    reply.count == 0u ||
